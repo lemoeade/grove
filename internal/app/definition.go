@@ -106,6 +106,18 @@ func (a *App) GoToDefinition(d *docs.Doc, off int) {
 	if !CanGoToDefinition(d) {
 		return
 	}
+	if a.lspDefinition(d, off) { // 语言服务器就绪：先问它，回来再定（出错、空、超时回到下面）
+		return
+	}
+	a.goToDefinitionByName(d, off)
+}
+
+// goToDefinitionByName 按名字找定义（没有语言服务器、或它没给出结果时）。
+func (a *App) goToDefinitionByName(d *docs.Doc, off int) {
+	a.defWait = nil
+	if !CanGoToDefinition(d) {
+		return
+	}
 	word, _, qual := identAt(d.Buf, off)
 	if word == "" {
 		return

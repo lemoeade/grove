@@ -1,0 +1,141 @@
+package app
+
+import (
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/lemoeade/grove/internal/lsp"
+	"github.com/lemoeade/grove/internal/watch"
+)
+
+// 这个文件把文件监听看到的变化告诉语言服务器（第 2 期）：gopls 只从 workspace/didChangeWatchedFiles 知道磁盘上新建、
+// 删掉、在别处改了的文件（切分支、git pull、终端里生成代码）。
+//   - watchChanged 里（Files 时）先记下文件树原来的路径，后台看变了的目录：最近改过的、原来有的是 Changed，原来没有的
+//     是 Created；原来有、磁盘上没了的是 Deleted；交给 Manager.FilesChanged（它按服务器注册的 glob 筛、超过上限改重载）。
+//   - 切了分支（RefreshRepo 读到的分支名变了）ReloadRoot：一下子变的文件太多，让服务器整个重读。
+//   - 一个目录下多于 lspScanMax 个条目时也 ReloadRoot。
+// 没开语言服务器、或者没有服务器在这个仓库上注册要看文件时什么都不做（不 stat、不起 goroutine）。
+
+const (
+	lspScanMax    = 50000           // 看变化时最多看这么多个条目，再多改成重载
+	lspRecentScan = 5 * time.Second // 修改时间在这么久以内算"刚改的"（监听合并 300 ms，加上排队）
+)
+
+// lspWatching 是有语言服务器在 root 上注册了要看的文件。
+func (a *App) lspWatching(root string) bool {
+	if !a.lsps.subbed {
+		return false
+	}
+	for _, st := range a.lsp().Status() {
+		if st.Watching > 0 && st.State == lsp.Ready && slices.Contains(st.Folders, root) {
+			return true
+		}
+	}
+	return false
+}
+
+// lspFilesChanged 是监听报来 r 的工作区变化 c（watchChanged，在 RefreshRepo 换掉文件树之前）。
+func (a *App) lspFilesChanged(r *Repo, c watch.Change) {
+	if !c.Files || !a.lspWatching(r.Root) {
+		return
+	}
+	var old map[string]bool
+	if r.Files.Loaded {
+		old = make(map[string]bool, len(r.Files.Paths))
+		for _, p := range r.Files.Paths {
+			old[p] = true
+		}
+	}
+	m, root := a.lsp(), r.Root
+	dirs, full := slices.Clone(c.Dirs), c.Full || len(c.Dirs) == 0
+	since := time.Now().Add(-lspRecentScan)
+	go func() {
+		changes, over := lspScanChanges(root, dirs, full, old, since)
+		if over {
+			m.ReloadRoot(root)
+			return
+		}
+		if len(changes) > 0 {
+			m.FilesChanged(root, changes)
+		}
+	}()
+}
+
+// lspScanChanges 看 root 下 dirs（仓库内路径；full 时整个仓库）里变了的文件（后台）。old 是原来的文件（仓库内路径，
+// nil 是不知道：不报删掉的，刚改的都当 Changed）。over 是条目太多，该整个重载。
+func lspScanChanges(root string, dirs []string, full bool, old map[string]bool, since time.Time) (changes []lsp.FileChange, over bool) {
+	if full {
+		dirs = []string{"."}
+	}
+	n := 0
+	seen := map[string]bool{}
+	for _, dir := range dirs {
+		base := filepath.Join(root, filepath.FromSlash(dir))
+		err := filepath.WalkDir(base, func(p string, e fs.DirEntry, err error) error {
+			if err != nil {
+				return nil
+			}
+			if n++; n > lspScanMax {
+				return filepath.SkipAll
+			}
+			name := e.Name()
+			if e.IsDir() {
+				if p != base && (name == ".git" || name == "node_modules" || strings.HasPrefix(name, ".")) {
+					return filepath.SkipDir
+				}
+				return nil
+			}
+			rel, rerr := filepath.Rel(root, p)
+			if rerr != nil {
+				return nil
+			}
+			rel = filepath.ToSlash(rel)
+			seen[rel] = true
+			fi, ierr := e.Info()
+			if ierr != nil || !fi.Mode().IsRegular() || fi.ModTime().Before(since) {
+				return nil
+			}
+			t := lsp.FileChanged
+			if old != nil && !old[rel] {
+				t = lsp.FileCreated
+			}
+			changes = append(changes, lsp.FileChange{Path: p, Type: t})
+			return nil
+		})
+		_ = err
+		if n > lspScanMax {
+			return nil, true
+		}
+	}
+	for p := range old {
+		if seen[p] || !lspUnder(p, dirs) {
+			continue
+		}
+		abs := filepath.Join(root, filepath.FromSlash(p))
+		if _, err := os.Lstat(abs); err != nil && os.IsNotExist(err) {
+			changes = append(changes, lsp.FileChange{Path: abs, Type: lsp.FileDeleted})
+		}
+	}
+	return changes, false
+}
+
+// lspUnder 是仓库内路径 p 在 dirs 里的某一个下面（"." 是整个仓库）。
+func lspUnder(p string, dirs []string) bool {
+	for _, d := range dirs {
+		if d == "." || d == "" || p == d || strings.HasPrefix(p, d+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+// lspReloadRoot 让在 root 上的语言服务器整个重读（切了分支）。没开语言服务器时什么都不做。
+func (a *App) lspReloadRoot(root string) {
+	if a.lsps.subbed {
+		a.lsp().ReloadRoot(root)
+	}
+}

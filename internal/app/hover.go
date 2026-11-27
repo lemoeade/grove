@@ -28,6 +28,7 @@ type Hover struct {
 	Doc        string // 声明前面的注释，去掉了注释符；没有为 ""
 	Loc        string // "仓库/路径:行"
 	More       int    // 别处还有几处同名的
+	Source     string // 语言服务器给的提示是它的名字（Loc、More 这时为空）；按名字找的为 ""
 	site       defSite
 }
 

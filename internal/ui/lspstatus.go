@@ -1,0 +1,124 @@
+package ui
+
+import (
+	"strings"
+
+	wui "github.com/egoist/mygo/ui"
+
+	"github.com/lemoeade/grove/internal/app"
+	"github.com/lemoeade/grove/internal/i18n"
+	"github.com/lemoeade/grove/internal/lsp"
+)
+
+// 这个文件是状态栏右边的语言服务器那一项（lspStatus，statusbar.go 摆在当前标签那几项前面）和点开的菜单：
+// 当前标签的语言有内置的语言服务器、并且设置里开着时才有。字是服务器的名字；正在启动、在报进度（加载包、建索引）
+// 时带个转圈，进度的字在悬停提示和无障碍标签里；出错带个琥珀色的点，找不到、停了的字更淡。点开：重启、停止、显示日志、打开设置（到"语言服务器"那一页）。
+
+// lspDotD 是出错时名字前那个琥珀色圆点的直径。
+const lspDotD = 6
+
+// lspStateWord 是一个语言服务器状态的说法（状态栏的标签、设置页的状态行用）。
+func lspStateWord(s lsp.State) string {
+	switch s {
+	case lsp.Starting:
+		return i18n.T("正在启动")
+	case lsp.Ready:
+		return i18n.T("就绪")
+	case lsp.Failed:
+		return i18n.T("出错")
+	case lsp.Missing:
+		return i18n.T("未找到")
+	case lsp.Disabled:
+		return i18n.T("已停用")
+	case lsp.Stopped:
+		return i18n.T("已停止")
+	}
+	return i18n.T("未启动")
+}
+
+// lspStatusLabel 是状态栏那一项的无障碍标签：带着状态，如"语言服务器：gopls（就绪）"；服务器在报进度时后面跟着进度
+// （"语言服务器：gopls（就绪）：Loading packages…"）。
+func lspStatusLabel(in app.LSPServerInfo) string {
+	if in.Progress != "" {
+		return i18n.Tf("语言服务器：%s（%s）：%s", in.Name, lspStateWord(in.State), in.Progress)
+	}
+	return i18n.Tf("语言服务器：%s（%s）", in.Name, lspStateWord(in.State))
+}
+
+// lspStatusTip 是状态栏那一项的悬停提示：状态、进程号、管着几个仓库、出错的原因，最后一句点开做什么。
+func lspStatusTip(in app.LSPServerInfo) string {
+	lines := []string{i18n.Tf("语言服务器：%s（%s）", in.Name, lspStateWord(in.State))}
+	if in.Pid > 0 {
+		lines = append(lines, i18n.Tf("进程 %d · %s", in.Pid, i18n.Tn("%d 个文件夹", in.Folders)))
+	}
+	if in.Progress != "" {
+		lines = append(lines, in.Progress) // 服务器报的进度（"Setting up workspace: Loading packages..."）
+	}
+	switch {
+	case in.State == lsp.Missing:
+		lines = append(lines, i18n.Tf("找不到命令 %s；安装：%s", in.Cmd, in.Install))
+	case in.Err != "":
+		lines = append(lines, firstLine(in.Err))
+	}
+	lines = append(lines, i18n.T("点开可以重启、停止、看日志"))
+	return strings.Join(lines, "\n")
+}
+
+// firstLine 是 s 的第一行。
+func firstLine(s string) string {
+	s, _, _ = strings.Cut(strings.TrimSpace(s), "\n")
+	return s
+}
+
+// lspStatus 是状态栏的语言服务器那一项（当前标签的语言有内置的、并且开着时）。
+func lspStatus(a *app.App, c *wui.Context) {
+	in, ok := a.LSPStatus()
+	if !ok || !in.On {
+		return
+	}
+	t := c.Theme()
+	fg := t.TextMuted
+	switch in.State {
+	case lsp.Missing, lsp.Disabled, lsp.Stopped, lsp.Idle:
+		fg = t.TextMuted.Alpha(0.7)
+	}
+	x := wui.Row(c).Gap(4).AlignItems(wui.Center).Shrink(0).Cursor(wui.CursorPointer).
+		Label(lspStatusLabel(in)).Tooltip(lspStatusTip(in))
+	if x.Hovered() {
+		fg = t.Text
+	}
+	x.Children(func() {
+		// 转圈、圆点总占着一个小图标的位置（没有时空着）：进度来来去去，名字和左边几项不跳
+		wui.Row(c).Size(iconInline, iconInline).Shrink(0).AlignItems(wui.Center).Justify(wui.Center).Children(func() {
+			switch {
+			case in.State == lsp.Starting, in.State == lsp.Ready && in.Progress != "": // 就绪了还在加载（进度）也转
+				wui.Spinner(c).Size(iconInline, iconInline)
+			case in.State == lsp.Failed:
+				wui.Box(c).Size(lspDotD, lspDotD).Radius(lspDotD / 2).Background(t.Warning).Shrink(0)
+			}
+		})
+		name := in.Name
+		if in.State == lsp.Missing {
+			name = i18n.Tf("%s 未找到", in.Name)
+		}
+		wui.Text(c, name).FontSize(10.5).TextColor(fg).SingleLine().Shrink(0)
+	})
+	menuButton(a, c, x, menuOwner{"status.lsp", in.Name}, func(m menu) { lspMenu(a, m, in.Name) })
+}
+
+// lspMenu 是点状态栏语言服务器那一项弹的菜单。
+func lspMenu(a *app.App, m menu, name string) {
+	if m.Item(i18n.Tf("重启 %s", name)).Chosen() {
+		a.LSPRestart(name)
+	}
+	if m.Item(i18n.Tf("停止 %s", name)).Chosen() {
+		a.LSPStop(name)
+	}
+	m.Separator()
+	if shortcut(m.Item(i18n.T("显示语言服务器日志")), "lsp.log").Chosen() {
+		a.ShowLSPLog()
+	}
+	if m.Item(i18n.T("语言服务器设置…")).Chosen() {
+		OpenSettingsPage(a, lspPageName)
+	}
+}

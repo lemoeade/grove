@@ -29,7 +29,8 @@ about 79 MiB of memory when idle.
 | ![Split editors](docs/screenshots/split-editors.png) | ![Terminals](docs/screenshots/terminals.png) |
 | ![Start page](docs/screenshots/start-page.png) | ![History of all repos](docs/screenshots/history-all.png) |
 
-- **Workspace**: open a `.code-workspace` file or a folder, with support for multiple windows. Each repo gets a color,
+- **Workspace**: open a `.code-workspace` file or a folder, with support for multiple windows; right-click the Dock
+  icon to open a recent workspace in a new window. Each repo gets a color,
   used in the file tree, the Git panel, terminal tabs and the merged history to show which repo something belongs to.
   With nothing open, the editor area shows a start page: changed files across all repos, recently opened files and
   other worktrees, which you can open with ↑↓ ⏎. Select and drag files across repos in the file tree, undo the last
@@ -84,6 +85,16 @@ about 79 MiB of memory when idle.
   or running (a spinner); more agent commands can be added in Settings.
 - **Search and navigation**: search and replace across repos. ⌘P finds files, ⇧⌘P opens the Command Palette and ⌘T
   jumps to a symbol; ⇧⌘[ / ⇧⌘] switch to the previous / next tab, and ⌃Tab goes back to the last used tab.
+- **Language servers** (optional, off by default): turn on `gopls` for Go or `typescript-language-server` for
+  TypeScript / JavaScript under Settings → Language Servers. Go to Definition, hover, completions, Find References (⇧F12)
+  and the outline then ask the server first (falling back to the name-based lookup when it's missing, starting or
+  slow), and its diagnostics show in the Problems panel. Completions put the server's items first, with their kind,
+  type and documentation; accepting one can add the import too, in one undo step. Typing `(` or `,` in a call, or ⇧⌘Space,
+  shows Signature Help with the current parameter highlighted. ⌘T adds the server's symbols, references are listed with
+  "N references · gopls", and files changed on disk (a branch switch, `git pull`) are passed on to the server. One
+  process serves every repo; a definition outside the workspace opens read-only. The status bar shows the server for
+  the current file, with a spinner while it's loading, and Restart, Stop and its log in its menu. Grove doesn't install
+  servers.
 - **Local history**: every save keeps a snapshot, so you can recover content you changed or deleted by mistake.
 - **Other**: English and Chinese UI, light and dark themes, and customizable shortcuts. The UI is in English by
   default; choose Chinese under Settings → Language → Interface language (installs from before English became the
@@ -137,8 +148,10 @@ Settings and sessions are saved in `~/Library/Application Support/Grove/`, logs 
 
 ## Known limitations
 
-- No LSP: go to definition, hover, find references and completion all work by name (outline, symbol index and text
-  search), without understanding types or scopes, so identically named symbols get mixed together.
+- Language servers are off by default and only Go (`gopls`) and TypeScript / JavaScript (`typescript-language-server`)
+  are built in; Grove never installs them. Without one, lookups work by name (outline, symbol index and text search),
+  without understanding types or scopes, so identically named symbols get mixed together. There is no rename, and no
+  code actions or formatting through a language server (formatting uses the external commands set in Settings).
 - Only available for macOS on Apple Silicon. No plugin system.
 
 ## Development

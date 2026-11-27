@@ -57,6 +57,7 @@ func (a *App) Complete(d *docs.Doc, req editor.CompletionRequest) {
 	words := a.wordItems(d, req)
 	items := append(snips, words...)
 	a.words.offer = nil
+	defer a.lspComplete(d, req, items, len(snips)) // 语言服务器开着时再问它，回来合并（lspcomplete.go）
 	if len(items) == 0 {
 		return
 	}

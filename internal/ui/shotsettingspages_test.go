@@ -2,6 +2,7 @@ package ui
 
 import (
 	"os"
+	"strconv"
 	"testing"
 
 	wui "github.com/egoist/mygo/ui"
@@ -12,7 +13,7 @@ import (
 
 // TestScreenshotSettingsPages 是设置窗口每一页的截图（WORKBENCH_SHOT=目录 时才跑），窗口高一点好看全一页：
 //
-//	settings-page-0 … settings-page-7   外观 … 语言，一组一块圆角底
+//	settings-page-0 … settings-page-9   外观 … 更新，一组一块圆角底（语言服务器页是 8）
 //	settings-page-0-vibrancy            窗口底选了通透：“材质”在“窗口底”下面缩进着出来
 func TestScreenshotSettingsPages(t *testing.T) {
 	dir := os.Getenv("WORKBENCH_SHOT")
@@ -33,7 +34,7 @@ func TestScreenshotSettingsPages(t *testing.T) {
 		writeShot(t, st, dir, name)
 	}
 	for p := range keysPage {
-		shot("settings-page-"+string(rune('0'+p))+".png", p)
+		shot("settings-page-"+strconv.Itoa(p)+".png", p)
 	}
 	a.St.Settings.Backdrop = "vibrancy"
 	shot("settings-page-0-vibrancy.png", 0)

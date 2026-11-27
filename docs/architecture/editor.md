@@ -97,6 +97,7 @@ Both formatting and linting call external commands; there are no built-in tools 
 - `Parse` → `Build` flattens into a `Tree`; `At(line)` finds the symbol at the caret, and `Symbol.End` is the line where it ends.
 - Files over `MaxBytes` 1 MB aren't parsed, and there are at most `MaxSymbols` 2000 entries.
 - The sidebar's outline mode is in `ui/outline.go`.
+- With a ready language server that gives document symbols, the outline (and so the Outline view, ⌃⇧O and sticky scroll) comes from the server instead (`Doc.SetServerOutline`, see [lsp.md](lsp.md#outline-and-workspace-symbols)); the parsed outline is used before its first answer, after an error and when it stops. ⌘T (`#`) appends the server's workspace symbols after the index's.
 
 Sticky scroll overlays, at the top of the editor, the first line of each not-yet-ended symbol that contains the topmost visible lines, up to `StickyMax` 5 lines (`Tree.Sticky` decides which). The `NoStickyScroll` setting turns it off (`stickyOn` in `ui/sticky.go`).
 
@@ -164,11 +165,11 @@ When an editor group has no tabs, the start page is drawn (`ui/startpage.go`):
 
 ### Go to definition, completion, hover, find references
 
-None of these use LSP. When a file tab uses mygo's editor, they come in through mygo's `State.OnDefinition` / `OnCompletion` / `OnHover` callbacks; with ged's editor, `ui/gedfile.go` handles them (⌘-click goes through `Style.Definition`, and Grove draws the completion list and hover itself). What gets looked up and how it's ranked is the same App code either way. `Doc.ShowCompletions` / `ShowHover` / `Run` and friends dispatch to ged or `St` based on `UsingEd()` (`docs/edit.go`).
+When a language server is on for the file's language (off by default; Go and TypeScript / JavaScript), Go to Definition, hover, completion and Find References ask it first, Signature Help (⇧⌘Space) comes only from it, and its diagnostics go to the Problems panel. Everything falls back to the name-based lookup below when the server is off, missing, not ready, slow or finds nothing; see [lsp.md](lsp.md). When a file tab uses mygo's editor, they come in through mygo's `State.OnDefinition` / `OnCompletion` / `OnHover` callbacks; with ged's editor, `ui/gedfile.go` handles them (⌘-click goes through `Style.Definition`, and Grove draws the completion list and hover itself). What gets looked up and how it's ranked is the same App code either way. `Doc.ShowCompletions` / `ShowHover` / `Run` and friends dispatch to ged or `St` based on `UsingEd()` (`docs/edit.go`).
 
 #### Go to definition
 
-`app/definition.go`. ⌘-click, F12 and the context menu call `GoToDefinition`:
+`app/definition.go`. ⌘-click, F12 and the context menu call `GoToDefinition`. If the file's language server is ready it is asked first (`lspDefinition`, see [lsp.md](lsp.md#go-to-definition)); what follows is the name-based lookup (`goToDefinitionByName`) used otherwise and as the fallback:
 
 - `identAt` takes the identifier under the caret and its `pkg.` qualifier.
 - Declarations with the same name are looked up in the `Doc.Outline()` of open files and in the symbol index (`app/symindex.go`), excluding headings and groups; `narrowDefs` narrows by qualifier = directory name, same file, same directory.
@@ -183,7 +184,8 @@ None of these use LSP. When a file tab uses mygo's editor, they come in through 
 - Prefix matches come first, then subsequence matches; an entry exactly equal to the prefix is not offered.
 - `Settings.NoWordComplete` turns off words while typing (⌃Space still offers them); in Markdown / plain text (`docs.IsProse`) words are offered only on ⌃Space.
 - mygo's editor: mygo's Return accepts a completion, so `CompleteTick` (run every frame before drawing the editor) removes and re-offers the same-name entry from the list once a whole word has been typed; mygo has no API to read the completion state, so nothing is re-offered on Backspace.
-- ged's editor: the list lives in `Doc.EdCompl` and is drawn by `ui/gedfile.go`; it is triggered by `Style.Changed` after an alphanumeric character is typed, ↑↓ selects, Return / Tab accepts, Esc closes.
+- ged's editor: the list lives in `Doc.EdCompl` and is drawn by `ui/gedfile.go`; it is triggered by `Style.Changed` after an alphanumeric character is typed (or one of the server's trigger characters), ↑↓ selects, Return / Tab accepts, Esc closes.
+- With a ready language server (`app/lspcomplete.go`, see [lsp.md](lsp.md#completion)), the list above shows at once and is replaced by the merged one when the server answers within 800 ms: the server's items first, then snippets, then words it didn't give. Accepting a server item applies its edits, including added imports, as one undo step. On ged, server items get kind marks and right-aligned details, and the selected one a documentation panel beside the list.
 
 #### Hover
 
@@ -194,10 +196,11 @@ None of these use LSP. When a file tab uses mygo's editor, they come in through 
 - `declText` takes text from the declaration line until brackets balance, cut before the first `{` outside brackets, at most 6 lines. `commentAbove` collects the line or block comments immediately above (skipping `@annotations` and `#[attributes]`, stopping at blank lines); for Python, a docstring after the declaration is checked first.
 - The hover shows the declaration (in the editor font), followed by the comment, a link button for the location, and "…and N more" for same-name matches (clicking goes through `GoToDefinition` and opens the palette).
 - `Settings.NoHoverDef` turns off declarations (mygo's editor doesn't install `OnHover`); lint problems still show on hover.
+- With a ready language server, ged's editor shows the name-based hover first and replaces it in place with the server's reply; mygo's editor only uses a reply already cached from an earlier hover (see [lsp.md](lsp.md#hover)).
 
 #### Find references
 
-`app/references.go`. `editor.findReferences` (⇧F12; not in the editor's keymap, so it falls through to the window's command) and the editor context menu call `FindReferences`: the name under the caret becomes a whole-word, case-sensitive `search.Query`, "files to include" is the extensions of the same language family (`referenceGlobs`; files without an extension aren't restricted), `Search.Scope` is cleared to search the whole workspace, and the results are simply the sidebar search.
+`app/references.go`. `editor.findReferences` (⇧F12; not in the editor's keymap, so it falls through to the window's command) and the editor context menu call `FindReferences`. With a ready language server it is asked first and the references are listed in the Command Palette, with "N references · gopls" under the input ([lsp.md](lsp.md#find-references)); otherwise, or when it returns nothing, the name under the caret becomes a whole-word, case-sensitive `search.Query`, "files to include" is the extensions of the same language family (`referenceGlobs`; files without an extension aren't restricted), `Search.Scope` is cleared to search the whole workspace, and the results are simply the sidebar search.
 
 ### Other
 
@@ -283,7 +286,8 @@ Beyond that:
 
 - The completion list (`edCompletionList`) and hover (`edTipCard`) are placed by `CharBox` in the Row at the `gedFile` level.
 - Typing an identifier character triggers, inside `Changed`, `edComplete` → `a.Complete` → `Doc.ShowCompletions` (`Doc.EdCompl`); `edCompletions` filters by prefix first, then by subsequence.
-  ↑ ↓ Return Tab Esc are handled in Intercept; accepting is `St.Select` + `St.Insert` (snippets are still recognized by `SnipTick`).
+  ↑ ↓ Return Tab Esc are handled in Intercept; accepting a language server's item goes through `a.AcceptCompletion` (its edits as one `Buf.Edit`), anything else is `St.Select` + `St.Insert` (snippets are still recognized by `SnipTick`).
+- Server items are drawn by `ui/lspcompl.go` (kind mark, detail, documentation panel placed beside, above or below the list, or left out where it doesn't fit); Signature Help is a `Keyboard` tip drawn by `edSigCard` (`ui/lspsig.go`), placed so it covers neither the caret line nor the completion list.
 - When the pointer rests (`HoverDelay`), `Style.Hover` → `edHover`: the declaration from `a.HoverAt` plus the diagnostics covering that spot (`edDiagnosticsAt`); the card stays open while the pointer is on it (`Doc.EdOut`).
 
 ### Drawing and scrolling

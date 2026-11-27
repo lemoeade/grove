@@ -185,7 +185,11 @@ func paletteRow(a *app.App, row wui.ListRow, it app.PaletteItem, right float32) 
 				hitSpans(c, it.Text, it.Hits, 0, 13, text, hl).Shrink(0).MaxWidth(360)
 				wui.Text(c, it.Detail).FontSize(11.5).TextColor(muted).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
 				wui.Spacer(c).Grow(1)
-				wui.Text(c, it.Loc).FontSize(11).TextColor(muted).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1).MaxWidth(420)
+				loc := wui.Text(c, it.Loc).FontSize(11).TextColor(muted).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1).MaxWidth(420)
+				if strings.HasPrefix(it.Loc, "/") || strings.HasPrefix(it.Loc, "~") {
+					// 仓库外的（语言服务器给的，比如模块缓存里的）：路径长，省略号放中间，留住文件名和行号
+					loc.TruncateMiddle()
+				}
 				break
 			}
 			hitSpans(c, it.Text[it.Name:], it.Hits, it.Name, 13, text, hl).Shrink(0).MaxWidth(360)

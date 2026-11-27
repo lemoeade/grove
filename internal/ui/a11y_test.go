@@ -16,6 +16,8 @@ import (
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/i18n"
+	"github.com/lemoeade/grove/internal/lsp"
+	"github.com/lemoeade/grove/internal/lsp/lsptest"
 	"github.com/lemoeade/grove/internal/testutil"
 	"github.com/lemoeade/grove/internal/workspace"
 )
@@ -260,6 +262,7 @@ func TestAccessLabels(t *testing.T) {
 	clean.Write("a.txt", "一\n")
 	clean.Commit("初始提交")
 
+	sp := uiFakeLSP(t, lsptest.Config{Completions: lspViewCompls, Overloads: true}, lsp.Gopls) // 语言服务器那几样（状态栏、菜单、补全、签名帮助、设置页）用假的 gopls
 	a, tt, wait := termUI(t, testutil.Workspace(t, work.Root, clean.Root), termState(t, true))
 	showGroups(a) // 贮藏组要画出来才查得到
 	wait("两个仓库的状态", loaded(a))
@@ -390,6 +393,53 @@ func TestAccessLabels(t *testing.T) {
 	if dir := os.Getenv("WORKBENCH_SHOT"); dir != "" {
 		writeShot(t, tt, dir, "hover.png")
 	}
+
+	// 语言服务器：状态栏那一项（带着状态的标签）和点开的菜单；设置页在最后一起查
+	lspOn(t, a, lsp.Gopls)
+	ready := lspStatusLabel(app.LSPServerInfo{Name: lsp.Gopls, State: lsp.Ready})
+	wait("语言服务器就绪", func() bool { tt.Frame(); return shown(tt, ready) })
+	accessCheck(t, tt, "状态栏的语言服务器")
+	mustClick(t, tt, ready)
+	if !a.Menu.IsOpen() {
+		t.Fatal("语言服务器那一项没开菜单")
+	}
+	accessCheck(t, tt, "语言服务器菜单")
+	a.Menu.Close()
+	tt.Frame()
+
+	// 语言服务器的补全列表（种类记号、旁边的文档）和签名帮助卡片一起开着；状态栏报进度时的那一项
+	sd.EdTip = nil // 关掉上面的悬停提示
+	sd.Buf.Edit(editor.Edit{Start: sd.Buf.Len(), End: sd.Buf.Len(), Text: sigSrcGed + "\nfunc use() {\n\t\n}\n"})
+	sd.St.Select(sd.Buf.Len()-3, sd.Buf.Len()-3)
+	a.FocusDoc = true
+	wait("键盘给 src/a.go", func() bool { tt.Frame(); return sd.UsingEd() && sd.Ed.Focused() })
+	for _, s := range []string{"add", "(", "1", ",", " "} {
+		tt.Type(s)
+		tt.Frame()
+	}
+	wait("签名帮助", func() bool { tt.Frame(); return shown(tt, i18n.T("签名帮助")) })
+	tt.Type("f")
+	tt.Type("o")
+	wait("服务器的补全", func() bool { tt.Frame(); return slices.Contains(edLabels(sd), "fooServer") })
+	sd.EdCompl.Sel = slices.Index(edLabels(sd), "fooServer")
+	win := tt.Image().Bounds()
+	tt.SetSize(2000, win.Dy()) // 侧栏、右栏都开着：编辑器宽一点，旁边才放得下文档
+	wait("补全的文档", func() bool { tt.Frame(); return tt.HasText("fooServer starts the server") })
+	accessCheck(t, tt, "补全列表 + 文档 + 签名帮助")
+	tt.SetSize(win.Dx(), win.Dy())
+	tt.Key(0, wui.KeyEscape)
+	tt.Key(0, wui.KeyEscape)
+	tt.Frame()
+	srv := sp.Live()[0]
+	if err := srv.CreateProgress("load"); err != nil {
+		t.Fatal(err)
+	}
+	srv.Progress("load", lsp.WorkDoneProgress{Kind: "begin", Title: "Loading", Message: "packages"})
+	busy := lspStatusLabel(app.LSPServerInfo{Name: lsp.Gopls, State: lsp.Ready, Progress: "Loading: packages"})
+	wait("语言服务器的进度", func() bool { tt.Frame(); return shown(tt, busy) })
+	accessCheck(t, tt, "状态栏的语言服务器（进度）")
+	srv.Progress("load", lsp.WorkDoneProgress{Kind: "end"})
+	wait("进度完了", func() bool { tt.Frame(); return shown(tt, ready) })
 
 	// 普通文件夹：标题栏的"无 Git"和灰掉的按钮、Git 栏的仓库头、历史的提示
 	plain := t.TempDir()

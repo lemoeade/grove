@@ -139,6 +139,9 @@ type Doc struct {
 	Snapshot int64
 	// 磁盘上的文件在别处被改了，而这里也改了没存：标签上面显示一条，让用户选
 	Conflict bool
+	// Locked 是硬性只读：语言服务器的跳转定义打开的仓库外文件（Go 模块缓存、标准库、node_modules 外的类型声明……），
+	// 不能编辑也不能保存；不记进会话（下次打开就是普通的文件标签）
+	Locked bool
 
 	Mtime time.Time
 	Size  int64
@@ -212,6 +215,10 @@ type Doc struct {
 	olSeen uint64        // 粘性滚动（StickyOutline）见过的最新版本
 	olEdit time.Time     // 和它第一次见到的时间
 	olCost time.Duration // 上一次解析花了多久：超过 StickySlow 的，粘性滚动停手了再重新解析
+	// 语言服务器给的大纲（app 填，SetServerOutline）：有就用它代替解析的；srvVer 是它对应的缓冲区版本（改着的时候先用旧的，
+	// 新的回来再换，免得在两种大纲之间来回跳），服务器停了、出错了 app 清掉，回到解析的
+	srvTree *outline.Tree
+	srvVer  uint64
 	// Diff 两边的大纲（DiffOutlineOf，0 旧 1 新）：折叠条上写“所在函数”、ged 的粘性滚动用，那一边换了缓冲区或版本才重新解析
 	dolTree [2]*outline.Tree
 	dolBuf  [2]*editor.Buffer
@@ -680,7 +687,7 @@ func (d *Doc) Share(o *Doc) {
 	d.Bitmap, d.Info, d.Loading, d.Conflict, d.Hex, d.HexTotal = o.Bitmap, o.Info, o.Loading, o.Conflict, o.Hex, o.HexTotal
 	d.SlowLoad, d.BasePending = o.SlowLoad, o.BasePending
 	d.Mtime, d.Size, d.Mode, d.Enc, d.ForcedEnc = o.Mtime, o.Size, o.Mode, o.Enc, o.ForcedEnc
-	d.Lossy, d.Broken, d.Big, d.Lang, d.Indent = o.Lossy, o.Broken, o.Big, o.Lang, o.Indent
+	d.Lossy, d.Broken, d.Big, d.Lang, d.Indent, d.Locked = o.Lossy, o.Broken, o.Big, o.Lang, o.Indent, o.Locked
 	d.Base, d.BaseSum, d.NoBase = o.Base, o.BaseSum, o.NoBase
 	d.St.DiffBase, d.St.ReadOnly, d.St.Label = o.St.DiffBase, o.St.ReadOnly, o.St.Label
 }
@@ -773,6 +780,9 @@ func (d *Doc) Outline() *outline.Tree {
 	if d.Kind == Diff || d.Kind == TermText || d.Kind == SearchDoc || d.Buf == nil || d.Big || d.Hex || !outline.Supported(name) || d.Buf.Len() > outline.MaxBytes {
 		return nil
 	}
+	if d.srvTree != nil {
+		return d.srvTree
+	}
 	if v := d.Buf.Version(); !d.olOK || v != d.olVer {
 		t0 := time.Now()
 		d.olTree, d.olVer, d.olOK = outline.Build(outline.Parse(name, d.Buf.String())), v, true
@@ -808,11 +818,20 @@ func (d *Doc) DiffOutlineOf(side int) *outline.Tree {
 
 // LastOutline 是上次解析出的大纲（可能比内容旧一点），从没解析过为 nil；不解析（打字时每个键都要的地方用，比如补全的种类）。
 func (d *Doc) LastOutline() *outline.Tree {
+	if d.srvTree != nil {
+		return d.srvTree
+	}
 	if !d.olOK {
 		return nil
 	}
 	return d.olTree
 }
+
+// SetServerOutline 换上语言服务器给的大纲 t（对应缓冲区版本 ver）；t 为 nil 回到解析的。
+func (d *Doc) SetServerOutline(t *outline.Tree, ver uint64) { d.srvTree, d.srvVer = t, ver }
+
+// ServerOutline 是语言服务器给的大纲和它对应的版本；没有为 nil。
+func (d *Doc) ServerOutline() (*outline.Tree, uint64) { return d.srvTree, d.srvVer }
 
 // outlineParses 数 Outline 真解析了几次（测试看打字时是不是每个键都整篇解析）。
 var outlineParses atomic.Int64
@@ -833,6 +852,9 @@ var StickySlow = time.Millisecond
 // StickyOutline 是粘性滚动用的大纲（ui/sticky.go）：小文件和 Outline 一样；大的、解析慢的改着的时候先给旧的那棵（行号可能差几行），
 // wait > 0 时过这么久再来问。
 func (d *Doc) StickyOutline(now time.Time) (t *outline.Tree, wait time.Duration) {
+	if d.srvTree != nil {
+		return d.Outline(), 0
+	}
 	if !d.olOK || d.Buf == nil || d.Buf.Len() <= StickyQuick && d.olCost < StickySlow {
 		return d.Outline(), 0
 	}
@@ -919,7 +941,7 @@ func (d *Doc) SetLang(name string) {
 
 // Editable 是能不能保存：磁盘上的文本文件（不是大文件），编码能原样写回；设置文档（保存是套用设置，app.WriteDoc 里分开走）。
 func (d *Doc) Editable() bool {
-	return d.Kind == SettingsDoc && d.Buf != nil || d.Kind == File && d.Buf != nil && d.Abs != "" && !d.Big && !d.Hex && d.Enc.Writable() && !d.Lossy && !d.Broken && d.Snapshot == 0
+	return d.Kind == SettingsDoc && d.Buf != nil || d.Kind == File && d.Buf != nil && d.Abs != "" && !d.Big && !d.Hex && d.Enc.Writable() && !d.Lossy && !d.Broken && d.Snapshot == 0 && !d.Locked
 }
 
 // Convertible 是只读条和编码菜单里能不能"转成 UTF-8…"：磁盘上不大的文件，不是 UTF-8 的文本编码，解得通。
@@ -1128,7 +1150,7 @@ func (d *Doc) ApplyFile(gen int, l Loaded) bool {
 		d.Hex = false
 		d.Bitmap, d.Enc, d.Big, d.Lossy, d.Broken = nil, l.Enc, l.Big, l.Lossy, l.Broken
 		d.setText(l)
-		d.St.ReadOnly = !l.Editable || d.Snapshot != 0 // 本地历史的那一份只读
+		d.St.ReadOnly = !l.Editable || d.Snapshot != 0 || d.Locked // 本地历史的那一份、硬性只读的只读
 	}
 	return true
 }

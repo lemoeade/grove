@@ -390,7 +390,7 @@ func (a *App) workspaceSymbolItems(q string) ([]PaletteItem, string) {
 		items[i] = PaletteItem{Kind: ItemSymbol, Text: h.s.Name, Hits: hits, Detail: h.s.Detail, Sym: h.s.Kind,
 			Loc: h.r.Name + "/" + h.rel + ":" + strconv.Itoa(int(h.s.Line)+1), repo: h.r, path: h.rel, jump: docs.Jump{Line: int(h.s.Line)}, at: true}
 	}
-	return items, progress(note)
+	return a.lspWorkspaceMerge(q, items, progress(note)) // 语言服务器的接在后面（lspsym.go）
 }
 
 // symHit 是 "#" 匹配上的一个符号。

@@ -90,6 +90,7 @@ func (a *App) removeRepo(r *Repo) {
 	a.Repos = slices.Delete(a.Repos, i, i+1)
 	a.dropUndo(r)
 	a.dropProblems(r.Root)
+	a.lspDropRoot(r.Root)
 	a.FileChosen.Clear()
 	a.GitChosen.Clear()
 	if j := slices.Index(a.St.Added, r.Root); j >= 0 {

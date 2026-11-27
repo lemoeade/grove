@@ -15,6 +15,7 @@ import (
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/highlight"
 	"github.com/lemoeade/grove/internal/i18n"
+	"github.com/lemoeade/grove/internal/lsp"
 	"github.com/lemoeade/grove/internal/snippets"
 	"github.com/lemoeade/grove/internal/version"
 	"github.com/lemoeade/grove/internal/workspace"
@@ -41,8 +42,8 @@ var (
 
 // settingsPages 是设置窗口左边侧栏的分组；settingsPageIcons 是每组前面的图标，一一对应。
 var (
-	settingsPages     = []string{"外观", "编辑器", "格式化", "文件树", "终端", "Git", "片段", "语言", "更新", "快捷键"}
-	settingsPageIcons = []*wui.SVG{iconPalette, iconType, iconOutput, iconFiles, iconTerminal, iconBranch, iconBraces, iconGlobe, iconFetch, iconKeyboard}
+	settingsPages     = []string{"外观", "编辑器", "格式化", "文件树", "终端", "Git", "片段", "语言", lspPageName, "更新", "快捷键"}
+	settingsPageIcons = []*wui.SVG{iconPalette, iconType, iconOutput, iconFiles, iconTerminal, iconBranch, iconBraces, iconGlobe, iconCode, iconFetch, iconKeyboard}
 )
 
 const (
@@ -97,6 +98,12 @@ func SettingsView(a *app.App) func(c *wui.Context) {
 	var profEdit []profileEdit
 	var keys keysView // 快捷键页
 	return func(c *wui.Context) {
+		if settingsWant != "" { // 别处要翻到某一页（状态栏的"语言服务器设置…"）
+			if i := slices.Index(settingsPages, settingsWant); i >= 0 {
+				page, query = i, ""
+			}
+			settingsWant = ""
+		}
 		t := c.Theme()
 		applyAccent(a, t)
 		c.SetZoom(a.ZoomFactor())
@@ -391,15 +398,16 @@ func SettingsView(a *app.App) func(c *wui.Context) {
 			}},
 			{6, "片段目录", snippetDirDesc, func(c *wui.Context, l, d string) { snippetDirField(a, c, l, d) }},
 			{7, "界面语言", "", func(c *wui.Context, l, d string) { langField(c, l, d, s, done) }},
-			{8, "自动检查更新", "每天在后台看一次 GitHub 上有没有新版本，有就弹窗说改了什么，装不装由你", func(c *wui.Context, l, d string) {
+			{9, "自动检查更新", "每天在后台看一次 GitHub 上有没有新版本，有就弹窗说改了什么，装不装由你", func(c *wui.Context, l, d string) {
 				updateToggle(c, l, d, func(u *app.UpdateHooks) func() bool { return u.AutoCheck }, func(u *app.UpdateHooks) func(bool) { return u.SetAutoCheck }, nil)
 			}},
-			{8, "自动下载并安装更新", "有新版本不问就下载、验签、装好，下次启动时生效", func(c *wui.Context, l, d string) {
+			{9, "自动下载并安装更新", "有新版本不问就下载、验签、装好，下次启动时生效", func(c *wui.Context, l, d string) {
 				updateToggle(c, l, d, func(u *app.UpdateHooks) func() bool { return u.AutoDownload }, func(u *app.UpdateHooks) func(bool) { return u.SetAutoDownload },
 					func(u *app.UpdateHooks) bool { return u.AutoCheck != nil && u.AutoCheck() })
 			}},
-			{8, "版本", "", func(c *wui.Context, l, _ string) { updateStatusField(a, c, l) }},
+			{9, "版本", "", func(c *wui.Context, l, _ string) { updateStatusField(a, c, l) }},
 		}
+		rows = append(rows, lspSettingRows(a, s, done)...) // 语言服务器页（lspsettings.go）
 		q := strings.ToLower(strings.TrimSpace(query))
 		c.OnShortcut(wui.Cmd, wui.KeyF, func() { box.Focus(c) })
 		wui.Row(c).Fill().AlignItems(wui.Stretch).Children(func() {
@@ -475,6 +483,8 @@ func SettingsView(a *app.App) func(c *wui.Context) {
 							foot(i18n.T("Shell、回滚大小、光标闪烁、⌥ 作为 Meta 键和后台运行新开的终端才用（开着的按“重新启动终端”）；字体、配色和选中即复制马上换。"))
 						case 6:
 							snippetTables(a, c)
+						case lspPage:
+							foot(i18n.T(lspFoot))
 						}
 					})
 				})
@@ -1119,6 +1129,7 @@ var settingsGroups = map[[2]any]string{
 	{3, "显示被忽略的文件"}: "列出什么",
 	{4, "Shell"}:    "启动", {4, "字体"}: "外观", {4, "回滚（MB）"}: "行为", {4, "关掉窗口后终端继续在后台运行"}: "后台", {4, "agent 命令"}: "",
 	{5, "拉取方式"}: "同步", {5, "在 Git 栏显示工作树"}: "显示", {5, "作者名字"}: "作者", {5, "网页风格"}: "在网页打开",
+	{lspPage, lsp.Gopls}: "", {lspPage, lsp.TSServer}: "", {lspPage, lspIdleLabel}: "", // 语言服务器页：一个服务器一块
 }
 
 // settingsCards 画一页（after：格式化页底下那段说明后面的检查那组，afterFoot）：一块一块圆角底，块里一行一项、细线隔开。

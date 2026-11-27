@@ -129,6 +129,8 @@ func docStatus(a *app.App, c *wui.Context, d *docs.Doc) {
 		item(app.KeyHint("file.save", "没应用 · %s", "没应用")).FontWeight(600).TextColor(t.Warning)
 	case d.Kind == docs.SettingsDoc:
 		item(i18n.T("和现在的设置一样"))
+	case d.Locked: // 跳到仓库外的定义：硬性只读
+		item(i18n.T("只读 · 不在工作区的仓库里")).Tooltip(i18n.T("跳到定义时打开的仓库外的文件；只能看、接着跳，不能改"))
 	case d.Modified():
 		item(app.KeyHint("file.save", "未保存 · %s", "未保存")).FontWeight(600).TextColor(t.Warning)
 	case r != nil && app.ChangedIn(r, d.Rel) != 0:

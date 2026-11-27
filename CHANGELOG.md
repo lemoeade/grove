@@ -4,6 +4,10 @@ What changed in each version, newest first.
 
 ## Unreleased
 
+- Right-clicking the Dock icon lists recent workspaces (folders included, not only `.code-workspace` files) that
+  aren't already open, with their location; choosing one opens it in a new window, or in the frontmost window if that
+  one is empty. New Window is there too. Grove no longer adds workspace files to the system's recent items, so they
+  don't show up twice; the entries an earlier version added are cleared at launch.
 - The settings window has a sidebar: the pages (Appearance, Editor, … Shortcuts) are listed on the left with an icon each,
   under the search box and "More", and the right side shows the page title above its options. The row of ten tabs across
   the top no longer pushes the search box out of the window at the default size, which happened in English especially.
@@ -42,6 +46,32 @@ What changed in each version, newest first.
 - In a file tab with the minimap on, a long line's text now stops at the minimap's left edge. Before, the text kept
   going underneath the minimap and the overview ruler, and in a file too short to scroll, half-cut glyphs showed
   through at the far right edge.
+- Optional language servers for Go (`gopls`) and TypeScript / JavaScript (`typescript-language-server`), off by
+  default: turn them on under the new Settings → Language Servers page. Go to Definition and hover ask the server first
+  and fall back to the name-based lookup when it is missing, still starting or slow; its diagnostics appear in the
+  Problems panel next to those from check commands, with duplicates hidden. One process serves every repository and
+  stops after the files are closed for a while (10 minutes by default). The status bar shows the current file's server
+  (a spinner while starting, an amber dot after an error) with Restart, Stop, Show Language Server Log and Language
+  Server Settings… in its menu, and the Command Palette has Restart Language Servers, Stop All Language Servers and a
+  toggle per server. The settings page shows each server's PID, memory and folders, or the install command to copy when
+  it isn't found (Grove never installs or downloads anything). A definition outside every repository, such as in the Go
+  module cache, opens read-only.
+- Language servers now also give completions, Signature Help, the outline, workspace symbols and Find References.
+  Completions merge the server's items (first, in the server's order) with snippets and words, without duplicates; each
+  server item shows a mark for its kind and its type on the right, and the selected one shows its documentation beside
+  the list. Accepting an item applies the server's edit and any import it adds as one undo step, in memory only.
+  Signature Help opens when you type `(` or `,` in a call, or with ⇧⌘Space; it shows the signature with the current
+  parameter in bold and colour, "1 of 2" for overloads, and the parameter's and function's documentation, above the
+  caret line and clear of the completion list. The Outline view, ⌃⇧O and sticky scroll use the server's symbols, ⌘T adds
+  the server's workspace symbols (with their package) after the name-based ones, and ⇧F12 lists the server's references
+  in the Command Palette under "N references · gopls", falling back to the text search with a note when the server finds
+  none. Edits are sent to servers incrementally, files created, changed or deleted on disk (a branch switch, `git pull`,
+  generated code) are passed on to them, and while a server is loading the status bar item spins and its tooltip and
+  the settings page show the server's progress. Everything falls back to the name-based features when a server is off,
+  missing, starting or slow; with language servers off nothing changes. With mygo's editor
+  (`WORKBENCH_GED_EDITOR=off`) the list keeps mygo's order and icons, and an added import is a second undo step.
+- In a narrow or short file tab, the completion list stays inside the editor: it gets narrower and shows fewer rows
+  instead of running past the right or bottom edge.
 
 ## v0.3.0 — 2026-11-23
 

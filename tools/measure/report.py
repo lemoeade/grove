@@ -6,6 +6,7 @@
   python3 -I report.py plot <out.png> <目录>... 折线图（没有 matplotlib 就只说一声）
   python3 -I report.py --selftest
 
+语言服务器（Grove 起的别的子孙进程）的进程数和 RSS 单独报，不算进 Grove 的数（100 / 300 MB 的线只管 Grove 自己）。
 MiB = 字节 / 1 048 576；和活动监视器、10-28 的记录对照时用十进制 MB（字节 / 1 000 000）。
 """
 
@@ -32,12 +33,17 @@ class Run:
                 k, _, v = line.rstrip("\n").partition("=")
                 self.meta[k] = v
         self.label = self.meta.get("label") or os.path.basename(path)
-        self.samples = []  # (秒, 字节, shell 个数, shell RSS 字节)；头 15 s 每 0.5 s 一个点，秒带一位小数
+        # (秒, 字节, shell 个数, shell RSS 字节, 语言服务器进程数, 语言服务器 RSS 字节)；头 15 s 每 0.5 s 一个点，秒带一位小数。
+        # 语言服务器两列是后加的：老的 samples.csv 只有四列，补 0，has_lsp 记着有没有这两列
+        self.samples = []
+        self.has_lsp = False
         with open(os.path.join(path, "samples.csv"), encoding="utf-8") as f:
-            next(f, None)
+            self.has_lsp = "lsp_procs" in next(f, "")
             for line in f:
                 parts = line.strip().split(",")
                 if len(parts) == 4:
+                    parts += ["0", "0"]
+                if len(parts) == 6:
                     self.samples.append((float(parts[0]), *(int(x) for x in parts[1:])))
         at = self.meta.get("allopen_at", "")
         self.base = int(at) if at.isdigit() else 0
@@ -176,6 +182,10 @@ def summary(run):
     if run.samples:
         last = run.samples[-1]
         out.append(f"  shell {last[2]} 个，合计 RSS {mib(last[3]):.1f} MiB")
+        if run.has_lsp:
+            top = max(run.samples, key=lambda s: s[5])
+            out.append(f"  语言服务器（不算在 Grove 里）最后 {last[4]} 个进程、合计 RSS {mib(last[5]):.1f} MiB；"
+                       f"最多 {mib(top[5]):.1f} MiB（第 {top[0]:g} s，{top[4]} 个进程）")
     out.append(f"  CPU（起来 15 s 后 top 6 次平均）{run.cpu:.2f}%" if run.cpu is not None else "  CPU 没采到")
     if run.frames:
         late = sum(1 for t in run.frames if t >= run.base + SETTLE)
@@ -192,19 +202,20 @@ def summary(run):
     return "\n".join(out)
 
 
-TABLE_HEAD = ("| 标签 | 版本 | 启动峰值 | 稳定中位 | 最大 | 最后 | shell（个 / MiB） | CPU | 全部就绪 |\n"
-              "| --- | --- | --- | --- | --- | --- | --- | --- | --- |")
+TABLE_HEAD = ("| 标签 | 版本 | 启动峰值 | 稳定中位 | 最大 | 最后 | shell（个 / MiB） | 语言服务器（个 / MiB） | CPU | 全部就绪 |\n"
+              "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |")
 
 
 def table_row(run):
     p, st = run.peak(), [s[1] for s in run.stable()]
-    last = run.samples[-1] if run.samples else (0, 0, 0, 0)
+    last = run.samples[-1] if run.samples else (0, 0, 0, 0, 0, 0)
     cell = lambda v: f"{mib(v):.1f}" if v is not None else "—"
     ready = run.ready()
-    return "| {} | {} | {} | {} | {} | {} | {} / {:.1f} | {} | {} |".format(
+    return "| {} | {} | {} | {} | {} | {} | {} / {:.1f} | {} | {} | {} |".format(
         run.label + ("（到过前台）" if front_spans(run) else ""), run.meta.get("version", "?"), cell(p[1] if p else None),
         cell(statistics.median(st) if st else None), cell(max(st) if st else None), cell(st[-1] if st else None),
-        last[2], mib(last[3]), f"{run.cpu:.2f}%" if run.cpu is not None else "—",
+        last[2], mib(last[3]), f"{last[4]} / {mib(last[5]):.1f}" if run.has_lsp else "—",
+        f"{run.cpu:.2f}%" if run.cpu is not None else "—",
         f"{ready} ms" if ready is not None else "—")
 
 
@@ -252,7 +263,8 @@ def selftest():
         with open(os.path.join(d, "front.txt"), "w", encoding="utf-8") as f:
             f.write("0 19923 /Applications/Claude.app/Contents/MacOS/Claude\n")
         run = Run(d)
-        assert run.peak() == (2.5, 230 * MIB, 1, 5 * MIB), run.peak()
+        assert run.peak() == (2.5, 230 * MIB, 1, 5 * MIB, 0, 0), run.peak()  # 老的四列：语言服务器补 0
+        assert not run.has_lsp
         assert len(run.stable()) == (1800 - 60) // 5 + 1
         (na, nb), a, b = run.halves()
         assert (na, mib(a), mib(b)) == ("前一半", 88, 90), (na, a, b)
@@ -264,7 +276,23 @@ def selftest():
                      "帧：共 2 帧，最后一帧第 90 s，稳定段里 1 帧", "一直在后台"):
             assert want in s, (want, s)
         row = table_row(run)
-        assert row == "| idle | 0.18.4 | 230.0 | 88.0 | 90.0 | 90.0 | 1 / 5.0 | 0.50% | 812 ms |", row
+        assert row == "| idle | 0.18.4 | 230.0 | 88.0 | 90.0 | 90.0 | 1 / 5.0 | — | 0.50% | 812 ms |", row
+        assert "语言服务器" not in s, s
+
+        # 新的六列：语言服务器的进程数和 RSS 单独报，不算进 Grove 的数
+        with open(os.path.join(d, "samples.csv"), encoding="utf-8") as f:
+            old = f.read().splitlines()
+        with open(os.path.join(d, "samples.csv"), "w", encoding="utf-8") as f:
+            f.write("sec,footprint_bytes,shells,shell_rss_bytes,lsp_procs,lsp_rss_bytes\n")
+            for i, line in enumerate(old[1:]):
+                f.write(line + (f",2,{(300 if i == 100 else 180) * MIB}\n"))
+        run = Run(d)
+        assert run.has_lsp and run.peak() == (2.5, 230 * MIB, 1, 5 * MIB, 2, 180 * MIB), run.peak()
+        s = summary(run)
+        assert "语言服务器（不算在 Grove 里）最后 2 个进程、合计 RSS 180.0 MiB；最多 300.0 MiB" in s, s
+        assert "中位 88.0、最大 90.0" in s, s
+        row = table_row(run)
+        assert row == "| idle | 0.18.4 | 230.0 | 88.0 | 90.0 | 90.0 | 1 / 5.0 | 2 / 180.0 | 0.50% | 812 ms |", row
 
         # 全开：稳定段从"全开："那行起算；2 h 以上比第 1 h 和最后 1 h
         with open(os.path.join(d, "meta.txt"), "a", encoding="utf-8") as f:

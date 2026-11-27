@@ -256,18 +256,16 @@ func main() {
 			}
 		}
 
+		// 最近的工作区由 Grove 自己的程序坞菜单列（app.DockMenu），不再记进系统的"最近使用"：以前记的工作区文件
+		// 会在程序坞菜单里再出现一遍，清掉。用另一份 state.json 时（量内存、手测）不动。
+		if os.Getenv("WORKBENCH_STATE") == "" {
+			mygo.App.ClearRecentDocuments()
+		}
+
 		// 每个新的 App：跟着进程走的回调和日志目录。
 		wins.Setup = func(a *app.App) {
 			a.HasMenu = true
 			a.LogDir, a.LastCrash = logDir, lastCrash
-			if os.Getenv("WORKBENCH_STATE") == "" { // 用另一份 state.json 时（量内存、手测）不动系统的"最近使用"
-				a.OnRecent = func(p string) { // 只记工作区文件：从程序坞的"最近使用"打开的目录会当成"加仓库"（OpenArg）
-					if filepath.Ext(p) == ".code-workspace" {
-						mygo.App.AddRecentDocument(p)
-					}
-				}
-				a.OnClearRecent = func() { mygo.App.ClearRecentDocuments() }
-			}
 			a.OnSettings = onSettings
 			a.OpenSettings = func() { openSettings(a) }
 			a.OpenAbout = func() { openAbout(a) }

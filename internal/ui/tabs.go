@@ -523,6 +523,7 @@ func docContent(a *app.App, c *wui.Context, d *docs.Doc, focused bool) {
 		}
 		a.SyncInlineBlame(d, focused) // 设置里开着行内 blame：光标行末尾那一条（只在键盘所在那组的当前标签上）
 		a.SyncProblems(d)             // 检查报的问题：这个文件的变了才重设诊断
+		a.SyncLSP(d)                  // 语言服务器：开着的语言第一次看见时交过去，改了发改动
 		d.St.ContextMenu = func(m *wui.Menu) { docMenu(a, nativeMenu(m), d) }
 		if d.Top > 0 { // 恢复的标签：第一帧就滚（光标在视野里就不再动），光标不在视野里第一帧会被挪走，排过版再滚一次
 			d.ScrollTo(d.Top)
@@ -534,6 +535,7 @@ func docContent(a *app.App, c *wui.Context, d *docs.Doc, focused bool) {
 		}
 		a.SnipTick(d)     // 代码片段：补全里选了的认出来开始跳位，跳位会话跟着改动挪
 		a.CompleteTick(d) // 词补全：敲完一个整词时列表里拿掉它，回车好换行
+		a.LSPTick(d)      // 语言服务器：补全不全时接着问、签名帮助跟着打字、大纲换成服务器的（没开时什么都不做）
 		d.St.OnCompletion = nil
 		if d.Kind == docs.File && d.Editable() {
 			d.St.OnCompletion = func(req editor.CompletionRequest) { a.Complete(d, req) }

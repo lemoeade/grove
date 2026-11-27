@@ -21,6 +21,9 @@ func hoverSetup(a *app.App, d *docs.Doc) {
 	}
 	d.St.OnHover = func(req editor.HoverRequest) {
 		h := a.HoverAt(d, req.Offset)
+		if lh := a.LSPHover(d, req.Offset, nil); lh != nil { // 语言服务器的：有缓存就用，没有这次先发请求，下次悬停就有了
+			h = lh
+		}
 		if h == nil {
 			return
 		}
@@ -33,6 +36,9 @@ func hoverBody(a *app.App, c *wui.Context, d *docs.Doc, h *app.Hover) {
 	t := c.Theme()
 	if h.Doc != "" {
 		wui.Text(c, h.Doc).FontSize(t.FontSize - 1).TextColor(t.TextMuted).Shrink(1)
+	}
+	if h.Loc == "" && h.More == 0 { // 语言服务器给的：没有位置那一行
+		return
 	}
 	wui.Row(c).Gap(t.Space(1)).AlignItems(wui.Center).Children(func() {
 		if linkButton(c, h.Loc, i18n.T("打开定义")).Clicked() {

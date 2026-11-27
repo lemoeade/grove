@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/egoist/mygo"
@@ -33,6 +34,11 @@ func (a *App) menuSignature() string {
 		b.WriteByte(';')
 	}
 	b.WriteByte('|')
+	for _, o := range a.peers() { // 开着的工作区不进程序坞菜单
+		b.WriteString(o.WsPath)
+		b.WriteByte(';')
+	}
+	b.WriteByte('|')
 	for _, p := range a.St.Settings.Profiles() {
 		b.WriteString(p.Name)
 		b.WriteByte(';')
@@ -50,6 +56,7 @@ func (a *App) SyncMenu() {
 	if sig := a.menuSignature(); sig != a.menuSig {
 		a.menuSig = sig
 		mygo.App.SetMenu(a.BuildMenu())
+		mygo.App.Dock.SetMenu(a.DockMenu())
 	}
 }
 
@@ -107,6 +114,35 @@ func (a *App) recentMenu() *mygo.MenuItem {
 	}
 	items = append(items, a.menuItem(Find("file.clearRecent")))
 	return &mygo.MenuItem{Label: i18n.T("最近的工作区"), Submenu: items}
+}
+
+// DockMenu 是右键程序坞图标时的菜单：最近的工作区里还没开着的（开着的窗口系统自己会列），点了在新窗口里打开
+// （和从访达交进来的一样走 Route），再是"新建窗口"。
+func (a *App) DockMenu() *mygo.Menu {
+	var items []*mygo.MenuItem
+	for _, p := range a.RecentWorkspaces() {
+		if slices.ContainsFunc(a.peers(), func(o *App) bool { return o.WsPath == p }) {
+			continue
+		}
+		items = append(items, &mygo.MenuItem{Label: WsLabel(p), ToolTip: p,
+			Click: func(_ *mygo.MenuItem, win *mygo.Window) { t := a.target(win); t.Update(func() { t.openFromDock(p) }) }})
+	}
+	if len(items) > 0 {
+		items = append([]*mygo.MenuItem{{Label: i18n.T("最近的工作区"), Disabled: true}}, items...)
+		items = append(items, mygo.Separator())
+	}
+	items = append(items, a.menuItem(Find("file.newWindow")))
+	return mygo.NewMenu(items)
+}
+
+// openFromDock 打开程序坞菜单里点的工作区 p：有窗口注册表时和外面交进来的一样（Route：开新窗口，
+// 前台是空工作区就在它里面开）；没有（测试）时在这个窗口里换。
+func (a *App) openFromDock(p string) {
+	if a.Windows == nil {
+		a.OpenWorkspace(p)
+		return
+	}
+	a.Windows.Route([]string{p})
 }
 
 // profileMenu 是终端菜单里的"用配置新建终端"：默认的 shell，再是设置里的每个终端配置，点了在当前仓库开一个；

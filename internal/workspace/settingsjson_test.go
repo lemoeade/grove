@@ -3,6 +3,7 @@ package workspace
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"reflect"
 	"slices"
 	"strings"
@@ -21,7 +22,7 @@ func TestSettingsJSON(t *testing.T) {
 	if err := json.Unmarshal([]byte(empty), &top); err != nil || len(top) != len(keys) {
 		t.Fatalf("零值的 JSON 不全：%v %d 个键\n%s", err, len(top), empty)
 	}
-	for _, want := range []string{"{\n  \"theme\": \"\",\n", "\n  \"editorSize\": 0,\n", "\n  \"termProfiles\": [],\n", "\n  \"formatters\": {}"} {
+	for _, want := range []string{"{\n  \"theme\": \"\",\n", "\n  \"editorSize\": 0,\n", "\n  \"termProfiles\": [],\n", "\n  \"formatters\": {}", "\n  \"languageServers\": {},\n", "\n  \"languageServerIdleMinutes\": 0,\n"} {
 		if !strings.Contains(empty, want) {
 			t.Errorf("零值的 JSON 里没有 %q", want)
 		}
@@ -33,7 +34,8 @@ func TestSettingsJSON(t *testing.T) {
 	s := Settings{Theme: "dark", Zoom: 125, EditorSize: 15, Wrap: "all", Shell: "/bin/sh", TermSize: 13.5,
 		TermProfiles: []TermProfile{{Name: "login", Shell: "/bin/sh", Args: []string{"-l"}}},
 		WebHosts:     []WebHost{{Host: "git.example.com", Kind: "gitlab"}},
-		Formatters:   map[string]string{"Go": "gofmt", "Markdown": "-"}}
+		Formatters:   map[string]string{"Go": "gofmt", "Markdown": "-"},
+		LangServers:  map[string]LangServer{"gopls": {On: true}, "typescript-language-server": {Cmd: "/opt/bin/tsls --stdio"}}, LSPIdle: 20}
 	back, err := ParseSettings(SettingsJSON(s))
 	if err != nil {
 		t.Fatal(err)
@@ -41,7 +43,7 @@ func TestSettingsJSON(t *testing.T) {
 	if ch := ChangedKeys(s, back); len(ch) != 0 {
 		t.Fatalf("写出来再解回去变了：%v", ch)
 	}
-	if ch := ChangedKeys(Settings{}, s); !slices.Equal(ch, []string{"theme", "zoom", "editorSize", "wrap", "shell", "termSize", "termProfiles", "webHosts", "formatters"}) {
+	if ch := ChangedKeys(Settings{}, s); !slices.Equal(ch, []string{"theme", "zoom", "editorSize", "wrap", "shell", "termSize", "termProfiles", "webHosts", "formatters", "languageServers", "languageServerIdleMinutes"}) {
 		t.Fatalf("ChangedKeys = %v", ch)
 	}
 	if ch := ChangedKeys(Settings{Formatters: map[string]string{}}, Settings{}); len(ch) != 0 {
@@ -123,5 +125,39 @@ func TestFrostClamp(t *testing.T) {
 	}
 	if s := (Settings{}); s.FrostPercent() != DefaultFrost {
 		t.Fatal("零值的浮层不透明度不是 DefaultFrost")
+	}
+}
+
+// 语言服务器的设置：Clamp 丢掉空名字、什么都没设的项，命令太长或带换行的换回内置，最多 MaxLangServers 个，
+// 空闲分钟数超出 0–MaxLSPIdle 的回到默认；不改原来的表（几个窗口共用）。
+func TestLangServerClamp(t *testing.T) {
+	long := strings.Repeat("x", MaxLangServerCmd+1)
+	in := map[string]LangServer{"": {On: true}, "gopls": {On: true, Cmd: "  gopls -rpc.trace  "}, "empty": {}, "bad": {On: true, Cmd: "a\nb"}, "long": {On: true, Cmd: long}}
+	s := Settings{LangServers: in, LSPIdle: 30}
+	s.Clamp()
+	want := map[string]LangServer{"gopls": {On: true, Cmd: "gopls -rpc.trace"}, "bad": {On: true}, "long": {On: true}}
+	if !reflect.DeepEqual(s.LangServers, want) || s.LSPIdle != 30 {
+		t.Fatalf("Clamp 后 %+v %d", s.LangServers, s.LSPIdle)
+	}
+	if len(in) != 5 || in["gopls"].Cmd != "  gopls -rpc.trace  " {
+		t.Fatalf("Clamp 改了原来的表：%+v", in)
+	}
+	for in, want := range map[int]int{-1: 0, 0: 0, 1: 1, MaxLSPIdle: MaxLSPIdle, MaxLSPIdle + 1: 0} {
+		s := Settings{LSPIdle: in}
+		if s.Clamp(); s.LSPIdle != want {
+			t.Errorf("Clamp(LSPIdle %d) = %d，要 %d", in, s.LSPIdle, want)
+		}
+	}
+	many := map[string]LangServer{}
+	for i := range MaxLangServers + 10 {
+		many[fmt.Sprintf("s%03d", i)] = LangServer{On: true}
+	}
+	s = Settings{LangServers: many}
+	if s.Clamp(); len(s.LangServers) != MaxLangServers {
+		t.Fatalf("最多 %d 个，留了 %d 个", MaxLangServers, len(s.LangServers))
+	}
+	s = Settings{LangServers: map[string]LangServer{"x": {}}}
+	if s.Clamp(); s.LangServers != nil {
+		t.Fatalf("全是默认的表该是 nil：%+v", s.LangServers)
 	}
 }

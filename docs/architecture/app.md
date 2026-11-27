@@ -62,8 +62,9 @@ Generated from the registry:
 
 - **The menu bar** (`BuildMenu` in `app/menu.go`). `SyncMenu` compares `menuSignature` every frame and rebuilds only when it
   changes; the signature covers checked states, the repository list, recent workspaces, terminal profiles, the UI language,
-  `keyRev` and `KeyRecording`. The menu bar belongs to the whole app (`mygo.App.SetMenu`), and only the frontmost window's `App`
-  syncs it; a menu item's Click finds the `App` from the window passed in (`target(win)`). Menu items are never grayed out;
+  `keyRev` and `KeyRecording`, plus the workspaces open in windows (for the Dock menu). The menu bar belongs to the whole app
+  (`mygo.App.SetMenu`), and only the frontmost window's `App` syncs it, together with the Dock icon's menu (`DockMenu`:
+  recent workspaces not already open, then New Window); a menu item's Click finds the `App` from the window passed in (`target(win)`). Menu items are never grayed out;
   clicking a command that can't run does nothing.
 - **Window shortcuts**. With a menu bar, the menu receives key presses first, so menu shortcuts take precedence over the editor's
   shortcuts for the same key; without a menu bar (tests, `WORKBENCH_PLAIN`), `BindShortcuts` registers the same set on the window

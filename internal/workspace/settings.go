@@ -87,9 +87,26 @@ type Settings struct {
 	LintOnSave bool              `json:"lintOnSave,omitempty"` // 保存后跑外部检查命令，问题标进编辑器、列进问题面板，默认关
 	Linters    map[string]string `json:"linters,omitempty"`    // 每种语言的检查命令：没有或 "" 是内置默认，"-" 是不检查
 
+	// 语言服务器（app/lsp.go、internal/lsp）：默认都关，开了的语言跳转定义、悬停、问题先问语言服务器
+	LangServers map[string]LangServer `json:"languageServers,omitempty"`           // 键是语言服务器的名字（lsp.Spec.Name："gopls"、"typescript-language-server"）
+	LSPIdle     int                   `json:"languageServerIdleMinutes,omitempty"` // 没有打开的文件多少分钟后停掉语言服务器：0 为默认（lsp 包的 DefaultIdle），最多 MaxLSPIdle
+
 	// 语言
 	Lang string `json:"lang,omitempty"` // "en" 英文、"zh" 中文；"" 是没选过，按应用的默认（英文，i18n.Default）
 }
+
+// LangServer 是一个语言服务器的设置：On 开着才会启动；Cmd 非空时代替内置的命令（按空白分开，第一个是可执行文件）。
+type LangServer struct {
+	On  bool   `json:"on,omitempty"`
+	Cmd string `json:"command,omitempty"`
+}
+
+// 语言服务器设置的上限（Clamp）。
+const (
+	MaxLangServers   = 32  // 最多几个语言服务器的设置
+	MaxLangServerCmd = 512 // 命令最长几字节
+	MaxLSPIdle       = 240 // 空闲停掉的分钟数最多多少
+)
 
 // WebHost 是设置里"网页风格"表的一行：这台主机（远程地址里的主机名，https 的带端口）的网页按 Kind 拼。
 type WebHost struct {
@@ -268,5 +285,39 @@ func (s *Settings) Clamp() {
 		s.HistoryDays = 0
 	}
 	s.TermProfiles = s.Profiles()
+	if s.LSPIdle < 0 || s.LSPIdle > MaxLSPIdle {
+		s.LSPIdle = 0
+	}
+	s.LangServers = clampLangServers(s.LangServers)
 	s.WebHosts = slices.DeleteFunc(s.WebHosts, func(h WebHost) bool { return !slices.Contains(WebKinds, h.Kind) || len(h.Host) > 255 })
+}
+
+// clampLangServers 丢掉名字空的、太长的项和什么都没设的项（零值就是默认），命令太长或带 NUL / 换行的换回内置的；
+// 最多留 MaxLangServers 个（按名字排的前几个）。返回新的表，不改 m（设置的表在几个窗口之间是共用的）。
+func clampLangServers(m map[string]LangServer) map[string]LangServer {
+	names := make([]string, 0, len(m))
+	for k := range m {
+		if k != "" && len(k) <= 100 && !strings.ContainsAny(k, "\x00\n") {
+			names = append(names, k)
+		}
+	}
+	slices.Sort(names)
+	var out map[string]LangServer
+	for _, k := range names {
+		v := m[k]
+		v.Cmd = strings.TrimSpace(v.Cmd)
+		if len(v.Cmd) > MaxLangServerCmd || strings.ContainsAny(v.Cmd, "\x00\n\r") {
+			v.Cmd = ""
+		}
+		if v == (LangServer{}) {
+			continue
+		}
+		if out == nil {
+			out = map[string]LangServer{}
+		}
+		if out[k] = v; len(out) == MaxLangServers {
+			break
+		}
+	}
+	return out
 }

@@ -38,6 +38,7 @@ func (a *App) SettingsChanged() {
 			}
 		})
 		o.syncSettingsDocs()
+		o.lspCheckSettings() // 语言服务器的开关、命令、空闲时长（lsp.go）
 	}
 	a.SaveState()
 	for _, o := range a.peers() {

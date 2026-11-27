@@ -82,6 +82,8 @@ type PaletteItem struct {
 	at   bool      // 有 jump
 	task tasks.Task
 	snip snippets.Snippet
+	abs  string // 仓库外的文件（语言服务器给的定义在标准库、模块缓存里）：只读打开再跳到 jump
+	ref  bool   // 查找引用的一处（不记进最近跳过的符号）
 }
 
 // PaletteState 是面板的状态。
@@ -105,6 +107,8 @@ type PaletteState struct {
 	defs    string
 	defFrom *docs.Doc
 	defQual string
+	lspDefs []PaletteItem // 语言服务器给的几处（lsp.go）：有就列它们，不按名字找
+	lspNote string        // 列 lspDefs 时的提示（查找引用："N 处引用"）
 }
 
 // OpenPalette 打开面板，输入框里预先放 prefix（"" 快速打开、">" 命令、">git " git 命令、"@" 当前文件的符号、"#" 所有仓库里的符号），
@@ -113,7 +117,7 @@ func (a *App) OpenPalette(prefix string) {
 	p := &a.Palette
 	p.Open, p.Text, p.Sel, p.sig = true, prefix, 0, "\x00"
 	p.PtrIn = false
-	p.defs, p.defFrom, p.defQual = "", nil, ""
+	p.defs, p.defFrom, p.defQual, p.lspDefs, p.lspNote = "", nil, "", nil, ""
 	for _, r := range a.Repos {
 		a.EnsureFiles(r)
 	}
@@ -123,7 +127,8 @@ func (a *App) OpenPalette(prefix string) {
 func (a *App) ClosePalette() {
 	p := &a.Palette
 	p.Open, p.Text, p.Items, p.Note, p.sig = false, "", nil, "", ""
-	p.defs, p.defFrom, p.defQual = "", nil, ""
+	p.defs, p.defFrom, p.defQual, p.lspDefs, p.lspNote = "", nil, "", nil, ""
+	a.lspCancelWsym()
 }
 
 // UpdatePalette 在输入或文件列表变了之后重算列表；界面每帧画面板前调。
@@ -138,7 +143,7 @@ func (a *App) UpdatePalette() {
 		fmt.Fprintf(&b, "\x00@%p:%d", d, d.Buf.Version()) // 符号跟着当前标签和它的内容
 	}
 	if strings.HasPrefix(p.Text, "#") {
-		fmt.Fprintf(&b, "\x00#%d", a.syms.ver) // 索引建着、更新了
+		fmt.Fprintf(&b, "\x00#%d:%d", a.syms.ver, a.lsps.wsym.ver) // 索引建着、更新了，语言服务器的结果回来了
 	}
 	if strings.HasPrefix(p.Text, "!") {
 		fmt.Fprintf(&b, "\x00!%d", a.taskVer) // 读完状态才有任务
@@ -167,6 +172,9 @@ func (a *App) paletteItems(text string) ([]PaletteItem, string) {
 	}
 	if rest, ok := strings.CutPrefix(text, "#"); ok {
 		if w := a.Palette.defs; w != "" && strings.TrimSpace(rest) == w {
+			if ds := a.Palette.lspDefs; len(ds) > 0 {
+				return ds, a.Palette.lspNote
+			}
 			return a.definitionItems(w)
 		}
 		return a.workspaceSymbolItems(strings.TrimSpace(rest))
@@ -532,9 +540,14 @@ func (a *App) acceptPalette(i int, side bool) {
 	}
 	it := p.Items[i]
 	kind := it.Kind
+	if it.abs != "" {
+		a.ClosePalette()
+		a.openLocked(it.abs, it.jump)
+		return
+	}
 	if kind == ItemSymbol && it.repo != nil {
 		kind = ItemFile // "名字@符号"、"#"：别的文件里的符号，打开它再跳过去
-		if it.Loc != "" {
+		if it.Loc != "" && !it.ref {
 			a.noteSymbol(it)
 		}
 	}

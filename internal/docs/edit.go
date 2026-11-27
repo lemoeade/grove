@@ -93,6 +93,8 @@ type Tip struct {
 	Start, End int
 	Code       string
 	Build      func(c *wui.Context)
+	// Keyboard 是跟着打字出来的（签名帮助）：指针离开编辑器不关，Esc、光标出了调用才关
+	Keyboard bool
 }
 
 // ShowHover 开悬停提示（和 State.ShowHover 一样）。

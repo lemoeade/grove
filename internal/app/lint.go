@@ -74,9 +74,11 @@ func CanLint(d *docs.Doc) bool {
 type Problem struct {
 	Root, Rel string // 仓库根和仓库内路径（/ 分隔）；仓库外的文件 Root 为空、Rel 是绝对路径
 	Line, Col int    // 从 1 起；Col 为 0 是命令没给列
-	Sev       editor.Severity
-	Msg       string
-	Source    string // 命令的第一个词（去掉目录）：go、tsc、eslint……
+	// EndLine、EndCol 是范围的尾（从 1 起，列按字节，不含）：语言服务器给的；0 是没有范围（按 Col 处的标识符尾算）
+	EndLine, EndCol int
+	Sev             editor.Severity
+	Msg             string
+	Source          string // 命令的第一个词（去掉目录）：go、tsc、eslint……
 }
 
 // Abs 是问题所在文件的绝对路径。
@@ -163,7 +165,7 @@ func (a *App) ProblemList() (list []Problem, errs, warns int) {
 	}
 	list = []Problem{}
 	errs, warns = 0, 0
-	for _, ps := range p.sets {
+	for _, ps := range dedupeLSP(p.sets) {
 		list = append(list, ps...)
 		for _, q := range ps {
 			switch q.Sev {
@@ -563,7 +565,7 @@ func (a *App) SyncProblems(d *docs.Doc) {
 }
 
 // diagnosticsIn 把 ps 换成文字 text 里的诊断：行列（从 1 起，列按字节）换成偏移，超出的夹到行尾；End 是从 Start 起的
-// 标识符尾（字母数字下划线），至少一个字。
+// 标识符尾（字母数字下划线），至少一个字；问题带了范围（EndLine，语言服务器的）时按范围。
 func diagnosticsIn(text string, ps []Problem) []editor.Diagnostic {
 	starts := []int{0}
 	for i := 0; i < len(text); i++ {
@@ -580,8 +582,18 @@ func diagnosticsIn(text string, ps []Problem) []editor.Diagnostic {
 		}
 		s := min(ls+max(q.Col-1, 0), le)
 		e := s
-		for e < le && (text[e] == '_' || text[e] >= '0' && text[e] <= '9' || text[e]|0x20 >= 'a' && text[e]|0x20 <= 'z' || text[e] >= 0x80) {
-			e++
+		if q.EndLine >= q.Line && q.EndLine > 0 {
+			el := min(q.EndLine, len(starts)) - 1
+			ee := len(text)
+			if el+1 < len(starts) {
+				ee = starts[el+1] - 1
+			}
+			e = min(starts[el]+max(q.EndCol-1, 0), ee)
+		}
+		if e <= s {
+			for e < le && (text[e] == '_' || text[e] >= '0' && text[e] <= '9' || text[e]|0x20 >= 'a' && text[e]|0x20 <= 'z' || text[e] >= 0x80) {
+				e++
+			}
 		}
 		e = min(max(e, s+1), len(text))
 		out = append(out, editor.Diagnostic{Start: s, End: e, Severity: q.Sev, Message: q.Msg, Source: q.Source})

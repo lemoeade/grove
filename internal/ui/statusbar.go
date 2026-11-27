@@ -75,6 +75,7 @@ func statusBar(a *app.App, c *wui.Context) {
 				wui.Text(c, state).FontSize(10.5).TextColor(muted.Alpha(0.8)).SingleLine().Shrink(0).Tooltip(app.Tip(i18n.T("刷新"), "git.refresh"))
 			}
 		})
+		lspStatus(a, c) // 当前标签的语言服务器（开着时，lspstatus.go）
 		if d := a.CurrentDoc(); d != nil {
 			docStatus(a, c, d)
 		}

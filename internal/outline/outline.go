@@ -100,6 +100,9 @@ func Parse(name, text string) []Symbol {
 	return capSymbols(p(text))
 }
 
+// Cap 把多于 MaxSymbols 的符号截掉（同 Parse 里的做法）：语言服务器给的大纲也照这个上限。
+func Cap(syms []Symbol) []Symbol { return capSymbols(syms) }
+
 // capSymbols 把多于 MaxSymbols 的截掉（按出现的顺序数，嵌套的也算），末尾加一项"…还有 N 个"。
 func capSymbols(syms []Symbol) []Symbol {
 	total := count(syms)

@@ -16,6 +16,7 @@ func TestMain(m *testing.M) {
 	if len(os.Args) > 1 && os.Args[1] == "askpass" {
 		os.Exit(askpass.Main(os.Args[2:]))
 	}
+	LSPOptions = lspSafeOptions // 不起真的语言服务器、不跑登录 shell
 	os.Exit(m.Run())
 }
 

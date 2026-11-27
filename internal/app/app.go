@@ -177,6 +177,7 @@ type App struct {
 	Windows *Windows        // 开着的所有窗口（windows.go）；测试里多半没有，只有这一个
 	Slot    int             // 窗口的槽位（1 起，见 StateKey）；没有注册表时是 0
 	LastBar ui.TitleBar     // 上一帧的 c.TitleBar()（界面记日志用，按窗口记）
+	lsps    lspState        // 语言服务器：这个窗口登记的文档、悬停缓存……（lsp.go）
 
 	// Mermaid / 公式的渲染器（render.go，跟着窗口走）；RenderOpen 是建它后端的，测试里换成假的（没有就用 Win 建 WebView）
 	Rend       *render.Renderer
@@ -287,18 +288,16 @@ type App struct {
 	OpenDialog func(mygo.OpenDialogOptions) ([]string, error) // 系统的打开面板；默认 mygo.Dialog.Open，测试里换掉
 	SaveDialog func(mygo.SaveDialogOptions) (string, error)   // 系统的存储面板（导出设置）；默认 mygo.Dialog.Save，测试里换掉
 
-	OnSettings    func(s *workspace.Settings) // 外观和语言交给窗口（main 里给；测试里没有）
-	wtShowOn      bool                        // 上次套上的"在 Git 栏显示工作树"（syncShownGroups 比它认出开关变了）
-	stashShowOn   bool                        // 上次套上的"在 Git 栏显示贮藏"
-	OpenSettings  func()                      // 打开设置窗口（⌘,；main 里给）
-	OpenAbout     func()                      // 打开关于窗口（main 里给）
-	SettingsWin   *mygo.Window                // 开着的设置窗口（main 里给，导出 / 导入的面板挂在它上面）；没开、测试里为 nil
-	ShowPath      func(path string) error     // 用访达 / 默认程序打开目录或文件（关于窗口的日志目录、许可）；默认 mygo.Shell.OpenPath，测试里换掉
-	OnRecent      func(path string)           // 记进系统的"最近使用"（main 里给；用另一份 state.json 时和测试里没有）
-	OnClearRecent func()                      // 清掉系统的"最近使用"（同上）
-	LogDir        string                      // 崩溃和错误日志的目录（main 里给；测试里空）
-	LastCrash     string                      // 上次崩溃留下的日志（main 里给），没有为空
-	autoVer       map[*docs.Doc]autoSave      // "停手后自动保存"：每个改过的文件最后一次改动
+	OnSettings   func(s *workspace.Settings) // 外观和语言交给窗口（main 里给；测试里没有）
+	wtShowOn     bool                        // 上次套上的"在 Git 栏显示工作树"（syncShownGroups 比它认出开关变了）
+	stashShowOn  bool                        // 上次套上的"在 Git 栏显示贮藏"
+	OpenSettings func()                      // 打开设置窗口（⌘,；main 里给）
+	OpenAbout    func()                      // 打开关于窗口（main 里给）
+	SettingsWin  *mygo.Window                // 开着的设置窗口（main 里给，导出 / 导入的面板挂在它上面）；没开、测试里为 nil
+	ShowPath     func(path string) error     // 用访达 / 默认程序打开目录或文件（关于窗口的日志目录、许可）；默认 mygo.Shell.OpenPath，测试里换掉
+	LogDir       string                      // 崩溃和错误日志的目录（main 里给；测试里空）
+	LastCrash    string                      // 上次崩溃留下的日志（main 里给），没有为空
+	autoVer      map[*docs.Doc]autoSave      // "停手后自动保存"：每个改过的文件最后一次改动
 
 	// 侧栏搜索页；快速打开和命令面板
 	Search  SearchState
@@ -470,6 +469,7 @@ func (a *App) Start() {
 
 // Close 关掉所有终端和文件监听、取消还在跑的 git 命令、停掉还没搜完的搜索（窗口关了之后）。
 func (a *App) Close() {
+	a.lspDetach()
 	a.stopAgents()
 	a.stopWatching()
 	a.Search.stop()

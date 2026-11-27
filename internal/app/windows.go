@@ -36,7 +36,7 @@ import (
 type Windows struct {
 	Apps      []*App                           // 开着的窗口，按槽位
 	NewWindow func(a, from *App)               // 给 a 建窗口：设好 a.Win、a.Update 和窗口的回调，from 不为 nil 时错开它一点放（main 里给；测试里是桩）
-	Setup     func(a *App)                     // 新的 App 建窗口之前：设好跟着进程走的（设置、关于、最近使用、日志目录……；main 里给）
+	Setup     func(a *App)                     // 新的 App 建窗口之前：设好跟着进程走的（设置、关于、日志目录……；main 里给）
 	Quit      func()                           // 退出整个应用（main 里给：关掉设置、关于窗口再 mygo.App.Quit；测试里是桩）
 	Later     func(d time.Duration, fn func()) // 过 d 之后在主线程上跑 fn（还原时错开开窗口；main 里给，测试里是桩）；nil 时还原的窗口一次开完
 	Restored  func()                           // 还原的窗口都开完了（main 里把这期间攒着的路径派出去）
@@ -46,6 +46,7 @@ type Windows struct {
 	ending   bool     // 问完了、要退出了：不再拦，最后一个窗口关掉时不再退一次
 	keep     []string // 退出（或关最后一个窗口）时开着的窗口，存进 state.json 的 windows；nil 为按现在开着的算
 	store    *workspace.Store
+	lspHub   *lspHub // 所有窗口共用的语言服务器（lsp.go）
 
 	queue   []restoring // 还原时还没开的窗口，按 state.json 的顺序
 	waiting *App        // 还原时等它画完第一帧（Ready）再开下一个
@@ -76,7 +77,14 @@ func NewWindows(stateDir string) *Windows {
 			log.Printf("读 %s: %v", workspace.StateFile, err)
 		}
 	}
-	return &Windows{store: workspace.NewStore(stateDir, st)}
+	return &Windows{store: workspace.NewStore(stateDir, st), lspHub: newLSPHub(st.Settings)}
+}
+
+// stopLSP 是最后一个窗口关了、要退出：停掉所有语言服务器（最多等一秒，只停一次）。
+func (w *Windows) stopLSP() {
+	if w.lspHub != nil {
+		w.lspHub.stopAll(time.Second)
+	}
 }
 
 // Settings 是 state.json 里的设置（启动时建窗口之前先套上外观和语言）。
@@ -436,11 +444,15 @@ func (w *Windows) Closed(a *App) {
 		w.quitting = nil
 		if !w.ask() {
 			w.ending = true
+			w.stopLSP()
 			w.Quit()
 		}
 	case w.quitting == nil && len(w.Apps) == 0 && !w.ending && !restoring:
 		w.ending = true
+		w.stopLSP()
 		w.Quit()
+	case w.ending && len(w.Apps) == 0: // 退出时一个个关窗口，关到最后一个
+		w.stopLSP()
 	}
 }
 

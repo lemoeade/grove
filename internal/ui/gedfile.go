@@ -132,7 +132,12 @@ func gedFile(a *app.App, c *wui.Context, d *docs.Doc, keys func(wui.InputEvent) 
 
 	list := edCompletions(d)
 	typed := false // 这次事件打的是标识符里的字：ged 插好以后要补全
+	trig := false  // 这次事件打的是语言服务器的补全触发字符（gopls 的 "."）：插好以后要补全
 	accept := func(it editor.Completion) {
+		if a.AcceptCompletion(d, d.EdCompl.Start, it) { // 语言服务器给的：按它的改动接（加 import 一起，一步撤销）
+			d.EdCompl = nil
+			return
+		}
 		text := it.Insert
 		if text == "" {
 			text = it.Label
@@ -146,9 +151,11 @@ func gedFile(a *app.App, c *wui.Context, d *docs.Doc, keys func(wui.InputEvent) 
 			switch {
 			case d.EdCompl != nil:
 				d.EdCompl = nil
+				a.CancelCompletion(d)
 				return true
 			case d.EdTip != nil:
 				d.EdTip = nil
+				a.CloseSignature(d)
 				return true
 			case g.Find.Open:
 				g.CloseFind()
@@ -175,6 +182,7 @@ func gedFile(a *app.App, c *wui.Context, d *docs.Doc, keys func(wui.InputEvent) 
 				}
 			case wui.KeyEscape:
 				d.EdCompl = nil
+				a.CancelCompletion(d)
 				return true
 			}
 		}
@@ -188,6 +196,7 @@ func gedFile(a *app.App, c *wui.Context, d *docs.Doc, keys func(wui.InputEvent) 
 		}
 		if ev.Kind == wui.InputText {
 			typed = isWordText(ev.Text)
+			trig = !typed && a.CompletionTrigger(d, ev.Text)
 			if !typed {
 				d.EdCompl = nil
 			}
@@ -204,6 +213,10 @@ func gedFile(a *app.App, c *wui.Context, d *docs.Doc, keys func(wui.InputEvent) 
 			if d.EdCompl == nil {
 				edComplete(a, d, false)
 			}
+		}
+		if trig {
+			trig = false
+			edComplete(a, d, false)
 		}
 	}
 	s.Fallback = func(cmd editor.Command) bool { return edFallback(a, d, cmd) }
@@ -235,11 +248,12 @@ func gedFile(a *app.App, c *wui.Context, d *docs.Doc, keys func(wui.InputEvent) 
 	var el wui.Element
 	row.Children(func() {
 		el = ged.View(c, gedFileKey{d}, g, s).Grow(1).MinWidth(0)
+		var compl wui.Rect
 		if len(list) > 0 {
-			edCompletionList(a, c, d, list, row, accept)
+			compl = edCompletionList(a, c, d, list, row, accept)
 		}
 		if d.EdTip != nil {
-			edTipCard(a, c, d, row)
+			edTipCard(a, c, d, row, compl)
 		}
 		edPeekCard(a, c, d, row)
 	})
@@ -359,10 +373,31 @@ func edFallback(a *app.App, d *docs.Doc, cmd editor.Command) bool {
 }
 
 // edHover 给 off 处的名字开悬停提示（没有声明的关掉）。
+// 语言服务器开着时先给按名字找的，它的回复到了（还是这个词、内容没变、指针还在编辑器里、提示没被换掉）再原地换成它的。
 func edHover(a *app.App, d *docs.Doc, off int) {
+	if d.EdTip != nil && d.EdTip.Keyboard {
+		return // 签名帮助开着：悬停不换掉它
+	}
 	var h *app.Hover
 	if !a.St.Settings.NoHoverDef && app.CanGoToDefinition(d) {
 		h = a.HoverAt(d, off)
+		var tip *docs.Tip
+		if lh := a.LSPHover(d, off, func(lh *app.Hover) {
+			if !d.EdOut && d.EdTip == tip {
+				edShowHover(a, d, off, lh)
+			}
+		}); lh != nil {
+			h = lh
+		}
+		defer func() { tip = d.EdTip }()
+	}
+	edShowHover(a, d, off, h)
+}
+
+// edShowHover 显示 off 处的悬停提示：盖住它的诊断，再是 h（名字的声明和注释）；两样都没有就收起。
+func edShowHover(a *app.App, d *docs.Doc, off int, h *app.Hover) {
+	if d.EdTip != nil && d.EdTip.Keyboard {
+		return
 	}
 	ds := edDiagnosticsAt(d, off)
 	if h == nil && len(ds) == 0 {
@@ -584,24 +619,49 @@ func subsequence(w, q string) bool {
 const edCompletionRows = 10
 
 // edCompletionList 画补全列表：贴在正在打的词下面（底下放不下放上面），选中的那行垫强调色，点一项接它。
-func edCompletionList(a *app.App, c *wui.Context, d *docs.Doc, list []editor.Completion, row wui.Element, accept func(editor.Completion)) {
+// 有语言服务器给的项时每项带种类记号、detail 靠右，选中的服务器项旁边有文档（lspcompl.go）。
+// 返回列表和文档盖住的那块（相对编辑器那一行；签名帮助躲开它），没画为空。
+func edCompletionList(a *app.App, c *wui.Context, d *docs.Doc, list []editor.Completion, row wui.Element, accept func(editor.Completion)) wui.Rect {
 	t := c.Theme()
 	cl := d.EdCompl
+	if cl.Sel >= 0 && cl.Sel < len(list) {
+		a.ResolveCompletion(d, list[cl.Sel]) // 语言服务器给的、还没文档的问它要（不支持 resolve 的什么都不做）
+	}
 	p := d.Buf.Pos(cl.Start)
 	box, ok := d.Ed.CharBox(p.Line, p.Col)
 	if !ok {
-		return
+		return wui.Rect{}
 	}
 	font := a.EditorFont()
 	rowH := box.H + 2
 	n := min(len(list), edCompletionRows)
 	h := float32(n)*rowH + 6
 	y := box.Y + box.H
-	if area := row.Bounds().H; area > 0 && y+h > area && box.Y-h > 0 {
-		y = box.Y - h
+	area := row.Bounds()
+	above := false
+	if area.H > 0 && y+h > area.H {
+		if box.Y-h > 0 {
+			y, above = box.Y-h, true
+		} else { // 上下都放不下：放空多的那边，少画几行（不然底下的被编辑器裁掉）
+			room := area.H - y
+			if box.Y > room {
+				room, above = box.Y, true
+			}
+			n = max(1, min(n, int((room-6)/rowH)))
+			h = float32(n)*rowH + 6
+			if above {
+				y = box.Y - h
+			}
+		}
 	}
+	left, w := max(0, box.X-8), float32(edComplW)
+	if area.W > 0 { // 窄的时候往左挪，再窄变窄，不压出编辑器
+		w = min(w, area.W)
+		left = max(0, min(left, area.W-w))
+	}
+	infos, rich := edComplInfos(a, d, list)
 	first := min(max(0, cl.Sel-n+1), len(list)-n)
-	frostFill(c, wui.Column(c.Key("edcompl")).Absolute().Left(max(0, box.X-8)).Top(y).Width(380).Padding(3).Radius(ctlRadius), widgetBg(t)).
+	frostFill(c, wui.Column(c.Key("edcompl")).Absolute().Left(left).Top(y).Width(w).Padding(3).Radius(ctlRadius), widgetBg(t)).
 		Border(1, t.Border).Shadow(shadowFloat()).Children(func() {
 		for i := first; i < first+n; i++ {
 			it := list[i]
@@ -613,6 +673,11 @@ func edCompletionList(a *app.App, c *wui.Context, d *docs.Doc, list []editor.Com
 				r.Background(toolFill(t, 0.06))
 			}
 			r.Children(func() {
+				if rich {
+					in, srv := infos[i]
+					edComplRichRow(a, c, it, in, srv)
+					return
+				}
 				wui.Text(c, completionMark(it.Kind)).Font(font.Family).FontSize(t.FontSize - 2).TextColor(t.TextMuted).
 					SingleLine().Width(16).Shrink(0)
 				wui.Text(c, it.Label).Font(font.Family).FontSize(font.Size).TextColor(t.Text).SingleLine().Shrink(0)
@@ -625,6 +690,21 @@ func edCompletionList(a *app.App, c *wui.Context, d *docs.Doc, list []editor.Com
 			}
 		}
 	})
+	lr := wui.Rect{X: left, Y: y, W: w, H: h}
+	out := lr
+	if in, ok := infos[cl.Sel]; ok && rich {
+		if dr := edComplDoc(a, c, in, lr, above, float32(edCompletionRows)*rowH+6, area); dr.W > 0 {
+			out = unionRect(lr, dr)
+		}
+	}
+	return out
+}
+
+// unionRect 是盖住 x、y 两块的最小的那块。
+func unionRect(x, y wui.Rect) wui.Rect {
+	l, tp := min(x.X, y.X), min(x.Y, y.Y)
+	r, b := max(x.X+x.W, y.X+y.W), max(x.Y+x.H, y.Y+y.H)
+	return wui.Rect{X: l, Y: tp, W: r - l, H: b - tp}
 }
 
 // completionMark 是补全项前面的小记号：片段是 {}，别的（词、符号）是 ab。
@@ -636,8 +716,8 @@ func completionMark(k editor.CompletionKind) string {
 }
 
 // edTipCard 画悬停提示：贴在那个名字上面（上面放不下放下面），等宽字的声明，下面是注释和位置。指针离开名字后
-// 指着提示的话留着（好点里面的链接），不指着了关。
-func edTipCard(a *app.App, c *wui.Context, d *docs.Doc, row wui.Element) {
+// 指着提示的话留着（好点里面的链接），不指着了关。签名帮助的提示画成 edSigCard（躲开光标那行和 compl：补全列表盖住的那块）。
+func edTipCard(a *app.App, c *wui.Context, d *docs.Doc, row wui.Element, compl wui.Rect) {
 	tip := d.EdTip
 	t := c.Theme()
 	if tip.Start > d.Buf.Len() {
@@ -649,6 +729,12 @@ func edTipCard(a *app.App, c *wui.Context, d *docs.Doc, row wui.Element) {
 	if !ok {
 		d.EdTip = nil
 		return
+	}
+	if tip.Keyboard {
+		if in, ok := a.SignatureInfo(d); ok {
+			edSigCard(a, c, d, in, box, row.Bounds(), compl)
+			return
+		}
 	}
 	card := frostFill(c, wui.Column(c.Key("edtip")).Absolute().Left(max(0, box.X-8)).MaxWidth(520).Padding(6, 8).Gap(4).Radius(ctlRadius), widgetBg(t)).
 		Border(1, t.Border).Shadow(shadowFloat())
@@ -665,7 +751,7 @@ func edTipCard(a *app.App, c *wui.Context, d *docs.Doc, row wui.Element) {
 			tip.Build(c)
 		}
 	})
-	if d.EdOut && !card.Hovered() {
+	if d.EdOut && !card.Hovered() && !tip.Keyboard { // 签名帮助跟着光标，不跟着指针
 		d.EdTip = nil
 		c.Invalidate()
 	}

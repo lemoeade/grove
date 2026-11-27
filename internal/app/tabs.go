@@ -615,6 +615,7 @@ func (a *App) RemoveDoc(d *docs.Doc) {
 	if r, tab := a.TermTabOf(d); tab != nil {
 		a.killEdTab(r, tab)
 	}
+	a.lspRelease(d)
 	if !copies && d.Snapshot == 0 && d.Kind.Reopenable() { // 只在内存里的、编辑器区的终端关了就没了（docs.Kind 的分类）
 		a.closed = append(a.closed, closedDoc{kind: d.Kind, root: d.Root, rel: d.Rel, abs: d.Abs, ch: d.Change, enc: d.ForcedEnc,
 			lang: d.Lang, ind: d.Indent})

@@ -5,7 +5,8 @@
 #
 # -w 默认 $WORKBENCH_TEST_WS（没设就必须给 -w）；-s 默认 seed/idle.json；-a 设 WORKBENCH_ALLOPEN（全开，跑够的分钟数从日志里"全开："那行算起）；
 # -t all 设 WORKBENCH_TERMS=all；-m 默认 5；-i 默认 5。结果在 $MEASURE_OUT/<标签>/（默认 $TMPDIR/workbench-measure）：
-#   samples.csv（sec,footprint_bytes,shells,shell_rss_bytes；头 15 s 每 0.5 s 一行）、top.txt（起来 15 s 后 top -l 7 -s 10）、front.txt（前台应用换了就记一行）、
+#   samples.csv（sec,footprint_bytes,shells,shell_rss_bytes,lsp_procs,lsp_rss_bytes；头 15 s 每 0.5 s 一行；lsp_* 是 Grove 起的
+#   别的子孙进程——语言服务器和它们起的子进程，不算 shell 和 shell 下面的、不算 termd——的个数和 RSS 合计，不算进 Grove 的 footprint）、top.txt（起来 15 s 后 top -l 7 -s 10）、front.txt（前台应用换了就记一行）、
 #   meta.txt、state/ logs/（WORKBENCH_STATE / WORKBENCH_LOGS，从种子造的，不碰用户真的状态目录）、git.before / git.after、summary.txt。
 #
 # 规矩（AGENTS.md "量内存"）：用户的输入空闲 ≥ $SMOKE_IDLE 秒（默认 60）才起，不够每 20 s 再看，最多等 $MEASURE_WAIT 秒
@@ -146,7 +147,7 @@ print "pid=$pid" >> $dir/meta.txt
 cleanup() { [[ -n $toppid ]] && kill $toppid 2>/dev/null; kill -TERM $pid 2>/dev/null; }
 trap 'cleanup; exit 130' INT TERM HUP
 
-print "sec,footprint_bytes,shells,shell_rss_bytes" > $dir/samples.csv
+print "sec,footprint_bytes,shells,shell_rss_bytes,lsp_procs,lsp_rss_bytes" > $dir/samples.csv
 shells='^-?(zsh|bash|sh|fish|dash|ksh|tcsh|nu)$'
 log=$dir/logs/workbench.log
 total=$(( minutes * 60 )) base=0 waiting=0 next=0 alive=1 front=
@@ -156,7 +157,25 @@ while true; do
 	kill -0 $pid 2>/dev/null || { alive=0; break; }
 	if (( now >= next )); then
 		fp=$(footprint -p $pid --noCategories -f bytes 2>/dev/null | awk '/phys_footprint:/ {print $2; exit}')
-		sh=$(ps -A -o ppid=,rss=,comm= | awk -v p=$pid -v re=$shells '$1 == p { n = split($3, a, "/"); if (a[n] ~ re) { c++; r += $2 } } END { printf "%d,%d", c, r * 1024 }')
+		# 直接的子 shell（终端）照旧；语言服务器那两列是别的子孙进程：顺着 ppid 往上能走到 Grove、路上没有 shell、
+		# 也没有和 Grove 同名的进程（termd 是 "Grove termd"）。comm 是完整路径，可能带空格，所以取前三列以后的整段
+		sh=$(ps -A -o pid=,ppid=,rss=,comm= | awk -v p=$pid -v re=$shells '
+			{ c = $0; sub(/^ *[0-9]+ +[0-9]+ +[0-9]+ +/, "", c); n = split(c, a, "/"); pp[$1] = $2; rss[$1] = $3; nm[$1] = a[n]; ids[++k] = $1 }
+			END {
+				for (i = 1; i <= k; i++) {
+					q = ids[i]
+					if (q == p) continue
+					if (pp[q] == p && nm[q] ~ re) { c1++; r1 += rss[q]; continue }
+					x = q; skip = 0; ok = 0
+					for (d = 0; d < 64 && (x in pp); d++) {
+						if (nm[x] ~ re || nm[x] == nm[p]) { skip = 1; break }
+						if (pp[x] == p) { ok = 1; break }
+						x = pp[x]
+					}
+					if (ok && !skip) { c2++; r2 += rss[q] }
+				}
+				printf "%d,%d,%d,%d", c1, r1 * 1024, c2, r2 * 1024
+			}')
 		[[ -n $fp ]] && printf '%.1f,%s,%s\n' $now $fp $sh >> $dir/samples.csv
 		f=$(lsappinfo info -only pid "$(lsappinfo front)" 2>/dev/null | awk '/"pid"=/ { sub(/.*"pid"=/, ""); print $1; exit }
 			{ for (i = 1; i < NF - 1; i++) if ($i == "pid" && $(i + 1) == "=") { print $(i + 2); exit } }')

@@ -993,3 +993,48 @@ func TestWindowsRouteDirs(t *testing.T) {
 		t.Errorf("窗口内拖放应问加进当前工作区：%v confirm=%+v", openPaths(h.w), a.Confirm)
 	}
 }
+
+// 程序坞菜单：最近的工作区里没开着的（开着的系统自己列窗口），点了开新窗口；清除最近工作区后只剩"新建窗口"。
+func TestDockMenu(t *testing.T) {
+	ws, _ := winWorkspaces(t, "甲", "乙", "丙")
+	h := newWinHarness(t, t.TempDir())
+	h.w.Restore(ws[0])
+	a := h.w.Apps[0]
+	c := h.w.Open(ws[2], a)
+	h.w.Open(ws[1], a)
+	h.idle()
+	h.close(c) // 丙关掉了，还在最近的工作区里
+	if !slices.Equal(winPaths(h.w), ws[:2]) {
+		t.Fatalf("开着的：%v", winPaths(h.w))
+	}
+
+	labels := func(m *mygo.Menu) (out []string) {
+		for _, it := range m.Items() {
+			out = append(out, it.Label)
+		}
+		return out
+	}
+	m := a.DockMenu()
+	if want := []string{"最近的工作区", WsLabel(ws[2]), "", "新建窗口"}; !slices.Equal(labels(m), want) {
+		t.Fatalf("程序坞菜单 %q，应是 %q", labels(m), want)
+	}
+	if !m.Items()[0].Disabled {
+		t.Errorf("\"最近的工作区\"是标题，应不可点")
+	}
+	item := m.Items()[1]
+	item.Click(item, nil) // 程序坞菜单点的时候可能没有前台窗口
+	h.q.Drain()
+	h.idle()
+	if len(h.w.Apps) != 3 || h.w.Find(ws[2]) == nil {
+		t.Errorf("点了丙：开着的 %v", winPaths(h.w))
+	}
+	if got := labels(a.DockMenu()); !slices.Equal(got, []string{"新建窗口"}) {
+		t.Errorf("都开着时程序坞菜单 %q", got)
+	}
+
+	h.close(h.w.Find(ws[2]))
+	a.ClearRecentWs()
+	if got := labels(a.DockMenu()); !slices.Equal(got, []string{"新建窗口"}) {
+		t.Errorf("清除最近工作区后程序坞菜单 %q", got)
+	}
+}

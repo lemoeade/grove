@@ -118,26 +118,20 @@ func (a *App) RecentWorkspaces() []string {
 	return out
 }
 
-// noteWs 把现在的工作区记成最近打开的（放到最前），系统的"最近使用"也记一笔（OnRecent）。
+// noteWs 把现在的工作区记成最近打开的（放到最前；文件菜单和程序坞菜单里列）。
 func (a *App) noteWs() {
 	if p := a.WsPath; p != "" { // 空工作区不记
 		a.St.RecentWs = slices.Insert(slices.DeleteFunc(a.St.RecentWs, func(s string) bool { return s == p }), 0, p)
 		if len(a.St.RecentWs) > workspace.MaxRecentWs {
 			a.St.RecentWs = a.St.RecentWs[:workspace.MaxRecentWs]
 		}
-		if a.OnRecent != nil {
-			a.OnRecent(p)
-		}
 	}
 	a.SaveState()
 }
 
-// ClearRecentWs 清空最近的工作区（菜单里的"清除最近工作区"），系统的"最近使用"也清掉。
+// ClearRecentWs 清空最近的工作区（菜单里的"清除最近工作区"）。
 func (a *App) ClearRecentWs() {
 	a.St.RecentWs = nil
-	if a.OnClearRecent != nil {
-		a.OnClearRecent()
-	}
 	a.SaveState()
 	a.Toast = i18n.T("已清除最近工作区")
 }
@@ -438,12 +432,13 @@ func (a *App) switchTo(p string, roots []string) {
 	n.Windows, n.Slot, n.LastBar, n.ownStore = a.Windows, a.Slot, a.LastBar, a.ownStore
 	n.Trash, n.OpenURL, n.ShowPath, n.InFinder, n.OpenDialog, n.SaveDialog = a.Trash, a.OpenURL, a.ShowPath, a.InFinder, a.OpenDialog, a.SaveDialog
 	n.Preview = a.Preview
-	n.OnSettings, n.OpenSettings, n.OpenAbout, n.OnRecent, n.OnClearRecent = a.OnSettings, a.OpenSettings, a.OpenAbout, a.OnRecent, a.OnClearRecent
+	n.OnSettings, n.OpenSettings, n.OpenAbout = a.OnSettings, a.OpenSettings, a.OpenAbout
 	n.LogDir, n.LastCrash = a.LogDir, a.LastCrash
 	n.Output, n.OutList, n.BottomTab = a.Output, a.OutList, a.BottomTab
 	n.Palette.History = a.Palette.History
 	n.AlertOpen, n.AlertErr, n.AlertTitle, n.AlertMsg, n.AlertDetail = a.AlertOpen, a.AlertErr, a.AlertTitle, a.AlertMsg, a.AlertDetail // 取消后留下锁文件的提示
 	// 旧的后台回调靠这几个计数认出自己过期了
+	n.lsps.own, n.lsps.gen = a.lsps.own, a.lsps.gen+1 // Manager 留着（Close 里已经退订），旧的语言服务器回调认 gen 作废
 	n.Search.gen, n.Search.typing.tick, n.histTyping.tick, n.excludeWait.tick, n.paneSeq = a.Search.gen+1, a.Search.typing.tick+1, a.histTyping.tick+1, a.excludeWait.tick+1, a.paneSeq
 	*a = *n
 	for _, r := range a.Repos {

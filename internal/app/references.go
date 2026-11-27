@@ -41,7 +41,8 @@ func referenceGlobs(name string) string {
 	return strings.Join(globs, ",")
 }
 
-// FindReferences 在整个工作区里搜 d 里 off 处的名字（整词、区分大小写、同一种语言的文件），结果在侧栏的搜索里。
+// FindReferences 找 d 里 off 处的名字的引用：语言服务器开着、就绪时问它，结果在面板里；不然在整个工作区里搜这个名字
+// （整词、区分大小写、同一种语言的文件），结果在侧栏的搜索里。
 func (a *App) FindReferences(d *docs.Doc, off int) {
 	if !CanGoToDefinition(d) {
 		return
@@ -51,6 +52,14 @@ func (a *App) FindReferences(d *docs.Doc, off int) {
 		a.Toast = i18n.T("光标不在名字上")
 		return
 	}
+	if a.lspReferences(d, off, word) { // 语言服务器开着、就绪时先问它（lspsym.go），不行再按名字搜
+		return
+	}
+	a.findReferencesByName(d, word)
+}
+
+// findReferencesByName 是按名字找引用：word 在侧栏搜索里整词、区分大小写、同一种语言的文件搜整个工作区。
+func (a *App) findReferencesByName(d *docs.Doc, word string) {
 	a.Search.Scope = nil
 	a.useQuery(search.Query{Text: word, CaseSensitive: true, WholeWord: true, Include: referenceGlobs(d.Name())})
 	a.ShowSidebar(workspace.ModeSearch)

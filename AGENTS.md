@@ -117,6 +117,7 @@ WORKBENCH_SHOT=<dir>                         # screenshot tests write PNGs here 
 WORKBENCH_SHOT_WS=<workspace>                # take screenshots of a different workspace (when your real workspaces are all clean, use a clone with changes)
 WORKBENCH_SHOT_RENDER=<dir>                  # replay Mermaid / math in screenshots from real WebKit results recorded in this directory
 WORKBENCH_MEASURE=1                          # run the large-file timing tests (TestMeasureBigFile, etc.), skipped normally
+WORKBENCH_LSP_REAL=1                         # run the smoke tests against the real gopls and login shell (TestRealGopls, TestRealLoginEnv in internal/lsp); repos and caches stay in temp dirs
 WORKBENCH_WORKSPACE=<path>                   # open this workspace at launch
 WORKBENCH_STATE=<dir>                        # use state.json / window-state.json / termd from that directory instead of the default; also skips the single-instance lock and background update checks
 WORKBENCH_LOGS=<dir>                         # write logs and crash logs here instead of ~/Library/Logs/Grove
@@ -209,6 +210,11 @@ started; never kill by name.
 few seconds, sends TERM once it has run long enough, and `report.py` prints the summary. Don't run the binary directly:
 the app would come to the front and steal the keyboard. `longrun.sh` is the 8 h long run, best started yourself in a
 terminal.
+
+The 100 MB idle / 300 MB hard limits apply to the Grove process itself (its `phys_footprint`). Language servers run as
+separate child processes and are reported on their own: `samples.csv` has `lsp_procs` / `lsp_rss_bytes` columns (every
+other descendant of Grove that isn't a terminal shell, something under one, or termd), and `report.py` prints them as a
+separate line and table column. They don't count toward Grove's limits.
 
 Rules built into the scripts; don't work around them:
 

@@ -143,7 +143,11 @@ func (a *App) RefreshRepo(r *Repo, why string) {
 			} else {
 				st.DirFiles, st.DirMore = dl.files, dl.more
 			}
+			moved := !first && err == nil && r.Err == nil && !plain && r.Status.Branch != st.Branch // 切了分支：语言服务器整个重读
 			r.Status, r.Err, r.Branches, r.Tags = st, err, bs, tags
+			if moved {
+				a.lspReloadRoot(r.Root)
+			}
 			if extra || err != nil || plain {
 				r.Extra = x
 				r.syncStashOpen()
@@ -199,6 +203,7 @@ func (a *App) refreshSaved(d *docs.Doc) {
 		a.symFilesChanged(r, []string{d.Rel}, false)
 	}
 	a.lintSaved(d) // 保存时检查：开着才跑
+	a.lspSaved(d)  // 交给语言服务器的：发 didSave
 }
 
 // setPlain 是读状态时发现仓库成了普通文件夹（本来就不是仓库，或 .git 被删了），或普通文件夹 git init 了。
@@ -272,6 +277,9 @@ func (a *App) watchChanged(r *Repo, c watch.Change) {
 	why := WhyWatchFiles
 	if c.Git {
 		why = WhyWatchGit
+	}
+	if c.Files {
+		a.lspFilesChanged(r, c) // 先记下文件树原来的路径（RefreshRepo 会换掉）
 	}
 	r.hints.note(c)
 	a.RefreshRepo(r, why)

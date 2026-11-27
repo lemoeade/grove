@@ -21,9 +21,12 @@ A workspace is either a `.code-workspace` file (each entry in `folders` is a rep
 With no workspace, an empty window is shown with recent workspaces and entry points for opening a folder and cloning; the terminal
 starts in the home folder (`a.home`, which is not in the repository list).
 
-`RecentWs` holds at most 10 recent workspaces (`MaxRecentWs`). The `.code-workspace` files among them are also handed to the
-system's recent items (`AddRecentDocument`); folders are not (a folder opened from the Dock's recent items would be treated as
-"add a repository"), and with `WORKBENCH_STATE` set nothing is handed over at all (`OnRecent` in `cmd/workbench/main.go`).
+`RecentWs` holds at most 10 recent workspaces (`MaxRecentWs`). The File menu's Recent Workspaces and the Dock icon's menu
+(`DockMenu` in `app/menu.go`) list them; the Dock menu leaves out workspaces already open in a window (the Dock lists the
+windows itself) and opens the chosen one through `Windows.Route`, like a folder dropped on the Dock icon. Nothing is handed
+to the system's recent items: Grove's own Dock menu covers folders too, and system entries would show up a second time.
+`cmd/workbench/main.go` clears what earlier versions handed over (`ClearRecentDocuments`) at launch, except with
+`WORKBENCH_STATE` set.
 
 #### Changing workspaces
 
@@ -148,7 +151,9 @@ Logs are not here but in `~/Library/Logs/Grove/` (changeable with `WORKBENCH_LOG
  "settings":{"theme":"dark","look":"grove","backdrop":"vibrancy","material":"menu","editorFont":"…","editorSize":13,"indent":"2",
              "autoSave":"delay","shell":"…","termFont":"…","termSize":12.5,"termTheme":"","scrollback":10,
              "termProfiles":[{"name":"fish","shell":"/opt/homebrew/bin/fish","args":["-l"],"env":["K=V"]}],
-             "noHoverDefinition":true,"treeNoCompact":true,"pullMode":"rebase","zoom":110,"historyDays":90,"lang":"en"},
+             "noHoverDefinition":true,"treeNoCompact":true,"pullMode":"rebase","zoom":110,"historyDays":90,"lang":"en",
+             "languageServers":{"gopls":{"on":true},"typescript-language-server":{"on":true,"command":"/opt/tsls --stdio"}},
+             "languageServerIdleMinutes":30},
  "sessions":{"/abs/x.code-workspace":{
    "added":["/abs/extra"],"hidden":["/abs/other"],
    "tabs":[{"path":"/abs/a.md","pinned":true,"preview":true,"line":3,"col":1,"top":0},
@@ -233,6 +238,10 @@ The old positive, default-off `treeStatusColors` is recognized by `legacyTreeCol
     365). Zoom, opacity and days that equal the default (100 for zoom) are also stored as 0.
   - Unusable terminal profiles (`Profiles`) are dropped; web host entries with an unknown kind or a host name longer than 255
     bytes are dropped.
+  - Language servers (`languageServers`, keyed by the built-in server name, see [lsp.md](lsp.md)): entries with an empty or
+    overlong name and entries with nothing set are dropped; a `command` longer than 512 bytes or containing NUL / newlines goes
+    back to the built-in one; at most 32 entries are kept. `languageServerIdleMinutes` outside 1–240 goes back to the default
+    (0, meaning 10 minutes). `Clamp` returns a new map rather than editing the shared one.
 
 **The format version** is bumped only when the meaning of a field changes. It is currently 5; the latest change was the meaning of
 an unset `settings.lang`: from version 5 the UI defaults to English, so a missing `lang` means "not chosen" and resolves through

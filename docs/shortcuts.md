@@ -91,6 +91,7 @@ While the keyboard is in a terminal, the keys in the Terminal section below belo
 | ⌃G | Go to Line… |
 | ⌃⇧O | Go to Symbol… |
 | ⇧F12 | Find References |
+| ⇧⌘Space | Signature Help |
 | ⌥⇧F | Format Document |
 | ⌥F7 | Next Conflict |
 | ⌥⇧F7 | Previous Conflict |
