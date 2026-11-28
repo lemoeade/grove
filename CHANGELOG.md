@@ -4,6 +4,27 @@ What changed in each version, newest first.
 
 ## Unreleased
 
+- Three more built-in language servers, all off by default: `clangd` for C, C++ and Objective-C (one process per
+  repository, no background index, so Find References and rename only see open files; ships with the Xcode Command Line
+  Tools), `rust-analyzer` for Rust (build scripts, proc macros, check on save and cache priming off, cargo offline and
+  `--locked`) and `pyright` for Python (open files only). Each can be toggled from the Command Palette ("Enable C/C++ /
+  Rust / Python Language Server"). Only `clangd` was checked against the real server; `rust-analyzer` and `pyright`
+  weren't. Their settings descriptions warn that `rust-analyzer` (through cargo) and `pyright` may run programs a
+  repository names, so turn them on only for repositories you trust.
+- Custom language servers: Settings → Language Servers → Add Language Server… takes a name, the file extensions, an
+  optional languageId and the command. A custom server runs one process per repository, takes precedence over a built-in
+  for the same extension (already-open files switch over, and switch back when it is removed), and none of its commands
+  are executed. Custom servers and command overrides come only from your own settings or an imported settings file,
+  never from a `.code-workspace` file or a repository.
+- The Language Servers settings page is a compact list: one row per server with what it serves, a short state (Off,
+  Running, "Running · 3 processes", Not found, Error …) and its switch; clicking a row shows its description, command,
+  status, Stop / Restart, the install command when it isn't found, extensions taken over by a custom server, and one
+  line per process (repository, PID, memory, state). A server that quits right after starting shows the first line it
+  wrote to stderr ("Exited right after starting (exit status 1): flag provided but not defined: …"), and errors are
+  translated instead of showing internal Chinese text.
+- Language servers left running after Grove was killed are cleaned up at the next launch: Grove records every server it
+  starts and only kills a recorded process that launchd has adopted and whose start time and program still match.
+
 - Right-clicking the Dock icon lists recent workspaces (folders included, not only `.code-workspace` files) that
   aren't already open, with their location; choosing one opens it in a new window, or in the frontmost window if that
   one is empty. New Window is there too. Grove no longer adds workspace files to the system's recent items, so they

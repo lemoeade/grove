@@ -152,7 +152,8 @@ Logs are not here but in `~/Library/Logs/Grove/` (changeable with `WORKBENCH_LOG
              "autoSave":"delay","shell":"…","termFont":"…","termSize":12.5,"termTheme":"","scrollback":10,
              "termProfiles":[{"name":"fish","shell":"/opt/homebrew/bin/fish","args":["-l"],"env":["K=V"]}],
              "noHoverDefinition":true,"treeNoCompact":true,"pullMode":"rebase","zoom":110,"historyDays":90,"lang":"en",
-             "languageServers":{"gopls":{"on":true},"typescript-language-server":{"on":true,"command":"/opt/tsls --stdio"}},
+             "languageServers":{"gopls":{"on":true},"typescript-language-server":{"on":true,"command":"/opt/tsls --stdio"},
+                                "zls":{"on":true,"command":"/opt/zls/zls","extensions":[".zig",".zon"],"languageId":"zig"}},
              "languageServerIdleMinutes":30},
  "sessions":{"/abs/x.code-workspace":{
    "added":["/abs/extra"],"hidden":["/abs/other"],
@@ -238,9 +239,12 @@ The old positive, default-off `treeStatusColors` is recognized by `legacyTreeCol
     365). Zoom, opacity and days that equal the default (100 for zoom) are also stored as 0.
   - Unusable terminal profiles (`Profiles`) are dropped; web host entries with an unknown kind or a host name longer than 255
     bytes are dropped.
-  - Language servers (`languageServers`, keyed by the built-in server name, see [lsp.md](lsp.md)): entries with an empty or
-    overlong name and entries with nothing set are dropped; a `command` longer than 512 bytes or containing NUL / newlines goes
-    back to the built-in one; at most 32 entries are kept. `languageServerIdleMinutes` outside 1–240 goes back to the default
+  - Language servers (`languageServers`, keyed by the built-in server name or a custom server's name, see [lsp.md](lsp.md)):
+    entries with an empty or overlong name and entries with nothing set are dropped; a `command` longer than 512 bytes or
+    containing NUL / newlines goes back to the built-in one; built-in entries lose `extensions` / `languageId`. Any other name
+    with `extensions` or `languageId` is a custom server: extensions are trimmed, lowercased and deduplicated, then the entry
+    is checked with `lsp.CustomSpec` and dropped whole if invalid (no command, bad extension, name padded with spaces or
+    equal to a built-in or an earlier custom name, ignoring case). At most 32 entries are kept. `languageServerIdleMinutes` outside 1–240 goes back to the default
     (0, meaning 10 minutes). `Clamp` returns a new map rather than editing the shared one.
 
 **The format version** is bumped only when the meaning of a field changes. It is currently 5; the latest change was the meaning of

@@ -15,7 +15,6 @@ import (
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/highlight"
 	"github.com/lemoeade/grove/internal/i18n"
-	"github.com/lemoeade/grove/internal/lsp"
 	"github.com/lemoeade/grove/internal/snippets"
 	"github.com/lemoeade/grove/internal/version"
 	"github.com/lemoeade/grove/internal/workspace"
@@ -1129,7 +1128,6 @@ var settingsGroups = map[[2]any]string{
 	{3, "显示被忽略的文件"}: "列出什么",
 	{4, "Shell"}:    "启动", {4, "字体"}: "外观", {4, "回滚（MB）"}: "行为", {4, "关掉窗口后终端继续在后台运行"}: "后台", {4, "agent 命令"}: "",
 	{5, "拉取方式"}: "同步", {5, "在 Git 栏显示工作树"}: "显示", {5, "作者名字"}: "作者", {5, "网页风格"}: "在网页打开",
-	{lspPage, lsp.Gopls}: "", {lspPage, lsp.TSServer}: "", {lspPage, lspIdleLabel}: "", // 语言服务器页：一个服务器一块
 }
 
 // settingsCards 画一页（after：格式化页底下那段说明后面的检查那组，afterFoot）：一块一块圆角底，块里一行一项、细线隔开。
@@ -1141,7 +1139,11 @@ func settingsCards(c *wui.Context, rows []settingRow, page int, vibrancy, after 
 		if r.Page != page || afterFoot[r.Label] != after || r.Label == "材质" && !vibrancy {
 			continue
 		}
-		if title, ok := settingsGroups[[2]any{page, r.Label}]; ok || len(groups) == 0 {
+		title, ok := settingsGroups[[2]any{page, r.Label}]
+		if page == lspPage { // 自定义服务器的名字是用户起的，没法列在 settingsGroups 里（lspGroup）
+			title, ok = lspGroup(r.Label)
+		}
+		if ok || len(groups) == 0 {
 			groups, titles = append(groups, nil), append(titles, title)
 		}
 		groups[len(groups)-1] = append(groups[len(groups)-1], i)

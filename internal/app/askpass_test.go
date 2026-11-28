@@ -17,6 +17,14 @@ func TestMain(m *testing.M) {
 		os.Exit(askpass.Main(os.Args[2:]))
 	}
 	LSPOptions = lspSafeOptions // 不起真的语言服务器、不跑登录 shell
+	// 孤儿清理只许碰测试的临时目录：真的 state 目录（~/Library/Application Support/Grove）里是在用的 Grove 的进程记录
+	clean := lspCleanOrphans
+	lspCleanOrphans = func(dir string) ([]int, error) {
+		if strings.Contains(dir, "Application Support") || !strings.HasPrefix(dir, os.TempDir()) {
+			panic("测试清了真的 state 目录：" + dir)
+		}
+		return clean(dir)
+	}
 	os.Exit(m.Run())
 }
 

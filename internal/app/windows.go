@@ -77,7 +77,7 @@ func NewWindows(stateDir string) *Windows {
 			log.Printf("读 %s: %v", workspace.StateFile, err)
 		}
 	}
-	return &Windows{store: workspace.NewStore(stateDir, st), lspHub: newLSPHub(st.Settings)}
+	return &Windows{store: workspace.NewStore(stateDir, st), lspHub: newLSPHub(st.Settings, stateDir)}
 }
 
 // stopLSP 是最后一个窗口关了、要退出：停掉所有语言服务器（最多等一秒，只停一次）。

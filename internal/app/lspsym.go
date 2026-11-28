@@ -321,11 +321,8 @@ func (a *App) lspWsymServers() []*lsp.Server {
 	for _, reg := range a.lsps.docs {
 		add(reg.srv)
 	}
-	for _, sp := range lspSpecs() {
-		if !a.St.Settings.LangServers[sp.Name].On {
-			continue
-		}
-		sp, _ = a.lspSpec(sp.Name)
+	a.lspCheckSettings()
+	for _, sp := range a.lsps.specs {
 		for _, r := range a.Repos {
 			add(a.lsp().Server(sp, r.Root))
 		}

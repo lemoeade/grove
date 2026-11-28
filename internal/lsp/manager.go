@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -27,6 +28,8 @@ type Manager struct {
 	mu      sync.Mutex
 	servers map[string]*Server
 	subs    map[any]Sub
+	specs   []Spec // SetSpecs 给的集合；specsOn 为 false 时没设过，什么 Spec 都认
+	specsOn bool
 }
 
 // Options 是 Manager 的可注入项；零值都有默认。
@@ -48,6 +51,9 @@ type Options struct {
 	InitTimeout time.Duration
 	// StopTimeout 是 Stop、Restart、空闲关闭时 shutdown → exit → SIGKILL 的总时限；0 是 DefaultStopTimeout。
 	StopTimeout time.Duration
+	// PidDir 不为空时，每个起来的服务器进程在这里记一份（见 CleanOrphans），退出后删掉；app 给 <state>/lsp。
+	// 空是不记（没有默认目录）。
+	PidDir string
 }
 
 // 默认值。
@@ -195,12 +201,21 @@ func (m *Manager) list() []*Server {
 // Ensure 返回管 root 下 spec 文件的 Server（没有就建），把 root 记成 owner 的 workspace folder，需要时在后台启动它。
 // 不阻塞；启动的结果看 Server.State / Sub.Changed。spec.Cmd 是要跑的命令（用户改过的命令先替换进去）。
 // root 是仓库根的绝对路径；不在仓库里的文件传 ""。
+//
+// 用 SetSpecs 设过集合后，spec 不在集合里（和其中一个不完全一样）时返回一个不登记、不启动的 Server（Stopped），
+// 免得还没跟上新设置的调用方把删掉、改掉的服务器又起起来。
 func (m *Manager) Ensure(owner any, spec Spec, root string) *Server {
 	key := spec.key()
 	if !spec.Folders {
 		key += "\x00" + root
 	}
 	m.mu.Lock()
+	if m.specsOn && !slices.ContainsFunc(m.specs, func(x Spec) bool { return specEqual(x, spec) }) {
+		m.mu.Unlock()
+		s := newServer(m, key, spec)
+		s.state = Stopped
+		return s
+	}
 	s := m.servers[key]
 	if s == nil {
 		s = newServer(m, key, spec)
@@ -216,6 +231,44 @@ func (m *Manager) Ensure(owner any, spec Spec, root string) *Server {
 	s.mu.Unlock()
 	return s
 }
+
+// SetSpecs 换掉 Manager 认的服务器集合：app 在启动和设置变了时传开着的内置服务器（命令已经换成用户填的）
+// 加上自定义的（CustomSpecs）。已有的 Server 里，Spec 和新集合里的哪一个都不完全一样的（删掉、关掉、改了任何一项的）
+// 停掉（Stopped，清掉它的诊断）并从表里去掉，不再出现在 Status 里，Restart 也碰不到；一样的不动（进程接着跑）。
+// 之后 Ensure 只给集合里的 Spec 建 Server。不调 SetSpecs 时什么 Spec 都认（以前的行为）。不阻塞。
+func (m *Manager) SetSpecs(specs []Spec) {
+	m.mu.Lock()
+	m.specs, m.specsOn = slices.Clone(specs), true
+	var gone []*Server
+	for k, s := range m.servers {
+		if !slices.ContainsFunc(m.specs, func(x Spec) bool { return specEqual(x, s.spec) }) {
+			gone = append(gone, s)
+			delete(m.servers, k)
+		}
+	}
+	m.mu.Unlock()
+	for _, s := range gone {
+		s.mu.Lock()
+		s.logf("设置里去掉或改了 %s，停止", s.spec.Name)
+		s.stopLocked(m.o.StopTimeout, Stopped, nil)
+		s.mu.Unlock()
+	}
+}
+
+// Specs 是 SetSpecs 给的集合（一份拷贝）；没设过时为 nil。
+func (m *Manager) Specs() []Spec {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return slices.Clone(m.specs)
+}
+
+// SpecForPath 是现在的集合里管 path 的 Spec（见 Resolve：自定义的优先）；没设过集合时为 false。
+func (m *Manager) SpecForPath(path string) (Spec, bool) {
+	return Resolve(m.Specs(), path)
+}
+
+// specEqual 说明两个 Spec 每一项都一样（命令、环境、设置、扩展名表、白名单……）。
+func specEqual(a, b Spec) bool { return reflect.DeepEqual(a, b) }
 
 // Detach 退订 owner：关掉它登记的所有文档（最后一个持有者走了就发 didClose），去掉只有它要的 folder。
 // 窗口关闭、切换工作区时调。

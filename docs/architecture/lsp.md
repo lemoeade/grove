@@ -2,10 +2,13 @@
 
 [← Architecture overview](../architecture.md)
 
-Optional language-server support for `gopls` and `typescript-language-server`. Phase 1 brought Go to Definition, hover and
-diagnostics; phase 2 added completion, Signature Help, the outline and workspace symbols, Find References, incremental sync,
-watched files and progress; phase 3 added the write operations: Rename Symbol, Code Actions and formatting, behind validation,
-a preview and undo (see [Write operations](#write-operations)). The name-based lookup of [editor.md](editor.md#go-to-definition-completion-hover-find-references)
+Optional language-server support: five built-in servers (`gopls`, `typescript-language-server`, `clangd`, `rust-analyzer`,
+`pyright`, see [Servers](#servers)) plus custom servers the user adds in Settings (see [Custom servers](#custom-servers)).
+Phase 1 brought Go to Definition, hover and diagnostics; phase 2 added completion, Signature Help, the outline and workspace
+symbols, Find References, incremental sync, watched files and progress; phase 3 added the write operations: Rename Symbol,
+Code Actions and formatting, behind validation, a preview and undo (see [Write operations](#write-operations)); phase 4
+added the three new built-ins, custom servers and the cleanup of server processes left behind by a killed Grove (see
+[Orphaned processes](#orphaned-processes)). The name-based lookup of [editor.md](editor.md#go-to-definition-completion-hover-find-references)
 stays the fallback whenever a server is off, missing, not ready, wrong or slow. Everything is off by default, and with every
 server off Grove behaves exactly as without this support. A server's edits change files only after an explicit user action
 (F2 and Return, choosing a code action, Apply in the preview, Format Document or a save with `lsp` formatting), and a server's
@@ -15,10 +18,12 @@ server off Grove behaves exactly as without this support. A server's edits chang
 
 | Package | Contents |
 |---|---|
-| `internal/lsp/` | The client, standard library only (no `app`, `ui` or mygo UI packages). `jsonrpc.go`: Content-Length framing, `Conn` (calls with context, `$/cancelRequest` on timeout, 16 MB message cap). `proto.go`: the hand-written protocol subset. `pos.go`: `Text` (a byte-offset view that `editor.Snapshot` satisfies) and UTF-8 / UTF-16 position conversion. `diff.go`: the incremental `didChange` range. `requests.go` / `results.go`: completion, resolve, signature help, document / workspace symbols and references, and their results reduced to plain types. `watch.go`: watched-file registrations and `FilesChanged` / `ReloadRoot`. `progress.go`: `$/progress`. `env.go`: the login environment and `LookPath`. `proc.go`: `Spawner` / `ExecSpawner` (direct exec, own process group). `server.go`: one server process and its state machine. `manager.go`: `Manager`, which shares processes between windows. `spec.go`: the built-in `Specs` (with each server's `EditCommands` allow-list). `edits.go`: `WorkspaceEdit` parsing (both `changes` and `documentChanges`, resource operations reported but never applied) and `ResolveEdits`. `write.go`: prepareRename, rename, code actions and resolve, formatting, `ExecuteCommand` and the `workspace/applyEdit` gate. The package only asks and parses; it never changes a file or a buffer |
+| `internal/lsp/` | The client, standard library only (no `app`, `ui` or mygo UI packages). `jsonrpc.go`: Content-Length framing, `Conn` (calls with context, `$/cancelRequest` on timeout, 16 MB message cap). `proto.go`: the hand-written protocol subset. `pos.go`: `Text` (a byte-offset view that `editor.Snapshot` satisfies) and UTF-8 / UTF-16 position conversion. `diff.go`: the incremental `didChange` range. `requests.go` / `results.go`: completion, resolve, signature help, document / workspace symbols and references, and their results reduced to plain types. `watch.go`: watched-file registrations and `FilesChanged` / `ReloadRoot`. `progress.go`: `$/progress`. `env.go`: the login environment and `LookPath`. `proc.go`: `Spawner` / `ExecSpawner` (direct exec, own process group; `EarlyExitError` for a server that quits during start-up, with the first stderr line). `orphan.go`: the per-process pid records and `CleanOrphans`. `server.go`: one server process and its state machine. `manager.go`: `Manager`, which shares processes between windows. `spec.go`: the built-in `Specs` (with each server's `EditCommands` allow-list), `Custom` / `CustomSpec` / `ValidateCustom` for custom servers, and `Resolve`. `edits.go`: `WorkspaceEdit` parsing (both `changes` and `documentChanges`, resource operations reported but never applied) and `ResolveEdits`. `write.go`: prepareRename, rename, code actions and resolve, formatting, `ExecuteCommand` and the `workspace/applyEdit` gate. The package only asks and parses; it never changes a file or a buffer |
 | `internal/lsp/lsptest/` | A fake language server for tests (in-process `Spawner`, or the test binary re-executed as a real process), a fake `Env` and a manual `Clock` |
 | `internal/app/lsp.go` | Wiring into Grove: settings, document sync, definition, hover, diagnostics, status, commands |
 | `internal/app/lspmem.go` | `LSPSetCommand` and `LSPMemory` (process-group memory for the settings page) |
+| `internal/app/lspcustom.go` | Adding, editing and removing custom servers (`LSPAddCustom`, `LSPEditCustom`, `LSPRemoveCustom`, `LSPCustomErrorText`) |
+| `internal/app/lsporphan.go` | Runs `lsp.CleanOrphans` once per process and holds back the first spawn until it is done |
 | `internal/app/lspcomplete.go` | Completion: merging, incomplete lists, accepting, resolve; `LSPTick`, run every frame for the current tab |
 | `internal/app/lspsig.go` | Signature Help (`editor.signatureHelp`, ⇧⌘Space) |
 | `internal/app/lspsym.go` | The server's outline, workspace symbols in ⌘T, Find References |
@@ -39,10 +44,12 @@ has open and gets diagnostics and state changes back through callbacks, which it
 `a.Update` captured at subscription time. Results that come back after the window switched workspaces are dropped
 (`lsps.gen` goes up on every switch).
 
-Servers are shared by key (spec name, command, extra environment). Both built-in specs set `Folders`, so one process serves
-every repository root in every window: the workspace folders are the union of the roots the windows registered, and roots
-are added and removed with `workspace/didChangeWorkspaceFolders` as repositories are opened, removed or a window closes
-(`lspDropRoot`, `lspDetach`). A spec without `Folders` gets one process per root (only used by tests that measure that case).
+Servers are shared by key (spec name, command, extra environment). `gopls`, `typescript-language-server`, `rust-analyzer`
+and `pyright` set `Folders`, so one process serves every repository root in every window: the workspace folders are the
+union of the roots the windows registered, and roots are added and removed with `workspace/didChangeWorkspaceFolders` as
+repositories are opened, removed or a window closes (`lspDropRoot`, `lspDetach`). `clangd` and every custom server don't:
+they get one process per root, started only in roots where a matching file is actually open (clangd doesn't announce
+workspace folders, and a custom server isn't assumed to support them). The settings page lists one line per process.
 This follows the first principle in AGENTS.md: every repository is served at once and there is no "current repository" for
 language servers. Worktrees are separate roots, so a server loads each open worktree separately and memory grows with the
 number of open worktrees; the settings page says so.
@@ -65,11 +72,110 @@ number of open worktrees; the settings page says so.
 - **Stopping.** `shutdown` → `exit` → `SIGKILL` of the whole process group within `StopTimeout` (1 s), so child processes
   such as `tsserver` go too. Stop (status bar menu, settings page, Command Palette "Stop All Language Servers") keeps a server
   stopped until Restart. On quit, `Windows` calls `StopAll` once.
+- **Early exit.** A server that exits before answering `initialize` (a wrong flag in a changed command, a rustup proxy
+  without the component installed) fails with `EarlyExitError`, which carries the exit status and the first non-empty
+  stderr line. The settings page shows it as "Exited right after starting (exit status 1): *line*"; crashes and failed
+  initialization are shown as "Quit unexpectedly: …" / "Initialization failed: …" (`lspStatusErr`, translated, without the
+  package's internal prefix).
 - **Settings changes.** `SettingsChanged` copies settings to every window and calls `lspCheckSettings`. The first window to see
-  a change applies it to the shared Manager (`lspHub.apply`): servers turned off are stopped, servers turned on are restarted
-  (clearing `stopped` / `missing`), and the idle time is updated. Each window then resyncs: a language turned off loses its
-  registrations and problems; a changed command makes the window re-register everything, so the next frame starts a server
-  with the new command and the old process idles out.
+  a change applies it to the shared Manager (`lspHub.apply`), which hands the Manager the new effective set with
+  `SetSpecs` (see [The effective set](#the-effective-set)): servers that left the set are stopped; servers that joined it
+  are restarted (clearing `stopped` / `missing` and the environment cache); the idle time is updated. Each window then
+  resyncs (`lspResync`): registrations held by a server that left the set are closed and its problems cleared, and every
+  other registration is decided again on the next frame, so already-open files move to the server that now handles them.
+
+## Servers
+
+| Server | Command (built-in) | Settings and environment | Processes | `EditCommands` | Verified against the real server |
+|---|---|---|---|---|---|
+| `gopls` | `gopls` | `GOPROXY=off`, `GOFLAGS=-mod=readonly`, `GOTOOLCHAIN=local`; no links in hover, vulncheck off, every code lens off, `node_modules` skipped | One shared | none (every code action carries its edit, or gets it from resolve) | Yes, gopls 0.21.1 (`TestRealGopls`) |
+| `typescript-language-server` | `typescript-language-server --stdio` | automatic type acquisition off, `tsserver` capped at 1536 MB, logging off, no `--allowLocalPluginLoads` | One shared | `_typescript.applyRefactoring` | No (not installed; the command name comes from its source) |
+| `clangd` | `clangd --background-index=false --log=error` | no background index (nothing written to `.cache/clangd`), no `--query-driver` (no compiler named in `compile_commands.json` is run) | One per root | `clangd.applyTweak` | Yes, Apple clangd 21 (`TestRealClangd`) |
+| `rust-analyzer` | `rust-analyzer` | `CARGO_NET_OFFLINE=true`, `RUSTUP_AUTO_INSTALL=0`; build scripts, proc macros, check on save and cache priming off; `cargo metadata --locked` | One shared | none | No (the local `rust-analyzer` is a rustup proxy without the component) |
+| `pyright` | `pyright-langserver --stdio` | `diagnosticMode: openFilesOnly`, `autoSearchPaths: true`; bundled typeshed, nothing downloaded | One shared | none (whether organize imports goes through `workspace/applyEdit` wasn't checked) | No (not installed) |
+
+The language each built-in serves follows mygo's language names (`Spec.Langs`); file ownership follows the extension table
+(`Spec.LangIDs`). mygo has no Objective-C language, so `.m` / `.mm` count as "C++" in the editor while clangd still gets
+`objective-c` / `objective-cpp` as the languageId. Each built-in's install command is shown when it isn't found
+(`xcode-select --install`, `rustup component add rust-analyzer`, `npm install -g pyright` …); Grove never runs it.
+
+### Findings from real clangd
+
+`TestRealClangd` (with `WORKBENCH_LSP_REAL=1`; two C projects in `t.TempDir()`, one with `compile_flags.txt` and one
+without, `HOME` pointed at a temporary directory; edits are only checked in memory) found:
+
+- It is ready about 50 ms after spawning, with one process per root.
+- It accepts the offered `utf-8` position encoding; ranges on a line with CJK text and an emoji come out right.
+- Quick fixes (fix-its) carry their edit directly; Grove never needs `clangd.applyFix`.
+- Refactors (tweaks such as "Extract subexpression to variable" or "Swap operands") come as a bare `clangd.applyTweak`
+  command; executing it makes clangd send exactly one `workspace/applyEdit`, which goes through the gate like any other.
+- Without a background index, rename only reaches open files: a declaration in a header that isn't open isn't edited.
+  Find References likewise sees open files and the headers they include.
+- Formatting works without a `.clang-format` file.
+- Nothing is written into the repositories; in particular there is no `.cache` directory.
+
+## Custom servers
+
+A custom server is an entry in `languageServers` with `extensions` (and optionally `languageId`), added under Settings →
+Language Servers → Add Language Server… (`LSPAddCustom`), edited in place (`LSPEditCustom`, renaming allowed) or removed
+(`LSPRemoveCustom`, no confirmation: it changes a setting and loses no data, like removing a web style host, a terminal
+profile or a formatter row; the danger list stays unchanged). `lsp.CustomSpec` turns it into a `Spec`:
+
+- `Name`: up to 64 characters, no control characters, not a built-in name (case-insensitive), unique among custom servers.
+- `Cmd`: the command split on whitespace, never through a shell (no `~`, `$VAR`, quotes or globs); a program containing `/`
+  must be an absolute path, otherwise it is looked up on the login shell's `PATH`.
+- `LangIDs`: each extension (starting with a dot, one dot only, no separators or spaces, at most 16 bytes, at most 32 of
+  them) maps to `languageId`, or to the extension without its dot when that is empty.
+- `Folders: false` (one process per root), no `Env`, `InitOptions`, `Settings` or `Install`, and an empty `EditCommands`, so
+  none of its commands is ever executed; its rename, code-action and formatting edits go through the same validation,
+  preview and undo as a built-in's.
+
+Invalid entries in `state.json` are dropped by `Settings.Clamp`; the add form refuses them with the reason
+(`LSPCustomErrorText`, e.g. "Enter at least one extension, like .zig").
+
+### Resolve precedence
+
+`lsp.Resolve(specs, path)` picks the server for a file from the effective set: custom servers first (if several handle the
+extension, the smallest name wins), then the built-ins in table order. A custom server can therefore take over an extension
+from a built-in (`.h` from clangd, or `.go` from gopls). The built-in's expanded row on the settings page lists what it
+lost ("Taken over by other servers: .h → zz"), or says that everything was taken and it won't be used even when on.
+
+### The effective set
+
+The effective set (`lspSpecSet`) is every built-in that is on, with the user's command when one is set, plus every valid
+custom server that is on. `Manager.SetSpecs` replaces the Manager's set: every existing `Server` whose spec isn't exactly
+equal to one in the new set (removed, turned off, or changed in any field: command, extensions, languageId …) is stopped,
+its diagnostics cleared, and dropped from the table, so it no longer shows in `Status` and Restart can't reach it; servers
+whose spec is unchanged keep running. After that, `Ensure` only creates servers for specs in the set (a caller that hasn't
+caught up gets a stopped `Server` that never starts). Windows then resync (see [Lifecycle](#lifecycle)): a file opened
+before a custom server was added moves to it on the next frame, and moves back to the built-in when the custom server is
+removed.
+
+### Only from user state
+
+Custom servers and command overrides come only from the user's own `state.json`, from the settings window, or from a
+settings JSON the user edits or imports. A `.code-workspace` file or anything inside a repository can't define or change
+them (`TestWorkspaceCannotDefineServers`, `TestLSPWorkspaceFileCannotDefine`): opening someone else's repository must never
+make Grove run a program that repository chose. The add form says so in its own words: Grove runs the command as written
+whenever a matching file is open in any repository, and can't stop the server from going online or writing files.
+
+## Orphaned processes
+
+When Grove is killed (`kill -9`, a crash in cgo) it can't stop its servers, and launchd adopts them. Every server process
+Grove spawns gets a record in `<state>/lsp/<pid>.json` (pid, start time, executable; `Options.PidDir`), written atomically
+and removed once the process has exited and been reaped. On the next launch, the first Manager in the process runs
+`CleanOrphans` once in the background, and spawning waits for it (at most 5 s). It kills only processes that meet all of
+these: still running, parent is pid 1, start time equal to the record's, and executable equal to the record's. When the
+process group id equals the pid (`ExecSpawner` uses `Setpgid`), the whole group goes: `SIGTERM`, then `SIGKILL` after
+500 ms. Records whose process is gone, whose start time or executable doesn't match (the pid was reused) or that can't be
+parsed are deleted without touching any process; records whose process still has a live parent (another running Grove's
+server) are kept. Process facts come from `/bin/ps` (no cgo).
+
+Limits: `ps`'s `comm` is `argv[0]` on macOS, which a process can change, and is only the bare name when the server was found
+on `PATH`; `lstart` has one-second resolution, so a pid reused within the same second by the same program, also adopted by
+launchd, would be mistaken (practically never). Grandchildren that start their own session or process group aren't in the
+group and survive. `<state>` is `WORKBENCH_STATE` when set, otherwise Grove's state directory; tests and screenshots pass
+no state directory and record nothing, and the orphan tests only kill processes they started themselves.
 
 ## Document sync
 
@@ -437,37 +543,63 @@ only reach files through [Write operations](#write-operations)):
   applied" except right after an allowed command (see [the gate](#the-workspaceapplyedit-gate)), `window/showDocument`
   "not shown", and `window/showMessageRequest` gets no choice (so gopls's telemetry prompt is never answered). The client
   sends `workspace/executeCommand` only for commands in the server's `EditCommands` (none for gopls).
+- `clangd`, `rust-analyzer` and `pyright`: see the table in [Servers](#servers). Custom servers get nothing: no
+  environment, no settings, and no commands executed.
 - Servers may still write caches in the user cache directory (`~/Library/Caches/gopls`); the settings page says so.
+
+Caveats, **not verified against real servers**: these are what the servers' documentation and design suggest, and Grove
+can't enforce them.
+
+- `rust-analyzer`: even with build scripts and proc macros off, `cargo metadata` still runs and may read the repository's
+  `.cargo/config.toml`, which can name programs to run (for example a `rustc` wrapper or a runner). Its description on
+  the settings page says to turn it on only for repositories you trust.
+- `pyright`: it may run the Python interpreter that the repository's `pyrightconfig.json` or virtual environment points to,
+  to find the search paths; that interpreter can be a program inside the repository. Same advice on the settings page.
+- `clangd` reads `compile_commands.json` / `compile_flags.txt` and `.clangd` files from the repository; without
+  `--query-driver` it doesn't run the compilers they name, but a `.clangd` file can still change the flags it parses with.
+- A custom server runs whatever command the user typed, as written; Grove applies no restrictions beyond not executing its
+  commands and gating its edits.
 
 ## Settings
 
 Stored in `state.json` (see [state.md](state.md)): `languageServers` (keyed by built-in server name: `on`, and `command` to
-replace the built-in command, split on whitespace, first word is the executable) and `languageServerIdleMinutes`.
+replace the built-in command, split on whitespace, first word is the executable; or keyed by a custom server's name, with
+`extensions` and optionally `languageId`, see [Custom servers](#custom-servers)) and `languageServerIdleMinutes`.
 `Settings.Clamp` drops invalid entries and returns a new map; code that changes the map always replaces it with a clone,
-because the settings struct is shared between windows. Only built-in names are used; custom servers aren't supported yet.
+because the settings struct is shared between windows.
 Formatting through a server isn't a setting here: it is the value `lsp` in the existing `formatters` map (Settings →
 Formatting, see [Formatting with `lsp`](#formatting-with-lsp)), so the state format doesn't change.
 
-Settings → Language Servers (`ui/lspsettings.go`, its own sidebar page, separate from Interface language) has one block per
-built-in server:
+Settings → Language Servers (`ui/lspsettings.go`, its own sidebar page, separate from Interface language) is a compact list.
+Each server is one row: a chevron, the name, what it serves (languages for a built-in, extensions for a custom server), a
+short state on the right (Off / Not started / Starting… / Running / "Running · N processes" / Stopped / Error / Disabled /
+Not found) and an on / off switch. Clicking the row ("Expand *name*") opens its details below it:
 
-- an on / off switch;
-- a command field whose placeholder is the built-in command. It is saved on Return or when the field loses focus
-  (`LSPSetCommand`), never while typing, so a half-typed command is never started;
+- the description (for the built-ins: features, limits, install source and, for rust-analyzer and pyright, the trust
+  caution);
+- for a built-in, a command field whose placeholder is the built-in command. It is saved on Return or when the field loses
+  focus (`LSPSetCommand`), never while typing, so a half-typed command is never started. For a custom server, the Name /
+  Extensions / languageId / Command fields with Revert, Remove and Save (Save is enabled only after a change);
 - a status line: off / on (starts with the first file) / starting / "Running · PID · memory · N folders", followed by the
-  server's progress while it reports any (cut with an ellipsis, full text on hover) / stopped / error.
-  When the command is missing, it shows the install command with a Copy button (Grove never installs anything);
-- Stop and Restart buttons.
+  server's progress while it reports any (cut with an ellipsis, full text on hover) / stopped / the error, including the
+  early-exit stderr line. When the command is missing, it shows the install command with a Copy button (Grove never
+  installs anything). Stop and Restart sit at its right;
+- the extensions taken over by custom servers, if any;
+- for a server with one process per root, one line per process: PID, repository, memory, state and progress.
 
-Below the blocks are the idle time and a note about caches, downloads and worktrees. Memory is sampled off the main thread
+The five built-ins come first, then the "Custom Servers" group with the custom servers and, at its bottom, the
+"Add Language Server…" button next to a one-line explanation. The button opens the add form in place (Name, Extensions,
+languageId, Command, the trust note, Cancel and Add, and the refusal reason on the left of the buttons); a successful Add
+closes the form, so the new row appears right above the button without scrolling. Below come the idle time and a note
+about caches, downloads and worktrees. Memory is sampled off the main thread
 by `LSPMemory`, every 5 s and only while the page is drawn: one `ps -A -o pgid=,rss=` summed over each server's process
 group (servers are spawned with `Setpgid`, so the group id is the server's pid). The settings search box finds the page, the
 server names and their descriptions.
 
 ## Status bar and commands
 
-The status bar item (`ui/lspstatus.go`, before the current tab's items) shows only when a built-in server covers the
-current tab's language and that server is on. The text is the server name, with a spinner while starting or while it
+The status bar item (`ui/lspstatus.go`, before the current tab's items) shows only when a server (built-in or custom,
+picked with `Resolve`) covers the current tab and that server is on. The text is the server name, with a spinner while starting or while it
 reports progress (see [Progress](#progress)) and an amber dot after a failure. "Not found", disabled and stopped are drawn fainter. Its accessibility label carries the state
 ("Language server: gopls (Ready)"), and the tooltip adds the PID, folders, the error or the install command. Clicking opens a
 Grove menu: Restart *name*, Stop *name*, Show Language Server Log, Language Server Settings… (opens the settings window on the new page via
@@ -475,7 +607,7 @@ Grove menu: Restart *name*, Stop *name*, Show Language Server Log, Language Serv
 
 The command registry (`app/commands.go`) has, for the Command Palette only and without shortcuts: Restart Language Servers,
 Stop All Language Servers, Show Language Server Log (each server's stderr tail in the Output tab), and one toggle per built-in
-server. The tests in `internal/app` count these; the danger list is unchanged (none of them lose data). Rename Symbol… (F2) and
+server (Enable Go / TypeScript / C/C++ / Rust / Python Language Server); custom servers are toggled on the settings page. The tests in `internal/app` count these; the danger list is unchanged (none of them lose data). Rename Symbol… (F2) and
 Code Actions… (⌘.) are editor commands with shortcuts (see [Write operations](#write-operations)); they aren't on the danger
 list either, because their edits are confirmed in the preview and can be undone.
 
@@ -527,6 +659,20 @@ Tests never need `gopls`, `node`, the network, the login shell or anything under
   rename input, the code-action list and its busy row, and the context menu. `TestAccessLabels` draws the preview
   (appliable and refused), the rename input and the code-action list; `TestScreenshotLSPWrite` writes their screenshots
   plus the undo link and the settings help.
+- Phase 4: `internal/lsp/phase4_test.go` covers the new built-in specs, `CustomSpec` validation, `Resolve`, a custom server
+  on three repositories (one process each), missing and early-exit servers (including a rustup proxy without the
+  component) and pid records with real and fake processes; `orphan_test.go` covers `ps` parsing and `CleanOrphans`
+  (kill conditions, reused pids, a process that ignores `SIGTERM`) on processes the test starts itself.
+  `internal/app/lspcustom_test.go` uses `testutil.ThreeRepos`: custom servers per repository, invalid entries, a custom
+  server taking `.go`, clangd per repository, early exit, settings shared between windows, all servers off, a workspace
+  file that tries to define a server, open files moving to a custom server and back when it is removed, orphan cleanup
+  running once, fresh per-process memory and the translated error
+  text. `internal/workspace/langserver_test.go` covers `Clamp`, the JSON import and `TestWorkspaceCannotDefineServers`.
+  `internal/ui/lspcustomui_test.go` drives the add form, edit, revert and remove; `TestAccessLabels` draws the list
+  collapsed, a built-in and a custom server expanded, and the add form with a refusal; `TestScreenshotLSPSettings` writes
+  the page's screenshots (collapsed and expanded in both languages and themes, not found, taken over, a custom server on
+  three repositories, the add form with an error, an early exit). `internal/lsp/real_clangd_test.go` is
+  `TestRealClangd` (see [Findings from real clangd](#findings-from-real-clangd)).
 - `tools/measure` reports language-server processes in separate columns (`lsp_procs`, `lsp_rss_bytes`); the 100 / 300 MB
   limits apply to the Grove process only.
 
@@ -537,7 +683,8 @@ Tests never need `gopls`, `node`, the network, the login shell or anything under
 | 1 | Go to Definition, hover, diagnostics; lifecycle, settings page, status bar item | Done |
 | 2 | Completion, Signature Help, outline and workspace symbols, Find References; incremental sync, watched files, progress | Done |
 | 3 | Writes: Rename Symbol, Code Actions and `lsp` formatting, behind validation, a preview and undo; `workspace/applyEdit` only right after an allowed command | Done |
-| 4 | More servers (rust-analyzer, clangd and others, each with settings that keep it off the network and out of the repository), cleaning up orphaned server processes, user-defined languages and extensions | Planned |
+| 4 | clangd, rust-analyzer and pyright, each with settings meant to keep it off the network and out of the repository (only clangd checked against the real server); custom servers by extension; cleaning up orphaned server processes; the compact settings list | Done |
 
 Not done yet: edits that create, rename or delete files (refused as a whole), server commands outside `EditCommands`, range
-and on-type formatting, and servers other than the two built-in ones. Grove never installs a server.
+and on-type formatting, background indexing for clangd, and checks against real `typescript-language-server`,
+`rust-analyzer` and `pyright`. Grove never installs a server.

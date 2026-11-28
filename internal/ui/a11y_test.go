@@ -495,6 +495,12 @@ func TestAccessLabels(t *testing.T) {
 		t.Error("普通文件夹：历史没有提示、标题栏没有\"无 Git\"")
 	}
 
+	// 语言服务器页：有一个自定义服务器（它那一块）、添加那一块有被拒的原因
+	if err := a.LSPAddCustom(lsp.Custom{Name: "zz", Command: "zzls", Exts: []string{".zz"}}, true); err != nil {
+		t.Fatal(err)
+	}
+	lspFormOf(a, "").err = app.LSPCustomErrorText(lsp.ErrCustomNoExt)
+	lspResetUI(t)
 	st := wui.NewTester(SettingsView(a), 600, 480)
 	st.SetLocale(i18n.Locale())
 	for i, page := range settingsPages {
@@ -503,4 +509,31 @@ func TestAccessLabels(t *testing.T) {
 		}
 		accessCheck(t, st, "设置 · "+page)
 	}
+	// 语言服务器页的几种样子：都收着（上面已查）；展开一个内置的、一个自定义的；添加表开着、有被拒的原因。
+	// 窗口高一点，展开的都画得出来。
+	lt := wui.NewTester(SettingsView(a), 600, 1400)
+	lt.SetLocale(i18n.Locale())
+	lt.Frame()
+	mustClick(t, lt, i18n.T(lspPageName))
+	accessCheck(t, lt, "语言服务器 · 收着")
+	mustClick(t, lt, i18n.Tf("展开 %s", lsp.Gopls))
+	accessCheck(t, lt, "语言服务器 · 展开内置的")
+	mustClick(t, lt, i18n.Tf("展开 %s", "zz"))
+	accessCheck(t, lt, "语言服务器 · 展开自定义的")
+	mustClick(t, lt, i18n.T(lspAddLabel))
+	if !lt.HasText(app.LSPCustomErrorText(lsp.ErrCustomNoExt)) {
+		t.Errorf("添加表开着时没有被拒的原因：%q", lt.Texts())
+	}
+	accessCheck(t, lt, "语言服务器 · 添加表开着、有错")
+}
+
+// lspResetUI 清掉语言服务器页留在包里的状态（展开的、填着的表、添加表开着），测试完再清一次。
+func lspResetUI(t *testing.T) {
+	clear(lspOpen)
+	lspAdding = false
+	t.Cleanup(func() {
+		clear(lspForms)
+		clear(lspOpen)
+		lspAdding = false
+	})
 }

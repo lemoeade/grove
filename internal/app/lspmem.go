@@ -17,8 +17,8 @@ import (
 // LSPSetCommand 把名为 name 的语言服务器的命令换成 cmd（空是用内置的）：换一份新的 map（设置在窗口间共用，不能就地改），
 // 存进 state.json，各窗口按新命令重新登记。设置页在回车或失焦时才调，打字中间不调（不然半截命令也会被当成服务器起）。
 func (a *App) LSPSetCommand(name, cmd string) {
-	if _, ok := a.lspSpec(name); !ok {
-		return
+	if _, ok := lspBuiltin(name); !ok {
+		return // 自定义的命令用 LSPEditCustom 改
 	}
 	cmd = strings.TrimSpace(cmd)
 	if len(cmd) > workspace.MaxLangServerCmd {
@@ -34,7 +34,7 @@ func (a *App) LSPSetCommand(name, cmd string) {
 	}
 	e := m[name]
 	e.Cmd = cmd
-	if e == (workspace.LangServer{}) {
+	if e.IsZero() {
 		delete(m, name)
 	} else {
 		m[name] = e
@@ -142,6 +142,13 @@ func (a *App) LSPMemory(redraw func()) map[string]LSPMem {
 		}
 	}
 	return out
+}
+
+// lspLastMem 是上一次量到的每个进程组（进程号）的内存（不触发量；没量过为 nil）。
+func lspLastMem() map[int]LSPMem {
+	lspMemSeen.Lock()
+	defer lspMemSeen.Unlock()
+	return lspMemSeen.by
 }
 
 // ForgetLSPMem 让下一次 LSPMemory 马上重新量（测试用）。

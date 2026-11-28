@@ -85,14 +85,17 @@ about 79 MiB of memory when idle.
   or running (a spinner); more agent commands can be added in Settings.
 - **Search and navigation**: search and replace across repos. ⌘P finds files, ⇧⌘P opens the Command Palette and ⌘T
   jumps to a symbol; ⇧⌘[ / ⇧⌘] switch to the previous / next tab, and ⌃Tab goes back to the last used tab.
-- **Language servers** (optional, off by default): turn on `gopls` for Go or `typescript-language-server` for
-  TypeScript / JavaScript under Settings → Language Servers. Go to Definition, hover, completions, Find References (⇧F12)
+- **Language servers** (optional, off by default): turn on `gopls` (Go), `typescript-language-server` (TypeScript /
+  JavaScript), `clangd` (C, C++, Objective-C), `rust-analyzer` (Rust) or `pyright` (Python) under Settings → Language
+  Servers, or add a custom server for other file extensions with Add Language Server…; each row expands to show its
+  command, state and processes. Go to Definition, hover, completions, Find References (⇧F12)
   and the outline then ask the server first (falling back to the name-based lookup when it's missing, starting or
   slow), and its diagnostics show in the Problems panel. Completions put the server's items first, with their kind,
   type and documentation; accepting one can add the import too, in one undo step. Typing `(` or `,` in a call, or ⇧⌘Space,
   shows Signature Help with the current parameter highlighted. ⌘T adds the server's symbols, references are listed with
   "N references · gopls", and files changed on disk (a branch switch, `git pull`) are passed on to the server. One
-  process serves every repo; a definition outside the workspace opens read-only. The status bar shows the server for
+  process serves every repo (clangd and custom servers run one per repo); a definition outside the workspace opens
+  read-only. The status bar shows the server for
   the current file, with a spinner while it's loading, and Restart, Stop and its log in its menu. Rename Symbol (F2)
   and Code Actions (⌘.) ask the server for edits, also from the editor's context menu: an edit that touches only one
   open file is applied in the editor (⌘Z undoes it), anything wider opens a refactor preview that lists every changed
@@ -152,12 +155,15 @@ Settings and sessions are saved in `~/Library/Application Support/Grove/`, logs 
 
 ## Known limitations
 
-- Language servers are off by default and only Go (`gopls`) and TypeScript / JavaScript (`typescript-language-server`)
-  are built in; Grove never installs them. Without one, lookups work by name (outline, symbol index and text search),
+- Language servers are off by default and Grove never installs them. Only `gopls` and `clangd` were checked against the
+  real servers; `typescript-language-server`, `rust-analyzer` and `pyright` weren't. A server runs with the repository's
+  files and config: `rust-analyzer` (through cargo) and `pyright` may run programs the repository names, and a custom
+  server runs its command as written, so turn them on only for repositories you trust. clangd has no background index, so
+  its Find References and rename only see open files. Custom servers come only from your own settings, never from a
+  workspace file or a repository. Without a server, lookups work by name (outline, symbol index and text search),
   without understanding types or scopes, so identically named symbols get mixed together. Rename Symbol, Code Actions
   and `lsp` formatting need a server. Edits that create, rename or delete files are refused, server commands run only
-  from a short allow-list (none for `gopls`), and there is no range or on-type formatting. Other languages' servers
-  aren't supported yet.
+  from a short allow-list (none for `gopls` or custom servers), and there is no range or on-type formatting.
 - Only available for macOS on Apple Silicon. No plugin system.
 
 ## Development

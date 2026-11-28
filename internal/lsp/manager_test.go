@@ -22,7 +22,8 @@ import (
 )
 
 func TestMain(m *testing.M) {
-	lsptest.Main() // GROVE_FAKE_LSP=1 时这个进程是假服务器，跑完就退出
+	lsptest.Main()         // GROVE_FAKE_LSP=1 时这个进程是假服务器，跑完就退出
+	lsp.OrphanHelperMain() // GROVE_ORPHAN_HELPER 不为空时起一个孤儿就退出（orphan_test.go）
 	os.Exit(m.Run())
 }
 

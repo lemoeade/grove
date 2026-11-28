@@ -153,7 +153,7 @@ func TestLSPStatusItem(t *testing.T) {
 	st := wui.NewTester(SettingsView(a), 860, 900)
 	st.SetLocale(i18n.Locale())
 	st.Frame()
-	if settingsWant != "" || !st.HasText(i18n.Tf("%s 的命令", lsp.Gopls)) {
+	if settingsWant != "" || !st.HasText(i18n.Tf("展开 %s", lsp.Gopls)) {
 		t.Fatalf("设置窗口没翻到语言服务器页：%q", st.Texts())
 	}
 
@@ -197,6 +197,9 @@ func TestLSPStatusStates(t *testing.T) {
 
 // 设置的"语言服务器"页：一个服务器一块；开关、命令（回车才存）、找不到时的安装命令（能复制）、在跑的进程号和内存、
 // 停止 / 重启；搜索框找得到。
+// lspTestH 是语言服务器页测试的窗口高：收着的一页加上展开的两项刚好放下（再矮就要滚，点不到底下的）。
+const lspTestH = 680
+
 func TestLSPSettingsPage(t *testing.T) {
 	alpha, _, _, ws := testutil.ThreeRepos(t)
 	alpha.Write("a.go", "package a\n")
@@ -219,7 +222,8 @@ func TestLSPSettingsPage(t *testing.T) {
 	a, tt, wait := newUI(t, ws, termState(t, false))
 	lspLoaded(a, wait)
 	t.Cleanup(func() { a.LSPManager().StopAll(time.Second) })
-	st := wui.NewTester(SettingsView(a), 860, 1000)
+	lspResetUI(t)
+	st := wui.NewTester(SettingsView(a), 860, lspTestH) // 收着的五行、自定义那块、空闲时长，加上展开的 gopls、TypeScript 两项，一屏放下
 	st.SetLocale(i18n.Locale())
 	st.Frame()
 	mustClick(t, st, lspPageName)
@@ -235,13 +239,24 @@ func TestLSPSettingsPage(t *testing.T) {
 	if !st.HasText(i18n.T("关着")) {
 		t.Errorf("默认关着：%q", st.Texts())
 	}
+	if st.HasText(lspDescs[lsp.Gopls]) || shown(st, i18n.Tf("%s 的命令", lsp.Gopls)) {
+		t.Errorf("收着时就有说明、命令框：%q", st.Texts())
+	}
 
-	// 开关：点名字等于点开关
-	mustClick(t, st, lsp.Gopls)
+	// 开关在行头上；点名字那一片展开
+	mustClick(t, st, i18n.Tf("启用 %s", lsp.Gopls))
 	if !a.LSPOn(lsp.Gopls) {
 		t.Fatal("点开关没打开 gopls")
 	}
-	until("开着、还没起", func() bool { return st.HasText(i18n.T("开着；打开这种语言的文件时启动")) })
+	until("开着、还没起", func() bool { return st.HasText(i18n.T("未启动")) })
+	if lspOpen[lsp.Gopls] {
+		t.Error("点开关不该展开")
+	}
+	mustClick(t, st, lsp.Gopls)
+	if !st.HasText(lspDescs[lsp.Gopls]) || !shown(st, i18n.Tf("%s 的命令", lsp.Gopls)) || !shown(st, i18n.Tf("收起 %s", lsp.Gopls)) {
+		t.Fatalf("点名字没展开：%q", st.Texts())
+	}
+	until("展开后的状态行", func() bool { return st.HasText(i18n.T("开着；打开这种语言的文件时启动")) })
 
 	// 打开 Go 文件：在跑，进程号、内存（整个进程组）、文件夹数
 	ra := a.RepoFor(alpha.Root)
@@ -255,13 +270,14 @@ func TestLSPSettingsPage(t *testing.T) {
 		t.Errorf("进程号：%q", st.Texts())
 	}
 
-	// TypeScript 打开但找不到命令：状态行说没找到，下面是安装命令和"复制"
-	mustClick(t, st, lsp.TSServer)
+	// TypeScript 打开但找不到命令：行头写没找到；展开后状态行说没找到，下面是安装命令和"复制"
+	mustClick(t, st, i18n.Tf("启用 %s", lsp.TSServer))
+	mustClick(t, st, i18n.Tf("展开 %s", lsp.TSServer))
 	x := a.OpenFile(ra, "x.ts", true)
 	wait("读好 x.ts", func() bool { tt.Frame(); return x.Buf != nil && !x.Loading })
 	install := "npm install -g typescript-language-server typescript"
 	until("未找到", func() bool { tt.Frame(); return st.HasText(install) })
-	if !st.HasText(i18n.Tf("没找到 %s，装好后按“重启”：", lsp.TSServer)) {
+	if !st.HasText(i18n.Tf("没找到 %s，装好后按“重启”：", lsp.TSServer)) || !st.HasText(i18n.T("未找到")) {
 		t.Errorf("找不到时的状态行：%q", st.Texts())
 	}
 	mustClick(t, st, i18n.Tf("复制 %s 的安装命令", lsp.TSServer))

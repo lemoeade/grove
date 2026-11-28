@@ -4,6 +4,8 @@ import (
 	"cmp"
 	"slices"
 	"strings"
+
+	"github.com/lemoeade/grove/internal/lsp"
 )
 
 // Settings 是设置窗口（⌘,）里的那些，随 state.json 存在 "settings" 下。零值就是默认，
@@ -88,7 +90,7 @@ type Settings struct {
 	Linters    map[string]string `json:"linters,omitempty"`    // 每种语言的检查命令：没有或 "" 是内置默认，"-" 是不检查
 
 	// 语言服务器（app/lsp.go、internal/lsp）：默认都关，开了的语言跳转定义、悬停、问题先问语言服务器
-	LangServers map[string]LangServer `json:"languageServers,omitempty"`           // 键是语言服务器的名字（lsp.Spec.Name："gopls"、"typescript-language-server"）
+	LangServers map[string]LangServer `json:"languageServers,omitempty"`           // 键是语言服务器的名字（lsp.Spec.Name："gopls"、"typescript-language-server"；自定义的是用户起的名字）
 	LSPIdle     int                   `json:"languageServerIdleMinutes,omitempty"` // 没有打开的文件多少分钟后停掉语言服务器：0 为默认（lsp 包的 DefaultIdle），最多 MaxLSPIdle
 
 	// 语言
@@ -96,9 +98,54 @@ type Settings struct {
 }
 
 // LangServer 是一个语言服务器的设置：On 开着才会启动；Cmd 非空时代替内置的命令（按空白分开，第一个是可执行文件）。
+// 名字不是内置的、有 Cmd 又有 Exts 的是自定义服务器（lsp.Custom）：它管 Exts 这些扩展名，LangID 是发给它的 languageId
+// （空时每个扩展名用自己去掉点的样子）。内置的那几个 Exts、LangID 没有用（Clamp 清掉）。
+//
+// 自定义服务器和命令只从用户自己的设置来（state.json、设置窗口、导入设置 JSON），.code-workspace 和仓库里的
+// 任何文件都定义不了（WsSettings 里没有这一项）：不然打开一个仓库就能让 Grove 跑一条命令。
 type LangServer struct {
-	On  bool   `json:"on,omitempty"`
-	Cmd string `json:"command,omitempty"`
+	On     bool     `json:"on,omitempty"`
+	Cmd    string   `json:"command,omitempty"`
+	Exts   []string `json:"extensions,omitempty"` // 自定义服务器管的扩展名，带点、小写（".zig"）
+	LangID string   `json:"languageId,omitempty"` // 自定义服务器的 languageId
+}
+
+// IsZero 说明什么都没设（就是默认）。
+func (v LangServer) IsZero() bool { return !v.On && v.Cmd == "" && len(v.Exts) == 0 && v.LangID == "" }
+
+// Equal 说明 v 和 w 一样（Exts 按顺序比；nil 和空的算一样）。
+func (v LangServer) Equal(w LangServer) bool {
+	return v.On == w.On && v.Cmd == w.Cmd && v.LangID == w.LangID && slices.Equal(v.Exts, w.Exts)
+}
+
+// Custom 是名为 name 的这一项当作自定义服务器时的样子（交给 lsp.CustomSpec 检查）。
+func (v LangServer) Custom(name string) lsp.Custom {
+	return lsp.Custom{Name: name, Command: v.Cmd, Exts: slices.Clone(v.Exts), LangID: v.LangID}
+}
+
+// IsBuiltinServer 说明 name 是内置语言服务器的名字（大小写要一样）。
+func IsBuiltinServer(name string) bool {
+	for _, sp := range lsp.Specs() {
+		if sp.Name == name {
+			return true
+		}
+	}
+	return false
+}
+
+// IsCustomServer 说明名为 name 的 v 是自定义服务器（名字不是内置的、填了扩展名）；Clamp 过的设置里这样的项都是对的。
+func IsCustomServer(name string, v LangServer) bool { return len(v.Exts) > 0 && !IsBuiltinServer(name) }
+
+// NormExts 把扩展名整理成存的样子：去掉前后空白、小写、去掉空的和重的，保持原来的顺序。
+func NormExts(exts []string) []string {
+	var out []string
+	for _, e := range exts {
+		e = strings.ToLower(strings.TrimSpace(e))
+		if e != "" && !slices.Contains(out, e) {
+			out = append(out, e)
+		}
+	}
+	return out
 }
 
 // 语言服务器设置的上限（Clamp）。
@@ -106,6 +153,8 @@ const (
 	MaxLangServers   = 32  // 最多几个语言服务器的设置
 	MaxLangServerCmd = 512 // 命令最长几字节
 	MaxLSPIdle       = 240 // 空闲停掉的分钟数最多多少
+
+	maxLangServerKey = 4 * lsp.MaxCustomName // 名字最长几字节（自定义的名字最多 MaxCustomName 个字符）
 )
 
 // WebHost 是设置里"网页风格"表的一行：这台主机（远程地址里的主机名，https 的带端口）的网页按 Kind 拼。
@@ -292,24 +341,42 @@ func (s *Settings) Clamp() {
 	s.WebHosts = slices.DeleteFunc(s.WebHosts, func(h WebHost) bool { return !slices.Contains(WebKinds, h.Kind) || len(h.Host) > 255 })
 }
 
+// ClampLangServers 是 Clamp 对语言服务器设置做的那一步（app 改设置时先过一遍，和存盘、读回来的一样）。
+func ClampLangServers(m map[string]LangServer) map[string]LangServer { return clampLangServers(m) }
+
 // clampLangServers 丢掉名字空的、太长的项和什么都没设的项（零值就是默认），命令太长或带 NUL / 换行的换回内置的；
+// 内置服务器的 Exts、LangID 清掉；填了扩展名或 languageId 的别的名字是自定义服务器：扩展名整理过（NormExts）后
+// 交给 lsp.CustomSpec 检查，不对的（没命令、扩展名不对、名字前后有空白、和内置的或前面的自定义的重名——不分大小写）整项丢掉。
 // 最多留 MaxLangServers 个（按名字排的前几个）。返回新的表，不改 m（设置的表在几个窗口之间是共用的）。
 func clampLangServers(m map[string]LangServer) map[string]LangServer {
 	names := make([]string, 0, len(m))
 	for k := range m {
-		if k != "" && len(k) <= 100 && !strings.ContainsAny(k, "\x00\n") {
+		if k != "" && len(k) <= maxLangServerKey && !strings.ContainsAny(k, "\x00\n") {
 			names = append(names, k)
 		}
 	}
 	slices.Sort(names)
 	var out map[string]LangServer
+	customs := map[string]bool{} // 已经留下的自定义服务器（名字小写）
 	for _, k := range names {
 		v := m[k]
 		v.Cmd = strings.TrimSpace(v.Cmd)
 		if len(v.Cmd) > MaxLangServerCmd || strings.ContainsAny(v.Cmd, "\x00\n\r") {
 			v.Cmd = ""
 		}
-		if v == (LangServer{}) {
+		v.Exts, v.LangID = NormExts(v.Exts), strings.TrimSpace(v.LangID)
+		if IsBuiltinServer(k) {
+			v.Exts, v.LangID = nil, ""
+		} else if len(v.Exts) > 0 || v.LangID != "" {
+			if k != strings.TrimSpace(k) || customs[strings.ToLower(k)] {
+				continue
+			}
+			if _, err := lsp.CustomSpec(v.Custom(k)); err != nil {
+				continue
+			}
+			customs[strings.ToLower(k)] = true
+		}
+		if v.IsZero() {
 			continue
 		}
 		if out == nil {

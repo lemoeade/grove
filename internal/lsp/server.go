@@ -1,8 +1,10 @@
 package lsp
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -163,7 +165,9 @@ type session struct {
 	watchers  map[string][]watcher // didChangeWatchedFiles 的注册 id → glob
 	progress  map[string]*progressItem
 	progSeq   int
-	token     *editToken // ExecuteCommand 开的一次性令牌：有效期内的一次 workspace/applyEdit 交给 app
+	token     *editToken  // ExecuteCommand 开的一次性令牌：有效期内的一次 workspace/applyEdit 交给 app
+	errw      *headWriter // 这次进程的 stderr（进环形缓冲，另外留开头一段）
+	rec       *pidRecord  // Options.PidDir 下的记录（没记时为 nil）
 	teardown  sync.Once
 }
 
@@ -537,8 +541,9 @@ func (s *Server) run(ss *session, folders []string) {
 	if dir == "" && len(folders) > 0 {
 		dir = folders[0]
 	}
+	ss.errw = &headWriter{ring: &s.ring}
 	proc, err := s.m.o.Spawner.Spawn(Command{
-		Path: path, Args: s.spec.Cmd[1:], Env: MergeEnv(env, s.spec.Env), Dir: dir, Stderr: &s.ring,
+		Path: path, Args: s.spec.Cmd[1:], Env: MergeEnv(env, s.spec.Env), Dir: dir, Stderr: ss.errw,
 	})
 	if err != nil {
 		s.mu.Lock()
@@ -546,14 +551,16 @@ func (s *Server) run(ss *session, folders []string) {
 		s.mu.Unlock()
 		return
 	}
+	rec := newRecord(s.m.o.PidDir, proc.Pid(), path, s.spec.Name)
 	conn := NewConn(proc.Stdout(), proc.Stdin(), closers{proc.Stdin(), proc.Stdout()}, s.handler(ss), func(msg string) { s.logf("%s", msg) })
 	s.mu.Lock()
-	ss.proc, ss.conn, ss.pid = proc, conn, proc.Pid()
+	ss.proc, ss.conn, ss.pid, ss.rec = proc, conn, proc.Pid(), rec
 	if s.sess != ss || ss.stopping {
 		// 起的时候被停了：自己收拾
 		s.mu.Unlock()
 		ss.kill()
 		proc.Wait()
+		rec.remove()
 		close(ss.exited)
 		return
 	}
@@ -575,6 +582,15 @@ func (s *Server) run(ss *session, folders []string) {
 		WorkspaceFolders:      workspaceFolders(folders),
 	})
 	if err := k.wait(ctx, &res); err != nil {
+		if errors.Is(err, ErrClosed) && ctx.Err() == nil {
+			// 多半是进程一起来就退出了（命令不对、rustup 的代理没装组件）：等 watch 按退出处理，错误里带上 stderr 的第一行
+			t := time.NewTimer(time.Second)
+			select {
+			case <-ss.exited:
+			case <-t.C:
+			}
+			t.Stop()
+		}
 		s.mu.Lock()
 		if s.sess == ss && !ss.stopping {
 			s.crashLocked(ss, fmt.Errorf("%w：%v", ErrInitFailed, err))
@@ -582,6 +598,7 @@ func (s *Server) run(ss *session, folders []string) {
 		s.mu.Unlock()
 		return
 	}
+	rec.refresh()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.sess != ss || ss.stopping {
@@ -622,16 +639,77 @@ func (c closers) Close() error {
 // watch 等进程退出：不是本端要停的就按崩溃处理。
 func (s *Server) watch(ss *session) {
 	err := ss.proc.Wait()
+	ss.rec.remove()
 	s.mu.Lock()
 	if s.sess == ss && !ss.stopping {
 		if err == nil {
 			err = fmt.Errorf("退出码 0")
 		}
-		s.crashLocked(ss, fmt.Errorf("%w：%v", ErrCrashed, err))
+		if ss.ready {
+			s.crashLocked(ss, fmt.Errorf("%w：%v", ErrCrashed, err))
+		} else {
+			s.crashLocked(ss, &EarlyExitError{Line: ss.errw.firstLine(), Err: err})
+		}
 	}
 	s.mu.Unlock()
 	ss.kill() // 连同进程组里剩下的子进程
 	close(ss.exited)
+}
+
+// EarlyExitError 是进程在 initialize 回复之前就退出了（命令写错、程序不是语言服务器、rustup 的代理没装这个组件……）。
+// errors.Is(err, ErrCrashed) 为真；状态和别的崩溃一样（Failed，退避重启，5 分钟 5 次后 Disabled）。
+type EarlyExitError struct {
+	// Line 是它 stderr 的第一行非空的内容（最多 headLine 字节）；什么都没写时为 ""。
+	Line string
+	// Err 是退出的原因（"exit status 1"）。
+	Err error
+}
+
+func (e *EarlyExitError) Error() string {
+	msg := fmt.Sprintf("%v：%v", ErrCrashed, e.Err)
+	if e.Line != "" {
+		msg += "：" + e.Line
+	}
+	return msg
+}
+
+func (e *EarlyExitError) Unwrap() []error { return []error{ErrCrashed, e.Err} }
+
+// headMax 是每次进程的 stderr 留开头多少字节；headLine 是 EarlyExitError.Line 最长多少字节。
+const (
+	headMax  = 4 << 10
+	headLine = 300
+)
+
+// headWriter 把进程的 stderr 写进 Server 的环形缓冲（跨进程留着），同时留下这次进程最开始的 headMax 字节。
+type headWriter struct {
+	ring *Ring
+	mu   sync.Mutex
+	head []byte
+}
+
+func (w *headWriter) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	if n := headMax - len(w.head); n > 0 {
+		w.head = append(w.head, p[:min(n, len(p))]...)
+	}
+	w.mu.Unlock()
+	return w.ring.Write(p)
+}
+
+// firstLine 是开头那段里第一行非空的内容（去掉首尾空白，太长截断）。
+func (w *headWriter) firstLine() string {
+	if w == nil {
+		return ""
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	for _, l := range bytes.Split(w.head, []byte("\n")) {
+		if l = bytes.TrimSpace(l); len(l) > 0 {
+			return strings.ToValidUTF8(string(l[:min(len(l), headLine)]), "")
+		}
+	}
+	return ""
 }
 
 // endLocked 把 ss 从 Server 上摘下：清诊断、文档改回没打开。

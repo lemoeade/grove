@@ -13,7 +13,8 @@
 // definition 在已知文本（打开着的，和 Index 给的）里找 "func <词>"；hover 回 "func <词>" 的代码块。
 // 第 3 期的改名、代码操作、格式化、执行命令见 write.go。
 // 模式（Mode）：ok、slow（initialize 之外的每个请求晚 Delay 才回，包括 shutdown）、crash（收到 initialized 就退出）、
-// garbage（只往 stdout 写垃圾、从不回复）、nofolders（不声明 workspace folder 能力）。
+// garbage（只往 stdout 写垃圾、从不回复）、nofolders（不声明 workspace folder 能力）、
+// earlyexit（第 4 期：往 stderr 写 Config.ExitLine 后以退出码 1 退出，不回 initialize，像命令写错、rustup 的代理没装组件）。
 package lsptest
 
 import (
@@ -46,7 +47,11 @@ const (
 	Crash     Mode = "crash"
 	Garbage   Mode = "garbage"
 	NoFolders Mode = "nofolders"
+	EarlyExit Mode = "earlyexit"
 )
+
+// DefaultExitLine 是 earlyexit 模式默认往 stderr 写的那行。
+const DefaultExitLine = "fake-lsp: error: cannot start"
 
 // 真进程模式的环境变量。
 const (
@@ -103,6 +108,10 @@ type Config struct {
 	// SpreadCommand 为 true 时执行 CmdApplyEdit 把所有知道的文本（打开着的和 Index 过的）里的那个词都改成大写
 	// （像 rename，打开着的带版本），不只是参数位置上的那一处：测多个文件的 applyEdit 走预览。
 	SpreadCommand bool
+
+	// 第 4 期
+	// ExitLine 是 earlyexit 模式往 stderr 写的内容（可以多行）；空是 DefaultExitLine。
+	ExitLine string
 }
 
 // Server 是一个假服务器进程收到的东西。
@@ -116,6 +125,7 @@ type Server struct {
 	methods  []string
 	texts    map[lsp.DocumentURI]string
 	versions map[lsp.DocumentURI]int32
+	langIDs  map[lsp.DocumentURI]string // didOpen 带的 languageId
 	indexed  map[lsp.DocumentURI]string // Index 给的：客户端没打开、服务器自己知道的文件（模块缓存、标准库）
 	folders  []string
 	replies  map[string]json.RawMessage
@@ -198,6 +208,24 @@ func (s *Server) Open() []lsp.DocumentURI {
 	}
 	slices.Sort(out)
 	return out
+}
+
+// LanguageID 是 uri 最近一次 didOpen 带的 languageId；没打开过时为 ""。
+func (s *Server) LanguageID(uri lsp.DocumentURI) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.langIDs[uri]
+}
+
+// Root 是 initialize 的 rootUri 的路径（每个根一个进程时就是那个根）；没给时为 ""。
+func (s *Server) Root() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.init.RootURI == nil {
+		return ""
+	}
+	p, _ := s.init.RootURI.Path()
+	return p
 }
 
 // Folders 是现在的 workspace folder 路径（initialize 带的加上 didChangeWorkspaceFolders 的增减，排好序）。
@@ -284,6 +312,17 @@ func (s *Server) sleep() bool {
 
 // serve 在 r / w 上跑假服务器，直到连接断开。exit 让进程以某个退出码结束（关掉管道）。
 func (s *Server) serve(r io.Reader, w io.Writer, closer io.Closer, stderr io.Writer) {
+	if s.cfg.Mode == EarlyExit {
+		line := s.cfg.ExitLine
+		if line == "" {
+			line = DefaultExitLine
+		}
+		if stderr != nil {
+			fmt.Fprintln(stderr, line)
+		}
+		s.exitFn(1)
+		return
+	}
 	if stderr != nil {
 		fmt.Fprintf(stderr, "fake-lsp: start mode=%s\n", s.cfg.Mode)
 	}
@@ -372,6 +411,12 @@ func (s *Server) handle(m *lsp.Incoming) (any, error) {
 		var p lsp.DidOpenParams
 		json.Unmarshal(m.Params, &p)
 		s.setText(p.TextDocument.URI, p.TextDocument.Text, p.TextDocument.Version)
+		s.mu.Lock()
+		if s.langIDs == nil {
+			s.langIDs = map[lsp.DocumentURI]string{}
+		}
+		s.langIDs[p.TextDocument.URI] = p.TextDocument.LanguageID
+		s.mu.Unlock()
 	case lsp.MethodDidChange:
 		var p lsp.DidChangeParams
 		json.Unmarshal(m.Params, &p)
@@ -611,6 +656,18 @@ func (f *Spawner) Servers() []*Server {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return slices.Clone(f.servers)
+}
+
+// Named 是还没退出的、命令是 name（Command.Path 的最后一段）的假服务器，按起的顺序：
+// 一个 Spawner 起好几种服务器（内置的、自定义的）时按命令分开看。
+func (f *Spawner) Named(name string) []*Server {
+	var out []*Server
+	for _, s := range f.Live() {
+		if filepath.Base(s.Cmd.Path) == name {
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
 // Live 是还没退出的假服务器。

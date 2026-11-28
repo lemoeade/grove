@@ -87,6 +87,20 @@ func TestStateMigration(t *testing.T) {
 			}
 		})
 	}
+	// 语言服务器：第 3 期的设置（只有 on / command）读进来不变；第 4 期的自定义服务器（extensions、languageId）也读得进来
+	t.Run("语言服务器", func(t *testing.T) {
+		dir := t.TempDir()
+		data := `{"version":5,"settings":{"lang":"en","languageServers":{"gopls":{"on":true,"command":"gopls -rpc.trace"},` +
+			`"zls":{"on":true,"command":"zls","extensions":[".zig"],"languageId":"zig"}}}}`
+		if err := os.WriteFile(filepath.Join(dir, StateFile), []byte(data), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		st, err := LoadState(dir)
+		want := map[string]LangServer{"gopls": {On: true, Cmd: "gopls -rpc.trace"}, "zls": {On: true, Cmd: "zls", Exts: []string{".zig"}, LangID: "zig"}}
+		if err != nil || !reflect.DeepEqual(st.Settings.LangServers, want) {
+			t.Fatalf("读成 %+v（%v）", st.Settings.LangServers, err)
+		}
+	})
 }
 
 // 界面语言：5 以前的文件 lang 没写是中文，读成 "zh"；写了 "en" 的照旧；5 起没写是"按默认"，留空；没有文件也留空。
