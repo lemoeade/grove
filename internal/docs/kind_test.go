@@ -16,7 +16,7 @@ func TestKindClasses(t *testing.T) {
 			t.Errorf("Kind %d 归了 %d 类，该正好 1 类", k, n)
 		}
 	}
-	if !Term.Titled() || File.Titled() || ReplacePreview.Titled() {
+	if !Term.Titled() || File.Titled() || ReplacePreview.Titled() || !RefactorPreview.Titled() || !RefactorPreview.InMemory() {
 		t.Error("Titled 分错了")
 	}
 }

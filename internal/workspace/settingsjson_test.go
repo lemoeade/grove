@@ -34,7 +34,7 @@ func TestSettingsJSON(t *testing.T) {
 	s := Settings{Theme: "dark", Zoom: 125, EditorSize: 15, Wrap: "all", Shell: "/bin/sh", TermSize: 13.5,
 		TermProfiles: []TermProfile{{Name: "login", Shell: "/bin/sh", Args: []string{"-l"}}},
 		WebHosts:     []WebHost{{Host: "git.example.com", Kind: "gitlab"}},
-		Formatters:   map[string]string{"Go": "gofmt", "Markdown": "-"},
+		Formatters:   map[string]string{"Go": "gofmt", "Markdown": "-", "TypeScript": "lsp"},
 		LangServers:  map[string]LangServer{"gopls": {On: true}, "typescript-language-server": {Cmd: "/opt/bin/tsls --stdio"}}, LSPIdle: 20}
 	back, err := ParseSettings(SettingsJSON(s))
 	if err != nil {

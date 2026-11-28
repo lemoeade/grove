@@ -89,6 +89,10 @@ type Sub struct {
 	Diagnostics func(Diagnostics)
 	// Changed 在某个 Server 的状态变了时调（启动、就绪、崩溃、停用、停止、找不到……），st 是变化后的快照。
 	Changed func(st Status)
+	// ApplyEdit 收到服务器在 ExecuteCommand 之后发来的 workspace/applyEdit（第 3 期），只发给执行命令的那个窗口
+	// （CodeAction 来自的 Doc.Owner）。这个包什么都不改：app 预览、应用之后（可以晚些、在别的 goroutine 上）
+	// 调一次 req.Reply 把结果回给服务器；ApplyEditTimeout 内没回就当没应用。为 nil 时一律回 applied=false。
+	ApplyEdit func(req *ApplyEditRequest)
 }
 
 // 错误。

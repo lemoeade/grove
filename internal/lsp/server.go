@@ -163,6 +163,7 @@ type session struct {
 	watchers  map[string][]watcher // didChangeWatchedFiles 的注册 id → glob
 	progress  map[string]*progressItem
 	progSeq   int
+	token     *editToken // ExecuteCommand 开的一次性令牌：有效期内的一次 workspace/applyEdit 交给 app
 	teardown  sync.Once
 }
 
@@ -187,6 +188,7 @@ type docState struct {
 	sender  any // 服务器现在有的是谁的文本
 	opened  bool
 	sent    []sentSnap // 最近发出去的几份，最新的在最后
+	diags   []rawDiag  // 这次进程最近一次给它报的诊断（原样），代码操作的 context 用
 }
 
 type holding struct {
@@ -638,8 +640,9 @@ func (s *Server) endLocked(ss *session) {
 	s.sess = nil
 	s.clearDiagsLocked(ss)
 	for _, ds := range s.docs {
-		ds.opened, ds.sender, ds.sent = false, nil, nil
+		ds.opened, ds.sender, ds.sent, ds.diags = false, nil, nil, nil
 	}
+	ss.token = nil
 	s.stopTimer(&s.idle)
 	s.stopTimer(&s.debounce)
 	s.feats.Store(nil)
@@ -992,12 +995,12 @@ func (s *Server) handler(ss *session) Handler {
 	return func(m *Incoming) (any, error) {
 		switch m.Method {
 		case MethodPublishDiagnostics:
-			var p PublishDiagnosticsParams
-			if err := json.Unmarshal(m.Params, &p); err != nil {
+			p, raws, err := decodePublish(m.Params)
+			if err != nil {
 				s.logf("publishDiagnostics 解不开：%v", err)
 				return nil, nil
 			}
-			s.onDiagnostics(ss, p)
+			s.onDiagnostics(ss, p, raws)
 			return nil, nil
 		case MethodLogMessage, MethodShowMessage, MethodShowMessageRequest:
 			var p LogMessageParams
@@ -1037,7 +1040,7 @@ func (s *Server) handler(ss *session) Handler {
 		case MethodShowDocument:
 			return ShowDocumentResult{Success: false}, nil // 不替服务器打开浏览器或文件
 		case MethodApplyEdit:
-			return ApplyWorkspaceEditResult{Applied: false, FailureReason: "Grove 不接受语言服务器主动改文件"}, nil
+			return s.onApplyEdit(ss, m.Params), nil // 没有令牌时立刻回 applied=false；有时是 Deferred
 		case MethodWorkspaceFolders:
 			s.mu.Lock()
 			defer s.mu.Unlock()
@@ -1071,7 +1074,32 @@ func section(settings map[string]any, name string) any {
 	return cur
 }
 
-func (s *Server) onDiagnostics(ss *session, p PublishDiagnosticsParams) {
+// decodePublish 解 publishDiagnostics：p.Diagnostics 是解好的，raws 是同样的那几条原样（最多 MaxDiagnostics 条），
+// 代码操作的 context 要原样发回去（data、relatedInformation 等字段这里不解）。
+func decodePublish(b json.RawMessage) (PublishDiagnosticsParams, []json.RawMessage, error) {
+	var w struct {
+		URI         DocumentURI       `json:"uri"`
+		Version     *int32            `json:"version"`
+		Diagnostics []json.RawMessage `json:"diagnostics"`
+	}
+	if err := json.Unmarshal(b, &w); err != nil {
+		return PublishDiagnosticsParams{}, nil, err
+	}
+	p := PublishDiagnosticsParams{URI: w.URI, Version: w.Version}
+	raws := w.Diagnostics
+	if len(raws) > MaxDiagnostics {
+		raws = raws[:MaxDiagnostics]
+	}
+	p.Diagnostics = make([]Diagnostic, len(raws))
+	for i, r := range raws {
+		if err := json.Unmarshal(r, &p.Diagnostics[i]); err != nil {
+			return PublishDiagnosticsParams{}, nil, err
+		}
+	}
+	return p, raws, nil
+}
+
+func (s *Server) onDiagnostics(ss *session, p PublishDiagnosticsParams, raws []json.RawMessage) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.sess != ss {
@@ -1096,6 +1124,12 @@ func (s *Server) onDiagnostics(ss *session, p PublishDiagnosticsParams) {
 			snap = ds.sent[i]
 		}
 		ev.Holder, ev.Version, ev.Text = snap.holder, snap.version, snap.text
+		ds.diags = nil
+		for i, r := range raws {
+			if i < len(items) {
+				ds.diags = append(ds.diags, rawDiag{r: items[i].Range, raw: r})
+			}
+		}
 	}
 	ss.published[p.URI] = items != nil
 	s.emitDiagLocked(ev)

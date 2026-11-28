@@ -15,6 +15,7 @@ import (
 	"golang.org/x/text/encoding/simplifiedchinese"
 
 	"github.com/lemoeade/grove/internal/app"
+	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/lsp"
 	"github.com/lemoeade/grove/internal/lsp/lsptest"
@@ -440,6 +441,43 @@ func TestAccessLabels(t *testing.T) {
 	accessCheck(t, tt, "状态栏的语言服务器（进度）")
 	srv.Progress("load", lsp.WorkDoneProgress{Kind: "end"})
 	wait("进度完了", func() bool { tt.Frame(); return shown(tt, ready) })
+
+	// 语言服务器的写操作：问新名字的面板、改到别的仓库时的重构预览（按仓库分组的文件列表、diff、取消 / 应用）、代码操作列表（带灰掉的）
+	usePath := filepath.Join(clean.Root, "use.go")
+	if err := os.WriteFile(usePath, []byte("package clean\n\nvar _ = add\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	srv.Index(lsp.FileURI(usePath), "package clean\n\nvar _ = add\n")
+	at := strings.Index(sd.Buf.String(), "func add") + len("func a")
+	sd.St.Select(at, at)
+	a.Exec("editor.rename")
+	wait("问新名字", func() bool { tt.Frame(); return a.Palette.Open && a.Palette.Mode() == app.PaletteRename })
+	accessCheck(t, tt, "改名的输入框")
+	a.Palette.Text = "plus"
+	a.UpdatePalette()
+	a.AcceptPalette(0)
+	wait("重构预览", func() bool {
+		tt.Frame()
+		cur := a.CurrentDoc()
+		return cur != nil && cur.Kind == docs.RefactorPreview && cur.DiffSt != nil && shown(tt, i18n.T("应用改动"))
+	})
+	accessCheck(t, tt, "重构预览")
+	// 开着的文件在预览之后又改了：顶栏换成“不能应用”和原因
+	orig := sd.Buf.String()
+	sd.Buf.Edit(editor.Edit{Start: 0, End: 0, Text: "// x\n"})
+	wait("不能应用的预览", func() bool { tt.Frame(); return shown(tt, i18n.T("不能应用")) })
+	accessCheck(t, tt, "不能应用的重构预览")
+	a.CancelRefactor(a.CurrentDoc())
+	sd.Buf.Edit(editor.Edit{Start: 0, End: len(sd.Buf.String()), Text: orig})
+	tt.Frame()
+	a.Exec("editor.codeAction")
+	wait("代码操作列表", func() bool {
+		tt.Frame()
+		return a.Palette.Open && a.Palette.Mode() == app.PaletteCodeAction && shown(tt, lsptest.DisabledReason)
+	})
+	accessCheck(t, tt, "代码操作列表")
+	a.ClosePalette()
+	tt.Frame()
 
 	// 普通文件夹：标题栏的"无 Git"和灰掉的按钮、Git 栏的仓库头、历史的提示
 	plain := t.TempDir()

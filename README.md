@@ -93,8 +93,12 @@ about 79 MiB of memory when idle.
   shows Signature Help with the current parameter highlighted. ⌘T adds the server's symbols, references are listed with
   "N references · gopls", and files changed on disk (a branch switch, `git pull`) are passed on to the server. One
   process serves every repo; a definition outside the workspace opens read-only. The status bar shows the server for
-  the current file, with a spinner while it's loading, and Restart, Stop and its log in its menu. Grove doesn't install
-  servers.
+  the current file, with a spinner while it's loading, and Restart, Stop and its log in its menu. Rename Symbol (F2)
+  and Code Actions (⌘.) ask the server for edits, also from the editor's context menu: an edit that touches only one
+  open file is applied in the editor (⌘Z undoes it), anything wider opens a refactor preview that lists every changed
+  file by repo with its diff, and nothing changes until you click Apply. Open files change in the editor without being saved; other
+  files are written to disk, kept in local history and restored by "Undo Last Replace or Refactor". Entering `lsp` as a
+  language's formatter under Settings → Formatting lets the server format it. Grove doesn't install servers.
 - **Local history**: every save keeps a snapshot, so you can recover content you changed or deleted by mistake.
 - **Other**: English and Chinese UI, light and dark themes, and customizable shortcuts. The UI is in English by
   default; choose Chinese under Settings → Language → Interface language (installs from before English became the
@@ -150,8 +154,10 @@ Settings and sessions are saved in `~/Library/Application Support/Grove/`, logs 
 
 - Language servers are off by default and only Go (`gopls`) and TypeScript / JavaScript (`typescript-language-server`)
   are built in; Grove never installs them. Without one, lookups work by name (outline, symbol index and text search),
-  without understanding types or scopes, so identically named symbols get mixed together. There is no rename, and no
-  code actions or formatting through a language server (formatting uses the external commands set in Settings).
+  without understanding types or scopes, so identically named symbols get mixed together. Rename Symbol, Code Actions
+  and `lsp` formatting need a server. Edits that create, rename or delete files are refused, server commands run only
+  from a short allow-list (none for `gopls`), and there is no range or on-type formatting. Other languages' servers
+  aren't supported yet.
 - Only available for macOS on Apple Silicon. No plugin system.
 
 ## Development

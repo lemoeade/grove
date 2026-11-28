@@ -166,6 +166,8 @@ func groupContent(a *app.App, c *wui.Context, d *docs.Doc, focused bool) {
 		diffContent(a, c, d)
 	case d.Kind == docs.ReplacePreview:
 		replaceContent(a, c, d)
+	case d.Kind == docs.RefactorPreview:
+		refactorContent(a, c, d, focused)
 	case d.Kind == docs.Compare:
 		compareContent(a, c, d)
 	case d.Kind == docs.Rebase:
@@ -269,6 +271,8 @@ func tabBar(a *app.App, c *wui.Context, g *app.Group, d *docs.Doc, rows bool) {
 			diffTools(a, c, d, in, r != nil && d.Change.Code != 'D')
 		case docs.ReplacePreview:
 			diffTools(a, c, d, in, r != nil)
+		case docs.RefactorPreview:
+			diffTools(a, c, d, in, false)
 		case docs.Compare:
 			diffTools(a, c, d, in, true)
 		}
@@ -399,7 +403,7 @@ func docGlyph(a *app.App, c *wui.Context, d *docs.Doc, on bool) {
 		ic = iconSearchDoc
 	case docs.SettingsDoc:
 		ic = iconSettings
-	case docs.ReplacePreview:
+	case docs.ReplacePreview, docs.RefactorPreview:
 		ic = iconReplace
 	case docs.Rebase:
 		ic = iconRebase
@@ -974,6 +978,8 @@ func diffFooter(a *app.App, c *wui.Context, d *docs.Doc) {
 		switch d.Kind {
 		case docs.ReplacePreview:
 			cl = i18n.T("现在 ↔ 替换后")
+		case docs.RefactorPreview:
+			cl = i18n.T("现在 ↔ 重构后")
 		case docs.Compare:
 			cl, tip = i18n.T("文件 ↔ 文件"), d.Abs+"\n↔ "+d.Right
 			if d.Snapshot != 0 {

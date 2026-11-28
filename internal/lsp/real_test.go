@@ -3,6 +3,7 @@ package lsp
 import (
 	"context"
 	"errors"
+	"go/format"
 	"os"
 	"path/filepath"
 	"slices"
@@ -18,6 +19,8 @@ import (
 // 不碰开发机上真的 ~/Library/Caches。假服务器测不到的东西在这里看：真的 initialize / 能力 / 设置、
 // 位置换算（行里有中文）、一个进程管两个根、诊断来了又清、跳到标准库、停得掉、不往仓库里写东西；
 // 第 2 期：增量改动后的诊断范围、补全（含自动 import）、resolve、签名帮助、符号、引用、文件监视、进度（realPhase2）。
+// 第 3 期（realPhase3）：prepareRename / rename（跨文件、跨模块）、代码操作和 resolve、整理 import、格式化（和 gofmt 比），
+// 命令一个都不执行；编辑只在内存里拿来核对，从不写盘。
 // TestRealLoginEnv 真的跑一次用户的登录 shell（只读环境，不改任何东西），看取不取得到 PATH。
 
 // realRepo 在 dir 下写一个模块，返回解掉符号链接的根。
@@ -29,6 +32,9 @@ func realRepo(t *testing.T, dir, mod string, files map[string]string) string {
 	}
 	files["go.mod"] = "module " + mod + "\n\ngo 1.21\n"
 	for name, text := range files {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(root, name)), 0o755); err != nil {
+			t.Fatal(err)
+		}
 		if err := os.WriteFile(filepath.Join(root, name), []byte(text), 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -108,9 +114,14 @@ func TestRealGopls(t *testing.T) {
 	mainA := "package main\n\nimport \"fmt\"\n\nfunc main() {\n\tvar n int = \"字\"\n\t/* 中文注释 */ fmt.Println(helper(), n)\n}\n"
 	utilA := "package main\n\n// helper 返回一句话。\nfunc helper() string { return \"好\" }\n"
 	mainB := "package main\n\nfunc main() { println(other()) }\n\n// other 在第二个仓库里。\nfunc other() int { return 1 }\n"
-	rootA := realRepo(t, tmp, "repoa", map[string]string{"main.go": mainA, "util.go": utilA})
+	rootA := realRepo(t, tmp, "repoa", map[string]string{"main.go": mainA, "util.go": utilA, "lib/lib.go": realLib})
 	rootB := realRepo(t, tmp, "repob", map[string]string{"main.go": mainB})
-	before := [2]map[string]string{realTree(t, rootA), realTree(t, rootB)}
+	// 第三个模块用 replace 依赖 repoa/lib（第 3 期看跨模块改名）；本地 replace 不要 go.sum、不联网
+	rootC := realRepo(t, tmp, "repoc", map[string]string{"main.go": realMainC})
+	if err := os.WriteFile(filepath.Join(rootC, "go.mod"), []byte(realModC), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	before := [3]map[string]string{realTree(t, rootA), realTree(t, rootB), realTree(t, rootC)}
 
 	m := NewManager(Options{Env: func(context.Context) ([]string, error) { return env, nil }})
 	defer m.StopAll(2 * time.Second)
@@ -241,7 +252,8 @@ func TestRealGopls(t *testing.T) {
 		t.Errorf("改过以后 helper 的定义：%+v %v", def, err)
 	}
 
-	realPhase2(t, ctx, m, s, owner, &diags, rootA, docA, fixed)
+	docA = realPhase2(t, ctx, m, s, owner, &diags, rootA, docA, fixed)
+	realPhase3(t, ctx, m, s, owner, spec, rootA, rootC, docA)
 	progMu.Lock()
 	t.Logf("进度文本：%q", progress)
 	progMu.Unlock()
@@ -255,7 +267,7 @@ func TestRealGopls(t *testing.T) {
 	t.Logf("停掉用了 %v", time.Since(t0).Round(time.Millisecond))
 
 	// 没往仓库里写东西（go.sum、改过的 go.mod、别的文件都不该有）
-	for i, root := range []string{rootA, rootB} {
+	for i, root := range []string{rootA, rootB, rootC} {
 		after := realTree(t, root)
 		if len(after) != len(before[i]) {
 			t.Errorf("%s 里的文件变了：%v", root, after)
@@ -276,8 +288,8 @@ func TestRealGopls(t *testing.T) {
 const realExtra = "package main\n\n// extraThing 是后来在磁盘上建的。\nfunc extraThing() int { return 2 }\n"
 
 // realPhase2 是第 2 期的部分：增量改动后的诊断、补全（含自动 import）、resolve、签名帮助、文档符号、
-// 工作区符号、跨文件引用、文件监视。docA 现在是 text（没有错误）。
-func realPhase2(t *testing.T, ctx context.Context, m *Manager, s *Server, owner any, diags *realDiags, rootA string, docA Doc, text string) {
+// 工作区符号、跨文件引用、文件监视。docA 现在是 text（没有错误）。返回最后的 docA。
+func realPhase2(t *testing.T, ctx context.Context, m *Manager, s *Server, owner any, diags *realDiags, rootA string, docA Doc, text string) Doc {
 	pathA := docA.Path
 	f := s.Features()
 	t.Logf("能力：同步 %d，编码 %s，补全触发 %q，resolve %v，签名触发 %q / %q", f.SyncKind, f.Encoding, f.CompletionTriggers,
@@ -485,6 +497,257 @@ func realPhase2(t *testing.T, ctx context.Context, m *Manager, s *Server, owner 
 	})
 	m.FilesChanged(rootA, []FileChange{{Path: extra, Type: FileChanged}}) // 走 Manager 的路也不出错
 	s.Close(docU.Holder, pathU)
+	return docA
+}
+
+// 第 3 期的跨模块改名：repoa/lib 被 repoc 用 replace 依赖。
+const (
+	realLib   = "package lib\n\n// Shared 给别的模块用。\nfunc Shared() int { return 3 }\n"
+	realMainC = "package main\n\nimport \"repoa/lib\"\n\nfunc main() { println(lib.Shared()) }\n"
+	realModC  = "module repoc\n\ngo 1.21\n\nrequire repoa v0.0.0\n\nreplace repoa => ../repoa\n"
+)
+
+// realApply 把一个文件的编辑用到它对着的文本上（打开的用 Edits，没打开的按磁盘内容换算 Positions）。只在内存里。
+func realApply(t *testing.T, fe FileEdit, enc Encoding) string {
+	t.Helper()
+	var text string
+	es := fe.Edits
+	if fe.Open {
+		text = fe.Text.Slice(0, fe.Text.Len())
+	} else {
+		b, err := os.ReadFile(fe.Path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		text = string(b)
+		if es, err = ResolveEdits(text, fe.Positions, enc); err != nil {
+			t.Fatalf("%s：%v", fe.Path, err)
+		}
+	}
+	for i := len(es) - 1; i >= 0; i-- {
+		text = text[:es[i].Start] + es[i].NewText + text[es[i].End:]
+	}
+	return text
+}
+
+func realLogEdit(t *testing.T, what string, we WorkspaceEdit) {
+	t.Helper()
+	t.Logf("%s：%d 个文件，资源操作 %q，编码 %s", what, len(we.Files), we.ResourceOps, we.Encoding)
+	for _, fe := range we.Files {
+		t.Logf("  %s open=%v 带版本=%v(%d) 版本 %d：%d 处字节改动、%d 处行列改动", fe.Path, fe.Open, fe.HasVersion, fe.WireVersion,
+			fe.Version, len(fe.Edits), len(fe.Positions))
+	}
+}
+
+// realPhase3 是第 3 期的部分：改名、代码操作、整理 import、格式化、命令不执行。所有编辑只在内存里核对。
+// docA 是 repoa/main.go 现在的样子（打开着，没有 util.go）。
+func realPhase3(t *testing.T, ctx context.Context, m *Manager, s *Server, owner any, spec Spec, rootA, rootC string, docA Doc) {
+	f := s.Features()
+	t.Logf("第 3 期能力：rename %v prepare %v codeAction %v resolve %v formatting %v，命令 %d 个 %q", f.Rename, f.PrepareRename,
+		f.CodeActions, f.CodeActionResolve, f.Formatting, len(f.Commands), f.Commands)
+	if !f.Rename || !f.PrepareRename || !f.CodeActions || !f.Formatting {
+		t.Fatalf("第 3 期能力不全：%+v", f)
+	}
+	if len(spec.EditCommands) != 0 {
+		t.Fatalf("gopls 不该有可执行的命令：%q", spec.EditCommands)
+	}
+	change := func(next string) {
+		docA.Version++
+		docA.Text = TextOf(next)
+		s.Change(docA)
+	}
+	text := docA.Text.Slice(0, docA.Text.Len())
+	pathU := filepath.Join(rootA, "util.go")
+	utilText, _ := os.ReadFile(pathU)
+	docU := Doc{Owner: owner, Holder: new(int), Path: pathU, Root: rootA, Version: 1, Text: TextOf(string(utilText))}
+	s.Open(docU)
+	defer s.Close(docU.Holder, pathU)
+
+	// prepareRename：光标在 helper 中间，范围是整个名字
+	off := strings.Index(text, "helper()") + 2
+	pr, err := s.PrepareRename(ctx, docA, off)
+	t.Logf("prepareRename：%+v %v", pr, err)
+	if err != nil || !pr.OK || text[pr.Start:pr.End] != "helper" || pr.Placeholder != "helper" {
+		t.Errorf("prepareRename：%+v %v", pr, err)
+	}
+	// 关键字上不能改名
+	if pr, err := s.PrepareRename(ctx, docA, strings.Index(text, "func")+1); err == nil && pr.OK {
+		t.Logf("关键字 func 上 prepareRename 也给了范围：%+v", pr)
+	} else {
+		t.Logf("关键字 func 上 prepareRename：%+v %v", pr, err)
+	}
+
+	// rename：跨两个文件（都打开着）
+	we, err := s.Rename(ctx, docA, off, "helperRenamed")
+	if err != nil {
+		t.Fatal(err)
+	}
+	realLogEdit(t, "rename helper", we)
+	got := map[string]string{}
+	for _, fe := range we.Files {
+		got[filepath.Base(fe.Path)] = realApply(t, fe, we.Encoding)
+	}
+	if len(we.Files) != 2 || !strings.Contains(got["main.go"], "helperRenamed()") || strings.Contains(got["main.go"], "helper()") ||
+		!strings.Contains(got["util.go"], "func helperRenamed() string") || strings.Contains(got["util.go"], "func helper(") {
+		t.Errorf("改名的结果：%q", got)
+	}
+	for _, fe := range we.Files {
+		if !fe.Open {
+			t.Errorf("%s 打开着却没当打开的处理：%+v", fe.Path, fe)
+		}
+	}
+
+	// 跨模块：repoc 用 replace 依赖 repoa/lib；加进来、等它能跳到 repoa 里的定义
+	if s2 := m.Ensure(owner, spec, rootC); s2 != s {
+		t.Fatal("第三个根没有共用一个 Server")
+	}
+	pathC := filepath.Join(rootC, "main.go")
+	docC := Doc{Owner: owner, Holder: new(int), Path: pathC, Root: rootC, Version: 1, Text: TextOf(realMainC)}
+	s.Open(docC)
+	defer s.Close(docC.Holder, pathC)
+	pathL := filepath.Join(rootA, "lib", "lib.go")
+	offC := strings.Index(realMainC, "Shared") + 2
+	realWait(t, "repoc 里跳到 repoa/lib 的定义", 60*time.Second, func() bool {
+		def, err := s.Definition(ctx, docC, offC)
+		if err != nil || len(def.Locations) != 1 {
+			return false
+		}
+		p, _ := def.Locations[0].URI.Path()
+		return p == pathL
+	})
+	for _, from := range []string{"repoc（使用方）", "repoa/lib（声明处）"} {
+		d, o := docC, offC
+		if strings.HasPrefix(from, "repoa") {
+			d = Doc{Owner: owner, Holder: new(int), Path: pathL, Root: rootA, Version: 1, Text: TextOf(realLib)}
+			s.Open(d)
+			o = strings.Index(realLib, "func Shared") + len("func S")
+		}
+		we, err := s.Rename(ctx, d, o, "SharedRenamed")
+		if d.Path == pathL {
+			s.Close(d.Holder, pathL)
+		}
+		if err != nil {
+			t.Logf("从 %s 跨模块改名：%v", from, err)
+			continue
+		}
+		realLogEdit(t, "从 "+from+" 改 Shared", we)
+		files := map[string]bool{}
+		for _, fe := range we.Files {
+			out := realApply(t, fe, we.Encoding)
+			files[fe.Path] = true
+			if !strings.Contains(out, "SharedRenamed") || strings.Contains(out, "Shared(") {
+				t.Errorf("%s 改完是 %q", fe.Path, out)
+			}
+		}
+		t.Logf("从 %s 改名跨模块：%v（repoc %v，repoa/lib %v）", from, files[pathC] && files[pathL], files[pathC], files[pathL])
+		if !files[d.Path] {
+			t.Errorf("改名的编辑里没有发请求的文件 %s", d.Path)
+		}
+	}
+
+	// 代码操作：选中 helper() 这个调用（gopls 给 extract / inline 之类，声明了 resolve 时不带编辑）
+	from := strings.Index(text, "helper()")
+	as, err := s.CodeActions(ctx, docA, from, from+len("helper()"), CodeActionOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var lazy []CodeAction
+	for _, a := range as.Actions {
+		t.Logf("代码操作 %q [%s] 编辑 %v 要 resolve %v 命令 %q（可执行 %v）禁用 %q", a.Title, a.Kind, a.HasEdit, a.NeedsResolve,
+			a.Command, a.Allowed, a.Disabled)
+		if a.NeedsResolve {
+			lazy = append(lazy, a)
+		}
+		if a.Command != "" {
+			if err := s.ExecuteCommand(ctx, a); !errors.Is(err, ErrCommandNotAllowed) {
+				t.Errorf("gopls 的命令 %q 没被拦下：%v", a.Command, err)
+			}
+		}
+	}
+	if len(lazy) == 0 {
+		t.Errorf("没有要 resolve 的代码操作")
+	}
+	for _, a := range lazy {
+		r, err := s.ResolveCodeAction(ctx, a)
+		if err != nil {
+			t.Errorf("resolve %q：%v", a.Title, err)
+			continue
+		}
+		if !r.HasEdit || r.EditErr != nil || len(r.Edit.Files) == 0 {
+			t.Errorf("resolve %q 后没有能用的编辑：%+v", a.Title, r)
+			continue
+		}
+		realLogEdit(t, "resolve "+a.Title, r.Edit)
+		for _, fe := range r.Edit.Files {
+			if fe.Path == docA.Path {
+				t.Logf("  用上后 main.go：%q", realApply(t, fe, r.Edit.Encoding))
+			}
+		}
+		if r.Command != "" {
+			t.Logf("  resolve 后还带命令 %q（可执行 %v）", r.Command, r.Allowed)
+		}
+	}
+
+	// 整理 import：多 import 一个没用的 os
+	unorganized := strings.Replace(text, "import \"fmt\"", "import (\n\t\"os\"\n\t\"fmt\"\n)", 1)
+	change(unorganized)
+	as, err = s.CodeActions(ctx, docA, 0, 0, CodeActionOptions{Only: []string{KindSourceOrganizeImports}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var org *CodeAction
+	for i, a := range as.Actions {
+		t.Logf("整理 import 的代码操作 %q [%s] 编辑 %v 要 resolve %v", a.Title, a.Kind, a.HasEdit, a.NeedsResolve)
+		if a.Kind == KindSourceOrganizeImports {
+			org = &as.Actions[i]
+		}
+	}
+	if org == nil {
+		t.Fatalf("没有整理 import 的代码操作：%+v", as.Actions)
+	}
+	a := *org
+	if a.NeedsResolve {
+		if a, err = s.ResolveCodeAction(ctx, a); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !a.HasEdit || a.EditErr != nil || len(a.Edit.Files) != 1 {
+		t.Fatalf("整理 import 的编辑：%+v", a)
+	}
+	out := realApply(t, a.Edit.Files[0], a.Edit.Encoding)
+	t.Logf("整理 import 后：%q", out)
+	if strings.Contains(out, "\"os\"") || !strings.Contains(out, "\"fmt\"") {
+		t.Errorf("整理 import 后：%q", out)
+	}
+
+	// 格式化：和 gofmt（go/format）的结果一样
+	messy := strings.Replace(text, "fmt.Println(helper(), n)", "fmt.Println( helper(),n )", 1) + "\nfunc  messy( a int,b  string )  {\n  if a>1 {return}\n}\n"
+	change(messy)
+	want, err := format.Source([]byte(messy))
+	if err != nil {
+		t.Fatal(err)
+	}
+	fm, err := s.Formatting(ctx, docA, FormatOptions{TabSize: 4, InsertSpaces: false})
+	if err != nil {
+		t.Fatal(err)
+	}
+	formatted := messy
+	for i := len(fm.Edits) - 1; i >= 0; i-- {
+		e := fm.Edits[i]
+		formatted = formatted[:e.Start] + e.NewText + formatted[e.End:]
+	}
+	t.Logf("格式化：%d 处改动，版本 %d", len(fm.Edits), fm.Version)
+	if formatted != string(want) || fm.Version != docA.Version {
+		t.Errorf("格式化的结果和 gofmt 不一样：\n%q\n%q", formatted, want)
+	}
+
+	// 命令一个都不执行：gopls 声明的命令都不在白名单里
+	for _, c := range append([]string{"gopls.tidy", "gopls.apply_fix"}, f.Commands...) {
+		if err := s.ExecuteCommand(ctx, CodeAction{Title: c, Command: c}); !errors.Is(err, ErrCommandNotAllowed) {
+			t.Errorf("命令 %q：%v", c, err)
+		}
+	}
+	change(text)
 }
 
 func TestRealLoginEnv(t *testing.T) {

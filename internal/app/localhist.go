@@ -156,6 +156,8 @@ func LocalTitle(e history.Entry) string {
 		return i18n.T("恢复前")
 	case history.WhyRename:
 		return i18n.Tf("改名自 %s", filepath.Base(e.From))
+	case history.WhyRefactor:
+		return i18n.T("重构")
 	}
 	return i18n.T("保存")
 }

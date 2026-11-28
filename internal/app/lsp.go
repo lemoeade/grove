@@ -133,6 +133,9 @@ type lspState struct {
 	outline map[*editor.Buffer]*lspOutline
 	wsym    lspWsym // 命令面板 # 的工作区符号
 	refSeq  int     // 查找引用的请求号：只认最后一次
+
+	// 第 3 期（lspedit.go、lsprename.go、lspaction.go）
+	edit lspEdit // 改名、代码操作：等用户按“应用”的预览、在等的命令
 }
 
 // lspReg 是一个缓冲区的登记；srv 为 nil 是判断过不交给语言服务器（记下来免得每帧重算）。
@@ -237,6 +240,15 @@ func (a *App) lspSubscribe() {
 				if a.lsps.gen == gen {
 					a.lspChanged(st)
 				}
+			})
+		},
+		ApplyEdit: func(req *lsp.ApplyEditRequest) {
+			up(func() {
+				if a.lsps.gen != gen {
+					req.Reply(false, "窗口换了工作区")
+					return
+				}
+				a.lspApplyEdit(req)
 			})
 		},
 	})
@@ -370,6 +382,9 @@ func (a *App) lspDetach() {
 	a.lspCancelWsym()
 	a.lsps.ticks, a.lsps.outline = nil, nil
 	a.lsps.refSeq++
+	a.cancelRefactor("窗口换了工作区")
+	a.lsps.edit.cmdWait = 0
+	a.lsps.edit.seq++
 }
 
 // lspDropRoot 是仓库 root 移出了列表（removeRepo）：关掉这个窗口在它下面登记的文档、去掉这个根（问题由 dropProblems 拿掉）。

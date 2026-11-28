@@ -92,6 +92,8 @@ While the keyboard is in a terminal, the keys in the Terminal section below belo
 | ⌃⇧O | Go to Symbol… |
 | ⇧F12 | Find References |
 | ⇧⌘Space | Signature Help |
+| F2 | Rename Symbol… |
+| ⌘. | Code Actions… |
 | ⌥⇧F | Format Document |
 | ⌥F7 | Next Conflict |
 | ⌥⇧F7 | Previous Conflict |

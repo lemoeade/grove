@@ -363,7 +363,7 @@ func TestUndoReplaceSkipsChanged(t *testing.T) {
 	searchFor(t, a, wait, search.Query{Text: "foo"})
 	a.ReplaceFile(0)
 	fn()
-	if a.Toast != "问的时候又替换了一次，没有撤销" || read("d.txt") != "bar\n" {
+	if a.Toast != "问的时候又替换或重构了一次，没有撤销" || read("d.txt") != "bar\n" {
 		t.Errorf("又替换了一次：%q d %q", a.Toast, read("d.txt"))
 	}
 

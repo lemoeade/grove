@@ -30,12 +30,13 @@ const (
 	indexName   = "index.json"
 )
 
-// 条目为什么记：保存、保存前磁盘上的那份、恢复前、改名（标记）。
+// 条目为什么记：保存、保存前磁盘上的那份、恢复前、改名（标记）、语言服务器的重构（改名符号、代码操作）写进去的那份。
 const (
-	WhySave    = "save"
-	WhyDisk    = "disk"
-	WhyRestore = "restore"
-	WhyRename  = "rename"
+	WhySave     = "save"
+	WhyDisk     = "disk"
+	WhyRestore  = "restore"
+	WhyRename   = "rename"
+	WhyRefactor = "refactor"
 )
 
 // Entry 是一条。T 是 unix 毫秒，同一个文件里严格递增，也是内容文件的名字。

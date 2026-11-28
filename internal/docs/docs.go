@@ -42,17 +42,18 @@ const MaxDiffBaseBytes = 2 << 20
 type Kind int
 
 const (
-	File           Kind = iota // 磁盘上的文件：仓库里的或仓库外的
-	Version                    // 历史里某次提交的一个文件，只读
-	Diff                       // 一项变更（已暂存 / 未暂存 / 未跟踪 / 某次提交里的）的 diff
-	TermText                   // 一格终端的内容（屏幕和回滚）的快照（⇧⌘C），只读；不记进会话、最近打开和 ⇧⌘T
-	Rebase                     // 交互式变基向导（Doc.Rebase）：只在内存里，不记进会话、最近打开和 ⇧⌘T
-	ReplacePreview             // 搜索页替换之前看的 diff（app.PreviewReplace）：只读，只在内存里，不记进会话、最近打开和 ⇧⌘T
-	SearchDoc                  // 搜索结果开成的纯文本（app.OpenSearchEditor，Doc.Hits）：只读，只在内存里，不记进会话、最近打开和 ⇧⌘T
-	Compare                    // 比较两个文件（app/filecompare.go）：左边 Abs，右边 Right 或剪贴板（RightText）；只读，只在内存里，不记进会话、最近打开和 ⇧⌘T
-	Term                       // 开在编辑器区的终端标签（app 的 Repo.EdTerms 里 Num 为 TermNum 的那个）：记进会话，不记最近打开和 ⇧⌘T
-	SettingsDoc                // 设置的 JSON（app.OpenSettingsDoc）：可编辑，⌘S 是套用设置、不写盘；只在内存里，不记进会话、最近打开和 ⇧⌘T
-	MDPreview                  // 并排的 Markdown 预览（app.OpenSidePreview）：跟着 MDSource 那个标签的源码画，只在内存里，不记进会话、最近打开和 ⇧⌘T
+	File            Kind = iota // 磁盘上的文件：仓库里的或仓库外的
+	Version                     // 历史里某次提交的一个文件，只读
+	Diff                        // 一项变更（已暂存 / 未暂存 / 未跟踪 / 某次提交里的）的 diff
+	TermText                    // 一格终端的内容（屏幕和回滚）的快照（⇧⌘C），只读；不记进会话、最近打开和 ⇧⌘T
+	Rebase                      // 交互式变基向导（Doc.Rebase）：只在内存里，不记进会话、最近打开和 ⇧⌘T
+	ReplacePreview              // 搜索页替换之前看的 diff（app.PreviewReplace）：只读，只在内存里，不记进会话、最近打开和 ⇧⌘T
+	SearchDoc                   // 搜索结果开成的纯文本（app.OpenSearchEditor，Doc.Hits）：只读，只在内存里，不记进会话、最近打开和 ⇧⌘T
+	Compare                     // 比较两个文件（app/filecompare.go）：左边 Abs，右边 Right 或剪贴板（RightText）；只读，只在内存里，不记进会话、最近打开和 ⇧⌘T
+	Term                        // 开在编辑器区的终端标签（app 的 Repo.EdTerms 里 Num 为 TermNum 的那个）：记进会话，不记最近打开和 ⇧⌘T
+	SettingsDoc                 // 设置的 JSON（app.OpenSettingsDoc）：可编辑，⌘S 是套用设置、不写盘；只在内存里，不记进会话、最近打开和 ⇧⌘T
+	MDPreview                   // 并排的 Markdown 预览（app.OpenSidePreview）：跟着 MDSource 那个标签的源码画，只在内存里，不记进会话、最近打开和 ⇧⌘T
+	RefactorPreview             // 语言服务器的改名 / 代码操作要改几个文件时先看的预览（app/lspedit.go）：一个窗口一个，按 Apply 才写；只在内存里，不记进会话、最近打开和 ⇧⌘T
 
 	numKinds // 只给测试数：新加的 Kind 放在它前面，再在下面三个方法里各归一类（TestKindClasses）
 )
@@ -62,7 +63,7 @@ const (
 // InMemory 是只在内存里的标签：关了就没了，不记进会话、最近打开和 ⇧⌘T。
 func (k Kind) InMemory() bool {
 	switch k {
-	case TermText, Rebase, ReplacePreview, SearchDoc, Compare, SettingsDoc, MDPreview:
+	case TermText, Rebase, ReplacePreview, SearchDoc, Compare, SettingsDoc, MDPreview, RefactorPreview:
 		return true
 	}
 	return false
@@ -74,7 +75,7 @@ func (k Kind) Reopenable() bool { return k == File || k == Version || k == Diff 
 // Titled 是没有自己那一个文件路径的标签：状态栏和提示里写标题（Where）。替换预览是某个文件的 diff，写路径。
 func (k Kind) Titled() bool {
 	switch k {
-	case TermText, Rebase, SearchDoc, Compare, Term, SettingsDoc, MDPreview:
+	case TermText, Rebase, SearchDoc, Compare, Term, SettingsDoc, MDPreview, RefactorPreview:
 		return true
 	}
 	return false
@@ -373,6 +374,8 @@ func (d *Doc) Key() Key {
 		k.Path = fmt.Sprintf("term:%d", d.TermNum)
 	case Rebase: // 一个仓库一个向导
 		k.Path = ""
+	case RefactorPreview: // 一个窗口一个
+		k.Root, k.Path = "", ""
 	case SearchDoc: // 同一个查询一个标签
 		k.Path = d.Title
 	case Compare: // 同样两边一个标签；和剪贴板比的，左边一样就是同一个
@@ -474,7 +477,7 @@ func ReadCompare(left, right string, clip []byte) (git.DiffContent, error) {
 
 // IsDiffView 是这个标签显示的是 diff（Diff、替换预览、比较）：J / K、上 / 下一处改动、没有大纲。
 func (d *Doc) IsDiffView() bool {
-	return d.Kind == Diff || d.Kind == ReplacePreview || d.Kind == Compare
+	return d.Kind == Diff || d.Kind == ReplacePreview || d.Kind == Compare || d.Kind == RefactorPreview
 }
 
 // UsingGed 是这个 Diff 现在画的是 ged 的 Diff（建过 Ged；并排、统一、就地编辑都算）：上 / 下一处改动、选行暂存按 ged 的改动走。
@@ -511,6 +514,34 @@ func (d *Doc) SetReplacePreview(old, nw []byte, ver int, repl string, expand boo
 	d.Raw = [2][]byte{old, nw}
 	ob, nb := editor.NewBuffer(string(old)), editor.NewBuffer(string(nw))
 	if l := highlight.LanguageFor(d.Rel); l != nil {
+		ob.SetLanguage(l)
+		nb.SetLanguage(l)
+	}
+	st := &editor.DiffState{Old: ob, New: nb, ExpandUnchanged: expand}
+	if d.DiffSt != nil {
+		st.Layout, st.Font = d.DiffSt.Layout, d.DiffSt.Font
+	}
+	d.DiffSt, d.ToHunk = st, true
+}
+
+// NewRefactorPreview 是重构预览标签（标题 title；选中的那个文件的两边由 SetRefactorDiff 放进来）。
+func NewRefactorPreview(title string) *Doc {
+	return &Doc{Kind: RefactorPreview, Title: title, Pinned: true}
+}
+
+// SetRefactorDiff 放进重构预览里选中的文件的两边：old 是现在的文字，nw 是改好的；rel 只用来认语言（高亮）。
+// 超过 git.MaxDiffBytes 的和 Diff 标签一样不画。展开全文、布局和字体留着上一份的。
+func (d *Doc) SetRefactorDiff(rel string, old, nw []byte, expand bool) {
+	d.Gen++
+	d.Loading, d.Info = false, ""
+	d.Size = int64(len(nw))
+	if len(old) > git.MaxDiffBytes || len(nw) > git.MaxDiffBytes {
+		d.Info, d.DiffSt = i18n.T("文件超过 2 MB，不显示 diff"), nil
+		return
+	}
+	d.Raw = [2][]byte{old, nw}
+	ob, nb := editor.NewBuffer(string(old)), editor.NewBuffer(string(nw))
+	if l := highlight.LanguageFor(rel); l != nil {
 		ob.SetLanguage(l)
 		nb.SetLanguage(l)
 	}

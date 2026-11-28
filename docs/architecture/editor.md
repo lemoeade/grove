@@ -17,7 +17,7 @@ Whichever component draws it, a `docs.Doc` always holds a mygo `editor.State` (`
 
 ### Documents and tabs
 
-A `docs.Doc` represents one open document. Its `Kind` is one of: file, history version (read-only), diff, interactive rebase, replace preview, search editor, file compare, terminal in the editor area, settings document, terminal output text, or side-by-side Markdown preview (`MDPreview`, see [markdown.md](markdown.md)); there are also two display modes, image and hex. Everything except files lives only in memory.
+A `docs.Doc` represents one open document. Its `Kind` is one of: file, history version (read-only), diff, interactive rebase, replace preview, refactor preview ([lsp.md](lsp.md#refactor-preview)), search editor, file compare, terminal in the editor area, settings document, terminal output text, or side-by-side Markdown preview (`MDPreview`, see [markdown.md](markdown.md)); there are also two display modes, image and hex. Everything except files lives only in memory.
 
 Tab rules (`app/tabs.go`):
 
@@ -74,13 +74,14 @@ Auto save has three modes: Off, When the window loses focus (`blur`), and After 
 
 ### Formatting and linting
 
-Both formatting and linting call external commands; there are no built-in tools and no LSP. Commands run in a login shell (the `Shell` setting or `$SHELL`, with `-lc`) so that Homebrew-installed tools are on PATH. The working directory is the repository root, or for files outside a repository, the file's folder. On timeout the whole process group is killed.
+Both formatting and linting call external commands; there are no built-in tools. The one exception is a language whose formatter is set to `lsp`, which asks its language server instead (below). Commands run in a login shell (the `Shell` setting or `$SHELL`, with `-lc`) so that Homebrew-installed tools are on PATH. The working directory is the repository root, or for files outside a repository, the file's folder. On timeout the whole process group is killed.
 
 **Formatting** (`app/format.go`): ⇧⌥F, the context menu, or on save (`FormatOnSave`).
 
 - The buffer's UTF-8 text is piped to the command's stdin, stdout is read and compared with the original line by line (`docs.LineEdits`, with each change narrowed down to the characters that actually differ), and only the changed parts are applied, as one undoable operation that preserves the caret, folds and scroll position.
 - If the text changes again while the command is running, the result is not applied.
 - Default commands are in `DefaultFormatters` (keyed by `editor.Language.Name`); `Settings.Formatters` can override them, and `"-"` turns one off. `{file}` is replaced with the quoted absolute path.
+- `"lsp"` (`FormatLSP`) sends `textDocument/formatting` to the language's server instead of running a command (`app/lspformat.go`, see [lsp.md](lsp.md#formatting-with-lsp)). There is no fallback to a command: when the server is off, not ready, can't format or times out, nothing is formatted and the reason is shown; Format on save still saves.
 
 **Linting** (`app/lint.go`, UI in `ui/problems.go`): on save ("Lint on save" on the Formatting page of Settings, off by default) or manually with "Lint Current File".
 
@@ -201,6 +202,10 @@ When a language server is on for the file's language (off by default; Go and Typ
 #### Find references
 
 `app/references.go`. `editor.findReferences` (⇧F12; not in the editor's keymap, so it falls through to the window's command) and the editor context menu call `FindReferences`. With a ready language server it is asked first and the references are listed in the Command Palette, with "N references · gopls" under the input ([lsp.md](lsp.md#find-references)); otherwise, or when it returns nothing, the name under the caret becomes a whole-word, case-sensitive `search.Query`, "files to include" is the extensions of the same language family (`referenceGlobs`; files without an extension aren't restricted), `Search.Scope` is cleared to search the whole workspace, and the results are simply the sidebar search.
+
+#### Rename Symbol and Code Actions
+
+With a ready language server, F2 (`editor.rename`) renames the symbol under the caret and ⌘. (`editor.codeAction`) lists the server's code actions, both in the Command Palette (its rename and code-action modes) and in the editor context menu after Find References. Their edits go through one validated path that applies an edit to a single open file directly and opens a refactor preview tab for anything wider; nothing is written until Apply, open files are changed in the editor without saving, and other files are written to disk with local history and "Undo Last Replace or Refactor". There is no name-based fallback: without a ready server they are greyed out with the reason. See [lsp.md](lsp.md#write-operations).
 
 ### Other
 
@@ -384,14 +389,14 @@ App side (`app/search.go`): searching starts 150 ms after typing stops, and a ne
 
 Replace preview (`app/replacepreview.go`): opens a diff-style tab with the original on the left and the replaced content on the right. If a file changes again while the preview is open, the preview is flagged as out of date and can be regenerated.
 
-"Undo last replace" (`app/replaceundo.go`) handles only files written directly to disk:
+"Undo last replace" (`app/replaceundo.go`, the command "Undo Last Replace or Refactor…") handles only files written directly to disk. It also covers a language server's refactor that wrote files to disk ([lsp.md](lsp.md#refactor-preview)): whichever of the two came last is the one undone, and the link in the search summary then reads "Undo last refactor".
 
 - The pre-replace contents are recorded (at most `MaxUndoReplace` 20 MB per replace; beyond that, that replace can't be undone), and undo restores only files that haven't changed again since the replace.
 - Only the most recent operation is recorded, and it isn't persisted; open files are undone with the editor's ⌘Z.
 
 ## Local history
 
-`internal/history` only does storage: `Store{Dir, Now}`, one directory per file at `<state folder>/history/<first 12 hex digits of the path's sha256>/`, containing `index.json` plus content files (named by the millisecond timestamp `T`). Each entry has a `Why`: Save, On disk before save, Before restore, or Renamed from.
+`internal/history` only does storage: `Store{Dir, Now}`, one directory per file at `<state folder>/history/<first 12 hex digits of the path's sha256>/`, containing `index.json` plus content files (named by the millisecond timestamp `T`). Each entry has a `Why`: Save, On disk before save, Before restore, Renamed from, or Refactor (a file a language server's refactor wrote to disk, or wrote back on undo).
 
 - A new "Save" entry less than `MergeWindow` 10 seconds after the previous one replaces it, so auto save doesn't produce piles of entries.
 - Files over `MaxSnapshot` 256 KB aren't recorded; each file has at most `MaxEntries` 50 entries, and the total is capped at `MaxTotal` 200 MB.

@@ -72,6 +72,34 @@ What changed in each version, newest first.
   (`WORKBENCH_GED_EDITOR=off`) the list keeps mygo's order and icons, and an added import is a second undo step.
 - In a narrow or short file tab, the completion list stays inside the editor: it gets narrower and shows fewer rows
   instead of running past the right or bottom edge.
+- Language servers can now change code. Rename Symbol (F2) asks the server whether the name under the caret can be
+  renamed, then opens an input with the old name selected and "Rename `name` · gopls" above it; Return stays disabled,
+  with the reason, while the name is empty or unchanged. Code Actions (⌘.) lists the server's fixes and refactors for
+  the caret or selection in the Command Palette, the preferred one first and the rest grouped as Quick Fix, Refactor
+  and Source Action; actions the server disables are greyed out with its reason, and an action that needs resolving
+  shows a spinner on its row until the server sends the edits. Both are also in the editor's context menu after Find
+  References, and greyed out with a reason (no server, not ready, not supported, read-only) when they can't run.
+- Edits from a language server go through one path that checks every file first and refuses the whole edit, naming the
+  file, if any one of them is outside the workspace's repositories (symlinks resolved), under `.git`, not UTF-8, over
+  2 MB, read-only, changed since the server computed the edit, edited unsaved in another window, or if the edit would
+  create, rename or delete a file. An edit that touches only one open file is applied in the editor as one undo step,
+  without saving. Anything else opens a refactor preview tab: a bar with the counts ("5 changes · 4 files · 3
+  repositories") and what Apply will do, then every file grouped by repository (each repository collapsible, with its
+  number of changes), a tag saying whether the change lands in the editor or on disk, and the diff of the selected file
+  (↑ / ↓ move between files, Return moves to the diff). Nothing changes until Apply; closing the tab or Cancel discards
+  it. Apply checks everything again, and if an open file or a file on disk changed in the meantime the bar turns into a
+  warning with the reason and Apply stays disabled. Open files change in the editor without being saved (⌘Z undoes
+  them); other files are written to disk with their encoding and line endings kept, recorded in local history (a new
+  "Refactor" entry), and can be written back with "Undo Last Replace or Refactor…", which also appears as "Undo last
+  refactor" in the search summary line. The Command Palette command "Undo Last Replace…" is now "Undo Last Replace or
+  Refactor…": it undoes whichever of the two happened last.
+- Formatting can use a language server: enter `lsp` as a language's formatter under Settings → Formatting. Format
+  Document and Format on save then ask the server; when it is off, not ready, can't format or doesn't answer in time,
+  nothing is formatted and no command runs instead, and Format on save still saves the file.
+- Grove only runs server commands from a per-server allow-list (none for `gopls`; for `typescript-language-server`,
+  the command its refactors such as Extract Function use), and accepts the edit a server sends back only once, within
+  10 seconds of running such a command, from the same server process; every other edit a server tries to apply on its
+  own is still refused.
 
 ## v0.3.0 — 2026-11-23
 

@@ -1028,9 +1028,33 @@ func docMenu(a *app.App, m menu, d *docs.Doc) {
 		if it.Chosen() {
 			a.FindReferences(d, d.St.Cursor())
 		}
+		lspWriteItems(a, m, d)
 		m.Separator()
 	}
 	docFileItems(a, m, d)
+}
+
+// lspWriteItems 是编辑器右键菜单里语言服务器的写操作，跟在查找引用后面：重命名符号（F2）、代码操作（⌘.）。
+// 这种文件开着语言服务器时才列（都关着时菜单和以前一样）；还没就绪、服务器不支持、文件只读时灰着写原因。
+func lspWriteItems(a *app.App, m menu, d *docs.Doc) {
+	if !a.HasLSP(d) {
+		return
+	}
+	cur := a.CurrentDoc() == d
+	rename := whyItem(m, i18n.T("重命名符号…"), a.RenameSymbolWhy(d))
+	if cur {
+		shortcut(rename, "editor.rename")
+	}
+	if rename.Chosen() {
+		a.RenameSymbol(d)
+	}
+	action := whyItem(m, i18n.T("代码操作…"), a.CodeActionWhy(d))
+	if cur {
+		shortcut(action, "editor.codeAction")
+	}
+	if action.Chosen() {
+		a.CodeAction(d)
+	}
 }
 
 // docFileItems 是 mygo 编辑器右键菜单后半截：保存、格式化文档、检查、两种 blame、本地历史、拆分、路径

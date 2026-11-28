@@ -394,7 +394,7 @@ func TestClientCapabilitiesPhase2(t *testing.T) {
 		"textDocument.documentSymbol.hierarchicalDocumentSymbolSupport":                           true,
 		"workspace.didChangeWatchedFiles.dynamicRegistration":                                     true,
 		"workspace.didChangeWatchedFiles.relativePatternSupport":                                  true,
-		"workspace.applyEdit": false,
+		"workspace.applyEdit": true, // 第 3 期：只在 ExecuteCommand 的令牌内接受（见 write.go）
 	} {
 		if got := get(path); got != want {
 			t.Errorf("%s = %v，要 %v", path, got, want)

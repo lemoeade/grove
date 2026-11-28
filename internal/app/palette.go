@@ -58,6 +58,8 @@ const (
 	ItemTask                          // 在仓库的终端里跑这个任务（!）
 	ItemSnippet                       // 把这条片段插进当前标签（>snip ）
 	ItemDeleted                       // 从本地历史恢复这个删掉的文件（>restore ）
+	ItemRename                        // 改名模式：用输入的名字改名（lsprename.go）
+	ItemCodeAction                    // 代码操作模式：执行这个代码操作（lspaction.go）
 )
 
 // PaletteItem 是面板列表的一项。
@@ -84,6 +86,10 @@ type PaletteItem struct {
 	snip snippets.Snippet
 	abs  string // 仓库外的文件（语言服务器给的定义在标准库、模块缓存里）：只读打开再跳到 jump
 	ref  bool   // 查找引用的一处（不记进最近跳过的符号）
+	pick int    // ItemCodeAction 在 actionAsk.list 里的下标
+
+	Group     int  // ItemCodeAction 的分组：0 快速修复、1 重构、2 源代码操作、3 其他（界面按它画图标）
+	Preferred bool // ItemCodeAction 是服务器推荐的（界面画“推荐”）
 }
 
 // PaletteState 是面板的状态。
@@ -109,6 +115,64 @@ type PaletteState struct {
 	defQual string
 	lspDefs []PaletteItem // 语言服务器给的几处（lsp.go）：有就列它们，不按名字找
 	lspNote string        // 列 lspDefs 时的提示（查找引用："N 处引用"）
+
+	// 语言服务器的写操作借面板问用户（第 3 期）：有一个时输入不按开头分模式
+	rename    *renameAsk // 改名模式：输入是新名字（lsprename.go）
+	actions   *actionAsk // 代码操作模式：输入筛标题（lspaction.go）
+	selectAll bool       // 下一帧选中输入框里的字（改名模式开的时候：旧名字选着，打字就换掉）
+}
+
+// TakeSelectAll 是这一帧要不要选中输入框里的字（只回一次 true，界面调）。
+func (p *PaletteState) TakeSelectAll() bool {
+	s := p.selectAll
+	p.selectAll = false
+	return s
+}
+
+// Heading 是改名、代码操作模式在输入框上面的标题：做什么（“重命名”“代码操作”）、对着的符号（改名时的旧名字）、
+// 哪个语言服务器；普通模式 what 为空。界面画成“重命名 helper · gopls”。
+func (p *PaletteState) Heading() (what, sym, server string) {
+	switch {
+	case p.rename != nil:
+		return i18n.T("重命名"), p.rename.old, p.rename.srv
+	case p.actions != nil:
+		return i18n.T("代码操作"), "", p.actions.name
+	}
+	return "", "", ""
+}
+
+// Resolving 是代码操作 it 正在向服务器要它的改动（resolve）：那一行转圈，回车先不接。
+func (p *PaletteState) Resolving(it PaletteItem) bool {
+	ask := p.actions
+	return ask != nil && ask.busy && it.Kind == ItemCodeAction && it.pick == ask.at
+}
+
+// Busy 是代码操作模式里在等服务器时输入框下面的那句（不等时为空）。
+func (p *PaletteState) Busy() string {
+	if ask := p.actions; ask != nil && ask.busy && ask.at < len(ask.list) {
+		return i18n.Tf("正在向 %s 要“%s”的改动…", ask.name, ask.list[ask.at].a.Title)
+	}
+	return ""
+}
+
+// PaletteMode 是面板现在是哪种：普通（快速打开和命令）、改名、代码操作。
+type PaletteMode int
+
+const (
+	PaletteNormal PaletteMode = iota
+	PaletteRename
+	PaletteCodeAction
+)
+
+// Mode 是面板现在的模式（界面按它换输入框的名字和占位）。
+func (p *PaletteState) Mode() PaletteMode {
+	switch {
+	case p.rename != nil:
+		return PaletteRename
+	case p.actions != nil:
+		return PaletteCodeAction
+	}
+	return PaletteNormal
 }
 
 // OpenPalette 打开面板，输入框里预先放 prefix（"" 快速打开、">" 命令、">git " git 命令、"@" 当前文件的符号、"#" 所有仓库里的符号），
@@ -118,6 +182,7 @@ func (a *App) OpenPalette(prefix string) {
 	p.Open, p.Text, p.Sel, p.sig = true, prefix, 0, "\x00"
 	p.PtrIn = false
 	p.defs, p.defFrom, p.defQual, p.lspDefs, p.lspNote = "", nil, "", nil, ""
+	p.rename, p.actions, p.selectAll = nil, nil, false
 	for _, r := range a.Repos {
 		a.EnsureFiles(r)
 	}
@@ -128,6 +193,7 @@ func (a *App) ClosePalette() {
 	p := &a.Palette
 	p.Open, p.Text, p.Items, p.Note, p.sig = false, "", nil, "", ""
 	p.defs, p.defFrom, p.defQual, p.lspDefs, p.lspNote = "", nil, "", nil, ""
+	p.rename, p.actions, p.selectAll = nil, nil, false
 	a.lspCancelWsym()
 }
 
@@ -167,6 +233,12 @@ func (a *App) MovePalette(d int) {
 
 // paletteItems 按输入算列表和提示。
 func (a *App) paletteItems(text string) ([]PaletteItem, string) {
+	if ask := a.Palette.rename; ask != nil {
+		return a.renameItems(ask, text)
+	}
+	if ask := a.Palette.actions; ask != nil {
+		return a.actionItems(ask, text)
+	}
 	if rest, ok := strings.CutPrefix(text, "@"); ok {
 		return a.symbolItems(strings.TrimSpace(rest))
 	}
@@ -540,6 +612,16 @@ func (a *App) acceptPalette(i int, side bool) {
 	}
 	it := p.Items[i]
 	kind := it.Kind
+	switch {
+	case kind == ItemRename && p.rename != nil:
+		if !it.Off { // 新名字空的、没改：回车不做什么（那一项灰着写了原因）
+			a.acceptRename(p.rename, it.args)
+		}
+		return
+	case kind == ItemCodeAction && p.actions != nil:
+		a.acceptAction(p.actions, it.pick)
+		return
+	}
 	if it.abs != "" {
 		a.ClosePalette()
 		a.openLocked(it.abs, it.jump)

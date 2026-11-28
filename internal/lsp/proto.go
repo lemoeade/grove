@@ -5,7 +5,7 @@ import (
 	"strings"
 )
 
-// 手写的 LSP 协议子集：只有第 1 期用到的消息和字段（initialize / shutdown / exit、文档同步、诊断、定义、悬停、
+// 手写的 LSP 协议子集：只有用到的消息和字段（initialize / shutdown / exit、文档同步、诊断、定义、悬停、
 // workspace folder，以及服务器发来的几种请求）。联合类型用自定义 UnmarshalJSON 归一成一种形状。
 
 // 方法名。
@@ -44,6 +44,14 @@ const (
 	MethodWorkspaceSymbol       = "workspace/symbol"
 	MethodReferences            = "textDocument/references"
 	MethodDidChangeWatchedFiles = "workspace/didChangeWatchedFiles"
+
+	// 第 3 期
+	MethodRename            = "textDocument/rename"
+	MethodPrepareRename     = "textDocument/prepareRename"
+	MethodCodeAction        = "textDocument/codeAction"
+	MethodCodeActionResolve = "codeAction/resolve"
+	MethodFormatting        = "textDocument/formatting"
+	MethodExecuteCommand    = "workspace/executeCommand"
 )
 
 // DocumentURI 是 file:// URI（见 FileURI、DocumentURI.Path）。
@@ -363,7 +371,8 @@ type InitializeParams struct {
 	WorkspaceFolders      []WorkspaceFolder  `json:"workspaceFolders"`
 }
 
-// ClientCapabilities 是 Grove 声明的能力：只读功能、全量同步、不接受服务器改文件。
+// ClientCapabilities 是 Grove 声明的能力。第 3 期起声明 workspaceEdit 和 applyEdit，但不建、改名、删文件
+// （resourceOperations 为空），服务器发来的 applyEdit 只在用户执行白名单命令后的令牌有效期内接受（见 ExecuteCommand）。
 type ClientCapabilities struct {
 	General      GeneralClientCapabilities      `json:"general"`
 	TextDocument TextDocumentClientCapabilities `json:"textDocument"`
@@ -386,6 +395,32 @@ type TextDocumentClientCapabilities struct {
 	SignatureHelp      SignatureHelpClientCapabilities  `json:"signatureHelp"`
 	DocumentSymbol     DocumentSymbolClientCapabilities `json:"documentSymbol"`
 	References         struct{}                         `json:"references"`
+	// 第 3 期
+	Rename     RenameClientCapabilities     `json:"rename"`
+	CodeAction CodeActionClientCapabilities `json:"codeAction"`
+	Formatting struct{}                     `json:"formatting"`
+}
+
+// RenameClientCapabilities 声明支持 prepareRename，以及它回 {defaultBehavior: true}（PrepareSupportDefaultBehavior 1：按标识符）。
+type RenameClientCapabilities struct {
+	PrepareSupport                bool `json:"prepareSupport"`
+	PrepareSupportDefaultBehavior int  `json:"prepareSupportDefaultBehavior,omitempty"`
+}
+
+// CodeActionClientCapabilities 声明能收 CodeAction 字面量（不只是 Command）、isPreferred、disabled、data，
+// 以及 edit 可以留到 codeAction/resolve。
+type CodeActionClientCapabilities struct {
+	CodeActionLiteralSupport struct {
+		CodeActionKind struct {
+			ValueSet []string `json:"valueSet"`
+		} `json:"codeActionKind"`
+	} `json:"codeActionLiteralSupport"`
+	IsPreferredSupport bool `json:"isPreferredSupport"`
+	DisabledSupport    bool `json:"disabledSupport"`
+	DataSupport        bool `json:"dataSupport"`
+	ResolveSupport     struct {
+		Properties []string `json:"properties"`
+	} `json:"resolveSupport"`
 }
 
 // CompletionClientCapabilities 是补全能力（第 2 期）。
@@ -471,7 +506,7 @@ type DefinitionClientCapabilities struct {
 	LinkSupport bool `json:"linkSupport"`
 }
 
-// WorkspaceClientCapabilities 是工作区能力。ApplyEdit 为 false、ResourceOperations 为空：第 1 期不让服务器改文件。
+// WorkspaceClientCapabilities 是工作区能力。ApplyEdit 为 true（第 3 期；有令牌才真的接受），ResourceOperations 为空。
 type WorkspaceClientCapabilities struct {
 	ApplyEdit        bool                   `json:"applyEdit"`
 	WorkspaceEdit    WorkspaceEditClientCap `json:"workspaceEdit"`
@@ -487,12 +522,15 @@ type WorkspaceClientCapabilities struct {
 		SymbolKind ValueSet `json:"symbolKind"`
 		TagSupport ValueSet `json:"tagSupport"`
 	} `json:"symbol"`
+	// ExecuteCommand：只发 Spec.EditCommands 里的命令（第 3 期）。
+	ExecuteCommand struct{} `json:"executeCommand"`
 }
 
-// WorkspaceEditClientCap 声明不支持建、改名、删文件。
+// WorkspaceEditClientCap 声明能收带版本的 documentChanges、不支持建、改名、删文件，有一处不行就整个不做（abort）。
 type WorkspaceEditClientCap struct {
 	DocumentChanges    bool     `json:"documentChanges"`
 	ResourceOperations []string `json:"resourceOperations"`
+	FailureHandling    string   `json:"failureHandling,omitempty"`
 }
 
 // WindowClientCapabilities 是窗口能力：接受进度，不打开文档。
@@ -523,7 +561,8 @@ func clientCapabilities() ClientCapabilities {
 			},
 		},
 		Workspace: WorkspaceClientCapabilities{
-			WorkspaceEdit:    WorkspaceEditClientCap{ResourceOperations: []string{}},
+			ApplyEdit:        true,
+			WorkspaceEdit:    WorkspaceEditClientCap{DocumentChanges: true, ResourceOperations: []string{}, FailureHandling: "abort"},
 			WorkspaceFolders: true,
 			Configuration:    true,
 		},
@@ -548,6 +587,15 @@ func clientCapabilities() ClientCapabilities {
 	c.Workspace.DidChangeWatchedFiles.RelativePatternSupport = true
 	c.Workspace.Symbol.SymbolKind = ValueSet{span(26)}
 	c.Workspace.Symbol.TagSupport = ValueSet{[]int{1}}
+	// 第 3 期
+	c.TextDocument.Rename = RenameClientCapabilities{PrepareSupport: true, PrepareSupportDefaultBehavior: 1}
+	ca := &c.TextDocument.CodeAction
+	ca.CodeActionLiteralSupport.CodeActionKind.ValueSet = []string{
+		KindQuickFix, KindRefactor, KindRefactorExtract, KindRefactorInline, KindRefactorRewrite,
+		KindSource, KindSourceOrganizeImports, KindSourceFixAll,
+	}
+	ca.IsPreferredSupport, ca.DisabledSupport, ca.DataSupport = true, true, true
+	ca.ResolveSupport.Properties = []string{"edit"}
 	return c
 }
 
@@ -577,7 +625,15 @@ type ServerCapabilities struct {
 	SignatureTriggers, SignatureRetriggers     []string
 	ReferencesProvider, DocumentSymbolProvider bool
 	WorkspaceSymbolProvider                    bool
-	Raw                                        json.RawMessage
+	// 第 3 期：PrepareRename 是 renameProvider.prepareProvider；CodeActionKinds 是服务器说会给的种类（没说时为空）；
+	// ExecuteCommands 是 executeCommandProvider.commands（ExecuteCommandProvider 为 false 时为空）。
+	RenameProvider, PrepareRename         bool
+	CodeActionProvider, CodeActionResolve bool
+	CodeActionKinds                       []string
+	FormattingProvider                    bool
+	ExecuteCommandProvider                bool
+	ExecuteCommands                       []string
+	Raw                                   json.RawMessage
 }
 
 // TextDocumentSync 是服务器要的同步方式：Kind 0 不同步、1 全量、2 增量；Save 是要不要 didSave。
@@ -611,7 +667,13 @@ func (c *ServerCapabilities) UnmarshalJSON(b []byte) error {
 		ReferencesProvider      json.RawMessage `json:"referencesProvider"`
 		DocumentSymbolProvider  json.RawMessage `json:"documentSymbolProvider"`
 		WorkspaceSymbolProvider json.RawMessage `json:"workspaceSymbolProvider"`
-		Workspace               *struct {
+		RenameProvider          json.RawMessage `json:"renameProvider"`
+		CodeActionProvider      json.RawMessage `json:"codeActionProvider"`
+		FormattingProvider      json.RawMessage `json:"documentFormattingProvider"`
+		ExecuteCommandProvider  *struct {
+			Commands []string `json:"commands"`
+		} `json:"executeCommandProvider"`
+		Workspace *struct {
 			WorkspaceFolders *struct {
 				Supported           bool            `json:"supported"`
 				ChangeNotifications json.RawMessage `json:"changeNotifications"`
@@ -630,6 +692,29 @@ func (c *ServerCapabilities) UnmarshalJSON(b []byte) error {
 		ReferencesProvider:      boolOrObject(raw.ReferencesProvider),
 		DocumentSymbolProvider:  boolOrObject(raw.DocumentSymbolProvider),
 		WorkspaceSymbolProvider: boolOrObject(raw.WorkspaceSymbolProvider),
+
+		RenameProvider:     boolOrObject(raw.RenameProvider),
+		CodeActionProvider: boolOrObject(raw.CodeActionProvider),
+		FormattingProvider: boolOrObject(raw.FormattingProvider),
+	}
+	if c.RenameProvider && strings.HasPrefix(strings.TrimSpace(string(raw.RenameProvider)), "{") {
+		var o struct {
+			PrepareProvider bool `json:"prepareProvider"`
+		}
+		json.Unmarshal(raw.RenameProvider, &o)
+		c.PrepareRename = o.PrepareProvider
+	}
+	if c.CodeActionProvider && strings.HasPrefix(strings.TrimSpace(string(raw.CodeActionProvider)), "{") {
+		var o struct {
+			CodeActionKinds []string `json:"codeActionKinds"`
+			ResolveProvider bool     `json:"resolveProvider"`
+		}
+		json.Unmarshal(raw.CodeActionProvider, &o)
+		c.CodeActionKinds, c.CodeActionResolve = o.CodeActionKinds, o.ResolveProvider
+	}
+	if raw.ExecuteCommandProvider != nil {
+		c.ExecuteCommandProvider = true
+		c.ExecuteCommands = raw.ExecuteCommandProvider.Commands
 	}
 	if c.PositionEncoding == "" {
 		c.PositionEncoding = UTF16 // 协议的默认
@@ -742,7 +827,7 @@ type ShowDocumentResult struct {
 	Success bool `json:"success"`
 }
 
-// ApplyWorkspaceEditResult 是 workspace/applyEdit 的回复；第 1 期总是 Applied=false。
+// ApplyWorkspaceEditResult 是 workspace/applyEdit 的回复：没有有效令牌时总是 Applied=false（见 ApplyEditRequest）。
 type ApplyWorkspaceEditResult struct {
 	Applied       bool   `json:"applied"`
 	FailureReason string `json:"failureReason,omitempty"`

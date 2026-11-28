@@ -27,6 +27,10 @@ type Spec struct {
 	Settings map[string]any
 	// Install 是找不到时给用户看的安装命令（Grove 自己不装）。
 	Install string
+	// EditCommands 是“只产生编辑”的服务器命令白名单（第 3 期）：只有这些命令会用 workspace/executeCommand 发出去
+	// （见 Server.ExecuteCommand），服务器在那之后 10 秒内发来的一次 workspace/applyEdit 才交给 app。
+	// 别的命令（可能联网、跑工具、改 go.mod）一律不执行。
+	EditCommands []string
 }
 
 // 内置服务器的名字。
@@ -55,6 +59,10 @@ func goplsSettings() map[string]any {
 //     GOTOOLCHAIN=local 不下载工具链。
 //   - typescript-language-server：一个进程（tsserver 按每个文件最近的 tsconfig 建项目）。关掉自动下载 @types（ATA），
 //     tsserver 内存上限 1536 MB、不写日志；不传 --allowLocalPluginLoads（不加载仓库里的插件）。
+//
+// EditCommands：gopls 的代码操作都带 edit（或 resolve 后带），白名单是空的；typescript-language-server 的重构
+// （提取函数 / 常量等）是只带 command 的 "_typescript.applyRefactoring"，执行时它用 workspace/applyEdit 把编辑发回来。
+// 这个命令名按 typescript-language-server 的源码写的，本机没装，没有对着真的服务器验证过。
 func Specs() []Spec {
 	gs := goplsSettings()
 	return []Spec{
@@ -83,7 +91,8 @@ func Specs() []Spec {
 				"maxTsServerMemory":                 1536,
 				"tsserver":                          map[string]any{"logVerbosity": "off"},
 			},
-			Install: "npm install -g typescript-language-server typescript",
+			Install:      "npm install -g typescript-language-server typescript",
+			EditCommands: []string{"_typescript.applyRefactoring"},
 		},
 	}
 }

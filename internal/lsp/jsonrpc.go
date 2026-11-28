@@ -196,6 +196,11 @@ func (m *Incoming) IsCall() bool { return m.ID != nil }
 // 通知的返回值忽略。nil Handler 对请求一律回 MethodNotFound。
 type Handler func(m *Incoming) (result any, err error)
 
+// Deferred 是要晚点才回的回复（如要等用户在预览里点“应用”的 workspace/applyEdit）：Handler 对请求返回一个 Deferred 时，
+// Conn 在一个新 goroutine 里调它，用它的返回值回复（规则同 Handler）。done 在连接断开时关闭，函数最晚那时要返回；
+// Conn.Wait 也等这些 goroutine。对通知返回的 Deferred 不调。
+type Deferred func(done <-chan struct{}) (result any, err error)
+
 type outMsg struct {
 	body any   // outRequest / outResponse
 	id   int64 // Call 的 id；0 是不等回复
@@ -505,6 +510,20 @@ func (c *Conn) handle(m *Incoming) {
 	if !m.IsCall() {
 		return
 	}
+	if d, ok := result.(Deferred); ok && err == nil {
+		c.wg.Add(1) // 派发 goroutine 自己还在 wg 里，Wait 不会先返回
+		go func() {
+			defer c.wg.Done()
+			res, err := d(c.done)
+			c.reply(m, res, err)
+		}()
+		return
+	}
+	c.reply(m, result, err)
+}
+
+// reply 把对 m 的回复排进写队列（连接断了就不发）。
+func (c *Conn) reply(m *Incoming, result any, err error) {
 	resp := outResponse{JSONRPC: "2.0", ID: m.ID}
 	if err != nil {
 		var e *Error

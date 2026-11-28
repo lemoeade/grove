@@ -116,7 +116,7 @@ func breadcrumb(a *app.App, c *wui.Context, tb wui.Element) {
 			ic = iconHistory
 		case docs.TermText, docs.Term:
 			ic = iconTerminal
-		case docs.ReplacePreview:
+		case docs.ReplacePreview, docs.RefactorPreview:
 			ic = iconReplace
 		case docs.Compare:
 			ic = iconDiff

@@ -56,7 +56,11 @@ func searchView(a *app.App, c *wui.Context) {
 				if s.Done && !s.Running && summaryLink(c, i18n.T("重新搜索"), i18n.T("按同样的条件再搜一遍：结果里的文件改了会自己跟着变，新配上的文件要重新搜")).Clicked() {
 					a.Research()
 				}
-				if s.CanUndoReplace() && summaryLink(c, i18n.T("撤销上次替换"), s.UndoReplaceTip()).Clicked() {
+				undo := i18n.T("撤销上次替换")
+				if s.UndoIsRefactor() {
+					undo = i18n.T("撤销上次重构")
+				}
+				if s.CanUndoReplace() && summaryLink(c, undo, s.UndoReplaceTip()).Clicked() {
 					a.UndoReplace()
 				}
 				if s.Running {

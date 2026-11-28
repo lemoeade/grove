@@ -4,16 +4,18 @@
 
 Optional language-server support for `gopls` and `typescript-language-server`. Phase 1 brought Go to Definition, hover and
 diagnostics; phase 2 added completion, Signature Help, the outline and workspace symbols, Find References, incremental sync,
-watched files and progress. The name-based lookup of [editor.md](editor.md#go-to-definition-completion-hover-find-references)
+watched files and progress; phase 3 added the write operations: Rename Symbol, Code Actions and formatting, behind validation,
+a preview and undo (see [Write operations](#write-operations)). The name-based lookup of [editor.md](editor.md#go-to-definition-completion-hover-find-references)
 stays the fallback whenever a server is off, missing, not ready, wrong or slow. Everything is off by default, and with every
-server off Grove behaves exactly as without this support. Everything is still read-only: nothing a server says changes a
-file on disk.
+server off Grove behaves exactly as without this support. A server's edits change files only after an explicit user action
+(F2 and Return, choosing a code action, Apply in the preview, Format Document or a save with `lsp` formatting), and a server's
+`WorkspaceEdit` never touches a file outside the workspace's repositories.
 
 ## Packages
 
 | Package | Contents |
 |---|---|
-| `internal/lsp/` | The client, standard library only (no `app`, `ui` or mygo UI packages). `jsonrpc.go`: Content-Length framing, `Conn` (calls with context, `$/cancelRequest` on timeout, 16 MB message cap). `proto.go`: the hand-written protocol subset. `pos.go`: `Text` (a byte-offset view that `editor.Snapshot` satisfies) and UTF-8 / UTF-16 position conversion. `diff.go`: the incremental `didChange` range. `requests.go` / `results.go`: completion, resolve, signature help, document / workspace symbols and references, and their results reduced to plain types. `watch.go`: watched-file registrations and `FilesChanged` / `ReloadRoot`. `progress.go`: `$/progress`. `env.go`: the login environment and `LookPath`. `proc.go`: `Spawner` / `ExecSpawner` (direct exec, own process group). `server.go`: one server process and its state machine. `manager.go`: `Manager`, which shares processes between windows. `spec.go`: the built-in `Specs` |
+| `internal/lsp/` | The client, standard library only (no `app`, `ui` or mygo UI packages). `jsonrpc.go`: Content-Length framing, `Conn` (calls with context, `$/cancelRequest` on timeout, 16 MB message cap). `proto.go`: the hand-written protocol subset. `pos.go`: `Text` (a byte-offset view that `editor.Snapshot` satisfies) and UTF-8 / UTF-16 position conversion. `diff.go`: the incremental `didChange` range. `requests.go` / `results.go`: completion, resolve, signature help, document / workspace symbols and references, and their results reduced to plain types. `watch.go`: watched-file registrations and `FilesChanged` / `ReloadRoot`. `progress.go`: `$/progress`. `env.go`: the login environment and `LookPath`. `proc.go`: `Spawner` / `ExecSpawner` (direct exec, own process group). `server.go`: one server process and its state machine. `manager.go`: `Manager`, which shares processes between windows. `spec.go`: the built-in `Specs` (with each server's `EditCommands` allow-list). `edits.go`: `WorkspaceEdit` parsing (both `changes` and `documentChanges`, resource operations reported but never applied) and `ResolveEdits`. `write.go`: prepareRename, rename, code actions and resolve, formatting, `ExecuteCommand` and the `workspace/applyEdit` gate. The package only asks and parses; it never changes a file or a buffer |
 | `internal/lsp/lsptest/` | A fake language server for tests (in-process `Spawner`, or the test binary re-executed as a real process), a fake `Env` and a manual `Clock` |
 | `internal/app/lsp.go` | Wiring into Grove: settings, document sync, definition, hover, diagnostics, status, commands |
 | `internal/app/lspmem.go` | `LSPSetCommand` and `LSPMemory` (process-group memory for the settings page) |
@@ -21,10 +23,13 @@ file on disk.
 | `internal/app/lspsig.go` | Signature Help (`editor.signatureHelp`, ⇧⌘Space) |
 | `internal/app/lspsym.go` | The server's outline, workspace symbols in ⌘T, Find References |
 | `internal/app/lspwatch.go` | Telling servers about files changed on disk |
+| `internal/app/lspedit.go` | The single path that applies a server's `WorkspaceEdit`: validation, the refactor preview's plan, Apply, server-sent `workspace/applyEdit` |
+| `internal/app/lsprename.go` / `lspaction.go` / `lspformat.go` | Rename Symbol (F2), Code Actions (⌘.), formatting when a language's formatter is `lsp` |
 | `internal/ui/lspstatus.go` | The status bar item and its menu |
 | `internal/ui/lspsettings.go` | The Settings → Language Servers page |
 | `internal/ui/lspcompl.go` | ged's completion rows for server items and the documentation panel |
 | `internal/ui/lspsig.go` | ged's Signature Help card, and the lower half of mygo's hover tip for it |
+| `internal/ui/refactor.go` | The refactor preview tab: its bar, the file list grouped by repository, the diff |
 
 ## Ownership and the multi-repository model
 
@@ -269,9 +274,159 @@ With `WORKBENCH_GED_EDITOR=off` the same App code runs, but mygo's editor expose
 - Triggers mygo doesn't know (it only reacts to `.` `:` `>`) are handled by `lspComplTick`, which requests completion for
   it.
 
-## No network, no repository writes
+## Write operations
 
-The spec environments and settings keep servers from fetching anything or writing to repositories:
+Phase 3: Rename Symbol (`editor.rename`, F2), Code Actions (`editor.codeAction`, ⌘.) and formatting through the server. Both
+commands are in the command registry with a `Why` (no code file, read-only file, "No language server is on for this file
+type", "gopls isn't ready", the server doesn't support it), so the Command Palette greys them out with the reason; the
+editor context menu lists them after Find References only when a server is on for the file's language (`App.HasLSP`), so with
+every server off the menu is unchanged. F2 in the file tree is still the file rename: the tree handles the key first.
+
+### The single apply path
+
+Every server edit, whether from a rename, a code action or a server-sent `workspace/applyEdit`, goes through
+`applyWorkspaceEdit` (`app/lspedit.go`). `internal/lsp` hands it a parsed `WorkspaceEdit`: files sorted by path, each either
+an open document (byte offsets against the exact buffer text and version the server saw, found again by the version in
+`documentChanges` or the version sent with the request) or a file the server read from disk (LSP positions, converted later
+with `ResolveEdits`). `planEdit` then checks **every** file before anything changes; if one fails, the whole edit is refused
+and the toast names the file and the reason (for example Didn't apply “Rename a → b”: repo/path: …). It refuses:
+
+- any create, rename or delete operation (`ResourceOps`; Grove never applies them);
+- a path that isn't an absolute local path, isn't inside one of the workspace's repositories, or has a `.git` component;
+- a file that no longer exists, or a symlink whose target (`filepath.EvalSymlinks`) leaves the repository's real root;
+- the same file twice (after resolving symlinks);
+- for a document the server has open: one not open in this window (another window's, or a closed tab), a tab now showing a
+  different file, a read-only tab, or a buffer whose version moved on after the server computed the edit;
+- for a file open in this window but not sent to the server: a read-only tab, unsaved changes (the server computed against
+  disk), or a buffer older than the file on disk;
+- for a file that isn't open: one modified and unsaved in another window, not a regular file, over 2 MB (`lspMaxBytes`),
+  without the owner's write bit, binary, in an encoding that wouldn't round-trip, or not UTF-8 (with or without BOM);
+- edits that overlap or run past the end of the text.
+
+When the edit touches exactly one file and that file is open in this window, it is applied directly as one `Buf.Edit` (one
+undo step, not saved) with a toast ("Rename a → b: 2 changes (not saved; ⌘Z to undo)"). Anything else (an unopened file,
+or more than one file) opens the refactor preview.
+
+### Refactor preview
+
+A `docs.RefactorPreview` tab (`ui/refactor.go`), one per window, pinned, in memory and read-only; a new edit replaces the
+previous preview, which counts as cancelled. It shows:
+
+- a bar with the title ("Rename Shared → Common", a code action's title), the counts ("5 changes · 4 files · 3
+  repositories") and what Apply will do ("On Apply: 2 open files change in the editor (not saved; ⌘Z to undo), 2 files are
+  written to disk (kept in local history; can be undone). Nothing changes until then."), with Cancel and Apply (primary)
+  on the right, or below the text when the bar is narrower than 560 DIP;
+- a file list grouped by repository in workspace order (every repository the edit touches is listed), each heading with
+  the repository's number of changes, collapsible by clicking it or with ← / →; file rows have the file-type icon, the
+  directory, the number of changes and a tag for where the change lands ("Editor" or "Disk"). ↑ / ↓ move between files and
+  Return moves the keyboard to the diff;
+- the selected file's diff ("Now ↔ After refactor"), using the Diff tab's settings (side by side / unified, full file).
+
+On narrow windows the list shrinks from 260 to 120 DIP, drops the directory and then the counts, and the tags become icons.
+Closing the tab or Cancel discards the plan (`refactorClosed` → `cancelRefactor`; a server-sent edit is answered
+`applied: false`). While open, `RefactorWhy` is checked every frame: if an open file's buffer changed, the bar switches to
+the warning style with "Can't apply" and the reason, and Apply is disabled.
+
+**Apply** (`ApplyRefactor`) re-checks everything first (`recheck`): the repository is still in the list; an open file is still
+the same tab, buffer and version and still editable; an unopened file isn't now open with unsaved changes (here or in another
+window), still exists as a regular file with the same permissions, resolves to the same real path, and its bytes still have
+the SHA-256 recorded when the preview was built. If anything changed, nothing is applied; the preview stays with the reason
+in its bar and Apply disabled. Otherwise:
+
+- open files: their buffer gets the edits as one undo step, not saved;
+- unopened files: written with `os.WriteFile` in their original encoding (BOM kept) and line endings, with the original
+  permissions; before the write local history records the copy on disk if it hasn't yet (`BeforeWrite`), and after it a
+  "Refactor" entry (`history.WhyRefactor`), for files local history keeps (`keepsHistory`);
+- each repository gets one line in the Output panel listing its files, and repositories whose files were written are
+  refreshed (`WhyFileOp`);
+- the written files' previous bytes go to "Undo Last Replace or Refactor…" (`search.undoReplace`, `app/replaceundo.go`),
+  which now records whichever of a replace or a refactor came last, labelled accordingly ("Undo last refactor" in the
+  search summary line, "Undo the last refactor?" when asked). As for replace, it keeps at most 20 MB of original files
+  (`MaxUndoReplace`; above that the toast says the disk part can't be undone), restores only files still byte-identical to
+  what was written, records local history again for the restored copy, and leaves open files to ⌘Z.
+
+There is no `AskDanger`: Apply in the preview is the explicit confirmation, open files are undone with ⌘Z and written files
+with Undo Last Replace or Refactor or local history, the same rule as the search page's Replace (also not on the danger
+list).
+
+**Partial write failure.** Validation and the re-check make a failed write unlikely, but `os.WriteFile` can still fail
+(an immutable file, a full disk). Files are processed in list order and nothing is rolled back: buffers already edited
+stay edited, files already written stay written, and one failed write doesn't stop the files after it. The preview
+closes, the Output panel marks the failing repository's entry as failed, the toast counts the files that were changed, an
+alert "The refactor didn't finish writing" lists each failed file with its error, a server-sent edit is answered
+`applied: false` with that list, and undo covers exactly the files that were written (`TestRefactorPartialWrite`).
+
+### Rename Symbol
+
+`RenameSymbol` (`app/lsprename.go`) sends `textDocument/prepareRename` when the server supports it (with the usual
+`LSPTimeout`, 1.5 s). The range it returns must be exactly the identifier under the caret (`identAt`): gopls answers on
+some keywords with a placeholder range such as `func()`, which is rejected as "There's no name at the cursor". `null`
+means "This can't be renamed"; `{defaultBehavior: true}` takes the identifier around the caret. Without prepareRename
+support, the identifier under the caret is used. If the tab, its text or the caret changed while waiting, the reply is dropped silently.
+
+The new name is asked in the Command Palette's rename mode: a heading "Rename `Shared` · gopls", the old name prefilled and
+selected, and one item "Rename to …". While the name is empty or unchanged the item is greyed out with "The new name is
+empty" / "Same as the current name", and Return does nothing and leaves the palette open. Return sends `textDocument/rename`
+(`LSPEditTimeout`, 10 s); if the buffer changed while the name was being typed, nothing is sent. The result goes through
+`applyWorkspaceEdit`, so an edit computed against an older version is refused there.
+
+### Code Actions
+
+`CodeAction` (`app/lspaction.go`) asks `textDocument/codeAction` for the caret or the selection, with the overlapping
+diagnostics as context. The list is shown in the Command Palette's code-action mode, filtered by typing:
+
+- actions that only carry a command not in the server's allow-list, and actions that do nothing, are left out;
+- preferred actions come first (marked "Preferred"), then Quick Fix, Refactor, Source Action and other kinds, each in the
+  server's order, with the group on the right;
+- disabled actions (and ones whose edit failed to parse) stay in the list, greyed out with the reason; choosing one only
+  shows the reason;
+- an action that needs `codeAction/resolve` keeps the palette open with a spinner on its row while resolving; Esc or
+  another ⌘. abandons it.
+
+A chosen action applies its edit through `applyWorkspaceEdit`; if it also has a command, the command runs only after the
+edit was applied (or reported as not run if it isn't allowed). An allowed command alone goes to `ExecuteCommand`.
+
+`Spec.EditCommands` is the per-server allow-list of commands that only produce edits:
+
+- `gopls`: empty. All its code actions carry an edit or get one from resolve, so none of its commands is ever sent
+  (`ExecuteCommand` returns `ErrCommandNotAllowed` without writing anything to the server).
+- `typescript-language-server`: `_typescript.applyRefactoring`, the command its refactors (Extract Function / Constant
+  and similar) carry instead of an edit; the server then sends the edit back with `workspace/applyEdit`. The name comes
+  from the server's source; it hasn't been verified against a real server, since none was installed.
+
+### The `workspace/applyEdit` gate
+
+Servers may still not edit on their own. `Server.ExecuteCommand` opens a one-shot token before sending an allowed command;
+the first `workspace/applyEdit` from the **same server process** within `EditTokenTTL` (10 s) consumes it and is handed to
+the window that ran the command (`Sub.ApplyEdit` → `lspApplyEdit`), and only while that window is waiting for the command
+(`cmdWait`). Everything else is answered `applied: false` at once: no token, an expired or used token, a restarted process,
+no subscriber, an unparsable edit. The handed-over request goes through `applyWorkspaceEdit`, so it may open the preview;
+the server gets the real answer (applied, cancelled, or the reason it was refused) and gives up after `ApplyEditTimeout`
+(2 minutes), which the command's own timeout allows for.
+
+### Formatting with `lsp`
+
+Writing `lsp` as a language's formatter (Settings → Formatting, `Settings.Formatters`, `app.FormatLSP`) makes Format
+Document and Format on save ask `textDocument/formatting` with the file's indentation (`lspFormat`, `FormatTimeout`). The
+edits are applied as one undo step only if the buffer is still the same version. There is no fallback: if the server is off,
+not ready, doesn't support formatting, fails or times out, nothing is formatted, no command runs instead, and the reason is
+shown (once per file on save). Format on save still saves in every case. Range and on-type formatting aren't supported.
+
+### Findings from real gopls 0.21.1
+
+`TestRealGopls` (with `WORKBENCH_LSP_REAL=1`) also covers phase 3, with every edit only checked in memory:
+
+- prepareRename gives the identifier's range; rename across two open files returns both as open documents.
+- A cross-module rename (module `repoc` using `repoa/lib` through a `replace`) only reaches the dependent module when it is
+  started from the dependent; started from the declaration in `repoa/lib`, gopls only edits `repoa`.
+- Refactors such as extract and inline come without an edit and get it from `codeAction/resolve`.
+- Its code actions' commands are all refused by the empty allow-list; none is executed.
+- Organize imports (`source.organizeImports`) drops an unused import; formatting gives the same text as `gofmt`.
+
+## No network, no repository writes by servers
+
+The spec environments and settings keep servers from fetching anything or writing to repositories themselves (their edits
+only reach files through [Write operations](#write-operations)):
 
 - `gopls`: `GOPROXY=off` (no module downloads), `GOFLAGS=-mod=readonly` (go.mod / go.sum untouched), `GOTOOLCHAIN=local` (no
   toolchain downloads); settings turn off links in hover, vulncheck and every code lens (their commands would run `go mod
@@ -279,8 +434,9 @@ The spec environments and settings keep servers from fetching anything or writin
 - `typescript-language-server`: automatic type acquisition is off (no `@types` downloads), `tsserver` is capped at 1536 MB
   with logging off, and `--allowLocalPluginLoads` isn't passed, so plugins in the repository aren't loaded.
 - Server-to-client requests that would act on the user's behalf are refused: `workspace/applyEdit` is answered "not
-  applied", `window/showDocument` "not shown", and `window/showMessageRequest` gets no choice (so gopls's telemetry prompt is
-  never answered). The client never sends `workspace/executeCommand`.
+  applied" except right after an allowed command (see [the gate](#the-workspaceapplyedit-gate)), `window/showDocument`
+  "not shown", and `window/showMessageRequest` gets no choice (so gopls's telemetry prompt is never answered). The client
+  sends `workspace/executeCommand` only for commands in the server's `EditCommands` (none for gopls).
 - Servers may still write caches in the user cache directory (`~/Library/Caches/gopls`); the settings page says so.
 
 ## Settings
@@ -289,6 +445,8 @@ Stored in `state.json` (see [state.md](state.md)): `languageServers` (keyed by b
 replace the built-in command, split on whitespace, first word is the executable) and `languageServerIdleMinutes`.
 `Settings.Clamp` drops invalid entries and returns a new map; code that changes the map always replaces it with a clone,
 because the settings struct is shared between windows. Only built-in names are used; custom servers aren't supported yet.
+Formatting through a server isn't a setting here: it is the value `lsp` in the existing `formatters` map (Settings →
+Formatting, see [Formatting with `lsp`](#formatting-with-lsp)), so the state format doesn't change.
 
 Settings → Language Servers (`ui/lspsettings.go`, its own sidebar page, separate from Interface language) has one block per
 built-in server:
@@ -317,7 +475,9 @@ Grove menu: Restart *name*, Stop *name*, Show Language Server Log, Language Serv
 
 The command registry (`app/commands.go`) has, for the Command Palette only and without shortcuts: Restart Language Servers,
 Stop All Language Servers, Show Language Server Log (each server's stderr tail in the Output tab), and one toggle per built-in
-server. The tests in `internal/app` count these; the danger list is unchanged (none of them lose data).
+server. The tests in `internal/app` count these; the danger list is unchanged (none of them lose data). Rename Symbol… (F2) and
+Code Actions… (⌘.) are editor commands with shortcuts (see [Write operations](#write-operations)); they aren't on the danger
+list either, because their edits are confirmed in the preview and can be undone.
 
 ## Testing
 
@@ -355,6 +515,18 @@ Tests never need `gopls`, `node`, the network, the login shell or anything under
   documentation panel and the Signature Help card, and the status item with progress. `TestScreenshotLSP` and
   `TestScreenshotLSPEditor` write screenshots (with `WORKBENCH_SHOT`): completion, Signature Help, both together, narrow
   and short editors, progress, references and ⌘T, in both languages and both themes.
+- Phase 3: the fake server (`lsptest/write.go`) supports prepareRename and rename over open and `Index`ed texts, code
+  actions of every shape (with an edit, needing resolve, carrying only the allowed command `fake.applyEdit`, a bare
+  disallowed command `fake.run`, disabled), formatting, and `fake.applyEdit`, which sends a `workspace/applyEdit` back.
+  `internal/lsp/edits_test.go` and `write_test.go` cover parsing, version matching, multi-root rename, the allow-list and
+  the gate (token expiry, cancellation, process binding, malformed edits). `internal/app/lspedit_test.go` uses
+  `testutil.ThreeRepos`: a rename across three repositories (preview, Apply, CRLF kept, local history, undo), cancel and
+  stale previews, every refusal, single-buffer edits, the code-action list, commands applied or cancelled, unsolicited
+  applyEdit, rename edge cases, disabled reasons and `lsp` formatting; `lspedit_darwin_test.go` makes a write fail midway
+  with an immutable file. `internal/ui/refactor_test.go` covers the preview's bar, list, keys and narrow layouts, the
+  rename input, the code-action list and its busy row, and the context menu. `TestAccessLabels` draws the preview
+  (appliable and refused), the rename input and the code-action list; `TestScreenshotLSPWrite` writes their screenshots
+  plus the undo link and the settings help.
 - `tools/measure` reports language-server processes in separate columns (`lsp_procs`, `lsp_rss_bytes`); the 100 / 300 MB
   limits apply to the Grove process only.
 
@@ -364,8 +536,8 @@ Tests never need `gopls`, `node`, the network, the login shell or anything under
 |---|---|---|
 | 1 | Go to Definition, hover, diagnostics; lifecycle, settings page, status bar item | Done |
 | 2 | Completion, Signature Help, outline and workspace symbols, Find References; incremental sync, watched files, progress | Done |
-| 3 | Writes: rename, code actions and formatting through the server, behind a preview and undo; `workspace/applyEdit` only right after a user action | Planned |
+| 3 | Writes: Rename Symbol, Code Actions and `lsp` formatting, behind validation, a preview and undo; `workspace/applyEdit` only right after an allowed command | Done |
 | 4 | More servers (rust-analyzer, clangd and others, each with settings that keep it off the network and out of the repository), cleaning up orphaned server processes, user-defined languages and extensions | Planned |
 
-Until then there is no rename, server-side formatting or code actions; `workspace/applyEdit` is always refused; only the two
-built-in servers exist, and Grove never installs one.
+Not done yet: edits that create, rename or delete files (refused as a whole), server commands outside `EditCommands`, range
+and on-type formatting, and servers other than the two built-in ones. Grove never installs a server.

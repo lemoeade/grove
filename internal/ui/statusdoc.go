@@ -108,6 +108,8 @@ func docStatus(a *app.App, c *wui.Context, d *docs.Doc) {
 		item(i18n.T("只读 · 搜索结果"))
 	case d.Kind == docs.ReplacePreview:
 		item(i18n.T("只读 · 替换预览，没有写盘"))
+	case d.Kind == docs.RefactorPreview:
+		item(i18n.T("只读 · 重构预览，按“应用改动”之前什么都没改"))
 	case d.Kind == docs.Compare && d.Snapshot != 0:
 		item(i18n.T("只读 · 本地历史"))
 	case d.Kind == docs.Compare:

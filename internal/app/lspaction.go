@@ -1,0 +1,269 @@
+package app
+
+import (
+	"cmp"
+	"context"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo/ui/editor"
+
+	"github.com/lemoeade/grove/internal/docs"
+	"github.com/lemoeade/grove/internal/fuzzy"
+	"github.com/lemoeade/grove/internal/i18n"
+	"github.com/lemoeade/grove/internal/lsp"
+)
+
+// 这个文件是语言服务器的代码操作（editor.codeAction，⌘.）：按光标或选区问（带上重叠的诊断，lsp 包做），
+// 在命令面板的代码操作模式里列出来——推荐的在前，再按快速修复 / 重构 / 源代码操作分组；不能用的灰着、后面写原因；
+// 只有命令、命令又不在白名单（Spec.EditCommands）里的不列。选中后要 resolve 的先 resolve，编辑走 applyWorkspaceEdit；
+// 白名单里的命令走 ExecuteCommand，服务器发回来的 applyEdit 也走同一个口（lspApplyEdit），回给服务器的是真的结果。
+
+// actionAsk 是命令面板代码操作模式在列的那次。
+type actionAsk struct {
+	d    *docs.Doc
+	buf  *editor.Buffer
+	gen  int
+	ver  uint64
+	srv  *lsp.Server
+	name string // 服务器名（面板标题写它）
+	list []lspAction
+	busy bool // 正在 resolve 第 at 项：面板开着、那一行转圈，回车先不接
+	at   int
+}
+
+// lspAction 是列表里的一项：group 是分组（0 快速修复、1 重构、2 源代码操作、3 其他），off 不为空是不能用的原因。
+type lspAction struct {
+	a     lsp.CodeAction
+	group int
+	off   string
+}
+
+// CodeActionWhy 是 d 现在不能要代码操作的原因（空 = 能）。
+func (a *App) CodeActionWhy(d *docs.Doc) string {
+	return a.lspWriteWhy(d, func(f lsp.Features) bool { return f.CodeActions },
+		func(name string) string { return i18n.Tf("%s 不支持代码操作", name) })
+}
+
+// CodeAction 是 ⌘.：问光标处（有选区时问选区）的代码操作，有就开命令面板列出来，没有提示一声。
+func (a *App) CodeAction(d *docs.Doc) {
+	if why := a.CodeActionWhy(d); why != "" {
+		a.Toast = why
+		return
+	}
+	reg := a.lspReady(d)
+	if reg == nil {
+		return
+	}
+	doc := a.lspDoc(d, reg)
+	sel := d.St.Selection()
+	from, to := min(sel.Anchor, sel.Head), max(sel.Anchor, sel.Head)
+	srv, name, up, gen := reg.srv, reg.name, a.Update, a.lsps.gen
+	buf, dgen := d.Buf, d.Gen
+	a.lsps.edit.seq++
+	seq := a.lsps.edit.seq
+	timeout := LSPEditTimeout
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), timeout)
+		res, err := srv.CodeActions(ctx, doc, from, to, lsp.CodeActionOptions{})
+		cancel()
+		up(func() {
+			if a.lsps.gen != gen || a.lsps.edit.seq != seq {
+				return
+			}
+			if d.Gen != dgen || d.Buf != buf || buf.Version() != doc.Version {
+				return // 等的时候改了、换了：这次作废
+			}
+			if err != nil {
+				a.Toast = i18n.Tf("代码操作失败：%v", lspErrText(err))
+				return
+			}
+			list := lspActionList(res.Actions)
+			if len(list) == 0 {
+				a.Toast = i18n.T("这里没有代码操作")
+				return
+			}
+			a.OpenPalette("")
+			a.Palette.actions = &actionAsk{d: d, buf: buf, gen: dgen, ver: doc.Version, srv: srv, name: name, list: list}
+		})
+	}()
+}
+
+// lspActionList 挑出要列的、排好：只有命令而命令不在白名单里的、什么都不做的不列；推荐的在前，再按分组，同组按服务器的顺序。
+func lspActionList(as []lsp.CodeAction) []lspAction {
+	var out []lspAction
+	for _, ca := range as {
+		it := lspAction{a: ca, group: actionGroup(ca.Kind)}
+		switch {
+		case ca.Disabled != "":
+			it.off = ca.Disabled
+		case ca.HasEdit && ca.EditErr != nil:
+			it.off = ca.EditErr.Error()
+		case !ca.HasEdit && !ca.NeedsResolve && (ca.Command == "" || !ca.Allowed):
+			continue
+		}
+		out = append(out, it)
+	}
+	slices.SortStableFunc(out, func(x, y lspAction) int {
+		px, py := x.a.Preferred && x.off == "", y.a.Preferred && y.off == ""
+		if px != py {
+			if px {
+				return -1
+			}
+			return 1
+		}
+		return cmp.Compare(x.group, y.group)
+	})
+	return out
+}
+
+// actionGroup 是种类 kind 的分组。
+func actionGroup(kind string) int {
+	switch {
+	case kind == lsp.KindQuickFix || strings.HasPrefix(kind, lsp.KindQuickFix+"."):
+		return 0
+	case kind == lsp.KindRefactor || strings.HasPrefix(kind, lsp.KindRefactor+"."):
+		return 1
+	case kind == lsp.KindSource || strings.HasPrefix(kind, lsp.KindSource+"."):
+		return 2
+	}
+	return 3
+}
+
+// actionGroupName 是分组的名字（列表右边的灰字）。
+func actionGroupName(g int) string {
+	switch g {
+	case 0:
+		return i18n.T("快速修复")
+	case 1:
+		return i18n.T("重构")
+	case 2:
+		return i18n.T("源代码操作")
+	}
+	return i18n.T("其他")
+}
+
+// actionItems 是代码操作模式的列表：输入的字模糊匹配标题（空的时候全列，按 lspActionList 的顺序）。
+func (a *App) actionItems(ask *actionAsk, text string) ([]PaletteItem, string) {
+	pat := fuzzy.New(strings.TrimSpace(text))
+	var items []PaletteItem
+	for i, it := range ask.list {
+		pi := PaletteItem{Kind: ItemCodeAction, Text: it.a.Title, Detail: actionGroupName(it.group), Off: it.off != "", pick: i,
+			Group: it.group, Preferred: it.a.Preferred && it.off == ""}
+		if it.off != "" {
+			pi.Detail = it.off
+		}
+		if !pat.Empty() {
+			_, hits, ok := pat.Match(it.a.Title, 0)
+			if !ok {
+				continue
+			}
+			pi.Hits = hits
+		}
+		items = append(items, pi)
+	}
+	if len(items) == 0 {
+		return nil, i18n.T("没有匹配的代码操作")
+	}
+	return items, i18n.Tn("%d 个代码操作 · 回车执行：改到别的文件时先给你看预览", len(items))
+}
+
+// acceptAction 是代码操作模式里选了第 i 项。要 resolve 的先留着面板、那一行转圈，等服务器给了改动再关面板做；
+// 等的时候面板关了、换了（Esc、又按了 ⌘.）就不做了。
+func (a *App) acceptAction(ask *actionAsk, i int) {
+	if i < 0 || i >= len(ask.list) || ask.busy {
+		return
+	}
+	it := ask.list[i]
+	if it.off != "" {
+		a.Toast = i18n.Tf("“%s”现在不能用：%s", it.a.Title, it.off)
+		return
+	}
+	d := ask.d
+	if d.Gen != ask.gen || d.Buf != ask.buf || ask.buf.Version() != ask.ver || a.GroupOf(d) == nil {
+		a.ClosePalette()
+		a.Toast = i18n.T("文件在选的时候改了，代码操作作废了")
+		return
+	}
+	if !it.a.NeedsResolve {
+		a.ClosePalette()
+		a.runAction(ask.srv, it.a)
+		return
+	}
+	ask.busy, ask.at = true, i
+	srv, up, gen := ask.srv, a.Update, a.lsps.gen
+	a.lsps.edit.seq++
+	seq := a.lsps.edit.seq
+	ca := it.a
+	timeout := LSPEditTimeout
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), timeout)
+		res, err := srv.ResolveCodeAction(ctx, ca)
+		cancel()
+		up(func() {
+			ask.busy = false
+			if a.lsps.gen != gen || a.lsps.edit.seq != seq || a.Palette.actions != ask {
+				return // 等的时候面板关了、换了、又发了别的请求：这次不做
+			}
+			a.ClosePalette()
+			if err != nil {
+				a.Toast = i18n.Tf("代码操作失败：%v", lspErrText(err))
+				return
+			}
+			a.runAction(srv, res) // 版本不对的（等的时候改了）在核对里拒绝
+		})
+	}()
+}
+
+// runAction 做一个（resolve 好的）代码操作：有编辑先应用编辑（应用了才接着执行命令），只有命令的执行白名单里的命令。
+func (a *App) runAction(srv *lsp.Server, ca lsp.CodeAction) {
+	var after func()
+	if ca.Command != "" {
+		if ca.Allowed {
+			after = func() { a.lspExecute(srv, ca) }
+		} else {
+			after = func() {
+				a.Toast += i18n.Tf("；没有执行它带的命令 %s（Grove 只执行允许的命令）", ca.Command)
+			}
+		}
+	}
+	switch {
+	case ca.Disabled != "":
+		a.Toast = i18n.Tf("“%s”现在不能用：%s", ca.Title, ca.Disabled)
+	case ca.HasEdit && ca.EditErr != nil:
+		a.Toast = i18n.Tf("没有应用“%s”：%v", ca.Title, ca.EditErr)
+	case ca.HasEdit:
+		a.applyWorkspaceEdit(ca.Edit, editOpts{title: ca.Title, after: after})
+	case ca.Command != "" && ca.Allowed:
+		a.lspExecute(srv, ca)
+	case ca.Command != "":
+		a.Toast = i18n.Tf("“%s”要执行命令 %s，Grove 只执行允许的命令", ca.Title, ca.Command)
+	default:
+		a.Toast = i18n.Tf("%s：没有要改的地方", ca.Title)
+	}
+}
+
+// lspExecuteTimeout 是 ExecuteCommand 等回复的时限：服务器在回复之前发 applyEdit，要等用户看完预览。
+var lspExecuteTimeout = lsp.ApplyEditTimeout + 10*time.Second
+
+// lspExecute 让服务器执行白名单里的命令：等它回复的这段时间（cmdWait）才接服务器发来的 applyEdit。
+func (a *App) lspExecute(srv *lsp.Server, ca lsp.CodeAction) {
+	a.lsps.edit.cmdWait++
+	up, gen := a.Update, a.lsps.gen
+	timeout := lspExecuteTimeout
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), timeout)
+		err := srv.ExecuteCommand(ctx, ca)
+		cancel()
+		up(func() {
+			if a.lsps.gen != gen {
+				return
+			}
+			a.lsps.edit.cmdWait = max(0, a.lsps.edit.cmdWait-1)
+			if err != nil {
+				a.Toast = i18n.Tf("“%s”执行失败：%v", ca.Title, lspErrText(err))
+			}
+		})
+	}()
+}

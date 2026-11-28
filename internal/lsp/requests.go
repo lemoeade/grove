@@ -28,10 +28,17 @@ type Features struct {
 	// 触发字符。切片和服务器的能力共用，不要改。
 	CompletionTriggers                     []string
 	SignatureTriggers, SignatureRetriggers []string
+	// 第 3 期
+	Rename, PrepareRename          bool
+	CodeActions, CodeActionResolve bool
+	Formatting                     bool
+	// Commands 是服务器声明的 workspace/executeCommand 命令（和服务器的能力共用，不要改）；
+	// 真正会发出去的只有 Spec.EditCommands 里的。
+	Commands []string
 }
 
 func featuresOf(c ServerCapabilities, enc Encoding) *Features {
-	return &Features{
+	f := &Features{
 		Ready: true, Encoding: enc, SyncKind: c.Sync.Kind,
 		Completion: c.CompletionProvider, CompletionResolve: c.CompletionProvider && c.CompletionResolve,
 		SignatureHelp: c.SignatureHelpProvider, DocumentSymbols: c.DocumentSymbolProvider,
@@ -39,7 +46,14 @@ func featuresOf(c ServerCapabilities, enc Encoding) *Features {
 		Definition: c.DefinitionProvider, Hover: c.HoverProvider,
 		CompletionTriggers: c.TriggerCharacters,
 		SignatureTriggers:  c.SignatureTriggers, SignatureRetriggers: c.SignatureRetriggers,
+		Rename: c.RenameProvider, PrepareRename: c.RenameProvider && c.PrepareRename,
+		CodeActions: c.CodeActionProvider, CodeActionResolve: c.CodeActionProvider && c.CodeActionResolve,
+		Formatting: c.FormattingProvider,
 	}
+	if c.ExecuteCommandProvider {
+		f.Commands = c.ExecuteCommands
+	}
+	return f
 }
 
 // Features 是现在的能力：不拿锁、不阻塞（原子读一个指针），任何 goroutine 都能调。没就绪时是零值。
@@ -53,19 +67,26 @@ func (s *Server) Features() Features {
 // begin 是请求的公共开头：查就绪和能力，在锁外按协商的编码算参数（mk 拿到 d 的 URI 和编码），再在锁里同步 d
 // （d 为 nil 时同步所有文档）并把请求排进连接。
 func (s *Server) begin(ctx context.Context, d *Doc, method string, need func(ServerCapabilities) bool, mk func(DocumentURI, Encoding) any) (*call, *session, Encoding, error) {
+	k, ss, enc, _, err := s.beginAt(ctx, d, method, need, mk)
+	return k, ss, enc, err
+}
+
+// beginAt 同 begin，另外返回请求排进连接时的 s.wire（回复里不带版本的编辑按它找回当时发出去的文本）。
+// need 在锁里调。
+func (s *Server) beginAt(ctx context.Context, d *Doc, method string, need func(ServerCapabilities) bool, mk func(DocumentURI, Encoding) any) (*call, *session, Encoding, int32, error) {
 	if err := ctx.Err(); err != nil {
-		return nil, nil, "", err // 已经被新请求顶掉了：不发
+		return nil, nil, "", 0, err // 已经被新请求顶掉了：不发
 	}
 	s.mu.Lock()
 	ss := s.sess
 	if ss == nil || !ss.ready {
 		s.mu.Unlock()
-		return nil, nil, "", ErrNotReady
+		return nil, nil, "", 0, ErrNotReady
 	}
 	enc, ok := ss.enc, need(ss.caps)
 	s.mu.Unlock()
 	if !ok {
-		return nil, nil, "", ErrUnsupported
+		return nil, nil, "", 0, ErrUnsupported
 	}
 	var uri DocumentURI
 	if d != nil {
@@ -75,12 +96,12 @@ func (s *Server) begin(ctx context.Context, d *Doc, method string, need func(Ser
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.sess != ss {
-		return nil, nil, "", ErrNotReady
+		return nil, nil, "", 0, ErrNotReady
 	}
 	if d != nil {
 		ds := s.docs[uri]
 		if ds == nil || ds.holders[d.Holder] == nil {
-			return nil, nil, "", ErrNotOpen
+			return nil, nil, "", 0, ErrNotOpen
 		}
 		h := ds.holders[d.Holder]
 		h.version, h.text = d.Version, d.Text
@@ -89,7 +110,7 @@ func (s *Server) begin(ctx context.Context, d *Doc, method string, need func(Ser
 	} else {
 		s.syncAllLocked()
 	}
-	return ss.conn.start(method, params), ss, enc, nil
+	return ss.conn.start(method, params), ss, enc, s.wire, nil
 }
 
 // posParams 是只要位置的请求的参数。

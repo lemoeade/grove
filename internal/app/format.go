@@ -21,7 +21,8 @@ import (
 // UTF-8 文字喂给一条命令（stdin → stdout），输出和原文按行比，只把改了的地方一步套上（docs.LineEdits，收窄到不同的那几个字，一步撤销），
 // 光标、折叠、滚动留着。命令在 login shell 里跑（Shell 设置或 $SHELL，-lc），Homebrew 那些装的工具就在 PATH 上；
 // 工作目录是仓库根（仓库外的文件：文件所在的目录），FormatTimeout 超时。跑的时候文字又改了就不套。
-// 不自带格式化器，也不走 LSP：命令都是外部的，没装就提示装上或在设置里改。
+// 不自带格式化器：命令都是外部的，没装就提示装上或在设置里改。设置里某种语言填 "lsp"（FormatLSP）时改问语言服务器
+// （lspFormat）：服务器没开、没就绪、不支持、超时都不格式化、说原因，不悄悄退回外部命令。
 
 // DefaultFormatters 是有内置默认命令的语言，key 是 editor.Language.Name；{file} 换成文件的绝对路径（ShellQuote 过）。
 var DefaultFormatters = map[string]string{
@@ -55,6 +56,9 @@ var FormatterLangs = []string{"Go", "Rust", "Python", "JavaScript", "TypeScript"
 
 // FormatOff 是设置里"这种语言不格式化"的写法。
 const FormatOff = "-"
+
+// FormatLSP 是设置里"这种语言让语言服务器格式化"的写法（textDocument/formatting，不跑命令）。
+const FormatLSP = "lsp"
 
 // FormatTimeout 是一次格式化最多等多久；测试里调短。
 var FormatTimeout = 10 * time.Second
@@ -90,17 +94,25 @@ func CanFormat(d *docs.Doc) bool {
 
 // formatCommand 是给 d 跑的命令（{file} 已换好）；没有时 cmd 为空、why 是为什么。
 func (a *App) formatCommand(d *docs.Doc) (cmd, why string) {
-	name := i18n.T("纯文本")
-	if l := d.Buf.Language(); l != nil {
-		name = l.Name
-	}
-	if strings.TrimSpace(a.St.Settings.Formatters[name]) == FormatOff {
+	name := formatLang(d)
+	switch strings.TrimSpace(a.St.Settings.Formatters[name]) {
+	case FormatLSP: // 不当命令跑（formatDoc 先分走了，这里兜底）
+		return "", i18n.Tf("%s 设成了用语言服务器格式化", name)
+	case FormatOff:
 		return "", i18n.Tf("%s 的格式化在设置里关掉了", name)
 	}
 	if cmd = a.FormatterOf(name); cmd == "" {
 		return "", i18n.Tf("没有 %s 的格式化命令（设置里加）", name)
 	}
 	return strings.ReplaceAll(cmd, "{file}", ShellQuote(d.Abs)), ""
+}
+
+// formatLang 是 d 的语言在格式化设置里的名字（没有语言的是“纯文本”）。
+func formatLang(d *docs.Doc) string {
+	if l := d.Buf.Language(); l != nil {
+		return l.Name
+	}
+	return i18n.T("纯文本")
 }
 
 // formatOutcome 是一次格式化的结果。
@@ -117,6 +129,10 @@ const (
 
 // formatDoc 在后台格式化 d，回到主线程时文字没再改就套上，然后 then(结果, 给人看的话)（主线程上调）。
 func (a *App) formatDoc(d *docs.Doc, then func(res formatOutcome, msg string)) {
+	if name := formatLang(d); strings.TrimSpace(a.St.Settings.Formatters[name]) == FormatLSP {
+		a.lspFormat(d, name, then)
+		return
+	}
 	cmd, why := a.formatCommand(d)
 	if cmd == "" {
 		then(formatNone, why)

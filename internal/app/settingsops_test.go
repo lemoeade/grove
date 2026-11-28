@@ -191,6 +191,27 @@ func TestSettingsExportImport(t *testing.T) {
 	if a.Toast != "和现在的设置一样" {
 		t.Fatalf("导出的文件导回来：%+v %q", a.Confirm, a.Toast)
 	}
+	// 格式化程序写 lsp（交给语言服务器）：导入、存进 state.json、导出再导回来都不变
+	imp("lsp.json", `{"settings": {"theme": "light", "editorSize": 15, "pullMode": "rebase", "formatters": {"Go": "lsp", "Markdown": "-"}}}`)
+	if c = a.Confirm; c == nil || c.Message != "会改 1 项：格式化命令。现在的设置整份换掉，不合并。" {
+		t.Fatalf("导入 lsp 格式化：%+v %q", c, a.Toast)
+	}
+	c.Fn()
+	if s.Formatters["Go"] != FormatLSP || s.Formatters["Markdown"] != FormatOff {
+		t.Fatalf("导入后的格式化程序 %v", s.Formatters)
+	}
+	if st, _ := workspace.LoadState(stateDir); st.Settings.Formatters["Go"] != FormatLSP {
+		t.Fatalf("lsp 没存进 state.json：%v", st.Settings.Formatters)
+	}
+	if !strings.Contains(string(SettingsExport(*s, time.Now())), `"Go": "lsp"`) {
+		t.Fatal("导出里没有 lsp")
+	}
+	imp("lsp2.json", string(SettingsExport(*s, time.Now())))
+	if a.Toast != "和现在的设置一样" {
+		t.Fatalf("lsp 导出再导回来：%+v %q", a.Confirm, a.Toast)
+	}
+	s.Formatters = nil
+	a.SettingsChanged()
 	// 整份 state.json；改的多于 5 项写“等 N 项”
 	st := workspace.Default()
 	st.Settings = workspace.Settings{Theme: "light", Accent: "teal", EditorSize: 14, Wrap: "all", Shell: "/bin/sh", TermDock: "right", AutoPush: true}

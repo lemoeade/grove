@@ -783,7 +783,8 @@ func edBindingOf(cmd editor.Command) (editor.Binding, bool) {
 // edMenuKeys 是有几个键的命令在菜单上写哪个：更改所有匹配项 VS Code 写 ⌘F2（⇧⌘L 是“选择所有匹配项”的）。
 var edMenuKeys = map[editor.Command]wui.Key{editor.SelectAllMatches: wui.KeyF2}
 
-// gedFileMenu 是 ged 的文件编辑器的右键菜单，照 VS Code 编辑器的右键菜单排：跳到定义、查找引用；更改所有匹配项、
+// gedFileMenu 是 ged 的文件编辑器的右键菜单，照 VS Code 编辑器的右键菜单排：跳到定义、查找引用（开着语言服务器时还有重命名符号、
+// 代码操作）；更改所有匹配项、
 // 格式化文档；剪切、复制、粘贴；命令面板，到这为止。Grove 自己的（拆分、本地历史、Finder、复制路径）和 VS Code 一样在标签的右键菜单里，
 // 保存、检查、blame 在菜单栏和命令面板里；撤销、重做、全选 VS Code 的右键菜单里也没有（菜单栏“编辑”里有）。
 func gedFileMenu(a *app.App, m menu, d *docs.Doc) {
@@ -814,6 +815,7 @@ func gedFileMenu(a *app.App, m menu, d *docs.Doc) {
 		if key(m.Item(i18n.T("查找引用")), "editor.findReferences").Chosen() {
 			a.FindReferences(d, d.St.Cursor())
 		}
+		lspWriteItems(a, m, d)
 		m.Separator()
 	}
 	if d.Editable() {

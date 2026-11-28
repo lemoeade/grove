@@ -270,7 +270,7 @@ func buildCommands() []*Command {
 		{ID: "view.replace", Title: "搜索并替换", Group: "视图", Mods: shift | cmd, Key: ui.KeyH, Run: (*App).ShowReplace},
 		{ID: "search.replaceAll", Title: "全部替换…", Group: "视图",
 			Enabled: func(a *App) bool { return a.Search.Replacing && a.Search.CanReplace() && len(a.Search.Rows) > 0 }, Run: (*App).ReplaceAll},
-		{ID: "search.undoReplace", Title: "撤销上次替换…", Group: "视图",
+		{ID: "search.undoReplace", Title: "撤销上次替换或重构…", Group: "视图",
 			Enabled: func(a *App) bool { return a.Search.CanUndoReplace() }, Run: (*App).UndoReplace},
 		{ID: "search.openInEditor", Title: "在编辑器里打开搜索结果", Group: "视图",
 			Enabled: func(a *App) bool { return a.Search.CanOpenSearchEditor() }, Run: (*App).OpenSearchEditor},
@@ -475,6 +475,14 @@ func buildCommands() []*Command {
 			Enabled: func(a *App) bool { return a.SignatureWhy(a.CurrentDoc()) == "" },
 			Why:     func(a *App) string { return a.SignatureWhy(a.CurrentDoc()) },
 			Run:     func(a *App) { a.SignatureHelp(a.CurrentDoc()) }},
+		// 语言服务器的写操作（lsprename.go、lspaction.go）：开着、就绪、支持时；不然灰着，后面写原因。改到别的文件先开预览，
+		// 按“应用”才写（lspedit.go）。F2 在文件树里是重命名文件：键盘在文件树时文件树自己先接
+		&Command{ID: "editor.rename", Title: "重命名符号…", Key: ui.KeyF2, Context: Editor,
+			Why: func(a *App) string { return a.RenameSymbolWhy(a.CurrentDoc()) },
+			Run: func(a *App) { a.RenameSymbol(a.CurrentDoc()) }},
+		&Command{ID: "editor.codeAction", Title: "代码操作…", Mods: cmd, Key: ui.KeyPeriod, Context: Editor,
+			Why: func(a *App) string { return a.CodeActionWhy(a.CurrentDoc()) },
+			Run: func(a *App) { a.CodeAction(a.CurrentDoc()) }},
 		// 外部命令（app/format.go）；这种语言没有命令时照样能按，提示里说为什么。键由编辑器自己接（ui.docKeys）：
 		// 登记在窗口上的话编辑器拿不到这个键，macOS 照样把 ⇧⌥F 打出的 Ï 送进编辑器
 		&Command{ID: "editor.format", Title: "格式化文档", Mods: shift | alt, Key: ui.KeyF, Context: Editor, Local: true,

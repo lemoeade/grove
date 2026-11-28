@@ -11,6 +11,7 @@
 // 补全（含 resolve）、签名帮助、文档符号、工作区符号、引用（见 features.go）；记下 didOpen / didChange 的文本和版本
 // （增量改动用到自己那份文本上，范围不合法记进 SyncErrors），每次都对含 "BAD" 的行发诊断（带版本）；
 // definition 在已知文本（打开着的，和 Index 给的）里找 "func <词>"；hover 回 "func <词>" 的代码块。
+// 第 3 期的改名、代码操作、格式化、执行命令见 write.go。
 // 模式（Mode）：ok、slow（initialize 之外的每个请求晚 Delay 才回，包括 shutdown）、crash（收到 initialized 就退出）、
 // garbage（只往 stdout 写垃圾、从不回复）、nofolders（不声明 workspace folder 能力）。
 package lsptest
@@ -87,8 +88,21 @@ type Config struct {
 	// Slow 是按方法的延迟（请求晚这么久才回）；Fail 里的方法回 InternalError。也可以之后用 SetSlow / SetFail 改。
 	Slow map[string]time.Duration
 	Fail map[string]bool
-	// Without 里的能力不声明（initialize 的 capabilities 键，如 "documentSymbolProvider"）：测客户端在服务器不支持时退回。
+	// Without 里的能力不声明（initialize 的 capabilities 键，如 "documentSymbolProvider"；"a.b" 是对象 a 里的键 b，
+	// 如 "renameProvider.prepareProvider"）：测客户端在服务器不支持时退回。
 	Without []string
+
+	// 第 3 期（见 write.go）
+	// RenameShape 是 rename 回复的形状：""（documentChanges，打开着的带版本、Index 过的版本为 null）、"changes"、
+	// "unversioned"（documentChanges，版本都是 null）、"annotated"（AnnotatedTextEdit + changeAnnotations）、
+	// "resource"（再加一个改文件名的操作）、"null"。
+	RenameShape string
+	// PrepareShape 是 prepareRename 回复的形状：""（Range）、"placeholder"（{range, placeholder}）、
+	// "default"（{defaultBehavior: true}）、"null"。
+	PrepareShape string
+	// SpreadCommand 为 true 时执行 CmdApplyEdit 把所有知道的文本（打开着的和 Index 过的）里的那个词都改成大写
+	// （像 rename，打开着的带版本），不只是参数位置上的那一处：测多个文件的 applyEdit 走预览。
+	SpreadCommand bool
 }
 
 // Server 是一个假服务器进程收到的东西。
@@ -121,6 +135,12 @@ type Server struct {
 	syncErrs  []string
 	ranged    int // 收到的带范围的改动
 	full      int // 收到的整份改动（didChange 里 range 为空的）
+
+	// 第 3 期
+	actx     []json.RawMessage // 收到的 codeAction 的 context
+	fmtOpts  []json.RawMessage // 收到的 formatting 的 options
+	executed []string          // 收到的 executeCommand 的命令名
+	applied  []json.RawMessage // 自己发出的 workspace/applyEdit 收到的回复（出错时是 "error: …" 字符串）
 }
 
 // Pid 是假进程号（进程内的假服务器）或真进程号。
@@ -315,7 +335,15 @@ func (s *Server) handle(m *lsp.Incoming) (any, error) {
 			"definitionProvider": true,
 		}
 		phase2Caps(caps)
+		phase3Caps(caps)
 		for _, k := range s.cfg.Without {
+			// "a.b" 去掉 caps["a"] 这个对象里的 b（如 "codeActionProvider.resolveProvider"）
+			if top, sub, ok := strings.Cut(k, "."); ok {
+				if m, ok := caps[top].(map[string]any); ok {
+					delete(m, sub)
+				}
+				continue
+			}
 			delete(caps, k)
 		}
 		if s.enc() == lsp.UTF8 {
@@ -386,6 +414,9 @@ func (s *Server) handle(m *lsp.Incoming) (any, error) {
 	case lsp.MethodCompletion, lsp.MethodCompletionResolve, lsp.MethodSignatureHelp, lsp.MethodDocumentSymbol,
 		lsp.MethodWorkspaceSymbol, lsp.MethodReferences, lsp.MethodDidChangeWatchedFiles:
 		return s.phase2(m)
+	case lsp.MethodRename, lsp.MethodPrepareRename, lsp.MethodCodeAction, lsp.MethodCodeActionResolve,
+		lsp.MethodFormatting, lsp.MethodExecuteCommand:
+		return s.phase3(m)
 	default:
 		if m.IsCall() {
 			return nil, &lsp.Error{Code: lsp.CodeMethodNotFound, Message: m.Method}
@@ -679,15 +710,17 @@ func Env(tb testing.TB, names ...string) func(context.Context) ([]string, error)
 	return func(context.Context) ([]string, error) { return slices.Clone(env), nil }
 }
 
-// Spec 是给假服务器用的 Spec：管 .go 文件（languageId "go"），命令就是 name，Settings 里有一节 "fake"。
+// Spec 是给假服务器用的 Spec：管 .go 文件（languageId "go"），命令就是 name，Settings 里有一节 "fake"，
+// 命令白名单只有 CmdApplyEdit。
 func Spec(name string, folders bool) lsp.Spec {
 	return lsp.Spec{
-		Name:     name,
-		Langs:    []string{"Go"},
-		Cmd:      []string{name},
-		LangIDs:  map[string]string{".go": "go"},
-		Folders:  folders,
-		Settings: map[string]any{"fake": map[string]any{"answer": 42, "nested": "yes"}},
+		Name:         name,
+		Langs:        []string{"Go"},
+		Cmd:          []string{name},
+		LangIDs:      map[string]string{".go": "go"},
+		Folders:      folders,
+		Settings:     map[string]any{"fake": map[string]any{"answer": 42, "nested": "yes"}},
+		EditCommands: []string{CmdApplyEdit},
 	}
 }
 

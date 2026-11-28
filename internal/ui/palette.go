@@ -29,11 +29,20 @@ func palette(a *app.App, c *wui.Context) {
 		back.Justify(wui.Start).Padding(56, 16, 16, 16)
 		frostFill(c, panel.Width(640).Padding(6).Gap(4).Radius(dlgRadius), paletteBg(t)).Border(1, t.Border).
 			Shadow(shadowDialog()) // 和 dialogFrame 一样的圆角、阴影；磨砂的（frost.go）
+		paletteHeading(c, p)
 		wui.Row(c).Padding(2, 8).Gap(8).AlignItems(wui.Center).Children(func() {
-			// 一直是放大镜：命令模式的 ">" 已经在输入框里了，图标再换成 › 就成了 "› >"
-			wui.Icon(c, iconSearch).FontSize(iconTool).TextColor(t.TextMuted)
-			in := wui.TextInputBase(c.Key("in"), &p.Text).Label(i18n.T("快速打开或命令")).
-				Placeholder(i18n.T("按名字找文件；> 命令，>git 运行 git 命令，:行号 跳行")).FontSize(14).Grow(1).MinWidth(0).Height(30).AutoFocus().
+			// 一直是放大镜：命令模式的 ">" 已经在输入框里了，图标再换成 › 就成了 "› >"；改名时是铅笔
+			ic := iconSearch
+			label, hint := i18n.T("快速打开或命令"), i18n.T("按名字找文件；> 命令，>git 运行 git 命令，:行号 跳行")
+			switch p.Mode() { // 语言服务器的写操作借面板问（app/lsprename.go、lspaction.go）
+			case app.PaletteRename:
+				ic, label, hint = iconPencil, i18n.T("新名字"), i18n.T("输入新名字，回车改名")
+			case app.PaletteCodeAction:
+				label, hint = i18n.T("代码操作"), i18n.T("筛选代码操作，回车执行")
+			}
+			wui.Icon(c, ic).FontSize(iconTool).TextColor(t.TextMuted)
+			in := wui.TextInputBase(c.Key("in"), &p.Text).Label(label).
+				Placeholder(hint).FontSize(14).Grow(1).MinWidth(0).Height(30).AutoFocus().
 				OnTextKey(func(k wui.TextKey) bool {
 					switch {
 					case k.Mods == wui.Alt && k.Key == wui.KeyEnter:
@@ -49,11 +58,19 @@ func palette(a *app.App, c *wui.Context) {
 					}
 					return true
 				})
+			if p.TakeSelectAll() { // 改名：旧名字选着，直接打字就换掉
+				in.Focus().SetTextSelection(0, len([]rune(p.Text)))
+			}
 			if in.Submitted() {
 				a.AcceptPalette(p.Sel)
 			}
 		})
-		if p.Note != "" {
+		if note := p.Busy(); note != "" {
+			wui.Row(c).Gap(6).AlignItems(wui.Center).Padding(0, 10, 2, 10).Children(func() {
+				wui.Spinner(c)
+				wui.Text(c, note).FontSize(11).TextColor(t.TextMuted).SingleLine().Ellipsis("…").MinWidth(0).Tooltip(note)
+			})
+		} else if p.Note != "" {
 			wui.Text(c, p.Note).FontSize(11).TextColor(t.TextMuted).Padding(0, 10, 2, 10).SingleLine().Ellipsis("…").Tooltip(p.Note)
 		}
 		if len(p.Items) == 0 {
@@ -65,6 +82,32 @@ func palette(a *app.App, c *wui.Context) {
 	if !p.Open {
 		a.ClosePalette()
 	}
+}
+
+// paletteHeading 是改名、代码操作模式在输入框上面的一行：做什么、对着的符号（等宽）、哪个语言服务器（灰），
+// 如“重命名 helper · gopls”。普通模式没有。
+func paletteHeading(c *wui.Context, p *app.PaletteState) {
+	what, sym, server := p.Heading()
+	if what == "" {
+		return
+	}
+	t := c.Theme()
+	label := what
+	if sym != "" {
+		label += " " + sym
+	}
+	if server != "" {
+		label += " · " + server
+	}
+	wui.Row(c).Padding(4, 10, 0, 10).Gap(5).AlignItems(wui.Baseline).MinWidth(0).Label(label).Children(func() {
+		wui.Text(c, what).FontSize(noteFont).FontWeight(600).TextColor(t.Text).SingleLine().Shrink(0)
+		if sym != "" {
+			wui.Text(c, sym).Font(mono()).FontSize(noteFont).FontWeight(600).TextColor(t.Accent).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
+		}
+		if server != "" {
+			wui.Text(c, "· "+server).FontSize(11.5).TextColor(t.TextMuted).SingleLine().Shrink(0)
+		}
+	})
 }
 
 // paletteList 是面板的列表：文件（名字、灰的仓库和目录，命中的字高亮）、命令（名字、分组、快捷键）、git 命令。
@@ -82,6 +125,18 @@ func paletteList(a *app.App, c *wui.Context, panel wui.Element) {
 			return i18n.Tf("打开 %s", it.Text)
 		case app.ItemCommand:
 			return i18n.Tf("命令 %s", it.Text)
+		case app.ItemCodeAction:
+			if it.Off {
+				return i18n.Tf("%s，不能用：%s", it.Text, it.Detail)
+			}
+			if it.Preferred {
+				return i18n.Tf("代码操作 %s", it.Text) + i18n.Comma() + i18n.T("推荐") + i18n.Comma() + it.Detail
+			}
+			return i18n.Tf("代码操作 %s", it.Text) + i18n.Comma() + it.Detail
+		case app.ItemRename:
+			if it.Off {
+				return i18n.Tf("%s，不能用：%s", it.Text, it.Detail)
+			}
 		case app.ItemProfile:
 			return i18n.Tf("用 %s 新建终端", it.Text)
 		case app.ItemTask:
@@ -159,6 +214,8 @@ func paletteRow(a *app.App, row wui.ListRow, it app.PaletteItem, right float32) 
 			if it.Recent {
 				wui.Text(c, i18n.T("最近打开")).FontSize(10.5).TextColor(muted).SingleLine().Shrink(0)
 			}
+		case app.ItemCodeAction, app.ItemRename:
+			actionRow(a, c, it, sel, text, muted, hl)
 		case app.ItemCommand:
 			hitSpans(c, it.Text, it.Hits, 0, 13, text, hl).MinWidth(0).Shrink(1)
 			wui.Text(c, it.Detail).FontSize(11).TextColor(muted).SingleLine().Shrink(0)
@@ -218,6 +275,60 @@ func paletteRow(a *app.App, row wui.ListRow, it app.PaletteItem, right float32) 
 		}
 	})
 	return el.Clicked()
+}
+
+// actionRow 是代码操作、改名那一项的内容：分组的图标（快速修复 / 重构 / 源代码操作 / 其他；改名是铅笔）、标题、推荐的标“推荐”，
+// 右边是分组名或者改名的“旧 → 新”；不能用的灰着、右边写原因；正在向服务器要改动的那一项右边转圈。
+func actionRow(a *app.App, c *wui.Context, it app.PaletteItem, sel bool, text, muted, hl wui.Color) {
+	t := c.Theme()
+	ic, icFg := iconPencil, muted
+	if it.Kind == app.ItemCodeAction {
+		ic = actionIcon(it.Group)
+		if !it.Off && !sel {
+			icFg = actionColor(t, it.Group)
+		}
+	}
+	if it.Off {
+		icFg = muted.Alpha(0.6)
+	}
+	wui.Icon(c, ic).FontSize(iconRow).TextColor(icFg).Shrink(0)
+	hitSpans(c, it.Text, it.Hits, 0, 13, text, hl).MinWidth(0).Shrink(1)
+	if it.Preferred {
+		pill(c, i18n.T("推荐"), t.Text, sel).Shrink(0) // 强调色可能是灰的（深色里看不清）：用正文色
+	}
+	wui.Spacer(c).Grow(1)
+	if a.Palette.Resolving(it) {
+		wui.Spinner(c)
+		return
+	}
+	detail := wui.Text(c, it.Detail).FontSize(11).TextColor(muted).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1).MaxWidth(320)
+	if it.Off {
+		detail.Tooltip(it.Detail)
+	}
+}
+
+// actionIcon 是代码操作分组的图标：快速修复是锤子、重构是交换、源代码操作是尖括号、其他是闪光。
+func actionIcon(group int) *wui.SVG {
+	switch group {
+	case 0:
+		return iconHammer
+	case 1:
+		return iconReplace
+	case 2:
+		return iconCode
+	}
+	return iconSparkle
+}
+
+// actionColor 是代码操作分组图标的颜色：快速修复黄（和问题的警告一色，修的多是它）、重构强调色、其他灰。
+func actionColor(t *wui.Theme, group int) wui.Color {
+	switch group {
+	case 0:
+		return t.Warning
+	case 1:
+		return t.Accent
+	}
+	return t.TextMuted
 }
 
 // hitSpans 画 s（在原文里从 off 开始），hits 里落在它上面的字加底色。
