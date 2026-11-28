@@ -9,6 +9,7 @@ import (
 	"time"
 
 	wui "github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/markdown/parser"
 )
 
 // show 在一个 w×h 的无头窗口里画 src，返回 Tester。
@@ -286,5 +287,43 @@ func TestTableAutoLayout(t *testing.T) {
 	tt.Frame()
 	if rc := find(t, tt, tok+"z"); rc.X < float32(testW)*0.75 { // Find 给的是滚动视口里看得见的那截
 		t.Fatalf("折不开的第一列被挤窄了（第二列从 %v 起）", rc.X)
+	}
+}
+
+// Block 钩子在块前面放的东西有一帧没一帧（Grove 的跳转记号）：后面的表格照样排，不因为 ID 挪了拿到别人的框、
+// 以为放不下，一帧缩到最窄（高出一大截）。
+func TestBlockHookSteady(t *testing.T) {
+	long := strings.Repeat("这一格写得很长，第二列窄的时候折成好多行；", 3)
+	var b strings.Builder
+	b.WriteString("| 入口 | 内容 |\n|---|---|\n")
+	for i := range 8 {
+		b.WriteString("| [入口](a.md) | " + long + strings.Repeat("。", i) + " |\n")
+	}
+	extra := false
+	var heights []float32
+	o := &Options{Block: func(c *wui.Context, d *parser.Document, i int) bool {
+		if d.Block(i).Kind == parser.Table {
+			probe := wui.Box(c).Absolute().Top(0).Bottom(0).Left(0).Right(0) // 量表格这一块多高；放在前面，自己的 ID 不挪
+			if h := probe.Bounds().H; h > 0 {
+				heights = append(heights, h)
+			}
+			if extra {
+				wui.Box(c).Absolute().Width(1).Height(1)
+			}
+		}
+		return false
+	}}
+	tt := show(t, b.String(), o, testW, 700, false)
+	for k := range 6 {
+		extra = k%2 == 0
+		tt.Frame()
+	}
+	if len(heights) < 4 {
+		t.Fatalf("表格没排几帧：%v", heights)
+	}
+	for _, h := range heights {
+		if abs(h-heights[0]) > 1 {
+			t.Fatalf("钩子多放一个东西时表格重排了：%v", heights)
+		}
 	}
 }

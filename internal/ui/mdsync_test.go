@@ -399,3 +399,128 @@ func TestMarkdownPreviewSameGroup(t *testing.T) {
 		t.Fatalf("预览回到了开头：第 3 段在 %v", r)
 	}
 }
+
+// mdTableDoc 是一篇夹着两张表格的文档：第一列是链接、第二列是一长串中文（最窄的排法很窄、一折就高出一大截），
+// 比视图高。
+func mdTableDoc() string {
+	var b strings.Builder
+	b.WriteString("# 开头\n\n这一段写在表格前面，长一点：一二三四五六七八九十一二三四五六七八九十。\n\n## 导航\n\n| 入口 | 内容与用途 |\n|---|---|\n")
+	for i := range 12 {
+		b.WriteString("| [入口 " + itoa(i) + "](docs/" + itoa(i) + ".md) | 这一格写得很长很长，好让第二列在窄的时候折成好多行：一二三四五六七八九十一二三四五六七八九十一二三四五六七八九十 |\n")
+	}
+	b.WriteString("\n## 按任务阅读\n\n| 要做的事 | 阅读入口 |\n|---|---|\n")
+	for i := range 10 {
+		b.WriteString("| 第 " + itoa(i) + " 件事 | 先看 [流程](a.md#" + itoa(i) + ")，再按 [顺序](b.md) 与 [矩阵](c.md) 确定范围，一二三四五六七八九十 |\n")
+	}
+	b.WriteString("\n## 维护\n\n")
+	for i := range 6 {
+		b.WriteString("第 " + itoa(i+1) + " 段，写长一点：一二三四五六七八九十一二三四五六七八九十一二三四五六七八九十。\n\n")
+	}
+	return b.String()
+}
+
+// 跟着编辑器滚过表格时，每一帧表格都一样高：跳转记号曾经直接放在块里、有一帧没一帧，后面表格的 ID 跟着挪，
+// 那一帧它拿到的上一帧的框是记号的（宽 1），以为放不下、缩到最窄的排法，一下高出一千多，下面的东西一帧一帧地跳。
+func TestMarkdownPreviewTableSteady(t *testing.T) {
+	root, ws := testutil.TempRepo(t)
+	writeDoc(t, root, "guide.md", mdTableDoc())
+	a, tt, wait := newUI(t, ws, "")
+	guide := a.OpenFile(a.Repos[0], "guide.md", true)
+	a.FocusDoc = true
+	wait("打开 guide.md", func() bool { return tt.Focused("编辑 guide.md") })
+	a.Exec("view.markdownSidePreview")
+	var pv *docs.Doc
+	wait("并排预览", func() bool { pv = a.SidePreviewOf(guide); return pv != nil && tt.HasText("内容与用途") })
+	tt.Move(500, 300) // 指针在编辑器上
+	tt.Frame()
+	heights := map[int]float32{} // 每一块（按第一行）排出来多高
+	jump := ""
+	mdPassHook = func(v *mdView) {
+		if v.env.d != pv {
+			return
+		}
+		for _, b := range v.blocks {
+			if b.r.H <= 0 {
+				continue
+			}
+			if h, ok := heights[b.line]; ok && abs64(float64(b.r.H-h)) > 1 && jump == "" {
+				jump = fmt.Sprintf("第 %d 行那块从 %.0f 高变成 %.0f", b.line, h, b.r.H)
+			}
+			heights[b.line] = b.r.H
+		}
+	}
+	defer func() { mdPassHook = nil }()
+	for dir := range 2 {
+		for range 40 {
+			d := float32(20)
+			if dir == 1 {
+				d = -d
+			}
+			tt.Scroll(500, 300, 0, d)
+			tt.Frame()
+		}
+	}
+	if L, _ := guide.TopLine(); L > 1 {
+		t.Fatalf("编辑器没滚回开头：顶上是第 %.1f 行", L)
+	}
+	if len(heights) < 8 {
+		t.Fatalf("没排出几块：%v", heights)
+	}
+	if jump != "" {
+		t.Fatalf("跟着编辑器滚时预览重排了：%s", jump)
+	}
+}
+
+// 预览底下照编辑器留出空白：编辑器滚到文末（最后一行到了顶上），预览也跟到最后一块到了顶上附近，
+// 不是早早到底、编辑器还往下走一大截时停着不动。一屏放得下的文档不加空白。
+func TestMarkdownPreviewTail(t *testing.T) {
+	root, ws := testutil.TempRepo(t)
+	src := mdTableDoc()
+	writeDoc(t, root, "guide.md", src)
+	writeDoc(t, root, "short.md", "# 短\n\n一段。\n")
+	a, tt, wait := newUI(t, ws, "")
+	guide := a.OpenFile(a.Repos[0], "guide.md", true)
+	a.FocusDoc = true
+	wait("打开 guide.md", func() bool { return tt.Focused("编辑 guide.md") })
+	a.Exec("view.markdownSidePreview")
+	var pv *docs.Doc
+	wait("并排预览", func() bool { pv = a.SidePreviewOf(guide); return pv != nil && tt.HasText("内容与用途") })
+	v := mdViewOf(pv)
+	tt.Move(500, 300)
+	for range 120 {
+		tt.Scroll(500, 300, 0, 40)
+		tt.Frame()
+	}
+	last := strings.Count(src, "\n") - 1 // 最后一行（从 0 起；文末的换行后面那一行是空的）
+	if L, _ := guide.TopLine(); L < float64(last-1) {
+		t.Fatalf("编辑器没滚到文末：顶上是第 %.1f 行，最后一行是 %d", L, last)
+	}
+	tt.Frame()
+	if v.viewH <= 0 || v.bottom <= mdBottom {
+		t.Fatalf("预览底下没留空白：视图高 %.0f，空白 %.0f", v.viewH, v.bottom)
+	}
+	end := float32(0) // 最后一块的底（窗口坐标）
+	for _, b := range v.blocks {
+		if b.r.H > 0 {
+			end = max(end, b.r.Y+b.r.H)
+		}
+	}
+	if end <= 0 || end > 300 { // 视图从窗口上边几十像素起，880 高
+		t.Fatalf("编辑器到了文末，预览的最后一块没到上面：底在 %.0f", end)
+	}
+
+	// 一屏放得下的：底下只留原来那一点，不能滚
+	a2, tt2, wait2 := newUI(t, ws, "")
+	short := a2.OpenFile(a2.Repos[0], "short.md", true)
+	a2.FocusDoc = true
+	wait2("打开 short.md", func() bool { return tt2.Focused("编辑 short.md") })
+	a2.Exec("view.markdownSidePreview")
+	var spv *docs.Doc
+	wait2("short.md 的并排预览", func() bool { spv = a2.SidePreviewOf(short); return spv != nil && mdViewOf(spv).viewH > 0 })
+	for range 3 {
+		tt2.Frame()
+	}
+	if sv := mdViewOf(spv); sv.bottom != mdBottom {
+		t.Fatalf("一屏放得下的文档底下也留了 %.0f 的空白（内容 %.0f，视图 %.0f）", sv.bottom, sv.bodyH, sv.viewH)
+	}
+}

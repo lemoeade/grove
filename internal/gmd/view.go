@@ -256,10 +256,17 @@ func (st *viewState) block(c *wui.Context, i int, tight bool, base spanStyle) wu
 		if done {
 			return box
 		}
-		return box.Children(func() { st.defaultBlock(c, i, tight, base) })
+		// 块本身带 key：钩子在前面放的东西有时有有时没有（跳转记号），不带 key 的话它的 ID 跟着挪，
+		// 上一帧的框（表格看它定横不横着滚）、状态都对不上，那一帧排错（表格一帧缩到最窄、高出一大截）
+		return box.Children(func() {
+			c.Key(blockBodyKey{})
+			st.defaultBlock(c, i, tight, base)
+		})
 	}
 	return st.defaultBlock(c, i, tight, base)
 }
+
+type blockBodyKey struct{}
 
 func (st *viewState) defaultBlock(c *wui.Context, i int, tight bool, base spanStyle) wui.Element {
 	d := st.doc

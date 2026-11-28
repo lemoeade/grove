@@ -151,6 +151,16 @@ Clicking a `#heading` link sets `d.Anchor`; clicking an item in the sidebar outl
 
 - `markdownPreview` only honors values present at the start of the frame (one set by clicking a link during this frame takes effect next frame).
 - When the `Block` hook reaches that heading / the top-level block covering that line, it places an invisible marker taller than the view (`mdMarker`) and calls `ScrollIntoView`, which scrolls that block to the top.
+  In a top-level block the marker (and the source cursor's bar) goes inside the block's probe, so the hook adds the same
+  elements every frame; gmd also keys each block's own content (`blockBodyKey`). Otherwise the marker, present one frame
+  and gone the next, shifts the identity of the block after it: that frame the block reads someone else's frame from
+  the previous frame, and a table taking the 1-pixel marker's width as its column width lays out at min-content, over
+  a thousand pixels too tall, so the preview jumps on every step while following the editor.
+- Space below the content (`mdView.tail`): like the editor's `scrollBeyondLastLine` (ged's `Diff.tail`), a document
+  taller than the view gets roughly a view's height of space below its last block (the view's height minus 2 em), so the
+  last block can scroll up to the top; at the end of the file the editor and the preview stop on the last line
+  together instead of the preview reaching its bottom while the editor still has a screen to go. A document that fits
+  gets the usual 48 px and doesn't scroll. Chunked previews are always large and always get it.
 - If nothing is found, it shows a notice (`#heading`) or gives up silently (line numbers).
 
 ### Large files

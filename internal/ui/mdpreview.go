@@ -63,6 +63,9 @@ type mdView struct {
 	dblY     float32     // 双击的地方（窗口坐标的 Y），下一帧回到源码那一行
 	dblOK    bool        //
 	cssPrep  *mdprep.Doc // css 是从哪一份整理结果收的
+	viewH    float32     // 上一帧预览的视图多高
+	bodyH    float32     // 上一帧内容多高（不分段的；不算底下的空白）
+	bottom   float32     // 这一帧内容底下留的空白（tail）
 	css      string      // 全文的 <style>
 }
 
@@ -231,7 +234,7 @@ func markdownPreview(a *app.App, c *wui.Context, d *docs.Doc) {
 				top = mdEm(th, th.BlockSpacing)
 			}
 			if i == len(v.chunks)-1 {
-				bottom = 48
+				bottom = v.tail(th, true)
 			}
 			wui.Column(c.Key(previewGen{d, gen})).FillWidth().Padding(top, 32, bottom).Children(func() {
 				e.base, e.cur, e.end = ch.start, ch.src, ch.end
@@ -242,13 +245,20 @@ func markdownPreview(a *app.App, c *wui.Context, d *docs.Doc) {
 			})
 		})
 		list.Grow(1).MinHeight(0).Selectable().Label(label)
+		v.viewH = list.Bounds().H
 		v.track(list)
 		v.sync(a, c, d, list)
 	} else {
 		sc := wui.Scroll(c.Key(previewKey{d})).Grow(1).MinHeight(0).Label(label)
+		v.viewH = sc.Bounds().H
 		v.track(sc)
 		sc.Children(func() {
-			wui.Column(c.Key(previewGen{d, gen})).FillWidth().Padding(20, 32, 48).Children(func() {
+			col := wui.Column(c.Key(previewGen{d, gen})).FillWidth()
+			if h := col.Bounds().H; h > 0 {
+				v.bodyH = h - v.bottom // 上一帧的内容多高（不算底下的空白）
+			}
+			v.bottom = v.tail(e.th, false)
+			col.Padding(20, 32, v.bottom).Children(func() {
 				e.base, e.cur, e.end = 0, v.prep.Src, -1
 				mdShow(c, v.prep.Src, o)
 			})
@@ -270,6 +280,18 @@ func markdownPreview(a *app.App, c *wui.Context, d *docs.Doc) {
 }
 
 type previewKey struct{ d *docs.Doc }
+
+const mdBottom = 48 // 一屏放得下时内容底下留的空白
+
+// tail 是内容底下留多少空白：照编辑器的 scrollBeyondLastLine（ged 的 Diff.tail），比视图高的文档能把最后一块滚到顶上，
+// 只露出它最后一点——跟着编辑器滚到文末时两边都停在最后一行，不是预览先到底、编辑器还往下走一大截。
+// 一屏放得下的不加（加了反而能滚）。分段的总是大文件，不看高度。
+func (v *mdView) tail(th *markdown.Theme, chunked bool) float32 {
+	if v.viewH <= 0 || !chunked && v.bodyH <= v.viewH {
+		return mdBottom
+	}
+	return max(mdBottom, v.viewH-mdEm(th, 2))
+}
 
 // previewGen 是预览里那一栏的 key：渲染器有了新的行内公式（gen 变了）就换一个，段落重排（markdown 的段落缓存只认块变没变）。
 type previewGen struct {
@@ -432,15 +454,17 @@ func (e *mdEnv) block(c *wui.Context, doc *parser.Document, i int) bool {
 	d := e.d
 	// 分段的预览：seekChunk 这一帧才 ScrollTo 的话等下一帧（列表还没滚过去，这一帧放的记号白放）
 	ready := e.v == nil || e.v.chunks == nil || e.v.seek >= 2
-	if ready && e.anchor != "" && d.Anchor == e.anchor && b.Kind == parser.Heading && markdown.Slug(parser.PlainText(doc.Inlines(i))) == e.anchor {
-		mdMarker(c, 0)
+	hit := ready && e.anchor != "" && d.Anchor == e.anchor && b.Kind == parser.Heading && markdown.Slug(parser.PlainText(doc.Inlines(i))) == e.anchor
+	if hit {
 		d.Anchor = ""
 		if e.v != nil {
 			e.v.seek = 0
 		}
 	}
 	if e.v != nil && b.Parent == 0 && doc.Source() == e.cur {
-		e.topBlock(c, doc, i, ready)
+		e.topBlock(c, doc, i, ready, hit) // 顶层块的记号放进探针里
+	} else if hit {
+		mdMarker(c, 0)
 	}
 	switch b.Kind {
 	case parser.Paragraph:

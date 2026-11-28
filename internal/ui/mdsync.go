@@ -117,10 +117,12 @@ func (v *mdView) unrow(r float64) float64 {
 	return v.src.LineAtRow(r)
 }
 
-// topBlock 处理顶层文档里的一个顶层块：放探针记下它的行和框，要跳到它里面的话放跳转记号，
+// topBlock 处理顶层文档里的一个顶层块：放探针记下它的行和框，要跳到它里面的话放跳转记号（hit 是点了链接跳到这个标题），
 // 并排预览里源文件光标在它里面时画竖条，标题再放 🔗。
-func (e *mdEnv) topBlock(c *wui.Context, doc *parser.Document, i int, ready bool) {
-	v, d := e.v, e.d
+// 跳转记号、竖条有时有有时没有，都放在探针里面：块里每一帧都是一个探针，后面块本身的 ID 不跟着挪
+// （挪了的话那一帧它拿到的上一帧的框是别人的，表格看错宽度、一帧缩到最窄，跟着编辑器滚时预览一帧一帧地跳）。
+func (e *mdEnv) topBlock(c *wui.Context, doc *parser.Document, i int, ready, hit bool) {
+	v := e.v
 	b := doc.Block(i)
 	start := v.lineOf(e.base + b.Start)
 	next := len(v.lines)
@@ -134,7 +136,18 @@ func (e *mdEnv) topBlock(c *wui.Context, doc *parser.Document, i int, ready bool
 	probe := wui.Box(c).Absolute().Top(0).Bottom(0).Left(0).Right(0).IgnoreInput(true).AccessHidden(true)
 	r := probe.Bounds()
 	v.blocks = append(v.blocks, mdBlock{line: start, next: next, r: r})
+	probe.Children(func() { e.blockMarks(c, start, next, i, r, ready, hit) })
+	if b.Kind == parser.Heading {
+		e.headingLink(c, doc, i, r)
+	}
+}
 
+// blockMarks 在顶层块的探针里放跳转记号、源文件光标的竖条（探针铺满这一块，位置照块算）。
+func (e *mdEnv) blockMarks(c *wui.Context, start, next, i int, r wui.Rect, ready, hit bool) {
+	v, d := e.v, e.d
+	if hit {
+		mdMarker(c, 0)
+	}
 	if ready && e.line > 0 && d.AnchorLine == e.line {
 		L := float64(e.line - 1)
 		if v.fracLine == e.line {
@@ -162,9 +175,6 @@ func (e *mdEnv) topBlock(c *wui.Context, doc *parser.Document, i int, ready bool
 		if p, ok := d.MDSource.Cursor(); ok && start <= p.Line && p.Line < next {
 			wui.Box(c).Absolute().Top(0).Bottom(0).Left(-mdCaretGap).Width(mdCaretBar).Background(t.Text.Alpha(0.22)).IgnoreInput(true).AccessHidden(true)
 		}
-	}
-	if b.Kind == parser.Heading {
-		e.headingLink(c, doc, i, r)
 	}
 }
 

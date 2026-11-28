@@ -147,6 +147,11 @@ Add new problems to the matching section. If a similar entry already exists, upd
   `wui.Column(c.Key(p))` and use `c.Key(i)` inside. Every table drawn by index follows this.
 - Elements without a key are identified by their order within the parent. When a sibling drawn only on hover (the Git sidebar section header's "Stage All") is inserted before a button, moving the pointer over it changes the following button's identity,
   so press and release land on different elements and `Clicked()` never fires. That is why the section header's Pull / Push buttons carry `c.Key("pull")` / `c.Key("push")`.
+  A keyed element still takes a slot in that order (`p.nchild` counts it), so keying the sometimes-there sibling doesn't help; key what comes after it, or put the
+  sometimes-there element inside one that is always there.
+  The same shift breaks anything that reads `Bounds()` (the previous frame's frame) to decide this frame's layout: the Markdown preview's jump marker, placed in a block
+  one frame and not the next, made the table after it read the marker's 1-pixel width, decide it didn't fit and lay out at min-content for a frame
+  (gmd keys each block's content, `blockBodyKey`; Grove puts the marker inside the block's probe).
 - A grayed-out button inside a clickable parent (a Git sidebar section header collapses / expands on click): if it doesn't call `Clicked()`, the click falls through to the parent. Call `Clicked()` even when grayed out to catch it, just don't run the callback (`syncButton`).
 - A list's `Label` is used both for keyboard type-to-find and as the name the screen reader reads. Type-to-find strips the leading dot (`Row.FindLabel`), so VoiceOver doesn't read the dot either; making the two differ has to wait until mygo separates them.
   mygo's type-to-find only recognizes A–Z, 0–9 and space, so Chinese names can't be matched; don't work around it in the app.

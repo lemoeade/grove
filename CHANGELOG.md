@@ -4,6 +4,12 @@ What changed in each version, newest first.
 
 ## Unreleased
 
+- Markdown side-by-side preview: scrolling the editor no longer makes the preview jump. On the frame the preview
+  scrolled, the marker it scrolls by shifted the identity of the block after it, so a table read the wrong width,
+  laid out at its narrowest (far taller) for one frame and pushed everything below it down.
+- The Markdown preview leaves space below its last block like the editor does (a screen of blank space in a document
+  taller than the view), so the last block can scroll to the top and, scrolling the editor to the end of the file, the
+  side-by-side preview follows all the way instead of stopping a screen early.
 - Settings → Language Servers: a server that is switched on but hasn't started says "Waiting for a file" instead of
   "Not started", and its status line names the files that start it ("it starts when a tab shows a Python file"), so it
   no longer reads like a failure.
