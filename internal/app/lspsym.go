@@ -323,6 +323,9 @@ func (a *App) lspWsymServers() []*lsp.Server {
 	}
 	a.lspCheckSettings()
 	for _, sp := range a.lsps.specs {
+		if sp.Extra {
+			continue // 附加的服务器（ruff）只管诊断、代码操作、格式化
+		}
 		for _, r := range a.Repos {
 			add(a.lsp().Server(sp, r.Root))
 		}

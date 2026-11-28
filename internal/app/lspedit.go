@@ -80,8 +80,9 @@ type refactorPlan struct {
 // lspEdit 是这个窗口的写操作状态（lspState.edit）。
 type lspEdit struct {
 	plan    *refactorPlan
-	cmdWait int // 在等的 ExecuteCommand 个数：只有这时才接服务器发来的 applyEdit
-	seq     int // 改名、代码操作的请求号：只认最后一次
+	cmdWait int            // 在等的 ExecuteCommand 个数
+	cmdBy   map[string]int // 按服务器名分的：只有在等哪个服务器的命令时才接它发来的 applyEdit（一个文件可以有几个服务器）
+	seq     int            // 改名、代码操作的请求号：只认最后一次
 }
 
 // editOpts 是 applyWorkspaceEdit 的说明：标题（提示、预览标签、输出栏），服务器发来的请求，应用之后接着做的。
@@ -763,9 +764,10 @@ func (a *App) recheck(p *refactorPlan) error {
 // ---- 服务器发来的 applyEdit ----
 
 // lspApplyEdit 是服务器在执行命令之后发来的 workspace/applyEdit（主线程，lsp 已经核过令牌）：
-// 这个窗口在等自己发的命令时才接，走同一个口（applyWorkspaceEdit），结果回给服务器；别的时候一律拒绝。
+// 这个窗口在等自己发给这个服务器的命令时才接，走同一个口（applyWorkspaceEdit），结果回给服务器；别的时候
+// （包括在等的是另一个服务器的命令）一律拒绝。
 func (a *App) lspApplyEdit(req *lsp.ApplyEditRequest) {
-	if a.lsps.edit.cmdWait == 0 {
+	if a.lsps.edit.cmdBy[req.Server] == 0 {
 		req.Reply(false, "Grove 不接受语言服务器主动改文件")
 		return
 	}

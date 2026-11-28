@@ -86,9 +86,11 @@ about 79 MiB of memory when idle.
 - **Search and navigation**: search and replace across repos. ⌘P finds files, ⇧⌘P opens the Command Palette and ⌘T
   jumps to a symbol; ⇧⌘[ / ⇧⌘] switch to the previous / next tab, and ⌃Tab goes back to the last used tab.
 - **Language servers** (optional, off by default): turn on `gopls` (Go), `typescript-language-server` (TypeScript /
-  JavaScript), `clangd` (C, C++, Objective-C), `rust-analyzer` (Rust) or `pyright` (Python) under Settings → Language
-  Servers, or add a custom server for other file extensions with Add Language Server…; each row expands to show its
-  command, state and processes. Go to Definition, hover, completions, Find References (⇧F12)
+  JavaScript), `clangd` (C, C++, Objective-C), `rust-analyzer` (Rust), `ty` (Python) or `ruff` (Python linting) under
+  Settings → Language Servers, or add a custom server for other file extensions with Add Language Server…; each row
+  expands to show its command, state and processes. `ruff` runs alongside `ty` (or a custom server for `.py`) on the
+  same Python files: both get the file, the Problems panel lists both servers' diagnostics labeled by server, Code
+  Actions (⌘.) merges their fixes, and the status bar shows "ty, ruff". Go to Definition, hover, completions, Find References (⇧F12)
   and the outline then ask the server first (falling back to the name-based lookup when it's missing, starting or
   slow), and its diagnostics show in the Problems panel. Completions put the server's items first, with their kind,
   type and documentation; accepting one can add the import too, in one undo step. Typing `(` or `,` in a call, or ⇧⌘Space,
@@ -155,11 +157,20 @@ Settings and sessions are saved in `~/Library/Application Support/Grove/`, logs 
 
 ## Known limitations
 
-- Language servers are off by default and Grove never installs them. Only `gopls` and `clangd` were checked against the
-  real servers; `typescript-language-server`, `rust-analyzer` and `pyright` weren't. A server runs with the repository's
-  files and config: `rust-analyzer` (through cargo) and `pyright` may run programs the repository names, and a custom
-  server runs its command as written, so turn them on only for repositories you trust. clangd has no background index, so
-  its Find References and rename only see open files. Custom servers come only from your own settings, never from a
+- Language servers are off by default and Grove never installs them. The built-ins were checked against the real
+  servers (gopls 0.21.1, Apple clangd 21, typescript-language-server 6.1.0 with TypeScript 6.0.3, rust-analyzer 1.90.0,
+  ty 0.0.112, ruff 0.17.6). A server runs with the repository's files and config: `typescript-language-server` runs the
+  TypeScript in the first repository's `node_modules` (code from the repository), `rust-analyzer` runs cargo, and a
+  repository's `rust-toolchain.toml` can make rustup run a program it chooses; a custom server runs its command as
+  written. Turn them on only for repositories you trust. `typescript-language-server` needs TypeScript 6 or earlier (TypeScript 7 has no
+  `tsserver.js`), and its workspace symbols only search the project of the most recently opened file. `ty` doesn't
+  format: Python formatting uses the ruff command line (Settings → Formatting), or `ruff server` when it is on and the
+  setting says `lsp`. `ruff` is an additional server: it only adds diagnostics, Code Actions and formatting, while hover,
+  Go to Definition, completions, rename and the rest still come from `ty` (ruff's own hover on `noqa` codes isn't
+  shown); while it serves a file, the built-in `ruff check` linter doesn't run for that file (a linter command you set
+  yourself still does), and while `ty` is on it leaves syntax errors to `ty`. Only built-ins can be additional servers. clangd has no background
+  index, so its Find References and rename only see open files; rust-analyzer's rename can miss uses inside macro calls
+  such as `println!`, which the refactor preview shows. Custom servers come only from your own settings, never from a
   workspace file or a repository. Without a server, lookups work by name (outline, symbol index and text search),
   without understanding types or scopes, so identically named symbols get mixed together. Rename Symbol, Code Actions
   and `lsp` formatting need a server. Edits that create, rename or delete files are refused, server commands run only

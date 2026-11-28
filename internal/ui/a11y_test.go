@@ -263,7 +263,7 @@ func TestAccessLabels(t *testing.T) {
 	clean.Write("a.txt", "一\n")
 	clean.Commit("初始提交")
 
-	sp := uiFakeLSP(t, lsptest.Config{Completions: lspViewCompls, Overloads: true}, lsp.Gopls) // 语言服务器那几样（状态栏、菜单、补全、签名帮助、设置页）用假的 gopls
+	sp := uiFakeLSP(t, lsptest.Config{Completions: lspViewCompls, Overloads: true}, lsp.Gopls, lsp.TyServer, lsp.Ruff) // 语言服务器那几样（状态栏、菜单、补全、签名帮助、设置页）用假的 gopls；Python 文件用假的 ty + ruff
 	a, tt, wait := termUI(t, testutil.Workspace(t, work.Root, clean.Root), termState(t, true))
 	showGroups(a) // 贮藏组要画出来才查得到
 	wait("两个仓库的状态", loaded(a))
@@ -477,6 +477,25 @@ func TestAccessLabels(t *testing.T) {
 	})
 	accessCheck(t, tt, "代码操作列表")
 	a.ClosePalette()
+	tt.Frame()
+
+	// 一个文件交给两个语言服务器（ty + ruff）：状态栏那一项写两个名字，点开的菜单重启、停止两个一起
+	if err := os.WriteFile(filepath.Join(work.Root, "src", "c.py"), []byte("x = 1  # BAD\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	lspOn(t, a, lsp.Gopls, lsp.TyServer, lsp.Ruff)
+	pd := a.OpenFile(r, "src/c.py", true)
+	wait("读好 c.py", func() bool { return pd.Buf != nil && !pd.Loading })
+	both := lspStatusesLabel([]app.LSPServerInfo{{Name: lsp.TyServer, State: lsp.Ready}, {Name: lsp.Ruff, State: lsp.Ready}})
+	wait("两个语言服务器就绪", func() bool { tt.Frame(); return shown(tt, both) })
+	accessCheck(t, tt, "状态栏的两个语言服务器")
+	mustClick(t, tt, both)
+	if !a.Menu.IsOpen() || !slices.Contains(shownMenu(t, tt), i18n.Tf("停止 %s", "ty, ruff")) {
+		t.Fatal("两个语言服务器那一项的菜单")
+	}
+	accessCheck(t, tt, "两个语言服务器的菜单")
+	a.Menu.Close()
+	a.OpenFile(r, "src/a.go", true)
 	tt.Frame()
 
 	// 普通文件夹：标题栏的"无 Git"和灰掉的按钮、Git 栏的仓库头、历史的提示

@@ -150,7 +150,11 @@ func (p *PaletteState) Resolving(it PaletteItem) bool {
 // Busy 是代码操作模式里在等服务器时输入框下面的那句（不等时为空）。
 func (p *PaletteState) Busy() string {
 	if ask := p.actions; ask != nil && ask.busy && ask.at < len(ask.list) {
-		return i18n.Tf("正在向 %s 要“%s”的改动…", ask.name, ask.list[ask.at].a.Title)
+		name := ask.name
+		if s := ask.list[ask.at].srv; s != nil {
+			name = s.Name()
+		}
+		return i18n.Tf("正在向 %s 要“%s”的改动…", name, ask.list[ask.at].a.Title)
 	}
 	return ""
 }

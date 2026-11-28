@@ -19,6 +19,10 @@ import (
 // 在命令面板的代码操作模式里列出来——推荐的在前，再按快速修复 / 重构 / 源代码操作分组；不能用的灰着、后面写原因；
 // 只有命令、命令又不在白名单（Spec.EditCommands）里的不列。选中后要 resolve 的先 resolve，编辑走 applyWorkspaceEdit；
 // 白名单里的命令走 ExecuteCommand，服务器发回来的 applyEdit 也走同一个口（lspApplyEdit），回给服务器的是真的结果。
+//
+// 一个文件交给了几个服务器（主服务器加附加的，比如 ty + ruff）时同时问它们，每个有自己的时限；列表是主服务器的在前，
+// 每项记着来自哪个服务器，resolve、执行命令、接 applyEdit 都找它。第一个带回操作的回来后，别的最多再等
+// lspActionGrace：慢的、出错的不挡、不丢别人的。
 
 // actionAsk 是命令面板代码操作模式在列的那次。
 type actionAsk struct {
@@ -26,24 +30,63 @@ type actionAsk struct {
 	buf  *editor.Buffer
 	gen  int
 	ver  uint64
-	srv  *lsp.Server
-	name string // 服务器名（面板标题写它）
+	name string // 问了的服务器名（面板标题写它；几个时用 ", " 连起来）
+	many bool   // 列表里有不止一个服务器的操作：每项后面写服务器名
 	list []lspAction
 	busy bool // 正在 resolve 第 at 项：面板开着、那一行转圈，回车先不接
 	at   int
 }
 
-// lspAction 是列表里的一项：group 是分组（0 快速修复、1 重构、2 源代码操作、3 其他），off 不为空是不能用的原因。
+// lspAction 是列表里的一项：group 是分组（0 快速修复、1 重构、2 源代码操作、3 其他），off 不为空是不能用的原因；
+// srv 是它来自的服务器（resolve、执行命令都找它）。
 type lspAction struct {
 	a     lsp.CodeAction
 	group int
 	off   string
+	srv   *lsp.Server
 }
 
-// CodeActionWhy 是 d 现在不能要代码操作的原因（空 = 能）。
+// lspActionGrace 是第一个服务器带回代码操作之后，别的服务器最多再等多久（测试改短）。
+var lspActionGrace = 1500 * time.Millisecond
+
+// lspActionServers 是 d 现在能问代码操作的服务器：登记了的、就绪的、支持的，主服务器在前。
+func (a *App) lspActionServers(d *docs.Doc) []*lsp.Server {
+	reg := a.lsps.docs[d.Buf]
+	if reg == nil {
+		return nil
+	}
+	var out []*lsp.Server
+	for _, s := range reg.servers() {
+		if s.State() == lsp.Ready && s.Features().CodeActions {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// CodeActionWhy 是 d 现在不能要代码操作的原因（空 = 能）：主服务器、附加的服务器有一个能问就能。
 func (a *App) CodeActionWhy(d *docs.Doc) string {
-	return a.lspWriteWhy(d, func(f lsp.Features) bool { return f.CodeActions },
+	why := a.lspWriteWhy(d, func(f lsp.Features) bool { return f.CodeActions },
 		func(name string) string { return i18n.Tf("%s 不支持代码操作", name) })
+	if why == "" || d == nil || d.Buf == nil || !d.Editable() || len(a.lspExtrasOf(d)) == 0 {
+		return why
+	}
+	a.SyncLSP(d)
+	if len(a.lspActionServers(d)) > 0 {
+		return ""
+	}
+	if _, ok := a.lspSpecOf(d); ok {
+		return why // 主服务器的原因（还没就绪、不支持……）
+	}
+	reg := a.lsps.docs[d.Buf]
+	if reg == nil || len(reg.extras) == 0 {
+		return why
+	}
+	e := reg.extras[0]
+	if e.srv.State() != lsp.Ready {
+		return i18n.Tf("%s 还没就绪", e.spec.Name)
+	}
+	return i18n.Tf("%s 不支持代码操作", e.spec.Name)
 }
 
 // CodeAction 是 ⌘.：问光标处（有选区时问选区）的代码操作，有就开命令面板列出来，没有提示一声。
@@ -52,22 +95,52 @@ func (a *App) CodeAction(d *docs.Doc) {
 		a.Toast = why
 		return
 	}
-	reg := a.lspReady(d)
-	if reg == nil {
+	srvs := a.lspActionServers(d)
+	reg := a.lsps.docs[d.Buf]
+	if len(srvs) == 0 || reg == nil {
 		return
 	}
 	doc := a.lspDoc(d, reg)
 	sel := d.St.Selection()
 	from, to := min(sel.Anchor, sel.Head), max(sel.Anchor, sel.Head)
-	srv, name, up, gen := reg.srv, reg.name, a.Update, a.lsps.gen
+	names := make([]string, len(srvs))
+	for i, s := range srvs {
+		names[i] = s.Name()
+	}
+	up, gen := a.Update, a.lsps.gen
 	buf, dgen := d.Buf, d.Gen
 	a.lsps.edit.seq++
 	seq := a.lsps.edit.seq
-	timeout := LSPEditTimeout
+	timeout, grace := LSPEditTimeout, lspActionGrace // 包级开关在主线程上读好
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), timeout)
-		res, err := srv.CodeActions(ctx, doc, from, to, lsp.CodeActionOptions{})
-		cancel()
+		type answer struct {
+			i   int
+			res lsp.CodeActions
+			err error
+		}
+		ch := make(chan answer, len(srvs))
+		for i, s := range srvs {
+			go func() {
+				ctx, cancel := context.WithTimeout(context.Background(), timeout)
+				res, err := s.CodeActions(ctx, doc, from, to, lsp.CodeActionOptions{})
+				cancel()
+				ch <- answer{i, res, err}
+			}()
+		}
+		got := make([]*answer, len(srvs))
+		var late <-chan time.Time
+	wait:
+		for range srvs {
+			select {
+			case an := <-ch:
+				got[an.i] = &an
+				if late == nil && an.err == nil && len(an.res.Actions) > 0 {
+					late = time.After(grace)
+				}
+			case <-late:
+				break wait // 别的还没回：不等了
+			}
+		}
 		up(func() {
 			if a.lsps.gen != gen || a.lsps.edit.seq != seq {
 				return
@@ -75,17 +148,35 @@ func (a *App) CodeAction(d *docs.Doc) {
 			if d.Gen != dgen || d.Buf != buf || buf.Version() != doc.Version {
 				return // 等的时候改了、换了：这次作废
 			}
-			if err != nil {
-				a.Toast = i18n.Tf("代码操作失败：%v", lspErrText(err))
-				return
+			var list []lspAction
+			var errs []string
+			from := 0
+			for i, an := range got {
+				switch {
+				case an == nil:
+				case an.err != nil:
+					errs = append(errs, names[i]+i18n.Colon()+lspErrText(an.err))
+				default:
+					part := lspActionList(an.res.Actions)
+					for j := range part {
+						part[j].srv = srvs[i]
+					}
+					if len(part) > 0 {
+						from++
+					}
+					list = append(list, part...)
+				}
 			}
-			list := lspActionList(res.Actions)
 			if len(list) == 0 {
-				a.Toast = i18n.T("这里没有代码操作")
+				if len(errs) > 0 {
+					a.Toast = i18n.Tf("代码操作失败：%v", strings.Join(errs, i18n.Comma()))
+				} else {
+					a.Toast = i18n.T("这里没有代码操作")
+				}
 				return
 			}
 			a.OpenPalette("")
-			a.Palette.actions = &actionAsk{d: d, buf: buf, gen: dgen, ver: doc.Version, srv: srv, name: name, list: list}
+			a.Palette.actions = &actionAsk{d: d, buf: buf, gen: dgen, ver: doc.Version, name: strings.Join(names, ", "), many: from > 1, list: list}
 		})
 	}()
 }
@@ -154,6 +245,9 @@ func (a *App) actionItems(ask *actionAsk, text string) ([]PaletteItem, string) {
 		if it.off != "" {
 			pi.Detail = it.off
 		}
+		if ask.many && it.srv != nil {
+			pi.Detail += " · " + it.srv.Name()
+		}
 		if !pat.Empty() {
 			_, hits, ok := pat.Match(it.a.Title, 0)
 			if !ok {
@@ -188,11 +282,11 @@ func (a *App) acceptAction(ask *actionAsk, i int) {
 	}
 	if !it.a.NeedsResolve {
 		a.ClosePalette()
-		a.runAction(ask.srv, it.a)
+		a.runAction(it.srv, it.a)
 		return
 	}
 	ask.busy, ask.at = true, i
-	srv, up, gen := ask.srv, a.Update, a.lsps.gen
+	srv, up, gen := it.srv, a.Update, a.lsps.gen
 	a.lsps.edit.seq++
 	seq := a.lsps.edit.seq
 	ca := it.a
@@ -247,9 +341,15 @@ func (a *App) runAction(srv *lsp.Server, ca lsp.CodeAction) {
 // lspExecuteTimeout 是 ExecuteCommand 等回复的时限：服务器在回复之前发 applyEdit，要等用户看完预览。
 var lspExecuteTimeout = lsp.ApplyEditTimeout + 10*time.Second
 
-// lspExecute 让服务器执行白名单里的命令：等它回复的这段时间（cmdWait）才接服务器发来的 applyEdit。
+// lspExecute 让服务器执行白名单里的命令：等它回复的这段时间（cmdWait、cmdBy）才接这个服务器发来的 applyEdit。
 func (a *App) lspExecute(srv *lsp.Server, ca lsp.CodeAction) {
-	a.lsps.edit.cmdWait++
+	e := &a.lsps.edit
+	name := srv.Name()
+	e.cmdWait++
+	if e.cmdBy == nil {
+		e.cmdBy = map[string]int{}
+	}
+	e.cmdBy[name]++
 	up, gen := a.Update, a.lsps.gen
 	timeout := lspExecuteTimeout
 	go func() {
@@ -260,7 +360,12 @@ func (a *App) lspExecute(srv *lsp.Server, ca lsp.CodeAction) {
 			if a.lsps.gen != gen {
 				return
 			}
-			a.lsps.edit.cmdWait = max(0, a.lsps.edit.cmdWait-1)
+			e.cmdWait = max(0, e.cmdWait-1)
+			if e.cmdBy[name] > 1 {
+				e.cmdBy[name]--
+			} else {
+				delete(e.cmdBy, name)
+			}
 			if err != nil {
 				a.Toast = i18n.Tf("“%s”执行失败：%v", ca.Title, lspErrText(err))
 			}

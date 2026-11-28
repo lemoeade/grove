@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"strings"
 
 	"github.com/egoist/mygo/ui/editor"
 
@@ -14,27 +15,46 @@ import (
 // lspFormat 是格式化设置里填了 "lsp" 的语言（FormatLSP）：按文件的缩进设置问语言服务器 textDocument/formatting，
 // 回来时缓冲区还是那个、那一版才一步套上（和外部命令一样走 formatDoc 的 then：格式化文档、保存时格式化都一样）。
 // 没有开着的服务器、没就绪、不支持、出错、超时都是 formatFailed，说原因，不退回外部命令。
+// 一个文件交给了几个服务器（ty + ruff）时用第一个支持格式化的（主服务器在前）；都不支持才说不支持。
 func (a *App) lspFormat(d *docs.Doc, lang string, then func(res formatOutcome, msg string)) {
-	sp, ok := a.lspSpecOf(d)
-	if !ok {
+	var reg *lspReg
+	if d != nil && d.Buf != nil {
+		a.SyncLSP(d)
+		reg = a.lsps.docs[d.Buf]
+	}
+	if reg == nil || !reg.attached() {
 		then(formatFailed, i18n.Tf("%s 设成用语言服务器格式化，但没有开着的语言服务器", lang))
 		return
 	}
-	reg := a.lspReady(d)
-	if reg == nil {
-		then(formatFailed, i18n.Tf("%s 还没就绪，没有格式化", sp.Name))
-		return
+	var srv *lsp.Server
+	var waiting, cant []string
+	for _, s := range reg.servers() {
+		switch {
+		case s.State() != lsp.Ready:
+			waiting = append(waiting, s.Name())
+		case s.Features().Formatting:
+			srv = s
+		default:
+			cant = append(cant, s.Name())
+		}
+		if srv != nil {
+			break
+		}
 	}
-	if !reg.srv.Features().Formatting {
-		then(formatFailed, i18n.Tf("%s 不支持格式化", sp.Name))
+	if srv == nil {
+		if len(waiting) > 0 {
+			then(formatFailed, i18n.Tf("%s 还没就绪，没有格式化", strings.Join(waiting, ", ")))
+		} else {
+			then(formatFailed, i18n.Tf("%s 不支持格式化", strings.Join(cant, ", ")))
+		}
 		return
 	}
 	size, tabs := a.IndentOf(d)
 	doc := a.lspDoc(d, reg)
 	d.Formatting = true
-	srv, up, buf := reg.srv, a.Update, d.Buf
+	up, buf := a.Update, d.Buf
 	timeout := FormatTimeout // 包级开关在主线程上读好
-	name := sp.Name
+	name := srv.Name()
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		res, err := srv.Formatting(ctx, doc, lsp.FormatOptions{TabSize: size, InsertSpaces: !tabs})

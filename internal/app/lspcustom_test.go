@@ -334,7 +334,7 @@ func TestLSPClangdPerRepo(t *testing.T) {
 	if g, _ := serverInfo(a, lsp.Gopls); len(g.Procs) != 1 || g.Procs[0].Root != "" || g.Procs[0].Folders != 3 {
 		t.Fatalf("gopls 的列表：%+v", g.Procs)
 	}
-	for _, id := range []string{"lsp.toggle.clangd", "lsp.toggle.rust-analyzer", "lsp.toggle.pyright"} {
+	for _, id := range []string{"lsp.toggle.clangd", "lsp.toggle.rust-analyzer", "lsp.toggle.ty", "lsp.toggle.ruff"} {
 		if c := Find(id); c == nil || c.Why != nil {
 			t.Errorf("%s：%+v", id, c)
 		}

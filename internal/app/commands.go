@@ -501,7 +501,8 @@ func buildCommands() []*Command {
 		lspToggle(lsp.TSServer, "启用 TypeScript 语言服务器"),
 		lspToggle(lsp.Clangd, "启用 C/C++ 语言服务器"),
 		lspToggle(lsp.RustAnalyzer, "启用 Rust 语言服务器"),
-		lspToggle(lsp.PyrightServer, "启用 Python 语言服务器"),
+		lspToggle(lsp.TyServer, "启用 Python 语言服务器"),
+		lspToggle(lsp.Ruff, "启用 ruff 语言服务器"),
 
 		// 局部快捷键：由对应的界面元素处理，这里登记好让冲突测试和快捷键文档覆盖到
 		&Command{ID: "merge.next", Title: "下一处冲突", Mods: alt, Key: ui.KeyF7, Context: Editor},

@@ -2,13 +2,14 @@
 
 [← Architecture overview](../architecture.md)
 
-Optional language-server support: five built-in servers (`gopls`, `typescript-language-server`, `clangd`, `rust-analyzer`,
-`pyright`, see [Servers](#servers)) plus custom servers the user adds in Settings (see [Custom servers](#custom-servers)).
+Optional language-server support: six built-in servers (`gopls`, `typescript-language-server`, `clangd`, `rust-analyzer`,
+`ty`, `ruff`, see [Servers](#servers)) plus custom servers the user adds in Settings (see [Custom servers](#custom-servers)).
 Phase 1 brought Go to Definition, hover and diagnostics; phase 2 added completion, Signature Help, the outline and workspace
 symbols, Find References, incremental sync, watched files and progress; phase 3 added the write operations: Rename Symbol,
 Code Actions and formatting, behind validation, a preview and undo (see [Write operations](#write-operations)); phase 4
 added the three new built-ins, custom servers and the cleanup of server processes left behind by a killed Grove (see
-[Orphaned processes](#orphaned-processes)). The name-based lookup of [editor.md](editor.md#go-to-definition-completion-hover-find-references)
+[Orphaned processes](#orphaned-processes)); phase 5 let one file be served by a primary server plus additional ones, with
+`ruff server` running alongside `ty` (see [Primary and additional servers](#primary-and-additional-servers)). The name-based lookup of [editor.md](editor.md#go-to-definition-completion-hover-find-references)
 stays the fallback whenever a server is off, missing, not ready, wrong or slow. Everything is off by default, and with every
 server off Grove behaves exactly as without this support. A server's edits change files only after an explicit user action
 (F2 and Return, choosing a code action, Apply in the preview, Format Document or a save with `lsp` formatting), and a server's
@@ -45,14 +46,44 @@ has open and gets diagnostics and state changes back through callbacks, which it
 (`lsps.gen` goes up on every switch).
 
 Servers are shared by key (spec name, command, extra environment). `gopls`, `typescript-language-server`, `rust-analyzer`
-and `pyright` set `Folders`, so one process serves every repository root in every window: the workspace folders are the
+and `ty` set `Folders`, so one process serves every repository root in every window: the workspace folders are the
 union of the roots the windows registered, and roots are added and removed with `workspace/didChangeWorkspaceFolders` as
-repositories are opened, removed or a window closes (`lspDropRoot`, `lspDetach`). `clangd` and every custom server don't:
+repositories are opened, removed or a window closes (`lspDropRoot`, `lspDetach`). A server that announces workspace
+folders but not change notifications is restarted to take a new root. A server that doesn't announce workspace folders at
+all (`typescript-language-server` 6.1.0) only reads `rootUri`, which is the first root and doesn't change, so it isn't
+restarted: files under the new root simply go to the same process (tsserver finds each file's project by its nearest
+`tsconfig.json` anyway). `clangd` and every custom server don't:
 they get one process per root, started only in roots where a matching file is actually open (clangd doesn't announce
 workspace folders, and a custom server isn't assumed to support them). The settings page lists one line per process.
 This follows the first principle in AGENTS.md: every repository is served at once and there is no "current repository" for
 language servers. Worktrees are separate roots, so a server loads each open worktree separately and memory grows with the
 number of open worktrees; the settings page says so.
+
+### Primary and additional servers
+
+A file has at most one **primary** server and any number of **additional** servers. The primary is the one
+`lsp.Resolve` picks (see [Resolve precedence](#resolve-precedence)); an additional server is a built-in whose spec has
+`Extra` set (only `ruff` today). An additional server never owns a file: `Resolve` and `SpecFor` skip it, so it never
+decides which server a file belongs to and never takes an extension from anyone. `lsp.Extras(specs, path, lang)` lists
+every enabled additional server whose `Langs` include the editor's language and whose `LangIDs` cover the extension, and
+each attaches whether or not there is a primary, and whatever
+the primary is (a built-in or a custom server). Only built-ins can be additional; custom servers are always primary
+candidates and there is no setting to change that.
+
+On the app side a document's registration (`lspReg`) holds the primary (`srv`, possibly nil) and `extras` (`lspSide`: server
+and spec); `servers()` lists them primary first. What goes where:
+
+| Request | Goes to |
+|---|---|
+| `didOpen`, `didChange`, `didSave`, `didClose` | every attached server |
+| Watched files | every running server on that root whose registered globs match, as before (`Manager.FilesChanged`) |
+| Diagnostics | every server publishes its own; stored per server and cleared per server (see [Diagnostics](#diagnostics)) |
+| Code Actions | primary and additional servers at once, merged primary first (see [Code Actions](#code-actions)) |
+| `lsp` formatting | the first attached server that can format, primary first (see [Formatting with `lsp`](#formatting-with-lsp)) |
+| Definition, hover, completion, Signature Help, outline, workspace symbols, references, rename, progress in the status bar | primary only |
+
+When only additional servers are attached (ty off, ruff on), primary-only features fall back as if there were no server
+(name-based lookup); Code Actions and formatting still use ruff, and Rename Symbol says "ruff doesn't support renaming".
 
 ## Lifecycle
 
@@ -89,15 +120,17 @@ number of open worktrees; the settings page says so.
 | Server | Command (built-in) | Settings and environment | Processes | `EditCommands` | Verified against the real server |
 |---|---|---|---|---|---|
 | `gopls` | `gopls` | `GOPROXY=off`, `GOFLAGS=-mod=readonly`, `GOTOOLCHAIN=local`; no links in hover, vulncheck off, every code lens off, `node_modules` skipped | One shared | none (every code action carries its edit, or gets it from resolve) | Yes, gopls 0.21.1 (`TestRealGopls`) |
-| `typescript-language-server` | `typescript-language-server --stdio` | automatic type acquisition off, `tsserver` capped at 1536 MB, logging off, no `--allowLocalPluginLoads` | One shared | `_typescript.applyRefactoring` | No (not installed; the command name comes from its source) |
+| `typescript-language-server` | `typescript-language-server --stdio` | automatic type acquisition off, `tsserver` capped at 1536 MB, logging off, no `--allowLocalPluginLoads` | One shared (it doesn't announce workspace folders) | `_typescript.applyRefactoring` | Yes, typescript-language-server 6.1.0 with TypeScript 6.0.3 on Node 22.23.5 (`TestRealTSServer`); it doesn't work with TypeScript 7 |
 | `clangd` | `clangd --background-index=false --log=error` | no background index (nothing written to `.cache/clangd`), no `--query-driver` (no compiler named in `compile_commands.json` is run) | One per root | `clangd.applyTweak` | Yes, Apple clangd 21 (`TestRealClangd`) |
-| `rust-analyzer` | `rust-analyzer` | `CARGO_NET_OFFLINE=true`, `RUSTUP_AUTO_INSTALL=0`; build scripts, proc macros, check on save and cache priming off; `cargo metadata --locked` | One shared | none | No (the local `rust-analyzer` is a rustup proxy without the component) |
-| `pyright` | `pyright-langserver --stdio` | `diagnosticMode: openFilesOnly`, `autoSearchPaths: true`; bundled typeshed, nothing downloaded | One shared | none (whether organize imports goes through `workspace/applyEdit` wasn't checked) | No (not installed) |
+| `rust-analyzer` | `rust-analyzer` | `CARGO_NET_OFFLINE=true`, `RUSTUP_AUTO_INSTALL=0`, and `RUSTC_WRAPPER=`, `RUSTC_WORKSPACE_WRAPPER=`, `RUSTC=rustc` (they override a repository's `.cargo/config.toml`); `cargo.extraEnv` `CARGO_NET_OFFLINE`; build scripts, proc macros, check on save and cache priming off | One shared | none (code actions carry their edit after resolve) | Yes, rust-analyzer 1.90.0 with cargo 1.90.0 through rustup 1.28.2 (`TestRealRustAnalyzer`) |
+| `ty` | `ty server` | initialization options `untrustedWorkspace: true`, `diagnosticMode: openFilesOnly`; no settings | One shared | none (its only command is `ty.printDebugInformation`) | Yes, ty 0.0.112 (`TestRealTy`) |
+| `ruff` (additional) | `ruff server --untrusted-workspace` | no initialization options, except `{"settings": {"showSyntaxErrors": false}}` while the built-in `ty` is the primary for `.py` (`RuffNoSyntaxErrors`); `.py`, `.pyi`, `.pyw` → `python` | One shared | none (quick fixes carry their edit; Fix All and Organize Imports get it from resolve) | Yes, ruff 0.17.6 (`TestRealRuff`) |
 
 The language each built-in serves follows mygo's language names (`Spec.Langs`); file ownership follows the extension table
 (`Spec.LangIDs`). mygo has no Objective-C language, so `.m` / `.mm` count as "C++" in the editor while clangd still gets
 `objective-c` / `objective-cpp` as the languageId. Each built-in's install command is shown when it isn't found
-(`xcode-select --install`, `rustup component add rust-analyzer`, `npm install -g pyright` …); Grove never runs it.
+(`xcode-select --install`, `rustup component add rust-analyzer`, `npm install -g typescript-language-server typescript@6`,
+`uv tool install ty@latest`, `uv tool install ruff@latest` …); Grove never runs it.
 
 ### Findings from real clangd
 
@@ -113,6 +146,153 @@ without, `HOME` pointed at a temporary directory; edits are only checked in memo
   Find References likewise sees open files and the headers they include.
 - Formatting works without a `.clang-format` file.
 - Nothing is written into the repositories; in particular there is no `.cache` directory.
+
+### Findings from real rust-analyzer 1.90.0
+
+`TestRealRustAnalyzer` (with `WORKBENCH_LSP_REAL=1`; three crates in `t.TempDir()`: one with a `Cargo.lock`, one whose
+`Cargo.lock` is stale and which has a path dependency on the third, which has no `Cargo.lock`; `HOME`, `CARGO_HOME` and
+`XDG_*` point at a temporary directory and `RUSTUP_HOME` at the real `~/.rustup`, whose timestamps and `~/.cargo`'s are
+compared before and after; edits are only checked in memory) found:
+
+- The process is ready in about 150–250 ms and the first diagnostics arrive after 3–8 s (cargo runs first). One process
+  serves the three roots; it accepts didChangeWorkspaceFolders.
+- It accepts the offered `utf-8` position encoding; the native diagnostic E0107 ("expected 1 argument, found 0") has the
+  right range on a line with CJK text and an emoji. Type mismatches (an experimental diagnostic) aren't reported.
+- Definition into a file that isn't open and across the path dependency, hover with the doc comment, completion with
+  resolve, signature help, document and workspace symbols (across roots), references and rename all work. Rename returns
+  `TextDocumentEdit`s with versions for open files and without for closed ones.
+- References and rename miss a use inside `println!`'s arguments (`helper(3)` stays unchanged). This was seen with an empty
+  `CARGO_HOME`, where the sysroot's `cargo metadata` fails offline and rust-analyzer falls back to `--no-deps`; `std`'s
+  macros still resolve (hover on `println!` works). The rename preview shows what will change.
+- Code actions (Extract into variable / function, Replace qualified path with use, Inline macro …) come without an edit and
+  get it from `codeAction/resolve`, without a command. None of its commands is executed.
+- Formatting runs rustfmt and gives the expected text.
+- cargo calls, logged through a wrapper: `cargo metadata … --lockfile-path <temp>/Cargo.lock -Zunstable-options` (so the
+  repository's `Cargo.lock` is never written, even when stale, and none is created), then the sysroot's metadata, then
+  `cargo rustc -- --print cfg` and `--print target-spec-json`; the sequence runs three times at startup.
+  `cargo.metadataExtraArgs` doesn't exist in this version (it was dropped from the settings), and `cargo.extraArgs` isn't
+  passed to `cargo metadata`, so `--locked` can't be added.
+- Nothing is written into the repositories (no `target/`), into the real `~/.cargo` or `~/.rustup`.
+
+Trust experiments (deterministic, kept in the test as `realRATrust`):
+
+- A repository `.cargo/config.toml` with `[build] rustc-wrapper = "tools/wrap.sh"` makes cargo run the wrapper (for
+  `rustc -vV` and `--print` calls) when the three variables aren't set; so does `[build] rustc = "tools/rustc.sh"`. With
+  the built-in `RUSTC_WRAPPER=`, `RUSTC_WORKSPACE_WRAPPER=`, `RUSTC=rustc`, neither runs and analysis still works.
+- Checked by hand, not kept as a test: a `rust-toolchain.toml` with `[toolchain] path = "tc"` (relative) is refused by
+  rustup ("invalid path toolchain"), but an absolute `path` makes the rustup proxy run `<path>/bin/rust-analyzer`, a
+  program the repository chooses. A `channel` that isn't installed fails with "toolchain … is not installed" and, with
+  `RUSTUP_AUTO_INSTALL=0`, nothing is downloaded and `~/.rustup` is unchanged.
+- Not tried: other cargo configuration that can run programs (`[target.<triple>] runner` or `linker`, `[alias]`,
+  `[env]`, credential providers). rust-analyzer doesn't build or run, so most shouldn't apply, but this isn't verified.
+
+### Findings from real typescript-language-server 6.1.0
+
+`TestRealTSServer` (with `WORKBENCH_LSP_REAL=1`; `HOME`, `XDG_*` and the npm cache in a temporary directory). The functional
+part needs a TypeScript package with `lib/tsserver.js` in `WORKBENCH_LSP_TYPESCRIPT`, which the test links as the first
+root's `node_modules/typescript`; it ran against TypeScript 6.0.3:
+
+- TypeScript 7 (7.0.2 was tried as the global package) is native and has no `lib/tsserver.js`; typescript-language-server
+  6.1.0 then fails to initialize ("Could not find a valid TypeScript installation"). It looks for TypeScript in the
+  `tsserver.path` initialization option, then in `node_modules/typescript` under `rootUri` only (the first root), then
+  next to itself. That's why the install hint is `npm install -g typescript-language-server typescript@6`.
+- Ready in about 300–550 ms. It doesn't announce workspace folders, so the client no longer restarts it when a root is
+  added (see [Ownership](#ownership-and-the-multi-repository-model)); files under roots added later get diagnostics from
+  the same process.
+- No position encoding is negotiated (UTF-16); diagnostic 2322 has the right range on a line with CJK text and an emoji.
+- Right after startup, tsls answers from a `partialSemantic` tsserver that only knows open files: a rename started then
+  only edited the open file once. After the project loaded (diagnostics arrived), rename at the declaration edits both
+  files, closed ones without a version. A rename started at an import alias renames only the alias (`helper as twice`).
+- Definition through an import, hover, completion (with resolve), signature help, document symbols and references work.
+  Workspace symbols only search the project of the most recently opened file: with `util.ts` in the first root opened last
+  its symbols are found and `other.ts` (another root, open) isn't; after reopening `other.ts` it's the other way round.
+- Refactors (Extract to constant / function, Move to a new file …) carry only `_typescript.applyRefactoring`; executing
+  one makes it send one `workspace/applyEdit` with the edit for the current file, which goes through the gate. Other
+  commands (`_typescript.organizeImports`, `_typescript.applyCodeActionCommand` …) aren't executed.
+- Formatting works (`export function helper(x: number): number { return x * 2 }`).
+- Nothing is written into the repositories or `HOME` (no `.log` files); the server and its two tsserver children exit
+  on stop.
+
+Trust experiment (deterministic, kept in the test as `realTSWorkspaceTS`, needs only typescript-language-server and Node):
+a repository with a fake `node_modules/typescript` (`package.json` version 5.4.0 and a `lib/tsserver.js` that records its
+arguments) gets that file **run by node**, twice (the semantic and the `partialSemantic` server), as soon as a `.ts` file
+is opened. Grove can't prevent this without giving `tsserver.path` (which would ignore every repository's own TypeScript
+version), so the settings page says to turn it on only for trusted repositories.
+
+### Findings from real ty 0.0.112
+
+`TestRealTy` (with `WORKBENCH_LSP_REAL=1`; three projects in `t.TempDir()`, `HOME` and `XDG_*` in a temporary directory,
+`VIRTUAL_ENV`, `CONDA_PREFIX`, `PYTHONHOME`, `PYTHONPATH` and `UV_PROJECT_ENVIRONMENT` unset, and marker scripts named
+`python`, `python3` and `uv` first on `PATH`) found:
+
+- Ready in about 50 ms, one process for the three roots, with didChangeWorkspaceFolders; it accepts `utf-8`; diagnostics
+  are pushed (`invalid-assignment` with the right range after CJK text and an emoji).
+- Global options are read flat from `initializationOptions` (`untrustedWorkspace`, `diagnosticMode`); one invalid value
+  (for example `experimental.useUv: true` instead of `"off"`, `"scripts"` or `"on"`) makes it drop the whole object with
+  "Failed to deserialize initialization options", so the test checks that line is absent. Per-folder settings come from
+  `workspace/configuration` section `ty`, where Grove answers `null`; it doesn't handle didChangeConfiguration.
+- Definition into a closed file, hover with the docstring, completion, signature help, document and workspace symbols
+  (across roots), references and rename (open and closed files) work. The quick fix "Ignore 'invalid-assignment' for this
+  line" carries its edit; there's no codeAction resolve and its only command is `ty.printDebugInformation`.
+- It has no formatting: with only ty, `lsp` as Python's formatter gives "ty doesn't support formatting". By default Python
+  formatting and checks stay with the ruff command line (Settings → Formatting): `ruff format - || black -q -` and
+  `ruff check --output-format concise {file}`. With `ruff` turned on, `lsp` formatting goes to `ruff server`, and the
+  built-in `ruff check` linter is skipped for the files it serves (see [Findings from real ruff](#findings-from-real-ruff-0176)).
+- Nothing is written into the repositories.
+
+Trust experiments (deterministic, kept in the test as `realTyTrust`): a project with `.venv/pyvenv.cfg`,
+`.venv/bin/python` and `python3` marker scripts, and `[tool.ty.environment] python = ".venv"` in `pyproject.toml`. ty
+finds the environment by reading `pyvenv.cfg` and `site-packages` and runs none of the markers, neither the venv's
+interpreter nor `python` / `python3` / `uv` on `PATH`, with `untrustedWorkspace` true (built-in) or false, with
+`experimental.useUv: "on"` while untrusted, and with `"scripts"` while trusted. Only trusted with `useUv: "on"` runs the
+`uv` on `PATH` (the positive control, showing the markers would catch it).
+
+### ruff 0.17.6 on the command line
+
+Checked by hand in a temporary directory: `ruff check --output-format concise <absolute path>`, run in the repository root
+as Grove does, prints `pkg/b.py:1:8: F401 [*] …` relative to the root and `…: invalid-syntax: …` for syntax errors, then
+summary lines that aren't problems; `TestParseProblemsRuff` pins this output. It exits 1 when it finds problems. `ruff
+check` writes a `.ruff_cache` directory (with a `.gitignore` of `*`) in the project root; Grove runs it only on save when
+"Lint on save" is on or on an explicit check. `ruff format -` formats stdin to stdout; on a syntax error it fails and the
+`|| black -q -` fallback runs (failing too when black isn't installed), so nothing is formatted.
+
+### Findings from real ruff 0.17.6
+
+`TestRealRuff` (with `WORKBENCH_LSP_REAL=1`; three projects in `t.TempDir()`, `HOME` and `XDG_*` in a temporary directory,
+`VIRTUAL_ENV`, `CONDA_PREFIX` and `RUFF_CACHE_DIR` unset, and marker scripts named `python`, `python3` and `uv` first on
+`PATH`; edits are only checked in memory) found:
+
+- One process serves the three roots, with didChangeWorkspaceFolders; it accepts `utf-8`, asks for
+  incremental sync and doesn't want `didSave`.
+- Diagnostics are pushed (Grove doesn't declare pull diagnostics) with source `Ruff`; the range of E702 after CJK text and an
+  emoji is right (3:19 in bytes), `# noqa` and a `pyproject.toml` `select` are honoured, and the diagnostics follow an
+  in-memory change.
+- Code actions: quick fixes (including "Disable for this line", which adds `# noqa`) carry their edit;
+  `source.fixAll.ruff` and `source.organizeImports.ruff` need `codeAction/resolve` and carry their edit after it. None
+  carries a command. The commands it declares (`ruff.applyAutofix`, `ruff.applyFormat`, `ruff.applyOrganizeImports`,
+  `ruff.printDebugInformation`) are never executed: `EditCommands` is empty.
+- Formatting works; on a file with syntax errors it returns no edits and no error (Grove says the file is already
+  formatted).
+- Hover only exists on rule codes in `# noqa` comments; it has no definition, completion, symbols, references or rename.
+  Grove asks only the primary for those, so ruff's hover is never shown.
+- `showSyntaxErrors: false` under `initializationOptions.settings` is honoured. With the built-in specs for both, ty and ruff
+  report the same syntax error with the same range and message (`realRuffWithTy`), which is why Grove turns ruff's
+  syntax errors off while ty is the primary.
+- Nothing is written into the repositories (no `.ruff_cache`) or `HOME`; the process exits on stop.
+
+Trust experiments (deterministic, kept in the test as `realRuffTrust`; each case gets a fresh project with marker scripts at
+`uv`, `.venv/bin/uv` and `.venv/bin/python` in the root, plus `python`, `python3` and `uv` on `PATH`, opens a file, waits for
+diagnostics and formats once). The only external program ruff runs is `uv`, when the experimental `format.backend = "uv"` is
+set:
+
+- Built-in (`--untrusted-workspace`): nothing runs.
+- Untrusted with `format.backend = "uv"` in the client settings: nothing runs; ruff logs that the workspace is untrusted
+  and formats with its internal formatter.
+- Trusted, with `backend = "uv"` in the repository's `pyproject.toml` or `ruff.toml`: a parse error, so that root's
+  configuration isn't used; nothing runs and the internal formatter formats.
+- Trusted with `format.backend = "uv"` in the client settings (the positive control): the `uv` on `PATH` runs.
+
+The repository's own `uv` and `.venv` binaries never ran. Grove never sends `format.backend`.
 
 ## Custom servers
 
@@ -137,13 +317,17 @@ Invalid entries in `state.json` are dropped by `Settings.Clamp`; the add form re
 
 `lsp.Resolve(specs, path)` picks the server for a file from the effective set: custom servers first (if several handle the
 extension, the smallest name wins), then the built-ins in table order. A custom server can therefore take over an extension
-from a built-in (`.h` from clangd, or `.go` from gopls). The built-in's expanded row on the settings page lists what it
+from a built-in (`.h` from clangd, or `.go` from gopls). Additional servers (`Spec.Extra`) take no part in this;
+they attach next to whichever server wins (see [Primary and additional servers](#primary-and-additional-servers)). The built-in's expanded row on the settings page lists what it
 lost ("Taken over by other servers: .h → zz"), or says that everything was taken and it won't be used even when on.
 
 ### The effective set
 
 The effective set (`lspSpecSet`) is every built-in that is on, with the user's command when one is set, plus every valid
-custom server that is on. `Manager.SetSpecs` replaces the Manager's set: every existing `Server` whose spec isn't exactly
+custom server that is on. `ruff`'s spec depends on the rest of the set (its syntax errors are off while the built-in
+`ty` is the primary for `.py`), so turning ty on or off restarts ruff. The choice follows the setting, not ty's state:
+while ty is on but missing, failed or still starting, no server reports syntax errors in Python files (the status bar
+shows "ty not found"; turning ty off brings ruff's syntax errors back). `Manager.SetSpecs` replaces the Manager's set: every existing `Server` whose spec isn't exactly
 equal to one in the new set (removed, turned off, or changed in any field: command, extensions, languageId …) is stopped,
 its diagnostics cleared, and dropped from the table, so it no longer shows in `Status` and Restart can't reach it; servers
 whose spec is unchanged keep running. After that, `Ensure` only creates servers for specs in the set (a caller that hasn't
@@ -192,6 +376,11 @@ sent as one `didChange`:
   the same file (two windows with the file open each register their own buffer; the server gets the text of whichever
   changed or asked last), so the server's copy and the base of the diff can never disagree.
 
+Every server attached to the document (primary and additional) gets its own `didOpen`, `didChange`, `didSave` and
+`didClose`; each keeps its own copy and diff base, so one server's sync mode doesn't affect the other's. When an
+additional server is turned on or off, open files attach to it or detach from it on the next frame (`didOpen` /
+`didClose` to that server only), without touching the primary.
+
 Saving flushes pending changes and sends `didSave` if the server asked for it. Closing
 the last tab holding a buffer, or the buffer being replaced on reload, sends `didClose` (`lspRelease`, plus `lspSweep` at most
 once a second for preview tabs that were pushed out). Documents are registered per `*editor.Buffer`, so two tabs on one
@@ -238,14 +427,21 @@ sent, so a reply always maps onto the text the server actually saw.
 server name, which the panel draws at the end of the row (`ui/problems.go`).
 
 - Problems are stored per repository and server (`lintSet{root, "lsp:"+name}`), next to those from check commands. Files
-  outside every repository are kept with an empty root.
+  outside every repository are kept with an empty root. A file with two servers (ty and ruff) shows both servers'
+  problems, each labeled with its server; `dedupeLSP` doesn't merge servers' problems with each other, and identical rows
+  are ordered by source so they don't swap between frames.
+- **The default linter.** While `ruff` is attached to a file and not failed or missing, the built-in default Python linter
+  (`ruff check`) isn't run for it (`lintByLSP`): saving starts no job, an explicit check says the ruff language server
+  is already checking the file, and problems the command left for that file earlier are dropped (`lspDropCoveredLint`). A
+  linter command the user typed for Python in Settings still runs as usual.
 - Limits: 1000 per file (Manager), 10,000 per server. Severity maps 1–4 to error / warning / info / hint.
 - Positions are converted with the text the server diagnosed. For an open buffer, the anchors are recorded at that version
   and the editor carries them along later edits; files the server read from disk use line numbers as given.
 - **Merging.** `dedupeLSP` hides a check-command problem when a server reports the same message on the same line of the same
   file (case and whitespace ignored, or one message containing the other, at least 8 bytes, to cover prefixes like `vet: `).
 - **Staleness.** A server's problems are cleared when it stops, restarts, fails, is disabled or goes missing, and when its
-  language is turned off. Diagnostics that arrive after the server was turned off are dropped.
+  language is turned off. Diagnostics that arrive after the server was turned off are dropped. Clearing is per server: ruff
+  crashing or being turned off leaves ty's problems alone, and the other way round.
 
 ### Completion
 
@@ -489,6 +685,14 @@ diagnostics as context. The list is shown in the Command Palette's code-action m
 - an action that needs `codeAction/resolve` keeps the palette open with a spinner on its row while resolving; Esc or
   another ⌘. abandons it.
 
+With several servers on the file (primary plus additional), `CodeAction` asks all ready servers that support code actions
+at once, each with its own `LSPEditTimeout`. Once the first answer with actions is in, the others get at most
+`lspActionGrace` (1.5 s) more; a slow or failing server doesn't hold up or drop the others. The lists are merged with the
+primary's actions first, each row naming its server (" · ruff") when more than one server contributed, and the palette title
+lists the servers asked ("ty, ruff"). Each action remembers its server (`lspAction.srv`), so resolve, `ExecuteCommand`, the
+allow-list and the `workspace/applyEdit` gate all use the server it came from. When every server fails, the toast lists each
+server's error.
+
 A chosen action applies its edit through `applyWorkspaceEdit`; if it also has a command, the command runs only after the
 edit was applied (or reported as not run if it isn't allowed). An allowed command alone goes to `ExecuteCommand`.
 
@@ -499,13 +703,15 @@ edit was applied (or reported as not run if it isn't allowed). An allowed comman
 - `typescript-language-server`: `_typescript.applyRefactoring`, the command its refactors (Extract Function / Constant
   and similar) carry instead of an edit; the server then sends the edit back with `workspace/applyEdit`. The name comes
   from the server's source; it hasn't been verified against a real server, since none was installed.
+- `ruff`: empty (see [Findings from real ruff](#findings-from-real-ruff-0176)).
 
 ### The `workspace/applyEdit` gate
 
 Servers may still not edit on their own. `Server.ExecuteCommand` opens a one-shot token before sending an allowed command;
 the first `workspace/applyEdit` from the **same server process** within `EditTokenTTL` (10 s) consumes it and is handed to
 the window that ran the command (`Sub.ApplyEdit` → `lspApplyEdit`), and only while that window is waiting for the command
-(`cmdWait`). Everything else is answered `applied: false` at once: no token, an expired or used token, a restarted process,
+(`cmdWait`). The wait is counted per server (`cmdBy`): while ruff's command runs, an unsolicited `workspace/applyEdit`
+from ty is still refused. Everything else is answered `applied: false` at once: no token, an expired or used token, a restarted process,
 no subscriber, an unparsable edit. The handed-over request goes through `applyWorkspaceEdit`, so it may open the preview;
 the server gets the real answer (applied, cancelled, or the reason it was refused) and gives up after `ApplyEditTimeout`
 (2 minutes), which the command's own timeout allows for.
@@ -514,7 +720,10 @@ the server gets the real answer (applied, cancelled, or the reason it was refuse
 
 Writing `lsp` as a language's formatter (Settings → Formatting, `Settings.Formatters`, `app.FormatLSP`) makes Format
 Document and Format on save ask `textDocument/formatting` with the file's indentation (`lspFormat`, `FormatTimeout`). The
-edits are applied as one undo step only if the buffer is still the same version. There is no fallback: if the server is off,
+edits are applied as one undo step only if the buffer is still the same version. The request goes to the first attached
+server that supports formatting, primary first (with ty and ruff on a Python file that is ruff, since ty doesn't format);
+only when none does is the reason "*names* doesn't support formatting" ("ty, ruff doesn't support formatting"). The
+`formatters` defaults are unchanged: Python still uses the ruff command line unless the user writes `lsp`. There is no fallback: if the server is off,
 not ready, doesn't support formatting, fails or times out, nothing is formatted, no command runs instead, and the reason is
 shown (once per file on save). Format on save still saves in every case. Range and on-type formatting aren't supported.
 
@@ -543,18 +752,25 @@ only reach files through [Write operations](#write-operations)):
   applied" except right after an allowed command (see [the gate](#the-workspaceapplyedit-gate)), `window/showDocument`
   "not shown", and `window/showMessageRequest` gets no choice (so gopls's telemetry prompt is never answered). The client
   sends `workspace/executeCommand` only for commands in the server's `EditCommands` (none for gopls).
-- `clangd`, `rust-analyzer` and `pyright`: see the table in [Servers](#servers). Custom servers get nothing: no
+- `clangd`, `rust-analyzer`, `ty` and `ruff`: see the table in [Servers](#servers). Custom servers get nothing: no
   environment, no settings, and no commands executed.
 - Servers may still write caches in the user cache directory (`~/Library/Caches/gopls`); the settings page says so.
 
-Caveats, **not verified against real servers**: these are what the servers' documentation and design suggest, and Grove
-can't enforce them.
+What repositories can still make servers run, from the experiments above (versions as listed there) and, where marked,
+from design only:
 
-- `rust-analyzer`: even with build scripts and proc macros off, `cargo metadata` still runs and may read the repository's
-  `.cargo/config.toml`, which can name programs to run (for example a `rustc` wrapper or a runner). Its description on
-  the settings page says to turn it on only for repositories you trust.
-- `pyright`: it may run the Python interpreter that the repository's `pyrightconfig.json` or virtual environment points to,
-  to find the search paths; that interpreter can be a program inside the repository. Same advice on the settings page.
+- `typescript-language-server` (observed): it runs the first root's `node_modules/typescript/lib/tsserver.js` with node,
+  that is code from the repository. Its description on the settings page says to turn it on only for repositories you
+  trust.
+- `rust-analyzer` (observed): it runs cargo as soon as a project opens. The `rustc` and `rustc-wrapper` a repository's
+  `.cargo/config.toml` names are blocked by environment variables; an absolute toolchain `path` in `rust-toolchain.toml`
+  makes the rustup proxy run a program the repository chooses. Other cargo configuration wasn't tried. Same advice on the
+  settings page.
+- `ty` (observed): in untrusted mode it ran neither the virtual environment's interpreter nor `uv`; its description says
+  so, with the version-specific wording "observed".
+- `ruff` (observed): with `--untrusted-workspace` it ran neither the repository's `uv` / `.venv` binaries nor `uv` on
+  `PATH`, and a format backend written in repository configuration is a parse error; its description says the uv format
+  backend isn't enabled.
 - `clangd` reads `compile_commands.json` / `compile_flags.txt` and `.clangd` files from the repository; without
   `--query-driver` it doesn't run the compilers they name, but a `.clangd` file can still change the flags it parses with.
 - A custom server runs whatever command the user typed, as written; Grove applies no restrictions beyond not executing its
@@ -572,22 +788,23 @@ Formatting, see [Formatting with `lsp`](#formatting-with-lsp)), so the state for
 
 Settings → Language Servers (`ui/lspsettings.go`, its own sidebar page, separate from Interface language) is a compact list.
 Each server is one row: a chevron, the name, what it serves (languages for a built-in, extensions for a custom server), a
-short state on the right (Off / Not started / Starting… / Running / "Running · N processes" / Stopped / Error / Disabled /
+short state on the right (Off / Waiting for a file / Starting… / Running / "Running · N processes" / Stopped / Error / Disabled /
 Not found) and an on / off switch. Clicking the row ("Expand *name*") opens its details below it:
 
-- the description (for the built-ins: features, limits, install source and, for rust-analyzer and pyright, the trust
-  caution);
+- the description (for the built-ins: features, limits, install source and, for typescript-language-server and
+  rust-analyzer, the trust caution; for ty, what its untrusted mode was observed to avoid; for ruff, that it runs
+  alongside ty, what it adds and what stays with ty, the skipped default linter and its untrusted mode);
 - for a built-in, a command field whose placeholder is the built-in command. It is saved on Return or when the field loses
   focus (`LSPSetCommand`), never while typing, so a half-typed command is never started. For a custom server, the Name /
   Extensions / languageId / Command fields with Revert, Remove and Save (Save is enabled only after a change);
-- a status line: off / on (starts with the first file) / starting / "Running · PID · memory · N folders", followed by the
+- a status line: off / on, not started yet (it starts when a tab shows a file it serves, and names those files) / starting / "Running · PID · memory · N folders", followed by the
   server's progress while it reports any (cut with an ellipsis, full text on hover) / stopped / the error, including the
   early-exit stderr line. When the command is missing, it shows the install command with a Copy button (Grove never
   installs anything). Stop and Restart sit at its right;
 - the extensions taken over by custom servers, if any;
 - for a server with one process per root, one line per process: PID, repository, memory, state and progress.
 
-The five built-ins come first, then the "Custom Servers" group with the custom servers and, at its bottom, the
+The six built-ins come first (ruff last), then the "Custom Servers" group with the custom servers and, at its bottom, the
 "Add Language Server…" button next to a one-line explanation. The button opens the add form in place (Name, Extensions,
 languageId, Command, the trust note, Cancel and Add, and the refusal reason on the left of the buttons); a successful Add
 closes the form, so the new row appears right above the button without scrolling. Below come the idle time and a note
@@ -599,15 +816,16 @@ server names and their descriptions.
 ## Status bar and commands
 
 The status bar item (`ui/lspstatus.go`, before the current tab's items) shows only when a server (built-in or custom,
-picked with `Resolve`) covers the current tab and that server is on. The text is the server name, with a spinner while starting or while it
+picked with `Resolve`) or an additional server covers the current tab and that server is on. The text is the server name
+(several joined with ", ": "ty, ruff"), with a spinner while starting or while it
 reports progress (see [Progress](#progress)) and an amber dot after a failure. "Not found", disabled and stopped are drawn fainter. Its accessibility label carries the state
 ("Language server: gopls (Ready)"), and the tooltip adds the PID, folders, the error or the install command. Clicking opens a
-Grove menu: Restart *name*, Stop *name*, Show Language Server Log, Language Server Settings… (opens the settings window on the new page via
+Grove menu: Restart *name*, Stop *name* (both act on every server of the file: "Restart ty, ruff"), Show Language Server Log, Language Server Settings… (opens the settings window on the new page via
 `OpenSettingsPage`).
 
 The command registry (`app/commands.go`) has, for the Command Palette only and without shortcuts: Restart Language Servers,
 Stop All Language Servers, Show Language Server Log (each server's stderr tail in the Output tab), and one toggle per built-in
-server (Enable Go / TypeScript / C/C++ / Rust / Python Language Server); custom servers are toggled on the settings page. The tests in `internal/app` count these; the danger list is unchanged (none of them lose data). Rename Symbol… (F2) and
+server (Enable Go / TypeScript / C/C++ / Rust / Python / ruff Language Server); custom servers are toggled on the settings page. The tests in `internal/app` count these; the danger list is unchanged (none of them lose data). Rename Symbol… (F2) and
 Code Actions… (⌘.) are editor commands with shortcuts (see [Write operations](#write-operations)); they aren't on the danger
 list either, because their edits are confirmed in the preview and can be undone.
 
@@ -621,7 +839,9 @@ Tests never need `gopls`, `node`, the network, the login shell or anything under
   "missing").
 - The fake server answers `initialize` with hover / definition / full sync / workspace folders, records `didOpen` /
   `didChange`, publishes a diagnostic for every line containing `BAD`, resolves `func <word>` in open and `Index`ed texts,
-  and has modes `slow`, `crash`, `garbage` (never replies, which also shows the starting → failed path) and `nofolders`.
+  and has modes `slow`, `crash`, `garbage` (never replies, which also shows the starting → failed path), `nofolders` (no
+  workspace folders at all: not restarted for a new root) and `nofolderchanges` (workspace folders without change
+  notifications: restarted for a new root).
 - `internal/lsp` covers framing, positions, the login environment, the Manager (sharing, idle stop, backoff, crash limit,
   folder changes) with the manual clock, and real process groups with the test binary re-executed as the fake.
 - `internal/lsp/real_test.go` is the smoke test against the real `gopls` (`TestRealGopls`) and the real login shell
@@ -672,7 +892,26 @@ Tests never need `gopls`, `node`, the network, the login shell or anything under
   collapsed, a built-in and a custom server expanded, and the add form with a refusal; `TestScreenshotLSPSettings` writes
   the page's screenshots (collapsed and expanded in both languages and themes, not found, taken over, a custom server on
   three repositories, the add form with an error, an early exit). `internal/lsp/real_clangd_test.go` is
-  `TestRealClangd` (see [Findings from real clangd](#findings-from-real-clangd)).
+  `TestRealClangd` (see [Findings from real clangd](#findings-from-real-clangd)). `internal/app/lspleftover_test.go`
+  checks that a `pyright` entry left in `state.json` by a development build loads, is kept as written, and starts nothing.
+- Real servers, all skipped unless `WORKBENCH_LSP_REAL=1` and skipped when the binary isn't on `PATH`:
+  `TestRealRustAnalyzer` (`real_ra_test.go`), `TestRealTSServer` (`real_ts_test.go`; its functional part also needs
+  `WORKBENCH_LSP_TYPESCRIPT=<typescript package with lib/tsserver.js>`, otherwise only the trust experiment runs) and
+  `TestRealTy` (`real_ty_test.go`) and `TestRealRuff` (`real_ruff_test.go`), with helpers in `real_helpers_test.go`. Each uses three roots in `t.TempDir()`, the
+  built-in spec through the `Manager`, `HOME` / caches in temporary directories, and checks that the repositories are byte
+  for byte unchanged (`realSnap` also catches new empty directories) and that the processes exit on stop. Run them after
+  changing `internal/lsp`, a built-in spec or upgrading a server, and update the findings above.
+- Phase 5: `internal/lsp/phase4_test.go` also covers the `ruff` spec, `Extras` and `Resolve` skipping additional servers.
+  `internal/app/lspextra_test.go` uses `testutil.ThreeRepos` with the fake server under the names `ty` and `ruff`: both
+  servers receiving open, change, save and close; diagnostics merged and cleared independently (one turned off, one
+  crashing); code actions merged, resolved and executed per server, with the applyEdit gate per server, a slow server
+  within the grace time, and failures; `lsp` formatting picking the capable server; toggling ruff attaching and detaching
+  open files and its syntax-error setting following ty; a custom primary plus ruff, and ruff alone; the default-linter
+  skip with a user-typed linter still running; Restart / Stop on both; and idle stop per server.
+  `internal/app/lspleftover_test.go` checks that leftover custom entries named `ruff` / `Ruff` start only the built-in.
+  `internal/ui/lsp_test.go` has `TestLSPStatusTwoServers`; `TestAccessLabels` draws the two-server status item and its
+  menu; `TestScreenshotLSPSettings` adds a ty + ruff window with the Problems panel and the expanded ruff row.
+  `TestRealRuff` (`real_ruff_test.go`) is the real-server smoke test.
 - `tools/measure` reports language-server processes in separate columns (`lsp_procs`, `lsp_rss_bytes`); the 100 / 300 MB
   limits apply to the Grove process only.
 
@@ -683,8 +922,10 @@ Tests never need `gopls`, `node`, the network, the login shell or anything under
 | 1 | Go to Definition, hover, diagnostics; lifecycle, settings page, status bar item | Done |
 | 2 | Completion, Signature Help, outline and workspace symbols, Find References; incremental sync, watched files, progress | Done |
 | 3 | Writes: Rename Symbol, Code Actions and `lsp` formatting, behind validation, a preview and undo; `workspace/applyEdit` only right after an allowed command | Done |
-| 4 | clangd, rust-analyzer and pyright, each with settings meant to keep it off the network and out of the repository (only clangd checked against the real server); custom servers by extension; cleaning up orphaned server processes; the compact settings list | Done |
+| 4 | clangd, rust-analyzer and ty, each with settings meant to keep it off the network and out of the repository, all checked against the real servers (as is typescript-language-server); custom servers by extension; cleaning up orphaned server processes; the compact settings list | Done |
+| 5 | Primary plus additional servers on one file: `ruff server` alongside ty (sync to both, merged diagnostics and code actions, formatting by the capable server, default linter skipped), checked against real ruff | Done |
 
 Not done yet: edits that create, rename or delete files (refused as a whole), server commands outside `EditCommands`, range
-and on-type formatting, background indexing for clangd, and checks against real `typescript-language-server`,
-`rust-analyzer` and `pyright`. Grove never installs a server.
+and on-type formatting, background indexing for clangd, and a way to keep typescript-language-server from running a
+repository's own TypeScript; primary-only features (hover and the rest) from additional servers, and custom servers as
+additional servers. Grove never installs a server.

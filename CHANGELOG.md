@@ -4,13 +4,27 @@ What changed in each version, newest first.
 
 ## Unreleased
 
-- Three more built-in language servers, all off by default: `clangd` for C, C++ and Objective-C (one process per
+- Settings → Language Servers: a server that is switched on but hasn't started says "Waiting for a file" instead of
+  "Not started", and its status line names the files that start it ("it starts when a tab shows a Python file"), so it
+  no longer reads like a failure.
+- Four more built-in language servers, all off by default: `clangd` for C, C++ and Objective-C (one process per
   repository, no background index, so Find References and rename only see open files; ships with the Xcode Command Line
-  Tools), `rust-analyzer` for Rust (build scripts, proc macros, check on save and cache priming off, cargo offline and
-  `--locked`) and `pyright` for Python (open files only). Each can be toggled from the Command Palette ("Enable C/C++ /
-  Rust / Python Language Server"). Only `clangd` was checked against the real server; `rust-analyzer` and `pyright`
-  weren't. Their settings descriptions warn that `rust-analyzer` (through cargo) and `pyright` may run programs a
-  repository names, so turn them on only for repositories you trust.
+  Tools), `rust-analyzer` for Rust (build scripts, proc macros, check on save and cache priming off, cargo offline, and
+  the `rustc` / `rustc-wrapper` a repository's `.cargo/config.toml` names are blocked), Astral's `ty` for Python
+  (diagnostics for open files only, run in untrusted-workspace mode; it doesn't format) and Astral's `ruff server` for
+  Python linting. `ruff` is an additional server: it runs alongside `ty` (or a custom server for `.py`, or on its own)
+  on the same files. Both servers get every open, change, save and close; the Problems panel shows both servers'
+  diagnostics, each labeled with its server; Code Actions (⌘.) asks both at once and merges the lists (the primary
+  server's first, each row naming its server when there are two, and a slow or failing server doesn't hold up the
+  other); `lsp` formatting uses the first of them that can format, so with `ty` it is ruff; the status bar shows
+  "ty, ruff", and Restart / Stop act on both. Hover, Go to Definition, completions, rename and the rest stay with the
+  primary server. While ruff serves a file the built-in `ruff check` linter is skipped for it (a linter command you set
+  yourself still runs), and while `ty` is on ruff leaves syntax errors to it. `ruff` runs as `ruff server
+  --untrusted-workspace`. Each can be toggled from the Command Palette ("Enable C/C++ / Rust / Python / ruff Language
+  Server"). All of them, and `typescript-language-server`, were checked against the real servers (smoke tests with
+  `WORKBENCH_LSP_REAL=1`). The settings descriptions of `rust-analyzer` and `typescript-language-server` warn that they can
+  run programs from the repository (cargo and `rust-toolchain.toml`; the repository's own `node_modules/typescript`), so
+  turn them on only for repositories you trust.
 - Custom language servers: Settings → Language Servers → Add Language Server… takes a name, the file extensions, an
   optional languageId and the command. A custom server runs one process per repository, takes precedence over a built-in
   for the same extension (already-open files switch over, and switch back when it is removed), and none of its commands
@@ -75,8 +89,9 @@ What changed in each version, newest first.
   (a spinner while starting, an amber dot after an error) with Restart, Stop, Show Language Server Log and Language
   Server Settings… in its menu, and the Command Palette has Restart Language Servers, Stop All Language Servers and a
   toggle per server. The settings page shows each server's PID, memory and folders, or the install command to copy when
-  it isn't found (Grove never installs or downloads anything). A definition outside every repository, such as in the Go
-  module cache, opens read-only.
+  it isn't found (Grove never installs or downloads anything; for TypeScript it is `npm install -g
+  typescript-language-server typescript@6`, since TypeScript 7 has no `tsserver.js`). A definition outside every
+  repository, such as in the Go module cache, opens read-only.
 - Language servers now also give completions, Signature Help, the outline, workspace symbols and Find References.
   Completions merge the server's items (first, in the server's order) with snippets and words, without duplicates; each
   server item shows a mark for its kind and its type on the right, and the selected one shows its documentation beside

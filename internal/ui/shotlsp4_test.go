@@ -37,6 +37,7 @@ func TestScreenshotLSPSettings(t *testing.T) {
 				shotLSPSettings(t, dir, lang, dark)
 			}
 			shotLSPFailed(t, dir, lang)
+			shotLSPRuff(t, dir, lang)
 		})
 	}
 }
@@ -177,4 +178,33 @@ func shotLSPFailed(t *testing.T, dir, lang string) {
 		t.Errorf("状态行没有 stderr 那一行：%q", st.Texts())
 	}
 	writeShot(t, st, dir, "lsp4-failed-"+lang+".png")
+}
+
+// shotLSPRuff 拍一个 Python 文件交给 ty + ruff（假的）：窗口（状态栏写两个名字、两个服务器的诊断），
+// 设置页里展开的 ruff。
+func shotLSPRuff(t *testing.T, dir, lang string) {
+	alpha, _, _, ws := testutil.ThreeRepos(t)
+	alpha.Write("a.py", "import os\n\nx = 1  # BAD\n")
+	uiFakeLSP(t, lsptest.Config{UTF8: true}, lsp.TyServer, lsp.Ruff)
+	lspResetUI(t)
+	a, tt, wait := newUI(t, ws, termState(t, false))
+	lspShotLang(a, tt, lang)
+	lspLoaded(a, wait)
+	t.Cleanup(func() { a.LSPManager().StopAll(time.Second) })
+	a.St.Settings.LangServers = map[string]workspace.LangServer{lsp.TyServer: {On: true}, lsp.Ruff: {On: true}}
+	a.SettingsChanged()
+	d := a.OpenFile(a.RepoFor(alpha.Root), "a.py", true)
+	wait("读好 a.py", func() bool { tt.Frame(); return d.Buf != nil && !d.Loading })
+	wait("两个都就绪、各报一条", func() bool {
+		tt.Frame()
+		st := a.LSPStatuses()
+		list, _, _ := a.ProblemList()
+		return len(st) == 2 && st[0].State == lsp.Ready && st[1].State == lsp.Ready && len(list) == 2
+	})
+	a.ToggleProblems()
+	tt.Frame()
+	writeShot(t, tt, dir, "lsp5-ty-ruff-"+lang+".png")
+	st := lspShotTester(t, a, 760, false)
+	mustClick(t, st, i18n.Tf("展开 %s", lsp.Ruff))
+	writeShot(t, st, dir, "lsp5-ruff-settings-"+lang+".png")
 }

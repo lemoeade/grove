@@ -37,6 +37,9 @@ func (a *App) lspWriteWhy(d *docs.Doc, has func(lsp.Features) bool, unsup func(n
 	}
 	sp, ok := a.lspSpecOf(d)
 	if !ok {
+		if ex := a.lspExtrasOf(d); len(ex) > 0 {
+			return unsup(ex[0].Name) // 只有附加的服务器（ruff）：这些只问主服务器
+		}
 		return i18n.T("这种文件没有开着的语言服务器")
 	}
 	reg := a.lsps.docs[d.Buf]
@@ -49,11 +52,13 @@ func (a *App) lspWriteWhy(d *docs.Doc, has func(lsp.Features) bool, unsup func(n
 	return ""
 }
 
-// HasLSP 是 d 这种文件开着语言服务器（设置里打开了、能交给它）：编辑器右键菜单按它列不列重命名符号、代码操作，
-// 语言服务器都关着时菜单和以前一样。
+// HasLSP 是 d 这种文件开着语言服务器（设置里打开了、能交给它；主服务器或附加的都算）：编辑器右键菜单按它列不列
+// 重命名符号、代码操作，语言服务器都关着时菜单和以前一样。
 func (a *App) HasLSP(d *docs.Doc) bool {
-	_, ok := a.lspSpecOf(d)
-	return ok
+	if _, ok := a.lspSpecOf(d); ok {
+		return true
+	}
+	return len(a.lspExtrasOf(d)) > 0
 }
 
 // RenameSymbolWhy 是 d 现在不能改名符号的原因（空 = 能）：命令灰着时写在后面。

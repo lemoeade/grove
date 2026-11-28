@@ -115,7 +115,16 @@ func lspSpecSet(m map[string]workspace.LangServer) []lsp.Spec {
 		}
 	}
 	customs, _ := lsp.CustomSpecs(cs)
-	return append(out, customs...)
+	out = append(out, customs...)
+	// ty 是 .py 的主服务器时 ruff 不报语法错误：两个都报，范围和信息一字不差（ty 0.0.112 + ruff 0.17.6 实测）
+	if by, ok := lsp.Resolve(out, "x.py"); ok && by.Name == lsp.TyServer && !by.Custom {
+		for i, sp := range out {
+			if sp.Name == lsp.Ruff && sp.Extra {
+				out[i] = lsp.RuffNoSyntaxErrors(sp)
+			}
+		}
+	}
+	return out
 }
 
 // lspSettingsEqual 说明两份语言服务器设置一样。
@@ -185,15 +194,46 @@ type lspState struct {
 	edit lspEdit // 改名、代码操作：等用户按“应用”的预览、在等的命令
 }
 
-// lspReg 是一个缓冲区的登记；srv 为 nil 是判断过不交给语言服务器（记下来免得每帧重算）。
+// lspReg 是一个缓冲区的登记：srv 是主服务器（跳到定义、悬停、补全……都只问它），extras 是跟着一起拿到这个文件的
+// 附加服务器（lsp.Spec.Extra，比如 ruff；主服务器没有时也可以有）。srv 为 nil、extras 为空是判断过不交给语言服务器
+// （记下来免得每帧重算）。
 type lspReg struct {
 	srv        *lsp.Server
-	name, cmd  string   // 服务器名、命令（空格连起来）：设置改了按它认要不要重新登记
-	spec       lsp.Spec // 登记时的 Spec：不在新的生效集合里了（关了、去掉、改了）就去掉登记
+	name, cmd  string   // 主服务器名、命令（空格连起来）
+	spec       lsp.Spec // 登记时主服务器的 Spec：不在新的生效集合里了（关了、去掉、改了）就关掉它
+	extras     []lspSide
 	path, root string
 	ver        uint64
 	set        int
 	lang       *editor.Language
+}
+
+// lspSide 是登记里的一个附加服务器和登记时它的 Spec。
+type lspSide struct {
+	srv  *lsp.Server
+	spec lsp.Spec
+}
+
+// attached 说明这个登记交给了至少一个服务器。
+func (r *lspReg) attached() bool { return r.srv != nil || len(r.extras) > 0 }
+
+// servers 是这个文件交给的所有服务器：主服务器在前，附加的按生效集合的顺序。
+func (r *lspReg) servers() []*lsp.Server {
+	var out []*lsp.Server
+	if r.srv != nil {
+		out = append(out, r.srv)
+	}
+	for _, e := range r.extras {
+		out = append(out, e.srv)
+	}
+	return out
+}
+
+// closeAll 让这个登记的每个服务器都收到 didClose（缓冲区 b）。
+func (r *lspReg) closeAll(b *editor.Buffer) {
+	for _, s := range r.servers() {
+		s.Close(b, r.path)
+	}
 }
 
 type lspHoverKey struct {
@@ -248,13 +288,23 @@ func lspBuiltin(name string) (lsp.Spec, bool) {
 	return lsp.Spec{}, false
 }
 
-// lspSpecOf 是管 d 的服务器（d 能交给语言服务器、生效集合里有管它的时）。
+// lspSpecOf 是管 d 的服务器（主服务器：d 能交给语言服务器、生效集合里有管它的时）。
 func (a *App) lspSpecOf(d *docs.Doc) (lsp.Spec, bool) {
 	if !lspEligible(d) || d.Root != "" && a.RepoFor(d.Root) == nil {
 		return lsp.Spec{}, false
 	}
 	a.lspCheckSettings()
 	return lspResolve(a.lsps.specs, d.Abs, langName(d))
+}
+
+// lspExtrasOf 是跟着主服务器一起拿到 d 的附加服务器（lsp.Extras：开着的、服务 d 的语言又管它的扩展名的），
+// 主服务器有没有、是谁都一样。
+func (a *App) lspExtrasOf(d *docs.Doc) []lsp.Spec {
+	if !lspEligible(d) || d.Root != "" && a.RepoFor(d.Root) == nil {
+		return nil
+	}
+	a.lspCheckSettings()
+	return lsp.Extras(a.lsps.specs, d.Abs, langName(d))
 }
 
 // lspResolve 在生效集合 specs 里挑管 path 的服务器：管这个扩展名的自定义服务器优先（几个都管时名字小的，lsp.Resolve），
@@ -264,7 +314,7 @@ func lspResolve(specs []lsp.Spec, path, lang string) (lsp.Spec, bool) {
 		return sp, true
 	}
 	for _, sp := range specs {
-		if !sp.Custom && slices.Contains(sp.Langs, lang) && sp.Handles(path) {
+		if !sp.Custom && !sp.Extra && slices.Contains(sp.Langs, lang) && sp.Handles(path) {
 			return sp, true
 		}
 	}
@@ -326,7 +376,7 @@ func (a *App) SyncLSP(d *docs.Doc) {
 	}
 	a.lspCheckSettings()
 	reg := a.lsps.docs[d.Buf]
-	if reg != nil && reg.set == a.lsps.set && reg.ver == d.Buf.Version() && reg.lang == d.Buf.Language() && (reg.srv == nil || reg.path == d.Abs) {
+	if reg != nil && reg.set == a.lsps.set && reg.ver == d.Buf.Version() && reg.lang == d.Buf.Language() && (!reg.attached() || reg.path == d.Abs) {
 		a.lspSweep()
 		return
 	}
@@ -334,42 +384,68 @@ func (a *App) SyncLSP(d *docs.Doc) {
 	a.lspSweep()
 }
 
-// lspRegister 是 SyncLSP 的慢路：重新判断 d 该不该交、交给哪个，登记或发改动。
+// lspRegister 是 SyncLSP 的慢路：重新判断 d 该不该交、交给哪些（主服务器加附加的），登记或发改动。
+// 还是同一个 Spec、同一个路径的服务器接着用（版本变了发 Change），不要了的先 Close，新加的 Ensure + Open。
 func (a *App) lspRegister(d *docs.Doc, reg *lspReg) {
 	ver := d.Buf.Version()
 	sp, ok := a.lspSpecOf(d)
 	if d.Loading { // 还在读：先不判断，读好了再来
 		return
 	}
-	if !ok {
-		if reg != nil && reg.srv != nil {
-			reg.srv.Close(d.Buf, reg.path)
+	extras := a.lspExtrasOf(d)
+	n := &lspReg{path: d.Abs, root: d.Root, ver: ver, set: a.lsps.set, lang: d.Buf.Language()}
+	// 旧登记里还能接着用的服务器：同一个文件（路径、根没变）、Spec 还是那个
+	var old []lspSide
+	if reg != nil {
+		if reg.srv != nil {
+			old = append(old, lspSide{reg.srv, reg.spec})
 		}
-		if a.lsps.docs == nil {
-			a.lsps.docs = map[*editor.Buffer]*lspReg{}
+		old = append(old, reg.extras...)
+	}
+	keep := reg != nil && reg.path == d.Abs && reg.root == d.Root
+	take := func(want lsp.Spec) *lsp.Server {
+		for i, o := range old {
+			if keep && o.srv != nil && reflect.DeepEqual(o.spec, want) {
+				old[i].srv = nil
+				return o.srv
+			}
 		}
-		a.lsps.docs[d.Buf] = &lspReg{ver: ver, set: a.lsps.set, lang: d.Buf.Language(), path: d.Abs}
-		return
+		return nil
 	}
-	cmd := strings.Join(sp.Cmd, " ")
-	if reg != nil && reg.srv != nil && reg.name == sp.Name && reg.cmd == cmd && reg.path == d.Abs && reg.root == d.Root {
-		if reg.ver != ver {
-			reg.srv.Change(a.lspDoc(d, reg))
+	var fresh []*lsp.Server // 新加的：旧的都 Close 了以后再 Open
+	use := func(want lsp.Spec) *lsp.Server {
+		if s := take(want); s != nil {
+			if reg.ver != ver {
+				s.Change(a.lspDoc(d, n))
+			}
+			return s
 		}
-		reg.ver, reg.set, reg.lang = ver, a.lsps.set, d.Buf.Language()
-		return
+		a.lspSubscribe()
+		s := a.lsp().Ensure(a, want, d.Root)
+		fresh = append(fresh, s)
+		return s
 	}
-	if reg != nil && reg.srv != nil {
-		reg.srv.Close(d.Buf, reg.path)
+	if ok {
+		n.srv, n.name, n.cmd, n.spec = use(sp), sp.Name, strings.Join(sp.Cmd, " "), sp
 	}
-	a.lspSubscribe()
-	srv := a.lsp().Ensure(a, sp, d.Root)
-	n := &lspReg{srv: srv, name: sp.Name, cmd: cmd, spec: sp, path: d.Abs, root: d.Root, ver: ver, set: a.lsps.set, lang: d.Buf.Language()}
+	for _, e := range extras {
+		n.extras = append(n.extras, lspSide{use(e), e})
+	}
+	for _, o := range old {
+		if o.srv != nil {
+			o.srv.Close(d.Buf, reg.path)
+		}
+	}
 	if a.lsps.docs == nil {
 		a.lsps.docs = map[*editor.Buffer]*lspReg{}
 	}
 	a.lsps.docs[d.Buf] = n
-	srv.Open(a.lspDoc(d, n))
+	for _, s := range fresh {
+		s.Open(a.lspDoc(d, n))
+	}
+	if len(extras) > 0 {
+		a.lspDropCoveredLint(d)
+	}
 }
 
 // lspDoc 是 d 现在的样子（快照，后台 goroutine 里也能读）。
@@ -396,9 +472,7 @@ func (a *App) lspSweep() {
 	}
 	for b, reg := range a.lsps.docs {
 		if !live[b] {
-			if reg.srv != nil {
-				reg.srv.Close(b, reg.path)
-			}
+			reg.closeAll(b)
 			delete(a.lsps.docs, b)
 		}
 	}
@@ -417,9 +491,7 @@ func (a *App) lspRelease(d *docs.Doc) {
 			return
 		}
 	}
-	if reg.srv != nil {
-		reg.srv.Close(b, reg.path)
-	}
+	reg.closeAll(b)
 	delete(a.lsps.docs, b)
 }
 
@@ -428,9 +500,12 @@ func (a *App) lspSaved(d *docs.Doc) {
 	if d.Buf == nil {
 		return
 	}
-	if reg := a.lsps.docs[d.Buf]; reg != nil && reg.srv != nil {
+	if reg := a.lsps.docs[d.Buf]; reg != nil && reg.attached() {
 		reg.ver = d.Buf.Version()
-		reg.srv.Save(a.lspDoc(d, reg))
+		doc := a.lspDoc(d, reg)
+		for _, s := range reg.servers() {
+			s.Save(doc)
+		}
 	}
 }
 
@@ -447,7 +522,7 @@ func (a *App) lspDetach() {
 	a.lsps.ticks, a.lsps.outline = nil, nil
 	a.lsps.refSeq++
 	a.cancelRefactor("窗口换了工作区")
-	a.lsps.edit.cmdWait = 0
+	a.lsps.edit.cmdWait, a.lsps.edit.cmdBy = 0, nil
 	a.lsps.edit.seq++
 }
 
@@ -486,14 +561,26 @@ func (a *App) lspCheckSettings() {
 	}
 }
 
-// lspResync 按新的生效集合整理这个窗口的登记：服务器不在集合里了（关掉、去掉、改了命令或扩展名）的去掉登记
-// （下一帧 SyncLSP 按新集合重新判断，交给新的服务器或不交），这些名字报的问题清掉。别的登记也会重新判断一次
-// （set 加了一）：新开的服务器接手它管的已经打开的文件，自定义的抢了内置的扩展名时文件换到自定义的那个。
+// lspResync 按新的生效集合整理这个窗口的登记：服务器不在集合里了（关掉、去掉、改了命令或扩展名）的收到 didClose、
+// 从登记里拿掉（主服务器、附加的各管各的；一个都不剩的登记整个去掉），下一帧 SyncLSP 按新集合重新判断，交给新的
+// 服务器或不交；这些名字报的问题清掉。别的登记也会重新判断一次（set 加了一）：新开的服务器接手它管的已经打开的
+// 文件，自定义的抢了内置的扩展名时文件换到自定义的那个，附加的跟着开、关。
 func (a *App) lspResync(prev []lsp.Spec) {
 	cur := a.lsps.specs
 	for b, reg := range a.lsps.docs {
+		had := reg.attached()
 		if reg.srv != nil && !lspHasSpec(cur, reg.spec) {
 			reg.srv.Close(b, reg.path)
+			reg.srv, reg.name, reg.cmd, reg.spec = nil, "", "", lsp.Spec{}
+		}
+		reg.extras = slices.DeleteFunc(reg.extras, func(e lspSide) bool {
+			if lspHasSpec(cur, e.spec) {
+				return false
+			}
+			e.srv.Close(b, reg.path)
+			return true
+		})
+		if had && !reg.attached() {
 			delete(a.lsps.docs, b)
 		}
 	}
@@ -531,9 +618,11 @@ type LSPServerInfo struct {
 	// Procs 是它的每个服务器（共用一个进程的一个；每个仓库一个进程的每个仓库一个），按仓库排
 	Procs []LSPProc
 	// Taken 是它的扩展名里归别的服务器管的（自定义的优先于内置的，几个自定义的名字小的优先），按它的扩展名的顺序；
-	// 关着的也算（开了以后会怎样）。AllTaken 是全被接手了：开着也一个文件都不会交给它。
+	// 关着的也算（开了以后会怎样）。AllTaken 是全被接手了：开着也一个文件都不会交给它。附加的服务器没有这回事（空）。
 	Taken    []LSPTaken
 	AllTaken bool
+	// Extra 是附加的服务器（lsp.Spec.Extra，ruff）：和主服务器一起拿到它的语言的文件，不抢扩展名
+	Extra bool
 }
 
 // LSPProc 是一个服务器（进程）的状态。
@@ -602,7 +691,7 @@ func (a *App) LSPServers() []LSPServerInfo {
 			sp.Cmd = c
 		}
 		list = append(list, entry{LSPServerInfo{Name: base.Name, Langs: slices.Clone(base.Langs), On: e.On, Cmd: strings.Join(sp.Cmd, " "),
-			CmdSet: strings.TrimSpace(e.Cmd) != "", Exts: slices.Sorted(maps.Keys(base.LangIDs)), Install: base.Install}, sp})
+			CmdSet: strings.TrimSpace(e.Cmd) != "", Exts: slices.Sorted(maps.Keys(base.LangIDs)), Install: base.Install, Extra: base.Extra}, sp})
 	}
 	for _, name := range slices.Sorted(maps.Keys(set)) {
 		e := set[name]
@@ -649,12 +738,15 @@ func (a *App) LSPServers() []LSPServerInfo {
 		if in.Err == "" && in.State == lsp.Idle && h.missing[in.Name] {
 			in.State = lsp.Missing
 		}
-		// 扩展名归谁：在生效集合里（关着的当它开着）按 lsp.Resolve 挑
+		// 扩展名归谁：在生效集合里（关着的当它开着）按 lsp.Resolve 挑；附加的不归谁管
 		specs := a.lsps.specs
 		if !lspHasSpec(specs, en.sp) {
 			specs = append(slices.Clone(specs), en.sp)
 		}
 		for _, ext := range in.Exts {
+			if in.Extra {
+				break
+			}
 			if by, ok := lsp.Resolve(specs, "f"+ext); ok && by.Name != in.Name {
 				in.Taken = append(in.Taken, LSPTaken{Ext: ext, By: by.Name})
 			}
@@ -683,11 +775,31 @@ func (a *App) LSPStatus() (info LSPServerInfo, ok bool) {
 		}
 	}
 	for _, in := range infos {
-		if !in.Custom && slices.Contains(in.Langs, lang) {
+		if !in.Custom && !in.Extra && slices.Contains(in.Langs, lang) {
 			return in, true
 		}
 	}
 	return LSPServerInfo{}, false
+}
+
+// LSPStatuses 是当前标签开着的所有语言服务器（状态栏那一项）：管它的主服务器在前（开着时），后面是跟着一起拿到它的
+// 附加服务器（开着的、服务这种语言又管这个扩展名的）。都关着、不是代码文件时为空。
+func (a *App) LSPStatuses() []LSPServerInfo {
+	d := a.CurrentDoc()
+	if d == nil || d.Kind != docs.File || d.Buf == nil || d.Abs == "" {
+		return nil
+	}
+	var out []LSPServerInfo
+	if in, ok := a.LSPStatus(); ok && in.On {
+		out = append(out, in)
+	}
+	extras := lsp.Extras(a.lsps.specs, d.Abs, langName(d))
+	for _, in := range a.LSPServers() {
+		if in.Extra && in.On && slices.ContainsFunc(extras, func(sp lsp.Spec) bool { return sp.Name == in.Name }) {
+			out = append(out, in)
+		}
+	}
+	return out
 }
 
 // LSPOn 是名为 name 的语言服务器在生效集合里（设置里开着；自定义的还要填得对）。
@@ -732,35 +844,41 @@ func lspToggle(name, title string) *Command {
 		Checked: func(a *App) bool { return a.LSPOn(name) }, Run: func(a *App) { a.LSPToggle(name) }}
 }
 
-// LSPRestart 重启名为 name 的语言服务器（空是所有开着的）：清掉崩溃计数、停止和找不到的状态，重新取登录环境（装好了就找得到）。
-func (a *App) LSPRestart(name string) {
+// lspPicked 说明 names 里有 name（names 为空或有 "" 是所有的）。
+func lspPicked(names []string, name string) bool {
+	return len(names) == 0 || slices.Contains(names, "") || slices.Contains(names, name)
+}
+
+// LSPRestart 重启这几个名字的语言服务器（不给或给 "" 是所有开着的；状态栏那一项给当前标签的几个）：清掉崩溃计数、
+// 停止和找不到的状态，重新取登录环境（装好了就找得到）。
+func (a *App) LSPRestart(names ...string) {
 	h := a.lspHub()
 	a.lspCheckSettings()
-	n := 0
+	var done []string
 	for _, sp := range a.lsps.specs {
-		if name == sp.Name || name == "" {
+		if lspPicked(names, sp.Name) {
 			a.lspClear(sp.Name, "", true)
 			h.m.Restart(sp.Name)
-			n++
+			done = append(done, sp.Name)
 		}
 	}
 	h.stopped, h.dirty = false, true
 	switch {
-	case n == 0:
+	case len(done) == 0:
 		a.Toast = i18n.T("没有开着的语言服务器（设置里开）")
-	case name != "":
-		a.Toast = i18n.Tf("正在重启 %s…", name)
+	case len(names) > 0 && !slices.Contains(names, ""):
+		a.Toast = i18n.Tf("正在重启 %s…", strings.Join(done, ", "))
 	default:
 		a.Toast = i18n.T("正在重启语言服务器…")
 	}
 }
 
-// LSPStop 停掉名为 name 的语言服务器（空是所有的），到重启之前不再起；跳到定义、悬停退回按名字找。
-func (a *App) LSPStop(name string) {
+// LSPStop 停掉这几个名字的语言服务器（不给或给 "" 是所有的），到重启之前不再起；跳到定义、悬停退回按名字找。
+func (a *App) LSPStop(names ...string) {
 	h := a.lspHub()
 	a.lspCheckSettings()
 	for _, sp := range a.lsps.specs {
-		if name == "" || name == sp.Name {
+		if lspPicked(names, sp.Name) {
 			h.m.Stop(sp.Name)
 			a.lspClear(sp.Name, "", true)
 		}

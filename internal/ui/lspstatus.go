@@ -11,8 +11,10 @@ import (
 )
 
 // 这个文件是状态栏右边的语言服务器那一项（lspStatus，statusbar.go 摆在当前标签那几项前面）和点开的菜单：
-// 当前标签的语言有内置的语言服务器、并且设置里开着时才有。字是服务器的名字；正在启动、在报进度（加载包、建索引）
-// 时带个转圈，进度的字在悬停提示和无障碍标签里；出错带个琥珀色的点，找不到、停了的字更淡。点开：重启、停止、显示日志、打开设置（到"语言服务器"那一页）。
+// 当前标签的语言有内置的语言服务器、并且设置里开着时才有。字是服务器的名字（一个文件交给了几个时用 ", " 连起来，
+// 主服务器在前："ty, ruff"）；有一个正在启动、在报进度（加载包、建索引）时带个转圈，进度的字在悬停提示和无障碍标签里；
+// 有一个出错带个琥珀色的点，全都找不到、停了的字更淡。点开：重启、停止（这个文件的几个服务器一起）、显示日志、
+// 打开设置（到"语言服务器"那一页）。
 
 // lspDotD 是出错时名字前那个琥珀色圆点的直径。
 const lspDotD = 6
@@ -45,8 +47,32 @@ func lspStatusLabel(in app.LSPServerInfo) string {
 	return i18n.Tf("语言服务器：%s（%s）", in.Name, lspStateWord(in.State))
 }
 
+// lspStatusesLabel 是几个服务器时状态栏那一项的无障碍标签：每个一段，用逗号（i18n.Comma）连起来（一个时就是 lspStatusLabel）。
+func lspStatusesLabel(ins []app.LSPServerInfo) string {
+	parts := make([]string, len(ins))
+	for i, in := range ins {
+		parts[i] = lspStatusLabel(in)
+	}
+	return strings.Join(parts, i18n.Comma())
+}
+
 // lspStatusTip 是状态栏那一项的悬停提示：状态、进程号、管着几个仓库、出错的原因，最后一句点开做什么。
 func lspStatusTip(in app.LSPServerInfo) string {
+	return lspStatusesTip([]app.LSPServerInfo{in})
+}
+
+// lspStatusesTip 是几个服务器时的悬停提示：每个服务器一段（lspTipLines），最后一句点开做什么。
+func lspStatusesTip(ins []app.LSPServerInfo) string {
+	var lines []string
+	for _, in := range ins {
+		lines = append(lines, lspTipLines(in)...)
+	}
+	lines = append(lines, i18n.T("点开可以重启、停止、看日志"))
+	return strings.Join(lines, "\n")
+}
+
+// lspTipLines 是一个服务器在悬停提示里的那几行。
+func lspTipLines(in app.LSPServerInfo) []string {
 	lines := []string{i18n.Tf("语言服务器：%s（%s）", in.Name, lspStateWord(in.State))}
 	if in.Pid > 0 {
 		lines = append(lines, i18n.Tf("进程 %d · %s", in.Pid, i18n.Tn("%d 个文件夹", in.Folders)))
@@ -60,8 +86,7 @@ func lspStatusTip(in app.LSPServerInfo) string {
 	case in.Err != "":
 		lines = append(lines, firstLine(in.Err))
 	}
-	lines = append(lines, i18n.T("点开可以重启、停止、看日志"))
-	return strings.Join(lines, "\n")
+	return lines
 }
 
 // firstLine 是 s 的第一行。
@@ -70,20 +95,40 @@ func firstLine(s string) string {
 	return s
 }
 
-// lspStatus 是状态栏的语言服务器那一项（当前标签的语言有内置的、并且开着时）。
+// lspStatus 是状态栏的语言服务器那一项（当前标签有开着的语言服务器时；主服务器、附加的几个合成一项）。
 func lspStatus(a *app.App, c *wui.Context) {
-	in, ok := a.LSPStatus()
-	if !ok || !in.On {
+	ins := a.LSPStatuses()
+	if len(ins) == 0 {
 		return
 	}
 	t := c.Theme()
+	names := make([]string, len(ins))
+	shown := make([]string, len(ins))
+	spin, failed, dim := false, false, true
+	for i, in := range ins {
+		names[i], shown[i] = in.Name, in.Name
+		switch in.State {
+		case lsp.Missing:
+			shown[i] = i18n.Tf("%s 未找到", in.Name)
+		case lsp.Starting:
+			spin = true
+		case lsp.Ready:
+			spin = spin || in.Progress != "" // 就绪了还在加载（进度）也转
+		case lsp.Failed:
+			failed = true
+		}
+		switch in.State {
+		case lsp.Missing, lsp.Disabled, lsp.Stopped, lsp.Idle:
+		default:
+			dim = false
+		}
+	}
 	fg := t.TextMuted
-	switch in.State {
-	case lsp.Missing, lsp.Disabled, lsp.Stopped, lsp.Idle:
+	if dim {
 		fg = t.TextMuted.Alpha(0.7)
 	}
 	x := wui.Row(c).Gap(4).AlignItems(wui.Center).Shrink(0).Cursor(wui.CursorPointer).
-		Label(lspStatusLabel(in)).Tooltip(lspStatusTip(in))
+		Label(lspStatusesLabel(ins)).Tooltip(lspStatusesTip(ins))
 	if x.Hovered() {
 		fg = t.Text
 	}
@@ -91,28 +136,26 @@ func lspStatus(a *app.App, c *wui.Context) {
 		// 转圈、圆点总占着一个小图标的位置（没有时空着）：进度来来去去，名字和左边几项不跳
 		wui.Row(c).Size(iconInline, iconInline).Shrink(0).AlignItems(wui.Center).Justify(wui.Center).Children(func() {
 			switch {
-			case in.State == lsp.Starting, in.State == lsp.Ready && in.Progress != "": // 就绪了还在加载（进度）也转
+			case spin:
 				wui.Spinner(c).Size(iconInline, iconInline)
-			case in.State == lsp.Failed:
+			case failed:
 				wui.Box(c).Size(lspDotD, lspDotD).Radius(lspDotD / 2).Background(t.Warning).Shrink(0)
 			}
 		})
-		name := in.Name
-		if in.State == lsp.Missing {
-			name = i18n.Tf("%s 未找到", in.Name)
-		}
-		wui.Text(c, name).FontSize(10.5).TextColor(fg).SingleLine().Shrink(0)
+		wui.Text(c, strings.Join(shown, ", ")).FontSize(10.5).TextColor(fg).SingleLine().Shrink(0)
 	})
-	menuButton(a, c, x, menuOwner{"status.lsp", in.Name}, func(m menu) { lspMenu(a, m, in.Name) })
+	key := strings.Join(names, ",")
+	menuButton(a, c, x, menuOwner{"status.lsp", key}, func(m menu) { lspMenu(a, m, names) })
 }
 
-// lspMenu 是点状态栏语言服务器那一项弹的菜单。
-func lspMenu(a *app.App, m menu, name string) {
-	if m.Item(i18n.Tf("重启 %s", name)).Chosen() {
-		a.LSPRestart(name)
+// lspMenu 是点状态栏语言服务器那一项弹的菜单：重启、停止都对这个文件的几个服务器一起。
+func lspMenu(a *app.App, m menu, names []string) {
+	all := strings.Join(names, ", ")
+	if m.Item(i18n.Tf("重启 %s", all)).Chosen() {
+		a.LSPRestart(names...)
 	}
-	if m.Item(i18n.Tf("停止 %s", name)).Chosen() {
-		a.LSPStop(name)
+	if m.Item(i18n.Tf("停止 %s", all)).Chosen() {
+		a.LSPStop(names...)
 	}
 	m.Separator()
 	if shortcut(m.Item(i18n.T("显示语言服务器日志")), "lsp.log").Chosen() {

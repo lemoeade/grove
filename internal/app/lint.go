@@ -17,6 +17,7 @@ import (
 
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/i18n"
+	"github.com/lemoeade/grove/internal/lsp"
 )
 
 // 检查：保存时（设置“格式化”页的“保存时检查”，默认关）或手动（“检查当前文件”、编辑器右键）跑一条外部命令
@@ -178,7 +179,9 @@ func (a *App) ProblemList() (list []Problem, errs, warns int) {
 	}
 	slices.SortStableFunc(list, func(x, y Problem) int {
 		return cmp.Or(cmp.Compare(rank(x.Root), rank(y.Root)), cmp.Compare(x.Root, y.Root), cmp.Compare(x.Rel, y.Rel),
-			cmp.Compare(x.Line, y.Line), cmp.Compare(x.Col, y.Col), cmp.Compare(x.Msg, y.Msg))
+			cmp.Compare(x.Line, y.Line), cmp.Compare(x.Col, y.Col), cmp.Compare(x.Msg, y.Msg),
+			// 同一处两个语言服务器（ty、ruff）报了一样的：按来源排，不随 map 的遍历顺序跳
+			cmp.Compare(x.Source, y.Source))
 	})
 	p.list, p.listGen, p.errs, p.warns = list, p.Gen, errs, warns
 	p.listOrd = p.listOrd[:0]
@@ -253,9 +256,62 @@ func (a *App) lint(d *docs.Doc, manual bool) {
 	}
 }
 
+// lspLints 是哪个附加的语言服务器和哪种语言的内置默认检查命令管同一件事（ruff server 和 ruff check 报的是同一批）：
+// 它接上了一个文件，这个文件就不再跑那条默认命令，免得一个问题报两遍。设置里另填了检查命令的照跑。
+var lspLints = map[string]string{lsp.Ruff: "Python"}
+
+// lintByLSP 是 d 的内置默认检查交给了哪个接上的语言服务器（"" = 没有交出去，照常跑命令）：设置里填了命令的（包括关掉）、
+// 服务器失败了的不算。
+func (a *App) lintByLSP(d *docs.Doc, lang string) string {
+	if d == nil || strings.TrimSpace(a.St.Settings.Linters[lang]) != "" {
+		return ""
+	}
+	reg := a.lsps.docs[d.Buf]
+	if reg == nil || reg.path != d.Abs {
+		return ""
+	}
+	for _, e := range reg.extras {
+		if lspLints[e.spec.Name] == lang {
+			if st := e.srv.State(); st != lsp.Failed && st != lsp.Missing {
+				return e.spec.Name
+			}
+		}
+	}
+	return ""
+}
+
+// lspDropCoveredLint 是 d 接上了管它默认检查的服务器（lintByLSP）：丢掉这个文件之前那条默认命令报的问题（不然
+// 服务器的和旧的命令行的叠在一起，而且命令不再跑，旧的永远不会更新）。
+func (a *App) lspDropCoveredLint(d *docs.Doc) {
+	lang := langName(d)
+	if a.lintByLSP(d, lang) == "" {
+		return
+	}
+	src, _, _ := strings.Cut(strings.TrimSpace(DefaultLinters[lang]), " ")
+	p := &a.Probs
+	set := lintSet{d.Root, lang}
+	qs := p.sets[set]
+	keep := slices.DeleteFunc(slices.Clone(qs), func(q Problem) bool { return q.Source == src && q.Abs() == d.Abs })
+	if len(keep) == len(qs) {
+		return
+	}
+	if len(keep) > 0 {
+		p.sets[set] = keep
+	} else {
+		delete(p.sets, set)
+	}
+	a.touchProblems(map[string]bool{d.Abs: true})
+}
+
 func (a *App) lintFrom(sn lintSnap, manual bool) {
 	d := sn.d
 	lang := langName(d)
+	if name := a.lintByLSP(d, lang); name != "" {
+		if manual {
+			a.Toast = i18n.Tf("%s 语言服务器已经在检查这个文件（设置里另填检查命令才会再跑命令行的）", name)
+		}
+		return
+	}
 	cmd := a.LinterOf(lang)
 	if cmd == "" {
 		if manual {

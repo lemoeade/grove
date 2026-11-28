@@ -78,6 +78,26 @@ func TestParseProblems(t *testing.T) {
 	}
 }
 
+// ruff 0.17.6 的 `ruff check --output-format concise <绝对路径>` 原样的输出（在仓库根跑，路径是相对仓库根的；
+// 语法错是 invalid-syntax 开头；末尾的汇总行不是问题）。
+func TestParseProblemsRuff(t *testing.T) {
+	const root = "/r"
+	out := "pkg/b.py:1:8: F401 [*] `os` imported but unused\n" +
+		"pkg/b.py:2:16: F821 Undefined name `undefined_name`\n" +
+		"pkg/bad.py:1:7: invalid-syntax: Expected a parameter or the end of the parameter list\n" +
+		"Found 3 errors.\n" +
+		"[*] 1 fixable with the `--fix` option.\n"
+	E := editor.SeverityError
+	want := []Problem{
+		{Root: root, Rel: "pkg/b.py", Line: 1, Col: 8, Sev: E, Msg: "F401 [*] `os` imported but unused"},
+		{Root: root, Rel: "pkg/b.py", Line: 2, Col: 16, Sev: E, Msg: "F821 Undefined name `undefined_name`"},
+		{Root: root, Rel: "pkg/bad.py", Line: 1, Col: 7, Sev: E, Msg: "invalid-syntax: Expected a parameter or the end of the parameter list"},
+	}
+	if got := ParseProblems(out, root); !slices.Equal(got, want) {
+		t.Fatalf("得到 %+v", got)
+	}
+}
+
 // 检查跑起来（临时仓库，命令都是 shell 一行，不跑真的 go vet）：保存时跑、问题标进编辑器（行列换成偏移）；退出 0 清掉；
 // 没装、超时提示里说、记进输出栏；{file}、{dir} 只换掉自己那一片；跑着时又存只再跑一次；跑的时候打了字，位置跟着挪。
 func TestLintOnSave(t *testing.T) {

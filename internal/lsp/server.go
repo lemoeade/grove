@@ -418,7 +418,8 @@ func workspaceFolders(roots []string) []WorkspaceFolder {
 }
 
 // syncFoldersLocked 让就绪的服务器的 folder 跟上登记的：支持 didChangeWorkspaceFolders 就发增减；
-// 不支持而又多了新根时重启进程（initialize 里带上全部根）；只是少了根时不管，下次重启时去掉。
+// 支持 workspace folder 但不接受增减、又多了新根时重启进程（initialize 里带上全部根）；只是少了根时不管，下次重启时去掉；
+// 根本不支持 workspace folder 的不重启。
 func (s *Server) syncFoldersLocked() {
 	ss := s.sess
 	if ss == nil || !ss.ready || !s.spec.Folders {
@@ -443,6 +444,15 @@ func (s *Server) syncFoldersLocked() {
 		ss.conn.Notify(MethodDidChangeFolders, DidChangeWorkspaceFoldersParams{Event: WorkspaceFoldersChangeEvent{
 			Added: workspaceFolders(added), Removed: workspaceFolders(removed),
 		}})
+		ss.folders = want
+		return
+	}
+	if !ss.caps.Folders {
+		// 根本没声明支持 workspace folder（typescript-language-server 6.1.0 就是）：它只看 initialize 的 rootUri
+		// （第一个根，加根时不变），重启了也用不上新根，只会白白丢掉加载好的项目。照常服务新根下的文件，只记下来。
+		if len(added) > 0 {
+			s.logf("服务器不支持 workspace folder，不重启；新根 %s 下的文件照常发给它", strings.Join(added, ", "))
+		}
 		ss.folders = want
 		return
 	}

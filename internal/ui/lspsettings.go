@@ -17,7 +17,7 @@ import (
 )
 
 // 这个文件是设置窗口的"语言服务器"那一页（和界面语言的"语言"页不是一回事），排成一张紧凑的表：
-//   - 第一块是内置的服务器，一个一行：箭头、名字、服务的语言，右边一个短的状态（关着 / 未启动 / 运行中 / 出错 / 未找到）和开关。
+//   - 第一块是内置的服务器，一个一行：箭头、名字、服务的语言，右边一个短的状态（关着 / 等待文件 / 运行中 / 出错 / 未找到）和开关。
 //     点这一行展开：说明、命令框（空着用内置的，灰字是内置的命令）、找不到时的安装命令（能复制，Grove 不替你装）、
 //     状态行和停止 / 重启、被别的服务器接手的扩展名、每个仓库一个进程的每个进程一行。
 //   - 第二块"自定义服务器"：设置里加的（lspcustom），一个一行，副标题是扩展名；展开后是名字 / 扩展名 / languageId / 命令
@@ -35,11 +35,12 @@ const (
 
 // lspDescs 是每个内置服务器展开后的说明（中文原文，搜索时中英文都认）。
 var lspDescs = map[string]string{
-	lsp.Gopls:         "Go：跳到定义、悬停时的类型和文档、诊断（问题面板）、补全、签名帮助、大纲和工作区符号、查找引用、重命名符号、代码操作；格式化设置里写 lsp 时也由它格式化",
-	lsp.TSServer:      "TypeScript、JavaScript：跳到定义、悬停时的类型和文档、诊断（问题面板）、补全、签名帮助、大纲和工作区符号、查找引用、重命名符号、代码操作；格式化设置里写 lsp 时也由它格式化",
-	lsp.Clangd:        "C、C++、Objective-C：跳到定义、悬停、诊断、补全、签名帮助、大纲、查找引用、重命名符号、快速修复和重构；格式化设置里写 lsp 时也由它格式化（没有 .clang-format 也行）。每个仓库一个进程；后台索引关着，所以查找引用、重命名只看得到打开着的文件。随 Xcode 命令行工具提供（xcode-select --install）",
-	lsp.RustAnalyzer:  "Rust：跳到定义、悬停、诊断、补全、大纲、查找引用、重命名符号、代码操作。关掉了构建脚本、过程宏、保存时检查和缓存预热，cargo 离线、--locked 运行，所以宏生成的代码看不到。注意：cargo 可能读仓库里的 .cargo/config.toml，那里面能指定要运行的程序；只对信得过的仓库打开",
-	lsp.PyrightServer: "Python：跳到定义、悬停、诊断、补全、签名帮助、大纲、查找引用、重命名符号；只分析打开着的文件。注意：它可能运行仓库的 pyrightconfig.json 或虚拟环境指向的 Python 解释器；只对信得过的仓库打开",
+	lsp.Gopls:        "Go：跳到定义、悬停时的类型和文档、诊断（问题面板）、补全、签名帮助、大纲和工作区符号、查找引用、重命名符号、代码操作；格式化设置里写 lsp 时也由它格式化",
+	lsp.TSServer:     "TypeScript、JavaScript：跳到定义、悬停时的类型和文档、诊断（问题面板）、补全、签名帮助、大纲和工作区符号、查找引用、重命名符号、代码操作；格式化设置里写 lsp 时也由它格式化。工作区符号只搜最近打开的文件所在的项目。要 TypeScript 6 或更早（TypeScript 7 没有它要的 tsserver.js）。注意：第一个仓库里有 node_modules/typescript 时，它用 node 运行里面的 tsserver.js，也就是运行仓库里的代码；只对信得过的仓库打开",
+	lsp.Clangd:       "C、C++、Objective-C：跳到定义、悬停、诊断、补全、签名帮助、大纲、查找引用、重命名符号、快速修复和重构；格式化设置里写 lsp 时也由它格式化（没有 .clang-format 也行）。每个仓库一个进程；后台索引关着，所以查找引用、重命名只看得到打开着的文件。随 Xcode 命令行工具提供（xcode-select --install）",
+	lsp.RustAnalyzer: "Rust：跳到定义、悬停、诊断、补全、签名帮助、大纲和工作区符号、查找引用、重命名符号、代码操作；格式化设置里写 lsp 时也由它格式化（rustfmt）。关掉了构建脚本、过程宏、保存时检查和缓存预热，cargo 离线运行，所以宏生成的代码看不到。注意：它一打开项目就运行 cargo；仓库 .cargo/config.toml 里指定的 rustc 和 rustc-wrapper 已被 Grove 挡住，但仓库的 cargo 配置和 rust-toolchain.toml 还有别的办法让它运行程序；只对信得过的仓库打开",
+	lsp.TyServer:     "Python（Astral 的 ty）：跳到定义、悬停、诊断、补全、签名帮助、大纲和工作区符号、查找引用、重命名符号、快速修复；只给打开着的文件报诊断。它不格式化：Python 的格式化用命令行的 ruff（在“格式化”设置页里），或打开下面的 ruff。以不信任仓库的方式运行，实测不执行仓库虚拟环境里的 Python，也不跑 uv。安装：uv tool install ty@latest",
+	lsp.Ruff:         "Python 的检查和修复（Astral 的 ruff server）：和 ty（或管 .py 的自定义服务器）一起拿到 Python 文件，报 ruff 的诊断（问题面板里写着 ruff），给快速修复、整理 import、修复全部；格式化设置里写 lsp、ty 又不格式化时由它格式化。悬停、跳到定义这些还是问 ty。它接上的文件不再跑内置的 ruff check 检查命令（设置里自己填了检查命令的照跑）；ty 开着时它不报语法错误（ty 已经报了）。以不信任仓库的方式运行，仓库配置里的 uv 格式化后端不会启用。安装：uv tool install ruff@latest",
 }
 
 // lspAddLabel 是"添加语言服务器"那一项的名字；lspAddButton 是收起时那个按钮上的字。
@@ -221,7 +222,7 @@ func lspShortState(c *wui.Context, in app.LSPServerInfo) (string, wui.Color) {
 		}
 		return i18n.T("运行中"), t.Success
 	}
-	return i18n.T("未启动"), t.TextMuted
+	return i18n.T("等待文件"), t.TextMuted // 开着、还没起：显示它管的文件时才起，不是出了错
 }
 
 // lspCaption 是表里一个框上面的小字（名字和一句提示）。
@@ -420,7 +421,15 @@ func lspStatusLine(a *app.App, c *wui.Context, in app.LSPServerInfo) (string, wu
 		}
 		return strings.Join(parts, " · "), t.TextMuted
 	}
-	return i18n.T("开着；打开这种语言的文件时启动"), t.TextMuted
+	return i18n.Tf("开着，还没启动：标签里显示 %s 文件时才启动", lspFiles(in)), t.TextMuted
+}
+
+// lspFiles 是一个服务器管的文件怎么称呼：内置的是语言名（"TypeScript, JavaScript"），自定义的是扩展名（".zig .zon"）。
+func lspFiles(in app.LSPServerInfo) string {
+	if len(in.Langs) > 0 {
+		return strings.Join(in.Langs, ", ")
+	}
+	return strings.Join(in.Exts, " ")
 }
 
 // settingsWant 是下一帧设置窗口要翻到的页（名字，中文原文）：状态栏的"语言服务器设置…"先记下再开设置窗口。

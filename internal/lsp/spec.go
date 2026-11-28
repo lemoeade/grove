@@ -37,15 +37,20 @@ type Spec struct {
 	EditCommands []string
 	// Custom 是用户在设置里加的服务器（见 CustomSpec）：没有 Langs，按扩展名认文件，排在内置的前面（见 Resolve）。
 	Custom bool
+	// Extra 是“附加的”服务器（只有内置的有，比如 ruff）：它从不“管”文件，不参与挑主服务器（Resolve、SpecFor、
+	// SpecForPath 都跳过它）；开着时和主服务器（有没有都行，自定义的也行）一起拿到它的语言、扩展名的文件：
+	// 文档同步、诊断、代码操作、格式化（主服务器不会时）。跳到定义、悬停、补全这些只问主服务器。
+	Extra bool
 }
 
 // 内置服务器的名字。
 const (
-	Gopls         = "gopls"
-	TSServer      = "typescript-language-server"
-	Clangd        = "clangd"
-	RustAnalyzer  = "rust-analyzer"
-	PyrightServer = "pyright"
+	Gopls        = "gopls"
+	TSServer     = "typescript-language-server"
+	Clangd       = "clangd"
+	RustAnalyzer = "rust-analyzer"
+	TyServer     = "ty"
+	Ruff         = "ruff"
 )
 
 // goplsSettings 关掉会联网或往外指的功能：悬停里不放 pkg.go.dev 链接、不跑 vulncheck、不显示 code lens
@@ -67,15 +72,19 @@ func goplsSettings() map[string]any {
 //   - gopls：一个进程管所有仓库根。GOPROXY=off 不下载模块，GOFLAGS=-mod=readonly 不改 go.mod/go.sum，
 //     GOTOOLCHAIN=local 不下载工具链。
 //   - typescript-language-server：一个进程（tsserver 按每个文件最近的 tsconfig 建项目）。关掉自动下载 @types（ATA），
-//     tsserver 内存上限 1536 MB、不写日志；不传 --allowLocalPluginLoads（不加载仓库里的插件）。
+//     tsserver 内存上限 1536 MB、不写日志；不传 --allowLocalPluginLoads。注意它用第一个根的
+//     node_modules/typescript/lib/tsserver.js（有的话），也就是用 node 跑仓库里的这个文件（见 real_ts_test.go）。
+//     它不声明支持 workspace folder（6.1.0），加根时不重启（见 syncFoldersLocked）。安装命令装 typescript@6：
+//     TypeScript 7 是原生的，没有 lib/tsserver.js，typescript-language-server 6.1.0 找不到能用的 TypeScript。
 //   - clangd（C、C++、Objective-C）：每个根一个进程（见 clangdSpec）。
 //   - rust-analyzer：一个进程管所有根（见 rustAnalyzerSpec）。
-//   - pyright：一个进程管所有根（见 pyrightSpec）。
+//   - ty（Python）：一个进程管所有根（见 tySpec）。
+//   - ruff（Python）：附加的服务器（Extra），和 ty 一起拿到 Python 文件，一个进程管所有根（见 ruffSpec）。
 //
 // EditCommands：gopls 的代码操作都带 edit（或 resolve 后带），白名单是空的；typescript-language-server 的重构
-// （提取函数 / 常量等）是只带 command 的 "_typescript.applyRefactoring"，执行时它用 workspace/applyEdit 把编辑发回来。
-// 这个命令名按 typescript-language-server 的源码写的，本机没装，没有对着真的服务器验证过。
-// clangd、rust-analyzer、pyright 见各自的说明。
+// （提取函数 / 常量、移到新文件等）是只带 command 的 "_typescript.applyRefactoring"，执行时它用 workspace/applyEdit
+// 把编辑发回来（对着 typescript-language-server 6.1.0 + TypeScript 6.0.3 验证过，见 TestRealTSServer）。
+// clangd、rust-analyzer、ty 见各自的说明。
 func Specs() []Spec {
 	gs := goplsSettings()
 	return []Spec{
@@ -104,12 +113,13 @@ func Specs() []Spec {
 				"maxTsServerMemory":                 1536,
 				"tsserver":                          map[string]any{"logVerbosity": "off"},
 			},
-			Install:      "npm install -g typescript-language-server typescript",
+			Install:      "npm install -g typescript-language-server typescript@6",
 			EditCommands: []string{"_typescript.applyRefactoring"},
 		},
 		clangdSpec(),
 		rustAnalyzerSpec(),
-		pyrightSpec(),
+		tySpec(),
+		ruffSpec(),
 	}
 }
 
@@ -144,14 +154,15 @@ func clangdSpec() Spec {
 	}
 }
 
-// rustAnalyzerSettings 是 rust-analyzer 的设置（键名按 2025 年的手册）：不跑 build.rs、不展开过程宏（两者都会编译、
-// 执行仓库里的代码），保存时不跑 cargo check；cargo metadata 加 --locked（Cargo.lock 缺了或要改时报错而不是改写它）。
+// rustAnalyzerSettings 是 rust-analyzer 的设置：不跑 build.rs、不展开过程宏（两者都会编译、执行仓库里的代码），
+// 保存时不跑 cargo check，不预先给依赖建索引。这几个键 rust-analyzer 1.90.0 都认（以前写的 cargo.metadataExtraArgs
+// 它根本没有，--locked 从来没传出去过；它自己把 Cargo.lock 复制到临时目录，用 cargo metadata --lockfile-path
+// 跑，仓库里的 Cargo.lock 缺了、旧了都不改，见 TestRealRustAnalyzer）。
 func rustAnalyzerSettings() map[string]any {
 	return map[string]any{
 		"cargo": map[string]any{
-			"buildScripts":      map[string]any{"enable": false},
-			"metadataExtraArgs": []string{"--locked"},
-			"extraEnv":          map[string]any{"CARGO_NET_OFFLINE": "true"},
+			"buildScripts": map[string]any{"enable": false},
+			"extraEnv":     map[string]any{"CARGO_NET_OFFLINE": "true"},
 		},
 		"procMacro":    map[string]any{"enable": false},
 		"checkOnSave":  false,
@@ -159,11 +170,16 @@ func rustAnalyzerSettings() map[string]any {
 	}
 }
 
-// rustAnalyzerSpec 是 rust-analyzer（没有对着真的服务器验证过：本机的 rust-analyzer 是 rustup 的代理，没装组件）。
+// rustAnalyzerSpec 是 rust-analyzer（对着 rustup 装的 rust-analyzer 1.90.0 验证过，见 real_ra_test.go）。
 //
-//   - 一个进程管所有根（rust-analyzer 支持多个 workspace folder 和 didChangeWorkspaceFolders）。
+//   - 一个进程管所有根（rust-analyzer 支持多个 workspace folder 和 didChangeWorkspaceFolders）。编码协商成 utf-8。
 //   - CARGO_NET_OFFLINE=true：cargo 不联网；RUSTUP_AUTO_INSTALL=0：仓库里的 rust-toolchain.toml 指了没装的工具链时
-//     rustup 不去下载（rustup 1.28.1 起认这个变量）。
+//     rustup 报错而不是去下载（rustup 1.28.2 上验证过）。
+//   - RUSTC_WRAPPER=、RUSTC_WORKSPACE_WRAPPER=、RUSTC=rustc：环境变量比 .cargo/config.toml 优先。rust-analyzer 一打开
+//     项目就跑 cargo metadata 和 cargo rustc --print cfg，cargo 会执行仓库 .cargo/config.toml 里 build.rustc-wrapper
+//     和 build.rustc 指的程序（实测两个都执行了）；空的 wrapper 是不用 wrapper，RUSTC=rustc 是 PATH 上的 rustc。
+//     仓库能让 cargo / rustup 跑程序的别的路子（比如 rust-toolchain.toml 用绝对路径指一个“工具链”，rustup 的代理
+//     就直接执行那里面的 rust-analyzer）挡不住，所以设置页仍然说只对信得过的仓库打开。
 //   - 设置见 rustAnalyzerSettings；initializationOptions 和 workspace/configuration 都给同一份。
 //   - EditCommands 为空：它的代码操作都带 edit（或 resolve 后带）；命令（运行、调试、跳到某处）不改文件。
 func rustAnalyzerSpec() Spec {
@@ -173,44 +189,87 @@ func rustAnalyzerSpec() Spec {
 		Cmd:         []string{"rust-analyzer"},
 		LangIDs:     map[string]string{".rs": "rust"},
 		Folders:     true,
-		Env:         []string{"CARGO_NET_OFFLINE=true", "RUSTUP_AUTO_INSTALL=0"},
+		Env:         []string{"CARGO_NET_OFFLINE=true", "RUSTUP_AUTO_INSTALL=0", "RUSTC_WRAPPER=", "RUSTC_WORKSPACE_WRAPPER=", "RUSTC=rustc"},
 		InitOptions: rustAnalyzerSettings(),
 		Settings:    map[string]any{"rust-analyzer": rustAnalyzerSettings()},
 		Install:     "rustup component add rust-analyzer",
 	}
 }
 
-// pyrightSpec 是 pyright（没有对着真的服务器验证过：本机没装）。一个进程管所有根；只给打开的文件报诊断
-// （diagnosticMode=openFilesOnly，不扫整个仓库）。pyright 自带 typeshed，不下载类型桩；它会跑 PATH 上的 python
-// 问 sys.path（不执行仓库里的代码）。EditCommands 为空（整理 import 的命令没有验证过会不会走 applyEdit）。
-func pyrightSpec() Spec {
+// tySpec 是 Astral 的 ty（Python 类型检查器的语言服务器，对着 ty 0.0.112 验证过，见 real_ty_test.go）。
+//
+//   - 一个进程管所有根（它按每个 workspace folder 用 scopeUri 问 "ty" 节的设置）。编码协商成 utf-8。
+//   - 全局选项只从 initializationOptions 读，而且是平铺的：untrustedWorkspace=true（不信任仓库：不跑 uv 之类的
+//     工具），diagnosticMode=openFilesOnly（只给打开的文件报诊断）。不认的键只记一条警告；但有一个值解不开（比如
+//     experimental.useUv 给了 true，它要 "off" / "scripts" / "on"），ty 就把整个对象丢掉、回到默认的信任仓库
+//     （stderr 里记 "Failed to deserialize initialization options"），所以这里只放验证过的键和值。
+//   - Settings 为空：workspace/configuration 回 null（用默认值），ty 也不处理 didChangeConfiguration。
+//   - 实测（untrustedWorkspace 开、关都一样）：仓库里的 .venv/bin/python、pyproject.toml 的
+//     [tool.ty.environment] python 指的程序、PATH 上的 python 都没执行，ty 只读 pyvenv.cfg 和 site-packages 目录。
+//     信任仓库、又把 experimental.useUv 设成 "on" 时它跑 PATH 上的 uv（uv workspace metadata）；不信任时不跑。
+//   - 没有格式化（documentFormattingProvider）：Python 的格式化默认是命令行的 ruff（见设置里的格式化），设成 "lsp"
+//     时问开着的 ruff server（附加的服务器，见 ruffSpec）。
+//   - EditCommands 为空：ty 只声明 ty.printDebugInformation 一个命令；代码操作（quickfix）都直接带 edit。
+func tySpec() Spec {
 	return Spec{
-		Name:    PyrightServer,
-		Langs:   []string{"Python"},
-		Cmd:     []string{"pyright-langserver", "--stdio"},
-		LangIDs: map[string]string{".py": "python", ".pyi": "python", ".pyw": "python"},
-		Folders: true,
-		Settings: map[string]any{"python": map[string]any{"analysis": map[string]any{
-			"diagnosticMode": "openFilesOnly", "autoSearchPaths": true,
-		}}},
-		Install: "npm install -g pyright",
+		Name:        TyServer,
+		Langs:       []string{"Python"},
+		Cmd:         []string{"ty", "server"},
+		LangIDs:     map[string]string{".py": "python", ".pyi": "python", ".pyw": "python"},
+		Folders:     true,
+		InitOptions: map[string]any{"untrustedWorkspace": true, "diagnosticMode": "openFilesOnly"},
+		Install:     "uv tool install ty@latest",
 	}
 }
 
-// SpecFor 是服务语言 lang 的内置 Spec。
+// ruffSpec 是 Astral 的 ruff server（Python 的检查和格式化；对着 ruff 0.17.6 验证过，见 real_ruff_test.go）。
+// 它是附加的服务器（Extra）：和 ty（或管 .py 的自定义服务器，或谁都没有）一起拿到 Python 文件。
+//
+//   - 一个进程管所有根（声明了 workspace folder 和 didChangeWorkspaceFolders，按每个根读它的 pyproject.toml /
+//     ruff.toml）。编码协商成 utf-8，增量同步，不要 didSave。诊断是推的（Grove 不声明拉取），来源 "Ruff"。
+//   - --untrusted-workspace：不信任仓库，不用 “uv 格式化后端”。这个后端只能由客户端设置 format.backend="uv" 打开
+//     （仓库的 pyproject.toml / ruff.toml 里写 backend 是解析错误，那个根的配置整个不用），Grove 不发这个设置；
+//     实测信任 + backend=uv 时它跑 PATH 上的 uv，带着这个参数时改用内置的格式化器。仓库里的 uv、.venv 里的
+//     程序、PATH 上的 python 都没执行过。
+//   - InitOptions 为空（用默认值）：设置在 initializationOptions.settings 下（RuffNoSyntaxErrors）；它不问
+//     workspace/configuration。
+//   - EditCommands 为空：快速修复（含 “Disable for this line” 加 noqa）直接带 edit，source.fixAll.ruff、
+//     source.organizeImports.ruff 要 resolve，resolve 后带 edit；声明的命令（ruff.applyAutofix 等）不执行。
+//   - 有语法错误的文件格式化回空（不报错，stderr 里记一条 WARN）。
+//   - 它也有悬停（noqa 后面的规则号）：Grove 只问主服务器的悬停，没接。
+func ruffSpec() Spec {
+	return Spec{
+		Name:    Ruff,
+		Langs:   []string{"Python"},
+		Cmd:     []string{"ruff", "server", "--untrusted-workspace"},
+		LangIDs: map[string]string{".py": "python", ".pyi": "python", ".pyw": "python"},
+		Folders: true,
+		Install: "uv tool install ruff@latest",
+		Extra:   true,
+	}
+}
+
+// RuffNoSyntaxErrors 是 ruff 的 sp 改成不报语法错误（initializationOptions.settings.showSyntaxErrors=false）：
+// ty 也开着时用（ty 报一样的语法错误，见 app 的 lspSpecSet）。
+func RuffNoSyntaxErrors(sp Spec) Spec {
+	sp.InitOptions = map[string]any{"settings": map[string]any{"showSyntaxErrors": false}}
+	return sp
+}
+
+// SpecFor 是服务语言 lang 的内置 Spec（主服务器，不算附加的）。
 func SpecFor(lang string) (Spec, bool) {
 	for _, s := range Specs() {
-		if slices.Contains(s.Langs, lang) {
+		if !s.Extra && slices.Contains(s.Langs, lang) {
 			return s, true
 		}
 	}
 	return Spec{}, false
 }
 
-// SpecForPath 是管文件 path（按扩展名）的内置 Spec。
+// SpecForPath 是管文件 path（按扩展名）的内置 Spec（主服务器，不算附加的）。
 func SpecForPath(path string) (Spec, bool) {
 	for _, s := range Specs() {
-		if s.Handles(path) {
+		if !s.Extra && s.Handles(path) {
 			return s, true
 		}
 	}
@@ -235,8 +294,9 @@ func (s Spec) key() string {
 	return s.Name + "\x00" + strings.Join(s.Cmd, "\x01") + "\x00" + string(h.Sum(nil))
 }
 
-// Resolve 是 specs 里管文件 path 的那个：自定义的优先（几个都管时取名字最小的），然后是内置的（按 specs 里的顺序）。
-// specs 是 app 现在认的集合（开着的内置服务器，命令换成用户填的，加上自定义的；见 Manager.SetSpecs）。
+// Resolve 是 specs 里管文件 path 的那个（主服务器）：自定义的优先（几个都管时取名字最小的），然后是内置的（按 specs
+// 里的顺序）；附加的（Extra）不算。specs 是 app 现在认的集合（开着的内置服务器，命令换成用户填的，加上自定义的；
+// 见 Manager.SetSpecs）。附加的服务器见 Extras。
 func Resolve(specs []Spec, path string) (Spec, bool) {
 	best := -1
 	for i, s := range specs {
@@ -248,11 +308,23 @@ func Resolve(specs []Spec, path string) (Spec, bool) {
 		return specs[best], true
 	}
 	for _, s := range specs {
-		if !s.Custom && s.Handles(path) {
+		if !s.Custom && !s.Extra && s.Handles(path) {
 			return s, true
 		}
 	}
 	return Spec{}, false
+}
+
+// Extras 是 specs 里会跟着主服务器一起拿到文件 path 的附加服务器（Extra）：编辑器语言 lang 在它的 Langs 里、又管这个
+// 扩展名的，按 specs 里的顺序。主服务器是谁（内置的、自定义的、没有）都不影响。
+func Extras(specs []Spec, path, lang string) []Spec {
+	var out []Spec
+	for _, s := range specs {
+		if s.Extra && slices.Contains(s.Langs, lang) && s.Handles(path) {
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
 // ---- 自定义服务器 ----

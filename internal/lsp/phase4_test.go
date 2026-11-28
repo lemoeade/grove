@@ -28,21 +28,68 @@ func TestPhase4Builtins(t *testing.T) {
 			t.Errorf("%s：%+v", s.Name, s)
 		}
 	}
-	if !slices.Equal(names, []string{lsp.Gopls, lsp.TSServer, lsp.Clangd, lsp.RustAnalyzer, lsp.PyrightServer}) {
+	if !slices.Equal(names, []string{lsp.Gopls, lsp.TSServer, lsp.Clangd, lsp.RustAnalyzer, lsp.TyServer, lsp.Ruff}) {
 		t.Fatalf("内置的服务器 %q", names)
 	}
 	for path, want := range map[string]string{
 		"a.c": lsp.Clangd, "a.H": lsp.Clangd, "a.cpp": lsp.Clangd, "a.mm": lsp.Clangd, "a.m": lsp.Clangd,
-		"a.rs": lsp.RustAnalyzer, "a.py": lsp.PyrightServer, "a.pyi": lsp.PyrightServer, "a.go": lsp.Gopls, "a.zig": "",
+		"a.rs": lsp.RustAnalyzer, "a.py": lsp.TyServer, "a.pyi": lsp.TyServer, "a.pyw": lsp.TyServer, "a.go": lsp.Gopls, "a.zig": "",
 	} {
 		sp, ok := lsp.SpecForPath(path)
 		if sp.Name != want || ok != (want != "") {
 			t.Errorf("%s 归 %q，要 %q", path, sp.Name, want)
 		}
 	}
-	for lang, want := range map[string]string{"C": lsp.Clangd, "C++": lsp.Clangd, "Rust": lsp.RustAnalyzer, "Python": lsp.PyrightServer} {
+	for lang, want := range map[string]string{"C": lsp.Clangd, "C++": lsp.Clangd, "Rust": lsp.RustAnalyzer, "Python": lsp.TyServer} {
 		if sp, _ := lsp.SpecFor(lang); sp.Name != want {
 			t.Errorf("%s 归 %q", lang, sp.Name)
+		}
+	}
+
+	// ruff：附加的服务器，从不“管”文件（SpecFor、SpecForPath、Resolve 都跳过它），Extras 里才有；不信任仓库、不执行命令
+	rf := ss[len(ss)-1]
+	if !rf.Extra || !slices.Equal(rf.Cmd, []string{"ruff", "server", "--untrusted-workspace"}) || !rf.Folders ||
+		len(rf.EditCommands) != 0 || rf.InitOptions != nil || rf.Install != "uv tool install ruff@latest" ||
+		!slices.Equal(rf.Langs, []string{"Python"}) {
+		t.Errorf("ruff 的 Spec：%+v", rf)
+	}
+	for _, ext := range []string{".py", ".pyi", ".pyw"} {
+		if rf.LanguageID("a"+ext) != "python" {
+			t.Errorf("ruff 的 %s：%q", ext, rf.LanguageID("a"+ext))
+		}
+	}
+	if b, _ := json.Marshal(lsp.RuffNoSyntaxErrors(rf).InitOptions); string(b) != `{"settings":{"showSyntaxErrors":false}}` {
+		t.Errorf("RuffNoSyntaxErrors：%s", b)
+	}
+	if sp, ok := lsp.Resolve([]lsp.Spec{rf}, "a.py"); ok {
+		t.Errorf("只有 ruff 时 a.py 不该有主服务器：%s", sp.Name)
+	}
+	if sp, ok := lsp.Resolve(ss, "a.py"); !ok || sp.Name != lsp.TyServer {
+		t.Errorf("a.py 的主服务器 %q", sp.Name)
+	}
+	pyls, err := lsp.CustomSpec(lsp.Custom{Name: "pyls", Command: "pyls", Exts: []string{".py"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		specs      []lsp.Spec
+		path, lang string
+		want       []string
+	}{
+		{ss, "a.py", "Python", []string{lsp.Ruff}},
+		{[]lsp.Spec{rf}, "a.pyi", "Python", []string{lsp.Ruff}},      // 没有主服务器也接上
+		{[]lsp.Spec{pyls, rf}, "a.py", "Python", []string{lsp.Ruff}}, // 自定义的是主服务器也接上
+		{ss, "a.go", "Go", nil},
+		{ss, "a.txt", "Python", nil}, // 扩展名不归它
+		{ss, "a.py", "纯文本", nil},     // 编辑器语言不是 Python
+		{[]lsp.Spec{pyls}, "a.py", "Python", nil},
+	} {
+		var got []string
+		for _, sp := range lsp.Extras(c.specs, c.path, c.lang) {
+			got = append(got, sp.Name)
+		}
+		if !slices.Equal(got, c.want) {
+			t.Errorf("Extras(%s, %s) = %q，要 %q", c.path, c.lang, got, c.want)
 		}
 	}
 
@@ -52,24 +99,36 @@ func TestPhase4Builtins(t *testing.T) {
 		!slices.Equal(c.EditCommands, []string{"clangd.applyTweak"}) || c.Install != "xcode-select --install" {
 		t.Errorf("clangd：%+v", c)
 	}
-	// rust-analyzer：不跑 build.rs / 过程宏 / 保存时的 check，cargo 不联网，cargo metadata 不改 Cargo.lock
+	// rust-analyzer：不跑 build.rs / 过程宏 / 保存时的 check，cargo 不联网；只用 rust-analyzer 认的键（1.90.0 没有
+	// cargo.metadataExtraArgs）；环境变量盖掉仓库 .cargo/config.toml 里的 rustc-wrapper 和 rustc
 	r, _ := lsp.SpecFor("Rust")
 	b, _ := json.Marshal(r.Settings)
-	for _, want := range []string{`"buildScripts":{"enable":false}`, `"procMacro":{"enable":false}`, `"checkOnSave":false`, `"metadataExtraArgs":["--locked"]`} {
+	for _, want := range []string{`"buildScripts":{"enable":false}`, `"procMacro":{"enable":false}`, `"checkOnSave":false`, `"cachePriming":{"enable":false}`} {
 		if !strings.Contains(string(b), want) {
 			t.Errorf("rust-analyzer 的设置里没有 %s：%s", want, b)
 		}
 	}
-	if !r.Folders || !slices.Contains(r.Env, "CARGO_NET_OFFLINE=true") || !slices.Contains(r.Env, "RUSTUP_AUTO_INSTALL=0") ||
-		len(r.EditCommands) != 0 || r.Install != "rustup component add rust-analyzer" {
+	if strings.Contains(string(b), "metadataExtraArgs") {
+		t.Errorf("rust-analyzer 没有 cargo.metadataExtraArgs 这个键：%s", b)
+	}
+	for _, want := range []string{"CARGO_NET_OFFLINE=true", "RUSTUP_AUTO_INSTALL=0", "RUSTC_WRAPPER=", "RUSTC_WORKSPACE_WRAPPER=", "RUSTC=rustc"} {
+		if !slices.Contains(r.Env, want) {
+			t.Errorf("rust-analyzer 的环境里没有 %s：%q", want, r.Env)
+		}
+	}
+	if !r.Folders || len(r.EditCommands) != 0 || r.Install != "rustup component add rust-analyzer" {
 		t.Errorf("rust-analyzer：%+v", r)
 	}
-	// pyright：只给打开的文件报诊断
+	// rust-analyzer 的环境真的盖掉登录环境里的 wrapper（空值也算设了）
+	if env := lsp.MergeEnv([]string{"RUSTC_WRAPPER=sccache", "PATH=/bin"}, r.Env); !slices.Contains(env, "RUSTC_WRAPPER=") || slices.Contains(env, "RUSTC_WRAPPER=sccache") {
+		t.Errorf("合并后的环境：%q", env)
+	}
+	// ty：不信任仓库、只给打开的文件报诊断；全局选项平铺在 initializationOptions 里，没有按节回的设置
 	p, _ := lsp.SpecFor("Python")
-	b, _ = json.Marshal(p.Settings)
-	if !strings.Contains(string(b), `"diagnosticMode":"openFilesOnly"`) || !slices.Equal(p.Cmd, []string{"pyright-langserver", "--stdio"}) ||
-		len(p.EditCommands) != 0 || p.Install != "npm install -g pyright" {
-		t.Errorf("pyright：%+v %s", p, b)
+	b, _ = json.Marshal(p.InitOptions)
+	if string(b) != `{"diagnosticMode":"openFilesOnly","untrustedWorkspace":true}` || len(p.Settings) != 0 || !p.Folders ||
+		!slices.Equal(p.Cmd, []string{"ty", "server"}) || len(p.EditCommands) != 0 || p.Install != "uv tool install ty@latest" {
+		t.Errorf("ty：%+v %s", p, b)
 	}
 }
 

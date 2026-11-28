@@ -288,7 +288,9 @@ func TestRenameInputUI(t *testing.T) {
 
 // 要 resolve 的代码操作：回车后面板留着、那一行转圈、下面写在等谁，服务器给了改动才关面板改；等的时候 Esc 关掉就不改了。
 func TestCodeActionBusyUI(t *testing.T) {
-	a, tt, wait, d, _, _ := refactorUICfg(t, lsptest.Config{Mode: lsptest.Slow, Delay: 400 * time.Millisecond})
+	// 服务器拖的时间要比一帧长得多才看得到转圈：-race 下一帧就要几百毫秒，跟着预算放宽
+	delay := testutil.Budget(400 * time.Millisecond)
+	a, tt, wait, d, _, _ := refactorUICfg(t, lsptest.Config{Mode: lsptest.Slow, Delay: delay})
 	at := strings.Index(refMain, "use()")
 	open := func() {
 		d.St.Select(at, at)
@@ -320,7 +322,7 @@ func TestCodeActionBusyUI(t *testing.T) {
 	if a.Palette.Open {
 		t.Fatal("Esc 该关掉面板")
 	}
-	time.Sleep(time.Second)
+	time.Sleep(delay + 600*time.Millisecond) // 等服务器的回复回来
 	for range 5 {
 		tt.Frame()
 	}

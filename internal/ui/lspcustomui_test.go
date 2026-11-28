@@ -43,7 +43,7 @@ func TestLSPCustomSettingsPage(t *testing.T) {
 		t.Helper()
 		wait(what, func() bool { tt.Frame(); st.Frame(); return cond() })
 	}
-	for _, s := range []string{lsp.Clangd, lsp.RustAnalyzer, lsp.PyrightServer, i18n.T(lspAddLabel), i18n.T(lspCustomTitle)} {
+	for _, s := range []string{lsp.Clangd, lsp.RustAnalyzer, lsp.TyServer, i18n.T(lspAddLabel), i18n.T(lspCustomTitle)} {
 		if !shown(st, s) {
 			t.Fatalf("语言服务器页没有 %q：%q", s, st.Texts())
 		}

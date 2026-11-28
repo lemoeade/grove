@@ -366,7 +366,7 @@ func TestFoldersPerRoot(t *testing.T) {
 }
 
 func TestFoldersRestartWithoutChangeNotifications(t *testing.T) {
-	e := setup(t, lsptest.Config{Mode: lsptest.NoFolders})
+	e := setup(t, lsptest.Config{Mode: lsptest.NoFolderChanges})
 	r1, r2, _ := roots(t)
 	spec := lsptest.Spec(fakeName, true)
 	s := e.m.Ensure("w", spec, r1)
@@ -389,6 +389,35 @@ func TestFoldersRestartWithoutChangeNotifications(t *testing.T) {
 	e.state(s, lsp.Ready)
 	waitFor(t, "第一个进程退出", 2*time.Second, func() bool { ex, _ := e.sp.Servers()[0].Exited(); return ex })
 	waitFor(t, "文档重新打开", time.Second, func() bool { _, _, ok := f2.Text(lsp.FileURI(p)); return ok })
+}
+
+// 根本没声明支持 workspace folder 的服务器（typescript-language-server 就是）只看 rootUri：加根不重启，
+// 新根下的文档照样发给这个进程，workspace/workspaceFolders 的回答里有新根。
+func TestFoldersNoRestartWithoutSupport(t *testing.T) {
+	e := setup(t, lsptest.Config{Mode: lsptest.NoFolders})
+	r1, r2, _ := roots(t)
+	spec := lsptest.Spec(fakeName, true)
+	s := e.m.Ensure("w", spec, r1)
+	e.state(s, lsp.Ready)
+	f := e.nth(1)
+	if s2 := e.m.Ensure("w", spec, r2); s2 != s {
+		t.Fatal("该共用一个 Server")
+	}
+	p := filepath.Join(r2, "b.go")
+	s.Open(doc("w", "h", p, r2, 1, "package b"))
+	waitFor(t, "r2 的文档发到原来的进程", time.Second, func() bool { _, _, ok := f.Text(lsp.FileURI(p)); return ok })
+	time.Sleep(50 * time.Millisecond)
+	if n := len(e.sp.Servers()); n != 1 || f.Count(lsp.MethodDidChangeFolders) != 0 {
+		t.Fatalf("起了 %d 个进程，didChangeWorkspaceFolders %d 次", n, f.Count(lsp.MethodDidChangeFolders))
+	}
+	if ex, _ := f.Exited(); ex || s.Status().State != lsp.Ready {
+		t.Fatalf("进程退出了：%v", s.Status().State)
+	}
+	want := []string{r1, r2}
+	slices.Sort(want)
+	if got := s.Status().Folders; !slices.Equal(got, want) {
+		t.Fatalf("状态里的 folder：%v", got)
+	}
 }
 
 // ---- 文档 ----

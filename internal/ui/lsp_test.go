@@ -165,6 +165,68 @@ func TestLSPStatusItem(t *testing.T) {
 	}
 }
 
+// 一个 Python 文件交给 ty 和 ruff：状态栏那一项写 "ty, ruff"，无障碍标签两段各带状态；有一个出错就带琥珀色的点；
+// 点开的重启、停止对两个一起，日志、设置照旧。
+func TestLSPStatusTwoServers(t *testing.T) {
+	alpha, _, _, ws := testutil.ThreeRepos(t)
+	alpha.Write("a.py", "x = 1  # BAD\n")
+	sp := uiFakeLSP(t, lsptest.Config{}, lsp.TyServer, lsp.Ruff)
+	a, tt, wait := newUI(t, ws, termState(t, false))
+	lspLoaded(a, wait)
+	lspOn(t, a, lsp.TyServer, lsp.Ruff)
+	d := a.OpenFile(a.RepoFor(alpha.Root), "a.py", true)
+	wait("读好 a.py", func() bool { return d.Buf != nil && !d.Loading })
+	label := func(ty, ruff lsp.State) string {
+		return lspStatusesLabel([]app.LSPServerInfo{{Name: lsp.TyServer, State: ty}, {Name: lsp.Ruff, State: ruff}})
+	}
+	ready := label(lsp.Ready, lsp.Ready)
+	wait("两个都就绪", func() bool { tt.Frame(); return shown(tt, ready) })
+	if !tt.HasText("ty, ruff") {
+		t.Fatalf("状态栏该写两个名字：%q", tt.Texts())
+	}
+	if want := i18n.Tf("语言服务器：%s（%s）", lsp.TyServer, lspStateWord(lsp.Ready)) + i18n.Comma() +
+		i18n.Tf("语言服务器：%s（%s）", lsp.Ruff, lspStateWord(lsp.Ready)); ready != want {
+		t.Errorf("标签 %q", ready)
+	}
+	open := func(item string) {
+		t.Helper()
+		cur := ""
+		for _, l := range []string{ready, label(lsp.Stopped, lsp.Stopped), label(lsp.Failed, lsp.Ready)} {
+			if shown(tt, l) {
+				cur = l
+			}
+		}
+		if cur == "" {
+			t.Fatalf("状态栏没有那一项：%q", tt.Texts())
+		}
+		mustClick(t, tt, cur)
+		got := shownMenu(t, tt)
+		for _, w := range []string{i18n.Tf("重启 %s", "ty, ruff"), i18n.Tf("停止 %s", "ty, ruff"), i18n.T("显示语言服务器日志")} {
+			if !slices.Contains(got, w) {
+				t.Fatalf("菜单 %q 里没有 %q", got, w)
+			}
+		}
+		if err := chooseMenu(t, tt, item); err != nil {
+			t.Fatalf("选 %q：%v", item, err)
+		}
+		tt.Frame()
+	}
+	open(i18n.Tf("停止 %s", "ty, ruff"))
+	wait("两个都停了", func() bool {
+		tt.Frame()
+		return shown(tt, label(lsp.Stopped, lsp.Stopped)) && len(sp.Named(lsp.TyServer)) == 0 && len(sp.Named(lsp.Ruff)) == 0
+	})
+	open(i18n.Tf("重启 %s", "ty, ruff"))
+	wait("两个都重启", func() bool { tt.Frame(); return shown(tt, ready) })
+
+	// ty 崩了：ruff 照常，标签里 ty 出错
+	sp.Named(lsp.TyServer)[0].Crash()
+	wait("ty 出错", func() bool { tt.Frame(); return shown(tt, label(lsp.Failed, lsp.Ready)) })
+	if !strings.Contains(lspStatusesTip(a.LSPStatuses()), i18n.Tf("语言服务器：%s（%s）", lsp.Ruff, lspStateWord(lsp.Ready))) {
+		t.Errorf("悬停提示：%q", lspStatusesTip(a.LSPStatuses()))
+	}
+}
+
 // 找不到命令：字是"gopls 未找到"、标签是"未找到"；起不来（不回 initialize）：先转圈"正在启动"，超时后是"出错"带琥珀色的点。
 func TestLSPStatusStates(t *testing.T) {
 	setup := func(t *testing.T, cfg lsptest.Config, names ...string) (*app.App, *wui.Tester, func(string, func() bool)) {
@@ -223,7 +285,7 @@ func TestLSPSettingsPage(t *testing.T) {
 	lspLoaded(a, wait)
 	t.Cleanup(func() { a.LSPManager().StopAll(time.Second) })
 	lspResetUI(t)
-	st := wui.NewTester(SettingsView(a), 860, lspTestH) // 收着的五行、自定义那块、空闲时长，加上展开的 gopls、TypeScript 两项，一屏放下
+	st := wui.NewTester(SettingsView(a), 860, lspTestH) // 收着的六行（含 ruff）、自定义那块、空闲时长，加上展开的 gopls、TypeScript 两项，一屏放下
 	st.SetLocale(i18n.Locale())
 	st.Frame()
 	mustClick(t, st, lspPageName)
@@ -248,7 +310,7 @@ func TestLSPSettingsPage(t *testing.T) {
 	if !a.LSPOn(lsp.Gopls) {
 		t.Fatal("点开关没打开 gopls")
 	}
-	until("开着、还没起", func() bool { return st.HasText(i18n.T("未启动")) })
+	until("开着、还没起", func() bool { return st.HasText(i18n.T("等待文件")) })
 	if lspOpen[lsp.Gopls] {
 		t.Error("点开关不该展开")
 	}
@@ -256,7 +318,9 @@ func TestLSPSettingsPage(t *testing.T) {
 	if !st.HasText(lspDescs[lsp.Gopls]) || !shown(st, i18n.Tf("%s 的命令", lsp.Gopls)) || !shown(st, i18n.Tf("收起 %s", lsp.Gopls)) {
 		t.Fatalf("点名字没展开：%q", st.Texts())
 	}
-	until("展开后的状态行", func() bool { return st.HasText(i18n.T("开着；打开这种语言的文件时启动")) })
+	until("展开后的状态行", func() bool {
+		return st.HasText(i18n.Tf("开着，还没启动：标签里显示 %s 文件时才启动", "Go"))
+	})
 
 	// 打开 Go 文件：在跑，进程号、内存（整个进程组）、文件夹数
 	ra := a.RepoFor(alpha.Root)
@@ -275,7 +339,7 @@ func TestLSPSettingsPage(t *testing.T) {
 	mustClick(t, st, i18n.Tf("展开 %s", lsp.TSServer))
 	x := a.OpenFile(ra, "x.ts", true)
 	wait("读好 x.ts", func() bool { tt.Frame(); return x.Buf != nil && !x.Loading })
-	install := "npm install -g typescript-language-server typescript"
+	install := "npm install -g typescript-language-server typescript@6"
 	until("未找到", func() bool { tt.Frame(); return st.HasText(install) })
 	if !st.HasText(i18n.Tf("没找到 %s，装好后按“重启”：", lsp.TSServer)) || !st.HasText(i18n.T("未找到")) {
 		t.Errorf("找不到时的状态行：%q", st.Texts())
@@ -315,7 +379,8 @@ func TestLSPSettingsPage(t *testing.T) {
 	mustClick(t, st, i18n.Tf("重启 %s", lsp.Gopls))
 	until("又在跑", func() bool { tt.Frame(); return st.HasText(i18n.T("运行中")) })
 
-	// 空闲时长
+	// 空闲时长（先收起 TypeScript：它的说明长，展开着会把这一项挤出窗口）
+	mustClick(t, st, i18n.Tf("收起 %s", lsp.TSServer))
 	mustClick(t, st, i18n.Tf("%s 加大", i18n.T(lspIdleLabel)))
 	if n := a.St.Settings.LSPIdle; n != 11 {
 		t.Errorf("默认 10 分钟加一档是 %d", n)

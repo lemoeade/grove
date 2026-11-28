@@ -47,7 +47,9 @@ const (
 	Crash     Mode = "crash"
 	Garbage   Mode = "garbage"
 	NoFolders Mode = "nofolders"
-	EarlyExit Mode = "earlyexit"
+	// NoFolderChanges 声明支持 workspace folder，但不接受 didChangeWorkspaceFolders。
+	NoFolderChanges Mode = "nofolderchanges"
+	EarlyExit       Mode = "earlyexit"
 )
 
 // DefaultExitLine 是 earlyexit 模式默认往 stderr 写的那行。
@@ -388,7 +390,11 @@ func (s *Server) handle(m *lsp.Incoming) (any, error) {
 		if s.enc() == lsp.UTF8 {
 			caps["positionEncoding"] = "utf-8"
 		}
-		if s.cfg.Mode != NoFolders {
+		switch s.cfg.Mode {
+		case NoFolders:
+		case NoFolderChanges:
+			caps["workspace"] = map[string]any{"workspaceFolders": map[string]any{"supported": true}}
+		default:
 			caps["workspace"] = map[string]any{"workspaceFolders": map[string]any{"supported": true, "changeNotifications": true}}
 		}
 		return map[string]any{"capabilities": caps, "serverInfo": map[string]any{"name": "fake-lsp"}}, nil
