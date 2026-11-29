@@ -128,9 +128,9 @@ func TestScreenshot(t *testing.T) {
 	tt.SetDark(true)
 	shot("dark.png")
 	tt.SetDark(false)
-	a.St.Settings.Backdrop = "flat"
+	a.Shared.Settings.Backdrop = "flat"
 	shot("flat.png")
-	a.St.Settings.Backdrop = ""
+	a.Shared.Settings.Backdrop = ""
 
 	// Git 栏 + Diff 标签 + 输出
 	a.Exec("view.git")
@@ -241,7 +241,7 @@ func TestScreenshotPreviewSettings(t *testing.T) {
 	mustClick(t, st, "编辑器")
 	writeShot(t, st, dir, "settings.png")
 
-	a.St.Settings.Lang = "en"
+	a.Shared.Settings.Lang = "en"
 	a.SettingsChanged()
 	tt.SetLocale(i18n.Locale())
 	a.Exec("view.git")
@@ -262,7 +262,7 @@ func shotAuthor(t *testing.T) {
 // 语言也写进设置：SettingsChanged（如 showGroups）按设置重设语言，不写会被换回中文。
 func shotEnglish(t *testing.T, a *app.App, tt *wui.Tester) {
 	t.Helper()
-	a.St.Settings.Lang = "en"
+	a.Shared.Settings.Lang = "en"
 	i18n.Set("en")
 	tt.SetLocale(i18n.Locale())
 	t.Cleanup(func() { i18n.Set("") })
@@ -570,7 +570,7 @@ func TestScreenshotTerminals(t *testing.T) {
 	tt.SetScale(2)
 	tt.SetTitleBar(shotBar)
 	uitest.SetRightBar(a, false)
-	a.St.BottomH = 400
+	a.Lay.BottomH = 400
 	wait("两个仓库的状态", uitest.AllLoaded(a))
 	r := a.Repos[0]
 	a.ShowSidebar(workspace.ModeGit)
@@ -757,7 +757,7 @@ func TestScreenshotFileIcons(t *testing.T) {
 		tt.Frame()
 		img := tt.Image()
 		b := img.Bounds()
-		return img.SubImage(image.Rect(b.Min.X, b.Min.Y, b.Min.X+int(a.St.SidebarW*2), b.Max.Y))
+		return img.SubImage(image.Rect(b.Min.X, b.Min.Y, b.Min.X+int(a.Lay.SidebarW*2), b.Max.Y))
 	}
 	light := side()
 	tt.SetDark(true)
@@ -1001,7 +1001,7 @@ func TestScreenshotPlainTree(t *testing.T) {
 	a.EnsureFiles(r)
 	wait("文件树", func() bool { return r.Files.Loaded && !r.Files.Loading })
 	a.ToggleDir(r, ".venv")
-	a.St.SidebarW = 300
+	a.Lay.SidebarW = 300
 	for _, dark := range []bool{false, true} {
 		tt.SetDark(dark)
 		tt.Frame()

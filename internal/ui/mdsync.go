@@ -81,7 +81,7 @@ func (v *mdView) sync(a *app.App, c *wui.Context, d *docs.Doc, el wui.Element) {
 		return
 	}
 	now := c.Now()
-	if v.pvSeen && abs64(L-v.pvTop) > 1e-3 && now.After(v.pvQuiet) && el.Hovered() && d.AnchorLine == 0 && !a.St.Settings.NoEditorSync {
+	if v.pvSeen && abs64(L-v.pvTop) > 1e-3 && now.After(v.pvQuiet) && el.Hovered() && d.AnchorLine == 0 && !a.Shared.Settings.NoEditorSync {
 		d.MDSource.ScrollToFrac(L)
 		v.srcTop = L
 		v.edQuiet = now.Add(mdSyncQuiet)

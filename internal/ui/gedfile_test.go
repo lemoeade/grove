@@ -279,7 +279,7 @@ func TestGedFileMarks(t *testing.T) {
 // ⌘K 开头的那几个被菜单的“运行 git 命令…”先拿走，和 mygo 的编辑器一样。
 func TestGedFileBlame(t *testing.T) {
 	a, tt, d, _, wait := openGedFile(t)
-	a.St.Settings.InlineBlame = true
+	a.Shared.Settings.InlineBlame = true
 	d.St.GoTo(text.Pos{Line: 2, Col: 0})
 	wait("行内 blame", func() bool { tt.Frame(); return d.BlameInlay.Text != "" })
 	if p := d.Buf.Pos(d.BlameInlay.Offset); p.Line != 2 {

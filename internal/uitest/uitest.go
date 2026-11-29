@@ -139,7 +139,7 @@ func Idle(r *app.Repo) func() bool {
 
 // SetSettings 改设置，和在设置窗口里改一样走 SettingsChanged。
 func SetSettings(a *app.App, fn func(s *workspace.Settings)) {
-	fn(&a.St.Settings)
+	fn(&a.Shared.Settings)
 	a.SettingsChanged()
 }
 
@@ -161,40 +161,40 @@ func Select(d *docs.Doc, start, end int) { d.St.Select(start, end) }
 // Selected 是选中的文字。
 func Selected(d *docs.Doc) string { return d.St.SelectedText() }
 
-// --- 窗口布局：现在存在 a.St（workspace.State）里，阶段 2 按生命周期拆 St 时只改这里 ---
+// --- 窗口布局：在 a.Lay（workspace.Panels，归窗口）里 ---
 
 // BottomBar 是底栏（终端、输出）开着没有。
-func BottomBar(a *app.App) bool { return a.St.BottomBar }
+func BottomBar(a *app.App) bool { return a.Lay.BottomBar }
 
 // SetBottomBar 开关底栏（直接改状态，不走命令；要测命令的用 a.Exec）。
-func SetBottomBar(a *app.App, on bool) { a.St.BottomBar = on }
+func SetBottomBar(a *app.App, on bool) { a.Lay.BottomBar = on }
 
 // RightBar 是右栏（历史）开着没有。
-func RightBar(a *app.App) bool { return a.St.RightBar }
+func RightBar(a *app.App) bool { return a.Lay.RightBar }
 
 // SetRightBar 开关右栏。
-func SetRightBar(a *app.App, on bool) { a.St.RightBar = on }
+func SetRightBar(a *app.App, on bool) { a.Lay.RightBar = on }
 
 // Sidebar 是左侧栏开着没有。
-func Sidebar(a *app.App) bool { return a.St.Sidebar }
+func Sidebar(a *app.App) bool { return a.Lay.Sidebar }
 
 // SetSidebar 开关左侧栏。
-func SetSidebar(a *app.App, on bool) { a.St.Sidebar = on }
+func SetSidebar(a *app.App, on bool) { a.Lay.Sidebar = on }
 
 // SidebarMode 是左侧栏现在显示哪一页（workspace.ModeFiles / ModeGit / ……）。
-func SidebarMode(a *app.App) string { return a.St.SidebarMode }
+func SidebarMode(a *app.App) string { return a.Lay.SidebarMode }
 
 // SetSidebarMode 切左侧栏的页。
-func SetSidebarMode(a *app.App, mode string) { a.St.SidebarMode = mode }
+func SetSidebarMode(a *app.App, mode string) { a.Lay.SidebarMode = mode }
 
 // FullDiff 是 diff 显示全文（Full-File Diff）。
-func FullDiff(a *app.App) bool { return a.St.FullDiff }
+func FullDiff(a *app.App) bool { return a.Lay.FullDiff }
 
 // SetFullDiff 切 diff 全文 / 只看改动附近。
-func SetFullDiff(a *app.App, on bool) { a.St.FullDiff = on }
+func SetFullDiff(a *app.App, on bool) { a.Lay.FullDiff = on }
 
 // Unified 是 diff 用统一视图（Unified）而不是左右对照。
-func Unified(a *app.App) bool { return a.St.Unified }
+func Unified(a *app.App) bool { return a.Lay.Unified }
 
 // SetUnified 切 diff 统一视图 / 左右对照。
-func SetUnified(a *app.App, on bool) { a.St.Unified = on }
+func SetUnified(a *app.App, on bool) { a.Lay.Unified = on }

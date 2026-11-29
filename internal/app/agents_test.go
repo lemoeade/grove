@@ -134,7 +134,7 @@ func TestWtAgent(t *testing.T) {
 	if a.WtAgent(r, b).State != AgentNone {
 		t.Fatal("goose 不在名单里")
 	}
-	a.St.Settings.AgentNames = "amp, goose"
+	a.Shared.Settings.AgentNames = "amp, goose"
 	if a.WtAgent(r, b).State != AgentIdle {
 		t.Fatal("设置里加了 goose")
 	}

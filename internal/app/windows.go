@@ -46,7 +46,7 @@ type Windows struct {
 	ending   bool     // 问完了、要退出了：不再拦，最后一个窗口关掉时不再退一次
 	keep     []string // 退出（或关最后一个窗口）时开着的窗口，存进 state.json 的 windows；nil 为按现在开着的算
 	store    *workspace.Store
-	shared   *workspace.Shared // 所有窗口的 St.Shared 指着它：最近的表、设置一处改各窗口都看到
+	shared   *workspace.Shared // 所有窗口的 Shared 指着它：最近的表、设置一处改各窗口都看到
 	lspHub   *lspHub           // 所有窗口共用的语言服务器（lsp.go）
 
 	queue   []restoring // 还原时还没开的窗口，按 state.json 的顺序
@@ -212,7 +212,7 @@ func (w *Windows) Open(ws string, from *App) *App {
 	roots, err := workspaceRoots(ws)
 	if err != nil {
 		if from != nil {
-			from.St.RecentWs = slices.DeleteFunc(from.St.RecentWs, func(s string) bool { return s == ws })
+			from.Shared.RecentWs = slices.DeleteFunc(from.Shared.RecentWs, func(s string) bool { return s == ws })
 			from.Fail(i18n.T("打不开工作区"), err)
 		}
 		return nil
@@ -222,8 +222,10 @@ func (w *Windows) Open(ws string, from *App) *App {
 
 // open 建工作区 ws（仓库 roots）的 App，占最小的空槽位，建窗口，再启动（终端、状态读取要等窗口建好）。
 func (w *Windows) open(ws string, roots []string, from *App) *App {
-	a := newApp(ws, roots, w.state(), newWindow())
-	a.StateDir, a.Windows = w.store.Dir(), w
+	win := newWindow()
+	win.Windows = w
+	a := newApp(ws, roots, w.state(), win)
+	a.StateDir = w.store.Dir()
 	a.defaults()
 	if w.Setup != nil {
 		w.Setup(a)

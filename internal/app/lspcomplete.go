@@ -113,7 +113,7 @@ func (a *App) lspComplReady(d *docs.Doc) (*lspReg, lsp.Features) {
 
 // CompletionTrigger 是 text（刚打的一个字）是不是 d 的服务器的补全触发字符（ged 打了它要开补全）。
 func (a *App) CompletionTrigger(d *docs.Doc, text string) bool {
-	if !a.lsps.subbed || d == nil || d.Buf == nil || text == "" || a.St.Settings.NoWordComplete {
+	if !a.lsps.subbed || d == nil || d.Buf == nil || text == "" || a.Shared.Settings.NoWordComplete {
 		return false
 	}
 	reg := a.lsps.docs[d.Buf]
@@ -128,7 +128,7 @@ func (a *App) CompletionTrigger(d *docs.Doc, text string) bool {
 func (a *App) lspComplete(d *docs.Doc, req text.CompletionRequest, local []text.Completion, nsnip int) {
 	a.lspCancelCompl()
 	reg, f := a.lspComplReady(d)
-	if reg == nil || !req.Explicit && a.St.Settings.NoWordComplete {
+	if reg == nil || !req.Explicit && a.Shared.Settings.NoWordComplete {
 		return
 	}
 	tr := lsp.CompletionTrigger{}

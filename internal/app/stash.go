@@ -194,7 +194,7 @@ func (a *App) OpenWeb(u string) {
 // WebOf 是这个仓库的网页：从远程地址认出来的风格，设置 → Git 的"网页风格"表里给这台主机指定了就按那个。
 func (a *App) WebOf(r *Repo) git.Web {
 	w := r.Extra.Web
-	return w.With(git.WebKind(a.St.Settings.WebKindFor(w.Host)))
+	return w.With(git.WebKind(a.Shared.Settings.WebKindFor(w.Host)))
 }
 
 // WebLines 是编辑器右键"在 … 打开这几行"的网页：选区（没选就是光标那行）在网页上的那几行，钉在 WebRef。

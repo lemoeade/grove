@@ -18,7 +18,7 @@ const HistDebounce = 250 * time.Millisecond
 // logQuery 是读这个仓库的历史时用的筛选，日期还没认（hq.resolveDates 在后台填）。
 func (a *App) logQuery(r *Repo) (git.LogQuery, HistQuery) {
 	h := &r.Hist
-	q := git.LogQuery{All: a.St.HistBranches, Path: h.Path, Follow: h.Path != "" && !h.PathDir, Rev: h.Ref}
+	q := git.LogQuery{All: a.Lay.HistBranches, Path: h.Path, Follow: h.Path != "" && !h.PathDir, Rev: h.Ref}
 	hq := ParseHistQuery(a.HistQuery)
 	hq.apply(&q)
 	return q, hq
@@ -61,7 +61,7 @@ func (a *App) ReloadHistories() {
 	a.histTyping.stop()
 	q := strings.TrimSpace(a.HistQuery)
 	for _, r := range a.Repos {
-		if h := &r.Hist; (h.Loaded || h.Loading) && (h.query != q || h.all != a.St.HistBranches || h.agent != a.HistAgent || h.path != h.Path || h.ref != h.Ref) {
+		if h := &r.Hist; (h.Loaded || h.Loading) && (h.query != q || h.all != a.Lay.HistBranches || h.agent != a.HistAgent || h.path != h.Path || h.ref != h.Ref) {
 			a.LoadHistory(r, true)
 		}
 	}
@@ -69,7 +69,7 @@ func (a *App) ReloadHistories() {
 
 // ToggleHistBranches 切换右栏历史的"所有分支"（本地、远程分支和标签），记进 state.json。
 func (a *App) ToggleHistBranches() {
-	a.St.HistBranches = !a.St.HistBranches
+	a.Lay.HistBranches = !a.Lay.HistBranches
 	a.MarkDirty()
 	a.ReloadHistories()
 }
@@ -83,19 +83,19 @@ func (a *App) ToggleHistAgent() {
 
 // ToggleHistGraph 开关右栏历史的提交图，记进 state.json。图是读历史时就算好的，不用重读。
 func (a *App) ToggleHistGraph() {
-	a.St.HistNoGraph = !a.St.HistNoGraph
+	a.Lay.HistNoGraph = !a.Lay.HistNoGraph
 	a.MarkDirty()
 }
 
 // HistGraph 是这个仓库的历史这会儿画不画提交图：开关开着，读的时候没有搜索词、也不是文件历史。
 func (a *App) HistGraph(r *Repo) bool {
-	return !a.St.HistNoGraph && r.Hist.HasGraph()
+	return !a.Lay.HistNoGraph && r.Hist.HasGraph()
 }
 
 // HistDots 是这个仓库的历史画圆点代替提交图：开关开着，但读的时候有搜索词或是文件历史——提交不连续，泳道没意义，
 // 每个提交左边一个点，相邻两行在完整历史里是父子（DotLink）才连一条短线。
 func (a *App) HistDots(r *Repo) bool {
-	return !a.St.HistNoGraph && !r.Plain && len(r.Hist.Commits) > 0 && !r.Hist.HasGraph()
+	return !a.Lay.HistNoGraph && !r.Plain && len(r.Hist.Commits) > 0 && !r.Hist.HasGraph()
 }
 
 // DotLink 是搜出来挨着的两个提交（above 在上）在完整历史里是父子：above 的 Parents 里有 below。
@@ -147,7 +147,7 @@ func (a *App) ShowFileHistory(r *Repo, rel string, dir bool) {
 	a.ClearLocalPath()
 	a.UseRepo(r)
 	r.Hist.Path, r.Hist.PathDir = rel, dir
-	a.St.HistAll, a.St.RightBar = false, true
+	a.Lay.HistAll, a.Lay.RightBar = false, true
 	a.MarkDirty()
 	a.LoadHistory(r, true)
 }

@@ -46,25 +46,9 @@ type State struct {
 	Added  []string `json:"added,omitempty"`
 	Hidden []string `json:"hidden,omitempty"`
 
-	CloneDir string `json:"cloneDir,omitempty"` // 上次克隆到的父目录，克隆对话框默认放这里
-
-	Sidebar      bool `json:"sidebar"`                // 左侧栏
-	RightBar     bool `json:"rightBar"`               // 右栏（历史）
-	HistAll      bool `json:"histAll,omitempty"`      // 右栏显示所有仓库合并的历史（否则只当前仓库）
-	HistBranches bool `json:"histBranches,omitempty"` // 右栏历史读所有分支（本地、远程和标签），否则只 HEAD
-	HistNoGraph  bool `json:"histNoGraph,omitempty"`  // 右栏历史不画提交图（默认画，所以存反过来的，旧文件不用迁移）
-	// 侧栏“打开的编辑器”那一段收起了（开不开在设置里，showOpenEditors）
-	OpenEditorsFolded bool    `json:"openEditorsFolded,omitempty"`
-	BottomBar         bool    `json:"bottomBar"` // 底栏（终端、输出）
-	SidebarMode       string  `json:"sidebarMode,omitempty"`
-	SidebarW          float32 `json:"sidebarW,omitempty"`
-	RightW            float32 `json:"rightW,omitempty"`
-	BottomH           float32 `json:"bottomH,omitempty"`
-	TermW             float32 `json:"termW,omitempty"` // 设置里终端放在右边时它的宽
-
-	Unified  bool `json:"unified,omitempty"`  // diff 统一视图
-	FullDiff bool `json:"fullDiff,omitempty"` // diff 显示全文
-	DiffTrim bool `json:"diffTrim,omitempty"` // diff 忽略行首行尾空白（只有 Grove 自己画的 Diff 认）
+	// Panels 是布局（三栏开关和大小、侧栏的页、diff 和右栏历史的看法）：盘上平铺在顶层，是最近存的那个窗口的；
+	// 在内存里归窗口（app.Window.Lay），只在打开 / 存盘时和这里来回抄。
+	Panels
 
 	// Sessions 按工作区文件的路径记着上次关窗口（或切走）时的样子。
 	Sessions map[string]*Session `json:"sessions,omitempty"`
@@ -88,6 +72,8 @@ type Shared struct {
 	// TaskHistory 是最近跑过的任务（面板 "!" 回车的，最近的在前，最多 MaxTaskHistory 条），面板里靠前。
 	TaskHistory []TaskRun `json:"taskHistory,omitempty"`
 
+	CloneDir string `json:"cloneDir,omitempty"` // 上次克隆到的父目录，克隆对话框默认放这里
+
 	Settings Settings `json:"settings"` // 设置窗口里的那些
 }
 
@@ -109,8 +95,8 @@ type Session struct {
 	Panels *Panels             `json:"panels,omitempty"` // 三栏和 diff、历史的看法；没有 = 用顶层的（最近一次的）
 }
 
-// Panels 是一个工作区的布局：三栏开关和大小、侧栏的页、diff 和右栏历史的看法。存会话时从 State 顶层抄（State.Panels），
-// 打开 / 切到这个工作区时灌回顶层（SetPanels）；顶层照写，是最近一次的，给没记过的工作区和空工作区用。
+// Panels 是一个工作区的布局：三栏开关和大小、侧栏的页、diff 和右栏历史的看法。在内存里是窗口的（app.Window.Lay），
+// 存盘时记进会话、也照写进 State 顶层（嵌着，盘上平铺），顶层是最近一次的，给没记过的工作区和空工作区用。
 type Panels struct {
 	Sidebar           bool    `json:"sidebar"`
 	RightBar          bool    `json:"rightBar"`
@@ -129,20 +115,10 @@ type Panels struct {
 	OpenEditorsFolded bool    `json:"openEditorsFolded,omitempty"`
 }
 
-// Panels 是 st 现在的布局（新的一份）。
-func (st *State) Panels() *Panels {
-	return &Panels{Sidebar: st.Sidebar, RightBar: st.RightBar, BottomBar: st.BottomBar, SidebarMode: st.SidebarMode,
-		SidebarW: st.SidebarW, RightW: st.RightW, BottomH: st.BottomH, TermW: st.TermW, Unified: st.Unified, FullDiff: st.FullDiff, DiffTrim: st.DiffTrim,
-		HistAll: st.HistAll, HistBranches: st.HistBranches, HistNoGraph: st.HistNoGraph, OpenEditorsFolded: st.OpenEditorsFolded}
-}
-
 // SetPanels 把一个工作区记的布局 p 灌回 st，不合理的值换回默认。
 func (st *State) SetPanels(p *Panels) {
-	st.Sidebar, st.RightBar, st.BottomBar, st.SidebarMode = p.Sidebar, p.RightBar, p.BottomBar, p.SidebarMode
-	st.SidebarW, st.RightW, st.BottomH, st.TermW = p.SidebarW, p.RightW, p.BottomH, p.TermW
-	st.Unified, st.FullDiff, st.HistAll, st.HistBranches, st.HistNoGraph = p.Unified, p.FullDiff, p.HistAll, p.HistBranches, p.HistNoGraph
-	st.OpenEditorsFolded, st.DiffTrim = p.OpenEditorsFolded, p.DiffTrim
-	st.clampPanels()
+	st.Panels = *p
+	st.Panels.Clamp()
 }
 
 // Layout 是编辑器组的拆分树：叶子是一组，记它的标签在 Session.Tabs 里的下标、当前是其中第几个、
@@ -486,7 +462,7 @@ func migratePanels(st *State, raw json.RawMessage) {
 // 越界的下标、读不懂的设置换回默认。只清理读不懂的，合法的数据原样留着。
 func (st *State) clamp() {
 	rel := func(p string) bool { return !filepath.IsAbs(p) }
-	st.clampPanels()
+	st.Panels.Clamp()
 	st.Settings.Clamp()
 	seen := map[string]bool{}
 	st.RecentWs = slices.DeleteFunc(st.RecentWs, func(p string) bool {
@@ -577,8 +553,8 @@ func (st *State) clamp() {
 	}
 }
 
-// clampPanels 把不合理的布局值换回默认。
-func (st *State) clampPanels() {
+// Clamp 把不合理的布局值换回默认。
+func (st *Panels) Clamp() {
 	switch st.SidebarMode {
 	case ModeFiles, ModeSearch, ModeGit, ModeOutline:
 	default:

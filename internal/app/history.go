@@ -538,10 +538,10 @@ func (a *App) ToggleCommitBody(r *Repo, cm git.Commit) {
 
 // SetHistAll 切换右栏的"所有仓库"（头部的开关），记进 state.json。
 func (a *App) SetHistAll(all bool) {
-	if a.St.HistAll == all {
+	if a.Lay.HistAll == all {
 		return
 	}
-	a.St.HistAll = all
+	a.Lay.HistAll = all
 	a.ClearLocalPath()
 	a.MarkDirty()
 	if all { // "所有仓库"不按文件筛

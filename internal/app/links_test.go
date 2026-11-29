@@ -81,8 +81,8 @@ func TestOpenLink(t *testing.T) {
 
 	// 仓库里的目录：在文件树里显示；仓库外的目录交回给终端
 	n := len(a.Docs)
-	a.St.Sidebar = false
-	if !a.OpenLink(root, "./docs") || !a.St.Sidebar || a.St.SidebarMode != workspace.ModeFiles {
+	a.Lay.Sidebar = false
+	if !a.OpenLink(root, "./docs") || !a.Lay.Sidebar || a.Lay.SidebarMode != workspace.ModeFiles {
 		t.Fatal("./docs 没在文件树里显示")
 	}
 	wait("文件列表", func() bool { return r.Files.Loaded && a.FileSel >= 0 })

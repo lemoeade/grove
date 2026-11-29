@@ -27,8 +27,8 @@ func gedDiff(a *app.App, c *wui.Context, d *docs.Doc) wui.Element {
 	}
 	g := d.Ged
 	g.SetBuffers(st.Old, st.New, lang)
-	g.SetFull(a.St.FullDiff)
-	g.SetIgnoreTrim(a.St.DiffTrim)
+	g.SetFull(a.Lay.FullDiff)
+	g.SetIgnoreTrim(a.Lay.DiffTrim)
 	g.SetUnified(st.Layout == editor.DiffUnified) // diffLook 定的：设置里的统一，或者一边是空的（新文件、删掉的文件）
 	switch f := d.GedFocus; {
 	case f > 0:
@@ -71,10 +71,10 @@ func gedDiff(a *app.App, c *wui.Context, d *docs.Doc) wui.Element {
 		s.Bindings = app.DiffEditBindings() // 和文件标签的编辑器一张键位表（改过的键一起变）
 		s.Indent = a.DocIndent(d)
 	}
-	s.Whitespace = a.St.Settings.Whitespace
+	s.Whitespace = a.Shared.Settings.Whitespace
 	s.Guides = true // 和编辑器一样画缩进参考线
 
-	if !a.St.Settings.NoStickyScroll { // 粘性滚动：两边各按各的大纲吸（和编辑器的一样，outline.Tree.Sticky 定吸哪几个）
+	if !a.Shared.Settings.NoStickyScroll { // 粘性滚动：两边各按各的大纲吸（和编辑器的一样，outline.Tree.Sticky 定吸哪几个）
 		s.Sticky = func(side int, rowLine func(k int) int, n int) []int {
 			tree := d.DiffOutlineOf(side)
 			if tree == nil {
@@ -206,13 +206,13 @@ func gedMenu(a *app.App, m menu, d *docs.Doc) {
 		}
 	}
 	m.Separator()
-	if key(m.Item(i18n.T("统一 diff")), "diff.unified").Checked(a.St.Unified).Disabled(oneSided(st)).Chosen() {
+	if key(m.Item(i18n.T("统一 diff")), "diff.unified").Checked(a.Lay.Unified).Disabled(oneSided(st)).Chosen() {
 		a.ToggleLayout()
 	}
-	if key(m.Item(i18n.T("全文 diff")), "diff.full").Checked(a.St.FullDiff).Chosen() {
+	if key(m.Item(i18n.T("全文 diff")), "diff.full").Checked(a.Lay.FullDiff).Chosen() {
 		a.ToggleScope()
 	}
-	if key(m.Item(i18n.T("忽略行首行尾空白")), "diff.ignoreTrim").Checked(a.St.DiffTrim).Chosen() {
+	if key(m.Item(i18n.T("忽略行首行尾空白")), "diff.ignoreTrim").Checked(a.Lay.DiffTrim).Chosen() {
 		a.ToggleDiffTrim()
 	}
 	if key(m.Item(i18n.T("软换行")), "view.softWrap").Checked(a.WrapOf(d)).Chosen() {

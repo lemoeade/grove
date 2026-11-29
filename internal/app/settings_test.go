@@ -36,7 +36,7 @@ func TestSettingsApplyAndPersist(t *testing.T) {
 	opened := 0
 	a.OpenSettings = func() { opened++ }
 
-	s := &a.St.Settings
+	s := &a.Shared.Settings
 	s.Theme, s.EditorSize, s.Indent, s.Wrap, s.TermDock, s.PullMode, s.Lang = "dark", 15, "4", "all", "right", "rebase", "en"
 	a.SettingsChanged()
 	if len(got) != 1 || got[0].Theme != "dark" {
@@ -62,22 +62,22 @@ func TestSettingsApplyAndPersist(t *testing.T) {
 	i18n.Set("")
 	b, _ := newTestAppIn(t, ws, stateDir)
 	b.ApplySettings()
-	if !reflect.DeepEqual(b.St.Settings, *s) || i18n.Lang() != "en" {
-		t.Fatalf("重启后设置 %+v 语言 %q", b.St.Settings, i18n.Lang())
+	if !reflect.DeepEqual(b.Shared.Settings, *s) || i18n.Lang() != "en" {
+		t.Fatalf("重启后设置 %+v 语言 %q", b.Shared.Settings, i18n.Lang())
 	}
 }
 
 // 终端的字体和配色：没设跟编辑器 / 跟外观，设了用设的；shell 和回滚大小进新终端的选项。
 func TestTermSettings(t *testing.T) {
 	a := Blank()
-	a.St.Settings.EditorFont = "Menlo"
+	a.Shared.Settings.EditorFont = "Menlo"
 	if f := a.TermFont(); f.Family != "Menlo" || f.Size != 12.5 {
 		t.Fatalf("默认终端字体 %+v", f)
 	}
 	if l, d := a.TermTheme(); l != termLight || d != termDark || l.Background != wui.Hex("#ffffff") || d.Background != CardDark {
 		t.Fatal("默认终端配色应跟着外观，底色和卡片一样（浅色白、深色 #202023）")
 	}
-	s := &a.St.Settings
+	s := &a.Shared.Settings
 	s.TermFont, s.TermSize, s.TermTheme, s.Shell, s.Scrollback = "Monaco", 14, "dark", "/bin/zsh", 50
 	if f := a.TermFont(); f.Family != "Monaco" || f.Size != 14 {
 		t.Fatalf("终端字体 %+v", f)
@@ -153,7 +153,7 @@ func TestCommitAuthorAndAutoPush(t *testing.T) {
 		t.Fatal("默认不该推送")
 	}
 
-	s := &a.St.Settings
+	s := &a.Shared.Settings
 	s.AuthorName, s.AutoPush = "只有名字", true
 	commit("三\n", "只填了名字")
 	if got := testutil.GitOut(t, r0.Root, "log", "-1", "--format=%an"); got != "测试" {
@@ -188,7 +188,7 @@ func TestAutoSave(t *testing.T) {
 		t.Fatal("默认不该自动保存")
 	}
 
-	a.St.Settings.AutoSave = "delay"
+	a.Shared.Settings.AutoSave = "delay"
 	a.AutoSaveTick()
 	if disk() == "改一\n" {
 		t.Fatal("还没停手就保存了")
@@ -204,7 +204,7 @@ func TestAutoSave(t *testing.T) {
 		t.Fatalf("自动保存后 modified=%v alert=%v toast=%q", d.Modified(), a.AlertOpen, a.Toast)
 	}
 
-	a.St.Settings.AutoSave = "blur"
+	a.Shared.Settings.AutoSave = "blur"
 	d.Buf.Set("改三\n")
 	a.AutoSaveTick()
 	time.Sleep(AutoSaveDelay + 100*time.Millisecond)

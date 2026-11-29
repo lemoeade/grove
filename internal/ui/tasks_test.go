@@ -50,8 +50,8 @@ func TestRunTask(t *testing.T) {
 		t.Fatalf("回车后：面板 %v，标签 %q，选中 %d", a.Palette.Open, labels(), r.TermSel)
 	}
 	wait("任务跑了", ran(p, "\ntask-42", 1))
-	if len(a.St.TaskHistory) != 1 || a.St.TaskHistory[0].Cmd != "echo task-$((6*7))" {
-		t.Fatalf("任务历史：%+v", a.St.TaskHistory)
+	if len(a.Shared.TaskHistory) != 1 || a.Shared.TaskHistory[0].Cmd != "echo task-$((6*7))" {
+		t.Fatalf("任务历史：%+v", a.Shared.TaskHistory)
 	}
 
 	// 切回第一个标签再跑：用回 hello 那个标签

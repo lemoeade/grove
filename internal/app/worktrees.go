@@ -362,7 +362,7 @@ func (a *App) ShowRefHistory(r *Repo, kind RefKind, rev, name string) {
 	h := &r.Hist
 	h.RefKind, h.Ref, h.RefName, h.RefPath = kind, rev, name, ""
 	h.Sel, h.PrevSel = -1, -1
-	a.St.HistAll, a.St.RightBar = false, true
+	a.Lay.HistAll, a.Lay.RightBar = false, true
 	a.MarkDirty()
 	a.LoadHistory(r, true)
 }

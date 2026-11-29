@@ -32,7 +32,7 @@ Add new problems to the matching section. If a similar entry already exists, upd
   - The default selection style is a faint background with the text color unchanged; only with solid selection (`SolidSelection`) turned on in the settings is it an accent-colored background. To decide whether something is "on the accent color"
     (text and icons switch to `AccentText`), always use `onAccent(a, row.Selected())`, never `row.Selected()` directly.
     Accent-colored text buttons in a row use `textButtonOn(…, onAccent(a, sel), …)`, otherwise with solid selection the text is the same color as the background.
-  - Tests that check "selected turns `AccentText`" must set `a.St.Settings.SolidSelection = true` first.
+  - Tests that check "selected turns `AccentText`" must set `a.Shared.Settings.SolidSelection = true` first.
 - The corner radius of a selected `List` row comes from the theme's `Radius`; there is no separate parameter. Sidebar lists (radius 5) are built under a copy of the theme with a modified `Radius` (`sideList`).
 - `c.SetTheme` resets the root node's background color and text style. Switching to a theme copy with `withTheme` inside a card resets the root's background. Therefore:
   - `root()` sets the root background from `c.Vibrancy()` (transparent / `windowBg`) only at the very end.
@@ -591,7 +591,7 @@ Pixel measurement:
 
 - The soft background is a gradient, so two pixels a few pt apart naturally differ by 1 or 2. All color comparisons (guide lines, hover fills, text ink) use `inkDist` with a tolerance, never `==`.
 - Colored fills don't count as ink: a fill differs from the background by only 30–80, so `inkRuns` (threshold 90) only picks up the letters / icons on top. To measure fills, use `inkRunsOver(…, 20)` and scan only the stretch before the name (with too low a threshold, indent guides also register as fills).
-  To measure the file tree's colored badges, first set `a.St.Settings.TreeIconsPlain = true` + `SettingsChanged()` + `Frame()` twice.
+  To measure the file tree's colored badges, first set `a.Shared.Settings.TreeIconsPlain = true` + `SettingsChanged()` + `Frame()` twice.
 - Pixel-measuring tests (`TestCardGeometry`) need `Backdrop: "flat"` and dark mode (solid background, no shadows) to be clean; the soft color blobs bleed into gaps. The Tester isn't translucent by default, so the root is the window background color, and the default soft backdrop is drawn in every UI test.
 - With Tester `SetVibrancy(true)`, the material area is transparent pixels (same as `WORKBENCH_CAPTURE`). Screenshot tests use `writeMaterialShot` to lay down a synthetic frosted glass, which is only an approximation; how a real window looks through it must be tested by hand.
 - Native menus (context menus, a button's `Menu`) aren't in `tt.Image()` / `WORKBENCH_CAPTURE`; tests use `tt.Menu()`, `tt.ChooseMenuItem(…)`, `tt.CloseMenu()`.

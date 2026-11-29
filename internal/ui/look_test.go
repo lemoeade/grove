@@ -37,7 +37,7 @@ func TestLook(t *testing.T) {
 		}
 	}
 
-	a.St.Settings.Look = "grove"
+	a.Shared.Settings.Look = "grove"
 	th := *wui.DarkTheme()
 	want := th
 	applyAccent(a, &th)

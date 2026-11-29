@@ -29,7 +29,7 @@ func restoreLook(d *docs.Doc, lang, indent string) {
 func (a *App) DocIndent(d *docs.Doc) string {
 	switch d.Indent {
 	case "":
-		return a.St.Settings.Indent
+		return a.Shared.Settings.Indent
 	case docs.IndentAuto:
 		return ""
 	}
@@ -48,7 +48,7 @@ func (a *App) SetDocLang(d *docs.Doc, name string) {
 // SetDocIndent 是状态栏缩进菜单里选的这个文件的缩进（写法同设置里的，"" 为按语言）：和设置一样的不另记。
 func (a *App) SetDocIndent(d *docs.Doc, indent string) {
 	switch {
-	case indent == a.St.Settings.Indent:
+	case indent == a.Shared.Settings.Indent:
 		d.Indent = ""
 	case indent == "":
 		d.Indent = docs.IndentAuto

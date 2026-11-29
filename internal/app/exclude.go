@@ -18,7 +18,7 @@ import (
 
 // excludeBase 是这个窗口里每个仓库都用的模式：工作区文件的加上设置里的。
 func (a *App) excludeBase() []string {
-	return slices.Concat(a.wsExclude, globs.Split(a.St.Settings.Exclude))
+	return slices.Concat(a.wsExclude, globs.Split(a.Shared.Settings.Exclude))
 }
 
 // repoExclude 读仓库 root 的 .vscode/settings.json（读不了、写坏了当没有），并上 base，编成一组规则；
@@ -65,12 +65,12 @@ func (a *App) checkWsSettings() {
 
 // reloadExclude 是设置改了：“隐藏的文件”变了的话停手 ExcludeDelay 之后重读文件树。
 func (a *App) reloadExclude() {
-	if a.excludeOn == a.St.Settings.Exclude {
+	if a.excludeOn == a.Shared.Settings.Exclude {
 		return
 	}
 	a.excludeWait.kick(a.Update, a.Proc.ExcludeDelay, func() {
-		if a.excludeOn != a.St.Settings.Exclude {
-			a.excludeOn = a.St.Settings.Exclude
+		if a.excludeOn != a.Shared.Settings.Exclude {
+			a.excludeOn = a.Shared.Settings.Exclude
 			a.reloadAllFiles()
 		}
 	})

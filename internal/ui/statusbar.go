@@ -107,14 +107,14 @@ func zoomTip() string {
 // zoomStatus 是状态栏最右边的界面缩放（不是 100% 时才有）：点开是缩放的几档和“实际大小”。
 func zoomStatus(a *app.App, c *wui.Context) {
 	t := c.Theme()
-	z := a.St.Settings.ZoomPercent()
+	z := a.Shared.Settings.ZoomPercent()
 	x := wui.Text(c, fmt.Sprintf("%d%%", z)).FontSize(10.5).FontWeight(500).TextColor(t.TextMuted).SingleLine().Shrink(0).
 		Label(i18n.Tf("界面缩放 %d%%", z)).Tooltip(zoomTip())
 	if x.Hovered() {
 		x.TextColor(t.Text)
 	}
 	menuButton(a, c, x, menuOwner{"zoom", ""}, func(m menu) {
-		z := a.St.Settings.ZoomPercent() // 每帧重建：按现在的
+		z := a.Shared.Settings.ZoomPercent() // 每帧重建：按现在的
 		for _, s := range workspace.ZoomSteps {
 			if m.Item(fmt.Sprintf("%d%%", s)).Checked(s == z).Chosen() {
 				a.SetZoom(s)

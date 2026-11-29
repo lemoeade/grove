@@ -32,7 +32,7 @@ func TestCommitAmend(t *testing.T) {
 	ws := testutil.Workspace(t, repo.Root)
 
 	a, tt, wait := newUI(t, ws, "")
-	a.St.CommitMsgs = []string{"甲", "乙"}
+	a.Shared.CommitMsgs = []string{"甲", "乙"}
 	r := a.Repos[0]
 	a.Exec("view.git")
 	a.RefreshRepo(r, app.WhyManual)
@@ -70,8 +70,8 @@ func TestCommitAmend(t *testing.T) {
 	if n := repo.Git("rev-list", "--count", "HEAD"); n != "2" {
 		t.Errorf("修改后应还是 2 个提交，有 %s 个", n)
 	}
-	if want := []string{"第二次（改过）", "甲", "乙"}; !slices.Equal(a.St.CommitMsgs, want) {
-		t.Errorf("提交信息历史 %q，应为 %q", a.St.CommitMsgs, want)
+	if want := []string{"第二次（改过）", "甲", "乙"}; !slices.Equal(a.Shared.CommitMsgs, want) {
+		t.Errorf("提交信息历史 %q，应为 %q", a.Shared.CommitMsgs, want)
 	}
 	if !slices.Contains(outputTitles(a), "$ git commit -q -m 第二次（改过） --amend") {
 		t.Errorf("输出栏没记这条命令: %q", outputTitles(a))

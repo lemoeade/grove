@@ -44,12 +44,12 @@ func root(a *app.App, c *wui.Context) {
 			mid.Draw(func(p *wui.Painter, r wui.Rect) { p.Fill(wui.Rect{X: r.X, Y: r.Y, W: r.W, H: 1}, line, 0) })
 		}
 		mid.Children(func() {
-			if a.St.Sidebar {
-				if a.St.SidebarW == 0 {
-					a.St.SidebarW = defaultSidebarW
+			if a.Lay.Sidebar {
+				if a.Lay.SidebarW == 0 {
+					a.Lay.SidebarW = defaultSidebarW
 				}
 				sidebar(a, c.Key("sidebar"))
-				resizer(c.Key("sideResize"), i18n.T("调整侧栏宽度"), true, true, &a.St.SidebarW, 160, 800, a.MarkDirty)
+				resizer(c.Key("sideResize"), i18n.T("调整侧栏宽度"), true, true, &a.Lay.SidebarW, 160, 800, a.MarkDirty)
 			}
 			center(a, c.Key("center"))
 		})
@@ -88,7 +88,7 @@ func center(a *app.App, c *wui.Context) {
 	if vscode() { // VS Code 风格：卡片贴着标题栏、窗口右边，不留缝
 		gap = 0
 	}
-	if !a.St.Sidebar {
+	if !a.Lay.Sidebar {
 		left = gap
 	}
 	row := wui.Row(c).Grow(1).MinWidth(0).AlignItems(wui.Stretch).Padding(gap, gap, 0, left)
@@ -98,14 +98,14 @@ func center(a *app.App, c *wui.Context) {
 	if zen {
 		row.Justify(wui.Center)
 	}
-	if a.Zen && !a.St.Sidebar && !a.St.RightBar && !a.St.BottomBar && row.OverlayShortcut(0, wui.KeyEscape) {
+	if a.Zen && !a.Lay.Sidebar && !a.Lay.RightBar && !a.Lay.BottomBar && row.OverlayShortcut(0, wui.KeyEscape) {
 		a.ZenEsc(c.Now())
 	}
-	if !a.St.BottomBar {
+	if !a.Lay.BottomBar {
 		a.BottomMax = false // 底栏不管怎么关的（换工作区之类），下次打开都是普通高度
 	}
 	row.Children(func() {
-		right := a.St.Settings.TermDock == "right"
+		right := a.Shared.Settings.TermDock == "right"
 		maxed := a.BottomMaxed() // 底栏最大化：不画主区和它旁边的拖条，底栏占掉那块地方
 		if !(maxed && right) {
 			col := wui.Column(c).Grow(1).MinWidth(0).MinHeight(0).AlignItems(wui.Stretch)
@@ -116,31 +116,31 @@ func center(a *app.App, c *wui.Context) {
 				if !maxed {
 					mainArea(a, c.Key("main"))
 				}
-				if a.St.BottomBar && !right {
-					if a.St.BottomH == 0 {
-						a.St.BottomH = defaultBottomH
+				if a.Lay.BottomBar && !right {
+					if a.Lay.BottomH == 0 {
+						a.Lay.BottomH = defaultBottomH
 					}
 					if !maxed {
-						resizer(c.Key("bottomResize"), i18n.T("调整底栏高度"), false, false, &a.St.BottomH, 80, 1200, a.MarkDirty)
+						resizer(c.Key("bottomResize"), i18n.T("调整底栏高度"), false, false, &a.Lay.BottomH, 80, 1200, a.MarkDirty)
 					}
 					bottomBar(a, c.Key("bottom"))
 				}
 			})
 		}
-		if a.St.BottomBar && right { // 设置里把终端放在右边：底栏整个挪到主区右边
-			if a.St.TermW == 0 {
-				a.St.TermW = defaultTermW
+		if a.Lay.BottomBar && right { // 设置里把终端放在右边：底栏整个挪到主区右边
+			if a.Lay.TermW == 0 {
+				a.Lay.TermW = defaultTermW
 			}
 			if !maxed {
-				resizer(c.Key("termResize"), i18n.T("调整终端宽度"), true, false, &a.St.TermW, 240, 1200, a.MarkDirty)
+				resizer(c.Key("termResize"), i18n.T("调整终端宽度"), true, false, &a.Lay.TermW, 240, 1200, a.MarkDirty)
 			}
 			bottomBar(a, c.Key("bottom"))
 		}
-		if a.St.RightBar {
-			if a.St.RightW == 0 {
-				a.St.RightW = defaultRightW
+		if a.Lay.RightBar {
+			if a.Lay.RightW == 0 {
+				a.Lay.RightW = defaultRightW
 			}
-			resizer(c.Key("rightResize"), i18n.T("调整右栏宽度"), true, false, &a.St.RightW, 200, 900, a.MarkDirty)
+			resizer(c.Key("rightResize"), i18n.T("调整右栏宽度"), true, false, &a.Lay.RightW, 200, 900, a.MarkDirty)
 			rightBar(a, c.Key("right"))
 		}
 	})

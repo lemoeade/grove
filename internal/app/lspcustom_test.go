@@ -75,7 +75,7 @@ func TestLSPCustomPerRepo(t *testing.T) {
 	if err := a.LSPAddCustom(langserver.Custom{Name: "zz", Command: "zzls --stdio", Exts: []string{".ZZ"}}, true); err != nil {
 		t.Fatal(err)
 	}
-	if e := a.St.Settings.LangServers["zz"]; !e.On || e.Cmd != "zzls --stdio" || !slices.Equal(e.Exts, []string{".zz"}) {
+	if e := a.Shared.Settings.LangServers["zz"]; !e.On || e.Cmd != "zzls --stdio" || !slices.Equal(e.Exts, []string{".zz"}) {
 		t.Fatalf("存成 %+v", e)
 	}
 	var ds []*docs.Doc
@@ -130,7 +130,7 @@ func TestLSPCustomPerRepo(t *testing.T) {
 		t.Fatal("关掉应清掉问题")
 	}
 	syncAll(a, ds...)
-	if e, ok := a.St.Settings.LangServers["zz"]; !ok || e.On || len(sp.Named("zzls")) != 0 {
+	if e, ok := a.Shared.Settings.LangServers["zz"]; !ok || e.On || len(sp.Named("zzls")) != 0 {
 		t.Fatalf("关着的设置 %+v，进程 %d", e, len(sp.Named("zzls")))
 	}
 
@@ -152,8 +152,8 @@ func TestLSPCustomPerRepo(t *testing.T) {
 	if err := a.LSPEditCustom("zz", langserver.Custom{Name: "zed", Command: "zzls2", Exts: []string{".zz"}}); err != nil {
 		t.Fatal(err)
 	}
-	if _, old := a.St.Settings.LangServers["zz"]; old || !a.St.Settings.LangServers["zed"].On {
-		t.Fatalf("改名后 %+v", a.St.Settings.LangServers)
+	if _, old := a.Shared.Settings.LangServers["zz"]; old || !a.Shared.Settings.LangServers["zed"].On {
+		t.Fatalf("改名后 %+v", a.Shared.Settings.LangServers)
 	}
 	wait("改名的进程重起", func() bool { syncAll(a, ds...); return len(sp.Named("zzls2")) == 3 && len(probsFrom(a, "zed")) == 3 })
 
@@ -163,8 +163,8 @@ func TestLSPCustomPerRepo(t *testing.T) {
 	}
 	wait("删掉后进程停掉", func() bool { return len(sp.Live()) == 0 })
 	syncAll(a, ds...)
-	if _, ok := serverInfo(a, "zed"); ok || len(a.St.Settings.LangServers) != 0 || len(sp.Live()) != 0 || len(probsFrom(a, "zed")) != 0 {
-		t.Fatalf("删掉后：设置 %+v，进程 %d", a.St.Settings.LangServers, len(sp.Live()))
+	if _, ok := serverInfo(a, "zed"); ok || len(a.Shared.Settings.LangServers) != 0 || len(sp.Live()) != 0 || len(probsFrom(a, "zed")) != 0 {
+		t.Fatalf("删掉后：设置 %+v，进程 %d", a.Shared.Settings.LangServers, len(sp.Live()))
 	}
 	if err := a.LSPRemoveCustom("zed"); !errors.Is(err, ErrLSPNoCustom) {
 		t.Fatalf("再删一次：%v", err)
@@ -184,7 +184,7 @@ func TestLSPCustomInvalid(t *testing.T) {
 	if err := a.LSPAddCustom(langserver.Custom{Name: "other", Command: "other", Exts: []string{".oth"}}, false); err != nil {
 		t.Fatal(err)
 	}
-	before := a.St.Settings.LangServers
+	before := a.Shared.Settings.LangServers
 	stateBefore, _ := os.ReadFile(filepath.Join(stateDir, workspace.StateFile))
 	ok := langserver.Custom{Name: "x", Command: "x", Exts: []string{".x"}}
 	with := func(f func(*langserver.Custom)) langserver.Custom { c := ok; f(&c); return c }
@@ -230,13 +230,13 @@ func TestLSPCustomInvalid(t *testing.T) {
 	for i := range workspace.MaxLangServers - len(before) {
 		m["s"+string(rune('a'+i%26))+strings.Repeat("x", i/26)] = workspace.LangServer{Cmd: "x", Exts: []string{".q"}}
 	}
-	a.St.Settings.LangServers = m
+	a.Shared.Settings.LangServers = m
 	if err := a.LSPAddCustom(ok, true); !errors.Is(err, ErrLSPTooMany) {
 		t.Errorf("满了：%v", err)
 	}
-	a.St.Settings.LangServers = before
-	if !reflect.DeepEqual(a.St.Settings.LangServers, before) {
-		t.Fatalf("拒掉的也存了：%+v", a.St.Settings.LangServers)
+	a.Shared.Settings.LangServers = before
+	if !reflect.DeepEqual(a.Shared.Settings.LangServers, before) {
+		t.Fatalf("拒掉的也存了：%+v", a.Shared.Settings.LangServers)
 	}
 	stateAfter, _ := os.ReadFile(filepath.Join(stateDir, workspace.StateFile))
 	if string(stateAfter) != string(stateBefore) {
@@ -414,7 +414,7 @@ func TestLSPCustomWindowsSync(t *testing.T) {
 	if err := a.LSPEditCustom("zz", langserver.Custom{Name: "zz", Command: "zzls2", Exts: []string{".zz"}}); err != nil {
 		t.Fatal(err)
 	}
-	if b.St.Settings.LangServers["zz"].Cmd != "zzls2" {
+	if b.Shared.Settings.LangServers["zz"].Cmd != "zzls2" {
 		t.Fatal("另一个窗口的设置没跟着")
 	}
 	h.wait("旧的都停掉", func() bool { return len(sp.Named("zzls")) == 0 })
@@ -494,8 +494,8 @@ func TestLSPWorkspaceFileCannotDefine(t *testing.T) {
 	a.SyncLSP(d)
 	time.Sleep(50 * time.Millisecond)
 	a.SyncLSP(d)
-	if len(sp.Servers()) != 0 || a.St.Settings.LangServers != nil || a.HasLSP(d) {
-		t.Fatalf("工作区文件起了服务器或改了设置：%d 个进程，设置 %+v", len(sp.Servers()), a.St.Settings.LangServers)
+	if len(sp.Servers()) != 0 || a.Shared.Settings.LangServers != nil || a.HasLSP(d) {
+		t.Fatalf("工作区文件起了服务器或改了设置：%d 个进程，设置 %+v", len(sp.Servers()), a.Shared.Settings.LangServers)
 	}
 	for _, in := range a.LSPServers() {
 		if in.Custom || in.On {
@@ -534,7 +534,7 @@ func TestLSPOrphanCleanOnce(t *testing.T) {
 	a := h.w.Open(ws[0], nil)
 	b := h.w.Open(ws[1], a)
 	h.idle()
-	b.St.Settings.LangServers = map[string]workspace.LangServer{langserver.Gopls: {On: true}}
+	b.Shared.Settings.LangServers = map[string]workspace.LangServer{langserver.Gopls: {On: true}}
 	b.SettingsChanged()
 	os.WriteFile(filepath.Join(b.Repos[0].Root, "x.go"), []byte("package x\n"), 0o644)
 	d := b.OpenFile(b.Repos[0], "x.go", true)

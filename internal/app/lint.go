@@ -42,7 +42,7 @@ var LinterLangs = []string{"Go", "TypeScript", "JavaScript", "Python", "Rust", "
 
 // LinterOf 是语言 lang 现在的检查命令（设置里改过的，没改是内置默认；占位符还没换）；"" 为没有或关掉了。
 func (a *App) LinterOf(lang string) string {
-	cmd := strings.TrimSpace(a.St.Settings.Linters[lang])
+	cmd := strings.TrimSpace(a.Shared.Settings.Linters[lang])
 	if cmd == "" {
 		cmd = DefaultLinters[lang]
 	}
@@ -55,7 +55,7 @@ func (a *App) LinterOf(lang string) string {
 // ExtraLinterLangs 是设置里另加了一行的语言（不在 LinterLangs 里），按名字排。
 func (a *App) ExtraLinterLangs() []string {
 	var out []string
-	for l := range a.St.Settings.Linters {
+	for l := range a.Shared.Settings.Linters {
 		if !slices.Contains(LinterLangs, l) {
 			out = append(out, l)
 		}
@@ -242,7 +242,7 @@ func (a *App) Lint(d *docs.Doc) { a.lint(d, true) }
 
 // lintSaved 是存好了 d（refreshSaved）：开着“保存时检查”、这种语言有命令就检查。
 func (a *App) lintSaved(d *docs.Doc) {
-	if a.St.Settings.LintOnSave {
+	if a.Shared.Settings.LintOnSave {
 		a.lint(d, false)
 	}
 }
@@ -261,7 +261,7 @@ var lspLints = map[string]string{langserver.Ruff: "Python"}
 // lintByLSP 是 d 的内置默认检查交给了哪个接上的语言服务器（"" = 没有交出去，照常跑命令）：设置里填了命令的（包括关掉）、
 // 服务器失败了的不算。
 func (a *App) lintByLSP(d *docs.Doc, lang string) string {
-	if d == nil || strings.TrimSpace(a.St.Settings.Linters[lang]) != "" {
+	if d == nil || strings.TrimSpace(a.Shared.Settings.Linters[lang]) != "" {
 		return ""
 	}
 	reg := a.lsps.docs[d.Buf]
@@ -313,7 +313,7 @@ func (a *App) lintFrom(sn lintSnap, manual bool) {
 	cmd := a.LinterOf(lang)
 	if cmd == "" {
 		if manual {
-			if strings.TrimSpace(a.St.Settings.Linters[lang]) == FormatOff {
+			if strings.TrimSpace(a.Shared.Settings.Linters[lang]) == FormatOff {
 				a.Toast = i18n.Tf("%s 的检查在设置里关掉了", lang)
 			} else {
 				a.Toast = i18n.Tf("没有 %s 的检查命令（设置里加）", lang)
@@ -558,14 +558,14 @@ func (a *App) ProblemPlace(q Problem) string {
 func (a *App) HasProblems() bool { return len(a.Probs.sets) > 0 }
 
 // ProblemsShown 是底栏开着、在问题页（视图菜单“问题面板”的勾）。
-func (a *App) ProblemsShown() bool { return a.St.BottomBar && a.BottomTab == BottomProblems }
+func (a *App) ProblemsShown() bool { return a.Lay.BottomBar && a.BottomTab == BottomProblems }
 
 // ToggleProblems 是“问题面板”（⇧⌘M）：开在问题页就关掉底栏，不然开底栏、换到问题页。
 func (a *App) ToggleProblems() {
 	if a.ProblemsShown() {
-		a.St.BottomBar, a.BottomMax = false, false
+		a.Lay.BottomBar, a.BottomMax = false, false
 	} else {
-		a.St.BottomBar, a.BottomTab = true, BottomProblems
+		a.Lay.BottomBar, a.BottomTab = true, BottomProblems
 	}
 	a.MarkDirty()
 }

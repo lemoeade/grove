@@ -241,7 +241,7 @@ func lspCaption(c *wui.Context, title, hint string) {
 func lspCommandInput(a *app.App, c *wui.Context, name string) {
 	def := lspDefaultCmd(name)
 	col := wui.Column(c.Key("cmd")).Gap(4)
-	buf := wui.Local(col, "cmd", func() string { return a.St.Settings.LangServers[name].Cmd })
+	buf := wui.Local(col, "cmd", func() string { return a.Shared.Settings.LangServers[name].Cmd })
 	focused := wui.Local(col, "focused", func() bool { return false })
 	col.Children(func() {
 		lspCaption(c, i18n.T("命令"), i18n.T("空着用内置的；回车生效"))
@@ -251,9 +251,9 @@ func lspCommandInput(a *app.App, c *wui.Context, name string) {
 		switch {
 		case x.Submitted(), *focused && !now:
 			a.LSPSetCommand(name, *buf)
-			*buf = a.St.Settings.LangServers[name].Cmd
+			*buf = a.Shared.Settings.LangServers[name].Cmd
 		case !now:
-			*buf = a.St.Settings.LangServers[name].Cmd // 别处改了（JSON、导入）跟着变
+			*buf = a.Shared.Settings.LangServers[name].Cmd // 别处改了（JSON、导入）跟着变
 		}
 		*focused = now
 	})
@@ -458,7 +458,7 @@ var lspForms = map[string]*lspForm{}
 func lspFormOf(a *app.App, name string) *lspForm {
 	var cur langserver.Custom
 	if name != "" {
-		cur = a.St.Settings.LangServers[name].Custom(name)
+		cur = a.Shared.Settings.LangServers[name].Custom(name)
 	}
 	f := lspForms[name]
 	if f == nil {

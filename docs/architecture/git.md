@@ -48,7 +48,7 @@ Section folding is `GitFold`:
 #### Show worktrees / stashes toggles
 
 The two toggles are `Settings.ShowWorktrees` / `ShowStashes` (the zero value is off, so old state.json files need no
-migration). `Repo` has no `App` pointer, so `App.newRepo` hands each repository the window's `&a.St.Settings`
+migration). `Repo` has no `App` pointer, so `App.newRepo` hands each repository the window's `&a.Shared.Settings`
 (`Repo.set`; a new workspace's repositories point at the new `Workspace`'s settings), and `Repo.ShowWts` / `ShowStashes` read it.
 
 With worktrees off:

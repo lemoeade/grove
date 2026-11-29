@@ -42,8 +42,8 @@ func TestFollowCurrent(t *testing.T) {
 		t.Fatal("换了当前标签，树应该跟")
 	}
 	wait("读第二个仓库并选中", func() bool { rr, p := selPath(a); return rr == o && p == "docs/guide.md" })
-	if a.Current() != r || a.St.SidebarMode != workspace.ModeFiles || !o.Expanded {
-		t.Fatalf("跟随不该换当前仓库 %v / 模式 %s / 展开 %v", a.Current().Name, a.St.SidebarMode, o.Expanded)
+	if a.Current() != r || a.Lay.SidebarMode != workspace.ModeFiles || !o.Expanded {
+		t.Fatalf("跟随不该换当前仓库 %v / 模式 %s / 展开 %v", a.Current().Name, a.Lay.SidebarMode, o.Expanded)
 	}
 	// 同一个标签不再跟：收起目录后不会又被展开
 	a.ToggleDir(o, "docs")
@@ -96,12 +96,12 @@ func TestFollowCurrent(t *testing.T) {
 	}
 
 	// 设置关掉：不跟；正在输入名字、正在拖也不跟
-	a.St.Settings.TreeNoFollow = true
+	a.Shared.Settings.TreeNoFollow = true
 	a.SelectDoc(docIdx(o, "docs/guide.md"))
 	if frame() {
 		t.Fatal("关了跟随还在跟")
 	}
-	a.St.Settings.TreeNoFollow = false
+	a.Shared.Settings.TreeNoFollow = false
 	a.TreeDragging = true
 	if frame() {
 		t.Fatal("拖的时候不该跟")
@@ -112,14 +112,14 @@ func TestFollowCurrent(t *testing.T) {
 	}
 
 	// 定位当前文件：不管设置，清掉筛选
-	a.St.Settings.TreeNoFollow = true
+	a.Shared.Settings.TreeNoFollow = true
 	a.SelectDoc(docIdx(r, "a.txt"))
 	a.SetFilter("nothing")
 	a.RevealCurrent()
 	if rr, p := selPath(a); a.Filter != "" || rr != r || p != "a.txt" {
 		t.Fatalf("定位当前文件后筛选 %q，选中 %v %q", a.Filter, rr, p)
 	}
-	a.St.Settings.TreeNoFollow = false
+	a.Shared.Settings.TreeNoFollow = false
 	if frame() {
 		t.Fatal("定位过的标签不该再跟")
 	}
@@ -206,7 +206,7 @@ func TestCompactTree(t *testing.T) {
 	want("lib/one 有了文件", "docs", "internal / ui", "lib / one", "  two", "  readme.md")
 
 	// 设置关掉：一层一行
-	a.St.Settings.TreeNoCompact = true
+	a.Shared.Settings.TreeNoCompact = true
 	a.SettingsChanged()
 	r.Files.CollapseAll()
 	want("关掉合并", "docs", "internal", "lib")

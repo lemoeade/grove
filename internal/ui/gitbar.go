@@ -35,7 +35,7 @@ func gitView(a *app.App, c *wui.Context) {
 			} else {
 				iconButton(c, iconExpandAll, i18n.T("展开所有仓库"), func() { a.SetAllGitOpen(true) })
 			}
-			pull := strings.Join(app.PullArgs(a.St.Settings.PullMode), " ")
+			pull := strings.Join(app.PullArgs(a.Shared.Settings.PullMode), " ")
 			squareButton(c, iconFetch, i18n.T("全部抓取"), app.Tip(i18n.T("全部抓取：每个仓库 git fetch --prune，一个跑完再下一个"), "git.fetchAll"),
 				toolSize, iconTool, false, func() { a.Exec("git.fetchAll") })
 			squareButton(c, iconPull, i18n.T("全部拉取"), app.Tip(i18n.Tf("全部拉取：每个有上游的仓库 git %s，一个跑完再下一个", pull), "git.pullAll"),

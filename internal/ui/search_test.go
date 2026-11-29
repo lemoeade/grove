@@ -264,8 +264,8 @@ func TestSearchMultiLine(t *testing.T) {
 	// 回车搜索记进最近搜索（⏎ 画出来），清空回到一行、焦点还在
 	mustClick(t, tt, "搜索文字")
 	tt.Key(0, wui.KeyEnter)
-	wait("记进最近搜索", func() bool { return len(a.St.SearchHistory) > 0 })
-	if got := a.St.SearchHistory[0].Text; got != "foo\nbar" {
+	wait("记进最近搜索", func() bool { return len(a.Shared.SearchHistory) > 0 })
+	if got := a.Shared.SearchHistory[0].Text; got != "foo\nbar" {
 		t.Errorf("最近搜索 %q", got)
 	}
 	tt.Key(wui.Cmd, wui.KeyA)

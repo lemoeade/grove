@@ -154,7 +154,7 @@ func startRecent(a *app.App, c *wui.Context) {
 		rel string
 	}
 	var items []item
-	for _, abs := range a.St.Recent {
+	for _, abs := range a.Shared.Recent {
 		if r, rel := a.RepoOfPath(abs); r != nil {
 			items = append(items, item{r, rel})
 			if len(items) == 6 {

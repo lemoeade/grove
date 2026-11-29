@@ -77,7 +77,7 @@ func TestGitBarGroupsSetting(t *testing.T) {
 	}
 
 	// 关掉：收起展开着的工作树、停掉监听、扔掉状态；WtOpen 不清
-	a.St.Settings.ShowWorktrees = false
+	a.Shared.Settings.ShowWorktrees = false
 	a.SettingsChanged()
 	if r.GitOpen() {
 		t.Error("关掉后干净的仓库该收回去（自动展开不再算工作树）")

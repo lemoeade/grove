@@ -92,7 +92,7 @@ func withTermRepo(fn func(a *App, r *Repo)) func(a *App) {
 func hasRepo(a *App) bool     { return a.Current() != nil }
 func hasWs(a *App) bool       { return a.WsPath != "" }
 func hasTermTab(a *App) bool  { _, t, _ := a.ActivePane(); return t != nil }
-func hasProfiles(a *App) bool { return len(a.St.Settings.Profiles()) > 0 }
+func hasProfiles(a *App) bool { return len(a.Shared.Settings.Profiles()) > 0 }
 func hasSplit(a *App) bool    { _, t, _ := a.ActivePane(); return t != nil && t.Root.Pane == nil }
 func hasDoc(a *App) bool      { return a.CurrentDoc() != nil }
 func onDiffTab(a *App) bool {
@@ -173,7 +173,7 @@ func goToLine(a *App) {
 }
 
 func sidebarIs(mode string) func(a *App) bool {
-	return func(a *App) bool { return a.St.Sidebar && a.St.SidebarMode == mode }
+	return func(a *App) bool { return a.Lay.Sidebar && a.Lay.SidebarMode == mode }
 }
 
 // Commands 是全部命令，按菜单里的顺序。在 init 里建：终端的 OnKey（termKey）也查这张表，直接初始化会成环。
@@ -208,7 +208,7 @@ func buildCommands() []*Command {
 		{ID: "file.open", Title: "打开文件…", Group: "文件", Sep: true, Run: (*App).ChooseFiles},
 		{ID: "file.openFolder", Title: "打开文件夹…", Group: "文件", Mods: cmd, Key: ui.KeyO, Run: (*App).ChooseFolder},
 		{ID: "file.openWsFile", Title: "打开工作区文件…", Group: "文件", Run: (*App).ChooseWsFile},
-		{ID: "file.clearRecent", Title: "清除最近工作区", Group: "文件", Enabled: func(a *App) bool { return len(a.St.RecentWs) > 0 }, Run: (*App).ClearRecentWs},
+		{ID: "file.clearRecent", Title: "清除最近工作区", Group: "文件", Enabled: func(a *App) bool { return len(a.Shared.RecentWs) > 0 }, Run: (*App).ClearRecentWs},
 		{ID: "file.newWindow", Title: "新建窗口", Group: "文件", Sep: true, Mods: alt | cmd, Key: ui.KeyN, Run: (*App).NewWindow},
 		{ID: "file.openFolderNewWindow", Title: "在新窗口中打开文件夹…", Group: "文件", Mods: alt | cmd, Key: ui.KeyO, Run: (*App).ChooseFolderNewWindow},
 		{ID: "file.openWsFileNewWindow", Title: "在新窗口中打开工作区文件…", Group: "文件", Run: (*App).ChooseWsFileNewWindow},
@@ -242,16 +242,16 @@ func buildCommands() []*Command {
 
 		// 视图
 		{ID: "view.sidebar", Title: "侧栏", Group: "视图", Mods: cmd, Key: ui.KeyB,
-			Checked: func(a *App) bool { return a.St.Sidebar }, Run: func(a *App) { a.ToggleArea(&a.St.Sidebar) }},
+			Checked: func(a *App) bool { return a.Lay.Sidebar }, Run: func(a *App) { a.ToggleArea(&a.Lay.Sidebar) }},
 		{ID: "view.bottom", Title: "底栏（终端 / 输出）", Group: "视图", Mods: cmd, Key: ui.KeyJ,
-			Checked: func(a *App) bool { return a.St.BottomBar }, Run: func(a *App) { a.ToggleArea(&a.St.BottomBar) }},
+			Checked: func(a *App) bool { return a.Lay.BottomBar }, Run: func(a *App) { a.ToggleArea(&a.Lay.BottomBar) }},
 		{ID: "view.maximizeBottom", Title: "最大化底栏", Group: "视图", Mods: shift | cmd, Key: ui.KeyJ,
 			Checked: (*App).BottomMaxed, Run: (*App).ToggleBottomMax},
 		{ID: "view.problems", Title: "问题面板", Group: "视图", Mods: shift | cmd, Key: ui.KeyM,
 			Checked: (*App).ProblemsShown, Run: (*App).ToggleProblems},
 		{ID: "lint.clear", Title: "清空问题", Group: "视图", Enabled: (*App).HasProblems, Run: (*App).ClearProblems},
 		{ID: "view.right", Title: "右栏（历史）", Group: "视图", Mods: alt | cmd, Key: ui.KeyB,
-			Checked: func(a *App) bool { return a.St.RightBar }, Run: func(a *App) { a.ToggleArea(&a.St.RightBar) }},
+			Checked: func(a *App) bool { return a.Lay.RightBar }, Run: func(a *App) { a.ToggleArea(&a.Lay.RightBar) }},
 		{ID: "view.zen", Title: "禅模式", Group: "视图", Mods: ctrl | cmd, Key: ui.KeyZ,
 			Checked: func(a *App) bool { return a.Zen }, Run: (*App).ToggleZen},
 		{ID: "view.zoomIn", Title: "放大", Group: "视图", Sep: true, Mods: cmd, Key: ui.KeyEqual, Run: (*App).ZoomIn},
@@ -299,12 +299,12 @@ func buildCommands() []*Command {
 			Enabled: func(a *App) bool { return a.CanMirror(a.CurrentDoc()) }, Run: (*App).OpenMirrorCurrent},
 		{ID: "view.mergeGroups", Title: "合并所有编辑器组", Group: "视图", Enabled: (*App).Split, Run: (*App).MergeGroups},
 		{ID: "diff.unified", Title: "统一 diff", Group: "视图", Sep: true, Mods: alt | cmd, Key: ui.KeyL, Context: DiffTab,
-			Checked: func(a *App) bool { return a.St.Unified }, Run: (*App).ToggleLayout},
+			Checked: func(a *App) bool { return a.Lay.Unified }, Run: (*App).ToggleLayout},
 		{ID: "diff.full", Title: "全文 diff", Group: "视图", Mods: alt | cmd, Key: ui.KeyF, Context: DiffTab,
-			Checked: func(a *App) bool { return a.St.FullDiff }, Run: (*App).ToggleScope},
+			Checked: func(a *App) bool { return a.Lay.FullDiff }, Run: (*App).ToggleScope},
 		{ID: "diff.ignoreTrim", Title: "忽略行首行尾空白", Group: "视图", Context: DiffTab,
 			Enabled: func(a *App) bool { d := a.CurrentDoc(); return d != nil && d.UsingGed() },
-			Checked: func(a *App) bool { return a.St.DiffTrim }, Run: (*App).ToggleDiffTrim},
+			Checked: func(a *App) bool { return a.Lay.DiffTrim }, Run: (*App).ToggleDiffTrim},
 		{ID: "diff.editInPlace", Title: "在 Diff 里就地编辑", Group: "视图", Context: DiffTab,
 			Enabled: func(a *App) bool { d := a.CurrentDoc(); return DiffEditing(d) || a.CanEditDiff(d) },
 			Checked: func(a *App) bool { return DiffEditing(a.CurrentDoc()) },
@@ -318,13 +318,13 @@ func buildCommands() []*Command {
 			Enabled: func(a *App) bool { return canWrap(a.CurrentDoc()) },
 			Checked: func(a *App) bool { d := a.CurrentDoc(); return canWrap(d) && a.WrapOf(d) }, Run: (*App).ToggleSoftWrap},
 		{ID: "view.whitespace", Title: "显示空白字符", Group: "视图",
-			Checked: func(a *App) bool { return a.St.Settings.Whitespace == "all" }, Run: (*App).ToggleWhitespace},
+			Checked: func(a *App) bool { return a.Shared.Settings.Whitespace == "all" }, Run: (*App).ToggleWhitespace},
 		{ID: "view.stickyScroll", Title: "粘性滚动", Group: "视图",
-			Checked: func(a *App) bool { return !a.St.Settings.NoStickyScroll }, Run: (*App).ToggleStickyScroll},
+			Checked: func(a *App) bool { return !a.Shared.Settings.NoStickyScroll }, Run: (*App).ToggleStickyScroll},
 		{ID: "files.ignored", Title: "显示被忽略的文件", Group: "视图",
-			Checked: func(a *App) bool { return a.St.Settings.ShowIgnored }, Run: (*App).ToggleShowIgnored},
+			Checked: func(a *App) bool { return a.Shared.Settings.ShowIgnored }, Run: (*App).ToggleShowIgnored},
 		{ID: "view.openEditors", Title: "打开的编辑器", Group: "视图", // 侧栏文件模式上面那一段，和设置 → 文件树那一项是同一个
-			Checked: func(a *App) bool { return a.St.Settings.ShowOpenEditors }, Run: (*App).ToggleOpenEditors},
+			Checked: func(a *App) bool { return a.Shared.Settings.ShowOpenEditors }, Run: (*App).ToggleOpenEditors},
 		{ID: "tree.expandChangedAll", Title: "展开所有仓库有改动的目录", Group: "视图", // 和文件树空白处右键的那一项一样，侧栏切到文件
 			Enabled: func(a *App) bool { return slices.ContainsFunc(a.Repos, HasChanges) },
 			Run:     func(a *App) { a.ShowSidebar(workspace.ModeFiles); a.ExpandAllChanged() }},
@@ -343,7 +343,7 @@ func buildCommands() []*Command {
 			Enabled: func(a *App) bool { return a.CanBlame(a.CurrentDoc()) },
 			Checked: func(a *App) bool { d := a.CurrentDoc(); return d != nil && d.ShowBlame }, Run: (*App).ToggleBlame},
 		{ID: "view.inlineBlame", Title: "显示行内 blame", Group: "视图", // 所有标签一起，和设置 Git 页那一项是同一个
-			Checked: func(a *App) bool { return a.St.Settings.InlineBlame }, Run: (*App).ToggleInlineBlame},
+			Checked: func(a *App) bool { return a.Shared.Settings.InlineBlame }, Run: (*App).ToggleInlineBlame},
 
 		// 终端（菜单栏）：对当前仓库当前终端标签里有键盘的那一格
 		{ID: "term.new", Title: "新建终端", Group: "终端", Mods: ctrl | shift, Key: ui.KeyBackquote,
@@ -432,7 +432,7 @@ func buildCommands() []*Command {
 		&Command{ID: "repo.add", Title: "添加仓库…", Group: "仓库", Sep: true, Mods: shift | cmd, Key: ui.KeyO, Enabled: hasWs, Run: (*App).ChooseRepoDir},
 		&Command{ID: "repo.clone", Title: "克隆仓库…", Group: "仓库", Run: (*App).OpenClone}, // 空工作区也能克隆：克隆完当工作区打开
 		&Command{ID: "repo.showHidden", Title: "显示移除的工作区仓库", Group: "仓库",
-			Enabled: func(a *App) bool { return len(a.St.Hidden) > 0 }, Run: (*App).ShowAllRepos},
+			Enabled: func(a *App) bool { return len(a.Hidden) > 0 }, Run: (*App).ShowAllRepos},
 
 		// 应用菜单（菜单栏最左边那个）
 		&Command{ID: "app.about", Title: "关于 Grove", Group: AppGroup, Run: func(a *App) {

@@ -149,7 +149,7 @@ func TestIgnoredRows(t *testing.T) {
 	}
 
 	a.Exec("files.ignored")
-	if !a.St.Settings.ShowIgnored {
+	if !a.Shared.Settings.ShowIgnored {
 		t.Fatal("开关没开")
 	}
 	wait("灰行", func() bool { return tt.HasText("debug.log") && tt.HasText("build") })
@@ -338,7 +338,7 @@ func TestTidySave(t *testing.T) {
 	root, ws := testutil.TempRepo(t)
 	os.WriteFile(filepath.Join(root, "t.txt"), []byte("a  \nb  \nc"), 0o644)
 	a, tt, wait := newUI(t, ws, "")
-	a.St.Settings.TrimTrailing, a.St.Settings.FinalNewline = true, true
+	a.Shared.Settings.TrimTrailing, a.Shared.Settings.FinalNewline = true, true
 	r := a.Repos[0]
 	d := a.OpenFile(r, "t.txt", true)
 	wait("读好", func() bool { return d.Buf != nil })

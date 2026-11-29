@@ -62,7 +62,7 @@ func useFakeLSP(t *testing.T, cfg lsptest.Config, perRoot bool, names ...string)
 func lspApp(t *testing.T, ws string) (*App, func(string, func() bool)) {
 	t.Helper()
 	a, wait := newTestApp(t, ws)
-	a.St.Settings.LangServers = map[string]workspace.LangServer{langserver.Gopls: {On: true}}
+	a.Shared.Settings.LangServers = map[string]workspace.LangServer{langserver.Gopls: {On: true}}
 	t.Cleanup(func() {
 		a.Close()
 		a.lspHub().stopAll(time.Second)
@@ -215,7 +215,7 @@ func TestLSPDefinitionAcrossRepos(t *testing.T) {
 	os.MkdirAll(filepath.Dir(ext), 0o755)
 	os.WriteFile(ext, []byte("package ext\n\nfunc Outside() {}\n"), 0o644)
 	b, waitB := newTestApp(t, testutil.Workspace(t, t.TempDir()))
-	b.St.Settings.LangServers = a.St.Settings.LangServers
+	b.Shared.Settings.LangServers = a.Shared.Settings.LangServers
 	b.lsps.own = a.lspHub()
 	t.Cleanup(b.Close)
 	e := b.OpenPath(ext)
@@ -246,7 +246,7 @@ func TestLSPDefinitionFallback(t *testing.T) {
 		sp, _ := useFakeLSP(t, cfg, false, names...)
 		a, wait := lspApp(t, ws)
 		if cfg.Mode == "off" {
-			a.St.Settings.LangServers = nil
+			a.Shared.Settings.LangServers = nil
 		}
 		d := openSynced(t, a, wait, a.Repos[0], "main.go")
 		return a, wait, d, sp
@@ -360,7 +360,7 @@ func TestLSPHover(t *testing.T) {
 	}
 
 	// 设置里关了悬停：不问
-	a.St.Settings.NoHoverDef = true
+	a.Shared.Settings.NoHoverDef = true
 	if a.LSPHover(d, off+1, func(*Hover) { t.Error("关了悬停还回调") }) != nil || a.lsps.hoverWait[lspHoverKey{d.Buf, d.Buf.Version(), off}] {
 		t.Error("关了悬停不该发请求")
 	}
@@ -533,8 +533,8 @@ func TestLSPToggle(t *testing.T) {
 		t.Fatal("关掉之后不再交")
 	}
 	wait("进程停掉", func() bool { return len(sp.Live()) == 0 })
-	if len(a.St.Settings.LangServers) != 0 {
-		t.Errorf("关掉后设置里不该留空项：%v", a.St.Settings.LangServers)
+	if len(a.Shared.Settings.LangServers) != 0 {
+		t.Errorf("关掉后设置里不该留空项：%v", a.Shared.Settings.LangServers)
 	}
 }
 

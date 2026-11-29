@@ -102,7 +102,7 @@ func gedFile(a *app.App, c *wui.Context, d *docs.Doc, keys func(wui.InputEvent) 
 	s.Copy = func(txt string) { a.Proc.CopyText(txt) }
 	s.Bindings = app.EditorBindings()
 	s.Indent = a.DocIndent(d)
-	s.Whitespace = a.St.Settings.Whitespace
+	s.Whitespace = a.Shared.Settings.Whitespace
 	s.Guides = true
 	s.Wrap = a.WrapOf(d)
 	if stickyOn(a, d) {
@@ -374,7 +374,7 @@ func edHover(a *app.App, d *docs.Doc, off int) {
 		return // 签名帮助开着：悬停不换掉它
 	}
 	var h *app.Hover
-	if !a.St.Settings.NoHoverDef && app.CanGoToDefinition(d) {
+	if !a.Shared.Settings.NoHoverDef && app.CanGoToDefinition(d) {
 		h = a.HoverAt(d, off)
 		var tip *docs.Tip
 		if lh := a.LSPHover(d, off, func(lh *app.Hover) {

@@ -18,8 +18,8 @@ func TestTreeFilterHits(t *testing.T) {
 	repo.Write("main.go", "package main\n")
 	repo.Commit("init")
 	a, tt, wait := filesUI(t, testutil.Workspace(t, repo.Root), "main.go")
-	a.St.Settings.Look = "grove"  // 命中垫底色是 Grove 风格的；VS Code 风格只加粗（TestVSHitText）
-	a.St.Settings.Accent = "blue" // 默认的黑强调色垫出来是灰，和字的灰边分不开；换成蓝量位置
+	a.Shared.Settings.Look = "grove"  // 命中垫底色是 Grove 风格的；VS Code 风格只加粗（TestVSHitText）
+	a.Shared.Settings.Accent = "blue" // 默认的黑强调色垫出来是灰，和字的灰边分不开；换成蓝量位置
 	tt.Move(700, 400)
 	const scale = 2
 	tt.SetScale(scale)

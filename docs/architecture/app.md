@@ -167,8 +167,12 @@ brings that window to the front.
 - Each window has a slot, `Slot`, which determines its `StateKey` (1 is `main`, 2 is `main-2`, ...; new windows reuse closed
   slots first). mygo remembers window positions by `StateKey`.
 - All windows share one `workspace.Store`. What is tied to the process (settings, recent workspaces and files, commit
-  messages, search and task history, app version) is `workspace.Shared`, which `State` embeds as a pointer: every window's
-  `St.Shared` points at the registry's one copy (`Windows.shared`), so a change in one window is seen by the others at once.
+  messages, search and task history, app version, last clone directory) is `workspace.Shared`: every window's `Shared`
+  points at the registry's one copy (`Windows.shared`), so a change in one window is seen by the others at once.
+- In memory, state.json is split by lifetime: `Window.Shared` (process-wide, above), `Window.Lay` (`workspace.Panels`: the
+  window's layout, replaced by the next workspace's own layout on a switch) and `Workspace.Added` / `Hidden` (the repos
+  added to / removed from this workspace) plus `Workspace.saved` (the session it was opened with, which `restoreTabs`
+  reopens). There is no in-memory `workspace.State` on `App`: `App.state()` assembles one for `Flush` and the test store.
 - When the same repository is open in two windows, each has its own watcher and terminals.
 
 #### Paths handed in from outside

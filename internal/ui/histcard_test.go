@@ -183,7 +183,7 @@ func TestHistCard(t *testing.T) {
 	}
 
 	mustText(t, tt, "和 HEAD 比较")
-	a.St.RightW = histNarrow - 1
+	a.Lay.RightW = histNarrow - 1
 	tt.Frame()
 	tt.Frame()
 	if tt.HasText("和 HEAD 比较") {

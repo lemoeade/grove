@@ -131,7 +131,7 @@ func (a *App) PreviewImage(d *docs.Doc, u string) (*MDImage, bool) {
 // ImageLoader 是给预览的 gmd.Options.LoadImage（预览里自己没接手的图片走它）：在后台 goroutine 里同步读。
 func (a *App) ImageLoader(d *docs.Doc) func(string) (ui.ImageSource, error) {
 	dir, fetch := d.Dir(), a.Proc.FetchImage
-	off := a.St.Settings.NoRemoteImages
+	off := a.Shared.Settings.NoRemoteImages
 	return func(u string) (ui.ImageSource, error) {
 		if off && isRemote(u) {
 			return nil, errRemoteOff
@@ -147,7 +147,7 @@ func (a *App) imageKey(dir, u string) (key string, remote bool, err error) {
 	case strings.HasPrefix(u, "data:"):
 		return u, false, nil
 	case isRemote(u):
-		if a.St.Settings.NoRemoteImages {
+		if a.Shared.Settings.NoRemoteImages {
 			return "", true, errRemoteOff
 		}
 		if strings.HasPrefix(strings.ToLower(u), "http:") {

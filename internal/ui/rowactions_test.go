@@ -203,7 +203,7 @@ func TestScreenshotRowActions(t *testing.T) {
 	r := a.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
-	a.St.SidebarW = 300
+	a.Lay.SidebarW = 300
 	for _, dark := range []bool{false, true} {
 		tt.SetDark(dark)
 		tt.Frame()

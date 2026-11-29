@@ -255,9 +255,9 @@ func TestWindowsOpenFocus(t *testing.T) {
 
 	// 打不开的：报在发起的窗口上，从最近的工作区里去掉，不开窗口
 	gone := filepath.Join(t.TempDir(), "没有了.code-workspace")
-	a.St.RecentWs = append(a.St.RecentWs, gone)
-	if o := h.w.Open(gone, a); o != nil || !a.AlertOpen || slices.Contains(a.St.RecentWs, gone) || len(h.w.Apps) != 3 {
-		t.Errorf("打不开的：%v alert=%v recent=%v", winPaths(h.w), a.AlertOpen, a.St.RecentWs)
+	a.Shared.RecentWs = append(a.Shared.RecentWs, gone)
+	if o := h.w.Open(gone, a); o != nil || !a.AlertOpen || slices.Contains(a.Shared.RecentWs, gone) || len(h.w.Apps) != 3 {
+		t.Errorf("打不开的：%v alert=%v recent=%v", winPaths(h.w), a.AlertOpen, a.Shared.RecentWs)
 	}
 }
 
@@ -536,17 +536,17 @@ func TestWindowsRouting(t *testing.T) {
 	if item == nil {
 		t.Fatal("菜单里没有 view.sidebar")
 	}
-	sa, sb := a.St.Sidebar, b.St.Sidebar
+	sa, sb := a.Lay.Sidebar, b.Lay.Sidebar
 	item.Click(item, a.Win)
 	h.q.Drain()
-	if a.St.Sidebar == sa || b.St.Sidebar != sb {
-		t.Errorf("乙建的菜单在甲的窗口点：甲 %v→%v，乙 %v→%v", sa, a.St.Sidebar, sb, b.St.Sidebar)
+	if a.Lay.Sidebar == sa || b.Lay.Sidebar != sb {
+		t.Errorf("乙建的菜单在甲的窗口点：甲 %v→%v，乙 %v→%v", sa, a.Lay.Sidebar, sb, b.Lay.Sidebar)
 	}
 	h.w.Focus(b)
 	item.Click(item, nil)              // 设置、关于在前面时 mygo 给的是它们（或 nil）
 	item.Click(item, new(mygo.Window)) // 再点一次，换回来
 	h.q.Drain()
-	if b.St.Sidebar != sb || a.St.Sidebar == sa {
+	if b.Lay.Sidebar != sb || a.Lay.Sidebar == sa {
 		t.Errorf("不是工作台窗口：应交给前台的乙")
 	}
 	b.menuSig = "旧的"
@@ -584,10 +584,10 @@ func TestWindowsRouting(t *testing.T) {
 	h.idle()
 
 	// 设置：改了每个窗口都换（外观、语言在 main 的 OnSettings 里套到每个窗口上）
-	a.St.Settings.Wrap = "all"
+	a.Shared.Settings.Wrap = "all"
 	a.SettingsChanged()
 	for _, o := range h.w.Apps {
-		if !reflect.DeepEqual(o.St.Settings, a.St.Settings) {
+		if !reflect.DeepEqual(o.Shared.Settings, a.Shared.Settings) {
 			t.Errorf("%q 的设置没跟着换", o.WsPath)
 		}
 	}
@@ -596,8 +596,8 @@ func TestWindowsRouting(t *testing.T) {
 	a.ClearRecentWs()
 	b.Flush()
 	for _, o := range h.w.Apps {
-		if len(o.St.RecentWs) != 0 {
-			t.Errorf("%q 的最近的工作区：%q", o.WsPath, o.St.RecentWs)
+		if len(o.Shared.RecentWs) != 0 {
+			t.Errorf("%q 的最近的工作区：%q", o.WsPath, o.Shared.RecentWs)
 		}
 	}
 	if st := loadWinState(t, h.w.store.Dir()); len(st.RecentWs) != 0 {
@@ -622,7 +622,7 @@ func TestStoreTwoWindows(t *testing.T) {
 		b.noteCommitMsg("乙的提交")
 		a.noteSearch(search.Query{Text: "甲搜"})
 		b.noteSearch(search.Query{Text: "乙搜"})
-		a.St.Sidebar, b.St.Sidebar = true, true
+		a.Lay.Sidebar, b.Lay.Sidebar = true, true
 		first, second := a, b
 		if order == "乙甲" {
 			first, second = b, a
@@ -640,11 +640,11 @@ func TestStoreTwoWindows(t *testing.T) {
 			!slices.Equal(st.CommitMsgs, []string{"乙的提交", "甲的提交"}) || !slices.Equal(st.Windows, ws) {
 			t.Errorf("%s：recentWs=%q recent=%q msgs=%q windows=%q", order, st.RecentWs, st.Recent, st.CommitMsgs, st.Windows)
 		}
-		if want := []workspace.SearchEntry{{Text: "乙搜"}, {Text: "甲搜"}}; !slices.Equal(st.SearchHistory, want) || !slices.Equal(a.St.SearchHistory, b.St.SearchHistory) {
-			t.Errorf("%s：最近搜索 %+v，两个窗口 %+v / %+v", order, st.SearchHistory, a.St.SearchHistory, b.St.SearchHistory)
+		if want := []workspace.SearchEntry{{Text: "乙搜"}, {Text: "甲搜"}}; !slices.Equal(st.SearchHistory, want) || !slices.Equal(a.Shared.SearchHistory, b.Shared.SearchHistory) {
+			t.Errorf("%s：最近搜索 %+v，两个窗口 %+v / %+v", order, st.SearchHistory, a.Shared.SearchHistory, b.Shared.SearchHistory)
 		}
-		if !slices.Equal(a.St.CommitMsgs, b.St.CommitMsgs) || !slices.Equal(a.St.Recent, b.St.Recent) {
-			t.Errorf("%s：两个窗口手里的不一样：%q / %q", order, a.St.CommitMsgs, b.St.CommitMsgs)
+		if !slices.Equal(a.Shared.CommitMsgs, b.Shared.CommitMsgs) || !slices.Equal(a.Shared.Recent, b.Shared.Recent) {
+			t.Errorf("%s：两个窗口手里的不一样：%q / %q", order, a.Shared.CommitMsgs, b.Shared.CommitMsgs)
 		}
 	}
 

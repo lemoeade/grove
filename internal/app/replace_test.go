@@ -306,7 +306,7 @@ func TestRecentSearches(t *testing.T) {
 	s := &a.Search
 	texts := func() []string {
 		var out []string
-		for _, e := range a.St.SearchHistory {
+		for _, e := range a.Shared.SearchHistory {
 			out = append(out, e.Text)
 		}
 		return out
@@ -321,8 +321,8 @@ func TestRecentSearches(t *testing.T) {
 	}
 	s.Query = search.Query{Text: "foo", CaseSensitive: true} // 字一样、开关不一样：另记一条
 	a.SearchSubmitted()
-	if !slices.Equal(texts(), []string{"foo", "foo", "two"}) || !a.St.SearchHistory[0].Case || a.St.SearchHistory[1].Case {
-		t.Fatalf("开关不一样：%+v", a.St.SearchHistory)
+	if !slices.Equal(texts(), []string{"foo", "foo", "two"}) || !a.Shared.SearchHistory[0].Case || a.Shared.SearchHistory[1].Case {
+		t.Fatalf("开关不一样：%+v", a.Shared.SearchHistory)
 	}
 	a.ForgetSearch(0)
 	s.Query = search.Query{Text: "x"}
@@ -332,13 +332,13 @@ func TestRecentSearches(t *testing.T) {
 	for i := range MaxSearches + 5 {
 		a.noteSearch(search.Query{Text: "q" + strconv.Itoa(i)})
 	}
-	if len(a.St.SearchHistory) != MaxSearches || a.St.SearchHistory[0].Text != "q24" {
-		t.Fatalf("上限：%d %q", len(a.St.SearchHistory), texts()[0])
+	if len(a.Shared.SearchHistory) != MaxSearches || a.Shared.SearchHistory[0].Text != "q24" {
+		t.Fatalf("上限：%d %q", len(a.Shared.SearchHistory), texts()[0])
 	}
 
 	// ↑ ↓：开关、包含 / 排除跟着换
 	glob := workspace.SearchEntry{Text: "two", Word: true, Include: "*.go", Ignored: true}
-	a.St.SearchHistory = []workspace.SearchEntry{{Text: "foo"}, glob, {Text: "x", Regexp: true}}
+	a.Shared.SearchHistory = []workspace.SearchEntry{{Text: "foo"}, glob, {Text: "x", Regexp: true}}
 	s.Query = search.Query{Text: "draft", CaseSensitive: true}
 	s.Globs = false
 	a.SearchEdited()
@@ -390,15 +390,15 @@ func TestRecentSearches(t *testing.T) {
 	// 点一条（开关跟着换）、去掉一条、全清
 	s.Globs = false
 	a.UseSearch(1)
-	if EntryOf(s.Query) != glob || !s.Globs || a.St.SearchHistory[0] != glob || !s.Focus {
-		t.Fatalf("点了一条：%+v globs=%v %+v", s.Query, s.Globs, a.St.SearchHistory)
+	if EntryOf(s.Query) != glob || !s.Globs || a.Shared.SearchHistory[0] != glob || !s.Focus {
+		t.Fatalf("点了一条：%+v globs=%v %+v", s.Query, s.Globs, a.Shared.SearchHistory)
 	}
 	a.ForgetSearch(0)
 	if !slices.Equal(texts(), []string{"foo", "x"}) {
 		t.Fatalf("去掉一条：%q", texts())
 	}
 	a.ClearSearches()
-	if len(a.St.SearchHistory) != 0 {
+	if len(a.Shared.SearchHistory) != 0 {
 		t.Fatalf("全清：%q", texts())
 	}
 	wait("搜索", func() bool { return s.Done && !s.Running })
@@ -416,8 +416,8 @@ func TestSearchScope(t *testing.T) {
 	r := a.RepoFor(one.Root)
 	s.Query.Text = "foo"
 	a.SearchIn(r, "sub")
-	if a.St.SidebarMode != "search" || !s.Focus || s.Scope == nil || s.Scope.Label() != "one/sub" {
-		t.Fatalf("在此搜索：mode=%q scope=%+v", a.St.SidebarMode, s.Scope)
+	if a.Lay.SidebarMode != "search" || !s.Focus || s.Scope == nil || s.Scope.Label() != "one/sub" {
+		t.Fatalf("在此搜索：mode=%q scope=%+v", a.Lay.SidebarMode, s.Scope)
 	}
 	wait("搜索", func() bool { return s.Done && !s.Running })
 	if want := "sub/a.txt×1 1:0 sub/deep/b.txt×1 1:0"; rowsOf(s) != want {

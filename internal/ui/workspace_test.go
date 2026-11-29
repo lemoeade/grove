@@ -158,8 +158,8 @@ func TestRepoMenuAddRemove(t *testing.T) {
 	if len(a.Repos) != n-1 || a.RepoFor(victim.Root) != nil {
 		t.Fatalf("移除后还有 %d 个仓库，%s 还在", len(a.Repos), victim.Name)
 	}
-	if !slices.Contains(a.St.Hidden, victim.Root) {
-		t.Errorf("工作区仓库移除后应记为隐藏: %v", a.St.Hidden)
+	if !slices.Contains(a.Hidden, victim.Root) {
+		t.Errorf("工作区仓库移除后应记为隐藏: %v", a.Hidden)
 	}
 	data, _ := os.ReadFile(filepath.Join(stateDir, workspace.StateFile))
 	if !strings.Contains(string(data), victim.Root) {
@@ -180,8 +180,8 @@ func TestRepoMenuAddRemove(t *testing.T) {
 	if len(a.Repos) != n || a.Repos[1].Root != victim.Root {
 		t.Fatalf("恢复后应回到原来的位置: %d 个仓库，第二个是 %s", len(a.Repos), a.Repos[1].Name)
 	}
-	if len(a.St.Hidden) != 0 {
-		t.Errorf("恢复后 hidden 应为空: %v", a.St.Hidden)
+	if len(a.Hidden) != 0 {
+		t.Errorf("恢复后 hidden 应为空: %v", a.Hidden)
 	}
 
 	// 子目录归到仓库根，已在列表里的只选中（只跑 git rev-parse）。
@@ -203,18 +203,18 @@ func TestRepoMenuAddRemove(t *testing.T) {
 	if err := a.AddRepoDir(filepath.Join(t.TempDir(), "没有")); err == nil {
 		t.Error("不存在的目录应该报错")
 	}
-	if len(a.Repos) != n || len(a.St.Added) != 0 {
-		t.Errorf("失败的添加不该改列表: repos=%d added=%v", len(a.Repos), a.St.Added)
+	if len(a.Repos) != n || len(a.Added) != 0 {
+		t.Errorf("失败的添加不该改列表: repos=%d added=%v", len(a.Repos), a.Added)
 	}
 	// 不是 Git 仓库的目录：当普通文件夹加进来，移除后从 added 里删掉
 	plain := t.TempDir()
-	if err := a.AddRepoDir(plain); err != nil || len(a.Repos) != n+1 || !slices.Contains(a.St.Added, plain) ||
+	if err := a.AddRepoDir(plain); err != nil || len(a.Repos) != n+1 || !slices.Contains(a.Added, plain) ||
 		a.Toast != i18n.Tf("已添加 %s（不是 Git 仓库）", filepath.Base(plain)) {
-		t.Fatalf("加普通文件夹：err=%v repos=%d added=%v toast=%q", err, len(a.Repos), a.St.Added, a.Toast)
+		t.Fatalf("加普通文件夹：err=%v repos=%d added=%v toast=%q", err, len(a.Repos), a.Added, a.Toast)
 	}
 	a.RemoveRepo(a.Repos[n])
-	if len(a.Repos) != n || len(a.St.Added) != 0 {
-		t.Errorf("移除普通文件夹后: repos=%d added=%v", len(a.Repos), a.St.Added)
+	if len(a.Repos) != n || len(a.Added) != 0 {
+		t.Errorf("移除普通文件夹后: repos=%d added=%v", len(a.Repos), a.Added)
 	}
 	tt.Frame()
 	mustText(t, tt, victim.Name)

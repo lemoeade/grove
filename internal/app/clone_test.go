@@ -144,7 +144,7 @@ func TestCloneDialogPrefill(t *testing.T) {
 	if a.CloneDlg.URL != "" || a.CloneDlg.Prefilled || a.CloneDlg.Name != "" {
 		t.Errorf("剪贴板不是地址也预填了：%+v", a.CloneDlg)
 	}
-	a.St.CloneDir = parent
+	a.Shared.CloneDir = parent
 	a.OpenClone()
 	if untilde(a.CloneDlg.Parent) != parent {
 		t.Errorf("没放到上次克隆的目录：%q", a.CloneDlg.Parent)

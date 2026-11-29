@@ -791,7 +791,7 @@ func diffContent(a *app.App, c *wui.Context, d *docs.Doc) {
 // 那块改动滚进视图。字体、软换行、折叠条由 gedDiff 给 ged。
 func diffLook(a *app.App, d *docs.Doc) {
 	d.DiffSt.Layout = editor.DiffSplit
-	if a.St.Unified || oneSided(d.DiffSt) {
+	if a.Lay.Unified || oneSided(d.DiffSt) {
 		d.DiffSt.Layout = editor.DiffUnified
 	}
 	if d.ToHunk { // 刚读出来、切了局部 / 全文：ged 下一帧把这处改动滚进视图（GedFocus，-1 是光标所在那处，还没有就第一处）
@@ -975,9 +975,9 @@ func diffTools(a *app.App, c *wui.Context, d *docs.Doc, in func(func()) func(), 
 	toolButton(c, iconChevronUp, app.Tip(i18n.T("上一处改动"), "diff.prevHunk"), !app.CanGoToHunk(d, -1), in(func() { a.GoToHunk(d, -1) }))
 	toolButton(c, iconChevron, app.Tip(i18n.T("下一处改动"), "diff.nextHunk"), !app.CanGoToHunk(d, 1), in(func() { a.GoToHunk(d, 1) }))
 	sep()
-	toggleButton(c, iconFold, app.Tip(i18n.T("只看改动附近"), "diff.full"), !a.St.FullDiff, in(a.ToggleScope))
+	toggleButton(c, iconFold, app.Tip(i18n.T("只看改动附近"), "diff.full"), !a.Lay.FullDiff, in(a.ToggleScope))
 	ic, tip := iconColumns, i18n.T("并排，点了换成统一")
-	if a.St.Unified {
+	if a.Lay.Unified {
 		ic, tip = iconRows, i18n.T("统一，点了换成并排")
 	}
 	if oneSided(d.DiffSt) { // 新文件 / 删掉的文件总是一栏，换不了

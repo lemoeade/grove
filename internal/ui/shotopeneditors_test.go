@@ -38,7 +38,7 @@ func TestScreenshotOpenEditors(t *testing.T) {
 	a.RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	a.ShowSidebar(workspace.ModeFiles)
-	a.St.Settings.ShowOpenEditors = true
+	a.Shared.Settings.ShowOpenEditors = true
 	a.OpenFile(r, "src/main.go", true)
 	a.ShowDiffFor(r, "src/cart/cart.go")
 	a.CurrentDoc().Pinned = true

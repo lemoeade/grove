@@ -43,7 +43,7 @@ func TestSessionRestore(t *testing.T) {
 	a.Selected = 1
 	r1.Expanded, r2.Expanded = false, true
 	r2.Files.SetOpen("docs", true)
-	a.St.Recent = []string{"/x/last.go"}
+	a.Shared.Recent = []string{"/x/last.go"}
 	a.Flush()
 	a.Close()
 	os.Remove(filepath.Join(root, "u.txt"))
@@ -85,8 +85,8 @@ func TestSessionRestore(t *testing.T) {
 	if p, _ := ba.Cursor(); p != (text.Pos{Line: 30, Col: 4}) {
 		t.Fatalf("光标 %+v", p)
 	}
-	if !slices.Equal(b.St.Recent, []string{"/x/last.go"}) {
-		t.Fatalf("最近打开被打乱了：%v", b.St.Recent)
+	if !slices.Equal(b.Shared.Recent, []string{"/x/last.go"}) {
+		t.Fatalf("最近打开被打乱了：%v", b.Shared.Recent)
 	}
 	if b.CanBack() {
 		t.Fatal("重开的标签不该进 ‹ › 的历史")

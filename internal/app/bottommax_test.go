@@ -11,29 +11,29 @@ func TestBottomMax(t *testing.T) {
 	_, ws := testutil.TempRepo(t)
 	a, _ := newTestApp(t, ws)
 	r := a.Repos[0]
-	a.St.BottomBar, a.St.BottomH = true, 333
+	a.Lay.BottomBar, a.Lay.BottomH = true, 333
 
 	a.Exec("view.maximizeBottom")
-	if !a.BottomMax || !a.BottomMaxed() || a.St.BottomH != 333 {
-		t.Fatalf("执行后应最大化、BottomH 不变: max=%v H=%v", a.BottomMax, a.St.BottomH)
+	if !a.BottomMax || !a.BottomMaxed() || a.Lay.BottomH != 333 {
+		t.Fatalf("执行后应最大化、BottomH 不变: max=%v H=%v", a.BottomMax, a.Lay.BottomH)
 	}
 	if c := Find("view.maximizeBottom"); c == nil || !c.Checked(a) {
 		t.Error("菜单里应打勾")
 	}
 	a.Exec("view.maximizeBottom")
-	if a.BottomMax || a.St.BottomH != 333 {
-		t.Fatalf("再执行应还原: max=%v H=%v", a.BottomMax, a.St.BottomH)
+	if a.BottomMax || a.Lay.BottomH != 333 {
+		t.Fatalf("再执行应还原: max=%v H=%v", a.BottomMax, a.Lay.BottomH)
 	}
 
 	// 关底栏清掉
 	a.Exec("view.maximizeBottom")
 	a.Exec("view.bottom")
-	if a.BottomMax || a.St.BottomBar {
+	if a.BottomMax || a.Lay.BottomBar {
 		t.Fatal("关底栏应取消最大化")
 	}
 	// 底栏关着时执行：打开并直接最大化
 	a.Exec("view.maximizeBottom")
-	if !a.St.BottomBar || !a.BottomMaxed() {
+	if !a.Lay.BottomBar || !a.BottomMaxed() {
 		t.Fatal("底栏关着时执行应打开并最大化")
 	}
 
@@ -53,7 +53,7 @@ func TestBottomMax(t *testing.T) {
 	a.Exec("view.maximizeBottom")
 	a.BottomTab = BottomProblems
 	a.ToggleProblems()
-	if a.BottomMax || a.St.BottomBar {
+	if a.BottomMax || a.Lay.BottomBar {
 		t.Fatal("⇧⌘M 关底栏应取消最大化")
 	}
 	// 禅模式进来时还原
@@ -63,7 +63,7 @@ func TestBottomMax(t *testing.T) {
 		t.Fatal("进禅模式应还原")
 	}
 	a.ToggleZen()
-	if a.St.BottomH != 333 {
-		t.Errorf("BottomH 被改了: %v", a.St.BottomH)
+	if a.Lay.BottomH != 333 {
+		t.Errorf("BottomH 被改了: %v", a.Lay.BottomH)
 	}
 }

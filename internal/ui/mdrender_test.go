@@ -146,7 +146,7 @@ func TestRenderHooks(t *testing.T) {
 	})
 
 	// 设置里关了
-	a.St.Settings.NoDiagrams = true
+	a.Shared.Settings.NoDiagrams = true
 	tt.Frame()
 	tt.Frame()
 	if a.Rend != nil || f.closed != 1 {

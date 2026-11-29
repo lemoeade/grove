@@ -255,7 +255,7 @@ func TestLSPCompletionTrigger(t *testing.T) {
 		t.Error("空格后面问了服务器")
 	}
 	// 设置关了敲字补全：触发字符也不算
-	a.St.Settings.NoWordComplete = true
+	a.Shared.Settings.NoWordComplete = true
 	if a.CompletionTrigger(d, ".") {
 		t.Error("关了敲字补全，\".\" 不该开列表")
 	}
@@ -841,7 +841,7 @@ func TestLSPReferences(t *testing.T) {
 	srv.SetFail(lsp.MethodReferences, true)
 	a.OpenFile(a.Repos[0], "main.go", true)
 	a.FindReferences(d, cursorAt(t, d, "Helper()", 2))
-	wait("按名字搜", func() bool { return a.Search.Query.Text == "Helper" && a.St.SidebarMode == "search" })
+	wait("按名字搜", func() bool { return a.Search.Query.Text == "Helper" && a.Lay.SidebarMode == "search" })
 	if !strings.Contains(a.Toast, langserver.Gopls) {
 		t.Errorf("退回按名字搜应提示：%q", a.Toast)
 	}

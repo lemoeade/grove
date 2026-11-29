@@ -43,7 +43,7 @@ func extraApp(t *testing.T, cfg lsptest.Config, ls map[string]workspace.LangServ
 		t.Cleanup(func() { System.LSPSpecs = old })
 	}
 	a, wait := lspTestApp(t, ws)
-	a.St.Settings.LangServers = ls
+	a.Shared.Settings.LangServers = ls
 	return a, wait, sp, clock
 }
 
@@ -369,7 +369,7 @@ func TestLSPExtraCodeActions(t *testing.T) {
 func TestLSPExtraFormat(t *testing.T) {
 	without := lsptest.Config{UTF8: true, Without: []string{"documentFormattingProvider"}}
 	a, wait, sp, _ := extraApp(t, without, lsOn(langserver.TyServer), nil)
-	a.St.Settings.Formatters = map[string]string{"Python": FormatLSP}
+	a.Shared.Settings.Formatters = map[string]string{"Python": FormatLSP}
 	d := openSynced(t, a, wait, a.Repos[0], "a.py")
 	d.Buf.Edit(text.Edit{Start: 0, End: 0, Text: "w = 0   \n"})
 	run := func() {
@@ -534,7 +534,7 @@ func TestLSPExtraCustomPrimary(t *testing.T) {
 // 设置里自己填了检查命令的照跑；ruff 失败了、没接上时回到默认的。
 func TestLSPExtraLintSkip(t *testing.T) {
 	a, wait, sp, _ := extraApp(t, lsptest.Config{}, lsOn(langserver.TyServer, langserver.Ruff), nil)
-	s := &a.St.Settings
+	s := &a.Shared.Settings
 	s.Shell, s.LintOnSave = "/bin/sh", true
 	root := a.Repos[0].Root
 	set := lintSet{root, "Python"}

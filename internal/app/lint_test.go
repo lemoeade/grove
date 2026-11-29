@@ -107,7 +107,7 @@ func TestLintOnSave(t *testing.T) {
 	repo.Commit("base")
 	a, wait := newTestApp(t, testutil.Workspace(t, repo.Root))
 	t.Cleanup(a.Close)
-	s := &a.St.Settings
+	s := &a.Shared.Settings
 	s.Shell, s.LintOnSave = "/bin/sh", true
 	set := func(cmd string) { s.Linters = map[string]string{"Go": cmd} }
 	open := func(name string) *docs.Doc {

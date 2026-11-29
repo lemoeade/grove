@@ -24,7 +24,7 @@ import (
 // 设置还是 state.json 里的 settings 一份（workspace.Settings），这里只是换几种方式看它、改它。
 
 // ZoomFactor 是界面缩放给 c.SetZoom 的倍数（100% 是 1）。每个窗口（工作台、设置、关于）每帧自己设一次：mygo 的缩放是按窗口的。
-func (a *App) ZoomFactor() float32 { return float32(a.St.Settings.ZoomPercent()) / 100 }
+func (a *App) ZoomFactor() float32 { return float32(a.Shared.Settings.ZoomPercent()) / 100 }
 
 // SetZoom 把界面缩放换成 p%（夹到 50–300），所有窗口一起，存进设置；提示一行 "125%"。
 // 不走 Clamp：设置窗口里正在填的终端配置不能被它丢掉。
@@ -33,14 +33,14 @@ func (a *App) SetZoom(p int) {
 	if p == 100 {
 		p = 0
 	}
-	a.St.Settings.Zoom = p
+	a.Shared.Settings.Zoom = p
 	a.SettingsChanged()
-	a.Toast = fmt.Sprintf("%d%%", a.St.Settings.ZoomPercent())
+	a.Toast = fmt.Sprintf("%d%%", a.Shared.Settings.ZoomPercent())
 }
 
 // ZoomIn、ZoomOut 是 ⌘=、⌘-：缩放表里比现在大 / 小的下一档（现在不在表上的，比如设置里填的 105，也是挨着的那档），到头了不动。
 func (a *App) ZoomIn() {
-	cur := a.St.Settings.ZoomPercent()
+	cur := a.Shared.Settings.ZoomPercent()
 	for _, z := range workspace.ZoomSteps {
 		if z > cur {
 			a.SetZoom(z)
@@ -51,7 +51,7 @@ func (a *App) ZoomIn() {
 }
 
 func (a *App) ZoomOut() {
-	cur := a.St.Settings.ZoomPercent()
+	cur := a.Shared.Settings.ZoomPercent()
 	for i := len(workspace.ZoomSteps) - 1; i >= 0; i-- {
 		if z := workspace.ZoomSteps[i]; z < cur {
 			a.SetZoom(z)
@@ -69,12 +69,12 @@ func (a *App) ZoomReset() {
 }
 
 // Zoomed 是界面缩放不是 100%（⌘0 能用、状态栏有缩放的那一格）。
-func (a *App) Zoomed() bool { return a.St.Settings.ZoomPercent() != 100 }
+func (a *App) Zoomed() bool { return a.Shared.Settings.ZoomPercent() != 100 }
 
 // OpenSettingsDoc 在编辑器区开设置文档（settings.json：全部设置键，零值也写），键盘给它；已经开着就切过去，
 // 没改过的按现在的设置重新生成。⌘S 是套用（applySettingsDoc），不写盘。
 func (a *App) OpenSettingsDoc() {
-	text := string(workspace.SettingsJSON(a.St.Settings))
+	text := string(workspace.SettingsJSON(a.Shared.Settings))
 	if d := a.reuse(docs.Key{Kind: docs.SettingsDoc}, true); d != nil {
 		if !d.Modified() {
 			d.SetSettingsText(text)
@@ -88,7 +88,7 @@ func (a *App) OpenSettingsDoc() {
 // RegenSettingsDoc 是设置文档上面那条的“恢复成现在的设置”：内容换回现在的设置。改了没保存的先问（换了不能撤销）。
 func (a *App) RegenSettingsDoc(d *docs.Doc) {
 	regen := func() {
-		d.SetSettingsText(string(workspace.SettingsJSON(a.St.Settings)))
+		d.SetSettingsText(string(workspace.SettingsJSON(a.Shared.Settings)))
 		a.Toast = i18n.T("已换回现在的设置")
 	}
 	if !d.Modified() {
@@ -105,7 +105,7 @@ func (a *App) syncSettingsDocs() {
 	for _, d := range a.AllDocs() {
 		if d.Kind == docs.SettingsDoc && !d.Modified() {
 			if text == "" {
-				text = string(workspace.SettingsJSON(a.St.Settings))
+				text = string(workspace.SettingsJSON(a.Shared.Settings))
 			}
 			d.SetSettingsText(text)
 		}
@@ -125,8 +125,8 @@ func (a *App) applySettingsDoc(d *docs.Doc) error {
 		return err
 	}
 	s.Clamp()
-	n := len(workspace.ChangedKeys(a.St.Settings, s))
-	a.St.Settings = s
+	n := len(workspace.ChangedKeys(a.Shared.Settings, s))
+	a.Shared.Settings = s
 	d.SetSettingsText(string(workspace.SettingsJSON(s)))
 	if n > 0 {
 		a.SettingsChanged()
@@ -194,7 +194,7 @@ func (a *App) ExportSettings(parent *mygo.Window) {
 	if home, err := os.UserHomeDir(); err == nil {
 		def = filepath.Join(home, "Downloads", def)
 	}
-	data := SettingsExport(a.St.Settings, time.Now())
+	data := SettingsExport(a.Shared.Settings, time.Now())
 	save := a.SaveDialog
 	// 不挂工作区：面板可能挂在设置窗口上，换了工作区用户选好的文件也照样写
 	core.Go(keepScope(a), func(context.Context) (string, error) {
@@ -255,7 +255,7 @@ func (a *App) importSettings(data []byte) {
 		return
 	}
 	s.Clamp()
-	changed := workspace.ChangedKeys(a.St.Settings, s)
+	changed := workspace.ChangedKeys(a.Shared.Settings, s)
 	if len(changed) == 0 {
 		a.Toast = i18n.T("和现在的设置一样")
 		if len(ignored) > 0 {
@@ -268,7 +268,7 @@ func (a *App) importSettings(data []byte) {
 		msg += i18n.Tn("；忽略了 %d 个不认识的键", len(ignored))
 	}
 	a.AskDanger(i18n.T("导入设置？"), msg+i18n.T("。现在的设置整份换掉，不合并。"), i18n.T("导入"), func() {
-		a.St.Settings = s
+		a.Shared.Settings = s
 		a.SettingsChanged()
 		a.Toast = i18n.Tn("已导入 %d 项设置", len(changed))
 	})
@@ -276,13 +276,13 @@ func (a *App) importSettings(data []byte) {
 
 // ResetSettings 是"恢复默认设置…"：先问（几项会回到默认），确认了整份换成零值（默认）。问的卡在工作台窗口里。
 func (a *App) ResetSettings() {
-	n := len(workspace.ChangedKeys(a.St.Settings, workspace.Settings{}))
+	n := len(workspace.ChangedKeys(a.Shared.Settings, workspace.Settings{}))
 	if n == 0 {
 		a.Toast = i18n.T("已经是默认设置")
 		return
 	}
 	a.AskDanger(i18n.T("恢复默认设置？"), i18n.Tn("%d 项会回到默认（界面语言和缩放也会）；不能撤销，想留一份先导出。", n), i18n.T("恢复默认"), func() {
-		a.St.Settings = workspace.Settings{}
+		a.Shared.Settings = workspace.Settings{}
 		a.SettingsChanged()
 		a.Toast = i18n.T("已恢复默认设置")
 	})

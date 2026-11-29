@@ -124,7 +124,7 @@ func TestShortcutDoc(t *testing.T) {
 func TestMenuStructure(t *testing.T) {
 	a := Blank()
 	a.Repos = []*Repo{NewRepo("/x/alpha"), NewRepo("/x/beta")}
-	a.St.Sidebar = true
+	a.Lay.Sidebar = true
 	items := a.BuildMenu().Items()
 	var labels []string
 	for i, it := range items {
@@ -166,7 +166,7 @@ func TestMenuStructure(t *testing.T) {
 		t.Errorf("仓库菜单 = %q", repo)
 	}
 	sig := a.menuSignature()
-	a.St.Sidebar = false
+	a.Lay.Sidebar = false
 	if a.menuSignature() == sig {
 		t.Error("侧栏开关变了，菜单签名没变")
 	}
@@ -182,13 +182,13 @@ func TestRunKey(t *testing.T) {
 	}
 	a.Docs = []*docs.Doc{{Kind: docs.Diff}}
 	a.menuRun(full)
-	if !a.St.FullDiff {
+	if !a.Lay.FullDiff {
 		t.Error("Diff 标签上的菜单项没切全文 diff")
 	}
 	// 文件标签（还没读好，没有编辑器）：两个命令都不能用
 	a.Docs = []*docs.Doc{{Kind: docs.File}}
 	a.menuRun(full)
-	if !a.St.FullDiff || a.CanRun(Find("edit.replace")) {
+	if !a.Lay.FullDiff || a.CanRun(Find("edit.replace")) {
 		t.Error("文件标签上 ⌥⌘F 不该切全文 diff；没读好的文件不能替换")
 	}
 }

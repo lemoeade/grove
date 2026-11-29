@@ -26,7 +26,7 @@ func TestStartPage(t *testing.T) {
 	uitest.SetBottomBar(a, false)
 	bareStartPage = false
 	t.Cleanup(func() { bareStartPage = true })
-	a.St.Recent = []string{filepath.Join(alpha.Root, "b.txt")}
+	a.Shared.Recent = []string{filepath.Join(alpha.Root, "b.txt")}
 	a.RefreshRepo(a.Repos[0], app.WhyManual)
 	wait("仓库的状态", uitest.AllLoaded(a))
 	tt.Frame()
@@ -174,7 +174,7 @@ func TestScreenshotStartPage(t *testing.T) {
 	tt.SetScale(2)
 	tt.SetTitleBar(shotBar)
 	a.ShowSidebar(workspace.ModeGit)
-	a.St.Recent = []string{filepath.Join(api.Root, "main.go"), filepath.Join(web.Root, "package.json"), filepath.Join(api.Root, "go.mod")}
+	a.Shared.Recent = []string{filepath.Join(api.Root, "main.go"), filepath.Join(web.Root, "package.json"), filepath.Join(api.Root, "go.mod")}
 	for _, r := range a.Repos {
 		a.RefreshRepo(r, app.WhyManual)
 	}

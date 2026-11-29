@@ -255,7 +255,7 @@ type NeedYou struct {
 // 可合并要知道领先几个，只有算过状态的（组展开过，或收着但 WtTracked）才认得出。
 // 设置里没开"在 Git 栏显示工作树"时是空的（条不出现）。
 func (a *App) NeedsYou() []NeedYou {
-	if !a.St.Settings.ShowWorktrees {
+	if !a.Shared.Settings.ShowWorktrees {
 		return nil
 	}
 	var wait, merge []NeedYou
@@ -336,7 +336,7 @@ func (a *App) Now() time.Time { return a.now() }
 // 关掉工作树时收起展开着的工作树、右栏不再看工作树的历史、扔掉算好的状态、停掉各工作树目录的监听；
 // 打开时按会话里的 WtOpen 恢复各仓库的展开，展开着的重算状态、接上监听。选中落在没了的行上的跟着清掉（syncChangeSel）。
 func (a *App) syncShownGroups() {
-	s := &a.St.Settings
+	s := &a.Shared.Settings
 	wt, st := s.ShowWorktrees != a.wtShowOn, s.ShowStashes != a.stashShowOn
 	a.wtShowOn, a.stashShowOn = s.ShowWorktrees, s.ShowStashes
 	if wt {

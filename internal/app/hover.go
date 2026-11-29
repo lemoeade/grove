@@ -34,7 +34,7 @@ type Hover struct {
 
 // HoverAt 是 d 里 off 处那个名字的悬停提示，没有为 nil。
 func (a *App) HoverAt(d *docs.Doc, off int) *Hover {
-	if a.St.Settings.NoHoverDef || !CanGoToDefinition(d) {
+	if a.Shared.Settings.NoHoverDef || !CanGoToDefinition(d) {
 		return nil
 	}
 	word, from, qual := identAt(d.Buf, off)

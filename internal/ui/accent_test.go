@@ -17,7 +17,7 @@ import (
 // 石墨在深色主题里的字是深的，高对比度时焦点环还是不透明。
 func TestApplyAccent(t *testing.T) {
 	a := app.Blank()
-	set := &a.St.Settings
+	set := &a.Shared.Settings
 	set.Look = "grove"
 	defer vsLook.Store(true)
 	base := func(dark bool) wui.Theme {
@@ -117,7 +117,7 @@ func TestSelectedRowLook(t *testing.T) {
 	tt.SetScale(scale)
 	uitest.SetBottomBar(a, false)
 	uitest.SetRightBar(a, false)
-	a.St.Settings.Look, a.St.Settings.Backdrop = "grove", "flat" // 竖条、圆角是 Grove 风格的；VS Code 风格的见 TestVSListSelection
+	a.Shared.Settings.Look, a.Shared.Settings.Backdrop = "grove", "flat" // 竖条、圆角是 Grove 风格的；VS Code 风格的见 TestVSListSelection
 	r := a.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
 	a.ShowSidebar(workspace.ModeFiles)
@@ -165,21 +165,21 @@ func TestSelectedRowLook(t *testing.T) {
 	}
 
 	// 实心、跟随系统：系统的强调色；默认（存成 ""）是黑，不管系统
-	a.St.Settings.SolidSelection = true
+	a.Shared.Settings.SolidSelection = true
 	pink := wui.Hex("#D9366B")
 	tt.SetPreferences(wui.Preferences{Accent: pink})
-	a.St.Settings.Accent = "system"
+	a.Shared.Settings.Accent = "system"
 	if sel, _ := rowBg(frame()); !near(sel, pink, 3) {
 		t.Errorf("跟随系统时选中行是 %v，系统的强调色 %v", sel, pink)
 	}
-	a.St.Settings.Accent = ""
+	a.Shared.Settings.Accent = ""
 	if sel, _ := rowBg(frame()); !near(sel, wui.Hex("#333333"), 3) {
 		t.Errorf("默认的选中行是 %v，应是黑", sel)
 	}
 
 	// 青绿实心：字是白的（最深的像素也就是青绿本身）
 	teal := wui.Hex("#2E8B78")
-	a.St.Settings.Accent = "teal"
+	a.Shared.Settings.Accent = "teal"
 	s := frame()
 	if sel, _ := rowBg(s); !near(sel, teal, 3) {
 		t.Errorf("青绿实心的选中行是 %v", sel)
@@ -189,7 +189,7 @@ func TestSelectedRowLook(t *testing.T) {
 	}
 
 	// 默认的淡底，列表没有键盘（焦点在编辑器）：非活动选中，侧栏底色上叠一层中性的灰（字色 8%），字是深的，没有竖条
-	a.St.Settings.SolidSelection = false
+	a.Shared.Settings.SolidSelection = false
 	a.FocusTree = false
 	s = frame()
 	sel, bg := rowBg(s)

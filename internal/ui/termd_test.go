@@ -503,7 +503,7 @@ func TestSettingsTerminalDaemon(t *testing.T) {
 		mustClick(t, st, name)
 	}
 	s := saved()
-	if !s.TermOptionAsAlt || !s.TermCopyOnSelect || !s.TermDaemon || !reflect.DeepEqual(a.St.Settings, s) {
+	if !s.TermOptionAsAlt || !s.TermCopyOnSelect || !s.TermDaemon || !reflect.DeepEqual(a.Shared.Settings, s) {
 		t.Fatalf("开关没存上：%+v", s)
 	}
 	tt.Frame()

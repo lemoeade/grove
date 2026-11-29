@@ -386,7 +386,7 @@ func (a *App) readDoc(d *docs.Doc, fresh bool) {
 			if snap {
 				dc.OldName = right // 本地历史的内容文件没有扩展名：语言按工作区的文件认
 			}
-			hand(func() { d.ApplyDiff(gen, dc, err, a.St.FullDiff) })
+			hand(func() { d.ApplyDiff(gen, dc, err, a.Lay.FullDiff) })
 		})
 	case docs.Diff:
 		ctx := context.Background()
@@ -406,7 +406,7 @@ func (a *App) readDoc(d *docs.Doc, fresh bool) {
 				}
 			}
 			hand(func() {
-				if d.ApplyDiff(gen, dc, err, a.St.FullDiff) {
+				if d.ApplyDiff(gen, dc, err, a.Lay.FullDiff) {
 					d.Gone = gone != ""
 				}
 			})
@@ -551,7 +551,7 @@ func (a *App) reopenAs(d *docs.Doc, enc textenc.Encoding) {
 
 // TidyDoc 按设置（保存时去掉行尾空白 / 补上末尾换行）整理要保存的 d，光标所在的行不动；返回动了几行。
 func (a *App) TidyDoc(d *docs.Doc) int {
-	s := &a.St.Settings
+	s := &a.Shared.Settings
 	if !s.TrimTrailing && !s.FinalNewline {
 		return 0
 	}
@@ -762,25 +762,25 @@ func (a *App) ChooseFiles() {
 
 // ToggleLayout 在并排和统一 diff 之间切换（⌥⌘L），所有 Diff 标签都跟着。
 func (a *App) ToggleLayout() {
-	a.St.Unified = !a.St.Unified
+	a.Lay.Unified = !a.Lay.Unified
 	a.MarkDirty()
 }
 
 // ToggleDiffTrim 开、关 diff 的“忽略行首行尾空白”（只改了缩进、行尾空格的行不算改动），所有 Diff 标签都跟着。
 // 只有 Grove 自己画的 Diff（ged）认；暂存、丢弃按看到的改动走，藏起来的空白改动留在工作区里。
 func (a *App) ToggleDiffTrim() {
-	a.St.DiffTrim = !a.St.DiffTrim
+	a.Lay.DiffTrim = !a.Lay.DiffTrim
 	a.MarkDirty()
 }
 
 // ToggleScope 在"只看改动附近"和"全文"之间切换（⌥⌘F），所有 Diff 标签都跟着，光标所在那块改动留在视图里。
 func (a *App) ToggleScope() {
-	a.St.FullDiff = !a.St.FullDiff
+	a.Lay.FullDiff = !a.Lay.FullDiff
 	for _, d := range a.AllDocs() {
 		if d.DiffSt == nil {
 			continue
 		}
-		if a.St.FullDiff {
+		if a.Lay.FullDiff {
 			d.DiffSt.ExpandAll()
 		} else {
 			d.DiffSt.CollapseAll()
@@ -891,17 +891,17 @@ func (a *App) reloadBig(d *docs.Doc) {
 
 // ShowSidebar 打开侧栏并切到 mode（文件 / 搜索 / Git / 大纲）。
 func (a *App) ShowSidebar(mode string) {
-	if a.St.Sidebar && a.St.SidebarMode == mode {
+	if a.Lay.Sidebar && a.Lay.SidebarMode == mode {
 		return
 	}
-	a.St.Sidebar, a.St.SidebarMode = true, mode
+	a.Lay.Sidebar, a.Lay.SidebarMode = true, mode
 	a.MarkDirty()
 }
 
 // ToggleSidebarMode 是 ⇧⌘E / ⇧⌘G：侧栏已经开在这个模式就关上，否则打开并切过去（⇧⌘F 总是打开搜索页、焦点给搜索框）。
 func (a *App) ToggleSidebarMode(mode string) {
-	if a.St.Sidebar && a.St.SidebarMode == mode {
-		a.St.Sidebar = false
+	if a.Lay.Sidebar && a.Lay.SidebarMode == mode {
+		a.Lay.Sidebar = false
 		a.MarkDirty()
 		return
 	}
@@ -911,10 +911,10 @@ func (a *App) ToggleSidebarMode(mode string) {
 // ToggleArea 开关侧栏 / 右栏 / 底栏（⌘B / ⌥⌘B / ⌘J、标题栏按钮）。
 func (a *App) ToggleArea(area *bool) {
 	*area = !*area
-	if area == &a.St.BottomBar && !*area {
+	if area == &a.Lay.BottomBar && !*area {
 		a.BottomMax = false // 关了底栏，下次打开是普通高度
 	}
-	if area == &a.St.RightBar && *area {
+	if area == &a.Lay.RightBar && *area {
 		if r := a.Current(); r != nil {
 			a.EnsureHistory(r)
 		}

@@ -69,8 +69,8 @@ func TestOpenArgs(t *testing.T) {
 		t.Fatalf("应该问要不要加 other：%+v", a.Confirm)
 	}
 	mustClick(t, tt, i18n.T("取消"))
-	if len(a.Repos) != 1 || len(a.St.Added) != 0 {
-		t.Fatalf("取消了还是加了：%d %v", len(a.Repos), a.St.Added)
+	if len(a.Repos) != 1 || len(a.Added) != 0 {
+		t.Fatalf("取消了还是加了：%d %v", len(a.Repos), a.Added)
 	}
 	a.OpenArg(filepath.Join(other.Root, "x.txt")) // 文件：直接按外部文件开，不问
 	tt.Frame()
@@ -81,8 +81,8 @@ func TestOpenArgs(t *testing.T) {
 	tt.Frame()
 	mustClick(t, tt, i18n.T("添加"))
 	wait("other 加进来、读完状态", func() bool { return len(a.Repos) == 2 && uitest.AllLoaded(a)() })
-	if a.Current().Root != otherRoot || !slices.Contains(a.St.Added, otherRoot) {
-		t.Errorf("加完应该在 other、记进 added：%s %v", a.Current().Root, a.St.Added)
+	if a.Current().Root != otherRoot || !slices.Contains(a.Added, otherRoot) {
+		t.Errorf("加完应该在 other、记进 added：%s %v", a.Current().Root, a.Added)
 	}
 	st, err := uitest.LoadState(stateDir)
 	if s := st.Sessions[ws]; err != nil || s == nil || !slices.Contains(s.Added, otherRoot) {

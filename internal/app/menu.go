@@ -29,7 +29,7 @@ func (a *App) menuSignature() string {
 		b.WriteByte(';')
 	}
 	b.WriteByte('|')
-	for _, p := range a.St.RecentWs {
+	for _, p := range a.Shared.RecentWs {
 		b.WriteString(p)
 		b.WriteByte(';')
 	}
@@ -39,7 +39,7 @@ func (a *App) menuSignature() string {
 		b.WriteByte(';')
 	}
 	b.WriteByte('|')
-	for _, p := range a.St.Settings.Profiles() {
+	for _, p := range a.Shared.Settings.Profiles() {
 		b.WriteString(p.Name)
 		b.WriteByte(';')
 	}
@@ -148,7 +148,7 @@ func (a *App) openFromDock(p string) {
 // profileMenu 是终端菜单里的"用配置新建终端"：默认的 shell，再是设置里的每个终端配置，点了在当前仓库开一个；
 // 一个配置都没有为 nil。
 func (a *App) profileMenu() *mygo.MenuItem {
-	profs := a.St.Settings.Profiles()
+	profs := a.Shared.Settings.Profiles()
 	if len(profs) == 0 {
 		return nil
 	}

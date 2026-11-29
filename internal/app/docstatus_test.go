@@ -13,7 +13,7 @@ func TestDocLookSession(t *testing.T) {
 	_, ws := testutil.TempRepo(t)
 	stateDir := t.TempDir()
 	a, wait := newTestAppIn(t, ws, stateDir)
-	a.St.Settings.Indent = "4"
+	a.Shared.Settings.Indent = "4"
 	d := a.OpenFile(a.Repos[0], "a.txt", true)
 	wait("读好", func() bool { return d.Buf != nil && !d.Loading })
 	a.SetDocLang(d, "Python")

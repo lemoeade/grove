@@ -69,7 +69,7 @@ func (a *App) Complete(d *docs.Doc, req text.CompletionRequest) {
 
 // autoWords 是 d 敲字时就给词：设置开着、能改的代码文件（Markdown、纯文本这些只在 ⌃Space 时给）。
 func (a *App) autoWords(d *docs.Doc) bool {
-	if a.St.Settings.NoWordComplete || d.Buf.Language() == nil {
+	if a.Shared.Settings.NoWordComplete || d.Buf.Language() == nil {
 		return false
 	}
 	return !docs.IsProse(d.Name())

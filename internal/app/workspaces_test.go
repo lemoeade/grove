@@ -62,8 +62,8 @@ func TestSwitchWorkspace(t *testing.T) {
 	xr := realDir(t, rx.Root) // 加进来的仓库记的是 git 报的根（解开符号链接）
 	a.OpenFile(a.Repos[0], "README.md", true)
 	wait("README 打开", func() bool { d := a.CurrentDoc(); return d != nil && d.Buf != nil })
-	if !slices.Equal(a.St.RecentWs, []string{wsA}) || a.RecentWorkspaces() != nil {
-		t.Fatalf("最近的工作区：%v / %v", a.St.RecentWs, a.RecentWorkspaces())
+	if !slices.Equal(a.Shared.RecentWs, []string{wsA}) || a.RecentWorkspaces() != nil {
+		t.Fatalf("最近的工作区：%v / %v", a.Shared.RecentWs, a.RecentWorkspaces())
 	}
 
 	// 没有要问的：直接换。设置窗口换工作区不关，导出 / 导入的面板还要挂在它上面（只比指针）
@@ -76,11 +76,11 @@ func TestSwitchWorkspace(t *testing.T) {
 	if a.Leave != nil || a.WsPath != wsB || a.WsName() != "乙" || !slices.Equal(repoRoots(a), []string{rb.Root}) || len(a.Docs) != 0 {
 		t.Fatalf("换到乙：leave=%+v ws=%s repos=%v docs=%d", a.Leave, a.WsPath, repoRoots(a), len(a.Docs))
 	}
-	if a.Toast != "已打开工作区 乙" || len(a.St.Added) != 0 {
-		t.Errorf("toast=%q added=%v", a.Toast, a.St.Added)
+	if a.Toast != "已打开工作区 乙" || len(a.Added) != 0 {
+		t.Errorf("toast=%q added=%v", a.Toast, a.Added)
 	}
-	if !slices.Equal(a.St.RecentWs, []string{wsB, wsA}) || !slices.Equal(a.RecentWorkspaces(), []string{wsA}) {
-		t.Errorf("最近的工作区：%v / %v", a.St.RecentWs, a.RecentWorkspaces())
+	if !slices.Equal(a.Shared.RecentWs, []string{wsB, wsA}) || !slices.Equal(a.RecentWorkspaces(), []string{wsA}) {
+		t.Errorf("最近的工作区：%v / %v", a.Shared.RecentWs, a.RecentWorkspaces())
 	}
 	st, err := loadState(stateDir)
 	if err != nil {
@@ -93,8 +93,8 @@ func TestSwitchWorkspace(t *testing.T) {
 
 	// 换回甲：加进来的仓库和标签都回来
 	a.OpenWorkspace(wsA)
-	if !slices.Equal(repoRoots(a), []string{ra.Root, xr}) || !slices.Equal(a.St.Added, []string{xr}) {
-		t.Fatalf("换回甲：repos=%v added=%v", repoRoots(a), a.St.Added)
+	if !slices.Equal(repoRoots(a), []string{ra.Root, xr}) || !slices.Equal(a.Added, []string{xr}) {
+		t.Fatalf("换回甲：repos=%v added=%v", repoRoots(a), a.Added)
 	}
 	wait("甲的标签", func() bool { d := a.CurrentDoc(); return d != nil && d.Buf != nil })
 	if d := a.CurrentDoc(); d.Abs != filepath.Join(ra.Root, "README.md") {
@@ -122,7 +122,7 @@ func TestSwitchWorkspace(t *testing.T) {
 
 	// 不是仓库、下面一层也没有仓库：当普通文件夹打开
 	empty := t.TempDir()
-	a.St.RecentWs = append(a.St.RecentWs, filepath.Join(empty, "没有了.code-workspace"))
+	a.Shared.RecentWs = append(a.Shared.RecentWs, filepath.Join(empty, "没有了.code-workspace"))
 	if slices.Contains(a.RecentWorkspaces(), filepath.Join(empty, "没有了.code-workspace")) {
 		t.Error("磁盘上没有的也列出来了")
 	}
@@ -137,16 +137,16 @@ func TestSwitchWorkspace(t *testing.T) {
 
 	// 打不开的：报错，还在原来的工作区；最近的里面有它就去掉
 	gone := filepath.Join(empty, "没有了")
-	a.St.RecentWs = append(a.St.RecentWs, gone)
+	a.Shared.RecentWs = append(a.Shared.RecentWs, gone)
 	a.OpenWorkspace(gone)
-	if !a.AlertOpen || a.WsPath != empty || slices.Contains(a.St.RecentWs, gone) {
-		t.Errorf("没有的目录：alert=%v %q ws=%s recent=%v", a.AlertOpen, a.AlertMsg, a.WsPath, a.St.RecentWs)
+	if !a.AlertOpen || a.WsPath != empty || slices.Contains(a.Shared.RecentWs, gone) {
+		t.Errorf("没有的目录：alert=%v %q ws=%s recent=%v", a.AlertOpen, a.AlertMsg, a.WsPath, a.Shared.RecentWs)
 	}
 	a.AlertOpen = false
 
 	a.ClearRecentWs()
-	if len(a.St.RecentWs) != 0 || a.RecentWorkspaces() != nil {
-		t.Errorf("清除后：%v", a.St.RecentWs)
+	if len(a.Shared.RecentWs) != 0 || a.RecentWorkspaces() != nil {
+		t.Errorf("清除后：%v", a.Shared.RecentWs)
 	}
 	if st, _ := loadState(stateDir); len(st.RecentWs) != 0 {
 		t.Errorf("清除后 state.json 里还有：%v", st.RecentWs)
@@ -257,8 +257,8 @@ func TestOpenArgsMany(t *testing.T) {
 		t.Fatalf("应一起问：%+v", a.Confirm)
 	}
 	a.Confirm.Fn()
-	if len(a.Repos) != 3 || len(a.St.Added) != 2 {
-		t.Errorf("没都加进来：%v %v", repoRoots(a), a.St.Added)
+	if len(a.Repos) != 3 || len(a.Added) != 2 {
+		t.Errorf("没都加进来：%v %v", repoRoots(a), a.Added)
 	}
 }
 
@@ -326,19 +326,19 @@ func TestPanelsPerWorkspace(t *testing.T) {
 	a, wait := newTestAppIn(t, wsA, stateDir)
 	a.Start()
 	wait("甲的状态", func() bool { return idle(a.Repos[0])() })
-	a.St.RightBar, a.St.SidebarW, a.St.Unified, a.St.SidebarMode = false, 400, true, workspace.ModeGit
+	a.Lay.RightBar, a.Lay.SidebarW, a.Lay.Unified, a.Lay.SidebarMode = false, 400, true, workspace.ModeGit
 
 	// 乙没记过：接着用甲的
 	a.OpenWorkspace(wsB)
-	if a.WsPath != wsB || a.St.RightBar || a.St.SidebarW != 400 || !a.St.Unified || a.St.SidebarMode != workspace.ModeGit {
-		t.Fatalf("乙没接着用最近的：%+v", a.St.Panels())
+	if a.WsPath != wsB || a.Lay.RightBar || a.Lay.SidebarW != 400 || !a.Lay.Unified || a.Lay.SidebarMode != workspace.ModeGit {
+		t.Fatalf("乙没接着用最近的：%+v", a.keptPanels())
 	}
 	wait("乙的状态", func() bool { return idle(a.Repos[0])() })
-	a.St.RightBar, a.St.BottomBar, a.St.SidebarW, a.St.Unified, a.St.HistAll = true, false, 300, false, true
-	a.St.SidebarMode, a.St.BottomH = workspace.ModeFiles, 500
+	a.Lay.RightBar, a.Lay.BottomBar, a.Lay.SidebarW, a.Lay.Unified, a.Lay.HistAll = true, false, 300, false, true
+	a.Lay.SidebarMode, a.Lay.BottomH = workspace.ModeFiles, 500
 
 	a.OpenWorkspace(wsA)
-	if p := a.St.Panels(); p.RightBar || !p.BottomBar || p.SidebarW != 400 || !p.Unified || p.SidebarMode != workspace.ModeGit || p.HistAll || p.BottomH != 0 {
+	if p := a.keptPanels(); p.RightBar || !p.BottomBar || p.SidebarW != 400 || !p.Unified || p.SidebarMode != workspace.ModeGit || p.HistAll || p.BottomH != 0 {
 		t.Fatalf("回到甲不是甲的：%+v", p)
 	}
 	wait("甲的状态", func() bool { return idle(a.Repos[0])() })
@@ -346,7 +346,7 @@ func TestPanelsPerWorkspace(t *testing.T) {
 	// 禅模式里换走：甲记的是进之前的三个面板
 	a.ToggleZen()
 	a.OpenWorkspace(wsB)
-	if p := a.St.Panels(); a.Zen || !p.RightBar || p.BottomBar || !p.Sidebar || p.SidebarW != 300 || p.Unified || !p.HistAll || p.BottomH != 500 {
+	if p := a.keptPanels(); a.Zen || !p.RightBar || p.BottomBar || !p.Sidebar || p.SidebarW != 300 || p.Unified || !p.HistAll || p.BottomH != 500 {
 		t.Fatalf("回到乙不是乙的：zen=%v %+v", a.Zen, p)
 	}
 	wait("乙的状态", func() bool { return idle(a.Repos[0])() })
@@ -367,6 +367,6 @@ func TestPanelsPerWorkspace(t *testing.T) {
 	var bad workspace.State
 	bad.SetPanels(&workspace.Panels{Sidebar: true, SidebarMode: "x", SidebarW: 5, RightW: 2000, TermW: 300})
 	if bad.SidebarMode != workspace.ModeFiles || bad.SidebarW != 0 || bad.RightW != 0 || bad.TermW != 300 || !bad.Sidebar {
-		t.Errorf("没换回默认：%+v", bad.Panels())
+		t.Errorf("没换回默认：%+v", bad.Panels)
 	}
 }

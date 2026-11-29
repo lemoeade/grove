@@ -346,11 +346,11 @@ func TestAllHistory(t *testing.T) {
 	}
 
 	// 有改动的仓库那行：侧栏切到 Git 栏，当前仓库切过去
-	a.St.SidebarMode = workspace.ModeFiles
+	a.Lay.SidebarMode = workspace.ModeFiles
 	a.HistAllSel = 2 // *beta
 	a.OnAllHistSelected()
-	if a.St.SidebarMode != workspace.ModeGit || a.Current() != beta {
-		t.Errorf("点 beta 的未提交改动后 mode=%q 当前 %s", a.St.SidebarMode, a.Current().Name)
+	if a.Lay.SidebarMode != workspace.ModeGit || a.Current() != beta {
+		t.Errorf("点 beta 的未提交改动后 mode=%q 当前 %s", a.Lay.SidebarMode, a.Current().Name)
 	}
 	_ = gamma
 }
@@ -360,12 +360,12 @@ func TestHistAllPersists(t *testing.T) {
 	_, ws := testutil.TempRepo(t)
 	dir := t.TempDir()
 	a, _ := newTestAppIn(t, ws, dir)
-	if a.St.HistAll {
+	if a.Lay.HistAll {
 		t.Fatal("默认应是当前仓库")
 	}
 	a.SetHistAll(true)
 	b, _ := newTestAppIn(t, ws, dir)
-	if !b.St.HistAll {
+	if !b.Lay.HistAll {
 		t.Error("重开后没记住所有仓库")
 	}
 }

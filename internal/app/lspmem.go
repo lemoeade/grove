@@ -25,7 +25,7 @@ func (a *App) LSPSetCommand(name, cmd string) {
 	if len(cmd) > workspace.MaxLangServerCmd {
 		cmd = cmd[:workspace.MaxLangServerCmd]
 	}
-	s := &a.St.Settings
+	s := &a.Shared.Settings
 	if s.LangServers[name].Cmd == cmd {
 		return
 	}

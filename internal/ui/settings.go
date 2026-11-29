@@ -107,7 +107,7 @@ func SettingsView(a *app.App) func(c *wui.Context) {
 		applyAccent(a, t)
 		c.SetZoom(a.ZoomFactor())
 		c.Root().Background(t.Background)
-		s := &a.St.Settings
+		s := &a.Shared.Settings
 		done := a.SettingsChanged
 		mono := func() []string {
 			if families == nil {

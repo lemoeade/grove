@@ -12,7 +12,7 @@ import (
 // 拆分了每组前面一个“第 N 组”。最多露 app.OpenEditorsMax 行，再多在这一段里滚。不拿键盘、不拖。
 func openEditors(a *app.App, c *wui.Context, tools bool) {
 	t := c.Theme()
-	open := !a.St.OpenEditorsFolded
+	open := !a.Lay.OpenEditorsFolded
 	rows := a.OpenEditorRows()
 	name := i18n.T("打开的编辑器")
 	wui.Row(c.Key("head")).Padding(0, 8, 2, 2).Gap(2).AlignItems(wui.Center).Shrink(0).Children(func() {

@@ -122,7 +122,7 @@ func TestStickyOverlay(t *testing.T) {
 	if head() != 0 {
 		t.Errorf("关了还吸着：%q", tt.Texts())
 	}
-	if a.Exec("view.stickyScroll"); a.St.Settings.NoStickyScroll {
+	if a.Exec("view.stickyScroll"); a.Shared.Settings.NoStickyScroll {
 		t.Error("命令没把它开回来")
 	}
 

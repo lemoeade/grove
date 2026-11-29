@@ -155,7 +155,7 @@ func TestFileOpTarget(t *testing.T) {
 	if _, dir := a.FileOpTarget(); dir != "src/x" {
 		t.Fatalf("树里选中的合并行 src / x（键盘按最深那段）：%q", dir)
 	}
-	a.St.Settings.TreeNoCompact = true
+	a.Shared.Settings.TreeNoCompact = true
 	a.SettingsChanged()
 	a.Reveal(r, "src")
 	if _, dir := a.FileOpTarget(); dir != "src" {

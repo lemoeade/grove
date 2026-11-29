@@ -260,7 +260,7 @@ func (a *App) Sync(r *Repo) {
 	case Upstream(r) == "":
 		a.pushNow(r)
 	default:
-		a.RunOpThen(r, i18n.T("拉取"), func(string) { a.pushNow(r) }, PullArgs(a.St.Settings.PullMode)...)
+		a.RunOpThen(r, i18n.T("拉取"), func(string) { a.pushNow(r) }, PullArgs(a.Shared.Settings.PullMode)...)
 	}
 }
 

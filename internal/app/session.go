@@ -31,7 +31,7 @@ func (a *App) sessionKey() string {
 
 // session 是现在的样子。
 func (a *App) session() *workspace.Session {
-	s := &workspace.Session{Active: -1, Added: slices.Clone(a.St.Added), Hidden: slices.Clone(a.St.Hidden)}
+	s := &workspace.Session{Active: -1, Added: slices.Clone(a.Added), Hidden: slices.Clone(a.Hidden)}
 	cur := a.CurrentDoc()
 	idx := map[*docs.Doc]int{}
 	for _, d := range a.AllDocs() {
@@ -46,10 +46,8 @@ func (a *App) session() *workspace.Session {
 		s.Tabs = append(s.Tabs, t)
 	}
 	s.Layout = a.layout(idx)
-	s.Panels = a.St.Panels()
-	if a.Zen { // 禅模式不持久：记的是进之前的三个面板
-		s.Panels.Sidebar, s.Panels.RightBar, s.Panels.BottomBar = a.zenWas[0], a.zenWas[1], a.zenWas[2]
-	}
+	p := a.keptPanels()
+	s.Panels = &p
 	if r := a.Current(); r != nil {
 		s.Repo = r.Root
 	}
@@ -216,11 +214,11 @@ func (a *App) restoreTree(s *workspace.Session) {
 // "最近打开"的顺序不因为这次重开而变。编辑器区的终端按号对上仓库的 Terms，对不上的标签丢掉、对不上的终端放回底栏。
 func (a *App) restoreTabs() {
 	defer a.settleEdTerms()
-	s := a.St.Sessions[a.sessionKey()]
+	s := a.saved
 	if s == nil || len(s.Tabs) == 0 {
 		return
 	}
-	recent := slices.Clone(a.St.Recent)
+	recent := slices.Clone(a.Shared.Recent)
 	var active *docs.Doc
 	opened := make([]*docs.Doc, len(s.Tabs))
 	seen := map[string]*docs.Doc{} // 文件标签的路径 → 第一次开的那份：再出现就是它的镜像
@@ -269,7 +267,7 @@ func (a *App) restoreTabs() {
 			active = d
 		}
 	}
-	a.St.Recent = recent
+	a.Shared.Recent = recent
 	a.restoreLayout(s.Layout, opened)
 	a.nav, a.navPos = nil, 0
 	if i := slices.Index(a.Docs, active); i >= 0 {

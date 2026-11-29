@@ -196,20 +196,20 @@ func TestRecentList(t *testing.T) {
 
 	mustClickRow(t, tt, "最近搜索 one")
 	wait("搜 one", func() bool { return s.Done && !s.Running && s.Query.Text == "one" })
-	if a.St.SearchHistory[0].Text != "one" || !tt.Focused("搜索文字") {
-		t.Fatalf("点了一条：%+v", a.St.SearchHistory)
+	if a.Shared.SearchHistory[0].Text != "one" || !tt.Focused("搜索文字") {
+		t.Fatalf("点了一条：%+v", a.Shared.SearchHistory)
 	}
 	tt.Key(wui.Cmd, wui.KeyA)
 	tt.Key(0, wui.KeyBackspace)
 	tt.Frame()
 	hoverOn(t, tt, "最近搜索 foo")
 	mustClickRow(t, tt, "从最近搜索里去掉 foo")
-	if tt.HasText("最近搜索 foo") || len(a.St.SearchHistory) != 2 {
-		t.Fatalf("去掉一条：%+v", a.St.SearchHistory)
+	if tt.HasText("最近搜索 foo") || len(a.Shared.SearchHistory) != 2 {
+		t.Fatalf("去掉一条：%+v", a.Shared.SearchHistory)
 	}
 	mustClickRow(t, tt, "清除最近搜索")
-	if len(a.St.SearchHistory) != 0 {
-		t.Fatalf("清除：%+v", a.St.SearchHistory)
+	if len(a.Shared.SearchHistory) != 0 {
+		t.Fatalf("清除：%+v", a.Shared.SearchHistory)
 	}
 	mustText(t, tt, "在所有仓库里搜文字")
 }

@@ -109,7 +109,7 @@ func absPath(p string) string {
 // RecentWorkspaces 是最近打开过的别的工作区，最近的在前；磁盘上已经没有的不列。
 func (a *App) RecentWorkspaces() []string {
 	var out []string
-	for _, p := range a.St.RecentWs {
+	for _, p := range a.Shared.RecentWs {
 		if p == a.WsPath {
 			continue
 		}
@@ -123,9 +123,9 @@ func (a *App) RecentWorkspaces() []string {
 // noteWs 把现在的工作区记成最近打开的（放到最前；文件菜单和程序坞菜单里列）。
 func (a *App) noteWs() {
 	if p := a.WsPath; p != "" { // 空工作区不记
-		a.St.RecentWs = slices.Insert(slices.DeleteFunc(a.St.RecentWs, func(s string) bool { return s == p }), 0, p)
-		if len(a.St.RecentWs) > workspace.MaxRecentWs {
-			a.St.RecentWs = a.St.RecentWs[:workspace.MaxRecentWs]
+		a.Shared.RecentWs = slices.Insert(slices.DeleteFunc(a.Shared.RecentWs, func(s string) bool { return s == p }), 0, p)
+		if len(a.Shared.RecentWs) > workspace.MaxRecentWs {
+			a.Shared.RecentWs = a.Shared.RecentWs[:workspace.MaxRecentWs]
 		}
 	}
 	a.MarkDirty()
@@ -133,7 +133,7 @@ func (a *App) noteWs() {
 
 // ClearRecentWs 清空最近的工作区（菜单里的"清除最近工作区"）。
 func (a *App) ClearRecentWs() {
-	a.St.RecentWs = nil
+	a.Shared.RecentWs = nil
 	a.MarkDirty()
 	a.Toast = i18n.T("已清除最近工作区")
 }
@@ -240,7 +240,7 @@ func (a *App) RequestLeave(to string) {
 	if to != "" {
 		roots, err := workspaceRoots(to)
 		if err != nil {
-			a.St.RecentWs = slices.DeleteFunc(a.St.RecentWs, func(s string) bool { return s == to })
+			a.Shared.RecentWs = slices.DeleteFunc(a.Shared.RecentWs, func(s string) bool { return s == to })
 			a.Fail(i18n.T("打不开工作区"), err)
 			return
 		}
@@ -417,12 +417,10 @@ func (a *App) switchTo(p string, roots []string) {
 	for _, d := range a.AllDocs() {
 		d.Gen.Cancel() // 还在后台读的结果作废
 	}
-	st := a.St
+	// 新的应用不在禅模式：没记过布局的工作区接着用进禅模式之前的三个面板（keptPanels）
+	st := a.state()
+	st.Shared = a.Shared                     // 还是同一份，不要拷贝
 	st.Sessions = a.store().State().Sessions // 别的窗口存过的会话也在里面
-	// 新的应用不在禅模式：没记过布局的工作区接着用进禅模式之前的三个面板
-	if a.Zen {
-		st.Sidebar, st.RightBar, st.BottomBar = a.zenWas[0], a.zenWas[1], a.zenWas[2]
-	}
 	if a.WsPath != "" {
 		st.Added, st.Hidden = nil, nil // 现在这个工作区的已经存进它的会话（空工作区没有会话，老版本顶层的归给下一个）
 	}

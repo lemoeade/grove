@@ -18,7 +18,7 @@ func TestNewTerminalProfile(t *testing.T) {
 	r := a.Repos[0]
 	a.RefreshRepo(r, WhyManual)
 	wait("读完状态", idle(r))
-	s := &a.St.Settings
+	s := &a.Shared.Settings
 	s.Shell = "/bin/sh"
 	s.TermProfiles = []workspace.TermProfile{
 		{Name: "fish", Shell: "/opt/homebrew/bin/fish", Args: []string{"-i"}, Env: []string{"PROF=1"}},

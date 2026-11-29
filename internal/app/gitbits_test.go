@@ -186,7 +186,7 @@ func TestCompareCommits(t *testing.T) {
 	}
 	h.Sel = 1 // 选着 C
 	a.CompareCommits(r, cC, cA)
-	if a.St.HistAll {
+	if a.Lay.HistAll {
 		t.Error("比较时应换到当前仓库视图")
 	}
 	cp := h.Compare
@@ -489,13 +489,13 @@ func TestRefHistoryTag(t *testing.T) {
 	if len(r.Tags) != 1 || r.Tags[0].Name != "v1" {
 		t.Fatalf("标签 %+v", r.Tags)
 	}
-	a.St.HistAll, a.St.RightBar = true, false
+	a.Lay.HistAll, a.Lay.RightBar = true, false
 	h := &r.Hist
 	loaded := func() bool { return h.Loaded && !h.Loading }
 
 	a.ShowTagHistory(r, r.Tags[0])
-	if a.St.HistAll || !a.St.RightBar || h.RefKind != RefTag || h.RefName != "v1" || h.Ref != c1 || h.RefPath != "" {
-		t.Fatalf("选标签后：all=%v right=%v %v %q %q %q", a.St.HistAll, a.St.RightBar, h.RefKind, h.RefName, h.Ref, h.RefPath)
+	if a.Lay.HistAll || !a.Lay.RightBar || h.RefKind != RefTag || h.RefName != "v1" || h.Ref != c1 || h.RefPath != "" {
+		t.Fatalf("选标签后：all=%v right=%v %v %q %q %q", a.Lay.HistAll, a.Lay.RightBar, h.RefKind, h.RefName, h.Ref, h.RefPath)
 	}
 	wait("标签的历史", loaded)
 	if len(h.Commits) != 1 || h.Commits[0].Subject != "c1" || !h.HasGraph() || r.RefHead() != c1 || r.RefDirty() != -1 || !r.ViewingTag("v1") {

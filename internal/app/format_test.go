@@ -22,10 +22,10 @@ func TestFormatDoc(t *testing.T) {
 	repo.Commit("base")
 	a, wait := newTestApp(t, testutil.Workspace(t, repo.Root))
 	t.Cleanup(a.Close)
-	a.St.Settings.Shell = "/bin/sh"
+	a.Shared.Settings.Shell = "/bin/sh"
 	d := a.OpenFile(a.Repos[0], "a.go", true)
 	wait("读好", func() bool { return d.Buf != nil && !d.Loading })
-	set := func(cmd string) { a.St.Settings.Formatters = map[string]string{"Go": cmd} }
+	set := func(cmd string) { a.Shared.Settings.Formatters = map[string]string{"Go": cmd} }
 	run := func(what string) {
 		t.Helper()
 		a.Toast = ""
@@ -113,7 +113,7 @@ func TestFormatDoc(t *testing.T) {
 	if d.Formatting || a.Toast != "Go 的格式化在设置里关掉了" {
 		t.Errorf("关掉了：%v %q", d.Formatting, a.Toast)
 	}
-	a.St.Settings.Formatters = nil
+	a.Shared.Settings.Formatters = nil
 	if a.FormatterOf("Go") != "gofmt" || a.FormatterOf("Kotlin") != "" {
 		t.Errorf("内置默认：%q %q", a.FormatterOf("Go"), a.FormatterOf("Kotlin"))
 	}
@@ -134,7 +134,7 @@ func TestFormatOnSave(t *testing.T) {
 	repo.Commit("base")
 	a, wait := newTestApp(t, testutil.Workspace(t, repo.Root))
 	t.Cleanup(a.Close)
-	s := &a.St.Settings
+	s := &a.Shared.Settings
 	s.Shell, s.FormatOnSave = "/bin/sh", true
 	s.Formatters = map[string]string{"Go": "tr a-z A-Z"}
 	open := func(name string) *docs.Doc {

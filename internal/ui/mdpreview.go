@@ -170,7 +170,7 @@ func markdownPreview(a *app.App, c *wui.Context, d *docs.Doc) {
 		if !a.EditorShown(d.MDSource) {
 			v.srcSeen = false
 		} else if L, ok := d.MDSource.TopLine(); ok {
-			if v.srcSeen && abs64(L-v.srcTop) > 1e-3 && now.After(v.edQuiet) && !a.St.Settings.NoPreviewSync {
+			if v.srcSeen && abs64(L-v.srcTop) > 1e-3 && now.After(v.edQuiet) && !a.Shared.Settings.NoPreviewSync {
 				d.AnchorLine = int(L) + 1
 				v.frac, v.fracLine = L-float64(int(L)), d.AnchorLine
 				v.pvQuiet = now.Add(mdSyncQuiet)
@@ -203,7 +203,7 @@ func markdownPreview(a *app.App, c *wui.Context, d *docs.Doc) {
 	}
 	v.drawn = now
 
-	off := a.St.Settings.NoRemoteImages
+	off := a.Shared.Settings.NoRemoteImages
 	if d.MD != nil && v.remoteOff != off {
 		d.MD = nil // 换了图片的设置：重建选项（里面有 mygo 的图片缓存）
 	}
@@ -514,7 +514,7 @@ func (e *mdEnv) nested(c *wui.Context, el wui.Element, src string, align wui.Ali
 	if st.prep == nil || st.src != src {
 		st.src, st.prep = src, mdprep.Prepare(src)
 	}
-	if st.remoteOff != e.a.St.Settings.NoRemoteImages {
+	if st.remoteOff != e.a.Shared.Settings.NoRemoteImages {
 		st.remoteOff = !st.remoteOff
 		st.o = &gmd.Options{ShareSelection: true}
 	}

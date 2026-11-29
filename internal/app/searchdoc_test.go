@@ -217,7 +217,7 @@ func TestSearchToEditor(t *testing.T) {
 	if d := a.CurrentDoc(); d.Title != "搜索: beta" || !strings.Contains(d.Buf.String(), "  2: beta") {
 		t.Fatalf("%s：%q", d.Title, d.Buf.String())
 	}
-	if len(a.St.SearchHistory) == 0 || a.St.SearchHistory[0].Text != "beta" {
+	if len(a.Shared.SearchHistory) == 0 || a.Shared.SearchHistory[0].Text != "beta" {
 		t.Error("没记进最近搜索")
 	}
 	a.Search.Query.Text, a.Toast = "nothing-here", ""

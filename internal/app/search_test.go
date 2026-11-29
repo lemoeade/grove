@@ -207,8 +207,8 @@ func TestShowSearchSeedsSelection(t *testing.T) {
 	d := a.OpenAt(r, "a.go", docs.Jump{Line: 1, Col: 5, Len: 6}, true)
 	wait("读 a.go", func() bool { return d.Buf != nil })
 	a.Exec("view.search")
-	if a.St.SidebarMode != "search" || !a.Search.Focus || a.Search.Query.Text != "needle" || !a.Search.Running {
-		t.Fatalf("⇧⌘F：mode=%q focus=%v 查询 %q running=%v", a.St.SidebarMode, a.Search.Focus, a.Search.Query.Text, a.Search.Running)
+	if a.Lay.SidebarMode != "search" || !a.Search.Focus || a.Search.Query.Text != "needle" || !a.Search.Running {
+		t.Fatalf("⇧⌘F：mode=%q focus=%v 查询 %q running=%v", a.Lay.SidebarMode, a.Search.Focus, a.Search.Query.Text, a.Search.Running)
 	}
 	wait("搜索", func() bool { return a.Search.Done && !a.Search.Running })
 	// 选着跨行的文字不拿来搜

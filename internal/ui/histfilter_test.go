@@ -84,14 +84,14 @@ func TestHistoryFilter(t *testing.T) {
 	// 所有分支：多出分支上的提交，记进 state.json
 	pickHistFilter(t, tt, "所有分支")
 	waitHist("所有分支", append([]string{"分支上的提交"}, all...)...)
-	if !a.St.HistBranches {
+	if !a.Lay.HistBranches {
 		t.Fatal("所有分支没记下来")
 	}
 	b, err := app.New(ws, stateDir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !b.St.HistBranches {
+	if !b.Lay.HistBranches {
 		t.Error("state.json 里没有所有分支")
 	}
 	b.Close()

@@ -113,13 +113,13 @@ func (a *App) Greet(version string) {
 	case a.LastCrash != "":
 		a.Toast = i18n.Tf("上次异常退出了，崩溃日志 %s 在\"关于 Grove\"里能打开", filepath.Base(a.LastCrash))
 	case a.Toast != "": // 启动时已经有要说的（最近的工作区都打不开了）
-	case a.St.AppVersion == "":
+	case a.Shared.AppVersion == "":
 		a.Toast = i18n.Tf("欢迎使用 Grove %s", version)
-	case a.St.AppVersion != version:
+	case a.Shared.AppVersion != version:
 		a.Toast = i18n.Tf("已更新到 Grove %s", version)
 	}
-	if a.St.AppVersion != version {
-		a.St.AppVersion = version
+	if a.Shared.AppVersion != version {
+		a.Shared.AppVersion = version
 		a.MarkDirty()
 	}
 }

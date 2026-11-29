@@ -753,9 +753,9 @@ func TestFormatLSP(t *testing.T) {
 		cfg.UTF8 = true
 		sp, _ := useFakeLSP(t, cfg, false)
 		a, wait := lspApp(t, ws)
-		a.St.Settings.Formatters = map[string]string{"Go": FormatLSP}
+		a.Shared.Settings.Formatters = map[string]string{"Go": FormatLSP}
 		if !on {
-			a.St.Settings.LangServers = map[string]workspace.LangServer{}
+			a.Shared.Settings.LangServers = map[string]workspace.LangServer{}
 		}
 		d := openSynced(t, a, wait, a.Repos[0], "f.go")
 		return a, wait, d, sp
@@ -848,7 +848,7 @@ func TestFormatLSP(t *testing.T) {
 		sv.SetFail(lsp.MethodFormatting, false)
 
 		// 保存时格式化
-		a.St.Settings.FormatOnSave = true
+		a.Shared.Settings.FormatOnSave = true
 		d.Buf.Edit(text.Edit{Start: d.Buf.Len(), End: d.Buf.Len(), Text: "var z = 3  \n"})
 		a.Save(d)
 		wait("格式化后存", func() bool { return !d.Formatting && !d.Modified() })

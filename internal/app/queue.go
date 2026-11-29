@@ -231,7 +231,7 @@ func (a *App) PullAll() {
 		if Upstream(r) == "" {
 			return nil, i18n.T("没有上游分支，跳过")
 		}
-		return PullArgs(a.St.Settings.PullMode), ""
+		return PullArgs(a.Shared.Settings.PullMode), ""
 	})
 }
 

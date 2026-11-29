@@ -206,7 +206,7 @@ func TestSearchFollowsSave(t *testing.T) {
 	a.Save(d)
 	wait("⌘S 之后", func() bool { return where(s) == "a.txt:0:0 b.txt:0:0 b.txt:1:0 b.txt:1:4" && followIdle(s) })
 
-	a.St.Settings.AutoSave = "blur"
+	a.Shared.Settings.AutoSave = "blur"
 	d.Buf.Set("bar\nfoo\n")
 	a.OnBlur()
 	wait("自动保存之后", func() bool { return where(s) == "a.txt:0:0 b.txt:1:0" && followIdle(s) })

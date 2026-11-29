@@ -80,8 +80,8 @@ func TestBlameGutter(t *testing.T) {
 	tt.ClickAt(bob.X+bob.W/2, bob.Y+bob.H/2)
 	tt.Frame()
 	wait("历史里选中", func() bool { return r.Hist.Expanded == h[1] })
-	if !uitest.RightBar(a) || a.St.HistAll {
-		t.Errorf("右栏没切到当前仓库的历史：RightBar=%v HistAll=%v", uitest.RightBar(a), a.St.HistAll)
+	if !uitest.RightBar(a) || a.Lay.HistAll {
+		t.Errorf("右栏没切到当前仓库的历史：RightBar=%v HistAll=%v", uitest.RightBar(a), a.Lay.HistAll)
 	}
 
 	// 右键：打开这次提交里这个文件的 diff（和 Alice 的第一版比）
@@ -156,7 +156,7 @@ func TestInlineBlame(t *testing.T) {
 		return d.Buf.Offset(text.Pos{Line: line, Col: len(uitest.Line(d, line))})
 	}
 	a.Exec("view.inlineBlame")
-	if !a.St.Settings.InlineBlame {
+	if !a.Shared.Settings.InlineBlame {
 		t.Fatal("命令没开行内 blame")
 	}
 	cursor(d, 2)
@@ -223,8 +223,8 @@ func TestInlineBlame(t *testing.T) {
 	// 关掉行内的：没开装订线的 a.txt 扔掉 blame，b.txt 的留着；行尾都拿掉
 	a.Exec("view.inlineBlame")
 	tt.Frame()
-	if a.St.Settings.InlineBlame || d.Blame != nil || b.Blame == nil || b.BlameInlay.Text != "" || !tt.HasText("blame · 1 次提交") {
-		t.Fatalf("关掉：开着 %v，a.txt %v，b.txt %v %q", a.St.Settings.InlineBlame, d.Blame != nil, b.Blame != nil, b.BlameInlay.Text)
+	if a.Shared.Settings.InlineBlame || d.Blame != nil || b.Blame == nil || b.BlameInlay.Text != "" || !tt.HasText("blame · 1 次提交") {
+		t.Fatalf("关掉：开着 %v，a.txt %v，b.txt %v %q", a.Shared.Settings.InlineBlame, d.Blame != nil, b.Blame != nil, b.BlameInlay.Text)
 	}
 	tt.Key(wui.Ctrl|wui.Cmd, wui.KeyB) // 两个都关了：扔掉
 	tt.Frame()
@@ -235,7 +235,7 @@ func TestInlineBlame(t *testing.T) {
 	cursor(b, 0) // 右键把光标放到了点的地方（最后的空行）
 	wait("再开", func() bool { return b.BlameInlay.Text != "" })
 	choose("显示行内 blame")
-	if a.St.Settings.InlineBlame || b.Blame != nil || b.BlameInlay.Text != "" {
-		t.Fatalf("关行内 blame：%v %v %q", a.St.Settings.InlineBlame, b.Blame != nil, b.BlameInlay.Text)
+	if a.Shared.Settings.InlineBlame || b.Blame != nil || b.BlameInlay.Text != "" {
+		t.Fatalf("关行内 blame：%v %v %q", a.Shared.Settings.InlineBlame, b.Blame != nil, b.BlameInlay.Text)
 	}
 }

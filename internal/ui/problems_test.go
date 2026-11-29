@@ -24,7 +24,7 @@ func TestProblemsPanel(t *testing.T) {
 	r2.Write("util.go", "package lib\n")
 	r2.Commit("base")
 	a, tt, wait := newUI(t, testutil.Workspace(t, r1.Root, r2.Root), "")
-	s := &a.St.Settings
+	s := &a.Shared.Settings
 	s.Shell = "/bin/sh"
 	// 每个仓库根下跑：不在这个仓库里的文件（stat 不到）自己丢掉
 	s.Linters = map[string]string{"Go": "printf 'cart.go:4:6: declared and not used: unused\\nmain.go:2:5: warning: shadow\\nutil.go:1:1: note: just a note\\n'; exit 1"}

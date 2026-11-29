@@ -116,8 +116,8 @@ func (a *App) CloseAllEditors() {
 
 // ToggleOpenEditors 开关打开的编辑器（视图菜单、设置 → 文件树）；打开时侧栏切到文件，看得见它。
 func (a *App) ToggleOpenEditors() {
-	a.St.Settings.ShowOpenEditors = !a.St.Settings.ShowOpenEditors
-	if a.St.Settings.ShowOpenEditors {
+	a.Shared.Settings.ShowOpenEditors = !a.Shared.Settings.ShowOpenEditors
+	if a.Shared.Settings.ShowOpenEditors {
 		a.ShowSidebar(workspace.ModeFiles)
 	}
 	a.SettingsChanged()
@@ -125,6 +125,6 @@ func (a *App) ToggleOpenEditors() {
 
 // ToggleOpenEditorsFolded 收起 / 展开这一段（头一行的三角），按工作区记。
 func (a *App) ToggleOpenEditorsFolded() {
-	a.St.OpenEditorsFolded = !a.St.OpenEditorsFolded
+	a.Lay.OpenEditorsFolded = !a.Lay.OpenEditorsFolded
 	a.MarkDirty()
 }

@@ -76,7 +76,7 @@ func (a *App) TreeRows() []TreeRow {
 		case r.Files.Loaded && r.Files.Root != nil && len(r.Files.Root.Dirs)+len(r.Files.Root.Files) == 0:
 			rows = append(rows, TreeRow{Repo: r, Note: i18n.T("仓库里没有文件"), Row: files.Row{Depth: 1}})
 		default:
-			if a.St.Settings.TreeNoCompact {
+			if a.Shared.Settings.TreeNoCompact {
 				tmp = r.Files.Rows(1, codes, marks, tmp[:0])
 			} else {
 				tmp = r.Files.CompactRows(1, keepDir(a.Edit, r), codes, marks, tmp[:0])
@@ -251,7 +251,7 @@ func (a *App) LoadFiles(r *Repo) {
 	extra := maps.Clone(r.Files.Extra)
 	plain := r.Plain
 	nested := r.nested
-	showIgnored := a.St.Settings.ShowIgnored
+	showIgnored := a.Shared.Settings.ShowIgnored
 	a.ignoredOn = showIgnored
 	base := a.excludeBase()
 	up := a.Update
@@ -362,16 +362,16 @@ func notIgnored(ctx context.Context, root string, dirs []string) []string {
 
 // ToggleShowIgnored 开关"显示被忽略的文件"：所有窗口的文件树都重读（SettingsChanged 里）。
 func (a *App) ToggleShowIgnored() {
-	a.St.Settings.ShowIgnored = !a.St.Settings.ShowIgnored
+	a.Shared.Settings.ShowIgnored = !a.Shared.Settings.ShowIgnored
 	a.SettingsChanged()
 }
 
 // reloadIgnored 在"显示被忽略的文件"和文件树读的时候不一样时重读所有仓库的文件列表（关掉时被忽略的行和读到的一层都丢掉）。
 func (a *App) reloadIgnored() {
-	if a.ignoredOn == a.St.Settings.ShowIgnored {
+	if a.ignoredOn == a.Shared.Settings.ShowIgnored {
 		return
 	}
-	a.ignoredOn = a.St.Settings.ShowIgnored
+	a.ignoredOn = a.Shared.Settings.ShowIgnored
 	a.reloadAllFiles()
 }
 
@@ -602,7 +602,7 @@ type follow struct {
 
 // treeShown 是文件树露着：侧栏开着、在文件模式、没在筛选。
 func (a *App) treeShown() bool {
-	return a.St.Sidebar && a.St.SidebarMode == workspace.ModeFiles && !a.Filtering()
+	return a.Lay.Sidebar && a.Lay.SidebarMode == workspace.ModeFiles && !a.Filtering()
 }
 
 // followed 记下当前标签已经跟过了（文件树也算露着）。
@@ -625,7 +625,7 @@ func (a *App) FollowCurrent() bool {
 	a.follow.shown = shown
 	d := a.CurrentDoc()
 	if d == nil || d.Kind != docs.File || d.Root == "" || d.Commit != "" ||
-		!shown || a.St.Settings.TreeNoFollow || a.Edit != nil || a.TreeDragging {
+		!shown || a.Shared.Settings.TreeNoFollow || a.Edit != nil || a.TreeDragging {
 		return false
 	}
 	k := d.Key()

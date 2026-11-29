@@ -27,7 +27,7 @@ func TestZoomSteps(t *testing.T) {
 	a, _ := newTestAppIn(t, ws, stateDir)
 	applied := 0
 	a.OnSettings = func(*workspace.Settings) { applied++ }
-	s := &a.St.Settings
+	s := &a.Shared.Settings
 	reset := Find("view.zoomReset")
 	if a.Zoomed() || a.CanRun(reset) || a.ZoomFactor() != 1 {
 		t.Fatalf("一开始：Zoomed %v、⌘0 能用 %v、倍数 %v", a.Zoomed(), a.CanRun(reset), a.ZoomFactor())
@@ -84,7 +84,7 @@ func TestSettingsExportImport(t *testing.T) {
 	_, ws := testutil.TempRepo(t)
 	stateDir, dir := t.TempDir(), t.TempDir()
 	a, wait := newTestAppIn(t, ws, stateDir)
-	s := &a.St.Settings
+	s := &a.Shared.Settings
 	s.Theme, s.EditorSize, s.Zoom = "dark", 15, 125
 	a.SettingsChanged()
 
@@ -285,7 +285,7 @@ func TestSettingsReset(t *testing.T) {
 	if a.Confirm != nil || a.Toast != "已经是默认设置" {
 		t.Fatalf("默认时：%+v %q", a.Confirm, a.Toast)
 	}
-	s := &a.St.Settings
+	s := &a.Shared.Settings
 	s.Theme, s.Zoom, s.Formatters = "dark", 150, map[string]string{"Go": "-"}
 	a.SettingsChanged()
 	a.Exec("app.settingsReset")

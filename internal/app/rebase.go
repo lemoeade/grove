@@ -23,7 +23,7 @@ const RebaseLimit = 100
 // 不是"所有仓库"视图。交互式变基只从这里开（别的视图里右键菜单没有那一项）。
 func (a *App) RebaseView(r *Repo) bool {
 	h := &r.Hist
-	return !a.St.HistAll && h.RefKind == RefNone && h.Ref == "" && h.ref == "" && !h.all && h.Path == "" && h.path == "" && h.query == ""
+	return !a.Lay.HistAll && h.RefKind == RefNone && h.Ref == "" && h.ref == "" && !h.all && h.Path == "" && h.path == "" && h.query == ""
 }
 
 // RebaseRange 是从 HEAD 到 cm（含）的提交，最新的在前（历史列表里的顺序）；why 不空时不能从这里开始
@@ -101,7 +101,7 @@ func (a *App) OpenRebase(r *Repo, cm git.Commit) {
 // RebaseCommit 是命令"交互式变基…"用的提交：当前仓库右栏历史里选中的那条。
 func (a *App) RebaseCommit() (*Repo, git.Commit, bool) {
 	r := a.Current()
-	if r == nil || a.St.HistAll {
+	if r == nil || a.Lay.HistAll {
 		return nil, git.Commit{}, false
 	}
 	rows := HistRows(r)

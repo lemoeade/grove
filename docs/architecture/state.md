@@ -180,8 +180,9 @@ appears in the example above (`settings` is not checked).
 
 - `appVersion`: the app version used last time; when starting a different version, the status bar mentions it.
 - The top-level layout keys (`sidebar` … `openEditorsFolded`) belong to the most recently saved window and are used for workspaces
-  with no recorded layout and for empty workspaces; each workspace's own layout is in the session's `panels` (copied in by
-  `State.Panels()`, and poured back into the top level by `SetPanels` when the workspace is opened / switched to).
+  with no recorded layout and for empty workspaces; each workspace's own layout is in the session's `panels`. In memory the
+  layout belongs to the window (`Window.Lay`, a `workspace.Panels`, which `State` embeds so the keys stay flat on disk);
+  opening / switching to a workspace copies its session's `panels` into it, and saving copies it into both places.
 - A few lists shared by all windows, most recent first:
   - `recent`: recently opened files, at most 50;
   - `commitMsgs`: commit message history, at most 30;
@@ -227,7 +228,7 @@ The old positive, default-off `treeStatusColors` is recognized by `legacyTreeCol
   negative line, column or scroll dropped), 20 terminal tabs per repository. A split tree that is malformed or has more than 8 panes
   is discarded entirely, an invalid ratio becomes one half, and a `hist` that isn't a `.vt` file name is cleared.
 - Out-of-range indexes: a session's `active` goes back to -1, a terminal's `active` to 0.
-- Layout (`clampPanels`): an unknown sidebar mode goes back to files (`files` / `search` / `git` / `outline` are accepted); widths
+- Layout (`Panels.Clamp`): an unknown sidebar mode goes back to files (`files` / `search` / `git` / `outline` are accepted); widths
   and heights out of range go back to their defaults: `sidebarW` 160–800, `rightW` 200–900, `bottomH` 80–1200, `termW` 240–1200.
 - Settings (`Settings.Clamp`, also run when saving the settings document and on import):
   - Options not in their list of allowed values (theme, style, window backdrop, material, accent color, indentation, wrapping,
@@ -268,8 +269,8 @@ writes version 5.
 
 All windows share one state.json, each saving its session through `workspace.Store`. Nothing is written when the content hasn't
 changed (`Store.Save` compares with the bytes it last wrote). The process-wide part of `State` (`appVersion`, `recentWs`,
-`recent`, `commitMsgs`, `searchHistory`, `taskHistory`, `settings`) is the embedded `*workspace.Shared`; on disk it is still
-flat at the top level, and in memory all windows point at one copy.
+`recent`, `commitMsgs`, `searchHistory`, `taskHistory`, `cloneDir`, `settings`) is the embedded `*workspace.Shared`; on disk it
+is still flat at the top level, and in memory all windows point at one copy (`Window.Shared`).
 
 #### When it is written
 

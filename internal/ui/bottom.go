@@ -21,10 +21,10 @@ func bottomBar(a *app.App, c *wui.Context) {
 	panel := wui.Column(c).Shrink(0)
 	if a.BottomMaxed() { // 最大化：占掉编辑区那块（ui/view.go 的 center 不画主区和拖条）
 		panel.Grow(1).MinWidth(0).MinHeight(0)
-	} else if a.St.Settings.TermDock == "right" {
-		panel.Width(a.St.TermW)
+	} else if a.Shared.Settings.TermDock == "right" {
+		panel.Width(a.Lay.TermW)
 	} else {
-		panel.Height(a.St.BottomH)
+		panel.Height(a.Lay.BottomH)
 	}
 	onTerm := a.BottomTab == app.BottomTerminal && r != nil
 	var tab *app.TermTab
@@ -532,7 +532,7 @@ func output(a *app.App, c *wui.Context) {
 // ⌥点开命令面板的 ">term "（自己的元素弹不了原生菜单）。
 func newTermButton(a *app.App, c *wui.Context, r *app.Repo) {
 	label := app.Tip(i18n.T("新建终端"), "term.new")
-	tip, profs := label, a.St.Settings.Profiles()
+	tip, profs := label, a.Shared.Settings.Profiles()
 	if len(profs) > 0 {
 		tip += "\n" + i18n.T("右键或 ⌥点：用配置新建")
 	}
@@ -552,7 +552,7 @@ func profileItems(a *app.App, m menu, r *app.Repo) {
 	if m.Item(i18n.T("默认")).Chosen() {
 		a.NewTerminal(r, "")
 	}
-	profs := a.St.Settings.Profiles()
+	profs := a.Shared.Settings.Profiles()
 	m.Separator()
 	for _, p := range profs {
 		if m.Item(p.Name).Chosen() {

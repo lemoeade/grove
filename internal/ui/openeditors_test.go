@@ -49,7 +49,7 @@ func TestOpenEditors(t *testing.T) {
 	a.Exec("view.openEditors")
 	tt.Frame()
 	tt.Frame()
-	if !a.St.Settings.ShowOpenEditors || !shows(tt, "打开的编辑器") {
+	if !a.Shared.Settings.ShowOpenEditors || !shows(tt, "打开的编辑器") {
 		t.Fatalf("视图菜单打开以后该有：%q", tt.Texts())
 	}
 	for _, s := range []string{"第 1 组", "第 2 组", row("a.txt"), row("b.go"), row("c.md"), r.Name + "/sub"} {
@@ -94,11 +94,8 @@ func TestOpenEditors(t *testing.T) {
 	}
 
 	mustClick(t, tt, i18n.Tf("收起 %s", "打开的编辑器"))
-	if !a.St.OpenEditorsFolded || shows(tt, row("a.txt")) {
+	if !a.Lay.OpenEditorsFolded || shows(tt, row("a.txt")) {
 		t.Fatal("收起以后行还在")
-	}
-	if p := a.St.Panels(); !p.OpenEditorsFolded {
-		t.Error("收起没进布局（Panels）")
 	}
 	mustClick(t, tt, i18n.Tf("展开 %s", "打开的编辑器"))
 	if !shows(tt, row("a.txt")) {
@@ -115,7 +112,7 @@ func TestOpenEditors(t *testing.T) {
 
 	a.Exec("view.openEditors")
 	tt.Frame()
-	if a.St.Settings.ShowOpenEditors || shows(tt, "打开的编辑器") {
+	if a.Shared.Settings.ShowOpenEditors || shows(tt, "打开的编辑器") {
 		t.Error("再关掉开关以后还在")
 	}
 }
@@ -135,7 +132,7 @@ func TestOpenEditorsCap(t *testing.T) {
 	for i := range 12 {
 		a.OpenFile(r, fmt.Sprintf("f%02d.txt", i), true)
 	}
-	a.St.Settings.ShowOpenEditors = true
+	a.Shared.Settings.ShowOpenEditors = true
 	wait("文件树画出行", func() bool { tt.Frame(); return a.TreeRowH > 0 })
 	tt.Frame()
 	first, ok1 := tt.Find(i18n.Tf("打开的编辑器 %s", "f00.txt"))

@@ -29,7 +29,7 @@ func TestBackdrop(t *testing.T) {
 	beta.Commit("初始提交")
 	a, tt, wait := newUI(t, testutil.Workspace(t, alpha.Root, beta.Root), "")
 	uitest.SetBottomBar(a, false)
-	a.St.Settings.Look = "grove" // 窗口底只在 Grove 风格里用
+	a.Shared.Settings.Look = "grove" // 窗口底只在 Grove 风格里用
 	for _, r := range a.Repos {
 		a.RefreshRepo(r, app.WhyManual)
 	}
@@ -90,19 +90,19 @@ func TestBackdrop(t *testing.T) {
 			t.Errorf("dark=%v 柔和：贴顶的段头 %v 和旁边露出的窗口底 %v 应一个颜色（不是底色 %v）", dark, h, g, bg)
 		}
 
-		a.St.Settings.Backdrop = "flat"
+		a.Shared.Settings.Backdrop = "flat"
 		tt.Frame()
 		img = tt.Image()
 		h, g = headPx()
 		if status() != bg || gap() != bg || h != bg || g != bg {
 			t.Errorf("dark=%v 纯色：状态栏 %v、缝 %v、段头 %v / %v 都应是底色 %v", dark, status(), gap(), h, g, bg)
 		}
-		a.St.Settings.Backdrop = ""
+		a.Shared.Settings.Backdrop = ""
 	}
 
 	tt.SetDark(false)
 	tt.SetVibrancy(true)
-	a.St.Settings.Backdrop = "vibrancy"
+	a.Shared.Settings.Backdrop = "vibrancy"
 	tt.Frame()
 	img = tt.Image()
 	if s, g := status(), gap(); s.A != 0 || g.A != 0 {

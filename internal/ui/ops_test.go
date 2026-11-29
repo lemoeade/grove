@@ -283,7 +283,7 @@ func TestGitOps(t *testing.T) {
 		t.Fatal(err)
 	}
 	if uitest.BottomBar(b) || !uitest.RightBar(b) || uitest.SidebarMode(b) != workspace.ModeGit {
-		t.Errorf("重开后区域 %+v", b.St)
+		t.Errorf("重开后区域 %+v", b.Lay)
 	}
 }
 

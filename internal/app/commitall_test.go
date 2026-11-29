@@ -130,7 +130,7 @@ func TestCommitPush(t *testing.T) {
 	repo.Git("push", "-q", "-u", "origin", "main")
 	repo.Write("a.txt", "b\n")
 	a, wait := newTestApp(t, testutil.Workspace(t, repo.Root))
-	a.St.Settings.AutoPush = false
+	a.Shared.Settings.AutoPush = false
 	r := a.Current()
 	a.RefreshRepo(r, WhyManual)
 	wait("读状态", idle(r))

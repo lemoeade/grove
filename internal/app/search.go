@@ -508,12 +508,12 @@ func queryOf(e workspace.SearchEntry) search.Query {
 // noteSearch 把 q 记到最近搜索最前面（字、开关、包含 / 排除都一样才算重复，最多 MaxSearches 条）：搜索框里回车、打开了一处结果时。
 func (a *App) noteSearch(q search.Query) {
 	e := EntryOf(q)
-	hist := a.St.SearchHistory
+	hist := a.Shared.SearchHistory
 	if e.Text == "" || len(hist) > 0 && hist[0] == e {
 		return
 	}
 	rest := slices.DeleteFunc(slices.Clone(hist), func(h workspace.SearchEntry) bool { return h == e })
-	a.St.SearchHistory = append([]workspace.SearchEntry{e}, rest[:min(len(rest), MaxSearches-1)]...)
+	a.Shared.SearchHistory = append([]workspace.SearchEntry{e}, rest[:min(len(rest), MaxSearches-1)]...)
 	a.MarkDirty()
 }
 
@@ -543,7 +543,7 @@ func (a *App) SearchEdited() {
 // 翻过最近那条再按 ↓ 回到开始翻之前框里的字和开关；没在翻时 ↓ 返回 false（交给"进结果列表"）。
 func (a *App) StepSearch(dir int) bool {
 	s := &a.Search
-	hist := a.St.SearchHistory
+	hist := a.Shared.SearchHistory
 	if s.histPos == 0 {
 		if dir < 0 || len(hist) == 0 {
 			return false
@@ -569,10 +569,10 @@ func (a *App) StepSearch(dir int) bool {
 
 // UseSearch 用最近搜索里的第 i 条搜（搜索框空着时下面那张表）：开关、包含 / 排除也换成它的。
 func (a *App) UseSearch(i int) {
-	if i < 0 || i >= len(a.St.SearchHistory) {
+	if i < 0 || i >= len(a.Shared.SearchHistory) {
 		return
 	}
-	a.useQuery(queryOf(a.St.SearchHistory[i]))
+	a.useQuery(queryOf(a.Shared.SearchHistory[i]))
 	a.Search.histPos = 0
 	a.Search.Focus = true
 	a.noteSearch(a.Search.Query)
@@ -581,16 +581,16 @@ func (a *App) UseSearch(i int) {
 
 // ForgetSearch 从最近搜索里去掉第 i 条（行上的 ×）。
 func (a *App) ForgetSearch(i int) {
-	if i < 0 || i >= len(a.St.SearchHistory) {
+	if i < 0 || i >= len(a.Shared.SearchHistory) {
 		return
 	}
-	a.St.SearchHistory = slices.Delete(slices.Clone(a.St.SearchHistory), i, i+1)
+	a.Shared.SearchHistory = slices.Delete(slices.Clone(a.Shared.SearchHistory), i, i+1)
 	a.MarkDirty()
 }
 
 // ClearSearches 清掉最近搜索（表头的"清除"）。
 func (a *App) ClearSearches() {
-	a.St.SearchHistory = nil
+	a.Shared.SearchHistory = nil
 	a.MarkDirty()
 }
 

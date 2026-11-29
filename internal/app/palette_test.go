@@ -118,10 +118,10 @@ func TestPaletteFiles(t *testing.T) {
 	if p.Open || d == nil || d.Root != two.Root || d.Rel != "y/util.go" || !d.Pinned || !a.FocusDoc {
 		t.Fatalf("没固定打开 two/y/util.go：open=%v doc=%+v", p.Open, d)
 	}
-	if want := filepath.Join(two.Root, "y", "util.go"); len(a.St.Recent) != 1 || a.St.Recent[0] != want {
-		t.Fatalf("最近打开：%v", a.St.Recent)
+	if want := filepath.Join(two.Root, "y", "util.go"); len(a.Shared.Recent) != 1 || a.Shared.Recent[0] != want {
+		t.Fatalf("最近打开：%v", a.Shared.Recent)
 	}
-	if st, _ := loadState(a.StateDir); !slices.Equal(st.Recent, a.St.Recent) {
+	if st, _ := loadState(a.StateDir); !slices.Equal(st.Recent, a.Shared.Recent) {
 		t.Errorf("最近打开没存进 state.json：%v", st.Recent)
 	}
 
@@ -274,7 +274,7 @@ func TestPaletteCommands(t *testing.T) {
 		t.Fatalf(">git rev-parse：%v", got)
 	}
 	n := len(a.Output)
-	a.St.BottomBar, a.Toast = false, "" // toast 平时由界面取走
+	a.Lay.BottomBar, a.Toast = false, "" // toast 平时由界面取走
 	a.AcceptPalette(0)
 	if p.Open || r.Busy != "git rev-parse --show-toplevel" {
 		t.Fatalf("应关掉面板并开始跑：open=%v busy=%q", p.Open, r.Busy)
@@ -284,8 +284,8 @@ func TestPaletteCommands(t *testing.T) {
 	if last.Failed || last.Title != "$ git rev-parse --show-toplevel" || last.Repo != "one" {
 		t.Fatalf("输出：%+v", last)
 	}
-	if !a.St.BottomBar || a.BottomTab != BottomOutput || a.Toast != "" {
-		t.Errorf("跑完应打开底栏的输出：bar=%v tab=%d toast=%q", a.St.BottomBar, a.BottomTab, a.Toast)
+	if !a.Lay.BottomBar || a.BottomTab != BottomOutput || a.Toast != "" {
+		t.Errorf("跑完应打开底栏的输出：bar=%v tab=%d toast=%q", a.Lay.BottomBar, a.BottomTab, a.Toast)
 	}
 	// 跑过的列在下面；选它填回输入框，不直接跑
 	a.Exec("git.command")

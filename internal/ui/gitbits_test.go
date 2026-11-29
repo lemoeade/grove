@@ -625,9 +625,9 @@ func TestGitRowsGroveMenu(t *testing.T) {
 	grove("贮藏里的文件", "只应用这个文件")
 
 	// 历史的标题行：提交图开关
-	graph := !a.St.HistNoGraph
+	graph := !a.Lay.HistNoGraph
 	mustRightClickRow(t, tt, "历史", "提交图")
-	if !a.St.HistNoGraph != !graph {
+	if !a.Lay.HistNoGraph != !graph {
 		t.Fatal("右键历史标题行的提交图没切换")
 	}
 	a.ToggleHistGraph()
@@ -652,7 +652,7 @@ func TestChangeNameFirst(t *testing.T) {
 
 	width := func(side float32) wui.Rect {
 		t.Helper()
-		a.St.SidebarW = side
+		a.Lay.SidebarW = side
 		tt.Frame()
 		tt.Frame()
 		b, ok := tt.Find("AdminConfig.vue")

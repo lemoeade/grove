@@ -56,22 +56,22 @@ func TestSettingsWindow(t *testing.T) {
 
 	// 外观
 	pick("跟随系统", "深色")
-	if a.St.Settings.Theme != "dark" || len(themes) == 0 || themes[len(themes)-1] != "dark" {
-		t.Fatalf("外观 %q，交给窗口的 %q", a.St.Settings.Theme, themes)
+	if a.Shared.Settings.Theme != "dark" || len(themes) == 0 || themes[len(themes)-1] != "dark" {
+		t.Fatalf("外观 %q，交给窗口的 %q", a.Shared.Settings.Theme, themes)
 	}
 	// 窗口底默认柔和；纯色存成 flat、通透存成 vibrancy，都马上交给窗口（窗口换材质）；不是通透时没有材质那一项
 	n := len(themes)
 	pick("柔和", "纯色")
-	if a.St.Settings.Backdrop != "flat" || saved().Backdrop != "flat" || len(themes) != n+1 {
-		t.Fatalf("换成纯色：%q 存的 %q，交给窗口 %d 次", a.St.Settings.Backdrop, saved().Backdrop, len(themes)-n)
+	if a.Shared.Settings.Backdrop != "flat" || saved().Backdrop != "flat" || len(themes) != n+1 {
+		t.Fatalf("换成纯色：%q 存的 %q，交给窗口 %d 次", a.Shared.Settings.Backdrop, saved().Backdrop, len(themes)-n)
 	}
 	if _, ok := st.Find("材质"); ok { // HasText 是子串，窗口底的说明里就有"材质"两个字
 		t.Fatalf("不是通透时不该有材质一项：%q", st.Texts())
 	}
 	n = len(themes)
 	pick("纯色", "通透")
-	if a.St.Settings.Backdrop != "vibrancy" || saved().Backdrop != "vibrancy" || len(themes) != n+1 {
-		t.Fatalf("换成通透：%q 存的 %q，交给窗口 %d 次", a.St.Settings.Backdrop, saved().Backdrop, len(themes)-n)
+	if a.Shared.Settings.Backdrop != "vibrancy" || saved().Backdrop != "vibrancy" || len(themes) != n+1 {
+		t.Fatalf("换成通透：%q 存的 %q，交给窗口 %d 次", a.Shared.Settings.Backdrop, saved().Backdrop, len(themes)-n)
 	}
 	if _, ok := st.Find("材质"); !ok {
 		t.Fatal("通透时材质一项该出来")
@@ -79,35 +79,35 @@ func TestSettingsWindow(t *testing.T) {
 	// 材质默认侧栏；通透时换了马上交给窗口（窗口 SetVibrancy）、存进 state.json
 	n = len(themes)
 	pick("侧栏", "菜单")
-	if a.St.Settings.Material != "menu" || saved().Material != "menu" || len(themes) != n+1 {
-		t.Fatalf("换材质：%q 存的 %q，交给窗口 %d 次", a.St.Settings.Material, saved().Material, len(themes)-n)
+	if a.Shared.Settings.Material != "menu" || saved().Material != "menu" || len(themes) != n+1 {
+		t.Fatalf("换材质：%q 存的 %q，交给窗口 %d 次", a.Shared.Settings.Material, saved().Material, len(themes)-n)
 	}
 	pick("菜单", "侧栏")
-	if a.St.Settings.Material != "" || saved().Material != "" {
-		t.Fatalf("换回侧栏应存成空：%q", a.St.Settings.Material)
+	if a.Shared.Settings.Material != "" || saved().Material != "" {
+		t.Fatalf("换回侧栏应存成空：%q", a.Shared.Settings.Material)
 	}
 	pick("通透", "柔和")
-	if a.St.Settings.Backdrop != "" || saved().Backdrop != "" {
-		t.Fatalf("换回柔和应存成空：%q", a.St.Settings.Backdrop)
+	if a.Shared.Settings.Backdrop != "" || saved().Backdrop != "" {
+		t.Fatalf("换回柔和应存成空：%q", a.Shared.Settings.Backdrop)
 	}
 	// 强调色默认黑；选中行用淡底默认开着，关掉存成 solidSelection
 	pick("黑", "青绿")
-	if a.St.Settings.Accent != "teal" || saved().Accent != "teal" {
-		t.Fatalf("换强调色：%q 存的 %q", a.St.Settings.Accent, saved().Accent)
+	if a.Shared.Settings.Accent != "teal" || saved().Accent != "teal" {
+		t.Fatalf("换强调色：%q 存的 %q", a.Shared.Settings.Accent, saved().Accent)
 	}
 	mustClick(t, st, "选中行用淡底")
-	if !a.St.Settings.SolidSelection || !saved().SolidSelection {
+	if !a.Shared.Settings.SolidSelection || !saved().SolidSelection {
 		t.Fatal("关掉选中行用淡底没生效或没存")
 	}
 	// 跟随系统存实名（外观已经换成深色，"跟随系统"只剩强调色这一个）
 	pick("青绿", "跟随系统")
-	if a.St.Settings.Accent != "system" || saved().Accent != "system" {
-		t.Fatalf("跟随系统该存成 system：%q 存的 %q", a.St.Settings.Accent, saved().Accent)
+	if a.Shared.Settings.Accent != "system" || saved().Accent != "system" {
+		t.Fatalf("跟随系统该存成 system：%q 存的 %q", a.Shared.Settings.Accent, saved().Accent)
 	}
 	pick("跟随系统", "黑")
 	mustClick(t, st, "选中行用淡底")
-	if a.St.Settings.Accent != "" || a.St.Settings.SolidSelection || saved().Accent != "" || saved().SolidSelection {
-		t.Fatalf("换回默认应存成空：%q %v", a.St.Settings.Accent, a.St.Settings.SolidSelection)
+	if a.Shared.Settings.Accent != "" || a.Shared.Settings.SolidSelection || saved().Accent != "" || saved().SolidSelection {
+		t.Fatalf("换回默认应存成空：%q %v", a.Shared.Settings.Accent, a.Shared.Settings.SolidSelection)
 	}
 
 	// 编辑器：缩进按语言（Go 用 Tab）→ 2 个空格；软换行默认只给文字文件，换成所有文件后 Go 也换行
@@ -131,16 +131,16 @@ func TestSettingsWindow(t *testing.T) {
 		name string
 		v    *bool
 	}{
-		{"文件树跟随当前文件", &a.St.Settings.TreeNoFollow},
-		{"合并只有一个子目录的目录", &a.St.Settings.TreeNoCompact},
-		{"缩进参考线", &a.St.Settings.TreeNoGuides},
+		{"文件树跟随当前文件", &a.Shared.Settings.TreeNoFollow},
+		{"合并只有一个子目录的目录", &a.Shared.Settings.TreeNoCompact},
+		{"缩进参考线", &a.Shared.Settings.TreeNoGuides},
 	} {
 		mustClick(t, st, k.name)
-		if !*k.v || !reflect.DeepEqual(saved(), a.St.Settings) {
+		if !*k.v || !reflect.DeepEqual(saved(), a.Shared.Settings) {
 			t.Fatalf("关掉 %s 没生效或没存", k.name)
 		}
 		mustClick(t, st, k.name)
-		if *k.v || !reflect.DeepEqual(saved(), a.St.Settings) {
+		if *k.v || !reflect.DeepEqual(saved(), a.Shared.Settings) {
 			t.Fatalf("打开 %s 没生效或没存", k.name)
 		}
 	}
@@ -175,12 +175,12 @@ func TestSettingsWindow(t *testing.T) {
 	mustClick(t, st, "作者名字")
 	st.Type("某人")
 	st.Frame()
-	if s := a.St.Settings; s.PullMode != "rebase" || s.AuthorName != "某人" {
+	if s := a.Shared.Settings; s.PullMode != "rebase" || s.AuthorName != "某人" {
 		t.Fatalf("Git 设置 %q %q", s.PullMode, s.AuthorName)
 	}
 
-	if s := saved(); !reflect.DeepEqual(s, a.St.Settings) {
-		t.Fatalf("state.json 里的设置 %+v，要 %+v", s, a.St.Settings)
+	if s := saved(); !reflect.DeepEqual(s, a.Shared.Settings) {
+		t.Fatalf("state.json 里的设置 %+v，要 %+v", s, a.Shared.Settings)
 	}
 
 	// 语言：换成英文，两个窗口的文案下一帧都换

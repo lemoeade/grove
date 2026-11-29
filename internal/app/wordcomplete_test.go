@@ -85,14 +85,14 @@ func TestWordCompletion(t *testing.T) {
 	}
 
 	// 设置关了：敲字不给，⌃Space 照样给
-	a.St.Settings.NoWordComplete = true
+	a.Shared.Settings.NoWordComplete = true
 	if got := a.wordItems(d, req("co", false)); got != nil {
 		t.Errorf("关了还给：%q", labels(got))
 	}
 	if got := a.wordItems(d, req("co", true)); len(got) == 0 {
 		t.Error("⌃Space 该照样给")
 	}
-	a.St.Settings.NoWordComplete = false
+	a.Shared.Settings.NoWordComplete = false
 
 	// Markdown：敲字不给，⌃Space 给
 	md := a.OpenFile(r, "notes.md", true)

@@ -100,7 +100,7 @@ func dialSession(sock, sid string, req termd.NewReq, spawn bool, start func(stri
 // termdReq 是给这一格在 termd 里开新会话的请求：设置里的 shell 和回滚大小；用终端配置的，换成配置的 shell、参数，
 // 环境接上配置的（同名的配置的算）。
 func (a *App) termdReq(r *Repo, p *TermPane, dir string) termd.NewReq {
-	s := &a.St.Settings
+	s := &a.Shared.Settings
 	req := termd.NewReq{WS: a.WsPath, Repo: r.Root, Dir: dir, Env: os.Environ(), Shell: s.Shell}
 	if pr := s.Profile(p.Profile); pr != nil {
 		req.Shell, req.Args, req.Env = pr.Shell, pr.Args, append(req.Env, pr.Env...)
@@ -117,7 +117,7 @@ func (a *App) dialPane(r *Repo, p *TermPane, gen int, dir, sock string) {
 	p.dial = d
 	req := a.termdReq(r, p, dir)
 	proc := a.Proc
-	sid, spawn, start := p.Sid, a.St.Settings.TermDaemon, func(sock string) error { return proc.TermdStart(proc, sock) }
+	sid, spawn, start := p.Sid, a.Shared.Settings.TermDaemon, func(sock string) error { return proc.TermdStart(proc, sock) }
 	core.Go(keepScope(a), func(context.Context) (dialResult, error) { // 不挂工作区：过期的连接要在主线程上断开 / 关掉
 		return dialSession(sock, sid, req, spawn, start), nil
 	}, func(res dialResult, _ error) {

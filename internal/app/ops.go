@@ -200,7 +200,7 @@ func (a *App) Pull(r *Repo) {
 	if a.Blocked(PullWhy(r)) {
 		return
 	}
-	a.RunOp(r, i18n.T("拉取"), PullArgs(a.St.Settings.PullMode)...)
+	a.RunOp(r, i18n.T("拉取"), PullArgs(a.Shared.Settings.PullMode)...)
 }
 
 // Push 推送当前分支；没有上游时推到 origin 并设置上游。

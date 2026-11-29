@@ -28,7 +28,7 @@ func TestOpenToSide(t *testing.T) {
 	}
 	a, tt, wait := newUI(t, ws, "")
 	r := a.Repos[0]
-	a.St.Settings.TreeNoFollow = true // 下面点左边的编辑器会换当前标签，跟随会把树的选中换成 README.md
+	a.Shared.Settings.TreeNoFollow = true // 下面点左边的编辑器会换当前标签，跟随会把树的选中换成 README.md
 	a.ShowSidebar(workspace.ModeFiles)
 	if !r.Expanded {
 		a.ToggleRepo(r)

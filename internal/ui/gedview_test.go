@@ -629,7 +629,7 @@ func TestGedWrap(t *testing.T) {
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), t.TempDir())
 	uitest.SetFullDiff(a, true)
 	uitest.SetUnified(a, false)
-	a.St.Settings.Wrap = "off"
+	a.Shared.Settings.Wrap = "off"
 	r := a.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
@@ -993,7 +993,7 @@ func TestGedTrim(t *testing.T) {
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), t.TempDir())
 	uitest.SetFullDiff(a, true)
 	uitest.SetUnified(a, false)
-	a.St.DiffTrim = false
+	a.Lay.DiffTrim = false
 	r := a.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
@@ -1011,7 +1011,7 @@ func TestGedTrim(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if !a.St.DiffTrim || !g.IgnoreTrim() {
+	if !a.Lay.DiffTrim || !g.IgnoreTrim() {
 		t.Fatal("菜单没打开忽略空白")
 	}
 	h := g.Hunks()
@@ -1188,7 +1188,7 @@ func TestGedEditKeys(t *testing.T) {
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), t.TempDir())
 	uitest.SetFullDiff(a, true)
 	uitest.SetUnified(a, false)
-	a.St.Settings.Whitespace = "all"
+	a.Shared.Settings.Whitespace = "all"
 	r := a.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
@@ -1334,7 +1334,7 @@ func TestGedSticky(t *testing.T) {
 		tt.Frame()
 		writeShot(t, tt, dir, "ged-sticky.png")
 	}
-	a.St.Settings.NoStickyScroll = true
+	a.Shared.Settings.NoStickyScroll = true
 	g.ScrollY = 30 * lh
 	tt.Frame()
 	if st := g.Stuck(1); len(st) != 0 {

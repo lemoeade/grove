@@ -4,8 +4,8 @@
   "env-fallbacks": 1,
   "fields/app.App": 2,
   "fields/app.Repo": 66,
-  "fields/app.Window": 36,
-  "fields/app.Workspace": 139,
+  "fields/app.Window": 38,
+  "fields/app.Workspace": 141,
   "fields/docs.Doc": 127,
   "fields/ged.Diff": 3,
   "fields/ged.diffLayer": 21,
@@ -14,7 +14,7 @@
   "gen-fields": 0,
   "inversions": 4,
   "kind-files": 56,
-  "methods/app.App": 1097,
+  "methods/app.App": 1099,
   "methods/ged.Diff": 155,
   "mygo-editor/buf-calls": 177,
   "mygo-editor/text-types": 0,
@@ -26,6 +26,6 @@
   "ui/resting-calls": 1,
   "ui/state-writes": 495,
   "ui/useGedEditor-conds": 10,
-  "uitest/app-field-refs": 3188,
+  "uitest/app-field-refs": 3187,
   "uitest/docs-field-refs": 1044
 }

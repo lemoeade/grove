@@ -325,7 +325,7 @@ func (a *App) restoreSplit(r *Repo, tab *TermTab, s *workspace.TermSplit) (gone 
 		if s.A == nil {
 			p := a.newPane(r, s.Dir)
 			p.Sid, p.hist, p.Profile = s.Sid, s.Hist, s.Profile
-			if p.Profile != "" && a.St.Settings.Profile(p.Profile) == nil {
+			if p.Profile != "" && a.Shared.Settings.Profile(p.Profile) == nil {
 				gone, p.Profile = append(gone, p.Profile), ""
 			}
 			return &TermNode{Pane: p}
@@ -395,7 +395,7 @@ func (a *App) StartPane(r *Repo, p *TermPane) {
 			dir = p.Dir
 		}
 	}
-	if sock := a.termdSock(); sock != "" && (p.Sid != "" || a.St.Settings.TermDaemon) {
+	if sock := a.termdSock(); sock != "" && (p.Sid != "" || a.Shared.Settings.TermDaemon) {
 		a.dialPane(r, p, gen, dir, sock)
 		return
 	}
@@ -529,7 +529,7 @@ func (a *App) focusBottom() { a.FocusTerm, a.FocusTab = true, nil }
 // showTerm 切到仓库、打开底栏的终端页，下一帧把键盘给它当前的那一格。
 func (a *App) showTerm(r *Repo) {
 	a.UseRepo(r)
-	a.St.BottomBar = true
+	a.Lay.BottomBar = true
 	a.BottomTab = BottomTerminal
 	a.focusBottom()
 }
@@ -545,7 +545,7 @@ func (a *App) NewTerminalProfile(r *Repo, dir, profile string) {
 	if len(r.Terms) > 0 {
 		at = min(r.TermSel+1, len(r.Terms))
 	}
-	if a.St.Settings.Profile(profile) == nil {
+	if a.Shared.Settings.Profile(profile) == nil {
 		profile = ""
 	}
 	a.addTermTab(r, at, "", dir).Root.Pane.Profile = profile

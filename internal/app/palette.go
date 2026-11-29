@@ -370,7 +370,7 @@ func (a *App) recentItems() []PaletteItem {
 		cur = d.Abs
 	}
 	var items []PaletteItem
-	for _, abs := range a.St.Recent {
+	for _, abs := range a.Shared.Recent {
 		if abs == cur {
 			continue
 		}
@@ -399,7 +399,7 @@ func (a *App) repoOfPath(abs string) (*Repo, string) {
 func (a *App) fileItems(q string, j docs.Jump, at bool) ([]PaletteItem, string) {
 	pat := fuzzy.New(q)
 	recent := map[*Repo]map[string]int{}
-	for i, abs := range a.St.Recent {
+	for i, abs := range a.Shared.Recent {
 		if r, rel := a.repoOfPath(abs); r != nil {
 			if recent[r] == nil {
 				recent[r] = map[string]int{}
@@ -558,7 +558,7 @@ func (a *App) gitItems(args string) ([]PaletteItem, string) {
 
 // profileItems 是 ">term 名字"：默认的 shell 和每个终端配置（名字模糊匹配），右边是跑的命令。
 func (a *App) profileItems(q string) ([]PaletteItem, string) {
-	s := &a.St.Settings
+	s := &a.Shared.Settings
 	pat := fuzzy.New(q)
 	var items []PaletteItem
 	add := func(name, text string, cmd []string) {
@@ -699,7 +699,7 @@ func (a *App) noteRecent(d *docs.Doc) {
 	if d.Kind != docs.File || d.Root == "" || d.Abs == "" {
 		return
 	}
-	rs := a.St.Recent
+	rs := a.Shared.Recent
 	if len(rs) > 0 && rs[0] == d.Abs {
 		return
 	}
@@ -707,7 +707,7 @@ func (a *App) noteRecent(d *docs.Doc) {
 		rs = slices.Delete(rs, i, i+1)
 	}
 	rs = slices.Insert(rs, 0, d.Abs)
-	a.St.Recent = rs[:min(len(rs), maxRecent)]
+	a.Shared.Recent = rs[:min(len(rs), maxRecent)]
 	a.MarkDirty()
 }
 
@@ -750,8 +750,8 @@ func (a *App) RunCommand(r *Repo, line string) {
 			return
 		}
 		a.BottomTab = BottomOutput
-		if !a.St.BottomBar {
-			a.ToggleArea(&a.St.BottomBar)
+		if !a.Lay.BottomBar {
+			a.ToggleArea(&a.Lay.BottomBar)
 		}
 		if err != nil && !errors.Is(err, git.ErrCanceled) {
 			a.Toast = i18n.Tf("%s 失败，输出在底栏", cmd)

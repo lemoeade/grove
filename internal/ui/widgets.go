@@ -479,7 +479,7 @@ func windowBg(t *wui.Theme) wui.Color {
 
 // softBackdrop 是这一帧窗口底要不要画柔和底的色斑：设置里是柔和（默认）、窗口没有材质。
 func softBackdrop(a *app.App, c *wui.Context) bool {
-	return !c.Vibrancy() && a.St.Settings.Backdrop == "" && !vscode()
+	return !c.Vibrancy() && a.Shared.Settings.Backdrop == "" && !vscode()
 }
 
 // blob 是柔和底上的一团颜色：中心在窗口宽高的比例 (x, y)，大小 w×h pt 固定，颜色带着浓淡。

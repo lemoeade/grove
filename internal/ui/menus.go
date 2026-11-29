@@ -34,7 +34,7 @@ func wsMenu(a *app.App, m menu) {
 			a.OpenWorkspace(p)
 		}
 	}
-	if m.Item(i18n.T("清除最近工作区")).Disabled(len(a.St.RecentWs) == 0).Chosen() {
+	if m.Item(i18n.T("清除最近工作区")).Disabled(len(a.Shared.RecentWs) == 0).Chosen() {
 		a.ClearRecentWs()
 	}
 	m.Separator()
@@ -45,7 +45,7 @@ func wsMenu(a *app.App, m menu) {
 	if m.Item(i18n.T("克隆仓库…")).Chosen() { // 空工作区也能：克隆完当工作区打开
 		a.OpenClone()
 	}
-	if m.Item(i18n.T("显示移除的工作区仓库")).Disabled(none || len(a.St.Hidden) == 0).Chosen() {
+	if m.Item(i18n.T("显示移除的工作区仓库")).Disabled(none || len(a.Hidden) == 0).Chosen() {
 		a.ShowAllRepos()
 	}
 	if m.Item(i18n.T("刷新所有仓库")).Disabled(len(a.Repos) == 0).Chosen() {
@@ -460,7 +460,7 @@ func repoMoreItems(a *app.App, m menu, r *app.Repo, tree bool) {
 		m.Separator()
 		m.Submenu(i18n.T("远程"), func(m menu) { remoteItems(a, m, r) })
 		m.Submenu(i18n.T("子模块"), func(m menu) { submoduleItems(a, m, r) })
-		if m.Item(i18n.T("显示被忽略的文件")).Checked(a.St.Settings.ShowIgnored).Chosen() {
+		if m.Item(i18n.T("显示被忽略的文件")).Checked(a.Shared.Settings.ShowIgnored).Chosen() {
 			a.ToggleShowIgnored()
 		}
 		if r.Linked && m.Item(i18n.T("打开主仓库")).Disabled(r.MainRoot == "").Chosen() {
@@ -1082,7 +1082,7 @@ func docFileItems(a *app.App, m menu, d *docs.Doc) {
 		if it.Chosen() {
 			a.ToggleDocBlame(d)
 		}
-		if d.Kind == docs.File && m.Item(i18n.T("显示行内 blame")).Checked(a.St.Settings.InlineBlame).Chosen() {
+		if d.Kind == docs.File && m.Item(i18n.T("显示行内 blame")).Checked(a.Shared.Settings.InlineBlame).Chosen() {
 			a.ToggleInlineBlame()
 		}
 	}

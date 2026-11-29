@@ -21,7 +21,7 @@ const AutoSaveDelay = time.Second
 // SettingsChanged 在设置改了之后调：抄给别的窗口，套到界面和每个窗口的终端上，存进 state.json，窗口都重画。
 func (a *App) SettingsChanged() {
 	for _, o := range a.peers() {
-		o.St.Settings = a.St.Settings
+		o.Shared.Settings = a.Shared.Settings
 	}
 	a.ApplySettings()
 	for _, o := range a.peers() {
@@ -48,15 +48,15 @@ func (a *App) SettingsChanged() {
 
 // ApplySettings 换语言，把外观和语言交给窗口（main 里给的 OnSettings，套到每个窗口上）；启动时和设置改了之后调。
 func (a *App) ApplySettings() {
-	i18n.Set(a.St.Settings.Lang)
+	i18n.Set(a.Shared.Settings.Lang)
 	if a.OnSettings != nil {
-		a.OnSettings(&a.St.Settings)
+		a.OnSettings(&a.Shared.Settings)
 	}
 }
 
 // TermFont 是终端的字体：没设就跟编辑器一样的家族，12.5 号。
 func (a *App) TermFont() terminal.Font {
-	s := &a.St.Settings
+	s := &a.Shared.Settings
 	f := terminal.Font{Family: s.TermFont, Size: s.TermSize, LineHeight: 1.1}
 	if f.Family == "" {
 		f.Family = a.EditorFont().Family
@@ -81,7 +81,7 @@ var termLight, termDark = func() (*terminal.Theme, *terminal.Theme) {
 
 // TermTheme 是终端的配色：没设就跟着窗口的浅色 / 深色走（两份都给）；Ghostty 的主题名找不到（主题文件删了）也跟着外观。
 func (a *App) TermTheme() (theme, dark *terminal.Theme) {
-	switch name := a.St.Settings.TermTheme; name {
+	switch name := a.Shared.Settings.TermTheme; name {
 	case "":
 	case "light":
 		return termLight, termLight
@@ -98,7 +98,7 @@ func (a *App) TermTheme() (theme, dark *terminal.Theme) {
 // termOptions 是新开的终端用的 shell、字体、配色、回滚大小和光标闪不闪；profile 是终端配置的名字（"" 默认）：
 // 有这个配置就跑它的命令、加它的环境，没有（删了）用设置里的 shell。
 func (a *App) termOptions(o *terminal.Options, profile string) {
-	s := &a.St.Settings
+	s := &a.Shared.Settings
 	if pr := s.Profile(profile); pr != nil {
 		o.Command = pr.Command()
 		o.Env = append(o.Env, pr.Env...)
@@ -117,7 +117,7 @@ func (a *App) termOptions(o *terminal.Options, profile string) {
 
 // copyOnSelect 是设置里的"选中即复制"：开着时终端里选中的字松手就进剪贴板。
 func (a *App) copyOnSelect() terminal.CopyOnSelect {
-	if a.St.Settings.TermCopyOnSelect {
+	if a.Shared.Settings.TermCopyOnSelect {
 		return terminal.CopyOnSelectClipboard
 	}
 	return terminal.CopyOnSelectNone
@@ -126,7 +126,7 @@ func (a *App) copyOnSelect() terminal.CopyOnSelect {
 // TermDaemonChanged 在设置里开关"关掉窗口后终端继续在后台运行"之后调：只对新开的终端生效，
 // 已经开着的另一种终端提示一句。
 func (a *App) TermDaemonChanged() {
-	on := a.St.Settings.TermDaemon
+	on := a.Shared.Settings.TermDaemon
 	other := 0
 	for _, o := range a.peers() {
 		o.eachPane(func(_ *Repo, p *TermPane) {
@@ -158,7 +158,7 @@ func PullArgs(mode string) []string {
 // commitArgs 是提交的 git 参数；设置里填了作者（名字和邮箱都要有）就用 --author 换掉 git 配置里的。
 func (a *App) commitArgs(msg string) []string {
 	args := []string{"commit", "-q", "-m", msg}
-	if s := &a.St.Settings; s.AuthorName != "" && s.AuthorEmail != "" {
+	if s := &a.Shared.Settings; s.AuthorName != "" && s.AuthorEmail != "" {
 		args = append(args, "--author="+s.AuthorName+" <"+s.AuthorEmail+">")
 	}
 	return args
@@ -168,7 +168,7 @@ func (a *App) commitArgs(msg string) []string {
 func (a *App) OnBlur() {
 	a.MarkDirty()
 	a.noteTermDirsLater()
-	if a.St.Settings.AutoSave == "blur" {
+	if a.Shared.Settings.AutoSave == "blur" {
 		for _, d := range a.AllDocs() {
 			if a.canAutoSave(d) {
 				a.autoWrite(d, true)
@@ -179,7 +179,7 @@ func (a *App) OnBlur() {
 
 // AutoSaveTick 每帧调：自动保存是"停手后"时，改过的文件在最后一次改动 AutoSaveDelay 之后保存。
 func (a *App) AutoSaveTick() {
-	if a.St.Settings.AutoSave != "delay" {
+	if a.Shared.Settings.AutoSave != "delay" {
 		a.autoVer = nil
 		return
 	}

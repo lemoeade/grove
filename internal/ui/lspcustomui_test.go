@@ -64,14 +64,14 @@ func TestLSPCustomSettingsPage(t *testing.T) {
 	mustClick(t, st, i18n.Tf("%s的%s", who, i18n.T("命令")))
 	st.Type("zzls --stdio")
 	mustClick(t, st, i18n.T("添加这个语言服务器"))
-	if !st.HasText(app.LSPCustomErrorText(langserver.ErrCustomNoExt)) || a.St.Settings.LangServers != nil {
-		t.Fatalf("没填扩展名：设置 %+v，%q", a.St.Settings.LangServers, st.Texts())
+	if !st.HasText(app.LSPCustomErrorText(langserver.ErrCustomNoExt)) || a.Shared.Settings.LangServers != nil {
+		t.Fatalf("没填扩展名：设置 %+v，%q", a.Shared.Settings.LangServers, st.Texts())
 	}
 	mustClick(t, st, i18n.Tf("%s的%s", who, i18n.T("扩展名")))
 	st.Type(".ZZ")
 	mustClick(t, st, i18n.T("添加这个语言服务器"))
-	if e := a.St.Settings.LangServers["zz"]; !e.On || e.Cmd != "zzls --stdio" || len(e.Exts) != 1 || e.Exts[0] != ".zz" {
-		t.Fatalf("添加后的设置 %+v", a.St.Settings.LangServers)
+	if e := a.Shared.Settings.LangServers["zz"]; !e.On || e.Cmd != "zzls --stdio" || len(e.Exts) != 1 || e.Exts[0] != ".zz" {
+		t.Fatalf("添加后的设置 %+v", a.Shared.Settings.LangServers)
 	}
 	if st.HasText(app.LSPCustomErrorText(langserver.ErrCustomNoExt)) || lspForms[""].name != "" {
 		t.Error("添加成功后表应清空、原因去掉")
@@ -116,11 +116,11 @@ func TestLSPCustomSettingsPage(t *testing.T) {
 	st.Key(wui.Cmd, wui.KeyA)
 	st.Type("zzls")
 	st.Frame()
-	if a.St.Settings.LangServers["zz"].Cmd != "zzls --stdio" {
+	if a.Shared.Settings.LangServers["zz"].Cmd != "zzls --stdio" {
 		t.Fatal("没按保存就存了")
 	}
 	mustClick(t, st, i18n.Tf("保存 %s", "zz"))
-	if c := a.St.Settings.LangServers["zz"].Cmd; c != "zzls" {
+	if c := a.Shared.Settings.LangServers["zz"].Cmd; c != "zzls" {
 		t.Fatalf("保存后命令 %q", c)
 	}
 
@@ -132,7 +132,7 @@ func TestLSPCustomSettingsPage(t *testing.T) {
 	if !hasSub(st, langserver.Gopls) || !st.HasText(app.LSPCustomErrorText(&langserver.CustomError{Err: langserver.ErrCustomNameBuiltin, Value: langserver.Gopls})) {
 		t.Errorf("改成内置的名字：%q", st.Texts())
 	}
-	if _, ok := a.St.Settings.LangServers["zz"]; !ok {
+	if _, ok := a.Shared.Settings.LangServers["zz"]; !ok {
 		t.Fatal("被拒的改名也存了")
 	}
 	mustClick(t, st, i18n.Tf("还原 %s 的修改", "zz"))
@@ -142,8 +142,8 @@ func TestLSPCustomSettingsPage(t *testing.T) {
 
 	// 删除：进程停掉、那一块没了
 	mustClick(t, st, i18n.Tf("移除 %s", "zz"))
-	if a.St.Settings.LangServers != nil {
-		t.Fatalf("删掉后设置 %+v", a.St.Settings.LangServers)
+	if a.Shared.Settings.LangServers != nil {
+		t.Fatalf("删掉后设置 %+v", a.Shared.Settings.LangServers)
 	}
 	until("进程停掉", func() bool { return len(sp.Live()) == 0 })
 	if shown(st, i18n.Tf("移除 %s", "zz")) {

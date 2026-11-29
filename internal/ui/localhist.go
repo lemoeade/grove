@@ -138,6 +138,6 @@ func localPathView(a *app.App, c *wui.Context) {
 	if i := a.LocalSel; i >= 0 && i < n && (list.Changed() || list.Submitted()) {
 		a.OpenLocalCompare(abs, at(i), list.Submitted())
 	}
-	wui.Text(c, i18n.Tn("%d 条，留 %s 天", n, strconv.Itoa(a.St.Settings.LocalHistoryDays()))).FontSize(11).TextColor(t.TextMuted).
+	wui.Text(c, i18n.Tn("%d 条，留 %s 天", n, strconv.Itoa(a.Shared.Settings.LocalHistoryDays()))).FontSize(11).TextColor(t.TextMuted).
 		Padding(6, 14).Shrink(0)
 }

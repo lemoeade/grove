@@ -34,7 +34,7 @@ func titleBar(a *app.App, c *wui.Context) {
 		AlignItems(wui.Center).Shrink(0).DragWindow()
 	tb.Children(func() {
 		wui.Row(c).Grow(1).MinWidth(0).Gap(8).AlignItems(wui.Center).Children(func() {
-			toggleButton(c, iconSidebar, app.Tip(i18n.T("侧栏"), "view.sidebar"), a.St.Sidebar, func() { a.Exec("view.sidebar") })
+			toggleButton(c, iconSidebar, app.Tip(i18n.T("侧栏"), "view.sidebar"), a.Lay.Sidebar, func() { a.Exec("view.sidebar") })
 			wsButton(a, c)
 			// ‹ › 挨着，看着是一对
 			wui.Row(c).AlignItems(wui.Center).Shrink(0).Children(func() {
@@ -50,8 +50,8 @@ func titleBar(a *app.App, c *wui.Context) {
 				repoControls(a, c, r)
 				divider(c)
 			}
-			toggleButton(c, iconRightbar, app.Tip(i18n.T("右栏（历史）"), "view.right"), a.St.RightBar, func() { a.Exec("view.right") })
-			toggleButton(c, iconBottombar, app.Tip(i18n.T("底栏（终端 / 输出）"), "view.bottom"), a.St.BottomBar, func() { a.Exec("view.bottom") })
+			toggleButton(c, iconRightbar, app.Tip(i18n.T("右栏（历史）"), "view.right"), a.Lay.RightBar, func() { a.Exec("view.right") })
+			toggleButton(c, iconBottombar, app.Tip(i18n.T("底栏（终端 / 输出）"), "view.bottom"), a.Lay.BottomBar, func() { a.Exec("view.bottom") })
 		})
 	})
 }
@@ -132,7 +132,7 @@ func breadcrumb(a *app.App, c *wui.Context, tb wui.Element) {
 		kind := func() { // 墨迹（彩色底块是块的边）离文件名 3.5
 			if ic == iconFile {
 				gap := float32(-2)
-				if a.St.Settings.TreeIconsPlain {
+				if a.Shared.Settings.TreeIconsPlain {
 					gap = -3.5
 				}
 				fileGlyph(a, c, d.Abs, false).Shrink(0).Margin(0, gap, 0, 2)
@@ -414,7 +414,7 @@ type syncState struct {
 
 func syncOf(a *app.App, r *app.Repo) syncState {
 	s := syncState{
-		pullTip:    i18n.Tf("拉取（git %s）", strings.Join(app.PullArgs(a.St.Settings.PullMode), " ")),
+		pullTip:    i18n.Tf("拉取（git %s）", strings.Join(app.PullArgs(a.Shared.Settings.PullMode), " ")),
 		pushTip:    i18n.T("推送（git push）"),
 		noUpstream: app.Upstream(r) == "",
 		ahead:      r.Status.Ahead,

@@ -17,12 +17,12 @@ var sidebarModes = []string{workspace.ModeFiles, workspace.ModeSearch, workspace
 // sidebar 是左侧栏：顶部 文件 | 搜索 | Git | 大纲 四段切换，下面是对应的内容。
 func sidebar(a *app.App, c *wui.Context) {
 	// 侧栏不是卡片：直接画在窗口的材质（或"通透背景"关了时的纯色底）上
-	col := wui.Column(c).Width(a.St.SidebarW).Shrink(0).MinHeight(0)
+	col := wui.Column(c).Width(a.Lay.SidebarW).Shrink(0).MinHeight(0)
 	tools := col.Hovered() || col.FocusWithin() // 文件树头部的按钮只在指针在侧栏里、或侧栏里有键盘焦点时画
 	col.Children(func() {
 		mode := 0
 		for i, m := range sidebarModes {
-			if m == a.St.SidebarMode {
+			if m == a.Lay.SidebarMode {
 				mode = i
 			}
 		}
@@ -34,7 +34,7 @@ func sidebar(a *app.App, c *wui.Context) {
 				a.ShowSidebar(sidebarModes[mode])
 			}
 		})
-		switch a.St.SidebarMode {
+		switch a.Lay.SidebarMode {
 		case workspace.ModeSearch:
 			searchView(a, c.Key("search"))
 		case workspace.ModeGit:
@@ -72,7 +72,7 @@ func noRepos(a *app.App, c *wui.Context) {
 		if wui.Button(c, i18n.T("克隆仓库…")).Tooltip(i18n.T("从地址克隆一个 Git 仓库，克隆完加进列表")).Clicked() {
 			a.OpenClone()
 		}
-		if len(a.St.Hidden) > 0 {
+		if len(a.Hidden) > 0 {
 			if wui.Button(c, i18n.T("显示移除的工作区仓库")).Clicked() {
 				a.ShowAllRepos()
 			}
@@ -86,7 +86,7 @@ func noRepos(a *app.App, c *wui.Context) {
 func filesView(a *app.App, c *wui.Context, tools bool) {
 	t := c.Theme()
 	wui.Column(c).Grow(1).MinWidth(0).MinHeight(0).Children(func() {
-		if a.St.Settings.ShowOpenEditors {
+		if a.Shared.Settings.ShowOpenEditors {
 			openEditors(a, c.Key("open"), tools)
 		}
 		wui.Row(c).Padding(0, 8, 2, 14).Gap(2).AlignItems(wui.Center).Shrink(0).Children(func() {
@@ -301,7 +301,7 @@ func menuOnRow(a *app.App, key app.FileKey) bool {
 
 // treeMenu 是文件树空白处的右键菜单。
 func treeMenu(a *app.App, m menu) {
-	if m.Item(i18n.T("显示被忽略的文件")).Checked(a.St.Settings.ShowIgnored).Chosen() {
+	if m.Item(i18n.T("显示被忽略的文件")).Checked(a.Shared.Settings.ShowIgnored).Chosen() {
 		a.ToggleShowIgnored()
 	}
 	if m.Item(i18n.T("收起所有目录")).Chosen() {
@@ -329,7 +329,7 @@ type treeGuides struct {
 }
 
 func guidesFor(a *app.App) treeGuides {
-	g := treeGuides{on: !a.St.Settings.TreeNoGuides && !a.Filtering(), level: -1}
+	g := treeGuides{on: !a.Shared.Settings.TreeNoGuides && !a.Filtering(), level: -1}
 	if sr, ok := a.TreeRowAt(a.FileSel); ok && !sr.Root && sr.Note == "" && !sr.Edit {
 		top := sr.Path
 		if len(sr.Chain) > 0 {
@@ -557,7 +557,7 @@ func treeRow(a *app.App, row wui.ListRow, tr app.TreeRow, dragOf func(app.TreeRo
 		nameEl, hasName = name, true
 		if dim {
 			name.TextColor(muted)
-		} else if tr.Code != 0 && !a.St.Settings.TreeNoStatusColors {
+		} else if tr.Code != 0 && !a.Shared.Settings.TreeNoStatusColors {
 			statusName(t, name, tr.Code, sel)
 		}
 		if l, ok := r.Files.Link(tr.Path); ok { // 符号链接：名字后面一个链接图标，悬停看指向哪（双击打开的还是链接本身）
@@ -658,7 +658,7 @@ func dirNameColor(a *app.App, t *wui.Theme, tr app.TreeRow, muted wui.Color, sel
 		col = muted
 	case sel:
 		return nil
-	case tr.Mark && !a.St.Settings.TreeNoStatusColors:
+	case tr.Mark && !a.Shared.Settings.TreeNoStatusColors:
 		col = codeColor(t, 'M')
 	default:
 		return nil
@@ -725,7 +725,7 @@ func editRow(a *app.App, c *wui.Context, tr app.TreeRow, icon wui.Color, sel boo
 			switch {
 			case e.IsDir:
 				folderGlyph(a, c, []string{e.Name}, false, false, sel)
-			case a.St.Settings.TreeIconsPlain:
+			case a.Shared.Settings.TreeIconsPlain:
 				wui.Icon(c, iconFile).FontSize(iconTool).TextColor(icon)
 			default:
 				fileGlyphSize(a, c, e.Name, sel, false, iconTool)

@@ -343,7 +343,10 @@ counters `lsps.gen` / `Search.gen` became `wsScope(a).Alive()` checks; `gen-fiel
 something increments) is 0. Version stamps that are not invalidation counters were named for what they are
 (`Problems.Ver`, `Doc.ProbVer`; pane IDs are `Window.lastPane`). 54 of the 83 `Spawn` sites moved onto `Go` / `Do` with a
 scope (`repoScope` / `wsScope` / `keepScope`); the 29 left report back several times, free memory after reporting, never
-report back, or feed a parent goroutine, and say so in a comment. Still open in phase 2: splitting the rest of `St` (layout → `Window`, session → `Workspace`). `SaveState` became `MarkDirty` (one coalesced
+report back, or feed a parent goroutine, and say so in a comment. `St` is gone from `App`: process-wide state is `Window.Shared` (one copy per process, `CloneDir` moved into it),
+the layout is `Window.Lay` (`workspace.Panels`, which `State` embeds so the disk format is unchanged), the repos added /
+removed are `Workspace.Added` / `Hidden`, and the session a workspace was opened with is `Workspace.saved`; `App.state()`
+assembles a `workspace.State` only for saving. Still open in phase 2: removing the `App` embedding. `SaveState` became `MarkDirty` (one coalesced
 `Flush` per frame through `a.Update`) plus explicit `Flush` on window close, workspace switch, abandoned quit and in tests;
 the process-wide part of `St` is `workspace.Shared`, embedded as a pointer that every window shares (`syncShared` is
 gone; on-disk format unchanged). Package-level seams (clipboard, image fetch, termd start,

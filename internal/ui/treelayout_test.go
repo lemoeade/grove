@@ -124,7 +124,7 @@ func TestTreeSizes(t *testing.T) {
 	repo.Write("n0.cs", "package main\n")
 	repo.Commit("init")
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
-	a.St.Settings.Look = "grove" // 量的是 Grove 风格的内缩（列表左右各留 4）；VS Code 风格的行满宽，整体左移 4
+	a.Shared.Settings.Look = "grove" // 量的是 Grove 风格的内缩（列表左右各留 4）；VS Code 风格的行满宽，整体左移 4
 	a.ShowSidebar(workspace.ModeFiles)
 	r := a.Current()
 	a.EnsureFiles(r)
@@ -150,7 +150,7 @@ func TestTreeSizes(t *testing.T) {
 		}
 		span := func(r inkRun) [2]float32 { return [2]float32{float32(r.x0) / scale, float32(r.x1+1) / scale} }
 		// 彩色的（默认，树里没有底块，图形往次级色混过）：名字前面那一截按差过 20 量（不扫参考线）
-		if !a.St.Settings.TreeIconsPlain {
+		if !a.Shared.Settings.TreeIconsPlain {
 			text := span(runs[1])
 			tile := inkRunsOver(img, wui.Rect{X: text[0] - 28, Y: row.Y + 1, W: 27, H: row.H - 2}, scale, bg, 1, 20)
 			if len(tile) != 1 {
@@ -165,7 +165,7 @@ func TestTreeSizes(t *testing.T) {
 		t.Errorf("彩色图标 %.1f–%.1f、名字从 %.1f 起：要在 16 宽的格子里居中、格子离名字 6", b[0], b[1], n[0])
 	}
 	// 下面量的是线形
-	a.St.Settings.TreeIconsPlain = true
+	a.Shared.Settings.TreeIconsPlain = true
 	a.SettingsChanged()
 	tt.Frame()
 	tt.Frame()
@@ -258,7 +258,7 @@ func TestTreeHoverBg(t *testing.T) {
 	a.EnsureFiles(r)
 	wait("文件树", func() bool { return r.Files.Loaded && tt.HasText("a.txt") && tt.HasText("u.txt") })
 	for _, solid := range []bool{false, true} {
-		a.St.Settings.SolidSelection = solid
+		a.Shared.Settings.SolidSelection = solid
 		a.SettingsChanged()
 		a.FileSel = -1
 		tt.Move(700, 400)

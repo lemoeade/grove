@@ -106,7 +106,7 @@ func TestHoverAt(t *testing.T) {
 		t.Errorf("没存的 nowhere：%+v", h)
 	}
 
-	a.St.Settings.NoHoverDef = true
+	a.Shared.Settings.NoHoverDef = true
 	if h := a.HoverAt(d, at(5, 3)); h != nil {
 		t.Errorf("设置关了还给：%+v", h)
 	}
@@ -130,8 +130,8 @@ func TestFindReferences(t *testing.T) {
 
 	a.FindReferences(d, d.Buf.Offset(text.Pos{Line: 3, Col: 2}))
 	q := a.Search.Query
-	if q.Text != "helper" || !q.WholeWord || !q.CaseSensitive || q.Include != "*.go" || a.St.SidebarMode != "search" {
-		t.Fatalf("查询：%+v，侧栏 %q", q, a.St.SidebarMode)
+	if q.Text != "helper" || !q.WholeWord || !q.CaseSensitive || q.Include != "*.go" || a.Lay.SidebarMode != "search" {
+		t.Fatalf("查询：%+v，侧栏 %q", q, a.Lay.SidebarMode)
 	}
 	wait("搜索", func() bool { return a.Search.Done && !a.Search.Running })
 	var got []string

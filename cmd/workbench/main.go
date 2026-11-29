@@ -283,7 +283,7 @@ func main() {
 				// 紧凑的 38 pt 标题栏：红绿灯挪到和标题栏的图标一条中线上（不用 HiddenInset 那 66 pt 高的）
 				TitleBarStyle:        mygo.TitleBarHidden,
 				TrafficLightPosition: &ui.TrafficLights,
-				Vibrancy:             vibrancy(&a.St.Settings),
+				Vibrancy:             vibrancy(&a.Shared.Settings),
 				Content:              wui.View(ui.View(a)),
 			}
 			// 调试：WORKBENCH_PLAIN=1 用普通标题栏、不要毛玻璃（窗口底选了通透也不透），用来对比内存。

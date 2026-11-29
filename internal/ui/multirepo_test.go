@@ -179,7 +179,7 @@ func TestHistoryAllRepos(t *testing.T) {
 
 	mustClickRow(t, tt, "所有仓库")
 	wait("所有仓库的历史", func() bool { return a.AllHistDone() && !a.AllHistLoading() && tt.HasText("beta beta 2") })
-	if !a.St.HistAll {
+	if !a.Lay.HistAll {
 		t.Error("没切到所有仓库")
 	}
 	if st, err := uitest.LoadState(stateDir); err != nil || !st.HistAll {

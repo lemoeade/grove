@@ -362,8 +362,8 @@ func TestUndoCommit(t *testing.T) {
 	refresh(a, r, wait)
 	a.UndoCommit(r)
 	wait("撤销", func() bool { return idle(r)() && r.Extra.HeadRoot })
-	if r.CommitMsg != "写了一半" || a.St.CommitMsgs[0] != "again" || a.Toast != "信息已复制到提交信息历史（↑）" {
-		t.Fatalf("有字时：框 %q 历史 %q toast %q", r.CommitMsg, a.St.CommitMsgs, a.Toast)
+	if r.CommitMsg != "写了一半" || a.Shared.CommitMsgs[0] != "again" || a.Toast != "信息已复制到提交信息历史（↑）" {
+		t.Fatalf("有字时：框 %q 历史 %q toast %q", r.CommitMsg, a.Shared.CommitMsgs, a.Toast)
 	}
 
 	repo.Git("commit", "-q", "-m", "pushed")
@@ -469,7 +469,7 @@ func TestSync(t *testing.T) {
 	repo.Git("fetch", "-q", "origin")
 	refresh(a, r, wait)
 	before := len(a.Output)
-	a.St.Settings.PullMode = "" // 只快进：两边都有提交时拉取失败
+	a.Shared.Settings.PullMode = "" // 只快进：两边都有提交时拉取失败
 	a.Sync(r)
 	wait("同步", idle(r))
 	if !a.AlertOpen || a.AlertTitle != "拉取失败" {

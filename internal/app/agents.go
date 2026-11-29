@@ -65,7 +65,7 @@ func (a *App) now() time.Time {
 // agentNames 是认作 agent 的命令名：默认的加设置里的（逗号或空格分开）。
 func (a *App) agentNames() []string {
 	names := slices.Clone(DefaultAgents)
-	for _, f := range strings.FieldsFunc(a.St.Settings.AgentNames, func(r rune) bool { return r == ',' || r == ' ' || r == '，' }) {
+	for _, f := range strings.FieldsFunc(a.Shared.Settings.AgentNames, func(r rune) bool { return r == ',' || r == ' ' || r == '，' }) {
 		if f = strings.TrimSpace(f); f != "" && !slices.Contains(names, f) {
 			names = append(names, f)
 		}
@@ -202,7 +202,7 @@ func (a *App) GoToPane(r *Repo, tab *TermTab, p *TermPane) {
 	}
 	if i := slices.Index(r.Terms, tab); i >= 0 {
 		a.UseRepo(r)
-		a.St.BottomBar = true
+		a.Lay.BottomBar = true
 		a.SelectTermTab(r, i)
 		a.FocusTermTab(tab)
 	}

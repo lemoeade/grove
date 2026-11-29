@@ -243,12 +243,12 @@ type lspHoverHit struct {
 func (a *App) lspHub() *lspHub {
 	if w := a.Windows; w != nil {
 		if w.lspHub == nil {
-			w.lspHub = newLSPHub(a.Proc, a.St.Settings, w.store.Dir())
+			w.lspHub = newLSPHub(a.Proc, a.Shared.Settings, w.store.Dir())
 		}
 		return w.lspHub
 	}
 	if a.lsps.own == nil {
-		a.lsps.own = newLSPHub(a.Proc, a.St.Settings, a.StateDir)
+		a.lsps.own = newLSPHub(a.Proc, a.Shared.Settings, a.StateDir)
 	}
 	return a.lsps.own
 }
@@ -534,7 +534,7 @@ func (a *App) lspDropRoot(root string) {
 // lspCheckSettings 看设置里的语言服务器变没变（换了表、改了空闲时长）：变了先套到 Manager 上（apply，只套一次），
 // 再按新设置重新登记这个窗口的文档（lspResync）。设置改的时候要换一张新表，不要原地改（clampLangServers、LSPToggle 都是新表）。
 func (a *App) lspCheckSettings() {
-	s := &a.St.Settings
+	s := &a.Shared.Settings
 	p := reflect.ValueOf(s.LangServers).Pointer()
 	if p == a.lsps.setPtr && s.LSPIdle == a.lsps.idle && a.lsps.set > 0 {
 		return
@@ -670,7 +670,7 @@ func (a *App) LSPServers() []LSPServerInfo {
 		return h.info
 	}
 	all := h.m.Status()
-	set := a.St.Settings.LangServers
+	set := a.Shared.Settings.LangServers
 	type entry struct {
 		in LSPServerInfo
 		sp lsp.Spec // 生效的样子（开着时和集合里的一样）；自定义的填得不对时为零
@@ -803,7 +803,7 @@ func (a *App) LSPOn(name string) bool {
 // LSPToggle 开 / 关名为 name 的语言服务器（内置的，或设置里有的自定义服务器；存进 state.json，所有窗口跟着）。
 // 关掉的服务器的进程由 SetSpecs 停掉；开了的在打开它管的文件时才起。
 func (a *App) LSPToggle(name string) {
-	s := &a.St.Settings
+	s := &a.Shared.Settings
 	if _, ok := a.Proc.lspBuiltin(name); !ok && !workspace.IsCustomServer(name, s.LangServers[name]) {
 		return
 	}
@@ -925,8 +925,8 @@ func (a *App) ShowLSPLog() {
 		return
 	}
 	a.BottomTab = BottomOutput
-	if !a.St.BottomBar {
-		a.ToggleArea(&a.St.BottomBar)
+	if !a.Lay.BottomBar {
+		a.ToggleArea(&a.Lay.BottomBar)
 	}
 }
 
@@ -1317,7 +1317,7 @@ func (a *App) openLocked(abs string, j docs.Jump) {
 // 设置关了悬停、服务器没就绪、不是名字的都返回 nil、不发请求。
 func (a *App) LSPHover(d *docs.Doc, off int, then func(*Hover)) *Hover {
 	a.lsps.hoverWant = lspHoverKey{}
-	if a.St.Settings.NoHoverDef || !CanGoToDefinition(d) {
+	if a.Shared.Settings.NoHoverDef || !CanGoToDefinition(d) {
 		return nil
 	}
 	reg := a.lspReady(d)

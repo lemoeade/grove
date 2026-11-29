@@ -132,7 +132,7 @@ func (a *App) WrapOf(d *docs.Doc) bool {
 
 // wrapDefault 是设置里给 d 的软换行：默认只给 Markdown 和纯文本（Doc.Prose），"all" 都换，"off" 都不换。
 func (a *App) wrapDefault(d *docs.Doc) bool {
-	switch a.St.Settings.Wrap {
+	switch a.Shared.Settings.Wrap {
 	case "all":
 		return true
 	case "off":
@@ -146,23 +146,23 @@ func canWrap(d *docs.Doc) bool { return d != nil && !d.Hex && (d.Buf != nil || d
 
 // ToggleStickyScroll 开关粘性滚动（view.stickyScroll；设置里存的是反面 noStickyScroll）。
 func (a *App) ToggleStickyScroll() {
-	a.St.Settings.NoStickyScroll = !a.St.Settings.NoStickyScroll
+	a.Shared.Settings.NoStickyScroll = !a.Shared.Settings.NoStickyScroll
 	a.MarkDirty()
 }
 
 // ToggleWhitespace 在"只在选中的文字里"和"全部"之间切换空白字符的显示。
 func (a *App) ToggleWhitespace() {
-	if a.St.Settings.Whitespace == "all" {
-		a.St.Settings.Whitespace = ""
+	if a.Shared.Settings.Whitespace == "all" {
+		a.Shared.Settings.Whitespace = ""
 	} else {
-		a.St.Settings.Whitespace = "all"
+		a.Shared.Settings.Whitespace = "all"
 	}
 	a.MarkDirty()
 }
 
 // EditorFont 是设置里的编辑器字体。
 func (a *App) EditorFont() ui.Font {
-	s := &a.St.Settings
+	s := &a.Shared.Settings
 	f := ui.Font{Family: s.EditorFont, Size: s.EditorSize}
 	if f.Family == "" {
 		f.Family = fonts.Mono()
@@ -176,7 +176,7 @@ func (a *App) EditorFont() ui.Font {
 // EditorOptions 把设置里的字体、软换行（WrapOf）、空白字符和缩进（状态栏里给这个文件选过的优先）套到 d 的编辑器上；
 // 界面每帧画编辑器前调。
 func (a *App) EditorOptions(d *docs.Doc) {
-	s := &a.St.Settings
+	s := &a.Shared.Settings
 	st, indent := &d.St, d.Indent
 	st.Font = a.EditorFont()
 	st.Bindings = EditorBindings() // 改过键的编辑器命令（keybind.go）

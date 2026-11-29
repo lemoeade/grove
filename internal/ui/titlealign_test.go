@@ -103,7 +103,7 @@ func rowRuns(img *image.RGBA, strip wui.Rect, scale float32, bg color.RGBA, mid,
 func TestTitleBarAlign(t *testing.T) {
 	_, ws := testutil.TempRepo(t)
 	a, tt, wait := newUI(t, ws, "")
-	a.St.Settings.Look = "grove" // 卡片之间的缝是 Grove 风格的
+	a.Shared.Settings.Look = "grove" // 卡片之间的缝是 Grove 风格的
 	r := a.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
@@ -152,15 +152,15 @@ func TestTitleBarAlign(t *testing.T) {
 			}
 		}
 		if icon == nil || name == nil {
-			t.Fatalf("面包屑里找不到类型图标和文件名（线形 %v）", a.St.Settings.TreeIconsPlain)
+			t.Fatalf("面包屑里找不到类型图标和文件名（线形 %v）", a.Shared.Settings.TreeIconsPlain)
 		}
 		if gap := float32(name.x0-icon.x1-1) / scale; gap < 3 || gap > 4 {
-			t.Errorf("类型图标离文件名 %.2f pt（线形 %v）", gap, a.St.Settings.TreeIconsPlain)
+			t.Errorf("类型图标离文件名 %.2f pt（线形 %v）", gap, a.Shared.Settings.TreeIconsPlain)
 		}
 	}
 	crumbGap(img, 20)
 	defer func() {
-		a.St.Settings.TreeIconsPlain = true
+		a.Shared.Settings.TreeIconsPlain = true
 		a.SettingsChanged()
 		tt.Frame()
 		tt.Frame()
@@ -194,7 +194,7 @@ func TestTitleBarAlign(t *testing.T) {
 func TestStatusBarEdges(t *testing.T) {
 	_, ws := testutil.TempRepo(t)
 	a, tt, wait := newUI(t, ws, "")
-	a.St.Settings.Look = "grove" // 卡片之间的缝是 Grove 风格的
+	a.Shared.Settings.Look = "grove" // 卡片之间的缝是 Grove 风格的
 	r := a.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))

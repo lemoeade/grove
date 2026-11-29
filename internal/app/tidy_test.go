@@ -35,7 +35,7 @@ func TestTidy(t *testing.T) {
 		t.Fatalf("默认不该整理：%v %q %q", err, disk("t.txt"), a.Toast)
 	}
 
-	a.St.Settings.TrimTrailing, a.St.Settings.FinalNewline = true, true
+	a.Shared.Settings.TrimTrailing, a.Shared.Settings.FinalNewline = true, true
 	d.St.Select(4, 4) // 光标在第二行
 	if err := a.WriteDoc(d, true); err != nil {
 		t.Fatal(err)
@@ -69,7 +69,7 @@ func TestTidy(t *testing.T) {
 	}
 
 	// "停手后"的自动保存不整理（打字中间停一下）
-	a.St.Settings.AutoSave = "delay"
+	a.Shared.Settings.AutoSave = "delay"
 	d.Buf.Set("x  \ny  \n")
 	d.St.Select(0, 0)
 	a.AutoSaveTick()
@@ -80,7 +80,7 @@ func TestTidy(t *testing.T) {
 	}
 
 	// "切走时"的整理（光标所在的第一行不动）
-	a.St.Settings.AutoSave = "blur"
+	a.Shared.Settings.AutoSave = "blur"
 	d.Buf.Set("x  \ny  \nz")
 	d.St.Select(0, 0)
 	a.OnBlur()

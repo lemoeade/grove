@@ -51,12 +51,12 @@ func TestSaveUnencodable(t *testing.T) {
 		t.Fatal("没点就存了")
 	}
 	a.Confirm, a.ConfirmOpen = nil, false // 取消：不存
-	a.St.Settings.AutoSave = "blur"
+	a.Shared.Settings.AutoSave = "blur"
 	a.OnBlur()
 	if got, _ := os.ReadFile(p); a.ConfirmOpen || !bytes.Equal(got, saved) || a.Toast != "ja.txt 没自动保存：有 1 个字 Shift_JIS 写不了" {
 		t.Fatalf("自动保存：问 %v，提示 %q", a.ConfirmOpen, a.Toast)
 	}
-	a.St.Settings.AutoSave = ""
+	a.Shared.Settings.AutoSave = ""
 	a.Save(d)
 	a.Confirm.Fn()
 	if got, _ := os.ReadFile(p); string(got) != "😀新"+line+"\n" || d.Enc != textenc.UTF8 || d.Modified() || a.Toast != "已按 UTF-8 保存 ja.txt" {

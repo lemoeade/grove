@@ -54,7 +54,7 @@ func (a *App) LocalHist() *history.Store {
 // keepsHistory 是 abs 记不记本地历史：开着、有状态目录；状态目录里的、.git 下面的、图片、files.exclude 藏掉的不记
 // （二进制和太大的由调用方和 Record 挡）。
 func (a *App) keepsHistory(abs string) bool {
-	if abs == "" || a.St.Settings.NoLocalHistory || a.LocalHist() == nil || docs.IsImage(abs) {
+	if abs == "" || a.Shared.Settings.NoLocalHistory || a.LocalHist() == nil || docs.IsImage(abs) {
 		return false
 	}
 	sep := string(filepath.Separator)
@@ -130,7 +130,7 @@ func (a *App) startLocalHistory() {
 	if done {
 		return
 	}
-	days := a.St.Settings.LocalHistoryDays()
+	days := a.Shared.Settings.LocalHistoryDays()
 	time.AfterFunc(PruneDelay, func() {
 		if n, err := s.Prune(days); n > 0 || err != nil {
 			log.Printf("本地历史：清理了 %d 条（留 %d 天）%v", n, days, cmp.Or[any](err, ""))
@@ -237,7 +237,7 @@ func (a *App) ShowLocalHistory(abs string) {
 	if s := a.LocalHist(); s != nil {
 		a.LocalRows = s.Load(abs).Entries
 	}
-	a.St.RightBar = true
+	a.Lay.RightBar = true
 	a.MarkDirty()
 }
 

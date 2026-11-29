@@ -88,7 +88,7 @@ func TestTreeCompactGuides(t *testing.T) {
 			t.Errorf("%s 正下方 view.go 那行没有参考线：%v / 旁边 %v", chev, px(x, y), px(x+4, y))
 		}
 	}
-	a.St.Settings.TreeNoGuides = true
+	a.Shared.Settings.TreeNoGuides = true
 	a.SettingsChanged()
 	tt.Frame()
 	tt.Frame()

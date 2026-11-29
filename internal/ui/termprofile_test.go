@@ -29,8 +29,8 @@ func TestTermProfileUI(t *testing.T) {
 	mustClick(t, st, "终端")
 	mustText(t, st, "其他配置")
 	mustClick(t, st, "添加配置")
-	if len(a.St.Settings.TermProfiles) != 1 {
-		t.Fatalf("添加配置后 %d 行", len(a.St.Settings.TermProfiles))
+	if len(a.Shared.Settings.TermProfiles) != 1 {
+		t.Fatalf("添加配置后 %d 行", len(a.Shared.Settings.TermProfiles))
 	}
 	mustText(t, st, "名字和命令都填了才用")
 	for _, f := range [][2]string{{"配置的名字", "sh-i"}, {"命令", "sh"}, {"参数", "-i"}, {"环境变量", "PROF_X=hi"}} {
@@ -39,7 +39,7 @@ func TestTermProfileUI(t *testing.T) {
 		st.Frame()
 	}
 	want := workspace.TermProfile{Name: "sh-i", Shell: "sh", Args: []string{"-i"}, Env: []string{"PROF_X=hi"}}
-	got := a.St.Settings.TermProfiles[0]
+	got := a.Shared.Settings.TermProfiles[0]
 	if got.Name != want.Name || got.Shell != want.Shell || !slices.Equal(got.Args, want.Args) || !slices.Equal(got.Env, want.Env) {
 		t.Fatalf("填好的配置 %+v", got)
 	}

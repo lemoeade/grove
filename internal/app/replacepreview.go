@@ -97,7 +97,7 @@ func (a *App) fillPreview(d *docs.Doc) {
 		ms = append(ms, s.Res.Matches[i])
 	}
 	edits, _ := s.matcher.Plan(old, ms, s.Replace)
-	d.SetReplacePreview(old, search.Apply(old, edits), s.ver, s.Replace, a.St.FullDiff)
+	d.SetReplacePreview(old, search.Apply(old, edits), s.ver, s.Replace, a.Lay.FullDiff)
 }
 
 // textNow 是仓库 root 里 rel 现在的文字（替换按它换）：开着、编辑器里是最新的用缓冲区，否则读盘按认出的编码解码。

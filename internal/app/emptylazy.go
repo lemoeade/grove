@@ -53,7 +53,7 @@ func (a *App) lazyEmpty(r *Repo) {
 		return
 	}
 	root, nested, hide, gen, ctx, up := r.Root, r.nested, r.exclude.Matcher(), t.Gen.Count(), r.ctx, a.Update
-	showIgnored := a.St.Settings.ShowIgnored
+	showIgnored := a.Shared.Settings.ShowIgnored
 	// 不用 core.Go：没找到空目录时不回主线程（core.Go 总要回一次，多画一帧）
 	core.Spawn(func() {
 		var cands []string

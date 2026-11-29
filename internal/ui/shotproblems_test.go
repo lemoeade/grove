@@ -45,7 +45,7 @@ func TestScreenshotProblems(t *testing.T) {
 	a, tt, wait := newUI(t, testutil.Workspace(t, shop.Root, web.Root), termState(t, false))
 	tt.SetScale(2)
 	tt.SetTitleBar(shotBar)
-	s := &a.St.Settings
+	s := &a.Shared.Settings
 	s.Linters = map[string]string{
 		"Go": fake("go", "# shop/src/cart\nvet: src/cart/cart.go:8:2: declared and not used: total\nsrc/cart/cart.go:13:2: result of fmt.Sprintf call not used\n") + " vet ./{dir}",
 		"TypeScript": fake("tsc", "src/api.ts(3,3): error TS2322: Type 'string' is not assignable to type 'number'.\n"+

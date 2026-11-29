@@ -43,7 +43,7 @@ func (a *App) LSPAddCustom(c langserver.Custom, on bool) error {
 // LSPEditCustom 把名为 name 的自定义服务器改成 c（可以改名；开关不变）。改了的服务器的进程停掉，下次按新的样子起。
 // c 不对、name 不是自定义服务器时返回错误，什么都不改。
 func (a *App) LSPEditCustom(name string, c langserver.Custom) error {
-	old, ok := a.St.Settings.LangServers[name]
+	old, ok := a.Shared.Settings.LangServers[name]
 	if !ok || !workspace.IsCustomServer(name, old) {
 		return &langserver.CustomError{Err: ErrLSPNoCustom, Value: name}
 	}
@@ -64,7 +64,7 @@ func (a *App) LSPEditCustom(name string, c langserver.Custom) error {
 
 // LSPRemoveCustom 去掉名为 name 的自定义服务器（它的进程停掉、问题清掉）。name 不是自定义服务器时返回错误。
 func (a *App) LSPRemoveCustom(name string) error {
-	s := &a.St.Settings
+	s := &a.Shared.Settings
 	if !workspace.IsCustomServer(name, s.LangServers[name]) {
 		return &langserver.CustomError{Err: ErrLSPNoCustom, Value: name}
 	}
@@ -90,7 +90,7 @@ func (a *App) lspCheckCustom(c langserver.Custom, old string) (string, workspace
 	if len(e.Cmd) > workspace.MaxLangServerCmd || strings.ContainsAny(e.Cmd, "\x00\r\n") {
 		return "", e, &langserver.CustomError{Err: ErrLSPCommandLong}
 	}
-	set := a.St.Settings.LangServers
+	set := a.Shared.Settings.LangServers
 	for k, v := range set {
 		if k != old && strings.EqualFold(k, name) && workspace.IsCustomServer(k, v) {
 			return "", e, &langserver.CustomError{Err: langserver.ErrCustomNameDup, Value: name}
@@ -104,7 +104,7 @@ func (a *App) lspCheckCustom(c langserver.Custom, old string) (string, workspace
 
 // lspPutCustom 把 old（为空是新加的）换成 name → e，换一张新表、过一遍 Clamp，让所有窗口跟着。
 func (a *App) lspPutCustom(old, name string, e workspace.LangServer) error {
-	s := &a.St.Settings
+	s := &a.Shared.Settings
 	m := maps.Clone(s.LangServers)
 	if m == nil {
 		m = map[string]workspace.LangServer{}

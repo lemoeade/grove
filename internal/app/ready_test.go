@@ -88,7 +88,7 @@ func TestAllOpenTiming(t *testing.T) {
 
 	a, wait := newTestApp(t, ws)
 	defer a.Close()
-	a.St.Settings.Shell = "/bin/sh"
+	a.Shared.Settings.Shell = "/bin/sh"
 	a.Start()
 	a.AllOpen("二")
 	wait("全开那行", func() bool { return len(lines()) > 0 })

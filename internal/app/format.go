@@ -63,7 +63,7 @@ const FormatLSP = "lsp"
 
 // FormatterOf 是语言 lang 现在的格式化命令（设置里改过的，没改是内置默认；{file} 还没换）；"" 为没有或关掉了。
 func (a *App) FormatterOf(lang string) string {
-	cmd := strings.TrimSpace(a.St.Settings.Formatters[lang])
+	cmd := strings.TrimSpace(a.Shared.Settings.Formatters[lang])
 	if cmd == "" {
 		cmd = DefaultFormatters[lang]
 	}
@@ -76,7 +76,7 @@ func (a *App) FormatterOf(lang string) string {
 // ExtraFormatterLangs 是设置里另加了一行的语言（不在 FormatterLangs 里），按名字排。
 func (a *App) ExtraFormatterLangs() []string {
 	var out []string
-	for l := range a.St.Settings.Formatters {
+	for l := range a.Shared.Settings.Formatters {
 		if !slices.Contains(FormatterLangs, l) {
 			out = append(out, l)
 		}
@@ -93,7 +93,7 @@ func CanFormat(d *docs.Doc) bool {
 // formatCommand 是给 d 跑的命令（{file} 已换好）；没有时 cmd 为空、why 是为什么。
 func (a *App) formatCommand(d *docs.Doc) (cmd, why string) {
 	name := formatLang(d)
-	switch strings.TrimSpace(a.St.Settings.Formatters[name]) {
+	switch strings.TrimSpace(a.Shared.Settings.Formatters[name]) {
 	case FormatLSP: // 不当命令跑（formatDoc 先分走了，这里兜底）
 		return "", i18n.Tf("%s 设成了用语言服务器格式化", name)
 	case FormatOff:
@@ -127,7 +127,7 @@ const (
 
 // formatDoc 在后台格式化 d，回到主线程时文字没再改就套上，然后 then(结果, 给人看的话)（主线程上调）。
 func (a *App) formatDoc(d *docs.Doc, then func(res formatOutcome, msg string)) {
-	if name := formatLang(d); strings.TrimSpace(a.St.Settings.Formatters[name]) == FormatLSP {
+	if name := formatLang(d); strings.TrimSpace(a.Shared.Settings.Formatters[name]) == FormatLSP {
 		a.lspFormat(d, name, then)
 		return
 	}
@@ -178,7 +178,7 @@ type formatRun struct{ out, msg, detail string }
 
 // shell 是跑格式化命令的 shell：设置里的 Shell，没设是 $SHELL。
 func (a *App) shell() string {
-	if s := a.St.Settings.Shell; s != "" {
+	if s := a.Shared.Settings.Shell; s != "" {
 		return s
 	}
 	if s := os.Getenv("SHELL"); s != "" {
@@ -302,7 +302,7 @@ func (a *App) saveFormatted(d *docs.Doc, done func(error)) {
 			done(err)
 		}
 	}
-	if !a.St.Settings.FormatOnSave || !CanFormat(d) {
+	if !a.Shared.Settings.FormatOnSave || !CanFormat(d) {
 		finish("")
 		return
 	}

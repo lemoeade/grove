@@ -36,7 +36,7 @@ func TestScreenshotSettingsPages(t *testing.T) {
 	for p := range keysPage {
 		shot("settings-page-"+strconv.Itoa(p)+".png", p)
 	}
-	a.St.Settings.Backdrop = "vibrancy"
+	a.Shared.Settings.Backdrop = "vibrancy"
 	shot("settings-page-0-vibrancy.png", 0)
 }
 

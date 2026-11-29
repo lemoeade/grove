@@ -125,7 +125,7 @@ func (a *App) OpenClone() {
 }
 
 func (a *App) cloneParent() string {
-	if p := a.St.CloneDir; p != "" && isDir(p) {
+	if p := a.Shared.CloneDir; p != "" && isDir(p) {
 		return p
 	}
 	for _, r := range a.Repos {
@@ -283,7 +283,7 @@ func (a *App) cloneDone(cl *Clone, out string, err error) {
 		a.Fail(i18n.T("克隆失败"), err)
 	default:
 		a.Log(nil, cmd, logText(out, nil), false)
-		a.St.CloneDir = cl.Parent
+		a.Shared.CloneDir = cl.Parent
 		if a.WsPath == "" { // 空工作区没有可以加进去的工作区：把克隆下来的当工作区打开
 			a.MarkDirty()
 			a.OpenWorkspace(cl.Dest)

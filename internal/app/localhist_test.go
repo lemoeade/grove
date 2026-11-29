@@ -79,7 +79,7 @@ func TestLocalHistorySave(t *testing.T) {
 	check("全部保存", []string{"disk", "save", "disk", "save"}, []string{"原来的\n", "二\n", "外面改的\n", "三\n"})
 
 	tick(time.Minute)
-	a.St.Settings.AutoSave = "delay"
+	a.Shared.Settings.AutoSave = "delay"
 	d.Buf.Set("四\n")
 	a.AutoSaveTick()
 	a.autoVer[d] = autoSave{d.Buf.Version(), time.Now().Add(-AutoSaveDelay)}
@@ -88,10 +88,10 @@ func TestLocalHistorySave(t *testing.T) {
 		t.Fatal("自动保存没存")
 	}
 	check("自动保存", []string{"disk", "save", "disk", "save", "save"}, []string{"原来的\n", "二\n", "外面改的\n", "三\n", "四\n"})
-	a.St.Settings.AutoSave = ""
+	a.Shared.Settings.AutoSave = ""
 
 	// 格式化后保存：记的是格式化过的
-	s := &a.St.Settings
+	s := &a.Shared.Settings
 	s.FormatOnSave, s.Formatters = true, map[string]string{"Go": "tr a-z A-Z"}
 	g := a.OpenFile(r, "a.go", true)
 	wait("读 a.go", func() bool { return !g.Loading })
@@ -174,7 +174,7 @@ func TestLocalHistoryRows(t *testing.T) {
 	u := filepath.Join(r0.Root, "u.txt")
 	s.Record(u, []byte("未跟踪\n"), history.WhyDisk)
 	a.ShowLocalHistory(u)
-	if a.LocalHistPath != u || len(a.LocalRows) != 1 || !a.St.RightBar {
+	if a.LocalHistPath != u || len(a.LocalRows) != 1 || !a.Lay.RightBar {
 		t.Errorf("未跟踪的：%q %d", a.LocalHistPath, len(a.LocalRows))
 	}
 	out := filepath.Join(t.TempDir(), "out.txt")
@@ -366,7 +366,7 @@ func TestLocalHistoryExclude(t *testing.T) {
 		t.Errorf("太大的记了 %d 条", n)
 	}
 
-	a.St.Settings.NoLocalHistory = true
+	a.Shared.Settings.NoLocalHistory = true
 	d := a.OpenFile(r, "a.txt", true)
 	wait("读文件", func() bool { return !d.Loading })
 	d.Buf.Set("b\n")

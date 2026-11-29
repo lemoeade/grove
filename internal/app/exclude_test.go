@@ -42,7 +42,7 @@ func TestFilesExclude(t *testing.T) {
 	ws := filepath.Join(t.TempDir(), "ex.code-workspace")
 	excludeWs(t, ws, r0.Root, map[string]any{"**/node_modules": true, "build": true, "src": false, "**/*.go": map[string]string{"when": "$(basename).ts"}})
 	a, wait := newTestApp(t, ws)
-	a.St.Settings.Exclude, a.excludeOn = "**/tmp, ", "**/tmp, "
+	a.Shared.Settings.Exclude, a.excludeOn = "**/tmp, ", "**/tmp, "
 	r := a.Repos[0]
 	want := []string{".gitignore", ".vscode/settings.json", "logs/y.log", "src/a.go", "web/build/k.go"}
 	found := func(q search.Query) []string {
@@ -85,7 +85,7 @@ func TestFilesExclude(t *testing.T) {
 	old := a.Proc.ExcludeDelay
 	a.Proc.ExcludeDelay = 0
 	t.Cleanup(func() { a.Proc.ExcludeDelay = old })
-	a.St.Settings.Exclude = ""
+	a.Shared.Settings.Exclude = ""
 	a.SettingsChanged()
 	wait("设置改了重读", func() bool { return hasFile(r, "src/tmp/t.go") })
 

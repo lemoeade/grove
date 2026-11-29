@@ -253,7 +253,7 @@ func TestDiffTabsFollowStatus(t *testing.T) {
 
 	// Diff 上下文的命令只在当前标签是 Diff 时生效
 	a.Exec("diff.full")
-	if a.St.FullDiff {
+	if a.Lay.FullDiff {
 		t.Fatal("没有 Diff 标签时 ⌥⌘F 不该生效")
 	}
 	a.ShowDiffFor(r, "README.md")
@@ -277,11 +277,11 @@ func TestDiffTabsFollowStatus(t *testing.T) {
 		t.Errorf("diff +%d −%d", add, del)
 	}
 	a.Exec("diff.full")
-	if !a.St.FullDiff || !d.DiffSt.ExpandUnchanged {
+	if !a.Lay.FullDiff || !d.DiffSt.ExpandUnchanged {
 		t.Fatal("⌥⌘F 没切到全文")
 	}
 	a.Exec("diff.unified")
-	if !a.St.Unified {
+	if !a.Lay.Unified {
 		t.Fatal("⌥⌘L 没切到统一")
 	}
 
@@ -358,7 +358,7 @@ func TestTreeAndFilter(t *testing.T) {
 	if a.Filter != "" || !ok || row.Repo != o || row.Path != "docs/guide.md" {
 		t.Fatalf("Reveal 后选中 %+v", row)
 	}
-	if a.St.SidebarMode != workspace.ModeFiles || !a.St.Sidebar {
+	if a.Lay.SidebarMode != workspace.ModeFiles || !a.Lay.Sidebar {
 		t.Error("Reveal 应打开文件侧栏")
 	}
 
@@ -390,7 +390,7 @@ func TestHistoryRows(t *testing.T) {
 	a.RefreshRepo(r, WhyManual)
 	a.Exec("view.right")
 	a.Exec("view.right")
-	if !a.St.RightBar {
+	if !a.Lay.RightBar {
 		t.Fatal("⌥⌘B 两次后右栏应开着")
 	}
 	a.EnsureHistory(r)
@@ -403,7 +403,7 @@ func TestHistoryRows(t *testing.T) {
 	// 第一行"未提交的改动"把侧栏切到 Git
 	r.Hist.Sel = 0
 	a.OnHistSelected(r)
-	if a.St.SidebarMode != workspace.ModeGit {
+	if a.Lay.SidebarMode != workspace.ModeGit {
 		t.Fatal("没切到 Git 栏")
 	}
 	// 选中提交只是选中（方向键走过不展开）；点标题（ToggleCommit）展开它，点它的文件开预览 Diff 标签
@@ -438,28 +438,28 @@ func TestHistoryRows(t *testing.T) {
 func TestAreasAndState(t *testing.T) {
 	_, ws := testutil.TempRepo(t)
 	a, _ := newTestApp(t, ws)
-	if !a.St.Sidebar || !a.St.BottomBar || !a.St.RightBar {
-		t.Fatalf("第一次打开应三个区域都开着：%+v", a.St)
+	if !a.Lay.Sidebar || !a.Lay.BottomBar || !a.Lay.RightBar {
+		t.Fatalf("第一次打开应三个区域都开着：%+v", a.Lay)
 	}
 	a.Exec("view.sidebar")
 	a.Exec("view.bottom")
-	if a.St.Sidebar || a.St.BottomBar {
+	if a.Lay.Sidebar || a.Lay.BottomBar {
 		t.Fatal("⌘B / ⌘J 没切换")
 	}
 	a.Exec("view.git")
-	if !a.St.Sidebar || a.St.SidebarMode != workspace.ModeGit {
-		t.Fatalf("⇧⌘G 后侧栏 %v %q", a.St.Sidebar, a.St.SidebarMode)
+	if !a.Lay.Sidebar || a.Lay.SidebarMode != workspace.ModeGit {
+		t.Fatalf("⇧⌘G 后侧栏 %v %q", a.Lay.Sidebar, a.Lay.SidebarMode)
 	}
 	a.Exec("view.git") // 再按一次关上
-	if a.St.Sidebar {
+	if a.Lay.Sidebar {
 		t.Fatal("再按 ⇧⌘G 应关侧栏")
 	}
 	a.Exec("view.files")
-	if !a.St.Sidebar || a.St.SidebarMode != workspace.ModeFiles {
+	if !a.Lay.Sidebar || a.Lay.SidebarMode != workspace.ModeFiles {
 		t.Fatal("⇧⌘E 没打开文件侧栏")
 	}
 	got, err := loadState(a.StateDir)
-	if err != nil || got.Sidebar != a.St.Sidebar || got.BottomBar != a.St.BottomBar || got.SidebarMode != workspace.ModeFiles {
+	if err != nil || got.Sidebar != a.Lay.Sidebar || got.BottomBar != a.Lay.BottomBar || got.SidebarMode != workspace.ModeFiles {
 		t.Fatalf("state.json 没跟上：%+v %v", got, err)
 	}
 }
@@ -477,12 +477,12 @@ func TestStateMigration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !a.St.Sidebar || a.St.SidebarMode != workspace.ModeGit || a.St.RightBar || a.St.BottomBar || !a.St.Unified || !a.St.FullDiff || a.St.SidebarW != 230 {
-		t.Fatalf("迁移后 %+v", a.St)
+	if !a.Lay.Sidebar || a.Lay.SidebarMode != workspace.ModeGit || a.Lay.RightBar || a.Lay.BottomBar || !a.Lay.Unified || !a.Lay.FullDiff || a.Lay.SidebarW != 230 {
+		t.Fatalf("迁移后 %+v", a.Lay)
 	}
 	// 旧文件里没有语言服务器的设置：全关、空闲时间是默认，也不会起任何语言服务器
-	if len(a.St.Settings.LangServers) != 0 || a.St.Settings.LSPIdle != 0 || len(a.LSPServers()) == 0 || a.LSPOn(langserver.Gopls) {
-		t.Fatalf("旧文件的语言服务器设置 %+v %d", a.St.Settings.LangServers, a.St.Settings.LSPIdle)
+	if len(a.Shared.Settings.LangServers) != 0 || a.Shared.Settings.LSPIdle != 0 || len(a.LSPServers()) == 0 || a.LSPOn(langserver.Gopls) {
+		t.Fatalf("旧文件的语言服务器设置 %+v %d", a.Shared.Settings.LangServers, a.Shared.Settings.LSPIdle)
 	}
 	a.Flush()
 	data, _ := os.ReadFile(filepath.Join(dir, workspace.StateFile))
@@ -497,7 +497,7 @@ func TestStateMigration(t *testing.T) {
 
 // showGroups 打开设置里的"在 Git 栏显示工作树 / 贮藏"（默认都关）：测工作树、贮藏的行和监听的测试在 setup 里调。
 func showGroups(a *App) {
-	a.St.Settings.ShowWorktrees, a.St.Settings.ShowStashes = true, true
+	a.Shared.Settings.ShowWorktrees, a.Shared.Settings.ShowStashes = true, true
 	a.syncShownGroups()
 }
 

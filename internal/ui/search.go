@@ -73,7 +73,7 @@ func searchView(a *app.App, c *wui.Context) {
 			})
 		}
 		switch {
-		case !s.Done && !s.Running && s.Query.Text == "" && len(a.St.SearchHistory) > 0:
+		case !s.Done && !s.Running && s.Query.Text == "" && len(a.Shared.SearchHistory) > 0:
 			recentSearches(a, c)
 		case !s.Done && !s.Running:
 			message(c, iconSearch, i18n.T("在所有仓库里搜文字"), i18n.T("敲字就搜，回车立刻搜"), t.TextMuted)
@@ -223,7 +223,7 @@ func queryField(a *app.App, c *wui.Context) {
 		s.List.Focus(c)
 		a.OpenSearchMatch(s.Rows[1].Match, false)
 	})
-	if len(a.St.SearchHistory) > 0 {
+	if len(a.Shared.SearchHistory) > 0 {
 		s.Field.OnShortcut(c, 0, wui.KeyUp, func() { a.StepSearch(1) })
 	}
 	shiftEnter(a, f, s.Query.Text, func(text string, caret int) {
@@ -464,7 +464,7 @@ func recentSearches(a *app.App, c *wui.Context) {
 		}
 	})
 	wui.Scroll(c.Key("recent")).Grow(1).MinHeight(0).Padding(0, 4, 4, 4).Children(func() {
-		for i, e := range a.St.SearchHistory {
+		for i, e := range a.Shared.SearchHistory {
 			q, tail := strings.ReplaceAll(e.Text, "\n", "⏎"), searchTail(e)
 			label := q
 			if tail != "" {

@@ -42,10 +42,10 @@ func (a *App) AddRepoDir(dir string) error {
 		at = a.wsSlot(root) // 移除过的工作区仓库放回它那组里（两组各排各的，CanMoveRepo）
 	}
 	a.Repos = slices.Insert(a.Repos, at, r)
-	if i := slices.Index(a.St.Hidden, root); i >= 0 {
-		a.St.Hidden = slices.Delete(a.St.Hidden, i, i+1)
-	} else if !slices.Contains(a.WsRoots, root) && !slices.Contains(a.St.Added, root) {
-		a.St.Added = append(a.St.Added, root)
+	if i := slices.Index(a.Hidden, root); i >= 0 {
+		a.Hidden = slices.Delete(a.Hidden, i, i+1)
+	} else if !slices.Contains(a.WsRoots, root) && !slices.Contains(a.Added, root) {
+		a.Added = append(a.Added, root)
 	}
 	a.MarkDirty()
 	a.RefreshRepo(r, WhyOpen)
@@ -95,10 +95,10 @@ func (a *App) removeRepo(r *Repo) {
 	a.lspDropRoot(r.Root)
 	a.FileChosen.Clear()
 	a.GitChosen.Clear()
-	if j := slices.Index(a.St.Added, r.Root); j >= 0 {
-		a.St.Added = slices.Delete(a.St.Added, j, j+1)
-	} else if !slices.Contains(a.St.Hidden, r.Root) {
-		a.St.Hidden = append(a.St.Hidden, r.Root)
+	if j := slices.Index(a.Added, r.Root); j >= 0 {
+		a.Added = slices.Delete(a.Added, j, j+1)
+	} else if !slices.Contains(a.Hidden, r.Root) {
+		a.Hidden = append(a.Hidden, r.Root)
 	}
 	a.MarkDirty()
 	switch {
@@ -115,10 +115,10 @@ func (a *App) removeRepo(r *Repo) {
 
 // ShowAllRepos 把移除过的工作区仓库放回来，按工作区文件里的顺序排在前面。
 func (a *App) ShowAllRepos() {
-	if len(a.St.Hidden) == 0 {
+	if len(a.Hidden) == 0 {
 		return
 	}
-	a.St.Hidden = nil
+	a.Hidden = nil
 	a.MarkDirty()
 	cur := a.Current()
 	ordered := make([]*Repo, 0, len(a.WsRoots)+len(a.Repos))
@@ -209,11 +209,11 @@ func (a *App) MoveRepo(r *Repo, to int) {
 	case !a.InWsFile(r):
 		var added []string
 		for _, x := range a.Repos {
-			if slices.Contains(a.St.Added, x.Root) {
+			if slices.Contains(a.Added, x.Root) {
 				added = append(added, x.Root)
 			}
 		}
-		a.St.Added = added
+		a.Added = added
 		a.MarkDirty()
 	case err == nil && info.IsDir():
 		// 打开的是文件夹：下面找到的仓库没有文件可写，只改内存

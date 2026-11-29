@@ -66,7 +66,7 @@ type Repo struct {
 	Linked     bool                // 自己是链接的工作树（git worktree add 出来的）
 	MainRoot   string              // 链接的工作树：主工作树的目录（主仓库是 bare 时为空）
 	WtOpen     bool                // Git 栏里"工作树"块展开着（记在会话的 wtOpen）
-	set        *workspace.Settings // 所在窗口的设置（App.newRepo 给的 &a.St.Settings）：ShowWts / ShowStashes 读它；nil 当默认
+	set        *workspace.Settings // 所在窗口的设置（App.newRepo 给的 &a.Shared.Settings）：ShowWts / ShowStashes 读它；nil 当默认
 	wtAuto     bool                // 有工作树在等你、在跑或可合并：组收着也接着算状态、盯着目录（SyncWtAuto 每帧对）
 	WtInfo     map[string]*WtInfo  // 工作树路径 → 懒算的改动数、领先 / 落后；nil 为还没算（块展开时算，重读状态时重算）
 	WtLoading  bool                // 正在算 WtInfo
@@ -129,7 +129,7 @@ func NewRepo(root string) *Repo {
 // newRepo 是这个窗口里一个还没读状态的仓库：NewRepo，再接上窗口的设置（ShowWts / ShowStashes 读它）。
 func (a *App) newRepo(root string) *Repo {
 	r := NewRepo(root)
-	r.set = &a.St.Settings
+	r.set = &a.Shared.Settings
 	return r
 }
 
@@ -171,15 +171,19 @@ const (
 // Window 是跟着窗口（和进程）走、换工作区不变的状态：mygo 窗口、主线程回调、渲染器、系统接口（测试换掉）、输出栏、
 // 还没看完的提示。后台 goroutine、计时器、终端回调也别读 a.Update / a.Win，在主线程上先取出来（up := a.Update）再带进去。
 type Window struct {
-	Win          *mygo.Window
-	Update       func(fn func()) // 在主线程上跑 fn 并重绘；窗口建好后是 Win.Update，测试里由测试驱动
-	HasMenu      bool            // 有菜单栏（测试里没有）
-	Windows      *Windows        // 开着的所有窗口（windows.go）；测试里多半没有，只有这一个
-	Slot         int             // 窗口的槽位（1 起，见 StateKey）；没有注册表时是 0
-	LastBar      ui.TitleBar     // 上一帧的 c.TitleBar()（界面记日志用，按窗口记）
-	Rend         *render.Renderer
-	RenderOpen   func() (render.Backend, error)
-	StateDir     string                                         // state.json 在这里；空则不保存
+	Win        *mygo.Window
+	Update     func(fn func()) // 在主线程上跑 fn 并重绘；窗口建好后是 Win.Update，测试里由测试驱动
+	HasMenu    bool            // 有菜单栏（测试里没有）
+	Windows    *Windows        // 开着的所有窗口（windows.go）；测试里多半没有，只有这一个
+	Slot       int             // 窗口的槽位（1 起，见 StateKey）；没有注册表时是 0
+	LastBar    ui.TitleBar     // 上一帧的 c.TitleBar()（界面记日志用，按窗口记）
+	Rend       *render.Renderer
+	RenderOpen func() (render.Backend, error)
+	StateDir   string // state.json 在这里；空则不保存
+	// Shared 是 state.json 里跟着进程走的那份（设置、最近的表、提交信息和搜索历史……）：有注册表时各窗口指着同一份
+	Shared *workspace.Shared
+	// Lay 是这个窗口的布局（三栏开关和大小、侧栏的页、diff 和右栏历史的看法）：换工作区时换成那个工作区记的
+	Lay          workspace.Panels
 	saveQueued   bool                                           // MarkDirty 排了一次 Flush 还没跑
 	OutList      ui.ListState                                   // 底栏的输出，跟着最新一条
 	Trash        func(path string) error                        // 移到废纸篓；默认 mygo.Shell.TrashItem，测试里换掉
@@ -227,7 +231,9 @@ type Workspace struct {
 	WsRoots  []string // 工作区文件里的仓库
 	Repos    []*Repo
 	Selected int
-	St       workspace.State // 随 state.json 保存的布局和设置
+	// Added、Hidden 是这个工作区用"添加仓库"加进来的仓库根、从列表移除的工作区仓库（存在它的会话里）
+	Added, Hidden []string
+	saved         *workspace.Session // 打开时 state.json 里这个工作区的会话（restoreTabs 照它重开标签）；没有为 nil
 
 	// 主区的标签：有键盘的那组的（别的组的在组里，见 groups.go）
 	Docs   []*docs.Doc
@@ -432,10 +438,10 @@ func newWindow() *Window {
 	return w
 }
 
-// Blank 是没有工作区、没有窗口的 App，字段都是零值（St.Shared 是空的一份；只要设置、命令表、主题的测试用）。
+// Blank 是没有工作区、没有窗口的 App，字段都是零值（Shared 是空的一份；只要设置、命令表、主题的测试用）。
 func Blank() *App {
 	a := &App{Window: newWindow(), Workspace: newWorkspace()}
-	a.St.Shared = &workspace.Shared{}
+	a.Shared = &workspace.Shared{}
 	return a
 }
 
@@ -461,7 +467,12 @@ func keepScope(a *App) core.Scope { return core.Scope{Up: a.Update} }
 // wsPath 为空是空工作区：没有仓库，也没有会话。
 func newApp(wsPath string, roots []string, st workspace.State, w *Window) *App {
 	a := &App{Window: w, Workspace: newWorkspace()}
-	a.WsPath, a.WsRoots, a.St = wsPath, roots, st
+	a.WsPath, a.WsRoots = wsPath, roots
+	a.Shared, a.Lay = st.Shared, st.Panels
+	if w.Windows == nil && w.ownStore == nil {
+		w.ownStore = workspace.NewStore("", st) // 没有注册表（测试）：别的工作区的会话从这份接着存
+	}
+	a.Added, a.Hidden = slices.Clone(st.Added), slices.Clone(st.Hidden) // 老版本顶层的（那时不分工作区）
 	a.DocSel, a.FileSel, a.FileHover, a.GitSel, a.gitPrev, a.GitHover, a.HistAllSel, a.LocalSel, a.ProbSel = -1, -1, -1, -1, -1, -1, -1, -1, -1
 	a.Search.Sel, a.Search.Hover, a.Search.EditorLines = -1, -1, 2
 	a.Editors()
@@ -471,23 +482,25 @@ func newApp(wsPath string, roots []string, st workspace.State, w *Window) *App {
 		return a
 	}
 	a.loadWsSettings()
-	if s := a.St.Sessions[a.sessionKey()]; s != nil && (s.Added != nil || s.Hidden != nil) {
-		a.St.Added, a.St.Hidden = slices.Clone(s.Added), slices.Clone(s.Hidden)
+	a.saved = st.Sessions[a.sessionKey()]
+	if s := a.saved; s != nil && (s.Added != nil || s.Hidden != nil) {
+		a.Added, a.Hidden = slices.Clone(s.Added), slices.Clone(s.Hidden)
 	}
-	if s := a.St.Sessions[a.sessionKey()]; s != nil && s.Panels != nil {
-		a.St.SetPanels(s.Panels) // 这个工作区自己的布局；没记过的沿用 st 顶层的（最近一次的）
+	if s := a.saved; s != nil && s.Panels != nil {
+		a.Lay = *s.Panels // 这个工作区自己的布局；没记过的沿用 st 顶层的（最近一次的）
+		a.Lay.Clamp()
 	}
 	for _, root := range roots {
-		if !slices.Contains(a.St.Hidden, root) {
+		if !slices.Contains(a.Hidden, root) {
 			a.Repos = append(a.Repos, a.newRepo(root))
 		}
 	}
-	for _, root := range a.St.Added {
+	for _, root := range a.Added {
 		if a.RepoFor(root) == nil {
 			a.Repos = append(a.Repos, a.newRepo(root))
 		}
 	}
-	if s := a.St.Sessions[a.sessionKey()]; s != nil {
+	if s := a.saved; s != nil {
 		a.restoreTree(s)
 	} else if r := a.Current(); r != nil {
 		r.Expanded = true
@@ -558,7 +571,7 @@ func (a *App) MarkDirty() {
 // Flush 马上把布局、设置、几张最近的表和这个工作区现在的会话（标签、展开状态、仓库增删）写进 state.json，
 // 排着的 MarkDirty 就不用再存了。
 // 几个窗口共用一个 Store：别的工作区的会话留着，开着的窗口记进 windows；最近的工作区 / 文件、提交信息历史、设置
-// 在 St.Shared 里，各窗口指着同一份，谁存都是最新的。布局（三栏开关和大小、diff 视图……）
+// 在 Shared 里，各窗口指着同一份，谁存都是最新的。布局（三栏开关和大小、diff 视图……）
 // 也记进会话（按工作区），顶层的照写，是最近存的那个窗口的。
 func (a *App) Flush() {
 	a.saveQueued = false
@@ -566,10 +579,7 @@ func (a *App) Flush() {
 		return
 	}
 	_, err := a.store().Save(func(st *workspace.State) {
-		n := a.St.Clone()
-		if a.Zen { // 禅模式不持久：记的是进之前的三个面板
-			n.Sidebar, n.RightBar, n.BottomBar = a.zenWas[0], a.zenWas[1], a.zenWas[2]
-		}
+		n := a.state()
 		n.Sessions, n.Windows = st.Sessions, st.Windows
 		if a.WsPath != "" {
 			if n.Sessions == nil {
@@ -588,13 +598,38 @@ func (a *App) Flush() {
 	}
 }
 
-// store 是存 state.json 的 Store：几个窗口共用注册表的；没有注册表（测试）时是自己的，第一次存时从 a.St 建。
+// state 是这个窗口现在要存的那份 state.json（不含会话和窗口表）：Shared 的拷贝、布局（禅模式记进之前的三个面板）、
+// 老版本顶层的仓库增删。
+func (a *App) state() workspace.State {
+	st := workspace.State{Shared: a.Shared, Panels: a.keptPanels(), Added: a.Added, Hidden: a.Hidden}
+	if st.Shared == nil {
+		st.Shared = &workspace.Shared{}
+	}
+	return st.Clone()
+}
+
+// keptPanels 是要记下的布局：禅模式不持久，记的是进之前的三个面板。
+func (a *App) keptPanels() workspace.Panels {
+	p := a.Lay
+	if a.Zen {
+		p.Sidebar, p.RightBar, p.BottomBar = a.zenWas[0], a.zenWas[1], a.zenWas[2]
+	}
+	return p
+}
+
+// store 是存 state.json 的 Store：几个窗口共用注册表的；没有注册表（测试）时是自己的，newApp 用读到的那份建，
+// 换了目录时带着已有的会话重建。
 func (a *App) store() *workspace.Store {
 	if a.Windows != nil {
 		return a.Windows.store
 	}
 	if a.ownStore == nil || a.ownStore.Dir() != a.StateDir {
-		a.ownStore = workspace.NewStore(a.StateDir, a.St)
+		seed := a.state()
+		if a.ownStore != nil {
+			prev := a.ownStore.State()
+			seed.Sessions, seed.Windows = prev.Sessions, prev.Windows
+		}
+		a.ownStore = workspace.NewStore(a.StateDir, seed)
 	}
 	return a.ownStore
 }
@@ -635,7 +670,7 @@ func (a *App) UseRepo(r *Repo) {
 	if !r.Loading && (!r.Loaded || r.watcher == nil && time.Since(r.LoadedAt) > StaleAfter) {
 		a.RefreshRepo(r, WhyOpen)
 	}
-	if a.St.RightBar {
+	if a.Lay.RightBar {
 		a.EnsureHistory(r)
 	}
 }
