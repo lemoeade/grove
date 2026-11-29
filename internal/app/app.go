@@ -46,9 +46,7 @@ type Repo struct {
 	LoadedAt time.Time
 	Plain    bool // 不在 Git 仓库里的普通文件夹：没有 git 状态、历史和提交，文件树直接列目录。读状态时判断，不保存
 
-	GitFold      int             // Git 栏里这个仓库段的折叠：FoldAuto / FoldOpen / FoldClosed
-	GroupToggled map[string]bool // Git 栏里这个仓库段点过、和默认（贮藏收着，别的展开）反过来的分组（GroupKey）
-	CommitOpen   bool            // 用户点开了段底的"提交…"
+	Panel RepoPanel // Git 栏里这个仓库段的（changes.go）：折叠、分组、展开的块、提交框
 
 	Hist     History
 	Files    files.Tree
@@ -61,9 +59,7 @@ type Repo struct {
 	Worktrees  []Worktree          // 这个仓库的别的工作树（不含自己）：主的在最前，别的按提交时间倒序
 	Linked     bool                // 自己是链接的工作树（git worktree add 出来的）
 	MainRoot   string              // 链接的工作树：主工作树的目录（主仓库是 bare 时为空）
-	WtOpen     bool                // Git 栏里"工作树"块展开着（记在会话的 wtOpen）
 	set        *workspace.Settings // 所在窗口的设置（App.newRepo 给的 &a.Shared.Settings）：ShowWts / ShowStashes 读它；nil 当默认
-	wtAuto     bool                // 有工作树在等你、在跑或可合并：组收着也接着算状态、盯着目录（SyncWtAuto 每帧对）
 	WtInfo     map[string]*WtInfo  // 工作树路径 → 懒算的改动数、领先 / 落后；nil 为还没算（块展开时算，重读状态时重算）
 	WtLoading  bool                // 正在算 WtInfo
 	WtErr      error               // 上一次读工作树列表失败的原因
@@ -77,20 +73,12 @@ type Repo struct {
 	emptyAt    [2]int              // lazyEmpty 上次看的时候 Files 的 Gen、Version
 
 	// Git 栏里展开看文件的贮藏（stash.go，不保存）：一个仓库可以同时展开好几条
-	StashOpen  map[string]bool         // 展开着的（Stash.Hash）
 	StashFiles map[string][]git.Change // 读过的贮藏改了的文件（按 Stash.Hash；贮藏的内容不会变，收起了也留着，贮藏没了才删）；展开着却还没有的是在读
 
-	DirOpen map[string]bool // Git 栏里展开着的未跟踪目录（Change.Path，untracked.go），不保存：换了工作区仓库是新的，自然清掉
-
-	CommitMsg string
-	Busy      string    // 正在跑的 git 写命令的名字，如 "推送"；空为没有（排着的在 Queue）
-	Queue     []*Op     // 排着队、还没跑的 git 写命令（queue.go）
-	running   *Op       // 正在跑的那条
-	Extra     git.Extra // 状态以外的几样：进行到一半的合并、HEAD、没推送的提交
-	Amend     bool      // 提交框里勾着"修改上一次提交"
-	amendKeep string    // 勾上之前框里写着的（取消勾选时放回去）
-	amendMsg  string    // 勾上时填进去的上一次提交的信息
-	msgPos    int       // 提交框里 ↑ 翻到提交信息历史的第几条（从 1 起），0 为没在翻
+	Busy    string    // 正在跑的 git 写命令的名字，如 "推送"；空为没有（排着的在 Queue）
+	Queue   []*Op     // 排着队、还没跑的 git 写命令（queue.go）
+	running *Op       // 正在跑的那条
+	Extra   git.Extra // 状态以外的几样：进行到一半的合并、HEAD、没推送的提交
 
 	rebase *docs.RebasePlan // 跑着 / 停着的交互式变基（rebase.go）：向导关了也跟着它，变基结束时删临时文件
 
@@ -587,7 +575,7 @@ func (a *App) JumpRepo(i int) {
 	r := a.Ws.Repos[i]
 	a.SelectRepo(i)
 	if !r.GitOpen() {
-		r.GitFold = FoldOpen
+		r.Panel.unfold()
 	}
 	if row := a.GitRowOf(r); row >= 0 {
 		a.ListDo(ListChanges, ScrollStart, row)

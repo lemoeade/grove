@@ -32,14 +32,6 @@ func (a *App) ListSel(l ListID, r *Repo) *int {
 // HistQueryInput 是右栏历史搜索框里的字（变了调 HistQueryChanged）。
 func (a *App) HistQueryInput() *string { return a.Ws.Hist.queryRef() }
 
-// CommitMsgInput 是仓库 r 的提交信息框里的字。
-func (a *App) CommitMsgInput(r *Repo) *string { return &r.CommitMsg }
-
-// PaletteInputs 是命令面板上绑着的值：开着（Esc、点外面时控件关掉它）和输入框里的字。
-func (a *App) PaletteInputs() (open *bool, text *string) {
-	return a.Ws.Palette.inputs()
-}
-
 // Panel 是一块能拖着改大小的面板（侧栏、底栏、右边的终端、右栏）。
 type Panel int
 

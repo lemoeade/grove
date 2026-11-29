@@ -49,12 +49,12 @@ func TestPlainFolder(t *testing.T) {
 	}
 	a.ToggleGitRepo(r)
 	a.SetAllGitOpen(false)
-	if r.GitFold != FoldAuto || r.GitOpen() || gr.GitOpen() || a.AllGitOpen() {
-		t.Errorf("fold=%d open=%v 仓库 open=%v all=%v", r.GitFold, r.GitOpen(), gr.GitOpen(), a.AllGitOpen())
+	if r.Panel.Fold != FoldAuto || r.GitOpen() || gr.GitOpen() || a.AllGitOpen() {
+		t.Errorf("fold=%d open=%v 仓库 open=%v all=%v", r.Panel.Fold, r.GitOpen(), gr.GitOpen(), a.AllGitOpen())
 	}
 	a.SetAllGitOpen(true)
-	if r.GitFold != FoldAuto || !a.AllGitOpen() {
-		t.Errorf("全部展开后 fold=%d all=%v", r.GitFold, a.AllGitOpen())
+	if r.Panel.Fold != FoldAuto || !a.AllGitOpen() {
+		t.Errorf("全部展开后 fold=%d all=%v", r.Panel.Fold, a.AllGitOpen())
 	}
 
 	// 历史：不读；"所有仓库"只排仓库的提交

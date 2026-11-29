@@ -217,7 +217,7 @@ func TestConflictKey(t *testing.T) {
 // 冲突都用了我的：git add 之后和 HEAD 一样、没有已暂存的，提交框照样能提交这次合并（两个父提交）。
 func TestCommitMergeAllOurs(t *testing.T) {
 	a, r, d, wait := conflictApp(t, "1\n2\n3\n", "1\n我的\n3\n", "1\n他们的\n3\n")
-	r.CommitMsg = "合并 feature"
+	r.Panel.CommitMsg = "合并 feature"
 	if r.CanCommit() || r.MergeReady() {
 		t.Fatal("还有冲突时不该能提交")
 	}
@@ -238,7 +238,7 @@ func TestCommitMergeAllOurs(t *testing.T) {
 	if got := testutil.GitOut(t, r.Root, "log", "-1", "--format=%s"); got != "合并 feature" {
 		t.Errorf("提交信息 %q", got)
 	}
-	r.CommitMsg = "再来"
+	r.Panel.CommitMsg = "再来"
 	if r.CanCommit() {
 		t.Error("合并提交完了、没有暂存的不该还能提交")
 	}

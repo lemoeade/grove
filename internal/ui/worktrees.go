@@ -52,7 +52,7 @@ func worktreesMenu(a *app.App, m menu, r *app.Repo) {
 	}
 	m.Separator()
 	label := i18n.T("展开工作树")
-	if r.WtOpen {
+	if r.Panel.WtOpen {
 		label = i18n.T("收起工作树")
 	}
 	if m.Item(label).Chosen() {

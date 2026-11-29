@@ -108,12 +108,12 @@ func (a *App) SortedWorktrees(r *Repo) []Worktree {
 // WtShown 是 Git 栏里仓库段的工作树组展开着（列出各工作树的行）：只有用户点开的（WtOpen，记在会话里），
 // 或 GoToWorktree 跳过去的。在等你、在跑、可合并也不自动展开，收着的组头右边有状态符号（WtGroupTop）。
 // 设置里没开"在 Git 栏显示工作树"时总是假（WtOpen 留着，再打开时恢复）。
-func (r *Repo) WtShown() bool { return r.WtOpen && r.ShowWts() }
+func (r *Repo) WtShown() bool { return r.Panel.WtOpen && r.ShowWts() }
 
 // WtTracked 是各工作树的状态在算、目录在盯（loadWtInfo、syncWtWatch）：组展开着，或者收着但有工作树在等你、
 // 在跑、可合并（wtAuto）。和 WtShown 分开：组收着时"需要你"条和组头的状态符号也要跟得上（可合并要有 WtInfo 才认得出）。
 // 设置里没开"在 Git 栏显示工作树"时总是假：不算、不盯。
-func (r *Repo) WtTracked() bool { return r.ShowWts() && (r.WtOpen || r.wtAuto) }
+func (r *Repo) WtTracked() bool { return r.ShowWts() && (r.Panel.WtOpen || r.Panel.wtAuto) }
 
 // SyncWtAuto 每帧画 Git 栏前对一次各仓库的 wtAuto：有工作树在等你、在跑或可合并就接着算状态（组不展开）；
 // 刚开始算时懒算各工作树的状态、盯着它们的目录（和点开一样），不用再算了就停掉监听。
@@ -121,9 +121,9 @@ func (a *App) SyncWtAuto() {
 	for _, r := range a.Ws.Repos {
 		was := r.WtTracked()
 		if len(r.Worktrees) == 0 || !r.ShowWts() {
-			r.wtAuto = false
+			r.Panel.wtAuto = false
 		} else {
-			_, r.wtAuto = a.WtGroupTop(r)
+			_, r.Panel.wtAuto = a.WtGroupTop(r)
 		}
 		switch now := r.WtTracked(); {
 		case !was && now:
@@ -297,7 +297,7 @@ func (a *App) GoToWorktree(r *Repo, w Worktree) {
 		return
 	}
 	if !r.GitOpen() {
-		r.GitFold = FoldOpen
+		r.Panel.Fold = FoldOpen
 	}
 	if !r.WtShown() {
 		a.ToggleWorktrees(r)
@@ -347,7 +347,7 @@ func (a *App) syncShownGroups() {
 		for _, r := range a.Ws.Repos {
 			switch {
 			case !s.ShowWorktrees:
-				r.wtAuto, r.WtInfo, r.WtLoading = false, nil, false
+				r.Panel.wtAuto, r.WtInfo, r.WtLoading = false, nil, false
 				r.wtGen.Cancel() // 在算的那轮算完也不放进来
 			case r.WtTracked() && len(r.Worktrees) > 0:
 				a.loadWtInfo(r)
@@ -358,4 +358,15 @@ func (a *App) syncShownGroups() {
 	if wt || st {
 		a.syncChangeSel()
 	}
+}
+
+// ToggleWorktrees 展开 / 收起 Git 栏里仓库段的"工作树"块（记进会话的 wtOpen）；展开时重算各条的状态、开始盯着各工作树的目录。
+// 收起时有工作树在等你、在跑、可合并（wtAuto）的话照旧接着算、接着盯（WtTracked）。
+func (a *App) ToggleWorktrees(r *Repo) {
+	r.Panel.WtOpen = !r.Panel.WtOpen
+	if r.Panel.WtOpen && len(r.Worktrees) > 0 {
+		a.loadWtInfo(r) // 收着时没盯着，上次算的可能过时了
+	}
+	a.syncWtWatch(r)
+	a.MarkDirty()
 }

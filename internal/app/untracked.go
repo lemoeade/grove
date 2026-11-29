@@ -102,16 +102,16 @@ func appendDirFiles(rows []ChangeRow, r *Repo, dir string) []ChangeRow {
 }
 
 // ToggleUntrackedDir 展开 / 收起 Git 栏里仓库 r 的未跟踪目录 dir（点目录行、回车、右键），选中停在它那一行。
-func (a *App) ToggleUntrackedDir(r *Repo, dir string) { a.setDirOpen(r, dir, !r.DirOpen[dir]) }
+func (a *App) ToggleUntrackedDir(r *Repo, dir string) { a.setDirOpen(r, dir, !r.Panel.DirOpen[dir]) }
 
 func (a *App) setDirOpen(r *Repo, dir string, open bool) {
 	if open {
-		if r.DirOpen == nil {
-			r.DirOpen = map[string]bool{}
+		if r.Panel.DirOpen == nil {
+			r.Panel.DirOpen = map[string]bool{}
 		}
-		r.DirOpen[dir] = true
+		r.Panel.DirOpen[dir] = true
 	} else {
-		delete(r.DirOpen, dir)
+		delete(r.Panel.DirOpen, dir)
 	}
 	a.stopOnDir(r, dir)
 }

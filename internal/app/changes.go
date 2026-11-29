@@ -1,12 +1,15 @@
 package app
 
 import (
+	"maps"
 	"slices"
+	"strings"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
+	"github.com/lemoeade/grove/internal/workspace"
 )
 
 // GitPanel 是 Git 栏（Workspace 那一份）的状态：选中的行和多选、停在工作树 / 贮藏 / 未跟踪目录上的选中、
@@ -28,6 +31,77 @@ type GitPanel struct {
 	after       gitAfter // 暂存 / 取消暂存 / 丢弃了选中的行之后，那行没了时选中落到哪（gitchosen.go）
 	wtShowOn    bool     // 上次套上的"在 Git 栏显示工作树"（syncShownGroups 比它认出开关变了）
 	stashShowOn bool     // 上次套上的"在 Git 栏显示贮藏"
+}
+
+// RepoPanel 是 Git 栏里一个仓库段的状态：折叠、点过的分组、展开着的工作树块 / 贮藏 / 未跟踪目录、提交框。
+type RepoPanel struct {
+	Fold       int             // Git 栏里这个仓库段的折叠：FoldAuto / FoldOpen / FoldClosed
+	Toggled    map[string]bool // Git 栏里这个仓库段点过、和默认（贮藏收着，别的展开）反过来的分组（GroupKey）
+	CommitOpen bool            // 用户点开了段底的"提交…"
+	WtOpen     bool            // Git 栏里"工作树"块展开着（记在会话的 wtOpen）
+	wtAuto     bool            // 有工作树在等你、在跑或可合并：组收着也接着算状态、盯着目录（SyncWtAuto 每帧对）
+	StashOpen  map[string]bool // 展开看文件的贮藏（Stash.Hash，stash.go，不保存）
+	DirOpen    map[string]bool // Git 栏里展开着的未跟踪目录（Change.Path，untracked.go），不保存：换了工作区仓库是新的，自然清掉
+	CommitMsg  string
+	Amend      bool   // 提交框里勾着"修改上一次提交"
+	amendKeep  string // 勾上之前框里写着的（取消勾选时放回去）
+	amendMsg   string // 勾上时填进去的上一次提交的信息
+	msgPos     int    // 提交框里 ↑ 翻到提交信息历史的第几条（从 1 起），0 为没在翻
+}
+
+// unfold 展开仓库段（跳到它的时候）。
+func (p *RepoPanel) unfold() { p.Fold = FoldOpen }
+
+// amending 是提交框里勾着“修改上一次提交”。
+func (p *RepoPanel) amending() bool { return p.Amend }
+
+// hasMessage 是提交框里写了字（不算空白）。
+func (p *RepoPanel) hasMessage() bool { return strings.TrimSpace(p.CommitMsg) != "" }
+
+// groupKeys 是 state.json 里认得的分组键；别的（手改坏的、以后版本加的）读的时候不要。
+// 旧的 "untracked"（未跟踪以前单独一组）也不认：读到就扔，不用升格式版本。
+var groupKeys = []string{GroupConflict, GroupStaged, GroupUnstaged, GroupStash}
+
+// foldNames 是 Git 栏仓库段的折叠在 state.json 里的写法。
+var foldNames = map[int]string{FoldOpen: "open", FoldClosed: "closed"}
+
+// save 把这个仓库段的折叠、点过的分组、工作树块记进会话 s（root 是仓库根）。
+func (p *RepoPanel) save(s *workspace.Session, root string) {
+	if fold := foldNames[p.Fold]; fold != "" {
+		if s.Git == nil {
+			s.Git = map[string]string{}
+		}
+		s.Git[root] = fold
+	}
+	if groups := slices.Sorted(maps.Keys(p.Toggled)); len(groups) > 0 {
+		if s.Groups == nil {
+			s.Groups = map[string][]string{}
+		}
+		s.Groups[root] = groups
+	}
+	if p.WtOpen {
+		s.WtOpen = append(s.WtOpen, root)
+	}
+}
+
+// restore 照会话 s 放回这个仓库段的折叠、分组、工作树块。
+func (p *RepoPanel) restore(s *workspace.Session, root string) {
+	switch s.Git[root] {
+	case "open":
+		p.Fold = FoldOpen
+	case "closed":
+		p.Fold = FoldClosed
+	}
+	p.Toggled = nil
+	for _, g := range s.Groups[root] {
+		if slices.Contains(groupKeys, g) {
+			if p.Toggled == nil {
+				p.Toggled = map[string]bool{}
+			}
+			p.Toggled[g] = true
+		}
+	}
+	p.WtOpen = slices.Contains(s.WtOpen, root)
 }
 
 func (g *GitPanel) init(showWt, showStash bool) {
@@ -108,19 +182,19 @@ func groupKind(k git.Kind) git.Kind {
 }
 
 // GroupOpen 是仓库段里的这一组展开着：默认贮藏收着（很少要看，一条条列出来占地方）、别的展开，点过分组标题就反过来。
-func (r *Repo) GroupOpen(key string) bool { return groupOpenByDefault(key) != r.GroupToggled[key] }
+func (r *Repo) GroupOpen(key string) bool { return groupOpenByDefault(key) != r.Panel.Toggled[key] }
 
 func groupOpenByDefault(key string) bool { return key != GroupStash }
 
 // ToggleGitGroup 收起 / 展开仓库段里的一组（点分组标题），记进 state.json。
 func (a *App) ToggleGitGroup(r *Repo, key string) {
-	if r.GroupToggled == nil {
-		r.GroupToggled = map[string]bool{}
+	if r.Panel.Toggled == nil {
+		r.Panel.Toggled = map[string]bool{}
 	}
-	if r.GroupToggled[key] {
-		delete(r.GroupToggled, key)
+	if r.Panel.Toggled[key] {
+		delete(r.Panel.Toggled, key)
 	} else {
-		r.GroupToggled[key] = true
+		r.Panel.Toggled[key] = true
 	}
 	a.syncChangeSel() // 选中的那项收进去了就不选
 	a.MarkDirty()
@@ -177,7 +251,7 @@ func (r *Repo) GitOpen() bool {
 	if r.Plain {
 		return false // 普通文件夹只有段头
 	}
-	switch r.GitFold {
+	switch r.Panel.Fold {
 	case FoldOpen:
 		return true
 	case FoldClosed:
@@ -192,9 +266,9 @@ func (a *App) ToggleGitRepo(r *Repo) {
 		return
 	}
 	if r.GitOpen() {
-		r.GitFold = FoldClosed
+		r.Panel.Fold = FoldClosed
 	} else {
-		r.GitFold = FoldOpen
+		r.Panel.Fold = FoldOpen
 	}
 	a.MarkDirty()
 }
@@ -205,9 +279,9 @@ func (a *App) SetAllGitOpen(open bool) {
 		if r.Plain {
 			continue
 		}
-		r.GitFold = FoldClosed
+		r.Panel.Fold = FoldClosed
 		if open {
-			r.GitFold = FoldOpen
+			r.Panel.Fold = FoldOpen
 		}
 	}
 	a.MarkDirty()
@@ -220,15 +294,15 @@ func (a *App) AllGitOpen() bool {
 
 // CommitShown 是提交框展开着：有已暂存的改动、写了信息、合并的冲突都解决了，或用户点开了"提交…"。
 func (r *Repo) CommitShown() bool {
-	return r.CommitOpen || r.CommitMsg != "" || r.Status.Staged > 0 || r.Amend || r.MergeReady()
+	return r.Panel.CommitOpen || r.Panel.CommitMsg != "" || r.Status.Staged > 0 || r.Panel.Amend || r.MergeReady()
 }
 
 // OpenCommit 点开仓库段里的"提交…"，下一帧焦点给提交信息框。
 func (a *App) OpenCommit(r *Repo) {
-	r.CommitOpen = true
+	r.Panel.CommitOpen = true
 	a.RequestFocusOn(FocusReq{To: FocusCommit, Repo: r})
 	if !r.GitOpen() {
-		r.GitFold = FoldOpen
+		r.Panel.Fold = FoldOpen
 	}
 	a.UseRepo(r)
 }
@@ -238,7 +312,7 @@ func (a *App) GitRows() []ChangeRow {
 	n := 0
 	for _, r := range a.Ws.Repos {
 		n += 1 + len(r.Status.Changes) + 8 + len(r.Extra.Stashes)
-		for h := range r.StashOpen {
+		for h := range r.Panel.StashOpen {
 			n += len(r.StashFiles[h])
 		}
 		if r.WtShown() {
@@ -311,7 +385,7 @@ func appendStashes(rows []ChangeRow, r *Repo) []ChangeRow {
 	}
 	for _, s := range r.Extra.Stashes {
 		rows = append(rows, ChangeRow{Kind: RowStash, Repo: r, Stash: s})
-		if !r.StashOpen[s.Hash] {
+		if !r.Panel.StashOpen[s.Hash] {
 			continue
 		}
 		fs, read := r.StashFiles[s.Hash]
@@ -351,7 +425,7 @@ func appendChanges(rows []ChangeRow, r *Repo) []ChangeRow {
 		}
 		if open {
 			rows = append(rows, ChangeRow{Kind: RowChange, Repo: r, Change: ch})
-			if ch.Dir && r.DirOpen[ch.Path] {
+			if ch.Dir && r.Panel.DirOpen[ch.Path] {
 				rows = appendDirFiles(rows, r, ch.Path)
 			}
 		}
@@ -556,7 +630,7 @@ func (a *App) GitRowOf(r *Repo) int {
 func (a *App) ClearOutput() { a.W.Output = nil }
 
 // SetCommitMsg 换掉仓库 r 的提交信息（提交框里按提交键时界面拿到的整段字）。
-func (a *App) SetCommitMsg(r *Repo, msg string) { r.CommitMsg = msg }
+func (a *App) SetCommitMsg(r *Repo, msg string) { r.Panel.CommitMsg = msg }
 
 // CloseCommitBox 收起仓库 r 的提交框（空着时按 Esc）。
-func (a *App) CloseCommitBox(r *Repo) { r.CommitOpen = false }
+func (a *App) CloseCommitBox(r *Repo) { r.Panel.CommitOpen = false }

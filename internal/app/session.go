@@ -61,21 +61,7 @@ func (a *App) session() *workspace.Session {
 			}
 			s.Dirs[r.Root] = dirs
 		}
-		if fold := foldNames[r.GitFold]; fold != "" {
-			if s.Git == nil {
-				s.Git = map[string]string{}
-			}
-			s.Git[r.Root] = fold
-		}
-		if groups := slices.Sorted(maps.Keys(r.GroupToggled)); len(groups) > 0 {
-			if s.Groups == nil {
-				s.Groups = map[string][]string{}
-			}
-			s.Groups[r.Root] = groups
-		}
-		if r.WtOpen {
-			s.WtOpen = append(s.WtOpen, r.Root)
-		}
+		r.Panel.save(s, r.Root)
 		if ts := a.sessionTerms(r); ts != nil {
 			if s.Terms == nil {
 				s.Terms = map[string]*workspace.Terms{}
@@ -172,13 +158,6 @@ func inGit(dir string) bool {
 	}
 }
 
-// groupKeys 是 state.json 里认得的分组键；别的（手改坏的、以后版本加的）读的时候不要。
-// 旧的 "untracked"（未跟踪以前单独一组）也不认：读到就扔，不用升格式版本。
-var groupKeys = []string{GroupConflict, GroupStaged, GroupUnstaged, GroupStash}
-
-// foldNames 是 Git 栏仓库段的折叠在 state.json 里的写法。
-var foldNames = map[int]string{FoldOpen: "open", FoldClosed: "closed"}
-
 // restoreTree 放回当前仓库和文件树的展开状态（New 里，仓库列表建好之后）。
 func (a *App) restoreTree(s *workspace.Session) {
 	if i := slices.IndexFunc(a.Ws.Repos, func(r *Repo) bool { return r.Root == s.Repo }); i >= 0 {
@@ -189,22 +168,7 @@ func (a *App) restoreTree(s *workspace.Session) {
 		for _, d := range s.Dirs[r.Root] {
 			r.Files.SetOpen(d, true)
 		}
-		switch s.Git[r.Root] {
-		case "open":
-			r.GitFold = FoldOpen
-		case "closed":
-			r.GitFold = FoldClosed
-		}
-		r.GroupToggled = nil
-		for _, g := range s.Groups[r.Root] {
-			if slices.Contains(groupKeys, g) {
-				if r.GroupToggled == nil {
-					r.GroupToggled = map[string]bool{}
-				}
-				r.GroupToggled[g] = true
-			}
-		}
-		r.WtOpen = slices.Contains(s.WtOpen, r.Root)
+		r.Panel.restore(s, r.Root)
 		r.Term.restore(s.Terms[r.Root])
 	}
 }

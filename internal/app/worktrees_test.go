@@ -158,8 +158,8 @@ func TestRepoWorktrees(t *testing.T) {
 	a.Flush()
 	b, wait2 := newTestAppIn(t, ws, stateDir)
 	showGroups(b)
-	if !b.Ws.Repos[0].WtOpen || b.Ws.Repos[1].WtOpen || b.Ws.Repos[2].WtOpen {
-		t.Errorf("重开后 wtOpen：%v %v %v", b.Ws.Repos[0].WtOpen, b.Ws.Repos[1].WtOpen, b.Ws.Repos[2].WtOpen)
+	if !b.Ws.Repos[0].Panel.WtOpen || b.Ws.Repos[1].Panel.WtOpen || b.Ws.Repos[2].Panel.WtOpen {
+		t.Errorf("重开后 wtOpen：%v %v %v", b.Ws.Repos[0].Panel.WtOpen, b.Ws.Repos[1].Panel.WtOpen, b.Ws.Repos[2].Panel.WtOpen)
 	}
 	b.RefreshAll(WhyOpen)
 	wait2("重开后懒算", func() bool { return idle(b.Ws.Repos[0])() && b.Ws.Repos[0].WtInfo != nil })

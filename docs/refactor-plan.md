@@ -436,7 +436,10 @@ multi-select `Chosen`, clicks and drags, hidden-files state, file undo, copied f
 tips; the hover / focus / drag reports moved from `frame.go` to `tree.go`; `treecommands.go`). ui tests read it through
 `uitest.TreeSel` / `TreeChosen` / …, which took 87 field references out of the tests. gitpanel, workspace part (`Workspace.Git GitPanel`: selection and
 multi-select, the selection parked on a worktree / stash / untracked directory, the expanded worktree, where the selection
-lands after an action, the last applied show toggles; `gitcommands.go` holds the commit box and change-list keys).
+lands after an action, the last applied show toggles; `gitcommands.go` holds the commit box and change-list keys). Its per-repo part is `Repo.Panel RepoPanel` (fold, toggled groups,
+open worktree block / stashes / untracked dirs, the commit box); saving it into the session and restoring it are its
+methods, and `commit.go` joins the module. The interactive rebase plan (`Repo.rebase`) stays on `Repo`: it outlives the
+wizard and is an operation, not panel state.
 
 **Phase 3 progress**: frames run in three phases (`BeginFrame` / `EndFrame` / `AfterFrame`). Every modal is one item on the
 window's dialog stack (`Window.dialogs`; `ShowDialog` / `Dismiss` / `Top[T]`), which replaces the per-dialog "open"

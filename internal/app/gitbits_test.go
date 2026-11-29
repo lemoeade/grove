@@ -59,8 +59,8 @@ func TestStashExpand(t *testing.T) {
 	pickGit(a, i)
 	a.Ws.Git.hover = -1
 	a.OnChangeSelected(false)
-	if len(r.StashOpen) != 0 || a.Ws.Git.Sel != i {
-		t.Fatalf("键盘走到贮藏上不该展开: open %v sel %d", r.StashOpen, a.Ws.Git.Sel)
+	if len(r.Panel.StashOpen) != 0 || a.Ws.Git.Sel != i {
+		t.Fatalf("键盘走到贮藏上不该展开: open %v sel %d", r.Panel.StashOpen, a.Ws.Git.Sel)
 	}
 	a.syncChangeSel()
 	if a.Ws.Git.Sel != i {
@@ -68,8 +68,8 @@ func TestStashExpand(t *testing.T) {
 	}
 	// 回车展开：先是"读取中…"
 	a.OnChangeSelected(true)
-	if !r.StashOpen[two.Hash] || !r.StashLoading(two.Hash) {
-		t.Fatalf("回车应展开: %v", r.StashOpen)
+	if !r.Panel.StashOpen[two.Hash] || !r.StashLoading(two.Hash) {
+		t.Fatalf("回车应展开: %v", r.Panel.StashOpen)
 	}
 	if rows := a.GitRows(); rows[i+1].Kind != RowNote || rows[i+1].Title != "读取中…" {
 		t.Errorf("读的时候: %+v", rows[i+1])
@@ -111,8 +111,8 @@ func TestStashExpand(t *testing.T) {
 	if rows := a.GitRows(); rows[j+1].Kind != RowNote || rows[j+1].Title != "这条贮藏是空的" {
 		t.Errorf("空的贮藏: %+v", rows[j+1])
 	}
-	if !r.StashOpen[two.Hash] || gitRow(a, func(cr ChangeRow) bool { return cr.Kind == RowStashFile && cr.Change.Path == "new.txt" }) < 0 {
-		t.Errorf("展开另一条不该收起先开的: %v", r.StashOpen)
+	if !r.Panel.StashOpen[two.Hash] || gitRow(a, func(cr ChangeRow) bool { return cr.Kind == RowStashFile && cr.Change.Path == "new.txt" }) < 0 {
+		t.Errorf("展开另一条不该收起先开的: %v", r.Panel.StashOpen)
 	}
 	// 键在一个仓库段里不重：几条说明（没有未提交的变更、这条贮藏是空的；两条同时在读时两句"读取中…"）
 	uniq := func(what string) {
@@ -143,12 +143,12 @@ func TestStashExpand(t *testing.T) {
 	repo.Git("stash", "drop", "-q", "stash@{0}")
 	a.RefreshRepo(r, WhyManual)
 	wait("重读", func() bool { return idle(r)() && len(r.Extra.Stashes) == 1 })
-	if r.StashOpen[empty.Hash] || r.StashFiles[empty.Hash] != nil || !r.StashOpen[two.Hash] {
-		t.Errorf("丢掉的应收起、别的还开着: %v", r.StashOpen)
+	if r.Panel.StashOpen[empty.Hash] || r.StashFiles[empty.Hash] != nil || !r.Panel.StashOpen[two.Hash] {
+		t.Errorf("丢掉的应收起、别的还开着: %v", r.Panel.StashOpen)
 	}
 	// 剩下那条再点一次收起
 	a.ToggleStash(r, two)
-	if len(r.StashOpen) != 0 || gitRow(a, func(cr ChangeRow) bool { return cr.Kind == RowStashFile }) >= 0 {
+	if len(r.Panel.StashOpen) != 0 || gitRow(a, func(cr ChangeRow) bool { return cr.Kind == RowStashFile }) >= 0 {
 		t.Error("再点应收起")
 	}
 }

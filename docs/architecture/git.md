@@ -39,7 +39,7 @@ Code: `app/changes.go` (`GitRows` and the row model), `ui/gitbar.go` (drawing).
 The stash and worktree group headers show their name and count just like the Staged / Changes groups (`foldHeader`'s
 `iconOnly` is false for all of them). A repository whose working tree is clean has no note row; its header shows a green check.
 
-Section folding is `GitFold`:
+Section folding is `Repo.Panel.Fold`:
 
 - `FoldAuto`: expanded when there are changes, collapsed to one line when clean. Repositories with worktrees (while
   worktrees are shown) or with a merge / rebase stopped halfway are also expanded, so the worktree block and the banner are visible.
@@ -113,7 +113,7 @@ and multi-selection `Git.Chosen` are all recorded by key, so after a refresh mov
 
 #### Commit box
 
-There is one per repository (`CommitOpen` / `CommitMsg`), below the section header (and worktree group header) and above
+There is one per repository (`Repo.Panel.CommitOpen` / `CommitMsg`), below the section header (and worktree group header) and above
 the change groups. Committing, amending the last commit and the commit message history live in `app/commit.go`.
 
 - When it is expanded (`CommitShown`): there are staged changes, a message has been written, an amend is in progress,
@@ -320,7 +320,7 @@ A page (`LogPage`) is 200 commits; scrolling down loads the next page.
 - The file list in commit details is `diffTreeFiles`: first `--name-status`, then `--numstat` for added / removed line counts.
 - Comparing two commits is in `app/compare.go` (`docs.Key.Parent` records which one is on the left).
 - Stashes (`app/stash.go`) can be expanded to show their files (untracked files of a `-u` stash are in `^3`). Several can
-  be open per repo: `Repo.StashOpen` is a set of stash hashes and `Repo.StashFiles` caches the files read per hash (a
+  be open per repo: `Repo.Panel.StashOpen` is a set of stash hashes and `Repo.StashFiles` caches the files read per hash (a
   stash's content never changes, so collapsing keeps it; `syncStashOpen` drops both for stashes that are gone). Open
   without cached files means still loading (`StashLoading`); the "Loading…" note's row key includes the stash hash so two
   loading stashes don't collide.
@@ -438,7 +438,7 @@ ready to merge → has changes → idle → no agent → merged (lower values ne
 
 - The group is collapsed by default: whether rows are listed (`Repo.WtShown`) depends only on the user opening it
   (`WtOpen`, saved in the session; `GoToWorktree` opens it too). Even with worktrees waiting for you / running / ready to merge, it doesn't auto-expand.
-- Whether state is computed and folders are watched is separate: `Repo.WtTracked` = `WtOpen` or `wtAuto` (some worktree
+- Whether state is computed and folders are watched is separate: `Repo.WtTracked` = `Panel.WtOpen` or `Panel.wtAuto` (some worktree
   is waiting for you / running / ready to merge, checked every frame by `SyncWtAuto`), so even when collapsed, the
   "Needs you" bar and the group header's symbol stay current.
 - Only one worktree is expanded at a time (`App.WtExp`, not saved). Selecting a worktree row expands it; clicking the

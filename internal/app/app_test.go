@@ -110,7 +110,7 @@ func TestOpsOnTempRepo(t *testing.T) {
 		t.Fatalf("没写信息的提交：%v %q", a.Alerting() != nil, a.AlertShown().Msg)
 	}
 	a.Dismiss(a.Alerting())
-	r.CommitMsg = "测试提交"
+	r.Panel.CommitMsg = "测试提交"
 
 	a.Exec("git.stageAll")
 	if r.Busy != "暂存全部" {
@@ -128,8 +128,8 @@ func TestOpsOnTempRepo(t *testing.T) {
 
 	a.Commit(r)
 	wait("提交", func() bool { return idle(r)() && r.Status.Count == 0 })
-	if r.CommitMsg != "" {
-		t.Errorf("提交后信息框没清空：%q", r.CommitMsg)
+	if r.Panel.CommitMsg != "" {
+		t.Errorf("提交后信息框没清空：%q", r.Panel.CommitMsg)
 	}
 	if got := testutil.GitOut(t, root, "log", "-1", "--format=%s"); got != "测试提交" {
 		t.Errorf("最新提交 %q", got)

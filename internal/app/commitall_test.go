@@ -21,7 +21,7 @@ func TestCommitAll(t *testing.T) {
 	if !r.CommitsAll() || r.Status.Untracked == 0 {
 		t.Fatalf("该提交全部：%+v", r.Status)
 	}
-	r.CommitMsg = "全部"
+	r.Panel.CommitMsg = "全部"
 	if why := CommitWhy(r); why != "" {
 		t.Fatalf("不该拦：%q", why)
 	}
@@ -30,8 +30,8 @@ func TestCommitAll(t *testing.T) {
 	if a.Alerting() != nil {
 		t.Fatalf("提交全部报错：%q", a.AlertShown().Msg)
 	}
-	if r.CommitMsg != "" {
-		t.Errorf("提交后框里还有 %q", r.CommitMsg)
+	if r.Panel.CommitMsg != "" {
+		t.Errorf("提交后框里还有 %q", r.Panel.CommitMsg)
 	}
 	if got := testutil.GitOut(t, root, "log", "-1", "--format=%s"); got != "全部" {
 		t.Errorf("最新提交 %q", got)
@@ -50,7 +50,7 @@ func TestCommitAllStageFails(t *testing.T) {
 	if err := os.WriteFile(lock, nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	r.CommitMsg = "不该提交"
+	r.Panel.CommitMsg = "不该提交"
 	a.Commit(r)
 	wait("暂存失败", func() bool { return r.Busy == "" && len(r.Queue) == 0 && a.Alerting() != nil })
 	os.Remove(lock)
@@ -58,8 +58,8 @@ func TestCommitAllStageFails(t *testing.T) {
 	if got := testutil.GitOut(t, root, "rev-parse", "HEAD"); got != head {
 		t.Errorf("暂存失败还提交了：%s", got)
 	}
-	if r.CommitMsg != "不该提交" {
-		t.Errorf("信息丢了：%q", r.CommitMsg)
+	if r.Panel.CommitMsg != "不该提交" {
+		t.Errorf("信息丢了：%q", r.Panel.CommitMsg)
 	}
 }
 
@@ -71,7 +71,7 @@ func TestCommitAllBlocked(t *testing.T) {
 	a.RefreshRepo(r, WhyManual)
 	wait("读状态", idle(r))
 	head := testutil.GitOut(t, root, "rev-parse", "HEAD")
-	r.CommitMsg = "等等"
+	r.Panel.CommitMsg = "等等"
 	r.Loading = true
 	a.Commit(r)
 	r.Loading = false
@@ -96,15 +96,15 @@ func TestCommitAllBlocked(t *testing.T) {
 func TestCommitAllRefused(t *testing.T) {
 	r := &Repo{}
 	r.Status.Count, r.Status.Unstaged = 2, 2
-	r.CommitMsg = "信息"
+	r.Panel.CommitMsg = "信息"
 	if !r.CommitsAll() {
 		t.Fatal("只有未暂存的改动该提交全部")
 	}
-	r.Amend = true
+	r.Panel.Amend = true
 	if r.CommitsAll() {
 		t.Error("修改上一次提交不暂存全部")
 	}
-	r.Amend = false
+	r.Panel.Amend = false
 	r.Status.Conflicts = 1
 	if r.CommitsAll() {
 		t.Error("有冲突不暂存全部")
@@ -138,12 +138,12 @@ func TestCommitPush(t *testing.T) {
 	if why := CommitPushWhy(r); why != i18n.T("还没写提交信息") {
 		t.Errorf("没写信息的原因：%q", why)
 	}
-	r.CommitMsg = "推上去"
-	r.Amend = true
+	r.Panel.CommitMsg = "推上去"
+	r.Panel.Amend = true
 	if why := CommitPushWhy(r); why != i18n.T("修改后的提交要强推") {
 		t.Errorf("修改提交的原因：%q", why)
 	}
-	r.Amend = false
+	r.Panel.Amend = false
 	behind := r.Status.Behind
 	r.Status.Behind = 2
 	if why := CommitPushWhy(r); !strings.Contains(why, "2") {

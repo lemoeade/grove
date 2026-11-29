@@ -114,15 +114,15 @@ func (a *App) ApplyStashFiles(r *Repo, files []git.Change) {
 // 下面一行一个；一个仓库可以同时展开好几条。Git 栏的选中停到这条贮藏上（点它的时候列表也在选它，别抢回去）。
 func (a *App) ToggleStash(r *Repo, s git.Stash) {
 	a.Ws.Git.wt, a.Ws.Git.stash, a.Ws.Git.stashDoc = "", s.Hash, a.CurrentDoc()
-	if r.StashOpen[s.Hash] {
-		delete(r.StashOpen, s.Hash)
+	if r.Panel.StashOpen[s.Hash] {
+		delete(r.Panel.StashOpen, s.Hash)
 		a.syncChangeSel()
 		return
 	}
-	if r.StashOpen == nil {
-		r.StashOpen = map[string]bool{}
+	if r.Panel.StashOpen == nil {
+		r.Panel.StashOpen = map[string]bool{}
 	}
-	r.StashOpen[s.Hash] = true
+	r.Panel.StashOpen[s.Hash] = true
 	a.syncChangeSel()
 	if _, ok := r.StashFiles[s.Hash]; ok {
 		return
@@ -131,11 +131,11 @@ func (a *App) ToggleStash(r *Repo, s git.Stash) {
 	core.Go(repoScope(a, r), func(ctx context.Context) ([]git.Change, error) {
 		return git.StashFiles(ctx, root, s)
 	}, func(fs []git.Change, err error) {
-		if !r.StashOpen[s.Hash] || r.gone() { // 读的时候收起了、移除了仓库
+		if !r.Panel.StashOpen[s.Hash] || r.gone() { // 读的时候收起了、移除了仓库
 			return
 		}
 		if err != nil {
-			delete(r.StashOpen, s.Hash)
+			delete(r.Panel.StashOpen, s.Hash)
 			a.syncChangeSel()
 			a.Fail(i18n.T("读贮藏的文件失败"), err)
 			return
@@ -151,7 +151,7 @@ func (a *App) ToggleStash(r *Repo, s git.Stash) {
 // StashLoading 是这条贮藏展开着、文件还在读。
 func (r *Repo) StashLoading(hash string) bool {
 	_, ok := r.StashFiles[hash]
-	return r.StashOpen[hash] && !ok
+	return r.Panel.StashOpen[hash] && !ok
 }
 
 // syncStashOpen 在重读了贮藏列表之后：不在了的贮藏（弹出、丢弃）收起，读过的文件也扔掉。
@@ -159,9 +159,9 @@ func (r *Repo) syncStashOpen() {
 	has := func(h string) bool {
 		return slices.ContainsFunc(r.Extra.Stashes, func(s git.Stash) bool { return s.Hash == h })
 	}
-	for h := range r.StashOpen {
+	for h := range r.Panel.StashOpen {
 		if !has(h) {
-			delete(r.StashOpen, h)
+			delete(r.Panel.StashOpen, h)
 		}
 	}
 	for h := range r.StashFiles {

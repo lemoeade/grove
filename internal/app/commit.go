@@ -21,23 +21,23 @@ const MaxCommitMsgs = 30
 // SetAmend 勾上 / 取消提交框的"修改上一次提交"。勾上时在后台读上一次提交的信息（只读的 git log），
 // 框里空着或还是勾上前那句时换成它；取消时框里还是那句就放回勾上前写的。
 func (a *App) SetAmend(r *Repo, on bool) {
-	r.Amend = on
+	r.Panel.Amend = on
 	if !on {
-		if r.CommitMsg == r.amendMsg {
-			r.CommitMsg = r.amendKeep
+		if r.Panel.CommitMsg == r.Panel.amendMsg {
+			r.Panel.CommitMsg = r.Panel.amendKeep
 		}
-		r.amendKeep, r.amendMsg = "", ""
+		r.Panel.amendKeep, r.Panel.amendMsg = "", ""
 		return
 	}
-	r.amendKeep, r.CommitOpen = r.CommitMsg, true
+	r.Panel.amendKeep, r.Panel.CommitOpen = r.Panel.CommitMsg, true
 	root := r.Root
 	core.Go(repoScope(a, r), func(context.Context) (string, error) {
 		return git.LastMessage(root), nil
 	}, func(msg string, err error) {
-		if err != nil || !r.Amend || r.CommitMsg != r.amendKeep { // err 只会是仓库移除了（scope 取消）
+		if err != nil || !r.Panel.Amend || r.Panel.CommitMsg != r.Panel.amendKeep { // err 只会是仓库移除了（scope 取消）
 			return
 		}
-		r.amendMsg, r.CommitMsg = msg, msg
+		r.Panel.amendMsg, r.Panel.CommitMsg = msg, msg
 	})
 }
 
@@ -47,9 +47,9 @@ func (a *App) ShowCommit(r *Repo) {
 	a.ShowSidebar(workspace.ModeGit)
 	a.UseRepo(r)
 	if !r.GitOpen() {
-		r.GitFold = FoldOpen
+		r.Panel.Fold = FoldOpen
 	}
-	r.CommitOpen = true
+	r.Panel.CommitOpen = true
 	a.RequestFocusOn(FocusReq{To: FocusCommit, Repo: r})
 	if row := slices.IndexFunc(a.GitRows(), func(cr ChangeRow) bool { return cr.Kind == RowRepo && cr.Repo == r }); row >= 0 {
 		a.ListDo(ListChanges, ScrollStart, row)
@@ -69,13 +69,13 @@ func (r *Repo) CanCommit() bool { return CommitWhy(r) == "" }
 // MergeReady 是合并停在一半、冲突都标成已解决了：没有已暂存的改动也能提交（比如冲突都用了我的，
 // git add 之后和 HEAD 一样）。拣选、变基没有这一说，git commit 会说没有可提交的。
 func (r *Repo) MergeReady() bool {
-	return !r.Amend && r.Extra.Ongoing == git.Merging && r.Status.Conflicts == 0
+	return !r.Panel.Amend && r.Extra.Ongoing == git.Merging && r.Status.Conflicts == 0
 }
 
 // CommitsAll 是这次提交要先把所有改动暂存（git add -A，含未跟踪的文件）：什么都没暂存、工作区有改动、
 // 没有冲突，也不是合并、变基停在一半（那时候暂存什么要用户自己定）。按钮上写着"提交全部 N 个文件"。
 func (r *Repo) CommitsAll() bool {
-	return !r.Amend && r.Status.Staged == 0 && r.Status.Count > 0 && r.Status.Conflicts == 0 && r.Extra.Ongoing == git.NoOp
+	return !r.Panel.Amend && r.Status.Staged == 0 && r.Status.Count > 0 && r.Status.Conflicts == 0 && r.Extra.Ongoing == git.NoOp
 }
 
 // Commit 提交这个仓库已暂存的改动（git commit -m），勾着"修改上一次提交"时加 --amend；什么都没暂存时
@@ -91,9 +91,9 @@ func (a *App) CommitPush(r *Repo) {
 }
 
 func (a *App) commit(r *Repo, push bool) {
-	msg := strings.TrimSpace(r.CommitMsg)
+	msg := strings.TrimSpace(r.Panel.CommitMsg)
 	label := i18n.T("提交")
-	if r.Amend {
+	if r.Panel.Amend {
 		label = i18n.T("修改上一次提交")
 	}
 	switch {
@@ -103,10 +103,10 @@ func (a *App) commit(r *Repo, push bool) {
 	case msg == "":
 		a.Fail(label, errors.New(i18n.T("先写一句提交信息")))
 		return
-	case r.Amend && r.Extra.Head == "":
+	case r.Panel.Amend && r.Extra.Head == "":
 		a.Fail(label, errors.New(i18n.T("还没有提交，没有可以修改的")))
 		return
-	case !r.Amend && r.Status.Staged == 0 && !r.MergeReady() && !r.CommitsAll():
+	case !r.Panel.Amend && r.Status.Staged == 0 && !r.MergeReady() && !r.CommitsAll():
 		a.Fail(label, errors.New(i18n.T("没有已暂存的改动；先把要提交的文件暂存")))
 		return
 	}
@@ -120,16 +120,16 @@ func (a *App) commit(r *Repo, push bool) {
 		return
 	}
 	args := a.commitArgs(msg)
-	amend := r.Amend
+	amend := r.Panel.Amend
 	if amend {
 		args = append(args, "--amend")
 	}
 	commit := func() {
 		a.RunOpThen(r, label, func(string) {
 			a.noteCommitMsg(msg)
-			r.CommitMsg, r.CommitOpen, r.msgPos = "", false, 0
+			r.Panel.CommitMsg, r.Panel.CommitOpen, r.Panel.msgPos = "", false, 0
 			if amend {
-				r.Amend, r.amendKeep, r.amendMsg = false, "", ""
+				r.Panel.Amend, r.Panel.amendKeep, r.Panel.amendMsg = false, "", ""
 			}
 			if push && !amend {
 				a.pushNow(r) // 刚提交完状态还没刷新，领先数是旧的：不查 PushWhy
@@ -161,20 +161,45 @@ func (a *App) noteCommitMsg(msg string) {
 // text 是框里现在的字；ok 为假时不翻。
 func (a *App) StepCommitMsg(r *Repo, text string, dir int) (msg string, ok bool) {
 	hist := a.W.Shared.CommitMsgs
-	browsing := r.msgPos > 0 && r.msgPos <= len(hist) && text == hist[r.msgPos-1]
+	browsing := r.Panel.msgPos > 0 && r.Panel.msgPos <= len(hist) && text == hist[r.Panel.msgPos-1]
 	if !browsing && (text != "" || dir < 0) {
 		return "", false
 	}
 	if !browsing {
-		r.msgPos = 0
+		r.Panel.msgPos = 0
 	}
-	next := r.msgPos + dir
+	next := r.Panel.msgPos + dir
 	if next > len(hist) || next < 0 {
 		return "", false
 	}
-	r.msgPos = next
+	r.Panel.msgPos = next
 	if next == 0 {
 		return "", true
 	}
 	return hist[next-1], true
+}
+
+// CommitMsgInput 是仓库 r 的提交信息框里的字。
+func (a *App) CommitMsgInput(r *Repo) *string { return &r.Panel.CommitMsg }
+
+// PaletteInputs 是命令面板上绑着的值：开着（Esc、点外面时控件关掉它）和输入框里的字。
+func (a *App) PaletteInputs() (open *bool, text *string) {
+	return a.Ws.Palette.inputs()
+}
+
+// refillCommit 把撤销掉的提交的信息放回提交框；框里有字时不覆盖，放进提交信息历史。
+func (a *App) refillCommit(r *Repo, msg string) {
+	if msg == "" {
+		return
+	}
+	if r.Panel.Amend {
+		a.SetAmend(r, false)
+	}
+	r.Panel.CommitOpen = true
+	if strings.TrimSpace(r.Panel.CommitMsg) == "" {
+		r.Panel.CommitMsg = msg
+		return
+	}
+	a.noteCommitMsg(msg)
+	a.Ws.Toast = i18n.T("信息已复制到提交信息历史（↑）")
 }

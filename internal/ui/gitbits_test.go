@@ -99,8 +99,8 @@ func TestStashFileRows(t *testing.T) {
 
 	// 再点贮藏这一行：收起，选中回到它上面；它已经选中了再点也是展开 / 收起
 	mustClickRow(t, tt, "改了两个")
-	if len(r.StashOpen) != 0 || shows(tt, "新文件.txt") {
-		t.Fatalf("再点应收起: %v", r.StashOpen)
+	if len(uitest.StashOpen(r)) != 0 || shows(tt, "新文件.txt") {
+		t.Fatalf("再点应收起: %v", uitest.StashOpen(r))
 	}
 	if rows := a.GitRows(); uitest.GitSel(a) < 0 || rows[uitest.GitSel(a)].Kind != app.RowStash {
 		t.Errorf("收起后选中应在贮藏上: %d", uitest.GitSel(a))
@@ -108,20 +108,20 @@ func TestStashFileRows(t *testing.T) {
 	mustClickRow(t, tt, "改了两个")
 	wait("读贮藏的文件", func() bool { return len(r.StashFiles) > 0 })
 	mustClickRow(t, tt, "改了两个")
-	if len(r.StashOpen) != 0 {
-		t.Fatalf("选中的贮藏再点应收起: %v", r.StashOpen)
+	if len(uitest.StashOpen(r)) != 0 {
+		t.Fatalf("选中的贮藏再点应收起: %v", uitest.StashOpen(r))
 	}
 	// 箭头、右键
 	mustClickRow(t, tt, "展开 stash@{0}")
-	if len(r.StashOpen) == 0 {
+	if len(uitest.StashOpen(r)) == 0 {
 		t.Fatal("点箭头应展开")
 	}
 	mustRightClickRow(t, tt, "改了两个", "收起")
-	if len(r.StashOpen) != 0 {
+	if len(uitest.StashOpen(r)) != 0 {
 		t.Fatal("右键收起没收")
 	}
 	mustRightClickRow(t, tt, "改了两个", "查看改动")
-	if len(r.StashOpen) == 0 {
+	if len(uitest.StashOpen(r)) == 0 {
 		t.Fatal("右键查看改动没展开")
 	}
 }
@@ -606,8 +606,8 @@ func TestGitRowsGroveMenu(t *testing.T) {
 	tt.Advance(time.Second)
 	tt.Frame()
 	mustClickRow(t, tt, "dir/")
-	if !r.DirOpen["dir/"] {
-		t.Fatalf("单击未跟踪目录应展开：%v", r.DirOpen)
+	if !uitest.DirOpen(r)["dir/"] {
+		t.Fatalf("单击未跟踪目录应展开：%v", uitest.DirOpen(r))
 	}
 	if err := rightClickRow(tt, "dir/"); err != nil {
 		t.Fatal(err)

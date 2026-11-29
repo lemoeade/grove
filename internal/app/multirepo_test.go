@@ -159,7 +159,7 @@ func TestCommitInSecondRepo(t *testing.T) {
 	if !beta.CommitShown() || alpha.CommitShown() {
 		t.Errorf("暂存后 beta 的提交框应展开、alpha 的收着: beta=%v alpha=%v", beta.CommitShown(), alpha.CommitShown())
 	}
-	beta.CommitMsg = "beta 3"
+	beta.Panel.CommitMsg = "beta 3"
 	a.Commit(beta)
 	wait("提交", func() bool { return idle(beta)() && beta.Status.Count == 0 })
 	if got := roots[1].Git("log", "-1", "--format=%s"); got != "beta 3" {
@@ -173,8 +173,8 @@ func TestCommitInSecondRepo(t *testing.T) {
 	if alpha.Status.Unstaged != 1 || alpha.Status.Untracked != 1 || alpha.Status.Staged != 0 {
 		t.Errorf("alpha 的状态变了: %+v", alpha.Status)
 	}
-	if beta.CommitShown() || beta.CommitMsg != "" {
-		t.Errorf("提交后提交框应收起: open=%v msg=%q", beta.CommitOpen, beta.CommitMsg)
+	if beta.CommitShown() || beta.Panel.CommitMsg != "" {
+		t.Errorf("提交后提交框应收起: open=%v msg=%q", beta.Panel.CommitOpen, beta.Panel.CommitMsg)
 	}
 	if got := rowsSummary(a.GitRows()); !strings.Contains(got, "#beta #gamma") {
 		t.Errorf("beta 干净了应收成段头: %s", got)
@@ -401,7 +401,7 @@ func TestGitFoldPersists(t *testing.T) {
 		t.Error("重开后折叠没放回去")
 	}
 	for _, r := range b.Ws.Repos {
-		r.GitFold = FoldAuto
+		r.Panel.Fold = FoldAuto
 	}
 	b.Flush()
 	st, _ = loadState(dir)
@@ -465,8 +465,8 @@ func TestGitGroupFold(t *testing.T) {
 		t.Fatal(err)
 	}
 	b, alpha := open()
-	if alpha.GroupOpen(GroupUnstaged) || len(alpha.GroupToggled) != 1 {
-		t.Fatalf("重开后应只收着未暂存: %v", alpha.GroupToggled)
+	if alpha.GroupOpen(GroupUnstaged) || len(alpha.Panel.Toggled) != 1 {
+		t.Fatalf("重开后应只收着未暂存: %v", alpha.Panel.Toggled)
 	}
 	if got := rowsOf(b); got[GroupUnstaged] != [2]int{2, 0} {
 		t.Fatalf("重开后: %v", got)
@@ -494,7 +494,7 @@ func TestStashGroupDefault(t *testing.T) {
 		a, wait := newTestAppIn(t, ws, dir)
 		showGroups(a)
 		r := a.Ws.Repos[0]
-		r.GitFold = FoldOpen // 干净的仓库段默认收着：打开它才看得到分组
+		r.Panel.Fold = FoldOpen // 干净的仓库段默认收着：打开它才看得到分组
 		a.RefreshRepo(r, WhyManual)
 		wait("贮藏", func() bool { return idle(r)() && len(r.Extra.Stashes) == 2 })
 		return a, r

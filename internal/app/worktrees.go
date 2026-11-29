@@ -222,17 +222,6 @@ func wtInfo(ctx context.Context, root, base string, w git.Worktree) *WtInfo {
 	return info
 }
 
-// ToggleWorktrees 展开 / 收起 Git 栏里仓库段的"工作树"块（记进会话的 wtOpen）；展开时重算各条的状态、开始盯着各工作树的目录。
-// 收起时有工作树在等你、在跑、可合并（wtAuto）的话照旧接着算、接着盯（WtTracked）。
-func (a *App) ToggleWorktrees(r *Repo) {
-	r.WtOpen = !r.WtOpen
-	if r.WtOpen && len(r.Worktrees) > 0 {
-		a.loadWtInfo(r) // 收着时没盯着，上次算的可能过时了
-	}
-	a.syncWtWatch(r)
-	a.MarkDirty()
-}
-
 // RefreshWorktrees 重读仓库的工作树列表和（块展开着时）每条的状态："刷新工作树"。
 func (a *App) RefreshWorktrees(r *Repo) {
 	if r.Plain {

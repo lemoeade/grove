@@ -3,7 +3,6 @@ package app
 import (
 	"path/filepath"
 	"strconv"
-	"strings"
 
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
@@ -293,9 +292,9 @@ func CommitWhy(r *Repo) string {
 	switch {
 	case r.Committing():
 		return i18n.T("正在提交")
-	case strings.TrimSpace(r.CommitMsg) == "":
+	case !r.Panel.hasMessage():
 		return i18n.T("还没写提交信息")
-	case st.Staged > 0 || r.Amend && r.Extra.Head != "" || r.MergeReady():
+	case st.Staged > 0 || r.Panel.amending() && r.Extra.Head != "" || r.MergeReady():
 		return ""
 	case st.Count == 0:
 		return i18n.T("没有可提交的改动")
@@ -318,7 +317,7 @@ func CommitPushWhy(r *Repo) string {
 	if why := busyWhy(r); why != "" {
 		return why
 	}
-	if r.Amend {
+	if r.Panel.amending() {
 		return i18n.T("修改后的提交要强推")
 	}
 	if _, ok := CurrentBranch(r); !ok {

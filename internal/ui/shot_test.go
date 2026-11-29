@@ -423,7 +423,7 @@ func TestScreenshotGitBar(t *testing.T) {
 	a.Exec("view.git")
 	a.ToggleGitGroup(a.Ws.Repos[1], app.GroupUnstaged)
 	r := a.Ws.Repos[0]
-	r.CommitMsg = "Paginate users, add token refresh"
+	uitest.SetCommitMsg(r, "Paginate users, add token refresh")
 	ch := r.Status.Changes[0]
 	uitest.SetGitSel(a, slices.IndexFunc(a.GitRows(), func(cr app.ChangeRow) bool {
 		return cr.Kind == app.RowChange && cr.Repo == r && cr.Change.Path == ch.Path && cr.Change.Kind == ch.Kind
@@ -518,7 +518,7 @@ func TestScreenshotHunksHistory(t *testing.T) {
 	a.Exec("view.git")
 	r := a.Ws.Repos[0]
 	a.SetAmend(r, true)
-	wait("上一次提交的信息", func() bool { return r.CommitMsg == "加刷新令牌接口" })
+	wait("上一次提交的信息", func() bool { return uitest.CommitMsg(r) == "加刷新令牌接口" })
 	ch := r.Status.Changes[0]
 	uitest.SetGitSel(a, slices.IndexFunc(a.GitRows(), func(cr app.ChangeRow) bool {
 		return cr.Kind == app.RowChange && cr.Repo == r && cr.Change.Path == ch.Path && cr.Change.Kind == ch.Kind

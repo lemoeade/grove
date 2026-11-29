@@ -197,23 +197,6 @@ func (a *App) UndoCommit(r *Repo) {
 	run()
 }
 
-// refillCommit 把撤销掉的提交的信息放回提交框；框里有字时不覆盖，放进提交信息历史。
-func (a *App) refillCommit(r *Repo, msg string) {
-	if msg == "" {
-		return
-	}
-	if r.Amend {
-		a.SetAmend(r, false)
-	}
-	r.CommitOpen = true
-	if strings.TrimSpace(r.CommitMsg) == "" {
-		r.CommitMsg = msg
-		return
-	}
-	a.noteCommitMsg(msg)
-	a.Ws.Toast = i18n.T("信息已复制到提交信息历史（↑）")
-}
-
 // PushForce 强制推送当前分支（git push --force-with-lease），先问：远程分支自从上次抓取后被别人推过就会被拒绝。
 func (a *App) PushForce(r *Repo) {
 	if a.Blocked(PushForceWhy(r)) {

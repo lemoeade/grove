@@ -349,21 +349,21 @@ func TestUndoCommit(t *testing.T) {
 	if a.Confirming() != nil {
 		t.Fatal("没推送过不该问")
 	}
-	wait("撤销", func() bool { return idle(r)() && r.CommitMsg != "" })
-	if r.CommitMsg != "second\n\nbody line" || r.Status.Staged != 1 || !r.CommitOpen {
-		t.Fatalf("信息 %q 暂存 %d 框开着 %v", r.CommitMsg, r.Status.Staged, r.CommitOpen)
+	wait("撤销", func() bool { return idle(r)() && r.Panel.CommitMsg != "" })
+	if r.Panel.CommitMsg != "second\n\nbody line" || r.Status.Staged != 1 || !r.Panel.CommitOpen {
+		t.Fatalf("信息 %q 暂存 %d 框开着 %v", r.Panel.CommitMsg, r.Status.Staged, r.Panel.CommitOpen)
 	}
 	if got := repo.Git("log", "--format=%s"); got != "first" {
 		t.Fatalf("撤销后的历史 %q", got)
 	}
 
 	repo.Git("commit", "-q", "-m", "again")
-	r.CommitMsg = "写了一半"
+	r.Panel.CommitMsg = "写了一半"
 	refresh(a, r, wait)
 	a.UndoCommit(r)
 	wait("撤销", func() bool { return idle(r)() && r.Extra.HeadRoot })
-	if r.CommitMsg != "写了一半" || a.W.Shared.CommitMsgs[0] != "again" || a.Ws.Toast != "信息已复制到提交信息历史（↑）" {
-		t.Fatalf("有字时：框 %q 历史 %q toast %q", r.CommitMsg, a.W.Shared.CommitMsgs, a.Ws.Toast)
+	if r.Panel.CommitMsg != "写了一半" || a.W.Shared.CommitMsgs[0] != "again" || a.Ws.Toast != "信息已复制到提交信息历史（↑）" {
+		t.Fatalf("有字时：框 %q 历史 %q toast %q", r.Panel.CommitMsg, a.W.Shared.CommitMsgs, a.Ws.Toast)
 	}
 
 	repo.Git("commit", "-q", "-m", "pushed")

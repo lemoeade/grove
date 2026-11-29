@@ -90,12 +90,12 @@ func TestAmendToggle(t *testing.T) {
 
 	name := i18n.T("修改上一次提交…")
 	chooseCommitMenu(t, tt, name)
-	if !r.Amend {
+	if !uitest.Amend(r) {
 		t.Fatal("选了该开着")
 	}
 	tt.Frame()
 	chooseCommitMenu(t, tt, name)
-	if r.Amend {
+	if uitest.Amend(r) {
 		t.Fatal("再选一下该关了")
 	}
 
@@ -104,7 +104,7 @@ func TestAmendToggle(t *testing.T) {
 	repo.Git("add", "a.txt")
 	a.RefreshRepo(r, app.WhyManual)
 	wait("暂存", func() bool { return uitest.Idle(r)() && r.Status.Staged == 1 })
-	r.CommitMsg = ""
+	uitest.SetCommitMsg(r, "")
 	tt.Frame()
 	// Grove 风格没写信息时框里没有提交按钮；VS Code 风格的“✓ 提交”一直在
 	if tt.HasText(i18n.Tn("提交 %d 个文件", 1)) != vscode() {
@@ -113,7 +113,7 @@ func TestAmendToggle(t *testing.T) {
 
 	// 前面排着一条慢命令，提交排在它后面：提交中，▾ 里那一项灰着
 	slowOp(a, r)
-	r.CommitMsg = "改一下"
+	uitest.SetCommitMsg(r, "改一下")
 	a.Commit(r)
 	tt.Frame()
 	if !r.Committing() {

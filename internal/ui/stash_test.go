@@ -178,7 +178,7 @@ func TestGitGroupsHiddenByDefault(t *testing.T) {
 			t.Errorf("展开后关着时也不该有 %q 组：%q", s, tt.Texts())
 		}
 	}
-	r.GitFold = app.FoldAuto // 回到自动：打开开关后有工作树就自动展开
+	uitest.SetGitFold(r, app.FoldAuto) // 回到自动：打开开关后有工作树就自动展开
 
 	showGroups(a)
 	wait("贮藏组、工作树组回来", func() bool { return r.GitOpen() && shows(tt, "贮藏") && shows(tt, "工作树") })

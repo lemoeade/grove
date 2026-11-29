@@ -53,8 +53,8 @@ func TestUntrackedDirExpand(t *testing.T) {
 	a.Ws.Git.hover = -1
 	pick("harness/")
 	a.OnChangeSelected(false)
-	if len(a.Ws.Docs) != 0 || r.DirOpen["harness/"] {
-		t.Fatalf("选中目录行不开 Diff、不展开：%d 个标签，展开 %v", len(a.Ws.Docs), r.DirOpen)
+	if len(a.Ws.Docs) != 0 || r.Panel.DirOpen["harness/"] {
+		t.Fatalf("选中目录行不开 Diff、不展开：%d 个标签，展开 %v", len(a.Ws.Docs), r.Panel.DirOpen)
 	}
 	a.OnChangeSelected(true) // 回车
 	want := []string{"|c.md", "|harness/", "harness/|harness/a.md", "harness/|harness/sub/b.md"}
@@ -89,8 +89,8 @@ func TestUntrackedDirExpand(t *testing.T) {
 		t.Errorf("重读后选中该跟着标签：%d", a.Ws.Git.Sel)
 	}
 	a.FoldGitDir(false) // 子行上 ← 回到目录行，不收起
-	if a.Ws.Git.Sel != rowOf("harness/") || !r.DirOpen["harness/"] {
-		t.Errorf("子行上 ←：选中 %d，展开 %v", a.Ws.Git.Sel, r.DirOpen)
+	if a.Ws.Git.Sel != rowOf("harness/") || !r.Panel.DirOpen["harness/"] {
+		t.Errorf("子行上 ←：选中 %d，展开 %v", a.Ws.Git.Sel, r.Panel.DirOpen)
 	}
 	if !a.StepFile(-1) || a.CurrentDoc().Change.Path != "harness/a.md" {
 		t.Errorf("‹ 走到目录里的上一个文件：%+v", a.CurrentDoc().Change)

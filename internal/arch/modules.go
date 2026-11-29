@@ -27,7 +27,7 @@ var AppModules = []AppModule{
 	{"problems", []string{"lint.go", "probcommands.go"}, []string{"Problems"}},
 	{"palette", []string{"palette.go", "palettesym.go", "palettecommands.go"}, []string{"PaletteState", "olCache"}},
 	{"filetree", []string{"chosen.go", "dirtip.go", "exclude.go", "filecompare.go", "fileops.go", "fileundo.go", "tree.go", "treeclip.go", "treediff.go", "treedrag.go", "treecommands.go"}, []string{"TreeState"}},
-	{"gitpanel", []string{"changes.go", "gitchosen.go", "untracked.go", "wtstate.go", "stash.go", "gitcommands.go"}, []string{"GitPanel"}},
+	{"gitpanel", []string{"changes.go", "gitchosen.go", "untracked.go", "wtstate.go", "stash.go", "commit.go", "gitcommands.go"}, []string{"GitPanel", "RepoPanel"}},
 }
 
 // moduleOfState 是状态类型 name 属于哪个模块（nil 为不是模块的状态）。

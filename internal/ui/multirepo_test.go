@@ -118,11 +118,11 @@ func TestGitBarAllRepos(t *testing.T) {
 	// alpha 的提交框：点开就聚焦信息框、当前仓库切到 alpha；空着按 Esc 收回去
 	mustClickRow(t, tt, i18n.Tf("提交 %s 的改动…", "alpha"))
 	tt.Frame()
-	if !alpha.CommitOpen || !tt.Focused("提交信息") || a.Current() != alpha {
-		t.Fatalf("点开 alpha 的提交框: open=%v 当前 %s", alpha.CommitOpen, a.Current().Name)
+	if !uitest.CommitOpen(alpha) || !tt.Focused("提交信息") || a.Current() != alpha {
+		t.Fatalf("点开 alpha 的提交框: open=%v 当前 %s", uitest.CommitOpen(alpha), a.Current().Name)
 	}
 	tt.Key(0, wui.KeyEscape)
-	wait("Esc 收起空的提交框", func() bool { return !alpha.CommitOpen && !hasCommitInput(tt) })
+	wait("Esc 收起空的提交框", func() bool { return !uitest.CommitOpen(alpha) && !hasCommitInput(tt) })
 
 	// 第二段：右键 beta.go 暂存，它的提交框自己展开；⌘↩ 提交只动 beta
 	alphaHead := ra.Git("rev-parse", "HEAD")

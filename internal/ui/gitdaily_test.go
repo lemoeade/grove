@@ -131,8 +131,8 @@ func TestGitDailyMenus(t *testing.T) {
 	// 撤销上次提交（工作区干净时段收着，在段头右键）：没推送，不问；改动回到暂存区、信息回到提交框，框里也有这个按钮
 	mustRightClickRow(t, tt, "daily（仓库）", "撤销上次提交")
 	wait("撤销", func() bool { return uitest.Idle(r)() && r.Status.Ahead == 0 && r.Status.Staged == 1 })
-	if a.Confirming() != nil || !strings.HasPrefix(r.CommitMsg, `Revert "main three"`) {
-		t.Fatalf("撤销后问了 %v，框里 %q", a.Confirming() != nil, r.CommitMsg)
+	if a.Confirming() != nil || !strings.HasPrefix(uitest.CommitMsg(r), `Revert "main three"`) {
+		t.Fatalf("撤销后问了 %v，框里 %q", a.Confirming() != nil, uitest.CommitMsg(r))
 	}
 	tt.Frame()
 	if _, ok := tt.Find("更多提交操作"); !ok {

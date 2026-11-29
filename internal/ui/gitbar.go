@@ -446,7 +446,7 @@ func stashRow(a *app.App, row wui.ListRow, r *app.Repo, s git.Stash) {
 	if onAccent(a, row.Selected()) {
 		muted = t.AccentText.Alpha(0.75)
 	}
-	open := r.StashOpen[s.Hash]
+	open := r.Panel.StashOpen[s.Hash]
 	toggle := func() { a.ToggleStash(r, s) }
 	el := wui.Row(c).Height(26).Padding(0, 4, 0, 16).Gap(6).AlignItems(wui.Center).
 		Tooltip(s.Ref + "  " + s.Message + "\n" + s.Date.Local().Format("2006-01-02 15:04"))
@@ -624,7 +624,7 @@ func dirRow(a *app.App, row wui.ListRow, cr app.ChangeRow, g *gitFrame) {
 	if sel {
 		muted = t.AccentText.Alpha(0.75)
 	}
-	open := r.DirOpen[ch.Path]
+	open := r.Panel.DirOpen[ch.Path]
 	toggle := func() { a.ToggleUntrackedDir(r, ch.Path) }
 	el := wui.Row(c).Padding(rowPadY, 8, rowPadY, 12).AlignItems(wui.Center)
 	ctxMenuRow(a, c, row, el, cr.Key(), func(m menu) {
@@ -633,7 +633,7 @@ func dirRow(a *app.App, row wui.ListRow, cr app.ChangeRow, g *gitFrame) {
 			return
 		}
 		label := i18n.T("展开")
-		if r.DirOpen[ch.Path] { // 每帧重建：按现在的，不按建行时的
+		if r.Panel.DirOpen[ch.Path] { // 每帧重建：按现在的，不按建行时的
 			label = i18n.T("收起")
 		}
 		if m.Item(label).Chosen() {
@@ -926,7 +926,7 @@ func commitRow(a *app.App, row wui.ListRow, r *app.Repo) {
 	c := row.Context
 	t := c.Theme()
 	shown := r.CommitShown()
-	foot := r.CommitMsg != "" || r.Amend       // 改上一次提交时没有信息也留着按钮：▾ 里才能退出来
+	foot := r.Panel.CommitMsg != "" || r.Panel.Amend       // 改上一次提交时没有信息也留着按钮：▾ 里才能退出来
 	wrap := wui.Column(c).Padding(2, 8, 6, 22) // 左边对着下面分组标题的箭头
 	if wrap.Hovered() {
 		a.HoverGitRow(row.Index)
@@ -1003,7 +1003,7 @@ func vsCommitButton(a *app.App, c *wui.Context, r *app.Repo) {
 	label := commitLabel(r)
 	tip := "git commit"
 	switch {
-	case r.Amend:
+	case r.Panel.Amend:
 		tip = "git commit --amend"
 	case r.CommitsAll():
 		tip = "git add -A && git commit"
@@ -1023,7 +1023,7 @@ func vsCommitButton(a *app.App, c *wui.Context, r *app.Repo) {
 			case why == "":
 				a.UseRepo(r)
 				a.Commit(r)
-			case strings.TrimSpace(r.CommitMsg) == "" && !r.Committing():
+			case strings.TrimSpace(r.Panel.CommitMsg) == "" && !r.Committing():
 				a.OpenCommit(r)
 			}
 		}
@@ -1103,7 +1103,7 @@ func commitInput(a *app.App, c *wui.Context, r *app.Repo) {
 func commitLabel(r *app.Repo) string {
 	st := r.Status
 	switch {
-	case r.Amend:
+	case r.Panel.Amend:
 		return i18n.T("修改提交")
 	case st.Staged > 0:
 		return i18n.Tn("提交 %d 个文件", st.Staged)
@@ -1120,9 +1120,9 @@ func commitHint(r *app.Repo) string {
 	switch {
 	case r.Busy != "":
 		return r.Busy + "…"
-	case r.Amend && r.Status.Staged == 0:
+	case r.Panel.Amend && r.Status.Staged == 0:
 		return i18n.T("只改上一次提交的信息")
-	case r.Amend:
+	case r.Panel.Amend:
 		return i18n.Tf("已暂存的 %s 个文件并进上一次提交", strconv.Itoa(r.Status.Staged))
 	case r.MergeReady() && r.Status.Staged == 0:
 		return i18n.T("冲突都解决了：提交这次合并")
@@ -1141,7 +1141,7 @@ func commitFoot(a *app.App, c *wui.Context, r *app.Repo) {
 		label := commitLabel(r)
 		tip := "git commit"
 		switch {
-		case r.Amend:
+		case r.Panel.Amend:
 			tip = "git commit --amend"
 		case r.CommitsAll():
 			tip = "git add -A && git commit"
@@ -1207,8 +1207,8 @@ func lastCommitItems(a *app.App, m menu, r *app.Repo) {
 	if r.Committing() {
 		why = i18n.T("提交在队列里")
 	}
-	if whyItem(m, i18n.T("修改上一次提交…"), why).Checked(r.Amend).Chosen() {
-		a.SetAmend(r, !r.Amend)
+	if whyItem(m, i18n.T("修改上一次提交…"), why).Checked(r.Panel.Amend).Chosen() {
+		a.SetAmend(r, !r.Panel.Amend)
 		a.ShowCommit(r)
 	}
 	if whyItem(m, i18n.T("撤销上次提交"), app.UndoWhy(r)).Chosen() {

@@ -313,3 +313,27 @@ func GitChosen(a *app.App) *wui.Selection[app.ChangeKey] { return &a.Ws.Git.Chos
 
 // GitWtExp 是 Git 栏里展开着的工作树，nil 为没有。
 func GitWtExp(a *app.App) *app.WtExpand { return a.Ws.Git.WtExp }
+
+// CommitMsg 是仓库 r 的提交框里的字。
+func CommitMsg(r *app.Repo) string { return r.Panel.CommitMsg }
+
+// SetCommitMsg 往仓库 r 的提交框里填字。
+func SetCommitMsg(r *app.Repo, s string) { r.Panel.CommitMsg = s }
+
+// CommitOpen 是仓库 r 段底的提交框开着。
+func CommitOpen(r *app.Repo) bool { return r.Panel.CommitOpen }
+
+// SetCommitOpen 开 / 关仓库 r 段底的提交框。
+func SetCommitOpen(r *app.Repo, on bool) { r.Panel.CommitOpen = on }
+
+// Amend 是仓库 r 的提交框里勾着"修改上一次提交"。
+func Amend(r *app.Repo) bool { return r.Panel.Amend }
+
+// StashOpen 是仓库 r 在 Git 栏里展开着的贮藏。
+func StashOpen(r *app.Repo) map[string]bool { return r.Panel.StashOpen }
+
+// DirOpen 是仓库 r 在 Git 栏里展开着的未跟踪目录。
+func DirOpen(r *app.Repo) map[string]bool { return r.Panel.DirOpen }
+
+// SetGitFold 设仓库 r 在 Git 栏里的折叠（app.FoldAuto / FoldOpen / FoldClosed）。
+func SetGitFold(r *app.Repo, f int) { r.Panel.Fold = f }

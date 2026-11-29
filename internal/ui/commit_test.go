@@ -53,17 +53,17 @@ func TestCommitAmend(t *testing.T) {
 
 	// 工作区干净、没暂存也能修改上一次提交（段头右键）：框里换成上一次的信息，改了提交，提交数不变
 	mustRightClickRow(t, tt, "amend（仓库）", "修改上一次提交…")
-	if !r.Amend {
+	if !uitest.Amend(r) {
 		t.Fatal("右键菜单没勾上修改上一次提交")
 	}
-	wait("上一次的信息", func() bool { return r.CommitMsg == "第二次" })
+	wait("上一次的信息", func() bool { return uitest.CommitMsg(r) == "第二次" })
 	mustText(t, tt, "只改上一次提交的信息")
 	focusCommitBox(t, tt)
 	tt.Key(wui.Cmd, wui.KeyA)
 	tt.Type("第二次（改过）")
 	tt.Frame()
 	tt.Key(wui.Cmd, wui.KeyEnter)
-	wait("修改完成", func() bool { return uitest.Idle(r)() && !r.Amend && r.CommitMsg == "" })
+	wait("修改完成", func() bool { return uitest.Idle(r)() && !uitest.Amend(r) && uitest.CommitMsg(r) == "" })
 	if got := repo.Git("log", "-1", "--format=%s"); got != "第二次（改过）" {
 		t.Errorf("最新提交是 %q", got)
 	}
@@ -88,15 +88,15 @@ func TestCommitAmend(t *testing.T) {
 		{wui.KeyDown, "第二次（改过）"}, {wui.KeyDown, ""}} {
 		tt.Key(0, step.key)
 		tt.Frame()
-		if r.CommitMsg != step.want {
-			t.Fatalf("按 %v 后框里是 %q，应为 %q", step.key, r.CommitMsg, step.want)
+		if uitest.CommitMsg(r) != step.want {
+			t.Fatalf("按 %v 后框里是 %q，应为 %q", step.key, uitest.CommitMsg(r), step.want)
 		}
 	}
 	tt.Type("x")
 	tt.Key(0, wui.KeyUp)
 	tt.Frame()
-	if r.CommitMsg != "x" {
-		t.Errorf("写了字再按 ↑ 不该翻: %q", r.CommitMsg)
+	if uitest.CommitMsg(r) != "x" {
+		t.Errorf("写了字再按 ↑ 不该翻: %q", uitest.CommitMsg(r))
 	}
 	tt.Key(wui.Cmd, wui.KeyA)
 	tt.Key(0, wui.KeyBackspace)
@@ -108,7 +108,7 @@ func TestCommitAmend(t *testing.T) {
 	wait("推送后的状态", func() bool { return uitest.Idle(r)() && r.Extra.HeadPushed() })
 	wait("标记消失", func() bool { return countText(tt, "未推送") == 0 })
 	chooseCommitMenu(t, tt, "修改上一次提交…")
-	wait("上一次的信息", func() bool { return r.CommitMsg == "第二次（改过）" })
+	wait("上一次的信息", func() bool { return uitest.CommitMsg(r) == "第二次（改过）" })
 	mustClick(t, tt, "修改提交")
 	mustText(t, tt, "修改已经推送过的提交？")
 	mustClick(t, tt, "取消")
@@ -117,8 +117,8 @@ func TestCommitAmend(t *testing.T) {
 	}
 	// 取消勾选：框里放回勾上前写的（空）
 	chooseCommitMenu(t, tt, "修改上一次提交…")
-	if r.Amend || r.CommitMsg != "" {
-		t.Errorf("取消勾选后 amend=%v 框里 %q", r.Amend, r.CommitMsg)
+	if uitest.Amend(r) || uitest.CommitMsg(r) != "" {
+		t.Errorf("取消勾选后 amend=%v 框里 %q", uitest.Amend(r), uitest.CommitMsg(r))
 	}
 }
 
@@ -189,7 +189,7 @@ func TestCommitButton(t *testing.T) {
 		if !r.CommitShown() {
 			a.OpenCommit(r)
 		}
-		r.CommitMsg = ""
+		uitest.SetCommitMsg(r, "")
 		tt.Frame()
 		label := i18n.Tn("提交 %d 个文件", want)
 		// Grove 风格没写信息时框里没有按钮；VS Code 风格的“✓ 提交”一直在，灰着，点了把键盘给输入框、不提交
@@ -197,17 +197,17 @@ func TestCommitButton(t *testing.T) {
 			if !tt.HasText(label) {
 				t.Fatal("VS Code 风格没写信息时也该有提交按钮")
 			}
-			r.CommitOpen = false
+			uitest.SetCommitOpen(r, false)
 			tt.Frame()
 			_ = tt.Click(label)
 			tt.Frame()
-			if !r.CommitOpen || r.Committing() {
-				t.Errorf("没写信息点提交该展开输入框、不提交：open=%v committing=%v", r.CommitOpen, r.Committing())
+			if !uitest.CommitOpen(r) || r.Committing() {
+				t.Errorf("没写信息点提交该展开输入框、不提交：open=%v committing=%v", uitest.CommitOpen(r), r.Committing())
 			}
 		} else if tt.HasText(label) {
 			t.Fatal("没写信息时框里不该有提交按钮")
 		}
-		r.CommitMsg = "一百二十个"
+		uitest.SetCommitMsg(r, "一百二十个")
 		tt.Frame()
 		btn, ok := tt.Find(label)
 		if !ok {
@@ -270,22 +270,22 @@ func TestCommitAllButton(t *testing.T) {
 	a.RefreshRepo(r, app.WhyManual)
 	wait("读状态", func() bool { return uitest.Idle(r)() && r.Status.Unstaged == 1 })
 	a.OpenCommit(r)
-	r.CommitMsg = "一个文件"
+	uitest.SetCommitMsg(r, "一个文件")
 	tt.Frame()
 	mustText(t, tt, i18n.Tn("提交 %d 个文件", 1))
 
 	repo.Write("new.txt", "新\n")
 	a.RefreshRepo(r, app.WhyManual)
 	wait("读到未跟踪的", func() bool { return uitest.Idle(r)() && r.Status.Untracked == 1 })
-	r.CommitMsg = "全部"
+	uitest.SetCommitMsg(r, "全部")
 	tt.Frame()
 	mustClick(t, tt, i18n.Tf("提交全部 %s 个文件", "2"))
 	wait("提交完", func() bool { return uitest.Idle(r)() && r.Status.Count == 0 })
 	if got := repo.Git("show", "--format=%s", "--name-only", "HEAD"); !strings.Contains(got, "全部") || !strings.Contains(got, "a.txt") || !strings.Contains(got, "new.txt") {
 		t.Errorf("最新提交 %q", got)
 	}
-	if r.CommitMsg != "" {
-		t.Errorf("提交后框里还有 %q", r.CommitMsg)
+	if uitest.CommitMsg(r) != "" {
+		t.Errorf("提交后框里还有 %q", uitest.CommitMsg(r))
 	}
 }
 
@@ -303,7 +303,7 @@ func TestCommitStagedOnly(t *testing.T) {
 	a.Exec("view.git")
 	a.RefreshRepo(r, app.WhyManual)
 	wait("读状态", func() bool { return uitest.Idle(r)() && r.Status.Staged == 1 })
-	r.CommitMsg = "只提交 a"
+	uitest.SetCommitMsg(r, "只提交 a")
 	tt.Frame()
 	mustClick(t, tt, i18n.Tn("提交 %d 个文件", 1))
 	wait("提交完", func() bool { return uitest.Idle(r)() && r.Status.Staged == 0 && r.Status.Unstaged == 1 })
@@ -337,7 +337,7 @@ func TestCommitAndPush(t *testing.T) {
 	tt.Frame()
 
 	a.OpenCommit(r)
-	r.CommitMsg = "推上去"
+	uitest.SetCommitMsg(r, "推上去")
 	tt.Frame()
 	chooseCommitMenu(t, tt, "提交并推送")
 	wait("推送完", func() bool {

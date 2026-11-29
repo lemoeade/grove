@@ -71,11 +71,11 @@ func TestGitOps(t *testing.T) {
 	mustClickRow(t, tt, "提交信息")
 	tt.Type("改第 20 行")
 	tt.Frame()
-	if r.CommitMsg != "改第 20 行" {
-		t.Fatalf("提交信息没进字段: %q", r.CommitMsg)
+	if uitest.CommitMsg(r) != "改第 20 行" {
+		t.Fatalf("提交信息没进字段: %q", uitest.CommitMsg(r))
 	}
 	tt.Key(wui.Cmd, wui.KeyEnter)
-	wait("提交完成", func() bool { return uitest.Idle(r)() && r.Status.Staged == 0 && r.CommitMsg == "" })
+	wait("提交完成", func() bool { return uitest.Idle(r)() && r.Status.Staged == 0 && uitest.CommitMsg(r) == "" })
 	if got := testutil.GitOut(t, root, "log", "-1", "--format=%s"); got != "改第 20 行" {
 		t.Errorf("最新提交是 %q", got)
 	}
