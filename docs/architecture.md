@@ -61,8 +61,8 @@ Dependencies point left to right, with no cycles (Go wouldn't allow them anyway)
 - Any logic package may depend on the `i18n` leaf (user-facing messages such as git errors and encoding names are
   translated where they are produced); `i18n` imports nothing from Grove.
 - "Logic package" means it builds no widgets, not that it never touches mygo:
-  - `docs.Doc` holds the mygo editor's `editor.State` / `editor.Buffer` (in the cases where mygo's editor is still used) and the
-    Markdown preview options;
+  - `docs.Doc` holds the `text.Buffer` (mygo's buffer, through the `internal/text` aliases), Grove's edit model, mygo's
+    `editor.DiffState` for diffs (until refactor phase 5b replaces it) and the Markdown preview options;
   - `highlight` wraps mygo's language definitions (adds Vue, retunes Python);
   - `render` uses an invisible `mygo.WebView`;
   - `watch` wraps `mygo.WatchFiles`;

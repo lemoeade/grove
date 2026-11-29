@@ -416,7 +416,7 @@ func editorKeys() {
 	diffEditBindings = es
 }
 
-// EditorBindings 是文件标签编辑器的 st.Bindings（EditorOptions 每帧设）：改了键的编辑器命令。没改过为空。
+// EditorBindings 是文件标签编辑器（ged 的 Style.Bindings）用的：改了键的编辑器命令。没改过为空。
 func EditorBindings() []text.Binding { return edBindings }
 
 // DiffBindings 是 Diff 的 Bindings：J / K（或改过的键）跳改动，加上 EditorBindings。

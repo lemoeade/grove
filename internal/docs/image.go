@@ -240,7 +240,7 @@ func (d *Doc) applyHex(l Loaded) {
 	d.Enc, d.Big, d.Lossy, d.Broken = l.Enc, false, false, false
 	l.Base, l.BaseSum = nil, Sum{}
 	d.setText(l)
-	d.St.ReadOnly = true
+	d.model.readOnly = true
 }
 
 // HexOnly 是十六进制视图是这个标签唯一的看法：二进制、又不是图片（切回去还是十六进制，"以十六进制查看"不让关）。

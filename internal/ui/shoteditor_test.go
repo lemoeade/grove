@@ -60,13 +60,13 @@ func TestScreenshotEditorExtras(t *testing.T) {
 		tt.SetDark(dark)
 		tt.Frame()
 		tt.Frame()
-		d.St.SetScrollY(d.St.LineTop(40))
+		d.ScrollTo(40)
 		tt.Frame()
 		shot("sticky", dark)
 
 		a.ToggleZen()
 		tt.Frame()
-		d.St.SetScrollY(d.St.LineTop(40))
+		d.ScrollTo(40)
 		shot("zen", dark)
 		a.ToggleZen()
 

@@ -11,7 +11,7 @@ Documents, tabs, editor groups and the features around the editor (formatting, l
 Every tab that shows text is drawn by Grove's own editor component:
 
 - Tabs that show text use Grove's own single-pane editor (`ged.NewEditor` from `internal/ged`, `ui/gedfile.go`): files (read-only ones too, through `Style.ReadOnly`), history versions, the settings document, search editors (each match is painted through `Style.LineMarks`; ⌘-click goes through `Style.Definition`, Return and double-click through the tab's key handler), terminal output text, read-only large files and files of any length, and files with the line-by-line blame column open (the column is laid over a left margin of the view and lines up through `Diff.LineTop`), and diffs always use ged's diff (`ui/gedview.go`); see [Editor component (internal/ged)](#editor-component-internalged) below.
-mygo's `editor.View` and its fallbacks are gone (refactor phase 5b). A `docs.Doc` always holds a mygo `editor.State` (`Doc.St`) and a buffer. `St` is still there, with the caret, selected text and buffer kept in sync with ged, and App code reaches it only through `Doc`'s editing API (`docs/editing.go`: `Caret`, `Selections`, `Select`, `Insert`, `GoTo`, `Exec`, `ReadOnly`, `SetDiagnostics`, `SetEditorOptions`, ...), which delegates to `St` today and is the seam phase 5b swaps out (see [Keeping the single-pane editor in sync with `St`](#keeping-the-single-pane-editor-in-sync-with-st) below).
+mygo's `editor.View` and its fallbacks are gone (refactor phase 5b). mygo's `editor.State` is gone too: a `docs.Doc` holds a buffer and Grove's own edit model (`docs/model.go`), and App code reaches it through `Doc`'s editing API (`docs/editing.go`: `Caret`, `Selections`, `Select`, `Insert`, `GoTo`, `Exec`, `ReadOnly`, `SetDiagnostics`, `SetEditorOptions`, ...). See [Keeping the single-pane editor in sync with the edit model](#keeping-the-single-pane-editor-in-sync-with-the-edit-model) below.
 
 ### Documents and tabs
 
@@ -44,7 +44,7 @@ Files are read in the background (`docs.Loaded`) and swapped in with `setText` o
 - Reading happens in two steps on the same background goroutine: first `ReadFileText` / `ReadVersionText` reads the text and `a.W.Update` puts it in place (at this point `Doc.BasePending` is set), then `Loaded.LoadBase` reads the HEAD copy (for history versions: the parent commit's) and `ApplyBase` puts it in place.
 - `Gen` tells whether a result still belongs to the current version: if `Gen` has changed (the file was reloaded), the result and base are discarded, and during a reload the slot keeps the old base in the meantime. The `fresh` parameter of `readDoc` is a separate matter: when true, a new buffer is built in the background instead of `Reset`-ing the old one on the main thread.
 - For newly opened file / history version / diff tabs (`Loading`), the main thread waits in `readDoc` for up to `Process.QuickLoad` (40 ms): when the background read finishes, it first tries to hand the "put in place" step over an unbuffered channel to the waiting main thread and apply it synchronously (so the editor area doesn't go blank for a frame when the preview tab switches files, issue #50); if nobody is waiting any more (timed out), it goes through `a.W.Update` as usual.
-- The base is not waited for in this step; it keeps loading in the background. Until it arrives — and for files with no base in the repository (untracked) — the text itself serves as `St.DiffBase`, reserving the change-bar strip in the gutter (`holdGutter`) so the code doesn't shift sideways when the base arrives.
+- The base is not waited for in this step; it keeps loading in the background. Until it arrives — and for files with no base in the repository (untracked) — the text itself serves as the diff base (`Doc.DiffBase`), reserving the change-bar strip in the gutter (`holdGutter`) so the code doesn't shift sideways when the base arrives.
 - `Doc.SlowLoad` is set and "Loading…" drawn only if a tab is still loading after `Process.LoadingDelay` (150 ms); before that, only the editor background shows.
 - When a read-only large file changes on disk, it is reloaded (`reloadBig`) after 2 seconds (`Process.BigReloadGap`), to avoid constant reloads while a log file is being written.
 
@@ -87,7 +87,7 @@ Both formatting and linting call external commands; there are no built-in tools.
 
 - Default commands are in `DefaultLinters` (go vet, tsc, eslint, ruff, cargo check, shellcheck); `LinterOf` checks `Linters` in Settings first. There are two placeholders, `{file}` / `{dir}`, and `Process.LintTimeout` is 60 seconds.
 - Linters read the file on disk, so the buffer version is recorded at the moment of saving (`snapOf`).
-- Output is parsed as `path:line:col: message` (`ParseProblems`) and set as `St`'s diagnostics (`SyncProblems`: clear first, then set against the recorded version; if the version no longer matches, positions are recomputed against the current text). mygo's editor draws them itself; ged's editor takes them from `St.Diagnostics()` and draws squiggles (`edSquiggles`), also listing them in the hover.
+- Output is parsed as `path:line:col: message` (`ParseProblems`) and set as the document's diagnostics (`SyncProblems` → `Doc.SetDiagnostics`, stamped with the text the check ran on; later edits move them, see the edit model below). ged's editor takes them from `Doc.Diagnostics()` and draws squiggles (`edSquiggles`), also listing them in the hover.
 - The third tab of the bottom panel, "Problems", lists results from all repositories (sorted by repository, file, line), and the status bar shows the error and warning counts.
 
 ### Outline and sticky scroll
@@ -165,7 +165,7 @@ When an editor group has no tabs, the start page is drawn (`ui/startpage.go`):
 
 ### Go to definition, completion, hover, find references
 
-When a language server is on for the file's language (off by default; Go and TypeScript / JavaScript), Go to Definition, hover, completion and Find References ask it first, Signature Help (⇧⌘Space) comes only from it, and its diagnostics go to the Problems panel. Everything falls back to the name-based lookup below when the server is off, missing, not ready, slow or finds nothing; see [lsp.md](lsp.md). When a file tab uses mygo's editor, they come in through mygo's `State.OnDefinition` / `OnCompletion` / `OnHover` callbacks; with ged's editor, `ui/gedfile.go` handles them (⌘-click goes through `Style.Definition`, and Grove draws the completion list and hover itself). What gets looked up and how it's ranked is the same App code either way. `Doc.ShowCompletions` / `ShowHover` / `Run` and friends dispatch to ged or `St` based on `UsingEd()` (`docs/edit.go`).
+When a language server is on for the file's language (off by default; Go and TypeScript / JavaScript), Go to Definition, hover, completion and Find References ask it first, Signature Help (⇧⌘Space) comes only from it, and its diagnostics go to the Problems panel. Everything falls back to the name-based lookup below when the server is off, missing, not ready, slow or finds nothing; see [lsp.md](lsp.md). `ui/gedfile.go` handles them (⌘-click goes through `Style.Definition`, and Grove draws the completion list and hover itself). What gets looked up and how it's ranked is the same App code either way. `Doc.ShowCompletions` / `ShowHover` / `Run` and friends go to ged when it is drawn (`UsingEd()`, `docs/edit.go`); without a view only buffer-level commands run.
 
 #### Go to definition
 
@@ -258,36 +258,36 @@ ged has no notion of themes; every frame `internal/ui` assembles a `ged.Style` a
 - `gedStyle`: for diffs, adding diff backgrounds and added/removed colors on top of the base (the VS Code style has its own set of word / line colors, blank filler and bracket coloring).
 - `gedEditorStyle` (`ui/gedfile.go`): for the single-pane editor; in the VS Code style, line numbers use VS Code's colors, brackets are colored by depth (`bracketColors`) and the minimap is on.
 - `gedFile` / `gedDiff` then fill in behavior per tab: the buffer (`Buf`), clipboard (`Copy` / `Paste`), keymap (`Bindings`: `app.EditorBindings()` / `app.DiffEditBindings()`), indentation (`a.DocIndent`), whitespace rendering, guides, wrapping (`a.WrapOf`), sticky scroll, the find bar (`gedFindBar`) and the context menu (`Menu`).
-- The single-pane editor additionally has: `Intercept` (⌥-click to add a caret, etc.), `Changed` (sync back to `St` after edits, trigger completion), `Fallback` (commands ged doesn't know), `Hover`, `Definition` (⌘-click), `Changes` (change bars, from `app.DocHunks`), `GutterClick` (clicking a change bar opens the peek, `a.TogglePeek`), `Squiggles` (`St.Diagnostics()`), `Notes` (inline blame, `d.BlameInlay`) and `Extra` (`St`'s other carets).
+- The single-pane editor additionally has: `Intercept` (⌥-click to add a caret, etc.), `Changed` (sync back to the edit model after edits, trigger completion), `Fallback` (commands ged doesn't know), `Hover`, `Definition` (⌘-click), `Changes` (change bars, from `app.DocHunks`), `GutterClick` (clicking a change bar opens the peek, `a.TogglePeek`), `Squiggles` (`Doc.Diagnostics()`) and `Notes` (inline blame, `d.BlameInlay`).
 
 ### mygo's editor components
 
 - Diffs: never; mygo's `editor.DiffView` fallback was removed in refactor phase 1 (mygo's `editor.DiffState` is still the model, see [staging.md](staging.md#the-diff-view)).
 - Text tabs: always ged. Every document with a buffer (files, history versions, the settings document, search editors, terminal output text), including read-only large files (`Big`) and files of any length: an unfolded single-pane editor keeps no per-line row arrays (`row(i)` is line `i`, `hunkOf` is -1), so a line costs its header plus 12 bytes of tokenizer state once painted past it. Read-only tabs (history versions, locked files, encodings that can't be written back, local history snapshots) use it with `Style.ReadOnly`: the caret moves, selects, finds and copies as usual, and every command that would change the text, typing, paste and undo are swallowed (Tab / ⇧Tab move keyboard focus instead). With the blame column open, `gedFile` leaves a left margin for it and `blameColumn` lines the blocks up through `ged.Diff.LineTop` (`edBlameGeom`). Conflict blocks are colored through `Style.LineFill` (`conflictFill` in `ui/merge.go`). The hex view sets `Style.NoGutter`: no line numbers, fold marks, minimap or guides, and nothing folds. When the keyboard moves the caret, `revealCaret` keeps min(5 lines, a fifth of the view) above and below it (like VS Code's `cursorSurroundingLines`); a click or a caret placed from outside scrolls only as far as needed. Either way the caret line is kept below the sticky lines.
 
-### Keeping the single-pane editor in sync with `St`
+### Keeping the single-pane editor in sync with the edit model
 
 When ged is in use, `Doc.Ed` is that `*ged.Diff`, and `Doc.EdOn` means it was what got drawn last frame (`UsingEd()`).
 
-mygo's `editor.State` (`d.St`) is still there and works without a view (`Selections` / `GoTo` / `Insert` / `Run` touch only the buffer), so the buffer, carets and St are kept in sync, and the App code that queries the caret, `Doc.GoTo` / `Doc.Select`, snippets, word completion, formatting and dropped-in text all work unchanged. Two rules keep them in sync:
+The edit model (`docs/model.go`, `Doc.model`) works without a view: it keeps the selections (primary last), read-only, diagnostics, label, diff base and editor options. Positions are byte offsets stamped with the text revision they belong to (a `text.Snapshot`, or `docs.StringRev` for the text a check or language server ran on). When the buffer has moved on (formatting, undo, a language server edit, an external reload), reading them compares that revision with the current one (common prefix and suffix, compared in 64 KB blocks): offsets before the change stay, offsets after it shift, offsets inside it are clamped into the new text; a diagnostic entirely inside the changed region is dropped. So the App code that queries the caret, `Doc.GoTo` / `Doc.Select`, snippets, word completion, formatting and dropped-in text work with or without a view. Two rules keep ged and the model in sync:
 
-- Before drawing each frame, `edPull`: if St's selections differ from the last sync (`Doc.EdSel` / `Doc.EdRange`), the App has moved the carets; all of them are passed to ged with `SetSelections` (the primary one scrolled into view).
-- After ged handles an event, `Style.Changed` → `edPush`: if ged's carets changed, `St.SetSelections` with all of them.
+- Before drawing each frame, `edPull`: if the model's selections differ from the last sync (`Doc.EdSel` / `Doc.EdRange`), the App has moved the carets; all of them are passed to ged with `SetSelections` (the primary one scrolled into view).
+- After ged handles an event, `Style.Changed` → `edPush`: if ged's carets changed, `Doc.SetSelections` with all of them.
 
 Beyond that:
 
 - Multiple carets live in ged (`ged/multi.go`): the primary caret is `sel`, the others `extra`, kept sorted and merged. Typing, paste and caret-level commands run once per caret from the bottom up (`eachCursor`); each edit `replace` records moves the other carets (`change.mapPos`), and the whole command is one `Buffer.Transact`, so one undo step. Line commands (move, duplicate, delete, indent, comment, join, sort) first merge carets whose lines touch into blocks and run once per block (`eachBlock`). One-off commands (find, go to line, completion, select all, undo) leave only the primary caret first; so does Esc. ⌥-click adds a caret. Copy joins the carets' selected text one per line, and pasting as many lines as there are carets puts one line at each.
-- ged also runs the selection and line commands St used to: Select All Occurrences, Add Cursor Above / Below, Split Selection into Lines, Expand / Shrink Selection, Undo / Redo Selection, Duplicate Selection, Use Selection for Find, Find in Selection (the find bar searches only inside it), Next / Previous Change, the case conversions and Sort / Reverse / Unique Lines.
-- Commands ged doesn't implement go through `Style.Fallback` (`edFallback`): go to line opens ":", completion, go to definition and show hover are handled directly, and Revert Change discards the hunk under the caret (`app.RevertHunkAt`); nothing goes to `St.Run` any more.
-- Visible lines, scrolling to a line, running editor commands, and opening completions / hover go through `Doc.VisibleLines` / `ScrollTo` / `Run` / `ShowCompletions` / `ShowHover` (`docs/edit.go`), which dispatch to ged or St;
-  every place in the App that used to touch the St view directly now goes through them. `findGed` routes find, replace and go to line to ged as well when `UsingEd`.
+- ged also runs the selection and line commands mygo's editor used to: Select All Occurrences, Add Cursor Above / Below, Split Selection into Lines, Expand / Shrink Selection, Undo / Redo Selection, Duplicate Selection, Use Selection for Find, Find in Selection (the find bar searches only inside it), Next / Previous Change, the case conversions and Sort / Reverse / Unique Lines.
+- Commands ged doesn't implement go through `Style.Fallback` (`edFallback`): go to line opens ":", completion, go to definition and show hover are handled directly, and Revert Change discards the hunk under the caret (`app.RevertHunkAt`).
+- Visible lines, scrolling to a line, running editor commands, and opening completions / hover go through `Doc.VisibleLines` / `ScrollTo` / `Run` / `ShowCompletions` / `ShowHover` (`docs/edit.go`), which go to ged when it is drawn (without a view `Run` does only Undo / Redo / Select All on the buffer);
+  every place in the App goes through them. `findGed` routes find, replace and go to line to ged as well when `UsingEd`.
 - ⌘-click is `Style.Definition` (go to definition).
 
 ### Completion and hover
 
 - The completion list (`edCompletionList`) and hover (`edTipCard`) are placed by `CharBox` in the Row at the `gedFile` level.
 - Typing an identifier character triggers, inside `Changed`, `edComplete` → `a.Complete` → `Doc.ShowCompletions` (`Doc.EdCompl`); `edCompletions` filters by prefix first, then by subsequence.
-  ↑ ↓ Return Tab Esc are handled in Intercept; accepting a language server's item goes through `a.AcceptCompletion` (its edits as one `Buf.Edit`), anything else is `St.Select` + `St.Insert` (snippets are still recognized by `SnipTick`).
+  ↑ ↓ Return Tab Esc are handled in Intercept; accepting a language server's item goes through `a.AcceptCompletion` (its edits as one `Buf.Edit`), anything else is `Doc.Select` + `Doc.Insert` (snippets are still recognized by `SnipTick`).
 - Server items are drawn by `ui/lspcompl.go` (kind mark, detail, documentation panel placed beside, above or below the list, or left out where it doesn't fit); Signature Help is a `Keyboard` tip drawn by `edSigCard` (`ui/lspsig.go`), placed so it covers neither the caret line nor the completion list.
 - When the pointer rests (`HoverDelay`), `Style.Hover` → `edHover`: the declaration from `a.HoverAt` plus the diagnostics covering that spot (`edDiagnosticsAt`); the card stays open while the pointer is on it (`Doc.EdOut`).
 
@@ -340,7 +340,7 @@ When it's taller than the editor, it scrolls proportionally (when the editor rea
 
 - The change bars to the right of the line numbers are `Style.Changes` (`edChanges` from `app.DocHunks`: green for added, blue for modified, and for deleted a red triangle at the top of the next line, `ged/marks.go`).
 - When there are changes, clicking that line's number triggers `Style.GutterClick` → `a.TogglePeek`; the card is `peekCardAt` (`edPeekCard` computes the card's top from `CharBox`); see the section on editor change bars and the peek card in [staging.md](staging.md).
-- Diagnostics (`St.Diagnostics`, still set by `SyncProblems`) are drawn as `Style.Squiggles` squiggles; inline blame (`Doc.BlameInlay`) is the faint end-of-line text of `Style.Notes`.
+- Diagnostics (`Doc.Diagnostics`, set by `SyncProblems`) are drawn as `Style.Squiggles` squiggles; inline blame (`Doc.BlameInlay`) is the faint end-of-line text of `Style.Notes`.
 
 ### Keys, chords and the context menu
 

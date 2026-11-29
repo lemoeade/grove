@@ -701,13 +701,11 @@ func inEditorChecked(en func(a *App) bool, fn func(d *docs.Doc)) func(a *App) {
 	}
 }
 
-// foldImports 折起文件开头的导入：ged 的单栏编辑器折第一段 import，mygo 的编辑器自己认。
+// foldImports 折起文件开头的导入：ged 的单栏编辑器折第一段 import（还没画过没有可折的）。
 func foldImports(d *docs.Doc) {
 	if d.UsingEd() {
 		d.Ed.FoldImports()
-		return
 	}
-	d.St.FoldImports()
 }
 
 // Find 是 id 对应的命令；没有为 nil。

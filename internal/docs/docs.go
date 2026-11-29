@@ -98,7 +98,7 @@ type Doc struct {
 	Copy int
 
 	Buf    *text.Buffer
-	St     editor.State
+	model  editModel    // 光标、选择、只读、诊断、编辑器选项（model.go；门面在 editing.go）
 	Base   *text.Buffer // HEAD（历史版本：父提交）里的版本，编辑器槽里标出改动
 	Bitmap *ui.Bitmap   // 图片
 	Img    ImgView      // 图片视图（图片、SVG 预览、图片 diff）的缩放和滚动
@@ -251,10 +251,10 @@ type Doc struct {
 	// 这时看得见哪几行、滚到哪、编辑器命令、补全列表都问它（edit.go），光标和选中的字两边对齐（EdSel）。
 	Ed      *ged.Diff
 	EdOn    bool
-	EdSel   []text.Selection // 上次对齐时 St 的选择：St 的和它不一样就是 App 那边挪过光标（GoTo、Select、命令）
+	EdSel   []text.Selection // 上次对齐时模型的选择：模型的和它不一样就是 App 那边挪过光标（GoTo、Select、命令）
 	EdCompl *Completions     // ged 编辑器上开着的补全列表；nil 没开
 	EdTip   *Tip             // ged 编辑器上的悬停提示；nil 没有
-	EdRange []ged.Range      // 上次对齐时 ged 的选择（主光标最后）：ged 的变了才往 St 推
+	EdRange []ged.Range      // 上次对齐时 ged 的选择（主光标最后）：ged 的变了才往模型推
 	EdOut   bool             // 指针离开了悬停的那个字：提示上一帧也没被指着就关
 
 	// blame 装订线（⌃⌘B，app/blame.go）：按标签记，不进 state.json
@@ -306,10 +306,10 @@ func (d *Doc) JumpTo(j Jump) {
 	}
 	d.Pending = nil
 	p := text.Pos{Line: j.Line, Col: j.Col}
-	d.St.GoTo(p)
+	d.GoTo(p)
 	if j.Len > 0 {
 		start := d.Buf.Offset(p)
-		d.St.Select(start, min(start+j.Len, d.Buf.Len()))
+		d.Select(start, min(start+j.Len, d.Buf.Len()))
 	}
 }
 
@@ -318,7 +318,7 @@ func (d *Doc) Cursor() (p text.Pos, ok bool) {
 	if d.Buf == nil || d.Kind == Diff {
 		return p, false
 	}
-	return d.St.CursorPos(), true
+	return d.CaretPos(), true
 }
 
 // Key 认出"同一个标签"：同一个文件、同一个版本、同一项变更。
@@ -568,10 +568,10 @@ func (d *Doc) SetSettingsText(s string) {
 		d.markSaved()
 		return
 	default:
-		line = d.St.CursorPos().Line
+		line = d.CaretPos().Line
 		d.Buf.Reset(s)
 	}
-	d.St.Buffer, d.St.Label = d.Buf, d.Title
+	d.model.label = d.Title
 	d.Size, d.Enc = int64(len(s)), textenc.UTF8
 	d.Lines = CountLines(s)
 	if line > 0 {
@@ -580,7 +580,7 @@ func (d *Doc) SetSettingsText(s string) {
 }
 
 // SetSearchText 放进搜索编辑器的文字和每行指向的地方：只读、UTF-8；重写时光标留在原来那行（超出的到最后一行）。
-// 高亮（St.TextBackgrounds）清掉，界面按 Hits 重画。
+// 界面按 Hits 画高亮。
 func (d *Doc) SetSearchText(s string, hits []SearchHit) {
 	d.Gen.Cancel()
 	d.Loading, d.Info = false, ""
@@ -588,11 +588,11 @@ func (d *Doc) SetSearchText(s string, hits []SearchHit) {
 	if d.Buf == nil {
 		d.Buf = text.NewBuffer(s)
 	} else {
-		line = d.St.CursorPos().Line
+		line = d.CaretPos().Line
 		d.Buf.Reset(s)
 	}
 	d.Hits = hits
-	d.St.Buffer, d.St.Label, d.St.ReadOnly, d.St.TextBackgrounds = d.Buf, d.Title, true, nil
+	d.model.label, d.model.readOnly = d.Title, true
 	d.Size, d.Enc = int64(len(s)), textenc.UTF8
 	d.Lines = CountLines(s)
 	d.JumpTo(Jump{Line: min(line, max(0, d.Lines-1))})
@@ -648,7 +648,7 @@ func (d *Doc) SetTermText(s string, at time.Time) {
 	} else {
 		d.Buf.Reset(s)
 	}
-	d.St.Buffer, d.St.Label, d.St.ReadOnly = d.Buf, d.Title, true
+	d.model.label, d.model.readOnly = d.Title, true
 	d.Size, d.Enc = int64(len(s)), textenc.UTF8
 	d.Lines, d.Snap = CountLines(s), at
 	d.JumpTo(Jump{Line: max(0, d.Lines-1)})
@@ -668,7 +668,7 @@ func (d *Doc) Moved(rel string) {
 	d.Rel, d.Abs, d.Title = rel, filepath.Join(d.Root, filepath.FromSlash(rel)), path.Base(rel)
 	if d.Buf != nil {
 		d.Buf.SetLanguage(d.language())
-		d.St.Label = i18n.Tf("编辑 %s", d.Title)
+		d.model.label = i18n.Tf("编辑 %s", d.Title)
 	}
 	d.MD = nil     // 图片相对的目录变了
 	d.olOK = false // 语言可能换了
@@ -676,23 +676,21 @@ func (d *Doc) Moved(rel string) {
 
 // Share 让 d（同一个文件的另一份）跟上 o：共用 o 的缓冲区和对比基准，抄 o 从磁盘读来、保存时改的状态
 // （时间、大小、编码、冲突、换行、语言、缩进、路径）；d 自己的光标、滚动、折叠、查找、预览、图片缩放不动。
-// 缓冲区换了（o 重读建了新的）光标留在原来那行，还没读完时记下的跳转这时跳。
+// 缓冲区换了（o 重读建了新的）光标留在原来那行（滚动 ged 自己留着），还没读完时记下的跳转这时跳。
 func (d *Doc) Share(o *Doc) {
 	if d.Buf != o.Buf {
 		swap := d.Buf != nil && o.Buf != nil
 		var at text.Pos
-		var y float64
 		if swap {
-			at, y = d.St.CursorPos(), d.St.ScrollY()
+			at = d.CaretPos()
 			if at.Line >= o.Buf.LineCount()-1 {
 				at = text.Pos{Line: o.Buf.LineCount() - 1}
 			}
 		}
-		d.Buf, d.St.Buffer = o.Buf, o.Buf
+		d.Buf = o.Buf
 		d.mdOK, d.svgOK, d.cfOK, d.olOK = false, false, false, false
 		if swap {
-			d.St.GoTo(at)
-			d.St.SetScrollY(y)
+			d.GoTo(at)
 		}
 		if d.Pending != nil && d.Buf != nil {
 			d.JumpTo(*d.Pending)
@@ -707,7 +705,7 @@ func (d *Doc) Share(o *Doc) {
 	d.Mtime, d.Size, d.Mode, d.Enc, d.ForcedEnc = o.Mtime, o.Size, o.Mode, o.Enc, o.ForcedEnc
 	d.Lossy, d.Broken, d.Big, d.Lang, d.Indent, d.Locked = o.Lossy, o.Broken, o.Big, o.Lang, o.Indent, o.Locked
 	d.Base, d.BaseSum, d.NoBase = o.Base, o.BaseSum, o.NoBase
-	d.St.DiffBase, d.St.ReadOnly, d.St.Label = o.St.DiffBase, o.St.ReadOnly, o.St.Label
+	d.model.diffBase, d.model.readOnly, d.model.label = o.model.diffBase, o.model.readOnly, o.model.label
 }
 
 // IsMarkdown 是不是 Markdown 文件（能预览）。
@@ -1168,7 +1166,7 @@ func (d *Doc) ApplyFile(gen int, l Loaded) bool {
 		d.Hex = false
 		d.Bitmap, d.Enc, d.Big, d.Lossy, d.Broken = nil, l.Enc, l.Big, l.Lossy, l.Broken
 		d.setText(l)
-		d.St.ReadOnly = !l.Editable || d.Snapshot != 0 || d.Locked // 本地历史的那一份、硬性只读的只读
+		d.model.readOnly = !l.Editable || d.Snapshot != 0 || d.Locked // 本地历史的那一份、硬性只读的只读
 	}
 	return true
 }
@@ -1257,7 +1255,7 @@ func (d *Doc) ApplyVersion(gen int, l Loaded) bool {
 	default:
 		d.Size, d.Enc, d.Big, d.Lossy, d.Broken, d.Hex = l.Size, l.Enc, l.Big, l.Lossy, l.Broken, false
 		d.setText(l)
-		d.St.ReadOnly = true
+		d.model.readOnly = true
 	}
 	return true
 }
@@ -1323,13 +1321,12 @@ func (d *Doc) StopEdit() {
 }
 
 // setText 把读到的内容放进标签：后台建好了缓冲区的（新标签、大文件重读）直接换上，否则重设原来的；
-// 再换上 HEAD 里的版本。大文件重读换了缓冲区，光标留在原来那行（原来在最后一行的跟到新的最后一行）。
+// 再换上 HEAD 里的版本。大文件重读换了缓冲区，光标留在原来那行（原来在最后一行的跟到新的最后一行；滚动 ged 自己留着）。
 func (d *Doc) setText(l Loaded) {
 	swap := l.Buf != nil && d.Buf != nil
 	var at text.Pos
-	var y float64
 	if swap {
-		at, y = d.St.CursorPos(), d.St.ScrollY()
+		at = d.CaretPos()
 		if at.Line >= d.Buf.LineCount()-1 {
 			at = text.Pos{Line: l.Buf.LineCount() - 1}
 		}
@@ -1348,15 +1345,14 @@ func (d *Doc) setText(l Loaded) {
 			d.Buf.SetLanguage(lang)
 		}
 	}
-	d.St.Buffer, d.St.Label = d.Buf, i18n.Tf("编辑 %s", d.Title)
+	d.model.label = i18n.Tf("编辑 %s", d.Title)
 	if d.BasePending = l.BasePending(); !d.BasePending {
 		d.SetBase(l.Base, l.BaseSum)
 	} else { // 基准还在后台读：重读的先留着原来的（HEAD 多半没变，改动标记不闪），新标签先占位
 		d.holdGutter()
 	}
 	if swap {
-		d.St.GoTo(at)
-		d.St.SetScrollY(y)
+		d.GoTo(at)
 	}
 	if d.Pending != nil {
 		d.JumpTo(*d.Pending)
@@ -1371,14 +1367,14 @@ func (d *Doc) SetBase(base *text.Buffer, sum Sum) {
 	d.holdGutter()
 }
 
-// holdGutter 把槽里的基准交给编辑器。mygo 的装订线有 DiffBase 才留改动条那 6 px：基准还没读到、仓库里
+// holdGutter 把槽里的基准交给编辑器。装订线有 DiffBase 才留改动条那 6 px：基准还没读到、仓库里
 // 没有基准的（未跟踪、父提交里没有）拿文字自己占位，自己和自己比没有改动条，代码也不会在基准放上时横跳。
 // 不和 HEAD 比的（大文件、NoBase、二进制、十六进制）不留这一条。
 func (d *Doc) holdGutter() {
-	d.St.DiffBase = d.Base
+	d.model.diffBase = d.Base
 	if d.Base == nil && d.Buf != nil && d.Root != "" && !d.NoBase && !d.Big && !d.Hex && d.Enc != textenc.Binary &&
 		d.Buf.Len() <= MaxDiffBaseBytes {
-		d.St.DiffBase = d.Buf
+		d.model.diffBase = d.Buf
 	}
 }
 
@@ -1494,7 +1490,7 @@ func (d *Doc) ConvertUTF8() error {
 	if err := d.write(textenc.UTF8); err != nil {
 		return err
 	}
-	d.Enc, d.ForcedEnc, d.Lossy, d.St.ReadOnly = textenc.UTF8, "", false, false
+	d.Enc, d.ForcedEnc, d.Lossy, d.model.readOnly = textenc.UTF8, "", false, false
 	return nil
 }
 

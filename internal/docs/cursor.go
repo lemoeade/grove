@@ -23,7 +23,7 @@ func (d *Doc) CursorInfo() (line, col, sels, chars int) {
 	if d.Buf == nil {
 		return 1, 1, 1, 0
 	}
-	ss, head, ver := d.St.Selections(), d.St.Selection().Head, d.Buf.Version()
+	ss, head, ver := d.Selections(), d.Caret(), d.Buf.Version()
 	c := &d.cursor
 	if !c.ok || c.ver != ver || c.head != head || !slices.Equal(c.sels, ss) {
 		p := d.Buf.Pos(head)

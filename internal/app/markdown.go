@@ -177,21 +177,11 @@ func (a *App) EditorFont() ui.Font {
 	return f
 }
 
-// EditorOptions 把设置里的软换行（WrapOf）、空白字符和缩进（状态栏里给这个文件选过的优先）套到 d 的编辑器上；
+// EditorOptions 把设置里的软换行（WrapOf）和缩进（状态栏里给这个文件选过的优先）套到 d 的编辑器上；
 // 界面每帧画编辑器前调。
 func (a *App) EditorOptions(d *docs.Doc) {
 	s := &a.W.Shared.Settings
-	o, indent := docs.EditorOpts{Bindings: EditorBindings(), SoftWrap: a.WrapOf(d)}, d.Indent // 改过键的编辑器命令（keybind.go）
-	switch s.Whitespace {
-	case "all":
-		o.Whitespace = text.WhitespaceAll
-	case "trailing":
-		o.Whitespace = text.WhitespaceTrailing
-	case "none":
-		o.Whitespace = text.WhitespaceNone
-	default:
-		o.Whitespace = text.WhitespaceSelection
-	}
+	o, indent := docs.EditorOpts{SoftWrap: a.WrapOf(d)}, d.Indent
 	if indent == "" {
 		indent = s.Indent
 	}

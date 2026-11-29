@@ -63,7 +63,7 @@ func (d *Doc) CursorLines() []int {
 		return nil
 	}
 	var lines []int
-	for _, s := range d.St.Selections() {
+	for _, s := range d.Selections() {
 		lines = append(lines, d.Buf.Pos(s.Head).Line)
 	}
 	return lines

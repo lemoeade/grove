@@ -382,7 +382,7 @@ Staging itself: in the `git` package `TestHunkPatchApplies` / `TestHunkPatchOneO
 
 ## The ged editor in file tabs
 
-Every text tab uses ged too (the single-pane mode of `ged.NewEditor`, `ui/gedfile.go`): how it lines up with mygo's `editor.State`, completion and hover, the change bars, keys and the context menu, folding and the
+Every text tab uses ged too (the single-pane mode of `ged.NewEditor`, `ui/gedfile.go`): how it lines up with `Doc`'s edit model, completion and hover, the change bars, keys and the context menu, folding and the
 minimap are covered in [Editor widget (internal/ged)](editor.md#editor-component-internalged). Only one staging-related
 detail belongs here: the peek card opened by clicking the line number of a changed line (`Style.GutterClick` →
 `a.TogglePeek`) uses `peekCardAt` (`edPeekCard` computes the card's top from `CharBox`); see
@@ -409,7 +409,6 @@ bar (or a line number inside a changed hunk), or run the command `diff.peekHunk`
   each time (with the gutter taking over clicks, every frame has to ask whether there are hunks).
 - The editor's hunks are recomputed as the buffer changes, and `SyncPeek` follows along: if the hunk disappears, the card
   closes; when the selection changes, if the caret lands at the start of a hunk (previous / next change, the card's ↑ ↓) the card follows it, otherwise it closes.
-- The card is overlaid on the code (covering a few lines below the hunk), in both the mygo editor and the ged editor. To
-  insert it between two lines and push the code below down like VS Code does, mygo would need the regular editor
-  (`editor.State`) to reserve some height between lines for the caller to draw in; currently only mygo's Diff viewer has
-  that (`DiffState.Annotations` + `RenderAnnotation`, internally `blockAnnotation`), and `State` has no corresponding hook.
+- The card is overlaid on the code (covering a few lines below the hunk). To insert it between two lines and push the
+  code below down like VS Code does, ged's single-pane editor would need to reserve height between lines for the caller
+  to draw in; it has no such hook yet.

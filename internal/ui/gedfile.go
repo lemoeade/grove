@@ -18,13 +18,12 @@ import (
 )
 
 // 文件标签的编辑器用 Grove 自己画的单栏编辑器（ged.NewEditor）：排字、画、光标、编辑、查找、折叠、换行、粘性滚动
-// 都是 ged 的；mygo 的 editor.State（d.St）还在，缓冲区、光标和选中的字和它对齐着，所以 App 那边照旧问 St 的光标、
-// 调 St.GoTo / St.Select，代码片段、词补全、格式化、拖进来的字都不用改。对齐的规矩：
-//   - 每帧画之前：St 的选择和上次对齐时（Doc.EdSel）不一样，就是 App 那边挪过光标，把最新的那个给 ged（滚进视图），
-//     几个光标都给；
-//   - ged 接了事件以后（Style.Changed）：ged 的选择变了就推给 St。
+// 都是 ged 的；App 那边的光标和选中的字在 Doc 的编辑模型里（docs/editing.go：Selections、GoTo、Select），代码片段、
+// 词补全、格式化、拖进来的字都只碰模型。两边对齐的规矩：
+//   - 每帧画之前：模型的选择和上次对齐时（Doc.EdSel）不一样，就是 App 那边挪过光标，几个光标都给 ged（滚进视图）；
+//   - ged 接了事件以后（Style.Changed）：ged 的选择变了就推给模型。
 //
-// 多光标是 ged 的（打字、按键、⌥点击加光标都在 ged 里做），几个光标都和 St 对齐。
+// 多光标是 ged 的（打字、按键、⌥点击加光标都在 ged 里做），几个光标都和模型对齐。
 // 补全列表、悬停提示是这里画的（ged 不认 App），跳到定义走 App。
 
 // stickyOn：d 的编辑器要不要粘性滚动——设置开着、是文件标签、读好了、不是大文件和十六进制（Outline 再看语言和大小）。
@@ -38,7 +37,7 @@ func edWritable(d *docs.Doc) bool { return !d.ReadOnly() && d.Editable() }
 type gedFileKey struct{ d *docs.Doc }
 type gedFileRow struct{ d *docs.Doc }
 
-// edRange / edSel 在 St 的选择（字节偏移）和 ged 的选择（行、行里的字节）之间换。
+// edRange / edSel 在模型的选择（字节偏移）和 ged 的选择（行、行里的字节）之间换。
 func edRange(b *text.Buffer, s text.Selection) ged.Range {
 	a, h := b.Pos(s.Anchor), b.Pos(s.Head)
 	return ged.Range{AL: a.Line, AO: a.Col, BL: h.Line, BO: h.Col}
@@ -48,7 +47,7 @@ func edSel(b *text.Buffer, r ged.Range) text.Selection {
 	return text.Selection{Anchor: b.Offset(text.Pos{Line: r.AL, Col: r.AO}), Head: b.Offset(text.Pos{Line: r.BL, Col: r.BO})}
 }
 
-// edPull 把 St 的选择给 ged（App 那边挪过光标时）：几个光标都给，主光标最后。
+// edPull 把模型的选择给 ged（App 那边挪过光标时）：几个光标都给，主光标最后。
 func edPull(d *docs.Doc) {
 	sels := d.Selections()
 	if slices.Equal(sels, d.EdSel) {
@@ -66,7 +65,7 @@ func edPull(d *docs.Doc) {
 	d.EdRange = d.Ed.Selections()
 }
 
-// edPush 把 ged 的选择推给 St（ged 的变了才推）。
+// edPush 把 ged 的选择推给模型（ged 的变了才推）。
 func edPush(d *docs.Doc) {
 	rs := d.Ed.Selections()
 	if slices.Equal(rs, d.EdRange) {
@@ -161,7 +160,7 @@ func gedFile(a *app.App, c *wui.Context, d *docs.Doc, keys func(wui.InputEvent) 
 		return keys(ev)
 	}
 	s.Intercept = func(ev wui.InputEvent) bool {
-		edPull(d) // App 在两帧之间挪了 St 的光标（St.Select 后紧接着打字）：先对齐再接这个事件
+		edPull(d) // App 在两帧之间挪了光标（Select 后紧接着打字）：先对齐再接这个事件
 		if len(list) > 0 && ev.Kind == wui.InputKeyDown && ev.Mods&(wui.Super|wui.Ctrl|wui.Alt) == 0 {
 			cl := d.EdCompl
 			switch ev.Key {
@@ -291,7 +290,7 @@ func bracketColors(t *wui.Theme) []wui.Color {
 
 // edFallback 是 ged 自己不做的命令：跳行开命令面板的 ":"，补全、跳到定义、悬停、丢弃这一块走 App。
 func edFallback(a *app.App, d *docs.Doc, cmd text.Command) bool {
-	edPush(d) // ged 刚挪过的光标先推给 St：下面问的是 St 的光标
+	edPush(d) // ged 刚挪过的光标先推给模型：下面问的是模型的光标
 	switch cmd {
 	case text.GoToLine:
 		a.OpenPalette(":")

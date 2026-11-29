@@ -39,7 +39,7 @@ func TestMirrorTabs(t *testing.T) {
 	if got := groupTitles(a); len(got) != 2 || !slices.Equal(got[0], []string{"a.txt"}) || !slices.Equal(got[1], []string{"a.txt"}) {
 		t.Fatalf("分出来的组：%q", got)
 	}
-	if m == d || m.Copy != 1 || d.Copy != 0 || m.Buf != d.Buf || m.St.Buffer != d.Buf || m.Base != d.Base || m.Key() == d.Key() || !m.Pinned {
+	if m == d || m.Copy != 1 || d.Copy != 0 || m.Buf != d.Buf || m.Base != d.Base || m.Key() == d.Key() || !m.Pinned {
 		t.Fatalf("镜像：copy %d，共用缓冲区 %v、基准 %v", m.Copy, m.Buf == d.Buf, m.Base == d.Base)
 	}
 	if m.CaretPos().Line != 5 || a.GroupOf(m) != a.Ws.Grp || !a.WantsFocus(FocusEditor) {
@@ -117,7 +117,7 @@ func TestMirrorTabs(t *testing.T) {
 	n := a.OpenMirror(m)
 	a.ReopenWithEncoding(m, textenc.Encoding("GB18030"))
 	wait("换编码", func() bool { return m.ForcedEnc == "GB18030" && n.ForcedEnc == "GB18030" && !m.Loading })
-	if n.Buf != m.Buf || n.St.Buffer != m.Buf {
+	if n.Buf != m.Buf {
 		t.Fatal("换编码后镜像没跟上新的缓冲区")
 	}
 	if a.CanHex(m) || a.CanHex(n) {

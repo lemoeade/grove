@@ -40,7 +40,7 @@ func openGedFile(t *testing.T) (*app.App, *wui.Tester, *docs.Doc, string, func(s
 	return a, tt, d, filepath.Join(repo.Root, "demo.go"), wait
 }
 
-// 文件标签用 ged 画：点了放光标（St 跟着），打字进缓冲区，App 挪 St 的光标 ged 跟着，保存写盘，看得见的行、
+// 文件标签用 ged 画：点了放光标（模型跟着），打字进缓冲区，App 挪光标 ged 跟着，保存写盘，看得见的行、
 // 查找条、折叠命令都走 ged。
 func TestGedFileEdit(t *testing.T) {
 	a, tt, d, path, _ := openGedFile(t)
@@ -53,7 +53,7 @@ func TestGedFileEdit(t *testing.T) {
 		t.Fatalf("点了第 3 行行首，ged 的光标在 %d:%d（%v）", l, o, ok)
 	}
 	if want := len("package demo\n\n"); uitest.Cursor(d) != want {
-		t.Fatalf("St 的光标 %d，应跟到 %d", uitest.Cursor(d), want)
+		t.Fatalf("模型的光标 %d，应跟到 %d", uitest.Cursor(d), want)
 	}
 	tt.Type("x")
 	tt.Frame()
@@ -61,13 +61,13 @@ func TestGedFileEdit(t *testing.T) {
 		t.Fatalf("打了 x：%q", line(2))
 	}
 	if want := len("package demo\n\nx"); uitest.Cursor(d) != want {
-		t.Fatalf("打字后 St 的光标 %d，应是 %d", uitest.Cursor(d), want)
+		t.Fatalf("打字后模型的光标 %d，应是 %d", uitest.Cursor(d), want)
 	}
 
 	d.GoTo(text.Pos{Line: 6, Col: 1}) // App 挪光标（跳到符号、搜索结果那样）
 	tt.Frame()
 	if l, o, _ := g.Caret(); l != 6 || o != 1 {
-		t.Fatalf("St.GoTo 后 ged 的光标在 %d:%d", l, o)
+		t.Fatalf("GoTo 后 ged 的光标在 %d:%d", l, o)
 	}
 	if first, last := d.VisibleLines(); last <= first {
 		t.Errorf("看得见的行 %d–%d：该问 ged 的", first, last)
@@ -103,9 +103,9 @@ func TestGedFileEdit(t *testing.T) {
 	}
 }
 
-// 多光标：St 有两个光标时打字两处都进，ged 把另一个光标当 Extra 画；Esc 只留一个；⌥点击加光标。
+// 多光标：模型有两个光标时打字两处都进；Esc 只留一个；⌥点击加光标；注册表里的多光标、删行命令走 ged。
 func TestGedFileMultiCursor(t *testing.T) {
-	_, tt, d, _, _ := openGedFile(t)
+	a, tt, d, _, _ := openGedFile(t)
 	g := d.Ed
 	line := func(i int) string { return strings.Split(uitest.Text(d), "\n")[i] }
 	off := func(l, c int) int { return d.Buf.Offset(text.Pos{Line: l, Col: c}) }
@@ -141,6 +141,35 @@ func TestGedFileMultiCursor(t *testing.T) {
 	tt.Frame()
 	if line(0) != "#package demo" || line(1) != "#" {
 		t.Fatalf("点击 + ⌥点击两处打 #：%q / %q", line(0), line(1))
+	}
+
+	// 菜单、命令面板来的编辑器命令（App.Exec → Doc.Run → ged）
+	d.GoTo(text.Pos{Line: 4, Col: 2})
+	tt.Frame()
+	a.Exec("editor.addCursorBelow")
+	tt.Frame()
+	if n := len(d.Selections()); n != 2 {
+		t.Fatalf("加光标后 %d 个光标", n)
+	}
+	d.GoTo(text.Pos{Line: 4, Col: 3}) // "return"
+	tt.Frame()
+	a.Exec("editor.selectNext")
+	a.Exec("editor.selectAllMatches")
+	tt.Frame()
+	if n := len(d.Selections()); n != 2 || d.SelectedText() != "return\nreturn" {
+		t.Fatalf("选中所有 return：%d 处 %q", n, d.SelectedText())
+	}
+	txt := uitest.Text(d)
+	d.GoTo(text.Pos{Line: 1})
+	tt.Frame()
+	a.Exec("editor.deleteLine")
+	tt.Frame()
+	if uitest.Text(d) == txt {
+		t.Fatal("删除行没改文字")
+	}
+	d.Exec(text.Undo)
+	if uitest.Text(d) != txt {
+		t.Fatal("撤销没回去")
 	}
 }
 
@@ -268,7 +297,7 @@ func TestGedFileMarks(t *testing.T) {
 	}
 
 	at := d.Buf.Offset(text.Pos{Line: 6, Col: 1})
-	d.SetDiagnostics(d.Buf.Version(), []text.Diagnostic{{Start: at, End: at + len("return"), Severity: text.SeverityWarning, Message: "别这样写", Source: "vet"}})
+	d.SetDiagnostics(d.Buf.Snapshot(), []text.Diagnostic{{Start: at, End: at + len("return"), Severity: text.SeverityWarning, Message: "别这样写", Source: "vet"}})
 	tt.Frame()
 	sq := edSquiggles(d, fullCodeTheme(lightTheme()))
 	if len(sq) != 1 || sq[0].AL != 6 || sq[0].AO != 1 || sq[0].BO != 7 {

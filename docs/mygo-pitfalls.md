@@ -229,7 +229,6 @@ Add new problems to the matching section. If a similar entry already exists, upd
   `InputCompose`'s `Caret` is a rune index, and an empty `Text` means composition ended; the Edit menu's (`RoleEditMenu`) cut, paste, undo and redo arrive at the focused element as `InputCommand`.
 - Every `editor.Buffer.Edit` is one undo step: mygo's logic for merging consecutive typing into one step (`editTyping`) isn't exported, and only its own editor view can use it.
   ged records how many `Edit`s each group merged and calls `Undo` that many times on undo (`ged/edit.go`); if the buffer was changed elsewhere (version mismatch) it stops undoing by group.
-- `editor.State.Label` registers the editor as a text field label, so in the Tester `tt.Click("编辑 a.txt")` focuses it.
 - A focused mygo `editor.View` keeps drawing: mygo's `ui/editor` schedules a frame every 500 ms to blink the caret, with no switch to turn it off, and frame memory is only released after 2 seconds without new frames,
   so it costs an extra 100–200 MB and continuous CPU. This is one reason every text tab and Diff is drawn by ged (whose caret doesn't blink); don't bring `editor.View` back.
 - `DiffState.GoToHunk(i)` puts the caret at the start of that hunk and scrolls only if it's out of view, to the center (after the view has been laid out). mygo has no public scrolling API, so "first change" lands in the center of the view, not the upper third.
@@ -257,8 +256,8 @@ Add new problems to the matching section. If a similar entry already exists, upd
 - `Loading` isn't set on reload: reloading a tab that already has a buffer doesn't clear it. In tests, wait for a reload by checking the content (`strings.HasSuffix(d.Buf.String(), …)`) or `Gen`, not `!d.Loading`.
 - `unsafe.String` is only for byte data the caller owns exclusively: `textenc.DecodeWith(data, …, owned=true, …)` borrows the UTF-8 `data` as a string without copying, and the caller must never modify `data` afterwards
   (fine for what `ReadFile` read or what `git.Blob` returned). For bytes passed in by others use `Decode` (which copies); `TestSameBaseHash` checks this convention.
-- `editor.State.Run` ignores ReadOnly (mygo only checks it on the keyboard input path): on read-only tabs (historical versions, big files) `St.Run(editor.DeleteLine)` still changes the text.
-  Editor commands in the command palette must check `Enabled` themselves inside `Run` (`inEditorChecked`), not rely on the palette's disabled state alone; `Exec`, custom shortcuts and menus all go through `Run`.
+- Editor commands in the command palette must check `Enabled` themselves inside `Run` (`inEditorChecked`), not rely on the palette's disabled state alone; `Exec`, custom shortcuts and menus all go through `Run`.
+  (mygo's old `editor.State.Run` ignored ReadOnly, so read-only tabs got edited this way; ged and `Doc.Exec` check it now, but the rule stays.)
 - mygo editor commands that process the whole text compute on the main thread: Fold All / Fold Level N / Fold Recursively compute every fold range, and Select All Occurrences and splitting into one cursor per line scan the entire document.
   On a 64 MB file Fold All hadn't finished after five minutes and splitting cursors took 18.7 s, so the command table marks these `whole`, disabled above `MaxWholeTextBytes` (1 MB). Before adding a command to the table, try it once on a 64 MB file.
 - The blame gutter must re-check the scroll position at draw time: the editor still scrolls itself inside `Draw` (caret jumping out of view, drag-selecting at an edge, soft wrap measuring new line heights), so `ScrollY` / `LineTop` read while building the UI
@@ -274,9 +273,8 @@ Add new problems to the matching section. If a similar entry already exists, upd
   other disk writes in the app (rename / move, restore, `>restore`) call `LocalHist()` themselves to record.
 - Saving the settings document doesn't write to disk: `docs.SettingsDoc` is an editable in-memory document, and `Save` / `WriteDoc` hand it to `applySettingsDoc`. When adding a save entry point, keep it out of the file write path (it has no `Abs`).
   When settings change elsewhere (the settings window, ⌘=, import), `syncSettingsDocs` in `SettingsChanged` replaces settings documents that haven't been edited and leaves edited ones alone.
-- The `editor.State` under ged's file editor has no view: `Selections` / `GoTo` / `Select` / `Insert` / `Run` still work (they touch only the buffer, and undo is the buffer's too),
-  but layout-based values like `ScrollY` / `LineTop` / `VisibleLines` are meaningless, and `Run(Copy / Cut / Paste)` can't reach the window's clipboard (go through `a.W.Proc.CopyText` / `ReadClipboard`).
-  To know which lines are visible or to scroll, use `Doc.VisibleLines` / `ScrollTo` (`docs/edit.go`) rather than asking St; before adding new code that touches St's view, check `Doc.UsingEd`.
+- `Doc`'s edit model (`docs/model.go`) has no view: `Selections` / `GoTo` / `Select` / `Insert` work on the buffer alone, but `Doc.Exec` runs only Undo / Redo / Select All, and `VisibleLines` / `TopLine` / `ScrollTo` (`docs/edit.go`) return nothing or do nothing until ged has drawn the tab (`Doc.UsingEd`).
+  Headless tests that need editor commands (multi-cursor, line commands, folding) draw the tab and go through ged (`ui/gedfile_test.go`).
 - When testing ged's file editor the keyboard doesn't land on the editor by itself: after `OpenFile` call `a.RequestFocus(app.FocusEditor)` and wait for `d.Ed.Focused()` before typing (`openGedFile`).
 
 ## Terminal and termd

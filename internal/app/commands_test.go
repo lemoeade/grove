@@ -261,9 +261,9 @@ func TestEditorCommands(t *testing.T) {
 
 	d := a.OpenFile(repo, "a.go", true)
 	wait("读 a.go", func() bool { return d.Buf != nil && d.Base != nil })
-	txt := d.Buf.String()
 
-	// 英文名搜得到，标题上不标字；分组写"编辑器 · 折叠"；从面板跑完键盘回到编辑器
+	// 英文名搜得到，标题上不标字；分组写"编辑器 · 折叠"；从面板跑完键盘回到编辑器（命令在 ged 里的效果见
+	// ui 的 TestGedFileEdit / TestGedFileMultiCursor：这里没画编辑器）
 	p := &a.Ws.Palette
 	a.OpenPalette(">foldAll")
 	a.UpdatePalette()
@@ -272,39 +272,8 @@ func TestEditorCommands(t *testing.T) {
 	}
 	a.DropFocus(FocusEditor)
 	a.AcceptPalette(0)
-	if p.Open || !a.WantsFocus(FocusEditor) || len(d.Folded()) < 2 {
-		t.Fatalf("全部折叠：open=%v focus=%v folded=%v", p.Open, a.WantsFocus(FocusEditor), d.Folded())
-	}
-	a.Exec("editor.unfoldAll")
-	if len(d.Folded()) != 0 {
-		t.Fatalf("全部展开后还折着 %v", d.Folded())
-	}
-	a.Exec("editor.foldImports")
-	if got := d.Folded(); !slices.Equal(got, []int{2}) {
-		t.Fatalf("折叠导入：%v", got)
-	}
-	a.Exec("editor.unfoldAll")
-
-	// 多光标：在下一行加光标；选中所有相同的（光标在 fmt 上）
-	d.GoTo(text.Pos{Line: 9, Col: 3})
-	a.Exec("editor.addCursorBelow")
-	if got := len(d.Selections()); got != 2 {
-		t.Fatalf("加光标后 %d 个光标", got)
-	}
-	d.GoTo(text.Pos{Line: 9, Col: 3})
-	a.Exec("editor.selectAllMatches")
-	if got := len(d.Selections()); got != 2 || d.SelectedText() != "fmt\nfmt" {
-		t.Fatalf("选中所有 fmt：%d 处 %q", got, d.SelectedText())
-	}
-	// 改文字的：删除行，撤销回去
-	d.GoTo(text.Pos{Line: 14, Col: 0})
-	a.Exec("editor.deleteLine")
-	if d.Buf.String() == txt || !d.Modified() {
-		t.Fatal("删除行没改文字")
-	}
-	d.Exec(text.Undo)
-	if d.Buf.String() != txt {
-		t.Fatal("撤销没回去")
+	if p.Open || !a.WantsFocus(FocusEditor) {
+		t.Fatalf("全部折叠：open=%v focus=%v", p.Open, a.WantsFocus(FocusEditor))
 	}
 	if !a.CanRun(Find("editor.nextHunk")) || !a.CanRun(Find("editor.revertHunk")) {
 		t.Error("跟踪了的文件有 HEAD 基准，跳改动、还原改动应能用")

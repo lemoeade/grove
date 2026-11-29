@@ -108,25 +108,24 @@ type lintJob struct {
 	again *lintSnap // 跑着时又存了一次：跑完照它再跑一次
 }
 
-// lintSnap 是要检查那一刻的标签：存过的文字（磁盘上的就是它）和版本，回来时按它算位置，之后的编辑由编辑器挪。
+// lintSnap 是要检查那一刻的标签：存过的文字（磁盘上的就是它），回来时按它算位置，之后的编辑由编辑模型挪。
 type lintSnap struct {
 	d    *docs.Doc
 	buf  *text.Buffer
-	ver  uint64
 	text string // 改了没存时为空：磁盘上的不是这份，回来时按那时的文字算
 }
 
 func snapOf(d *docs.Doc) lintSnap {
-	s := lintSnap{d: d, buf: d.Buf, ver: d.Buf.Version()}
+	s := lintSnap{d: d, buf: d.Buf}
 	if !d.Modified() {
 		s.text = d.Buf.String()
 	}
 	return s
 }
 
-// lintAnchor 是交给编辑器的诊断按哪一版文字算的：编辑器沿着之后的编辑自己挪。
+// lintAnchor 是交给编辑器的诊断按哪一版文字算的：编辑模型沿着之后的编辑自己挪。
 type lintAnchor struct {
-	ver uint64
+	rev docs.Revision
 	ds  []text.Diagnostic
 }
 
@@ -465,7 +464,7 @@ func (a *App) setProblems(k lintKey, ps []Problem, sn lintSnap) {
 	a.touchProblems(touched)
 	// 照着跑的那个标签：按跑那一刻的文字算位置，交给编辑器从那一版挪过来（跑的时候又打了字也对得上）
 	if d := sn.d; sn.text != "" && d.Buf == sn.buf && touched[d.Abs] {
-		p.anchors[sn.buf] = lintAnchor{sn.ver, diagnosticsIn(sn.text, a.problemsOf(d.Abs))}
+		p.anchors[sn.buf] = lintAnchor{docs.StringRev(sn.text), diagnosticsIn(sn.text, a.problemsOf(d.Abs))}
 	}
 }
 
@@ -604,18 +603,18 @@ func (a *App) SyncProblems(d *docs.Doc) {
 	if first && len(ps) == 0 {
 		return
 	}
-	cur := d.Buf.Version()
+	cur := d.Buf.Snapshot()
 	d.SetDiagnostics(cur, nil)
 	if len(ps) == 0 {
 		return
 	}
 	if an, ok := p.anchors[d.Buf]; ok {
-		d.SetDiagnostics(an.ver, an.ds)
+		d.SetDiagnostics(an.rev, an.ds)
 		if len(d.Diagnostics()) > 0 || len(an.ds) == 0 {
 			return
 		}
 	}
-	ds := diagnosticsIn(d.Buf.String(), ps)
+	ds := diagnosticsIn(cur.String(), ps)
 	if p.anchors == nil {
 		p.anchors = map[*text.Buffer]lintAnchor{}
 	}

@@ -76,22 +76,14 @@ const inlineBlameMax = 60
 // SyncInlineBlame 每帧画编辑器前调（行内 blame）：键盘所在（current）的文件标签、开着行内 blame 时按需读 blame，
 // 在光标所在行（多光标是最新的那个，和状态栏的行列一样）的行尾放一条"作者，多久前 · 摘要"。别的标签、关掉了、
 // 改了没存或正在重读（行号可能对不上，免得说错人）、读不了、太大都不放（装订线那边有说明）。
-// 和上一帧一样就不再交给编辑器（SetInlays 每次都重排那一行）。
+// 界面（ui/gedfile.go）照 d.BlameInlay 画。
 func (a *App) SyncInlineBlame(d *docs.Doc, current bool) {
 	var in text.Inlay
 	if current && a.W.Shared.Settings.InlineBlame && d.Kind == docs.File && a.CanBlame(d) {
 		a.EnsureBlame(d)
 		in = inlineBlame(d)
 	}
-	if in == d.BlameInlay {
-		return
-	}
 	d.BlameInlay = in
-	if in.Text == "" {
-		d.SetInlays(nil)
-		return
-	}
-	d.SetInlays([]text.Inlay{in})
 }
 
 // inlineBlame 是 d 光标所在行行尾的那一条；Text 为空 = 不放。

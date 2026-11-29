@@ -1059,7 +1059,8 @@ func (a *App) lspDiagnostics(ev lsp.Diagnostics, ps []Problem) {
 	a.touchProblems(map[string]bool{abs: true})
 	if b, ok := ev.Holder.(*text.Buffer); ok && ev.Text != nil && a.Ws.lsps.docs[b] != nil {
 		if s, ok := ev.Text.(interface{ String() string }); ok {
-			p.anchors[b] = lintAnchor{ev.Version, diagnosticsIn(s.String(), a.problemsOf(abs))}
+			txt := s.String()
+			p.anchors[b] = lintAnchor{docs.StringRev(txt), diagnosticsIn(txt, a.problemsOf(abs))}
 		}
 	}
 }

@@ -97,7 +97,7 @@ func TestApplyFileBig(t *testing.T) {
 	d.GoTo(text.Pos{Line: 1000, Col: 3})
 	buf := d.Buf
 	open(t, d)
-	if d.Buf == buf || d.St.Buffer != d.Buf {
+	if d.Buf == buf {
 		t.Fatal("大文件重读应换上后台建好的缓冲区")
 	}
 	if p := d.CaretPos(); p.Line != 1000 || p.Col != 3 {
@@ -173,7 +173,7 @@ func TestGrowsBig(t *testing.T) {
 		t.Fatal(err)
 	}
 	open(t, d)
-	if !d.Big || d.Buf == buf || d.Buf.Language() != highlight.LanguageFor("a.go") || !d.ReadOnly() || d.St.Buffer != d.Buf {
+	if !d.Big || d.Buf == buf || d.Buf.Language() != highlight.LanguageFor("a.go") || !d.ReadOnly() {
 		t.Fatalf("变大了：big=%v 换了缓冲区=%v readOnly=%v", d.Big, d.Buf != buf, d.ReadOnly())
 	}
 	os.WriteFile(d.Abs, []byte("package a\n"), 0o644)

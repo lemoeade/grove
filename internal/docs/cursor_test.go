@@ -9,7 +9,6 @@ import (
 // 状态栏的行列：列按字数（中文一个字算一列，Tab 算一个），选中的字数按 rune（跨行的换行算一个），几处选区。
 func TestCursorInfo(t *testing.T) {
 	d := &Doc{Kind: File, Title: "a.txt", Buf: text.NewBuffer("中文\tab\n第二行\n")}
-	d.St.Buffer = d.Buf
 	at := len("中文\ta")
 	d.Select(at, at)
 	if line, col, sels, chars := d.CursorInfo(); line != 1 || col != 5 || sels != 1 || chars != 0 {

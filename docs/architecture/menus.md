@@ -30,7 +30,6 @@ triangle, disabled items can't explain why, and the click outside falls through 
   - The title bar breadcrumbs (`dirMenu`, two levels of submenus, at most `crumbMenuMax` 80 items per level): Grove's menu builds
     submenus along with everything else in `menuCollect` every frame, which in the worst case is hundreds of thousands of items;
     submenus would first have to be built on demand.
-  - The editor's context menu (`d.St.ContextMenu`, opened by mygo's editor itself, which Grove can't take over).
 - `root` calls `c.SetMenuPresentation(wui.PopoverMenus)` every frame: the remaining mygo menus above, and the edit menus of text
   fields and selectable text, are all drawn by mygo inside the window (in the style of mygo's `PopoverMenu`, not Grove's menus); the
   menu bar and Dock menu are still the system's.

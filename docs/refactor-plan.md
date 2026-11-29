@@ -375,12 +375,13 @@ owns editing, and become a real interface only with D1-B. What is still named fr
 is the widgets (`View`, `State`, `DiffState`, `Theme`, the find / go-to-line bars) and command-ID strings, which 5b
 removes. 5a is closed.
 
-**Phase 5b progress**: the editing seam is in. `docs/editing.go` puts the editing model on `Doc` (caret, selections,
-insert, go to, `Exec` for buffer-level commands, read-only, diagnostics, inlays, folds, diff base, editor options), delegating
-to mygo's `St` for now; `app`, the tests and ui code outside the drawing paths use it instead of `St`, so swapping the
-engine later touches that one file. The arch metric `docs/st-refs` counts what still reaches `Doc.St` from `app` / `ui`
-(31: the mygo widget set-up in `ui/tabs.go`, `sticky.go`, `hover.go`, `peek.go`, and a few tests that read drawing
-state); it reaches 0 when `St` is deleted.
+**Phase 5b progress**: `St` is deleted. `docs/model.go` is Grove's own edit model on `Doc` (selections with the primary
+last, read-only, diagnostics, label, diff base, editor options), behind the API in `docs/editing.go`. Positions are byte
+offsets stamped with the revision they were set against and rebased lazily on read by a common prefix / suffix diff, so
+edits from formatting, undo, language servers and reloads move carets and diagnostics without hooks into every writer.
+Multi-cursor execution and undo grouping moved into ged (`ged/multi.go`); without a view `Doc.Exec` runs only Undo /
+Redo / Select All on the buffer. The arch metric `docs/st-refs` is 0. What remains for 5b is mygo's `DiffState` (the
+diff model behind `Doc.DiffSt`), then the memory measurement and the race run.
 
 **Phase 3 progress**: frames run in three phases (`BeginFrame` / `EndFrame` / `AfterFrame`). Every modal is one item on the
 window's dialog stack (`Window.dialogs`; `ShowDialog` / `Dismiss` / `Top[T]`), which replaces the per-dialog "open"

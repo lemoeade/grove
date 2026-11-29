@@ -2,9 +2,9 @@ package docs
 
 import "github.com/lemoeade/grove/internal/text"
 
-// 文件标签有两种编辑器：mygo 的（St 画）和 Grove 自己画的 ged 单栏编辑器（Ed，ui/gedfile.go）。用 ged 时 St 还在：
-// 光标、选中的字、缓冲区和它对齐着，App 照旧问 St 的光标、调 St.GoTo、St.Select；只有要看界面的（看得见哪几行、
-// 滚动、查找条、补全列表、悬停提示、编辑器命令）走下面这几个，画的是 ged 时问 ged。
+// 文件标签的编辑器是 Grove 自己画的 ged 单栏编辑器（Ed，ui/gedfile.go）。光标、选中的字在编辑模型里（editing.go），
+// 和 ged 每帧对齐；要看界面的（看得见哪几行、滚动、查找条、补全列表、悬停提示、编辑器命令）走下面这几个，问 ged。
+// 还没画过（刚打开、不起界面的测试）时这些没有界面可问：看得见的行是 0, 0，滚动不做，命令只做不要界面的（Exec）。
 
 // UsingEd 是上一帧画的是 ged 的单栏编辑器。
 func (d *Doc) UsingEd() bool { return d.EdOn && d.Ed != nil }
@@ -14,19 +14,18 @@ func (d *Doc) VisibleLines() (first, last int) {
 	if d.UsingEd() {
 		return d.Ed.VisibleLines()
 	}
-	return d.St.VisibleLines()
+	return 0, 0
 }
 
-// TopLine 是上一帧顶上那一行（从 0 起），ged 带小数（滚上去了几分之几），mygo 的编辑器是整数；还没画过 ok 为 false。
+// TopLine 是上一帧顶上那一行（从 0 起，带小数：滚上去了几分之几）；还没画过 ok 为 false。
 func (d *Doc) TopLine() (float64, bool) {
 	if d.UsingEd() {
 		return d.Ed.TopLine()
 	}
-	first, last := d.St.VisibleLines()
-	return float64(first), last > 0
+	return 0, false
 }
 
-// RowOf 是第 line 行（可带小数）从编辑器的第几个屏幕行起（折行的行占几行、折起来的不占）；mygo 的编辑器一行一个屏幕行。
+// RowOf 是第 line 行（可带小数）从编辑器的第几个屏幕行起（折行的行占几行、折起来的不占）；没画过一行一个屏幕行。
 func (d *Doc) RowOf(line float64) float64 {
 	if d.UsingEd() {
 		return d.Ed.RowOf(line)
@@ -42,30 +41,26 @@ func (d *Doc) LineAtRow(v float64) float64 {
 	return v
 }
 
-// ScrollToFrac 把第 line 行（可带小数）滚到顶上；mygo 的编辑器只认整行。
+// ScrollToFrac 把第 line 行（可带小数）滚到顶上。
 func (d *Doc) ScrollToFrac(line float64) {
 	if d.UsingEd() {
 		d.Ed.ScrollToLineFrac(line)
-		return
 	}
-	d.St.ScrollTo(int(line))
 }
 
 // ScrollTo 把第 line 行滚到顶上。
 func (d *Doc) ScrollTo(line int) {
 	if d.UsingEd() {
 		d.Ed.ScrollToLine(line)
-		return
 	}
-	d.St.ScrollTo(line)
 }
 
-// Run 在编辑器里执行一个编辑器命令（菜单、命令面板来的），做了返回 true。ged 自己不做的它交给 St（见 ui/gedfile.go）。
+// Run 在编辑器里执行一个编辑器命令（菜单、命令面板来的），做了返回 true；还没画过只做不要界面的（Exec）。
 func (d *Doc) Run(cmd text.Command) bool {
 	if d.UsingEd() {
 		return d.Ed.Command(cmd)
 	}
-	return d.St.Run(cmd)
+	return d.Exec(cmd)
 }
 
 // Completions 是 ged 编辑器上的补全列表：从缓冲区第 Start 个字节到光标是正在打的词，Items 是给的候选
@@ -76,13 +71,9 @@ type Completions struct {
 	Sel   int
 }
 
-// ShowCompletions 开补全列表（和 State.ShowCompletions 一样）：从 start 到光标的字被选中的那项换掉。
+// ShowCompletions 开补全列表：从 start 到光标的字被选中的那项换掉。
 func (d *Doc) ShowCompletions(start int, items []text.Completion) {
-	if d.UsingEd() {
-		d.EdCompl = &Completions{Start: start, Items: items}
-		return
-	}
-	d.St.ShowCompletions(start, items)
+	d.EdCompl = &Completions{Start: start, Items: items}
 }
 
 // Tip 是编辑器上的悬停提示：对着缓冲区 [Start, End) 那几个字，Code 是声明（等宽字画），Body 是下面画的
@@ -98,10 +89,5 @@ type Tip struct {
 // ShowTip 开悬停提示 t（ged 画编辑器时挂在 EdTip 上的那张卡）。
 func (d *Doc) ShowTip(t *Tip) { d.EdTip = t }
 
-// EditorFocused 是编辑器上一帧有键盘焦点（ged 的或 mygo 的，看这一帧用的哪个）。
-func (d *Doc) EditorFocused() bool {
-	if d.UsingEd() {
-		return d.Ed.Focused()
-	}
-	return d.St.Focused()
-}
+// EditorFocused 是编辑器上一帧有键盘焦点。
+func (d *Doc) EditorFocused() bool { return d.UsingEd() && d.Ed.Focused() }

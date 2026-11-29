@@ -174,7 +174,8 @@ func TestEditorDisplayOptions(t *testing.T) {
 		wait("打开 "+name, func() bool { return tt.Focused("编辑 " + name) })
 		return a.CurrentDoc()
 	}
-	checked := func() bool { return app.Find("view.softWrap").Checked(a) }
+	on := func(id string) bool { return app.Find(id).Checked(a) }
+	checked := func() bool { return on("view.softWrap") }
 	d := open("a.txt")
 	txt := uitest.Text(d)
 	if !d.SoftWrap() || !checked() {
@@ -217,8 +218,8 @@ func TestEditorDisplayOptions(t *testing.T) {
 	d = open("a.txt")
 	a.Exec("view.whitespace")
 	tt.Frame()
-	if d.St.Whitespace != text.WhitespaceAll {
-		t.Fatalf("空白字符 %v", d.St.Whitespace)
+	if !on("view.whitespace") {
+		t.Fatal("空白字符没打开")
 	}
 	st, err := uitest.LoadState(stateDir)
 	if err != nil {
