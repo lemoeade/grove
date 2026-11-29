@@ -37,8 +37,20 @@ func TestSearchEditorUI(t *testing.T) {
 	mustText(t, tt, "双击、回车或 ⌘点一行，打开那个文件到那一行")
 	mustText(t, tt, "上下文 2 行")
 	mustText(t, tt, "只读 · 搜索结果")
-	if len(d.St.TextBackgrounds) != 1 {
-		t.Errorf("底色 %+v", d.St.TextBackgrounds)
+	if !d.UsingEd() {
+		t.Fatal("搜索编辑器没用 ged 的编辑器")
+	}
+	marks := 0
+	for i, l := range strings.Split(uitest.Text(d), "\n") {
+		for _, m := range searchLineMarks(d, wui.Color{})(i) {
+			if got := l[m.Start:m.End]; got != "改过" {
+				t.Errorf("第 %d 行涂了 %q", i, got)
+			}
+			marks++
+		}
+	}
+	if marks != 1 {
+		t.Errorf("涂了 %d 处", marks)
 	}
 	accessCheck(t, tt, "搜索编辑器")
 

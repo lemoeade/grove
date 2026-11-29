@@ -207,6 +207,9 @@ func TestSettingsDoc(t *testing.T) {
 		t.Fatalf("设置文档的内容：\n%s", txt)
 	}
 	mustText(t, tt, "恢复成现在的设置")
+	if !d.UsingEd() {
+		t.Error("设置文档没用 ged 的编辑器")
+	}
 	mustText(t, tt, "和现在的设置一样")
 	replace := func(old, new string) {
 		t.Helper()

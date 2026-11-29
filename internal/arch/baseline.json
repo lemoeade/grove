@@ -30,7 +30,7 @@
   "ui/docs-writes": 158,
   "ui/resting-calls": 1,
   "ui/state-writes": 0,
-  "ui/useGedEditor-conds": 8,
+  "ui/useGedEditor-conds": 7,
   "uitest/app-field-refs": 2739,
   "uitest/docs-field-refs": 955
 }

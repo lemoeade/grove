@@ -34,10 +34,10 @@ var gedEditorOn = os.Getenv("WORKBENCH_GED_EDITOR") != "off"
 // gedEditorMaxLines 是用 ged 编辑器的最多行数：再长的照旧用 mygo 的（它按需排版，ged 每次改都整份重读行）。
 const gedEditorMaxLines = 50000
 
-// useGedEditor 是这个标签这一帧用不用 ged 的编辑器：开了、文件或历史版本（只读的照样，Style.ReadOnly），不是十六进制、
-// 大文件、blame、冲突。
+// useGedEditor 是这个标签这一帧用不用 ged 的编辑器：开了、有文字（文件、历史版本、设置的 JSON、搜索编辑器、终端快照；
+// 只读的照样，Style.ReadOnly），不是十六进制、大文件、blame、冲突。
 func useGedEditor(a *app.App, d *docs.Doc, conflicts bool) bool {
-	return gedEditorOn && (d.Kind == docs.File || d.Kind == docs.Version) && d.Buf != nil && !d.Hex && !d.Big &&
+	return gedEditorOn && d.Buf != nil && !d.Hex && !d.Big &&
 		!conflicts && !(d.ShowBlame && a.CanBlame(d)) && d.Buf.LineCount() <= gedEditorMaxLines
 }
 
@@ -240,6 +240,10 @@ func gedFile(a *app.App, c *wui.Context, d *docs.Doc, keys func(wui.InputEvent) 
 	}
 	if app.CanGoToDefinition(d) {
 		s.Definition = func(line, off int) { a.GoToDefinition(d, d.Buf.Offset(text.Pos{Line: line, Col: off})) }
+	}
+	if d.Kind == docs.SearchDoc { // 搜索编辑器：每一处涂上和结果列表一样的底，⌘点一行打开那个文件（双击、回车在 searchDocKeys）
+		s.LineMarks = searchLineMarks(d, t.Warning.Alpha(0.3))
+		s.Definition = func(line, off int) { a.OpenSearchHit(d, d.Offset(line, off)) }
 	}
 	owner := menuOwner{"gedfile", d.Where()}
 	s.Menu = menuPointer(a, c, g.Bounds(), owner, func(m menu) { gedFileMenu(a, m, d) })
@@ -829,5 +833,19 @@ func gedFileMenu(a *app.App, m menu, d *docs.Doc) {
 	m.Separator()
 	if key(m.Item(i18n.T("命令面板…")), "palette.commands").Chosen() {
 		a.Exec("palette.commands")
+	}
+}
+
+// searchLineMarks 是搜索编辑器每一行上搜到的那几处（d.Hits 按行号排，Marks 是缓冲区里的字节位置），给 ged 的 LineMarks：
+// 只算画出来的行，切片每次调用复用。
+func searchLineMarks(d *docs.Doc, col wui.Color) func(line int) []ged.Mark {
+	var spans [][2]int
+	var out []ged.Mark
+	return func(line int) []ged.Mark {
+		spans, out = d.HitSpans(line, spans[:0]), out[:0]
+		for _, s := range spans {
+			out = append(out, ged.Mark{Start: s[0], End: s[1], Color: col})
+		}
+		return out
 	}
 }

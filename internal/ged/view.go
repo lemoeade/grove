@@ -101,6 +101,8 @@ type Style struct {
 	Changes []Change
 	// GutterClick 是点了第 line 行的行号那块（不在折叠箭头上）：接了返回 true（界面那边开改动的就地卡）。nil 不接。
 	GutterClick func(line int) bool
+	// LineMarks 给第 line 行上要涂底色的几段字（搜索编辑器里搜到的每一处）；只问画出来的行，返回的切片只用到下一次调用。nil 没有。
+	LineMarks func(line int) []Mark
 	// Squiggles 是字下面的波浪线（诊断）。
 	Squiggles []Squiggle
 	// Notes 是画在行尾后面的淡字（行内 blame），颜色 NoteColor；不占位置，光标、选择碰不到它。
@@ -129,6 +131,12 @@ const (
 )
 
 // Squiggle 是从 Range 的 A 到 B 那段字下面的波浪线；A、B 一样时画到那个词的末尾（至少一个字）。
+// Mark 是单栏编辑器一行里第 Start 到 End 个字节的底色（Style.LineMarks）。
+type Mark struct {
+	Start, End int
+	Color      wui.Color
+}
+
 type Squiggle struct {
 	Range
 	Color wui.Color
@@ -1840,6 +1848,9 @@ func (d *Diff) paintCell(p *wui.Painter, r wui.Rect, g geom, s *Style, side int,
 			for _, rc := range l.l.SelectionRects(wui.TextInputRange{Start: l.u16[a], End: l.u16[b]}) {
 				p.Fill(wui.Rect{X: sx + rc.X, Y: vy(rc.Y) + 1, W: rc.W, H: g.lh - 2}, s.Code.Occurrence, 2)
 			}
+		}
+		if side == 1 {
+			d.paintMarks(p, l, line, sx, vy, g, s)
 		}
 		for _, k := range d.findSpans(side, row) { // 找到的字：当前那处深一点
 			m := d.matches[k]

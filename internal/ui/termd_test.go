@@ -358,6 +358,9 @@ func TestTermTextTab(t *testing.T) {
 		t.Fatalf("行数 %d", d.Lines)
 	}
 	mustText(t, tt, fmt.Sprintf("终端输出的快照（%d 行，", d.Lines))
+	if !d.UsingEd() {
+		t.Error("终端快照没用 ged 的编辑器")
+	}
 	mustText(t, tt, "只读 · 终端输出")
 	accessCheck(t, tt, "终端输出标签")
 

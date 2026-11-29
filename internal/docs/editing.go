@@ -84,3 +84,6 @@ func (d *Doc) TabSize() int { return d.St.TabSize }
 
 // IndentStyle 是缩进用 Tab 还是空格（或自动）。
 func (d *Doc) IndentStyle() text.IndentStyle { return d.St.Indent }
+
+// Offset 是第 line 行第 col 字节处的字节偏移。
+func (d *Doc) Offset(line, col int) int { return d.Buf.Offset(text.Pos{Line: line, Col: col}) }

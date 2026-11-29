@@ -131,3 +131,20 @@ func (d *Diff) paintNotes(p *wui.Painter, l *lineLayout, line int, sx float32, v
 		p.Glyphs(wui.Shape(n.Text, s.Font), sx+cr.X, base, s.NoteColor)
 	}
 }
+
+// paintMarks 画第 line 行上的 Style.LineMarks（找到的字那样的底，在选中的字下面）。
+func (d *diffLayer) paintMarks(p *wui.Painter, l *lineLayout, line int, sx float32, vy func(float32) float32, g geom, s *Style) {
+	if s.LineMarks == nil || len(l.u16) == 0 {
+		return
+	}
+	n := len(l.u16) - 1
+	for _, m := range s.LineMarks(line) {
+		a, b := min(max(m.Start, 0), n), min(max(m.End, 0), n)
+		if b <= a {
+			continue
+		}
+		for _, rc := range l.l.SelectionRects(wui.TextInputRange{Start: l.u16[a], End: l.u16[b]}) {
+			p.Fill(wui.Rect{X: sx + rc.X, Y: vy(rc.Y) + 1, W: rc.W, H: g.lh - 2}, m.Color, 2)
+		}
+	}
+}

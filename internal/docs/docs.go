@@ -652,6 +652,20 @@ func (d *Doc) HitAt(offset int) (h SearchHit, m *SearchMark, ok bool) {
 	return h, nil, true
 }
 
+// HitSpans 把第 line 行上搜到的每一处按行内字节 [start, end) 接在 out 后面（搜索编辑器画底色用）。
+func (d *Doc) HitSpans(line int, out [][2]int) [][2]int {
+	if d.Buf == nil || line < 0 || line >= len(d.Hits) || len(d.Hits[line].Marks) == 0 {
+		return out
+	}
+	start := d.Buf.Offset(text.Pos{Line: line})
+	for _, m := range d.Hits[line].Marks {
+		if m.End > m.Start {
+			out = append(out, [2]int{m.Start - start, m.End - start})
+		}
+	}
+	return out
+}
+
 // NewRebase 是仓库 root 的交互式变基向导标签。
 func NewRebase(root, title string, plan *RebasePlan) *Doc {
 	return &Doc{Kind: Rebase, Root: root, Title: title, Rebase: plan}
