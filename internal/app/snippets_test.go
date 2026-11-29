@@ -183,7 +183,7 @@ func TestSnippetPalette(t *testing.T) {
 
 	os.WriteFile(filepath.Join(dir, "go.json"), []byte(`{"hello": {"prefix": "hel", "body": "fmt.Println(\"${1:hi}\")$0", "description": "打招呼"}}`), 0o644)
 	os.WriteFile(filepath.Join(dir, "rust.json"), []byte(`{`), 0o644)
-	a.Ws.snipCheck = time.Time{} // 不等那一秒
+	a.Ws.lsps.snipCheck = time.Time{} // 不等那一秒
 	set := a.Snippets()
 	if !slices.ContainsFunc(set.For("go"), func(sn snippets.Snippet) bool { return sn.Prefix == "hel" && sn.File }) || len(set.Errs) != 1 {
 		t.Fatalf("改了文件没重读：%q", set.Errs)
@@ -208,7 +208,7 @@ func TestSnippetPalette(t *testing.T) {
 		t.Fatalf("插入：%q，会话 %v，选中 %q", d.Buf.String(), SnippetsOf(d).Active != nil, selTexts(d))
 	}
 	a.ReloadSnippets()
-	if a.Ws.snips == nil || len(a.Ws.snips.Errs) != 1 {
+	if a.Ws.lsps.snips == nil || len(a.Ws.lsps.snips.Errs) != 1 {
 		t.Error("重新加载")
 	}
 }

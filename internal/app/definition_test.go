@@ -64,7 +64,7 @@ func TestGoToDefinition(t *testing.T) {
 		}
 	}
 	idle := func() {
-		wait("索引", func() bool { return a.Ws.syms.files != nil && !a.defPending() && a.Ws.defWait == nil })
+		wait("索引", func() bool { return a.Ws.lsps.syms.files != nil && !a.defPending() && a.Ws.lsps.defWait == nil })
 	}
 
 	// 第一次：文件列表都还没读、索引还没建，等好了接着跳（helper 在这个文件里）

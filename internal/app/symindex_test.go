@@ -36,7 +36,7 @@ func TestSymbolIndex(t *testing.T) {
 	a, wait := newTestApp(t, testutil.Workspace(t, one.Root, two.Root))
 	t.Cleanup(a.Close)
 	p := &a.Ws.Palette
-	ix := &a.Ws.syms
+	ix := &a.Ws.lsps.syms
 	find := func(q string) []string {
 		t.Helper()
 		p.Text = "#" + q
@@ -136,10 +136,10 @@ func TestSymbolIndex(t *testing.T) {
 	a2.OpenPalette("#")
 	wait2("建索引", func() bool {
 		a2.UpdatePalette()
-		return a2.Ws.Repos[0].Files.Loaded && a2.Ws.Repos[1].Files.Loaded && a2.Ws.syms.files != nil && !a2.Ws.syms.building
+		return a2.Ws.Repos[0].Files.Loaded && a2.Ws.Repos[1].Files.Loaded && a2.Ws.lsps.syms.files != nil && !a2.Ws.lsps.syms.building
 	})
 	a2.UpdatePalette()
-	if ix2 := &a2.Ws.syms; !ix2.capped || ix2.count > 3 || !strings.HasPrefix(a2.Ws.Palette.Note, "索引太大，只建了前 ") {
+	if ix2 := &a2.Ws.lsps.syms; !ix2.capped || ix2.count > 3 || !strings.HasPrefix(a2.Ws.Palette.Note, "索引太大，只建了前 ") {
 		t.Errorf("封顶：capped %v，%d 个符号，提示 %q", ix2.capped, ix2.count, a2.Ws.Palette.Note)
 	}
 }

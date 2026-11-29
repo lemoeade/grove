@@ -94,7 +94,7 @@ func TestLSPCompletionMerge(t *testing.T) {
 	cursorAt(t, d, "\tfo\n", 3)
 	a.LSPTick(d)
 	a.Complete(d, complReq(d, "fo"))
-	if a.Ws.words.offer == nil || !slices.Contains(labels(a.Ws.words.offer.items), "formatValue") {
+	if a.Ws.lsps.words.offer == nil || !slices.Contains(labels(a.Ws.lsps.words.offer.items), "formatValue") {
 		t.Fatal("片段和词应马上给（不等服务器）")
 	}
 	wait("服务器的补全", func() bool { got, _ := a.LSPCompletions(d); return got != nil })
@@ -367,7 +367,7 @@ func TestLSPCompletionFallback(t *testing.T) {
 		cursorAt(t, d, "\tfo\n", 3)
 		a.LSPTick(d)
 		a.Complete(d, complReq(d, "fo"))
-		if a.Ws.words.offer == nil || !slices.Contains(labels(a.Ws.words.offer.items), "formatValue") || a.Ws.lsps.compl.cancel != nil {
+		if a.Ws.lsps.words.offer == nil || !slices.Contains(labels(a.Ws.lsps.words.offer.items), "formatValue") || a.Ws.lsps.compl.cancel != nil {
 			t.Fatal("没开语言服务器：照旧给片段和词，不问")
 		}
 		if a.CompletionTrigger(d, ".") || len(sp.Servers()) != 0 {
@@ -382,12 +382,12 @@ func TestLSPCompletionFallback(t *testing.T) {
 		a.LSPTick(d)
 		start := time.Now()
 		a.Complete(d, complReq(d, "fo"))
-		words := a.Ws.words.offer
+		words := a.Ws.lsps.words.offer
 		wait("超时", func() bool { return a.Ws.lsps.compl.cancel == nil })
 		if el := time.Since(start); el > testutil.Budget(time.Second) {
 			t.Errorf("超时用了 %v", el)
 		}
-		if got, _ := a.LSPCompletions(d); got != nil || a.Ws.words.offer != words || words == nil {
+		if got, _ := a.LSPCompletions(d); got != nil || a.Ws.lsps.words.offer != words || words == nil {
 			t.Error("超时后只有片段和词")
 		}
 		wait("取消请求", func() bool { return len(srv.Cancelled()) > 0 })
@@ -399,7 +399,7 @@ func TestLSPCompletionFallback(t *testing.T) {
 		a.LSPTick(d)
 		a.Complete(d, complReq(d, "fo"))
 		wait("出错回来", func() bool { return a.Ws.lsps.compl.cancel == nil && srv.Count(lsp.MethodCompletion) > 0 })
-		if got, _ := a.LSPCompletions(d); got != nil || a.Ws.words.offer == nil {
+		if got, _ := a.LSPCompletions(d); got != nil || a.Ws.lsps.words.offer == nil {
 			t.Error("出错时只有片段和词")
 		}
 	})
@@ -730,7 +730,7 @@ func TestLSPWorkspaceSymbols(t *testing.T) {
 	a.OpenPalette("#")
 	wait("建索引", func() bool {
 		a.UpdatePalette()
-		return a.Ws.Repos[1].Files.Loaded && a.Ws.syms.files != nil && !a.Ws.syms.building && len(a.Ws.syms.files) >= 2
+		return a.Ws.Repos[1].Files.Loaded && a.Ws.lsps.syms.files != nil && !a.Ws.lsps.syms.building && len(a.Ws.lsps.syms.files) >= 2
 	})
 	query := func(q string) []string {
 		a.Ws.Palette.Text = "#" + q

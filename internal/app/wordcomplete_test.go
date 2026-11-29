@@ -35,7 +35,7 @@ func TestWordCompletion(t *testing.T) {
 	a.OpenPalette("#")
 	wait("建索引", func() bool {
 		a.UpdatePalette()
-		return a.Ws.Repos[1].Files.Loaded && a.Ws.syms.files != nil && !a.defPending() && len(a.Ws.syms.files) >= 4
+		return a.Ws.Repos[1].Files.Loaded && a.Ws.lsps.syms.files != nil && !a.defPending() && len(a.Ws.lsps.syms.files) >= 4
 	})
 	a.ClosePalette()
 	for _, rel := range []string{"other.go", "tool.py"} {
@@ -68,19 +68,19 @@ func TestWordCompletion(t *testing.T) {
 
 	// 打完 counter：列表里拿掉它
 	a.Complete(d, req("co", false))
-	if a.Ws.words.offer == nil || !slices.Contains(labels(a.Ws.words.offer.items), "counter") {
+	if a.Ws.lsps.words.offer == nil || !slices.Contains(labels(a.Ws.lsps.words.offer.items), "counter") {
 		t.Fatal("Complete 没记下给的词")
 	}
 	d.Buf.Edit(text.Edit{Start: off, End: off, Text: "unter"})
 	d.Select(off+5, off+5)
 	a.CompleteTick(d)
-	if o := a.Ws.words.offer; o == nil || slices.Contains(labels(o.items), "counter") || len(o.items) != 3 {
+	if o := a.Ws.lsps.words.offer; o == nil || slices.Contains(labels(o.items), "counter") || len(o.items) != 3 {
 		t.Fatalf("打完 counter 应拿掉它：%+v", o)
 	}
 	// 换了行，那批作废
 	d.Buf.Edit(text.Edit{Start: off + 5, End: off + 5, Text: "\n"})
 	d.Select(off+6, off+6)
-	if a.CompleteTick(d); a.Ws.words.offer != nil {
+	if a.CompleteTick(d); a.Ws.lsps.words.offer != nil {
 		t.Error("换了行这批该作废")
 	}
 

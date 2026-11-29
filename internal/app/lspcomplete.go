@@ -320,7 +320,7 @@ func (a *App) lspShowCompletions(d *docs.Doc, res lsp.Completion, ents []*lspCom
 	if len(items) == 0 {
 		return
 	}
-	a.Ws.words.offer = &wordOffer{d: d, start: c.start, ver: d.Buf.Version(), cur: d.Caret(), items: items}
+	a.Ws.lsps.words.offer = &wordOffer{d: d, start: c.start, ver: d.Buf.Version(), cur: d.Caret(), items: items}
 	showCompletions(d, c.start, items)
 }
 
@@ -360,7 +360,7 @@ func (a *App) AcceptCompletion(d *docs.Doc, start int, it text.Completion) bool 
 	edits, shift := lspExtraEdits(e.it.AdditionalEdits, st, c.resCur, cur)
 	edits = append(edits, text.Edit{Start: st, End: min(en, n), Text: txt})
 	a.lspCancelCompl()
-	SnippetsOf(d).Offer, a.Ws.words.offer = nil, nil
+	SnippetsOf(d).Offer, a.Ws.lsps.words.offer = nil, nil
 	d.Buf.Edit(edits...)
 	at := st + shift
 	if e.it.Snippet && len(ex.Stops) > 0 {
@@ -535,7 +535,7 @@ func (a *App) lspMygoAccepted(d *docs.Doc, typing bool, typed string, prev lspTi
 			}
 		}
 		a.lspCancelCompl()
-		SnippetsOf(d).Offer, a.Ws.words.offer = nil, nil
+		SnippetsOf(d).Offer, a.Ws.lsps.words.offer = nil, nil
 		if len(edits) > 0 {
 			d.Buf.Edit(edits...)
 		}

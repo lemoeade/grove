@@ -255,7 +255,7 @@ func TestLSPDefinitionFallback(t *testing.T) {
 		t.Helper()
 		a.GoToDefinition(d, cursorAt(t, d, "helper()", 1))
 		wait("按名字跳到 helper", func() bool {
-			return a.CurrentDoc() == d && d.CaretPos().Line == 6 && !a.defPending() && a.Ws.defWait == nil
+			return a.CurrentDoc() == d && d.CaretPos().Line == 6 && !a.defPending() && a.Ws.lsps.defWait == nil
 		})
 	}
 

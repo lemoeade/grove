@@ -424,7 +424,8 @@ way: the rest of `app` goes through methods (`TermHasFocus`, `selectIdleTerm`, `
 module state through `uitest` accessors (`TermTabs`, `EdTerms`, `TermSel`, `TermRename`); ui itself may still reach in
 until phase 7. Each module registers its commands from its own file (`termcommands.go`: `termKeyCommands`, which stay
 first so terminal keys win `RunKey`, and `termMenuCommands`); `buildCommands` splices them in at their old positions,
-so menus and `docs/shortcuts.md` don't change. Done: terminals.
+so menus and `docs/shortcuts.md` don't change. Done: terminals; lspclient (`lspState` also holds the workspace symbol
+index, completion words and snippets; `lspcommands.go`).
 
 **Phase 3 progress**: frames run in three phases (`BeginFrame` / `EndFrame` / `AfterFrame`). Every modal is one item on the
 window's dialog stack (`Window.dialogs`; `ShowDialog` / `Dismiss` / `Top[T]`), which replaces the per-dialog "open"

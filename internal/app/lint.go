@@ -263,7 +263,7 @@ func (a *App) lintByLSP(d *docs.Doc, lang string) string {
 	if d == nil || strings.TrimSpace(a.W.Shared.Settings.Linters[lang]) != "" {
 		return ""
 	}
-	reg := a.Ws.lsps.docs[d.Buf]
+	reg := a.Ws.lsps.regOf(d.Buf)
 	if reg == nil || reg.path != d.Abs {
 		return ""
 	}

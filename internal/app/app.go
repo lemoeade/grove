@@ -26,7 +26,6 @@ import (
 	"github.com/lemoeade/grove/internal/history"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/render"
-	"github.com/lemoeade/grove/internal/snippets"
 	"github.com/lemoeade/grove/internal/tasks"
 	"github.com/lemoeade/grove/internal/watch"
 	"github.com/lemoeade/grove/internal/workspace"
@@ -222,7 +221,7 @@ type Workspace struct {
 	ctx  context.Context // 挂在这个工作区上的后台活儿的 ctx（scope）：Close 时取消
 	stop context.CancelFunc
 
-	lsps lspState // 语言服务器：这个窗口登记的文档、悬停缓存……（lsp.go）
+	lsps lspState // 语言服务器模块：登记的文档、悬停缓存、工作区符号索引、补全的词、代码片段……（lsp.go）
 
 	WsPath   string
 	WsRoots  []string // 工作区文件里的仓库
@@ -243,13 +242,8 @@ type Workspace struct {
 	views  map[docs.Key]viewMark // 被顶掉的预览标签看到哪了（noteView）
 	tabMRU []docs.Key            // 切到过的标签，最近的在前（⌃Tab 按它走，tabswitch.go）
 
-	olCache   olCache       // 快速打开"名字@符号"读的没开着的文件的大纲（palettesym.go）
-	syms      symIndex      // 工作区符号的索引（"#"，symindex.go）
-	defWait   *defWait      // 跳到定义在等索引建完（definition.go）
-	words     wordCache     // 补全用的词，按标签记着（wordcomplete.go）
-	snips     *snippets.Set // 读好的代码片段（snippets.go）：第一次用时读
-	snipCheck time.Time     // 上次看片段目录变了没有
-	taskVer   int           // 哪个仓库的 Tasks 重扫了就加一（面板 "!" 跟着重算）
+	olCache olCache // 快速打开"名字@符号"读的没开着的文件的大纲（palettesym.go）
+	taskVer int     // 哪个仓库的 Tasks 重扫了就加一（面板 "!" 跟着重算）
 
 	// 列表
 	GitSel      int       // Git 栏里选中的行，-1 为无

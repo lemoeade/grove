@@ -101,7 +101,7 @@ func CanGoToDefinition(d *docs.Doc) bool {
 
 // GoToDefinition 跳到 d 里 off 处那个名字的定义（编辑器的 OnDefinition）。
 func (a *App) GoToDefinition(d *docs.Doc, off int) {
-	a.Ws.defWait = nil
+	a.Ws.lsps.defWait = nil
 	if !CanGoToDefinition(d) {
 		return
 	}
@@ -113,7 +113,7 @@ func (a *App) GoToDefinition(d *docs.Doc, off int) {
 
 // goToDefinitionByName 按名字找定义（没有语言服务器、或它没给出结果时）。
 func (a *App) goToDefinitionByName(d *docs.Doc, off int) {
-	a.Ws.defWait = nil
+	a.Ws.lsps.defWait = nil
 	if !CanGoToDefinition(d) {
 		return
 	}
@@ -126,7 +126,7 @@ func (a *App) goToDefinitionByName(d *docs.Doc, off int) {
 	}
 	a.refreshSymbols()
 	if a.defPending() {
-		a.Ws.defWait = &defWait{d: d, word: word, qual: qual, ver: d.Buf.Version(), off: off}
+		a.Ws.lsps.defWait = &defWait{d: d, word: word, qual: qual, ver: d.Buf.Version(), off: off}
 		a.Ws.Toast = i18n.Tf("正在建符号索引，建好了跳到 %s 的定义…", word)
 		return
 	}
@@ -135,7 +135,7 @@ func (a *App) goToDefinitionByName(d *docs.Doc, off int) {
 
 // defPending 是索引还不全：还在建，或者有仓库的文件列表还在读（读完了才能往索引里加）。
 func (a *App) defPending() bool {
-	if a.Ws.syms.building {
+	if a.Ws.lsps.syms.building {
 		return true
 	}
 	for _, r := range a.Ws.Repos {
@@ -148,7 +148,7 @@ func (a *App) defPending() bool {
 
 // defFilesLoaded 是一个仓库的文件列表读到了（LoadFiles）：有等着的跳转就把它加进索引。
 func (a *App) defFilesLoaded() {
-	if a.Ws.defWait != nil {
+	if a.Ws.lsps.defWait != nil {
 		a.refreshSymbols()
 		a.defIndexed()
 	}
@@ -156,11 +156,11 @@ func (a *App) defFilesLoaded() {
 
 // defIndexed 是索引建完一批、或文件列表读到时调：有等着的跳转、索引全了、而且标签和光标都没动，就接着找。
 func (a *App) defIndexed() {
-	w := a.Ws.defWait
+	w := a.Ws.lsps.defWait
 	if w == nil || a.defPending() {
 		return
 	}
-	a.Ws.defWait = nil
+	a.Ws.lsps.defWait = nil
 	d := a.CurrentDoc()
 	if d != w.d || d.Buf == nil || d.Buf.Version() != w.ver || d.Caret() != w.off {
 		return
@@ -231,7 +231,7 @@ func (a *App) definitions(word string) []defSite {
 	for _, r := range a.Ws.Repos {
 		live[r] = true
 	}
-	for abs, f := range a.Ws.syms.files {
+	for abs, f := range a.Ws.lsps.syms.files {
 		if open[abs] || !live[f.r] {
 			continue
 		}
@@ -314,8 +314,8 @@ func (a *App) definitionItems(word string) ([]PaletteItem, string) {
 			Loc: s.r.Name + "/" + s.rel + ":" + strconv.Itoa(s.line+1), repo: s.r, path: s.rel, jump: docs.Jump{Line: s.line}, at: true})
 	}
 	note := i18n.Tn("%s 有 %d 处定义；改了输入就是按名字模糊找", word, len(items))
-	if a.Ws.syms.building {
-		note = i18n.Tf("正在建索引 %d / %d…", a.Ws.syms.done, a.Ws.syms.total)
+	if a.Ws.lsps.syms.building {
+		note = i18n.Tf("正在建索引 %d / %d…", a.Ws.lsps.syms.done, a.Ws.lsps.syms.total)
 	}
 	return items, note
 }

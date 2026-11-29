@@ -22,6 +22,7 @@ import (
 	"github.com/lemoeade/grove/internal/langserver"
 	"github.com/lemoeade/grove/internal/lsp"
 	"github.com/lemoeade/grove/internal/outline"
+	"github.com/lemoeade/grove/internal/snippets"
 	"github.com/lemoeade/grove/internal/text"
 	"github.com/lemoeade/grove/internal/textenc"
 	"github.com/lemoeade/grove/internal/workspace"
@@ -184,7 +185,22 @@ type lspState struct {
 
 	// 第 3 期（lspedit.go、lsprename.go、lspaction.go）
 	edit lspEdit // 改名、代码操作：等用户按“应用”的预览、在等的命令
+
+	syms      symIndex      // 工作区符号的索引（"#"，symindex.go）
+	defWait   *defWait      // 跳到定义在等索引建完（definition.go）
+	words     wordCache     // 补全用的词，按标签记着（wordcomplete.go）
+	snips     *snippets.Set // 读好的代码片段（snippets.go）：第一次用时读
+	snipCheck time.Time     // 上次看片段目录变了没有
 }
+
+// regOf 是缓冲区 b 在语言服务器那边的登记（没登记为 nil）。
+func (l *lspState) regOf(b *text.Buffer) *lspReg { return l.docs[b] }
+
+// symVer 是工作区符号的版本：索引建着、更新了，语言服务器的结果回来了都会变（命令面板 "#" 按它认出要重算）。
+func (l *lspState) symVer() (index, server int) { return l.syms.ver, l.wsym.ver }
+
+// inherit 让换工作区后的新 Workspace 接着用旧的 Manager（own；Close 里已经退订，旧的回调认出旧 ctx 取消了）。
+func (l *lspState) inherit(o *lspState) { l.own = o.own }
 
 // lspReg 是一个缓冲区的登记：srv 是主服务器（跳到定义、悬停、补全……都只问它），extras 是跟着一起拿到这个文件的
 // 附加服务器（lsp.Spec.Extra，比如 ruff；主服务器没有时也可以有）。srv 为 nil、extras 为空是判断过不交给语言服务器

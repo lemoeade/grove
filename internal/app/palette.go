@@ -204,7 +204,8 @@ func (a *App) UpdatePalette() {
 		fmt.Fprintf(&b, "\x00@%p:%d", d, d.Buf.Version()) // 符号跟着当前标签和它的内容
 	}
 	if strings.HasPrefix(p.Text, "#") {
-		fmt.Fprintf(&b, "\x00#%d:%d", a.Ws.syms.ver, a.Ws.lsps.wsym.ver) // 索引建着、更新了，语言服务器的结果回来了
+		iv, sv := a.Ws.lsps.symVer()
+		fmt.Fprintf(&b, "\x00#%d:%d", iv, sv) // 索引建着、更新了，语言服务器的结果回来了
 	}
 	if strings.HasPrefix(p.Text, "!") {
 		fmt.Fprintf(&b, "\x00!%d", a.Ws.taskVer) // 读完状态才有任务

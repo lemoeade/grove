@@ -102,14 +102,14 @@ func (ix *symIndex) drop(abs string) {
 
 // SymbolIndexBuilding 是索引在后台建（或重新 stat）着，和这一轮的进度。
 func (a *App) SymbolIndexBuilding() (done, total int, ok bool) {
-	ix := &a.Ws.syms
+	ix := &a.Ws.lsps.syms
 	return ix.done, ix.total, ix.building
 }
 
 // symFilesChanged 是 watch 报仓库 r 里 dirs 下面（full：说不清哪里）的文件变了、或在应用里保存了：
 // 索引建过的话记下来，下次用 "#" 时重新 stat 那些文件；面板正开着 "#" 就马上重算。
 func (a *App) symFilesChanged(r *Repo, dirs []string, full bool) {
-	ix := &a.Ws.syms
+	ix := &a.Ws.lsps.syms
 	if _, ok := ix.paths[r]; !ok {
 		return
 	}
@@ -141,7 +141,7 @@ func samePaths(x, y []string) bool {
 // refreshSymbols 在算 "#" 的列表时调：没在建的话，把文件列表换了的、标脏的仓库里要读的文件交给后台。
 // 文件列表还没读好的仓库先跳过（读好了面板会重算，再调到这里）。
 func (a *App) refreshSymbols() {
-	ix := &a.Ws.syms
+	ix := &a.Ws.lsps.syms
 	if ix.building {
 		return
 	}
@@ -274,7 +274,7 @@ func symEntries(flat []outline.Flat) []symEntry {
 
 // mergeSymbols 把后台读好的一批并进索引（主线程）；符号到了 maxIndexSymbols 就叫后台停下，剩下的新文件不加。
 func (a *App) mergeSymbols(rs []symResult, stop *atomic.Bool, last bool) {
-	ix := &a.Ws.syms
+	ix := &a.Ws.lsps.syms
 	if ix.stop != stop {
 		return
 	}
@@ -313,7 +313,7 @@ func (a *App) mergeSymbols(rs []symResult, stop *atomic.Bool, last bool) {
 // q 为空时列最近跳过的符号。
 func (a *App) workspaceSymbolItems(q string) ([]PaletteItem, string) {
 	a.refreshSymbols()
-	ix := &a.Ws.syms
+	ix := &a.Ws.lsps.syms
 	progress := func(note string) string {
 		switch {
 		case ix.building:
@@ -408,7 +408,7 @@ func (x symHit) cmp(y symHit) int {
 
 // noteSymbol 把刚跳过去的工作区符号记到最近跳过的最前面（只在内存里）。
 func (a *App) noteSymbol(it PaletteItem) {
-	ix := &a.Ws.syms
+	ix := &a.Ws.lsps.syms
 	it.Hits = nil
 	ix.recent = slices.DeleteFunc(ix.recent, func(o PaletteItem) bool {
 		return o.repo == it.repo && o.path == it.path && o.jump == it.jump && o.Text == it.Text

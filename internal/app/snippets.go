@@ -30,20 +30,20 @@ func (a *App) SnippetDir() string {
 func (a *App) Snippets() *snippets.Set {
 	dir := a.SnippetDir()
 	switch {
-	case a.Ws.snips == nil || a.Ws.snips.Dir != dir:
+	case a.Ws.lsps.snips == nil || a.Ws.lsps.snips.Dir != dir:
 		a.ReloadSnippets()
-	case time.Since(a.Ws.snipCheck) >= snipCheckEvery:
-		a.Ws.snipCheck = time.Now()
-		if a.Ws.snips.Stale() {
+	case time.Since(a.Ws.lsps.snipCheck) >= snipCheckEvery:
+		a.Ws.lsps.snipCheck = time.Now()
+		if a.Ws.lsps.snips.Stale() {
 			a.ReloadSnippets()
 		}
 	}
-	return a.Ws.snips
+	return a.Ws.lsps.snips
 }
 
 // ReloadSnippets 重读片段目录（设置页的"重新加载"）。
 func (a *App) ReloadSnippets() {
-	a.Ws.snips, a.Ws.snipCheck = snippets.Load(a.SnippetDir()), time.Now()
+	a.Ws.lsps.snips, a.Ws.lsps.snipCheck = snippets.Load(a.SnippetDir()), time.Now()
 }
 
 // OpenSnippetDir 在访达里打开片段目录（设置页的按钮）：没有就建，里面一个 .json 都没有时先复制一份内置的当样板。
