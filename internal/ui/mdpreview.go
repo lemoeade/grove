@@ -440,7 +440,7 @@ func (e *mdEnv) setup(c *wui.Context, o *gmd.Options) uint64 {
 	o.CodeBlock = e.codeBlock
 	o.Block = e.block
 	a, d := e.a, e.d
-	o.LinkMenu = func(m *wui.Menu, u string) { mdLinkMenu(a, d, m, u) }
+	o.LinkMenu = func(m *wui.Menu, u string) { mdLinkMenu(a.W.Proc, a.W.Hooks(), a.Fail, a.MarkdownLink, d, m, u) }
 	o.Preview = func(c *wui.Context, dest string) func(wui.Element) { return mdLinkPreview(d, c, dest) }
 	o.CodeLink = e.codeLink
 	return gen

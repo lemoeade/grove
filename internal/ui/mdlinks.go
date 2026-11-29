@@ -45,25 +45,25 @@ func mdLinkPath(d *docs.Doc, u string) (string, bool) {
 }
 
 // mdLinkMenu 是链接的右键菜单：打开、复制链接；本地文件还有复制路径、在访达中显示；后面是选中文字的拷贝、全选。
-func mdLinkMenu(a *app.App, d *docs.Doc, m *wui.Menu, u string) {
+func mdLinkMenu(proc *app.Process, host *app.Host, fail func(title string, err error), markdownLink func(d *docs.Doc, u string), d *docs.Doc, m *wui.Menu, u string) {
 	if m.Item(i18n.T("打开链接")).Chosen() {
-		a.MarkdownLink(d, u)
+		markdownLink(d, u)
 	}
 	if m.Item(i18n.T("复制链接")).Chosen() {
-		a.W.Proc.CopyText(u)
+		proc.CopyText(u)
 	}
 	if p, ok := mdLinkPath(d, u); ok {
 		_, err := os.Stat(p)
 		if it := m.Item(i18n.T("复制路径")); it.Chosen() {
-			a.W.Proc.CopyText(p)
+			proc.CopyText(p)
 		}
 		it := m.Item(i18n.T("在访达中显示"))
 		if err != nil {
 			it.Disabled(true)
 		}
 		if it.Chosen() {
-			if err := a.W.Host.ShowPath(p); err != nil {
-				a.Fail(i18n.T("在访达中显示失败"), err)
+			if err := host.ShowPath(p); err != nil {
+				fail(i18n.T("在访达中显示失败"), err)
 			}
 		}
 	}

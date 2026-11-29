@@ -148,7 +148,7 @@ func lspServerField(a *app.App, c *wui.Context, name, label, desc string) {
 		} else {
 			lspCommandInput(a.W.Settings(), a.LSPSetCommand, c, name)
 		}
-		lspStatusRow(a, c, in)
+		lspStatusRow(a.W.Proc, a, c, in)
 	})
 }
 
@@ -269,14 +269,23 @@ func lspServerInfo(lspServers func() []app.LSPServerInfo, name string) app.LSPSe
 	return app.LSPServerInfo{}
 }
 
+// lspStatusRowActs 是 lspStatusRow 要应用做的事（*app.App 满足它）。
+type lspStatusRowActs interface {
+	LSPMemory(redraw func()) map[string]app.LSPMem
+	LSPRestart(names ...string)
+	LSPStop(names ...string)
+	RepoFor(root string) *app.Repo
+	ShowToast(msg string)
+}
+
 // lspStatusRow 是展开后的状态：找不到时的安装命令，状态行（错误、一起来就退出的那行 stderr）和停止 / 重启，
 // 下面是被别的服务器接手的扩展名、每个进程一行。
-func lspStatusRow(a *app.App, c *wui.Context, in app.LSPServerInfo) {
+func lspStatusRow(proc *app.Process, act lspStatusRowActs, c *wui.Context, in app.LSPServerInfo) {
 	t := c.Theme()
 	name := in.Name
 	wui.Column(c.Key("status")).Gap(4).Children(func() {
 		wui.Row(c).Gap(12).AlignItems(wui.Center).Children(func() {
-			msg, col := lspStatusLine(a.LSPMemory, c, in)
+			msg, col := lspStatusLine(act.LSPMemory, c, in)
 			st := wui.Text(c, msg).FontSize(bodyFont).TextColor(col).Grow(1).MinWidth(0).Selectable()
 			if in.Pid > 0 { // 运行中的一行（带着进度）不换行：进度来来去去，下面不跳；放不下截断，全文在悬停提示里
 				st.SingleLine().Ellipsis("…").Tooltip(msg)
@@ -284,10 +293,10 @@ func lspStatusRow(a *app.App, c *wui.Context, in app.LSPServerInfo) {
 			running := in.Pid > 0 || in.State == lsp.Starting
 			wui.Row(c).Gap(8).Shrink(0).AlignItems(wui.Center).Children(func() {
 				if wui.Button(c, i18n.T("停止")).Label(i18n.Tf("停止 %s", name)).Tooltip(i18n.Tf("停掉 %s，到重启之前不再起", name)).Disabled(!running).Clicked() {
-					a.LSPStop(name)
+					act.LSPStop(name)
 				}
 				if wui.Button(c, i18n.T("重启")).Label(i18n.Tf("重启 %s", name)).Tooltip(i18n.Tf("重新启动 %s（装好了以后也按这个）", name)).Disabled(!in.On).Clicked() {
-					a.LSPRestart(name)
+					act.LSPRestart(name)
 				}
 			})
 		})
@@ -295,12 +304,12 @@ func lspStatusRow(a *app.App, c *wui.Context, in app.LSPServerInfo) {
 			wui.Row(c).Gap(6).AlignItems(wui.Center).MinWidth(0).Children(func() {
 				wui.Text(c, in.Install).Font(mono()).FontSize(11.5).TextColor(t.Text).Selectable().MinWidth(0)
 				if linkButton(c, i18n.T("复制"), i18n.T("复制安装命令，到终端里自己跑")).Label(i18n.Tf("复制 %s 的安装命令", name)).Clicked() {
-					a.W.Proc.CopyText(in.Install)
-					a.ShowToast(i18n.T("已复制安装命令"))
+					proc.CopyText(in.Install)
+					act.ShowToast(i18n.T("已复制安装命令"))
 				}
 			})
 		}
-		for _, l := range lspNotes(a.RepoFor, in) {
+		for _, l := range lspNotes(act.RepoFor, in) {
 			wui.Text(c, l).FontSize(11.5).TextColor(t.TextMuted).Selectable().MinWidth(0)
 		}
 	})

@@ -22,8 +22,20 @@ type (
 	peekClipKey struct{ d *docs.Doc }
 )
 
+// peekCardAtActs 是 peekCardAt 要应用做的事（*app.App 满足它）。
+type peekCardAtActs interface {
+	CanStepPeek(dir int) bool
+	ClosePeek()
+	EditorFont() wui.Font
+	PeekOpenDiff()
+	PeekRevert()
+	PeekStage()
+	PeekStep(dir int)
+	RepoOf(d *docs.Doc) *app.Repo
+}
+
 // peekCardAt 是卡本身：clipLeft 是裁剪框左边（编辑器装订线右缘），top 是卡顶离编辑器顶多远，check 每帧看滚动变了没有。
-func peekCardAt(a *app.App, c *wui.Context, d *docs.Doc, clipLeft, top, maxH, lh float32, check func(*wui.Painter, wui.Rect), h text.DiffHunk, i, n int) {
+func peekCardAt(act peekCardAtActs, c *wui.Context, d *docs.Doc, clipLeft, top, maxH, lh float32, check func(*wui.Painter, wui.Rect), h text.DiffHunk, i, n int) {
 	t := c.Theme()
 	ct := fullCodeTheme(t)
 	clip := wui.Box(c.Key(peekClipKey{d})).Absolute().Top(0).Bottom(0).Left(clipLeft).Right(8).Clip().PassThrough().Draw(check)
@@ -32,17 +44,28 @@ func peekCardAt(a *app.App, c *wui.Context, d *docs.Doc, clipLeft, top, maxH, lh
 			Background(ct.Background).Border(1, t.Border).Radius(6).Shadow(shadowFloat()).
 			Label(i18n.T("这处改动"))
 		if card.OverlayShortcut(0, wui.KeyEscape) {
-			a.ClosePeek()
+			act.ClosePeek()
 		}
 		card.Children(func() {
-			peekHead(a, c, d, h, i, n)
-			peekBody(c, d, h, lh, ct, a.EditorFont())
+			peekHead(act, c, d, h, i, n)
+			peekBody(c, d, h, lh, ct, act.EditorFont())
 		})
 	})
 }
 
+// peekHeadActs 是 peekHead 要应用做的事（*app.App 满足它）。
+type peekHeadActs interface {
+	CanStepPeek(dir int) bool
+	ClosePeek()
+	PeekOpenDiff()
+	PeekRevert()
+	PeekStage()
+	PeekStep(dir int)
+	RepoOf(d *docs.Doc) *app.Repo
+}
+
 // peekHead 是卡的头一行：第 k / n 处改动 · −a +b，右边 ↑ ↓、还原、暂存、在 Diff 中打开、✕。
-func peekHead(a *app.App, c *wui.Context, d *docs.Doc, h text.DiffHunk, i, n int) {
+func peekHead(act peekHeadActs, c *wui.Context, d *docs.Doc, h text.DiffHunk, i, n int) {
 	t := c.Theme()
 	ct := fullCodeTheme(t)
 	wui.Row(c).Padding(4, 6, 4, 10).Gap(4).AlignItems(wui.Center).Shrink(0).BorderWidth(0, 0, 1, 0).BorderColor(t.Border).Children(func() {
@@ -51,26 +74,26 @@ func peekHead(a *app.App, c *wui.Context, d *docs.Doc, h text.DiffHunk, i, n int
 		wui.Text(c, "−"+strconv.Itoa(h.OldEnd-h.OldStart)).FontSize(11.5).TextColor(ct.Deleted).SingleLine().Shrink(0)
 		wui.Text(c, "+"+strconv.Itoa(h.NewEnd-h.NewStart)).FontSize(11.5).TextColor(ct.Added).SingleLine().Shrink(0)
 		wui.Spacer(c).Grow(1)
-		toolButton(c, iconChevronUp, i18n.T("上一处改动"), !a.CanStepPeek(-1), func() { a.PeekStep(-1) })
-		toolButton(c, iconChevron, i18n.T("下一处改动"), !a.CanStepPeek(1), func() { a.PeekStep(1) })
+		toolButton(c, iconChevronUp, i18n.T("上一处改动"), !act.CanStepPeek(-1), func() { act.PeekStep(-1) })
+		toolButton(c, iconChevron, i18n.T("下一处改动"), !act.CanStepPeek(1), func() { act.PeekStep(1) })
 		if app.PeekEditable(d) {
 			if peekButton(c, i18n.T("丢弃"), i18n.T("换回 HEAD 里的样子（⌘Z 能撤）"), false) {
-				a.PeekRevert()
+				act.PeekRevert()
 			}
 		}
-		if r := a.RepoOf(d); r != nil && d.Kind == docs.File && d.Rel != "" {
+		if r := act.RepoOf(d); r != nil && d.Kind == docs.File && d.Rel != "" {
 			tip := i18n.T("把这一块加进暂存区")
 			if d.Modified() {
 				tip = i18n.T("先保存")
 			}
 			if peekButton(c, i18n.T("暂存"), tip, d.Modified()) {
-				a.PeekStage()
+				act.PeekStage()
 			}
 			if peekButton(c, i18n.T("在 Diff 中打开"), i18n.T("打开这个文件的 Diff，停在这一块"), false) {
-				a.PeekOpenDiff()
+				act.PeekOpenDiff()
 			}
 		}
-		toolButton(c, iconClose, i18n.T("关闭"), false, a.ClosePeek)
+		toolButton(c, iconClose, i18n.T("关闭"), false, act.ClosePeek)
 	})
 }
 

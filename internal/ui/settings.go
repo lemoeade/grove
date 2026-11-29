@@ -1036,24 +1036,33 @@ func (t toolTable) add(c *wui.Context, done func()) {
 	})
 }
 
+// snippetDirFieldActs 是 snippetDirField 要应用做的事（*app.App 满足它）。
+type snippetDirFieldActs interface {
+	OpenSnippetDir()
+	ReloadSnippets()
+	SnippetDir() string
+	SnippetDirExists() bool
+	Snippets() *snippets.Set
+}
+
 // snippetDirField 是"片段"页的片段目录一项：路径（还没建的说一声），"打开片段目录"（没有就建、复制一份内置的当样板，在访达里打开）、
 // "重新加载"，和读不了的文件。
-func snippetDirField(a *app.App, c *wui.Context, label, desc string) {
+func snippetDirField(act snippetDirFieldActs, c *wui.Context, label, desc string) {
 	t := c.Theme()
-	dir := a.SnippetDir()
-	set := a.Snippets()
+	dir := act.SnippetDir()
+	set := act.Snippets()
 	settingField(c, label, desc, func() {
 		wui.Row(c).Gap(8).AlignItems(wui.Center).Children(func() {
 			if wui.Button(c, i18n.T("打开片段目录")).Disabled(dir == "").Tooltip(i18n.T("没有就建，并复制一份内置的片段当样板；在访达里打开")).Clicked() {
-				a.OpenSnippetDir()
+				act.OpenSnippetDir()
 			}
 			if wui.Button(c, i18n.T("重新加载")).Tooltip(i18n.T("马上重读片段目录里的 JSON（平时用到时自己会看）")).Clicked() {
-				a.ReloadSnippets()
+				act.ReloadSnippets()
 			}
 		})
 	})
 	where := dir
-	if !a.SnippetDirExists() {
+	if !act.SnippetDirExists() {
 		where = i18n.Tf("%s（还没建，现在只有内置的）", dir)
 	}
 	if dir == "" && len(set.Errs) == 0 {

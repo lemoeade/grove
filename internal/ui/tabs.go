@@ -200,9 +200,19 @@ func termDoc(a *app.App, c *wui.Context, d *docs.Doc, focused bool) {
 	})
 }
 
+// termDocToolsActs 是 termDocTools 要应用做的事（*app.App 满足它）。
+type termDocToolsActs interface {
+	ClosePane(r *app.Repo, tab *app.TermTab, p *app.TermPane)
+	FindInPane(p *app.TermPane)
+	MoveTermToBottom(d *docs.Doc)
+	RestartPane(r *app.Repo, p *app.TermPane)
+	SplitPane(r *app.Repo, tab *app.TermTab, p *app.TermPane, row bool)
+	TermTabOf(d *docs.Doc) (*app.Repo, *app.TermTab)
+}
+
 // termDocTools 是编辑器区终端标签卡片头的右端：同底栏标题行的那几个（查找、分屏、关一格、重新启动），加挪回底栏。
-func termDocTools(a *app.App, c *wui.Context, d *docs.Doc) {
-	r, tab := a.TermTabOf(d)
+func termDocTools(act termDocToolsActs, c *wui.Context, d *docs.Doc) {
+	r, tab := act.TermTabOf(d)
 	if tab == nil {
 		return
 	}
@@ -215,15 +225,15 @@ func termDocTools(a *app.App, c *wui.Context, d *docs.Doc) {
 		chip(c, nil, i18n.Tf("已退出 %d", p.ExitCode), t.TextMuted, t.Text.Alpha(0.06))
 	}
 	if p.Term != nil {
-		iconButton(c, iconSearch, app.Tip(i18n.T("在终端里查找…"), "term.find"), func() { a.FindInPane(p) })
+		iconButton(c, iconSearch, app.Tip(i18n.T("在终端里查找…"), "term.find"), func() { act.FindInPane(p) })
 	}
-	iconButton(c, iconColumns, app.Tip(i18n.T("左右分屏"), "term.splitRight"), func() { a.SplitPane(r, tab, p, true) })
-	iconButton(c, iconRows, app.Tip(i18n.T("上下分屏"), "term.splitDown"), func() { a.SplitPane(r, tab, p, false) })
+	iconButton(c, iconColumns, app.Tip(i18n.T("左右分屏"), "term.splitRight"), func() { act.SplitPane(r, tab, p, true) })
+	iconButton(c, iconRows, app.Tip(i18n.T("上下分屏"), "term.splitDown"), func() { act.SplitPane(r, tab, p, false) })
 	if tab.Root.Pane == nil {
-		iconButton(c, iconPaneClose, app.Tip(i18n.T("关闭有键盘的那一格分屏"), "term.closePane"), func() { a.ClosePane(r, tab, p) })
+		iconButton(c, iconPaneClose, app.Tip(i18n.T("关闭有键盘的那一格分屏"), "term.closePane"), func() { act.ClosePane(r, tab, p) })
 	}
-	iconButton(c, iconRefresh, i18n.T("重新启动终端"), func() { a.RestartPane(r, p) })
-	iconButton(c, iconBottombar, i18n.T("挪回底栏"), func() { a.MoveTermToBottom(d) })
+	iconButton(c, iconRefresh, i18n.T("重新启动终端"), func() { act.RestartPane(r, p) })
+	iconButton(c, iconBottombar, i18n.T("挪回底栏"), func() { act.MoveTermToBottom(d) })
 }
 
 // tabBar 是一组的卡片头：横向滚动的标签，右端是当前标签的动作（保存、看 diff、在编辑器打开；Diff 标签还有 diffTools）。
@@ -268,13 +278,13 @@ func tabBar(a *app.App, c *wui.Context, g *app.Group, d *docs.Doc, rows bool) {
 		case docs.Term:
 			termDocTools(a, c, d)
 		case docs.Diff:
-			diffTools(a, c, d, in, r != nil && d.Change.Code != 'D')
+			diffTools(a.W.Layout(), a, c, d, in, r != nil && d.Change.Code != 'D')
 		case docs.ReplacePreview:
-			diffTools(a, c, d, in, r != nil)
+			diffTools(a.W.Layout(), a, c, d, in, r != nil)
 		case docs.RefactorPreview:
-			diffTools(a, c, d, in, false)
+			diffTools(a.W.Layout(), a, c, d, in, false)
 		case docs.Compare:
-			diffTools(a, c, d, in, true)
+			diffTools(a.W.Layout(), a, c, d, in, true)
 		}
 		switch {
 		case d.Kind == docs.File && r != nil && app.ChangedIn(r, d.Rel) != 0:
@@ -334,7 +344,7 @@ func tab(a *app.App, c *wui.Context, g *app.Group, i int, d *docs.Doc, active bo
 	t := c.Theme()
 	tr, tt := a.TermTabOf(d) // 编辑器区的终端：双击改名（同底栏的终端标签）
 	if tt != nil && a.TermRenaming(tt) != nil {
-		renameTab(a, c, tr, tt)
+		renameTab(wsOf(a), a, c, tr, tt)
 		return
 	}
 	// 当前标签和卡身同色、盖住卡片头底下那条线；别的标签是头上的一个圆角块，悬停才有底色
@@ -745,7 +755,7 @@ func diffLook(lay *workspace.Panels, d *docs.Doc) {
 
 // replaceContent 是替换预览标签：顶上 replaceBar，下面是只读的 diff（现在 ↔ 替换后），底栏和 Diff 标签一样。
 func replaceContent(a *app.App, c *wui.Context, d *docs.Doc) {
-	replaceBar(a, c, d)
+	replaceBar(a.Ws.SearchView(), a, c, d)
 	switch {
 	case d.Info != "":
 		message(c, iconAlert, d.Info, d.Where(), c.Theme().TextMuted)
@@ -774,11 +784,19 @@ func compareContent(a *app.App, c *wui.Context, d *docs.Doc) {
 	diffFooter(a.RepoOf, c, d)
 }
 
+// replaceBarActs 是 replaceBar 要应用做的事（*app.App 满足它）。
+type replaceBarActs interface {
+	PreviewCount(d *docs.Doc) int
+	PreviewStale(d *docs.Doc) bool
+	RegenPreview(d *docs.Doc)
+	ReplaceFromPreview(d *docs.Doc)
+}
+
 // replaceBar 是替换预览上面的一条：按当前搜索与替换生成、没有写盘，右边“替换这个文件（N 处）”（和结果右键一样不问，换完关掉预览）。
 // 结果变了（重搜、排除了几处、改了替换词）就说预览旧了、替换灰掉，旁边“重新生成”。
-func replaceBar(a *app.App, c *wui.Context, d *docs.Doc) {
+func replaceBar(search *app.SearchState, act replaceBarActs, c *wui.Context, d *docs.Doc) {
 	t := c.Theme()
-	stale := a.PreviewStale(d)
+	stale := act.PreviewStale(d)
 	bg, ic, fg, msg := bannerFill(t), iconReplace, t.TextMuted, i18n.T("按当前搜索与替换生成，没有写盘")
 	if stale {
 		bg, ic, fg, msg = t.Warning.Alpha(0.14), iconAlert, t.Warning, i18n.T("搜索结果变了，这个预览是旧的")
@@ -787,10 +805,10 @@ func replaceBar(a *app.App, c *wui.Context, d *docs.Doc) {
 		BorderWidth(0, 0, 1, 0).BorderColor(t.Border).Children(func() {
 		wui.Icon(c, ic).FontSize(iconRow).TextColor(fg)
 		wui.Text(c, msg).FontSize(11.5).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
-		if stale && a.Ws.Search.CanReplace() && iconAction(c.Key("regen"), iconRefresh, i18n.T("重新生成"), i18n.T("按现在的搜索结果和替换词再生成这个预览"), "", wui.Transparent) {
-			a.RegenPreview(d)
+		if stale && search.CanReplace() && iconAction(c.Key("regen"), iconRefresh, i18n.T("重新生成"), i18n.T("按现在的搜索结果和替换词再生成这个预览"), "", wui.Transparent) {
+			act.RegenPreview(d)
 		}
-		n := a.PreviewCount(d)
+		n := act.PreviewCount(d)
 		why := ""
 		switch {
 		case stale:
@@ -800,7 +818,7 @@ func replaceBar(a *app.App, c *wui.Context, d *docs.Doc) {
 		}
 		if iconAction(c.Key("replace"), iconReplace, i18n.Tf("替换这个文件（%d 处）", n),
 			i18n.T("换掉这个文件里没排除的几处（开着的改编辑器里的，没开的直接写盘），换完关掉预览"), why, t.Accent) {
-			a.ReplaceFromPreview(d)
+			act.ReplaceFromPreview(d)
 		}
 	})
 }
@@ -904,30 +922,39 @@ func diffFooter(repoOf func(d *docs.Doc) *app.Repo, c *wui.Context, d *docs.Doc)
 	})
 }
 
+// diffToolsActs 是 diffTools 要应用做的事（*app.App 满足它）。
+type diffToolsActs interface {
+	CanEditDiff(d *docs.Doc) bool
+	GoToHunk(d *docs.Doc, dir int)
+	ToggleDiffEdit(d *docs.Doc)
+	ToggleLayout()
+	ToggleScope()
+}
+
 // diffTools 是 Diff 标签在标签条右端的控件：上一处 / 下一处改动（到头灰掉），
 // 竖线，只看改动附近（开着 = 不是全文），并排 / 统一（图标画现在的样子，点了换），后面有"在编辑器打开"时再一道竖线。
-func diffTools(a *app.App, c *wui.Context, d *docs.Doc, in func(func()) func(), pencil bool) {
+func diffTools(lay *workspace.Panels, act diffToolsActs, c *wui.Context, d *docs.Doc, in func(func()) func(), pencil bool) {
 	sep := func() { wui.Box(c).Size(1, 14).Background(c.Theme().Border).Shrink(0).Margin(0, 3) }
-	toolButton(c, iconChevronUp, app.Tip(i18n.T("上一处改动"), "diff.prevHunk"), !app.CanGoToHunk(d, -1), in(func() { a.GoToHunk(d, -1) }))
-	toolButton(c, iconChevron, app.Tip(i18n.T("下一处改动"), "diff.nextHunk"), !app.CanGoToHunk(d, 1), in(func() { a.GoToHunk(d, 1) }))
+	toolButton(c, iconChevronUp, app.Tip(i18n.T("上一处改动"), "diff.prevHunk"), !app.CanGoToHunk(d, -1), in(func() { act.GoToHunk(d, -1) }))
+	toolButton(c, iconChevron, app.Tip(i18n.T("下一处改动"), "diff.nextHunk"), !app.CanGoToHunk(d, 1), in(func() { act.GoToHunk(d, 1) }))
 	sep()
-	toggleButton(c, iconFold, app.Tip(i18n.T("只看改动附近"), "diff.full"), !a.W.Lay.FullDiff, in(a.ToggleScope))
+	toggleButton(c, iconFold, app.Tip(i18n.T("只看改动附近"), "diff.full"), !lay.FullDiff, in(act.ToggleScope))
 	ic, tip := iconColumns, i18n.T("并排，点了换成统一")
-	if a.W.Lay.Unified {
+	if lay.Unified {
 		ic, tip = iconRows, i18n.T("统一，点了换成并排")
 	}
 	if oneSided(d.DiffModel) { // 新文件 / 删掉的文件总是一栏，换不了
 		toolButton(c, iconRows, i18n.T("只有一边有内容，只显示一栏"), true, func() {})
 	} else {
-		iconButton(c, ic, app.Tip(tip, "diff.unified"), in(a.ToggleLayout))
+		iconButton(c, ic, app.Tip(tip, "diff.unified"), in(act.ToggleLayout))
 	}
-	if a.CanEditDiff(d) || app.DiffEditing(d) {
+	if act.CanEditDiff(d) || app.DiffEditing(d) {
 		sep()
 		tip := i18n.T("就地编辑：直接改工作区那一边，保存写回文件")
 		if app.DiffEditing(d) {
 			tip = i18n.T("退出编辑，只看")
 		}
-		toggleButton(c, iconPencil, app.Tip(tip, "diff.editInPlace"), app.DiffEditing(d), in(func() { a.ToggleDiffEdit(d) }))
+		toggleButton(c, iconPencil, app.Tip(tip, "diff.editInPlace"), app.DiffEditing(d), in(func() { act.ToggleDiffEdit(d) }))
 	}
 	if pencil {
 		sep()

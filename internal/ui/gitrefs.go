@@ -11,12 +11,23 @@ import (
 	"github.com/lemoeade/grove/internal/i18n"
 )
 
+// refDialogActs 是 refDialog 要应用做的事（*app.App 满足它）。
+type refDialogActs interface {
+	AddRemote(r *app.Repo, name string, url string)
+	DeleteTag(r *app.Repo, name string, remote bool)
+	Dismiss(d app.Dialog)
+	NewTag(r *app.Repo, name string, msg string, from string)
+	RenameBranch(r *app.Repo, old string, name string)
+	RenameRemote(r *app.Repo, old string, name string)
+	RepoFor(root string) *app.Repo
+}
+
 // refDialog 是分支改名、新建 / 删除标签、远程改名 / 添加共用的对话框（app.RefDlg，照"新建分支"做，dialogFrame）：
 // 标题、一句说明、一两个输入框（删标签是"同时删除远程上的"勾选和红按钮）、底下是会跑的命令。
-func refDialog(a *app.App, c *wui.Context, d *app.RefDialog) {
+func refDialog(repos []*app.Repo, act refDialogActs, c *wui.Context, d *app.RefDialog) {
 	r := d.Repo
-	if r == nil || a.RepoFor(r.Root) != r {
-		a.Dismiss(d)
+	if r == nil || act.RepoFor(r.Root) != r {
+		act.Dismiss(d)
 		return
 	}
 	name := strings.TrimSpace(d.Name)
@@ -31,7 +42,7 @@ func refDialog(a *app.App, c *wui.Context, d *app.RefDialog) {
 		nameErr = refNameErr(name, d.Old, slices.ContainsFunc(r.Branches, func(b git.Branch) bool { return !b.Remote && b.Name == name }))
 		ok = name != "" && name != d.Old && nameErr == ""
 		cmd = []string{"git branch -m", d.Old, name}
-		run = func() { a.RenameBranch(r, d.Old, name) }
+		run = func() { act.RenameBranch(r, d.Old, name) }
 	case app.DlgNewTag:
 		title, button = i18n.T("新建标签"), i18n.T("新建")
 		note = i18n.Tf("打在 %s 上；写了信息是附注标签，不写是轻量标签。", tagFrom(r, d.From))
@@ -44,7 +55,7 @@ func refDialog(a *app.App, c *wui.Context, d *app.RefDialog) {
 		if d.From != "" {
 			cmd = append(cmd, d.From)
 		}
-		run = func() { a.NewTag(r, name, d.Text, d.From) }
+		run = func() { act.NewTag(r, name, d.Text, d.From) }
 	case app.DlgDeleteTag:
 		title, button = i18n.Tf("删除标签 %s？", d.Old), i18n.T("删除标签")
 		note = i18n.T("只删本地的（git tag -d）；推送过的话远程上还在，要一起删就勾上下面那项。")
@@ -56,14 +67,14 @@ func refDialog(a *app.App, c *wui.Context, d *app.RefDialog) {
 		if rm := app.TagRemote(r); d.Also && rm != "" {
 			cmd = append(cmd, "&& git push", rm, "--delete", "refs/tags/"+d.Old)
 		}
-		run = func() { a.DeleteTag(r, d.Old, d.Also) }
+		run = func() { act.DeleteTag(r, d.Old, d.Also) }
 	case app.DlgRenameRemote:
 		title, button = i18n.Tf("远程 %s 改名", d.Old), i18n.T("改名")
 		note = i18n.Tf("远程分支的本地引用（%d 个）和用到它的上游设置 git 会一起改。", app.RemoteRefs(r, d.Old))
 		nameErr = refNameErr(name, d.Old, app.HasRemote(r, name))
 		ok = name != "" && name != d.Old && nameErr == ""
 		cmd = []string{"git remote rename", d.Old, name}
-		run = func() { a.RenameRemote(r, d.Old, name) }
+		run = func() { act.RenameRemote(r, d.Old, name) }
 	case app.DlgAddRemote:
 		title, button = i18n.T("添加远程"), i18n.T("添加")
 		note = i18n.Tf("给 %s 加一个远程，加好后接着抓取它。", r.Name)
@@ -71,16 +82,16 @@ func refDialog(a *app.App, c *wui.Context, d *app.RefDialog) {
 		url := strings.TrimSpace(d.Text)
 		ok = name != "" && nameErr == "" && url != ""
 		cmd = []string{"git remote add", name, url}
-		run = func() { a.AddRemote(r, name, url) }
+		run = func() { act.AddRemote(r, name, url) }
 	}
 	submit := func() {
 		if ok {
-			a.Dismiss(d)
+			act.Dismiss(d)
 			run()
 		}
 	}
 	o := dialogOpts{Title: title, Note: note, Hint: button}
-	if len(a.Ws.Repos) > 1 && d.Kind != app.DlgAddRemote { // 添加远程的说明里有仓库名
+	if len(repos) > 1 && d.Kind != app.DlgAddRemote { // 添加远程的说明里有仓库名
 		o.Repo = r.Name
 	}
 	kind := btnPrimary
@@ -137,14 +148,14 @@ func refDialog(a *app.App, c *wui.Context, d *app.RefDialog) {
 		}
 	}, func() {
 		if dlgButton(c, i18n.T("取消"), btnPlain, false, false) {
-			a.Dismiss(d)
+			act.Dismiss(d)
 		}
 		if dlgButton(c, button, kind, !ok, d.Kind == app.DlgDeleteTag) {
 			submit()
 		}
 	})
 	if !open {
-		a.Dismiss(d)
+		act.Dismiss(d)
 	}
 }
 

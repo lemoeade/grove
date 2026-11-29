@@ -29,7 +29,7 @@ func dialogs(a *app.App, c *wui.Context) {
 		case *app.WorktreeDialog:
 			worktreeDialog(a, cc, d)
 		case *app.RefDialog:
-			refDialog(a, cc, d)
+			refDialog(a.Ws.Repos, a, cc, d)
 		case *app.CloneDialog:
 			cloneDialog(a, cc, d)
 		case *app.CloseAsk:
@@ -93,13 +93,21 @@ func alertDialog(dismiss func(d app.Dialog), c *wui.Context, al *app.Alert) {
 	}
 }
 
-func branchDialog(a *app.App, c *wui.Context, b *app.BranchDialog) {
+// branchDialogActs 是 branchDialog 要应用做的事（*app.App 满足它）。
+type branchDialogActs interface {
+	CreateBranch(r *app.Repo, name string, from string)
+	Current() *app.Repo
+	Dismiss(d app.Dialog)
+	RepoFor(root string) *app.Repo
+}
+
+func branchDialog(act branchDialogActs, c *wui.Context, b *app.BranchDialog) {
 	r := b.Repo
-	if r == nil || a.RepoFor(r.Root) != r {
-		r = a.Current()
+	if r == nil || act.RepoFor(r.Root) != r {
+		r = act.Current()
 	}
 	if r == nil {
-		a.Dismiss(b)
+		act.Dismiss(b)
 		return
 	}
 	from := r.Status.Branch
@@ -112,8 +120,8 @@ func branchDialog(a *app.App, c *wui.Context, b *app.BranchDialog) {
 			return
 		}
 		start := b.From
-		a.Dismiss(b)
-		a.CreateBranch(r, name, start)
+		act.Dismiss(b)
+		act.CreateBranch(r, name, start)
 	}
 	ok := strings.TrimSpace(b.Name) != ""
 	o := dialogOpts{Title: i18n.T("新建分支"), Note: i18n.Tf("在 %s 里从 %s 新建并切换过去", r.Name, from), Hint: i18n.T("新建")}
@@ -140,7 +148,7 @@ func branchDialog(a *app.App, c *wui.Context, b *app.BranchDialog) {
 		}
 	})
 	if !open {
-		a.Dismiss(b)
+		act.Dismiss(b)
 	}
 }
 

@@ -150,11 +150,19 @@ func rebaseBar(repoOf func(d *docs.Doc) *app.Repo, c *wui.Context, d *docs.Doc) 
 	})
 }
 
+// rebaseFooterActs 是 rebaseFooter 要应用做的事（*app.App 满足它）。
+type rebaseFooterActs interface {
+	CloseDoc(d *docs.Doc)
+	RepoOf(d *docs.Doc) *app.Repo
+	ResetRebase(p *docs.RebasePlan)
+	StartRebase(d *docs.Doc)
+}
+
 // rebaseFooter 是向导底下一栏：几个提交变几个、推送过几个、要不要自动贮藏，"开始变基 / 重置 / 关闭"。
-func rebaseFooter(a *app.App, c *wui.Context, d *docs.Doc) {
+func rebaseFooter(act rebaseFooterActs, c *wui.Context, d *docs.Doc) {
 	t := c.Theme()
 	p := d.Rebase
-	r := a.RepoOf(d)
+	r := act.RepoOf(d)
 	wui.Row(c).Padding(6, 10).Gap(8).AlignItems(wui.Center).Shrink(0).BorderWidth(1, 0, 0, 0).BorderColor(t.Border).Children(func() {
 		wui.Column(c).Gap(2).Grow(1).MinWidth(0).Children(func() {
 			wui.Row(c).Gap(10).AlignItems(wui.Center).Children(func() {
@@ -173,7 +181,7 @@ func rebaseFooter(a *app.App, c *wui.Context, d *docs.Doc) {
 		if !p.Stopped {
 			why := app.RebaseProblem(p)
 			if iconAction(c.Key("start"), iconPlay, i18n.T("开始变基"), i18n.T("先问一次，再跑 git rebase -i --autostash"), why, t.Accent) {
-				a.StartRebase(d)
+				act.StartRebase(d)
 			}
 			resetWhy := ""
 			switch {
@@ -183,7 +191,7 @@ func rebaseFooter(a *app.App, c *wui.Context, d *docs.Doc) {
 				resetWhy = i18n.T("还没改过")
 			}
 			if iconAction(c.Key("reset"), iconUndo, i18n.T("重置"), i18n.T("换回全是 pick、原来的顺序"), resetWhy, wui.Transparent) {
-				a.ResetRebase(p)
+				act.ResetRebase(p)
 			}
 		}
 		closeWhy := ""
@@ -191,7 +199,7 @@ func rebaseFooter(a *app.App, c *wui.Context, d *docs.Doc) {
 			closeWhy = i18n.T("正在变基")
 		}
 		if iconAction(c.Key("close"), iconClose, i18n.T("关闭"), i18n.T("关掉向导（什么都不改）"), closeWhy, wui.Transparent) {
-			a.CloseDoc(d)
+			act.CloseDoc(d)
 		}
 	})
 }

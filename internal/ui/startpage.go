@@ -35,7 +35,7 @@ func startPage(a *app.App, c *wui.Context) {
 				})
 				startChanges(a, c)
 				startRecent(a, c)
-				startWorktrees(a, c)
+				startWorktrees(a.Ws.Repos, wsOf(a), winOf(a), a.OpenWorktree, c)
 				if winOf(a).startRows == 0 {
 					wui.Text(c, app.KeyHint("file.quickOpen", "在侧栏里点一个文件或一项变更，或 %s 按名字找", "在侧栏里点一个文件或一项变更，或用快速打开按名字找")).
 						FontSize(noteFont).TextColor(t.TextMuted)
@@ -174,14 +174,14 @@ func startRecent(a *app.App, c *wui.Context) {
 	})
 }
 
-func startWorktrees(a *app.App, c *wui.Context) {
+func startWorktrees(repos []*app.Repo, ws *wsView, win *winState, openWorktree func(w app.Worktree), c *wui.Context) {
 	t := c.Theme()
 	type item struct {
 		r *app.Repo
 		w app.Worktree
 	}
 	var items []item
-	for _, r := range a.Ws.Repos {
+	for _, r := range repos {
 		for _, w := range r.Wt.List {
 			if !w.Main && !w.Bare && !w.Prunable {
 				items = append(items, item{r, w})
@@ -197,7 +197,7 @@ func startWorktrees(a *app.App, c *wui.Context) {
 			if name == "" {
 				name = path.Base(it.w.Path)
 			}
-			startRow(wsOf(a), winOf(a), c.Key(it.w.Path), it.r.Name+" "+name, func() { a.OpenWorktree(it.w) }, func() {
+			startRow(ws, win, c.Key(it.w.Path), it.r.Name+" "+name, func() { openWorktree(it.w) }, func() {
 				wui.Icon(c, iconBranch).FontSize(iconRow).TextColor(t.TextMuted).Shrink(0)
 				wui.Text(c, name).FontSize(13).TextColor(t.Text).SingleLine().Shrink(0)
 				wui.Text(c, it.r.Name).FontSize(11.5).TextColor(t.TextMuted).SingleLine()

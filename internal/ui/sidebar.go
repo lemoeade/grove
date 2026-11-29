@@ -3,6 +3,7 @@ package ui
 import (
 	"slices"
 	"strconv"
+	"time"
 
 	wui "github.com/egoist/mygo/ui"
 
@@ -156,7 +157,7 @@ func filesView(a *app.App, c *wui.Context, tools bool) {
 				}
 				return *drag
 			}
-			g := guidesFor(a)
+			g := guidesFor(a.W.Settings(), a.Ws.TreeState(), a.Filtering, a.TreeRowAt)
 			var list wui.Element
 			listReq(a.TakeListReq, c, app.ListFiles, &wsOf(a).fileList, false)
 			box := wui.Column(c).Grow(1).MinHeight(0).Clip() // 吸顶栈叠在列表上面
@@ -170,8 +171,8 @@ func filesView(a *app.App, c *wui.Context, tools bool) {
 						wsOf(a).treeSpans[i] = r
 					}
 				}
-				cmds, lb, win := treeCommands(a), list.Bounds(), c.Root().Bounds()
-				menuPress(wsOf(a), c, list, treeOwner{Blank: true}, func(m menu) { treeMenu(a, m) }, func(ev wui.InputEvent) bool { // 行下面的空白处
+				cmds, lb, win := treeCommands(a.Ws.TreeState(), a), list.Bounds(), c.Root().Bounds()
+				menuPress(wsOf(a), c, list, treeOwner{Blank: true}, func(m menu) { treeMenu(a.W.Settings(), a.Ws.Repos, a, m) }, func(ev wui.InputEvent) bool { // 行下面的空白处
 					if sideWheel(wsOf(a), c, &wsOf(a).fileList, ev) { // menuPress 换掉了 sideList 装的 HandleInput
 						return true
 					}
@@ -256,11 +257,19 @@ func filesView(a *app.App, c *wui.Context, tools bool) {
 	})
 }
 
+// treeCommandsActs 是 treeCommands 要应用做的事（*app.App 满足它）。
+type treeCommandsActs interface {
+	ChooseAllTree()
+	CopyChosen()
+	PasteChosen()
+	UndoFile()
+}
+
 // treeCommands 接键盘在文件树上时菜单栏"编辑"的拷贝 / 粘贴 / 全选 / 撤销：窗口里 ⌘C ⌘V ⌘A ⌘Z 被这几项接走，
 // 不当按键送来，只送给有焦点的元素的 HandleInput。输入名字时输入框有焦点，送不到这里。
-func treeCommands(a *app.App) func(wui.InputEvent) bool {
+func treeCommands(tree *app.TreeState, act treeCommandsActs) func(wui.InputEvent) bool {
 	return func(ev wui.InputEvent) bool {
-		if ev.Kind != wui.InputCommand || a.Ws.Tree.Edit != nil {
+		if ev.Kind != wui.InputCommand || tree.Edit != nil {
 			return false
 		}
 		// 菜单栏"编辑"的 ⌘C ⌘V ⌘Z：对应的命令还是这个键时才归文件树（keybindings.json 改走了就不接）
@@ -270,13 +279,13 @@ func treeCommands(a *app.App) func(wui.InputEvent) bool {
 		}
 		switch {
 		case ev.Text == "copy" && std("tree.copy", wui.KeyC):
-			a.CopyChosen()
+			act.CopyChosen()
 		case ev.Text == "paste" && std("tree.paste", wui.KeyV):
-			a.PasteChosen()
+			act.PasteChosen()
 		case ev.Text == "selectAll":
-			a.ChooseAllTree()
+			act.ChooseAllTree()
 		case ev.Text == "undo" && std("tree.undoKey", wui.KeyZ):
-			a.UndoFile()
+			act.UndoFile()
 		default:
 			return false
 		}
@@ -304,24 +313,34 @@ func menuOnRow(ws *wsView, key app.FileKey) bool {
 	return ws.menu.IsOpen() && ok && o.Key == key && !o.Pin && !o.Blank
 }
 
+// treeMenuActs 是 treeMenu 要应用做的事（*app.App 满足它）。
+type treeMenuActs interface {
+	CanUndoFile() bool
+	CollapseAll()
+	ExpandAllChanged()
+	FileUndoLabel() string
+	ToggleShowIgnored()
+	UndoFile()
+}
+
 // treeMenu 是文件树空白处的右键菜单。
-func treeMenu(a *app.App, m menu) {
-	if m.Item(i18n.T("显示被忽略的文件")).Checked(a.W.Shared.Settings.ShowIgnored).Chosen() {
-		a.ToggleShowIgnored()
+func treeMenu(set *workspace.Settings, repos []*app.Repo, act treeMenuActs, m menu) {
+	if m.Item(i18n.T("显示被忽略的文件")).Checked(set.ShowIgnored).Chosen() {
+		act.ToggleShowIgnored()
 	}
 	if m.Item(i18n.T("收起所有目录")).Chosen() {
-		a.CollapseAll()
+		act.CollapseAll()
 	}
-	if m.Item(i18n.T("展开所有仓库有改动的目录")).Disabled(!slices.ContainsFunc(a.Ws.Repos, app.HasChanges)).Chosen() {
-		a.ExpandAllChanged()
+	if m.Item(i18n.T("展开所有仓库有改动的目录")).Disabled(!slices.ContainsFunc(repos, app.HasChanges)).Chosen() {
+		act.ExpandAllChanged()
 	}
 	m.Separator()
 	undo := i18n.T("撤销上次文件操作")
-	if l := a.FileUndoLabel(); l != "" {
+	if l := act.FileUndoLabel(); l != "" {
 		undo = i18n.Tf("撤销：%s", l)
 	}
-	if shortcut(m.Item(undo), "tree.undoKey").Disabled(!a.CanUndoFile()).Chosen() {
-		a.UndoFile()
+	if shortcut(m.Item(undo), "tree.undoKey").Disabled(!act.CanUndoFile()).Chosen() {
+		act.UndoFile()
 	}
 }
 
@@ -333,9 +352,9 @@ type treeGuides struct {
 	level  int    // 上一级的深度（0 是仓库行），-1 为没有选中行
 }
 
-func guidesFor(a *app.App) treeGuides {
-	g := treeGuides{on: !a.W.Shared.Settings.TreeNoGuides && !a.Filtering(), level: -1}
-	if sr, ok := a.TreeRowAt(a.Ws.Tree.Sel); ok && !sr.Root && sr.Note == "" && !sr.Edit {
+func guidesFor(set *workspace.Settings, tree *app.TreeState, filtering func() bool, treeRowAt func(i int) (app.TreeRow, bool)) treeGuides {
+	g := treeGuides{on: !set.TreeNoGuides && !filtering(), level: -1}
+	if sr, ok := treeRowAt(tree.Sel); ok && !sr.Root && sr.Note == "" && !sr.Edit {
 		top := sr.Path
 		if len(sr.Chain) > 0 {
 			top = sr.Chain[0]
@@ -455,7 +474,7 @@ func treeRow(a *app.App, row wui.ListRow, tr app.TreeRow, dragOf func(app.TreeRo
 	pressing = pressing && k == tr.Key() // 按下时选中了这一行，还按着：松开之前接着收它的移动和松开
 	var press func(wui.InputEvent) bool
 	if pressing || !a.Ws.Tree.Chosen.Has(tr.Key()) {
-		press = treePress(a, row.Index, tr, indent)
+		press = treePress(a.Ws.TreeState(), wsOf(a), a, row.Index, tr, indent)
 	}
 	menuPress(wsOf(a), c, el, treeOwner{Key: tr.Key()}, treeRowBuild(a, tr), press)
 	if !filtering && a.Ws.Tree.Chosen.Has(tr.Key()) {
@@ -483,7 +502,7 @@ func treeRow(a *app.App, row wui.ListRow, tr app.TreeRow, dragOf func(app.TreeRo
 		wsOf(a).treeTip.Dismiss()
 	}
 	if tr.Dir && !filtering && !tr.Linked && !tr.DirLink() { // 不往链接指的地方放
-		treeDropTarget(a, c, el, tr)
+		treeDropTarget(wsOf(a), a, c, el, tr)
 	}
 	var nameEl wui.Element // 名字（截断了的话提示里带全名）；合并行没有（hasName 为假）
 	hasName := false
@@ -682,10 +701,17 @@ func statusName(t *wui.Theme, name wui.Element, code byte, sel bool) {
 	}
 }
 
+// treeDropTargetActs 是 treeDropTarget 要应用做的事（*app.App 满足它）。
+type treeDropTargetActs interface {
+	DropFiles(paths []string, r *app.Repo, dir string)
+	DropTree(d app.TreeDrag, r *app.Repo, dir string, alt bool)
+	DwellTree(row app.TreeRow, now time.Time) time.Duration
+}
+
 // treeDropTarget 让 el（目录行或仓库行 tr，仓库行是仓库根目录）接住拖过来的：文件树里拖的移过来、
 // 别的仓库来的或按着 ⌥ 的复制过来（DropTree），访达拖进来的复制 / 移过来（DropFiles）。拖在上面时整行淡淡的强调色，
 // 停在收起的行上半秒展开它（DwellTree），松手会复制时拖着的行画复制光标（TreeDropCopy，见 treeRow）。
-func treeDropTarget(a *app.App, c *wui.Context, el wui.Element, tr app.TreeRow) {
+func treeDropTarget(ws *wsView, act treeDropTargetActs, c *wui.Context, el wui.Element, tr app.TreeRow) {
 	r, dir := tr.Repo, tr.Path
 	if tr.Root {
 		dir = ""
@@ -696,20 +722,20 @@ func treeDropTarget(a *app.App, c *wui.Context, el wui.Element, tr app.TreeRow) 
 		ok = over.Repo != nil && !app.DropInside(over, r, dir) && // 不是拖进它自己里面
 			(!over.Linked() || app.DropCopies(over, r, alt)) // 链接目录里面的只能复制出来
 		if ok && app.DropCopies(over, r, alt) {
-			wsOf(a).treeDropCopy = true
+			ws.treeDropCopy = true
 		}
 	}
 	if ok || el.FileDragOver() {
 		el.Background(c.Theme().Accent.Alpha(0.12))
-		if wait := a.DwellTree(tr, c.Now()); wait > 0 {
+		if wait := act.DwellTree(tr, c.Now()); wait > 0 {
 			c.After(wait)
 		}
 	}
 	if d, ok := wui.Drop[app.TreeDrag](el); ok {
-		a.DropTree(d, r, dir, c.Modifiers()&wui.Alt != 0)
+		act.DropTree(d, r, dir, c.Modifiers()&wui.Alt != 0)
 	}
 	if paths := el.DroppedFiles(); len(paths) > 0 {
-		a.DropFiles(paths, r, dir)
+		act.DropFiles(paths, r, dir)
 	}
 }
 
@@ -818,19 +844,29 @@ func repoRow(a *app.App, c *wui.Context, row wui.ListRow, tr app.TreeRow, filter
 		}
 	}
 	if !filtering {
-		treeDropTarget(a, c, el, tr)
+		treeDropTarget(wsOf(a), a, c, el, tr)
 		repoDropTarget(a, c, slot, r)
 	}
 }
 
+// repoDropTargetActs 是 repoDropTarget 要应用做的事（*app.App 满足它）。
+type repoDropTargetActs interface {
+	AfterFrame(fn func())
+	CanMoveRepoNear(r *app.Repo, target *app.Repo, after bool) bool
+	InWsFile(r *app.Repo) bool
+	MoveRepo(r *app.Repo, to int)
+	RepoNear(r *app.Repo, target *app.Repo, after bool) int
+	ShowToast(msg string)
+}
+
 // repoDropTarget 让仓库行 el 接拖着的别的仓库行：停在上半 / 下半画一条插入线（插到它前面 / 后面），松手才挪（AfterFrame，列表画完再挪）。
 // 挪不了的（同一个位置、跨了工作区文件和"添加仓库"两组）不画线，松手不动；跨组的给个提示。
-func repoDropTarget(a *app.App, c *wui.Context, el wui.Element, r *app.Repo) {
+func repoDropTarget(act repoDropTargetActs, c *wui.Context, el wui.Element, r *app.Repo) {
 	after := func() bool {
 		_, y, _ := el.PointerPosition()
 		return y > el.Bounds().H/2
 	}
-	if d, ok := wui.DragOver[app.RepoDrag](el); ok && a.CanMoveRepoNear(d.Repo, r, after()) {
+	if d, ok := wui.DragOver[app.RepoDrag](el); ok && act.CanMoveRepoNear(d.Repo, r, after()) {
 		below, col := after(), c.Theme().Accent
 		el.DrawOver(func(p *wui.Painter, b wui.Rect) {
 			y := b.Y - 1
@@ -841,11 +877,11 @@ func repoDropTarget(a *app.App, c *wui.Context, el wui.Element, r *app.Repo) {
 		})
 	}
 	if d, ok := wui.Drop[app.RepoDrag](el); ok && d.Repo != r {
-		if below := after(); a.CanMoveRepoNear(d.Repo, r, below) {
-			to := a.RepoNear(d.Repo, r, below)
-			a.AfterFrame(func() { a.MoveRepo(d.Repo, to) })
-		} else if a.InWsFile(d.Repo) != a.InWsFile(r) {
-			a.ShowToast(i18n.T("工作区文件里的仓库和后来添加的各排各的"))
+		if below := after(); act.CanMoveRepoNear(d.Repo, r, below) {
+			to := act.RepoNear(d.Repo, r, below)
+			act.AfterFrame(func() { act.MoveRepo(d.Repo, to) })
+		} else if act.InWsFile(d.Repo) != act.InWsFile(r) {
+			act.ShowToast(i18n.T("工作区文件里的仓库和后来添加的各排各的"))
 		}
 	}
 }
@@ -1242,32 +1278,40 @@ func menuRing(el wui.Element, on *bool) {
 	})
 }
 
+// treePressActs 是 treePress 要应用做的事（*app.App 满足它）。
+type treePressActs interface {
+	DragTreePress(j int)
+	Filtering() bool
+	PressTreeRow(i int, alt bool, now time.Time)
+	ReleaseTreePress()
+}
+
 // treePress 是没选中的文件 / 目录行（第 i 行）自己接的鼠标按下：没按 ⌘ ⇧ ⌃ 的单击，按下那一帧就选中它
 // （PressTreeRow，这一帧就画成选中），按着拖到别的行是拖着选（DragTreePress），松开时才打开
 // （ReleaseTreePress）。原来交给列表时，列表在按下时选中、Grove 在同一帧就打开了文件，按下和点击分不开。
 // 按 ⌘ ⇧ 的、双击、右键、按在目录的箭头上的不接，照旧交给列表 / 箭头 / 菜单。
-func treePress(a *app.App, i int, tr app.TreeRow, indent float32) func(ev wui.InputEvent) bool {
+func treePress(tree *app.TreeState, ws *wsView, act treePressActs, i int, tr app.TreeRow, indent float32) func(ev wui.InputEvent) bool {
 	return func(ev wui.InputEvent) bool {
 		switch ev.Kind {
 		case wui.InputPointerDown:
-			if ev.Button != 0 || ev.Clicks > 1 || ev.Mods&(wui.Cmd|wui.Shift|wui.Ctrl) != 0 || a.Ws.Tree.Chosen.Has(tr.Key()) {
+			if ev.Button != 0 || ev.Clicks > 1 || ev.Mods&(wui.Cmd|wui.Shift|wui.Ctrl) != 0 || tree.Chosen.Has(tr.Key()) {
 				return false
 			}
-			if tr.Dir && !a.Filtering() && ev.X >= indent-2 && ev.X <= indent+18 {
+			if tr.Dir && !act.Filtering() && ev.X >= indent-2 && ev.X <= indent+18 {
 				return false // 箭头：只展开收起，不挪选中
 			}
-			a.PressTreeRow(i, ev.Mods&wui.Alt != 0, ev.Time)
-			wsOf(a).treeTip.Dismiss()
+			act.PressTreeRow(i, ev.Mods&wui.Alt != 0, ev.Time)
+			ws.treeTip.Dismiss()
 			return true
 		case wui.InputPointerMove:
 			if ev.Button == 0 {
-				if b, ok := wsOf(a).treeSpans[i]; ok { // ev 是相对这一行的；元素本身在事件里不能用
-					a.DragTreePress(treeRowAtY(wsOf(a), b.Y+ev.Y))
+				if b, ok := ws.treeSpans[i]; ok { // ev 是相对这一行的；元素本身在事件里不能用
+					act.DragTreePress(treeRowAtY(ws, b.Y+ev.Y))
 				}
 			}
 			return true
 		case wui.InputPointerUp:
-			a.ReleaseTreePress()
+			act.ReleaseTreePress()
 			return true
 		}
 		return false

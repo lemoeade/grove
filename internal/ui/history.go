@@ -46,7 +46,7 @@ func rightBar(a *app.App, c *wui.Context) {
 		t := c.Theme()
 		histHeader(a, c, r)
 		if a.Ws.Hist.LocalPath == "" {
-			histSearch(a, c)
+			histSearch(a.Ws.HistState(), wsOf(a), a, c)
 			if r != nil && !a.W.Lay.HistAll {
 				histPills(a.ClearCompare, a.ClearFileHistory, a.ClearRefHistory, c, r)
 			}
@@ -103,7 +103,7 @@ func histHeader(a *app.App, c *wui.Context, r *app.Repo) {
 				a.RequestFocus(app.FocusHistory)
 			}
 		}
-		histFilter(a, c)
+		histFilter(a.W.Layout(), a.Ws.HistState(), wsOf(a), a.ToggleHistAgent, a.ToggleHistBranches, c)
 		if histToggle(c, "all", iconLayers, i18n.T("所有仓库"), i18n.T("所有仓库：各仓库的提交按时间合并（否则只看当前仓库）"), a.W.Lay.HistAll) {
 			a.SetHistAll(!a.W.Lay.HistAll)
 		}
@@ -162,14 +162,14 @@ func histToggle(c *wui.Context, key string, ic *wui.SVG, label, tip string, on b
 
 // histFilter 是头部的筛选按钮：点开一个菜单，勾"所有分支""只看 agent 写的"；开着哪个按钮都是灰底。
 // 悬停提示一条一行说明两个筛选，开着的前面打 ✓。
-func histFilter(a *app.App, c *wui.Context) {
+func histFilter(lay *workspace.Panels, hist *app.HistPanel, ws *wsView, toggleHistAgent func(), toggleHistBranches func(), c *wui.Context) {
 	tip := []string{i18n.T("筛选历史")}
 	for _, f := range []struct {
 		on  bool
 		tip string
 	}{
-		{a.W.Lay.HistBranches, i18n.T("所有分支：也列出其他本地分支、远程分支和标签上的提交（否则只当前分支）")},
-		{a.Ws.Hist.Agent, i18n.T("只看 agent 写的：正文里有编码 agent（Claude、Codex、Copilot、Gemini……）的 Co-Authored-By 的提交")},
+		{lay.HistBranches, i18n.T("所有分支：也列出其他本地分支、远程分支和标签上的提交（否则只当前分支）")},
+		{hist.Agent, i18n.T("只看 agent 写的：正文里有编码 agent（Claude、Codex、Copilot、Gemini……）的 Co-Authored-By 的提交")},
 	} {
 		mark := "    "
 		if f.on {
@@ -177,17 +177,17 @@ func histFilter(a *app.App, c *wui.Context) {
 		}
 		tip = append(tip, mark+f.tip)
 	}
-	on := a.W.Lay.HistBranches || a.Ws.Hist.Agent
+	on := lay.HistBranches || hist.Agent
 	b := wui.Box(c.Key("filter")).Size(headToolSize, headToolSize).Label(i18n.T("筛选历史"))
 	tooltip(c, b, strings.Join(tip, "\n"))
 	fg := toolStyle(c, b, on, false)
 	b.Children(func() { wui.Icon(c, iconFilter).FontSize(iconRow).TextColor(fg) })
-	menuButton(wsOf(a), c, b, menuOwner{"histFilter", ""}, func(m menu) {
-		if m.Item(i18n.T("所有分支")).Checked(a.W.Lay.HistBranches).Chosen() {
-			a.ToggleHistBranches()
+	menuButton(ws, c, b, menuOwner{"histFilter", ""}, func(m menu) {
+		if m.Item(i18n.T("所有分支")).Checked(lay.HistBranches).Chosen() {
+			toggleHistBranches()
 		}
-		if m.Item(i18n.T("只看 agent 写的")).Checked(a.Ws.Hist.Agent).Chosen() {
-			a.ToggleHistAgent()
+		if m.Item(i18n.T("只看 agent 写的")).Checked(hist.Agent).Chosen() {
+			toggleHistAgent()
 		}
 	})
 }
@@ -198,27 +198,37 @@ func closeHistSearch(ws *wsView, clearHistQuery func()) {
 	clearHistQuery()
 }
 
+// histSearchActs 是 histSearch 要应用做的事（*app.App 满足它）。
+type histSearchActs interface {
+	ClearHistQuery()
+	HistQueryChanged()
+	HistQueryErr() string
+	HistQueryInput() *string
+	ReloadHistories()
+	TakeFocus(to app.FocusTarget) bool
+}
+
 // histSearch 是头部下面展开的搜索框（点放大镜才有，有字时一直在）：Esc 收起，右边的 ? 是查询语法。
-func histSearch(a *app.App, c *wui.Context) {
-	if !wsOf(a).histFind && a.Ws.Hist.Query == "" {
+func histSearch(hist *app.HistPanel, ws *wsView, act histSearchActs, c *wui.Context) {
+	if !ws.histFind && hist.Query == "" {
 		return
 	}
 	wui.Row(c).Padding(6, 8, 2, 8).Gap(6).AlignItems(wui.Center).Shrink(0).Children(func() {
-		f := wui.SearchField(c.Key("histq"), a.HistQueryInput()).Label(i18n.T("搜索提交")).Placeholder(i18n.T("提交信息、作者或哈希")).
-			Tooltip(i18n.T("在历史里找提交信息或作者里有这些字的提交，或哈希以它开头的提交")).FontSize(sideSub).Grow(1).MinWidth(0).Bind(&wsOf(a).histField)
+		f := wui.SearchField(c.Key("histq"), act.HistQueryInput()).Label(i18n.T("搜索提交")).Placeholder(i18n.T("提交信息、作者或哈希")).
+			Tooltip(i18n.T("在历史里找提交信息或作者里有这些字的提交，或哈希以它开头的提交")).FontSize(sideSub).Grow(1).MinWidth(0).Bind(&ws.histField)
 		if f.Changed() {
-			a.HistQueryChanged()
+			act.HistQueryChanged()
 		}
 		if f.Submitted() {
-			a.ReloadHistories()
+			act.ReloadHistories()
 		}
 		wui.Icon(c, iconQuestion).FontSize(iconRow).TextColor(c.Theme().TextMuted).Shrink(0).Tooltip(histSyntaxTip())
 	})
-	wsOf(a).histField.OnShortcut(c, 0, wui.KeyEscape, func() { closeHistSearch(wsOf(a), a.ClearHistQuery) })
-	if a.TakeFocus(app.FocusHistory) {
-		wsOf(a).histField.Focus(c)
+	ws.histField.OnShortcut(c, 0, wui.KeyEscape, func() { closeHistSearch(ws, act.ClearHistQuery) })
+	if act.TakeFocus(app.FocusHistory) {
+		ws.histField.Focus(c)
 	}
-	if msg := a.HistQueryErr(); msg != "" {
+	if msg := act.HistQueryErr(); msg != "" {
 		wui.Text(c, msg).FontSize(11).TextColor(c.Theme().Danger).Padding(0, 10, 2, 10).Shrink(0).SingleLine().Ellipsis("…").Tooltip(msg)
 	}
 }

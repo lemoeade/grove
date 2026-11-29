@@ -55,18 +55,28 @@ func refactorContent(a *app.App, c *wui.Context, d *docs.Doc, focused bool) {
 	diffFooter(a.RepoOf, c, d)
 }
 
+// refactorBarActs 是 refactorBar 要应用做的事（*app.App 满足它）。
+type refactorBarActs interface {
+	ApplyRefactor(d *docs.Doc)
+	CancelRefactor(d *docs.Doc)
+	RefactorEffect(d *docs.Doc) string
+	RefactorSummary(d *docs.Doc) string
+	RefactorTitle(d *docs.Doc) string
+	RefactorWhy(d *docs.Doc) string
+}
+
 // refactorBar 是重构预览上面的一条：第一行是这次编辑的名字和计数（几处改动 · 几个文件 · 几个仓库），第二行说按“应用”会怎样
 // （开着的几个改在编辑器里、不保存，没开着的几个写盘）。不能应用时（核对没过、开着的文件之后又改了、用过了）换成警告色，
 // 写“不能应用”和原因，“应用”灰掉。右边“取消”（关掉预览，什么都不写）和主按钮“应用”。
-func refactorBar(a *app.App, c *wui.Context, d *docs.Doc) {
+func refactorBar(act refactorBarActs, c *wui.Context, d *docs.Doc) {
 	t := c.Theme()
-	why := a.RefactorWhy(d)
+	why := act.RefactorWhy(d)
 	bg, ic, icFg := bannerFill(t), iconReplace, t.TextMuted
-	head, headFg, sub := a.RefactorTitle(d), t.Text, a.RefactorSummary(d)
-	line := a.RefactorEffect(d)
+	head, headFg, sub := act.RefactorTitle(d), t.Text, act.RefactorSummary(d)
+	line := act.RefactorEffect(d)
 	if why != "" {
 		bg, ic, icFg = t.Warning.Alpha(0.14), iconAlert, t.Warning
-		head, headFg, sub, line = i18n.T("不能应用"), t.Warning, a.RefactorTitle(d), why
+		head, headFg, sub, line = i18n.T("不能应用"), t.Warning, act.RefactorTitle(d), why
 	}
 	bar := wui.Column(c).Padding(6, 10).Gap(6).Shrink(0).Background(bg).BorderWidth(0, 0, 1, 0).BorderColor(t.Border)
 	bw := bar.Bounds().W
@@ -106,11 +116,11 @@ func refactorBar(a *app.App, c *wui.Context, d *docs.Doc) {
 	}
 	buttons := func() {
 		if bannerButton(c.Key("cancel"), i18n.T("取消"), i18n.T("关掉预览，什么都不改"), "", false) {
-			a.CancelRefactor(d)
+			act.CancelRefactor(d)
 		}
 		if bannerButton(c.Key("apply"), i18n.T("应用改动"),
 			i18n.T("按预览改：开着的文件改编辑器里的（不保存，⌘Z 撤销），没开的写盘（记本地历史，能“撤销上次替换或重构”）"), why, true) {
-			a.ApplyRefactor(d)
+			act.ApplyRefactor(d)
 		}
 	}
 	bar.Children(func() {

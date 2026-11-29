@@ -7,6 +7,7 @@ import (
 	wui "github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/app"
+	"github.com/lemoeade/grove/internal/docs"
 	lhist "github.com/lemoeade/grove/internal/history" // ui 里已经有 history（右栏）
 	"github.com/lemoeade/grove/internal/i18n"
 )
@@ -78,23 +79,32 @@ func localGraph(c *wui.Context, pass bool, w float32, sel bool) {
 	})
 }
 
+// localMenuActs 是 localMenu 要应用做的事（*app.App 满足它）。
+type localMenuActs interface {
+	ClearLocal(abs string)
+	DeleteLocal(abs string, e lhist.Entry)
+	OpenLocalCompare(abs string, e lhist.Entry, pin bool) *docs.Doc
+	OpenLocalFile(abs string, e lhist.Entry) *docs.Doc
+	RestoreLocal(abs string, e lhist.Entry)
+}
+
 // localMenu 是本地行的右键菜单。
-func localMenu(a *app.App, m menu, abs string, e lhist.Entry) {
+func localMenu(act localMenuActs, m menu, abs string, e lhist.Entry) {
 	if m.Item(i18n.T("恢复到这一份")).Chosen() {
-		a.RestoreLocal(abs, e)
+		act.RestoreLocal(abs, e)
 	}
 	if m.Item(i18n.T("与当前比较")).Chosen() {
-		a.OpenLocalCompare(abs, e, true)
+		act.OpenLocalCompare(abs, e, true)
 	}
 	if m.Item(i18n.T("打开")).Chosen() {
-		a.OpenLocalFile(abs, e)
+		act.OpenLocalFile(abs, e)
 	}
 	m.Separator()
 	if m.Item(i18n.T("删除这一条")).Danger().Chosen() {
-		a.DeleteLocal(abs, e)
+		act.DeleteLocal(abs, e)
 	}
 	if m.Item(i18n.T("清除这个文件的本地历史…")).Chosen() {
-		a.ClearLocal(abs)
+		act.ClearLocal(abs)
 	}
 }
 

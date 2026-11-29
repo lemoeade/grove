@@ -6,6 +6,7 @@ import (
 	wui "github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/app"
+	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/text"
 )
@@ -22,17 +23,27 @@ func problemsTabLabel(problemList func() (list []app.Problem, errs int, warns in
 	return i18n.T("问题")
 }
 
+// problemsHeaderActs 是 problemsHeader 要应用做的事（*app.App 满足它）。
+type problemsHeaderActs interface {
+	ClearProblems()
+	CurrentDoc() *docs.Doc
+	Exec(id string)
+	HasProblems() bool
+	LintRunning() []string
+	Linting(d *docs.Doc) bool
+}
+
 // problemsHeader 是在问题页时标题行右边的：在跑时一句“正在检查 go…”，重新检查当前文件、清空。
-func problemsHeader(a *app.App, c *wui.Context) {
+func problemsHeader(act problemsHeaderActs, c *wui.Context) {
 	t := c.Theme()
-	if run := a.LintRunning(); len(run) > 0 {
+	if run := act.LintRunning(); len(run) > 0 {
 		wui.Text(c, i18n.Tf("正在检查 %s…", i18n.List(run))).FontSize(11).TextColor(t.TextMuted).SingleLine().Ellipsis("…").
 			MinWidth(0).Shrink(1).Margin(0, 6, 0, 0)
 	}
-	cur := a.CurrentDoc()
-	toolButton(c, iconRefresh, app.Tip(i18n.T("重新检查当前文件"), "lint.run"), !app.CanLint(cur) || a.Linting(cur), func() { a.Exec("lint.run") })
-	if a.HasProblems() {
-		iconButton(c, iconTrash, i18n.T("清空"), a.ClearProblems)
+	cur := act.CurrentDoc()
+	toolButton(c, iconRefresh, app.Tip(i18n.T("重新检查当前文件"), "lint.run"), !app.CanLint(cur) || act.Linting(cur), func() { act.Exec("lint.run") })
+	if act.HasProblems() {
+		iconButton(c, iconTrash, i18n.T("清空"), act.ClearProblems)
 	}
 }
 

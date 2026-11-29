@@ -13,15 +13,24 @@ import (
 // cloneWidth 是克隆对话框的宽：比新建分支那种表单宽一档，地址和路径放得下。
 const cloneWidth = 460
 
+// cloneDialogActs 是 cloneDialog 要应用做的事（*app.App 满足它）。
+type cloneDialogActs interface {
+	ChooseCloneParent()
+	CloneErrs() (parentErr string, nameErr string)
+	CloneReady() bool
+	Dismiss(d app.Dialog)
+	StartClone()
+}
+
 // cloneDialog 是"克隆仓库"（a.CloneDlg，app/clone.go）：地址、放到（+ 选择…）、目录名（跟着地址推，改过就不跟）、
 // 含子模块；说明行是会克隆到哪，下面是会跑的命令。⏎ = 克隆。
-func cloneDialog(a *app.App, c *wui.Context, d *app.CloneDialog) {
+func cloneDialog(act cloneDialogActs, c *wui.Context, d *app.CloneDialog) {
 	d.Sync()
-	parentErr, nameErr := a.CloneErrs()
-	ok := a.CloneReady()
+	parentErr, nameErr := act.CloneErrs()
+	ok := act.CloneReady()
 	submit := func() {
-		if a.CloneReady() {
-			a.StartClone()
+		if act.CloneReady() {
+			act.StartClone()
 		}
 	}
 	in := d.Inputs()
@@ -43,7 +52,7 @@ func cloneDialog(a *app.App, c *wui.Context, d *app.CloneDialog) {
 					submit()
 				}
 				if dlgButton(c, i18n.T("选择…"), btnPlain, false, false) {
-					a.ChooseCloneParent()
+					act.ChooseCloneParent()
 				}
 			})
 		})
@@ -65,7 +74,7 @@ func cloneDialog(a *app.App, c *wui.Context, d *app.CloneDialog) {
 		}
 	})
 	if !open {
-		a.Dismiss(d)
+		act.Dismiss(d)
 	}
 }
 

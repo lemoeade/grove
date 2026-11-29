@@ -134,7 +134,7 @@ type paneKey struct {
 func termTab(a *app.App, c *wui.Context, r *app.Repo, tt *app.TermTab, active bool) {
 	t := c.Theme()
 	if a.TermRenaming(tt) != nil {
-		renameTab(a, c, r, tt)
+		renameTab(wsOf(a), a, c, r, tt)
 		return
 	}
 	label := r.TermLabel(tt)
@@ -194,11 +194,19 @@ func termTab(a *app.App, c *wui.Context, r *app.Repo, tt *app.TermTab, active bo
 	}
 }
 
+// renameTabActs 是 renameTab 要应用做的事（*app.App 满足它）。
+type renameTabActs interface {
+	CancelRenameTerm()
+	FocusTermTab(tab *app.TermTab)
+	RenameTerm(r *app.Repo, tab *app.TermTab, name string)
+	TermRenaming(tab *app.TermTab) *app.TermRename
+}
+
 // renameTab 是改名中的终端标签：回车或点到别处算数，Esc 不改。
-func renameTab(a *app.App, c *wui.Context, r *app.Repo, tt *app.TermTab) {
+func renameTab(ws *wsView, act renameTabActs, c *wui.Context, r *app.Repo, tt *app.TermTab) {
 	t := c.Theme()
-	e := a.TermRenaming(tt)
-	life := wsOf(a).renameLife.of(e)
+	e := act.TermRenaming(tt)
+	life := ws.renameLife.of(e)
 	panelTitle(c, true).Padding(0, 6).Children(func() {
 		wui.Icon(c, iconTerminal).FontSize(iconRow).TextColor(t.Text)
 		in := wui.TextInput(c.Key("name"), e.Input()).Label(i18n.T("终端标签的名字")).Placeholder(r.TermLabel(&app.TermTab{Num: tt.Num})).
@@ -207,7 +215,7 @@ func renameTab(a *app.App, c *wui.Context, r *app.Repo, tt *app.TermTab) {
 				if k.Key != wui.KeyEscape || k.Mods != 0 {
 					return false
 				}
-				a.CancelRenameTerm()
+				act.CancelRenameTerm()
 				return true
 			})
 		if !life.started {
@@ -216,45 +224,56 @@ func renameTab(a *app.App, c *wui.Context, r *app.Repo, tt *app.TermTab) {
 		}
 		switch {
 		case in.Submitted():
-			a.RenameTerm(r, tt, e.Text)
-			a.FocusTermTab(tt)
+			act.RenameTerm(r, tt, e.Text)
+			act.FocusTermTab(tt)
 		case in.Focused():
 			life.focused = true
 		case life.focused:
-			a.RenameTerm(r, tt, e.Text) // 点到别处去了
+			act.RenameTerm(r, tt, e.Text) // 点到别处去了
 		}
 	})
 }
 
+// termTabMenuActs 是 termTabMenu 要应用做的事（*app.App 满足它）。
+type termTabMenuActs interface {
+	CloseTermTab(r *app.Repo, tab *app.TermTab)
+	CopyPaneOutput(p *app.TermPane)
+	MoveTermTab(r *app.Repo, from int, to int)
+	MoveTermToEditor(r *app.Repo, tab *app.TermTab)
+	OpenPaneText(r *app.Repo, tab *app.TermTab, p *app.TermPane)
+	StartRenameTerm(r *app.Repo, tab *app.TermTab)
+	TermTabs(r *app.Repo) []*app.TermTab
+}
+
 // termTabMenu 是终端标签的右键菜单。
-func termTabMenu(a *app.App, m menu, r *app.Repo, tt *app.TermTab) {
-	ts := a.TermTabs(r)
+func termTabMenu(act termTabMenuActs, m menu, r *app.Repo, tt *app.TermTab) {
+	ts := act.TermTabs(r)
 	i := slices.Index(ts, tt)
 	if m.Item(i18n.T("重命名…")).Chosen() {
-		a.StartRenameTerm(r, tt)
+		act.StartRenameTerm(r, tt)
 	}
 	m.Separator()
 	if m.Item(i18n.T("向左移")).Disabled(i <= 0).Chosen() {
-		a.MoveTermTab(r, i, i-1)
+		act.MoveTermTab(r, i, i-1)
 	}
 	if m.Item(i18n.T("向右移")).Disabled(i < 0 || i >= len(ts)-1).Chosen() {
-		a.MoveTermTab(r, i, i+1)
+		act.MoveTermTab(r, i, i+1)
 	}
 	m.Separator()
 	// 开成标签、复制全部都对这个标签里有键盘的那一格（格自己的右键菜单是终端插件的，加不进东西）
 	p := tt.Current()
 	if m.Item(i18n.T("把终端内容开成标签")).Disabled(p.Term == nil).Chosen() {
-		a.OpenPaneText(r, tt, p)
+		act.OpenPaneText(r, tt, p)
 	}
 	if m.Item(i18n.T("复制全部输出")).Disabled(p.Term == nil).Chosen() {
-		a.CopyPaneOutput(p)
+		act.CopyPaneOutput(p)
 	}
 	m.Separator()
 	if m.Item(i18n.T("挪到编辑器区")).Chosen() {
-		a.MoveTermToEditor(r, tt)
+		act.MoveTermToEditor(r, tt)
 	}
 	if m.Item(i18n.T("关闭终端标签")).Chosen() {
-		a.CloseTermTab(r, tt)
+		act.CloseTermTab(r, tt)
 	}
 }
 

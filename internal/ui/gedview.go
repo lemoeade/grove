@@ -252,7 +252,7 @@ func gedMenu(a *app.App, m menu, d *docs.Doc) {
 	if m.Item(i18n.T("全选")).Shortcut(wui.Super, wui.KeyA).Chosen() {
 		g.Run("selectAll")
 	}
-	pathItems(a, m, d)
+	pathItems(a.W.Proc, a.W.Hooks(), a, m, d)
 }
 
 // gedKeys 是 ged 的 Diff 有焦点时界面这边接的键：下一处 / 上一处改动（默认 J / K，按命令注册表里现在的键）；

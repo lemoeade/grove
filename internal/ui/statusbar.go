@@ -75,12 +75,12 @@ func statusBar(a *app.App, c *wui.Context) {
 				wui.Text(c, state).FontSize(10.5).TextColor(muted.Alpha(0.8)).SingleLine().Shrink(0).Tooltip(app.Tip(i18n.T("刷新"), "git.refresh"))
 			}
 		})
-		lspStatus(a, c) // 当前标签的语言服务器（开着时，lspstatus.go）
+		lspStatus(wsOf(a), a, c) // 当前标签的语言服务器（开着时，lspstatus.go）
 		if d := a.CurrentDoc(); d != nil {
 			docStatus(a, c, d)
 		}
 		if a.Zoomed() {
-			zoomStatus(a, c)
+			zoomStatus(a.W.Settings(), wsOf(a), a.SetZoom, a.ZoomReset, c)
 		}
 	})
 }
@@ -105,24 +105,24 @@ func zoomTip() string {
 }
 
 // zoomStatus 是状态栏最右边的界面缩放（不是 100% 时才有）：点开是缩放的几档和“实际大小”。
-func zoomStatus(a *app.App, c *wui.Context) {
+func zoomStatus(set *workspace.Settings, ws *wsView, setZoom func(p int), zoomReset func(), c *wui.Context) {
 	t := c.Theme()
-	z := a.W.Shared.Settings.ZoomPercent()
+	z := set.ZoomPercent()
 	x := wui.Text(c, fmt.Sprintf("%d%%", z)).FontSize(10.5).FontWeight(500).TextColor(t.TextMuted).SingleLine().Shrink(0).
 		Label(i18n.Tf("界面缩放 %d%%", z)).Tooltip(zoomTip())
 	if x.Hovered() {
 		x.TextColor(t.Text)
 	}
-	menuButton(wsOf(a), c, x, menuOwner{"zoom", ""}, func(m menu) {
-		z := a.W.Shared.Settings.ZoomPercent() // 每帧重建：按现在的
+	menuButton(ws, c, x, menuOwner{"zoom", ""}, func(m menu) {
+		z := set.ZoomPercent() // 每帧重建：按现在的
 		for _, s := range workspace.ZoomSteps {
 			if m.Item(fmt.Sprintf("%d%%", s)).Checked(s == z).Chosen() {
-				a.SetZoom(s)
+				setZoom(s)
 			}
 		}
 		m.Separator()
 		if shortcut(m.Item(i18n.T("实际大小")), "view.zoomReset").Chosen() {
-			a.ZoomReset()
+			zoomReset()
 		}
 	})
 }

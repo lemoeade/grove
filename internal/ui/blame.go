@@ -54,11 +54,21 @@ func edBlameGeom(d *docs.Doc) blameGeom {
 	return blameGeom{top: g.LineTop, scroll: func() float32 { return g.ScrollY }}
 }
 
+// blameColumnActs 是 blameColumn 要应用做的事（*app.App 满足它）。
+type blameColumnActs interface {
+	BlameDiff(d *docs.Doc, c *git.BlameCommit)
+	BlamePrevious(d *docs.Doc, c *git.BlameCommit)
+	CopyBlameHash(c *git.BlameCommit)
+	EnsureBlame(d *docs.Doc)
+	RepoOf(d *docs.Doc) *app.Repo
+	ShowInHistory(r *app.Repo, hash string)
+}
+
 // blameColumn 是装订线那一列。编辑器画的时候还会滚（光标跳出视图、拖选到边上、软换行量出行高），
 // 画到这一列时核对一下用的滚动和行高，变了就再建一帧，各段跟上。
-func blameColumn(a *app.App, c *wui.Context, d *docs.Doc, w float32, geo blameGeom) {
+func blameColumn(ws *wsView, act blameColumnActs, c *wui.Context, d *docs.Doc, w float32, geo blameGeom) {
 	t := c.Theme()
-	a.EnsureBlame(d)
+	act.EnsureBlame(d)
 	col := wui.Box(c).Absolute().Left(0).Top(0).Bottom(0).Width(w).Clip().
 		BorderWidth(0, 1, 0, 0).BorderColor(t.Border).Label(i18n.T("blame 装订线"))
 	b := app.BlameOf(d).Blame
@@ -120,7 +130,7 @@ func blameColumn(a *app.App, c *wui.Context, d *docs.Doc, w float32, geo blameGe
 	wide := w >= blameWide
 	col.Children(func() {
 		for _, v := range shown {
-			blameSeg(a, c, d, v.s, v.top, v.bot-v.top, lh, w, wide, v.s.Start <= cur && cur < v.s.End, blameShade(v.s.Commit, oldest, newest))
+			blameSeg(ws, act, c, d, v.s, v.top, v.bot-v.top, lh, w, wide, v.s.Start <= cur && cur < v.s.End, blameShade(v.s.Commit, oldest, newest))
 		}
 	})
 }
@@ -134,9 +144,18 @@ func blameShade(cm *git.BlameCommit, oldest, newest time.Time) float32 {
 	return 0.03 + 0.13*max(0, min(1, f))
 }
 
+// blameSegActs 是 blameSeg 要应用做的事（*app.App 满足它）。
+type blameSegActs interface {
+	BlameDiff(d *docs.Doc, c *git.BlameCommit)
+	BlamePrevious(d *docs.Doc, c *git.BlameCommit)
+	CopyBlameHash(c *git.BlameCommit)
+	RepoOf(d *docs.Doc) *app.Repo
+	ShowInHistory(r *app.Repo, hash string)
+}
+
 // blameSeg 是装订线上的一段：第一行写短哈希、作者 · 多久前和摘要（窄的只写作者和时间），好几行的左边一道竖线连起来。
 // 悬停看完整的提交，单击在右栏历史里选中它，右键可以打开这次提交的 diff、上一版、复制哈希。
-func blameSeg(a *app.App, c *wui.Context, d *docs.Doc, s git.BlameSeg, top, h, lh, w float32, wide, current bool, shade float32) {
+func blameSeg(ws *wsView, act blameSegActs, c *wui.Context, d *docs.Doc, s git.BlameSeg, top, h, lh, w float32, wide, current bool, shade float32) {
 	t := c.Theme()
 	cm := s.Commit
 	if cm == nil {
@@ -161,7 +180,7 @@ func blameSeg(a *app.App, c *wui.Context, d *docs.Doc, s git.BlameSeg, top, h, l
 		seg.Label("blame" + i18n.Colon() + cm.Short + " " + who + " " + cm.Summary).
 			Tooltip(cm.Hash + "\n" + cm.Author + " <" + cm.Email + ">\n" + cm.Time.Format("2006-01-02 15:04") + "\n" + cm.Summary).
 			Cursor(wui.CursorPointer)
-		ctxMenu(wsOf(a), c, seg, menuOwner{"blame", d.Where() + "\x00" + cm.Hash}, func(m menu) { blameMenu(a, m, d, cm) })
+		ctxMenu(ws, c, seg, menuOwner{"blame", d.Where() + "\x00" + cm.Hash}, func(m menu) { blameMenu(act, m, d, cm) })
 	}
 	seg.Children(func() {
 		if h > lh*1.5 {
@@ -186,27 +205,36 @@ func blameSeg(a *app.App, c *wui.Context, d *docs.Doc, s git.BlameSeg, top, h, l
 		})
 	})
 	if !cm.Uncommitted() && seg.Clicked() {
-		if r := a.RepoOf(d); r != nil {
-			a.ShowInHistory(r, cm.Hash)
+		if r := act.RepoOf(d); r != nil {
+			act.ShowInHistory(r, cm.Hash)
 		}
 	}
 }
 
+// blameMenuActs 是 blameMenu 要应用做的事（*app.App 满足它）。
+type blameMenuActs interface {
+	BlameDiff(d *docs.Doc, c *git.BlameCommit)
+	BlamePrevious(d *docs.Doc, c *git.BlameCommit)
+	CopyBlameHash(c *git.BlameCommit)
+	RepoOf(d *docs.Doc) *app.Repo
+	ShowInHistory(r *app.Repo, hash string)
+}
+
 // blameMenu 是 blame 一段的右键菜单。
-func blameMenu(a *app.App, m menu, d *docs.Doc, cm *git.BlameCommit) {
+func blameMenu(act blameMenuActs, m menu, d *docs.Doc, cm *git.BlameCommit) {
 	if m.Item(i18n.T("在历史里显示")).Chosen() {
-		if r := a.RepoOf(d); r != nil {
-			a.ShowInHistory(r, cm.Hash)
+		if r := act.RepoOf(d); r != nil {
+			act.ShowInHistory(r, cm.Hash)
 		}
 	}
 	if m.Item(i18n.T("打开这次提交里这个文件的 diff")).Chosen() {
-		a.BlameDiff(d, cm)
+		act.BlameDiff(d, cm)
 	}
 	if m.Item(i18n.T("查看上一版")).Disabled(cm.Previous == "").Chosen() {
-		a.BlamePrevious(d, cm)
+		act.BlamePrevious(d, cm)
 	}
 	m.Separator()
 	if m.Item(i18n.T("复制哈希")).Chosen() {
-		a.CopyBlameHash(cm)
+		act.CopyBlameHash(cm)
 	}
 }

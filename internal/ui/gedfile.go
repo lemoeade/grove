@@ -249,14 +249,14 @@ func gedFile(a *app.App, c *wui.Context, d *docs.Doc, keys func(wui.InputEvent) 
 	row.Children(func() {
 		el = ged.View(c, gedFileKey{d}, g, s).Grow(1).MinWidth(0).Margin(0, 0, 0, left)
 		if blame {
-			blameColumn(a, c, d, left, edBlameGeom(d))
+			blameColumn(wsOf(a), a, c, d, left, edBlameGeom(d))
 		}
 		var compl wui.Rect
 		if len(list) > 0 {
 			compl = edCompletionList(a, c, d, list, row, accept)
 		}
 		if pop.Tip != nil {
-			edTipCard(a, c, d, row, compl)
+			edTipCard(winOf(a), a, c, d, row, compl)
 		}
 		edPeekCard(a, c, d, row, left)
 	})
@@ -560,22 +560,30 @@ func subsequence(w, q string) bool {
 // edCompletionRows 是补全列表最多露几行（多的跟着选中的那项滚）。
 const edCompletionRows = 10
 
+// edCompletionListActs 是 edCompletionList 要应用做的事（*app.App 满足它）。
+type edCompletionListActs interface {
+	CompletionInfo(d *docs.Doc, it text.Completion) (app.CompletionInfo, bool)
+	EditorFont() wui.Font
+	LSPCompletions(d *docs.Doc) (items []text.Completion, incomplete bool)
+	ResolveCompletion(d *docs.Doc, it text.Completion)
+}
+
 // edCompletionList 画补全列表：贴在正在打的词下面（底下放不下放上面），选中的那行垫强调色，点一项接它。
 // 有语言服务器给的项时每项带种类记号、detail 靠右，选中的服务器项旁边有文档（lspcompl.go）。
 // 返回列表和文档盖住的那块（相对编辑器那一行；签名帮助躲开它），没画为空。
-func edCompletionList(a *app.App, c *wui.Context, d *docs.Doc, list []text.Completion, row wui.Element, accept func(text.Completion)) wui.Rect {
+func edCompletionList(act edCompletionListActs, c *wui.Context, d *docs.Doc, list []text.Completion, row wui.Element, accept func(text.Completion)) wui.Rect {
 	pop := app.PopupsOf(d)
 	t := c.Theme()
 	cl := pop.Compl
 	if cl.Sel >= 0 && cl.Sel < len(list) {
-		a.ResolveCompletion(d, list[cl.Sel]) // 语言服务器给的、还没文档的问它要（不支持 resolve 的什么都不做）
+		act.ResolveCompletion(d, list[cl.Sel]) // 语言服务器给的、还没文档的问它要（不支持 resolve 的什么都不做）
 	}
 	p := d.Buf.Pos(cl.Start)
 	box, ok := viewOf(d).ed.CharBox(p.Line, p.Col)
 	if !ok {
 		return wui.Rect{}
 	}
-	font := a.EditorFont()
+	font := act.EditorFont()
 	rowH := box.H + 2
 	n := min(len(list), edCompletionRows)
 	h := float32(n)*rowH + 6
@@ -602,7 +610,7 @@ func edCompletionList(a *app.App, c *wui.Context, d *docs.Doc, list []text.Compl
 		w = min(w, area.W)
 		left = max(0, min(left, area.W-w))
 	}
-	infos, rich := edComplInfos(a.CompletionInfo, a.LSPCompletions, d, list)
+	infos, rich := edComplInfos(act.CompletionInfo, act.LSPCompletions, d, list)
 	first := min(max(0, cl.Sel-n+1), len(list)-n)
 	frostFill(c, wui.Column(c.Key("edcompl")).Absolute().Left(left).Top(y).Width(w).Padding(3).Radius(ctlRadius), widgetBg(t)).
 		Border(1, t.Border).Shadow(shadowFloat()).Children(func() {
@@ -618,7 +626,7 @@ func edCompletionList(a *app.App, c *wui.Context, d *docs.Doc, list []text.Compl
 			r.Children(func() {
 				if rich {
 					in, srv := infos[i]
-					edComplRichRow(a.EditorFont, c, it, in, srv)
+					edComplRichRow(act.EditorFont, c, it, in, srv)
 					return
 				}
 				wui.Text(c, completionMark(it.Kind)).Font(font.Family).FontSize(t.FontSize - 2).TextColor(t.TextMuted).
@@ -636,7 +644,7 @@ func edCompletionList(a *app.App, c *wui.Context, d *docs.Doc, list []text.Compl
 	lr := wui.Rect{X: left, Y: y, W: w, H: h}
 	out := lr
 	if in, ok := infos[cl.Sel]; ok && rich {
-		if dr := edComplDoc(a.EditorFont, c, in, lr, above, float32(edCompletionRows)*rowH+6, area); dr.W > 0 {
+		if dr := edComplDoc(act.EditorFont, c, in, lr, above, float32(edCompletionRows)*rowH+6, area); dr.W > 0 {
 			out = unionRect(lr, dr)
 		}
 	}
@@ -658,9 +666,17 @@ func completionMark(k text.CompletionKind) string {
 	return "ab"
 }
 
+// edTipCardActs 是 edTipCard 要应用做的事（*app.App 满足它）。
+type edTipCardActs interface {
+	EditorFont() wui.Font
+	GoToDefinition(d *docs.Doc, off int)
+	OpenHoverSite(h *app.Hover)
+	SignatureInfo(d *docs.Doc) (app.SignatureInfo, bool)
+}
+
 // edTipCard 画悬停提示：贴在那个名字上面（上面放不下放下面），等宽字的声明，下面是注释和位置。指针离开名字后
 // 指着提示的话留着（好点里面的链接），不指着了关。签名帮助的提示画成 edSigCard（躲开光标那行和 compl：补全列表盖住的那块）。
-func edTipCard(a *app.App, c *wui.Context, d *docs.Doc, row wui.Element, compl wui.Rect) {
+func edTipCard(win *winState, act edTipCardActs, c *wui.Context, d *docs.Doc, row wui.Element, compl wui.Rect) {
 	pop := app.PopupsOf(d)
 	tip := pop.Tip
 	t := c.Theme()
@@ -675,8 +691,8 @@ func edTipCard(a *app.App, c *wui.Context, d *docs.Doc, row wui.Element, compl w
 		return
 	}
 	if tip.Keyboard {
-		if in, ok := a.SignatureInfo(d); ok {
-			edSigCard(winOf(a), a.EditorFont, c, d, in, box, row.Bounds(), compl)
+		if in, ok := act.SignatureInfo(d); ok {
+			edSigCard(win, act.EditorFont, c, d, in, box, row.Bounds(), compl)
 			return
 		}
 	}
@@ -689,9 +705,9 @@ func edTipCard(a *app.App, c *wui.Context, d *docs.Doc, row wui.Element, compl w
 	}
 	card.Children(func() {
 		if tip.Code != "" {
-			wui.Text(c, tip.Code).Font(a.EditorFont().Family).FontSize(a.EditorFont().Size).TextColor(t.Text).Shrink(1)
+			wui.Text(c, tip.Code).Font(act.EditorFont().Family).FontSize(act.EditorFont().Size).TextColor(t.Text).Shrink(1)
 		}
-		tipBody(a.GoToDefinition, a.OpenHoverSite, c, d, tip.Body)
+		tipBody(act.GoToDefinition, act.OpenHoverSite, c, d, tip.Body)
 	})
 	if viewOf(d).edOut && !card.Hovered() && !tip.Keyboard { // 签名帮助跟着光标，不跟着指针
 		pop.CloseTip()

@@ -233,14 +233,23 @@ func crumbFit(c *wui.Context, avail float32, repo string, dirs []string, file st
 	return l
 }
 
+// crumbMoreActs 是 crumbMore 要应用做的事（*app.App 满足它）。
+type crumbMoreActs interface {
+	EnsureFiles(r *app.Repo)
+	NewTerminal(r *app.Repo, dir string)
+	OpenFile(r *app.Repo, rel string, pin bool) *docs.Doc
+	RequestFocus(to app.FocusTarget)
+	Reveal(r *app.Repo, rel string)
+}
+
 // crumbMore 是面包屑里收起来的目录 dirs[lo:hi]：点开列出它们，每个是那个目录的菜单。
-func crumbMore(a *app.App, c *wui.Context, r *app.Repo, dirs []string, lo, hi int) {
+func crumbMore(act crumbMoreActs, c *wui.Context, r *app.Repo, dirs []string, lo, hi int) {
 	t := c.Theme()
 	b := wui.ButtonBase(c).Label(i18n.T("位置 省略的目录")).Padding(2, 4).Radius(ctlRadius).Shrink(0).Cursor(wui.CursorPointer).
 		Tooltip(strings.Join(dirs[lo:hi], "/"))
 	if b.Hovered() {
 		b.Background(toolFill(t, 0.06))
-		a.EnsureFiles(r)
+		act.EnsureFiles(r)
 	}
 	b.Children(func() {
 		wui.Text(c, "…").FontSize(barFont).TextColor(t.TextMuted).SingleLine().Margin(0, 0, textNudge, 0)
@@ -248,7 +257,7 @@ func crumbMore(a *app.App, c *wui.Context, r *app.Repo, dirs []string, lo, hi in
 	b.Menu(func(m *wui.Menu) {
 		for i := lo; i < hi; i++ {
 			path := strings.Join(dirs[:i+1], "/")
-			m.Submenu(dirs[i], func(m *wui.Menu) { dirMenu(a, m, r, path, 0) })
+			m.Submenu(dirs[i], func(m *wui.Menu) { dirMenu(act, m, r, path, 0) })
 		}
 	})
 }
@@ -256,8 +265,17 @@ func crumbMore(a *app.App, c *wui.Context, r *app.Repo, dirs []string, lo, hi in
 // crumbMenuMax 是面包屑菜单每一层最多列几项，再多用快速打开找。
 const crumbMenuMax = 80
 
+// crumbActs 是 crumb 要应用做的事（*app.App 满足它）。
+type crumbActs interface {
+	EnsureFiles(r *app.Repo)
+	NewTerminal(r *app.Repo, dir string)
+	OpenFile(r *app.Repo, rel string, pin bool) *docs.Doc
+	RequestFocus(to app.FocusTarget)
+	Reveal(r *app.Repo, rel string)
+}
+
 // crumb 是面包屑的一段：file 为最后一段（点了在文件树里显示），否则是目录（空 path 为仓库），点开菜单。
-func crumb(a *app.App, c *wui.Context, r *app.Repo, path, text string, file bool) wui.Element {
+func crumb(act crumbActs, c *wui.Context, r *app.Repo, path, text string, file bool) wui.Element {
 	t := c.Theme()
 	label := i18n.Tf("位置 %s", r.Name)
 	switch {
@@ -273,7 +291,7 @@ func crumb(a *app.App, c *wui.Context, r *app.Repo, path, text string, file bool
 	}
 	if b.Hovered() {
 		b.Background(toolFill(t, 0.06))
-		a.EnsureFiles(r) // 先读文件列表，点开菜单时就有了
+		act.EnsureFiles(r) // 先读文件列表，点开菜单时就有了
 	}
 	color := t.TextMuted
 	if file {
@@ -284,25 +302,34 @@ func crumb(a *app.App, c *wui.Context, r *app.Repo, path, text string, file bool
 	})
 	if file {
 		if b.Clicked() {
-			a.Reveal(r, path)
+			act.Reveal(r, path)
 		}
 		return b
 	}
 	b.Tooltip(r.Root + strings.TrimSuffix("/"+path, "/"))
-	b.Menu(func(m *wui.Menu) { dirMenu(a, m, r, path, 0) })
+	b.Menu(func(m *wui.Menu) { dirMenu(act, m, r, path, 0) })
 	return b
+}
+
+// dirMenuActs 是 dirMenu 要应用做的事（*app.App 满足它）。
+type dirMenuActs interface {
+	EnsureFiles(r *app.Repo)
+	NewTerminal(r *app.Repo, dir string)
+	OpenFile(r *app.Repo, rel string, pin bool) *docs.Doc
+	RequestFocus(to app.FocusTarget)
+	Reveal(r *app.Repo, rel string)
 }
 
 // dirMenu 是面包屑里目录段的菜单：在文件树里显示，然后是目录里的子目录（子菜单，最多两层）和文件（选了打开）。
 // 还是 mygo 的菜单（wui.Menu）：Grove 菜单每帧连子菜单一起重建，两层 × 每层 80 项最坏几十万项，要先让子菜单按需建（docs/architecture/menus.md）。
-func dirMenu(a *app.App, m *wui.Menu, r *app.Repo, dir string, depth int) {
-	a.EnsureFiles(r)
+func dirMenu(act dirMenuActs, m *wui.Menu, r *app.Repo, dir string, depth int) {
+	act.EnsureFiles(r)
 	if depth == 0 {
 		if m.Item(i18n.T("在文件树里显示")).Chosen() {
-			a.Reveal(r, dir)
+			act.Reveal(r, dir)
 		}
 		if m.Item(i18n.T("在此打开终端")).Chosen() {
-			a.NewTerminal(r, filepath.Join(r.Root, filepath.FromSlash(dir)))
+			act.NewTerminal(r, filepath.Join(r.Root, filepath.FromSlash(dir)))
 		}
 		m.Separator()
 	}
@@ -319,16 +346,16 @@ func dirMenu(a *app.App, m *wui.Menu, r *app.Repo, dir string, depth int) {
 	for _, sub := range n.Dirs[:min(len(n.Dirs), crumbMenuMax)] {
 		k++
 		if depth < 2 {
-			m.Submenu(sub.Name, func(m *wui.Menu) { dirMenu(a, m, r, sub.Path, depth+1) })
+			m.Submenu(sub.Name, func(m *wui.Menu) { dirMenu(act, m, r, sub.Path, depth+1) })
 		} else if m.Item(sub.Name + "/").Chosen() {
-			a.Reveal(r, sub.Path)
+			act.Reveal(r, sub.Path)
 		}
 	}
 	for _, name := range n.Files[:min(len(n.Files), crumbMenuMax-k)] {
 		k++
 		if m.Item(name).Chosen() {
-			a.OpenFile(r, files.JoinPath(dir, name), true)
-			a.RequestFocus(app.FocusEditor)
+			act.OpenFile(r, files.JoinPath(dir, name), true)
+			act.RequestFocus(app.FocusEditor)
 		}
 	}
 	if rest := len(n.Dirs) + len(n.Files) - k; rest > 0 {
