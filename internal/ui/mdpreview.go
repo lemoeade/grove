@@ -174,7 +174,7 @@ func markdownPreview(a *app.App, c *wui.Context, d *docs.Doc) {
 			v.srcSeen = false
 		} else if L, ok := d.Side.Source.TopLine(); ok {
 			if v.srcSeen && abs64(L-v.srcTop) > 1e-3 && now.After(v.edQuiet) && !a.W.Shared.Settings.NoPreviewSync {
-				d.AnchorLine = int(L) + 1
+				d.SeekLine(int(L))
 				v.frac, v.fracLine = L-float64(int(L)), d.AnchorLine
 				v.pvQuiet = now.Add(mdSyncQuiet)
 			}
@@ -268,12 +268,14 @@ func markdownPreview(a *app.App, c *wui.Context, d *docs.Doc) {
 		c.Invalidate() // 滚到了那一段，等它排出来放记号
 	case d.Anchor != "" && d.Anchor == name:
 		a.ShowToast(i18n.Tf("没有叫 #%s 的标题", d.Anchor))
-		d.Anchor, v.seek = "", 0
+		d.HeadingFound()
+		v.seek = 0
 	case d.Anchor != "":
 		c.Invalidate() // 这一帧画链接时点的，下一帧再找
 	}
 	if d.AnchorLine > 0 && d.AnchorLine == line && (v.chunks == nil || v.seek >= 4) {
-		d.AnchorLine, v.seek = 0, 0 // 那一行没有块（脚注、文末空行）：不找了
+		d.LineFound() // 那一行没有块（脚注、文末空行）：不找了
+		v.seek = 0
 	}
 }
 
@@ -454,7 +456,7 @@ func (e *mdEnv) block(c *wui.Context, doc *parser.Document, i int) bool {
 	ready := e.v == nil || e.v.chunks == nil || e.v.seek >= 2
 	hit := ready && e.anchor != "" && d.Anchor == e.anchor && b.Kind == parser.Heading && markdown.Slug(parser.PlainText(doc.Inlines(i))) == e.anchor
 	if hit {
-		d.Anchor = ""
+		d.HeadingFound()
 		if e.v != nil {
 			e.v.seek = 0
 		}

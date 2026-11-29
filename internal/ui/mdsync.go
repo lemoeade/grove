@@ -167,7 +167,8 @@ func (e *mdEnv) blockMarks(c *wui.Context, start, next, i int, r wui.Rect, ready
 				}
 			}
 			mdMarker(c, off)
-			d.AnchorLine, v.seek, v.fracLine = 0, 0, 0
+			d.LineFound()
+			v.seek, v.fracLine = 0, 0
 		}
 	}
 	t := c.Theme()
@@ -200,7 +201,7 @@ func (e *mdEnv) headingLink(c *wui.Context, doc *parser.Document, i int, r wui.R
 		rowButton(c, iconLink, i18n.T("复制标题链接"), i18n.T("复制这个标题的链接，并滚到它"), func() {
 			a.W.Proc.CopyText(mdHeadingLink(d, slug))
 			a.ShowToast(i18n.T("已复制标题链接"))
-			d.Anchor = slug
+			d.SeekHeading(slug)
 		})
 	})
 }

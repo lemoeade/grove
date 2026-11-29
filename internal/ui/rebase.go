@@ -54,7 +54,7 @@ func rebaseContent(set *workspace.Settings, ws *wsView, actEd rebaseContentEdAct
 	rl := &viewOf(d).rebaseList
 	locked := p.Running || p.Stopped
 	rebaseBar(actEd.RepoOf, c, d)
-	rl.Selected = &p.Sel
+	rl.Selected = p.SelRef()
 	rl.Key = func(i int) any { return p.Steps[i].Commit.Hash } // 挪行时信息框跟着它的提交
 	l := newListLook(set, c, 0)
 	l.build(c, func() {
@@ -80,7 +80,7 @@ func rebaseContent(set *workspace.Settings, ws *wsView, actEd rebaseContentEdAct
 func rebaseRow(set *workspace.Settings, ws *wsView, moveRebaseStep func(p *docs.RebasePlan, i int, by int), setRebaseAction func(p *docs.RebasePlan, i int, x docs.RebaseAction), row wui.ListRow, p *docs.RebasePlan, i int, locked bool) {
 	c := row.Context
 	t := c.Theme()
-	s := &p.Steps[i]
+	s := p.Step(i)
 	sel := onAccent(set, row.Selected())
 	muted, mark := t.TextMuted, t.TextMuted // mark：短哈希（不上强调色）
 	if sel {
@@ -135,7 +135,7 @@ func rebaseRow(set *workspace.Settings, ws *wsView, moveRebaseStep func(p *docs.
 			if s.Action == docs.RebaseSquash {
 				label = i18n.Tf("第 %d 行合在一起的提交信息", i+1)
 			}
-			wui.TextArea(c.Key("msg"), &s.Msg).Lines(2, 8).Label(label).Placeholder(i18n.T("提交信息")).
+			wui.TextArea(c.Key("msg"), s.MsgRef()).Lines(2, 8).Label(label).Placeholder(i18n.T("提交信息")).
 				Font(mono()).FontSize(noteFont).ReadOnly(locked).Margin(0, 0, 0, 28)
 		case s.Action == docs.RebaseEdit:
 			wui.Text(c, i18n.T("会停在这里；改完用 Git 栏的横幅继续")).FontSize(11).TextColor(muted).Margin(0, 0, 0, 28)

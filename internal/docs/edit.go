@@ -100,6 +100,12 @@ type Completions struct {
 	Sel   int
 }
 
+// Step 把选中在 n 项里挪 by 项，两头绕回。
+func (c *Completions) Step(by, n int) { c.Sel = ((c.Sel+by)%n + n) % n }
+
+// Clamp 让选中不超过 n 项的最后一项（列表变短了）。
+func (c *Completions) Clamp(n int) { c.Sel = min(c.Sel, n-1) }
+
 // Tip 是编辑器上的悬停提示：对着缓冲区 [Start, End) 那几个字，Code 是声明（等宽字画），Body 是下面画的
 // （界面认得的数据：app.HoverTip、app.SigTip；nil 只有声明）。
 type Tip struct {

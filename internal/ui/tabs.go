@@ -532,13 +532,8 @@ func docContent(a *app.App, c *wui.Context, d *docs.Doc, focused bool) {
 			mergeBar(a.Ops(), a.Ed(), c, d, blocks, flagged)
 		}
 		a.MD().EditorOptions(d)
-		if d.Top > 0 { // 恢复的标签：第一帧就滚（光标在视野里就不再动），光标不在视野里第一帧会被挪走，排过版再滚一次
-			d.ScrollTo(d.Top)
-			if _, last := d.VisibleLines(); last > 0 {
-				d.Top = 0
-			} else {
-				c.Invalidate()
-			}
+		if d.RestoreTop() { // 恢复的标签：第一帧就滚（光标在视野里就不再动），光标不在视野里第一帧会被挪走，排过版再滚一次
+			c.Invalidate()
 		}
 		keys := docKeys(a, d, blocks)
 		if d.Kind == docs.SearchDoc {
@@ -717,10 +712,8 @@ func diffContent(a *app.App, c *wui.Context, d *docs.Doc) {
 	case d.ImgDiff != nil:
 		imageDiff(a.MD().CanHex, a.MD().SetHex, c, d)
 	case d.DiffModel != nil:
-		diffLook(a.W.Layout(), d)
 		stage, unstage, discard := app.HunkOps(d)
-		d.DiffModel.HunkActions = (stage || unstage || discard) && d.EditDoc == nil // 就地编辑时不放块级暂存、丢弃（磁盘上的和缓冲区里的会对不上）
-		d.DiffModel.LineSelection = d.DiffModel.HunkActions
+		diffLook(a.W.Layout(), d, (stage || unstage || discard) && d.EditDoc == nil) // 就地编辑时不放块级暂存、丢弃（磁盘上的和缓冲区里的会对不上）
 		if !d.DiffModel.LineSelection {
 			app.ClearSelectedLines(d)
 		}
@@ -737,19 +730,12 @@ func diffContent(a *app.App, c *wui.Context, d *docs.Doc) {
 
 // diffLook 定 Diff 标签、替换预览、比较的 diff 这一帧是并排还是统一（一边是空的 —— 新文件、删掉的文件 —— 总是统一，
 // 不然一半宽度是斜纹）；刚读出来、切了局部 / 全文时让 ged 把光标所在（还没动过就是第一处；替换预览从一处进来的是那一处的）
-// 那块改动滚进视图。字体、软换行、折叠条由 gedDiff 给 ged。
-func diffLook(lay *workspace.Panels, d *docs.Doc) {
-	d.DiffModel.Unified = lay.Unified || oneSided(d.DiffModel)
-	if d.ToHunk { // 刚读出来、切了局部 / 全文：ged 下一帧把这处改动滚进视图（GedFocus，-1 是光标所在那处，还没有就第一处）
-		d.ToHunk = false
-		viewOf(d).gedFocus = -1
-		if hs := d.DiffModel.Hunks(); d.Replace.Hunk > 0 && d.Replace.Hunk <= len(hs) { // 替换预览从一处进来的
-			viewOf(d).gedFocus = hs[d.Replace.Hunk-1].NewStart + 1
-		}
-		if d.HunkLine > 0 { // 从编辑器的改动卡进来的
-			viewOf(d).gedFocus = d.HunkLine
-		}
-		d.Replace.Hunk, d.HunkLine = 0, 0
+// 那块改动滚进视图。actions 是每块上放暂存 / 取消暂存 / 丢弃、能点行号选行（只有 Diff 标签按改动的种类有）。
+// 字体、软换行、折叠条由 gedDiff 给 ged。
+func diffLook(lay *workspace.Panels, d *docs.Doc, actions bool) {
+	d.DiffModel.Present(lay.Unified || oneSided(d.DiffModel), actions)
+	if line, ok := d.TakeHunkFocus(); ok { // 刚读出来、切了局部 / 全文：ged 下一帧把这处改动滚进视图（GedFocus，-1 是光标所在那处，还没有就第一处）
+		viewOf(d).gedFocus = line
 	}
 }
 
@@ -760,8 +746,7 @@ func replaceContent(a *app.App, c *wui.Context, d *docs.Doc) {
 	case d.Info != "":
 		message(c, iconAlert, d.Info, d.Where(), c.Theme().TextMuted)
 	case d.DiffModel != nil:
-		diffLook(a.W.Layout(), d)
-		d.DiffModel.HunkActions, d.DiffModel.LineSelection = false, false
+		diffLook(a.W.Layout(), d, false)
 		gedDiff(a, c, d)
 	default:
 		wui.Spacer(c).Grow(1)
@@ -775,8 +760,7 @@ func compareContent(a *app.App, c *wui.Context, d *docs.Doc) {
 	case d.Info != "":
 		message(c, iconAlert, d.Info, d.Where(), c.Theme().TextMuted)
 	case d.DiffModel != nil:
-		diffLook(a.W.Layout(), d)
-		d.DiffModel.HunkActions, d.DiffModel.LineSelection = false, false
+		diffLook(a.W.Layout(), d, false)
 		gedDiff(a, c, d)
 	default:
 		wui.Spacer(c).Grow(1)

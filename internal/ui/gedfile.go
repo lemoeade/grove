@@ -168,10 +168,10 @@ func gedFile(a *app.App, c *wui.Context, d *docs.Doc, keys func(wui.InputEvent) 
 			cl := pop.Compl
 			switch ev.Key {
 			case wui.KeyDown:
-				cl.Sel = (cl.Sel + 1) % len(list)
+				cl.Step(1, len(list))
 				return true
 			case wui.KeyUp:
-				cl.Sel = (cl.Sel + len(list) - 1) % len(list)
+				cl.Step(-1, len(list))
 				return true
 			case wui.KeyEnter, wui.KeyTab:
 				if ev.Mods == 0 {
@@ -554,7 +554,7 @@ func edCompletions(d *docs.Doc) []text.Completion {
 		pop.CloseCompl()
 		return nil
 	}
-	cl.Sel = min(cl.Sel, len(out)-1)
+	cl.Clamp(len(out))
 	return out
 }
 
