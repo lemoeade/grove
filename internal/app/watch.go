@@ -164,37 +164,14 @@ func (a *App) RefreshRepo(r *Repo, why string) {
 		}
 		moved := !first && err == nil && r.Err == nil && !plain && r.Status.Branch != st.Branch // 切了分支：语言服务器整个重读
 		r.Status, r.Err, r.Branches, r.Tags = st, err, bs, tags
-		if moved {
-			a.lspReloadRoot(r.Root)
-		}
-		if extra || err != nil || plain {
-			r.Extra = x
-			r.syncStashOpen()
-			r.Files.SetSubs(subStates(x.Subs))
-		}
-		if extra && err == nil {
-			a.followRebase(r)
-		}
 		if err != nil {
 			r.Status = git.Status{}
 		}
-		keepRowSel(r, dirtyRow)
-		if plain != r.Plain {
-			a.setPlain(r, plain, first)
+		if extra || err != nil || plain {
+			r.Extra = x
 		}
-		switch {
-		case err != nil || plain:
-			a.clearWorktrees(r)
-		case extra:
-			a.setWorktrees(r, x, wts)
-		}
-		a.syncRefHistory(r)
-		if inc != nil {
-			a.applyTreeDiff(r, inc)
-		}
-		r.Files.Version++ // 文件树上的改动标记跟着状态变
-		a.syncDocs(r)
-		a.syncChangeSel()
+		a.afterRefresh(r, refreshDelta{first: first, moved: moved, extra: extra, failed: err != nil, plain: plain,
+			wts: wts, inc: inc, dirtyRow: dirtyRow})
 		if again := r.again; again != "" {
 			r.again = ""
 			a.RefreshRepo(r, again)
@@ -209,6 +186,51 @@ func (a *App) RefreshRepo(r *Repo, why string) {
 	if inc == nil && (r.Files.Loaded || r.Files.Loading) {
 		a.LoadFiles(r)
 	}
+}
+
+// refreshDelta 是读完一个仓库带来的变化，afterRefresh 按它让各模块跟上。
+type refreshDelta struct {
+	first    bool      // 第一次读完
+	moved    bool      // 切了分支
+	extra    bool      // 这次读了 HEAD、合并、stash、子模块、worktree（不是只有工作区的文件变了）
+	failed   bool      // 读状态出错（r.Status 已清空）
+	plain    bool      // 读到的是普通文件夹
+	wts      wtList    // extra 时读到的 worktree
+	inc      *treeDiff // 文件树只看变了的地方；nil 是没在读文件树或整棵重读
+	dirtyRow bool      // 读之前历史的第一行是不是"未提交的改动"
+}
+
+// afterRefresh 是读完一个仓库（新状态已经放进 r）之后各模块跟上的流水线，顺序是有意的，别打乱：
+// 语言服务器换分支 → Git 面板丢掉没了的 stash、文件树换子模块状态 → 跟上进行中的 rebase → 历史的选中留在原来那行 →
+// 普通文件夹 / 仓库互换 → worktree → 引用历史 → 文件树的增量 → 改动标记 → 这个仓库的标签 → Git 面板的选中。
+func (a *App) afterRefresh(r *Repo, d refreshDelta) {
+	if d.moved {
+		a.lspReloadRoot(r.Root) // lspclient
+	}
+	if d.extra || d.failed || d.plain {
+		r.syncStashOpen()                        // gitpanel
+		r.Files.SetSubs(subStates(r.Extra.Subs)) // filetree
+	}
+	if d.extra && !d.failed {
+		a.followRebase(r) // rebase
+	}
+	keepRowSel(r, d.dirtyRow) // history
+	if d.plain != r.Plain {
+		a.setPlain(r, d.plain, d.first)
+	}
+	switch {
+	case d.failed || d.plain:
+		a.clearWorktrees(r)
+	case d.extra:
+		a.setWorktrees(r, r.Extra, d.wts)
+	}
+	a.syncRefHistory(r) // history
+	if d.inc != nil {
+		a.applyTreeDiff(r, d.inc) // filetree
+	}
+	r.Files.Version++ // 文件树上的改动标记跟着状态变
+	a.syncDocs(r)     // editors
+	a.syncChangeSel() // gitpanel
 }
 
 // refreshSaved 是保存了 d（写回了磁盘）：重读它仓库的状态，文件树只看这一个文件。
@@ -237,7 +259,7 @@ func (a *App) setPlain(r *Repo, plain, first bool) {
 	}
 	r.Hist.reset()
 	if r.watching {
-		a.unwatch(r)
+		r.unwatch()
 		a.watchRepo(r)
 	}
 }
@@ -321,7 +343,7 @@ func (a *App) watchStopped(r *Repo, err error) {
 }
 
 // unwatch 停掉一个仓库的监听（移除仓库）。
-func (a *App) unwatch(r *Repo) {
+func (r *Repo) unwatch() {
 	if r.watcher != nil {
 		r.watcher.Close()
 	}
@@ -333,6 +355,6 @@ func (a *App) unwatch(r *Repo) {
 func (a *App) stopWatching() {
 	a.Ws.watching = false
 	for _, r := range a.Ws.Repos {
-		a.unwatch(r)
+		r.unwatch()
 	}
 }

@@ -442,7 +442,9 @@ methods, and `commit.go` joins the module. The interactive rebase plan (`Repo.re
 wizard and is an operation, not panel state. editors (`Workspace.Editor EditorState`: the focused group's tabs `Docs` / `Sel`,
 the split tree `Ed` and focused group `Grp`, closed tabs, ‹ › history, preview-tab views, ⌃Tab order, Peek, and the
 "after a pause" autosave timers, whose code moved from `settings.go` to `autosave.go`); other files ask for the focused
-group with `FocusedGroup()`, and ui tests use `uitest.Docs` / `DocSel` / `EdRoot` / `PeekDoc`.
+group with `FocusedGroup()`, and ui tests use `uitest.Docs` / `DocSel` / `EdRoot` / `PeekDoc`. The refresh pipeline is explicit: `RefreshRepo`'s callback puts the new
+state into `Repo` and calls `afterRefresh(r, refreshDelta)`, which runs the module hooks in their fixed order
+(`watch.go`).
 
 **Phase 3 progress**: frames run in three phases (`BeginFrame` / `EndFrame` / `AfterFrame`). Every modal is one item on the
 window's dialog stack (`Window.dialogs`; `ShowDialog` / `Dismiss` / `Top[T]`), which replaces the per-dialog "open"

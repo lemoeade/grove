@@ -264,7 +264,7 @@ func (a *App) Linting(d *docs.Doc) bool {
 	}
 	lang := langName(d)
 	cmd := a.LinterOf(lang)
-	return cmd != "" && a.Ws.Probs.jobs[a.lintKeyOf(d, lang, cmd)] != nil
+	return cmd != "" && a.Ws.Probs.jobs[lintKeyOf(d, lang, cmd)] != nil
 }
 
 // langName 是 d 的语言名（设置里的 key）；没有语言是“纯文本”。
@@ -276,7 +276,7 @@ func langName(d *docs.Doc) string {
 }
 
 // lintKeyOf 是给 d 跑 cmd（占位符还没换）的 key。
-func (a *App) lintKeyOf(d *docs.Doc, lang, cmd string) lintKey {
+func lintKeyOf(d *docs.Doc, lang, cmd string) lintKey {
 	k := lintKey{root: d.Root, lang: lang}
 	switch {
 	case strings.Contains(cmd, "{file}"):
@@ -377,7 +377,7 @@ func (a *App) lintFrom(sn lintSnap, manual bool) {
 		}
 		return
 	}
-	k := a.lintKeyOf(d, lang, cmd)
+	k := lintKeyOf(d, lang, cmd)
 	p := &a.Ws.Probs
 	if j := p.jobs[k]; j != nil {
 		j.again = &sn

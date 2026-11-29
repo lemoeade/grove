@@ -88,7 +88,7 @@ func (a *App) removeRepo(r *Repo) {
 	}
 	a.killTerms(r) // 后台的会话也关掉（关窗口、换工作区时只断开）
 	r.close()
-	a.unwatch(r)
+	r.unwatch()
 	a.Ws.Repos = slices.Delete(a.Ws.Repos, i, i+1)
 	a.dropUndo(r)
 	a.dropProblems(r.Root)

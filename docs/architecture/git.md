@@ -187,6 +187,12 @@ Refreshing has exactly one entry point: `RefreshRepo(r, why)` in `app/watch.go`.
   `WhyFocus`, recorded in `Repo.LastWhy` for logs and tests.
 - It reads the status, branches, file tree (when needed) and rereads open documents (`syncDocs`) in the background, then
   swaps them all in together on the main thread.
+- Once the new state is in `Repo`, `afterRefresh(r, refreshDelta)` lets each module catch up, in a fixed order written out
+  in one function: language servers reload on a branch switch → the Git panel drops vanished stashes and the file tree
+  takes the new submodule states → an in-progress rebase is followed → the history selection stays on its row → folder ↔
+  repository switch → worktrees → ref history → the file tree's incremental diff → change marks → this repo's tabs
+  (`syncDocs`) → the Git panel selection. New follow-ups go into that function at the right step, not into the read
+  callback.
 - When only working-tree files changed (`filesOnly`), history and `git.Extra` are not reread; the path hints from the
   watcher and from saves let the file tree update only the affected spots.
 - A refresh request that arrives during a read is recorded in `r.again`, and one more read runs after the current one
