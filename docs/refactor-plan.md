@@ -384,7 +384,9 @@ Redo / Select All on the buffer. The arch metric `docs/st-refs` is 0. mygo's `Di
 moved out of ged into `internal/linediff`, `docs.DiffModel` replaces `Doc.DiffSt` (it asks ged through a `DiffView`
 once ged has drawn, and aligns with `linediff` itself before that, so `Doc.UsingGed` no longer splits two
 algorithms), and `docs.HunkTracker` replaces the editor change bar's incremental `DiffState`. The arch metric
-`mygo-widgets` is 0.
+`mygo-widgets` is 0. Memory (tools/measure, 1440×880, four runs each, steady-state medians): before 98.3 MiB blurred /
+97.4 MiB focused, after 98.2 / 98.2, so idle memory is unchanged. A focused window measured in the background draws no
+caret frames in either build, so the drop expected from ged's non-blinking caret needs a manual run with Grove frontmost.
 
 **Phase 4 progress**: `docs` imports no `ged`, `gmd` or mygo `ui` (the `docs → ged` / `docs → gmd` inversions are
 gone). Widget state moved out of `Doc` into attachments (`docs/ext.go`: `ExtKey[T]`, `Ext`, `ExtIf`; path-bound keys
@@ -396,8 +398,12 @@ SVG preview parse, `MDView` and the rebase list; app's Markdown options (`MD`) a
 state, language / indentation, the text-derived caches, the model's read-only / label / diff base) and is shared by
 mirrors (`docs.Mirror`); `Doc.Share` and its 30-field copy are gone, `relink` only replays pending jumps (`Doc.Follow`),
 and derived caches key on the buffer pointer instead of `xxOK` flags. Path-bound attachments are stamped with the path
-they were built for. Still open: per-kind payloads, the other modules' attachments (blame, format, lint, snippets,
-completions / tips, LSP outline), and the payload file-count gate.
+they were built for. The other modules' state is in app attachments too: `BlameOf` (shown, result, error, key, loading, inlay;
+`BlameKey` moved to app), `FormatOf` (running, warned), `lintOf` (the buffer and version last linted), `SnippetsOf`
+(active session, offer) and `PopupsOf` (completion list and hover / signature tip, with `CloseCompl` / `CloseTip` /
+`ShowTip`; `showCompletions` replaces `Doc.ShowCompletions`). The LSP outline (`srvTree`, `srvVer`) stays in `Document`
+because `Doc.Outline` merges it. ui tests read these through `uitest` accessors. Still open: per-kind payloads,
+`docs.Derived`, and the payload file-count gate.
 
 **Phase 3 progress**: frames run in three phases (`BeginFrame` / `EndFrame` / `AfterFrame`). Every modal is one item on the
 window's dialog stack (`Window.dialogs`; `ShowDialog` / `Dismiss` / `Top[T]`), which replaces the per-dialog "open"

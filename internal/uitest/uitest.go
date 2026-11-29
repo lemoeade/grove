@@ -16,7 +16,9 @@ import (
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/docs"
+	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
+	"github.com/lemoeade/grove/internal/snippets"
 	"github.com/lemoeade/grove/internal/testutil"
 	"github.com/lemoeade/grove/internal/text"
 	"github.com/lemoeade/grove/internal/workspace"
@@ -221,3 +223,30 @@ func DiffNew(d *docs.Doc) *text.Buffer {
 func DiffLineSelection(d *docs.Doc) bool {
 	return d != nil && d.DiffModel != nil && d.DiffModel.LineSelection
 }
+
+// Completions 是 d 编辑器上开着的补全列表（nil 没开）。
+func Completions(d *docs.Doc) *docs.Completions { return app.PopupsOf(d).Compl }
+
+// Tip 是 d 编辑器上的悬停提示（nil 没有）。
+func Tip(d *docs.Doc) *docs.Tip { return app.PopupsOf(d).Tip }
+
+// Blame 是 d 读好的 blame（nil 为还没读或读不了）。
+func Blame(d *docs.Doc) *git.Blame { return app.BlameOf(d).Blame }
+
+// BlameShown 是 d 开着 blame 装订线。
+func BlameShown(d *docs.Doc) bool { return app.BlameOf(d).Show }
+
+// BlameLoading 是 d 的 blame 正在读。
+func BlameLoading(d *docs.Doc) bool { return app.BlameOf(d).Loading }
+
+// BlameInlay 是 d 现在交给编辑器的行内 blame（Text 为空 = 没放）。
+func BlameInlay(d *docs.Doc) text.Inlay { return app.BlameOf(d).Inlay }
+
+// Snippet 是 d 上的片段跳位会话（nil 没有）。
+func Snippet(d *docs.Doc) *snippets.Session { return app.SnippetsOf(d).Active }
+
+// SnippetOffer 是 d 上给过补全的那批片段（nil 没有）。
+func SnippetOffer(d *docs.Doc) *snippets.Offer { return app.SnippetsOf(d).Offer }
+
+// Formatting 是 d 正在后台格式化。
+func Formatting(d *docs.Doc) bool { return app.FormatOf(d).Running }

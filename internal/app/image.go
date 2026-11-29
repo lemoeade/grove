@@ -27,7 +27,7 @@ func (a *App) SetHex(d *docs.Doc, on bool) {
 	if d == nil || d.Hex == on || !a.CanHex(d) {
 		return
 	}
-	d.Hex, d.Preview, d.ShowBlame = on, false, false
+	d.Hex, d.Preview, BlameOf(d).Show = on, false, false
 	d.Buf, d.Image = nil, nil // 换新的：光标、撤销不跨两种看法
 	a.readDoc(d, true)
 }

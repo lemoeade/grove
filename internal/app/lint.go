@@ -594,11 +594,11 @@ func (a *App) SyncProblems(d *docs.Doc) {
 	}
 	p := &a.Ws.Probs
 	gen := p.absVer[d.Abs]
-	if d.ProbBuf == d.Buf && d.ProbVer == gen {
+	if lintOf(d).Buf == d.Buf && lintOf(d).Ver == gen {
 		return
 	}
-	first := d.ProbBuf == nil
-	d.ProbBuf, d.ProbVer = d.Buf, gen
+	first := lintOf(d).Buf == nil
+	lintOf(d).Buf, lintOf(d).Ver = d.Buf, gen
 	ps := a.problemsOf(d.Abs)
 	if first && len(ps) == 0 {
 		return
@@ -773,3 +773,13 @@ func ParseProblems(out, root string) []Problem {
 	}
 	return ps
 }
+
+// lintState 是交给 d 的编辑器的诊断是哪个缓冲区、这个文件的问题第几版（SyncProblems 对着它认要不要重设），挂在标签上。
+type lintState struct {
+	Buf *text.Buffer
+	Ver int
+}
+
+func lintExtKey() docs.ExtKey[lintState] { return docs.ExtKey[lintState]{Name: "app.lint"} }
+
+func lintOf(d *docs.Doc) *lintState { return docs.Ext(d, lintExtKey()) }

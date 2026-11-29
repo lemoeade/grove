@@ -82,6 +82,7 @@ func edPush(d *docs.Doc) {
 
 // gedFile 建文件标签的 ged 编辑器（返回编辑器本身，好交键盘）：外面套一层 Row，补全列表、悬停提示叠在上面。
 func gedFile(a *app.App, c *wui.Context, d *docs.Doc, keys func(wui.InputEvent) bool) wui.Element {
+	pop := app.PopupsOf(d)
 	v := viewOf(d)
 	if v.ed == nil {
 		v.ed = ged.NewEditor()
@@ -130,27 +131,27 @@ func gedFile(a *app.App, c *wui.Context, d *docs.Doc, keys func(wui.InputEvent) 
 	typed := false // 这次事件打的是标识符里的字：ged 插好以后要补全
 	trig := false  // 这次事件打的是语言服务器的补全触发字符（gopls 的 "."）：插好以后要补全
 	accept := func(it text.Completion) {
-		if a.AcceptCompletion(d, d.EdCompl.Start, it) { // 语言服务器给的：按它的改动接（加 import 一起，一步撤销）
-			d.EdCompl = nil
+		if a.AcceptCompletion(d, pop.Compl.Start, it) { // 语言服务器给的：按它的改动接（加 import 一起，一步撤销）
+			pop.CloseCompl()
 			return
 		}
 		txt := it.Insert
 		if txt == "" {
 			txt = it.Label
 		}
-		d.Select(d.EdCompl.Start, d.Caret())
+		d.Select(pop.Compl.Start, d.Caret())
 		d.Insert(txt)
-		d.EdCompl = nil
+		pop.CloseCompl()
 	}
 	s.Keys = func(ev wui.InputEvent) bool {
 		if ev.Kind == wui.InputKeyDown && ev.Key == wui.KeyEscape && ev.Mods == 0 {
 			switch {
-			case d.EdCompl != nil:
-				d.EdCompl = nil
+			case pop.Compl != nil:
+				pop.CloseCompl()
 				a.CancelCompletion(d)
 				return true
-			case d.EdTip != nil:
-				d.EdTip = nil
+			case pop.Tip != nil:
+				pop.CloseTip()
 				a.CloseSignature(d)
 				return true
 			case g.Find.Open:
@@ -163,7 +164,7 @@ func gedFile(a *app.App, c *wui.Context, d *docs.Doc, keys func(wui.InputEvent) 
 	s.Intercept = func(ev wui.InputEvent) bool {
 		edPull(d) // App 在两帧之间挪了光标（Select 后紧接着打字）：先对齐再接这个事件
 		if len(list) > 0 && ev.Kind == wui.InputKeyDown && ev.Mods&(wui.Super|wui.Ctrl|wui.Alt) == 0 {
-			cl := d.EdCompl
+			cl := pop.Compl
 			switch ev.Key {
 			case wui.KeyDown:
 				cl.Sel = (cl.Sel + 1) % len(list)
@@ -177,7 +178,7 @@ func gedFile(a *app.App, c *wui.Context, d *docs.Doc, keys func(wui.InputEvent) 
 					return true
 				}
 			case wui.KeyEscape:
-				d.EdCompl = nil
+				pop.CloseCompl()
 				a.CancelCompletion(d)
 				return true
 			}
@@ -186,7 +187,7 @@ func gedFile(a *app.App, c *wui.Context, d *docs.Doc, keys func(wui.InputEvent) 
 			typed = isWordText(ev.Text)
 			trig = !typed && a.CompletionTrigger(d, ev.Text)
 			if !typed {
-				d.EdCompl = nil
+				pop.CloseCompl()
 			}
 		}
 		return false
@@ -195,7 +196,7 @@ func gedFile(a *app.App, c *wui.Context, d *docs.Doc, keys func(wui.InputEvent) 
 		edPush(d)
 		if typed {
 			typed = false
-			if d.EdCompl == nil {
+			if pop.Compl == nil {
 				edComplete(a, d, false)
 			}
 		}
@@ -218,7 +219,7 @@ func gedFile(a *app.App, c *wui.Context, d *docs.Doc, keys func(wui.InputEvent) 
 		s.GutterClick = func(line int) bool { return a.TogglePeek(d, line) }
 	}
 	s.Squiggles = edSquiggles(d, fullCodeTheme(t))
-	if in := d.BlameInlay; in.Text != "" && in.Offset <= d.Buf.Len() { // 行内 blame（a.SyncInlineBlame 算好的）
+	if in := app.BlameOf(d).Inlay; in.Text != "" && in.Offset <= d.Buf.Len() { // 行内 blame（a.SyncInlineBlame 算好的）
 		s.Notes = []ged.Note{{Line: d.Buf.Pos(in.Offset).Line, Text: in.Text}}
 		s.NoteColor = t.TextMuted
 	}
@@ -234,7 +235,7 @@ func gedFile(a *app.App, c *wui.Context, d *docs.Doc, keys func(wui.InputEvent) 
 	owner := menuOwner{"gedfile", d.Where()}
 	s.Menu = menuPointer(a, c, g.Bounds(), owner, func(m menu) { gedFileMenu(a, m, d) })
 
-	blame := d.ShowBlame && a.CanBlame(d) // 开着 blame：编辑器左边留出装订线的宽，再在左边叠一列（blameColumn，按 LineTop 对齐）
+	blame := app.BlameOf(d).Show && a.CanBlame(d) // 开着 blame：编辑器左边留出装订线的宽，再在左边叠一列（blameColumn，按 LineTop 对齐）
 	if blame {
 		blameStaleBar(c, d)
 	}
@@ -253,7 +254,7 @@ func gedFile(a *app.App, c *wui.Context, d *docs.Doc, keys func(wui.InputEvent) 
 		if len(list) > 0 {
 			compl = edCompletionList(a, c, d, list, row, accept)
 		}
-		if d.EdTip != nil {
+		if pop.Tip != nil {
 			edTipCard(a, c, d, row, compl)
 		}
 		edPeekCard(a, c, d, row, left)
@@ -319,7 +320,8 @@ func edFallback(a *app.App, d *docs.Doc, cmd text.Command) bool {
 // edHover 给 off 处的名字开悬停提示（没有声明的关掉）。
 // 语言服务器开着时先给按名字找的，它的回复到了（还是这个词、内容没变、指针还在编辑器里、提示没被换掉）再原地换成它的。
 func edHover(a *app.App, d *docs.Doc, off int) {
-	if d.EdTip != nil && d.EdTip.Keyboard {
+	pop := app.PopupsOf(d)
+	if pop.Tip != nil && pop.Tip.Keyboard {
 		return // 签名帮助开着：悬停不换掉它
 	}
 	var h *app.Hover
@@ -327,25 +329,26 @@ func edHover(a *app.App, d *docs.Doc, off int) {
 		h = a.HoverAt(d, off)
 		var tip *docs.Tip
 		if lh := a.LSPHover(d, off, func(lh *app.Hover) {
-			if !viewOf(d).edOut && d.EdTip == tip {
+			if !viewOf(d).edOut && pop.Tip == tip {
 				edShowHover(a, d, off, lh)
 			}
 		}); lh != nil {
 			h = lh
 		}
-		defer func() { tip = d.EdTip }()
+		defer func() { tip = pop.Tip }()
 	}
 	edShowHover(a, d, off, h)
 }
 
 // edShowHover 显示 off 处的悬停提示：盖住它的诊断，再是 h（名字的声明和注释）；两样都没有就收起。
 func edShowHover(a *app.App, d *docs.Doc, off int, h *app.Hover) {
-	if d.EdTip != nil && d.EdTip.Keyboard {
+	pop := app.PopupsOf(d)
+	if pop.Tip != nil && pop.Tip.Keyboard {
 		return
 	}
 	ds := edDiagnosticsAt(d, off)
 	if h == nil && len(ds) == 0 {
-		d.EdTip = nil
+		pop.CloseTip()
 		return
 	}
 	start, end, code := off, off, ""
@@ -354,7 +357,7 @@ func edShowHover(a *app.App, d *docs.Doc, off int, h *app.Hover) {
 	} else {
 		start, end = ds[0].Start, ds[0].End
 	}
-	d.ShowTip(&docs.Tip{Start: start, End: end, Code: code, Body: app.HoverTip{Diags: ds, Hover: h}})
+	pop.ShowTip(&docs.Tip{Start: start, End: end, Code: code, Body: app.HoverTip{Diags: ds, Hover: h}})
 }
 
 // edDiagnosticsAt 是盖住 off 的诊断（一个点的诊断算到那个词的末尾）。
@@ -507,13 +510,14 @@ func isWordText(s string) bool {
 // edCompletions 是补全列表这一帧给的项：按光标前打的字筛（字按顺序出现、不分大小写，开头对得上的在前）。
 // 光标出了那个词、换了行、多光标、筛完没了，列表关掉。
 func edCompletions(d *docs.Doc) []text.Completion {
-	cl := d.EdCompl
+	pop := app.PopupsOf(d)
+	cl := pop.Compl
 	if cl == nil {
 		return nil
 	}
 	cur, n := d.Caret(), d.Buf.Len()
 	if cur < cl.Start || cl.Start > n || len(d.Selections()) > 1 || d.Buf.Pos(cur).Line != d.Buf.Pos(cl.Start).Line {
-		d.EdCompl = nil
+		pop.CloseCompl()
 		return nil
 	}
 	typed := strings.ToLower(d.Buf.Slice(cl.Start, cur))
@@ -533,7 +537,7 @@ func edCompletions(d *docs.Doc) []text.Completion {
 	}
 	out := append(first, rest...)
 	if len(out) == 0 {
-		d.EdCompl = nil
+		pop.CloseCompl()
 		return nil
 	}
 	cl.Sel = min(cl.Sel, len(out)-1)
@@ -559,8 +563,9 @@ const edCompletionRows = 10
 // 有语言服务器给的项时每项带种类记号、detail 靠右，选中的服务器项旁边有文档（lspcompl.go）。
 // 返回列表和文档盖住的那块（相对编辑器那一行；签名帮助躲开它），没画为空。
 func edCompletionList(a *app.App, c *wui.Context, d *docs.Doc, list []text.Completion, row wui.Element, accept func(text.Completion)) wui.Rect {
+	pop := app.PopupsOf(d)
 	t := c.Theme()
-	cl := d.EdCompl
+	cl := pop.Compl
 	if cl.Sel >= 0 && cl.Sel < len(list) {
 		a.ResolveCompletion(d, list[cl.Sel]) // 语言服务器给的、还没文档的问它要（不支持 resolve 的什么都不做）
 	}
@@ -655,16 +660,17 @@ func completionMark(k text.CompletionKind) string {
 // edTipCard 画悬停提示：贴在那个名字上面（上面放不下放下面），等宽字的声明，下面是注释和位置。指针离开名字后
 // 指着提示的话留着（好点里面的链接），不指着了关。签名帮助的提示画成 edSigCard（躲开光标那行和 compl：补全列表盖住的那块）。
 func edTipCard(a *app.App, c *wui.Context, d *docs.Doc, row wui.Element, compl wui.Rect) {
-	tip := d.EdTip
+	pop := app.PopupsOf(d)
+	tip := pop.Tip
 	t := c.Theme()
 	if tip.Start > d.Buf.Len() {
-		d.EdTip = nil
+		pop.CloseTip()
 		return
 	}
 	p := d.Buf.Pos(tip.Start)
 	box, ok := viewOf(d).ed.CharBox(p.Line, p.Col)
 	if !ok {
-		d.EdTip = nil
+		pop.CloseTip()
 		return
 	}
 	if tip.Keyboard {
@@ -687,7 +693,7 @@ func edTipCard(a *app.App, c *wui.Context, d *docs.Doc, row wui.Element, compl w
 		tipBody(a, c, d, tip.Body)
 	})
 	if viewOf(d).edOut && !card.Hovered() && !tip.Keyboard { // 签名帮助跟着光标，不跟着指针
-		d.EdTip = nil
+		pop.CloseTip()
 		c.Invalidate()
 	}
 }

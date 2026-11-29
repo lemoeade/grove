@@ -30,10 +30,10 @@ func TestFormatDoc(t *testing.T) {
 		t.Helper()
 		a.Ws.Toast = ""
 		a.Format(d)
-		if !d.Formatting {
+		if !FormatOf(d).Running {
 			t.Fatalf("%s：没在后台跑", what)
 		}
-		wait(what, func() bool { return !d.Formatting })
+		wait(what, func() bool { return !FormatOf(d).Running })
 	}
 
 	set(`sed 's/x  =/x =/'`)
@@ -96,7 +96,7 @@ func TestFormatDoc(t *testing.T) {
 	set("sleep 0.3; tr a-z A-Z")
 	a.Format(d)
 	d.Buf.Edit(text.Edit{Start: 0, End: 0, Text: "// 新\n"})
-	wait("跑的时候改了", func() bool { return !d.Formatting })
+	wait("跑的时候改了", func() bool { return !FormatOf(d).Running })
 	if a.Ws.Toast != "文件改了，没套用格式化" || d.Buf.String() != "// 新\n"+before {
 		t.Errorf("跑的时候改了：提示 %q，文字 %q", a.Ws.Toast, d.Buf.String())
 	}
@@ -110,8 +110,8 @@ func TestFormatDoc(t *testing.T) {
 
 	set(FormatOff)
 	a.Format(d)
-	if d.Formatting || a.Ws.Toast != "Go 的格式化在设置里关掉了" {
-		t.Errorf("关掉了：%v %q", d.Formatting, a.Ws.Toast)
+	if FormatOf(d).Running || a.Ws.Toast != "Go 的格式化在设置里关掉了" {
+		t.Errorf("关掉了：%v %q", FormatOf(d).Running, a.Ws.Toast)
 	}
 	a.W.Shared.Settings.Formatters = nil
 	if a.FormatterOf("Go") != "gofmt" || a.FormatterOf("Kotlin") != "" {
@@ -120,8 +120,8 @@ func TestFormatDoc(t *testing.T) {
 	txt := a.OpenFile(a.Ws.Repos[0], "a.txt", true)
 	wait("读好 a.txt", func() bool { return txt.Buf != nil && !txt.Loading })
 	a.Format(txt)
-	if txt.Formatting || a.Ws.Toast != "没有 纯文本 的格式化命令（设置里加）" {
-		t.Errorf("纯文本：%v %q", txt.Formatting, a.Ws.Toast)
+	if FormatOf(txt).Running || a.Ws.Toast != "没有 纯文本 的格式化命令（设置里加）" {
+		t.Errorf("纯文本：%v %q", FormatOf(txt).Running, a.Ws.Toast)
 	}
 }
 
@@ -150,11 +150,11 @@ func TestFormatOnSave(t *testing.T) {
 	edit := func(d *docs.Doc, txt string) {
 		d.Buf.Edit(text.Edit{Start: d.Buf.Len(), End: d.Buf.Len(), Text: txt})
 	}
-	saved := func(d *docs.Doc) func() bool { return func() bool { return !d.Formatting && !d.Modified() } }
+	saved := func(d *docs.Doc) func() bool { return func() bool { return !FormatOf(d).Running && !d.Modified() } }
 
 	edit(d, "var x = 1\n")
 	a.Save(d)
-	if !d.Formatting || disk("a.go") != "package a\n" {
+	if !FormatOf(d).Running || disk("a.go") != "package a\n" {
 		t.Fatal("没先格式化")
 	}
 	a.Save(d) // 格式化着再按：不另起
@@ -167,7 +167,7 @@ func TestFormatOnSave(t *testing.T) {
 	edit(d, "y\n")
 	a.Save(d)
 	wait("失败照存", saved(d))
-	if disk("a.go") != "PACKAGE A\nVAR X = 1\ny\n" || a.Ws.Toast != "已保存 a.go · 格式化失败：nope" || !d.FormatWarned {
+	if disk("a.go") != "PACKAGE A\nVAR X = 1\ny\n" || a.Ws.Toast != "已保存 a.go · 格式化失败：nope" || !FormatOf(d).Warned {
 		t.Fatalf("失败：%q，提示 %q", disk("a.go"), a.Ws.Toast)
 	}
 	edit(d, "z\n")
@@ -180,8 +180,8 @@ func TestFormatOnSave(t *testing.T) {
 	edit(d, "w\n")
 	a.Save(d)
 	wait("好了", saved(d))
-	if d.FormatWarned || disk("a.go") != "PACKAGE A\nVAR X = 1\nY\nZ\nW\n" {
-		t.Errorf("成功后：%v %q", d.FormatWarned, disk("a.go"))
+	if FormatOf(d).Warned || disk("a.go") != "PACKAGE A\nVAR X = 1\nY\nZ\nW\n" {
+		t.Errorf("成功后：%v %q", FormatOf(d).Warned, disk("a.go"))
 	}
 
 	// ⌥⌘S：两个标签一个一个来
@@ -189,7 +189,7 @@ func TestFormatOnSave(t *testing.T) {
 	edit(d, "q\n")
 	edit(b, "r\n")
 	a.SaveEach()
-	wait("全部保存", func() bool { return a.DirtyDocs() == 0 && !d.Formatting && !b.Formatting })
+	wait("全部保存", func() bool { return a.DirtyDocs() == 0 && !FormatOf(d).Running && !FormatOf(b).Running })
 	if disk("a.go") != "PACKAGE A\nVAR X = 1\nY\nZ\nW\nQ\n" || disk("b.go") != "PACKAGE B\nR\n" {
 		t.Errorf("⌥⌘S：%q %q", disk("a.go"), disk("b.go"))
 	}
@@ -197,8 +197,8 @@ func TestFormatOnSave(t *testing.T) {
 	// 退出确认的全部保存：马上写，不格式化
 	edit(b, "s\n")
 	a.SaveAll()
-	if b.Formatting || b.Modified() || disk("b.go") != "PACKAGE B\nR\ns\n" {
-		t.Errorf("退出时的保存：%v %q", b.Formatting, disk("b.go"))
+	if FormatOf(b).Running || b.Modified() || disk("b.go") != "PACKAGE B\nR\ns\n" {
+		t.Errorf("退出时的保存：%v %q", FormatOf(b).Running, disk("b.go"))
 	}
 
 	// 格式化着的时候关了：不存
@@ -206,7 +206,7 @@ func TestFormatOnSave(t *testing.T) {
 	edit(b, "t\n")
 	a.Save(b)
 	a.RemoveDoc(b)
-	wait("关了", func() bool { return !b.Formatting })
+	wait("关了", func() bool { return !FormatOf(b).Running })
 	if disk("b.go") != "PACKAGE B\nR\ns\n" {
 		t.Errorf("关了还存了：%q", disk("b.go"))
 	}
@@ -215,7 +215,7 @@ func TestFormatOnSave(t *testing.T) {
 	s.Formatters["Go"] = FormatOff
 	edit(d, "plain\n")
 	a.Save(d)
-	if d.Formatting || d.Modified() {
+	if FormatOf(d).Running || d.Modified() {
 		t.Error("关掉格式化的语言没马上存")
 	}
 }

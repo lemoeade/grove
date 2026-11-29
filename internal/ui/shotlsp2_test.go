@@ -106,7 +106,7 @@ func shotLSPEditor(t *testing.T, dir, lang string, dark bool) {
 		tt.Type(s)
 		tt.Frame()
 	}
-	d.EdCompl = nil
+	app.PopupsOf(d).CloseCompl()
 	wait("签名帮助", func() bool {
 		tt.Frame()
 		in, ok := a.SignatureInfo(d)

@@ -10,7 +10,7 @@ import (
 
 // 这个文件画编辑器的悬停提示：找声明、取注释在 app/hover.go（不碰界面），这里画提示里的声明、注释和“在哪里”那一行。
 
-// tipBody 画悬停提示里声明下面的：body 是提示的 Body（app.HoverTip、app.SigTip；nil 什么都不画）。
+// tipBody 画悬停提示里声明下面的：body 是提示的 Body（app.HoverTip；别的、nil 什么都不画：签名帮助的卡片是 edSigCard 画的）。
 func tipBody(a *app.App, c *wui.Context, d *docs.Doc, body any) {
 	switch b := body.(type) {
 	case app.HoverTip:
@@ -20,8 +20,6 @@ func tipBody(a *app.App, c *wui.Context, d *docs.Doc, body any) {
 		if b.Hover != nil {
 			hoverBody(a, c, d, b.Hover)
 		}
-	case app.SigTip:
-		signatureBody(a, c, d)
 	}
 }
 

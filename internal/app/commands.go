@@ -342,7 +342,7 @@ func buildCommands() []*Command {
 			Enabled: func(a *App) bool { return a.CanHex(a.CurrentDoc()) }, Checked: (*App).hexOn, Run: (*App).ToggleHex},
 		{ID: "view.blame", Title: "显示 blame 装订线", Group: "视图", Mods: ctrl | cmd, Key: ui.KeyB,
 			Enabled: func(a *App) bool { return a.CanBlame(a.CurrentDoc()) },
-			Checked: func(a *App) bool { d := a.CurrentDoc(); return d != nil && d.ShowBlame }, Run: (*App).ToggleBlame},
+			Checked: func(a *App) bool { d := a.CurrentDoc(); return d != nil && BlameOf(d).Show }, Run: (*App).ToggleBlame},
 		{ID: "view.inlineBlame", Title: "显示行内 blame", Group: "视图", // 所有标签一起，和设置 Git 页那一项是同一个
 			Checked: func(a *App) bool { return a.W.Shared.Settings.InlineBlame }, Run: (*App).ToggleInlineBlame},
 

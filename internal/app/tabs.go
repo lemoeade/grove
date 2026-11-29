@@ -441,7 +441,7 @@ func (a *App) Save(d *docs.Doc) {
 	if d != nil && d.Kind == docs.Diff && d.EditDoc != nil { // Diff 里就地编辑：存的是那个文件标签
 		d = d.EditDoc
 	}
-	if d == nil || !d.Editable() || !d.Modified() || d.Formatting {
+	if d == nil || !d.Editable() || !d.Modified() || FormatOf(d).Running {
 		return
 	}
 	if d.Kind == docs.SettingsDoc {

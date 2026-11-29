@@ -40,7 +40,8 @@ func (a *App) ToggleDocBlame(d *docs.Doc) {
 	if !a.CanBlame(d) {
 		return
 	}
-	d.ShowBlame = !d.ShowBlame
+	b := BlameOf(d)
+	b.Show = !b.Show
 	if !a.wantBlame(d) {
 		dropBlame(d)
 	}
@@ -48,11 +49,12 @@ func (a *App) ToggleDocBlame(d *docs.Doc) {
 
 // wantBlame 是 d 要读 blame：开着装订线，或开着行内 blame 的文件标签。
 func (a *App) wantBlame(d *docs.Doc) bool {
-	return d.ShowBlame || a.W.Shared.Settings.InlineBlame && d.Kind == docs.File
+	return BlameOf(d).Show || a.W.Shared.Settings.InlineBlame && d.Kind == docs.File
 }
 
 func dropBlame(d *docs.Doc) {
-	d.Blame, d.BlameErr, d.BlameFor = nil, "", docs.BlameKey{}
+	b := BlameOf(d)
+	b.Blame, b.Err, b.For = nil, "", BlameKey{}
 }
 
 // ToggleInlineBlame 开关行内 blame（命令面板、视图菜单、编辑器右键；和设置 Git 页那一项是同一个，所有窗口一起）。
@@ -64,7 +66,7 @@ func (a *App) ToggleInlineBlame() {
 // dropInlineBlames 在关掉行内 blame 后扔掉没开装订线的标签读好的 blame（设置改了之后调）。行尾那一条下一帧画它的时候拿掉（SyncInlineBlame）。
 func (a *App) dropInlineBlames() {
 	for _, d := range a.AllDocs() {
-		if !a.wantBlame(d) && (d.Blame != nil || d.BlameErr != "") {
+		if b := BlameOf(d); !a.wantBlame(d) && (b.Blame != nil || b.Err != "") {
 			dropBlame(d)
 		}
 	}
@@ -83,13 +85,14 @@ func (a *App) SyncInlineBlame(d *docs.Doc, current bool) {
 		a.EnsureBlame(d)
 		in = inlineBlame(d)
 	}
-	d.BlameInlay = in
+	BlameOf(d).Inlay = in
 }
 
 // inlineBlame 是 d 光标所在行行尾的那一条；Text 为空 = 不放。
 func inlineBlame(d *docs.Doc) text.Inlay {
-	b := d.Blame
-	if b == nil || d.BlameLoading || BlameStale(d) {
+	st := BlameOf(d)
+	b := st.Blame
+	if b == nil || st.Loading || BlameStale(d) {
 		return text.Inlay{}
 	}
 	line := d.CaretPos().Line
@@ -119,8 +122,8 @@ func inlineBlame(d *docs.Doc) text.Inlay {
 }
 
 // blameKey 是这个标签现在的内容算 blame 该用的那一版：重读、保存（缓冲区版本变了）、提交或切分支（HEAD 变了）都不一样。
-func blameKey(r *Repo, d *docs.Doc) docs.BlameKey {
-	k := docs.BlameKey{Gen: d.Gen.Count(), Ver: d.Buf.Version()}
+func blameKeyOf(r *Repo, d *docs.Doc) BlameKey {
+	k := BlameKey{Gen: d.Gen.Count(), Ver: d.Buf.Version()}
 	if d.Kind == docs.File {
 		k.Head = r.Extra.Head
 	}
@@ -129,46 +132,47 @@ func blameKey(r *Repo, d *docs.Doc) docs.BlameKey {
 
 // BlameStale 是装订线上画的 blame 对不上现在的内容：改了没保存（行号可能错开）。
 func BlameStale(d *docs.Doc) bool {
-	return d.Blame != nil && d.Modified()
+	return BlameOf(d).Blame != nil && d.Modified()
 }
 
 // EnsureBlame 在开着 blame（装订线或行内）的标签上按需（重）读：界面每帧画装订线前、SyncInlineBlame 里调。改了没保存时不重读（git blame 读的是
 // 磁盘上的那份），接着用上一次的、画淡一点；一次都还没读过（改着的时候才打开）就先读磁盘上的那份。
 func (a *App) EnsureBlame(d *docs.Doc) {
-	if !a.wantBlame(d) || d.Loading || d.BlameLoading || !a.CanBlame(d) {
+	st := BlameOf(d)
+	if !a.wantBlame(d) || d.Loading || st.Loading || !a.CanBlame(d) {
 		return
 	}
 	dirty := d.Modified()
-	if dirty && d.BlameFor != (docs.BlameKey{}) {
+	if dirty && st.For != (BlameKey{}) {
 		return
 	}
 	r := a.RepoOf(d)
-	key := blameKey(r, d)
+	key := blameKeyOf(r, d)
 	if dirty {
 		key.Ver = 0 // 读的是磁盘上的，不是这一版：存了以后要重读
 	}
-	if key == d.BlameFor {
+	if key == st.For {
 		return
 	}
-	d.BlameFor = key
+	st.For = key
 	if d.Buf.Len() > git.BlameMaxBytes || d.Buf.LineCount() > git.BlameMaxLines {
-		d.Blame, d.BlameErr = nil, blameErrText(git.ErrBlameTooBig)
+		st.Blame, st.Err = nil, blameErrText(git.ErrBlameTooBig)
 		return
 	}
-	d.BlameLoading = true
+	st.Loading = true
 	root, commit, rel := r.Root, d.Commit, d.Rel
 	core.Go(repoScope(a, r), func(ctx context.Context) (*git.Blame, error) {
 		return git.ReadBlame(ctx, root, commit, rel)
 	}, func(b *git.Blame, err error) {
-		d.BlameLoading = false
+		st.Loading = false
 		if r.gone() || !a.wantBlame(d) || errors.Is(err, git.ErrCanceled) {
 			return
 		}
 		if err != nil {
-			d.Blame, d.BlameErr = nil, blameErrText(err)
+			st.Blame, st.Err = nil, blameErrText(err)
 			return
 		}
-		d.Blame, d.BlameErr = b, ""
+		st.Blame, st.Err = b, ""
 	})
 }
 
@@ -279,3 +283,25 @@ func (a *App) CopyBlameHash(c *git.BlameCommit) {
 	a.W.Proc.CopyText(c.Hash)
 	a.Ws.Toast = i18n.Tf("已复制 %s", c.Short)
 }
+
+// BlameState 是一个标签的 blame（装订线和行内），挂在标签上（docs.Ext，标签关了一起丢），不进 state.json。
+type BlameState struct {
+	Show    bool       // 开着装订线（⌃⌘B）
+	Blame   *git.Blame // 读好的；nil 为还没读或读不了
+	Err     string     // 读不了的说明（太大、还没提交过、git 报的错）
+	For     BlameKey   // Blame / Err 是哪一版内容的；和现在的不一样、又没有改了没存时重读
+	Loading bool
+	Inlay   text.Inlay // 行内 blame 现在交给编辑器的那一条；Text 为空 = 没放
+}
+
+// BlameKey 是 blame 算的是哪一版：第几次（重）读、缓冲区的版本（保存后变了要重算）、仓库的 HEAD（提交、切分支后重算）。
+type BlameKey struct {
+	Gen  int
+	Ver  uint64
+	Head string
+}
+
+func blameExtKey() docs.ExtKey[BlameState] { return docs.ExtKey[BlameState]{Name: "app.blame"} }
+
+// BlameOf 是 d 的 blame 状态，没有就建一个。
+func BlameOf(d *docs.Doc) *BlameState { return docs.Ext(d, blameExtKey()) }

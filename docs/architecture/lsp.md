@@ -489,14 +489,12 @@ once; when the file's server is ready and supports completion, `lspComplete` ask
 - **While open**, typing and moving the caret within the call ask again (retrigger), following the active parameter.
 - **Closing.** Esc, the caret leaving the call (its `(` changes), any edit other than typing, or another tip replacing it on
   ged.
-- **Drawing.** ged shows it as `d.EdTip` with `Keyboard` set (moving the pointer away doesn't close it), drawn by
+- **Drawing.** ged shows it as the tab's tip (`app.PopupsOf(d).Tip`) with `Keyboard` set (moving the pointer away doesn't close it), drawn by
   `edSigCard` (`ui/lspsig.go`): the signature in the editor font with the active parameter in bold and the accent colour (the
   function token colour when the accent is grey), "1 of 2" when there are overloads, then the parameter's and the
   signature's documentation in muted text (at most 8 lines), at most 560 wide with wrapping. It sits above the caret line and
   never covers it; when the completion list is open it goes above or below both, and in an editor too short for that it
-  hides until the list closes. mygo's editor uses `State.ShowHover`: `app` files the tip as data (`docs.Doc.ShowTip`, body
-  `app.SigTip`), the UI hands it to mygo the next time it draws that editor (`TakeStTip`), mygo draws the signature as the
-  tip's code line and `signatureBody` draws the rest.
+  hides until the list closes. `app` files the tip as data (`Popups.ShowTip`, body `app.SigTip`).
 
 ### Outline and workspace symbols
 

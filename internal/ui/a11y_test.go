@@ -411,7 +411,7 @@ func TestAccessLabels(t *testing.T) {
 	tt.Frame()
 
 	// 语言服务器的补全列表（种类记号、旁边的文档）和签名帮助卡片一起开着；状态栏报进度时的那一项
-	sd.EdTip = nil // 关掉上面的悬停提示
+	app.PopupsOf(sd).CloseTip() // 关掉上面的悬停提示
 	sd.Buf.Edit(text.Edit{Start: sd.Buf.Len(), End: sd.Buf.Len(), Text: sigSrcGed + "\nfunc use() {\n\t\n}\n"})
 	uitest.Select(sd, sd.Buf.Len()-3, sd.Buf.Len()-3)
 	a.RequestFocus(app.FocusEditor)
@@ -424,7 +424,7 @@ func TestAccessLabels(t *testing.T) {
 	tt.Type("f")
 	tt.Type("o")
 	wait("服务器的补全", func() bool { tt.Frame(); return slices.Contains(edLabels(sd), "fooServer") })
-	sd.EdCompl.Sel = slices.Index(edLabels(sd), "fooServer")
+	uitest.Completions(sd).Sel = slices.Index(edLabels(sd), "fooServer")
 	win := tt.Image().Bounds()
 	tt.SetSize(2000, win.Dy()) // 侧栏、右栏都开着：编辑器宽一点，旁边才放得下文档
 	wait("补全的文档", func() bool { tt.Frame(); return tt.HasText("fooServer starts the server") })

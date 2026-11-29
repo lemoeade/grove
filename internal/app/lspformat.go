@@ -51,7 +51,7 @@ func (a *App) lspFormat(d *docs.Doc, lang string, then func(res formatOutcome, m
 	}
 	size, tabs := a.IndentOf(d)
 	doc := a.lspDoc(d, reg)
-	d.Formatting = true
+	FormatOf(d).Running = true
 	buf := d.Buf
 	timeout := a.W.Proc.FormatTimeout // 包级开关在主线程上读好
 	name := srv.Name()
@@ -62,7 +62,7 @@ func (a *App) lspFormat(d *docs.Doc, lang string, then func(res formatOutcome, m
 		cancel()
 		return res, err
 	}, func(res lsp.Formatting, err error) {
-		d.Formatting = false
+		FormatOf(d).Running = false
 		switch {
 		case a.GroupOf(d) == nil:
 			then(formatGone, "")

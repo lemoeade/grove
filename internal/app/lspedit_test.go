@@ -764,7 +764,7 @@ func TestFormatLSP(t *testing.T) {
 		t.Helper()
 		a.Ws.Toast = ""
 		a.Format(d)
-		wait("格式化完", func() bool { return !d.Formatting })
+		wait("格式化完", func() bool { return !FormatOf(d).Running })
 	}
 
 	t.Run("没开", func(t *testing.T) {
@@ -821,7 +821,7 @@ func TestFormatLSP(t *testing.T) {
 		sv.SetSlow(lsp.MethodFormatting, 300*time.Millisecond)
 		a.Format(d)
 		d.Buf.Edit(text.Edit{Start: 0, End: 0, Text: "// 新\n"})
-		wait("格式化完", func() bool { return !d.Formatting })
+		wait("格式化完", func() bool { return !FormatOf(d).Running })
 		if a.Ws.Toast != "文件改了，没套用格式化" || d.Buf.String() != "// 新\n"+src {
 			t.Errorf("等的时候改了：%q %q", a.Ws.Toast, d.Buf.String())
 		}
@@ -851,7 +851,7 @@ func TestFormatLSP(t *testing.T) {
 		a.W.Shared.Settings.FormatOnSave = true
 		d.Buf.Edit(text.Edit{Start: d.Buf.Len(), End: d.Buf.Len(), Text: "var z = 3  \n"})
 		a.Save(d)
-		wait("格式化后存", func() bool { return !d.Formatting && !d.Modified() })
+		wait("格式化后存", func() bool { return !FormatOf(d).Running && !d.Modified() })
 		if got := diskOf(t, d.Abs); got != clean+"var z = 3\n" {
 			t.Errorf("保存时格式化：%q", got)
 		}

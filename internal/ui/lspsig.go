@@ -13,7 +13,6 @@ import (
 //   - ged（默认的编辑器）：edSigCard 自己画整张卡片：等宽字的签名，正在填的参数加粗、换强调色（不加括号之类的记号），
 //     有重载时右边写“第几个 / 共几个”；下面是参数的文档、签名的文档（淡色）。最宽 edSigW、长了换行；放在光标那行上面，
 //     不盖住那一行，补全列表开着、在上面时放在列表上面；上面放不下放下面（列表在下面时放列表下面）。
-//   - mygo 的编辑器：它的悬停提示画上面一行签名（提示的 Code，样子归 mygo 管），下半截是 signatureBody（提示的 Body 是 app.SigTip）。
 
 // edSigW 是签名卡片最宽多宽（再长换行）；edSigDocLines 是签名的文档最多几行。
 const (
@@ -35,29 +34,6 @@ func sigParamColor(t *wui.Theme) wui.Color {
 		return c
 	}
 	return tokenColor(fullCodeTheme(t), text.TokenFunction)
-}
-
-// signatureBody 画 mygo 编辑器上签名帮助的下半截（每帧按最新的结果画）：正在填的参数（加粗、强调色）和第几个签名，
-// 参数的文档，签名的文档。
-func signatureBody(a *app.App, c *wui.Context, d *docs.Doc) {
-	in, ok := a.SignatureInfo(d)
-	if !ok {
-		return
-	}
-	t := c.Theme()
-	n := sigCount(in)
-	if in.Param != "" {
-		wui.Row(c).Gap(t.Space(1)).AlignItems(wui.Center).Children(func() {
-			wui.Text(c, in.Param).Font(a.EditorFont().Family).FontSize(a.EditorFont().Size).FontWeight(700).
-				TextColor(sigParamColor(t)).Shrink(1)
-			if n != "" {
-				wui.Text(c, n).FontSize(t.FontSize - 1).TextColor(t.TextMuted).SingleLine().Shrink(0)
-			}
-		})
-	} else if n != "" {
-		wui.Text(c, n).FontSize(t.FontSize - 1).TextColor(t.TextMuted).SingleLine()
-	}
-	sigDocs(c, in)
 }
 
 // sigDocs 是签名卡片下面的文档：参数的、签名的，都是淡色的小一号字。

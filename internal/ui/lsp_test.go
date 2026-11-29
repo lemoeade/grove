@@ -419,22 +419,22 @@ func TestLSPHoverReplace(t *testing.T) {
 	// 先关掉再等回复：不弹出来
 	d.Run(text.ShowHover)
 	tt.Frame()
-	if d.EdTip == nil || !strings.Contains(d.EdTip.Code, "foobar() int") {
-		t.Fatalf("先该是按名字找的声明：%+v", d.EdTip)
+	if uitest.Tip(d) == nil || !strings.Contains(uitest.Tip(d).Code, "foobar() int") {
+		t.Fatalf("先该是按名字找的声明：%+v", uitest.Tip(d))
 	}
 	tt.Key(0, wui.KeyEscape)
 	tt.Frame()
 	wait("回复进了缓存", func() bool { tt.Frame(); return a.LSPHover(d, at, nil) != nil })
 	tt.Frame()
-	if d.EdTip != nil {
-		t.Fatalf("关掉以后回复到了又弹出来：%+v", d.EdTip)
+	if uitest.Tip(d) != nil {
+		t.Fatalf("关掉以后回复到了又弹出来：%+v", uitest.Tip(d))
 	}
 
 	// 回复已经进了缓存：再悬停直接是服务器的
 	d.Run(text.ShowHover)
 	tt.Frame()
-	if d.EdTip == nil || d.EdTip.Code != "func foobar()" {
-		t.Fatalf("缓存里的服务器提示：%+v", d.EdTip)
+	if uitest.Tip(d) == nil || uitest.Tip(d).Code != "func foobar()" {
+		t.Fatalf("缓存里的服务器提示：%+v", uitest.Tip(d))
 	}
 	tt.Key(0, wui.KeyEscape)
 	tt.Frame()
@@ -446,10 +446,13 @@ func TestLSPHoverReplace(t *testing.T) {
 	tt.Frame()
 	d.Run(text.ShowHover)
 	tt.Frame()
-	if d.EdTip == nil || !strings.Contains(d.EdTip.Code, "foobar() int") {
-		t.Fatalf("改了以后先该是按名字找的：%+v", d.EdTip)
+	if uitest.Tip(d) == nil || !strings.Contains(uitest.Tip(d).Code, "foobar() int") {
+		t.Fatalf("改了以后先该是按名字找的：%+v", uitest.Tip(d))
 	}
-	wait("换成服务器的", func() bool { tt.Frame(); return d.EdTip != nil && d.EdTip.Code == "func foobar()" })
+	wait("换成服务器的", func() bool {
+		tt.Frame()
+		return uitest.Tip(d) != nil && uitest.Tip(d).Code == "func foobar()"
+	})
 }
 
 // 跳到仓库外的定义（服务器知道、客户端没开的文件，比如模块缓存）：只读打开，状态栏写"只读 · 不在工作区的仓库里"，

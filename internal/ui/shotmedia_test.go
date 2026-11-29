@@ -242,7 +242,7 @@ func TestScreenshotMedia(t *testing.T) {
 	shots(tt, "snippet-complete")
 	tt.Key(0, wui.KeyTab)
 	tt.Frame()
-	if d.Snip == nil {
+	if uitest.Snippet(d) == nil {
 		t.Fatal("没进跳位")
 	}
 	shots(tt, "snippet")

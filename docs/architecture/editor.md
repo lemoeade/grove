@@ -165,7 +165,7 @@ When an editor group has no tabs, the start page is drawn (`ui/startpage.go`):
 
 ### Go to definition, completion, hover, find references
 
-When a language server is on for the file's language (off by default; Go and TypeScript / JavaScript), Go to Definition, hover, completion and Find References ask it first, Signature Help (⇧⌘Space) comes only from it, and its diagnostics go to the Problems panel. Everything falls back to the name-based lookup below when the server is off, missing, not ready, slow or finds nothing; see [lsp.md](lsp.md). `ui/gedfile.go` handles them (⌘-click goes through `Style.Definition`, and Grove draws the completion list and hover itself). What gets looked up and how it's ranked is the same App code either way. `Doc.ShowCompletions` / `ShowHover` / `Run` and friends go to ged when it is drawn (`UsingEd()`, `docs/edit.go`); without a view only buffer-level commands run.
+When a language server is on for the file's language (off by default; Go and TypeScript / JavaScript), Go to Definition, hover, completion and Find References ask it first, Signature Help (⇧⌘Space) comes only from it, and its diagnostics go to the Problems panel. Everything falls back to the name-based lookup below when the server is off, missing, not ready, slow or finds nothing; see [lsp.md](lsp.md). `ui/gedfile.go` handles them (⌘-click goes through `Style.Definition`, and Grove draws the completion list and hover itself). What gets looked up and how it's ranked is the same App code either way. `Doc.Run` and friends go to ged when it is drawn (`UsingEd()`, `docs/edit.go`); without a view only buffer-level commands run.
 
 #### Go to definition
 
@@ -178,13 +178,13 @@ When a language server is on for the file's language (off by default; Go and Typ
 
 #### Completion
 
-`app/wordcomplete.go`. `Complete` passes snippets (`snippetCompletions`) and words (`wordItems`) together to `ShowCompletions`.
+`app/wordcomplete.go`. `Complete` passes snippets (`snippetCompletions`) and words (`wordItems`) together to `showCompletions` (`app/lspcomplete.go`).
 
 - Words come from: 128 KB before and after the caret in this file (nearer first; those in the outline carry a kind, taken from `Doc.LastOutline()` rather than reparsing the whole file on every keystroke); open files of the same language family (`langFamily`; cached in `App.words` by tab and content version, files over 1 MB not scanned); and names in the same repository's index (only if the index has already been built — completion doesn't build it).
 - Prefix matches come first, then subsequence matches; an entry exactly equal to the prefix is not offered.
 - `Settings.NoWordComplete` turns off words while typing (⌃Space still offers them); in Markdown / plain text (`docs.IsProse`) words are offered only on ⌃Space.
 - Return accepts a completion, so `CompleteTick` (run every frame in `BeginFrame`, before the editor is drawn) removes and re-offers the same-name entry from the list once a whole word has been typed; nothing is re-offered on Backspace.
-- The list lives in `Doc.EdCompl` and is drawn by `ui/gedfile.go`; it is triggered by `Style.Changed` after an alphanumeric character is typed (or one of the server's trigger characters), ↑↓ selects, Return / Tab accepts, Esc closes.
+- The list lives in the tab's popups attachment (`app.PopupsOf(d).Compl`, next to the hover / signature tip `Tip`) and is drawn by `ui/gedfile.go`; it is triggered by `Style.Changed` after an alphanumeric character is typed (or one of the server's trigger characters), ↑↓ selects, Return / Tab accepts, Esc closes.
 - With a ready language server (`app/lspcomplete.go`, see [lsp.md](lsp.md#completion)), the list above shows at once and is replaced by the merged one when the server answers within 800 ms: the server's items first, then snippets, then words it didn't give. Accepting a server item applies its edits, including added imports, as one undo step. On ged, server items get kind marks and right-aligned details, and the selected one a documentation panel beside the list.
 
 #### Hover
@@ -258,7 +258,7 @@ ged has no notion of themes; every frame `internal/ui` assembles a `ged.Style` a
 - `gedStyle`: for diffs, adding diff backgrounds and added/removed colors on top of the base (the VS Code style has its own set of word / line colors, blank filler and bracket coloring).
 - `gedEditorStyle` (`ui/gedfile.go`): for the single-pane editor; in the VS Code style, line numbers use VS Code's colors, brackets are colored by depth (`bracketColors`) and the minimap is on.
 - `gedFile` / `gedDiff` then fill in behavior per tab: the buffer (`Buf`), clipboard (`Copy` / `Paste`), keymap (`Bindings`: `app.EditorBindings()` / `app.DiffEditBindings()`), indentation (`a.DocIndent`), whitespace rendering, guides, wrapping (`a.WrapOf`), sticky scroll, the find bar (`gedFindBar`) and the context menu (`Menu`).
-- The single-pane editor additionally has: `Intercept` (⌥-click to add a caret, etc.), `Changed` (sync back to the edit model after edits, trigger completion), `Fallback` (commands ged doesn't know), `Hover`, `Definition` (⌘-click), `Changes` (change bars, from `app.DocHunks`), `GutterClick` (clicking a change bar opens the peek, `a.TogglePeek`), `Squiggles` (`Doc.Diagnostics()`) and `Notes` (inline blame, `d.BlameInlay`).
+- The single-pane editor additionally has: `Intercept` (⌥-click to add a caret, etc.), `Changed` (sync back to the edit model after edits, trigger completion), `Fallback` (commands ged doesn't know), `Hover`, `Definition` (⌘-click), `Changes` (change bars, from `app.DocHunks`), `GutterClick` (clicking a change bar opens the peek, `a.TogglePeek`), `Squiggles` (`Doc.Diagnostics()`) and `Notes` (inline blame, `app.BlameOf(d).Inlay`).
 
 ### mygo's editor components
 
@@ -281,14 +281,14 @@ Beyond that:
 - Multiple carets live in ged (`ged/multi.go`): the primary caret is `sel`, the others `extra`, kept sorted and merged. Typing, paste and caret-level commands run once per caret from the bottom up (`eachCursor`); each edit `replace` records moves the other carets (`change.mapPos`), and the whole command is one `Buffer.Transact`, so one undo step. Line commands (move, duplicate, delete, indent, comment, join, sort) first merge carets whose lines touch into blocks and run once per block (`eachBlock`). One-off commands (find, go to line, completion, select all, undo) leave only the primary caret first; so does Esc. ⌥-click adds a caret. Copy joins the carets' selected text one per line, and pasting as many lines as there are carets puts one line at each.
 - ged also runs the selection and line commands mygo's editor used to: Select All Occurrences, Add Cursor Above / Below, Split Selection into Lines, Expand / Shrink Selection, Undo / Redo Selection, Duplicate Selection, Use Selection for Find, Find in Selection (the find bar searches only inside it), Next / Previous Change, the case conversions and Sort / Reverse / Unique Lines.
 - Commands ged doesn't implement go through `Style.Fallback` (`edFallback`): go to line opens ":", completion, go to definition and show hover are handled directly, and Revert Change discards the hunk under the caret (`app.RevertHunkAt`).
-- Visible lines, scrolling to a line, running editor commands, and opening completions / hover go through `Doc.VisibleLines` / `ScrollTo` / `Run` / `ShowCompletions` / `ShowHover` (`docs/edit.go`), which go to ged when it is drawn (without a view `Run` does only Undo / Redo / Select All on the buffer);
+- Visible lines, scrolling to a line, and running editor commands go through `Doc.VisibleLines` / `ScrollTo` / `Run` (`docs/edit.go`), which go to ged when it is drawn (without a view `Run` does only Undo / Redo / Select All on the buffer);
   every place in the App goes through them. `findGed` routes find, replace and go to line to ged as well when `UsingEd`.
 - ⌘-click is `Style.Definition` (go to definition).
 
 ### Completion and hover
 
 - The completion list (`edCompletionList`) and hover (`edTipCard`) are placed by `CharBox` in the Row at the `gedFile` level.
-- Typing an identifier character triggers, inside `Changed`, `edComplete` → `a.Complete` → `Doc.ShowCompletions` (`Doc.EdCompl`); `edCompletions` filters by prefix first, then by subsequence.
+- Typing an identifier character triggers, inside `Changed`, `edComplete` → `a.Complete` → `showCompletions` (`app.PopupsOf(d).Compl`); `edCompletions` filters by prefix first, then by subsequence.
   ↑ ↓ Return Tab Esc are handled in Intercept; accepting a language server's item goes through `a.AcceptCompletion` (its edits as one `Buf.Edit`), anything else is `Doc.Select` + `Doc.Insert` (snippets are still recognized by `SnipTick`).
 - Server items are drawn by `ui/lspcompl.go` (kind mark, detail, documentation panel placed beside, above or below the list, or left out where it doesn't fit); Signature Help is a `Keyboard` tip drawn by `edSigCard` (`ui/lspsig.go`), placed so it covers neither the caret line nor the completion list.
 - When the pointer rests (`HoverDelay`), `Style.Hover` → `edHover`: the declaration from `a.HoverAt` plus the diagnostics covering that spot (`edDiagnosticsAt`); the card stays open while the pointer is on it (`Doc.EdOut`).
@@ -342,7 +342,7 @@ When it's taller than the editor, it scrolls proportionally (when the editor rea
 
 - The change bars to the right of the line numbers are `Style.Changes` (`edChanges` from `app.DocHunks`: green for added, blue for modified, and for deleted a red triangle at the top of the next line, `ged/marks.go`).
 - When there are changes, clicking that line's number triggers `Style.GutterClick` → `a.TogglePeek`; the card is `peekCardAt` (`edPeekCard` computes the card's top from `CharBox`); see the section on editor change bars and the peek card in [staging.md](staging.md).
-- Diagnostics (`Doc.Diagnostics`, set by `SyncProblems`) are drawn as `Style.Squiggles` squiggles; inline blame (`Doc.BlameInlay`) is the faint end-of-line text of `Style.Notes`.
+- Diagnostics (`Doc.Diagnostics`, set by `SyncProblems`) are drawn as `Style.Squiggles` squiggles; inline blame (`app.BlameOf(d).Inlay`) is the faint end-of-line text of `Style.Notes`.
 
 ### Keys, chords and the context menu
 

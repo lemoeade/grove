@@ -46,8 +46,8 @@ func (a *App) lspCloseSig() {
 	if s.cancel != nil {
 		s.cancel()
 	}
-	if s.d != nil && s.tip != nil && s.d.EdTip == s.tip {
-		s.d.EdTip = nil
+	if s.d != nil && s.tip != nil && PopupsOf(s.d).Tip == s.tip {
+		PopupsOf(s.d).Tip = nil
 	}
 	*s = lspSig{seq: s.seq} // 请求号接着用：还在路上的那次回来认出自己作废了
 	s.seq.Cancel()
@@ -179,7 +179,7 @@ func (a *App) lspShowSig(d *docs.Doc) {
 		at = d.Caret()
 	}
 	s.tip = &docs.Tip{Start: at, End: at, Code: info.Label, Body: SigTip{}, Keyboard: true}
-	d.ShowTip(s.tip)
+	PopupsOf(d).Tip = s.tip
 }
 
 // SignatureInfo 是 d 上显示着的签名帮助（界面画它用）：Label 是签名，[ParamStart, ParamEnd) 是正在填的参数在 Label 里的
@@ -233,7 +233,7 @@ func (a *App) lspSigTick(d *docs.Doc, changed, typing bool, typed string, prev l
 			a.lspCloseSig()
 		case changed && !typing:
 			a.lspCloseSig() // 撤销、粘贴、别处改了
-		case s.tip != nil && d.UsingEd() && d.EdTip != s.tip:
+		case s.tip != nil && d.UsingEd() && PopupsOf(d).Tip != s.tip:
 			a.lspCloseSig() // 被悬停换掉了、Esc 关了
 		case changed || cur != prev.cur:
 			open := callOpen(d.Buf, cur)

@@ -21,7 +21,6 @@ import (
 	"github.com/lemoeade/grove/internal/highlight"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/outline"
-	"github.com/lemoeade/grove/internal/snippets"
 	"github.com/lemoeade/grove/internal/text"
 	"github.com/lemoeade/grove/internal/textenc"
 )
@@ -148,30 +147,7 @@ type Doc struct {
 	EditDoc *Doc
 
 	// edView 是界面上一帧画这个标签用的单栏编辑器（ui 交来，SetEditorView）：看得见哪几行、滚到哪、编辑器命令问它（edit.go）
-	edView  EditorView
-	EdCompl *Completions // 编辑器上开着的补全列表；nil 没开
-	EdTip   *Tip         // 编辑器上的悬停提示；nil 没有
-
-	// blame 装订线（⌃⌘B，app/blame.go）：按标签记，不进 state.json
-	ShowBlame    bool
-	Blame        *git.Blame // 读好的；nil 为还没读或读不了
-	BlameErr     string     // 读不了的说明（太大、还没提交过、git 报的错）
-	BlameFor     BlameKey   // Blame / BlameErr 是哪一版内容的；和现在的不一样、又没有改了没存时重读
-	BlameLoading bool
-	BlameInlay   text.Inlay // 行内 blame现在交给编辑器的那一条；Text 为空 = 没放
-
-	// 外部格式化（app/format.go）
-	Formatting   bool // 正在后台跑：状态栏"正在格式化…"，再按一次不另起
-	FormatWarned bool // 保存时格式化失败已经提示过了：这个标签格式化成功之前不再提示
-
-	// 检查（app/lint.go）：交给编辑器的诊断是哪个缓冲区、这个文件的问题第几版（app.SyncProblems 对着它认要不要重设）
-	ProbBuf *text.Buffer
-	ProbVer int
-
-	// 代码片段（app/snippets.go）：Snip 是插进去的片段在跳位之间走（Tab / ⇧Tab，状态栏“片段 2/3”）；SnipOffer 是给编辑器
-	// 补全的那批里的片段（选没选、选了哪一条事后对着缓冲区认）。按标签记，镜像不共用
-	Snip      *snippets.Session
-	SnipOffer *snippets.Offer
+	edView EditorView
 
 	// 终端输出标签：哪一格（TermPane.ID，窗口里唯一）、快照有几行、什么时候取的
 	Pane  int
@@ -268,13 +244,6 @@ type Document struct {
 	readOnly bool
 	label    string
 	diffBase *text.Buffer
-}
-
-// BlameKey 是 blame 算的是哪一版：第几次（重）读、缓冲区的版本（保存后变了要重算）、仓库的 HEAD（提交、切分支后重算）。
-type BlameKey struct {
-	Gen  int
-	Ver  uint64
-	Head string
 }
 
 // Jump 是要跳去的地方：行、列（字节）从 0 起；Len > 0 时选中这么多字节（搜索结果）。

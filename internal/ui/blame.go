@@ -61,11 +61,11 @@ func blameColumn(a *app.App, c *wui.Context, d *docs.Doc, w float32, geo blameGe
 	a.EnsureBlame(d)
 	col := wui.Box(c).Absolute().Left(0).Top(0).Bottom(0).Width(w).Clip().
 		BorderWidth(0, 1, 0, 0).BorderColor(t.Border).Label(i18n.T("blame 装订线"))
-	b := d.Blame
+	b := app.BlameOf(d).Blame
 	if b == nil {
 		col.Children(func() {
-			if d.BlameErr != "" {
-				wui.Text(c, d.BlameErr).FontSize(11.5).TextColor(t.TextMuted).Padding(8, 10)
+			if app.BlameOf(d).Err != "" {
+				wui.Text(c, app.BlameOf(d).Err).FontSize(11.5).TextColor(t.TextMuted).Padding(8, 10)
 				return
 			}
 			wui.Row(c).Padding(8, 10).Gap(6).AlignItems(wui.Center).Children(func() {

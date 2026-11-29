@@ -48,18 +48,18 @@ func TestBlameGutter(t *testing.T) {
 	d := a.OpenFile(r, "a.txt", true)
 	wait("读文件", func() bool { return !d.Loading })
 	tt.Key(wui.Ctrl|wui.Cmd, wui.KeyB)
-	if !d.ShowBlame {
+	if !uitest.BlameShown(d) {
 		t.Fatal("⌃⌘B 没开 blame")
 	}
-	wait("blame", func() bool { return d.Blame != nil && tt.HasText("Bob · 10 天前") })
+	wait("blame", func() bool { return uitest.Blame(d) != nil && tt.HasText("Bob · 10 天前") })
 	if !d.UsingEd() {
 		t.Fatal("开着 blame 没用 ged 的编辑器")
 	}
 	if _, last := d.VisibleLines(); last < 5 {
 		t.Fatalf("开了装订线，编辑器只看得见 %d 行（没撑满高）", last+1)
 	}
-	if len(d.Blame.Lines) != 6 {
-		t.Fatalf("blame 有 %d 行", len(d.Blame.Lines))
+	if len(uitest.Blame(d).Lines) != 6 {
+		t.Fatalf("blame 有 %d 行", len(uitest.Blame(d).Lines))
 	}
 	for _, s := range []string{"Alice · 1 个月前", "Alice · 2 天前", "未提交", "blame · 3 次提交", git.Short(h[1])} {
 		if !tt.HasText(s) {
@@ -112,12 +112,12 @@ func TestBlameGutter(t *testing.T) {
 	}
 	a.Save(d)
 	wait("保存后重算", func() bool {
-		return !d.Modified() && d.Blame != nil && d.Blame.Lines[0].Hash == git.ZeroHash && !d.BlameLoading
+		return !d.Modified() && uitest.Blame(d) != nil && uitest.Blame(d).Lines[0].Hash == git.ZeroHash && !uitest.BlameLoading(d)
 	})
 
 	tt.Key(wui.Ctrl|wui.Cmd, wui.KeyB)
 	tt.Frame()
-	if d.ShowBlame || tt.HasText("blame · 3 次提交") {
+	if uitest.BlameShown(d) || tt.HasText("blame · 3 次提交") {
 		t.Fatal("再按 ⌃⌘B 没关掉")
 	}
 	if _, ok := tt.Find("blame 装订线"); ok {
@@ -147,7 +147,7 @@ func TestInlineBlame(t *testing.T) {
 	d := a.OpenFile(r, "a.txt", true)
 	wait("读文件", func() bool { return !d.Loading })
 	tt.Frame()
-	if d.Blame != nil || d.BlameLoading || d.BlameInlay.Text != "" {
+	if uitest.Blame(d) != nil || uitest.BlameLoading(d) || uitest.BlameInlay(d).Text != "" {
 		t.Fatal("没开就读了 blame")
 	}
 	cursor := func(d *docs.Doc, line int) {
@@ -163,42 +163,42 @@ func TestInlineBlame(t *testing.T) {
 		t.Fatal("命令没开行内 blame")
 	}
 	cursor(d, 2)
-	wait("行内 blame", func() bool { return d.BlameInlay.Text != "" })
-	if in := d.BlameInlay; in.Text != "    Bob，10 天前 · 改大写" || in.Offset != end(d, 2) {
+	wait("行内 blame", func() bool { return uitest.BlameInlay(d).Text != "" })
+	if in := uitest.BlameInlay(d); in.Text != "    Bob，10 天前 · 改大写" || in.Offset != end(d, 2) {
 		t.Fatalf("第 3 行：%q @%d", in.Text, in.Offset)
 	}
-	if d.ShowBlame || tt.HasText("blame · 3 次提交") {
+	if uitest.BlameShown(d) || tt.HasText("blame · 3 次提交") {
 		t.Error("行内 blame 不该开装订线")
 	}
 	cursor(d, 5)
-	if in := d.BlameInlay; in.Text != "    Alice，2 天前 · 最后一行也大写" || in.Offset != end(d, 5) {
+	if in := uitest.BlameInlay(d); in.Text != "    Alice，2 天前 · 最后一行也大写" || in.Offset != end(d, 5) {
 		t.Fatalf("第 6 行：%q", in.Text)
 	}
 	cursor(d, 4)
-	if d.BlameInlay.Text != "    未提交的改动" {
-		t.Fatalf("没提交的第 5 行：%q", d.BlameInlay.Text)
+	if uitest.BlameInlay(d).Text != "    未提交的改动" {
+		t.Fatalf("没提交的第 5 行：%q", uitest.BlameInlay(d).Text)
 	}
 
 	// 改了没保存：拿掉；保存后重读、再放（第 1 行成了未提交的）
 	d.Buf.Edit(editAt(d, 0, "ONE"))
 	cursor(d, 0)
-	if d.BlameInlay.Text != "" {
-		t.Fatalf("改了没保存还放着 %q", d.BlameInlay.Text)
+	if uitest.BlameInlay(d).Text != "" {
+		t.Fatalf("改了没保存还放着 %q", uitest.BlameInlay(d).Text)
 	}
 	a.Save(d)
-	wait("保存后重读", func() bool { return !d.BlameLoading && d.BlameInlay.Text == "    未提交的改动" })
+	wait("保存后重读", func() bool { return !uitest.BlameLoading(d) && uitest.BlameInlay(d).Text == "    未提交的改动" })
 
 	// 摘要太长：60 个字加…；分屏到右边，键盘跟过去：左边那组的 a.txt 拿掉
 	b := a.OpenFile(r, "b.txt", false)
 	wait("读 b.txt", func() bool { return !b.Loading })
 	a.SplitDoc(b, app.SideRight)
 	cursor(b, 0)
-	wait("b.txt 的行内 blame", func() bool { return b.BlameInlay.Text != "" })
-	if want := "    Carol，刚刚 · " + string([]rune(long)[:60]) + "…"; b.BlameInlay.Text != want {
-		t.Fatalf("长摘要：%q", b.BlameInlay.Text)
+	wait("b.txt 的行内 blame", func() bool { return uitest.BlameInlay(b).Text != "" })
+	if want := "    Carol，刚刚 · " + string([]rune(long)[:60]) + "…"; uitest.BlameInlay(b).Text != want {
+		t.Fatalf("长摘要：%q", uitest.BlameInlay(b).Text)
 	}
-	if a.CurrentDoc() != b || d.BlameInlay.Text != "" {
-		t.Fatalf("分屏后左边那组还放着 %q", d.BlameInlay.Text)
+	if a.CurrentDoc() != b || uitest.BlameInlay(d).Text != "" {
+		t.Fatalf("分屏后左边那组还放着 %q", uitest.BlameInlay(d).Text)
 	}
 
 	// 编辑器右键（右边那组的编辑器中间）照 VS Code 没有 blame（放光标）；两种 blame 走菜单栏的命令
@@ -219,26 +219,26 @@ func TestInlineBlame(t *testing.T) {
 		tt.Frame()
 	}
 	choose("显示 blame 装订线")
-	if !b.ShowBlame || !tt.HasText("blame · 1 次提交") {
+	if !uitest.BlameShown(b) || !tt.HasText("blame · 1 次提交") {
 		t.Fatal("没开 b.txt 的装订线")
 	}
 
 	// 关掉行内的：没开装订线的 a.txt 扔掉 blame，b.txt 的留着；行尾都拿掉
 	a.Exec("view.inlineBlame")
 	tt.Frame()
-	if a.W.Shared.Settings.InlineBlame || d.Blame != nil || b.Blame == nil || b.BlameInlay.Text != "" || !tt.HasText("blame · 1 次提交") {
-		t.Fatalf("关掉：开着 %v，a.txt %v，b.txt %v %q", a.W.Shared.Settings.InlineBlame, d.Blame != nil, b.Blame != nil, b.BlameInlay.Text)
+	if a.W.Shared.Settings.InlineBlame || uitest.Blame(d) != nil || uitest.Blame(b) == nil || uitest.BlameInlay(b).Text != "" || !tt.HasText("blame · 1 次提交") {
+		t.Fatalf("关掉：开着 %v，a.txt %v，b.txt %v %q", a.W.Shared.Settings.InlineBlame, uitest.Blame(d) != nil, uitest.Blame(b) != nil, uitest.BlameInlay(b).Text)
 	}
 	tt.Key(wui.Ctrl|wui.Cmd, wui.KeyB) // 两个都关了：扔掉
 	tt.Frame()
-	if b.ShowBlame || b.Blame != nil {
-		t.Fatalf("关装订线：%v %v", b.ShowBlame, b.Blame != nil)
+	if uitest.BlameShown(b) || uitest.Blame(b) != nil {
+		t.Fatalf("关装订线：%v %v", uitest.BlameShown(b), uitest.Blame(b) != nil)
 	}
 	a.Exec("view.inlineBlame")
 	cursor(b, 0) // 右键把光标放到了点的地方（最后的空行）
-	wait("再开", func() bool { return b.BlameInlay.Text != "" })
+	wait("再开", func() bool { return uitest.BlameInlay(b).Text != "" })
 	choose("显示行内 blame")
-	if a.W.Shared.Settings.InlineBlame || b.Blame != nil || b.BlameInlay.Text != "" {
-		t.Fatalf("关行内 blame：%v %v %q", a.W.Shared.Settings.InlineBlame, b.Blame != nil, b.BlameInlay.Text)
+	if a.W.Shared.Settings.InlineBlame || uitest.Blame(b) != nil || uitest.BlameInlay(b).Text != "" {
+		t.Fatalf("关行内 blame：%v %v %q", a.W.Shared.Settings.InlineBlame, uitest.Blame(b) != nil, uitest.BlameInlay(b).Text)
 	}
 }

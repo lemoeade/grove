@@ -100,11 +100,6 @@ type Completions struct {
 	Sel   int
 }
 
-// ShowCompletions 开补全列表：从 start 到光标的字被选中的那项换掉。
-func (d *Doc) ShowCompletions(start int, items []text.Completion) {
-	d.EdCompl = &Completions{Start: start, Items: items}
-}
-
 // Tip 是编辑器上的悬停提示：对着缓冲区 [Start, End) 那几个字，Code 是声明（等宽字画），Body 是下面画的
 // （界面认得的数据：app.HoverTip、app.SigTip；nil 只有声明）。
 type Tip struct {
@@ -114,9 +109,6 @@ type Tip struct {
 	// Keyboard 是跟着打字出来的（签名帮助）：指针离开编辑器不关，Esc、光标出了调用才关
 	Keyboard bool
 }
-
-// ShowTip 开悬停提示 t（ged 画编辑器时挂在 EdTip 上的那张卡）。
-func (d *Doc) ShowTip(t *Tip) { d.EdTip = t }
 
 // EditorFocused 是编辑器上一帧有键盘焦点。
 func (d *Doc) EditorFocused() bool { return d.UsingEd() && d.edView.Focused() }

@@ -51,7 +51,7 @@ func selectCompl(t *testing.T, d *docs.Doc, label string) {
 	if i < 0 {
 		t.Fatalf("列表里没有 %s：%q", label, edLabels(d))
 	}
-	d.EdCompl.Sel = i
+	uitest.Completions(d).Sel = i
 }
 
 // 补全列表（ged）：选中的服务器项旁边是文档（resolve 回来才有的也补上），文档到了列表不挪；
@@ -100,7 +100,7 @@ func TestLSPGedCompletionDoc(t *testing.T) {
 	tt.Frame()
 	tt.Frame()
 	tt.Frame()
-	if d.EdCompl == nil {
+	if uitest.Completions(d) == nil {
 		t.Fatal("窄了以后列表没了")
 	}
 	ed := viewOf(d).ed.Bounds()
@@ -116,7 +116,7 @@ func TestLSPGedCompletionDoc(t *testing.T) {
 	tt.Frame()
 	tt.Frame()
 	tt.Frame()
-	if d.EdCompl != nil && shown(tt, docLabel) {
+	if uitest.Completions(d) != nil && shown(tt, docLabel) {
 		p, _ := tt.Find(docLabel)
 		if ed := viewOf(d).ed.Bounds(); p.Y < ed.Y || p.Y+p.H > ed.Y+ed.H+1 {
 			t.Errorf("矮的时候文档出了编辑器：%v / %v", p, ed)
@@ -136,10 +136,10 @@ func TestGedCompletionPlainWithoutLSP(t *testing.T) {
 	tt.Type("f")
 	tt.Type("o")
 	tt.Frame()
-	if d.EdCompl == nil || !slices.Contains(edLabels(d), "foobar") {
+	if uitest.Completions(d) == nil || !slices.Contains(edLabels(d), "foobar") {
 		t.Fatalf("按名字的列表：%q", edLabels(d))
 	}
-	d.EdCompl.Sel = slices.Index(edLabels(d), "foobar")
+	uitest.Completions(d).Sel = slices.Index(edLabels(d), "foobar")
 	tt.Frame()
 	tt.Frame()
 	if shown(tt, i18n.Tf("%s 的文档", langserver.Gopls)) || !shown(tt, "ab") {
@@ -162,7 +162,7 @@ func TestLSPGedSignatureCard(t *testing.T) {
 		tt.Type(s)
 		tt.Frame()
 	}
-	d.EdCompl = nil
+	app.PopupsOf(d).CloseCompl()
 	tt.Type(" ")
 	sigLabel := i18n.T("签名帮助")
 	wait("签名卡片", func() bool {
@@ -208,7 +208,7 @@ func TestLSPGedSignatureCard(t *testing.T) {
 		tt.Frame()
 	}
 	ed := viewOf(d).ed.Bounds()
-	if d.EdCompl == nil {
+	if uitest.Completions(d) == nil {
 		t.Fatal("矮了以后补全列表没了")
 	}
 	if card, ok := tt.Find(sigLabel); ok && shown(tt, sigLabel) {

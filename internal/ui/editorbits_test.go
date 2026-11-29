@@ -96,13 +96,13 @@ func TestSnippetUI(t *testing.T) {
 	tt.Type("f")
 	tt.Type("o")
 	tt.Frame()
-	if d.SnipOffer == nil || !tt.HasText("fori") || !tt.HasText("forr") {
+	if uitest.SnippetOffer(d) == nil || !tt.HasText("fori") || !tt.HasText("forr") {
 		t.Fatalf("敲 fo 没出片段补全：%q", tt.Texts())
 	}
 	tt.Key(0, wui.KeyTab)
 	tt.Frame()
 	tt.Frame()
-	if d.Snip == nil || !tt.HasText(i18n.Tf("片段 %d/%d", 1, 2)) || len(d.Selections()) != 3 {
+	if uitest.Snippet(d) == nil || !tt.HasText(i18n.Tf("片段 %d/%d", 1, 2)) || len(d.Selections()) != 3 {
 		t.Fatalf("Tab 接了补全没进跳位：%q，%d 处选中", uitest.Text(d), len(d.Selections()))
 	}
 	tt.Type("k")
@@ -117,8 +117,8 @@ func TestSnippetUI(t *testing.T) {
 	}
 	tt.Key(0, wui.KeyTab)
 	tt.Frame()
-	if d.Snip != nil || tt.HasText(i18n.Tf("片段 %d/%d", 2, 2)) || d.CaretPos() != (text.Pos{Line: 4, Col: 2}) {
-		t.Fatalf("到 $0：会话 %v，光标 %+v", d.Snip != nil, d.CaretPos())
+	if uitest.Snippet(d) != nil || tt.HasText(i18n.Tf("片段 %d/%d", 2, 2)) || d.CaretPos() != (text.Pos{Line: 4, Col: 2}) {
+		t.Fatalf("到 $0：会话 %v，光标 %+v", uitest.Snippet(d) != nil, d.CaretPos())
 	}
 	tt.Key(0, wui.KeyTab) // 会话结束了：Tab 照编辑器的，缩进
 	tt.Frame()
@@ -127,12 +127,12 @@ func TestSnippetUI(t *testing.T) {
 	}
 	a.InsertSnippet(d, snippetOf(t, a, "iferr"))
 	tt.Frame()
-	if d.Snip == nil {
+	if uitest.Snippet(d) == nil {
 		t.Fatal("插入 iferr 没开跳位")
 	}
 	tt.Key(0, wui.KeyEscape)
 	tt.Frame()
-	if d.Snip != nil || tt.HasText(i18n.Tf("片段 %d/%d", 1, 1)) {
+	if uitest.Snippet(d) != nil || tt.HasText(i18n.Tf("片段 %d/%d", 1, 1)) {
 		t.Fatal("Esc 没结束会话")
 	}
 

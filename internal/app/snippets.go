@@ -91,16 +91,16 @@ func snipEditable(d *docs.Doc) bool {
 // SnippetCompletions 是编辑器要补全时（敲字、⌃Space）只给片段（测试用；编辑器接的是 Complete，片段和词一起给）。
 func (a *App) SnippetCompletions(d *docs.Doc, req text.CompletionRequest) {
 	items, offer := a.snippetCompletions(d, req)
-	d.SnipOffer = offer
+	SnippetsOf(d).Offer = offer
 	if len(items) > 0 {
-		d.ShowCompletions(req.Offset-len(req.Prefix), items)
+		showCompletions(d, req.Offset-len(req.Prefix), items)
 	}
 }
 
 // snippetCompletions 是补全里的片段：前缀（不分大小写）以光标前的词开头的；敲字时词至少一个字，⌃Space 时词空着就全给。
 // 跳位会话里不给（Tab 留给跳位）。offer 是给了的那批（存进 SnipOffer，SnipTick 事后认），没有片段为 nil。
 func (a *App) snippetCompletions(d *docs.Doc, req text.CompletionRequest) (items []text.Completion, offer *snippets.Offer) {
-	if d.Snip != nil || !snipEditable(d) || !req.Explicit && req.Prefix == "" {
+	if SnippetsOf(d).Active != nil || !snipEditable(d) || !req.Explicit && req.Prefix == "" {
 		return nil, nil
 	}
 	start := req.Offset - len(req.Prefix)
@@ -124,38 +124,40 @@ func (a *App) snippetCompletions(d *docs.Doc, req text.CompletionRequest) (items
 // SnipTick 每帧（画编辑器前）跟上 d：补全给过片段、缓冲区变了，光标前正好是哪一条展开的文字就认作选了它，开跳位会话；
 // 光标跑到那个词前面或别的行，这批作废。跳位会话跟着缓冲区挪，改在别处（对不上）或光标出了片段就结束。
 func (a *App) SnipTick(d *docs.Doc) {
+	st := SnippetsOf(d)
 	if d.Buf == nil {
-		d.Snip, d.SnipOffer = nil, nil
+		st.Active, st.Offer = nil, nil
 		return
 	}
-	if o := d.SnipOffer; o != nil {
+	if o := st.Offer; o != nil {
 		cur, n := d.Caret(), d.Buf.Len()
 		if d.Buf.Version() != o.Ver {
 			for _, e := range o.Items {
 				if end := o.Start + len(e.Text); cur == end && end <= n && d.Buf.Slice(o.Start, end) == e.Text {
-					d.SnipOffer = nil
+					st.Offer = nil
 					a.startSnippet(d, o.Start, e)
 					return
 				}
 			}
 		}
 		if cur < o.Start || o.Start > n || d.Buf.Pos(cur).Line != d.Buf.Pos(o.Start).Line {
-			d.SnipOffer = nil
+			st.Offer = nil
 		}
 	}
-	if s := d.Snip; s != nil {
+	if s := st.Active; s != nil {
 		cur := d.Selection()
 		if !s.Sync(d.Buf.Version(), d.Buf.Len(), d.Buf.Slice) || cur.Start() < s.Start || cur.End() > s.End {
-			d.Snip = nil
+			st.Active = nil
 		}
 	}
 }
 
 // startSnippet 是在 at 插好了 e.Text 之后：有跳位的开会话、选中 $1 的几处（多光标）；只有 $0 的光标放到 $0（有默认值的选中它）。
 func (a *App) startSnippet(d *docs.Doc, at int, e snippets.Expansion) {
-	d.Snip = snippets.NewSession(at, e, d.Buf.Len(), d.Buf.Version())
-	if d.Snip != nil {
-		selectRanges(d, d.Snip.Ranges())
+	st := SnippetsOf(d)
+	st.Active = snippets.NewSession(at, e, d.Buf.Len(), d.Buf.Version())
+	if st.Active != nil {
+		selectRanges(d, st.Active.Ranges())
 		return
 	}
 	r := e.Stops[len(e.Stops)-1].Ranges[0]
@@ -174,18 +176,19 @@ func selectRanges(d *docs.Doc, rs [][2]int) {
 // SnipJump 是跳位会话里的 Tab（dir 1）/ ⇧Tab（-1）：选中下一个 / 上一个跳位；走到 $0 时光标放过去（有默认值的选中），会话结束。
 // 没有会话返回 false（Tab 照编辑器的）。
 func (a *App) SnipJump(d *docs.Doc, dir int) bool {
-	s := d.Snip
+	st := SnippetsOf(d)
+	s := st.Active
 	if s == nil {
 		return false
 	}
 	a.SnipTick(d) // 这一帧刚打的字先对上
-	if s = d.Snip; s == nil {
+	if s = st.Active; s == nil {
 		return false
 	}
 	last := s.Move(dir)
 	rs := s.Ranges()
 	if last {
-		d.Snip = nil
+		st.Active = nil
 		if len(rs) == 0 {
 			rs = [][2]int{{s.End, s.End}}
 		}
@@ -198,7 +201,7 @@ func (a *App) SnipJump(d *docs.Doc, dir int) bool {
 // EndSnippet 结束 d 的跳位会话（Esc）。
 func (a *App) EndSnippet(d *docs.Doc) {
 	if d != nil {
-		d.Snip = nil
+		SnippetsOf(d).Active = nil
 	}
 }
 
@@ -213,17 +216,21 @@ func (a *App) InsertSnippet(d *docs.Doc, sn snippets.Snippet) {
 	sel := d.Selection()
 	indent, unit := a.snipIndent(d, sel.Start())
 	e := snippets.Expand(sn.Body, indent, unit)
-	d.SnipOffer = nil
+	SnippetsOf(d).Offer = nil
 	d.Buf.Edit(text.Edit{Start: sel.Start(), End: sel.End(), Text: e.Text})
 	a.startSnippet(d, sel.Start(), e)
 }
 
 // SnippetStatus 是状态栏的"片段 2/3"；没有会话为空。
 func SnippetStatus(d *docs.Doc) string {
-	if d == nil || d.Snip == nil {
+	if d == nil {
 		return ""
 	}
-	return i18n.Tf("片段 %d/%d", d.Snip.Current(), d.Snip.Count())
+	s := SnippetsOf(d).Active
+	if s == nil {
+		return ""
+	}
+	return i18n.Tf("片段 %d/%d", s.Current(), s.Count())
 }
 
 // SnippetFileOf 是一条片段从哪来，设置页"来源"那一列：内置，或片段目录里的文件名。
@@ -243,3 +250,17 @@ func (a *App) SnippetDirExists() bool {
 	fi, err := os.Stat(dir)
 	return err == nil && fi.IsDir()
 }
+
+// SnippetState 是一个标签上的代码片段，挂在标签上（docs.Ext；镜像各有各的）：Active 是插进去的片段在跳位之间走
+// （Tab / ⇧Tab，状态栏“片段 2/3”）；Offer 是给编辑器补全的那批里的片段（选没选、选了哪一条事后对着缓冲区认）。
+type SnippetState struct {
+	Active *snippets.Session
+	Offer  *snippets.Offer
+}
+
+func snippetExtKey() docs.ExtKey[SnippetState] {
+	return docs.ExtKey[SnippetState]{Name: "app.snippets"}
+}
+
+// SnippetsOf 是 d 的代码片段状态，没有就建一个。
+func SnippetsOf(d *docs.Doc) *SnippetState { return docs.Ext(d, snippetExtKey()) }

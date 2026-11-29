@@ -56,10 +56,10 @@ func TestFormatUI(t *testing.T) {
 	tt.Key(wui.Shift|wui.Alt, wui.KeyF)
 	tt.Type("Ï") // macOS 上 mygo 随后照样送 ⌥ 打出的字，要吞掉
 	tt.Frame()
-	if !d.Formatting || !tt.HasText("正在格式化…") || uitest.Text(d) != "package a\n" {
-		t.Fatalf("⇧⌥F：在跑 %v，文字 %q", d.Formatting, uitest.Text(d))
+	if !uitest.Formatting(d) || !tt.HasText("正在格式化…") || uitest.Text(d) != "package a\n" {
+		t.Fatalf("⇧⌥F：在跑 %v，文字 %q", uitest.Formatting(d), uitest.Text(d))
 	}
-	wait("格式化完", func() bool { return !d.Formatting })
+	wait("格式化完", func() bool { return !uitest.Formatting(d) })
 	tt.Frame()
 	if uitest.Text(d) != "PACKAGE A\n" || tt.HasText("正在格式化…") {
 		t.Fatalf("⇧⌥F 之后 %q", uitest.Text(d))
@@ -80,5 +80,5 @@ func TestFormatUI(t *testing.T) {
 	if err := chooseMenu(t, tt, "格式化文档"); err != nil {
 		t.Fatalf("右键菜单 %v：%q", err, tt.Menu())
 	}
-	wait("右键格式化完", func() bool { return !d.Formatting && uitest.Text(d) == "package a\n" })
+	wait("右键格式化完", func() bool { return !uitest.Formatting(d) && uitest.Text(d) == "package a\n" })
 }

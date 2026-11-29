@@ -97,7 +97,7 @@ func (a *App) CancelCompletion(d *docs.Doc) {
 
 // lspComplReady 是 d 能问服务器补全时它的登记和能力；不能为 nil。不新建 Manager（没开语言服务器时什么都不做）。
 func (a *App) lspComplReady(d *docs.Doc) (*lspReg, lsp.Features) {
-	if !a.Ws.lsps.subbed || d == nil || d.Buf == nil || d.Snip != nil || !snipEditable(d) {
+	if !a.Ws.lsps.subbed || d == nil || d.Buf == nil || SnippetsOf(d).Active != nil || !snipEditable(d) {
 		return nil, lsp.Features{}
 	}
 	reg := a.lspReady(d)
@@ -186,7 +186,7 @@ func (a *App) lspAskCompletion(d *docs.Doc, reg *lspReg, off int, tr lsp.Complet
 		if !lspComplFresh(d, start, off, n0, pre) {
 			return
 		}
-		if d.UsingEd() && (shown && d.EdCompl == nil || d.EdCompl != nil && d.EdCompl.Start != start) {
+		if d.UsingEd() && (shown && PopupsOf(d).Compl == nil || PopupsOf(d).Compl != nil && PopupsOf(d).Compl.Start != start) {
 			return // 列表关了（Esc、打了别的字）、换了起点
 		}
 		a.lspShowCompletions(d, res, ents, off, n0, pre)
@@ -321,7 +321,7 @@ func (a *App) lspShowCompletions(d *docs.Doc, res lsp.Completion, ents []*lspCom
 		return
 	}
 	a.Ws.words.offer = &wordOffer{d: d, start: c.start, ver: d.Buf.Version(), cur: d.Caret(), items: items}
-	d.ShowCompletions(c.start, items)
+	showCompletions(d, c.start, items)
 }
 
 // LSPCompletions 是最后一次合并进列表的项（测试、界面调试用；没有服务器的结果为 nil）和服务器说的列表不全。
@@ -360,7 +360,7 @@ func (a *App) AcceptCompletion(d *docs.Doc, start int, it text.Completion) bool 
 	edits, shift := lspExtraEdits(e.it.AdditionalEdits, st, c.resCur, cur)
 	edits = append(edits, text.Edit{Start: st, End: min(en, n), Text: txt})
 	a.lspCancelCompl()
-	d.SnipOffer, a.Ws.words.offer = nil, nil
+	SnippetsOf(d).Offer, a.Ws.words.offer = nil, nil
 	d.Buf.Edit(edits...)
 	at := st + shift
 	if e.it.Snippet && len(ex.Stops) > 0 {
@@ -447,7 +447,7 @@ func (a *App) ResolveCompletion(d *docs.Doc, it text.Completion) {
 		if c.items == nil || c.d != d || !sameMap(c.items, items) {
 			return
 		}
-		if cl := d.EdCompl; cl != nil {
+		if cl := PopupsOf(d).Compl; cl != nil {
 			for i := range cl.Items {
 				if complKey(cl.Items[i]) == key {
 					cl.Items[i].Documentation = e.doc
@@ -493,7 +493,7 @@ func (a *App) lspComplTick(d *docs.Doc, changed, typing bool, typed string, prev
 		if !lspComplFresh(d, c.start, c.resCur, c.resN, c.resPre) {
 			return
 		}
-		if d.UsingEd() && (d.EdCompl == nil || d.EdCompl.Start != c.start) {
+		if d.UsingEd() && (PopupsOf(d).Compl == nil || PopupsOf(d).Compl.Start != c.start) {
 			return
 		}
 		if reg, _ := a.lspComplReady(d); reg != nil {
@@ -535,7 +535,7 @@ func (a *App) lspMygoAccepted(d *docs.Doc, typing bool, typed string, prev lspTi
 			}
 		}
 		a.lspCancelCompl()
-		d.SnipOffer, a.Ws.words.offer = nil, nil
+		SnippetsOf(d).Offer, a.Ws.words.offer = nil, nil
 		if len(edits) > 0 {
 			d.Buf.Edit(edits...)
 		}
@@ -619,4 +619,29 @@ func (a *App) lspSweepTicks(live map[*text.Buffer]bool) {
 	if s := &a.Ws.lsps.sig; s.buf != nil && !live[s.buf] {
 		a.lspCloseSig()
 	}
+}
+
+// Popups 是编辑器上开着的补全列表和悬停提示，挂在标签上（docs.Ext）：App 打开，界面画、接、关。
+type Popups struct {
+	Compl *docs.Completions // nil 没开
+	Tip   *docs.Tip         // nil 没有
+}
+
+func popupsExtKey() docs.ExtKey[Popups] { return docs.ExtKey[Popups]{Name: "app.popups"} }
+
+// PopupsOf 是 d 的编辑器弹层，没有就建一个。
+func PopupsOf(d *docs.Doc) *Popups { return docs.Ext(d, popupsExtKey()) }
+
+// CloseCompl 关掉补全列表。
+func (p *Popups) CloseCompl() { p.Compl = nil }
+
+// CloseTip 关掉悬停提示。
+func (p *Popups) CloseTip() { p.Tip = nil }
+
+// ShowTip 开悬停提示 t（界面画编辑器时挂在编辑器上的那张卡）。
+func (p *Popups) ShowTip(t *docs.Tip) { p.Tip = t }
+
+// showCompletions 开补全列表：从 start 到光标的字被选中的那项换掉。
+func showCompletions(d *docs.Doc, start int, items []text.Completion) {
+	PopupsOf(d).Compl = &docs.Completions{Start: start, Items: items}
 }

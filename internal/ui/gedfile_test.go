@@ -185,7 +185,7 @@ func TestGedFileCompletion(t *testing.T) {
 	tt.Frame()
 	tt.Type("o") // 筛到只剩 foobar（片段 for 的前缀对不上 foo）
 	tt.Frame()
-	if d.EdCompl == nil {
+	if uitest.Completions(d) == nil {
 		t.Fatal("打了 foo 没开补全列表")
 	}
 	if !tt.HasText("foobar") {
@@ -196,7 +196,7 @@ func TestGedFileCompletion(t *testing.T) {
 	if line(12) != "foobar" {
 		t.Fatalf("回车接补全：%q", line(12))
 	}
-	if d.EdCompl != nil {
+	if uitest.Completions(d) != nil {
 		t.Error("接了以后列表还开着")
 	}
 	tt.Type(" ")
@@ -204,12 +204,12 @@ func TestGedFileCompletion(t *testing.T) {
 	tt.Frame()
 	tt.Type("o")
 	tt.Frame()
-	if d.EdCompl == nil {
+	if uitest.Completions(d) == nil {
 		t.Fatal("又打了 fo 没开列表")
 	}
 	tt.Key(0, wui.KeyEscape)
 	tt.Frame()
-	if d.EdCompl != nil {
+	if uitest.Completions(d) != nil {
 		t.Error("Esc 没关补全列表")
 	}
 	if line(12) != "foobar fo" {
@@ -254,15 +254,15 @@ func TestGedFileHover(t *testing.T) {
 	tt.Frame()
 	d.Run(text.ShowHover)
 	tt.Frame()
-	if d.EdTip == nil {
+	if uitest.Tip(d) == nil {
 		t.Fatal("显示悬停没开提示")
 	}
-	if !strings.Contains(d.EdTip.Code, "foobar") {
-		t.Errorf("提示的声明是 %q", d.EdTip.Code)
+	if !strings.Contains(uitest.Tip(d).Code, "foobar") {
+		t.Errorf("提示的声明是 %q", uitest.Tip(d).Code)
 	}
 	tt.Key(0, wui.KeyEscape)
 	tt.Frame()
-	if d.EdTip != nil {
+	if uitest.Tip(d) != nil {
 		t.Error("Esc 没关提示")
 	}
 }
@@ -305,8 +305,8 @@ func TestGedFileMarks(t *testing.T) {
 	}
 	edHover(a, d, at+2)
 	tt.Frame()
-	if d.EdTip == nil || !tt.HasText("别这样写") {
-		t.Fatalf("停在诊断上的提示：%v %q", d.EdTip, tt.Texts())
+	if uitest.Tip(d) == nil || !tt.HasText("别这样写") {
+		t.Fatalf("停在诊断上的提示：%v %q", uitest.Tip(d), tt.Texts())
 	}
 }
 
@@ -316,8 +316,8 @@ func TestGedFileBlame(t *testing.T) {
 	a, tt, d, _, wait := openGedFile(t)
 	a.W.Shared.Settings.InlineBlame = true
 	d.GoTo(text.Pos{Line: 2, Col: 0})
-	wait("行内 blame", func() bool { tt.Frame(); return d.BlameInlay.Text != "" })
-	if p := d.Buf.Pos(d.BlameInlay.Offset); p.Line != 2 {
+	wait("行内 blame", func() bool { tt.Frame(); return uitest.BlameInlay(d).Text != "" })
+	if p := d.Buf.Pos(uitest.BlameInlay(d).Offset); p.Line != 2 {
 		t.Errorf("行内 blame 在第 %d 行", p.Line)
 	}
 	tt.Frame()

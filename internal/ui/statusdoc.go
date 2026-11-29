@@ -75,13 +75,13 @@ func docStatus(a *app.App, c *wui.Context, d *docs.Doc) {
 	if d.Size > 0 || d.Buf != nil {
 		item(docs.HumanSize(d.Size))
 	}
-	if d.ShowBlame && d.Blame != nil {
-		x := item(i18n.Tn("blame · %d 次提交", app.BlameCommits(d.Blame))).Tooltip(app.Tip(i18n.T("关掉 blame 装订线"), "view.blame"))
+	if app.BlameOf(d).Show && app.BlameOf(d).Blame != nil {
+		x := item(i18n.Tn("blame · %d 次提交", app.BlameCommits(app.BlameOf(d).Blame))).Tooltip(app.Tip(i18n.T("关掉 blame 装订线"), "view.blame"))
 		if x.Clicked() {
 			a.ToggleBlame()
 		}
 	}
-	if d.Formatting {
+	if app.FormatOf(d).Running {
 		item(i18n.T("正在格式化…"))
 	}
 	if st := app.SnippetStatus(d); st != "" {

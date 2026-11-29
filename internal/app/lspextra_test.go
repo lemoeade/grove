@@ -377,7 +377,7 @@ func TestLSPExtraFormat(t *testing.T) {
 		a.Ws.Toast = ""
 		a.SyncLSP(d)
 		a.Format(d)
-		wait("格式化完", func() bool { return !d.Formatting })
+		wait("格式化完", func() bool { return !FormatOf(d).Running })
 	}
 	allReady(t, a, wait, sp, d, langserver.TyServer)
 	run()

@@ -136,7 +136,7 @@ func (a *App) formatDoc(d *docs.Doc, then func(res formatOutcome, msg string)) {
 		then(formatNone, why)
 		return
 	}
-	d.Formatting = true
+	FormatOf(d).Running = true
 	buf, ver, text := d.Buf, d.Buf.Version(), d.Buf.String()
 	dir := d.Root
 	if dir == "" {
@@ -155,7 +155,7 @@ func (a *App) formatDoc(d *docs.Doc, then func(res formatOutcome, msg string)) {
 		return formatRun{out, msg, detail}, nil
 	}, func(res formatRun, _ error) {
 		out, msg, detail := res.out, res.msg, res.detail
-		d.Formatting = false
+		FormatOf(d).Running = false
 		switch {
 		case a.GroupOf(d) == nil:
 			then(formatGone, "")
@@ -276,12 +276,12 @@ func runFormatter(ctx context.Context, shell, dir, cmd, text string, timeout tim
 
 // Format 是"格式化文档"（⇧⌥F、编辑器右键、命令面板）：结果在提示里说，套上了不另说。
 func (a *App) Format(d *docs.Doc) {
-	if !CanFormat(d) || d.Formatting {
+	if !CanFormat(d) || FormatOf(d).Running {
 		return
 	}
 	a.formatDoc(d, func(res formatOutcome, msg string) {
 		if res == formatSame || res == formatApplied {
-			d.FormatWarned = false
+			FormatOf(d).Warned = false
 		}
 		if msg != "" {
 			a.Ws.Toast = msg
@@ -313,8 +313,9 @@ func (a *App) saveFormatted(d *docs.Doc, done func(error)) {
 				done(nil)
 			}
 		case formatFailed:
-			warn := !d.FormatWarned
-			d.FormatWarned = true
+			st := FormatOf(d)
+			warn := !st.Warned
+			st.Warned = true
 			if !warn {
 				msg = ""
 			}
@@ -322,7 +323,7 @@ func (a *App) saveFormatted(d *docs.Doc, done func(error)) {
 		case formatStale:
 			finish(msg)
 		case formatSame, formatApplied:
-			d.FormatWarned = false
+			FormatOf(d).Warned = false
 			finish("")
 		default:
 			finish("")
@@ -342,7 +343,7 @@ func (a *App) SaveEach() {
 		for len(todo) > 0 {
 			d := todo[0]
 			todo = todo[1:]
-			if d.Modified() && d.Editable() && !d.Formatting {
+			if d.Modified() && d.Editable() && !FormatOf(d).Running {
 				a.saveFormatted(d, next)
 				return
 			}
@@ -350,3 +351,14 @@ func (a *App) SaveEach() {
 	}
 	next(nil)
 }
+
+// FormatState 是一个标签的外部格式化状态，挂在标签上（docs.Ext）。
+type FormatState struct {
+	Running bool // 正在后台跑：状态栏"正在格式化…"，再按一次不另起
+	Warned  bool // 保存时格式化失败已经提示过了：这个标签格式化成功之前不再提示
+}
+
+func formatExtKey() docs.ExtKey[FormatState] { return docs.ExtKey[FormatState]{Name: "app.format"} }
+
+// FormatOf 是 d 的格式化状态，没有就建一个。
+func FormatOf(d *docs.Doc) *FormatState { return docs.Ext(d, formatExtKey()) }

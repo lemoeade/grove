@@ -41,7 +41,7 @@ func TestSnippetCompletion(t *testing.T) {
 	off := d.Buf.Offset(text.Pos{Line: 3, Col: 3})
 	d.Select(off, off)
 	a.SnippetCompletions(d, text.CompletionRequest{Offset: off, Prefix: "fo", Version: d.Buf.Version()})
-	o := d.SnipOffer
+	o := SnippetsOf(d).Offer
 	if o == nil || o.Start != off-2 || len(o.Items) != 2 {
 		t.Fatalf("给的补全：%+v", o)
 	}
@@ -55,14 +55,14 @@ func TestSnippetCompletion(t *testing.T) {
 	end := o.Start + len(fori.Text)
 	d.Select(end, end)
 	a.SnipTick(d)
-	if d.Snip == nil || d.SnipOffer != nil {
+	if SnippetsOf(d).Active == nil || SnippetsOf(d).Offer != nil {
 		t.Fatal("接了补全没开跳位")
 	}
 	if got := selTexts(d); !slices.Equal(got, []string{"i", "i", "i"}) || SnippetStatus(d) != i18n.Tf("片段 %d/%d", 1, 2) {
 		t.Fatalf("$1：%q，%s", got, SnippetStatus(d))
 	}
 	a.SnippetCompletions(d, text.CompletionRequest{Offset: d.Caret(), Prefix: "f", Version: d.Buf.Version()})
-	if d.SnipOffer != nil {
+	if SnippetsOf(d).Offer != nil {
 		t.Error("跳位会话里不该给补全")
 	}
 
@@ -74,7 +74,7 @@ func TestSnippetCompletion(t *testing.T) {
 	slices.SortFunc(edits, func(x, y text.Edit) int { return x.Start - y.Start })
 	d.Buf.Edit(edits...)
 	a.SnipTick(d)
-	if d.Snip == nil {
+	if SnippetsOf(d).Active == nil {
 		t.Fatal("在 $1 里打字不该结束")
 	}
 	if !a.SnipJump(d, 1) || !slices.Equal(selTexts(d), []string{"n"}) || SnippetStatus(d) != i18n.Tf("片段 %d/%d", 2, 2) {
@@ -84,7 +84,7 @@ func TestSnippetCompletion(t *testing.T) {
 		t.Fatalf("⇧Tab 回 $1：%q", selTexts(d))
 	}
 	a.SnipJump(d, 1)
-	if !a.SnipJump(d, 1) || d.Snip != nil {
+	if !a.SnipJump(d, 1) || SnippetsOf(d).Active != nil {
 		t.Fatal("到 $0 会话该结束")
 	}
 	if p := d.CaretPos(); p != (text.Pos{Line: 4, Col: 2}) || !strings.Contains(d.Buf.String(), "\tfor idx := 0; idx < n; idx++ {\n\t\t\n\t}\n}") {
@@ -97,26 +97,26 @@ func TestSnippetCompletion(t *testing.T) {
 	// 结束会话的几种：改在片段外、光标跑出片段
 	fn := func() { // 在第一行末尾插 func，会话停在 $1
 		a.InsertSnippet(d, snipNamed(t, a, "go", "func"))
-		if d.Snip == nil {
+		if SnippetsOf(d).Active == nil {
 			t.Fatal("插入片段没开跳位")
 		}
 	}
 	d.Select(0, 0)
 	fn()
 	d.Buf.Edit(text.Edit{Start: d.Buf.Len(), End: d.Buf.Len(), Text: "// x\n"})
-	if a.SnipTick(d); d.Snip != nil {
+	if a.SnipTick(d); SnippetsOf(d).Active != nil {
 		t.Error("片段外改了会话还在")
 	}
 	d.Select(0, 0)
 	fn()
 	d.Select(d.Buf.Len(), d.Buf.Len())
-	if a.SnipTick(d); d.Snip != nil {
+	if a.SnipTick(d); SnippetsOf(d).Active != nil {
 		t.Error("光标跑出片段会话还在")
 	}
 	d.Select(0, 0)
 	fn()
 	a.EndSnippet(d)
-	if d.Snip != nil || SnippetStatus(d) != "" {
+	if SnippetsOf(d).Active != nil || SnippetStatus(d) != "" {
 		t.Error("Esc 没结束")
 	}
 
@@ -125,25 +125,25 @@ func TestSnippetCompletion(t *testing.T) {
 	d.Buf.Edit(text.Edit{Start: at, End: at, Text: "ma"})
 	d.Select(at+2, at+2)
 	a.SnippetCompletions(d, text.CompletionRequest{Offset: at + 2, Prefix: "ma", Version: d.Buf.Version()})
-	if d.SnipOffer == nil || len(d.SnipOffer.Items) != 1 {
-		t.Fatalf("ma：%+v", d.SnipOffer)
+	if SnippetsOf(d).Offer == nil || len(SnippetsOf(d).Offer.Items) != 1 {
+		t.Fatalf("ma：%+v", SnippetsOf(d).Offer)
 	}
 	d.Buf.Edit(text.Edit{Start: at + 2, End: at + 2, Text: "i"}) // 接着敲：还在那个词里，留着
 	d.Select(at+3, at+3)
-	if a.SnipTick(d); d.SnipOffer == nil || d.Snip != nil {
+	if a.SnipTick(d); SnippetsOf(d).Offer == nil || SnippetsOf(d).Active != nil {
 		t.Fatal("接着敲词不该作废")
 	}
 	d.Select(0, 0)
-	if a.SnipTick(d); d.SnipOffer != nil {
+	if a.SnipTick(d); SnippetsOf(d).Offer != nil {
 		t.Error("光标去了别的行还留着")
 	}
 	a.SnippetCompletions(d, text.CompletionRequest{Offset: 0, Version: d.Buf.Version()})
-	if d.SnipOffer != nil {
+	if SnippetsOf(d).Offer != nil {
 		t.Error("敲字时词是空的不该给")
 	}
 	a.SnippetCompletions(d, text.CompletionRequest{Offset: 0, Version: d.Buf.Version(), Explicit: true})
-	if d.SnipOffer == nil || len(d.SnipOffer.Items) != len(a.Snippets().For("go")) {
-		t.Errorf("⌃Space 该给全部：%+v", d.SnipOffer)
+	if SnippetsOf(d).Offer == nil || len(SnippetsOf(d).Offer.Items) != len(a.Snippets().For("go")) {
+		t.Errorf("⌃Space 该给全部：%+v", SnippetsOf(d).Offer)
 	}
 }
 
@@ -204,8 +204,8 @@ func TestSnippetPalette(t *testing.T) {
 	}
 	a.DropFocus(FocusEditor)
 	a.AcceptPalette(0)
-	if a.Ws.Palette.Open || !a.WantsFocus(FocusEditor) || d.Buf.String() != "package main\n\nfmt.Println(\"hi\")" || d.Snip == nil || !slices.Equal(selTexts(d), []string{"hi"}) {
-		t.Fatalf("插入：%q，会话 %v，选中 %q", d.Buf.String(), d.Snip != nil, selTexts(d))
+	if a.Ws.Palette.Open || !a.WantsFocus(FocusEditor) || d.Buf.String() != "package main\n\nfmt.Println(\"hi\")" || SnippetsOf(d).Active == nil || !slices.Equal(selTexts(d), []string{"hi"}) {
+		t.Fatalf("插入：%q，会话 %v，选中 %q", d.Buf.String(), SnippetsOf(d).Active != nil, selTexts(d))
 	}
 	a.ReloadSnippets()
 	if a.Ws.snips == nil || len(a.Ws.snips.Errs) != 1 {

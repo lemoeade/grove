@@ -52,7 +52,7 @@ type wordOffer struct {
 // Complete 是编辑器要补全时（敲字、⌃Space，State.OnCompletion）：片段在前、词在后，一起给。
 func (a *App) Complete(d *docs.Doc, req text.CompletionRequest) {
 	snips, offer := a.snippetCompletions(d, req)
-	d.SnipOffer = offer
+	SnippetsOf(d).Offer = offer
 	words := a.wordItems(d, req)
 	items := append(snips, words...)
 	a.Ws.words.offer = nil
@@ -64,7 +64,7 @@ func (a *App) Complete(d *docs.Doc, req text.CompletionRequest) {
 	if len(words) > 0 {
 		a.Ws.words.offer = &wordOffer{d: d, start: start, ver: d.Buf.Version(), cur: req.Offset, items: items}
 	}
-	d.ShowCompletions(start, items)
+	showCompletions(d, start, items)
 }
 
 // autoWords 是 d 敲字时就给词：设置开着、能改的代码文件（Markdown、纯文本这些只在 ⌃Space 时给）。
@@ -77,7 +77,7 @@ func (a *App) autoWords(d *docs.Doc) bool {
 
 // wordItems 是补全里的词：匹配 req.Prefix（字按顺序出现、不分大小写）的，以它开头的在前；不给正好等于它的。
 func (a *App) wordItems(d *docs.Doc, req text.CompletionRequest) []text.Completion {
-	if !snipEditable(d) || d.Snip != nil || !req.Explicit && (req.Prefix == "" || !a.autoWords(d)) {
+	if !snipEditable(d) || SnippetsOf(d).Active != nil || !req.Explicit && (req.Prefix == "" || !a.autoWords(d)) {
 		return nil
 	}
 	start := req.Offset - len(req.Prefix)
@@ -192,7 +192,7 @@ func (a *App) CompleteTick(d *docs.Doc) {
 		return
 	}
 	o.items = slices.Delete(slices.Clone(o.items), i, i+1)
-	d.ShowCompletions(o.start, o.items)
+	showCompletions(d, o.start, o.items)
 }
 
 // nearWords 是 b 里 off 前后 wordWindow 以内的词，离 off 近的在前；从 skip 开始的那个词（正在打的）不算。

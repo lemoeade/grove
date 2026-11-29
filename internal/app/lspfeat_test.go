@@ -167,11 +167,11 @@ func TestLSPCompletionAccept(t *testing.T) {
 		cursorAt(t, d, "\tPri\n", 4)
 		a.LSPTick(d)
 		a.Complete(d, complReq(d, "Pri"))
-		wait("服务器的补全", func() bool { got, _ := a.LSPCompletions(d); return got != nil && d.EdCompl != nil })
+		wait("服务器的补全", func() bool { got, _ := a.LSPCompletions(d); return got != nil && PopupsOf(d).Compl != nil })
 		typeIn(a, d, "n") // 结果回来以后又打了一个字
-		it := itemNamed(t, d.EdCompl.Items, "Println")
+		it := itemNamed(t, PopupsOf(d).Compl.Items, "Println")
 		before := d.Buf.String()
-		if !a.AcceptCompletion(d, d.EdCompl.Start, it) {
+		if !a.AcceptCompletion(d, PopupsOf(d).Compl.Start, it) {
 			t.Fatal("服务器的项应由 AcceptCompletion 接")
 		}
 		want := "package main\nimport \"fmt\"\n\nfunc main() {\n\tPrintln\n\tErr\n}\n"
@@ -193,16 +193,16 @@ func TestLSPCompletionAccept(t *testing.T) {
 		}
 
 		// 片段语法：展开、开跳位会话、选中第一个位置
-		d.EdCompl = nil // 接了以后界面关列表
+		PopupsOf(d).Compl = nil // 接了以后界面关列表
 		cursorAt(t, d, "\tErr\n", 4)
 		a.LSPTick(d)
 		a.Complete(d, complReq(d, "Err"))
-		wait("Errorf", func() bool { got, _ := a.LSPCompletions(d); return got != nil && d.EdCompl != nil })
-		if !a.AcceptCompletion(d, d.EdCompl.Start, itemNamed(t, d.EdCompl.Items, "Errorf")) {
+		wait("Errorf", func() bool { got, _ := a.LSPCompletions(d); return got != nil && PopupsOf(d).Compl != nil })
+		if !a.AcceptCompletion(d, PopupsOf(d).Compl.Start, itemNamed(t, PopupsOf(d).Compl.Items, "Errorf")) {
 			t.Fatal("片段项没接")
 		}
-		if !strings.Contains(d.Buf.String(), "\tErrorf(format, args)\n") || d.Snip == nil {
-			t.Fatalf("片段：%q snip=%v", d.Buf.String(), d.Snip != nil)
+		if !strings.Contains(d.Buf.String(), "\tErrorf(format, args)\n") || SnippetsOf(d).Active == nil {
+			t.Fatalf("片段：%q snip=%v", d.Buf.String(), SnippetsOf(d).Active != nil)
 		}
 		sel := d.Selections()[0]
 		if d.Buf.Slice(sel.Start(), sel.End()) != "format" {
@@ -333,24 +333,24 @@ func TestLSPCompletionStale(t *testing.T) {
 	// ged：Esc 关了列表（CancelCompletion），或者列表没了
 	useGed(d)
 	n = ask()
-	if d.EdCompl == nil {
+	if PopupsOf(d).Compl == nil {
 		t.Fatal("片段和词应先开列表")
 	}
 	wait("Esc 前服务器收到", func() bool { return srv.Count(lsp.MethodCompletion) > n })
 	a.CancelCompletion(d)
-	d.EdCompl = nil
+	PopupsOf(d).Compl = nil
 	dropped("Esc", n)
 	wait("请求取消了", func() bool { return len(srv.Cancelled()) > 0 })
 	n = ask()
-	d.EdCompl = nil // 打了别的字、点了别处，列表关了
+	PopupsOf(d).Compl = nil // 打了别的字、点了别处，列表关了
 	dropped("列表关了", n)
 
 	// 之间只打了字：照样进（列表换成合并的）
 	n = ask()
 	typeIn(a, d, "r")
-	wait("打了字的照样进", func() bool { got, _ := a.LSPCompletions(d); return got != nil && d.EdCompl != nil })
-	if d.EdCompl.Start != home-2 || !slices.Contains(labels(d.EdCompl.Items), "format") {
-		t.Errorf("合并进 ged 的列表：%+v", d.EdCompl)
+	wait("打了字的照样进", func() bool { got, _ := a.LSPCompletions(d); return got != nil && PopupsOf(d).Compl != nil })
+	if PopupsOf(d).Compl.Start != home-2 || !slices.Contains(labels(PopupsOf(d).Compl.Items), "format") {
+		t.Errorf("合并进 ged 的列表：%+v", PopupsOf(d).Compl)
 	}
 	_ = n
 }
@@ -412,8 +412,8 @@ func TestLSPCompletionResolve(t *testing.T) {
 	cursorAt(t, d, "\tfo\n", 3)
 	a.LSPTick(d)
 	a.Complete(d, complReq(d, "fo"))
-	wait("服务器的补全", func() bool { got, _ := a.LSPCompletions(d); return got != nil && d.EdCompl != nil })
-	it := itemNamed(t, d.EdCompl.Items, "format")
+	wait("服务器的补全", func() bool { got, _ := a.LSPCompletions(d); return got != nil && PopupsOf(d).Compl != nil })
+	it := itemNamed(t, PopupsOf(d).Compl.Items, "format")
 	if in, _ := a.CompletionInfo(d, it); in.Doc != "" {
 		t.Fatalf("还没 resolve 就有文档：%+v", in)
 	}
@@ -421,8 +421,8 @@ func TestLSPCompletionResolve(t *testing.T) {
 	if in, _ := a.CompletionInfo(d, it); !in.Resolving {
 		t.Error("应在 resolve")
 	}
-	wait("文档回来", func() bool { return itemNamed(t, d.EdCompl.Items, "format").Documentation != "" })
-	if doc := itemNamed(t, d.EdCompl.Items, "format").Documentation; doc != "doc for format" {
+	wait("文档回来", func() bool { return itemNamed(t, PopupsOf(d).Compl.Items, "format").Documentation != "" })
+	if doc := itemNamed(t, PopupsOf(d).Compl.Items, "format").Documentation; doc != "doc for format" {
 		t.Errorf("文档：%q", doc)
 	}
 	if in, _ := a.CompletionInfo(d, it); in.Doc != "doc for format" || in.Resolving {
@@ -561,18 +561,18 @@ func TestLSPSignatureLifecycle(t *testing.T) {
 	// ged：提示是 Keyboard 的；被悬停换掉就是关了
 	useGed(d)
 	a.SignatureHelp(d)
-	wait("ged 上开", func() bool { return d.EdTip != nil })
-	if !d.EdTip.Keyboard || d.EdTip.Code != "func add(a int, b int)" || d.EdTip.Start != first-1 {
-		t.Fatalf("ged 的提示：%+v", d.EdTip)
+	wait("ged 上开", func() bool { return PopupsOf(d).Tip != nil })
+	if !PopupsOf(d).Tip.Keyboard || PopupsOf(d).Tip.Code != "func add(a int, b int)" || PopupsOf(d).Tip.Start != first-1 {
+		t.Fatalf("ged 的提示：%+v", PopupsOf(d).Tip)
 	}
-	if !a.CloseSignature(d) || d.EdTip != nil {
+	if !a.CloseSignature(d) || PopupsOf(d).Tip != nil {
 		t.Error("Esc 应去掉 ged 的提示")
 	}
 	a.SignatureHelp(d)
-	wait("ged 上又开", func() bool { return d.EdTip != nil })
-	d.EdTip = &docs.Tip{Code: "悬停"}
+	wait("ged 上又开", func() bool { return PopupsOf(d).Tip != nil })
+	PopupsOf(d).Tip = &docs.Tip{Code: "悬停"}
 	a.LSPTick(d)
-	if a.Ws.lsps.sig.active || d.EdTip.Code != "悬停" {
+	if a.Ws.lsps.sig.active || PopupsOf(d).Tip.Code != "悬停" {
 		t.Error("被悬停换掉应关、不动悬停")
 	}
 }

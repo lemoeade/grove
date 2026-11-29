@@ -1044,7 +1044,7 @@ func formatItem(a *app.App, m menu, d *docs.Doc) {
 	if d.Kind != docs.File || !d.Editable() {
 		return
 	}
-	it := m.Item(i18n.T("格式化文档")).Disabled(!app.CanFormat(d) || d.Formatting)
+	it := m.Item(i18n.T("格式化文档")).Disabled(!app.CanFormat(d) || app.FormatOf(d).Running)
 	if a.CurrentDoc() == d {
 		shortcut(it, "editor.format")
 	}

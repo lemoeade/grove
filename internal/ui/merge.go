@@ -121,7 +121,7 @@ func docKeys(a *app.App, d *docs.Doc, blocks []docs.ConflictBlock) func(wui.Inpu
 		case wui.InputKeyDown, wui.InputPointerDown:
 			viewOf(d).eatText = false
 		}
-		if ev.Kind == wui.InputKeyDown && d.Snip != nil && ev.Key == wui.KeyTab {
+		if ev.Kind == wui.InputKeyDown && app.SnippetsOf(d).Active != nil && ev.Key == wui.KeyTab {
 			switch ev.Mods {
 			case 0:
 				return a.SnipJump(d, 1)
