@@ -14,6 +14,7 @@ import (
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/ged"
 	"github.com/lemoeade/grove/internal/i18n"
+	"github.com/lemoeade/grove/internal/text"
 )
 
 // 文件标签的编辑器用 Grove 自己画的单栏编辑器（ged.NewEditor）：排字、画、光标、编辑、查找、折叠、换行、粘性滚动
@@ -42,13 +43,13 @@ type gedFileKey struct{ d *docs.Doc }
 type gedFileRow struct{ d *docs.Doc }
 
 // edRange / edSel 在 St 的选择（字节偏移）和 ged 的选择（行、行里的字节）之间换。
-func edRange(b *editor.Buffer, s editor.Selection) ged.Range {
+func edRange(b *text.Buffer, s text.Selection) ged.Range {
 	a, h := b.Pos(s.Anchor), b.Pos(s.Head)
 	return ged.Range{AL: a.Line, AO: a.Col, BL: h.Line, BO: h.Col}
 }
 
-func edSel(b *editor.Buffer, r ged.Range) editor.Selection {
-	return editor.Selection{Anchor: b.Offset(editor.Pos{Line: r.AL, Col: r.AO}), Head: b.Offset(editor.Pos{Line: r.BL, Col: r.BO})}
+func edSel(b *text.Buffer, r ged.Range) text.Selection {
+	return text.Selection{Anchor: b.Offset(text.Pos{Line: r.AL, Col: r.AO}), Head: b.Offset(text.Pos{Line: r.BL, Col: r.BO})}
 }
 
 // edPull 把 St 的选择给 ged（App 那边挪过光标时），返回别的光标（多光标时 ged 当 Extra 画）。
@@ -98,7 +99,7 @@ func gedFile(a *app.App, c *wui.Context, d *docs.Doc, keys func(wui.InputEvent) 
 	s.Buf = d.Buf
 	s.Extra = extra
 	s.Paste = func() string { return a.Proc.ReadClipboard() }
-	s.Copy = func(text string) { a.Proc.CopyText(text) }
+	s.Copy = func(txt string) { a.Proc.CopyText(txt) }
 	s.Bindings = app.EditorBindings()
 	s.Indent = a.DocIndent(d)
 	s.Whitespace = a.St.Settings.Whitespace
@@ -127,17 +128,17 @@ func gedFile(a *app.App, c *wui.Context, d *docs.Doc, keys func(wui.InputEvent) 
 	list := edCompletions(d)
 	typed := false // 这次事件打的是标识符里的字：ged 插好以后要补全
 	trig := false  // 这次事件打的是语言服务器的补全触发字符（gopls 的 "."）：插好以后要补全
-	accept := func(it editor.Completion) {
+	accept := func(it text.Completion) {
 		if a.AcceptCompletion(d, d.EdCompl.Start, it) { // 语言服务器给的：按它的改动接（加 import 一起，一步撤销）
 			d.EdCompl = nil
 			return
 		}
-		text := it.Insert
-		if text == "" {
-			text = it.Label
+		txt := it.Insert
+		if txt == "" {
+			txt = it.Label
 		}
 		d.St.Select(d.EdCompl.Start, d.St.Cursor())
-		d.St.Insert(text)
+		d.St.Insert(txt)
 		d.EdCompl = nil
 	}
 	s.Keys = func(ev wui.InputEvent) bool {
@@ -182,8 +183,8 @@ func gedFile(a *app.App, c *wui.Context, d *docs.Doc, keys func(wui.InputEvent) 
 		}
 		if ev.Kind == wui.InputPointerDown && ev.Button == 0 && ev.Mods&wui.Alt != 0 && ev.Mods&(wui.Super|wui.Ctrl|wui.Shift) == 0 {
 			if line, off, ok := g.PointAt(ev.X, ev.Y); ok { // ⌥点击：多加一个光标
-				o := d.Buf.Offset(editor.Pos{Line: line, Col: off})
-				d.St.SetSelections(append(d.St.Selections(), editor.Selection{Anchor: o, Head: o})...)
+				o := d.Buf.Offset(text.Pos{Line: line, Col: off})
+				d.St.SetSelections(append(d.St.Selections(), text.Selection{Anchor: o, Head: o})...)
 				g.Focus()
 				return true
 			}
@@ -213,14 +214,14 @@ func gedFile(a *app.App, c *wui.Context, d *docs.Doc, keys func(wui.InputEvent) 
 			edComplete(a, d, false)
 		}
 	}
-	s.Fallback = func(cmd editor.Command) bool { return edFallback(a, d, cmd) }
+	s.Fallback = func(cmd text.Command) bool { return edFallback(a, d, cmd) }
 	s.Hover = func(line, off int) {
 		if line < 0 {
 			d.EdOut = true
 			return
 		}
 		d.EdOut = false
-		edHover(a, d, d.Buf.Offset(editor.Pos{Line: line, Col: off}))
+		edHover(a, d, d.Buf.Offset(text.Pos{Line: line, Col: off}))
 	}
 	a.SyncPeek(d)
 	s.Changes = edChanges(d)
@@ -233,7 +234,7 @@ func gedFile(a *app.App, c *wui.Context, d *docs.Doc, keys func(wui.InputEvent) 
 		s.NoteColor = t.TextMuted
 	}
 	if app.CanGoToDefinition(d) {
-		s.Definition = func(line, off int) { a.GoToDefinition(d, d.Buf.Offset(editor.Pos{Line: line, Col: off})) }
+		s.Definition = func(line, off int) { a.GoToDefinition(d, d.Buf.Offset(text.Pos{Line: line, Col: off})) }
 	}
 	owner := menuOwner{"gedfile", d.Where()}
 	s.Menu = menuPointer(a, c, g.Bounds(), owner, func(m menu) { gedFileMenu(a, m, d) })
@@ -292,8 +293,8 @@ func edMulti(a *app.App, d *docs.Doc, ev wui.InputEvent, keys func(wui.InputEven
 	case wui.InputCommand:
 		switch ev.Text {
 		case "copy", "cut", "paste", "undo", "redo", "selectAll":
-			return edRunMulti(a, d, map[string]editor.Command{"copy": editor.Copy, "cut": editor.Cut, "paste": editor.Paste,
-				"undo": editor.Undo, "redo": editor.Redo, "selectAll": editor.SelectAll}[ev.Text])
+			return edRunMulti(a, d, map[string]text.Command{"copy": text.Copy, "cut": text.Cut, "paste": text.Paste,
+				"undo": text.Undo, "redo": text.Redo, "selectAll": text.SelectAll}[ev.Text])
 		}
 	case wui.InputKeyDown:
 		if keys(ev) {
@@ -307,7 +308,7 @@ func edMulti(a *app.App, d *docs.Doc, ev wui.InputEvent, keys func(wui.InputEven
 		if eaten {
 			return true
 		}
-		if cmd == editor.NoCommand {
+		if cmd == text.NoCommand {
 			return false
 		}
 		return edRunMulti(a, d, cmd)
@@ -317,21 +318,21 @@ func edMulti(a *app.App, d *docs.Doc, ev wui.InputEvent, keys func(wui.InputEven
 
 // edRunMulti 在 St 上执行一个命令（多光标时）：剪贴板走 Grove 的（St 没有画就碰不到窗口的剪贴板），
 // 要界面的（查找、跳行、补全……）走 edFallback。
-func edRunMulti(a *app.App, d *docs.Doc, cmd editor.Command) bool {
+func edRunMulti(a *app.App, d *docs.Doc, cmd text.Command) bool {
 	switch cmd {
-	case editor.Copy, editor.Cut:
-		if text := d.St.SelectedText(); text != "" {
-			a.Proc.CopyText(text)
-			if cmd == editor.Cut {
+	case text.Copy, text.Cut:
+		if txt := d.St.SelectedText(); txt != "" {
+			a.Proc.CopyText(txt)
+			if cmd == text.Cut {
 				d.St.Insert("")
 			}
 		}
 		return true
-	case editor.Paste:
+	case text.Paste:
 		d.St.Insert(a.Proc.ReadClipboard())
 		return true
-	case editor.Find, editor.FindReplace, editor.FindNext, editor.FindPrevious, editor.GoToLine, editor.ShowCompletions,
-		editor.GoToDefinition, editor.ShowHover:
+	case text.Find, text.FindReplace, text.FindNext, text.FindPrevious, text.GoToLine, text.ShowCompletions,
+		text.GoToDefinition, text.ShowHover:
 		d.St.SetSelections(d.St.Selection())
 		return d.Ed.Command(cmd)
 	}
@@ -341,20 +342,20 @@ func edRunMulti(a *app.App, d *docs.Doc, cmd editor.Command) bool {
 
 // edFallback 是 ged 自己不做的命令：跳行开命令面板的 ":"，补全、跳到定义、悬停走 App，别的交给 St（多加光标、
 // 选下一处一样的……），做完把 St 的选择拉回 ged。
-func edFallback(a *app.App, d *docs.Doc, cmd editor.Command) bool {
+func edFallback(a *app.App, d *docs.Doc, cmd text.Command) bool {
 	switch cmd {
-	case editor.GoToLine:
+	case text.GoToLine:
 		a.OpenPalette(":")
 		return true
-	case editor.ShowCompletions:
+	case text.ShowCompletions:
 		edComplete(a, d, true)
 		return true
-	case editor.GoToDefinition:
+	case text.GoToDefinition:
 		if app.CanGoToDefinition(d) {
 			a.GoToDefinition(d, d.St.Cursor())
 		}
 		return true
-	case editor.ShowHover:
+	case text.ShowHover:
 		if app.CanGoToDefinition(d) {
 			d.EdOut = false
 			edHover(a, d, d.St.Cursor())
@@ -415,8 +416,8 @@ func edShowHover(a *app.App, d *docs.Doc, off int, h *app.Hover) {
 }
 
 // edDiagnosticsAt 是盖住 off 的诊断（一个点的诊断算到那个词的末尾）。
-func edDiagnosticsAt(d *docs.Doc, off int) []editor.Diagnostic {
-	var out []editor.Diagnostic
+func edDiagnosticsAt(d *docs.Doc, off int) []text.Diagnostic {
+	var out []text.Diagnostic
 	for _, g := range d.St.Diagnostics() {
 		end := g.End
 		if end <= g.Start {
@@ -430,7 +431,7 @@ func edDiagnosticsAt(d *docs.Doc, off int) []editor.Diagnostic {
 }
 
 // diagnosticRows 是悬停提示里诊断的那几行：按严重程度上色的一个点，消息，后面淡字写来源。
-func diagnosticRows(c *wui.Context, ds []editor.Diagnostic) {
+func diagnosticRows(c *wui.Context, ds []text.Diagnostic) {
 	t := c.Theme()
 	ct := fullCodeTheme(t)
 	for _, g := range ds {
@@ -444,13 +445,13 @@ func diagnosticRows(c *wui.Context, ds []editor.Diagnostic) {
 	}
 }
 
-func severityColor(ct *editor.Theme, s editor.Severity) wui.Color {
+func severityColor(ct *editor.Theme, s text.Severity) wui.Color {
 	switch s {
-	case editor.SeverityError:
+	case text.SeverityError:
 		return ct.Error
-	case editor.SeverityWarning:
+	case text.SeverityWarning:
 		return ct.Warning
-	case editor.SeverityInfo:
+	case text.SeverityInfo:
 		return ct.Info
 	}
 	return ct.Hint
@@ -544,7 +545,7 @@ func edComplete(a *app.App, d *docs.Doc, explicit bool) {
 		}
 		start -= n
 	}
-	a.Complete(d, editor.CompletionRequest{Offset: cur, Prefix: line[start:p.Col], Version: d.Buf.Version(), Explicit: explicit})
+	a.Complete(d, text.CompletionRequest{Offset: cur, Prefix: line[start:p.Col], Version: d.Buf.Version(), Explicit: explicit})
 }
 
 func isWordRune(r rune) bool { return r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r) }
@@ -563,7 +564,7 @@ func isWordText(s string) bool {
 
 // edCompletions 是补全列表这一帧给的项：按光标前打的字筛（字按顺序出现、不分大小写，开头对得上的在前）。
 // 光标出了那个词、换了行、多光标、筛完没了，列表关掉。
-func edCompletions(d *docs.Doc) []editor.Completion {
+func edCompletions(d *docs.Doc) []text.Completion {
 	cl := d.EdCompl
 	if cl == nil {
 		return nil
@@ -574,7 +575,7 @@ func edCompletions(d *docs.Doc) []editor.Completion {
 		return nil
 	}
 	typed := strings.ToLower(d.Buf.Slice(cl.Start, cur))
-	var first, rest []editor.Completion
+	var first, rest []text.Completion
 	for _, it := range cl.Items {
 		key := it.FilterText
 		if key == "" {
@@ -615,7 +616,7 @@ const edCompletionRows = 10
 // edCompletionList 画补全列表：贴在正在打的词下面（底下放不下放上面），选中的那行垫强调色，点一项接它。
 // 有语言服务器给的项时每项带种类记号、detail 靠右，选中的服务器项旁边有文档（lspcompl.go）。
 // 返回列表和文档盖住的那块（相对编辑器那一行；签名帮助躲开它），没画为空。
-func edCompletionList(a *app.App, c *wui.Context, d *docs.Doc, list []editor.Completion, row wui.Element, accept func(editor.Completion)) wui.Rect {
+func edCompletionList(a *app.App, c *wui.Context, d *docs.Doc, list []text.Completion, row wui.Element, accept func(text.Completion)) wui.Rect {
 	t := c.Theme()
 	cl := d.EdCompl
 	if cl.Sel >= 0 && cl.Sel < len(list) {
@@ -702,8 +703,8 @@ func unionRect(x, y wui.Rect) wui.Rect {
 }
 
 // completionMark 是补全项前面的小记号：片段是 {}，别的（词、符号）是 ab。
-func completionMark(k editor.CompletionKind) string {
-	if k == editor.CompletionSnippet {
+func completionMark(k text.CompletionKind) string {
+	if k == text.CompletionSnippet {
 		return "{}"
 	}
 	return "ab"
@@ -753,9 +754,9 @@ func edTipCard(a *app.App, c *wui.Context, d *docs.Doc, row wui.Element, compl w
 
 // edBindingOf 是编辑器命令 cmd 的键：先看改过的（app.EditorBindings），再看 mygo 默认的；只要一下的、不要和弦。
 // 一个命令有几个键时，挑 VS Code 菜单里写的那个（edMenuKeys），没有就要第一个。
-func edBindingOf(cmd editor.Command) (editor.Binding, bool) {
-	for _, bs := range [][]editor.Binding{app.EditorBindings(), editor.DefaultBindings()} {
-		var first editor.Binding
+func edBindingOf(cmd text.Command) (text.Binding, bool) {
+	for _, bs := range [][]text.Binding{app.EditorBindings(), text.DefaultBindings()} {
+		var first text.Binding
 		for _, b := range bs {
 			if b.Command != cmd || b.ThenKey != 0 || b.Key == 0 {
 				continue
@@ -771,11 +772,11 @@ func edBindingOf(cmd editor.Command) (editor.Binding, bool) {
 			return first, true
 		}
 	}
-	return editor.Binding{}, false
+	return text.Binding{}, false
 }
 
 // edMenuKeys 是有几个键的命令在菜单上写哪个：更改所有匹配项 VS Code 写 ⌘F2（⇧⌘L 是“选择所有匹配项”的）。
-var edMenuKeys = map[editor.Command]wui.Key{editor.SelectAllMatches: wui.KeyF2}
+var edMenuKeys = map[text.Command]wui.Key{text.SelectAllMatches: wui.KeyF2}
 
 // gedFileMenu 是 ged 的文件编辑器的右键菜单，照 VS Code 编辑器的右键菜单排：跳到定义、查找引用（开着语言服务器时还有重命名符号、
 // 代码操作）；更改所有匹配项、
@@ -793,7 +794,7 @@ func gedFileMenu(a *app.App, m menu, d *docs.Doc) {
 		}
 		return it
 	}
-	edKey := func(it menuItem, cmd editor.Command) menuItem { // 编辑器自己的键（改过的照改后的，不归菜单栏）
+	edKey := func(it menuItem, cmd text.Command) menuItem { // 编辑器自己的键（改过的照改后的，不归菜单栏）
 		if cur {
 			if b, ok := edBindingOf(cmd); ok {
 				it.Shortcut(b.Mods, b.Key)
@@ -803,7 +804,7 @@ func gedFileMenu(a *app.App, m menu, d *docs.Doc) {
 	}
 	mergeMenu(a, m, d)
 	if app.CanGoToDefinition(d) {
-		if edKey(m.Item(i18n.T("跳到定义")), editor.GoToDefinition).Chosen() {
+		if edKey(m.Item(i18n.T("跳到定义")), text.GoToDefinition).Chosen() {
 			a.GoToDefinition(d, d.St.Cursor())
 		}
 		if key(m.Item(i18n.T("查找引用")), "editor.findReferences").Chosen() {
@@ -814,8 +815,8 @@ func gedFileMenu(a *app.App, m menu, d *docs.Doc) {
 	}
 	if d.Editable() {
 		all := m.Item(i18n.T("更改所有匹配项")).Disabled(d.Buf.Len() > app.MaxWholeTextBytes)
-		if edKey(all, editor.SelectAllMatches).Chosen() {
-			d.Run(editor.SelectAllMatches)
+		if edKey(all, text.SelectAllMatches).Chosen() {
+			d.Run(text.SelectAllMatches)
 		}
 		formatItem(a, m, d)
 		m.Separator()

@@ -4,14 +4,13 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/egoist/mygo/ui/editor"
-
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/text"
 )
 
 // 行 → 块：块里的行；纯删除的块算它标记的那一行（删在它上面），删在文件末尾的标在最后一行；块外是 -1。
 func TestPeekHunkAt(t *testing.T) {
-	hs := []editor.DiffHunk{
+	hs := []text.DiffHunk{
 		{OldStart: 1, OldEnd: 2, NewStart: 1, NewEnd: 3},  // 改了一行成两行：新 1、2
 		{OldStart: 5, OldEnd: 7, NewStart: 6, NewEnd: 6},  // 删了两行，标在新第 6 行
 		{OldStart: 9, OldEnd: 10, NewStart: 8, NewEnd: 8}, // 删在末尾（新文件 8 行）：标在第 7 行
@@ -68,12 +67,12 @@ func TestPeekRevert(t *testing.T) {
 	if _, i, n, ok := a.PeekHunk(d); !ok || i != 1 || n != 2 || d.St.CursorPos().Line != 8 {
 		t.Fatalf("↓：%d/%d 光标 %v", i, n, d.St.CursorPos())
 	}
-	d.St.GoTo(editor.Pos{Line: 1}) // 上一处改动（editor.PreviousHunk 要建过编辑器才认得 DiffBase）停到块的开头
+	d.St.GoTo(text.Pos{Line: 1}) // 上一处改动（text.PreviousHunk 要建过编辑器才认得 DiffBase）停到块的开头
 	a.SyncPeek(d)
 	if a.Peek.Doc != d || a.Peek.Hunk != 0 {
 		t.Fatalf("上一处改动后卡该跟到第 1 块：%+v", a.Peek)
 	}
-	d.St.GoTo(editor.Pos{Line: 5, Col: 0})
+	d.St.GoTo(text.Pos{Line: 5, Col: 0})
 	a.SyncPeek(d)
 	if a.Peek.Doc != nil {
 		t.Fatal("光标挪到块外该关")
@@ -91,7 +90,7 @@ func TestPeekRevert(t *testing.T) {
 	if _, i, n, ok := a.PeekHunk(d); !ok || i != 0 || n != 1 {
 		t.Errorf("还剩一块，卡该在它上面：%v %d/%d", ok, i, n)
 	}
-	d.St.Run(editor.Undo)
+	d.St.Run(text.Undo)
 	if got := d.Buf.Line(1); got != "二" {
 		t.Errorf("⌘Z 后第 2 行 %q", got)
 	}
@@ -114,14 +113,14 @@ func TestPeekStage(t *testing.T) {
 	wait("读 a.txt", func() bool { return d.Buf != nil && d.Base != nil })
 	d.St.DiffBase = d.Base
 	a.TogglePeek(d, 8)
-	d.St.GoTo(editor.Pos{Line: 8})
+	d.St.GoTo(text.Pos{Line: 8})
 	a.Peek.sel = d.St.Selection()
 	d.St.Insert("x")
 	a.PeekStage()
 	if r.Busy != "" || len(r.Queue) != 0 {
 		t.Fatal("没保存不该暂存")
 	}
-	d.St.Run(editor.Undo)
+	d.St.Run(text.Undo)
 	if d.Modified() {
 		t.Fatalf("撤回后该是干净的：%q", d.Buf.String())
 	}

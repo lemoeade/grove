@@ -12,13 +12,13 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/editor"
 
 	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/history"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/lsp"
+	"github.com/lemoeade/grove/internal/text"
 	"github.com/lemoeade/grove/internal/textenc"
 )
 
@@ -49,9 +49,9 @@ type refactorFile struct {
 
 	// 开着的缓冲区
 	d     *docs.Doc
-	buf   *editor.Buffer
+	buf   *text.Buffer
 	ver   uint64
-	edits []editor.Edit
+	edits []text.Edit
 
 	// 没开着的文件
 	raw  []byte // 磁盘上原来的字节
@@ -227,7 +227,7 @@ func within(dir, p string) bool {
 
 // planOpen 是服务器打开着的文档：对着的要是这个窗口的缓冲区、还是那一版。
 func (a *App) planOpen(f *refactorFile, fe lsp.FileEdit) error {
-	b, _ := fe.Holder.(*editor.Buffer)
+	b, _ := fe.Holder.(*text.Buffer)
 	var d *docs.Doc
 	for _, x := range a.AllDocs() {
 		if x.Kind == docs.File && x.Buf != nil && x.Buf == b {
@@ -268,16 +268,16 @@ func (a *App) planUnsent(f *refactorFile, d *docs.Doc, fe lsp.FileEdit, enc lsp.
 
 // planBuffer 记下对缓冲区的改动（偏移是缓冲区现在的文字里的）。
 func (a *App) planBuffer(f *refactorFile, d *docs.Doc, es []lsp.Edit) error {
-	text := d.Buf.String()
-	if err := checkEdits(es, len(text)); err != nil {
+	txt := d.Buf.String()
+	if err := checkEdits(es, len(txt)); err != nil {
 		return err
 	}
 	f.d, f.buf, f.ver, f.n = d, d.Buf, d.Buf.Version(), len(es)
-	f.edits = make([]editor.Edit, len(es))
+	f.edits = make([]text.Edit, len(es))
 	for i, e := range es {
-		f.edits[i] = editor.Edit{Start: e.Start, End: e.End, Text: e.NewText}
+		f.edits[i] = text.Edit{Start: e.Start, End: e.End, Text: e.NewText}
 	}
-	f.old, f.nw = text, applyEdits(text, es)
+	f.old, f.nw = txt, applyEdits(txt, es)
 	return nil
 }
 

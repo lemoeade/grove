@@ -19,12 +19,12 @@ import (
 	"testing"
 
 	wui "github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/editor"
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/render"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/text"
 	"github.com/lemoeade/grove/internal/uitest"
 )
 
@@ -231,7 +231,7 @@ func TestScreenshotMedia(t *testing.T) {
 	a.FocusDoc = true
 	tt.Frame()
 	tt.Frame()
-	d.St.GoTo(editor.Pos{Line: 7, Col: 1})
+	d.St.GoTo(text.Pos{Line: 7, Col: 1})
 	tt.Frame()
 	tt.Type("f")
 	tt.Type("o")
@@ -266,7 +266,7 @@ func TestScreenshotMedia(t *testing.T) {
 	tt.Frame()
 	d.St.SetScrollY(d.St.LineTop(60))
 	tt.Frame()
-	d.St.GoTo(editor.Pos{Line: 60, Col: 2})
+	d.St.GoTo(text.Pos{Line: 60, Col: 2})
 	tt.Frame()
 	if !strings.Contains(strings.Join(tt.Texts(), "\n"), "func Long() {") {
 		t.Fatalf("没吸 func Long：%q", tt.Texts())

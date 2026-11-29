@@ -2,11 +2,11 @@ package ui
 
 import (
 	wui "github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/editor"
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/i18n"
+	"github.com/lemoeade/grove/internal/text"
 )
 
 // 签名帮助（app/lspsig.go）的样子。
@@ -43,7 +43,7 @@ func sigParamColor(t *wui.Theme) wui.Color {
 	if c := accentTint(t); !neutral(c) {
 		return c
 	}
-	return tokenColor(fullCodeTheme(t), editor.TokenFunction)
+	return tokenColor(fullCodeTheme(t), text.TokenFunction)
 }
 
 // signatureBody 画 mygo 编辑器上签名帮助的下半截（每帧按最新的结果画）：正在填的参数（加粗、强调色）和第几个签名，

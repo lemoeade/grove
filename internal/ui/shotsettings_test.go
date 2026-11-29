@@ -8,11 +8,11 @@ import (
 
 	"github.com/egoist/mygo"
 	wui "github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/editor"
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/text"
 	"github.com/lemoeade/grove/internal/uitest"
 )
 
@@ -71,7 +71,7 @@ func TestScreenshotSettingsSearch(t *testing.T) {
 	d := a.CurrentDoc()
 	old := `"wrap": ""`
 	i := strings.Index(uitest.Text(d), old)
-	d.Buf.Edit(editor.Edit{Start: i, End: i + len(old), Text: `"wrap": "all"`})
+	d.Buf.Edit(text.Edit{Start: i, End: i + len(old), Text: `"wrap": "all"`})
 	for _, dark := range []bool{false, true} {
 		shot("settings-json", dark)
 	}

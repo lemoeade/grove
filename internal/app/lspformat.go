@@ -5,12 +5,11 @@ import (
 	"errors"
 	"strings"
 
-	"github.com/egoist/mygo/ui/editor"
-
 	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/lsp"
+	"github.com/lemoeade/grove/internal/text"
 )
 
 // lspFormat 是格式化设置里填了 "lsp" 的语言（FormatLSP）：按文件的缩进设置问语言服务器 textDocument/formatting，
@@ -80,9 +79,9 @@ func (a *App) lspFormat(d *docs.Doc, lang string, then func(res formatOutcome, m
 				then(formatFailed, i18n.Tf("%s 格式化失败：%v", name, err))
 				return
 			}
-			es := make([]editor.Edit, len(res.Edits))
+			es := make([]text.Edit, len(res.Edits))
 			for i, e := range res.Edits {
-				es[i] = editor.Edit{Start: e.Start, End: e.End, Text: e.NewText}
+				es[i] = text.Edit{Start: e.Start, End: e.End, Text: e.NewText}
 			}
 			buf.Edit(es...)
 			then(formatApplied, "")

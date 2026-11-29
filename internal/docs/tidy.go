@@ -3,7 +3,7 @@ package docs
 import (
 	"strings"
 
-	"github.com/egoist/mygo/ui/editor"
+	"github.com/lemoeade/grove/internal/text"
 )
 
 // Tidy 是保存前的整理：Trim 去掉行尾的空格和制表符，Newline 在末尾没有换行时补一个；
@@ -19,8 +19,8 @@ func (d *Doc) Tidy(t Tidy) (lines int) {
 	if !d.Editable() || !t.Trim && !t.Newline {
 		return 0
 	}
-	text := d.Buf.String()
-	var edits []editor.Edit
+	src := d.Buf.String()
+	var edits []text.Edit
 	if t.Trim {
 		md := IsMarkdown(d.Name())
 		keep := make(map[int]bool, len(t.Keep))
@@ -28,28 +28,28 @@ func (d *Doc) Tidy(t Tidy) (lines int) {
 			keep[l] = true
 		}
 		start := 0
-		for i := 0; start <= len(text); i++ {
-			end := strings.IndexByte(text[start:], '\n')
+		for i := 0; start <= len(src); i++ {
+			end := strings.IndexByte(src[start:], '\n')
 			if end < 0 {
-				end = len(text)
+				end = len(src)
 			} else {
 				end += start
 			}
-			line := text[start:end]
+			line := src[start:end]
 			kept := strings.TrimRight(line, " \t")
 			hardBreak := md && kept != "" && line[len(kept):] == "  "
 			if len(kept) < len(line) && !keep[i] && !hardBreak {
-				edits = append(edits, editor.Edit{Start: start + len(kept), End: end})
+				edits = append(edits, text.Edit{Start: start + len(kept), End: end})
 			}
 			start = end + 1
 		}
 	}
 	lines = len(edits)
-	if t.Newline && text != "" && !strings.HasSuffix(text, "\n") {
-		if lines == 0 || edits[lines-1].End != len(text) {
+	if t.Newline && src != "" && !strings.HasSuffix(src, "\n") {
+		if lines == 0 || edits[lines-1].End != len(src) {
 			lines++ // 最后一行也去了尾空白时算一行
 		}
-		edits = append(edits, editor.Edit{Start: len(text), End: len(text), Text: "\n"})
+		edits = append(edits, text.Edit{Start: len(src), End: len(src), Text: "\n"})
 	}
 	if len(edits) > 0 {
 		d.Buf.Edit(edits...)

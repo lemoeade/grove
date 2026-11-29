@@ -8,12 +8,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/ui/editor"
-
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/snippets"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/text"
 )
 
 // selTexts 是 d 现在的几处选区的文字，主选区在前（mygo 的主选区是最后一个）。
@@ -39,9 +38,9 @@ func TestSnippetCompletion(t *testing.T) {
 	if !a.CanRun(Find("edit.insertSnippet")) {
 		t.Fatal("Go 文件应能插片段")
 	}
-	off := d.Buf.Offset(editor.Pos{Line: 3, Col: 3})
+	off := d.Buf.Offset(text.Pos{Line: 3, Col: 3})
 	d.St.Select(off, off)
-	a.SnippetCompletions(d, editor.CompletionRequest{Offset: off, Prefix: "fo", Version: d.Buf.Version()})
+	a.SnippetCompletions(d, text.CompletionRequest{Offset: off, Prefix: "fo", Version: d.Buf.Version()})
 	o := d.SnipOffer
 	if o == nil || o.Start != off-2 || len(o.Items) != 2 {
 		t.Fatalf("给的补全：%+v", o)
@@ -52,7 +51,7 @@ func TestSnippetCompletion(t *testing.T) {
 	}
 
 	// 照 mygo 接补全的做法：换掉 "fo"，光标放在末尾
-	d.Buf.Edit(editor.Edit{Start: o.Start, End: off, Text: fori.Text})
+	d.Buf.Edit(text.Edit{Start: o.Start, End: off, Text: fori.Text})
 	end := o.Start + len(fori.Text)
 	d.St.Select(end, end)
 	a.SnipTick(d)
@@ -62,17 +61,17 @@ func TestSnippetCompletion(t *testing.T) {
 	if got := selTexts(d); !slices.Equal(got, []string{"i", "i", "i"}) || SnippetStatus(d) != i18n.Tf("片段 %d/%d", 1, 2) {
 		t.Fatalf("$1：%q，%s", got, SnippetStatus(d))
 	}
-	a.SnippetCompletions(d, editor.CompletionRequest{Offset: d.St.Cursor(), Prefix: "f", Version: d.Buf.Version()})
+	a.SnippetCompletions(d, text.CompletionRequest{Offset: d.St.Cursor(), Prefix: "f", Version: d.Buf.Version()})
 	if d.SnipOffer != nil {
 		t.Error("跳位会话里不该给补全")
 	}
 
 	// 三处一起打 idx（多光标打字）
-	var edits []editor.Edit
+	var edits []text.Edit
 	for _, s := range d.St.Selections() {
-		edits = append(edits, editor.Edit{Start: s.Start(), End: s.End(), Text: "idx"})
+		edits = append(edits, text.Edit{Start: s.Start(), End: s.End(), Text: "idx"})
 	}
-	slices.SortFunc(edits, func(x, y editor.Edit) int { return x.Start - y.Start })
+	slices.SortFunc(edits, func(x, y text.Edit) int { return x.Start - y.Start })
 	d.Buf.Edit(edits...)
 	a.SnipTick(d)
 	if d.Snip == nil {
@@ -88,7 +87,7 @@ func TestSnippetCompletion(t *testing.T) {
 	if !a.SnipJump(d, 1) || d.Snip != nil {
 		t.Fatal("到 $0 会话该结束")
 	}
-	if p := d.St.CursorPos(); p != (editor.Pos{Line: 4, Col: 2}) || !strings.Contains(d.Buf.String(), "\tfor idx := 0; idx < n; idx++ {\n\t\t\n\t}\n}") {
+	if p := d.St.CursorPos(); p != (text.Pos{Line: 4, Col: 2}) || !strings.Contains(d.Buf.String(), "\tfor idx := 0; idx < n; idx++ {\n\t\t\n\t}\n}") {
 		t.Fatalf("$0 在 %+v：%q", p, d.Buf.String())
 	}
 	if a.SnipJump(d, 1) {
@@ -104,7 +103,7 @@ func TestSnippetCompletion(t *testing.T) {
 	}
 	d.St.Select(0, 0)
 	fn()
-	d.Buf.Edit(editor.Edit{Start: d.Buf.Len(), End: d.Buf.Len(), Text: "// x\n"})
+	d.Buf.Edit(text.Edit{Start: d.Buf.Len(), End: d.Buf.Len(), Text: "// x\n"})
 	if a.SnipTick(d); d.Snip != nil {
 		t.Error("片段外改了会话还在")
 	}
@@ -123,13 +122,13 @@ func TestSnippetCompletion(t *testing.T) {
 
 	// 补全给了没接：光标去了别的行，那批作废；敲字不到一个、不是 ⌃Space 不给；⌃Space 空着给全部
 	at := d.Buf.Len()
-	d.Buf.Edit(editor.Edit{Start: at, End: at, Text: "ma"})
+	d.Buf.Edit(text.Edit{Start: at, End: at, Text: "ma"})
 	d.St.Select(at+2, at+2)
-	a.SnippetCompletions(d, editor.CompletionRequest{Offset: at + 2, Prefix: "ma", Version: d.Buf.Version()})
+	a.SnippetCompletions(d, text.CompletionRequest{Offset: at + 2, Prefix: "ma", Version: d.Buf.Version()})
 	if d.SnipOffer == nil || len(d.SnipOffer.Items) != 1 {
 		t.Fatalf("ma：%+v", d.SnipOffer)
 	}
-	d.Buf.Edit(editor.Edit{Start: at + 2, End: at + 2, Text: "i"}) // 接着敲：还在那个词里，留着
+	d.Buf.Edit(text.Edit{Start: at + 2, End: at + 2, Text: "i"}) // 接着敲：还在那个词里，留着
 	d.St.Select(at+3, at+3)
 	if a.SnipTick(d); d.SnipOffer == nil || d.Snip != nil {
 		t.Fatal("接着敲词不该作废")
@@ -138,11 +137,11 @@ func TestSnippetCompletion(t *testing.T) {
 	if a.SnipTick(d); d.SnipOffer != nil {
 		t.Error("光标去了别的行还留着")
 	}
-	a.SnippetCompletions(d, editor.CompletionRequest{Offset: 0, Version: d.Buf.Version()})
+	a.SnippetCompletions(d, text.CompletionRequest{Offset: 0, Version: d.Buf.Version()})
 	if d.SnipOffer != nil {
 		t.Error("敲字时词是空的不该给")
 	}
-	a.SnippetCompletions(d, editor.CompletionRequest{Offset: 0, Version: d.Buf.Version(), Explicit: true})
+	a.SnippetCompletions(d, text.CompletionRequest{Offset: 0, Version: d.Buf.Version(), Explicit: true})
 	if d.SnipOffer == nil || len(d.SnipOffer.Items) != len(a.Snippets().For("go")) {
 		t.Errorf("⌃Space 该给全部：%+v", d.SnipOffer)
 	}

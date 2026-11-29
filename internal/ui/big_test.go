@@ -10,13 +10,13 @@ import (
 	"time"
 
 	wui "github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/editor"
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/highlight"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/text"
 	"github.com/lemoeade/grove/internal/uitest"
 	"github.com/lemoeade/grove/internal/workspace"
 )
@@ -292,7 +292,7 @@ func TestMeasureBigFile(t *testing.T) {
 				// 马上 ⌘↓：一帧一帧推到不再要帧（1800 帧和 30 s 都过了也停：后台高亮在算时帧很便宜，1800 帧不到 0.2 s），
 				// 记下最后一行在屏幕上的位置哪一帧起不再变、后台高亮哪时算完
 				last := d.Buf.LineCount() - 1
-				d.St.GoTo(editor.Pos{Line: last})
+				d.St.GoTo(text.Pos{Line: last})
 				m.reset()
 				m.ctx.Invalidate()
 				settled, prev := 0, -1.0
@@ -351,19 +351,19 @@ func TestMeasureBigFile(t *testing.T) {
 	}
 
 	// 后台高亮本身：64 MB 从头算完多久（退路 C 的线是 3 s），主线程上一帧分看得见的 60 行多久
-	text := editor.NewBuffer(bigSource(64<<20 - 4096)).Snapshot()
+	txt := text.NewBuffer(bigSource(64<<20 - 4096)).Snapshot()
 	lang := highlight.For("big.go")
-	hl := highlight.New(lang.Tokenizer, text, func() {})
+	hl := highlight.New(lang.Tokenizer, txt, func() {})
 	for done, _ := hl.Done(); !done; done, _ = hl.Done() {
 		time.Sleep(time.Millisecond)
 	}
 	_, took := hl.Done()
-	n := text.LineCount()
-	var toks []editor.Token
+	n := txt.LineCount()
+	var toks []text.Token
 	s := time.Now()
 	for range 100 {
 		for i := n - 60; i < n; i++ {
-			toks, _ = hl.Tokens(i, text.Line(i), toks[:0])
+			toks, _ = hl.Tokens(i, txt.Line(i), toks[:0])
 		}
 	}
 	t.Logf("后台高亮 64 MB（%d 行）：算完 %s；看得见的 60 行分一次 %.1f µs", n, ms(took), float64(time.Since(s))/100/float64(time.Microsecond))

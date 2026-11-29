@@ -5,11 +5,11 @@ import (
 	"testing"
 
 	wui "github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/editor"
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/text"
 	"github.com/lemoeade/grove/internal/uitest"
 )
 
@@ -82,7 +82,7 @@ func TestProblemsPanel(t *testing.T) {
 	})
 	tt.Frame()
 	d := a.CurrentDoc()
-	if p := d.St.CursorPos(); p != (editor.Pos{Line: 3, Col: 5}) || d.Pinned {
+	if p := d.St.CursorPos(); p != (text.Pos{Line: 3, Col: 5}) || d.Pinned {
 		t.Errorf("单击：光标 %+v，固定 %v", p, d.Pinned)
 	}
 	if ds := d.St.Diagnostics(); len(ds) != 1 || uitest.Text(d)[ds[0].Start:ds[0].End] != "unused" {

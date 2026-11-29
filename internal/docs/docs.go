@@ -27,6 +27,7 @@ import (
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/outline"
 	"github.com/lemoeade/grove/internal/snippets"
+	"github.com/lemoeade/grove/internal/text"
 	"github.com/lemoeade/grove/internal/textenc"
 )
 
@@ -96,11 +97,11 @@ type Doc struct {
 	// 对比基准和从磁盘读来的状态（Share），光标、滚动、折叠、查找、预览、图片缩放各自的；Key 带着它，所以各算各的标签
 	Copy int
 
-	Buf    *editor.Buffer
+	Buf    *text.Buffer
 	St     editor.State
-	Base   *editor.Buffer // HEAD（历史版本：父提交）里的版本，编辑器槽里标出改动
-	Bitmap *ui.Bitmap     // 图片
-	Img    ImgView        // 图片视图（图片、SVG 预览、图片 diff）的缩放和滚动
+	Base   *text.Buffer // HEAD（历史版本：父提交）里的版本，编辑器槽里标出改动
+	Bitmap *ui.Bitmap   // 图片
+	Img    ImgView      // 图片视图（图片、SVG 预览、图片 diff）的缩放和滚动
 	// ImgDiff 是 Diff 标签两边都是图片（或一边没有）时的两张：旧、新
 	ImgDiff *[2]ImgSide
 	// Hex 是按十六进制看：缓冲区里是 HexDump 的 dump（只读），HexTotal 是文件一共多少字节（dump 只有前 HexMax）
@@ -155,7 +156,7 @@ type Doc struct {
 	ForcedEnc textenc.Encoding
 	// Lossy 是按这个编码编回去和原来的字节不一样（GB18030、Shift_JIS 里单独的 0x80 之类），Broken 是选的编码有解不出来的字节：都只读
 	Lossy, Broken bool
-	// Lang 是状态栏手动选的语言（editor.Language 的 Name，PlainLang 是纯文本），"" 为按文件名认；文件标签的记进会话（Tab.Lang）
+	// Lang 是状态栏手动选的语言（text.Language 的 Name，PlainLang 是纯文本），"" 为按文件名认；文件标签的记进会话（Tab.Lang）
 	Lang string
 	// Indent 是状态栏手动选的这个文件的缩进（IndentAuto 按语言、"tab"、"2"、"4"、"8"），"" 为跟设置；文件标签的记进会话（Tab.Indent）
 	Indent string
@@ -165,7 +166,7 @@ type Doc struct {
 	// 文字改没改（Modified 每帧都问）：缓冲区、内容版本、存盘次数都没变就用上次的结果。
 	// mygo 的 Buffer.Modified 在改过之后每次都把当前文本和存盘文本各拼成整串比较，大文件每帧几 MB 分配。
 	// MarkSaved、SetLineEnding 不动内容版本，所以自己数存盘和换换行的次数（saves，全局的：镜像标签共用一个缓冲区）；Reset、换缓冲区分别动版本和指针。
-	modBuf    *editor.Buffer
+	modBuf    *text.Buffer
 	modVer    uint64
 	modSaves  uint64
 	modVal    bool
@@ -224,7 +225,7 @@ type Doc struct {
 	srvVer  uint64
 	// Diff 两边的大纲（DiffOutlineOf，0 旧 1 新）：折叠条上写“所在函数”、ged 的粘性滚动用，那一边换了缓冲区或版本才重新解析
 	dolTree [2]*outline.Tree
-	dolBuf  [2]*editor.Buffer
+	dolBuf  [2]*text.Buffer
 	dolVer  [2]uint64
 	// 侧栏大纲的展开和选中，按标签记（键是 outline.Flat.Key）；OutlineSeen 是见过的有子项的符号（新出现的默认展开），
 	// OutlineSyms 是展开状态对过的那棵树，OutlineCur 是上一帧光标所在的符号（变了才跟着选中、滚到）
@@ -251,12 +252,12 @@ type Doc struct {
 	// 这时看得见哪几行、滚到哪、编辑器命令、补全列表都问它（edit.go），光标和选中的字两边对齐（EdSel）。
 	Ed      *ged.Diff
 	EdOn    bool
-	EdSel   []editor.Selection // 上次对齐时 St 的选择：St 的和它不一样就是 App 那边挪过光标（GoTo、Select、命令）
-	EdCompl *Completions       // ged 编辑器上开着的补全列表；nil 没开
-	EdTip   *Tip               // ged 编辑器上的悬停提示；nil 没有
-	EdRange ged.Range          // 上次对齐时 ged 的选择：ged 的变了才往 St 推（多光标时滚动、点空白不收掉别的光标）
-	EdOut   bool               // 指针离开了悬停的那个字：提示上一帧也没被指着就关
-	Occur   Occur              // 光标下那个词在本文件里的其他出现（ui 的 occurMarks）
+	EdSel   []text.Selection // 上次对齐时 St 的选择：St 的和它不一样就是 App 那边挪过光标（GoTo、Select、命令）
+	EdCompl *Completions     // ged 编辑器上开着的补全列表；nil 没开
+	EdTip   *Tip             // ged 编辑器上的悬停提示；nil 没有
+	EdRange ged.Range        // 上次对齐时 ged 的选择：ged 的变了才往 St 推（多光标时滚动、点空白不收掉别的光标）
+	EdOut   bool             // 指针离开了悬停的那个字：提示上一帧也没被指着就关
+	Occur   Occur            // 光标下那个词在本文件里的其他出现（ui 的 occurMarks）
 
 	// blame 装订线（⌃⌘B，app/blame.go）：按标签记，不进 state.json
 	ShowBlame    bool
@@ -264,7 +265,7 @@ type Doc struct {
 	BlameErr     string     // 读不了的说明（太大、还没提交过、git 报的错）
 	BlameFor     BlameKey   // Blame / BlameErr 是哪一版内容的；和现在的不一样、又没有改了没存时重读
 	BlameLoading bool
-	BlameInlay   editor.Inlay // 行内 blame现在交给编辑器的那一条；Text 为空 = 没放
+	BlameInlay   text.Inlay // 行内 blame现在交给编辑器的那一条；Text 为空 = 没放
 
 	// 外部格式化（app/format.go）
 	Formatting   bool // 正在后台跑：状态栏"正在格式化…"，再按一次不另起
@@ -272,7 +273,7 @@ type Doc struct {
 	EatText      bool // 编辑器刚接了 ⇧⌥F：macOS 随后送进来的、⌥ 打出的那段字（Ï）吞掉（ui.docKeys）
 
 	// 检查（app/lint.go）：交给编辑器的诊断是哪个缓冲区、这个文件的问题第几版（app.SyncProblems 对着它认要不要重设）
-	ProbBuf *editor.Buffer
+	ProbBuf *text.Buffer
 	ProbVer int
 
 	// 代码片段（app/snippets.go）：Snip 是插进去的片段在跳位之间走（Tab / ⇧Tab，状态栏“片段 2/3”）；SnipOffer 是给编辑器
@@ -300,7 +301,7 @@ type BlameKey struct {
 // （Done 时那些底色是它的；搜索编辑器的底色是 searchDocMarks 的，它不碰）。
 type Occur struct {
 	Ver         uint64 // 上一帧的内容版本、主选区和选区个数：都没变就不重新找光标下的词
-	Sel         editor.Selection
+	Sel         text.Selection
 	N           int
 	Word        string    // 光标下的词（"" 为没有：有选区、多个光标、不在标识符上）
 	From        int       // 那个词在光标下的那一处的起点（它自己不标）
@@ -319,9 +320,9 @@ type Rest struct {
 	Resting bool      // 歇着：光标不闪
 	Woke    bool      // 歇着的时候来了输入，下一帧醒
 	Ver     uint64    // 上一帧的内容版本、主选区和选区个数
-	Sel     editor.Selection
+	Sel     text.Selection
 	NSel    int
-	Side    editor.DiffSide
+	Side    text.DiffSide
 	Keyed   bool // 上一帧之后编辑器收到的最后一个输入是键盘（按键、文字、命令），不是指针：光标因它而动时多留几行余量（caretMargin），每帧清掉
 }
 
@@ -335,7 +336,7 @@ func (d *Doc) JumpTo(j Jump) {
 		return
 	}
 	d.Pending = nil
-	p := editor.Pos{Line: j.Line, Col: j.Col}
+	p := text.Pos{Line: j.Line, Col: j.Col}
 	d.St.GoTo(p)
 	if j.Len > 0 {
 		start := d.Buf.Offset(p)
@@ -344,7 +345,7 @@ func (d *Doc) JumpTo(j Jump) {
 }
 
 // Cursor 是文件 / 历史版本标签的光标位置；没有编辑器（Diff、图片、还在读）时 ok 为 false。
-func (d *Doc) Cursor() (p editor.Pos, ok bool) {
+func (d *Doc) Cursor() (p text.Pos, ok bool) {
 	if d.Buf == nil || d.Kind == Diff {
 		return p, false
 	}
@@ -515,7 +516,7 @@ func (d *Doc) SetReplacePreview(old, nw []byte, ver int, repl string, expand boo
 		return
 	}
 	d.Raw = [2][]byte{old, nw}
-	ob, nb := editor.NewBuffer(string(old)), editor.NewBuffer(string(nw))
+	ob, nb := text.NewBuffer(string(old)), text.NewBuffer(string(nw))
 	if l := highlight.LanguageFor(d.Rel); l != nil {
 		ob.SetLanguage(l)
 		nb.SetLanguage(l)
@@ -543,7 +544,7 @@ func (d *Doc) SetRefactorDiff(rel string, old, nw []byte, expand bool) {
 		return
 	}
 	d.Raw = [2][]byte{old, nw}
-	ob, nb := editor.NewBuffer(string(old)), editor.NewBuffer(string(nw))
+	ob, nb := text.NewBuffer(string(old)), text.NewBuffer(string(nw))
 	if l := highlight.LanguageFor(rel); l != nil {
 		ob.SetLanguage(l)
 		nb.SetLanguage(l)
@@ -587,23 +588,23 @@ func NewSettingsDoc(text string) *Doc {
 
 // SetSettingsText 把设置文档的内容换成 text（新生成的、规范格式的），算已保存；光标留在原来那行（超出的到最后一行）。
 // 内容本来就是 text（保存的就是规范格式）时只算已保存，撤销历史留着。
-func (d *Doc) SetSettingsText(text string) {
+func (d *Doc) SetSettingsText(s string) {
 	d.Gen.Cancel()
 	line := 0
 	switch {
 	case d.Buf == nil:
-		d.Buf = editor.NewBuffer(text)
+		d.Buf = text.NewBuffer(s)
 		d.Buf.SetLanguage(d.language())
-	case d.Buf.String() == text:
+	case d.Buf.String() == s:
 		d.markSaved()
 		return
 	default:
 		line = d.St.CursorPos().Line
-		d.Buf.Reset(text)
+		d.Buf.Reset(s)
 	}
 	d.St.Buffer, d.St.Label = d.Buf, d.Title
-	d.Size, d.Enc = int64(len(text)), textenc.UTF8
-	d.Lines = CountLines(text)
+	d.Size, d.Enc = int64(len(s)), textenc.UTF8
+	d.Lines = CountLines(s)
 	if line > 0 {
 		d.JumpTo(Jump{Line: min(line, max(0, d.Lines-1))})
 	}
@@ -611,20 +612,20 @@ func (d *Doc) SetSettingsText(text string) {
 
 // SetSearchText 放进搜索编辑器的文字和每行指向的地方：只读、UTF-8；重写时光标留在原来那行（超出的到最后一行）。
 // 高亮（St.TextBackgrounds）清掉，界面按 Hits 重画。
-func (d *Doc) SetSearchText(text string, hits []SearchHit) {
+func (d *Doc) SetSearchText(s string, hits []SearchHit) {
 	d.Gen.Cancel()
 	d.Loading, d.Info = false, ""
 	line := 0
 	if d.Buf == nil {
-		d.Buf = editor.NewBuffer(text)
+		d.Buf = text.NewBuffer(s)
 	} else {
 		line = d.St.CursorPos().Line
-		d.Buf.Reset(text)
+		d.Buf.Reset(s)
 	}
 	d.Hits = hits
 	d.St.Buffer, d.St.Label, d.St.ReadOnly, d.St.TextBackgrounds = d.Buf, d.Title, true, nil
-	d.Size, d.Enc = int64(len(text)), textenc.UTF8
-	d.Lines = CountLines(text)
+	d.Size, d.Enc = int64(len(s)), textenc.UTF8
+	d.Lines = CountLines(s)
 	d.JumpTo(Jump{Line: min(line, max(0, d.Lines-1))})
 }
 
@@ -656,21 +657,21 @@ func NewRebase(root, title string, plan *RebasePlan) *Doc {
 }
 
 // SetTermText 换上终端内容的快照 text（末尾的空行已去掉），at 是取的时候；光标放到最后一行、滚到那里。
-func (d *Doc) SetTermText(text string, at time.Time) {
+func (d *Doc) SetTermText(s string, at time.Time) {
 	d.Gen.Cancel()
 	d.Loading, d.Info = false, ""
 	if d.Buf == nil {
-		d.Buf = editor.NewBuffer(text)
+		d.Buf = text.NewBuffer(s)
 	} else {
-		d.Buf.Reset(text)
+		d.Buf.Reset(s)
 	}
 	d.St.Buffer, d.St.Label, d.St.ReadOnly = d.Buf, d.Title, true
-	d.Size, d.Enc = int64(len(text)), textenc.UTF8
-	d.Lines, d.Snap = CountLines(text), at
+	d.Size, d.Enc = int64(len(s)), textenc.UTF8
+	d.Lines, d.Snap = CountLines(s), at
 	d.JumpTo(Jump{Line: max(0, d.Lines-1)})
 }
 
-// CountLines 是 text 有几行（空串是 0 行，末尾没有换行的最后一段也算一行）。
+// CountLines 是 s 有几行（空串是 0 行，末尾没有换行的最后一段也算一行）。
 func CountLines(text string) int {
 	if text == "" {
 		return 0
@@ -696,12 +697,12 @@ func (d *Doc) Moved(rel string) {
 func (d *Doc) Share(o *Doc) {
 	if d.Buf != o.Buf {
 		swap := d.Buf != nil && o.Buf != nil
-		var at editor.Pos
+		var at text.Pos
 		var y float64
 		if swap {
 			at, y = d.St.CursorPos(), d.St.ScrollY()
 			if at.Line >= o.Buf.LineCount()-1 {
-				at = editor.Pos{Line: o.Buf.LineCount() - 1}
+				at = text.Pos{Line: o.Buf.LineCount() - 1}
 			}
 		}
 		d.Buf, d.St.Buffer = o.Buf, o.Buf
@@ -1012,13 +1013,13 @@ type Loaded struct {
 	Text     string // 解码好的文字（二进制为空）
 	Enc      textenc.Encoding
 	Editable bool
-	Lossy    bool           // 见 Doc.Lossy
-	Broken   bool           // 见 Doc.Broken
-	Big      bool           // 超过 MaxEditBytes：只读，没读 HEAD 里的版本
-	Buf      *editor.Buffer // fresh 时在后台建好的缓冲区
-	Base     *editor.Buffer // HEAD（历史版本：父提交）里的版本，建好的；nil 为没有（或超过 MaxDiffBaseBytes）
-	BaseSum  Sum            // HEAD 里那份原始字节的摘要（超过 MaxDiffBaseBytes 没建 Base 也记）
-	Gone     string         // 历史版本：读不出来是因为这个提交不在了（GoneCommit）
+	Lossy    bool         // 见 Doc.Lossy
+	Broken   bool         // 见 Doc.Broken
+	Big      bool         // 超过 MaxEditBytes：只读，没读 HEAD 里的版本
+	Buf      *text.Buffer // fresh 时在后台建好的缓冲区
+	Base     *text.Buffer // HEAD（历史版本：父提交）里的版本，建好的；nil 为没有（或超过 MaxDiffBaseBytes）
+	BaseSum  Sum          // HEAD 里那份原始字节的摘要（超过 MaxDiffBaseBytes 没建 Base 也记）
+	Gone     string       // 历史版本：读不出来是因为这个提交不在了（GoneCommit）
 	Err      error
 	// base 是还没读的对比基准在哪（ReadFileText / ReadVersionText 留下的）：rev 为 "" 是不用读
 	base struct{ root, rev, rel string }
@@ -1029,7 +1030,7 @@ func (l *Loaded) BasePending() bool { return l.base.rev != "" }
 
 // LoadBase 读 BasePending 记下的 HEAD（历史版本：父提交）里的那份，建成对比基准；不改 l，可以在后台和主线程读 l 同时调。
 // 文件和那份有一个超过 MaxDiffBaseBytes 的只给摘要。
-func (l *Loaded) LoadBase() (*editor.Buffer, Sum) {
+func (l *Loaded) LoadBase() (*text.Buffer, Sum) {
 	if !l.BasePending() {
 		return nil, Sum{}
 	}
@@ -1087,7 +1088,7 @@ func (l *Loaded) decode(data []byte, fresh bool, enc textenc.Encoding) {
 		return
 	}
 	if fresh || l.Big {
-		l.Buf = editor.NewBuffer(l.Text)
+		l.Buf = text.NewBuffer(l.Text)
 	}
 }
 
@@ -1303,11 +1304,11 @@ func (d *Doc) ApplyDiff(gen int, dc git.DiffContent, err error, expand bool) boo
 		if d.DiffSt != nil && sameText(d.DiffSt.Old, dc.Old) && sameText(d.DiffSt.New, dc.New) {
 			return true // 没变：保留滚动位置和展开状态
 		}
-		old := editor.NewBuffer(string(dc.Old))
+		old := text.NewBuffer(string(dc.Old))
 		if l := highlight.LanguageFor(dc.OldName); l != nil {
 			old.SetLanguage(l)
 		}
-		nw := editor.NewBuffer(string(dc.New))
+		nw := text.NewBuffer(string(dc.New))
 		if l := highlight.LanguageFor(dc.NewName); l != nil {
 			nw.SetLanguage(l)
 		}
@@ -1330,7 +1331,7 @@ func (d *Doc) StopEdit() {
 	}
 	d.DiffSt.Editable = false
 	if f != nil && f.Buf != nil && d.DiffSt.New == f.Buf {
-		nw := editor.NewBuffer(f.Buf.String())
+		nw := text.NewBuffer(f.Buf.String())
 		if l := highlight.LanguageFor(d.Change.Path); l != nil {
 			nw.SetLanguage(l)
 		}
@@ -1342,12 +1343,12 @@ func (d *Doc) StopEdit() {
 // 再换上 HEAD 里的版本。大文件重读换了缓冲区，光标留在原来那行（原来在最后一行的跟到新的最后一行）。
 func (d *Doc) setText(l Loaded) {
 	swap := l.Buf != nil && d.Buf != nil
-	var at editor.Pos
+	var at text.Pos
 	var y float64
 	if swap {
 		at, y = d.St.CursorPos(), d.St.ScrollY()
 		if at.Line >= d.Buf.LineCount()-1 {
-			at = editor.Pos{Line: l.Buf.LineCount() - 1}
+			at = text.Pos{Line: l.Buf.LineCount() - 1}
 		}
 	}
 	fresh := d.Buf == nil || l.Buf != nil
@@ -1355,7 +1356,7 @@ func (d *Doc) setText(l Loaded) {
 	case l.Buf != nil:
 		d.Buf = l.Buf
 	case d.Buf == nil:
-		d.Buf = editor.NewBuffer(l.Text)
+		d.Buf = text.NewBuffer(l.Text)
 	default:
 		d.Buf.Reset(l.Text)
 	}
@@ -1381,7 +1382,7 @@ func (d *Doc) setText(l Loaded) {
 
 // SetBase 换掉槽里的对比基准（BaseBuffer 建好的 HEAD 版本）和它的摘要；nil 为没有（新文件、仓库外、大文件），
 // 有摘要没有基准的是超过 MaxDiffBaseBytes 没建（NoBase）。
-func (d *Doc) SetBase(base *editor.Buffer, sum Sum) {
+func (d *Doc) SetBase(base *text.Buffer, sum Sum) {
 	d.Base, d.BaseSum = base, sum
 	d.NoBase = base == nil && sum.OK
 	d.holdGutter()
@@ -1400,7 +1401,7 @@ func (d *Doc) holdGutter() {
 
 // ApplyBase 把后台读好的对比基准（Loaded.LoadBase）放上：这次读（gen）过期了（重读、改名重开）、
 // 文字没放上（读失败、图片、十六进制）、已经不在等基准的什么都不做并返回 false。标签关掉了也没事：只改它自己。
-func (d *Doc) ApplyBase(gen int, base *editor.Buffer, sum Sum) bool {
+func (d *Doc) ApplyBase(gen int, base *text.Buffer, sum Sum) bool {
 	if !d.Gen.Is(gen) || !d.BasePending || d.Buf == nil {
 		return false
 	}
@@ -1410,11 +1411,11 @@ func (d *Doc) ApplyBase(gen int, base *editor.Buffer, sum Sum) bool {
 }
 
 // language 是按标题认的语言（手动选了的用选的）；大文件的高亮在后台算（highlight.Wrap），别的照 mygo 的在主线程上每帧追一点。
-func (d *Doc) language() *editor.Language {
+func (d *Doc) language() *text.Language {
 	if d.Hex {
 		return nil // dump 不高亮
 	}
-	var l *editor.Language
+	var l *text.Language
 	switch d.Lang {
 	case "":
 		l = highlight.LanguageFor(d.Title)
@@ -1430,11 +1431,11 @@ func (d *Doc) language() *editor.Language {
 }
 
 // BaseBuffer 把 HEAD 里的版本（git.Blob 读到的原始字节，拿走它）和文件一样解码、建成缓冲区；nil 为没有。可以在后台调用。
-func BaseBuffer(data []byte) *editor.Buffer { return BaseBufferAs(data, "") }
+func BaseBuffer(data []byte) *text.Buffer { return BaseBufferAs(data, "") }
 
 // BaseBufferAs 和 BaseBuffer 一样，但先按文件的编码 enc 解（解得通才用，不然自动认）：短的 HEAD 版本自己认可能认成别的，
 // 手动换的编码也跟着换。
-func BaseBufferAs(data []byte, enc textenc.Encoding) *editor.Buffer {
+func BaseBufferAs(data []byte, enc textenc.Encoding) *text.Buffer {
 	if data == nil {
 		return nil
 	}
@@ -1448,7 +1449,7 @@ func BaseBufferAs(data []byte, enc textenc.Encoding) *editor.Buffer {
 	if r.Enc == textenc.Binary {
 		r.Text = string(data)
 	}
-	return editor.NewBuffer(r.Text)
+	return text.NewBuffer(r.Text)
 }
 
 // Sum 是一份原始字节的摘要（长度 + SHA-256），零值是"没有这份"（新文件、仓库外、大文件不读）。
@@ -1466,12 +1467,12 @@ func SumOf(data []byte) Sum {
 	return Sum{OK: true, Len: len(data), Hash: sha256.Sum256(data)}
 }
 
-func sameText(b *editor.Buffer, data []byte) bool {
+func sameText(b *text.Buffer, data []byte) bool {
 	if b == nil || data == nil {
 		return b == nil && data == nil
 	}
-	text := decodeBase(data)
-	return b.Len() == len(text) && b.String() == text
+	s := decodeBase(data)
+	return b.Len() == len(s) && b.String() == s
 }
 
 // Stat 是磁盘上文件现在的修改时间和大小。可以在后台调用。

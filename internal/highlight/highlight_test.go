@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/ui/editor"
+	"github.com/lemoeade/grove/internal/text"
 )
 
 // source 是至少 n 字节的 Go 代码，有跨行的块注释和原始字符串（行首的状态不是 0），还有一行比 maxTokenize 长的。
@@ -30,9 +30,9 @@ func source(n int) string {
 	return b.String()
 }
 
-func goTokenizer(t *testing.T) editor.Tokenizer {
+func goTokenizer(t *testing.T) text.Tokenizer {
 	t.Helper()
-	l := editor.LanguageFor("a.go")
+	l := text.LanguageFor("a.go")
 	if l == nil || l.Tokenizer == nil {
 		t.Fatal("mygo 不认识 .go")
 	}
@@ -65,11 +65,11 @@ func waitIdle(t *testing.T) {
 }
 
 // same 比较两个高亮器每一行的词和 final。
-func same(t *testing.T, text editor.Snapshot, got, want editor.Highlighter) {
+func same(t *testing.T, snap text.Snapshot, got, want text.Highlighter) {
 	t.Helper()
-	var a, b []editor.Token
-	for i := range text.LineCount() {
-		line := text.Line(i)
+	var a, b []text.Token
+	for i := range snap.LineCount() {
+		line := snap.Line(i)
 		var fa, fb bool
 		a, fa = got.Tokens(i, line, a[:0])
 		b, fb = want.Tokens(i, line, b[:0])
@@ -79,9 +79,9 @@ func same(t *testing.T, text editor.Snapshot, got, want editor.Highlighter) {
 	}
 }
 
-func reference(t editor.Tokenizer, text editor.Snapshot) editor.Highlighter {
-	h := editor.NewTokenHighlighter(t, text)
-	for !h.Highlight(text.LineCount()-1, time.Second) {
+func reference(t text.Tokenizer, snap text.Snapshot) text.Highlighter {
+	h := text.NewTokenHighlighter(t, snap)
+	for !h.Highlight(snap.LineCount()-1, time.Second) {
 	}
 	return h
 }
@@ -90,10 +90,10 @@ func reference(t editor.Tokenizer, text editor.Snapshot) editor.Highlighter {
 // 没算到的行 final 为假；Highlight 总是 true；算完 invalidate 至少一次，goroutine 退出。
 func TestMatchesTokenHighlighter(t *testing.T) {
 	tok := goTokenizer(t)
-	text := editor.NewBuffer(source(300 << 10)).Snapshot()
+	snap := text.NewBuffer(source(300 << 10)).Snapshot()
 	var inv atomic.Int64
-	h := New(tok, text, func() { inv.Add(1) })
-	if !h.Highlight(text.LineCount()-1, 0) {
+	h := New(tok, snap, func() { inv.Add(1) })
+	if !h.Highlight(snap.LineCount()-1, 0) {
 		t.Error("Highlight 应总是返回 true")
 	}
 	waitDone(t, h)
@@ -101,11 +101,11 @@ func TestMatchesTokenHighlighter(t *testing.T) {
 	if inv.Load() == 0 {
 		t.Error("算完应 invalidate")
 	}
-	same(t, text, h, reference(tok, text))
+	same(t, snap, h, reference(tok, snap))
 
 	// 空的、只有一行没换行的
 	for _, s := range []string{"", "package p", "/* 没关上"} {
-		snap := editor.NewBuffer(s).Snapshot()
+		snap := text.NewBuffer(s).Snapshot()
 		h := New(tok, snap, func() {})
 		waitDone(t, h)
 		same(t, snap, h, reference(tok, snap))
@@ -116,15 +116,15 @@ func TestMatchesTokenHighlighter(t *testing.T) {
 // 没算到的行：按状态 0 猜一份词（和 mygo 的一样），final 为假。
 func TestTokensBeforeDone(t *testing.T) {
 	tok := goTokenizer(t)
-	text := editor.NewBuffer(source(64 << 10)).Snapshot()
+	snap := text.NewBuffer(source(64 << 10)).Snapshot()
 	h := &Highlighter{t: tok, inv: func() {}}
-	r := &run{text: text, states: make([]uint64, text.LineCount())}
+	r := &run{text: snap, states: make([]uint64, snap.LineCount())}
 	r.done.Store(1)
 	h.run = r // 不开 goroutine：只看第 0 行算到了
-	if _, final := h.Tokens(0, text.Line(0), nil); !final {
+	if _, final := h.Tokens(0, snap.Line(0), nil); !final {
 		t.Error("第 0 行总是算到了的")
 	}
-	toks, final := h.Tokens(5, text.Line(5), nil)
+	toks, final := h.Tokens(5, snap.Line(5), nil)
 	if final || len(toks) == 0 {
 		t.Errorf("没算到的行应先猜一份词、final 为假：%v %v", toks, final)
 	}
@@ -133,16 +133,16 @@ func TestTokensBeforeDone(t *testing.T) {
 // Edit：停下旧的、从改动那行接着算，结果和整份重算的一样；改得很快（旧的还没算完）也一样；旧的 goroutine 都退出。
 func TestEdit(t *testing.T) {
 	tok := goTokenizer(t)
-	buf := editor.NewBuffer(source(2 << 20))
-	text := buf.Snapshot()
-	h := New(tok, text, func() {})
+	buf := text.NewBuffer(source(2 << 20))
+	snap := buf.Snapshot()
+	h := New(tok, snap, func() {})
 	edit := func(start, end int, s string) {
 		old := buf.Snapshot()
-		buf.Edit(editor.Edit{Start: start, End: end, Text: s})
-		h.Edit(old, buf.Snapshot(), []editor.Change{{OldStart: start, OldEnd: end, NewStart: start, NewEnd: start + len(s)}})
+		buf.Edit(text.Edit{Start: start, End: end, Text: s})
+		h.Edit(old, buf.Snapshot(), []text.Change{{OldStart: start, OldEnd: end, NewStart: start, NewEnd: start + len(s)}})
 	}
 	// 马上改（旧的多半还在算）：在第 100 行开头开一个块注释，后面全成了注释
-	at := text.LineStart(100)
+	at := snap.LineStart(100)
 	edit(at, at, "/* ")
 	// 再在后面关上
 	at2 := buf.Snapshot().LineStart(5000)
@@ -163,7 +163,7 @@ func TestEdit(t *testing.T) {
 // For：同一种语言每次同一个指针，名字、缩进照 mygo 的；不认识的为 nil，没有 Tokenizer 的原样。
 func TestFor(t *testing.T) {
 	a, b := For("a.go"), For("b.go")
-	base := editor.LanguageFor("a.go")
+	base := text.LanguageFor("a.go")
 	if a == nil || a != b || a == base || a.Highlighter == nil || a.Tokenizer == nil {
 		t.Fatalf("For(.go)：%p %p base %p", a, b, base)
 	}

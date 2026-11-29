@@ -9,12 +9,11 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/egoist/mygo/ui/editor"
-
 	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/lsp"
 	"github.com/lemoeade/grove/internal/snippets"
+	"github.com/lemoeade/grove/internal/text"
 )
 
 // 这个文件是语言服务器的补全（第 2 期）。按词补全（wordcomplete.go）照旧先给片段和词，服务器开着、就绪时同时问它：
@@ -35,7 +34,7 @@ const lspComplMax = 200 // 合并后的列表最多这么多项
 
 // lspTick 是 LSPTick 上一帧看到的 d：版本、主光标、长度。
 type lspTick struct {
-	buf    *editor.Buffer
+	buf    *text.Buffer
 	ver    uint64
 	cur, n int
 }
@@ -48,14 +47,14 @@ type lspCompl struct {
 
 	// 发请求时的样子：d、起点、它之前的片段和词（不全的结果重新问时接着用）
 	d     *docs.Doc
-	buf   *editor.Buffer
+	buf   *text.Buffer
 	start int
-	local []editor.Completion
+	local []text.Completion
 	nsnip int // local 里前 nsnip 个是片段
 
 	// 最后一次合并进列表的结果
 	items      map[string]*lspComplEntry // complKey → 服务器的那项
-	shown      []editor.Completion       // 合并好给出去的（测试看）
+	shown      []text.Completion         // 合并好给出去的（测试看）
 	incomplete bool
 	resCur     int // 那次请求时的光标和长度（服务器的偏移按那份文本算）
 	resN       int
@@ -74,8 +73,8 @@ type lspComplEntry struct {
 	doc       string             // 文档（Resolve 回来的或本来就有的）
 }
 
-// complKey 认出列表里的一项（接的时候界面给回来的是 editor.Completion）。
-func complKey(c editor.Completion) string {
+// complKey 认出列表里的一项（接的时候界面给回来的是 text.Completion）。
+func complKey(c text.Completion) string {
 	return c.Label + "\x00" + c.Detail + "\x00" + c.Insert
 }
 
@@ -126,7 +125,7 @@ func (a *App) CompletionTrigger(d *docs.Doc, text string) bool {
 }
 
 // lspComplete 是 Complete 的后半：片段和词已经给了（local，前 nsnip 个是片段），服务器开着时再问它。
-func (a *App) lspComplete(d *docs.Doc, req editor.CompletionRequest, local []editor.Completion, nsnip int) {
+func (a *App) lspComplete(d *docs.Doc, req text.CompletionRequest, local []text.Completion, nsnip int) {
 	a.lspCancelCompl()
 	reg, f := a.lspComplReady(d)
 	if reg == nil || !req.Explicit && a.St.Settings.NoWordComplete {
@@ -248,34 +247,34 @@ func complDoc(m lsp.MarkupContent) string {
 }
 
 // lspComplKind 是协议里的补全种类在 mygo 列表里的图标。
-func lspComplKind(k lsp.CompletionItemKind) editor.CompletionKind {
+func lspComplKind(k lsp.CompletionItemKind) text.CompletionKind {
 	switch k {
 	case lsp.CompletionMethod:
-		return editor.CompletionMethod
+		return text.CompletionMethod
 	case lsp.CompletionFunction, lsp.CompletionConstructor:
-		return editor.CompletionFunction
+		return text.CompletionFunction
 	case lsp.CompletionField, lsp.CompletionProperty:
-		return editor.CompletionField
+		return text.CompletionField
 	case lsp.CompletionVariable:
-		return editor.CompletionVariable
+		return text.CompletionVariable
 	case lsp.CompletionClass, lsp.CompletionInterface, lsp.CompletionStruct, lsp.CompletionEnum, lsp.CompletionTypeParameter:
-		return editor.CompletionType
+		return text.CompletionType
 	case lsp.CompletionModule:
-		return editor.CompletionModule
+		return text.CompletionModule
 	case lsp.CompletionConstant, lsp.CompletionEnumMember, lsp.CompletionValue:
-		return editor.CompletionConstant
+		return text.CompletionConstant
 	case lsp.CompletionKeyword:
-		return editor.CompletionKeyword
+		return text.CompletionKeyword
 	case lsp.CompletionSnippet:
-		return editor.CompletionSnippet
+		return text.CompletionSnippet
 	}
-	return editor.CompletionText
+	return text.CompletionText
 }
 
 // mergeCompletions 合并补全列表：服务器的（已经排好）在前，片段其次，再是词里和服务器的名字不重复的；一共不超过 lspComplMax。
 // 返回给编辑器的项和 complKey → 服务器那项。
-func mergeCompletions(ents []*lspComplEntry, snips, words []editor.Completion) ([]editor.Completion, map[string]*lspComplEntry) {
-	out := make([]editor.Completion, 0, min(lspComplMax, len(ents)+len(snips)+len(words)))
+func mergeCompletions(ents []*lspComplEntry, snips, words []text.Completion) ([]text.Completion, map[string]*lspComplEntry) {
+	out := make([]text.Completion, 0, min(lspComplMax, len(ents)+len(snips)+len(words)))
 	byKey := map[string]*lspComplEntry{}
 	labels := map[string]bool{}
 	room := max(0, lspComplMax-len(snips))
@@ -283,7 +282,7 @@ func mergeCompletions(ents []*lspComplEntry, snips, words []editor.Completion) (
 		if len(out) >= room {
 			break
 		}
-		it := editor.Completion{Label: e.it.Label, Detail: e.it.Detail, Kind: lspComplKind(e.it.Kind), Insert: e.text,
+		it := text.Completion{Label: e.it.Label, Detail: e.it.Detail, Kind: lspComplKind(e.it.Kind), Insert: e.text,
 			Documentation: e.doc, FilterText: e.it.FilterText}
 		if it.FilterText == it.Label {
 			it.FilterText = ""
@@ -326,7 +325,7 @@ func (a *App) lspShowCompletions(d *docs.Doc, res lsp.Completion, ents []*lspCom
 }
 
 // LSPCompletions 是最后一次合并进列表的项（测试、界面调试用；没有服务器的结果为 nil）和服务器说的列表不全。
-func (a *App) LSPCompletions(d *docs.Doc) (items []editor.Completion, incomplete bool) {
+func (a *App) LSPCompletions(d *docs.Doc) (items []text.Completion, incomplete bool) {
 	if c := &a.lsps.compl; c.d == d && c.items != nil {
 		return c.shown, c.incomplete
 	}
@@ -335,7 +334,7 @@ func (a *App) LSPCompletions(d *docs.Doc) (items []editor.Completion, incomplete
 
 // AcceptCompletion 是 ged 上接列表里的一项（回车、Tab、点）：服务器给的那项按它的改动做（主改动加 additionalTextEdits，
 // 一次 Buf.Edit、一步撤销），片段开跳位会话，返回 true。不是服务器的项（片段、词）、对不上了返回 false，调用方照旧插 Insert。
-func (a *App) AcceptCompletion(d *docs.Doc, start int, it editor.Completion) bool {
+func (a *App) AcceptCompletion(d *docs.Doc, start int, it text.Completion) bool {
 	c := &a.lsps.compl
 	e := c.items[complKey(it)]
 	if e == nil || c.d != d || c.buf != d.Buf || !snipEditable(d) || len(d.St.Selections()) != 1 {
@@ -352,14 +351,14 @@ func (a *App) AcceptCompletion(d *docs.Doc, start int, it editor.Completion) boo
 	if e.it.End > c.resCur {
 		en = cur + e.it.End - c.resCur // 光标后面要换掉的（服务器按请求那份文本算的）
 	}
-	text, ex := e.text, e.ex
+	txt, ex := e.text, e.ex
 	if e.it.Snippet {
 		indent, unit := a.snipIndent(d, st)
 		ex = snippets.Expand(e.it.InsertText, indent, unit)
-		text = ex.Text
+		txt = ex.Text
 	}
 	edits, shift := lspExtraEdits(e.it.AdditionalEdits, st, c.resCur, cur)
-	edits = append(edits, editor.Edit{Start: st, End: min(en, n), Text: text})
+	edits = append(edits, text.Edit{Start: st, End: min(en, n), Text: txt})
 	a.lspCancelCompl()
 	d.SnipOffer, a.words.offer = nil, nil
 	d.Buf.Edit(edits...)
@@ -367,21 +366,21 @@ func (a *App) AcceptCompletion(d *docs.Doc, start int, it editor.Completion) boo
 	if e.it.Snippet && len(ex.Stops) > 0 {
 		a.startSnippet(d, at, ex)
 	} else {
-		d.St.Select(at+len(text), at+len(text))
+		d.St.Select(at+len(txt), at+len(txt))
 	}
 	return true
 }
 
 // lspExtraEdits 把 additionalTextEdits（请求那份文本里的偏移，cur0 是那时的光标）换到现在（光标在 cur，之间只在光标处打了字）：
 // 在主改动起点 st 之前的不动，在 cur0 之后的挪 cur-cur0，和正在打的词重叠的不要。shift 是 st 之前的改动让 st 挪了多少。
-func lspExtraEdits(extra []lsp.Edit, st, cur0, cur int) (edits []editor.Edit, shift int) {
+func lspExtraEdits(extra []lsp.Edit, st, cur0, cur int) (edits []text.Edit, shift int) {
 	for _, x := range extra {
 		switch {
 		case x.End <= st && x.End <= min(cur0, cur):
-			edits = append(edits, editor.Edit{Start: x.Start, End: x.End, Text: x.NewText})
+			edits = append(edits, text.Edit{Start: x.Start, End: x.End, Text: x.NewText})
 			shift += len(x.NewText) - (x.End - x.Start)
 		case x.Start >= cur0:
-			edits = append(edits, editor.Edit{Start: x.Start + cur - cur0, End: x.End + cur - cur0, Text: x.NewText})
+			edits = append(edits, text.Edit{Start: x.Start + cur - cur0, End: x.End + cur - cur0, Text: x.NewText})
 		}
 	}
 	return edits, shift
@@ -400,7 +399,7 @@ type CompletionInfo struct {
 }
 
 // CompletionInfo 是 d 的补全列表里 it 那项的说明。
-func (a *App) CompletionInfo(d *docs.Doc, it editor.Completion) (CompletionInfo, bool) {
+func (a *App) CompletionInfo(d *docs.Doc, it text.Completion) (CompletionInfo, bool) {
 	c := &a.lsps.compl
 	e := c.items[complKey(it)]
 	if e == nil || c.d != d {
@@ -412,7 +411,7 @@ func (a *App) CompletionInfo(d *docs.Doc, it editor.Completion) (CompletionInfo,
 
 // ResolveCompletion 是 ged 的列表选中了 it（每帧调，便宜）：服务器给的、还没有文档、服务器支持 resolve 时问一次，
 // 回来把文档放进列表那一项（d.EdCompl）。
-func (a *App) ResolveCompletion(d *docs.Doc, it editor.Completion) {
+func (a *App) ResolveCompletion(d *docs.Doc, it text.Completion) {
 	c := &a.lsps.compl
 	e := c.items[complKey(it)]
 	if e == nil || c.d != d || e.resolving || e.resolved {
@@ -503,7 +502,7 @@ func (a *App) lspComplTick(d *docs.Doc, changed, typing bool, typed string, prev
 		return
 	}
 	if !d.UsingEd() && typed != "" && !strings.ContainsAny(typed, ".:>") && !isIdentText(typed) && a.CompletionTrigger(d, typed) {
-		a.Complete(d, editor.CompletionRequest{Offset: cur, Version: d.Buf.Version()})
+		a.Complete(d, text.CompletionRequest{Offset: cur, Version: d.Buf.Version()})
 	}
 }
 
@@ -603,7 +602,7 @@ func abs(x int) int {
 }
 
 // lspSweepTicks 丢掉已经关了的标签的 LSPTick 记录和大纲请求（lspSweep 里，live 是还有标签拿着的缓冲区）。
-func (a *App) lspSweepTicks(live map[*editor.Buffer]bool) {
+func (a *App) lspSweepTicks(live map[*text.Buffer]bool) {
 	for d, t := range a.lsps.ticks {
 		if !live[t.buf] || d.Buf != t.buf {
 			delete(a.lsps.ticks, d)

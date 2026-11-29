@@ -6,12 +6,12 @@ import (
 	"time"
 
 	wui "github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/editor"
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/text"
 	"github.com/lemoeade/grove/internal/uitest"
 )
 
@@ -123,9 +123,9 @@ func TestBlameGutter(t *testing.T) {
 }
 
 // editAt 是把第 line 行整行换成 text 的编辑。
-func editAt(d *docs.Doc, line int, text string) editor.Edit {
-	start := d.Buf.Offset(editor.Pos{Line: line})
-	return editor.Edit{Start: start, End: start + len(uitest.Line(d, line)), Text: text}
+func editAt(d *docs.Doc, line int, txt string) text.Edit {
+	start := d.Buf.Offset(text.Pos{Line: line})
+	return text.Edit{Start: start, End: start + len(uitest.Line(d, line)), Text: txt}
 }
 
 // 行内 blame（设置 Git 页 / view.inlineBlame）：键盘所在的文件标签光标行行尾一条"作者，多久前 · 摘要"
@@ -148,12 +148,12 @@ func TestInlineBlame(t *testing.T) {
 		t.Fatal("没开就读了 blame")
 	}
 	cursor := func(d *docs.Doc, line int) {
-		at := d.Buf.Offset(editor.Pos{Line: line, Col: 1})
+		at := d.Buf.Offset(text.Pos{Line: line, Col: 1})
 		uitest.Select(d, at, at)
 		tt.Frame()
 	}
 	end := func(d *docs.Doc, line int) int {
-		return d.Buf.Offset(editor.Pos{Line: line, Col: len(uitest.Line(d, line))})
+		return d.Buf.Offset(text.Pos{Line: line, Col: len(uitest.Line(d, line))})
 	}
 	a.Exec("view.inlineBlame")
 	if !a.St.Settings.InlineBlame {

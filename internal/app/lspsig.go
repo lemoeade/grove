@@ -6,12 +6,12 @@ import (
 	"strings"
 
 	wui "github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/editor"
 
 	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/lsp"
+	"github.com/lemoeade/grove/internal/text"
 )
 
 // 这个文件是签名帮助（第 2 期）：光标在函数调用的括号里时，在 "(" 上方提示这个函数的签名，标出正在填的参数。
@@ -30,7 +30,7 @@ const sigScanMax = 8 << 10 // 往回找调用的 "(" 最多看这么多字节
 // lspSig 是签名帮助的状态。
 type lspSig struct {
 	d        *docs.Doc
-	buf      *editor.Buffer
+	buf      *text.Buffer
 	seq      core.Latest
 	cancel   context.CancelFunc
 	active   bool // 开着（或在等第一次结果）
@@ -67,7 +67,7 @@ func (a *App) CloseSignature(d *docs.Doc) bool {
 
 // callOpen 是 cur 所在的函数调用的 "(" 的偏移：往回找没配上的 "("，碰到同一层的 { } ; 停（出了语句）；没有为 -1。
 // 不认字符串、注释（字符串里的括号会认错，最多多问一次服务器，它说没有就关）。
-func callOpen(b *editor.Buffer, cur int) int {
+func callOpen(b *text.Buffer, cur int) int {
 	lo := max(0, cur-sigScanMax)
 	s := b.Slice(lo, cur)
 	depth := 0

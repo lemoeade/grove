@@ -4,11 +4,10 @@ import (
 	"errors"
 	"strings"
 
-	"github.com/egoist/mygo/ui/editor"
-
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
+	"github.com/lemoeade/grove/internal/text"
 )
 
 // 这个文件是 Diff 标签里一块改动（hunk）上的按钮：未暂存的 diff（索引 ↔ 工作区）能暂存、丢弃这一块，
@@ -33,7 +32,7 @@ func HunkOps(d *docs.Doc) (stage, unstage, discard bool) {
 
 // hunkPatch 是 d 里第 h 块的补丁：stage 为真时从旧的一边套上这一块（git apply 正着打），否则从新的一边
 // 去掉这一块（反着打）。ok 为 false 时这一块已经对不上（diff 刚重读过），什么也不做。
-func hunkPatch(d *docs.Doc, h editor.DiffHunk, stage bool) (string, bool) {
+func hunkPatch(d *docs.Doc, h text.DiffHunk, stage bool) (string, bool) {
 	old, nw := d.Raw[0], d.Raw[1]
 	if stage {
 		to, ok := git.ReplaceLines(old, h.OldStart, h.OldEnd, nw, h.NewStart, h.NewEnd)
@@ -44,12 +43,12 @@ func hunkPatch(d *docs.Doc, h editor.DiffHunk, stage bool) (string, bool) {
 }
 
 // hunkNote 是输出栏里那条 git apply 后面的说明：哪个文件、哪几行。
-func hunkNote(d *docs.Doc, h editor.DiffHunk) string {
+func hunkNote(d *docs.Doc, h text.DiffHunk) string {
 	return i18n.Tf("（%s 第 %d 行起的一块）", d.Change.Path, h.NewStart+1)
 }
 
 // applyHunk 把补丁交给 git apply；补丁空了（两边已经一样）就不跑。
-func (a *App) applyHunk(d *docs.Doc, h editor.DiffHunk, label string, stage bool, args ...string) {
+func (a *App) applyHunk(d *docs.Doc, h text.DiffHunk, label string, stage bool, args ...string) {
 	r := a.RepoOf(d)
 	if r == nil {
 		return
@@ -63,17 +62,17 @@ func (a *App) applyHunk(d *docs.Doc, h editor.DiffHunk, label string, stage bool
 }
 
 // StageHunk 暂存未暂存 diff 里的一块（git apply --cached）。
-func (a *App) StageHunk(d *docs.Doc, h editor.DiffHunk) {
+func (a *App) StageHunk(d *docs.Doc, h text.DiffHunk) {
 	a.applyHunk(d, h, i18n.T("暂存这一块"), true, "apply", "--cached")
 }
 
 // UnstageHunk 取消暂存已暂存 diff 里的一块（git apply --cached -R）。
-func (a *App) UnstageHunk(d *docs.Doc, h editor.DiffHunk) {
+func (a *App) UnstageHunk(d *docs.Doc, h text.DiffHunk) {
 	a.applyHunk(d, h, i18n.T("取消暂存这一块"), false, "apply", "--cached", "-R")
 }
 
 // DiscardHunk 丢弃未暂存 diff 里的一块（git apply -R，改工作区里的文件）；先问。
-func (a *App) DiscardHunk(d *docs.Doc, h editor.DiffHunk) {
+func (a *App) DiscardHunk(d *docs.Doc, h text.DiffHunk) {
 	n := max(h.NewEnd-h.NewStart, h.OldEnd-h.OldStart)
 	lines := strings.TrimSpace(i18n.Tn("第 %d 行起的 %d 行", h.NewStart+1, n))
 	a.AskDanger(i18n.Tf("丢弃 %s 里的这一块改动？", d.Change.Path),

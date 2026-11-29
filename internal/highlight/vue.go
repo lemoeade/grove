@@ -4,7 +4,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/egoist/mygo/ui/editor"
+	"github.com/lemoeade/grove/internal/text"
 )
 
 // Vue 单文件组件（.vue）的高亮。mygo 把 .vue 当 HTML：<script> 一律按 JavaScript 分（lang="ts" 不管），
@@ -16,7 +16,7 @@ import (
 // 带了 lang="ts"，第 7–8 位是刚分完名字的属性是什么（vueAttr*），第 24–63 位是里面那段代码的分词器的状态
 // （mygo 的分词器最多用 40 位：模式 8、括号深度 8、括号栈 24）。
 type vueLexer struct {
-	js, ts, css editor.Tokenizer
+	js, ts, css text.Tokenizer
 }
 
 const (
@@ -47,9 +47,9 @@ const (
 const vueInnerShift = 24
 
 // vueOut 攒一行的词：和 mygo 的一样，同类的接上，到不了更后面的不要。
-type vueOut struct{ toks []editor.Token }
+type vueOut struct{ toks []text.Token }
 
-func (o *vueOut) add(end int, k editor.TokenKind) {
+func (o *vueOut) add(end int, k text.TokenKind) {
 	if end <= 0 {
 		return
 	}
@@ -63,29 +63,29 @@ func (o *vueOut) add(end int, k editor.TokenKind) {
 			return
 		}
 	}
-	o.toks = append(o.toks, editor.Token{End: end, Kind: k})
+	o.toks = append(o.toks, text.Token{End: end, Kind: k})
 }
 
 // code 用 t 从 inner 分 line[from:to]，词挪到这一行里；剩下没分到的算普通文字。返回 t 分完的状态。
-func (o *vueOut) code(t editor.Tokenizer, line string, from, to int, inner uint64, scratch *[]editor.Token) uint64 {
+func (o *vueOut) code(t text.Tokenizer, line string, from, to int, inner uint64, scratch *[]text.Token) uint64 {
 	if t != nil && to > from {
 		*scratch, inner = t.Tokenize(line[from:to], inner, (*scratch)[:0])
 		for _, tk := range *scratch {
 			o.add(from+tk.End, tk.Kind)
 		}
 	}
-	o.add(to, editor.TokenText)
+	o.add(to, text.TokenText)
 	return inner
 }
 
-func (v *vueLexer) Tokenize(line string, state uint64, tokens []editor.Token) ([]editor.Token, uint64) {
+func (v *vueLexer) Tokenize(line string, state uint64, tokens []text.Token) ([]text.Token, uint64) {
 	out := vueOut{toks: tokens}
 	mode := int(state & 0xf)
 	embed := int(state >> 4 & 3)
 	ts := state>>6&1 == 1
 	attr := int(state >> 7 & 3)
 	inner := state >> vueInnerShift
-	var scratch []editor.Token
+	var scratch []text.Token
 	n := len(line)
 	for i := 0; i < n; {
 		switch mode {
@@ -115,7 +115,7 @@ func (v *vueLexer) Tokenize(line string, state uint64, tokens []editor.Token) ([
 			inner = out.code(v.ts, line, i, stop, inner, &scratch)
 			i = stop
 			if end >= 0 {
-				out.add(i+2, editor.TokenPunctuation)
+				out.add(i+2, text.TokenPunctuation)
 				i += 2
 				mode, inner = vText, 0
 			}
@@ -132,18 +132,18 @@ func (v *vueLexer) Tokenize(line string, state uint64, tokens []editor.Token) ([
 			inner = out.code(v.ts, line, i, stop, inner, &scratch)
 			i = stop
 			if end >= 0 {
-				out.add(i+1, editor.TokenString)
+				out.add(i+1, text.TokenString)
 				i++
 				mode, inner = vTag, 0
 			}
 		case vComment:
 			end := strings.Index(line[i:], "-->")
 			if end < 0 {
-				out.add(n, editor.TokenComment)
+				out.add(n, text.TokenComment)
 				i = n
 				continue
 			}
-			out.add(i+end+3, editor.TokenComment)
+			out.add(i+end+3, text.TokenComment)
 			i += end + 3
 			mode = vText
 		case vDouble, vSingle:
@@ -153,18 +153,18 @@ func (v *vueLexer) Tokenize(line string, state uint64, tokens []editor.Token) ([
 			}
 			end := strings.IndexByte(line[i:], q)
 			if end < 0 {
-				out.add(n, editor.TokenString)
+				out.add(n, text.TokenString)
 				i = n
 				continue
 			}
-			out.add(i+end+1, editor.TokenString)
+			out.add(i+end+1, text.TokenString)
 			i += end + 1
 			mode = vTag
 		case vTag:
 			c := line[i]
 			switch {
 			case c == '>':
-				out.add(i+1, editor.TokenPunctuation)
+				out.add(i+1, text.TokenPunctuation)
 				i++
 				mode = vText
 				switch embed {
@@ -178,11 +178,11 @@ func (v *vueLexer) Tokenize(line string, state uint64, tokens []editor.Token) ([
 				}
 				embed, attr = vueEmbedNone, vueAttrPlain
 			case c == '/' && i+1 < n && line[i+1] == '>':
-				out.add(i+2, editor.TokenPunctuation)
+				out.add(i+2, text.TokenPunctuation)
 				i += 2
 				mode, embed, attr, ts = vText, vueEmbedNone, vueAttrPlain, false
 			case c == '"' || c == '\'':
-				out.add(i+1, editor.TokenString)
+				out.add(i+1, text.TokenString)
 				i++
 				switch {
 				case attr == vueAttrDirective && c == '"':
@@ -208,10 +208,10 @@ func (v *vueLexer) Tokenize(line string, state uint64, tokens []editor.Token) ([
 				}
 				attr = vueAttrPlain
 			case c == '=':
-				out.add(i+1, editor.TokenOperator)
+				out.add(i+1, text.TokenOperator)
 				i++
 			case c == ' ' || c == '\t' || c == '\r':
-				out.add(i+1, editor.TokenText)
+				out.add(i+1, text.TokenText)
 				i++
 			default:
 				j := i
@@ -221,7 +221,7 @@ func (v *vueLexer) Tokenize(line string, state uint64, tokens []editor.Token) ([
 				if j == i {
 					j++
 				}
-				out.add(j, editor.TokenAttribute)
+				out.add(j, text.TokenAttribute)
 				attr = attrKind(line[i:j])
 				i = j
 			}
@@ -229,11 +229,11 @@ func (v *vueLexer) Tokenize(line string, state uint64, tokens []editor.Token) ([
 			c := line[i]
 			switch {
 			case strings.HasPrefix(line[i:], "<!--"):
-				out.add(i+4, editor.TokenComment)
+				out.add(i+4, text.TokenComment)
 				i += 4
 				mode = vComment
 			case strings.HasPrefix(line[i:], "{{"):
-				out.add(i+2, editor.TokenPunctuation)
+				out.add(i+2, text.TokenPunctuation)
 				i += 2
 				mode, inner = vInterp, 0
 			case c == '<' && i+1 < n && (line[i+1] == '!' || line[i+1] == '?'):
@@ -241,22 +241,22 @@ func (v *vueLexer) Tokenize(line string, state uint64, tokens []editor.Token) ([
 				for j < n && line[j] != '>' && line[j] != ' ' {
 					j++
 				}
-				out.add(j, editor.TokenMeta)
+				out.add(j, text.TokenMeta)
 				i = j
 				mode = vTag
 			case c == '<' && i+1 < n && (line[i+1] == '/' || isLetter(line[i+1])):
-				out.add(i+1, editor.TokenPunctuation)
+				out.add(i+1, text.TokenPunctuation)
 				j := i + 1
 				closing := line[j] == '/'
 				if closing {
-					out.add(j+1, editor.TokenPunctuation)
+					out.add(j+1, text.TokenPunctuation)
 					j++
 				}
 				k := j
 				for k < n && (isIdentByte(line[k]) || line[k] == '-' || line[k] == ':' || line[k] == '.') {
 					k++
 				}
-				out.add(k, editor.TokenTag)
+				out.add(k, text.TokenTag)
 				embed, attr, ts = vueEmbedNone, vueAttrPlain, false
 				if !closing {
 					switch strings.ToLower(line[j:k]) {
@@ -274,10 +274,10 @@ func (v *vueLexer) Tokenize(line string, state uint64, tokens []editor.Token) ([
 					j++
 				}
 				if j < n && line[j] == ';' {
-					out.add(j+1, editor.TokenEscape)
+					out.add(j+1, text.TokenEscape)
 					i = j + 1
 				} else {
-					out.add(i+1, editor.TokenText)
+					out.add(i+1, text.TokenText)
 					i++
 				}
 			default:
@@ -285,7 +285,7 @@ func (v *vueLexer) Tokenize(line string, state uint64, tokens []editor.Token) ([
 				for j < n && line[j] != '<' && line[j] != '&' && !strings.HasPrefix(line[j:], "{{") {
 					j++
 				}
-				out.add(j, editor.TokenText)
+				out.add(j, text.TokenText)
 				i = j
 			}
 		}
@@ -323,17 +323,17 @@ func indexFold(s, sub string) int {
 }
 
 // vue 是 Vue 这种语言：缩进、括号、注释都照 mygo 的 HTML，分词换成 vueLexer。
-var vue = sync.OnceValue(func() *editor.Language {
-	html := editor.LanguageNamed("HTML")
-	l := &editor.Language{Name: "Vue", Extensions: []string{".vue"}, BlockComment: [2]string{"<!--", "-->"}, TabSize: 2}
+var vue = sync.OnceValue(func() *text.Language {
+	html := text.LanguageNamed("HTML")
+	l := &text.Language{Name: "Vue", Extensions: []string{".vue"}, BlockComment: [2]string{"<!--", "-->"}, TabSize: 2}
 	if html != nil {
 		c := *html
 		c.Name, c.Extensions, c.Filenames = "Vue", []string{".vue"}, nil
 		c.Highlighter = nil
 		l = &c
 	}
-	tok := func(name string) editor.Tokenizer {
-		if x := editor.LanguageNamed(name); x != nil {
+	tok := func(name string) text.Tokenizer {
+		if x := text.LanguageNamed(name); x != nil {
 			return x.Tokenizer
 		}
 		return nil
@@ -343,4 +343,4 @@ var vue = sync.OnceValue(func() *editor.Language {
 })
 
 // Vue 是 Vue 单文件组件这种语言（同一个指针）。
-func Vue() *editor.Language { return vue() }
+func Vue() *text.Language { return vue() }

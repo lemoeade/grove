@@ -6,13 +6,13 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	"github.com/egoist/mygo/ui/editor"
+	"github.com/lemoeade/grove/internal/text"
 )
 
 // 外部格式化套上的改动：套到 old 上得到 new，没动的行不在改动里，改了的行收窄到不同的那几个字（不切开 UTF-8 字符）。
 func TestLineEdits(t *testing.T) {
-	apply := func(old string, edits []editor.Edit) string {
-		b := editor.NewBuffer(old)
+	apply := func(old string, edits []text.Edit) string {
+		b := text.NewBuffer(old)
 		b.Edit(edits...)
 		return b.String()
 	}
@@ -36,13 +36,13 @@ func TestLineEdits(t *testing.T) {
 	}
 	for _, c := range []struct {
 		old, new string
-		want     editor.Edit
+		want     text.Edit
 	}{
-		{"x\n\tprintln(\"你好\")\n", "x\n\tPRINTLN(\"你好\")\n", editor.Edit{Start: 3, End: 10, Text: "PRINTLN"}},
-		{"a\n b\n", "a\n\tb\n", editor.Edit{Start: 2, End: 3, Text: "\t"}},
-		{"var x  = 1\n", "var x = 1\n", editor.Edit{Start: 6, End: 7}},
-		{"好\n", "妈\n", editor.Edit{Start: 0, End: 3, Text: "妈"}}, // 头一个字节一样：不切开
-		{"é\n", "©\n", editor.Edit{Start: 0, End: 2, Text: "©"}}, // 末一个字节一样：不切开
+		{"x\n\tprintln(\"你好\")\n", "x\n\tPRINTLN(\"你好\")\n", text.Edit{Start: 3, End: 10, Text: "PRINTLN"}},
+		{"a\n b\n", "a\n\tb\n", text.Edit{Start: 2, End: 3, Text: "\t"}},
+		{"var x  = 1\n", "var x = 1\n", text.Edit{Start: 6, End: 7}},
+		{"好\n", "妈\n", text.Edit{Start: 0, End: 3, Text: "妈"}}, // 头一个字节一样：不切开
+		{"é\n", "©\n", text.Edit{Start: 0, End: 2, Text: "©"}}, // 末一个字节一样：不切开
 	} {
 		if got := LineEdits(c.old, c.new); len(got) != 1 || got[0] != c.want {
 			t.Errorf("%q → %q：%+v，要 %+v", c.old, c.new, got, c.want)

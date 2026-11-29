@@ -13,13 +13,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/egoist/mygo/ui/editor"
-
 	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/langserver"
 	"github.com/lemoeade/grove/internal/lsp"
+	"github.com/lemoeade/grove/internal/text"
 )
 
 // 检查：保存时（设置“格式化”页的“保存时检查”，默认关）或手动（“检查当前文件”、编辑器右键）跑一条外部命令
@@ -27,7 +26,7 @@ import (
 // 滚动条上的标记）、列进底栏的“问题”页（所有仓库一起）。不是 LSP：只在保存和手动检查时跑一次，没有补全、跳转。
 // 命令和格式化一样在 login shell、仓库根（仓库外的文件：文件所在的目录）跑，读磁盘上的文件（不走 stdin），LintTimeout 超时。
 
-// DefaultLinters 是有内置默认检查命令的语言，key 是 editor.Language.Name。{file} 换成文件的绝对路径、{dir} 换成文件所在的
+// DefaultLinters 是有内置默认检查命令的语言，key 是 text.Language.Name。{file} 换成文件的绝对路径、{dir} 换成文件所在的
 // 目录（仓库内路径，根是 .），都 ShellQuote 过。
 var DefaultLinters = map[string]string{
 	"Go":         "go vet ./{dir}",
@@ -76,7 +75,7 @@ type Problem struct {
 	Line, Col int    // 从 1 起；Col 为 0 是命令没给列
 	// EndLine、EndCol 是范围的尾（从 1 起，列按字节，不含）：语言服务器给的；0 是没有范围（按 Col 处的标识符尾算）
 	EndLine, EndCol int
-	Sev             editor.Severity
+	Sev             text.Severity
 	Msg             string
 	Source          string // 命令的第一个词（去掉目录）：go、tsc、eslint……
 }
@@ -112,7 +111,7 @@ type lintJob struct {
 // lintSnap 是要检查那一刻的标签：存过的文字（磁盘上的就是它）和版本，回来时按它算位置，之后的编辑由编辑器挪。
 type lintSnap struct {
 	d    *docs.Doc
-	buf  *editor.Buffer
+	buf  *text.Buffer
 	ver  uint64
 	text string // 改了没存时为空：磁盘上的不是这份，回来时按那时的文字算
 }
@@ -128,7 +127,7 @@ func snapOf(d *docs.Doc) lintSnap {
 // lintAnchor 是交给编辑器的诊断按哪一版文字算的：编辑器沿着之后的编辑自己挪。
 type lintAnchor struct {
 	ver uint64
-	ds  []editor.Diagnostic
+	ds  []text.Diagnostic
 }
 
 // Problems 是问题面板的全部（App.Probs）：按 仓库 + 语言 存，Ver 每变一次加一。
@@ -136,10 +135,10 @@ type Problems struct {
 	Ver     int
 	sets    map[lintSet][]Problem
 	jobs    map[lintKey]*lintJob
-	warned  map[string]bool               // 保存时检查失败提示过的语言：成功之前不再提示
-	absVer  map[string]int                // 每个文件的问题最后一次变时的 Ver：编辑器只在自己那份变了时重设
-	anchors map[*editor.Buffer]lintAnchor // 每个开着的缓冲区交给编辑器的那份
-	list    []Problem                     // 排好的（面板），listVer、listOrd 是排的时候的 Ver 和仓库顺序
+	warned  map[string]bool             // 保存时检查失败提示过的语言：成功之前不再提示
+	absVer  map[string]int              // 每个文件的问题最后一次变时的 Ver：编辑器只在自己那份变了时重设
+	anchors map[*text.Buffer]lintAnchor // 每个开着的缓冲区交给编辑器的那份
+	list    []Problem                   // 排好的（面板），listVer、listOrd 是排的时候的 Ver 和仓库顺序
 	listVer int
 	listOrd []string // 侧栏拖动仓库以后面板马上按新顺序排
 	errs    int      // list 里的错误、警告数
@@ -169,9 +168,9 @@ func (a *App) ProblemList() (list []Problem, errs, warns int) {
 		list = append(list, ps...)
 		for _, q := range ps {
 			switch q.Sev {
-			case editor.SeverityError:
+			case text.SeverityError:
 				errs++
-			case editor.SeverityWarning:
+			case text.SeverityWarning:
 				warns++
 			}
 		}
@@ -480,7 +479,7 @@ func (a *App) touchProblems(abs map[string]bool) {
 	for f := range abs {
 		p.absVer[f] = p.Ver
 	}
-	live := map[*editor.Buffer]bool{}
+	live := map[*text.Buffer]bool{}
 	for _, d := range a.AllDocs() {
 		if d.Buf != nil {
 			live[d.Buf] = true
@@ -492,12 +491,12 @@ func (a *App) touchProblems(abs map[string]bool) {
 		}
 	}
 	if p.anchors == nil {
-		p.anchors = map[*editor.Buffer]lintAnchor{}
+		p.anchors = map[*text.Buffer]lintAnchor{}
 	}
 }
 
 // bufAbs 是开着缓冲区 b 的那个文件标签的路径；没有为空。
-func (a *App) bufAbs(b *editor.Buffer) string {
+func (a *App) bufAbs(b *text.Buffer) string {
 	for _, d := range a.AllDocs() {
 		if d.Buf == b && d.Kind == docs.File {
 			return d.Abs
@@ -618,7 +617,7 @@ func (a *App) SyncProblems(d *docs.Doc) {
 	}
 	ds := diagnosticsIn(d.Buf.String(), ps)
 	if p.anchors == nil {
-		p.anchors = map[*editor.Buffer]lintAnchor{}
+		p.anchors = map[*text.Buffer]lintAnchor{}
 	}
 	p.anchors[d.Buf] = lintAnchor{cur, ds}
 	d.St.SetDiagnostics(cur, ds)
@@ -626,17 +625,17 @@ func (a *App) SyncProblems(d *docs.Doc) {
 
 // diagnosticsIn 把 ps 换成文字 text 里的诊断：行列（从 1 起，列按字节）换成偏移，超出的夹到行尾；End 是从 Start 起的
 // 标识符尾（字母数字下划线），至少一个字；问题带了范围（EndLine，语言服务器的）时按范围。
-func diagnosticsIn(text string, ps []Problem) []editor.Diagnostic {
+func diagnosticsIn(txt string, ps []Problem) []text.Diagnostic {
 	starts := []int{0}
-	for i := 0; i < len(text); i++ {
-		if text[i] == '\n' {
+	for i := 0; i < len(txt); i++ {
+		if txt[i] == '\n' {
 			starts = append(starts, i+1)
 		}
 	}
-	out := make([]editor.Diagnostic, 0, len(ps))
+	out := make([]text.Diagnostic, 0, len(ps))
 	for _, q := range ps {
 		line := min(max(q.Line, 1), len(starts)) - 1
-		ls, le := starts[line], len(text)
+		ls, le := starts[line], len(txt)
 		if line+1 < len(starts) {
 			le = starts[line+1] - 1
 		}
@@ -644,19 +643,19 @@ func diagnosticsIn(text string, ps []Problem) []editor.Diagnostic {
 		e := s
 		if q.EndLine >= q.Line && q.EndLine > 0 {
 			el := min(q.EndLine, len(starts)) - 1
-			ee := len(text)
+			ee := len(txt)
 			if el+1 < len(starts) {
 				ee = starts[el+1] - 1
 			}
 			e = min(starts[el]+max(q.EndCol-1, 0), ee)
 		}
 		if e <= s {
-			for e < le && (text[e] == '_' || text[e] >= '0' && text[e] <= '9' || text[e]|0x20 >= 'a' && text[e]|0x20 <= 'z' || text[e] >= 0x80) {
+			for e < le && (txt[e] == '_' || txt[e] >= '0' && txt[e] <= '9' || txt[e]|0x20 >= 'a' && txt[e]|0x20 <= 'z' || txt[e] >= 0x80) {
 				e++
 			}
 		}
-		e = min(max(e, s+1), len(text))
-		out = append(out, editor.Diagnostic{Start: s, End: e, Severity: q.Sev, Message: q.Msg, Source: q.Source})
+		e = min(max(e, s+1), len(txt))
+		out = append(out, text.Diagnostic{Start: s, End: e, Severity: q.Sev, Message: q.Msg, Source: q.Source})
 	}
 	return out
 }
@@ -676,16 +675,16 @@ var (
 )
 
 // sevOf 是级别词对应的严重程度；没写级别算错误。
-func sevOf(w string) editor.Severity {
+func sevOf(w string) text.Severity {
 	switch strings.ToLower(w) {
 	case "warning", "warn":
-		return editor.SeverityWarning
+		return text.SeverityWarning
 	case "note", "info", "message", "suggestion":
-		return editor.SeverityInfo
+		return text.SeverityInfo
 	case "hint":
-		return editor.SeverityHint
+		return text.SeverityHint
 	}
-	return editor.SeverityError
+	return text.SeverityError
 }
 
 // ParseProblems 从检查命令的输出（stdout、stderr 一起）里认出问题行：路径相对 root 或绝对，统一成 root 下的路径（/ 分隔），
@@ -752,7 +751,7 @@ func ParseProblems(out, root string) []Problem {
 		if !ok {
 			continue
 		}
-		q := Problem{Root: root, Rel: f, Sev: editor.SeverityError}
+		q := Problem{Root: root, Rel: f, Sev: text.SeverityError}
 		q.Line, _ = strconv.Atoi(m[2])
 		q.Col, _ = strconv.Atoi(m[3])
 		msg, code := m[4], ""

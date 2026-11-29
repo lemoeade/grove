@@ -6,11 +6,11 @@ import (
 	"testing"
 
 	ui "github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/editor"
 
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/text"
 )
 
 // 比工作区那一边的 Diff 能就地编辑：改的是同一个文件标签的缓冲区，⌘S 在 Diff 里存那个文件；
@@ -47,7 +47,7 @@ func TestDiffEditInPlace(t *testing.T) {
 	if DiffDirty(d) {
 		t.Fatal("还没改，不该算有没保存的改动")
 	}
-	f.Buf.Edit(editor.Edit{Text: "零\n"})
+	f.Buf.Edit(text.Edit{Text: "零\n"})
 	if !f.Modified() || !DiffDirty(d) || !a.CanRun(Find("file.save")) {
 		t.Fatal("改了应能存")
 	}
@@ -67,7 +67,7 @@ func TestDiffEditInPlace(t *testing.T) {
 	if d.DiffSt.New == f.Buf {
 		t.Fatal("退出编辑后新的一边不该还是文件标签的缓冲区")
 	}
-	f.Buf.Edit(editor.Edit{Text: "没存的\n"}) // 文件标签里没存的字不该出现在只看的 diff 里
+	f.Buf.Edit(text.Edit{Text: "没存的\n"}) // 文件标签里没存的字不该出现在只看的 diff 里
 	wait("重读 diff", func() bool { return !d.Loading && d.DiffSt != nil })
 	if got := d.DiffSt.New.String(); got != "零\n一\n二改\n三\n" {
 		t.Fatalf("只看的新一边该是磁盘上的：%q", got)
@@ -99,9 +99,9 @@ func TestDiffEditInPlace(t *testing.T) {
 
 // 就地编辑着的 Diff 不拿不带修饰键的跳改动键（默认的 J / K）：那是要打的字。别的绑定原样留着。
 func TestDiffEditBindings(t *testing.T) {
-	plain := func(bs []editor.Binding) (n int) {
+	plain := func(bs []text.Binding) (n int) {
 		for _, b := range bs {
-			if (b.Command == editor.NextHunk || b.Command == editor.PreviousHunk) && b.Mods&(ui.Cmd|ui.Ctrl|ui.Alt) == 0 {
+			if (b.Command == text.NextHunk || b.Command == text.PreviousHunk) && b.Mods&(ui.Cmd|ui.Ctrl|ui.Alt) == 0 {
 				n++
 			}
 		}

@@ -11,7 +11,6 @@ import (
 	"time"
 
 	wui "github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/editor"
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/i18n"
@@ -19,6 +18,7 @@ import (
 	"github.com/lemoeade/grove/internal/lsp"
 	"github.com/lemoeade/grove/internal/lsp/lsptest"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/text"
 	"github.com/lemoeade/grove/internal/uitest"
 	"github.com/lemoeade/grove/internal/workspace"
 )
@@ -411,13 +411,13 @@ func TestLSPHoverReplace(t *testing.T) {
 	lspOn(t, a, langserver.Gopls)
 	ready := lspStatusLabel(app.LSPServerInfo{Name: langserver.Gopls, State: lsp.Ready})
 	wait("就绪", func() bool { tt.Frame(); return shown(tt, ready) })
-	at := d.Buf.Offset(editor.Pos{Line: 10, Col: len("\tfoo")}) // g 里调 foobar 的那处
+	at := d.Buf.Offset(text.Pos{Line: 10, Col: len("\tfoo")}) // g 里调 foobar 的那处
 	wait("符号索引", func() bool { tt.Frame(); return a.HoverAt(d, at) != nil })
 	uitest.Select(d, at, at)
 	tt.Frame()
 
 	// 先关掉再等回复：不弹出来
-	d.Run(editor.ShowHover)
+	d.Run(text.ShowHover)
 	tt.Frame()
 	if d.EdTip == nil || !strings.Contains(d.EdTip.Code, "foobar() int") {
 		t.Fatalf("先该是按名字找的声明：%+v", d.EdTip)
@@ -431,7 +431,7 @@ func TestLSPHoverReplace(t *testing.T) {
 	}
 
 	// 回复已经进了缓存：再悬停直接是服务器的
-	d.Run(editor.ShowHover)
+	d.Run(text.ShowHover)
 	tt.Frame()
 	if d.EdTip == nil || d.EdTip.Code != "func foobar()" {
 		t.Fatalf("缓存里的服务器提示：%+v", d.EdTip)
@@ -440,11 +440,11 @@ func TestLSPHoverReplace(t *testing.T) {
 	tt.Frame()
 
 	// 改了内容（缓存对不上了）：先按名字的，回复到了原地换掉（提示一直开着）
-	d.Buf.Edit(editor.Edit{Start: d.Buf.Len(), End: d.Buf.Len(), Text: "\n"})
+	d.Buf.Edit(text.Edit{Start: d.Buf.Len(), End: d.Buf.Len(), Text: "\n"})
 	wait("交过去改动", func() bool { tt.Frame(); return a.HoverAt(d, at) != nil })
 	uitest.Select(d, at, at)
 	tt.Frame()
-	d.Run(editor.ShowHover)
+	d.Run(text.ShowHover)
 	tt.Frame()
 	if d.EdTip == nil || !strings.Contains(d.EdTip.Code, "foobar() int") {
 		t.Fatalf("改了以后先该是按名字找的：%+v", d.EdTip)

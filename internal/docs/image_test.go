@@ -9,10 +9,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/egoist/mygo/ui/editor"
-
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/text"
 	"github.com/lemoeade/grove/internal/textenc"
 )
 
@@ -40,7 +39,7 @@ func TestHexDump(t *testing.T) {
 		{0, 35, 8}, {0, 56, 15}, {0, 58, 15}, {0, 59, 0}, {0, 61, 0}, {0, 76, 15}, {0, 77, 0},
 		{1, 64, 19}, {2, 10, 32},
 	} {
-		if got := HexOffset(editor.Pos{Line: c.line, Col: c.col}); got != c.off {
+		if got := HexOffset(text.Pos{Line: c.line, Col: c.col}); got != c.off {
 			t.Errorf("第 %d 行第 %d 列：偏移 %d，应是 %d", c.line, c.col, got, c.off)
 		}
 	}

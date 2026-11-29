@@ -9,12 +9,12 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/ui/editor"
 
 	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
+	"github.com/lemoeade/grove/internal/text"
 	"github.com/lemoeade/grove/internal/textenc"
 )
 
@@ -65,7 +65,7 @@ func (a *App) SelectDoc(i int) {
 // navPoint 是 ‹ › 历史里的一步：哪个标签，at 时还有光标位置（离开时记下的，或跳过去的地方）。
 type navPoint struct {
 	key docs.Key
-	pos editor.Pos
+	pos text.Pos
 	at  bool
 }
 
@@ -167,7 +167,7 @@ func (a *App) JumpHere(j docs.Jump) {
 func (a *App) jumpIn(d *docs.Doc, j docs.Jump, same bool) {
 	d.JumpTo(j)
 	d.Top = 0 // 跳到哪看哪，不回 resumeView 记下的那一行
-	to := navPoint{key: d.Key(), pos: editor.Pos{Line: j.Line, Col: j.Col}, at: true}
+	to := navPoint{key: d.Key(), pos: text.Pos{Line: j.Line, Col: j.Col}, at: true}
 	if a.navPos >= len(a.nav) || a.nav[a.navPos].key != to.key {
 		a.push(to)
 		return
@@ -200,7 +200,7 @@ func (a *App) addDoc(d *docs.Doc, pin bool) {
 
 // viewMark 是预览标签被顶掉时文件看到的地方：光标和最上面那一行。
 type viewMark struct {
-	pos editor.Pos
+	pos text.Pos
 	top int
 }
 
@@ -209,7 +209,7 @@ type viewMark struct {
 func (a *App) noteView(d *docs.Doc) {
 	p, ok := d.Cursor()
 	first, last := d.VisibleLines()
-	if d.Kind != docs.File || d.Hex || !ok || last == 0 || p == (editor.Pos{}) && first == 0 {
+	if d.Kind != docs.File || d.Hex || !ok || last == 0 || p == (text.Pos{}) && first == 0 {
 		return
 	}
 	if a.views == nil {
@@ -223,7 +223,7 @@ func (a *App) resumeView(d *docs.Doc) {
 	k := d.Key()
 	if m, ok := a.views[k]; ok {
 		delete(a.views, k)
-		if m.pos != (editor.Pos{}) { // 光标本来就在开头：不跳，跳了第一帧会把开头露出来
+		if m.pos != (text.Pos{}) { // 光标本来就在开头：不跳，跳了第一帧会把开头露出来
 			d.JumpTo(docs.Jump{Line: m.pos.Line, Col: m.pos.Col})
 		}
 		d.Top = m.top
@@ -833,7 +833,7 @@ func (a *App) syncFile(r *Repo, d *docs.Doc) {
 			return
 		}
 		changed := !mt.Equal(mtime) || size != size0
-		var base *editor.Buffer
+		var base *text.Buffer
 		var nsum docs.Sum
 		if !noBase {
 			blob := git.Blob(root, "HEAD", rel)

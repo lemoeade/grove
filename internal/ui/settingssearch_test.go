@@ -6,11 +6,11 @@ import (
 	"testing"
 
 	wui "github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/editor"
 
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/text"
 	"github.com/lemoeade/grove/internal/uitest"
 	"github.com/lemoeade/grove/internal/workspace"
 )
@@ -201,9 +201,9 @@ func TestSettingsDoc(t *testing.T) {
 	if d == nil || d.Kind != docs.SettingsDoc || d.Title != "settings.json" || d.Modified() || !a.FocusDoc && !tt.Focused("settings.json") {
 		t.Fatalf("app.settingsJSON 开的是 %+v", d)
 	}
-	text := uitest.Text(d)
-	if !strings.Contains(text, "\"editorSize\": 0,") || strings.Count(text, "\n  \"") != len(workspace.SettingsKeys()) {
-		t.Fatalf("设置文档的内容：\n%s", text)
+	txt := uitest.Text(d)
+	if !strings.Contains(txt, "\"editorSize\": 0,") || strings.Count(txt, "\n  \"") != len(workspace.SettingsKeys()) {
+		t.Fatalf("设置文档的内容：\n%s", txt)
 	}
 	mustText(t, tt, "恢复成现在的设置")
 	mustText(t, tt, "和现在的设置一样")
@@ -213,7 +213,7 @@ func TestSettingsDoc(t *testing.T) {
 		if i < 0 {
 			t.Fatalf("设置文档里没有 %q", old)
 		}
-		d.Buf.Edit(editor.Edit{Start: i, End: i + len(old), Text: new})
+		d.Buf.Edit(text.Edit{Start: i, End: i + len(old), Text: new})
 		tt.Frame()
 	}
 	toasted := func(s string) bool { return a.Toast == s || tt.HasText(s) } // 画一帧提示就交给窗口了

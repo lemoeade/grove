@@ -4,10 +4,10 @@ import (
 	"strconv"
 
 	wui "github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/editor"
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/i18n"
+	"github.com/lemoeade/grove/internal/text"
 )
 
 // 问题：检查命令（app/lint.go）报的问题。底栏第三页列所有仓库的，按 仓库 → 文件 → 行 排；
@@ -37,11 +37,11 @@ func problemsHeader(a *app.App, c *wui.Context) {
 }
 
 // sevIcon 是问题严重程度的图标和颜色：错误红叉、警告黄三角（圆里的感叹号）、提示灰 i。
-func sevIcon(t *wui.Theme, s editor.Severity) (*wui.SVG, wui.Color) {
+func sevIcon(t *wui.Theme, s text.Severity) (*wui.SVG, wui.Color) {
 	switch s {
-	case editor.SeverityError:
+	case text.SeverityError:
 		return iconCircleX, t.Danger
-	case editor.SeverityWarning:
+	case text.SeverityWarning:
 		return iconAlert, t.Warning
 	}
 	return iconInfo, t.TextMuted

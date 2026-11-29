@@ -11,11 +11,11 @@ import (
 	"testing"
 
 	wui "github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/editor"
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/text"
 	"github.com/lemoeade/grove/internal/uitest"
 )
 
@@ -176,14 +176,14 @@ func TestEditorDisplayOptions(t *testing.T) {
 	}
 	checked := func() bool { return app.Find("view.softWrap").Checked(a) }
 	d := open("a.txt")
-	text := uitest.Text(d)
+	txt := uitest.Text(d)
 	if !d.St.SoftWrap || !checked() {
 		t.Fatal("纯文本默认该软换行")
 	}
 
 	tt.Key(wui.Alt, wui.KeyZ)
 	wait("a.txt 关软换行", func() bool { return !d.St.SoftWrap && !checked() })
-	if uitest.Text(d) != text {
+	if uitest.Text(d) != txt {
 		t.Fatal("⌥Z 往文件里打了字")
 	}
 	if a.St.Settings.Wrap != "" {
@@ -217,7 +217,7 @@ func TestEditorDisplayOptions(t *testing.T) {
 	d = open("a.txt")
 	a.Exec("view.whitespace")
 	tt.Frame()
-	if d.St.Whitespace != editor.WhitespaceAll {
+	if d.St.Whitespace != text.WhitespaceAll {
 		t.Fatalf("空白字符 %v", d.St.Whitespace)
 	}
 	st, err := uitest.LoadState(stateDir)
@@ -233,7 +233,7 @@ func TestEditorDisplayOptions(t *testing.T) {
 	a.St.Settings.Indent = "8"
 	tt.Frame()
 	mustText(t, tt, "空格 8")
-	if d.St.TabSize != 8 || d.St.Indent != editor.IndentSpaces {
+	if d.St.TabSize != 8 || d.St.Indent != text.IndentSpaces {
 		t.Fatalf("缩进 %d %v", d.St.TabSize, d.St.Indent)
 	}
 }

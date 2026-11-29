@@ -12,6 +12,7 @@ import (
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
+	"github.com/lemoeade/grove/internal/text"
 	"github.com/lemoeade/grove/internal/textenc"
 )
 
@@ -543,7 +544,7 @@ func docContent(a *app.App, c *wui.Context, d *docs.Doc, focused bool) {
 		a.LSPTick(d)      // 语言服务器：补全不全时接着问、签名帮助跟着打字、大纲换成服务器的（没开时什么都不做）
 		d.St.OnCompletion = nil
 		if d.Kind == docs.File && d.Editable() {
-			d.St.OnCompletion = func(req editor.CompletionRequest) { a.Complete(d, req) }
+			d.St.OnCompletion = func(req text.CompletionRequest) { a.Complete(d, req) }
 		}
 		if d.Kind == docs.File { // ⌘点击、F12：按名字跳到定义（搜索结果文档的在 searchDocKeys 里另设）
 			d.St.OnDefinition = nil
@@ -870,7 +871,7 @@ func replaceBar(a *app.App, c *wui.Context, d *docs.Doc) {
 
 // hunkActions 是 Diff 里指针下（或光标所在）那一块改动右上角的按钮：未暂存的能暂存、丢弃这一块，
 // 已暂存的能取消暂存这一块。写操作走 git apply，丢弃先问。
-func hunkActions(a *app.App, c *wui.Context, bar wui.Element, d *docs.Doc, h editor.DiffHunk, stage, unstage, discard bool) {
+func hunkActions(a *app.App, c *wui.Context, bar wui.Element, d *docs.Doc, h text.DiffHunk, stage, unstage, discard bool) {
 	t := c.Theme()
 	// 浮在 diff 上：外层一块 Surface 底和描边，里面是图标（iconAction），不再各自是按钮的样子
 	bar.Row().Gap(0).Padding(1).Radius(6).Background(t.Surface).Border(1, t.Border)
@@ -922,7 +923,7 @@ func oneSided(st *editor.DiffState) bool {
 	if st == nil {
 		return false
 	}
-	empty := func(b *editor.Buffer) bool { return b == nil || b.Len() == 0 }
+	empty := func(b *text.Buffer) bool { return b == nil || b.Len() == 0 }
 	return empty(st.Old) != empty(st.New)
 }
 

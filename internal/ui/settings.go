@@ -332,7 +332,7 @@ func SettingsView(a *app.App) func(c *wui.Context) {
 					}
 				})
 			}},
-			{4, "Shell", "默认是 $SHELL；新开的终端生效，格式化命令也用它", func(c *wui.Context, l, d string) { text(c, l, d, &s.Shell, done) }},
+			{4, "Shell", "默认是 $SHELL；新开的终端生效，格式化命令也用它", func(c *wui.Context, l, d string) { textSetting(c, l, d, &s.Shell, done) }},
 			{4, "其他配置", termProfilesDesc, func(c *wui.Context, _, _ string) { termProfilesField(c, s, &profEdit, done) }},
 			{4, "字体", "", func(c *wui.Context, l, d string) {
 				choice(c, l, d, &s.TermFont, append([]string{""}, mono()[1:]...), nil, done, func(f string) string {
@@ -390,8 +390,8 @@ func SettingsView(a *app.App) func(c *wui.Context) {
 			{5, "行内 blame", "光标所在行的行尾显示作者、多久前和提交摘要（改了没保存时不显示）", func(c *wui.Context, l, d string) {
 				toggle(c, l, d, &s.InlineBlame, done)
 			}},
-			{5, "作者名字", "名字和邮箱都填了才用，否则用 git 自己的配置", func(c *wui.Context, l, d string) { text(c, l, d, &s.AuthorName, done) }},
-			{5, "作者邮箱", "", func(c *wui.Context, l, d string) { text(c, l, d, &s.AuthorEmail, done) }},
+			{5, "作者名字", "名字和邮箱都填了才用，否则用 git 自己的配置", func(c *wui.Context, l, d string) { textSetting(c, l, d, &s.AuthorName, done) }},
+			{5, "作者邮箱", "", func(c *wui.Context, l, d string) { textSetting(c, l, d, &s.AuthorEmail, done) }},
 			{5, "网页风格", webHostsDesc, func(c *wui.Context, _, _ string) {
 				webHostsField(a, c, s, done)
 			}},
@@ -798,8 +798,8 @@ func toggle(c *wui.Context, label, desc string, v *bool, done func()) {
 	})
 }
 
-// text 是一项文字输入，desc 写在下面。
-func text(c *wui.Context, label, desc string, v *string, done func()) {
+// textSetting 是一项文字输入，desc 写在下面。
+func textSetting(c *wui.Context, label, desc string, v *string, done func()) {
 	settingField(c, label, desc, func() {
 		if settingControl(wui.TextInput(c, v).Width(settingCtlW)).Changed() {
 			done()

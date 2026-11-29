@@ -2,7 +2,8 @@ package docs
 
 import (
 	wui "github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/editor"
+
+	"github.com/lemoeade/grove/internal/text"
 )
 
 // 文件标签有两种编辑器：mygo 的（St 画）和 Grove 自己画的 ged 单栏编辑器（Ed，ui/gedfile.go）。用 ged 时 St 还在：
@@ -64,7 +65,7 @@ func (d *Doc) ScrollTo(line int) {
 }
 
 // Run 在编辑器里执行一个编辑器命令（菜单、命令面板来的），做了返回 true。ged 自己不做的它交给 St（见 ui/gedfile.go）。
-func (d *Doc) Run(cmd editor.Command) bool {
+func (d *Doc) Run(cmd text.Command) bool {
 	if d.UsingEd() {
 		return d.Ed.Command(cmd)
 	}
@@ -75,12 +76,12 @@ func (d *Doc) Run(cmd editor.Command) bool {
 // （按打的字筛，见 ui/gedfile.go），Sel 是选中第几个（筛过的里面）。
 type Completions struct {
 	Start int
-	Items []editor.Completion
+	Items []text.Completion
 	Sel   int
 }
 
 // ShowCompletions 开补全列表（和 State.ShowCompletions 一样）：从 start 到光标的字被选中的那项换掉。
-func (d *Doc) ShowCompletions(start int, items []editor.Completion) {
+func (d *Doc) ShowCompletions(start int, items []text.Completion) {
 	if d.UsingEd() {
 		d.EdCompl = &Completions{Start: start, Items: items}
 		return

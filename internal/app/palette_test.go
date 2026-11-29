@@ -10,10 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/ui/editor"
-
 	"github.com/lemoeade/grove/internal/outline"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/text"
 	"github.com/lemoeade/grove/internal/textenc"
 )
 
@@ -370,7 +369,7 @@ func TestPaletteFileSymbols(t *testing.T) {
 	}
 
 	// 开着的：用标签的大纲（改了没存的也算），不读盘
-	d.Buf.Edit(editor.Edit{Start: d.Buf.Len(), End: d.Buf.Len(), Text: "\nfunc Extra() {}\n"})
+	d.Buf.Edit(text.Edit{Start: d.Buf.Len(), End: d.Buf.Len(), Text: "\nfunc Extra() {}\n"})
 	a.OpenFile(a.Repos[0], "logo@2x.png", true) // 这组有两个标签才分得出侧边的一组
 	a.OpenPalette("svc@extra")
 	a.UpdatePalette()

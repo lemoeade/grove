@@ -7,10 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/ui/editor"
-
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/text"
 )
 
 // 外部格式化（临时仓库，假的格式化命令，不跑真的 gofmt 那些）：只套改了的地方、光标留着（改了的行里也是）、一步撤销；
@@ -38,13 +37,13 @@ func TestFormatDoc(t *testing.T) {
 	}
 
 	set(`sed 's/x  =/x =/'`)
-	at := d.Buf.Offset(editor.Pos{Line: 2, Col: 10}) // 改了的那一行的末尾
+	at := d.Buf.Offset(text.Pos{Line: 2, Col: 10}) // 改了的那一行的末尾
 	d.St.Select(at, at)
 	run("只改一行")
 	if got := d.Buf.String(); got != "package a\n\nvar x = 1\nvar y = 2\n" || a.Toast != "" {
 		t.Fatalf("格式化成 %q，提示 %q", got, a.Toast)
 	}
-	if p := d.St.CursorPos(); p != (editor.Pos{Line: 2, Col: 9}) {
+	if p := d.St.CursorPos(); p != (text.Pos{Line: 2, Col: 9}) {
 		t.Errorf("光标跑到了 %+v", p)
 	}
 	run("再来一次")
@@ -54,13 +53,13 @@ func TestFormatDoc(t *testing.T) {
 
 	set("tr a-z A-Z")
 	before := d.Buf.String()
-	at = d.Buf.Offset(editor.Pos{Line: 2, Col: 9}) // 连着改的两行里上面那行的末尾
+	at = d.Buf.Offset(text.Pos{Line: 2, Col: 9}) // 连着改的两行里上面那行的末尾
 	d.St.Select(at, at)
 	run("全改")
 	if d.Buf.String() != strings.ToUpper(before) {
 		t.Fatalf("tr：%q", d.Buf.String())
 	}
-	if p := d.St.CursorPos(); p != (editor.Pos{Line: 2, Col: 9}) {
+	if p := d.St.CursorPos(); p != (text.Pos{Line: 2, Col: 9}) {
 		t.Errorf("全改：光标跑到了 %+v", p)
 	}
 	if !d.Buf.Undo() || d.Buf.String() != before {
@@ -96,7 +95,7 @@ func TestFormatDoc(t *testing.T) {
 
 	set("sleep 0.3; tr a-z A-Z")
 	a.Format(d)
-	d.Buf.Edit(editor.Edit{Start: 0, End: 0, Text: "// 新\n"})
+	d.Buf.Edit(text.Edit{Start: 0, End: 0, Text: "// 新\n"})
 	wait("跑的时候改了", func() bool { return !d.Formatting })
 	if a.Toast != "文件改了，没套用格式化" || d.Buf.String() != "// 新\n"+before {
 		t.Errorf("跑的时候改了：提示 %q，文字 %q", a.Toast, d.Buf.String())
@@ -148,8 +147,8 @@ func TestFormatOnSave(t *testing.T) {
 		return string(b)
 	}
 	d := open("a.go")
-	edit := func(d *docs.Doc, text string) {
-		d.Buf.Edit(editor.Edit{Start: d.Buf.Len(), End: d.Buf.Len(), Text: text})
+	edit := func(d *docs.Doc, txt string) {
+		d.Buf.Edit(text.Edit{Start: d.Buf.Len(), End: d.Buf.Len(), Text: txt})
 	}
 	saved := func(d *docs.Doc) func() bool { return func() bool { return !d.Formatting && !d.Modified() } }
 

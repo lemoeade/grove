@@ -12,6 +12,7 @@ import (
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
+	"github.com/lemoeade/grove/internal/text"
 )
 
 // 这个文件是编辑器装订线上改动块的就地卡：点改动条（或改动块里的行号）、命令 diff.peekHunk，在这一块下面弹一张卡，
@@ -23,7 +24,7 @@ import (
 type Peek struct {
 	Doc  *docs.Doc
 	Hunk int
-	sel  editor.Selection
+	sel  text.Selection
 }
 
 // peekCache 记着一个标签上次算的块（两个缓冲区的版本没变就不重算）：卡开着时每帧都要，装订线接管点击也每帧问。
@@ -31,10 +32,10 @@ type Peek struct {
 // 每次新建一个就得整篇和 HEAD 重跑一遍 diff，大文件每敲一个键都来一遍会掉帧。
 type peekCache struct {
 	d         *docs.Doc
-	base, buf *editor.Buffer
+	base, buf *text.Buffer
 	ds        *editor.DiffState
 	bv, nv    uint64
-	hunks     []editor.DiffHunk
+	hunks     []text.DiffHunk
 }
 
 // peekCaches 是最近用过的几个标签的（分栏同时开着几个文件时不互相挤掉），前面的是最近的。
@@ -49,7 +50,7 @@ const peekCacheMax = 4
 func HunkRebuilds() int64 { return hunkRebuild.Load() }
 
 // DocHunks 是文件标签 d 和 HEAD（历史版本：父提交）比的改动块；没有对比基准（新文件、仓库外、大文件、NoBase）是 nil。
-func DocHunks(d *docs.Doc) []editor.DiffHunk {
+func DocHunks(d *docs.Doc) []text.DiffHunk {
 	if d == nil || d.Buf == nil || d.Base == nil || d.St.DiffBase == nil || d.Big {
 		return nil
 	}
@@ -79,7 +80,7 @@ func DocHunks(d *docs.Doc) []editor.DiffHunk {
 }
 
 // HunkAt 是新文件第 line 行落在哪一块（-1 为不在）：块里的行，或纯删除的块标记的那一行（删在它上面；删在文件末尾的标在最后一行）。
-func HunkAt(hunks []editor.DiffHunk, line, lines int) int {
+func HunkAt(hunks []text.DiffHunk, line, lines int) int {
 	for i, h := range hunks {
 		switch {
 		case h.NewStart <= line && line < h.NewEnd:
@@ -92,7 +93,7 @@ func HunkAt(hunks []editor.DiffHunk, line, lines int) int {
 }
 
 // hunkLine 是光标停到第 i 块时在的那一行（块的第一行；删在文件末尾的是最后一行）。
-func hunkLine(h editor.DiffHunk, lines int) int {
+func hunkLine(h text.DiffHunk, lines int) int {
 	return max(0, min(h.NewStart, lines-1))
 }
 
@@ -116,7 +117,7 @@ func (a *App) TogglePeek(d *docs.Doc, line int) bool {
 func (a *App) ClosePeek() { a.Peek = Peek{} }
 
 // PeekHunk 是 d 上开着的卡的块和块数；没开（或开在别的标签上、块已经没了）ok 为 false。
-func (a *App) PeekHunk(d *docs.Doc) (h editor.DiffHunk, i, n int, ok bool) {
+func (a *App) PeekHunk(d *docs.Doc) (h text.DiffHunk, i, n int, ok bool) {
 	if a.Peek.Doc != d || d == nil {
 		return h, 0, 0, false
 	}
@@ -165,7 +166,7 @@ func (a *App) PeekStep(dir int) {
 		return
 	}
 	h := DocHunks(d)[i+dir]
-	d.St.GoTo(editor.Pos{Line: hunkLine(h, d.Buf.LineCount())})
+	d.St.GoTo(text.Pos{Line: hunkLine(h, d.Buf.LineCount())})
 	a.Peek.Hunk, a.Peek.sel = i+dir, d.St.Selection()
 }
 

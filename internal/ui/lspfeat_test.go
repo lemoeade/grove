@@ -7,13 +7,13 @@ import (
 	"time"
 
 	wui "github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/editor"
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/langserver"
 	"github.com/lemoeade/grove/internal/lsp"
 	"github.com/lemoeade/grove/internal/lsp/lsptest"
+	"github.com/lemoeade/grove/internal/text"
 	"github.com/lemoeade/grove/internal/uitest"
 )
 
@@ -26,7 +26,7 @@ func gedLSPFile(t *testing.T, cfg lsptest.Config) (*app.App, *wui.Tester, *docs.
 	ready := lspStatusLabel(app.LSPServerInfo{Name: langserver.Gopls, State: lsp.Ready})
 	wait("就绪", func() bool { tt.Frame(); return shown(tt, ready) })
 	at := strings.Index(uitest.Text(d), "\tfoobar()\n") + len("\tfoobar()")
-	d.Buf.Edit(editor.Edit{Start: at, End: at, Text: "\n\t"})
+	d.Buf.Edit(text.Edit{Start: at, End: at, Text: "\n\t"})
 	uitest.Select(d, at+2, at+2)
 	tt.Frame()
 	return a, tt, d, wait, sp

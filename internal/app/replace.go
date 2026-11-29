@@ -9,11 +9,10 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/egoist/mygo/ui/editor"
-
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/search"
+	"github.com/lemoeade/grove/internal/text"
 	"github.com/lemoeade/grove/internal/textenc"
 )
 
@@ -278,10 +277,10 @@ func (a *App) openDocAt(root, rel string) *docs.Doc {
 	return nil
 }
 
-func bufEdits(edits []search.Edit) []editor.Edit {
-	out := make([]editor.Edit, len(edits))
+func bufEdits(edits []search.Edit) []text.Edit {
+	out := make([]text.Edit, len(edits))
 	for i, e := range edits {
-		out[i] = editor.Edit{Start: e.Start, End: e.End, Text: e.Text}
+		out[i] = text.Edit{Start: e.Start, End: e.End, Text: e.Text}
 	}
 	return out
 }

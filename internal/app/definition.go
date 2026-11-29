@@ -9,14 +9,13 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/egoist/mygo/ui/editor"
-
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/outline"
+	"github.com/lemoeade/grove/internal/text"
 )
 
-// 这个文件是跳到定义（⌘点击、F12、编辑器右键"跳到定义"，命令 editor.GoToDefinition）。没有语言服务器：
+// 这个文件是跳到定义（⌘点击、F12、编辑器右键"跳到定义"，命令 text.GoToDefinition）。没有语言服务器：
 // 按光标下的名字在大纲里找同名的声明——这个文件、开着的文件（没存的改动也算）和工作区符号索引（symindex.go）里的，
 // 所以所有仓库都找。找到好几个时先缩：`pkg.Name` 的限定词 pkg 和所在目录名一样的、这个文件里的、同一目录的；
 // 剩一个就打开到那一行（固定标签，‹ 回到点的地方），还剩好几个就开面板只列同名的（"#名字"），一个没有提示一下。
@@ -42,7 +41,7 @@ type defWait struct {
 
 // identAt 是 off 处（在词里、或紧挨着词的末尾）的标识符、它的起点，和前面紧挨着 "." 的那个限定词（`pkg.Name` 的 pkg，没有为 ""）。
 // 只看 off 所在的那一行、前后各 256 字节；数字开头的不算。
-func identAt(b *editor.Buffer, off int) (word string, from int, qual string) {
+func identAt(b *text.Buffer, off int) (word string, from int, qual string) {
 	snap := b.Snapshot()
 	line := snap.LineOf(off)
 	ls, le := snap.LineStart(line), snap.LineEnd(line)

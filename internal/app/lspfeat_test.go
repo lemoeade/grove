@@ -9,8 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/ui/editor"
-
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/ged"
 	"github.com/lemoeade/grove/internal/i18n"
@@ -19,6 +17,7 @@ import (
 	"github.com/lemoeade/grove/internal/lsp/lsptest"
 	"github.com/lemoeade/grove/internal/outline"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/text"
 	"github.com/lemoeade/grove/internal/watch"
 )
 
@@ -48,15 +47,15 @@ func featApp(t *testing.T, cfg lsptest.Config, src string) (*App, func(string, f
 func typeIn(a *App, d *docs.Doc, s string) {
 	for _, r := range s {
 		cur := d.St.Cursor()
-		d.Buf.Edit(editor.Edit{Start: cur, End: cur, Text: string(r)})
+		d.Buf.Edit(text.Edit{Start: cur, End: cur, Text: string(r)})
 		d.St.Select(cur+len(string(r)), cur+len(string(r)))
 		a.LSPTick(d)
 	}
 }
 
 // complReq 是光标处、前缀为 prefix 的补全请求（编辑器打字时发的那种）。
-func complReq(d *docs.Doc, prefix string) editor.CompletionRequest {
-	return editor.CompletionRequest{Offset: d.St.Cursor(), Prefix: prefix, Version: d.Buf.Version()}
+func complReq(d *docs.Doc, prefix string) text.CompletionRequest {
+	return text.CompletionRequest{Offset: d.St.Cursor(), Prefix: prefix, Version: d.Buf.Version()}
 }
 
 // pause 等 dur（期间照常处理回到主线程的回调）。
@@ -66,7 +65,7 @@ func pause(wait func(string, func() bool), dur time.Duration) {
 }
 
 // itemNamed 是 items 里名字为 label 的那项。
-func itemNamed(t *testing.T, items []editor.Completion, label string) editor.Completion {
+func itemNamed(t *testing.T, items []text.Completion, label string) text.Completion {
 	t.Helper()
 	for _, it := range items {
 		if it.Label == label {
@@ -74,7 +73,7 @@ func itemNamed(t *testing.T, items []editor.Completion, label string) editor.Com
 		}
 	}
 	t.Fatalf("列表里没有 %q：%q", label, labels(items))
-	return editor.Completion{}
+	return text.Completion{}
 }
 
 // useGed 让 d 像界面用 ged 画过一样（补全列表、提示走 d.EdCompl / d.EdTip）。
@@ -102,13 +101,13 @@ func TestLSPCompletionMerge(t *testing.T) {
 	}
 	nsnip := 0
 	for _, it := range got[3:] {
-		if it.Kind != editor.CompletionSnippet {
+		if it.Kind != text.CompletionSnippet {
 			break
 		}
 		nsnip++
 	}
 	for _, it := range got[3+nsnip:] {
-		if it.Kind == editor.CompletionSnippet {
+		if it.Kind == text.CompletionSnippet {
 			t.Errorf("片段应紧跟服务器的：%q", ls)
 		}
 	}
@@ -120,7 +119,7 @@ func TestLSPCompletionMerge(t *testing.T) {
 	if in, ok := a.CompletionInfo(d, itemNamed(t, got, "format")); !ok || in.Detail != "func(s string)" || in.Server != langserver.Gopls {
 		t.Errorf("CompletionInfo：%+v %v", in, ok)
 	}
-	if _, ok := a.CompletionInfo(d, editor.Completion{Label: "nope"}); ok {
+	if _, ok := a.CompletionInfo(d, text.Completion{Label: "nope"}); ok {
 		t.Error("不是服务器的项不该有说明")
 	}
 	// 没说不全：接着打字不重新问
@@ -137,8 +136,8 @@ func TestLSPCompletionMerge(t *testing.T) {
 		l := fmt.Sprintf("s%03d", i)
 		ents = append(ents, &lspComplEntry{it: lsp.CompletionItem{Label: l}, text: l})
 	}
-	snips := []editor.Completion{{Label: "for", Kind: editor.CompletionSnippet}, {Label: "if", Kind: editor.CompletionSnippet}}
-	words := []editor.Completion{{Label: "s001"}, {Label: "zeta"}}
+	snips := []text.Completion{{Label: "for", Kind: text.CompletionSnippet}, {Label: "if", Kind: text.CompletionSnippet}}
+	words := []text.Completion{{Label: "s001"}, {Label: "zeta"}}
 	out, byKey := mergeCompletions(ents, snips, words)
 	if len(out) != lspComplMax || out[len(out)-1].Label != "if" || out[len(out)-2].Label != "for" || len(byKey) != lspComplMax-2 {
 		t.Errorf("封顶：%d 项，末尾 %q", len(out), labels(out[len(out)-3:]))
@@ -184,7 +183,7 @@ func TestLSPCompletionAccept(t *testing.T) {
 			t.Fatalf("一步撤销应回到接之前：%q", d.Buf.String())
 		}
 		// 不是服务器的项：交回调用方
-		if a.AcceptCompletion(d, d.St.Cursor(), editor.Completion{Label: "Pri", Insert: "Pri"}) {
+		if a.AcceptCompletion(d, d.St.Cursor(), text.Completion{Label: "Pri", Insert: "Pri"}) {
 			t.Error("片段、词不该由 AcceptCompletion 接")
 		}
 
@@ -212,7 +211,7 @@ func TestLSPCompletionAccept(t *testing.T) {
 		a.Complete(d, complReq(d, "Pri"))
 		wait("服务器的补全", func() bool { got, _ := a.LSPCompletions(d); return got != nil })
 		// mygo 自己接：把 Pri 换成 Println
-		d.Buf.Edit(editor.Edit{Start: cur - 3, End: cur, Text: "Println"})
+		d.Buf.Edit(text.Edit{Start: cur - 3, End: cur, Text: "Println"})
 		d.St.Select(cur+4, cur+4)
 		a.LSPTick(d)
 		want := "package main\nimport \"fmt\"\n\nfunc main() {\n\tPrintln\n\tErr\n}\n"
@@ -314,7 +313,7 @@ func TestLSPCompletionStale(t *testing.T) {
 
 	// 打字以外的改动（LSPTick 看到的）
 	n = ask()
-	d.Buf.Edit(editor.Edit{Start: 0, End: 0, Text: "// x\n"})
+	d.Buf.Edit(text.Edit{Start: 0, End: 0, Text: "// x\n"})
 	d.St.Select(home+5, home+5)
 	a.LSPTick(d)
 	dropped("别处改了", n)
@@ -322,7 +321,7 @@ func TestLSPCompletionStale(t *testing.T) {
 
 	// 同样长短换掉了正在打的词（还没跑 LSPTick）
 	n = ask()
-	d.Buf.Edit(editor.Edit{Start: home - 2, End: home, Text: "go"})
+	d.Buf.Edit(text.Edit{Start: home - 2, End: home, Text: "go"})
 	dropped("换掉了前缀", n)
 	d.Buf.Undo()
 
@@ -452,7 +451,7 @@ func TestLSPCompletionKeystrokeCost(t *testing.T) {
 			word = ""
 		}
 		cur := d.St.Cursor()
-		d.Buf.Edit(editor.Edit{Start: cur, End: cur, Text: ch})
+		d.Buf.Edit(text.Edit{Start: cur, End: cur, Text: ch})
 		d.St.Select(cur+1, cur+1)
 		word += ch
 		t0 := time.Now()
@@ -518,7 +517,7 @@ func TestLSPSignatureLifecycle(t *testing.T) {
 	// 打字以外的改动
 	a.SignatureHelp(d)
 	wait("又开", sigOn)
-	d.Buf.Edit(editor.Edit{Start: 0, End: 0, Text: "// c\n"})
+	d.Buf.Edit(text.Edit{Start: 0, End: 0, Text: "// c\n"})
 	d.St.Select(inside+5, inside+5)
 	a.LSPTick(d)
 	if sigOn() {
@@ -809,7 +808,7 @@ func TestLSPReferences(t *testing.T) {
 	srv.Index(lsp.FileURI(ext), extSrc)
 	// gamma 的改动没存：预览按缓冲区
 	i := strings.Index(g.Buf.String(), "Helper")
-	g.Buf.Edit(editor.Edit{Start: i + len("Helper"), End: i + len("Helper"), Text: " // 改了"})
+	g.Buf.Edit(text.Edit{Start: i + len("Helper"), End: i + len("Helper"), Text: " // 改了"})
 	a.SyncLSP(g)
 
 	a.OpenFile(a.Repos[0], "main.go", true)
@@ -982,7 +981,7 @@ func TestLSPSignatureAutoPair(t *testing.T) {
 	cur := cursorAt(t, d, "{\n\t\n}", 3)
 	a.LSPTick(d)
 	typeIn(a, d, "add")
-	d.Buf.Edit(editor.Edit{Start: cur + 3, End: cur + 3, Text: "()"})
+	d.Buf.Edit(text.Edit{Start: cur + 3, End: cur + 3, Text: "()"})
 	d.St.Select(cur+4, cur+4)
 	a.LSPTick(d)
 	wait("自动配对后开", func() bool { _, ok := a.SignatureInfo(d); return ok })

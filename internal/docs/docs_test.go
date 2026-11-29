@@ -11,10 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/ui/editor"
-
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/text"
 )
 
 func open(t *testing.T, d *Doc) {
@@ -231,7 +230,7 @@ func TestModifiedCache(t *testing.T) {
 		t.Error("Reset 后还算改过")
 	}
 	d.Buf.Set("x")
-	d.Buf = editor.NewBuffer("y")
+	d.Buf = text.NewBuffer("y")
 	if d.Modified() {
 		t.Error("换了缓冲区还用旧结果")
 	}

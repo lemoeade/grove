@@ -8,11 +8,11 @@ import (
 	"testing"
 
 	wui "github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/editor"
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/text"
 	"github.com/lemoeade/grove/internal/uitest"
 )
 
@@ -81,7 +81,7 @@ func TestStatusBarMenus(t *testing.T) {
 	uitest.Select(d, at-len("中文"), at)
 	tt.Frame()
 	mustText(t, tt, "行 4，列 10（选中 2 字）")
-	d.St.SetSelections(editor.Selection{Anchor: 0, Head: 0}, editor.Selection{Anchor: at, Head: at})
+	d.St.SetSelections(text.Selection{Anchor: 0, Head: 0}, text.Selection{Anchor: at, Head: at})
 	tt.Frame()
 	mustText(t, tt, "行 4，列 10（2 处选中）")
 
@@ -119,7 +119,7 @@ func TestStatusBarMenus(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if d.Indent != "2" || d.St.Indent != editor.IndentSpaces || d.St.TabSize != 2 {
+	if d.Indent != "2" || d.St.Indent != text.IndentSpaces || d.St.TabSize != 2 {
 		t.Fatalf("选 2 个空格：%q %v %d", d.Indent, d.St.Indent, d.St.TabSize)
 	}
 	before := uitest.Text(d)
@@ -146,7 +146,7 @@ func TestStatusBarMenus(t *testing.T) {
 		t.Fatalf("%v %q", err, shownMenu(t, tt))
 	}
 	tt.Frame()
-	if d.Indent != "" || d.St.Indent != editor.IndentAuto {
+	if d.Indent != "" || d.St.Indent != text.IndentAuto {
 		t.Errorf("按语言默认（设置也是按语言）不另记：%q", d.Indent)
 	}
 }

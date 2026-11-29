@@ -8,10 +8,9 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/egoist/mygo/ui/editor"
-
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/outline"
+	"github.com/lemoeade/grove/internal/text"
 )
 
 // 这个文件是按词补全：没有语言服务器，补全的候选是
@@ -47,11 +46,11 @@ type wordOffer struct {
 	start int
 	ver   uint64
 	cur   int
-	items []editor.Completion
+	items []text.Completion
 }
 
 // Complete 是编辑器要补全时（敲字、⌃Space，State.OnCompletion）：片段在前、词在后，一起给。
-func (a *App) Complete(d *docs.Doc, req editor.CompletionRequest) {
+func (a *App) Complete(d *docs.Doc, req text.CompletionRequest) {
 	snips, offer := a.snippetCompletions(d, req)
 	d.SnipOffer = offer
 	words := a.wordItems(d, req)
@@ -77,14 +76,14 @@ func (a *App) autoWords(d *docs.Doc) bool {
 }
 
 // wordItems 是补全里的词：匹配 req.Prefix（字按顺序出现、不分大小写）的，以它开头的在前；不给正好等于它的。
-func (a *App) wordItems(d *docs.Doc, req editor.CompletionRequest) []editor.Completion {
+func (a *App) wordItems(d *docs.Doc, req text.CompletionRequest) []text.Completion {
 	if !snipEditable(d) || d.Snip != nil || !req.Explicit && (req.Prefix == "" || !a.autoWords(d)) {
 		return nil
 	}
 	start := req.Offset - len(req.Prefix)
-	var first, rest []editor.Completion
+	var first, rest []text.Completion
 	seen := map[string]bool{req.Prefix: true}
-	add := func(w string, kind editor.CompletionKind, detail, doc string) bool {
+	add := func(w string, kind text.CompletionKind, detail, doc string) bool {
 		if seen[w] {
 			return true
 		}
@@ -93,10 +92,10 @@ func (a *App) wordItems(d *docs.Doc, req editor.CompletionRequest) []editor.Comp
 			return true
 		case req.Prefix != "" && strings.HasPrefix(strings.ToLower(w), strings.ToLower(req.Prefix)):
 			seen[w] = true
-			first = append(first, editor.Completion{Label: w, Kind: kind, Detail: detail, Documentation: doc})
+			first = append(first, text.Completion{Label: w, Kind: kind, Detail: detail, Documentation: doc})
 		default:
 			seen[w] = true
-			rest = append(rest, editor.Completion{Label: w, Kind: kind, Detail: detail, Documentation: doc})
+			rest = append(rest, text.Completion{Label: w, Kind: kind, Detail: detail, Documentation: doc})
 		}
 		return len(first) < wordMaxItems
 	}
@@ -111,7 +110,7 @@ func (a *App) wordItems(d *docs.Doc, req editor.CompletionRequest) []editor.Comp
 		}
 	}
 	for _, w := range nearWords(d.Buf, req.Offset, start) {
-		k := editor.CompletionText
+		k := text.CompletionText
 		if sk, ok := kinds[w]; ok {
 			k = completionKind(sk)
 		}
@@ -134,7 +133,7 @@ func (a *App) wordItems(d *docs.Doc, req editor.CompletionRequest) []editor.Comp
 			break
 		}
 		for _, w := range a.docWords(od) {
-			if !add(w, editor.CompletionText, od.Name(), "") {
+			if !add(w, text.CompletionText, od.Name(), "") {
 				break
 			}
 		}
@@ -188,7 +187,7 @@ func (a *App) CompleteTick(d *docs.Doc) {
 	if !forward {
 		return // 退格：编辑器自己的列表怎么样不知道，不去重新打开
 	}
-	i := slices.IndexFunc(o.items, func(c editor.Completion) bool { return c.Kind != editor.CompletionSnippet && c.Label == typed })
+	i := slices.IndexFunc(o.items, func(c text.Completion) bool { return c.Kind != text.CompletionSnippet && c.Label == typed })
 	if i < 0 {
 		return
 	}
@@ -197,13 +196,13 @@ func (a *App) CompleteTick(d *docs.Doc) {
 }
 
 // nearWords 是 b 里 off 前后 wordWindow 以内的词，离 off 近的在前；从 skip 开始的那个词（正在打的）不算。
-func nearWords(b *editor.Buffer, off, skip int) []string {
+func nearWords(b *text.Buffer, off, skip int) []string {
 	n := b.Len()
 	lo, hi := max(0, off-wordWindow), min(n, off+wordWindow)
-	text := b.Slice(lo, hi)
+	txt := b.Slice(lo, hi)
 	dist := map[string]int{}
 	var order []string
-	scanWords(text, lo > 0, hi < n, func(w string, at int) {
+	scanWords(txt, lo > 0, hi < n, func(w string, at int) {
 		if lo+at == skip {
 			return
 		}
@@ -309,20 +308,20 @@ func isIdentText(s string) bool {
 }
 
 // completionKind 是大纲里的种类在补全列表里的图标。
-func completionKind(k outline.Kind) editor.CompletionKind {
+func completionKind(k outline.Kind) text.CompletionKind {
 	switch k {
 	case outline.Func:
-		return editor.CompletionFunction
+		return text.CompletionFunction
 	case outline.Method:
-		return editor.CompletionMethod
+		return text.CompletionMethod
 	case outline.Type, outline.Class:
-		return editor.CompletionType
+		return text.CompletionType
 	case outline.Const:
-		return editor.CompletionConstant
+		return text.CompletionConstant
 	case outline.Var:
-		return editor.CompletionVariable
+		return text.CompletionVariable
 	}
-	return editor.CompletionText
+	return text.CompletionText
 }
 
 // langFamily 是按扩展名分的一族语言：互相能用到名字的算一族（JS 和 TS、C 和 C++）；没扩展名的按文件名。

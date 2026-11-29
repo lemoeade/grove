@@ -6,12 +6,12 @@ import (
 	"testing"
 
 	wui "github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/editor"
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/lsp/lsptest"
+	"github.com/lemoeade/grove/internal/text"
 	"github.com/lemoeade/grove/internal/uitest"
 )
 
@@ -90,11 +90,11 @@ func shotLSPWrite(t *testing.T, dir, lang string, dark bool) {
 		tt.Frame()
 
 		orig := uitest.Text(d)
-		d.Buf.Edit(editor.Edit{Start: 0, End: 0, Text: "// x\n"})
+		d.Buf.Edit(text.Edit{Start: 0, End: 0, Text: "// x\n"})
 		wait("不能应用", func() bool { tt.Frame(); return shown(tt, i18n.T("不能应用")) })
 		writeShot(t, tt, dir, "lsp-preview-refused-"+lang+".png")
 		a.CancelRefactor(prev)
-		d.Buf.Edit(editor.Edit{Start: 0, End: len(uitest.Text(d)), Text: orig})
+		d.Buf.Edit(text.Edit{Start: 0, End: len(uitest.Text(d)), Text: orig})
 		tt.Frame()
 
 		// 再改一次、应用：搜索页的摘要行出现“撤销上次重构”
@@ -114,7 +114,7 @@ func shotLSPWrite(t *testing.T, dir, lang string, dark bool) {
 		a.Exec("view.search")
 		wait("撤销上次重构", func() bool { tt.Frame(); return shown(tt, i18n.T("撤销上次重构")) })
 		cropShot(t, tt, dir+"/lsp-undo-refactor-"+lang+".png", wui.Rect{X: 0, Y: 0, W: 520, H: 160})
-		d.Buf.Edit(editor.Edit{Start: 0, End: len(uitest.Text(d)), Text: orig})
+		d.Buf.Edit(text.Edit{Start: 0, End: len(uitest.Text(d)), Text: orig})
 	} else {
 		a.CancelRefactor(prev)
 	}

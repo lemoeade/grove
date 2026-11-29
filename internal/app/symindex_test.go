@@ -8,9 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/ui/editor"
-
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/text"
 )
 
 // symLocs 是列表里每项的 "名字 在哪"。
@@ -104,7 +103,7 @@ func TestSymbolIndex(t *testing.T) {
 	// 开着的文件：用标签的大纲（改了没存的也算），不重复列
 	d := a.OpenFile(a.Repos[0], "main.go", true)
 	wait("读 main.go", func() bool { return d.Buf != nil && !d.Loading })
-	d.Buf.Edit(editor.Edit{Start: d.Buf.Len(), End: d.Buf.Len(), Text: "\nfunc unsaved() {}\n"})
+	d.Buf.Edit(text.Edit{Start: d.Buf.Len(), End: d.Buf.Len(), Text: "\nfunc unsaved() {}\n"})
 	if got := find("unsaved"); !slices.Equal(got, []string{"unsaved one/main.go:7"}) {
 		t.Errorf("开着的文件没存的符号：%q", got)
 	}

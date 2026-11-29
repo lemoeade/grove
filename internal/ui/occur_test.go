@@ -11,6 +11,7 @@ import (
 
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/text"
 	"github.com/lemoeade/grove/internal/uitest"
 )
 
@@ -77,7 +78,7 @@ func TestOccurrenceHighlight(t *testing.T) {
 	}
 	foo1, foo3 := strings.Index(src, "(foo")+1, strings.LastIndex(src, "foo")
 
-	st.GoTo(editor.Pos{Line: 0, Col: 1})
+	st.GoTo(text.Pos{Line: 0, Col: 1})
 	tt.Frame()
 	if len(st.TextBackgrounds) != 0 {
 		t.Fatalf("刚停到词上就标了: %v", starts())
@@ -92,7 +93,7 @@ func TestOccurrenceHighlight(t *testing.T) {
 	}
 
 	// 词里挪一格：还是这个词，照旧标着
-	st.GoTo(editor.Pos{Line: 0, Col: 3})
+	st.GoTo(text.Pos{Line: 0, Col: 3})
 	tt.Frame()
 	if got := starts(); !eq(got, []int{foo1, foo3}) {
 		t.Errorf("同一个词里挪光标后 %v", got)
@@ -109,8 +110,8 @@ func TestOccurrenceHighlight(t *testing.T) {
 	if len(st.TextBackgrounds) != 0 {
 		t.Fatalf("fooz 没有别处，却标了 %v", starts())
 	}
-	st.Run(editor.Undo)
-	st.GoTo(editor.Pos{Line: 0, Col: 0})
+	st.Run(text.Undo)
+	st.GoTo(text.Pos{Line: 0, Col: 0})
 	tt.Frame()
 	tt.Advance(OccurRest)
 	tt.Frame()
@@ -119,21 +120,21 @@ func TestOccurrenceHighlight(t *testing.T) {
 	}
 
 	// 挪到空白处：清掉
-	st.GoTo(editor.Pos{Line: 0, Col: 4})
+	st.GoTo(text.Pos{Line: 0, Col: 4})
 	tt.Frame()
 	if len(st.TextBackgrounds) != 0 {
 		t.Errorf("光标在空白处还标着 %v", starts())
 	}
 
 	// 同一个词的另一处：停稳后标的是另外两处
-	st.GoTo(editor.Pos{Line: 3, Col: 1})
+	st.GoTo(text.Pos{Line: 3, Col: 1})
 	tt.Frame()
 	tt.Advance(OccurRest)
 	tt.Frame()
 	if got := starts(); !eq(got, []int{0, foo1}) {
 		t.Fatalf("在最后一行的 foo 上标的 %v", got)
 	}
-	st.GoTo(editor.Pos{Line: 1, Col: 5})
+	st.GoTo(text.Pos{Line: 1, Col: 5})
 	tt.Frame()
 	if got := starts(); !eq(got, []int{0, foo3}) {
 		t.Errorf("换到同一个词的另一处 %v", got)
@@ -149,7 +150,7 @@ func TestOccurrenceHighlight(t *testing.T) {
 	}
 
 	// 深色：换成深色的 Occurrence
-	st.GoTo(editor.Pos{Line: 0, Col: 1})
+	st.GoTo(text.Pos{Line: 0, Col: 1})
 	tt.Frame()
 	tt.Advance(OccurRest)
 	tt.Frame()
@@ -171,7 +172,7 @@ func TestOccurrenceBigFile(t *testing.T) {
 	d := a.OpenFile(a.Repos[0], "big.txt", true)
 	wait("读好", func() bool { return uitest.Ready(d) })
 	st := &d.St
-	st.GoTo(editor.Pos{Line: 0, Col: 1})
+	st.GoTo(text.Pos{Line: 0, Col: 1})
 	tt.Frame()
 	tt.Advance(OccurRest)
 	tt.Frame()

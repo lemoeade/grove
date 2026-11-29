@@ -8,12 +8,12 @@ import (
 	"testing"
 
 	wui "github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/editor"
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/snippets"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/text"
 	"github.com/lemoeade/grove/internal/uitest"
 )
 
@@ -72,7 +72,7 @@ func TestStickyCursorReveal(t *testing.T) {
 	if _, ok := tt.Find("func Long() {"); !ok {
 		t.Fatalf("没吸 func Long：%q", tt.Texts())
 	}
-	st.GoTo(editor.Pos{Line: 50, Col: 3})
+	st.GoTo(text.Pos{Line: 50, Col: 3})
 	tt.Frame()
 	tt.Frame()
 	if y, want := st.ScrollY(), st.LineTop(49); y != want {
@@ -97,7 +97,7 @@ func TestStickyCursorReveal(t *testing.T) {
 	if _, ok := tt.Find("def e():"); !ok {
 		t.Fatalf("应吸五行：%q", tt.Texts())
 	}
-	ps.GoTo(editor.Pos{Line: 62})
+	ps.GoTo(text.Pos{Line: 62})
 	tt.Frame()
 	tt.Frame()
 	if y, want := ps.ScrollY(), ps.LineTop(62)-5*lh; y != want {
@@ -166,7 +166,7 @@ func TestSnippetUI(t *testing.T) {
 	if !d.EditorFocused() {
 		t.Fatal("编辑器没拿到焦点")
 	}
-	d.St.GoTo(editor.Pos{Line: 3, Col: 1})
+	d.St.GoTo(text.Pos{Line: 3, Col: 1})
 	tt.Frame()
 	tt.Type("f")
 	tt.Type("o")
@@ -192,7 +192,7 @@ func TestSnippetUI(t *testing.T) {
 	}
 	tt.Key(0, wui.KeyTab)
 	tt.Frame()
-	if d.Snip != nil || tt.HasText(i18n.Tf("片段 %d/%d", 2, 2)) || d.St.CursorPos() != (editor.Pos{Line: 4, Col: 2}) {
+	if d.Snip != nil || tt.HasText(i18n.Tf("片段 %d/%d", 2, 2)) || d.St.CursorPos() != (text.Pos{Line: 4, Col: 2}) {
 		t.Fatalf("到 $0：会话 %v，光标 %+v", d.Snip != nil, d.St.CursorPos())
 	}
 	tt.Key(0, wui.KeyTab) // 会话结束了：Tab 照编辑器的，缩进
@@ -259,7 +259,7 @@ func TestCaretMargin(t *testing.T) {
 	frames := func() { tt.Frame(); tt.Frame() }
 	key := func(mods wui.Modifiers, k wui.Key) { tt.Key(mods, k); frames() }
 	// 视图多高：GoTo 把光标那一行滚到正中（mygo 的 revealCenter：滚到 top - (h-lh)/2），倒推出 h
-	st.GoTo(editor.Pos{Line: 100})
+	st.GoTo(text.Pos{Line: 100})
 	frames()
 	viewH := 2*(st.LineTop(100)-st.ScrollY()) + lh
 	want := min(5*lh, viewH/5)
@@ -275,7 +275,7 @@ func TestCaretMargin(t *testing.T) {
 	const eps = 0.5
 
 	// ↓ 一路往下：滚起来以后光标下面一直留 want
-	st.GoTo(editor.Pos{Line: 0})
+	st.GoTo(text.Pos{Line: 0})
 	frames()
 	scrolled := false
 	for range 60 {
@@ -331,7 +331,7 @@ func TestCaretMargin(t *testing.T) {
 	key(0, wui.KeyEscape)
 	st.SetScrollY(0)
 	frames()
-	st.Buffer.Edit(editor.Edit{Start: 0, End: 0, Text: "x"})
+	st.Buffer.Edit(text.Edit{Start: 0, End: 0, Text: "x"})
 	frames()
 	if y := st.ScrollY(); y != 0 {
 		t.Errorf("Esc、滚走、外面改了内容以后视图被拽回光标：ScrollY %v", y)

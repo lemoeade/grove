@@ -12,6 +12,7 @@ import (
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/outline"
+	"github.com/lemoeade/grove/internal/text"
 )
 
 // 粘性滚动（设置里默认开，view.stickyScroll）：滚动时把包着最上面那几行的函数 / 类 / 标题吸在编辑器顶上，
@@ -209,7 +210,7 @@ func stickyRows(a *app.App, c *wui.Context, d *docs.Doc, row wui.Element, left f
 			}
 		}
 	}
-	var lang *editor.Language
+	var lang *text.Language
 	if l := d.Buf.Language(); l != nil && l.Tokenizer != nil {
 		lang = l
 	}
@@ -235,7 +236,7 @@ func stickyRows(a *app.App, c *wui.Context, d *docs.Doc, row wui.Element, left f
 
 // stickyRow 是叠层里的一行：装订线的位置写行号，正文是那一行源码去掉首尾空白、按第几行缩进两格，配色同编辑器。
 // 悬停换底色，点一下光标到那一行行首、那一行滚到外层吸着的行下面（最外层的滚到顶）。
-func stickyRow(c *wui.Context, d *docs.Doc, f *outline.Flat, depth int, top, lh float32, g stickyGeom, ct *editor.Theme, lang *editor.Language) {
+func stickyRow(c *wui.Context, d *docs.Doc, f *outline.Flat, depth int, top, lh float32, g stickyGeom, ct *editor.Theme, lang *text.Language) {
 	t := c.Theme()
 	st := &d.St
 	font := st.Font
@@ -278,7 +279,7 @@ func stickyRow(c *wui.Context, d *docs.Doc, f *outline.Flat, depth int, top, lh 
 		wui.RichText(c, spans...).SingleLine().Absolute().Left(g.textX).Right(0).Top(0).Height(lh).AlignContent(wui.Center)
 	})
 	if el.Clicked() { // 那一行滚到外面几层吸着的行下面（第 0 层就是滚到顶）
-		st.GoTo(editor.Pos{Line: f.Line})
+		st.GoTo(text.Pos{Line: f.Line})
 		st.SetScrollY(max(0, st.LineTop(f.Line)-float64(depth)*float64(lh)))
 	}
 }

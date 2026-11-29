@@ -11,14 +11,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/ui/editor"
-
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/history"
 	"github.com/lemoeade/grove/internal/langserver"
 	"github.com/lemoeade/grove/internal/lsp"
 	"github.com/lemoeade/grove/internal/lsp/lsptest"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/text"
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
@@ -217,7 +216,7 @@ func TestRefactorCancelAndStale(t *testing.T) {
 
 	// 开着的 use.go 在预览之后改了
 	prev = f.rename(t, "Common")
-	f.use.Buf.Edit(editor.Edit{Start: 0, End: 0, Text: "// x\n"})
+	f.use.Buf.Edit(text.Edit{Start: 0, End: 0, Text: "// x\n"})
 	if why := a.RefactorWhy(prev); !strings.Contains(why, "use.go 在预览之后改了") {
 		t.Fatalf("顶栏的原因 %q", why)
 	}
@@ -272,9 +271,9 @@ func TestRefactorRefusals(t *testing.T) {
 	od := a.OpenFile(a.Repos[0], "open.txt", true)
 	wait("读好", func() bool { return od.Buf != nil && !od.Loading })
 
-	pos := func(abs string, l, c0, c1 int, text string) lsp.FileEdit {
+	pos := func(abs string, l, c0, c1 int, txt string) lsp.FileEdit {
 		return lsp.FileEdit{URI: lsp.FileURI(abs), Path: abs, Positions: []lsp.TextEdit{{
-			Range: lsp.Range{Start: lsp.Position{Line: l, Character: c0}, End: lsp.Position{Line: l, Character: c1}}, NewText: text}}}
+			Range: lsp.Range{Start: lsp.Position{Line: l, Character: c0}, End: lsp.Position{Line: l, Character: c1}}, NewText: txt}}}
 	}
 	good := pos(at("ok.txt"), 0, 0, 2, "OK")
 	overlap := pos(at("ok2.txt"), 0, 0, 4, "x")
@@ -329,7 +328,7 @@ func TestRefactorRefusals(t *testing.T) {
 	}
 
 	// 开着、改了没存的文件，服务器按磁盘算的：拒绝
-	od.Buf.Edit(editor.Edit{Start: 0, End: 0, Text: "// "})
+	od.Buf.Edit(text.Edit{Start: 0, End: 0, Text: "// "})
 	a.applyWorkspaceEdit(lsp.WorkspaceEdit{Encoding: lsp.UTF8, Files: []lsp.FileEdit{pos(od.Abs, 0, 0, 1, "O")}}, editOpts{title: "T"})
 	if !strings.Contains(a.Toast, "在编辑器里改了还没保存") || od.Buf.String() != "// open\n" {
 		t.Fatalf("改了没存的：%q %q", a.Toast, od.Buf.String())
@@ -439,7 +438,7 @@ func TestCodeActionSingleBuffer(t *testing.T) {
 
 	// 选的时候改了：作废
 	ask("word")
-	d.Buf.Edit(editor.Edit{Start: 0, End: 0, Text: "// \n"})
+	d.Buf.Edit(text.Edit{Start: 0, End: 0, Text: "// \n"})
 	a.AcceptPalette(index(lsptest.TitleUpper))
 	if a.Toast != "文件在选的时候改了，代码操作作废了" || strings.Contains(d.Buf.String(), "WORD") {
 		t.Fatalf("选的时候改了：%q", a.Toast)
@@ -659,7 +658,7 @@ func TestRenameSymbolEdges(t *testing.T) {
 	a.RenameSymbol(f.main)
 	wait("问新名字", func() bool { return a.Palette.rename != nil })
 	ask := a.Palette.rename
-	f.main.Buf.Edit(editor.Edit{Start: 0, End: 0, Text: "// \n"})
+	f.main.Buf.Edit(text.Edit{Start: 0, End: 0, Text: "// \n"})
 	a.acceptRename(ask, "Common")
 	if a.Toast != "文件在问名字的时候改了，没有重命名" || a.lsps.edit.plan != nil {
 		t.Fatalf("问的时候改了：%q", a.Toast)
@@ -821,7 +820,7 @@ func TestFormatLSP(t *testing.T) {
 		d.Buf.Undo()
 		sv.SetSlow(lsp.MethodFormatting, 300*time.Millisecond)
 		a.Format(d)
-		d.Buf.Edit(editor.Edit{Start: 0, End: 0, Text: "// 新\n"})
+		d.Buf.Edit(text.Edit{Start: 0, End: 0, Text: "// 新\n"})
 		wait("格式化完", func() bool { return !d.Formatting })
 		if a.Toast != "文件改了，没套用格式化" || d.Buf.String() != "// 新\n"+src {
 			t.Errorf("等的时候改了：%q %q", a.Toast, d.Buf.String())
@@ -850,7 +849,7 @@ func TestFormatLSP(t *testing.T) {
 
 		// 保存时格式化
 		a.St.Settings.FormatOnSave = true
-		d.Buf.Edit(editor.Edit{Start: d.Buf.Len(), End: d.Buf.Len(), Text: "var z = 3  \n"})
+		d.Buf.Edit(text.Edit{Start: d.Buf.Len(), End: d.Buf.Len(), Text: "var z = 3  \n"})
 		a.Save(d)
 		wait("格式化后存", func() bool { return !d.Formatting && !d.Modified() })
 		if got := diskOf(t, d.Abs); got != clean+"var z = 3\n" {

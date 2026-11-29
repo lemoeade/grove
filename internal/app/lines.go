@@ -1,11 +1,10 @@
 package app
 
 import (
-	"github.com/egoist/mygo/ui/editor"
-
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
+	"github.com/lemoeade/grove/internal/text"
 )
 
 // 行级暂存：Diff 标签里点行号选几行（⇧ 点扩大到那一行），只暂存 / 取消暂存 / 丢弃选中的那几行。能做的和每一块上的
@@ -44,14 +43,14 @@ func SelectedLineCount(d *docs.Doc) int {
 // ClearSelectedLines 取消选中的行（Esc、行级操作做完以后）。
 func ClearSelectedLines(d *docs.Doc) {
 	if d != nil && d.DiffSt != nil {
-		d.DiffSt.SetSelectedLines(editor.DiffLineRange{}, false)
+		d.DiffSt.SetSelectedLines(text.DiffLineRange{}, false)
 	}
 }
 
 // LinesEdits 是选中的行 sel 要套的改动：toOld 为真时改旧的一边（暂存），否则改新的一边（取消暂存、丢弃）。
 // old、nw 是两边原样的内容，hunks 是 Diff 视图里的每一块（行号和 git.Lines 分的一样，只是视图在以换行结尾的文件
 // 后面多一行空的，那一行不算）。选中的行里不在任何一块里的（没改的上下文）什么也不做。
-func LinesEdits(old, nw []byte, hunks []editor.DiffHunk, sel editor.DiffLineRange, toOld bool) []git.LineEdit {
+func LinesEdits(old, nw []byte, hunks []text.DiffHunk, sel text.DiffLineRange, toOld bool) []git.LineEdit {
 	a, b := git.Lines(old), git.Lines(nw)
 	var es []git.LineEdit
 	for _, h := range hunks {
@@ -59,22 +58,22 @@ func LinesEdits(old, nw []byte, hunks []editor.DiffHunk, sel editor.DiffLineRang
 		n0, n1 := min(h.NewStart, len(b)), min(h.NewEnd, len(b))
 		pairs := min(o1-o0, n1-n0)
 		lo, hi := o0, o1
-		if sel.Side == editor.DiffNew {
+		if sel.Side == text.DiffNew {
 			lo, hi = n0, n1
 		}
 		for l := max(lo, sel.Start); l < min(hi, sel.End+1); l++ {
 			i := l - lo
 			var e git.LineEdit
 			switch {
-			case toOld && sel.Side == editor.DiffNew && i < pairs:
+			case toOld && sel.Side == text.DiffNew && i < pairs:
 				e = git.LineEdit{Start: o0 + i, End: o0 + i + 1, With: []string{b[l]}}
-			case toOld && sel.Side == editor.DiffNew:
+			case toOld && sel.Side == text.DiffNew:
 				e = git.LineEdit{Start: o1, End: o1, With: []string{b[l]}}
 			case toOld:
 				e = git.LineEdit{Start: l, End: l + 1}
-			case sel.Side == editor.DiffNew && i < pairs:
+			case sel.Side == text.DiffNew && i < pairs:
 				e = git.LineEdit{Start: l, End: l + 1, With: []string{a[o0+i]}}
-			case sel.Side == editor.DiffNew:
+			case sel.Side == text.DiffNew:
 				e = git.LineEdit{Start: l, End: l + 1}
 			case i < pairs:
 				e = git.LineEdit{Start: n0 + i, End: n0 + i, With: []string{a[l]}}
@@ -105,14 +104,14 @@ func (a *App) linesPatch(d *docs.Doc, toOld bool) (patch string, n int) {
 }
 
 // diffHunks 是选中的行按的一块块改动：ged 画的 Diff 按 ged 对齐的（和看到的一样，哪行配哪行也是），不然是 mygo 的。
-func diffHunks(d *docs.Doc) []editor.DiffHunk {
+func diffHunks(d *docs.Doc) []text.DiffHunk {
 	if !d.UsingGed() {
 		return d.DiffSt.Hunks()
 	}
 	hs := d.Ged.Hunks()
-	out := make([]editor.DiffHunk, len(hs))
+	out := make([]text.DiffHunk, len(hs))
 	for i, h := range hs {
-		out[i] = editor.DiffHunk{OldStart: h.OldStart, OldEnd: h.OldEnd, NewStart: h.NewStart, NewEnd: h.NewEnd}
+		out[i] = text.DiffHunk{OldStart: h.OldStart, OldEnd: h.OldEnd, NewStart: h.NewStart, NewEnd: h.NewEnd}
 	}
 	return out
 }

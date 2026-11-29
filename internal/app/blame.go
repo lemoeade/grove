@@ -6,12 +6,11 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/egoist/mygo/ui/editor"
-
 	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
+	"github.com/lemoeade/grove/internal/text"
 )
 
 // blame 装订线（⌃⌘B）：文件、历史版本标签左边一列，连着几行是同一次提交改的就归成一段，标出是谁、什么时候、哪次提交。
@@ -79,7 +78,7 @@ const inlineBlameMax = 60
 // 改了没存或正在重读（行号可能对不上，免得说错人）、读不了、太大都不放（装订线那边有说明）。
 // 和上一帧一样就不再交给编辑器（SetInlays 每次都重排那一行）。
 func (a *App) SyncInlineBlame(d *docs.Doc, current bool) {
-	var in editor.Inlay
+	var in text.Inlay
 	if current && a.St.Settings.InlineBlame && d.Kind == docs.File && a.CanBlame(d) {
 		a.EnsureBlame(d)
 		in = inlineBlame(d)
@@ -92,39 +91,39 @@ func (a *App) SyncInlineBlame(d *docs.Doc, current bool) {
 		d.St.SetInlays(nil)
 		return
 	}
-	d.St.SetInlays([]editor.Inlay{in})
+	d.St.SetInlays([]text.Inlay{in})
 }
 
 // inlineBlame 是 d 光标所在行行尾的那一条；Text 为空 = 不放。
-func inlineBlame(d *docs.Doc) editor.Inlay {
+func inlineBlame(d *docs.Doc) text.Inlay {
 	b := d.Blame
 	if b == nil || d.BlameLoading || BlameStale(d) {
-		return editor.Inlay{}
+		return text.Inlay{}
 	}
 	line := d.St.CursorPos().Line
 	if line < 0 || line >= len(b.Lines) {
-		return editor.Inlay{}
+		return text.Inlay{}
 	}
 	cm := b.Commits[b.Lines[line].Hash]
 	if cm == nil {
-		return editor.Inlay{}
+		return text.Inlay{}
 	}
-	text := i18n.T("未提交的改动")
+	txt := i18n.T("未提交的改动")
 	if !cm.Uncommitted() {
 		sum := []rune(cm.Summary)
 		if len(sum) > inlineBlameMax {
 			sum = append(sum[:inlineBlameMax], '…')
 		}
-		text = cm.Author + i18n.Comma() + git.Ago(cm.Time) + " · " + string(sum)
+		txt = cm.Author + i18n.Comma() + git.Ago(cm.Time) + " · " + string(sum)
 	}
 	// 和行里的字隔开四个空格；不能有 Tab（编辑器按制表位排，宽度会跟着列变）
-	text = "    " + strings.Map(func(r rune) rune {
+	txt = "    " + strings.Map(func(r rune) rune {
 		if r == '\t' || r == '\n' || r == '\r' {
 			return ' '
 		}
 		return r
-	}, text)
-	return editor.Inlay{Offset: d.Buf.Offset(editor.Pos{Line: line, Col: len(d.Buf.Line(line))}), Text: text}
+	}, txt)
+	return text.Inlay{Offset: d.Buf.Offset(text.Pos{Line: line, Col: len(d.Buf.Line(line))}), Text: txt}
 }
 
 // blameKey 是这个标签现在的内容算 blame 该用的那一版：重读、保存（缓冲区版本变了）、提交或切分支（HEAD 变了）都不一样。

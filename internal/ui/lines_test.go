@@ -7,11 +7,11 @@ import (
 	"testing"
 
 	wui "github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/editor"
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/text"
 	"github.com/lemoeade/grove/internal/uitest"
 )
 
@@ -40,18 +40,18 @@ func TestLineStaging(t *testing.T) {
 	if shows(tt, "暂存选中的行") {
 		t.Fatal("没选行时不该有那一栏")
 	}
-	pick := func(side editor.DiffSide, from, to int) {
+	pick := func(side text.DiffSide, from, to int) {
 		t.Helper()
 		d := diffDoc(a, "")
 		if d == nil {
 			t.Fatal("没有 diff 标签")
 		}
-		d.DiffSt.SetSelectedLines(editor.DiffLineRange{Side: side, Start: from, End: to}, true)
+		d.DiffSt.SetSelectedLines(text.DiffLineRange{Side: side, Start: from, End: to}, true)
 		tt.Frame()
 	}
 
 	// 只暂存 3x（配了对的那行）：3y 和删掉的 8 留在未暂存里
-	pick(editor.DiffNew, 2, 2)
+	pick(text.DiffNew, 2, 2)
 	mustText(t, tt, "选中 1 行")
 	if !shows(tt, "丢弃选中的行…") || !shows(tt, "取消选择") || shows(tt, "取消暂存选中的行") {
 		t.Errorf("未暂存的 diff 那一栏的按钮不对：%q", tt.Texts())
@@ -77,7 +77,7 @@ func TestLineStaging(t *testing.T) {
 	}
 
 	// 选的都是没改的行：说一声，什么也不跑
-	pick(editor.DiffNew, 0, 1)
+	pick(text.DiffNew, 0, 1)
 	mustClick(t, tt, "暂存选中的行")
 	if !tt.HasText("选中的行里没有改动") || r.Busy != "" {
 		t.Errorf("只选了没改的行：toast=%q busy=%q", a.Toast, r.Busy)
@@ -85,7 +85,7 @@ func TestLineStaging(t *testing.T) {
 
 	// Esc 取消选择
 	focusNewSide(t, tt, diffDoc(a, ""))
-	pick(editor.DiffNew, 3, 3)
+	pick(text.DiffNew, 3, 3)
 	tt.Key(0, wui.KeyEscape)
 	tt.Frame()
 	if n := app.SelectedLineCount(diffDoc(a, "")); n != 0 || shows(tt, "取消选择") {
@@ -93,7 +93,7 @@ func TestLineStaging(t *testing.T) {
 	}
 
 	// 丢弃 3y：先问，确认后工作区里没了，3x 和删掉的 8 还在
-	pick(editor.DiffNew, 3, 3)
+	pick(text.DiffNew, 3, 3)
 	mustClick(t, tt, "丢弃选中的行…")
 	if a.Confirm == nil || !tt.HasText("丢弃 h.txt 里选中的 1 行？") {
 		t.Fatalf("没弹确认: %q", tt.Texts())
@@ -108,7 +108,7 @@ func TestLineStaging(t *testing.T) {
 	// 已暂存的 diff：取消暂存 3x，索引回到 HEAD，工作区不动
 	a.OpenDiff(r, git.Change{Kind: git.Staged, Code: 'M', Path: "h.txt"}, true)
 	wait("已暂存的 diff", func() bool { d := diffDoc(a, ""); return d != nil && d.Change.Kind == git.Staged })
-	pick(editor.DiffNew, 2, 2)
+	pick(text.DiffNew, 2, 2)
 	if !shows(tt, "取消暂存选中的行") || shows(tt, "暂存选中的行") || shows(tt, "丢弃选中的行…") {
 		t.Errorf("已暂存的 diff 那一栏的按钮不对：%q", tt.Texts())
 	}

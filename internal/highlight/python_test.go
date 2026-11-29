@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/egoist/mygo/ui/editor"
+	"github.com/lemoeade/grove/internal/text"
 )
 
 const pySample = `"""模块说明。"""
@@ -42,38 +42,38 @@ func TestPythonTokens(t *testing.T) {
 		line int
 		word string
 		nth  int
-		want editor.TokenKind
+		want text.TokenKind
 	}{
-		{0, `"""`, 0, editor.TokenComment}, // 模块的 docstring
-		{1, "from", 0, editor.TokenKeyword},
-		{1, "orm", 0, editor.TokenVariable}, // 导入路径不是属性
-		{1, "Session", 0, editor.TokenType},
-		{4, "@router", 0, editor.TokenMeta},
-		{4, "=", 0, editor.TokenPunctuation}, // 关键字参数
-		{5, ":", 0, editor.TokenPunctuation}, // 注解
-		{5, "=", 0, editor.TokenPunctuation}, // 默认值
-		{5, "->", 0, editor.TokenPunctuation},
-		{5, ":", 2, editor.TokenPunctuation}, // 行尾的 ]:
-		{5, "Depends", 0, editor.TokenFunction},
-		{5, "0", 0, editor.TokenNumber},
-		{6, "第一行", 0, editor.TokenComment},
-		{7, "", 0, editor.TokenText},
-		{8, "还在", 0, editor.TokenComment}, // 跨行的 docstring
-		{9, `"""`, 0, editor.TokenComment},
-		{10, "query", 0, editor.TokenFunction},
-		{10, "owner_id", 0, editor.TokenVariable},
-		{10, "==", 0, editor.TokenOperator}, // 真的运算符还是运算符
-		{11, "not", 0, editor.TokenKeyword},
-		{11, "is_admin", 0, editor.TokenVariable},
-		{11, ":", 0, editor.TokenPunctuation},
-		{12, ":=", 0, editor.TokenOperator},
-		{17, "self", 0, editor.TokenEmphasis},
-		{17, "None", 0, editor.TokenConstant},
-		{18, "self", 0, editor.TokenEmphasis},
-		{18, "+", 0, editor.TokenOperator},
-		{19, `"""不是`, 0, editor.TokenString}, // 赋值的三引号字符串
-		{21, `"""括号`, 0, editor.TokenString},
-		{22, ")", 0, editor.TokenPunctuation},
+		{0, `"""`, 0, text.TokenComment}, // 模块的 docstring
+		{1, "from", 0, text.TokenKeyword},
+		{1, "orm", 0, text.TokenVariable}, // 导入路径不是属性
+		{1, "Session", 0, text.TokenType},
+		{4, "@router", 0, text.TokenMeta},
+		{4, "=", 0, text.TokenPunctuation}, // 关键字参数
+		{5, ":", 0, text.TokenPunctuation}, // 注解
+		{5, "=", 0, text.TokenPunctuation}, // 默认值
+		{5, "->", 0, text.TokenPunctuation},
+		{5, ":", 2, text.TokenPunctuation}, // 行尾的 ]:
+		{5, "Depends", 0, text.TokenFunction},
+		{5, "0", 0, text.TokenNumber},
+		{6, "第一行", 0, text.TokenComment},
+		{7, "", 0, text.TokenText},
+		{8, "还在", 0, text.TokenComment}, // 跨行的 docstring
+		{9, `"""`, 0, text.TokenComment},
+		{10, "query", 0, text.TokenFunction},
+		{10, "owner_id", 0, text.TokenVariable},
+		{10, "==", 0, text.TokenOperator}, // 真的运算符还是运算符
+		{11, "not", 0, text.TokenKeyword},
+		{11, "is_admin", 0, text.TokenVariable},
+		{11, ":", 0, text.TokenPunctuation},
+		{12, ":=", 0, text.TokenOperator},
+		{17, "self", 0, text.TokenEmphasis},
+		{17, "None", 0, text.TokenConstant},
+		{18, "self", 0, text.TokenEmphasis},
+		{18, "+", 0, text.TokenOperator},
+		{19, `"""不是`, 0, text.TokenString}, // 赋值的三引号字符串
+		{21, `"""括号`, 0, text.TokenString},
+		{22, ")", 0, text.TokenPunctuation},
 	} {
 		if c.word == "" {
 			continue
@@ -95,7 +95,7 @@ func TestPythonTokens(t *testing.T) {
 
 // Grove 的那几位之外，状态和 mygo 的一样；docstring 那一位不留到字符串后面。
 func TestPythonStateLikeMygo(t *testing.T) {
-	base := editor.LanguageNamed("Python").Tokenizer
+	base := text.LanguageNamed("Python").Tokenizer
 	var a, b uint64
 	for _, l := range splitLines(pySample) {
 		_, a = Python().Tokenizer.Tokenize(l, a, nil)
@@ -111,7 +111,7 @@ func TestPythonStateLikeMygo(t *testing.T) {
 
 func TestPythonLanguage(t *testing.T) {
 	py := Python()
-	base := editor.LanguageNamed("Python")
+	base := text.LanguageNamed("Python")
 	if py == base || py.Tokenizer == base.Tokenizer || py.TabSize != base.TabSize || py.LineComment != base.LineComment || py.IncreaseIndent != base.IncreaseIndent {
 		t.Error("Grove 的 Python 应只换了分词器")
 	}
@@ -163,11 +163,11 @@ func TestPythonDocstringPlace(t *testing.T) {
 	for _, c := range []struct {
 		line int
 		word string
-		want editor.TokenKind
+		want text.TokenKind
 	}{
-		{1, "脚本", editor.TokenComment},
-		{3, "不算", editor.TokenString},
-		{8, "类说明", editor.TokenComment},
+		{1, "脚本", text.TokenComment},
+		{3, "不算", text.TokenString},
+		{8, "类说明", text.TokenComment},
 	} {
 		if got := kindOf(t, lines, toks, c.line, c.word, 0); got != c.want {
 			t.Errorf("第 %d 行 %q：%v，应为 %v", c.line+1, c.word, got, c.want)
@@ -187,11 +187,11 @@ func TestPythonDocstringAsString(t *testing.T) {
 		line int
 		word string
 	}{{1, "第一行"}, {2, "第二行"}} {
-		if got := kindOf(t, lines, toks, c.line, c.word, 0); got != editor.TokenString {
+		if got := kindOf(t, lines, toks, c.line, c.word, 0); got != text.TokenString {
 			t.Errorf("第 %d 行 %q：%v，应为字符串", c.line+1, c.word, got)
 		}
 	}
-	if got := kindOf(t, lines, toks, 4, "return", 0); got != editor.TokenKeyword {
+	if got := kindOf(t, lines, toks, 4, "return", 0); got != text.TokenKeyword {
 		t.Errorf("docstring 后面的 return：%v", got)
 	}
 	if _, _, end := tokenizeAll(Python().Tokenizer, src); end != endComment {
@@ -200,12 +200,12 @@ func TestPythonDocstringAsString(t *testing.T) {
 }
 
 // tokenizeAll 一行行分完 src，返回最后的状态。
-func tokenizeAll(tk editor.Tokenizer, src string) ([]string, [][]editor.Token, uint64) {
+func tokenizeAll(tk text.Tokenizer, src string) ([]string, [][]text.Token, uint64) {
 	var st uint64
 	var lines []string
-	var all [][]editor.Token
+	var all [][]text.Token
 	for _, l := range strings.Split(src, "\n") {
-		var ts []editor.Token
+		var ts []text.Token
 		ts, st = tk.Tokenize(l, st, nil)
 		lines, all = append(lines, l), append(all, ts)
 	}

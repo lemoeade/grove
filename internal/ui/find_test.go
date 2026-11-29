@@ -5,10 +5,10 @@ import (
 	"testing"
 
 	wui "github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/editor"
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/text"
 	"github.com/lemoeade/grove/internal/uitest"
 )
 
@@ -77,7 +77,7 @@ func TestFindReplaceGoToLine(t *testing.T) {
 	if s := uitest.Text(d); !strings.Contains(s, "第 20 行（替换了）\n") || !d.Modified() {
 		t.Fatalf("全部替换没改到：modified=%v", d.Modified())
 	}
-	d.St.Run(editor.Undo)
+	d.St.Run(text.Undo)
 	tt.Key(0, wui.KeyEscape)
 	tt.Frame()
 	if d.Modified() {
@@ -85,7 +85,7 @@ func TestFindReplaceGoToLine(t *testing.T) {
 	}
 
 	// ⌃G：跳到行
-	d.St.GoTo(editor.Pos{})
+	d.St.GoTo(text.Pos{})
 	a.FocusDoc = true
 	tt.Frame()
 	tt.Key(wui.Ctrl, wui.KeyG)

@@ -5,16 +5,15 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/egoist/mygo/ui/editor"
-
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/text"
 )
 
 // identAt：词中间、紧挨着词尾都算；`pkg.Name` 带限定词；数字、空白不算。
 func TestIdentAt(t *testing.T) {
-	b := editor.NewBuffer("x := util.Parse(42) + café_1\n")
+	b := text.NewBuffer("x := util.Parse(42) + café_1\n")
 	for _, c := range []struct {
 		off        int
 		word, qual string
@@ -55,7 +54,7 @@ func TestGoToDefinition(t *testing.T) {
 		t.Fatal("Go 文件应能跳到定义")
 	}
 	at := func(line, col int) int {
-		off := d.Buf.Offset(editor.Pos{Line: line, Col: col})
+		off := d.Buf.Offset(text.Pos{Line: line, Col: col})
 		d.St.Select(off, off)
 		return off
 	}
@@ -122,7 +121,7 @@ func TestGoToDefinition(t *testing.T) {
 	}
 
 	// 没保存的改动也算：在这个文件里新加的函数
-	d.Buf.Edit(editor.Edit{Start: d.Buf.Len(), End: d.Buf.Len(), Text: "\nfunc nowhere() {}\n"})
+	d.Buf.Edit(text.Edit{Start: d.Buf.Len(), End: d.Buf.Len(), Text: "\nfunc nowhere() {}\n"})
 	a.GoToDefinition(d, at(6, 3))
 	if d.St.CursorPos().Line != 11 {
 		t.Errorf("新加的 nowhere 应跳到第 12 行，在 %d（%s）", d.St.CursorPos().Line, a.Toast)

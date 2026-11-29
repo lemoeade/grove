@@ -5,11 +5,10 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/egoist/mygo/ui/editor"
-
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
+	"github.com/lemoeade/grove/internal/text"
 )
 
 // 这个文件是三方合并：git 合并 / 变基 / 拣选留下的冲突标记，在编辑器里按块解决（界面是 ui 的 mergeBar、
@@ -70,7 +69,7 @@ func (a *App) ResolveConflict(d *docs.Doc, i int, how docs.Take) {
 		return
 	}
 	start, end, repl := docs.Resolved(d.Buf.String(), blocks[i], how)
-	d.Buf.Edit(editor.Edit{Start: start, End: end, Text: repl})
+	d.Buf.Edit(text.Edit{Start: start, End: end, Text: repl})
 	d.JumpTo(docs.Jump{Line: blocks[i].Start})
 }
 
@@ -97,11 +96,11 @@ func (a *App) resolveAll(d *docs.Doc, how docs.Take) {
 	if len(blocks) == 0 {
 		return
 	}
-	text := d.Buf.String()
-	edits := make([]editor.Edit, len(blocks))
+	txt := d.Buf.String()
+	edits := make([]text.Edit, len(blocks))
 	for i, b := range blocks { // 偏移都按改之前的文字算，Edit 一次改完
-		start, end, repl := docs.Resolved(text, b, how)
-		edits[i] = editor.Edit{Start: start, End: end, Text: repl}
+		start, end, repl := docs.Resolved(txt, b, how)
+		edits[i] = text.Edit{Start: start, End: end, Text: repl}
 	}
 	d.Buf.Edit(edits...)
 	d.JumpTo(docs.Jump{Line: blocks[0].Start})

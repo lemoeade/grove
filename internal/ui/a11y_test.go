@@ -11,7 +11,6 @@ import (
 	"unsafe"
 
 	wui "github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/editor"
 	"golang.org/x/text/encoding/simplifiedchinese"
 
 	"github.com/lemoeade/grove/internal/app"
@@ -21,6 +20,7 @@ import (
 	"github.com/lemoeade/grove/internal/lsp"
 	"github.com/lemoeade/grove/internal/lsp/lsptest"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/text"
 	"github.com/lemoeade/grove/internal/uitest"
 	"github.com/lemoeade/grove/internal/workspace"
 )
@@ -337,7 +337,7 @@ func TestAccessLabels(t *testing.T) {
 	a.Exec("view.search")
 	a.Search.Query.Text = "TODO"
 	a.SearchNow()
-	wait("搜索结果", func() bool { text, _ := a.SearchSummary(); return !a.Search.Running && strings.Contains(text, "1") })
+	wait("搜索结果", func() bool { txt, _ := a.SearchSummary(); return !a.Search.Running && strings.Contains(txt, "1") })
 	accessCheck(t, tt, "搜索结果")
 
 	a.OpenPalette("")
@@ -386,11 +386,11 @@ func TestAccessLabels(t *testing.T) {
 	// 悬停提示：声明、注释、位置那个链接按钮（没存的改动里用到 A）
 	sd := a.OpenFile(r, "src/a.go", true)
 	wait("读 src/a.go", func() bool { return uitest.Ready(sd) })
-	sd.Buf.Edit(editor.Edit{Start: sd.Buf.Len(), End: sd.Buf.Len(), Text: "\nvar _ = A()\n"})
+	sd.Buf.Edit(text.Edit{Start: sd.Buf.Len(), End: sd.Buf.Len(), Text: "\nvar _ = A()\n"})
 	use := sd.Buf.Len() - 3
 	wait("符号索引", func() bool { return a.HoverAt(sd, use) != nil })
 	uitest.Select(sd, use, use)
-	sd.Run(editor.ShowHover)
+	sd.Run(text.ShowHover)
 	wait("悬停提示", func() bool { return tt.HasText("work/src/a.go:4") })
 	accessCheck(t, tt, "悬停提示")
 	if dir := os.Getenv("WORKBENCH_SHOT"); dir != "" {
@@ -412,7 +412,7 @@ func TestAccessLabels(t *testing.T) {
 
 	// 语言服务器的补全列表（种类记号、旁边的文档）和签名帮助卡片一起开着；状态栏报进度时的那一项
 	sd.EdTip = nil // 关掉上面的悬停提示
-	sd.Buf.Edit(editor.Edit{Start: sd.Buf.Len(), End: sd.Buf.Len(), Text: sigSrcGed + "\nfunc use() {\n\t\n}\n"})
+	sd.Buf.Edit(text.Edit{Start: sd.Buf.Len(), End: sd.Buf.Len(), Text: sigSrcGed + "\nfunc use() {\n\t\n}\n"})
 	uitest.Select(sd, sd.Buf.Len()-3, sd.Buf.Len()-3)
 	a.FocusDoc = true
 	wait("键盘给 src/a.go", func() bool { tt.Frame(); return sd.UsingEd() && sd.Ed.Focused() })
@@ -466,11 +466,11 @@ func TestAccessLabels(t *testing.T) {
 	accessCheck(t, tt, "重构预览")
 	// 开着的文件在预览之后又改了：顶栏换成“不能应用”和原因
 	orig := uitest.Text(sd)
-	sd.Buf.Edit(editor.Edit{Start: 0, End: 0, Text: "// x\n"})
+	sd.Buf.Edit(text.Edit{Start: 0, End: 0, Text: "// x\n"})
 	wait("不能应用的预览", func() bool { tt.Frame(); return shown(tt, i18n.T("不能应用")) })
 	accessCheck(t, tt, "不能应用的重构预览")
 	a.CancelRefactor(a.CurrentDoc())
-	sd.Buf.Edit(editor.Edit{Start: 0, End: len(uitest.Text(sd)), Text: orig})
+	sd.Buf.Edit(text.Edit{Start: 0, End: len(uitest.Text(sd)), Text: orig})
 	tt.Frame()
 	a.Exec("editor.codeAction")
 	wait("代码操作列表", func() bool {

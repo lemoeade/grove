@@ -7,12 +7,12 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/editor"
 
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/fonts"
 	"github.com/lemoeade/grove/internal/gmd"
 	"github.com/lemoeade/grove/internal/i18n"
+	"github.com/lemoeade/grove/internal/text"
 )
 
 // 这个文件是 Markdown 预览（⇧⌘V）和编辑器的显示选项（软换行 ⌥Z、空白字符、缩进、字体），
@@ -183,25 +183,25 @@ func (a *App) EditorOptions(d *docs.Doc) {
 	st.SoftWrap = a.WrapOf(d)
 	switch s.Whitespace {
 	case "all":
-		st.Whitespace = editor.WhitespaceAll
+		st.Whitespace = text.WhitespaceAll
 	case "trailing":
-		st.Whitespace = editor.WhitespaceTrailing
+		st.Whitespace = text.WhitespaceTrailing
 	case "none":
-		st.Whitespace = editor.WhitespaceNone
+		st.Whitespace = text.WhitespaceNone
 	default:
-		st.Whitespace = editor.WhitespaceSelection
+		st.Whitespace = text.WhitespaceSelection
 	}
 	if indent == "" {
 		indent = s.Indent
 	}
 	switch indent {
 	case "", docs.IndentAuto:
-		st.TabSize, st.Indent = 0, editor.IndentAuto
+		st.TabSize, st.Indent = 0, text.IndentAuto
 	case "tab":
-		st.TabSize, st.Indent = 0, editor.IndentTabs
+		st.TabSize, st.Indent = 0, text.IndentTabs
 	default:
 		st.TabSize, _ = strconv.Atoi(indent)
-		st.Indent = editor.IndentSpaces
+		st.Indent = text.IndentSpaces
 	}
 }
 

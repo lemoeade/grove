@@ -7,13 +7,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/egoist/mygo/ui/editor"
-
 	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/fuzzy"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/lsp"
+	"github.com/lemoeade/grove/internal/text"
 )
 
 // 这个文件是语言服务器的代码操作（editor.codeAction，⌘.）：按光标或选区问（带上重叠的诊断，lsp 包做），
@@ -28,7 +27,7 @@ import (
 // actionAsk 是命令面板代码操作模式在列的那次。
 type actionAsk struct {
 	d    *docs.Doc
-	buf  *editor.Buffer
+	buf  *text.Buffer
 	gen  int
 	ver  uint64
 	name string // 问了的服务器名（面板标题写它；几个时用 ", " 连起来）

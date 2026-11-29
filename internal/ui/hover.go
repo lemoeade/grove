@@ -2,11 +2,11 @@ package ui
 
 import (
 	wui "github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/editor"
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/i18n"
+	"github.com/lemoeade/grove/internal/text"
 )
 
 // 这个文件画编辑器的悬停提示：找声明、取注释在 app/hover.go（不碰界面），这里只把结果装进编辑器的 OnHover、
@@ -19,7 +19,7 @@ func hoverSetup(a *app.App, d *docs.Doc) {
 	if a.St.Settings.NoHoverDef || !app.CanGoToDefinition(d) {
 		return
 	}
-	d.St.OnHover = func(req editor.HoverRequest) {
+	d.St.OnHover = func(req text.HoverRequest) {
 		h := a.HoverAt(d, req.Offset)
 		if lh := a.LSPHover(d, req.Offset, nil); lh != nil { // 语言服务器的：有缓存就用，没有这次先发请求，下次悬停就有了
 			h = lh

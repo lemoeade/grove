@@ -5,7 +5,7 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"github.com/egoist/mygo/ui/editor"
+	"github.com/lemoeade/grove/internal/text"
 )
 
 // Python 的高亮在 mygo 分出来的词上改几处，免得满屏红蓝紫：
@@ -33,9 +33,9 @@ func init() { docComments.Store(true) }
 // SetDocComments 设 Python 的 docstring 画成注释（true）还是字符串（false）。界面每帧按风格设。
 func SetDocComments(on bool) { docComments.Store(on) }
 
-type pyLexer struct{ base editor.Tokenizer }
+type pyLexer struct{ base text.Tokenizer }
 
-func (p *pyLexer) Tokenize(line string, state uint64, tokens []editor.Token) ([]editor.Token, uint64) {
+func (p *pyLexer) Tokenize(line string, state uint64, tokens []text.Token) ([]text.Token, uint64) {
 	doc := state&pyDoc != 0
 	inner := state &^ pyBits
 	start := len(tokens)
@@ -47,7 +47,7 @@ func (p *pyLexer) Tokenize(line string, state uint64, tokens []editor.Token) ([]
 	only := true
 	prev := 0
 	for _, tk := range toks {
-		if s := strings.TrimSpace(line[prev:tk.End]); s != "" && tk.Kind != editor.TokenString && tk.Kind != editor.TokenEscape {
+		if s := strings.TrimSpace(line[prev:tk.End]); s != "" && tk.Kind != text.TokenString && tk.Kind != text.TokenEscape {
 			only = false
 			break
 		}
@@ -62,9 +62,9 @@ func (p *pyLexer) Tokenize(line string, state uint64, tokens []editor.Token) ([]
 	}
 
 	bits := state & (pyColon | pyCode)
-	docKind := editor.TokenComment
+	docKind := text.TokenComment
 	if !docComments.Load() {
-		docKind = editor.TokenString
+		docKind = text.TokenString
 	}
 	prev = 0
 	for i := range toks {
@@ -74,16 +74,16 @@ func (p *pyLexer) Tokenize(line string, state uint64, tokens []editor.Token) ([]
 		switch {
 		case doc:
 			tk.Kind = docKind
-		case tk.Kind == editor.TokenOperator && (w == ":" || w == "=" || w == "->"):
-			tk.Kind = editor.TokenPunctuation
-		case tk.Kind == editor.TokenProperty:
-			tk.Kind = editor.TokenVariable
-		case tk.Kind == editor.TokenFunction && (w == "self" || w == "cls"):
-			tk.Kind = editor.TokenEmphasis
+		case tk.Kind == text.TokenOperator && (w == ":" || w == "=" || w == "->"):
+			tk.Kind = text.TokenPunctuation
+		case tk.Kind == text.TokenProperty:
+			tk.Kind = text.TokenVariable
+		case tk.Kind == text.TokenFunction && (w == "self" || w == "cls"):
+			tk.Kind = text.TokenEmphasis
 		}
-		if w != "" && tk.Kind != editor.TokenComment && !doc {
+		if w != "" && tk.Kind != text.TokenComment && !doc {
 			bits = pyCode
-			if strings.HasSuffix(w, ":") && tk.Kind == editor.TokenPunctuation {
+			if strings.HasSuffix(w, ":") && tk.Kind == text.TokenPunctuation {
 				bits |= pyColon
 			}
 		}
@@ -98,7 +98,7 @@ func (p *pyLexer) Tokenize(line string, state uint64, tokens []editor.Token) ([]
 }
 
 // mergeKinds 把 tokens[start:] 里挨着的同类词接成一个（改了类以后 ) 和 : 都是标点了）。
-func mergeKinds(tokens []editor.Token, start int) []editor.Token {
+func mergeKinds(tokens []text.Token, start int) []text.Token {
 	out := tokens[:start]
 	for _, tk := range tokens[start:] {
 		if n := len(out); n > start && out[n-1].Kind == tk.Kind {
@@ -111,8 +111,8 @@ func mergeKinds(tokens []editor.Token, start int) []editor.Token {
 }
 
 // python 是 Grove 的 Python：除了分词器都照 mygo 的。
-var python = sync.OnceValue(func() *editor.Language {
-	base := editor.LanguageNamed("Python")
+var python = sync.OnceValue(func() *text.Language {
+	base := text.LanguageNamed("Python")
 	if base == nil || base.Tokenizer == nil {
 		return base
 	}
@@ -122,4 +122,4 @@ var python = sync.OnceValue(func() *editor.Language {
 })
 
 // Python 是 Grove 的 Python 这种语言（同一个指针）；mygo 没有 Python 时为 nil。
-func Python() *editor.Language { return python() }
+func Python() *text.Language { return python() }

@@ -16,14 +16,13 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/egoist/mygo/ui/editor"
-
 	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/langserver"
 	"github.com/lemoeade/grove/internal/lsp"
 	"github.com/lemoeade/grove/internal/outline"
+	"github.com/lemoeade/grove/internal/text"
 	"github.com/lemoeade/grove/internal/textenc"
 	"github.com/lemoeade/grove/internal/workspace"
 )
@@ -33,7 +32,7 @@ import (
 //
 // 整个进程一个 lsp.Manager（Windows 持有，没有注册表时每个 App 自己一个），窗口是它的 owner：
 //   - 文档同步：SyncLSP 每帧跟着 SyncProblems 跑，只看指针和版本；看得见的标签、语言开着才 Ensure / Open，
-//     改了发整份文本（Manager 防抖），存盘发 didSave（refreshSaved），标签关了、缓冲区换了 Close。按 *editor.Buffer 登记。
+//     改了发整份文本（Manager 防抖），存盘发 didSave（refreshSaved），标签关了、缓冲区换了 Close。按 *text.Buffer 登记。
 //     不登记的：编码会丢字的（Lossy、Broken）、不是 UTF-8 的、大文件、十六进制、本地历史那一份、超过 lspMaxBytes、没有路径的。
 //   - 跳到定义：服务器就绪时先问它（LSPTimeout），回来时工作区、标签、内容、光标都没变才用；一处直接开，几处开面板，
 //     出错、空、超时走按名字找。仓库外的位置（标准库、模块缓存）硬性只读打开（docs.Doc.Locked）。
@@ -163,7 +162,7 @@ func (h *lspHub) stopAll(timeout time.Duration) {
 type lspState struct {
 	own    *lspHub // 没有注册表（测试、New 之后还没进 Windows）时自己的
 	subbed bool    // 已经 Subscribe 了
-	docs   map[*editor.Buffer]*lspReg
+	docs   map[*text.Buffer]*lspReg
 	setPtr uintptr    // 上次看的 Settings.LangServers 那张表（换了表就是设置变了）
 	set    int        // 设置变一次加一：登记按它重新判断
 	specs  []lsp.Spec // 这个窗口按着登记的生效集合（lspSpecSet，和 Manager 的一样）
@@ -179,7 +178,7 @@ type lspState struct {
 	ticks   map[*docs.Doc]*lspTick // LSPTick 上一帧看到的版本、光标、长度：认出这一帧是不是打字
 	compl   lspCompl               // 补全：在等的请求、合并好的那批
 	sig     lspSig                 // 签名帮助
-	outline map[*editor.Buffer]*lspOutline
+	outline map[*text.Buffer]*lspOutline
 	wsym    lspWsym     // 命令面板 # 的工作区符号
 	refSeq  core.Latest // 查找引用的请求号：只认最后一次
 
@@ -198,7 +197,7 @@ type lspReg struct {
 	path, root string
 	ver        uint64
 	set        int
-	lang       *editor.Language
+	lang       *text.Language
 }
 
 // lspSide 是登记里的一个附加服务器和登记时它的 Spec。
@@ -223,14 +222,14 @@ func (r *lspReg) servers() []*lsp.Server {
 }
 
 // closeAll 让这个登记的每个服务器都收到 didClose（缓冲区 b）。
-func (r *lspReg) closeAll(b *editor.Buffer) {
+func (r *lspReg) closeAll(b *text.Buffer) {
 	for _, s := range r.servers() {
 		s.Close(b, r.path)
 	}
 }
 
 type lspHoverKey struct {
-	buf  *editor.Buffer
+	buf  *text.Buffer
 	ver  uint64
 	from int
 }
@@ -430,7 +429,7 @@ func (a *App) lspRegister(d *docs.Doc, reg *lspReg) {
 		}
 	}
 	if a.lsps.docs == nil {
-		a.lsps.docs = map[*editor.Buffer]*lspReg{}
+		a.lsps.docs = map[*text.Buffer]*lspReg{}
 	}
 	a.lsps.docs[d.Buf] = n
 	for _, s := range fresh {
@@ -457,7 +456,7 @@ func (a *App) lspSweep() {
 		return
 	}
 	a.lsps.swept = now
-	live := map[*editor.Buffer]bool{}
+	live := map[*text.Buffer]bool{}
 	for _, d := range a.AllDocs() {
 		if d.Buf != nil {
 			live[d.Buf] = true
@@ -1004,16 +1003,16 @@ func lspProblems(ev lsp.Diagnostics) []Problem {
 }
 
 // lspSeverity 是协议里的级别（1 错误、2 警告、3 信息、4 提示，没写算错误）。
-func lspSeverity(s int) editor.Severity {
+func lspSeverity(s int) text.Severity {
 	switch s {
 	case 2:
-		return editor.SeverityWarning
+		return text.SeverityWarning
 	case 3:
-		return editor.SeverityInfo
+		return text.SeverityInfo
 	case 4:
-		return editor.SeverityHint
+		return text.SeverityHint
 	}
-	return editor.SeverityError
+	return text.SeverityError
 }
 
 // lspDiagnostics 换掉一个文件里服务器 ev.Server 报的问题（主线程）。对着的是这个窗口的缓冲区时，按服务器算的那一版
@@ -1058,7 +1057,7 @@ func (a *App) lspDiagnostics(ev lsp.Diagnostics, ps []Problem) {
 		delete(p.sets, set)
 	}
 	a.touchProblems(map[string]bool{abs: true})
-	if b, ok := ev.Holder.(*editor.Buffer); ok && ev.Text != nil && a.lsps.docs[b] != nil {
+	if b, ok := ev.Holder.(*text.Buffer); ok && ev.Text != nil && a.lsps.docs[b] != nil {
 		if s, ok := ev.Text.(interface{ String() string }); ok {
 			p.anchors[b] = lintAnchor{ev.Version, diagnosticsIn(s.String(), a.problemsOf(abs))}
 		}

@@ -8,7 +8,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/egoist/mygo/ui/editor"
+	"github.com/lemoeade/grove/internal/text"
 )
 
 // maxTokenize 是主线程上分词的最长一行，更长的不上色（和 mygo 的 tokenHighlighter 一样）。
@@ -16,7 +16,7 @@ const maxTokenize = 10000
 
 var (
 	mu    sync.Mutex
-	langs = map[*editor.Language]*editor.Language{}
+	langs = map[*text.Language]*text.Language{}
 
 	running atomic.Int64 // 还在算的 goroutine（测试看它们都退出了）
 )
@@ -26,10 +26,10 @@ func Running() int { return int(running.Load()) }
 
 // For 是 name 的语言换成后台高亮的一份（其余照 mygo 的，Name、缩进、注释、括号都一样）；mygo 不认识的为 nil，
 // 没有 Tokenizer 或自带 Highlighter 的原样返回。同一种语言每次返回同一个指针（Buffer 按指针认语言换没换）。
-func For(name string) *editor.Language { return Wrap(LanguageFor(name)) }
+func For(name string) *text.Language { return Wrap(LanguageFor(name)) }
 
 // Wrap 和 For 一样，换的是 base 这种语言（状态栏手动选的）；nil 为 nil。
-func Wrap(base *editor.Language) *editor.Language {
+func Wrap(base *text.Language) *text.Language {
 	if base == nil || base.Tokenizer == nil || base.Highlighter != nil {
 		return base
 	}
@@ -40,8 +40,8 @@ func Wrap(base *editor.Language) *editor.Language {
 	}
 	l := *base
 	t := base.Tokenizer
-	l.Highlighter = func(text editor.Snapshot, invalidate func()) editor.Highlighter {
-		return New(t, text, invalidate)
+	l.Highlighter = func(txt text.Snapshot, invalidate func()) text.Highlighter {
+		return New(t, txt, invalidate)
 	}
 	langs[base] = &l
 	return &l
@@ -49,7 +49,7 @@ func Wrap(base *editor.Language) *editor.Language {
 
 // Highlighter 是一份文字的后台高亮器。方法都在主线程上调（mygo 的规矩），后台的 run 只写自己的 states。
 type Highlighter struct {
-	t   editor.Tokenizer
+	t   text.Tokenizer
 	inv func()
 	run *run
 }
@@ -57,7 +57,7 @@ type Highlighter struct {
 // run 是一次从某行往下算到底：states[i] 是第 i 行开头的状态，前 done 行的是算好的（done 用原子量发布，
 // 后台先写 states 再 Store，主线程先 Load 再读，前 done 个后台不会再写）。
 type run struct {
-	text   editor.Snapshot
+	text   text.Snapshot
 	states []uint64
 	done   atomic.Int64
 	want   atomic.Int64 // 编辑器最近要到的行：后台越过它时 invalidate 一次
@@ -65,17 +65,17 @@ type run struct {
 	took   atomic.Int64 // 算完了：花了多少纳秒（至少 1）
 }
 
-// New 在后台从头分 text 的词，算完自己退出；invalidate 在越过编辑器要的行和算完时各调一次（从后台）。
-func New(t editor.Tokenizer, text editor.Snapshot, invalidate func()) *Highlighter {
+// New 在后台从头分 txt 的词，算完自己退出；invalidate 在越过编辑器要的行和算完时各调一次（从后台）。
+func New(t text.Tokenizer, txt text.Snapshot, invalidate func()) *Highlighter {
 	h := &Highlighter{t: t, inv: invalidate}
-	h.start(text, nil, 0)
+	h.start(txt, nil, 0)
 	return h
 }
 
 // start 开一次新的 run：从第 from 行往下算，前 from+1 行的状态照 keep。
-func (h *Highlighter) start(text editor.Snapshot, keep []uint64, from int) {
-	n := max(1, text.LineCount())
-	r := &run{text: text, states: make([]uint64, n)}
+func (h *Highlighter) start(txt text.Snapshot, keep []uint64, from int) {
+	n := max(1, txt.LineCount())
+	r := &run{text: txt, states: make([]uint64, n)}
 	from = min(from, n-1, max(0, len(keep)-1))
 	copy(r.states, keep[:min(len(keep), from+1)])
 	r.done.Store(int64(from + 1))
@@ -89,14 +89,14 @@ func (h *Highlighter) start(text editor.Snapshot, keep []uint64, from int) {
 }
 
 // work 从第 from 行分到最后一行。每 64 行发布一次算到哪了。
-func (r *run) work(t editor.Tokenizer, from int, inv func()) {
+func (r *run) work(t text.Tokenizer, from int, inv func()) {
 	defer running.Add(-1)
 	began := time.Now()
 	n := len(r.states)
 	i := from // 正在分的行
 	state := r.states[from]
 	fired := int64(-1)
-	var toks []editor.Token
+	var toks []text.Token
 	var carry []byte // 跨了两块的那一行的前半截
 	line := func(s string) bool {
 		toks, state = t.Tokenize(s, state, toks[:0])
@@ -142,7 +142,7 @@ func (r *run) work(t editor.Tokenizer, from int, inv func()) {
 }
 
 // Edit 跟上一次编辑（大文件只读，基本不会有）：停下在算的，从改动的第一行接着算。
-func (h *Highlighter) Edit(old, new editor.Snapshot, changes []editor.Change) {
+func (h *Highlighter) Edit(old, new text.Snapshot, changes []text.Change) {
 	if len(changes) == 0 {
 		return
 	}
@@ -164,17 +164,17 @@ func (h *Highlighter) Highlight(last int, budget time.Duration) bool {
 }
 
 // Tokens 分第 i 行：算到了的按记好的状态分、final 为真；没算到的先按行首是代码（状态 0）猜一份、final 为假。
-func (h *Highlighter) Tokens(i int, text string, dst []editor.Token) ([]editor.Token, bool) {
+func (h *Highlighter) Tokens(i int, txt string, dst []text.Token) ([]text.Token, bool) {
 	r := h.run
 	done := i < int(r.done.Load())
-	if len(text) > maxTokenize || i >= len(r.states) {
+	if len(txt) > maxTokenize || i >= len(r.states) {
 		return dst, done
 	}
 	var state uint64
 	if done {
 		state = r.states[i]
 	}
-	dst, _ = h.t.Tokenize(text, state, dst)
+	dst, _ = h.t.Tokenize(txt, state, dst)
 	return dst, done
 }
 

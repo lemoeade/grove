@@ -8,6 +8,7 @@ import (
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/highlight"
+	"github.com/lemoeade/grove/internal/text"
 )
 
 // 这个文件是设置里的“风格”。默认是 VS Code 风格：照 VS Code 1.147 起的两个默认主题 Light 2026 / Dark 2026，
@@ -131,7 +132,7 @@ func vsLineNumber(t *wui.Theme) wui.Color { return pick(t, wui.Hex("#606060"), w
 // 不写死它的蓝，跟着强调色（vsSelection：浅色照它的透明度 25% / 10% / 15%，深色淡底配浅字，透明度提一档；默认的黑就是灰的），
 // 缩进参考线、空白符号是它的值。粗体、斜体照 mygo 的（Markdown 的标题、强调）。
 func vsCodeTheme(ct *editor.Theme, t *wui.Theme) {
-	tok := func(k editor.TokenKind, hex string) { ct.Tokens[k].Color = wui.Hex(hex) }
+	tok := func(k text.TokenKind, hex string) { ct.Tokens[k].Color = wui.Hex(hex) }
 	ct.Background = vsEditor(t)
 	ct.Text, ct.LineNumber = vsCodeText(t), vsLineNumber(t)
 	ct.ActiveLineNumber, ct.Cursor = ct.Text, ct.Text
@@ -148,14 +149,14 @@ func vsCodeTheme(ct *editor.Theme, t *wui.Theme) {
 		ct.Whitespace = wui.Hex("#8c8c8c").Alpha(0x4d / 255.0)
 		ct.Error, ct.Warning, ct.Info, ct.Hint = wui.Hex("#f14c4c"), wui.Hex("#cca700"), wui.Hex("#3794ff"), wui.Hex("#eeeeee").Alpha(0.7)
 		ct.Added, ct.Deleted, ct.Modified = wui.Hex("#72c892"), wui.Hex("#f28772"), wui.Hex("#3994bc")
-		for k, hex := range map[editor.TokenKind]string{
-			editor.TokenText: "#bbbebf", editor.TokenKeyword: "#569cd6", editor.TokenOperator: "#bbbebf", editor.TokenPunctuation: "#bbbebf",
-			editor.TokenType: "#4ec9b0", editor.TokenFunction: "#dcdcaa", editor.TokenMeta: "#dcdcaa", editor.TokenVariable: "#9cdcfe",
-			editor.TokenProperty: "#9cdcfe", editor.TokenConstant: "#569cd6", editor.TokenNumber: "#b5cea8", editor.TokenAttribute: "#9cdcfe",
-			editor.TokenString: "#ce9178", editor.TokenEscape: "#d7ba7d", editor.TokenRegexp: "#d16969", editor.TokenTag: "#569cd6",
-			editor.TokenComment: "#6a9955", editor.TokenHeading: "#569cd6", editor.TokenEmphasis: "#bbbebf", editor.TokenStrong: "#569cd6",
-			editor.TokenLink: "#ce9178", editor.TokenCode: "#ce9178", editor.TokenInserted: "#b5cea8", editor.TokenDeleted: "#ce9178",
-			editor.TokenInvalid: "#f44747",
+		for k, hex := range map[text.TokenKind]string{
+			text.TokenText: "#bbbebf", text.TokenKeyword: "#569cd6", text.TokenOperator: "#bbbebf", text.TokenPunctuation: "#bbbebf",
+			text.TokenType: "#4ec9b0", text.TokenFunction: "#dcdcaa", text.TokenMeta: "#dcdcaa", text.TokenVariable: "#9cdcfe",
+			text.TokenProperty: "#9cdcfe", text.TokenConstant: "#569cd6", text.TokenNumber: "#b5cea8", text.TokenAttribute: "#9cdcfe",
+			text.TokenString: "#ce9178", text.TokenEscape: "#d7ba7d", text.TokenRegexp: "#d16969", text.TokenTag: "#569cd6",
+			text.TokenComment: "#6a9955", text.TokenHeading: "#569cd6", text.TokenEmphasis: "#bbbebf", text.TokenStrong: "#569cd6",
+			text.TokenLink: "#ce9178", text.TokenCode: "#ce9178", text.TokenInserted: "#b5cea8", text.TokenDeleted: "#ce9178",
+			text.TokenInvalid: "#f44747",
 		} {
 			tok(k, hex)
 		}
@@ -167,14 +168,14 @@ func vsCodeTheme(ct *editor.Theme, t *wui.Theme) {
 	ct.Whitespace = wui.Hex("#606060").Alpha(0x40 / 255.0)
 	ct.Error, ct.Warning, ct.Info, ct.Hint = wui.Hex("#e51400"), wui.Hex("#bf8803"), wui.Hex("#1a85ff"), wui.Hex("#6c6c6c")
 	ct.Added, ct.Deleted, ct.Modified = wui.Hex("#587c0c"), wui.Hex("#ad0707"), wui.Hex("#0069cc")
-	for k, hex := range map[editor.TokenKind]string{
-		editor.TokenText: "#202020", editor.TokenKeyword: "#0000ff", editor.TokenOperator: "#202020", editor.TokenPunctuation: "#202020",
-		editor.TokenType: "#267f99", editor.TokenFunction: "#795e26", editor.TokenMeta: "#795e26", editor.TokenVariable: "#001080",
-		editor.TokenProperty: "#001080", editor.TokenConstant: "#0000ff", editor.TokenNumber: "#098658", editor.TokenAttribute: "#e50000",
-		editor.TokenString: "#a31515", editor.TokenEscape: "#ee0000", editor.TokenRegexp: "#811f3f", editor.TokenTag: "#800000",
-		editor.TokenComment: "#008000", editor.TokenHeading: "#800000", editor.TokenEmphasis: "#202020", editor.TokenStrong: "#000080",
-		editor.TokenLink: "#a31515", editor.TokenCode: "#800000", editor.TokenInserted: "#098658", editor.TokenDeleted: "#a31515",
-		editor.TokenInvalid: "#cd3131",
+	for k, hex := range map[text.TokenKind]string{
+		text.TokenText: "#202020", text.TokenKeyword: "#0000ff", text.TokenOperator: "#202020", text.TokenPunctuation: "#202020",
+		text.TokenType: "#267f99", text.TokenFunction: "#795e26", text.TokenMeta: "#795e26", text.TokenVariable: "#001080",
+		text.TokenProperty: "#001080", text.TokenConstant: "#0000ff", text.TokenNumber: "#098658", text.TokenAttribute: "#e50000",
+		text.TokenString: "#a31515", text.TokenEscape: "#ee0000", text.TokenRegexp: "#811f3f", text.TokenTag: "#800000",
+		text.TokenComment: "#008000", text.TokenHeading: "#800000", text.TokenEmphasis: "#202020", text.TokenStrong: "#000080",
+		text.TokenLink: "#a31515", text.TokenCode: "#800000", text.TokenInserted: "#098658", text.TokenDeleted: "#a31515",
+		text.TokenInvalid: "#cd3131",
 	} {
 		tok(k, hex)
 	}

@@ -7,13 +7,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/ui/editor"
-
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/langserver"
 	"github.com/lemoeade/grove/internal/lsp"
 	"github.com/lemoeade/grove/internal/lsp/lsptest"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/text"
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
@@ -165,7 +164,7 @@ func TestLSPExtraSync(t *testing.T) {
 
 	// 改：两个都收到
 	i := strings.Index(d.Buf.String(), "BAD")
-	d.Buf.Edit(editor.Edit{Start: i, End: i + 3, Text: "ok"})
+	d.Buf.Edit(text.Edit{Start: i, End: i + 3, Text: "ok"})
 	a.SyncLSP(d)
 	want := strings.Replace(extraSrc, "BAD", "ok", 1)
 	wait("两个都收到改动", func() bool {
@@ -231,7 +230,7 @@ func TestLSPExtraDiagnosticsIndependent(t *testing.T) {
 	if len(probsFrom(a, langserver.Ruff)) != 1 {
 		t.Fatalf("ty 崩了不该清 ruff 的：%+v", probsFrom(a, langserver.Ruff))
 	}
-	d.Buf.Edit(editor.Edit{Start: 0, End: 0, Text: "z = 0  # BAD\n"})
+	d.Buf.Edit(text.Edit{Start: 0, End: 0, Text: "z = 0  # BAD\n"})
 	a.SyncLSP(d)
 	wait("ruff 照常", func() bool { return len(probsFrom(a, langserver.Ruff)) == 2 })
 	st := a.LSPStatuses()
@@ -372,7 +371,7 @@ func TestLSPExtraFormat(t *testing.T) {
 	a, wait, sp, _ := extraApp(t, without, lsOn(langserver.TyServer), nil)
 	a.St.Settings.Formatters = map[string]string{"Python": FormatLSP}
 	d := openSynced(t, a, wait, a.Repos[0], "a.py")
-	d.Buf.Edit(editor.Edit{Start: 0, End: 0, Text: "w = 0   \n"})
+	d.Buf.Edit(text.Edit{Start: 0, End: 0, Text: "w = 0   \n"})
 	run := func() {
 		t.Helper()
 		a.Toast = ""
@@ -557,7 +556,7 @@ func TestLSPExtraLintSkip(t *testing.T) {
 	if a.Toast != "ruff 语言服务器已经在检查这个文件（设置里另填检查命令才会再跑命令行的）" || len(a.Probs.jobs) != 0 {
 		t.Fatalf("手动检查：%q，%d 个在跑", a.Toast, len(a.Probs.jobs))
 	}
-	d.Buf.Edit(editor.Edit{Start: d.Buf.Len(), End: d.Buf.Len(), Text: "\n"})
+	d.Buf.Edit(text.Edit{Start: d.Buf.Len(), End: d.Buf.Len(), Text: "\n"})
 	a.Save(d)
 	wait("存好", func() bool { return !d.Modified() })
 	if len(a.Probs.jobs) != 0 {

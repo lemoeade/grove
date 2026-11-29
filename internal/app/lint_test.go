@@ -8,10 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/ui/editor"
-
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/text"
 )
 
 // 检查：ParseProblems 认各家工具的输出行（go vet、tsc、eslint 两种、ruff、shellcheck、cargo），路径统一成仓库内的。
@@ -41,7 +40,7 @@ func TestParseProblems(t *testing.T) {
 		"",
 		"✖ 2 problems (1 error, 1 warning)",
 	}, "\n")
-	E, W, I, H := editor.SeverityError, editor.SeverityWarning, editor.SeverityInfo, editor.SeverityHint
+	E, W, I, H := text.SeverityError, text.SeverityWarning, text.SeverityInfo, text.SeverityHint
 	want := []Problem{
 		{Rel: "cart.go", Line: 12, Col: 2, Sev: E, Msg: "fmt.Printf format %d has arg x of wrong type string"},
 		{Rel: "pay/pay.go", Line: 3, Col: 9, Sev: E, Msg: "undefined: Total"},
@@ -87,7 +86,7 @@ func TestParseProblemsRuff(t *testing.T) {
 		"pkg/bad.py:1:7: invalid-syntax: Expected a parameter or the end of the parameter list\n" +
 		"Found 3 errors.\n" +
 		"[*] 1 fixable with the `--fix` option.\n"
-	E := editor.SeverityError
+	E := text.SeverityError
 	want := []Problem{
 		{Root: root, Rel: "pkg/b.py", Line: 1, Col: 8, Sev: E, Msg: "F401 [*] `os` imported but unused"},
 		{Root: root, Rel: "pkg/b.py", Line: 2, Col: 16, Sev: E, Msg: "F821 Undefined name `undefined_name`"},
@@ -119,7 +118,7 @@ func TestLintOnSave(t *testing.T) {
 	idle := func() bool { return len(a.Probs.jobs) == 0 }
 	save := func(d *docs.Doc, what string) {
 		t.Helper()
-		d.Buf.Edit(editor.Edit{Start: d.Buf.Len(), End: d.Buf.Len(), Text: "\n"})
+		d.Buf.Edit(text.Edit{Start: d.Buf.Len(), End: d.Buf.Len(), Text: "\n"})
 		a.Save(d)
 		if idle() {
 			t.Fatalf("%s：存了没检查", what)
@@ -144,8 +143,8 @@ func TestLintOnSave(t *testing.T) {
 	}
 	a.SyncProblems(d)
 	ds := d.St.Diagnostics()
-	at := d.Buf.Offset(editor.Pos{Line: 1, Col: 4})
-	if len(ds) != 1 || ds[0].Start != at || ds[0].End != at+3 || ds[0].Message != "boom" || ds[0].Severity != editor.SeverityError {
+	at := d.Buf.Offset(text.Pos{Line: 1, Col: 4})
+	if len(ds) != 1 || ds[0].Start != at || ds[0].End != at+3 || ds[0].Message != "boom" || ds[0].Severity != text.SeverityError {
 		t.Fatalf("诊断：%+v（应从 %d 起三个字）", ds, at)
 	}
 
@@ -219,11 +218,11 @@ func TestLintOnSave(t *testing.T) {
 	runs := filepath.Join(t.TempDir(), "runs")
 	set("echo run >> " + ShellQuote(runs) + "; sleep 0.3; printf 'a.go:2:5: boom\\n'; exit 1")
 	for range 3 {
-		d.Buf.Edit(editor.Edit{Start: d.Buf.Len(), End: d.Buf.Len(), Text: "\n"})
+		d.Buf.Edit(text.Edit{Start: d.Buf.Len(), End: d.Buf.Len(), Text: "\n"})
 		a.Save(d)
 	}
 	// 跑的时候在开头插一行（没存）：回来的诊断跟着挪
-	d.Buf.Edit(editor.Edit{Start: 0, End: 0, Text: "// new\n"})
+	d.Buf.Edit(text.Edit{Start: 0, End: 0, Text: "// new\n"})
 	wait("跑完两次", idle)
 	if b, _ := os.ReadFile(runs); strings.Count(string(b), "run") != 2 {
 		t.Errorf("跑着时存三次：跑了 %d 次", strings.Count(string(b), "run"))
@@ -239,7 +238,7 @@ func TestLintOnSave(t *testing.T) {
 
 	// 关掉保存时检查：存了不跑；手动的照跑，没有命令时提示
 	s.LintOnSave = false
-	d.Buf.Edit(editor.Edit{Start: d.Buf.Len(), End: d.Buf.Len(), Text: "\n"})
+	d.Buf.Edit(text.Edit{Start: d.Buf.Len(), End: d.Buf.Len(), Text: "\n"})
 	a.Save(d)
 	if !idle() {
 		t.Error("关着保存时检查还跑了")

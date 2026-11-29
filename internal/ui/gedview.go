@@ -10,6 +10,7 @@ import (
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/outline"
+	"github.com/lemoeade/grove/internal/text"
 )
 
 type gedKey struct{ d *docs.Doc }
@@ -42,7 +43,7 @@ func gedDiff(a *app.App, c *wui.Context, d *docs.Doc) wui.Element {
 	if st.HunkActions { // diffContent 定的：未暂存 / 已暂存的改了的文件，不在就地编辑
 		stage, unstage, discard := app.HunkOps(d)
 		s.HunkBar = func(c *wui.Context, bar wui.Element, _ int, h ged.Hunk) {
-			hunkActions(a, c, bar, d, editor.DiffHunk{OldStart: h.OldStart, OldEnd: h.OldEnd, NewStart: h.NewStart, NewEnd: h.NewEnd},
+			hunkActions(a, c, bar, d, text.DiffHunk{OldStart: h.OldStart, OldEnd: h.OldEnd, NewStart: h.NewStart, NewEnd: h.NewEnd},
 				stage, unstage, discard)
 		}
 	}
@@ -52,18 +53,18 @@ func gedDiff(a *app.App, c *wui.Context, d *docs.Doc) wui.Element {
 			return int(r.Side), r.Start, r.End, ok
 		}
 		s.SetLines = func(side, start, end int, ok bool) {
-			st.SetSelectedLines(editor.DiffLineRange{Side: editor.DiffSide(side), Start: start, End: end}, ok)
+			st.SetSelectedLines(text.DiffLineRange{Side: text.DiffSide(side), Start: start, End: end}, ok)
 		}
 		s.LineSel, s.LineMark = c.Theme().Accent.Alpha(0.2), c.Theme().Accent
 	}
-	s.FoldScope = func(old int) (mark, text string) { // 折叠条上写下面那处改动所在的函数
-		text, kind := scopeAt(d, old)
-		if text != "" && kind != outline.Heading { // 标题那行自己带着 #
+	s.FoldScope = func(old int) (mark, txt string) { // 折叠条上写下面那处改动所在的函数
+		txt, kind := scopeAt(d, old)
+		if txt != "" && kind != outline.Heading { // 标题那行自己带着 #
 			mark = symbolGlyph(kind)
 		}
-		return mark, text
+		return mark, txt
 	}
-	s.Copy = func(text string) { a.Proc.CopyText(text) }
+	s.Copy = func(txt string) { a.Proc.CopyText(txt) }
 	if st.Editable { // 就地编辑：新的一边就是文件标签的缓冲区（BindDiffEdit 接的），打字、撤销都在它上面
 		s.Buf = st.New
 		s.Paste = func() string { return a.Proc.ReadClipboard() }
@@ -155,7 +156,7 @@ func gedMenu(a *app.App, m menu, d *docs.Doc) {
 	}
 	if hs := g.Hunks(); st.HunkActions && sp.Hunk >= 0 && sp.Hunk < len(hs) {
 		h := hs[sp.Hunk]
-		eh := editor.DiffHunk{OldStart: h.OldStart, OldEnd: h.OldEnd, NewStart: h.NewStart, NewEnd: h.NewEnd}
+		eh := text.DiffHunk{OldStart: h.OldStart, OldEnd: h.OldEnd, NewStart: h.NewStart, NewEnd: h.NewEnd}
 		stage, unstage, discard := app.HunkOps(d)
 		m.Separator()
 		if stage && m.Item(i18n.T("暂存这一块")).Chosen() {

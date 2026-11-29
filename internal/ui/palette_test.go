@@ -5,10 +5,10 @@ import (
 	"testing"
 
 	wui "github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/editor"
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/text"
 	"github.com/lemoeade/grove/internal/uitest"
 )
 
@@ -51,7 +51,7 @@ func TestPalette(t *testing.T) {
 	if !d.Modified() {
 		t.Fatal("打开后焦点应在编辑器里（敲的字没进去）")
 	}
-	d.St.Run(editor.Undo)
+	d.St.Run(text.Undo)
 	tt.Frame()
 
 	// :行号 在当前文件里跳

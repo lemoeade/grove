@@ -9,10 +9,10 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/editor"
 
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
+	"github.com/lemoeade/grove/internal/text"
 	"github.com/lemoeade/grove/internal/textenc"
 )
 
@@ -140,7 +140,7 @@ func HexDump(data []byte) string {
 
 // HexOffset 是十六进制 dump 里 p（行、列，列按字节）指的那个字节的偏移：在十六进制两组或右边 ASCII 列里是那个字节，
 // 在偏移列和空白处是那一行的第一个字节。
-func HexOffset(p editor.Pos) int64 {
+func HexOffset(p text.Pos) int64 {
 	i := 0
 	switch c := p.Col; {
 	case c >= 10 && c < 34:
@@ -175,7 +175,7 @@ func Grouped(n int64) string {
 func (l *Loaded) hexify(data []byte) {
 	l.Hex, l.Total, l.Big = true, int64(len(data)), false
 	l.Text = HexDump(data[:min(len(data), HexMax)])
-	l.Buf = editor.NewBuffer(l.Text)
+	l.Buf = text.NewBuffer(l.Text)
 	l.Text = ""
 }
 

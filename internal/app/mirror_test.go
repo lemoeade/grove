@@ -9,11 +9,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/ui/editor"
-
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/text"
 	"github.com/lemoeade/grove/internal/textenc"
 )
 
@@ -31,7 +30,7 @@ func TestMirrorTabs(t *testing.T) {
 
 	d := a.OpenFile(r, "a.txt", true)
 	wait("读好", func() bool { return d.Buf != nil && !d.Loading })
-	d.St.GoTo(editor.Pos{Line: 5})
+	d.St.GoTo(text.Pos{Line: 5})
 	if !a.CanMirror(d) {
 		t.Fatal("读好的文本应能再开一份")
 	}
@@ -46,7 +45,7 @@ func TestMirrorTabs(t *testing.T) {
 	if m.St.CursorPos().Line != 5 || a.GroupOf(m) != a.Grp || !a.FocusDoc {
 		t.Fatalf("镜像的光标 %+v，键盘在镜像那组 %v", m.St.CursorPos(), a.GroupOf(m) == a.Grp)
 	}
-	m.St.GoTo(editor.Pos{Line: 30})
+	m.St.GoTo(text.Pos{Line: 30})
 	if d.St.CursorPos().Line != 5 {
 		t.Errorf("光标该各自的：正本 %+v", d.St.CursorPos())
 	}
@@ -60,7 +59,7 @@ func TestMirrorTabs(t *testing.T) {
 	}
 
 	// 改一边：另一边跟着、两边都算改过，没保存的只算一个
-	m.Buf.Edit(editor.Edit{Text: "镜像里写的\n"})
+	m.Buf.Edit(text.Edit{Text: "镜像里写的\n"})
 	if !d.Modified() || !m.Modified() || !strings.HasPrefix(d.Buf.String(), "镜像里写的\n") || a.DirtyDocs() != 1 {
 		t.Fatalf("改动：正本 %v 镜像 %v，没保存的 %d", d.Modified(), m.Modified(), a.DirtyDocs())
 	}
@@ -85,7 +84,7 @@ func TestMirrorTabs(t *testing.T) {
 	}
 
 	// 改着没存时外部又改了：两边都冲突；镜像上点“保留我的”，正本也不冲突了
-	d.Buf.Edit(editor.Edit{Text: "x"})
+	d.Buf.Edit(text.Edit{Text: "x"})
 	later = later.Add(2 * time.Second)
 	os.WriteFile(d.Abs, []byte("外面又改了\n"), 0o644)
 	os.Chtimes(d.Abs, later, later)
@@ -146,9 +145,9 @@ func TestMirrorSession(t *testing.T) {
 	r := a.Repos[0]
 	d := a.OpenFile(r, "a.txt", true)
 	wait("读好", func() bool { return d.Buf != nil && !d.Loading })
-	d.St.GoTo(editor.Pos{Line: 3})
+	d.St.GoTo(text.Pos{Line: 3})
 	m := a.OpenMirror(d)
-	m.St.GoTo(editor.Pos{Line: 40})
+	m.St.GoTo(text.Pos{Line: 40})
 	a.Flush()
 	a.Close()
 

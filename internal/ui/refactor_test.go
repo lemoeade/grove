@@ -9,7 +9,6 @@ import (
 	"time"
 
 	wui "github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/editor"
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/docs"
@@ -17,6 +16,7 @@ import (
 	"github.com/lemoeade/grove/internal/lsp"
 	"github.com/lemoeade/grove/internal/lsp/lsptest"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/text"
 	"github.com/lemoeade/grove/internal/uitest"
 )
 
@@ -245,7 +245,7 @@ func TestRefactorPreviewKeys(t *testing.T) {
 	wait("展开 beta", func() bool { tt.Frame(); return shown(tt, "beta/use.go，1 处改动，写盘") })
 
 	// 开着的 main.go 在预览之后又改了：顶栏换成“不能应用”和原因，“应用”灰掉、点了也不写
-	d.Buf.Edit(editor.Edit{Start: 0, End: 0, Text: "// x\n"})
+	d.Buf.Edit(text.Edit{Start: 0, End: 0, Text: "// x\n"})
 	wait("不能应用", func() bool {
 		tt.Frame()
 		return shown(tt, "不能应用") && shown(tt, "main.go 在预览之后改了")
@@ -314,7 +314,7 @@ func TestCodeActionBusyUI(t *testing.T) {
 	wait("转圈", func() bool { tt.Frame(); return a.Palette.Open && shown(tt, busy) })
 	wait("改了", func() bool { tt.Frame(); return !a.Palette.Open && strings.Contains(uitest.Text(d), "use_inlined") })
 
-	d.Buf.Edit(editor.Edit{Start: 0, End: len(uitest.Text(d)), Text: refMain})
+	d.Buf.Edit(text.Edit{Start: 0, End: len(uitest.Text(d)), Text: refMain})
 	tt.Frame()
 	open()
 	tt.Key(0, wui.KeyEnter)

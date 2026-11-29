@@ -51,6 +51,7 @@ var Metrics = []Metric{
 	{"kind-files", "app / ui 里用到 docs.Kind（类型或常量）的文件数", kindFiles},
 	{"mygo-editor/buf-calls", "app / ui 里调 mygo editor.Buffer 方法的次数", bufCalls},
 	{"mygo-editor/uses", "app / ui 里引用 mygo ui/editor 包里任何东西的次数", mygoEditorUses},
+	{"mygo-editor/text-types", "app / ui / docs 里绕过 internal/text 直接引用 mygo editor 包级名字（text 里有别名的）的次数", mygoTextTypes},
 	{"mygo-widgets", "app / ui / docs 里用 mygo editor.View / DiffView / DiffState / State、markdown.View 的次数", mygoWidgets},
 	{"ui/useGedEditor-conds", "useGedEditor 里 && 连起来的条件个数", useGedEditorConds},
 	{"ui/resting-calls", "restingEditor / restingDiff 的调用点", restingCalls},
@@ -358,9 +359,9 @@ func bufCalls(p *Program) int {
 			if !ok || s.Kind() != types.MethodVal {
 				return true
 			}
-			recv := s.Recv()
+			recv := types.Unalias(s.Recv()) // text.Buffer 是别名
 			if ptr, ok := recv.(*types.Pointer); ok {
-				recv = ptr.Elem()
+				recv = types.Unalias(ptr.Elem())
 			}
 			if nt, ok := recv.(*types.Named); ok && nt.Obj().Name() == "Buffer" && objPkg(nt.Obj()) == mygoEditor {
 				n++
@@ -388,6 +389,21 @@ func usesIn(p *Program, pkgs []string, match func(o types.Object) bool) int {
 
 func mygoEditorUses(p *Program) int {
 	return usesIn(p, []string{"internal/app", "internal/ui"}, func(o types.Object) bool { return objPkg(o) == mygoEditor })
+}
+
+// mygoTextTypes 数 app / ui / docs 里直接用 mygo editor 包级名字、而 internal/text 里有同名别名的地方（该经过 text）。
+func mygoTextTypes(p *Program) int {
+	tp := p.Pkgs["internal/text"]
+	if tp == nil {
+		return 0
+	}
+	sc := tp.Types.Scope()
+	return usesIn(p, []string{"internal/app", "internal/ui", "internal/docs"}, func(o types.Object) bool {
+		if _, ok := o.(*types.PkgName); ok || objPkg(o) != mygoEditor || o.Parent() != o.Pkg().Scope() {
+			return false
+		}
+		return sc.Lookup(o.Name()) != nil
+	})
 }
 
 func mygoWidgets(p *Program) int {

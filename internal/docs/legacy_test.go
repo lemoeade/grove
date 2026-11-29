@@ -11,9 +11,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/egoist/mygo/ui/editor"
-
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/text"
 	"github.com/lemoeade/grove/internal/textenc"
 )
 
@@ -73,7 +72,7 @@ func TestLegacyEdit(t *testing.T) {
 			continue
 		}
 		i := strings.Index(d.Buf.String(), c.old)
-		d.Buf.Edit(editor.Edit{Start: i, End: i + len(c.old), Text: c.new})
+		d.Buf.Edit(text.Edit{Start: i, End: i + len(c.old), Text: c.new})
 		if err := d.Write(); err != nil {
 			t.Fatal(err)
 		}
@@ -158,7 +157,7 @@ func TestUnencodable(t *testing.T) {
 	if d.Enc != textenc.ShiftJIS || !d.Editable() {
 		t.Fatalf("读成 %q，能编辑 %v", d.Enc, d.Editable())
 	}
-	d.Buf.Edit(editor.Edit{Start: 0, End: 0, Text: "😀"})
+	d.Buf.Edit(text.Edit{Start: 0, End: 0, Text: "😀"})
 	err := d.Write()
 	if ue := (*UnencodableError)(nil); !errors.As(err, &ue) || ue.N != 1 || ue.Enc != textenc.ShiftJIS || err.Error() != "有 1 个字 Shift_JIS 写不了" {
 		t.Fatalf("存带 emoji 的：%v", err)

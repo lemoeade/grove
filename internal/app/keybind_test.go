@@ -9,9 +9,9 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/editor"
 
 	"github.com/lemoeade/grove/internal/docs"
+	"github.com/lemoeade/grove/internal/text"
 )
 
 // resetKeys 让测试结束时命令表回到默认键（命令表是整个进程的）。
@@ -298,7 +298,7 @@ func TestEditorBindingsOverride(t *testing.T) {
 	a := Blank() // 没有状态目录：SetKeybinding 只改内存里的
 	applyKeybindings(nil)
 	tc, sn := mustFind(t, "editor.toggleComment"), mustFind(t, "editor.selectNext")
-	has := func(bs []editor.Binding, b editor.Binding) bool { return slices.Contains(bs, b) }
+	has := func(bs []text.Binding, b text.Binding) bool { return slices.Contains(bs, b) }
 
 	if tc.Key != 0 || tc.Hint != "⌘/" || ShownKeys(tc) != "⌘/" || len(EditorBindings()) != 0 {
 		t.Fatalf("默认：key %v hint %q，EditorBindings %v", tc.Key, tc.Hint, EditorBindings())
@@ -307,18 +307,18 @@ func TestEditorBindingsOverride(t *testing.T) {
 		t.Errorf("编辑器命令占着它显示的默认键：%v %v %v", m, k, ok)
 	}
 	ds := DiffBindings()
-	if len(ds) < 2 || ds[0] != (editor.Binding{Key: ui.KeyJ, Command: editor.NextHunk}) || ds[1] != (editor.Binding{Key: ui.KeyK, Command: editor.PreviousHunk}) {
+	if len(ds) < 2 || ds[0] != (text.Binding{Key: ui.KeyJ, Command: text.NextHunk}) || ds[1] != (text.Binding{Key: ui.KeyK, Command: text.PreviousHunk}) {
 		t.Errorf("Diff 默认是 J / K：%v", ds)
 	}
 
 	a.SetKeybinding(tc, ui.Super|ui.Shift, ui.Key7)
 	bs := EditorBindings()
 	if tc.Key != ui.Key7 || tc.Hint != "" || ShownKeys(tc) != "⇧⌘7" ||
-		!has(bs, editor.Binding{Mods: ui.Super | ui.Shift, Key: ui.Key7, Command: editor.ToggleComment}) ||
-		!has(bs, editor.Binding{Mods: ui.Super, Key: ui.KeySlash}) {
+		!has(bs, text.Binding{Mods: ui.Super | ui.Shift, Key: ui.Key7, Command: text.ToggleComment}) ||
+		!has(bs, text.Binding{Mods: ui.Super, Key: ui.KeySlash}) {
 		t.Errorf("改了切换行注释：key %v hint %q，EditorBindings %v", tc.Key, tc.Hint, bs)
 	}
-	if !has(DiffBindings(), editor.Binding{Mods: ui.Super | ui.Shift, Key: ui.Key7, Command: editor.ToggleComment}) {
+	if !has(DiffBindings(), text.Binding{Mods: ui.Super | ui.Shift, Key: ui.Key7, Command: text.ToggleComment}) {
 		t.Error("Diff 里也该用改过的键")
 	}
 	if KeyMatches(tc, "cmd+/") || !KeyMatches(tc, "⇧⌘7") || !KeyMatches(tc, "toggle comment") && !KeyMatches(tc, "togglecomment") {
@@ -332,7 +332,7 @@ func TestEditorBindingsOverride(t *testing.T) {
 
 	// 全局命令拿了 ⌘D：加选下一个让出来，编辑器不再接 ⌘D
 	a.SetKeybinding(mustFind(t, "git.push"), ui.Super, ui.KeyD)
-	if sn.Hint != "" || sn.Shadowed != "git.push" || ShownKeys(sn) != "" || !has(EditorBindings(), editor.Binding{Mods: ui.Super, Key: ui.KeyD}) {
+	if sn.Hint != "" || sn.Shadowed != "git.push" || ShownKeys(sn) != "" || !has(EditorBindings(), text.Binding{Mods: ui.Super, Key: ui.KeyD}) {
 		t.Errorf("加选下一个：hint %q shadowed %q，EditorBindings %v", sn.Hint, sn.Shadowed, EditorBindings())
 	}
 	if c := KeyConflict(mustFind(t, "git.fetch"), ui.Super, ui.KeyD); c == nil || c.ID != "git.push" {
@@ -342,7 +342,7 @@ func TestEditorBindingsOverride(t *testing.T) {
 	// 跳改动换成 N / P
 	applyKeybindings([]Keybinding{{"diff.nextHunk", "n"}, {"diff.prevHunk", "p"}})
 	ds = DiffBindings()
-	if len(ds) < 2 || ds[0] != (editor.Binding{Key: ui.KeyN, Command: editor.NextHunk}) || ds[1] != (editor.Binding{Key: ui.KeyP, Command: editor.PreviousHunk}) {
+	if len(ds) < 2 || ds[0] != (text.Binding{Key: ui.KeyN, Command: text.NextHunk}) || ds[1] != (text.Binding{Key: ui.KeyP, Command: text.PreviousHunk}) {
 		t.Errorf("Diff 跳改动换成 N / P：%v", ds)
 	}
 }

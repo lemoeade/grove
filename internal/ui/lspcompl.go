@@ -8,6 +8,7 @@ import (
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/lsp"
+	"github.com/lemoeade/grove/internal/text"
 )
 
 // 这个文件是 ged 补全列表里语言服务器那部分的样子（第 2 期）：
@@ -32,7 +33,7 @@ const edComplDocMinH = 60
 const edComplLabelMax = 220
 
 // edComplInfos 是 list 里每一项是不是服务器给的（和它的说明）；rich 是至少有一项是。
-func edComplInfos(a *app.App, d *docs.Doc, list []editor.Completion) (infos map[int]app.CompletionInfo, rich bool) {
+func edComplInfos(a *app.App, d *docs.Doc, list []text.Completion) (infos map[int]app.CompletionInfo, rich bool) {
 	if items, _ := a.LSPCompletions(d); items == nil {
 		return nil, false // 没有服务器的结果：一项都不会是（省得每帧按 key 查）
 	}
@@ -48,40 +49,40 @@ func edComplInfos(a *app.App, d *docs.Doc, list []editor.Completion) (infos map[
 }
 
 // lspComplMark 是服务器给的补全项前面的记号和上色用的语法种类（JetBrains 那样的字母，函数是大纲里的 ƒ）。
-func lspComplMark(k lsp.CompletionItemKind) (string, editor.TokenKind) {
+func lspComplMark(k lsp.CompletionItemKind) (string, text.TokenKind) {
 	switch k {
 	case lsp.CompletionFunction, lsp.CompletionConstructor:
-		return "ƒ", editor.TokenFunction
+		return "ƒ", text.TokenFunction
 	case lsp.CompletionMethod:
-		return "m", editor.TokenFunction
+		return "m", text.TokenFunction
 	case lsp.CompletionField, lsp.CompletionProperty:
-		return "f", editor.TokenProperty
+		return "f", text.TokenProperty
 	case lsp.CompletionVariable, lsp.CompletionReference:
-		return "v", editor.TokenVariable
+		return "v", text.TokenVariable
 	case lsp.CompletionClass:
-		return "C", editor.TokenType
+		return "C", text.TokenType
 	case lsp.CompletionStruct, lsp.CompletionTypeParameter:
-		return "T", editor.TokenType
+		return "T", text.TokenType
 	case lsp.CompletionInterface:
-		return "I", editor.TokenType
+		return "I", text.TokenType
 	case lsp.CompletionEnum:
-		return "E", editor.TokenType
+		return "E", text.TokenType
 	case lsp.CompletionModule, lsp.CompletionFile, lsp.CompletionFolder:
-		return "pk", editor.TokenType
+		return "pk", text.TokenType
 	case lsp.CompletionConstant, lsp.CompletionEnumMember, lsp.CompletionValue, lsp.CompletionUnit, lsp.CompletionColor:
-		return "π", editor.TokenConstant
+		return "π", text.TokenConstant
 	case lsp.CompletionKeyword, lsp.CompletionOperator:
-		return "k", editor.TokenKeyword
+		return "k", text.TokenKeyword
 	case lsp.CompletionSnippet:
-		return "{}", editor.TokenKeyword
+		return "{}", text.TokenKeyword
 	case lsp.CompletionEvent:
-		return "e", editor.TokenFunction
+		return "e", text.TokenFunction
 	}
-	return "ab", editor.TokenText
+	return "ab", text.TokenText
 }
 
 // tokenColor 是代码配色里 k 那种字的颜色（没设的是正文色）。
-func tokenColor(ct *editor.Theme, k editor.TokenKind) wui.Color {
+func tokenColor(ct *editor.Theme, k text.TokenKind) wui.Color {
 	if c := ct.Tokens[k].Color; c.A > 0 {
 		return c
 	}
@@ -89,14 +90,14 @@ func tokenColor(ct *editor.Theme, k editor.TokenKind) wui.Color {
 }
 
 // edComplRichRow 画 rich 列表的一行：记号、名字（弃用的划掉）、紧跟的 labelDetails、靠右的 detail。
-func edComplRichRow(a *app.App, c *wui.Context, it editor.Completion, in app.CompletionInfo, srv bool) {
+func edComplRichRow(a *app.App, c *wui.Context, it text.Completion, in app.CompletionInfo, srv bool) {
 	t := c.Theme()
 	font := a.EditorFont()
 	mark, col := completionMark(it.Kind), t.TextMuted
 	weight := 0
 	detail := it.Detail
 	if srv {
-		var tok editor.TokenKind
+		var tok text.TokenKind
 		mark, tok = lspComplMark(in.Kind)
 		col, weight = tokenColor(fullCodeTheme(t), tok), 600
 		if in.Detail != "" {

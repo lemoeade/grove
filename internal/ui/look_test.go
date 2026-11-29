@@ -4,10 +4,10 @@ import (
 	"testing"
 
 	wui "github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/editor"
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/outline"
+	"github.com/lemoeade/grove/internal/text"
 )
 
 // 风格：默认（存成 ""）是 VS Code——字色、线色、底色、代码配色照 VS Code 的 2026 主题，卡片是平的；
@@ -21,16 +21,16 @@ func TestLook(t *testing.T) {
 			th = *wui.DarkTheme()
 		}
 		applyAccent(a, &th)
-		text, kw, bg := "#202020", "#0000ff", "#ffffff"
+		txt, kw, bg := "#202020", "#0000ff", "#ffffff"
 		if dark {
-			text, kw, bg = "#bfbfbf", "#569cd6", "#121314"
+			txt, kw, bg = "#bfbfbf", "#569cd6", "#121314"
 		}
-		if !vscode() || th.Text != wui.Hex(text) || th.Background != wui.Hex(bg) || th.Border != vsLine(&th) {
+		if !vscode() || th.Text != wui.Hex(txt) || th.Background != wui.Hex(bg) || th.Border != vsLine(&th) {
 			t.Errorf("深色 %v：默认风格的字 %v、底 %v、线 %v", dark, th.Text, th.Background, th.Border)
 		}
 		ct := fullCodeTheme(&th)
-		if ct.Tokens[editor.TokenKeyword].Color != wui.Hex(kw) || ct.Background != wui.Hex(bg) {
-			t.Errorf("深色 %v：代码的关键字 %v、底 %v", dark, ct.Tokens[editor.TokenKeyword].Color, ct.Background)
+		if ct.Tokens[text.TokenKeyword].Color != wui.Hex(kw) || ct.Background != wui.Hex(bg) {
+			t.Errorf("深色 %v：代码的关键字 %v、底 %v", dark, ct.Tokens[text.TokenKeyword].Color, ct.Background)
 		}
 		if cardBg(&th) != wui.Hex(bg) || windowBg(&th) != vsSide(&th) || headerBg(&th) != vsSide(&th) {
 			t.Errorf("深色 %v：卡片 %v、窗口底 %v、标题 %v", dark, cardBg(&th), windowBg(&th), headerBg(&th))
@@ -45,8 +45,8 @@ func TestLook(t *testing.T) {
 		t.Errorf("Grove 风格不该动字色、底色、线色：%v %v %v", th.Text, th.Background, th.Border)
 	}
 	// 认底色和正文色（Grove 风格是 mygo 默认的 GitHub 配色）
-	if ct := fullCodeTheme(&th); ct.Background == vsEditorDark || ct.Tokens[editor.TokenText].Color == vsCodeText(&th) {
-		t.Errorf("Grove 风格的代码用的还是 VS Code 配色：底 %v、字 %v", ct.Background, ct.Tokens[editor.TokenText].Color)
+	if ct := fullCodeTheme(&th); ct.Background == vsEditorDark || ct.Tokens[text.TokenText].Color == vsCodeText(&th) {
+		t.Errorf("Grove 风格的代码用的还是 VS Code 配色：底 %v、字 %v", ct.Background, ct.Tokens[text.TokenText].Color)
 	}
 }
 

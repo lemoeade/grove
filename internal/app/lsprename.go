@@ -5,12 +5,11 @@ import (
 	"errors"
 	"strings"
 
-	"github.com/egoist/mygo/ui/editor"
-
 	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/lsp"
+	"github.com/lemoeade/grove/internal/text"
 )
 
 // 这个文件是语言服务器的改名符号（editor.rename，F2）：先 prepareRename（服务器不支持时按光标处的标识符），
@@ -20,7 +19,7 @@ import (
 // renameAsk 是命令面板改名模式在问的那次：哪个标签、哪一版、光标、旧名字。
 type renameAsk struct {
 	d   *docs.Doc
-	buf *editor.Buffer
+	buf *text.Buffer
 	gen int
 	ver uint64
 	off int

@@ -11,6 +11,7 @@ import (
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/text"
 	"github.com/lemoeade/grove/internal/uitest"
 )
 
@@ -50,7 +51,7 @@ func TestTypingNoFullRecompute(t *testing.T) {
 	st := &d.St
 	// 光标放进 F20 里面、F20 那段滚到中间：粘性滚动吸着 func F20() {
 	line := 2 + 20*43 + 10
-	st.GoTo(editor.Pos{Line: line, Col: 1})
+	st.GoTo(text.Pos{Line: line, Col: 1})
 	st.SetScrollY(st.LineTop(line - 5))
 	tt.Frame()
 	tt.Frame()

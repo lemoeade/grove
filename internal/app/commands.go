@@ -8,13 +8,13 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/editor"
 
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/ged"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/langserver"
+	"github.com/lemoeade/grove/internal/text"
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
@@ -62,10 +62,10 @@ type Command struct {
 	Local   bool              // 有 Run 也不在窗口上登记键：键由界面元素自己接（编辑器的 ⇧⌥F、编辑器自带的命令），Run 给命令面板
 
 	// 快捷键自定义（keybind.go）：Mods / Key / Hint 是生效的键，默认的另存
-	Custom   bool           // keybindings.json 里改过（包括去掉）
-	Shadowed string         // 键被别的命令的自定义键顶掉了：那条命令的 id
-	ed       editor.Command // 编辑器里对应的 mygo 命令（editor.* 和查找那几条）：改键时拿走 mygo 的默认键
-	hintMods ui.Modifiers   // Hint 那条默认键（单键的；和弦为 0）：编辑器自带命令按它算冲突
+	Custom   bool         // keybindings.json 里改过（包括去掉）
+	Shadowed string       // 键被别的命令的自定义键顶掉了：那条命令的 id
+	ed       text.Command // 编辑器里对应的 mygo 命令（editor.* 和查找那几条）：改键时拿走 mygo 的默认键
+	hintMods ui.Modifiers // Hint 那条默认键（单键的；和弦为 0）：编辑器自带命令按它算冲突
 	hintKey  ui.Key
 }
 
@@ -143,12 +143,12 @@ func replaceIn(a *App) {
 		g.OpenReplace()
 		return
 	}
-	a.CurrentDoc().St.Run(editor.FindReplace)
+	a.CurrentDoc().St.Run(text.FindReplace)
 }
 
 // findIn 是查找、查找下一个的 Run：ged（Diff 或单栏编辑器）上开它的查找条（dir 0）或跳到下一处（查找条没开、
 // 没字时先开），别的在编辑器里执行 cmd。
-func findIn(cmd editor.Command, dir int) func(a *App) {
+func findIn(cmd text.Command, dir int) func(a *App) {
 	return func(a *App) {
 		g := findGed(a)
 		if g == nil {
@@ -169,7 +169,7 @@ func goToLine(a *App) {
 		a.OpenPalette(":")
 		return
 	}
-	a.CurrentDoc().St.Run(editor.GoToLine)
+	a.CurrentDoc().St.Run(text.GoToLine)
 }
 
 func sidebarIs(mode string) func(a *App) bool {
@@ -455,10 +455,10 @@ func buildCommands() []*Command {
 		// 编辑器：编辑器有焦点时它自己接这些键；没焦点（焦点在文件树、终端）或从命令面板来时走这里。
 		// 不进菜单栏：⌥⌘F 在菜单里是 Diff 的全文 diff，同一个键按当前标签分派（RunKey）
 		// ged 画的 Diff 标签也走这两条：开它自己的查找条、跳下一处（mygo 那个 Diff 有焦点时自己接）
-		&Command{ID: "edit.find", Title: "查找…", Mods: cmd, Key: ui.KeyF, Context: Editor, Enabled: canFind, Run: findIn(editor.Find, 0), ed: editor.Find},
-		&Command{ID: "edit.replace", Title: "替换…", Mods: alt | cmd, Key: ui.KeyF, Context: Editor, Enabled: canReplace, Run: replaceIn, ed: editor.FindReplace},
-		&Command{ID: "edit.findNext", Title: "查找下一个", Mods: cmd, Key: ui.KeyG, Context: Editor, Enabled: canFind, Run: findIn(editor.FindNext, 1), ed: editor.FindNext},
-		&Command{ID: "edit.goToLine", Title: "跳到行…", Mods: ctrl, Key: ui.KeyG, Context: Editor, Enabled: canFind, Run: goToLine, ed: editor.GoToLine},
+		&Command{ID: "edit.find", Title: "查找…", Mods: cmd, Key: ui.KeyF, Context: Editor, Enabled: canFind, Run: findIn(text.Find, 0), ed: text.Find},
+		&Command{ID: "edit.replace", Title: "替换…", Mods: alt | cmd, Key: ui.KeyF, Context: Editor, Enabled: canReplace, Run: replaceIn, ed: text.FindReplace},
+		&Command{ID: "edit.findNext", Title: "查找下一个", Mods: cmd, Key: ui.KeyG, Context: Editor, Enabled: canFind, Run: findIn(text.FindNext, 1), ed: text.FindNext},
+		&Command{ID: "edit.goToLine", Title: "跳到行…", Mods: ctrl, Key: ui.KeyG, Context: Editor, Enabled: canFind, Run: goToLine, ed: text.GoToLine},
 		// ⇧⌘O 是添加仓库，跳到符号换成 ⌃⇧O
 		&Command{ID: "editor.symbol", Title: "跳到符号…", Mods: ctrl | shift, Key: ui.KeyO, Context: Editor, Enabled: hasEditor,
 			Run: func(a *App) { a.OpenPalette("@") }},
@@ -579,81 +579,81 @@ const (
 // 1 MB 真代码约 0.2 s、折叠范围密的约 1.5 s，64 MB 要一分多钟；把全选拆成每行一个光标 64 MB 要 19 s。
 const MaxWholeTextBytes = 1 << 20
 
-// editorTable 是编辑器自带、只进命令面板的命令（mygo 的 editor.Command）。
+// editorTable 是编辑器自带、只进命令面板的命令（mygo 的 text.Command）。
 var editorTable = []struct {
-	cmd     editor.Command
+	cmd     text.Command
 	title   string
 	section string
 	flags   edFlags
 }{
-	{editor.Fold, "折叠", "折叠", 0},
-	{editor.Unfold, "展开", "折叠", 0},
-	{editor.ToggleFold, "折叠 / 展开", "折叠", 0},
-	{editor.FoldAll, "全部折叠", "折叠", whole},
-	{editor.UnfoldAll, "全部展开", "折叠", 0},
-	{editor.FoldRecursive, "递归折叠", "折叠", whole},
-	{editor.UnfoldRecursive, "递归展开", "折叠", 0},
-	{editor.FoldSelection, "折叠选中的行", "折叠", 0},
-	{editor.FoldLevel1, "折叠到第 1 级", "折叠", whole},
-	{editor.FoldLevel2, "折叠到第 2 级", "折叠", whole},
-	{editor.FoldLevel3, "折叠到第 3 级", "折叠", whole},
-	{editor.FoldLevel4, "折叠到第 4 级", "折叠", whole},
-	{editor.FoldLevel5, "折叠到第 5 级", "折叠", whole},
-	{editor.FoldLevel6, "折叠到第 6 级", "折叠", whole},
-	{editor.FoldLevel7, "折叠到第 7 级", "折叠", whole},
+	{text.Fold, "折叠", "折叠", 0},
+	{text.Unfold, "展开", "折叠", 0},
+	{text.ToggleFold, "折叠 / 展开", "折叠", 0},
+	{text.FoldAll, "全部折叠", "折叠", whole},
+	{text.UnfoldAll, "全部展开", "折叠", 0},
+	{text.FoldRecursive, "递归折叠", "折叠", whole},
+	{text.UnfoldRecursive, "递归展开", "折叠", 0},
+	{text.FoldSelection, "折叠选中的行", "折叠", 0},
+	{text.FoldLevel1, "折叠到第 1 级", "折叠", whole},
+	{text.FoldLevel2, "折叠到第 2 级", "折叠", whole},
+	{text.FoldLevel3, "折叠到第 3 级", "折叠", whole},
+	{text.FoldLevel4, "折叠到第 4 级", "折叠", whole},
+	{text.FoldLevel5, "折叠到第 5 级", "折叠", whole},
+	{text.FoldLevel6, "折叠到第 6 级", "折叠", whole},
+	{text.FoldLevel7, "折叠到第 7 级", "折叠", whole},
 
-	{editor.AddCursorAbove, "在上一行加光标", "多光标与选择", 0},
-	{editor.AddCursorBelow, "在下一行加光标", "多光标与选择", 0},
-	{editor.SelectNext, "加选下一个相同的", "多光标与选择", 0},
-	{editor.SelectPrevious, "加选上一个相同的", "多光标与选择", 0},
-	{editor.SelectAllMatches, "选中所有相同的", "多光标与选择", whole},
-	{editor.SplitSelectionIntoLines, "把选区拆成每行一个光标", "多光标与选择", whole},
-	{editor.SelectLine, "选中当前行", "多光标与选择", 0},
-	{editor.SelectLarger, "扩大选区", "多光标与选择", 0},
-	{editor.SelectSmaller, "缩小选区", "多光标与选择", 0},
-	{editor.UndoSelection, "撤销选区变化", "多光标与选择", 0},
-	{editor.RedoSelection, "重做选区变化", "多光标与选择", 0},
-	{editor.MoveToBracket, "跳到匹配的括号", "多光标与选择", 0},
-	{editor.SelectToBracket, "选到匹配的括号", "多光标与选择", 0},
+	{text.AddCursorAbove, "在上一行加光标", "多光标与选择", 0},
+	{text.AddCursorBelow, "在下一行加光标", "多光标与选择", 0},
+	{text.SelectNext, "加选下一个相同的", "多光标与选择", 0},
+	{text.SelectPrevious, "加选上一个相同的", "多光标与选择", 0},
+	{text.SelectAllMatches, "选中所有相同的", "多光标与选择", whole},
+	{text.SplitSelectionIntoLines, "把选区拆成每行一个光标", "多光标与选择", whole},
+	{text.SelectLine, "选中当前行", "多光标与选择", 0},
+	{text.SelectLarger, "扩大选区", "多光标与选择", 0},
+	{text.SelectSmaller, "缩小选区", "多光标与选择", 0},
+	{text.UndoSelection, "撤销选区变化", "多光标与选择", 0},
+	{text.RedoSelection, "重做选区变化", "多光标与选择", 0},
+	{text.MoveToBracket, "跳到匹配的括号", "多光标与选择", 0},
+	{text.SelectToBracket, "选到匹配的括号", "多光标与选择", 0},
 
-	{editor.MoveLinesUp, "上移行", "行", edits},
-	{editor.MoveLinesDown, "下移行", "行", edits},
-	{editor.DuplicateLinesUp, "向上复制行", "行", edits},
-	{editor.DuplicateLinesDown, "向下复制行", "行", edits},
-	{editor.DuplicateSelection, "重复选中的内容", "行", edits},
-	{editor.DeleteLine, "删除行", "行", edits},
-	{editor.JoinLines, "合并行", "行", edits},
-	{editor.Transpose, "对调光标两边的字符", "行", edits},
-	{editor.Indent, "增加缩进", "行", edits},
-	{editor.Outdent, "减少缩进", "行", edits},
-	{editor.ToggleComment, "切换行注释", "行", edits},
-	{editor.ToggleBlockComment, "切换块注释", "行", edits},
-	{editor.SortLines, "按升序排列行", "行", edits},
-	{editor.SortLinesCaseInsensitive, "按升序排列行（不分大小写）", "行", edits},
-	{editor.ReverseLines, "反转行的顺序", "行", edits},
-	{editor.UniqueLines, "删掉重复的行", "行", edits},
-	{editor.TrimTrailingWhitespace, "去掉行尾空白", "行", edits},
+	{text.MoveLinesUp, "上移行", "行", edits},
+	{text.MoveLinesDown, "下移行", "行", edits},
+	{text.DuplicateLinesUp, "向上复制行", "行", edits},
+	{text.DuplicateLinesDown, "向下复制行", "行", edits},
+	{text.DuplicateSelection, "重复选中的内容", "行", edits},
+	{text.DeleteLine, "删除行", "行", edits},
+	{text.JoinLines, "合并行", "行", edits},
+	{text.Transpose, "对调光标两边的字符", "行", edits},
+	{text.Indent, "增加缩进", "行", edits},
+	{text.Outdent, "减少缩进", "行", edits},
+	{text.ToggleComment, "切换行注释", "行", edits},
+	{text.ToggleBlockComment, "切换块注释", "行", edits},
+	{text.SortLines, "按升序排列行", "行", edits},
+	{text.SortLinesCaseInsensitive, "按升序排列行（不分大小写）", "行", edits},
+	{text.ReverseLines, "反转行的顺序", "行", edits},
+	{text.UniqueLines, "删掉重复的行", "行", edits},
+	{text.TrimTrailingWhitespace, "去掉行尾空白", "行", edits},
 
-	{editor.Uppercase, "转成大写", "大小写", edits},
-	{editor.Lowercase, "转成小写", "大小写", edits},
-	{editor.TitleCase, "转成词首大写", "大小写", edits},
-	{editor.SnakeCase, "转成 snake_case", "大小写", edits},
-	{editor.KebabCase, "转成 kebab-case", "大小写", edits},
-	{editor.CamelCase, "转成 camelCase", "大小写", edits},
-	{editor.PascalCase, "转成 PascalCase", "大小写", edits},
+	{text.Uppercase, "转成大写", "大小写", edits},
+	{text.Lowercase, "转成小写", "大小写", edits},
+	{text.TitleCase, "转成词首大写", "大小写", edits},
+	{text.SnakeCase, "转成 snake_case", "大小写", edits},
+	{text.KebabCase, "转成 kebab-case", "大小写", edits},
+	{text.CamelCase, "转成 camelCase", "大小写", edits},
+	{text.PascalCase, "转成 PascalCase", "大小写", edits},
 
-	{editor.FindPrevious, "查找上一个", "查找", 0},
-	{editor.UseSelectionForFind, "用选中的文字查找", "查找", 0},
-	{editor.FindInSelection, "在选区里查找", "查找", 0},
+	{text.FindPrevious, "查找上一个", "查找", 0},
+	{text.UseSelectionForFind, "用选中的文字查找", "查找", 0},
+	{text.FindInSelection, "在选区里查找", "查找", 0},
 
-	{editor.GoToDefinition, "跳到定义", "代码", 0},
-	{editor.ShowHover, "显示悬停提示", "代码", 0},
-	{editor.ShowCompletions, "提示补全", "代码", edits},
+	{text.GoToDefinition, "跳到定义", "代码", 0},
+	{text.ShowHover, "显示悬停提示", "代码", 0},
+	{text.ShowCompletions, "提示补全", "代码", edits},
 
-	{editor.ScrollCursorCenter, "把光标滚到中间", "其他", 0},
-	{editor.NextHunk, "下一处改动", "其他", hunk},
-	{editor.PreviousHunk, "上一处改动", "其他", hunk},
-	{editor.RevertHunk, "丢弃这一块", "其他", edits | hunk},
+	{text.ScrollCursorCenter, "把光标滚到中间", "其他", 0},
+	{text.NextHunk, "下一处改动", "其他", hunk},
+	{text.PreviousHunk, "上一处改动", "其他", hunk},
+	{text.RevertHunk, "丢弃这一块", "其他", edits | hunk},
 }
 
 // editorCommands 把 editorTable 注册成命令，ID 是 "editor." 加 mygo 的英文名（命令面板也按英文名搜）。
@@ -661,7 +661,7 @@ var editorTable = []struct {
 // （菜单的快捷键先于编辑器接到按键，⌘K 是"运行 git 命令…"，所以 ⌘K 开头的和弦都不显示）。改了键的（keybind.go）
 // Key 是新键，由 EditorBindings 交给编辑器。State.Run 不管 ReadOnly，所以 Run 自己再查一遍 Enabled，不只靠面板灰掉。
 func editorCommands(menu []*Command) []*Command {
-	defs, taken := editor.DefaultBindings(), menuTaken(menu)
+	defs, taken := text.DefaultBindings(), menuTaken(menu)
 	var cs []*Command
 	for _, e := range editorTable {
 		en := hasEditor

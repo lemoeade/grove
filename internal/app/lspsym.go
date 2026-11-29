@@ -11,14 +11,13 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/egoist/mygo/ui/editor"
-
 	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/fuzzy"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/lsp"
 	"github.com/lemoeade/grove/internal/outline"
+	"github.com/lemoeade/grove/internal/text"
 )
 
 // 这个文件是语言服务器的符号（第 2 期）：
@@ -72,7 +71,7 @@ func (a *App) lspOutlineTick(d *docs.Doc) {
 	}
 	ver := d.Buf.Version()
 	if a.lsps.outline == nil {
-		a.lsps.outline = map[*editor.Buffer]*lspOutline{}
+		a.lsps.outline = map[*text.Buffer]*lspOutline{}
 	}
 	o := a.lsps.outline[d.Buf]
 	if o == nil {
@@ -127,7 +126,7 @@ func (a *App) lspOutlineTick(d *docs.Doc) {
 }
 
 // lspSetOutline 把服务器的大纲换到所有拿着 buf 的标签上。
-func (a *App) lspSetOutline(buf *editor.Buffer, t *outline.Tree, ver uint64) {
+func (a *App) lspSetOutline(buf *text.Buffer, t *outline.Tree, ver uint64) {
 	for _, d := range a.AllDocs() {
 		if d.Buf == buf {
 			d.SetServerOutline(t, ver)

@@ -7,11 +7,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/egoist/mygo/ui/editor"
 	"golang.org/x/text/encoding/japanese"
 
 	"github.com/lemoeade/grove/internal/search"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/text"
 	"github.com/lemoeade/grove/internal/textenc"
 )
 
@@ -31,13 +31,13 @@ func TestSaveUnencodable(t *testing.T) {
 		t.Fatalf("读成 %q，能编辑 %v", d.Enc, d.Editable())
 	}
 
-	d.Buf.Edit(editor.Edit{Start: 0, End: 0, Text: "新"})
+	d.Buf.Edit(text.Edit{Start: 0, End: 0, Text: "新"})
 	a.Save(d)
 	if got, _ := os.ReadFile(p); a.ConfirmOpen || d.Modified() || !bytes.Equal(got, encodeAs(t, japanese.ShiftJIS, "新"+line+"\n")) {
 		t.Fatalf("按 Shift_JIS 存：问 %v，改过 %v，%q", a.ConfirmOpen, d.Modified(), got)
 	}
 
-	d.Buf.Edit(editor.Edit{Start: 0, End: 0, Text: "😀"})
+	d.Buf.Edit(text.Edit{Start: 0, End: 0, Text: "😀"})
 	saved, _ := os.ReadFile(p)
 	if a.WriteDoc(d, true) == nil {
 		t.Fatal("有写不进去的字还算存上了")

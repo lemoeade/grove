@@ -9,6 +9,7 @@ import (
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/i18n"
+	"github.com/lemoeade/grove/internal/text"
 )
 
 // 编辑器装订线上改动块的就地卡（app/peek.go）：点改动条或改动块里的行号，在这一块下面弹一张卡。
@@ -36,10 +37,10 @@ func peekSetup(a *app.App, d *docs.Doc) {
 		if line < 0 || line >= d.Buf.LineCount() {
 			return
 		}
-		start := d.Buf.Offset(editor.Pos{Line: line})
+		start := d.Buf.Offset(text.Pos{Line: line})
 		end := d.Buf.Len()
 		if line+1 < d.Buf.LineCount() {
-			end = d.Buf.Offset(editor.Pos{Line: line + 1})
+			end = d.Buf.Offset(text.Pos{Line: line + 1})
 		}
 		d.St.Select(start, end)
 	}
@@ -89,7 +90,7 @@ func peekCard(a *app.App, c *wui.Context, d *docs.Doc, row wui.Element, left flo
 }
 
 // peekCardAt 是卡本身：clipLeft 是裁剪框左边（编辑器装订线右缘），top 是卡顶离编辑器顶多远，check 每帧看滚动变了没有。
-func peekCardAt(a *app.App, c *wui.Context, d *docs.Doc, clipLeft, top, maxH, lh float32, check func(*wui.Painter, wui.Rect), h editor.DiffHunk, i, n int) {
+func peekCardAt(a *app.App, c *wui.Context, d *docs.Doc, clipLeft, top, maxH, lh float32, check func(*wui.Painter, wui.Rect), h text.DiffHunk, i, n int) {
 	t := c.Theme()
 	ct := fullCodeTheme(t)
 	clip := wui.Box(c.Key(peekClipKey{d})).Absolute().Top(0).Bottom(0).Left(clipLeft).Right(8).Clip().PassThrough().Draw(check)
@@ -108,7 +109,7 @@ func peekCardAt(a *app.App, c *wui.Context, d *docs.Doc, clipLeft, top, maxH, lh
 }
 
 // peekHead 是卡的头一行：第 k / n 处改动 · −a +b，右边 ↑ ↓、还原、暂存、在 Diff 中打开、✕。
-func peekHead(a *app.App, c *wui.Context, d *docs.Doc, h editor.DiffHunk, i, n int) {
+func peekHead(a *app.App, c *wui.Context, d *docs.Doc, h text.DiffHunk, i, n int) {
 	t := c.Theme()
 	ct := fullCodeTheme(t)
 	wui.Row(c).Padding(4, 6, 4, 10).Gap(4).AlignItems(wui.Center).Shrink(0).BorderWidth(0, 0, 1, 0).BorderColor(t.Border).Children(func() {
@@ -141,7 +142,7 @@ func peekHead(a *app.App, c *wui.Context, d *docs.Doc, h editor.DiffHunk, i, n i
 }
 
 // peekBody 是这一块在 HEAD 里的旧行：删除底色、等宽、行号用旧行号；纯新增的块只写一句。
-func peekBody(c *wui.Context, d *docs.Doc, h editor.DiffHunk, lh float32, ct *editor.Theme, font wui.Font) {
+func peekBody(c *wui.Context, d *docs.Doc, h text.DiffHunk, lh float32, ct *editor.Theme, font wui.Font) {
 	t := c.Theme()
 	if h.OldEnd <= h.OldStart {
 		wui.Text(c, i18n.Tn("新增 %d 行，HEAD 里没有", h.NewEnd-h.NewStart)).FontSize(11.5).TextColor(t.TextMuted).Padding(6, 10).Shrink(0)

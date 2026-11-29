@@ -11,13 +11,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/ui/editor"
-
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/langserver"
 	"github.com/lemoeade/grove/internal/lsp"
 	"github.com/lemoeade/grove/internal/lsp/lsptest"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/text"
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
@@ -315,7 +314,7 @@ func TestLSPDefinitionStale(t *testing.T) {
 	readyIn(t, a, wait, sp, d)
 	off := cursorAt(t, d, "helper()", 1)
 	a.GoToDefinition(d, off)
-	d.Buf.Edit(editor.Edit{Start: 0, End: 0, Text: "// 改了\n"})
+	d.Buf.Edit(text.Edit{Start: 0, End: 0, Text: "// 改了\n"})
 	d.St.Select(off, off)
 	wait("回复到了", func() bool { return sp.Servers()[0].Count(lsp.MethodDefinition) > 0 })
 	deadline := time.Now().Add(testutil.Budget(time.Second))
@@ -352,7 +351,7 @@ func TestLSPHover(t *testing.T) {
 	got = nil
 	n := sp.Servers()[0].Count(lsp.MethodHover)
 	a.LSPHover(d, cursorAt(t, d, "main()", 1), func(h *Hover) { got = h })
-	d.Buf.Edit(editor.Edit{Start: 0, End: 0, Text: "\n"})
+	d.Buf.Edit(text.Edit{Start: 0, End: 0, Text: "\n"})
 	wait("回复到了", func() bool { return sp.Servers()[0].Count(lsp.MethodHover) > n })
 	deadline := time.Now().Add(testutil.Budget(600 * time.Millisecond))
 	wait("等一会儿", func() bool { return time.Now().After(deadline) })
@@ -424,7 +423,7 @@ func TestLSPDiagnostics(t *testing.T) {
 	}
 
 	// 改掉 BAD：那条没了
-	da.Buf.Edit(editor.Edit{Start: strings.Index(da.Buf.String(), "BAD"), End: strings.Index(da.Buf.String(), "BAD") + 3, Text: "ok"})
+	da.Buf.Edit(text.Edit{Start: strings.Index(da.Buf.String(), "BAD"), End: strings.Index(da.Buf.String(), "BAD") + 3, Text: "ok"})
 	a.SyncLSP(da)
 	wait("改好了", func() bool { return len(lspProbs(a)) == 1 })
 
@@ -435,7 +434,7 @@ func TestLSPDiagnostics(t *testing.T) {
 	wait("folder 去掉", func() bool { return !slices.Contains(sp.Servers()[0].Folders(), beta.Root) })
 
 	// 崩了：清掉
-	da.Buf.Edit(editor.Edit{Start: 0, End: 0, Text: "// BAD\n"})
+	da.Buf.Edit(text.Edit{Start: 0, End: 0, Text: "// BAD\n"})
 	a.SyncLSP(da)
 	wait("又有了", func() bool { return len(lspProbs(a)) == 1 })
 	sp.Servers()[0].Crash()

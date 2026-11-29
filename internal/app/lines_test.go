@@ -10,6 +10,7 @@ import (
 
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/text"
 )
 
 // 行级暂存的配对规则在临时仓库里走一遍：旧的十行里 3、4 改成 3x、4x、4y（前两行配对，4y 没配对），8 删了。
@@ -19,16 +20,16 @@ func TestLinesEdits(t *testing.T) {
 	join := func(l ...string) string { return strings.Join(l, "\n") + "\n" }
 	old := join("1", "2", "3", "4", "5", "6", "7", "8", "9", "10")
 	nw := join("1", "2", "3x", "4x", "4y", "5", "6", "7", "9", "10")
-	st := &editor.DiffState{Old: editor.NewBuffer(old), New: editor.NewBuffer(nw)}
+	st := &editor.DiffState{Old: text.NewBuffer(old), New: text.NewBuffer(nw)}
 	hunks := st.Hunks()
-	if want := []editor.DiffHunk{{OldStart: 2, OldEnd: 4, NewStart: 2, NewEnd: 5}, {OldStart: 7, OldEnd: 8, NewStart: 8, NewEnd: 8}}; len(hunks) != 2 || hunks[0] != want[0] || hunks[1] != want[1] {
+	if want := []text.DiffHunk{{OldStart: 2, OldEnd: 4, NewStart: 2, NewEnd: 5}, {OldStart: 7, OldEnd: 8, NewStart: 8, NewEnd: 8}}; len(hunks) != 2 || hunks[0] != want[0] || hunks[1] != want[1] {
 		t.Fatalf("diff 的块是 %+v，要 %+v", hunks, want)
 	}
-	newSide := func(a, b int) editor.DiffLineRange {
-		return editor.DiffLineRange{Side: editor.DiffNew, Start: a, End: b}
+	newSide := func(a, b int) text.DiffLineRange {
+		return text.DiffLineRange{Side: text.DiffNew, Start: a, End: b}
 	}
-	oldSide := func(a, b int) editor.DiffLineRange {
-		return editor.DiffLineRange{Side: editor.DiffOld, Start: a, End: b}
+	oldSide := func(a, b int) text.DiffLineRange {
+		return text.DiffLineRange{Side: text.DiffOld, Start: a, End: b}
 	}
 
 	r := testutil.NewRepo(t, "lines")
@@ -36,7 +37,7 @@ func TestLinesEdits(t *testing.T) {
 	r.Commit("初始")
 	for _, tc := range []struct {
 		name  string
-		sel   editor.DiffLineRange
+		sel   text.DiffLineRange
 		toOld bool
 		want  string
 	}{
@@ -82,7 +83,7 @@ func TestLinesEdits(t *testing.T) {
 	}
 
 	// 只选了没改的行
-	for _, sel := range []editor.DiffLineRange{newSide(0, 1), oldSide(4, 6), newSide(9, 9)} {
+	for _, sel := range []text.DiffLineRange{newSide(0, 1), oldSide(4, 6), newSide(9, 9)} {
 		if es := LinesEdits([]byte(old), []byte(nw), hunks, sel, true); len(es) != 0 {
 			t.Errorf("%+v 选的都是没改的行，却有改动 %+v", sel, es)
 		}

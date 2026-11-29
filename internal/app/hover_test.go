@@ -5,9 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/egoist/mygo/ui/editor"
-
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/text"
 )
 
 // declText：参数折行的声明连着取、去掉末尾的 {、去掉共同缩进；上面紧挨着的行注释、块注释、跳过注解；
@@ -59,7 +58,7 @@ func TestHoverAt(t *testing.T) {
 	t.Cleanup(a.Close)
 	d := a.OpenFile(a.Repos[0], "main.go", true)
 	wait("读好", func() bool { return d.Buf != nil && !d.Loading })
-	at := func(line, col int) int { return d.Buf.Offset(editor.Pos{Line: line, Col: col}) }
+	at := func(line, col int) int { return d.Buf.Offset(text.Pos{Line: line, Col: col}) }
 
 	// 第一次悬停时索引还没建：先不给，建好了再停就有
 	var h *Hover
@@ -102,7 +101,7 @@ func TestHoverAt(t *testing.T) {
 	}
 
 	// 没存的改动也算（开着的文件读缓冲区）
-	d.Buf.Edit(editor.Edit{Start: d.Buf.Len(), End: d.Buf.Len(), Text: "\n// nowhere 新加的。\nfunc nowhere(x int) {\n}\n"})
+	d.Buf.Edit(text.Edit{Start: d.Buf.Len(), End: d.Buf.Len(), Text: "\n// nowhere 新加的。\nfunc nowhere(x int) {\n}\n"})
 	if h := a.HoverAt(d, at(7, 3)); h == nil || h.Code != "func nowhere(x int)" || h.Doc != "nowhere 新加的。" {
 		t.Errorf("没存的 nowhere：%+v", h)
 	}
@@ -129,7 +128,7 @@ func TestFindReferences(t *testing.T) {
 	d := a.OpenFile(a.Repos[0], "main.go", true)
 	wait("读好", func() bool { return d.Buf != nil && !d.Loading })
 
-	a.FindReferences(d, d.Buf.Offset(editor.Pos{Line: 3, Col: 2}))
+	a.FindReferences(d, d.Buf.Offset(text.Pos{Line: 3, Col: 2}))
 	q := a.Search.Query
 	if q.Text != "helper" || !q.WholeWord || !q.CaseSensitive || q.Include != "*.go" || a.St.SidebarMode != "search" {
 		t.Fatalf("查询：%+v，侧栏 %q", q, a.St.SidebarMode)

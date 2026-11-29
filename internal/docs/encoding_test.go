@@ -7,12 +7,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/egoist/mygo/ui/editor"
 	"golang.org/x/text/encoding"
 	"golang.org/x/text/encoding/simplifiedchinese"
 	"golang.org/x/text/encoding/traditionalchinese"
 
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/text"
 	"github.com/lemoeade/grove/internal/textenc"
 )
 
@@ -79,18 +79,18 @@ func TestEncodeRoundTrip(t *testing.T) {
 // 混着换行的也能编辑。
 func TestGB18030Edit(t *testing.T) {
 	root, _ := testutil.TempRepo(t)
-	text := "\uFEFF" + strings.ReplaceAll(zhxText+"\n第二行 ascii\n", "\n", "\r\n")
-	os.WriteFile(filepath.Join(root, "gb.txt"), gb(t, text), 0o644)
+	txt := "\uFEFF" + strings.ReplaceAll(zhxText+"\n第二行 ascii\n", "\n", "\r\n")
+	os.WriteFile(filepath.Join(root, "gb.txt"), gb(t, txt), 0o644)
 	d := NewFile(root, "gb.txt")
 	open(t, d)
 	if d.Enc != textenc.GB18030 || !d.Editable() || d.St.ReadOnly || d.Lossy || !strings.HasPrefix(d.Buf.String(), "\uFEFF王堃") {
 		t.Fatalf("GB18030：%q 能编辑 %v，%q", d.Enc, d.Editable(), d.Buf.String())
 	}
-	d.Buf.Edit(editor.Edit{Start: len("\uFEFF"), End: len("\uFEFF"), Text: "改："})
+	d.Buf.Edit(text.Edit{Start: len("\uFEFF"), End: len("\uFEFF"), Text: "改："})
 	if err := d.Write(); err != nil {
 		t.Fatal(err)
 	}
-	want := gb(t, strings.Replace(text, "王", "改：王", 1))
+	want := gb(t, strings.Replace(txt, "王", "改：王", 1))
 	if got, _ := os.ReadFile(d.Abs); !bytes.Equal(got, want) || !bytes.HasPrefix(got, []byte{0x84, 0x31, 0x95, 0x33}) {
 		t.Errorf("存回成了 % x…", got[:min(len(got), 16)])
 	}

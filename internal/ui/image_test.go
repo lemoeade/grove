@@ -12,12 +12,12 @@ import (
 	"testing"
 
 	wui "github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/editor"
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/text"
 	"github.com/lemoeade/grove/internal/uitest"
 )
 
@@ -235,7 +235,7 @@ func TestHexViewUI(t *testing.T) {
 	if tt.HasText(i18n.T("按文本打开")) || tt.HasText("UTF-8") {
 		t.Errorf("二进制不该有“按文本打开”、编码：%q", tt.Texts())
 	}
-	b.St.GoTo(editor.Pos{Line: 1, Col: 13})
+	b.St.GoTo(text.Pos{Line: 1, Col: 13})
 	tt.Frame()
 	mustText(t, tt, i18n.Tf("偏移 0x%X（%s）", 17, "17"))
 	var shown []string

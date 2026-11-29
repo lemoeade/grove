@@ -6,11 +6,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/egoist/mygo/ui/editor"
-
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/snippets"
+	"github.com/lemoeade/grove/internal/text"
 )
 
 // 这个文件是代码片段的应用一侧：给编辑器补全、认出选了哪一条、跳位会话、命令面板的 ">snip "、设置页的目录。
@@ -90,7 +89,7 @@ func snipEditable(d *docs.Doc) bool {
 }
 
 // SnippetCompletions 是编辑器要补全时（敲字、⌃Space）只给片段（测试用；编辑器接的是 Complete，片段和词一起给）。
-func (a *App) SnippetCompletions(d *docs.Doc, req editor.CompletionRequest) {
+func (a *App) SnippetCompletions(d *docs.Doc, req text.CompletionRequest) {
 	items, offer := a.snippetCompletions(d, req)
 	d.SnipOffer = offer
 	if len(items) > 0 {
@@ -100,7 +99,7 @@ func (a *App) SnippetCompletions(d *docs.Doc, req editor.CompletionRequest) {
 
 // snippetCompletions 是补全里的片段：前缀（不分大小写）以光标前的词开头的；敲字时词至少一个字，⌃Space 时词空着就全给。
 // 跳位会话里不给（Tab 留给跳位）。offer 是给了的那批（存进 SnipOffer，SnipTick 事后认），没有片段为 nil。
-func (a *App) snippetCompletions(d *docs.Doc, req editor.CompletionRequest) (items []editor.Completion, offer *snippets.Offer) {
+func (a *App) snippetCompletions(d *docs.Doc, req text.CompletionRequest) (items []text.Completion, offer *snippets.Offer) {
 	if d.Snip != nil || !snipEditable(d) || !req.Explicit && req.Prefix == "" {
 		return nil, nil
 	}
@@ -113,7 +112,7 @@ func (a *App) snippetCompletions(d *docs.Doc, req editor.CompletionRequest) (ite
 			continue
 		}
 		e := snippets.Expand(sn.Body, indent, unit)
-		items = append(items, editor.Completion{Label: sn.Prefix, Detail: sn.Description(), Kind: editor.CompletionSnippet, Insert: e.Text, Documentation: sn.Body})
+		items = append(items, text.Completion{Label: sn.Prefix, Detail: sn.Description(), Kind: text.CompletionSnippet, Insert: e.Text, Documentation: sn.Body})
 		offer.Items = append(offer.Items, e)
 	}
 	if len(items) == 0 {
@@ -165,9 +164,9 @@ func (a *App) startSnippet(d *docs.Doc, at int, e snippets.Expansion) {
 
 // selectRanges 把几处都选上，第一处是主选区（最后一个是 mygo 的主选区）。
 func selectRanges(d *docs.Doc, rs [][2]int) {
-	sels := make([]editor.Selection, len(rs))
+	sels := make([]text.Selection, len(rs))
 	for i, r := range rs {
-		sels[len(rs)-1-i] = editor.Selection{Anchor: r[0], Head: r[1]}
+		sels[len(rs)-1-i] = text.Selection{Anchor: r[0], Head: r[1]}
 	}
 	d.St.SetSelections(sels...)
 }
@@ -215,7 +214,7 @@ func (a *App) InsertSnippet(d *docs.Doc, sn snippets.Snippet) {
 	indent, unit := a.snipIndent(d, sel.Start())
 	e := snippets.Expand(sn.Body, indent, unit)
 	d.SnipOffer = nil
-	d.Buf.Edit(editor.Edit{Start: sel.Start(), End: sel.End(), Text: e.Text})
+	d.Buf.Edit(text.Edit{Start: sel.Start(), End: sel.End(), Text: e.Text})
 	a.startSnippet(d, sel.Start(), e)
 }
 

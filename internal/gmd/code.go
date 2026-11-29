@@ -4,7 +4,8 @@ import (
 	"time"
 
 	ui "github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/editor"
+
+	"github.com/lemoeade/grove/internal/text"
 )
 
 // CodeBlockView is a code block as Options.CodeBlock and Options.Code build
@@ -31,10 +32,10 @@ func (b *CodeBlockView) Code() string {
 // and the spans of its chunks of lines, to highlight only what changed.
 type codeState struct {
 	lang     string
-	tok      editor.Tokenizer
+	tok      text.Tokenizer
 	lines    []string
 	ends     []uint64
-	toks     [][]editor.Token
+	toks     [][]text.Token
 	chunks   []codeChunk
 	copiedAt time.Time
 	seen     bool
@@ -59,7 +60,7 @@ func (st *viewState) codeState(i int) *codeState {
 	lang := b.Language()
 	if cs == nil || cs.lang != lang {
 		cs = &codeState{lang: lang}
-		if l := editor.LanguageNamed(lang); l != nil && lang != "" {
+		if l := text.LanguageNamed(lang); l != nil && lang != "" {
 			cs.tok = l.Tokenizer
 		}
 		st.codes[b.Start] = cs
@@ -201,7 +202,7 @@ func (st *viewState) highlight(cs *codeState, i int) {
 	}
 	for k := k0; k < n; k++ {
 		line, _ := d.Line(i, k)
-		var toks []editor.Token
+		var toks []text.Token
 		if cs.tok != nil {
 			toks, state = cs.tok.Tokenize(line, state, nil)
 		}

@@ -8,11 +8,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/egoist/mygo/ui/editor"
-
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/text"
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
@@ -83,7 +82,7 @@ func TestSessionRestore(t *testing.T) {
 	wait("读完", func() bool {
 		return !slices.ContainsFunc(b.Docs, func(d *docs.Doc) bool { return d.Loading })
 	})
-	if p, _ := ba.Cursor(); p != (editor.Pos{Line: 30, Col: 4}) {
+	if p, _ := ba.Cursor(); p != (text.Pos{Line: 30, Col: 4}) {
 		t.Fatalf("光标 %+v", p)
 	}
 	if !slices.Equal(b.St.Recent, []string{"/x/last.go"}) {
@@ -213,7 +212,7 @@ func TestSessionGitTabs(t *testing.T) {
 			bcommit = d
 		}
 	}
-	if p, _ := bver.Cursor(); p != (editor.Pos{Line: 3, Col: 5}) || b.GroupOf(bver) == b.GroupOf(bcommit) || bver.Info != "" {
+	if p, _ := bver.Cursor(); p != (text.Pos{Line: 3, Col: 5}) || b.GroupOf(bver) == b.GroupOf(bcommit) || bver.Info != "" {
 		t.Fatalf("历史版本光标 %+v，和提交里的 Diff 同组 %v，%q", p, b.GroupOf(bver) == b.GroupOf(bcommit), bver.Info)
 	}
 	if bcommit.DiffSt == nil || bcommit.Gone {

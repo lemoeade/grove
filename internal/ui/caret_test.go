@@ -9,6 +9,7 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 
 	"github.com/lemoeade/grove/internal/docs"
+	"github.com/lemoeade/grove/internal/text"
 )
 
 // still 是 550 ms 里画面一点没变（光标闪的话半秒内一定换过一次）。
@@ -21,7 +22,7 @@ func still(tt *wui.Tester) bool {
 // 代码编辑器停手 30 秒后光标不再闪，键盘还在它那里：打字照常进去、马上又闪；输入法也照常；点别处再
 // 回来重新计时。
 func TestCaretRestEditor(t *testing.T) {
-	st := &editor.State{Buffer: editor.NewBuffer("hello\nworld\n"), Label: "代码"}
+	st := &editor.State{Buffer: text.NewBuffer("hello\nworld\n"), Label: "代码"}
 	var r docs.Rest
 	first := true
 	tt := wui.NewTester(func(c *wui.Context) {

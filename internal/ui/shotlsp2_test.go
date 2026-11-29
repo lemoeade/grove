@@ -10,7 +10,6 @@ import (
 	"time"
 
 	wui "github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/editor"
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/docs"
@@ -18,6 +17,7 @@ import (
 	"github.com/lemoeade/grove/internal/langserver"
 	"github.com/lemoeade/grove/internal/lsp"
 	"github.com/lemoeade/grove/internal/lsp/lsptest"
+	"github.com/lemoeade/grove/internal/text"
 	"github.com/lemoeade/grove/internal/uitest"
 )
 
@@ -75,7 +75,7 @@ func shotLSPEditor(t *testing.T, dir, lang string, dark bool) {
 	}
 	srv.Index(lsp.FileURI(ext), lspShotExt)
 	cur := uitest.Cursor(d)
-	d.Buf.Edit(editor.Edit{Start: d.Buf.Len(), End: d.Buf.Len(), Text: sigSrcGed})
+	d.Buf.Edit(text.Edit{Start: d.Buf.Len(), End: d.Buf.Len(), Text: sigSrcGed})
 	uitest.Select(d, cur, cur)
 	tt.Frame()
 

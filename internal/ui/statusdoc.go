@@ -6,13 +6,13 @@ import (
 	"strings"
 
 	wui "github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/editor"
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/highlight"
 	"github.com/lemoeade/grove/internal/i18n"
+	"github.com/lemoeade/grove/internal/text"
 	"github.com/lemoeade/grove/internal/textenc"
 	"github.com/lemoeade/grove/internal/workspace"
 )
@@ -186,7 +186,7 @@ func languageMenu(a *app.App, m menu, d *docs.Doc) {
 	}
 	m.Separator()
 	langs := slices.Clone(highlight.Languages())
-	slices.SortFunc(langs, func(x, y *editor.Language) int {
+	slices.SortFunc(langs, func(x, y *text.Language) int {
 		return strings.Compare(strings.ToLower(x.Name), strings.ToLower(y.Name))
 	})
 	for _, l := range langs {

@@ -10,11 +10,11 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/editor"
 
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/text"
 )
 
 var update = flag.Bool("update", false, "重新生成 docs/shortcuts.md")
@@ -217,7 +217,7 @@ func TestEditorCommands(t *testing.T) {
 		if c.Key != 0 || c.Group != "" || c.Context != Editor {
 			t.Errorf("%s 应只进命令面板：key=%v group=%q", c.ID, c.Key, c.Group)
 		}
-		if cmd, ok := editor.CommandNamed(en); !ok && c.ID != "editor.foldImports" || ok && cmd.String() != en {
+		if cmd, ok := text.CommandNamed(en); !ok && c.ID != "editor.foldImports" || ok && cmd.String() != en {
 			t.Errorf("%s 不是 mygo 的命令名", c.ID)
 		}
 	}
@@ -261,7 +261,7 @@ func TestEditorCommands(t *testing.T) {
 
 	d := a.OpenFile(repo, "a.go", true)
 	wait("读 a.go", func() bool { return d.Buf != nil && d.Base != nil })
-	text := d.Buf.String()
+	txt := d.Buf.String()
 
 	// 英文名搜得到，标题上不标字；分组写"编辑器 · 折叠"；从面板跑完键盘回到编辑器
 	p := &a.Palette
@@ -286,24 +286,24 @@ func TestEditorCommands(t *testing.T) {
 	a.Exec("editor.unfoldAll")
 
 	// 多光标：在下一行加光标；选中所有相同的（光标在 fmt 上）
-	d.St.GoTo(editor.Pos{Line: 9, Col: 3})
+	d.St.GoTo(text.Pos{Line: 9, Col: 3})
 	a.Exec("editor.addCursorBelow")
 	if got := len(d.St.Selections()); got != 2 {
 		t.Fatalf("加光标后 %d 个光标", got)
 	}
-	d.St.GoTo(editor.Pos{Line: 9, Col: 3})
+	d.St.GoTo(text.Pos{Line: 9, Col: 3})
 	a.Exec("editor.selectAllMatches")
 	if got := len(d.St.Selections()); got != 2 || d.St.SelectedText() != "fmt\nfmt" {
 		t.Fatalf("选中所有 fmt：%d 处 %q", got, d.St.SelectedText())
 	}
 	// 改文字的：删除行，撤销回去
-	d.St.GoTo(editor.Pos{Line: 14, Col: 0})
+	d.St.GoTo(text.Pos{Line: 14, Col: 0})
 	a.Exec("editor.deleteLine")
-	if d.Buf.String() == text || !d.Modified() {
+	if d.Buf.String() == txt || !d.Modified() {
 		t.Fatal("删除行没改文字")
 	}
-	d.St.Run(editor.Undo)
-	if d.Buf.String() != text {
+	d.St.Run(text.Undo)
+	if d.Buf.String() != txt {
 		t.Fatal("撤销没回去")
 	}
 	if !a.CanRun(Find("editor.nextHunk")) || !a.CanRun(Find("editor.revertHunk")) {
@@ -335,7 +335,7 @@ func TestEditorCommands(t *testing.T) {
 		if a.CanRun(c) {
 			t.Errorf("历史版本上 %s 不该能用", id)
 		}
-		v.St.SetSelections(editor.Selection{Anchor: 0, Head: len(vtext)})
+		v.St.SetSelections(text.Selection{Anchor: 0, Head: len(vtext)})
 		c.Run(a)
 	}
 	if v.Buf.String() != vtext {

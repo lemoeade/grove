@@ -4,10 +4,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/egoist/mygo/ui/editor"
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/text"
 )
 
 // 预览标签被顶掉再点回来，接着看原来的地方；搜索结果那样指明了行的照跳。
@@ -46,19 +46,19 @@ func TestPreviewResumesView(t *testing.T) {
 	}
 	away()
 	d = open("long.txt")
-	if got, _ := d.VisibleLines(); got != top || d.St.CursorPos() != (editor.Pos{}) {
+	if got, _ := d.VisibleLines(); got != top || d.St.CursorPos() != (text.Pos{}) {
 		t.Fatalf("第一帧：最上面第 %d 行（原来 %d），光标 %v", got, top, d.St.CursorPos())
 	}
 
 	// 光标也回去
-	d.St.GoTo(editor.Pos{Line: 700, Col: 1})
+	d.St.GoTo(text.Pos{Line: 700, Col: 1})
 	tt.Frame()
 	top, _ = d.VisibleLines()
 	away()
 	d = open("long.txt")
 	tt.Frame()
 	tt.Frame()
-	if got, _ := d.VisibleLines(); got != top || d.St.CursorPos() != (editor.Pos{Line: 700, Col: 1}) {
+	if got, _ := d.VisibleLines(); got != top || d.St.CursorPos() != (text.Pos{Line: 700, Col: 1}) {
 		t.Fatalf("最上面第 %d 行（原来 %d），光标 %v", got, top, d.St.CursorPos())
 	}
 

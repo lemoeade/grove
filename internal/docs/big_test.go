@@ -7,11 +7,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/egoist/mygo/ui/editor"
-
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/highlight"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/text"
 	"github.com/lemoeade/grove/internal/textenc"
 )
 
@@ -75,9 +74,9 @@ func TestReadFileBig(t *testing.T) {
 // 重读换上后台建好的缓冲区，光标留在原来那行，原来在最后一行的跟到新的最后一行。
 func TestApplyFileBig(t *testing.T) {
 	r := testutil.NewRepo(t, "big")
-	text := bigText(MaxEditBytes + 1<<20)
-	r.Write("big.go", text)
-	r.Write("big.md", "# 标题\n"+text)
+	txt := bigText(MaxEditBytes + 1<<20)
+	r.Write("big.go", txt)
+	r.Write("big.md", "# 标题\n"+txt)
 	r.Commit("大文件")
 	d := NewFile(r.Root, "big.go")
 	open(t, d)
@@ -95,7 +94,7 @@ func TestApplyFileBig(t *testing.T) {
 	}
 
 	// 光标在中间：重读后还在那行
-	d.St.GoTo(editor.Pos{Line: 1000, Col: 3})
+	d.St.GoTo(text.Pos{Line: 1000, Col: 3})
 	buf := d.Buf
 	open(t, d)
 	if d.Buf == buf || d.St.Buffer != d.Buf {
@@ -105,8 +104,8 @@ func TestApplyFileBig(t *testing.T) {
 		t.Errorf("重读后光标 %+v，应还在第 1000 行", p)
 	}
 	// 光标在最后一行、文件长了：跟到新的最后一行
-	d.St.GoTo(editor.Pos{Line: d.Buf.LineCount() - 1})
-	if err := os.WriteFile(d.Abs, []byte(text+"// 追加的\n// 两行\n"), 0o644); err != nil {
+	d.St.GoTo(text.Pos{Line: d.Buf.LineCount() - 1})
+	if err := os.WriteFile(d.Abs, []byte(txt+"// 追加的\n// 两行\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	open(t, d)
@@ -167,7 +166,7 @@ func TestGrowsBig(t *testing.T) {
 	d := NewFile(r.Root, "a.go")
 	open(t, d)
 	buf := d.Buf
-	if d.Big || d.Buf.Language() != editor.LanguageFor("a.go") || d.St.ReadOnly {
+	if d.Big || d.Buf.Language() != text.LanguageFor("a.go") || d.St.ReadOnly {
 		t.Fatal("小文件应能编辑、照 mygo 的语言")
 	}
 	if err := os.WriteFile(d.Abs, []byte(bigText(MaxEditBytes+1)), 0o644); err != nil {
@@ -179,11 +178,11 @@ func TestGrowsBig(t *testing.T) {
 	}
 	os.WriteFile(d.Abs, []byte("package a\n"), 0o644)
 	open(t, d)
-	if d.Big || d.Buf.Language() != editor.LanguageFor("a.go") || d.St.ReadOnly || d.Buf.String() != "package a\n" {
+	if d.Big || d.Buf.Language() != text.LanguageFor("a.go") || d.St.ReadOnly || d.Buf.String() != "package a\n" {
 		t.Errorf("变回小的：big=%v readOnly=%v", d.Big, d.St.ReadOnly)
 	}
 	d.Moved("b.go")
-	if d.Buf.Language() != editor.LanguageFor("b.go") {
+	if d.Buf.Language() != text.LanguageFor("b.go") {
 		t.Error("改名后照 mygo 的语言")
 	}
 }

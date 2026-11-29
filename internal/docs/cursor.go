@@ -5,14 +5,14 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/egoist/mygo/ui/editor"
+	"github.com/lemoeade/grove/internal/text"
 )
 
 // cursorInfo 是 CursorInfo 上次算的：内容版本、选区没变就接着用。
 type cursorInfo struct {
 	ok              bool
 	ver             uint64
-	sels            []editor.Selection
+	sels            []text.Selection
 	head            int
 	line, col, char int
 }
@@ -62,19 +62,19 @@ func (d *Doc) ConvertIndent(size int, toTabs bool) int {
 	if !d.Editable() || size <= 0 {
 		return 0
 	}
-	text := d.Buf.String()
-	var edits []editor.Edit
-	for off := 0; off <= len(text); {
-		end := strings.IndexByte(text[off:], '\n')
+	src := d.Buf.String()
+	var edits []text.Edit
+	for off := 0; off <= len(src); {
+		end := strings.IndexByte(src[off:], '\n')
 		if end < 0 {
-			end = len(text)
+			end = len(src)
 		} else {
 			end += off
 		}
-		line := text[off:end]
+		line := src[off:end]
 		if n := len(line) - len(strings.TrimLeft(line, " \t")); n > 0 {
 			if want := Reindent(line[:n], size, toTabs); want != line[:n] {
-				edits = append(edits, editor.Edit{Start: off, End: off + n, Text: want})
+				edits = append(edits, text.Edit{Start: off, End: off + n, Text: want})
 			}
 		}
 		off = end + 1

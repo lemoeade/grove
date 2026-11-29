@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 
 	"github.com/lemoeade/grove/internal/docs"
+	"github.com/lemoeade/grove/internal/text"
 )
 
 // OccurRest 是光标在一个词上停稳多久后高亮这个词的其他出现（像 VS Code 的 occurrencesHighlight）。
@@ -37,7 +38,7 @@ func softTheme(th **editor.Theme, t *wui.Theme) {
 		return
 	}
 	ws := t.TextMuted.Alpha(whitespaceAlpha)
-	if ct := *th; ct != nil && ct.Whitespace == ws && ct.Tokens[editor.TokenOperator].Color == t.TextMuted {
+	if ct := *th; ct != nil && ct.Whitespace == ws && ct.Tokens[text.TokenOperator].Color == t.TextMuted {
 		return
 	}
 	ct := &editor.Theme{Whitespace: ws}
@@ -65,8 +66,8 @@ func fullCodeTheme(t *wui.Theme) *editor.Theme {
 // softTokens 是 Grove 的“柔和”代码配色：色相照 mygo 的默认（GitHub），运算符和标点降成 TextMuted——
 // GitHub 的运算符和关键字一样红，Python 的 : =、JavaScript 的 => 满屏都是，压过了真正的关键字。
 func softTokens(ct *editor.Theme, t *wui.Theme) {
-	ct.Tokens[editor.TokenOperator].Color = t.TextMuted
-	ct.Tokens[editor.TokenPunctuation].Color = t.TextMuted
+	ct.Tokens[text.TokenOperator].Color = t.TextMuted
+	ct.Tokens[text.TokenPunctuation].Color = t.TextMuted
 }
 
 // occurMarks 高亮光标下那个标识符在本文件里的其他出现（整词、区分大小写），画成 St.TextBackgrounds：
@@ -165,7 +166,7 @@ func occurrences(text string, base int, word string, skip int, col wui.Color) []
 
 // wordAt 是 off 处（光标在词里、或紧挨着词的末尾）的标识符和它的起点；不在标识符上、或是数字开头的，word 为 ""。
 // 只看光标前后各 256 字节，压成一行的大文件也不整行拷。
-func wordAt(snap editor.Snapshot, off int) (word string, from int) {
+func wordAt(snap text.Snapshot, off int) (word string, from int) {
 	line := snap.LineOf(off)
 	ls, le := snap.LineStart(line), snap.LineEnd(line)
 	a, b := max(ls, off-256), min(le, off+256)

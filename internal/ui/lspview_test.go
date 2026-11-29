@@ -7,7 +7,6 @@ import (
 	"time"
 
 	wui "github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/editor"
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/docs"
@@ -15,6 +14,7 @@ import (
 	"github.com/lemoeade/grove/internal/langserver"
 	"github.com/lemoeade/grove/internal/lsp"
 	"github.com/lemoeade/grove/internal/lsp/lsptest"
+	"github.com/lemoeade/grove/internal/text"
 	"github.com/lemoeade/grove/internal/uitest"
 )
 
@@ -130,7 +130,7 @@ func TestLSPGedCompletionDoc(t *testing.T) {
 func TestGedCompletionPlainWithoutLSP(t *testing.T) {
 	_, tt, d, _, _ := openGedFile(t)
 	at := strings.Index(uitest.Text(d), "\tfoobar()\n") + len("\tfoobar()")
-	d.Buf.Edit(editor.Edit{Start: at, End: at, Text: "\n\t"})
+	d.Buf.Edit(text.Edit{Start: at, End: at, Text: "\n\t"})
 	uitest.Select(d, at+2, at+2)
 	tt.Frame()
 	tt.Type("f")
@@ -155,7 +155,7 @@ const sigSrcGed = "\nfunc add(a, b int) int {\n\treturn a + b\n}\n"
 func TestLSPGedSignatureCard(t *testing.T) {
 	a, tt, d, wait, _ := gedLSPFile(t, lsptest.Config{Completions: lspViewCompls, Overloads: true})
 	cur := uitest.Cursor(d)
-	d.Buf.Edit(editor.Edit{Start: d.Buf.Len(), End: d.Buf.Len(), Text: sigSrcGed})
+	d.Buf.Edit(text.Edit{Start: d.Buf.Len(), End: d.Buf.Len(), Text: sigSrcGed})
 	uitest.Select(d, cur, cur)
 	tt.Frame()
 	for _, s := range []string{"add", "(", "1", ","} {
