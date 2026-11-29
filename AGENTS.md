@@ -236,10 +236,16 @@ asks for another frame. What a module must do after a repository has been read g
 the order given there.
 
 **A new `app` method.** It goes on the facade of the module whose state it reads or writes (`func (em EdMod) Xxx()` in an
-editors file; callers write `a.Ed().Xxx()`), not on `App`: `methods/app.App` only goes down. Calling another module goes
-through its accessor (`em.a.Term().Xxx()`), and each new (module, other module's method) pair raises
-`modules/foreign-calls`, which may not grow; prefer moving the method to the module that owns the data. A new module is an
-entry in `AppModules` plus a `type XxxMod struct{ a *App }` and its accessor in the module's first file.
+editors file; callers write `a.Ed().Xxx()`), not on `App`: `methods/app.App` only goes down. A module reaches another
+module only through a consumer interface it declares in its own first file, next to its facade: `edTermDeps` (caller ed,
+provider term) lists just the methods it calls, at most 8, and a one-line accessor hands it out
+(`func (em EdMod) term() edTermDeps { return em.a.Term() }`; callers write `em.term().Xxx()`, free functions and command
+closures in the module's files write `a.Ed().term().Xxx()`). Needing a ninth method means splitting the interface by
+purpose (`treeEdOpenDeps` / `treeEdTabsDeps`) or, better, moving the method to the module that owns the data.
+`modules/foreign-calls` (direct calls of another module's concrete facade), `modules/foreign-handles` (taking another
+facade outside such an accessor), `modules/consumer-ifaces-over-8` and `modules/consumer-ifaces-elsewhere` are all held at
+0. A new module is an entry in `AppModules` (name, facade, files, state) plus a `type XxxMod struct{ a *App }` and its
+accessor in the module's first file.
 
 **New `app` state.** It belongs to a module (listed in `internal/arch/modules.go`): add it to that module's state struct
 on `Workspace` or `Repo`, and give other files methods rather than fields (`modules/cross-refs` = 0). Writes that must
