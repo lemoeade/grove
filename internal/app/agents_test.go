@@ -42,7 +42,7 @@ func fakeTerm(t *testing.T, a *App, r *Repo, p *TermPane, pid int) {
 func TestWtAgent(t *testing.T) {
 	_, ws := testutil.TempRepo(t)
 	a, wait := newTestApp(t, ws)
-	a.Ws.agents = &agentPoller{quit: true} // 后台轮询不起：前台命令由测试给
+	a.Ws.Term.agents = &agentPoller{quit: true} // 后台轮询不起：前台命令由测试给
 	r := a.Ws.Repos[0]
 	a.RefreshRepo(r, WhyManual)
 	wait("读完状态", idle(r))
@@ -61,7 +61,7 @@ func TestWtAgent(t *testing.T) {
 	}
 	fakeTerm(t, a, r, p1, 900001)
 	fakeTerm(t, a, r, p2, 900002)
-	a.Ws.termFocused = true // 键盘在第二个标签（p2）
+	a.Ws.Term.focused = true // 键盘在第二个标签（p2）
 
 	feed := func(p *TermPane, s string) {
 		p.Term.Feed([]byte(s))
@@ -95,8 +95,8 @@ func TestWtAgent(t *testing.T) {
 	}
 
 	a.GoToPane(r, tab1, p1) // 跳到那个终端：切过去，等你去掉
-	if r.TermSel != 0 || a.CurTermTab(r) != tab1 || a.PaneAgent(p1) != AgentNone {
-		t.Fatalf("跳过去之后 TermSel=%d，状态 %v", r.TermSel, a.PaneAgent(p1))
+	if r.Term.Sel != 0 || a.CurTermTab(r) != tab1 || a.PaneAgent(p1) != AgentNone {
+		t.Fatalf("跳过去之后 TermSel=%d，状态 %v", r.Term.Sel, a.PaneAgent(p1))
 	}
 	feed(p1, "\a")
 	if a.PaneAgent(p1) != AgentNone {
@@ -145,7 +145,7 @@ func TestWtAgent(t *testing.T) {
 	if s := a.WtAgent(r, b); s.State != AgentRunning || s.Pane != p2 {
 		t.Fatalf("运行中该压过空闲：%+v", s)
 	}
-	a.Ws.termFocused = false
+	a.Ws.Term.focused = false
 	feed(p1, "\a")
 	if s := a.WtAgent(r, b); s.State != AgentWaiting || s.Pane != p1 {
 		t.Fatalf("等你该压过运行中：%+v", s)

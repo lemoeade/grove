@@ -205,7 +205,7 @@ func (a *App) restoreTree(s *workspace.Session) {
 			}
 		}
 		r.WtOpen = slices.Contains(s.WtOpen, r.Root)
-		r.savedTerms = s.Terms[r.Root] // 第一次要显示终端时才按它建标签（initTerms）
+		r.Term.restore(s.Terms[r.Root])
 	}
 }
 

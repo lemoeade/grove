@@ -189,7 +189,7 @@ func TestDaemonPane(t *testing.T) {
 	typeLine(t, tt, p, "echo 接回$((1+1))", "接回2")
 	waitSessions(t, sock, "接回", func(in []termd.Info) bool { return len(in) == 1 && in[0].Attached })
 
-	a.CloseTermTab(r, r.Terms[0])
+	a.CloseTermTab(r, uitest.TermTabs(r)[0])
 	waitSessions(t, sock, "会话关掉", func(in []termd.Info) bool { return len(in) == 0 })
 }
 
@@ -407,7 +407,7 @@ func TestTermTextTab(t *testing.T) {
 	}
 
 	// 终端关了：刷新变灰，标签里留着关之前的
-	a.CloseTermTab(r, r.Terms[0])
+	a.CloseTermTab(r, uitest.TermTabs(r)[0])
 	tt.Frame()
 	if a.CanRefreshTermText(d) {
 		t.Fatal("终端关了还能刷新")

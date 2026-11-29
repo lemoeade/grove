@@ -416,6 +416,16 @@ dispatch, and the drawing code) is the gate and may not rise. `docs.Derived` (`d
 text-derived caches in `Document` (Markdown source, conflict blocks, parsed and server outline), and the Diff outline
 cache is `Doc.dol` (`diffOutline`). `fields/docs.Doc` went from 106 to 33.
 
+**Phase 6 progress**: modules live inside package `app` as file groups listed in `internal/arch/modules.go`
+(`AppModules`: name, files, state types). Each module's state is one struct on `Workspace` and/or `Repo`
+(`Workspace.Term Terminals`, `Repo.Term RepoTerms`, ...); only the module's own files touch its fields, and the arch
+metric `modules/cross-refs` (references to a module's state fields from other `app` files, starting at 0) keeps it that
+way: the rest of `app` goes through methods (`TermHasFocus`, `selectIdleTerm`, `RepoTerms.restore`). ui tests read
+module state through `uitest` accessors (`TermTabs`, `EdTerms`, `TermSel`, `TermRename`); ui itself may still reach in
+until phase 7. Each module registers its commands from its own file (`termcommands.go`: `termKeyCommands`, which stay
+first so terminal keys win `RunKey`, and `termMenuCommands`); `buildCommands` splices them in at their old positions,
+so menus and `docs/shortcuts.md` don't change. Done: terminals.
+
 **Phase 3 progress**: frames run in three phases (`BeginFrame` / `EndFrame` / `AfterFrame`). Every modal is one item on the
 window's dialog stack (`Window.dialogs`; `ShowDialog` / `Dismiss` / `Top[T]`), which replaces the per-dialog "open"
 flags. Keyboard hand-offs are one focus request slot (`RequestFocus` / `TakeFocus`) instead of a flag per target. Per-window

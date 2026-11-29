@@ -45,10 +45,10 @@ func TestTermInEditor(t *testing.T) {
 	tt.Key(wui.Ctrl|wui.Shift|wui.Cmd, wui.KeyBackquote)
 	tt.Frame()
 	ds := termDocs()
-	if len(ds) != 1 || len(r.EdTerms) != 1 || len(a.TermTabs(r)) != 1 || a.CurrentDoc() != ds[0] || ds[0].Title != "终端 2" {
-		t.Fatalf("⌃⇧⌘`：标签 %d 个（当前 %v），编辑器区 %d、底栏 %d", len(ds), a.CurrentDoc(), len(r.EdTerms), len(a.TermTabs(r)))
+	if len(ds) != 1 || len(uitest.EdTerms(r)) != 1 || len(a.TermTabs(r)) != 1 || a.CurrentDoc() != ds[0] || ds[0].Title != "终端 2" {
+		t.Fatalf("⌃⇧⌘`：标签 %d 个（当前 %v），编辑器区 %d、底栏 %d", len(ds), a.CurrentDoc(), len(uitest.EdTerms(r)), len(a.TermTabs(r)))
 	}
-	d, tab := ds[0], r.EdTerms[0]
+	d, tab := ds[0], uitest.EdTerms(r)[0]
 	p := ready(tab)
 	if _, at, ap := a.ActivePane(); at != tab || ap != p || !a.TermHasFocus() {
 		t.Fatalf("键盘不在编辑器区的终端里：%v %v", at == tab, a.TermHasFocus())
@@ -59,8 +59,8 @@ func TestTermInEditor(t *testing.T) {
 	// 挪回底栏：同一个 shell、屏幕还在，排在最后、选中
 	term := p.Term
 	mustRightClick(t, tt, "标签 终端 2", "挪回底栏")
-	if len(termDocs()) != 0 || len(r.EdTerms) != 0 || len(a.TermTabs(r)) != 2 || r.TermSel != 1 || a.TermTabs(r)[1] != tab {
-		t.Fatalf("挪回底栏后：标签 %d，编辑器区 %d，底栏 %d（选中 %d）", len(termDocs()), len(r.EdTerms), len(a.TermTabs(r)), r.TermSel)
+	if len(termDocs()) != 0 || len(uitest.EdTerms(r)) != 0 || len(a.TermTabs(r)) != 2 || uitest.TermSel(r) != 1 || a.TermTabs(r)[1] != tab {
+		t.Fatalf("挪回底栏后：标签 %d，编辑器区 %d，底栏 %d（选中 %d）", len(termDocs()), len(uitest.EdTerms(r)), len(a.TermTabs(r)), uitest.TermSel(r))
 	}
 	tt.Frame()
 	if p.Term != term || !strings.Contains(p.Term.Text(), "ed-42") {
@@ -70,8 +70,8 @@ func TestTermInEditor(t *testing.T) {
 
 	// 再挪到编辑器区（底栏标签的右键）
 	mustRightClick(t, tt, "终端 2", "挪到编辑器区")
-	if ds = termDocs(); len(ds) != 1 || len(r.EdTerms) != 1 || len(a.TermTabs(r)) != 1 || r.TermSel != 0 || a.CurrentDoc() != ds[0] {
-		t.Fatalf("挪到编辑器区后：标签 %d，编辑器区 %d，底栏 %d", len(ds), len(r.EdTerms), len(a.TermTabs(r)))
+	if ds = termDocs(); len(ds) != 1 || len(uitest.EdTerms(r)) != 1 || len(a.TermTabs(r)) != 1 || uitest.TermSel(r) != 0 || a.CurrentDoc() != ds[0] {
+		t.Fatalf("挪到编辑器区后：标签 %d，编辑器区 %d，底栏 %d", len(ds), len(uitest.EdTerms(r)), len(a.TermTabs(r)))
 	}
 	d = ds[0]
 	tt.Frame()
@@ -102,20 +102,20 @@ func TestTermInEditor(t *testing.T) {
 	}
 	mustClick(t, tt, "关闭")
 	tt.Frame()
-	if len(termDocs()) != 0 || len(r.EdTerms) != 0 || p.Term != nil || len(a.TermTabs(r)) != 1 {
-		t.Fatalf("确认后没关：标签 %d，编辑器区 %d", len(termDocs()), len(r.EdTerms))
+	if len(termDocs()) != 0 || len(uitest.EdTerms(r)) != 0 || p.Term != nil || len(a.TermTabs(r)) != 1 {
+		t.Fatalf("确认后没关：标签 %d，编辑器区 %d", len(termDocs()), len(uitest.EdTerms(r)))
 	}
 
 	// 没命令：键盘在里面 ⌘W 直接关（只关这一格 = 关标签），别的标签不动
 	a.OpenFile(r, "README.md", true)
 	wait("README 打开", func() bool { d := a.CurrentDoc(); return d != nil && d.Buf != nil })
 	a.Exec("term.newEditor")
-	tab = r.EdTerms[0]
+	tab = uitest.EdTerms(r)[0]
 	p = ready(tab)
 	wait("认领到 shell 的进程号", func() bool { return p.Job() == "" })
 	tt.Key(wui.Cmd, wui.KeyW)
 	tt.Frame()
-	if a.Confirming() != nil || len(termDocs()) != 0 || len(r.EdTerms) != 0 {
+	if a.Confirming() != nil || len(termDocs()) != 0 || len(uitest.EdTerms(r)) != 0 {
 		t.Fatalf("没命令的 ⌘W：confirm=%v，标签 %d", a.Confirming(), len(termDocs()))
 	}
 	if cur := a.CurrentDoc(); cur == nil || cur.Rel != "README.md" {
@@ -124,7 +124,7 @@ func TestTermInEditor(t *testing.T) {
 
 	// 会话来回：编辑器区的终端（当前标签）重开后还在，号重新排、对得上；输出喂回去
 	a.Exec("term.newEditor")
-	tab = r.EdTerms[0]
+	tab = uitest.EdTerms(r)[0]
 	p = ready(tab)
 	typeLine(t, tt, p, "echo keep-$((3*3))", "keep-9")
 	a.NoteTermDirs()
@@ -149,14 +149,14 @@ func TestTermInEditor(t *testing.T) {
 	r = a.Ws.Repos[0]
 	wait("git status", uitest.Idle(r))
 	ds = termDocs()
-	if len(ds) != 1 || len(r.EdTerms) != 1 || len(a.TermTabs(r)) != 1 || a.CurrentDoc() != ds[0] {
-		t.Fatalf("重开后：标签 %d（当前 %v），编辑器区 %d，底栏 %d", len(ds), a.CurrentDoc(), len(r.EdTerms), len(a.TermTabs(r)))
+	if len(ds) != 1 || len(uitest.EdTerms(r)) != 1 || len(a.TermTabs(r)) != 1 || a.CurrentDoc() != ds[0] {
+		t.Fatalf("重开后：标签 %d（当前 %v），编辑器区 %d，底栏 %d", len(ds), a.CurrentDoc(), len(uitest.EdTerms(r)), len(a.TermTabs(r)))
 	}
-	if _, rt := a.TermTabOf(ds[0]); rt != r.EdTerms[0] || !slices.ContainsFunc(a.AllDocs(), func(d *docs.Doc) bool { return d.Rel == "README.md" }) {
+	if _, rt := a.TermTabOf(ds[0]); rt != uitest.EdTerms(r)[0] || !slices.ContainsFunc(a.AllDocs(), func(d *docs.Doc) bool { return d.Rel == "README.md" }) {
 		t.Fatal("重开后标签对不上编辑器区的终端，或别的标签丢了")
 	}
 	a.RequestFocus(app.FocusEditor)
-	p = ready(r.EdTerms[0])
+	p = ready(uitest.EdTerms(r)[0])
 	if text := p.Term.Text(); !strings.Contains(text, "上次的输出（") || !strings.Contains(text, "keep-9") {
 		t.Fatalf("重开后没喂回上次的输出：\n%s", text[max(0, len(text)-500):])
 	}

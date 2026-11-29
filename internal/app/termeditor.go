@@ -18,7 +18,7 @@ func (a *App) NewEditorTerminal(r *Repo) {
 	a.initTerms(r) // 号接着底栏的数
 	tab := a.newTermTab(r, "", "")
 	tab.InEditor = true
-	r.EdTerms = append(r.EdTerms, tab)
+	r.Term.Ed = append(r.Term.Ed, tab)
 	a.addDoc(docs.NewTerm(r.Root, tab.Num, r.TermLabel(tab)), true)
 	a.FocusTermTab(tab)
 	a.MarkDirty()
@@ -26,19 +26,19 @@ func (a *App) NewEditorTerminal(r *Repo) {
 
 // MoveTermToEditor 把底栏的终端标签挪到编辑器区（底栏标签的右键菜单）：shell 不重启，键盘给它。
 func (a *App) MoveTermToEditor(r *Repo, tab *TermTab) {
-	i := slices.Index(r.Terms, tab)
+	i := slices.Index(r.Term.Tabs, tab)
 	if i < 0 {
 		return
 	}
-	r.Terms = slices.Delete(r.Terms, i, i+1)
-	if r.TermSel > i || r.TermSel >= len(r.Terms) {
-		r.TermSel = max(r.TermSel-1, 0)
+	r.Term.Tabs = slices.Delete(r.Term.Tabs, i, i+1)
+	if r.Term.Sel > i || r.Term.Sel >= len(r.Term.Tabs) {
+		r.Term.Sel = max(r.Term.Sel-1, 0)
 	}
 	if a.TermRenaming(tab) != nil {
-		a.Ws.Rename = nil
+		a.Ws.Term.Rename = nil
 	}
 	tab.InEditor = true
-	r.EdTerms = append(r.EdTerms, tab)
+	r.Term.Ed = append(r.Term.Ed, tab)
 	a.addDoc(docs.NewTerm(r.Root, tab.Num, r.TermLabel(tab)), true)
 	a.FocusTermTab(tab)
 	a.MarkDirty()
@@ -50,14 +50,14 @@ func (a *App) MoveTermToBottom(d *docs.Doc) {
 	if tab == nil {
 		return
 	}
-	r.EdTerms = slices.DeleteFunc(r.EdTerms, func(t *TermTab) bool { return t == tab })
+	r.Term.Ed = slices.DeleteFunc(r.Term.Ed, func(t *TermTab) bool { return t == tab })
 	tab.InEditor = false
 	if a.TermRenaming(tab) != nil {
-		a.Ws.Rename = nil
+		a.Ws.Term.Rename = nil
 	}
 	a.RemoveDoc(d) // 已经不在 EdTerms 里了：只关标签
-	r.Terms = append(r.Terms, tab)
-	r.TermSel = len(r.Terms) - 1
+	r.Term.Tabs = append(r.Term.Tabs, tab)
+	r.Term.Sel = len(r.Term.Tabs) - 1
 	a.showTerm(r)
 	a.MarkDirty()
 }
@@ -68,13 +68,13 @@ func (a *App) TermTabOf(d *docs.Doc) (*Repo, *TermTab) {
 		return nil, nil
 	}
 	r := a.RepoFor(d.Root)
-	if r == nil && a.Ws.home != nil && a.Ws.home.Root == d.Root { // 空工作区时开的（家目录的终端不记进会话）
-		r = a.Ws.home
+	if r == nil && a.Ws.Term.home != nil && a.Ws.Term.home.Root == d.Root { // 空工作区时开的（家目录的终端不记进会话）
+		r = a.Ws.Term.home
 	}
 	if r == nil {
 		return nil, nil
 	}
-	for _, t := range r.EdTerms {
+	for _, t := range r.Term.Ed {
 		if t.Num == d.TermNum {
 			return r, t
 		}
@@ -113,19 +113,19 @@ func (a *App) closeEdTab(r *Repo, tab *TermTab) {
 
 // killEdTab 关掉编辑器区终端标签的 shell、从 EdTerms 拿掉（关它的标签时，RemoveDoc）。
 func (a *App) killEdTab(r *Repo, tab *TermTab) {
-	i := slices.Index(r.EdTerms, tab)
+	i := slices.Index(r.Term.Ed, tab)
 	if i < 0 {
 		return
 	}
-	r.EdTerms = slices.Delete(r.EdTerms, i, i+1)
+	r.Term.Ed = slices.Delete(r.Term.Ed, i, i+1)
 	for _, p := range tab.Panes() {
 		a.killPane(p)
 	}
 	if a.TermRenaming(tab) != nil {
-		a.Ws.Rename = nil
+		a.Ws.Term.Rename = nil
 	}
-	if a.Ws.edTab == tab {
-		a.Ws.edTab, a.Ws.edRepo = nil, nil
+	if a.Ws.Term.edTab == tab {
+		a.Ws.Term.edTab, a.Ws.Term.edRepo = nil, nil
 	}
 	if f := a.Focusing(); f.To == FocusTerminal && f.Term == tab {
 		a.DropFocus(FocusTerminal)
@@ -161,7 +161,7 @@ func (a *App) restoreTermDoc(t workspace.Tab) *docs.Doc {
 		return nil
 	}
 	a.initTerms(r)
-	for _, tab := range r.EdTerms {
+	for _, tab := range r.Term.Ed {
 		if tab.saved == t.TermNum {
 			tab.saved = 0
 			d := docs.NewTerm(r.Root, tab.Num, r.TermLabel(tab))
@@ -176,16 +176,16 @@ func (a *App) restoreTermDoc(t workspace.Tab) *docs.Doc {
 // 不然它的 shell 没地方画。
 func (a *App) settleEdTerms() {
 	for _, r := range a.Ws.Repos {
-		if s := r.savedTerms; s != nil && slices.ContainsFunc(s.Tabs, func(t workspace.TermTab) bool { return t.InEditor }) {
+		if s := r.Term.saved; s != nil && slices.ContainsFunc(s.Tabs, func(t workspace.TermTab) bool { return t.InEditor }) {
 			a.initTerms(r)
 		}
-		for _, tab := range slices.Clone(r.EdTerms) {
+		for _, tab := range slices.Clone(r.Term.Ed) {
 			if tab.saved == 0 {
 				continue
 			}
 			tab.saved, tab.InEditor = 0, false
-			r.EdTerms = slices.DeleteFunc(r.EdTerms, func(t *TermTab) bool { return t == tab })
-			r.Terms = append(r.Terms, tab)
+			r.Term.Ed = slices.DeleteFunc(r.Term.Ed, func(t *TermTab) bool { return t == tab })
+			r.Term.Tabs = append(r.Term.Tabs, tab)
 		}
 	}
 }

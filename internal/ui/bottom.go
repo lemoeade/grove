@@ -42,7 +42,7 @@ func bottomBar(a *app.App, c *wui.Context) {
 			if r != nil {
 				scrollStrip(c.Key("tabs"), &wsOf(a).repo(r).strip, false, func() {
 					for i, tt := range slices.Clone(a.TermTabs(r)) { // 拷贝：右键菜单、拖标签在这一圈里改顺序
-						termTab(a, c.Key(termTabKey{r.Root, tt.Num}), r, tt, onTerm && i == r.TermSel)
+						termTab(a, c.Key(termTabKey{r.Root, tt.Num}), r, tt, onTerm && i == r.Term.Sel)
 					}
 				})
 				newTermButton(a, c, r)
@@ -365,7 +365,7 @@ func termPane(a *app.App, c *wui.Context, r *app.Repo, tab *app.TermTab, p *app.
 			})
 		case p.Term != nil:
 			tv := terminal.View(c.Key(paneKey{p.ID, p.Gen()}), p.Term).Fill()
-			if tab.Active == p && !p.Find.Open && a.Ws.Rename == nil && a.TakeTermFocus(tab, tab.InEditor) {
+			if tab.Active == p && !p.Find.Open && a.Ws.Term.Rename == nil && a.TakeTermFocus(tab, tab.InEditor) {
 				tv.Focus()
 			}
 			if p.Exited {

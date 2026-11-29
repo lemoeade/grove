@@ -90,7 +90,7 @@ func TestScreenshotTasksProfiles(t *testing.T) {
 	a.OpenFile(r, "src/main.go", true)
 	wait("main.go 打开", func() bool { d := a.CurrentDoc(); return d != nil && d.Buf != nil })
 	a.Exec("term.newEditor")
-	tab := r.EdTerms[0]
+	tab := uitest.EdTerms(r)[0]
 	ready := func(p *app.TermPane) {
 		t.Helper()
 		tt.Frame()

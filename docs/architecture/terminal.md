@@ -65,7 +65,7 @@ resolved before comparing (`linkRepo`).
 #### Opening in the editor area
 
 Terminal tabs can also be opened in the editor area (`app/termeditor.go`, ⌃⇧⌘`; the bottom panel tab's context menu can move them
-there too): a `TermTab` is either in the bottom panel (`Repo.Terms`) or in the editor area (`Repo.EdTerms`, matching a `docs.Term`
+there too): a `TermTab` is either in the bottom panel (`Repo.Term.Tabs`) or in the editor area (`Repo.Term.Ed`, matching a `docs.Term`
 tab). Moving it doesn't restart the shell, only changes where it's shown; it's drawn the same way as in the bottom panel
 (`ui.termNode`).
 

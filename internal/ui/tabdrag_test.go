@@ -152,11 +152,11 @@ func TestTermTabDrag(t *testing.T) {
 
 	dragTo(t, tt, "三", "一", 0.3)
 	var got []string
-	for _, x := range r.Terms {
+	for _, x := range uitest.TermTabs(r) {
 		got = append(got, x.Name)
 	}
-	if !slices.Equal(got, []string{"三", "一", "二"}) || r.TermSel != 0 {
-		t.Fatalf("拖到最前面后：%q，当前第 %d 个", got, r.TermSel)
+	if !slices.Equal(got, []string{"三", "一", "二"}) || uitest.TermSel(r) != 0 {
+		t.Fatalf("拖到最前面后：%q，当前第 %d 个", got, uitest.TermSel(r))
 	}
 	st, err := uitest.LoadState(state)
 	if err != nil {

@@ -54,16 +54,16 @@ func TestEditorTabSwitch(t *testing.T) {
 	readyPane(t, a, tt)
 	tt.Key(wui.Ctrl|wui.Shift, wui.KeyBackquote) // 再开一个终端标签
 	tt.Frame()
-	if len(r.Terms) != 2 || r.TermSel != 1 {
-		t.Fatalf("⌃⇧` 之后 %d 个终端标签、当前第 %d 个", len(r.Terms), r.TermSel)
+	if len(uitest.TermTabs(r)) != 2 || uitest.TermSel(r) != 1 {
+		t.Fatalf("⌃⇧` 之后 %d 个终端标签、当前第 %d 个", len(uitest.TermTabs(r)), uitest.TermSel(r))
 	}
 	readyPane(t, a, tt)
 	before := a.Ws.DocSel
 	tt.Key(wui.Cmd|wui.Shift, wui.KeyBracketRight)
-	wait("⇧⌘] 切终端标签", func() bool { return r.TermSel == 0 })
+	wait("⇧⌘] 切终端标签", func() bool { return uitest.TermSel(r) == 0 })
 	readyPane(t, a, tt)
 	tt.Key(wui.Cmd|wui.Alt, wui.KeyRight)
-	wait("⌥⌘→ 切终端标签", func() bool { return r.TermSel == 1 })
+	wait("⌥⌘→ 切终端标签", func() bool { return uitest.TermSel(r) == 1 })
 	if a.Ws.DocSel != before {
 		t.Fatalf("键盘在终端里时编辑器标签从第 %d 个变成了第 %d 个", before, a.Ws.DocSel)
 	}

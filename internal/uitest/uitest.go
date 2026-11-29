@@ -259,3 +259,15 @@ func PreviewLocked(d *docs.Doc) bool { return d.Side.Locked }
 
 // SearchHits 是搜索编辑器 d 每一行指向的地方。
 func SearchHits(d *docs.Doc) []docs.SearchHit { return d.Search.Hits }
+
+// TermTabs 是仓库 r 底栏的终端标签；EdTerms 是开在编辑器区的；TermSel 是当前的那个（下标）。
+func TermTabs(r *app.Repo) []*app.TermTab { return r.Term.Tabs }
+
+// EdTerms 见 TermTabs。
+func EdTerms(r *app.Repo) []*app.TermTab { return r.Term.Ed }
+
+// TermSel 见 TermTabs。
+func TermSel(r *app.Repo) int { return r.Term.Sel }
+
+// TermRename 是正在改名的终端标签（nil 为没有）。
+func TermRename(a *app.App) *app.TermRename { return a.Ws.Term.Rename }

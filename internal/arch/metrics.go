@@ -53,6 +53,7 @@ var Metrics = []Metric{
 	{"ui/state-writes", "internal/ui 写 app 包里声明的字段（赋值、++/--、取地址；链上任一段都算；ARCH_DEBUG=1 列出）", uiStateWrites(appPath)},
 	{"ui/docs-writes", "internal/ui 写 docs 包里声明的字段（同上；Tab 的视图附件和 St 在 5b / 4 里搬走或删掉）", uiStateWrites(Module + "/internal/docs")},
 	{"docs/payload-files", "app / ui / docs 里碰几种标签各自内容（Doc 的 Replace、Search、Compare、Side、TermText、Rebase 字段或它们的类型）的文件数：只该是开它的模块和画它的界面", payloadFiles},
+	{"modules/cross-refs", "internal/app 里在模块外面碰模块状态字段（modules.go 的 AppModules）的次数：模块之间经过方法", crossRefs},
 	{"kind-files", "app / ui 里用到 docs.Kind（类型或常量）的文件数", kindFiles},
 	{"mygo-editor/buf-calls", "app / ui 里调 mygo editor.Buffer 方法的次数", bufCalls},
 	{"mygo-editor/uses", "app / ui 里引用 mygo ui/editor 包里任何东西的次数", mygoEditorUses},

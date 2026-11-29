@@ -167,7 +167,7 @@ func (a *App) gcTermHist() {
 					}
 				}
 			}
-			for _, h := range splitHists(r.savedTerms) {
+			for _, h := range splitHists(r.Term.saved) {
 				keep[d+"/"+h] = true
 			}
 		}

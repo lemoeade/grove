@@ -105,12 +105,7 @@ type Repo struct {
 	again    string                // 正在读的时候又要重读：读完以这个原因再读一遍
 	hints    fileHints             // 下一次重读时文件树要看的地方（增量刷新，treediff.go）
 
-	Terms      []*TermTab       // 底栏里这个仓库的终端标签（第一次要显示时才建，见 terminals.go）
-	EdTerms    []*TermTab       // 开在编辑器区的终端标签：各是一个 docs.Term 标签，底栏的标签条、TermSel 不算它们
-	TermSel    int              // 当前的终端标签
-	termNum    int              // 开过几个终端标签（默认名"终端 n"用）
-	termsInit  bool             // Terms 建过了
-	savedTerms *workspace.Terms // 会话里记着的终端标签，initTerms 用
+	Term RepoTerms // 终端模块的（terminals.go）
 
 	ctx  context.Context // 这个仓库所有 git 命令的 ctx：移除仓库、切工作区、关窗口时取消（close）
 	stop context.CancelFunc
@@ -328,14 +323,7 @@ type Workspace struct {
 	zenEsc time.Time // 禅模式里上一下没人接的 Esc
 
 	// 底栏的终端（terminals.go）
-	termFocused bool         // 这一帧键盘在终端里（底栏或编辑器区；View 的根上清，终端画出来时写）；终端的快捷键看它
-	agents      *agentPoller // 后台看终端前台的 agent（agents.go）
-	edTab       *TermTab     // 键盘最近在的编辑器区终端标签（edRepo 的）；在底栏的格里为 nil。TermFocused 时 ActivePane 是它
-	edRepo      *Repo
-	Rename      *TermRename // 正在改名的终端标签，nil 为没有
-	pidWait     []*TermPane // 启动了、还没认领到 shell 进程号的格，按启动先后
-	pidPolling  bool
-	home        *Repo // 没有仓库时（空工作区）终端所在的家目录，不在 Repos 里，见 TermRepo
+	Term Terminals // 终端模块的（terminals.go）
 
 	// 对话框和提示
 	Leave      *Leave // 退出或换工作区之前在问的（workspaces.go），nil 为没有
@@ -497,9 +485,7 @@ func (a *App) Close() {
 	for _, r := range a.Ws.Repos {
 		r.close()
 	}
-	if a.Ws.home != nil {
-		a.Ws.home.close()
-	}
+	a.Ws.Term.close()
 	for _, cl := range a.Ws.Clones {
 		cl.cancel()
 	}

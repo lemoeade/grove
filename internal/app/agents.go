@@ -78,7 +78,7 @@ func (a *App) isAgent(job string) bool { return matchAgent(a.agentNames(), job) 
 
 // paneLooked 是用户正看着这一格：键盘在它上面。
 func (a *App) paneLooked(p *TermPane) bool {
-	if !a.Ws.termFocused {
+	if !a.Ws.Term.focused {
 		return false
 	}
 	_, _, cur := a.ActivePane()
@@ -148,7 +148,7 @@ func (a *App) WtAgent(r *Repo, w Worktree) AgentState {
 		if k <= best.State {
 			return
 		}
-		dir := a.paneDir(p, false)
+		dir := p.workDir(false)
 		if dir == "" {
 			dir = pr.Root
 		}
@@ -196,11 +196,11 @@ func (a *App) GoToPane(r *Repo, tab *TermTab, p *TermPane) {
 				a.SelectIn(g, i)
 			}
 		}
-		a.Ws.edTab, a.Ws.edRepo = tab, r
+		a.Ws.Term.edTab, a.Ws.Term.edRepo = tab, r
 		a.FocusTermTab(tab)
 		return
 	}
-	if i := slices.Index(r.Terms, tab); i >= 0 {
+	if i := slices.Index(r.Term.Tabs, tab); i >= 0 {
 		a.UseRepo(r)
 		a.W.Lay.BottomBar = true
 		a.SelectTermTab(r, i)
@@ -239,13 +239,13 @@ func (a *App) syncAgents() {
 			jobs = append(jobs, j)
 		}
 	})
-	if a.Ws.agents == nil {
+	if a.Ws.Term.agents == nil {
 		if len(jobs) == 0 {
 			return
 		}
-		a.Ws.agents = &agentPoller{}
+		a.Ws.Term.agents = &agentPoller{}
 	}
-	ap := a.Ws.agents
+	ap := a.Ws.Term.agents
 	ap.mu.Lock()
 	defer ap.mu.Unlock()
 	ap.panes, ap.names = jobs, a.agentNames()
@@ -263,7 +263,7 @@ func (a *App) syncAgents() {
 
 // stopAgents 停掉后台轮询（窗口关了）。
 func (a *App) stopAgents() {
-	if ap := a.Ws.agents; ap != nil {
+	if ap := a.Ws.Term.agents; ap != nil {
 		ap.mu.Lock()
 		ap.quit = true
 		ap.mu.Unlock()

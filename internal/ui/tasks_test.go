@@ -46,8 +46,8 @@ func TestRunTask(t *testing.T) {
 	a.AcceptPalette(0)
 	tt.Frame()
 	_, tab, p := a.ActivePane()
-	if a.Ws.Palette.Open || tab.Name != "hello" || r.TermSel != 1 || len(a.TermTabs(r)) != 2 {
-		t.Fatalf("回车后：面板 %v，标签 %q，选中 %d", a.Ws.Palette.Open, labels(), r.TermSel)
+	if a.Ws.Palette.Open || tab.Name != "hello" || uitest.TermSel(r) != 1 || len(a.TermTabs(r)) != 2 {
+		t.Fatalf("回车后：面板 %v，标签 %q，选中 %d", a.Ws.Palette.Open, labels(), uitest.TermSel(r))
 	}
 	wait("任务跑了", ran(p, "\ntask-42", 1))
 	if len(a.W.Shared.TaskHistory) != 1 || a.W.Shared.TaskHistory[0].Cmd != "echo task-$((6*7))" {
@@ -60,7 +60,7 @@ func TestRunTask(t *testing.T) {
 	a.RunTask(r, r.Tasks[0])
 	tt.Frame()
 	if _, _, q := a.ActivePane(); q != p || len(a.TermTabs(r)) != 2 {
-		t.Fatalf("同一个任务应用回那个标签：%q，选中 %d", labels(), r.TermSel)
+		t.Fatalf("同一个任务应用回那个标签：%q，选中 %d", labels(), uitest.TermSel(r))
 	}
 	wait("又跑了一遍", ran(p, "\ntask-42", 2))
 

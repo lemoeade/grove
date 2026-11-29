@@ -128,8 +128,8 @@ func TestTermTabs(t *testing.T) {
 
 	tt.Key(wui.Ctrl|wui.Shift, wui.KeyBackquote)
 	tt.Frame()
-	if len(r.Terms) != 2 || r.TermSel != 1 {
-		t.Fatalf("⌃⇧` 之后 %d 个标签、当前第 %d 个", len(r.Terms), r.TermSel)
+	if len(uitest.TermTabs(r)) != 2 || uitest.TermSel(r) != 1 {
+		t.Fatalf("⌃⇧` 之后 %d 个标签、当前第 %d 个", len(uitest.TermTabs(r)), uitest.TermSel(r))
 	}
 	mustText(t, tt, "终端 2")
 	p2 := readyPane(t, a, tt)
@@ -142,15 +142,15 @@ func TestTermTabs(t *testing.T) {
 	}
 
 	mustClick(t, tt, "终端 · demo")
-	if r.TermSel != 0 {
-		t.Fatalf("点第一个标签后当前是第 %d 个", r.TermSel)
+	if uitest.TermSel(r) != 0 {
+		t.Fatalf("点第一个标签后当前是第 %d 个", uitest.TermSel(r))
 	}
 	readyPane(t, a, tt)
 	tt.Key(wui.Cmd|wui.Shift, wui.KeyBracketRight) // 终端视图的 OnKey 交给命令
-	wait("下一个终端标签", func() bool { return r.TermSel == 1 })
+	wait("下一个终端标签", func() bool { return uitest.TermSel(r) == 1 })
 	tt.Frame()
 	tt.Key(wui.Cmd|wui.Shift, wui.KeyBracketLeft)
-	wait("上一个终端标签", func() bool { return r.TermSel == 0 })
+	wait("上一个终端标签", func() bool { return uitest.TermSel(r) == 0 })
 
 	// 双击"终端 2"改名：Esc 不改
 	at, ok := tt.Find("终端 2")
@@ -160,14 +160,14 @@ func TestTermTabs(t *testing.T) {
 	tt.ClickAt(at.X+at.W/2, at.Y+at.H/2)
 	tt.ClickAt(at.X+at.W/2, at.Y+at.H/2)
 	tt.Frame()
-	if a.TermRenaming(r.Terms[1]) == nil || !tt.Focused("终端标签的名字") {
-		t.Fatalf("双击没进改名：rename=%+v", a.Ws.Rename)
+	if a.TermRenaming(uitest.TermTabs(r)[1]) == nil || !tt.Focused("终端标签的名字") {
+		t.Fatalf("双击没进改名：rename=%+v", uitest.TermRename(a))
 	}
 	tt.Type("不要")
 	tt.Key(0, wui.KeyEscape)
 	tt.Frame()
-	if a.Ws.Rename != nil || r.Terms[1].Name != "" {
-		t.Fatalf("Esc 之后名字是 %q", r.Terms[1].Name)
+	if uitest.TermRename(a) != nil || uitest.TermTabs(r)[1].Name != "" {
+		t.Fatalf("Esc 之后名字是 %q", uitest.TermTabs(r)[1].Name)
 	}
 	// 右键 → 重命名…，回车改
 	if err := tt.RightClick("终端 2"); err != nil {
@@ -181,13 +181,13 @@ func TestTermTabs(t *testing.T) {
 	tt.Type("构建")
 	tt.Key(0, wui.KeyEnter)
 	tt.Frame()
-	if r.Terms[1].Name != "构建" || !tt.HasText("构建") {
-		t.Fatalf("改名后是 %q", r.Terms[1].Name)
+	if uitest.TermTabs(r)[1].Name != "构建" || !tt.HasText("构建") {
+		t.Fatalf("改名后是 %q", uitest.TermTabs(r)[1].Name)
 	}
 	// 右键 → 向左移：顺序换了，当前跟着走
 	mustRightClick(t, tt, "构建", "向左移")
-	if r.TermLabel(r.Terms[0]) != "构建" || r.TermSel != 0 {
-		t.Fatalf("左移后顺序：%q %q，当前 %d", r.TermLabel(r.Terms[0]), r.TermLabel(r.Terms[1]), r.TermSel)
+	if r.TermLabel(uitest.TermTabs(r)[0]) != "构建" || uitest.TermSel(r) != 0 {
+		t.Fatalf("左移后顺序：%q %q，当前 %d", r.TermLabel(uitest.TermTabs(r)[0]), r.TermLabel(uitest.TermTabs(r)[1]), uitest.TermSel(r))
 	}
 
 	// 关窗口：会话里记名字、顺序和 shell 现在的目录（lsof 读的），不记内容
@@ -245,8 +245,8 @@ func TestTermCloseConfirm(t *testing.T) {
 	wait("认领到 shell 的进程号", func() bool { return p.Job() == "" })
 	tt.Key(wui.Cmd, wui.KeyW)
 	tt.Frame()
-	if a.Confirming() != nil || len(r.Terms) != 1 {
-		t.Fatalf("没命令在跑也问了，或没关：confirm=%v tabs=%d", a.Confirming(), len(r.Terms))
+	if a.Confirming() != nil || len(uitest.TermTabs(r)) != 1 {
+		t.Fatalf("没命令在跑也问了，或没关：confirm=%v tabs=%d", a.Confirming(), len(uitest.TermTabs(r)))
 	}
 	if len(a.Ws.Docs) != docs {
 		t.Fatal("键盘在终端里，⌘W 关了编辑器的标签")
@@ -262,7 +262,7 @@ func TestTermCloseConfirm(t *testing.T) {
 		t.Fatalf("没问：confirm=%+v texts=%q", a.Confirming(), tt.Texts())
 	}
 	mustClick(t, tt, "取消")
-	if len(r.Terms) != 1 || p.Term == nil {
+	if len(uitest.TermTabs(r)) != 1 || p.Term == nil {
 		t.Fatal("取消了还是关了")
 	}
 	// 标签上的 × 也问
@@ -272,12 +272,12 @@ func TestTermCloseConfirm(t *testing.T) {
 	}
 	mustClick(t, tt, "关闭")
 	tt.Frame()
-	if len(r.Terms) != 0 || p.Term != nil {
-		t.Fatalf("确认后没关：tabs=%d", len(r.Terms))
+	if len(uitest.TermTabs(r)) != 0 || p.Term != nil {
+		t.Fatalf("确认后没关：tabs=%d", len(uitest.TermTabs(r)))
 	}
 	mustText(t, tt, "demo 没有打开的终端")
 	mustClick(t, tt, "新建终端")
-	if len(r.Terms) != 1 {
+	if len(uitest.TermTabs(r)) != 1 {
 		t.Fatal("空的底栏里点新建终端没开")
 	}
 	readyPane(t, a, tt)
@@ -363,7 +363,7 @@ func TestTermSplit(t *testing.T) {
 	wait("认领到 shell 的进程号", func() bool { return p2.Job() == "" })
 	tt.Key(wui.Cmd, wui.KeyW)
 	tt.Frame()
-	if tab.Root.Pane != p1 || len(r.Terms) != 1 {
+	if tab.Root.Pane != p1 || len(uitest.TermTabs(r)) != 1 {
 		t.Fatalf("没回到单格：%+v", tab.Root)
 	}
 	if tt.HasText("拖动调整分屏大小") || tt.HasText(closeActive) || tt.HasText("关闭这一格分屏") || a.CanRun(app.Find("term.closeSplit")) {
@@ -389,8 +389,8 @@ func TestTermOpenHere(t *testing.T) {
 		t.Fatalf("底栏关着起了 %d 个 shell", n)
 	}
 	mustRightClickRow(t, tt, "notes", "在此打开终端")
-	if !uitest.BottomBar(a) || len(r.Terms) != 2 || r.TermSel != 1 {
-		t.Fatalf("没开新终端：bar=%v tabs=%d sel=%d", uitest.BottomBar(a), len(r.Terms), r.TermSel)
+	if !uitest.BottomBar(a) || len(uitest.TermTabs(r)) != 2 || uitest.TermSel(r) != 1 {
+		t.Fatalf("没开新终端：bar=%v tabs=%d sel=%d", uitest.BottomBar(a), len(uitest.TermTabs(r)), uitest.TermSel(r))
 	}
 	p := readyPane(t, a, tt)
 	typeLine(t, tt, p, "pwd -P", "\n"+realPath(t, filepath.Join(root, "notes")))
@@ -407,8 +407,8 @@ func TestTermOpenHere(t *testing.T) {
 		t.Fatalf("%v；菜单 %q", err, tt.Menu())
 	}
 	tt.Frame()
-	if len(r.Terms) != 3 || r.TermSel != 2 {
-		t.Fatalf("面包屑没开新终端：tabs=%d sel=%d", len(r.Terms), r.TermSel)
+	if len(uitest.TermTabs(r)) != 3 || uitest.TermSel(r) != 2 {
+		t.Fatalf("面包屑没开新终端：tabs=%d sel=%d", len(uitest.TermTabs(r)), uitest.TermSel(r))
 	}
 	p = readyPane(t, a, tt)
 	typeLine(t, tt, p, "pwd -P", "\n"+realPath(t, filepath.Join(root, "notes")))

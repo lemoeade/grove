@@ -41,7 +41,7 @@ func (a *App) BeginFrame() {
 	a.SyncMenu()
 	a.AutoSaveTick()
 	a.Ws.treeFocused = false // 文件树画出来时再写
-	a.Ws.termFocused = false // 终端那一格画出来时再写（底栏和编辑器区的）
+	a.Ws.Term.beginFrame()
 	if !a.W.Lay.BottomBar {
 		a.Ws.BottomMax = false // 底栏不管怎么关的（换工作区之类），下次打开都是普通高度
 	}
@@ -140,9 +140,6 @@ func (a *App) NoteTreeDrag(on bool) { a.Ws.treeDragging = on }
 
 // TreeDragged 是文件树里有行在拖（这一帧到目前为止、或上一帧报的）。
 func (a *App) TreeDragged() bool { return a.Ws.treeDragging }
-
-// TermHasFocus 是这一帧键盘在终端里（底栏或编辑器区）。
-func (a *App) TermHasFocus() bool { return a.Ws.termFocused }
 
 // ShowToast 在下一帧显示一句 toast（复制了、跳不到…）；后说的盖掉先说的。
 func (a *App) ShowToast(msg string) { a.Ws.Toast = msg }

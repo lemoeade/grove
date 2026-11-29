@@ -84,22 +84,7 @@ func (a *App) RunTask(r *Repo, t tasks.Task) {
 	if t.Cmd == "" {
 		return
 	}
-	a.initTerms(r)
-	at := -1
-	for i, tab := range r.Terms {
-		if tab.Name != t.Name {
-			continue
-		}
-		if job := tab.Current().Job(); job == "" || job == "?" {
-			at = i
-			break
-		}
-	}
-	if at < 0 {
-		at = len(r.Terms)
-		a.addTermTab(r, at, t.Name, "")
-	}
-	r.TermSel = at
+	a.selectIdleTerm(r, t.Name)
 	a.noteTask(r, t)
 	a.termInput(r, t.Cmd, true, false)
 	a.MarkDirty()

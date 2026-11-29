@@ -59,7 +59,7 @@ func TestTermProfileUI(t *testing.T) {
 		for _, tb := range a.TermTabs(r) {
 			labels = append(labels, r.TermLabel(tb))
 		}
-		t.Fatalf("右键菜单开的格配置 %q；标签 %q，选中 %d", p.Profile, labels, r.TermSel)
+		t.Fatalf("右键菜单开的格配置 %q；标签 %q，选中 %d", p.Profile, labels, uitest.TermSel(r))
 	}
 	mustText(t, tt, "sh-i 2")
 	typeLine(t, tt, p, "echo $PROF_X-$((1+1))", "hi-2")
