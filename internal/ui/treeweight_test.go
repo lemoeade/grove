@@ -53,8 +53,8 @@ func TestTreeCurrentNotBold(t *testing.T) {
 	_, _, _, ws := testutil.ThreeRepos(t)
 	a, tt, wait := newUI(t, ws, "")
 	a.Ed().ShowSidebar(workspace.ModeFiles)
-	for _, r := range a.Ws.Repos {
-		if !r.Expanded {
+	for _, r := range uitest.Repos(a) {
+		if !uitest.RepoExpanded(r) {
 			a.Tree().ToggleRepo(r)
 		}
 		a.Repos().RefreshRepo(r, app.WhyManual)
@@ -63,13 +63,13 @@ func TestTreeCurrentNotBold(t *testing.T) {
 	wait("三个仓库的文件", func() bool {
 		return uitest.AllLoaded(a)() && tt.HasText("notes.md") && tt.HasText("beta.go") && tt.HasText("gamma.md")
 	})
-	gamma := a.Ws.Repos[2]
+	gamma := uitest.Repos(a)[2]
 	if d := a.Ed().OpenFile(gamma, "gamma.md", true); d == nil {
 		t.Fatal("打不开 gamma.md")
 	}
 	wait("gamma.md 是当前文件", func() bool {
 		d := a.Ed().CurrentDoc()
-		return d != nil && d.Root == gamma.Root && d.Rel == "gamma.md"
+		return d != nil && uitest.DocRoot(d) == uitest.RepoRoot(gamma) && uitest.Rel(d) == "gamma.md"
 	})
 	tt.Frame()
 

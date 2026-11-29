@@ -73,7 +73,7 @@ func TestFileGlyph(t *testing.T) {
 	a.Ed().ShowSidebar(workspace.ModeFiles)
 	r := a.Current()
 	a.Tree().EnsureFiles(r)
-	wait("文件树", func() bool { return r.Files.Loaded && tt.HasText("a.xyz") })
+	wait("文件树", func() bool { return uitest.Files(r).Loaded && tt.HasText("a.xyz") })
 	tt.Move(700, 400)
 	const scale = 2
 	tt.SetScale(scale)
@@ -168,7 +168,7 @@ func TestFolderTint(t *testing.T) {
 	a.Ed().ShowSidebar(workspace.ModeFiles)
 	r := a.Current()
 	a.Tree().EnsureFiles(r)
-	wait("文件树", func() bool { return r.Files.Loaded && tt.HasText("node_modules") })
+	wait("文件树", func() bool { return uitest.Files(r).Loaded && tt.HasText("node_modules") })
 	tt.Move(700, 400)
 	const scale = 2
 	tt.SetScale(scale)

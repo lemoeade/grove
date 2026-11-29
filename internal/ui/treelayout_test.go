@@ -129,8 +129,8 @@ func TestTreeSizes(t *testing.T) {
 	a.Ed().ShowSidebar(workspace.ModeFiles)
 	r := a.Current()
 	a.Tree().EnsureFiles(r)
-	wait("文件树", func() bool { return r.Files.Loaded })
-	r.Files.Reveal("a/b/c/n3.cs")
+	wait("文件树", func() bool { return uitest.Files(r).Loaded })
+	uitest.Files(r).Reveal("a/b/c/n3.cs")
 	tt.Move(700, 400)
 	wait("深的文件", func() bool { return tt.HasText("n3.cs") })
 	const scale = 2
@@ -202,7 +202,7 @@ func TestTreeHeaderHover(t *testing.T) {
 	a.Ed().ShowSidebar(workspace.ModeFiles)
 	r := a.Current()
 	a.Tree().EnsureFiles(r)
-	wait("文件树", func() bool { return r.Files.Loaded && tt.HasText("a.txt") })
+	wait("文件树", func() bool { return uitest.Files(r).Loaded && tt.HasText("a.txt") })
 	newFile := app.Tip(i18n.T("新建文件…"), "file.new")
 	at := func(x, y float32) (head, row wui.Rect, shown bool) {
 		t.Helper()
@@ -257,7 +257,7 @@ func TestTreeHoverBg(t *testing.T) {
 	a.Ed().ShowSidebar(workspace.ModeFiles)
 	r := a.Current()
 	a.Tree().EnsureFiles(r)
-	wait("文件树", func() bool { return r.Files.Loaded && tt.HasText("a.txt") && tt.HasText("u.txt") })
+	wait("文件树", func() bool { return uitest.Files(r).Loaded && tt.HasText("a.txt") && tt.HasText("u.txt") })
 	for _, solid := range []bool{false, true} {
 		uitest.Settings(a).SolidSelection = solid
 		a.Prefs().SettingsChanged()
