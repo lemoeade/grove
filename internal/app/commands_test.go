@@ -270,10 +270,10 @@ func TestEditorCommands(t *testing.T) {
 	if len(p.Items) == 0 || p.Items[0].cmd != Find("editor.foldAll") || p.Items[0].Hits != nil || p.Items[0].Detail != "编辑器 · 折叠" {
 		t.Fatalf(">foldAll：%+v", p.Items)
 	}
-	a.Ws.FocusDoc = false
+	a.DropFocus(FocusEditor)
 	a.AcceptPalette(0)
-	if p.Open || !a.Ws.FocusDoc || len(d.St.Folded()) < 2 {
-		t.Fatalf("全部折叠：open=%v focus=%v folded=%v", p.Open, a.Ws.FocusDoc, d.St.Folded())
+	if p.Open || !a.WantsFocus(FocusEditor) || len(d.St.Folded()) < 2 {
+		t.Fatalf("全部折叠：open=%v focus=%v folded=%v", p.Open, a.WantsFocus(FocusEditor), d.St.Folded())
 	}
 	a.Exec("editor.unfoldAll")
 	if len(d.St.Folded()) != 0 {

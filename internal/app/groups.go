@@ -209,7 +209,7 @@ func (a *App) FocusGroup(g *Group) {
 func (a *App) toGroup(g *Group) {
 	if g != a.Ws.Grp {
 		a.swapTo(g)
-		a.Ws.FocusDoc = true
+		a.RequestFocus(FocusEditor)
 	}
 }
 
@@ -217,7 +217,7 @@ func (a *App) toGroup(g *Group) {
 func (a *App) SelectIn(g *Group, i int) {
 	if g != a.Ws.Grp {
 		a.FocusGroup(g)
-		a.Ws.FocusDoc = true
+		a.RequestFocus(FocusEditor)
 	}
 	a.SelectDoc(i)
 }
@@ -244,7 +244,7 @@ func (a *App) collapse(g *Group) {
 	}
 	if g == a.Ws.Grp {
 		a.swapTo(s.first())
-		a.Ws.FocusDoc = true
+		a.RequestFocus(FocusEditor)
 	}
 	a.MarkDirty()
 }
@@ -271,7 +271,7 @@ func (a *App) MoveDocTo(d *docs.Doc, g *Group, at int) {
 			a.collapse(from)
 		}
 	}
-	a.Ws.FocusDoc = true
+	a.RequestFocus(FocusEditor)
 	a.visit(d.Key())
 	a.syncChangeSel()
 	a.MarkDirty()
@@ -424,7 +424,7 @@ func (a *App) openSide(r *Repo, rel string, from, side *Group) (*docs.Doc, *Grou
 	if a.GroupOf(d) != side {
 		a.MoveDocTo(d, side, -1)
 	}
-	a.Ws.FocusDoc = true
+	a.RequestFocus(FocusEditor)
 	return d, side
 }
 

@@ -92,7 +92,7 @@ pencil toggle on its tab bar (command `diff.editInPlace`, `ToggleDiffEdit`).
 
 - Turning it on opens a tab for that file behind it (pinned) and pins the Diff tab too, with focus staying on the Diff;
   `Doc.EditDoc` points at that file tab.
-- `BindDiffEdit` connects `DiffState.New` to the file tab's buffer every frame and sets `Editable` to true (while the
+- `BindDiffEdit` connects `DiffState.New` to the file tab's buffer every frame (in `BeginFrame`) and sets `Editable` to true (while the
   file hasn't finished loading or can't be edited, it is view-only for now). Typing, undo and save all belong to the file
   tab: `Save` on the Diff saves that tab (⌘S works as usual, `app/tabs.go`), and the dot on the tab, the save button on the
   tab bar and the status bar's "Editing in place · unsaved" follow `DiffDirty`.

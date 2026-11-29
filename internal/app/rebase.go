@@ -85,7 +85,7 @@ func (a *App) OpenRebase(r *Repo, cm git.Commit) {
 	if old := a.reuse(d.Key(), true); old != nil {
 		if p := old.Rebase; p.Running || p.Stopped && !p.Ended {
 			a.Ws.Toast = i18n.T("这个仓库的变基还没结束")
-			a.Ws.FocusDoc = true
+			a.RequestFocus(FocusEditor)
 			return
 		}
 		a.dropRebaseFiles(old.Rebase)
@@ -95,7 +95,7 @@ func (a *App) OpenRebase(r *Repo, cm git.Commit) {
 		a.addDoc(d, true)
 	}
 	plan.Defaults()
-	a.Ws.FocusDoc = true
+	a.RequestFocus(FocusEditor)
 }
 
 // RebaseCommit 是命令"交互式变基…"用的提交：当前仓库右栏历史里选中的那条。

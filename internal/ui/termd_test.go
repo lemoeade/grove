@@ -95,7 +95,7 @@ func setDaemon(t *testing.T, dir string, on bool) {
 // startedPane 画一帧（有键盘的那一格在这时才启动）、把键盘给它，等它建好终端（后台模式要先连上 termd）、出提示符。
 func startedPane(t *testing.T, a *app.App, tt *wui.Tester, wait func(string, func() bool)) *app.TermPane {
 	t.Helper()
-	a.Ws.FocusTerm = true
+	a.RequestTermFocus(nil)
 	tt.Frame()
 	_, _, p := a.ActivePane()
 	if p == nil {
@@ -369,7 +369,7 @@ func TestTermTextTab(t *testing.T) {
 
 	// 再按一次是同一个标签
 	n := len(a.Ws.Docs)
-	a.Ws.FocusTerm = true
+	a.RequestTermFocus(nil)
 	tt.Frame()
 	typeLine(t, tt, p, "echo 又一行", "\n又一行")
 	tt.Key(wui.Cmd|wui.Shift, wui.KeyC)
@@ -377,7 +377,7 @@ func TestTermTextTab(t *testing.T) {
 	if len(a.Ws.Docs) != n || a.CurrentDoc() != d || !strings.Contains(uitest.Text(d), "\n又一行") {
 		t.Fatalf("同一格再按 ⇧⌘C 应刷新原来的标签：%d 个标签", len(a.Ws.Docs))
 	}
-	a.Ws.FocusTerm = true // ⇧⌘C 把键盘给了标签
+	a.RequestTermFocus(nil) // ⇧⌘C 把键盘给了标签
 	tt.Frame()
 	typeLine(t, tt, p, "echo 第三次", "\n第三次")
 	mustClick(t, tt, "刷新")
@@ -386,7 +386,7 @@ func TestTermTextTab(t *testing.T) {
 	}
 
 	// "终端"菜单里的复制全部输出：有键盘的那一格
-	a.Ws.FocusTerm = true
+	a.RequestTermFocus(nil)
 	tt.Frame()
 	a.Exec("term.copyAll")
 	if len(copied) != 2 || !strings.Contains(copied[1], "第三次") {

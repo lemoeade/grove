@@ -5,7 +5,6 @@ import (
 	"encoding/hex"
 	"log"
 	"os"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -111,8 +110,8 @@ func (a *App) askDone(o *askOwner) {
 	asks.mu.Lock()
 	delete(asks.owners, o.id)
 	asks.mu.Unlock()
-	a.Ws.Cred = slices.DeleteFunc(a.Ws.Cred, func(q *CredReq) bool {
-		if q.owner == o {
+	a.dismissIf(func(d Dialog) bool {
+		if q, ok := d.(*CredReq); ok && q.owner == o {
 			q.reply(askpass.Reply{})
 			return true
 		}
@@ -182,16 +181,24 @@ func (a *App) credAsk(o *askOwner, text string, reply func(askpass.Reply)) {
 			}
 		}
 	}
-	a.Ws.Cred = append(a.Ws.Cred, &CredReq{Prompt: p, Repo: o.name, User: p.User, owner: o, reply: reply})
+	a.ShowDialog(&CredReq{Prompt: p, Repo: o.name, User: p.User, owner: o, reply: reply})
+}
+
+// Cred 是最前面（最早来的）那个凭据框，没有为 nil；排在它后面的等它答完（Dialogs 只露它）。
+func (a *App) Cred() *CredReq {
+	if qs := All[*CredReq](a); len(qs) > 0 {
+		return qs[0]
+	}
+	return nil
 }
 
 // AnswerCred 回答最前面的凭据框：ok 为 false 是取消（这条命令失败，只 toast"已取消"）。
 func (a *App) AnswerCred(ok bool) {
-	if len(a.Ws.Cred) == 0 {
+	q := a.Cred()
+	if q == nil {
 		return
 	}
-	q := a.Ws.Cred[0]
-	a.Ws.Cred = slices.Delete(a.Ws.Cred, 0, 1)
+	a.Dismiss(q)
 	if !ok {
 		q.owner.canceled = true
 		q.reply(askpass.Reply{})

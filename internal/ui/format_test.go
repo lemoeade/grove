@@ -6,6 +6,7 @@ import (
 
 	wui "github.com/egoist/mygo/ui"
 
+	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/testutil"
 	"github.com/lemoeade/grove/internal/uitest"
@@ -46,7 +47,7 @@ func TestFormatUI(t *testing.T) {
 		t.Fatal("移除 Kotlin 没拿掉")
 	}
 
-	a.Ws.FocusDoc = true
+	a.RequestFocus(app.FocusEditor)
 	tt.Frame()
 	tt.Frame()
 	if !d.EditorFocused() {

@@ -40,7 +40,6 @@ type Clone struct {
 
 // CloneDialog 是"克隆仓库"对话框（a.CloneDlg）。
 type CloneDialog struct {
-	Open      bool
 	URL       string
 	Parent    string
 	Name      string
@@ -116,13 +115,16 @@ func CloneProgress(s string) (text string, pct int, ok bool) {
 
 // OpenClone 打开克隆对话框：剪贴板里像 git 地址就预填，放到上次克隆的目录，没有就第一个仓库的父目录、再没有就家目录。
 func (a *App) OpenClone() {
-	d := CloneDialog{Open: true, Parent: tildePath(a.cloneParent())}
+	d := &CloneDialog{Parent: tildePath(a.cloneParent())}
 	if s := strings.TrimSpace(a.W.Proc.ReadClipboard()); LooksGitURL(s) {
 		d.URL, d.Prefilled = s, true
 	}
 	d.Sync()
-	a.Ws.CloneDlg = d
+	a.ShowDialog(d)
 }
+
+// CloneDlg 是开着的克隆对话框，没开为 nil。
+func (a *App) CloneDlg() *CloneDialog { return Top[*CloneDialog](a) }
 
 func (a *App) cloneParent() string {
 	if p := a.W.Shared.CloneDir; p != "" && isDir(p) {
@@ -140,7 +142,11 @@ func (a *App) cloneParent() string {
 // ChooseCloneParent 弹系统的选目录对话框选"放到"（对话框里的"选择…"）；对话框会阻塞，所以在 goroutine 里开。
 func (a *App) ChooseCloneParent() {
 	win, open := a.W.Win, a.W.OpenDialog
-	def := typedPath(strings.TrimSpace(a.Ws.CloneDlg.Parent))
+	d := a.CloneDlg()
+	if d == nil {
+		return
+	}
+	def := typedPath(strings.TrimSpace(d.Parent))
 	core.Go(wsScope(a), func(context.Context) ([]string, error) {
 		return open(mygo.OpenDialogOptions{
 			Parent:      win,
@@ -154,8 +160,8 @@ func (a *App) ChooseCloneParent() {
 		if err != nil || len(paths) == 0 {
 			return
 		}
-		if a.Ws.CloneDlg.Open {
-			a.Ws.CloneDlg.Parent = tildePath(paths[0])
+		if a.Shown(d) {
+			d.Parent = tildePath(paths[0])
 		}
 	})
 }
@@ -198,7 +204,10 @@ func (d *CloneDialog) Command() string {
 
 // CloneErrs 是对话框里的红字：父目录不在、目录名不合法 / 已经有了而且不空 / 正在往那里克隆。空的不算错（按钮灰着就行）。
 func (a *App) CloneErrs() (parentErr, nameErr string) {
-	d := &a.Ws.CloneDlg
+	d := a.CloneDlg()
+	if d == nil {
+		return
+	}
 	parent, name := typedPath(strings.TrimSpace(d.Parent)), strings.TrimSpace(d.Name)
 	if parent != "" && !isDir(parent) {
 		parentErr = i18n.T("没有这个目录")
@@ -218,7 +227,10 @@ func (a *App) CloneErrs() (parentErr, nameErr string) {
 
 // CloneReady 是能不能点"克隆"。
 func (a *App) CloneReady() bool {
-	d := &a.Ws.CloneDlg
+	d := a.CloneDlg()
+	if d == nil {
+		return false
+	}
 	p, n := a.CloneErrs()
 	return strings.TrimSpace(d.URL) != "" && d.Dest() != "" && p == "" && n == ""
 }
@@ -228,8 +240,8 @@ func (a *App) StartClone() {
 	if !a.CloneReady() {
 		return
 	}
-	d := a.Ws.CloneDlg
-	a.Ws.CloneDlg = CloneDialog{}
+	d := a.CloneDlg()
+	a.Dismiss(d)
 	cl := &Clone{URL: strings.TrimSpace(d.URL), Parent: typedPath(strings.TrimSpace(d.Parent)), Name: strings.TrimSpace(d.Name),
 		Dest: d.Dest(), Sub: d.Sub, Text: i18n.T("连接中…"), Pct: -1}
 	_, err := os.Stat(cl.Dest)

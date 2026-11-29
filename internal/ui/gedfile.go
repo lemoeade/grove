@@ -223,7 +223,6 @@ func gedFile(a *app.App, c *wui.Context, d *docs.Doc, keys func(wui.InputEvent) 
 		d.EdOut = false
 		edHover(a, d, d.Buf.Offset(text.Pos{Line: line, Col: off}))
 	}
-	a.SyncPeek(d)
 	s.Changes = edChanges(d)
 	if len(s.Changes) > 0 {
 		s.GutterClick = func(line int) bool { return a.TogglePeek(d, line) }

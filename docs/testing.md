@@ -180,7 +180,7 @@ clipboard, so the system clipboard is never touched. A test that checks what was
   `WORKBENCH_TERMD_HELPER=1` and the `termd` argument), and shuts it down at the end.
 - UI tests replace `app.System.TermdStart` with an in-process `Server`, and the `termDaemon` setting is written into
   state.json before `newUI`. `termKey` goes through `a.W.Update`, so after typing, use `wait(...)` until the queue has
-  been processed; to type into the terminal again after ⇧⌘C, first do `a.FocusTerm = true; tt.Frame()`.
+  been processed; to type into the terminal again after ⇧⌘C, first do `a.RequestTermFocus(nil); tt.Frame()`.
 - **Smoke test** (real app and termd): use a separate `WORKBENCH_STATE` / `WORKBENCH_LOGS` so the instance has its own
   termd.
   1. Launch the first time with `WORKBENCH_TERM_CMD='echo MARK-$$'`, wait for the prompt, then end the app with TERM;

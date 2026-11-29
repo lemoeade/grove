@@ -697,7 +697,7 @@ func inEditorChecked(en func(a *App) bool, fn func(d *docs.Doc)) func(a *App) {
 			return
 		}
 		fn(a.CurrentDoc())
-		a.Ws.FocusDoc = true
+		a.RequestFocus(FocusEditor)
 	}
 }
 

@@ -195,7 +195,7 @@ func (a *App) resolveDefinition(d *docs.Doc, word, qual string, off int) {
 			return
 		}
 		a.OpenAt(s.r, s.rel, docs.Jump{Line: s.line}, true)
-		a.Ws.FocusDoc = true
+		a.RequestFocus(FocusEditor)
 		return
 	}
 	a.OpenPalette("#" + word)

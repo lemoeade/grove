@@ -25,7 +25,7 @@ func TestFindReplaceGoToLine(t *testing.T) {
 	a.OpenFile(r, "a.txt", true)
 	wait("a.txt", func() bool { d := a.CurrentDoc(); return d != nil && d.Buf != nil })
 	d := a.CurrentDoc()
-	a.Ws.FocusDoc = true
+	a.RequestFocus(app.FocusEditor)
 	tt.Frame()
 	tt.Frame()
 	if !d.EditorFocused() {
@@ -86,7 +86,7 @@ func TestFindReplaceGoToLine(t *testing.T) {
 
 	// ⌃G：跳到行
 	d.St.GoTo(text.Pos{})
-	a.Ws.FocusDoc = true
+	a.RequestFocus(app.FocusEditor)
 	tt.Frame()
 	tt.Key(wui.Ctrl, wui.KeyG)
 	tt.Frame()

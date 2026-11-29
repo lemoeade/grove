@@ -82,7 +82,7 @@ func (a *App) OpenSettingsDoc() {
 	} else {
 		a.addDoc(docs.NewSettingsDoc(text), true)
 	}
-	a.Ws.FocusDoc = true
+	a.RequestFocus(FocusEditor)
 }
 
 // RegenSettingsDoc 是设置文档上面那条的“恢复成现在的设置”：内容换回现在的设置。改了没保存的先问（换了不能撤销）。

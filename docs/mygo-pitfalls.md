@@ -142,7 +142,7 @@ Add new problems to the matching section. If a similar entry already exists, upd
   `Key` / `Label` with the row count from the start of the build, and if `Rows` has shrunk it crashes out of range. The search results' "Replace This Match" / "Dismiss" are handed to `do` and run after `sideList` returns; `Key` / `Label` also bounds-check the index.
   Actions that don't change rows, like opening a tab or copying, don't need to wait.
 - Don't modify the repository list while building a list or menu. Menu builders and `Drop` both run while the frame is being built; moving or removing a repository then makes the list keep building with the old row count (duplicate Keys crash).
-  Record them as `a.MoveReq` / `a.RemoveReq`, and `pending()` in `ui/view.go` performs them after the frame is drawn. `TreeRows()` rebuilds in place: in a row callback, don't `tree.ver++` and then keep using the rows you're holding.
+  Queue them with `a.AfterFrame(func(){ … })`; `a.EndFrame()` (called by `ui.root` after the tree is built) runs them after the frame is drawn. `TreeRows()` rebuilds in place: in a row callback, don't `tree.ver++` and then keep using the rows you're holding.
 - Two identical `c.Key`s under the same parent panic (in the Tester too). When an item may be drawn once in each of several loops (settings search results listed by page), wrap each page in
   `wui.Column(c.Key(p))` and use `c.Key(i)` inside. Every table drawn by index follows this.
 - Elements without a key are identified by their order within the parent. When a sibling drawn only on hover (the Git sidebar section header's "Stage All") is inserted before a button, moving the pointer over it changes the following button's identity,
@@ -289,7 +289,7 @@ Add new problems to the matching section. If a similar entry already exists, upd
 - The `editor.State` under ged's file editor has no view: `Selections` / `GoTo` / `Select` / `Insert` / `Run` still work (they touch only the buffer, and undo is the buffer's too),
   but layout-based values like `ScrollY` / `LineTop` / `VisibleLines` are meaningless, and `Run(Copy / Cut / Paste)` can't reach the window's clipboard (go through `a.W.Proc.CopyText` / `ReadClipboard`).
   To know which lines are visible or to scroll, use `Doc.VisibleLines` / `ScrollTo` (`docs/edit.go`) rather than asking St; before adding new code that touches St's view, check `Doc.UsingEd`.
-- When testing ged's file editor the keyboard doesn't land on the editor by itself: after `OpenFile` set `a.FocusDoc = true` and wait for `d.Ed.Focused()` before typing (`openGedFile`).
+- When testing ged's file editor the keyboard doesn't land on the editor by itself: after `OpenFile` call `a.RequestFocus(app.FocusEditor)` and wait for `d.Ed.Focused()` before typing (`openGedFile`).
 
 ## Terminal and termd
 
@@ -337,10 +337,10 @@ Add new problems to the matching section. If a similar entry already exists, upd
   anything that needs all tabs (sessions, asking about unsaved changes before closing a window, finding an already open file, updating Diff tabs when Git status changes) uses `a.AllDocs()`, with `GroupOf` / `locate` to find which group.
   Tests inspect groups with `a.Groups()` + `a.GroupDocs(g)`.
 - Which group has the keyboard with split groups: call `FocusGroup` in the frame where `groupCard`'s `FocusWithin` goes from false to true; don't set the current group from `FocusWithin` every frame (in the frame right after the program switched groups, before the keyboard has moved, it would switch back).
-  Programmatic group switches go through `toGroup` (sets `a.FocusDoc`; next frame that group's card `Focus()`es first, then the editor takes it); before switching, set `Rest.Woke = true` on the old editor,
+  Programmatic group switches go through `toGroup` (requests `FocusEditor`; next frame that group's card `Focus()`es first, then the editor takes it); before switching, set `Rest.Woke = true` on the old editor,
   or a resting editor grabs focus back every frame and other groups can't be focused.
-- `FocusDoc` is a global "next frame, give the keyboard to the current tab of the group that has the keyboard", and it keeps waiting while that tab is still loading (`Loading`). If a test ⌥-clicks to open a file (setting `FocusDoc`)
-  and, before it finishes loading, switches groups programmatically + sets `a.FocusTree = true`, the loaded tab grabs the keyboard back and the file tree gets it for only one frame. In tests, switch groups before giving the file tree the keyboard:
+- A `FocusEditor` request means "next frame, give the keyboard to the current tab of the group that has the keyboard", and it keeps waiting while that tab is still loading (`Loading`). There is only one pending request, so a later `RequestFocus(app.FocusFiles)` replaces it; but a group switch made with `toGroup` files a new `FocusEditor` request.
+  If a test ⌥-clicks to open a file and, before it finishes loading, switches groups programmatically and then gives the file tree the keyboard, check which request is the last one. In tests, switch groups before giving the file tree the keyboard:
   first wait for that file's `Buf != nil`, or do what a user would and click that group's editor (`mustClick(t, tt, "编辑 x")`).
 - Releasing a dragged tab is handled while drawing one of the groups, by which time `collapse` / `splitOff` have already modified the tree in place (`cut` is `*n = *sibling`). `edNode` copies `n.A` and `n.B`
   into local variables before drawing the two halves, otherwise it may get nil when drawing the second half. The new tree is drawn the next frame.
@@ -442,7 +442,7 @@ Add new problems to the matching section. If a similar entry already exists, upd
 - Finding empty directories (`files.FindEmpty`): `find -empty` descends into submodules and nested repositories, and `-name .git -prune` alone isn't enough; empty directories inside nested repositories must be filtered out by repository path (`dropNested`),
   or they show up in the outer repository's file tree. Only leaf empty directories are listed (a parent with an empty subdirectory isn't empty); a directory containing only `.DS_Store` doesn't count as empty. Repositories above `files.MaxEmptyScan` (20,000 files) aren't scanned.
 - The file tree header buttons are only built while the pointer is in the sidebar or the sidebar has keyboard focus. The Tester's pointer isn't in the sidebar by default, so before clicking "New File…", "Add Repository…" and the like, a test must `tt.Move` into the sidebar
-  (or set `a.FocusTree = true`) and then `Frame()` twice (`Hovered` looks at the previous frame's pointer).
+  (or call `a.RequestFocus(app.FocusFiles)`) and then `Frame()` twice (`Hovered` looks at the previous frame's pointer).
 - Filtering:
   - Score against paths with their original case. `fuzzy` lowercases when comparing, but word starts (uppercase letters before lowercasing) need the original; don't `ToLower` before matching (`TreeSide` would lose its bonus).
   - Files at the repository root have `name` 0: the file tree uses `MatchPath` / `ScorePath` (which treat 0 as "the whole string is the name"); `Match` treats 0 as "no name" and is meant for the command palette.
@@ -564,7 +564,7 @@ Driving and frames:
   To measure positions across frames use `wui.Handle`: `.Bind(&h)`, then outside the frame `h.Bounds(c)` (`c` is the `Context` the frame was built with).
 - Between two clicks on the same row, `tt.Advance(time.Second)`, or they're recognized as a double-click.
 - After `a.Ask`, call `tt.Frame()` before looking for the confirmation text: `Confirm` is an overlay drawn on the next frame.
-- An open dialog blocks the Tester's keys: while `AlertOpen` / a confirmation card is open, `tt.Key` doesn't reach what's underneath. After closing it (`a.AlertOpen = false` or clicking a button), `tt.Frame()` once before sending keys.
+- An open dialog blocks the Tester's keys: while an alert / a confirmation card is open (`a.Alerting()` / `a.Confirming()`), `tt.Key` doesn't reach what's underneath. After closing it (`a.Dismiss(a.Alerting())`, `a.Cancel()` or clicking a button), `tt.Frame()` once before sending keys.
 - Toasts are cleared by the next frame (`a.Ws.Toast` is emptied): UI tests check notices with `tt.HasText`; only tests in the app package compare `a.Ws.Toast` directly.
 - `app.New` only reads state and doesn't reopen the last tabs; in a real window `Start` is called by `Windows.Open` (`app/windows.go`). When testing session round-trips, call `a.Start()` yourself after recreating the App,
   or the tab list is empty and looks like an unsaved session.

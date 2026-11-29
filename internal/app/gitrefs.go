@@ -25,8 +25,11 @@ const (
 )
 
 // RefDialog 是分支改名、新建 / 删除标签、远程改名 / 添加共用的窗口内对话框（照"新建分支"那个做）。
+// RefDlg 是开着的分支 / 标签 / 远程对话框，没开为 nil。
+func (a *App) RefDlg() *RefDialog { return Top[*RefDialog](a) }
+
+// RefDialog 是分支 / 标签 / 远程对话框填的东西。
 type RefDialog struct {
-	Open bool
 	Kind RefDlgKind
 	Repo *Repo
 	Old  string // 改名前的名字；删标签时是标签名
@@ -70,7 +73,7 @@ func (a *App) OpenRenameBranch(r *Repo) {
 		return
 	}
 	b, _ := CurrentBranch(r)
-	a.Ws.RefDlg = RefDialog{Open: true, Kind: DlgRenameBranch, Repo: r, Old: b.Name, Name: b.Name}
+	a.ShowDialog(&RefDialog{Kind: DlgRenameBranch, Repo: r, Old: b.Name, Name: b.Name})
 }
 
 // RenameBranch 把分支 old 改名为 name（git branch -m）。有上游时上游跟着取消：远程上的分支名没变，
@@ -172,7 +175,7 @@ func HasRemote(r *Repo, name string) bool {
 
 // OpenNewTag 打开"新建标签…"；from 空打在 HEAD，否则是那个提交的短哈希。
 func (a *App) OpenNewTag(r *Repo, from string) {
-	a.Ws.RefDlg = RefDialog{Open: true, Kind: DlgNewTag, Repo: r, From: from}
+	a.ShowDialog(&RefDialog{Kind: DlgNewTag, Repo: r, From: from})
 }
 
 // NewTag 打标签：有信息是附注标签（tag -a -m），没有是轻量的。
@@ -206,7 +209,7 @@ func (a *App) PushTag(r *Repo, name string) {
 
 // OpenDeleteTag 打开删标签的问话（带"同时删除远程上的"勾选，所以不是 Ask）。
 func (a *App) OpenDeleteTag(r *Repo, t git.Tag) {
-	a.Ws.RefDlg = RefDialog{Open: true, Kind: DlgDeleteTag, Repo: r, Old: t.Name}
+	a.ShowDialog(&RefDialog{Kind: DlgDeleteTag, Repo: r, Old: t.Name})
 }
 
 // DeleteTag 删本地标签（tag -d）；remote 为真时成功后再排一条 push 远程 --delete。
@@ -221,7 +224,7 @@ func (a *App) DeleteTag(r *Repo, name string, remote bool) {
 
 // OpenRenameRemote 打开远程"改名…"。
 func (a *App) OpenRenameRemote(r *Repo, name string) {
-	a.Ws.RefDlg = RefDialog{Open: true, Kind: DlgRenameRemote, Repo: r, Old: name, Name: name}
+	a.ShowDialog(&RefDialog{Kind: DlgRenameRemote, Repo: r, Old: name, Name: name})
 }
 
 // RenameRemote 远程改名（git remote rename）：远程分支的本地引用和上游设置 git 一起改。
@@ -261,11 +264,11 @@ func (a *App) DeleteRemote(r *Repo, name string) {
 
 // OpenAddRemote 打开"添加远程…"：还没有 origin 时名字默认填 origin。
 func (a *App) OpenAddRemote(r *Repo) {
-	d := RefDialog{Open: true, Kind: DlgAddRemote, Repo: r}
+	d := &RefDialog{Kind: DlgAddRemote, Repo: r}
 	if !HasRemote(r, "origin") {
 		d.Name, d.Prefilled = "origin", true
 	}
-	a.Ws.RefDlg = d
+	a.ShowDialog(d)
 }
 
 // AddRemote 添加远程（git remote add），成功后接着抓取它（fetch --prune 名字）。

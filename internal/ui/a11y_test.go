@@ -350,10 +350,10 @@ func TestAccessLabels(t *testing.T) {
 
 	a.Ask("丢弃改动？", "README.md 的改动会丢掉。", "丢弃", func() {})
 	accessCheck(t, tt, "确认框")
-	a.Ws.ConfirmOpen = false
+	a.Cancel()
 	a.Exec("git.newBranch")
 	accessCheck(t, tt, "新建分支框")
-	a.Ws.Branch = app.BranchDialog{}
+	a.Dismiss(a.BranchDlg())
 
 	// 侧栏的大纲、编不回原样的 GB18030 文件的只读条（Big5 能编辑，没有条了）
 	a.UseRepo(r)
@@ -414,7 +414,7 @@ func TestAccessLabels(t *testing.T) {
 	sd.EdTip = nil // 关掉上面的悬停提示
 	sd.Buf.Edit(text.Edit{Start: sd.Buf.Len(), End: sd.Buf.Len(), Text: sigSrcGed + "\nfunc use() {\n\t\n}\n"})
 	uitest.Select(sd, sd.Buf.Len()-3, sd.Buf.Len()-3)
-	a.Ws.FocusDoc = true
+	a.RequestFocus(app.FocusEditor)
 	wait("键盘给 src/a.go", func() bool { tt.Frame(); return sd.UsingEd() && sd.Ed.Focused() })
 	for _, s := range []string{"add", "(", "1", ",", " "} {
 		tt.Type(s)

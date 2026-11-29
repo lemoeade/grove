@@ -108,7 +108,7 @@ func TestReplaceRow(t *testing.T) {
 
 	// 全部替换：先问，取消不换；点了换完、Git 栏有 M
 	mustClickRow(t, tt, "全部替换（1 处）")
-	if !a.Ws.ConfirmOpen || !tt.HasText("把 1 处换成 “bar”？") {
+	if a.Confirming() == nil || !tt.HasText("把 1 处换成 “bar”？") {
 		t.Fatalf("没先问；texts=%q", tt.Texts())
 	}
 	mustClickRow(t, tt, "取消")

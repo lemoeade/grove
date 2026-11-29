@@ -42,7 +42,7 @@ func (a *App) OpenPaneText(r *Repo, tab *TermTab, p *TermPane) {
 		a.addDoc(d, true)
 	}
 	d.SetTermText(paneText(p), time.Now())
-	a.Ws.FocusDoc = true
+	a.RequestFocus(FocusEditor)
 }
 
 // termTextTitle 是终端输出标签的名字：终端 · 仓库；第 2 个起的终端标签带上它的号，改过名的带上名字。

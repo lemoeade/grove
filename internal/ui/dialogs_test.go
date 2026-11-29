@@ -177,7 +177,7 @@ func TestBranchDialogBackdrop(t *testing.T) {
 		}
 		tt.Frame()
 		tt.Frame()
-		if !a.Ws.Branch.Open {
+		if a.BranchDlg() == nil {
 			t.Fatalf("第 %d 次没开", i)
 		}
 		mustText(t, tt, i18n.Tf("在 %s 里从 %s 新建并切换过去", repo.Name, repo.Status.Branch))
@@ -185,8 +185,8 @@ func TestBranchDialogBackdrop(t *testing.T) {
 		tt.Frame()
 		tt.ClickAt(at[0], at[1])
 		tt.Frame()
-		if a.Ws.Branch.Open || a.Ws.Branch.Name != "" || tt.HasText(i18n.T("分支名")) {
-			t.Errorf("点遮罩 %v 没关：open=%v name=%q", at, a.Ws.Branch.Open, a.Ws.Branch.Name)
+		if a.BranchDlg() != nil || tt.HasText(i18n.T("分支名")) {
+			t.Errorf("点遮罩 %v 没关：open=%v", at, a.BranchDlg() != nil)
 		}
 	}
 }

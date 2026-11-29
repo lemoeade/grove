@@ -190,13 +190,6 @@ func (a *App) CanMoveRepoNear(r, target *Repo, after bool) bool {
 	return a.CanMoveRepo(r, a.RepoNear(r, target, after))
 }
 
-// RepoMove 是拖仓库行松手、仓库菜单的上移 / 下移要做的挪动：把 Repo 挪到下标 To。画列表的时候只记下（MoveReq），
-// 列表画完了再挪（MoveRepo 改了顺序，文件树的行就重建了）。
-type RepoMove struct {
-	Repo *Repo
-	To   int
-}
-
 // MoveRepo 把仓库 r 挪到 a.Repos 的下标 to（CanMoveRepo）：文件树、Git 栏、历史的仓库顺序都跟着。
 // 工作区文件里的那组写回 .code-workspace 的 folders 顺序（workspace.Reorder：只换那几项，别的原样；写不了就退回去），
 // "添加仓库"加的那组记进会话（added 的先后）；打开的是文件夹时它下面找到的那组只改内存。会话里按根路径记的（展开、标签……）不受影响。

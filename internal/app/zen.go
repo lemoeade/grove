@@ -22,7 +22,7 @@ func (a *App) ToggleZen() {
 		a.Ws.BottomMax = false
 		a.Ws.zenWas = [3]bool{a.W.Lay.Sidebar, a.W.Lay.RightBar, a.W.Lay.BottomBar}
 		a.W.Lay.Sidebar, a.W.Lay.RightBar, a.W.Lay.BottomBar = false, false, false
-		a.Ws.FocusDoc = true
+		a.RequestFocus(FocusEditor)
 	}
 	a.Ws.zenEsc = time.Time{}
 	a.MarkDirty()

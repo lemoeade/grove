@@ -256,8 +256,8 @@ func TestWindowsOpenFocus(t *testing.T) {
 	// 打不开的：报在发起的窗口上，从最近的工作区里去掉，不开窗口
 	gone := filepath.Join(t.TempDir(), "没有了.code-workspace")
 	a.W.Shared.RecentWs = append(a.W.Shared.RecentWs, gone)
-	if o := h.w.Open(gone, a); o != nil || !a.W.AlertOpen || slices.Contains(a.W.Shared.RecentWs, gone) || len(h.w.Apps) != 3 {
-		t.Errorf("打不开的：%v alert=%v recent=%v", winPaths(h.w), a.W.AlertOpen, a.W.Shared.RecentWs)
+	if o := h.w.Open(gone, a); o != nil || a.Alerting() == nil || slices.Contains(a.W.Shared.RecentWs, gone) || len(h.w.Apps) != 3 {
+		t.Errorf("打不开的：%v alert=%v recent=%v", winPaths(h.w), a.Alerting() != nil, a.W.Shared.RecentWs)
 	}
 }
 
@@ -352,8 +352,8 @@ func TestWindowsRestore(t *testing.T) {
 	// 命令行给的打不开：有别的窗口就报在前台窗口上，没有就是错误
 	h = newWinHarness(t, dir)
 	h.w.Restore(gone)
-	if f := h.w.Focused(); len(h.w.Apps) != 2 || !f.W.AlertOpen {
-		t.Errorf("命令行给的打不开：%v alert=%v", winPaths(h.w), f.W.AlertOpen)
+	if f := h.w.Focused(); len(h.w.Apps) != 2 || (f.Alerting() == nil) {
+		t.Errorf("命令行给的打不开：%v alert=%v", winPaths(h.w), (f.Alerting() != nil))
 	}
 	h.quit()
 	st = loadWinState(t, dir)
@@ -384,7 +384,7 @@ func TestWindowsQuitSequence(t *testing.T) {
 	h.open(b).Buf.Set("乙改了\n")
 
 	h.quit()
-	if len(h.w.Apps) != 3 || a.Ws.Leave == nil || !a.Ws.Leave.Open || b.Ws.Leave != nil || h.w.Focused() != a {
+	if len(h.w.Apps) != 3 || !a.Shown(a.Ws.Leave) || b.Ws.Leave != nil || h.w.Focused() != a {
 		t.Fatalf("先问甲：%v leave=%+v/%+v focused=%q", winPaths(h.w), a.Ws.Leave, b.Ws.Leave, h.w.Focused().Ws.WsPath)
 	}
 	if _, msg, _ := a.LeaveQuestion(); msg != "README.md还没保存，退出前要保存吗？" {
@@ -397,7 +397,7 @@ func TestWindowsQuitSequence(t *testing.T) {
 	}
 
 	h.answer(a, 1) // 甲不保存退出：关掉，接着问乙
-	if !slices.Equal(winPaths(h.w), ws[1:]) || b.Ws.Leave == nil || !b.Ws.Leave.Open || h.w.Focused() != b {
+	if !slices.Equal(winPaths(h.w), ws[1:]) || !b.Shown(b.Ws.Leave) || h.w.Focused() != b {
 		t.Fatalf("问完甲：%v leave=%+v", winPaths(h.w), b.Ws.Leave)
 	}
 	if got, _ := os.ReadFile(filepath.Join(roots[0], "README.md")); string(got) != "甲\n" {
@@ -412,7 +412,7 @@ func TestWindowsQuitSequence(t *testing.T) {
 	}
 
 	h.quit() // 再退：问乙，全部保存并退出；没有要问的了，丙一起关掉
-	if b.Ws.Leave == nil || !b.Ws.Leave.Open {
+	if !b.Shown(b.Ws.Leave) {
 		t.Fatalf("再退：leave=%+v", b.Ws.Leave)
 	}
 	h.answer(b, 2)
@@ -443,7 +443,7 @@ func TestWindowsQuitSequence(t *testing.T) {
 		t.Fatal("丙有没保存的没拦")
 	}
 	h.q.Drain()
-	if c.Ws.Leave == nil || !c.Ws.Leave.Open || h.quits != 0 {
+	if !c.Shown(c.Ws.Leave) || h.quits != 0 {
 		t.Fatalf("应问丙：leave=%+v quits=%d", c.Ws.Leave, h.quits)
 	}
 	h.answer(c, 1)
@@ -476,7 +476,7 @@ func TestWindowsLastClosed(t *testing.T) {
 
 	h.open(a).Buf.Set("改了\n")
 	h.close(a)
-	if len(h.w.Apps) != 1 || a.Ws.Leave == nil || !a.Ws.Leave.Open {
+	if len(h.w.Apps) != 1 || !a.Shown(a.Ws.Leave) {
 		t.Fatalf("关最后一个、有没保存的：%v leave=%+v", winPaths(h.w), a.Ws.Leave)
 	}
 	h.answer(a, 0)
@@ -794,7 +794,7 @@ func TestWindowsQuitDuringRestore(t *testing.T) {
 	h.open(a).Buf.Set("甲改了\n")
 	h.w.Ready(a)
 	h.quit()
-	if a.Ws.Leave == nil || !a.Ws.Leave.Open {
+	if !a.Shown(a.Ws.Leave) {
 		t.Fatalf("应问甲：leave=%+v", a.Ws.Leave)
 	}
 	h.tick()
@@ -948,7 +948,7 @@ func TestWindowsRouteDirs(t *testing.T) {
 	if len(h.w.Apps) != 4 || h.w.Find(absPath(x.Root)) == nil || h.w.Find(absPath(y.Root)) == nil {
 		t.Fatalf("两个目录应开两个新窗口：%v", openPaths(h.w))
 	}
-	if a.Ws.ConfirmOpen || b.Ws.ConfirmOpen {
+	if a.Confirming() != nil || (b.Confirming() != nil) {
 		t.Errorf("Dock 拖进来的目录不该问加进当前工作区")
 	}
 	h.idle()
@@ -990,8 +990,8 @@ func TestWindowsRouteDirs(t *testing.T) {
 	// 拖进窗口里的：不开新窗口，问要不要加进当前工作区
 	w := testutil.NewRepo(t, "己")
 	a.OpenArgs([]string{w.Root}, "")
-	if len(h.w.Apps) != 5 || !a.Ws.ConfirmOpen || a.Ws.Confirm.Title != "添加仓库" {
-		t.Errorf("窗口内拖放应问加进当前工作区：%v confirm=%+v", openPaths(h.w), a.Ws.Confirm)
+	if len(h.w.Apps) != 5 || a.Confirming() == nil || a.Confirming().Title != "添加仓库" {
+		t.Errorf("窗口内拖放应问加进当前工作区：%v confirm=%+v", openPaths(h.w), a.Confirming())
 	}
 }
 

@@ -81,7 +81,7 @@ func TestNewFileAndFolder(t *testing.T) {
 		t.Fatalf("新文件 %q %v", b, err)
 	}
 	d := a.CurrentDoc()
-	if d == nil || d.Rel != "notes/todo.md" || !d.Pinned || !a.Ws.FocusDoc {
+	if d == nil || d.Rel != "notes/todo.md" || !d.Pinned || !a.WantsFocus(FocusEditor) {
 		t.Fatalf("新文件没打开：%+v", d)
 	}
 	wait("树里有新文件并选中", func() bool {
@@ -270,16 +270,16 @@ func TestTrashAsksFirst(t *testing.T) {
 
 	// 先问；取消就什么都不做
 	a.TrashPath(r, "u.txt", false)
-	if !a.Ws.ConfirmOpen || a.Ws.Confirm.Title != "把文件“u.txt”移到废纸篓？" || a.Ws.Confirm.Button != "移到废纸篓" {
-		t.Fatalf("没先确认：%+v", a.Ws.Confirm)
+	if a.Confirming() == nil || a.Confirming().Title != "把文件“u.txt”移到废纸篓？" || a.Confirming().Button != "移到废纸篓" {
+		t.Fatalf("没先确认：%+v", a.Confirming())
 	}
-	a.Ws.ConfirmOpen, a.Ws.Confirm = false, nil
+	a.Cancel()
 	if len(moved()) != 0 {
 		t.Fatal("没确认就挪了")
 	}
 
 	a.TrashPath(r, "u.txt", false)
-	a.Ws.Confirm.Fn()
+	a.Accept()
 	wait("挪走 u.txt", func() bool { return idle(r)() && !hasFile(r, "u.txt") && len(moved()) == 1 })
 	if got := moved(); got[0] != filepath.Join(root, "u.txt") || slices.Contains(a.Ws.Docs, u) {
 		t.Fatalf("废纸篓 %v，标签还在=%v", got, slices.Contains(a.Ws.Docs, u))
@@ -287,10 +287,10 @@ func TestTrashAsksFirst(t *testing.T) {
 
 	// 目录：说明里提到没保存的标签；没改过的关掉，改了的留着
 	a.TrashPath(r, "docs", true)
-	if !strings.Contains(a.Ws.Confirm.Message, "有 1 个打开的标签改了没保存") || a.Ws.Confirm.Title != "把文件夹“docs”移到废纸篓？" {
-		t.Fatalf("目录的确认：%+v", a.Ws.Confirm)
+	if !strings.Contains(a.Confirming().Message, "有 1 个打开的标签改了没保存") || a.Confirming().Title != "把文件夹“docs”移到废纸篓？" {
+		t.Fatalf("目录的确认：%+v", a.Confirming())
 	}
-	a.Ws.Confirm.Fn()
+	a.Accept()
 	wait("挪走 docs", func() bool { return idle(r)() && !hasFile(r, "docs/x.md") && len(moved()) == 2 })
 	if slices.Contains(a.Ws.Docs, x) || !slices.Contains(a.Ws.Docs, y) {
 		t.Fatalf("标签：x 在=%v y 在=%v", slices.Contains(a.Ws.Docs, x), slices.Contains(a.Ws.Docs, y))
@@ -302,8 +302,8 @@ func TestTrashAsksFirst(t *testing.T) {
 	// 挪不动：弹错误、输出栏记一条失败
 	a.W.Trash = func(string) error { return os.ErrPermission }
 	a.TrashPath(r, "README.md", false)
-	a.Ws.Confirm.Fn()
-	wait("失败提示", func() bool { return a.W.AlertOpen })
+	a.Accept()
+	wait("失败提示", func() bool { return a.Alerting() != nil })
 	if e := a.W.Output[len(a.W.Output)-1]; !e.Failed || e.Title != "移到废纸篓 README.md" {
 		t.Fatalf("输出栏 %+v", e)
 	}

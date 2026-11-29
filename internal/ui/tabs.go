@@ -86,7 +86,7 @@ func groupCard(a *app.App, c *wui.Context, g *app.Group) {
 	split, focused := a.Split(), g == a.Ws.Grp
 	// 分屏时程序换了组（搬标签、收组、‹ ›）：先把键盘给这张卡片，内容里的编辑器再拿过去；Diff、预览、图片
 	// 拿不了也行，键盘至少离开了原来那组，回去点它才算进去
-	want := split && focused && a.Ws.FocusDoc && d != nil && !d.Loading
+	want := split && focused && a.WantsFocus(app.FocusEditor) && d != nil && !d.Loading
 	if want {
 		box.Focus()
 	}
@@ -115,7 +115,7 @@ func groupCard(a *app.App, c *wui.Context, g *app.Group) {
 		}
 	})
 	if want {
-		a.Ws.FocusDoc = false
+		a.DropFocus(app.FocusEditor)
 	}
 }
 
@@ -178,7 +178,7 @@ func groupContent(a *app.App, c *wui.Context, d *docs.Doc, focused bool) {
 		termDoc(a, c, d, focused)
 	case d.Kind == docs.MDPreview:
 		if focused {
-			a.Ws.FocusDoc = false
+			a.DropFocus(app.FocusEditor)
 		}
 		markdownPreview(a, c, d)
 	default:
@@ -193,8 +193,7 @@ func termDoc(a *app.App, c *wui.Context, d *docs.Doc, focused bool) {
 		message(c, iconTerminal, i18n.T("终端已经关了"), "", c.Theme().TextMuted)
 		return
 	}
-	if focused && a.Ws.FocusDoc {
-		a.Ws.FocusDoc = false
+	if focused && a.TakeFocus(app.FocusEditor) {
 		a.FocusTermTab(tab)
 	}
 	wui.Box(c).Grow(1).MinHeight(0).Children(func() {
@@ -465,7 +464,7 @@ func tabClose(a *app.App, c *wui.Context, d *docs.Doc, active, hover bool) {
 	}
 }
 
-// docContent 是文件 / 历史版本标签的内容；focused 是它在有键盘的那组（FocusDoc 只归那组）。
+// docContent 是文件 / 历史版本标签的内容；focused 是它在有键盘的那组（给编辑器的焦点请求只归那组）。
 func docContent(a *app.App, c *wui.Context, d *docs.Doc, focused bool) {
 	t := c.Theme()
 	switch {
@@ -487,7 +486,7 @@ func docContent(a *app.App, c *wui.Context, d *docs.Doc, focused bool) {
 			break
 		}
 		if focused {
-			a.Ws.FocusDoc = false
+			a.DropFocus(app.FocusEditor)
 		}
 		markdownPreview(a, c, d)
 	case d.Buf != nil:
@@ -527,9 +526,6 @@ func docContent(a *app.App, c *wui.Context, d *docs.Doc, focused bool) {
 		if d.Hex { // 一行 16 字节对齐着看：不折行、没有行号（偏移就是行号）和折叠
 			d.St.LineNumbers, d.St.NoFolding, d.St.SoftWrap = editor.LineNumbersOff, true, false
 		}
-		a.SyncInlineBlame(d, focused) // 设置里开着行内 blame：光标行末尾那一条（只在键盘所在那组的当前标签上）
-		a.SyncProblems(d)             // 检查报的问题：这个文件的变了才重设诊断
-		a.SyncLSP(d)                  // 语言服务器：开着的语言第一次看见时交过去，改了发改动
 		d.St.ContextMenu = func(m *wui.Menu) { docMenu(a, nativeMenu(m), d) }
 		if d.Top > 0 { // 恢复的标签：第一帧就滚（光标在视野里就不再动），光标不在视野里第一帧会被挪走，排过版再滚一次
 			d.ScrollTo(d.Top)
@@ -539,9 +535,6 @@ func docContent(a *app.App, c *wui.Context, d *docs.Doc, focused bool) {
 				c.Invalidate()
 			}
 		}
-		a.SnipTick(d)     // 代码片段：补全里选了的认出来开始跳位，跳位会话跟着改动挪
-		a.CompleteTick(d) // 词补全：敲完一个整词时列表里拿掉它，回车好换行
-		a.LSPTick(d)      // 语言服务器：补全不全时接着问、签名帮助跟着打字、大纲换成服务器的（没开时什么都不做）
 		d.St.OnCompletion = nil
 		if d.Kind == docs.File && d.Editable() {
 			d.St.OnCompletion = func(req text.CompletionRequest) { a.Complete(d, req) }
@@ -575,8 +568,7 @@ func docContent(a *app.App, c *wui.Context, d *docs.Doc, focused bool) {
 		default:
 			ed = peekEditor(a, c, d, build)
 		}
-		if focused && a.Ws.FocusDoc {
-			a.Ws.FocusDoc = false
+		if focused && a.TakeFocus(app.FocusEditor) {
 			ed.Focus()
 		}
 		if !d.St.ReadOnly { // 别的应用拖来的文字插在光标处、访达拖来的文件照旧打开（DropOnDoc）；只读的不接，照旧是窗口打开文件
@@ -586,7 +578,7 @@ func docContent(a *app.App, c *wui.Context, d *docs.Doc, focused bool) {
 		}
 	}
 	if focused && !d.Loading && d.Buf == nil {
-		a.Ws.FocusDoc = false // 打不开就不等它了
+		a.DropFocus(app.FocusEditor) // 打不开就不等它了
 	}
 }
 
@@ -768,7 +760,6 @@ func diffContent(a *app.App, c *wui.Context, d *docs.Doc) {
 		imageDiff(a, c, d)
 	case d.DiffSt != nil:
 		diffLook(a, d)
-		a.BindDiffEdit(d)
 		stage, unstage, discard := app.HunkOps(d)
 		d.DiffSt.HunkActions = (stage || unstage || discard) && d.EditDoc == nil // 就地编辑时不放块级暂存、丢弃（磁盘上的和缓冲区里的会对不上）
 		d.DiffSt.LineSelection = d.DiffSt.HunkActions

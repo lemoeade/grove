@@ -127,8 +127,8 @@ func (a *App) killEdTab(r *Repo, tab *TermTab) {
 	if a.Ws.edTab == tab {
 		a.Ws.edTab, a.Ws.edRepo = nil, nil
 	}
-	if a.Ws.FocusTab == tab {
-		a.Ws.FocusTerm, a.Ws.FocusTab = false, nil
+	if f := a.Focusing(); f.To == FocusTerminal && f.Term == tab {
+		a.DropFocus(FocusTerminal)
 	}
 	a.MarkDirty()
 }

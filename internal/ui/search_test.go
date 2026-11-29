@@ -250,7 +250,7 @@ func TestSearchMultiLine(t *testing.T) {
 		t.Fatalf("替换框：%q 预览 %q", s.Replace, s.Preview(0))
 	}
 	tt.Key(0, wui.KeyEnter)
-	wait("问全部替换", func() bool { return a.Ws.ConfirmOpen })
+	wait("问全部替换", func() bool { return a.Confirming() != nil })
 	tt.Frame()
 	mustText(t, tt, "把 2 处换成 “x⏎y”？")
 	mustClick(t, tt, "全部替换")
@@ -282,8 +282,8 @@ func TestSearchMultiLine(t *testing.T) {
 
 	// 撤销上次替换：清空了搜索框也在；写盘的 a.txt 写回去，开着的 b.txt 留给 ⌘Z
 	mustClick(t, tt, "撤销上次替换")
-	if !a.Ws.ConfirmOpen || a.Ws.Confirm.Title != "撤销上次替换？" || !strings.Contains(a.Ws.Confirm.Message, "把 1 个文件写回替换前的内容（开着的 1 个文件请在编辑器里 ⌘Z）") {
-		t.Fatalf("问话 %+v", a.Ws.Confirm)
+	if a.Confirming() == nil || a.Confirming().Title != "撤销上次替换？" || !strings.Contains(a.Confirming().Message, "把 1 个文件写回替换前的内容（开着的 1 个文件请在编辑器里 ⌘Z）") {
+		t.Fatalf("问话 %+v", a.Confirming())
 	}
 	mustClick(t, tt, "撤销")
 	tt.Frame()

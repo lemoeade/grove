@@ -366,8 +366,7 @@ func termPane(a *app.App, c *wui.Context, r *app.Repo, tab *app.TermTab, p *app.
 			})
 		case p.Term != nil:
 			tv := terminal.View(c.Key(paneKey{p.ID, p.Gen()}), p.Term).Fill().Bind(&p.View)
-			if a.Ws.FocusTerm && tab.Active == p && !p.Find.Open && a.Ws.Rename.Tab == nil && (a.Ws.FocusTab == tab || a.Ws.FocusTab == nil && !tab.InEditor) {
-				a.Ws.FocusTerm, a.Ws.FocusTab = false, nil
+			if tab.Active == p && !p.Find.Open && a.Ws.Rename.Tab == nil && a.TakeTermFocus(tab, tab.InEditor) {
 				tv.Focus()
 			}
 			if p.Exited {
@@ -447,8 +446,7 @@ func termFind(a *app.App, c *wui.Context, p *app.TermPane) {
 				}
 				return true
 			})
-		if f.Focus {
-			f.Focus = false
+		if a.TakeFocusOn(app.FocusReq{To: app.FocusTermFind, Pane: p}) {
 			in.Focus().SetTextSelection(0, len([]rune(f.Text)))
 		}
 		if in.Changed() {

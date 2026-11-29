@@ -494,7 +494,7 @@ func TestLSPDefinitionOutsideRepos(t *testing.T) {
 		t.Errorf("应提示只读打开：%q", tt.Texts())
 	}
 	// 打不了字
-	a.Ws.FocusDoc = true
+	a.RequestFocus(app.FocusEditor)
 	tt.Frame()
 	before := uitest.Text(o)
 	tt.Type("zzz")

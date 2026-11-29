@@ -99,14 +99,14 @@ func TestSkipRebase(t *testing.T) {
 	a, r, wait := ongoingApp(t, repo, git.Rebasing)
 
 	a.SkipOngoing(r)
-	if !a.Ws.ConfirmOpen || a.Ws.Confirm == nil || !strings.Contains(a.Ws.Confirm.Title, "跳过") ||
-		!strings.Contains(a.Ws.Confirm.Message, "topic one") || a.Ws.Confirm.Button != "跳过这个提交" {
-		t.Fatalf("跳过应先问: %+v", a.Ws.Confirm)
+	if a.Confirming() == nil || a.Confirming() == nil || !strings.Contains(a.Confirming().Title, "跳过") ||
+		!strings.Contains(a.Confirming().Message, "topic one") || a.Confirming().Button != "跳过这个提交" {
+		t.Fatalf("跳过应先问: %+v", a.Confirming())
 	}
 	if r.Busy != "" || len(r.Queue) != 0 {
 		t.Fatal("问的时候就跑了")
 	}
-	a.Ws.Confirm.Fn()
+	a.Accept()
 	wait("跳过", func() bool { return idle(r)() && r.Extra.Ongoing == git.NoOp })
 	if a.Ws.Toast != "跳过这个提交完成" {
 		t.Errorf("toast %q", a.Ws.Toast)
@@ -127,7 +127,7 @@ func TestContinueMerge(t *testing.T) {
 		t.Errorf("标题 %q", got)
 	}
 	a.SkipOngoing(r)
-	if a.Ws.ConfirmOpen {
+	if a.Confirming() != nil {
 		t.Fatal("合并不该有跳过")
 	}
 

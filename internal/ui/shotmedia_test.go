@@ -180,7 +180,7 @@ func TestScreenshotMedia(t *testing.T) {
 	a, tt, wait = fresh()
 	d := a.OpenFile(a.Ws.Repos[0], "assets/photo.png", true)
 	wait("photo.png", func() bool { return d.Bitmap != nil && !d.Loading })
-	a.Ws.FocusDoc = true
+	a.RequestFocus(app.FocusEditor)
 	tt.Frame()
 	tt.Frame()
 	mustClick(t, tt, "100%")
@@ -228,7 +228,7 @@ func TestScreenshotMedia(t *testing.T) {
 	a, tt, wait = fresh()
 	d = a.OpenFile(a.Ws.Repos[0], "src/main.go", true)
 	wait("main.go", func() bool { return uitest.Ready(d) })
-	a.Ws.FocusDoc = true
+	a.RequestFocus(app.FocusEditor)
 	tt.Frame()
 	tt.Frame()
 	d.St.GoTo(text.Pos{Line: 7, Col: 1})
@@ -261,7 +261,7 @@ func TestScreenshotMedia(t *testing.T) {
 	a, tt, wait = fresh()
 	d = a.OpenFile(a.Ws.Repos[0], "src/long.go", true)
 	wait("long.go", func() bool { return uitest.Ready(d) })
-	a.Ws.FocusDoc = true
+	a.RequestFocus(app.FocusEditor)
 	tt.Frame()
 	tt.Frame()
 	d.St.SetScrollY(d.St.LineTop(60))

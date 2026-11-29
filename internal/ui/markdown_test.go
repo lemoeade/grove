@@ -66,7 +66,7 @@ func TestMarkdownPreview(t *testing.T) {
 	a.W.OpenURL = func(u string) error { opened = append(opened, u); return nil }
 	r := a.Ws.Repos[0]
 	a.OpenFile(r, "docs/guide.md", true)
-	a.Ws.FocusDoc = true
+	a.RequestFocus(app.FocusEditor)
 	wait("打开 guide.md", func() bool { return tt.Focused("编辑 guide.md") })
 	guide := a.CurrentDoc()
 	mustText(t, tt, "空格 2") // 状态栏里的缩进（按语言：Markdown 是 2 个空格）
@@ -170,7 +170,7 @@ func TestEditorDisplayOptions(t *testing.T) {
 	open := func(name string) *docs.Doc {
 		t.Helper()
 		a.OpenFile(r, name, true)
-		a.Ws.FocusDoc = true
+		a.RequestFocus(app.FocusEditor)
 		wait("打开 "+name, func() bool { return tt.Focused("编辑 " + name) })
 		return a.CurrentDoc()
 	}

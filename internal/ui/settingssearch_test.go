@@ -7,6 +7,7 @@ import (
 
 	wui "github.com/egoist/mygo/ui"
 
+	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/testutil"
@@ -198,7 +199,7 @@ func TestSettingsDoc(t *testing.T) {
 	a.Exec("app.settingsJSON")
 	tt.Frame()
 	d := a.CurrentDoc()
-	if d == nil || d.Kind != docs.SettingsDoc || d.Title != "settings.json" || d.Modified() || !a.Ws.FocusDoc && !tt.Focused("settings.json") {
+	if d == nil || d.Kind != docs.SettingsDoc || d.Title != "settings.json" || d.Modified() || !a.WantsFocus(app.FocusEditor) && !tt.Focused("settings.json") {
 		t.Fatalf("app.settingsJSON 开的是 %+v", d)
 	}
 	txt := uitest.Text(d)
@@ -219,7 +220,8 @@ func TestSettingsDoc(t *testing.T) {
 	toasted := func(s string) bool { return a.Ws.Toast == s || tt.HasText(s) } // 画一帧提示就交给窗口了
 	save := func() {
 		t.Helper()
-		a.Ws.Toast, a.W.AlertOpen = "", false
+		a.Ws.Toast = ""
+		a.Dismiss(a.Alerting())
 		tt.Frame() // 上一次的出错框关掉（开着时它接走 ⌘S）
 		tt.Key(wui.Cmd, wui.KeyS)
 		tt.Frame()
@@ -247,8 +249,8 @@ func TestSettingsDoc(t *testing.T) {
 	before := a.W.Shared.Settings
 	replace("{\n", "{\n  \"colour\": 1,\n")
 	save()
-	if !a.W.AlertOpen || a.W.AlertTitle != "settings.json 不对" || a.W.AlertMsg != "第 2 行第 3 列：不认识的键“colour”" {
-		t.Fatalf("不认识的键：%v %q %q", a.W.AlertOpen, a.W.AlertTitle, a.W.AlertMsg)
+	if a.Alerting() == nil || a.AlertShown().Title != "settings.json 不对" || a.AlertShown().Msg != "第 2 行第 3 列：不认识的键“colour”" {
+		t.Fatalf("不认识的键：%v %q %q", a.Alerting() != nil, a.AlertShown().Title, a.AlertShown().Msg)
 	}
 	if pos := d.St.CursorPos(); pos.Line != 1 || pos.Col != 2 || !d.Modified() || len(workspace.ChangedKeys(before, a.W.Shared.Settings)) != 0 {
 		t.Fatalf("光标 %+v，改过 %v，设置变了 %v", pos, d.Modified(), workspace.ChangedKeys(before, a.W.Shared.Settings))
@@ -256,16 +258,16 @@ func TestSettingsDoc(t *testing.T) {
 	replace("  \"colour\": 1,\n", "")
 	replace(`"scrollback": 0`, `"scrollback": "很多"`)
 	save()
-	if !a.W.AlertOpen || !strings.HasSuffix(a.W.AlertMsg, "“scrollback”要的是数字，写的是字符串") {
-		t.Fatalf("类型不对：%q", a.W.AlertMsg)
+	if a.Alerting() == nil || !strings.HasSuffix(a.AlertShown().Msg, "“scrollback”要的是数字，写的是字符串") {
+		t.Fatalf("类型不对：%q", a.AlertShown().Msg)
 	}
 
 	// 改过的“恢复成现在的设置”先问（红的），确认了换回
-	a.W.AlertOpen = false
+	a.Dismiss(a.Alerting())
 	tt.Frame()
 	mustClick(t, tt, "恢复成现在的设置")
-	if a.Ws.Confirm == nil || !a.Ws.Confirm.Danger || a.Ws.Confirm.Title != "丢掉设置文档里的改动？" {
-		t.Fatalf("改过的恢复没问：%+v", a.Ws.Confirm)
+	if a.Confirming() == nil || !a.Confirming().Danger || a.Confirming().Title != "丢掉设置文档里的改动？" {
+		t.Fatalf("改过的恢复没问：%+v", a.Confirming())
 	}
 	mustClick(t, tt, "丢掉改动")
 	if d.Modified() || !strings.Contains(uitest.Text(d), `"scrollback": 0,`) || !toasted("已换回现在的设置") {

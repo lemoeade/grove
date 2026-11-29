@@ -178,7 +178,8 @@ func (r *Repo) CommitShown() bool {
 
 // OpenCommit 点开仓库段里的"提交…"，下一帧焦点给提交信息框。
 func (a *App) OpenCommit(r *Repo) {
-	r.CommitOpen, r.FocusCommit = true, true
+	r.CommitOpen = true
+	a.RequestFocusOn(FocusReq{To: FocusCommit, Repo: r})
 	if !r.GitOpen() {
 		r.GitFold = FoldOpen
 	}

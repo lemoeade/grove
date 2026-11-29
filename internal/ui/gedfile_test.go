@@ -42,7 +42,7 @@ func openGedFile(t *testing.T) (*app.App, *wui.Tester, *docs.Doc, string, func(s
 	r := a.Ws.Repos[0]
 	d := a.OpenFile(r, "demo.go", true)
 	wait("ged 的编辑器", func() bool { tt.Frame(); return uitest.Ready(d) && d.UsingEd() && d.Ed.Bounds().H > 0 })
-	a.Ws.FocusDoc = true
+	a.RequestFocus(app.FocusEditor)
 	wait("键盘给编辑器", func() bool { tt.Frame(); return d.Ed.Focused() })
 	return a, tt, d, filepath.Join(repo.Root, "demo.go"), wait
 }

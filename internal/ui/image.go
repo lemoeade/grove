@@ -29,8 +29,7 @@ type imgKey struct {
 func imageView(a *app.App, c *wui.Context, d *docs.Doc, src wui.ImageSource, focused bool) {
 	imageBar(a, c, d, d.Bitmap != nil)
 	box := imagePane(c, d, 0, src, i18n.Tf("图片 %s", d.Title))
-	if focused && a.Ws.FocusDoc {
-		a.Ws.FocusDoc = false
+	if focused && a.TakeFocus(app.FocusEditor) {
 		box.Focus()
 	}
 }
@@ -285,7 +284,7 @@ func svgPreview(a *app.App, c *wui.Context, d *docs.Doc, focused bool) {
 	}
 	if img == nil {
 		if focused {
-			a.Ws.FocusDoc = false
+			a.DropFocus(app.FocusEditor)
 		}
 		message(c, iconImage, i18n.T("SVG 画不出来"), app.KeyHint("view.markdownPreview", "改好源码（%s 回去）后这里跟着变", "改好源码后这里跟着变"), t.TextMuted)
 		return

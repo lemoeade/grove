@@ -126,7 +126,7 @@ func (a *App) openSearchEditor() {
 	}
 	d.SearchSrc, d.SearchLines = src, a.Ws.Search.EditorLines
 	a.fillSearchDoc(d)
-	a.Ws.FocusDoc = true
+	a.RequestFocus(FocusEditor)
 }
 
 // searchDocTitle 是搜索编辑器标签的名字：搜索: foo（换行画成 ⏎，太长截到 40 个字）。

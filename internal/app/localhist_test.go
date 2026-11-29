@@ -242,14 +242,13 @@ func TestLocalHistoryRestore(t *testing.T) {
 	// 有没保存的改动：先问，点了才恢复（磁盘上那份照样记）
 	d.Buf.Set("没存的\n")
 	a.RestoreLocal(abs, es[1])
-	if !a.Ws.ConfirmOpen || a.Ws.Confirm.Button != "恢复" || !strings.Contains(a.Ws.Confirm.Title, "r.txt 有没保存的改动") {
-		t.Fatalf("没先问：%+v", a.Ws.Confirm)
+	if a.Confirming() == nil || a.Confirming().Button != "恢复" || !strings.Contains(a.Confirming().Title, "r.txt 有没保存的改动") {
+		t.Fatalf("没先问：%+v", a.Confirming())
 	}
 	if mustRead(t, abs) != "v1\n" {
 		t.Fatal("还没确认就恢复了")
 	}
-	a.Ws.ConfirmOpen = false
-	a.Ws.Confirm.Fn()
+	a.Accept()
 	wait("标签重读", func() bool { return !d.Loading && d.Buf.String() == "v2\n" && !d.Modified() })
 
 	// 比较标签：恢复到这一份；这一条删掉了的提示
@@ -328,10 +327,10 @@ func TestRestoreDeleted(t *testing.T) {
 	// 原处又有了：先问
 	os.WriteFile(gone, []byte("又写了\n"), 0o644)
 	a.RestoreDeleted(gone)
-	if !a.Ws.ConfirmOpen || a.Ws.Confirm.Button != "覆盖" || mustRead(t, gone) != "又写了\n" {
-		t.Fatalf("没先问：%+v", a.Ws.Confirm)
+	if a.Confirming() == nil || a.Confirming().Button != "覆盖" || mustRead(t, gone) != "又写了\n" {
+		t.Fatalf("没先问：%+v", a.Confirming())
 	}
-	a.Ws.ConfirmOpen = false
+	a.Cancel()
 	wait("空闲", idle(r))
 }
 

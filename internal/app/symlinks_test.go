@@ -146,8 +146,8 @@ func TestDirLinkRows(t *testing.T) {
 		t.Errorf("打开的 %q：%q", d.Rel, d.Buf.String())
 	}
 	a.TrashRows([]TreeRow{in})
-	if a.Ws.ConfirmOpen || a.Ws.Toast != "链接目录里面的只能打开、复制路径、在访达中显示" {
-		t.Errorf("删链接里面的：confirm=%v toast=%q", a.Ws.ConfirmOpen, a.Ws.Toast)
+	if a.Confirming() != nil || a.Ws.Toast != "链接目录里面的只能打开、复制路径、在访达中显示" {
+		t.Errorf("删链接里面的：confirm=%v toast=%q", a.Confirming() != nil, a.Ws.Toast)
 	}
 	a.Ws.Toast = ""
 	a.DuplicateRows([]TreeRow{in})

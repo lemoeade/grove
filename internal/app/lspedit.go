@@ -385,7 +385,7 @@ func (a *App) openRefactor(p *refactorPlan) {
 	p.doc = d
 	a.Ws.lsps.edit.plan = p
 	a.showRefactorFile(p, 0)
-	a.Ws.FocusDoc = true
+	a.RequestFocus(FocusEditor)
 	a.Ws.Toast = i18n.T("先看预览：按“应用改动”才改")
 }
 

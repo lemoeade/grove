@@ -139,7 +139,7 @@ func TestSearchEditor(t *testing.T) {
 	}
 	a.OpenSearchEditor()
 	d := a.CurrentDoc()
-	if d == nil || d.Kind != docs.SearchDoc || d.Title != "搜索: foo" || !d.Pinned || !a.Ws.FocusDoc {
+	if d == nil || d.Kind != docs.SearchDoc || d.Title != "搜索: foo" || !d.Pinned || !a.WantsFocus(FocusEditor) {
 		t.Fatalf("标签 %+v", d)
 	}
 	wait("生成", func() bool { return d.Buf != nil && !d.Loading })

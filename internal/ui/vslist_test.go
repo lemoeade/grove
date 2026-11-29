@@ -51,7 +51,7 @@ func TestVSListSelection(t *testing.T) {
 		return func(x, y float32) color.RGBA { return img.RGBAAt(int(x*scale), int(y*scale)) }, row
 	}
 
-	a.Ws.FocusTree = false
+	a.DropFocus(app.FocusFiles)
 	px, row := shot()
 	inactive := vsSideLight.Mix(wui.Hex("#dadada"), 0x99/255.0)
 	mid := row.Y + row.H/2
@@ -65,7 +65,7 @@ func TestVSListSelection(t *testing.T) {
 		}
 	}
 
-	a.Ws.FocusTree = true
+	a.RequestFocus(app.FocusFiles)
 	px, row = shot()
 	act := vsSideLight.Mix(wui.RGBA(0, 0, 0, 1), 0x25/255.0)
 	for _, p := range []struct {
@@ -154,7 +154,7 @@ func TestVSTreeHoverGuides(t *testing.T) {
 		row, ok := a.TreeRowAt(a.Ws.FileSel)
 		return ok && row.Path == "dir/sub/deep.txt" && tt.HasText("third.txt")
 	})
-	a.Ws.FocusTree = true
+	a.RequestFocus(app.FocusFiles)
 	find := func(name string) wui.Rect {
 		t.Helper()
 		b, ok := tt.Find(name)

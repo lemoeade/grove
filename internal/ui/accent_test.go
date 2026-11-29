@@ -190,7 +190,7 @@ func TestSelectedRowLook(t *testing.T) {
 
 	// 默认的淡底，列表没有键盘（焦点在编辑器）：非活动选中，侧栏底色上叠一层中性的灰（字色 8%），字是深的，没有竖条
 	a.W.Shared.Settings.SolidSelection = false
-	a.Ws.FocusTree = false
+	a.DropFocus(app.FocusFiles)
 	s = frame()
 	sel, bg := rowBg(s)
 	opaque := func(c color.RGBA) wui.Color { return wui.Color{R: c.R, G: c.G, B: c.B, A: 255} }
@@ -217,7 +217,7 @@ func TestSelectedRowLook(t *testing.T) {
 	inactive := sel
 
 	// 列表有键盘：活动选中，侧栏底色上叠 20% 的青绿，左边一道 3 pt 的竖条
-	a.Ws.FocusTree = true
+	a.RequestFocus(app.FocusFiles)
 	tt.Frame()
 	s = frame()
 	sel, bg = rowBg(s)
@@ -240,12 +240,12 @@ func TestSelectedRowLook(t *testing.T) {
 	active := sel
 	d := a.OpenFile(r, "main.go", true)
 	wait("读好", func() bool { return uitest.Ready(d) })
-	a.Ws.FocusDoc = true
+	a.RequestFocus(app.FocusEditor)
 	tt.Frame()
 	if got, _ := rowBg(frame()); !near(got, opaque(inactive), 3) {
 		t.Errorf("编辑器有键盘时选中行是 %v，应是非活动选中 %v", got, inactive)
 	}
-	a.Ws.FocusTree = true
+	a.RequestFocus(app.FocusFiles)
 	tt.Frame()
 	if got, _ := rowBg(frame()); !near(got, opaque(active), 3) {
 		t.Errorf("焦点回到树时选中行是 %v，应是活动选中 %v", got, active)

@@ -588,7 +588,7 @@ func (a *App) CloseDoc(d *docs.Doc) {
 		return
 	}
 	if d.Modified() && !a.hasCopy(d) {
-		a.Ws.CloseReq, a.Ws.CloseOpen = d, true
+		a.ShowDialog(&CloseAsk{Doc: d})
 		return
 	}
 	a.RemoveDoc(d)

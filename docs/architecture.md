@@ -195,9 +195,9 @@ New code must follow these conventions:
 
   All other disk reads go in a background goroutine.
 - Dialogs use only `dialogFrame` from `ui/dialogframe.go` and its `dlgButton` / `dlgField` / `dlgInput` and friends, so they look
-  the same. State for a new dialog follows the "New Branch" pattern: an `XxxDialog` struct on `App` with an `Open` field, and an
-  `a.OpenXxx(…)` that fills it in and opens it in one go (`OpenNewBranch`). The few other existing patterns (`ConfirmOpen` +
-  `Confirm`, a standalone `bool`, and so on) are historical; don't add more of them.
+  the same. A new dialog is an `XxxDialog` struct that implements `app.Dialog`, opened by an `a.OpenXxx(…)` that fills it in
+  and pushes it with `a.ShowDialog` (`OpenNewBranch`); the UI draws it from `a.Dialogs()` and closes it with `a.Dismiss`
+  (see [Dialogs](architecture/app.md#dialogs)). Don't add `Open` flags or other one-off slots.
 - Switches that are on by default are stored inverted in settings (`noHoverDefinition`, `noStickyScroll`, `treeNoCompact`, ...;
   the zero value is the default, and `omitempty` keeps it out of the file). These are the key names users see in the settings
   document; flipping them to positive would break users' settings files and exported JSON, so they stay. Store new default-on

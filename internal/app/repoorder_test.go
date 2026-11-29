@@ -106,8 +106,8 @@ func TestMoveRepo(t *testing.T) {
 	t.Cleanup(func() { os.Chmod(filepath.Dir(ws), 0o755) })
 	by(repo(ra), -1)
 	order("写不了", rb, rc, ra, ry, rx)
-	if !a.W.AlertOpen || a.W.AlertTitle != "没能写工作区文件" {
-		t.Errorf("写不了没报错：%q %v", a.W.AlertTitle, a.W.AlertOpen)
+	if a.Alerting() == nil || a.AlertShown().Title != "没能写工作区文件" {
+		t.Errorf("写不了没报错：%q %v", a.AlertShown().Title, a.Alerting() != nil)
 	}
 	os.Chmod(filepath.Dir(ws), 0o755)
 	wait("状态", func() bool { return idle(repo(rc))() })
@@ -129,7 +129,7 @@ func TestMoveRepo(t *testing.T) {
 	b, _ := newTestAppIn(t, dir, t.TempDir())
 	p, q := b.Ws.Repos[0], b.Ws.Repos[1]
 	b.MoveRepo(p, 1)
-	if !slices.Equal(b.Ws.Repos, []*Repo{q, p}) || b.W.AlertOpen || !slices.Equal(entries(), was) {
-		t.Errorf("文件夹工作区：%v alert=%q 目录 %v", repoRoots(b), b.W.AlertMsg, entries())
+	if !slices.Equal(b.Ws.Repos, []*Repo{q, p}) || (b.Alerting() != nil) || !slices.Equal(entries(), was) {
+		t.Errorf("文件夹工作区：%v alert=%q 目录 %v", repoRoots(b), b.AlertShown().Msg, entries())
 	}
 }

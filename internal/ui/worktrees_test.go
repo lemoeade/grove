@@ -120,14 +120,14 @@ func TestWorktreeBlock(t *testing.T) {
 	mustText(t, tt, i18n.T("新建工作树"))
 	tt.Type("feat")
 	tt.Frame()
-	if want := filepath.Join(side, "proj-feat"); a.Ws.WtDialog.Dir != want || !tt.HasText(i18n.T("这个目录已经有了")) {
-		t.Fatalf("目录 %q（要 %q），已经有了的提示 %v", a.Ws.WtDialog.Dir, want, tt.HasText(i18n.T("这个目录已经有了")))
+	if want := filepath.Join(side, "proj-feat"); a.WtDlg().Dir != want || !tt.HasText(i18n.T("这个目录已经有了")) {
+		t.Fatalf("目录 %q（要 %q），已经有了的提示 %v", a.WtDlg().Dir, want, tt.HasText(i18n.T("这个目录已经有了")))
 	}
 	tt.Type("2")
 	tt.Frame()
 	newDir := filepath.Join(side, "proj-feat2")
-	if a.Ws.WtDialog.Dir != newDir || tt.HasText(i18n.T("这个目录已经有了")) || !tt.HasText("git worktree add -b feat2 "+newDir) {
-		t.Fatalf("目录 %q；texts=%q", a.Ws.WtDialog.Dir, tt.Texts())
+	if a.WtDlg().Dir != newDir || tt.HasText(i18n.T("这个目录已经有了")) || !tt.HasText("git worktree add -b feat2 "+newDir) {
+		t.Fatalf("目录 %q；texts=%q", a.WtDlg().Dir, tt.Texts())
 	}
 	accessCheck(t, tt, "新建工作树的对话框")
 	mustClick(t, tt, i18n.T("新建"))

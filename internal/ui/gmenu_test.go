@@ -182,7 +182,7 @@ func TestTreeGroveMenuByKey(t *testing.T) {
 		key  wui.Key
 	}{{wui.Shift, wui.KeyF10}, {0, wui.KeyContextMenu}} {
 		a.Ws.FileSel = rowIndex(t, k, "beta.go")
-		a.Ws.FocusTree = true
+		a.RequestFocus(app.FocusFiles)
 		tt.Frame()
 		tt.Frame()
 		if !a.Ws.TreeFocused {
@@ -345,7 +345,7 @@ func TestGroveMenuGivesFocusBack(t *testing.T) {
 
 	focusTree := func() {
 		t.Helper()
-		a.Ws.FocusTree = true
+		a.RequestFocus(app.FocusFiles)
 		tt.Frame()
 		tt.Frame()
 		if !a.Ws.TreeFocused {

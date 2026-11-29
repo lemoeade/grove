@@ -241,7 +241,7 @@ func TestTreeHeaderHover(t *testing.T) {
 	if _, _, shown := at(700, 400); shown {
 		t.Error("指针回到编辑器，按钮还在")
 	}
-	a.Ws.FocusTree = true
+	a.RequestFocus(app.FocusFiles)
 	tt.Frame()
 	tt.Frame()
 	if _, ok := tt.Find(newFile); !ok {

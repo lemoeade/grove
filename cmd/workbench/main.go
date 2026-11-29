@@ -384,9 +384,9 @@ func main() {
 		// 让编辑器光标一直闪（最早的样子），用来前后对比。
 		switch os.Getenv("WORKBENCH_FOCUS") {
 		case "editor":
-			a.W.Update(func() { a.Ws.FocusDoc = true })
+			a.W.Update(func() { a.RequestFocus(app.FocusEditor) })
 		case "terminal":
-			a.W.Update(func() { a.Ws.FocusTerm = true })
+			a.W.Update(func() { a.RequestTermFocus(nil) })
 		}
 		if os.Getenv("WORKBENCH_CARET_REST") == "off" {
 			ui.CaretRest = 0

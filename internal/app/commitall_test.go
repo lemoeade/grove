@@ -27,8 +27,8 @@ func TestCommitAll(t *testing.T) {
 	}
 	a.Commit(r)
 	wait("提交完", func() bool { return idle(r)() && r.Status.Count == 0 })
-	if a.W.AlertOpen {
-		t.Fatalf("提交全部报错：%q", a.W.AlertMsg)
+	if a.Alerting() != nil {
+		t.Fatalf("提交全部报错：%q", a.AlertShown().Msg)
 	}
 	if r.CommitMsg != "" {
 		t.Errorf("提交后框里还有 %q", r.CommitMsg)
@@ -52,7 +52,7 @@ func TestCommitAllStageFails(t *testing.T) {
 	}
 	r.CommitMsg = "不该提交"
 	a.Commit(r)
-	wait("暂存失败", func() bool { return r.Busy == "" && len(r.Queue) == 0 && a.W.AlertOpen })
+	wait("暂存失败", func() bool { return r.Busy == "" && len(r.Queue) == 0 && a.Alerting() != nil })
 	os.Remove(lock)
 	wait("读完状态", idle(r))
 	if got := testutil.GitOut(t, root, "rev-parse", "HEAD"); got != head {

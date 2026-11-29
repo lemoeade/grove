@@ -127,8 +127,8 @@ func TestSwitchWorkspace(t *testing.T) {
 		t.Error("磁盘上没有的也列出来了")
 	}
 	a.OpenWorkspace(empty)
-	if a.W.AlertOpen || a.Ws.WsPath != empty || !slices.Equal(repoRoots(a), []string{empty}) {
-		t.Fatalf("普通文件夹：alert=%v %q ws=%s repos=%v", a.W.AlertOpen, a.W.AlertMsg, a.Ws.WsPath, repoRoots(a))
+	if a.Alerting() != nil || a.Ws.WsPath != empty || !slices.Equal(repoRoots(a), []string{empty}) {
+		t.Fatalf("普通文件夹：alert=%v %q ws=%s repos=%v", a.Alerting() != nil, a.AlertShown().Msg, a.Ws.WsPath, repoRoots(a))
 	}
 	wait("普通文件夹的状态", func() bool { return idle(a.Ws.Repos[0])() })
 	if !a.Ws.Repos[0].Plain || a.Ws.Repos[0].Err != nil {
@@ -139,10 +139,10 @@ func TestSwitchWorkspace(t *testing.T) {
 	gone := filepath.Join(empty, "没有了")
 	a.W.Shared.RecentWs = append(a.W.Shared.RecentWs, gone)
 	a.OpenWorkspace(gone)
-	if !a.W.AlertOpen || a.Ws.WsPath != empty || slices.Contains(a.W.Shared.RecentWs, gone) {
-		t.Errorf("没有的目录：alert=%v %q ws=%s recent=%v", a.W.AlertOpen, a.W.AlertMsg, a.Ws.WsPath, a.W.Shared.RecentWs)
+	if a.Alerting() == nil || a.Ws.WsPath != empty || slices.Contains(a.W.Shared.RecentWs, gone) {
+		t.Errorf("没有的目录：alert=%v %q ws=%s recent=%v", a.Alerting() != nil, a.AlertShown().Msg, a.Ws.WsPath, a.W.Shared.RecentWs)
 	}
-	a.W.AlertOpen = false
+	a.Dismiss(a.Alerting())
 
 	a.ClearRecentWs()
 	if len(a.W.Shared.RecentWs) != 0 || a.RecentWorkspaces() != nil {
@@ -201,7 +201,7 @@ func TestLeave(t *testing.T) {
 	// 退出：取消
 	a.RequestLeave("")
 	title, msg, buttons := a.LeaveQuestion()
-	if a.Ws.Leave == nil || !a.Ws.Leave.Open || a.Ws.Leave.Step != LeaveDirty || title != "有文件没保存" || msg != "a.txt还没保存，退出前要保存吗？" ||
+	if !a.Shown(a.Ws.Leave) || a.Ws.Leave.Step != LeaveDirty || title != "有文件没保存" || msg != "a.txt还没保存，退出前要保存吗？" ||
 		!slices.Equal(buttons, []string{"取消", "不保存退出", "全部保存并退出"}) {
 		t.Fatalf("没保存的文件：%+v %q %q %q", a.Ws.Leave, title, msg, buttons)
 	}
@@ -253,10 +253,10 @@ func TestOpenArgsMany(t *testing.T) {
 	}
 	a, _ := newTestApp(t, ws)
 	a.OpenArgs([]string{r1.Root, r2.Root, filepath.Join(r1.Root, "f.txt")}, "")
-	if a.Ws.Confirm == nil || a.Ws.Confirm.Title != "添加 2 个仓库" || !strings.Contains(a.Ws.Confirm.Message, realDir(t, r1.Root)) || !strings.Contains(a.Ws.Confirm.Message, realDir(t, r2.Root)) {
-		t.Fatalf("应一起问：%+v", a.Ws.Confirm)
+	if a.Confirming() == nil || a.Confirming().Title != "添加 2 个仓库" || !strings.Contains(a.Confirming().Message, realDir(t, r1.Root)) || !strings.Contains(a.Confirming().Message, realDir(t, r2.Root)) {
+		t.Fatalf("应一起问：%+v", a.Confirming())
 	}
-	a.Ws.Confirm.Fn()
+	a.Accept()
 	if len(a.Ws.Repos) != 3 || len(a.Ws.Added) != 2 {
 		t.Errorf("没都加进来：%v %v", repoRoots(a), a.Ws.Added)
 	}
@@ -290,8 +290,8 @@ func TestStartEmpty(t *testing.T) {
 	}
 
 	a.OpenArg(ra.Root)
-	if a.Ws.Confirm != nil || a.Ws.WsPath != ra.Root || len(a.Ws.Repos) != 2 || !slices.Contains(repoRoots(a), rx.Root) {
-		t.Fatalf("打开目录应换过去：confirm=%v ws=%q repos=%v", a.Ws.Confirm, a.Ws.WsPath, repoRoots(a))
+	if a.Confirming() != nil || a.Ws.WsPath != ra.Root || len(a.Ws.Repos) != 2 || !slices.Contains(repoRoots(a), rx.Root) {
+		t.Fatalf("打开目录应换过去：confirm=%v ws=%q repos=%v", a.Confirming(), a.Ws.WsPath, repoRoots(a))
 	}
 	wait("仓库读完", func() bool { return idle(a.Ws.Repos[0])() && idle(a.Ws.Repos[1])() })
 	a.Flush()

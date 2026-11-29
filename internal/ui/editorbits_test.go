@@ -104,7 +104,7 @@ func TestStickyCursorReveal(t *testing.T) {
 		t.Errorf("五层：滚动 %v，应把第 63 行滚到五行吸顶下面（%v）", y, want)
 	}
 	// 方向键往上一行，进了叠层：再往上滚一行
-	a.Ws.FocusDoc = true
+	a.RequestFocus(app.FocusEditor)
 	tt.Frame()
 	tt.Key(0, wui.KeyUp)
 	tt.Frame()
@@ -160,7 +160,7 @@ func TestSnippetUI(t *testing.T) {
 	a, tt, wait := newUI(t, ws, termState(t, false))
 	d := a.OpenFile(a.Ws.Repos[0], "x.go", true)
 	wait("读好", func() bool { return uitest.Ready(d) })
-	a.Ws.FocusDoc = true
+	a.RequestFocus(app.FocusEditor)
 	tt.Frame()
 	tt.Frame()
 	if !d.EditorFocused() {
@@ -247,7 +247,7 @@ func TestCaretMargin(t *testing.T) {
 	r := a.Ws.Repos[0]
 	d := a.OpenFile(r, "margin.txt", true)
 	wait("读好", func() bool { return uitest.Ready(d) })
-	a.Ws.FocusDoc = true
+	a.RequestFocus(app.FocusEditor)
 	tt.Frame()
 	tt.Frame()
 	st := &d.St

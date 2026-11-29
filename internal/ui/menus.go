@@ -422,7 +422,7 @@ func repoMenu(a *app.App, m menu, r *app.Repo, tree bool) {
 	m.Submenu(i18n.T("更多"), func(m menu) { repoMoreItems(a, m, r, tree) })
 	m.Separator()
 	if m.Item(i18n.T("从列表移除")).Danger().Chosen() {
-		a.Ws.RemoveReq = r
+		a.AfterFrame(func() { a.RemoveRepo(r) })
 	}
 }
 
@@ -451,10 +451,10 @@ func repoMoreItems(a *app.App, m menu, r *app.Repo, tree bool) {
 	m.Separator()
 	i := slices.Index(a.Ws.Repos, r)
 	if m.Item(i18n.T("上移")).Disabled(!a.CanMoveRepo(r, i-1)).Chosen() {
-		a.Ws.MoveReq = &app.RepoMove{Repo: r, To: i - 1}
+		a.AfterFrame(func() { a.MoveRepo(r, i-1) })
 	}
 	if m.Item(i18n.T("下移")).Disabled(!a.CanMoveRepo(r, i+1)).Chosen() {
-		a.Ws.MoveReq = &app.RepoMove{Repo: r, To: i + 1}
+		a.AfterFrame(func() { a.MoveRepo(r, i+1) })
 	}
 	if !r.Plain {
 		m.Separator()
@@ -1000,7 +1000,7 @@ func tabMenu(a *app.App, m menu, d *docs.Doc) {
 	}
 	if d.Kind == docs.File && a.RepoOf(d) != nil {
 		if m.Item(i18n.T("在文件树里显示")).Chosen() {
-			a.Ws.RevealReq = d
+			a.AfterFrame(func() { a.RevealDoc(d) })
 		}
 	}
 	if d.Kind == docs.File && d.Snapshot == 0 {

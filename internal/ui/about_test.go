@@ -58,15 +58,15 @@ func TestOpenArgs(t *testing.T) {
 	// 列表里的仓库（子目录也算）：跳过去，不问
 	a.SelectRepo(-1)
 	a.OpenArgs([]string{filepath.Join(work.Root, "src")}, "")
-	if a.Current() == nil || a.Current().Root != work.Root || a.Ws.ConfirmOpen {
-		t.Fatalf("work/src 应该跳到 work、不问：current=%v confirm=%v", a.Current(), a.Ws.ConfirmOpen)
+	if a.Current() == nil || a.Current().Root != work.Root || a.Confirming() != nil {
+		t.Fatalf("work/src 应该跳到 work、不问：current=%v confirm=%v", a.Current(), a.Confirming() != nil)
 	}
 
 	// 不在列表里的仓库：先问；取消就不加
 	a.OpenArg(other.Root)
 	tt.Frame()
-	if !a.Ws.ConfirmOpen || a.Ws.Confirm == nil || !strings.Contains(a.Ws.Confirm.Message, otherRoot) || !tt.HasText(i18n.T("添加仓库")) {
-		t.Fatalf("应该问要不要加 other：%+v", a.Ws.Confirm)
+	if a.Confirming() == nil || a.Confirming() == nil || !strings.Contains(a.Confirming().Message, otherRoot) || !tt.HasText(i18n.T("添加仓库")) {
+		t.Fatalf("应该问要不要加 other：%+v", a.Confirming())
 	}
 	mustClick(t, tt, i18n.T("取消"))
 	if len(a.Ws.Repos) != 1 || len(a.Ws.Added) != 0 {
@@ -74,8 +74,8 @@ func TestOpenArgs(t *testing.T) {
 	}
 	a.OpenArg(filepath.Join(other.Root, "x.txt")) // 文件：直接按外部文件开，不问
 	tt.Frame()
-	if a.Ws.ConfirmOpen || a.CurrentDoc() == nil || a.CurrentDoc().Abs != filepath.Join(other.Root, "x.txt") {
-		t.Fatalf("other/x.txt：confirm=%v doc=%+v", a.Ws.ConfirmOpen, a.CurrentDoc())
+	if a.Confirming() != nil || a.CurrentDoc() == nil || a.CurrentDoc().Abs != filepath.Join(other.Root, "x.txt") {
+		t.Fatalf("other/x.txt：confirm=%v doc=%+v", a.Confirming() != nil, a.CurrentDoc())
 	}
 	a.OpenArg(other.Root)
 	tt.Frame()
@@ -92,7 +92,7 @@ func TestOpenArgs(t *testing.T) {
 		t.Errorf("工作区文件被改了：%s", after)
 	}
 	a.OpenArg(other.Root) // 再来一次：已经在列表里，不问
-	if a.Ws.ConfirmOpen {
+	if a.Confirming() != nil {
 		t.Error("已经在列表里的仓库又问了一遍")
 	}
 
@@ -100,8 +100,8 @@ func TestOpenArgs(t *testing.T) {
 	os.MkdirAll(filepath.Join(plain, "sub"), 0o755)
 	a.OpenArg(plain)
 	tt.Frame()
-	if !a.Ws.ConfirmOpen || a.Ws.Confirm == nil || !strings.Contains(a.Ws.Confirm.Message, plain) {
-		t.Fatalf("应该问要不要加 %s：%+v", plain, a.Ws.Confirm)
+	if a.Confirming() == nil || a.Confirming() == nil || !strings.Contains(a.Confirming().Message, plain) {
+		t.Fatalf("应该问要不要加 %s：%+v", plain, a.Confirming())
 	}
 	mustClick(t, tt, i18n.T("添加"))
 	if added := i18n.Tf("已添加 %s（不是 Git 仓库）", filepath.Base(plain)); a.Ws.Toast != added && !tt.HasText(added) {
@@ -113,8 +113,8 @@ func TestOpenArgs(t *testing.T) {
 	}
 	a.SelectRepo(0)
 	a.OpenArg(filepath.Join(plain, "sub"))
-	if a.Ws.ConfirmOpen || a.Current().Root != plain {
-		t.Errorf("普通文件夹的子目录应该跳过去、不问：confirm=%v current=%s", a.Ws.ConfirmOpen, a.Current().Root)
+	if a.Confirming() != nil || a.Current().Root != plain {
+		t.Errorf("普通文件夹的子目录应该跳过去、不问：confirm=%v current=%s", a.Confirming() != nil, a.Current().Root)
 	}
 
 	// 只给提示的
@@ -124,16 +124,16 @@ func TestOpenArgs(t *testing.T) {
 	} {
 		a.Ws.Toast = ""
 		a.OpenArg(c.path)
-		if a.Ws.Toast != c.want || a.Ws.ConfirmOpen {
-			t.Errorf("%s：toast %q，要 %q（confirm=%v）", c.path, a.Ws.Toast, c.want, a.Ws.ConfirmOpen)
+		if a.Ws.Toast != c.want || a.Confirming() != nil {
+			t.Errorf("%s：toast %q，要 %q（confirm=%v）", c.path, a.Ws.Toast, c.want, a.Confirming() != nil)
 		}
 	}
 	otherWs := filepath.Join(plain, "别的.code-workspace")
 	os.WriteFile(otherWs, []byte(`{"folders":[]}`), 0o644)
 	a.OpenArg(otherWs) // 别的工作区文件：换过去；打不开（没有 folders）就报错，还在这个工作区
 	tt.Frame()
-	if !a.W.AlertOpen || !strings.Contains(a.W.AlertMsg, "没有 folders") || a.Ws.WsPath != ws || len(a.Ws.Docs) != 3 || !tt.HasText(i18n.T("打不开工作区")) {
-		t.Errorf("打不开的工作区文件：%v %q，%d 个标签", a.W.AlertOpen, a.W.AlertMsg, len(a.Ws.Docs))
+	if a.Alerting() == nil || !strings.Contains(a.AlertShown().Msg, "没有 folders") || a.Ws.WsPath != ws || len(a.Ws.Docs) != 3 || !tt.HasText(i18n.T("打不开工作区")) {
+		t.Errorf("打不开的工作区文件：%v %q，%d 个标签", a.Alerting() != nil, a.AlertShown().Msg, len(a.Ws.Docs))
 	}
 }
 

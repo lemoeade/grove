@@ -98,7 +98,7 @@ func TestStashAndWeb(t *testing.T) {
 	tt.Frame()
 	mustClickRow(t, tt, "丢弃")
 	wait("核对", func() bool {
-		return uitest.Idle(r)() && a.W.AlertOpen && a.W.AlertMsg == "贮藏列表刚变过，看一眼再丢"
+		return uitest.Idle(r)() && a.Alerting() != nil && a.AlertShown().Msg == "贮藏列表刚变过，看一眼再丢"
 	})
 	mustClickRow(t, tt, "好")
 	if n := len(strings.Fields(repo.Git("stash", "list", "--format=%H"))); n != 1 {

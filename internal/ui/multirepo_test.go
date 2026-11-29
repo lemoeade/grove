@@ -207,8 +207,8 @@ func TestHistoryAllRepos(t *testing.T) {
 	}
 	b2 := rb.Git("rev-parse", "--short", "HEAD")
 	mustRightClickRow(t, tt, "beta beta 2", "从这里新建分支…")
-	if a.Current() != beta || !a.Ws.Branch.Open {
-		t.Fatalf("右键 beta 的提交后当前 %s，对话框 %v", a.Current().Name, a.Ws.Branch.Open)
+	if a.Current() != beta || a.BranchDlg() == nil {
+		t.Fatalf("右键 beta 的提交后当前 %s，对话框 %v", a.Current().Name, a.BranchDlg() != nil)
 	}
 	mustText(t, tt, i18n.Tf("在 %s 里从 %s 新建并切换过去", "beta", i18n.Tf("提交 %s", b2)))
 	tt.Type("topic/b")

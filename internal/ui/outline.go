@@ -131,7 +131,7 @@ func outlineTree(a *app.App, c *wui.Context, d *docs.Doc, tree *outline.Tree) {
 		default:
 			a.JumpHere(docs.Jump{Line: line})
 			if focus {
-				a.Ws.FocusDoc = true
+				a.RequestFocus(app.FocusEditor)
 			}
 		}
 	}

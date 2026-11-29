@@ -15,17 +15,43 @@ About windows, versions and auto-update.
 
 #### Focus requests
 
-To give the keyboard to a particular widget, `app` doesn't touch the widget (it has no access to `Focus(c)`). Instead it sets a
-one-shot request field. These are always named `FocusXxx`, with a comment along the lines of "give focus to … on the next frame":
+To give the keyboard to a particular widget, `app` doesn't touch the widget (it has no access to `Focus(c)`). Instead it
+files a request on the window (`focus.go`): `a.RequestFocus(app.FocusEditor)` (also `FocusFiles`, `FocusHistory`,
+`FocusSearch`, `FocusReplace`), `a.RequestTermFocus(tab)` (nil: the bottom panel's current terminal tab), or
+`a.RequestFocusOn(app.FocusReq{To: app.FocusCommit, Repo: r})` / `{To: app.FocusTermFind, Pane: p}` for one repository's
+commit box or one pane's find bar. The UI function that draws the target calls `a.TakeFocus(...)` (`TakeTermFocus`,
+`TakeFocusOn`), which clears the request and returns true, then calls `Focus(c)`. `WantsFocus` peeks, `DropFocus` withdraws
+a request whose target went away.
 
-- `App.FocusDoc` / `FocusTerm` (`FocusTab` names which tab) / `FocusTree` / `FocusHist`
-- `Repo.FocusCommit`
-- `SearchState.Focus` / `FocusRepl`
-- `TermFind.Focus`
+There is one request at a time: the keyboard can only be in one place, so a later request replaces an earlier one. (With
+the old one-flag-per-target design, a request for something not drawn this frame, say the file tree while the sidebar showed
+the Git panel, kept waiting and grabbed the keyboard whenever that thing showed up again.) A request for the editor waits
+while the tab is still loading, and is dropped if the tab can't be opened. `switchTo` clears the request.
 
-The UI function that draws the widget sees the request, calls `Focus(c)` and clears it. Each request lives next to the thing it
-targets (which repository's commit box, which pane's find bar), so they are separate fields rather than one global "who gets
-focus". If two are set in the same frame, the widget drawn later gets the keyboard.
+#### Frame phases
+
+A frame runs in fixed phases, called by the composition root `ui.root` (`app/frame.go`):
+
+1. `a.BeginFrame()`: the menu bar (`SyncMenu`), auto-save, then the per-frame sync of every editor tab about to be drawn
+   (the current tab of each editor group, none while the bottom panel is maximized): inline blame, problems, the language
+   server (`SyncLSP`, `LSPTick`), snippets, word completion, the inline change card (`SyncPeek`), and the Diff's edit-in-place
+   binding (`BindDiffEdit`). The UI never calls these mid-tree.
+2. Build the tree: the UI reads state and calls methods.
+3. `a.EndFrame()`: runs what was queued with `a.AfterFrame(func())` during the frame (changes that would rebuild a list while
+   it is being drawn: removing or moving a repository, "Reveal in File Tree" from a tab menu), follows the current file, and
+   reports whether another frame is needed, including when the tabs drawn differ from the ones `BeginFrame` synced (a tab
+   switched mid-frame gets its sync on the next frame).
+
+#### Dialogs
+
+Every modal dialog is a value on one stack (`app/dialogs.go`): confirmations (`Ask` / `AskDanger` push a `*ConfirmReq`),
+error alerts (`Fail` pushes an `*Alert`, replacing any open one), "save before closing?" (`*CloseAsk`), the quit / switch
+questions (`*Leave`), New Branch, worktree, branch / tag / remote and clone dialogs, and credential prompts (`*CredReq`,
+queued: only the oldest is shown). `ShowDialog` pushes, `Dismiss` removes, `Top[T]` / `All[T]` find them, and accessors such
+as `Confirming`, `Alerting`, `BranchDlg`, `WtDlg`, `RefDlg`, `CloneDlg`, `Cred` return the open one or nil. The UI draws
+`a.Dialogs()` bottom to top; Esc, clicking the mask, Cancel or answering dismisses the value, so there are no separate "open"
+flags. Answers that change state are `App` methods (`AnswerConfirm`, `AnswerClose`, `LeaveAnswer`, `AnswerCred`). The stack
+belongs to the window; switching workspaces keeps only alerts.
 
 #### Switching workspaces
 
@@ -36,8 +62,8 @@ running git commands, debounce timers), builds a new `Workspace` with `newApp` i
 - `Window` holds what belongs to the window and survives the switch: the window itself (`Win`, `Update`, `HasMenu`,
   `StateDir`, `Windows`, `Slot`, `ownStore`, `LastBar`), the renderer (`Rend`, `RenderOpen`), the settings / About windows and
   their callbacks, the system hooks tests replace (`Trash`, `OpenURL`, `ShowPath`, `InFinder`, `OpenDialog`, `SaveDialog`,
-  `Preview`, `clock`, `fgJobs`), logs (`LogDir`, `LastCrash`), the output panel (`Output`, `OutList`, `BottomTab`) and alerts
-  not yet handled (`Alert*`), and `Proc`. A new per-window field goes here.
+  `Preview`, `clock`, `fgJobs`), logs (`LogDir`, `LastCrash`), the output panel (`Output`, `OutList`, `BottomTab`) the dialog stack
+  (`dialogs`; only alerts survive a switch), the frame-phase queues (`after`, `ticked`), and `Proc`. A new per-window field goes here.
 - `Proc` (`*Process`, `app/process.go`) is the seam to the world outside the process: clipboard (`CopyText`,
   `ReadClipboard`, `CopyFiles`), `FetchImage`, `TermdStart` / `TermdLog`, `LSPOptions`, `LSPSampleMem`,
   `CleanOrphans` / `OrphanLogf` and `Updates`, plus the tunables: timeouts (`LSPTimeout`, `LSPEditTimeout`,

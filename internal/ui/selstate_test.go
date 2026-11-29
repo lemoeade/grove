@@ -68,13 +68,13 @@ func TestSelectedRowStates(t *testing.T) {
 		b, _ := tt.Find("util.go")
 		tt.Move(b.X+b.W-20, b.Y+b.H/2)
 
-		a.Ws.FocusDoc = true // 点了编辑器
+		a.RequestFocus(app.FocusEditor) // 点了编辑器
 		tt.Frame()
 		in := sample()
 		if dir != "" {
 			writeShot(t, tt, dir, "tree-selection-inactive-"+theme+".png")
 		}
-		a.Ws.FocusTree = true // 点回树
+		a.RequestFocus(app.FocusFiles) // 点回树
 		tt.Frame()
 		act := sample()
 		if dir != "" {

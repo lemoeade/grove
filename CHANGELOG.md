@@ -4,6 +4,11 @@ What changed in each version, newest first.
 
 ## Unreleased
 
+- Dialogs stack: a confirmation or dialog that comes up while another is open opens on top of it instead of replacing
+  it, and closing it returns to the one underneath (an error alert still replaces an earlier alert). The Command Palette
+  stays below any dialog.
+- A request to move the keyboard somewhere that isn't on screen (for example to the file tree while the sidebar shows the
+  Git panel) no longer grabs the keyboard later when that place shows up again: only the latest request counts.
 - The `WORKBENCH_GED=off` and `WORKBENCH_GMD=off` development switches are gone: Diffs are always drawn by Grove's own
   editor and the Markdown preview is always Grove's own. (`WORKBENCH_GED_EDITOR=off` still switches file tabs back to
   mygo's editor.)

@@ -68,7 +68,7 @@ func TestRebaseTab(t *testing.T) {
 		t.Errorf("推送过的胶囊 %d 个，steps %v %v", n, p.Steps[0].Pushed, p.Steps[2].Pushed)
 	}
 	mustClick(t, tt, "开始变基") // 还没改：灰着
-	if a.Ws.Confirm != nil {
+	if a.Confirming() != nil {
 		t.Fatal("没改也能开始")
 	}
 
@@ -132,11 +132,11 @@ func TestRebaseTab(t *testing.T) {
 	accessCheck(t, tt, "交互式变基向导")
 
 	mustClick(t, tt, "开始变基")
-	if a.Ws.Confirm == nil || a.Ws.Confirm.Title != "改写 rebase 的 3 个提交？" || !strings.Contains(a.Ws.Confirm.Message, "其中 2 个已经推送过") {
-		t.Fatalf("先问：%+v", a.Ws.Confirm)
+	if a.Confirming() == nil || a.Confirming().Title != "改写 rebase 的 3 个提交？" || !strings.Contains(a.Confirming().Message, "其中 2 个已经推送过") {
+		t.Fatalf("先问：%+v", a.Confirming())
 	}
-	a.Ws.Confirm.Fn()
-	a.Ws.ConfirmOpen = false
+	a.Accept()
+	a.Cancel()
 	wait("变基", func() bool { return uitest.Idle(r)() && !p.Running })
 	tt.Frame()
 	if a.GroupOf(d) != nil || !tt.HasText("变基完成：3 个提交 → 3 个") {
@@ -154,8 +154,8 @@ func TestRebaseTab(t *testing.T) {
 	p = d.Rebase
 	a.SetRebaseAction(p, 0, docs.RebaseEdit)
 	a.StartRebase(d)
-	a.Ws.Confirm.Fn()
-	a.Ws.ConfirmOpen = false
+	a.Accept()
+	a.Cancel()
 	wait("停在 edit", func() bool { return uitest.Idle(r)() && !p.Running && r.Extra.Ongoing == git.Rebasing })
 	tt.Frame()
 	if !slices.ContainsFunc(tt.Texts(), func(s string) bool {
@@ -168,8 +168,8 @@ func TestRebaseTab(t *testing.T) {
 	}
 	accessCheck(t, tt, "停下的交互式变基向导")
 	a.AbortOngoing(r)
-	a.Ws.Confirm.Fn()
-	a.Ws.ConfirmOpen = false
+	a.Accept()
+	a.Cancel()
 	wait("放弃", func() bool { return uitest.Idle(r)() && r.Extra.Ongoing == git.NoOp && p.Ended })
 	tt.Frame()
 	mustText(t, tt, "这次变基已经结束了，可以关掉这个标签")

@@ -53,7 +53,7 @@ func TestPaletteSide(t *testing.T) {
 	a.UpdatePalette()
 	a.AcceptPaletteSide(p.Sel)
 	d := a.CurrentDoc()
-	if p.Open || d == nil || d.Root != two.Root || d.Rel != "y/util.go" || !d.Pinned || !a.Ws.FocusDoc {
+	if p.Open || d == nil || d.Root != two.Root || d.Rel != "y/util.go" || !d.Pinned || !a.WantsFocus(FocusEditor) {
 		t.Fatalf("没在侧边固定打开 two/y/util.go：open=%v doc=%+v", p.Open, d)
 	}
 	if !a.Ws.Ed.Row || a.GroupOf(left) != a.Ws.Ed.A.G || a.GroupOf(d) != a.Ws.Ed.B.G || a.Ws.Grp != a.Ws.Ed.B.G {
@@ -115,7 +115,7 @@ func TestPaletteFiles(t *testing.T) {
 	a.UpdatePalette()
 	a.AcceptPalette(p.Sel)
 	d := a.CurrentDoc()
-	if p.Open || d == nil || d.Root != two.Root || d.Rel != "y/util.go" || !d.Pinned || !a.Ws.FocusDoc {
+	if p.Open || d == nil || d.Root != two.Root || d.Rel != "y/util.go" || !d.Pinned || !a.WantsFocus(FocusEditor) {
 		t.Fatalf("没固定打开 two/y/util.go：open=%v doc=%+v", p.Open, d)
 	}
 	if want := filepath.Join(two.Root, "y", "util.go"); len(a.W.Shared.Recent) != 1 || a.W.Shared.Recent[0] != want {
@@ -360,7 +360,7 @@ func TestPaletteFileSymbols(t *testing.T) {
 	a.UpdatePalette()
 	a.AcceptPalette(1)
 	d := a.CurrentDoc()
-	if p.Open || d == nil || d.Rel != "svc.go" || !a.Ws.FocusDoc {
+	if p.Open || d == nil || d.Rel != "svc.go" || !a.WantsFocus(FocusEditor) {
 		t.Fatalf("回车没打开 svc.go：%v %+v", p.Open, d)
 	}
 	wait("读 svc.go", func() bool { return d.Buf != nil })

@@ -83,9 +83,8 @@ func (p *TermPane) Gen() int { return p.gen.Count() }
 
 // TermFind 是一格终端上的查找条。
 type TermFind struct {
-	Open  bool
-	Text  string
-	Focus bool // 下一帧把键盘给查找框
+	Open bool
+	Text string
 }
 
 // TermNode 是一个终端标签里的分屏：叶子是一格（Pane），否则是左右（Row）或上下分的两半，A 占 Ratio。
@@ -521,10 +520,10 @@ func (a *App) focusPane(r *Repo, p *TermPane) {
 }
 
 // FocusTermTab 下一帧把键盘给终端标签 tab 里有键盘的那一格（底栏的或编辑器区的；改名、关查找条、关了一格之后）。
-func (a *App) FocusTermTab(tab *TermTab) { a.Ws.FocusTerm, a.Ws.FocusTab = true, tab }
+func (a *App) FocusTermTab(tab *TermTab) { a.RequestTermFocus(tab) }
 
 // focusBottom 下一帧把键盘给底栏当前的终端标签。
-func (a *App) focusBottom() { a.Ws.FocusTerm, a.Ws.FocusTab = true, nil }
+func (a *App) focusBottom() { a.RequestTermFocus(nil) }
 
 // showTerm 切到仓库、打开底栏的终端页，下一帧把键盘给它当前的那一格。
 func (a *App) showTerm(r *Repo) {
@@ -725,7 +724,11 @@ func (a *App) dropTab(r *Repo, i int) {
 	if a.Ws.Rename.Tab != nil && !slices.Contains(r.allTerms(), a.Ws.Rename.Tab) {
 		a.Ws.Rename = TermRename{}
 	}
-	a.Ws.FocusTerm, a.Ws.FocusTab = len(r.Terms) > 0, nil
+	if len(r.Terms) > 0 {
+		a.RequestTermFocus(nil)
+	} else {
+		a.DropFocus(FocusTerminal)
+	}
 	a.MarkDirty()
 }
 
@@ -862,7 +865,8 @@ func (a *App) FindInTerm() {
 // FindInPane 在一格上打开查找条、把键盘给它（编辑器区终端标签卡片头上的放大镜）。
 func (a *App) FindInPane(p *TermPane) {
 	if p.Term != nil {
-		p.Find.Open, p.Find.Focus = true, true
+		p.Find.Open = true
+		a.RequestFocusOn(FocusReq{To: FocusTermFind, Pane: p})
 	}
 }
 

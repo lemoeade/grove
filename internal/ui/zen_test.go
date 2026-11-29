@@ -70,7 +70,7 @@ func TestZen(t *testing.T) {
 
 	// Esc：编辑器里有选区时第一下是编辑器的（收起选区），不算；之后 1 s 内两下出
 	a.Exec("view.zen")
-	a.Ws.FocusDoc = true
+	a.RequestFocus(app.FocusEditor)
 	tt.Frame()
 	tt.Frame()
 	uitest.Select(d, 0, 3)

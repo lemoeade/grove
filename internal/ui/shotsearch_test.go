@@ -99,19 +99,19 @@ func TestScreenshotSearchExtras(t *testing.T) {
 		a.ShowSidebar(workspace.ModeGit)
 		a.OpenDeleteTag(r, git.Tag{Name: "v1"})
 		shot("deltag", dark)
-		a.Ws.RefDlg = app.RefDialog{}
+		a.Dismiss(a.RefDlg())
 
 		a.Fail("推送失败", errors.New("To https://github.com/owner/demo.git\n ! [rejected]        main -> main (fetch first)\nerror: failed to push some refs to 'https://github.com/owner/demo.git'\nhint: Updates were rejected because the remote contains work that you do not\nhint: have locally. This is usually caused by another repository pushing to\nhint: the same ref. If you want to integrate the remote changes, use\nhint: 'git pull' before pushing again.\nhint: See the 'Note about fast-forwards' in 'git push --help' for details.")) // 真的 git 原话，说明是 git.Explain 的
 		shot("error", dark)
-		a.W.AlertOpen = false
+		a.Dismiss(a.Alerting())
 
 		d := a.OpenFile(r, "b.txt", true)
 		wait("b.txt", func() bool { return d.Buf != nil })
 		d.Buf.Set("x" + uitest.Text(d))
 		a.ReopenWithEncoding(d, textenc.GB18030)
-		wait("重新打开的问话", func() bool { return a.Ws.ConfirmOpen })
+		wait("重新打开的问话", func() bool { return a.Confirming() != nil })
 		shot("reopen", dark)
-		a.Ws.Confirm, a.Ws.ConfirmOpen = nil, false
+		a.Cancel()
 		d.Buf.Undo()
 	}
 }

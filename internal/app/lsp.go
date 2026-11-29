@@ -1290,7 +1290,7 @@ func (a *App) lspOpenTarget(t lspTarget) {
 	j := docs.Jump{Line: t.line, Col: t.col}
 	if r, rel := a.repoOfPath(t.abs); r != nil {
 		a.OpenAt(r, rel, j, true)
-		a.Ws.FocusDoc = true
+		a.RequestFocus(FocusEditor)
 		return
 	}
 	a.openLocked(t.abs, j)
@@ -1309,7 +1309,7 @@ func (a *App) openLocked(abs string, j docs.Jump) {
 		a.Ws.Toast = i18n.Tf("%s 不在工作区的仓库里，只读打开", tildePath(abs))
 	}
 	a.jumpIn(d, j, false)
-	a.Ws.FocusDoc = true
+	a.RequestFocus(FocusEditor)
 }
 
 // LSPHover 是语言服务器给 d 里 off 处的悬停提示：缓存里有（同一个缓冲区同一版同一个词）就返回；没有就发请求、返回 nil，

@@ -1090,8 +1090,7 @@ func commitInput(a *app.App, c *wui.Context, r *app.Repo) {
 		}
 		return false
 	})
-	if r.FocusCommit {
-		r.FocusCommit = false
+	if a.TakeFocusOn(app.FocusReq{To: app.FocusCommit, Repo: r}) {
 		ta.Focus()
 	}
 	if ta.Focused() {

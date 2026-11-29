@@ -51,7 +51,7 @@ func TestImageZoom(t *testing.T) {
 	a, tt, wait := newUI(t, ws, termState(t, false))
 	r := a.Ws.Repos[0]
 	d := a.OpenFile(r, "big.png", true)
-	a.Ws.FocusDoc = true // 像在文件树里点开的
+	a.RequestFocus(app.FocusEditor) // 像在文件树里点开的
 	wait("读好", func() bool { return d.Bitmap != nil && !d.Loading })
 	tt.Frame()
 	tt.Frame()

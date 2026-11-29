@@ -13,13 +13,9 @@ import (
 // credDlgKey 给每个凭据提示一份自己的输入框状态（换下一个提示时框是新的、焦点重新落到第一栏）。
 type credDlgKey struct{ q *app.CredReq }
 
-// credDialog 是 git / ssh 要凭据时的框（a.Cred[0]，app/askpass.go）：HTTPS 用户名 + 密码 / 令牌、只要密码、
+// credDialog 是 git / ssh 要凭据时的框（a.Cred()，app/askpass.go；排着的一次露一个）：HTTPS 用户名 + 密码 / 令牌、只要密码、
 // SSH 密钥口令、确认主机指纹、认不出的提示各一种脸。都是提问的图标，右上角是发起命令的仓库；Esc / 取消 = 回不 ok。
-func credDialog(a *app.App, c *wui.Context) {
-	if len(a.Ws.Cred) == 0 {
-		return
-	}
-	q := a.Ws.Cred[0]
+func credDialog(a *app.App, c *wui.Context, q *app.CredReq) {
 	c = c.Key(credDlgKey{q})
 	t := c.Theme()
 	ready := app.CredReady(q)
@@ -107,7 +103,7 @@ func credDialog(a *app.App, c *wui.Context) {
 			submit()
 		}
 	})
-	if !open && len(a.Ws.Cred) > 0 && a.Ws.Cred[0] == q {
+	if !open && a.Cred() == q {
 		a.AnswerCred(false)
 	}
 }

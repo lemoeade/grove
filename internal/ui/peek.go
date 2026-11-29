@@ -22,10 +22,9 @@ type (
 	peekClipKey struct{ d *docs.Doc }
 )
 
-// peekSetup 在建编辑器之前：卡跟上光标（app.SyncPeek），有改动块时接管装订线的点击——点在块里开 / 关卡，
+// peekSetup 在建编辑器之前：卡跟上光标已经在 app.BeginFrame 里做了，这里只管：有改动块时接管装订线的点击——点在块里开 / 关卡，
 // 块外的行号照旧选中那一行（mygo 的 OnGutterClick 一设就是整条装订线，拖着选几行只在没有改动块的文件里有）。
 func peekSetup(a *app.App, d *docs.Doc) {
-	a.SyncPeek(d)
 	d.St.OnGutterClick = nil
 	if len(app.DocHunks(d)) == 0 {
 		return

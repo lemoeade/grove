@@ -84,8 +84,8 @@ func TestUndoMove(t *testing.T) {
 	wait("读好", func() bool { return idle(r)() && hasFile(r, "src/m.go") && m.Buf != nil })
 
 	a.MoveTree(TreeDrag{Repo: r, Paths: []string{"u.txt", "src", "README.md"}}, r, "dst")
-	a.Ws.Confirm.Fn()
-	a.Ws.ConfirmOpen = false
+	a.Accept()
+	a.Cancel()
 	if !exists(filepath.Join(root, "dst", "src", "m.go")) || m.Rel != "dst/src/m.go" {
 		t.Fatal("没移过去")
 	}
@@ -146,8 +146,8 @@ func TestUndoCreateEmpty(t *testing.T) {
 	}
 
 	a.UndoFile()
-	if a.Ws.ConfirmOpen {
-		t.Fatalf("空目录也问了：%+v", a.Ws.Confirm)
+	if a.Confirming() != nil {
+		t.Fatalf("空目录也问了：%+v", a.Confirming())
 	}
 	wait("empty 进废纸篓", func() bool { return len(moved()) == 1 })
 	if got := moved(); got[0] != filepath.Join(root, "empty") || a.Ws.Toast != "已撤销：新建文件夹 empty" {
@@ -155,8 +155,8 @@ func TestUndoCreateEmpty(t *testing.T) {
 	}
 
 	a.UndoFile()
-	if a.Ws.ConfirmOpen {
-		t.Fatalf("空文件也问了：%+v", a.Ws.Confirm)
+	if a.Confirming() != nil {
+		t.Fatalf("空文件也问了：%+v", a.Confirming())
 	}
 	wait("notes 进废纸篓", func() bool { return len(moved()) == 2 && !exists(filepath.Join(root, "notes")) })
 	wait("树里没了", func() bool { return idle(r)() && !hasFile(r, "notes/deep/todo.md") })
@@ -173,24 +173,24 @@ func TestUndoCreateDirty(t *testing.T) {
 	os.WriteFile(filepath.Join(out, "z.txt"), []byte("z\n"), 0o644)
 	os.WriteFile(filepath.Join(out, "y.txt"), nil, 0o644)
 	a.DropFiles([]string{filepath.Join(out, "z.txt"), filepath.Join(out, "y.txt")}, r, "")
-	a.Ws.Confirm.Fn()
-	a.Ws.ConfirmOpen = false
+	a.Accept()
+	a.Cancel()
 	wait("复制好", func() bool { return idle(r)() && hasFile(r, "z.txt") && len(a.Ws.FileUndo) == 1 })
 	if a.FileUndoLabel() != "复制 2 项 → 仓库根目录" {
 		t.Fatalf("撤销说明：%q", a.FileUndoLabel())
 	}
 	a.UndoFile()
-	if !a.Ws.ConfirmOpen || a.Ws.Confirm.Title != "撤销“复制 2 项 → 仓库根目录”？" || a.Ws.Confirm.Button != "移到废纸篓" ||
-		a.Ws.Confirm.Message != "撤销新建会把 z.txt、y.txt 移到废纸篓（可以在废纸篓找回）" {
-		t.Fatalf("没先问：%+v", a.Ws.Confirm)
+	if a.Confirming() == nil || a.Confirming().Title != "撤销“复制 2 项 → 仓库根目录”？" || a.Confirming().Button != "移到废纸篓" ||
+		a.Confirming().Message != "撤销新建会把 z.txt、y.txt 移到废纸篓（可以在废纸篓找回）" {
+		t.Fatalf("没先问：%+v", a.Confirming())
 	}
-	a.Ws.ConfirmOpen, a.Ws.Confirm = false, nil
+	a.Cancel()
 	if len(a.Ws.FileUndo) != 1 || len(moved()) != 0 {
 		t.Fatal("取消了还是动了")
 	}
 	a.UndoFile()
-	a.Ws.Confirm.Fn()
-	a.Ws.ConfirmOpen = false
+	a.Accept()
+	a.Cancel()
 	wait("进废纸篓", func() bool { return len(moved()) == 2 })
 	if exists(filepath.Join(root, "z.txt")) || exists(filepath.Join(root, "y.txt")) || len(a.Ws.FileUndo) != 0 {
 		t.Fatal("没拿走")
@@ -204,8 +204,8 @@ func TestUndoCreateDirty(t *testing.T) {
 	wait("读好", func() bool { return w.Buf != nil })
 	w.Buf.Set("写了\n")
 	a.UndoFile()
-	if !a.Ws.ConfirmOpen || !strings.Contains(a.Ws.Confirm.Message, "w.md") {
-		t.Fatalf("写了没保存的没问：%+v", a.Ws.Confirm)
+	if a.Confirming() == nil || !strings.Contains(a.Confirming().Message, "w.md") {
+		t.Fatalf("写了没保存的没问：%+v", a.Confirming())
 	}
 }
 
@@ -228,7 +228,7 @@ func TestUndoStale(t *testing.T) {
 	a.CommitEdit()
 	os.Remove(filepath.Join(root, "gone.txt"))
 	a.UndoFile()
-	if a.Ws.Toast != "gone.txt 已经变了，不能撤销" || len(a.Ws.FileUndo) != 0 || a.Ws.ConfirmOpen || len(moved()) != 0 {
+	if a.Ws.Toast != "gone.txt 已经变了，不能撤销" || len(a.Ws.FileUndo) != 0 || a.Confirming() != nil || len(moved()) != 0 {
 		t.Fatalf("toast %q，栈 %d", a.Ws.Toast, len(a.Ws.FileUndo))
 	}
 	wait("树里", func() bool { return idle(r)() && hasFile(r, "v.txt") })

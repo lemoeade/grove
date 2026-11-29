@@ -654,11 +654,11 @@ func (a *App) acceptPalette(i int, side bool) {
 		default:
 			a.OpenFile(it.repo, it.path, true)
 		}
-		a.Ws.FocusDoc = true
+		a.RequestFocus(FocusEditor)
 	case ItemLine, ItemSymbol:
 		a.ClosePalette()
 		a.JumpHere(it.jump)
-		a.Ws.FocusDoc = true
+		a.RequestFocus(FocusEditor)
 	case ItemCommand:
 		if it.Off {
 			a.Ws.Toast = cmp.Or(a.WhyNot(it.cmd), i18n.Tf("“%s”现在不能用", it.Text))
@@ -687,7 +687,7 @@ func (a *App) acceptPalette(i int, side bool) {
 	case ItemSnippet:
 		a.ClosePalette()
 		a.InsertSnippet(a.CurrentDoc(), it.snip)
-		a.Ws.FocusDoc = true
+		a.RequestFocus(FocusEditor)
 	case ItemDeleted:
 		a.ClosePalette()
 		a.RestoreDeleted(it.path)

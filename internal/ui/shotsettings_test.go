@@ -92,7 +92,7 @@ func TestScreenshotSettingsSearch(t *testing.T) {
 	}
 	a.W.OpenDialog = func(mygo.OpenDialogOptions) ([]string, error) { return []string{pick}, nil }
 	a.Exec("app.settingsImport")
-	wait("导入的确认", func() bool { return a.Ws.Confirm != nil })
+	wait("导入的确认", func() bool { return a.Confirming() != nil })
 	for _, dark := range []bool{false, true} {
 		shot("import-confirm", dark)
 	}

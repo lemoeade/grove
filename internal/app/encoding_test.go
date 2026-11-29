@@ -85,10 +85,10 @@ func TestReopenWithEncoding(t *testing.T) {
 	wait("读好", func() bool { return x.Buf != nil && !x.Loading })
 	x.Buf.Set("改了\n")
 	b.ReopenWithEncoding(x, textenc.Big5)
-	if !b.Ws.ConfirmOpen || b.Ws.Confirm.Title != "按 Big5 重新打开 a.txt？" || b.Ws.Confirm.Message != "没保存的改动会丢掉。" || x.ForcedEnc != "" {
-		t.Fatalf("没先问：%+v", b.Ws.Confirm)
+	if (b.Confirming() == nil) || b.Confirming().Title != "按 Big5 重新打开 a.txt？" || b.Confirming().Message != "没保存的改动会丢掉。" || x.ForcedEnc != "" {
+		t.Fatalf("没先问：%+v", b.Confirming())
 	}
-	b.Ws.Confirm.Fn()
+	b.Accept()
 	wait("重读", func() bool { return x.Enc == textenc.Big5 && !x.Loading && !x.Modified() })
 	if x.Buf.String() == "改了\n" {
 		t.Fatal("点了重新打开还留着改动")

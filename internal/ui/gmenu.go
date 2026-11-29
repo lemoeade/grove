@@ -278,7 +278,7 @@ func gmenuView(a *app.App, c *wui.Context, chose bool) {
 	}
 	if !m.IsOpen() {
 		if a.Ws.MenuByKey && a.Ws.MenuShown > 0 && !chose {
-			a.Ws.FocusTree = true // 键盘开的菜单没选就关了：键盘回到文件树
+			a.RequestFocus(app.FocusFiles) // 键盘开的菜单没选就关了：键盘回到文件树
 		}
 		a.Ws.MenuShown, a.Ws.MenuByKey = 0, false
 		return

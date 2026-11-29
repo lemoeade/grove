@@ -287,38 +287,37 @@ func linkedTag(c *wui.Context, r *app.Repo, onAccent bool) {
 }
 
 // worktreeDialog 是新建 / 锁定 / 移除工作树的对话框（app.WtDialog，dialogFrame 420 宽）。
-func worktreeDialog(a *app.App, c *wui.Context) {
-	d := &a.Ws.WtDialog
+func worktreeDialog(a *app.App, c *wui.Context, d *app.WorktreeDialog) {
 	r := d.Repo
 	if r == nil || a.RepoFor(r.Root) != r {
-		a.Ws.WtDialog = app.WorktreeDialog{}
+		a.Dismiss(d)
 		return
 	}
 	var o dialogOpts
 	var body, footer func()
 	switch d.Kind {
 	case app.WtNew:
-		o, body, footer = newWorktreeDlg(a, c, r)
+		o, body, footer = newWorktreeDlg(a, c, d, r)
 	case app.WtLock:
-		o, body, footer = lockWorktreeDlg(a, c)
+		o, body, footer = lockWorktreeDlg(a, c, d)
 	case app.WtRemove:
-		o, body, footer = removeWorktreeDlg(a, c, r)
+		o, body, footer = removeWorktreeDlg(a, c, d, r)
 	}
 	if len(a.Ws.Repos) > 1 && d.Kind != app.WtNew { // 新建的说明里有仓库名
 		o.Repo = r.Name
 	}
 	o.Width = 420
-	dialogFrame(c, &d.Open, o, body, footer)
-	if !a.Ws.WtDialog.Open {
-		a.Ws.WtDialog = app.WorktreeDialog{}
+	open := true
+	dialogFrame(c, &open, o, body, footer)
+	if !open {
+		a.Dismiss(d)
 	}
 }
 
 // newWorktreeDlg 是"新建工作树"：新分支（名字、起点）或已有的本地分支，目录（默认跟着分支名），建好后打开的勾。
 // 名字、目录框里 ⏎ 是新建（以前只能点按钮）。
-func newWorktreeDlg(a *app.App, c *wui.Context, r *app.Repo) (dialogOpts, func(), func()) {
+func newWorktreeDlg(a *app.App, c *wui.Context, d *app.WorktreeDialog, r *app.Repo) (dialogOpts, func(), func()) {
 	t := c.Theme()
-	d := &a.Ws.WtDialog
 	o := dialogOpts{Title: i18n.T("新建工作树"), Note: i18n.Tf("给 %s 再检出一份，在另一个目录里同时改另一个分支", r.Name), Hint: i18n.T("新建")}
 	submitted := func(in wui.Element) {
 		if in.Submitted() && a.WtCanCreate() {
@@ -398,7 +397,7 @@ func newWorktreeDlg(a *app.App, c *wui.Context, r *app.Repo) (dialogOpts, func()
 	}
 	footer := func() {
 		if dlgButton(c, i18n.T("取消"), btnPlain, false, false) {
-			d.Open = false
+			a.Dismiss(d)
 		}
 		if dlgButton(c, i18n.T("新建"), btnPrimary, !a.WtCanCreate(), false) {
 			a.CreateWorktree()
@@ -421,8 +420,7 @@ func newWorktreeCmd(d *app.WorktreeDialog) string {
 }
 
 // lockWorktreeDlg 是"锁定工作树"：原因可空。
-func lockWorktreeDlg(a *app.App, c *wui.Context) (dialogOpts, func(), func()) {
-	d := &a.Ws.WtDialog
+func lockWorktreeDlg(a *app.App, c *wui.Context, d *app.WorktreeDialog) (dialogOpts, func(), func()) {
 	o := dialogOpts{Title: i18n.Tf("锁定工作树 %s", wtTitle(d.Wt)), Hint: i18n.T("锁定"),
 		Note: i18n.T("锁着的工作树清理时不会被清掉（比如它在拔掉的 U 盘上），移除时要多确认一次。")}
 	body := func() {
@@ -432,7 +430,7 @@ func lockWorktreeDlg(a *app.App, c *wui.Context) (dialogOpts, func(), func()) {
 	}
 	footer := func() {
 		if dlgButton(c, i18n.T("取消"), btnPlain, false, false) {
-			d.Open = false
+			a.Dismiss(d)
 		}
 		if dlgButton(c, i18n.T("锁定"), btnPrimary, false, false) {
 			a.DoLockWorktree()
@@ -442,16 +440,15 @@ func lockWorktreeDlg(a *app.App, c *wui.Context) (dialogOpts, func(), func()) {
 }
 
 // removeWorktreeDlg 是"移除工作树"：路径、分支、有几处改动，"同时删除分支"默认不勾；红的，⏎ 移除。
-func removeWorktreeDlg(a *app.App, c *wui.Context, r *app.Repo) (dialogOpts, func(), func()) {
+func removeWorktreeDlg(a *app.App, c *wui.Context, d *app.WorktreeDialog, r *app.Repo) (dialogOpts, func(), func()) {
 	t := c.Theme()
-	d := &a.Ws.WtDialog
 	w := d.Wt
 	note := i18n.T("会删掉这个目录（git worktree remove）；分支和提交还在。")
 	if info := r.WtInfo[w.Path]; info != nil && info.Dirty > 0 {
 		note = i18n.Tf("这个工作树有 %s 处未提交的改动：git 会先拒绝，再问一次才强制移除，改动就丢了。", strconv.Itoa(info.Dirty))
 	}
 	remove := func() {
-		if d.Open { // ⏎ 和点按钮同一帧只跑一次
+		if a.Shown(d) { // ⏎ 和点按钮同一帧只跑一次
 			a.DoRemoveWorktree()
 		}
 	}
@@ -468,7 +465,7 @@ func removeWorktreeDlg(a *app.App, c *wui.Context, r *app.Repo) (dialogOpts, fun
 	}
 	footer := func() {
 		if dlgButton(c, i18n.T("取消"), btnPlain, false, false) {
-			d.Open = false
+			a.Dismiss(d)
 		}
 		if dlgButton(c, i18n.T("移除"), btnDanger, false, true) {
 			remove()

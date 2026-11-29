@@ -89,15 +89,15 @@ func TestTermInEditor(t *testing.T) {
 	a.Ws.Toast = ""
 	a.CloseDoc(d)
 	tt.Frame()
-	if a.Ws.Confirm == nil || !tt.HasText("关闭终端标签？") || !tt.HasText("“sleep”还在运行，关掉终端会结束它。") {
-		t.Fatalf("有命令在跑没问：%+v", a.Ws.Confirm)
+	if a.Confirming() == nil || !tt.HasText("关闭终端标签？") || !tt.HasText("“sleep”还在运行，关掉终端会结束它。") {
+		t.Fatalf("有命令在跑没问：%+v", a.Confirming())
 	}
 	mustClick(t, tt, "取消")
 	if len(termDocs()) != 1 || p.Term == nil {
 		t.Fatal("取消了还是关了")
 	}
 	mustClick(t, tt, "关闭 终端 2")
-	if a.Ws.Confirm == nil {
+	if a.Confirming() == nil {
 		t.Fatal("点 × 没问")
 	}
 	mustClick(t, tt, "关闭")
@@ -115,8 +115,8 @@ func TestTermInEditor(t *testing.T) {
 	wait("认领到 shell 的进程号", func() bool { return p.Job() == "" })
 	tt.Key(wui.Cmd, wui.KeyW)
 	tt.Frame()
-	if a.Ws.Confirm != nil || len(termDocs()) != 0 || len(r.EdTerms) != 0 {
-		t.Fatalf("没命令的 ⌘W：confirm=%v，标签 %d", a.Ws.Confirm, len(termDocs()))
+	if a.Confirming() != nil || len(termDocs()) != 0 || len(r.EdTerms) != 0 {
+		t.Fatalf("没命令的 ⌘W：confirm=%v，标签 %d", a.Confirming(), len(termDocs()))
 	}
 	if cur := a.CurrentDoc(); cur == nil || cur.Rel != "README.md" {
 		t.Fatalf("关了终端标签之后当前标签 %v", cur)
@@ -155,7 +155,7 @@ func TestTermInEditor(t *testing.T) {
 	if _, rt := a.TermTabOf(ds[0]); rt != r.EdTerms[0] || !slices.ContainsFunc(a.AllDocs(), func(d *docs.Doc) bool { return d.Rel == "README.md" }) {
 		t.Fatal("重开后标签对不上编辑器区的终端，或别的标签丢了")
 	}
-	a.Ws.FocusDoc = true
+	a.RequestFocus(app.FocusEditor)
 	p = ready(r.EdTerms[0])
 	if text := p.Term.Text(); !strings.Contains(text, "上次的输出（") || !strings.Contains(text, "keep-9") {
 		t.Fatalf("重开后没喂回上次的输出：\n%s", text[max(0, len(text)-500):])

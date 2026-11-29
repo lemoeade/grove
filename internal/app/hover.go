@@ -75,7 +75,7 @@ func (a *App) OpenHoverSite(h *Hover) {
 		return
 	}
 	a.OpenAt(s.r, s.rel, docs.Jump{Line: s.line}, true)
-	a.Ws.FocusDoc = true
+	a.RequestFocus(FocusEditor)
 }
 
 // siteLines 是那处声明所在文件的行和声明在其中第几行：开着的读缓冲区（没存的改动也算，只取声明上下一段），

@@ -13,11 +13,10 @@ import (
 
 // refDialog 是分支改名、新建 / 删除标签、远程改名 / 添加共用的对话框（app.RefDlg，照"新建分支"做，dialogFrame）：
 // 标题、一句说明、一两个输入框（删标签是"同时删除远程上的"勾选和红按钮）、底下是会跑的命令。
-func refDialog(a *app.App, c *wui.Context) {
-	d := &a.Ws.RefDlg
+func refDialog(a *app.App, c *wui.Context, d *app.RefDialog) {
 	r := d.Repo
 	if r == nil || a.RepoFor(r.Root) != r {
-		a.Ws.RefDlg = app.RefDialog{}
+		a.Dismiss(d)
 		return
 	}
 	name := strings.TrimSpace(d.Name)
@@ -76,7 +75,7 @@ func refDialog(a *app.App, c *wui.Context) {
 	}
 	submit := func() {
 		if ok {
-			d.Open = false
+			a.Dismiss(d)
 			run()
 		}
 	}
@@ -88,7 +87,8 @@ func refDialog(a *app.App, c *wui.Context) {
 	if d.Kind == app.DlgDeleteTag { // 没有输入框：⏎ 直接删，按钮是红的
 		o.Kind, o.Enter, kind = dlgDanger, submit, btnDanger
 	}
-	dialogFrame(c, &d.Open, o, func() {
+	open := true
+	dialogFrame(c, &open, o, func() {
 		switch d.Kind {
 		case app.DlgDeleteTag:
 			if rm := app.TagRemote(r); rm != "" {
@@ -136,14 +136,14 @@ func refDialog(a *app.App, c *wui.Context) {
 		}
 	}, func() {
 		if dlgButton(c, i18n.T("取消"), btnPlain, false, false) {
-			d.Open = false
+			a.Dismiss(d)
 		}
 		if dlgButton(c, button, kind, !ok, d.Kind == app.DlgDeleteTag) {
 			submit()
 		}
 	})
-	if !a.Ws.RefDlg.Open {
-		a.Ws.RefDlg = app.RefDialog{}
+	if !open {
+		a.Dismiss(d)
 	}
 }
 

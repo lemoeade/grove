@@ -37,7 +37,7 @@ func (a *App) PreviewReplace(i int, at bool) {
 	if at && d.DiffSt != nil {
 		d.ReplaceHunk = hunkAt(d.DiffSt, m.Line) + 1
 	}
-	a.Ws.FocusDoc = true
+	a.RequestFocus(FocusEditor)
 }
 
 // PreviewReplaceFirst 是替换行“全部替换”右边的“预览”：开第一个有（没排除的）结果的文件的预览。

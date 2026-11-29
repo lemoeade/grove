@@ -202,9 +202,9 @@ func TestSnippetPalette(t *testing.T) {
 	if len(a.Ws.Palette.Items) == 0 || a.Ws.Palette.Items[0].Kind != ItemSnippet || a.Ws.Palette.Items[0].Text != "hel" || a.Ws.Palette.Items[0].Detail != "打招呼" {
 		t.Fatalf("面板：%+v", a.Ws.Palette.Items)
 	}
-	a.Ws.FocusDoc = false
+	a.DropFocus(FocusEditor)
 	a.AcceptPalette(0)
-	if a.Ws.Palette.Open || !a.Ws.FocusDoc || d.Buf.String() != "package main\n\nfmt.Println(\"hi\")" || d.Snip == nil || !slices.Equal(selTexts(d), []string{"hi"}) {
+	if a.Ws.Palette.Open || !a.WantsFocus(FocusEditor) || d.Buf.String() != "package main\n\nfmt.Println(\"hi\")" || d.Snip == nil || !slices.Equal(selTexts(d), []string{"hi"}) {
 		t.Fatalf("插入：%q，会话 %v，选中 %q", d.Buf.String(), d.Snip != nil, selTexts(d))
 	}
 	a.ReloadSnippets()

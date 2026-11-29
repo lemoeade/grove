@@ -103,8 +103,8 @@ func TestFetchAllPullAll(t *testing.T) {
 	if r := a.Ws.Repos[0]; r.Status.Behind != 1 {
 		t.Errorf("抓取后 ok 应落后 1：%+v", r.Status)
 	}
-	if a.W.AlertOpen {
-		t.Errorf("全部抓取不弹失败窗口：%q", a.W.AlertMsg)
+	if a.Alerting() != nil {
+		t.Errorf("全部抓取不弹失败窗口：%q", a.AlertShown().Msg)
 	}
 
 	// 全部拉取：ok 快进，bad 失败，none 没有上游跳过
@@ -148,8 +148,8 @@ func TestQueueCancel(t *testing.T) {
 	if len(a.W.Output) != 2 || !a.W.Output[0].Failed || !strings.HasSuffix(a.W.Output[0].Text, "已取消：慢命令") || a.W.Output[1].Title != "$ git add -A" {
 		t.Fatalf("输出：%+v", a.W.Output)
 	}
-	if a.W.AlertOpen {
-		t.Errorf("没留下锁文件不该弹窗：%q", a.W.AlertMsg)
+	if a.Alerting() != nil {
+		t.Errorf("没留下锁文件不该弹窗：%q", a.AlertShown().Msg)
 	}
 
 	// 取消时仓库里有 index.lock：提醒，不删
@@ -159,15 +159,15 @@ func TestQueueCancel(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.CancelOp(r)
-	wait("取消", func() bool { return r.Running() == nil && a.W.AlertOpen })
-	if a.W.AlertTitle != "取消后留下了锁文件" || !strings.Contains(a.W.AlertMsg, "index.lock") {
-		t.Errorf("锁文件提醒：%q %q", a.W.AlertTitle, a.W.AlertMsg)
+	wait("取消", func() bool { return r.Running() == nil && a.Alerting() != nil })
+	if a.AlertShown().Title != "取消后留下了锁文件" || !strings.Contains(a.AlertShown().Msg, "index.lock") {
+		t.Errorf("锁文件提醒：%q %q", a.AlertShown().Title, a.AlertShown().Msg)
 	}
 	if _, err := os.Stat(lock); err != nil {
 		t.Errorf("不该删锁文件：%v", err)
 	}
 	os.Remove(lock)
-	a.W.AlertOpen = false
+	a.Dismiss(a.Alerting())
 
 	// 全部抓取排在别的命令后面时停止：它移出队列，后面的仓库不跑
 	wait("读状态", idle(r))

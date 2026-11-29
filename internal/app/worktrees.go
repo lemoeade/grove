@@ -458,7 +458,6 @@ const (
 
 // WorktreeDialog 是新建 / 锁定 / 移除工作树的对话框。
 type WorktreeDialog struct {
-	Open bool
 	Kind int
 	Repo *Repo
 	Wt   Worktree // 锁定、移除的那个
@@ -483,9 +482,12 @@ func (a *App) NewWorktree(r *Repo) {
 	if r == nil || r.Plain || !r.Loaded || r.Err != nil {
 		return
 	}
-	a.Ws.WtDialog = WorktreeDialog{Open: true, Kind: WtNew, Repo: r, NewBranch: true, OpenAfter: true}
+	a.ShowDialog(&WorktreeDialog{Kind: WtNew, Repo: r, NewBranch: true, OpenAfter: true})
 	a.WtDirFollow()
 }
+
+// WtDlg 是开着的工作树对话框，没开为 nil。
+func (a *App) WtDlg() *WorktreeDialog { return Top[*WorktreeDialog](a) }
 
 // WtFreeBranches 是新建工作树时可以检出的已有本地分支：没在任何工作树里检出的。
 func (r *Repo) WtFreeBranches() []string {
@@ -508,8 +510,8 @@ func (d *WorktreeDialog) WtBranch() string {
 
 // WtDirFollow 在分支变了之后（用户没改过目录时）把目录换成默认的。
 func (a *App) WtDirFollow() {
-	d := &a.Ws.WtDialog
-	if d.DirEdited || d.Repo == nil {
+	d := a.WtDlg()
+	if d == nil || d.DirEdited || d.Repo == nil {
 		return
 	}
 	d.Dir = WtDefaultDir(d.Repo, d.WtBranch())
@@ -530,7 +532,10 @@ func WtDefaultDir(r *Repo, branch string) string {
 
 // WtDirExists 是对话框里的目录已经有东西了（不让建）。按目录缓存，不是每帧都去看磁盘。
 func (a *App) WtDirExists() bool {
-	d := &a.Ws.WtDialog
+	d := a.WtDlg()
+	if d == nil {
+		return false
+	}
 	dir := strings.TrimSpace(d.Dir)
 	if dir != d.dirFor {
 		d.dirFor = dir
@@ -542,19 +547,22 @@ func (a *App) WtDirExists() bool {
 
 // WtCanCreate 是新建对话框里填的能建：有分支、目录是绝对路径且还不存在。
 func (a *App) WtCanCreate() bool {
-	d := &a.Ws.WtDialog
+	d := a.WtDlg()
+	if d == nil {
+		return false
+	}
 	dir := strings.TrimSpace(d.Dir)
 	return d.WtBranch() != "" && filepath.IsAbs(dir) && !a.WtDirExists()
 }
 
 // CreateWorktree 按对话框建工作树（git worktree add），建好后（勾着的话）在工作区中打开。
 func (a *App) CreateWorktree() {
-	d := a.Ws.WtDialog
-	r := d.Repo
-	if r == nil || !a.WtCanCreate() {
+	d := a.WtDlg()
+	if d == nil || d.Repo == nil || !a.WtCanCreate() {
 		return
 	}
-	a.Ws.WtDialog.Open = false
+	r := d.Repo
+	a.Dismiss(d)
 	dir := filepath.Clean(strings.TrimSpace(d.Dir))
 	branch := d.WtBranch()
 	args := []string{"worktree", "add"}
@@ -579,13 +587,16 @@ func (a *App) CreateWorktree() {
 
 // LockWorktree 打开"锁定工作树"对话框（填原因，可空）。
 func (a *App) LockWorktree(r *Repo, w Worktree) {
-	a.Ws.WtDialog = WorktreeDialog{Open: true, Kind: WtLock, Repo: r, Wt: w}
+	a.ShowDialog(&WorktreeDialog{Kind: WtLock, Repo: r, Wt: w})
 }
 
 // DoLockWorktree 按对话框锁定（git worktree lock）：锁着的工作树 prune 不清、remove 要强制两次。
 func (a *App) DoLockWorktree() {
-	d := a.Ws.WtDialog
-	a.Ws.WtDialog.Open = false
+	d := a.WtDlg()
+	if d == nil {
+		return
+	}
+	a.Dismiss(d)
 	args := []string{"worktree", "lock"}
 	if reason := strings.TrimSpace(d.Reason); reason != "" {
 		args = append(args, "--reason", reason)
@@ -603,14 +614,17 @@ func (a *App) RemoveWorktree(r *Repo, w Worktree) {
 	if a.Blocked(RemoveWorktreeWhy(r, w)) {
 		return
 	}
-	a.Ws.WtDialog = WorktreeDialog{Open: true, Kind: WtRemove, Repo: r, Wt: w}
+	a.ShowDialog(&WorktreeDialog{Kind: WtRemove, Repo: r, Wt: w})
 }
 
 // DoRemoveWorktree 按对话框移除（git worktree remove）。git 因为有改动或锁着不肯时再问一次，点了才 --force；
 // 移除了的工作树是工作区里的一段就把那段拿掉、关掉它没改过的文件标签；勾了"同时删除分支"再删分支。
 func (a *App) DoRemoveWorktree() {
-	d := a.Ws.WtDialog
-	a.Ws.WtDialog.Open = false
+	d := a.WtDlg()
+	if d == nil {
+		return
+	}
+	a.Dismiss(d)
 	a.removeWorktree(d.Repo, d.Wt, d.DeleteBranch, false)
 }
 

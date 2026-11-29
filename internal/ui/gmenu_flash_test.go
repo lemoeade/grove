@@ -5,6 +5,7 @@ import (
 
 	wui "github.com/egoist/mygo/ui"
 
+	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/testutil"
 )
 
@@ -51,7 +52,7 @@ func TestGroveMenuNoFlash(t *testing.T) {
 		t.Fatalf("松开右键：开着 %v，选了 %v", a.Ws.Menu.IsOpen(), a.Ws.Menu.Chosen())
 	}
 	// 窗口里别的元素拿键盘：留着
-	a.Ws.FocusTree = true
+	a.RequestFocus(app.FocusFiles)
 	tt.Frame()
 	tt.Frame()
 	tt.Frame()

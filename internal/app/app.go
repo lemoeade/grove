@@ -52,7 +52,6 @@ type Repo struct {
 	GitFold      int             // Git 栏里这个仓库段的折叠：FoldAuto / FoldOpen / FoldClosed
 	GroupToggled map[string]bool // Git 栏里这个仓库段点过、和默认（贮藏收着，别的展开）反过来的分组（GroupKey）
 	CommitOpen   bool            // 用户点开了段底的"提交…"
-	FocusCommit  bool            // 下一帧把焦点给这个仓库的提交信息框
 
 	Hist     History
 	Files    files.Tree
@@ -148,8 +147,11 @@ type ConfirmReq struct {
 }
 
 // BranchDialog 是"新建分支"对话框的状态。
+// BranchDlg 是开着的新建分支对话框，没开为 nil。
+func (a *App) BranchDlg() *BranchDialog { return Top[*BranchDialog](a) }
+
+// BranchDialog 是新建分支对话框填的东西。
 type BranchDialog struct {
-	Open bool
 	Name string
 	From string // 新分支的起点（空 = 当前 HEAD；历史里"从这里新建分支"会填短哈希）
 	Repo *Repo  // 建在哪个仓库（历史里从某个提交新建时是那个提交的仓库）；nil = 当前仓库
@@ -158,7 +160,7 @@ type BranchDialog struct {
 // OpenNewBranch 开"新建分支"对话框：建在 r 里（nil = 当前仓库），从 from 起（空 = 那个仓库的 HEAD）。
 // 菜单栏、各仓库的分支 / Git 菜单、历史里"从这里新建分支"都走这里，哪个仓库的菜单就建在哪个仓库。
 func (a *App) OpenNewBranch(r *Repo, from string) {
-	a.Ws.Branch = BranchDialog{Open: true, From: from, Repo: r}
+	a.ShowDialog(&BranchDialog{From: from, Repo: r})
 }
 
 // 底栏的标签。
@@ -186,6 +188,9 @@ type Window struct {
 	Lay workspace.Panels
 	// View 是 ui 包自己的每窗口状态（ui.winState）：app 不看，只替它挂着
 	View         any
+	after        []func()                                       // AfterFrame 排的、这一帧画完再做的事（frame.go）
+	ticked       []*docs.Doc                                    // 这一帧 BeginFrame 同步过的标签（EndFrame 看半路换没换）
+	focus        FocusReq                                       // 还没被界面拿走的焦点请求（focus.go）
 	saveQueued   bool                                           // MarkDirty 排了一次 Flush 还没跑
 	OutList      ui.ListState                                   // 底栏的输出，跟着最新一条
 	Trash        func(path string) error                        // 移到废纸篓；默认 mygo.Shell.TrashItem，测试里换掉
@@ -203,11 +208,7 @@ type Window struct {
 	LastCrash    string                                         // 上次崩溃留下的日志（main 里给），没有为空
 	clock        func() time.Time                               // 测试换的钟；nil 为 time.Now
 	fgJobs       func([]int) map[int]string                     // 测试换的前台命令；nil 为 ps
-	AlertOpen    bool
-	AlertErr     bool // 出错（Fail）：对话框头是红的 ✕，否则是提示
-	AlertTitle   string
-	AlertMsg     string
-	AlertDetail  string // git.Explain 认出来时 git 原话的最后几行（等宽小字，在说明下面），否则空
+	dialogs      []Dialog                                       // 叠着的对话框，从下到上（dialogs.go）
 	Output       []LogEntry
 	BottomTab    int
 	Proc         *Process         // 和系统打交道的接缝（剪贴板、termd、语言服务器、更新），System 的副本；测试换自己这份
@@ -324,7 +325,6 @@ type Workspace struct {
 	dirInfos     map[FileKey]*dirInfo          // 目录行悬停提示的大小、最近改动（dirtip.go）
 	Edit         *TreeEdit                     // 文件树里正在输入的名字（新建 / 重命名），nil 为没有
 	TreeFocused  bool                          // 这一帧文件树有焦点（界面每帧写；⌘N 据此决定建在哪）
-	FocusTree    bool                          // 下一帧把焦点还给文件树（输入框收起之后）
 
 	wtShowOn    bool                   // 上次套上的"在 Git 栏显示工作树"（syncShownGroups 比它认出开关变了）
 	stashShowOn bool                   // 上次套上的"在 Git 栏显示贮藏"
@@ -339,13 +339,9 @@ type Workspace struct {
 	HistAgent  bool      // 右栏历史只看 agent 写的提交（头部的四角星开关），见 ToggleHistAgent
 	HistFind   bool      // 右栏历史头部的搜索框展开着（点放大镜开，Esc 收起）
 	HistField  ui.Handle // 右栏历史的搜索框（展开时把焦点给它）
-	FocusHist  bool      // 下一帧把焦点给右栏历史的搜索框（刚点了放大镜）
 	histTyping debounce  // 历史搜索框停手之后重读
 
-	FocusDoc   bool     // 下一帧把焦点给当前标签的编辑器（从面板打开文件、跳行之后）
-	StartFocus int      // 起始页（没打开文件时的编辑区）上键盘在第几行（从 1 数，0 为不在起始页上）；↑↓ 改它
-	FocusTerm  bool     // 下一帧把焦点给当前仓库当前终端标签里有键盘的那一格（新建、分屏之后，量内存时的 WORKBENCH_FOCUS=terminal）
-	FocusTab   *TermTab // FocusTerm 给的是哪个终端标签（编辑器区的、或指名的底栏标签）；nil 为底栏当前的
+	StartFocus int // 起始页（没打开文件时的编辑区）上键盘在第几行（从 1 数，0 为不在起始页上）；↑↓ 改它
 
 	BottomMax bool // 底栏最大化着（bottommax.go，不持久；底栏关着时不算，看 BottomMaxed）
 
@@ -365,31 +361,19 @@ type Workspace struct {
 	home        *Repo // 没有仓库时（空工作区）终端所在的家目录，不在 Repos 里，见 TermRepo
 
 	// 对话框和提示
-	Confirm     *ConfirmReq
-	ConfirmOpen bool
-	CloseReq    *docs.Doc // 等用户决定存不存的要关的标签
-	CloseOpen   bool
-	Leave       *Leave // 退出或换工作区之前在问的（workspaces.go），nil 为没有
-	ForceClose  bool   // 问完了要退出，这次关窗口不再拦
-	Branch      BranchDialog
-	WtDialog    WorktreeDialog // 新建 / 锁定 / 移除工作树（worktrees.go）
-	RefDlg      RefDialog      // 分支改名、新建 / 删除标签、远程改名 / 添加（gitrefs.go）
-	Toast       string         // 下一帧要显示的 toast
-	Batch       *Batch         // 正在跑的全部抓取 / 全部拉取，nil 为没有
-	Cred        []*CredReq     // 等用户回答的凭据提示，框一次一个（askpass.go）
-	credCache   map[string]credPass
-	Clones      []*Clone    // 正在跑的克隆（clone.go），侧栏顶上一个一行
-	CloneDlg    CloneDialog // "克隆仓库"对话框
+	Leave      *Leave // 退出或换工作区之前在问的（workspaces.go），nil 为没有
+	ForceClose bool   // 问完了要退出，这次关窗口不再拦
+	Toast      string // 下一帧要显示的 toast
+	Batch      *Batch // 正在跑的全部抓取 / 全部拉取，nil 为没有
+	credCache  map[string]credPass
+	Clones     []*Clone // 正在跑的克隆（clone.go），侧栏顶上一个一行
 
 	Probs    Problems     // 检查报的问题（lint.go）：所有仓库一起，换工作区时不带过去
 	ProbList ui.ListState // 底栏的问题列表
 	ProbSel  int          // 问题列表里选中的行，-1 为无
 
 	LastRefresh time.Time
-	watching    bool      // StartWatching 之后、Close 之前：新加的仓库也开监听
-	RemoveReq   *Repo     // 右键选了"从列表移除"，这一帧列表画完后再处理
-	MoveReq     *RepoMove // 拖仓库行松手、菜单的上移 / 下移，这一帧列表画完后再挪
-	RevealReq   *docs.Doc // 标签菜单选了"在文件树里显示"，这一帧画完再做
+	watching    bool // StartWatching 之后、Close 之前：新加的仓库也开监听
 
 	menuSig string
 }
@@ -725,15 +709,13 @@ func (a *App) TotalChanges() int {
 
 // Ask 让用户确认一步会改仓库或丢东西的操作；点了 button 才跑 fn。
 func (a *App) Ask(title, message, button string, fn func()) {
-	a.Ws.Confirm = &ConfirmReq{Title: title, Message: message, Button: button, Fn: fn}
-	a.Ws.ConfirmOpen = true
+	a.ShowDialog(&ConfirmReq{Title: title, Message: message, Button: button, Fn: fn})
 }
 
 // AskDanger 是 Ask 的危险版：删分支 / 标签 / 远程、丢弃改动、重置 --hard、强制推送、移除工作树、中止变基 / 合并、丢弃贮藏这一类，
 // 对话框是红的警告和红按钮；保存时盖掉磁盘上别人的改动、换编码丢掉没保存的、撤销 / 修改推送过的提交也是。
 func (a *App) AskDanger(title, message, button string, fn func()) {
-	a.Ask(title, message, button, fn)
-	a.Ws.Confirm.Danger = true
+	a.ShowDialog(&ConfirmReq{Title: title, Message: message, Button: button, Fn: fn, Danger: true})
 }
 
 // inRepo 给整个仓库范围的确认（丢弃全部、强制推送、重置、删分支……）的标题前加上“仓库名：”，工作区里只有一个仓库时不加。
@@ -747,13 +729,14 @@ func (a *App) inRepo(r *Repo, title string) string {
 
 // Fail 在窗口里弹一个错误提示。
 func (a *App) Fail(title string, err error) {
-	a.W.AlertTitle, a.W.AlertMsg, a.W.AlertDetail, a.W.AlertOpen = title, i18n.T(err.Error()), "", true // 包里的固定错误（如 search.ErrEmpty）在表里
+	al := &Alert{Err: true, Title: title, Msg: i18n.T(err.Error())} // 包里的固定错误（如 search.ErrEmpty）在表里
 	// 认出了 git / ssh 的原话：先一句人话，原话的最后几行放下面；我们自己写的话（humanErr）不认
 	var said humanErr
 	if why := git.Explain(err.Error()); why != "" && !errors.As(err, &said) {
-		a.W.AlertMsg, a.W.AlertDetail = why, tailLines(err.Error(), alertTail)
+		al.Msg, al.Detail = why, tailLines(err.Error(), alertTail)
 	}
-	a.W.AlertErr = true
+	a.dismissIf(func(d Dialog) bool { _, ok := d.(*Alert); return ok }) // 同时只一个出错提示：新的换掉旧的
+	a.ShowDialog(al)
 }
 
 // humanErr 是已经写给人看的错误（如取消后留下锁文件的那句），Fail 照原样显示、不拿 git.Explain 认。

@@ -51,7 +51,7 @@ printf '%s|%s\n' "$u" "$p" > '` + out + "'\n"
 		t.Fatal(err)
 	}
 	a.RunOp(r, "推送", "-c", "alias.ask=!"+script, "ask")
-	wait("凭据框", func() bool { return len(a.Ws.Cred) == 1 })
+	wait("凭据框", func() bool { return len(app.All[*app.CredReq](a)) == 1 })
 	tt.Frame()
 	tt.Frame()
 	if !tt.HasText("登录 git.test") || !tt.HasText("credential.helper osxkeychain") {
@@ -65,8 +65,8 @@ printf '%s|%s\n' "$u" "$p" > '` + out + "'\n"
 	if b, err := os.ReadFile(out); err != nil || string(b) != "octo|tok-123\n" {
 		t.Fatalf("git 拿到 %q %v", b, err)
 	}
-	if len(a.Ws.Cred) != 0 {
-		t.Errorf("还剩 %d 个凭据框", len(a.Ws.Cred))
+	if len(app.All[*app.CredReq](a)) != 0 {
+		t.Errorf("还剩 %d 个凭据框", len(app.All[*app.CredReq](a)))
 	}
 }
 
@@ -86,13 +86,13 @@ func TestCloneUI(t *testing.T) {
 	if !tt.HasText("克隆仓库") || !shown(tt, "git clone git@github.com:octo/hello.git hello") {
 		t.Fatalf("对话框：%v", tt.Texts())
 	}
-	a.Ws.CloneDlg.URL = "file://" + src.Root
-	a.Ws.CloneDlg.Parent = t.TempDir()
+	a.CloneDlg().URL = "file://" + src.Root
+	a.CloneDlg().Parent = t.TempDir()
 	tt.Frame()
 	tt.Key(0, wui.KeyEnter) // 焦点在地址栏
 	wait("克隆完", func() bool { return len(a.Ws.Clones) == 0 && len(a.Ws.Repos) == 2 })
-	if a.Ws.CloneDlg.Open || a.W.AlertOpen {
-		t.Fatalf("克隆完：对话框 %v，提示 %q", a.Ws.CloneDlg.Open, a.W.AlertMsg)
+	if a.CloneDlg() != nil || a.Alerting() != nil {
+		t.Fatalf("克隆完：对话框 %v，提示 %q", a.CloneDlg() != nil, a.AlertShown().Msg)
 	}
 
 	a.ShowSidebar(workspace.ModeFiles)
@@ -139,14 +139,17 @@ func TestScreenshotCredClone(t *testing.T) {
 		writeShot(t, tt, dir, name+suffix)
 	}
 	cred := func(prompt string) {
-		a.Ws.Cred = []*app.CredReq{{Prompt: askpass.Classify(prompt), Repo: r.Name}}
+		for _, q := range app.All[*app.CredReq](a) {
+			a.Dismiss(q)
+		}
+		a.ShowDialog(&app.CredReq{Prompt: askpass.Classify(prompt), Repo: r.Name})
 	}
 	for _, dark := range []bool{false, true} {
 		tt.SetDark(dark)
 		a.ShowSidebar(workspace.ModeFiles)
 
 		cred("Username for 'https://github.com': ")
-		a.Ws.Cred[0].User = "octo"
+		a.Cred().User = "octo"
 		shot("cred-user", dark)
 		cred("Password for 'https://octo@github.com': ")
 		shot("cred-pass", dark)
@@ -154,11 +157,13 @@ func TestScreenshotCredClone(t *testing.T) {
 		shot("cred-key", dark)
 		cred("The authenticity of host 'github.com (140.82.112.3)' can't be established.\nED25519 key fingerprint is SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU.\nThis key is not known by any other names.\nAre you sure you want to continue connecting (yes/no/[fingerprint])? ")
 		shot("cred-host", dark)
-		a.Ws.Cred = nil
+		for _, q := range app.All[*app.CredReq](a) {
+			a.Dismiss(q)
+		}
 
 		a.OpenClone()
 		shot("clone", dark)
-		a.Ws.CloneDlg = app.CloneDialog{}
+		a.Dismiss(a.CloneDlg())
 
 		a.Ws.Clones = []*app.Clone{{URL: "https://github.com/octo/hello-world.git", Name: "hello-world", Text: "接收对象 45%", Pct: 45}}
 		shot("cloning", dark)
@@ -166,6 +171,6 @@ func TestScreenshotCredClone(t *testing.T) {
 
 		a.Fail("推送失败", errors.New("To https://github.com/octo/demo.git\n ! [rejected]        main -> main (fetch first)\nerror: failed to push some refs to 'https://github.com/octo/demo.git'\nhint: Updates were rejected because the remote contains work that you do not\nhint: have locally. This is usually caused by another repository pushing to\nhint: the same ref. If you want to integrate the remote changes, use\nhint: 'git pull' before pushing again.\nhint: See the 'Note about fast-forwards' in 'git push --help' for details."))
 		shot("error", dark)
-		a.W.AlertOpen = false
+		a.Dismiss(a.Alerting())
 	}
 }

@@ -107,7 +107,7 @@ func TestHunkOps(t *testing.T) {
 	d.Ged.GoToHunk(1)
 	tt.Frame()
 	mustClick(t, tt, "丢弃这一块")
-	if a.Ws.Confirm == nil || !tt.HasText("丢弃 h.txt 里的这一块改动？") {
+	if a.Confirming() == nil || !tt.HasText("丢弃 h.txt 里的这一块改动？") {
 		t.Fatalf("没弹确认: texts=%q", tt.Texts())
 	}
 	mustClick(t, tt, "取消")

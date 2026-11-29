@@ -32,10 +32,7 @@ func root(a *app.App, c *wui.Context) {
 	// 换掉列表状态的动作要是在树建完以后做，这一帧的布局还拿着旧的列表
 	chose := gmenuRunChoice(a, c)
 	a.BindShortcuts(c)
-	a.SyncMenu()
-	a.AutoSaveTick()
-	a.Ws.TreeFocused = false // 文件树画出来时再写
-	a.Ws.TermFocused = false // 终端那一格画出来时再写（bottom.go 的 termPane，底栏和编辑器区的）
+	a.BeginFrame() // 菜单、自动保存、要画的编辑器标签的每帧同步（app/frame.go）
 	wui.Column(c).Fill().Children(func() {
 		titleBar(a, c.Key("title"))
 		mid := wui.Row(c).Grow(1).MinHeight(0).AlignItems(wui.Stretch)
@@ -57,7 +54,9 @@ func root(a *app.App, c *wui.Context) {
 	})
 	gmenuView(a, c, chose) // Grove 画的菜单（右键、按钮的）
 	dialogs(a, c)
-	pending(a, c)
+	if a.EndFrame() { // AfterFrame 排的事（要等列表画完的）做了、或者半路换了要画的标签：再画一帧
+		c.Invalidate()
+	}
 	if a.Ws.Toast != "" {
 		c.Toast(a.Ws.Toast)
 		a.Ws.Toast = ""
@@ -144,33 +143,4 @@ func center(a *app.App, c *wui.Context) {
 			rightBar(a, c.Key("right"))
 		}
 	})
-}
-
-// pending 处理菜单里选的、要等列表画完才能做的事（免得在列表的行循环里改列表）。
-func pending(a *app.App, c *wui.Context) {
-	if r := a.Ws.RemoveReq; r != nil {
-		a.Ws.RemoveReq = nil
-		a.RemoveRepo(r)
-		c.Invalidate()
-	}
-	if m := a.Ws.MoveReq; m != nil {
-		a.Ws.MoveReq = nil
-		a.MoveRepo(m.Repo, m.To)
-		c.Invalidate()
-	}
-	if d := a.Ws.RevealReq; d != nil {
-		a.Ws.RevealReq = nil
-		if r := a.RepoOf(d); r != nil {
-			for i, x := range a.Ws.Repos {
-				if x == r {
-					a.SelectRepo(i)
-				}
-			}
-			a.Reveal(r, d.Rel)
-			c.Invalidate()
-		}
-	}
-	if a.FollowCurrent() {
-		c.Invalidate()
-	}
 }

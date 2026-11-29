@@ -40,7 +40,7 @@ func TestOpenLink(t *testing.T) {
 		t.Fatalf("没打开东西却多了标签：%d", len(a.Ws.Docs))
 	}
 
-	if !a.OpenLink(root, "a.txt:20") || !a.Ws.FocusDoc {
+	if !a.OpenLink(root, "a.txt:20") || !a.WantsFocus(FocusEditor) {
 		t.Fatal("a.txt:20 没打开")
 	}
 	d := a.CurrentDoc()

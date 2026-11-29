@@ -80,7 +80,7 @@ func (a *App) OpenDropped(d TreeDrag, g *Group) {
 		}
 	}
 	a.UseRepo(rows[len(rows)-1].Repo)
-	a.Ws.FocusDoc = true
+	a.RequestFocus(FocusEditor)
 }
 
 // ShellText 是拖到终端上贴进去的：每一行的绝对路径（ShellQuote 过）用空格连起来，末尾一个空格，好接着敲。
@@ -531,7 +531,7 @@ func (a *App) PressTreeRow(i int, alt bool, now time.Time) {
 	if !ok || row.Note != "" || row.Edit {
 		return
 	}
-	a.Ws.FocusTree = true
+	a.RequestFocus(FocusFiles)
 	a.chooseOnly(i)
 	a.Ws.FileSel = i
 	tc := &a.Ws.treeClick
@@ -646,7 +646,7 @@ func (a *App) ApplyTreeClick() {
 	if !ok || row.Note != "" || row.Edit {
 		return
 	}
-	a.Ws.FocusTree = true
+	a.RequestFocus(FocusFiles)
 	switch {
 	case tc.mods&ui.Shift != 0 && tc.own:
 		a.extendFrom(tc.row)

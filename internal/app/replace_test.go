@@ -200,16 +200,16 @@ func TestReplaceAllAsks(t *testing.T) {
 	s.Replace = "bar"
 
 	a.ReplaceAll()
-	if !a.Ws.ConfirmOpen || a.Ws.Confirm.Title != "把 7 处换成 “bar”？" || a.Ws.Confirm.Button != "全部替换" ||
-		!strings.HasPrefix(a.Ws.Confirm.Message, "4 个文件，2 个仓库。") {
-		t.Fatalf("没先问：%+v", a.Ws.Confirm)
+	if a.Confirming() == nil || a.Confirming().Title != "把 7 处换成 “bar”？" || a.Confirming().Button != "全部替换" ||
+		!strings.HasPrefix(a.Confirming().Message, "4 个文件，2 个仓库。") {
+		t.Fatalf("没先问：%+v", a.Confirming())
 	}
 	if mustRead(t, filepath.Join(two.Root, "t.txt")) != "foo two\n" {
 		t.Fatal("问之前就换了")
 	}
 	// 问着的时候排除了一处：点了也不换
-	fn := a.Ws.Confirm.Fn
-	a.Ws.ConfirmOpen = false
+	fn := a.Confirming().Fn
+	a.Cancel()
 	a.DismissMatch(matchAt(t, s, "t.txt", 1, 0))
 	fn()
 	if a.Ws.Toast != "搜索结果变了，没有替换；再看一眼再换" || mustRead(t, filepath.Join(one.Root, "disk.txt")) != "x foo\r\ny foo\r\n" {
@@ -217,11 +217,11 @@ func TestReplaceAllAsks(t *testing.T) {
 	}
 
 	a.ReplaceAll()
-	if a.Ws.Confirm.Title != "把 6 处换成 “bar”？" || !strings.HasPrefix(a.Ws.Confirm.Message, "3 个文件，1 个仓库。") {
-		t.Fatalf("排除之后：%+v", a.Ws.Confirm)
+	if a.Confirming().Title != "把 6 处换成 “bar”？" || !strings.HasPrefix(a.Confirming().Message, "3 个文件，1 个仓库。") {
+		t.Fatalf("排除之后：%+v", a.Confirming())
 	}
-	a.Ws.Confirm.Fn()
-	a.Ws.ConfirmOpen = false
+	a.Accept()
+	a.Cancel()
 	if a.Ws.Toast != "替换了 6 处，3 个文件；1 个文件在编辑器里改了，还没保存" {
 		t.Errorf("提示 %q", a.Ws.Toast)
 	}
@@ -240,11 +240,11 @@ func TestReplaceAllAsks(t *testing.T) {
 	searchFor(t, a, wait, search.Query{Text: "two"})
 	s.Replace = ""
 	a.ReplaceAll()
-	if a.Ws.Confirm.Title != "删掉这 1 处？" {
-		t.Fatalf("删掉：%+v", a.Ws.Confirm)
+	if a.Confirming().Title != "删掉这 1 处？" {
+		t.Fatalf("删掉：%+v", a.Confirming())
 	}
-	a.Ws.Confirm.Fn()
-	a.Ws.ConfirmOpen = false
+	a.Accept()
+	a.Cancel()
 	if got := mustRead(t, filepath.Join(two.Root, "t.txt")); got != "foo \n" {
 		t.Errorf("删掉后 %q", got)
 	}
@@ -285,8 +285,8 @@ func TestDismiss(t *testing.T) {
 		t.Fatalf("挪过的排除：%q %d", rowsOf(s), s.Dismissed())
 	}
 	a.ReplaceAll()
-	a.Ws.Confirm.Fn()
-	a.Ws.ConfirmOpen = false
+	a.Accept()
+	a.Cancel()
 	if mustRead(t, filepath.Join(one.Root, "clean.go")) != "foo foo\n" {
 		t.Error("排除的文件也换了")
 	}
@@ -390,7 +390,7 @@ func TestRecentSearches(t *testing.T) {
 	// 点一条（开关跟着换）、去掉一条、全清
 	s.Globs = false
 	a.UseSearch(1)
-	if EntryOf(s.Query) != glob || !s.Globs || a.W.Shared.SearchHistory[0] != glob || !s.Focus {
+	if EntryOf(s.Query) != glob || !s.Globs || a.W.Shared.SearchHistory[0] != glob || !a.WantsFocus(FocusSearch) {
 		t.Fatalf("点了一条：%+v globs=%v %+v", s.Query, s.Globs, a.W.Shared.SearchHistory)
 	}
 	a.ForgetSearch(0)
@@ -416,7 +416,7 @@ func TestSearchScope(t *testing.T) {
 	r := a.RepoFor(one.Root)
 	s.Query.Text = "foo"
 	a.SearchIn(r, "sub")
-	if a.W.Lay.SidebarMode != "search" || !s.Focus || s.Scope == nil || s.Scope.Label() != "one/sub" {
+	if a.W.Lay.SidebarMode != "search" || !a.WantsFocus(FocusSearch) || s.Scope == nil || s.Scope.Label() != "one/sub" {
 		t.Fatalf("在此搜索：mode=%q scope=%+v", a.W.Lay.SidebarMode, s.Scope)
 	}
 	wait("搜索", func() bool { return s.Done && !s.Running })

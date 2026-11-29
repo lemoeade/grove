@@ -83,7 +83,7 @@ func TestTreeMultiSelect(t *testing.T) {
 		mustRightClickRow(t, tt, name, item...)
 	}
 	treeKey := func(mods wui.Modifiers, key wui.Key) {
-		a.Ws.FocusTree = true
+		a.RequestFocus(app.FocusFiles)
 		tt.Frame()
 		tt.Key(mods, key)
 		tt.Frame()
@@ -149,10 +149,10 @@ func TestTreeMultiSelect(t *testing.T) {
 	}
 	a.W.ShowPath = func(string) error { return errors.New("没有能打开它的应用") }
 	menu("notes.md", "更多", "用默认应用打开")
-	if !a.W.AlertOpen || a.W.AlertTitle != "打不开文件" {
-		t.Fatalf("打不开：alert=%v %q", a.W.AlertOpen, a.W.AlertTitle)
+	if a.Alerting() == nil || a.AlertShown().Title != "打不开文件" {
+		t.Fatalf("打不开：alert=%v %q", a.Alerting() != nil, a.AlertShown().Title)
 	}
-	a.W.AlertOpen = false
+	a.Dismiss(a.Alerting())
 	if len(a.Ws.Docs) != 0 {
 		t.Fatal("右键不该预览")
 	}
@@ -176,8 +176,8 @@ func TestTreeMultiSelect(t *testing.T) {
 	click(wui.Shift, "beta.go")
 	expect("⇧点一段", "alpha:notes.md", "beta:", "beta:beta.go")
 	treeKey(wui.Cmd, wui.KeyBackspace)
-	if a.Ws.Confirm != nil {
-		t.Fatalf("选中有仓库行时不该问：%q", a.Ws.Confirm.Title)
+	if a.Confirming() != nil {
+		t.Fatalf("选中有仓库行时不该问：%q", a.Confirming().Title)
 	}
 
 	// 新建文件放在光标那行（最后点的）的目录

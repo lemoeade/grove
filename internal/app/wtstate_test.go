@@ -186,10 +186,10 @@ func TestWtExpandAndNeedsYou(t *testing.T) {
 		t.Fatalf("feat 应能合并：%s", why)
 	}
 	a.MergeWorktree(r, feat)
-	if a.Ws.Confirm == nil || !a.Ws.ConfirmOpen {
+	if a.Confirming() == nil || a.Confirming() == nil {
 		t.Fatal("合并前应先问")
 	}
-	a.Ws.Confirm.Fn()
+	a.Accept()
 	wait("合并完", func() bool {
 		info := r.WtInfo[feat.Path]
 		return idle(r)() && r.Running() == nil && info != nil && info.Ahead == 0 && !r.WtLoading

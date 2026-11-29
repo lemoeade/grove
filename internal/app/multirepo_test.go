@@ -230,10 +230,10 @@ func TestConflictGroup(t *testing.T) {
 		t.Fatalf("组头的 + 不该暂存冲突的文件: %+v", repo.Status)
 	}
 	a.StageAll(repo)
-	if !a.Ws.ConfirmOpen || a.Ws.Confirm.Button != "全部暂存" || repo.Busy != "" {
-		t.Fatalf("有冲突时全部暂存应先问: %+v busy=%q", a.Ws.Confirm, repo.Busy)
+	if a.Confirming() == nil || a.Confirming().Button != "全部暂存" || repo.Busy != "" {
+		t.Fatalf("有冲突时全部暂存应先问: %+v busy=%q", a.Confirming(), repo.Busy)
 	}
-	a.Ws.Confirm.Fn()
+	a.Accept()
 	wait("全部暂存", func() bool { return idle(repo)() && repo.Status.Conflicts == 0 })
 	if repo.Status.Staged != 3 {
 		t.Errorf("全部暂存后 %+v", repo.Status)
@@ -542,8 +542,8 @@ func TestStashGroupDefault(t *testing.T) {
 func TestConfirmNamesRepo(t *testing.T) {
 	a, _, alpha, _, _, _ := threeApp(t)
 	a.DiscardAll(alpha)
-	if !a.Ws.ConfirmOpen || !a.Ws.Confirm.Danger || !strings.HasPrefix(a.Ws.Confirm.Title, "alpha：丢弃") {
-		t.Fatalf("确认框: open=%v danger=%v %q", a.Ws.ConfirmOpen, a.Ws.Confirm.Danger, a.Ws.Confirm.Title)
+	if a.Confirming() == nil || !a.Confirming().Danger || !strings.HasPrefix(a.Confirming().Title, "alpha：丢弃") {
+		t.Fatalf("确认框: open=%v danger=%v %q", a.Confirming() != nil, a.Confirming().Danger, a.Confirming().Title)
 	}
 	if alpha.Status.Unstaged == 0 {
 		t.Fatal("没确认就丢了")

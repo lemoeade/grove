@@ -51,7 +51,8 @@ func (a *App) ShowCommit(r *Repo) {
 	if !r.GitOpen() {
 		r.GitFold = FoldOpen
 	}
-	r.CommitOpen, r.FocusCommit = true, true
+	r.CommitOpen = true
+	a.RequestFocusOn(FocusReq{To: FocusCommit, Repo: r})
 	if row := slices.IndexFunc(a.GitRows(), func(cr ChangeRow) bool { return cr.Kind == RowRepo && cr.Repo == r }); row >= 0 {
 		a.Ws.ChangeList.ScrollTo(row, ui.Start)
 	}

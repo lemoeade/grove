@@ -225,9 +225,9 @@ func (a *App) CommitEdit() bool {
 	a.RefreshRepo(r, WhyFileOp)
 	if e.Kind == EditNewFile {
 		a.OpenFile(r, rel, true)
-		a.Ws.FocusDoc = true // 新文件打开就能写
+		a.RequestFocus(FocusEditor) // 新文件打开就能写
 	} else {
-		a.Ws.FocusTree = true
+		a.RequestFocus(FocusFiles)
 	}
 	return true
 }

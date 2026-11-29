@@ -80,7 +80,7 @@ func TestTreeQuickLook(t *testing.T) {
 	k.click(0, "a.txt")
 	space()
 	expect("打不开时", full("a.txt"))
-	if !a.W.AlertOpen || a.W.AlertTitle != "没法快速查看" {
-		t.Fatalf("打不开：alert=%v %q", a.W.AlertOpen, a.W.AlertTitle)
+	if a.Alerting() == nil || a.AlertShown().Title != "没法快速查看" {
+		t.Fatalf("打不开：alert=%v %q", a.Alerting() != nil, a.AlertShown().Title)
 	}
 }

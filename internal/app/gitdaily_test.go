@@ -58,12 +58,12 @@ func commitNamed(t *testing.T, root, subject string) git.Commit {
 // confirm 等确认框出来（问话可能在后台数完提交才问），检查标题，点确认。
 func confirm(t *testing.T, a *App, wait func(string, func() bool), title string) *ConfirmReq {
 	t.Helper()
-	wait("确认框", func() bool { return a.Ws.ConfirmOpen })
-	c := a.Ws.Confirm
+	wait("确认框", func() bool { return a.Confirming() != nil })
+	c := a.Confirming()
 	if c.Title != title {
 		t.Fatalf("问的是 %q，不是 %q（%s）", c.Title, title, c.Message)
 	}
-	a.Ws.ConfirmOpen, a.Ws.Confirm = false, nil
+	a.Cancel()
 	c.Fn()
 	return c
 }
@@ -101,8 +101,8 @@ func TestMergeBranch(t *testing.T) {
 
 	a.Merge(r, branchNamed(t, r, "ff"))
 	wait("合并 ff", idle(r))
-	if a.Ws.Toast != "合并 ff完成" || a.W.AlertOpen {
-		t.Fatalf("toast %q alert %v %q", a.Ws.Toast, a.W.AlertOpen, a.W.AlertMsg)
+	if a.Ws.Toast != "合并 ff完成" || a.Alerting() != nil {
+		t.Fatalf("toast %q alert %v %q", a.Ws.Toast, a.Alerting() != nil, a.AlertShown().Msg)
 	}
 	repo.Git("merge-base", "--is-ancestor", "ff", "HEAD")
 
@@ -117,8 +117,8 @@ func TestMergeBranch(t *testing.T) {
 
 	a.Merge(r, branchNamed(t, r, "clash"))
 	wait("合并 clash", func() bool { return idle(r)() && r.Extra.Ongoing == git.Merging })
-	if a.W.AlertOpen || !strings.Contains(a.Ws.Toast, "停在了冲突上") {
-		t.Fatalf("冲突应交给横幅：toast %q alert %v %q", a.Ws.Toast, a.W.AlertOpen, a.W.AlertMsg)
+	if a.Alerting() != nil || !strings.Contains(a.Ws.Toast, "停在了冲突上") {
+		t.Fatalf("冲突应交给横幅：toast %q alert %v %q", a.Ws.Toast, a.Alerting() != nil, a.AlertShown().Msg)
 	}
 	if r.Status.Conflicts != 1 || OngoingTitle(r) == "" {
 		t.Fatalf("冲突 %d 横幅 %q", r.Status.Conflicts, OngoingTitle(r))
@@ -163,8 +163,8 @@ func TestRebaseOnto(t *testing.T) {
 		}
 	}
 	wait("变基到 main", idle(r))
-	if a.Ws.Toast != "变基到 main完成" || a.W.AlertOpen {
-		t.Fatalf("toast %q alert %v %q", a.Ws.Toast, a.W.AlertOpen, a.W.AlertMsg)
+	if a.Ws.Toast != "变基到 main完成" || a.Alerting() != nil {
+		t.Fatalf("toast %q alert %v %q", a.Ws.Toast, a.Alerting() != nil, a.AlertShown().Msg)
 	}
 	if log := repo.Git("log", "--format=%s"); log != "topic two\ntopic one\nmain change\nbase" {
 		t.Fatalf("变基后的历史:\n%s", log)
@@ -179,7 +179,7 @@ func TestRebaseOnto(t *testing.T) {
 	// 已经在 main 上面了：不问、不跑，只提示
 	a.RebaseOnto(r, branchNamed(t, r, "main"))
 	wait("数提交", func() bool { return a.Ws.Toast == "topic 已经在 main 上面了，不用变基" })
-	if a.Ws.ConfirmOpen || r.Busy != "" {
+	if a.Confirming() != nil || r.Busy != "" {
 		t.Fatal("不用变基时不该问、不该跑")
 	}
 	// 当前分支没有自己的提交：问的是快进
@@ -203,8 +203,8 @@ func TestRebaseOnto(t *testing.T) {
 	a.RebaseOnto(r, branchNamed(t, r, "main"))
 	confirm(t, a, wait, "把 topic 变基到 main？")
 	wait("变基停下", func() bool { return idle(r)() && r.Extra.Ongoing == git.Rebasing })
-	if a.W.AlertOpen || !strings.Contains(a.Ws.Toast, "停在了冲突上") {
-		t.Fatalf("冲突应交给横幅：toast %q alert %v %q", a.Ws.Toast, a.W.AlertOpen, a.W.AlertMsg)
+	if a.Alerting() != nil || !strings.Contains(a.Ws.Toast, "停在了冲突上") {
+		t.Fatalf("冲突应交给横幅：toast %q alert %v %q", a.Ws.Toast, a.Alerting() != nil, a.AlertShown().Msg)
 	}
 }
 
@@ -250,12 +250,12 @@ func TestCherryPickRevert(t *testing.T) {
 		t.Errorf("别的分支上的提交应能拣：%q", why)
 	}
 	a.CherryPick(r, x)
-	if a.Ws.ConfirmOpen {
+	if a.Confirming() != nil {
 		t.Fatal("拣选不该问")
 	}
 	wait("拣选", idle(r))
 	if a.Ws.Toast != "拣选 "+x.Short+"完成" {
-		t.Fatalf("toast %q alert %q", a.Ws.Toast, a.W.AlertMsg)
+		t.Fatalf("toast %q alert %q", a.Ws.Toast, a.AlertShown().Msg)
 	}
 	if _, err := os.Stat(filepath.Join(repo.Root, "x.txt")); err != nil {
 		t.Fatal("拣选后应有 x.txt")
@@ -346,7 +346,7 @@ func TestUndoCommit(t *testing.T) {
 	repo.Git("commit", "-q", "-m", "second\n\nbody line")
 	refresh(a, r, wait)
 	a.UndoCommit(r)
-	if a.Ws.ConfirmOpen {
+	if a.Confirming() != nil {
 		t.Fatal("没推送过不该问")
 	}
 	wait("撤销", func() bool { return idle(r)() && r.CommitMsg != "" })
@@ -402,13 +402,13 @@ func TestPushForceLease(t *testing.T) {
 		t.Errorf("问话 %q", c.Message)
 	}
 	wait("强制推送", idle(r))
-	if !a.W.AlertOpen || a.W.AlertTitle != "强制推送失败" {
-		t.Fatalf("没抓取时应被拒绝：alert %v %q", a.W.AlertOpen, a.W.AlertTitle)
+	if a.Alerting() == nil || a.AlertShown().Title != "强制推送失败" {
+		t.Fatalf("没抓取时应被拒绝：alert %v %q", a.Alerting() != nil, a.AlertShown().Title)
 	}
 	if got := testutil.GitOut(t, remote, "log", "-1", "--format=%s", "main"); got != "theirs" {
 		t.Fatalf("被拒绝了远程不该变：%q", got)
 	}
-	a.W.AlertOpen = false
+	a.Dismiss(a.Alerting())
 
 	repo.Git("fetch", "-q", "origin")
 	refresh(a, r, wait)
@@ -418,8 +418,8 @@ func TestPushForceLease(t *testing.T) {
 		t.Errorf("问话 %q", c.Message)
 	}
 	wait("强制推送", idle(r))
-	if a.W.AlertOpen || a.Ws.Toast != "强制推送完成" {
-		t.Fatalf("抓取后应成功：alert %q toast %q", a.W.AlertMsg, a.Ws.Toast)
+	if a.Alerting() != nil || a.Ws.Toast != "强制推送完成" {
+		t.Fatalf("抓取后应成功：alert %q toast %q", a.AlertShown().Msg, a.Ws.Toast)
 	}
 	if got := testutil.GitOut(t, remote, "rev-parse", "main"); got != repo.Git("rev-parse", "HEAD") {
 		t.Fatal("远程应是改写后的提交")
@@ -440,7 +440,7 @@ func TestSync(t *testing.T) {
 		t.Fatalf("没上游时应和推送一样：busy %q", r.Busy)
 	}
 	wait("推送", idle(r))
-	a.W.AlertOpen = false
+	a.Dismiss(a.Alerting())
 
 	remote := bare
 	refresh(a, r, wait)
@@ -472,8 +472,8 @@ func TestSync(t *testing.T) {
 	a.W.Shared.Settings.PullMode = "" // 只快进：两边都有提交时拉取失败
 	a.Sync(r)
 	wait("同步", idle(r))
-	if !a.W.AlertOpen || a.W.AlertTitle != "拉取失败" {
-		t.Fatalf("拉取应失败：alert %v %q", a.W.AlertOpen, a.W.AlertTitle)
+	if a.Alerting() == nil || a.AlertShown().Title != "拉取失败" {
+		t.Fatalf("拉取应失败：alert %v %q", a.Alerting() != nil, a.AlertShown().Title)
 	}
 	for _, e := range a.W.Output[before:] {
 		if strings.Contains(e.Title, "push") {

@@ -195,7 +195,7 @@ func TestMarkdownSidePreview(t *testing.T) {
 
 	a, tt, wait := newUI(t, ws, "")
 	a.OpenFile(a.Ws.Repos[0], "guide.md", true)
-	a.Ws.FocusDoc = true
+	a.RequestFocus(app.FocusEditor)
 	wait("打开 guide.md", func() bool { return tt.Focused("编辑 guide.md") })
 	guide := a.CurrentDoc()
 

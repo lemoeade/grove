@@ -26,7 +26,11 @@ func (a *App) TogglePreview() {
 	}
 	d.Preview = !d.Preview
 	d.Anchor = ""
-	a.Ws.FocusDoc = !d.Preview || docs.IsSVG(d.Name())
+	if !d.Preview || docs.IsSVG(d.Name()) {
+		a.RequestFocus(FocusEditor)
+	} else {
+		a.DropFocus(FocusEditor)
+	}
 }
 
 // MarkdownOptions 是 d 的预览选项：图片从文件所在的目录读（网上的见 ImageLoader），链接交给 MarkdownLink。
@@ -72,7 +76,7 @@ func (a *App) MarkdownLink(d *docs.Doc, u string) {
 		}
 		if nd := a.CurrentDoc(); nd != nil && nd != d && nd.Kind != docs.Diff && docs.IsMarkdown(nd.Name()) {
 			nd.Preview, nd.Anchor = true, anchorName(frag)
-			a.Ws.FocusDoc = false
+			a.DropFocus(FocusEditor)
 		}
 	}
 }

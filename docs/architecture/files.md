@@ -190,8 +190,8 @@ Plain folders, "Show Ignored Files" being on, or a tree that hasn't finished loa
   `MoveRepo`: the repositories from the workspace file have their order written back to the `.code-workspace`'s `folders`
   (`workspace.Reorder`, swapping only those entries and leaving everything else as is; if it can't be written, the change
   is rolled back); those added with "Add Repository" are recorded in the session; when a folder is open as the workspace, only
-  memory changes. In the UI, dragging and removing repositories only post requests (`MoveReq` / `RemoveReq`), which
-  `pending()` in `ui/view.go` handles together after the list has been drawn, to avoid modifying the list in the middle of drawing a frame.
+  memory changes. In the UI, dragging and removing repositories only queue the move / removal with `a.AfterFrame`, which
+  `a.EndFrame()` runs after the list has been drawn, to avoid modifying the list in the middle of drawing a frame.
 
 #### File operations
 

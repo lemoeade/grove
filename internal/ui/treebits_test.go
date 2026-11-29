@@ -180,8 +180,8 @@ func TestTreeDragDwell(t *testing.T) {
 	}
 	tt.Release(x, y)
 	tt.Frame()
-	if !a.Ws.ConfirmOpen || a.Ws.Confirm.Title != "把 u.txt 复制到 other？" || !strings.Contains(a.Ws.Confirm.Message, "proj 里原来的不动") {
-		t.Fatalf("跨仓库松手没先问复制：%+v", a.Ws.Confirm)
+	if a.Confirming() == nil || a.Confirming().Title != "把 u.txt 复制到 other？" || !strings.Contains(a.Confirming().Message, "proj 里原来的不动") {
+		t.Fatalf("跨仓库松手没先问复制：%+v", a.Confirming())
 	}
 	mustClickRow(t, tt, "复制")
 	k.wait("复制到 other", func() bool { return uitest.Idle(or)() && or.Files.Has("u.txt") })

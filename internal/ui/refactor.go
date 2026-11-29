@@ -178,8 +178,7 @@ func refactorFiles(a *app.App, c *wui.Context, d *docs.Doc, w float32, focused b
 	if list.Changed() {
 		a.SelectRefactorRow(d, *st.Selected)
 	}
-	if focused && a.Ws.FocusDoc {
-		a.Ws.FocusDoc = false
+	if focused && a.TakeFocus(app.FocusEditor) {
 		st.Focus(c)
 	}
 	if st.Focused(c) {

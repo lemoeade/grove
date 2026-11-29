@@ -98,7 +98,8 @@ func histHeader(a *app.App, c *wui.Context, r *app.Repo) {
 			if find {
 				closeHistSearch(a)
 			} else {
-				a.Ws.HistFind, a.Ws.FocusHist = true, true
+				a.Ws.HistFind = true
+				a.RequestFocus(app.FocusHistory)
 			}
 		}
 		histFilter(a, c)
@@ -216,8 +217,7 @@ func histSearch(a *app.App, c *wui.Context) {
 		wui.Icon(c, iconQuestion).FontSize(iconRow).TextColor(c.Theme().TextMuted).Shrink(0).Tooltip(histSyntaxTip())
 	})
 	a.Ws.HistField.OnShortcut(c, 0, wui.KeyEscape, func() { closeHistSearch(a) })
-	if a.Ws.FocusHist {
-		a.Ws.FocusHist = false
+	if a.TakeFocus(app.FocusHistory) {
 		a.Ws.HistField.Focus(c)
 	}
 	if msg := a.HistQueryErr(); msg != "" {

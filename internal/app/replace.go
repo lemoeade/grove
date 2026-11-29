@@ -27,7 +27,7 @@ func (a *App) ShowReplace() {
 	s := &a.Ws.Search
 	s.Replacing = true
 	if s.Query.Text != "" {
-		s.Focus, s.FocusRepl = false, true
+		a.RequestFocus(FocusReplace)
 	}
 }
 

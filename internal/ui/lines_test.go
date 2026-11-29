@@ -95,7 +95,7 @@ func TestLineStaging(t *testing.T) {
 	// 丢弃 3y：先问，确认后工作区里没了，3x 和删掉的 8 还在
 	pick(text.DiffNew, 3, 3)
 	mustClick(t, tt, "丢弃选中的行…")
-	if a.Ws.Confirm == nil || !tt.HasText("丢弃 h.txt 里选中的 1 行？") {
+	if a.Confirming() == nil || !tt.HasText("丢弃 h.txt 里选中的 1 行？") {
 		t.Fatalf("没弹确认: %q", tt.Texts())
 	}
 	mustClick(t, tt, "丢弃")

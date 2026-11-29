@@ -50,7 +50,7 @@ func TestSearchEditorUI(t *testing.T) {
 		}
 	}
 	d.JumpTo(docs.Jump{Line: line})
-	a.Ws.FocusDoc = true
+	a.RequestFocus(app.FocusEditor)
 	tt.Frame()
 	tt.Frame()
 	tt.Key(0, wui.KeyEnter)

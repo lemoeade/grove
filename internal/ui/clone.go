@@ -15,8 +15,7 @@ const cloneWidth = 460
 
 // cloneDialog 是"克隆仓库"（a.CloneDlg，app/clone.go）：地址、放到（+ 选择…）、目录名（跟着地址推，改过就不跟）、
 // 含子模块；说明行是会克隆到哪，下面是会跑的命令。⏎ = 克隆。
-func cloneDialog(a *app.App, c *wui.Context) {
-	d := &a.Ws.CloneDlg
+func cloneDialog(a *app.App, c *wui.Context, d *app.CloneDialog) {
 	d.Sync()
 	parentErr, nameErr := a.CloneErrs()
 	ok := a.CloneReady()
@@ -30,7 +29,8 @@ func cloneDialog(a *app.App, c *wui.Context) {
 		note = i18n.Tf("克隆到 %s", dest)
 	}
 	o := dialogOpts{Title: i18n.T("克隆仓库"), Note: note, Width: cloneWidth, Hint: i18n.T("克隆")}
-	dialogFrame(c, &d.Open, o, func() {
+	open := true
+	dialogFrame(c, &open, o, func() {
 		dlgField(c, i18n.T("地址"), "", func() {
 			if dlgInput(c, wui.TextInput(c, &d.URL).Placeholder("https://github.com/owner/repo.git").Label(i18n.T("仓库地址")).AutoFocus()).Submitted() {
 				submit()
@@ -57,14 +57,14 @@ func cloneDialog(a *app.App, c *wui.Context) {
 		}
 	}, func() {
 		if dlgButton(c, i18n.T("取消"), btnPlain, false, false) {
-			d.Open = false
+			open = false
 		}
 		if dlgButton(c, i18n.T("克隆"), btnPrimary, !ok, false) {
 			submit()
 		}
 	})
-	if !a.Ws.CloneDlg.Open {
-		a.Ws.CloneDlg = app.CloneDialog{}
+	if !open {
+		a.Dismiss(d)
 	}
 }
 

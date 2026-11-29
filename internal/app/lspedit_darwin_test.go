@@ -23,8 +23,8 @@ func TestRefactorPartialWrite(t *testing.T) {
 	t.Cleanup(func() { syscall.Chflags(f.defAbs, 0) }) // 不然 TempDir 删不掉
 
 	a.ApplyRefactor(prev)
-	if !a.W.AlertOpen || a.W.AlertTitle != "重构没写完" || !strings.Contains(a.W.AlertMsg, "def.go") {
-		t.Fatalf("弹框 %v %q %q", a.W.AlertOpen, a.W.AlertTitle, a.W.AlertMsg)
+	if a.Alerting() == nil || a.AlertShown().Title != "重构没写完" || !strings.Contains(a.AlertShown().Msg, "def.go") {
+		t.Fatalf("弹框 %v %q %q", a.Alerting() != nil, a.AlertShown().Title, a.AlertShown().Msg)
 	}
 	if got := diskOf(t, f.defAbs); got != fixDef {
 		t.Fatalf("写失败的 def.go 变成了 %q", got)
@@ -44,7 +44,7 @@ func TestRefactorPartialWrite(t *testing.T) {
 	if u := a.Ws.Search.lastReplace; u == nil || !u.refactor || len(u.files) != 1 || u.files[0].rel != "other.go" {
 		t.Fatalf("撤销该只记 other.go：%+v", u)
 	}
-	a.W.AlertOpen = false
+	a.Dismiss(a.Alerting())
 	a.UndoReplace()
 	confirm(t, a, wait, "撤销上次重构？")
 	if diskOf(t, f.otherAbs) != fixOther || diskOf(t, f.defAbs) != fixDef {

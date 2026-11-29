@@ -99,47 +99,47 @@ func TestScreenshotDialogs(t *testing.T) {
 		shot("diff", dark)
 
 		a.DeleteBranch(r, branch("feature"))
-		wait("删分支的问话", func() bool { return a.Ws.ConfirmOpen })
+		wait("删分支的问话", func() bool { return a.Confirming() != nil })
 		shot("danger", dark)
-		a.Ws.Confirm, a.Ws.ConfirmOpen = nil, false
+		a.Cancel()
 
 		a.ResetTo(r, cs[1], app.ResetSoft)
-		wait("软重置的问话", func() bool { return a.Ws.ConfirmOpen })
+		wait("软重置的问话", func() bool { return a.Confirming() != nil })
 		shot("reset", dark)
-		a.Ws.Confirm, a.Ws.ConfirmOpen = nil, false
+		a.Cancel()
 
 		a.Fail("推送失败", errors.New("! [rejected] main -> main (fetch first)\n远程有本地没有的提交，先拉取再推送。"))
 		shot("error", dark)
-		a.W.AlertOpen = false
+		a.Dismiss(a.Alerting())
 
 		a.Exec("git.newBranch")
 		tt.Frame()
 		tt.Type("fix-dialog")
 		shot("branch", dark)
-		a.Ws.Branch = app.BranchDialog{}
+		a.Dismiss(a.BranchDlg())
 
 		a.OpenNewTag(r, "")
 		tt.Frame()
 		tt.Type("v2")
 		shot("tag", dark)
-		a.Ws.RefDlg = app.RefDialog{}
+		a.Dismiss(a.RefDlg())
 
 		a.OpenDeleteTag(r, git.Tag{Name: "v1"})
 		shot("deltag", dark)
-		a.Ws.RefDlg = app.RefDialog{}
+		a.Dismiss(a.RefDlg())
 
 		a.NewWorktree(r)
 		tt.Frame()
 		tt.Type("try-it")
 		shot("worktree", dark)
-		a.Ws.WtDialog = app.WorktreeDialog{}
+		a.Dismiss(a.WtDlg())
 
 		d := a.OpenFile(r, "b.txt", true)
 		wait("b.txt", func() bool { return d.Buf != nil })
 		d.Buf.Set("x" + uitest.Text(d))
 		a.Exec("file.close")
 		shot("closetab", dark)
-		a.Ws.CloseReq, a.Ws.CloseOpen = nil, false
+		a.Dismiss(a.CloseAsking())
 		d.Buf.Undo()
 
 		a.ShowSidebar(workspace.ModeSearch)

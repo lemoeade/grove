@@ -327,7 +327,7 @@ func dirMenu(a *app.App, m *wui.Menu, r *app.Repo, dir string, depth int) {
 		k++
 		if m.Item(name).Chosen() {
 			a.OpenFile(r, files.JoinPath(dir, name), true)
-			a.Ws.FocusDoc = true
+			a.RequestFocus(app.FocusEditor)
 		}
 	}
 	if rest := len(n.Dirs) + len(n.Files) - k; rest > 0 {

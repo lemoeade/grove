@@ -272,9 +272,9 @@ func TestCompareCommits(t *testing.T) {
 
 	// 读不了：弹错、不留比较段
 	a.CompareCommits(r, git.Commit{Hash: strings.Repeat("0", 40), Short: "0000000"}, cC)
-	wait("比较失败", func() bool { return a.W.AlertOpen })
-	if h.Compare != nil || !strings.Contains(a.W.AlertTitle, "比较提交失败") {
-		t.Errorf("失败后 compare %v alert %q", h.Compare, a.W.AlertTitle)
+	wait("比较失败", func() bool { return a.Alerting() != nil })
+	if h.Compare != nil || !strings.Contains(a.AlertShown().Title, "比较提交失败") {
+		t.Errorf("失败后 compare %v alert %q", h.Compare, a.AlertShown().Title)
 	}
 }
 
@@ -409,18 +409,16 @@ func TestDiscardChosen(t *testing.T) {
 	wait("重读", idle(beta))
 	chooseGitRows(t, a, "alpha.txt", "notes.md", "beta.go", "staged.go")
 	a.DiscardChanges(a.ChosenChanges())
-	if !a.Ws.ConfirmOpen || a.Ws.Confirm.Title != "丢弃 2 项未暂存的改动、删除 1 个未跟踪的文件？" {
-		t.Fatalf("问 %+v", a.Ws.Confirm)
+	if a.Confirming() == nil || a.Confirming().Title != "丢弃 2 项未暂存的改动、删除 1 个未跟踪的文件？" {
+		t.Fatalf("问 %+v", a.Confirming())
 	}
-	if want := "  alpha.txt\n  notes.md\n  beta.go\n"; !strings.HasPrefix(a.Ws.Confirm.Message, want) {
-		t.Errorf("问的内容 %q", a.Ws.Confirm.Message)
+	if want := "  alpha.txt\n  notes.md\n  beta.go\n"; !strings.HasPrefix(a.Confirming().Message, want) {
+		t.Errorf("问的内容 %q", a.Confirming().Message)
 	}
-	ask := a.Ws.Confirm
-	a.Ws.ConfirmOpen = false
-	ask.Fn()
+	a.Accept()
 	wait("丢弃", func() bool { return idle(alpha)() && idle(beta)() })
-	if a.Ws.Confirm != ask {
-		t.Errorf("又问了一次: %+v", a.Ws.Confirm)
+	if a.Confirming() != nil {
+		t.Errorf("又问了一次: %+v", a.Confirming())
 	}
 	if alpha.Status.Count != 0 || beta.Status.Count != 1 || beta.Status.Staged != 1 {
 		t.Fatalf("丢弃后 alpha %+v beta %+v", alpha.Status, beta.Status)
@@ -464,8 +462,8 @@ func TestOpenDiffsChosen(t *testing.T) {
 		}
 	}
 	a.OnChangeSelected(true)
-	if !a.Ws.ConfirmOpen || a.Ws.Confirm.Title != "打开 23 个 Diff？" {
-		t.Fatalf("多于 %d 个时问 %+v", OpenAsk, a.Ws.Confirm)
+	if a.Confirming() == nil || a.Confirming().Title != "打开 23 个 Diff？" {
+		t.Fatalf("多于 %d 个时问 %+v", OpenAsk, a.Confirming())
 	}
 }
 
@@ -562,15 +560,13 @@ func TestDiscardChosenSubs(t *testing.T) {
 	inner := "其中 2 个子模块只有里面的改动，这里不动（到子模块自己的仓库里丢弃）"
 	chooseGitRows(t, a, "README.md", "s/c", "s/m", "s/u")
 	a.DiscardChanges(a.ChosenChanges())
-	if !a.Ws.ConfirmOpen || a.Ws.Confirm.Title != "丢弃 2 项未暂存的改动？" {
-		t.Fatalf("问 %+v", a.Ws.Confirm)
+	if a.Confirming() == nil || a.Confirming().Title != "丢弃 2 项未暂存的改动？" {
+		t.Fatalf("问 %+v", a.Confirming())
 	}
-	if msg := a.Ws.Confirm.Message; !strings.HasPrefix(msg, "  README.md\n  c\n") || !strings.Contains(msg, "其中 1 个是子模块") || !strings.HasSuffix(msg, "\n"+inner) {
+	if msg := a.Confirming().Message; !strings.HasPrefix(msg, "  README.md\n  c\n") || !strings.Contains(msg, "其中 1 个是子模块") || !strings.HasSuffix(msg, "\n"+inner) {
 		t.Errorf("问的内容 %q", msg)
 	}
-	ask := a.Ws.Confirm
-	a.Ws.ConfirmOpen = false
-	ask.Fn()
+	a.Accept()
 	wait("丢弃", func() bool { return idle(r)() && len(outputsFor(a, "main")) == 2 })
 	if got := outputsFor(a, "main"); !slices.Equal(got, []string{"$ git restore -- README.md", "$ git submodule update -- s/c"}) {
 		t.Errorf("输出 %q", got)
@@ -588,8 +584,8 @@ func TestDiscardChosenSubs(t *testing.T) {
 	a.Ws.Toast = ""
 	chooseGitRows(t, a, "s/m", "s/u")
 	a.DiscardChanges(a.ChosenChanges())
-	if a.Ws.ConfirmOpen || a.Ws.Toast != inner {
-		t.Fatalf("全是里面改动的子模块：confirm=%v toast=%q", a.Ws.ConfirmOpen, a.Ws.Toast)
+	if a.Confirming() != nil || a.Ws.Toast != inner {
+		t.Fatalf("全是里面改动的子模块：confirm=%v toast=%q", a.Confirming() != nil, a.Ws.Toast)
 	}
 }
 

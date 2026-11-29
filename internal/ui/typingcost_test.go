@@ -41,7 +41,7 @@ func TestTypingNoFullRecompute(t *testing.T) {
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
 	d := a.OpenFile(a.Ws.Repos[0], "big.go", true)
 	wait("读好", func() bool { return d.Buf != nil && d.Base != nil && !d.Loading })
-	a.Ws.FocusDoc = true
+	a.RequestFocus(app.FocusEditor)
 	for range 3 {
 		tt.Frame()
 	}

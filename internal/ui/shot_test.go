@@ -216,7 +216,7 @@ func TestScreenshotPreviewSettings(t *testing.T) {
 	a.EnsureFiles(r)
 	wait("状态和文件树", func() bool { return uitest.Idle(r)() && r.Files.Loaded })
 	a.OpenFile(r, "docs/checklist.md", true)
-	a.Ws.FocusDoc = true
+	a.RequestFocus(app.FocusEditor)
 	wait("打开", func() bool { return tt.Focused("编辑 checklist.md") })
 	a.Reveal(r, "docs/checklist.md")
 	tt.Key(wui.Shift|wui.Cmd, wui.KeyV)

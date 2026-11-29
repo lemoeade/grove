@@ -53,7 +53,7 @@ func TestRenameBranch(t *testing.T) {
 	repo, bare := refsRepo(t)
 	a, r, wait := dailyApp(t, repo)
 	a.OpenRenameBranch(r)
-	if d := a.Ws.RefDlg; !d.Open || d.Kind != DlgRenameBranch || d.Old != "main" || d.Name != "main" {
+	if d := a.RefDlg(); d == nil || d.Kind != DlgRenameBranch || d.Old != "main" || d.Name != "main" {
 		t.Fatalf("改名对话框: %+v", d)
 	}
 	a.RenameBranch(r, "main", " trunk ")
@@ -117,7 +117,7 @@ func TestDeleteBranch(t *testing.T) {
 	wait("删 pushed", func() bool {
 		return idle(r)() && !slices.ContainsFunc(r.Branches, func(b git.Branch) bool { return b.Name == "pushed" })
 	})
-	if a.Ws.ConfirmOpen {
+	if a.Confirming() != nil {
 		t.Fatal("推送过的不该再问强制删除")
 	}
 
@@ -163,7 +163,7 @@ func TestTags(t *testing.T) {
 	}
 
 	a.OpenNewTag(r, base.Short)
-	if d := a.Ws.RefDlg; d.Kind != DlgNewTag || d.From != base.Short {
+	if d := a.RefDlg(); d == nil || d.Kind != DlgNewTag || d.From != base.Short {
 		t.Fatalf("新建标签对话框: %+v", d)
 	}
 	a.NewTag(r, "v1", "  ", "")
@@ -206,7 +206,7 @@ func TestRemotes(t *testing.T) {
 	repo.Git("push", "-q", other, "feature:x")
 	a, r, wait := dailyApp(t, repo)
 	a.OpenAddRemote(r)
-	if d := a.Ws.RefDlg; d.Kind != DlgAddRemote || d.Name != "" || d.Prefilled {
+	if d := a.RefDlg(); d == nil || d.Kind != DlgAddRemote || d.Name != "" || d.Prefilled {
 		t.Fatalf("有 origin 时添加远程: %+v", d)
 	}
 
@@ -236,7 +236,7 @@ func TestRemotes(t *testing.T) {
 	}
 	wait("删 origin", func() bool { return idle(r)() && len(r.Extra.Remotes) == 0 })
 	a.OpenAddRemote(r)
-	if d := a.Ws.RefDlg; d.Name != "origin" || !d.Prefilled {
+	if d := a.RefDlg(); d == nil || d.Name != "origin" || !d.Prefilled {
 		t.Errorf("没有 origin 时添加远程: %+v", d)
 	}
 }

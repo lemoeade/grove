@@ -236,19 +236,19 @@ func TestKeybindingsFile(t *testing.T) {
 
 	// 重置全部：先问，确定了写成空数组
 	a.ResetAllKeybindings()
-	if a.Ws.Confirm == nil || !a.Ws.ConfirmOpen {
+	if a.Confirming() == nil || a.Confirming() == nil {
 		t.Fatal("重置全部该先问")
 	}
 	if strings.Contains(read(), "[]") {
 		t.Fatal("没确定就写了")
 	}
-	a.Ws.Confirm.Fn()
+	a.Accept()
 	if got := read(); got != "[]\n" || KeysCustomized() || len(KeyErrors()) != 0 {
 		t.Errorf("重置全部以后：%q", got)
 	}
-	a.Ws.Confirm, a.Ws.ConfirmOpen = nil, false
+	a.Cancel()
 	a.ResetAllKeybindings()
-	if a.Ws.Confirm != nil {
+	if a.Confirming() != nil {
 		t.Error("没有自定义时重置全部不该问")
 	}
 
@@ -259,10 +259,10 @@ func TestKeybindingsFile(t *testing.T) {
 		t.Fatalf("读不了的文件：broken=%v %q", keyBroken, KeyErrors())
 	}
 	a.SetKeybinding(push, ui.Super|ui.Shift, ui.KeyF5)
-	if got := read(); got != "{\"command\": " || !a.W.AlertOpen || push.Key == ui.KeyF5 {
-		t.Errorf("读不了的文件不该写：%q alert=%v", got, a.W.AlertOpen)
+	if got := read(); got != "{\"command\": " || a.Alerting() == nil || push.Key == ui.KeyF5 {
+		t.Errorf("读不了的文件不该写：%q alert=%v", got, a.Alerting() != nil)
 	}
-	a.W.AlertOpen = false
+	a.Dismiss(a.Alerting())
 
 	// 在编辑器里保存了它：重读，有看不懂的说一声；别的文件不管
 	write("[{\"command\": \"git.push\", \"key\": \"cmd+shift+f4\"}, {\"command\": \"x\", \"key\": \"y\"}]")

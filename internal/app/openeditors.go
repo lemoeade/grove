@@ -59,7 +59,7 @@ func (a *App) PickOpenEditor(r OpenEditorRow) {
 		return // 这一帧里组变了（关掉、拖走），行是旧的
 	}
 	a.SelectIn(r.G, r.I)
-	a.Ws.FocusDoc = true
+	a.RequestFocus(FocusEditor)
 }
 
 // OpenEditorDetail 是一行右边的灰字：仓库名 / 所在目录（仓库根下的只有仓库名；提交里的带上短哈希），

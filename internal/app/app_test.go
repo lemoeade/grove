@@ -106,10 +106,10 @@ func TestOpsOnTempRepo(t *testing.T) {
 
 	// 没写提交信息、没暂存：提示而不跑
 	a.Commit(r)
-	if !a.W.AlertOpen || a.W.AlertMsg != "先写一句提交信息" {
-		t.Fatalf("没写信息的提交：%v %q", a.W.AlertOpen, a.W.AlertMsg)
+	if a.Alerting() == nil || a.AlertShown().Msg != "先写一句提交信息" {
+		t.Fatalf("没写信息的提交：%v %q", a.Alerting() != nil, a.AlertShown().Msg)
 	}
-	a.W.AlertOpen = false
+	a.Dismiss(a.Alerting())
 	r.CommitMsg = "测试提交"
 
 	a.Exec("git.stageAll")
@@ -142,13 +142,13 @@ func TestOpsOnTempRepo(t *testing.T) {
 	a.RefreshRepo(r, WhyManual)
 	wait("读状态", func() bool { return idle(r)() && r.Status.Unstaged == 1 })
 	a.Discard(r, r.Status.Changes[0])
-	if !a.Ws.ConfirmOpen || a.Ws.Confirm.Button != "丢弃" {
-		t.Fatalf("丢弃没先问：%+v", a.Ws.Confirm)
+	if a.Confirming() == nil || a.Confirming().Button != "丢弃" {
+		t.Fatalf("丢弃没先问：%+v", a.Confirming())
 	}
 	if data, _ := os.ReadFile(filepath.Join(root, "a.txt")); string(data) != "乱改\n" {
 		t.Fatal("还没确认就丢了")
 	}
-	a.Ws.Confirm.Fn()
+	a.Accept()
 	wait("丢弃", func() bool { return idle(r)() && r.Status.Count == 0 })
 
 	// 新建分支、切回去
@@ -160,8 +160,8 @@ func TestOpsOnTempRepo(t *testing.T) {
 	// 失败的命令：弹提示、记进输出
 	a.RunOp(r, "拉取", "pull", "--ff-only")
 	wait("拉取", idle(r))
-	if !a.W.AlertOpen || a.W.AlertTitle != "拉取失败" || !a.W.Output[len(a.W.Output)-1].Failed {
-		t.Errorf("拉取失败没提示：%v %q", a.W.AlertOpen, a.W.AlertTitle)
+	if a.Alerting() == nil || a.AlertShown().Title != "拉取失败" || !a.W.Output[len(a.W.Output)-1].Failed {
+		t.Errorf("拉取失败没提示：%v %q", a.Alerting() != nil, a.AlertShown().Title)
 	}
 }
 
@@ -223,10 +223,10 @@ func TestTabsPreviewSaveReopen(t *testing.T) {
 		t.Fatalf("关全部后 %d 个标签，toast %q", len(a.Ws.Docs), a.Ws.Toast)
 	}
 	a.Exec("file.close")
-	if !a.Ws.CloseOpen || a.Ws.CloseReq != d2 {
+	if a.CloseAsking() == nil || a.CloseAsking().Doc != d2 {
 		t.Fatal("关改过的标签没问")
 	}
-	a.Ws.CloseOpen = false
+	a.Dismiss(a.CloseAsking())
 	a.RemoveDoc(d2)
 	if len(a.Ws.Docs) != 0 || a.Ws.DocSel != -1 {
 		t.Fatalf("关完还有 %d 个，DocSel=%d", len(a.Ws.Docs), a.Ws.DocSel)

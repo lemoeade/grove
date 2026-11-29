@@ -168,14 +168,14 @@ func TestGitOps(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if !a.Ws.Branch.Open || !tt.HasText("在 demo 里从 feature 新建并切换过去") {
-		t.Fatalf("新建分支对话框没开: open=%v texts=%q", a.Ws.Branch.Open, tt.Texts())
+	if a.BranchDlg() == nil || !tt.HasText("在 demo 里从 feature 新建并切换过去") {
+		t.Fatalf("新建分支对话框没开: open=%v texts=%q", a.BranchDlg() != nil, tt.Texts())
 	}
 	tt.Type("topic/x")
 	tt.Key(0, wui.KeyEnter)
 	wait("新分支", func() bool { return uitest.Idle(r)() && r.Status.Branch == "topic/x" })
-	if a.Ws.Branch.Open || a.Ws.Branch.Name != "" {
-		t.Errorf("对话框应已关闭并清空: %+v", a.Ws.Branch)
+	if a.BranchDlg() != nil {
+		t.Errorf("对话框应已关闭并清空: %+v", a.BranchDlg())
 	}
 
 	// ⌘K 打开命令面板并带着 ">git "：回车在当前仓库跑，面板关掉，输出记进底栏的"输出"并切过去
@@ -234,11 +234,11 @@ func TestGitOps(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if a.Ws.Confirm == nil || !tt.HasText("删除未跟踪的 u.txt？") {
-		t.Fatalf("没弹确认: confirm=%v texts=%q", a.Ws.Confirm, tt.Texts())
+	if a.Confirming() == nil || !tt.HasText("删除未跟踪的 u.txt？") {
+		t.Fatalf("没弹确认: confirm=%v texts=%q", a.Confirming(), tt.Texts())
 	}
 	mustClickRow(t, tt, "取消")
-	if a.Ws.Confirm != nil || a.Ws.ConfirmOpen {
+	if a.Confirming() != nil || a.Confirming() != nil {
 		t.Error("取消后确认框还在")
 	}
 	if _, err := os.Stat(filepath.Join(root, "u.txt")); err != nil {
@@ -255,7 +255,7 @@ func TestGitOps(t *testing.T) {
 	// 没有上游时拉取按钮灰着；直接调（点时再查）也不跑，提示原因
 	a.Pull(r)
 	tt.Frame()
-	if r.Running() != nil || len(r.Queue) > 0 || a.W.AlertOpen {
+	if r.Running() != nil || len(r.Queue) > 0 || a.Alerting() != nil {
 		t.Error("没有上游时拉取不该跑")
 	}
 	mustText(t, tt, "没有上游")

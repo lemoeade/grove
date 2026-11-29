@@ -95,7 +95,7 @@ func (a *App) focusDocIn(d *docs.Doc) {
 	if i := slices.Index(a.Ws.Docs, d); i >= 0 {
 		a.SelectDoc(i)
 	}
-	a.Ws.FocusDoc = true
+	a.RequestFocus(FocusEditor)
 	a.syncChangeSel()
 }
 
@@ -186,7 +186,7 @@ func (a *App) RevealSource(d *docs.Doc, line int) {
 		a.focusDocIn(src)
 	case d.Preview:
 		d.Preview, d.Anchor = false, ""
-		a.Ws.FocusDoc = true
+		a.RequestFocus(FocusEditor)
 	default:
 		return
 	}

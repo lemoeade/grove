@@ -58,7 +58,7 @@ func refactorUICfg(t *testing.T, cfg lsptest.Config) (*app.App, *wui.Tester, fun
 		_, _, ok := sv.Text(lsp.FileURI(paths[0]))
 		return ok
 	})
-	a.Ws.FocusDoc = true
+	a.RequestFocus(app.FocusEditor)
 	wait("键盘给编辑器", func() bool { tt.Frame(); return d.Ed.Focused() })
 	return a, tt, wait, d, paths, sv
 }
@@ -126,7 +126,7 @@ func TestRefactorPreviewUI(t *testing.T) {
 	// 再改一次，用“取消”关掉：什么都不写
 	sv.Index(lsp.FileURI(paths[1]), refDisk(t, paths[1]))
 	sv.Index(lsp.FileURI(paths[2]), refDisk(t, paths[2]))
-	a.Ws.FocusDoc = true
+	a.RequestFocus(app.FocusEditor)
 	wait("键盘回到编辑器", func() bool { tt.Frame(); return a.CurrentDoc() == d && d.Ed.Focused() })
 	at = strings.Index(uitest.Text(d), "Common()") + 2
 	uitest.Select(d, at, at)

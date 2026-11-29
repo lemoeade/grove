@@ -268,10 +268,10 @@ func TestUndoReplaceOnDisk(t *testing.T) {
 	// 换了搜索词也还在
 	searchFor(t, a, wait, search.Query{Text: "x"})
 	a.UndoReplace()
-	if a.Ws.Confirm.Message != "把 3 个文件写回替换前的内容（开着的 2 个文件请在编辑器里 ⌘Z）。替换之后又改过的文件不动。" || a.Ws.Confirm.Button != "撤销" {
-		t.Fatalf("问话 %+v", a.Ws.Confirm)
+	if a.Confirming().Message != "把 3 个文件写回替换前的内容（开着的 2 个文件请在编辑器里 ⌘Z）。替换之后又改过的文件不动。" || a.Confirming().Button != "撤销" {
+		t.Fatalf("问话 %+v", a.Confirming())
 	}
-	a.Ws.ConfirmOpen = false
+	a.Cancel()
 	searchFor(t, a, wait, search.Query{Text: "foo"})
 	if got := where(s); got != "dirty.go:0:0 dirty.go:1:0" { // 磁盘上的 dirty.go 还是没存的
 		t.Fatalf("再搜 %s", got)
@@ -357,8 +357,8 @@ func TestUndoReplaceSkipsChanged(t *testing.T) {
 	searchFor(t, a, wait, search.Query{Text: "foo"})
 	a.ReplaceFile(matchAt(t, s, "d.txt", 1, 0))
 	a.UndoReplace()
-	fn := a.Ws.Confirm.Fn
-	a.Ws.ConfirmOpen = false
+	fn := a.Confirming().Fn
+	a.Cancel()
 	r.Write("e.txt", "foo\n")
 	searchFor(t, a, wait, search.Query{Text: "foo"})
 	a.ReplaceFile(0)

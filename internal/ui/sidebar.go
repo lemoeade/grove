@@ -229,8 +229,8 @@ func filesView(a *app.App, c *wui.Context, tools bool) {
 				}
 			}
 			a.Ws.TreeFocused = a.Ws.FileList.Focused(c)
-			if a.Ws.FocusTree && a.Ws.FileList.Focus(c) {
-				a.Ws.FocusTree = false
+			if a.WantsFocus(app.FocusFiles) && a.Ws.FileList.Focus(c) {
+				a.DropFocus(app.FocusFiles)
 			}
 			if a.TreeTruncated() {
 				wui.Textf(c, i18n.T("匹配太多，只显示前 %d 个"), files.FilterCap).FontSize(sideSub).TextColor(t.TextMuted).
@@ -736,7 +736,7 @@ func editRow(a *app.App, c *wui.Context, tr app.TreeRow, icon wui.Color, sel boo
 						return false
 					}
 					a.CancelEdit()
-					a.Ws.FocusTree = true
+					a.RequestFocus(app.FocusFiles)
 					return true
 				})
 			if e.Err != "" {
@@ -820,7 +820,7 @@ func repoRow(a *app.App, c *wui.Context, row wui.ListRow, tr app.TreeRow, filter
 	}
 }
 
-// repoDropTarget 让仓库行 el 接拖着的别的仓库行：停在上半 / 下半画一条插入线（插到它前面 / 后面），松手才挪（MoveReq，列表画完再挪）。
+// repoDropTarget 让仓库行 el 接拖着的别的仓库行：停在上半 / 下半画一条插入线（插到它前面 / 后面），松手才挪（AfterFrame，列表画完再挪）。
 // 挪不了的（同一个位置、跨了工作区文件和"添加仓库"两组）不画线，松手不动；跨组的给个提示。
 func repoDropTarget(a *app.App, c *wui.Context, el wui.Element, r *app.Repo) {
 	after := func() bool {
@@ -839,7 +839,8 @@ func repoDropTarget(a *app.App, c *wui.Context, el wui.Element, r *app.Repo) {
 	}
 	if d, ok := wui.Drop[app.RepoDrag](el); ok && d.Repo != r {
 		if below := after(); a.CanMoveRepoNear(d.Repo, r, below) {
-			a.Ws.MoveReq = &app.RepoMove{Repo: d.Repo, To: a.RepoNear(d.Repo, r, below)}
+			to := a.RepoNear(d.Repo, r, below)
+			a.AfterFrame(func() { a.MoveRepo(d.Repo, to) })
 		} else if a.InWsFile(d.Repo) != a.InWsFile(r) {
 			a.Ws.Toast = i18n.T("工作区文件里的仓库和后来添加的各排各的")
 		}

@@ -75,7 +75,7 @@ func (a *App) MenuRows(row TreeRow) []TreeRow {
 func (a *App) ClearTreeSel() {
 	a.Ws.FileSel = -1
 	a.Ws.FileChosen.Clear()
-	a.Ws.FocusTree = true
+	a.RequestFocus(FocusFiles)
 	a.Ws.treeClick.anchor, a.Ws.treeClick.own = FileKey{}, true // 之后的 ⇧点只选那一行
 }
 

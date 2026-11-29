@@ -81,8 +81,8 @@ func TestTreeDragMove(t *testing.T) {
 	}
 	tt.Release(x1, y1)
 	tt.Frame()
-	if a.Ws.ConfirmOpen || !exists(filepath.Join(root, "lib", "u.txt")) || exists(filepath.Join(root, "u.txt")) {
-		t.Fatalf("一个干净的文件应直接移过去：confirm=%+v", a.Ws.Confirm)
+	if a.Confirming() != nil || !exists(filepath.Join(root, "lib", "u.txt")) || exists(filepath.Join(root, "u.txt")) {
+		t.Fatalf("一个干净的文件应直接移过去：confirm=%+v", a.Confirming())
 	}
 	wait("树里 lib 展开、选中移过去的", func() bool {
 		row, ok := a.TreeRowAt(a.Ws.FileSel)
@@ -100,11 +100,11 @@ func TestTreeDragMove(t *testing.T) {
 	// 目录：先问，点"移动"才移
 	chooseRow(t, a, tt, "docs")
 	dragTo(t, tt, "docs", "lib", 0.5)
-	if !a.Ws.ConfirmOpen || a.Ws.Confirm.Title != "把 docs 移到 lib？" || !exists(filepath.Join(root, "docs")) {
-		t.Fatalf("拖目录没先问：%+v", a.Ws.Confirm)
+	if a.Confirming() == nil || a.Confirming().Title != "把 docs 移到 lib？" || !exists(filepath.Join(root, "docs")) {
+		t.Fatalf("拖目录没先问：%+v", a.Confirming())
 	}
 	mustClickRow(t, tt, "移动")
-	if a.Ws.ConfirmOpen || !exists(filepath.Join(root, "lib", "docs", "n.md")) {
+	if a.Confirming() != nil || !exists(filepath.Join(root, "lib", "docs", "n.md")) {
 		t.Fatal("点了移动没移")
 	}
 	wait("树里", func() bool { return uitest.Idle(r)() && r.Files.Has("lib/docs/n.md") })
@@ -116,8 +116,8 @@ func TestTreeDragMove(t *testing.T) {
 	if !tt.DropFiles(lib.X+lib.W/2, lib.Y+lib.H/2, filepath.Join(out, "z.txt")) {
 		t.Fatal("目录行没接访达拖来的文件")
 	}
-	if !a.Ws.ConfirmOpen || a.Ws.Confirm.Title != "把 1 项复制到 lib？" {
-		t.Fatalf("访达拖来的没先问：%+v", a.Ws.Confirm)
+	if a.Confirming() == nil || a.Confirming().Title != "把 1 项复制到 lib？" {
+		t.Fatalf("访达拖来的没先问：%+v", a.Confirming())
 	}
 	mustClickRow(t, tt, "复制")
 	wait("复制进来", func() bool { return uitest.Idle(r)() && r.Files.Has("lib/z.txt") })
@@ -130,8 +130,8 @@ func TestTreeDragMove(t *testing.T) {
 	wait("筛选", func() bool { return tt.HasText("z.txt") && !tt.HasText("docs") })
 	chooseRow(t, a, tt, "a.txt")
 	dragTo(t, tt, "a.txt", "z.txt", 0.5)
-	if a.Ws.ConfirmOpen || !exists(filepath.Join(root, "a.txt")) || a.Ws.FileChosen.Len() < 2 {
-		t.Fatalf("筛选时拖了：confirm=%v 选中 %d", a.Ws.ConfirmOpen, a.Ws.FileChosen.Len())
+	if a.Confirming() != nil || !exists(filepath.Join(root, "a.txt")) || a.Ws.FileChosen.Len() < 2 {
+		t.Fatalf("筛选时拖了：confirm=%v 选中 %d", a.Confirming() != nil, a.Ws.FileChosen.Len())
 	}
 }
 
@@ -208,8 +208,8 @@ func TestEncodingBar(t *testing.T) {
 		t.Fatalf("编不回原样的应只读：%v %v", d.St.ReadOnly, d.Lossy)
 	}
 	mustClickRow(t, tt, "转成 UTF-8…")
-	if !a.Ws.ConfirmOpen || a.Ws.Confirm.Title != "把 lossy.txt 转成 UTF-8 保存？" || !strings.Contains(a.Ws.Confirm.Message, "0x80") {
-		t.Fatalf("没先问，或没提醒字节会变：%+v", a.Ws.Confirm)
+	if a.Confirming() == nil || a.Confirming().Title != "把 lossy.txt 转成 UTF-8 保存？" || !strings.Contains(a.Confirming().Message, "0x80") {
+		t.Fatalf("没先问，或没提醒字节会变：%+v", a.Confirming())
 	}
 	mustClickRow(t, tt, "转换")
 	if got, _ := os.ReadFile(filepath.Join(root, "lossy.txt")); string(got) != "中文€\n" || d.Enc != textenc.UTF8 || d.St.ReadOnly {

@@ -150,8 +150,8 @@ func TestFilesAndEditor(t *testing.T) {
 	tt.Key(wui.Cmd, wui.KeyS)
 	tt.Frame()
 	data, _ = os.ReadFile(filepath.Join(root, "README.md"))
-	if string(data) != "本地 # demo\n\n别处改的\n" || readme.Conflict || a.Ws.ConfirmOpen {
-		t.Errorf("保留我的之后 ⌘S 应直接覆盖: %q confirm=%v", data, a.Ws.ConfirmOpen)
+	if string(data) != "本地 # demo\n\n别处改的\n" || readme.Conflict || a.Confirming() != nil {
+		t.Errorf("保留我的之后 ⌘S 应直接覆盖: %q confirm=%v", data, a.Confirming() != nil)
 	}
 
 	// 脏标签 ⌘W → 确认框，选不保存
@@ -161,7 +161,7 @@ func TestFilesAndEditor(t *testing.T) {
 	tt.Type("y")
 	tt.Key(wui.Cmd, wui.KeyW)
 	tt.Frame()
-	if !a.Ws.CloseOpen || !tt.HasText("保存对 a.txt 的修改？") {
+	if a.CloseAsking() == nil || !tt.HasText("保存对 a.txt 的修改？") {
 		t.Fatalf("关脏标签应先问: %q", tt.Texts())
 	}
 	mustClickRow(t, tt, "不保存")

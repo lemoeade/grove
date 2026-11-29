@@ -30,13 +30,11 @@ const SearchDebounce = 150 * time.Millisecond
 type SearchState struct {
 	Query search.Query
 	Field ui.Handle // 搜索框，⇧⌘F 把焦点给它
-	Focus bool      // 下一帧把焦点给搜索框
 	Globs bool      // 显示"包含 / 排除"两个框
 
 	Replace   string    // 替换成的文字（空的就是删掉）
 	Replacing bool      // 显示替换那一行（⇧⌘H、搜索框左边的箭头）
 	ReplField ui.Handle // 替换框
-	FocusRepl bool      // 下一帧把焦点给替换框
 	MultiQ    bool      // 搜索框是多行的：⇧⏎ 换过行，清空之前一直是
 	MultiR    bool      // 替换框是多行的
 	CaretQ    int       // 换成多行的框那一帧把搜索框的光标放在第几个字后面，加 1（0 是不放）
@@ -111,7 +109,7 @@ func keyOf(m search.Match) matchKey { return matchKey{m.Root, m.Path, m.Line, m.
 // ShowSearch 打开侧栏的搜索页并把焦点给搜索框（⇧⌘F）；编辑器里选着一行内的文字就拿它来搜。
 func (a *App) ShowSearch() {
 	a.ShowSidebar(workspace.ModeSearch)
-	a.Ws.Search.Focus = true
+	a.RequestFocus(FocusSearch)
 	if d := a.CurrentDoc(); d != nil && d.Buf != nil {
 		if s := d.St.SelectedText(); s != "" && !strings.ContainsAny(s, "\r\n") && s != a.Ws.Search.Query.Text {
 			a.Ws.Search.Query.Text = s
@@ -480,7 +478,7 @@ func (a *App) OpenSearchMatchSide(i int) {
 func (a *App) SearchIn(r *Repo, dir string) {
 	a.Ws.Search.Scope = &SearchScope{Root: r.Root, Repo: r.Name, Dir: dir}
 	a.ShowSidebar(workspace.ModeSearch)
-	a.Ws.Search.Focus = true
+	a.RequestFocus(FocusSearch)
 	a.SearchNow()
 }
 
@@ -574,7 +572,7 @@ func (a *App) UseSearch(i int) {
 	}
 	a.useQuery(queryOf(a.W.Shared.SearchHistory[i]))
 	a.Ws.Search.histPos = 0
-	a.Ws.Search.Focus = true
+	a.RequestFocus(FocusSearch)
 	a.noteSearch(a.Ws.Search.Query)
 	a.SearchNow()
 }

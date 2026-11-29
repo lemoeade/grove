@@ -193,8 +193,8 @@ func TestWorktreeOps(t *testing.T) {
 
 	// 对话框：默认建新分支，目录跟着分支名走；目录已经有了不让建
 	a.Exec("git.newWorktree")
-	d := &a.Ws.WtDialog
-	if !d.Open || d.Kind != WtNew || !d.NewBranch || !d.OpenAfter || d.Repo != r {
+	d := a.WtDlg()
+	if d == nil || d.Kind != WtNew || !d.NewBranch || !d.OpenAfter || d.Repo != r {
 		t.Fatalf("对话框：%+v", d)
 	}
 	d.Name = "wt/fix-io"
@@ -228,7 +228,7 @@ func TestWorktreeOps(t *testing.T) {
 
 	// 锁定（带原因）
 	a.LockWorktree(r, r.Worktrees[0])
-	a.Ws.WtDialog.Reason = " 在 U 盘上 "
+	a.WtDlg().Reason = " 在 U 盘上 "
 	a.DoLockWorktree()
 	wait("锁定", func() bool { return idle(r)() && len(r.Worktrees) == 1 && r.Worktrees[0].Locked })
 	if w := r.Worktrees[0]; w.LockReason != "在 U 盘上" {
@@ -240,29 +240,27 @@ func TestWorktreeOps(t *testing.T) {
 	m.In(dir).Commit("工作树的提交")
 	m.In(dir).Write("scratch.txt", "没提交\n")
 	a.RemoveWorktree(r, r.Worktrees[0])
-	if !a.Ws.WtDialog.Open || a.Ws.WtDialog.Kind != WtRemove || a.Ws.WtDialog.DeleteBranch {
-		t.Fatalf("移除对话框：%+v", a.Ws.WtDialog)
+	if a.WtDlg() == nil || a.WtDlg().Kind != WtRemove || a.WtDlg().DeleteBranch {
+		t.Fatalf("移除对话框：%+v", a.WtDlg())
 	}
-	a.Ws.WtDialog.DeleteBranch = true
+	a.WtDlg().DeleteBranch = true
 	a.DoRemoveWorktree()
-	wait("被拒", func() bool { return idle(r)() && a.Ws.ConfirmOpen })
-	if a.Ws.Confirm.Button != "强制移除" {
-		t.Fatalf("没问强制：%+v", a.Ws.Confirm)
+	wait("被拒", func() bool { return idle(r)() && a.Confirming() != nil })
+	if a.Confirming().Button != "强制移除" {
+		t.Fatalf("没问强制：%+v", a.Confirming())
 	}
 	if _, err := os.Stat(dir); err != nil {
 		t.Fatal("还没确认就删了")
 	}
-	a.Ws.ConfirmOpen = false
-	a.Ws.Confirm.Fn()
-	wait("强制移除、问删分支", func() bool { return idle(r)() && a.Ws.ConfirmOpen })
+	a.Accept()
+	wait("强制移除、问删分支", func() bool { return idle(r)() && a.Confirming() != nil })
 	if _, err := os.Stat(dir); !os.IsNotExist(err) || len(a.Ws.Repos) != 1 || len(r.Worktrees) != 0 {
 		t.Fatalf("强制移除后：%v 段数 %d %+v", err, len(a.Ws.Repos), r.Worktrees)
 	}
-	if a.Ws.Confirm.Button != "强制删除" || !strings.Contains(testutil.GitOut(t, m.Root, "branch", "--list", "wt/fix-io"), "wt/fix-io") {
-		t.Fatalf("没合并的分支应先问：%+v", a.Ws.Confirm)
+	if a.Confirming().Button != "强制删除" || !strings.Contains(testutil.GitOut(t, m.Root, "branch", "--list", "wt/fix-io"), "wt/fix-io") {
+		t.Fatalf("没合并的分支应先问：%+v", a.Confirming())
 	}
-	a.Ws.ConfirmOpen = false
-	a.Ws.Confirm.Fn()
+	a.Accept()
 	wait("删分支", idle(r))
 	if got := testutil.GitOut(t, m.Root, "branch", "--list", "wt/fix-io"); got != "" {
 		t.Errorf("分支还在：%q", got)
@@ -270,11 +268,11 @@ func TestWorktreeOps(t *testing.T) {
 
 	// 检出已有的分支，不打开
 	a.NewWorktree(r)
-	a.Ws.WtDialog.NewBranch, a.Ws.WtDialog.Existing, a.Ws.WtDialog.OpenAfter = false, "free", false
+	a.WtDlg().NewBranch, a.WtDlg().Existing, a.WtDlg().OpenAfter = false, "free", false
 	a.WtDirFollow()
 	freeDir := filepath.Join(side, "proj-free")
-	if a.Ws.WtDialog.Dir != freeDir {
-		t.Fatalf("已有分支的默认目录 %q", a.Ws.WtDialog.Dir)
+	if a.WtDlg().Dir != freeDir {
+		t.Fatalf("已有分支的默认目录 %q", a.WtDlg().Dir)
 	}
 	a.CreateWorktree()
 	wait("检出已有分支", func() bool { return idle(r)() && len(r.Worktrees) == 1 })
@@ -291,12 +289,11 @@ func TestWorktreeOps(t *testing.T) {
 	a.RefreshRepo(r, WhyManual)
 	wait("可清理", func() bool { return idle(r)() && len(r.Worktrees) == 1 && r.Worktrees[0].Prunable })
 	a.Exec("git.pruneWorktrees")
-	wait("清理前问", func() bool { return a.Ws.ConfirmOpen })
-	if !strings.Contains(a.Ws.Confirm.Message, "proj-free") || a.Ws.Confirm.Button != "清理" {
-		t.Fatalf("清理的确认：%+v", a.Ws.Confirm)
+	wait("清理前问", func() bool { return a.Confirming() != nil })
+	if !strings.Contains(a.Confirming().Message, "proj-free") || a.Confirming().Button != "清理" {
+		t.Fatalf("清理的确认：%+v", a.Confirming())
 	}
-	a.Ws.ConfirmOpen = false
-	a.Ws.Confirm.Fn()
+	a.Accept()
 	wait("清理", func() bool { return idle(r)() && len(r.Worktrees) == 0 })
 	if r.HasWorktrees() || slices.ContainsFunc(a.GitRows(), func(cr ChangeRow) bool { return cr.Kind == RowWorktrees }) {
 		t.Error("清理后还有工作树块")
@@ -319,7 +316,7 @@ func TestSwitchRefusedElsewhere(t *testing.T) {
 		t.Fatalf("分支：%+v", r.Branches)
 	}
 	a.SwitchBranch(r, r.Branches[i])
-	if a.Ws.Toast != "feat 已在 proj-feat 检出" || r.Busy != "" || len(r.Queue) != 0 || a.Ws.ConfirmOpen {
+	if a.Ws.Toast != "feat 已在 proj-feat 检出" || r.Busy != "" || len(r.Queue) != 0 || a.Confirming() != nil {
 		t.Errorf("toast %q busy %q", a.Ws.Toast, r.Busy)
 	}
 	if got := testutil.GitOut(t, m.Root, "branch", "--show-current"); got != "main" {

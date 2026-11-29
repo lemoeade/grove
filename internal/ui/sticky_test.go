@@ -9,6 +9,7 @@ import (
 
 	wui "github.com/egoist/mygo/ui"
 
+	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/testutil"
 	"github.com/lemoeade/grove/internal/uitest"
 )
@@ -63,7 +64,7 @@ func TestStickyOverlay(t *testing.T) {
 	accessCheck(t, tt, "粘性滚动")
 
 	// 查找条：开着时叠层停在它左边，点得到它的关闭按钮
-	a.Ws.FocusDoc = true
+	a.RequestFocus(app.FocusEditor)
 	tt.Frame()
 	tt.Key(wui.Cmd, wui.KeyF)
 	tt.Frame()

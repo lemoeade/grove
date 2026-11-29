@@ -83,12 +83,10 @@ func searchView(a *app.App, c *wui.Context) {
 			searchResults(a, c)
 		}
 	})
-	if s.Focus {
-		s.Focus = false
+	if a.TakeFocus(app.FocusSearch) {
 		s.Field.Focus(c)
 	}
-	if s.FocusRepl {
-		s.FocusRepl = false
+	if a.TakeFocus(app.FocusReplace) {
 		s.ReplField.Focus(c)
 	}
 }
@@ -178,7 +176,7 @@ func replaceToggle(a *app.App, c *wui.Context) {
 	if b.Clicked() {
 		s.Replacing = !s.Replacing
 		if s.Replacing {
-			s.FocusRepl = true
+			a.RequestFocus(app.FocusReplace)
 		}
 	}
 }
@@ -190,10 +188,12 @@ func replaceToggle(a *app.App, c *wui.Context) {
 func queryField(a *app.App, c *wui.Context) {
 	s := &a.Ws.Search
 	tip := app.Tip(i18n.T("在所有仓库的文件里搜文字，回车立刻搜，⇧回车换行，⌥回车开成搜索编辑器"), "view.search")
-	if multiLine(c, &s.MultiQ, &s.Focus, s.Query.Text, &s.Field) {
+	if multiLine(a, c, app.FocusSearch, &s.MultiQ, s.Query.Text, &s.Field) {
 		f := wui.TextArea(c.Key("qm"), &s.Query.Text).Lines(1, 4).MinHeight(0).Label(i18n.T("搜索文字")).Tooltip(tip).
 			FontSize(sideSub).Font(mono()).Bind(&s.Field).Grow(1).MinWidth(0)
-		s.Focus = placeCaret(f, &s.CaretQ) || s.Focus
+		if placeCaret(f, &s.CaretQ) {
+			a.RequestFocus(app.FocusSearch)
+		}
 		f.OnTextKey(func(k wui.TextKey) bool {
 			if k.Key != wui.KeyEnter || k.Mods != 0 && k.Mods != wui.Alt {
 				return false // ⇧⏎ 换行
@@ -301,10 +301,12 @@ func replaceField(a *app.App, c *wui.Context) {
 	n, _ := s.Count()
 	wui.Row(c).Gap(4).AlignItems(wui.Center).Children(func() {
 		tip := i18n.T("空着就是删掉；⇧回车换行；开着的文件改编辑器里的，没开的直接写盘")
-		if multiLine(c, &s.MultiR, &s.FocusRepl, s.Replace, &s.ReplField) {
+		if multiLine(a, c, app.FocusReplace, &s.MultiR, s.Replace, &s.ReplField) {
 			in := wui.TextArea(c.Key("replm"), &s.Replace).Lines(1, 4).MinHeight(0).Label(i18n.T("替换为")).Tooltip(tip).
 				FontSize(sideSub).Font(mono()).Bind(&s.ReplField).Grow(1).MinWidth(0)
-			s.FocusRepl = placeCaret(in, &s.CaretR) || s.FocusRepl
+			if placeCaret(in, &s.CaretR) {
+				a.RequestFocus(app.FocusReplace)
+			}
 			in.OnTextKey(func(k wui.TextKey) bool {
 				if k.Key != wui.KeyEnter || k.Mods != 0 {
 					return false
@@ -353,14 +355,16 @@ func replaceField(a *app.App, c *wui.Context) {
 }
 
 // multiLine 是框这一帧画不画成多行的：字里有换行、或换过行还没清空。清空了回到一行时，
-// 原来键盘在多行的框里就把焦点交给新的单行框（focus 是下一帧给焦点的那个开关）。
-func multiLine(c *wui.Context, multi, focus *bool, text string, h *wui.Handle) bool {
+// 原来键盘在多行的框里就请求下一帧把焦点交给新的单行框（to）。
+func multiLine(a *app.App, c *wui.Context, to app.FocusTarget, multi *bool, text string, h *wui.Handle) bool {
 	switch {
 	case strings.Contains(text, "\n"):
 		*multi = true
 	case *multi && text == "":
 		*multi = false
-		*focus = *focus || h.Focused(c)
+		if h.Focused(c) {
+			a.RequestFocus(to)
+		}
 	}
 	return *multi
 }

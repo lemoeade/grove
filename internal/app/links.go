@@ -50,7 +50,7 @@ func (a *App) OpenLink(dir, link string) bool {
 			a.jumpIn(d, j, false)
 		}
 	}
-	a.Ws.FocusDoc = true
+	a.RequestFocus(FocusEditor)
 	return true
 }
 

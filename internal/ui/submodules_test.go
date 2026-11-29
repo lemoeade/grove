@@ -50,7 +50,7 @@ func TestSubmodules(t *testing.T) {
 	// 回车：问添加为仓库，确认后加进来、跳过去；再回车直接跳，不再问
 	a.ClickTreeRow(true, false)
 	tt.Frame()
-	if a.Ws.Confirm == nil || !tt.HasText("把子模块 vendor/lib 添加为工作区里的仓库？") {
+	if a.Confirming() == nil || !tt.HasText("把子模块 vendor/lib 添加为工作区里的仓库？") {
 		t.Fatalf("回车没问添加：%q", tt.Texts())
 	}
 	mustClickRow(t, tt, "添加")
@@ -60,8 +60,8 @@ func TestSubmodules(t *testing.T) {
 	}
 	a.Reveal(r, "vendor/lib")
 	a.ClickTreeRow(true, false)
-	if a.Ws.Confirm != nil || !git.SamePath(a.Current().Root, subRoot) {
-		t.Errorf("已经加进来了还在问：%v", a.Ws.Confirm)
+	if a.Confirming() != nil || !git.SamePath(a.Current().Root, subRoot) {
+		t.Errorf("已经加进来了还在问：%v", a.Confirming())
 	}
 	a.RemoveRepo(a.Ws.Repos[1]) // 后面只看父仓库
 	tt.Frame()
@@ -111,7 +111,7 @@ func TestSubmodules(t *testing.T) {
 	// 丢弃：先问，确认后检出回记录的那次
 	a.Discard(r, ch)
 	tt.Frame()
-	if a.Ws.Confirm == nil || !tt.HasText("把子模块 vendor/lib 检出回记录的提交？") {
+	if a.Confirming() == nil || !tt.HasText("把子模块 vendor/lib 检出回记录的提交？") {
 		t.Fatalf("丢弃没问：%q", tt.Texts())
 	}
 	mustClickRow(t, tt, "检出")
@@ -124,7 +124,7 @@ func TestSubmodules(t *testing.T) {
 	a.Reveal(r, "vendor/lib 2")
 	a.ClickTreeRow(true, false)
 	tt.Frame()
-	if a.Ws.Confirm == nil || !tt.HasText("初始化并更新子模块 vendor/lib 2？") {
+	if a.Confirming() == nil || !tt.HasText("初始化并更新子模块 vendor/lib 2？") {
 		t.Fatalf("没初始化的回车没问：%q", tt.Texts())
 	}
 	mustClickRow(t, tt, "初始化并更新")

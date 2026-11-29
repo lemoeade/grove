@@ -60,7 +60,7 @@ func termUI(t *testing.T, ws, stateDir string) (*app.App, *wui.Tester, func(stri
 // readyPane 画一帧（有键盘的那一格在这时才启动 shell）、把键盘给它、等出提示符。
 func readyPane(t *testing.T, a *app.App, tt *wui.Tester) *app.TermPane {
 	t.Helper()
-	a.Ws.FocusTerm = true
+	a.RequestTermFocus(nil)
 	tt.Frame()
 	_, _, p := a.ActivePane()
 	if p == nil || p.Term == nil {
@@ -245,8 +245,8 @@ func TestTermCloseConfirm(t *testing.T) {
 	wait("认领到 shell 的进程号", func() bool { return p.Job() == "" })
 	tt.Key(wui.Cmd, wui.KeyW)
 	tt.Frame()
-	if a.Ws.Confirm != nil || len(r.Terms) != 1 {
-		t.Fatalf("没命令在跑也问了，或没关：confirm=%v tabs=%d", a.Ws.Confirm, len(r.Terms))
+	if a.Confirming() != nil || len(r.Terms) != 1 {
+		t.Fatalf("没命令在跑也问了，或没关：confirm=%v tabs=%d", a.Confirming(), len(r.Terms))
 	}
 	if len(a.Ws.Docs) != docs {
 		t.Fatal("键盘在终端里，⌘W 关了编辑器的标签")
@@ -258,8 +258,8 @@ func TestTermCloseConfirm(t *testing.T) {
 	wait("sleep 在前台", func() bool { return p.Job() == "sleep" })
 	tt.Key(wui.Cmd, wui.KeyW)
 	tt.Frame()
-	if a.Ws.Confirm == nil || !tt.HasText("关闭终端标签？") && !tt.HasText("关闭终端？") || !tt.HasText("“sleep”还在运行，关掉终端会结束它。") {
-		t.Fatalf("没问：confirm=%+v texts=%q", a.Ws.Confirm, tt.Texts())
+	if a.Confirming() == nil || !tt.HasText("关闭终端标签？") && !tt.HasText("关闭终端？") || !tt.HasText("“sleep”还在运行，关掉终端会结束它。") {
+		t.Fatalf("没问：confirm=%+v texts=%q", a.Confirming(), tt.Texts())
 	}
 	mustClick(t, tt, "取消")
 	if len(r.Terms) != 1 || p.Term == nil {
@@ -267,7 +267,7 @@ func TestTermCloseConfirm(t *testing.T) {
 	}
 	// 标签上的 × 也问
 	mustClick(t, tt, "关闭终端标签")
-	if a.Ws.Confirm == nil {
+	if a.Confirming() == nil {
 		t.Fatal("点 × 没问")
 	}
 	mustClick(t, tt, "关闭")
@@ -501,7 +501,7 @@ func TestPaletteRunInTerminal(t *testing.T) {
 	if strings.Contains(p.Term.Text(), "\n面板来的") {
 		t.Fatalf("自己回车了：\n%s", p.Term.Text())
 	}
-	a.Ws.FocusTerm = true
+	a.RequestTermFocus(nil)
 	tt.Frame()
 	tt.Key(0, wui.KeyEnter)
 	testutil.WaitTerm(t, tt, p.Term, "\n面板来的", 15*time.Second)
