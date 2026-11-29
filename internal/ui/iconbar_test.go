@@ -27,7 +27,7 @@ func TestRepoHeaderSlim(t *testing.T) {
 			r = x
 		}
 	}
-	if !r.GitOpen() {
+	if !a.Git().GitOpen(r) {
 		a.Git().ToggleGitRepo(r)
 	}
 	tt.Frame()
@@ -116,7 +116,7 @@ func TestAmendToggle(t *testing.T) {
 	uitest.SetCommitMsg(r, "改一下")
 	a.Git().Commit(r)
 	tt.Frame()
-	if !r.Committing() {
+	if !app.Committing(r) {
 		t.Fatal("提交该在排队")
 	}
 	openCommitMenu(t, tt)

@@ -37,33 +37,33 @@ func TestPlainFolder(t *testing.T) {
 
 	// 文件树：直接列目录，node_modules 和点开头的目录列着但不往里走（见 TestPlainDotDirs）
 	a.Tree().ToggleRepo(r)
-	wait("文件树", func() bool { return r.Files.Loaded && !r.Files.Loading })
-	if r.Files.Err != nil || !slices.Equal(r.Files.Paths, []string{"a.txt", "sub/b.go"}) {
-		t.Fatalf("文件：%v %v", r.Files.Paths, r.Files.Err)
+	wait("文件树", func() bool { return FilesOf(r).Loaded && !FilesOf(r).Loading })
+	if FilesOf(r).Err != nil || !slices.Equal(FilesOf(r).Paths, []string{"a.txt", "sub/b.go"}) {
+		t.Fatalf("文件：%v %v", FilesOf(r).Paths, FilesOf(r).Err)
 	}
 
 	// Git 栏：只有段头；展开 / 收起都不动它
 	rows := a.Git().GitRows()
-	if n := len(slices.DeleteFunc(slices.Clone(rows), func(row ChangeRow) bool { return row.Repo != r })); n != 1 || r.GitOpen() {
-		t.Errorf("普通文件夹在 Git 栏里有 %d 行，open=%v", n, r.GitOpen())
+	if n := len(slices.DeleteFunc(slices.Clone(rows), func(row ChangeRow) bool { return row.Repo != r })); n != 1 || a.Git().GitOpen(r) {
+		t.Errorf("普通文件夹在 Git 栏里有 %d 行，open=%v", n, a.Git().GitOpen(r))
 	}
 	a.Git().ToggleGitRepo(r)
 	a.Git().SetAllGitOpen(false)
-	if r.Panel.Fold != FoldAuto || r.GitOpen() || gr.GitOpen() || a.Git().AllGitOpen() {
-		t.Errorf("fold=%d open=%v 仓库 open=%v all=%v", r.Panel.Fold, r.GitOpen(), gr.GitOpen(), a.Git().AllGitOpen())
+	if PanelOf(r).Fold != FoldAuto || a.Git().GitOpen(r) || a.Git().GitOpen(gr) || a.Git().AllGitOpen() {
+		t.Errorf("fold=%d open=%v 仓库 open=%v all=%v", PanelOf(r).Fold, a.Git().GitOpen(r), a.Git().GitOpen(gr), a.Git().AllGitOpen())
 	}
 	a.Git().SetAllGitOpen(true)
-	if r.Panel.Fold != FoldAuto || !a.Git().AllGitOpen() {
-		t.Errorf("全部展开后 fold=%d all=%v", r.Panel.Fold, a.Git().AllGitOpen())
+	if PanelOf(r).Fold != FoldAuto || !a.Git().AllGitOpen() {
+		t.Errorf("全部展开后 fold=%d all=%v", PanelOf(r).Fold, a.Git().AllGitOpen())
 	}
 
 	// 历史：不读；"所有仓库"只排仓库的提交
 	a.Hist().EnsureHistory(r)
-	if r.Hist.Loading || r.Hist.Loaded {
+	if HistOf(r).Loading || HistOf(r).Loaded {
 		t.Error("普通文件夹读了历史")
 	}
 	a.Hist().EnsureAllHistory()
-	wait("仓库的历史", func() bool { return gr.Hist.Loaded && !gr.Hist.Loading })
+	wait("仓库的历史", func() bool { return HistOf(gr).Loaded && !HistOf(gr).Loading })
 	if !a.Hist().AllHistDone() || AllHistShown(a.Hist().AllHistRows()) != 1 {
 		t.Errorf("所有仓库：done=%v 提交 %d", a.Hist().AllHistDone(), AllHistShown(a.Hist().AllHistRows()))
 	}
@@ -101,15 +101,15 @@ func TestPlainFolder(t *testing.T) {
 
 	// 监听：新建的文件进文件树
 	os.WriteFile(filepath.Join(dir, "sub", "c.md"), []byte("新\n"), 0o644)
-	wait("新文件进文件树", func() bool { return r.Files.Loaded && slices.Contains(r.Files.Paths, "sub/c.md") })
+	wait("新文件进文件树", func() bool { return FilesOf(r).Loaded && slices.Contains(FilesOf(r).Paths, "sub/c.md") })
 
 	// git init（命令面板里唯一能跑的）：跑完重读就成了仓库，文件树换成 ls-files、监听重开
 	a.Palette().RunCommand(r, "init")
 	wait("成了仓库", func() bool {
-		return idle(r)() && !r.Plain && r.Status.Untracked > 0 && r.Watching() && r.Files.Loaded && !r.Files.Loading
+		return idle(r)() && !r.Plain && r.Status.Untracked > 0 && r.Watching() && FilesOf(r).Loaded && !FilesOf(r).Loading
 	})
-	if !slices.Contains(r.Files.Paths, "a.txt") || !r.GitOpen() {
-		t.Errorf("git init 之后：文件 %v open=%v", r.Files.Paths, r.GitOpen())
+	if !slices.Contains(FilesOf(r).Paths, "a.txt") || !a.Git().GitOpen(r) {
+		t.Errorf("git init 之后：文件 %v open=%v", FilesOf(r).Paths, a.Git().GitOpen(r))
 	}
 	a.UseRepo(r)
 	if !a.CanRun(Find("git.stageAll")) {
@@ -142,12 +142,12 @@ func TestPlainDotDirs(t *testing.T) {
 	if !r.Plain {
 		t.Fatal("不是普通文件夹")
 	}
-	if !r.Expanded { // 只有一个仓库时本来就展开着
+	if !TreeOf(r).Expanded { // 只有一个仓库时本来就展开着
 		a.Tree().ToggleRepo(r)
 	}
-	wait("文件树", func() bool { return r.Files.Loaded && !r.Files.Loading })
-	if !slices.Equal(r.Files.Paths, []string{".coverage", "main.py"}) {
-		t.Fatalf("文件：%v %v", r.Files.Paths, r.Files.Err)
+	wait("文件树", func() bool { return FilesOf(r).Loaded && !FilesOf(r).Loading })
+	if !slices.Equal(FilesOf(r).Paths, []string{".coverage", "main.py"}) {
+		t.Fatalf("文件：%v %v", FilesOf(r).Paths, FilesOf(r).Err)
 	}
 	row := func(p string) (TreeRow, bool) {
 		for _, row := range a.Tree().TreeRows() {

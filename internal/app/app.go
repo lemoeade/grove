@@ -9,8 +9,8 @@ package app
 import (
 	"context"
 	"errors"
+	"github.com/lemoeade/grove/internal/repo"
 	"log"
-	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -19,120 +19,26 @@ import (
 
 	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/docs"
-	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/git"
-	"github.com/lemoeade/grove/internal/globs"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/render"
-	"github.com/lemoeade/grove/internal/tasks"
-	"github.com/lemoeade/grove/internal/watch"
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
 // StaleAfter 之后再切到一个没在监听的仓库，就顺手在后台重读一次它的状态。
 const StaleAfter = 5 * time.Second
 
-// Repo 是工作区里的一个仓库：它的 git 状态、历史、文件树和它的终端。
-type Repo struct {
-	Name string
-	Root string
+// Repo 是工作区里的一个仓库（internal/repo）：git 状态、工作树、写命令的队列、后台读的记账。
+// 各模块按仓库记的状态是仓库上的挂件，由模块的访问函数取：PanelOf（Git 栏的段）、HistOf（历史）、
+// TreeOf / FilesOf（文件树）、TermsOf（终端）、rebaseOf（交互式变基）。
+type Repo = repo.Repo
 
-	Status   git.Status
-	Branches []git.Branch
-	Tags     []git.Tag // 标签，新的在前，最多 git.MaxTags 个（和分支一起读）
-	Err      error
-	Loading  bool
-	Loaded   bool
-	LoadedAt time.Time
-	Plain    bool // 不在 Git 仓库里的普通文件夹：没有 git 状态、历史和提交，文件树直接列目录。读状态时判断，不保存
-
-	Panel RepoPanel // Git 栏里这个仓库段的（changes.go）：折叠、分组、展开的块、提交框
-
-	Hist     History
-	Files    files.Tree
-	Expanded bool // 侧栏文件树里这个仓库展开着
-
-	Tasks []tasks.Task // 仓库根的 package.json / Makefile / justfile / Cargo.toml / go.mod 认出来的任务（读状态时后台扫，那几个文件变了才重扫）
-
-	set  *workspace.Settings // 所在窗口的设置（App.newRepo 给的 &a.Shared.Settings）：ShowWts / ShowStashes 读它；nil 当默认
-	real string              // Root 解开符号链接（认"已打开"用；第一次读完状态才有）
-
-	Extra git.Extra // 状态以外的几样：进行到一半的合并、HEAD、没推送的提交
-
-	rebase *docs.RebasePlan // 跑着 / 停着的交互式变基（rebase.go）：向导关了也跟着它，变基结束时删临时文件
-
-	Wt   RepoWorktrees // 这个仓库的 Git 工作树（worktrees.go）
-	Tree RepoTree      // 文件树按 files.exclude 藏的、大仓库找空目录的进度
-	Ops  OpQueue       // git 写命令：正在跑的和排着的（queue.go）
-	bg   repoBg        // 后台读和监听：ctx、监听器、重读的原因和排着的下一次
-
-	Term RepoTerms // 终端模块的（terminals.go）
-
-}
-
-// RepoWorktrees 是一个仓库的 Git 工作树：别的工作树的列表和懒算的信息、自己是不是链接的工作树、展开时的监听。
-type RepoWorktrees struct {
-	List     []Worktree            // 这个仓库的别的工作树（不含自己）：主的在最前，别的按提交时间倒序
-	Linked   bool                  // 自己是链接的工作树（git worktree add 出来的）
-	MainRoot string                // 链接的工作树：主工作树的目录（主仓库是 bare 时为空）
-	Info     map[string]*WtInfo    // 工作树路径 → 懒算的改动数、领先 / 落后；nil 为还没算（块展开时算，重读状态时重算）
-	Loading  bool                  // 正在算 WtInfo
-	Err      error                 // 上一次读工作树列表失败的原因
-	gen      core.Latest           // 每次算 WtInfo 一次，旧的结果作废
-	nested   []string              // 套在 Root 下面的别的工作树（仓库内路径），文件树不显示
-	watch    map[string]*wtWatcher // "工作树"块展开时链接工作树目录的监听（wtwatch.go），键是 Worktree.Path
-}
-
-// RepoTree 是文件树在仓库上记的：按 files.exclude 藏了多少、按的哪些模式，大仓库里找空目录读到哪了。
-type RepoTree struct {
-	Excluded   int            // 按 files.exclude 藏掉的文件和目录数（整棵读时数的，exclude.go）
-	exclude    globs.Set      // 文件树最近一次整棵读时按的 files.exclude
-	excludeKey string         // exclude 是哪些模式（比较变了没有）
-	emptyRead  map[string]int // 大仓库里读过一层找空目录的目录 → 那次文件列表的 Gen（emptylazy.go）
-	emptyAt    [2]int         // lazyEmpty 上次看的时候 Files 的 Gen、Version
-}
-
-// OpQueue 是一个仓库的 git 写命令：一次跑一条，别的排队（queue.go）。
-type OpQueue struct {
-	Busy    string // 正在跑的 git 写命令的名字，如 "推送"；空为没有（排着的在 Queue）
-	Queue   []*Op  // 排着队、还没跑的 git 写命令（queue.go）
-	running *Op    // 正在跑的那条
-}
-
-// repoBg 是仓库的后台读和监听：所有 git 命令的 ctx、文件监听、上一次重读的原因、读的时候又要读的那一次、
-// 下次重读时文件树要看的地方、任务按哪个样子扫的。
-type repoBg struct {
-	taskStamp string // Tasks 是按那几个文件的哪个样子扫的（tasks.Stamp）
-	watcher   *watch.Watcher
-	watching  bool            // 监听正在启动或在跑
-	WatchErr  error           // 监听停了的原因（这时切回窗口会重读，⌘R 也行）
-	LastWhy   string          // 最近一次重读的原因（RefreshRepo 的 why）
-	again     string          // 正在读的时候又要重读：读完以这个原因再读一遍
-	hints     fileHints       // 下一次重读时文件树要看的地方（增量刷新，treediff.go）
-	ctx       context.Context // 这个仓库所有 git 命令的 ctx：移除仓库、切工作区、关窗口时取消（close）
-	stop      context.CancelFunc
-}
-
-// NewRepo 是一个还没读状态的仓库。
-func NewRepo(root string) *Repo {
-	r := &Repo{Name: filepath.Base(root), Root: root, Hist: History{Sel: -1, PrevSel: -1}}
-	r.bg.ctx, r.bg.stop = context.WithCancel(context.Background())
-	return r
-}
-
-// newRepo 是这个窗口里一个还没读状态的仓库：NewRepo，再接上窗口的设置（ShowWts / ShowStashes 读它）。
-func (a *App) newRepo(root string) *Repo {
-	r := NewRepo(root)
-	r.set = &a.W.Shared.Settings
-	return r
-}
-
-// ShowWts 是设置里开了"在 Git 栏显示工作树"：关着时没有工作树组、"需要你"条和段头的工作树数，
-// 也不算各工作树的状态、不盯它们的目录（WtShown、WtTracked 都是假）。
-func (r *Repo) ShowWts() bool { return r.set != nil && r.set.ShowWorktrees }
-
-// ShowStashes 是设置里开了"在 Git 栏显示贮藏"：关着时没有贮藏组和段头的贮藏数（贮藏照常读、照常能贮藏 / 弹出）。
-func (r *Repo) ShowStashes() bool { return r.set != nil && r.set.ShowStashes }
+// Worktree、WtInfo、Op 是 repo 里的（ui 照旧写 app.Worktree 这些）。
+type (
+	Worktree = repo.Worktree
+	WtInfo   = repo.WtInfo
+	Op       = repo.Op
+)
 
 // ConfirmReq 是等用户确认的一步会改仓库或丢数据的操作。
 type ConfirmReq struct {
@@ -350,7 +256,7 @@ func newWorkspace() *Workspace {
 func wsScope(a *App) core.Scope { return core.Scope{Ctx: a.Ws.life.ctx, Up: a.W.Update} }
 
 // repoScope 是挂在仓库 r 上的后台活儿：r 移除、换工作区、关窗口之后作废。在主线程上取。
-func repoScope(a *App, r *Repo) core.Scope { return core.Scope{Ctx: r.bg.ctx, Up: a.W.Update} }
+func repoScope(a *App, r *Repo) core.Scope { return core.Scope{Ctx: r.Ctx(), Up: a.W.Update} }
 
 // keepScope 是不作废的后台活儿：只回主线程，不随仓库、工作区取消（写操作做完照样要记日志、报错，
 // 结果里有要收拾的连接，或者 apply 自己会认出过期）。要取消 work 的在 work 里用自己的 ctx。在主线程上取。
@@ -388,18 +294,18 @@ func newApp(wsPath string, roots []string, st workspace.State, w *Window) *App {
 	}
 	for _, root := range roots {
 		if !slices.Contains(a.Ws.Hidden, root) {
-			a.Ws.Repos = append(a.Ws.Repos, a.newRepo(root))
+			a.Ws.Repos = append(a.Ws.Repos, repo.New(root))
 		}
 	}
 	for _, root := range a.Ws.Added {
 		if a.RepoFor(root) == nil {
-			a.Ws.Repos = append(a.Ws.Repos, a.newRepo(root))
+			a.Ws.Repos = append(a.Ws.Repos, repo.New(root))
 		}
 	}
 	if s := a.Ws.saved; s != nil {
 		a.Space().restoreTree(s)
 	} else if r := a.Ws.Current(); r != nil {
-		r.Expanded = true
+		TreeOf(r).Expanded = true
 	}
 	return a
 }
@@ -412,7 +318,7 @@ func (a *App) Start() {
 	a.Repos().RefreshAll(WhyOpen)
 	a.Repos().StartWatching()
 	for _, r := range a.Ws.Repos {
-		if r.Expanded {
+		if TreeOf(r).Expanded {
 			a.Tree().EnsureFiles(r)
 		}
 	}
@@ -432,7 +338,7 @@ func (a *App) Close() {
 	a.Ws.Hist.close()
 	a.Ws.Tree.close()
 	for _, r := range a.Ws.Repos {
-		r.close(a.W.Proc)
+		closeRepo(r, a.W.Proc)
 	}
 	a.Ws.Term.close(a.W.Proc)
 	for _, cl := range a.Ws.Net.Clones {
@@ -560,7 +466,7 @@ func (a *App) UseRepo(r *Repo) {
 	}
 	a.Ws.Selected = i
 	a.Hist().ClearLocalPath() // 本地历史的路径模式：切仓库就退出
-	if !r.Loading && (!r.Loaded || r.bg.watcher == nil && time.Since(r.LoadedAt) > StaleAfter) {
+	if !r.Loading && (!r.Loaded || !r.Watching() && time.Since(r.LoadedAt) > StaleAfter) {
 		a.Repos().RefreshRepo(r, WhyOpen)
 	}
 	if a.W.Lay.RightBar {
@@ -575,8 +481,8 @@ func (a *App) SelectRepo(i int) {
 	}
 	r := a.Ws.Repos[i]
 	a.UseRepo(r)
-	if !r.Expanded {
-		r.Expanded = true
+	if !TreeOf(r).Expanded {
+		TreeOf(r).Expanded = true
 		a.Ws.Tree.rowsChanged()
 		a.Tree().EnsureFiles(r)
 	}
@@ -589,8 +495,8 @@ func (a *App) JumpRepo(i int) {
 	}
 	r := a.Ws.Repos[i]
 	a.SelectRepo(i)
-	if !r.GitOpen() {
-		r.Panel.unfold()
+	if !a.Git().GitOpen(r) {
+		PanelOf(r).unfold()
 	}
 	if row := a.Git().GitRowOf(r); row >= 0 {
 		a.Win().ListDo(ListChanges, ScrollStart, row)

@@ -59,8 +59,8 @@ func TestStashExpand(t *testing.T) {
 	pickGit(a, i)
 	a.Ws.Git.hover = -1
 	a.Git().OnChangeSelected(false)
-	if len(r.Panel.StashOpen) != 0 || a.Ws.Git.Sel != i {
-		t.Fatalf("键盘走到贮藏上不该展开: open %v sel %d", r.Panel.StashOpen, a.Ws.Git.Sel)
+	if len(PanelOf(r).StashOpen) != 0 || a.Ws.Git.Sel != i {
+		t.Fatalf("键盘走到贮藏上不该展开: open %v sel %d", PanelOf(r).StashOpen, a.Ws.Git.Sel)
 	}
 	a.Git().syncChangeSel()
 	if a.Ws.Git.Sel != i {
@@ -68,8 +68,8 @@ func TestStashExpand(t *testing.T) {
 	}
 	// 回车展开：先是"读取中…"
 	a.Git().OnChangeSelected(true)
-	if !r.Panel.StashOpen[two.Hash] || !r.StashLoading(two.Hash) {
-		t.Fatalf("回车应展开: %v", r.Panel.StashOpen)
+	if !PanelOf(r).StashOpen[two.Hash] || !PanelOf(r).StashLoading(two.Hash) {
+		t.Fatalf("回车应展开: %v", PanelOf(r).StashOpen)
 	}
 	if rows := a.Git().GitRows(); rows[i+1].Kind != RowNote || rows[i+1].Title != "读取中…" {
 		t.Errorf("读的时候: %+v", rows[i+1])
@@ -111,8 +111,8 @@ func TestStashExpand(t *testing.T) {
 	if rows := a.Git().GitRows(); rows[j+1].Kind != RowNote || rows[j+1].Title != "这条贮藏是空的" {
 		t.Errorf("空的贮藏: %+v", rows[j+1])
 	}
-	if !r.Panel.StashOpen[two.Hash] || gitRow(a, func(cr ChangeRow) bool { return cr.Kind == RowStashFile && cr.Change.Path == "new.txt" }) < 0 {
-		t.Errorf("展开另一条不该收起先开的: %v", r.Panel.StashOpen)
+	if !PanelOf(r).StashOpen[two.Hash] || gitRow(a, func(cr ChangeRow) bool { return cr.Kind == RowStashFile && cr.Change.Path == "new.txt" }) < 0 {
+		t.Errorf("展开另一条不该收起先开的: %v", PanelOf(r).StashOpen)
 	}
 	// 键在一个仓库段里不重：几条说明（没有未提交的变更、这条贮藏是空的；两条同时在读时两句"读取中…"）
 	uniq := func(what string) {
@@ -125,17 +125,17 @@ func TestStashExpand(t *testing.T) {
 		}
 	}
 	uniq("读完")
-	read := r.Panel.StashFiles
-	r.Panel.StashFiles = nil
+	read := PanelOf(r).StashFiles
+	PanelOf(r).StashFiles = nil
 	if n := len(slices.DeleteFunc(a.Git().GitRows(), func(cr ChangeRow) bool { return cr.Title != "读取中…" })); n != 2 {
 		t.Errorf("两条都在读应各有一句读取中…: %d", n)
 	}
 	uniq("都在读")
-	r.Panel.StashFiles = read
+	PanelOf(r).StashFiles = read
 	// 收起再展开：读过的不再读，文件马上就在
 	a.Git().ToggleStash(r, two)
 	a.Git().ToggleStash(r, two)
-	if r.StashLoading(two.Hash) || gitRow(a, func(cr ChangeRow) bool { return cr.Kind == RowStashFile && cr.Change.Path == "new.txt" }) < 0 {
+	if PanelOf(r).StashLoading(two.Hash) || gitRow(a, func(cr ChangeRow) bool { return cr.Kind == RowStashFile && cr.Change.Path == "new.txt" }) < 0 {
 		t.Error("再展开读过的贮藏应马上有文件")
 	}
 
@@ -143,12 +143,12 @@ func TestStashExpand(t *testing.T) {
 	repo.Git("stash", "drop", "-q", "stash@{0}")
 	a.Repos().RefreshRepo(r, WhyManual)
 	wait("重读", func() bool { return idle(r)() && len(r.Extra.Stashes) == 1 })
-	if r.Panel.StashOpen[empty.Hash] || r.Panel.StashFiles[empty.Hash] != nil || !r.Panel.StashOpen[two.Hash] {
-		t.Errorf("丢掉的应收起、别的还开着: %v", r.Panel.StashOpen)
+	if PanelOf(r).StashOpen[empty.Hash] || PanelOf(r).StashFiles[empty.Hash] != nil || !PanelOf(r).StashOpen[two.Hash] {
+		t.Errorf("丢掉的应收起、别的还开着: %v", PanelOf(r).StashOpen)
 	}
 	// 剩下那条再点一次收起
 	a.Git().ToggleStash(r, two)
-	if len(r.Panel.StashOpen) != 0 || gitRow(a, func(cr ChangeRow) bool { return cr.Kind == RowStashFile }) >= 0 {
+	if len(PanelOf(r).StashOpen) != 0 || gitRow(a, func(cr ChangeRow) bool { return cr.Kind == RowStashFile }) >= 0 {
 		t.Error("再点应收起")
 	}
 }
@@ -173,7 +173,7 @@ func TestCompareCommits(t *testing.T) {
 	wait("读状态", idle(r))
 	a.Hist().SetHistAll(true)
 	a.Hist().LoadHistory(r, true)
-	h := &r.Hist
+	h := HistOf(r)
 	wait("历史", func() bool { return h.Loaded && !h.Loading })
 	if len(h.Commits) != 3 {
 		t.Fatalf("提交 %+v", h.Commits)
@@ -488,7 +488,7 @@ func TestRefHistoryTag(t *testing.T) {
 		t.Fatalf("标签 %+v", r.Tags)
 	}
 	a.W.Lay.HistAll, a.W.Lay.RightBar = true, false
-	h := &r.Hist
+	h := HistOf(r)
 	loaded := func() bool { return h.Loaded && !h.Loading }
 
 	a.Hist().ShowTagHistory(r, r.Tags[0])
@@ -496,8 +496,8 @@ func TestRefHistoryTag(t *testing.T) {
 		t.Fatalf("选标签后：all=%v right=%v %v %q %q %q", a.W.Lay.HistAll, a.W.Lay.RightBar, h.At.Kind, h.At.Name, h.At.Ref, h.At.Path)
 	}
 	wait("标签的历史", loaded)
-	if len(h.Commits) != 1 || h.Commits[0].Subject != "c1" || !h.HasGraph() || r.RefHead() != c1 || r.RefDirty() != -1 || !r.ViewingTag("v1") {
-		t.Fatalf("标签的历史：%+v head=%q dirty=%d", h.Commits, r.RefHead(), r.RefDirty())
+	if len(h.Commits) != 1 || h.Commits[0].Subject != "c1" || !h.HasGraph() || RefHead(r) != c1 || RefDirty(r) != -1 || !HistOf(r).ViewingTag("v1") {
+		t.Fatalf("标签的历史：%+v head=%q dirty=%d", h.Commits, RefHead(r), RefDirty(r))
 	}
 
 	pickGit(a, gitRow(a, func(cr ChangeRow) bool { return cr.Kind == RowChange }))
@@ -513,7 +513,7 @@ func TestRefHistoryTag(t *testing.T) {
 
 	a.Hist().ShowTagHistory(r, r.Tags[0])
 	wait("再选一次回去", loaded)
-	if h.At.Kind != RefNone || h.At.Ref != "" || h.At.Name != "" || len(h.Commits) != 2 || r.ViewingTag("v1") {
+	if h.At.Kind != RefNone || h.At.Ref != "" || h.At.Name != "" || len(h.Commits) != 2 || HistOf(r).ViewingTag("v1") {
 		t.Errorf("再选一次之后：%v %q %+v", h.At.Kind, h.At.Ref, h.Commits)
 	}
 
@@ -591,5 +591,5 @@ func TestDiscardChosenSubs(t *testing.T) {
 
 // stashRead 是这条贮藏的文件读完了。
 func stashRead(r *Repo, hash string) func() bool {
-	return func() bool { _, ok := r.Panel.StashFiles[hash]; return ok }
+	return func() bool { _, ok := PanelOf(r).StashFiles[hash]; return ok }
 }

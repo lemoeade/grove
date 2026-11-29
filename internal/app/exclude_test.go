@@ -64,12 +64,12 @@ func TestFilesExclude(t *testing.T) {
 	}
 
 	a.Tree().EnsureFiles(r)
-	wait("读文件树", func() bool { return r.Files.Loaded && !r.Files.Loading })
-	if got := r.Files.Paths; !slices.Equal(got, want) {
+	wait("读文件树", func() bool { return FilesOf(r).Loaded && !FilesOf(r).Loading })
+	if got := FilesOf(r).Paths; !slices.Equal(got, want) {
 		t.Errorf("Paths = %q，要 %q", got, want)
 	}
-	if r.Tree.Excluded != 4 {
-		t.Errorf("Excluded = %d，要 4", r.Tree.Excluded)
+	if TreeOf(r).Excluded != 4 {
+		t.Errorf("Excluded = %d，要 4", TreeOf(r).Excluded)
 	}
 	i18n.Set("")
 	if got := a.Tree().RepoTip(r); got != "按 files.exclude 藏了 4 个" {
@@ -94,8 +94,8 @@ func TestFilesExclude(t *testing.T) {
 	os.Chtimes(ws, future, future)
 	a.Repos().RefreshAll(WhyManual)
 	wait("工作区文件改了重读", func() bool { return idle(r)() && hasFile(r, "web/node_modules/m.js") })
-	if r.Files.Has("build/out.o") || r.Files.Has("x.log") || r.Tree.Excluded != 2 {
-		t.Errorf("还该藏着 build、x.log：Excluded = %d", r.Tree.Excluded)
+	if FilesOf(r).Has("build/out.o") || FilesOf(r).Has("x.log") || TreeOf(r).Excluded != 2 {
+		t.Errorf("还该藏着 build、x.log：Excluded = %d", TreeOf(r).Excluded)
 	}
 }
 
@@ -119,14 +119,14 @@ func TestExcludeIncremental(t *testing.T) {
 	a.Repos().RefreshRepo(r, WhyManual)
 	a.Tree().EnsureFiles(r)
 	wait("读文件树", func() bool { return idle(r)() && hasFile(r, "src/a.go") })
-	if r.Files.Has("web/node_modules/m.js") {
+	if FilesOf(r).Has("web/node_modules/m.js") {
 		t.Fatal("node_modules 没藏")
 	}
 	step := func(what string, act func(), more int32, cond func() bool) {
 		t.Helper()
 		before := calls.Load()
 		act()
-		wait(what, func() bool { return idle(r)() && !r.Files.Loading && cond() })
+		wait(what, func() bool { return idle(r)() && !FilesOf(r).Loading && cond() })
 		if got := calls.Load() - before; got != more {
 			t.Errorf("%s：整棵读了 %d 次，要 %d 次", what, got, more)
 		}
@@ -141,22 +141,22 @@ func TestExcludeIncremental(t *testing.T) {
 		r0.Write("src/b.go", "package src\n")
 		changed("src", "web")
 	}, 0, func() bool { return hasFile(r, "src/b.go") })
-	if r.Files.Has("src/node_modules/x.js") || r.Files.Has("web/node_modules/n.js") || r.Files.Dir("src/node_modules") != nil {
+	if FilesOf(r).Has("src/node_modules/x.js") || FilesOf(r).Has("web/node_modules/n.js") || FilesOf(r).Dir("src/node_modules") != nil {
 		t.Error("增量刷新把藏起来的加进树了")
 	}
 	step("保存根下的 log", func() {
 		r0.Write("x.log", "x\n")
-		r.bg.hints.noteFile("x.log")
+		r.Hints().NoteFile("x.log")
 		a.Repos().RefreshRepo(r, WhySave)
 	}, 0, func() bool { return true })
-	if r.Files.Has("x.log") {
+	if FilesOf(r).Has("x.log") {
 		t.Error("x.log 该藏着")
 	}
 	step("改了 .vscode/settings.json", func() {
 		r0.Write(".vscode/settings.json", `{"files.exclude": {"*.log": false}}`)
 		changed(".vscode")
 	}, 1, func() bool { return hasFile(r, "x.log") })
-	if r.Files.Has("src/node_modules/x.js") || r.Tree.Excluded != 3 {
-		t.Errorf("工作区文件的 **/node_modules 还在：Excluded = %d", r.Tree.Excluded)
+	if FilesOf(r).Has("src/node_modules/x.js") || TreeOf(r).Excluded != 3 {
+		t.Errorf("工作区文件的 **/node_modules 还在：Excluded = %d", TreeOf(r).Excluded)
 	}
 }

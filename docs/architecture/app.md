@@ -47,12 +47,23 @@ protocol looks (what a drawing function takes, ui's own view state, `internal/ui
   (`saved`), one state struct per module (next section), plus `Zen ZenMode`, `Quit QuitState` (the leave questions),
   `Net NetJobs` (Fetch / Pull all, remembered credentials, clones), the pending list requests (`listReqs`), the next toast
   (`Toast`), the bottom panel's maximized flag (`BottomMax`) and `life` (ctx, watching, startup timing).
-- `Repo` is grouped the same way: the module parts `Panel` (its Git panel section), `Hist` (its history) and `Term` (its
-  terminals), plus `Wt` (worktrees), `Tree` (excluded files, empty-directory scan), `Ops` (the write-command queue) and `bg`
-  (ctx, watcher, refresh bookkeeping). The interactive rebase plan (`rebase`) stays on `Repo`: it outlives the wizard.
+- `Repo` is the domain model in `internal/repo` (`app.Repo` is an alias of `repo.Repo`; no embedding): what was read
+  (`Status`, `Branches`, `Tags`, `Extra`, `Tasks`, `Err`, `Loading` / `Loaded` / `LoadedAt`, `Plain`), `Wt` (worktrees:
+  the list, the lazily computed info and its `core.Latest`, nested worktrees, the per-worktree watchers), `Ops` (the
+  write-command queue: `Busy`, `Queue`, the running op) and the background bookkeeping (ctx, watcher, the last and the
+  pending refresh reason, the file-tree hints, the task stamp). Its unexported fields are reached through small methods
+  (`Ctx`, `Cancel`, `Gone`, `Running`, `Queued`, `Ops.Next` / `Finish`, `Wt.SyncWatches`, `Hints` / `TakeHints`,
+  `BeginWatch` / `EndWatch` …); `repo` holds only data and methods that look at data, and imports neither `app`, `ui` nor
+  mygo's ui (`inversions`). How a repository is read, how its queue runs and how its watcher starts stay in `app`.
+- What each module keeps per repository is an attachment on the `Repo` rather than a field (`repo.ExtKey[T]`, mirroring
+  `docs.ExtKey`): `PanelOf(r)` (its Git panel section), `HistOf(r)` (its history), `TreeOf(r)` / `FilesOf(r)` (its file
+  tree, the expanded flag, excluded files, the empty-directory scan), `TermsOf(r)` (its terminals) and `rebaseOf(r)` (the
+  interactive rebase plan, which outlives the wizard). Attachments are created on first use and dropped with the
+  repository. Settings that used to be reached through a pointer on `Repo` (show worktrees / stashes in the Git panel)
+  are read from `Window.Shared.Settings` where they are needed.
 
-The arch metric `app/big-structs` keeps `App`, `Window`, `Workspace`, `Repo` and every `app` struct hanging directly off them
-at ≤ 25 fields; when one fills up, split it by owner rather than raising the limit. `app.Blank()` is an `App` with an empty
+The arch metric `app/big-structs` keeps `App`, `Window`, `Workspace`, `Repo`, every `app` / `repo` struct hanging directly off
+them and every per-repository attachment at ≤ 25 fields; when one fills up, split it by owner rather than raising the limit. `app.Blank()` is an `App` with an empty
 `Window` and `Workspace`, for tests that only need settings or the command table (a bare `&app.App{}` has nil parts).
 
 ### Modules
@@ -60,28 +71,28 @@ at ≤ 25 fields; when one fills up, split it by owner rather than raising the l
 The features inside package `app` are modules: file groups listed in `internal/arch/modules.go` (`AppModules`). Each module's
 methods hang on its own facade type, `type XMod struct{ a *App }`, which callers get from an accessor on `App`: `a.Ed().Save(d)`,
 `a.Term().NewTerminal(r, dir)`, `a.Win().RequestFocus(app.FocusEditor)`. A module with state keeps it in one struct on `Workspace`
-and/or `Repo`, and only the module's own files touch its fields.
+and/or in an attachment on each `Repo`, and only the module's own files touch its fields.
 
 | Module | Facade | Files | State (where it hangs) |
 |---|---|---|---|
-| terminals | `Term()` `TermMod` | `terminals.go`, `termeditor.go`, `termjobs.go`, `termhist.go`, `termd.go`, `termtext.go`, `agents.go`, `termcommands.go`, `tasks.go` | `Terminals` (`Workspace.Term`), `RepoTerms` (`Repo.Term`) |
+| terminals | `Term()` `TermMod` | `terminals.go`, `termeditor.go`, `termjobs.go`, `termhist.go`, `termd.go`, `termtext.go`, `agents.go`, `termcommands.go`, `tasks.go` | `Terminals` (`Workspace.Term`), `RepoTerms` (`TermsOf(r)`) |
 | lspclient | `LSP()` `LSPMod` | `lsp*.go`, `hover.go`, `definition.go`, `references.go`, `symindex.go`, `wordcomplete.go`, `snippets.go`, `format.go` | `lspState` (`Workspace.lsps`: registered documents, hover cache, workspace symbol index, completion words, snippets) |
 | search | `Search()` `SearchMod` | `search.go`, `searchdoc.go`, `searchfollow.go`, `replace.go`, `replacepreview.go`, `replaceundo.go`, `searchcommands.go` | `SearchState` (`Workspace.Search`) |
-| history | `Hist()` `HistMod` | `history.go`, `histfilter.go`, `histquery.go`, `histref.go`, `localhist.go`, `compare.go`, `blame.go`, `histcommands.go` | `HistPanel` (`Workspace.Hist`), `History` (`Repo.Hist`) |
+| history | `Hist()` `HistMod` | `history.go`, `histfilter.go`, `histquery.go`, `histref.go`, `localhist.go`, `compare.go`, `blame.go`, `histcommands.go` | `HistPanel` (`Workspace.Hist`), `History` (`HistOf(r)`) |
 | problems | `Probs()` `ProbMod` | `lint.go`, `probcommands.go` | `Problems` (`Workspace.Probs`) |
 | palette | `Palette()` `PaletteMod` | `palette.go`, `palettesym.go`, `palettecommands.go` | `PaletteState` (`Workspace.Palette`, including the outline cache `olCache`) |
-| filetree | `Tree()` `TreeMod` | `tree.go`, `treeclip.go`, `treediff.go`, `treedrag.go`, `treecommands.go`, `chosen.go`, `dirtip.go`, `exclude.go`, `filecompare.go`, `fileops.go`, `fileundo.go` | `TreeState` (`Workspace.Tree`) |
-| gitpanel | `Git()` `GitMod` | `changes.go`, `gitchosen.go`, `untracked.go`, `wtstate.go`, `stash.go`, `commit.go`, `gitcommands.go` | `GitPanel` (`Workspace.Git`), `RepoPanel` (`Repo.Panel`) |
+| filetree | `Tree()` `TreeMod` | `tree.go`, `treeclip.go`, `treediff.go`, `treedrag.go`, `treecommands.go`, `chosen.go`, `dirtip.go`, `exclude.go`, `filecompare.go`, `fileops.go`, `fileundo.go` | `TreeState` (`Workspace.Tree`), `RepoTree` (`TreeOf(r)`) |
+| gitpanel | `Git()` `GitMod` | `changes.go`, `gitchosen.go`, `untracked.go`, `wtstate.go`, `stash.go`, `commit.go`, `gitcommands.go` | `GitPanel` (`Workspace.Git`), `RepoPanel` (`PanelOf(r)`) |
 | editors | `Ed()` `EdMod` | `tabs.go`, `groups.go`, `tabswitch.go`, `openeditors.go`, `mirror.go`, `mdside.go`, `peek.go`, `autosave.go` | `EditorState` (`Workspace.Editor`) |
-| repos | `Repos()` `ReposMod` | `repos.go`, `watch.go`, `ready.go`, `wtwatch.go`, `docstatus.go`, `emptylazy.go` | the `Repo` values themselves |
-| gitops | `Ops()` `OpsMod` | `ops.go`, `gitrefs.go`, `conflicts.go`, `queue.go`, `rebase.go`, `clone.go`, `gitdaily.go`, `submodules.go`, `askpass.go`, `gitwhy.go`, `ongoing.go`, `hunks.go`, `lines.go`, `diffedit.go`, `diffnav.go` | `Repo.Ops` (the write-command queue), `Workspace.Net` |
+| repos | `Repos()` `ReposMod` | `repos.go`, `watch.go`, `ready.go`, `wtwatch.go`, `docstatus.go`, `emptylazy.go` | the `Repo` values themselves (`internal/repo`) |
+| gitops | `Ops()` `OpsMod` | `ops.go`, `gitrefs.go`, `conflicts.go`, `queue.go`, `rebase.go`, `clone.go`, `gitdaily.go`, `submodules.go`, `askpass.go`, `gitwhy.go`, `ongoing.go`, `hunks.go`, `lines.go`, `diffedit.go`, `diffnav.go` | `Repo.Ops` (the write-command queue), `rebaseOf(r)`, `Workspace.Net` |
 | worktrees | `Wt()` `WtMod` | `worktrees.go` | `Repo.Wt` |
 | workspaces | `Space()` `SpaceMod` | `workspaces.go`, `session.go`, `openarg.go`, `windows.go`, `allopen.go`, `updates.go` | the `Workspace` and the window registry |
 | settings | `Prefs()` `PrefsMod` | `settingsfile.go`, `settings.go`, `keybind.go` | `workspace.Settings` (state.json) |
 | markdown | `MD()` `MDMod` | `markdown.go`, `mdimages.go`, `render.go`, `image.go`, `links.go` | the renderer (`Window.Rend`) |
 | window | `Win()` `WinMod` | `dialogs.go`, `focus.go`, `lists.go`, `zen.go`, `bottommax.go` | the dialog stack, focus request and list requests on `Window`, `Workspace.Zen`, `Workspace.BottomMax` |
 
-What stays on `App` (66 methods: the 16 accessors and 50 more, in `app.go`, `menu.go`, `frame.go`, `commands.go`, `bind.go`,
+What stays on `App` (65 methods: the 16 accessors and 49 more, in `app.go`, `menu.go`, `frame.go`, `commands.go`, `bind.go`,
 `datadrop.go`) is the composition core: the command table and `Exec`, confirmations and alerts (`Ask`, `AskDanger`, `Fail`),
 the frame phases (`BeginFrame`, `EndFrame`, `AfterFrame`), `MarkDirty`, the menu bar, the binding accessors and the dialog
 openers that span several modules. The arch metric `methods/app.App` holds that number. Reads that only look at
@@ -102,6 +113,10 @@ workspace state are methods on `Workspace` (`Current`, `WsName`, `AnyLoading`, `
   to a module's state fields from other `app` files (tests don't count); it is 0 and ratcheted.
 - **Per-document state** of a module is an attachment on the document rather than a `Doc` field (`docs.ExtKey[T]`):
   `BlameOf`, `FormatOf`, `lintOf`, `SnippetsOf` and `PopupsOf` (completion list and Hover / Signature Help tip).
+- **Per-repository state** of a module is likewise an attachment on the `Repo` (`repo.ExtKey[T]`, `repo.Ext` creates it on
+  first use, `repo.ExtIf` returns nil if it was never created): `PanelOf`, `HistOf`, `TreeOf` / `FilesOf`, `TermsOf`,
+  `rebaseOf`. Declare a key function next to the state type (`func panelExtKey() repo.ExtKey[RepoPanel]`) and an
+  accessor; `app/big-structs` measures every attachment type.
 - **Commands** are registered from the module's own `*commands.go` file (`termKeyCommands`, `searchMenuCommands`,
   `treeKeyCommands`, `gitPanelKeyCommands`, ...); see [Command registry](#command-registry).
 - **Frame and refresh hooks.** A module that needs per-frame work gets a call in `BeginFrame` (below); one that has to follow

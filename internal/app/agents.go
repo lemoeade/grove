@@ -200,7 +200,7 @@ func (tm TermMod) GoToPane(r *Repo, tab *TermTab, p *TermPane) {
 		tm.FocusTermTab(tab)
 		return
 	}
-	if i := slices.Index(r.Term.Tabs, tab); i >= 0 {
+	if i := slices.Index(TermsOf(r).Tabs, tab); i >= 0 {
 		tm.a.UseRepo(r)
 		tm.a.W.Lay.BottomBar = true
 		tm.SelectTermTab(r, i)

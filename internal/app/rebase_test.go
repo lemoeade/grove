@@ -22,7 +22,7 @@ func rebaseApp(t *testing.T, repo *testutil.Repo) (*App, *Repo, func(string, fun
 	wait("读状态", idle(r))
 	a.Hist().SetHistAll(false)
 	a.Hist().LoadHistory(r, true)
-	wait("历史", func() bool { return r.Hist.Loaded && !r.Hist.Loading && len(r.Hist.Commits) > 0 })
+	wait("历史", func() bool { return HistOf(r).Loaded && !HistOf(r).Loading && len(HistOf(r).Commits) > 0 })
 	return a, r, wait
 }
 
@@ -45,7 +45,7 @@ func TestRebasePlan(t *testing.T) {
 	repo := linearRepo(t, "plan", 3)
 	repo.Git("commit", "-q", "--amend", "-m", "c3", "-m", "正文三")
 	a, r, _ := rebaseApp(t, repo)
-	h := &r.Hist
+	h := HistOf(r)
 	c3, c2, c1, base := h.Commits[0], h.Commits[1], h.Commits[2], h.Commits[3]
 
 	if cs, why := a.Hist().RebaseRange(r, c1); why != "" || len(cs) != 3 || cs[0].Hash != c3.Hash {
@@ -214,7 +214,7 @@ func TestRebaseRun(t *testing.T) {
 	repo := linearRepo(t, "run", 6)
 	repo.Write("f.txt", "1\n2\n3\n脏\n")
 	a, r, wait := rebaseApp(t, repo)
-	h := &r.Hist
+	h := HistOf(r)
 	c1, base := h.Commits[5], h.Commits[6]
 	a.Ops().OpenRebase(r, c1)
 	d := a.Ed().CurrentDoc()
@@ -249,7 +249,7 @@ func TestRebaseRun(t *testing.T) {
 	if a.Ws.Toast != "变基完成：6 个提交 → 3 个" || a.Win().Alerting() != nil {
 		t.Fatalf("toast %q，alert %q %q\n%s", a.Ws.Toast, a.Win().AlertShown().Title, a.Win().AlertShown().Msg, a.W.Output[len(a.W.Output)-1].Text)
 	}
-	if a.Ed().GroupOf(d) != nil || r.rebase != nil || len(p.Files) != 0 {
+	if a.Ed().GroupOf(d) != nil || rebaseOf(r).plan != nil || len(p.Files) != 0 {
 		t.Error("做完向导还开着 / 计划还挂着")
 	}
 	for _, f := range files {
@@ -279,7 +279,7 @@ func TestRebaseRun(t *testing.T) {
 func TestRebaseEditStops(t *testing.T) {
 	repo := linearRepo(t, "edit", 3)
 	a, r, wait := rebaseApp(t, repo)
-	a.Ops().OpenRebase(r, r.Hist.Commits[2])
+	a.Ops().OpenRebase(r, HistOf(r).Commits[2])
 	d := a.Ed().CurrentDoc()
 	p := d.Rebase
 	a.Ops().SetRebaseAction(p, 1, docs.RebaseEdit)
@@ -291,7 +291,7 @@ func TestRebaseEditStops(t *testing.T) {
 	if !p.Stopped || p.Ended || p.Reason != "停在 edit 这一步" || a.Win().Alerting() != nil || a.Ws.Toast != "变基停下了：停在 edit 这一步" {
 		t.Fatalf("停下：stopped %v reason %q alert %v toast %q", p.Stopped, p.Reason, a.Win().Alerting() != nil, a.Ws.Toast)
 	}
-	if a.Ed().GroupOf(d) == nil || r.rebase != p || len(p.Files) != 2 || RebaseProblem(p) != "这次变基已经开始了" {
+	if a.Ed().GroupOf(d) == nil || rebaseOf(r).plan != p || len(p.Files) != 2 || RebaseProblem(p) != "这次变基已经开始了" {
 		t.Fatalf("停下后向导 / 计划：%d 个文件", len(p.Files))
 	}
 	for _, f := range p.Files {
@@ -302,7 +302,7 @@ func TestRebaseEditStops(t *testing.T) {
 	files := p.Files
 	a.Ops().ContinueOngoing(r)
 	wait("继续变基", func() bool { return idle(r)() && r.Extra.Ongoing == git.NoOp })
-	if !p.Ended || r.rebase != nil || len(p.Files) != 0 {
+	if !p.Ended || rebaseOf(r).plan != nil || len(p.Files) != 0 {
 		t.Errorf("继续完：ended %v，%d 个文件", p.Ended, len(p.Files))
 	}
 	for _, f := range files {
@@ -326,7 +326,7 @@ func TestRebaseConflictStops(t *testing.T) {
 	repo.Commit("改成 B")
 	head := repo.Git("rev-parse", "HEAD")
 	a, r, wait := rebaseApp(t, repo)
-	a.Ops().OpenRebase(r, r.Hist.Commits[1])
+	a.Ops().OpenRebase(r, HistOf(r).Commits[1])
 	d := a.Ed().CurrentDoc()
 	p := d.Rebase
 	a.Ops().MoveRebaseStep(p, 1, -1)
@@ -347,7 +347,7 @@ func TestRebaseConflictStops(t *testing.T) {
 	a.Ops().AbortOngoing(r)
 	a.Win().Accept()
 	wait("放弃变基", func() bool { return idle(r)() && r.Extra.Ongoing == git.NoOp })
-	if !p.Ended || r.rebase != nil {
+	if !p.Ended || rebaseOf(r).plan != nil {
 		t.Errorf("放弃以后 ended %v", p.Ended)
 	}
 	if _, err := os.Stat(files[0]); !os.IsNotExist(err) {

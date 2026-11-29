@@ -39,8 +39,8 @@ func TestNewTerminalProfile(t *testing.T) {
 	}
 	a.Term().NewTerminalProfile(r, "", "fish")
 	_, tab, p := a.Term().ActivePane()
-	if p.Profile != "fish" || tab == def || r.TermLabel(tab) != "fish 2" || r.TermLabel(def) != "终端 · "+r.Name {
-		t.Fatalf("配置 %q，标签 %q / %q", p.Profile, r.TermLabel(tab), r.TermLabel(def))
+	if p.Profile != "fish" || tab == def || TermLabel(r, tab) != "fish 2" || TermLabel(r, def) != "终端 · "+r.Name {
+		t.Fatalf("配置 %q，标签 %q / %q", p.Profile, TermLabel(r, tab), TermLabel(r, def))
 	}
 	if o := a.Term().paneOptions(r, p, 1, r.Root); !slices.Equal(o.Command, []string{"/opt/homebrew/bin/fish", "-i"}) || !slices.Equal(o.Env, []string{"PROF=1"}) {
 		t.Fatalf("配置的格：%q %q", o.Command, o.Env)

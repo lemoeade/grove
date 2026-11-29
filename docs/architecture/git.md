@@ -39,7 +39,7 @@ Code: `app/changes.go` (`GitRows` and the row model), `ui/gitbar.go` (drawing).
 The stash and worktree group headers show their name and count just like the Staged / Changes groups (`foldHeader`'s
 `iconOnly` is false for all of them). A repository whose working tree is clean has no note row; its header shows a green check.
 
-Section folding is `Repo.Panel.Fold`:
+Section folding is `PanelOf(r).Fold`:
 
 - `FoldAuto`: expanded when there are changes, collapsed to one line when clean. Repositories with worktrees (while
   worktrees are shown) or with a merge / rebase stopped halfway are also expanded, so the worktree block and the banner are visible.
@@ -48,8 +48,8 @@ Section folding is `Repo.Panel.Fold`:
 #### Show worktrees / stashes toggles
 
 The two toggles are `Settings.ShowWorktrees` / `ShowStashes` (the zero value is off, so old state.json files need no
-migration). `Repo` has no `App` pointer, so `App.newRepo` hands each repository the window's `&a.W.Shared.Settings`
-(`Repo.set`; a new workspace's repositories point at the new `Workspace`'s settings), and `Repo.ShowWts` / `ShowStashes` read it.
+migration). `Repo` (`internal/repo`) knows nothing of settings: the places that need the toggles read them from the window's
+`Window.Shared.Settings` (`GitMod.GitOpen` / `WtShown`, `wtTracked(r, settings)`, the Git panel rows, the section header).
 
 With worktrees off:
 
@@ -92,7 +92,7 @@ a ! for a read failure / "Not a Git repository" / a check when clean / the chang
 this repository's pull / push buttons (`syncButton`).
 
 The pull / push buttons share `syncOf` with the title bar's sync button (tooltip text, grayed out with no upstream,
-spinning while `Repo.Pulling` / `Pushing` is running or queued); clicking goes through `App.Pull` / `Push` — there is no
+spinning while `Pulling(r)` / `Pushing(r)` is running or queued); clicking goes through `App.Pull` / `Push` — there is no
 separate set of git calls.
 
 #### Selection, multi-select and inline buttons
@@ -113,7 +113,7 @@ and multi-selection `Git.Chosen` are all recorded by key, so after a refresh mov
 
 #### Commit box
 
-There is one per repository (`Repo.Panel.CommitOpen` / `CommitMsg`), below the section header (and worktree group header) and above
+There is one per repository (`PanelOf(r).CommitOpen` / `CommitMsg`), below the section header (and worktree group header) and above
 the change groups. Committing, amending the last commit and the commit message history live in `app/commit.go`.
 
 - When it is expanded (`CommitShown`): there are staged changes, a message has been written, an amend is in progress,
@@ -184,7 +184,7 @@ A repository's status is `git status --porcelain=v2 -z --branch` plus `git.Extra
 Refreshing has exactly one entry point: `RefreshRepo(r, why)` in `app/watch.go`.
 
 - `why` is one of `WhyManual` / `WhyOpen` / `WhyOp` / `WhySave` / `WhyFileOp` / `WhyWatchGit` / `WhyWatchFiles` /
-  `WhyFocus`, recorded in `Repo.bg.LastWhy` for logs and tests.
+  `WhyFocus`, recorded in `Repo.LastWhy()` for logs and tests.
 - It reads the status, branches, file tree (when needed) and rereads open documents (`syncDocs`) in the background, then
   swaps them all in together on the main thread.
 - Once the new state is in `Repo`, `afterRefresh(r, refreshDelta)` lets each module catch up, in a fixed order written out
@@ -326,7 +326,7 @@ A page (`LogPage`) is 200 commits; scrolling down loads the next page.
 - The file list in commit details is `diffTreeFiles`: first `--name-status`, then `--numstat` for added / removed line counts.
 - Comparing two commits is in `app/compare.go` (`docs.Key.Parent` records which one is on the left).
 - Stashes (`app/stash.go`) can be expanded to show their files (untracked files of a `-u` stash are in `^3`). Several can
-  be open per repo: `Repo.Panel.StashOpen` is a set of stash hashes and `Repo.Panel.StashFiles` caches the files read per hash (a
+  be open per repo: `PanelOf(r).StashOpen` is a set of stash hashes and `PanelOf(r).StashFiles` caches the files read per hash (a
   stash's content never changes, so collapsing keeps it; `syncStashOpen` drops both for stashes that are gone). Open
   without cached files means still loading (`StashLoading`); the "Loading…" note's row key includes the stash hash so two
   loading stashes don't collide.
@@ -442,9 +442,9 @@ ready to merge → has changes → idle → no agent → merged (lower values ne
 
 #### Expanding, collapsing and "Needs you"
 
-- The group is collapsed by default: whether rows are listed (`Repo.WtShown`) depends only on the user opening it
+- The group is collapsed by default: whether rows are listed (`GitMod.WtShown`) depends only on the user opening it
   (`WtOpen`, saved in the session; `GoToWorktree` opens it too). Even with worktrees waiting for you / running / ready to merge, it doesn't auto-expand.
-- Whether state is computed and folders are watched is separate: `Repo.WtTracked` = `Panel.WtOpen` or `Panel.wtAuto` (some worktree
+- Whether state is computed and folders are watched is separate: `wtTracked(r, settings)` = `Panel.WtOpen` or `Panel.wtAuto` (some worktree
   is waiting for you / running / ready to merge, checked every frame by `SyncWtAuto`), so even when collapsed, the
   "Needs you" bar and the group header's symbol stay current.
 - Only one worktree is expanded at a time (`App.WtExp`, not saved). Selecting a worktree row expands it; clicking the

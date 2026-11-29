@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"log"
-	"slices"
-	"strings"
 	"time"
 
 	"github.com/lemoeade/grove/internal/core"
@@ -31,7 +29,7 @@ type dirLists struct {
 // listDirs 在后台列 st 里的未跟踪目录。
 func listDirs(r *Repo, st git.Status) dirLists {
 	var dl dirLists
-	dl.files, dl.more, dl.err = git.ListUntrackedDirs(r.bg.ctx, r.Root, st)
+	dl.files, dl.more, dl.err = git.ListUntrackedDirs(r.Ctx(), r.Root, st)
 	if dl.err != nil && !errors.Is(dl.err, git.ErrCanceled) {
 		log.Printf("列 %s 的未跟踪目录: %v", r.Root, dl.err)
 	}
@@ -57,7 +55,7 @@ func (gm GitMod) lateDirs(r *Repo, late chan dirLists) {
 	core.Go(repoScope(gm.a, r), func(context.Context) (dirLists, error) {
 		return <-late, nil
 	}, func(dl dirLists, err error) {
-		if err != nil || r.gone() || r.LoadedAt != at || dl.err != nil { // err 只会是仓库移除了（scope 取消）
+		if err != nil || r.Gone() || r.LoadedAt != at || dl.err != nil { // err 只会是仓库移除了（scope 取消）
 			return
 		}
 		r.Status.DirFiles, r.Status.DirMore = dl.files, dl.more
@@ -103,17 +101,17 @@ func appendDirFiles(rows []ChangeRow, r *Repo, dir string) []ChangeRow {
 
 // ToggleUntrackedDir 展开 / 收起 Git 栏里仓库 r 的未跟踪目录 dir（点目录行、回车、右键），选中停在它那一行。
 func (gm GitMod) ToggleUntrackedDir(r *Repo, dir string) {
-	gm.setDirOpen(r, dir, !r.Panel.DirOpen[dir])
+	gm.setDirOpen(r, dir, !PanelOf(r).DirOpen[dir])
 }
 
 func (gm GitMod) setDirOpen(r *Repo, dir string, open bool) {
 	if open {
-		if r.Panel.DirOpen == nil {
-			r.Panel.DirOpen = map[string]bool{}
+		if PanelOf(r).DirOpen == nil {
+			PanelOf(r).DirOpen = map[string]bool{}
 		}
-		r.Panel.DirOpen[dir] = true
+		PanelOf(r).DirOpen[dir] = true
 	} else {
-		delete(r.Panel.DirOpen, dir)
+		delete(PanelOf(r).DirOpen, dir)
 	}
 	gm.stopOnDir(r, dir)
 }
@@ -137,45 +135,4 @@ func (gm GitMod) FoldGitDir(open bool) {
 	case cr.InDir != "" && !open:
 		gm.stopOnDir(cr.Repo, cr.InDir)
 	}
-}
-
-// untrackedDirOf 是 path 在仓库的哪个未跟踪目录里（那项的 Path），不在为空。
-func (r *Repo) untrackedDirOf(path string) string {
-	for _, ch := range r.Status.Changes {
-		if ch.Dir && len(path) > len(ch.Path) && strings.HasPrefix(path, ch.Path) {
-			return ch.Path
-		}
-	}
-	return ""
-}
-
-// HasChange 是仓库现在还有 k 这一组里 path 这项改动：Status.Changes 里有，或是一个未跟踪目录里的文件
-// （列过的按 DirFiles，超了上限、还没列到的在目录里就算）。
-func (r *Repo) HasChange(k git.Kind, path string) bool {
-	if slices.ContainsFunc(r.Status.Changes, func(ch git.Change) bool { return ch.Kind == k && ch.Path == path }) {
-		return true
-	}
-	dir := ""
-	if k == git.Untracked {
-		dir = r.untrackedDirOf(path)
-	}
-	if dir == "" {
-		return false
-	}
-	fs, ok := r.Status.DirFiles[dir]
-	_, listed := slices.BinarySearch(fs, path)
-	return !ok || listed || r.Status.DirMore[dir]
-}
-
-// ChangeOf 是文件 rel 的未提交改动：未暂存的优先，其次已暂存、未跟踪；在未跟踪目录里的是它自己一项未跟踪。没有时 ok 为假。
-func (r *Repo) ChangeOf(rel string) (ch git.Change, ok bool) {
-	for _, c := range r.Status.Changes {
-		if c.Path == rel && (!ok || c.Kind == git.Unstaged) {
-			ch, ok = c, true
-		}
-	}
-	if !ok && r.HasChange(git.Untracked, rel) {
-		ch, ok = git.Change{Kind: git.Untracked, Path: rel, Code: '?'}, true
-	}
-	return ch, ok
 }

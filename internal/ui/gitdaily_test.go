@@ -91,7 +91,7 @@ func TestGitDailyMenus(t *testing.T) {
 	}
 	a.Hist().SetHistAll(false)
 	a.Hist().LoadHistory(r, true)
-	h := r.History()
+	h := app.HistOf(r)
 	wait("历史", func() bool { return uitest.HistReady(h) && len(uitest.Commits(h)) == 5 })
 	tt.Frame()
 	if err := rightClickRow(tt, "Merge branch 'feature'"); err != nil {

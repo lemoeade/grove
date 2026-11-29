@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"github.com/lemoeade/grove/internal/repo"
 	"maps"
 	"os"
 	"path/filepath"
@@ -22,44 +23,12 @@ var (
 	listed = git.Listed
 )
 
-// fileHints 是下一次刷新文件树要看的地方：监听报的目录（这棵子树里有变化）、保存的文件；full 是说不清
-// 哪里变了（.git 变了、根下的文件、太多、别的原因的刷新），整棵读。RefreshRepo 开始读时取走。
-type fileHints struct {
-	dirs, files []string
-	full        bool
-}
-
-// note 记下一批监听到的变化：.git 变了或说不清哪里变了就整棵读。
-func (h *fileHints) note(c watch.Change) {
-	h.full = h.full || c.Git || c.Full
-	for _, d := range c.Dirs {
-		if !slices.ContainsFunc(h.dirs, func(q string) bool { return files.Under(d, q) }) {
-			h.dirs = append(slices.DeleteFunc(h.dirs, func(q string) bool { return files.Under(q, d) }), d)
-		}
-	}
-	h.limit()
-}
-
-// noteFile 记下保存了的文件 rel（仓库内路径）。
-func (h *fileHints) noteFile(rel string) {
-	if rel != "" && !slices.Contains(h.files, rel) {
-		h.files = append(h.files, rel)
-	}
-	h.limit()
-}
-
-func (h *fileHints) limit() {
-	if h.full || len(h.dirs)+len(h.files) > watch.MaxDirs {
-		*h = fileHints{full: true}
-	}
-}
-
 // treeDiff 是一次增量刷新：RefreshRepo 开始时在主线程上建（拿着那时的树根），和 git status 一起在后台
 // run，读完回主线程 apply。后台只读 snap 的节点和它自己的一份 Links：节点只在 apply（主线程、这次读完之后）里改，Done 换的是新的根。
 type treeDiff struct {
 	snap           *files.Tree
 	gen            int
-	hints          fileHints
+	hints          repo.FileHints
 	nested         []string
 	added, removed []string
 	unlinked       []string              // 不再是符号链接的（files.Delta.Unlinked）
@@ -74,26 +43,26 @@ type treeDiff struct {
 
 // startTreeDiff 是这次刷新能不能只看变了的地方：能就返回要在后台跑的 treeDiff，不能（要整棵读）为 nil。
 // 普通文件夹、显示着被忽略的文件、树还没读完或读失败了都整棵读。
-func (tr TreeMod) startTreeDiff(r *Repo, h fileHints) *treeDiff {
-	t := &r.Files
-	if h.full || len(h.dirs)+len(h.files) == 0 || r.Plain || tr.a.Ws.Tree.ignoredOn || !t.Loaded || t.Loading || t.Err != nil || t.Root == nil {
+func (tr TreeMod) startTreeDiff(r *Repo, h repo.FileHints) *treeDiff {
+	t := FilesOf(r)
+	if h.Full || len(h.Dirs)+len(h.Files) == 0 || r.Plain || tr.a.Ws.Tree.ignoredOn || !t.Loaded || t.Loading || t.Err != nil || t.Root == nil {
 		return nil
 	}
-	return &treeDiff{snap: &files.Tree{Root: t.Root, Links: maps.Clone(t.Links)}, gen: t.Gen.Count(), hints: h, nested: r.Wt.nested,
-		lazy: t.Count > files.MaxEmptyScan, exclude: r.Tree.exclude, excludeKey: r.Tree.excludeKey, base: tr.excludeBase()}
+	return &treeDiff{snap: &files.Tree{Root: t.Root, Links: maps.Clone(t.Links)}, gen: t.Gen.Count(), hints: h, nested: r.Wt.Nested(),
+		lazy: t.Count > files.MaxEmptyScan, exclude: TreeOf(r).exclude, excludeKey: TreeOf(r).excludeKey, base: tr.excludeBase()}
 }
 
 // run 在后台对一遍磁盘：多出来的文件问一次 git（一个进程）是不是要列（被忽略的不列），新目录里有要列的就整棵读。
 func (d *treeDiff) run(ctx context.Context, root string) {
-	if d.hints.touchesSettings() {
+	if touchesSettings(d.hints) {
 		if _, key := repoExclude(root, d.base); key != d.excludeKey {
 			d.full = true // files.exclude 改了
 			return
 		}
 	}
 	hide := d.exclude.Matcher() // 藏起来的目录里的变化不用看：树里本来就没有它
-	dirs, _ := hide.Filter(slices.Clone(d.hints.dirs))
-	paths, _ := hide.Filter(slices.Clone(d.hints.files))
+	dirs, _ := hide.Filter(slices.Clone(d.hints.Dirs))
+	paths, _ := hide.Filter(slices.Clone(d.hints.Files))
 	delta := d.snap.Diff(root, dirs, paths)
 	added, newDirs, full := delta.Added, delta.NewDirs, delta.Full
 	added, _ = hide.Filter(added)
@@ -159,7 +128,7 @@ func emptyIn(ctx context.Context, root string, removed, newDirs []string, lazy b
 
 // apply 回到主线程把算出来的改动放进树。算的时候树整棵读过或正在读：以整棵的为准（那次是在变化之后开始的）。
 func (tr TreeMod) applyTreeDiff(r *Repo, d *treeDiff) {
-	t := &r.Files
+	t := FilesOf(r)
 	if !t.Gen.Is(d.gen) || t.Loading || !t.Loaded {
 		return
 	}

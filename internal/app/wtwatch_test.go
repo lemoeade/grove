@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/lemoeade/grove/internal/testutil"
@@ -27,14 +28,14 @@ func TestWatchWorktreeDirty(t *testing.T) {
 	a.Repos().StartWatching()
 	defer a.Close()
 	wait("监听开了", func() bool { return r.Watching() && or.Watching() })
-	if len(r.Wt.watch) != 0 {
-		t.Fatalf("收着的块不该盯：%v", r.Wt.watch)
+	if r.Wt.Watched() != 0 {
+		t.Fatalf("收着的块不该盯：%v", r.Wt.WatchedPaths())
 	}
 
 	a.Git().ToggleWorktrees(r)
-	wait("展开、懒算、开监听", func() bool { return r.Wt.Info != nil && !r.Wt.Loading && r.WtWatching() == 1 })
-	if _, ok := r.Wt.watch[wtAt(t, r, feat).Path]; !ok || len(r.Wt.watch) != 1 {
-		t.Fatalf("该只盯没打开的 proj-feat：%v", r.Wt.watch)
+	wait("展开、懒算、开监听", func() bool { return r.Wt.Info != nil && !r.Wt.Loading && r.Wt.Watching() == 1 })
+	if !slices.Contains(r.Wt.WatchedPaths(), wtAt(t, r, feat).Path) || r.Wt.Watched() != 1 {
+		t.Fatalf("该只盯没打开的 proj-feat：%v", r.Wt.WatchedPaths())
 	}
 	dirty := func(dir string, n int) func() bool {
 		return func() bool { i := r.Wt.Info[wtAt(t, r, dir).Path]; return i != nil && i.Dirty == n }
@@ -50,13 +51,13 @@ func TestWatchWorktreeDirty(t *testing.T) {
 	single := false
 	for k := 1; k <= 3 && !single; k++ {
 		wait("稳下来", func() bool { return idle(r)() && idle(or)() && !r.Wt.Loading })
-		gen := r.Wt.gen.Count()
+		gen := r.Wt.Gen().Count()
 		if err := os.WriteFile(filepath.Join(feat, fmt.Sprintf("new%d.txt", k)), []byte("x\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
 		wait("proj-feat 有改动", dirty(feat, k))
-		if single = r.Wt.gen.Is(gen); !single {
-			t.Logf("第 %d 次碰上了整块重算：wtGen %d → %d，换个文件再试", k, gen, r.Wt.gen.Count())
+		if single = r.Wt.Gen().Is(gen); !single {
+			t.Logf("第 %d 次碰上了整块重算：wtGen %d → %d，换个文件再试", k, gen, r.Wt.Gen().Count())
 		}
 	}
 	if !single {
@@ -70,16 +71,16 @@ func TestWatchWorktreeDirty(t *testing.T) {
 
 	// 收起就停；再展开再开；移除打开着的那个仓库，它在主仓库块里也要自己盯了；关窗口全停
 	a.Git().ToggleWorktrees(r)
-	if len(r.Wt.watch) != 0 {
-		t.Errorf("收起后还在盯：%v", r.Wt.watch)
+	if r.Wt.Watched() != 0 {
+		t.Errorf("收起后还在盯：%v", r.Wt.WatchedPaths())
 	}
 	a.Git().ToggleWorktrees(r)
-	wait("再展开", func() bool { return r.WtWatching() == 1 })
+	wait("再展开", func() bool { return r.Wt.Watching() == 1 })
 	a.Repos().removeRepo(or)
-	wait("移除后两个都盯", func() bool { return r.WtWatching() == 2 })
+	wait("移除后两个都盯", func() bool { return r.Wt.Watching() == 2 })
 	a.Close()
-	if len(r.Wt.watch) != 0 || r.Watching() {
-		t.Errorf("关窗口后还在盯：%v", r.Wt.watch)
+	if r.Wt.Watched() != 0 || r.Watching() {
+		t.Errorf("关窗口后还在盯：%v", r.Wt.WatchedPaths())
 	}
 }
 

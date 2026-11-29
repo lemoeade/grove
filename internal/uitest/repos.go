@@ -58,13 +58,13 @@ func Tags(r *app.Repo) []git.Tag { return r.Tags }
 func Tasks(r *app.Repo) []tasks.Task { return r.Tasks }
 
 // Files 是仓库的文件树（读进来的目录）。
-func Files(r *app.Repo) *files.Tree { return &r.Files }
+func Files(r *app.Repo) *files.Tree { return app.FilesOf(r) }
 
 // RepoExpanded 是侧栏文件树里这个仓库展开着。
-func RepoExpanded(r *app.Repo) bool { return r.Expanded }
+func RepoExpanded(r *app.Repo) bool { return app.TreeOf(r).Expanded }
 
 // SetRepoExpanded 展开 / 收起侧栏文件树里的这个仓库（直接改状态，不走命令）。
-func SetRepoExpanded(r *app.Repo, on bool) { r.Expanded = on }
+func SetRepoExpanded(r *app.Repo, on bool) { app.TreeOf(r).Expanded = on }
 
 // Worktrees 是仓库的别的工作树（不含自己）。
 func Worktrees(r *app.Repo) []app.Worktree { return r.Wt.List }

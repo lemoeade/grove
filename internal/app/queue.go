@@ -15,39 +15,16 @@ import (
 // 正在跑的可以取消（整个进程组结束，见 git.RunOp），排着的可以移出队列；取消之后重读状态，
 // 留下了锁文件（index.lock 之类）就提醒一声，不删。全部抓取 / 全部拉取按 Git 栏的顺序一个仓库一个仓库地排进来。
 
-// Op 是排队的一条会改仓库的 git 命令。
-type Op struct {
-	Label string // 如 "推送"
-	Cmd   string // 输出栏里记的那一行，如 "$ git push"
-
-	args   []string
-	input  string                      // 不空时从标准输入喂给命令（git apply 的补丁）
-	env    []string                    // 接在默认环境和凭据提示的环境后面的（只有交互式变基用，见 git.RunOpEnv）
-	then   func(out string)            // 成功后在主线程上跑
-	done   func(out string, err error) // 有的话由它记输出、出提示（命令面板的 git 命令、全部抓取），代替默认的
-	cancel context.CancelFunc
-	ask    *askOwner // 跑起来时登记的凭据提示（askpass.go）
-}
-
-// Running 是仓库里正在跑的那条，没有为 nil。
-func (r *Repo) Running() *Op { return r.Ops.running }
-
-// Queued 是仓库里叫 label 的命令在跑或在排队（防止连点两下提交排进两条）。
-func (r *Repo) Queued(label string) bool {
-	if r.Ops.running != nil && r.Ops.running.Label == label {
-		return true
-	}
-	return slices.ContainsFunc(r.Ops.Queue, func(o *Op) bool { return o.Label == label })
-}
+// Op（repo.Op）是排队的一条会改仓库的 git 命令，队列本身是 repo.OpQueue；这里是怎么跑：凭据提示、输出栏、提示。
 
 // runOp 是 RunOp 们的底：排进仓库的队列，前面没有在跑的就马上跑。
 // input 不空时从标准输入喂给命令（git apply 的补丁），note 跟在输出栏那条命令后面。
 func (om OpsMod) runOp(r *Repo, label, input, note string, then func(out string), args ...string) {
-	om.enqueue(r, &Op{Label: label, Cmd: "$ git " + strings.Join(args, " ") + note, args: args, input: input, then: then})
+	om.enqueue(r, &Op{Label: label, Cmd: "$ git " + strings.Join(args, " ") + note, Args: args, Input: input, Then: then})
 }
 
 func (om OpsMod) enqueue(r *Repo, o *Op) {
-	if r.gone() {
+	if r.Gone() {
 		return
 	}
 	r.Ops.Queue = append(r.Ops.Queue, o)
@@ -56,55 +33,53 @@ func (om OpsMod) enqueue(r *Repo, o *Op) {
 
 // nextOp 在仓库没有在跑的命令时跑队列里的下一条。
 func (om OpsMod) nextOp(r *Repo) {
-	if r.Ops.running != nil || len(r.Ops.Queue) == 0 || r.gone() {
+	if r.Gone() {
 		return
 	}
-	o := r.Ops.Queue[0]
-	r.Ops.Queue = slices.Delete(r.Ops.Queue, 0, 1)
-	ctx, cancel := context.WithCancel(r.bg.ctx)
-	r.Ops.running, r.Ops.Busy, o.cancel = o, o.Label, cancel
+	o, ctx := r.Ops.Next(r.Ctx())
+	if o == nil {
+		return
+	}
 	up := om.a.W.Update
-	o.ask = om.askRegister(r, r.Name, up)
-	env := append(askEnv(o.ask), o.env...) // 交互式变基的 GIT_SEQUENCE_EDITOR 之类接在后面
+	ask := om.askRegister(r, r.Name, up) // 跑起来时登记的凭据提示（askpass.go）
+	env := append(askEnv(ask), o.Env...) // 交互式变基的 GIT_SEQUENCE_EDITOR 之类接在后面
 	type opRun struct {
 		out   string
 		locks []string
 	}
 	// 不挂仓库的 scope：命令按自己的 ctx（r.ctx 底下的）取消，跑完 opDone 总要跑（仓库没了也在输出栏记一笔、接着收拾）
 	core.Go(keepScope(om.a), func(context.Context) (opRun, error) {
-		out, err := git.RunOpKeep(ctx, r.Root, o.input, env, o.ask.keep, o.args...)
-		cancel()
+		out, err := git.RunOpKeep(ctx, r.Root, o.Input, env, ask.keep, o.Args...)
+		o.Cancel()
 		var locks []string
 		if errors.Is(err, git.ErrCanceled) {
 			locks = git.StaleLocks(r.Root)
 		}
 		return opRun{out, locks}, err
 	}, func(res opRun, err error) {
-		om.askDone(o.ask)
-		om.opDone(r, o, res.out, err, res.locks)
+		om.askDone(ask)
+		om.opDone(r, o, ask, res.out, err, res.locks)
 	})
 }
 
 // opDone 是一条命令跑完（主线程）：记输出、出提示，重读状态，跑下一条。
-func (om OpsMod) opDone(r *Repo, o *Op, out string, err error, locks []string) {
-	if r.Ops.running == o {
-		r.Ops.running, r.Ops.Busy = nil, ""
-	}
-	if o.ask != nil && o.ask.canceled && err != nil { // 凭据框里点了取消：git 是没拿到凭据失败的，当作取消
+func (om OpsMod) opDone(r *Repo, o *Op, ask *askOwner, out string, err error, locks []string) {
+	r.Ops.Finish(o)
+	if ask != nil && ask.canceled && err != nil { // 凭据框里点了取消：git 是没拿到凭据失败的，当作取消
 		err = git.ErrCanceled
 	}
 	canceled := errors.Is(err, git.ErrCanceled)
-	if r.gone() { // 切了工作区或关了窗口：只在输出栏记一笔
-		if o.done != nil {
-			o.done(out, err)
+	if r.Gone() { // 切了工作区或关了窗口：只在输出栏记一笔
+		if o.Done != nil {
+			o.Done(out, err)
 		} else {
 			om.a.Log(r, o.Cmd, canceledText(out, o.Label, locks), canceled || err != nil)
 		}
 		return
 	}
 	switch {
-	case o.done != nil:
-		o.done(out, err)
+	case o.Done != nil:
+		o.Done(out, err)
 		if canceled && len(locks) > 0 {
 			om.a.Fail(i18n.T("取消后留下了锁文件"), humanErr(locksText(locks)))
 		}
@@ -121,8 +96,8 @@ func (om OpsMod) opDone(r *Repo, o *Op, out string, err error, locks []string) {
 	default:
 		om.a.Log(r, o.Cmd, logText(out, nil), false)
 		om.a.Ws.Toast = i18n.Tf("%s完成", o.Label)
-		if o.then != nil {
-			o.then(out)
+		if o.Then != nil {
+			o.Then(out)
 		}
 	}
 	om.a.Repos().RefreshRepo(r, WhyOp)
@@ -151,8 +126,8 @@ func locksText(locks []string) string {
 
 // CancelOp 取消仓库里正在跑的命令（git 的整个进程组都结束）；跑完的回调照常走，记"已取消"并重读状态。
 func (om OpsMod) CancelOp(r *Repo) {
-	if o := r.Ops.running; o != nil && o.cancel != nil {
-		o.cancel()
+	if o := r.Running(); o != nil {
+		o.Cancel()
 	}
 }
 
@@ -163,8 +138,8 @@ func (om OpsMod) Dequeue(r *Repo, i int) {
 	}
 	o := r.Ops.Queue[i]
 	r.Ops.Queue = slices.Delete(r.Ops.Queue, i, i+1)
-	if o.done != nil {
-		o.done("", git.ErrCanceled)
+	if o.Done != nil {
+		o.Done("", git.ErrCanceled)
 	} else {
 		om.a.Log(r, o.Cmd, i18n.Tf("已移出队列：%s", o.Label), false)
 	}
@@ -174,7 +149,7 @@ func (om OpsMod) Dequeue(r *Repo, i int) {
 func (om OpsMod) WritesRunning() []string {
 	var ops []string
 	for _, r := range om.a.Ws.Repos {
-		if o := r.Ops.running; o != nil {
+		if o := r.Running(); o != nil {
 			ops = append(ops, r.Name+i18n.Colon()+o.Label)
 		}
 		for _, o := range r.Ops.Queue {
@@ -187,20 +162,17 @@ func (om OpsMod) WritesRunning() []string {
 	return ops
 }
 
-// gone 是仓库已经不在用了（移除、切工作区、关窗口）：它的读命令和写命令都取消了。
-func (r *Repo) gone() bool { return r.bg.ctx.Err() != nil }
-
 // close 取消仓库所有在跑的 git 命令（读的和写的）、清空队列、关掉它的终端和监听。
-func (r *Repo) close(proc *Process) {
+func closeRepo(r *Repo, proc *Process) {
 	queued := r.Ops.Queue
 	r.Ops.Queue = nil
-	r.bg.stop()
+	r.Cancel()
 	for _, o := range queued {
-		if o.done != nil { // 全部抓取里排着的：算没跑，接着排下一个（下一个多半也关了，跳过）
-			o.done("", git.ErrCanceled)
+		if o.Done != nil { // 全部抓取里排着的：算没跑，接着排下一个（下一个多半也关了，跳过）
+			o.Done("", git.ErrCanceled)
 		}
 	}
-	r.closeTerms(proc)
+	closeTerms(r, proc)
 }
 
 // NetJobs 是工作区里和远端打交道、跨仓库的那些：全部抓取 / 拉取、这次记住的凭据、正在跑的克隆。
@@ -266,7 +238,7 @@ func (om OpsMod) batchNext(b *Batch) {
 		case b.Stopped:
 			om.batchEnd(b)
 			return
-		case r.gone() || !slices.Contains(om.a.Ws.Repos, r):
+		case r.Gone() || !slices.Contains(om.a.Ws.Repos, r):
 			skip = i18n.T("已经不在列表里，跳过")
 		default:
 			args, skip = b.args(r)
@@ -278,8 +250,8 @@ func (om OpsMod) batchNext(b *Batch) {
 			continue
 		}
 		b.Cur = r
-		o := &Op{Label: b.Label, Cmd: "$ git " + strings.Join(args, " "), args: args}
-		o.done = func(out string, err error) {
+		o := &Op{Label: b.Label, Cmd: "$ git " + strings.Join(args, " "), Args: args}
+		o.Done = func(out string, err error) {
 			switch {
 			case errors.Is(err, git.ErrCanceled):
 				om.a.Log(r, o.Cmd, canceledText(out, o.Label, nil), true)
@@ -334,7 +306,7 @@ func (om OpsMod) StopBatch() {
 	switch {
 	case r == nil || o == nil:
 		om.batchNext(b)
-	case r.Ops.running == o:
+	case r.Running() == o:
 		om.CancelOp(r) // 跑完的回调接着走 batchNext，看到 Stopped 就收尾
 	default:
 		if i := slices.Index(r.Ops.Queue, o); i >= 0 {

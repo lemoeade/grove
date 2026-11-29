@@ -139,9 +139,9 @@ func TestCommitAuthorAndAutoPush(t *testing.T) {
 		r0.Git("add", "a.txt")
 		a.Repos().RefreshRepo(r, WhyManual)
 		wait("读状态", idle(r))
-		r.Panel.CommitMsg = msg
+		PanelOf(r).CommitMsg = msg
 		a.Git().Commit(r)
-		wait("提交", func() bool { return idle(r)() && r.Panel.CommitMsg == "" })
+		wait("提交", func() bool { return idle(r)() && PanelOf(r).CommitMsg == "" })
 		wait("推送（如果有）", idle(r))
 	}
 

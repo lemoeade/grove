@@ -214,7 +214,7 @@ type repoHeaderAppActs interface {
 func repoHeader(win *app.Window, wsp *app.Workspace, actApp repoHeaderAppActs, actGit app.GitMod, actHist app.HistMod, actOps app.OpsMod, actRepos app.ReposMod, actSearch app.SearchMod, actTerm app.TermMod, actTree app.TreeMod, actWt app.WtMod, c *wui.Context, r *app.Repo) {
 	t := c.Theme()
 	current := r == wsp.Current()
-	open := r.GitOpen()
+	open := actGit.GitOpen(r)
 	// 段头贴在顶上，要不透明的底挡住滚上来的行：不通透时和窗口同色（柔和底再画上同一片色斑），开着材质时是一条浅色带
 	bg := t.Surface
 	if !c.Vibrancy() {
@@ -270,14 +270,14 @@ func repoHeader(win *app.Window, wsp *app.Workspace, actApp repoHeaderAppActs, a
 			pill(c, op.Badge(), t.Warning, false).
 				Tooltip(i18n.Tf("正在%s：看下面的横幅", op.String()))
 		}
-		if n := len(r.Extra.Stashes); n > 0 && !open && r.ShowStashes() {
+		if n := len(r.Extra.Stashes); n > 0 && !open && win.Settings().ShowStashes {
 			tip := i18n.Tf("%s 条贮藏", strconv.Itoa(n))
 			wui.Row(c).Gap(2).AlignItems(wui.Center).Shrink(0).Tooltip(tip).Label(tip).Children(func() {
 				wui.Icon(c, iconArchive).FontSize(iconInline).TextColor(t.TextMuted)
 				wui.Text(c, strconv.Itoa(n)).FontSize(sideSub).TextColor(t.TextMuted).SingleLine()
 			})
 		}
-		if n := len(r.Wt.List); n > 0 && !open && r.ShowWts() {
+		if n := len(r.Wt.List); n > 0 && !open && win.Settings().ShowWorktrees {
 			tip := i18n.Tf("%s 个工作树", strconv.Itoa(n))
 			wui.Row(c).Gap(2).AlignItems(wui.Center).Shrink(0).Tooltip(tip).Label(tip).Children(func() {
 				wui.Icon(c, iconWorktree).FontSize(iconInline).TextColor(t.TextMuted)
@@ -474,7 +474,7 @@ func groupHeader(ws *wsView, actOps groupHeaderOpsActs, actGit groupHeaderGitAct
 	if cr.Kind == app.RowGroup && (cr.Change.Kind == git.Staged || cr.Change.Kind == git.Unstaged) {
 		build = func(m menu) { groupMenu(actOps.DiscardAll, actOps.StageUnstaged, actOps.UnstageAll, m, cr) }
 	}
-	foldHeader(ws, actGit.HoverGitRow, row, 26, cr.Title, false, strconv.Itoa(cr.Count), r.GroupOpen(cr.Group), func() { actGit.ToggleGitGroup(r, cr.Group) }, mark, actions, cr.Key(), build)
+	foldHeader(ws, actGit.HoverGitRow, row, 26, cr.Title, false, strconv.Itoa(cr.Count), app.PanelOf(r).GroupOpen(cr.Group), func() { actGit.ToggleGitGroup(r, cr.Group) }, mark, actions, cr.Key(), build)
 }
 
 // foldHeader 是能收起的标题行（分组标题、工作树块头）：h 高，箭头、mark、标题、count（条数，可以带说明），
@@ -529,7 +529,7 @@ func stashRow(set *workspace.Settings, proc *app.Process, ws *wsView, act stashR
 	if onAccent(set, row.Selected()) {
 		muted = t.AccentText.Alpha(0.75)
 	}
-	open := r.Panel.StashOpen[s.Hash]
+	open := app.PanelOf(r).StashOpen[s.Hash]
 	toggle := func() { act.ToggleStash(r, s) }
 	el := wui.Row(c).Height(26).Padding(0, 4, 0, 16).Gap(6).AlignItems(wui.Center).
 		Tooltip(s.Ref + "  " + s.Message + "\n" + s.Date.Local().Format("2006-01-02 15:04"))
@@ -748,7 +748,7 @@ func dirRow(win *app.Window, wsp *app.Workspace, actApp dirRowAppActs, actEd app
 	if sel {
 		muted = t.AccentText.Alpha(0.75)
 	}
-	open := r.Panel.DirOpen[ch.Path]
+	open := app.PanelOf(r).DirOpen[ch.Path]
 	toggle := func() { actGit.ToggleUntrackedDir(r, ch.Path) }
 	el := wui.Row(c).Padding(rowPadY, 8, rowPadY, 12).AlignItems(wui.Center)
 	ctxMenuRow(wsOf(win, wsp), c, row, el, cr.Key(), func(m menu) {
@@ -757,7 +757,7 @@ func dirRow(win *app.Window, wsp *app.Workspace, actApp dirRowAppActs, actEd app
 			return
 		}
 		label := i18n.T("展开")
-		if r.Panel.DirOpen[ch.Path] { // 每帧重建：按现在的，不按建行时的
+		if app.PanelOf(r).DirOpen[ch.Path] { // 每帧重建：按现在的，不按建行时的
 			label = i18n.T("收起")
 		}
 		if m.Item(label).Chosen() {
@@ -1066,9 +1066,9 @@ func commitRow(win *app.Window, wsp *app.Workspace, actApp commitRowAppActs, act
 	}
 	c := row.Context
 	t := c.Theme()
-	shown := r.CommitShown()
-	foot := r.Panel.CommitMsg != "" || r.Panel.Amend // 改上一次提交时没有信息也留着按钮：▾ 里才能退出来
-	wrap := wui.Column(c).Padding(2, 8, 6, 22)       // 左边对着下面分组标题的箭头
+	shown := app.CommitShown(r)
+	foot := app.PanelOf(r).CommitMsg != "" || app.PanelOf(r).Amend // 改上一次提交时没有信息也留着按钮：▾ 里才能退出来
+	wrap := wui.Column(c).Padding(2, 8, 6, 22)                     // 左边对着下面分组标题的箭头
 	if wrap.Hovered() {
 		actGit.HoverGitRow(row.Index)
 	}
@@ -1130,7 +1130,7 @@ func vsCommitRow(win *app.Window, wsp *app.Workspace, actApp vsCommitRowAppActs,
 			box.BorderColor(t.Accent)
 		}
 		box.Children(func() {
-			if r.CommitShown() {
+			if app.CommitShown(r) {
 				commitInput(win.Update, actGit, actWin, actApp, c, r)
 			} else {
 				commitIdle(wsOf(win, wsp), actGit, actOps, actApp, c, r)
@@ -1168,9 +1168,9 @@ func vsCommitButton(ws *wsView, actGit vsCommitButtonGitActs, actOps vsCommitBut
 	label := commitLabel(r)
 	tip := "git commit"
 	switch {
-	case r.Panel.Amend:
+	case app.PanelOf(r).Amend:
 		tip = "git commit --amend"
-	case r.CommitsAll():
+	case app.CommitsAll(r):
 		tip = "git add -A && git commit"
 	}
 	full := withWhy(label, why) + "\n" + app.Tip(tip, "commit")
@@ -1188,7 +1188,7 @@ func vsCommitButton(ws *wsView, actGit vsCommitButtonGitActs, actOps vsCommitBut
 			case why == "":
 				actApp.UseRepo(r)
 				actGit.Commit(r)
-			case strings.TrimSpace(r.Panel.CommitMsg) == "" && !r.Committing():
+			case strings.TrimSpace(app.PanelOf(r).CommitMsg) == "" && !app.Committing(r):
 				actGit.OpenCommit(r)
 			}
 		}
@@ -1305,11 +1305,11 @@ func commitInput(update func(func()), actGit commitInputGitActs, actWin commitIn
 func commitLabel(r *app.Repo) string {
 	st := r.Status
 	switch {
-	case r.Panel.Amend:
+	case app.PanelOf(r).Amend:
 		return i18n.T("修改提交")
 	case st.Staged > 0:
 		return i18n.Tn("提交 %d 个文件", st.Staged)
-	case r.MergeReady() || !r.CommitsAll():
+	case app.MergeReady(r) || !app.CommitsAll(r):
 		return i18n.T("提交")
 	case st.Count == 1:
 		return i18n.Tn("提交 %d 个文件", 1)
@@ -1322,11 +1322,11 @@ func commitHint(r *app.Repo) string {
 	switch {
 	case r.Ops.Busy != "":
 		return r.Ops.Busy + "…"
-	case r.Panel.Amend && r.Status.Staged == 0:
+	case app.PanelOf(r).Amend && r.Status.Staged == 0:
 		return i18n.T("只改上一次提交的信息")
-	case r.Panel.Amend:
+	case app.PanelOf(r).Amend:
 		return i18n.Tf("已暂存的 %s 个文件并进上一次提交", strconv.Itoa(r.Status.Staged))
-	case r.MergeReady() && r.Status.Staged == 0:
+	case app.MergeReady(r) && r.Status.Staged == 0:
 		return i18n.T("冲突都解决了：提交这次合并")
 	}
 	return app.CommitWhy(r)
@@ -1361,9 +1361,9 @@ func commitFoot(ws *wsView, actGit commitFootGitActs, actOps commitFootOpsActs, 
 		label := commitLabel(r)
 		tip := "git commit"
 		switch {
-		case r.Panel.Amend:
+		case app.PanelOf(r).Amend:
 			tip = "git commit --amend"
-		case r.CommitsAll():
+		case app.CommitsAll(r):
 			tip = "git add -A && git commit"
 		}
 		// 按钮上只有纸飞机，所以提示的第一行总是按钮的字（提交 / 提交全部 / 修改上次提交……）
@@ -1441,11 +1441,11 @@ func commitBoxMenu(actGit commitBoxMenuGitActs, actOps commitBoxMenuOpsActs, act
 // lastCommitItems 是对上一次提交的两项（有提交才有）：修改、撤销。提交框 ▾ 和仓库右键都有。
 func lastCommitItems(setAmend func(r *app.Repo, on bool), showCommit func(r *app.Repo), undoCommit func(r *app.Repo), m menu, r *app.Repo) {
 	why := ""
-	if r.Committing() {
+	if app.Committing(r) {
 		why = i18n.T("提交在队列里")
 	}
-	if whyItem(m, i18n.T("修改上一次提交…"), why).Checked(r.Panel.Amend).Chosen() {
-		setAmend(r, !r.Panel.Amend)
+	if whyItem(m, i18n.T("修改上一次提交…"), why).Checked(app.PanelOf(r).Amend).Chosen() {
+		setAmend(r, !app.PanelOf(r).Amend)
 		showCommit(r)
 	}
 	if whyItem(m, i18n.T("撤销上次提交"), app.UndoWhy(r)).Chosen() {

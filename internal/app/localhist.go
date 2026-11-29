@@ -56,7 +56,7 @@ func (hm HistMod) keepsHistory(abs string) bool {
 	if strings.HasPrefix(abs, filepath.Clean(hm.a.W.StateDir)+sep) || strings.Contains(abs, sep+".git"+sep) {
 		return false
 	}
-	if r, rel := hm.a.Palette().repoOfPath(abs); r != nil && r.Tree.exclude.MatchRoot(rel) {
+	if r, rel := hm.a.Palette().repoOfPath(abs); r != nil && TreeOf(r).exclude.MatchRoot(rel) {
 		return false
 	}
 	return true
@@ -169,7 +169,7 @@ func LocalMeta(e history.Entry) string {
 // localChanged 是 abs 的本地历史变了：右栏正看着它的（文件历史、路径模式）重读条目。
 func (hm HistMod) localChanged(abs string) {
 	for _, r := range hm.a.Ws.Repos {
-		if h := &r.Hist; h.localFor == abs {
+		if h := HistOf(r); h.localFor == abs {
 			hm.loadLocal(r)
 		}
 	}
@@ -180,7 +180,7 @@ func (hm HistMod) localChanged(abs string) {
 
 // loadLocal 重读 r 的文件历史对应的本地历史（readLocal），选中的行跟着条目走（行号变了也还选着那条 / 那个提交）。
 func (hm HistMod) loadLocal(r *Repo) {
-	h := &r.Hist
+	h := HistOf(r)
 	ci, file := histKey(r)
 	var selT int64
 	if ci == LocalRow && file >= 0 && file < len(h.Local) {
@@ -197,7 +197,7 @@ func (hm HistMod) loadLocal(r *Repo) {
 
 // readLocal 读 r 的文件历史（Path 是文件）对应的本地历史；不是文件历史就清掉。
 func (hm HistMod) readLocal(r *Repo) {
-	h := &r.Hist
+	h := HistOf(r)
 	h.Local, h.localFor = nil, ""
 	if s := hm.LocalHist(); s != nil && h.Path != "" && !h.PathDir {
 		h.localFor = filepath.Join(r.Root, filepath.FromSlash(h.Path))
@@ -211,7 +211,7 @@ func (hm HistMod) LocalAbs(r *Repo) string {
 		return hm.a.Ws.Hist.LocalPath
 	}
 	if r != nil {
-		return r.Hist.localFor
+		return HistOf(r).localFor
 	}
 	return ""
 }
@@ -417,7 +417,7 @@ func (hm HistMod) ClearAllLocalHistory() {
 		}
 		hm.a.Ws.Hist.localUsage = localUsage{}
 		for _, r := range hm.a.Ws.Repos {
-			if r.Hist.localFor != "" {
+			if HistOf(r).localFor != "" {
 				hm.loadLocal(r)
 			}
 		}

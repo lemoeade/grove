@@ -10,7 +10,7 @@ import (
 	"sort"
 )
 
-// AppModule 是 internal/app 里的一个模块：它的文件和它的状态类型（挂在 Workspace / Repo 上的那个结构体）。
+// AppModule 是 internal/app 里的一个模块：它的文件和它的状态类型（挂在 Workspace 上的结构体，或挂在仓库上的挂件 repo.Ext）。
 // 状态类型的字段只有模块自己的文件碰，别的文件经过方法（测试不算）。新模块加在后面（见 docs/architecture/app.md）。
 type AppModule struct {
 	Name  string
@@ -80,27 +80,25 @@ func crossRefs(p *Program) int { return len(CrossRefs(p)) }
 // MaxStructFields 是 App 的根和挂在上面的每个结构体最多几个字段（超过就该拆成更小的结构体）。
 const MaxStructFields = 25
 
-// BigStructs 是 App、Window、Workspace、Repo 和它们的字段里直接是 app 包结构体（值或指针）的那些中，
+// BigStructs 是 App、Window、Workspace、Repo 和它们的字段里直接是 app / repo 包结构体（值或指针）的那些，
+// 以及 app 挂在仓库上的挂件（repo.ExtKey[T] 的 T：Git 栏的段、历史、文件树、终端……，原来是 Repo 的字段）中，
 // 字段数超过 MaxStructFields 的（类型名 字段数）。
 func BigStructs(p *Program) []string {
 	var out []string
-	seen := map[string]bool{}
-	var visit func(name string, depth int)
-	visit = func(name string, depth int) {
-		if seen[name] {
+	seen := map[*types.Named]bool{}
+	ours := func(n *types.Named) bool { pk := objPkg(n.Obj()); return pk == appPath || pk == repoPath }
+	var visit func(n *types.Named, depth int)
+	visit = func(n *types.Named, depth int) {
+		if n == nil || seen[n] {
 			return
 		}
-		seen[name] = true
-		n := named(p, "internal/app", name)
-		if n == nil {
-			return
-		}
+		seen[n] = true
 		s, ok := n.Underlying().(*types.Struct)
 		if !ok {
 			return
 		}
 		if s.NumFields() > MaxStructFields {
-			out = append(out, fmt.Sprintf("%s %d", name, s.NumFields()))
+			out = append(out, fmt.Sprintf("%s %d", n.Obj().Name(), s.NumFields()))
 		}
 		if depth == 0 {
 			return
@@ -110,15 +108,34 @@ func BigStructs(p *Program) []string {
 			if pt, ok := t.(*types.Pointer); ok {
 				t = pt.Elem()
 			}
-			if nt, ok := t.(*types.Named); ok && objPkg(nt.Obj()) == appPath {
-				visit(nt.Obj().Name(), depth-1)
+			if nt, ok := t.(*types.Named); ok && ours(nt) {
+				visit(nt, depth-1)
 			}
 		}
 	}
 	for _, root := range []string{"App", "Window", "Workspace", "Repo"} {
-		visit(root, 1)
+		visit(named(p, "internal/app", root), 1)
+	}
+	for _, n := range repoAttachments(p) {
+		visit(n, 0) // 和原来 Repo 的字段一样深
 	}
 	sort.Strings(out)
+	return out
+}
+
+// repoAttachments 是 app 挂在仓库上的挂件类型：app 里实例化 repo.ExtKey[T] 的 T（app 包的结构体）。
+func repoAttachments(p *Program) []*types.Named {
+	var out []*types.Named
+	pk := p.Pkgs["internal/app"]
+	for _, inst := range pk.Info.Instances {
+		nt, ok := inst.Type.(*types.Named)
+		if !ok || nt.Obj().Name() != "ExtKey" || objPkg(nt.Obj()) != repoPath || nt.TypeArgs().Len() != 1 {
+			continue
+		}
+		if t, ok := nt.TypeArgs().At(0).(*types.Named); ok && objPkg(t.Obj()) == appPath && !slices.Contains(out, t) {
+			out = append(out, t)
+		}
+	}
 	return out
 }
 

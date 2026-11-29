@@ -28,7 +28,9 @@ func TestWatchFollowsExternalChanges(t *testing.T) {
 	a.Tree().EnsureFiles(r)
 	readme := a.Ed().OpenFile(r, "README.md", true)
 	at := a.Ed().OpenFile(r, "a.txt", true)
-	wait("读状态", func() bool { return idle(r)() && r.Hist.Loaded && r.Files.Loaded && readme.Buf != nil && at.Buf != nil })
+	wait("读状态", func() bool {
+		return idle(r)() && HistOf(r).Loaded && FilesOf(r).Loaded && readme.Buf != nil && at.Buf != nil
+	})
 	a.Repos().StartWatching()
 	defer a.Close()
 	wait("监听开了", r.Watching)
@@ -44,7 +46,7 @@ func TestWatchFollowsExternalChanges(t *testing.T) {
 		if d := time.Since(start); d > testutil.Budget(3*time.Second) {
 			t.Fatalf("%s 用了 %v，超过 %v", what, d, testutil.Budget(3*time.Second))
 		} else {
-			t.Logf("%s：%v 跟上（%s）", what, d.Round(time.Millisecond), r.bg.LastWhy)
+			t.Logf("%s：%v 跟上（%s）", what, d.Round(time.Millisecond), r.LastWhy())
 		}
 	}
 
@@ -61,11 +63,11 @@ func TestWatchFollowsExternalChanges(t *testing.T) {
 		testutil.GitOut(t, root, "add", "-A")
 		testutil.GitOut(t, root, "commit", "-q", "-m", "外面的提交")
 	}, func() bool {
-		return idle(r)() && r.Status.Count == 0 && !r.Hist.Loading && len(r.Hist.Commits) > 0 && r.Hist.Commits[0].Subject == "外面的提交"
+		return idle(r)() && r.Status.Count == 0 && !HistOf(r).Loading && len(HistOf(r).Commits) > 0 && HistOf(r).Commits[0].Subject == "外面的提交"
 	})
 
 	within("外部切分支", func() { testutil.GitOut(t, root, "switch", "-q", "feature") }, func() bool {
-		return idle(r)() && r.Status.Branch == "feature" && !r.Hist.Loading && r.Hist.Commits[0].Subject == "feature 提交" &&
+		return idle(r)() && r.Status.Branch == "feature" && !HistOf(r).Loading && HistOf(r).Commits[0].Subject == "feature 提交" &&
 			at.Buf.String() == mustRead(t, filepath.Join(root, "a.txt")) && hasFile(r, "feat.txt")
 	})
 
@@ -88,12 +90,12 @@ func TestRefreshAgainWhileLoading(t *testing.T) {
 	os.WriteFile(filepath.Join(root, "late.txt"), []byte("晚\n"), 0o644)
 	a.Repos().RefreshRepo(r, WhyWatchFiles)
 	a.Repos().RefreshRepo(r, WhyWatchGit) // 合并成一次，取不是"只有文件"的那个
-	if r.bg.again != WhyWatchGit {
-		t.Fatalf("again = %q", r.bg.again)
+	if r.Again() != WhyWatchGit {
+		t.Fatalf("again = %q", r.Again())
 	}
-	wait("读完两遍", func() bool { return idle(r)() && r.bg.again == "" && r.Status.Untracked == 2 })
-	if r.bg.LastWhy != WhyWatchGit {
-		t.Fatalf("LastWhy = %q", r.bg.LastWhy)
+	wait("读完两遍", func() bool { return idle(r)() && r.Again() == "" && r.Status.Untracked == 2 })
+	if r.LastWhy() != WhyWatchGit {
+		t.Fatalf("LastWhy = %q", r.LastWhy())
 	}
 }
 
@@ -115,20 +117,20 @@ func TestWatchStoppedFallsBackToFocus(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer os.Rename(moved, root)
-	wait("监听停了", func() bool { return !r.Watching() && r.bg.WatchErr != nil })
+	wait("监听停了", func() bool { return !r.Watching() && r.WatchErr() != nil })
 	if n := len(a.W.Output); n == 0 || a.W.Output[n-1].Title != "文件监听停了" {
 		t.Fatalf("输出栏 %+v", a.W.Output)
 	}
 	a.Ws.life.lastRefresh = time.Time{}
 	a.Repos().RefreshOnFocus()
-	if !r.Loading || r.bg.LastWhy != WhyFocus {
-		t.Fatalf("监听停了切回窗口没重读：loading=%v why=%q", r.Loading, r.bg.LastWhy)
+	if !r.Loading || r.LastWhy() != WhyFocus {
+		t.Fatalf("监听停了切回窗口没重读：loading=%v why=%q", r.Loading, r.LastWhy())
 	}
 	wait("读完", idle(r))
 }
 
 func hasFile(r *Repo, rel string) bool {
-	return r.Files.Loaded && !r.Files.Loading && r.Files.Has(rel)
+	return FilesOf(r).Loaded && !FilesOf(r).Loading && FilesOf(r).Has(rel)
 }
 
 func mustRead(t *testing.T, p string) string {
@@ -173,13 +175,13 @@ func TestTreeIncremental(t *testing.T) {
 		} else {
 			a.Repos().RefreshRepo(r, WhyManual)
 		}
-		wait(what, func() bool { return idle(r)() && !r.Files.Loading && cond() })
+		wait(what, func() bool { return idle(r)() && !FilesOf(r).Loading && cond() })
 		if got := calls.Load() - before; got != more {
 			t.Errorf("%s：整棵读了 %d 次，要 %d 次", what, got, more)
 		}
 	}
 	src := watch.Change{Files: true, Dirs: []string{"src"}}
-	paths := func() []string { return r.Files.Paths }
+	paths := func() []string { return FilesOf(r).Paths }
 	step("改文件", func() { r0.Write("src/a.go", "package src\n\n// 改\n") }, src, 0, func() bool { return r.Status.Unstaged == 1 })
 	before := paths()
 	step("新建文件", func() { r0.Write("src/c.go", "package src\n") }, src, 0, func() bool { return hasFile(r, "src/c.go") })
@@ -190,10 +192,12 @@ func TestTreeIncremental(t *testing.T) {
 	if hasFile(r, "src/debug.log") {
 		t.Error("被忽略的文件加进树了")
 	}
-	step("删文件", func() { os.Remove(filepath.Join(r0.Root, "src/b.go")) }, src, 0, func() bool { return !r.Files.Has("src/b.go") })
+	step("删文件", func() { os.Remove(filepath.Join(r0.Root, "src/b.go")) }, src, 0, func() bool { return !FilesOf(r).Has("src/b.go") })
 	// 删到目录空了：磁盘上的空目录留在树里（整棵读也列空目录）
 	step("删到目录空了", func() { os.Remove(filepath.Join(r0.Root, "docs/x.md")) }, watch.Change{Files: true, Dirs: []string{"docs"}}, 0,
-		func() bool { return !r.Files.Has("docs/x.md") && r.Files.Dir("docs") != nil && r.Files.Extra["docs"] })
+		func() bool {
+			return !FilesOf(r).Has("docs/x.md") && FilesOf(r).Dir("docs") != nil && FilesOf(r).Extra["docs"]
+		})
 	// 保存：只看那一个文件
 	d := a.Ed().OpenFile(r, "src/a.go", true)
 	wait("读文件", func() bool { return !d.Loading })
@@ -208,12 +212,12 @@ func TestTreeIncremental(t *testing.T) {
 	}
 
 	step("新建目录", func() { r0.Write("src/sub/n.go", "package sub\n") }, src, 1, func() bool { return hasFile(r, "src/sub/n.go") })
-	step("新建空目录", func() { os.Mkdir(filepath.Join(r0.Root, "src/empty"), 0o755) }, src, 0, func() bool { return r.Files.Dir("src/empty") != nil })
+	step("新建空目录", func() { os.Mkdir(filepath.Join(r0.Root, "src/empty"), 0o755) }, src, 0, func() bool { return FilesOf(r).Dir("src/empty") != nil })
 	step("被忽略的空目录", func() { os.Mkdir(filepath.Join(r0.Root, "src/out.log"), 0o755) }, src, 0, func() bool { return true })
-	if r.Files.Extra["src/out.log"] {
+	if FilesOf(r).Extra["src/out.log"] {
 		t.Error("被忽略的空目录加进树了")
 	}
-	step("删目录", func() { os.RemoveAll(filepath.Join(r0.Root, "src/sub")) }, src, 1, func() bool { return r.Files.Dir("src/sub") == nil })
+	step("删目录", func() { os.RemoveAll(filepath.Join(r0.Root, "src/sub")) }, src, 1, func() bool { return FilesOf(r).Dir("src/sub") == nil })
 	step("根下的文件", func() { r0.Write("top.txt", "t\n") }, watch.Change{Git: true, Files: true, Full: true}, 1, func() bool { return hasFile(r, "top.txt") })
 	step("切分支", func() { r0.Git("switch", "-q", "other") }, watch.Change{Git: true}, 1, func() bool { return hasFile(r, "feat/f.go") })
 	step("手动刷新", func() {}, watch.Change{}, 1, func() bool { return true })

@@ -32,10 +32,10 @@ func TestHistToggle(t *testing.T) {
 		a.Exec("view.right")
 	}
 	wait("历史", func() bool {
-		return uitest.HistReady(r.History()) && len(uitest.Commits(r.History())) == 3+3
+		return uitest.HistReady(app.HistOf(r)) && len(uitest.Commits(app.HistOf(r))) == 3+3
 	})
 	tt.Frame()
-	h := r.History()
+	h := app.HistOf(r)
 	hash := func(subject string) string {
 		for _, c := range uitest.Commits(h) {
 			if c.Subject == subject {
@@ -110,16 +110,16 @@ func TestHistToggle(t *testing.T) {
 	a.Hist().SetHistAll(true)
 	wait("所有仓库的历史", func() bool { return !a.Hist().AllHistLoading() && a.Hist().AllHistDone() })
 	tt.Frame()
-	betaTop := uitest.Commits(beta.History())[0]
+	betaTop := uitest.Commits(app.HistOf(beta))[0]
 	mustClickTitle(t, tt, betaTop.Subject)
 	wait("beta 的文件", func() bool {
-		return uitest.OpenCommits(beta.History())[betaTop.Hash] && !uitest.FilesLoading(beta.History())
+		return uitest.OpenCommits(app.HistOf(beta))[betaTop.Hash] && !uitest.FilesLoading(app.HistOf(beta))
 	})
 	if !uitest.OpenCommits(h)[third] || !uitest.OpenCommits(h)[second] {
 		t.Errorf("展开 beta 的提交把 alpha 的收起了：%v", uitest.OpenCommits(h))
 	}
 	mustClickTitle(t, tt, betaTop.Subject)
-	if uitest.OpenCommits(beta.History())[betaTop.Hash] {
+	if uitest.OpenCommits(app.HistOf(beta))[betaTop.Hash] {
 		t.Errorf("所有仓库视图里再点标题没收起")
 	}
 }

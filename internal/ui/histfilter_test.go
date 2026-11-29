@@ -42,7 +42,7 @@ func TestHistoryFilter(t *testing.T) {
 	}
 	subjects := func() []string {
 		var out []string
-		for _, c := range uitest.Commits(r.History()) {
+		for _, c := range uitest.Commits(app.HistOf(r)) {
 			out = append(out, c.Subject)
 		}
 		return out
@@ -50,7 +50,7 @@ func TestHistoryFilter(t *testing.T) {
 	waitHist := func(what string, want ...string) {
 		t.Helper()
 		wait(what, func() bool {
-			return uitest.HistReady(r.History()) && slices.Equal(subjects(), want)
+			return uitest.HistReady(app.HistOf(r)) && slices.Equal(subjects(), want)
 		})
 	}
 	all := []string{"挪 a", "改 a", "修复登录", "初始提交"}
@@ -124,7 +124,7 @@ func TestHistoryFilter(t *testing.T) {
 
 	// 展开的提交：卡片上是短哈希和作者；完整哈希、邮箱、父提交在"更多"菜单里
 	mustClickRow(t, tt, "修复登录")
-	wait("展开", func() bool { return uitest.ExpandedCommit(r.History()) != "" && !uitest.FilesLoading(r.History()) })
+	wait("展开", func() bool { return uitest.ExpandedCommit(app.HistOf(r)) != "" && !uitest.FilesLoading(app.HistOf(r)) })
 	mustText(t, tt, "张三")
 	mustText(t, tt, repo.Git("rev-parse", "--short=7", "HEAD~2"))
 	if _, ok := tt.Find("复制提交哈希"); !ok {
@@ -162,7 +162,7 @@ func TestHistoryAgentFilter(t *testing.T) {
 	}
 	subjects := func() []string {
 		var out []string
-		for _, c := range uitest.Commits(r.History()) {
+		for _, c := range uitest.Commits(app.HistOf(r)) {
 			out = append(out, c.Subject)
 		}
 		return out
@@ -171,12 +171,12 @@ func TestHistoryAgentFilter(t *testing.T) {
 		t.Helper()
 		wait(what, func() bool {
 			tt.Frame()
-			return uitest.HistReady(r.History()) && slices.Equal(subjects(), want)
+			return uitest.HistReady(app.HistOf(r)) && slices.Equal(subjects(), want)
 		})
 	}
 	all := []string{"改样式", "加文档", "修登录", "初始提交"}
 	waitHist("历史", all...)
-	if got := uitest.Commits(r.History())[2].Agent; got != "Claude" {
+	if got := uitest.Commits(app.HistOf(r))[2].Agent; got != "Claude" {
 		t.Errorf("修登录的 agent 是 %q", got)
 	}
 

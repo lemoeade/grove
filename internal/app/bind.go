@@ -14,7 +14,7 @@ func (a *App) ListSel(l ListID, r *Repo) *int {
 	case ListChanges:
 		return a.Ws.Git.selRef()
 	case ListHistory:
-		return r.Hist.selRef()
+		return HistOf(r).selRef()
 	case ListAllHist:
 		return a.Ws.Hist.allSelRef()
 	case ListLocal:

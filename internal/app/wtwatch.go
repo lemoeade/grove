@@ -20,16 +20,10 @@ import (
 // WtWatchMax 是一个仓库最多同时监听几个工作树目录（每个一个 FSEvents 流）。
 const WtWatchMax = 16
 
-// wtWatcher 是一个工作树目录的监听：w 在后台开起来之前是 nil；stop 是已经不要了（开起来了也马上关）。
-type wtWatcher struct {
-	w    *watch.Watcher
-	stop bool
-}
-
 // syncWtWatch 让 r 的工作树监听和现在该看的对上（主线程）：展开状态、列表、工作区里开着哪些仓库变了之后调。
 func (rm ReposMod) syncWtWatch(r *Repo) {
 	want := map[string]bool{}
-	if rm.a.Ws.life.watching && r.WtTracked() && !r.gone() && slices.Contains(rm.a.Ws.Repos, r) {
+	if rm.a.Ws.life.watching && wtTracked(r, &rm.a.W.Shared.Settings) && !r.Gone() && slices.Contains(rm.a.Ws.Repos, r) {
 		for _, w := range r.Wt.List {
 			if len(want) >= WtWatchMax {
 				break
@@ -39,34 +33,20 @@ func (rm ReposMod) syncWtWatch(r *Repo) {
 			}
 		}
 	}
-	for p, e := range r.Wt.watch {
-		if !want[p] {
-			e.close()
-			delete(r.Wt.watch, p)
-		}
-	}
-	for p := range want {
-		if _, ok := r.Wt.watch[p]; ok {
-			continue
-		}
-		if r.Wt.watch == nil {
-			r.Wt.watch = map[string]*wtWatcher{}
-		}
-		e := &wtWatcher{}
-		r.Wt.watch[p] = e
+	for p, e := range r.Wt.SyncWatches(want) {
 		up := rm.a.W.Update // 监听的回调也用它
 		// 不挂仓库的 scope：开好了却已经停掉的监听要在主线程上认出来、关掉
 		core.Go(keepScope(rm.a), func(context.Context) (*watch.Watcher, error) {
 			onChange := func(watch.Change) {
 				up(func() {
-					if !e.stop {
+					if !e.Stopped() {
 						rm.reloadWtInfo(r, p)
 					}
 				})
 			}
 			onStop := func(err error) {
 				up(func() {
-					if !e.stop { // 目录没了之类：留着这一条（不再重试），列表重读后它不在了自然清掉
+					if !e.Stopped() { // 目录没了之类：留着这一条（不再重试），列表重读后它不在了自然清掉
 						rm.a.Log(r, i18n.T("工作树的监听停了"), p+"\n"+err.Error(), false)
 					}
 				})
@@ -75,13 +55,13 @@ func (rm ReposMod) syncWtWatch(r *Repo) {
 		}, func(w *watch.Watcher, err error) {
 			switch {
 			case err != nil:
-				if !e.stop {
+				if !e.Stopped() {
 					rm.a.Log(r, i18n.T("工作树的监听停了"), p+"\n"+err.Error(), false)
 				}
-			case e.stop:
+			case e.Stopped():
 				core.Spawn(func() { w.Close() }) // 只管关掉：Close 要等监听的 goroutine 退出
 			default:
-				e.w = w
+				e.Set(w)
 			}
 		})
 	}
@@ -94,51 +74,22 @@ func (rm ReposMod) wtReposChanged() {
 	}
 }
 
-// close 停掉这一条（主线程）：Close 要等监听的 goroutine 退出，放到后台。
-func (e *wtWatcher) close() {
-	e.stop = true
-	if e.w != nil {
-		w := e.w
-		core.Spawn(func() { w.Close() }) // 只管关掉，不回主线程
-		e.w = nil
-	}
-}
-
-// stopWtWatch 停掉 r 的所有工作树监听（仓库移除、关窗口）。
-func (r *Repo) stopWtWatch() {
-	for _, e := range r.Wt.watch {
-		e.close()
-	}
-	r.Wt.watch = nil
-}
-
-// WtWatching 是 r 现在在看的工作树目录数（开起来了的）。
-func (r *Repo) WtWatching() int {
-	n := 0
-	for _, e := range r.Wt.watch {
-		if e.w != nil {
-			n++
-		}
-	}
-	return n
-}
-
 // reloadWtInfo 重算一个工作树（目录 path）的状态：它的目录里变了。只算这一条、算完换进 WtInfo；
 // 不再算状态了、整块重算了（wtGen 变了）就扔掉。整块还在算（可能是变之前开始的）就整块重来。
 func (rm ReposMod) reloadWtInfo(r *Repo, path string) {
 	i := slices.IndexFunc(r.Wt.List, func(w Worktree) bool { return w.Path == path })
-	if !r.WtTracked() || r.gone() || i < 0 {
+	if !wtTracked(r, &rm.a.W.Shared.Settings) || r.Gone() || i < 0 {
 		return
 	}
 	if r.Wt.Loading || r.Wt.Info == nil {
 		rm.a.Wt().loadWtInfo(r)
 		return
 	}
-	w, gen, base, root := r.Wt.List[i], r.Wt.gen.Count(), wtBase(r), r.Root
+	w, gen, base, root := r.Wt.List[i], r.Wt.Gen().Count(), wtBase(r), r.Root
 	core.Go(repoScope(rm.a, r), func(ctx context.Context) (*WtInfo, error) {
 		return wtInfo(ctx, root, base, w.Worktree), nil
 	}, func(info *WtInfo, err error) {
-		if err == nil && r.Wt.gen.Is(gen) && !r.gone() && r.Wt.Info != nil { // err 只会是仓库移除了（scope 取消）
+		if err == nil && r.Wt.Gen().Is(gen) && !r.Gone() && r.Wt.Info != nil { // err 只会是仓库移除了（scope 取消）
 			r.Wt.Info[w.Path] = info
 		}
 	})
@@ -148,7 +99,7 @@ func (rm ReposMod) reloadWtInfo(r *Repo, path string) {
 // 那一条的状态跟着重算（这种工作树不另开监听）。
 func (rm ReposMod) wtTouched(o *Repo) {
 	for _, r := range rm.a.Ws.Repos {
-		if r == o || !r.WtTracked() || len(r.Wt.List) == 0 {
+		if r == o || !wtTracked(r, &rm.a.W.Shared.Settings) || len(r.Wt.List) == 0 {
 			continue
 		}
 		for _, w := range r.Wt.List {

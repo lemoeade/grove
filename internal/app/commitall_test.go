@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -18,10 +19,10 @@ func TestCommitAll(t *testing.T) {
 	r := a.Ws.Current()
 	a.Repos().RefreshRepo(r, WhyManual)
 	wait("读状态", idle(r))
-	if !r.CommitsAll() || r.Status.Untracked == 0 {
+	if !CommitsAll(r) || r.Status.Untracked == 0 {
 		t.Fatalf("该提交全部：%+v", r.Status)
 	}
-	r.Panel.CommitMsg = "全部"
+	PanelOf(r).CommitMsg = "全部"
 	if why := CommitWhy(r); why != "" {
 		t.Fatalf("不该拦：%q", why)
 	}
@@ -30,8 +31,8 @@ func TestCommitAll(t *testing.T) {
 	if a.Win().Alerting() != nil {
 		t.Fatalf("提交全部报错：%q", a.Win().AlertShown().Msg)
 	}
-	if r.Panel.CommitMsg != "" {
-		t.Errorf("提交后框里还有 %q", r.Panel.CommitMsg)
+	if PanelOf(r).CommitMsg != "" {
+		t.Errorf("提交后框里还有 %q", PanelOf(r).CommitMsg)
 	}
 	if got := testutil.GitOut(t, root, "log", "-1", "--format=%s"); got != "全部" {
 		t.Errorf("最新提交 %q", got)
@@ -50,7 +51,7 @@ func TestCommitAllStageFails(t *testing.T) {
 	if err := os.WriteFile(lock, nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	r.Panel.CommitMsg = "不该提交"
+	PanelOf(r).CommitMsg = "不该提交"
 	a.Git().Commit(r)
 	wait("暂存失败", func() bool { return r.Ops.Busy == "" && len(r.Ops.Queue) == 0 && a.Win().Alerting() != nil })
 	os.Remove(lock)
@@ -58,8 +59,8 @@ func TestCommitAllStageFails(t *testing.T) {
 	if got := testutil.GitOut(t, root, "rev-parse", "HEAD"); got != head {
 		t.Errorf("暂存失败还提交了：%s", got)
 	}
-	if r.Panel.CommitMsg != "不该提交" {
-		t.Errorf("信息丢了：%q", r.Panel.CommitMsg)
+	if PanelOf(r).CommitMsg != "不该提交" {
+		t.Errorf("信息丢了：%q", PanelOf(r).CommitMsg)
 	}
 }
 
@@ -71,19 +72,20 @@ func TestCommitAllBlocked(t *testing.T) {
 	a.Repos().RefreshRepo(r, WhyManual)
 	wait("读状态", idle(r))
 	head := testutil.GitOut(t, root, "rev-parse", "HEAD")
-	r.Panel.CommitMsg = "等等"
+	PanelOf(r).CommitMsg = "等等"
 	r.Loading = true
 	a.Git().Commit(r)
 	r.Loading = false
 	if a.Ws.Toast != i18n.T("正在读状态，稍后再提交") {
 		t.Errorf("读状态时的提示：%q", a.Ws.Toast)
 	}
-	r.Ops.running = &Op{Label: "别的命令"}
+	r.Ops.Queue = []*Op{{Label: "别的命令"}}
+	other, _ := r.Ops.Next(context.Background())
 	if why := CommitWhy(r); why != i18n.T("有 git 命令在跑") {
 		t.Errorf("跑命令时的原因：%q", why)
 	}
 	a.Git().Commit(r)
-	r.Ops.running = nil
+	r.Ops.Finish(other)
 	if a.Ws.Toast != i18n.T("有 git 命令在跑") {
 		t.Errorf("跑命令时的提示：%q", a.Ws.Toast)
 	}
@@ -96,17 +98,17 @@ func TestCommitAllBlocked(t *testing.T) {
 func TestCommitAllRefused(t *testing.T) {
 	r := &Repo{}
 	r.Status.Count, r.Status.Unstaged = 2, 2
-	r.Panel.CommitMsg = "信息"
-	if !r.CommitsAll() {
+	PanelOf(r).CommitMsg = "信息"
+	if !CommitsAll(r) {
 		t.Fatal("只有未暂存的改动该提交全部")
 	}
-	r.Panel.Amend = true
-	if r.CommitsAll() {
+	PanelOf(r).Amend = true
+	if CommitsAll(r) {
 		t.Error("修改上一次提交不暂存全部")
 	}
-	r.Panel.Amend = false
+	PanelOf(r).Amend = false
 	r.Status.Conflicts = 1
-	if r.CommitsAll() {
+	if CommitsAll(r) {
 		t.Error("有冲突不暂存全部")
 	}
 	if why := CommitWhy(r); why != i18n.T("有冲突的文件，先解决") {
@@ -114,7 +116,7 @@ func TestCommitAllRefused(t *testing.T) {
 	}
 	r.Status.Conflicts = 0
 	r.Extra.Ongoing = git.Rebasing
-	if r.CommitsAll() {
+	if CommitsAll(r) {
 		t.Error("变基停在一半不暂存全部")
 	}
 }
@@ -138,12 +140,12 @@ func TestCommitPush(t *testing.T) {
 	if why := CommitPushWhy(r); why != i18n.T("还没写提交信息") {
 		t.Errorf("没写信息的原因：%q", why)
 	}
-	r.Panel.CommitMsg = "推上去"
-	r.Panel.Amend = true
+	PanelOf(r).CommitMsg = "推上去"
+	PanelOf(r).Amend = true
 	if why := CommitPushWhy(r); why != i18n.T("修改后的提交要强推") {
 		t.Errorf("修改提交的原因：%q", why)
 	}
-	r.Panel.Amend = false
+	PanelOf(r).Amend = false
 	behind := r.Status.Behind
 	r.Status.Behind = 2
 	if why := CommitPushWhy(r); !strings.Contains(why, "2") {

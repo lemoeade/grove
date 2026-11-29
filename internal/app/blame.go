@@ -165,7 +165,7 @@ func (hm HistMod) EnsureBlame(d *docs.Doc) {
 		return git.ReadBlame(ctx, root, commit, rel)
 	}, func(b *git.Blame, err error) {
 		st.Loading = false
-		if r.gone() || !hm.wantBlame(d) || errors.Is(err, git.ErrCanceled) {
+		if r.Gone() || !hm.wantBlame(d) || errors.Is(err, git.ErrCanceled) {
 			return
 		}
 		if err != nil {
@@ -208,7 +208,7 @@ func (hm HistMod) ShowInHistory(r *Repo, hash string) {
 		hm.a.W.Lay.HistAll, hm.a.W.Lay.RightBar = false, true
 		hm.a.MarkDirty()
 	}
-	h := &r.Hist
+	h := HistOf(r)
 	h.want.hash, h.want.left = hash, blameMaxHistPages
 	if !h.Loaded && !h.Loading {
 		hm.LoadHistory(r, true)
@@ -219,7 +219,7 @@ func (hm HistMod) ShowInHistory(r *Repo, hash string) {
 
 // findWanted 接着找 ShowInHistory 要的那次提交：读完一页历史后也调。
 func (hm HistMod) findWanted(r *Repo) {
-	h := &r.Hist
+	h := HistOf(r)
 	if h.want.hash == "" || h.Loading {
 		return
 	}

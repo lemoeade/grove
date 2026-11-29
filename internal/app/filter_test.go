@@ -33,7 +33,7 @@ func TestFilterFuzzy(t *testing.T) {
 	beta.Commit("init")
 	a, wait := newTestApp(t, testutil.Workspace(t, alpha.Root, beta.Root))
 	a.Tree().SetFilter("docs")
-	wait("读两个仓库的文件", func() bool { return a.Ws.Repos[0].Files.Loaded && a.Ws.Repos[1].Files.Loaded })
+	wait("读两个仓库的文件", func() bool { return FilesOf(a.Ws.Repos[0]).Loaded && FilesOf(a.Ws.Repos[1]).Loaded })
 	a.Tree().SetFilter("docs") // 读完重算（SetFilter 让缓存作废）
 
 	rows := a.Tree().TreeRows()
@@ -149,7 +149,7 @@ func TestMeasureFilter(t *testing.T) {
 // bigFilterApp 是只有一个仓库、树里是 paths 的 App（量筛选用，不起 git）。
 func bigFilterApp(paths []string) *App {
 	r := &Repo{Name: "big"}
-	r.Files.Done(r.Files.Start(), paths, nil, nil)
+	FilesOf(r).Done(FilesOf(r).Start(), paths, nil, nil)
 	a := Blank()
 	a.Ws.Repos = []*Repo{r}
 	return a

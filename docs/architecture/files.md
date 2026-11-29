@@ -35,7 +35,7 @@ changes keep coming, it reports at most `MaxDelay` (1 s) after the first one. Wh
   for incremental refresh (see "Incremental refresh" below).
 - `Full`: it's unclear what changed. When the system only reports `.` (files under the root changed, or the system dropped events and everything must be rescanned), `Git`, `Files` and `Full` are all set.
 
-When the app receives it (`watchChanged`), it records it in `Repo.hints` (`fileHints.note`) and calls `RefreshRepo`; for
+When the app receives it (`watchChanged`), it records it in `Repo.Hints()` (`repo.FileHints.Note`) and calls `RefreshRepo`; for
 `Files` it also notifies full-text search, the symbol index and the worktree block (`SearchFilesChanged`, `symFilesChanged`, `wtTouched`).
 
 ### Three kinds of watchers
@@ -66,17 +66,17 @@ in `app/tree.go` (read in the background, handed back on the main thread via `Tr
 - Plain folders: walked by `files.Walk`, at most `WalkCap` (50,000) files; `node_modules` and dot-directories aren't
   entered and are listed as ignored folders.
 - After reading, it also: merges in things created inside the app that `ls-files` can't list (`Tree.Extra`: empty
-  folders, ignored files, `files.WithExtra`); removes other worktrees nested inside the repository (`Repo.nested`,
+  folders, ignored files, `files.WithExtra`); removes other worktrees nested inside the repository (`Repo.Wt.Nested()`,
   `dropNested`); removes what `files.exclude` hides (`app/exclude.go`, see [Workspace and settings](state.md)).
 - Each repository is a section in the tree, with its repository row sticky; whether a repository is expanded is recorded
-  in `Repo.Expanded` (the session's `open`), and expanded folders in the session's `dirs` (`workspace.Session.Dirs`, repository root → folders).
+  in `TreeOf(r).Expanded` (the session's `open`), and expanded folders in the session's `dirs` (`workspace.Session.Dirs`, repository root → folders).
 
 #### Incremental refresh
 
 The code is in `app/treediff.go`:
 
-1. The watcher's `Change.Dirs` (and saved files) are recorded in `fileHints`; if `.git` changed, on `Full`, or when the
-   total exceeds `MaxDirs` (200), the whole tree is read.
+1. The watcher's `Change.Dirs` (and saved files) are recorded in `repo.FileHints` (`Repo.Hints()`); if `.git` changed,
+   on `Full`, or when the total exceeds `MaxDirs` (200), the whole tree is read.
 2. When `RefreshRepo` starts, `startTreeDiff` builds a `treeDiff` from the tree as it is at that moment and `run`s it in
    the background: `Tree.Diff` compares only those directories (and files) between disk and the tree (no `ls-files`), and
    asks git once (`git.Listed`, a single process) whether the new files and new directories should be listed (ignored ones

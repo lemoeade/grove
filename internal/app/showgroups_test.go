@@ -37,36 +37,36 @@ func TestGitBarGroupsSetting(t *testing.T) {
 	a.Repos().StartWatching()
 	defer a.Close()
 	wait("监听开了", r.Watching)
-	r.Panel.WtOpen = true // 会话里记着展开过：关着时不算，打开时恢复
+	PanelOf(r).WtOpen = true // 会话里记着展开过：关着时不算，打开时恢复
 
 	a.Git().SyncWtAuto()
 	rows := a.Git().GitRows()
 	switch {
-	case r.GitOpen():
+	case a.Git().GitOpen(r):
 		t.Error("干净、只有工作树的仓库不该自动展开")
 	case len(rows) != 1:
 		t.Errorf("关着时只该有段头：%+v", rows)
-	case r.WtShown() || r.WtTracked() || len(r.Wt.watch) != 0 || r.Wt.Info != nil || r.Wt.Loading:
-		t.Errorf("关着时不该算、不该盯：shown=%v tracked=%v watch=%v info=%v", r.WtShown(), r.WtTracked(), r.Wt.watch, r.Wt.Info)
+	case a.Git().WtShown(r) || wtTracked(r, &a.W.Shared.Settings) || r.Wt.Watched() != 0 || r.Wt.Info != nil || r.Wt.Loading:
+		t.Errorf("关着时不该算、不该盯：shown=%v tracked=%v watch=%v info=%v", a.Git().WtShown(r), wtTracked(r, &a.W.Shared.Settings), r.Wt.WatchedPaths(), r.Wt.Info)
 	case a.Git().NeedsYou() != nil:
 		t.Errorf("关着时不该有\"需要你\"：%+v", a.Git().NeedsYou())
 	}
-	r.Panel.Fold = FoldOpen
+	PanelOf(r).Fold = FoldOpen
 	if rows := a.Git().GitRows(); hasRow(rows, r, RowWorktrees) || hasRow(rows, r, RowStashes) {
 		t.Errorf("展开了也不该有工作树组、贮藏组：%+v", rows)
 	}
-	r.Panel.Fold = FoldAuto
+	PanelOf(r).Fold = FoldAuto
 	a.Git().GoToWorktree(r, r.Wt.List[0])
-	if a.Ws.Git.WtExp != nil || r.Panel.Fold != FoldAuto || a.Ws.Git.Sel != -1 {
-		t.Errorf("关着时 GoToWorktree 不该留下状态：exp=%v fold=%v sel=%d", a.Ws.Git.WtExp, r.Panel.Fold, a.Ws.Git.Sel)
+	if a.Ws.Git.WtExp != nil || PanelOf(r).Fold != FoldAuto || a.Ws.Git.Sel != -1 {
+		t.Errorf("关着时 GoToWorktree 不该留下状态：exp=%v fold=%v sel=%d", a.Ws.Git.WtExp, PanelOf(r).Fold, a.Ws.Git.Sel)
 	}
 
 	showGroups(a)
-	wait("打开后算状态、盯目录", func() bool { return r.Wt.Info != nil && !r.Wt.Loading && r.WtWatching() == 1 })
+	wait("打开后算状态、盯目录", func() bool { return r.Wt.Info != nil && !r.Wt.Loading && r.Wt.Watching() == 1 })
 	a.Git().SyncWtAuto()
 	rows = a.Git().GitRows()
-	if !r.GitOpen() || !hasRow(rows, r, RowWorktrees) || !hasRow(rows, r, RowWorktree) || !hasRow(rows, r, RowStashes) {
-		t.Fatalf("打开后工作树组（按 WtOpen 展开着）、贮藏组都该回来：open=%v %+v", r.GitOpen(), rows)
+	if !a.Git().GitOpen(r) || !hasRow(rows, r, RowWorktrees) || !hasRow(rows, r, RowWorktree) || !hasRow(rows, r, RowStashes) {
+		t.Fatalf("打开后工作树组（按 WtOpen 展开着）、贮藏组都该回来：open=%v %+v", a.Git().GitOpen(r), rows)
 	}
 	if ns := a.Git().NeedsYou(); len(ns) != 1 || ns[0].Wt.Path != wtAt(t, r, feat).Path {
 		t.Errorf("打开后领先的工作树该在\"需要你\"里：%+v", ns)
@@ -79,16 +79,16 @@ func TestGitBarGroupsSetting(t *testing.T) {
 	// 关掉：收起展开着的工作树、停掉监听、扔掉状态；WtOpen 不清
 	a.W.Shared.Settings.ShowWorktrees = false
 	a.Prefs().SettingsChanged()
-	if r.GitOpen() {
+	if a.Git().GitOpen(r) {
 		t.Error("关掉后干净的仓库该收回去（自动展开不再算工作树）")
 	}
-	r.Panel.Fold = FoldOpen
+	PanelOf(r).Fold = FoldOpen
 	switch rows := a.Git().GitRows(); {
-	case len(r.Wt.watch) != 0 || r.Wt.Info != nil:
-		t.Errorf("关掉后还在盯 / 留着状态：%v %v", r.Wt.watch, r.Wt.Info)
+	case r.Wt.Watched() != 0 || r.Wt.Info != nil:
+		t.Errorf("关掉后还在盯 / 留着状态：%v %v", r.Wt.WatchedPaths(), r.Wt.Info)
 	case a.Ws.Git.WtExp != nil:
 		t.Error("关掉后展开着的工作树该收起")
-	case !r.Panel.WtOpen:
+	case !PanelOf(r).WtOpen:
 		t.Error("关掉不该清会话里的 WtOpen")
 	case hasRow(rows, r, RowWorktrees) || !hasRow(rows, r, RowStashes):
 		t.Errorf("关掉工作树后只剩贮藏组：%+v", rows)

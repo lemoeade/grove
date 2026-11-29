@@ -85,7 +85,7 @@ func TestScreenshot(t *testing.T) {
 				return false
 			}
 		}
-		return uitest.Files(r).Loaded && uitest.HistLoaded(r.History())
+		return uitest.Files(r).Loaded && uitest.HistLoaded(app.HistOf(r))
 	})
 	if d != nil {
 		a.Tree().Reveal(r, uitest.Rel(d))
@@ -431,7 +431,7 @@ func TestScreenshotGitBar(t *testing.T) {
 	a.Ed().OpenDiff(r, ch, false)
 	wait("diff 和历史", func() bool {
 		d := a.Ed().CurrentDoc()
-		return d != nil && !uitest.Loading(d) && uitest.HistLoaded(r.History())
+		return d != nil && !uitest.Loading(d) && uitest.HistLoaded(app.HistOf(r))
 	})
 	writeShot(t, tt, dir, "gitbar.png")
 
@@ -441,10 +441,10 @@ func TestScreenshotGitBar(t *testing.T) {
 	})
 	mustClickRow(t, tt, "web-client Move API calls to v2")
 	w := uitest.Repos(a)[1]
-	wait("提交的文件", func() bool { return uitest.FilesFor(w.History()) != "" && !uitest.FilesLoading(w.History()) })
+	wait("提交的文件", func() bool { return uitest.FilesFor(app.HistOf(w)) != "" && !uitest.FilesLoading(app.HistOf(w)) })
 	// Git 栏里也有 src/api.ts（工作区的改动），按行选右栏里提交的那个
 	uitest.SetHistAllSel(a, slices.IndexFunc(a.Hist().AllHistRows(), func(row app.AllHistRow) bool {
-		return row.Kind == app.AllFile && row.Repo == w && uitest.CommitFiles(w.History())[row.File].Path == "src/api.ts"
+		return row.Kind == app.AllFile && row.Repo == w && uitest.CommitFiles(app.HistOf(w))[row.File].Path == "src/api.ts"
 	}))
 	a.Hist().OnAllHistSelected()
 	wait("提交里的 diff", func() bool {
@@ -532,7 +532,7 @@ func TestScreenshotHunksHistory(t *testing.T) {
 	a.Ed().OpenDiff(r, ch, true)
 	wait("diff 和历史", func() bool {
 		d := diffDoc(a, "")
-		return d != nil && !uitest.Loading(d) && uitest.HistLoaded(r.History())
+		return d != nil && !uitest.Loading(d) && uitest.HistLoaded(app.HistOf(r))
 	})
 	focusNewSide(t, tt, diffDoc(a, ""))
 	viewOf(diffDoc(a, "")).diff.GoToHunk(0)
@@ -543,10 +543,10 @@ func TestScreenshotHunksHistory(t *testing.T) {
 	mustClick(t, tt, "搜索历史")
 	tt.Type("接口")
 	wait("搜索", func() bool {
-		return uitest.HistReady(r.History()) && len(uitest.Commits(r.History())) == 2
+		return uitest.HistReady(app.HistOf(r)) && len(uitest.Commits(app.HistOf(r))) == 2
 	})
 	mustClickRow(t, tt, "加用户列表接口")
-	wait("提交的文件", func() bool { return uitest.ExpandedCommit(r.History()) != "" && !uitest.FilesLoading(r.History()) })
+	wait("提交的文件", func() bool { return uitest.ExpandedCommit(app.HistOf(r)) != "" && !uitest.FilesLoading(app.HistOf(r)) })
 	mustText(t, tt, "在 GitHub 打开")
 	writeShot(t, tt, dir, "history-filter.png")
 }
@@ -666,7 +666,7 @@ func TestScreenshotTitlebarQueue(t *testing.T) {
 	a.Ed().OpenFile(r, "handlers/user.go", true)
 	wait("user.go", func() bool {
 		d := a.Ed().CurrentDoc()
-		return d != nil && uitest.Buf(d) != nil && uitest.HistLoaded(r.History())
+		return d != nil && uitest.Buf(d) != nil && uitest.HistLoaded(app.HistOf(r))
 	})
 	writeShot(t, tt, dir, "titlebar.png")
 	bar := filepath.Join(dir, "titlebar.png")
@@ -727,12 +727,12 @@ func TestScreenshotHistoryGraph(t *testing.T) {
 	a.Hist().ToggleHistBranches()
 	wait("所有分支的历史", func() bool {
 		d := a.Ed().CurrentDoc()
-		return d != nil && uitest.Buf(d) != nil && uitest.HistReady(r.History()) && len(uitest.Commits(r.History())) == 10
+		return d != nil && uitest.Buf(d) != nil && uitest.HistReady(app.HistOf(r)) && len(uitest.Commits(app.HistOf(r))) == 10
 	})
 	tt.Frame()
 	mustClickRow(t, tt, graphEnglish("合并 feature/login"))
 	wait("展开合并", func() bool {
-		return uitest.ExpandedCommit(r.History()) != "" && uitest.FilesFor(r.History()) == uitest.ExpandedCommit(r.History())
+		return uitest.ExpandedCommit(app.HistOf(r)) != "" && uitest.FilesFor(app.HistOf(r)) == uitest.ExpandedCommit(app.HistOf(r))
 	})
 	writeShot(t, tt, dir, "history-graph.png")
 }
@@ -838,7 +838,7 @@ func TestScreenshotTreeMulti(t *testing.T) {
 	mustClickRow(t, tt, "user.go")
 	wait("预览 user.go", func() bool {
 		d := a.Ed().CurrentDoc()
-		return d != nil && uitest.Buf(d) != nil && uitest.HistLoaded(uitest.Repos(a)[0].History())
+		return d != nil && uitest.Buf(d) != nil && uitest.HistLoaded(app.HistOf(uitest.Repos(a)[0]))
 	})
 	for _, name := range []string{"order.go", "api.ts", "todo.md"} {
 		if err := clickRowWith(tt, wui.Cmd, name); err != nil {
@@ -932,7 +932,7 @@ func TestScreenshotWorktrees(t *testing.T) {
 	a.Hist().ShowWorktreeHistory(r, searchW)
 	a.Git().ExpandWorktree(r, searchW)
 	wait("wt/search 的历史和 main...wt/search", func() bool {
-		return uitest.HistReady(r.History()) && tt.HasText("搜索：按词查") && uitest.GitWtExp(a) != nil && !uitest.GitWtExp(a).Loading
+		return uitest.HistReady(app.HistOf(r)) && tt.HasText("搜索：按词查") && uitest.GitWtExp(a) != nil && !uitest.GitWtExp(a).Loading
 	})
 	writeShot(t, tt, dir, "worktrees.png")
 	tt.SetDark(true)
@@ -984,7 +984,7 @@ func TestScreenshotSplitEditors(t *testing.T) {
 	}
 	// 右边历史栏读完再截，不然栏头还在转圈
 	wait("历史", func() bool {
-		return uitest.AllLoaded(a)() && uitest.HistReady(r.History())
+		return uitest.AllLoaded(a)() && uitest.HistReady(app.HistOf(r))
 	})
 	tt.Frame()
 	tt.Frame()

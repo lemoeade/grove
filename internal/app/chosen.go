@@ -169,7 +169,7 @@ func HasRoot(rows []TreeRow) bool {
 // DirLink 是这一行是指向目录、画成目录行的符号链接（files.Tree.DirLink）：它自己是个文件（重命名、删掉、
 // 复制的都是链接），里面的行 Linked。
 func (row TreeRow) DirLink() bool {
-	return row.Dir && !row.Root && row.Repo != nil && row.Repo.Files.DirLink(row.Path)
+	return row.Dir && !row.Root && row.Repo != nil && FilesOf(row.Repo).DirLink(row.Path)
 }
 
 // HasLinked 是 rows 里有没有在链接目录里面的行（files.Row.Linked）：它们只能打开、复制路径、在访达中显示。

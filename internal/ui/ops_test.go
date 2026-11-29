@@ -84,7 +84,7 @@ func TestGitOps(t *testing.T) {
 	}
 
 	// 右栏：3 个提交；点"加 a.txt"展开，点它的 a.txt 开提交里的 Diff 标签（整个文件是新增的）
-	h := r.History()
+	h := app.HistOf(r)
 	wait("历史读完", func() bool { return uitest.HistReady(h) && len(uitest.Commits(h)) == 3 })
 	if uitest.Commits(h)[0].Subject != "改第 20 行" || uitest.Commits(h)[2].Subject != "初始提交" {
 		t.Fatalf("历史顺序不对: %+v", uitest.Commits(h))
@@ -299,7 +299,7 @@ func TestHistoryPaging(t *testing.T) {
 	a, tt, wait := newUI(t, ws, "")
 	r := uitest.Repos(a)[0]
 	a.Repos().RefreshRepo(r, app.WhyManual)
-	h := r.History()
+	h := app.HistOf(r)
 	wait("历史第一页", func() bool { return uitest.HistReady(h) })
 	if len(uitest.Commits(h)) != git.LogPage || uitest.HistDone(h) {
 		t.Fatalf("第一页 %d 条 done=%v", len(uitest.Commits(h)), uitest.HistDone(h))

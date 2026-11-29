@@ -76,7 +76,7 @@ func (a *App) DropOnTerm(r *Repo, p *TermPane, drop transfer.Drop) {
 		return
 	}
 	a.Term().FocusPane(r, p)
-	a.Term().FocusTermTab(r.tabOf(p))
+	a.Term().FocusTermTab(tabOf(r, p))
 }
 
 // ShellFiles 是拖到终端的文件：文字是 shellJoin（和文件树拖来的一样）；读剪贴板的程序（mode 5522）

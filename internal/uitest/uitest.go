@@ -7,6 +7,7 @@
 package uitest
 
 import (
+	"github.com/lemoeade/grove/internal/repo"
 	"slices"
 	"sync"
 	"testing"
@@ -261,13 +262,13 @@ func PreviewLocked(d *docs.Doc) bool { return d.Side.Locked }
 func SearchHits(d *docs.Doc) []docs.SearchHit { return d.Search.Hits }
 
 // TermTabs 是仓库 r 底栏的终端标签；EdTerms 是开在编辑器区的；TermSel 是当前的那个（下标）。
-func TermTabs(r *app.Repo) []*app.TermTab { return r.Term.Tabs }
+func TermTabs(r *app.Repo) []*app.TermTab { return app.TermsOf(r).Tabs }
 
 // EdTerms 见 TermTabs。
-func EdTerms(r *app.Repo) []*app.TermTab { return r.Term.Ed }
+func EdTerms(r *app.Repo) []*app.TermTab { return app.TermsOf(r).Ed }
 
 // TermSel 见 TermTabs。
-func TermSel(r *app.Repo) int { return r.Term.Sel }
+func TermSel(r *app.Repo) int { return app.TermsOf(r).Sel }
 
 // TermRename 是正在改名的终端标签（nil 为没有）。
 func TermRename(a *app.App) *app.TermRename { return a.Ws.Term.Rename }
@@ -315,28 +316,28 @@ func GitChosen(a *app.App) *wui.Selection[app.ChangeKey] { return &a.Ws.Git.Chos
 func GitWtExp(a *app.App) *app.WtExpand { return a.Ws.Git.WtExp }
 
 // CommitMsg 是仓库 r 的提交框里的字。
-func CommitMsg(r *app.Repo) string { return r.Panel.CommitMsg }
+func CommitMsg(r *app.Repo) string { return app.PanelOf(r).CommitMsg }
 
 // SetCommitMsg 往仓库 r 的提交框里填字。
-func SetCommitMsg(r *app.Repo, s string) { r.Panel.CommitMsg = s }
+func SetCommitMsg(r *app.Repo, s string) { app.PanelOf(r).CommitMsg = s }
 
 // CommitOpen 是仓库 r 段底的提交框开着。
-func CommitOpen(r *app.Repo) bool { return r.Panel.CommitOpen }
+func CommitOpen(r *app.Repo) bool { return app.PanelOf(r).CommitOpen }
 
 // SetCommitOpen 开 / 关仓库 r 段底的提交框。
-func SetCommitOpen(r *app.Repo, on bool) { r.Panel.CommitOpen = on }
+func SetCommitOpen(r *app.Repo, on bool) { app.PanelOf(r).CommitOpen = on }
 
 // Amend 是仓库 r 的提交框里勾着"修改上一次提交"。
-func Amend(r *app.Repo) bool { return r.Panel.Amend }
+func Amend(r *app.Repo) bool { return app.PanelOf(r).Amend }
 
 // StashOpen 是仓库 r 在 Git 栏里展开着的贮藏。
-func StashOpen(r *app.Repo) map[string]bool { return r.Panel.StashOpen }
+func StashOpen(r *app.Repo) map[string]bool { return app.PanelOf(r).StashOpen }
 
 // DirOpen 是仓库 r 在 Git 栏里展开着的未跟踪目录。
-func DirOpen(r *app.Repo) map[string]bool { return r.Panel.DirOpen }
+func DirOpen(r *app.Repo) map[string]bool { return app.PanelOf(r).DirOpen }
 
 // SetGitFold 设仓库 r 在 Git 栏里的折叠（app.FoldAuto / FoldOpen / FoldClosed）。
-func SetGitFold(r *app.Repo, f int) { r.Panel.Fold = f }
+func SetGitFold(r *app.Repo, f int) { app.PanelOf(r).Fold = f }
 
 // Docs 是有键盘的那组的标签。
 func Docs(a *app.App) []*docs.Doc { return a.Ws.Editor.Docs }
@@ -378,22 +379,22 @@ func Leave(a *app.App) *app.Leave { return a.Ws.Quit.Leave }
 func ForceClose(a *app.App) bool { return a.Ws.Quit.Force }
 
 // Wt 是仓库的 Git 工作树（列表、懒算的信息、自己是不是链接的工作树）。
-func Wt(r *app.Repo) *app.RepoWorktrees { return &r.Wt }
+func Wt(r *app.Repo) *repo.Worktrees { return &r.Wt }
 
 // Ops 是仓库的 git 写命令队列。
-func Ops(r *app.Repo) *app.OpQueue { return &r.Ops }
+func Ops(r *app.Repo) *repo.OpQueue { return &r.Ops }
 
 // RepoTree 是文件树在仓库上记的（按 files.exclude 藏了多少……）。
-func RepoTree(r *app.Repo) *app.RepoTree { return &r.Tree }
+func RepoTree(r *app.Repo) *app.RepoTree { return app.TreeOf(r) }
 
 // StashFiles 是读过的贮藏改了的文件（按 Stash.Hash）。
-func StashFiles(r *app.Repo) map[string][]git.Change { return r.Panel.StashFiles }
+func StashFiles(r *app.Repo) map[string][]git.Change { return app.PanelOf(r).StashFiles }
 
 // HistExp 是仓库历史里展开着的提交和它的文件。
-func HistExp(r *app.Repo) *app.HistExpand { return &r.Hist.Exp }
+func HistExp(r *app.Repo) *app.HistExpand { return &app.HistOf(r).Exp }
 
 // HistAt 是仓库历史在看的别处（工作树的分支、标签）。
-func HistAt(r *app.Repo) *app.HistRef { return &r.Hist.At }
+func HistAt(r *app.Repo) *app.HistRef { return &app.HistOf(r).At }
 
 // Settings 是 a 所在窗口的设置（进程共享的那份）：读，或者测试里直接改一项。
 func Settings(a *app.App) *workspace.Settings { return &a.W.Shared.Settings }

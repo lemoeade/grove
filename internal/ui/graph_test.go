@@ -92,7 +92,7 @@ func TestHistoryGraph(t *testing.T) {
 	}
 	subjects := func() []string {
 		var out []string
-		for _, c := range uitest.Commits(r.History()) {
+		for _, c := range uitest.Commits(app.HistOf(r)) {
 			out = append(out, c.Subject)
 		}
 		return out
@@ -100,7 +100,7 @@ func TestHistoryGraph(t *testing.T) {
 	waitHist := func(what string, want ...string) {
 		t.Helper()
 		wait(what, func() bool {
-			return uitest.HistReady(r.History()) && slices.Equal(subjects(), want)
+			return uitest.HistReady(app.HistOf(r)) && slices.Equal(subjects(), want)
 		})
 		tt.Frame()
 	}
@@ -113,11 +113,11 @@ func TestHistoryGraph(t *testing.T) {
 	}
 
 	// 算法有表测试，这里只看接上了：每个提交一行，HEAD（合并 feature/search）在泳道 0（Reserve），topic 更新、在泳道 1
-	if !a.Hist().HistGraph(r) || uitest.GraphW(r.History()) != 3 {
-		t.Fatalf("没有提交图：HistGraph=%v GraphW=%d", a.Hist().HistGraph(r), uitest.GraphW(r.History()))
+	if !a.Hist().HistGraph(r) || uitest.GraphW(app.HistOf(r)) != 3 {
+		t.Fatalf("没有提交图：HistGraph=%v GraphW=%d", a.Hist().HistGraph(r), uitest.GraphW(app.HistOf(r)))
 	}
 	var lanes []int
-	for _, row := range uitest.Graph(r.History()) {
+	for _, row := range uitest.Graph(app.HistOf(r)) {
 		lanes = append(lanes, row.Lane)
 	}
 	if want := []int{1, 0, 2, 0, 0, 1, 2, 1, 0, 0}; !slices.Equal(lanes, want) {
@@ -227,7 +227,7 @@ func TestHistoryGraph(t *testing.T) {
 	uitest.Settings(a).SolidSelection = true
 	mustClickRow(t, tt, "登录校验")
 	wait("展开登录校验", func() bool {
-		return uitest.ExpandedCommit(r.History()) != "" && uitest.FilesFor(r.History()) == uitest.ExpandedCommit(r.History()) && tt.HasText("login.txt")
+		return uitest.ExpandedCommit(app.HistOf(r)) != "" && uitest.FilesFor(app.HistOf(r)) == uitest.ExpandedCommit(app.HistOf(r)) && tt.HasText("login.txt")
 	})
 	tt.Frame()
 	expect("选中的登录校验的节点", at(gx(1), nodeY("登录校验")), rgba(th.AccentText))

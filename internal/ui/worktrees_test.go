@@ -66,7 +66,7 @@ func TestWorktreeBlock(t *testing.T) {
 	// 单击：右栏看 wt/feat 的历史（有它自己的提交），胶囊 × 回到仓库自己的历史
 	mustClick(t, tt, "wt/feat")
 	wait("工作树的历史", func() bool {
-		return uitest.HistAt(pr).Path != "" && uitest.HistReady(pr.History()) && tt.HasText("工作树里的提交")
+		return uitest.HistAt(pr).Path != "" && uitest.HistReady(app.HistOf(pr)) && tt.HasText("工作树里的提交")
 	})
 	mustText(t, tt, i18n.Tf("工作树：%s", "wt/feat"))
 	mustText(t, tt, i18n.Tf("%s（工作树）", "wt/feat"))
@@ -74,7 +74,7 @@ func TestWorktreeBlock(t *testing.T) {
 	tt.Advance(time.Second) // 和下一次点隔开，不算双击
 	mustClick(t, tt, "回到这个仓库自己的历史")
 	wait("回到自己的历史", func() bool {
-		return uitest.HistAt(pr).Path == "" && uitest.HistReady(pr.History()) && !tt.HasText("工作树里的提交")
+		return uitest.HistAt(pr).Path == "" && uitest.HistReady(app.HistOf(pr)) && !tt.HasText("工作树里的提交")
 	})
 
 	// 分支菜单：wt/feat 在 proj-feat 检出着，灰的
@@ -206,7 +206,7 @@ func TestWorktreeKeys(t *testing.T) {
 	onWt := func(what string, w app.Worktree) {
 		t.Helper()
 		wait(what, func() bool {
-			return uitest.HistAt(pr).Path == w.Path && uitest.HistReady(pr.History())
+			return uitest.HistAt(pr).Path == w.Path && uitest.HistReady(app.HistOf(pr))
 		})
 		tt.Frame()
 		if cr := selRow(); cr.Kind != app.RowWorktree || cr.Wt.Path != w.Path {

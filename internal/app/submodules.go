@@ -11,14 +11,6 @@ import (
 // 这个文件是子模块：文件树里是一行（不展开），双击把它添加为工作区里的仓库（照"所有仓库同时可见"，不在树里另开一棵），
 // 没初始化的双击问要不要初始化。初始化 / 更新都是用户点了以后才跑，先问（要联网的说一声）。
 
-// Submodule 是 r 里路径为 p 的子模块。
-func (r *Repo) Submodule(p string) (git.Submodule, bool) {
-	if i := slices.IndexFunc(r.Extra.Subs, func(s git.Submodule) bool { return s.Path == p }); i >= 0 {
-		return r.Extra.Subs[i], true
-	}
-	return git.Submodule{}, false
-}
-
 // subStates 是文件树要的子模块路径 → 状态（files.Tree.SetSubs），没有子模块为 nil。
 func subStates(subs []git.Submodule) map[string]byte {
 	if len(subs) == 0 {

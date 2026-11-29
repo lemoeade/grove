@@ -34,10 +34,10 @@ func TestHistNumstat(t *testing.T) {
 		a.Exec("view.right")
 	}
 	wait("历史", func() bool {
-		return uitest.HistReady(r.History()) && len(uitest.Commits(r.History())) == 2
+		return uitest.HistReady(app.HistOf(r)) && len(uitest.Commits(app.HistOf(r))) == 2
 	})
 	mustClickRow(t, tt, "改三个文件")
-	wait("展开", func() bool { return uitest.FilesFor(r.History()) != "" && !uitest.FilesLoading(r.History()) })
+	wait("展开", func() bool { return uitest.FilesFor(app.HistOf(r)) != "" && !uitest.FilesLoading(app.HistOf(r)) })
 	tt.Frame()
 	mustText(t, tt, "3 个文件")
 	for _, s := range []string{"+5", "+2", "−1", "+3", "二进制"} {
@@ -149,7 +149,7 @@ func TestCompareRows(t *testing.T) {
 	if !uitest.RightBar(a) {
 		a.Exec("view.right")
 	}
-	h := r.History()
+	h := app.HistOf(r)
 	wait("历史", func() bool { return uitest.HistReady(h) && len(uitest.Commits(h)) == 3 })
 	tt.Frame()
 	if !a.Hist().HistGraph(r) {
@@ -334,7 +334,7 @@ func TestTagsMenu(t *testing.T) {
 	r := uitest.Repos(a)[0]
 	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
-	h := r.History()
+	h := app.HistOf(r)
 	loaded := func() bool { return uitest.HistReady(h) }
 	tt.Frame()
 
@@ -528,7 +528,7 @@ func TestGitRowsGroveMenu(t *testing.T) {
 	if !uitest.RightBar(a) {
 		a.Exec("view.right")
 	}
-	wait("历史", func() bool { return uitest.HistReady(r.History()) })
+	wait("历史", func() bool { return uitest.HistReady(app.HistOf(r)) })
 	tt.Frame()
 
 	grove := func(what string, want ...string) {
@@ -725,10 +725,10 @@ func TestChangeLetterAtEnd(t *testing.T) {
 		a.Exec("view.right")
 	}
 	wait("历史", func() bool {
-		return uitest.HistReady(r.History()) && len(uitest.Commits(r.History())) == 2
+		return uitest.HistReady(app.HistOf(r)) && len(uitest.Commits(app.HistOf(r))) == 2
 	})
 	mustClickRow(t, tt, "加一行")
-	wait("展开", func() bool { return uitest.FilesFor(r.History()) != "" && !uitest.FilesLoading(r.History()) })
+	wait("展开", func() bool { return uitest.FilesFor(app.HistOf(r)) != "" && !uitest.FilesLoading(app.HistOf(r)) })
 	tt.Move(0, 0)
 	tt.Frame()
 	tt.Frame()

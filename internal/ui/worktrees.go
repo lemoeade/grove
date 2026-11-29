@@ -22,6 +22,7 @@ type worktreesHeaderGitActs interface {
 	HoverGitRow(i int)
 	ToggleWorktrees(r *app.Repo)
 	WtGroupTop(r *app.Repo) (app.WtState, bool)
+	WtShown(r *app.Repo) bool
 }
 
 // worktreesHeaderWtActs 是 worktreesHeader 要工作树模块做的事（app.WtMod 满足它）。
@@ -36,7 +37,7 @@ type worktreesHeaderWtActs interface {
 func worktreesHeader(ws *wsView, actGit worktreesHeaderGitActs, actWt worktreesHeaderWtActs, row wui.ListRow, cr app.ChangeRow) {
 	c := row.Context
 	r := cr.Repo
-	open := r.WtShown()
+	open := actGit.WtShown(r)
 	foldHeader(ws, actGit.HoverGitRow, row, 26, cr.Title, false, strconv.Itoa(cr.Count), open, func() { actGit.ToggleWorktrees(r) }, func() {}, func(bool) {
 		if top, ok := actGit.WtGroupTop(r); ok && !open {
 			wui.Box(c.Key("top")).Size(16, 16).AlignItems(wui.Center).Justify(wui.Center).Shrink(0).Children(func() {
@@ -69,7 +70,7 @@ func worktreesMenu(pruneWorktrees func(r *app.Repo), refreshWorktrees func(r *ap
 	}
 	m.Separator()
 	label := i18n.T("展开工作树")
-	if r.Panel.WtOpen {
+	if app.PanelOf(r).WtOpen {
 		label = i18n.T("收起工作树")
 	}
 	if m.Item(label).Chosen() {
@@ -110,7 +111,7 @@ func worktreeRow(win *app.Window, wsp *app.Workspace, actGit app.GitMod, actHist
 	}
 	if !sel && actGit.WtExpanded(r, w) && !w.Main { // 展开着：强调色 20% 的底加左边 3px 的竖条
 		el.Background(t.Accent.Alpha(0.2)).BorderWidth(0, 0, 0, 3).BorderColor(t.Accent)
-	} else if !sel && r.Hist.At.Path == w.Path {
+	} else if !sel && app.HistOf(r).At.Path == w.Path {
 		el.Background(t.Accent.Alpha(0.12))
 	}
 	el.Children(func() {
@@ -233,7 +234,7 @@ func worktreeMenu(proc *app.Process, host *app.Host, actWt worktreeMenuWtActs, a
 	if m.Item(open).Disabled(w.Bare || w.Prunable && actWt.WtRepo(w) == nil).Chosen() {
 		actWt.OpenWorktree(w)
 	}
-	if !w.Main && m.Item(i18n.T("查看分支历史")).Checked(r.Hist.At.Path == w.Path).Disabled(w.Head == "").Chosen() {
+	if !w.Main && m.Item(i18n.T("查看分支历史")).Checked(app.HistOf(r).At.Path == w.Path).Disabled(w.Head == "").Chosen() {
 		actHist.ShowWorktreeHistory(r, w)
 	}
 	m.Separator()

@@ -128,25 +128,25 @@ func TestLocalHistoryRows(t *testing.T) {
 	s.Now = nil
 
 	a.Hist().ShowFileHistory(r, "f.txt", false)
-	wait("读文件历史", func() bool { return r.Hist.Loaded && !r.Hist.Loading })
+	wait("读文件历史", func() bool { return HistOf(r).Loaded && !HistOf(r).Loading })
 	want := []HistRow{{-1, -1}, {LocalRow, 2}, {DayRow, 0}, {0, -1}, {LocalRow, 1}, {1, -1}, {LocalRow, 0}}
-	if got := HistRows(r); !slices.Equal(got, want) || r.Hist.localFor != abs {
-		t.Fatalf("混排 %v，要 %v（localFor %q）", got, want, r.Hist.localFor)
+	if got := HistRows(r); !slices.Equal(got, want) || HistOf(r).localFor != abs {
+		t.Fatalf("混排 %v，要 %v（localFor %q）", got, want, HistOf(r).localFor)
 	}
 	if !LocalPass(r, want, 4) || LocalPass(r, want, 1) || LocalPass(r, want, 6) {
 		t.Error("竖线只该穿过两个提交中间的那条")
 	}
-	r.Hist.Done = false // 提交没读完：比最后一个读到的还早的先不列
+	HistOf(r).Done = false // 提交没读完：比最后一个读到的还早的先不列
 	if got := HistRows(r); len(got) != 6 {
 		t.Errorf("没读完时 %v", got)
 	}
-	r.Hist.Done = true
+	HistOf(r).Done = true
 
 	// 选中本地行：开只读比较（预览），快照是那一条
 	setHistSel(r, LocalRow, 1)
 	a.Hist().OnHistSelected(r)
 	d := a.Ed().CurrentDoc()
-	if d == nil || d.Kind != docs.Compare || d.Snapshot != r.Hist.Local[1].T || d.Compare.Right != abs || d.Pinned {
+	if d == nil || d.Kind != docs.Compare || d.Snapshot != HistOf(r).Local[1].T || d.Compare.Right != abs || d.Pinned {
 		t.Fatalf("比较标签 %+v", d)
 	}
 	wait("读比较", func() bool { return !d.Loading })
@@ -155,19 +155,19 @@ func TestLocalHistoryRows(t *testing.T) {
 	}
 
 	// 保存这个文件：右栏跟着多一行，选中的那条还选着
-	sel := r.Hist.Local[1].T
+	sel := HistOf(r).Local[1].T
 	f := a.Ed().OpenFile(r, "f.txt", true)
 	wait("读文件", func() bool { return !f.Loading })
 	f.Buf.Set("改了\n")
 	a.Ed().WriteDoc(f, true)
-	if ci, i := histKey(r); len(r.Hist.Local) != 5 || ci != LocalRow || r.Hist.Local[i].T != sel {
-		t.Fatalf("保存后 %d 条，选中 %d/%d", len(r.Hist.Local), ci, i)
+	if ci, i := histKey(r); len(HistOf(r).Local) != 5 || ci != LocalRow || HistOf(r).Local[i].T != sel {
+		t.Fatalf("保存后 %d 条，选中 %d/%d", len(HistOf(r).Local), ci, i)
 	}
 
 	// 跟踪的文件走文件历史；未跟踪的、仓库外的是路径模式
 	a.Hist().ShowLocalHistory(abs)
-	if a.Ws.Hist.LocalPath != "" || r.Hist.Path != "f.txt" {
-		t.Errorf("跟踪的文件：%q %q", a.Ws.Hist.LocalPath, r.Hist.Path)
+	if a.Ws.Hist.LocalPath != "" || HistOf(r).Path != "f.txt" {
+		t.Errorf("跟踪的文件：%q %q", a.Ws.Hist.LocalPath, HistOf(r).Path)
 	}
 	a.Repos().RefreshRepo(r, WhyManual)
 	wait("读状态", func() bool { return idle(r)() && ChangedIn(r, "u.txt") == '?' })
@@ -200,7 +200,7 @@ func TestLocalHistoryRows(t *testing.T) {
 	if a.Ws.Hist.LocalPath != "" {
 		t.Error("看文件历史时路径模式没退出")
 	}
-	wait("空闲", func() bool { return idle(r)() && !r.Hist.Loading })
+	wait("空闲", func() bool { return idle(r)() && !HistOf(r).Loading })
 }
 
 // 恢复：先记磁盘上现在的那份（恢复前），写回去，开着的标签重读；有没保存的改动先问；比较标签上的按钮也是它。
@@ -344,7 +344,7 @@ func TestLocalHistoryExclude(t *testing.T) {
 	a, wait := newTestApp(t, testutil.Workspace(t, r0.Root))
 	r := a.Ws.Current()
 	a.Tree().EnsureFiles(r)
-	wait("读文件树", func() bool { return r.Files.Loaded && !r.Files.Loading })
+	wait("读文件树", func() bool { return FilesOf(r).Loaded && !FilesOf(r).Loading })
 	at := func(p string) string { return filepath.Join(r0.Root, p) }
 	for p, want := range map[string]bool{
 		at("a.txt"): true, at("x.log"): false, at("sub/y.log"): true, at(".git/config"): false, at("p.png"): false,

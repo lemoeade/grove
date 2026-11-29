@@ -147,7 +147,7 @@ func TestTipsBelowTitleBar(t *testing.T) {
 	d := a.Ed().OpenFile(r, "src/deep/a.txt", true)
 	wait("读 a.txt", func() bool { return !uitest.Loading(d) })
 	a.UseRepo(r)
-	wait("历史", func() bool { return uitest.HistLoaded(r.History()) })
+	wait("历史", func() bool { return uitest.HistLoaded(app.HistOf(r)) })
 
 	// hover 把指针停在 anchor（Find 得到的字或名字）上，等提示出来，返回两者的框
 	hover := func(anchor, tip string) (wui.Rect, wui.Rect) {

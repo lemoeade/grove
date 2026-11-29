@@ -1,6 +1,7 @@
 package app
 
 import (
+	"github.com/lemoeade/grove/internal/repo"
 	"os"
 	"path/filepath"
 	"slices"
@@ -385,7 +386,7 @@ func TestMenuFollowsKeys(t *testing.T) {
 	t.Cleanup(func() { keymap().recording = false })
 	keymap().apply(nil)
 	a := Blank()
-	a.Ws.Repos = []*Repo{NewRepo("/x/alpha")}
+	a.Ws.Repos = []*Repo{repo.New("/x/alpha")}
 	var find func(items []*mygo.MenuItem, id string) *mygo.MenuItem
 	find = func(items []*mygo.MenuItem, id string) *mygo.MenuItem {
 		for _, it := range items {

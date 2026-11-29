@@ -114,69 +114,69 @@ func (gm GitMod) ApplyStashFiles(r *Repo, files []git.Change) {
 // 下面一行一个；一个仓库可以同时展开好几条。Git 栏的选中停到这条贮藏上（点它的时候列表也在选它，别抢回去）。
 func (gm GitMod) ToggleStash(r *Repo, s git.Stash) {
 	gm.a.Ws.Git.wt, gm.a.Ws.Git.stash, gm.a.Ws.Git.stashDoc = "", s.Hash, gm.a.Ed().CurrentDoc()
-	if r.Panel.StashOpen[s.Hash] {
-		delete(r.Panel.StashOpen, s.Hash)
+	if PanelOf(r).StashOpen[s.Hash] {
+		delete(PanelOf(r).StashOpen, s.Hash)
 		gm.syncChangeSel()
 		return
 	}
-	if r.Panel.StashOpen == nil {
-		r.Panel.StashOpen = map[string]bool{}
+	if PanelOf(r).StashOpen == nil {
+		PanelOf(r).StashOpen = map[string]bool{}
 	}
-	r.Panel.StashOpen[s.Hash] = true
+	PanelOf(r).StashOpen[s.Hash] = true
 	gm.syncChangeSel()
-	if _, ok := r.Panel.StashFiles[s.Hash]; ok {
+	if _, ok := PanelOf(r).StashFiles[s.Hash]; ok {
 		return
 	}
 	root := r.Root
 	core.Go(repoScope(gm.a, r), func(ctx context.Context) ([]git.Change, error) {
 		return git.StashFiles(ctx, root, s)
 	}, func(fs []git.Change, err error) {
-		if !r.Panel.StashOpen[s.Hash] || r.gone() { // 读的时候收起了、移除了仓库
+		if !PanelOf(r).StashOpen[s.Hash] || r.Gone() { // 读的时候收起了、移除了仓库
 			return
 		}
 		if err != nil {
-			delete(r.Panel.StashOpen, s.Hash)
+			delete(PanelOf(r).StashOpen, s.Hash)
 			gm.syncChangeSel()
 			gm.a.Fail(i18n.T("读贮藏的文件失败"), err)
 			return
 		}
-		if r.Panel.StashFiles == nil {
-			r.Panel.StashFiles = map[string][]git.Change{}
+		if PanelOf(r).StashFiles == nil {
+			PanelOf(r).StashFiles = map[string][]git.Change{}
 		}
-		r.Panel.StashFiles[s.Hash] = fs
+		PanelOf(r).StashFiles[s.Hash] = fs
 		gm.syncChangeSel()
 	})
 }
 
 // StashLoading 是这条贮藏展开着、文件还在读。
-func (r *Repo) StashLoading(hash string) bool {
-	_, ok := r.Panel.StashFiles[hash]
-	return r.Panel.StashOpen[hash] && !ok
+func (p *RepoPanel) StashLoading(hash string) bool {
+	_, ok := p.StashFiles[hash]
+	return p.StashOpen[hash] && !ok
 }
 
 // syncStashOpen 在重读了贮藏列表之后：不在了的贮藏（弹出、丢弃）收起，读过的文件也扔掉。
-func (r *Repo) syncStashOpen() {
+func syncStashOpen(r *Repo) {
 	has := func(h string) bool {
 		return slices.ContainsFunc(r.Extra.Stashes, func(s git.Stash) bool { return s.Hash == h })
 	}
-	for h := range r.Panel.StashOpen {
+	for h := range PanelOf(r).StashOpen {
 		if !has(h) {
-			delete(r.Panel.StashOpen, h)
+			delete(PanelOf(r).StashOpen, h)
 		}
 	}
-	for h := range r.Panel.StashFiles {
+	for h := range PanelOf(r).StashFiles {
 		if !has(h) {
-			delete(r.Panel.StashFiles, h)
+			delete(PanelOf(r).StashFiles, h)
 		}
 	}
 }
 
 // InStash 是 ch 是读过的贮藏里的文件（贮藏的提交不推送，网页上没有）。
-func (r *Repo) InStash(ch git.Change) bool {
+func (p *RepoPanel) InStash(ch git.Change) bool {
 	if ch.Kind != git.InCommit {
 		return false
 	}
-	for _, fs := range r.Panel.StashFiles {
+	for _, fs := range p.StashFiles {
 		if slices.ContainsFunc(fs, func(f git.Change) bool { return f.Commit == ch.Commit }) {
 			return true
 		}
@@ -213,12 +213,4 @@ func (gm GitMod) WebLines(d *docs.Doc) (u string, ok bool) {
 	u = gm.WebOf(r).Lines(r.WebRef(), d.Rel, l0+1, l1+1)
 	dirty := slices.ContainsFunc(r.Status.Changes, func(ch git.Change) bool { return ch.Path == d.Rel })
 	return u, !d.Modified() && !dirty
-}
-
-// WebRef 是在网页上看工作区里的文件时用的版本：HEAD 推送过就钉在它上面，否则是远程的默认分支。
-func (r *Repo) WebRef() string {
-	if r.Extra.HeadPushed() {
-		return r.Extra.Head
-	}
-	return "HEAD"
 }

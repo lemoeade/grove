@@ -186,8 +186,8 @@ func TestTermTabs(t *testing.T) {
 	}
 	// 右键 → 向左移：顺序换了，当前跟着走
 	mustRightClick(t, tt, "构建", "向左移")
-	if r.TermLabel(uitest.TermTabs(r)[0]) != "构建" || uitest.TermSel(r) != 0 {
-		t.Fatalf("左移后顺序：%q %q，当前 %d", r.TermLabel(uitest.TermTabs(r)[0]), r.TermLabel(uitest.TermTabs(r)[1]), uitest.TermSel(r))
+	if app.TermLabel(r, uitest.TermTabs(r)[0]) != "构建" || uitest.TermSel(r) != 0 {
+		t.Fatalf("左移后顺序：%q %q，当前 %d", app.TermLabel(r, uitest.TermTabs(r)[0]), app.TermLabel(r, uitest.TermTabs(r)[1]), uitest.TermSel(r))
 	}
 
 	// 关窗口：会话里记名字、顺序和 shell 现在的目录（lsof 读的），不记内容
@@ -215,7 +215,7 @@ func TestTermTabs(t *testing.T) {
 	r2 := uitest.Repos(b)[0]
 	wait2("git status", uitest.Idle(r2))
 	tt2.Frame()
-	if got := []string{r2.TermLabel(b.Term().TermTabs(r2)[0]), r2.TermLabel(b.Term().TermTabs(r2)[1])}; !slices.Equal(got, []string{"构建", "终端 2"}) { // 没起名的按重开后的先后编号
+	if got := []string{app.TermLabel(r2, b.Term().TermTabs(r2)[0]), app.TermLabel(r2, b.Term().TermTabs(r2)[1])}; !slices.Equal(got, []string{"构建", "终端 2"}) { // 没起名的按重开后的先后编号
 		t.Fatalf("重开后的标签：%q", got)
 	}
 	if n := b.Term().StartedPanes(); n != 0 {

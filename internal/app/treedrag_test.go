@@ -44,12 +44,12 @@ func TestMoveTree(t *testing.T) {
 	m := a.Ed().OpenFile(r, "src/m.go", true)
 	n := a.Ed().OpenFile(r, "docs/n.md", true)
 	wait("读好", func() bool { return idle(r)() && hasFile(r, "dst/a.txt") && m.Buf != nil && n.Buf != nil })
-	r.Files.SetOpen("src", true)
+	FilesOf(r).SetOpen("src", true)
 
 	// 一个干净的文件：直接移；目标目录展开、文件列表重读好了选中它
 	a.Tree().MoveTree(TreeDrag{Repo: r, Paths: []string{"u.txt"}}, r, "lib")
-	if a.Win().Confirming() != nil || !exists(filepath.Join(root, "lib", "u.txt")) || exists(filepath.Join(root, "u.txt")) || !r.Files.Open["lib"] {
-		t.Fatalf("没直接移过去：confirm=%v open=%v", a.Win().Confirming() != nil, r.Files.Open)
+	if a.Win().Confirming() != nil || !exists(filepath.Join(root, "lib", "u.txt")) || exists(filepath.Join(root, "u.txt")) || !FilesOf(r).Open["lib"] {
+		t.Fatalf("没直接移过去：confirm=%v open=%v", a.Win().Confirming() != nil, FilesOf(r).Open)
 	}
 	wait("树里换到 lib 下", func() bool {
 		row, ok := a.Tree().TreeRowAt(a.Ws.Tree.Sel)
@@ -80,8 +80,8 @@ func TestMoveTree(t *testing.T) {
 	}
 	a.Win().Accept()
 	a.Win().Cancel()
-	if m.Rel != "lib/src/m.go" || m.Abs != filepath.Join(root, "lib", "src", "m.go") || !r.Files.Open["lib/src"] || r.Files.Open["src"] {
-		t.Fatalf("目录移过去后：%q open=%v", m.Rel, r.Files.Open)
+	if m.Rel != "lib/src/m.go" || m.Abs != filepath.Join(root, "lib", "src", "m.go") || !FilesOf(r).Open["lib/src"] || FilesOf(r).Open["src"] {
+		t.Fatalf("目录移过去后：%q open=%v", m.Rel, FilesOf(r).Open)
 	}
 
 	// 有改了没保存的标签：问的时候说，移过去改动留着
@@ -114,7 +114,7 @@ func TestMoveTree(t *testing.T) {
 	wait("树里", func() bool { return idle(r)() && hasFile(r, "dst/README.md") && hasFile(r, "lib/src/m.go") })
 
 	// 拖起来带着的：选中的行只带最外面的（目录里面的不重复算），没选中的只带它自己
-	r.Files.SetOpen("dst", true)
+	FilesOf(r).SetOpen("dst", true)
 	_, dst := treeRow(t, a, "dst")
 	_, inDst := treeRow(t, a, "dst/a.txt")
 	_, lib := treeRow(t, a, "lib")
@@ -160,8 +160,8 @@ func TestDropFiles(t *testing.T) {
 	if fi, err := os.Stat(filepath.Join(root, "in", "x.sh")); err != nil || fi.Mode().Perm() != 0o755 {
 		t.Errorf("权限位：%v %v", fi, err)
 	}
-	if mustRead(t, filepath.Join(root, "in", "pkg", "sub", "y.txt")) != "y\n" || !r.Files.Open["in"] {
-		t.Errorf("目录没整个复制过来，或 in 没展开：%v", r.Files.Open)
+	if mustRead(t, filepath.Join(root, "in", "pkg", "sub", "y.txt")) != "y\n" || !FilesOf(r).Open["in"] {
+		t.Errorf("目录没整个复制过来，或 in 没展开：%v", FilesOf(r).Open)
 	}
 	if row, ok := a.Tree().TreeRowAt(a.Ws.Tree.Sel); !ok || row.Path != "in/x.sh" {
 		t.Errorf("没选中复制进来的第一个：%+v", row)
@@ -364,7 +364,7 @@ func TestOpenDropped(t *testing.T) {
 		t.Fatalf("分屏：%q", got)
 	}
 	a.Ed().FocusGroup(left)
-	r.Files.SetOpen("src", true)
+	FilesOf(r).SetOpen("src", true)
 
 	_, dir := treeRow(t, a, "src")
 	_, ar := treeRow(t, a, "a.txt")

@@ -85,7 +85,7 @@ func TestOpenLink(t *testing.T) {
 	if !a.MD().OpenLink(root, "./docs") || !a.W.Lay.Sidebar || a.W.Lay.SidebarMode != workspace.ModeFiles {
 		t.Fatal("./docs 没在文件树里显示")
 	}
-	wait("文件列表", func() bool { return r.Files.Loaded && a.Ws.Tree.Sel >= 0 })
+	wait("文件列表", func() bool { return FilesOf(r).Loaded && a.Ws.Tree.Sel >= 0 })
 	if row := a.Tree().TreeRows()[a.Ws.Tree.Sel]; !row.Dir || row.Path != "docs" {
 		t.Fatalf("选中的是 %+v", row)
 	}

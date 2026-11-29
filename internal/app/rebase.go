@@ -3,6 +3,7 @@ package app
 import (
 	"errors"
 	"fmt"
+	"github.com/lemoeade/grove/internal/repo"
 	"os"
 	"strings"
 
@@ -327,6 +328,13 @@ func (om OpsMod) StartRebase(d *docs.Doc) {
 	ask(i18n.Tn("改写 %s 的 %d 个提交？", r.Name, n), msg, i18n.T("开始变基"), func() { om.runRebase(r, d) })
 }
 
+// repoRebase 是交互式变基在仓库上记的（挂件，rebaseOf 取）：正在跑或停着的那次变基的计划，nil 为没有。
+type repoRebase struct{ plan *docs.RebasePlan }
+
+func rebaseExtKey() repo.ExtKey[repoRebase] { return repo.ExtKey[repoRebase]{Name: "app.rebase"} }
+
+func rebaseOf(r *Repo) *repoRebase { return repo.Ext(r, rebaseExtKey()) }
+
 // runRebase 写好 todo、排进仓库的队列：git rebase -i --autostash <Base>（根提交是 --root）。
 func (om OpsMod) runRebase(r *Repo, d *docs.Doc) {
 	p := d.Rebase
@@ -343,16 +351,16 @@ func (om OpsMod) runRebase(r *Repo, d *docs.Doc) {
 	}
 	n, m := len(p.Steps), RebaseResult(p)
 	label := i18n.T("交互式变基")
-	o := &Op{Label: label, Cmd: i18n.Tn("$ git rebase -i %s（%d 个提交：%s）", from, n, RebaseCounts(p)), args: args,
-		env: []string{"GIT_SEQUENCE_EDITOR=cp " + shellQuote(todo)}}
+	o := &Op{Label: label, Cmd: i18n.Tn("$ git rebase -i %s（%d 个提交：%s）", from, n, RebaseCounts(p)), Args: args,
+		Env: []string{"GIT_SEQUENCE_EDITOR=cp " + shellQuote(todo)}}
 	p.Files, p.Running, p.Stopped, p.Ended, p.Reason = files, true, false, false, ""
-	r.rebase = p
+	rebaseOf(r).plan = p
 	gitDir := r.Extra.GitDir
-	o.done = func(out string, err error) {
+	o.Done = func(out string, err error) {
 		p.Running = false
 		stopped := gitDir != "" && git.ReadOngoing(gitDir) == git.Rebasing
 		if !stopped {
-			r.rebase = nil
+			rebaseOf(r).plan = nil
 		}
 		switch {
 		case stopped: // 冲突、edit、exec 失败：横幅接手，临时文件留到变基结束（后面的 exec 还要读）
@@ -393,16 +401,16 @@ func rebaseReason(out string) string {
 }
 
 // followRebase 在状态重读后跟上仓库：停下的变基在横幅里继续完了或放弃了（不再是变基中），向导标成结束、删临时文件
-// （向导关了也一样，计划记在 r.rebase 上）。
+// （向导关了也一样，计划记在 rebaseOf(r) 上）。
 func (om OpsMod) followRebase(r *Repo) {
-	p := r.rebase
+	p := rebaseOf(r).plan
 	if p == nil || p.Running || r.Extra.Ongoing == git.Rebasing {
 		return
 	}
 	if dir := r.Extra.GitDir; dir == "" || git.ReadOngoing(dir) == git.Rebasing { // 读之前就开始的那次重读可能是旧的：再看一眼
 		return
 	}
-	r.rebase = nil
+	rebaseOf(r).plan = nil
 	p.Ended = true
 	om.dropRebaseFiles(p)
 }

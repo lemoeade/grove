@@ -139,7 +139,7 @@ func (lm LSPMod) defPending() bool {
 		return true
 	}
 	for _, r := range lm.a.Ws.Repos {
-		if !r.Files.Loaded && r.Files.Loading {
+		if !FilesOf(r).Loaded && FilesOf(r).Loading {
 			return true
 		}
 	}

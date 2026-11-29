@@ -31,7 +31,7 @@ type localHistRowActs interface {
 // localHistRow 是文件历史里的一条本地历史（rows[i]）。圆点模式下左边一格画时钟，上下两个提交连着就一条竖线穿过去。
 func localHistRow(set *workspace.Settings, ws *wsView, act localHistRowActs, row wui.ListRow, r *app.Repo, rows []app.HistRow, i int) {
 	c := row.Context
-	h := r.History()
+	h := app.HistOf(r)
 	e := h.Local[rows[i].File]
 	abs := act.LocalAbs(r)
 	sel := onAccent(set, row.Selected())

@@ -123,7 +123,7 @@ func (tr TreeMod) PastePaths(r *Repo, p *TermPane, d TreeDrag) {
 	}
 	p.Term.Paste(d.ShellText())
 	tr.a.Term().FocusPane(r, p)
-	tr.a.Term().FocusTermTab(r.tabOf(p))
+	tr.a.Term().FocusTermTab(tabOf(r, p))
 }
 
 // placeName 是目标目录在提示里的写法：仓库根是"仓库根目录"。
@@ -268,7 +268,7 @@ func (tr TreeMod) DwellTree(row TreeRow, now time.Time) time.Duration {
 	}
 	p, open := row.Path, row.Open
 	if row.Root {
-		p, open = "", row.Repo.Expanded
+		p, open = "", TreeOf(row.Repo).Expanded
 	}
 	w := &tr.a.Ws.Tree.dwell
 	if w.repo != row.Repo || w.path != p {
@@ -291,14 +291,14 @@ func (tr TreeMod) EndTreeDrop() bool {
 	case !w.seen:
 		*w = treeDwell{}
 	case w.due && w.path == "":
-		if !w.repo.Expanded {
+		if !TreeOf(w.repo).Expanded {
 			tr.ToggleRepo(w.repo)
 		}
 	case w.due:
 		for _, q := range w.chain {
-			w.repo.Files.SetOpen(q, true)
+			FilesOf(w.repo).SetOpen(q, true)
 		}
-		w.repo.Files.SetOpen(w.path, true)
+		FilesOf(w.repo).SetOpen(w.path, true)
 	}
 	w.seen, w.due = false, false
 	return opened
@@ -328,7 +328,7 @@ func (tr TreeMod) landed(r *Repo, dir string, rels []string) {
 		return
 	}
 	if dir != "" {
-		r.Files.SetOpen(dir, true)
+		FilesOf(r).SetOpen(dir, true)
 	}
 	tr.a.Ws.Tree.cache.ver++
 	tr.a.Ws.Tree.revealLater = &revealReq{repo: r, rel: rels[0]}
@@ -394,12 +394,12 @@ func (tr TreeMod) copyAll(r *Repo, srcs []string, dir string, dup bool) {
 		return copied{done, isDir}, err
 	}, func(c copied, err error) {
 		done, isDir := c.done, c.isDir
-		if r.Files.Extra == nil {
-			r.Files.Extra = map[string]bool{}
+		if FilesOf(r).Extra == nil {
+			FilesOf(r).Extra = map[string]bool{}
 		}
 		for i, rel := range done {
 			tr.a.Log(r, i18n.Tf("复制 %s → %s", srcs[i], rel), "", false)
-			r.Files.Extra[rel] = isDir[i]
+			FilesOf(r).Extra[rel] = isDir[i]
 		}
 		if err != nil {
 			tr.a.Log(r, i18n.Tf("复制 %s → %s", srcs[len(done)], placeName(dir)), err.Error(), true)

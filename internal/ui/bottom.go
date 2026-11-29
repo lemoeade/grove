@@ -44,7 +44,7 @@ func bottomBar(a *app.App, c *wui.Context) {
 			if r != nil {
 				scrollStrip(c.Key("tabs"), &wsOf(a.W, a.Ws).repo(r).strip, false, func() {
 					for i, tt := range slices.Clone(a.Term().TermTabs(r)) { // 拷贝：右键菜单、拖标签在这一圈里改顺序
-						termTab(a.W, a.Ws, a.Term(), c.Key(termTabKey{r.Root, tt.Num}), r, tt, onTerm && i == r.Term.Sel)
+						termTab(a.W, a.Ws, a.Term(), c.Key(termTabKey{r.Root, tt.Num}), r, tt, onTerm && i == app.TermsOf(r).Sel)
 					}
 				})
 				newTermButton(a.W.Settings(), wsOf(a.W, a.Ws), a.Term(), a.Palette(), c, r)
@@ -138,7 +138,7 @@ func termTab(win *app.Window, wsp *app.Workspace, actTerm app.TermMod, c *wui.Co
 		renameTab(wsOf(win, wsp), actTerm, c, r, tt)
 		return
 	}
-	label := r.TermLabel(tt)
+	label := app.TermLabel(r, tt)
 	b := panelTitle(c, active).Label(label).Tooltip(i18n.T("双击改名"))
 	fg := panelTabColor(c, b, active)
 	hover := b.Hovered()
@@ -210,7 +210,7 @@ func renameTab(ws *wsView, act renameTabActs, c *wui.Context, r *app.Repo, tt *a
 	life := ws.renameLife.of(e)
 	panelTitle(c, true).Padding(0, 6).Children(func() {
 		wui.Icon(c, iconTerminal).FontSize(iconRow).TextColor(t.Text)
-		in := wui.TextInput(c.Key("name"), e.Input()).Label(i18n.T("终端标签的名字")).Placeholder(r.TermLabel(&app.TermTab{Num: tt.Num})).
+		in := wui.TextInput(c.Key("name"), e.Input()).Label(i18n.T("终端标签的名字")).Placeholder(app.TermLabel(r, &app.TermTab{Num: tt.Num})).
 			FontSize(barFont).TextColor(t.Text).Width(140).
 			OnTextKey(func(k wui.TextKey) bool {
 				if k.Key != wui.KeyEscape || k.Mods != 0 {

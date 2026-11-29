@@ -60,9 +60,9 @@ func PasteDir(row TreeRow) string {
 	case row.Root:
 		return ""
 	case row.Dir:
-		return row.Repo.Files.OutsideLinks(row.Path)
+		return FilesOf(row.Repo).OutsideLinks(row.Path)
 	}
-	return row.Repo.Files.OutsideLinks(files.DirOf(row.Path))
+	return FilesOf(row.Repo).OutsideLinks(files.DirOf(row.Path))
 }
 
 // PasteInto 把 ⌘C 记下的复制到 r 的 dir 下，重名的换成" 副本"（freeName）。
@@ -221,7 +221,7 @@ func appendIgnore(root string, lines []string) error {
 // CollapseOtherRepos 是仓库菜单的"收起其他仓库"：别的仓库都收起（它们里面展开的目录记着），r 展开。
 func (tr TreeMod) CollapseOtherRepos(r *Repo) {
 	for _, o := range tr.a.Ws.Repos {
-		o.Expanded = o == r
+		TreeOf(o).Expanded = o == r
 	}
 	tr.a.Ws.Tree.cache.ver++
 	tr.EnsureFiles(r)
@@ -229,13 +229,13 @@ func (tr TreeMod) CollapseOtherRepos(r *Repo) {
 
 // ExpandChanged 是仓库菜单的"展开有改动的目录"：展开 r，把有改动的文件所在的各级目录都展开（别的不动）。
 func (tr TreeMod) ExpandChanged(r *Repo) {
-	if !r.Expanded {
-		r.Expanded = true
+	if !TreeOf(r).Expanded {
+		TreeOf(r).Expanded = true
 		tr.EnsureFiles(r)
 	}
 	for _, ch := range r.Status.Changes {
 		if ch.Kind != git.InCommit {
-			r.Files.Reveal(strings.TrimSuffix(ch.Path, "/"))
+			FilesOf(r).Reveal(strings.TrimSuffix(ch.Path, "/"))
 		}
 	}
 	tr.a.Ws.Tree.cache.ver++
@@ -275,29 +275,29 @@ func (tr TreeMod) RowTip(row TreeRow) string {
 		return ""
 	}
 	r, k := row.Repo, row.Key()
-	if _, isLink := r.Files.Link(row.Path); row.Dir && !isLink && !row.Ignored {
-		if n := r.Files.Dir(row.Path); n != nil && !n.Ignored {
+	if _, isLink := FilesOf(r).Link(row.Path); row.Dir && !isLink && !row.Ignored {
+		if n := FilesOf(r).Dir(row.Path); n != nil && !n.Ignored {
 			return tr.dirTip(r, row.Path, n) // 自己有缓存：算好了要换掉"正在算…"
 		}
 	}
-	if t, ok := tr.a.Ws.Tree.rowTips[k]; ok && t.at.Equal(r.LoadedAt) && t.ver == r.Files.Version {
+	if t, ok := tr.a.Ws.Tree.rowTips[k]; ok && t.at.Equal(r.LoadedAt) && t.ver == FilesOf(r).Version {
 		return t.text
 	}
 	if tr.a.Ws.Tree.rowTips == nil || len(tr.a.Ws.Tree.rowTips) > 500 {
 		tr.a.Ws.Tree.rowTips = map[FileKey]rowTip{}
 	}
 	text := rowTipText(r, row)
-	tr.a.Ws.Tree.rowTips[k] = rowTip{r.LoadedAt, r.Files.Version, text}
+	tr.a.Ws.Tree.rowTips[k] = rowTip{r.LoadedAt, FilesOf(r).Version, text}
 	return text
 }
 
 func rowTipText(r *Repo, row TreeRow) string {
-	l, isLink := r.Files.Link(row.Path)
+	l, isLink := FilesOf(r).Link(row.Path)
 	if row.Dir && !isLink {
 		if row.Ignored {
 			return i18n.T("被 .gitignore 忽略")
 		}
-		n := r.Files.Dir(row.Path)
+		n := FilesOf(r).Dir(row.Path)
 		if n == nil {
 			return ""
 		}

@@ -35,7 +35,7 @@ func TestWordCompletion(t *testing.T) {
 	a.Palette().OpenPalette("#")
 	wait("建索引", func() bool {
 		a.Palette().UpdatePalette()
-		return a.Ws.Repos[1].Files.Loaded && a.Ws.lsps.syms.files != nil && !a.LSP().defPending() && len(a.Ws.lsps.syms.files) >= 4
+		return FilesOf(a.Ws.Repos[1]).Loaded && a.Ws.lsps.syms.files != nil && !a.LSP().defPending() && len(a.Ws.lsps.syms.files) >= 4
 	})
 	a.Palette().ClosePalette()
 	for _, rel := range []string{"other.go", "tool.py"} {

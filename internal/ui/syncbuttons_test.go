@@ -56,19 +56,19 @@ func TestGitBarSyncButtons(t *testing.T) {
 	}
 
 	// beta 的拉取灰着：点了什么也不排
-	open := beta.GitOpen()
+	open := a.Git().GitOpen(beta)
 	mustClick(t, tt, "拉取 beta")
 	if beta.Running() != nil || len(uitest.Queued(beta)) > 0 {
 		t.Fatal("没上游时拉取不该跑")
 	}
-	if beta.GitOpen() != open {
+	if a.Git().GitOpen(beta) != open {
 		t.Error("点灰着的拉取把 beta 这一段收起 / 展开了")
 	}
 
 	// 推送 alpha：远端追上，别的仓库没动
-	open = alpha.GitOpen()
+	open = a.Git().GitOpen(alpha)
 	mustClick(t, tt, "推送 alpha")
-	if alpha.GitOpen() != open {
+	if a.Git().GitOpen(alpha) != open {
 		t.Error("点推送把 alpha 这一段收起 / 展开了")
 	}
 	if a.Ws.Current() != alpha {

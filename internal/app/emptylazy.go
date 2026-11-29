@@ -16,17 +16,17 @@ import (
 
 // lazyEmpty 在 TreeRows 里每帧调：树或展开状态变了时找出这次文件列表还没读过一层的展开着的目录，后台串行各读一层。
 func (rm ReposMod) lazyEmpty(r *Repo) {
-	t := &r.Files
+	t := FilesOf(r)
 	at := [2]int{t.Gen.Count(), t.Version}
-	if r.Tree.emptyAt == at {
+	if TreeOf(r).emptyAt == at {
 		return
 	}
-	r.Tree.emptyAt = at
+	TreeOf(r).emptyAt = at
 	if r.Plain || !t.Loaded || t.Loading || t.Err != nil || t.Root == nil || t.Count <= files.MaxEmptyScan {
 		return
 	}
-	if r.Tree.emptyRead == nil {
-		r.Tree.emptyRead = map[string]int{}
+	if TreeOf(r).emptyRead == nil {
+		TreeOf(r).emptyRead = map[string]int{}
 	}
 	type layer struct {
 		dir   string
@@ -34,15 +34,15 @@ func (rm ReposMod) lazyEmpty(r *Repo) {
 	}
 	var todo []layer
 	dirs := slices.Sorted(maps.Keys(t.Open))
-	if r.Expanded {
+	if TreeOf(r).Expanded {
 		dirs = append([]string{""}, dirs...)
 	}
 	for _, d := range dirs {
 		n := t.Dir(d)
-		if r.Tree.emptyRead[d] == t.Gen.Count() || n == nil || n.Ignored || (d != "" && (!t.Open[d] || t.DirLink(d))) {
+		if TreeOf(r).emptyRead[d] == t.Gen.Count() || n == nil || n.Ignored || (d != "" && (!t.Open[d] || t.DirLink(d))) {
 			continue
 		}
-		r.Tree.emptyRead[d] = t.Gen.Count()
+		TreeOf(r).emptyRead[d] = t.Gen.Count()
 		l := layer{d, map[string]bool{}}
 		for _, c := range n.Dirs {
 			l.known[c.Name] = true
@@ -52,7 +52,7 @@ func (rm ReposMod) lazyEmpty(r *Repo) {
 	if len(todo) == 0 {
 		return
 	}
-	root, nested, hide, gen, ctx, up := r.Root, r.Wt.nested, r.Tree.exclude.Matcher(), t.Gen.Count(), r.bg.ctx, rm.a.W.Update
+	root, nested, hide, gen, ctx, up := r.Root, r.Wt.Nested(), TreeOf(r).exclude.Matcher(), t.Gen.Count(), r.Ctx(), rm.a.W.Update
 	showIgnored := rm.a.W.Shared.Settings.ShowIgnored
 	// 不用 core.Go：没找到空目录时不回主线程（core.Go 总要回一次，多画一帧）
 	core.Spawn(func() {
@@ -76,8 +76,8 @@ func (rm ReposMod) lazyEmpty(r *Repo) {
 			return
 		}
 		up(func() {
-			if r.Files.Gen.Is(gen) {
-				r.Files.AddEmpty(cands)
+			if FilesOf(r).Gen.Is(gen) {
+				FilesOf(r).AddEmpty(cands)
 			}
 		})
 	})

@@ -121,7 +121,7 @@ func TestStashAndWeb(t *testing.T) {
 		a.Exec("view.right")
 	}
 	wait("历史", func() bool {
-		return uitest.HistReady(r.History()) && len(uitest.Commits(r.History())) == 1
+		return uitest.HistReady(app.HistOf(r)) && len(uitest.Commits(app.HistOf(r))) == 1
 	})
 	if err := rightClickRow(tt, "初始提交"); err != nil {
 		t.Fatal(err)
@@ -138,7 +138,7 @@ func TestStashAndWeb(t *testing.T) {
 	wait("文件树", func() bool { return uitest.Files(r).Loaded && tt.HasText("a.txt") })
 	mustRightClickRow(t, tt, "a.txt", "更多", "在 GitHub 打开")
 	mustClickRow(t, tt, "初始提交")
-	wait("展开", func() bool { return uitest.ExpandedCommit(r.History()) != "" && !uitest.FilesLoading(r.History()) })
+	wait("展开", func() bool { return uitest.ExpandedCommit(app.HistOf(r)) != "" && !uitest.FilesLoading(app.HistOf(r)) })
 	mustClickRow(t, tt, "在 GitHub 打开")
 	want := []string{"https://github.com/me/stash-demo", "https://github.com/me/stash-demo/blob/" + head + "/a.txt",
 		"https://github.com/me/stash-demo/commit/" + head}
@@ -167,7 +167,7 @@ func TestGitGroupsHiddenByDefault(t *testing.T) {
 		return uitest.Idle(r)() && len(uitest.Worktrees(r)) == 1 && len(uitest.Extra(r).Stashes) == 1
 	})
 	tt.Frame()
-	if r.GitOpen() {
+	if a.Git().GitOpen(r) {
 		t.Error("干净、只有工作树的仓库不该自动展开")
 	}
 	for _, s := range []string{"1 条贮藏", "1 个工作树", "需要你"} {
@@ -185,5 +185,5 @@ func TestGitGroupsHiddenByDefault(t *testing.T) {
 	uitest.SetGitFold(r, app.FoldAuto) // 回到自动：打开开关后有工作树就自动展开
 
 	showGroups(a)
-	wait("贮藏组、工作树组回来", func() bool { return r.GitOpen() && shows(tt, "贮藏") && shows(tt, "工作树") })
+	wait("贮藏组、工作树组回来", func() bool { return a.Git().GitOpen(r) && shows(tt, "贮藏") && shows(tt, "工作树") })
 }

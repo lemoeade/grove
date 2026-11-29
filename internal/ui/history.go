@@ -96,7 +96,7 @@ func histHeader(win *app.Window, wsp *app.Workspace, actApp histHeaderAppActs, a
 		avail := tb.W
 		title.Children(func() { histTitle(win.Layout(), wsp.HistState(), c, r, avail) })
 		// 只管读历史：展开一个提交时读它的文件很快，在这转一下圈会挤动标题（窄时分支名一隐一现）
-		if win.Lay.HistAll && actHist.AllLogLoading() || !win.Lay.HistAll && r != nil && r.Hist.Loading {
+		if win.Lay.HistAll && actHist.AllLogLoading() || !win.Lay.HistAll && r != nil && app.HistOf(r).Loading {
 			wui.Spinner(c)
 		}
 		find := wsOf(win, wsp).histFind || wsp.Hist.Query != ""
@@ -144,7 +144,7 @@ func histTitle(lay *workspace.Panels, hist *app.HistPanel, c *wui.Context, r *ap
 		name(i18n.T("历史"))
 	default:
 		name(r.Name)
-		switch h := r.History(); {
+		switch h := app.HistOf(r); {
 		case h.At.Kind == app.RefWorktree:
 			sub(iconWorktree, i18n.Tf("%s（工作树）", h.At.Name), h.At.Path)
 		case h.At.Kind == app.RefTag:
@@ -248,20 +248,20 @@ func histSearch(hist *app.HistPanel, ws *wsView, actHist histSearchHistActs, act
 
 // histPills 是看工作树 / 标签 / 文件历史 / 比较时头部下面的胶囊（× 去掉）。
 func histPills(clearCompare func(r *app.Repo), clearFileHistory func(r *app.Repo), clearRefHistory func(r *app.Repo), c *wui.Context, r *app.Repo) {
-	if r.Hist.Path == "" && r.Hist.At.Kind == app.RefNone && r.Hist.Compare == nil {
+	if app.HistOf(r).Path == "" && app.HistOf(r).At.Kind == app.RefNone && app.HistOf(r).Compare == nil {
 		return
 	}
 	wui.Row(c).Padding(6, 8, 2, 8).Gap(6).Shrink(0).Children(func() {
-		switch h := r.History(); h.At.Kind {
+		switch h := app.HistOf(r); h.At.Kind {
 		case app.RefWorktree:
 			filterPill(c, iconWorktree, i18n.Tf("工作树：%s", h.At.Name), h.At.Path, i18n.T("回到这个仓库自己的历史"), func() { clearRefHistory(r) })
 		case app.RefTag:
 			filterPill(c, iconTag, i18n.Tf("标签：%s", h.At.Name), h.At.Name+"  "+git.Short(h.At.Ref), i18n.T("回到这个仓库自己的历史"), func() { clearRefHistory(r) })
 		}
-		if p := r.Hist.Path; p != "" {
+		if p := app.HistOf(r).Path; p != "" {
 			filterPill(c, iconFile, i18n.Tf("文件历史：%s", p), p, i18n.T("不再只看这个文件"), func() { clearFileHistory(r) })
 		}
-		if cp := r.Hist.Compare; cp != nil {
+		if cp := app.HistOf(r).Compare; cp != nil {
 			text := i18n.Tf("比较：%s → %s", cp.From.Short, cp.To.Short)
 			if !cp.Loading {
 				text = i18n.Tn("比较：%s → %s · %d 个文件", cp.From.Short, cp.To.Short, len(cp.Files))
@@ -335,7 +335,7 @@ type historyAppActs interface {
 // history 是右栏的"当前仓库"视图。
 func history(win *app.Window, wsp *app.Workspace, actApp historyAppActs, actEd app.EdMod, actGit app.GitMod, actHist app.HistMod, actOps app.OpsMod, actWin app.WinMod, c *wui.Context, r *app.Repo) {
 	t := c.Theme()
-	h := r.History()
+	h := app.HistOf(r)
 	if r.Loaded {
 		actHist.EnsureHistory(r)
 	}
@@ -491,7 +491,7 @@ func histParts(l *listLook, row wui.ListRow, body, tail func()) {
 func histGraphW(histDots func(r *app.Repo) bool, histGraph func(r *app.Repo) bool, r *app.Repo) float32 {
 	switch {
 	case histGraph(r):
-		return graphWidth(r.Hist.GraphW)
+		return graphWidth(app.HistOf(r).GraphW)
 	case histDots(r):
 		return graphWidth(1)
 	}
@@ -500,7 +500,7 @@ func histGraphW(histDots func(r *app.Repo) bool, histGraph func(r *app.Repo) boo
 
 // histPass 是提交 ci 下面（卡片、文件行）左边的图格：这个提交连到下一个的线竖着穿过去。
 func histPass(histDots func(r *app.Repo) bool, histGraph func(r *app.Repo) bool, c *wui.Context, r *app.Repo, ci int) {
-	h := r.History()
+	h := app.HistOf(r)
 	switch w := histGraphW(histDots, histGraph, r); {
 	case histGraph(r):
 		dirty := [2]int{}
@@ -551,7 +551,7 @@ func histLeft(w float32) float32 {
 // histDayRow 是"当前仓库"视图的日期段头，下面第一个提交是 ci；左边的图格接着上一行的线。
 func histDayRow(histDots func(r *app.Repo) bool, histGraph func(r *app.Repo) bool, l *listLook, row wui.ListRow, r *app.Repo, ci int) {
 	c := row.Context
-	h := r.History()
+	h := app.HistOf(r)
 	w := histGraphW(histDots, histGraph, r)
 	withTheme(c, l.real, func() {
 		dayHead(c, groupLabel(h.Commits[ci].Date, time.Now()), histLeft(w), func() {
@@ -601,7 +601,7 @@ type histCommitRowAppActs interface {
 // histCommitRow 是"当前仓库"视图的一个提交：一行 30 高；展开着标题读全，详情和文件跟在下面。返回标题这一帧的点击。
 func histCommitRow(win *app.Window, wsp *app.Workspace, actApp histCommitRowAppActs, actGit app.GitMod, actHist app.HistMod, actOps app.OpsMod, l *listLook, row wui.ListRow, r *app.Repo, ci int) (click rowClickKind) {
 	c := row.Context
-	h := r.History()
+	h := app.HistOf(r)
 	cm := h.Commits[ci]
 	g, dots := actHist.HistGraph(r), actHist.HistDots(r)
 	w := histGraphW(actHist.HistDots, actHist.HistGraph, r)
@@ -795,7 +795,7 @@ func refChip(c *wui.Context, r *app.Repo, ref commitRef, lane int, onAccent, tig
 	switch {
 	case strings.HasPrefix(name, "tag: "):
 		name, ic = strings.TrimPrefix(name, "tag: "), iconTag
-	case r.Hist.At.Kind == app.RefNone && name == r.Status.Branch:
+	case app.HistOf(r).At.Kind == app.RefNone && name == r.Status.Branch:
 		bg, fg = t.Accent.Alpha(0.12), t.Accent
 	}
 	maxW := float32(histChipMax)
@@ -834,7 +834,7 @@ type commitCardAppActs interface {
 // 下面接着是文件行（histFileRow）。all 是"所有仓库"视图：信息行开头写仓库名。
 func commitCard(win *app.Window, wsp *app.Workspace, actApp commitCardAppActs, actGit app.GitMod, actHist app.HistMod, actOps app.OpsMod, c *wui.Context, r *app.Repo, cm git.Commit, left float32, all bool, lane int) {
 	t := c.Theme()
-	h := r.History()
+	h := app.HistOf(r)
 	muted := t.TextMuted
 	fs, read := h.FilesOf(cm.Hash)
 	since, loading := h.LoadingOf(cm.Hash)
@@ -988,7 +988,7 @@ func commitBody(lay *workspace.Panels, toggleCommitBody func(r *app.Repo, cm git
 	}
 	t := c.Theme()
 	muted := t.TextMuted
-	open := r.Hist.Exp.BodyOpen == cm.Hash
+	open := app.HistOf(r).Exp.BodyOpen == cm.Hash
 	fits := bodyFits(items, lay.RightW)
 	shown, lines := items, 1
 	if !open {
@@ -1029,8 +1029,8 @@ func commitBody(lay *workspace.Panels, toggleCommitBody func(r *app.Repo, cm git
 // histHeadCommit 是读到的历史里 HEAD 那个提交（看工作树 / 标签时是它们的），没读到为 false。
 func histHeadCommit(r *app.Repo) (git.Commit, bool) {
 	head, _ := histHead(r)
-	if i := r.Hist.HeadIndex(head); i >= 0 {
-		return r.Hist.Commits[i], true
+	if i := app.HistOf(r).HeadIndex(head); i >= 0 {
+		return app.HistOf(r).Commits[i], true
 	}
 	return git.Commit{}, false
 }
@@ -1123,7 +1123,7 @@ func uncommittedRow(set *workspace.Settings, histGraph func(r *app.Repo) bool, r
 	el := wui.Row(c).Height(histRowH()).Tooltip(app.Tip(i18n.T("未提交的改动：在侧栏的 Git 栏里看"), "view.git"))
 	body := func() {
 		_, n := histHead(r)
-		ref := r.Hist.At.Kind != app.RefNone
+		ref := app.HistOf(r).At.Kind != app.RefNone
 		wui.Text(c, i18n.T("未提交的改动")).FontSize(13).SingleLine().Shrink(0)
 		switch {
 		case !r.Loaded || n < 0:
@@ -1215,7 +1215,7 @@ func allHistory(win *app.Window, wsp *app.Workspace, actApp allHistoryAppActs, a
 		case app.AllCommit:
 			return row.Repo.Name + " " + row.Commit().Subject
 		case app.AllFile:
-			return row.Repo.Hist.FileAt(row.CI, row.File).Path
+			return app.HistOf(row.Repo).FileAt(row.CI, row.File).Path
 		case app.AllDay:
 			return groupLabel(row.Commit().Date, time.Now())
 		}
@@ -1246,7 +1246,7 @@ func allHistory(win *app.Window, wsp *app.Workspace, actApp allHistoryAppActs, a
 		if rows := actHist.AllHistRows(); wsp.Hist.AllSel >= 0 && wsp.Hist.AllSel < len(rows) {
 			switch row := rows[wsp.Hist.AllSel]; row.Kind {
 			case app.AllFile:
-				actEd.OpenDiff(row.Repo, row.Repo.Hist.FileAt(row.CI, row.File), true)
+				actEd.OpenDiff(row.Repo, app.HistOf(row.Repo).FileAt(row.CI, row.File), true)
 			case app.AllCommit:
 				if !dbl {
 					actHist.ToggleAllCommit(row)
@@ -1304,7 +1304,7 @@ func allHistRow(win *app.Window, wsp *app.Workspace, actApp allHistRowAppActs, a
 			})
 		})
 	case app.AllFile:
-		histFileRow(win, wsp, actApp, actEd, actGit, actHist, actOps, l, row, r, r.Hist.FileAt(hr.CI, hr.File), allTitleLeft, func() {})
+		histFileRow(win, wsp, actApp, actEd, actGit, actHist, actOps, l, row, r, app.HistOf(r).FileAt(hr.CI, hr.File), allTitleLeft, func() {})
 	default:
 		cm := hr.Commit()
 		prev := -1
@@ -1314,7 +1314,7 @@ func allHistRow(win *app.Window, wsp *app.Workspace, actApp allHistRowAppActs, a
 				break
 			}
 		}
-		open := r.Hist.Exp.Open[cm.Hash]
+		open := app.HistOf(r).Exp.Open[cm.Hash]
 		var tail func()
 		if open {
 			tail = func() { commitCard(win, wsp, actApp, actGit, actHist, actOps, c, r, cm, allTitleLeft, true, -1) }
@@ -1368,7 +1368,7 @@ func compareRow(win *app.Window, wsp *app.Workspace, actApp compareRowAppActs, a
 			return
 		}
 		el.AlignItems(wui.Stretch).Children(func() {
-			gapGraph(c, r.History(), dirty, sel)
+			gapGraph(c, app.HistOf(r), dirty, sel)
 			wui.Row(c).Padding(pad[0], pad[1], pad[2], pad[3]-4).Gap(8).AlignItems(wui.Center).Grow(1).MinWidth(0).Children(body)
 		})
 	}
@@ -1385,7 +1385,7 @@ func compareRow(win *app.Window, wsp *app.Workspace, actApp compareRowAppActs, a
 	toggle := func() { actHist.ToggleCompare(r) }
 	el := wui.Row(c).Tooltip(compareTip(cp))
 	ctxMenuRow(wsOf(win, wsp), c, row, el, menuOwner{"compare", r.Root}, func(m menu) {
-		if r.Hist.Compare != cp { // 菜单开着时比较段没了 / 换了：什么也不加，菜单关掉
+		if app.HistOf(r).Compare != cp { // 菜单开着时比较段没了 / 换了：什么也不加，菜单关掉
 			return
 		}
 		look := i18n.T("收起")

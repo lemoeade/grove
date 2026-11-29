@@ -90,7 +90,7 @@ func (om OpsMod) diffFiles(d *docs.Doc) (r []*Repo, chs []git.Change, at int) {
 		if x == nil {
 			return nil, nil, -1
 		}
-		fs, ok := x.Hist.FilesOf(d.Change.Commit)
+		fs, ok := HistOf(x).FilesOf(d.Change.Commit)
 		if !ok {
 			return nil, nil, -1
 		}

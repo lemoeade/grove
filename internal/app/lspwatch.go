@@ -45,9 +45,9 @@ func (lm LSPMod) lspFilesChanged(r *Repo, c watch.Change) {
 		return
 	}
 	var old map[string]bool
-	if r.Files.Loaded {
-		old = make(map[string]bool, len(r.Files.Paths))
-		for _, p := range r.Files.Paths {
+	if FilesOf(r).Loaded {
+		old = make(map[string]bool, len(FilesOf(r).Paths))
+		for _, p := range FilesOf(r).Paths {
 			old[p] = true
 		}
 	}

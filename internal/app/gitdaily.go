@@ -49,7 +49,7 @@ func (om OpsMod) RebaseOnto(r *Repo, b git.Branch) {
 		return revCounts{n: n, pushed: pushed, behind: behind}, err
 	}, func(c revCounts, err error) {
 		n, pushed, behind := c.n, c.pushed, c.behind
-		if r.gone() {
+		if r.Gone() {
 			return
 		}
 		if err != nil {
@@ -130,7 +130,7 @@ func (om OpsMod) ResetTo(r *Repo, cm git.Commit, mode ResetMode) {
 		return revCounts{n: n, pushed: pushed}, err
 	}, func(c revCounts, err error) {
 		n, pushed := c.n, c.pushed
-		if r.gone() {
+		if r.Gone() {
 			return
 		}
 		if err != nil {
@@ -183,7 +183,7 @@ func (om OpsMod) UndoCommit(r *Repo) {
 			msg := git.LastMessage(root)
 			return msg, nil
 		}, func(msg string, _ error) {
-			if r.gone() {
+			if r.Gone() {
 				return
 			}
 			om.RunOpThen(r, i18n.T("撤销上次提交"), func(string) { om.a.Git().refillCommit(r, msg) }, "reset", "-q", "--soft", "HEAD~1")
@@ -224,9 +224,9 @@ func (om OpsMod) Sync(r *Repo) {
 // stopOp 排一条可能停在冲突上的命令（合并、变基到、拣选、还原）：停下了（输出里有 CONFLICT，或 git 目录里
 // 有了进行中的记号）不算失败，输出栏照记，提示到横幅里接着做；真失败照常弹。
 func (om OpsMod) stopOp(r *Repo, label string, args ...string) {
-	o := &Op{Label: label, Cmd: "$ git " + strings.Join(args, " "), args: args}
+	o := &Op{Label: label, Cmd: "$ git " + strings.Join(args, " "), Args: args}
 	gitDir := r.Extra.GitDir
-	o.done = func(out string, err error) {
+	o.Done = func(out string, err error) {
 		switch {
 		case errors.Is(err, git.ErrCanceled):
 			om.a.Log(r, o.Cmd, canceledText(out, label, nil), true)

@@ -181,7 +181,7 @@ func TestSearchGraphLinks(t *testing.T) {
 	r := uitest.Repos(a)[ai]
 	subjects := func() []string {
 		var out []string
-		for _, c := range uitest.Commits(r.History()) {
+		for _, c := range uitest.Commits(app.HistOf(r)) {
 			out = append(out, c.Subject)
 		}
 		return out
@@ -189,7 +189,7 @@ func TestSearchGraphLinks(t *testing.T) {
 	tt.Frame()
 	wait("alpha 的历史", func() bool {
 		tt.Frame()
-		return uitest.HistReady(r.History()) && len(uitest.Commits(r.History())) == 5
+		return uitest.HistReady(app.HistOf(r)) && len(uitest.Commits(app.HistOf(r))) == 5
 	})
 	g := graphPixels{t, tt}
 	mustClick(t, tt, "搜索历史")
@@ -197,7 +197,7 @@ func TestSearchGraphLinks(t *testing.T) {
 	tt.Frame()
 	wait("搜索", func() bool {
 		tt.Frame()
-		return uitest.HistReady(r.History()) && slices.Equal(subjects(), []string{"甲 登录按钮", "甲 登录校验", "甲 登录页"})
+		return uitest.HistReady(app.HistOf(r)) && slices.Equal(subjects(), []string{"甲 登录按钮", "甲 登录校验", "甲 登录页"})
 	})
 	tt.Frame()
 	if a.Hist().HistGraph(r) || !a.Hist().HistDots(r) {
@@ -205,8 +205,8 @@ func TestSearchGraphLinks(t *testing.T) {
 	}
 	// 登录按钮的父提交是修文档（没搜出来）→ 和登录校验不连；登录校验的父提交是登录页 → 连
 	for ci, w := range [][2]bool{{false, false}, {false, true}, {true, false}} {
-		if up, down := r.History().DotLinks(ci); up != w[0] || down != w[1] {
-			t.Errorf("第 %d 个（%s）连线 %v %v，想要 %v", ci, uitest.Commits(r.History())[ci].Subject, up, down, w)
+		if up, down := app.HistOf(r).DotLinks(ci); up != w[0] || down != w[1] {
+			t.Errorf("第 %d 个（%s）连线 %v %v，想要 %v", ci, uitest.Commits(app.HistOf(r))[ci].Subject, up, down, w)
 		}
 	}
 	// 一条直线的历史，提交图本来就一条泳道宽：搜出来的点和原来的节点在同一列

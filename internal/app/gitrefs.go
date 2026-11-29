@@ -115,7 +115,7 @@ func (om OpsMod) DeleteBranch(r *Repo, b git.Branch) {
 		return revCounts{n: n, local: local}, err
 	}, func(c revCounts, err error) {
 		n, local := c.n, c.local
-		if r.gone() {
+		if r.Gone() {
 			return
 		}
 		if err != nil {
@@ -148,7 +148,7 @@ func (om OpsMod) DeleteRemoteBranch(r *Repo, b git.Branch) {
 	core.Go(repoScope(om.a, r), func(ctx context.Context) (int, error) {
 		return git.Count(ctx, root, "refs/remotes/"+b.Name, "--not", "HEAD")
 	}, func(n int, err error) {
-		if r.gone() {
+		if r.Gone() {
 			return
 		}
 		if err != nil {

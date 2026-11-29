@@ -41,15 +41,15 @@ func TestTreeLinks(t *testing.T) {
 	a.Tree().EnsureFiles(r)
 	wait("读文件树", func() bool { return idle(r)() && hasFile(r, "src/ul") })
 	want := map[string]files.Link{"l": {Target: "a.txt"}, "dl": {Target: "src", Dir: true}, "bad": {Target: "nope", Broken: true}, "src/ul": {Target: "../a.txt"}}
-	if len(r.Files.Links) != len(want) {
-		t.Fatalf("Links %v，要 %v", r.Files.Links, want)
+	if len(FilesOf(r).Links) != len(want) {
+		t.Fatalf("Links %v，要 %v", FilesOf(r).Links, want)
 	}
 	for p, l := range want {
-		if r.Files.Links[p] != l {
-			t.Errorf("%s：%v，要 %v", p, r.Files.Links[p], l)
+		if FilesOf(r).Links[p] != l {
+			t.Errorf("%s：%v，要 %v", p, FilesOf(r).Links[p], l)
 		}
 	}
-	if !r.Files.Has("dl") || r.Files.Dir("dl") != nil {
+	if !FilesOf(r).Has("dl") || FilesOf(r).Dir("dl") != nil {
 		t.Error("指向目录的链接在树里该是一个文件")
 	}
 	rowFor := func(p string) TreeRow {
@@ -72,14 +72,14 @@ func TestTreeLinks(t *testing.T) {
 	src := watch.Change{Files: true, Dirs: []string{"src"}}
 	link("b.go", "src/nl")
 	a.Repos().watchChanged(r, src)
-	wait("新建链接", func() bool { return idle(r)() && !r.Files.Loading && hasFile(r, "src/nl") })
-	if r.Files.Links["src/nl"] != (files.Link{Target: "b.go"}) {
-		t.Errorf("增量加的链接 %v", r.Files.Links)
+	wait("新建链接", func() bool { return idle(r)() && !FilesOf(r).Loading && hasFile(r, "src/nl") })
+	if FilesOf(r).Links["src/nl"] != (files.Link{Target: "b.go"}) {
+		t.Errorf("增量加的链接 %v", FilesOf(r).Links)
 	}
 	os.Remove(filepath.Join(r0.Root, "src/ul"))
 	a.Repos().watchChanged(r, src)
-	wait("删链接", func() bool { return idle(r)() && !r.Files.Loading && !r.Files.Has("src/ul") })
-	if _, ok := r.Files.Links["src/ul"]; ok {
+	wait("删链接", func() bool { return idle(r)() && !FilesOf(r).Loading && !FilesOf(r).Has("src/ul") })
+	if _, ok := FilesOf(r).Links["src/ul"]; ok {
 		t.Error("删了的链接还在 Links 里")
 	}
 	// 已跟踪的普通文件删掉、同名换成链接：增量刷新认出来，有链接图标；再换回普通文件，图标没了
@@ -87,17 +87,17 @@ func TestTreeLinks(t *testing.T) {
 	link("../a.txt", "src/b.go")
 	a.Repos().watchChanged(r, src)
 	wait("文件换成链接", func() bool {
-		return idle(r)() && !r.Files.Loading && r.Files.Links["src/b.go"] == (files.Link{Target: "../a.txt"})
+		return idle(r)() && !FilesOf(r).Loading && FilesOf(r).Links["src/b.go"] == (files.Link{Target: "../a.txt"})
 	})
-	if !r.Files.Has("src/b.go") {
+	if !FilesOf(r).Has("src/b.go") {
 		t.Error("换成链接的文件不在树里了")
 	}
 	os.Remove(filepath.Join(r0.Root, "src/b.go"))
 	os.WriteFile(filepath.Join(r0.Root, "src/b.go"), []byte("package src\n"), 0o644)
 	a.Repos().watchChanged(r, src)
-	wait("链接换回文件", func() bool { _, ok := r.Files.Links["src/b.go"]; return idle(r)() && !r.Files.Loading && !ok })
-	if !r.Files.Has("src/b.go") || r.Files.Links["src/nl"] != (files.Link{Target: "b.go"}) {
-		t.Errorf("换回文件后：在树里 %v，Links %v", r.Files.Has("src/b.go"), r.Files.Links)
+	wait("链接换回文件", func() bool { _, ok := FilesOf(r).Links["src/b.go"]; return idle(r)() && !FilesOf(r).Loading && !ok })
+	if !FilesOf(r).Has("src/b.go") || FilesOf(r).Links["src/nl"] != (files.Link{Target: "b.go"}) {
+		t.Errorf("换回文件后：在树里 %v，Links %v", FilesOf(r).Has("src/b.go"), FilesOf(r).Links)
 	}
 	if got := calls.Load() - n; got != 0 {
 		t.Errorf("增量刷新整棵读了 %d 次", got)
@@ -120,7 +120,7 @@ func TestDirLinkRows(t *testing.T) {
 	r := a.Ws.Repos[0]
 	a.Repos().RefreshRepo(r, WhyManual)
 	a.Tree().EnsureFiles(r)
-	wait("读文件树", func() bool { return idle(r)() && hasFile(r, "dl") && r.Files.Links["dl"].Dir })
+	wait("读文件树", func() bool { return idle(r)() && hasFile(r, "dl") && FilesOf(r).Links["dl"].Dir })
 	_, dl := treeRow(t, a, "dl")
 	if !dl.Dir || !dl.DirLink() || dl.Linked || dl.Open {
 		t.Fatalf("链接目录那行 %+v", dl)

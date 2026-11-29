@@ -235,7 +235,7 @@ func (pa PaletteMod) UpdatePalette() {
 	var b strings.Builder
 	b.WriteString(p.Text)
 	for _, r := range pa.a.Ws.Repos {
-		fmt.Fprintf(&b, "\x00%s:%v:%d", r.Root, r.Files.Loaded, r.Files.Count)
+		fmt.Fprintf(&b, "\x00%s:%v:%d", r.Root, FilesOf(r).Loaded, FilesOf(r).Count)
 	}
 	if d := pa.a.Ed().CurrentDoc(); strings.HasPrefix(p.Text, "@") && d != nil && d.Buf != nil {
 		fmt.Fprintf(&b, "\x00@%p:%d", d, d.Buf.Version()) // 符号跟着当前标签和它的内容
@@ -443,12 +443,12 @@ func (pa PaletteMod) fileItems(q string, j docs.Jump, at bool) ([]PaletteItem, s
 	var hs []hit
 	loading := false
 	for _, r := range pa.a.Ws.Repos {
-		if !r.Files.Loaded {
+		if !FilesOf(r).Loaded {
 			loading = true
 			continue
 		}
 		prefix := r.Name + "/"
-		for _, rel := range r.Files.Paths {
+		for _, rel := range FilesOf(r).Paths {
 			text := prefix + rel
 			name := strings.LastIndexByte(text, '/') + 1
 			sc, hits, ok := pat.Match(text, name)
@@ -710,7 +710,7 @@ func (pa PaletteMod) acceptPalette(i int, side bool) {
 		pa.a.Term().NewTerminalProfile(pa.a.Term().TermRepo(), "", it.args)
 	case ItemTask:
 		pa.ClosePalette()
-		if !it.repo.gone() {
+		if !it.repo.Gone() {
 			pa.a.Term().RunTask(it.repo, it.task)
 		}
 	case ItemSnippet:
@@ -766,7 +766,7 @@ func (pa PaletteMod) RunCommand(r *Repo, line string) {
 		pa.a.Ws.Toast = i18n.Tf("%s：%s，已在终端里运行", cmd, why)
 		return
 	}
-	pa.a.Ops().enqueue(r, &Op{Label: cmd, Cmd: "$ " + cmd, args: args, done: func(out string, err error) {
+	pa.a.Ops().enqueue(r, &Op{Label: cmd, Cmd: "$ " + cmd, Args: args, Done: func(out string, err error) {
 		text := logText(out, err)
 		switch {
 		case errors.Is(err, git.ErrCanceled):
@@ -775,7 +775,7 @@ func (pa PaletteMod) RunCommand(r *Repo, line string) {
 			text = i18n.T("（没有输出）")
 		}
 		pa.a.Log(r, "$ "+cmd, text, err != nil)
-		if r.gone() {
+		if r.Gone() {
 			return
 		}
 		pa.a.W.BottomTab = BottomOutput
