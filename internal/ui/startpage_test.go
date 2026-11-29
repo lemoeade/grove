@@ -24,8 +24,7 @@ func TestStartPage(t *testing.T) {
 	alpha.Write("new.txt", "n\n")
 	a, tt, wait := newUI(t, testutil.Workspace(t, alpha.Root), "")
 	uitest.SetBottomBar(a, false)
-	bareStartPage = false
-	t.Cleanup(func() { bareStartPage = true })
+	winOf(a.W).bareStart = false
 	uitest.Shared(a).Recent = []string{filepath.Join(alpha.Root, "b.txt")}
 	a.Repos().RefreshRepo(uitest.Repos(a)[0], app.WhyManual)
 	wait("仓库的状态", uitest.AllLoaded(a))
@@ -80,8 +79,7 @@ func TestStartPageClickChange(t *testing.T) {
 	alpha.Write("a.txt", "a2\n")
 	a, tt, wait := newUI(t, testutil.Workspace(t, alpha.Root), "")
 	uitest.SetBottomBar(a, false)
-	bareStartPage = false
-	t.Cleanup(func() { bareStartPage = true })
+	winOf(a.W).bareStart = false
 	a.Repos().RefreshRepo(uitest.Repos(a)[0], app.WhyManual)
 	wait("仓库的状态", uitest.AllLoaded(a))
 	tt.Frame()
@@ -101,8 +99,7 @@ func TestStartPageThreeRepos(t *testing.T) {
 	_, beta, _, ws := testutil.ThreeRepos(t)
 	a, tt, wait := newUI(t, ws, "")
 	uitest.SetBottomBar(a, false)
-	bareStartPage = false
-	t.Cleanup(func() { bareStartPage = true })
+	winOf(a.W).bareStart = false
 	for _, r := range uitest.Repos(a) {
 		a.Repos().RefreshRepo(r, app.WhyManual)
 	}
@@ -168,8 +165,7 @@ func TestScreenshotStartPage(t *testing.T) {
 
 	a, tt, wait := newUI(t, testutil.Workspace(t, api.Root, web.Root), termState(t, false))
 	shotEnglish(t, a, tt)
-	bareStartPage = false
-	t.Cleanup(func() { bareStartPage = true })
+	winOf(a.W).bareStart = false
 	showGroups(a)
 	tt.SetScale(2)
 	tt.SetTitleBar(shotBar)

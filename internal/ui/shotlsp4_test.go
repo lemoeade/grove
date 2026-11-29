@@ -84,7 +84,6 @@ func shotLSPSettings(t *testing.T, dir, lang string, dark bool) {
 	t.Cleanup(func() { app.System.LSPSampleMem = keepMem })
 	app.System.ForgetLSPMem()
 	t.Cleanup(app.System.ForgetLSPMem)
-	lspResetUI(t)
 
 	a, tt, wait := newUI(t, ws, termState(t, false))
 	lspShotLang(a, tt, lang)
@@ -127,7 +126,7 @@ func shotLSPSettings(t *testing.T, dir, lang string, dark bool) {
 	toggle := func(name string) {
 		t.Helper()
 		label := i18n.Tf("展开 %s", name)
-		if lspOpen[name] {
+		if settingsFormOf(a.W.Proc).lsp.open[name] {
 			label = i18n.Tf("收起 %s", name)
 		}
 		mustClick(t, st, label)
@@ -164,7 +163,6 @@ func shotLSPFailed(t *testing.T, dir, lang string) {
 	alpha.Write("a.go", "package a\n")
 	line := "flag provided but not defined: -rpc.tracee"
 	uiFakeLSP(t, lsptest.Config{Mode: lsptest.EarlyExit, ExitLine: line}, langserver.Gopls)
-	lspResetUI(t)
 	a, tt, wait := newUI(t, ws, termState(t, false))
 	lspShotLang(a, tt, lang)
 	lspLoaded(a, wait)
@@ -191,7 +189,6 @@ func shotLSPRuff(t *testing.T, dir, lang string) {
 	alpha, _, _, ws := testutil.ThreeRepos(t)
 	alpha.Write("a.py", "import os\n\nx = 1  # BAD\n")
 	uiFakeLSP(t, lsptest.Config{UTF8: true}, langserver.TyServer, langserver.Ruff)
-	lspResetUI(t)
 	a, tt, wait := newUI(t, ws, termState(t, false))
 	lspShotLang(a, tt, lang)
 	lspLoaded(a, wait)

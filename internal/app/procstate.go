@@ -56,6 +56,7 @@ type procState struct {
 	}
 
 	settingsPage string // 下一帧设置窗口要翻到的页（中文原文）；别的窗口记下、设置窗口取走
+	settingsView any    // 开着的设置窗口的界面状态（ui 的，应用不看里面是什么；设置窗口一个进程只有一个）
 }
 
 func newProcState() *procState {
@@ -81,6 +82,9 @@ func (p *Process) Keys() *Keymap { return &p.shared.keys }
 
 // WantSettingsPage 记下设置窗口下一帧要翻到名为 page 的那一页（中文原文）。
 func (p *Process) WantSettingsPage(page string) { p.shared.settingsPage = page }
+
+// SettingsViewSlot 是设置窗口挂自己界面状态的地方（每开一次窗口换一份）。
+func (p *Process) SettingsViewSlot() *any { return &p.shared.settingsView }
 
 // TakeSettingsPage 是记下的要翻到的页，取了就清掉；没有为空。
 func (p *Process) TakeSettingsPage() string {

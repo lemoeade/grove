@@ -287,7 +287,6 @@ func TestLSPSettingsPage(t *testing.T) {
 	a, tt, wait := newUI(t, ws, termState(t, false))
 	lspLoaded(a, wait)
 	t.Cleanup(func() { a.LSP().LSPManager().StopAll(time.Second) })
-	lspResetUI(t)
 	st := wui.NewTester(SettingsView(a), 860, lspTestH) // 收着的六行（含 ruff）、自定义那块、空闲时长，加上展开的 gopls、TypeScript 两项，一屏放下
 	st.SetLocale(i18n.Locale())
 	st.Frame()
@@ -314,7 +313,7 @@ func TestLSPSettingsPage(t *testing.T) {
 		t.Fatal("点开关没打开 gopls")
 	}
 	until("开着、还没起", func() bool { return st.HasText(i18n.T("等待文件")) })
-	if lspOpen[langserver.Gopls] {
+	if settingsFormOf(a.W.Proc).lsp.open[langserver.Gopls] {
 		t.Error("点开关不该展开")
 	}
 	mustClick(t, st, langserver.Gopls)

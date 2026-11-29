@@ -28,7 +28,7 @@ type startPageAppActs interface {
 func startPage(win *app.Window, wsp *app.Workspace, actApp startPageAppActs, actEd app.EdMod, actPalette app.PaletteMod, actWt app.WtMod, c *wui.Context) {
 	t := c.Theme()
 	winOf(win).startRows = 0
-	if bareStartPage {
+	if winOf(win).bareStart {
 		wui.Box(c).Grow(1)
 		return
 	}
@@ -65,10 +65,6 @@ func startPage(win *app.Window, wsp *app.Workspace, actApp startPageAppActs, act
 	}
 	page.OnShortcut(0, wui.KeyDown, step(1)).OnShortcut(0, wui.KeyUp, step(-1))
 }
-
-// bareStartPage 只在测试里为 true（newUI 置上）：起始页画成空的，上面的文件名、"工作树"这些字不和侧栏、右栏里的撞
-// （Tester 按字找元素）。测起始页的测试自己关掉它。
-var bareStartPage bool
 
 // startSection 是起始页的一块：灰的小标题，下面一块圆角底，里面是 body 画的行。
 func startSection(c *wui.Context, title string, body func()) {

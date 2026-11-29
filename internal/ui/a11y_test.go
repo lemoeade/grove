@@ -526,8 +526,6 @@ func TestAccessLabels(t *testing.T) {
 	if err := a.LSP().LSPAddCustom(langserver.Custom{Name: "zz", Command: "zzls", Exts: []string{".zz"}}, true); err != nil {
 		t.Fatal(err)
 	}
-	lspFormOf(uitest.Settings(a), "").err = app.LSPCustomErrorText(langserver.ErrCustomNoExt)
-	lspResetUI(t)
 	st := wui.NewTester(SettingsView(a), 600, 480)
 	st.SetLocale(i18n.Locale())
 	for i, page := range settingsPages {
@@ -539,6 +537,7 @@ func TestAccessLabels(t *testing.T) {
 	// 语言服务器页的几种样子：都收着（上面已查）；展开一个内置的、一个自定义的；添加表开着、有被拒的原因。
 	// 窗口高一点，展开的都画得出来。
 	lt := wui.NewTester(SettingsView(a), 600, 1400)
+	settingsFormOf(a.W.Proc).lspFormOf(uitest.Settings(a), "").err = app.LSPCustomErrorText(langserver.ErrCustomNoExt)
 	lt.SetLocale(i18n.Locale())
 	lt.Frame()
 	mustClick(t, lt, i18n.T(lspPageName))
@@ -552,15 +551,4 @@ func TestAccessLabels(t *testing.T) {
 		t.Errorf("添加表开着时没有被拒的原因：%q", lt.Texts())
 	}
 	accessCheck(t, lt, "语言服务器 · 添加表开着、有错")
-}
-
-// lspResetUI 清掉语言服务器页留在包里的状态（展开的、填着的表、添加表开着），测试完再清一次。
-func lspResetUI(t *testing.T) {
-	clear(lspOpen)
-	lspAdding = false
-	t.Cleanup(func() {
-		clear(lspForms)
-		clear(lspOpen)
-		lspAdding = false
-	})
 }

@@ -98,6 +98,8 @@ func SettingsView(a *app.App) func(c *wui.Context) {
 	var themes []string   // 终端配色：跟随外观 / 浅 / 深，然后是 Ghostty 的主题（第一次画那一项时读）
 	var profEdit []profileEdit
 	var keys keysView // 快捷键页
+	sf := newSettingsForm()
+	*a.W.Proc.SettingsViewSlot() = sf // 开一次窗口一份：再开是新的（展开的服务器、填了一半的表不留）
 	return func(c *wui.Context) {
 		if want := a.W.Proc.TakeSettingsPage(); want != "" { // 别处要翻到某一页（状态栏的"语言服务器设置…"）
 			if i := slices.Index(settingsPages, want); i >= 0 {
@@ -152,106 +154,105 @@ func SettingsView(a *app.App) func(c *wui.Context) {
 		// 设置窗口里的每一项：分在哪一组、名字和说明（中文原文，搜索时中英文都认），怎么画（拿到的名字、说明已经过 i18n.T）。
 		// 存的是反过来的那几个开关（零值 = 默认开）在画的时候翻过来。
 		rows := []settingRow{
-			{0, "外观", "", func(c *wui.Context, l, d string) { choice(c, l, d, &s.Theme, workspace.Themes, themeNames, done) }},
+			{0, "外观", "", func(c *wui.Context, l, d string) { sf.choice(c, l, d, &s.Theme, workspace.Themes, themeNames, done) }},
 			{0, "风格", "VS Code 是不透明的平面和 VS Code 的代码配色；Grove 是窗口底上的圆角卡片，窗口底和材质只在 Grove 风格里用", func(c *wui.Context, l, d string) {
-				choice(c, l, d, &s.Look, workspace.Looks, lookNames, done)
+				sf.choice(c, l, d, &s.Look, workspace.Looks, lookNames, done)
 			}},
 			{0, "窗口底", "柔和是纯色底上几团淡淡的颜色；纯色一色到底；通透透出桌面的系统材质，稍费内存", func(c *wui.Context, l, d string) {
-				choice(c, l, d, &s.Backdrop, workspace.Backdrops, backdropNames, done)
+				sf.choice(c, l, d, &s.Backdrop, workspace.Backdrops, backdropNames, done)
 			}},
 			{0, "材质", "透出桌面的是哪种系统材质，改了马上换；玻璃要 macOS 26，更早的系统里像弹出层", func(c *wui.Context, l, d string) {
-				choice(c, l, d, &s.Material, workspace.Materials, materialNames, done)
+				sf.choice(c, l, d, &s.Material, workspace.Materials, materialNames, done)
 			}},
 			{0, "强调色", "按钮、选中的行、焦点环和选中的文字用的颜色；跟随系统是系统设置里的强调色", func(c *wui.Context, l, d string) {
-				choice(c, l, d, &s.Accent, workspace.Accents, accentNames, done)
+				sf.choice(c, l, d, &s.Accent, workspace.Accents, accentNames, done)
 			}},
 			{0, "选中行用淡底", "列表里选中的行是强调色淡淡的一层、左边一道竖条，字不换色；关着是强调色的实心块", func(c *wui.Context, l, d string) {
 				soft := !s.SolidSelection
-				toggle(c, l, d, &soft, func() {
+				sf.toggle(c, l, d, &soft, func() {
 					s.SolidSelection = !soft
 					done()
 				})
 			}},
 			{0, "浮层不透明度（%）", "菜单、命令面板、对话框、悬停提示的底色盖多少：越小越透，底下的内容糊开透出来；100 是不透明的。系统开了“减少透明度”时总是不透明", func(c *wui.Context, l, d string) {
 				pct := float32(s.FrostPercent())
-				number(c, l, d, &pct, workspace.DefaultFrost, 50, 100, 5, func() {
-					s.Frost = int(pct)
-					s.Clamp()
+				sf.number(c, l, d, &pct, workspace.DefaultFrost, 50, 100, 5, func() {
+					s.SetFrost(int(pct))
 					done()
 				})
 			}},
 			{0, "界面缩放（%）", "放大、缩小、回到 100% 的快捷键；所有窗口一起", func(c *wui.Context, l, d string) {
 				zoom := float32(s.ZoomPercent())
-				number(c, l, zoomDesc(), &zoom, 100, 50, 300, 5, func() { a.Prefs().SetZoom(int(zoom)) })
+				sf.number(c, l, zoomDesc(), &zoom, 100, 50, 300, 5, func() { a.Prefs().SetZoom(int(zoom)) })
 			}},
 			{0, "Markdown 预览里渲染 Mermaid 图和公式", "关了只显示代码块和公式的 TeX 原文；渲染用一个看不见的网页视图，60 秒不用就关掉", func(c *wui.Context, l, d string) {
 				on := !s.NoDiagrams
-				toggle(c, l, d, &on, func() {
+				sf.toggle(c, l, d, &on, func() {
 					s.NoDiagrams = !on
 					done()
 				})
 			}},
 			{0, "Markdown 预览里显示网上的图片", "README 里 https 地址的徽章、截图；只取图片本身，不带 Cookie。关了显示图片的说明文字", func(c *wui.Context, l, d string) {
 				on := !s.NoRemoteImages
-				toggle(c, l, d, &on, func() {
+				sf.toggle(c, l, d, &on, func() {
 					s.NoRemoteImages = !on
 					done()
 				})
 			}},
 			{0, "并排预览跟着编辑器滚", "滚源文件时并排的 Markdown 预览滚到对应的地方（VS Code 的 scrollPreviewWithEditor）", func(c *wui.Context, l, d string) {
 				on := !s.NoPreviewSync
-				toggle(c, l, d, &on, func() {
+				sf.toggle(c, l, d, &on, func() {
 					s.NoPreviewSync = !on
 					done()
 				})
 			}},
 			{0, "编辑器跟着并排预览滚", "在并排的 Markdown 预览上滚时源文件跟过去（VS Code 的 scrollEditorWithPreview）", func(c *wui.Context, l, d string) {
 				on := !s.NoEditorSync
-				toggle(c, l, d, &on, func() {
+				sf.toggle(c, l, d, &on, func() {
 					s.NoEditorSync = !on
 					done()
 				})
 			}},
-			{1, "字体", "", func(c *wui.Context, l, d string) { choice(c, l, d, &s.EditorFont, mono(), nil, done, fontName) }},
-			{1, "字号", "", func(c *wui.Context, l, d string) { number(c, l, d, &s.EditorSize, 12.5, 9, 32, 0.5, done) }},
-			{1, "缩进", "", func(c *wui.Context, l, d string) { choice(c, l, d, &s.Indent, workspace.Indents, indentNames, done) }},
+			{1, "字体", "", func(c *wui.Context, l, d string) { sf.choice(c, l, d, &s.EditorFont, mono(), nil, done, fontName) }},
+			{1, "字号", "", func(c *wui.Context, l, d string) { sf.number(c, l, d, &s.EditorSize, 12.5, 9, 32, 0.5, done) }},
+			{1, "缩进", "", func(c *wui.Context, l, d string) { sf.choice(c, l, d, &s.Indent, workspace.Indents, indentNames, done) }},
 			{1, "软换行", "长行折到窗口宽度；快捷键只切换当前文件", func(c *wui.Context, l, d string) {
-				choice(c, l, app.Tip(d, "view.softWrap"), &s.Wrap, workspace.Wraps, wrapNames, done)
+				sf.choice(c, l, app.Tip(d, "view.softWrap"), &s.Wrap, workspace.Wraps, wrapNames, done)
 			}},
 			{1, "粘性滚动", "滚动时把当前函数 / 类 / 标题吸在编辑器顶上", func(c *wui.Context, l, d string) {
 				sticky := !s.NoStickyScroll
-				toggle(c, l, d, &sticky, func() {
+				sf.toggle(c, l, d, &sticky, func() {
 					s.NoStickyScroll = !sticky
 					done()
 				})
 			}},
 			{1, "敲字时提示补全", "代码文件里敲字就列出这个文件、开着的文件和符号索引里的词；⌃Space 随时手动提示", func(c *wui.Context, l, d string) {
 				on := !s.NoWordComplete
-				toggle(c, l, d, &on, func() {
+				sf.toggle(c, l, d, &on, func() {
 					s.NoWordComplete = !on
 					done()
 				})
 			}},
 			{1, "悬停时显示定义", "指针停在代码里的名字上，给出它的声明、注释和在哪个仓库哪一行；看光标处的用命令面板里的“显示悬停提示”", func(c *wui.Context, l, d string) {
 				on := !s.NoHoverDef
-				toggle(c, l, d, &on, func() {
+				sf.toggle(c, l, d, &on, func() {
 					s.NoHoverDef = !on
 					done()
 				})
 			}},
 			{1, "显示空白字符", "", func(c *wui.Context, l, d string) {
-				choice(c, l, d, &s.Whitespace, workspace.Whitespaces, whitespaceNames, done)
+				sf.choice(c, l, d, &s.Whitespace, workspace.Whitespaces, whitespaceNames, done)
 			}},
 			{1, "自动保存", "", func(c *wui.Context, l, d string) {
-				choice(c, l, d, &s.AutoSave, workspace.AutoSaves, autoSaveNames, done)
+				sf.choice(c, l, d, &s.AutoSave, workspace.AutoSaves, autoSaveNames, done)
 			}},
 			{1, "保存时去掉行尾空白", "光标所在的行不动；Markdown 里正好两个空格的硬换行留着", func(c *wui.Context, l, d string) {
-				toggle(c, l, d, &s.TrimTrailing, done)
+				sf.toggle(c, l, d, &s.TrimTrailing, done)
 			}},
-			{1, "保存时补上末尾换行", "", func(c *wui.Context, l, d string) { toggle(c, l, d, &s.FinalNewline, done) }},
+			{1, "保存时补上末尾换行", "", func(c *wui.Context, l, d string) { sf.toggle(c, l, d, &s.FinalNewline, done) }},
 			{1, "本地历史", "每次保存在状态目录里留一份（大于 256 KB、二进制、图片、隐藏的文件不记）；文件历史里和提交按时间排在一起，能比较、恢复。删掉的文件用“从本地历史恢复文件…”拿回来", func(c *wui.Context, l, d string) {
 				on := !s.NoLocalHistory // 存的是反面（零值 = 记）
-				toggle(c, l, d, &on, func() {
+				sf.toggle(c, l, d, &on, func() {
 					s.NoLocalHistory = !on
 					done()
 				})
@@ -262,50 +263,51 @@ func SettingsView(a *app.App) func(c *wui.Context) {
 				for i, n := range workspace.HistoryDayOpts {
 					opts[i] = strconv.Itoa(n)
 				}
-				choice(c, l, d, &days, opts, nil, func() {
-					s.HistoryDays, _ = strconv.Atoi(days)
+				sf.choice(c, l, d, &days, opts, nil, func() {
+					n, _ := strconv.Atoi(days)
+					s.SetHistoryDays(n)
 					done()
 				}, func(v string) string { return i18n.Tf("%s 天", v) }).Disabled(s.NoLocalHistory)
 				localUsageLine(a.W.Hooks(), a.Hist().LocalHistDir, a.Hist().LocalUsage, c)
 			}},
 			{2, "保存时格式化", "保存时先跑这种语言的格式化命令再存；失败了照样存，提示一次", func(c *wui.Context, l, d string) {
-				toggle(c, l, formatOnSaveDesc(), &s.FormatOnSave, done)
+				sf.toggle(c, l, formatOnSaveDesc(), &s.FormatOnSave, done)
 			}},
 			// 格式化表算一项（名字不画：每行是语言名），说明是这一页底下那段
 			{2, "格式化命令", formatterFoot, func(c *wui.Context, _, _ string) {
-				formatterTable(a.LSP().ExtraFormatterLangs, s).draw(c, done)
+				formatterTable(a.LSP().ExtraFormatterLangs, s).draw(sf, c, done)
 			}},
 			// 检查：画在格式化那段说明后面另起的一组（afterFoot）
 			{2, "保存时检查", "保存后跑这种语言的检查命令，问题标进编辑器（波浪线）、列进底栏的问题面板；没装、失败提示一次", func(c *wui.Context, l, d string) {
-				toggle(c, l, d, &s.LintOnSave, done)
+				sf.toggle(c, l, d, &s.LintOnSave, done)
 			}},
 			{2, "检查命令", lintFoot, func(c *wui.Context, _, _ string) {
-				linterTable(a.Probs().ExtraLinterLangs, s).draw(c, done)
+				linterTable(a.Probs().ExtraLinterLangs, s).draw(sf, c, done)
 			}},
 			{3, "文件树跟随当前文件", "换了标签，文件树展开到那个文件、选中它（不抢焦点）；关着时用文件树头上的“定位当前文件”", func(c *wui.Context, l, d string) {
 				follow := !s.TreeNoFollow
-				toggle(c, l, app.Tip(d, "file.revealCurrent"), &follow, func() {
+				sf.toggle(c, l, app.Tip(d, "file.revealCurrent"), &follow, func() {
 					s.TreeNoFollow = !follow
 					done()
 				})
 			}},
 			{3, "合并只有一个子目录的目录", "只有一个子目录、没有文件的目录跟它的子目录显示成一行，如 internal / ui", func(c *wui.Context, l, d string) {
 				compact := !s.TreeNoCompact
-				toggle(c, l, d, &compact, func() {
+				sf.toggle(c, l, d, &compact, func() {
 					s.TreeNoCompact = !compact
 					done()
 				})
 			}},
 			{3, "缩进参考线", "每一层缩进画一道细竖线，光标所在的那一层深一点", func(c *wui.Context, l, d string) {
 				guides := !s.TreeNoGuides
-				toggle(c, l, d, &guides, func() {
+				sf.toggle(c, l, d, &guides, func() {
 					s.TreeNoGuides = !guides
 					done()
 				})
 			}},
 			{3, "按 Git 状态给文件名着色", "改了的黄、新的和没跟踪的绿、删了的灰加删除线、冲突的红；关着时只有名字后面的字母带色", func(c *wui.Context, l, d string) {
 				colors := !s.TreeNoStatusColors
-				toggle(c, l, d, &colors, func() {
+				sf.toggle(c, l, d, &colors, func() {
 					s.TreeNoStatusColors = !colors
 					done()
 				})
@@ -315,103 +317,103 @@ func SettingsView(a *app.App) func(c *wui.Context) {
 				if s.TreeIconsPlain {
 					style = "plain"
 				}
-				choice(c, l, d, &style, []string{"", "plain"}, iconStyleNames, func() {
+				sf.choice(c, l, d, &style, []string{"", "plain"}, iconStyleNames, func() {
 					s.TreeIconsPlain = style == "plain"
 					done()
 				})
 			}},
 			{3, "显示被忽略的文件", "被 .gitignore 忽略的文件和目录灰显在文件树里；搜索和快速打开仍不含它们", func(c *wui.Context, l, d string) {
-				toggle(c, l, d, &s.ShowIgnored, done)
+				sf.toggle(c, l, d, &s.ShowIgnored, done)
 			}},
 			{3, "显示打开的编辑器", "文件树上面一段，所有编辑器组的标签各一行；拆分了按组分开。视图菜单里也能开关", func(c *wui.Context, l, d string) {
-				toggle(c, l, d, &s.ShowOpenEditors, done)
+				sf.toggle(c, l, d, &s.ShowOpenEditors, done)
 			}},
 			{3, "隐藏的文件", "glob，逗号分开，从每个仓库的根算起（**/ 开头的哪一级都算）；和工作区文件、仓库 .vscode/settings.json 的 files.exclude 并在一起。文件树、快速打开、搜索都看不到，Git 栏的改动照常列", func(c *wui.Context, l, d string) {
-				settingField(c, l, d, func() {
-					if settingControl(wui.TextInput(c, &s.Exclude).Width(settingCtlW)).Placeholder("**/node_modules, **/*.log").Changed() {
+				sf.field(c, l, d, func() {
+					if sf.control(wui.TextInput(c, &s.Exclude).Width(settingCtlW)).Placeholder("**/node_modules, **/*.log").Changed() {
 						done()
 					}
 				})
 			}},
-			{4, "Shell", "默认是 $SHELL；新开的终端生效，格式化命令也用它", func(c *wui.Context, l, d string) { textSetting(c, l, d, &s.Shell, done) }},
-			{4, "其他配置", termProfilesDesc, func(c *wui.Context, _, _ string) { termProfilesField(c, s, &profEdit, done) }},
+			{4, "Shell", "默认是 $SHELL；新开的终端生效，格式化命令也用它", func(c *wui.Context, l, d string) { sf.textSetting(c, l, d, &s.Shell, done) }},
+			{4, "其他配置", termProfilesDesc, func(c *wui.Context, _, _ string) { sf.termProfilesField(c, s, &profEdit, done) }},
 			{4, "字体", "", func(c *wui.Context, l, d string) {
-				choice(c, l, d, &s.TermFont, append([]string{""}, mono()[1:]...), nil, done, func(f string) string {
+				sf.choice(c, l, d, &s.TermFont, append([]string{""}, mono()[1:]...), nil, done, func(f string) string {
 					if f == "" {
 						return i18n.T("跟编辑器一样")
 					}
 					return f
 				})
 			}},
-			{4, "字号", "", func(c *wui.Context, l, d string) { number(c, l, d, &s.TermSize, 12.5, 9, 32, 0.5, done) }},
+			{4, "字号", "", func(c *wui.Context, l, d string) { sf.number(c, l, d, &s.TermSize, 12.5, 9, 32, 0.5, done) }},
 			{4, "配色", "", func(c *wui.Context, l, d string) {
-				choice(c, l, d, &s.TermTheme, termThemes(), termThemeNames, done, termThemeName)
+				sf.choice(c, l, d, &s.TermTheme, termThemes(), termThemeNames, done, termThemeName)
 			}},
 			{4, "回滚（MB）", "", func(c *wui.Context, l, d string) {
 				scrollback := float32(s.Scrollback)
-				number(c, l, d, &scrollback, 10, 1, 1000, 1, func() {
-					s.Scrollback = int(scrollback)
+				sf.number(c, l, d, &scrollback, 10, 1, 1000, 1, func() {
+					s.SetScrollback(int(scrollback))
 					done()
 				})
 			}},
 			{4, "光标闪烁", "默认不闪（闪烁的光标让窗口一直在画，多占内存）；新开的终端生效", func(c *wui.Context, l, d string) {
-				toggle(c, l, d, &s.TermBlink, done)
+				sf.toggle(c, l, d, &s.TermBlink, done)
 			}},
 			{4, "⌥ 作为 Meta 键", "⌥ 加一个键发 Esc 加那个键（Emacs、shell 里的 ⌥B / ⌥F 跳词），⌥ 就打不出特殊字符了；新开的终端生效", func(c *wui.Context, l, d string) {
-				toggle(c, l, d, &s.TermOptionAsAlt, done)
+				sf.toggle(c, l, d, &s.TermOptionAsAlt, done)
 			}},
-			{4, "选中即复制", "在终端里拖选文字，松手就复制到剪贴板", func(c *wui.Context, l, d string) { toggle(c, l, d, &s.TermCopyOnSelect, done) }},
+			{4, "选中即复制", "在终端里拖选文字，松手就复制到剪贴板", func(c *wui.Context, l, d string) { sf.toggle(c, l, d, &s.TermCopyOnSelect, done) }},
 			{4, "位置", "", func(c *wui.Context, l, d string) {
-				choice(c, l, d, &s.TermDock, workspace.TermDocks, termDockNames, done)
+				sf.choice(c, l, d, &s.TermDock, workspace.TermDocks, termDockNames, done)
 			}},
 			{4, "关掉窗口后终端继续在后台运行", termdDesc, func(c *wui.Context, l, d string) {
-				toggle(c, l, i18n.Tf(termdDesc, termdMB), &s.TermDaemon, func() {
+				sf.toggle(c, l, i18n.Tf(termdDesc, termdMB), &s.TermDaemon, func() {
 					done()
 					a.Prefs().TermDaemonChanged()
 				})
 			}},
 			{4, "后台", "终端后台进程在不在跑、几个会话；停止…", func(c *wui.Context, l, d string) {
-				termdField(a.W.Update, a.W.Win, a.Term().StopTermDaemon, a.Term().TermdStatus, c, l)
+				sf.termdField(a.W.Update, a.W.Win, a.Term().StopTermDaemon, a.Term().TermdStatus, c, l)
 			}},
 			{4, "agent 命令", "终端前台是这些命令时，标签上标出 agent 在等你（响铃、通知）或运行中；claude、codex、gemini、aider、opencode 不用写。逗号分开", func(c *wui.Context, l, d string) {
-				settingField(c, l, d, func() {
-					if settingControl(wui.TextInput(c, &s.AgentNames).Width(settingCtlW)).Placeholder("goose, amp").Changed() {
+				sf.field(c, l, d, func() {
+					if sf.control(wui.TextInput(c, &s.AgentNames).Width(settingCtlW)).Placeholder("goose, amp").Changed() {
 						done()
 					}
 				})
 			}},
 			{5, "拉取方式", "", func(c *wui.Context, l, d string) {
-				choice(c, l, d, &s.PullMode, workspace.PullModes, pullModeNames, done)
+				sf.choice(c, l, d, &s.PullMode, workspace.PullModes, pullModeNames, done)
 			}},
-			{5, "提交后推送", "提交成功后马上推送当前分支（默认关）", func(c *wui.Context, l, d string) { toggle(c, l, d, &s.AutoPush, done) }},
+			{5, "提交后推送", "提交成功后马上推送当前分支（默认关）", func(c *wui.Context, l, d string) { sf.toggle(c, l, d, &s.AutoPush, done) }},
 			{5, "在 Git 栏显示工作树", "工作树组、顶上的“需要你”条和段头的工作树数；关着时都不出现，也不再盯各工作树的目录（默认关）", func(c *wui.Context, l, d string) {
-				toggle(c, l, d, &s.ShowWorktrees, done)
+				sf.toggle(c, l, d, &s.ShowWorktrees, done)
 			}},
 			{5, "在 Git 栏显示贮藏", "贮藏组和段头的贮藏数；关着时贮藏还在，贮藏、弹出贮藏照常能用（默认关）", func(c *wui.Context, l, d string) {
-				toggle(c, l, d, &s.ShowStashes, done)
+				sf.toggle(c, l, d, &s.ShowStashes, done)
 			}},
 			{5, "行内 blame", "光标所在行的行尾显示作者、多久前和提交摘要（改了没保存时不显示）", func(c *wui.Context, l, d string) {
-				toggle(c, l, d, &s.InlineBlame, done)
+				sf.toggle(c, l, d, &s.InlineBlame, done)
 			}},
-			{5, "作者名字", "名字和邮箱都填了才用，否则用 git 自己的配置", func(c *wui.Context, l, d string) { textSetting(c, l, d, &s.AuthorName, done) }},
-			{5, "作者邮箱", "", func(c *wui.Context, l, d string) { textSetting(c, l, d, &s.AuthorEmail, done) }},
+			{5, "作者名字", "名字和邮箱都填了才用，否则用 git 自己的配置", func(c *wui.Context, l, d string) { sf.textSetting(c, l, d, &s.AuthorName, done) }},
+			{5, "作者邮箱", "", func(c *wui.Context, l, d string) { sf.textSetting(c, l, d, &s.AuthorEmail, done) }},
 			{5, "网页风格", webHostsDesc, func(c *wui.Context, _, _ string) {
-				webHostsField(a.Ws.Current, c, s, done)
+				sf.webHostsField(a.Ws.Current, c, s, done)
 			}},
-			{6, "片段目录", snippetDirDesc, func(c *wui.Context, l, d string) { snippetDirField(a.LSP(), c, l, d) }},
-			{7, "界面语言", "", func(c *wui.Context, l, d string) { langField(c, l, d, s, done) }},
+			{6, "片段目录", snippetDirDesc, func(c *wui.Context, l, d string) { sf.snippetDirField(a.LSP(), c, l, d) }},
+			{7, "界面语言", "", func(c *wui.Context, l, d string) { sf.langField(c, l, d, s, done) }},
 			{9, "自动检查更新", "每天在后台看一次 GitHub 上有没有新版本，有就弹窗说改了什么，装不装由你", func(c *wui.Context, l, d string) {
-				updateToggle(a.W.Proc.Updates, c, l, d, func(u *app.UpdateHooks) func() bool { return u.AutoCheck }, func(u *app.UpdateHooks) func(bool) { return u.SetAutoCheck }, nil)
+				sf.updateToggle(a.W.Proc.Updates, c, l, d, func(u *app.UpdateHooks) func() bool { return u.AutoCheck }, func(u *app.UpdateHooks) func(bool) { return u.SetAutoCheck }, nil)
 			}},
 			{9, "自动下载并安装更新", "有新版本不问就下载、验签、装好，下次启动时生效", func(c *wui.Context, l, d string) {
-				updateToggle(a.W.Proc.Updates, c, l, d, func(u *app.UpdateHooks) func() bool { return u.AutoDownload }, func(u *app.UpdateHooks) func(bool) { return u.SetAutoDownload },
+				sf.updateToggle(a.W.Proc.Updates, c, l, d, func(u *app.UpdateHooks) func() bool { return u.AutoDownload }, func(u *app.UpdateHooks) func(bool) { return u.SetAutoDownload },
 					func(u *app.UpdateHooks) bool { return u.AutoCheck != nil && u.AutoCheck() })
 			}},
 			{9, "版本", "", func(c *wui.Context, l, _ string) {
-				updateStatusField(a.W.Proc, a.W.Update, a.Space().CheckUpdates, c, l)
+				sf.updateStatusField(a.W.Proc, a.W.Update, a.Space().CheckUpdates, c, l)
 			}},
 		}
-		rows = append(rows, lspSettingRows(a.W, a, a.LSP(), s, done)...) // 语言服务器页（lspsettings.go）
+		rows = append(rows, sf.lspSettingRows(a.W, a, a.LSP(), s, done)...) // 语言服务器页（lspsettings.go）
 		q := strings.ToLower(strings.TrimSpace(query))
 		c.OnShortcut(wui.Cmd, wui.KeyF, func() { box.Focus(c) })
 		wui.Row(c).Fill().AlignItems(wui.Stretch).Children(func() {
@@ -466,7 +468,7 @@ func SettingsView(a *app.App) func(c *wui.Context) {
 				wui.Scroll(c.Key(key)).Grow(1).MinHeight(0).Children(func() { // 每组各记各的滚动位置，换一组从顶上看起
 					wui.Column(c).Padding(4, 28, 28).Gap(14).Children(func() {
 						if q != "" {
-							found := settingsResults(c, rows, q)
+							found := sf.settingsResults(c, rows, q)
 							if keyResults(a.W.Settings(), a.Prefs(), c, q, &keys.rec, func() { page, keys.query, query = keysPage, query, "" }) {
 								found = true
 							}
@@ -476,12 +478,12 @@ func SettingsView(a *app.App) func(c *wui.Context) {
 							return
 						}
 						vib := s.Backdrop == "vibrancy"
-						settingsCards(c.Key("cards"), rows, page, vib, false)
+						sf.settingsCards(c.Key("cards"), rows, page, vib, false)
 						foot := func(s string) { wui.Text(c, s).FontSize(11.5).TextColor(t.TextMuted).Padding(0, 4) }
 						switch page {
 						case 2:
 							foot(formatterFootText())
-							settingsCards(c.Key("after"), rows, page, vib, true)
+							sf.settingsCards(c.Key("after"), rows, page, vib, true)
 							foot(lintFootText())
 						case 4:
 							foot(i18n.T("Shell、回滚大小、光标闪烁、⌥ 作为 Meta 键和后台运行新开的终端才用（开着的按“重新启动终端”）；字体、配色和选中即复制马上换。"))
@@ -560,33 +562,49 @@ func (r settingRow) matches(q string) (hit, label bool) {
 	return label || has(r.Desc) || has(settingsPages[r.Page]), label
 }
 
-// settingsHit 是正在画的这一项名字对上了搜索词：settingField 把名字加粗（设置窗口只有一个，在主线程上一项一项画）。
-var settingsHit bool
+// settingsForm 是开着的设置窗口画的时候的状态：SettingsView 每开一次窗口建一份，挂在 Process 的设置窗口槽上
+// （设置窗口一个进程只有一个；测试从槽上取，看展开了哪些、表里填着什么）。只在主线程上用。
+type settingsForm struct {
+	hit  bool         // 正在画的这一项名字对上了搜索词：field 把名字加粗
+	padY float32      // field 一行上下的空：平常 9，格式化 / 检查表里一种语言一行，挤一点（toolTable.draw）
+	ctl  *wui.Element // field 的 fn 里 control 记下的控件（拿名字当它的标签）
+	lsp  lspPageState // 语言服务器页
+}
+
+func newSettingsForm() *settingsForm {
+	return &settingsForm{padY: 9, lsp: lspPageState{open: map[string]bool{}, forms: map[string]*lspForm{}, firstCustom: lspAddLabel}}
+}
+
+// settingsFormOf 是 proc 上开着的设置窗口的状态；还没开过为 nil。
+func settingsFormOf(proc *app.Process) *settingsForm {
+	sf, _ := (*proc.SettingsViewSlot()).(*settingsForm)
+	return sf
+}
 
 // settingField 是设置窗口里一块里的一行：左边名字（13）、下面一行灰的说明（desc，空的不写），右边 fn 画的控件。
 // 名字是控件的标签（点名字等于点控件、读屏读它）：控件是 fn 里 settingControl 记下的那个；没记的（几个按钮、一张表）
 // 各自有名字，名字只是字。说明是右边那一格的说明。
-// 搜索时名字对上了的，名字加粗（settingsHit）。返回这一行，好整行 Disabled。
-func settingField(c *wui.Context, label, desc string, fn func()) wui.Element {
+// 搜索时名字对上了的，名字加粗（sf.hit）。返回这一行，好整行 Disabled。
+func (sf *settingsForm) field(c *wui.Context, label, desc string, fn func()) wui.Element {
 	t := c.Theme()
 	var name, hint wui.Element
-	row := wui.Row(c).Padding(settingPadY, 14).Gap(16).AlignItems(wui.Center)
+	row := wui.Row(c).Padding(sf.padY, 14).Gap(16).AlignItems(wui.Center)
 	row.Children(func() {
 		wui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
 			name = wui.Text(c, label).FontSize(13).TextColor(t.Text)
-			if settingsHit {
+			if sf.hit {
 				name.FontWeight(600)
 			}
 			if desc != "" {
 				hint = wui.Text(c, desc).FontSize(11).TextColor(t.TextMuted)
 			}
 		})
-		settingCtl = nil
+		sf.ctl = nil
 		box := wui.Row(c).Shrink(0).MaxWidth(420).AlignItems(wui.Center).Children(fn)
 		ctl := box
-		if settingCtl != nil {
-			ctl = *settingCtl
-			settingCtl = nil
+		if sf.ctl != nil {
+			ctl = *sf.ctl
+			sf.ctl = nil
 			if label != "" {
 				ctl.LabelledBy(name)
 			}
@@ -598,21 +616,15 @@ func settingField(c *wui.Context, label, desc string, fn func()) wui.Element {
 	return row
 }
 
-// settingPadY 是 settingField 一行上下的空：平常 9，格式化 / 检查表里一种语言一行，挤一点（toolTable.draw）。
-var settingPadY float32 = 9
-
-// settingCtl 是 settingField 的 fn 里 settingControl 记下的控件（拿名字当它的标签）。
-var settingCtl *wui.Element
-
 // settingControl 记下 e 是这一行的控件，原样返回。
-func settingControl(e wui.Element) wui.Element {
-	settingCtl = &e
+func (sf *settingsForm) control(e wui.Element) wui.Element {
+	sf.ctl = &e
 	return e
 }
 
 // settingsResults 是搜着的时候的设置：所有分组里对得上 q 的项，一个分组一块（分组名是块的小标题）；返回有没有对得上的
 // （命令另算，keyResults；都没有时 SettingsView 写“没有匹配的设置”）。
-func settingsResults(c *wui.Context, rows []settingRow, q string) bool {
+func (sf *settingsForm) settingsResults(c *wui.Context, rows []settingRow, q string) bool {
 	found := false
 	for p := range settingsPages {
 		var hits []int
@@ -631,9 +643,9 @@ func settingsResults(c *wui.Context, rows []settingRow, q string) bool {
 				if j > 0 {
 					settingsSep(c.Key(-1 - i))
 				}
-				settingsHit = labels[j]
+				sf.hit = labels[j]
 				wui.Column(c.Key(i)).Children(func() { rows[i].Draw(c, i18n.T(rows[i].Label), i18n.T(rows[i].Desc)) })
-				settingsHit = false
+				sf.hit = false
 			}
 		})
 	}
@@ -645,14 +657,14 @@ const termdMB = 10
 
 // termdField 是终端设置里"后台"一项：终端后台进程在不在跑、几个会话、几个没在任何窗口里，和"停止…"。
 // 停止要问一声，问的对话框在工作台窗口里（先把它叫到前面）。
-func termdField(update func(func()), mwin *mygo.Window, stopTermDaemon func(), termdStatus func(redraw func()) app.TermdState, c *wui.Context, label string) {
+func (sf *settingsForm) termdField(update func(func()), mwin *mygo.Window, stopTermDaemon func(), termdStatus func(redraw func()) app.TermdState, c *wui.Context, label string) {
 	t := c.Theme()
 	st := termdStatus(c.Invalidate)
 	msg := i18n.T("没在运行")
 	if st.Running {
 		msg = i18n.Tn("%d 个会话（%d 个没在任何窗口里）", st.Total, st.Loose)
 	}
-	settingField(c, label, "", func() {
+	sf.field(c, label, "", func() {
 		wui.Row(c).Gap(10).AlignItems(wui.Center).Children(func() {
 			wui.Text(c, msg).FontSize(bodyFont).TextColor(t.TextMuted)
 			if wui.Button(c, i18n.T("停止…")).Disabled(!st.Running || st.Total == 0).Tooltip(i18n.T("停止终端后台进程…")).Clicked() {
@@ -689,7 +701,7 @@ func localUsageLine(host *app.Host, localHistDir func() string, localUsage func(
 
 // choice 是一项下拉选择：values 是存进设置的值；显示的名字由 names 给（再过 i18n.T），
 // 或者由 name 算（如字体）。返回这一项（Field），好再加说明。
-func choice(c *wui.Context, label, desc string, v *string, values []string, names map[string]string, done func(), name ...func(string) string) wui.Element {
+func (sf *settingsForm) choice(c *wui.Context, label, desc string, v *string, values []string, names map[string]string, done func(), name ...func(string) string) wui.Element {
 	opts := make([]string, len(values))
 	sel := ""
 	for i, x := range values {
@@ -706,8 +718,8 @@ func choice(c *wui.Context, label, desc string, v *string, values []string, name
 		opts, values = append(opts, *v), append(values, *v)
 		sel = *v
 	}
-	return settingField(c, label, desc, func() {
-		if settingControl(wui.Select(c, &sel, opts).MinWidth(settingCtlW)).Changed() {
+	return sf.field(c, label, desc, func() {
+		if sf.control(wui.Select(c, &sel, opts).MinWidth(settingCtlW)).Changed() {
 			if i := slices.Index(opts, sel); i >= 0 {
 				*v = values[i]
 				done()
@@ -717,7 +729,7 @@ func choice(c *wui.Context, label, desc string, v *string, values []string, name
 }
 
 // langField 是界面语言：没选过（存的 ""）时显示现在用着的那种（应用默认英文），选了存 "en" / "zh"。
-func langField(c *wui.Context, label, desc string, s *workspace.Settings, done func()) wui.Element {
+func (sf *settingsForm) langField(c *wui.Context, label, desc string, s *workspace.Settings, done func()) wui.Element {
 	v := s.Lang
 	if v == "" {
 		v = "zh"
@@ -725,20 +737,20 @@ func langField(c *wui.Context, label, desc string, s *workspace.Settings, done f
 			v = "en"
 		}
 	}
-	return choice(c, label, desc, &v, i18n.Langs, langNames, func() {
-		s.Lang = v
+	return sf.choice(c, label, desc, &v, i18n.Langs, langNames, func() {
+		s.SetLang(v)
 		done()
 	})
 }
 
 // number 是一项数字；0 存的是默认值 def。返回这一行，好整行 Disabled。
-func number(c *wui.Context, label, desc string, v *float32, def, lo, hi, step float64, done func()) wui.Element {
+func (sf *settingsForm) number(c *wui.Context, label, desc string, v *float32, def, lo, hi, step float64, done func()) wui.Element {
 	f := float64(*v)
 	if f == 0 {
 		f = def
 	}
-	return settingField(c, label, desc, func() {
-		if numberBox(c, label, &f, lo, hi, step) {
+	return sf.field(c, label, desc, func() {
+		if sf.numberBox(c, label, &f, lo, hi, step) {
 			*v = float32(f)
 			done()
 		}
@@ -747,7 +759,7 @@ func number(c *wui.Context, label, desc string, v *float32, def, lo, hi, step fl
 
 // numberBox 是一个数字框：输入框（敲完对得上范围的数就算，↑↓ 加减 step）和 −、+ 两个按钮；返回这一帧改没改 v。
 // 和 wui.NumberInput 一样，只是自己拼：NumberInput 里的输入框够不着，没法拿这一行的名字当它的标签（settingControl）。
-func numberBox(c *wui.Context, label string, v *float64, lo, hi, step float64) bool {
+func (sf *settingsForm) numberBox(c *wui.Context, label string, v *float64, lo, hi, step float64) bool {
 	decimals := 0
 	if s := strconv.FormatFloat(step, 'f', -1, 64); strings.Contains(s, ".") {
 		decimals = len(s) - strings.IndexByte(s, '.') - 1
@@ -763,7 +775,7 @@ func numberBox(c *wui.Context, label string, v *float64, lo, hi, step float64) b
 	row := wui.Row(c).Gap(4).Shrink(0).AlignItems(wui.Center)
 	text := wui.Local(row, "text", func() string { return format(*v) })
 	row.Children(func() {
-		in := settingControl(wui.TextInput(c, text).Width(56))
+		in := sf.control(wui.TextInput(c, text).Width(56))
 		if in.Changed() {
 			if x, err := strconv.ParseFloat(strings.TrimSpace(*text), 64); err == nil && x >= lo && x <= hi {
 				set(x)
@@ -795,18 +807,18 @@ func numberBox(c *wui.Context, label string, v *float64, lo, hi, step float64) b
 }
 
 // toggle 是一项开关，desc 写在下面。
-func toggle(c *wui.Context, label, desc string, v *bool, done func()) {
-	settingField(c, label, desc, func() {
-		if settingControl(wui.Switch(c, v)).Changed() {
+func (sf *settingsForm) toggle(c *wui.Context, label, desc string, v *bool, done func()) {
+	sf.field(c, label, desc, func() {
+		if sf.control(wui.Switch(c, v)).Changed() {
 			done()
 		}
 	})
 }
 
 // textSetting 是一项文字输入，desc 写在下面。
-func textSetting(c *wui.Context, label, desc string, v *string, done func()) {
-	settingField(c, label, desc, func() {
-		if settingControl(wui.TextInput(c, v).Width(settingCtlW)).Changed() {
+func (sf *settingsForm) textSetting(c *wui.Context, label, desc string, v *string, done func()) {
+	sf.field(c, label, desc, func() {
+		if sf.control(wui.TextInput(c, v).Width(settingCtlW)).Changed() {
 			done()
 		}
 	})
@@ -814,18 +826,18 @@ func textSetting(c *wui.Context, label, desc string, v *string, done func()) {
 
 // webHostsField 是 Git 页的"网页风格"表：一行一台主机 → 风格（下拉五种）、"移除"；最后"添加主机"，
 // 当前仓库的主机还没列就先填它。没列的主机按名字认（git.KindOf）。
-func webHostsField(current func() *app.Repo, c *wui.Context, s *workspace.Settings, done func()) {
+func (sf *settingsForm) webHostsField(current func() *app.Repo, c *wui.Context, s *workspace.Settings, done func()) {
 	drop := -1
 	for i := range s.WebHosts {
-		h := &s.WebHosts[i]
+		h := s.WebHosts[i]
 		label, desc := "", ""
 		if i == 0 {
 			label, desc = i18n.T("网页风格"), i18n.T(webHostsDesc)
 		}
-		settingField(c, label, desc, func() {
+		sf.field(c, label, desc, func() {
 			wui.Row(c).Gap(8).AlignItems(wui.Center).Children(func() {
-				if wui.TextInput(c, &h.Host).Width(170).Placeholder("git.example.com").Label(i18n.T("主机")).Changed() {
-					h.Host = strings.ToLower(strings.TrimSpace(h.Host))
+				if wui.TextInput(c, &s.WebHosts[i].Host).Width(170).Placeholder("git.example.com").Label(i18n.T("主机")).Changed() {
+					s.TidyWebHost(i)
 					done()
 				}
 				opts := make([]string, len(workspace.WebKinds))
@@ -837,7 +849,7 @@ func webHostsField(current func() *app.Repo, c *wui.Context, s *workspace.Settin
 					}
 				}
 				if wui.Select(c, &sel, opts).MinWidth(150).Changed() {
-					h.Kind = workspace.WebKinds[slices.Index(opts, sel)]
+					s.SetWebHostKind(i, workspace.WebKinds[slices.Index(opts, sel)])
 					done()
 				}
 				if wui.Button(c, i18n.T("移除")).Tooltip(i18n.Tf("从网页风格表里拿掉 %s", h.Host)).Clicked() {
@@ -847,20 +859,20 @@ func webHostsField(current func() *app.Repo, c *wui.Context, s *workspace.Settin
 		})
 	}
 	if drop >= 0 { // 画完这一遍再删，循环里删会越界
-		s.WebHosts = slices.Delete(s.WebHosts, drop, drop+1)
+		s.RemoveWebHost(drop)
 		done()
 	}
 	label, desc := "", ""
 	if len(s.WebHosts) == 0 {
 		label, desc = i18n.T("网页风格"), i18n.T(webHostsDesc)
 	}
-	settingField(c, label, desc, func() {
+	sf.field(c, label, desc, func() {
 		if wui.Button(c, i18n.T("添加主机")).Clicked() {
 			host, kind := "", "gitlab"
 			if r := current(); r != nil && r.Extra.Web.OK() && s.WebKindFor(r.Extra.Web.Host) == "" {
 				host, kind = r.Extra.Web.Host, string(r.Extra.Web.Kind)
 			}
-			s.WebHosts = append(s.WebHosts, workspace.WebHost{Host: host, Kind: kind})
+			s.AddWebHost(host, kind)
 			done()
 		}
 	})
@@ -871,7 +883,7 @@ type profileEdit struct{ args, env string }
 
 // termProfilesField 是终端页的"其他配置"表：一行一个终端配置——名字、命令、"移除"，下面参数
 // （空格分开，引号照 shell 的）和环境变量（每行一个 K=V）；最后"添加配置"。上面的 Shell 是默认。
-func termProfilesField(c *wui.Context, s *workspace.Settings, edit *[]profileEdit, done func()) {
+func (sf *settingsForm) termProfilesField(c *wui.Context, s *workspace.Settings, edit *[]profileEdit, done func()) {
 	t := c.Theme()
 	if len(*edit) != len(s.TermProfiles) { // 第一次画、别的窗口改了：按存的重新拼
 		*edit = make([]profileEdit, len(s.TermProfiles))
@@ -886,7 +898,7 @@ func termProfilesField(c *wui.Context, s *workspace.Settings, edit *[]profileEdi
 	drop := -1
 	seen := map[string]bool{}
 	for i := range s.TermProfiles {
-		p, e := &s.TermProfiles[i], &(*edit)[i]
+		p, e := s.TermProfiles[i], &(*edit)[i]
 		name := strings.TrimSpace(p.Name)
 		why := ""
 		switch {
@@ -900,13 +912,13 @@ func termProfilesField(c *wui.Context, s *workspace.Settings, edit *[]profileEdi
 		if i == 0 {
 			label, desc = i18n.T("其他配置"), i18n.Tf(termProfilesDesc, workspace.MaxTermProfiles)
 		}
-		settingField(c.Key(i), label, desc, func() {
+		sf.field(c.Key(i), label, desc, func() {
 			wui.Column(c).Gap(6).Children(func() {
 				wui.Row(c).Gap(8).AlignItems(wui.Center).Children(func() {
-					if wui.TextInput(c, &p.Name).Width(100).Placeholder(i18n.T("名字")).Label(i18n.T("配置的名字")).Changed() {
+					if wui.TextInput(c, &s.TermProfiles[i].Name).Width(100).Placeholder(i18n.T("名字")).Label(i18n.T("配置的名字")).Changed() {
 						done()
 					}
-					if wui.TextInput(c, &p.Shell).Width(152).Placeholder("/opt/homebrew/bin/fish").Label(i18n.T("命令")).Changed() {
+					if wui.TextInput(c, &s.TermProfiles[i].Shell).Width(152).Placeholder("/opt/homebrew/bin/fish").Label(i18n.T("命令")).Changed() {
 						done()
 					}
 					if wui.Button(c, i18n.T("移除")).Tooltip(i18n.Tf("从其他配置里拿掉 %s", name)).Clicked() {
@@ -914,16 +926,11 @@ func termProfilesField(c *wui.Context, s *workspace.Settings, edit *[]profileEdi
 					}
 				})
 				if wui.TextInput(c, &e.args).Width(260).Placeholder(i18n.T("参数，空格分开；空着是 -l")).Label(i18n.T("参数")).Changed() {
-					p.Args = git.SplitWords(e.args)
+					s.SetProfileArgs(i, git.SplitWords(e.args))
 					done()
 				}
 				if wui.TextArea(c, &e.env).Width(260).Height(48).Placeholder(i18n.T("环境变量，每行一个 KEY=value")).Label(i18n.T("环境变量")).Changed() {
-					p.Env = nil
-					for _, l := range strings.Split(e.env, "\n") {
-						if l = strings.TrimSpace(l); l != "" {
-							p.Env = append(p.Env, l)
-						}
-					}
+					s.SetProfileEnv(i, e.env)
 					done()
 				}
 				if why != "" {
@@ -933,7 +940,7 @@ func termProfilesField(c *wui.Context, s *workspace.Settings, edit *[]profileEdi
 		})
 	}
 	if drop >= 0 { // 画完这一遍再删
-		s.TermProfiles = slices.Delete(s.TermProfiles, drop, drop+1)
+		s.RemoveTermProfile(drop)
 		*edit = slices.Delete(*edit, drop, drop+1)
 		done()
 	}
@@ -941,11 +948,12 @@ func termProfilesField(c *wui.Context, s *workspace.Settings, edit *[]profileEdi
 	if len(s.TermProfiles) == 0 {
 		label, desc = i18n.T("其他配置"), i18n.Tf(termProfilesDesc, workspace.MaxTermProfiles)
 	}
-	settingField(c, label, desc, func() {
+	sf.field(c, label, desc, func() {
 		if wui.Button(c, i18n.T("添加配置")).AlignSelf(wui.Start).Disabled(len(s.TermProfiles) >= workspace.MaxTermProfiles).Clicked() { // 按钮不跟着撑满一行
-			s.TermProfiles = append(s.TermProfiles, workspace.TermProfile{})
-			*edit = append(*edit, profileEdit{})
-			done()
+			if s.AddTermProfile() {
+				*edit = append(*edit, profileEdit{})
+				done()
+			}
 		}
 	})
 }
@@ -977,17 +985,17 @@ func linterTable(extraLinterLangs func() []string, s *workspace.Settings) toolTa
 }
 
 // draw 画整张表。
-func (t toolTable) draw(c *wui.Context, done func()) {
-	settingPadY = 4
-	defer func() { settingPadY = 9 }()
+func (t toolTable) draw(sf *settingsForm, c *wui.Context, done func()) {
+	sf.padY = 4
+	defer func() { sf.padY = 9 }()
 	for _, l := range append(slices.Clone(t.langs), t.extra...) {
-		t.field(c.Key(l), l, done)
+		t.field(sf, c.Key(l), l, done)
 	}
-	t.add(c, done)
+	t.add(sf, c, done)
 }
 
 // field 是表里一种语言的一行。
-func (t toolTable) field(c *wui.Context, lang string, done func()) {
+func (t toolTable) field(sf *settingsForm, c *wui.Context, lang string, done func()) {
 	v := (*t.cmds)[lang]
 	def, builtin := t.defaults[lang]
 	set := func() {
@@ -1001,7 +1009,7 @@ func (t toolTable) field(c *wui.Context, lang string, done func()) {
 		}
 		done()
 	}
-	settingField(c, lang, "", func() {
+	sf.field(c, lang, "", func() {
 		wui.Row(c).Gap(8).AlignItems(wui.Center).Children(func() {
 			in := wui.TextInput(c, &v).Width(260).Label(t.what(lang)) // 自己有名字（"Go 的格式化命令"），不拿语言名当标签
 			if builtin {
@@ -1021,7 +1029,7 @@ func (t toolTable) field(c *wui.Context, lang string, done func()) {
 }
 
 // add 是表最后的“添加一种语言”：表里还没有的语言里选一种，加一行空的命令。
-func (t toolTable) add(c *wui.Context, done func()) {
+func (t toolTable) add(sf *settingsForm, c *wui.Context, done func()) {
 	opts := []string{i18n.T("选一种语言…")}
 	for _, l := range highlight.Languages() {
 		name := text.LanguageName(l)
@@ -1031,8 +1039,8 @@ func (t toolTable) add(c *wui.Context, done func()) {
 		}
 	}
 	sel := opts[0]
-	settingField(c, i18n.T("添加一种语言"), "", func() {
-		if settingControl(wui.Select(c, &sel, opts).MinWidth(settingCtlW)).Changed() && sel != opts[0] {
+	sf.field(c, i18n.T("添加一种语言"), "", func() {
+		if sf.control(wui.Select(c, &sel, opts).MinWidth(settingCtlW)).Changed() && sel != opts[0] {
 			if *t.cmds == nil {
 				*t.cmds = map[string]string{}
 			}
@@ -1053,11 +1061,11 @@ type snippetDirFieldActs interface {
 
 // snippetDirField 是"片段"页的片段目录一项：路径（还没建的说一声），"打开片段目录"（没有就建、复制一份内置的当样板，在访达里打开）、
 // "重新加载"，和读不了的文件。
-func snippetDirField(act snippetDirFieldActs, c *wui.Context, label, desc string) {
+func (sf *settingsForm) snippetDirField(act snippetDirFieldActs, c *wui.Context, label, desc string) {
 	t := c.Theme()
 	dir := act.SnippetDir()
 	set := act.Snippets()
-	settingField(c, label, desc, func() {
+	sf.field(c, label, desc, func() {
 		wui.Row(c).Gap(8).AlignItems(wui.Center).Children(func() {
 			if wui.Button(c, i18n.T("打开片段目录")).Disabled(dir == "").Tooltip(i18n.T("没有就建，并复制一份内置的片段当样板；在访达里打开")).Clicked() {
 				act.OpenSnippetDir()
@@ -1147,7 +1155,7 @@ var settingsGroups = map[[2]any]string{
 
 // settingsCards 画一页（after：格式化页底下那段说明后面的检查那组，afterFoot）：一块一块圆角底，块里一行一项、细线隔开。
 // “材质”收在“窗口底”下面，选了通透才出来、往里缩一点。
-func settingsCards(c *wui.Context, rows []settingRow, page int, vibrancy, after bool) {
+func (sf *settingsForm) settingsCards(c *wui.Context, rows []settingRow, page int, vibrancy, after bool) {
 	var groups [][]int
 	var titles []string
 	for i, r := range rows {
@@ -1156,7 +1164,7 @@ func settingsCards(c *wui.Context, rows []settingRow, page int, vibrancy, after 
 		}
 		title, ok := settingsGroups[[2]any{page, r.Label}]
 		if page == lspPage { // 自定义服务器的名字是用户起的，没法列在 settingsGroups 里（lspGroup）
-			title, ok = lspGroup(r.Label)
+			title, ok = sf.lspGroup(r.Label)
 		}
 		if ok || len(groups) == 0 {
 			groups, titles = append(groups, nil), append(titles, title)
@@ -1202,11 +1210,11 @@ func settingsSep(c *wui.Context) {
 
 // updateToggle 是“更新”页的一项开关（u 是这个窗口的 Proc.Updates），值在 mygo 的 updater 插件里（PathUserData 的 updater.json），不进 state.json。
 // 这个构建不能自己更新（go run、开发构建、测试里没接上）时灰着；on 给了时还要它为真才能开（自动安装要先开着自动检查）。
-func updateToggle(u *app.UpdateHooks, c *wui.Context, label, desc string, get func(*app.UpdateHooks) func() bool, set func(*app.UpdateHooks) func(bool), on func(*app.UpdateHooks) bool) {
+func (sf *settingsForm) updateToggle(u *app.UpdateHooks, c *wui.Context, label, desc string, get func(*app.UpdateHooks) func() bool, set func(*app.UpdateHooks) func(bool), on func(*app.UpdateHooks) bool) {
 	usable := u != nil && u.Enabled != nil && u.Enabled() && get(u) != nil && set(u) != nil
 	v := usable && get(u)()
-	row := settingField(c, label, desc, func() {
-		sw := settingControl(wui.Switch(c, &v))
+	row := sf.field(c, label, desc, func() {
+		sw := sf.control(wui.Switch(c, &v))
 		if usable && sw.Changed() {
 			set(u)(v)
 		}
@@ -1218,7 +1226,7 @@ func updateToggle(u *app.UpdateHooks, c *wui.Context, label, desc string, get fu
 
 // updateStatusField 是“更新”页的“版本”：现在的版本、上次检查、找到的新版本，和“检查更新…”（开更新窗口，
 // 最新、出错、这个构建不能自己更新都在窗口里说）。
-func updateStatusField(proc *app.Process, update func(func()), checkUpdates func(), c *wui.Context, label string) {
+func (sf *settingsForm) updateStatusField(proc *app.Process, update func(func()), checkUpdates func(), c *wui.Context, label string) {
 	t := c.Theme()
 	u := proc.Updates
 	msg := version.App
@@ -1230,7 +1238,7 @@ func updateStatusField(proc *app.Process, update func(func()), checkUpdates func
 	case u.LastCheck != nil && !u.LastCheck().IsZero():
 		msg += " · " + i18n.Tf("%s检查过", git.Ago(u.LastCheck()))
 	}
-	settingField(c, label, "", func() {
+	sf.field(c, label, "", func() {
 		wui.Row(c).Gap(10).AlignItems(wui.Center).Children(func() {
 			wui.Text(c, msg).FontSize(bodyFont).TextColor(t.TextMuted)
 			if wui.Button(c, i18n.T("检查更新…")).Disabled(u == nil).Tooltip(i18n.T("现在就去 GitHub 看有没有新版本")).Clicked() {

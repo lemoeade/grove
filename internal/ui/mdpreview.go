@@ -193,8 +193,8 @@ func markdownPreview(win *app.Window, actApp markdownPreviewAppActs, actEd app.E
 			v.srcTop, v.srcSeen = L, true
 		}
 	}
-	if mdPassHook != nil {
-		mdPassHook(v)
+	if pass := winOf(win).mdPass; pass != nil { // 测试看每一帧排出来的块
+		pass(v)
 	}
 	v.prev, v.blocks = v.blocks, v.prev[:0]
 	label := i18n.Tf("预览 %s", d.Title)
@@ -512,10 +512,6 @@ func (e *mdEnv) options() *gmd.Options {
 	o.CodeLink = e.codeLink
 	return o
 }
-
-// mdPassHook 是测试用的：每一帧排预览之前看一眼上一帧排出来的块（跟着滚时每一帧都不能往回跳，
-// Tester 一次 Frame 会连着跑完几帧，只看最后一帧看不出中间闪了一下）。
-var mdPassHook func(v *mdView)
 
 // mdMarker 是跳转记号：看不见、比窗口高，让它所在的块往下 off 那里滚到视图最上面。
 func mdMarker(c *wui.Context, off float32) {

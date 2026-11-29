@@ -4,6 +4,8 @@ What changed in each version, newest first.
 
 ## Unreleased
 
+- Closing and reopening the Settings window starts the Language Servers page fresh: rows expanded and custom-server
+  forms filled in last time aren't kept (the Shortcuts page already worked this way).
 - Diff tabs, compare tabs and the replace preview align lines the way `git diff` does (the histogram algorithm, with
   git's indent heuristic), like the editor's change bars already did: a line changed among many identical lines shows
   as one changed line rather than a line added in one place and another deleted further down, and an added block

@@ -214,7 +214,7 @@ func testPreviewSmooth(t *testing.T, n int) {
 	var last []mdBlock
 	sign := float32(0)
 	back := ""
-	mdPassHook = func(v *mdView) {
+	winOf(a.W).mdPass = func(v *mdView) {
 		if v.env.d != pv {
 			return
 		}
@@ -231,7 +231,7 @@ func testPreviewSmooth(t *testing.T, n int) {
 		}
 		last = append(last[:0], v.blocks...)
 	}
-	defer func() { mdPassHook = nil }()
+	defer func() { winOf(a.W).mdPass = nil }()
 	same := func(b mdBlock) (float32, bool) { // 上一帧也排着的同一块挪了多少
 		for _, n := range v.blocks {
 			if n.line == b.line && n.r.H > 0 && b.r.H > 0 {
@@ -318,7 +318,7 @@ func TestMarkdownPreviewStyleBlock(t *testing.T) {
 	wait("预览跟到时序那一节", func() bool { tt.Frame(); return tt.HasText("时序图") })
 	var last []mdBlock
 	back := ""
-	mdPassHook = func(v *mdView) {
+	winOf(a.W).mdPass = func(v *mdView) {
 		if v.env.d != pv {
 			return
 		}
@@ -335,7 +335,7 @@ func TestMarkdownPreviewStyleBlock(t *testing.T) {
 		}
 		last = append(last[:0], v.blocks...)
 	}
-	defer func() { mdPassHook = nil }()
+	defer func() { winOf(a.W).mdPass = nil }()
 	for range 60 {
 		tt.Scroll(500, 300, 0, 30)
 		tt.Frame()
@@ -436,7 +436,7 @@ func TestMarkdownPreviewTableSteady(t *testing.T) {
 	tt.Frame()
 	heights := map[int]float32{} // 每一块（按第一行）排出来多高
 	jump := ""
-	mdPassHook = func(v *mdView) {
+	winOf(a.W).mdPass = func(v *mdView) {
 		if v.env.d != pv {
 			return
 		}
@@ -450,7 +450,7 @@ func TestMarkdownPreviewTableSteady(t *testing.T) {
 			heights[b.line] = b.r.H
 		}
 	}
-	defer func() { mdPassHook = nil }()
+	defer func() { winOf(a.W).mdPass = nil }()
 	for dir := range 2 {
 		for range 40 {
 			d := float32(20)

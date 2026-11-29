@@ -32,7 +32,7 @@ func TestHistScrollKeepsWindowBg(t *testing.T) {
 
 	var want, got []uint8
 	frames, bad := 0, 0
-	beforeFrame = func() {
+	winOf(a.W).beforeFrame = func() {
 		if want == nil {
 			return
 		}
@@ -45,7 +45,6 @@ func TestHistScrollKeepsWindowBg(t *testing.T) {
 			got = c
 		}
 	}
-	t.Cleanup(func() { beforeFrame = nil })
 
 	for _, dark := range []bool{false, true} {
 		tt.SetDark(dark)

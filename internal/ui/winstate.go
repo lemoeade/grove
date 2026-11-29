@@ -13,6 +13,14 @@ import (
 // winState 是 ui 自己的每窗口状态，挂在 a.W.View 上（app 不看）：几个窗口在主线程上轮流画，放在包级变量里会被
 // 各个窗口改来改去。
 type winState struct {
+	// 测试的开关（平常都是零值）：bareStart 让起始页画成空的（newUI 置上：起始页上的文件名、"工作树"这些字不和侧栏、
+	// 右栏里的撞，Tester 按字找元素；测起始页的测试自己关掉）；beforeFrame 不是 nil 时每一帧建界面之前先调它（这时
+	// Tester.Image 还是上一帧画的，要看每一帧的测试在这里取像素）；mdPass 不是 nil 时预览每帧重排之前拿上一帧排出的
+	// 块调它（Tester 一次 Frame 连跑几帧，只看最后一帧看不出中间闪了一下）。
+	bareStart   bool
+	beforeFrame func()
+	mdPass      func(v *mdView)
+
 	// sigH 是上次量到的签名卡片高度：卡片上一帧没画（刚开、或被补全列表挤掉）时拿它估放不放得下，
 	// 免得按太小的估计画出来、下一帧又放不下收掉，来回闪
 	sigH float32

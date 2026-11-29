@@ -14,7 +14,13 @@ modules) see [app.md](app.md).
   `app/bind.go`: `ListSel`, `PanelSize`, `SettingsInput`, `HistQueryInput`, each dialog's `Inputs()`, `EdNode.Share`,
   `ViewSlot`… Nothing else hands ui a pointer into `app` state for writing.
 - Writes to `workspace` types (settings and layout) are counted separately (`ui/settings-writes`): the Settings window binds
-  its controls to the fields of `workspace.Settings` it gets from `SettingsInput`, and that count may not grow. ui never assigns to
+  its controls to the fields of `workspace.Settings` it gets from `SettingsInput` (one binding per setting), and that count
+  may not grow; anything more than a binding (adding / removing rows of the web-host and terminal-profile tables, parsing
+  environment lines, values that need clamping) is a named method on `workspace.Settings` (`settings_edit.go`). The
+  Settings window's own drawing state (search-hit flag, row padding, the control a row labels, the language server
+  page's expanded rows and half-filled forms) is a `settingsForm` that `SettingsView` creates each time the window opens
+  and hangs on `Process.SettingsViewSlot()`; its helpers (`field`, `toggle`, `choice`, `number`, …) are methods on it.
+  ui never assigns to
   fields of `docs` types (`ui/docs-writes`, gated at 0): it consumes one-shot requests and moves selections through named
   methods (`d.RestoreTop()`, `d.LineFound()`, `d.TakeHunkFocus()`, `Completions.Step`, the rebase plan's `Step` / `SelRef`).
   Its own per-tab view state is the `tabView` attachment, a ui type.

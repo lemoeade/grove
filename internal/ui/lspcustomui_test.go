@@ -32,7 +32,6 @@ func TestLSPCustomSettingsPage(t *testing.T) {
 	alpha.Write("x.zz", "BAD\n")
 	beta.Write("y.zz", "ok\n")
 	sp := uiFakeLSP(t, lsptest.Config{}, "zzls")
-	lspResetUI(t)
 	a, tt, wait := newUI(t, ws, termState(t, false))
 	lspLoaded(a, wait)
 	t.Cleanup(func() { a.LSP().LSPManager().StopAll(time.Second) })
@@ -73,10 +72,10 @@ func TestLSPCustomSettingsPage(t *testing.T) {
 	if e := uitest.Settings(a).LangServers["zz"]; !e.On || e.Cmd != "zzls --stdio" || len(e.Exts) != 1 || e.Exts[0] != ".zz" {
 		t.Fatalf("添加后的设置 %+v", uitest.Settings(a).LangServers)
 	}
-	if st.HasText(app.LSPCustomErrorText(langserver.ErrCustomNoExt)) || lspForms[""].name != "" {
+	if st.HasText(app.LSPCustomErrorText(langserver.ErrCustomNoExt)) || settingsFormOf(a.W.Proc).lsp.forms[""].name != "" {
 		t.Error("添加成功后表应清空、原因去掉")
 	}
-	if lspAdding || shown(st, i18n.Tf("%s的%s", who, i18n.T("名字"))) {
+	if settingsFormOf(a.W.Proc).lsp.adding || shown(st, i18n.Tf("%s的%s", who, i18n.T("名字"))) {
 		t.Error("添加成功后表应收起")
 	}
 	// 新的一行在自定义服务器那块里、按钮上面，不用滚就看得见
@@ -136,8 +135,8 @@ func TestLSPCustomSettingsPage(t *testing.T) {
 		t.Fatal("被拒的改名也存了")
 	}
 	mustClick(t, st, i18n.Tf("还原 %s 的修改", "zz"))
-	if lspForms["zz"].name != "zz" {
-		t.Fatalf("还原后名字 %q", lspForms["zz"].name)
+	if settingsFormOf(a.W.Proc).lsp.forms["zz"].name != "zz" {
+		t.Fatalf("还原后名字 %q", settingsFormOf(a.W.Proc).lsp.forms["zz"].name)
 	}
 
 	// 删除：进程停掉、那一块没了
