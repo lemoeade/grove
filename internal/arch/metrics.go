@@ -70,8 +70,8 @@ var Metrics = []Metric{
 	{"env-fallbacks", "WORKBENCH_GED / WORKBENCH_GMD / WORKBENCH_GED_EDITOR 回退开关的字符串字面量", envFallbacks},
 	{"inversions", "反向依赖：docs→ged/gmd/mygo ui，search→docs，workspace→lsp，uikit→app/docs/workspace/ui，repo→app/ui/mygo ui", inversions},
 	{"app/embeds", "App 的嵌入字段数（靠提升用 Window / Workspace 的字段；拆掉后为 0）", appEmbeds},
-	{"uitest/app-field-refs", "ui 测试直接读写 app 包和 repo 包里声明的字段的次数（迁到 uitest 驱动后降）", uiTestFieldRefs(appPath, repoPath)},
-	{"uitest/docs-field-refs", "ui 测试直接读写 docs 包里声明的字段的次数", uiTestFieldRefs(Module + "/internal/docs")},
+	{"uitest/app-field-refs", "ui 测试直接读写 app 包和 repo 包里声明的字段的次数（迁到 uitest 驱动后降；ARCH_DEBUG=1 列出）", uiTestFieldRefs(appPath, repoPath)},
+	{"uitest/docs-field-refs", "ui 测试直接读写 docs 包里声明的字段的次数（ARCH_DEBUG=1 列出）", uiTestFieldRefs(Module + "/internal/docs")},
 }
 
 const (
@@ -926,10 +926,12 @@ func appEmbeds(p *Program) int {
 	return n
 }
 
+// uiTestFieldRefs 数 ui 测试里直接读写 declPkgs 里声明的字段的次数（ARCH_DEBUG=1 列出）。
 func uiTestFieldRefs(declPkgs ...string) func(p *Program) int {
 	return func(p *Program) int {
 		pk := p.Pkgs["internal/ui"]
 		n := 0
+		debug := os.Getenv("ARCH_DEBUG") != ""
 		for _, f := range pk.Files {
 			if !pk.IsTest(f) {
 				continue
@@ -938,6 +940,9 @@ func uiTestFieldRefs(declPkgs ...string) func(p *Program) int {
 				if sel, ok := x.(*ast.SelectorExpr); ok {
 					if s, ok := pk.Info.Selections[sel]; ok && s.Kind() == types.FieldVal && slices.Contains(declPkgs, objPkg(s.Obj())) && !seam(s) && !appPart(s) {
 						n++
+						if debug {
+							println("uitest-field:", objPkg(s.Obj())[len(Module)+1:], p.Fset.Position(sel.Pos()).String(), types.ExprString(sel))
+						}
 					}
 				}
 				return true
