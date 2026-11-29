@@ -46,7 +46,7 @@ func TestScreenshotSearchExtras(t *testing.T) {
 	tt.SetScale(2)
 	tt.SetTitleBar(shotBar)
 	uitest.SetBottomBar(a, false) // 测试里不起 shell，空终端占地方
-	r := a.Ws.Repos[0]
+	r := uitest.Repos(a)[0]
 	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	shot := func(name string, dark bool) {
@@ -60,9 +60,10 @@ func TestScreenshotSearchExtras(t *testing.T) {
 	}
 	search := func(text string, re bool) {
 		t.Helper()
-		a.Ws.Search.Query.Text, a.Ws.Search.Query.Regexp = text, re
+		uitest.SetSearchText(a, text)
+		uitest.SetSearchRegexp(a, re)
 		a.Search().SearchNow()
-		wait("搜索", func() bool { return a.Ws.Search.Done && !a.Ws.Search.Running })
+		wait("搜索", func() bool { return uitest.SearchDone(a) })
 	}
 	closeAll := func() {
 		for _, d := range a.Ed().AllDocs() {
@@ -74,30 +75,30 @@ func TestScreenshotSearchExtras(t *testing.T) {
 		closeAll()
 		a.Search().ShowReplace()
 		search("needle", false)
-		a.Ws.Search.Replace = "pin"
+		uitest.SetReplaceText(a, "pin")
 		a.Search().PreviewReplaceFirst()
 		wait("替换预览", func() bool {
 			d := a.Ed().CurrentDoc()
-			return d != nil && d.Kind == docs.ReplacePreview && d.DiffModel != nil
+			return d != nil && uitest.Kind(d) == docs.ReplacePreview && uitest.DiffModel(d) != nil
 		})
 		shot("preview", dark)
-		a.Ws.Search.Replace = "pins"
+		uitest.SetReplaceText(a, "pins")
 		shot("stale", dark)
-		a.Ws.Search.Replace = "pin"
+		uitest.SetReplaceText(a, "pin")
 
 		closeAll()
-		a.Ws.Search.Replacing = false
+		uitest.SetReplacing(a, false)
 		a.Search().OpenSearchEditor()
 		wait("搜索编辑器", func() bool {
 			d := a.Ed().CurrentDoc()
-			return d != nil && d.Kind == docs.SearchDoc && d.Buf != nil && !d.Loading
+			return d != nil && uitest.Kind(d) == docs.SearchDoc && uitest.Ready(d)
 		})
 		shot("searchdoc", dark)
 
 		closeAll()
 		search(`\b(\w+) \1\b`, true)
 		shot("advanced", dark)
-		a.Ws.Search.Query.Regexp = false
+		uitest.SetSearchRegexp(a, false)
 
 		a.Ed().ShowSidebar(workspace.ModeGit)
 		a.Ops().OpenDeleteTag(r, git.Tag{Name: "v1"})
@@ -109,12 +110,12 @@ func TestScreenshotSearchExtras(t *testing.T) {
 		a.Win().Dismiss(a.Win().Alerting())
 
 		d := a.Ed().OpenFile(r, "b.txt", true)
-		wait("b.txt", func() bool { return d.Buf != nil })
-		d.Buf.Set("x" + uitest.Text(d))
+		wait("b.txt", func() bool { return uitest.Buf(d) != nil })
+		uitest.Buf(d).Set("x" + uitest.Text(d))
 		a.Ed().ReopenWithEncoding(d, textenc.GB18030)
 		wait("重新打开的问话", func() bool { return a.Win().Confirming() != nil })
 		shot("reopen", dark)
 		a.Win().Cancel()
-		d.Buf.Undo()
+		uitest.Buf(d).Undo()
 	}
 }

@@ -152,7 +152,7 @@ func TestScreenshotMedia(t *testing.T) {
 		a, tt, wait := newUI(t, ws, termState(t, false)) // 底栏关着、shell 是 /bin/sh
 		tt.SetScale(2)
 		tt.SetTitleBar(shotBar)
-		r := a.Ws.Repos[0]
+		r := uitest.Repos(a)[0]
 		a.Repos().RefreshRepo(r, app.WhyManual)
 		wait("git status", uitest.Idle(r))
 		return a, tt, wait
@@ -168,7 +168,7 @@ func TestScreenshotMedia(t *testing.T) {
 	}
 	open := func(a *app.App, wait func(string, func() bool), rel string) {
 		t.Helper()
-		d := a.Ed().OpenFile(a.Ws.Repos[0], rel, true)
+		d := a.Ed().OpenFile(uitest.Repos(a)[0], rel, true)
 		wait(rel+" 打开", func() bool { return uitest.Ready(d) })
 	}
 
@@ -178,8 +178,8 @@ func TestScreenshotMedia(t *testing.T) {
 	shots(tt, "svg-preview")
 
 	a, tt, wait = fresh()
-	d := a.Ed().OpenFile(a.Ws.Repos[0], "assets/photo.png", true)
-	wait("photo.png", func() bool { return d.Image != nil && !d.Loading })
+	d := a.Ed().OpenFile(uitest.Repos(a)[0], "assets/photo.png", true)
+	wait("photo.png", func() bool { return uitest.Image(d) != nil && !uitest.Loading(d) })
 	a.Win().RequestFocus(app.FocusEditor)
 	tt.Frame()
 	tt.Frame()
@@ -190,8 +190,11 @@ func TestScreenshotMedia(t *testing.T) {
 	shots(tt, "image-zoom")
 
 	a, tt, wait = fresh()
-	a.Ed().ShowDiffFor(a.Ws.Repos[0], "assets/icon.png")
-	wait("icon.png 的 diff", func() bool { d := a.Ed().CurrentDoc(); return d != nil && !d.Loading && d.ImgDiff != nil })
+	a.Ed().ShowDiffFor(uitest.Repos(a)[0], "assets/icon.png")
+	wait("icon.png 的 diff", func() bool {
+		d := a.Ed().CurrentDoc()
+		return d != nil && !uitest.Loading(d) && uitest.ImgDiff(d) != nil
+	})
 	shots(tt, "image-diff")
 
 	a, tt, wait = fresh()
@@ -205,18 +208,15 @@ func TestScreenshotMedia(t *testing.T) {
 
 	if rd := os.Getenv("WORKBENCH_SHOT_RENDER"); rd != "" {
 		a, tt, wait = fresh()
-		a.W.RenderOpen = func() (render.Backend, error) { return &shotRender{dir: rd, seen: map[string]bool{}}, nil }
-		t.Cleanup(func() {
-			if a.W.Rend != nil {
-				a.W.Rend.Close()
-			}
-		})
+		uitest.FakeRenderer(t, a, func() (render.Backend, error) { return &shotRender{dir: rd, seen: map[string]bool{}}, nil })
 		open(a, wait, "docs/design.md")
 		a.Exec("view.markdownPreview")
 		for _, dark := range []bool{false, true} {
 			tt.SetDark(dark)
 			tt.Frame() // 这一帧才要深色的那些
-			wait("图和公式", func() bool { return !tt.HasText(i18n.T("渲染中…")) && a.W.Rend != nil && !a.W.Rend.Busy() })
+			wait("图和公式", func() bool {
+				return !tt.HasText(i18n.T("渲染中…")) && uitest.Renderer(a) != nil && !uitest.Renderer(a).Busy()
+			})
 			tt.Frame()
 			tt.Frame()
 			writeShot(t, tt, dir, "diagrams"+suffix(dark))
@@ -226,7 +226,7 @@ func TestScreenshotMedia(t *testing.T) {
 	}
 
 	a, tt, wait = fresh()
-	d = a.Ed().OpenFile(a.Ws.Repos[0], "src/main.go", true)
+	d = a.Ed().OpenFile(uitest.Repos(a)[0], "src/main.go", true)
 	wait("main.go", func() bool { return uitest.Ready(d) })
 	a.Win().RequestFocus(app.FocusEditor)
 	tt.Frame()
@@ -259,7 +259,7 @@ func TestScreenshotMedia(t *testing.T) {
 	}
 
 	a, tt, wait = fresh()
-	d = a.Ed().OpenFile(a.Ws.Repos[0], "src/long.go", true)
+	d = a.Ed().OpenFile(uitest.Repos(a)[0], "src/long.go", true)
 	wait("long.go", func() bool { return uitest.Ready(d) })
 	a.Win().RequestFocus(app.FocusEditor)
 	tt.Frame()

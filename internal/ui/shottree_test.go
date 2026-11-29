@@ -61,12 +61,12 @@ func TestScreenshotTreeCompare(t *testing.T) {
 	a, tt, wait := newUI(t, testutil.Workspace(t, shop.Root), stateDir)
 	tt.SetScale(2)
 	tt.SetTitleBar(shotBar)
-	r := a.Ws.Repos[0]
+	r := uitest.Repos(a)[0]
 	a.Repos().RefreshRepo(r, app.WhyManual)
-	r.Expanded = true
-	r.Files.SetOpen("src", true)
+	uitest.SetRepoExpanded(r, true)
+	uitest.Files(r).SetOpen("src", true)
 	a.Tree().EnsureFiles(r)
-	wait("文件列表", func() bool { return uitest.Idle(r)() && r.Files.Loaded && uitest.RepoTree(r).Excluded == 2 })
+	wait("文件列表", func() bool { return uitest.Idle(r)() && uitest.Files(r).Loaded && uitest.RepoTree(r).Excluded == 2 })
 	shot := func(name string, dark bool) {
 		t.Helper()
 		tt.Frame()
@@ -107,13 +107,13 @@ func TestScreenshotTreeCompare(t *testing.T) {
 		tt.Move(900, 500)
 
 		cmp := a.Tree().CompareFiles(filepath.Join(shop.Root, "src", "cart.go"), filepath.Join(shop.Root, "src", "legacy", "cart_old.go"))
-		wait("读比较", func() bool { return cmp != nil && !cmp.Loading })
+		wait("读比较", func() bool { return cmp != nil && !uitest.Loading(cmp) })
 		shot("compare", dark)
 		clipDoc := a.Tree().CompareClipboard(r, "src/price.go")
-		wait("读剪贴板比较", func() bool { return clipDoc != nil && !clipDoc.Loading })
+		wait("读剪贴板比较", func() bool { return clipDoc != nil && !uitest.Loading(clipDoc) })
 		shot("compare-clip", dark)
 
-		a.W.Lay.BottomH = 400
+		uitest.Layout(a).BottomH = 400
 		if !dark {
 			a.Palette().RunCommand(r, "commit")
 		} else {
@@ -122,7 +122,7 @@ func TestScreenshotTreeCompare(t *testing.T) {
 		_, _, p := a.Term().ActivePane()
 		wait("编辑器开了", func() bool {
 			tt.Frame()
-			return p.Term != nil && strings.Contains(p.Term.Text(), "# Please enter the commit message")
+			return uitest.Term(p) != nil && strings.Contains(uitest.Term(p).Text(), "# Please enter the commit message")
 		})
 		shot("git-terminal", dark)
 	}
