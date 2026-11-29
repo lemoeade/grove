@@ -151,9 +151,24 @@ func (d *Diff) ReplaceAll() int {
 
 // CloseFind 关查找条，键盘还给视图。
 func (d *editLayer) CloseFind() {
-	d.Find.Open = false
+	d.Find.Open, d.scope = false, nil
 	d.focus = true
 }
+
+// toggleFindScope 开 / 关“在选区里查找”：开的时候只找现在选中的那段（没选字时不开），开查找条。
+func (d *editLayer) toggleFindScope() {
+	if d.scope != nil {
+		d.scope = nil
+	} else if !d.sel.empty() {
+		a, b := d.sel.span()
+		d.scope = &[2]pos{a, b}
+		d.Find.Open, d.Find.Focus = true, true
+	}
+	d.findQ = "\x00"
+}
+
+// FindInSelection 是查找只找选区里的（开着“在选区里查找”）。
+func (d *editLayer) FindInSelection() bool { return d.scope != nil }
 
 // SetFind 按 q 找（和上次一样不重找）；q 变了时当前那处换成视口顶上往下的第一处，滚过去。
 func (d *Diff) SetFind(q string) {
@@ -215,6 +230,10 @@ func (d *Diff) search() {
 				return
 			}
 			s := at + k
+			if sc := d.scope; sc != nil && (pos{line, s}.less(sc[0]) || sc[1].less(pos{line, s + len(q)})) {
+				at = s + len(q)
+				continue
+			}
 			d.findAt[lineKey{side, line}] = append(d.findAt[lineKey{side, line}], len(d.matches))
 			d.matches = append(d.matches, match{side: side, line: line, start: s, end: s + len(q), nl: nl})
 			at = s + len(q)
@@ -358,7 +377,7 @@ func (d *editLayer) occTick(c *wui.Context, s *Style, cur string) {
 	o := &d.occRest
 	word, line, from := "", -1, 0
 	var ver uint64
-	if cur != "" && d.buf != nil && !s.NoWordOccur && len(s.Extra) == 0 && d.sel.side == 1 && d.sel.empty() {
+	if cur != "" && d.buf != nil && !s.NoWordOccur && len(d.extra) == 0 && d.sel.side == 1 && d.sel.empty() {
 		ver = d.buf.Version()
 		src := cur
 		if a, b := identAt(src, d.sel.b.off); b > a {

@@ -14,15 +14,10 @@ func TestWordOccurrences(t *testing.T) {
 	b := editor.NewBuffer("foo := bar(foo)\nfoox foo_ foo\n")
 	lt := wui.LightTheme()
 	th := editor.DefaultTheme(lt)
-	extra := false
 	view := func(c *wui.Context) {
-		var ex []Range
-		if extra {
-			ex = []Range{{}}
-		}
 		d.SetBuffer(b, nil)
 		wui.Column(c).Width(600).Height(400).Children(func() {
-			View(c, "ed", d, Style{Code: th, Font: wui.Font{Size: 13}, Buf: b, Extra: ex})
+			View(c, "ed", d, Style{Code: th, Font: wui.Font{Size: 13}, Buf: b})
 		})
 	}
 	tt := wui.NewTester(view, 600, 400)
@@ -60,8 +55,8 @@ func TestWordOccurrences(t *testing.T) {
 	if d.occ != "" {
 		t.Fatalf("不在词上不该涂：%q", d.occ)
 	}
-	extra = true // 多光标：不涂
-	d.PlaceCaret(0, 9)
+	d.PlaceCaret(0, 9) // 多光标：不涂
+	d.extra = []selection{{side: 1}}
 	tt.Advance(OccurRest + 10*time.Millisecond)
 	if d.occ != "" {
 		t.Fatalf("多光标时不该涂：%q", d.occ)

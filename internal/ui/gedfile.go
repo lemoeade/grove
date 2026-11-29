@@ -21,10 +21,10 @@ import (
 // 都是 ged 的；mygo 的 editor.State（d.St）还在，缓冲区、光标和选中的字和它对齐着，所以 App 那边照旧问 St 的光标、
 // 调 St.GoTo / St.Select，代码片段、词补全、格式化、拖进来的字都不用改。对齐的规矩：
 //   - 每帧画之前：St 的选择和上次对齐时（Doc.EdSel）不一样，就是 App 那边挪过光标，把最新的那个给 ged（滚进视图），
-//     别的光标（多光标）当 Style.Extra 画；
-//   - ged 接了事件以后（Style.Changed）：ged 的选择变了就推给 St（只剩一个光标）。
+//     几个光标都给；
+//   - ged 接了事件以后（Style.Changed）：ged 的选择变了就推给 St。
 //
-// 多光标由 St 做（ged 只有一个光标）：St 有不止一个选择时，打字、按键在 Style.Intercept 里交给 St；⌥点击加光标。
+// 多光标是 ged 的（打字、按键、⌥点击加光标都在 ged 里做），几个光标都和 St 对齐。
 // 补全列表、悬停提示是这里画的（ged 不认 App），跳到定义走 App。
 
 // stickyOn：d 的编辑器要不要粘性滚动——设置开着、是文件标签、读好了、不是大文件和十六进制（Outline 再看语言和大小）。
@@ -48,35 +48,36 @@ func edSel(b *text.Buffer, r ged.Range) text.Selection {
 	return text.Selection{Anchor: b.Offset(text.Pos{Line: r.AL, Col: r.AO}), Head: b.Offset(text.Pos{Line: r.BL, Col: r.BO})}
 }
 
-// edPull 把 St 的选择给 ged（App 那边挪过光标时），返回别的光标（多光标时 ged 当 Extra 画）。
-func edPull(d *docs.Doc) []ged.Range {
+// edPull 把 St 的选择给 ged（App 那边挪过光标时）：几个光标都给，主光标最后。
+func edPull(d *docs.Doc) {
 	sels := d.Selections()
+	if slices.Equal(sels, d.EdSel) {
+		return
+	}
 	prim := d.Selection()
-	if !slices.Equal(sels, d.EdSel) {
-		d.Ed.SetSelection(edRange(d.Buf, prim), true)
-		d.EdSel = sels
-		d.EdRange = d.Ed.Selection()
-	}
-	if len(sels) < 2 {
-		return nil
-	}
-	extra := make([]ged.Range, 0, len(sels)-1)
+	rs := make([]ged.Range, 0, len(sels))
 	for _, s := range sels {
 		if s != prim {
-			extra = append(extra, edRange(d.Buf, s))
+			rs = append(rs, edRange(d.Buf, s))
 		}
 	}
-	return extra
+	d.Ed.SetSelections(append(rs, edRange(d.Buf, prim)), true)
+	d.EdSel = sels
+	d.EdRange = d.Ed.Selections()
 }
 
 // edPush 把 ged 的选择推给 St（ged 的变了才推）。
 func edPush(d *docs.Doc) {
-	r := d.Ed.Selection()
-	if r == d.EdRange {
+	rs := d.Ed.Selections()
+	if slices.Equal(rs, d.EdRange) {
 		return
 	}
-	d.EdRange = r
-	d.SetSelections(edSel(d.Buf, r))
+	d.EdRange = rs
+	sels := make([]text.Selection, len(rs))
+	for i, r := range rs {
+		sels[i] = edSel(d.Buf, r)
+	}
+	d.SetSelections(sels...)
 	d.EdSel = d.Selections()
 }
 
@@ -88,13 +89,12 @@ func gedFile(a *app.App, c *wui.Context, d *docs.Doc, keys func(wui.InputEvent) 
 	g := d.Ed
 	d.EdOn = true
 	g.SetBuffer(d.Buf, d.Buf.Language())
-	extra := edPull(d)
+	edPull(d)
 	t := c.Theme()
 	s := gedEditorStyle(a, t)
 	s.Label = d.EditLabel() // “编辑 a.go”，和 mygo 的编辑器一样
 	s.Buf = d.Buf
 	s.ReadOnly = !edWritable(d)
-	s.Extra = extra
 	s.Paste = func() string { return a.W.Proc.ReadClipboard() }
 	s.Copy = func(txt string) { a.W.Proc.CopyText(txt) }
 	s.Bindings = app.EditorBindings()
@@ -182,14 +182,6 @@ func gedFile(a *app.App, c *wui.Context, d *docs.Doc, keys func(wui.InputEvent) 
 				return true
 			}
 		}
-		if ev.Kind == wui.InputPointerDown && ev.Button == 0 && ev.Mods&wui.Alt != 0 && ev.Mods&(wui.Super|wui.Ctrl|wui.Shift) == 0 {
-			if line, off, ok := g.PointAt(ev.X, ev.Y); ok { // ⌥点击：多加一个光标
-				o := d.Buf.Offset(text.Pos{Line: line, Col: off})
-				d.SetSelections(append(d.Selections(), text.Selection{Anchor: o, Head: o})...)
-				g.Focus()
-				return true
-			}
-		}
 		if ev.Kind == wui.InputText {
 			typed = isWordText(ev.Text)
 			trig = !typed && a.CompletionTrigger(d, ev.Text)
@@ -197,10 +189,7 @@ func gedFile(a *app.App, c *wui.Context, d *docs.Doc, keys func(wui.InputEvent) 
 				d.EdCompl = nil
 			}
 		}
-		if len(d.Selections()) < 2 {
-			return false
-		}
-		return edMulti(a, d, ev, s.Keys)
+		return false
 	}
 	s.Changed = func() {
 		edPush(d)
@@ -300,66 +289,9 @@ func bracketColors(t *wui.Theme) []wui.Color {
 	return []wui.Color{wui.Hex("#0431FA"), wui.Hex("#319331"), wui.Hex("#7B3814")}
 }
 
-// edMulti 是多光标时的事件：交给 St 做（ged 只画结果）。键按键位表查成命令，St 执行；打字、粘贴插到每个光标处；
-// Esc 只留最新的光标。查找、跳行、补全、跳到定义这些照单个光标的路走（edFallback）。
-func edMulti(a *app.App, d *docs.Doc, ev wui.InputEvent, keys func(wui.InputEvent) bool) bool {
-	switch ev.Kind {
-	case wui.InputText:
-		d.Insert(ev.Text)
-		return true
-	case wui.InputCommand:
-		switch ev.Text {
-		case "copy", "cut", "paste", "undo", "redo", "selectAll":
-			return edRunMulti(a, d, map[string]text.Command{"copy": text.Copy, "cut": text.Cut, "paste": text.Paste,
-				"undo": text.Undo, "redo": text.Redo, "selectAll": text.SelectAll}[ev.Text])
-		}
-	case wui.InputKeyDown:
-		if keys(ev) {
-			return true
-		}
-		if ev.Key == wui.KeyEscape && ev.Mods == 0 {
-			d.SetSelections(d.Selection())
-			return true
-		}
-		cmd, eaten := d.Ed.Lookup(ev)
-		if eaten {
-			return true
-		}
-		if cmd == text.NoCommand {
-			return false
-		}
-		return edRunMulti(a, d, cmd)
-	}
-	return false
-}
-
-// edRunMulti 在 St 上执行一个命令（多光标时）：剪贴板走 Grove 的（St 没有画就碰不到窗口的剪贴板），
-// 要界面的（查找、跳行、补全……）走 edFallback。
-func edRunMulti(a *app.App, d *docs.Doc, cmd text.Command) bool {
-	switch cmd {
-	case text.Copy, text.Cut:
-		if txt := d.SelectedText(); txt != "" {
-			a.W.Proc.CopyText(txt)
-			if cmd == text.Cut {
-				d.Insert("")
-			}
-		}
-		return true
-	case text.Paste:
-		d.Insert(a.W.Proc.ReadClipboard())
-		return true
-	case text.Find, text.FindReplace, text.FindNext, text.FindPrevious, text.GoToLine, text.ShowCompletions,
-		text.GoToDefinition, text.ShowHover:
-		d.SetSelections(d.Selection())
-		return d.Ed.Command(cmd)
-	}
-	d.Exec(cmd)
-	return true
-}
-
-// edFallback 是 ged 自己不做的命令：跳行开命令面板的 ":"，补全、跳到定义、悬停走 App，别的交给 St（多加光标、
-// 选下一处一样的……），做完把 St 的选择拉回 ged。
+// edFallback 是 ged 自己不做的命令：跳行开命令面板的 ":"，补全、跳到定义、悬停、丢弃这一块走 App。
 func edFallback(a *app.App, d *docs.Doc, cmd text.Command) bool {
+	edPush(d) // ged 刚挪过的光标先推给 St：下面问的是 St 的光标
 	switch cmd {
 	case text.GoToLine:
 		a.OpenPalette(":")
@@ -378,10 +310,10 @@ func edFallback(a *app.App, d *docs.Doc, cmd text.Command) bool {
 			edHover(a, d, d.Caret())
 		}
 		return true
+	case text.RevertHunk:
+		return app.RevertHunkAt(d, d.CaretPos().Line)
 	}
-	ok := d.Exec(cmd)
-	edPull(d)
-	return ok
+	return false
 }
 
 // edHover 给 off 处的名字开悬停提示（没有声明的关掉）。

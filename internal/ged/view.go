@@ -99,8 +99,6 @@ type Style struct {
 	Definition func(line, off int)
 	// NoWordOccur 是不涂光标下那个词的别处（搜索编辑器：底色是搜到的那几处；十六进制没有词）。选中的字的别处照涂。
 	NoWordOccur bool
-	// Extra 是另外几个光标 / 选中的字（多光标：界面那边从 mygo 的 State 拿来），画得和主的一样。
-	Extra []Range
 	// Changes 是行号右边那道改动的竖条（VS Code 的 dirty diff：加的绿、改的蓝，删的在下一行顶上画个红三角），
 	// 按 Start 排好；颜色是 Code.Added / Modified / Deleted。
 	Changes []Change
@@ -262,7 +260,7 @@ type dwellState struct {
 // editLayer 是 Diff 怎么改：就地编辑、光标和选区、选行、撤销分组、和弦，加上查找（findState）。
 type editLayer struct {
 	findState
-	sel       selection
+	multiState
 	selecting bool // 正按着拖选
 	side      int  // 上次按在哪边（⌘A 全选那边，← → 横着滚那边）
 	focus     bool // 按下了：下一帧把键盘焦点给视图
@@ -304,6 +302,7 @@ type findState struct {
 	occ        string            // 这一帧选中的字（occurrence 用，见 occurText）
 	occWord    bool              // occ 是光标下的词（整词才算，见 occTick），不是选中的字
 	occRest    occRest           // 光标停在哪个词上、停了多久（occTick）
+	scope      *[2]pos           // 在选区里查找：只找 [scope[0], scope[1]) 里的（单栏）
 }
 
 // findTop 是查找条离视图顶多远。
@@ -541,7 +540,7 @@ func (d *Diff) refold() {
 }
 
 // rowSide 是统一视图里 row 的字是哪边的：删掉的行是旧的，别的（没改的、加的、折叠）按新的。
-func (d *Diff) rowSide(r Row) int {
+func (r Row) side() int {
 	if r.Kind == Deleted {
 		return 0
 	}
@@ -632,12 +631,15 @@ func (d *diffLayer) FoldDirs(i int) (up, down bool) {
 }
 
 // Selected 是选中的字（没选是 ""）。行尾的 \r 不算。
-func (d *Diff) Selected() string {
-	if d.sel.empty() {
+func (d *Diff) Selected() string { return d.textOf(d.sel) }
+
+// textOf 是 c 选中的字（没选是 ""）。行尾的 \r 不算。
+func (d *diffLayer) textOf(c selection) string {
+	if c.empty() {
 		return ""
 	}
-	a, b := d.sel.span()
-	lines := d.lines[d.sel.side]
+	a, b := c.span()
+	lines := d.lines[c.side]
 	var out strings.Builder
 	for l := a.line; l <= b.line && l < len(lines); l++ {
 		t := strings.TrimSuffix(lines[l], "\r")
@@ -1364,12 +1366,14 @@ func (d *Diff) input(ev wui.InputEvent, s *Style) bool {
 	case wui.InputCommand:
 		switch ev.Text {
 		case "copy":
-			if d.sel.empty() || s.Copy == nil {
+			t := d.copyText(d.snapSel())
+			if t == "" || s.Copy == nil {
 				return false
 			}
-			s.Copy(d.Selected())
+			s.Copy(t)
 			return true
 		case "selectAll":
+			d.collapse()
 			d.SelectAll(d.side)
 			return true
 		}
@@ -1440,7 +1444,7 @@ func (d *Diff) input(ev wui.InputEvent, s *Style) bool {
 			side = 1
 		}
 		if d.unified && i >= 0 {
-			side = d.rowSide(d.row(i))
+			side = d.row(i).side()
 		}
 		d.side = side
 		if d.pickLine(ev, i, side, g, s) {
@@ -1451,6 +1455,19 @@ func (d *Diff) input(ev wui.InputEvent, s *Style) bool {
 			d.sel = selection{side: 1, a: p, b: p} // ⌘点：光标放过去，跳到那个名字的定义
 			s.Definition(p.line, p.off)
 			return true
+		}
+		before := d.snapSel()
+		defer d.noteSel(before)
+		if d.plain && d.buf != nil && side == 1 && ev.Mods&(wui.Super|wui.Shift|wui.Alt|wui.Ctrl) == wui.Alt && ev.Clicks == 1 {
+			d.extra = append(d.extra, d.sel) // ⌥点：多加一个光标（拖着选的是新的这个）
+			all := append(slices.Clone(d.extra), selection{side: 1, a: p, b: p})
+			d.setCursors(all, len(all)-1)
+			d.reveal = false
+			d.selecting = true
+			return true
+		}
+		if ev.Mods&wui.Shift == 0 {
+			d.collapse()
 		}
 		switch {
 		case ev.Mods&wui.Shift != 0 && !d.sel.empty() && d.sel.side == side: // ⇧ 点：从原来的起点选到这
@@ -1505,7 +1522,7 @@ func (d *Diff) input(ev wui.InputEvent, s *Style) bool {
 			d.hover = hv
 			return true
 		}
-		gut := !inBar && d.canPick(s) && d.inGutter(ev.X, g)
+		gut := !inBar && s.canPick() && g.inGutter(ev.X)
 		z := 0
 		if hv >= 0 && !inBar {
 			z = d.foldZone(hv, ev.X, g)
@@ -1561,10 +1578,10 @@ func (d *Diff) splitInput(ev wui.InputEvent, g geom, inBar bool) (took, handled 
 }
 
 // canPick 是能不能点行号选行。
-func (d *Diff) canPick(s *Style) bool { return s.Lines != nil && s.SetLines != nil }
+func (s *Style) canPick() bool { return s.Lines != nil && s.SetLines != nil }
 
 // inGutter 是 x 在不在那边的行号、+ − 上（正文左边）。
-func (d *Diff) inGutter(x float32, g geom) bool {
+func (g geom) inGutter(x float32) bool {
 	side := 0
 	if x >= g.paneX[1] {
 		side = 1
@@ -1575,7 +1592,7 @@ func (d *Diff) inGutter(x float32, g geom) bool {
 // pickLine 是按在行号上：选那一行（⇧ 点从起点选到这，同一边才算），接着拖动扩大。按的不是行号、那边是空行、
 // 不能选行时返回 false，照选字走。
 func (d *Diff) pickLine(ev wui.InputEvent, i, side int, g geom, s *Style) bool {
-	if !d.canPick(s) || i < 0 || d.row(i).Kind == Fold || !d.inGutter(ev.X, g) {
+	if !s.canPick() || i < 0 || d.row(i).Kind == Fold || !g.inGutter(ev.X) {
 		return false
 	}
 	line := lineOf(d.row(i), side)
@@ -1625,7 +1642,7 @@ func (d *Diff) onKey(ev wui.InputEvent, g geom, s *Style) bool {
 			d.sel = selection{}
 			return true
 		}
-		if d.canPick(s) {
+		if s.canPick() {
 			if _, _, _, ok := s.Lines(); ok {
 				s.SetLines(0, 0, 0, false)
 				d.anchor = -1
@@ -1756,7 +1773,7 @@ func (d *Diff) paint(p *wui.Painter, r wui.Rect, g geom, s *Style) {
 	d.prepGuides(s)
 	d.prepSticky(g, s)
 	d.lsel = lineSel{}
-	if d.canPick(s) {
+	if s.canPick() {
 		side, a, b, ok := s.Lines()
 		d.lsel = lineSel{side: side, a: min(a, b), b: max(a, b), ok: ok}
 	}
@@ -1779,7 +1796,7 @@ func (d *Diff) paint(p *wui.Painter, r wui.Rect, g geom, s *Style) {
 			continue
 		}
 		if d.unified {
-			side := d.rowSide(row)
+			side := row.side()
 			line := lineOf(row, side)
 			var w []Span
 			if o, ok := d.pairs[side][line]; ok { // 配成对的删 / 加：行里改了的字
@@ -1917,18 +1934,18 @@ func (d *Diff) paintCell(p *wui.Painter, r wui.Rect, g geom, s *Style, side int,
 				p.Fill(wui.Rect{X: sx + rc.X, Y: vy(rc.Y) + 1, W: rc.W, H: g.lh - 2}, c, 2)
 			}
 		}
-		for _, e := range s.Extra { // 多光标：另外几个选中的字
+		for _, e := range d.extra { // 多光标：另外几个选中的字
 			if side != 1 {
 				break
 			}
-			d.paintSelOf(selection{side: 1, a: pos{e.AL, e.AO}, b: pos{e.BL, e.BO}}, p, l, line, sx, vy, g, s)
+			paintSel(e, p, l, line, sx, vy, g, s)
 		}
 		if !d.sel.empty() {
 			switch {
 			case d.sel.side == side:
-				d.paintSel(p, l, line, sx, vy, g, s)
+				paintSel(d.sel, p, l, line, sx, vy, g, s)
 			case d.unified && kind == Same: // 统一视图里没改的行两边一样：选的是旧的一边也涂
-				d.paintSel(p, l, lineOf(row, d.sel.side), sx, vy, g, s)
+				paintSel(d.sel, p, l, lineOf(row, d.sel.side), sx, vy, g, s)
 			}
 		}
 		d.paintSpaces(p, l, side, line, sx, vy, g, s)
@@ -1945,16 +1962,16 @@ func (d *Diff) paintCell(p *wui.Painter, r wui.Rect, g geom, s *Style, side int,
 		p.TextLayout(l.l, sx, ty, s.Code.Text)
 		if d.plain {
 			d.paintSquiggles(p, l, line, sx, vy, g, s)
-			d.paintNotes(p, l, line, sx, vy, g, s)
+			paintNotes(p, l, line, sx, vy, g, s)
 			d.paintEllipsis(p, r, l, line, sx, y, g, s)
 		}
 		if side == 1 && d.buf != nil && d.focused && d.sel.side == 1 && line == d.sel.b.line {
 			d.paintCaret(p, r, l, sx, vy, g, s)
 		}
 		if side == 1 && d.buf != nil && d.focused {
-			for _, e := range s.Extra {
-				if e.BL == line {
-					d.paintBar(p, l, e.BO, sx, vy, g, s)
+			for _, e := range d.extra {
+				if e.b.line == line {
+					paintBar(p, l, e.b.off, sx, vy, g, s)
 				}
 			}
 		}
@@ -1962,7 +1979,7 @@ func (d *Diff) paintCell(p *wui.Painter, r wui.Rect, g geom, s *Style, side int,
 }
 
 // paintBar 画多光标里另外的一个光标（和主的一样，2 pt 宽）。
-func (d *Diff) paintBar(p *wui.Painter, l *lineLayout, off int, sx float32, vy func(float32) float32, g geom, s *Style) {
+func paintBar(p *wui.Painter, l *lineLayout, off int, sx float32, vy func(float32) float32, g geom, s *Style) {
 	cr := l.l.Caret(l.u16[min(max(off, 0), len(l.u16)-1)])
 	c := s.Code.Cursor
 	if c.A == 0 {
@@ -2052,12 +2069,8 @@ func (d *editLayer) paintCaret(p *wui.Painter, r wui.Rect, l *lineLayout, sx flo
 	d.caretBox = wui.Rect{X: x - 1 - r.X, Y: y - r.Y, W: 2, H: g.lh}
 }
 
-// paintSel 涂这一行里选中的那段；选到下一行的，行尾多涂半个字宽（像编辑器里选中的换行）。
-func (d *Diff) paintSel(p *wui.Painter, l *lineLayout, line int, sx float32, vy func(float32) float32, g geom, s *Style) {
-	d.paintSelOf(d.sel, p, l, line, sx, vy, g, s)
-}
-
-func (d *Diff) paintSelOf(sl selection, p *wui.Painter, l *lineLayout, line int, sx float32, vy func(float32) float32, g geom, s *Style) {
+// paintSel 涂 sl 在第 line 行里选中的那段。
+func paintSel(sl selection, p *wui.Painter, l *lineLayout, line int, sx float32, vy func(float32) float32, g geom, s *Style) {
 	if sl.empty() {
 		return
 	}

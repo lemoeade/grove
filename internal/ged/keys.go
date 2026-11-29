@@ -71,11 +71,46 @@ func (d *Diff) editKey(ev wui.InputEvent, g geom, s *Style) bool {
 	if !ok || d.compose != "" { // 输入法正拼着字：键归它
 		return false
 	}
-	if !d.runEdit(d.command(ev, s), c, g, s) {
+	if !d.exec(d.command(ev, s), c, g, s) {
 		return false
 	}
 	d.clamp(g)
 	return true
+}
+
+// exec 做一个编辑器命令：几个光标时各自做（multiCmd）；记下选区变化（撤销选区变化用）。
+func (d *Diff) exec(cmd editor.Command, c pos, g geom, s *Style) bool {
+	before := d.snapSel()
+	var ok bool
+	switch {
+	case len(d.extra) == 0:
+		ok = d.runEdit(cmd, c, g, s)
+	case s.ReadOnly && mutating(cmd):
+		ok = true
+	case cmd == editor.Cancel:
+		d.collapse()
+		d.reveal, ok = true, true
+	case collapseCmd(cmd): // 一次性的命令只照主光标做
+		d.collapse()
+		ok = d.runEdit(cmd, d.sel.b, g, s)
+	case blockCmd(cmd):
+		ok = d.eachBlock(cmd, g, s)
+	case cursorCmd(cmd):
+		d.eachCursor(s, func(int) {
+			if d.runEdit(cmd, d.sel.b, g, s) {
+				ok = true
+			}
+		})
+	default:
+		ok = d.runEdit(cmd, d.sel.b, g, s)
+	}
+	if cmd != editor.UndoSelection && cmd != editor.RedoSelection {
+		d.noteSel(before)
+	}
+	if cmd != editor.SelectLarger && cmd != editor.SelectSmaller && cmd != chordPending {
+		d.larger = nil
+	}
+	return ok
 }
 
 // runEdit 做一个编辑器命令；ged 不做的返回 false。
@@ -187,17 +222,26 @@ func (d *Diff) runEdit(cmd editor.Command, c pos, g geom, s *Style) bool {
 		}
 		d.sel = selection{side: 1, a: a, b: end}
 		d.reveal = true
-	case editor.SelectNext:
-		if !d.sel.empty() && s.Fallback != nil { // 单栏编辑器：⌘D 再按是多加一个光标（交给 Fallback）
-			return s.Fallback(cmd)
+	case editor.SelectNext, editor.SelectPrevious:
+		if cmd == editor.SelectPrevious && !d.plain {
+			return false
 		}
-		if d.sel.empty() {
-			d.sel = d.wordAt(1, c)
-			d.sel.side = 1
-		} else if n, ok := d.nextOccurrence(d.Selected(), b); ok {
-			d.sel = n
+		all, prim := d.cursors()
+		d.setCursors(d.nextCursors(all, prim, cmd == editor.SelectPrevious))
+	case editor.SelectAllMatches, editor.AddCursorAbove, editor.AddCursorBelow, editor.SplitSelectionIntoLines,
+		editor.SelectLarger, editor.SelectSmaller, editor.UndoSelection, editor.RedoSelection, editor.DuplicateSelection,
+		editor.UseSelectionForFind, editor.FindInSelection, editor.NextHunk, editor.PreviousHunk:
+		if !d.plain {
+			return false
 		}
-		d.reveal = true
+		return d.plainCommand(cmd, g, s)
+	case editor.Uppercase, editor.Lowercase, editor.TitleCase, editor.SnakeCase, editor.KebabCase, editor.CamelCase,
+		editor.PascalCase:
+		d.convertCase(s, caseFunc(cmd))
+	case editor.SortLines, editor.SortLinesCaseInsensitive, editor.ReverseLines, editor.UniqueLines:
+		d.manipLines(s, lineFunc(cmd))
+	case editor.Undo, editor.Redo:
+		d.undo(s, cmd == editor.Redo)
 	case editor.Cancel:
 		if d.sel.empty() {
 			return false
@@ -929,7 +973,9 @@ func mutating(cmd editor.Command) bool {
 		editor.Newline, editor.NewlineBelow, editor.NewlineAbove, editor.MoveLinesUp, editor.MoveLinesDown,
 		editor.DuplicateLinesUp, editor.DuplicateLinesDown, editor.JoinLines, editor.Transpose, editor.Tab, editor.Indent,
 		editor.Outdent, editor.Backtab, editor.ToggleComment, editor.ToggleBlockComment, editor.TrimTrailingWhitespace,
-		editor.Undo, editor.Redo:
+		editor.Undo, editor.Redo, editor.DuplicateSelection, editor.SortLines, editor.SortLinesCaseInsensitive,
+		editor.ReverseLines, editor.UniqueLines, editor.Uppercase, editor.Lowercase, editor.TitleCase, editor.SnakeCase,
+		editor.KebabCase, editor.CamelCase, editor.PascalCase, editor.RevertHunk:
 		return true
 	}
 	return false

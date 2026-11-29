@@ -4,6 +4,12 @@ What changed in each version, newest first.
 
 ## Unreleased
 
+- Multiple carets run in Grove's own editor: typing, paste, deleting and moving with several carets is one undo step,
+  line commands (move, duplicate, indent, comment) treat carets on touching lines as one block, and copying with
+  several carets puts each one's text on its own line (pasting that many lines puts one at each caret). Select All
+  Occurrences, Add Cursor Above / Below, Split Selection into Lines, Expand / Shrink Selection, Undo / Redo Selection,
+  Duplicate Selection, Use Selection for Find, case conversion and Sort / Reverse / Unique Lines run there too, and
+  Find in Selection limits the find bar to the selected text.
 - Read-only tabs (history versions, locked files, files whose encoding can't be written back, local history snapshots)
   use Grove's own editor like editable files: same minimap, sticky scroll, find bar and change bars, with a steady
   caret. Typing, paste, undo and editing commands do nothing there, and Tab / ⇧Tab move the keyboard on.

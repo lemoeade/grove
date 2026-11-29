@@ -118,7 +118,7 @@ func squiggle(p *wui.Painter, x0, x1, y float32, c wui.Color) {
 }
 
 // paintNotes 画第 line 行行尾后面的淡字（Style.Notes）。
-func (d *Diff) paintNotes(p *wui.Painter, l *lineLayout, line int, sx float32, vy func(float32) float32, g geom, s *Style) {
+func paintNotes(p *wui.Painter, l *lineLayout, line int, sx float32, vy func(float32) float32, g geom, s *Style) {
 	if len(l.u16) == 0 {
 		return
 	}

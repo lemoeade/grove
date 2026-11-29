@@ -564,6 +564,7 @@ func (d *Diff) SetSelection(r Range, reveal bool) {
 		d.revealLine(b.line)
 	}
 	d.sel = selection{side: 1, a: a, b: b}
+	d.extra = nil
 	d.side, d.goalX = 1, -1
 	d.endGroup()
 	if !reveal {
@@ -797,7 +798,7 @@ func (d *Diff) Command(cmd editor.Command) bool {
 	if !ok {
 		c = d.sel.b
 	}
-	if !d.runEdit(cmd, c, g, s) {
+	if !d.exec(cmd, c, g, s) {
 		return false
 	}
 	d.clamp(g)

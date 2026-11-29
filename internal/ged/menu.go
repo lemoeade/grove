@@ -57,7 +57,7 @@ func (d *Diff) menuAt(ev wui.InputEvent, g geom, s *Style) {
 	}
 	i := d.rowAt(ev.Y, g)
 	if d.unified && i >= 0 {
-		side = d.rowSide(d.row(i))
+		side = d.row(i).side()
 	}
 	d.spot = Spot{Side: side, Line: -1, Hunk: -1, New: d.newLineFrom(i), Fold: -1}
 	if i >= 0 && d.row(i).Kind == Fold {
@@ -72,7 +72,7 @@ func (d *Diff) menuAt(ev wui.InputEvent, g geom, s *Style) {
 	}
 	line := lineOf(d.row(i), side)
 	d.spot.Line = line
-	if line < 0 || d.inGutter(ev.X, g) {
+	if line < 0 || g.inGutter(ev.X) {
 		return
 	}
 	p := d.posAt(ev.X, ev.Y, side, g, s)
@@ -124,7 +124,7 @@ func (d *Diff) KeySpot() (sp Spot, x, y float32) {
 		return Spot{Side: side, Line: -1, Hunk: -1, Fold: -1}, d.textLeft[side] - d.box.X, d.lh
 	}
 	if d.unified {
-		side = d.rowSide(d.row(i))
+		side = d.row(i).side()
 	}
 	sp = Spot{Side: side, Line: lineOf(d.row(i), side), Hunk: d.hunkOf(i), New: d.newLineFrom(i), Fold: -1}
 	if d.row(i).Kind == Fold {

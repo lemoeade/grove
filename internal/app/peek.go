@@ -189,10 +189,29 @@ func (a *App) PeekRevert() {
 	if !ok || !PeekEditable(d) {
 		return
 	}
-	ds := editor.DiffState{Old: d.Base, New: d.Buf}
-	ds.Revert(i)
+	revertHunk(d, i)
 	a.Ws.Peek.sel = d.Selection()
 	a.SyncPeek(d)
+}
+
+// RevertHunkAt 把文件标签 d 第 line 行落在的那块改动换回 HEAD 里的旧行（编辑器的“丢弃这一块”：进撤销，不问）；
+// 不在改动里、改不了时返回 false。
+func RevertHunkAt(d *docs.Doc, line int) bool {
+	if !PeekEditable(d) {
+		return false
+	}
+	i := HunkAt(DocHunks(d), line, d.Buf.LineCount())
+	if i < 0 {
+		return false
+	}
+	revertHunk(d, i)
+	return true
+}
+
+// revertHunk 把 d 的第 i 块改动换回 HEAD 里的旧行（编辑器里直接改，进撤销）。
+func revertHunk(d *docs.Doc, i int) {
+	ds := editor.DiffState{Old: d.Base, New: d.Buf}
+	ds.Revert(i)
 }
 
 // PeekStage 暂存卡上那块：文件得先保存（磁盘上就是编辑器里这份）。补丁按 HEAD 里的原样字节和磁盘上的算（行号同编辑器里的块），

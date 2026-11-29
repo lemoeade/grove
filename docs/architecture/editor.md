@@ -271,13 +271,14 @@ When ged is in use, `Doc.Ed` is that `*ged.Diff`, and `Doc.EdOn` means it was wh
 
 mygo's `editor.State` (`d.St`) is still there and works without a view (`Selections` / `GoTo` / `Insert` / `Run` touch only the buffer), so the buffer, carets and St are kept in sync, and the App code that queries the caret, `Doc.GoTo` / `Doc.Select`, snippets, word completion, formatting and dropped-in text all work unchanged. Two rules keep them in sync:
 
-- Before drawing each frame, `edPull`: if St's selection differs from the last sync (`Doc.EdSel`), the App has moved the caret; the primary one is passed to ged with `SetSelection` (scrolled into view) and the other carets are drawn as `Style.Extra`.
-- After ged handles an event, `Style.Changed` → `edPush`: if ged's selection changed, `St.SetSelections` (leaving just one).
+- Before drawing each frame, `edPull`: if St's selections differ from the last sync (`Doc.EdSel` / `Doc.EdRange`), the App has moved the carets; all of them are passed to ged with `SetSelections` (the primary one scrolled into view).
+- After ged handles an event, `Style.Changed` → `edPush`: if ged's carets changed, `St.SetSelections` with all of them.
 
 Beyond that:
 
-- Multiple carets are handled by St: when St has more than one selection, `Style.Intercept` → `edMulti` hands typing (`St.Insert`) and keys (looked up as commands via `Diff.Lookup`, then `edRunMulti` runs them on St with `Run`, with the clipboard going through Grove's) to St; Esc leaves only one. ⌥-click adds one via `PointAt`.
-- Commands ged doesn't implement go through `Style.Fallback` (`edFallback`): go to line opens ":", and completion, go to definition and show hover are handled directly; everything else goes to `St.Run` followed by `edPull`.
+- Multiple carets live in ged (`ged/multi.go`): the primary caret is `sel`, the others `extra`, kept sorted and merged. Typing, paste and caret-level commands run once per caret from the bottom up (`eachCursor`); each edit `replace` records moves the other carets (`change.mapPos`), and the whole command is one `Buffer.Transact`, so one undo step. Line commands (move, duplicate, delete, indent, comment, join, sort) first merge carets whose lines touch into blocks and run once per block (`eachBlock`). One-off commands (find, go to line, completion, select all, undo) leave only the primary caret first; so does Esc. ⌥-click adds a caret. Copy joins the carets' selected text one per line, and pasting as many lines as there are carets puts one line at each.
+- ged also runs the selection and line commands St used to: Select All Occurrences, Add Cursor Above / Below, Split Selection into Lines, Expand / Shrink Selection, Undo / Redo Selection, Duplicate Selection, Use Selection for Find, Find in Selection (the find bar searches only inside it), Next / Previous Change, the case conversions and Sort / Reverse / Unique Lines.
+- Commands ged doesn't implement go through `Style.Fallback` (`edFallback`): go to line opens ":", completion, go to definition and show hover are handled directly, and Revert Change discards the hunk under the caret (`app.RevertHunkAt`); nothing goes to `St.Run` any more.
 - Visible lines, scrolling to a line, running editor commands, and opening completions / hover go through `Doc.VisibleLines` / `ScrollTo` / `Run` / `ShowCompletions` / `ShowHover` (`docs/edit.go`), which dispatch to ged or St;
   every place in the App that used to touch the St view directly now goes through them. `findGed` routes find, replace and go to line to ged as well when `UsingEd`.
 - ⌘-click is `Style.Definition` (go to definition).

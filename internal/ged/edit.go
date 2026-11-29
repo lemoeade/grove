@@ -253,6 +253,9 @@ func (d *Diff) replace(s *Style, a, b pos, text string, kind editKind) {
 	d.redoGroups = nil
 	d.lastKind, d.lastEdit, d.ver = kind, now, s.Buf.Version()
 	c := after(a, text)
+	if d.recOn {
+		d.recs = append(d.recs, change{a, b, c})
+	}
 	d.edited(s, pre, a, b, text)
 	d.sel = selection{side: 1, a: c, b: c}
 	d.side, d.goalX, d.reveal = 1, -1, true
@@ -360,39 +363,54 @@ func (d *Diff) editInput(ev wui.InputEvent, g geom, s *Style) (took, handled boo
 			return false, true
 		}
 		d.compose = ""
-		d.typeChar(s, ev.Text)
+		d.eachCursor(s, func(int) { d.typeChar(s, ev.Text) })
 	case wui.InputCompose:
 		if !ok {
 			return false, true
 		}
-		if ev.Text != "" && d.compose == "" && !d.sel.empty() { // 开始拼字：先删掉选中的字
-			d.typeText(s, "", editOther)
+		if ev.Text != "" && d.compose == "" { // 开始拼字：先删掉选中的字
+			d.eachCursor(s, func(int) {
+				if !d.sel.empty() {
+					d.typeText(s, "", editOther)
+				}
+			})
 		}
 		d.compose, d.composeCaret = ev.Text, ev.Caret
 		d.reveal = true
 	case wui.InputCommand:
 		switch ev.Text {
 		case "cut":
-			if !ok || d.sel.empty() {
+			t := d.copyText(d.snapSel())
+			if !ok || t == "" {
 				return false, true
 			}
 			if s.Copy != nil {
-				s.Copy(d.Selected())
+				s.Copy(t)
 			}
-			d.typeText(s, "", editOther)
+			d.eachCursor(s, func(int) { d.typeText(s, "", editOther) })
 		case "paste", "pasteAndMatchStyle":
 			if !ok || s.Paste == nil {
 				return false, true
 			}
+			// 几个光标、贴的字正好几行时一个光标一行，不然每个光标处都贴整段
 			if t := s.Paste(); t != "" {
-				d.typeText(s, t, editOther)
+				parts := strings.Split(strings.TrimSuffix(strings.ReplaceAll(t, "\r\n", "\n"), "\n"), "\n")
+				n := len(d.extra) + 1
+				d.eachCursor(s, func(i int) {
+					if n > 1 && len(parts) == n {
+						d.typeText(s, parts[i], editOther)
+					} else {
+						d.typeText(s, t, editOther)
+					}
+				})
 			}
 		case "delete":
-			if !ok || d.sel.empty() {
+			if !ok || d.copyText(d.snapSel()) == "" {
 				return false, true
 			}
-			d.typeText(s, "", editOther)
+			d.eachCursor(s, func(int) { d.typeText(s, "", editOther) })
 		case "undo", "redo":
+			d.collapse()
 			d.undo(s, ev.Text == "redo")
 		default:
 			return false, false
@@ -402,6 +420,18 @@ func (d *Diff) editInput(ev wui.InputEvent, g geom, s *Style) (took, handled boo
 	}
 	d.clamp(g)
 	return true, true
+}
+
+// copyText 是复制的字：光标们（snapSel）选中的字按位置一行一个（没选字的光标不算）。
+func (d *diffLayer) copyText(all []selection) string {
+	all, _ = sortSels(all, len(all)-1)
+	var parts []string
+	for _, c := range all {
+		if !c.empty() {
+			parts = append(parts, d.textOf(c))
+		}
+	}
+	return strings.Join(parts, "\n")
 }
 
 // revealCaret 在光标挪过、改过字以后把它滚进视图（光标在折起来的段里时先展开那段）。
