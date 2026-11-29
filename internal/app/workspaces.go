@@ -424,7 +424,7 @@ func (a *App) switchTo(p string, roots []string) {
 		st.Added, st.Hidden = nil, nil // 现在这个工作区的已经存进它的会话（空工作区没有会话，老版本顶层的归给下一个）
 	}
 	n := newApp(p, roots, st, a.W)
-	n.Ws.Palette.History = a.Ws.Palette.History
+	n.Ws.Palette.inherit(&a.Ws.Palette)
 	// 旧的后台回调经 a 读这两个计数认出自己过期了（停手计时器在 Close 里停了，回调读的是旧 Workspace 里的 tick）
 	n.Ws.lsps.inherit(&a.Ws.lsps)                                              // Manager 留着（Close 里已经退订）；旧的语言服务器回调认出旧 Workspace 的 ctx 取消了
 	a.Ws = n.Ws                                                                // Window（窗口、设置窗口、系统接口、输出栏、取消后留下锁文件的提示）留着

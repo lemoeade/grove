@@ -195,9 +195,9 @@ func buildCommands() []*Command {
 		{ID: "file.newWindow", Title: "新建窗口", Group: "文件", Sep: true, Mods: alt | cmd, Key: ui.KeyN, Run: (*App).NewWindow},
 		{ID: "file.openFolderNewWindow", Title: "在新窗口中打开文件夹…", Group: "文件", Mods: alt | cmd, Key: ui.KeyO, Run: (*App).ChooseFolderNewWindow},
 		{ID: "file.openWsFileNewWindow", Title: "在新窗口中打开工作区文件…", Group: "文件", Run: (*App).ChooseWsFileNewWindow},
-		{ID: "file.quickOpen", Title: "快速打开…", Group: "文件", Sep: true, Mods: cmd, Key: ui.KeyP, Run: func(a *App) { a.OpenPalette("") }},
-		{ID: "palette.commands", Title: "命令面板…", Group: "文件", Mods: shift | cmd, Key: ui.KeyP, Run: func(a *App) { a.OpenPalette(">") }},
-		{ID: "palette.symbols", Title: "跳到工作区里的符号…", Group: "文件", Mods: cmd, Key: ui.KeyT, Run: func(a *App) { a.OpenPalette("#") }},
+	}...)
+	cs = append(cs, paletteMenuCommands()...)
+	cs = append(cs, []*Command{
 		{ID: "file.save", Title: "保存", Group: "文件", Sep: true, Mods: cmd, Key: ui.KeyS,
 			Enabled: func(a *App) bool {
 				d := a.CurrentDoc()

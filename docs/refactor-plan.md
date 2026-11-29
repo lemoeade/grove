@@ -429,7 +429,9 @@ index, completion words and snippets; `lspcommands.go`); search (`SearchState`, 
 all-repos selection and local-history path mode, plus each repo's `History`; ref history, `inHead` and the rebase
 range checks moved to `histref.go`; `syncRefHistory` handles both tag and worktree refs; `histcommands.go`); problems (`Problems`, which now holds the
 PROBLEMS selection `Sel`; anchoring, dropping a server's problems and replacing one file's are its methods;
-`probcommands.go`); `format.go` and the format command belong to lspclient.
+`probcommands.go`); `format.go` and the format command belong to lspclient. palette (`PaletteState` and the unopened-file outline cache
+`olCache`; the language features that borrow the palette — definitions, references, rename, code actions — go through
+`showDefs` / `askRename` / `askActions`; `palettecommands.go`).
 
 **Phase 3 progress**: frames run in three phases (`BeginFrame` / `EndFrame` / `AfterFrame`). Every modal is one item on the
 window's dialog stack (`Window.dialogs`; `ShowDialog` / `Dismiss` / `Top[T]`), which replaces the per-dialog "open"

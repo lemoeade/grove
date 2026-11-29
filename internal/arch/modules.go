@@ -25,6 +25,7 @@ var AppModules = []AppModule{
 	{"history", []string{"history.go", "histfilter.go", "histquery.go", "histref.go", "localhist.go", "compare.go", "blame.go", "histcommands.go"},
 		[]string{"HistPanel", "History"}},
 	{"problems", []string{"lint.go", "probcommands.go"}, []string{"Problems"}},
+	{"palette", []string{"palette.go", "palettesym.go", "palettecommands.go"}, []string{"PaletteState", "olCache"}},
 }
 
 // moduleOfState 是状态类型 name 属于哪个模块（nil 为不是模块的状态）。

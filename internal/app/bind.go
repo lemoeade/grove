@@ -26,7 +26,7 @@ func (a *App) ListSel(l ListID, r *Repo) *int {
 	case ListProblems:
 		return a.Ws.Probs.selRef()
 	case ListPalette:
-		return &a.Ws.Palette.Sel
+		return a.Ws.Palette.selRef()
 	case ListSearch:
 		return a.Ws.Search.selRef()
 	}
@@ -50,7 +50,7 @@ func (a *App) CommitMsgInput(r *Repo) *string { return &r.CommitMsg }
 
 // PaletteInputs 是命令面板上绑着的值：开着（Esc、点外面时控件关掉它）和输入框里的字。
 func (a *App) PaletteInputs() (open *bool, text *string) {
-	return &a.Ws.Palette.Open, &a.Ws.Palette.Text
+	return a.Ws.Palette.inputs()
 }
 
 // Panel 是一块能拖着改大小的面板（侧栏、底栏、右边的终端、右栏）。

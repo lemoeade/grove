@@ -128,9 +128,7 @@ func (a *App) symFilesChanged(r *Repo, dirs []string, full bool) {
 	if d.full {
 		d.dirs = nil
 	}
-	if p := &a.Ws.Palette; p.Open && strings.HasPrefix(p.Text, "#") {
-		p.sig = "\x00"
-	}
+	a.Ws.Palette.symbolsChanged()
 }
 
 // samePaths 是同一个 Files.Paths（文件列表只整个换掉、不改里面的，所以看底层数组就行）。

@@ -173,7 +173,7 @@ func (a *App) CodeAction(d *docs.Doc) {
 			return
 		}
 		a.OpenPalette("")
-		a.Ws.Palette.actions = &actionAsk{d: d, buf: buf, gen: dgen, ver: doc.Version, name: strings.Join(names, ", "), many: from > 1, list: list}
+		a.Ws.Palette.askActions(&actionAsk{d: d, buf: buf, gen: dgen, ver: doc.Version, name: strings.Join(names, ", "), many: from > 1, list: list})
 	})
 }
 
@@ -293,7 +293,7 @@ func (a *App) acceptAction(ask *actionAsk, i int) {
 		return res, err
 	}, func(res lsp.CodeAction, err error) {
 		ask.busy = false
-		if !ws.Alive() || !a.Ws.lsps.edit.seq.Is(seq) || a.Ws.Palette.actions != ask {
+		if !ws.Alive() || !a.Ws.lsps.edit.seq.Is(seq) || !a.Ws.Palette.askingActions(ask) {
 			return // 等的时候面板关了、换了、又发了别的请求：这次不做
 		}
 		a.ClosePalette()

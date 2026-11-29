@@ -199,9 +199,7 @@ func (a *App) resolveDefinition(d *docs.Doc, word, qual string, off int) {
 		return
 	}
 	a.OpenPalette("#" + word)
-	a.Ws.Palette.defs = word
-	a.Ws.Palette.defFrom = d
-	a.Ws.Palette.defQual = qual
+	a.Ws.Palette.showDefs(word, d, qual, nil, "")
 }
 
 // definitions 是所有仓库里名字正好是 word 的声明：开着的文件按标签的大纲，别的按索引。
@@ -296,13 +294,12 @@ func defDistance(s defSite, d *docs.Doc) int {
 
 // definitionItems 是面板里 "#名字" 在跳到定义之后（Palette.defs）的列表：只列名字正好是它的，离来的文件近的在前。
 func (a *App) definitionItems(word string) ([]PaletteItem, string) {
-	p := &a.Ws.Palette
-	d := p.defFrom
+	d, qual := a.Ws.Palette.defOrigin()
 	sites := a.definitions(word)
 	if d != nil && d.Buf != nil {
 		here := d.Buf.Pos(d.Caret()).Line
 		sites = slices.DeleteFunc(sites, func(s defSite) bool { return s.abs == d.Abs && s.line == here })
-		sites = narrowDefs(sites, d, p.defQual)
+		sites = narrowDefs(sites, d, qual)
 	}
 	items := make([]PaletteItem, 0, len(sites))
 	for _, s := range sites {

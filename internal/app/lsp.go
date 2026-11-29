@@ -1249,7 +1249,7 @@ func (a *App) lspJump(d *docs.Doc, off int, ts []lspTarget, enc lsp.Encoding) {
 	}
 	slices.SortStableFunc(items, func(x, y PaletteItem) int { return cmp.Compare(lspNear(x, d), lspNear(y, d)) })
 	a.OpenPalette("#" + word)
-	a.Ws.Palette.defs, a.Ws.Palette.defFrom, a.Ws.Palette.lspDefs = word, d, items
+	a.Ws.Palette.showDefs(word, d, "", items, "")
 }
 
 // lspNear 是面板里的先后：这个文件的、同一个仓库的、别的仓库的、仓库外的。

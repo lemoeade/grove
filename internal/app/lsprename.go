@@ -133,8 +133,7 @@ func lspErrText(err error) string {
 // askRename 开命令面板的改名模式，输入框里是旧名字（选中，直接打字就换掉）。
 func (a *App) askRename(ask *renameAsk) {
 	a.OpenPalette("")
-	p := &a.Ws.Palette
-	p.rename, p.Text, p.selectAll = ask, ask.old, true
+	a.Ws.Palette.askRename(ask)
 }
 
 // renameItems 是改名模式的列表：一项“重命名为 …”；新名字空的、和旧的一样时这一项灰着、写原因，回车不做什么。

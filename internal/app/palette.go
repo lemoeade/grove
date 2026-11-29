@@ -114,6 +114,42 @@ type PaletteState struct {
 	selectAll bool       // 下一帧选中输入框里的字（改名模式开的时候：旧名字选着，打字就换掉）
 }
 
+// selRef 是面板列表的选中行（ListSel 绑它）。
+func (p *PaletteState) selRef() *int { return &p.Sel }
+
+// inputs 是面板上绑着的开关和输入框里的字（PaletteInputs）。
+func (p *PaletteState) inputs() (*bool, *string) { return &p.Open, &p.Text }
+
+// inherit 是换工作区时从旧面板带过来的：跑过的 git 命令。
+func (p *PaletteState) inherit(o *PaletteState) { p.History = o.History }
+
+// showDefs 让刚开的 "#"+word 面板只列 word 的定义（跳到定义找到好几处）：离 from 近的在前，qual 是限定词；
+// items 不空时列语言服务器给的这几处（定义、查找引用），note 是这时的提示。
+func (p *PaletteState) showDefs(word string, from *docs.Doc, qual string, items []PaletteItem, note string) {
+	p.defs, p.defFrom, p.defQual, p.lspDefs, p.lspNote = word, from, qual, items, note
+}
+
+// defOrigin 是跳到定义时开面板的文件和限定词（definitionItems 按它排、筛）。
+func (p *PaletteState) defOrigin() (*docs.Doc, string) { return p.defFrom, p.defQual }
+
+// askRename 把刚开的面板换成改名模式：输入框里是旧名字，选着。
+func (p *PaletteState) askRename(ask *renameAsk) {
+	p.rename, p.Text, p.selectAll = ask, ask.old, true
+}
+
+// askActions 把刚开的面板换成代码操作模式。
+func (p *PaletteState) askActions(ask *actionAsk) { p.actions = ask }
+
+// askingActions 是面板还在问 ask 这一组代码操作（等服务器补全操作时面板关了、换了就不做）。
+func (p *PaletteState) askingActions(ask *actionAsk) bool { return p.actions == ask }
+
+// symbolsChanged 是工作区符号变了：开着的 "#" 面板下一帧重算。
+func (p *PaletteState) symbolsChanged() {
+	if p.Open && strings.HasPrefix(p.Text, "#") {
+		p.sig = "\x00"
+	}
+}
+
 // TakeSelectAll 是这一帧要不要选中输入框里的字（只回一次 true，界面调）。
 func (p *PaletteState) TakeSelectAll() bool {
 	s := p.selectAll
