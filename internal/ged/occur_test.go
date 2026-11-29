@@ -46,7 +46,7 @@ func TestWordOccurrences(t *testing.T) {
 	if got := d.Occurrences(1, 0); len(got) != 2 {
 		t.Errorf("换到第二行以后第一行两处都涂：%v", got)
 	}
-	b.Edit(editor.Edit{Start: 0, End: 0, Text: "x"}) // 改了字：先不涂
+	b.Edit(text.Edit{Start: 0, End: 0, Text: "x"}) // 改了字：先不涂
 	tt.Frame()
 	if d.occ != "" {
 		t.Fatal("改了字还在涂")

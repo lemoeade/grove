@@ -24,7 +24,7 @@
   "modules/foreign-calls": 336,
   "mygo-editor/buf-calls": 0,
   "mygo-editor/text-types": 0,
-  "mygo-editor/uses": 437,
+  "mygo-editor/uses": 78,
   "mygo-widgets": 0,
   "pkg-vars-written/app": 21,
   "pkg-vars-written/ui": 24,

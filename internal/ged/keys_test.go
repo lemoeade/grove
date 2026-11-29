@@ -180,7 +180,7 @@ func TestCommandLookup(t *testing.T) {
 	if got := command(wui.InputEvent{Key: wui.KeySlash, Mods: wui.Super}, s); got != editor.ToggleComment {
 		t.Errorf("⌘/ = %v，应为注释", got)
 	}
-	s.Bindings = []editor.Binding{
+	s.Bindings = []text.Binding{
 		{Mods: wui.Alt, Key: wui.KeyDown},                                       // 拿走
 		{Mods: wui.Ctrl | wui.Shift, Key: wui.KeyD, Command: editor.DeleteLine}, // 换了键
 	}

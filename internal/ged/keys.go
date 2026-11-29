@@ -1,10 +1,10 @@
 package ged
 
 import (
+	"github.com/lemoeade/grove/internal/text"
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"unicode"
 	"unicode/utf8"
 
@@ -17,7 +17,7 @@ import (
 // 选中下一处一样的（Diff 里不是多加一个光标）。ged 不做的命令（多光标、补全……）交给 Style.Fallback（单栏编辑器
 // 交给 mygo 的 State 做，ged 只画结果），没给 Fallback 时键交回去。和弦（⌘K ⌘L 这种）、折叠只在单栏编辑器里认。
 
-var defaultBindings = sync.OnceValue(editor.DefaultBindings)
+var defaultBindings = text.DefaultBindings
 
 // command 是 ev 在键位表里对应的命令。改过的键（Style.Bindings）先查，绑到 NoCommand 的键算拿走了。
 // 和弦（⌘K ⌘L 这种）：第一个键只是记下来（返回 chordPending），下一个键和它一起查；查不到就算了（两个键都吃掉）。
@@ -28,7 +28,7 @@ func (d *Diff) command(ev wui.InputEvent, s *Style) editor.Command {
 	}
 	if d.chordOn {
 		d.chordOn = false
-		for _, list := range [][]editor.Binding{s.Bindings, defaultBindings()} {
+		for _, list := range [][]text.Binding{s.Bindings, defaultBindings()} {
 			for _, b := range list {
 				if b.ThenKey != 0 && b.Mods == d.chord.Mods && b.Key == d.chord.Key && b.ThenMods == mods && b.ThenKey == ev.Key {
 					return b.Command
@@ -38,7 +38,7 @@ func (d *Diff) command(ev wui.InputEvent, s *Style) editor.Command {
 		return chordDropped
 	}
 	prefix := false
-	for _, list := range [][]editor.Binding{s.Bindings, defaultBindings()} {
+	for _, list := range [][]text.Binding{s.Bindings, defaultBindings()} {
 		for _, b := range list {
 			if b.Mods != mods || b.Key != ev.Key {
 				continue
@@ -53,7 +53,7 @@ func (d *Diff) command(ev wui.InputEvent, s *Style) editor.Command {
 		}
 	}
 	if prefix && d.plain { // 和弦只在单栏编辑器里认（Diff 里 ⌘K 没有要接的）
-		d.chord, d.chordOn = editor.Binding{Mods: mods, Key: ev.Key}, true
+		d.chord, d.chordOn = text.Binding{Mods: mods, Key: ev.Key}, true
 		return chordPending
 	}
 	return editor.NoCommand

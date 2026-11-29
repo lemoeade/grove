@@ -578,7 +578,7 @@ func editorCommands(menu []*Command) []*Command {
 		if !ok || b.ThenKey != 0 {
 			b.Key = 0
 		}
-		cs = append(cs, &Command{ID: "editor." + e.cmd.String(), Title: e.title, Context: Editor, Section: e.section,
+		cs = append(cs, &Command{ID: "editor." + text.CommandName(e.cmd), Title: e.title, Context: Editor, Section: e.section,
 			Hint: hint, Enabled: en, Run: inEditorChecked(en, func(d *docs.Doc) { d.Run(e.cmd) }), Local: true, ed: e.cmd,
 			hintMods: b.Mods, hintKey: b.Key})
 	}

@@ -10,10 +10,7 @@ package text
 
 import "github.com/egoist/mygo/ui/editor"
 
-// DefaultBindings 是编辑器默认的快捷键。
-func DefaultBindings() []Binding { return editor.DefaultBindings() }
-
-// CommandNamed 按名字找编辑命令（"editor.undo" 这类）。
+// CommandNamed 按英文名找编辑命令（"toggleComment" 这类，CommandName 给的）。
 func CommandNamed(name string) (Command, bool) { return editor.CommandNamed(name) }
 
 // LanguageFor 按文件名找语言，找不到是 nil。

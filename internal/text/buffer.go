@@ -50,10 +50,10 @@ func (b *Buffer) Line(i int) string { return b.eb().Line(i) }
 func (b *Buffer) Slice(start, end int) string { return b.eb().Slice(start, end) }
 
 // Pos 是字节偏移 offset 的行列。
-func (b *Buffer) Pos(offset int) Pos { return b.eb().Pos(offset) }
+func (b *Buffer) Pos(offset int) Pos { return Pos(b.eb().Pos(offset)) }
 
 // Offset 是 p 的字节偏移（列超出那行时取行尾）。
-func (b *Buffer) Offset(p Pos) int { return b.eb().Offset(p) }
+func (b *Buffer) Offset(p Pos) int { return b.eb().Offset(editor.Pos(p)) }
 
 // Version 每改一次文字就变。
 func (b *Buffer) Version() uint64 { return b.eb().Version() }
@@ -80,7 +80,7 @@ func (b *Buffer) Reset(s string) { b.b.Reset(s) }
 func (b *Buffer) Set(s string) { b.b.Set(s) }
 
 // Edit 按改动前的偏移一次改几处，一步撤销。
-func (b *Buffer) Edit(edits ...Edit) { b.b.Edit(edits...) }
+func (b *Buffer) Edit(edits ...Edit) { b.b.Edit(mygoEdits(edits)...) }
 
 // Transact 把 fn 里的改动并成一步撤销。
 func (b *Buffer) Transact(fn func()) { b.b.Transact(fn) }
@@ -96,7 +96,7 @@ func (b *Buffer) Undo() bool { return b.b.Undo() }
 func (b *Buffer) Redo() bool { return b.b.Redo() }
 
 // EditRemote 应用撤销记录之外的改动（磁盘上的新内容、合并的结果）：撤销、重做绕过它们。
-func (b *Buffer) EditRemote(edits ...Edit) { b.b.EditRemote(edits...) }
+func (b *Buffer) EditRemote(edits ...Edit) { b.b.EditRemote(mygoEdits(edits)...) }
 
 // Snapshot 是缓冲区某一版的文字，不会再变；哪个 goroutine 都能读。零值是空文字。
 type Snapshot struct{ s editor.Snapshot }
@@ -120,8 +120,8 @@ func (s Snapshot) LineEnd(i int) int   { return s.s.LineEnd(i) }
 func (s Snapshot) LineOf(offset int) int { return s.s.LineOf(offset) }
 
 // Pos 是字节偏移的行列，Offset 反过来。
-func (s Snapshot) Pos(offset int) Pos { return s.s.Pos(offset) }
-func (s Snapshot) Offset(p Pos) int   { return s.s.Offset(p) }
+func (s Snapshot) Pos(offset int) Pos { return Pos(s.s.Pos(offset)) }
+func (s Snapshot) Offset(p Pos) int   { return s.s.Offset(editor.Pos(p)) }
 
 // Slice 是 [start, end) 这几个字节。
 func (s Snapshot) Slice(start, end int) string { return s.s.Slice(start, end) }

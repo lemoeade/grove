@@ -6,8 +6,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-
-	"github.com/egoist/mygo/ui/editor"
 )
 
 func init() { verifySplice = true } // ged 的测试里每次拼行都和缓冲区比一遍
@@ -56,7 +54,7 @@ func TestSetBufferTyping(t *testing.T) {
 		if d.SetBuffer(buf, nil) {
 			t.Fatal("SetBuffer reloaded after ged's own edit")
 		}
-		buf.Edit(editor.Edit{Start: 0, End: 3, Text: "ONE"})
+		buf.Edit(text.Edit{Start: 0, End: 3, Text: "ONE"})
 		if !d.SetBuffer(buf, nil) || d.Lines()[0] != "ONE" {
 			t.Fatalf("SetBuffer missed an outside edit: %q", d.Lines())
 		}

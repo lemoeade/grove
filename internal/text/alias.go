@@ -5,35 +5,24 @@ package text
 import "github.com/egoist/mygo/ui/editor"
 
 type (
-	Binding           = editor.Binding
-	Change            = editor.Change
-	Command           = editor.Command
-	Completion        = editor.Completion
-	CompletionKind    = editor.CompletionKind
-	CompletionRequest = editor.CompletionRequest
-	Diagnostic        = editor.Diagnostic
-	DiffHunk          = editor.DiffHunk
-	DiffLineRange     = editor.DiffLineRange
-	DiffSide          = editor.DiffSide
-	Edit              = editor.Edit
-	FilePatch         = editor.FilePatch
-	Highlighter       = editor.Highlighter
-	HoverRequest      = editor.HoverRequest
-	IndentStyle       = editor.IndentStyle
-	Inlay             = editor.Inlay
-	Language          = editor.Language
-	PatchHunk         = editor.PatchHunk
-	Pos               = editor.Pos
-	Range             = editor.Range
-	Replacement       = editor.Replacement
-	Selection         = editor.Selection
-	Severity          = editor.Severity
-	Snippet           = editor.Snippet
-	Token             = editor.Token
-	TokenKind         = editor.TokenKind
-	Tokenizer         = editor.Tokenizer
-	TokenizerFunc     = editor.TokenizerFunc
-	Whitespace        = editor.Whitespace
+	Change         = editor.Change
+	Command        = editor.Command
+	CompletionKind = editor.CompletionKind
+	DiffSide       = editor.DiffSide
+	FilePatch      = editor.FilePatch
+	Highlighter    = editor.Highlighter
+	IndentStyle    = editor.IndentStyle
+	Language       = editor.Language
+	PatchHunk      = editor.PatchHunk
+	Range          = editor.Range
+	Replacement    = editor.Replacement
+	Severity       = editor.Severity
+	Snippet        = editor.Snippet
+	Token          = editor.Token
+	TokenKind      = editor.TokenKind
+	Tokenizer      = editor.Tokenizer
+	TokenizerFunc  = editor.TokenizerFunc
+	Whitespace     = editor.Whitespace
 )
 
 // Command

@@ -72,8 +72,8 @@ type Style struct {
 	// Menu 接右键（或 ⌃点）：按下、按着拖、松开都先给它（调用方开自己的菜单，按住拖到项上松开选它）。按下时视图先记好
 	// 按在哪（MenuSpot），按在选中的字外面时选择挪到那里（就地编辑时是放光标），指针下那处改动成了当前那处。nil 不接。
 	Menu func(ev wui.InputEvent) bool
-	// Bindings 是就地编辑时改过的键（叠在 editor.DefaultBindings 上，先查它；绑到 NoCommand 的键算拿走）。
-	Bindings []editor.Binding
+	// Bindings 是就地编辑时改过的键（叠在 text.DefaultBindings 上，先查它；绑到 NoCommand 的键算拿走）。
+	Bindings []text.Binding
 	// Indent 是缩进一级打什么："tab"、空格数（"2"、"4"…），空为看文件里用的（见 keys.go 的 indentUnit）。
 	Indent string
 	// Whitespace 是画不画空白（空格画点、Tab 画箭头）：""（选中的字里）、"all"、"trailing"（行尾的）、"none"。
@@ -288,7 +288,7 @@ type editLayer struct {
 	undoGroups   []int  // 我们最近的几步撤销各是几次 Buffer.Edit（连着打的字合成一步）
 	redoGroups   []int
 	// 单栏编辑器（editor.go）
-	chord   editor.Binding // 按了和弦的第一个键（chordOn 时）
+	chord   text.Binding // 按了和弦的第一个键（chordOn 时）
 	chordOn bool
 }
 
