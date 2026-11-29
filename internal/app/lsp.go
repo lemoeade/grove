@@ -972,19 +972,7 @@ func (a *App) lspChanged(st lsp.Status) {
 
 // lspClear 拿掉服务器 name 报的问题；root 不为空时只拿这个仓库的（每个根一个进程的那种），all 为 true 时不管 root。
 func (a *App) lspClear(name, root string, all bool) {
-	p := &a.Ws.Probs
-	lang := "lsp:" + name
-	abs := map[string]bool{}
-	for s, ps := range p.sets {
-		if s.lang != lang || !all && root != "" && s.root != root {
-			continue
-		}
-		for _, q := range ps {
-			abs[q.Abs()] = true
-		}
-		delete(p.sets, s)
-	}
-	if len(abs) > 0 {
+	if abs := a.Ws.Probs.drop("lsp:"+name, root, all); len(abs) > 0 {
 		a.touchProblems(abs)
 	}
 }
@@ -1045,38 +1033,14 @@ func (a *App) lspDiagnostics(ev lsp.Diagnostics, ps []Problem) {
 	if r, rr := a.repoOfPath(abs); r != nil {
 		root, rel = r.Root, rr
 	}
-	p := &a.Ws.Probs
-	set := lintSet{root, "lsp:" + ev.Server}
-	keep := slices.DeleteFunc(slices.Clone(p.sets[set]), func(q Problem) bool { return q.Rel == rel })
-	if len(keep) == len(p.sets[set]) && len(ps) == 0 {
+	if !a.Ws.Probs.replaceFile(lintSet{root, "lsp:" + ev.Server}, rel, ps, lspMaxPerSrv) {
 		return // 本来就没有
-	}
-	n := 0
-	for s, qs := range p.sets {
-		if s.lang == set.lang && s != set {
-			n += len(qs)
-		}
-	}
-	room := max(lspMaxPerSrv-n-len(keep), 0)
-	if len(ps) > room {
-		ps = ps[:room]
-	}
-	for i := range ps {
-		ps[i].Root, ps[i].Rel = root, rel
-	}
-	if p.sets == nil {
-		p.sets = map[lintSet][]Problem{}
-	}
-	if all := append(keep, ps...); len(all) > 0 {
-		p.sets[set] = all
-	} else {
-		delete(p.sets, set)
 	}
 	a.touchProblems(map[string]bool{abs: true})
 	if b, ok := ev.Holder.(*text.Buffer); ok && ev.Text != nil && a.Ws.lsps.docs[b] != nil {
 		if s, ok := ev.Text.(interface{ String() string }); ok {
 			txt := s.String()
-			p.anchors[b] = lintAnchor{docs.StringRev(txt), diagnosticsIn(txt, a.problemsOf(abs))}
+			a.Ws.Probs.anchor(b, docs.StringRev(txt), diagnosticsIn(txt, a.problemsOf(abs)))
 		}
 	}
 }

@@ -280,3 +280,6 @@ func SetHistQuery(a *app.App, q string) { a.Ws.Hist.Query = q }
 
 // SetHistAllSel 选中"所有仓库"视图里的第 i 行。
 func SetHistAllSel(a *app.App, i int) { a.Ws.Hist.AllSel = i }
+
+// SetProbSel 选中问题列表里的第 i 行。
+func SetProbSel(a *app.App, i int) { a.Ws.Probs.Sel = i }

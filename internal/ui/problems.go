@@ -89,7 +89,7 @@ func problems(a *app.App, c *wui.Context) {
 			})
 		}))
 	})
-	if i := a.Ws.ProbSel; i >= 0 && i < n && (el.Changed() || el.Submitted()) {
+	if i := a.Ws.Probs.Sel; i >= 0 && i < n && (el.Changed() || el.Submitted()) {
 		a.OpenProblem(list[i], el.Submitted())
 	}
 }

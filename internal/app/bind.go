@@ -24,7 +24,7 @@ func (a *App) ListSel(l ListID, r *Repo) *int {
 	case ListLocal:
 		return a.Ws.Hist.localSelRef()
 	case ListProblems:
-		return &a.Ws.ProbSel
+		return a.Ws.Probs.selRef()
 	case ListPalette:
 		return &a.Ws.Palette.Sel
 	case ListSearch:

@@ -132,6 +132,7 @@ type lintAnchor struct {
 // Problems 是问题面板的全部（App.Probs）：按 仓库 + 语言 存，Ver 每变一次加一。
 type Problems struct {
 	Ver     int
+	Sel     int // 问题列表里选中的行，-1 为无
 	sets    map[lintSet][]Problem
 	jobs    map[lintKey]*lintJob
 	warned  map[string]bool             // 保存时检查失败提示过的语言：成功之前不再提示
@@ -142,6 +143,62 @@ type Problems struct {
 	listOrd []string // 侧栏拖动仓库以后面板马上按新顺序排
 	errs    int      // list 里的错误、警告数
 	warns   int
+}
+
+func (p *Problems) init() { p.Sel = -1 }
+
+// selRef 是问题列表选中行的绑定（ListSel）。
+func (p *Problems) selRef() *int { return &p.Sel }
+
+// anchor 记下交给编辑器的缓冲区 b 的诊断按哪一版文字算（编辑模型沿之后的编辑自己挪）。
+func (p *Problems) anchor(b *text.Buffer, rev docs.Revision, ds []text.Diagnostic) {
+	p.anchors[b] = lintAnchor{rev, ds}
+}
+
+// drop 拿掉来源 lang 报的问题；root 不为空时只拿这个仓库的，all 为 true 时不管 root。返回涉及的文件（绝对路径）。
+func (p *Problems) drop(lang, root string, all bool) map[string]bool {
+	abs := map[string]bool{}
+	for s, ps := range p.sets {
+		if s.lang != lang || !all && root != "" && s.root != root {
+			continue
+		}
+		for _, q := range ps {
+			abs[q.Abs()] = true
+		}
+		delete(p.sets, s)
+	}
+	return abs
+}
+
+// replaceFile 换掉 set 里文件 rel 的问题（Root、Rel 由这里填）：同一个来源（lang）所有仓库加起来最多 limit 条，
+// 多的不要。返回 false 是本来就没有、也没有新的（什么都没变）。
+func (p *Problems) replaceFile(set lintSet, rel string, ps []Problem, limit int) bool {
+	keep := slices.DeleteFunc(slices.Clone(p.sets[set]), func(q Problem) bool { return q.Rel == rel })
+	if len(keep) == len(p.sets[set]) && len(ps) == 0 {
+		return false
+	}
+	n := 0
+	for s, qs := range p.sets {
+		if s.lang == set.lang && s != set {
+			n += len(qs)
+		}
+	}
+	room := max(limit-n-len(keep), 0)
+	if len(ps) > room {
+		ps = ps[:room]
+	}
+	for i := range ps {
+		ps[i].Root, ps[i].Rel = set.root, rel
+	}
+	if p.sets == nil {
+		p.sets = map[lintSet][]Problem{}
+	}
+	if all := append(keep, ps...); len(all) > 0 {
+		p.sets[set] = all
+	} else {
+		delete(p.sets, set)
+	}
+	return true
 }
 
 // ProblemList 是所有问题，按 仓库（列表里的顺序，仓库外的最后）→ 文件 → 行 → 列 排；errs、warns 是错误、警告数。

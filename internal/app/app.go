@@ -316,8 +316,7 @@ type Workspace struct {
 	credCache  map[string]credPass
 	Clones     []*Clone // 正在跑的克隆（clone.go），侧栏顶上一个一行
 
-	Probs   Problems // 检查报的问题（lint.go）：所有仓库一起，换工作区时不带过去
-	ProbSel int      // 问题列表里选中的行，-1 为无
+	Probs Problems // 检查报的问题（lint.go）：所有仓库一起，换工作区时不带过去
 
 	LastRefresh time.Time
 	watching    bool // StartWatching 之后、Close 之前：新加的仓库也开监听
@@ -402,7 +401,8 @@ func newApp(wsPath string, roots []string, st workspace.State, w *Window) *App {
 		w.ownStore = workspace.NewStore("", st) // 没有注册表（测试）：别的工作区的会话从这份接着存
 	}
 	a.Ws.Added, a.Ws.Hidden = slices.Clone(st.Added), slices.Clone(st.Hidden) // 老版本顶层的（那时不分工作区）
-	a.Ws.DocSel, a.Ws.FileSel, a.Ws.fileHover, a.Ws.GitSel, a.Ws.gitPrev, a.Ws.gitHover, a.Ws.ProbSel = -1, -1, -1, -1, -1, -1, -1
+	a.Ws.DocSel, a.Ws.FileSel, a.Ws.fileHover, a.Ws.GitSel, a.Ws.gitPrev, a.Ws.gitHover = -1, -1, -1, -1, -1, -1
+	a.Ws.Probs.init()
 	a.Ws.Hist.init()
 	a.Ws.Search.init()
 	a.Editors()
