@@ -195,6 +195,34 @@ func TestGedFileCompletion(t *testing.T) {
 	}
 }
 
+// 只读的标签也用 ged 画（Style.ReadOnly）：光标照样放、挪，打字、退格、粘贴不改字；可写回来就又能打字。
+func TestGedFileReadOnly(t *testing.T) {
+	_, tt, d, _, wait := openGedFile(t)
+	d.SetReadOnly(true)
+	wait("只读的还用 ged", func() bool { tt.Frame(); return d.UsingEd() && d.Ed.Focused() })
+	before := uitest.Text(d)
+	uitest.Select(d, 0, 0)
+	tt.Frame()
+	tt.Type("x")
+	tt.Key(0, wui.KeyBackspace)
+	tt.Key(wui.Super, wui.KeyV)
+	tt.Key(0, wui.KeyRight)
+	tt.Frame()
+	if uitest.Text(d) != before || d.Modified() {
+		t.Fatalf("只读时改了字：%q", uitest.Text(d)[:20])
+	}
+	if l, o, ok := d.Ed.Caret(); !ok || l != 0 || o != 1 {
+		t.Errorf("只读时 → 没挪光标：%d:%d（%v）", l, o, ok)
+	}
+	d.SetReadOnly(false)
+	tt.Frame()
+	tt.Type("y")
+	tt.Frame()
+	if !strings.HasPrefix(uitest.Text(d), "pyackage") {
+		t.Errorf("能写以后打字没进去：%q", uitest.Text(d)[:20])
+	}
+}
+
 // 关着开关、只读、blame 时还是 mygo 的编辑器。
 func TestGedFileOff(t *testing.T) {
 	gedEditor(t, false)

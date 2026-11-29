@@ -78,7 +78,7 @@ func (d *Diff) prepGuides(s *Style) {
 	} else {
 		d.guide.unit = max(len(u), 1)
 	}
-	if !d.editable || !d.focused || d.sel.side != 1 || len(d.lines[1]) == 0 {
+	if d.buf == nil || !d.focused || d.sel.side != 1 || len(d.lines[1]) == 0 {
 		return
 	}
 	line := min(d.sel.b.line, len(d.lines[1])-1)

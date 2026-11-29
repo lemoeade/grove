@@ -268,8 +268,8 @@ ged has no notion of themes; every frame `internal/ui` assembles a `ged.Style` a
 ### When mygo's components are still used
 
 - Diffs: never; mygo's `editor.DiffView` fallback was removed in refactor phase 1 (mygo's `editor.DiffState` is still the model, see [staging.md](staging.md#the-diff-view)).
-- File tabs: `useGedEditor` (`ui/gedfile.go`) requires that `WORKBENCH_GED_EDITOR` isn't `off`, the document is a file, has a buffer, isn't hex, isn't a read-only large file (`Big`), `St` isn't read-only, `Doc.Editable()` holds (not `Lossy` / `Broken`, encoding writable, not a local history snapshot), there are no conflict markers, the line-by-line blame column isn't open, and the file doesn't exceed `gedEditorMaxLines` (50,000 lines). Otherwise it goes the old way: `blameEditor` when the blame column is open, `stickyEditor` when sticky scroll is on, else `peekEditor` (`ui/tabs.go`).
-- Every other `Kind` (history versions, settings documents, search editors, terminal output text) uses mygo's editor.
+- File tabs: `useGedEditor` (`ui/gedfile.go`) requires that `WORKBENCH_GED_EDITOR` isn't `off`, the document is a file or a history version, has a buffer, isn't hex, isn't a read-only large file (`Big`), there are no conflict markers, the line-by-line blame column isn't open, and the file doesn't exceed `gedEditorMaxLines` (50,000 lines). Read-only tabs (history versions, locked files, encodings that can't be written back, local history snapshots) use it with `Style.ReadOnly`: the caret moves, selects, finds and copies as usual, and every command that would change the text, typing, paste and undo are swallowed (Tab / ⇧Tab move keyboard focus instead). Otherwise it goes the old way: `blameEditor` when the blame column is open, `stickyEditor` when sticky scroll is on, else `peekEditor` (`ui/tabs.go`).
+- Every other `Kind` (settings documents, search editors, terminal output text) uses mygo's editor.
 
 ### Keeping the single-pane editor in sync with `St`
 

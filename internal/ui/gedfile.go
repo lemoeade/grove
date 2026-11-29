@@ -34,11 +34,15 @@ var gedEditorOn = os.Getenv("WORKBENCH_GED_EDITOR") != "off"
 // gedEditorMaxLines 是用 ged 编辑器的最多行数：再长的照旧用 mygo 的（它按需排版，ged 每次改都整份重读行）。
 const gedEditorMaxLines = 50000
 
-// useGedEditor 是这个文件标签这一帧用不用 ged 的编辑器：开了、能改的普通文件，不是十六进制、大文件、blame、冲突。
+// useGedEditor 是这个标签这一帧用不用 ged 的编辑器：开了、文件或历史版本（只读的照样，Style.ReadOnly），不是十六进制、
+// 大文件、blame、冲突。
 func useGedEditor(a *app.App, d *docs.Doc, conflicts bool) bool {
-	return gedEditorOn && d.Kind == docs.File && d.Buf != nil && !d.Hex && !d.Big && !d.ReadOnly() && d.Editable() &&
+	return gedEditorOn && (d.Kind == docs.File || d.Kind == docs.Version) && d.Buf != nil && !d.Hex && !d.Big &&
 		!conflicts && !(d.ShowBlame && a.CanBlame(d)) && d.Buf.LineCount() <= gedEditorMaxLines
 }
+
+// edWritable 是这个标签能改：编辑器没设只读（历史版本、锁着的、大文件），内容也写得回（编码、本地历史那一份）。
+func edWritable(d *docs.Doc) bool { return !d.ReadOnly() && d.Editable() }
 
 type gedFileKey struct{ d *docs.Doc }
 type gedFileRow struct{ d *docs.Doc }
@@ -98,6 +102,7 @@ func gedFile(a *app.App, c *wui.Context, d *docs.Doc, keys func(wui.InputEvent) 
 	s := gedEditorStyle(a, t)
 	s.Label = d.EditLabel() // “编辑 a.go”，和 mygo 的编辑器一样
 	s.Buf = d.Buf
+	s.ReadOnly = !edWritable(d)
 	s.Extra = extra
 	s.Paste = func() string { return a.W.Proc.ReadClipboard() }
 	s.Copy = func(txt string) { a.W.Proc.CopyText(txt) }
@@ -524,7 +529,7 @@ func edPeekCard(a *app.App, c *wui.Context, d *docs.Doc, row wui.Element) {
 
 // edComplete 在光标处要补全（敲字时 explicit 是 false，⌃Space 是 true）：词、片段由 App 给（a.Complete → d.ShowCompletions）。
 func edComplete(a *app.App, d *docs.Doc, explicit bool) {
-	if d.Kind != docs.File || !d.Editable() || len(d.Selections()) > 1 {
+	if d.Kind != docs.File || !edWritable(d) || len(d.Selections()) > 1 {
 		return
 	}
 	cur := d.Caret()
@@ -804,7 +809,7 @@ func gedFileMenu(a *app.App, m menu, d *docs.Doc) {
 		lspWriteItems(a, m, d)
 		m.Separator()
 	}
-	if d.Editable() {
+	if edWritable(d) {
 		all := m.Item(i18n.T("更改所有匹配项")).Disabled(d.Buf.Len() > app.MaxWholeTextBytes)
 		if edKey(all, text.SelectAllMatches).Chosen() {
 			d.Run(text.SelectAllMatches)
@@ -812,13 +817,13 @@ func gedFileMenu(a *app.App, m menu, d *docs.Doc) {
 		formatItem(a, m, d)
 		m.Separator()
 	}
-	if m.Item(i18n.T("剪切")).Shortcut(wui.Super, wui.KeyX).Disabled(!g.HasSelection() || !d.Editable()).Chosen() {
+	if m.Item(i18n.T("剪切")).Shortcut(wui.Super, wui.KeyX).Disabled(!g.HasSelection() || !edWritable(d)).Chosen() {
 		g.Run("cut")
 	}
 	if m.Item(i18n.T("复制")).Shortcut(wui.Super, wui.KeyC).Disabled(!g.HasSelection()).Chosen() {
 		g.Run("copy")
 	}
-	if m.Item(i18n.T("粘贴")).Shortcut(wui.Super, wui.KeyV).Disabled(!d.Editable()).Chosen() {
+	if m.Item(i18n.T("粘贴")).Shortcut(wui.Super, wui.KeyV).Disabled(!edWritable(d)).Chosen() {
 		g.Run("paste")
 	}
 	m.Separator()

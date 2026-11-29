@@ -36,7 +36,7 @@ func (d *Diff) caret(s *Style) (pos, bool) {
 
 // Caret 是光标在新的一边第几行（从 0 起）第几个字节前；没有光标时 ok 为 false。给测试用。
 func (d *editLayer) Caret() (line, off int, ok bool) {
-	if d.sel.side != 1 || !d.sel.empty() || !d.editable {
+	if d.sel.side != 1 || !d.sel.empty() || d.buf == nil {
 		return 0, 0, false
 	}
 	return d.sel.b.line, d.sel.b.off, true
@@ -201,6 +201,9 @@ func (d *Diff) typeText(s *Style, text string, kind editKind) {
 // replace 把新的一边 [a, b) 换成 text，光标放到换进去的字后面。改的是 Style.Buf，改完马上重新对齐
 // （一帧里可能连着来好几个键）。
 func (d *Diff) replace(s *Style, a, b pos, text string, kind editKind) {
+	if s.ReadOnly {
+		return
+	}
 	text = strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n")
 	a, b = d.clampPos(a), d.clampPos(b)
 	if b.less(a) {
@@ -248,6 +251,9 @@ func (d *Diff) reload(s *Style) { d.update(d.lines[0], linesOf(s.Buf)); d.keyTo(
 // undo 撤销（redo 为真时重做）缓冲区上一步：连着打的字一起撤（undoGroups 记着我们这几步各合了几次 Edit），
 // 光标放到变了的地方。
 func (d *Diff) undo(s *Style, redo bool) {
+	if s.ReadOnly {
+		return
+	}
 	if s.Buf.Version() != d.ver { // 别处改过：只撤一步
 		d.undoGroups, d.redoGroups = nil, nil
 	}
@@ -325,6 +331,7 @@ func (d *Diff) editInput(ev wui.InputEvent, g geom, s *Style) (took, handled boo
 		return false, false
 	}
 	_, ok := d.caret(s)
+	ok = ok && !s.ReadOnly // 只读：打字、输入法、剪切、粘贴、删都吞掉，不改
 	switch ev.Kind {
 	case wui.InputText:
 		if !ok {

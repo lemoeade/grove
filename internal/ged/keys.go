@@ -106,6 +106,15 @@ func (d *Diff) runEdit(cmd editor.Command, c pos, g geom, s *Style) bool {
 			return true
 		}
 	}
+	if s.ReadOnly {
+		switch cmd {
+		case editor.Tab, editor.Backtab: // 只读的编辑器里 Tab / ⇧Tab 挪键盘焦点（和 mygo 的只读编辑器一样）
+			return false
+		}
+		if mutating(cmd) {
+			return true // 改字的命令吞掉，什么都不做
+		}
+	}
 	switch cmd {
 	case chordPending, chordDropped:
 		return true
@@ -910,4 +919,18 @@ func (d *diffLayer) scanBracket(side int, from pos, self, other byte, dir int) (
 		}
 	}
 	return pos{}, false
+}
+
+// mutating 是改字的编辑命令（Style.ReadOnly 时 runEdit 不做）。
+func mutating(cmd editor.Command) bool {
+	switch cmd {
+	case editor.Backspace, editor.Delete, editor.DeleteWordLeft, editor.DeleteSubwordLeft, editor.DeleteWordRight,
+		editor.DeleteSubwordRight, editor.DeleteToLineStart, editor.DeleteToLineEnd, editor.CutToLineEnd, editor.DeleteLine,
+		editor.Newline, editor.NewlineBelow, editor.NewlineAbove, editor.MoveLinesUp, editor.MoveLinesDown,
+		editor.DuplicateLinesUp, editor.DuplicateLinesDown, editor.JoinLines, editor.Transpose, editor.Tab, editor.Indent,
+		editor.Outdent, editor.Backtab, editor.ToggleComment, editor.ToggleBlockComment, editor.TrimTrailingWhitespace,
+		editor.Undo, editor.Redo:
+		return true
+	}
+	return false
 }

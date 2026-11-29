@@ -281,3 +281,32 @@ func TestChord(t *testing.T) {
 		t.Errorf("Diff 里 ⌘K 不该等第二个键")
 	}
 }
+
+// 只读（Style.ReadOnly）：光标照样挪、选，改字的命令、打字、粘贴、撤销都不改缓冲区；Tab 不接（交给焦点切换）。
+func TestReadOnly(t *testing.T) {
+	g := geom{h: 400, lh: 20}
+	d, s := editState(t, "ab|c\nd", "a.go")
+	s.ReadOnly = true
+	d.editable = false
+	s.Paste = func() string { return "X" }
+	ver := s.Buf.Version()
+	for _, cmd := range []editor.Command{editor.Backspace, editor.Newline, editor.DeleteLine, editor.MoveLinesDown, editor.ToggleComment, editor.Indent} {
+		if !d.runEdit(cmd, d.sel.b, g, s) {
+			t.Errorf("命令 %v 没吞掉", cmd)
+		}
+	}
+	if d.runEdit(editor.Tab, d.sel.b, g, s) || d.runEdit(editor.Backtab, d.sel.b, g, s) {
+		t.Error("只读时 Tab / ⇧Tab 被编辑器接了")
+	}
+	d.editInput(wui.InputEvent{Kind: wui.InputText, Text: "z"}, g, s)
+	d.editInput(wui.InputEvent{Kind: wui.InputCommand, Text: "paste"}, g, s)
+	d.editInput(wui.InputEvent{Kind: wui.InputCommand, Text: "undo"}, g, s)
+	if s.Buf.Version() != ver || editText(d) != "ab|c\nd" {
+		t.Fatalf("只读时改了字：%q", editText(d))
+	}
+	d.runEdit(editor.MoveRight, d.sel.b, g, s)
+	d.runEdit(editor.SelectRight, d.sel.b, g, s)
+	if got := editText(d); got != "abc^\n|d" {
+		t.Errorf("只读时光标挪不动：%q", got)
+	}
+}

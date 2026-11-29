@@ -103,7 +103,7 @@ func (d *diffLayer) newLineFrom(i int) int {
 func (d *Diff) KeySpot() (sp Spot, x, y float32) {
 	side, line := d.side, -1
 	switch {
-	case d.editable && d.sel.side == 1:
+	case d.buf != nil && d.sel.side == 1:
 		side, line = 1, d.sel.b.line
 	case !d.sel.empty():
 		a, _ := d.sel.span()

@@ -4,6 +4,9 @@ What changed in each version, newest first.
 
 ## Unreleased
 
+- Read-only tabs (history versions, locked files, files whose encoding can't be written back, local history snapshots)
+  use Grove's own editor like editable files: same minimap, sticky scroll, find bar and change bars, with a steady
+  caret. Typing, paste, undo and editing commands do nothing there, and Tab / ⇧Tab move the keyboard on.
 - Dialogs stack: a confirmation or dialog that comes up while another is open opens on top of it instead of replacing
   it, and closing it returns to the one underneath (an error alert still replaces an earlier alert). The Command Palette
   stays below any dialog.

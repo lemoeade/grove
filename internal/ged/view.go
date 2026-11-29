@@ -56,6 +56,8 @@ type Style struct {
 	// Buf 是就地编辑时新的一边的缓冲区（nil 只看）：新的一边能放光标、打字、删、粘贴、撤销，改的直接是它（见 edit.go）。
 	// 给了 Buf 时新的一边的内容也要从它来。
 	Buf *editor.Buffer
+	// ReadOnly 是 Buf 只看不改（只读的文件、历史版本）：光标照样放、挪、选，查找、复制照样，打字、删、粘贴、撤销都不接。
+	ReadOnly bool
 	// Paste 接编辑菜单的“粘贴”：剪贴板里的字；nil 不接。
 	Paste func() string
 	// FindBar 往查找条（Diff.Find.Open 时在视图右上角）里放东西：输入框绑 Diff.Find.Text，每帧 SetFind；
@@ -253,7 +255,7 @@ type editLayer struct {
 	anchor    int  // 选行的起点（⇧ 点、拖动从这算），-1 没有
 	lsel      lineSel
 	// 就地编辑（edit.go）
-	editable     bool           // 这一帧给了 Style.Buf
+	editable     bool           // 这一帧给了 Style.Buf、没有 ReadOnly（能改）
 	buf          *editor.Buffer // 就是那个 Style.Buf（查找条上的替换用）
 	focused      bool           // 这一帧视图有键盘焦点（没有时不画光标）
 	brk          [2]pos         // 光标挨着的括号和配对的那个（新的一边），brkOK 时画框
@@ -1104,7 +1106,7 @@ func View(c *wui.Context, key any, d *Diff, s Style) wui.Element {
 	}
 	d.style = &s
 	d.setWrap(s.Wrap)
-	d.editable, d.buf = s.Buf != nil, s.Buf
+	d.editable, d.buf = s.Buf != nil && !s.ReadOnly, s.Buf
 	if !d.editable {
 		d.compose = ""
 	}
@@ -1696,7 +1698,7 @@ func (d *Diff) paint(p *wui.Painter, r wui.Rect, g geom, s *Style) {
 	}
 	d.occ = d.occurText()
 	d.brkOK = false
-	if d.editable && d.focused && d.sel.side == 1 && d.sel.empty() && len(d.lines[1]) > 0 {
+	if d.buf != nil && d.focused && d.sel.side == 1 && d.sel.empty() && len(d.lines[1]) > 0 {
 		at, m, ok := d.matchBracket(1, d.sel.b)
 		d.brk, d.brkOK = [2]pos{at, m}, ok
 	}
@@ -1774,7 +1776,7 @@ func (d *Diff) paintCell(p *wui.Painter, r wui.Rect, g geom, s *Style, side int,
 	if changed {
 		p.Fill(cell, lineBg, 0)
 	}
-	caretLine := side == 1 && d.editable && (d.focused || d.plain) && d.sel.side == 1 && line == d.sel.b.line && d.sel.empty()
+	caretLine := side == 1 && d.buf != nil && (d.focused || d.plain) && d.sel.side == 1 && line == d.sel.b.line && d.sel.empty()
 	if caretLine { // 光标那一行：垫一层（VS Code 的 current line highlight），行号亮一点
 		p.Fill(cell, s.Code.ActiveLine, 0)
 	}
@@ -1881,10 +1883,10 @@ func (d *Diff) paintCell(p *wui.Painter, r wui.Rect, g geom, s *Style, side int,
 			d.paintNotes(p, l, line, sx, vy, g, s)
 			d.paintEllipsis(p, r, l, line, sx, y, g, s)
 		}
-		if side == 1 && d.editable && d.focused && d.sel.side == 1 && line == d.sel.b.line {
+		if side == 1 && d.buf != nil && d.focused && d.sel.side == 1 && line == d.sel.b.line {
 			d.paintCaret(p, r, l, sx, vy, g, s)
 		}
-		if side == 1 && d.editable && d.focused {
+		if side == 1 && d.buf != nil && d.focused {
 			for _, e := range s.Extra {
 				if e.BL == line {
 					d.paintBar(p, l, e.BO, sx, vy, g, s)
