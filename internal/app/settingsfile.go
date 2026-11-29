@@ -13,6 +13,7 @@ import (
 
 	"github.com/egoist/mygo"
 
+	"github.com/egoist/mygo/ui"
 	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/i18n"
@@ -75,14 +76,14 @@ func (ps PrefsMod) Zoomed() bool { return ps.a.W.Shared.Settings.ZoomPercent() !
 // 没改过的按现在的设置重新生成。⌘S 是套用（applySettingsDoc），不写盘。
 func (ps PrefsMod) OpenSettingsDoc() {
 	text := string(workspace.SettingsJSON(ps.a.W.Shared.Settings))
-	if d := ps.a.Ed().reuse(docs.Key{Kind: docs.SettingsDoc}, true); d != nil {
+	if d := ps.ed().reuse(docs.Key{Kind: docs.SettingsDoc}, true); d != nil {
 		if !d.Modified() {
 			d.SetSettingsText(text)
 		}
 	} else {
-		ps.a.Ed().addDoc(docs.NewSettingsDoc(text), true)
+		ps.ed().addDoc(docs.NewSettingsDoc(text), true)
 	}
-	ps.a.Win().RequestFocus(FocusEditor)
+	ps.win().RequestFocus(FocusEditor)
 }
 
 // RegenSettingsDoc 是设置文档上面那条的“恢复成现在的设置”：内容换回现在的设置。改了没保存的先问（换了不能撤销）。
@@ -102,7 +103,7 @@ func (ps PrefsMod) RegenSettingsDoc(d *docs.Doc) {
 // 不然开着一份旧的，改别的键一保存就把刚改的盖回去。改过没保存的不动（保存时整份套上，提示里报改了几项）。
 func (ps PrefsMod) syncSettingsDocs() {
 	var text string
-	for _, d := range ps.a.Ed().AllDocs() {
+	for _, d := range ps.ed().AllDocs() {
 		if d.Kind == docs.SettingsDoc && !d.Modified() {
 			if text == "" {
 				text = string(workspace.SettingsJSON(ps.a.W.Shared.Settings))
@@ -337,3 +338,75 @@ type PrefsMod struct{ a *App }
 
 // Prefs 是设置模块：设置、settings.json、自定义快捷键。
 func (a *App) Prefs() PrefsMod { return PrefsMod{a} }
+
+// 设置模块经过下面的消费者接口用别的模块：每个接口只列它用到的方法（≤8 个），从同名的访问器拿（见 docs/architecture/app.md 的 Modules）。
+
+// prefsEdDeps 是设置模块用的编辑器模块方法。
+type prefsEdDeps interface {
+	AllDocs() []*docs.Doc
+	OpenPath(abs string) *docs.Doc
+	Reload(d *docs.Doc)
+	addDoc(d *docs.Doc, pin bool)
+	autoWrite(d *docs.Doc, tidy bool)
+	reuse(k docs.Key, pin bool) *docs.Doc
+}
+
+func (ps PrefsMod) ed() prefsEdDeps { return ps.a.Ed() }
+
+// prefsGitDeps 是设置模块用的Git 栏模块方法。
+type prefsGitDeps interface {
+	syncShownGroups()
+}
+
+func (ps PrefsMod) git() prefsGitDeps { return ps.a.Git() }
+
+// prefsHistDeps 是设置模块用的历史模块方法。
+type prefsHistDeps interface {
+	dropInlineBlames()
+}
+
+func (ps PrefsMod) hist() prefsHistDeps { return ps.a.Hist() }
+
+// prefsLSPDeps 是设置模块用的语言服务模块方法。
+type prefsLSPDeps interface {
+	lspCheckSettings()
+}
+
+func (ps PrefsMod) lsp() prefsLSPDeps { return ps.a.LSP() }
+
+// prefsMDDeps 是设置模块用的 Markdown 模块方法。
+type prefsMDDeps interface {
+	EditorFont() ui.Font
+}
+
+func (ps PrefsMod) md() prefsMDDeps { return ps.a.MD() }
+
+// prefsSpaceDeps 是设置模块用的工作区模块方法。
+type prefsSpaceDeps interface {
+	peers() []*App
+}
+
+func (ps PrefsMod) space() prefsSpaceDeps { return ps.a.Space() }
+
+// prefsTermDeps 是设置模块用的终端模块方法。
+type prefsTermDeps interface {
+	eachPane(fn func(r *Repo, p *TermPane))
+	noteTermDirsLater()
+}
+
+func (ps PrefsMod) term() prefsTermDeps { return ps.a.Term() }
+
+// prefsTreeDeps 是设置模块用的文件树模块方法。
+type prefsTreeDeps interface {
+	reloadExclude()
+	reloadIgnored()
+}
+
+func (ps PrefsMod) tree() prefsTreeDeps { return ps.a.Tree() }
+
+// prefsWinDeps 是设置模块用的窗口模块方法。
+type prefsWinDeps interface {
+	RequestFocus(to FocusTarget)
+}
+
+func (ps PrefsMod) win() prefsWinDeps { return ps.a.Win() }

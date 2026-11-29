@@ -70,17 +70,11 @@ func (d TreeDrag) HasFiles() bool { return len(d.FileRows()) > 0 }
 // 已经开在别的组的搬过来。目录、子模块不算（全是这些时什么都不做）；不问。
 func (tr TreeMod) OpenDropped(d TreeDrag, g *Group) {
 	rows := d.FileRows()
-	if len(rows) == 0 || tr.a.Ed().Editors().leaf(g) == nil {
+	if len(rows) == 0 || !tr.edOpen().openFilesIn(g, rowFiles(rows)) {
 		return
 	}
-	for _, row := range rows {
-		tr.a.Ed().FocusGroup(g)
-		if doc := tr.a.Ed().OpenFile(row.Repo, row.Path, true); tr.a.Ed().GroupOf(doc) != g {
-			tr.a.Ed().MoveDocTo(doc, g, -1)
-		}
-	}
 	tr.a.UseRepo(rows[len(rows)-1].Repo)
-	tr.a.Win().RequestFocus(FocusEditor)
+	tr.win().RequestFocus(FocusEditor)
 }
 
 // ShellText 是拖到终端上贴进去的：每一行的绝对路径（ShellQuote 过）用空格连起来，末尾一个空格，好接着敲。
@@ -122,8 +116,8 @@ func (tr TreeMod) PastePaths(r *Repo, p *TermPane, d TreeDrag) {
 		return
 	}
 	p.Term.Paste(d.ShellText())
-	tr.a.Term().FocusPane(r, p)
-	tr.a.Term().FocusTermTab(tabOf(r, p))
+	tr.term().FocusPane(r, p)
+	tr.term().FocusTermTab(tabOf(r, p))
 }
 
 // placeName 是目标目录在提示里的写法：仓库根是"仓库根目录"。
@@ -333,7 +327,7 @@ func (tr TreeMod) landed(r *Repo, dir string, rels []string) {
 	tr.a.Ws.Tree.cache.ver++
 	tr.a.Ws.Tree.revealLater = &revealReq{repo: r, rel: rels[0]}
 	tr.LoadFiles(r)
-	tr.a.Repos().RefreshRepo(r, WhyFileOp)
+	tr.repos().RefreshRepo(r, WhyFileOp)
 }
 
 // DropFiles 是从访达拖到 r 的目录 dir（"" 是仓库根）上放下的 paths：本来就在这个仓库里的是移动（MoveTree），
@@ -342,7 +336,7 @@ func (tr TreeMod) DropFiles(paths []string, r *Repo, dir string) {
 	var inside, outside []string
 	for _, p := range paths {
 		p = filepath.Clean(p)
-		if rr, rel := tr.a.MD().linkRepo(p); rr == r && rel != "" {
+		if rr, rel := tr.md().linkRepo(p); rr == r && rel != "" {
 			inside = append(inside, rel)
 		} else {
 			outside = append(outside, p)
@@ -528,7 +522,7 @@ func (tr TreeMod) PressTreeRow(i int, alt bool, now time.Time) {
 	if !ok || row.Note != "" || row.Edit {
 		return
 	}
-	tr.a.Win().RequestFocus(FocusFiles)
+	tr.win().RequestFocus(FocusFiles)
 	tr.chooseOnly(i)
 	tr.a.Ws.Tree.Sel = i
 	tc := &tr.a.Ws.Tree.click
@@ -642,13 +636,13 @@ func (tr TreeMod) ApplyTreeClick() {
 	if !ok || row.Note != "" || row.Edit {
 		return
 	}
-	tr.a.Win().RequestFocus(FocusFiles)
+	tr.win().RequestFocus(FocusFiles)
 	switch {
 	case tc.mods&ui.Shift != 0 && tc.own:
 		tr.extendFrom(tc.row)
 		return
 	case tc.mods&ui.Shift != 0:
-		tr.a.Win().ListDo(ListFiles, ExtendTo, tc.row)
+		tr.win().ListDo(ListFiles, ExtendTo, tc.row)
 		return
 	case tc.mods&ui.Cmd != 0:
 		tr.a.Ws.Tree.Chosen.Remove(row.Key())

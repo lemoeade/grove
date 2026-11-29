@@ -122,7 +122,7 @@ func (lm LSPMod) goToDefinitionByName(d *docs.Doc, off int) {
 		return
 	}
 	for _, r := range lm.a.Ws.Repos {
-		lm.a.Tree().EnsureFiles(r)
+		lm.tree().EnsureFiles(r)
 	}
 	lm.refreshSymbols()
 	if lm.defPending() {
@@ -161,7 +161,7 @@ func (lm LSPMod) defIndexed() {
 		return
 	}
 	lm.a.Ws.lsps.defWait = nil
-	d := lm.a.Ed().CurrentDoc()
+	d := lm.edTabs().CurrentDoc()
 	if d != w.d || d.Buf == nil || d.Buf.Version() != w.ver || d.Caret() != w.off {
 		return
 	}
@@ -194,11 +194,11 @@ func (lm LSPMod) resolveDefinition(d *docs.Doc, word, qual string, off int) {
 		if lm.a.RepoFor(s.r.Root) != s.r {
 			return
 		}
-		lm.a.Ed().OpenAt(s.r, s.rel, docs.Jump{Line: s.line}, true)
-		lm.a.Win().RequestFocus(FocusEditor)
+		lm.edOpen().OpenAt(s.r, s.rel, docs.Jump{Line: s.line}, true)
+		lm.win().RequestFocus(FocusEditor)
 		return
 	}
-	lm.a.Palette().OpenPalette("#" + word)
+	lm.palette().OpenPalette("#" + word)
 	lm.a.Ws.Palette.showDefs(word, d, qual, nil, "")
 }
 
@@ -206,11 +206,11 @@ func (lm LSPMod) resolveDefinition(d *docs.Doc, word, qual string, off int) {
 func (lm LSPMod) definitions(word string) []defSite {
 	var out []defSite
 	open := map[string]bool{}
-	for _, od := range lm.a.Ed().AllDocs() {
+	for _, od := range lm.edTabs().AllDocs() {
 		if !od.IsFile() || od.Buf == nil || od.Abs == "" || open[od.Abs] {
 			continue
 		}
-		r, rel := lm.a.Palette().repoOfPath(od.Abs)
+		r, rel := lm.a.Ws.repoOfPath(od.Abs)
 		if r == nil {
 			continue
 		}

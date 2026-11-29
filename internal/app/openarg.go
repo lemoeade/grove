@@ -59,7 +59,7 @@ func (sp SpaceMod) openArg(p string) string {
 			sp.OpenWorkspace(p)
 		}
 	case !info.IsDir():
-		sp.a.Ed().OpenPath(p)
+		sp.edOpen().OpenPath(p)
 	case sp.a.Ws.WsPath == "": // 空工作区没有可加进去的：目录直接当工作区打开
 		sp.OpenWorkspace(p)
 	default:
@@ -69,13 +69,13 @@ func (sp SpaceMod) openArg(p string) string {
 			return ""
 		}
 		if err != nil { // 普通文件夹；列表里普通文件夹的子目录就是跳到那个文件夹
-			if r, _ := sp.a.MD().linkRepo(p); r != nil && r.Plain {
+			if r, _ := sp.md().linkRepo(p); r != nil && r.Plain {
 				sp.a.JumpRepo(slices.Index(sp.a.Ws.Repos, r))
 				return ""
 			}
 			root = p
 		}
-		if r, rel := sp.a.MD().linkRepo(root); r != nil && rel == "" { // git 报的根是解开符号链接的（/var → /private/var）
+		if r, rel := sp.md().linkRepo(root); r != nil && rel == "" { // git 报的根是解开符号链接的（/var → /private/var）
 			sp.a.JumpRepo(slices.Index(sp.a.Ws.Repos, r))
 			return ""
 		}
@@ -97,7 +97,7 @@ func (sp SpaceMod) askAdd(roots []string) {
 	sp.a.Ask(title, msg+"\n"+i18n.T("只记在 Grove 自己的设置里，不改工作区文件。"), i18n.T("添加"), func() {
 		var errs []string
 		for _, root := range roots {
-			if err := sp.a.Repos().AddRepoDir(root); err != nil {
+			if err := sp.repos().AddRepoDir(root); err != nil {
 				errs = append(errs, err.Error())
 			}
 		}

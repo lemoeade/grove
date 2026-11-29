@@ -28,7 +28,7 @@ func RebaseTitle(r *Repo, n int) string {
 // OpenRebase 开交互式变基向导：从 HEAD 到 cm 的提交排成计划（最老的在上面，全是 pick），开成一个标签、键盘给它。
 // 什么都不跑，直到点"开始变基"。这个仓库已经开着向导的：没开始的换成新的范围，跑着 / 停着的只切过去。
 func (om OpsMod) OpenRebase(r *Repo, cm git.Commit) {
-	commits, why := om.a.Hist().RebaseRange(r, cm)
+	commits, why := om.hist().RebaseRange(r, cm)
 	if why != "" {
 		om.a.Ws.Toast = why
 		return
@@ -42,25 +42,25 @@ func (om OpsMod) OpenRebase(r *Repo, cm git.Commit) {
 		plan.Steps = append(plan.Steps, docs.RebaseStep{Commit: c, Pushed: r.Extra.Pushed(c.Hash), Orig: i})
 	}
 	d := docs.NewRebase(r.Root, RebaseTitle(r, len(commits)), plan)
-	if old := om.a.Ed().reuse(d.Key(), true); old != nil {
+	if old := om.edTabs().reuse(d.Key(), true); old != nil {
 		if p := old.Rebase; p.Running || p.Stopped && !p.Ended {
 			om.a.Ws.Toast = i18n.T("这个仓库的变基还没结束")
-			om.a.Win().RequestFocus(FocusEditor)
+			om.win().RequestFocus(FocusEditor)
 			return
 		}
 		om.dropRebaseFiles(old.Rebase)
 		old.Rebase, old.Title = plan, d.Title
 		d = old
 	} else {
-		om.a.Ed().addDoc(d, true)
+		om.edTabs().addDoc(d, true)
 	}
 	plan.Defaults()
-	om.a.Win().RequestFocus(FocusEditor)
+	om.win().RequestFocus(FocusEditor)
 }
 
 // canRebaseHere 是命令"交互式变基…"能不能用。
 func canRebaseHere(a *App) bool {
-	r, cm, ok := a.Hist().RebaseCommit()
+	r, cm, ok := a.Ops().hist().RebaseCommit()
 	if !ok {
 		return false
 	}
@@ -69,7 +69,7 @@ func canRebaseHere(a *App) bool {
 
 // RebaseHere 是命令"交互式变基…"：对右栏历史里选中的提交开向导。
 func (om OpsMod) RebaseHere() {
-	if r, cm, ok := om.a.Hist().RebaseCommit(); ok {
+	if r, cm, ok := om.hist().RebaseCommit(); ok {
 		om.OpenRebase(r, cm)
 		return
 	}
@@ -297,7 +297,7 @@ func (om OpsMod) dropRebaseFiles(p *docs.RebasePlan) {
 
 // StartRebase 是向导上的"开始变基"：先问一次（历史会重写、推送过的要强制推送、停下时交给横幅），确认后跑。
 func (om OpsMod) StartRebase(d *docs.Doc) {
-	r, p := om.a.Ed().RepoOf(d), d.Rebase
+	r, p := om.a.RepoFor(d.Root), d.Rebase
 	if r == nil || p == nil {
 		return
 	}
@@ -379,8 +379,8 @@ func (om OpsMod) runRebase(r *Repo, d *docs.Doc) {
 			om.a.Log(r, o.Cmd, logText(out, nil), false)
 			om.dropRebaseFiles(p)
 			om.a.Ws.Toast = i18n.Tn("变基完成：%d 个提交 → %d 个", n, m)
-			if om.a.Ed().GroupOf(d) != nil {
-				om.a.Ed().RemoveDoc(d)
+			if om.edTabs().GroupOf(d) != nil {
+				om.edTabs().RemoveDoc(d)
 			}
 		}
 	}

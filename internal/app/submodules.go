@@ -45,7 +45,7 @@ func (om OpsMod) AddSubmoduleRepo(r *Repo, p string) {
 	}
 	om.a.Ask(i18n.Tf("把子模块 %s 添加为工作区里的仓库？", p),
 		i18n.T("添加以后它和别的仓库一样出现在文件树和 Git 栏里，可以看它里面的文件、改动和历史。"), i18n.T("添加"), func() {
-			if err := om.a.Repos().AddRepoDir(dir); err != nil {
+			if err := om.repos().AddRepoDir(dir); err != nil {
 				om.a.Fail(i18n.T("添加子模块失败"), err)
 				return
 			}
@@ -61,7 +61,7 @@ func (om OpsMod) SubmoduleWindow(r *Repo, p string) {
 		om.a.Ws.Toast = i18n.Tf("子模块 %s 还没初始化", p)
 		return
 	}
-	om.a.Space().openNewWindow(subDir(r, p))
+	om.space().openNewWindow(subDir(r, p))
 }
 
 // InitSubmodule 初始化并更新一个子模块（git submodule update --init -- p）：从它的地址克隆，检出父仓库记录的那次提交。先问。

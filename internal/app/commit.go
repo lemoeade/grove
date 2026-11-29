@@ -44,15 +44,15 @@ func (gm GitMod) SetAmend(r *Repo, on bool) {
 // ShowCommit 打开侧栏的 Git、展开这个仓库段、滚到它的提交框，下一帧焦点给它（菜单里的"修改上一次提交"）。
 // 提交框在段头下面（中间可能隔着横幅、工作树组头），所以把段头滚到顶上：贴顶的段头不会挡住提交框。
 func (gm GitMod) ShowCommit(r *Repo) {
-	gm.a.Ed().ShowSidebar(workspace.ModeGit)
+	gm.ed().ShowSidebar(workspace.ModeGit)
 	gm.a.UseRepo(r)
 	if !gm.GitOpen(r) {
 		PanelOf(r).Fold = FoldOpen
 	}
 	PanelOf(r).CommitOpen = true
-	gm.a.Win().RequestFocusOn(FocusReq{To: FocusCommit, Repo: r})
+	gm.win().RequestFocusOn(FocusReq{To: FocusCommit, Repo: r})
 	if row := slices.IndexFunc(gm.GitRows(), func(cr ChangeRow) bool { return cr.Kind == RowRepo && cr.Repo == r }); row >= 0 {
-		gm.a.Win().ListDo(ListChanges, ScrollStart, row)
+		gm.win().ListDo(ListChanges, ScrollStart, row)
 	}
 }
 
@@ -84,7 +84,7 @@ func (gm GitMod) Commit(r *Repo) { gm.commit(r, gm.a.W.Shared.Settings.AutoPush)
 
 // CommitPush 是提交框 ▾ 菜单里的"提交并推送"：不看自动推送的设置，提交成功后推送。
 func (gm GitMod) CommitPush(r *Repo) {
-	if gm.a.Ops().Blocked(CommitPushWhy(r)) {
+	if gm.opsQueue().Blocked(CommitPushWhy(r)) {
 		return
 	}
 	gm.commit(r, true)
@@ -119,26 +119,26 @@ func (gm GitMod) commit(r *Repo, push bool) {
 		gm.a.Ws.Toast = i18n.T("正在读状态，稍后再提交")
 		return
 	}
-	args := gm.a.Prefs().commitArgs(msg)
+	args := gm.prefs().commitArgs(msg)
 	amend := PanelOf(r).Amend
 	if amend {
 		args = append(args, "--amend")
 	}
 	commit := func() {
-		gm.a.Ops().RunOpThen(r, label, func(string) {
+		gm.opsQueue().RunOpThen(r, label, func(string) {
 			gm.noteCommitMsg(msg)
 			PanelOf(r).CommitMsg, PanelOf(r).CommitOpen, PanelOf(r).msgPos = "", false, 0
 			if amend {
 				PanelOf(r).Amend, PanelOf(r).amendKeep, PanelOf(r).amendMsg = false, "", ""
 			}
 			if push && !amend {
-				gm.a.Ops().pushNow(r) // 刚提交完状态还没刷新，领先数是旧的：不查 PushWhy
+				gm.ops().pushNow(r) // 刚提交完状态还没刷新，领先数是旧的：不查 PushWhy
 			}
 		}, args...)
 	}
 	run := commit
 	if all { // 暂存失败就不提交（then 只在成功后跑）
-		run = func() { gm.a.Ops().RunOpThen(r, i18n.T("暂存全部"), func(string) { commit() }, "add", "-A") }
+		run = func() { gm.opsQueue().RunOpThen(r, i18n.T("暂存全部"), func(string) { commit() }, "add", "-A") }
 	}
 	if amend && r.Extra.HeadPushed() {
 		gm.a.AskDanger(gm.a.inRepo(r, i18n.T("修改已经推送过的提交？")),

@@ -192,8 +192,8 @@ func (tm TermMod) GoToPane(r *Repo, tab *TermTab, p *TermPane) {
 	p.seen()
 	if tab.InEditor {
 		if d := tm.termDocOf(r, tab); d != nil {
-			if g, i := tm.a.Ed().locate(d.Key()); g != nil {
-				tm.a.Ed().SelectIn(g, i)
+			if g, i := tm.ed().locate(d.Key()); g != nil {
+				tm.ed().SelectIn(g, i)
 			}
 		}
 		tm.a.Ws.Term.edTab, tm.a.Ws.Term.edRepo = tab, r

@@ -121,7 +121,7 @@ func (lm LSPMod) wordItems(d *docs.Doc, req text.CompletionRequest) []text.Compl
 
 	// 开着的同一种语言的文件
 	fam := langFamily(d.Name())
-	all := lm.a.Ed().AllDocs()
+	all := lm.edTabs().AllDocs()
 	open := map[string]bool{d.Abs: true}
 	n := 0
 	for _, od := range all {
@@ -141,7 +141,7 @@ func (lm LSPMod) wordItems(d *docs.Doc, req text.CompletionRequest) []text.Compl
 	lm.pruneWords(all)
 
 	// 符号索引里同一仓库的（建过才用，不为补全去建）
-	if r, _ := lm.a.Palette().repoOfPath(d.Abs); r != nil && fam != "" {
+	if r, _ := lm.a.Ws.repoOfPath(d.Abs); r != nil && fam != "" {
 		for abs, f := range lm.a.Ws.lsps.syms.files {
 			if f.r != r || open[abs] || langFamily(f.rel) != fam {
 				continue

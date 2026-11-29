@@ -12,8 +12,10 @@ import (
 	"github.com/egoist/mygo"
 
 	"github.com/lemoeade/grove/internal/core"
+	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
+	"github.com/lemoeade/grove/internal/watch"
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
@@ -81,18 +83,18 @@ func (rm ReposMod) removeRepo(r *Repo) {
 	if i < 0 {
 		return
 	}
-	for _, d := range rm.a.Ed().AllDocs() { // 编辑器区的终端标签跟着关（别的标签留着）
+	for _, d := range rm.ed().AllDocs() { // 编辑器区的终端标签跟着关（别的标签留着）
 		if isEdTerm(d) && d.Root == r.Root {
-			rm.a.Ed().RemoveDoc(d)
+			rm.ed().RemoveDoc(d)
 		}
 	}
-	rm.a.Term().killTerms(r) // 后台的会话也关掉（关窗口、换工作区时只断开）
+	rm.term().killTerms(r) // 后台的会话也关掉（关窗口、换工作区时只断开）
 	closeRepo(r, rm.a.W.Proc)
 	r.Unwatch()
 	rm.a.Ws.Repos = slices.Delete(rm.a.Ws.Repos, i, i+1)
-	rm.a.Tree().dropUndo(r)
-	rm.a.Probs().dropProblems(r.Root)
-	rm.a.LSP().lspDropRoot(r.Root)
+	rm.tree().dropUndo(r)
+	rm.probs().dropProblems(r.Root)
+	rm.lsp().lspDropRoot(r.Root)
 	rm.a.Ws.Tree.clearChosen()
 	rm.a.Ws.Git.clearChosen()
 	if j := slices.Index(rm.a.Ws.Added, r.Root); j >= 0 {
@@ -231,9 +233,9 @@ func (rm ReposMod) MoveRepo(r *Repo, to int) {
 	}
 	rm.a.Ws.Selected = max(slices.Index(rm.a.Ws.Repos, cur), 0)
 	rm.a.Ws.Tree.rowsChanged()
-	if !rm.a.Tree().Filtering() {
-		if k := rowOf(rm.a.Tree().TreeRows(), r, "", false); k >= 0 {
-			rm.a.Tree().setTreeSel(k) // 光标跟着挪过去的仓库行
+	if !rm.tree().Filtering() {
+		if k := rowOf(rm.tree().TreeRows(), r, "", false); k >= 0 {
+			rm.tree().setTreeSel(k) // 光标跟着挪过去的仓库行
 		}
 	}
 }
@@ -304,3 +306,101 @@ type ReposMod struct{ a *App }
 
 // Repos 是仓库模块：加载和刷新仓库、监听改动、就绪状态。
 func (a *App) Repos() ReposMod { return ReposMod{a} }
+
+// 仓库模块经过下面的消费者接口用别的模块：每个接口只列它用到的方法（≤8 个），从同名的访问器拿（见 docs/architecture/app.md 的 Modules）。
+
+// reposEdDeps 是仓库模块用的编辑器模块方法。
+type reposEdDeps interface {
+	AllDocs() []*docs.Doc
+	RemoveDoc(d *docs.Doc)
+	syncDocs(r *Repo)
+}
+
+func (rm ReposMod) ed() reposEdDeps { return rm.a.Ed() }
+
+// reposGitDeps 是仓库模块用的Git 栏模块方法。
+type reposGitDeps interface {
+	lateDirs(r *Repo, late chan dirLists)
+	syncChangeSel()
+}
+
+func (rm ReposMod) git() reposGitDeps { return rm.a.Git() }
+
+// reposHistDeps 是仓库模块用的历史模块方法。
+type reposHistDeps interface {
+	LoadHistory(r *Repo, reset bool)
+	syncRefHistory(r *Repo)
+}
+
+func (rm ReposMod) hist() reposHistDeps { return rm.a.Hist() }
+
+// reposLSPDeps 是仓库模块用的语言服务模块方法。
+type reposLSPDeps interface {
+	lspDropRoot(root string)
+	lspFilesChanged(r *Repo, c watch.Change)
+	lspReloadRoot(root string)
+	lspSaved(d *docs.Doc)
+	symFilesChanged(r *Repo, dirs []string, full bool)
+}
+
+func (rm ReposMod) lsp() reposLSPDeps { return rm.a.LSP() }
+
+// reposMDDeps 是仓库模块用的 Markdown 模块方法。
+type reposMDDeps interface {
+	IndentOf(d *docs.Doc) (size int, tabs bool)
+}
+
+func (rm ReposMod) md() reposMDDeps { return rm.a.MD() }
+
+// reposOpsDeps 是仓库模块用的Git 操作模块方法。
+type reposOpsDeps interface {
+	followRebase(r *Repo)
+}
+
+func (rm ReposMod) ops() reposOpsDeps { return rm.a.Ops() }
+
+// reposProbDeps 是仓库模块用的问题模块方法。
+type reposProbDeps interface {
+	dropProblems(root string)
+	lintSaved(d *docs.Doc)
+}
+
+func (rm ReposMod) probs() reposProbDeps { return rm.a.Probs() }
+
+// reposSearchDeps 是仓库模块用的搜索模块方法。
+type reposSearchDeps interface {
+	SearchFilesChanged(r *Repo, dirs []string, full bool)
+}
+
+func (rm ReposMod) search() reposSearchDeps { return rm.a.Search() }
+
+// reposTermDeps 是仓库模块用的终端模块方法。
+type reposTermDeps interface {
+	killTerms(r *Repo)
+}
+
+func (rm ReposMod) term() reposTermDeps { return rm.a.Term() }
+
+// reposTreeDeps 是仓库模块用的文件树模块方法。
+type reposTreeDeps interface {
+	Filtering() bool
+	LoadFiles(r *Repo)
+	TreeRows() []TreeRow
+	applyTreeDiff(r *Repo, d *treeDiff)
+	checkWsSettings()
+	dropUndo(r *Repo)
+	setTreeSel(i int)
+	startTreeDiff(r *Repo, h repo.FileHints) *treeDiff
+}
+
+func (rm ReposMod) tree() reposTreeDeps { return rm.a.Tree() }
+
+// reposWtDeps 是仓库模块用的工作树模块方法。
+type reposWtDeps interface {
+	WtRepo(w Worktree) *Repo
+	clearWorktrees(r *Repo)
+	loadWtInfo(r *Repo)
+	setWorktrees(r *Repo, x git.Extra, l wtList)
+}
+
+func (rm ReposMod) wt() reposWtDeps { return rm.a.Wt() }

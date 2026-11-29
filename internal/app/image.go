@@ -10,7 +10,7 @@ import (
 // CanHex 是 d 能不能切十六进制视图（view.hex）：读好了的文件或历史版本（文本、图片、二进制）；
 // 改过没保存的文本不让切（切过去换缓冲区，改动就没了）；只有十六进制一种看法的二进制关不掉；同一个文件开着几份（镜像）不让切。
 func (md MDMod) CanHex(d *docs.Doc) bool {
-	if d == nil || !d.WholeFile() || d.Loading || d.Modified() || d.HexOnly() || md.a.Ed().hasCopy(d) {
+	if d == nil || !d.WholeFile() || d.Loading || d.Modified() || d.HexOnly() || md.ed().hasCopy(d) {
 		return false
 	}
 	return d.Buf != nil || d.Image != nil
@@ -18,9 +18,9 @@ func (md MDMod) CanHex(d *docs.Doc) bool {
 
 // ToggleHex 在十六进制和文本 / 图片之间切换当前标签（view.hex、图片视图顶栏的“十六进制”、十六进制顶栏的“按文本打开”）：
 // 换一个新的缓冲区重新读，十六进制只读前 docs.HexMax 字节。
-func (md MDMod) ToggleHex() { md.SetHex(md.a.Ed().CurrentDoc(), !md.hexOn()) }
+func (md MDMod) ToggleHex() { md.SetHex(md.ed().CurrentDoc(), !md.hexOn()) }
 
-func (md MDMod) hexOn() bool { d := md.a.Ed().CurrentDoc(); return d != nil && d.Hex }
+func (md MDMod) hexOn() bool { d := md.ed().CurrentDoc(); return d != nil && d.Hex }
 
 // SetHex 把 d 切成（on）或切出十六进制视图。
 func (md MDMod) SetHex(d *docs.Doc, on bool) {
@@ -29,7 +29,7 @@ func (md MDMod) SetHex(d *docs.Doc, on bool) {
 	}
 	d.Hex, d.Preview, BlameOf(d).Show = on, false, false
 	d.Buf, d.Image = nil, nil // 换新的：光标、撤销不跨两种看法
-	md.a.Ed().readDoc(d, true)
+	md.ed().readDoc(d, true)
 }
 
 // OpenDefault 用默认应用打开 d 的文件（十六进制顶栏的链接）。

@@ -345,11 +345,11 @@ func (lm LSPMod) workspaceSymbolItems(q string) ([]PaletteItem, string) {
 	}
 	// 开着的文件用标签的大纲
 	open := map[string]bool{}
-	for _, d := range lm.a.Ed().AllDocs() {
+	for _, d := range lm.edTabs().AllDocs() {
 		if !d.IsFile() || d.Buf == nil || open[d.Abs] || !outline.Supported(d.Name()) {
 			continue
 		}
-		r, rel := lm.a.Palette().repoOfPath(d.Abs)
+		r, rel := lm.a.Ws.repoOfPath(d.Abs)
 		if r == nil {
 			continue
 		}

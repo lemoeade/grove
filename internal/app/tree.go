@@ -139,7 +139,7 @@ func (tr TreeMod) TreeRows() []TreeRow {
 	for _, r := range tr.a.Ws.Repos {
 		if TreeOf(r).Expanded && !tr.Filtering() {
 			FilesOf(r).ReadLazy(r.Root) // 刚展开的被忽略目录读一层（只读磁盘，一层很快）
-			tr.a.Repos().lazyEmpty(r)   // 大仓库刚展开的目录后台读一层找空目录
+			tr.repos().lazyEmpty(r)     // 大仓库刚展开的目录后台读一层找空目录
 		}
 		sum += FilesOf(r).Version
 	}
@@ -350,7 +350,7 @@ func (tr TreeMod) LoadFiles(r *Repo) {
 	// 包级开关在主线程上读好，后台 goroutine 只用局部的：测试会换 lsFiles、改 files.MaxEmptyScan，
 	// 上一个测试的 goroutine 可能还在跑
 	ls, maxScan := tr.a.W.Proc.LsFiles, files.MaxEmptyScan
-	tr.a.Repos().readyAsk(r, readyTree)
+	tr.repos().readyAsk(r, readyTree)
 	t0 := time.Now()
 	// 不用 core.Go：回主线程两次（先贴文件列表，再补空目录）
 	core.Spawn(func() {
@@ -391,7 +391,7 @@ func (tr TreeMod) LoadFiles(r *Repo) {
 		scan := err == nil && !plain && len(paths) <= maxScan
 		up(func() {
 			if FilesOf(r).Done(gen, paths, err, ignored, dirs...) {
-				defer tr.a.Repos().readyTreeDone(r, took, FilesOf(r).Count, hidden, scan)
+				defer tr.repos().readyTreeDone(r, took, FilesOf(r).Count, hidden, scan)
 				if err == nil {
 					FilesOf(r).Extra, FilesOf(r).Links = extra, links
 					TreeOf(r).exclude, TreeOf(r).excludeKey, TreeOf(r).Excluded = ex, exKey, hidden
@@ -399,7 +399,7 @@ func (tr TreeMod) LoadFiles(r *Repo) {
 				if tr.a.Ws.Tree.Edit != nil && tr.a.Ws.Tree.Edit.Repo == r {
 					tr.selectEditRow() // 输入框是在文件列表读到之前开的
 				}
-				tr.a.LSP().defFilesLoaded() // 跳到定义在等文件列表
+				tr.lsp().defFilesLoaded() // 跳到定义在等文件列表
 				if q := tr.a.Ws.Tree.revealLater; q != nil && q.repo == r {
 					tr.a.Ws.Tree.revealLater = nil
 					switch {
@@ -420,7 +420,7 @@ func (tr TreeMod) LoadFiles(r *Repo) {
 		emptyTook := time.Since(t1)
 		up(func() {
 			FilesOf(r).SetEmpty(gen, empty)
-			tr.a.Repos().readyStep(r, readyEmpty, emptyTook)
+			tr.repos().readyStep(r, readyEmpty, emptyTook)
 		})
 	})
 }
@@ -455,7 +455,7 @@ func notIgnored(ctx context.Context, root string, dirs []string) []string {
 // ToggleShowIgnored 开关"显示被忽略的文件"：所有窗口的文件树都重读（SettingsChanged 里）。
 func (tr TreeMod) ToggleShowIgnored() {
 	tr.a.W.Shared.Settings.ShowIgnored = !tr.a.W.Shared.Settings.ShowIgnored
-	tr.a.Prefs().SettingsChanged()
+	tr.prefs().SettingsChanged()
 }
 
 // reloadIgnored 在"显示被忽略的文件"和文件树读的时候不一样时重读所有仓库的文件列表（关掉时被忽略的行和读到的一层都丢掉）。
@@ -549,18 +549,18 @@ func (tr TreeMod) ClickTreeRow(submit, alt bool) {
 		FilesOf(r).ToggleRow(row.Row)
 	case row.Sub != 0 && submit:
 		tr.a.UseRepo(r)
-		tr.a.Ops().OpenSubmodule(r, row.Path)
+		tr.ops().OpenSubmodule(r, row.Path)
 	case row.Sub != 0 && click:
 		tr.a.UseRepo(r) // 单击只选中：子模块不是文件，没有预览
 	case !row.Dir && submit:
 		tr.a.UseRepo(r)
-		tr.a.Ed().OpenFile(r, row.Path, true)
+		tr.edOpen().OpenFile(r, row.Path, true)
 	case !row.Dir && click && alt:
 		tr.a.UseRepo(r)
-		tr.a.Ed().OpenFileSide(r, row.Path)
+		tr.edOpen().OpenFileSide(r, row.Path)
 	case !row.Dir && click:
 		tr.a.UseRepo(r)
-		tr.a.Ed().OpenFile(r, row.Path, false)
+		tr.edOpen().OpenFile(r, row.Path, false)
 	}
 }
 
@@ -633,7 +633,7 @@ func (tr TreeMod) TreeLeft() {
 		if rows[i].Dir && (rows[i].Root || rows[i].Depth < row.Depth) {
 			tr.a.Ws.Tree.Sel = i
 			tr.chooseOnly(i)
-			tr.a.Win().ListDo(ListFiles, ScrollIntoView, i)
+			tr.win().ListDo(ListFiles, ScrollIntoView, i)
 			return
 		}
 	}
@@ -642,12 +642,12 @@ func (tr TreeMod) TreeLeft() {
 // OpenFirstMatch 是在筛选框里按回车：打开选中的文件，没选就打开第一个匹配的文件。
 func (tr TreeMod) OpenFirstMatch() {
 	if row, ok := tr.TreeRowAt(tr.a.Ws.Tree.Sel); ok && !row.Dir && row.Note == "" {
-		tr.a.Ed().OpenFile(row.Repo, row.Path, true)
+		tr.edOpen().OpenFile(row.Repo, row.Path, true)
 		return
 	}
 	for _, row := range tr.TreeRows() {
 		if !row.Dir && row.Note == "" {
-			tr.a.Ed().OpenFile(row.Repo, row.Path, true)
+			tr.edOpen().OpenFile(row.Repo, row.Path, true)
 			return
 		}
 	}
@@ -660,7 +660,7 @@ func (tr TreeMod) Reveal(r *Repo, rel string) {
 		tr.SetFilter("")
 	}
 	tr.revealIn(r, rel, false)
-	tr.a.Ed().ShowSidebar(workspace.ModeFiles)
+	tr.edOpen().ShowSidebar(workspace.ModeFiles)
 	tr.followed() // 刚露出来的树不再跟当前文件，不然会盖掉这次要显示的
 }
 
@@ -679,7 +679,7 @@ func (tr TreeMod) revealIn(r *Repo, rel string, follow bool) {
 	}
 	tr.setTreeSel(rowOf(tr.TreeRows(), r, rel, dir)) // 合并行里的一段选中那一行
 	if tr.a.Ws.Tree.Sel >= 0 {
-		tr.a.Win().ListDo(ListFiles, ScrollIntoView, tr.a.Ws.Tree.Sel)
+		tr.win().ListDo(ListFiles, ScrollIntoView, tr.a.Ws.Tree.Sel)
 	}
 	if tr.a.Ws.Tree.Sel < 0 && !FilesOf(r).Loaded {
 		tr.a.Ws.Tree.revealLater = &revealReq{r, rel, follow} // 文件列表读到之后再选中
@@ -700,7 +700,7 @@ func (tr TreeMod) treeShown() bool {
 // followed 记下当前标签已经跟过了（文件树也算露着）。
 func (tr TreeMod) followed() {
 	tr.a.Ws.Tree.follow.shown = tr.treeShown()
-	if d := tr.a.Ed().CurrentDoc(); d != nil {
+	if d := tr.edTabs().CurrentDoc(); d != nil {
 		tr.a.Ws.Tree.follow.key = d.Key()
 	}
 }
@@ -715,7 +715,7 @@ func (tr TreeMod) FollowCurrent() bool {
 		tr.a.Ws.Tree.follow.key = docs.Key{} // 刚露出来：跟一次
 	}
 	tr.a.Ws.Tree.follow.shown = shown
-	d := tr.a.Ed().CurrentDoc()
+	d := tr.edTabs().CurrentDoc()
 	if d == nil || !d.IsFile() || d.Root == "" || d.Commit != "" ||
 		!shown || tr.a.W.Shared.Settings.TreeNoFollow || tr.a.Ws.Tree.Edit != nil || tr.a.Ws.Tree.dragging {
 		return false
@@ -725,7 +725,7 @@ func (tr TreeMod) FollowCurrent() bool {
 		return false
 	}
 	tr.a.Ws.Tree.follow.key = k
-	r := tr.a.Ed().RepoOf(d)
+	r := tr.a.RepoFor(d.Root)
 	if r == nil {
 		return false
 	}
@@ -745,15 +745,15 @@ func (tr TreeMod) FollowCurrent() bool {
 // RevealCurrent 是文件树头上的"定位当前文件"和命令 file.revealCurrent：不管跟随开没开，清掉筛选、显示到当前文件。
 func (tr TreeMod) RevealCurrent() {
 	if tr.CanRevealCurrent() {
-		d := tr.a.Ed().CurrentDoc()
-		tr.Reveal(tr.a.Ed().RepoOf(d), d.Rel)
+		d := tr.edTabs().CurrentDoc()
+		tr.Reveal(tr.a.RepoFor(d.Root), d.Rel)
 	}
 }
 
 // CanRevealCurrent 是当前标签是仓库里的文件（"定位当前文件"能用）。
 func (tr TreeMod) CanRevealCurrent() bool {
-	d := tr.a.Ed().CurrentDoc()
-	return d != nil && d.IsFile() && d.Root != "" && tr.a.Ed().RepoOf(d) != nil
+	d := tr.edTabs().CurrentDoc()
+	return d != nil && d.IsFile() && d.Root != "" && tr.a.RepoFor(d.Root) != nil
 }
 
 // setTreeSel 是应用自己选中文件树的第 i 行（显示、新建、重命名之后），多选换成只选它。列表会让选中项跟着它的键走：

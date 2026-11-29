@@ -11,6 +11,7 @@ import (
 	"errors"
 	"github.com/lemoeade/grove/internal/repo"
 	"log"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -442,6 +443,16 @@ func (ws *Workspace) Current() *Repo {
 		return ws.Repos[0]
 	}
 	return ws.Repos[ws.Selected]
+}
+
+// repoOfPath 是磁盘路径 abs 所在的仓库和它在仓库里的路径。
+func (ws *Workspace) repoOfPath(abs string) (*Repo, string) {
+	for _, r := range ws.Repos {
+		if rel, err := filepath.Rel(r.Root, abs); err == nil && rel != "." && !strings.HasPrefix(rel, "..") {
+			return r, filepath.ToSlash(rel)
+		}
+	}
+	return nil, ""
 }
 
 // RepoFor 是根目录为 root 的仓库，没有为 nil。

@@ -37,7 +37,7 @@ func (hm HistMod) CompareCommits(r *Repo, from, to git.Commit) {
 	h := HistOf(r)
 	cp := &Compare{From: from, To: to, Loading: true, Open: true}
 	keepHistSel(r, func() { h.Compare = cp })
-	hm.a.Win().ListDo(ListHistory, ScrollStart, 1)
+	hm.win().ListDo(ListHistory, ScrollStart, 1)
 	root := r.Root
 	core.Go(repoScope(hm.a, r), func(ctx context.Context) ([]git.Change, error) {
 		return git.DiffFiles(ctx, root, from.Hash, to.Hash)

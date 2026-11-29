@@ -52,7 +52,7 @@ func (tr TreeMod) CompareWithSel(r *Repo, rel string) *docs.Doc {
 
 // CanCompareCurrent 是当前标签是磁盘上的文件、能和已选的比较（命令 diff.compareWithSel）。
 func (tr TreeMod) CanCompareCurrent() bool {
-	d := tr.a.Ed().CurrentDoc()
+	d := tr.edTabs().CurrentDoc()
 	return tr.a.Ws.Tree.CompareSel != nil && d != nil && d.IsFile() && d.Abs != "" && d.Abs != tr.a.Ws.Tree.CompareSel.Abs
 }
 
@@ -63,7 +63,7 @@ func (tr TreeMod) CompareCurrentWithSel() {
 	}
 	left := tr.a.Ws.Tree.CompareSel.Abs
 	tr.a.Ws.Tree.CompareSel = nil
-	tr.CompareFiles(left, tr.a.Ed().CurrentDoc().Abs)
+	tr.CompareFiles(left, tr.edTabs().CurrentDoc().Abs)
 }
 
 // CanCompareRows 是文件树里选中的正好是两个文件（多选菜单的"比较这两个文件"）。
@@ -96,9 +96,9 @@ func (tr TreeMod) CompareClipboard(r *Repo, rel string) *docs.Doc {
 		return nil
 	}
 	d := docs.NewCompare(filepath.Join(r.Root, filepath.FromSlash(rel)), "", []byte(clip))
-	if old := tr.a.Ed().reuse(tr.compareKey(d), true); old != nil {
+	if old := tr.edTabs().reuse(tr.compareKey(d), true); old != nil {
 		old.Compare.Text = d.Compare.Text
-		tr.a.Ed().loadDoc(old)
+		tr.edTabs().loadDoc(old)
 		return old
 	}
 	return tr.openCompare(d)
@@ -109,17 +109,17 @@ func (tr TreeMod) openCompare(d *docs.Doc) *docs.Doc { return tr.openCompareAs(d
 
 // openCompareAs 同 openCompare；pin 为 false 时是预览标签（本地历史的行单击）。
 func (tr TreeMod) openCompareAs(d *docs.Doc, pin bool) *docs.Doc {
-	if old := tr.a.Ed().reuse(tr.compareKey(d), pin); old != nil {
+	if old := tr.edTabs().reuse(tr.compareKey(d), pin); old != nil {
 		return old
 	}
-	tr.a.Ed().addDoc(d, pin)
-	tr.a.Ed().loadDoc(d)
+	tr.edTabs().addDoc(d, pin)
+	tr.edTabs().loadDoc(d)
 	return d
 }
 
 // compareKey 填好 d 的 Root、Rel（左边在列表里某个仓库下时），返回它的 Key。
 func (tr TreeMod) compareKey(d *docs.Doc) docs.Key {
-	if r, rel := tr.a.Palette().repoOfPath(d.Abs); r != nil {
+	if r, rel := tr.a.Ws.repoOfPath(d.Abs); r != nil {
 		d.Root, d.Rel = r.Root, rel
 	}
 	return d.Key()
@@ -138,9 +138,9 @@ func compareTouches(d *docs.Doc, r *Repo) bool {
 // CompareLeft 打开比较标签左边的文件（标签栏的"在编辑器中打开"）。
 func (tr TreeMod) CompareLeft(d *docs.Doc) *docs.Doc {
 	if r := tr.a.RepoFor(d.Root); r != nil && d.Rel != "" {
-		return tr.a.Ed().OpenFile(r, d.Rel, true)
+		return tr.edOpen().OpenFile(r, d.Rel, true)
 	}
-	return tr.a.Ed().OpenPath(d.Abs)
+	return tr.edOpen().OpenPath(d.Abs)
 }
 
 // compareReader 在主线程取下比较标签 d 读两边要用的（右边的路径、剪贴板的文字、是不是本地历史），

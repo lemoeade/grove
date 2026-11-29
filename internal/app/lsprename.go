@@ -132,7 +132,7 @@ func lspErrText(err error) string {
 
 // askRename 开命令面板的改名模式，输入框里是旧名字（选中，直接打字就换掉）。
 func (lm LSPMod) askRename(ask *renameAsk) {
-	lm.a.Palette().OpenPalette("")
+	lm.palette().OpenPalette("")
 	lm.a.Ws.Palette.askRename(ask)
 }
 
@@ -161,13 +161,13 @@ func (ask *renameAsk) stale() bool {
 
 // acceptRename 是改名模式里回车：再问服务器 Rename，结果走 applyWorkspaceEdit。
 func (lm LSPMod) acceptRename(ask *renameAsk, name string) {
-	lm.a.Palette().ClosePalette()
+	lm.palette().ClosePalette()
 	name = strings.TrimSpace(name)
 	if name == "" || name == ask.old {
 		return
 	}
 	d := ask.d
-	if ask.stale() || lm.a.Ed().GroupOf(d) == nil {
+	if ask.stale() || lm.edTabs().GroupOf(d) == nil {
 		lm.a.Ws.Toast = i18n.T("文件在问名字的时候改了，没有重命名")
 		return
 	}

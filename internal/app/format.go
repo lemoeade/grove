@@ -142,7 +142,7 @@ func (lm LSPMod) formatDoc(d *docs.Doc, then func(res formatOutcome, msg string)
 	if dir == "" {
 		dir = filepath.Dir(d.Abs)
 	}
-	r := lm.a.Ed().RepoOf(d)
+	r := lm.a.RepoFor(d.Root)
 	ctx := context.Background()
 	if r != nil {
 		ctx = r.Ctx()
@@ -157,7 +157,7 @@ func (lm LSPMod) formatDoc(d *docs.Doc, then func(res formatOutcome, msg string)
 		out, msg, detail := res.out, res.msg, res.detail
 		FormatOf(d).Running = false
 		switch {
-		case lm.a.Ed().GroupOf(d) == nil:
+		case lm.edTabs().GroupOf(d) == nil:
 			then(formatGone, "")
 		case msg != "":
 			lm.a.Log(r, title+" · $ "+cmd, detail, true)
@@ -294,7 +294,7 @@ func (lm LSPMod) Format(d *docs.Doc) {
 // 跑完时标签已经关了就不写，done(nil)。
 func (lm LSPMod) saveFormatted(d *docs.Doc, done func(error)) {
 	finish := func(note string) {
-		err := lm.a.Ed().WriteDoc(d, true)
+		err := lm.edTabs().WriteDoc(d, true)
 		if err == nil && note != "" {
 			lm.a.Ws.Toast = i18n.Tf("已保存 %s · %s", d.Title, note)
 		}
@@ -334,7 +334,7 @@ func (lm LSPMod) saveFormatted(d *docs.Doc, done func(error)) {
 // SaveEach 是 ⌥⌘S：所有组里改过的标签一个一个存，开着保存时格式化的一个一个格式化（前一个写完才跑下一个）；
 // 有一个没存上就停。退出确认里的"全部保存"用 SaveAll，不等格式化。
 func (lm LSPMod) SaveEach() {
-	todo := slices.Clone(lm.a.Ed().AllDocs())
+	todo := slices.Clone(lm.edTabs().AllDocs())
 	var next func(error)
 	next = func(err error) {
 		if err != nil {

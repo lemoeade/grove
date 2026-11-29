@@ -73,7 +73,7 @@ func (om OpsMod) OpenRenameBranch(r *Repo) {
 		return
 	}
 	b, _ := CurrentBranch(r)
-	om.a.Win().ShowDialog(&RefDialog{Kind: DlgRenameBranch, Repo: r, Old: b.Name, Name: b.Name})
+	om.win().ShowDialog(&RefDialog{Kind: DlgRenameBranch, Repo: r, Old: b.Name, Name: b.Name})
 }
 
 // RenameBranch 把分支 old 改名为 name（git branch -m）。有上游时上游跟着取消：远程上的分支名没变，
@@ -134,7 +134,7 @@ func (om OpsMod) DeleteBranch(r *Repo, b git.Branch) {
 		if b.Upstream != "" {
 			msg += i18n.Tf("远程上的 %s 不会删。", b.Upstream)
 		}
-		om.a.AskDanger(om.a.inRepo(r, i18n.Tf("删除分支 %s？", b.Name)), msg, i18n.T("删除分支"), func() { om.a.Wt().deleteBranch(r, b.Name, false) })
+		om.a.AskDanger(om.a.inRepo(r, i18n.Tf("删除分支 %s？", b.Name)), msg, i18n.T("删除分支"), func() { om.wt().deleteBranch(r, b.Name, false) })
 	})
 }
 
@@ -175,7 +175,7 @@ func HasRemote(r *Repo, name string) bool {
 
 // OpenNewTag 打开"新建标签…"；from 空打在 HEAD，否则是那个提交的短哈希。
 func (om OpsMod) OpenNewTag(r *Repo, from string) {
-	om.a.Win().ShowDialog(&RefDialog{Kind: DlgNewTag, Repo: r, From: from})
+	om.win().ShowDialog(&RefDialog{Kind: DlgNewTag, Repo: r, From: from})
 }
 
 // NewTag 打标签：有信息是附注标签（tag -a -m），没有是轻量的。
@@ -209,7 +209,7 @@ func (om OpsMod) PushTag(r *Repo, name string) {
 
 // OpenDeleteTag 打开删标签的问话（带"同时删除远程上的"勾选，所以不是 Ask）。
 func (om OpsMod) OpenDeleteTag(r *Repo, t git.Tag) {
-	om.a.Win().ShowDialog(&RefDialog{Kind: DlgDeleteTag, Repo: r, Old: t.Name})
+	om.win().ShowDialog(&RefDialog{Kind: DlgDeleteTag, Repo: r, Old: t.Name})
 }
 
 // DeleteTag 删本地标签（tag -d）；remote 为真时成功后再排一条 push 远程 --delete。
@@ -224,7 +224,7 @@ func (om OpsMod) DeleteTag(r *Repo, name string, remote bool) {
 
 // OpenRenameRemote 打开远程"改名…"。
 func (om OpsMod) OpenRenameRemote(r *Repo, name string) {
-	om.a.Win().ShowDialog(&RefDialog{Kind: DlgRenameRemote, Repo: r, Old: name, Name: name})
+	om.win().ShowDialog(&RefDialog{Kind: DlgRenameRemote, Repo: r, Old: name, Name: name})
 }
 
 // RenameRemote 远程改名（git remote rename）：远程分支的本地引用和上游设置 git 一起改。
@@ -268,7 +268,7 @@ func (om OpsMod) OpenAddRemote(r *Repo) {
 	if !HasRemote(r, "origin") {
 		d.Name, d.Prefilled = "origin", true
 	}
-	om.a.Win().ShowDialog(d)
+	om.win().ShowDialog(d)
 }
 
 // AddRemote 添加远程（git remote add），成功后接着抓取它（fetch --prune 名字）。

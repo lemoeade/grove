@@ -111,7 +111,7 @@ func linesNote(d *docs.Doc, n int) string {
 
 // applyLines 把选中的行的补丁交给 git apply，做完取消选择。
 func (om OpsMod) applyLines(d *docs.Doc, label, patch, note string, args ...string) {
-	r := om.a.Ed().RepoOf(d)
+	r := om.a.RepoFor(d.Root)
 	if r == nil {
 		return
 	}

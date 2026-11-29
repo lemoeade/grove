@@ -62,7 +62,7 @@ func (rm ReposMod) ConvertIndent(d *docs.Doc, toTabs bool) {
 	if !d.Editable() {
 		return
 	}
-	size, _ := rm.a.MD().IndentOf(d)
+	size, _ := rm.md().IndentOf(d)
 	n := d.ConvertIndent(size, toTabs)
 	if toTabs {
 		rm.SetDocIndent(d, "tab")

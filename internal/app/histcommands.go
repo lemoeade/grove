@@ -8,9 +8,9 @@ import "github.com/egoist/mygo/ui"
 func localHistCommands() []*Command {
 	return []*Command{
 		{ID: "file.localHistory", Title: "查看本地历史", Group: "文件", Sep: true, Enabled: func(a *App) bool { return a.Hist().CanShowLocalHistory() },
-			Run: func(a *App) { a.Hist().ShowLocalHistory(a.Ed().CurrentDoc().Abs) }},
+			Run: func(a *App) { a.Hist().ShowLocalHistory(a.Hist().edTabs().CurrentDoc().Abs) }},
 		{ID: "file.restoreFromHistory", Title: "从本地历史恢复文件…", Group: "文件", Enabled: hasLocalHist,
-			Run: func(a *App) { a.Palette().OpenPalette(">restore ") }},
+			Run: func(a *App) { a.Hist().palette().OpenPalette(">restore ") }},
 	}
 }
 
@@ -19,8 +19,8 @@ func blameCommands() []*Command {
 	cmd, ctrl := ui.Cmd, ui.Ctrl
 	return []*Command{
 		{ID: "view.blame", Title: "显示 blame 装订线", Group: "视图", Mods: ctrl | cmd, Key: ui.KeyB,
-			Enabled: func(a *App) bool { return a.Hist().CanBlame(a.Ed().CurrentDoc()) },
-			Checked: func(a *App) bool { d := a.Ed().CurrentDoc(); return d != nil && BlameOf(d).Show }, Run: func(a *App) { a.Hist().ToggleBlame() }},
+			Enabled: func(a *App) bool { return a.Hist().CanBlame(a.Hist().edTabs().CurrentDoc()) },
+			Checked: func(a *App) bool { d := a.Hist().edTabs().CurrentDoc(); return d != nil && BlameOf(d).Show }, Run: func(a *App) { a.Hist().ToggleBlame() }},
 		{ID: "view.inlineBlame", Title: "显示行内 blame", Group: "视图", // 所有标签一起，和设置 Git 页那一项是同一个
 			Checked: func(a *App) bool { return a.W.Shared.Settings.InlineBlame }, Run: func(a *App) { a.Hist().ToggleInlineBlame() }},
 	}

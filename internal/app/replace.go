@@ -27,7 +27,7 @@ func (sm SearchMod) ShowReplace() {
 	s := &sm.a.Ws.Search
 	s.Replacing = true
 	if s.Query.Text != "" {
-		sm.a.Win().RequestFocus(FocusReplace)
+		sm.win().RequestFocus(FocusReplace)
 	}
 }
 
@@ -269,7 +269,7 @@ func (sm SearchMod) replaceIn(root, rel string, ms []search.Match) replaced {
 
 // openDocAt 是所有组里开着的、读好了的这个文件的标签。
 func (sm SearchMod) openDocAt(root, rel string) *docs.Doc {
-	for _, d := range sm.a.Ed().AllDocs() {
+	for _, d := range sm.edTabs().AllDocs() {
 		if d.IsFile() && d.Root == root && d.Rel == rel && d.Buf != nil {
 			return d
 		}
@@ -380,7 +380,7 @@ func (sm SearchMod) reportReplace(results []replaced) {
 			l.lines = append(l.lines, i18n.Tf("%s：%d 处", r.path, r.done))
 		}
 		if r.wrote {
-			sm.a.Repos().RefreshRepo(r.repo, WhyFileOp)
+			sm.repos().RefreshRepo(r.repo, WhyFileOp)
 		}
 	}
 	for _, r := range order {

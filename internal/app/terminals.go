@@ -16,6 +16,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/core"
+	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/termd"
 	"github.com/lemoeade/grove/internal/workspace"
@@ -498,7 +499,7 @@ func (tm TermMod) paneOptions(r *Repo, p *TermPane, gen int, dir string) termina
 			if s := p.shellDir(); s != "" {
 				d = s
 			}
-			return tm.a.MD().OpenLink(d, link)
+			return tm.md().OpenLink(d, link)
 		},
 		OnTitle: func(title string) {
 			up(func() {
@@ -520,7 +521,7 @@ func (tm TermMod) paneOptions(r *Repo, p *TermPane, gen int, dir string) termina
 		// 窗口没登记的键（⌘D 分屏、⇧⌘[ ⇧⌘] 切标签）先到这里；编辑器自己要 ⌘D，所以不放到窗口上
 		OnKey: func(mods ui.Modifiers, key ui.Key) bool { return tm.termKey(r, p, mods, key) },
 	}
-	tm.a.Prefs().termOptions(&opts, p.Profile)
+	tm.prefs().termOptions(&opts, p.Profile)
 	return opts
 }
 
@@ -549,11 +550,11 @@ func (tm TermMod) termKey(r *Repo, p *TermPane, mods ui.Modifiers, key ui.Key) b
 func (tm TermMod) termZoomKeyFor(mods ui.Modifiers, key ui.Key) func() {
 	switch {
 	case key == ui.KeyEqual && (mods == ui.Super || mods == ui.Super|ui.Shift):
-		return tm.a.Prefs().ZoomIn
+		return tm.prefs().ZoomIn
 	case key == ui.KeyMinus && mods == ui.Super:
-		return tm.a.Prefs().ZoomOut
+		return tm.prefs().ZoomOut
 	case key == ui.Key0 && mods == ui.Super:
-		return tm.a.Prefs().ZoomReset
+		return tm.prefs().ZoomReset
 	}
 	return nil
 }
@@ -583,10 +584,10 @@ func (tm TermMod) focusPane(r *Repo, p *TermPane) {
 }
 
 // FocusTermTab 下一帧把键盘给终端标签 tab 里有键盘的那一格（底栏的或编辑器区的；改名、关查找条、关了一格之后）。
-func (tm TermMod) FocusTermTab(tab *TermTab) { tm.a.Win().RequestTermFocus(tab) }
+func (tm TermMod) FocusTermTab(tab *TermTab) { tm.win().RequestTermFocus(tab) }
 
 // focusBottom 下一帧把键盘给底栏当前的终端标签。
-func (tm TermMod) focusBottom() { tm.a.Win().RequestTermFocus(nil) }
+func (tm TermMod) focusBottom() { tm.win().RequestTermFocus(nil) }
 
 // showTerm 切到仓库、打开底栏的终端页，下一帧把键盘给它当前的那一格。
 func (tm TermMod) showTerm(r *Repo) {
@@ -788,9 +789,9 @@ func (tm TermMod) dropTab(r *Repo, i int) {
 		tm.a.Ws.Term.Rename = nil
 	}
 	if len(TermsOf(r).Tabs) > 0 {
-		tm.a.Win().RequestTermFocus(nil)
+		tm.win().RequestTermFocus(nil)
 	} else {
-		tm.a.Win().DropFocus(FocusTerminal)
+		tm.win().DropFocus(FocusTerminal)
 	}
 	tm.a.MarkDirty()
 }
@@ -943,7 +944,7 @@ func (tm TermMod) FindInTerm() {
 func (tm TermMod) FindInPane(p *TermPane) {
 	if p.Term != nil {
 		p.Find.Open = true
-		tm.a.Win().RequestFocusOn(FocusReq{To: FocusTermFind, Pane: p})
+		tm.win().RequestFocusOn(FocusReq{To: FocusTermFind, Pane: p})
 	}
 }
 
@@ -1272,3 +1273,59 @@ type TermMod struct{ a *App }
 
 // Term 是终端模块：底栏和编辑器区的终端、终端任务、后台的 termd。
 func (a *App) Term() TermMod { return TermMod{a} }
+
+// 终端模块经过下面的消费者接口用别的模块：每个接口只列它用到的方法（≤8 个），从同名的访问器拿（见 docs/architecture/app.md 的 Modules）。
+
+// termEdDeps 是终端模块用的编辑器模块方法。
+type termEdDeps interface {
+	AllDocs() []*docs.Doc
+	RemoveDoc(d *docs.Doc)
+	SelectIn(g *Group, i int)
+	addDoc(d *docs.Doc, pin bool)
+	locate(k docs.Key) (*Group, int)
+	reuse(k docs.Key, pin bool) *docs.Doc
+}
+
+func (tm TermMod) ed() termEdDeps { return tm.a.Ed() }
+
+// termMDDeps 是终端模块用的 Markdown 模块方法。
+type termMDDeps interface {
+	OpenLink(dir string, link string) bool
+}
+
+func (tm TermMod) md() termMDDeps { return tm.a.MD() }
+
+// termPaletteDeps 是终端模块用的命令面板模块方法。
+type termPaletteDeps interface {
+	OpenPalette(prefix string)
+}
+
+func (tm TermMod) palette() termPaletteDeps { return tm.a.Palette() }
+
+// termPrefsDeps 是终端模块用的设置模块方法。
+type termPrefsDeps interface {
+	ZoomIn()
+	ZoomOut()
+	ZoomReset()
+	termOptions(o *terminal.Options, profile string)
+}
+
+func (tm TermMod) prefs() termPrefsDeps { return tm.a.Prefs() }
+
+// termSpaceDeps 是终端模块用的工作区模块方法。
+type termSpaceDeps interface {
+	sessionKey() string
+}
+
+func (tm TermMod) space() termSpaceDeps { return tm.a.Space() }
+
+// termWinDeps 是终端模块用的窗口模块方法。
+type termWinDeps interface {
+	DropFocus(to FocusTarget)
+	Focusing() FocusReq
+	RequestFocus(to FocusTarget)
+	RequestFocusOn(r FocusReq)
+	RequestTermFocus(tab *TermTab)
+}
+
+func (tm TermMod) win() termWinDeps { return tm.a.Win() }

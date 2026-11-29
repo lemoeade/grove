@@ -126,11 +126,11 @@ func (wi WinMod) AnswerClose(q *CloseAsk, choice int) {
 	wi.Dismiss(q)
 	switch choice {
 	case 2:
-		if wi.a.Ed().WriteDoc(q.Doc, true) == nil {
-			wi.a.Ed().RemoveDoc(q.Doc)
+		if wi.ed().WriteDoc(q.Doc, true) == nil {
+			wi.ed().RemoveDoc(q.Doc)
 		}
 	case 1:
-		wi.a.Ed().RemoveDoc(q.Doc)
+		wi.ed().RemoveDoc(q.Doc)
 	}
 }
 
@@ -147,3 +147,20 @@ type WinMod struct{ a *App }
 
 // Win 是窗口模块：对话框栈、焦点请求、列表请求、禅模式、底栏放大。
 func (a *App) Win() WinMod { return WinMod{a} }
+
+// 窗口模块经过下面的消费者接口用别的模块：每个接口只列它用到的方法（≤8 个），从同名的访问器拿（见 docs/architecture/app.md 的 Modules）。
+
+// winEdDeps 是窗口模块用的编辑器模块方法。
+type winEdDeps interface {
+	RemoveDoc(d *docs.Doc)
+	WriteDoc(d *docs.Doc, tidy bool) error
+}
+
+func (wi WinMod) ed() winEdDeps { return wi.a.Ed() }
+
+// winHistDeps 是窗口模块用的历史模块方法。
+type winHistDeps interface {
+	EnsureHistory(r *Repo)
+}
+
+func (wi WinMod) hist() winHistDeps { return wi.a.Hist() }

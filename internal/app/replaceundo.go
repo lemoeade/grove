@@ -176,9 +176,9 @@ func (sm SearchMod) undoReplace(u *replaceUndo) {
 			l.lines = append(l.lines, i18n.Tf("%s：在编辑器里改了还没保存，没动", f.rel))
 			continue
 		}
-		keep := u.refactor && sm.a.Hist().keepsHistory(abs) // 重构写进去的那份已经记过；写回的这份也记一条
+		keep := u.refactor && sm.hist().keepsHistory(abs) // 重构写进去的那份已经记过；写回的这份也记一条
 		if keep {
-			if _, err := sm.a.Hist().LocalHist().BeforeWrite(abs); err != nil {
+			if _, err := sm.hist().LocalHist().BeforeWrite(abs); err != nil {
 				log.Printf("本地历史：记 %s 撤销重构前的那份：%v", abs, err)
 			}
 		}
@@ -188,7 +188,7 @@ func (sm SearchMod) undoReplace(u *replaceUndo) {
 			continue
 		}
 		if keep {
-			sm.a.Hist().recordLocal(abs, history.WhyRefactor)
+			sm.hist().recordLocal(abs, history.WhyRefactor)
 		}
 		restored++
 		l.n++
@@ -204,7 +204,7 @@ func (sm SearchMod) undoReplace(u *replaceUndo) {
 	for _, r := range order {
 		l := logs[r]
 		if l.n > 0 {
-			sm.a.Repos().RefreshRepo(r, WhyFileOp)
+			sm.repos().RefreshRepo(r, WhyFileOp)
 		}
 		if u.refactor {
 			sm.a.Log(r, i18n.Tn("撤销重构：写回 %d 个文件", l.n), strings.Join(l.lines, "\n"), l.failed)

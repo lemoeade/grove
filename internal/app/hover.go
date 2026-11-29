@@ -49,7 +49,7 @@ func (lm LSPMod) HoverAt(d *docs.Doc, off int) *Hover {
 		return nil
 	}
 	for _, r := range lm.a.Ws.Repos { // 索引按需建（都读过、建过就什么都不做）；建着时先用已经有的
-		lm.a.Tree().EnsureFiles(r)
+		lm.tree().EnsureFiles(r)
 	}
 	lm.refreshSymbols()
 	here := d.Buf.Pos(from).Line
@@ -81,14 +81,14 @@ func (lm LSPMod) OpenHoverSite(h *Hover) {
 	if s.r == nil || lm.a.RepoFor(s.r.Root) != s.r {
 		return
 	}
-	lm.a.Ed().OpenAt(s.r, s.rel, docs.Jump{Line: s.line}, true)
-	lm.a.Win().RequestFocus(FocusEditor)
+	lm.edOpen().OpenAt(s.r, s.rel, docs.Jump{Line: s.line}, true)
+	lm.win().RequestFocus(FocusEditor)
 }
 
 // siteLines 是那处声明所在文件的行和声明在其中第几行：开着的读缓冲区（没存的改动也算，只取声明上下一段），
 // 别的读磁盘；读不了、太大为 nil。
 func (lm LSPMod) siteLines(s defSite) ([]string, int) {
-	for _, od := range lm.a.Ed().AllDocs() {
+	for _, od := range lm.edTabs().AllDocs() {
 		if od.IsFile() && od.Abs == s.abs && od.Buf != nil {
 			lo, hi := max(0, s.line-2*hoverDoc), min(od.Buf.LineCount(), s.line+hoverDecl+hoverDoc)
 			if s.line >= hi {

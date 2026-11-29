@@ -122,17 +122,17 @@ func (sm SearchMod) openSearchEditor() {
 		src.scope = &cp
 	}
 	d := docs.NewSearchDoc(searchDocTitle(src.q))
-	if old := sm.a.Ed().reuse(d.Key(), true); old != nil {
+	if old := sm.edTabs().reuse(d.Key(), true); old != nil {
 		d = old
 		if o := searchSrcOf(d); o != nil {
 			o.stop()
 		}
 	} else {
-		sm.a.Ed().addDoc(d, true)
+		sm.edTabs().addDoc(d, true)
 	}
 	d.Search.Src, d.Search.Lines = src, sm.a.Ws.Search.EditorLines
 	sm.fillSearchDoc(d)
-	sm.a.Win().RequestFocus(FocusEditor)
+	sm.win().RequestFocus(FocusEditor)
 }
 
 // searchDocTitle 是搜索编辑器标签的名字：搜索: foo（换行画成 ⏎，太长截到 40 个字）。
@@ -264,7 +264,7 @@ func (sm SearchMod) OpenSearchHit(d *docs.Doc, offset int) {
 	if m != nil {
 		j.Col, j.Len = m.Col, m.Len
 	}
-	sm.a.Ed().OpenAt(r, h.Path, j, false)
+	sm.edOpen().OpenAt(r, h.Path, j, false)
 }
 
 // SearchEditorText 生成搜索编辑器的文字和每一行指向的地方（下标是行号）。res 里只有要显示的几处（按仓库、路径、行排好），

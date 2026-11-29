@@ -74,7 +74,7 @@ func (lm LSPMod) LSPRemoveCustom(name string) error {
 		m = nil
 	}
 	s.LangServers = m
-	lm.a.Prefs().SettingsChanged()
+	lm.prefs().SettingsChanged()
 	lm.a.Ws.Toast = i18n.Tf("已移除语言服务器 %s", name)
 	return nil
 }
@@ -118,7 +118,7 @@ func (lm LSPMod) lspPutCustom(old, name string, e workspace.LangServer) error {
 		return &langserver.CustomError{Err: ErrLSPTooMany} // 检查过了，只剩个数超了被 Clamp 挤掉这一种
 	}
 	s.LangServers = m
-	lm.a.Prefs().SettingsChanged()
+	lm.prefs().SettingsChanged()
 	return nil
 }
 

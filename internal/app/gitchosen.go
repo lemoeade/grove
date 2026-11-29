@@ -79,9 +79,9 @@ func (gm GitMod) OpenDiffs(rows []ChangeRow) {
 		keys, cur := slices.Collect(gm.a.Ws.Git.Chosen.All()), gm.a.Ws.Git.Sel
 		for _, cr := range rows {
 			if cr.Change.Kind == git.Conflict {
-				gm.a.Ops().OpenConflict(cr.Repo, cr.Change, true)
+				gm.ops().OpenConflict(cr.Repo, cr.Change, true)
 			} else {
-				gm.a.Ed().OpenDiff(cr.Repo, cr.Change, true)
+				gm.ed().OpenDiff(cr.Repo, cr.Change, true)
 			}
 		}
 		gm.a.UseRepo(rows[len(rows)-1].Repo)
@@ -91,7 +91,7 @@ func (gm GitMod) OpenDiffs(rows []ChangeRow) {
 				gm.a.Ws.Git.Chosen.Add(k)
 			}
 			gm.a.Ws.Git.Sel, gm.a.Ws.Git.prev = cur, cur
-			gm.a.Ws.Git.multi, gm.a.Ws.Git.multiDoc = true, gm.a.Ed().CurrentDoc()
+			gm.a.Ws.Git.multi, gm.a.Ws.Git.multiDoc = true, gm.ed().CurrentDoc()
 		}
 	}
 	if len(rows) > OpenAsk {
@@ -138,7 +138,7 @@ func CountChanges(rows []ChangeRow, keep func(git.Change) bool) int {
 func (gm GitMod) StageChanges(rows []ChangeRow) {
 	repos, paths := byRepo(rows, CanStage)
 	for _, r := range repos {
-		gm.a.Ops().Stage(r, paths[r]...)
+		gm.ops().Stage(r, paths[r]...)
 	}
 }
 
@@ -146,7 +146,7 @@ func (gm GitMod) StageChanges(rows []ChangeRow) {
 func (gm GitMod) UnstageChanges(rows []ChangeRow) {
 	repos, paths := byRepo(rows, CanUnstage)
 	for _, r := range repos {
-		gm.a.Ops().Unstage(r, paths[r]...)
+		gm.ops().Unstage(r, paths[r]...)
 	}
 }
 
@@ -233,7 +233,7 @@ func (gm GitMod) ToggleStageRows(rows []ChangeRow) {
 // 好几项时是"丢弃 N 项改动…"（DiscardChanges）。都先问。
 func (gm GitMod) DiscardRows(rows []ChangeRow) {
 	if len(rows) == 1 {
-		gm.a.Ops().Discard(rows[0].Repo, rows[0].Change)
+		gm.ops().Discard(rows[0].Repo, rows[0].Change)
 		return
 	}
 	gm.DiscardChanges(rows)
@@ -296,13 +296,13 @@ func (gm GitMod) DiscardChanges(rows []ChangeRow) {
 		for _, r := range gm.a.Ws.Repos { // 仓库按列表的顺序；问的时候移除了的跳过
 			gm.markGitAfter(r, slices.Concat(restore[r], subs[r], clean[r]))
 			if ps := restore[r]; len(ps) > 0 {
-				gm.a.Ops().RunOp(r, i18n.T("丢弃改动"), append([]string{"restore", "--"}, ps...)...)
+				gm.opsQueue().RunOp(r, i18n.T("丢弃改动"), append([]string{"restore", "--"}, ps...)...)
 			}
 			if ps := subs[r]; len(ps) > 0 {
-				gm.a.Ops().RunOp(r, i18n.T("更新子模块"), append([]string{"submodule", "update", "--"}, ps...)...)
+				gm.opsQueue().RunOp(r, i18n.T("更新子模块"), append([]string{"submodule", "update", "--"}, ps...)...)
 			}
 			if ps := clean[r]; len(ps) > 0 {
-				gm.a.Ops().RunOp(r, i18n.T("删除"), append([]string{"clean", "-fdq", "--"}, ps...)...)
+				gm.opsQueue().RunOp(r, i18n.T("删除"), append([]string{"clean", "-fdq", "--"}, ps...)...)
 			}
 		}
 	})

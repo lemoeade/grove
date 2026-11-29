@@ -43,7 +43,7 @@ func (lm LSPMod) LSPSetCommand(name, cmd string) {
 		m = nil
 	}
 	s.LangServers = m
-	lm.a.Prefs().SettingsChanged()
+	lm.prefs().SettingsChanged()
 	if cmd == "" {
 		lm.a.Ws.Toast = i18n.Tf("%s 改回内置的命令", name)
 	} else {

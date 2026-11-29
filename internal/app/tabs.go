@@ -16,6 +16,7 @@ import (
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/text"
 	"github.com/lemoeade/grove/internal/textenc"
+	"github.com/lemoeade/grove/internal/workspace"
 )
 
 // EditorState 是编辑器模块的状态：打开的标签和当前标签、编辑器组的拆分树和有键盘的组、关掉的标签、
@@ -84,11 +85,11 @@ func (em EdMod) SelectDoc(i int) {
 		return
 	}
 	em.markNav()
-	em.a.Win().showEditor()
+	em.win().showEditor()
 	em.a.Ws.Editor.Sel = i
 	em.visit(em.a.Ws.Editor.Docs[i].Key())
-	em.a.Palette().noteRecent(em.a.Ws.Editor.Docs[i])
-	em.a.Git().syncChangeSel()
+	em.palette().noteRecent(em.a.Ws.Editor.Docs[i])
+	em.git().syncChangeSel()
 }
 
 // navPoint 是 ‹ › 历史里的一步：哪个标签，at 时还有光标位置（离开时记下的，或跳过去的地方）。
@@ -161,7 +162,7 @@ func (em EdMod) navGo(step int) {
 	if np := em.a.Ws.Editor.nav[p]; np.at {
 		em.a.Ws.Editor.Docs[em.a.Ws.Editor.Sel].JumpTo(docs.Jump{Line: np.pos.Line, Col: np.pos.Col})
 	}
-	em.a.Git().syncChangeSel()
+	em.git().syncChangeSel()
 }
 
 // OpenAt 打开仓库里的文件并跳到 j（搜索结果、快速打开的 名字:行号、终端里 ⌘点的路径），
@@ -471,27 +472,27 @@ func (em EdMod) Save(d *docs.Doc) {
 		return
 	}
 	if d.Kind == docs.SettingsDoc {
-		em.a.Prefs().applySettingsDoc(d)
+		em.prefs().applySettingsDoc(d)
 		return
 	}
 	if d.NeedsOverwrite() {
-		em.a.AskDanger(i18n.Tf("覆盖 %s？", d.Title), i18n.T("这个文件在磁盘上被别的程序改过了，保存会覆盖那些改动。"), i18n.T("覆盖"), func() { em.a.LSP().saveFormatted(d, nil) })
+		em.a.AskDanger(i18n.Tf("覆盖 %s？", d.Title), i18n.T("这个文件在磁盘上被别的程序改过了，保存会覆盖那些改动。"), i18n.T("覆盖"), func() { em.lsp().saveFormatted(d, nil) })
 		return
 	}
-	em.a.LSP().saveFormatted(d, nil)
+	em.lsp().saveFormatted(d, nil)
 }
 
 // WriteDoc 真的写磁盘；tidy 时先按设置整理（去尾空白、补末尾换行，见 TidyDoc）。成功后缓冲区算已保存，
 // 并重读所属仓库的 git 状态。设置文档（全部保存、关标签时的保存走到这里）是套用设置，不写盘。
 func (em EdMod) WriteDoc(d *docs.Doc, tidy bool) error {
 	if d.Kind == docs.SettingsDoc {
-		return em.a.Prefs().applySettingsDoc(d)
+		return em.prefs().applySettingsDoc(d)
 	}
 	n := 0
 	if tidy {
 		n = em.TidyDoc(d)
 	}
-	if err := em.a.Hist().diskWrite(d, d.Write); err != nil {
+	if err := em.hist().diskWrite(d, d.Write); err != nil {
 		if ue := (*docs.UnencodableError)(nil); errors.As(err, &ue) {
 			em.askUTF8(d, ue)
 			return err
@@ -503,7 +504,7 @@ func (em EdMod) WriteDoc(d *docs.Doc, tidy bool) error {
 	if n > 0 {
 		em.a.Ws.Toast = i18n.Tn("已保存 %s · 整理了 %d 行", d.Title, n)
 	}
-	em.a.Repos().refreshSaved(d)
+	em.repos().refreshSaved(d)
 	return nil
 }
 
@@ -512,12 +513,12 @@ func (em EdMod) WriteDoc(d *docs.Doc, tidy bool) error {
 func (em EdMod) askUTF8(d *docs.Doc, ue *docs.UnencodableError) {
 	em.a.Ask(i18n.Tn("有 %d 个字 %s 写不了：转成 UTF-8 保存？", ue.N, ue.Enc.Label()),
 		i18n.T("文件会按 UTF-8 重写，git 里会显示整个文件改了；不能撤销。"), i18n.T("转成 UTF-8"), func() {
-			if err := em.a.Hist().diskWrite(d, d.ConvertUTF8); err != nil {
+			if err := em.hist().diskWrite(d, d.ConvertUTF8); err != nil {
 				em.a.Fail(i18n.T("保存失败"), err)
 				return
 			}
 			em.a.Ws.Toast = i18n.Tf("已按 UTF-8 保存 %s", d.Title)
-			em.a.Repos().refreshSaved(d)
+			em.repos().refreshSaved(d)
 		})
 }
 
@@ -531,12 +532,12 @@ func (em EdMod) ConvertUTF8(d *docs.Doc) {
 		msg += i18n.T("文件里有编回去和原来不一样的字节（比如单独的 0x80），这些会按读出来的字写。")
 	}
 	em.a.Ask(i18n.Tf("把 %s 转成 UTF-8 保存？", d.Title), msg, i18n.T("转换"), func() {
-		if err := em.a.Hist().diskWrite(d, d.ConvertUTF8); err != nil {
+		if err := em.hist().diskWrite(d, d.ConvertUTF8); err != nil {
 			em.a.Fail(i18n.T("没能转成 UTF-8"), err)
 			return
 		}
 		em.a.Ws.Toast = i18n.Tf("%s 已转成 UTF-8", d.Title)
-		em.a.Repos().refreshSaved(d)
+		em.repos().refreshSaved(d)
 	})
 }
 
@@ -605,12 +606,12 @@ func (em EdMod) DirtyDocs() int {
 // CloseDoc 关一个标签；有没保存的改动就先问（取消 / 不保存 / 保存），编辑器区的终端前台有命令在跑先问。
 // 同一个文件还有别的份开着（镜像）不问：改动还在那几份里。
 func (em EdMod) CloseDoc(d *docs.Doc) {
-	if r, tab := em.a.Term().TermTabOf(d); tab != nil {
-		em.a.Term().CloseTermTab(r, tab)
+	if r, tab := em.term().TermTabOf(d); tab != nil {
+		em.term().CloseTermTab(r, tab)
 		return
 	}
 	if d.Modified() && !em.hasCopy(d) {
-		em.a.Win().ShowDialog(&CloseAsk{Doc: d})
+		em.win().ShowDialog(&CloseAsk{Doc: d})
 		return
 	}
 	em.RemoveDoc(d)
@@ -631,15 +632,15 @@ func (em EdMod) RemoveDoc(d *docs.Doc) {
 	if em.a.Ws.Editor.Peek.Doc == d {
 		em.ClosePeek()
 	}
-	em.a.Ops().rebaseClosed(d)
+	em.ops().rebaseClosed(d)
 	if src := searchSrcOf(d); src != nil {
 		src.stop()
 	}
-	if r, tab := em.a.Term().TermTabOf(d); tab != nil {
-		em.a.Term().killEdTab(r, tab)
+	if r, tab := em.term().TermTabOf(d); tab != nil {
+		em.term().killEdTab(r, tab)
 	}
-	em.a.LSP().lspRelease(d)
-	em.a.LSP().refactorClosed(d)
+	em.lsp().lspRelease(d)
+	em.lsp().refactorClosed(d)
 	if !copies && d.Snapshot == 0 && d.Kind.Reopenable() { // 只在内存里的、编辑器区的终端关了就没了（docs.Kind 的分类）
 		em.a.Ws.Editor.closed = append(em.a.Ws.Editor.closed, closedDoc{kind: d.Kind, root: d.Root, rel: d.Rel, abs: d.Abs, ch: d.Change, enc: d.ForcedEnc,
 			lang: d.Lang, ind: d.Indent})
@@ -655,7 +656,7 @@ func (em EdMod) RemoveDoc(d *docs.Doc) {
 	if d := em.CurrentDoc(); d != nil {
 		em.visit(d.Key())
 	}
-	em.a.Git().syncChangeSel()
+	em.git().syncChangeSel()
 }
 
 // CloseCurrent 关当前标签（⌘W）；没有标签时关窗口。
@@ -675,7 +676,7 @@ func (em EdMod) CloseOthers(keep *docs.Doc) {
 		case d == keep:
 		case d.Modified():
 			left++
-		case em.a.Term().termBusy(d):
+		case em.term().termBusy(d):
 			busy++
 		default:
 			em.RemoveDoc(d)
@@ -698,7 +699,7 @@ func (em EdMod) CloseSaved() {
 		case d.Modified():
 			left++
 			continue
-		case em.a.Term().termBusy(d):
+		case em.term().termBusy(d):
 			busy++
 			continue
 		}
@@ -912,30 +913,6 @@ func (em EdMod) ShowSidebar(mode string) {
 	em.a.MarkDirty()
 }
 
-// ToggleSidebarMode 是 ⇧⌘E / ⇧⌘G：侧栏已经开在这个模式就关上，否则打开并切过去（⇧⌘F 总是打开搜索页、焦点给搜索框）。
-func (em EdMod) ToggleSidebarMode(mode string) {
-	if em.a.W.Lay.Sidebar && em.a.W.Lay.SidebarMode == mode {
-		em.a.W.Lay.Sidebar = false
-		em.a.MarkDirty()
-		return
-	}
-	em.ShowSidebar(mode)
-}
-
-// ToggleArea 开关侧栏 / 右栏 / 底栏（⌘B / ⌥⌘B / ⌘J、标题栏按钮）。
-func (em EdMod) ToggleArea(area *bool) {
-	*area = !*area
-	if area == &em.a.W.Lay.BottomBar && !*area {
-		em.a.Ws.BottomMax = false // 关了底栏，下次打开是普通高度
-	}
-	if area == &em.a.W.Lay.RightBar && *area {
-		if r := em.a.Ws.Current(); r != nil {
-			em.a.Hist().EnsureHistory(r)
-		}
-	}
-	em.a.MarkDirty()
-}
-
 // listsLocation 是打开的编辑器那一行右边写不写仓库名 / 目录（OpenEditorDetail）：
 // 终端、终端输出、搜索编辑器、设置、变基向导、比较不写（比较的两边在标题里）。
 func listsLocation(d *docs.Doc) bool {
@@ -951,3 +928,79 @@ type EdMod struct{ a *App }
 
 // Ed 是编辑器模块：标签、编辑器组、镜像、就地卡、自动保存。
 func (a *App) Ed() EdMod { return EdMod{a} }
+
+// 编辑器模块经过下面的消费者接口用别的模块：每个接口只列它用到的方法（≤8 个），从同名的访问器拿（见 docs/architecture/app.md 的 Modules）。
+
+// edGitDeps 是编辑器模块用的Git 栏模块方法。
+type edGitDeps interface {
+	syncChangeSel()
+}
+
+func (em EdMod) git() edGitDeps { return em.a.Git() }
+
+// edHistDeps 是编辑器模块用的历史模块方法。
+type edHistDeps interface {
+	diskWrite(d *docs.Doc, write func() error) error
+}
+
+func (em EdMod) hist() edHistDeps { return em.a.Hist() }
+
+// edLSPDeps 是编辑器模块用的语言服务模块方法。
+type edLSPDeps interface {
+	lspRelease(d *docs.Doc)
+	refactorClosed(d *docs.Doc)
+	saveFormatted(d *docs.Doc, done func(error))
+}
+
+func (em EdMod) lsp() edLSPDeps { return em.a.LSP() }
+
+// edOpsDeps 是编辑器模块用的Git 操作模块方法。
+type edOpsDeps interface {
+	rebaseClosed(d *docs.Doc)
+	runOp(r *Repo, label string, input string, note string, then func(out string), args ...string)
+}
+
+func (em EdMod) ops() edOpsDeps { return em.a.Ops() }
+
+// edPaletteDeps 是编辑器模块用的命令面板模块方法。
+type edPaletteDeps interface {
+	noteRecent(d *docs.Doc)
+}
+
+func (em EdMod) palette() edPaletteDeps { return em.a.Palette() }
+
+// edPrefsDeps 是编辑器模块用的设置模块方法。
+type edPrefsDeps interface {
+	SettingsChanged()
+	applySettingsDoc(d *docs.Doc) error
+}
+
+func (em EdMod) prefs() edPrefsDeps { return em.a.Prefs() }
+
+// edReposDeps 是编辑器模块用的仓库模块方法。
+type edReposDeps interface {
+	refreshSaved(d *docs.Doc)
+}
+
+func (em EdMod) repos() edReposDeps { return em.a.Repos() }
+
+// edTermDeps 是编辑器模块用的终端模块方法。
+type edTermDeps interface {
+	CloseTermTab(r *Repo, tab *TermTab)
+	TermTabOf(d *docs.Doc) (*Repo, *TermTab)
+	killEdTab(r *Repo, tab *TermTab)
+	restoreTermDoc(t workspace.Tab) *docs.Doc
+	settleEdTerms()
+	termBusy(d *docs.Doc) bool
+}
+
+func (em EdMod) term() edTermDeps { return em.a.Term() }
+
+// edWinDeps 是编辑器模块用的窗口模块方法。
+type edWinDeps interface {
+	RequestFocus(to FocusTarget)
+	ShowDialog(d Dialog)
+	showEditor()
+}
+
+func (em EdMod) win() edWinDeps { return em.a.Win() }

@@ -26,16 +26,16 @@ func (sm SearchMod) PreviewReplace(i int, at bool) {
 		return
 	}
 	d := docs.NewReplacePreview(m.Root, m.Path)
-	if old := sm.a.Ed().reuse(d.Key(), true); old != nil {
+	if old := sm.edTabs().reuse(d.Key(), true); old != nil {
 		d = old
 	} else {
-		sm.a.Ed().addDoc(d, true)
+		sm.edTabs().addDoc(d, true)
 	}
 	sm.fillPreview(d)
 	if at && d.DiffModel != nil {
 		d.Replace.Hunk = hunkAt(d.DiffModel, m.Line) + 1
 	}
-	sm.a.Win().RequestFocus(FocusEditor)
+	sm.win().RequestFocus(FocusEditor)
 }
 
 // PreviewReplaceFirst 是替换行“全部替换”右边的“预览”：开第一个有（没排除的）结果的文件的预览。
@@ -76,7 +76,7 @@ func (sm SearchMod) ReplaceFromPreview(d *docs.Doc) {
 		return
 	}
 	sm.ReplaceMatches(idx)
-	sm.a.Ed().RemoveDoc(d)
+	sm.edTabs().RemoveDoc(d)
 }
 
 // fillPreview 按现在的结果和替换词（重新）生成 d 的两边：旧的一边是现在的文字（和 replaceIn 认的一样：开着的用缓冲区，
