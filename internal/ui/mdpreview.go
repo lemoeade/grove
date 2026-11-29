@@ -127,7 +127,7 @@ func mdPreviewSource(a *app.App, d *docs.Doc) (string, bool) {
 	if d.Kind != docs.MDPreview {
 		return d.PreviewSource(), true
 	}
-	if s := d.MDSource; s != nil && slices.Contains(a.AllDocs(), s) {
+	if s := d.Side.Source; s != nil && slices.Contains(a.AllDocs(), s) {
 		return s.PreviewSource(), true
 	}
 	return "", false
@@ -144,21 +144,21 @@ func markdownPreview(a *app.App, c *wui.Context, d *docs.Doc) {
 	src, ok := mdPreviewSource(a, d)
 	if !ok {
 		hint := i18n.T("打开一个 Markdown 文件，预览就跟过去")
-		if d.MDLocked {
+		if d.Side.Locked {
 			hint = app.KeyHint("view.markdownSidePreview", "在源文件上按 %s 再开旁边的预览", "在源文件上再开旁边的预览")
 		}
 		message(c, iconEye, i18n.T("源文件的标签关了"), hint, c.Theme().TextMuted)
 		return
 	}
 	v := mdViewOf(d)
-	if d.Kind == docs.MDPreview && v.src != nil && v.src != d.MDSource {
+	if d.Kind == docs.MDPreview && v.src != nil && v.src != d.Side.Source {
 		// 并排预览换了源文件（FollowSidePreview）：预览状态从头来，滚动位置从新文件来
 		viewOf(d).md = nil
 		v = mdViewOf(d)
 	}
 	v.src = nil
 	if d.Kind == docs.MDPreview {
-		v.src = d.MDSource
+		v.src = d.Side.Source
 	}
 	now := c.Now()
 	if v.dblOK { // 上一帧双击了：回到源码那一行
@@ -170,9 +170,9 @@ func markdownPreview(a *app.App, c *wui.Context, d *docs.Doc) {
 	if d.Kind == docs.MDPreview { // 跟着源文件的编辑器滚：顶上那一行变了，预览把它在块里按比例滚到顶上
 		// 源文件的编辑器看不见（预览拖进了同一组、源文件在显示就地预览）时不跟：它不排版，TopLine 停在最后画的那一帧，
 		// 预览一滚、过了安静期就被拉回那儿。再看得见的第一帧只记下来，不跟
-		if !a.EditorShown(d.MDSource) {
+		if !a.EditorShown(d.Side.Source) {
 			v.srcSeen = false
-		} else if L, ok := d.MDSource.TopLine(); ok {
+		} else if L, ok := d.Side.Source.TopLine(); ok {
 			if v.srcSeen && abs64(L-v.srcTop) > 1e-3 && now.After(v.edQuiet) && !a.W.Shared.Settings.NoPreviewSync {
 				d.AnchorLine = int(L) + 1
 				v.frac, v.fracLine = L-float64(int(L)), d.AnchorLine

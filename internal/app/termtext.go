@@ -60,7 +60,7 @@ func termTextTitle(r *Repo, tab *TermTab) string {
 func (a *App) termTextPane(d *docs.Doc) *TermPane {
 	var found *TermPane
 	a.eachPane(func(r *Repo, p *TermPane) {
-		if r.Root == d.Root && p.ID == d.Pane {
+		if r.Root == d.Root && p.ID == d.TermText.Pane {
 			found = p
 		}
 	})

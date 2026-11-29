@@ -276,7 +276,7 @@ func (a *App) LocalCompareFile(d *docs.Doc) (r *Repo, rel string) {
 	if d.Kind != docs.Compare || d.Snapshot == 0 {
 		return nil, ""
 	}
-	return a.repoOfPath(d.Right)
+	return a.repoOfPath(d.Compare.Right)
 }
 
 // RestoreSnapshot 是本地历史比较标签上的"恢复到这一份"：d.Right 恢复到 d.Snapshot 那一条。
@@ -285,9 +285,9 @@ func (a *App) RestoreSnapshot(d *docs.Doc) {
 	if s == nil || d.Snapshot == 0 {
 		return
 	}
-	for _, e := range s.Load(d.Right).Entries {
+	for _, e := range s.Load(d.Compare.Right).Entries {
 		if e.T == d.Snapshot {
-			a.RestoreLocal(d.Right, e)
+			a.RestoreLocal(d.Compare.Right, e)
 			return
 		}
 	}
@@ -358,7 +358,7 @@ func (a *App) RestoreLocal(abs string, e history.Entry) {
 // afterLocalWrite 是从本地历史写回 abs 之后：开着的标签重读，所在仓库重读状态，右栏的条目刷新。
 func (a *App) afterLocalWrite(abs string) {
 	for _, d := range a.AllDocs() {
-		if d.Kind == docs.File && d.Abs == abs || d.Kind == docs.Compare && (d.Abs == abs || d.Right == abs) {
+		if d.Kind == docs.File && d.Abs == abs || d.Kind == docs.Compare && (d.Abs == abs || d.Compare.Right == abs) {
 			a.Reload(d)
 		}
 	}
@@ -376,7 +376,7 @@ func (a *App) DeleteLocal(abs string, e history.Entry) {
 			a.Fail(i18n.T("没能删掉"), err)
 		}
 		for _, d := range slices.Clone(a.AllDocs()) { // CloseDoc 改 a.Docs
-			if d.Snapshot == e.T && (d.Right == abs || d.Kind == docs.File) {
+			if d.Snapshot == e.T && (d.Compare.Right == abs || d.Kind == docs.File) {
 				a.CloseDoc(d)
 			}
 		}

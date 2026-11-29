@@ -175,9 +175,9 @@ After preprocessing, documents over 32 KB (`mdChunkMin`) with no footnotes are s
 
 `app/mdside.go`. Entry points: ⌥⇧⌘V (`view.markdownSidePreview`), or the "Open Preview to the Side" button on a Markdown tab strip (as in VS Code, the tab strip has no eye button for the in-place preview; the in-place preview, ⇧⌘V, is reached through the shortcut and the menu).
 
-- It is a `docs.MDPreview` tab: `MDSource` points to the source file's Doc, and its Key is `(MDPreview, Root, Rel)` (an absolute path when outside a repository).
+- It is a `docs.MDPreview` tab: `Side.Source` (`docs.SidePreview`) points to the source file's Doc, and its Key is `(MDPreview, Root, Rel)` (an absolute path when outside a repository).
 - It goes into the neighboring group (moving there if a neighboring group already exists; with only one group, `splitOff` splits off a new group to the right), as a pinned tab. On opening, it scrolls to the section the editor is currently showing, and the keyboard goes back to the source file.
-- It doesn't read from disk; it takes `MDSource`'s buffer every frame.
+- It doesn't read from disk; it takes `Side.Source`'s buffer every frame.
 - When the source file's editor isn't visible (the preview was dragged into the same group, or the source file is showing the in-place preview; `App.EditorShown`), the preview doesn't follow it: an invisible editor isn't laid out, and its `TopLine` stays at the last frame drawn.
 - These tabs aren't saved in the session (state.json is unchanged).
 

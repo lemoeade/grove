@@ -52,6 +52,7 @@ var Metrics = []Metric{
 	{"ui/app-param-funcs", "internal/ui 里参数有 *app.App 的函数和方法", uiAppParamFuncs},
 	{"ui/state-writes", "internal/ui 写 app 包里声明的字段（赋值、++/--、取地址；链上任一段都算；ARCH_DEBUG=1 列出）", uiStateWrites(appPath)},
 	{"ui/docs-writes", "internal/ui 写 docs 包里声明的字段（同上；Tab 的视图附件和 St 在 5b / 4 里搬走或删掉）", uiStateWrites(Module + "/internal/docs")},
+	{"docs/payload-files", "app / ui / docs 里碰几种标签各自内容（Doc 的 Replace、Search、Compare、Side、TermText、Rebase 字段或它们的类型）的文件数：只该是开它的模块和画它的界面", payloadFiles},
 	{"kind-files", "app / ui 里用到 docs.Kind（类型或常量）的文件数", kindFiles},
 	{"mygo-editor/buf-calls", "app / ui 里调 mygo editor.Buffer 方法的次数", bufCalls},
 	{"mygo-editor/uses", "app / ui 里引用 mygo ui/editor 包里任何东西的次数", mygoEditorUses},
@@ -412,6 +413,45 @@ func kindFiles(p *Program) int {
 			}
 			if o := pk.Info.Uses[id]; o != nil && (isKind(o.Type()) || (o.Name() == "Kind" && objPkg(o) == Module+"/internal/docs")) {
 				found = true
+			}
+			return true
+		})
+		if found {
+			n++
+		}
+	})
+	return n
+}
+
+// payloadFields、payloadTypes 是 docs 里按标签种类分的内容（docs/payload.go 和变基的计划）。
+var (
+	payloadFields = map[string]bool{"Replace": true, "Search": true, "Compare": true, "Side": true, "TermText": true, "Rebase": true}
+	payloadTypes  = map[string]bool{"ReplaceInfo": true, "SearchInfo": true, "CompareInfo": true, "SidePreview": true, "TermTextInfo": true, "RebasePlan": true}
+)
+
+func payloadFiles(p *Program) int {
+	docsPath := Module + "/internal/docs"
+	n := 0
+	eachFile(p, []string{"internal/app", "internal/ui", "internal/docs"}, func(pk *Package, f *ast.File) {
+		found := false
+		ast.Inspect(f, func(x ast.Node) bool {
+			id, ok := x.(*ast.Ident)
+			if !ok || found {
+				return !found
+			}
+			switch o := pk.Info.Uses[id].(type) {
+			case *types.TypeName:
+				found = payloadTypes[o.Name()] && objPkg(o) == docsPath
+			case *types.Var:
+				// 只算 Doc 上的那几个：字段的类型是上面的内容类型（别的类型也可能有叫 Search 之类的字段）
+				if o.IsField() && payloadFields[o.Name()] && objPkg(o) == docsPath {
+					t := o.Type()
+					if pt, ok := t.(*types.Pointer); ok {
+						t = pt.Elem()
+					}
+					nt, ok := t.(*types.Named)
+					found = ok && payloadTypes[nt.Obj().Name()]
+				}
 			}
 			return true
 		})

@@ -52,7 +52,7 @@ func (a *App) ToggleSidePreview() {
 	case d == nil:
 		return
 	case d.Kind == docs.MDPreview:
-		src := d.MDSource
+		src := d.Side.Source
 		a.RemoveDoc(d)
 		if src != nil && slices.Contains(a.AllDocs(), src) {
 			a.focusDocIn(src)
@@ -71,7 +71,7 @@ func (a *App) ToggleSidePreview() {
 		a.Ws.Toast = i18n.T("这一组太小，分不开了")
 		return
 	}
-	pv := &docs.Doc{Kind: docs.MDPreview, MDSource: d, Document: &docs.Document{Root: d.Root, Rel: d.Rel, Abs: d.Abs, Title: sidePreviewTitle(d, false)}}
+	pv := &docs.Doc{Kind: docs.MDPreview, Document: &docs.Document{Root: d.Root, Rel: d.Rel, Abs: d.Abs, Title: sidePreviewTitle(d, false)}, Side: docs.SidePreview{Source: d}}
 	if first, last := d.VisibleLines(); last > 0 && first > 0 {
 		pv.AnchorLine = first + 1 // 一开就是编辑器正看着的那一节
 	}
@@ -110,12 +110,12 @@ func (a *App) closeSidePreviews(d *docs.Doc) {
 		other = all[i]
 	}
 	for _, pv := range all {
-		if pv.Kind != docs.MDPreview || pv.MDSource != d {
+		if pv.Kind != docs.MDPreview || pv.Side.Source != d {
 			continue
 		}
 		if other != nil {
-			pv.MDSource = other
-			pv.Title = sidePreviewTitle(other, pv.MDLocked)
+			pv.Side.Source = other
+			pv.Title = sidePreviewTitle(other, pv.Side.Locked)
 		} else {
 			a.RemoveDoc(pv)
 		}
@@ -133,17 +133,17 @@ func sidePreviewTitle(src *docs.Doc, locked bool) string {
 // FollowSidePreview 让没锁定的并排预览 pv 跟着换到当前的 Markdown 标签（照 VS Code：预览显示最近用的那个 Markdown 编辑器）。
 // 当前标签在 pv 那一组、不是 Markdown、已经有自己的并排预览时不换。预览画的时候每帧调。
 func (a *App) FollowSidePreview(pv *docs.Doc) {
-	if pv == nil || pv.Kind != docs.MDPreview || pv.MDLocked {
+	if pv == nil || pv.Kind != docs.MDPreview || pv.Side.Locked {
 		return
 	}
 	cur := a.CurrentDoc()
-	if cur == nil || cur == pv.MDSource || cur.Kind != docs.File || !cur.CanPreview() || !docs.IsMarkdown(cur.Name()) {
+	if cur == nil || cur == pv.Side.Source || cur.Kind != docs.File || !cur.CanPreview() || !docs.IsMarkdown(cur.Name()) {
 		return
 	}
 	if a.GroupOf(cur) == a.GroupOf(pv) || a.SidePreviewOf(cur) != nil {
 		return
 	}
-	pv.MDSource, pv.Root, pv.Rel, pv.Abs = cur, cur.Root, cur.Rel, cur.Abs
+	pv.Side.Source, pv.Root, pv.Rel, pv.Abs = cur, cur.Root, cur.Rel, cur.Abs
 	pv.Title = sidePreviewTitle(cur, false)
 	pv.Anchor = ""
 	pv.AnchorLine = 1 // 滚到新文件的开头，或者编辑器正停着的那一行（不然留着上一个文件滚过的位置）
@@ -166,11 +166,11 @@ func (a *App) ToggleLockPreview() { a.LockPreview(a.lockTarget()) }
 
 // LockPreview 切换并排预览 pv 锁不锁（标签右键菜单用）。
 func (a *App) LockPreview(pv *docs.Doc) {
-	if pv == nil || pv.Kind != docs.MDPreview || pv.MDSource == nil {
+	if pv == nil || pv.Kind != docs.MDPreview || pv.Side.Source == nil {
 		return
 	}
-	pv.MDLocked = !pv.MDLocked
-	pv.Title = sidePreviewTitle(pv.MDSource, pv.MDLocked)
+	pv.Side.Locked = !pv.Side.Locked
+	pv.Title = sidePreviewTitle(pv.Side.Source, pv.Side.Locked)
 }
 
 // RevealSource 是在预览里双击（VS Code 的 markdown.preview.doubleClickToSwitchToEditor）：回到源码的第 line 行（从 0 起）。
@@ -179,7 +179,7 @@ func (a *App) RevealSource(d *docs.Doc, line int) {
 	src := d
 	switch {
 	case d.Kind == docs.MDPreview:
-		src = d.MDSource
+		src = d.Side.Source
 		if src == nil || !slices.Contains(a.AllDocs(), src) {
 			return
 		}

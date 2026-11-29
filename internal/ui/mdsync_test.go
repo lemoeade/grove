@@ -14,6 +14,7 @@ import (
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 )
 
 // lineAt 按位置比例换算行号：一块的顶到下一块的顶摊这块的第一行到下一块的第一行（就地预览一行一个屏幕行），
@@ -119,18 +120,18 @@ func TestMarkdownPreviewSync(t *testing.T) {
 	// 换到 other.md：预览跟过去；锁定以后换回 guide.md 不跟
 	a.FocusGroup(a.GroupOf(guide)) // 点过预览：键盘在预览那组，新文件要开在源文件那一组
 	other := a.OpenFile(a.Ws.Repos[0], "other.md", true)
-	wait("预览跟到 other.md", func() bool { return pv.MDSource == other && tt.HasText("另一篇") })
+	wait("预览跟到 other.md", func() bool { return uitest.PreviewSource(pv) == other && tt.HasText("另一篇") })
 	if pv.Title != "预览 other.md" {
 		t.Fatalf("标题 %q", pv.Title)
 	}
 	a.Exec("view.markdownLockPreview")
-	if !pv.MDLocked || pv.Title != "[预览] other.md" || !app.Find("view.markdownLockPreview").Checked(a) {
-		t.Fatalf("没锁上：%v %q", pv.MDLocked, pv.Title)
+	if !uitest.PreviewLocked(pv) || pv.Title != "[预览] other.md" || !app.Find("view.markdownLockPreview").Checked(a) {
+		t.Fatalf("没锁上：%v %q", uitest.PreviewLocked(pv), pv.Title)
 	}
 	a.OpenFile(a.Ws.Repos[0], "guide.md", true)
 	tt.Frame()
 	tt.Frame()
-	if pv.MDSource != other || !tt.HasText("另一篇") {
+	if uitest.PreviewSource(pv) != other || !tt.HasText("另一篇") {
 		t.Fatal("锁定了还跟着换")
 	}
 }
@@ -157,7 +158,7 @@ func TestMarkdownPreviewOrphan(t *testing.T) {
 	a.FocusGroup(a.GroupOf(one))
 	two := a.OpenFile(a.Ws.Repos[0], "two.md", false) // 顶掉 one.md
 	wait("跟到 two.md", func() bool {
-		return pv.MDSource == two && tt.HasText("第二篇") && !tt.HasText("源文件的标签关了")
+		return uitest.PreviewSource(pv) == two && tt.HasText("第二篇") && !tt.HasText("源文件的标签关了")
 	})
 
 	a.OpenFile(a.Ws.Repos[0], "a.txt", false) // 顶掉 two.md，不是 Markdown
@@ -165,7 +166,7 @@ func TestMarkdownPreviewOrphan(t *testing.T) {
 		return tt.HasText("源文件的标签关了") && tt.HasText("打开一个 Markdown 文件，预览就跟过去")
 	})
 	three := a.OpenFile(a.Ws.Repos[0], "three.md", true)
-	wait("跟到 three.md", func() bool { return pv.MDSource == three && tt.HasText("第三篇") })
+	wait("跟到 three.md", func() bool { return uitest.PreviewSource(pv) == three && tt.HasText("第三篇") })
 
 	a.Exec("view.markdownPreview") // 就地预览里留一个回源码的按钮
 	wait("就地预览", func() bool { return three.Preview })

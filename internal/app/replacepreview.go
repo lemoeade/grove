@@ -33,7 +33,7 @@ func (a *App) PreviewReplace(i int, at bool) {
 	}
 	a.fillPreview(d)
 	if at && d.DiffModel != nil {
-		d.ReplaceHunk = hunkAt(d.DiffModel, m.Line) + 1
+		d.Replace.Hunk = hunkAt(d.DiffModel, m.Line) + 1
 	}
 	a.RequestFocus(FocusEditor)
 }
@@ -59,7 +59,7 @@ func (a *App) RegenPreview(d *docs.Doc) {
 // PreviewStale 是替换预览 d 不是按现在的搜索结果和替换词生成的（或者正在重搜）：顶栏说它旧了，不能从它替换。
 func (a *App) PreviewStale(d *docs.Doc) bool {
 	s := &a.Ws.Search
-	return !s.CanReplace() || d.ReplaceVer != s.ver || d.ReplaceText != s.Replace
+	return !s.CanReplace() || d.Replace.Ver != s.ver || d.Replace.Text != s.Replace
 }
 
 // PreviewCount 是替换预览 d 那个文件里现在没排除的有几处。
@@ -87,7 +87,7 @@ func (a *App) fillPreview(d *docs.Doc) {
 	if err != nil {
 		d.Gen.Cancel()
 		d.Loading, d.Info, d.DiffModel = false, err.Error(), nil
-		d.ReplaceVer, d.ReplaceText = s.ver, s.Replace
+		d.Replace.Ver, d.Replace.Text = s.ver, s.Replace
 		return
 	}
 	var ms []search.Match

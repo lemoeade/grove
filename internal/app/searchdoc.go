@@ -50,7 +50,7 @@ func searchSrcOf(d *docs.Doc) *searchSrc {
 	if d == nil || d.Kind != docs.SearchDoc {
 		return nil
 	}
-	src, _ := d.SearchSrc.(*searchSrc)
+	src, _ := d.Search.Src.(*searchSrc)
 	return src
 }
 
@@ -124,7 +124,7 @@ func (a *App) openSearchEditor() {
 	} else {
 		a.addDoc(d, true)
 	}
-	d.SearchSrc, d.SearchLines = src, a.Ws.Search.EditorLines
+	d.Search.Src, d.Search.Lines = src, a.Ws.Search.EditorLines
 	a.fillSearchDoc(d)
 	a.RequestFocus(FocusEditor)
 }
@@ -153,7 +153,7 @@ func (a *App) fillSearchDoc(d *docs.Doc) {
 		d.Loading = true
 	}
 	d.Gen.Cancel()
-	gen, res, q, dismissed, n := d.Gen.Count(), src.res, src.q, src.dismissed, d.SearchLines
+	gen, res, q, dismissed, n := d.Gen.Count(), src.res, src.q, src.dismissed, d.Search.Lines
 	scope := ""
 	if src.scope != nil {
 		scope = src.scope.Label()
@@ -205,7 +205,7 @@ func (a *App) ResearchSearchDoc(d *docs.Doc) {
 	ctx, cancel := context.WithCancel(context.Background())
 	gen := src.gen.Next()
 	src.running, src.cancel = true, cancel
-	q, n := src.q, d.SearchLines
+	q, n := src.q, d.Search.Lines
 	scope := ""
 	if src.scope != nil {
 		scope = src.scope.Label()
@@ -236,10 +236,10 @@ func (a *App) ResearchSearchDoc(d *docs.Doc) {
 // SetSearchLines 是顶栏"上下文 N 行"菜单：记在窗口上（之后开的搜索编辑器也用它，不存设置），重写这个标签。
 func (a *App) SetSearchLines(d *docs.Doc, n int) {
 	a.Ws.Search.EditorLines = n
-	if d.SearchLines == n {
+	if d.Search.Lines == n {
 		return
 	}
-	d.SearchLines = n
+	d.Search.Lines = n
 	a.fillSearchDoc(d)
 }
 

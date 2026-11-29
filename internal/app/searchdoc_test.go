@@ -144,7 +144,7 @@ func TestSearchEditor(t *testing.T) {
 	}
 	wait("生成", func() bool { return d.Buf != nil && !d.Loading })
 	want := "# 2 处，1 个文件（排除了 1 处） · “foo”\n\nse/a.txt:\n  1  one\n  2: two foo\n  3  three\n  4  four\n  5  five\n  6  six\n  7: seven foo"
-	if got := d.Buf.String(); got != want || !d.ReadOnly() || d.SearchLines != 2 {
+	if got := d.Buf.String(); got != want || !d.ReadOnly() || d.Search.Lines != 2 {
 		t.Fatalf("文字：\n%q\n该是\n%q", got, want)
 	}
 

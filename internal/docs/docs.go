@@ -93,21 +93,8 @@ type Doc struct {
 	ImgDiff *[2]ImgSide
 	// Rebase 是交互式变基向导的计划（Kind == Rebase）
 	Rebase *RebasePlan
-	// ReplaceVer、ReplaceText 是替换预览（Kind == ReplacePreview）按哪一版搜索结果（app 的搜索 ver）、哪个替换词生成的：对不上就是旧的
-	ReplaceVer  int
-	ReplaceText string
-	// ReplaceHunk 是替换预览从一处进来时要滚到的那块改动（从 1 起，0 是不指定）：界面在 ToHunk 时用掉
-	ReplaceHunk int
 	// HunkLine 是从编辑器的改动卡“在 Diff 中打开”进来时要滚到的那块：新文件第 HunkLine-1 行所在（或它后面）的那块，0 是不指定
 	HunkLine int
-	// Hits 是搜索编辑器（Kind == SearchDoc）每一行指向的地方，下标是行号；SearchSrc 是 app 记的怎么重新生成
-	// （查询、范围、结果：docs 不认 search 的类型），SearchLines 是生成时的上下文行数
-	Hits        []SearchHit
-	SearchSrc   any
-	SearchLines int
-	// Right 是比较标签（Kind == Compare）右边的磁盘路径，"" 是剪贴板：内容在 RightText（左边是 Abs）
-	Right     string
-	RightText []byte
 	// Snapshot 是本地历史的标签：Compare 的左边、File 的 Abs 是那一条的内容文件（Compare 的右边是工作区的文件），
 	// 值是条目的 T（unix 毫秒）；0 为不是。File 的只读，不记进会话、最近打开和 ⇧⌘T
 	Snapshot int64
@@ -125,15 +112,8 @@ type Doc struct {
 	Anchor  string // 预览里点了 #标题 的链接，下一帧滚到那个标题
 	// AnchorLine 是要滚到的源码行加一（0 是没有）：预览里点大纲、并排预览跟着编辑器时滚到这一行所在的块
 	AnchorLine int
-	// MDSource 是并排预览（Kind == MDPreview）跟着的 Markdown 标签
-	MDSource *Doc
-	// MDLocked 是并排预览锁定了：不跟着换到别的 Markdown 标签（照 VS Code 的“锁定的预览”）
-	MDLocked bool
 
-	// Diff 两边的大纲（DiffOutlineOf，0 旧 1 新）：折叠条上写“所在函数”、ged 的粘性滚动用，那一边换了缓冲区或版本才重新解析
-	dolTree [2]*outline.Tree
-	dolBuf  [2]*text.Buffer
-	dolVer  [2]uint64
+	dol [2]diffOutline // Diff 两边的大纲（0 旧 1 新，derived.go）
 	// StickyCur 是粘性滚动上一帧看到的光标：变了、光标那一行落在吸着的行底下，就往上滚到露出来；-1 是下一帧再看一遍
 	StickyCur int
 
@@ -149,13 +129,17 @@ type Doc struct {
 	// edView 是界面上一帧画这个标签用的单栏编辑器（ui 交来，SetEditorView）：看得见哪几行、滚到哪、编辑器命令问它（edit.go）
 	edView EditorView
 
-	// 终端输出标签：哪一格（TermPane.ID，窗口里唯一）、快照有几行、什么时候取的
-	Pane  int
-	Lines int
-	Snap  time.Time
-
 	// TermNum 是编辑器区的终端标签（Kind == Term）在仓库里的号（app.TermTab.Num）：docs 不认 app 的类型，app.TermTabOf 拿它找回来
 	TermNum int
+	// Lines 是生成的文字（终端输出的快照、设置的 JSON、搜索编辑器）有几行
+	Lines int
+
+	// 几种只在内存里的标签各自的内容（payload.go）；别的种类的标签是零值
+	Replace  ReplaceInfo  // Kind == ReplacePreview
+	Search   SearchInfo   // Kind == SearchDoc
+	Compare  CompareInfo  // Kind == Compare
+	Side     SidePreview  // Kind == MDPreview
+	TermText TermTextInfo // Kind == TermText
 
 	ext map[any]extSlot // 别的模块的挂件（ext.go）
 }
@@ -221,24 +205,7 @@ type Document struct {
 	// ReloadAt 是上次开始（重）读的时候，ReloadQueued 是大文件已经排了一次到点的重读（app.syncFile 节流用）
 	ReloadAt     time.Time
 	ReloadQueued bool
-	mdText       string
-	mdVer        uint64
-	mdBuf        *text.Buffer // mdText 是哪个缓冲区的（和 mdVer 一起认）
-	// 冲突标记块（ConflictBlocks）：缓冲区变了才重新扫
-	cfBlocks []ConflictBlock
-	cfVer    uint64
-	cfBuf    *text.Buffer
-	// 大纲（Outline）：只在侧栏的大纲看得见、@ 面板开着、或粘性滚动画着时才算，缓冲区变了才重新解析
-	olTree *outline.Tree
-	olVer  uint64
-	olBuf  *text.Buffer  // olTree 是哪个缓冲区的；nil 是要重新解析（换了语言、改了名）
-	olSeen uint64        // 粘性滚动（StickyOutline）见过的最新版本
-	olEdit time.Time     // 和它第一次见到的时间
-	olCost time.Duration // 上一次解析花了多久：超过 StickySlow 的，粘性滚动停手了再重新解析
-	// 语言服务器给的大纲（app 填，SetServerOutline）：有就用它代替解析的；srvVer 是它对应的缓冲区版本（改着的时候先用旧的，
-	// 新的回来再换，免得在两种大纲之间来回跳），服务器停了、出错了 app 清掉，回到解析的
-	srvTree *outline.Tree
-	srvVer  uint64
+	derived      Derived // 从文字算出来的缓存（derived.go）
 
 	// 编辑模型里属于文档的那部分（model.go）：只读、撤销步骤的说明、编辑器槽里对比的基准
 	readOnly bool
@@ -292,7 +259,7 @@ func (d *Doc) Key() Key {
 			k.Path = d.Abs
 		}
 	case TermText:
-		k.Path = fmt.Sprintf("pane:%d", d.Pane)
+		k.Path = fmt.Sprintf("pane:%d", d.TermText.Pane)
 	case Term:
 		k.Path = fmt.Sprintf("term:%d", d.TermNum)
 	case Rebase: // 一个仓库一个向导
@@ -302,7 +269,7 @@ func (d *Doc) Key() Key {
 	case SearchDoc: // 同一个查询一个标签
 		k.Path = d.Title
 	case Compare: // 同样两边一个标签；和剪贴板比的，左边一样就是同一个
-		k.Path = d.Abs + "\x00" + d.Right
+		k.Path = d.Abs + "\x00" + d.Compare.Right
 	case Diff:
 		k.Change, k.Path, k.Commit = d.Change.Kind, d.Change.Path, d.Change.Commit
 		switch d.Change.Kind {
@@ -353,7 +320,7 @@ func NewCompare(left, right string, clip []byte) *Doc {
 		l = filepath.Base(filepath.Dir(left)) + "/" + l
 		r = filepath.Base(filepath.Dir(right)) + "/" + r
 	}
-	return &Doc{Kind: Compare, Right: right, RightText: clip, Document: &Document{Abs: left, Title: l + " ↔ " + r}}
+	return &Doc{Kind: Compare, Document: &Document{Abs: left, Title: l + " ↔ " + r}, Compare: CompareInfo{Right: right, Text: clip}}
 }
 
 // ReadCompare 在后台读比较标签的两边（右边 right 为 "" 时用 clip）：超过 git.MaxDiffBytes 的 TooLarge、有 NUL 的 Binary，
@@ -414,7 +381,7 @@ func NewTerm(root string, num int, title string) *Doc {
 
 // NewTermText 是一格终端（pane 是 TermPane.ID）的输出标签，标题如 终端 · 仓库 · 终端 1；内容由 SetTermText 放。
 func NewTermText(root string, pane int, title string) *Doc {
-	return &Doc{Kind: TermText, Pane: pane, Document: &Document{Root: root, Title: title}}
+	return &Doc{Kind: TermText, Document: &Document{Root: root, Title: title}, TermText: TermTextInfo{Pane: pane}}
 }
 
 // NewReplacePreview 是仓库 root 里 rel 的替换预览标签（两边由 SetReplacePreview 放进来）。
@@ -427,7 +394,7 @@ func NewReplacePreview(root, rel string) *Doc {
 func (d *Doc) SetReplacePreview(old, nw []byte, ver int, repl string) {
 	d.Gen.Cancel()
 	d.Loading, d.Info = false, ""
-	d.ReplaceVer, d.ReplaceText = ver, repl
+	d.Replace.Ver, d.Replace.Text = ver, repl
 	d.Size = int64(len(nw))
 	if len(old) > git.MaxDiffBytes || len(nw) > git.MaxDiffBytes {
 		d.Info, d.DiffModel = i18n.T("文件超过 2 MB，不显示 diff"), nil
@@ -532,7 +499,7 @@ func (d *Doc) SetSearchText(s string, hits []SearchHit) {
 		line = d.CaretPos().Line
 		d.Buf.Reset(s)
 	}
-	d.Hits = hits
+	d.Search.Hits = hits
 	d.label, d.readOnly = d.Title, true
 	d.Size, d.Enc = int64(len(s)), textenc.UTF8
 	d.Lines = CountLines(s)
@@ -546,10 +513,10 @@ func (d *Doc) HitAt(offset int) (h SearchHit, m *SearchMark, ok bool) {
 		return h, nil, false
 	}
 	line := d.Buf.Pos(offset).Line
-	if line < 0 || line >= len(d.Hits) || d.Hits[line].Path == "" {
+	if line < 0 || line >= len(d.Search.Hits) || d.Search.Hits[line].Path == "" {
 		return h, nil, false
 	}
-	h = d.Hits[line]
+	h = d.Search.Hits[line]
 	for i := range h.Marks {
 		if h.Marks[i].Start <= offset && offset <= h.Marks[i].End {
 			return h, &h.Marks[i], true
@@ -563,11 +530,11 @@ func (d *Doc) HitAt(offset int) (h SearchHit, m *SearchMark, ok bool) {
 
 // HitSpans 把第 line 行上搜到的每一处按行内字节 [start, end) 接在 out 后面（搜索编辑器画底色用）。
 func (d *Doc) HitSpans(line int, out [][2]int) [][2]int {
-	if d.Buf == nil || line < 0 || line >= len(d.Hits) || len(d.Hits[line].Marks) == 0 {
+	if d.Buf == nil || line < 0 || line >= len(d.Search.Hits) || len(d.Search.Hits[line].Marks) == 0 {
 		return out
 	}
 	start := d.Buf.Offset(text.Pos{Line: line})
-	for _, m := range d.Hits[line].Marks {
+	for _, m := range d.Search.Hits[line].Marks {
 		if m.End > m.Start {
 			out = append(out, [2]int{m.Start - start, m.End - start})
 		}
@@ -591,7 +558,7 @@ func (d *Doc) SetTermText(s string, at time.Time) {
 	}
 	d.label, d.readOnly = d.Title, true
 	d.Size, d.Enc = int64(len(s)), textenc.UTF8
-	d.Lines, d.Snap = CountLines(s), at
+	d.Lines, d.TermText.At = CountLines(s), at
 	d.JumpTo(Jump{Line: max(0, d.Lines-1)})
 }
 
@@ -611,7 +578,7 @@ func (d *Doc) Moved(rel string) {
 		d.Buf.SetLanguage(d.language())
 		d.label = i18n.Tf("编辑 %s", d.Title)
 	}
-	d.olBuf = nil // 语言可能换了
+	d.derived.olBuf = nil // 语言可能换了
 }
 
 // Mirror 是 d（文件标签）的另一份：共用 d 的 Document（缓冲区、对比基准、从磁盘读来的状态），光标、滚动、折叠、
@@ -690,10 +657,10 @@ func (d *Doc) PreviewSource() string {
 	if d.Big || d.Buf == nil {
 		return ""
 	}
-	if v := d.Buf.Version(); d.mdBuf != d.Buf || v != d.mdVer {
-		d.mdText, d.mdVer, d.mdBuf = d.Buf.String(), v, d.Buf
+	if v := d.Buf.Version(); d.derived.mdBuf != d.Buf || v != d.derived.mdVer {
+		d.derived.mdText, d.derived.mdVer, d.derived.mdBuf = d.Buf.String(), v, d.Buf
 	}
-	return d.mdText
+	return d.derived.mdText
 }
 
 // ConflictBlocks 是文件标签里的冲突标记块：缓冲区变了才重新扫一次（每帧都问）。没读好、大文件、历史版本、Diff 标签为 nil。
@@ -701,10 +668,10 @@ func (d *Doc) ConflictBlocks() []ConflictBlock {
 	if d.Buf == nil || d.Kind != File || d.Big {
 		return nil
 	}
-	if v := d.Buf.Version(); d.cfBuf != d.Buf || v != d.cfVer {
-		d.cfBlocks, d.cfVer, d.cfBuf = ParseConflicts(d.Buf.String()), v, d.Buf
+	if v := d.Buf.Version(); d.derived.cfBuf != d.Buf || v != d.derived.cfVer {
+		d.derived.cfBlocks, d.derived.cfVer, d.derived.cfBuf = ParseConflicts(d.Buf.String()), v, d.Buf
 	}
-	return d.cfBlocks
+	return d.derived.cfBlocks
 }
 
 // Outline 是文件 / 历史版本标签的大纲（outline.Parse 再 Build）：缓冲区变了才重新解析。没读好、Diff、大文件、
@@ -714,16 +681,16 @@ func (d *Doc) Outline() *outline.Tree {
 	if d.Kind == Diff || d.Kind == TermText || d.Kind == SearchDoc || d.Buf == nil || d.Big || d.Hex || !outline.Supported(name) || d.Buf.Len() > outline.MaxBytes {
 		return nil
 	}
-	if d.srvTree != nil {
-		return d.srvTree
+	if d.derived.srvTree != nil {
+		return d.derived.srvTree
 	}
-	if v := d.Buf.Version(); d.olBuf != d.Buf || v != d.olVer {
+	if v := d.Buf.Version(); d.derived.olBuf != d.Buf || v != d.derived.olVer {
 		t0 := time.Now()
-		d.olTree, d.olVer, d.olBuf = outline.Build(outline.Parse(name, d.Buf.String())), v, d.Buf
-		d.olCost = time.Since(t0)
+		d.derived.olTree, d.derived.olVer, d.derived.olBuf = outline.Build(outline.Parse(name, d.Buf.String())), v, d.Buf
+		d.derived.olCost = time.Since(t0)
 		outlineParses.Add(1)
 	}
-	return d.olTree
+	return d.derived.olTree
 }
 
 // DiffOutline 是 Diff 旧的一边（DiffModel.Old）的大纲：折叠条上写藏着的行之后那段在哪个函数里（像 GitHub 块头 @@ 后面那段）。
@@ -743,29 +710,32 @@ func (d *Doc) DiffOutlineOf(side int) *outline.Tree {
 	if b == nil || b.Len() == 0 || b.Len() > outline.MaxBytes || !outline.Supported(d.outlineName()) {
 		return nil
 	}
-	if v := b.Version(); b != d.dolBuf[side] || v != d.dolVer[side] {
-		d.dolTree[side], d.dolBuf[side], d.dolVer[side] = outline.Build(outline.Parse(d.outlineName(), b.String())), b, v
+	o := &d.dol[side]
+	if v := b.Version(); b != o.buf || v != o.ver {
+		o.tree, o.buf, o.ver = outline.Build(outline.Parse(d.outlineName(), b.String())), b, v
 		outlineParses.Add(1)
 	}
-	return d.dolTree[side]
+	return o.tree
 }
 
 // LastOutline 是上次解析出的大纲（可能比内容旧一点），从没解析过为 nil；不解析（打字时每个键都要的地方用，比如补全的种类）。
 func (d *Doc) LastOutline() *outline.Tree {
-	if d.srvTree != nil {
-		return d.srvTree
+	if d.derived.srvTree != nil {
+		return d.derived.srvTree
 	}
-	if d.olBuf == nil || d.olBuf != d.Buf {
+	if d.derived.olBuf == nil || d.derived.olBuf != d.Buf {
 		return nil
 	}
-	return d.olTree
+	return d.derived.olTree
 }
 
 // SetServerOutline 换上语言服务器给的大纲 t（对应缓冲区版本 ver）；t 为 nil 回到解析的。
-func (d *Doc) SetServerOutline(t *outline.Tree, ver uint64) { d.srvTree, d.srvVer = t, ver }
+func (d *Doc) SetServerOutline(t *outline.Tree, ver uint64) {
+	d.derived.srvTree, d.derived.srvVer = t, ver
+}
 
 // ServerOutline 是语言服务器给的大纲和它对应的版本；没有为 nil。
-func (d *Doc) ServerOutline() (*outline.Tree, uint64) { return d.srvTree, d.srvVer }
+func (d *Doc) ServerOutline() (*outline.Tree, uint64) { return d.derived.srvTree, d.derived.srvVer }
 
 // outlineParses 数 Outline 真解析了几次（测试看打字时是不是每个键都整篇解析）。
 var outlineParses atomic.Int64
@@ -786,21 +756,21 @@ var StickySlow = time.Millisecond
 // StickyOutline 是粘性滚动用的大纲（ui/gedfile.go）：小文件和 Outline 一样；大的、解析慢的改着的时候先给旧的那棵（行号可能差几行），
 // wait > 0 时过这么久再来问。
 func (d *Doc) StickyOutline(now time.Time) (t *outline.Tree, wait time.Duration) {
-	if d.srvTree != nil {
+	if d.derived.srvTree != nil {
 		return d.Outline(), 0
 	}
-	if d.Buf == nil || d.olBuf != d.Buf || d.Buf.Len() <= StickyQuick && d.olCost < StickySlow {
+	if d.Buf == nil || d.derived.olBuf != d.Buf || d.Buf.Len() <= StickyQuick && d.derived.olCost < StickySlow {
 		return d.Outline(), 0
 	}
 	v := d.Buf.Version()
-	if v == d.olVer {
-		return d.olTree, 0
+	if v == d.derived.olVer {
+		return d.derived.olTree, 0
 	}
-	if v != d.olSeen {
-		d.olSeen, d.olEdit = v, now
+	if v != d.derived.olSeen {
+		d.derived.olSeen, d.derived.olEdit = v, now
 	}
-	if wait := d.olEdit.Add(StickyPause).Sub(now); wait > 0 {
-		return d.olTree, wait
+	if wait := d.derived.olEdit.Add(StickyPause).Sub(now); wait > 0 {
+		return d.derived.olTree, wait
 	}
 	return d.Outline(), 0
 }
@@ -867,7 +837,7 @@ func (d *Doc) SetLang(name string) {
 	if name != "" && name != PlainLang && highlight.LanguageNamed(name) == nil {
 		name = "" // 会话里存的、这个版本不认识的语言：照文件名认
 	}
-	d.Lang, d.olBuf = name, nil
+	d.Lang, d.derived.olBuf = name, nil
 	if d.Buf != nil {
 		d.Buf.SetLanguage(d.language())
 	}

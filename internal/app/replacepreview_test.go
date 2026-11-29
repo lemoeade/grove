@@ -87,8 +87,8 @@ func TestReplacePreviewRegexp(t *testing.T) {
 	if string(d.Raw[1]) != want {
 		t.Fatalf("新的一边 %q", d.Raw[1])
 	}
-	if hs := d.DiffModel.Hunks(); len(hs) != 2 || d.ReplaceHunk != 2 {
-		t.Errorf("%d 块改动，要滚到第 %d 块", len(hs), d.ReplaceHunk)
+	if hs := d.DiffModel.Hunks(); len(hs) != 2 || d.Replace.Hunk != 2 {
+		t.Errorf("%d 块改动，要滚到第 %d 块", len(hs), d.Replace.Hunk)
 	}
 }
 

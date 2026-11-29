@@ -377,7 +377,7 @@ func (a *App) readDoc(d *docs.Doc, fresh bool) {
 			base(&l)
 		})
 	case docs.Compare:
-		right, clip, snap := d.Right, d.RightText, d.Snapshot != 0
+		right, clip, snap := d.Compare.Right, d.Compare.Text, d.Snapshot != 0
 		core.Spawn(func() {
 			dc, err := docs.ReadCompare(abs, right, clip)
 			if snap {

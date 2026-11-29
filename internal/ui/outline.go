@@ -18,8 +18,8 @@ func outlineView(a *app.App, c *wui.Context) {
 	if d != nil && d.IsDiffView() {
 		d = nil
 	}
-	if d != nil && d.Kind == docs.MDPreview && d.MDSource != nil { // 旁边的预览：大纲是源文件的
-		d = d.MDSource
+	if d != nil && d.Kind == docs.MDPreview && d.Side.Source != nil { // 旁边的预览：大纲是源文件的
+		d = d.Side.Source
 	}
 	var tree *outline.Tree
 	if d != nil {

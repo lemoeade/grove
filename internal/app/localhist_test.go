@@ -146,7 +146,7 @@ func TestLocalHistoryRows(t *testing.T) {
 	setHistSel(r, LocalRow, 1)
 	a.OnHistSelected(r)
 	d := a.CurrentDoc()
-	if d == nil || d.Kind != docs.Compare || d.Snapshot != r.Hist.Local[1].T || d.Right != abs || d.Pinned {
+	if d == nil || d.Kind != docs.Compare || d.Snapshot != r.Hist.Local[1].T || d.Compare.Right != abs || d.Pinned {
 		t.Fatalf("比较标签 %+v", d)
 	}
 	wait("读比较", func() bool { return !d.Loading })

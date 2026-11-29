@@ -401,9 +401,20 @@ and derived caches key on the buffer pointer instead of `xxOK` flags. Path-bound
 they were built for. The other modules' state is in app attachments too: `BlameOf` (shown, result, error, key, loading, inlay;
 `BlameKey` moved to app), `FormatOf` (running, warned), `lintOf` (the buffer and version last linted), `SnippetsOf`
 (active session, offer) and `PopupsOf` (completion list and hover / signature tip, with `CloseCompl` / `CloseTip` /
-`ShowTip`; `showCompletions` replaces `Doc.ShowCompletions`). The LSP outline (`srvTree`, `srvVer`) stays in `Document`
-because `Doc.Outline` merges it. ui tests read these through `uitest` accessors. Still open: per-kind payloads,
-`docs.Derived`, and the payload file-count gate.
+`ShowTip`; `showCompletions` replaces `Doc.ShowCompletions`). The LSP outline (`srvTree`, `srvVer`) stays with the
+document (in `docs.Derived`, below) because `Doc.Outline` merges it. ui tests read these through `uitest` accessors.
+
+Payloads and derived caches: each in-memory kind's fields are one value struct on `Doc` (`docs/payload.go`):
+`Replace` (`ReplaceInfo`: version, replacement, hunk), `Search` (`SearchInfo`: hits, source, context lines), `Compare`
+(`CompareInfo`: right path, clipboard text), `Side` (`SidePreview`: source tab, locked) and `TermText` (`TermTextInfo`:
+pane, time); `Rebase` was already a `*RebasePlan`. `Lines` stays on `Doc` because terminal snapshots, the settings JSON
+and the search editor all set it. Deviation from §3.3: the Diff fields (`Change`, `DiffModel`, `Raw`, `ToHunk`,
+`EditDoc`, `ImgDiff`, `HunkLine`) stay on `Doc` rather than becoming a `Diff` payload: Diff, Compare, Replace preview and
+local-history compare all use them, and `Change` is the identity of version and diff tabs across about 80 files, so a
+payload would not narrow anything. The arch metric `docs/payload-files` (20: the opening modules, tab load / close
+dispatch, and the drawing code) is the gate and may not rise. `docs.Derived` (`docs/derived.go`) holds the
+text-derived caches in `Document` (Markdown source, conflict blocks, parsed and server outline), and the Diff outline
+cache is `Doc.dol` (`diffOutline`). `fields/docs.Doc` went from 106 to 33.
 
 **Phase 3 progress**: frames run in three phases (`BeginFrame` / `EndFrame` / `AfterFrame`). Every modal is one item on the
 window's dialog stack (`Window.dialogs`; `ShowDialog` / `Dismiss` / `Top[T]`), which replaces the per-dialog "open"

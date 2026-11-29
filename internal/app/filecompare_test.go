@@ -123,7 +123,7 @@ func TestCompareClipboard(t *testing.T) {
 	}
 	clip = "one\nthree\n"
 	d := a.CompareClipboard(r, "a.go")
-	if d == nil || d.Title != "a.go ↔ 剪贴板" || d.Right != "" {
+	if d == nil || d.Title != "a.go ↔ 剪贴板" || d.Compare.Right != "" {
 		t.Fatalf("和剪贴板比 %+v", d)
 	}
 	wait("读", compareLoaded(d))

@@ -96,7 +96,7 @@ func (a *App) CompareClipboard(r *Repo, rel string) *docs.Doc {
 	}
 	d := docs.NewCompare(filepath.Join(r.Root, filepath.FromSlash(rel)), "", []byte(clip))
 	if old := a.reuse(a.compareKey(d), true); old != nil {
-		old.RightText = d.RightText
+		old.Compare.Text = d.Compare.Text
 		a.loadDoc(old)
 		return old
 	}
@@ -126,7 +126,7 @@ func (a *App) compareKey(d *docs.Doc) docs.Key {
 
 // compareTouches 是比较标签 d 的某一边在仓库 r 下。
 func compareTouches(d *docs.Doc, r *Repo) bool {
-	for _, p := range []string{d.Abs, d.Right} {
+	for _, p := range []string{d.Abs, d.Compare.Right} {
 		if rel, err := filepath.Rel(r.Root, p); p != "" && err == nil && !isUp(rel) {
 			return true
 		}

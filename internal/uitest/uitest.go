@@ -250,3 +250,12 @@ func SnippetOffer(d *docs.Doc) *snippets.Offer { return app.SnippetsOf(d).Offer 
 
 // Formatting 是 d 正在后台格式化。
 func Formatting(d *docs.Doc) bool { return app.FormatOf(d).Running }
+
+// PreviewSource 是并排预览 d 跟着的 Markdown 标签；PreviewLocked 是它锁定了没有。
+func PreviewSource(d *docs.Doc) *docs.Doc { return d.Side.Source }
+
+// PreviewLocked 见 PreviewSource。
+func PreviewLocked(d *docs.Doc) bool { return d.Side.Locked }
+
+// SearchHits 是搜索编辑器 d 每一行指向的地方。
+func SearchHits(d *docs.Doc) []docs.SearchHit { return d.Search.Hits }

@@ -18,7 +18,7 @@ single-pane ged editor in file tabs, see [editor.md](editor.md#editor-component-
   the model its ged as a `docs.DiffView` (`gedDiffView`) every frame, so once ged has drawn, `Hunks` / `CurrentHunk` /
   `GoToHunk` follow ged's alignment; before that (a freshly opened tab, or app tests that never draw) the model aligns
   the two sides itself with `internal/linediff` (the same code ged uses, with the same `Trim`), so both give the same
-  hunks. Phase 4 moves `Doc.Ged` out of `docs`.
+  hunks. The ged view itself is ui's (the tab's `tabView` attachment), not a `Doc` field.
 
 ## Staging, unstaging and discarding
 
