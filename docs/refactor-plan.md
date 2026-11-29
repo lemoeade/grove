@@ -375,6 +375,20 @@ owns editing, and become a real interface only with D1-B. What is still named fr
 is the widgets (`View`, `State`, `DiffState`, `Theme`, the find / go-to-line bars) and command-ID strings, which 5b
 removes. 5a is closed.
 
+**Phase 3 progress**: frames run in three phases (`BeginFrame` / `EndFrame` / `AfterFrame`). Every modal is one item on the
+window's dialog stack (`Window.dialogs`; `ShowDialog` / `Dismiss` / `Top[T]`), which replaces the per-dialog "open"
+flags. Keyboard hand-offs are one focus request slot (`RequestFocus` / `TakeFocus`) instead of a flag per target. Per-window
+and per-tab view state that sat in ui package vars, and the ui-only parts of `Workspace` and `Window` (menu, tree tooltip,
+side-list scroll states, tree row positions and drag cursor flags, title bar), live in `ui.winState` / `ui.wsView`
+(`winOf(a)` / `wsOf(a)`, reset when `a.Ws` changes). The menu, side-scroll and tooltip state machines moved to
+`internal/uikit`, and key labels to the leaf `internal/keys`. What the UI reports about a frame goes through methods
+(`HoverGitRow`, `NoteTreeFocus`, `NoteTreeDrag`, ...). List and input-field widget state (`ListState`, `Handle`,
+`ScrollState`) is ui-owned too; when `app` needs a list scrolled or a ⇧-range extended it files a list request
+(`ListDo(ListFiles, ScrollIntoView, row)`), which the UI applies when it builds that list (`TakeListReq`). The metric
+"ui writes to fields of app/docs/repo types" is measured in two parts: `ui/state-writes` (fields of `app` types, 372 when
+phase 3 started, gated to 0 here) and `ui/docs-writes` (fields of `docs` types: 157, mostly view attachments on `Tab` and
+`St`; they move or go away in 5b and 4). `ARCH_DEBUG=1` lists each write.
+
 Order: **0 → 1 → (2 ∥ 5a) → 3 → 5b → 4 → 6 → 7 → 8.** Phase 2's embedding step is the highest-value, lowest-risk
 first move. Within phase 6, terminals / lspclient / search / history are independent and can proceed in parallel.
 
@@ -398,7 +412,7 @@ phase starts.
 | `Repo` fields | 66 | domain + queue + watcher (~36) | |
 | `Doc`/`Document` fields | 127 | ≤ 40 | |
 | files referencing `docs.Kind` or a concrete payload type | 56 files (Kind only so far) | dispatch file + owners | type assertions count too |
-| ui writes to fields of app/docs/repo types (any receiver, incl. via pointers) | 513 | 0 | |
+| ui writes to fields of app/docs/repo types (any receiver, incl. via pointers) | 513 | 0 | measured as `ui/state-writes` (app types) and `ui/docs-writes` (docs types) |
 | ui functions taking `*app.App` | 371 | ≤ 10 | |
 | `go` statements in `internal/app/...` outside core | 83 | 0 | all `go` statements, not `go func` |
 | hand-rolled generation fields (app, docs, files) | 26 | 0 (only `core.Latest`) | |

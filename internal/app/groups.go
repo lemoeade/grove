@@ -4,8 +4,6 @@ import (
 	"cmp"
 	"slices"
 
-	"github.com/egoist/mygo/ui"
-
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/workspace"
@@ -21,10 +19,9 @@ type Group struct {
 	docs []*docs.Doc // 没有键盘时的标签；有键盘时它们在 a.Docs
 	sel  int         // 没有键盘时的当前标签
 
-	TabStrip ui.ScrollState // 标签条的横向滚动（界面按它画底边的细滚动条）
-	TabShown *docs.Doc      // 标签条上一次滚进视图的当前标签：当前标签换了就再滚一次
-	W, H     float32        // 界面上一帧排出来的大小，分屏前看分不分得开（0 = 没排过，算分得开）
-	HadFocus bool           // 上一帧键盘在不在这组里：键盘进来的那一帧把它当成有键盘的组
+	TabShown *docs.Doc // 标签条上一次滚进视图的当前标签：当前标签换了就再滚一次
+	W, H     float32   // 界面上一帧排出来的大小，分屏前看分不分得开（0 = 没排过，算分得开）
+	HadFocus bool      // 上一帧键盘在不在这组里：键盘进来的那一帧把它当成有键盘的组
 }
 
 // EdNode 是编辑器组的拆分树：叶子是一组（G），否则是左右（Row）或上下分的两半，A 占 Ratio。

@@ -43,9 +43,8 @@ type TermPane struct {
 	Exited   bool
 	ExitCode int
 	Find     TermFind
-	View     ui.Handle // 终端视图：给键盘
-	Sid      string    // shell 在终端后台进程（termd）里的会话；空为 shell 在应用进程里（还原的格接上之前就有）
-	Profile  string    // 用的终端配置（设置里"其他配置"的名字）；空为默认。重新启动沿用，分出来的格跟着
+	Sid      string // shell 在终端后台进程（termd）里的会话；空为 shell 在应用进程里（还原的格接上之前就有）
+	Profile  string // 用的终端配置（设置里"其他配置"的名字）；空为默认。重新启动沿用，分出来的格跟着
 
 	gen   core.Latest // 每次（重）启动一次，旧 shell 的回调据此作废；0 为还没启动过
 	pid   int         // shell 的进程号，0 为还不知道（关之前用它看前台有没有命令在跑）

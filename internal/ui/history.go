@@ -207,7 +207,7 @@ func histSearch(a *app.App, c *wui.Context) {
 	}
 	wui.Row(c).Padding(6, 8, 2, 8).Gap(6).AlignItems(wui.Center).Shrink(0).Children(func() {
 		f := wui.SearchField(c.Key("histq"), &a.Ws.HistQuery).Label(i18n.T("搜索提交")).Placeholder(i18n.T("提交信息、作者或哈希")).
-			Tooltip(i18n.T("在历史里找提交信息或作者里有这些字的提交，或哈希以它开头的提交")).FontSize(sideSub).Grow(1).MinWidth(0).Bind(&a.Ws.HistField)
+			Tooltip(i18n.T("在历史里找提交信息或作者里有这些字的提交，或哈希以它开头的提交")).FontSize(sideSub).Grow(1).MinWidth(0).Bind(&wsOf(a).histField)
 		if f.Changed() {
 			a.HistQueryChanged()
 		}
@@ -216,9 +216,9 @@ func histSearch(a *app.App, c *wui.Context) {
 		}
 		wui.Icon(c, iconQuestion).FontSize(iconRow).TextColor(c.Theme().TextMuted).Shrink(0).Tooltip(histSyntaxTip())
 	})
-	a.Ws.HistField.OnShortcut(c, 0, wui.KeyEscape, func() { closeHistSearch(a) })
+	wsOf(a).histField.OnShortcut(c, 0, wui.KeyEscape, func() { closeHistSearch(a) })
 	if a.TakeFocus(app.FocusHistory) {
-		a.Ws.HistField.Focus(c)
+		wsOf(a).histField.Focus(c)
 	}
 	if msg := a.HistQueryErr(); msg != "" {
 		wui.Text(c, msg).FontSize(11).TextColor(c.Theme().Danger).Padding(0, 10, 2, 10).Shrink(0).SingleLine().Ellipsis("…").Tooltip(msg)
@@ -318,7 +318,7 @@ func history(a *app.App, c *wui.Context, r *app.Repo) {
 		return
 	}
 	rows, cp := app.HistRows(r), h.Compare // 列表在帧之间也可能调 Key：用这一帧的比较段，别读 h.Compare
-	a.Ws.HistList.Key = func(i int) any {
+	wsOf(a).histList.Key = func(i int) any {
 		row := rows[i]
 		switch {
 		case row.CI == app.CompareRow && row.File < 0:
@@ -336,7 +336,7 @@ func history(a *app.App, c *wui.Context, r *app.Repo) {
 		}
 		return h.Commits[row.CI].Hash + ":" + h.FileAt(row.CI, row.File).Path
 	}
-	a.Ws.HistList.Label = func(i int) string {
+	wsOf(a).histList.Label = func(i int) string {
 		row := rows[i]
 		switch {
 		case row.CI == app.CompareRow && row.File < 0:
@@ -354,15 +354,16 @@ func history(a *app.App, c *wui.Context, r *app.Repo) {
 		}
 		return h.FileAt(row.CI, row.File).Path
 	}
-	a.Ws.HistList.Header = func(i int) bool { return rows[i].CI == app.DayRow }
-	a.Ws.HistList.Selected = &h.Sel
+	wsOf(a).histList.Header = func(i int) bool { return rows[i].CI == app.DayRow }
+	wsOf(a).histList.Selected = &h.Sel
 	titleHover := false // 鼠标在比较段的标题上：回车 / 双击带来的 Submitted 不再切（点它时已经切过了）
 	toggle := -1        // 这一帧点了哪个提交的标题（ci）：列表建完再展开 / 收起，别在建行时改行数
 	dbl := false        // 这一帧双击了提交的标题：第一下已经切过，双击带来的 Submitted 不再切
+	listReq(a, c, app.ListHistory, &wsOf(a).histList, false)
 	l := newListLook(a, c, 0)
 	var list wui.Element
 	l.build(c, func() {
-		list = wui.List(c, &a.Ws.HistList, len(rows)).Grow(1).MinHeight(0).PaddingX(6).PaddingY(2).
+		list = wui.List(c, &wsOf(a).histList, len(rows)).Grow(1).MinHeight(0).PaddingX(6).PaddingY(2).
 			Rows(func(row wui.ListRow) {
 				switch hr := rows[row.Index]; {
 				case hr.CI == app.CompareRow:
@@ -1138,9 +1139,9 @@ func allHistory(a *app.App, c *wui.Context) {
 		}
 		return
 	}
-	a.Ws.AllHist.Key = func(i int) any { return rows[i].Key() }
-	a.Ws.AllHist.Header = func(i int) bool { return rows[i].Kind == app.AllHeader || rows[i].Kind == app.AllDay }
-	a.Ws.AllHist.Label = func(i int) string {
+	wsOf(a).allHist.Key = func(i int) any { return rows[i].Key() }
+	wsOf(a).allHist.Header = func(i int) bool { return rows[i].Kind == app.AllHeader || rows[i].Kind == app.AllDay }
+	wsOf(a).allHist.Label = func(i int) string {
 		row := rows[i]
 		switch row.Kind {
 		case app.AllDirty:
@@ -1154,12 +1155,12 @@ func allHistory(a *app.App, c *wui.Context) {
 		}
 		return row.Title
 	}
-	a.Ws.AllHist.Selected = &a.Ws.HistAllSel
+	wsOf(a).allHist.Selected = &a.Ws.HistAllSel
 	l := newListLook(a, c, 0)
 	var list wui.Element
 	toggle, dbl := -1, false // 同"当前仓库"视图：点了哪一行（rows 下标）的提交标题、有没有双击
 	l.build(c, func() {
-		list = wui.List(c, &a.Ws.AllHist, len(rows)).Grow(1).MinHeight(0).PaddingX(6).PaddingY(2).
+		list = wui.List(c, &wsOf(a).allHist, len(rows)).Grow(1).MinHeight(0).PaddingX(6).PaddingY(2).
 			Rows(func(row wui.ListRow) {
 				switch allHistRow(a, l, row, rows) {
 				case rowClick:

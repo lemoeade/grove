@@ -9,8 +9,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/egoist/mygo/ui"
-
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/fuzzy"
 	"github.com/lemoeade/grove/internal/git"
@@ -96,7 +94,6 @@ type PaletteItem struct {
 type PaletteState struct {
 	Open  bool
 	Text  string
-	List  ui.ListState
 	Sel   int
 	Items []PaletteItem
 	Note  string // 输入框下面的一行提示（怎么用、没有匹配、不能跳行的原因……）
@@ -222,7 +219,7 @@ func (a *App) UpdatePalette() {
 		p.sig = sig
 		p.Items, p.Note = a.paletteItems(p.Text)
 		p.Sel = min(0, len(p.Items)-1)
-		p.List.ScrollTo(0, ui.Start)
+		a.ListDo(ListPalette, ScrollStart, 0)
 	}
 }
 
@@ -231,7 +228,7 @@ func (a *App) MovePalette(d int) {
 	p := &a.Ws.Palette
 	if n := len(p.Items); n > 0 {
 		p.Sel = ((p.Sel+d)%n + n) % n
-		p.List.ScrollIntoView(p.Sel)
+		a.ListDo(ListPalette, ScrollIntoView, p.Sel)
 	}
 }
 

@@ -117,8 +117,9 @@ func paletteHeading(c *wui.Context, p *app.PaletteState) {
 // 面板开在不动的指针下面、上下键、滚轮都不会把选中拽到指针那行。
 func paletteList(a *app.App, c *wui.Context, panel wui.Element) {
 	p := &a.Ws.Palette
-	p.List.Selected = &p.Sel
-	p.List.Label = func(i int) string {
+	wsOf(a).paletteList.Selected = &p.Sel
+	listReq(a, c, app.ListPalette, &wsOf(a).paletteList, false)
+	wsOf(a).paletteList.Label = func(i int) string {
 		it := p.Items[i]
 		switch it.Kind {
 		case app.ItemFile:
@@ -167,7 +168,7 @@ func paletteList(a *app.App, c *wui.Context, panel wui.Element) {
 	l.active = true // 键盘在输入框里，上下键移的是这个列表
 	l.noHover()
 	l.build(c, func() {
-		wui.List(c, &p.List, len(p.Items)).Height(h).Shrink(0).Rows(l.rows(func(row wui.ListRow) {
+		wui.List(c, &wsOf(a).paletteList, len(p.Items)).Height(h).Shrink(0).Rows(l.rows(func(row wui.ListRow) {
 			if row.Hovered() {
 				hovered = row.Index
 			}

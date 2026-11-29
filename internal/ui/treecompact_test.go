@@ -151,7 +151,7 @@ func TestTreeStickyStack(t *testing.T) {
 	}
 	pinned := "big（仓库，钉在顶上）"
 	scroll := func(i int) {
-		a.Ws.FileList.ScrollTo(i, wui.Start)
+		wsOf(a).fileList.ScrollTo(i, wui.Start)
 		for range 4 {
 			tt.Frame()
 		}

@@ -541,7 +541,7 @@ func (a *App) TreeLeft() {
 		if rows[i].Dir && (rows[i].Root || rows[i].Depth < row.Depth) {
 			a.Ws.FileSel = i
 			a.chooseOnly(i)
-			a.Ws.FileList.ScrollIntoView(i)
+			a.ListDo(ListFiles, ScrollIntoView, i)
 			return
 		}
 	}
@@ -587,7 +587,7 @@ func (a *App) revealIn(r *Repo, rel string, follow bool) {
 	}
 	a.setTreeSel(rowOf(a.TreeRows(), r, rel, dir)) // 合并行里的一段选中那一行
 	if a.Ws.FileSel >= 0 {
-		a.Ws.FileList.ScrollIntoView(a.Ws.FileSel)
+		a.ListDo(ListFiles, ScrollIntoView, a.Ws.FileSel)
 	}
 	if a.Ws.FileSel < 0 && !r.Files.Loaded {
 		a.Ws.revealLater = &revealReq{r, rel, follow} // 文件列表读到之后再选中

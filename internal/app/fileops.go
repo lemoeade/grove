@@ -157,7 +157,7 @@ func (a *App) startEdit(e *TreeEdit) {
 func (a *App) selectEditRow() {
 	if i := slices.IndexFunc(a.TreeRows(), func(row TreeRow) bool { return row.Edit }); i >= 0 {
 		a.setTreeSel(i)
-		a.Ws.FileList.ScrollIntoView(i)
+		a.ListDo(ListFiles, ScrollIntoView, i)
 	}
 }
 

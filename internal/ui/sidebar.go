@@ -123,8 +123,8 @@ func filesView(a *app.App, c *wui.Context, tools bool) {
 		case len(rows) == 0 && a.Filtering():
 			message(c, iconSearch, i18n.T("没有匹配的文件"), "", t.TextMuted)
 		default:
-			a.Ws.FileList.Key = func(i int) any { return rows[i].Key() }
-			a.Ws.FileList.Label = func(i int) string {
+			wsOf(a).fileList.Key = func(i int) any { return rows[i].Key() }
+			wsOf(a).fileList.Label = func(i int) string {
 				row := rows[i]
 				switch {
 				case row.Edit && a.Ws.Edit != nil:
@@ -136,11 +136,11 @@ func filesView(a *app.App, c *wui.Context, tools bool) {
 				}
 				return row.FindLabel() // 合并行念 "internal / ui"；去掉开头的点，打 git 跳到 .gitignore
 			}
-			a.Ws.FileList.Selected = &a.Ws.FileSel
-			a.Ws.FileList.Selection = &a.Ws.FileChosen // ⌘点、⇧点、⌘A、拖着选多行
-			a.Ws.FileList.DragSelect = true
+			wsOf(a).fileList.Selected = &a.Ws.FileSel
+			wsOf(a).fileList.Selection = &a.Ws.FileChosen // ⌘点、⇧点、⌘A、拖着选多行
+			wsOf(a).fileList.DragSelect = true
 			// 右键不改选中：列表替我们选中时和点击分不开，会把那个文件预览出来。没选中的那行的菜单只对它（MenuRows）
-			a.Ws.FileList.MenuKeepsSelection = true
+			wsOf(a).fileList.MenuKeepsSelection = true
 			a.HoverFileRow(-1)
 			a.NoteTreeDrag(false) // 行在拖的话画的时候再设上（下一帧 FollowCurrent 看）
 			if wsOf(a).treeSpans == nil {
@@ -158,11 +158,13 @@ func filesView(a *app.App, c *wui.Context, tools bool) {
 			}
 			g := guidesFor(a)
 			var list wui.Element
+			listReq(a, c, app.ListFiles, &wsOf(a).fileList, false)
 			box := wui.Column(c).Grow(1).MinHeight(0).Clip() // 吸顶栈叠在列表上面
 			box.Children(func() {
-				list = sideList(a, c, &a.Ws.FileList, len(rows), func(row wui.ListRow) { treeRow(a, row, rows[row.Index], dragOf, g) })
+				list = sideList(a, c, &wsOf(a).fileList, len(rows), func(row wui.ListRow) { treeRow(a, row, rows[row.Index], dragOf, g) })
+				listReq(a, c, app.ListFiles, &wsOf(a).fileList, true)
 				// 行记的是上一帧的位置：按列表这一帧滚了多少挪到这一帧，吸顶栈和行同帧（不然滚得快时顶上几层跳）
-				if dy := sideShift(a, &a.Ws.FileList); dy != 0 && abs32(dy) < list.Bounds().H {
+				if dy := sideShift(a, &wsOf(a).fileList); dy != 0 && abs32(dy) < list.Bounds().H {
 					for i, r := range wsOf(a).treeSpans {
 						r.Y += dy
 						wsOf(a).treeSpans[i] = r
@@ -170,7 +172,7 @@ func filesView(a *app.App, c *wui.Context, tools bool) {
 				}
 				cmds, lb, win := treeCommands(a), list.Bounds(), c.Root().Bounds()
 				menuPress(a, c, list, treeOwner{Blank: true}, func(m menu) { treeMenu(a, m) }, func(ev wui.InputEvent) bool { // 行下面的空白处
-					if sideWheel(a, c, &a.Ws.FileList, ev) { // menuPress 换掉了 sideList 装的 HandleInput
+					if sideWheel(a, c, &wsOf(a).fileList, ev) { // menuPress 换掉了 sideList 装的 HandleInput
 						return true
 					}
 					if isMenuKey(ev) && a.Ws.Edit == nil {
@@ -210,7 +212,7 @@ func filesView(a *app.App, c *wui.Context, tools bool) {
 				a.ClickTreeRow(true, false)
 			}
 			// 键从注册表读（keybindings.json 改过的跟着变）；⏎ 是列表自己的（Submitted），tree.open 改成别的键时两个都能用
-			fl := &a.Ws.FileList.Handle
+			fl := &wsOf(a).fileList.Handle
 			onKey(c, fl, "tree.expand", a.TreeRight)
 			onKey(c, fl, "tree.collapse", a.TreeLeft)
 			if mods, key, ok := app.KeyOf("tree.open"); ok && (mods != 0 || key != wui.KeyEnter) {
@@ -228,11 +230,11 @@ func filesView(a *app.App, c *wui.Context, tools bool) {
 				onKey(c, fl, "tree.duplicate", a.DuplicateChosen)
 				onKey(c, fl, "tree.undoKey", a.UndoFile)
 				if a.Ws.FileChosen.Len() > 1 {
-					a.Ws.FileList.OnShortcut(c, 0, wui.KeyEscape, a.ClearTreeChosen)
+					wsOf(a).fileList.OnShortcut(c, 0, wui.KeyEscape, a.ClearTreeChosen)
 				}
 			}
-			a.NoteTreeFocus(a.Ws.FileList.Focused(c))
-			if a.WantsFocus(app.FocusFiles) && a.Ws.FileList.Focus(c) {
+			a.NoteTreeFocus(wsOf(a).fileList.Focused(c))
+			if a.WantsFocus(app.FocusFiles) && wsOf(a).fileList.Focus(c) {
 				a.DropFocus(app.FocusFiles)
 			}
 			if a.TreeTruncated() {
@@ -873,7 +875,7 @@ const maxSticky = 3
 // 顶出去。筛选时不钉；不在键盘的走法里（键盘走列表里真的行），光标刚走到的那行被哪层盖住时那层和下面的都不画（stickyYields）。
 // 用的是上一帧的位置（Visible、TreeSpans），滚得快时晚一帧跟上。
 func stickyStack(a *app.App, c *wui.Context, rows []app.TreeRow, box wui.Rect) {
-	first, last := a.Ws.FileList.Visible()
+	first, last := wsOf(a).fileList.Visible()
 	if a.Filtering() || first < 0 || last < first {
 		return
 	}
@@ -927,7 +929,7 @@ func stickyStack(a *app.App, c *wui.Context, rows []app.TreeRow, box wui.Rect) {
 			}
 			el.Cursor(wui.CursorPointer)
 			if el.Clicked() {
-				a.Ws.FileList.ScrollTo(stickyTarget(a, rows, l), wui.Start)
+				wsOf(a).fileList.ScrollTo(stickyTarget(a, rows, l), wui.Start)
 			}
 		})
 	}
@@ -941,7 +943,7 @@ func stickyYields(a *app.App, rows []app.TreeRow, box wui.Rect) bool {
 	if a.Ws.FileSel >= 0 && a.Ws.FileSel < len(rows) {
 		sel = rows[a.Ws.FileSel].Key()
 	}
-	y, at := &wsOf(a).treeYield, sideScroll(a, &a.Ws.FileList).S.Y
+	y, at := &wsOf(a).treeYield, sideScroll(a, &wsOf(a).fileList).S.Y
 	if sel != y.Sel {
 		*y = treeYield{Sel: sel}
 	}

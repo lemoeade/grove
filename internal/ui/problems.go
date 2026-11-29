@@ -57,13 +57,13 @@ func problems(a *app.App, c *wui.Context) {
 		message(c, iconCheck, i18n.T("没有问题"), sub, t.TextMuted)
 		return
 	}
-	a.Ws.ProbList.Key = func(i int) any { return list[i] }
-	a.Ws.ProbList.Label = func(i int) string { return a.ProblemPlace(list[i]) + " " + list[i].Msg }
-	a.Ws.ProbList.Selected = &a.Ws.ProbSel
+	wsOf(a).probList.Key = func(i int) any { return list[i] }
+	wsOf(a).probList.Label = func(i int) string { return a.ProblemPlace(list[i]) + " " + list[i].Msg }
+	wsOf(a).probList.Selected = &a.Ws.ProbSel
 	l := newListLook(a, c, 0)
 	var el wui.Element
 	l.build(c, func() {
-		el = wui.List(c.Key("problems"), &a.Ws.ProbList, n).Fill().PaddingX(4).PaddingY(4).Rows(l.rows(func(row wui.ListRow) {
+		el = wui.List(c.Key("problems"), &wsOf(a).probList, n).Fill().PaddingX(4).PaddingY(4).Rows(l.rows(func(row wui.ListRow) {
 			q := list[row.Index]
 			c := row.Context
 			sel := onAccent(a, row.Selected())

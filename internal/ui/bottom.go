@@ -40,7 +40,7 @@ func bottomBar(a *app.App, c *wui.Context) {
 		cardHeader(c).Padding(0, 6, 0, 0).Gap(2).Children(func() { // 左边 0：第一个标签贴着卡片左边
 			// 终端标签多了横向滚动（同编辑器的标签条），标签少时「+」紧跟着最后一个；输出、问题固定在后面，标题行右边的按钮总在。
 			if r != nil {
-				scrollStrip(c.Key("tabs"), &r.TermStrip, false, func() {
+				scrollStrip(c.Key("tabs"), wsOf(a).termStrip(r), false, func() {
 					for i, tt := range slices.Clone(a.TermTabs(r)) { // 拷贝：右键菜单、拖标签在这一圈里改顺序
 						termTab(a, c.Key(termTabKey{r.Root, tt.Num}), r, tt, onTerm && i == r.TermSel)
 					}
@@ -365,7 +365,7 @@ func termPane(a *app.App, c *wui.Context, r *app.Repo, tab *app.TermTab, p *app.
 				wui.Text(c, i18n.T("启动中…")).FontSize(noteFont).TextColor(t.TextMuted)
 			})
 		case p.Term != nil:
-			tv := terminal.View(c.Key(paneKey{p.ID, p.Gen()}), p.Term).Fill().Bind(&p.View)
+			tv := terminal.View(c.Key(paneKey{p.ID, p.Gen()}), p.Term).Fill()
 			if tab.Active == p && !p.Find.Open && a.Ws.Rename.Tab == nil && a.TakeTermFocus(tab, tab.InEditor) {
 				tv.Focus()
 			}
@@ -499,8 +499,8 @@ func output(a *app.App, c *wui.Context) {
 		message(c, iconOutput, i18n.T("还没有输出"), app.KeyHint("git.command", "git 操作和 %s 命令的输出会记在这里", "git 操作和 git 命令的输出会记在这里"), t.TextMuted)
 		return
 	}
-	a.W.OutList.Label = func(i int) string { return a.W.Output[i].Title }
-	wui.List(c, &a.W.OutList, len(a.W.Output)).Fill().PaddingX(4).PaddingY(4).Rows(func(row wui.ListRow) {
+	winOf(a).outList.Label = func(i int) string { return a.W.Output[i].Title }
+	wui.List(c, &winOf(a).outList, len(a.W.Output)).Fill().PaddingX(4).PaddingY(4).Rows(func(row wui.ListRow) {
 		e := a.W.Output[row.Index]
 		c := row.Context
 		wui.Column(c).Padding(4, 8).Gap(2).Selectable().Children(func() {

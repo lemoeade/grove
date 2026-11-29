@@ -41,7 +41,7 @@ func TestTreeStickyShadow(t *testing.T) {
 	if target < 0 {
 		t.Fatal("树里没有 internal/ui/f30_test.go")
 	}
-	a.Ws.FileList.ScrollTo(target, wui.Start)
+	wsOf(a).fileList.ScrollTo(target, wui.Start)
 	for range 4 {
 		tt.Frame()
 	}

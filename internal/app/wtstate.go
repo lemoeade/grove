@@ -5,8 +5,6 @@ import (
 	"slices"
 	"time"
 
-	"github.com/egoist/mygo/ui"
-
 	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
@@ -313,7 +311,7 @@ func (a *App) GoToWorktree(r *Repo, w Worktree) {
 	a.Ws.GitSel, a.Ws.gitPrev = i, i
 	a.chooseGit(rows, i)
 	a.Ws.gitWt, a.Ws.gitWtDoc = w.Path, a.CurrentDoc()
-	a.Ws.ChangeList.ScrollTo(i, ui.Center)
+	a.ListDo(ListChanges, ScrollCenter, i)
 	a.UseRepo(r)
 }
 

@@ -32,7 +32,7 @@ func TestTreeWheel(t *testing.T) {
 	tt.Frame()
 	a.Ws.FileSel = -1
 	tt.Frame()
-	s := wsOf(a).sideScrolls[&a.Ws.FileList]
+	s := wsOf(a).sideScrolls[&wsOf(a).fileList]
 	if s == nil {
 		t.Fatal("文件树没有 SideScroll")
 	}
@@ -111,7 +111,7 @@ func TestTreeWheel(t *testing.T) {
 
 	// ListState 的 ScrollTo 在 TrackScroll 下照常（定位当前文件、吸顶栈点击跳转都走 ListState）；
 	// 到底了再往下滚不动，反过来一格，下一帧就往上走
-	a.Ws.FileList.ScrollTo(len(a.TreeRows())-1, wui.End)
+	wsOf(a).fileList.ScrollTo(len(a.TreeRows())-1, wui.End)
 	for range 4 {
 		tt.Frame()
 	}
@@ -177,18 +177,18 @@ func wheelTree(t *testing.T) (*app.App, *wui.Tester, *uikit.SideScroll, float32,
 	if !ok {
 		t.Fatalf("找不到第 6 行：%q", tt.Texts())
 	}
-	return a, tt, wsOf(a).sideScrolls[&a.Ws.FileList], lb.X + lb.W/2, lb.Y + lb.H/2
+	return a, tt, wsOf(a).sideScrolls[&wsOf(a).fileList], lb.X + lb.W/2, lb.Y + lb.H/2
 }
 
 // 到底后往上滚：滚轮事件之后的第一帧来得多早都走得动（第一帧走不到 0.5 DIP 时列表把它拉回底上，这一格原来就丢了）。
 func TestTreeWheelLeavesEnd(t *testing.T) {
 	a, tt, s, x, y := wheelTree(t)
-	a.Ws.FileList.ScrollTo(len(a.TreeRows())-1, wui.End)
+	wsOf(a).fileList.ScrollTo(len(a.TreeRows())-1, wui.End)
 	for range 4 {
 		tt.Frame()
 	}
 	for _, first := range []time.Duration{0, 200 * time.Microsecond, time.Millisecond, 3 * time.Millisecond} {
-		a.Ws.FileList.ScrollToEnd()
+		wsOf(a).fileList.ScrollToEnd()
 		for range 4 {
 			tt.Frame()
 		}
@@ -209,7 +209,7 @@ func TestTreeWheelLeavesEnd(t *testing.T) {
 // 跳到底（上面的行还没量过）往上滚：列表量到新行时修正偏移，滑动不断，一格走满一行。
 func TestTreeWheelFullRowWhileMeasuring(t *testing.T) {
 	a, tt, s, x, y := wheelTree(t)
-	a.Ws.FileList.ScrollTo(len(a.TreeRows())-1, wui.End)
+	wsOf(a).fileList.ScrollTo(len(a.TreeRows())-1, wui.End)
 	for range 4 {
 		tt.Frame()
 	}
@@ -241,9 +241,9 @@ func TestTreeWheelYieldsToScrollTo(t *testing.T) {
 	if !s.Gliding() {
 		t.Fatal("应该在滑")
 	}
-	a.Ws.FileList.ScrollTo(100, wui.Start)
+	wsOf(a).fileList.ScrollTo(100, wui.Start)
 	tt.Advance(time.Second)
-	if first, _ := a.Ws.FileList.Visible(); first < 99 || first > 101 {
+	if first, _ := wsOf(a).fileList.Visible(); first < 99 || first > 101 {
 		t.Fatalf("滚到第 100 行后最上面是第 %d 行", first)
 	}
 }

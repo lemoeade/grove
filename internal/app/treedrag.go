@@ -648,7 +648,7 @@ func (a *App) ApplyTreeClick() {
 		a.extendFrom(tc.row)
 		return
 	case tc.mods&ui.Shift != 0:
-		a.Ws.FileList.ExtendTo(tc.row)
+		a.ListDo(ListFiles, ExtendTo, tc.row)
 		return
 	case tc.mods&ui.Cmd != 0:
 		a.Ws.FileChosen.Remove(row.Key())

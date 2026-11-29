@@ -84,10 +84,10 @@ func searchView(a *app.App, c *wui.Context) {
 		}
 	})
 	if a.TakeFocus(app.FocusSearch) {
-		s.Field.Focus(c)
+		wsOf(a).searchField.Focus(c)
 	}
 	if a.TakeFocus(app.FocusReplace) {
-		s.ReplField.Focus(c)
+		wsOf(a).replField.Focus(c)
 	}
 }
 
@@ -188,9 +188,9 @@ func replaceToggle(a *app.App, c *wui.Context) {
 func queryField(a *app.App, c *wui.Context) {
 	s := &a.Ws.Search
 	tip := app.Tip(i18n.T("在所有仓库的文件里搜文字，回车立刻搜，⇧回车换行，⌥回车开成搜索编辑器"), "view.search")
-	if multiLine(a, c, app.FocusSearch, &s.MultiQ, s.Query.Text, &s.Field) {
+	if multiLine(a, c, app.FocusSearch, &s.MultiQ, s.Query.Text, &wsOf(a).searchField) {
 		f := wui.TextArea(c.Key("qm"), &s.Query.Text).Lines(1, 4).MinHeight(0).Label(i18n.T("搜索文字")).Tooltip(tip).
-			FontSize(sideSub).Font(mono()).Bind(&s.Field).Grow(1).MinWidth(0)
+			FontSize(sideSub).Font(mono()).Bind(&wsOf(a).searchField).Grow(1).MinWidth(0)
 		if placeCaret(f, &s.CaretQ) {
 			a.RequestFocus(app.FocusSearch)
 		}
@@ -215,16 +215,16 @@ func queryField(a *app.App, c *wui.Context) {
 		return
 	}
 	f := searchBox(a, c)
-	s.Field.OnShortcut(c, 0, wui.KeyDown, func() {
+	wsOf(a).searchField.OnShortcut(c, 0, wui.KeyDown, func() {
 		if a.StepSearch(-1) || len(s.Rows) < 2 {
 			return
 		}
 		s.Sel = 1 // 第一处（第 0 行是它的文件）
-		s.List.Focus(c)
+		wsOf(a).searchList.Focus(c)
 		a.OpenSearchMatch(s.Rows[1].Match, false)
 	})
 	if len(a.W.Shared.SearchHistory) > 0 {
-		s.Field.OnShortcut(c, 0, wui.KeyUp, func() { a.StepSearch(1) })
+		wsOf(a).searchField.OnShortcut(c, 0, wui.KeyUp, func() { a.StepSearch(1) })
 	}
 	shiftEnter(a, f, s.Query.Text, func(text string, caret int) {
 		s.Query.Text, s.MultiQ, s.CaretQ = text, true, caret+1
@@ -245,7 +245,7 @@ func queryField(a *app.App, c *wui.Context) {
 func searchBox(a *app.App, c *wui.Context) wui.Element {
 	s := &a.Ws.Search
 	tip := app.Tip(i18n.T("在所有仓库的文件里搜文字，回车立刻搜，⇧回车换行，⌥回车开成搜索编辑器"), "view.search")
-	return filterBox(c, &s.Query.Text, &s.Field, i18n.T("搜索文字"), i18n.T("搜索"), a.SearchEdited).Tooltip(tip)
+	return filterBox(c, &s.Query.Text, &wsOf(a).searchField, i18n.T("搜索文字"), i18n.T("搜索"), a.SearchEdited).Tooltip(tip)
 }
 
 // filterBox 是单行的搜索框：TextInput 留出左边放大镜、右边清空按钮的地方，两个都叠在框上（和 SearchField 一样的位置：
@@ -301,9 +301,9 @@ func replaceField(a *app.App, c *wui.Context) {
 	n, _ := s.Count()
 	wui.Row(c).Gap(4).AlignItems(wui.Center).Children(func() {
 		tip := i18n.T("空着就是删掉；⇧回车换行；开着的文件改编辑器里的，没开的直接写盘")
-		if multiLine(a, c, app.FocusReplace, &s.MultiR, s.Replace, &s.ReplField) {
+		if multiLine(a, c, app.FocusReplace, &s.MultiR, s.Replace, &wsOf(a).replField) {
 			in := wui.TextArea(c.Key("replm"), &s.Replace).Lines(1, 4).MinHeight(0).Label(i18n.T("替换为")).Tooltip(tip).
-				FontSize(sideSub).Font(mono()).Bind(&s.ReplField).Grow(1).MinWidth(0)
+				FontSize(sideSub).Font(mono()).Bind(&wsOf(a).replField).Grow(1).MinWidth(0)
 			if placeCaret(in, &s.CaretR) {
 				a.RequestFocus(app.FocusReplace)
 			}
@@ -327,7 +327,7 @@ func replaceField(a *app.App, c *wui.Context) {
 			place = i18n.T("替换为…（$1 是第一个括号）")
 		}
 		in := wui.TextInput(c.Key("repl"), &s.Replace).Label(i18n.T("替换为")).Placeholder(place).FontSize(sideSub).
-			Tooltip(tip).Bind(&s.ReplField).Grow(1).MinWidth(0)
+			Tooltip(tip).Bind(&wsOf(a).replField).Grow(1).MinWidth(0)
 		shiftEnter(a, in, s.Replace, func(text string, caret int) {
 			s.Replace, s.MultiR, s.CaretR = text, true, caret+1
 		}, nil)
@@ -501,8 +501,9 @@ func recentSearches(a *app.App, c *wui.Context) {
 // searchResults 是按文件分组的结果列表。键盘在列表上时 ⌘↩ 替换选中的一处 / 文件（替换框开着时），⌫ 排除它。
 func searchResults(a *app.App, c *wui.Context) {
 	s := &a.Ws.Search
-	s.List.Selected = &s.Sel
-	s.List.Key = func(i int) any {
+	wsOf(a).searchList.Selected = &s.Sel
+	listReq(a, c, app.ListSearch, &wsOf(a).searchList, false)
+	wsOf(a).searchList.Key = func(i int) any {
 		if i >= len(s.Rows) {
 			return nil
 		}
@@ -511,7 +512,7 @@ func searchResults(a *app.App, c *wui.Context) {
 		}
 		return s.Rows[i].Match
 	}
-	s.List.Label = func(i int) string {
+	wsOf(a).searchList.Label = func(i int) string {
 		if i >= len(s.Rows) || s.Rows[i].Match >= len(s.Res.Matches) {
 			return ""
 		}
@@ -526,7 +527,7 @@ func searchResults(a *app.App, c *wui.Context) {
 	// 行上的按钮、右键菜单会改 Rows：等整个列表建完再做，不然后面几行拿着旧的下标越界
 	var later func()
 	do := func(fn func()) { later = fn }
-	list := sideList(a, c, &s.List, len(s.Rows), func(row wui.ListRow) { searchRow(a, row, s.Rows[row.Index], do) })
+	list := sideList(a, c, &wsOf(a).searchList, len(s.Rows), func(row wui.ListRow) { searchRow(a, row, s.Rows[row.Index], do) })
 	if later != nil {
 		later()
 	}
@@ -536,15 +537,15 @@ func searchResults(a *app.App, c *wui.Context) {
 	if list.Submitted() {
 		a.OnSearchRow(false, true)
 	}
-	s.List.OnShortcut(c, 0, wui.KeyLeft, func() { a.FoldSearchFile(false) })
-	s.List.OnShortcut(c, 0, wui.KeyRight, func() { a.FoldSearchFile(true) })
+	wsOf(a).searchList.OnShortcut(c, 0, wui.KeyLeft, func() { a.FoldSearchFile(false) })
+	wsOf(a).searchList.OnShortcut(c, 0, wui.KeyRight, func() { a.FoldSearchFile(true) })
 	// 只在列表自己有焦点时登记：⌫ 在搜索框里是删字
-	if s.List.Focused(c) && s.Sel >= 0 && s.Sel < len(s.Rows) {
+	if wsOf(a).searchList.Focused(c) && s.Sel >= 0 && s.Sel < len(s.Rows) {
 		sr := s.Rows[s.Sel]
 		if s.Replacing && s.CanReplace() {
-			onKey(c, &s.List.Handle, "search.replaceOne", func() { replaceRow(a, sr) })
+			onKey(c, &wsOf(a).searchList.Handle, "search.replaceOne", func() { replaceRow(a, sr) })
 		}
-		onKey(c, &s.List.Handle, "search.dismiss", func() { dismissRow(a, sr) })
+		onKey(c, &wsOf(a).searchList.Handle, "search.dismiss", func() { dismissRow(a, sr) })
 	}
 }
 

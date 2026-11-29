@@ -50,6 +50,13 @@ doesn't follow the current file). `app` reads them back with `FileHovered`, `Tre
 positions `treeSpans`, row heights, the sticky stack's yield state, drag cursor flags, the title bar) stays in `ui`'s own view
 state (`ui/winstate.go`).
 
+List and input-field widget state (`ListState`, `Handle`, `ScrollState` for the file tree, Git panel, history, search
+results, Command Palette, tab strips, ...) belongs to `ui` as well (`wsOf(a).fileList`, `winOf(a).outList`, ...). When an
+action needs a list scrolled (reveal a file, select a commit, open the palette) or a ⇧-range extended, it files a list
+request (`lists.go`): `a.ListDo(app.ListFiles, app.ScrollIntoView, row)`. One slot per list, the later request wins; the UI
+takes it with `TakeListReq` when it builds that list (scrolls before building, `ExtendTo` after), so a request for a list
+not drawn waits until it is.
+
 #### Dialogs
 
 Every modal dialog is a value on one stack (`app/dialogs.go`): confirmations (`Ask` / `AskDanger` push a `*ConfirmReq`),
@@ -70,7 +77,7 @@ running git commands, debounce timers), builds a new `Workspace` with `newApp` i
 - `Window` holds what belongs to the window and survives the switch: the window itself (`Win`, `Update`, `HasMenu`,
   `StateDir`, `Windows`, `Slot`, `ownStore`), the renderer (`Rend`, `RenderOpen`), the settings / About windows and
   their callbacks, the system hooks tests replace (`Trash`, `OpenURL`, `ShowPath`, `InFinder`, `OpenDialog`, `SaveDialog`,
-  `Preview`, `clock`, `fgJobs`), logs (`LogDir`, `LastCrash`), the output panel (`Output`, `OutList`, `BottomTab`) the dialog stack
+  `Preview`, `clock`, `fgJobs`), logs (`LogDir`, `LastCrash`), the output panel (`Output`, `BottomTab`) the dialog stack
   (`dialogs`; only alerts survive a switch), the frame-phase queues (`after`, `ticked`), and `Proc`. A new per-window field goes here.
 - `Proc` (`*Process`, `app/process.go`) is the seam to the world outside the process: clipboard (`CopyText`,
   `ReadClipboard`, `CopyFiles`), `FetchImage`, `TermdStart` / `TermdLog`, `LSPOptions`, `LSPSampleMem`,

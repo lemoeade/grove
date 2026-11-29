@@ -50,7 +50,8 @@ var Metrics = []Metric{
 	{"pkg-vars-written/app", "app 里在 init 以外被写的包级变量（可变全局，阶段 2 的退出条件看它）", pkgVarsWritten("internal/app")},
 	{"pkg-vars-written/ui", "ui 里（连同包内测试）在 init 以外被写的包级变量", pkgVarsWritten("internal/ui")},
 	{"ui/app-param-funcs", "internal/ui 里参数有 *app.App 的函数和方法", uiAppParamFuncs},
-	{"ui/state-writes", "internal/ui 写 app / docs 包里声明的字段（赋值、++/--、取地址；链上任一段都算）", uiStateWrites},
+	{"ui/state-writes", "internal/ui 写 app 包里声明的字段（赋值、++/--、取地址；链上任一段都算；ARCH_DEBUG=1 列出）", uiStateWrites(appPath)},
+	{"ui/docs-writes", "internal/ui 写 docs 包里声明的字段（同上；Tab 的视图附件和 St 在 5b / 4 里搬走或删掉）", uiStateWrites(Module + "/internal/docs")},
 	{"kind-files", "app / ui 里用到 docs.Kind（类型或常量）的文件数", kindFiles},
 	{"mygo-editor/buf-calls", "app / ui 里调 mygo editor.Buffer 方法的次数", bufCalls},
 	{"mygo-editor/uses", "app / ui 里引用 mygo ui/editor 包里任何东西的次数", mygoEditorUses},
@@ -333,8 +334,8 @@ func uiAppParamFuncs(p *Program) int {
 	return n
 }
 
-// writesState 说 e（赋值的左边、取地址的对象）是不是落在 app / docs 包声明的字段上。
-func writesState(info *types.Info, e ast.Expr) bool {
+// writesState 说 e（赋值的左边、取地址的对象）是不是落在 pkg 包声明的字段上（链上任一段）。
+func writesState(info *types.Info, e ast.Expr, pkg string) bool {
 	for {
 		switch x := e.(type) {
 		case *ast.ParenExpr:
@@ -345,7 +346,7 @@ func writesState(info *types.Info, e ast.Expr) bool {
 			e = x.X
 		case *ast.SelectorExpr:
 			if s, ok := info.Selections[x]; ok && s.Kind() == types.FieldVal {
-				if pp := objPkg(s.Obj()); pp == appPath || pp == Module+"/internal/docs" {
+				if objPkg(s.Obj()) == pkg {
 					return true
 				}
 			}
@@ -356,33 +357,42 @@ func writesState(info *types.Info, e ast.Expr) bool {
 	}
 }
 
-func uiStateWrites(p *Program) int {
-	n := 0
-	eachFile(p, []string{"internal/ui"}, func(pk *Package, f *ast.File) {
-		ast.Inspect(f, func(x ast.Node) bool {
-			switch s := x.(type) {
-			case *ast.AssignStmt:
-				if s.Tok == token.DEFINE {
-					return true
-				}
-				for _, l := range s.Lhs {
-					if writesState(pk.Info, l) {
-						n++
+func uiStateWrites(pkg string) func(p *Program) int {
+	return func(p *Program) int {
+		n := 0
+		debug := os.Getenv("ARCH_DEBUG") != ""
+		hit := func(pk *Package, e ast.Expr) {
+			n++
+			if debug {
+				println(pkg, p.Fset.Position(e.Pos()).String(), types.ExprString(e))
+			}
+		}
+		eachFile(p, []string{"internal/ui"}, func(pk *Package, f *ast.File) {
+			ast.Inspect(f, func(x ast.Node) bool {
+				switch s := x.(type) {
+				case *ast.AssignStmt:
+					if s.Tok == token.DEFINE {
+						return true
+					}
+					for _, l := range s.Lhs {
+						if writesState(pk.Info, l, pkg) {
+							hit(pk, l)
+						}
+					}
+				case *ast.IncDecStmt:
+					if writesState(pk.Info, s.X, pkg) {
+						hit(pk, s.X)
+					}
+				case *ast.UnaryExpr:
+					if s.Op == token.AND && writesState(pk.Info, s.X, pkg) {
+						hit(pk, s.X)
 					}
 				}
-			case *ast.IncDecStmt:
-				if writesState(pk.Info, s.X) {
-					n++
-				}
-			case *ast.UnaryExpr:
-				if s.Op == token.AND && writesState(pk.Info, s.X) {
-					n++
-				}
-			}
-			return true
+				return true
+			})
 		})
-	})
-	return n
+		return n
+	}
 }
 
 func isKind(t types.Type) bool {

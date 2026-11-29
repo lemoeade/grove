@@ -134,7 +134,7 @@ The workspace symbol index is built on first use: a few background workers read 
 #### Tab strip
 
 - The tab strip (`tabStrip` in `ui/tabs.go`) and the bottom panel's terminal tabs (`ui/bottom.go`) share `scrollStrip`: horizontal scrolling, with its own 2 pt thin bar drawn along the bottom edge.
-- Scroll positions are kept in `Group.TabStrip` and `Repo.TermStrip` respectively; when the current tab changes it is scrolled into view (`Group.TabShown` / `Repo.TermShown`).
+- Scroll positions are ui view state, one per group / repository (`wsOf(a).tabStrip(g)` / `termStrip(r)`); when the current tab changes it is scrolled into view (`Group.TabShown` / `Repo.TermShown`).
 - Each tab is a `panelTab` (`ui/widgets.go`): full-bleed tiles of equal height `headerHeight`, no rounded corners, a `cardLine` on the right; the current tab covers the line under the card header with the card body color. The first tab sits flush with the card's left edge (card header left padding 0). In the VS Code style, a 1 px line is also drawn on top of the current tab (`vsActiveLine`).
 
 #### The current group and other groups

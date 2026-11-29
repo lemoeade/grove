@@ -112,13 +112,13 @@ func localPathView(a *app.App, c *wui.Context) {
 		return
 	}
 	at := func(i int) lhist.Entry { return es[n-1-i] }
-	a.Ws.LocalList.Key = func(i int) any { return at(i).T }
-	a.Ws.LocalList.Label = func(i int) string { return app.LocalTitle(at(i)) + " · " + app.LocalMeta(at(i)) }
-	a.Ws.LocalList.Selected = &a.Ws.LocalSel
+	wsOf(a).localList.Key = func(i int) any { return at(i).T }
+	wsOf(a).localList.Label = func(i int) string { return app.LocalTitle(at(i)) + " · " + app.LocalMeta(at(i)) }
+	wsOf(a).localList.Selected = &a.Ws.LocalSel
 	l := newListLook(a, c, 0)
 	var list wui.Element
 	l.build(c, func() {
-		list = wui.List(c.Key("local"), &a.Ws.LocalList, n).Grow(1).MinHeight(0).PaddingX(6).PaddingY(2).
+		list = wui.List(c.Key("local"), &wsOf(a).localList, n).Grow(1).MinHeight(0).PaddingX(6).PaddingY(2).
 			Rows(l.rows(func(row wui.ListRow) {
 				c := row.Context
 				e := at(row.Index)

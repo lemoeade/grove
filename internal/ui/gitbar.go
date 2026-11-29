@@ -49,9 +49,9 @@ func gitView(a *app.App, c *wui.Context) {
 		a.SyncWtAuto()
 		needYouBar(a, c)
 		rows := a.GitRows()
-		a.Ws.ChangeList.Key = func(i int) any { return rows[i].Key() }
-		a.Ws.ChangeList.Header = func(i int) bool { return rows[i].Kind == app.RowRepo }
-		a.Ws.ChangeList.Label = func(i int) string {
+		wsOf(a).changeList.Key = func(i int) any { return rows[i].Key() }
+		wsOf(a).changeList.Header = func(i int) bool { return rows[i].Kind == app.RowRepo }
+		wsOf(a).changeList.Label = func(i int) string {
 			cr := rows[i]
 			switch cr.Kind {
 			case app.RowRepo:
@@ -75,16 +75,17 @@ func gitView(a *app.App, c *wui.Context) {
 			}
 			return cr.Title
 		}
-		a.Ws.ChangeList.Selected = &a.Ws.GitSel
-		a.Ws.ChangeList.Selection = &a.Ws.GitChosen // ⌘点、⇧点、⌘A、拖着选多行
-		a.Ws.ChangeList.DragSelect = true
+		wsOf(a).changeList.Selected = &a.Ws.GitSel
+		wsOf(a).changeList.Selection = &a.Ws.GitChosen // ⌘点、⇧点、⌘A、拖着选多行
+		wsOf(a).changeList.DragSelect = true
 		// 右键不改选中：列表替我们选中时和点击分不开，会把那一项预览出来。没选中的那行的菜单只对它（MenuChanges）
-		a.Ws.ChangeList.MenuKeepsSelection = true
+		wsOf(a).changeList.MenuKeepsSelection = true
 		a.HoverGitRow(-1)
 		// 行内按钮的动作等列表建完再做（开文件会换当前标签、挪选中）
 		var later func()
 		g := gitFrame{do: func(fn func()) { later = fn }}
-		list := sideList(a, c, &a.Ws.ChangeList, len(rows), func(row wui.ListRow) { gitRow(a, row, rows[row.Index], &g) })
+		listReq(a, c, app.ListChanges, &wsOf(a).changeList, false)
+		list := sideList(a, c, &wsOf(a).changeList, len(rows), func(row wui.ListRow) { gitRow(a, row, rows[row.Index], &g) })
 		if later != nil {
 			later()
 		}
@@ -98,15 +99,15 @@ func gitView(a *app.App, c *wui.Context) {
 			a.OnChangeSelected(true)
 		}
 		// Esc 只在列表自己有焦点、选了好几行时收回多选：焦点在行里的提交框上时 Esc 归提交框（收起空的提交框）
-		if a.Ws.GitChosen.Len() > 1 && a.Ws.ChangeList.Focused(c) {
-			a.Ws.ChangeList.OnShortcut(c, 0, wui.KeyEscape, a.ClearGitChosen)
+		if a.Ws.GitChosen.Len() > 1 && wsOf(a).changeList.Focused(c) {
+			wsOf(a).changeList.OnShortcut(c, 0, wui.KeyEscape, a.ClearGitChosen)
 		}
-		if a.Ws.ChangeList.Focused(c) { // ← → 收起 / 展开未跟踪目录；焦点在提交框上时归提交框
-			a.Ws.ChangeList.OnShortcut(c, 0, wui.KeyLeft, func() { a.FoldGitDir(false) })
-			a.Ws.ChangeList.OnShortcut(c, 0, wui.KeyRight, func() { a.FoldGitDir(true) })
+		if wsOf(a).changeList.Focused(c) { // ← → 收起 / 展开未跟踪目录；焦点在提交框上时归提交框
+			wsOf(a).changeList.OnShortcut(c, 0, wui.KeyLeft, func() { a.FoldGitDir(false) })
+			wsOf(a).changeList.OnShortcut(c, 0, wui.KeyRight, func() { a.FoldGitDir(true) })
 			// 空格暂存 / 取消暂存、⌘⌫ 丢弃：作用于选中的变更（多选是全部），和行内按钮一样
-			onKey(c, &a.Ws.ChangeList.Handle, "changes.toggleStage", func() { a.Exec("changes.toggleStage") })
-			onKey(c, &a.Ws.ChangeList.Handle, "changes.discard", func() { a.Exec("changes.discard") })
+			onKey(c, &wsOf(a).changeList.Handle, "changes.toggleStage", func() { a.Exec("changes.toggleStage") })
+			onKey(c, &wsOf(a).changeList.Handle, "changes.discard", func() { a.Exec("changes.discard") })
 		}
 	})
 }
@@ -121,7 +122,7 @@ type gitFrame struct {
 // showActions 是这一行出不出行内按钮：指针在上面，或列表有键盘、它是选中的（键盘用户也看得到能做什么）。
 // 列表的焦点要在建行时读（列表建完之前读不到这一帧的）。
 func showActions(a *app.App, row wui.ListRow, hover bool) bool {
-	return hover || row.Selected() && a.Ws.ChangeList.Focused(row.Context)
+	return hover || row.Selected() && wsOf(a).changeList.Focused(row.Context)
 }
 
 // gitRow 画 Git 栏的一行。

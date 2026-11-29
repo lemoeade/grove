@@ -8,8 +8,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/egoist/mygo/ui"
-
 	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/git"
@@ -29,25 +27,22 @@ const SearchDebounce = 150 * time.Millisecond
 // SearchState 是搜索页的状态。
 type SearchState struct {
 	Query search.Query
-	Field ui.Handle // 搜索框，⇧⌘F 把焦点给它
-	Globs bool      // 显示"包含 / 排除"两个框
+	Globs bool // 显示"包含 / 排除"两个框
 
-	Replace   string    // 替换成的文字（空的就是删掉）
-	Replacing bool      // 显示替换那一行（⇧⌘H、搜索框左边的箭头）
-	ReplField ui.Handle // 替换框
-	MultiQ    bool      // 搜索框是多行的：⇧⏎ 换过行，清空之前一直是
-	MultiR    bool      // 替换框是多行的
-	CaretQ    int       // 换成多行的框那一帧把搜索框的光标放在第几个字后面，加 1（0 是不放）
-	CaretR    int       // 替换框的，同上
+	Replace   string // 替换成的文字（空的就是删掉）
+	Replacing bool   // 显示替换那一行（⇧⌘H、搜索框左边的箭头）
+	MultiQ    bool   // 搜索框是多行的：⇧⏎ 换过行，清空之前一直是
+	MultiR    bool   // 替换框是多行的
+	CaretQ    int    // 换成多行的框那一帧把搜索框的光标放在第几个字后面，加 1（0 是不放）
+	CaretR    int    // 替换框的，同上
 	Scope     *SearchScope
 
 	Running bool
 	Done    bool          // Res 是一次搜完的结果
 	Res     search.Result // 最近一次搜完的结果
 	Rows    []SearchRow   // 结果列表的行：文件，展开时跟着它的每一处（排除了的不算）
-	List    ui.ListState
-	Sel     int // 选中的行，-1 为无
-	Hover   int // 这一帧指针所在的行，用来区分点击和键盘移动
+	Sel     int           // 选中的行，-1 为无
+	Hover   int           // 这一帧指针所在的行，用来区分点击和键盘移动
 
 	resQ      search.Query      // Res 是按它搜出来的：替换按它核对（框里可能已经改了、还没搜）
 	matcher   *search.Matcher   // resQ 编译好的，替换和预览里展开 $1 用
@@ -203,6 +198,7 @@ func (a *App) search(limit int, more bool) {
 				a.Ws.Search.showMore(res, q)
 			} else {
 				a.Ws.Search.show(res, q)
+				a.ListDo(ListSearch, ScrollStart, 0)
 			}
 			if a.Ws.Search.toEditor == gen {
 				a.Ws.Search.toEditor = 0
@@ -275,7 +271,6 @@ func (s *SearchState) show(res search.Result, q search.Query) {
 	}
 	s.collapsed, s.dismissed = nil, nil
 	s.rebuild()
-	s.List.ScrollTo(0, ui.Start)
 }
 
 // showMore 放进"再读"搜完的结果：前面的几处和原来一样，收起的、排除的、选中的、滚动都留着。

@@ -42,7 +42,7 @@ func pinTree(t *testing.T) (*appUI, func(int)) {
 	wait("文件", func() bool { return r.Files.Loaded && tt.HasText("f00.txt") })
 	u := &appUI{a, tt}
 	return u, func(i int) {
-		a.Ws.FileList.ScrollTo(i, wui.Start)
+		wsOf(a).fileList.ScrollTo(i, wui.Start)
 		u.frames(4)
 	}
 }
@@ -55,7 +55,7 @@ func TestStickyKeepsOverRowsAbove(t *testing.T) {
 		u.a.Ws.FileSel = sel
 		u.frames(3)
 		if _, ok := u.tt.Find(bigPin); !ok {
-			first, _ := u.a.Ws.FileList.Visible()
+			first, _ := wsOf(u.a).fileList.Visible()
 			t.Fatalf("选中第 %d 行（最上面看得见的是第 %d 行）：吸顶栈没了", sel, first)
 		}
 	}
@@ -77,11 +77,11 @@ func TestStickyStaysWhileScrollingPastSel(t *testing.T) {
 		u.tt.Scroll(x, y, 0, 6)
 		u.tt.Frame()
 		if _, ok := u.tt.Find(bigPin); !ok {
-			first, _ := u.a.Ws.FileList.Visible()
+			first, _ := wsOf(u.a).fileList.Visible()
 			t.Fatalf("滚到第 %d 行时吸顶栈没了（选中第 36 行）", first)
 		}
 	}
-	if first, _ := u.a.Ws.FileList.Visible(); first <= 36 {
+	if first, _ := wsOf(u.a).fileList.Visible(); first <= 36 {
 		t.Fatalf("只滚到第 %d 行，没滚过选中的行", first)
 	}
 	// 光标走到栈底下的那行：让位；再滚一下又钉上，哪怕那行还在栈底下

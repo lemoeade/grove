@@ -3,8 +3,6 @@ package app
 import (
 	"context"
 
-	"github.com/egoist/mygo/ui"
-
 	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
@@ -39,7 +37,7 @@ func (a *App) CompareCommits(r *Repo, from, to git.Commit) {
 	h := &r.Hist
 	cp := &Compare{From: from, To: to, Loading: true, Open: true}
 	keepHistSel(r, func() { h.Compare = cp })
-	a.Ws.HistList.ScrollTo(1, ui.Start)
+	a.ListDo(ListHistory, ScrollStart, 1)
 	root := r.Root
 	core.Go(repoScope(a, r), func(ctx context.Context) ([]git.Change, error) {
 		return git.DiffFiles(ctx, root, from.Hash, to.Hash)

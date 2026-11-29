@@ -299,7 +299,7 @@ const stripHidden = 12
 // tabStrip 是一组横向滚动的编辑器标签，占满标签条除了右端按钮以外的地方。
 func tabStrip(a *app.App, c *wui.Context, g *app.Group) {
 	ds, sel := a.GroupDocs(g)
-	scrollStrip(c, &g.TabStrip, true, func() {
+	scrollStrip(c, wsOf(a).tabStrip(g), true, func() {
 		// 画的是一份拷贝：右键菜单里关标签、拖标签放下都在这一圈里改组里的标签
 		for i, x := range slices.Clone(ds) {
 			tab(a, c.Key(x), g, i, x, i == sel)

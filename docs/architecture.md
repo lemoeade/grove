@@ -44,7 +44,7 @@ Dependencies point left to right, with no cycles (Go wouldn't allow them anyway)
   - Still in `app`: the drop-target geometry for dragging tabs between editor groups (`DropSide` / `DropRect` in `groups.go`);
     - what `ui` reports about the frame being drawn goes through methods (`HoverGitRow`, `NoteTreeFocus`, `NoteTreeDrag`, ...;
       see [app.md](architecture/app.md#frame-phases)), and what only `ui` reads about the previous frame stays in `ui`.
-  - That is why `app` also imports mygo's `ui` and `editor`, for types such as key codes, `ListState` and `Rect`.
+  - That is why `app` also imports mygo's `ui` and `editor`, for types such as key codes, `Selection` and `Rect`; list and input widget state (`ListState`, `Handle`) is `ui`'s (the refactor preview's file list, `RefactorList`, is still in `app`), and `app` asks for scrolls through list requests (`ListDo`).
 
 ### Logic packages and widget packages
 

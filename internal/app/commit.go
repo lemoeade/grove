@@ -6,8 +6,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/egoist/mygo/ui"
-
 	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
@@ -54,7 +52,7 @@ func (a *App) ShowCommit(r *Repo) {
 	r.CommitOpen = true
 	a.RequestFocusOn(FocusReq{To: FocusCommit, Repo: r})
 	if row := slices.IndexFunc(a.GitRows(), func(cr ChangeRow) bool { return cr.Kind == RowRepo && cr.Repo == r }); row >= 0 {
-		a.Ws.ChangeList.ScrollTo(row, ui.Start)
+		a.ListDo(ListChanges, ScrollStart, row)
 	}
 }
 

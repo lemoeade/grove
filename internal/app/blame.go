@@ -231,7 +231,7 @@ func (a *App) findWanted(r *Repo) {
 		h.want = ""
 		setHistSel(r, i, -1)
 		a.ExpandCommit(r, i)
-		a.Ws.HistList.ScrollIntoView(h.Sel)
+		a.ListDo(ListHistory, ScrollIntoView, h.Sel)
 		return
 	}
 	if h.Err != nil || h.Done || h.wantLeft <= 0 {

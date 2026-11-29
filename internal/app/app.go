@@ -108,7 +108,6 @@ type Repo struct {
 	Terms      []*TermTab       // 底栏里这个仓库的终端标签（第一次要显示时才建，见 terminals.go）
 	EdTerms    []*TermTab       // 开在编辑器区的终端标签：各是一个 docs.Term 标签，底栏的标签条、TermSel 不算它们
 	TermSel    int              // 当前的终端标签
-	TermStrip  ui.ScrollState   // 底栏终端标签条的横向滚动（界面按它画底边的细滚动条）
 	TermShown  int              // 上次滚到看得见的终端标签的 Num：换了当前标签才再滚一次（记编号不记指针，关掉的标签连同回看不被留着）
 	termNum    int              // 开过几个终端标签（默认名"终端 n"用）
 	termsInit  bool             // Terms 建过了
@@ -191,7 +190,6 @@ type Window struct {
 	ticked       []*docs.Doc                                    // 这一帧 BeginFrame 同步过的标签（EndFrame 看半路换没换）
 	focus        FocusReq                                       // 还没被界面拿走的焦点请求（focus.go）
 	saveQueued   bool                                           // MarkDirty 排了一次 Flush 还没跑
-	OutList      ui.ListState                                   // 底栏的输出，跟着最新一条
 	Trash        func(path string) error                        // 移到废纸篓；默认 mygo.Shell.TrashItem，测试里换掉
 	InFinder     func(path string)                              // 在访达里显示；默认 mygo.Shell.ShowItemInFolder，测试里换掉
 	OpenURL      func(url string) error                         // 用系统浏览器 / 邮件开网址；默认 mygo.Shell.OpenExternal，测试里换掉
@@ -257,12 +255,11 @@ type Workspace struct {
 	taskVer   int           // 哪个仓库的 Tasks 重扫了就加一（面板 "!" 跟着重算）
 
 	// 列表
-	ChangeList  ui.ListState // Git 栏：所有仓库的变更，一个仓库一段
-	GitSel      int          // Git 栏里选中的行，-1 为无
-	gitPrev     int          // 上一次选中的行，用来判断键盘是往上还是往下走
-	gitWt       string       // Git 栏的选中停在这个工作树上（路径），空为没有
-	gitWtDoc    *docs.Doc    // 停上去时的当前标签：换了标签选中就跟着标签走
-	gitStash    string       // Git 栏的选中停在这条贮藏上（Stash.Hash），空为没有；和 gitWt 一样跟着 gitStashDoc
+	GitSel      int       // Git 栏里选中的行，-1 为无
+	gitPrev     int       // 上一次选中的行，用来判断键盘是往上还是往下走
+	gitWt       string    // Git 栏的选中停在这个工作树上（路径），空为没有
+	gitWtDoc    *docs.Doc // 停上去时的当前标签：换了标签选中就跟着标签走
+	gitStash    string    // Git 栏的选中停在这条贮藏上（Stash.Hash），空为没有；和 gitWt 一样跟着 gitStashDoc
 	gitStashDoc *docs.Doc
 	gitDir      ChangeKey // Git 栏的选中停在这个未跟踪目录上（它那行的 Key），空为没有；和 gitStash 一样跟着 gitDirDoc
 	gitDirDoc   *docs.Doc
@@ -273,17 +270,13 @@ type Workspace struct {
 	gitMulti    bool                    // 选着好几行（点击不预览），只要当前标签还是 gitMultiDoc 就留着，见 syncChangeSel
 	gitMultiDoc *docs.Doc
 	gitAfter    gitAfter // 暂存 / 取消暂存 / 丢弃了选中的行之后，那行没了时选中落到哪（gitchosen.go）
-	HistList    ui.ListState
-	AllHist     ui.ListState // 右栏"所有仓库"视图
-	HistAllSel  int          // "所有仓库"视图里选中的行，-1 为无
-	FileList    ui.ListState
+	HistAllSel  int      // "所有仓库"视图里选中的行，-1 为无
 
 	// 右栏的本地历史路径模式（localhist.go）：仓库外、普通文件夹里、未跟踪的文件"查看本地历史"时，窗口级，不按仓库
 	LocalHistPath string
 	LocalRows     []history.Entry // LocalHistPath 的条目（旧的在前，界面倒着列）
-	LocalList     ui.ListState
-	LocalSel      int        // 选中的行（倒序后的下标），-1 为无
-	localUsage    localUsage // 设置页那行的占用（后台算）
+	LocalSel      int             // 选中的行（倒序后的下标），-1 为无
+	localUsage    localUsage      // 设置页那行的占用（后台算）
 
 	// 侧栏文件树
 	Filter       string
@@ -304,6 +297,7 @@ type Workspace struct {
 	revealLater  *revealReq
 	follow       follow               // 文件树跟随当前文件（FollowCurrent）
 	treeDragging bool                 // 上一帧文件树里有行在拖（界面写，FollowCurrent 读：拖的时候树不跟着动）
+	listReqs     map[ListID]ListReq   // 等着界面做的列表请求（lists.go）
 	dwell        treeDwell            // 拖着停在哪个收起的目录行 / 仓库行上（DwellTree）
 	TreeClip     []string             // 文件树里 ⌘C 复制的文件 / 目录（绝对路径），⌘V 粘贴它们；应用里记着，不读系统剪贴板
 	rowTips      map[FileKey]rowTip   // 文件树行的悬停提示，仓库刷新之后重算（RowTip）
@@ -321,10 +315,9 @@ type Workspace struct {
 
 	// 右栏历史的搜索框（不记；所有分支的开关在 St 里，文件历史在各仓库的 Hist 里）
 	HistQuery  string
-	HistAgent  bool      // 右栏历史只看 agent 写的提交（头部的四角星开关），见 ToggleHistAgent
-	HistFind   bool      // 右栏历史头部的搜索框展开着（点放大镜开，Esc 收起）
-	HistField  ui.Handle // 右栏历史的搜索框（展开时把焦点给它）
-	histTyping debounce  // 历史搜索框停手之后重读
+	HistAgent  bool     // 右栏历史只看 agent 写的提交（头部的四角星开关），见 ToggleHistAgent
+	HistFind   bool     // 右栏历史头部的搜索框展开着（点放大镜开，Esc 收起）
+	histTyping debounce // 历史搜索框停手之后重读
 
 	StartFocus int // 起始页（没打开文件时的编辑区）上键盘在第几行（从 1 数，0 为不在起始页上）；↑↓ 改它
 
@@ -353,9 +346,8 @@ type Workspace struct {
 	credCache  map[string]credPass
 	Clones     []*Clone // 正在跑的克隆（clone.go），侧栏顶上一个一行
 
-	Probs    Problems     // 检查报的问题（lint.go）：所有仓库一起，换工作区时不带过去
-	ProbList ui.ListState // 底栏的问题列表
-	ProbSel  int          // 问题列表里选中的行，-1 为无
+	Probs   Problems // 检查报的问题（lint.go）：所有仓库一起，换工作区时不带过去
+	ProbSel int      // 问题列表里选中的行，-1 为无
 
 	LastRefresh time.Time
 	watching    bool // StartWatching 之后、Close 之前：新加的仓库也开监听
@@ -402,12 +394,8 @@ func (a *App) defaults() {
 	a.W.OpenDialog, a.W.SaveDialog = mygo.Dialog.Open, mygo.Dialog.Save
 }
 
-// newWindow 是一个还没接上 mygo 窗口的 Window：输出栏跟着最新一条。
-func newWindow() *Window {
-	w := &Window{Proc: newProcess()}
-	w.OutList.FollowEnd = true
-	return w
-}
+// newWindow 是一个还没接上 mygo 窗口的 Window。
+func newWindow() *Window { return &Window{Proc: newProcess()} }
 
 // Blank 是没有工作区、没有窗口的 App，字段都是零值（Shared 是空的一份；只要设置、命令表、主题的测试用）。
 func Blank() *App {
@@ -671,10 +659,10 @@ func (a *App) JumpRepo(i int) {
 		r.GitFold = FoldOpen
 	}
 	if row := a.GitRowOf(r); row >= 0 {
-		a.Ws.ChangeList.ScrollTo(row, ui.Start)
+		a.ListDo(ListChanges, ScrollStart, row)
 	}
 	if row := slices.IndexFunc(a.TreeRows(), func(tr TreeRow) bool { return tr.Root && tr.Repo == r }); row >= 0 {
-		a.Ws.FileList.ScrollTo(row, ui.Start)
+		a.ListDo(ListFiles, ScrollStart, row)
 	}
 }
 
