@@ -34,7 +34,7 @@ func dragTo(t *testing.T, tt *wui.Tester, from, to string, frac float32) {
 func titles(ds []*docs.Doc) []string {
 	var s []string
 	for _, d := range ds {
-		s = append(s, d.Title)
+		s = append(s, uitest.Title(d))
 	}
 	return s
 }
@@ -45,14 +45,14 @@ func TestTabDrag(t *testing.T) {
 	_, ws := testutil.TempRepo(t)
 	state := t.TempDir()
 	a, tt, wait := newUI(t, ws, state)
-	r := a.Ws.Repos[0]
+	r := uitest.Repos(a)[0]
 	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	a.Ed().OpenFile(r, "README.md", true)
 	a.Ed().OpenFile(r, "a.txt", true)
 	u := a.Ed().OpenFile(r, "u.txt", false) // 预览标签
 	wait("三个标签读好", func() bool {
-		return len(uitest.Docs(a)) == 3 && !slices.ContainsFunc(uitest.Docs(a), func(d *docs.Doc) bool { return d.Buf == nil })
+		return len(uitest.Docs(a)) == 3 && !slices.ContainsFunc(uitest.Docs(a), func(d *docs.Doc) bool { return uitest.Buf(d) == nil })
 	})
 	a.Ed().SelectDoc(1)
 	tt.Frame()
@@ -64,7 +64,7 @@ func TestTabDrag(t *testing.T) {
 		t.Fatalf("拖到最前面后：%q", got)
 	}
 	if a.Ed().CurrentDoc() != cur {
-		t.Errorf("拖标签换了当前标签：%q", a.Ed().CurrentDoc().Title)
+		t.Errorf("拖标签换了当前标签：%q", uitest.Title(a.Ed().CurrentDoc()))
 	}
 	// 往右拖：README 到 a.txt 的位置
 	dragTo(t, tt, "标签 README.md", "标签 a.txt", 0.7)
@@ -78,7 +78,7 @@ func TestTabDrag(t *testing.T) {
 	tt.Release(f.X+f.W/2+1, f.Y+f.H/2)
 	tt.Frame()
 	if a.Ed().CurrentDoc() != u || titles(uitest.Docs(a))[0] != "u.txt" {
-		t.Errorf("点一下：当前 %q，顺序 %q", a.Ed().CurrentDoc().Title, titles(uitest.Docs(a)))
+		t.Errorf("点一下：当前 %q，顺序 %q", uitest.Title(a.Ed().CurrentDoc()), titles(uitest.Docs(a)))
 	}
 
 	st, err := uitest.LoadState(state)
@@ -86,9 +86,9 @@ func TestTabDrag(t *testing.T) {
 		t.Fatal(err)
 	}
 	var saved []string
-	if s := st.Sessions[a.Ws.WsPath]; s != nil {
+	if s := st.Sessions[uitest.WsPath(a)]; s != nil {
 		for _, tb := range s.Tabs {
-			saved = append(saved, tb.Path[len(r.Root)+1:])
+			saved = append(saved, tb.Path[len(uitest.RepoRoot(r))+1:])
 		}
 	}
 	if !slices.Equal(saved, []string{"u.txt", "a.txt", "README.md"}) {
@@ -111,7 +111,7 @@ func TestTabDrag(t *testing.T) {
 	}
 	// ⌥⌘W：README 关掉，a.txt 留着
 	a.Ed().OpenFile(r, "README.md", true)
-	wait("README 读好", func() bool { d := a.Ed().CurrentDoc(); return d != nil && d.Buf != nil })
+	wait("README 读好", func() bool { d := a.Ed().CurrentDoc(); return d != nil && uitest.Buf(d) != nil })
 	tt.Key(wui.Cmd|wui.Alt, wui.KeyW)
 	tt.Frame()
 	if got := titles(uitest.Docs(a)); !slices.Equal(got, []string{"a.txt"}) {
@@ -136,7 +136,7 @@ func TestTermTabDrag(t *testing.T) {
 	_, ws := testutil.TempRepo(t)
 	state := termState(t, true)
 	a, tt, wait := termUI(t, ws, state)
-	r := a.Ws.Repos[0]
+	r := uitest.Repos(a)[0]
 	wait("git status", uitest.Idle(r))
 	a.Term().NewTerminal(r, "")
 	a.Term().NewTerminal(r, "")
@@ -153,7 +153,7 @@ func TestTermTabDrag(t *testing.T) {
 	dragTo(t, tt, "三", "一", 0.3)
 	var got []string
 	for _, x := range uitest.TermTabs(r) {
-		got = append(got, x.Name)
+		got = append(got, uitest.TermName(x))
 	}
 	if !slices.Equal(got, []string{"三", "一", "二"}) || uitest.TermSel(r) != 0 {
 		t.Fatalf("拖到最前面后：%q，当前第 %d 个", got, uitest.TermSel(r))
@@ -163,8 +163,8 @@ func TestTermTabDrag(t *testing.T) {
 		t.Fatal(err)
 	}
 	var saved []string
-	if s := st.Sessions[a.Ws.WsPath]; s != nil && s.Terms[r.Root] != nil {
-		for _, x := range s.Terms[r.Root].Tabs {
+	if s := st.Sessions[uitest.WsPath(a)]; s != nil && s.Terms[uitest.RepoRoot(r)] != nil {
+		for _, x := range s.Terms[uitest.RepoRoot(r)].Tabs {
 			saved = append(saved, x.Name)
 		}
 	}

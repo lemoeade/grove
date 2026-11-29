@@ -19,7 +19,7 @@ func TestEditorTabSwitch(t *testing.T) {
 		root, rel string
 	}{{alpha.Root, "alpha.txt"}, {beta.Root, "beta.go"}, {gamma.Root, "gamma.md"}} {
 		a.Ed().OpenFile(a.RepoFor(f.root), f.rel, true)
-		wait("读文件 "+f.rel, func() bool { d := a.Ed().CurrentDoc(); return d != nil && d.Rel == f.rel && !d.Loading })
+		wait("读文件 "+f.rel, func() bool { d := a.Ed().CurrentDoc(); return d != nil && uitest.Rel(d) == f.rel && !uitest.Loading(d) })
 	}
 	if len(uitest.Docs(a)) != 3 || uitest.DocSel(a) != 2 {
 		t.Fatalf("开了 %d 个标签、当前第 %d 个，应为 3 个、第 2 个", len(uitest.Docs(a)), uitest.DocSel(a))
@@ -30,7 +30,7 @@ func TestEditorTabSwitch(t *testing.T) {
 		tt.Key(mods, key)
 		tt.Frame()
 		if uitest.DocSel(a) != want {
-			t.Fatalf("%s 之后当前是第 %d 个标签（%s），应为第 %d 个", what, uitest.DocSel(a), a.Ed().CurrentDoc().Rel, want)
+			t.Fatalf("%s 之后当前是第 %d 个标签（%s），应为第 %d 个", what, uitest.DocSel(a), uitest.Rel(a.Ed().CurrentDoc()), want)
 		}
 	}
 	press(wui.Cmd|wui.Shift, wui.KeyBracketRight, 0, "⇧⌘]（绕回）")
