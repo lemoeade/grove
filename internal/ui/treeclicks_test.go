@@ -28,16 +28,16 @@ type treeKit struct {
 func newTreeKit(t *testing.T, roots ...string) *treeKit {
 	a, tt, wait := newUI(t, testutil.Workspace(t, roots...), "")
 	a.Ed().ShowSidebar(workspace.ModeFiles)
-	for _, r := range a.Ws.Repos {
-		if !r.Expanded {
+	for _, r := range uitest.Repos(a) {
+		if !uitest.RepoExpanded(r) {
 			a.Tree().ToggleRepo(r)
 		}
 		a.Repos().RefreshRepo(r, app.WhyManual)
 		a.Tree().EnsureFiles(r)
 	}
 	wait("仓库的文件", func() bool {
-		for _, r := range a.Ws.Repos {
-			if !r.Files.Loaded {
+		for _, r := range uitest.Repos(a) {
+			if !uitest.Files(r).Loaded {
 				return false
 			}
 		}
@@ -48,8 +48,8 @@ func newTreeKit(t *testing.T, roots ...string) *treeKit {
 }
 
 func (k *treeKit) repo(name string) *app.Repo {
-	for _, r := range k.a.Ws.Repos {
-		if r.Name == name {
+	for _, r := range uitest.Repos(k.a) {
+		if uitest.RepoName(r) == name {
 			return r
 		}
 	}
@@ -129,23 +129,23 @@ func TestTreeClicks(t *testing.T) {
 
 	// 目录：单击展开，再单击（这时它已经选中，点击归行自己）收起
 	k.click(0, "docs")
-	if !r.Files.Open["docs"] || k.sel() != "docs" {
-		t.Fatalf("单击目录：展开 %v，选中 %s", r.Files.Open["docs"], k.sel())
+	if !uitest.Files(r).Open["docs"] || k.sel() != "docs" {
+		t.Fatalf("单击目录：展开 %v，选中 %s", uitest.Files(r).Open["docs"], k.sel())
 	}
 	k.click(0, "docs")
-	if r.Files.Open["docs"] {
+	if uitest.Files(r).Open["docs"] {
 		t.Fatal("再单击已经选中的目录应该收起")
 	}
 	// 目录不认双击（issue #50，同 VS Code）：每一下单击都切，双击就是切两次、回到原样。
 	// 选中着的（行自己数）和没选中的（第一下按下归行的 treePress、第二下行接）都一样
 	k.doubleClick("docs")
-	if r.Files.Open["docs"] {
+	if uitest.Files(r).Open["docs"] {
 		t.Fatal("双击选中着的目录应该切两次（还收着）")
 	}
 	k.click(0, "b.txt")
 	k.doubleClick("docs")
-	if r.Files.Open["docs"] || k.sel() != "docs" {
-		t.Fatalf("双击没选中的目录：展开 %v（应该切两次、还收着），选中 %s", r.Files.Open["docs"], k.sel())
+	if uitest.Files(r).Open["docs"] || k.sel() != "docs" {
+		t.Fatalf("双击没选中的目录：展开 %v（应该切两次、还收着），选中 %s", uitest.Files(r).Open["docs"], k.sel())
 	}
 
 	// 箭头只展开 / 收起：选中不动、键盘不走
@@ -154,17 +154,17 @@ func TestTreeClicks(t *testing.T) {
 		t.Fatal("点了文件树的行，键盘应该在树上")
 	}
 	k.click(0, "展开 docs")
-	if !r.Files.Open["docs"] || k.sel() != "b.txt" || uitest.TreeChosen(a).Len() != 1 || !a.Tree().TreeHasFocus() {
-		t.Fatalf("点箭头：展开 %v，选中 %s / %d 项，键盘在树上 %v", r.Files.Open["docs"], k.sel(), uitest.TreeChosen(a).Len(), a.Tree().TreeHasFocus())
+	if !uitest.Files(r).Open["docs"] || k.sel() != "b.txt" || uitest.TreeChosen(a).Len() != 1 || !a.Tree().TreeHasFocus() {
+		t.Fatalf("点箭头：展开 %v，选中 %s / %d 项，键盘在树上 %v", uitest.Files(r).Open["docs"], k.sel(), uitest.TreeChosen(a).Len(), a.Tree().TreeHasFocus())
 	}
 
 	// 再点选中着的文件：标签关掉了也重新预览出来；双击固定打开
 	k.click(0, "b.txt")
-	if d := a.Ed().CurrentDoc(); d == nil || d.Rel != "b.txt" || d.Pinned {
+	if d := a.Ed().CurrentDoc(); d == nil || uitest.Rel(d) != "b.txt" || uitest.Pinned(d) {
 		t.Fatalf("再点选中的 b.txt 应该重新预览：%+v", d)
 	}
 	k.doubleClick("b.txt")
-	if d := a.Ed().CurrentDoc(); d == nil || d.Rel != "b.txt" || !d.Pinned {
+	if d := a.Ed().CurrentDoc(); d == nil || uitest.Rel(d) != "b.txt" || !uitest.Pinned(d) {
 		t.Fatalf("双击 b.txt 应该固定打开：%+v", d)
 	}
 
@@ -294,7 +294,7 @@ func TestTreeContextMenus(t *testing.T) {
 	// 暂存、取消暂存（和 Git 栏一样的命令）
 	staged := func(kind git.Kind) func() bool {
 		return func() bool {
-			return uitest.Idle(rp)() && slices.ContainsFunc(rp.Status.Changes, func(ch git.Change) bool { return ch.Path == "a.txt" && ch.Kind == kind })
+			return uitest.Idle(rp)() && slices.ContainsFunc(uitest.Status(rp).Changes, func(ch git.Change) bool { return ch.Path == "a.txt" && ch.Kind == kind })
 		}
 	}
 	k.menu("a.txt", "暂存")
@@ -303,7 +303,7 @@ func TestTreeContextMenus(t *testing.T) {
 	wait("取消暂存 a.txt", staged(git.Unstaged))
 
 	// 添加到 .gitignore：文件、目录各一行，写好了刷新（没开"显示被忽略的文件"时它们从树里没了）
-	gi := filepath.Join(rp.Root, ".gitignore")
+	gi := filepath.Join(uitest.RepoRoot(rp), ".gitignore")
 	k.menu("new.txt", "更多", "添加到 .gitignore")
 	wait("忽略 new.txt", func() bool { return uitest.Idle(rp)() && !tt.HasText("new.txt") && tt.HasText(".gitignore") })
 	k.menu("build", "更多", "添加到 .gitignore")
@@ -335,23 +335,25 @@ func TestTreeContextMenus(t *testing.T) {
 	// ⌘C 记下、系统剪贴板放文件；⌘V 粘贴到选中的目录里，菜单栏的粘贴再来一份（重名加副本）
 	k.click(0, "b.txt")
 	tt.Key(wui.Cmd, wui.KeyC)
-	want := []string{filepath.Join(rp.Root, "b.txt")}
+	want := []string{filepath.Join(uitest.RepoRoot(rp), "b.txt")}
 	if !slices.Equal(uitest.TreeClip(a), want) || !slices.Equal(clipped, want) {
 		t.Fatalf("⌘C：记下 %q，剪贴板 %q", uitest.TreeClip(a), clipped)
 	}
 	k.click(0, "docs")
 	tt.Key(wui.Cmd, wui.KeyV)
-	wait("粘贴到 docs", func() bool { return uitest.Idle(rp)() && exists(filepath.Join(rp.Root, "docs/b.txt")) })
+	wait("粘贴到 docs", func() bool { return uitest.Idle(rp)() && exists(filepath.Join(uitest.RepoRoot(rp), "docs/b.txt")) })
 	tt.Command("paste")
-	wait("再粘贴一份", func() bool { return uitest.Idle(rp)() && exists(filepath.Join(rp.Root, "docs/b 副本.txt")) })
+	wait("再粘贴一份", func() bool {
+		return uitest.Idle(rp)() && exists(filepath.Join(uitest.RepoRoot(rp), "docs/b 副本.txt"))
+	})
 	// 跨仓库：仓库行菜单的粘贴放到仓库根
 	k.menu("other（仓库）", "粘贴")
-	wait("粘贴到 other", func() bool { return uitest.Idle(ro)() && exists(filepath.Join(ro.Root, "b.txt")) })
+	wait("粘贴到 other", func() bool { return uitest.Idle(ro)() && exists(filepath.Join(uitest.RepoRoot(ro), "b.txt")) })
 
 	// 菜单栏"编辑"：拷贝、全选（窗口里 ⌘C ⌘A 走这条）
 	k.click(0, "a.txt")
 	tt.Command("copy")
-	if want := []string{filepath.Join(rp.Root, "a.txt")}; !slices.Equal(uitest.TreeClip(a), want) {
+	if want := []string{filepath.Join(uitest.RepoRoot(rp), "a.txt")}; !slices.Equal(uitest.TreeClip(a), want) {
 		t.Fatalf("拷贝：记下 %q", uitest.TreeClip(a))
 	}
 	tt.Command("selectAll")
@@ -370,22 +372,22 @@ func TestTreeContextMenus(t *testing.T) {
 	if !a.Tree().TreeHasFocus() || !a.RunKey(wui.Cmd, wui.KeyD) {
 		t.Fatalf("键盘在树上 %v，⌘D 没分派", a.Tree().TreeHasFocus())
 	}
-	wait("o 副本.txt", func() bool { return uitest.Idle(ro)() && exists(filepath.Join(ro.Root, "o 副本.txt")) })
+	wait("o 副本.txt", func() bool { return uitest.Idle(ro)() && exists(filepath.Join(uitest.RepoRoot(ro), "o 副本.txt")) })
 
 	// 仓库菜单：收起其他仓库；展开有改动的目录
 	k.menu("proj（仓库）", "更多", "收起其他仓库")
-	if !rp.Expanded || ro.Expanded {
-		t.Fatalf("收起其他仓库：proj %v，other %v", rp.Expanded, ro.Expanded)
+	if !uitest.RepoExpanded(rp) || uitest.RepoExpanded(ro) {
+		t.Fatalf("收起其他仓库：proj %v，other %v", uitest.RepoExpanded(rp), uitest.RepoExpanded(ro))
 	}
 	repo.Write("docs/d.md", "d2\n")
 	a.Repos().RefreshRepo(rp, app.WhyManual)
 	wait("d.md 改了", func() bool {
-		return uitest.Idle(rp)() && slices.ContainsFunc(rp.Status.Changes, func(ch git.Change) bool { return ch.Path == "docs/d.md" })
+		return uitest.Idle(rp)() && slices.ContainsFunc(uitest.Status(rp).Changes, func(ch git.Change) bool { return ch.Path == "docs/d.md" })
 	})
 	a.Tree().CollapseAll()
 	tt.Frame()
 	k.menu("proj（仓库）", "更多", "展开有改动的目录")
-	if !rp.Files.Open["docs"] {
+	if !uitest.Files(rp).Open["docs"] {
 		t.Fatal("展开有改动的目录：docs 没展开")
 	}
 	// 空白处：展开所有仓库有改动的目录（other 收着、根上有新文件：只展开仓库）
@@ -399,16 +401,16 @@ func TestTreeContextMenus(t *testing.T) {
 		t.Fatalf("空白处的菜单 %q: %v", shownMenu(t, tt), err)
 	}
 	tt.Frame()
-	if !rp.Files.Open["docs"] || !ro.Expanded {
-		t.Fatalf("展开所有仓库有改动的目录：docs %v，other %v", rp.Files.Open["docs"], ro.Expanded)
+	if !uitest.Files(rp).Open["docs"] || !uitest.RepoExpanded(ro) {
+		t.Fatalf("展开所有仓库有改动的目录：docs %v，other %v", uitest.Files(rp).Open["docs"], uitest.RepoExpanded(ro))
 	}
 	// 命令面板里的同名命令：侧栏在 Git 页也切回文件再展开
 	a.Tree().CollapseAll()
 	a.Ed().ShowSidebar(workspace.ModeGit)
 	a.Exec("tree.expandChangedAll")
 	tt.Frame()
-	if uitest.SidebarMode(a) != workspace.ModeFiles || !rp.Files.Open["docs"] || !ro.Expanded {
-		t.Fatalf("tree.expandChangedAll：侧栏 %s，docs %v，other %v", uitest.SidebarMode(a), rp.Files.Open["docs"], ro.Expanded)
+	if uitest.SidebarMode(a) != workspace.ModeFiles || !uitest.Files(rp).Open["docs"] || !uitest.RepoExpanded(ro) {
+		t.Fatalf("tree.expandChangedAll：侧栏 %s，docs %v，other %v", uitest.SidebarMode(a), uitest.Files(rp).Open["docs"], uitest.RepoExpanded(ro))
 	}
 
 	// 撤销文件操作：键盘在树上时菜单栏"编辑"的撤销（窗口里 ⌘Z 走这条）、没有菜单栏时的 ⌘Z；
@@ -417,11 +419,11 @@ func TestTreeContextMenus(t *testing.T) {
 		k.click(0, "a.txt")
 		a.Tree().MoveTree(app.TreeDrag{Repo: rp, Paths: []string{"a.txt"}}, rp, "docs")
 		wait("移到 docs", func() bool {
-			return uitest.Idle(rp)() && exists(filepath.Join(rp.Root, "docs/a.txt")) && a.Tree().TreeHasFocus()
+			return uitest.Idle(rp)() && exists(filepath.Join(uitest.RepoRoot(rp), "docs/a.txt")) && a.Tree().TreeHasFocus()
 		})
 		undo()
-		if done := "已撤销：移动 a.txt → docs"; !exists(filepath.Join(rp.Root, "a.txt")) || a.Ws.Toast != done && !tt.HasText(done) {
-			t.Fatalf("没撤销：toast %q", a.Ws.Toast)
+		if done := "已撤销：移动 a.txt → docs"; !exists(filepath.Join(uitest.RepoRoot(rp), "a.txt")) || uitest.Toast(a) != done && !tt.HasText(done) {
+			t.Fatalf("没撤销：toast %q", uitest.Toast(a))
 		}
 		wait("树里回来", func() bool { return uitest.Idle(rp)() && tt.HasText("a.txt") })
 	}

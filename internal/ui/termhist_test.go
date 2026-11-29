@@ -22,7 +22,7 @@ func TestTermHistSaveRestore(t *testing.T) {
 	_, ws := testutil.TempRepo(t)
 	state := termState(t, true)
 	a, tt, wait := termUI(t, ws, state)
-	r := a.Ws.Repos[0]
+	r := uitest.Repos(a)[0]
 	wait("git status", uitest.Idle(r))
 	p := readyPane(t, a, tt)
 	typeLine(t, tt, p, "seq 1 $((60000-1))", "59999")
@@ -35,11 +35,11 @@ func TestTermHistSaveRestore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := st.Sessions[a.Ws.WsPath]
-	if s == nil || s.Terms[r.Root] == nil || s.Terms[r.Root].Tabs[0].Split == nil {
+	s := st.Sessions[uitest.WsPath(a)]
+	if s == nil || s.Terms[uitest.RepoRoot(r)] == nil || s.Terms[uitest.RepoRoot(r)].Tabs[0].Split == nil {
 		t.Fatalf("会话里没记回滚：%+v", s)
 	}
-	hist := s.Terms[r.Root].Tabs[0].Split.Hist
+	hist := s.Terms[uitest.RepoRoot(r)].Tabs[0].Split.Hist
 	dirs, _ := filepath.Glob(filepath.Join(state, "termhist", "*"))
 	if hist == "" || len(dirs) != 1 {
 		t.Fatalf("回滚文件 %q，目录 %q", hist, dirs)
@@ -61,12 +61,12 @@ func TestTermHistSaveRestore(t *testing.T) {
 	a.Close()
 
 	a, tt, wait = termUI(t, ws, state)
-	r = a.Ws.Repos[0]
+	r = uitest.Repos(a)[0]
 	wait("git status", uitest.Idle(r))
 	start = time.Now()
 	p = readyPane(t, a, tt)
 	t.Logf("重开到出提示符 %v", time.Since(start))
-	text := p.Term.Text()
+	text := uitest.Term(p).Text()
 	if !strings.Contains(text, "上次的输出（") || !strings.Contains(text, "hello-42") {
 		t.Fatalf("重开后没喂回上次的输出：\n%s", text[max(0, len(text)-500):])
 	}
@@ -76,7 +76,7 @@ func TestTermHistSaveRestore(t *testing.T) {
 	typeLine(t, tt, p, "echo again-$((1+2))", "again-3")
 	a.Flush()
 	st, _ = uitest.LoadState(state)
-	if ts := st.Sessions[a.Ws.WsPath].Terms[r.Root]; ts != nil && ts.Tabs[0].Split != nil && ts.Tabs[0].Split.Hist != "" {
+	if ts := st.Sessions[uitest.WsPath(a)].Terms[uitest.RepoRoot(r)]; ts != nil && ts.Tabs[0].Split != nil && ts.Tabs[0].Split.Hist != "" {
 		t.Fatalf("读回去之后会话里还记着回滚：%+v", ts.Tabs[0].Split)
 	}
 }

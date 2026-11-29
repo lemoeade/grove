@@ -19,7 +19,7 @@ func TestTermProfileUI(t *testing.T) {
 	_, ws := testutil.TempRepo(t)
 	state := termState(t, true)
 	a, tt, wait := termUI(t, ws, state)
-	r := a.Ws.Repos[0]
+	r := uitest.Repos(a)[0]
 	wait("git status", uitest.Idle(r))
 	readyPane(t, a, tt)
 
@@ -54,12 +54,12 @@ func TestTermProfileUI(t *testing.T) {
 	plus := app.Tip(i18n.T("新建终端"), "term.new")
 	mustRightClick(t, tt, plus, "sh-i")
 	p := readyPane(t, a, tt)
-	if p.Profile != "sh-i" {
+	if uitest.TermProfile(p) != "sh-i" {
 		var labels []string
 		for _, tb := range a.Term().TermTabs(r) {
 			labels = append(labels, r.TermLabel(tb))
 		}
-		t.Fatalf("右键菜单开的格配置 %q；标签 %q，选中 %d", p.Profile, labels, uitest.TermSel(r))
+		t.Fatalf("右键菜单开的格配置 %q；标签 %q，选中 %d", uitest.TermProfile(p), labels, uitest.TermSel(r))
 	}
 	mustText(t, tt, "sh-i 2")
 	typeLine(t, tt, p, "echo $PROF_X-$((1+1))", "hi-2")
@@ -68,8 +68,8 @@ func TestTermProfileUI(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if !a.Ws.Palette.Open || a.Ws.Palette.Text != ">term " {
-		t.Fatalf("⌥点「+」：面板 %v %q", a.Ws.Palette.Open, a.Ws.Palette.Text)
+	if !uitest.PaletteOpen(a) || uitest.PaletteText(a) != ">term " {
+		t.Fatalf("⌥点「+」：面板 %v %q", uitest.PaletteOpen(a), uitest.PaletteText(a))
 	}
 	mustText(t, tt, "默认")
 	a.Palette().ClosePalette()

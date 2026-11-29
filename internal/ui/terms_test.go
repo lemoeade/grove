@@ -50,8 +50,8 @@ func setBar(t *testing.T, dir string, bar bool) {
 func termUI(t *testing.T, ws, stateDir string) (*app.App, *wui.Tester, func(string, func() bool)) {
 	t.Helper()
 	a, tt, wait := newUI(t, ws, stateDir)
-	a.W.BottomTab = app.BottomTerminal
-	for _, r := range a.Ws.Repos {
+	uitest.SetBottomTab(a, app.BottomTerminal)
+	for _, r := range uitest.Repos(a) {
 		a.Repos().RefreshRepo(r, app.WhyManual)
 	}
 	return a, tt, wait
@@ -63,10 +63,10 @@ func readyPane(t *testing.T, a *app.App, tt *wui.Tester) *app.TermPane {
 	a.Win().RequestTermFocus(nil)
 	tt.Frame()
 	_, _, p := a.Term().ActivePane()
-	if p == nil || p.Term == nil {
+	if p == nil || uitest.Term(p) == nil {
 		t.Fatalf("终端没起来：%+v", p)
 	}
-	testutil.WaitTermReady(t, tt, p.Term, 300*time.Millisecond, 15*time.Second)
+	testutil.WaitTermReady(t, tt, uitest.Term(p), 300*time.Millisecond, 15*time.Second)
 	tt.Frame()
 	return p
 }
@@ -76,7 +76,7 @@ func typeLine(t *testing.T, tt *wui.Tester, p *app.TermPane, line, want string) 
 	t.Helper()
 	tt.Type(line)
 	tt.Key(0, wui.KeyEnter)
-	testutil.WaitTerm(t, tt, p.Term, want, 15*time.Second)
+	testutil.WaitTerm(t, tt, uitest.Term(p), want, 15*time.Second)
 }
 
 func realPath(t *testing.T, p string) string {
@@ -101,8 +101,8 @@ func TestTermLazyStart(t *testing.T) {
 	}
 	a.Exec("view.bottom")
 	tt.Frame()
-	if n := a.Term().StartedPanes(); n != 1 || a.Current().Root != alpha.Root {
-		t.Fatalf("打开底栏后起了 %d 个 shell（当前 %s），应只起 alpha 的", n, a.Current().Name)
+	if n := a.Term().StartedPanes(); n != 1 || uitest.RepoRoot(a.Current()) != alpha.Root {
+		t.Fatalf("打开底栏后起了 %d 个 shell（当前 %s），应只起 alpha 的", n, uitest.RepoName(a.Current()))
 	}
 	a.UseRepo(a.RepoFor(beta.Root))
 	tt.Frame()
@@ -121,7 +121,7 @@ func TestTermTabs(t *testing.T) {
 	}
 	state := termState(t, true)
 	a, tt, wait := termUI(t, ws, state)
-	r := a.Ws.Repos[0]
+	r := uitest.Repos(a)[0]
 	wait("git status", uitest.Idle(r))
 	p1 := readyPane(t, a, tt)
 	mustText(t, tt, "终端 · demo")
@@ -137,7 +137,7 @@ func TestTermTabs(t *testing.T) {
 		t.Fatal("新标签用的还是第一个终端")
 	}
 	typeLine(t, tt, p2, "cd docs && echo 二号", "\n二号")
-	if strings.Contains(p1.Term.Text(), "二号") {
+	if strings.Contains(uitest.Term(p1).Text(), "二号") {
 		t.Fatal("敲进了第一个标签")
 	}
 
@@ -166,8 +166,8 @@ func TestTermTabs(t *testing.T) {
 	tt.Type("不要")
 	tt.Key(0, wui.KeyEscape)
 	tt.Frame()
-	if uitest.TermRename(a) != nil || uitest.TermTabs(r)[1].Name != "" {
-		t.Fatalf("Esc 之后名字是 %q", uitest.TermTabs(r)[1].Name)
+	if uitest.TermRename(a) != nil || uitest.TermName(uitest.TermTabs(r)[1]) != "" {
+		t.Fatalf("Esc 之后名字是 %q", uitest.TermName(uitest.TermTabs(r)[1]))
 	}
 	// 右键 → 重命名…，回车改
 	if err := tt.RightClick("终端 2"); err != nil {
@@ -181,8 +181,8 @@ func TestTermTabs(t *testing.T) {
 	tt.Type("构建")
 	tt.Key(0, wui.KeyEnter)
 	tt.Frame()
-	if uitest.TermTabs(r)[1].Name != "构建" || !tt.HasText("构建") {
-		t.Fatalf("改名后是 %q", uitest.TermTabs(r)[1].Name)
+	if uitest.TermName(uitest.TermTabs(r)[1]) != "构建" || !tt.HasText("构建") {
+		t.Fatalf("改名后是 %q", uitest.TermName(uitest.TermTabs(r)[1]))
 	}
 	// 右键 → 向左移：顺序换了，当前跟着走
 	mustRightClick(t, tt, "构建", "向左移")
@@ -198,10 +198,10 @@ func TestTermTabs(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := st.Sessions[ws]
-	if s == nil || s.Terms[r.Root] == nil {
+	if s == nil || s.Terms[uitest.RepoRoot(r)] == nil {
 		t.Fatalf("会话里没记终端：%+v", s)
 	}
-	ts := s.Terms[r.Root]
+	ts := s.Terms[uitest.RepoRoot(r)]
 	if len(ts.Tabs) != 2 || ts.Tabs[0].Name != "构建" || ts.Tabs[1].Name != "" || ts.Active != 0 {
 		t.Fatalf("记下的终端标签：%+v", ts)
 	}
@@ -212,7 +212,7 @@ func TestTermTabs(t *testing.T) {
 
 	setBar(t, state, false)
 	b, tt2, wait2 := termUI(t, ws, state)
-	r2 := b.Ws.Repos[0]
+	r2 := uitest.Repos(b)[0]
 	wait2("git status", uitest.Idle(r2))
 	tt2.Frame()
 	if got := []string{r2.TermLabel(b.Term().TermTabs(r2)[0]), r2.TermLabel(b.Term().TermTabs(r2)[1])}; !slices.Equal(got, []string{"构建", "终端 2"}) { // 没起名的按重开后的先后编号
@@ -233,10 +233,10 @@ func TestTermTabs(t *testing.T) {
 func TestTermCloseConfirm(t *testing.T) {
 	_, ws := testutil.TempRepo(t)
 	a, tt, wait := termUI(t, ws, termState(t, true))
-	r := a.Ws.Repos[0]
+	r := uitest.Repos(a)[0]
 	wait("git status", uitest.Idle(r))
 	a.Ed().OpenFile(r, "README.md", true)
-	wait("README 打开", func() bool { d := a.Ed().CurrentDoc(); return d != nil && d.Buf != nil })
+	wait("README 打开", func() bool { d := a.Ed().CurrentDoc(); return d != nil && uitest.Buf(d) != nil })
 	readyPane(t, a, tt)
 	docs := len(uitest.Docs(a))
 
@@ -262,7 +262,7 @@ func TestTermCloseConfirm(t *testing.T) {
 		t.Fatalf("没问：confirm=%+v texts=%q", a.Win().Confirming(), tt.Texts())
 	}
 	mustClick(t, tt, "取消")
-	if len(uitest.TermTabs(r)) != 1 || p.Term == nil {
+	if len(uitest.TermTabs(r)) != 1 || uitest.Term(p) == nil {
 		t.Fatal("取消了还是关了")
 	}
 	// 标签上的 × 也问
@@ -272,7 +272,7 @@ func TestTermCloseConfirm(t *testing.T) {
 	}
 	mustClick(t, tt, "关闭")
 	tt.Frame()
-	if len(uitest.TermTabs(r)) != 0 || p.Term != nil {
+	if len(uitest.TermTabs(r)) != 0 || uitest.Term(p) != nil {
 		t.Fatalf("确认后没关：tabs=%d", len(uitest.TermTabs(r)))
 	}
 	mustText(t, tt, "demo 没有打开的终端")
@@ -290,7 +290,7 @@ func TestTermSplit(t *testing.T) {
 		t.Fatal(err)
 	}
 	a, tt, wait := termUI(t, ws, termState(t, true))
-	r := a.Ws.Repos[0]
+	r := uitest.Repos(a)[0]
 	wait("git status", uitest.Idle(r))
 	p1 := readyPane(t, a, tt)
 	wait("认领到 shell 的进程号", func() bool { return p1.Job() == "" })
@@ -351,7 +351,7 @@ func TestTermSplit(t *testing.T) {
 	tt.Frame()
 	mustClick(t, tt, "关闭这一格分屏")
 	tt.Frame()
-	if len(tab.Panes()) != 2 || p3.Term != nil {
+	if len(tab.Panes()) != 2 || uitest.Term(p3) != nil {
 		t.Fatalf("点 × 之后 %d 格", len(tab.Panes()))
 	}
 
@@ -381,10 +381,10 @@ func TestTermOpenHere(t *testing.T) {
 		t.Fatal(err)
 	}
 	a, tt, wait := termUI(t, ws, termState(t, false))
-	r := a.Ws.Repos[0]
+	r := uitest.Repos(a)[0]
 	a.Ed().ShowSidebar(workspace.ModeFiles)
 	a.Tree().EnsureFiles(r)
-	wait("树里有 notes", func() bool { return uitest.Idle(r)() && r.Files.Loaded && tt.HasText("notes") })
+	wait("树里有 notes", func() bool { return uitest.Idle(r)() && uitest.Files(r).Loaded && tt.HasText("notes") })
 	if n := a.Term().StartedPanes(); n != 0 {
 		t.Fatalf("底栏关着起了 %d 个 shell", n)
 	}
@@ -400,7 +400,7 @@ func TestTermOpenHere(t *testing.T) {
 
 	// 面包屑：打开 notes/n.md，点 notes 段 → 在此打开终端
 	a.Ed().OpenFile(r, "notes/n.md", true)
-	wait("n.md 打开", func() bool { d := a.Ed().CurrentDoc(); return d != nil && d.Buf != nil })
+	wait("n.md 打开", func() bool { d := a.Ed().CurrentDoc(); return d != nil && uitest.Buf(d) != nil })
 	tt.Frame()
 	mustClick(t, tt, "位置 demo/notes")
 	if err := tt.ChooseMenuItem("在此打开终端"); err != nil {
@@ -437,8 +437,8 @@ func TestTermClearFindScrollback(t *testing.T) {
 	}
 	tt.Type("行10")
 	tt.Frame()
-	wait("找到 行10", func() bool { st := p.Term.SearchStatus(); return !st.Searching && st.Total > 0 })
-	if st := p.Term.SearchStatus(); st.Total < 11 { // 行10、行100–109，加上命令那一行里没有
+	wait("找到 行10", func() bool { st := uitest.Term(p).SearchStatus(); return !st.Searching && st.Total > 0 })
+	if st := uitest.Term(p).SearchStatus(); st.Total < 11 { // 行10、行100–109，加上命令那一行里没有
 		t.Fatalf("回看里只找到 %d 个 行10：%+v", st.Total, st)
 	}
 	mustText(t, tt, "1 / ")
@@ -451,16 +451,16 @@ func TestTermClearFindScrollback(t *testing.T) {
 	readyPane(t, a, tt)
 	tt.Key(wui.Cmd, wui.KeyK)
 	tt.Frame()
-	testutil.WaitTermGone(t, tt, p.Term, "行300", 15*time.Second)
-	if a.Ws.Palette.Open {
+	testutil.WaitTermGone(t, tt, uitest.Term(p), "行300", 15*time.Second)
+	if uitest.PaletteOpen(a) {
 		t.Fatal("键盘在终端里，⌘K 开了命令面板")
 	}
-	p.Term.Search("行1")
-	wait("清屏后找 行1", func() bool { return !p.Term.SearchStatus().Searching })
-	if st := p.Term.SearchStatus(); st.Total > 1 { // 只剩命令那一行
+	uitest.Term(p).Search("行1")
+	wait("清屏后找 行1", func() bool { return !uitest.Term(p).SearchStatus().Searching })
+	if st := uitest.Term(p).SearchStatus(); st.Total > 1 { // 只剩命令那一行
 		t.Fatalf("清屏后回看里还有 %d 个 行1", st.Total)
 	}
-	p.Term.EndSearch()
+	uitest.Term(p).EndSearch()
 
 	// 把键盘挪到右栏的历史搜索框，⌘K 照旧带着 >git 开命令面板
 	mustClick(t, tt, "搜索历史")
@@ -470,8 +470,8 @@ func TestTermClearFindScrollback(t *testing.T) {
 	}
 	tt.Key(wui.Cmd, wui.KeyK)
 	tt.Frame()
-	if !a.Ws.Palette.Open || a.Ws.Palette.Text != ">git " {
-		t.Fatalf("键盘不在终端里，⌘K 应打开 >git：open=%v text=%q", a.Ws.Palette.Open, a.Ws.Palette.Text)
+	if !uitest.PaletteOpen(a) || uitest.PaletteText(a) != ">git " {
+		t.Fatalf("键盘不在终端里，⌘K 应打开 >git：open=%v text=%q", uitest.PaletteOpen(a), uitest.PaletteText(a))
 	}
 }
 
@@ -479,32 +479,35 @@ func TestTermClearFindScrollback(t *testing.T) {
 func TestPaletteRunInTerminal(t *testing.T) {
 	_, ws := testutil.TempRepo(t)
 	a, tt, wait := termUI(t, ws, termState(t, false))
-	r := a.Ws.Repos[0]
+	r := uitest.Repos(a)[0]
 	wait("git status", uitest.Idle(r))
 	a.Palette().OpenPalette(">echo 面板来的")
 	a.Palette().UpdatePalette()
-	items := a.Ws.Palette.Items
+	items := uitest.PaletteItems(a)
 	if len(items) == 0 || items[len(items)-1].Kind != app.ItemTerm || items[len(items)-1].Text != "在终端运行：echo 面板来的" {
 		t.Fatalf("没有在终端运行：%+v", items)
 	}
 	a.Palette().AcceptPalette(len(items) - 1)
 	tt.Frame()
-	if !uitest.BottomBar(a) || a.Ws.Palette.Open {
+	if !uitest.BottomBar(a) || uitest.PaletteOpen(a) {
 		t.Fatalf("底栏没开或面板没关：bar=%v", uitest.BottomBar(a))
 	}
 	_, _, p := a.Term().ActivePane()
-	wait("命令进了输入行", func() bool { tt.Frame(); return p.Term != nil && strings.Contains(p.Term.Text(), "echo 面板来的") })
+	wait("命令进了输入行", func() bool {
+		tt.Frame()
+		return uitest.Term(p) != nil && strings.Contains(uitest.Term(p).Text(), "echo 面板来的")
+	})
 	for range 20 {
 		time.Sleep(20 * time.Millisecond)
 		tt.Frame()
 	}
-	if strings.Contains(p.Term.Text(), "\n面板来的") {
-		t.Fatalf("自己回车了：\n%s", p.Term.Text())
+	if strings.Contains(uitest.Term(p).Text(), "\n面板来的") {
+		t.Fatalf("自己回车了：\n%s", uitest.Term(p).Text())
 	}
 	a.Win().RequestTermFocus(nil)
 	tt.Frame()
 	tt.Key(0, wui.KeyEnter)
-	testutil.WaitTerm(t, tt, p.Term, "\n面板来的", 15*time.Second)
+	testutil.WaitTerm(t, tt, uitest.Term(p), "\n面板来的", 15*time.Second)
 }
 
 // >git 里要人输入的命令：提示行先说会去终端；回车后不进队列，在当前仓库的终端里敲好、回车跑，
@@ -512,39 +515,39 @@ func TestPaletteRunInTerminal(t *testing.T) {
 func TestRunCommandToTerminal(t *testing.T) {
 	_, ws := testutil.TempRepo(t)
 	a, tt, wait := termUI(t, ws, termState(t, false))
-	r := a.Ws.Repos[0]
+	r := uitest.Repos(a)[0]
 	wait("git status", uitest.Idle(r))
 	a.Palette().OpenPalette(">git bisect log")
 	a.Palette().UpdatePalette()
-	if it := a.Ws.Palette.Items; a.Ws.Palette.Note != "这条会在终端里跑：要交互" || len(it) == 0 || !strings.HasSuffix(it[0].Detail, "的终端里运行") {
-		t.Fatalf("提示：%q %+v", a.Ws.Palette.Note, it)
+	if it := uitest.PaletteItems(a); uitest.PaletteNote(a) != "这条会在终端里跑：要交互" || len(it) == 0 || !strings.HasSuffix(it[0].Detail, "的终端里运行") {
+		t.Fatalf("提示：%q %+v", uitest.PaletteNote(a), it)
 	}
-	out := len(a.W.Output)
+	out := len(uitest.Output(a))
 	a.Palette().AcceptPalette(0)
-	if a.Ws.Toast != "git bisect log：要交互，已在终端里运行" || !uitest.BottomBar(a) || a.W.BottomTab != app.BottomTerminal || len(uitest.Ops(r).Queue) != 0 {
-		t.Fatalf("toast %q，底栏 %v，队列 %d", a.Ws.Toast, uitest.BottomBar(a), len(uitest.Ops(r).Queue))
+	if uitest.Toast(a) != "git bisect log：要交互，已在终端里运行" || !uitest.BottomBar(a) || uitest.BottomTab(a) != app.BottomTerminal || len(uitest.Queued(r)) != 0 {
+		t.Fatalf("toast %q，底栏 %v，队列 %d", uitest.Toast(a), uitest.BottomBar(a), len(uitest.Queued(r)))
 	}
 	// 敲的字在输入行里、回了车（后面又出了提示符）
 	ran := func(p *app.TermPane, cmd string) func() bool {
 		return func() bool {
 			tt.Frame()
-			if p.Term == nil {
+			if uitest.Term(p) == nil {
 				return false
 			}
-			text := p.Term.Text()
+			text := uitest.Term(p).Text()
 			i := strings.LastIndex(text, cmd)
 			return i >= 0 && strings.Contains(text[i+len(cmd):], "$")
 		}
 	}
 	_, _, p := a.Term().ActivePane()
 	wait("终端里跑了", ran(p, "git bisect log"))
-	if len(a.W.Output) != out || len(uitest.Ops(r).Queue) != 0 || !slices.Contains(a.Ws.Palette.History, "bisect log") {
-		t.Fatalf("输出栏 %d → %d，历史 %v", out, len(a.W.Output), a.Ws.Palette.History)
+	if len(uitest.Output(a)) != out || len(uitest.Queued(r)) != 0 || !slices.Contains(uitest.PaletteHistory(a), "bisect log") {
+		t.Fatalf("输出栏 %d → %d，历史 %v", out, len(uitest.Output(a)), uitest.PaletteHistory(a))
 	}
 
 	// 前台在跑命令：不往里敲，新开一个标签
-	p.Term.Paste("sleep 30")
-	p.Term.Send([]byte("\r"))
+	uitest.Term(p).Paste("sleep 30")
+	uitest.Term(p).Send([]byte("\r"))
 	wait("sleep 在跑", func() bool { tt.Frame(); return p.Job() == "sleep" })
 	a.Palette().RunCommand(r, "bisect log")
 	if n := len(a.Term().TermTabs(r)); n != 2 {
@@ -555,8 +558,8 @@ func TestRunCommandToTerminal(t *testing.T) {
 
 	// shell cd 出了仓库：也新开（/bin/sh 不报目录，按进程号用 lsof 读）
 	wait("认领到进程号", func() bool { tt.Frame(); return q.Job() != "?" })
-	q.Term.Paste("cd /")
-	q.Term.Send([]byte("\r"))
+	uitest.Term(q).Paste("cd /")
+	uitest.Term(q).Send([]byte("\r"))
 	wait("cd 走了", ran(q, "cd /"))
 	a.Palette().RunCommand(r, "bisect log")
 	if n := len(a.Term().TermTabs(r)); n != 3 {

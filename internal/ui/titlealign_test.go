@@ -104,11 +104,11 @@ func TestTitleBarAlign(t *testing.T) {
 	_, ws := testutil.TempRepo(t)
 	a, tt, wait := newUI(t, ws, "")
 	uitest.Settings(a).Look = "grove" // 卡片之间的缝是 Grove 风格的
-	r := a.Ws.Repos[0]
+	r := uitest.Repos(a)[0]
 	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	a.Ed().OpenFile(r, "a.txt", true)
-	wait("a.txt", func() bool { d := a.Ed().CurrentDoc(); return d != nil && d.Buf != nil })
+	wait("a.txt", func() bool { d := a.Ed().CurrentDoc(); return d != nil && uitest.Buf(d) != nil })
 	a.Exec("view.git")
 	const scale = 4
 	tt.SetScale(scale)
@@ -195,11 +195,11 @@ func TestStatusBarEdges(t *testing.T) {
 	_, ws := testutil.TempRepo(t)
 	a, tt, wait := newUI(t, ws, "")
 	uitest.Settings(a).Look = "grove" // 卡片之间的缝是 Grove 风格的
-	r := a.Ws.Repos[0]
+	r := uitest.Repos(a)[0]
 	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	a.Ed().OpenFile(r, "a.txt", true)
-	wait("a.txt", func() bool { d := a.Ed().CurrentDoc(); return d != nil && d.Buf != nil })
+	wait("a.txt", func() bool { d := a.Ed().CurrentDoc(); return d != nil && uitest.Buf(d) != nil })
 	uitest.SetSidebar(a, true)
 	uitest.SetRightBar(a, true)
 	tt.Frame()
