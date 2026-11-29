@@ -5,8 +5,9 @@ import (
 	"strings"
 )
 
-// 设置窗口改设置时用的有名字的改法：值要换算、要整理（去空白、拆行）、表里加减行的都在这里。
-// 界面只把控件绑到 SettingsInput 给的字段上（一项一个绑定），别的改动走这些方法；改完照样调 SettingsChanged。
+// 改设置时用的有名字的改法：值要换算、要整理（去空白、拆行）、表格一样的几项（网页风格、其他配置、格式化 / 检查命令）
+// 一行一行地改，都在这里。设置窗口不碰 Settings 的字段：一项一个值的走设置表（settings_schema.go，那里的 Set 也调这些），
+// 表格走这些带下标（或语言名）的方法；改完照样调 SettingsChanged。
 
 // SetLang 改界面语言（Langs 之一；"" 是跟随系统）。
 func (s *Settings) SetLang(v string) { s.Lang = v }
@@ -15,6 +16,15 @@ func (s *Settings) SetLang(v string) { s.Lang = v }
 func (s *Settings) SetFrost(pct int) {
 	s.Frost = pct
 	s.Clamp()
+}
+
+// SetZoom 改界面缩放的百分数：夹到 ZoomSteps 的两头之间，100 存成 0。
+func (s *Settings) SetZoom(pct int) {
+	pct = min(max(pct, ZoomSteps[0]), ZoomSteps[len(ZoomSteps)-1])
+	if pct == 100 {
+		pct = 0
+	}
+	s.Zoom = pct
 }
 
 // SetHistoryDays 改本地历史留几天（HistoryDayOpts 之一）。
@@ -41,10 +51,10 @@ func (s *Settings) RemoveWebHost(i int) {
 	}
 }
 
-// TidyWebHost 把第 i 行的主机名整理成存的样子：去掉两头空白、小写。
-func (s *Settings) TidyWebHost(i int) {
+// SetWebHost 改第 i 行的主机名，整理成存的样子：去掉两头空白、小写；越界不动。
+func (s *Settings) SetWebHost(i int, host string) {
 	if i >= 0 && i < len(s.WebHosts) {
-		s.WebHosts[i].Host = strings.ToLower(strings.TrimSpace(s.WebHosts[i].Host))
+		s.WebHosts[i].Host = strings.ToLower(strings.TrimSpace(host))
 	}
 }
 
@@ -71,6 +81,20 @@ func (s *Settings) RemoveTermProfile(i int) {
 	}
 }
 
+// SetProfileName 改第 i 个终端配置的名字（存的就是敲的：设置窗口里边敲边存，Profiles 用时才去空白）。
+func (s *Settings) SetProfileName(i int, name string) {
+	if i >= 0 && i < len(s.TermProfiles) {
+		s.TermProfiles[i].Name = name
+	}
+}
+
+// SetProfileShell 改第 i 个终端配置的命令（同上，不整理）。
+func (s *Settings) SetProfileShell(i int, shell string) {
+	if i >= 0 && i < len(s.TermProfiles) {
+		s.TermProfiles[i].Shell = shell
+	}
+}
+
 // SetProfileArgs 改第 i 个终端配置的参数（已经按 shell 的规矩拆好的）。
 func (s *Settings) SetProfileArgs(i int, args []string) {
 	if i >= 0 && i < len(s.TermProfiles) {
@@ -90,4 +114,33 @@ func (s *Settings) SetProfileEnv(i int, text string) {
 		}
 	}
 	s.TermProfiles[i].Env = env
+}
+
+// SetFormatter 改格式化表里 lang 这种语言的命令。cmd 空着而这种语言有内置默认（hasDefault）时拿掉这一项，回到默认；
+// 没有内置默认的空着也留一行（设置窗口里刚加的语言）。
+func (s *Settings) SetFormatter(lang, cmd string, hasDefault bool) {
+	setToolCmd(&s.Formatters, lang, cmd, hasDefault)
+}
+
+// RemoveFormatter 从格式化表里拿掉 lang 这种语言。
+func (s *Settings) RemoveFormatter(lang string) { delete(s.Formatters, lang) }
+
+// SetLinter 改检查表里 lang 这种语言的命令，规矩同 SetFormatter。
+func (s *Settings) SetLinter(lang, cmd string, hasDefault bool) {
+	setToolCmd(&s.Linters, lang, cmd, hasDefault)
+}
+
+// RemoveLinter 从检查表里拿掉 lang 这种语言。
+func (s *Settings) RemoveLinter(lang string) { delete(s.Linters, lang) }
+
+// setToolCmd 是 SetFormatter / SetLinter 共用的：m 是那张表（还没有就建）。
+func setToolCmd(m *map[string]string, lang, cmd string, hasDefault bool) {
+	if *m == nil {
+		*m = map[string]string{}
+	}
+	if cmd == "" && hasDefault {
+		delete(*m, lang)
+	} else {
+		(*m)[lang] = cmd
+	}
 }

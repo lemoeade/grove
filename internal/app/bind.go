@@ -79,7 +79,7 @@ func (n *TermNode) Share() *float32 {
 	return &n.Ratio
 }
 
-// SettingsInput 是设置页改的那份设置（改完调 SettingsChanged）。
+// SettingsInput 是设置页改的那份设置：只交给 workspace 设置表的 Set、Settings 有名字的方法去改（改完调 SettingsChanged）。
 func (a *App) SettingsInput() *workspace.Settings { return &a.W.Shared.Settings }
 
 // ViewSlot 是界面挂自己每窗口状态的地方（应用不看里面是什么）。

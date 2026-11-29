@@ -152,7 +152,7 @@ Other documents: [testing](testing.md), [releasing](release.md), [shortcut table
 | `internal/keys/` | Shortcut labels: `Label` (`⇧⌘P`), `Accel` (`Cmd+Shift+P`, for the menu bar), `Name` (one key). Leaf package shared by `app` and `uikit` |
 | `internal/core/` | Shared async primitives for `app`, independent of `App`: `Scope` (ctx + main-thread hop), `Go` / `Do` (background work that reports back unless its scope is cancelled), `Spawn` (long-lived loops), `Latest` / `GoLatest` (only the last request applies), `Running` (count for tests and logs) |
 | `internal/ui/` | Pure UI, one file per area: `view.go` (overall layout), `winstate.go` (ui's per-window and per-workspace view state, `winOf` / `wsOf`), `titlebar.go`, `sidebar.go` (file tree), `gitbar.go`, `search.go`, `outline.go`, `openeditors.go`, `tabs.go` (editor groups and tab contents), `history.go` / `graph.go` (right panel), `bottom.go` (terminal / output / problems), `statusbar.go` / `statusdoc.go` (status bar; the latter holds the items for the current tab and the language / indentation / line ending / encoding menus), `palette.go`, `dialogs.go` / `dialogframe.go`, `menus.go` (context menus), `settings.go` / `about.go` (the two small windows), `widgets.go` / `icons.go` / `fileicons.go` / `accent.go` |
-| `internal/workspace/` | `.code-workspace` parsing, the state.json schema and migration of old formats, `Settings`, `Session` (per-workspace tabs, expanded folders, terminals, layout), the `Store` shared by all windows, the JSON form of settings (`settingsjson.go`), reading `files.exclude` |
+| `internal/workspace/` | `.code-workspace` parsing, the state.json schema and migration of old formats, `Settings` and its schema of single-value settings (`settings_schema.go`) and table edits (`settings_edit.go`), `Session` (per-workspace tabs, expanded folders, terminals, layout), the `Store` shared by all windows, the JSON form of settings (`settingsjson.go`), reading `files.exclude` |
 | `internal/git/` | Invoking git. Reads: status (porcelain v2), both sides of a diff, log, branches / tags / remotes, blobs, ls-files, blame, worktrees, submodules. Writes: `RunRW` / `RunOp` (non-interactive environment, timeouts, process groups). Hunk- and line-level patches (`hunk.go`), turning remote URLs into web pages (`web.go`), explanations of common errors (`explain.go`), detecting commands that need a terminal (`interactive.go`) |
 | `internal/askpass/` | Both ends of credential prompts: `Main` / `Run` handle the `Grove askpass <prompt>` child process (connect to the socket, send one line of JSON, wait for the answer); `Listen` / `Server` / `Close` handle the app side; `CleanStale` cleans up folders left over from last time; `Classify` recognizes username, password and passphrase prompts |
 | `internal/files/` | The file tree model: built from `git ls-files`, or with `Walk` for plain folders; expand / collapse, filtering, change markers, lazily read ignored files, symlinks, submodule rows, compact folders, incremental `Diff` / `Apply`, empty folders |
@@ -201,7 +201,10 @@ Held at 0 (a new hit is a design error):
 
 - layering: `inversions` (docs → ged / gmd / mygo ui, search → docs, workspace → lsp, uikit → app / docs / workspace / ui,
   repo → app / ui / mygo ui);
-- ownership: `ui/state-writes` (ui writing `app` or `repo` fields), `modules/cross-refs` (an `app` file touching another module's
+- ownership: `ui/state-writes` (ui writing `app` or `repo` fields), `ui/settings-writes` (ui writing `workspace` fields: the
+  Settings window reads and writes each single-value setting through its descriptor in the `workspace` settings schema
+  (`settings_schema.go`, by JSON key), and the tables through named indexed `workspace.Settings` methods such as
+  `SetWebHost`, `SetProfileName`, `SetFormatter`, `RemoveLinter`), `modules/cross-refs` (an `app` file touching another module's
   state), `app/big-structs` (structs on the `App` roots or attached to a repository with more than 25 fields), `app/embeds`, `app/struct-copy`;
 - UI narrowing: `ui/narrowable-app-funcs`;
 - async: `app/go-stmts` (bare `go` in `app`), `gen-fields` (hand-rolled generation counters instead of `core.Latest`);
@@ -222,7 +225,6 @@ now gated at 0: ui changes a tab through named methods such as `RestoreTop`, `Se
 | `ui/app-param-funcs` | 10 | ui functions taking `*app.App`: the ten composition functions; views below them take module facades and state (see [ui.md](architecture/ui.md)) |
 | `kind-files` | 7 | files that use `docs.Kind`: one dispatch file per package (`app/tabs.go`, `ui/tabs.go`) and the modules that own a kind (`filecompare`, `mdside`, `searchdoc`, `settingsfile`, `termeditor`); everything else asks `Doc` or the owner (see [editor.md](architecture/editor.md#documents-and-tabs)) |
 | `docs/payload-files` | 10 | files that touch a per-kind payload: `docs` itself, the module that opens each kind, and ui's rebase wizard |
-| `ui/settings-writes` | 54 | the Settings window's control bindings (one per setting); list edits and value conversions go through named `workspace.Settings` methods (`AddWebHost`, `RemoveTermProfile`, `SetProfileEnv`, `SetFrost`, …) |
 | `pkg-vars-written/app` / `ui` | 1 / 0 | package variables written after init: in `app` only `System` (process-wide state is on `Process`, see [app.md](architecture/app.md#app)); in `ui` none: graph lane colors are computed per row without allocating, the image checker tiles are `sync.OnceValue`s (built once, never changed), and Markdown themes are cached per window on `winState`. The Settings window's drawing state is a `settingsForm` per open window (on `Process.SettingsViewSlot`), test switches are fields of `winState` |
 
 The field counts of `App`, `Window`, `Workspace`, `Repo` (`repo.Repo` behind the alias, 17), `docs.Doc` and the three `ged.Diff` layers, the methods of
@@ -269,7 +271,8 @@ New code must follow these conventions:
 - Switches that are on by default are stored inverted in settings (`noHoverDefinition`, `noStickyScroll`, `treeNoCompact`, ...;
   the zero value is the default, and `omitempty` keeps it out of the file). These are the key names users see in the settings
   document; flipping them to positive would break users' settings files and exported JSON, so they stay. Store new default-on
-  switches the same way.
+  switches the same way, and give them an inverted toggle in the settings schema (`invertedField` in
+  `workspace/settings_schema.go`), so the Settings window shows them as a normal switch.
 - Every clickable element's label (Label) must be unique within its window, for tests and accessibility: add the repository or
   position to duplicate names, following the existing patterns (`name (repo)`, `Tab x`, `Edit x`, `Branch x`, `Location repo/path`,
   `Open …`, `Command …`; the Chinese UI uses `名（仓库）`, `标签 x`, and so on).
