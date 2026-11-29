@@ -34,7 +34,7 @@ func TestHistoryFilter(t *testing.T) {
 
 	stateDir := t.TempDir()
 	a, tt, wait := newUI(t, ws, stateDir)
-	r := a.Ws.Repos[0]
+	r := uitest.Repos(a)[0]
 	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	if !uitest.RightBar(a) {
@@ -42,14 +42,16 @@ func TestHistoryFilter(t *testing.T) {
 	}
 	subjects := func() []string {
 		var out []string
-		for _, c := range r.Hist.Commits {
+		for _, c := range uitest.Commits(r.History()) {
 			out = append(out, c.Subject)
 		}
 		return out
 	}
 	waitHist := func(what string, want ...string) {
 		t.Helper()
-		wait(what, func() bool { return r.Hist.Loaded && !r.Hist.Loading && slices.Equal(subjects(), want) })
+		wait(what, func() bool {
+			return uitest.HistReady(r.History()) && slices.Equal(subjects(), want)
+		})
 	}
 	all := []string{"挪 a", "改 a", "修复登录", "初始提交"}
 	waitHist("历史", all...)
@@ -84,14 +86,14 @@ func TestHistoryFilter(t *testing.T) {
 	// 所有分支：多出分支上的提交，记进 state.json
 	pickHistFilter(t, tt, "所有分支")
 	waitHist("所有分支", append([]string{"分支上的提交"}, all...)...)
-	if !a.W.Lay.HistBranches {
+	if !uitest.Layout(a).HistBranches {
 		t.Fatal("所有分支没记下来")
 	}
 	b, err := app.New(ws, stateDir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !b.W.Lay.HistBranches {
+	if !uitest.Layout(b).HistBranches {
 		t.Error("state.json 里没有所有分支")
 	}
 	b.Close()
@@ -101,7 +103,7 @@ func TestHistoryFilter(t *testing.T) {
 	// 文件树右键：目录历史只看动过 docs 的提交；文件历史跟着重命名往前找到 a.txt 的提交
 	a.Ed().ShowSidebar(workspace.ModeFiles)
 	a.Tree().EnsureFiles(r)
-	wait("文件树", func() bool { return r.Files.Loaded && tt.HasText("docs") })
+	wait("文件树", func() bool { return uitest.Files(r).Loaded && tt.HasText("docs") })
 	mustRightClickRow(t, tt, "docs", "更多", "查看目录历史")
 	waitHist("目录历史", "挪 a")
 	mustText(t, tt, "文件历史：docs")
@@ -122,7 +124,7 @@ func TestHistoryFilter(t *testing.T) {
 
 	// 展开的提交：卡片上是短哈希和作者；完整哈希、邮箱、父提交在"更多"菜单里
 	mustClickRow(t, tt, "修复登录")
-	wait("展开", func() bool { return uitest.HistExp(r).Expanded != "" && !uitest.HistExp(r).FilesLoading })
+	wait("展开", func() bool { return uitest.ExpandedCommit(r.History()) != "" && !uitest.FilesLoading(r.History()) })
 	mustText(t, tt, "张三")
 	mustText(t, tt, repo.Git("rev-parse", "--short=7", "HEAD~2"))
 	if _, ok := tt.Find("复制提交哈希"); !ok {
@@ -152,7 +154,7 @@ func TestHistoryAgentFilter(t *testing.T) {
 	repo.Commit("改样式\n\nco-authored-by: Codex <codex@openai.com>")
 	ws := testutil.Workspace(t, repo.Root)
 	a, tt, wait := newUI(t, ws, "")
-	r := a.Ws.Repos[0]
+	r := uitest.Repos(a)[0]
 	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	if !uitest.RightBar(a) {
@@ -160,18 +162,21 @@ func TestHistoryAgentFilter(t *testing.T) {
 	}
 	subjects := func() []string {
 		var out []string
-		for _, c := range r.Hist.Commits {
+		for _, c := range uitest.Commits(r.History()) {
 			out = append(out, c.Subject)
 		}
 		return out
 	}
 	waitHist := func(what string, want ...string) {
 		t.Helper()
-		wait(what, func() bool { tt.Frame(); return r.Hist.Loaded && !r.Hist.Loading && slices.Equal(subjects(), want) })
+		wait(what, func() bool {
+			tt.Frame()
+			return uitest.HistReady(r.History()) && slices.Equal(subjects(), want)
+		})
 	}
 	all := []string{"改样式", "加文档", "修登录", "初始提交"}
 	waitHist("历史", all...)
-	if got := r.Hist.Commits[2].Agent; got != "Claude" {
+	if got := uitest.Commits(r.History())[2].Agent; got != "Claude" {
 		t.Errorf("修登录的 agent 是 %q", got)
 	}
 

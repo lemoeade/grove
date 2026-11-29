@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
@@ -25,11 +26,11 @@ func TestRestoreTabs(t *testing.T) {
 	a.Start()
 	wait("标签回来、滚回去", func() bool {
 		d := a.Ed().CurrentDoc()
-		if d == nil || d.Buf == nil || d.Title != "a.txt" {
+		if d == nil || uitest.Buf(d) == nil || uitest.Title(d) != "a.txt" {
 			return false
 		}
 		first, _ := d.VisibleLines()
-		return d.Top == 0 && first == 20 && tt.HasText("README.md")
+		return uitest.Top(d) == 0 && first == 20 && tt.HasText("README.md")
 	})
 	tt.Frame()
 	d := a.Ed().CurrentDoc()
@@ -39,8 +40,8 @@ func TestRestoreTabs(t *testing.T) {
 	if p, _ := d.Cursor(); p.Line != 25 {
 		t.Fatalf("光标在第 %d 行", p.Line+1)
 	}
-	if !a.Ws.Repos[0].Expanded {
+	if !uitest.RepoExpanded(uitest.Repos(a)[0]) {
 		t.Fatal("仓库没展开")
 	}
-	wait("文件树", func() bool { return a.Ws.Repos[0].Files.Loaded && tt.HasText("u.txt") })
+	wait("文件树", func() bool { return uitest.Files(uitest.Repos(a)[0]).Loaded && tt.HasText("u.txt") })
 }

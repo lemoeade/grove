@@ -42,11 +42,11 @@ func blameRepo(t *testing.T) (*testutil.Repo, [3]string) {
 func TestBlameGutter(t *testing.T) {
 	r0, h := blameRepo(t)
 	a, tt, wait := newUI(t, testutil.Workspace(t, r0.Root), "")
-	r := a.Ws.Repos[0]
+	r := uitest.Repos(a)[0]
 	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	d := a.Ed().OpenFile(r, "a.txt", true)
-	wait("读文件", func() bool { return !d.Loading })
+	wait("读文件", func() bool { return !uitest.Loading(d) })
 	tt.Key(wui.Ctrl|wui.Cmd, wui.KeyB)
 	if !uitest.BlameShown(d) {
 		t.Fatal("⌃⌘B 没开 blame")
@@ -82,9 +82,9 @@ func TestBlameGutter(t *testing.T) {
 	// 单击：右栏历史里选中、展开它
 	tt.ClickAt(bob.X+bob.W/2, bob.Y+bob.H/2)
 	tt.Frame()
-	wait("历史里选中", func() bool { return uitest.HistExp(r).Expanded == h[1] })
-	if !uitest.RightBar(a) || a.W.Lay.HistAll {
-		t.Errorf("右栏没切到当前仓库的历史：RightBar=%v HistAll=%v", uitest.RightBar(a), a.W.Lay.HistAll)
+	wait("历史里选中", func() bool { return uitest.ExpandedCommit(r.History()) == h[1] })
+	if !uitest.RightBar(a) || uitest.Layout(a).HistAll {
+		t.Errorf("右栏没切到当前仓库的历史：RightBar=%v HistAll=%v", uitest.RightBar(a), uitest.Layout(a).HistAll)
 	}
 
 	// 右键：打开这次提交里这个文件的 diff（和 Alice 的第一版比）
@@ -95,8 +95,8 @@ func TestBlameGutter(t *testing.T) {
 	}
 	tt.Frame()
 	dd := a.Ed().CurrentDoc()
-	if dd.Kind != docs.Diff || dd.Change.Commit != h[1] || dd.Change.Parent != h[0] || dd.Change.Path != "a.txt" {
-		t.Fatalf("打开的是 %v %+v", dd.Kind, dd.Change)
+	if uitest.Kind(dd) != docs.Diff || uitest.Change(dd).Commit != h[1] || uitest.Change(dd).Parent != h[0] || uitest.Change(dd).Path != "a.txt" {
+		t.Fatalf("打开的是 %v %+v", uitest.Kind(dd), uitest.Change(dd))
 	}
 	a.Ed().CloseDoc(dd)
 	tt.Frame()
@@ -105,7 +105,7 @@ func TestBlameGutter(t *testing.T) {
 	if a.Ed().CurrentDoc() != d {
 		t.Fatal("关了 diff 标签没回到 a.txt")
 	}
-	d.Buf.Edit(editAt(d, 0, "ONE"))
+	uitest.Buf(d).Edit(editAt(d, 0, "ONE"))
 	tt.Frame()
 	if !tt.HasText("改了没保存，blame 的行号可能对不上；保存后重算") {
 		t.Errorf("改了没保存没说：%q", tt.Texts())
@@ -127,7 +127,7 @@ func TestBlameGutter(t *testing.T) {
 
 // editAt 是把第 line 行整行换成 text 的编辑。
 func editAt(d *docs.Doc, line int, txt string) text.Edit {
-	start := d.Buf.Offset(text.Pos{Line: line})
+	start := uitest.Buf(d).Offset(text.Pos{Line: line})
 	return text.Edit{Start: start, End: start + len(uitest.Line(d, line)), Text: txt}
 }
 
@@ -141,22 +141,22 @@ func TestInlineBlame(t *testing.T) {
 	r0.Git("add", "b.txt")
 	r0.Git("-c", "user.name=x", "commit", "-q", "--author=Carol <carol@example.com>", "-m", long)
 	a, tt, wait := newUI(t, testutil.Workspace(t, r0.Root), "")
-	r := a.Ws.Repos[0]
+	r := uitest.Repos(a)[0]
 	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	d := a.Ed().OpenFile(r, "a.txt", true)
-	wait("读文件", func() bool { return !d.Loading })
+	wait("读文件", func() bool { return !uitest.Loading(d) })
 	tt.Frame()
 	if uitest.Blame(d) != nil || uitest.BlameLoading(d) || uitest.BlameInlay(d).Text != "" {
 		t.Fatal("没开就读了 blame")
 	}
 	cursor := func(d *docs.Doc, line int) {
-		at := d.Buf.Offset(text.Pos{Line: line, Col: 1})
+		at := uitest.Buf(d).Offset(text.Pos{Line: line, Col: 1})
 		uitest.Select(d, at, at)
 		tt.Frame()
 	}
 	end := func(d *docs.Doc, line int) int {
-		return d.Buf.Offset(text.Pos{Line: line, Col: len(uitest.Line(d, line))})
+		return uitest.Buf(d).Offset(text.Pos{Line: line, Col: len(uitest.Line(d, line))})
 	}
 	a.Exec("view.inlineBlame")
 	if !uitest.Settings(a).InlineBlame {
@@ -180,7 +180,7 @@ func TestInlineBlame(t *testing.T) {
 	}
 
 	// 改了没保存：拿掉；保存后重读、再放（第 1 行成了未提交的）
-	d.Buf.Edit(editAt(d, 0, "ONE"))
+	uitest.Buf(d).Edit(editAt(d, 0, "ONE"))
 	cursor(d, 0)
 	if uitest.BlameInlay(d).Text != "" {
 		t.Fatalf("改了没保存还放着 %q", uitest.BlameInlay(d).Text)
@@ -190,7 +190,7 @@ func TestInlineBlame(t *testing.T) {
 
 	// 摘要太长：60 个字加…；分屏到右边，键盘跟过去：左边那组的 a.txt 拿掉
 	b := a.Ed().OpenFile(r, "b.txt", false)
-	wait("读 b.txt", func() bool { return !b.Loading })
+	wait("读 b.txt", func() bool { return !uitest.Loading(b) })
 	a.Ed().SplitDoc(b, app.SideRight)
 	cursor(b, 0)
 	wait("b.txt 的行内 blame", func() bool { return uitest.BlameInlay(b).Text != "" })

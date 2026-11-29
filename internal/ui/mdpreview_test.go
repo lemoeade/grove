@@ -61,11 +61,11 @@ func TestMarkdownRichPreview(t *testing.T) {
 	a, tt, wait := newUI(t, ws, "")
 	var shown []string
 	uitest.Host(a).ShowPath = func(p string) error { shown = append(shown, p); return nil }
-	a.Ed().OpenFile(a.Ws.Repos[0], "docs/guide.md", true)
+	a.Ed().OpenFile(uitest.Repos(a)[0], "docs/guide.md", true)
 	guide := a.Ed().CurrentDoc()
-	wait("读好 guide.md", func() bool { return guide.Buf != nil })
+	wait("读好 guide.md", func() bool { return uitest.Buf(guide) != nil })
 	a.Exec("view.markdownPreview")
-	wait("预览", func() bool { return guide.Preview && tt.HasText("点开看细节") })
+	wait("预览", func() bool { return uitest.Previewing(guide) && tt.HasText("点开看细节") })
 
 	// front matter：卡片，不是一条线加一段文字
 	for _, s := range []string{"元数据", "title", "指南标题", "owner", "小组"} {
@@ -117,7 +117,7 @@ func TestMarkdownRichPreview(t *testing.T) {
 
 	// 行内代码里的路径：点了打开那个文件
 	mustClick(t, tt, "docs/other.md")
-	wait("打开 other.md", func() bool { d := a.Ed().CurrentDoc(); return d != guide && d.Rel == "docs/other.md" })
+	wait("打开 other.md", func() bool { d := a.Ed().CurrentDoc(); return d != guide && uitest.Rel(d) == "docs/other.md" })
 }
 
 // 大文件的预览分段画在虚拟列表里：#标题 的链接、大纲（AnchorLine）都滚得到还没排出来的那一段；切回源码再切回来接着用分好的段。
@@ -143,9 +143,9 @@ func TestMarkdownBigPreview(t *testing.T) {
 	writeDoc(t, root, "big.md", b.String())
 
 	a, tt, wait := newUI(t, ws, "")
-	a.Ed().OpenFile(a.Ws.Repos[0], "big.md", true)
+	a.Ed().OpenFile(uitest.Repos(a)[0], "big.md", true)
 	d := a.Ed().CurrentDoc()
-	wait("读好 big.md", func() bool { return d.Buf != nil })
+	wait("读好 big.md", func() bool { return uitest.Buf(d) != nil })
 	a.Exec("view.markdownPreview")
 	wait("预览", func() bool { return tt.HasText("跳到结尾") })
 	v := mdViewOf(d)
@@ -159,20 +159,20 @@ func TestMarkdownBigPreview(t *testing.T) {
 	mustClick(t, tt, "跳到结尾")
 	wait("滚到结尾", func() bool {
 		rc, ok := tt.Find("结尾一节")
-		return ok && rc.H > 0 && rc.Y < 160 && d.Anchor == ""
+		return ok && rc.H > 0 && rc.Y < 160 && uitest.Anchor(d) == ""
 	})
 
-	d.AnchorLine = mid + 1 // 大纲里点了“中间一节”
+	uitest.SetAnchorLine(d, mid+1) // 大纲里点了“中间一节”
 	wait("滚到中间", func() bool {
 		rc, ok := tt.Find("中间一节")
-		return ok && rc.H > 0 && rc.Y < 160 && d.AnchorLine == 0
+		return ok && rc.H > 0 && rc.Y < 160 && uitest.AnchorLine(d) == 0
 	})
 
 	chunks := v.chunks
 	a.Exec("view.markdownPreview")
-	wait("源码", func() bool { return !d.Preview })
+	wait("源码", func() bool { return !uitest.Previewing(d) })
 	a.Exec("view.markdownPreview")
-	wait("又是预览", func() bool { return d.Preview && tt.HasText("中间一节") })
+	wait("又是预览", func() bool { return uitest.Previewing(d) && tt.HasText("中间一节") })
 	if mdViewOf(d) != v || len(v.chunks) != len(chunks) || &v.chunks[0] != &chunks[0] {
 		t.Fatal("切回来重新分了段")
 	}
@@ -195,7 +195,7 @@ func TestMarkdownSidePreview(t *testing.T) {
 	writeDoc(t, root, "guide.md", b.String())
 
 	a, tt, wait := newUI(t, ws, "")
-	a.Ed().OpenFile(a.Ws.Repos[0], "guide.md", true)
+	a.Ed().OpenFile(uitest.Repos(a)[0], "guide.md", true)
 	a.Win().RequestFocus(app.FocusEditor)
 	wait("打开 guide.md", func() bool { return tt.Focused("编辑 guide.md") })
 	guide := a.Ed().CurrentDoc()
@@ -225,7 +225,7 @@ func TestMarkdownSidePreview(t *testing.T) {
 	end += 2
 
 	// 编辑器滚到结尾那一节：预览把它滚到最上面
-	guide.Top = end
+	uitest.SetTop(guide, end)
 	wait("预览跟着滚", func() bool {
 		rc, ok := tt.Find("结尾一节")
 		return ok && rc.H > 0 && rc.Y < 200 && rc.X > 720
@@ -243,7 +243,7 @@ func TestMarkdownSidePreview(t *testing.T) {
 	wait("又开了", func() bool { return a.Ed().SidePreviewOf(guide) != nil })
 	a.Ed().RemoveDoc(guide)
 	wait("跟着关", func() bool {
-		return !slices.ContainsFunc(a.Ed().AllDocs(), func(d *docs.Doc) bool { return d.Kind == docs.MDPreview })
+		return !slices.ContainsFunc(a.Ed().AllDocs(), func(d *docs.Doc) bool { return uitest.Kind(d) == docs.MDPreview })
 	})
 }
 
@@ -280,11 +280,11 @@ func TestMarkdownStyledHTML(t *testing.T) {
 		".c { background: #e8f1ff; border: 1px solid #9ab8e8; border-radius: 8px; padding: 10px; }\n</style>\n\n"+
 		"<div class=\"g\">\n  <div class=\"c\">接入层</div>\n  <div class=\"c\">服务层</div>\n  <div class=\"c\">存储层</div>\n</div>\n\n正文。\n")
 	a, tt, wait := newUI(t, ws, "")
-	a.Ed().OpenFile(a.Ws.Repos[0], "arch.md", true)
+	a.Ed().OpenFile(uitest.Repos(a)[0], "arch.md", true)
 	d := a.Ed().CurrentDoc()
-	wait("读好 arch.md", func() bool { return d.Buf != nil })
+	wait("读好 arch.md", func() bool { return uitest.Buf(d) != nil })
 	a.Exec("view.markdownPreview")
-	wait("预览", func() bool { return d.Preview && tt.HasText("存储层") && tt.HasText("正文。") })
+	wait("预览", func() bool { return uitest.Previewing(d) && tt.HasText("存储层") && tt.HasText("正文。") })
 	x, _ := tt.Find("接入层")
 	y, _ := tt.Find("服务层")
 	z, _ := tt.Find("存储层")

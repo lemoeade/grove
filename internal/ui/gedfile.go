@@ -210,7 +210,9 @@ func gedFile(win *app.Window, wsp *app.Workspace, actApp gedFileAppActs, actEd a
 			edComplete(actLSP.Complete, d, false)
 		}
 	}
-	s.Fallback = func(cmd text.Command) bool { return edFallback(win.Settings(), actLSP, actPalette, actEd.RevertHunkAt, d, cmd) }
+	s.Fallback = func(cmd text.Command) bool {
+		return edFallback(win.Settings(), actLSP, actPalette, actEd.RevertHunkAt, d, cmd)
+	}
 	s.Hover = func(line, off int) {
 		if line < 0 {
 			viewOf(d).edOut = true

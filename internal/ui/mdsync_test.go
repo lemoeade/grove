@@ -55,7 +55,7 @@ func TestMarkdownPreviewSync(t *testing.T) {
 	t.Cleanup(func() { app.System.CopyText = keep })
 
 	a, tt, wait := newUI(t, ws, "")
-	a.Ed().OpenFile(a.Ws.Repos[0], "guide.md", true)
+	a.Ed().OpenFile(uitest.Repos(a)[0], "guide.md", true)
 	a.Win().RequestFocus(app.FocusEditor)
 	wait("打开 guide.md", func() bool { return tt.Focused("编辑 guide.md") })
 	guide := a.Ed().CurrentDoc()
@@ -119,16 +119,16 @@ func TestMarkdownPreviewSync(t *testing.T) {
 
 	// 换到 other.md：预览跟过去；锁定以后换回 guide.md 不跟
 	a.Ed().FocusGroup(a.Ed().GroupOf(guide)) // 点过预览：键盘在预览那组，新文件要开在源文件那一组
-	other := a.Ed().OpenFile(a.Ws.Repos[0], "other.md", true)
+	other := a.Ed().OpenFile(uitest.Repos(a)[0], "other.md", true)
 	wait("预览跟到 other.md", func() bool { return uitest.PreviewSource(pv) == other && tt.HasText("另一篇") })
-	if pv.Title != "预览 other.md" {
-		t.Fatalf("标题 %q", pv.Title)
+	if uitest.Title(pv) != "预览 other.md" {
+		t.Fatalf("标题 %q", uitest.Title(pv))
 	}
 	a.Exec("view.markdownLockPreview")
-	if !uitest.PreviewLocked(pv) || pv.Title != "[预览] other.md" || !app.Find("view.markdownLockPreview").Checked(a) {
-		t.Fatalf("没锁上：%v %q", uitest.PreviewLocked(pv), pv.Title)
+	if !uitest.PreviewLocked(pv) || uitest.Title(pv) != "[预览] other.md" || !app.Find("view.markdownLockPreview").Checked(a) {
+		t.Fatalf("没锁上：%v %q", uitest.PreviewLocked(pv), uitest.Title(pv))
 	}
-	a.Ed().OpenFile(a.Ws.Repos[0], "guide.md", true)
+	a.Ed().OpenFile(uitest.Repos(a)[0], "guide.md", true)
 	tt.Frame()
 	tt.Frame()
 	if uitest.PreviewSource(pv) != other || !tt.HasText("另一篇") {
@@ -144,7 +144,7 @@ func TestMarkdownPreviewOrphan(t *testing.T) {
 	writeDoc(t, root, "two.md", "# 第二篇\n")
 	writeDoc(t, root, "three.md", "# 第三篇\n")
 	a, tt, wait := newUI(t, ws, "")
-	one := a.Ed().OpenFile(a.Ws.Repos[0], "one.md", false)
+	one := a.Ed().OpenFile(uitest.Repos(a)[0], "one.md", false)
 	a.Win().RequestFocus(app.FocusEditor)
 	wait("打开 one.md", func() bool { return tt.Focused("编辑 one.md") })
 	eye := app.Tip(i18n.T("Markdown 预览"), "view.markdownPreview")
@@ -156,20 +156,20 @@ func TestMarkdownPreviewOrphan(t *testing.T) {
 	wait("并排预览", func() bool { pv = a.Ed().SidePreviewOf(one); return pv != nil && tt.HasText("第一篇") })
 
 	a.Ed().FocusGroup(a.Ed().GroupOf(one))
-	two := a.Ed().OpenFile(a.Ws.Repos[0], "two.md", false) // 顶掉 one.md
+	two := a.Ed().OpenFile(uitest.Repos(a)[0], "two.md", false) // 顶掉 one.md
 	wait("跟到 two.md", func() bool {
 		return uitest.PreviewSource(pv) == two && tt.HasText("第二篇") && !tt.HasText("源文件的标签关了")
 	})
 
-	a.Ed().OpenFile(a.Ws.Repos[0], "a.txt", false) // 顶掉 two.md，不是 Markdown
+	a.Ed().OpenFile(uitest.Repos(a)[0], "a.txt", false) // 顶掉 two.md，不是 Markdown
 	wait("等下一个 Markdown", func() bool {
 		return tt.HasText("源文件的标签关了") && tt.HasText("打开一个 Markdown 文件，预览就跟过去")
 	})
-	three := a.Ed().OpenFile(a.Ws.Repos[0], "three.md", true)
+	three := a.Ed().OpenFile(uitest.Repos(a)[0], "three.md", true)
 	wait("跟到 three.md", func() bool { return uitest.PreviewSource(pv) == three && tt.HasText("第三篇") })
 
 	a.Exec("view.markdownPreview") // 就地预览里留一个回源码的按钮
-	wait("就地预览", func() bool { return three.Preview })
+	wait("就地预览", func() bool { return uitest.Previewing(three) })
 	if _, ok := tt.Find(app.Tip(i18n.T("显示源码"), "view.markdownPreview")); !ok {
 		t.Fatal("就地预览里没有回源码的按钮")
 	}
@@ -197,7 +197,7 @@ func testPreviewSmooth(t *testing.T, n int) {
 	}
 	writeDoc(t, root, "guide.md", b.String())
 	a, tt, wait := newUI(t, ws, "")
-	a.Ed().OpenFile(a.Ws.Repos[0], "guide.md", true)
+	a.Ed().OpenFile(uitest.Repos(a)[0], "guide.md", true)
 	a.Win().RequestFocus(app.FocusEditor)
 	wait("打开 guide.md", func() bool { return tt.Focused("编辑 guide.md") })
 	guide := a.Ed().CurrentDoc()
@@ -304,7 +304,7 @@ func TestMarkdownPreviewStyleBlock(t *testing.T) {
 	}
 	writeDoc(t, root, "guide.md", b.String())
 	a, tt, wait := newUI(t, ws, "")
-	guide := a.Ed().OpenFile(a.Ws.Repos[0], "guide.md", true)
+	guide := a.Ed().OpenFile(uitest.Repos(a)[0], "guide.md", true)
 	a.Win().RequestFocus(app.FocusEditor)
 	wait("打开 guide.md", func() bool { return tt.Focused("编辑 guide.md") })
 	a.Exec("view.markdownSidePreview")
@@ -358,7 +358,7 @@ func TestMarkdownPreviewSameGroup(t *testing.T) {
 	}
 	writeDoc(t, root, "guide.md", b.String())
 	a, tt, wait := newUI(t, ws, "")
-	guide := a.Ed().OpenFile(a.Ws.Repos[0], "guide.md", true)
+	guide := a.Ed().OpenFile(uitest.Repos(a)[0], "guide.md", true)
 	a.Win().RequestFocus(app.FocusEditor)
 	wait("打开 guide.md", func() bool { return tt.Focused("编辑 guide.md") })
 	a.Exec("view.markdownSidePreview")
@@ -426,7 +426,7 @@ func TestMarkdownPreviewTableSteady(t *testing.T) {
 	root, ws := testutil.TempRepo(t)
 	writeDoc(t, root, "guide.md", mdTableDoc())
 	a, tt, wait := newUI(t, ws, "")
-	guide := a.Ed().OpenFile(a.Ws.Repos[0], "guide.md", true)
+	guide := a.Ed().OpenFile(uitest.Repos(a)[0], "guide.md", true)
 	a.Win().RequestFocus(app.FocusEditor)
 	wait("打开 guide.md", func() bool { return tt.Focused("编辑 guide.md") })
 	a.Exec("view.markdownSidePreview")
@@ -480,7 +480,7 @@ func TestMarkdownPreviewTail(t *testing.T) {
 	writeDoc(t, root, "guide.md", src)
 	writeDoc(t, root, "short.md", "# 短\n\n一段。\n")
 	a, tt, wait := newUI(t, ws, "")
-	guide := a.Ed().OpenFile(a.Ws.Repos[0], "guide.md", true)
+	guide := a.Ed().OpenFile(uitest.Repos(a)[0], "guide.md", true)
 	a.Win().RequestFocus(app.FocusEditor)
 	wait("打开 guide.md", func() bool { return tt.Focused("编辑 guide.md") })
 	a.Exec("view.markdownSidePreview")
@@ -512,7 +512,7 @@ func TestMarkdownPreviewTail(t *testing.T) {
 
 	// 一屏放得下的：底下只留原来那一点，不能滚
 	a2, tt2, wait2 := newUI(t, ws, "")
-	short := a2.Ed().OpenFile(a2.Ws.Repos[0], "short.md", true)
+	short := a2.Ed().OpenFile(uitest.Repos(a2)[0], "short.md", true)
 	a2.Win().RequestFocus(app.FocusEditor)
 	wait2("打开 short.md", func() bool { return tt2.Focused("编辑 short.md") })
 	a2.Exec("view.markdownSidePreview")

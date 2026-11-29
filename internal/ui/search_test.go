@@ -19,7 +19,7 @@ import (
 func TestSearchPage(t *testing.T) {
 	_, ws := testutil.TempRepo(t)
 	a, tt, wait := newUI(t, ws, "")
-	r := a.Ws.Repos[0]
+	r := uitest.Repos(a)[0]
 	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	s := a.Ws.SearchView()
@@ -29,7 +29,7 @@ func TestSearchPage(t *testing.T) {
 		t.Helper()
 		wait(want, func() bool {
 			text, _ := a.Search().SearchSummary()
-			return s.Searches() > seen && !s.Running && strings.Contains(text, want)
+			return s.Searches() > seen && !uitest.SearchRunning(a) && strings.Contains(text, want)
 		})
 		seen = s.Searches()
 		tt.Frame()
@@ -49,10 +49,10 @@ func TestSearchPage(t *testing.T) {
 	// 点那一处："第 20 行（改过）"里"改"在第 13 个字节
 	mustClickRow(t, tt, "结果 demo/a.txt:20:14")
 	d := a.Ed().CurrentDoc()
-	if d == nil || d.Rel != "a.txt" || d.Pinned {
+	if d == nil || uitest.Rel(d) != "a.txt" || uitest.Pinned(d) {
 		t.Fatalf("没在预览标签里打开 a.txt：%+v", d)
 	}
-	wait("读 a.txt", func() bool { return d.Buf != nil })
+	wait("读 a.txt", func() bool { return uitest.Buf(d) != nil })
 	tt.Frame()
 	if p, _ := d.Cursor(); p.Line != 19 || uitest.Selected(d) != "改过" {
 		t.Fatalf("光标 %+v 选中 %q", p, uitest.Selected(d))
@@ -62,19 +62,19 @@ func TestSearchPage(t *testing.T) {
 	}
 	tt.Key(0, wui.KeyEnter)
 	tt.Frame()
-	if !d.Pinned || a.Ed().CurrentDoc() != d {
+	if !uitest.Pinned(d) || a.Ed().CurrentDoc() != d {
 		t.Errorf("回车应固定标签")
 	}
 	// ← 收起文件，→ 展开
 	tt.Key(0, wui.KeyLeft)
 	tt.Frame()
-	if len(s.Rows) != 1 || s.Rows[0].Open || tt.HasText("结果 demo/a.txt:20:14") {
-		t.Fatalf("← 没收起：%+v", s.Rows)
+	if len(uitest.SearchRows(a)) != 1 || uitest.SearchRows(a)[0].Open || tt.HasText("结果 demo/a.txt:20:14") {
+		t.Fatalf("← 没收起：%+v", uitest.SearchRows(a))
 	}
 	tt.Key(0, wui.KeyRight)
 	tt.Frame()
-	if len(s.Rows) != 2 {
-		t.Fatalf("→ 没展开：%+v", s.Rows)
+	if len(uitest.SearchRows(a)) != 2 {
+		t.Fatalf("→ 没展开：%+v", uitest.SearchRows(a))
 	}
 
 	// 区分大小写 / 全字匹配 / 正则
@@ -112,10 +112,10 @@ func TestSearchPage(t *testing.T) {
 	mustClick(t, tt, "搜索文字")
 	tt.Key(0, wui.KeyDown)
 	tt.Frame()
-	if s.Sel != 1 || !tt.Focused("结果 demo/README.md:3:1") {
-		t.Fatalf("↓ 后 sel=%d", s.Sel)
+	if uitest.SearchSel(a) != 1 || !tt.Focused("结果 demo/README.md:3:1") {
+		t.Fatalf("↓ 后 sel=%d", uitest.SearchSel(a))
 	}
-	if c := a.Ed().CurrentDoc(); c == nil || c.Rel != "README.md" {
+	if c := a.Ed().CurrentDoc(); c == nil || uitest.Rel(c) != "README.md" {
 		t.Fatalf("↓ 没打开第一处：%+v", c)
 	}
 }
@@ -129,7 +129,7 @@ func TestSearchAlsoIgnoredBig(t *testing.T) {
 	repo.Write("out/x.log", "第二\n")
 	repo.Write("big.txt", strings.Repeat("0123456789\n", 3<<20/11)+"第三\n")
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
-	r := a.Ws.Repos[0]
+	r := uitest.Repos(a)[0]
 	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	s := a.Ws.SearchView()
@@ -138,7 +138,7 @@ func TestSearchAlsoIgnoredBig(t *testing.T) {
 		t.Helper()
 		wait(want, func() bool {
 			text, _ := a.Search().SearchSummary()
-			return s.Searches() > seen && !s.Running && strings.Contains(text, want)
+			return s.Searches() > seen && !uitest.SearchRunning(a) && strings.Contains(text, want)
 		})
 		seen = s.Searches()
 		tt.Frame()
@@ -172,8 +172,8 @@ func TestSearchAlsoIgnoredBig(t *testing.T) {
 	expect("3 处，3 个文件")
 	mustClick(t, tt, "包含 / 排除的文件")
 	expect("1 处，1 个文件")
-	if s.Query.Ignored || s.Query.Big {
-		t.Errorf("收起没清：%+v", s.Query)
+	if uitest.SearchQuery(a).Ignored || uitest.SearchQuery(a).Big {
+		t.Errorf("收起没清：%+v", uitest.SearchQuery(a))
 	}
 
 	// 最近搜索那一行带灰字，点了开关跟着回来、包含 / 排除展开
@@ -184,8 +184,8 @@ func TestSearchAlsoIgnoredBig(t *testing.T) {
 	mustText(t, tt, "最近搜索 第  忽略 大")
 	mustClick(t, tt, "最近搜索 第  忽略 大")
 	expect("3 处，3 个文件")
-	if !s.Globs || !s.Query.Ignored || !s.Query.Big || !tt.HasText("也搜被忽略的文件（.gitignore）") {
-		t.Errorf("点了最近搜索：globs=%v %+v", s.Globs, s.Query)
+	if !uitest.SearchGlobs(a) || !uitest.SearchQuery(a).Ignored || !uitest.SearchQuery(a).Big || !tt.HasText("也搜被忽略的文件（.gitignore）") {
+		t.Errorf("点了最近搜索：globs=%v %+v", uitest.SearchGlobs(a), uitest.SearchQuery(a))
 	}
 }
 
@@ -197,7 +197,7 @@ func TestSearchMultiLine(t *testing.T) {
 	repo.Write("c.txt", "foo bar\n")
 	repo.Commit("初始")
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
-	r := a.Ws.Repos[0]
+	r := uitest.Repos(a)[0]
 	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	s := a.Ws.SearchView()
@@ -209,20 +209,20 @@ func TestSearchMultiLine(t *testing.T) {
 	wait("换成多行的框", func() bool { return wsOf(a.W, a.Ws).multiQ })
 	tt.Frame()
 	tt.Frame()
-	if s.Query.Text != "foo\n" || !tt.Focused("搜索文字") {
-		t.Fatalf("⇧⏎：%q，焦点在搜索框 %v", s.Query.Text, tt.Focused("搜索文字"))
+	if uitest.SearchQuery(a).Text != "foo\n" || !tt.Focused("搜索文字") {
+		t.Fatalf("⇧⏎：%q，焦点在搜索框 %v", uitest.SearchQuery(a).Text, tt.Focused("搜索文字"))
 	}
 	tt.Type("bar") // 光标在换行后面
 	tt.Frame()
-	if s.Query.Text != "foo\nbar" {
-		t.Fatalf("多行的框里打字：%q", s.Query.Text)
+	if uitest.SearchQuery(a).Text != "foo\nbar" {
+		t.Fatalf("多行的框里打字：%q", uitest.SearchQuery(a).Text)
 	}
 	if two, _ := tt.Find("搜索文字"); two.H <= one.H {
 		t.Errorf("多行的框没变高：%v → %v", one, two)
 	}
 	wait("搜 foo⏎bar", func() bool {
-		ms := s.Res.Matches
-		return s.Done && !s.Running && len(ms) == 2 && ms[0].Preview == "foo⏎bar"
+		ms := uitest.SearchResult(a).Matches
+		return uitest.SearchDone(a) && len(ms) == 2 && ms[0].Preview == "foo⏎bar"
 	})
 	tt.Frame()
 	mustText(t, tt, "2 处，2 个文件")
@@ -233,7 +233,7 @@ func TestSearchMultiLine(t *testing.T) {
 	// 打开 CRLF 的那处：选中整个匹配（缓冲区里没有 \r）
 	mustClickRow(t, tt, "结果 demo/b.txt:1:1")
 	d := a.Ed().CurrentDoc()
-	wait("读 b.txt", func() bool { return d != nil && d.Buf != nil && uitest.Selected(d) != "" })
+	wait("读 b.txt", func() bool { return d != nil && uitest.Buf(d) != nil && uitest.Selected(d) != "" })
 	if got := uitest.Selected(d); got != "foo\nbar" {
 		t.Errorf("选中 %q", got)
 	}
@@ -246,8 +246,8 @@ func TestSearchMultiLine(t *testing.T) {
 	wait("替换框换成多行的", func() bool { return wsOf(a.W, a.Ws).multiR })
 	tt.Frame()
 	tt.Frame()
-	if s.Replace != "x\ny" || s.Preview(0) != "x⏎y" {
-		t.Fatalf("替换框：%q 预览 %q", s.Replace, s.Preview(0))
+	if uitest.ReplaceText(a) != "x\ny" || s.Preview(0) != "x⏎y" {
+		t.Fatalf("替换框：%q 预览 %q", uitest.ReplaceText(a), s.Preview(0))
 	}
 	tt.Key(0, wui.KeyEnter)
 	wait("问全部替换", func() bool { return a.Win().Confirming() != nil })
@@ -264,16 +264,16 @@ func TestSearchMultiLine(t *testing.T) {
 	// 回车搜索记进最近搜索（⏎ 画出来），清空回到一行、焦点还在
 	mustClick(t, tt, "搜索文字")
 	tt.Key(0, wui.KeyEnter)
-	wait("记进最近搜索", func() bool { return len(a.W.Shared.SearchHistory) > 0 })
-	if got := a.W.Shared.SearchHistory[0].Text; got != "foo\nbar" {
+	wait("记进最近搜索", func() bool { return len(uitest.Shared(a).SearchHistory) > 0 })
+	if got := uitest.Shared(a).SearchHistory[0].Text; got != "foo\nbar" {
 		t.Errorf("最近搜索 %q", got)
 	}
 	tt.Key(wui.Cmd, wui.KeyA)
 	tt.Key(0, wui.KeyBackspace)
 	tt.Frame()
 	tt.Frame()
-	if wsOf(a.W, a.Ws).multiQ || s.Query.Text != "" || !tt.Focused("搜索文字") {
-		t.Fatalf("清空：multi=%v %q 焦点 %v", wsOf(a.W, a.Ws).multiQ, s.Query.Text, tt.Focused("搜索文字"))
+	if wsOf(a.W, a.Ws).multiQ || uitest.SearchQuery(a).Text != "" || !tt.Focused("搜索文字") {
+		t.Fatalf("清空：multi=%v %q 焦点 %v", wsOf(a.W, a.Ws).multiQ, uitest.SearchQuery(a).Text, tt.Focused("搜索文字"))
 	}
 	if back, _ := tt.Find("搜索文字"); back.H != one.H {
 		t.Errorf("回到一行的高 %v，原来 %v", back.H, one.H)
@@ -298,25 +298,24 @@ func TestSearchBoxCaret(t *testing.T) {
 	repo.Write("a.txt", "foo\nbar\n")
 	repo.Commit("初始")
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
-	r := a.Ws.Repos[0]
+	r := uitest.Repos(a)[0]
 	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
-	s := a.Ws.SearchView()
 	tt.Key(wui.Cmd|wui.Shift, wui.KeyF)
 	tt.Frame()
 	tt.Type("abc")
 	tt.Frame()
 	mustClick(t, tt, "清除")
 	tt.Frame()
-	if s.Query.Text != "" || !tt.Focused("搜索文字") || tt.HasText("清除") {
-		t.Fatalf("点清空：%q，焦点在框里 %v", s.Query.Text, tt.Focused("搜索文字"))
+	if uitest.SearchQuery(a).Text != "" || !tt.Focused("搜索文字") || tt.HasText("清除") {
+		t.Fatalf("点清空：%q，焦点在框里 %v", uitest.SearchQuery(a).Text, tt.Focused("搜索文字"))
 	}
 	tt.Type("abc")
 	tt.Frame()
 	tt.Key(0, wui.KeyEscape)
 	tt.Frame()
-	if s.Query.Text != "" || !tt.Focused("搜索文字") {
-		t.Fatalf("Esc：%q，焦点在框里 %v", s.Query.Text, tt.Focused("搜索文字"))
+	if uitest.SearchQuery(a).Text != "" || !tt.Focused("搜索文字") {
+		t.Fatalf("Esc：%q，焦点在框里 %v", uitest.SearchQuery(a).Text, tt.Focused("搜索文字"))
 	}
 	tt.Type("foobar")
 	for range 3 {
@@ -326,8 +325,10 @@ func TestSearchBoxCaret(t *testing.T) {
 	wait("换成多行的框", func() bool { return wsOf(a.W, a.Ws).multiQ })
 	tt.Frame()
 	tt.Frame()
-	if s.Query.Text != "foo\nbar" || !tt.Focused("搜索文字") {
-		t.Fatalf("⇧⏎ 没插在光标处：%q，焦点在框里 %v", s.Query.Text, tt.Focused("搜索文字"))
+	if uitest.SearchQuery(a).Text != "foo\nbar" || !tt.Focused("搜索文字") {
+		t.Fatalf("⇧⏎ 没插在光标处：%q，焦点在框里 %v", uitest.SearchQuery(a).Text, tt.Focused("搜索文字"))
 	}
-	wait("搜 foo⏎bar", func() bool { return s.Done && !s.Running && len(s.Res.Matches) == 1 })
+	wait("搜 foo⏎bar", func() bool {
+		return uitest.SearchDone(a) && len(uitest.SearchResult(a).Matches) == 1
+	})
 }

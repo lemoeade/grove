@@ -18,12 +18,12 @@ func mergeUI(t *testing.T, base, ours, theirs string) (*app.App, *app.Repo, *wui
 	t.Helper()
 	repo := testutil.ConflictRepo(t, "merge", "c.txt", base, ours, theirs)
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
-	r := a.Ws.Repos[0]
+	r := uitest.Repos(a)[0]
 	a.Exec("view.git")
 	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
-	if r.Status.Conflicts != 1 {
-		t.Fatalf("应有 1 个冲突: %+v", r.Status)
+	if uitest.Status(r).Conflicts != 1 {
+		t.Fatalf("应有 1 个冲突: %+v", uitest.Status(r))
 	}
 	return a, r, tt, wait
 }
@@ -34,7 +34,7 @@ func TestMergeBar(t *testing.T) {
 	a, r, tt, wait := mergeUI(t, "a\n2\n3\n4\n5\n6\n7\nz\n",
 		"a\n我的二\n3\n4\n5\n6\n我的七\nz\n", "a\n他们的二\n3\n4\n5\n6\n他们的七\nz\n")
 	d := a.Ed().OpenFile(r, "c.txt", true)
-	wait("读文件", func() bool { return d.Buf != nil })
+	wait("读文件", func() bool { return uitest.Buf(d) != nil })
 	tt.Frame()
 	mustText(t, tt, "第 1 / 2 处冲突")
 	mustText(t, tt, "2 处冲突") // 状态栏
@@ -81,10 +81,10 @@ func TestMergeBar(t *testing.T) {
 	accessCheck(t, tt, "冲突标记都处理完了")
 
 	mustClick(t, tt, "标记为已解决")
-	wait("暂存", func() bool { return uitest.Idle(r)() && r.Status.Conflicts == 0 })
+	wait("暂存", func() bool { return uitest.Idle(r)() && uitest.Status(r).Conflicts == 0 })
 	tt.Frame()
-	if d.Modified() || r.Status.Staged != 1 || shows(tt, "冲突标记都处理完了") {
-		t.Errorf("标记后: 没保存 %v，%+v", d.Modified(), r.Status)
+	if d.Modified() || uitest.Status(r).Staged != 1 || shows(tt, "冲突标记都处理完了") {
+		t.Errorf("标记后: 没保存 %v，%+v", d.Modified(), uitest.Status(r))
 	}
 }
 
@@ -99,10 +99,10 @@ func TestConflictRowOpensEditor(t *testing.T) {
 	x, y := row.X+row.W/2, row.Y+row.H/2
 
 	mustClickRow(t, tt, "c.txt")
-	wait("打开文件", func() bool { d := a.Ed().CurrentDoc(); return d != nil && d.Buf != nil })
+	wait("打开文件", func() bool { d := a.Ed().CurrentDoc(); return d != nil && uitest.Buf(d) != nil })
 	tt.Frame()
-	if d := a.Ed().CurrentDoc(); d.Kind != docs.File || d.Rel != "c.txt" {
-		t.Fatalf("单击冲突行应开文件，开的是 %v %q", d.Kind, d.Title)
+	if d := a.Ed().CurrentDoc(); uitest.Kind(d) != docs.File || uitest.Rel(d) != "c.txt" {
+		t.Fatalf("单击冲突行应开文件，开的是 %v %q", uitest.Kind(d), uitest.Title(d))
 	}
 	mustText(t, tt, "第 1 / 1 处冲突")
 	if uitest.GitSel(a) < 0 || a.Git().GitRows()[uitest.GitSel(a)].Change.Kind != git.Conflict {
@@ -121,8 +121,8 @@ func TestConflictRowOpensEditor(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if d := a.Ed().CurrentDoc(); d.Kind != docs.Diff || d.Change.Code != 'U' {
-		t.Fatalf("应开 HEAD ↔ 工作区的 Diff: %v %q", d.Kind, d.Title)
+	if d := a.Ed().CurrentDoc(); uitest.Kind(d) != docs.Diff || uitest.Change(d).Code != 'U' {
+		t.Fatalf("应开 HEAD ↔ 工作区的 Diff: %v %q", uitest.Kind(d), uitest.Title(d))
 	}
 
 	tt.RightClickAt(x, y)
@@ -132,10 +132,10 @@ func TestConflictRowOpensEditor(t *testing.T) {
 	}
 	tt.Frame()
 	s := a.Ed().CurrentDoc()
-	if s.Kind != docs.Diff || s.Change.Code != 'S' || s.Title != "c.txt（两边）" {
-		t.Fatalf("应开两边的 diff: %v %q", s.Kind, s.Title)
+	if uitest.Kind(s) != docs.Diff || uitest.Change(s).Code != 'S' || uitest.Title(s) != "c.txt（两边）" {
+		t.Fatalf("应开两边的 diff: %v %q", uitest.Kind(s), uitest.Title(s))
 	}
-	wait("读两边", func() bool { return !s.Loading })
+	wait("读两边", func() bool { return !uitest.Loading(s) })
 	tt.Frame()
 	mustText(t, tt, "我们的（:2）↔ 他们的（:3）")
 	if n := len(a.Ed().AllDocs()); n != 3 {
@@ -151,8 +151,8 @@ func TestConflictRowOpensEditor(t *testing.T) {
 	mustClick(t, tt, "标记为已解决")
 	mustText(t, tt, "还有 1 处冲突标记，标成已解决？")
 	mustClick(t, tt, "取消")
-	if r.Status.Conflicts != 1 {
-		t.Errorf("取消了还是暂存了: %+v", r.Status)
+	if uitest.Status(r).Conflicts != 1 {
+		t.Errorf("取消了还是暂存了: %+v", uitest.Status(r))
 	}
 }
 
@@ -162,7 +162,7 @@ func conflictPaint(d *docs.Doc) (backs, bars int) {
 	if fill == nil {
 		return 0, 0
 	}
-	for i := range d.Buf.LineCount() {
+	for i := range uitest.Buf(d).LineCount() {
 		back, bar := fill(i)
 		if back != (wui.Color{}) {
 			backs++

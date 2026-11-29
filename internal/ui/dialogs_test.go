@@ -111,14 +111,14 @@ func TestGoToHunk(t *testing.T) {
 	}
 	r.Write("a.txt", strings.Join(lines, "\n")+"\n")
 	a, tt, wait := newUI(t, testutil.Workspace(t, r.Root), "")
-	repo := a.Ws.Repos[0]
+	repo := uitest.Repos(a)[0]
 	a.Exec("view.git")
 	a.Repos().RefreshRepo(repo, app.WhyManual)
 	wait("git status", uitest.Idle(repo))
 	a.Ed().OpenDiff(repo, git.Change{Kind: git.Unstaged, Code: 'M', Path: "a.txt"}, true)
 	wait("a.txt 的 diff", func() bool { return diffDoc(a, "") != nil })
 	d := diffDoc(a, "")
-	if n := len(d.DiffModel.Hunks()); n != 3 {
+	if n := len(uitest.DiffModel(d).Hunks()); n != 3 {
 		t.Fatalf("a.txt 应有 3 处改动，有 %d", n)
 	}
 	prev := app.Tip(i18n.T("上一处改动"), "diff.prevHunk")
@@ -162,7 +162,7 @@ func TestBranchDialogBackdrop(t *testing.T) {
 	r.Write("a.txt", "a\n")
 	r.Commit("初始")
 	a, tt, wait := newUI(t, testutil.Workspace(t, r.Root), "")
-	repo := a.Ws.Repos[0]
+	repo := uitest.Repos(a)[0]
 	a.Repos().RefreshRepo(repo, app.WhyManual)
 	wait("git status", uitest.Idle(repo))
 	a.Ed().ShowSidebar(workspace.ModeGit)
@@ -180,7 +180,7 @@ func TestBranchDialogBackdrop(t *testing.T) {
 		if a.BranchDlg() == nil {
 			t.Fatalf("第 %d 次没开", i)
 		}
-		mustText(t, tt, i18n.Tf("在 %s 里从 %s 新建并切换过去", repo.Name, repo.Status.Branch))
+		mustText(t, tt, i18n.Tf("在 %s 里从 %s 新建并切换过去", uitest.RepoName(repo), uitest.Status(repo).Branch))
 		tt.Type("x")
 		tt.Frame()
 		tt.ClickAt(at[0], at[1])

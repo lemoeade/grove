@@ -32,21 +32,23 @@ func TestCommitAmend(t *testing.T) {
 	ws := testutil.Workspace(t, repo.Root)
 
 	a, tt, wait := newUI(t, ws, "")
-	a.W.Shared.CommitMsgs = []string{"甲", "乙"}
-	r := a.Ws.Repos[0]
+	uitest.Shared(a).CommitMsgs = []string{"甲", "乙"}
+	r := uitest.Repos(a)[0]
 	a.Exec("view.git")
 	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	head := repo.Git("rev-parse", "HEAD")
-	if !r.Extra.HasRemote || !r.Extra.Unpushed[head] || len(r.Extra.Unpushed) != 1 || r.Extra.HeadPushed() {
-		t.Fatalf("应只有 HEAD 没推送: %+v", r.Extra)
+	if !uitest.Extra(r).HasRemote || !uitest.Extra(r).Unpushed[head] || len(uitest.Extra(r).Unpushed) != 1 || uitest.Extra(r).HeadPushed() {
+		t.Fatalf("应只有 HEAD 没推送: %+v", uitest.Extra(r))
 	}
 
 	// 右栏：没推送的那个提交带标记
 	if !uitest.RightBar(a) {
 		a.Exec("view.right")
 	}
-	wait("历史", func() bool { return r.Hist.Loaded && !r.Hist.Loading && len(r.Hist.Commits) == 2 })
+	wait("历史", func() bool {
+		return uitest.HistReady(r.History()) && len(uitest.Commits(r.History())) == 2
+	})
 	if n := countText(tt, "未推送"); n != 1 {
 		t.Errorf("历史里应有 1 个未推送标记，有 %d 个", n)
 	}
@@ -70,8 +72,8 @@ func TestCommitAmend(t *testing.T) {
 	if n := repo.Git("rev-list", "--count", "HEAD"); n != "2" {
 		t.Errorf("修改后应还是 2 个提交，有 %s 个", n)
 	}
-	if want := []string{"第二次（改过）", "甲", "乙"}; !slices.Equal(a.W.Shared.CommitMsgs, want) {
-		t.Errorf("提交信息历史 %q，应为 %q", a.W.Shared.CommitMsgs, want)
+	if want := []string{"第二次（改过）", "甲", "乙"}; !slices.Equal(uitest.Shared(a).CommitMsgs, want) {
+		t.Errorf("提交信息历史 %q，应为 %q", uitest.Shared(a).CommitMsgs, want)
 	}
 	if !slices.Contains(outputTitles(a), "$ git commit -q -m 第二次（改过） --amend") {
 		t.Errorf("输出栏没记这条命令: %q", outputTitles(a))
@@ -105,7 +107,7 @@ func TestCommitAmend(t *testing.T) {
 	// 推送之后再修改：先问，取消就不动
 	repo.Git("push", "-q", "origin", "main")
 	a.Repos().RefreshRepo(r, app.WhyManual)
-	wait("推送后的状态", func() bool { return uitest.Idle(r)() && r.Extra.HeadPushed() })
+	wait("推送后的状态", func() bool { return uitest.Idle(r)() && uitest.Extra(r).HeadPushed() })
 	wait("标记消失", func() bool { return countText(tt, "未推送") == 0 })
 	chooseCommitMenu(t, tt, "修改上一次提交…")
 	wait("上一次的信息", func() bool { return uitest.CommitMsg(r) == "第二次（改过）" })
@@ -137,12 +139,12 @@ func TestAbortMerge(t *testing.T) {
 	ws := testutil.Workspace(t, repo.Root)
 
 	a, tt, wait := newUI(t, ws, "")
-	r := a.Ws.Repos[0]
+	r := uitest.Repos(a)[0]
 	a.Exec("view.git")
 	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
-	if r.Extra.Ongoing != git.Merging || r.Status.Conflicts != 1 {
-		t.Fatalf("应在合并、1 个冲突: %v %+v", r.Extra.Ongoing, r.Status)
+	if uitest.Extra(r).Ongoing != git.Merging || uitest.Status(r).Conflicts != 1 {
+		t.Fatalf("应在合并、1 个冲突: %v %+v", uitest.Extra(r).Ongoing, uitest.Status(r))
 	}
 	mustText(t, tt, "合并中")
 	if !a.CanRun(app.Find("git.abort")) {
@@ -156,9 +158,9 @@ func TestAbortMerge(t *testing.T) {
 	}
 	mustClick(t, tt, "中止合并")
 	mustClick(t, tt, "中止")
-	wait("中止完成", func() bool { return uitest.Idle(r)() && r.Extra.Ongoing == git.NoOp })
-	if r.Status.Count != 0 || shows(tt, "合并中") || shows(tt, "中止合并") {
-		t.Errorf("中止后应干净: %+v", r.Status)
+	wait("中止完成", func() bool { return uitest.Idle(r)() && uitest.Extra(r).Ongoing == git.NoOp })
+	if uitest.Status(r).Count != 0 || shows(tt, "合并中") || shows(tt, "中止合并") {
+		t.Errorf("中止后应干净: %+v", uitest.Status(r))
 	}
 	if got, _ := os.ReadFile(filepath.Join(repo.Root, "c.txt")); string(got) != "主线上改的\n" {
 		t.Errorf("中止后 c.txt 是 %q", got)
@@ -176,7 +178,7 @@ func TestCommitButton(t *testing.T) {
 	repo.Commit("初始提交")
 	ws := testutil.Workspace(t, repo.Root)
 	a, tt, wait := newUI(t, ws, "")
-	r := a.Ws.Repos[0]
+	r := uitest.Repos(a)[0]
 	a.Exec("view.git")
 	n := 0
 	for _, want := range []int{12, 120} {
@@ -185,7 +187,7 @@ func TestCommitButton(t *testing.T) {
 		}
 		repo.Git("add", "-A")
 		a.Repos().RefreshRepo(r, app.WhyManual)
-		wait("git status", func() bool { return uitest.Idle(r)() && r.Status.Staged == want })
+		wait("git status", func() bool { return uitest.Idle(r)() && uitest.Status(r).Staged == want })
 		if !r.CommitShown() {
 			a.Git().OpenCommit(r)
 		}
@@ -248,11 +250,11 @@ func TestCommitButton(t *testing.T) {
 	}
 	_ = tt.Click(label)
 	tt.Frame()
-	if len(uitest.Ops(r).Queue) != 1 {
-		t.Errorf("灰着的按钮点了又排了一条：%d", len(uitest.Ops(r).Queue))
+	if len(uitest.Queued(r)) != 1 {
+		t.Errorf("灰着的按钮点了又排了一条：%d", len(uitest.Queued(r)))
 	}
 	a.Ops().CancelOp(r) // 慢命令取消了，排着的提交接着跑完
-	wait("提交完", func() bool { return uitest.Idle(r)() && r.Status.Staged == 0 })
+	wait("提交完", func() bool { return uitest.Idle(r)() && uitest.Status(r).Staged == 0 })
 	if got := repo.Git("log", "-1", "--format=%s"); got != "一百二十个" {
 		t.Errorf("最新提交 %q", got)
 	}
@@ -265,10 +267,10 @@ func TestCommitAllButton(t *testing.T) {
 	repo.Commit("初始提交")
 	repo.Write("a.txt", "b\n")
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
-	r := a.Ws.Repos[0]
+	r := uitest.Repos(a)[0]
 	a.Exec("view.git")
 	a.Repos().RefreshRepo(r, app.WhyManual)
-	wait("读状态", func() bool { return uitest.Idle(r)() && r.Status.Unstaged == 1 })
+	wait("读状态", func() bool { return uitest.Idle(r)() && uitest.Status(r).Unstaged == 1 })
 	a.Git().OpenCommit(r)
 	uitest.SetCommitMsg(r, "一个文件")
 	tt.Frame()
@@ -276,11 +278,11 @@ func TestCommitAllButton(t *testing.T) {
 
 	repo.Write("new.txt", "新\n")
 	a.Repos().RefreshRepo(r, app.WhyManual)
-	wait("读到未跟踪的", func() bool { return uitest.Idle(r)() && r.Status.Untracked == 1 })
+	wait("读到未跟踪的", func() bool { return uitest.Idle(r)() && uitest.Status(r).Untracked == 1 })
 	uitest.SetCommitMsg(r, "全部")
 	tt.Frame()
 	mustClick(t, tt, i18n.Tf("提交全部 %s 个文件", "2"))
-	wait("提交完", func() bool { return uitest.Idle(r)() && r.Status.Count == 0 })
+	wait("提交完", func() bool { return uitest.Idle(r)() && uitest.Status(r).Count == 0 })
 	if got := repo.Git("show", "--format=%s", "--name-only", "HEAD"); !strings.Contains(got, "全部") || !strings.Contains(got, "a.txt") || !strings.Contains(got, "new.txt") {
 		t.Errorf("最新提交 %q", got)
 	}
@@ -299,14 +301,14 @@ func TestCommitStagedOnly(t *testing.T) {
 	repo.Write("b.txt", "b2\n")
 	repo.Git("add", "a.txt")
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
-	r := a.Ws.Repos[0]
+	r := uitest.Repos(a)[0]
 	a.Exec("view.git")
 	a.Repos().RefreshRepo(r, app.WhyManual)
-	wait("读状态", func() bool { return uitest.Idle(r)() && r.Status.Staged == 1 })
+	wait("读状态", func() bool { return uitest.Idle(r)() && uitest.Status(r).Staged == 1 })
 	uitest.SetCommitMsg(r, "只提交 a")
 	tt.Frame()
 	mustClick(t, tt, i18n.Tn("提交 %d 个文件", 1))
-	wait("提交完", func() bool { return uitest.Idle(r)() && r.Status.Staged == 0 && r.Status.Unstaged == 1 })
+	wait("提交完", func() bool { return uitest.Idle(r)() && uitest.Status(r).Staged == 0 && uitest.Status(r).Unstaged == 1 })
 	if got := repo.Git("show", "--format=", "--name-only", "HEAD"); got != "a.txt" {
 		t.Errorf("提交里的文件 %q", got)
 	}
@@ -323,10 +325,10 @@ func TestCommitAndPush(t *testing.T) {
 	repo.Git("push", "-q", "-u", "origin", "main")
 	repo.Write("a.txt", "b\n")
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
-	r := a.Ws.Repos[0]
+	r := uitest.Repos(a)[0]
 	a.Exec("view.git")
 	a.Repos().RefreshRepo(r, app.WhyManual)
-	wait("读状态", func() bool { return uitest.Idle(r)() && r.Status.Unstaged == 1 })
+	wait("读状态", func() bool { return uitest.Idle(r)() && uitest.Status(r).Unstaged == 1 })
 	tt.Frame()
 
 	openCommitMenu(t, tt)
@@ -341,7 +343,7 @@ func TestCommitAndPush(t *testing.T) {
 	tt.Frame()
 	chooseCommitMenu(t, tt, "提交并推送")
 	wait("推送完", func() bool {
-		return uitest.Idle(r)() && r.Status.Count == 0 && repo.Git("rev-parse", "HEAD") == repo.Git("rev-parse", "origin/main")
+		return uitest.Idle(r)() && uitest.Status(r).Count == 0 && repo.Git("rev-parse", "HEAD") == repo.Git("rev-parse", "origin/main")
 	})
 	if got := repo.Git("log", "-1", "--format=%s", "origin/main"); got != "推上去" {
 		t.Errorf("远程最新提交 %q", got)
@@ -413,7 +415,7 @@ func countText(tt *wui.Tester, s string) int {
 // outputTitles 是输出栏里每条命令的标题。
 func outputTitles(a *app.App) []string {
 	var out []string
-	for _, o := range a.W.Output {
+	for _, o := range uitest.Output(a) {
 		out = append(out, o.Title)
 	}
 	return out

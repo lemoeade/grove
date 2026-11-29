@@ -25,11 +25,11 @@ func TestTreeFileOps(t *testing.T) {
 		trashed = append(trashed, p)
 		return os.Rename(p, filepath.Join(trashDir, filepath.Base(p)))
 	}
-	r := a.Ws.Repos[0]
+	r := uitest.Repos(a)[0]
 	a.Exec("view.files")
 	a.Repos().RefreshRepo(r, app.WhyManual)
 	a.Tree().EnsureFiles(r)
-	wait("文件树", func() bool { return uitest.Idle(r)() && r.Files.Loaded && tt.HasText("a.txt") })
+	wait("文件树", func() bool { return uitest.Idle(r)() && uitest.Files(r).Loaded && tt.HasText("a.txt") })
 
 	// ⌘N：树里出来一个输入框，焦点在它上面
 	tt.Key(wui.Cmd, wui.KeyN)
@@ -55,14 +55,14 @@ func TestTreeFileOps(t *testing.T) {
 	tt.Key(0, wui.KeyEnter)
 	wait("建好并打开", func() bool {
 		d := a.Ed().CurrentDoc()
-		return d != nil && d.Rel == "notes/todo.md" && d.Buf != nil && tt.Focused("编辑 todo.md") && tt.HasText("todo.md")
+		return d != nil && uitest.Rel(d) == "notes/todo.md" && uitest.Buf(d) != nil && tt.Focused("编辑 todo.md") && tt.HasText("todo.md")
 	})
 	if _, err := os.Stat(filepath.Join(root, "notes", "todo.md")); err != nil {
 		t.Fatal(err)
 	}
 
 	// 右键 notes → 新建文件夹…
-	wait("树里有 notes", func() bool { return !r.Files.Loading && tt.HasText("notes") })
+	wait("树里有 notes", func() bool { return !uitest.Files(r).Loading && tt.HasText("notes") })
 	mustRightClickRow(t, tt, "notes", "新建文件夹…")
 	wait("文件夹输入框", func() bool { return tt.Focused("新文件夹名") })
 	tt.Type("drafts")
@@ -105,5 +105,5 @@ func TestTreeFileOps(t *testing.T) {
 }
 
 func hasFile(r *app.Repo, rel string) bool {
-	return r.Files.Loaded && !r.Files.Loading && r.Files.Has(rel)
+	return uitest.Files(r).Loaded && !uitest.Files(r).Loading && uitest.Files(r).Has(rel)
 }

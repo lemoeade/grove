@@ -21,7 +21,7 @@ func TestZen(t *testing.T) {
 	_, ws := testutil.TempRepo(t)
 	stateDir := t.TempDir()
 	a, tt, wait := newUI(t, ws, stateDir)
-	r := a.Ws.Repos[0]
+	r := uitest.Repos(a)[0]
 	d := a.Ed().OpenFile(r, "a.txt", true)
 	wait("读好", func() bool { return uitest.Ready(d) })
 	uitest.SetRightBar(a, false) // 进之前的样子：侧栏、底栏开着，右栏关着

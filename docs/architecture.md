@@ -220,7 +220,7 @@ now gated at 0: ui changes a tab through named methods such as `RestoreTop`, `Se
 | `docs/payload-files` | 11 | files that touch a per-kind payload: `docs` itself, the module that opens each kind, and ui's rebase wizard |
 | `ui/settings-writes` | 70 | the Settings window's bindings |
 | `pkg-vars-written/app` / `ui` | 1 / 13 | package variables written after init: in `app` only `System` (process-wide state is on `Process`, see [app.md](architecture/app.md#app)); in `ui` the settings window's drawing state, theme-keyed caches and test switches |
-| `uitest/app-field-refs` / `uitest/docs-field-refs` | 2175 / 615 | ui tests reading fields directly instead of through `uitest` |
+| `uitest/app-field-refs` / `uitest/docs-field-refs` | 306 / 77 | ui tests reading fields directly instead of through `uitest`; what is left is mostly fields of records the public facades return (confirm / alert requests, Git and tree rows, palette items, commands), rebase plan steps, the `Host` / `MainHooks` seams and the terminal / editor split trees |
 
 The field counts of `App`, `Window`, `Workspace`, `Repo`, `docs.Doc` and the three `ged.Diff` layers, the methods of
 `ged.Diff`, and the package-level

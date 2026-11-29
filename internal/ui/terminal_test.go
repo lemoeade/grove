@@ -57,9 +57,9 @@ func TestTerminalChineseAndVim(t *testing.T) {
 func TestTerminalLinks(t *testing.T) {
 	_, ws := testutil.TempRepo(t)
 	a, tt, wait := newUI(t, ws, "")
-	r := a.Ws.Repos[0]
+	r := uitest.Repos(a)[0]
 	uitest.SetBottomBar(a, true)
-	a.W.BottomTab = app.BottomTerminal
+	uitest.SetBottomTab(a, app.BottomTerminal)
 	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	term := activeTerm(t, a)
@@ -93,10 +93,10 @@ func TestTerminalLinks(t *testing.T) {
 	tt.ClickAtWith(wui.Cmd, view.X+at.X+3.5*cell, y)
 	tt.Frame()
 	d := a.Ed().CurrentDoc()
-	if d == nil || d.Rel != "a.txt" || !d.Pinned {
+	if d == nil || uitest.Rel(d) != "a.txt" || !uitest.Pinned(d) {
 		t.Fatalf("⌘点 a.txt:20 没固定打开 a.txt：%+v", d)
 	}
-	wait("读 a.txt", func() bool { return d.Buf != nil })
+	wait("读 a.txt", func() bool { return uitest.Buf(d) != nil })
 	tt.Frame()
 	if pos, _ := d.Cursor(); pos.Line != 19 {
 		t.Fatalf("光标在第 %d 行，应在第 20 行", pos.Line+1)
@@ -120,12 +120,12 @@ func TestTerminalLinks(t *testing.T) {
 func activeTerm(t *testing.T, a *app.App) *terminal.Terminal {
 	t.Helper()
 	_, _, p := a.Term().ActivePane()
-	if p == nil || p.Term == nil {
+	if p == nil || uitest.Term(p) == nil {
 		var err error
 		if p != nil {
-			err = p.Err
+			err = uitest.TermErr(p)
 		}
 		t.Fatalf("终端没起来：%v", err)
 	}
-	return p.Term
+	return uitest.Term(p)
 }

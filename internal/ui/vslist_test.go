@@ -26,11 +26,11 @@ func TestVSListSelection(t *testing.T) {
 	uitest.SetBottomBar(a, false)
 	uitest.SetRightBar(a, false)
 	uitest.Settings(a).Look = ""
-	r := a.Ws.Repos[0]
+	r := uitest.Repos(a)[0]
 	a.Repos().RefreshRepo(r, app.WhyManual)
 	a.Ed().ShowSidebar(workspace.ModeFiles)
 	a.Tree().EnsureFiles(r)
-	wait("文件树", func() bool { return uitest.Idle(r)() && r.Files.Loaded && tt.HasText("zz.txt") })
+	wait("文件树", func() bool { return uitest.Idle(r)() && uitest.Files(r).Loaded && tt.HasText("zz.txt") })
 	a.Tree().Reveal(r, "main.go")
 	wait("选中 main.go", func() bool { row, ok := a.Tree().TreeRowAt(uitest.TreeSel(a)); return ok && row.Path == "main.go" })
 	tt.Move(1000, 400)
@@ -119,7 +119,7 @@ func TestVSHitText(t *testing.T) {
 	}
 	a.Tree().SetFilter("")
 	wait("不筛选", func() bool { return tt.HasText("main.go") })
-	a.Tree().Reveal(a.Ws.Repos[0], "notes/docs.txt")
+	a.Tree().Reveal(uitest.Repos(a)[0], "notes/docs.txt")
 	tt.Frame()
 	tt.Frame()
 	if row, ok = tt.Find("docs.txt"); !ok {
@@ -144,11 +144,11 @@ func TestVSTreeHoverGuides(t *testing.T) {
 	uitest.SetBottomBar(a, false)
 	uitest.SetRightBar(a, false)
 	uitest.Settings(a).Look = ""
-	r := a.Ws.Repos[0]
+	r := uitest.Repos(a)[0]
 	a.Repos().RefreshRepo(r, app.WhyManual)
 	a.Ed().ShowSidebar(workspace.ModeFiles)
 	a.Tree().EnsureFiles(r)
-	wait("文件树", func() bool { return uitest.Idle(r)() && r.Files.Loaded && tt.HasText("dir") })
+	wait("文件树", func() bool { return uitest.Idle(r)() && uitest.Files(r).Loaded && tt.HasText("dir") })
 	a.Tree().Reveal(r, "dir/sub/deep.txt")
 	wait("选中 deep.txt", func() bool {
 		row, ok := a.Tree().TreeRowAt(uitest.TreeSel(a))

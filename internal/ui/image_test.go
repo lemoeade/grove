@@ -49,10 +49,10 @@ func TestImageZoom(t *testing.T) {
 	writePNG(t, root, "big.png", 2000, 1000, color.RGBA{0, 128, 255, 200})
 	writePNG(t, root, "small.png", 20, 10, color.RGBA{255, 0, 0, 255})
 	a, tt, wait := newUI(t, ws, termState(t, false))
-	r := a.Ws.Repos[0]
+	r := uitest.Repos(a)[0]
 	d := a.Ed().OpenFile(r, "big.png", true)
 	a.Win().RequestFocus(app.FocusEditor) // 像在文件树里点开的
-	wait("读好", func() bool { return d.Image != nil && !d.Loading })
+	wait("读好", func() bool { return uitest.Image(d) != nil && !uitest.Loading(d) })
 	tt.Frame()
 	tt.Frame()
 	v := &viewOf(d).img
@@ -129,7 +129,7 @@ func TestImageZoom(t *testing.T) {
 	}
 
 	s := a.Ed().OpenFile(r, "small.png", true)
-	wait("读好小图", func() bool { return s.Image != nil && !s.Loading })
+	wait("读好小图", func() bool { return uitest.Image(s) != nil && !uitest.Loading(s) })
 	tt.Frame()
 	tt.Frame()
 	if viewOf(s).img.Shown != 1 {
@@ -148,7 +148,7 @@ func TestSVGPreviewUI(t *testing.T) {
 	src := `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100"><rect width="200" height="100" fill="#3b82f6"/><circle cx="50" cy="50" r="30" fill="none" stroke="white" stroke-width="6"/><text x="100" y="60">Hi</text></svg>`
 	os.WriteFile(filepath.Join(root, "logo.svg"), []byte(src), 0o644)
 	a, tt, wait := newUI(t, ws, termState(t, false))
-	d := a.Ed().OpenFile(a.Ws.Repos[0], "logo.svg", true)
+	d := a.Ed().OpenFile(uitest.Repos(a)[0], "logo.svg", true)
 	wait("读好", func() bool { return uitest.Ready(d) })
 	tt.Frame()
 	if _, ok := tt.Find(app.Tip(i18n.T("SVG 预览"), "view.markdownPreview")); !ok {
@@ -157,8 +157,8 @@ func TestSVGPreviewUI(t *testing.T) {
 	a.Exec("view.markdownPreview")
 	tt.Frame()
 	tt.Frame()
-	if !d.Preview || !tt.Focused(i18n.T("图片 logo.svg")) {
-		t.Fatalf("预览 %v，画布拿键盘 %v", d.Preview, tt.Focused(i18n.T("图片 logo.svg")))
+	if !uitest.Previewing(d) || !tt.Focused(i18n.T("图片 logo.svg")) {
+		t.Fatalf("预览 %v，画布拿键盘 %v", uitest.Previewing(d), tt.Focused(i18n.T("图片 logo.svg")))
 	}
 	mustText(t, tt, i18n.Tf("预览画不出里面的%s，和浏览器里看到的不一样", i18n.T("文字")))
 	if viewOf(d).img.Shown != 1 {
@@ -169,7 +169,7 @@ func TestSVGPreviewUI(t *testing.T) {
 	if viewOf(d).img.Zoom != 1.5 {
 		t.Errorf("= 后 %v", viewOf(d).img.Zoom)
 	}
-	d.Buf.Set(`<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100"><rect`)
+	uitest.Buf(d).Set(`<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100"><rect`)
 	tt.Frame()
 	if !hasPrefixText(tt, i18n.Tf("SVG 解析失败：%s", "")) {
 		t.Fatalf("改坏了没有红字：%q", tt.Texts())
@@ -187,12 +187,12 @@ func TestImageDiffUI(t *testing.T) {
 	writePNG(t, r.Root, "logo.png", 80, 60, color.RGBA{0, 200, 0, 160})
 	writePNG(t, r.Root, "new.png", 16, 16, color.RGBA{255, 200, 0, 255})
 	a, tt, wait := newUI(t, testutil.Workspace(t, r.Root), termState(t, false))
-	repo := a.Ws.Repos[0]
+	repo := uitest.Repos(a)[0]
 	a.Repos().RefreshAll(app.WhyOpen)
 	wait("读状态", uitest.AllLoaded(a))
 	a.Ed().ShowDiffFor(repo, "logo.png")
 	d := a.Ed().CurrentDoc()
-	wait("读 diff", func() bool { return d != nil && !d.Loading && d.ImgDiff != nil })
+	wait("读 diff", func() bool { return d != nil && !uitest.Loading(d) && uitest.ImgDiff(d) != nil })
 	tt.Frame()
 	tt.Frame()
 	if !hasPrefixText(tt, i18n.T("旧")+" · logo.png · 40 × 40 · ") || !hasPrefixText(tt, i18n.T("新")+" · logo.png · 80 × 60 · ") {
@@ -207,7 +207,7 @@ func TestImageDiffUI(t *testing.T) {
 	}
 	a.Ed().ShowDiffFor(repo, "new.png")
 	n := a.Ed().CurrentDoc()
-	wait("读新文件的 diff", func() bool { return n != d && !n.Loading && n.ImgDiff != nil })
+	wait("读新文件的 diff", func() bool { return n != d && !uitest.Loading(n) && uitest.ImgDiff(n) != nil })
 	tt.Frame()
 	mustText(t, tt, i18n.T("旧")+" · "+i18n.T("没有"))
 	if !hasPrefixText(tt, i18n.T("新")+" · new.png · 16 × 16 · ") {
@@ -225,7 +225,7 @@ func TestHexViewUI(t *testing.T) {
 	}
 	os.WriteFile(filepath.Join(root, "blob.bin"), data, 0o644)
 	a, tt, wait := newUI(t, ws, termState(t, false))
-	r := a.Ws.Repos[0]
+	r := uitest.Repos(a)[0]
 	b := a.Ed().OpenFile(r, "blob.bin", true)
 	wait("读好", func() bool { return uitest.Ready(b) })
 	tt.Frame()
@@ -251,11 +251,11 @@ func TestHexViewUI(t *testing.T) {
 	d := a.Ed().OpenFile(r, "README.md", true)
 	wait("读好文本", func() bool { return uitest.Ready(d) })
 	a.Exec("view.hex")
-	wait("十六进制", func() bool { return d.Hex && d.Buf != nil && !d.Loading })
+	wait("十六进制", func() bool { return uitest.Hex(d) && uitest.Ready(d) })
 	tt.Frame()
 	mustText(t, tt, i18n.T("按文本打开"))
 	mustClick(t, tt, i18n.T("按文本打开"))
-	wait("切回文本", func() bool { return !d.Hex && d.Buf != nil && !d.Loading })
+	wait("切回文本", func() bool { return !uitest.Hex(d) && uitest.Ready(d) })
 	if uitest.Text(d) != "# demo\n\n第一行\n" {
 		t.Errorf("切回来 %q", uitest.Text(d))
 	}

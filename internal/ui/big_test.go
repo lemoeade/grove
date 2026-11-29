@@ -53,7 +53,7 @@ func TestBigFileBar(t *testing.T) {
 	f.Truncate(docs.MaxViewBytes + 1)
 	f.Close()
 	a, tt, wait := newUI(t, ws, "")
-	r := a.Ws.Repos[0]
+	r := uitest.Repos(a)[0]
 	d := a.Ed().OpenFile(r, "big.go", true)
 	wait("读好", func() bool { return uitest.Ready(d) })
 	tt.Frame()
@@ -77,10 +77,10 @@ func TestBigFileBar(t *testing.T) {
 	}
 
 	h := a.Ed().OpenFile(r, "huge.log", true)
-	wait("读好", func() bool { return !h.Loading && h.Info != "" })
+	wait("读好", func() bool { return !uitest.Loading(h) && uitest.Info(h) != "" })
 	tt.Frame()
 	mustText(t, tt, "文件超过 64 MB，用默认应用打开")
-	if h.Buf != nil {
+	if uitest.Buf(h) != nil {
 		t.Error("超过 64 MB 的不该读进来")
 	}
 
@@ -90,11 +90,11 @@ func TestBigFileBar(t *testing.T) {
 	repo.Commit("中等")
 	repo.Write("mid.go", mid+"// 改过\n")
 	a2, tt2, wait2 := newUI(t, testutil.Workspace(t, repo.Root), "")
-	m := a2.Ed().OpenFile(a2.Ws.Repos[0], "mid.go", true)
-	wait2("读好", func() bool { return uitest.Ready(m) && !m.BasePending }) // 基准在文字之后补上（#22）
+	m := a2.Ed().OpenFile(uitest.Repos(a2)[0], "mid.go", true)
+	wait2("读好", func() bool { return uitest.Ready(m) && !uitest.BasePending(m) }) // 基准在文字之后补上（#22）
 	tt2.Frame()
 	mustText(t, tt2, "文件较大，不和 HEAD 对比")
-	if m.ReadOnly() || m.DiffBase() != nil || tt2.HasText(i18n.Tf("大文件（%s），只读：不和 HEAD 对比，没有大纲、冲突检查和 blame", docs.HumanSize(m.Size))) {
+	if m.ReadOnly() || m.DiffBase() != nil || tt2.HasText(i18n.Tf("大文件（%s），只读：不和 HEAD 对比，没有大纲、冲突检查和 blame", docs.HumanSize(uitest.Size(m)))) {
 		t.Error("2–8 MB 的应能编辑、不对比、没有大文件说明条")
 	}
 }
@@ -236,9 +236,9 @@ func TestMeasureBigFile(t *testing.T) {
 	}
 	m := newMeasureUI(t, testutil.Workspace(t, r.Root))
 	a := m.a
-	repo := a.Ws.Repos[0]
+	repo := uitest.Repos(a)[0]
 	a.Repos().RefreshRepo(repo, app.WhyManual)
-	m.until(t, "仓库读完", func() bool { return repo.Loaded && !repo.Loading })
+	m.until(t, "仓库读完", func() bool { return uitest.RepoLoaded(repo) && !uitest.RepoLoading(repo) })
 	// 先开一个小文件，量出一帧的底（整个界面重建、软件画 1440×880）
 	small := a.Ed().OpenFile(repo, "small.go", true)
 	m.until(t, "小文件", func() bool { return uitest.Ready(small) })
@@ -278,7 +278,7 @@ func TestMeasureBigFile(t *testing.T) {
 			}
 			d, first := open(name)
 			t.Logf("%.1f MB 能编辑（%s，base=%v big=%v）：读到第一帧 %s，最长回调 %s，最长一帧 %s",
-				float64(kb)/1024, what, d.DiffBase() != nil, d.Big, ms(first), ms(m.step), ms(m.frame))
+				float64(kb)/1024, what, d.DiffBase() != nil, uitest.Big(d), ms(first), ms(m.step), ms(m.frame))
 			closeDoc(d)
 		}
 	}
@@ -292,7 +292,7 @@ func TestMeasureBigFile(t *testing.T) {
 				d, first := open(name)
 				t.Logf("%s（换行 %v）：读到第一帧 %s，最长回调 %s，最长一帧 %s", name, wrap, ms(first), ms(m.step), ms(m.frame))
 				// 马上 ⌘↓：一帧一帧推到不再要帧（1800 帧和 30 s 都过了也停），记下最后一行在屏幕上的位置哪一帧起不再变
-				last := d.Buf.LineCount() - 1
+				last := uitest.Buf(d).LineCount() - 1
 				d.GoTo(text.Pos{Line: last})
 				m.reset()
 				m.ctx.Invalidate()
@@ -324,7 +324,7 @@ func TestMeasureBigFile(t *testing.T) {
 				opened := heapMB()
 				// 重读：后台读好、建好缓冲区，主线程只换上
 				if wrap && ext == "log" {
-					l := docs.ReadFile(d.Abs, d.Root, d.Rel, true)
+					l := docs.ReadFile(uitest.Abs(d), uitest.DocRoot(d), uitest.Rel(d), true)
 					gen := d.Start()
 					s := time.Now()
 					d.ApplyFile(gen, l)

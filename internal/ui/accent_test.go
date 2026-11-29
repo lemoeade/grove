@@ -118,11 +118,11 @@ func TestSelectedRowLook(t *testing.T) {
 	uitest.SetBottomBar(a, false)
 	uitest.SetRightBar(a, false)
 	uitest.Settings(a).Look, uitest.Settings(a).Backdrop = "grove", "flat" // 竖条、圆角是 Grove 风格的；VS Code 风格的见 TestVSListSelection
-	r := a.Ws.Repos[0]
+	r := uitest.Repos(a)[0]
 	a.Repos().RefreshRepo(r, app.WhyManual)
 	a.Ed().ShowSidebar(workspace.ModeFiles)
 	a.Tree().EnsureFiles(r)
-	wait("文件树", func() bool { return uitest.Idle(r)() && r.Files.Loaded && tt.HasText("zz.txt") })
+	wait("文件树", func() bool { return uitest.Idle(r)() && uitest.Files(r).Loaded && tt.HasText("zz.txt") })
 	a.Tree().Reveal(r, "main.go")
 	wait("选中 main.go", func() bool { row, ok := a.Tree().TreeRowAt(uitest.TreeSel(a)); return ok && row.Path == "main.go" })
 
@@ -255,7 +255,7 @@ func TestSelectedRowLook(t *testing.T) {
 // lightTheme 是默认设置下应用实际画的浅色主题：mygo 的浅色主题套上默认的强调色（森绿，不是 mygo 跟的系统色）。
 func lightTheme() *wui.Theme {
 	th := wui.LightTheme()
-	applyAccent(&app.Blank().W.Shared.Settings, th)
+	applyAccent(uitest.Settings(app.Blank()), th)
 	return th
 }
 

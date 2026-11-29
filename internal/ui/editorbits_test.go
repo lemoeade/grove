@@ -20,7 +20,7 @@ import (
 func TestBottomTitleShrinks(t *testing.T) {
 	_, ws := testutil.TempRepo(t)
 	a, tt, wait := termUI(t, ws, termState(t, true))
-	r := a.Ws.Repos[0]
+	r := uitest.Repos(a)[0]
 	wait("git status", uitest.Idle(r))
 	p := readyPane(t, a, tt)
 	long := "user@workbench:" + strings.Repeat("/很长的目录", 40)
@@ -47,7 +47,7 @@ func TestBottomTitleShrinks(t *testing.T) {
 func TestMirrorTabUI(t *testing.T) {
 	_, ws := testutil.TempRepo(t)
 	a, tt, wait := newUI(t, ws, termState(t, false))
-	r := a.Ws.Repos[0]
+	r := uitest.Repos(a)[0]
 	d := a.Ed().OpenFile(r, "README.md", true)
 	wait("读好", func() bool { return uitest.Ready(d) })
 	tt.Frame()
@@ -61,8 +61,8 @@ func TestMirrorTabUI(t *testing.T) {
 	tt.Frame()
 	tt.Frame()
 	m := a.Ed().CurrentDoc()
-	if m == d || m.Copy != 1 || m.Buf != d.Buf || len(a.Ed().Groups()) != 2 {
-		t.Fatalf("没开出镜像：copy %d，%d 组", m.Copy, len(a.Ed().Groups()))
+	if m == d || uitest.CopyNum(m) != 1 || uitest.Buf(m) != uitest.Buf(d) || len(a.Ed().Groups()) != 2 {
+		t.Fatalf("没开出镜像：copy %d，%d 组", uitest.CopyNum(m), len(a.Ed().Groups()))
 	}
 	mark, ok := tt.Find("同一个文件的第 2 份，改动是同一份")
 	if !ok {
@@ -83,7 +83,7 @@ func TestSnippetUI(t *testing.T) {
 	root, ws := testutil.TempRepo(t)
 	os.WriteFile(filepath.Join(root, "x.go"), []byte("package main\n\nfunc main() {\n\t\n}\n"), 0o644)
 	a, tt, wait := newUI(t, ws, termState(t, false))
-	d := a.Ed().OpenFile(a.Ws.Repos[0], "x.go", true)
+	d := a.Ed().OpenFile(uitest.Repos(a)[0], "x.go", true)
 	wait("读好", func() bool { return uitest.Ready(d) })
 	a.Win().RequestFocus(app.FocusEditor)
 	tt.Frame()

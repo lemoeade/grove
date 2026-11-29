@@ -34,14 +34,14 @@ func TestScreenshotOpenEditors(t *testing.T) {
 	a, tt, wait := newUI(t, ws, termState(t, false)) // 底栏关着、shell 是 /bin/sh
 	tt.SetScale(2)
 	tt.SetTitleBar(shotBar)
-	r := a.Ws.Repos[0]
+	r := uitest.Repos(a)[0]
 	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	a.Ed().ShowSidebar(workspace.ModeFiles)
 	uitest.Settings(a).ShowOpenEditors = true
 	a.Ed().OpenFile(r, "src/main.go", true)
 	a.Ed().ShowDiffFor(r, "src/cart/cart.go")
-	a.Ed().CurrentDoc().Pinned = true
+	uitest.SetPinned(a.Ed().CurrentDoc(), true)
 	a.Ed().OpenFile(r, "README.md", false)
 	cart := a.Ed().OpenFile(r, "src/cart/cart.go", true)
 	wait("cart.go 打开", func() bool { tt.Frame(); return uitest.Ready(cart) })
@@ -67,7 +67,7 @@ func TestScreenshotOpenEditors(t *testing.T) {
 	a.Ed().OpenFileSide(r, "notes.txt")
 	wait("notes.txt 在第二组", func() bool {
 		tt.Frame()
-		return len(a.Ed().Groups()) == 2 && a.Ed().CurrentDoc() != nil && a.Ed().CurrentDoc().Buf != nil
+		return len(a.Ed().Groups()) == 2 && a.Ed().CurrentDoc() != nil && uitest.Buf(a.Ed().CurrentDoc()) != nil
 	})
 	tt.Move(1, 1)
 	tt.Frame()

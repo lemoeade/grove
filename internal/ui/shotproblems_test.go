@@ -52,13 +52,13 @@ func TestScreenshotProblems(t *testing.T) {
 			"src/util.ts(1,8): error TS6133: 'path' is declared but its value is never read.\n") + " --noEmit --pretty false",
 		"Shell": fake("shellcheck", "deploy.sh:4:15: note: Double quote to prevent globbing and word splitting. [SC2086]\n") + " -f gcc {file}",
 	}
-	r1, r2 := a.Ws.Repos[0], a.Ws.Repos[1]
+	r1, r2 := uitest.Repos(a)[0], uitest.Repos(a)[1]
 	sh := a.Ed().OpenFile(r1, "deploy.sh", true)
 	api := a.Ed().OpenFile(r2, "src/api.ts", true)
 	cart := a.Ed().OpenFile(r1, "src/cart/cart.go", true)
 	wait("读好", func() bool {
 		tt.Frame()
-		return uitest.Ready(cart) && sh.Buf != nil && !sh.Loading && api.Buf != nil && !api.Loading
+		return uitest.Ready(cart) && uitest.Ready(sh) && uitest.Ready(api)
 	})
 	for _, d := range []*docs.Doc{sh, api, cart} {
 		a.Probs().Lint(d)

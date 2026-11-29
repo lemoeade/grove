@@ -153,5 +153,10 @@ without a label. A new region, overlay or window needs a step there.
 
 ui tests drive a windowless `App` and a mygo Tester through `internal/uitest`: open files, wait for conditions, read
 document text, selections, readiness and module state through accessors instead of fields (`uitest.Settings`,
-`TreeSel`, `TermTabs`, `Docs`, …). `uitest/app-field-refs` and `uitest/docs-field-refs` count the tests' remaining
-direct field references and may only go down.
+`TreeSel`, `TermTabs`, `Docs`, …). The accessors are grouped by area: `uitest.go` (the driver, waiting, text and
+selection, window layout, module views), `repos.go` (the workspace's repos, their status, worktrees and op queue),
+`history.go` (a repo's history: commits, selection, the expanded commit), `docs.go` (what a tab is, how far it has
+loaded, its flags and scroll anchors) and `workspace.go` (toast, palette, search, layout, terminals, the renderer). The
+few writes that set up a scene directly (`SetStatus`, `SetExtra`, `SetBuf`, `FakeQueued`, `FakeRenderer`, …) are named
+setters there too. `uitest/app-field-refs` and `uitest/docs-field-refs` count the tests' remaining direct field
+references and may only go down.

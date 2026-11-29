@@ -30,9 +30,9 @@ func TestGitBarSyncButtons(t *testing.T) {
 
 	a, tt, wait := newUI(t, ws, "")
 	uitest.SetBottomBar(a, false)
-	alpha, beta, gamma := a.Ws.Repos[0], a.Ws.Repos[1], a.Ws.Repos[2]
+	alpha, beta, gamma := uitest.Repos(a)[0], uitest.Repos(a)[1], uitest.Repos(a)[2]
 	a.Exec("view.git")
-	for _, r := range a.Ws.Repos {
+	for _, r := range uitest.Repos(a) {
 		a.Repos().RefreshRepo(r, app.WhyManual)
 	}
 	wait("三个仓库的状态", uitest.AllLoaded(a))
@@ -58,7 +58,7 @@ func TestGitBarSyncButtons(t *testing.T) {
 	// beta 的拉取灰着：点了什么也不排
 	open := beta.GitOpen()
 	mustClick(t, tt, "拉取 beta")
-	if beta.Running() != nil || len(uitest.Ops(beta).Queue) > 0 {
+	if beta.Running() != nil || len(uitest.Queued(beta)) > 0 {
 		t.Fatal("没上游时拉取不该跑")
 	}
 	if beta.GitOpen() != open {
@@ -72,24 +72,24 @@ func TestGitBarSyncButtons(t *testing.T) {
 		t.Error("点推送把 alpha 这一段收起 / 展开了")
 	}
 	if a.Ws.Current() != alpha {
-		t.Errorf("点了 alpha 的推送，当前仓库是 %s", a.Ws.Current().Name)
+		t.Errorf("点了 alpha 的推送，当前仓库是 %s", uitest.RepoName(a.Ws.Current()))
 	}
-	wait("推送 alpha", func() bool { return uitest.Idle(alpha)() && alpha.Status.Ahead == 0 })
+	wait("推送 alpha", func() bool { return uitest.Idle(alpha)() && uitest.Status(alpha).Ahead == 0 })
 	if got, head := testutil.GitOut(t, bareA, "rev-parse", brA), ra.Git("rev-parse", "HEAD"); got != head {
 		t.Fatalf("推送后远端 %s，本地 %s", got, head)
 	}
-	if uitest.Ops(beta).Busy != "" || uitest.Ops(gamma).Busy != "" || app.Upstream(beta) != "" {
+	if uitest.Busy(beta) != "" || uitest.Busy(gamma) != "" || app.Upstream(beta) != "" {
 		t.Error("推送 alpha 动了别的仓库")
 	}
 
 	// 回退一个提交：落后 1，"↓1"，点拉取追上
 	ra.Git("reset", "-q", "--hard", "HEAD~1")
 	a.Repos().RefreshRepo(alpha, app.WhyManual)
-	wait("alpha 落后 1", func() bool { return uitest.Idle(alpha)() && alpha.Status.Behind == 1 })
+	wait("alpha 落后 1", func() bool { return uitest.Idle(alpha)() && uitest.Status(alpha).Behind == 1 })
 	tt.Frame()
 	mustText(t, tt, "↓1")
 	mustClick(t, tt, "拉取 alpha")
-	wait("拉取 alpha", func() bool { return uitest.Idle(alpha)() && alpha.Status.Behind == 0 })
+	wait("拉取 alpha", func() bool { return uitest.Idle(alpha)() && uitest.Status(alpha).Behind == 0 })
 	if got, head := testutil.GitOut(t, bareA, "rev-parse", brA), ra.Git("rev-parse", "HEAD"); got != head {
 		t.Fatalf("拉取后本地 %s，远端 %s", head, got)
 	}
@@ -102,15 +102,15 @@ func TestGitBarSyncButtons(t *testing.T) {
 	}
 
 	// 正在推送（排着一条）：按钮转圈、点不了，不会多排一条
-	uitest.Ops(gamma).Queue = append(uitest.Ops(gamma).Queue, &app.Op{Label: "推送"})
+	uitest.FakeQueued(gamma, "推送")
 	tt.Frame()
 	if s := syncOf(uitest.Settings(a), gamma); !s.pushing || !s.pushOff || s.pushTip != "正在推送…" {
 		t.Errorf("排着推送时: %+v", s)
 	}
 	mustClick(t, tt, "推送 gamma")
-	if len(uitest.Ops(gamma).Queue) != 1 {
-		t.Errorf("正在推送时又排了一条: %d", len(uitest.Ops(gamma).Queue))
+	if len(uitest.Queued(gamma)) != 1 {
+		t.Errorf("正在推送时又排了一条: %d", len(uitest.Queued(gamma)))
 	}
-	uitest.Ops(gamma).Queue = nil
+	uitest.ClearQueue(gamma)
 	tt.Frame()
 }

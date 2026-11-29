@@ -68,12 +68,12 @@ func TestTreeTypeToFind(t *testing.T) {
 
 	// 仓库行：打 o 到 other 仓库、打 p 回 proj 仓库（行不展开也不收起）
 	typed("打 o", "仓库", wui.KeyO)
-	if row, _ := a.Tree().TreeRowAt(uitest.TreeSel(a)); row.Repo.Name != "other" || !row.Repo.Expanded {
+	if row, _ := a.Tree().TreeRowAt(uitest.TreeSel(a)); uitest.RepoName(row.Repo) != "other" || !uitest.RepoExpanded(row.Repo) {
 		t.Fatalf("打 o 该到 other 仓库行（还展开着）：%+v", row)
 	}
 	typed("打 om", "omega.txt", wui.KeyO, wui.KeyM)
 	typed("打 p", "仓库", wui.KeyP)
-	if row, _ := a.Tree().TreeRowAt(uitest.TreeSel(a)); row.Repo.Name != "proj" {
+	if row, _ := a.Tree().TreeRowAt(uitest.TreeSel(a)); uitest.RepoName(row.Repo) != "proj" {
 		t.Fatalf("打 p 该到 proj 仓库行：%+v", row)
 	}
 
@@ -144,23 +144,23 @@ func TestTreeDragDwell(t *testing.T) {
 	}
 	glide("u.txt")
 	tt.Advance(600 * time.Millisecond)
-	if pr.Files.Open["docs"] {
+	if uitest.Files(pr).Open["docs"] {
 		t.Fatal("在 docs 上停了 300 ms 就挪走（停在文件行上），docs 展开了")
 	}
 	glide("docs")
 	tt.Advance(600 * time.Millisecond)
-	if !pr.Files.Open["docs"] || !tt.HasText("n.md") {
-		t.Fatalf("在 docs 上停了 600 ms 没展开：open=%v n.md=%v", pr.Files.Open["docs"], tt.HasText("n.md"))
+	if !uitest.Files(pr).Open["docs"] || !tt.HasText("n.md") {
+		t.Fatalf("在 docs 上停了 600 ms 没展开：open=%v n.md=%v", uitest.Files(pr).Open["docs"], tt.HasText("n.md"))
 	}
 	glide("u.txt")
 	tt.Advance(100 * time.Millisecond)
-	if !pr.Files.Open["docs"] {
+	if !uitest.Files(pr).Open["docs"] {
 		t.Fatal("挪走之后 docs 又收起了")
 	}
 	glide("internal") // 合并行 internal / ui
 	tt.Advance(600 * time.Millisecond)
-	if !pr.Files.Open["internal"] || !pr.Files.Open["internal/ui"] || !tt.HasText("view.go") {
-		t.Fatalf("合并行没整条展开：%v", pr.Files.Open)
+	if !uitest.Files(pr).Open["internal"] || !uitest.Files(pr).Open["internal/ui"] || !tt.HasText("view.go") {
+		t.Fatalf("合并行没整条展开：%v", uitest.Files(pr).Open)
 	}
 	tt.HoldModifiers(wui.Alt)
 	tt.Frame()
@@ -171,7 +171,7 @@ func TestTreeDragDwell(t *testing.T) {
 	tt.HoldModifiers(0)
 	glide("other（仓库）")
 	tt.Advance(600 * time.Millisecond)
-	if !or.Expanded || !tt.HasText("o.txt") {
+	if !uitest.RepoExpanded(or) || !tt.HasText("o.txt") {
 		t.Fatal("在收起的仓库行上停了 600 ms 没展开")
 	}
 	tt.Frame()
@@ -184,7 +184,7 @@ func TestTreeDragDwell(t *testing.T) {
 		t.Fatalf("跨仓库松手没先问复制：%+v", a.Win().Confirming())
 	}
 	mustClickRow(t, tt, "复制")
-	k.wait("复制到 other", func() bool { return uitest.Idle(or)() && or.Files.Has("u.txt") })
+	k.wait("复制到 other", func() bool { return uitest.Idle(or)() && uitest.Files(or).Has("u.txt") })
 	if _, err := os.Stat(filepath.Join(proj.Root, "u.txt")); err != nil {
 		t.Fatal("跨仓库复制把原来的拿走了")
 	}
@@ -263,13 +263,13 @@ func TestTreeRepoReorder(t *testing.T) {
 	a, tt := k.a, k.tt
 	names := func() string {
 		var s []string
-		for _, r := range a.Ws.Repos {
-			s = append(s, r.Name)
+		for _, r := range uitest.Repos(a) {
+			s = append(s, uitest.RepoName(r))
 		}
 		return strings.Join(s, " ")
 	}
 	saved := func() string {
-		got, err := workspace.Load(a.Ws.WsPath)
+		got, err := workspace.Load(uitest.WsPath(a))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -352,7 +352,7 @@ func TestTreeRepoReorder(t *testing.T) {
 	if names() != "third proj other" || saved() != "third proj other" {
 		t.Fatalf("third 拖到 proj 上面：Repos %s，工作区文件 %s", names(), saved())
 	}
-	if row, _ := a.Tree().TreeRowAt(uitest.TreeSel(a)); !row.Root || row.Repo.Name != "third" {
+	if row, _ := a.Tree().TreeRowAt(uitest.TreeSel(a)); !row.Root || uitest.RepoName(row.Repo) != "third" {
 		t.Errorf("光标没跟着 third：%+v", row)
 	}
 

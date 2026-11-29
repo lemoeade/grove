@@ -58,22 +58,22 @@ func TestScreenshotGitPeek(t *testing.T) {
 	tt.SetScale(2)
 	tt.SetTitleBar(shotBar)
 	uitest.SetBottomBar(a, false)
-	for _, r := range a.Ws.Repos {
+	for _, r := range uitest.Repos(a) {
 		a.Repos().RefreshRepo(r, app.WhyManual)
 	}
-	r := a.Ws.Repos[slices.IndexFunc(a.Ws.Repos, func(r *app.Repo) bool { return r.Name == "demo" })]
+	r := uitest.Repos(a)[slices.IndexFunc(uitest.Repos(a), func(r *app.Repo) bool { return uitest.RepoName(r) == "demo" })]
 	wait("状态", func() bool {
-		return uitest.Idle(a.Ws.Repos[0])() && uitest.Idle(a.Ws.Repos[1])() && len(r.Extra.Stashes) == 1
+		return uitest.Idle(uitest.Repos(a)[0])() && uitest.Idle(uitest.Repos(a)[1])() && len(uitest.Extra(r).Stashes) == 1
 	})
-	a.Ws.Selected = slices.Index(a.Ws.Repos, r)
+	uitest.SetSelectedRepo(a, slices.Index(uitest.Repos(a), r))
 	if !uitest.RightBar(a) {
 		a.Exec("view.right")
 	}
 	d := a.Ed().OpenFile(r, "a.txt", true)
-	wait("读好 a.txt", func() bool { return d.Buf != nil && d.Base != nil && !d.Loading })
+	wait("读好 a.txt", func() bool { return uitest.Buf(d) != nil && uitest.Base(d) != nil && !uitest.Loading(d) })
 	subjects := func() []string {
 		var out []string
-		for _, c := range r.Hist.Commits {
+		for _, c := range uitest.Commits(r.History()) {
 			out = append(out, c.Subject)
 		}
 		return out
@@ -84,7 +84,7 @@ func TestScreenshotGitPeek(t *testing.T) {
 		a.Hist().HistQueryChanged()
 		wait("搜 "+s, func() bool {
 			tt.Frame()
-			return r.Hist.Loaded && !r.Hist.Loading && slices.Equal(subjects(), want)
+			return uitest.HistReady(r.History()) && slices.Equal(subjects(), want)
 		})
 	}
 	shot := func(tt *wui.Tester, name string, dark bool) {
@@ -112,10 +112,10 @@ func TestScreenshotGitPeek(t *testing.T) {
 		a.Ed().ClosePeek()
 
 		a.Git().ToggleGitGroup(r, app.GroupStash)
-		a.Git().ToggleStash(r, r.Extra.Stashes[0])
-		wait("贮藏的文件", func() bool { return len(uitest.StashFiles(r)[r.Extra.Stashes[0].Hash]) == 3 })
+		a.Git().ToggleStash(r, uitest.Extra(r).Stashes[0])
+		wait("贮藏的文件", func() bool { return len(uitest.StashFiles(r)[uitest.Extra(r).Stashes[0].Hash]) == 3 })
 		shot(tt, "stash", dark)
-		a.Git().ToggleStash(r, r.Extra.Stashes[0])
+		a.Git().ToggleStash(r, uitest.Extra(r).Stashes[0])
 		a.Git().ToggleGitGroup(r, app.GroupStash)
 
 		search("after:2026-10", "两个文件", "登录校验", "修文档")

@@ -18,7 +18,8 @@ import (
 func resetKeys(t *testing.T) {
 	t.Helper()
 	t.Cleanup(func() {
-		k := keymap(); k.file, k.errors, k.broken = nil, nil, false
+		k := keymap()
+		k.file, k.errors, k.broken = nil, nil, false
 		keymap().apply(nil)
 	})
 }

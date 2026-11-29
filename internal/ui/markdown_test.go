@@ -64,7 +64,7 @@ func TestMarkdownPreview(t *testing.T) {
 	a, tt, wait := newUI(t, ws, stateDir)
 	var opened []string
 	uitest.Host(a).OpenURL = func(u string) error { opened = append(opened, u); return nil }
-	r := a.Ws.Repos[0]
+	r := uitest.Repos(a)[0]
 	a.Ed().OpenFile(r, "docs/guide.md", true)
 	a.Win().RequestFocus(app.FocusEditor)
 	wait("打开 guide.md", func() bool { return tt.Focused("编辑 guide.md") })
@@ -72,7 +72,7 @@ func TestMarkdownPreview(t *testing.T) {
 	mustText(t, tt, "空格 2") // 状态栏里的缩进（按语言：Markdown 是 2 个空格）
 
 	tt.Key(wui.Shift|wui.Cmd, wui.KeyV)
-	wait("预览", func() bool { return guide.Preview && tt.HasText("单元格二") && tt.HasText("网站") })
+	wait("预览", func() bool { return uitest.Previewing(guide) && tt.HasText("单元格二") && tt.HasText("网站") })
 	if _, ok := tt.Find("预览 guide.md"); !ok {
 		t.Fatal("没有预览区")
 	}
@@ -97,7 +97,7 @@ func TestMarkdownPreview(t *testing.T) {
 	mustClick(t, tt, "跳到结尾")
 	wait("滚到结尾", func() bool {
 		rc, ok := tt.Find("结尾一节")
-		return ok && rc.H > 0 && rc.Y < 160 && guide.Anchor == "" // 滚到最上面；滚出去的元素框是 0
+		return ok && rc.H > 0 && rc.Y < 160 && uitest.Anchor(guide) == "" // 滚到最上面；滚出去的元素框是 0
 	})
 
 	// 找不到的文件、不认识的协议：提示，不开
@@ -114,7 +114,7 @@ func TestMarkdownPreview(t *testing.T) {
 	mustClick(t, tt, "另一篇")
 	wait("另一篇的预览", func() bool {
 		d := a.Ed().CurrentDoc()
-		return d != guide && d.Rel == "docs/other.md" && d.Preview && tt.HasText("第二节的正文")
+		return d != guide && uitest.Rel(d) == "docs/other.md" && uitest.Previewing(d) && tt.HasText("第二节的正文")
 	})
 
 	// 带行号的文件：编辑器里跳过去
@@ -125,7 +125,7 @@ func TestMarkdownPreview(t *testing.T) {
 	wait("a.txt 第 3 行", func() bool {
 		d := a.Ed().CurrentDoc()
 		p, ok := d.Cursor()
-		return d.Rel == "a.txt" && ok && p.Line == 2 && tt.Focused("编辑 a.txt")
+		return uitest.Rel(d) == "a.txt" && ok && p.Line == 2 && tt.Focused("编辑 a.txt")
 	})
 
 	// 预览状态随会话保存；⇧⌘V 回到源码，焦点给编辑器
@@ -146,11 +146,11 @@ func TestMarkdownPreview(t *testing.T) {
 	a.Ed().SelectDoc(slices.Index(uitest.Docs(a), guide))
 	wait("guide 的预览", func() bool { return tt.HasText("单元格二") })
 	tt.Key(wui.Shift|wui.Cmd, wui.KeyV)
-	wait("回到源码", func() bool { return !guide.Preview && tt.Focused("编辑 guide.md") })
-	if a.Exec("view.markdownPreview"); !guide.Preview {
+	wait("回到源码", func() bool { return !uitest.Previewing(guide) && tt.Focused("编辑 guide.md") })
+	if a.Exec("view.markdownPreview"); !uitest.Previewing(guide) {
 		t.Fatal("命令没切")
 	}
-	a.Ed().SelectDoc(slices.IndexFunc(uitest.Docs(a), func(d *docs.Doc) bool { return d.Rel == "a.txt" }))
+	a.Ed().SelectDoc(slices.IndexFunc(uitest.Docs(a), func(d *docs.Doc) bool { return uitest.Rel(d) == "a.txt" }))
 	tt.Frame()
 	if a.CanRun(app.Find("view.markdownPreview")) {
 		t.Fatal("不是 Markdown 也能预览")
@@ -166,7 +166,7 @@ func TestEditorDisplayOptions(t *testing.T) {
 	}
 	stateDir := t.TempDir()
 	a, tt, wait := newUI(t, ws, stateDir)
-	r := a.Ws.Repos[0]
+	r := uitest.Repos(a)[0]
 	open := func(name string) *docs.Doc {
 		t.Helper()
 		a.Ed().OpenFile(r, name, true)

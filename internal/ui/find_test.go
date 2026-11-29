@@ -18,11 +18,11 @@ import (
 func TestFindReplaceGoToLine(t *testing.T) {
 	_, ws := testutil.TempRepo(t)
 	a, tt, wait := newUI(t, ws, "")
-	r := a.Ws.Repos[0]
+	r := uitest.Repos(a)[0]
 	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	a.Ed().OpenFile(r, "a.txt", true)
-	wait("a.txt", func() bool { d := a.Ed().CurrentDoc(); return d != nil && d.Buf != nil })
+	wait("a.txt", func() bool { d := a.Ed().CurrentDoc(); return d != nil && uitest.Buf(d) != nil })
 	d := a.Ed().CurrentDoc()
 	a.Win().RequestFocus(app.FocusEditor)
 	tt.Frame()
@@ -107,7 +107,7 @@ func TestFindReplaceGoToLine(t *testing.T) {
 	tt.Frame()
 
 	// ⌥⌘F 在 Diff 标签里是全文 diff（同一个键按当前标签分派）
-	a.Ed().OpenDiff(r, r.Status.Changes[0], false)
+	a.Ed().OpenDiff(r, uitest.Status(r).Changes[0], false)
 	tt.Frame()
 	full := uitest.FullDiff(a)
 	tt.Key(wui.Cmd|wui.Alt, wui.KeyF)

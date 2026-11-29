@@ -100,15 +100,15 @@ func TestTreeGroveMenu(t *testing.T) {
 	if float64(y) >= panel.Y && float64(y) < panel.Y+panel.H && float64(x) >= panel.X && float64(x) < panel.X+panel.W {
 		t.Fatal("测不到：alpha 在菜单底下")
 	}
-	open1 := a.Ws.Repos[0].Expanded
+	open1 := uitest.RepoExpanded(uitest.Repos(a)[0])
 	tt.ClickAt(x, y)
 	tt.Frame()
 	tt.Frame()
 	if wsOf(a.W, a.Ws).menu.IsOpen() || len(popMenus(t, tt)) != 0 {
 		t.Fatal("点外面该关菜单")
 	}
-	if uitest.TreeSel(a) != before || a.Ws.Repos[0].Expanded != open1 || len(uitest.Docs(a)) != 0 {
-		t.Fatalf("点外面的那一下落到了底下：选中 %d→%d，展开 %v→%v，%d 个标签", before, uitest.TreeSel(a), open1, a.Ws.Repos[0].Expanded, len(uitest.Docs(a)))
+	if uitest.TreeSel(a) != before || uitest.RepoExpanded(uitest.Repos(a)[0]) != open1 || len(uitest.Docs(a)) != 0 {
+		t.Fatalf("点外面的那一下落到了底下：选中 %d→%d，展开 %v→%v，%d 个标签", before, uitest.TreeSel(a), open1, uitest.RepoExpanded(uitest.Repos(a)[0]), len(uitest.Docs(a)))
 	}
 
 	// 子菜单：停一会儿才开
@@ -166,7 +166,7 @@ func TestTreeGroveMenu(t *testing.T) {
 	tt.Key(0, wui.KeyEnter)
 	tt.Frame()
 	tt.Frame()
-	if dd := a.Ed().CurrentDoc(); dd == nil || dd.Rel != "menu.txt" {
+	if dd := a.Ed().CurrentDoc(); dd == nil || uitest.Rel(dd) != "menu.txt" {
 		t.Fatalf("↓ 回车该选“打开”：%v", dd)
 	}
 }
@@ -225,7 +225,7 @@ func TestTreeGroveMenuByKey(t *testing.T) {
 	tt.Key(0, wui.KeyEnter)
 	tt.Frame()
 	tt.Frame()
-	if d := a.Ed().CurrentDoc(); d == nil || d.Rel != "beta.go" {
+	if d := a.Ed().CurrentDoc(); d == nil || uitest.Rel(d) != "beta.go" {
 		t.Fatalf("⇧F10 回车该打开 beta.go：%v", d)
 	}
 }
@@ -402,7 +402,7 @@ func TestCtxMenuByKey(t *testing.T) {
 	_, _, _, ws := testutil.ThreeRepos(t)
 	a, tt, wait := newUI(t, ws, t.TempDir())
 	uitest.SetBottomBar(a, false)
-	for _, r := range a.Ws.Repos {
+	for _, r := range uitest.Repos(a) {
 		a.Repos().RefreshRepo(r, app.WhyManual)
 	}
 	wait("三个仓库的状态", uitest.AllLoaded(a))
@@ -575,7 +575,7 @@ func TestFileMenuShape(t *testing.T) {
 		return nil
 	}
 
-	k.wait("a.txt 有改动", func() bool { return tt.HasText("a.txt") && len(k.repo("shape").Status.Changes) > 0 })
+	k.wait("a.txt 有改动", func() bool { return tt.HasText("a.txt") && len(uitest.Status(k.repo("shape")).Changes) > 0 })
 	f := items("a.txt")
 	if n := count(f); n > 15 { // 13 项，加上有改动时的暂存、丢弃
 		t.Errorf("文件行顶层 %d 项", n)

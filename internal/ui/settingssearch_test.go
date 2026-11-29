@@ -199,7 +199,7 @@ func TestSettingsDoc(t *testing.T) {
 	a.Exec("app.settingsJSON")
 	tt.Frame()
 	d := a.Ed().CurrentDoc()
-	if d == nil || d.Kind != docs.SettingsDoc || d.Title != "settings.json" || d.Modified() || !a.Win().WantsFocus(app.FocusEditor) && !tt.Focused("settings.json") {
+	if d == nil || uitest.Kind(d) != docs.SettingsDoc || uitest.Title(d) != "settings.json" || d.Modified() || !a.Win().WantsFocus(app.FocusEditor) && !tt.Focused("settings.json") {
 		t.Fatalf("app.settingsJSON 开的是 %+v", d)
 	}
 	txt := uitest.Text(d)
@@ -217,13 +217,13 @@ func TestSettingsDoc(t *testing.T) {
 		if i < 0 {
 			t.Fatalf("设置文档里没有 %q", old)
 		}
-		d.Buf.Edit(text.Edit{Start: i, End: i + len(old), Text: new})
+		uitest.Buf(d).Edit(text.Edit{Start: i, End: i + len(old), Text: new})
 		tt.Frame()
 	}
-	toasted := func(s string) bool { return a.Ws.Toast == s || tt.HasText(s) } // 画一帧提示就交给窗口了
+	toasted := func(s string) bool { return uitest.Toast(a) == s || tt.HasText(s) } // 画一帧提示就交给窗口了
 	save := func() {
 		t.Helper()
-		a.Ws.Toast = ""
+		uitest.ClearToast(a)
 		a.Win().Dismiss(a.Win().Alerting())
 		tt.Frame() // 上一次的出错框关掉（开着时它接走 ⌘S）
 		tt.Key(wui.Cmd, wui.KeyS)
@@ -235,8 +235,8 @@ func TestSettingsDoc(t *testing.T) {
 	replace(`"wrap": ""`, `"wrap": "all"`)
 	mustText(t, tt, "没应用 · ⌘S")
 	save()
-	if s := a.W.Shared.Settings; s.Theme != "dark" || s.Wrap != "all" || d.Modified() || !toasted("已应用 2 项设置") {
-		t.Fatalf("⌘S 后：主题 %q 软换行 %q 改过 %v 提示 %q", s.Theme, s.Wrap, d.Modified(), a.Ws.Toast)
+	if s := *uitest.Settings(a); s.Theme != "dark" || s.Wrap != "all" || d.Modified() || !toasted("已应用 2 项设置") {
+		t.Fatalf("⌘S 后：主题 %q 软换行 %q 改过 %v 提示 %q", s.Theme, s.Wrap, d.Modified(), uitest.Toast(a))
 	}
 	if st, _ := uitest.LoadState(stateDir); st.Settings.Theme != "dark" {
 		t.Fatal("套上的设置没存进 state.json")
@@ -245,18 +245,18 @@ func TestSettingsDoc(t *testing.T) {
 	replace(`"editorSize": 0`, `"editorSize": 99`)
 	save()
 	if uitest.Settings(a).EditorSize != 0 || !strings.Contains(uitest.Text(d), `"editorSize": 0,`) || !toasted("设置没变") || d.Modified() {
-		t.Fatalf("超出范围的字号：%v %q", uitest.Settings(a).EditorSize, a.Ws.Toast)
+		t.Fatalf("超出范围的字号：%v %q", uitest.Settings(a).EditorSize, uitest.Toast(a))
 	}
 
 	// 写错了：不认识的键、类型不对、语法错，报行列、光标跳过去、设置不动
-	before := a.W.Shared.Settings
+	before := *uitest.Settings(a)
 	replace("{\n", "{\n  \"colour\": 1,\n")
 	save()
 	if a.Win().Alerting() == nil || a.Win().AlertShown().Title != "settings.json 不对" || a.Win().AlertShown().Msg != "第 2 行第 3 列：不认识的键“colour”" {
 		t.Fatalf("不认识的键：%v %q %q", a.Win().Alerting() != nil, a.Win().AlertShown().Title, a.Win().AlertShown().Msg)
 	}
-	if pos := d.CaretPos(); pos.Line != 1 || pos.Col != 2 || !d.Modified() || len(workspace.ChangedKeys(before, a.W.Shared.Settings)) != 0 {
-		t.Fatalf("光标 %+v，改过 %v，设置变了 %v", pos, d.Modified(), workspace.ChangedKeys(before, a.W.Shared.Settings))
+	if pos := d.CaretPos(); pos.Line != 1 || pos.Col != 2 || !d.Modified() || len(workspace.ChangedKeys(before, *uitest.Settings(a))) != 0 {
+		t.Fatalf("光标 %+v，改过 %v，设置变了 %v", pos, d.Modified(), workspace.ChangedKeys(before, *uitest.Settings(a)))
 	}
 	replace("  \"colour\": 1,\n", "")
 	replace(`"scrollback": 0`, `"scrollback": "很多"`)
@@ -274,7 +274,7 @@ func TestSettingsDoc(t *testing.T) {
 	}
 	mustClick(t, tt, "丢掉改动")
 	if d.Modified() || !strings.Contains(uitest.Text(d), `"scrollback": 0,`) || !toasted("已换回现在的设置") {
-		t.Fatalf("恢复后：改过 %v 提示 %q", d.Modified(), a.Ws.Toast)
+		t.Fatalf("恢复后：改过 %v 提示 %q", d.Modified(), uitest.Toast(a))
 	}
 
 	// 没改过的跟着 ⌘= 变；⌥⌘S 也是套上
@@ -284,7 +284,7 @@ func TestSettingsDoc(t *testing.T) {
 		t.Fatal("没改过的设置文档没跟上 ⌘=")
 	}
 	replace(`"zoom": 110`, `"zoom": 150`)
-	a.Ws.Toast = ""
+	uitest.ClearToast(a)
 	tt.Key(wui.Alt|wui.Cmd, wui.KeyS)
 	tt.Frame()
 	if uitest.Settings(a).Zoom != 150 || d.Modified() {
@@ -295,7 +295,7 @@ func TestSettingsDoc(t *testing.T) {
 	a.Exec("app.settingsJSON")
 	n := 0
 	for _, x := range a.Ed().AllDocs() {
-		if x.Kind == docs.SettingsDoc {
+		if uitest.Kind(x) == docs.SettingsDoc {
 			n++
 		}
 	}
@@ -306,7 +306,7 @@ func TestSettingsDoc(t *testing.T) {
 	tt.Frame()
 	a.Exec("file.reopen")
 	tt.Frame()
-	if cur := a.Ed().CurrentDoc(); cur != nil && cur.Kind == docs.SettingsDoc {
+	if cur := a.Ed().CurrentDoc(); cur != nil && uitest.Kind(cur) == docs.SettingsDoc {
 		t.Fatal("⇧⌘T 把设置文档开回来了")
 	}
 }

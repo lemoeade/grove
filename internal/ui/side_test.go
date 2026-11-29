@@ -27,22 +27,22 @@ func TestOpenToSide(t *testing.T) {
 		}
 	}
 	a, tt, wait := newUI(t, ws, "")
-	r := a.Ws.Repos[0]
+	r := uitest.Repos(a)[0]
 	uitest.Settings(a).TreeNoFollow = true // 下面点左边的编辑器会换当前标签，跟随会把树的选中换成 README.md
 	a.Ed().ShowSidebar(workspace.ModeFiles)
-	if !r.Expanded {
+	if !uitest.RepoExpanded(r) {
 		a.Tree().ToggleRepo(r)
 	}
 	a.Repos().RefreshRepo(r, app.WhyManual)
 	a.Tree().EnsureFiles(r)
-	wait("文件树", func() bool { return uitest.AllLoaded(a)() && r.Files.Loaded && tt.HasText("e.txt") })
+	wait("文件树", func() bool { return uitest.AllLoaded(a)() && uitest.Files(r).Loaded && tt.HasText("e.txt") })
 	readme := a.Ed().OpenFile(r, "README.md", true)
-	wait("README 读好", func() bool { return readme.Buf != nil })
+	wait("README 读好", func() bool { return uitest.Buf(readme) != nil })
 	tt.Frame()
 
 	doc := func(rel string) *docs.Doc {
 		for _, d := range a.Ed().AllDocs() {
-			if d.Rel == rel {
+			if uitest.Rel(d) == rel {
 				return d
 			}
 		}
@@ -59,7 +59,7 @@ func TestOpenToSide(t *testing.T) {
 	// 右键"在侧边打开"：左右两组，新文件在右，键盘在右
 	mustRightClickRow(t, tt, "a.txt", "在侧边打开")
 	expect("右键在侧边打开", []string{"README.md"}, []string{"a.txt"})
-	if d := a.Ed().CurrentDoc(); d == nil || d.Rel != "a.txt" || !d.Pinned || a.Ed().FocusedGroup() != uitest.EdRoot(a).B.G {
+	if d := a.Ed().CurrentDoc(); d == nil || uitest.Rel(d) != "a.txt" || !uitest.Pinned(d) || a.Ed().FocusedGroup() != uitest.EdRoot(a).B.G {
 		t.Fatalf("在侧边打开后当前 %+v", d)
 	}
 	// ⌥点：不预览，固定标签进现有的右组
@@ -69,7 +69,7 @@ func TestOpenToSide(t *testing.T) {
 	tt.Frame()
 	tt.Frame()
 	expect("⌥点", []string{"README.md"}, []string{"a.txt", "b.txt"})
-	if d := doc("b.txt"); d == nil || !d.Pinned || a.Ed().CurrentDoc() != d {
+	if d := doc("b.txt"); d == nil || !uitest.Pinned(d) || a.Ed().CurrentDoc() != d {
 		t.Fatalf("⌥点后 b.txt：%+v", d)
 	}
 	// 点左边的编辑器把键盘拿回左组，再⌘点：照旧是多选，不开文件（文件树拿到键盘）
@@ -95,11 +95,11 @@ func TestOpenToSide(t *testing.T) {
 	tt.Key(wui.Alt, wui.KeyEnter)
 	tt.Frame()
 	expect("⌥回车", []string{"README.md"}, []string{"a.txt", "b.txt", "c.txt", "d.txt"})
-	if d := a.Ed().CurrentDoc(); d == nil || d.Rel != "d.txt" || a.Ed().FocusedGroup() != uitest.EdRoot(a).B.G {
+	if d := a.Ed().CurrentDoc(); d == nil || uitest.Rel(d) != "d.txt" || a.Ed().FocusedGroup() != uitest.EdRoot(a).B.G {
 		t.Fatalf("⌥回车后当前 %+v", d)
 	}
 	wait("都读好", func() bool {
-		return !slices.ContainsFunc(a.Ed().AllDocs(), func(d *docs.Doc) bool { return d.Buf == nil })
+		return !slices.ContainsFunc(a.Ed().AllDocs(), func(d *docs.Doc) bool { return uitest.Buf(d) == nil })
 	})
 	tt.Frame()
 
@@ -126,7 +126,7 @@ func TestOpenToSide(t *testing.T) {
 	mustRightClickRow(t, tt, "标签 b.txt", "拆分", "向上拆分")
 	expect("向上拆分", []string{"README.md"}, []string{"b.txt"}, []string{"a.txt"}, []string{"c.txt"}, []string{"d.txt"})
 	if a.Ed().CurrentDoc() != doc("b.txt") {
-		t.Fatalf("向上拆分后当前 %v", a.Ed().CurrentDoc().Title)
+		t.Fatalf("向上拆分后当前 %v", uitest.Title(a.Ed().CurrentDoc()))
 	}
 	// 组里只有它一个：整项灰
 	if err := rightClickRow(tt, "标签 a.txt"); err != nil {
@@ -140,12 +140,12 @@ func TestOpenToSide(t *testing.T) {
 	// 向左：左边那组再开一个，把它分到左边
 	a.Ed().FocusGroup(a.Ed().GroupOf(readme))
 	e := a.Ed().OpenFile(r, "e.txt", true)
-	wait("e.txt 读好", func() bool { return e.Buf != nil })
+	wait("e.txt 读好", func() bool { return uitest.Buf(e) != nil })
 	tt.Frame()
 	mustRightClickRow(t, tt, "标签 e.txt", "拆分", "向左拆分")
 	expect("向左拆分", []string{"e.txt"}, []string{"README.md"}, []string{"b.txt"}, []string{"a.txt"}, []string{"c.txt"}, []string{"d.txt"})
 	if a.Ed().CurrentDoc() != e {
-		t.Fatalf("向左拆分后当前 %v", a.Ed().CurrentDoc().Title)
+		t.Fatalf("向左拆分后当前 %v", uitest.Title(a.Ed().CurrentDoc()))
 	}
 	accessCheck(t, tt, "六组")
 }

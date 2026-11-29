@@ -28,10 +28,10 @@ func TestSettingsWindow(t *testing.T) {
 	uitest.Main(a).OnSettings = func(s *workspace.Settings) { themes = append(themes, s.Theme) }
 	opened := 0
 	uitest.Main(a).OpenSettings = func() { opened++ }
-	r := a.Ws.Repos[0]
+	r := uitest.Repos(a)[0]
 	uitest.SetBottomBar(a, true)
 	d := a.Ed().OpenFile(r, "main.go", true)
-	wait("读文件", func() bool { return !d.Loading })
+	wait("读文件", func() bool { return !uitest.Loading(d) })
 
 	tt.Key(wui.Cmd, wui.KeyComma)
 	if opened != 1 {
@@ -131,16 +131,16 @@ func TestSettingsWindow(t *testing.T) {
 		name string
 		v    *bool
 	}{
-		{"文件树跟随当前文件", &a.W.Shared.Settings.TreeNoFollow},
-		{"合并只有一个子目录的目录", &a.W.Shared.Settings.TreeNoCompact},
-		{"缩进参考线", &a.W.Shared.Settings.TreeNoGuides},
+		{"文件树跟随当前文件", &uitest.Settings(a).TreeNoFollow},
+		{"合并只有一个子目录的目录", &uitest.Settings(a).TreeNoCompact},
+		{"缩进参考线", &uitest.Settings(a).TreeNoGuides},
 	} {
 		mustClick(t, st, k.name)
-		if !*k.v || !reflect.DeepEqual(saved(), a.W.Shared.Settings) {
+		if !*k.v || !reflect.DeepEqual(saved(), *uitest.Settings(a)) {
 			t.Fatalf("关掉 %s 没生效或没存", k.name)
 		}
 		mustClick(t, st, k.name)
-		if *k.v || !reflect.DeepEqual(saved(), a.W.Shared.Settings) {
+		if *k.v || !reflect.DeepEqual(saved(), *uitest.Settings(a)) {
 			t.Fatalf("打开 %s 没生效或没存", k.name)
 		}
 	}
@@ -175,12 +175,12 @@ func TestSettingsWindow(t *testing.T) {
 	mustClick(t, st, "作者名字")
 	st.Type("某人")
 	st.Frame()
-	if s := a.W.Shared.Settings; s.PullMode != "rebase" || s.AuthorName != "某人" {
+	if s := *uitest.Settings(a); s.PullMode != "rebase" || s.AuthorName != "某人" {
 		t.Fatalf("Git 设置 %q %q", s.PullMode, s.AuthorName)
 	}
 
-	if s := saved(); !reflect.DeepEqual(s, a.W.Shared.Settings) {
-		t.Fatalf("state.json 里的设置 %+v，要 %+v", s, a.W.Shared.Settings)
+	if s := saved(); !reflect.DeepEqual(s, *uitest.Settings(a)) {
+		t.Fatalf("state.json 里的设置 %+v，要 %+v", s, *uitest.Settings(a))
 	}
 
 	// 语言：换成英文，两个窗口的文案下一帧都换
@@ -211,12 +211,12 @@ func TestEnglishUI(t *testing.T) {
 	r0.Commit("init")
 	r0.Write("README.md", "# Hello\n\nchanged\n")
 	a, tt, wait := newUI(t, testutil.Workspace(t, r0.Root), "")
-	r := a.Ws.Repos[0]
+	r := uitest.Repos(a)[0]
 	uitest.SetBottomBar(a, true)
 	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	d := a.Ed().OpenFile(r, "src/main.go", true)
-	wait("读文件", func() bool { return !d.Loading })
+	wait("读文件", func() bool { return !uitest.Loading(d) })
 
 	check := func(where string, texts []string) {
 		t.Helper()
@@ -228,7 +228,7 @@ func TestEnglishUI(t *testing.T) {
 		}
 	}
 	a.Tree().EnsureFiles(r)
-	wait("文件树", func() bool { return uitest.Idle(r)() && r.Files.Loaded && tt.HasText("README.md") })
+	wait("文件树", func() bool { return uitest.Idle(r)() && uitest.Files(r).Loaded && tt.HasText("README.md") })
 	check("主窗口", tt.Texts())
 	if !tt.HasText("Filter files") || !tt.HasText("Tab 4") {
 		t.Errorf("主窗口没换成英文：%q", tt.Texts())

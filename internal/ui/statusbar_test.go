@@ -18,7 +18,7 @@ import (
 )
 
 // toasted 是 s 还在 a.Toast 里，或已经被界面拿去显示了。
-func toasted(a *app.App, tt *wui.Tester, s string) bool { return a.Ws.Toast == s || tt.HasText(s) }
+func toasted(a *app.App, tt *wui.Tester, s string) bool { return uitest.Toast(a) == s || tt.HasText(s) }
 
 func syms(d *docs.Doc) int {
 	if o := d.Outline(); o != nil {
@@ -35,7 +35,7 @@ func TestStatusBarMenus(t *testing.T) {
 	repo.Write("a.go", "package a\n\nfunc f() {\n\tx := \"中文\"\n\t_ = x\n}\n")
 	repo.Commit("base")
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
-	r := a.Ws.Repos[0]
+	r := uitest.Repos(a)[0]
 	d := a.Ed().OpenFile(r, "a.go", true)
 	wait("读好", func() bool { return uitest.Ready(d) })
 	tt.Frame()
@@ -50,8 +50,8 @@ func TestStatusBarMenus(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if l := d.Buf.Language(); l == nil || l.Name != "Python" || d.Lang != "Python" {
-		t.Fatalf("换成 Python：%v %q", l, d.Lang)
+	if l := uitest.Buf(d).Language(); l == nil || l.Name != "Python" || uitest.Lang(d) != "Python" {
+		t.Fatalf("换成 Python：%v %q", l, uitest.Lang(d))
 	}
 	mustText(t, tt, "Python")
 	mustClick(t, tt, "语言 Python")
@@ -62,16 +62,16 @@ func TestStatusBarMenus(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if d.Buf.Language() != nil || d.Lang != docs.PlainLang || syms(d) != 0 {
-		t.Fatalf("纯文本：%v %q 大纲 %d", d.Buf.Language(), d.Lang, syms(d))
+	if uitest.Buf(d).Language() != nil || uitest.Lang(d) != docs.PlainLang || syms(d) != 0 {
+		t.Fatalf("纯文本：%v %q 大纲 %d", uitest.Buf(d).Language(), uitest.Lang(d), syms(d))
 	}
 	mustClick(t, tt, "语言 纯文本")
 	if err := chooseMenu(t, tt, "按文件名自动识别"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if l := d.Buf.Language(); l == nil || l.Name != "Go" || d.Lang != "" || syms(d) == 0 {
-		t.Fatalf("回到按文件名：%v %q", l, d.Lang)
+	if l := uitest.Buf(d).Language(); l == nil || l.Name != "Go" || uitest.Lang(d) != "" || syms(d) == 0 {
+		t.Fatalf("回到按文件名：%v %q", l, uitest.Lang(d))
 	}
 
 	// 行列：列按字数（Tab 算一个），选区
@@ -92,8 +92,8 @@ func TestStatusBarMenus(t *testing.T) {
 		t.Fatalf("换行菜单 %v：%q", err, shownMenu(t, tt))
 	}
 	tt.Frame()
-	if d.Buf.LineEnding() != "\r\n" || !d.Modified() {
-		t.Fatalf("换成 CRLF：%q 改过 %v", d.Buf.LineEnding(), d.Modified())
+	if uitest.Buf(d).LineEnding() != "\r\n" || !d.Modified() {
+		t.Fatalf("换成 CRLF：%q 改过 %v", uitest.Buf(d).LineEnding(), d.Modified())
 	}
 	mustText(t, tt, "未保存 · ⌘S")
 	mustClick(t, tt, "换行 CRLF")
@@ -120,8 +120,8 @@ func TestStatusBarMenus(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if d.Indent != "2" || d.IndentStyle() != text.IndentSpaces || d.TabSize() != 2 {
-		t.Fatalf("选 2 个空格：%q %v %d", d.Indent, d.IndentStyle(), d.TabSize())
+	if uitest.Indent(d) != "2" || d.IndentStyle() != text.IndentSpaces || d.TabSize() != 2 {
+		t.Fatalf("选 2 个空格：%q %v %d", uitest.Indent(d), d.IndentStyle(), d.TabSize())
 	}
 	before := uitest.Text(d)
 	mustClick(t, tt, "缩进 空格 2")
@@ -130,15 +130,15 @@ func TestStatusBarMenus(t *testing.T) {
 	}
 	tt.Frame()
 	if got := uitest.Text(d); got != strings.ReplaceAll(before, "\t", "  ") || !toasted(a, tt, "2 行的缩进转成了空格") {
-		t.Fatalf("转成空格：%q，提示 %q", got, a.Ws.Toast)
+		t.Fatalf("转成空格：%q，提示 %q", got, uitest.Toast(a))
 	}
 	mustClick(t, tt, "缩进 空格 2")
 	chooseMenu(t, tt, "把缩进转成 Tab")
 	tt.Frame()
-	if uitest.Text(d) != before || d.Indent != "tab" || !toasted(a, tt, "2 行的缩进转成了 Tab") {
-		t.Fatalf("转回 Tab：%q %q", uitest.Text(d), d.Indent)
+	if uitest.Text(d) != before || uitest.Indent(d) != "tab" || !toasted(a, tt, "2 行的缩进转成了 Tab") {
+		t.Fatalf("转回 Tab：%q %q", uitest.Text(d), uitest.Indent(d))
 	}
-	if !d.Buf.Undo() || uitest.Text(d) != strings.ReplaceAll(before, "\t", "  ") {
+	if !uitest.Buf(d).Undo() || uitest.Text(d) != strings.ReplaceAll(before, "\t", "  ") {
 		t.Errorf("一步撤销：%q", uitest.Text(d))
 	}
 	tt.Frame()
@@ -147,8 +147,8 @@ func TestStatusBarMenus(t *testing.T) {
 		t.Fatalf("%v %q", err, shownMenu(t, tt))
 	}
 	tt.Frame()
-	if d.Indent != "" || d.IndentStyle() != text.IndentAuto {
-		t.Errorf("按语言默认（设置也是按语言）不另记：%q", d.Indent)
+	if uitest.Indent(d) != "" || d.IndentStyle() != text.IndentAuto {
+		t.Errorf("按语言默认（设置也是按语言）不另记：%q", uitest.Indent(d))
 	}
 }
 
@@ -159,7 +159,7 @@ func TestLangMenuFilter(t *testing.T) {
 	repo.Write("a.go", "package a\n\nfunc f() {}\n")
 	repo.Commit("base")
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
-	d := a.Ed().OpenFile(a.Ws.Repos[0], "a.go", true)
+	d := a.Ed().OpenFile(uitest.Repos(a)[0], "a.go", true)
 	wait("读好", func() bool { return uitest.Ready(d) })
 	tt.Frame()
 
@@ -224,7 +224,7 @@ func TestLangMenuFilter(t *testing.T) {
 	tt.Key(0, wui.KeyEnter)
 	tt.Frame()
 	tt.Frame()
-	if l := d.Buf.Language(); l == nil || l.Name != "Python" || len(popMenus(t, tt)) != 0 {
+	if l := uitest.Buf(d).Language(); l == nil || l.Name != "Python" || len(popMenus(t, tt)) != 0 {
 		t.Fatalf("打 pyt 回车该换成 Python、菜单关掉：%v", l)
 	}
 	mustClick(t, tt, "语言 Python")

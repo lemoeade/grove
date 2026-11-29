@@ -27,14 +27,14 @@ func TestPanelShots(t *testing.T) {
 	two.Write("main.go", "package two\n\nfunc main() {}\n")
 	a, tt, wait := newUI(t, testutil.Workspace(t, merge.Root, two.Root), "")
 	a.Exec("view.git")
-	for _, r := range a.Ws.Repos {
+	for _, r := range uitest.Repos(a) {
 		a.Repos().RefreshRepo(r, app.WhyManual)
 	}
 	wait("读状态", func() bool {
-		return uitest.AllLoaded(a)() && uitest.Idle(a.Ws.Repos[0])() && uitest.Idle(a.Ws.Repos[1])()
+		return uitest.AllLoaded(a)() && uitest.Idle(uitest.Repos(a)[0])() && uitest.Idle(uitest.Repos(a)[1])()
 	})
-	m, w := a.Ws.Repos[0], a.Ws.Repos[1]
-	if m.Root != merge.Root {
+	m, w := uitest.Repos(a)[0], uitest.Repos(a)[1]
+	if uitest.RepoRoot(m) != merge.Root {
 		m, w = w, m
 	}
 	for _, f := range []string{"main.go", "一个名字很长很长很长很长很长很长很长很长的文件.md", "util.go"} {
@@ -62,12 +62,12 @@ func TestPanelShots(t *testing.T) {
 		savePNG(t, filepath.Join(dir, name), tt.Image())
 	}
 	shot("panels-term.png")
-	a.W.BottomTab = app.BottomOutput
+	uitest.SetBottomTab(a, app.BottomOutput)
 	shot("panels-output.png")
-	a.W.BottomTab = app.BottomProblems
+	uitest.SetBottomTab(a, app.BottomProblems)
 	shot("panels-problems.png")
-	a.W.BottomTab = app.BottomTerminal
-	if m.Extra.Head != "" {
+	uitest.SetBottomTab(a, app.BottomTerminal)
+	if uitest.Extra(m).Head != "" {
 		a.Git().SetAmend(m, true)
 		shot("panels-amend-on.png")
 		a.Git().SetAmend(m, false)

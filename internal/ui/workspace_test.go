@@ -31,27 +31,27 @@ func TestWorkbenchView(t *testing.T) {
 	a, tt, wait := newUI(t, workspace.DefaultPath, "")
 	a.Start()
 	wait("读完所有仓库", uitest.AllLoaded(a))
-	if len(a.Ws.Repos) != 5 {
-		t.Fatalf("有 %d 个仓库，期望 5 个", len(a.Ws.Repos))
+	if len(uitest.Repos(a)) != 5 {
+		t.Fatalf("有 %d 个仓库，期望 5 个", len(uitest.Repos(a)))
 	}
-	for _, r := range a.Ws.Repos {
-		mustText(t, tt, r.Name)
-		if _, ok := tt.Find(r.Name + "（仓库）"); !ok {
-			t.Errorf("文件树里没有仓库根 %s", r.Name)
+	for _, r := range uitest.Repos(a) {
+		mustText(t, tt, uitest.RepoName(r))
+		if _, ok := tt.Find(uitest.RepoName(r) + "（仓库）"); !ok {
+			t.Errorf("文件树里没有仓库根 %s", uitest.RepoName(r))
 		}
-		if r.Status.Count > 0 && !tt.HasText(strconv.Itoa(r.Status.Count)) {
-			t.Errorf("仓库 %s 的变更数 %d 没显示", r.Name, r.Status.Count)
+		if uitest.Status(r).Count > 0 && !tt.HasText(strconv.Itoa(uitest.Status(r).Count)) {
+			t.Errorf("仓库 %s 的变更数 %d 没显示", uitest.RepoName(r), uitest.Status(r).Count)
 		}
-		if !tt.HasText(r.Status.Branch) {
-			t.Errorf("仓库 %s 的分支 %s 没显示", r.Name, r.Status.Branch)
+		if !tt.HasText(uitest.Status(r).Branch) {
+			t.Errorf("仓库 %s 的分支 %s 没显示", uitest.RepoName(r), uitest.Status(r).Branch)
 		}
 	}
-	mustText(t, tt, "终端 · "+a.Ws.Current().Name)
+	mustText(t, tt, "终端 · "+uitest.RepoName(a.Ws.Current()))
 
 	// 找一个有未暂存改动的仓库，在文件树里点它
 	var repo *app.Repo
-	for _, r := range a.Ws.Repos {
-		if r.Status.Unstaged > 0 && r != a.Ws.Current() {
+	for _, r := range uitest.Repos(a) {
+		if uitest.Status(r).Unstaged > 0 && r != a.Ws.Current() {
 			repo = r
 			break
 		}
@@ -59,11 +59,11 @@ func TestWorkbenchView(t *testing.T) {
 	if repo == nil {
 		t.Skip("没有别的仓库有未暂存改动，跳过 diff 检查")
 	}
-	mustClick(t, tt, repo.Name+"（仓库）")
+	mustClick(t, tt, uitest.RepoName(repo)+"（仓库）")
 	if a.Ws.Current() != repo {
-		t.Fatalf("点了 %s，当前仓库却是 %s", repo.Name, a.Ws.Current().Name)
+		t.Fatalf("点了 %s，当前仓库却是 %s", uitest.RepoName(repo), uitest.RepoName(a.Ws.Current()))
 	}
-	mustText(t, tt, "终端 · "+repo.Name)
+	mustText(t, tt, "终端 · "+uitest.RepoName(repo))
 
 	// Git 栏里点第一项未暂存的变更 → 预览 Diff 标签
 	tt.Key(wui.Cmd|wui.Shift, wui.KeyG)
@@ -71,20 +71,23 @@ func TestWorkbenchView(t *testing.T) {
 	if uitest.SidebarMode(a) != workspace.ModeGit {
 		t.Fatalf("⇧⌘G 没切到 Git 栏: %q", uitest.SidebarMode(a))
 	}
-	i := slices.IndexFunc(repo.Status.Changes, func(c git.Change) bool { return c.Kind == git.Unstaged })
-	ch := repo.Status.Changes[i]
+	i := slices.IndexFunc(uitest.Status(repo).Changes, func(c git.Change) bool { return c.Kind == git.Unstaged })
+	ch := uitest.Status(repo).Changes[i]
 	base := ch.Path[strings.LastIndex(ch.Path, "/")+1:]
 	mustClick(t, tt, base)
-	wait("diff 读完", func() bool { d := a.Ed().CurrentDoc(); return d != nil && !d.Loading && d.Kind == docs.Diff })
+	wait("diff 读完", func() bool {
+		d := a.Ed().CurrentDoc()
+		return d != nil && !uitest.Loading(d) && uitest.Kind(d) == docs.Diff
+	})
 	d := a.Ed().CurrentDoc()
-	if d.Info != "" || d.DiffModel == nil {
-		t.Fatalf("diff 显示了说明而不是内容: %s", d.Info)
+	if uitest.Info(d) != "" || uitest.DiffModel(d) == nil {
+		t.Fatalf("diff 显示了说明而不是内容: %s", uitest.Info(d))
 	}
-	if d.Pinned {
+	if uitest.Pinned(d) {
 		t.Error("单击变更应开预览标签")
 	}
-	added, deleted := d.DiffModel.Stats()
-	t.Logf("%s %s: +%d −%d", repo.Name, ch.Path, added, deleted)
+	added, deleted := uitest.DiffModel(d).Stats()
+	t.Logf("%s %s: +%d −%d", uitest.RepoName(repo), ch.Path, added, deleted)
 	if added == 0 && deleted == 0 {
 		t.Errorf("diff 没有统计到任何改动")
 	}
@@ -109,21 +112,21 @@ func TestWorkbenchView(t *testing.T) {
 	}
 
 	// 右栏默认开着，会自己读当前仓库的 git log
-	wait("历史", func() bool { return repo.Hist.Loaded && !repo.Hist.Loading })
-	if repo.Hist.Err != nil {
-		t.Errorf("读历史失败: %v", repo.Hist.Err)
-	} else if len(repo.Hist.Commits) > 0 && !tt.HasText(repo.Hist.Commits[0].Short) {
-		t.Errorf("右栏没显示最新提交 %s", repo.Hist.Commits[0].Short)
+	wait("历史", func() bool { return uitest.HistReady(repo.History()) })
+	if uitest.HistErr(repo.History()) != nil {
+		t.Errorf("读历史失败: %v", uitest.HistErr(repo.History()))
+	} else if len(uitest.Commits(repo.History())) > 0 && !tt.HasText(uitest.Commits(repo.History())[0].Short) {
+		t.Errorf("右栏没显示最新提交 %s", uitest.Commits(repo.History())[0].Short)
 	}
 
-	hdr, ok := tt.Find("终端 · " + repo.Name)
+	hdr, ok := tt.Find("终端 · " + uitest.RepoName(repo))
 	if !ok {
 		t.Fatal("找不到底栏的终端标签")
 	}
 	tt.ClickAt(hdr.X+40, hdr.Y+hdr.H+60)
 	tt.Type("pwd")
 	tt.Key(0, wui.KeyEnter)
-	testutil.WaitTerm(t, tt, activeTerm(t, a), "\n"+repo.Root, 15*time.Second)
+	testutil.WaitTerm(t, tt, activeTerm(t, a), "\n"+uitest.RepoRoot(repo), 15*time.Second)
 }
 
 // 右键菜单和仓库增删：移除后持久化、重开不再出现、恢复回到原位；
@@ -134,14 +137,14 @@ func TestRepoMenuAddRemove(t *testing.T) {
 	}
 	stateDir := t.TempDir()
 	a, tt, _ := newUI(t, workspace.DefaultPath, stateDir)
-	n := len(a.Ws.Repos)
+	n := len(uitest.Repos(a))
 	if n < 2 {
 		t.Skipf("只有 %d 个仓库", n)
 	}
 	tt.Frame()
-	victim := a.Ws.Repos[1]
+	victim := uitest.Repos(a)[1]
 
-	if err := tt.RightClick(victim.Name + "（仓库）"); err != nil {
+	if err := tt.RightClick(uitest.RepoName(victim) + "（仓库）"); err != nil {
 		t.Fatal(err)
 	}
 	menu := tt.Menu()
@@ -155,17 +158,17 @@ func TestRepoMenuAddRemove(t *testing.T) {
 	}
 	tt.Frame()
 	tt.Frame()
-	if len(a.Ws.Repos) != n-1 || a.RepoFor(victim.Root) != nil {
-		t.Fatalf("移除后还有 %d 个仓库，%s 还在", len(a.Ws.Repos), victim.Name)
+	if len(uitest.Repos(a)) != n-1 || a.RepoFor(uitest.RepoRoot(victim)) != nil {
+		t.Fatalf("移除后还有 %d 个仓库，%s 还在", len(uitest.Repos(a)), uitest.RepoName(victim))
 	}
-	if !slices.Contains(a.Ws.Hidden, victim.Root) {
-		t.Errorf("工作区仓库移除后应记为隐藏: %v", a.Ws.Hidden)
+	if !slices.Contains(uitest.HiddenRepos(a), uitest.RepoRoot(victim)) {
+		t.Errorf("工作区仓库移除后应记为隐藏: %v", uitest.HiddenRepos(a))
 	}
 	data, _ := os.ReadFile(filepath.Join(stateDir, workspace.StateFile))
-	if !strings.Contains(string(data), victim.Root) {
+	if !strings.Contains(string(data), uitest.RepoRoot(victim)) {
 		t.Errorf("state.json 没记下隐藏的仓库:\n%s", data)
 	}
-	if b, err := app.New(workspace.DefaultPath, stateDir); err != nil || len(b.Ws.Repos) != n-1 {
+	if b, err := app.New(workspace.DefaultPath, stateDir); err != nil || len(uitest.Repos(b)) != n-1 {
 		t.Errorf("重开后应该还是 %d 个仓库: err=%v", n-1, err)
 	}
 
@@ -177,19 +180,19 @@ func TestRepoMenuAddRemove(t *testing.T) {
 		t.Fatalf("%v；菜单=%q", err, tt.Menu())
 	}
 	tt.Frame()
-	if len(a.Ws.Repos) != n || a.Ws.Repos[1].Root != victim.Root {
-		t.Fatalf("恢复后应回到原来的位置: %d 个仓库，第二个是 %s", len(a.Ws.Repos), a.Ws.Repos[1].Name)
+	if len(uitest.Repos(a)) != n || uitest.RepoRoot(uitest.Repos(a)[1]) != uitest.RepoRoot(victim) {
+		t.Fatalf("恢复后应回到原来的位置: %d 个仓库，第二个是 %s", len(uitest.Repos(a)), uitest.RepoName(uitest.Repos(a)[1]))
 	}
-	if len(a.Ws.Hidden) != 0 {
-		t.Errorf("恢复后 hidden 应为空: %v", a.Ws.Hidden)
+	if len(uitest.HiddenRepos(a)) != 0 {
+		t.Errorf("恢复后 hidden 应为空: %v", uitest.HiddenRepos(a))
 	}
 
 	// 子目录归到仓库根，已在列表里的只选中（只跑 git rev-parse）。
-	sub := victim.Root
-	if entries, err := os.ReadDir(victim.Root); err == nil {
+	sub := uitest.RepoRoot(victim)
+	if entries, err := os.ReadDir(uitest.RepoRoot(victim)); err == nil {
 		for _, e := range entries {
 			if e.IsDir() && !strings.HasPrefix(e.Name(), ".") {
-				sub = filepath.Join(victim.Root, e.Name())
+				sub = filepath.Join(uitest.RepoRoot(victim), e.Name())
 				break
 			}
 		}
@@ -197,25 +200,25 @@ func TestRepoMenuAddRemove(t *testing.T) {
 	if err := a.Repos().AddRepoDir(sub); err != nil {
 		t.Fatal(err)
 	}
-	if len(a.Ws.Repos) != n || a.Ws.Selected != 1 {
-		t.Errorf("添加 %s 应只选中第二个仓库: repos=%d selected=%d", sub, len(a.Ws.Repos), a.Ws.Selected)
+	if len(uitest.Repos(a)) != n || uitest.SelectedRepo(a) != 1 {
+		t.Errorf("添加 %s 应只选中第二个仓库: repos=%d selected=%d", sub, len(uitest.Repos(a)), uitest.SelectedRepo(a))
 	}
 	if err := a.Repos().AddRepoDir(filepath.Join(t.TempDir(), "没有")); err == nil {
 		t.Error("不存在的目录应该报错")
 	}
-	if len(a.Ws.Repos) != n || len(a.Ws.Added) != 0 {
-		t.Errorf("失败的添加不该改列表: repos=%d added=%v", len(a.Ws.Repos), a.Ws.Added)
+	if len(uitest.Repos(a)) != n || len(uitest.AddedRepos(a)) != 0 {
+		t.Errorf("失败的添加不该改列表: repos=%d added=%v", len(uitest.Repos(a)), uitest.AddedRepos(a))
 	}
 	// 不是 Git 仓库的目录：当普通文件夹加进来，移除后从 added 里删掉
 	plain := t.TempDir()
-	if err := a.Repos().AddRepoDir(plain); err != nil || len(a.Ws.Repos) != n+1 || !slices.Contains(a.Ws.Added, plain) ||
-		a.Ws.Toast != i18n.Tf("已添加 %s（不是 Git 仓库）", filepath.Base(plain)) {
-		t.Fatalf("加普通文件夹：err=%v repos=%d added=%v toast=%q", err, len(a.Ws.Repos), a.Ws.Added, a.Ws.Toast)
+	if err := a.Repos().AddRepoDir(plain); err != nil || len(uitest.Repos(a)) != n+1 || !slices.Contains(uitest.AddedRepos(a), plain) ||
+		uitest.Toast(a) != i18n.Tf("已添加 %s（不是 Git 仓库）", filepath.Base(plain)) {
+		t.Fatalf("加普通文件夹：err=%v repos=%d added=%v toast=%q", err, len(uitest.Repos(a)), uitest.AddedRepos(a), uitest.Toast(a))
 	}
-	a.Repos().RemoveRepo(a.Ws.Repos[n])
-	if len(a.Ws.Repos) != n || len(a.Ws.Added) != 0 {
-		t.Errorf("移除普通文件夹后: repos=%d added=%v", len(a.Ws.Repos), a.Ws.Added)
+	a.Repos().RemoveRepo(uitest.Repos(a)[n])
+	if len(uitest.Repos(a)) != n || len(uitest.AddedRepos(a)) != 0 {
+		t.Errorf("移除普通文件夹后: repos=%d added=%v", len(uitest.Repos(a)), uitest.AddedRepos(a))
 	}
 	tt.Frame()
-	mustText(t, tt, victim.Name)
+	mustText(t, tt, uitest.RepoName(victim))
 }

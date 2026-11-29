@@ -27,13 +27,13 @@ func TestCompareMenu(t *testing.T) {
 	clip := ""
 	a.W.Proc.ReadClipboard = func() string { return clip }
 	a.Ed().ShowSidebar(workspace.ModeFiles)
-	r := a.Ws.Repos[0]
-	if !r.Expanded {
+	r := uitest.Repos(a)[0]
+	if !uitest.RepoExpanded(r) {
 		a.Tree().ToggleRepo(r)
 	}
 	a.Repos().RefreshRepo(r, app.WhyManual)
 	a.Tree().EnsureFiles(r)
-	wait("文件树", func() bool { return uitest.AllLoaded(a)() && r.Files.Loaded && tt.HasText("c.go") })
+	wait("文件树", func() bool { return uitest.AllLoaded(a)() && uitest.Files(r).Loaded && tt.HasText("c.go") })
 
 	menu := func(name string) []string {
 		t.Helper()
@@ -56,7 +56,7 @@ func TestCompareMenu(t *testing.T) {
 	}
 	mustRightClickRow(t, tt, "a.go", "更多", "与剪贴板比较")
 	if !tt.HasText("剪贴板是空的") || len(uitest.Docs(a)) != 0 {
-		t.Errorf("剪贴板空着：toast %q，标签 %d", a.Ws.Toast, len(uitest.Docs(a)))
+		t.Errorf("剪贴板空着：toast %q，标签 %d", uitest.Toast(a), len(uitest.Docs(a)))
 	}
 	mustRightClickRow(t, tt, "a.go", "更多", "选择以进行比较")
 	if a.Tree().CompareSelName() != "a.go" {
@@ -67,10 +67,10 @@ func TestCompareMenu(t *testing.T) {
 	}
 	mustRightClickRow(t, tt, "b.go", "更多", "与 a.go 比较")
 	d := a.Ed().CurrentDoc()
-	if d == nil || d.Kind != docs.Compare || d.Title != "a.go ↔ b.go" {
+	if d == nil || uitest.Kind(d) != docs.Compare || uitest.Title(d) != "a.go ↔ b.go" {
 		t.Fatalf("当前标签 %+v", d)
 	}
-	wait("比较标签", func() bool { return d.DiffModel != nil && tt.HasText("文件 ↔ 文件") })
+	wait("比较标签", func() bool { return uitest.DiffModel(d) != nil && tt.HasText("文件 ↔ 文件") })
 	mustText(t, tt, "只读 · 比较")
 	mustText(t, tt, "a.go ↔ b.go")
 	for _, tip := range []string{app.Tip("上一处改动", "diff.prevHunk"), app.Tip("下一处改动", "diff.nextHunk"), "在编辑器中打开左边的文件"} {
@@ -92,7 +92,7 @@ func TestCompareMenu(t *testing.T) {
 	clickRowWith(tt, wui.Cmd, "c.go")
 	tt.Frame()
 	mustRightClickRow(t, tt, "c.go", "比较这两个文件")
-	if d := a.Ed().CurrentDoc(); d == nil || d.Title != "a.go ↔ c.go" {
+	if d := a.Ed().CurrentDoc(); d == nil || uitest.Title(d) != "a.go ↔ c.go" {
 		t.Fatalf("比较这两个文件：%+v", d)
 	}
 	a.Exec("file.closeAll")

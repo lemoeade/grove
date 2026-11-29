@@ -15,15 +15,15 @@ func TestRepoHeaderSlim(t *testing.T) {
 	alpha, _, _, ws := testutil.ThreeRepos(t)
 	a, tt, wait := newUI(t, ws, "")
 	a.Exec("view.git")
-	for _, r := range a.Ws.Repos {
+	for _, r := range uitest.Repos(a) {
 		a.Repos().RefreshRepo(r, app.WhyManual)
 	}
 	wait("读状态", func() bool {
-		return uitest.AllLoaded(a)() && uitest.Idle(a.Ws.Repos[0])() && uitest.Idle(a.Ws.Repos[1])() && uitest.Idle(a.Ws.Repos[2])()
+		return uitest.AllLoaded(a)() && uitest.Idle(uitest.Repos(a)[0])() && uitest.Idle(uitest.Repos(a)[1])() && uitest.Idle(uitest.Repos(a)[2])()
 	})
 	var r *app.Repo
-	for _, x := range a.Ws.Repos {
-		if x.Root == alpha.Root {
+	for _, x := range uitest.Repos(a) {
+		if uitest.RepoRoot(x) == alpha.Root {
 			r = x
 		}
 	}
@@ -31,7 +31,7 @@ func TestRepoHeaderSlim(t *testing.T) {
 		a.Git().ToggleGitRepo(r)
 	}
 	tt.Frame()
-	sum := changeSummary(r.Status) // 别处也可能写着这句，所以比收起前后多没多
+	sum := changeSummary(uitest.Status(r)) // 别处也可能写着这句，所以比收起前后多没多
 	before := countText(tt, sum)
 	a.Git().ToggleGitRepo(r)
 	tt.Frame()
@@ -47,10 +47,10 @@ func TestGroupActionsOnHover(t *testing.T) {
 	repo.Commit("初始提交")
 	repo.Write("a.txt", "b\n")
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
-	r := a.Ws.Repos[0]
+	r := uitest.Repos(a)[0]
 	a.Exec("view.git")
 	a.Repos().RefreshRepo(r, app.WhyManual)
-	wait("读状态", func() bool { return uitest.Idle(r)() && r.Status.Unstaged == 1 })
+	wait("读状态", func() bool { return uitest.Idle(r)() && uitest.Status(r).Unstaged == 1 })
 	tt.Move(1200, 800)
 	tt.Frame()
 	tt.Frame()
@@ -68,9 +68,9 @@ func TestGroupActionsOnHover(t *testing.T) {
 		t.Fatal("指针移开了按钮还在")
 	}
 	mustRightClickRow(t, tt, "收起 改动", stage)
-	wait("暂存", func() bool { return uitest.Idle(r)() && r.Status.Staged == 1 })
+	wait("暂存", func() bool { return uitest.Idle(r)() && uitest.Status(r).Staged == 1 })
 	mustRightClickRow(t, tt, "收起 已暂存", i18n.T("全部取消暂存"))
-	wait("取消暂存", func() bool { return uitest.Idle(r)() && r.Status.Staged == 0 })
+	wait("取消暂存", func() bool { return uitest.Idle(r)() && uitest.Status(r).Staged == 0 })
 }
 
 // 提交框底下的"修改上一次提交"是图标开关：点了开、再点关；有一条提交排着时画灰、点了不切，提示还在。
@@ -81,7 +81,7 @@ func TestAmendToggle(t *testing.T) {
 	repo.Commit("初始提交")
 	ws := testutil.Workspace(t, repo.Root)
 	a, tt, wait := newUI(t, ws, "")
-	r := a.Ws.Repos[0]
+	r := uitest.Repos(a)[0]
 	a.Exec("view.git")
 	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("读状态", uitest.Idle(r))
@@ -103,7 +103,7 @@ func TestAmendToggle(t *testing.T) {
 	repo.Write("a.txt", "b\n")
 	repo.Git("add", "a.txt")
 	a.Repos().RefreshRepo(r, app.WhyManual)
-	wait("暂存", func() bool { return uitest.Idle(r)() && r.Status.Staged == 1 })
+	wait("暂存", func() bool { return uitest.Idle(r)() && uitest.Status(r).Staged == 1 })
 	uitest.SetCommitMsg(r, "")
 	tt.Frame()
 	// Grove 风格没写信息时框里没有提交按钮；VS Code 风格的“✓ 提交”一直在

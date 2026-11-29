@@ -30,13 +30,13 @@ func TestFilesAndEditor(t *testing.T) {
 	}
 	stateDir := t.TempDir()
 	a, tt, wait := newUI(t, ws, stateDir)
-	r := a.Ws.Repos[0]
+	r := uitest.Repos(a)[0]
 	if uitest.SidebarMode(a) != workspace.ModeFiles {
 		t.Fatalf("侧栏默认应是文件: %q", uitest.SidebarMode(a))
 	}
 	a.Repos().RefreshRepo(r, app.WhyManual)
 	a.Tree().EnsureFiles(r)
-	wait("文件列表", func() bool { return uitest.Idle(r)() && r.Files.Loaded })
+	wait("文件列表", func() bool { return uitest.Idle(r)() && uitest.Files(r).Loaded })
 
 	paths := func() []string {
 		var out []string
@@ -70,15 +70,21 @@ func TestFilesAndEditor(t *testing.T) {
 
 	// 单击 u.txt → 主区开预览标签；再单击 README.md 顶掉它
 	mustClickRow(t, tt, "u.txt")
-	wait("u.txt 打开", func() bool { d := a.Ed().CurrentDoc(); return d != nil && d.Rel == "u.txt" && d.Buf != nil })
-	if uitest.Docs(a)[0].Pinned || uitest.Text(uitest.Docs(a)[0]) != "未跟踪\n" {
-		t.Errorf("单击应打开预览标签: pinned=%v", uitest.Docs(a)[0].Pinned)
+	wait("u.txt 打开", func() bool {
+		d := a.Ed().CurrentDoc()
+		return d != nil && uitest.Rel(d) == "u.txt" && uitest.Buf(d) != nil
+	})
+	if uitest.Pinned(uitest.Docs(a)[0]) || uitest.Text(uitest.Docs(a)[0]) != "未跟踪\n" {
+		t.Errorf("单击应打开预览标签: pinned=%v", uitest.Pinned(uitest.Docs(a)[0]))
 	}
-	if uitest.Docs(a)[0].Base != nil {
+	if uitest.Base(uitest.Docs(a)[0]) != nil {
 		t.Error("未跟踪文件不该有 HEAD 版本")
 	}
 	mustClickRow(t, tt, "README.md")
-	wait("README 打开", func() bool { d := a.Ed().CurrentDoc(); return d != nil && d.Rel == "README.md" && d.Buf != nil })
+	wait("README 打开", func() bool {
+		d := a.Ed().CurrentDoc()
+		return d != nil && uitest.Rel(d) == "README.md" && uitest.Buf(d) != nil
+	})
 	if len(uitest.Docs(a)) != 1 {
 		t.Errorf("预览标签应被顶掉，现在有 %d 个", len(uitest.Docs(a)))
 	}
@@ -95,13 +101,13 @@ func TestFilesAndEditor(t *testing.T) {
 	tt.Key(0, wui.KeyEnter)
 	wait("a.txt 打开", func() bool {
 		d := a.Ed().CurrentDoc()
-		return d != nil && d.Rel == "a.txt" && d.Buf != nil && !d.BasePending
+		return d != nil && uitest.Rel(d) == "a.txt" && uitest.Buf(d) != nil && !uitest.BasePending(d)
 	})
 	d := a.Ed().CurrentDoc()
-	if !d.Pinned || len(uitest.Docs(a)) != 2 {
-		t.Errorf("回车应固定打开: pinned=%v docs=%d", d.Pinned, len(uitest.Docs(a)))
+	if !uitest.Pinned(d) || len(uitest.Docs(a)) != 2 {
+		t.Errorf("回车应固定打开: pinned=%v docs=%d", uitest.Pinned(d), len(uitest.Docs(a)))
 	}
-	if d.Base == nil || !strings.Contains(d.Base.String(), "第 20 行\n") {
+	if uitest.Base(d) == nil || !strings.Contains(uitest.Base(d).String(), "第 20 行\n") {
 		t.Error("应读到 HEAD 里的版本做对比基准")
 	}
 
@@ -119,15 +125,15 @@ func TestFilesAndEditor(t *testing.T) {
 	if !strings.HasPrefix(string(data), "新第 1 行\n") || d.Modified() {
 		t.Fatalf("⌘S 没写盘: modified=%v 文件开头 %q", d.Modified(), string(data[:min(20, len(data))]))
 	}
-	wait("保存后重读状态", func() bool { return uitest.Idle(r)() && r.Status.Unstaged == 1 })
+	wait("保存后重读状态", func() bool { return uitest.Idle(r)() && uitest.Status(r).Unstaged == 1 })
 
 	// 别处改了没改过的 README → ⌘R 后重读
 	if err := os.WriteFile(filepath.Join(root, "README.md"), []byte("# demo\n\n别处改的\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	readme := uitest.Docs(a)[0]
-	if readme.Rel != "README.md" {
-		t.Fatalf("第一个标签应是 README: %q", readme.Rel)
+	if uitest.Rel(readme) != "README.md" {
+		t.Fatalf("第一个标签应是 README: %q", uitest.Rel(readme))
 	}
 	tt.Key(wui.Cmd, wui.KeyR)
 	wait("README 重读", func() bool { return strings.Contains(uitest.Text(readme), "别处改的") })
@@ -142,7 +148,7 @@ func TestFilesAndEditor(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Key(wui.Cmd, wui.KeyR)
-	wait("冲突条", func() bool { return readme.Conflict })
+	wait("冲突条", func() bool { return uitest.Conflict(readme) })
 	if !tt.HasText("保留我的") || strings.Contains(uitest.Text(readme), "又改了") {
 		t.Fatalf("冲突时不该覆盖本地改动: %q", tt.Texts())
 	}
@@ -150,7 +156,7 @@ func TestFilesAndEditor(t *testing.T) {
 	tt.Key(wui.Cmd, wui.KeyS)
 	tt.Frame()
 	data, _ = os.ReadFile(filepath.Join(root, "README.md"))
-	if string(data) != "本地 # demo\n\n别处改的\n" || readme.Conflict || a.Win().Confirming() != nil {
+	if string(data) != "本地 # demo\n\n别处改的\n" || uitest.Conflict(readme) || a.Win().Confirming() != nil {
 		t.Errorf("保留我的之后 ⌘S 应直接覆盖: %q confirm=%v", data, a.Win().Confirming() != nil)
 	}
 
@@ -181,9 +187,9 @@ func TestFilesAndEditor(t *testing.T) {
 		t.Fatalf("提交的文件: %v %v", cfiles, err)
 	}
 	v := a.Ed().OpenVersion(r, cfiles[0])
-	wait("旧版本", func() bool { return v.Buf != nil || v.Info != "" })
-	if v.Info != "" || !v.ReadOnly() || strings.Contains(uitest.Text(v), "改过") || !strings.Contains(uitest.Text(v), "第 20 行\n") {
-		t.Errorf("旧版本不对: info=%q readonly=%v", v.Info, v.ReadOnly())
+	wait("旧版本", func() bool { return uitest.Buf(v) != nil || uitest.Info(v) != "" })
+	if uitest.Info(v) != "" || !v.ReadOnly() || strings.Contains(uitest.Text(v), "改过") || !strings.Contains(uitest.Text(v), "第 20 行\n") {
+		t.Errorf("旧版本不对: info=%q readonly=%v", uitest.Info(v), v.ReadOnly())
 	}
 	tt.Frame()
 	short := git.Short(commits[ci].Hash)

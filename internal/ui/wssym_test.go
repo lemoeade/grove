@@ -7,6 +7,7 @@ import (
 	wui "github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 )
 
 // ⌘T 工作区符号：带着 "#" 打开面板，"#main" 列出两个仓库里的 main（名字、签名、仓库/路径:行号），
@@ -19,12 +20,11 @@ func TestPaletteWorkspaceSymbols(t *testing.T) {
 	two.Write("tool.py", "import os\n\ndef main(argv):\n    pass\n")
 	two.Commit("初始")
 	a, tt, wait := newUI(t, testutil.Workspace(t, one.Root, two.Root), "")
-	p := a.Ws.PaletteView()
 
 	tt.Key(wui.Cmd, wui.KeyT)
 	tt.Frame()
-	if !p.Open || p.Text != "#" || !tt.Focused("快速打开或命令") {
-		t.Fatalf("⌘T 应带着 # 打开面板：open %v text %q", p.Open, p.Text)
+	if !uitest.PaletteOpen(a) || uitest.PaletteText(a) != "#" || !tt.Focused("快速打开或命令") {
+		t.Fatalf("⌘T 应带着 # 打开面板：open %v text %q", uitest.PaletteOpen(a), uitest.PaletteText(a))
 	}
 	tt.Type("main")
 	want := []string{"main，在 one/main.go:3", "main，在 two/tool.py:3"}
@@ -39,10 +39,10 @@ func TestPaletteWorkspaceSymbols(t *testing.T) {
 	tt.Key(0, wui.KeyEnter)
 	tt.Frame()
 	d := a.Ed().CurrentDoc()
-	if p.Open || d == nil || d.Rel != "tool.py" {
-		t.Fatalf("回车没打开 tool.py：open %v %+v", p.Open, d)
+	if uitest.PaletteOpen(a) || d == nil || uitest.Rel(d) != "tool.py" {
+		t.Fatalf("回车没打开 tool.py：open %v %+v", uitest.PaletteOpen(a), d)
 	}
-	wait("读 tool.py", func() bool { return d.Buf != nil })
+	wait("读 tool.py", func() bool { return uitest.Buf(d) != nil })
 	if pos, _ := d.Cursor(); pos.Line != 2 {
 		t.Errorf("光标在 %+v，应在 def main 那行", pos)
 	}

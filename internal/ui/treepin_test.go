@@ -35,12 +35,12 @@ func pinTree(t *testing.T) (*appUI, func(int)) {
 	big.Commit("init")
 	a, tt, wait := newUI(t, testutil.Workspace(t, big.Root), "")
 	a.Ed().ShowSidebar(workspace.ModeFiles)
-	r := a.Ws.Repos[0]
-	if !r.Expanded {
+	r := uitest.Repos(a)[0]
+	if !uitest.RepoExpanded(r) {
 		a.Tree().ToggleRepo(r)
 	}
 	a.Tree().EnsureFiles(r)
-	wait("文件", func() bool { return r.Files.Loaded && tt.HasText("f00.txt") })
+	wait("文件", func() bool { return uitest.Files(r).Loaded && tt.HasText("f00.txt") })
 	u := &appUI{a, tt}
 	return u, func(i int) {
 		wsOf(a.W, a.Ws).fileList.ScrollTo(i, wui.Start)
@@ -130,7 +130,7 @@ func TestStickyWithoutRootRowDrawn(t *testing.T) {
 	a.Ed().ShowSidebar(workspace.ModeGit)
 	u.frames(3)
 	wsOf(a.W, a.Ws).treeRootH = 0
-	a.Tree().Reveal(a.Ws.Repos[0], "f80.txt")
+	a.Tree().Reveal(uitest.Repos(a)[0], "f80.txt")
 	a.Ed().ShowSidebar(workspace.ModeFiles)
 	u.frames(6)
 	if _, ok := u.tt.Find(bigPin); !ok {

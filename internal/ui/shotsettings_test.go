@@ -41,7 +41,7 @@ func TestScreenshotSettingsSearch(t *testing.T) {
 	a, tt, wait := newUI(t, testutil.Workspace(t, shop.Root), termState(t, false)) // 底栏关着、shell 是 /bin/sh
 	tt.SetScale(2)
 	tt.SetTitleBar(shotBar)
-	r := a.Ws.Repos[0]
+	r := uitest.Repos(a)[0]
 	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 
@@ -66,12 +66,12 @@ func TestScreenshotSettingsSearch(t *testing.T) {
 		writeShot(t, tt, dir, name+suffix(dark))
 	}
 	a.Ed().OpenFile(r, "src/main.go", true)
-	wait("main.go 打开", func() bool { d := a.Ed().CurrentDoc(); return d != nil && d.Buf != nil })
+	wait("main.go 打开", func() bool { d := a.Ed().CurrentDoc(); return d != nil && uitest.Buf(d) != nil })
 	a.Exec("app.settingsJSON")
 	d := a.Ed().CurrentDoc()
 	old := `"wrap": ""`
 	i := strings.Index(uitest.Text(d), old)
-	d.Buf.Edit(text.Edit{Start: i, End: i + len(old), Text: `"wrap": "all"`})
+	uitest.Buf(d).Edit(text.Edit{Start: i, End: i + len(old), Text: `"wrap": "all"`})
 	for _, dark := range []bool{false, true} {
 		shot("settings-json", dark)
 	}
@@ -79,12 +79,12 @@ func TestScreenshotSettingsSearch(t *testing.T) {
 	a.Ed().Save(d) // 套上（软换行），关的时候不问
 	a.Ed().CloseDoc(d)
 	a.Prefs().SetZoom(150)
-	a.Ws.Toast = ""
+	uitest.ClearToast(a)
 	for _, dark := range []bool{false, true} {
 		shot("zoom-150", dark)
 	}
 	a.Prefs().SetZoom(100)
-	a.Ws.Toast = ""
+	uitest.ClearToast(a)
 
 	pick := filepath.Join(t.TempDir(), "workbench-settings.json")
 	if err := os.WriteFile(pick, []byte(`{"workbench": "0.18.1", "settings": {"theme": "dark", "editorSize": 14, "accent": "teal", "termDock": "right", "pullMode": "rebase", "autoPush": true, "inlineBlame": true, "colour": "red"}}`), 0o644); err != nil {

@@ -26,7 +26,7 @@ func gedLSPFile(t *testing.T, cfg lsptest.Config) (*app.App, *wui.Tester, *docs.
 	ready := lspStatusLabel(app.LSPServerInfo{Name: langserver.Gopls, State: lsp.Ready})
 	wait("就绪", func() bool { tt.Frame(); return shown(tt, ready) })
 	at := strings.Index(uitest.Text(d), "\tfoobar()\n") + len("\tfoobar()")
-	d.Buf.Edit(text.Edit{Start: at, End: at, Text: "\n\t"})
+	uitest.Buf(d).Edit(text.Edit{Start: at, End: at, Text: "\n\t"})
 	uitest.Select(d, at+2, at+2)
 	tt.Frame()
 	return a, tt, d, wait, sp
@@ -62,7 +62,7 @@ func TestLSPGedCompletionKeys(t *testing.T) {
 	if uitest.Completions(d) != nil || !strings.Contains(got, "\n\tfooServer\n") || !strings.HasPrefix(got, "package demo\nimport \"fmt\"\n") {
 		t.Fatalf("回车接服务器的项：%q", got)
 	}
-	if !d.Buf.Undo() || uitest.Text(d) != strings.Replace(base, "\n\t\n}", "\n\tfo\n}", 1) {
+	if !uitest.Buf(d).Undo() || uitest.Text(d) != strings.Replace(base, "\n\t\n}", "\n\tfo\n}", 1) {
 		t.Fatalf("一步撤销：%q", uitest.Text(d))
 	}
 	tt.Frame()

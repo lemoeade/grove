@@ -20,7 +20,7 @@ func TestFormatUI(t *testing.T) {
 	repo.Commit("base")
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
 	uitest.Settings(a).Shell = "/bin/sh"
-	d := a.Ed().OpenFile(a.Ws.Repos[0], "a.go", true)
+	d := a.Ed().OpenFile(uitest.Repos(a)[0], "a.go", true)
 	wait("读好", func() bool { return uitest.Ready(d) })
 	tt.Frame()
 
@@ -66,7 +66,7 @@ func TestFormatUI(t *testing.T) {
 	}
 	tt.Type("q") // 只吞一段
 	tt.Frame()
-	if !strings.Contains(uitest.Text(d), "q") || !d.Buf.Undo() || uitest.Text(d) != "PACKAGE A\n" {
+	if !strings.Contains(uitest.Text(d), "q") || !uitest.Buf(d).Undo() || uitest.Text(d) != "PACKAGE A\n" {
 		t.Fatalf("吞多了：%q", uitest.Text(d))
 	}
 

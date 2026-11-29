@@ -26,12 +26,12 @@ func groupTitles(a *app.App) [][]string {
 func TestEditorSplit(t *testing.T) {
 	_, ws := testutil.TempRepo(t)
 	a, tt, wait := newUI(t, ws, "")
-	r := a.Ws.Repos[0]
+	r := uitest.Repos(a)[0]
 	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	readme := a.Ed().OpenFile(r, "README.md", true)
 	at := a.Ed().OpenFile(r, "a.txt", true)
-	wait("读好", func() bool { return readme.Buf != nil && at.Buf != nil })
+	wait("读好", func() bool { return uitest.Buf(readme) != nil && uitest.Buf(at) != nil })
 	tt.Frame()
 
 	// 拖着时预览铺在右半边，松开才分
@@ -60,7 +60,7 @@ func TestEditorSplit(t *testing.T) {
 	left, ok1 := tt.Find("编辑 README.md")
 	right, ok2 := tt.Find("编辑 a.txt")
 	if !ok1 || !ok2 || left.X+left.W > right.X || a.Ed().CurrentDoc() != at {
-		t.Fatalf("左右两个编辑器：%v %v，当前 %v", left, right, a.Ed().CurrentDoc().Title)
+		t.Fatalf("左右两个编辑器：%v %v，当前 %v", left, right, uitest.Title(a.Ed().CurrentDoc()))
 	}
 	accessCheck(t, tt, "左右两组")
 
@@ -89,7 +89,7 @@ func TestEditorSplit(t *testing.T) {
 	tt.Type("Q")
 	tt.Frame()
 	if a.Ed().CurrentDoc() != readme || !readme.Modified() || at.Modified() {
-		t.Fatalf("点左边以后打字：当前 %v，README 改了 %v，a.txt 改了 %v", a.Ed().CurrentDoc().Title, readme.Modified(), at.Modified())
+		t.Fatalf("点左边以后打字：当前 %v，README 改了 %v，a.txt 改了 %v", uitest.Title(a.Ed().CurrentDoc()), readme.Modified(), at.Modified())
 	}
 	tt.Key(wui.Cmd, wui.KeyZ)
 	tt.Frame()
@@ -99,7 +99,7 @@ func TestEditorSplit(t *testing.T) {
 	tt.Frame()
 	mustText(t, tt, "这一组只有一个标签，分不出新的一组")
 	u := a.Ed().OpenFile(r, "u.txt", true)
-	wait("u.txt 读好", func() bool { return u.Buf != nil })
+	wait("u.txt 读好", func() bool { return uitest.Buf(u) != nil })
 	tt.Key(wui.Cmd|wui.Alt, wui.KeyBackslash)
 	tt.Frame()
 	tt.Frame()

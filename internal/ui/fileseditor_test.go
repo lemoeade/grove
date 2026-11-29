@@ -32,11 +32,11 @@ func exists(p string) bool {
 func filesUI(t *testing.T, ws string, want string) (*app.App, *wui.Tester, func(string, func() bool)) {
 	t.Helper()
 	a, tt, wait := newUI(t, ws, "")
-	r := a.Ws.Repos[0]
+	r := uitest.Repos(a)[0]
 	a.Ed().ShowSidebar(workspace.ModeFiles)
 	a.Repos().RefreshRepo(r, app.WhyManual)
 	a.Tree().EnsureFiles(r)
-	wait("文件树", func() bool { return uitest.Idle(r)() && r.Files.Loaded && tt.HasText(want) })
+	wait("文件树", func() bool { return uitest.Idle(r)() && uitest.Files(r).Loaded && tt.HasText(want) })
 	return a, tt, wait
 }
 
@@ -57,7 +57,7 @@ func TestTreeDragMove(t *testing.T) {
 		os.WriteFile(filepath.Join(root, p), []byte(p+"\n"), 0o644)
 	}
 	a, tt, wait := filesUI(t, ws, "docs")
-	r := a.Ws.Repos[0]
+	r := uitest.Repos(a)[0]
 
 	chooseRow(t, a, tt, "u.txt")
 	lib, _ := tt.Find("lib")
@@ -95,7 +95,7 @@ func TestTreeDragMove(t *testing.T) {
 	if !exists(filepath.Join(root, "u.txt")) {
 		t.Fatal("拖到仓库行没移到仓库根")
 	}
-	wait("树里", func() bool { return uitest.Idle(r)() && r.Files.Has("u.txt") })
+	wait("树里", func() bool { return uitest.Idle(r)() && uitest.Files(r).Has("u.txt") })
 
 	// 目录：先问，点"移动"才移
 	chooseRow(t, a, tt, "docs")
@@ -107,7 +107,7 @@ func TestTreeDragMove(t *testing.T) {
 	if a.Win().Confirming() != nil || !exists(filepath.Join(root, "lib", "docs", "n.md")) {
 		t.Fatal("点了移动没移")
 	}
-	wait("树里", func() bool { return uitest.Idle(r)() && r.Files.Has("lib/docs/n.md") })
+	wait("树里", func() bool { return uitest.Idle(r)() && uitest.Files(r).Has("lib/docs/n.md") })
 
 	// 从访达拖到目录行上：先问，点"复制"才复制
 	out := t.TempDir()
@@ -120,7 +120,7 @@ func TestTreeDragMove(t *testing.T) {
 		t.Fatalf("访达拖来的没先问：%+v", a.Win().Confirming())
 	}
 	mustClickRow(t, tt, "复制")
-	wait("复制进来", func() bool { return uitest.Idle(r)() && r.Files.Has("lib/z.txt") })
+	wait("复制进来", func() bool { return uitest.Idle(r)() && uitest.Files(r).Has("lib/z.txt") })
 	if !exists(filepath.Join(out, "z.txt")) {
 		t.Error("复制把原来的拿走了")
 	}
@@ -143,7 +143,7 @@ func TestIgnoredRows(t *testing.T) {
 	os.MkdirAll(filepath.Join(root, "build", "obj"), 0o755)
 	os.WriteFile(filepath.Join(root, "build", "out.bin"), []byte("bin\n"), 0o644)
 	a, tt, wait := filesUI(t, ws, ".gitignore")
-	r := a.Ws.Repos[0]
+	r := uitest.Repos(a)[0]
 	if tt.HasText("debug.log") || tt.HasText("build") {
 		t.Fatal("默认不该显示被忽略的")
 	}
@@ -163,7 +163,7 @@ func TestIgnoredRows(t *testing.T) {
 	tt.Frame()
 	tt.Type("debug")
 	tt.Frame()
-	for _, it := range a.Ws.Palette.Items {
+	for _, it := range uitest.PaletteItems(a) {
 		if it.Kind == app.ItemFile {
 			t.Errorf("快速打开里有被忽略的：%q", it.Text)
 		}
@@ -171,7 +171,7 @@ func TestIgnoredRows(t *testing.T) {
 	a.Palette().ClosePalette()
 
 	a.Exec("files.ignored")
-	wait("灰行没了", func() bool { return !tt.HasText("debug.log") && !tt.HasText("out.bin") && r.Files.Loaded })
+	wait("灰行没了", func() bool { return !tt.HasText("debug.log") && !tt.HasText("out.bin") && uitest.Files(r).Loaded })
 }
 
 // 编码：GB18030 能编辑、没有条；编不回原样的（单独的 0x80）只读，"转成 UTF-8…"先问（多一句提醒）再转；
@@ -191,40 +191,40 @@ func TestEncodingBar(t *testing.T) {
 	os.WriteFile(filepath.Join(root, "tw.txt"), enc(traditionalchinese.Big5, "設定檔讀取失敗時，程式會回傳錯誤並記錄日誌。\n"), 0o644)
 	os.WriteFile(filepath.Join(root, "bad.txt"), []byte{0x80, 0x80, 0xFF, '\n'}, 0o644)
 	a, tt, wait := newUI(t, ws, "")
-	r := a.Ws.Repos[0]
+	r := uitest.Repos(a)[0]
 
 	g := a.Ed().OpenFile(r, "gb.txt", true)
-	wait("读好", func() bool { return g.Buf != nil })
+	wait("读好", func() bool { return uitest.Buf(g) != nil })
 	tt.Frame()
 	if _, ok := tt.Find("编码 GB18030"); !ok || g.ReadOnly() || !g.Editable() || tt.HasText("换编码…") {
 		t.Fatalf("GB18030 应能编辑、没有条：只读 %v", g.ReadOnly())
 	}
 
 	d := a.Ed().OpenFile(r, "lossy.txt", true)
-	wait("读好", func() bool { return d.Buf != nil })
+	wait("读好", func() bool { return uitest.Buf(d) != nil })
 	tt.Frame()
 	mustText(t, tt, "按 GB18030 解码显示，有编回去和原来不一样的字节，只读")
-	if !d.ReadOnly() || !d.Lossy {
-		t.Fatalf("编不回原样的应只读：%v %v", d.ReadOnly(), d.Lossy)
+	if !d.ReadOnly() || !uitest.Lossy(d) {
+		t.Fatalf("编不回原样的应只读：%v %v", d.ReadOnly(), uitest.Lossy(d))
 	}
 	mustClickRow(t, tt, "转成 UTF-8…")
 	if a.Win().Confirming() == nil || a.Win().Confirming().Title != "把 lossy.txt 转成 UTF-8 保存？" || !strings.Contains(a.Win().Confirming().Message, "0x80") {
 		t.Fatalf("没先问，或没提醒字节会变：%+v", a.Win().Confirming())
 	}
 	mustClickRow(t, tt, "转换")
-	if got, _ := os.ReadFile(filepath.Join(root, "lossy.txt")); string(got) != "中文€\n" || d.Enc != textenc.UTF8 || d.ReadOnly() {
-		t.Fatalf("转完：%q %q", got, d.Enc)
+	if got, _ := os.ReadFile(filepath.Join(root, "lossy.txt")); string(got) != "中文€\n" || uitest.Enc(d) != textenc.UTF8 || d.ReadOnly() {
+		t.Fatalf("转完：%q %q", got, uitest.Enc(d))
 	}
 	tt.Frame()
 	if tt.HasText("存不回原样") || !tt.HasText("lossy.txt 已转成 UTF-8") {
-		t.Errorf("转完条还在，或没有提示：%q", a.Ws.Toast)
+		t.Errorf("转完条还在，或没有提示：%q", uitest.Toast(a))
 	}
 	if _, ok := tt.Find("编码 UTF-8"); !ok {
 		t.Error("状态栏没换成 UTF-8")
 	}
 
 	w := a.Ed().OpenFile(r, "tw.txt", true)
-	wait("读好", func() bool { return w.Buf != nil })
+	wait("读好", func() bool { return uitest.Buf(w) != nil })
 	tt.Frame()
 	if tt.HasText("换编码…") || w.ReadOnly() || !w.Editable() { // 编得回原样的 Big5 能编辑，没有只读条
 		t.Fatalf("Big5 应能编辑、没有条：只读 %v", w.ReadOnly())
@@ -237,7 +237,7 @@ func TestEncodingBar(t *testing.T) {
 		t.Fatal(err)
 	}
 	wait("按 UTF-8 重开", func() bool {
-		return w.Enc == textenc.UTF8 && tt.HasText("按 UTF-8 解码有解不出来的字节，只读")
+		return uitest.Enc(w) == textenc.UTF8 && tt.HasText("按 UTF-8 解码有解不出来的字节，只读")
 	})
 	if !w.ReadOnly() || w.Convertible() || tt.HasText("转成 UTF-8…") {
 		t.Error("解不通的应只读、不能转")
@@ -247,24 +247,24 @@ func TestEncodingBar(t *testing.T) {
 		t.Fatal(err)
 	}
 	wait("按 GB18030 重开", func() bool {
-		return w.Enc == textenc.GB18030 && tt.HasText("按 GB18030 解码有解不出来的字节，只读")
+		return uitest.Enc(w) == textenc.GB18030 && tt.HasText("按 GB18030 解码有解不出来的字节，只读")
 	})
-	if !w.ReadOnly() || w.ForcedEnc != textenc.GB18030 {
-		t.Errorf("Big5 的“，”（A1 41）这些落在 GB18030 的用户区，应只读：只读 %v，%q", w.ReadOnly(), w.ForcedEnc)
+	if !w.ReadOnly() || uitest.ForcedEnc(w) != textenc.GB18030 {
+		t.Errorf("Big5 的“，”（A1 41）这些落在 GB18030 的用户区，应只读：只读 %v，%q", w.ReadOnly(), uitest.ForcedEnc(w))
 	}
 	mustClickRow(t, tt, "编码 GB18030")
 	if err := chooseMenu(t, tt, "自动识别编码重新打开"); err != nil {
 		t.Fatal(err)
 	}
 	wait("自动识别", func() bool {
-		return w.Enc == textenc.Big5 && w.ForcedEnc == "" && !w.ReadOnly() && !tt.HasText("换编码…")
+		return uitest.Enc(w) == textenc.Big5 && uitest.ForcedEnc(w) == "" && !w.ReadOnly() && !tt.HasText("换编码…")
 	})
 	if got, _ := os.ReadFile(filepath.Join(root, "tw.txt")); !bytes.Equal(got, enc(traditionalchinese.Big5, "設定檔讀取失敗時，程式會回傳錯誤並記錄日誌。\n")) {
 		t.Error("换编码把文件改了")
 	}
 
 	b := a.Ed().OpenFile(r, "bad.txt", true)
-	wait("读好", func() bool { return b.Buf != nil && tt.HasText("编码不明") })
+	wait("读好", func() bool { return uitest.Buf(b) != nil && tt.HasText("编码不明") })
 	if tt.HasText("转成 UTF-8…") || !b.ReadOnly() {
 		t.Error("认不出的文件不该能转、应只读")
 	}
@@ -276,13 +276,13 @@ func TestOutlinePanel(t *testing.T) {
 	root, ws := testutil.TempRepo(t)
 	os.WriteFile(filepath.Join(root, "doc.md"), []byte("# 标题\n\n## 第一节\n\n正文\n\n## 第二节\n\n### 小节\n\n结尾\n"), 0o644)
 	a, tt, wait := newUI(t, ws, "")
-	r := a.Ws.Repos[0]
+	r := uitest.Repos(a)[0]
 	a.Exec("view.outline")
 	tt.Frame()
 	mustText(t, tt, "没有打开的文件")
 
 	d := a.Ed().OpenFile(r, "doc.md", true)
-	wait("大纲", func() bool { return d.Buf != nil && tt.HasText("小节") })
+	wait("大纲", func() bool { return uitest.Buf(d) != nil && tt.HasText("小节") })
 	st := &viewOf(d).outlineSt
 	var rows []string
 	for i := range st.Rows() {
@@ -298,7 +298,7 @@ func TestOutlinePanel(t *testing.T) {
 	}
 
 	// 光标跟随：挪到"小节"下面那段正文里，选中"小节"；收起"第二节"后再挪回来，选中"第二节"
-	end := d.Buf.Len()
+	end := uitest.Buf(d).Len()
 	uitest.Select(d, end, end)
 	tt.Frame()
 	tt.Frame()
@@ -320,12 +320,12 @@ func TestOutlinePanel(t *testing.T) {
 	tt.Frame()
 	tt.Type("第一")
 	tt.Frame()
-	if len(a.Ws.Palette.Items) != 1 || a.Ws.Palette.Items[0].Kind != app.ItemSymbol {
-		t.Fatalf("@第一：%+v", a.Ws.Palette.Items)
+	if len(uitest.PaletteItems(a)) != 1 || uitest.PaletteItems(a)[0].Kind != app.ItemSymbol {
+		t.Fatalf("@第一：%+v", uitest.PaletteItems(a))
 	}
 	tt.Key(0, wui.KeyEnter)
 	tt.Frame()
-	if p := d.CaretPos(); a.Ws.Palette.Open || p.Line != 2 {
+	if p := d.CaretPos(); uitest.PaletteOpen(a) || p.Line != 2 {
 		t.Fatalf("@ 回车没跳过去：行 %d", p.Line+1)
 	}
 
@@ -339,9 +339,9 @@ func TestTidySave(t *testing.T) {
 	os.WriteFile(filepath.Join(root, "t.txt"), []byte("a  \nb  \nc"), 0o644)
 	a, tt, wait := newUI(t, ws, "")
 	uitest.Settings(a).TrimTrailing, uitest.Settings(a).FinalNewline = true, true
-	r := a.Ws.Repos[0]
+	r := uitest.Repos(a)[0]
 	d := a.Ed().OpenFile(r, "t.txt", true)
-	wait("读好", func() bool { return d.Buf != nil })
+	wait("读好", func() bool { return uitest.Buf(d) != nil })
 	mustClickRow(t, tt, "编辑 t.txt")
 	uitest.Select(d, 5, 5) // 第二行的 b 后面
 	tt.Type("!")

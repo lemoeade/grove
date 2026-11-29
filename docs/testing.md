@@ -77,7 +77,10 @@ setup, the waiting helpers and the state accessors come from the driver `interna
 
 - Read and change state through `uitest` rather than through fields: document text, caret and selection
   (`uitest.Text` / `Select` / `Cursor` / `Selected`), readiness (`AllLoaded` / `Idle` / `Ready`), settings
-  (`SetSettings`) and window layout (`SetBottomBar` / `SetRightBar` / `SetFullDiff` / `SetUnified` / `SetSidebarMode` …).
+  (`SetSettings`), window layout (`SetBottomBar` / `SetRightBar` / `SetFullDiff` / `SetUnified` / `SetSidebarMode` …),
+  repos and their status (`Repos` / `Status` / `Worktrees` / `Queued`, in `repos.go`), a repo's history (`Commits` /
+  `HistReady` / `ExpandedCommit`, in `history.go`), a tab's state (`Rel` / `Kind` / `Loading` / `Buf`, in `docs.go`) and
+  the palette, search and terminals (`PaletteItems` / `SearchDone` / `Term`, in `workspace.go`).
   The refactor moves `App` / `Repo` / `Doc` fields and replaces mygo's `editor.State`; going through the driver keeps
   those moves out of the test files. If a test needs state the driver doesn't offer yet, add an accessor there.
 

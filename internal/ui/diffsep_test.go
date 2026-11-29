@@ -43,12 +43,15 @@ func TestOneSidedDiff(t *testing.T) {
 	repo.Git("add", "-N", "new.txt")
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
 	uitest.SetUnified(a, false)
-	r := a.Ws.Repos[0]
+	r := uitest.Repos(a)[0]
 	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 
 	a.Ed().OpenDiff(r, git.Change{Kind: git.Unstaged, Code: 'A', Path: "new.txt"}, true)
-	wait("new.txt 的 diff", func() bool { d := diffDoc(a, ""); return d != nil && d.DiffModel != nil && d.Rel == "new.txt" })
+	wait("new.txt 的 diff", func() bool {
+		d := diffDoc(a, "")
+		return d != nil && uitest.DiffModel(d) != nil && uitest.Rel(d) == "new.txt"
+	})
 	tt.Frame()
 	if !uitest.DiffUnified(diffDoc(a, "")) {
 		t.Errorf("新文件应只画一栏（统一）")
@@ -57,7 +60,10 @@ func TestOneSidedDiff(t *testing.T) {
 	mustText(t, tt, "未暂存的改动")
 
 	a.Ed().OpenDiff(r, git.Change{Kind: git.Unstaged, Code: 'M', Path: "a.txt"}, true)
-	wait("a.txt 的 diff", func() bool { d := diffDoc(a, ""); return d != nil && d.DiffModel != nil && d.Rel == "a.txt" })
+	wait("a.txt 的 diff", func() bool {
+		d := diffDoc(a, "")
+		return d != nil && uitest.DiffModel(d) != nil && uitest.Rel(d) == "a.txt"
+	})
 	tt.Frame()
 	if uitest.DiffUnified(diffDoc(a, "")) {
 		t.Errorf("两边都有内容的照旧并排")

@@ -36,8 +36,8 @@ func TestTypingNoFullRecompute(t *testing.T) {
 	repo.Commit("base")
 	repo.Write("big.go", strings.Replace(src, "func F3() {\n\tprintln(1)", "func F3() {\n\tprintln(3)", 1))
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
-	d := a.Ed().OpenFile(a.Ws.Repos[0], "big.go", true)
-	wait("读好", func() bool { return d.Buf != nil && d.Base != nil && !d.Loading })
+	d := a.Ed().OpenFile(uitest.Repos(a)[0], "big.go", true)
+	wait("读好", func() bool { return uitest.Buf(d) != nil && uitest.Base(d) != nil && !uitest.Loading(d) })
 	a.Win().RequestFocus(app.FocusEditor)
 	for range 3 {
 		tt.Frame()
@@ -82,7 +82,7 @@ func TestTypingNoFullRecompute(t *testing.T) {
 	}
 
 	// 增量算的块和从头算的一样：F3 里改的一处 + 这里打字的一处
-	fresh := (&docs.HunkTracker{}).Hunks(d.Base, d.Buf)
+	fresh := (&docs.HunkTracker{}).Hunks(uitest.Base(d), uitest.Buf(d))
 	if got := a.Ed().DocHunks(d); !slices.Equal(got, fresh) || len(got) != 2 {
 		t.Errorf("块 %+v，从头算是 %+v", got, fresh)
 	}

@@ -17,33 +17,32 @@ import (
 func TestPalette(t *testing.T) {
 	_, ws := testutil.TempRepo(t)
 	a, tt, wait := newUI(t, ws, "")
-	r := a.Ws.Repos[0]
+	r := uitest.Repos(a)[0]
 	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
-	p := a.Ws.PaletteView()
 	input := "快速打开或命令"
 
 	tt.Key(wui.Cmd, wui.KeyP)
 	tt.Frame()
-	if !p.Open || !tt.Focused(input) {
-		t.Fatalf("⌘P 后面板没开或输入框没焦点：open=%v", p.Open)
+	if !uitest.PaletteOpen(a) || !tt.Focused(input) {
+		t.Fatalf("⌘P 后面板没开或输入框没焦点：open=%v", uitest.PaletteOpen(a))
 	}
-	wait("文件列表", func() bool { return r.Files.Loaded })
+	wait("文件列表", func() bool { return uitest.Files(r).Loaded })
 	tt.Frame()
 	mustText(t, tt, "敲文件名在所有仓库里找")
 	tt.Type("a.tx")
 	tt.Frame()
 	mustText(t, tt, "打开 demo/a.txt")
-	if len(p.Items) != 1 {
-		t.Fatalf("a.tx 应只匹配 a.txt：%d 项", len(p.Items))
+	if len(uitest.PaletteItems(a)) != 1 {
+		t.Fatalf("a.tx 应只匹配 a.txt：%d 项", len(uitest.PaletteItems(a)))
 	}
 	tt.Key(0, wui.KeyEnter)
 	tt.Frame()
 	d := a.Ed().CurrentDoc()
-	if p.Open || d == nil || d.Rel != "a.txt" || !d.Pinned {
-		t.Fatalf("回车没固定打开 a.txt：open=%v doc=%+v", p.Open, d)
+	if uitest.PaletteOpen(a) || d == nil || uitest.Rel(d) != "a.txt" || !uitest.Pinned(d) {
+		t.Fatalf("回车没固定打开 a.txt：open=%v doc=%+v", uitest.PaletteOpen(a), d)
 	}
-	wait("读 a.txt", func() bool { return d.Buf != nil })
+	wait("读 a.txt", func() bool { return uitest.Buf(d) != nil })
 	tt.Frame()
 	tt.Frame()
 	tt.Type("新")
@@ -62,23 +61,23 @@ func TestPalette(t *testing.T) {
 	mustText(t, tt, "跳到第 20 行")
 	tt.Key(0, wui.KeyEnter)
 	tt.Frame()
-	if pos, _ := d.Cursor(); pos.Line != 19 || p.Open {
-		t.Fatalf("光标在 %+v，open=%v", pos, p.Open)
+	if pos, _ := d.Cursor(); pos.Line != 19 || uitest.PaletteOpen(a) {
+		t.Fatalf("光标在 %+v，open=%v", pos, uitest.PaletteOpen(a))
 	}
 
 	// 标题栏的"快速打开"：空着时列最近打开的以外的……只有 a.txt 打开过，所以只有提示；
 	// 敲 readme 点那一项
 	mustClick(t, tt, "快速打开")
 	tt.Frame()
-	if !p.Open || !tt.Focused(input) {
+	if !uitest.PaletteOpen(a) || !tt.Focused(input) {
 		t.Fatal("点标题栏的快速打开没打开面板")
 	}
 	tt.Type("readme")
 	tt.Frame()
 	mustClickRow(t, tt, "打开 demo/README.md")
 	tt.Frame()
-	if c := a.Ed().CurrentDoc(); p.Open || c == nil || c.Rel != "README.md" {
-		t.Fatalf("点一项没打开 README.md：open=%v", p.Open)
+	if c := a.Ed().CurrentDoc(); uitest.PaletteOpen(a) || c == nil || uitest.Rel(c) != "README.md" {
+		t.Fatalf("点一项没打开 README.md：open=%v", uitest.PaletteOpen(a))
 	}
 	// 现在空着打开列出最近的 a.txt
 	tt.Key(wui.Cmd, wui.KeyP)
@@ -88,31 +87,31 @@ func TestPalette(t *testing.T) {
 	// Esc 关掉
 	tt.Key(0, wui.KeyEscape)
 	tt.Frame()
-	if p.Open || tt.HasText("最近打开") {
+	if uitest.PaletteOpen(a) || tt.HasText("最近打开") {
 		t.Fatal("Esc 没关掉面板")
 	}
 
 	// ⇧⌘P：命令，显示分组和快捷键；↓↓ 选第三项，回车执行
 	tt.Key(wui.Cmd|wui.Shift, wui.KeyP)
 	tt.Frame()
-	if !p.Open || p.Text != ">" || !tt.Focused(input) {
-		t.Fatalf("⇧⌘P：open=%v text=%q", p.Open, p.Text)
+	if !uitest.PaletteOpen(a) || uitest.PaletteText(a) != ">" || !tt.Focused(input) {
+		t.Fatalf("⇧⌘P：open=%v text=%q", uitest.PaletteOpen(a), uitest.PaletteText(a))
 	}
 	mustText(t, tt, "命令 打开文件…")
 	tt.Type("栏")
 	tt.Frame()
 	mustText(t, tt, "命令 侧栏")
 	mustText(t, tt, "⌘B")
-	if len(p.Items) != 5 || p.Items[0].Text != "侧栏" || p.Items[2].Text != "右栏（历史）" || p.Items[4].Kind != app.ItemTerm {
-		t.Fatalf(">栏：%+v", p.Items)
+	if len(uitest.PaletteItems(a)) != 5 || uitest.PaletteItems(a)[0].Text != "侧栏" || uitest.PaletteItems(a)[2].Text != "右栏（历史）" || uitest.PaletteItems(a)[4].Kind != app.ItemTerm {
+		t.Fatalf(">栏：%+v", uitest.PaletteItems(a))
 	}
 	right := uitest.RightBar(a)
 	tt.Key(0, wui.KeyDown)
 	tt.Key(0, wui.KeyDown)
 	tt.Key(0, wui.KeyEnter)
 	tt.Frame()
-	if p.Open || uitest.RightBar(a) == right {
-		t.Fatalf("回车没执行第三项：open=%v right=%v", p.Open, uitest.RightBar(a))
+	if uitest.PaletteOpen(a) || uitest.RightBar(a) == right {
+		t.Fatalf("回车没执行第三项：open=%v right=%v", uitest.PaletteOpen(a), uitest.RightBar(a))
 	}
 }
 
@@ -121,45 +120,44 @@ func TestPalette(t *testing.T) {
 func TestPaletteMouseFollows(t *testing.T) {
 	_, ws := testutil.TempRepo(t)
 	a, tt, _ := newUI(t, ws, "")
-	p := a.Ws.PaletteView()
 	row := func(i int) wui.Rect {
 		t.Helper()
-		r, ok := tt.Find("命令 " + p.Items[i].Text)
+		r, ok := tt.Find("命令 " + uitest.PaletteItems(a)[i].Text)
 		if !ok {
-			t.Fatalf("找不到第 %d 行 %q", i, p.Items[i].Text)
+			t.Fatalf("找不到第 %d 行 %q", i, uitest.PaletteItems(a)[i].Text)
 		}
 		return r
 	}
 	a.Palette().OpenPalette(">")
 	tt.Frame()
 	tt.Frame()
-	if len(p.Items) <= paletteRows {
-		t.Fatalf("命令应多于 %d 项（要出滚动条）：%d", paletteRows, len(p.Items))
+	if len(uitest.PaletteItems(a)) <= paletteRows {
+		t.Fatalf("命令应多于 %d 项（要出滚动条）：%d", paletteRows, len(uitest.PaletteItems(a)))
 	}
 	r3 := row(3)
 	tt.Move(r3.X+40, r3.Y+r3.H/2) // 指针第一次进面板：只记位置
 	tt.Frame()
-	if p.Sel != 0 {
-		t.Fatalf("指针刚进面板不该改选中：sel=%d", p.Sel)
+	if uitest.PaletteSel(a) != 0 {
+		t.Fatalf("指针刚进面板不该改选中：sel=%d", uitest.PaletteSel(a))
 	}
 	tt.Move(r3.X+44, r3.Y+r3.H/2)
 	tt.Frame()
 	tt.Frame()
-	if p.Sel != 3 {
-		t.Fatalf("指针在第 3 行动了，选中应跟过去：sel=%d", p.Sel)
+	if uitest.PaletteSel(a) != 3 {
+		t.Fatalf("指针在第 3 行动了，选中应跟过去：sel=%d", uitest.PaletteSel(a))
 	}
 	tt.Key(0, wui.KeyDown)
 	tt.Frame()
 	tt.Frame()
-	if p.Sel != 4 {
-		t.Fatalf("↓ 后选中应是 4（指针不动不拽回来）：sel=%d", p.Sel)
+	if uitest.PaletteSel(a) != 4 {
+		t.Fatalf("↓ 后选中应是 4（指针不动不拽回来）：sel=%d", uitest.PaletteSel(a))
 	}
 	r1 := row(1)
 	tt.Move(r1.X+44, r1.Y+r1.H/2)
 	tt.Frame()
 	tt.Frame()
-	if p.Sel != 1 {
-		t.Fatalf("指针移到第 1 行，选中应跟过去：sel=%d", p.Sel)
+	if uitest.PaletteSel(a) != 1 {
+		t.Fatalf("指针移到第 1 行，选中应跟过去：sel=%d", uitest.PaletteSel(a))
 	}
 	if dir := os.Getenv("WORKBENCH_SHOT"); dir != "" {
 		tt.SetScale(2)
@@ -171,7 +169,7 @@ func TestPaletteMouseFollows(t *testing.T) {
 	a.Palette().OpenPalette(">")
 	tt.Frame()
 	tt.Frame()
-	if p.Sel != 0 {
-		t.Fatalf("重开面板时指针没动，不该抢选中：sel=%d", p.Sel)
+	if uitest.PaletteSel(a) != 0 {
+		t.Fatalf("重开面板时指针没动，不该抢选中：sel=%d", uitest.PaletteSel(a))
 	}
 }

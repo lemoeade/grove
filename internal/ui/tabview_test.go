@@ -9,6 +9,7 @@ import (
 
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/text"
+	"github.com/lemoeade/grove/internal/uitest"
 )
 
 // SVG 预览按缓冲区解析、缓冲区变了才重解；解析失败报错但留着上一张；text / foreignObject / image 记成画不出来的；
@@ -29,12 +30,12 @@ func TestSVGPreview(t *testing.T) {
 	if again, _, _ := svgParsed(d); again != img {
 		t.Error("缓冲区没变也重解析了")
 	}
-	d.Buf.Set(`<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"><rect`)
+	uitest.Buf(d).Set(`<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"><rect`)
 	broken, errText, missing := svgParsed(d)
 	if errText == "" || broken != img || len(missing) != 0 {
 		t.Errorf("坏了的：图 %v（应留着上一张）、错 %q、画不出来的 %q", broken == img, errText, missing)
 	}
-	d.Buf = text.NewBuffer(`<svg xmlns="http://www.w3.org/2000/svg" width="8" height="4"></svg>`)
+	uitest.SetBuf(d, text.NewBuffer(`<svg xmlns="http://www.w3.org/2000/svg" width="8" height="4"></svg>`))
 	if n, errText, _ := svgParsed(d); n == nil || errText != "" {
 		t.Fatalf("换了缓冲区：%v %q", n, errText)
 	} else if w, _ := n.Size(); w != 8 {

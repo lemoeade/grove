@@ -53,7 +53,7 @@ func TestTreePressFeel(t *testing.T) {
 	tt.Release(x, y)
 	tt.Frame()
 	tt.Frame()
-	if d := a.Ed().CurrentDoc(); d == nil || d.Rel != "b.txt" {
+	if d := a.Ed().CurrentDoc(); d == nil || uitest.Rel(d) != "b.txt" {
 		t.Fatalf("松开没打开 b.txt：%+v", d)
 	}
 	released := tt.Image().At(int(x)+40, int(y))
@@ -89,7 +89,7 @@ func TestTreePressFeel(t *testing.T) {
 	tt.Release(x2, y2)
 	tt.Frame()
 	if a.Ed().CurrentDoc() != nil {
-		t.Fatalf("拖着选了几行，松开打开了 %q", a.Ed().CurrentDoc().Rel)
+		t.Fatalf("拖着选了几行，松开打开了 %q", uitest.Rel(a.Ed().CurrentDoc()))
 	}
 	if n := uitest.TreeChosen(a).Len(); n != 2 {
 		t.Fatalf("拖着选应该选中 2 行：%d", n)
@@ -214,7 +214,7 @@ func TestTreeRapidDirClicks(t *testing.T) {
 	for i := 1; i <= 5; i++ {
 		click(60*time.Millisecond, 180*time.Millisecond)
 		want = !want
-		if got := r.Files.Open["sub"]; got != want {
+		if got := uitest.Files(r).Open["sub"]; got != want {
 			t.Fatalf("连点第 %d 下：展开 %v，应该 %v", i, got, want)
 		}
 	}
@@ -223,7 +223,7 @@ func TestTreeRapidDirClicks(t *testing.T) {
 	for i := range 2 {
 		click(700*time.Millisecond, time.Second)
 		want = !want
-		if got := r.Files.Open["sub"]; got != want {
+		if got := uitest.Files(r).Open["sub"]; got != want {
 			t.Fatalf("按住 700 ms 松开（第 %d 次，选中着=%v）：展开 %v，应该 %v", i+1, i > 0, got, want)
 		}
 	}
@@ -235,7 +235,7 @@ func TestTreeRapidDirClicks(t *testing.T) {
 	tt.Frame()
 	click(700*time.Millisecond, time.Second)
 	want = !want
-	if got := r.Files.Open["sub"]; got != want {
+	if got := uitest.Files(r).Open["sub"]; got != want {
 		t.Fatalf("按住没选中的目录 700 ms 松开：展开 %v，应该 %v", got, want)
 	}
 }
@@ -264,11 +264,11 @@ func TestTreeClickNoBlank(t *testing.T) {
 		tt.Release(x, y)
 		tt.Frame()
 		d := a.Ed().CurrentDoc()
-		if d == nil || d.Rel != name {
+		if d == nil || uitest.Rel(d) != name {
 			t.Fatalf("松开没打开 %s：%+v", name, d)
 		}
-		if d.Loading || d.Buf == nil || uitest.Text(d) == "" {
-			t.Fatalf("%s 松开后的第一帧还在读（Loading=%v）", name, d.Loading)
+		if uitest.Loading(d) || uitest.Buf(d) == nil || uitest.Text(d) == "" {
+			t.Fatalf("%s 松开后的第一帧还在读（Loading=%v）", name, uitest.Loading(d))
 		}
 		tt.Advance(time.Second)
 	}

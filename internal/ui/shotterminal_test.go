@@ -51,8 +51,8 @@ func TestScreenshotTasksProfiles(t *testing.T) {
 	a, tt, wait := termUI(t, ws, stateDir)
 	tt.SetScale(2)
 	tt.SetTitleBar(shotBar)
-	r := a.Ws.Repos[0]
-	wait("读完状态和任务", func() bool { return uitest.Idle(r)() && len(r.Tasks) > 0 })
+	r := uitest.Repos(a)[0]
+	wait("读完状态和任务", func() bool { return uitest.Idle(r)() && len(uitest.Tasks(r)) > 0 })
 	p := readyPane(t, a, tt)
 	typeLine(t, tt, p, "echo build-$((6*7))", "build-42")
 	suffix := func(dark bool) string {
@@ -88,16 +88,16 @@ func TestScreenshotTasksProfiles(t *testing.T) {
 
 	tt.SetDark(false)
 	a.Ed().OpenFile(r, "src/main.go", true)
-	wait("main.go 打开", func() bool { d := a.Ed().CurrentDoc(); return d != nil && d.Buf != nil })
+	wait("main.go 打开", func() bool { d := a.Ed().CurrentDoc(); return d != nil && uitest.Buf(d) != nil })
 	a.Exec("term.newEditor")
 	tab := uitest.EdTerms(r)[0]
 	ready := func(p *app.TermPane) {
 		t.Helper()
 		tt.Frame()
-		if p.Term == nil {
+		if uitest.Term(p) == nil {
 			t.Fatalf("终端没起来：%+v", p)
 		}
-		testutil.WaitTermReady(t, tt, p.Term, 300*time.Millisecond, 15*time.Second)
+		testutil.WaitTermReady(t, tt, uitest.Term(p), 300*time.Millisecond, 15*time.Second)
 		tt.Frame()
 	}
 	ep := tab.Current()
@@ -118,11 +118,11 @@ func TestScreenshotTasksProfiles(t *testing.T) {
 	a.Start()
 	tt.SetScale(2)
 	tt.SetTitleBar(shotBar)
-	r = a.Ws.Repos[0]
+	r = uitest.Repos(a)[0]
 	wait("git status", uitest.Idle(r))
 	a.Ed().SelectIn(a.Ed().FocusedGroup(), 0) // 编辑器区先看 main.go（终端标签的那一格不抢键盘）
 	p = readyPane(t, a, tt)
-	if !strings.Contains(p.Term.Text(), "上次的输出（") {
+	if !strings.Contains(uitest.Term(p).Text(), "上次的输出（") {
 		t.Fatal("重开后没喂回上次的输出")
 	}
 	for _, dark := range []bool{false, true} {

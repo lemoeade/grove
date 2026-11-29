@@ -95,7 +95,7 @@ func TestLSPCustomSettingsPage(t *testing.T) {
 
 	// 打开两个仓库的 .zz：每个仓库一个进程，各一行
 	for i, rel := range []string{"x.zz", "y.zz"} {
-		d := a.Ed().OpenFile(a.Ws.Repos[i], rel, true)
+		d := a.Ed().OpenFile(uitest.Repos(a)[i], rel, true)
 		wait("读好", func() bool { tt.Frame(); return uitest.Ready(d) })
 	}
 	until("两个进程", func() bool { return len(sp.Named("zzls")) == 2 })
@@ -103,7 +103,7 @@ func TestLSPCustomSettingsPage(t *testing.T) {
 	until("每个进程一行", func() bool {
 		ok := 0
 		for _, s := range sp.Named("zzls") {
-			name := a.RepoFor(s.Root()).Name
+			name := uitest.RepoName(a.RepoFor(s.Root()))
 			if hasSub(st, i18n.Tf("进程 %d", s.Pid())+" · "+name) {
 				ok++
 			}

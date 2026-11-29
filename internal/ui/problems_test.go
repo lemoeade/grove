@@ -31,13 +31,16 @@ func TestProblemsPanel(t *testing.T) {
 	shop, lib := a.RepoFor(r1.Root), a.RepoFor(r2.Root)
 	main := a.Ed().OpenFile(shop, "main.go", true)
 	util := a.Ed().OpenFile(lib, "util.go", true)
-	wait("读好", func() bool { tt.Frame(); return main.Buf != nil && util.Buf != nil && !main.Loading && !util.Loading })
+	wait("读好", func() bool {
+		tt.Frame()
+		return uitest.Buf(main) != nil && uitest.Buf(util) != nil && !uitest.Loading(main) && !uitest.Loading(util)
+	})
 	idle := func() bool { return len(a.Probs().LintRunning()) == 0 }
 
 	tt.Key(wui.Shift|wui.Cmd, wui.KeyM)
 	tt.Frame()
-	if !uitest.BottomBar(a) || a.W.BottomTab != app.BottomProblems {
-		t.Fatalf("⇧⌘M 没开问题页：底栏 %v，页 %d", uitest.BottomBar(a), a.W.BottomTab)
+	if !uitest.BottomBar(a) || uitest.BottomTab(a) != app.BottomProblems {
+		t.Fatalf("⇧⌘M 没开问题页：底栏 %v，页 %d", uitest.BottomBar(a), uitest.BottomTab(a))
 	}
 	mustText(t, tt, "没有问题")
 
@@ -78,12 +81,12 @@ func TestProblemsPanel(t *testing.T) {
 	wait("开到 cart.go", func() bool {
 		tt.Frame()
 		d := a.Ed().CurrentDoc()
-		return d != nil && d.Rel == "cart.go" && d.Buf != nil && !d.Loading
+		return d != nil && uitest.Rel(d) == "cart.go" && uitest.Ready(d)
 	})
 	tt.Frame()
 	d := a.Ed().CurrentDoc()
-	if p := d.CaretPos(); p != (text.Pos{Line: 3, Col: 5}) || d.Pinned {
-		t.Errorf("单击：光标 %+v，固定 %v", p, d.Pinned)
+	if p := d.CaretPos(); p != (text.Pos{Line: 3, Col: 5}) || uitest.Pinned(d) {
+		t.Errorf("单击：光标 %+v，固定 %v", p, uitest.Pinned(d))
 	}
 	if ds := d.Diagnostics(); len(ds) != 1 || uitest.Text(d)[ds[0].Start:ds[0].End] != "unused" {
 		t.Errorf("编辑器里的诊断：%+v", ds)
@@ -95,7 +98,7 @@ func TestProblemsPanel(t *testing.T) {
 	tt.ClickAt(at.X+at.W/2, at.Y+at.H/2)
 	tt.ClickAt(at.X+at.W/2, at.Y+at.H/2)
 	tt.Frame()
-	if !a.Ed().CurrentDoc().Pinned {
+	if !uitest.Pinned(a.Ed().CurrentDoc()) {
 		t.Error("双击没固定")
 	}
 
@@ -104,12 +107,12 @@ func TestProblemsPanel(t *testing.T) {
 	if uitest.BottomBar(a) {
 		t.Fatal("在问题页时 ⇧⌘M 没关底栏")
 	}
-	a.W.BottomTab = app.BottomOutput
+	uitest.SetBottomTab(a, app.BottomOutput)
 	uitest.SetBottomBar(a, true)
 	tt.Frame()
 	tt.Key(wui.Shift|wui.Cmd, wui.KeyM) // 底栏开在别的页：换到问题页，不关
 	tt.Frame()
-	if !uitest.BottomBar(a) || a.W.BottomTab != app.BottomProblems {
+	if !uitest.BottomBar(a) || uitest.BottomTab(a) != app.BottomProblems {
 		t.Fatal("底栏开在输出页时 ⇧⌘M 没换到问题页")
 	}
 

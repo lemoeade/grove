@@ -61,18 +61,21 @@ func shotLSPWrite(t *testing.T, dir, lang string, dark bool) {
 	// F2 的输入框
 	uitest.Select(d, at, at)
 	a.Exec("editor.rename")
-	wait("问新名字", func() bool { tt.Frame(); return a.Ws.Palette.Open && a.Ws.Palette.Mode() == app.PaletteRename })
+	wait("问新名字", func() bool {
+		tt.Frame()
+		return uitest.PaletteOpen(a) && a.Ws.PaletteView().Mode() == app.PaletteRename
+	})
 	wait("没改的名字灰着", func() bool { tt.Frame(); return shown(tt, i18n.T("和原来的名字一样")) })
 	paletteShot(t, tt, dir, "lsp-rename-"+lang+"-"+theme+".png")
 
 	// 预览
-	a.Ws.Palette.Text = "Common"
+	uitest.SetPaletteText(a, "Common")
 	a.Palette().UpdatePalette()
 	a.Palette().AcceptPalette(0)
 	wait("预览", func() bool {
 		tt.Frame()
 		cur := a.Ed().CurrentDoc()
-		return cur != nil && cur.Kind == docs.RefactorPreview && cur.DiffModel != nil && shown(tt, i18n.T("应用改动"))
+		return cur != nil && uitest.Kind(cur) == docs.RefactorPreview && uitest.DiffModel(cur) != nil && shown(tt, i18n.T("应用改动"))
 	})
 	prev := a.Ed().CurrentDoc()
 	writeShot(t, tt, dir, "lsp-preview-"+lang+"-"+theme+".png")
@@ -90,44 +93,47 @@ func shotLSPWrite(t *testing.T, dir, lang string, dark bool) {
 		tt.Frame()
 
 		orig := uitest.Text(d)
-		d.Buf.Edit(text.Edit{Start: 0, End: 0, Text: "// x\n"})
+		uitest.Buf(d).Edit(text.Edit{Start: 0, End: 0, Text: "// x\n"})
 		wait("不能应用", func() bool { tt.Frame(); return shown(tt, i18n.T("不能应用")) })
 		writeShot(t, tt, dir, "lsp-preview-refused-"+lang+".png")
 		a.LSP().CancelRefactor(prev)
-		d.Buf.Edit(text.Edit{Start: 0, End: len(uitest.Text(d)), Text: orig})
+		uitest.Buf(d).Edit(text.Edit{Start: 0, End: len(uitest.Text(d)), Text: orig})
 		tt.Frame()
 
 		// 再改一次、应用：搜索页的摘要行出现“撤销上次重构”
-		a.Ed().OpenFile(a.Ws.Repos[0], "main.go", true)
+		a.Ed().OpenFile(uitest.Repos(a)[0], "main.go", true)
 		uitest.Select(d, at, at)
 		a.Exec("editor.rename")
-		wait("问新名字", func() bool { tt.Frame(); return a.Ws.Palette.Open && a.Ws.Palette.Mode() == app.PaletteRename })
-		a.Ws.Palette.Text = "Common"
+		wait("问新名字", func() bool {
+			tt.Frame()
+			return uitest.PaletteOpen(a) && a.Ws.PaletteView().Mode() == app.PaletteRename
+		})
+		uitest.SetPaletteText(a, "Common")
 		a.Palette().UpdatePalette()
 		a.Palette().AcceptPalette(0)
 		wait("预览", func() bool {
 			tt.Frame()
 			cur := a.Ed().CurrentDoc()
-			return cur != nil && cur.Kind == docs.RefactorPreview && shown(tt, i18n.T("应用改动"))
+			return cur != nil && uitest.Kind(cur) == docs.RefactorPreview && shown(tt, i18n.T("应用改动"))
 		})
 		a.LSP().ApplyRefactor(a.Ed().CurrentDoc())
 		a.Exec("view.search")
 		wait("撤销上次重构", func() bool { tt.Frame(); return shown(tt, i18n.T("撤销上次重构")) })
 		cropShot(t, tt, dir+"/lsp-undo-refactor-"+lang+".png", wui.Rect{X: 0, Y: 0, W: 520, H: 160})
-		d.Buf.Edit(text.Edit{Start: 0, End: len(uitest.Text(d)), Text: orig})
+		uitest.Buf(d).Edit(text.Edit{Start: 0, End: len(uitest.Text(d)), Text: orig})
 	} else {
 		a.LSP().CancelRefactor(prev)
 	}
 	tt.Frame()
 
 	// ⌘. 的代码操作列表
-	a.Ed().OpenFile(a.Ws.Repos[0], "main.go", true)
+	a.Ed().OpenFile(uitest.Repos(a)[0], "main.go", true)
 	bad := strings.Index(uitest.Text(d), "BAD") + 1
 	uitest.Select(d, bad, bad)
 	a.Exec("editor.codeAction")
 	wait("代码操作列表", func() bool {
 		tt.Frame()
-		return a.Ws.Palette.Open && a.Ws.Palette.Mode() == app.PaletteCodeAction && shown(tt, lsptest.DisabledReason)
+		return uitest.PaletteOpen(a) && a.Ws.PaletteView().Mode() == app.PaletteCodeAction && shown(tt, lsptest.DisabledReason)
 	})
 	paletteShot(t, tt, dir, "lsp-actions-"+lang+"-"+theme+".png")
 	a.Palette().ClosePalette()

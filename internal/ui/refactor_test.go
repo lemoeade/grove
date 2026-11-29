@@ -43,7 +43,7 @@ func refactorUICfg(t *testing.T, cfg lsptest.Config) (*app.App, *wui.Tester, fun
 	gamma.Write("def.go", refDef)
 	a, tt, wait := newUI(t, ws, "")
 	lspLoaded(a, wait)
-	d := a.Ed().OpenFile(a.Ws.Repos[0], "main.go", true)
+	d := a.Ed().OpenFile(uitest.Repos(a)[0], "main.go", true)
 	wait("ged 的编辑器", func() bool { tt.Frame(); return uitest.Ready(d) && d.UsingEd() && viewOf(d).ed.Bounds().H > 0 })
 	lspOn(t, a, langserver.Gopls)
 	ready := lspStatusLabel(app.LSPServerInfo{Name: langserver.Gopls, State: lsp.Ready})
@@ -80,9 +80,12 @@ func TestRefactorPreviewUI(t *testing.T) {
 	tt.Frame()
 	tt.Key(0, wui.KeyF2)
 	tt.Frame()
-	wait("问新名字", func() bool { tt.Frame(); return a.Ws.Palette.Open && a.Ws.Palette.Mode() == app.PaletteRename })
-	if a.Ws.Palette.Text != "Shared" || !tt.Focused("新名字") {
-		t.Fatalf("改名的输入框：%q，焦点在新名字 %v", a.Ws.Palette.Text, tt.Focused("新名字"))
+	wait("问新名字", func() bool {
+		tt.Frame()
+		return uitest.PaletteOpen(a) && a.Ws.PaletteView().Mode() == app.PaletteRename
+	})
+	if uitest.PaletteText(a) != "Shared" || !tt.Focused("新名字") {
+		t.Fatalf("改名的输入框：%q，焦点在新名字 %v", uitest.PaletteText(a), tt.Focused("新名字"))
 	}
 	tt.Key(wui.Cmd, wui.KeyA)
 	tt.Type("Common")
@@ -91,7 +94,7 @@ func TestRefactorPreviewUI(t *testing.T) {
 	tt.Key(0, wui.KeyEnter)
 	wait("预览标签", func() bool {
 		tt.Frame()
-		return a.Ed().CurrentDoc() != nil && a.Ed().CurrentDoc().Kind == docs.RefactorPreview
+		return a.Ed().CurrentDoc() != nil && uitest.Kind(a.Ed().CurrentDoc()) == docs.RefactorPreview
 	})
 	prev := a.Ed().CurrentDoc()
 	for _, s := range []string{"alpha", "beta", "gamma", "main.go", "use.go", "def.go", "5 处改动 · 3 个文件 · 3 个仓库", "按“应用改动”后：1 个开着的文件改在编辑器里（不保存，⌘Z 撤销），2 个文件写进磁盘（记本地历史，能撤销）。在那之前什么都不改", "应用改动", "取消"} {
@@ -107,7 +110,7 @@ func TestRefactorPreviewUI(t *testing.T) {
 		}
 		return ""
 	}
-	wait("第一个文件的 diff", func() bool { tt.Frame(); return prev.DiffModel != nil && shown(tt, "现在 ↔ 重构后") })
+	wait("第一个文件的 diff", func() bool { tt.Frame(); return uitest.DiffModel(prev) != nil && shown(tt, "现在 ↔ 重构后") })
 	if sel() != "alpha/main.go" || !shown(tt, "第 1 / 2 处改动") {
 		t.Errorf("一开始该是 alpha/main.go 的 diff：%q", sel())
 	}
@@ -134,13 +137,16 @@ func TestRefactorPreviewUI(t *testing.T) {
 	uitest.Select(d, at, at)
 	tt.Frame()
 	tt.Key(0, wui.KeyF2)
-	wait("问新名字", func() bool { tt.Frame(); return a.Ws.Palette.Open && a.Ws.Palette.Mode() == app.PaletteRename })
+	wait("问新名字", func() bool {
+		tt.Frame()
+		return uitest.PaletteOpen(a) && a.Ws.PaletteView().Mode() == app.PaletteRename
+	})
 	tt.Key(wui.Cmd, wui.KeyA)
 	tt.Type("Other")
 	tt.Key(0, wui.KeyEnter)
 	wait("预览标签", func() bool {
 		tt.Frame()
-		return a.Ed().CurrentDoc() != nil && a.Ed().CurrentDoc().Kind == docs.RefactorPreview
+		return a.Ed().CurrentDoc() != nil && uitest.Kind(a.Ed().CurrentDoc()) == docs.RefactorPreview
 	})
 	prev, buf, use := a.Ed().CurrentDoc(), uitest.Text(d), refDisk(t, paths[1])
 	wait("取消按钮", func() bool { tt.Frame(); return shown(tt, "取消") })
@@ -169,13 +175,13 @@ func TestCodeActionUI(t *testing.T) {
 	tt.Key(wui.Cmd, wui.KeyPeriod)
 	wait("代码操作列表", func() bool {
 		tt.Frame()
-		return a.Ws.Palette.Open && a.Ws.Palette.Mode() == app.PaletteCodeAction && len(a.Ws.Palette.Items) > 0
+		return uitest.PaletteOpen(a) && a.Ws.PaletteView().Mode() == app.PaletteCodeAction && len(uitest.PaletteItems(a)) > 0
 	})
 	if !tt.Focused("代码操作") {
 		t.Error("焦点不在代码操作的筛选框")
 	}
-	if a.Ws.Palette.Items[0].Text != lsptest.TitleFixBad {
-		t.Fatalf("推荐的没在最前：%+v", a.Ws.Palette.Items)
+	if uitest.PaletteItems(a)[0].Text != lsptest.TitleFixBad {
+		t.Fatalf("推荐的没在最前：%+v", uitest.PaletteItems(a))
 	}
 	if !tt.Focused("代码操作") || !shown(tt, "代码操作 · gopls") {
 		t.Error("代码操作模式该有标题“代码操作 · gopls”")
@@ -188,15 +194,18 @@ func TestCodeActionUI(t *testing.T) {
 		t.Error("不在白名单的命令不该列出来")
 	}
 	tt.Key(0, wui.KeyEnter)
-	wait("改了", func() bool { tt.Frame(); return !a.Ws.Palette.Open && strings.Contains(uitest.Text(d), "var x = GOOD") })
+	wait("改了", func() bool {
+		tt.Frame()
+		return !uitest.PaletteOpen(a) && strings.Contains(uitest.Text(d), "var x = GOOD")
+	})
 	if a.Ed().CurrentDoc() != d || !d.Modified() || refDisk(t, paths[0]) != refMain || !toastLike(a, tt, lsptest.TitleFixBad+"：改了 1 处") {
-		t.Fatalf("单个开着的文件该直接改、不保存：当前 %v，提示 %q", a.Ed().CurrentDoc().Title, a.Ws.Toast)
+		t.Fatalf("单个开着的文件该直接改、不保存：当前 %v，提示 %q", uitest.Title(a.Ed().CurrentDoc()), uitest.Toast(a))
 	}
 }
 
 // toastLike 是提示（还在 a.Toast 里，或已经画出来了）以 prefix 开头。
 func toastLike(a *app.App, tt *wui.Tester, prefix string) bool {
-	if strings.HasPrefix(a.Ws.Toast, prefix) {
+	if strings.HasPrefix(uitest.Toast(a), prefix) {
 		return true
 	}
 	for _, s := range tt.Texts() {
@@ -215,14 +224,17 @@ func TestRefactorPreviewKeys(t *testing.T) {
 	uitest.Select(d, at, at)
 	tt.Frame()
 	tt.Key(0, wui.KeyF2)
-	wait("问新名字", func() bool { tt.Frame(); return a.Ws.Palette.Open && a.Ws.Palette.Mode() == app.PaletteRename })
+	wait("问新名字", func() bool {
+		tt.Frame()
+		return uitest.PaletteOpen(a) && a.Ws.PaletteView().Mode() == app.PaletteRename
+	})
 	tt.Key(wui.Cmd, wui.KeyA)
 	tt.Type("Common")
 	tt.Frame()
 	tt.Key(0, wui.KeyEnter)
 	wait("预览标签", func() bool {
 		tt.Frame()
-		return a.Ed().CurrentDoc() != nil && a.Ed().CurrentDoc().Kind == docs.RefactorPreview
+		return a.Ed().CurrentDoc() != nil && uitest.Kind(a.Ed().CurrentDoc()) == docs.RefactorPreview
 	})
 	prev := a.Ed().CurrentDoc()
 	sel := func() string {
@@ -253,7 +265,7 @@ func TestRefactorPreviewKeys(t *testing.T) {
 	wait("展开 beta", func() bool { tt.Frame(); return shown(tt, "beta/use.go，1 处改动，写盘") })
 
 	// 开着的 main.go 在预览之后又改了：顶栏换成“不能应用”和原因，“应用”灰掉、点了也不写
-	d.Buf.Edit(text.Edit{Start: 0, End: 0, Text: "// x\n"})
+	uitest.Buf(d).Edit(text.Edit{Start: 0, End: 0, Text: "// x\n"})
 	wait("不能应用", func() bool {
 		tt.Frame()
 		return shown(tt, "不能应用") && shown(tt, "main.go 在预览之后改了")
@@ -273,7 +285,7 @@ func TestRenameInputUI(t *testing.T) {
 	tt.Key(0, wui.KeyF2)
 	wait("问新名字", func() bool {
 		tt.Frame()
-		return a.Ws.Palette.Open && a.Ws.Palette.Mode() == app.PaletteRename && tt.Focused("新名字")
+		return uitest.PaletteOpen(a) && a.Ws.PaletteView().Mode() == app.PaletteRename && tt.Focused("新名字")
 	})
 	tt.Frame()
 	if !shown(tt, "重命名 Shared · gopls") {
@@ -282,16 +294,16 @@ func TestRenameInputUI(t *testing.T) {
 	mustText(t, tt, "和原来的名字一样")
 	tt.Key(0, wui.KeyEnter)
 	tt.Frame()
-	if !a.Ws.Palette.Open || a.Ws.Palette.Mode() != app.PaletteRename {
+	if !uitest.PaletteOpen(a) || a.Ws.PaletteView().Mode() != app.PaletteRename {
 		t.Fatal("名字没改时回车不该做什么")
 	}
 	tt.Type("N") // 旧名字选着：换成 N
-	wait("打字换掉旧名字", func() bool { tt.Frame(); return a.Ws.Palette.Text == "N" && shown(tt, "重命名为 N") })
+	wait("打字换掉旧名字", func() bool { tt.Frame(); return uitest.PaletteText(a) == "N" && shown(tt, "重命名为 N") })
 	tt.Key(0, wui.KeyBackspace)
-	wait("名字空了", func() bool { tt.Frame(); return a.Ws.Palette.Text == "" && shown(tt, "新名字是空的") })
+	wait("名字空了", func() bool { tt.Frame(); return uitest.PaletteText(a) == "" && shown(tt, "新名字是空的") })
 	tt.Key(0, wui.KeyEnter)
 	tt.Frame()
-	if !a.Ws.Palette.Open {
+	if !uitest.PaletteOpen(a) {
 		t.Fatal("名字空着回车不该关面板")
 	}
 }
@@ -308,28 +320,31 @@ func TestCodeActionBusyUI(t *testing.T) {
 		tt.Key(wui.Cmd, wui.KeyPeriod)
 		wait("代码操作列表", func() bool {
 			tt.Frame()
-			return a.Ws.Palette.Open && a.Ws.Palette.Mode() == app.PaletteCodeAction && len(a.Ws.Palette.Items) > 0
+			return uitest.PaletteOpen(a) && a.Ws.PaletteView().Mode() == app.PaletteCodeAction && len(uitest.PaletteItems(a)) > 0
 		})
 		tt.Type("Inline")
 		wait("筛出 Inline word", func() bool {
 			tt.Frame()
-			return len(a.Ws.Palette.Items) > 0 && a.Ws.Palette.Items[0].Text == lsptest.TitleInline
+			return len(uitest.PaletteItems(a)) > 0 && uitest.PaletteItems(a)[0].Text == lsptest.TitleInline
 		})
 	}
 	open()
 	tt.Key(0, wui.KeyEnter)
 	busy := "正在向 gopls 要“" + lsptest.TitleInline + "”的改动…"
-	wait("转圈", func() bool { tt.Frame(); return a.Ws.Palette.Open && shown(tt, busy) })
-	wait("改了", func() bool { tt.Frame(); return !a.Ws.Palette.Open && strings.Contains(uitest.Text(d), "use_inlined") })
+	wait("转圈", func() bool { tt.Frame(); return uitest.PaletteOpen(a) && shown(tt, busy) })
+	wait("改了", func() bool {
+		tt.Frame()
+		return !uitest.PaletteOpen(a) && strings.Contains(uitest.Text(d), "use_inlined")
+	})
 
-	d.Buf.Edit(text.Edit{Start: 0, End: len(uitest.Text(d)), Text: refMain})
+	uitest.Buf(d).Edit(text.Edit{Start: 0, End: len(uitest.Text(d)), Text: refMain})
 	tt.Frame()
 	open()
 	tt.Key(0, wui.KeyEnter)
-	wait("转圈", func() bool { tt.Frame(); return a.Ws.Palette.Open && shown(tt, busy) })
+	wait("转圈", func() bool { tt.Frame(); return uitest.PaletteOpen(a) && shown(tt, busy) })
 	tt.Key(0, wui.KeyEscape)
 	tt.Frame()
-	if a.Ws.Palette.Open {
+	if uitest.PaletteOpen(a) {
 		t.Fatal("Esc 该关掉面板")
 	}
 	time.Sleep(delay + 600*time.Millisecond) // 等服务器的回复回来
@@ -363,7 +378,10 @@ func TestLSPWriteMenu(t *testing.T) {
 	if err := chooseMenu(t, tt, "重命名符号…"); err != nil {
 		t.Fatal(err)
 	}
-	wait("问新名字", func() bool { tt.Frame(); return a.Ws.Palette.Open && a.Ws.Palette.Mode() == app.PaletteRename })
+	wait("问新名字", func() bool {
+		tt.Frame()
+		return uitest.PaletteOpen(a) && a.Ws.PaletteView().Mode() == app.PaletteRename
+	})
 	a.Palette().ClosePalette()
 	tt.Frame()
 
@@ -384,7 +402,10 @@ func TestRefactorPreviewNarrow(t *testing.T) {
 	uitest.Select(d, at, at)
 	tt.Frame()
 	tt.Key(0, wui.KeyF2)
-	wait("问新名字", func() bool { tt.Frame(); return a.Ws.Palette.Open && a.Ws.Palette.Mode() == app.PaletteRename })
+	wait("问新名字", func() bool {
+		tt.Frame()
+		return uitest.PaletteOpen(a) && a.Ws.PaletteView().Mode() == app.PaletteRename
+	})
 	tt.Key(wui.Cmd, wui.KeyA)
 	tt.Type("Common")
 	tt.Frame()

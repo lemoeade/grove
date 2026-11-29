@@ -50,7 +50,7 @@ func hoverOn(t *testing.T, tt *wui.Tester, label string) {
 func TestReplaceRow(t *testing.T) {
 	repo, ws := replaceRepo(t)
 	a, tt, wait := newUI(t, ws, "")
-	r := a.Ws.Repos[0]
+	r := uitest.Repos(a)[0]
 	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	s := a.Ws.SearchView()
@@ -58,16 +58,16 @@ func TestReplaceRow(t *testing.T) {
 	searched := func(q string, n int) {
 		t.Helper()
 		wait("搜 "+q, func() bool {
-			ms := s.Res.Matches
-			return s.Done && !s.Running && s.Res.Err == nil && len(ms) == n && strings.Contains(ms[0].Preview, q)
+			ms := uitest.SearchResult(a).Matches
+			return uitest.SearchDone(a) && uitest.SearchResult(a).Err == nil && len(ms) == n && strings.Contains(ms[0].Preview, q)
 		})
 		tt.Frame()
 	}
 
 	tt.Key(wui.Cmd|wui.Shift, wui.KeyH)
 	tt.Frame()
-	if uitest.SidebarMode(a) != workspace.ModeSearch || !s.Replacing || !tt.Focused("搜索文字") {
-		t.Fatalf("⇧⌘H：mode=%q replacing=%v，搜索框没有焦点", uitest.SidebarMode(a), s.Replacing)
+	if uitest.SidebarMode(a) != workspace.ModeSearch || !uitest.Replacing(a) || !tt.Focused("搜索文字") {
+		t.Fatalf("⇧⌘H：mode=%q replacing=%v，搜索框没有焦点", uitest.SidebarMode(a), uitest.Replacing(a))
 	}
 	mustText(t, tt, "全部替换（0 处）")
 	tt.Type("foo")
@@ -97,7 +97,7 @@ func TestReplaceRow(t *testing.T) {
 	// 键盘：点一处（开了预览标签、焦点在列表上），⌘↩ 换它，开着的标签跟着变；⌫ 排除
 	mustClickRow(t, tt, "结果 demo/a.txt:3:1")
 	d := a.Ed().CurrentDoc()
-	wait("读 a.txt", func() bool { return d != nil && d.Buf != nil })
+	wait("读 a.txt", func() bool { return d != nil && uitest.Buf(d) != nil })
 	tt.Frame()
 	tt.Key(wui.Cmd, wui.KeyEnter)
 	tt.Frame()
@@ -127,11 +127,11 @@ func TestReplaceRow(t *testing.T) {
 	if mustRead(t, filepath.Join(repo.Root, "a.txt")) != "bar one\nfoo two\nbar three\n" {
 		t.Error("排除的那处也换了")
 	}
-	wait("Git 状态", func() bool { return uitest.Idle(r)() && r.Status.Unstaged == 2 })
+	wait("Git 状态", func() bool { return uitest.Idle(r)() && uitest.Status(r).Unstaged == 2 })
 
 	// 收起替换框：结果里只有排除，没有替换
 	mustClickRow(t, tt, "隐藏替换")
-	if s.Replacing {
+	if uitest.Replacing(a) {
 		t.Fatal("没收起")
 	}
 	mustClickRow(t, tt, "搜索文字")
@@ -160,7 +160,6 @@ func TestReplaceRow(t *testing.T) {
 func TestRecentList(t *testing.T) {
 	_, ws := replaceRepo(t)
 	a, tt, wait := newUI(t, ws, "")
-	s := a.Ws.SearchView()
 	tt.Key(wui.Cmd|wui.Shift, wui.KeyF)
 	tt.Frame()
 	mustText(t, tt, "在所有仓库里搜文字") // 没有最近搜索：原来的说明
@@ -170,7 +169,7 @@ func TestRecentList(t *testing.T) {
 		tt.Key(0, wui.KeyEnter)
 		tt.Frame()
 	}
-	wait("搜索", func() bool { return s.Done && !s.Running })
+	wait("搜索", func() bool { return uitest.SearchDone(a) })
 	tt.Key(wui.Cmd, wui.KeyA)
 	tt.Key(0, wui.KeyBackspace)
 	tt.Frame()
@@ -183,33 +182,35 @@ func TestRecentList(t *testing.T) {
 	// ↑ 翻到最近那条，再 ↑ 是上一条，↓ 回来
 	tt.Key(0, wui.KeyUp)
 	tt.Frame()
-	if s.Query.Text != "two" {
-		t.Fatalf("↑：%q", s.Query.Text)
+	if uitest.SearchQuery(a).Text != "two" {
+		t.Fatalf("↑：%q", uitest.SearchQuery(a).Text)
 	}
 	tt.Key(0, wui.KeyUp)
 	tt.Key(0, wui.KeyDown)
 	tt.Key(0, wui.KeyDown)
 	tt.Frame()
-	if s.Query.Text != "" || tt.HasText("最近搜索 two") == false {
-		t.Fatalf("↓ 回到空的：%q", s.Query.Text)
+	if uitest.SearchQuery(a).Text != "" || tt.HasText("最近搜索 two") == false {
+		t.Fatalf("↓ 回到空的：%q", uitest.SearchQuery(a).Text)
 	}
 
 	mustClickRow(t, tt, "最近搜索 one")
-	wait("搜 one", func() bool { return s.Done && !s.Running && s.Query.Text == "one" })
-	if a.W.Shared.SearchHistory[0].Text != "one" || !tt.Focused("搜索文字") {
-		t.Fatalf("点了一条：%+v", a.W.Shared.SearchHistory)
+	wait("搜 one", func() bool {
+		return uitest.SearchDone(a) && uitest.SearchQuery(a).Text == "one"
+	})
+	if uitest.Shared(a).SearchHistory[0].Text != "one" || !tt.Focused("搜索文字") {
+		t.Fatalf("点了一条：%+v", uitest.Shared(a).SearchHistory)
 	}
 	tt.Key(wui.Cmd, wui.KeyA)
 	tt.Key(0, wui.KeyBackspace)
 	tt.Frame()
 	hoverOn(t, tt, "最近搜索 foo")
 	mustClickRow(t, tt, "从最近搜索里去掉 foo")
-	if tt.HasText("最近搜索 foo") || len(a.W.Shared.SearchHistory) != 2 {
-		t.Fatalf("去掉一条：%+v", a.W.Shared.SearchHistory)
+	if tt.HasText("最近搜索 foo") || len(uitest.Shared(a).SearchHistory) != 2 {
+		t.Fatalf("去掉一条：%+v", uitest.Shared(a).SearchHistory)
 	}
 	mustClickRow(t, tt, "清除最近搜索")
-	if len(a.W.Shared.SearchHistory) != 0 {
-		t.Fatalf("清除：%+v", a.W.Shared.SearchHistory)
+	if len(uitest.Shared(a).SearchHistory) != 0 {
+		t.Fatalf("清除：%+v", uitest.Shared(a).SearchHistory)
 	}
 	mustText(t, tt, "在所有仓库里搜文字")
 }
@@ -218,46 +219,49 @@ func TestRecentList(t *testing.T) {
 func TestSearchInMenu(t *testing.T) {
 	_, ws := replaceRepo(t)
 	a, tt, wait := newUI(t, ws, "")
-	r := a.Ws.Repos[0]
-	s := a.Ws.SearchView()
+	r := uitest.Repos(a)[0]
 	a.Ed().ShowSidebar(workspace.ModeFiles)
 	a.Repos().RefreshRepo(r, app.WhyManual)
 	a.Tree().EnsureFiles(r)
-	wait("树里有 docs", func() bool { return !r.Files.Loading && tt.HasText("docs") })
-	s.Query.Text = "foo"
+	wait("树里有 docs", func() bool { return !uitest.Files(r).Loading && tt.HasText("docs") })
+	uitest.SetSearchText(a, "foo")
 
 	mustRightClickRow(t, tt, "docs", "在此搜索")
-	wait("搜索", func() bool { return s.Done && !s.Running })
+	wait("搜索", func() bool { return uitest.SearchDone(a) })
 	tt.Frame()
 	// 胶囊上的字：HasText 是包含，结果行的 Label 里也有 demo/docs，所以用 Find 整段比
-	if _, chip := tt.Find("demo/docs"); uitest.SidebarMode(a) != workspace.ModeSearch || s.Scope == nil || !chip {
-		t.Fatalf("在此搜索：mode=%q scope=%+v", uitest.SidebarMode(a), s.Scope)
+	if _, chip := tt.Find("demo/docs"); uitest.SidebarMode(a) != workspace.ModeSearch || uitest.SearchScope(a) == nil || !chip {
+		t.Fatalf("在此搜索：mode=%q scope=%+v", uitest.SidebarMode(a), uitest.SearchScope(a))
 	}
 	if !tt.HasText("结果文件 demo/docs/b.md") || tt.HasText("结果文件 demo/a.txt") {
 		t.Fatalf("范围外的也搜了；texts=%q", tt.Texts())
 	}
 	accessCheck(t, tt, "范围胶囊")
 	mustClickRow(t, tt, "清除范围")
-	wait("搜全部", func() bool { return s.Done && !s.Running && len(s.Res.Matches) == 4 })
+	wait("搜全部", func() bool {
+		return uitest.SearchDone(a) && len(uitest.SearchResult(a).Matches) == 4
+	})
 	tt.Frame()
-	if _, chip := tt.Find("demo/docs"); s.Scope != nil || chip {
+	if _, chip := tt.Find("demo/docs"); uitest.SearchScope(a) != nil || chip {
 		t.Fatal("× 没去掉范围")
 	}
 
 	// 结果文件行右键：只在这个目录里搜
 	mustRightClickRow(t, tt, "结果文件 demo/docs/b.md", "只在这个目录里搜")
-	wait("搜索", func() bool { return s.Done && !s.Running })
-	if s.Scope == nil || s.Scope.Label() != "demo/docs" || len(s.Res.Matches) != 1 {
-		t.Fatalf("只在这个目录里搜：%+v %d", s.Scope, len(s.Res.Matches))
+	wait("搜索", func() bool { return uitest.SearchDone(a) })
+	if uitest.SearchScope(a) == nil || uitest.SearchScope(a).Label() != "demo/docs" || len(uitest.SearchResult(a).Matches) != 1 {
+		t.Fatalf("只在这个目录里搜：%+v %d", uitest.SearchScope(a), len(uitest.SearchResult(a).Matches))
 	}
 
 	// 仓库行右键：在此搜索
 	a.Ed().ShowSidebar(workspace.ModeFiles)
 	tt.Frame()
 	mustRightClickRow(t, tt, "demo（仓库）", "在此搜索")
-	wait("搜索", func() bool { return s.Done && !s.Running && len(s.Res.Matches) == 4 })
-	if s.Scope == nil || s.Scope.Label() != "demo" {
-		t.Fatalf("仓库行在此搜索：%+v", s.Scope)
+	wait("搜索", func() bool {
+		return uitest.SearchDone(a) && len(uitest.SearchResult(a).Matches) == 4
+	})
+	if uitest.SearchScope(a) == nil || uitest.SearchScope(a).Label() != "demo" {
+		t.Fatalf("仓库行在此搜索：%+v", uitest.SearchScope(a))
 	}
 }
 
@@ -266,11 +270,12 @@ func TestSearchInMenu(t *testing.T) {
 func TestSearchMenuStale(t *testing.T) {
 	_, ws := replaceRepo(t)
 	a, tt, wait := newUI(t, ws, "")
-	s := a.Ws.SearchView()
 	a.Ed().ShowSidebar(workspace.ModeSearch)
-	s.Query.Text = "foo"
+	uitest.SetSearchText(a, "foo")
 	a.Search().SearchNow()
-	wait("搜索", func() bool { return s.Done && !s.Running && len(s.Res.Matches) == 4 })
+	wait("搜索", func() bool {
+		return uitest.SearchDone(a) && len(uitest.SearchResult(a).Matches) == 4
+	})
 	tt.Frame()
 
 	for _, row := range []string{"结果 demo/docs/b.md:1:3", "结果文件 demo/docs/b.md"} {
@@ -281,17 +286,21 @@ func TestSearchMenuStale(t *testing.T) {
 		if !wsOf(a.W, a.Ws).menu.IsOpen() {
 			t.Fatalf("右键 %q 没开菜单", row)
 		}
-		s.Query.Text = "foo one" // 只剩 a.txt 的一处：b.md 那一行的下标越界
+		uitest.SetSearchText(a, "foo one") // 只剩 a.txt 的一处：b.md 那一行的下标越界
 		a.Search().SearchNow()
-		wait("重搜", func() bool { return s.Done && !s.Running && len(s.Res.Matches) == 1 })
+		wait("重搜", func() bool {
+			return uitest.SearchDone(a) && len(uitest.SearchResult(a).Matches) == 1
+		})
 		tt.Frame()
 		tt.Frame()
 		if wsOf(a.W, a.Ws).menu.IsOpen() {
 			t.Fatalf("%q 的结果没了，菜单还开着", row)
 		}
-		s.Query.Text = "foo"
+		uitest.SetSearchText(a, "foo")
 		a.Search().SearchNow()
-		wait("搜回来", func() bool { return s.Done && !s.Running && len(s.Res.Matches) == 4 })
+		wait("搜回来", func() bool {
+			return uitest.SearchDone(a) && len(uitest.SearchResult(a).Matches) == 4
+		})
 		tt.Frame()
 	}
 
@@ -300,9 +309,11 @@ func TestSearchMenuStale(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	s.Query.Text = "o" // 结果多了、顺序变了：原来那个下标上是 a.txt 的另一处
+	uitest.SetSearchText(a, "o") // 结果多了、顺序变了：原来那个下标上是 a.txt 的另一处
 	a.Search().SearchNow()
-	wait("重搜", func() bool { return s.Done && !s.Running && len(s.Res.Matches) > 4 })
+	wait("重搜", func() bool {
+		return uitest.SearchDone(a) && len(uitest.SearchResult(a).Matches) > 4
+	})
 	tt.Frame()
 	if wsOf(a.W, a.Ws).menu.IsOpen() {
 		t.Fatal("下标指到了别的一处，菜单还开着")

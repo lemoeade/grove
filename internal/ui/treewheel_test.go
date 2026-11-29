@@ -23,13 +23,13 @@ func TestTreeWheel(t *testing.T) {
 	r.Commit("init")
 	a, tt, wait := newUI(t, testutil.Workspace(t, r.Root), "")
 	a.Ed().ShowSidebar(workspace.ModeFiles)
-	repo := a.Ws.Repos[0]
-	if !repo.Expanded {
+	repo := uitest.Repos(a)[0]
+	if !uitest.RepoExpanded(repo) {
 		a.Tree().ToggleRepo(repo)
 	}
 	a.Tree().EnsureFiles(repo)
-	wait("文件列表", func() bool { return repo.Files.Loaded })
-	repo.Files.Reveal("internal/ui/f000.go")
+	wait("文件列表", func() bool { return uitest.Files(repo).Loaded })
+	uitest.Files(repo).Reveal("internal/ui/f000.go")
 	tt.Frame()
 	uitest.SetTreeSel(a, -1)
 	tt.Frame()
@@ -153,23 +153,23 @@ func wheelTree(t *testing.T) (*app.App, *wui.Tester, *uikit.SideScroll, float32,
 	}
 	a, tt, wait := newUI(t, testutil.Workspace(t, roots...), "")
 	a.Ed().ShowSidebar(workspace.ModeFiles)
-	for _, r := range a.Ws.Repos {
-		if !r.Expanded {
+	for _, r := range uitest.Repos(a) {
+		if !uitest.RepoExpanded(r) {
 			a.Tree().ToggleRepo(r)
 		}
 		a.Tree().EnsureFiles(r)
 	}
 	wait("文件列表", func() bool {
-		for _, r := range a.Ws.Repos {
-			if !r.Files.Loaded {
+		for _, r := range uitest.Repos(a) {
+			if !uitest.Files(r).Loaded {
 				return false
 			}
 		}
 		return true
 	})
-	for _, r := range a.Ws.Repos {
+	for _, r := range uitest.Repos(a) {
 		for d := range 3 {
-			r.Files.Reveal(fmt.Sprintf("d%d/f%03d.go", d, d))
+			uitest.Files(r).Reveal(fmt.Sprintf("d%d/f%03d.go", d, d))
 		}
 	}
 	tt.Frame()

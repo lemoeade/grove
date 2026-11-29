@@ -123,7 +123,7 @@ func TestTreeRowTip(t *testing.T) {
 	}
 
 	// 截断的名字：提示第一行是全名（名字本身也叫这个，所以比出提示前后多了几处）
-	a.W.Lay.SidebarW = 200
+	uitest.Layout(a).SidebarW = 200
 	tt.Frame()
 	tt.Frame()
 	hover(long)
