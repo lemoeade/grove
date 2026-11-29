@@ -42,8 +42,8 @@ func TestFollowCurrent(t *testing.T) {
 		t.Fatal("换了当前标签，树应该跟")
 	}
 	wait("读第二个仓库并选中", func() bool { rr, p := selPath(a); return rr == o && p == "docs/guide.md" })
-	if a.Current() != r || a.W.Lay.SidebarMode != workspace.ModeFiles || !o.Expanded {
-		t.Fatalf("跟随不该换当前仓库 %v / 模式 %s / 展开 %v", a.Current().Name, a.W.Lay.SidebarMode, o.Expanded)
+	if a.Ws.Current() != r || a.W.Lay.SidebarMode != workspace.ModeFiles || !o.Expanded {
+		t.Fatalf("跟随不该换当前仓库 %v / 模式 %s / 展开 %v", a.Ws.Current().Name, a.W.Lay.SidebarMode, o.Expanded)
 	}
 	// 同一个标签不再跟：收起目录后不会又被展开
 	a.Tree().ToggleDir(o, "docs")
@@ -149,7 +149,7 @@ func TestCompactTree(t *testing.T) {
 	repo.Write("docs/sub/y.md", "y\n")
 	repo.Commit("init")
 	a, wait := newTestApp(t, testutil.Workspace(t, repo.Root))
-	r := a.Current()
+	r := a.Ws.Current()
 	a.Tree().EnsureFiles(r)
 	wait("读文件列表", func() bool { return hasFile(r, "docs/x.md") })
 	want := func(what string, names ...string) {

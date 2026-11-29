@@ -22,7 +22,7 @@ import (
 func TestWatchFollowsExternalChanges(t *testing.T) {
 	root, ws := testutil.TempRepo(t)
 	a, wait := newTestApp(t, ws)
-	r := a.Current()
+	r := a.Ws.Current()
 	a.Repos().RefreshRepo(r, WhyManual)
 	a.Hist().LoadHistory(r, true)
 	a.Tree().EnsureFiles(r)
@@ -79,7 +79,7 @@ func TestWatchFollowsExternalChanges(t *testing.T) {
 func TestRefreshAgainWhileLoading(t *testing.T) {
 	root, ws := testutil.TempRepo(t)
 	a, wait := newTestApp(t, ws)
-	r := a.Current()
+	r := a.Ws.Current()
 	a.Repos().RefreshRepo(r, WhyManual)
 	if !r.Loading {
 		t.Fatal("没在读")
@@ -101,7 +101,7 @@ func TestRefreshAgainWhileLoading(t *testing.T) {
 func TestWatchStoppedFallsBackToFocus(t *testing.T) {
 	root, ws := testutil.TempRepo(t)
 	a, wait := newTestApp(t, ws)
-	r := a.Current()
+	r := a.Ws.Current()
 	a.Repos().RefreshRepo(r, WhyManual)
 	a.Repos().StartWatching()
 	defer a.Close()

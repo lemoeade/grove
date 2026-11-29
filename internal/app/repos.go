@@ -120,7 +120,7 @@ func (rm ReposMod) ShowAllRepos() {
 	}
 	rm.a.Ws.Hidden = nil
 	rm.a.MarkDirty()
-	cur := rm.a.Current()
+	cur := rm.a.Ws.Current()
 	ordered := make([]*Repo, 0, len(rm.a.Ws.WsRoots)+len(rm.a.Ws.Repos))
 	for _, root := range rm.a.Ws.WsRoots {
 		r := rm.a.RepoFor(root)
@@ -197,7 +197,7 @@ func (rm ReposMod) MoveRepo(r *Repo, to int) {
 	if !rm.CanMoveRepo(r, to) {
 		return
 	}
-	cur, old := rm.a.Current(), slices.Clone(rm.a.Ws.Repos)
+	cur, old := rm.a.Ws.Current(), slices.Clone(rm.a.Ws.Repos)
 	i := slices.Index(rm.a.Ws.Repos, r)
 	rm.a.Ws.Repos = slices.Insert(slices.Delete(rm.a.Ws.Repos, i, i+1), to, r)
 	switch info, err := os.Stat(rm.a.Ws.WsPath); {

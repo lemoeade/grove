@@ -15,27 +15,34 @@ import (
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
+// searchViewAppActs 是 searchView（连同它传下去的函数）用到的 App 方法。
+type searchViewAppActs interface {
+	Exec(id string)
+	ListSel(l app.ListID, r *app.Repo) *int
+	RepoFor(root string) *app.Repo
+}
+
 // searchView 是侧栏的搜索页：搜索框和三个开关（区分大小写、全字匹配、正则），可展开的包含 / 排除，
 // 一行摘要，下面是按文件分组的结果。点一处在预览标签里打开并选中它，双击 / 回车固定标签；
 // 点文件行收起 / 展开，← → 也行；在搜索框里按 ↓ 进结果列表，↑ 翻最近搜索。
 // 搜索框左边的箭头（⇧⌘H）展开替换框：结果里画出换成什么，行上的按钮逐处 / 逐个文件替换、排除，"全部替换"先问。
 // 搜索框空着时下面是最近搜索。
-func searchView(a *app.App, c *wui.Context) {
+func searchView(win *app.Window, wsp *app.Workspace, actApp searchViewAppActs, actOps app.OpsMod, actRepos app.ReposMod, actSearch app.SearchMod, actWin app.WinMod, c *wui.Context) {
 	t := c.Theme()
-	s := a.Search().State()
+	s := actSearch.State()
 	wui.Column(c).Grow(1).MinWidth(0).MinHeight(0).Children(func() {
-		if len(a.Ws.Repos) == 0 {
-			noRepos(a.Ws.WsPath, a.Ws.Hidden, a.Repos(), a, a.Ops(), c)
+		if len(wsp.Repos) == 0 {
+			noRepos(wsp.WsPath, wsp.Hidden, actRepos, actApp, actOps, c)
 			return
 		}
-		searchInputs(a, c)
-		text, failed := a.Search().SearchSummary()
+		searchInputs(win, wsp, actSearch, actWin, c)
+		text, failed := actSearch.SearchSummary()
 		if text != "" || s.Running || s.CanUndoReplace() { // 撤销上次替换在搜索框清空之后也还在
 			row := wui.Row(c).Padding(0, 12, 4, 12).Gap(6).AlignItems(wui.Center).Shrink(0)
 			if s.CanOpenSearchEditor() {
-				ctxMenu(wsOf(a), c, row, menuOwner{"searchSummary", ""}, func(m menu) {
+				ctxMenu(wsOf(win, wsp), c, row, menuOwner{"searchSummary", ""}, func(m menu) {
 					if m.Item(i18n.T("在编辑器里打开")).Chosen() {
-						a.Search().OpenSearchEditor()
+						actSearch.OpenSearchEditor()
 					}
 				})
 			}
@@ -48,59 +55,59 @@ func searchView(a *app.App, c *wui.Context) {
 				case s.CanSearchMore():
 					more := i18n.Tf("再读 %d", app.MoreStep)
 					if summaryLink(c, more, i18n.Tf("再多搜 %d 处（最多 %d 处）", app.MoreStep, search.MaxLimit)).Clicked() {
-						a.Search().SearchMore()
+						actSearch.SearchMore()
 					}
 				case s.AtMaxLimit():
 					wui.Text(c, i18n.T("最多 50 000 处")).FontSize(sideSub).TextColor(t.TextMuted).SingleLine().Shrink(0)
 				}
 				if s.Done && !s.Running && summaryLink(c, i18n.T("重新搜索"), i18n.T("按同样的条件再搜一遍：结果里的文件改了会自己跟着变，新配上的文件要重新搜")).Clicked() {
-					a.Search().Research()
+					actSearch.Research()
 				}
 				undo := i18n.T("撤销上次替换")
 				if s.UndoIsRefactor() {
 					undo = i18n.T("撤销上次重构")
 				}
 				if s.CanUndoReplace() && summaryLink(c, undo, s.UndoReplaceTip()).Clicked() {
-					a.Search().UndoReplace()
+					actSearch.UndoReplace()
 				}
 				if s.Running {
 					wui.Spinner(c)
 				}
 				if s.Done && s.Res.Err == nil && len(s.Rows) > 0 {
 					squareButton(c, iconSearchDoc, i18n.T("在编辑器里打开"), app.Tip(i18n.T("在编辑器里打开：整页的纯文本，每处带上下文（⌥回车）"), "search.openInEditor"),
-						rowToolSize, iconRow, false, a.Search().OpenSearchEditor)
+						rowToolSize, iconRow, false, actSearch.OpenSearchEditor)
 				}
 			})
 		}
 		switch {
-		case !s.Done && !s.Running && s.Query.Text == "" && len(a.W.Shared.SearchHistory) > 0:
-			recentSearches(a.W.Shared, a.Search(), c)
+		case !s.Done && !s.Running && s.Query.Text == "" && len(win.Shared.SearchHistory) > 0:
+			recentSearches(win.Shared, actSearch, c)
 		case !s.Done && !s.Running:
 			message(c, iconSearch, i18n.T("在所有仓库里搜文字"), i18n.T("敲字就搜，回车立刻搜"), t.TextMuted)
 		case s.Done && len(s.Rows) == 0:
 			wui.Spacer(c).Grow(1)
 		default:
-			searchResults(a, c)
+			searchResults(win, wsp, actApp, actSearch, actWin, c)
 		}
 	})
-	if a.Win().TakeFocus(app.FocusSearch) {
-		wsOf(a).searchField.Focus(c)
+	if actWin.TakeFocus(app.FocusSearch) {
+		wsOf(win, wsp).searchField.Focus(c)
 	}
-	if a.Win().TakeFocus(app.FocusReplace) {
-		wsOf(a).replField.Focus(c)
+	if actWin.TakeFocus(app.FocusReplace) {
+		wsOf(win, wsp).replField.Focus(c)
 	}
 }
 
 // searchInputs 是搜索页顶上的搜索框（左边是展开替换的箭头）、替换框、范围胶囊、开关和包含 / 排除。
-func searchInputs(a *app.App, c *wui.Context) {
-	s, in := a.Search().State(), a.Search().SearchInputs()
+func searchInputs(win *app.Window, wsp *app.Workspace, actSearch app.SearchMod, actWin app.WinMod, c *wui.Context) {
+	s, in := actSearch.State(), actSearch.SearchInputs()
 	wui.Column(c).Padding(2, 8, 6, 4).Gap(5).Shrink(0).Children(func() {
 		wui.Row(c).Gap(2).AlignItems(wui.Stretch).Children(func() {
-			replaceToggle(a.Win().RequestFocus, a.Search().State, a.Search().SetReplacing, c)
+			replaceToggle(actWin.RequestFocus, actSearch.State, actSearch.SetReplacing, c)
 			wui.Column(c).Gap(5).Grow(1).MinWidth(0).Children(func() {
-				queryField(a, c)
+				queryField(win, wsp, actSearch, actWin, c)
 				if s.Replacing {
-					replaceField(a.W.Update, a.Ws.SearchView(), wsOf(a), a.Search(), a.Win(), c)
+					replaceField(win.Update, wsp.SearchView(), wsOf(win, wsp), actSearch, actWin, c)
 				}
 			})
 		})
@@ -108,10 +115,10 @@ func searchInputs(a *app.App, c *wui.Context) {
 			if sc := s.Scope; sc != nil {
 				wui.Row(c).Children(func() {
 					full := filepath.Join(sc.Root, filepath.FromSlash(sc.Dir))
-					filterPill(c, iconFolder, sc.Label(), i18n.Tf("只在 %s 里搜", full), i18n.T("清除范围"), a.Search().ClearScope)
+					filterPill(c, iconFolder, sc.Label(), i18n.Tf("只在 %s 里搜", full), i18n.T("清除范围"), actSearch.ClearScope)
 				})
 			}
-			searchToggles(a.Search().SearchGlobsToggled, a.Search().SearchInputs, a.Search().SearchNow, c)
+			searchToggles(actSearch.SearchGlobsToggled, actSearch.SearchInputs, actSearch.SearchNow, c)
 			if !s.Globs {
 				return
 			}
@@ -125,10 +132,10 @@ func searchInputs(a *app.App, c *wui.Context) {
 				f := wui.TextInput(c.Key(g.label), g.v).Label(g.label).Placeholder(g.place).
 					Tooltip(i18n.T("逗号分开；不带 / 的比文件名或任一级目录名，带 / 的比路径；支持 * ** ? {a,b}")).FontSize(sideSub)
 				if f.Changed() {
-					a.Search().SearchChanged()
+					actSearch.SearchChanged()
 				}
 				if f.Submitted() {
-					a.Search().SearchNow()
+					actSearch.SearchNow()
 				}
 			}
 			for _, o := range []struct {
@@ -139,7 +146,7 @@ func searchInputs(a *app.App, c *wui.Context) {
 				{in.Big, i18n.T("也搜 2 MB 以上的大文件"), i18n.T("32 MB 以下的大文件也搜；再大的照旧跳过")},
 			} {
 				if wui.Checkbox(c, o.on, o.text).FontSize(sideSub).Tooltip(o.tip).Changed() {
-					a.Search().SearchNow()
+					actSearch.SearchNow()
 				}
 			}
 		})
@@ -185,60 +192,60 @@ func replaceToggle(requestFocus func(to app.FocusTarget), search func() *app.Sea
 // ⇧⏎ 在光标处换行，有了换行就换成多行的框（最多 4 行；⏎ 搜、⇧⏎ 换行，没有 ↑ ↓ 翻最近搜索），清空了回到一行。
 // 单行的是 TextInput 加上叠在上面的放大镜和清空按钮（searchBox），不用 mygo 的 SearchField：它里面的输入框拿不到，
 // ⇧⏎ 只能从 Submitted 加上"这一帧按着的键"猜，真窗口里 ⇧ 在建帧之前就松开了，成了搜索。
-func queryField(a *app.App, c *wui.Context) {
-	s, v := a.Search().State(), wsOf(a)
+func queryField(win *app.Window, wsp *app.Workspace, actSearch app.SearchMod, actWin app.WinMod, c *wui.Context) {
+	s, v := actSearch.State(), wsOf(win, wsp)
 	tip := app.Tip(i18n.T("在所有仓库的文件里搜文字，回车立刻搜，⇧回车换行，⌥回车开成搜索编辑器"), "view.search")
-	if multiLine(a.Win().RequestFocus, c, app.FocusSearch, &v.multiQ, s.Query.Text, &v.searchField) {
-		f := wui.TextArea(c.Key("qm"), a.Search().SearchInputs().Text).Lines(1, 4).MinHeight(0).Label(i18n.T("搜索文字")).Tooltip(tip).
-			FontSize(sideSub).Font(mono()).Bind(&wsOf(a).searchField).Grow(1).MinWidth(0)
+	if multiLine(actWin.RequestFocus, c, app.FocusSearch, &v.multiQ, s.Query.Text, &v.searchField) {
+		f := wui.TextArea(c.Key("qm"), actSearch.SearchInputs().Text).Lines(1, 4).MinHeight(0).Label(i18n.T("搜索文字")).Tooltip(tip).
+			FontSize(sideSub).Font(mono()).Bind(&wsOf(win, wsp).searchField).Grow(1).MinWidth(0)
 		if placeCaret(f, &v.caretQ) {
-			a.Win().RequestFocus(app.FocusSearch)
+			actWin.RequestFocus(app.FocusSearch)
 		}
 		f.OnTextKey(func(k wui.TextKey) bool {
 			if k.Key != wui.KeyEnter || k.Mods != 0 && k.Mods != wui.Alt {
 				return false // ⇧⏎ 换行
 			}
 			text, alt := k.Text(), k.Mods == wui.Alt
-			a.W.Update(func() {
-				a.Search().SetSearchText(text)
+			win.Update(func() {
+				actSearch.SetSearchText(text)
 				if alt {
-					a.Search().SearchToEditor()
+					actSearch.SearchToEditor()
 				} else {
-					a.Search().SearchSubmitted()
+					actSearch.SearchSubmitted()
 				}
 			})
 			return true
 		})
 		if f.Changed() {
-			a.Search().SearchEdited()
+			actSearch.SearchEdited()
 		}
 		return
 	}
-	f := searchBox(wsOf(a), a.Search().SearchEdited, a.Search().SearchInputs, c)
-	wsOf(a).searchField.OnShortcut(c, 0, wui.KeyDown, func() {
-		if a.Search().StepSearch(-1) || len(s.Rows) < 2 {
+	f := searchBox(wsOf(win, wsp), actSearch.SearchEdited, actSearch.SearchInputs, c)
+	wsOf(win, wsp).searchField.OnShortcut(c, 0, wui.KeyDown, func() {
+		if actSearch.StepSearch(-1) || len(s.Rows) < 2 {
 			return
 		}
-		a.Search().SelectSearchRow(1) // 第一处（第 0 行是它的文件）
-		wsOf(a).searchList.Focus(c)
-		a.Search().OpenSearchMatch(s.Rows[1].Match, false)
+		actSearch.SelectSearchRow(1) // 第一处（第 0 行是它的文件）
+		wsOf(win, wsp).searchList.Focus(c)
+		actSearch.OpenSearchMatch(s.Rows[1].Match, false)
 	})
-	if len(a.W.Shared.SearchHistory) > 0 {
-		wsOf(a).searchField.OnShortcut(c, 0, wui.KeyUp, func() { a.Search().StepSearch(1) })
+	if len(win.Shared.SearchHistory) > 0 {
+		wsOf(win, wsp).searchField.OnShortcut(c, 0, wui.KeyUp, func() { actSearch.StepSearch(1) })
 	}
-	shiftEnter(a.W.Update, f, s.Query.Text, func(text string, caret int) {
-		a.Search().SetSearchText(text)
+	shiftEnter(win.Update, f, s.Query.Text, func(text string, caret int) {
+		actSearch.SetSearchText(text)
 		v.multiQ, v.caretQ = true, caret+1
-		a.Search().SearchEdited()
+		actSearch.SearchEdited()
 	}, func(text string) {
-		a.Search().SetSearchText(text)
-		a.Search().SearchToEditor()
+		actSearch.SetSearchText(text)
+		actSearch.SearchToEditor()
 	})
 	if f.Changed() {
-		a.Search().SearchEdited()
+		actSearch.SearchEdited()
 	}
 	if f.Submitted() {
-		a.Search().SearchSubmitted()
+		actSearch.SearchSubmitted()
 	}
 }
 
@@ -516,12 +523,18 @@ func recentSearches(shared *workspace.Shared, act recentSearchesActs, c *wui.Con
 	})
 }
 
+// searchResultsAppActs 是 searchResults（连同它传下去的函数）用到的 App 方法。
+type searchResultsAppActs interface {
+	ListSel(l app.ListID, r *app.Repo) *int
+	RepoFor(root string) *app.Repo
+}
+
 // searchResults 是按文件分组的结果列表。键盘在列表上时 ⌘↩ 替换选中的一处 / 文件（替换框开着时），⌫ 排除它。
-func searchResults(a *app.App, c *wui.Context) {
-	s := a.Search().State()
-	wsOf(a).searchList.Selected = a.ListSel(app.ListSearch, nil)
-	listReq(a.Win().TakeListReq, c, app.ListSearch, &wsOf(a).searchList, false)
-	wsOf(a).searchList.Key = func(i int) any {
+func searchResults(win *app.Window, wsp *app.Workspace, actApp searchResultsAppActs, actSearch app.SearchMod, actWin app.WinMod, c *wui.Context) {
+	s := actSearch.State()
+	wsOf(win, wsp).searchList.Selected = actApp.ListSel(app.ListSearch, nil)
+	listReq(actWin.TakeListReq, c, app.ListSearch, &wsOf(win, wsp).searchList, false)
+	wsOf(win, wsp).searchList.Key = func(i int) any {
 		if i >= len(s.Rows) {
 			return nil
 		}
@@ -530,7 +543,7 @@ func searchResults(a *app.App, c *wui.Context) {
 		}
 		return s.Rows[i].Match
 	}
-	wsOf(a).searchList.Label = func(i int) string {
+	wsOf(win, wsp).searchList.Label = func(i int) string {
 		if i >= len(s.Rows) || s.Rows[i].Match >= len(s.Res.Matches) {
 			return ""
 		}
@@ -541,29 +554,29 @@ func searchResults(a *app.App, c *wui.Context) {
 		}
 		return i18n.Tf("结果 %s/%s:%s:%s", m.Repo, m.Path, strconv.Itoa(m.Line+1), strconv.Itoa(m.Col+1))
 	}
-	wsOf(a).searchHover = -1
+	wsOf(win, wsp).searchHover = -1
 	// 行上的按钮、右键菜单会改 Rows：等整个列表建完再做，不然后面几行拿着旧的下标越界
 	var later func()
 	do := func(fn func()) { later = fn }
-	list := sideList(a.W.Settings(), wsOf(a), c, &wsOf(a).searchList, len(s.Rows), func(row wui.ListRow) { searchRow(a, row, s.Rows[row.Index], do) })
+	list := sideList(win.Settings(), wsOf(win, wsp), c, &wsOf(win, wsp).searchList, len(s.Rows), func(row wui.ListRow) { searchRow(win, wsp, actApp, actSearch, row, s.Rows[row.Index], do) })
 	if later != nil {
 		later()
 	}
 	if list.Changed() {
-		a.Search().OnSearchRow(wsOf(a).searchHover == s.Sel, false)
+		actSearch.OnSearchRow(wsOf(win, wsp).searchHover == s.Sel, false)
 	}
 	if list.Submitted() {
-		a.Search().OnSearchRow(false, true)
+		actSearch.OnSearchRow(false, true)
 	}
-	wsOf(a).searchList.OnShortcut(c, 0, wui.KeyLeft, func() { a.Search().FoldSearchFile(false) })
-	wsOf(a).searchList.OnShortcut(c, 0, wui.KeyRight, func() { a.Search().FoldSearchFile(true) })
+	wsOf(win, wsp).searchList.OnShortcut(c, 0, wui.KeyLeft, func() { actSearch.FoldSearchFile(false) })
+	wsOf(win, wsp).searchList.OnShortcut(c, 0, wui.KeyRight, func() { actSearch.FoldSearchFile(true) })
 	// 只在列表自己有焦点时登记：⌫ 在搜索框里是删字
-	if wsOf(a).searchList.Focused(c) && s.Sel >= 0 && s.Sel < len(s.Rows) {
+	if wsOf(win, wsp).searchList.Focused(c) && s.Sel >= 0 && s.Sel < len(s.Rows) {
 		sr := s.Rows[s.Sel]
 		if s.Replacing && s.CanReplace() {
-			onKey(c, &wsOf(a).searchList.Handle, "search.replaceOne", func() { replaceRow(a.Search().ReplaceFile, a.Search().ReplaceOne, sr) })
+			onKey(c, &wsOf(win, wsp).searchList.Handle, "search.replaceOne", func() { replaceRow(actSearch.ReplaceFile, actSearch.ReplaceOne, sr) })
 		}
-		onKey(c, &wsOf(a).searchList.Handle, "search.dismiss", func() { dismissRow(a.Search().DismissFile, a.Search().DismissMatch, sr) })
+		onKey(c, &wsOf(win, wsp).searchList.Handle, "search.dismiss", func() { dismissRow(actSearch.DismissFile, actSearch.DismissMatch, sr) })
 	}
 }
 
@@ -585,14 +598,19 @@ func dismissRow(dismissFile func(i int), dismissMatch func(i int), sr app.Search
 	}
 }
 
+// searchRowAppActs 是 searchRow（连同它传下去的函数）用到的 App 方法。
+type searchRowAppActs interface {
+	RepoFor(root string) *app.Repo
+}
+
 // searchRow 画结果列表的一行：文件（箭头、名字、目录和仓库、处数），或一处（行号和那一行，命中的字高亮；
 // 替换框开着时命中的字划掉、后面跟着换成的字）。指针在上面时右边是替换 / 排除按钮。
-func searchRow(a *app.App, row wui.ListRow, sr app.SearchRow, do func(func())) {
+func searchRow(win *app.Window, wsp *app.Workspace, actApp searchRowAppActs, actSearch app.SearchMod, row wui.ListRow, sr app.SearchRow, do func(func())) {
 	c := row.Context
 	t := c.Theme()
-	s := a.Search().State()
+	s := actSearch.State()
 	m := s.Res.Matches[sr.Match]
-	sel := onAccent(a.W.Settings(), row.Selected())
+	sel := onAccent(win.Settings(), row.Selected())
 	muted, hl := t.TextMuted, t.Warning.Alpha(0.3)
 	del, add := t.Danger.Alpha(0.18), t.Success.Alpha(0.2)
 	if sel {
@@ -602,21 +620,21 @@ func searchRow(a *app.App, row wui.ListRow, sr app.SearchRow, do func(func())) {
 	replacing := s.Replacing && s.CanReplace()
 	if sr.File {
 		el := wui.Row(c).Height(24).Padding(0, 4, 0, 4).Gap(5).AlignItems(wui.Center).Cursor(wui.CursorPointer).Tooltip(m.Repo + "/" + m.Path)
-		ctxMenuRow(wsOf(a), c, row, el, menuOwner{"searchFile", m.Root + "\x00" + m.Path}, func(mn menu) {
+		ctxMenuRow(wsOf(win, wsp), c, row, el, menuOwner{"searchFile", m.Root + "\x00" + m.Path}, func(mn menu) {
 			if searchRowLive(s, sr, m, true) {
-				searchFileMenu(a.W.Proc, a.Ws.SearchView(), a.Search(), a, mn, sr, menuDo)
+				searchFileMenu(win.Proc, wsp.SearchView(), actSearch, actApp, mn, sr, menuDo)
 			}
 		})
 		hover := el.Hovered()
 		if hover {
-			wsOf(a).searchHover = row.Index
+			wsOf(win, wsp).searchHover = row.Index
 		}
 		el.Children(func() {
 			ic := wui.Icon(c, iconChevronRight).FontSize(iconRow).TextColor(muted).Shrink(0)
 			if sr.Open {
 				ic.Rotate(90)
 			}
-			fileGlyph(a.W.Settings(), c, m.Path, sel).Shrink(0)
+			fileGlyph(win.Settings(), c, m.Path, sel).Shrink(0)
 			wui.Text(c, path.Base(m.Path)).FontSize(sideFont()).FontWeight(600).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
 			where := m.Repo
 			if dir := path.Dir(m.Path); dir != "." {
@@ -633,21 +651,21 @@ func searchRow(a *app.App, row wui.ListRow, sr app.SearchRow, do func(func())) {
 			}
 			if replacing {
 				label := i18n.Tn("替换这个文件里的 %d 处", sr.Count)
-				rowButton(c, iconReplace, label, label, func() { do(func() { a.Search().ReplaceFile(sr.Match) }) })
+				rowButton(c, iconReplace, label, label, func() { do(func() { actSearch.ReplaceFile(sr.Match) }) })
 			}
-			rowButton(c, iconClose, i18n.T("排除这个文件"), i18n.T("排除这个文件（不显示，全部替换时跳过）"), func() { do(func() { a.Search().DismissFile(sr.Match) }) })
+			rowButton(c, iconClose, i18n.T("排除这个文件"), i18n.T("排除这个文件（不显示，全部替换时跳过）"), func() { do(func() { actSearch.DismissFile(sr.Match) }) })
 		})
 		return
 	}
 	el := wui.Row(c).Height(22).Padding(0, 4, 0, 24).Gap(8).AlignItems(wui.Center)
-	ctxMenuRow(wsOf(a), c, row, el, menuOwner{"searchMatch", strconv.Itoa(sr.Match)}, func(mn menu) {
+	ctxMenuRow(wsOf(win, wsp), c, row, el, menuOwner{"searchMatch", strconv.Itoa(sr.Match)}, func(mn menu) {
 		if searchRowLive(s, sr, m, false) {
-			searchMatchMenu(a.W.Proc, a.Ws.SearchView(), a.Search(), mn, sr, menuDo)
+			searchMatchMenu(win.Proc, wsp.SearchView(), actSearch, mn, sr, menuDo)
 		}
 	})
 	hover := el.Hovered()
 	if hover {
-		wsOf(a).searchHover = row.Index
+		wsOf(win, wsp).searchHover = row.Index
 	}
 	el.Children(func() {
 		wui.Text(c, strconv.Itoa(m.Line+1)).Font(mono()).FontSize(sideSub).TextColor(muted).SingleLine().Shrink(0)
@@ -668,9 +686,9 @@ func searchRow(a *app.App, row wui.ListRow, sr app.SearchRow, do func(func())) {
 			return
 		}
 		if replacing {
-			rowButton(c, iconReplace, i18n.T("替换这一处"), app.Tip(i18n.T("替换这一处"), "search.replaceOne"), func() { do(func() { a.Search().ReplaceOne(sr.Match) }) })
+			rowButton(c, iconReplace, i18n.T("替换这一处"), app.Tip(i18n.T("替换这一处"), "search.replaceOne"), func() { do(func() { actSearch.ReplaceOne(sr.Match) }) })
 		}
-		rowButton(c, iconClose, i18n.T("排除"), app.Tip(i18n.T("排除这一处（不显示，全部替换时跳过）"), "search.dismiss"), func() { do(func() { a.Search().DismissMatch(sr.Match) }) })
+		rowButton(c, iconClose, i18n.T("排除"), app.Tip(i18n.T("排除这一处（不显示，全部替换时跳过）"), "search.dismiss"), func() { do(func() { actSearch.DismissMatch(sr.Match) }) })
 	})
 }
 

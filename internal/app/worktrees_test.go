@@ -219,8 +219,8 @@ func TestWorktreeOps(t *testing.T) {
 		return idle(r)() && len(a.Ws.Repos) == 2 && idle(a.Ws.Repos[1])() && len(r.Wt.List) == 1
 	})
 	wr := a.Ws.Repos[1]
-	if fi, err := os.Stat(dir); err != nil || !fi.IsDir() || !wr.Wt.Linked || a.Current() != wr || a.Wt().WtRepo(r.Wt.List[0]) != wr {
-		t.Fatalf("新建的工作树：%v linked=%v cur=%v", err, wr.Wt.Linked, a.Current().Name)
+	if fi, err := os.Stat(dir); err != nil || !fi.IsDir() || !wr.Wt.Linked || a.Ws.Current() != wr || a.Wt().WtRepo(r.Wt.List[0]) != wr {
+		t.Fatalf("新建的工作树：%v linked=%v cur=%v", err, wr.Wt.Linked, a.Ws.Current().Name)
 	}
 	if got := testutil.GitOut(t, dir, "branch", "--show-current"); got != "wt/fix-io" {
 		t.Errorf("新工作树的分支 %q", got)

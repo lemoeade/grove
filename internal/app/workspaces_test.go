@@ -73,7 +73,7 @@ func TestSwitchWorkspace(t *testing.T) {
 	if a.W.Main.SettingsWin != settingsWin {
 		t.Errorf("换工作区丢了设置窗口：%p", a.W.Main.SettingsWin)
 	}
-	if a.Ws.Quit.Leave != nil || a.Ws.WsPath != wsB || a.WsName() != "乙" || !slices.Equal(repoRoots(a), []string{rb.Root}) || len(a.Ws.Editor.Docs) != 0 {
+	if a.Ws.Quit.Leave != nil || a.Ws.WsPath != wsB || a.Ws.WsName() != "乙" || !slices.Equal(repoRoots(a), []string{rb.Root}) || len(a.Ws.Editor.Docs) != 0 {
 		t.Fatalf("换到乙：leave=%+v ws=%s repos=%v docs=%d", a.Ws.Quit.Leave, a.Ws.WsPath, repoRoots(a), len(a.Ws.Editor.Docs))
 	}
 	if a.Ws.Toast != "已打开工作区 乙" || len(a.Ws.Added) != 0 {
@@ -108,8 +108,8 @@ func TestSwitchWorkspace(t *testing.T) {
 	// 文件夹：是仓库就是它自己；不是就找下面一层
 	wait("甲的状态", func() bool { return idle(a.Ws.Repos[0])() && idle(a.Ws.Repos[1])() })
 	a.Space().OpenWorkspace(rb.Root)
-	if a.WsName() != "b" || !slices.Equal(repoRoots(a), []string{realDir(t, rb.Root)}) {
-		t.Errorf("仓库目录：%s %v", a.WsName(), repoRoots(a))
+	if a.Ws.WsName() != "b" || !slices.Equal(repoRoots(a), []string{realDir(t, rb.Root)}) {
+		t.Errorf("仓库目录：%s %v", a.Ws.WsName(), repoRoots(a))
 	}
 	wait("b 的状态", func() bool { return idle(a.Ws.Repos[0])() })
 	parent := filepath.Dir(rx.Root)
@@ -190,7 +190,7 @@ func TestLeave(t *testing.T) {
 	rb.Commit("b")
 	wsB := wsFile(t, "乙", rb.Root)
 	a, wait := newTestApp(t, ws)
-	r := a.Current()
+	r := a.Ws.Current()
 	a.Repos().RefreshRepo(r, WhyManual)
 	wait("读状态", idle(r))
 	a.Ed().OpenFile(r, "a.txt", true)

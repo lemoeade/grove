@@ -85,9 +85,18 @@ type mdChunk struct {
 	slugs      []string
 }
 
+// mdEnvAppActs 是 Markdown 预览用到的 App 方法：出错、提示。
+type mdEnvAppActs interface {
+	Fail(title string, err error)
+	ShowToast(msg string)
+}
+
 // mdEnv 是画一个 View 时钩子要用的：顶层的（v 不为空）还管跳转记号；<details> 里面、HTML 里的段落是嵌套的。
 type mdEnv struct {
-	a     *app.App
+	win   *app.Window
+	md    app.MDMod
+	prefs app.PrefsMod
+	acts  mdEnvAppActs
 	d     *docs.Doc // 预览所在的标签：链接、图片相对它的目录，跳转记号看它的 Anchor / AnchorLine
 	prep  *mdprep.Doc
 	th    *markdown.Theme
@@ -133,15 +142,21 @@ func mdPreviewSource(allDocs func() []*docs.Doc, d *docs.Doc) (string, bool) {
 	return "", false
 }
 
+// markdownPreviewAppActs 是 markdownPreview（连同它传下去的函数）用到的 App 方法。
+type markdownPreviewAppActs interface {
+	Fail(title string, err error)
+	ShowToast(msg string)
+}
+
 // markdownPreview 是 Markdown 的预览：铺满标签的一栏，照 VS Code 不限宽（大文件是虚拟列表），点链接见 App.MarkdownLink。
 // 点了 #标题 的链接（d.Anchor）、大纲里点了一项或旁边的编辑器滚了（d.AnchorLine）后，在那一块上放一个看不见、
 // 比窗口还高的记号，让它出现在视图里——视图只滚到刚好露出它，记号比视图高，那一块就到了最上面；没有这个标题就提示。
-func markdownPreview(a *app.App, c *wui.Context, d *docs.Doc) {
+func markdownPreview(win *app.Window, actApp markdownPreviewAppActs, actEd app.EdMod, actMD app.MDMod, actPrefs app.PrefsMod, c *wui.Context, d *docs.Doc) {
 	if d.Kind == docs.MDPreview {
 		// 没锁定的跟着换到当前的 Markdown 标签；源文件的标签没了（关了、被预览标签顶掉了）的也是，换到下一个 Markdown 文件就又有内容
-		a.Ed().FollowSidePreview(d)
+		actEd.FollowSidePreview(d)
 	}
-	src, ok := mdPreviewSource(a.Ed().AllDocs, d)
+	src, ok := mdPreviewSource(actEd.AllDocs, d)
 	if !ok {
 		hint := i18n.T("打开一个 Markdown 文件，预览就跟过去")
 		if d.Side.Locked {
@@ -164,16 +179,16 @@ func markdownPreview(a *app.App, c *wui.Context, d *docs.Doc) {
 	if v.dblOK { // 上一帧双击了：回到源码那一行
 		v.dblOK = false
 		if L, ok := v.lineAt(v.dblY); ok {
-			a.Ed().RevealSource(d, int(L))
+			actEd.RevealSource(d, int(L))
 		}
 	}
 	if d.Kind == docs.MDPreview { // 跟着源文件的编辑器滚：顶上那一行变了，预览把它在块里按比例滚到顶上
 		// 源文件的编辑器看不见（预览拖进了同一组、源文件在显示就地预览）时不跟：它不排版，TopLine 停在最后画的那一帧，
 		// 预览一滚、过了安静期就被拉回那儿。再看得见的第一帧只记下来，不跟
-		if !a.Ed().EditorShown(d.Side.Source) {
+		if !actEd.EditorShown(d.Side.Source) {
 			v.srcSeen = false
 		} else if L, ok := d.Side.Source.TopLine(); ok {
-			if v.srcSeen && abs64(L-v.srcTop) > 1e-3 && now.After(v.edQuiet) && !a.W.Shared.Settings.NoPreviewSync {
+			if v.srcSeen && abs64(L-v.srcTop) > 1e-3 && now.After(v.edQuiet) && !win.Shared.Settings.NoPreviewSync {
 				d.AnchorLine = int(L) + 1
 				v.frac, v.fracLine = L-float64(int(L)), d.AnchorLine
 				v.pvQuiet = now.Add(mdSyncQuiet)
@@ -206,9 +221,9 @@ func markdownPreview(a *app.App, c *wui.Context, d *docs.Doc) {
 	}
 	v.drawn = now
 
-	o := a.MD().MarkdownOptions(d)
+	o := actMD.MarkdownOptions(d)
 	e := &v.env
-	*e = mdEnv{a: a, d: d, prep: v.prep, th: mdTheme(a.MD().EditorFont, c), v: v, links: e.links, css: v.styles()}
+	*e = mdEnv{win: win, md: actMD, prefs: actPrefs, acts: actApp, d: d, prep: v.prep, th: mdTheme(actMD.EditorFont, c), v: v, links: e.links, css: v.styles()}
 	if e.links == nil || len(e.links) > 512 {
 		e.links = map[string]string{}
 	}
@@ -245,7 +260,7 @@ func markdownPreview(a *app.App, c *wui.Context, d *docs.Doc) {
 		list.Grow(1).MinHeight(0).Selectable().Label(label)
 		v.viewH = list.Bounds().H
 		v.track(list)
-		v.sync(a.W.Settings(), c, d, list)
+		v.sync(win.Settings(), c, d, list)
 	} else {
 		sc := wui.Scroll(c.Key(previewKey{d})).Grow(1).MinHeight(0).Label(label)
 		v.viewH = sc.Bounds().H
@@ -261,13 +276,13 @@ func markdownPreview(a *app.App, c *wui.Context, d *docs.Doc) {
 				mdShow(c, v.prep.Src, o)
 			})
 		})
-		v.sync(a.W.Settings(), c, d, sc)
+		v.sync(win.Settings(), c, d, sc)
 	}
 	switch {
 	case v.chunks != nil && (d.Anchor != "" || d.AnchorLine > 0) && v.seek > 0 && v.seek < 4:
 		c.Invalidate() // 滚到了那一段，等它排出来放记号
 	case d.Anchor != "" && d.Anchor == name:
-		a.ShowToast(i18n.Tf("没有叫 #%s 的标题", d.Anchor))
+		actApp.ShowToast(i18n.Tf("没有叫 #%s 的标题", d.Anchor))
 		d.Anchor, v.seek = "", 0
 	case d.Anchor != "":
 		c.Invalidate() // 这一帧画链接时点的，下一帧再找
@@ -433,14 +448,16 @@ func (v *mdView) laidOut(line int) bool {
 
 // setup 给 o 挂上这个预览的钩子，返回行内公式的代数（见 mdRender）。
 func (e *mdEnv) setup(c *wui.Context, o *gmd.Options) uint64 {
-	gen := mdRender(e.a.MD().Renderer, e.a.Prefs().ZoomFactor, c, o)
+	gen := mdRender(e.md.Renderer, e.prefs.ZoomFactor, c, o)
 	e.o = o
 	o.Theme, o.CSS, o.Strings = e.th, e.css, mdStrings()
 	o.HTML = func(c *wui.Context, html string) { mdHTML(c, e, html) }
 	o.CodeBlock = e.codeBlock
 	o.Block = e.block
-	a, d := e.a, e.d
-	o.LinkMenu = func(m *wui.Menu, u string) { mdLinkMenu(a.W.Proc, a.W.Hooks(), a.Fail, a.MD().MarkdownLink, d, m, u) }
+	d := e.d
+	o.LinkMenu = func(m *wui.Menu, u string) {
+		mdLinkMenu(e.win.Proc, e.win.Hooks(), e.acts.Fail, e.md.MarkdownLink, d, m, u)
+	}
 	o.Preview = func(c *wui.Context, dest string) func(wui.Element) { return mdLinkPreview(d, c, dest) }
 	o.CodeLink = e.codeLink
 	return gen
@@ -485,12 +502,12 @@ func (e *mdEnv) block(c *wui.Context, doc *parser.Document, i int) bool {
 // options 是给表格单元格里的小 View 用的选项模板（mdImageTable 拷字段）：图片、链接、钩子照这个预览的。
 func (e *mdEnv) options() *gmd.Options {
 	o := &gmd.Options{}
-	ne := &mdEnv{a: e.a, d: e.d, prep: &mdprep.Doc{}, th: e.th, depth: e.depth + 1, links: e.links, anchor: e.anchor, o: o, css: e.css}
-	o.Theme, o.LoadImage = e.th, e.a.MD().ImageLoader(e.d)
+	ne := &mdEnv{win: e.win, md: e.md, prefs: e.prefs, acts: e.acts, d: e.d, prep: &mdprep.Doc{}, th: e.th, depth: e.depth + 1, links: e.links, anchor: e.anchor, o: o, css: e.css}
+	o.Theme, o.LoadImage = e.th, e.md.ImageLoader(e.d)
 	if e.o != nil {
 		o.Extensions, o.InlineMath, o.LinkMenu, o.Preview = e.o.Extensions, e.o.InlineMath, e.o.LinkMenu, e.o.Preview
 	}
-	o.OnLink = func(u string) { e.a.MD().MarkdownLink(e.d, u) }
+	o.OnLink = func(u string) { e.md.MarkdownLink(e.d, u) }
 	o.HTML = func(c *wui.Context, html string) { mdHTML(c, ne, html) }
 	o.Block = ne.block
 	o.CodeLink = e.codeLink
@@ -512,15 +529,15 @@ func (e *mdEnv) nested(c *wui.Context, el wui.Element, src string, align wui.Ali
 	if st.prep == nil || st.src != src {
 		st.src, st.prep = src, mdprep.Prepare(src)
 	}
-	if st.remoteOff != e.a.W.Shared.Settings.NoRemoteImages {
+	if st.remoteOff != e.win.Shared.Settings.NoRemoteImages {
 		st.remoteOff = !st.remoteOff
 		st.o = &gmd.Options{ShareSelection: true}
 	}
 	o := st.o
-	o.LoadImage = e.a.MD().ImageLoader(e.d)
-	a, d := e.a, e.d
-	o.OnLink = func(u string) { a.MD().MarkdownLink(d, u) }
-	ne := &mdEnv{a: a, d: d, prep: st.prep, th: e.th, depth: e.depth + 1, align: align, links: e.links, anchor: e.anchor, css: e.css}
+	o.LoadImage = e.md.ImageLoader(e.d)
+	d := e.d
+	o.OnLink = func(u string) { e.md.MarkdownLink(d, u) }
+	ne := &mdEnv{win: e.win, md: e.md, prefs: e.prefs, acts: e.acts, d: d, prep: st.prep, th: e.th, depth: e.depth + 1, align: align, links: e.links, anchor: e.anchor, css: e.css}
 	ne.setup(c, o)
 	el.Children(func() { mdShow(c, st.prep.Src, o) })
 }

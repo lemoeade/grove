@@ -439,8 +439,8 @@ func TestOpenDiffsChosen(t *testing.T) {
 	if len(a.Ws.Editor.Docs) != 3 || slices.ContainsFunc(a.Ws.Editor.Docs, func(d *docs.Doc) bool { return d.Kind != docs.Diff || !d.Pinned }) {
 		t.Fatalf("回车后的标签 %v", titlesOf(a.Ws.Editor.Docs))
 	}
-	if a.Ed().CurrentDoc().Change.Path != "beta.go" || a.Current().Name != "beta" {
-		t.Errorf("当前标签 %s，当前仓库 %s", a.Ed().CurrentDoc().Change.Path, a.Current().Name)
+	if a.Ed().CurrentDoc().Change.Path != "beta.go" || a.Ws.Current().Name != "beta" {
+		t.Errorf("当前标签 %s，当前仓库 %s", a.Ed().CurrentDoc().Change.Path, a.Ws.Current().Name)
 	}
 	if a.Ws.Git.Chosen.Len() != 3 || !a.Ws.Git.multi {
 		t.Errorf("开完后多选只剩 %d", a.Ws.Git.Chosen.Len())

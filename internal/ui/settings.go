@@ -396,7 +396,7 @@ func SettingsView(a *app.App) func(c *wui.Context) {
 			{5, "作者名字", "名字和邮箱都填了才用，否则用 git 自己的配置", func(c *wui.Context, l, d string) { textSetting(c, l, d, &s.AuthorName, done) }},
 			{5, "作者邮箱", "", func(c *wui.Context, l, d string) { textSetting(c, l, d, &s.AuthorEmail, done) }},
 			{5, "网页风格", webHostsDesc, func(c *wui.Context, _, _ string) {
-				webHostsField(a.Current, c, s, done)
+				webHostsField(a.Ws.Current, c, s, done)
 			}},
 			{6, "片段目录", snippetDirDesc, func(c *wui.Context, l, d string) { snippetDirField(a.LSP(), c, l, d) }},
 			{7, "界面语言", "", func(c *wui.Context, l, d string) { langField(c, l, d, s, done) }},
@@ -411,7 +411,7 @@ func SettingsView(a *app.App) func(c *wui.Context) {
 				updateStatusField(a.W.Proc, a.W.Update, a.Space().CheckUpdates, c, l)
 			}},
 		}
-		rows = append(rows, lspSettingRows(a, s, done)...) // 语言服务器页（lspsettings.go）
+		rows = append(rows, lspSettingRows(a.W, a, a.LSP(), s, done)...) // 语言服务器页（lspsettings.go）
 		q := strings.ToLower(strings.TrimSpace(query))
 		c.OnShortcut(wui.Cmd, wui.KeyF, func() { box.Focus(c) })
 		wui.Row(c).Fill().AlignItems(wui.Stretch).Children(func() {

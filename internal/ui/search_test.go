@@ -206,7 +206,7 @@ func TestSearchMultiLine(t *testing.T) {
 	one, _ := tt.Find("搜索文字")
 	tt.Type("foo")
 	tt.Key(wui.Shift, wui.KeyEnter)
-	wait("换成多行的框", func() bool { return wsOf(a).multiQ })
+	wait("换成多行的框", func() bool { return wsOf(a.W, a.Ws).multiQ })
 	tt.Frame()
 	tt.Frame()
 	if s.Query.Text != "foo\n" || !tt.Focused("搜索文字") {
@@ -243,7 +243,7 @@ func TestSearchMultiLine(t *testing.T) {
 	tt.Type("xy")
 	tt.Key(0, wui.KeyLeft)
 	tt.Key(wui.Shift, wui.KeyEnter) // 替换框是普通的输入框：在光标处换行
-	wait("替换框换成多行的", func() bool { return wsOf(a).multiR })
+	wait("替换框换成多行的", func() bool { return wsOf(a.W, a.Ws).multiR })
 	tt.Frame()
 	tt.Frame()
 	if s.Replace != "x\ny" || s.Preview(0) != "x⏎y" {
@@ -272,8 +272,8 @@ func TestSearchMultiLine(t *testing.T) {
 	tt.Key(0, wui.KeyBackspace)
 	tt.Frame()
 	tt.Frame()
-	if wsOf(a).multiQ || s.Query.Text != "" || !tt.Focused("搜索文字") {
-		t.Fatalf("清空：multi=%v %q 焦点 %v", wsOf(a).multiQ, s.Query.Text, tt.Focused("搜索文字"))
+	if wsOf(a.W, a.Ws).multiQ || s.Query.Text != "" || !tt.Focused("搜索文字") {
+		t.Fatalf("清空：multi=%v %q 焦点 %v", wsOf(a.W, a.Ws).multiQ, s.Query.Text, tt.Focused("搜索文字"))
 	}
 	if back, _ := tt.Find("搜索文字"); back.H != one.H {
 		t.Errorf("回到一行的高 %v，原来 %v", back.H, one.H)
@@ -323,7 +323,7 @@ func TestSearchBoxCaret(t *testing.T) {
 		tt.Key(0, wui.KeyLeft)
 	}
 	tt.Key(wui.Shift, wui.KeyEnter)
-	wait("换成多行的框", func() bool { return wsOf(a).multiQ })
+	wait("换成多行的框", func() bool { return wsOf(a.W, a.Ws).multiQ })
 	tt.Frame()
 	tt.Frame()
 	if s.Query.Text != "foo\nbar" || !tt.Focused("搜索文字") {

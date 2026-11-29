@@ -90,7 +90,7 @@ func (tr TreeMod) FileOpTarget() (*Repo, string) {
 			return r, r.Files.OutsideLinks(files.DirOf(d.Rel))
 		}
 	}
-	return tr.a.Current(), ""
+	return tr.a.Ws.Current(), ""
 }
 
 func (tr TreeMod) repoByRoot(root string) *Repo {

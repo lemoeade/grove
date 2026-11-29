@@ -52,7 +52,7 @@ func TestDropOnDoc(t *testing.T) {
 	root, ws := testutil.TempRepo(t)
 	a, wait := newTestApp(t, ws)
 	t.Cleanup(a.Close)
-	r := a.Current()
+	r := a.Ws.Current()
 	at := a.Ed().OpenFile(r, "a.txt", true)
 	wait("读完", func() bool { return !at.Loading })
 	before := at.Buf.String()
@@ -93,7 +93,7 @@ func TestDropOnTermIdle(t *testing.T) {
 	root, ws := testutil.TempRepo(t)
 	a, wait := newTestApp(t, ws)
 	t.Cleanup(a.Close)
-	r := a.Current()
+	r := a.Ws.Current()
 	p := &TermPane{}
 	a.DropOnTerm(r, p, transfer.Drop{Data: transfer.TextData("echo hi")})
 	p.Exited = true

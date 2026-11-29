@@ -19,7 +19,7 @@ func undoApp(t *testing.T) (string, *App, *Repo, func(string, func() bool), func
 	a, wait := newTestApp(t, ws)
 	trash, moved := fakeTrash(t)
 	a.W.Host.Trash = trash
-	r := a.Current()
+	r := a.Ws.Current()
 	a.Repos().RefreshRepo(r, WhyManual)
 	a.Tree().EnsureFiles(r)
 	wait("读文件列表", func() bool { return idle(r)() && hasFile(r, "a.txt") })

@@ -58,8 +58,8 @@ func TestOpenArgs(t *testing.T) {
 	// 列表里的仓库（子目录也算）：跳过去，不问
 	a.SelectRepo(-1)
 	a.Space().OpenArgs([]string{filepath.Join(work.Root, "src")}, "")
-	if a.Current() == nil || a.Current().Root != work.Root || a.Win().Confirming() != nil {
-		t.Fatalf("work/src 应该跳到 work、不问：current=%v confirm=%v", a.Current(), a.Win().Confirming() != nil)
+	if a.Ws.Current() == nil || a.Ws.Current().Root != work.Root || a.Win().Confirming() != nil {
+		t.Fatalf("work/src 应该跳到 work、不问：current=%v confirm=%v", a.Ws.Current(), a.Win().Confirming() != nil)
 	}
 
 	// 不在列表里的仓库：先问；取消就不加
@@ -81,8 +81,8 @@ func TestOpenArgs(t *testing.T) {
 	tt.Frame()
 	mustClick(t, tt, i18n.T("添加"))
 	wait("other 加进来、读完状态", func() bool { return len(a.Ws.Repos) == 2 && uitest.AllLoaded(a)() })
-	if a.Current().Root != otherRoot || !slices.Contains(a.Ws.Added, otherRoot) {
-		t.Errorf("加完应该在 other、记进 added：%s %v", a.Current().Root, a.Ws.Added)
+	if a.Ws.Current().Root != otherRoot || !slices.Contains(a.Ws.Added, otherRoot) {
+		t.Errorf("加完应该在 other、记进 added：%s %v", a.Ws.Current().Root, a.Ws.Added)
 	}
 	st, err := uitest.LoadState(stateDir)
 	if s := st.Sessions[ws]; err != nil || s == nil || !slices.Contains(s.Added, otherRoot) {
@@ -108,13 +108,13 @@ func TestOpenArgs(t *testing.T) {
 		t.Errorf("加普通文件夹的提示：%q", a.Ws.Toast)
 	}
 	wait("普通文件夹读完状态", func() bool { return len(a.Ws.Repos) == 3 && uitest.AllLoaded(a)() })
-	if r := a.Current(); r.Root != plain || !r.Plain || r.Err != nil {
+	if r := a.Ws.Current(); r.Root != plain || !r.Plain || r.Err != nil {
 		t.Errorf("加完应该在 %s、是普通文件夹：%s plain=%v err=%v", plain, r.Root, r.Plain, r.Err)
 	}
 	a.SelectRepo(0)
 	a.Space().OpenArg(filepath.Join(plain, "sub"))
-	if a.Win().Confirming() != nil || a.Current().Root != plain {
-		t.Errorf("普通文件夹的子目录应该跳过去、不问：confirm=%v current=%s", a.Win().Confirming() != nil, a.Current().Root)
+	if a.Win().Confirming() != nil || a.Ws.Current().Root != plain {
+		t.Errorf("普通文件夹的子目录应该跳过去、不问：confirm=%v current=%s", a.Win().Confirming() != nil, a.Ws.Current().Root)
 	}
 
 	// 只给提示的

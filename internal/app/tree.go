@@ -475,7 +475,7 @@ func (tr TreeMod) ToggleDir(r *Repo, p string) {
 
 // CollapseAll 收起所有仓库的所有目录，只留当前仓库展开。
 func (tr TreeMod) CollapseAll() {
-	cur := tr.a.Current()
+	cur := tr.a.Ws.Current()
 	for _, r := range tr.a.Ws.Repos {
 		r.Files.CollapseAll()
 		r.Expanded = r == cur
@@ -518,7 +518,7 @@ func (tr TreeMod) ClickTreeRow(submit, alt bool) {
 	switch {
 	case row.Root && (submit || click):
 		i := slices.Index(tr.a.Ws.Repos, r)
-		if tr.a.Current() != r {
+		if tr.a.Ws.Current() != r {
 			tr.a.SelectRepo(i)
 		} else if !tr.Filtering() {
 			tr.ToggleRepo(r)

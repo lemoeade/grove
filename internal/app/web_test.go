@@ -15,7 +15,7 @@ func TestWebHostSetting(t *testing.T) {
 	root, ws := testutil.TempRepo(t)
 	testutil.GitOut(t, root, "remote", "add", "origin", "git@git.corp.test:team/sub/demo.git")
 	a, wait := newTestApp(t, ws)
-	r := a.Current()
+	r := a.Ws.Current()
 	a.Repos().RefreshRepo(r, WhyManual)
 	wait("读状态", idle(r))
 	if w := a.Git().WebOf(r); w.Kind != git.WebGeneric || w.Site() != "git.corp.test" || w.Commit("abc") != "https://git.corp.test/team/sub/demo/commit/abc" {

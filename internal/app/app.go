@@ -398,7 +398,7 @@ func newApp(wsPath string, roots []string, st workspace.State, w *Window) *App {
 	}
 	if s := a.Ws.saved; s != nil {
 		a.Space().restoreTree(s)
-	} else if r := a.Current(); r != nil {
+	} else if r := a.Ws.Current(); r != nil {
 		r.Expanded = true
 	}
 	return a
@@ -441,7 +441,7 @@ func (a *App) Close() {
 }
 
 // WsName 是工作区的名字：工作区文件去掉 .code-workspace，目录就是目录名。
-func (a *App) WsName() string { return wsName(a.Ws.WsPath) }
+func (ws *Workspace) WsName() string { return wsName(ws.WsPath) }
 
 // MarkDirty 记下 state.json 要重写：同一帧里改多少次只存一次（排进 a.Update，主线程下一轮跑到时 Flush）。
 // 关窗口、退出、换工作区和要读 state.json 的测试直接调 Flush。
@@ -528,14 +528,14 @@ func (a *App) store() *workspace.Store {
 }
 
 // Current 是当前仓库；列表空的时候是 nil。
-func (a *App) Current() *Repo {
-	if len(a.Ws.Repos) == 0 {
+func (ws *Workspace) Current() *Repo {
+	if len(ws.Repos) == 0 {
 		return nil
 	}
-	if a.Ws.Selected < 0 || a.Ws.Selected >= len(a.Ws.Repos) {
-		return a.Ws.Repos[0]
+	if ws.Selected < 0 || ws.Selected >= len(ws.Repos) {
+		return ws.Repos[0]
 	}
-	return a.Ws.Repos[a.Ws.Selected]
+	return ws.Repos[ws.Selected]
 }
 
 // RepoFor 是根目录为 root 的仓库，没有为 nil。
@@ -555,7 +555,7 @@ func (a *App) RepoFor(root string) *Repo {
 // "所有仓库"里点到一个仓库的东西时调。好久没读的仓库顺手重读；右栏开着就读它的历史。
 func (a *App) UseRepo(r *Repo) {
 	i := slices.Index(a.Ws.Repos, r)
-	if i < 0 || i == a.Ws.Selected && a.Current() == r {
+	if i < 0 || i == a.Ws.Selected && a.Ws.Current() == r {
 		return
 	}
 	a.Ws.Selected = i
@@ -601,14 +601,14 @@ func (a *App) JumpRepo(i int) {
 }
 
 // AnyLoading 是有没有仓库正在读状态。
-func (a *App) AnyLoading() bool {
-	return slices.ContainsFunc(a.Ws.Repos, func(r *Repo) bool { return r.Loading })
+func (ws *Workspace) AnyLoading() bool {
+	return slices.ContainsFunc(ws.Repos, func(r *Repo) bool { return r.Loading })
 }
 
 // TotalChanges 是所有仓库的变更数。
-func (a *App) TotalChanges() int {
+func (ws *Workspace) TotalChanges() int {
 	n := 0
-	for _, r := range a.Ws.Repos {
+	for _, r := range ws.Repos {
 		n += r.Status.Count
 	}
 	return n

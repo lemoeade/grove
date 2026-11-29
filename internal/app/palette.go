@@ -521,7 +521,7 @@ func (pa PaletteMod) commandItems(q string) ([]PaletteItem, string) {
 		if c.Section != "" {
 			detail += " · " + i18n.T(c.Section)
 		}
-		if r := pa.a.Current(); c.ID == "git.openWeb" && r != nil && r.Extra.Web.OK() {
+		if r := pa.a.Ws.Current(); c.ID == "git.openWeb" && r != nil && r.Extra.Web.OK() {
 			detail += " · " + pa.a.Git().WebOf(r).Host // 在哪个网站开
 		}
 		if l := pa.a.Tree().FileUndoLabel(); c.ID == "tree.undo" && l != "" {
@@ -541,7 +541,7 @@ func (pa PaletteMod) commandItems(q string) ([]PaletteItem, string) {
 		items[i] = h.item
 	}
 	// 敲的不是命令名也行：最后一项把它当 shell 命令放进当前仓库的终端，回不回车自己定。
-	if r := pa.a.Current(); q != "" && r != nil {
+	if r := pa.a.Ws.Current(); q != "" && r != nil {
 		items = append(items, PaletteItem{Kind: ItemTerm, Text: i18n.Tf("在终端运行：%s", q),
 			Detail: i18n.Tf("放进 %s 的终端，不回车", r.Name), args: q})
 	}
@@ -553,7 +553,7 @@ func (pa PaletteMod) commandItems(q string) ([]PaletteItem, string) {
 
 // gitItems 是 ">git 参数"：第一项跑这条命令，下面是最近跑过的（匹配参数的）。
 func (pa PaletteMod) gitItems(args string) ([]PaletteItem, string) {
-	r := pa.a.Current()
+	r := pa.a.Ws.Current()
 	if r == nil {
 		return nil, i18n.T("列表里没有仓库")
 	}
@@ -697,7 +697,7 @@ func (pa PaletteMod) acceptPalette(i int, side bool) {
 		pa.a.run(it.cmd)
 	case ItemGit:
 		pa.ClosePalette()
-		if r := pa.a.Current(); r != nil {
+		if r := pa.a.Ws.Current(); r != nil {
 			pa.RunCommand(r, it.args)
 		}
 	case ItemGitHistory:

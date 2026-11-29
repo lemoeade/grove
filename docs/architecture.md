@@ -35,7 +35,7 @@ Dependencies point left to right, with no cycles (Go wouldn't allow them anyway)
     `ui` registers, and hover / Signature Help tips carry data (`docs.Tip.Body`: `app.HoverTip`, `app.SigTip`) that `ui`
     renders.
   - UI interaction state machines that need no widgets live in `internal/uikit`, owned by `ui` (the state sits in `ui`'s
-    per-window view state, `wsOf(a)` in `ui/winstate.go`, reset when the window switches workspace) and tested headless by
+    per-window view state, `wsOf(win, wsp)` in `ui/winstate.go`, reset when the window switches workspace) and tested headless by
     feeding them events:
     - the custom-drawn context menus (`uikit/popmenu.go`: items, position, hit testing, submenu timing);
     - the feel of sidebar scroll-wheel scrolling (`uikit/sidescroll.go`);
@@ -96,7 +96,7 @@ Besides `app` / `ui`, it uses directly:
 
 - `app.App` holds all the state of one window: `*Window` (survives a workspace switch) and `*Workspace` (replaced by one). The UI reads that state every frame and changes it only through commands
   (`a.Exec(id)`) or methods. Each module's methods hang on its facade (`a.Ed()`, `a.Term()`, `a.Win()`, ...); `App` itself
-  keeps 72 (the accessors and the composition core: commands, confirmations, frame phases, saving state).
+  keeps 66 (the accessors and the composition core: commands, confirmations, frame phases, saving state).
 - Background work starts through `internal/core` (`core.Go` / `core.Do` / `core.GoLatest` for work that reports back
   once, `core.Spawn` for loops, work that reports back several times, fire-and-forget helpers and workers feeding a
   parent goroutine; each remaining `Spawn` that reports back says why next to it); `app` has no bare `go` statement
@@ -210,9 +210,9 @@ Ratchets that are not at their floor and may only go down:
 
 | Metric | Value | What it is |
 |---|---|---|
-| `methods/app.App` | 72 | methods on `App`: the module accessors and the composition core; module methods are on their facades (see [app.md](architecture/app.md#modules)) |
+| `methods/app.App` | 66 | methods on `App`: the module accessors and the composition core; module methods are on their facades (see [app.md](architecture/app.md#modules)) |
 | `modules/foreign-calls` | 336 | distinct (calling facade, other facade's method) pairs inside `app`: the coupling between modules |
-| `ui/app-param-funcs` | 96 | ui functions taking `*app.App`, all composition (see [ui.md](architecture/ui.md)) |
+| `ui/app-param-funcs` | 10 | ui functions taking `*app.App`: the ten composition functions; views below them take module facades and state (see [ui.md](architecture/ui.md)) |
 | `mygo-editor/buf-calls` | 159 | calls on `text.Buffer` (mygo's buffer behind the `internal/text` aliases) from `app` / `ui` |
 | `kind-files` | 55 | files that switch on `docs.Kind` |
 | `docs/payload-files` | 20 | files that touch a per-kind payload: the modules that open them, tab load / close dispatch, drawing |

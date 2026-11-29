@@ -33,7 +33,7 @@ func treeRow(t *testing.T, a *App, p string) (int, TreeRow) {
 func TestMoveTree(t *testing.T) {
 	root, ws := testutil.TempRepo(t)
 	a, wait := newTestApp(t, ws)
-	r := a.Current()
+	r := a.Ws.Current()
 	a.Repos().RefreshRepo(r, WhyManual)
 	a.Tree().EnsureFiles(r)
 	for _, p := range []string{"src/m.go", "lib/x.txt", "docs/n.md", "dst/a.txt"} {
@@ -132,7 +132,7 @@ func TestMoveTree(t *testing.T) {
 func TestDropFiles(t *testing.T) {
 	root, ws := testutil.TempRepo(t)
 	a, wait := newTestApp(t, ws)
-	r := a.Current()
+	r := a.Ws.Current()
 	a.Repos().RefreshRepo(r, WhyManual)
 	a.Tree().EnsureFiles(r)
 	os.MkdirAll(filepath.Join(root, "in"), 0o755)
@@ -206,7 +206,7 @@ func TestOpenArgsDrop(t *testing.T) {
 	other.Write("f.txt", "f\n")
 	other.Commit("f")
 	a, wait := newTestApp(t, ws)
-	r := a.Current()
+	r := a.Ws.Current()
 	a.Space().OpenArgs([]string{filepath.Join(root, "a.txt"), other.Root}, "")
 	d := a.Ed().CurrentDoc()
 	if d == nil || d.Rel != "a.txt" || a.Ed().RepoOf(d) != r {
@@ -347,7 +347,7 @@ func TestOpenDropped(t *testing.T) {
 	os.WriteFile(filepath.Join(root, "src", "m.go"), []byte("package m\n"), 0o644)
 	a, wait := newTestApp(t, ws)
 	t.Cleanup(a.Close)
-	r := a.Current()
+	r := a.Ws.Current()
 	a.Repos().RefreshRepo(r, WhyManual)
 	a.Tree().EnsureFiles(r)
 	a.Tree().LoadFiles(r)

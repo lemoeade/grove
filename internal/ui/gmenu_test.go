@@ -57,8 +57,8 @@ func TestTreeGroveMenu(t *testing.T) {
 	// 右键开、对着的那一行有描边（Owner 是那一行），选中不变
 	before := uitest.TreeSel(a)
 	open("menu.txt")
-	if !menuOnRow(wsOf(a), rowKey(t, k, "menu.txt")) {
-		t.Fatalf("菜单该对着 menu.txt：%+v", wsOf(a).menu.Owner)
+	if !menuOnRow(wsOf(a.W, a.Ws), rowKey(t, k, "menu.txt")) {
+		t.Fatalf("菜单该对着 menu.txt：%+v", wsOf(a.W, a.Ws).menu.Owner)
 	}
 	if uitest.TreeSel(a) != before {
 		t.Fatal("右键不该改选中")
@@ -104,7 +104,7 @@ func TestTreeGroveMenu(t *testing.T) {
 	tt.ClickAt(x, y)
 	tt.Frame()
 	tt.Frame()
-	if wsOf(a).menu.IsOpen() || len(popMenus(t, tt)) != 0 {
+	if wsOf(a.W, a.Ws).menu.IsOpen() || len(popMenus(t, tt)) != 0 {
 		t.Fatal("点外面该关菜单")
 	}
 	if uitest.TreeSel(a) != before || a.Ws.Repos[0].Expanded != open1 || len(uitest.Docs(a)) != 0 {
@@ -136,7 +136,7 @@ func TestTreeGroveMenu(t *testing.T) {
 	open("menu.txt")
 	tt.Key(0, wui.KeyEscape)
 	tt.Frame()
-	if wsOf(a).menu.IsOpen() {
+	if wsOf(a.W, a.Ws).menu.IsOpen() {
 		t.Fatal("Esc 该关")
 	}
 	// 失去焦点（窗口不再是输入去的那个；窗口里别的东西拿键盘不算，见 TestGroveMenuNoFlash）
@@ -147,7 +147,7 @@ func TestTreeGroveMenu(t *testing.T) {
 	tt.SetWindowActive(false)
 	tt.Frame()
 	tt.Frame()
-	if wsOf(a).menu.IsOpen() {
+	if wsOf(a.W, a.Ws).menu.IsOpen() {
 		t.Fatal("窗口失去焦点该关")
 	}
 	tt.SetWindowActive(true)
@@ -157,7 +157,7 @@ func TestTreeGroveMenu(t *testing.T) {
 	open("menu.txt")
 	tt.Scroll(x, y, 0, 30)
 	tt.Frame()
-	if wsOf(a).menu.IsOpen() {
+	if wsOf(a.W, a.Ws).menu.IsOpen() {
 		t.Fatal("滚文件树该关")
 	}
 	// 键盘：↓ 回车选第一项（打开）
@@ -191,10 +191,10 @@ func TestTreeGroveMenuByKey(t *testing.T) {
 		}
 		tt.Key(key.mods, key.key)
 		tt.Frame()
-		if !wsOf(a).menu.IsOpen() || !menuOnRow(wsOf(a), rowKey(t, k, "beta.go")) {
-			t.Fatalf("%v：该开 beta.go 的菜单：open=%v owner=%+v", key, wsOf(a).menu.IsOpen(), wsOf(a).menu.Owner)
+		if !wsOf(a.W, a.Ws).menu.IsOpen() || !menuOnRow(wsOf(a.W, a.Ws), rowKey(t, k, "beta.go")) {
+			t.Fatalf("%v：该开 beta.go 的菜单：open=%v owner=%+v", key, wsOf(a.W, a.Ws).menu.IsOpen(), wsOf(a.W, a.Ws).menu.Owner)
 		}
-		row := wsOf(a).treeSpans[uitest.TreeSel(a)]
+		row := wsOf(a.W, a.Ws).treeSpans[uitest.TreeSel(a)]
 		ms := popMenus(t, tt)
 		if len(ms) != 1 {
 			t.Fatalf("开了 %d 层", len(ms))
@@ -203,13 +203,13 @@ func TestTreeGroveMenuByKey(t *testing.T) {
 		if abs(p.X-float64(max(row.X, uikit.MenuMargin))) > 1 || abs(p.Y-float64(row.Y+row.H)) > 1 { // 离窗口边至少 MenuMargin
 			t.Fatalf("菜单该在那一行左边、紧挨着下面：面板 (%.0f, %.0f)，行 %+v", p.X, p.Y, row)
 		}
-		if h := wsOf(a).menu.Levels()[0].Hot; h != 0 {
+		if h := wsOf(a.W, a.Ws).menu.Levels()[0].Hot; h != 0 {
 			t.Fatalf("第一项该高亮：%d", h)
 		}
 		tt.Key(0, wui.KeyEscape)
 		tt.Frame()
 		tt.Frame()
-		if wsOf(a).menu.IsOpen() {
+		if wsOf(a.W, a.Ws).menu.IsOpen() {
 			t.Fatal("Esc 该关")
 		}
 		if !a.Tree().TreeHasFocus() {
@@ -251,8 +251,8 @@ func TestTreeGroveMenuRightClickElsewhere(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if !menuOnRow(wsOf(a), rowKey(t, k, "notes.md")) {
-		t.Fatalf("菜单该对着 notes.md：%+v", wsOf(a).menu.Owner)
+	if !menuOnRow(wsOf(a.W, a.Ws), rowKey(t, k, "notes.md")) {
+		t.Fatalf("菜单该对着 notes.md：%+v", wsOf(a.W, a.Ws).menu.Owner)
 	}
 
 	// 右键选中外面的 beta.go：菜单换成它的，开在指针处
@@ -266,8 +266,8 @@ func TestTreeGroveMenuRightClickElsewhere(t *testing.T) {
 	}
 	tt.RightClickAt(x, y)
 	tt.Frame()
-	if !wsOf(a).menu.IsOpen() || !menuOnRow(wsOf(a), rowKey(t, k, "beta.go")) {
-		t.Fatalf("右键别的行该开它的菜单：open=%v owner=%+v", wsOf(a).menu.IsOpen(), wsOf(a).menu.Owner)
+	if !wsOf(a.W, a.Ws).menu.IsOpen() || !menuOnRow(wsOf(a.W, a.Ws), rowKey(t, k, "beta.go")) {
+		t.Fatalf("右键别的行该开它的菜单：open=%v owner=%+v", wsOf(a.W, a.Ws).menu.IsOpen(), wsOf(a.W, a.Ws).menu.Owner)
 	}
 	ms := popMenus(t, tt)
 	if len(ms) != 1 {
@@ -284,7 +284,7 @@ func TestTreeGroveMenuRightClickElsewhere(t *testing.T) {
 	}
 
 	// 右键行下面的空白处：空白处的菜单
-	last := wsOf(a).treeSpans[len(a.Tree().TreeRows())-1]
+	last := wsOf(a.W, a.Ws).treeSpans[len(a.Tree().TreeRows())-1]
 	p := popMenus(t, tt)[0].Panel
 	bx, by := float64(last.X+4), float64(last.Y+last.H+30) // 别落在开着的菜单上
 	if bx >= p.X && bx < p.X+p.W {                         // 菜单在行底下展开，盖住了左边：点它右边
@@ -295,8 +295,8 @@ func TestTreeGroveMenuRightClickElsewhere(t *testing.T) {
 	}
 	tt.RightClickAt(float32(bx), float32(by))
 	tt.Frame()
-	if o, ok := wsOf(a).menu.Owner.(treeOwner); !wsOf(a).menu.IsOpen() || !ok || !o.Blank {
-		t.Fatalf("右键空白处该开空白处的菜单：open=%v owner=%+v", wsOf(a).menu.IsOpen(), wsOf(a).menu.Owner)
+	if o, ok := wsOf(a.W, a.Ws).menu.Owner.(treeOwner); !wsOf(a.W, a.Ws).menu.IsOpen() || !ok || !o.Blank {
+		t.Fatalf("右键空白处该开空白处的菜单：open=%v owner=%+v", wsOf(a.W, a.Ws).menu.IsOpen(), wsOf(a.W, a.Ws).menu.Owner)
 	}
 	if !slices.Contains(shownMenu(t, tt), "显示被忽略的文件") {
 		t.Fatalf("空白处的菜单：%q", shownMenu(t, tt))
@@ -360,15 +360,15 @@ func TestGroveMenuGivesFocusBack(t *testing.T) {
 		}
 		tt.Frame()
 		tt.Frame()
-		if !wsOf(a).menu.IsOpen() || a.Tree().TreeHasFocus() {
-			t.Fatalf("菜单该开着、键盘在菜单上：open=%v tree=%v", wsOf(a).menu.IsOpen(), a.Tree().TreeHasFocus())
+		if !wsOf(a.W, a.Ws).menu.IsOpen() || a.Tree().TreeHasFocus() {
+			t.Fatalf("菜单该开着、键盘在菜单上：open=%v tree=%v", wsOf(a.W, a.Ws).menu.IsOpen(), a.Tree().TreeHasFocus())
 		}
 	}
 	back := func(how string) {
 		t.Helper()
 		tt.Frame()
 		tt.Frame()
-		if wsOf(a).menu.IsOpen() {
+		if wsOf(a.W, a.Ws).menu.IsOpen() {
 			t.Fatalf("%s：菜单该关了", how)
 		}
 		if !a.Tree().TreeHasFocus() {
@@ -418,17 +418,17 @@ func TestCtxMenuByKey(t *testing.T) {
 		tt.Key(key.mods, key.key)
 		tt.Frame()
 		tt.Frame()
-		o, ok := wsOf(a).menu.Owner.(menuOwner)
-		if !wsOf(a).menu.IsOpen() || !ok || o.Kind != "commit" {
-			t.Fatalf("%v：该开选中提交的菜单：open=%v owner=%+v 系统菜单=%q", key, wsOf(a).menu.IsOpen(), wsOf(a).menu.Owner, tt.Menu())
+		o, ok := wsOf(a.W, a.Ws).menu.Owner.(menuOwner)
+		if !wsOf(a.W, a.Ws).menu.IsOpen() || !ok || o.Kind != "commit" {
+			t.Fatalf("%v：该开选中提交的菜单：open=%v owner=%+v 系统菜单=%q", key, wsOf(a.W, a.Ws).menu.IsOpen(), wsOf(a.W, a.Ws).menu.Owner, tt.Menu())
 		}
-		if h := wsOf(a).menu.Levels()[0].Hot; h != 0 {
+		if h := wsOf(a.W, a.Ws).menu.Levels()[0].Hot; h != 0 {
 			t.Fatalf("第一项该高亮：%d", h)
 		}
 		tt.Key(0, wui.KeyEscape)
 		tt.Frame()
 		tt.Frame()
-		if wsOf(a).menu.IsOpen() {
+		if wsOf(a.W, a.Ws).menu.IsOpen() {
 			t.Fatal("Esc 该关")
 		}
 	}
@@ -526,8 +526,8 @@ func menuWithWhy(t *testing.T, tt *wui.Tester, a *app.App) []string {
 	if m := tt.Menu(); m != nil {
 		return m
 	}
-	ls := wsOf(a).menu.Levels()
-	if !wsOf(a).menu.IsOpen() || len(ls) == 0 {
+	ls := wsOf(a.W, a.Ws).menu.Levels()
+	if !wsOf(a.W, a.Ws).menu.IsOpen() || len(ls) == 0 {
 		return nil
 	}
 	out := []string{}
@@ -556,7 +556,7 @@ func TestFileMenuShape(t *testing.T) {
 			t.Fatal(err)
 		}
 		tt.Frame()
-		return wsOf(a).menu.Levels()[0].Items
+		return wsOf(a.W, a.Ws).menu.Levels()[0].Items
 	}
 	count := func(es []uikit.MenuEntry) (n int) {
 		for _, e := range es {

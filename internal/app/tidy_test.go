@@ -25,7 +25,7 @@ func TestTidy(t *testing.T) {
 	}
 	os.WriteFile(filepath.Join(root, "gb.txt"), append(gbText, 0x80, '\n'), 0o644) // 单独的 0x80 编不回原样：只读
 	a, wait := newTestApp(t, ws)
-	r := a.Current()
+	r := a.Ws.Current()
 	d, md, gb := a.Ed().OpenFile(r, "t.txt", true), a.Ed().OpenFile(r, "n.md", true), a.Ed().OpenFile(r, "gb.txt", true)
 	wait("读文件", func() bool { return !d.Loading && !md.Loading && !gb.Loading })
 	disk := func(name string) string { return mustRead(t, filepath.Join(root, name)) }

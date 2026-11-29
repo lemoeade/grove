@@ -97,7 +97,7 @@ func idle(r *Repo) func() bool {
 func TestOpsOnTempRepo(t *testing.T) {
 	root, ws := testutil.TempRepo(t)
 	a, wait := newTestApp(t, ws)
-	r := a.Current()
+	r := a.Ws.Current()
 	a.Repos().RefreshRepo(r, WhyManual)
 	wait("读状态", idle(r))
 	if r.Status.Unstaged != 1 || r.Status.Untracked != 1 || r.Status.Staged != 0 {
@@ -168,7 +168,7 @@ func TestOpsOnTempRepo(t *testing.T) {
 func TestTabsPreviewSaveReopen(t *testing.T) {
 	root, ws := testutil.TempRepo(t)
 	a, wait := newTestApp(t, ws)
-	r := a.Current()
+	r := a.Ws.Current()
 
 	// 预览标签被下一个预览顶掉；固定的留着
 	d1 := a.Ed().OpenFile(r, "README.md", false)
@@ -247,7 +247,7 @@ func TestTabsPreviewSaveReopen(t *testing.T) {
 func TestDiffTabsFollowStatus(t *testing.T) {
 	_, ws := testutil.TempRepo(t)
 	a, wait := newTestApp(t, ws)
-	r := a.Current()
+	r := a.Ws.Current()
 	a.Repos().RefreshRepo(r, WhyManual)
 	wait("读状态", idle(r))
 
@@ -322,7 +322,7 @@ func TestTreeAndFilter(t *testing.T) {
 	other.Commit("init")
 	ws = testutil.Workspace(t, root, other.Root)
 	a, wait := newTestApp(t, ws)
-	r := a.Current()
+	r := a.Ws.Current()
 	a.Tree().EnsureFiles(r)
 	wait("读文件列表", func() bool { return r.Files.Loaded })
 
@@ -386,7 +386,7 @@ func TestTreeAndFilter(t *testing.T) {
 func TestHistoryRows(t *testing.T) {
 	_, ws := testutil.TempRepo(t)
 	a, wait := newTestApp(t, ws)
-	r := a.Current()
+	r := a.Ws.Current()
 	a.Repos().RefreshRepo(r, WhyManual)
 	a.Exec("view.right")
 	a.Exec("view.right")
@@ -507,7 +507,7 @@ func TestHistRowsClean(t *testing.T) {
 	repo.Write("a.txt", "1\n")
 	repo.Commit("初始提交")
 	a, wait := newTestApp(t, testutil.Workspace(t, repo.Root))
-	r := a.Current()
+	r := a.Ws.Current()
 	a.Repos().RefreshRepo(r, WhyManual)
 	wait("读状态", idle(r))
 	a.Hist().EnsureHistory(r)

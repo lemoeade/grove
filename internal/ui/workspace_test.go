@@ -46,12 +46,12 @@ func TestWorkbenchView(t *testing.T) {
 			t.Errorf("仓库 %s 的分支 %s 没显示", r.Name, r.Status.Branch)
 		}
 	}
-	mustText(t, tt, "终端 · "+a.Current().Name)
+	mustText(t, tt, "终端 · "+a.Ws.Current().Name)
 
 	// 找一个有未暂存改动的仓库，在文件树里点它
 	var repo *app.Repo
 	for _, r := range a.Ws.Repos {
-		if r.Status.Unstaged > 0 && r != a.Current() {
+		if r.Status.Unstaged > 0 && r != a.Ws.Current() {
 			repo = r
 			break
 		}
@@ -60,8 +60,8 @@ func TestWorkbenchView(t *testing.T) {
 		t.Skip("没有别的仓库有未暂存改动，跳过 diff 检查")
 	}
 	mustClick(t, tt, repo.Name+"（仓库）")
-	if a.Current() != repo {
-		t.Fatalf("点了 %s，当前仓库却是 %s", repo.Name, a.Current().Name)
+	if a.Ws.Current() != repo {
+		t.Fatalf("点了 %s，当前仓库却是 %s", repo.Name, a.Ws.Current().Name)
 	}
 	mustText(t, tt, "终端 · "+repo.Name)
 
@@ -170,7 +170,7 @@ func TestRepoMenuAddRemove(t *testing.T) {
 	}
 
 	// 工作区按钮的菜单里恢复
-	if err := tt.Click("工作区 " + a.WsName()); err != nil {
+	if err := tt.Click("工作区 " + a.Ws.WsName()); err != nil {
 		t.Fatal(err)
 	}
 	if err := tt.ChooseMenuItem("显示移除的工作区仓库"); err != nil {

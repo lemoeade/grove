@@ -88,8 +88,8 @@ func TestTabStripScroll(t *testing.T) {
 		return image.Rect(int(rc.X), int(rc.Y), int(rc.X+rc.W), int(rc.Y+rc.H))
 	}
 	last := tabBox("file-19.go")
-	if last.Empty() || !tabBox("file-00.go").Empty() || wsOf(a).group(a.Ed().FocusedGroup()).strip.MaxX <= 0 {
-		t.Fatalf("新开的最后一个标签应滚进视图、第一个滚出去: 最后 %v 第一 %v MaxX %.0f", last, tabBox("file-00.go"), wsOf(a).group(a.Ed().FocusedGroup()).strip.MaxX)
+	if last.Empty() || !tabBox("file-00.go").Empty() || wsOf(a.W, a.Ws).group(a.Ed().FocusedGroup()).strip.MaxX <= 0 {
+		t.Fatalf("新开的最后一个标签应滚进视图、第一个滚出去: 最后 %v 第一 %v MaxX %.0f", last, tabBox("file-00.go"), wsOf(a.W, a.Ws).group(a.Ed().FocusedGroup()).strip.MaxX)
 	}
 
 	// 指针在标签条上：底边 2 pt 是细条（一长段深一点的像素），往上 3–9 pt（原来 6 pt 滚动条的地方）没有
@@ -126,8 +126,8 @@ func TestTabStripScroll(t *testing.T) {
 	// 换到第一个标签（后退、命令面板这样不点标签换过去的）：滚回最左
 	a.Ed().SelectDoc(0)
 	tt.Frame()
-	if uitest.DocSel(a) != 0 || tabBox("file-00.go").Empty() || wsOf(a).group(a.Ed().FocusedGroup()).strip.X != 0 {
-		t.Errorf("换到第一个标签后它应滚进视图: 当前 %d 框 %v X %.0f", uitest.DocSel(a), tabBox("file-00.go"), wsOf(a).group(a.Ed().FocusedGroup()).strip.X)
+	if uitest.DocSel(a) != 0 || tabBox("file-00.go").Empty() || wsOf(a.W, a.Ws).group(a.Ed().FocusedGroup()).strip.X != 0 {
+		t.Errorf("换到第一个标签后它应滚进视图: 当前 %d 框 %v X %.0f", uitest.DocSel(a), tabBox("file-00.go"), wsOf(a.W, a.Ws).group(a.Ed().FocusedGroup()).strip.X)
 	}
 }
 

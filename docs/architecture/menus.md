@@ -26,7 +26,7 @@ triangle, disabled items can't explain why, and the click outside falls through 
 - Widgets that receive their own events (the ged Diff) pass right-button press, drag and release to `menuPointer`.
 - Still drawn by mygo (`ContextMenu` / `Menu`):
   - "More" in the settings window (the settings and shortcuts pages): the settings window is a separate window with no
-    `gmenuView`, and the per-window menu state (`wsOf(a).menu`) exists only for the main window.
+    `gmenuView`, and the per-window menu state (`wsOf(win, wsp).menu`) exists only for the main window.
   - The title bar breadcrumbs (`dirMenu`, two levels of submenus, at most `crumbMenuMax` 80 items per level): Grove's menu builds
     submenus along with everything else in `menuCollect` every frame, which in the worst case is hundreds of thousands of items;
     submenus would first have to be built on demand.
@@ -59,7 +59,7 @@ triangle, disabled items can't explain why, and the click outside falls through 
 
 ## The state machine: `uikit.PopMenu`
 
-`uikit/popmenu.go`, one per window (`wsOf(a).menu` in `ui/winstate.go`, reset when the window switches workspace), never touches
+`uikit/popmenu.go`, one per window (`wsOf(win, wsp).menu` in `ui/winstate.go`, reset when the window switches workspace), never touches
 the UI.
 
 - Items are collected from the menu-building function through `uikit.MenuSink` (recollected every frame, so enabled state follows

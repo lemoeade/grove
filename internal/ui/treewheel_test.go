@@ -33,14 +33,14 @@ func TestTreeWheel(t *testing.T) {
 	tt.Frame()
 	uitest.SetTreeSel(a, -1)
 	tt.Frame()
-	s := wsOf(a).sideScrolls[&wsOf(a).fileList]
+	s := wsOf(a.W, a.Ws).sideScrolls[&wsOf(a.W, a.Ws).fileList]
 	if s == nil {
 		t.Fatal("文件树没有 SideScroll")
 	}
 	if s.S.MaxY <= 0 {
 		t.Fatal("文件树滚不动")
 	}
-	rowH := wsOf(a).treeRowH
+	rowH := wsOf(a.W, a.Ws).treeRowH
 	lb, ok := tt.Find("f010.go")
 	if !ok {
 		t.Fatalf("找不到 f010.go：%q", tt.Texts())
@@ -92,7 +92,7 @@ func TestTreeWheel(t *testing.T) {
 	for range 10 {
 		tt.Advance(tick)
 		rows := a.Tree().TreeRows()
-		for i, b := range wsOf(a).treeSpans {
+		for i, b := range wsOf(a.W, a.Ws).treeSpans {
 			if rows[i].Root || i%7 != 0 || b.Y < lb.Y+4*rowH {
 				continue
 			}
@@ -112,7 +112,7 @@ func TestTreeWheel(t *testing.T) {
 
 	// ListState 的 ScrollTo 在 TrackScroll 下照常（定位当前文件、吸顶栈点击跳转都走 ListState）；
 	// 到底了再往下滚不动，反过来一格，下一帧就往上走
-	wsOf(a).fileList.ScrollTo(len(a.Tree().TreeRows())-1, wui.End)
+	wsOf(a.W, a.Ws).fileList.ScrollTo(len(a.Tree().TreeRows())-1, wui.End)
 	for range 4 {
 		tt.Frame()
 	}
@@ -178,18 +178,18 @@ func wheelTree(t *testing.T) (*app.App, *wui.Tester, *uikit.SideScroll, float32,
 	if !ok {
 		t.Fatalf("找不到第 6 行：%q", tt.Texts())
 	}
-	return a, tt, wsOf(a).sideScrolls[&wsOf(a).fileList], lb.X + lb.W/2, lb.Y + lb.H/2
+	return a, tt, wsOf(a.W, a.Ws).sideScrolls[&wsOf(a.W, a.Ws).fileList], lb.X + lb.W/2, lb.Y + lb.H/2
 }
 
 // 到底后往上滚：滚轮事件之后的第一帧来得多早都走得动（第一帧走不到 0.5 DIP 时列表把它拉回底上，这一格原来就丢了）。
 func TestTreeWheelLeavesEnd(t *testing.T) {
 	a, tt, s, x, y := wheelTree(t)
-	wsOf(a).fileList.ScrollTo(len(a.Tree().TreeRows())-1, wui.End)
+	wsOf(a.W, a.Ws).fileList.ScrollTo(len(a.Tree().TreeRows())-1, wui.End)
 	for range 4 {
 		tt.Frame()
 	}
 	for _, first := range []time.Duration{0, 200 * time.Microsecond, time.Millisecond, 3 * time.Millisecond} {
-		wsOf(a).fileList.ScrollToEnd()
+		wsOf(a.W, a.Ws).fileList.ScrollToEnd()
 		for range 4 {
 			tt.Frame()
 		}
@@ -201,8 +201,8 @@ func TestTreeWheelLeavesEnd(t *testing.T) {
 		tt.Advance(first)
 		tt.Frame()
 		tt.Advance(time.Second)
-		if got := end - s.S.Y; abs32(got-wsOf(a).treeRowH) > 1 {
-			t.Errorf("第一帧隔 %v：到底后往上一格走了 %.2f，要一行 %.0f", first, got, wsOf(a).treeRowH)
+		if got := end - s.S.Y; abs32(got-wsOf(a.W, a.Ws).treeRowH) > 1 {
+			t.Errorf("第一帧隔 %v：到底后往上一格走了 %.2f，要一行 %.0f", first, got, wsOf(a.W, a.Ws).treeRowH)
 		}
 	}
 }
@@ -210,7 +210,7 @@ func TestTreeWheelLeavesEnd(t *testing.T) {
 // 跳到底（上面的行还没量过）往上滚：列表量到新行时修正偏移，滑动不断，一格走满一行。
 func TestTreeWheelFullRowWhileMeasuring(t *testing.T) {
 	a, tt, s, x, y := wheelTree(t)
-	wsOf(a).fileList.ScrollTo(len(a.Tree().TreeRows())-1, wui.End)
+	wsOf(a.W, a.Ws).fileList.ScrollTo(len(a.Tree().TreeRows())-1, wui.End)
 	for range 4 {
 		tt.Frame()
 	}
@@ -225,11 +225,11 @@ func TestTreeWheelFullRowWhileMeasuring(t *testing.T) {
 			tt.Advance(tick)
 		}
 		// 量到仓库行时偏移还会修正几 DIP，看的是没有哪格只走了一点点
-		if got := before - s.S.Y; got < wsOf(a).treeRowH/2 {
+		if got := before - s.S.Y; got < wsOf(a.W, a.Ws).treeRowH/2 {
 			t.Fatalf("第 %d 格只走了 %.2f（%.1f -> %.1f）", i, got, before, s.S.Y)
 		}
 	}
-	if s.S.Y >= start-90*wsOf(a).treeRowH {
+	if s.S.Y >= start-90*wsOf(a.W, a.Ws).treeRowH {
 		t.Fatalf("100 格只走了 %.1f", start-s.S.Y)
 	}
 }
@@ -242,9 +242,9 @@ func TestTreeWheelYieldsToScrollTo(t *testing.T) {
 	if !s.Gliding() {
 		t.Fatal("应该在滑")
 	}
-	wsOf(a).fileList.ScrollTo(100, wui.Start)
+	wsOf(a.W, a.Ws).fileList.ScrollTo(100, wui.Start)
 	tt.Advance(time.Second)
-	if first, _ := wsOf(a).fileList.Visible(); first < 99 || first > 101 {
+	if first, _ := wsOf(a.W, a.Ws).fileList.Visible(); first < 99 || first > 101 {
 		t.Fatalf("滚到第 100 行后最上面是第 %d 行", first)
 	}
 }

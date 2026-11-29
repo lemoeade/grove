@@ -137,7 +137,7 @@ The workspace symbol index is built on first use: a few background workers read 
 #### Tab strip
 
 - The tab strip (`tabStrip` in `ui/tabs.go`) and the bottom panel's terminal tabs (`ui/bottom.go`) share `scrollStrip`: horizontal scrolling, with its own 2 pt thin bar drawn along the bottom edge.
-- Scroll positions are ui view state, one per group / repository (`wsOf(a).group(g).strip` / `wsOf(a).repo(r).strip`, dropped when the group or repository goes away); when the current tab changes it is scrolled into view (the last shown tab is kept next to the strip, `tabShown` / `termShown`).
+- Scroll positions are ui view state, one per group / repository (`wsOf(win, wsp).group(g).strip` / `wsOf(win, wsp).repo(r).strip`, dropped when the group or repository goes away); when the current tab changes it is scrolled into view (the last shown tab is kept next to the strip, `tabShown` / `termShown`).
 - Each tab is a `panelTab` (`ui/widgets.go`): full-bleed tiles of equal height `headerHeight`, no rounded corners, a `cardLine` on the right; the current tab covers the line under the card header with the card body color. The first tab sits flush with the card's left edge (card header left padding 0). In the VS Code style, a 1 px line is also drawn on top of the current tab (`vsActiveLine`).
 
 #### The current group and other groups
@@ -165,7 +165,7 @@ Zen Mode (`app/zen.go`, ⌃⌘Z): all three panels close and the editor groups a
 When an editor group has no tabs, the start page is drawn (`ui/startpage.go`):
 
 - Contents: the workspace name and `reposSummary`; changed files (up to 5 per repository, clicking runs `OpenDiff`); recently opened files (`Shared.Recent`, process-wide) that are still in the workspace (`RepoOfPath`); and worktrees other than the main one (status is shown only for those whose `WtInfo` has been computed, `Repo.Wt.Info`).
-- Rows are `ButtonBase` with `FocusBind(&wsOf(a).startFocus, rowIndex)`; the page's `OnShortcut` moves through them with ↑↓ via `FocusedValue`. Row keys are supplied by the caller (the same file can be both staged and unstaged, so names can repeat).
+- Rows are `ButtonBase` with `FocusBind(&wsOf(win, wsp).startFocus, rowIndex)`; the page's `OnShortcut` moves through them with ↑↓ via `FocusedValue`. Row keys are supplied by the caller (the same file can be both staged and unstaged, so names can repeat).
 
 ### Go to definition, completion, hover, find references
 

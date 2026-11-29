@@ -56,8 +56,8 @@ func TestMoveRepo(t *testing.T) {
 	by(repo(rc), 1) // 下移
 	order("c 下移", ra, rc, rb)
 	file("c 下移", ra, rc, rb)
-	if a.Current() != repo(ra) {
-		t.Errorf("挪了别的仓库，当前仓库变成了 %s", a.Current().Name)
+	if a.Ws.Current() != repo(ra) {
+		t.Errorf("挪了别的仓库，当前仓库变成了 %s", a.Ws.Current().Name)
 	}
 	if a.Repos().CanMoveRepoNear(repo(rc), repo(ra), true) || a.Repos().CanMoveRepoNear(repo(rc), repo(rb), false) {
 		t.Error("放在自己原来的位置上也算挪")

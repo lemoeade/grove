@@ -26,17 +26,17 @@ import (
 // 和图标的中心都在 barHeight/2；字的墨迹比图标低半点，标题栏上的字都加 textNudge 往上挪回来。
 func titleBar(a *app.App, c *wui.Context) {
 	bar := c.TitleBar()
-	if bar != winOf(a).lastBar { // 红绿灯占的位置变了（启动、全屏）记一笔，对齐用；按窗口记
-		winOf(a).lastBar = bar
+	if bar != winOf(a.W).lastBar { // 红绿灯占的位置变了（启动、全屏）记一笔，对齐用；按窗口记
+		winOf(a.W).lastBar = bar
 		log.Printf("标题栏：窗口按钮 %+v，行高 %v，红绿灯放在 %+v", bar, barHeight, TrafficLights)
 	}
-	r := a.Current()
+	r := a.Ws.Current()
 	tb := wui.Row(c).Height(barHeight).Padding(0, bar.Right+8, 0, bar.Left+8).Gap(10).
 		AlignItems(wui.Center).Shrink(0).DragWindow()
 	tb.Children(func() {
 		wui.Row(c).Grow(1).MinWidth(0).Gap(8).AlignItems(wui.Center).Children(func() {
 			toggleButton(c, iconSidebar, app.Tip(i18n.T("侧栏"), "view.sidebar"), a.W.Lay.Sidebar, func() { a.Exec("view.sidebar") })
-			wsButton(a, c)
+			wsButton(a.W, a.Ws, a, a.Ops(), a.Repos(), a.Space(), c)
 			// ‹ › 挨着，看着是一对
 			wui.Row(c).AlignItems(wui.Center).Shrink(0).Children(func() {
 				back, fwd := app.Tip(i18n.T("后退"), "nav.back"), app.Tip(i18n.T("前进"), "nav.forward")
@@ -48,7 +48,7 @@ func titleBar(a *app.App, c *wui.Context) {
 		quickOpen(a.Exec, c)
 		wui.Row(c).Grow(1).MinWidth(0).Gap(2).AlignItems(wui.Center).Justify(wui.End).Children(func() {
 			if r != nil {
-				repoControls(a, c, r)
+				repoControls(a.W, a.Ws, a, a.Git(), a.Hist(), a.Ops(), a.Palette(), c, r)
 				divider(c)
 			}
 			toggleButton(c, iconRightbar, app.Tip(i18n.T("右栏（历史）"), "view.right"), a.W.Lay.RightBar, func() { a.Exec("view.right") })
@@ -57,16 +57,21 @@ func titleBar(a *app.App, c *wui.Context) {
 	})
 }
 
+// wsButtonAppActs 是 wsButton（连同它传下去的函数）用到的 App 方法。
+type wsButtonAppActs interface {
+	Exec(id string)
+}
+
 // wsButton 是工作区名（空工作区写"没有打开的工作区"），点开是工作区菜单。
-func wsButton(a *app.App, c *wui.Context) {
+func wsButton(win *app.Window, wsp *app.Workspace, actApp wsButtonAppActs, actOps app.OpsMod, actRepos app.ReposMod, actSpace app.SpaceMod, c *wui.Context) {
 	t := c.Theme()
-	name, label := a.WsName(), i18n.Tf("工作区 %s", a.WsName())
-	if a.Ws.WsPath == "" {
+	name, label := wsp.WsName(), i18n.Tf("工作区 %s", wsp.WsName())
+	if wsp.WsPath == "" {
 		name = i18n.T("没有打开的工作区")
 		label = name
 	}
 	b := wui.ButtonBase(c).Label(label).Gap(4).AlignItems(wui.Center).Padding(3, 6).Radius(6).
-		Cursor(wui.CursorPointer).Tooltip(a.Ws.WsPath).MinWidth(0).MaxWidth(200).Shrink(0) // 面包屑先缩
+		Cursor(wui.CursorPointer).Tooltip(wsp.WsPath).MinWidth(0).MaxWidth(200).Shrink(0) // 面包屑先缩
 	if b.Hovered() {
 		b.Background(toolFill(t, 0.06))
 	}
@@ -75,7 +80,7 @@ func wsButton(a *app.App, c *wui.Context) {
 		wui.Text(c, name).FontSize(bodyFont).FontWeight(600).SingleLine().Ellipsis("…").MinWidth(0).Margin(0, 0, textNudge, 0)
 		wui.Icon(c, iconChevron).FontSize(iconInline).TextColor(t.TextMuted)
 	})
-	menuButton(wsOf(a), c, b, menuOwner{"workspace", ""}, func(m menu) { wsMenu(a, m) })
+	menuButton(wsOf(win, wsp), c, b, menuOwner{"workspace", ""}, func(m menu) { wsMenu(win, wsp, actApp, actOps, actRepos, actSpace, m) })
 }
 
 // breadcrumbEdActs 是 breadcrumb 要编辑器模块做的事（app.EdMod 满足它）。
@@ -453,8 +458,13 @@ func quickOpen(exec func(id string), c *wui.Context) {
 	}
 }
 
+// repoControlsAppActs 是 repoControls（连同它传下去的函数）用到的 App 方法。
+type repoControlsAppActs interface {
+	OpenNewBranch(r *app.Repo, from string)
+}
+
 // repoControls 是标题栏右边当前仓库的分支胶囊、同步按钮和"⋯ Git 操作"。
-func repoControls(a *app.App, c *wui.Context, r *app.Repo) {
+func repoControls(win *app.Window, wsp *app.Workspace, actApp repoControlsAppActs, actGit app.GitMod, actHist app.HistMod, actOps app.OpsMod, actPalette app.PaletteMod, c *wui.Context, r *app.Repo) {
 	t := c.Theme()
 	switch {
 	case r.Err != nil:
@@ -465,7 +475,7 @@ func repoControls(a *app.App, c *wui.Context, r *app.Repo) {
 		return
 	}
 	if r.Running() != nil || len(r.Ops.Queue) > 0 {
-		queueButton(wsOf(a), a.Ws.NetView(), a.Ops(), c, r)
+		queueButton(wsOf(win, wsp), wsp.NetView(), actOps, c, r)
 	}
 	if r.Plain { // 普通文件夹：灰的"无 Git"、点不了，git 按钮都灰着
 		chip(c, iconBranch, i18n.T("无 Git"), t.TextMuted, t.Text.Alpha(0.06)).Margin(0, 4, 0, 0).
@@ -476,22 +486,22 @@ func repoControls(a *app.App, c *wui.Context, r *app.Repo) {
 		toolButton(c, iconMore, i18n.T("Git 操作"), true, nil)
 		return
 	}
-	branchButton(a, c, r)
-	s := syncOf(a.W.Settings(), r)
+	branchButton(win, wsp, actApp, actHist, actOps, c, r)
+	s := syncOf(win.Settings(), r)
 	fetchTip, fetchWhy := i18n.T("抓取（git fetch --prune）"), app.FetchWhy(r)
 	if fetchWhy != "" {
 		fetchTip = withWhy(i18n.T("抓取"), fetchWhy)
 	}
-	toolButton(c, iconFetch, fetchTip, fetchWhy != "", func() { a.Ops().Fetch(r) })
-	toolButton(c, iconPull, s.pullTip, s.pullOff, func() { a.Ops().Pull(r) })
-	push := toolButton(c, iconPush, s.pushTip, s.pushOff, func() { a.Ops().Push(r) })
-	ctxMenu(wsOf(a), c, push, menuOwner{"push", r.Root}, func(m menu) { pushMenu(a.Ops().PushForce, a.Ops().Sync, m, r) })
+	toolButton(c, iconFetch, fetchTip, fetchWhy != "", func() { actOps.Fetch(r) })
+	toolButton(c, iconPull, s.pullTip, s.pullOff, func() { actOps.Pull(r) })
+	push := toolButton(c, iconPush, s.pushTip, s.pushOff, func() { actOps.Push(r) })
+	ctxMenu(wsOf(win, wsp), c, push, menuOwner{"push", r.Root}, func(m menu) { pushMenu(actOps.PushForce, actOps.Sync, m, r) })
 	more := wui.ButtonBase(c).Label(i18n.T("Git 操作")).Size(toolSize, toolSize).Tooltip(i18n.T("更多 git 操作"))
 	fg := toolStyle(c, more, false, false)
 	more.Children(func() {
 		wui.Icon(c, iconMore).FontSize(iconTool).TextColor(fg)
 	})
-	menuButton(wsOf(a), c, more, menuOwner{"gitMore", r.Root}, func(m menu) { gitMenu(a, m, r) })
+	menuButton(wsOf(win, wsp), c, more, menuOwner{"gitMore", r.Root}, func(m menu) { gitMenu(wsp, actApp, actGit, actOps, actPalette, m, r) })
 }
 
 // syncState 是一个仓库的拉取 / 推送按钮该怎么画：悬停提示（带 git 命令和领先 / 落后的数）、灰不灰。
@@ -549,8 +559,13 @@ func pushMenu(pushForce func(r *app.Repo), sync func(r *app.Repo), m menu, r *ap
 	}
 }
 
+// branchButtonAppActs 是 branchButton（连同它传下去的函数）用到的 App 方法。
+type branchButtonAppActs interface {
+	OpenNewBranch(r *app.Repo, from string)
+}
+
 // branchButton 是分支名的胶囊（VS Code 风格是平放的字），点开是本地分支和远程分支的菜单，可以切换和新建。
-func branchButton(a *app.App, c *wui.Context, r *app.Repo) {
+func branchButton(win *app.Window, wsp *app.Workspace, actApp branchButtonAppActs, actHist app.HistMod, actOps app.OpsMod, c *wui.Context, r *app.Repo) {
 	t := c.Theme()
 	label := r.Status.Branch
 	if s := app.UpDown(r.Status); s != "" {
@@ -576,6 +591,6 @@ func branchButton(a *app.App, c *wui.Context, r *app.Repo) {
 		wui.Icon(c, iconChevron).FontSize(iconInline).TextColor(t.TextMuted)
 	})
 	if b.Clicked() {
-		openMenuBelow(wsOf(a), c, b.Bounds(), menuOwner{"branch", r.Root}, func(m menu) { branchMenu(a, m, r) })
+		openMenuBelow(wsOf(win, wsp), c, b.Bounds(), menuOwner{"branch", r.Root}, func(m menu) { branchMenu(actApp, actHist, actOps, m, r) })
 	}
 }

@@ -406,11 +406,11 @@ func TestAccessLabels(t *testing.T) {
 	wait("语言服务器就绪", func() bool { tt.Frame(); return shown(tt, ready) })
 	accessCheck(t, tt, "状态栏的语言服务器")
 	mustClick(t, tt, ready)
-	if !wsOf(a).menu.IsOpen() {
+	if !wsOf(a.W, a.Ws).menu.IsOpen() {
 		t.Fatal("语言服务器那一项没开菜单")
 	}
 	accessCheck(t, tt, "语言服务器菜单")
-	wsOf(a).menu.Close()
+	wsOf(a.W, a.Ws).menu.Close()
 	tt.Frame()
 
 	// 语言服务器的补全列表（种类记号、旁边的文档）和签名帮助卡片一起开着；状态栏报进度时的那一项
@@ -495,11 +495,11 @@ func TestAccessLabels(t *testing.T) {
 	wait("两个语言服务器就绪", func() bool { tt.Frame(); return shown(tt, both) })
 	accessCheck(t, tt, "状态栏的两个语言服务器")
 	mustClick(t, tt, both)
-	if !wsOf(a).menu.IsOpen() || !slices.Contains(shownMenu(t, tt), i18n.Tf("停止 %s", "ty, ruff")) {
+	if !wsOf(a.W, a.Ws).menu.IsOpen() || !slices.Contains(shownMenu(t, tt), i18n.Tf("停止 %s", "ty, ruff")) {
 		t.Fatal("两个语言服务器那一项的菜单")
 	}
 	accessCheck(t, tt, "两个语言服务器的菜单")
-	wsOf(a).menu.Close()
+	wsOf(a.W, a.Ws).menu.Close()
 	a.Ed().OpenFile(r, "src/a.go", true)
 	tt.Frame()
 

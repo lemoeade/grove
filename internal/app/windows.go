@@ -205,7 +205,7 @@ func (w *Windows) Open(ws string, from *App) *App {
 	ws = absPath(ws)
 	if o := w.Find(ws); o != nil {
 		w.Show(o)
-		o.Ws.Toast = i18n.Tf("已经开着工作区 %s", o.WsName())
+		o.Ws.Toast = i18n.Tf("已经开着工作区 %s", o.Ws.WsName())
 		o.W.Update(func() {})
 		return o
 	}
@@ -261,7 +261,7 @@ func (sp SpaceMod) Title() string {
 	if sp.a.Ws.WsPath == "" {
 		return "Grove"
 	}
-	return sp.a.WsName() + " — Grove"
+	return sp.a.Ws.WsName() + " — Grove"
 }
 
 // Find 是开着工作区 ws（绝对路径）的窗口，没有为 nil。

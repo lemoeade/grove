@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"github.com/egoist/mygo/transfer"
 	"slices"
 	"strconv"
 
@@ -41,12 +42,12 @@ func bottomBar(a *app.App, c *wui.Context) {
 		cardHeader(c).Padding(0, 6, 0, 0).Gap(2).Children(func() { // 左边 0：第一个标签贴着卡片左边
 			// 终端标签多了横向滚动（同编辑器的标签条），标签少时「+」紧跟着最后一个；输出、问题固定在后面，标题行右边的按钮总在。
 			if r != nil {
-				scrollStrip(c.Key("tabs"), &wsOf(a).repo(r).strip, false, func() {
+				scrollStrip(c.Key("tabs"), &wsOf(a.W, a.Ws).repo(r).strip, false, func() {
 					for i, tt := range slices.Clone(a.Term().TermTabs(r)) { // 拷贝：右键菜单、拖标签在这一圈里改顺序
-						termTab(a, c.Key(termTabKey{r.Root, tt.Num}), r, tt, onTerm && i == r.Term.Sel)
+						termTab(a.W, a.Ws, a.Term(), c.Key(termTabKey{r.Root, tt.Num}), r, tt, onTerm && i == r.Term.Sel)
 					}
 				})
-				newTermButton(a.W.Settings(), wsOf(a), a.Term(), a.Palette(), c, r)
+				newTermButton(a.W.Settings(), wsOf(a.W, a.Ws), a.Term(), a.Palette(), c, r)
 			}
 			out := i18n.T("输出")
 			if n := len(a.W.Output); n > 0 {
@@ -105,13 +106,13 @@ func bottomBar(a *app.App, c *wui.Context) {
 		wui.Box(c).Grow(1).MinHeight(0).Children(func() {
 			switch {
 			case a.W.BottomTab == app.BottomProblems:
-				problems(a.W.Settings(), wsOf(a), a.Ws.ProbView(), a, a.Probs(), c)
+				problems(a.W.Settings(), wsOf(a.W, a.Ws), a.Ws.ProbView(), a, a.Probs(), c)
 			case !onTerm:
-				output(winOf(a), a.W.Output, c)
+				output(winOf(a.W), a.W.Output, c)
 			case tab == nil:
 				noTerminal(a.Term().NewTerminal, c, r)
 			default:
-				termNode(a, c.Key(termTabKey{r.Root, tab.Num}), r, tab, tab.Root, "")
+				termNode(a.Ws, a, a.Term(), a.Tree(), a.Win(), c.Key(termTabKey{r.Root, tab.Num}), r, tab, tab.Root, "")
 			}
 		})
 	})
@@ -131,38 +132,38 @@ type paneKey struct {
 
 // termTab 是标题行里的一个终端标签：点了切过去，双击改名，× 关掉（有命令在跑先问），右键有改名、挪位置、关闭。
 // 分了屏的标签名字后面写格数。
-func termTab(a *app.App, c *wui.Context, r *app.Repo, tt *app.TermTab, active bool) {
+func termTab(win *app.Window, wsp *app.Workspace, actTerm app.TermMod, c *wui.Context, r *app.Repo, tt *app.TermTab, active bool) {
 	t := c.Theme()
-	if a.Term().TermRenaming(tt) != nil {
-		renameTab(wsOf(a), a.Term(), c, r, tt)
+	if actTerm.TermRenaming(tt) != nil {
+		renameTab(wsOf(win, wsp), actTerm, c, r, tt)
 		return
 	}
 	label := r.TermLabel(tt)
 	b := panelTitle(c, active).Label(label).Tooltip(i18n.T("双击改名"))
 	fg := panelTabColor(c, b, active)
 	hover := b.Hovered()
-	if rv := wsOf(a).repo(r); active && rv.termShown != tt.Num { // 换了当前终端标签：滚到看得见（同编辑器组的 tabShown）
+	if rv := wsOf(win, wsp).repo(r); active && rv.termShown != tt.Num { // 换了当前终端标签：滚到看得见（同编辑器组的 tabShown）
 		rv.termShown = tt.Num
 		b.ScrollIntoView()
 	}
-	ctxMenu(wsOf(a), c, b, menuOwner{"termTab", r.Root + "\x00" + strconv.Itoa(tt.Num)}, func(m menu) { termTabMenu(a.Term(), m, r, tt) })
+	ctxMenu(wsOf(win, wsp), c, b, menuOwner{"termTab", r.Root + "\x00" + strconv.Itoa(tt.Num)}, func(m menu) { termTabMenu(actTerm, m, r, tt) })
 	// 拖标签换位置（只在这个仓库的终端标签之间）
-	ts := a.Term().TermTabs(r)
+	ts := actTerm.TermTabs(r)
 	b.Drag(tt)
 	if b.Dragging() {
 		b.Opacity(0.5)
 	}
 	over, _ := wui.DragOver[*app.TermTab](b)
 	if v, ok := wui.Drop[*app.TermTab](b); ok && v != tt {
-		a.Term().MoveTermTab(r, slices.Index(ts, v), slices.Index(ts, tt))
+		actTerm.MoveTermTab(r, slices.Index(ts, v), slices.Index(ts, tt))
 	}
 	b.Children(func() {
 		if j := slices.Index(ts, over); j >= 0 && over != tt {
 			dropMark(c, j > slices.Index(ts, tt))
 		}
 		wui.Icon(c, iconTerminal).FontSize(iconRow).TextColor(fg)
-		repoDot(a.Ws.Repos, c, r, false)
-		agentMark(c, a.Term().TabAgent(tt))
+		repoDot(wsp.Repos, c, r, false)
+		agentMark(c, actTerm.TabAgent(tt))
 		panelTabText(c, label, fg)
 		if n := len(tt.Panes()); n > 1 {
 			wui.Text(c, strconv.Itoa(n)).FontSize(10).TextColor(t.TextMuted).SingleLine().Padding(0, 4).Radius(999).
@@ -181,15 +182,15 @@ func termTab(a *app.App, c *wui.Context, r *app.Repo, tt *app.TermTab, active bo
 		}
 		x.Children(func() { wui.Icon(c, iconClose).FontSize(iconRow).TextColor(xc) })
 		if (active || hover) && x.Clicked() {
-			a.Term().CloseTermTab(r, tt)
+			actTerm.CloseTermTab(r, tt)
 		}
 	})
 	switch {
 	case b.DoubleClicked():
-		a.Term().StartRenameTerm(r, tt)
+		actTerm.StartRenameTerm(r, tt)
 	case b.Clicked():
-		if i := slices.Index(a.Term().TermTabs(r), tt); i >= 0 {
-			a.Term().SelectTermTab(r, i)
+		if i := slices.Index(actTerm.TermTabs(r), tt); i >= 0 {
+			actTerm.SelectTermTab(r, i)
 		}
 	}
 }
@@ -289,10 +290,15 @@ func noTerminal(newTerminal func(r *app.Repo, dir string), c *wui.Context, r *ap
 	})
 }
 
+// termNodeAppActs 是 termNode（连同它传下去的函数）用到的 App 方法。
+type termNodeAppActs interface {
+	DropOnTerm(r *app.Repo, p *app.TermPane, drop transfer.Drop)
+}
+
 // termNode 画终端标签里的一棵分屏树：叶子是一格终端，别的是左右（Row）/ 上下排开的两半，中间一条能拖的缝。
-func termNode(a *app.App, c *wui.Context, r *app.Repo, tab *app.TermTab, n *app.TermNode, path string) {
+func termNode(wsp *app.Workspace, actApp termNodeAppActs, actTerm app.TermMod, actTree app.TreeMod, actWin app.WinMod, c *wui.Context, r *app.Repo, tab *app.TermTab, n *app.TermNode, path string) {
 	if n.Pane != nil {
-		termPane(a, c.Key(paneKey{n.Pane.ID, 0}), r, tab, n.Pane)
+		termPane(wsp, actApp, actTerm, actTree, actWin, c.Key(paneKey{n.Pane.ID, 0}), r, tab, n.Pane)
 		return
 	}
 	share := n.Share()
@@ -307,11 +313,11 @@ func termNode(a *app.App, c *wui.Context, r *app.Repo, tab *app.TermTab, n *app.
 	box.Fill().Grow(1).Basis(0).MinWidth(0).MinHeight(0).AlignItems(wui.Stretch)
 	box.Children(func() {
 		wui.Column(c.Key("a")).Grow(n.Ratio).Basis(0).MinWidth(0).MinHeight(0).AlignItems(wui.Stretch).Children(func() {
-			termNode(a, c, r, tab, n.A, path+"a")
+			termNode(wsp, actApp, actTerm, actTree, actWin, c, r, tab, n.A, path+"a")
 		})
 		splitDivider(c, n.Row, share, box)
 		wui.Column(c.Key("b")).Grow(1 - n.Ratio).Basis(0).MinWidth(0).MinHeight(0).AlignItems(wui.Stretch).Children(func() {
-			termNode(a, c, r, tab, n.B, path+"b")
+			termNode(wsp, actApp, actTerm, actTree, actWin, c, r, tab, n.B, path+"b")
 		})
 	})
 }
@@ -342,36 +348,41 @@ func splitDivider(c *wui.Context, row bool, ratio *float32, split wui.Element) {
 	}
 }
 
+// termPaneAppActs 是 termPane（连同它传下去的函数）用到的 App 方法。
+type termPaneAppActs interface {
+	DropOnTerm(r *app.Repo, p *app.TermPane, drop transfer.Drop)
+}
+
 // termPane 是一格终端：shell 第一次画出来时才启动。分屏时每格自己铺卡片的底，有键盘的一格顶上一条强调色。
 // shell 活着时接文件树拖来的行（app.PastePaths）和别的应用拖来的文字、文件（app.DropOnTerm，访达的文件和文件树的一样
 // 单引号写法），拖着停在上面整格一层淡强调色加一圈边；shell 退出了的格子是终端视图自己接访达的文件（mygo 反斜杠转义）。
-func termPane(a *app.App, c *wui.Context, r *app.Repo, tab *app.TermTab, p *app.TermPane) {
+func termPane(wsp *app.Workspace, actApp termPaneAppActs, actTerm app.TermMod, actTree app.TreeMod, actWin app.WinMod, c *wui.Context, r *app.Repo, tab *app.TermTab, p *app.TermPane) {
 	t := c.Theme()
-	a.Term().EnsurePane(r, p)
+	actTerm.EnsurePane(r, p)
 	multi := tab.Root.Pane == nil
 	box := wui.Box(c).Fill().Grow(1).Basis(0).MinWidth(0).MinHeight(0)
 	if multi {
 		box.Background(t.Background)
 	}
 	if box.FocusWithin() {
-		a.Term().FocusPane(r, p)
+		actTerm.FocusPane(r, p)
 	}
 	hover := box.Hovered()
 	over := false
 	if p.Term != nil && !p.Exited { // 文件树的行拖到这一格：贴引号过的绝对路径；shell 没了不接
 		if v, ok := wui.Drop[app.TreeDrag](box); ok {
-			a.Tree().PastePaths(r, p, v)
+			actTree.PastePaths(r, p, v)
 		}
 		_, over = wui.DragOver[app.TreeDrag](box)
 		if drop, ok := wui.DropData(box, app.DataDrop); ok {
-			a.DropOnTerm(r, p, drop)
+			actApp.DropOnTerm(r, p, drop)
 		}
 		if _, ok := wui.DataDragOver(box, app.DataDrop); ok {
 			over = true
 		}
 	} else if p.Term != nil { // 退出了：访达拖来的文件打开（不然落到终端视图自己那儿，写进没有 shell 的终端）
 		if drop, ok := wui.DropData(box, app.ExitedDrop); ok {
-			a.DropOnTerm(r, p, drop)
+			actApp.DropOnTerm(r, p, drop)
 		}
 	}
 	box.Children(func() {
@@ -385,21 +396,21 @@ func termPane(a *app.App, c *wui.Context, r *app.Repo, tab *app.TermTab, p *app.
 			})
 		case p.Term != nil:
 			tv := terminal.View(c.Key(paneKey{p.ID, p.Gen()}), p.Term).Fill()
-			if tab.Active == p && !p.Find.Open && a.Ws.Term.Rename == nil && a.Win().TakeTermFocus(tab, tab.InEditor) {
+			if tab.Active == p && !p.Find.Open && wsp.Term.Rename == nil && actWin.TakeTermFocus(tab, tab.InEditor) {
 				tv.Focus()
 			}
 			if p.Exited {
-				exitedBar(a.Term().ClosePane, a.Term().RestartPane, c, r, tab, p)
+				exitedBar(actTerm.ClosePane, actTerm.RestartPane, c, r, tab, p)
 			}
 			if p.Find.Open {
-				termFind(a.Term().EndTermFind, a.Term().SearchTerm, a.Win().TakeFocusOn, c, p)
+				termFind(actTerm.EndTermFind, actTerm.SearchTerm, actWin.TakeFocusOn, c, p)
 			}
 		}
 		if multi && tab.Active == p {
 			focusBar(c)
 		}
 		if multi && hover && !p.Find.Open {
-			paneClose(a.Term().ClosePane, c, r, tab, p)
+			paneClose(actTerm.ClosePane, c, r, tab, p)
 		}
 		if over {
 			wui.Box(c.Key("drop")).Absolute().Top(0).Left(0).Right(0).Bottom(0).Background(t.Accent.Alpha(0.08)).Border(2, t.Accent.Alpha(0.6))

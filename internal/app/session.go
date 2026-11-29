@@ -48,7 +48,7 @@ func (sp SpaceMod) session() *workspace.Session {
 	s.Layout = sp.a.Ed().layout(idx)
 	p := sp.a.keptPanels()
 	s.Panels = &p
-	if r := sp.a.Current(); r != nil {
+	if r := sp.a.Ws.Current(); r != nil {
 		s.Repo = r.Root
 	}
 	for _, r := range sp.a.Ws.Repos {

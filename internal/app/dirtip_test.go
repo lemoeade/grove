@@ -16,7 +16,7 @@ import (
 func TestDirTip(t *testing.T) {
 	root, ws := testutil.TempRepo(t)
 	a, wait := newTestApp(t, ws)
-	r := a.Current()
+	r := a.Ws.Current()
 	os.MkdirAll(filepath.Join(root, "d", "sub"), 0o755)
 	newest := time.Now().Add(-50 * time.Hour)
 	for name, size := range map[string]int{"d/x.txt": 10, "d/y.txt": 20, "d/sub/z.txt": 30} {
@@ -78,7 +78,7 @@ func TestEmptyDirsLazy(t *testing.T) {
 	}
 	os.WriteFile(filepath.Join(root, ".gitignore"), []byte("ign/\n"), 0o644)
 	a, wait := newTestApp(t, ws)
-	r := a.Current()
+	r := a.Ws.Current()
 	r.Expanded = true
 	r.Files.SetOpen("keep", true) // 会话里记着展开的：读好文件列表后也读它那一层
 	a.Repos().RefreshRepo(r, WhyManual)

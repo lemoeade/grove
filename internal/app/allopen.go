@@ -38,7 +38,7 @@ func (sp SpaceMod) AllOpen(q string) {
 		if i := sp.a.Ws.Editor.index(cur); i >= 0 {
 			sp.a.Ed().SelectDoc(i)
 		}
-		if r := sp.a.Current(); r != nil {
+		if r := sp.a.Ws.Current(); r != nil {
 			for _, t := range sp.a.Term().TermTabs(r) {
 				for _, p := range t.Panes() {
 					sp.a.Term().EnsurePane(r, p)

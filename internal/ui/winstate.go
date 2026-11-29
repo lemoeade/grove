@@ -86,22 +86,22 @@ type treeYield struct {
 	Scrolled bool
 }
 
-// winOf 是窗口 a 的 winState，第一次用时建。
-func winOf(a *app.App) *winState {
-	if s, ok := a.W.View.(*winState); ok {
+// winOf 是窗口 w 的 winState，第一次用时建。
+func winOf(w *app.Window) *winState {
+	if s, ok := w.View.(*winState); ok {
 		return s
 	}
 	s := &winState{}
 	s.outList.FollowEnd = true // 输出栏跟着最新一条
-	*a.ViewSlot() = s
+	*w.ViewSlot() = s
 	return s
 }
 
-// wsOf 是窗口 a 当前工作区的 wsView；工作区换了时先清空。
-func wsOf(a *app.App) *wsView {
-	s := winOf(a)
-	if s.ws.of != a.Ws {
-		s.ws = wsView{of: a.Ws}
+// wsOf 是窗口 w 上工作区 space 的 wsView；工作区换了时先清空。
+func wsOf(w *app.Window, space *app.Workspace) *wsView {
+	s := winOf(w)
+	if s.ws.of != space {
+		s.ws = wsView{of: space}
 	}
 	return &s.ws
 }

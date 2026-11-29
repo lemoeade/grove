@@ -15,7 +15,7 @@ import (
 func TestCommitAll(t *testing.T) {
 	root, ws := testutil.TempRepo(t)
 	a, wait := newTestApp(t, ws)
-	r := a.Current()
+	r := a.Ws.Current()
 	a.Repos().RefreshRepo(r, WhyManual)
 	wait("读状态", idle(r))
 	if !r.CommitsAll() || r.Status.Untracked == 0 {
@@ -42,7 +42,7 @@ func TestCommitAll(t *testing.T) {
 func TestCommitAllStageFails(t *testing.T) {
 	root, ws := testutil.TempRepo(t)
 	a, wait := newTestApp(t, ws)
-	r := a.Current()
+	r := a.Ws.Current()
 	a.Repos().RefreshRepo(r, WhyManual)
 	wait("读状态", idle(r))
 	head := testutil.GitOut(t, root, "rev-parse", "HEAD")
@@ -67,7 +67,7 @@ func TestCommitAllStageFails(t *testing.T) {
 func TestCommitAllBlocked(t *testing.T) {
 	root, ws := testutil.TempRepo(t)
 	a, wait := newTestApp(t, ws)
-	r := a.Current()
+	r := a.Ws.Current()
 	a.Repos().RefreshRepo(r, WhyManual)
 	wait("读状态", idle(r))
 	head := testutil.GitOut(t, root, "rev-parse", "HEAD")
@@ -131,7 +131,7 @@ func TestCommitPush(t *testing.T) {
 	repo.Write("a.txt", "b\n")
 	a, wait := newTestApp(t, testutil.Workspace(t, repo.Root))
 	a.W.Shared.Settings.AutoPush = false
-	r := a.Current()
+	r := a.Ws.Current()
 	a.Repos().RefreshRepo(r, WhyManual)
 	wait("读状态", idle(r))
 

@@ -968,7 +968,7 @@ func TestWindowsRouteDirs(t *testing.T) {
 	}
 	h.w.Route([]string{sub})
 	h.q.Drain()
-	if len(h.w.Apps) != 4 || h.w.Focused() != b || b.Current() == nil || b.Current().Root != b.Ws.Repos[0].Root {
+	if len(h.w.Apps) != 4 || h.w.Focused() != b || b.Ws.Current() == nil || b.Ws.Current().Root != b.Ws.Repos[0].Root {
 		t.Errorf("开着的仓库应叫到前面并跳到它：%v focused=%q", openPaths(h.w), h.w.Focused().Ws.WsPath)
 	}
 	h.w.Route([]string{roots[0]})

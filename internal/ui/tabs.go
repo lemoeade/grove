@@ -3,6 +3,7 @@ package ui
 import (
 	"cmp"
 	"fmt"
+	"github.com/egoist/mygo/transfer"
 	"slices"
 
 	wui "github.com/egoist/mygo/ui"
@@ -21,18 +22,42 @@ import (
 // 内容上面的几种提示条（冲突、编码、大文件、终端输出、设置、搜索结果、替换）和 Diff 的底栏、块 / 行级操作。
 // 状态栏里关于当前标签的几项和它们的菜单在 statusdoc.go。
 
+// mainAreaAppActs 是 mainArea（连同它传下去的函数）用到的 App 方法。
+type mainAreaAppActs interface {
+	AfterFrame(fn func())
+	DropOnDoc(d *docs.Doc, drop transfer.Drop)
+	DropOnTerm(r *app.Repo, p *app.TermPane, drop transfer.Drop)
+	Exec(id string)
+	Fail(title string, err error)
+	RevealDoc(d *docs.Doc)
+	ShowToast(msg string)
+	UseRepo(r *app.Repo)
+}
+
 // mainArea 是主区：一组编辑器，或分屏的几组（左右 / 上下、可以嵌套），组之间一条 4 pt 能拖的缝。
-func mainArea(a *app.App, c *wui.Context) {
-	edNode(a, c, a.Ed().Editors(), "")
+func mainArea(win *app.Window, wsp *app.Workspace, actApp mainAreaAppActs, actEd app.EdMod, actGit app.GitMod, actHist app.HistMod, actLSP app.LSPMod, actMD app.MDMod, actOps app.OpsMod, actPalette app.PaletteMod, actPrefs app.PrefsMod, actRepos app.ReposMod, actSearch app.SearchMod, actTerm app.TermMod, actTree app.TreeMod, actWin app.WinMod, actWt app.WtMod, c *wui.Context) {
+	edNode(win, wsp, actApp, actEd, actGit, actHist, actLSP, actMD, actOps, actPalette, actPrefs, actRepos, actSearch, actTerm, actTree, actWin, actWt, c, actEd.Editors(), "")
 }
 
 type groupKey struct{ g *app.Group }
 
+// edNodeAppActs 是 edNode（连同它传下去的函数）用到的 App 方法。
+type edNodeAppActs interface {
+	AfterFrame(fn func())
+	DropOnDoc(d *docs.Doc, drop transfer.Drop)
+	DropOnTerm(r *app.Repo, p *app.TermPane, drop transfer.Drop)
+	Exec(id string)
+	Fail(title string, err error)
+	RevealDoc(d *docs.Doc)
+	ShowToast(msg string)
+	UseRepo(r *app.Repo)
+}
+
 // edNode 画编辑器组的拆分树：叶子是一组（自己一张卡片），别的是左右（Row）/ 上下排开的两半，中间一条能拖的缝
 // （和终端分屏同一个 splitDivider）。
-func edNode(a *app.App, c *wui.Context, n *app.EdNode, path string) {
+func edNode(win *app.Window, wsp *app.Workspace, actApp edNodeAppActs, actEd app.EdMod, actGit app.GitMod, actHist app.HistMod, actLSP app.LSPMod, actMD app.MDMod, actOps app.OpsMod, actPalette app.PaletteMod, actPrefs app.PrefsMod, actRepos app.ReposMod, actSearch app.SearchMod, actTerm app.TermMod, actTree app.TreeMod, actWin app.WinMod, actWt app.WtMod, c *wui.Context, n *app.EdNode, path string) {
 	if n.G != nil {
-		groupCard(a, c.Key(groupKey{n.G}), n.G)
+		groupCard(win, wsp, actApp, actEd, actGit, actHist, actLSP, actMD, actOps, actPalette, actPrefs, actRepos, actSearch, actTerm, actTree, actWin, actWt, c.Key(groupKey{n.G}), n.G)
 		return
 	}
 	share := n.Share()
@@ -49,32 +74,44 @@ func edNode(a *app.App, c *wui.Context, n *app.EdNode, path string) {
 	box.Grow(1).Basis(0).MinWidth(0).MinHeight(0).AlignItems(wui.Stretch)
 	box.Children(func() {
 		wui.Column(c.Key("a")).Grow(n.Ratio).Basis(0).MinWidth(0).MinHeight(0).AlignItems(wui.Stretch).Children(func() {
-			edNode(a, c, na, path+"a")
+			edNode(win, wsp, actApp, actEd, actGit, actHist, actLSP, actMD, actOps, actPalette, actPrefs, actRepos, actSearch, actTerm, actTree, actWin, actWt, c, na, path+"a")
 		})
 		splitDivider(c, n.Row, share, box)
 		wui.Column(c.Key("b")).Grow(1 - n.Ratio).Basis(0).MinWidth(0).MinHeight(0).AlignItems(wui.Stretch).Children(func() {
-			edNode(a, c, nb, path+"b")
+			edNode(win, wsp, actApp, actEd, actGit, actHist, actLSP, actMD, actOps, actPalette, actPrefs, actRepos, actSearch, actTerm, actTree, actWin, actWt, c, nb, path+"b")
 		})
 	})
+}
+
+// groupCardAppActs 是 groupCard（连同它传下去的函数）用到的 App 方法。
+type groupCardAppActs interface {
+	AfterFrame(fn func())
+	DropOnDoc(d *docs.Doc, drop transfer.Drop)
+	DropOnTerm(r *app.Repo, p *app.TermPane, drop transfer.Drop)
+	Exec(id string)
+	Fail(title string, err error)
+	RevealDoc(d *docs.Doc)
+	ShowToast(msg string)
+	UseRepo(r *app.Repo)
 }
 
 // groupCard 是一组编辑器：自己一张卡片，一条标签条，下面是当前标签的内容——编辑器、图片、只读的历史版本，
 // 或 Diff（底部一行说明比较的两侧、+/− 统计和 局部 | 全文、并排 | 统一 两组切换）。
 // 分屏时键盘进到哪组哪组就是有键盘的组（顶上一条强调色细线，和终端分屏同一个记号）；拖着标签进到内容区
 // 按五块画落点预览，松开才搬 / 分（dropZone）。
-func groupCard(a *app.App, c *wui.Context, g *app.Group) {
+func groupCard(win *app.Window, wsp *app.Workspace, actApp groupCardAppActs, actEd app.EdMod, actGit app.GitMod, actHist app.HistMod, actLSP app.LSPMod, actMD app.MDMod, actOps app.OpsMod, actPalette app.PaletteMod, actPrefs app.PrefsMod, actRepos app.ReposMod, actSearch app.SearchMod, actTerm app.TermMod, actTree app.TreeMod, actWin app.WinMod, actWt app.WtMod, c *wui.Context, g *app.Group) {
 	box := wui.Column(c).Grow(1).MinHeight(0).MinWidth(0)
-	gv := wsOf(a).group(g)
+	gv := wsOf(win, wsp).group(g)
 	if fw := box.FocusWithin(); fw != gv.hadFocus {
 		gv.hadFocus = fw
 		if fw {
-			a.Ed().FocusGroup(g)
+			actEd.FocusGroup(g)
 		}
 	}
 	if b := box.Bounds(); b.W > 0 {
-		a.NoteGroupSize(g, b.W, b.H)
+		g.NoteSize(b.W, b.H)
 	}
-	ds, sel := a.Ed().GroupDocs(g)
+	ds, sel := actEd.GroupDocs(g)
 	var d *docs.Doc
 	if sel >= 0 && sel < len(ds) {
 		d = ds[sel]
@@ -82,26 +119,26 @@ func groupCard(a *app.App, c *wui.Context, g *app.Group) {
 	if d == nil {
 		gv.tabShown = nil // 标签都关了：别留着最后那个（连同它的缓冲区）
 	}
-	split, focused := a.Ed().Split(), g == a.Ed().FocusedGroup()
+	split, focused := actEd.Split(), g == actEd.FocusedGroup()
 	// 分屏时程序换了组（搬标签、收组、‹ ›）：先把键盘给这张卡片，内容里的编辑器再拿过去；Diff、预览、图片
 	// 拿不了也行，键盘至少离开了原来那组，回去点它才算进去
-	want := split && focused && a.Win().WantsFocus(app.FocusEditor) && d != nil && !d.Loading
+	want := split && focused && actWin.WantsFocus(app.FocusEditor) && d != nil && !d.Loading
 	if want {
 		box.Focus()
 	}
-	rows := treeDropOn(wsOf(a), a.Tree().OpenDropped, box, g)
+	rows := treeDropOn(wsOf(win, wsp), actTree.OpenDropped, box, g)
 	card(c, box, func() {
 		t := c.Theme()
 		if len(ds) > 0 {
-			tabBar(a, c.Key("tabs"), g, d, rows)
+			tabBar(win, wsp, actApp, actEd, actGit, actHist, actMD, actOps, actTerm, actTree, c.Key("tabs"), g, d, rows)
 		}
 		body := wui.Column(c.Key("body")).Grow(1).MinHeight(0).AlignItems(wui.Stretch)
-		side := dropSide(a.Ed().CanDrop, a.Ed().DropDoc, g, body)
+		side := dropSide(actEd.CanDrop, actEd.DropDoc, g, body)
 		if rows && len(ds) == 0 { // 没有标签条：整个内容区当落点
 			side = app.SideCenter
 		}
 		body.Children(func() {
-			groupContent(a, c, d, focused)
+			groupContent(win, wsp, actApp, actEd, actGit, actHist, actLSP, actMD, actOps, actPalette, actPrefs, actRepos, actSearch, actTerm, actTree, actWin, actWt, c, d, focused)
 			if side != app.SideNone {
 				b := body.Bounds()
 				x, y, w, h := app.DropRect(side, b.W, b.H)
@@ -114,7 +151,7 @@ func groupCard(a *app.App, c *wui.Context, g *app.Group) {
 		}
 	})
 	if want {
-		a.Win().DropFocus(app.FocusEditor)
+		actWin.DropFocus(app.FocusEditor)
 	}
 }
 
@@ -153,50 +190,65 @@ func treeDropOn(ws *wsView, openDropped func(d app.TreeDrag, g *app.Group), box 
 	return ok && v.HasFiles()
 }
 
+// groupContentAppActs 是 groupContent（连同它传下去的函数）用到的 App 方法。
+type groupContentAppActs interface {
+	DropOnDoc(d *docs.Doc, drop transfer.Drop)
+	DropOnTerm(r *app.Repo, p *app.TermPane, drop transfer.Drop)
+	Exec(id string)
+	Fail(title string, err error)
+	ShowToast(msg string)
+	UseRepo(r *app.Repo)
+}
+
 // groupContent 是一组的当前标签的内容；没有标签时是空状态。
-func groupContent(a *app.App, c *wui.Context, d *docs.Doc, focused bool) {
+func groupContent(win *app.Window, wsp *app.Workspace, actApp groupContentAppActs, actEd app.EdMod, actGit app.GitMod, actHist app.HistMod, actLSP app.LSPMod, actMD app.MDMod, actOps app.OpsMod, actPalette app.PaletteMod, actPrefs app.PrefsMod, actRepos app.ReposMod, actSearch app.SearchMod, actTerm app.TermMod, actTree app.TreeMod, actWin app.WinMod, actWt app.WtMod, c *wui.Context, d *docs.Doc, focused bool) {
 	t := c.Theme()
 	switch {
-	case d == nil && a.Ws.WsPath == "":
+	case d == nil && wsp.WsPath == "":
 		message(c, iconLayers, i18n.T("没有打开的工作区"), app.KeyHint("file.openFolder", "%s 打开一个文件夹，或用侧栏的按钮打开工作区文件", "从文件菜单打开一个文件夹，或用侧栏的按钮打开工作区文件"), t.TextMuted)
-	case d == nil && len(a.Ws.Repos) == 0:
+	case d == nil && len(wsp.Repos) == 0:
 		message(c, iconLayers, i18n.T("没有仓库"), app.KeyHint("repo.add", "用侧栏的 + 或 %s 添加一个 Git 仓库", "用侧栏的 + 添加一个 Git 仓库"), t.TextMuted)
 	case d == nil:
-		startPage(a, c)
+		startPage(win, wsp, actApp, actEd, actPalette, actWt, c)
 	case d.Kind == docs.Diff:
-		diffContent(a, c, d)
+		diffContent(win, wsp, actEd, actGit, actMD, actOps, actRepos, c, d)
 	case d.Kind == docs.ReplacePreview:
-		replaceContent(a, c, d)
+		replaceContent(win, wsp, actEd, actGit, actMD, actOps, actRepos, actSearch, c, d)
 	case d.Kind == docs.RefactorPreview:
-		refactorContent(a, c, d, focused)
+		refactorContent(win, wsp, actEd, actGit, actLSP, actMD, actOps, actRepos, actWin, c, d, focused)
 	case d.Kind == docs.Compare:
-		compareContent(a, c, d)
+		compareContent(win, wsp, actEd, actGit, actMD, actOps, actRepos, c, d)
 	case d.Kind == docs.Rebase:
-		rebaseContent(a.W.Settings(), wsOf(a), a.Ed(), a.Ops(), a.Win(), c, d, focused)
+		rebaseContent(win.Settings(), wsOf(win, wsp), actEd, actOps, actWin, c, d, focused)
 	case d.Kind == docs.Term:
-		termDoc(a, c, d, focused)
+		termDoc(wsp, actApp, actTerm, actTree, actWin, c, d, focused)
 	case d.Kind == docs.MDPreview:
 		if focused {
-			a.Win().DropFocus(app.FocusEditor)
+			actWin.DropFocus(app.FocusEditor)
 		}
-		markdownPreview(a, c, d)
+		markdownPreview(win, actApp, actEd, actMD, actPrefs, c, d)
 	default:
-		docContent(a, c, d, focused)
+		docContent(win, wsp, actApp, actEd, actHist, actLSP, actMD, actOps, actPalette, actPrefs, actRepos, actSearch, actTerm, actWin, c, d, focused)
 	}
 }
 
+// termDocAppActs 是 termDoc（连同它传下去的函数）用到的 App 方法。
+type termDocAppActs interface {
+	DropOnTerm(r *app.Repo, p *app.TermPane, drop transfer.Drop)
+}
+
 // termDoc 是编辑器区的终端标签：和底栏同一套分屏树（termNode），切到这个标签时键盘给它有键盘的那一格。
-func termDoc(a *app.App, c *wui.Context, d *docs.Doc, focused bool) {
-	r, tab := a.Term().TermTabOf(d)
+func termDoc(wsp *app.Workspace, actApp termDocAppActs, actTerm app.TermMod, actTree app.TreeMod, actWin app.WinMod, c *wui.Context, d *docs.Doc, focused bool) {
+	r, tab := actTerm.TermTabOf(d)
 	if tab == nil { // 终端已经没了（不该有：关终端时连标签一起关）
 		message(c, iconTerminal, i18n.T("终端已经关了"), "", c.Theme().TextMuted)
 		return
 	}
-	if focused && a.Win().TakeFocus(app.FocusEditor) {
-		a.Term().FocusTermTab(tab)
+	if focused && actWin.TakeFocus(app.FocusEditor) {
+		actTerm.FocusTermTab(tab)
 	}
 	wui.Box(c).Grow(1).MinHeight(0).Children(func() {
-		termNode(a, c.Key(termTabKey{r.Root, tab.Num}), r, tab, tab.Root, "")
+		termNode(wsp, actApp, actTerm, actTree, actWin, c.Key(termTabKey{r.Root, tab.Num}), r, tab, tab.Root, "")
 	})
 }
 
@@ -236,26 +288,32 @@ func termDocTools(act termDocToolsActs, c *wui.Context, d *docs.Doc) {
 	iconButton(c, iconBottombar, i18n.T("挪回底栏"), func() { act.MoveTermToBottom(d) })
 }
 
+// tabBarAppActs 是 tabBar（连同它传下去的函数）用到的 App 方法。
+type tabBarAppActs interface {
+	AfterFrame(fn func())
+	RevealDoc(d *docs.Doc)
+}
+
 // tabBar 是一组的卡片头：横向滚动的标签，右端是当前标签的动作（保存、看 diff、在编辑器打开；Diff 标签还有 diffTools）。
 // 点别的组的这些按钮先把键盘换到那组，打开的东西也落在那组。rows：文件树的行拖着停在这组上、松手会开。
-func tabBar(a *app.App, c *wui.Context, g *app.Group, d *docs.Doc, rows bool) {
-	in := func(fn func()) func() { return func() { a.Ed().FocusGroup(g); fn() } }
+func tabBar(win *app.Window, wsp *app.Workspace, actApp tabBarAppActs, actEd app.EdMod, actGit app.GitMod, actHist app.HistMod, actMD app.MDMod, actOps app.OpsMod, actTerm app.TermMod, actTree app.TreeMod, c *wui.Context, g *app.Group, d *docs.Doc, rows bool) {
+	in := func(fn func()) func() { return func() { actEd.FocusGroup(g); fn() } }
 	bar := cardHeader(c).Padding(0, 6, 0, 0).Gap(4) // 左边 0：第一个标签贴着卡片左边
 	if rows {                                       // 文件树的行拖着停在这组上：同文件树里能放的目录行
 		bar.Background(c.Theme().Accent.Alpha(0.12))
 	}
 	bar.Children(func() {
-		tabStrip(a, c, g)
+		tabStrip(win, wsp, actApp, actEd, actGit, actHist, actTerm, c, g)
 		if d == nil {
 			return
 		}
-		r := a.Ed().RepoOf(d)
+		r := actEd.RepoOf(d)
 		if d.Kind == docs.File && !d.Preview && d.CanPreview() && docs.IsMarkdown(d.Name()) { // VS Code 标题栏的“在旁边打开预览”
 			tip := i18n.T("在旁边打开预览（左右并排，跟着编辑器滚）")
-			if a.Ed().SidePreviewOf(d) != nil {
+			if actEd.SidePreviewOf(d) != nil {
 				tip = i18n.T("关掉旁边的预览")
 			}
-			iconButton(c, iconColumns, app.Tip(tip, "view.markdownSidePreview"), in(a.Ed().ToggleSidePreview))
+			iconButton(c, iconColumns, app.Tip(tip, "view.markdownSidePreview"), in(actEd.ToggleSidePreview))
 		}
 		// 照 VS Code 的编辑器标题栏：Markdown 只放“在旁边打开预览”，就地预览（⇧⌘V）走快捷键和菜单；已经在就地预览里时留一个回源码的按钮。SVG 照旧
 		if d.CanPreview() && (d.Preview || !docs.IsMarkdown(d.Name())) {
@@ -266,38 +324,38 @@ func tabBar(a *app.App, c *wui.Context, g *app.Group, d *docs.Doc, rows bool) {
 			if d.Preview {
 				ic, tip = iconCode, i18n.T("显示源码")
 			}
-			iconButton(c, ic, app.Tip(tip, "view.markdownPreview"), in(a.MD().TogglePreview))
+			iconButton(c, ic, app.Tip(tip, "view.markdownPreview"), in(actMD.TogglePreview))
 		}
 		if d.Kind == docs.MDPreview {
-			iconButton(c, iconCode, app.Tip(i18n.T("关掉旁边的预览，回到源文件"), "view.markdownSidePreview"), in(a.Ed().ToggleSidePreview))
+			iconButton(c, iconCode, app.Tip(i18n.T("关掉旁边的预览，回到源文件"), "view.markdownSidePreview"), in(actEd.ToggleSidePreview))
 		}
 		if d.Modified() || app.DiffDirty(d) {
-			iconButton(c, iconSave, app.Tip(i18n.T("保存（写回磁盘）"), "file.save"), func() { a.Ed().Save(d) })
+			iconButton(c, iconSave, app.Tip(i18n.T("保存（写回磁盘）"), "file.save"), func() { actEd.Save(d) })
 		}
 		switch d.Kind {
 		case docs.Term:
-			termDocTools(a.Term(), c, d)
+			termDocTools(actTerm, c, d)
 		case docs.Diff:
-			diffTools(a.W.Layout(), a.Ops(), a.Ed(), c, d, in, r != nil && d.Change.Code != 'D')
+			diffTools(win.Layout(), actOps, actEd, c, d, in, r != nil && d.Change.Code != 'D')
 		case docs.ReplacePreview:
-			diffTools(a.W.Layout(), a.Ops(), a.Ed(), c, d, in, r != nil)
+			diffTools(win.Layout(), actOps, actEd, c, d, in, r != nil)
 		case docs.RefactorPreview:
-			diffTools(a.W.Layout(), a.Ops(), a.Ed(), c, d, in, false)
+			diffTools(win.Layout(), actOps, actEd, c, d, in, false)
 		case docs.Compare:
-			diffTools(a.W.Layout(), a.Ops(), a.Ed(), c, d, in, true)
+			diffTools(win.Layout(), actOps, actEd, c, d, in, true)
 		}
 		switch {
 		case d.Kind == docs.File && r != nil && app.ChangedIn(r, d.Rel) != 0:
-			iconButton(c, iconDiff, i18n.T("查看它的 diff"), in(func() { a.Ed().ShowDiffFor(r, d.Rel) }))
+			iconButton(c, iconDiff, i18n.T("查看它的 diff"), in(func() { actEd.ShowDiffFor(r, d.Rel) }))
 		case d.Kind == docs.Diff && r != nil && d.Change.Kind == git.InCommit && d.Change.Code != 'D':
-			iconButton(c, iconFile, i18n.T("在编辑器里查看此版本"), in(func() { a.Ed().OpenVersion(r, d.Change) }))
+			iconButton(c, iconFile, i18n.T("在编辑器里查看此版本"), in(func() { actEd.OpenVersion(r, d.Change) }))
 		case d.Kind == docs.Diff && r != nil && d.Change.Code != 'D', d.Kind == docs.ReplacePreview && r != nil:
-			iconButton(c, iconFile, i18n.T("在编辑器中打开"), in(func() { a.Ed().OpenFile(r, d.Rel, true) }))
+			iconButton(c, iconFile, i18n.T("在编辑器中打开"), in(func() { actEd.OpenFile(r, d.Rel, true) }))
 		case d.Kind == docs.Compare && d.Snapshot != 0: // 本地历史 ↔ 工作区
-			iconButton(c, iconUndo, i18n.T("恢复到这一份"), in(func() { a.Hist().RestoreSnapshot(d) }))
-			iconButton(c, iconFile, i18n.T("在编辑器中打开"), in(func() { a.Ed().OpenPath(d.Compare.Right) }))
+			iconButton(c, iconUndo, i18n.T("恢复到这一份"), in(func() { actHist.RestoreSnapshot(d) }))
+			iconButton(c, iconFile, i18n.T("在编辑器中打开"), in(func() { actEd.OpenPath(d.Compare.Right) }))
 		case d.Kind == docs.Compare:
-			iconButton(c, iconFile, i18n.T("在编辑器中打开左边的文件"), in(func() { a.Tree().CompareLeft(d) }))
+			iconButton(c, iconFile, i18n.T("在编辑器中打开左边的文件"), in(func() { actTree.CompareLeft(d) }))
 		}
 	})
 }
@@ -305,13 +363,19 @@ func tabBar(a *app.App, c *wui.Context, g *app.Group, d *docs.Doc, rows bool) {
 // stripHidden 是标签条的滚动区比标签条高出、裁掉的那一截：mygo 横向滚动条的轨道（条宽 6，上下各 3）。
 const stripHidden = 12
 
+// tabStripAppActs 是 tabStrip（连同它传下去的函数）用到的 App 方法。
+type tabStripAppActs interface {
+	AfterFrame(fn func())
+	RevealDoc(d *docs.Doc)
+}
+
 // tabStrip 是一组横向滚动的编辑器标签，占满标签条除了右端按钮以外的地方。
-func tabStrip(a *app.App, c *wui.Context, g *app.Group) {
-	ds, sel := a.Ed().GroupDocs(g)
-	scrollStrip(c, &wsOf(a).group(g).strip, true, func() {
+func tabStrip(win *app.Window, wsp *app.Workspace, actApp tabStripAppActs, actEd app.EdMod, actGit app.GitMod, actHist app.HistMod, actTerm app.TermMod, c *wui.Context, g *app.Group) {
+	ds, sel := actEd.GroupDocs(g)
+	scrollStrip(c, &wsOf(win, wsp).group(g).strip, true, func() {
 		// 画的是一份拷贝：右键菜单里关标签、拖标签放下都在这一圈里改组里的标签
 		for i, x := range slices.Clone(ds) {
-			tab(a, c.Key(x), g, i, x, i == sel)
+			tab(win, wsp, actApp, actEd, actGit, actHist, actTerm, c.Key(x), g, i, x, i == sel)
 		}
 	})
 }
@@ -340,28 +404,34 @@ func scrollStrip(c *wui.Context, s *wui.ScrollState, grow bool, fn func()) {
 	})
 }
 
-func tab(a *app.App, c *wui.Context, g *app.Group, i int, d *docs.Doc, active bool) {
+// tabAppActs 是 tab（连同它传下去的函数）用到的 App 方法。
+type tabAppActs interface {
+	AfterFrame(fn func())
+	RevealDoc(d *docs.Doc)
+}
+
+func tab(win *app.Window, wsp *app.Workspace, actApp tabAppActs, actEd app.EdMod, actGit app.GitMod, actHist app.HistMod, actTerm app.TermMod, c *wui.Context, g *app.Group, i int, d *docs.Doc, active bool) {
 	t := c.Theme()
-	tr, tt := a.Term().TermTabOf(d) // 编辑器区的终端：双击改名（同底栏的终端标签）
-	if tt != nil && a.Term().TermRenaming(tt) != nil {
-		renameTab(wsOf(a), a.Term(), c, tr, tt)
+	tr, tt := actTerm.TermTabOf(d) // 编辑器区的终端：双击改名（同底栏的终端标签）
+	if tt != nil && actTerm.TermRenaming(tt) != nil {
+		renameTab(wsOf(win, wsp), actTerm, c, tr, tt)
 		return
 	}
 	// 当前标签和卡身同色、盖住卡片头底下那条线；别的标签是头上的一个圆角块，悬停才有底色
 	el := tooltip(c, panelTab(c, active).Label(i18n.Tf("标签 %s", d.Title)), d.Where())
-	ctxMenu(wsOf(a), c, el, menuOwner{"tab", fmt.Sprintf("%p", d)}, func(m menu) { tabMenu(a, m, d) })
+	ctxMenu(wsOf(win, wsp), c, el, menuOwner{"tab", fmt.Sprintf("%p", d)}, func(m menu) { tabMenu(win, actApp, actEd, actGit, actHist, actTerm, m, d) })
 	hover := el.Hovered()
-	if gv := wsOf(a).group(g); active && gv.tabShown != d { // 换了当前标签（点、新开的、关掉别的、后退 / 前进）：滚到看得见
+	if gv := wsOf(win, wsp).group(g); active && gv.tabShown != d { // 换了当前标签（点、新开的、关掉别的、后退 / 前进）：滚到看得见
 		gv.tabShown = d
 		el.ScrollIntoView()
 	}
 	if el.Clicked() {
-		a.Ed().SelectIn(g, i)
+		actEd.SelectIn(g, i)
 	}
 	if el.DoubleClicked() {
-		a.Ed().PinTab(d)
+		actEd.PinTab(d)
 		if tt != nil {
-			a.Term().StartRenameTerm(tr, tt)
+			actTerm.StartRenameTerm(tr, tt)
 		}
 	}
 	// 拖标签换位置：拖到哪个标签上就放到它的位置，那一边画一条强调色的竖线；别的组的标签拖过来插在它左边
@@ -371,19 +441,19 @@ func tab(a *app.App, c *wui.Context, g *app.Group, i int, d *docs.Doc, active bo
 	}
 	over, _ := wui.DragOver[*docs.Doc](el)
 	if v, ok := wui.Drop[*docs.Doc](el); ok && v != d {
-		a.Ed().DropOnTab(v, d)
+		actEd.DropOnTab(v, d)
 	}
 	el.Children(func() {
 		if over != nil && over != d {
-			ds, _ := a.Ed().GroupDocs(g)
+			ds, _ := actEd.GroupDocs(g)
 			dropMark(c, !slices.Contains(ds, over) || slices.Index(ds, over) > i)
 		}
-		docGlyph(a.W.Settings(), a.Term().TabAgent, a.Term().TermTabOf, c, d, false)
-		if r := a.Ed().RepoOf(d); r != nil && r != a.Current() {
+		docGlyph(win.Settings(), actTerm.TabAgent, actTerm.TermTabOf, c, d, false)
+		if r := actEd.RepoOf(d); r != nil && r != wsp.Current() {
 			wui.Text(c, r.Name+" /").FontSize(11).TextColor(t.TextMuted).SingleLine().Shrink(0).Margin(0, 0, textNudge, 0)
 		}
 		fg := panelTabColor(c, el, active)
-		if active && g != a.Ed().FocusedGroup() && !hover { // 别的组的当前标签也是灰的：键盘不在那儿
+		if active && g != actEd.FocusedGroup() && !hover { // 别的组的当前标签也是灰的：键盘不在那儿
 			fg = t.TextMuted
 		}
 		title := panelTabText(c, d.Title, fg)
@@ -394,7 +464,7 @@ func tab(a *app.App, c *wui.Context, g *app.Group, i int, d *docs.Doc, active bo
 			tip := i18n.Tf("同一个文件的第 %d 份，改动是同一份", d.Copy+1)
 			tooltip(c, wui.Icon(c.Key("copy"), iconCopy).FontSize(iconInline).TextColor(t.TextMuted).Shrink(0).Margin(0, 0, textNudge, 0).Label(tip), tip)
 		}
-		tabClose(a.Ed().CloseDoc, c, d, active, hover)
+		tabClose(actEd.CloseDoc, c, d, active, hover)
 	})
 }
 
@@ -473,8 +543,16 @@ func tabClose(closeDoc func(d *docs.Doc), c *wui.Context, d *docs.Doc, active, h
 	}
 }
 
+// docContentAppActs 是 docContent（连同它传下去的函数）用到的 App 方法。
+type docContentAppActs interface {
+	DropOnDoc(d *docs.Doc, drop transfer.Drop)
+	Exec(id string)
+	Fail(title string, err error)
+	ShowToast(msg string)
+}
+
 // docContent 是文件 / 历史版本标签的内容；focused 是它在有键盘的那组（给编辑器的焦点请求只归那组）。
-func docContent(a *app.App, c *wui.Context, d *docs.Doc, focused bool) {
+func docContent(win *app.Window, wsp *app.Workspace, actApp docContentAppActs, actEd app.EdMod, actHist app.HistMod, actLSP app.LSPMod, actMD app.MDMod, actOps app.OpsMod, actPalette app.PaletteMod, actPrefs app.PrefsMod, actRepos app.ReposMod, actSearch app.SearchMod, actTerm app.TermMod, actWin app.WinMod, c *wui.Context, d *docs.Doc, focused bool) {
 	t := c.Theme()
 	switch {
 	case d.Loading:
@@ -483,55 +561,55 @@ func docContent(a *app.App, c *wui.Context, d *docs.Doc, focused bool) {
 		message(c, iconAlert, d.Info, d.Where(), t.TextMuted)
 	case d.Image != nil:
 		if bm, bad := bitmapOf(d, 0, d.Image); bm != nil {
-			imageView(a.MD().CanHex, a.MD().SetHex, a.Win().TakeFocus, c, d, bm, focused)
+			imageView(actMD.CanHex, actMD.SetHex, actWin.TakeFocus, c, d, bm, focused)
 		} else {
 			message(c, iconAlert, i18n.Tf("图片解码失败：%s", bad), d.Where(), t.TextMuted)
 		}
 	case d.Buf != nil && d.Preview:
 		if d.Conflict {
-			conflictBar(a.Ed().KeepMine, a.Ed().Reload, c, d)
+			conflictBar(actEd.KeepMine, actEd.Reload, c, d)
 		}
 		if encodingReadOnly(d) {
-			encodingBar(wsOf(a), a.Ed().ReopenWithEncoding, a.Ed().ConvertUTF8, c, d)
+			encodingBar(wsOf(win, wsp), actEd.ReopenWithEncoding, actEd.ConvertUTF8, c, d)
 		}
 		if docs.IsSVG(d.Name()) {
-			svgPreview(a.MD(), a.Win(), c, d, focused)
+			svgPreview(actMD, actWin, c, d, focused)
 			break
 		}
 		if focused {
-			a.Win().DropFocus(app.FocusEditor)
+			actWin.DropFocus(app.FocusEditor)
 		}
-		markdownPreview(a, c, d)
+		markdownPreview(win, actApp, actEd, actMD, actPrefs, c, d)
 	case d.Buf != nil:
 		mdHidden(d)
 		if d.Conflict {
-			conflictBar(a.Ed().KeepMine, a.Ed().Reload, c, d)
+			conflictBar(actEd.KeepMine, actEd.Reload, c, d)
 		}
 		switch {
 		case d.Hex:
-			hexBar(a.MD().CanHex, a.MD().OpenDefault, a.MD().SetHex, c, d)
+			hexBar(actMD.CanHex, actMD.OpenDefault, actMD.SetHex, c, d)
 		case d.Big:
 			bigBar(c, d)
 		case d.NoBase:
 			noBaseLine(c)
 		}
 		if encodingReadOnly(d) {
-			encodingBar(wsOf(a), a.Ed().ReopenWithEncoding, a.Ed().ConvertUTF8, c, d)
+			encodingBar(wsOf(win, wsp), actEd.ReopenWithEncoding, actEd.ConvertUTF8, c, d)
 		}
 		if d.Kind == docs.TermText {
-			termTextBar(a.Term().CanRefreshTermText, a.Term().CopyTermText, a.Term().RefreshTermText, c, d)
+			termTextBar(actTerm.CanRefreshTermText, actTerm.CopyTermText, actTerm.RefreshTermText, c, d)
 		}
 		if d.Kind == docs.SearchDoc {
-			searchDocBar(wsOf(a), a.Search().ResearchSearchDoc, a.Search().SetSearchLines, c, d)
+			searchDocBar(wsOf(win, wsp), actSearch.ResearchSearchDoc, actSearch.SetSearchLines, c, d)
 		}
 		if d.Kind == docs.SettingsDoc {
-			settingsDocBar(a.Prefs().RegenSettingsDoc, c, d)
+			settingsDocBar(actPrefs.RegenSettingsDoc, c, d)
 		}
-		blocks, flagged := a.Ops().Conflicted(d)
+		blocks, flagged := actOps.Conflicted(d)
 		if len(blocks) > 0 || flagged {
-			mergeBar(a.Ops(), a.Ed(), c, d, blocks, flagged)
+			mergeBar(actOps, actEd, c, d, blocks, flagged)
 		}
-		a.MD().EditorOptions(d)
+		actMD.EditorOptions(d)
 		if d.Top > 0 { // 恢复的标签：第一帧就滚（光标在视野里就不再动），光标不在视野里第一帧会被挪走，排过版再滚一次
 			d.ScrollTo(d.Top)
 			if _, last := d.VisibleLines(); last > 0 {
@@ -540,22 +618,22 @@ func docContent(a *app.App, c *wui.Context, d *docs.Doc, focused bool) {
 				c.Invalidate()
 			}
 		}
-		keys := docKeys(a, d, blocks)
+		keys := docKeys(actLSP, actOps, d, blocks)
 		if d.Kind == docs.SearchDoc {
-			keys = searchDocKeys(a.W.Update, a.Search().OpenSearchHit, c, d, keys)
+			keys = searchDocKeys(win.Update, actSearch.OpenSearchHit, c, d, keys)
 		}
-		ed := gedFile(a, c, d, keys)
-		if focused && a.Win().TakeFocus(app.FocusEditor) {
+		ed := gedFile(win, wsp, actApp, actEd, actHist, actLSP, actMD, actOps, actPalette, actRepos, actSearch, c, d, keys)
+		if focused && actWin.TakeFocus(app.FocusEditor) {
 			ed.Focus()
 		}
 		if !d.ReadOnly() { // 别的应用拖来的文字插在光标处、访达拖来的文件照旧打开（DropOnDoc）；只读的不接，照旧是窗口打开文件
 			if drop, ok := wui.DropData(ed, app.DataDrop); ok {
-				a.DropOnDoc(d, drop)
+				actApp.DropOnDoc(d, drop)
 			}
 		}
 	}
 	if focused && !d.Loading && d.Buf == nil {
-		a.Win().DropFocus(app.FocusEditor) // 打不开就不等它了
+		actWin.DropFocus(app.FocusEditor) // 打不开就不等它了
 	}
 }
 
@@ -703,7 +781,7 @@ func loadingSlow(c *wui.Context, d *docs.Doc) {
 }
 
 // diffContent 是 Diff 标签的内容和它底部的一行。
-func diffContent(a *app.App, c *wui.Context, d *docs.Doc) {
+func diffContent(win *app.Window, wsp *app.Workspace, actEd app.EdMod, actGit app.GitMod, actMD app.MDMod, actOps app.OpsMod, actRepos app.ReposMod, c *wui.Context, d *docs.Doc) {
 	t := c.Theme()
 	switch {
 	case d.Loading:
@@ -711,28 +789,28 @@ func diffContent(a *app.App, c *wui.Context, d *docs.Doc) {
 	case d.Info == app.GoneNote:
 		message(c, iconCheck, i18n.T(d.Info), d.Where(), t.TextMuted)
 	case d.Info != "" && d.Submodule:
-		subDiff(a.Ops().AddSubmoduleRepo, a.Ed().RepoOf, a.Ops().SubmoduleWindow, c, d)
+		subDiff(actOps.AddSubmoduleRepo, actEd.RepoOf, actOps.SubmoduleWindow, c, d)
 	case d.Info != "":
 		message(c, iconAlert, d.Info, d.Where(), t.TextMuted)
 	case d.ImgDiff != nil:
-		imageDiff(a.MD().CanHex, a.MD().SetHex, c, d)
+		imageDiff(actMD.CanHex, actMD.SetHex, c, d)
 	case d.DiffModel != nil:
-		diffLook(a.W.Layout(), d)
+		diffLook(win.Layout(), d)
 		stage, unstage, discard := app.HunkOps(d)
 		d.DiffModel.HunkActions = (stage || unstage || discard) && d.EditDoc == nil // 就地编辑时不放块级暂存、丢弃（磁盘上的和缓冲区里的会对不上）
 		d.DiffModel.LineSelection = d.DiffModel.HunkActions
 		if !d.DiffModel.LineSelection {
 			app.ClearSelectedLines(d)
 		}
-		gedDiff(a, c, d)
+		gedDiff(win, wsp, actEd, actGit, actMD, actOps, actRepos, c, d)
 		if n := app.SelectedLineCount(d); n > 0 { // Esc 登记在外面一层
 			c.OnShortcut(0, wui.KeyEscape, func() { app.ClearSelectedLines(d) })
-			linesBar(a.Ops().DiscardLines, a.Ops().StageLines, a.Ops().UnstageLines, c, d, n, stage, unstage, discard)
+			linesBar(actOps.DiscardLines, actOps.StageLines, actOps.UnstageLines, c, d, n, stage, unstage, discard)
 		}
 	default:
 		wui.Spacer(c).Grow(1)
 	}
-	diffFooter(a.Ed().RepoOf, c, d)
+	diffFooter(actEd.RepoOf, c, d)
 }
 
 // diffLook 定 Diff 标签、替换预览、比较的 diff 这一帧是并排还是统一（一边是空的 —— 新文件、删掉的文件 —— 总是统一，
@@ -754,34 +832,34 @@ func diffLook(lay *workspace.Panels, d *docs.Doc) {
 }
 
 // replaceContent 是替换预览标签：顶上 replaceBar，下面是只读的 diff（现在 ↔ 替换后），底栏和 Diff 标签一样。
-func replaceContent(a *app.App, c *wui.Context, d *docs.Doc) {
-	replaceBar(a.Ws.SearchView(), a.Search(), c, d)
+func replaceContent(win *app.Window, wsp *app.Workspace, actEd app.EdMod, actGit app.GitMod, actMD app.MDMod, actOps app.OpsMod, actRepos app.ReposMod, actSearch app.SearchMod, c *wui.Context, d *docs.Doc) {
+	replaceBar(wsp.SearchView(), actSearch, c, d)
 	switch {
 	case d.Info != "":
 		message(c, iconAlert, d.Info, d.Where(), c.Theme().TextMuted)
 	case d.DiffModel != nil:
-		diffLook(a.W.Layout(), d)
+		diffLook(win.Layout(), d)
 		d.DiffModel.HunkActions, d.DiffModel.LineSelection = false, false
-		gedDiff(a, c, d)
+		gedDiff(win, wsp, actEd, actGit, actMD, actOps, actRepos, c, d)
 	default:
 		wui.Spacer(c).Grow(1)
 	}
-	diffFooter(a.Ed().RepoOf, c, d)
+	diffFooter(actEd.RepoOf, c, d)
 }
 
 // compareContent 是比较标签（docs.Compare）：只读的 diff，没有暂存 / 丢弃的按钮、不能选行。
-func compareContent(a *app.App, c *wui.Context, d *docs.Doc) {
+func compareContent(win *app.Window, wsp *app.Workspace, actEd app.EdMod, actGit app.GitMod, actMD app.MDMod, actOps app.OpsMod, actRepos app.ReposMod, c *wui.Context, d *docs.Doc) {
 	switch {
 	case d.Info != "":
 		message(c, iconAlert, d.Info, d.Where(), c.Theme().TextMuted)
 	case d.DiffModel != nil:
-		diffLook(a.W.Layout(), d)
+		diffLook(win.Layout(), d)
 		d.DiffModel.HunkActions, d.DiffModel.LineSelection = false, false
-		gedDiff(a, c, d)
+		gedDiff(win, wsp, actEd, actGit, actMD, actOps, actRepos, c, d)
 	default:
 		wui.Spacer(c).Grow(1)
 	}
-	diffFooter(a.Ed().RepoOf, c, d)
+	diffFooter(actEd.RepoOf, c, d)
 }
 
 // replaceBarActs 是 replaceBar 要搜索模块做的事（app.SearchMod 满足它）。

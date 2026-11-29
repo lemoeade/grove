@@ -115,7 +115,7 @@ func TestHistDayHeader(t *testing.T) {
 	// 滚到第二天中间：它的段头钉在顶上，盖不住滚上来的那行
 	ci := slices.IndexFunc(h.Commits, func(c git.Commit) bool { return c.Subject == "第 1 天 5" })
 	i := slices.Index(rows, app.HistRow{CI: ci, File: -1})
-	wsOf(a).histList.ScrollTo(i, wui.Start)
+	wsOf(a.W, a.Ws).histList.ScrollTo(i, wui.Start)
 	tt.Frame()
 	tt.Frame()
 	head, ok := tt.Find(groupLabel(h.Commits[ci].Date, time.Now()))
@@ -139,7 +139,7 @@ func TestHistDayHeader(t *testing.T) {
 	}
 
 	// 一天最后一个提交的文件行往下：跳过下一天的段头，落在提交上
-	wsOf(a).histList.ScrollTo(0, wui.Start)
+	wsOf(a.W, a.Ws).histList.ScrollTo(0, wui.Start)
 	tt.Frame()
 	tt.Frame()
 	mustClickRow(t, tt, "第 2 天 0")

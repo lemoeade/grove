@@ -76,7 +76,7 @@ const AppGroup = "应用"
 // withRepo 把对当前仓库的操作包成命令的 Run。
 func withRepo(fn func(a *App, r *Repo)) func(a *App) {
 	return func(a *App) {
-		if r := a.Current(); r != nil {
+		if r := a.Ws.Current(); r != nil {
 			fn(a, r)
 		}
 	}
@@ -87,7 +87,7 @@ func withTermRepo(fn func(a *App, r *Repo)) func(a *App) {
 	return func(a *App) { fn(a, a.Term().TermRepo()) }
 }
 
-func hasRepo(a *App) bool     { return a.Current() != nil }
+func hasRepo(a *App) bool     { return a.Ws.Current() != nil }
 func hasWs(a *App) bool       { return a.Ws.WsPath != "" }
 func hasTermTab(a *App) bool  { _, t, _ := a.Term().ActivePane(); return t != nil }
 func hasProfiles(a *App) bool { return len(a.W.Shared.Settings.Profiles()) > 0 }
@@ -332,7 +332,7 @@ func buildCommands() []*Command {
 		{ID: "git.pullAll", Title: "全部拉取", Group: "Git", Mods: alt | shift | cmd, Key: ui.KeyU,
 			Enabled: hasGitRepo, Run: func(a *App) { a.Ops().PullAll() }},
 		{ID: "git.cancel", Title: "取消正在跑的 git 命令", Group: "Git",
-			Enabled: func(a *App) bool { r := a.Current(); return r != nil && r.Running() != nil }, Run: withRepo(func(a *App, p0 *Repo) { a.Ops().CancelOp(p0) })},
+			Enabled: func(a *App) bool { r := a.Ws.Current(); return r != nil && r.Running() != nil }, Run: withRepo(func(a *App, p0 *Repo) { a.Ops().CancelOp(p0) })},
 		{ID: "git.stopAll", Title: "停止全部抓取 / 拉取", Group: "Git",
 			Enabled: func(a *App) bool { return a.Ws.Net.Batch != nil }, Run: func(a *App) { a.Ops().StopBatch() }},
 		{ID: "git.stageAll", Title: "暂存全部", Group: "Git", Sep: true, Enabled: hasRepo, Why: repoWhy(StageAllWhy), Run: withRepo(func(a *App, p0 *Repo) { a.Ops().StageAll(p0) })},
@@ -340,38 +340,38 @@ func buildCommands() []*Command {
 		{ID: "git.discardAll", Title: "丢弃所有未暂存改动…", Group: "Git", Enabled: hasRepo, Why: repoWhy(DiscardAllWhy), Run: withRepo(func(a *App, p0 *Repo) { a.Ops().DiscardAll(p0) })},
 		{ID: "git.commitPush", Title: "提交并推送", Group: "Git", Sep: true, Enabled: hasRepo, Why: repoWhy(CommitPushWhy), Run: withRepo(func(a *App, p0 *Repo) { a.Git().CommitPush(p0) })},
 		{ID: "git.amend", Title: "修改上一次提交…", Group: "Git",
-			Enabled: func(a *App) bool { r := a.Current(); return r != nil && r.Extra.Head != "" },
-			Checked: func(a *App) bool { r := a.Current(); return r != nil && r.Panel.amending() },
+			Enabled: func(a *App) bool { r := a.Ws.Current(); return r != nil && r.Extra.Head != "" },
+			Checked: func(a *App) bool { r := a.Ws.Current(); return r != nil && r.Panel.amending() },
 			Run:     withRepo(func(a *App, r *Repo) { a.Git().SetAmend(r, !r.Panel.amending()); a.Git().ShowCommit(r) })},
 		{ID: "git.undoCommit", Title: "撤销上次提交", Group: "Git",
 			Enabled: hasRepo, Why: repoWhy(UndoWhy), Run: withRepo(func(a *App, p0 *Repo) { a.Ops().UndoCommit(p0) })},
 		{ID: "git.continue", Title: "继续合并 / 变基", Group: "Git",
 			Enabled: func(a *App) bool {
-				r := a.Current()
+				r := a.Ws.Current()
 				return r != nil && r.Extra.Ongoing != git.NoOp && r.Status.Conflicts == 0
 			},
 			Run: withRepo(func(a *App, p0 *Repo) { a.Ops().ContinueOngoing(p0) })},
 		{ID: "git.skip", Title: "跳过这个提交…", Group: "Git",
-			Enabled: func(a *App) bool { r := a.Current(); return r != nil && r.Extra.Ongoing.SkipArgs() != nil },
+			Enabled: func(a *App) bool { r := a.Ws.Current(); return r != nil && r.Extra.Ongoing.SkipArgs() != nil },
 			Run:     withRepo(func(a *App, p0 *Repo) { a.Ops().SkipOngoing(p0) })},
 		{ID: "git.abort", Title: "中止合并 / 变基…", Group: "Git",
-			Enabled: func(a *App) bool { r := a.Current(); return r != nil && r.Extra.Ongoing != git.NoOp },
+			Enabled: func(a *App) bool { r := a.Ws.Current(); return r != nil && r.Extra.Ongoing != git.NoOp },
 			Run:     withRepo(func(a *App, p0 *Repo) { a.Ops().AbortOngoing(p0) })},
 		{ID: "git.rebaseInteractive", Title: "交互式变基…", Group: "Git", Enabled: canRebaseHere, Run: func(a *App) { a.Ops().RebaseHere() }},
 		{ID: "git.stash", Title: "贮藏改动（stash）", Group: "Git", Sep: true, Enabled: hasRepo, Why: repoWhy(StashWhy), Run: withRepo(func(a *App, p0 *Repo) { a.Git().Stash(p0) })},
 		{ID: "git.stashPop", Title: "弹出贮藏（stash pop）", Group: "Git",
 			Enabled: hasRepo, Why: repoWhy(StashPopWhy), Run: withRepo(func(a *App, p0 *Repo) { a.Git().StashPop(p0) })},
 		{ID: "git.openWeb", Title: "在网页打开仓库", Group: "Git", Sep: true,
-			Enabled: func(a *App) bool { r := a.Current(); return r != nil && r.Extra.Web.OK() },
+			Enabled: func(a *App) bool { r := a.Ws.Current(); return r != nil && r.Extra.Web.OK() },
 			Run:     withRepo(func(a *App, r *Repo) { a.Git().OpenWeb(a.Git().WebOf(r).Base) })},
 		{ID: "git.newBranch", Title: "新建分支…", Group: "Git", Sep: true, Mods: alt | shift | cmd, Key: ui.KeyB, // 不用 ⇧⌘B（给了运行任务）
 			Enabled: hasRepo, Run: func(a *App) { a.OpenNewBranch(nil, "") }},
 		{ID: "git.newWorktree", Title: "新建工作树…", Group: "Git", Sep: true,
-			Enabled: func(a *App) bool { r := a.Current(); return r != nil && r.Loaded && r.Err == nil },
+			Enabled: func(a *App) bool { r := a.Ws.Current(); return r != nil && r.Loaded && r.Err == nil },
 			Run:     withRepo(func(a *App, p0 *Repo) { a.Wt().NewWorktree(p0) })},
 		{ID: "git.refreshWorktrees", Title: "刷新工作树", Group: "Git", Enabled: hasRepo, Run: withRepo(func(a *App, p0 *Repo) { a.Wt().RefreshWorktrees(p0) })},
 		{ID: "git.pruneWorktrees", Title: "清理失效的工作树…", Group: "Git",
-			Enabled: func(a *App) bool { r := a.Current(); return r != nil && r.HasWorktrees() }, Run: withRepo(func(a *App, p0 *Repo) { a.Wt().PruneWorktrees(p0) })},
+			Enabled: func(a *App) bool { r := a.Ws.Current(); return r != nil && r.HasWorktrees() }, Run: withRepo(func(a *App, p0 *Repo) { a.Wt().PruneWorktrees(p0) })},
 	}...)
 
 	// 仓库：⌘1–9 切仓库，文件树和 Git 栏滚到它那一段（菜单里显示仓库名，见 menu.go）
@@ -461,7 +461,7 @@ func buildCommands() []*Command {
 			continue
 		}
 		if en := c.Enabled; strings.HasPrefix(c.ID, "git.") {
-			c.Enabled = func(a *App) bool { r := a.Current(); return r != nil && !r.Plain && (en == nil || en(a)) }
+			c.Enabled = func(a *App) bool { r := a.Ws.Current(); return r != nil && !r.Plain && (en == nil || en(a)) }
 		}
 	}
 	return cs

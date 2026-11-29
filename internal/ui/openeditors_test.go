@@ -133,18 +133,18 @@ func TestOpenEditorsCap(t *testing.T) {
 		a.Ed().OpenFile(r, fmt.Sprintf("f%02d.txt", i), true)
 	}
 	uitest.Settings(a).ShowOpenEditors = true
-	wait("文件树画出行", func() bool { tt.Frame(); return wsOf(a).treeRowH > 0 })
+	wait("文件树画出行", func() bool { tt.Frame(); return wsOf(a.W, a.Ws).treeRowH > 0 })
 	tt.Frame()
 	first, ok1 := tt.Find(i18n.Tf("打开的编辑器 %s", "f00.txt"))
 	head, ok2 := tt.Find("仓库")
-	if !ok1 || !ok2 || wsOf(a).treeRowH <= 0 {
-		t.Fatalf("没找到第一行或仓库头（行高 %v）：%q", wsOf(a).treeRowH, tt.Texts())
+	if !ok1 || !ok2 || wsOf(a.W, a.Ws).treeRowH <= 0 {
+		t.Fatalf("没找到第一行或仓库头（行高 %v）：%q", wsOf(a.W, a.Ws).treeRowH, tt.Texts())
 	}
-	if h := head.Y - first.Y; h > wsOf(a).treeRowH*app.OpenEditorsMax+16 {
-		t.Errorf("12 个标签把这一段撑到了 %.0f（行高 %.0f，最多 9 行）", h, wsOf(a).treeRowH)
+	if h := head.Y - first.Y; h > wsOf(a.W, a.Ws).treeRowH*app.OpenEditorsMax+16 {
+		t.Errorf("12 个标签把这一段撑到了 %.0f（行高 %.0f，最多 9 行）", h, wsOf(a.W, a.Ws).treeRowH)
 	}
-	if h := head.Y - first.Y; h < wsOf(a).treeRowH*(app.OpenEditorsMax-1) {
-		t.Errorf("这一段只有 %.0f 高，不到 9 行（行高 %.0f）", h, wsOf(a).treeRowH)
+	if h := head.Y - first.Y; h < wsOf(a.W, a.Ws).treeRowH*(app.OpenEditorsMax-1) {
+		t.Errorf("这一段只有 %.0f 高，不到 9 行（行高 %.0f）", h, wsOf(a.W, a.Ws).treeRowH)
 	}
 }
 

@@ -48,7 +48,7 @@ func (tr TreeMod) PasteChosen() {
 	}
 	if row, ok := tr.TreeRowAt(tr.a.Ws.Tree.Sel); ok && row.Note == "" && !row.Edit {
 		tr.PasteInto(row.Repo, PasteDir(row))
-	} else if r := tr.a.Current(); r != nil {
+	} else if r := tr.a.Ws.Current(); r != nil {
 		tr.PasteInto(r, "")
 	}
 }

@@ -163,7 +163,7 @@ func TestTreeMenuFitsAtBottom(t *testing.T) {
 		tt.Frame()
 		k.a.Exec("file.closeAll")
 		tt.Frame()
-		wsOf(k.a).fileList.ScrollToEnd()
+		wsOf(k.a.W, k.a.Ws).fileList.ScrollToEnd()
 		tt.Frame()
 		tt.Frame()
 		b, ok := tt.Find(name)

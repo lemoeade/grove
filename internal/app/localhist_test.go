@@ -44,7 +44,7 @@ func TestLocalHistorySave(t *testing.T) {
 	r0.Write("a.go", "package a\n")
 	r0.Commit("初始")
 	a, wait := newTestApp(t, testutil.Workspace(t, r0.Root))
-	r := a.Current()
+	r := a.Ws.Current()
 	tick := localClock(a, time.Date(2026, 11, 1, 9, 0, 0, 0, time.Local))
 	abs := filepath.Join(r0.Root, "n.txt")
 	d := a.Ed().OpenFile(r, "n.txt", true)
@@ -115,7 +115,7 @@ func TestLocalHistoryRows(t *testing.T) {
 	r0.CommitAt("c2", base.Add(2*time.Hour))
 	r0.Write("u.txt", "未跟踪\n")
 	a, wait := newTestApp(t, testutil.Workspace(t, r0.Root))
-	r := a.Current()
+	r := a.Ws.Current()
 	s := a.Hist().LocalHist()
 	abs := filepath.Join(r0.Root, "f.txt")
 	for i, h := range []int{-1, 1, 3} { // 比 c1 早、c1 和 c2 之间、比 c2 晚
@@ -210,7 +210,7 @@ func TestLocalHistoryRestore(t *testing.T) {
 	r0.Commit("初始")
 	os.Chmod(filepath.Join(r0.Root, "r.txt"), 0o600)
 	a, wait := newTestApp(t, testutil.Workspace(t, r0.Root))
-	r := a.Current()
+	r := a.Ws.Current()
 	at := time.Date(2026, 11, 1, 14, 32, 0, 0, time.Local)
 	tick := localClock(a, at)
 	stamp := LocalStamp(at) // 当天是 14:32，过了那天是 11-01 14:32：期望跟着它拼，不按跑测试的日子挂
@@ -285,7 +285,7 @@ func TestRestoreDeleted(t *testing.T) {
 	r0.Write("sub/gone.txt", "旧的\n")
 	r0.Commit("初始")
 	a, wait := newTestApp(t, testutil.Workspace(t, r0.Root))
-	r := a.Current()
+	r := a.Ws.Current()
 	at := time.Date(2026, 11, 1, 9, 5, 0, 0, time.Local)
 	localClock(a, at)
 	gone := filepath.Join(r0.Root, "sub", "gone.txt")
@@ -342,7 +342,7 @@ func TestLocalHistoryExclude(t *testing.T) {
 	r0.Write("big.txt", strings.Repeat("x", history.MaxSnapshot+1))
 	r0.Commit("初始")
 	a, wait := newTestApp(t, testutil.Workspace(t, r0.Root))
-	r := a.Current()
+	r := a.Ws.Current()
 	a.Tree().EnsureFiles(r)
 	wait("读文件树", func() bool { return r.Files.Loaded && !r.Files.Loading })
 	at := func(p string) string { return filepath.Join(r0.Root, p) }
@@ -380,11 +380,11 @@ func TestLocalHistoryExclude(t *testing.T) {
 	if b.Hist().LocalHist() != nil || hasLocalHist(b) {
 		t.Fatal("没状态目录也有本地历史")
 	}
-	e := b.Ed().OpenFile(b.Current(), "a.txt", true)
+	e := b.Ed().OpenFile(b.Ws.Current(), "a.txt", true)
 	wait2("读文件", func() bool { return !e.Loading })
 	e.Buf.Set("c\n")
 	if err := b.Ed().WriteDoc(e, true); err != nil || mustRead(t, at("a.txt")) != "c\n" {
 		t.Fatalf("没状态目录的保存：%v", err)
 	}
-	wait2("空闲", idle(b.Current()))
+	wait2("空闲", idle(b.Ws.Current()))
 }

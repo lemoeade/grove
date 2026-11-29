@@ -54,7 +54,7 @@ func TestHistScrollKeepsWindowBg(t *testing.T) {
 			th = wui.DarkTheme()
 		}
 		rows := app.HistRows(r)
-		wsOf(a).histList.ScrollTo(len(rows)-1, wui.End)
+		wsOf(a.W, a.Ws).histList.ScrollTo(len(rows)-1, wui.End)
 		tt.Frame()
 		tt.Frame()
 		last, ok := tt.Find("第 0 天 0")

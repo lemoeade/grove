@@ -267,7 +267,7 @@ func (wm WtMod) OpenWorktree(w Worktree) {
 		wm.a.Fail(i18n.T("打开工作树失败"), err)
 		return
 	}
-	if r := wm.a.Current(); r != nil {
+	if r := wm.a.Ws.Current(); r != nil {
 		wm.a.JumpRepo(wm.a.Ws.Selected)
 	}
 }

@@ -53,8 +53,8 @@ func rowsSummary(rows []ChangeRow) string {
 // 点它们不算选中；选中哪个仓库的变更，当前仓库就切到哪个。
 func TestGitRowsAllRepos(t *testing.T) {
 	a, _, alpha, beta, gamma, _ := threeApp(t)
-	if a.Current() != alpha {
-		t.Fatalf("当前仓库应是第一个: %s", a.Current().Name)
+	if a.Ws.Current() != alpha {
+		t.Fatalf("当前仓库应是第一个: %s", a.Ws.Current().Name)
 	}
 	rows := a.Git().GitRows()
 	// 提交框在分组上面；未跟踪的 notes.md 接在未暂存的 alpha.txt 后面、同一组
@@ -97,14 +97,14 @@ func TestGitRowsAllRepos(t *testing.T) {
 	if b := rowIndex(t, rows, "beta.go"); a.Ws.Git.Sel != b {
 		t.Fatalf("往下应跳到 beta.go（%d），停在 %d", b, a.Ws.Git.Sel)
 	}
-	if a.Current() != beta || a.Ed().CurrentDoc() == nil || a.Ed().CurrentDoc().Root != beta.Root {
-		t.Errorf("选 beta.go 后当前仓库 %s", a.Current().Name)
+	if a.Ws.Current() != beta || a.Ed().CurrentDoc() == nil || a.Ed().CurrentDoc().Root != beta.Root {
+		t.Errorf("选 beta.go 后当前仓库 %s", a.Ws.Current().Name)
 	}
 	// 往上：跳回 notes.md，当前仓库回到 alpha
 	pickGit(a, a.Ws.Git.Sel-1) // beta 的分组标题
 	a.Git().OnChangeSelected(false)
-	if a.Ws.Git.Sel != notes || a.Current() != alpha {
-		t.Errorf("往上应回到 notes.md（%d）: sel=%d 当前 %s", notes, a.Ws.Git.Sel, a.Current().Name)
+	if a.Ws.Git.Sel != notes || a.Ws.Current() != alpha {
+		t.Errorf("往上应回到 notes.md（%d）: sel=%d 当前 %s", notes, a.Ws.Git.Sel, a.Ws.Current().Name)
 	}
 	// 鼠标点在分组标题上：选中退回原来那行，什么都不开
 	docs := len(a.Ws.Editor.Docs)
@@ -135,15 +135,15 @@ func rowIndex(t *testing.T, rows []ChangeRow, path string) int {
 func TestJumpRepo(t *testing.T) {
 	a, _, alpha, _, gamma, _ := threeApp(t)
 	a.Exec("repo.3")
-	if a.Current() != gamma || !gamma.GitOpen() || !gamma.Expanded {
-		t.Fatalf("⌘3 后当前 %s open=%v expanded=%v", a.Current().Name, gamma.GitOpen(), gamma.Expanded)
+	if a.Ws.Current() != gamma || !gamma.GitOpen() || !gamma.Expanded {
+		t.Fatalf("⌘3 后当前 %s open=%v expanded=%v", a.Ws.Current().Name, gamma.GitOpen(), gamma.Expanded)
 	}
 	if got := rowsSummary(a.Git().GitRows()); !strings.HasSuffix(got, "#gamma") {
 		t.Errorf("跳到干净的 gamma 应展开它: %s", got)
 	}
 	a.Exec("repo.1")
-	if a.Current() != alpha {
-		t.Errorf("⌘1 后当前 %s", a.Current().Name)
+	if a.Ws.Current() != alpha {
+		t.Errorf("⌘1 后当前 %s", a.Ws.Current().Name)
 	}
 }
 
@@ -200,7 +200,7 @@ func TestConflictGroup(t *testing.T) {
 		t.Fatalf("应该冲突: %s", out)
 	}
 	a, wait := newTestApp(t, testutil.Workspace(t, r.Root))
-	repo := a.Current()
+	repo := a.Ws.Current()
 	a.Repos().RefreshRepo(repo, WhyManual)
 	wait("状态", idle(repo))
 	if repo.Status.Conflicts != 1 || repo.Status.Changes[0].Kind != git.Conflict || repo.Status.Changes[0].Path != "x.txt" {
@@ -257,7 +257,7 @@ func TestStageUnstagedNoConflict(t *testing.T) {
 	r.Write("new/n.txt", "未跟踪\n")
 	r.Write("u.txt", "未跟踪\n")
 	a, wait := newTestApp(t, testutil.Workspace(t, r.Root))
-	repo := a.Current()
+	repo := a.Ws.Current()
 	a.Repos().RefreshRepo(repo, WhyManual)
 	wait("状态", idle(repo))
 	if repo.Status.Staged != 1 || repo.Status.Unstaged != 2 || repo.Status.Untracked != 2 || repo.Status.Conflicts != 0 {
@@ -329,8 +329,8 @@ func TestAllHistory(t *testing.T) {
 		t.Fatalf("没有 %s", subject)
 	}
 	pick("beta 2")
-	if a.Current() != beta {
-		t.Fatalf("选 beta 2 后当前 %s", a.Current().Name)
+	if a.Ws.Current() != beta {
+		t.Fatalf("选 beta 2 后当前 %s", a.Ws.Current().Name)
 	}
 	wait("beta 2 的文件", func() bool { return beta.Hist.Exp.FilesFor != "" && !beta.Hist.Exp.FilesLoading })
 	rows = a.Hist().AllHistRows()
@@ -338,8 +338,8 @@ func TestAllHistory(t *testing.T) {
 		t.Errorf("beta 2 下面应是它的 beta.go: %+v", row)
 	}
 	pick("alpha 2") // 展开别的不收 beta 2
-	if a.Current() != alpha || beta.Hist.Exp.Expanded == "" || alpha.Hist.Exp.Expanded == "" {
-		t.Errorf("点 alpha 2 后当前 %s，beta 展开 %q", a.Current().Name, beta.Hist.Exp.Expanded)
+	if a.Ws.Current() != alpha || beta.Hist.Exp.Expanded == "" || alpha.Hist.Exp.Expanded == "" {
+		t.Errorf("点 alpha 2 后当前 %s，beta 展开 %q", a.Ws.Current().Name, beta.Hist.Exp.Expanded)
 	}
 	if row := a.Hist().AllHistRows()[a.Ws.Hist.AllSel]; row.Commit().Subject != "alpha 2" {
 		t.Errorf("选中行跟丢了: %s", row.Commit().Subject)
@@ -349,8 +349,8 @@ func TestAllHistory(t *testing.T) {
 	a.W.Lay.SidebarMode = workspace.ModeFiles
 	a.Ws.Hist.AllSel = 2 // *beta
 	a.Hist().OnAllHistSelected()
-	if a.W.Lay.SidebarMode != workspace.ModeGit || a.Current() != beta {
-		t.Errorf("点 beta 的未提交改动后 mode=%q 当前 %s", a.W.Lay.SidebarMode, a.Current().Name)
+	if a.W.Lay.SidebarMode != workspace.ModeGit || a.Ws.Current() != beta {
+		t.Errorf("点 beta 的未提交改动后 mode=%q 当前 %s", a.W.Lay.SidebarMode, a.Ws.Current().Name)
 	}
 	_ = gamma
 }

@@ -45,7 +45,7 @@ func TestAskpassCancelOp(t *testing.T) {
 	t.Cleanup(AskpassClose)
 	_, ws := testutil.TempRepo(t)
 	a, wait := newTestApp(t, ws)
-	r := a.Current()
+	r := a.Ws.Current()
 	a.Repos().RefreshRepo(r, WhyManual)
 	wait("读状态", idle(r))
 
@@ -107,7 +107,7 @@ printf '%s|%s\n' "$u" "$p" > '`+out+`'`)
 func TestAskpassPasswordCache(t *testing.T) {
 	_, ws := testutil.TempRepo(t)
 	a, _ := newTestApp(t, ws)
-	r := a.Current()
+	r := a.Ws.Current()
 	up := func(fn func()) { fn() }
 	o := a.Ops().askRegister(r, r.Name, up)
 	defer a.Ops().askDone(o)

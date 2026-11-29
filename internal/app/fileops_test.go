@@ -34,7 +34,7 @@ func fakeTrash(t *testing.T) (func(string) error, func() []string) {
 func TestNewFileAndFolder(t *testing.T) {
 	root, ws := testutil.TempRepo(t)
 	a, wait := newTestApp(t, ws)
-	r := a.Current()
+	r := a.Ws.Current()
 	a.Repos().RefreshRepo(r, WhyManual)
 	a.Tree().EnsureFiles(r)
 	wait("读文件列表", func() bool { return idle(r)() && hasFile(r, "a.txt") })
@@ -134,7 +134,7 @@ func slicesHasEdit(rows []TreeRow) bool {
 func TestFileOpTarget(t *testing.T) {
 	_, ws := testutil.TempRepo(t)
 	a, wait := newTestApp(t, ws)
-	r := a.Current()
+	r := a.Ws.Current()
 	a.Tree().EnsureFiles(r)
 	r.Expanded = true
 	a.Ws.Tree.cache.ver++
@@ -174,7 +174,7 @@ func TestFileOpTarget(t *testing.T) {
 func TestRename(t *testing.T) {
 	root, ws := testutil.TempRepo(t)
 	a, wait := newTestApp(t, ws)
-	r := a.Current()
+	r := a.Ws.Current()
 	a.Repos().RefreshRepo(r, WhyManual)
 	a.Tree().EnsureFiles(r)
 	os.MkdirAll(filepath.Join(root, "src"), 0o755)
@@ -253,7 +253,7 @@ func TestTrashAsksFirst(t *testing.T) {
 	a, wait := newTestApp(t, ws)
 	trash, moved := fakeTrash(t)
 	a.W.Host.Trash = trash
-	r := a.Current()
+	r := a.Ws.Current()
 	a.Repos().RefreshRepo(r, WhyManual)
 	a.Tree().EnsureFiles(r)
 	os.MkdirAll(filepath.Join(root, "docs"), 0o755)

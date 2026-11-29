@@ -71,8 +71,8 @@ func TestGitBarSyncButtons(t *testing.T) {
 	if alpha.GitOpen() != open {
 		t.Error("点推送把 alpha 这一段收起 / 展开了")
 	}
-	if a.Current() != alpha {
-		t.Errorf("点了 alpha 的推送，当前仓库是 %s", a.Current().Name)
+	if a.Ws.Current() != alpha {
+		t.Errorf("点了 alpha 的推送，当前仓库是 %s", a.Ws.Current().Name)
 	}
 	wait("推送 alpha", func() bool { return uitest.Idle(alpha)() && alpha.Status.Ahead == 0 })
 	if got, head := testutil.GitOut(t, bareA, "rev-parse", brA), ra.Git("rev-parse", "HEAD"); got != head {

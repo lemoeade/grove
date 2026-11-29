@@ -14,14 +14,20 @@ import (
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
+// startPageAppActs 是 startPage（连同它传下去的函数）用到的 App 方法。
+type startPageAppActs interface {
+	Exec(id string)
+	UseRepo(r *app.Repo)
+}
+
 // startPage 是没打开文件时编辑区的起始页。顶上工作区名和所有仓库的总况；下面三块：有改动的文件（按仓库，每个仓库最多 5 个，
 // 点了开 Diff）、最近打开的文件（点了打开）、别的工作树（算过状态的写改动数、领先几个；点了开那个工作树）。哪块没东西就不出，
 // 三块都没有时写一句怎么打开文件。最底下一行快速打开 / 打开文件。
 //
 // 行是按钮：Tab 进来，↑↓ 在行间走（a.StartFocus，FocusBind），⏎ / 空格打开。
-func startPage(a *app.App, c *wui.Context) {
+func startPage(win *app.Window, wsp *app.Workspace, actApp startPageAppActs, actEd app.EdMod, actPalette app.PaletteMod, actWt app.WtMod, c *wui.Context) {
 	t := c.Theme()
-	winOf(a).startRows = 0
+	winOf(win).startRows = 0
 	if bareStartPage {
 		wui.Box(c).Grow(1)
 		return
@@ -31,28 +37,28 @@ func startPage(a *app.App, c *wui.Context) {
 		wui.Row(c).Justify(wui.Center).Padding(36, 32, 28).Children(func() {
 			wui.Column(c).Gap(22).MaxWidth(620).Grow(1).MinWidth(0).Children(func() {
 				wui.Column(c).Gap(4).Children(func() {
-					wui.Text(c, a.WsName()).FontSize(20).FontWeight(650).TextColor(t.Text).SingleLine()
-					text, bad, _ := reposSummary(a.Ws.Repos)
+					wui.Text(c, wsp.WsName()).FontSize(20).FontWeight(650).TextColor(t.Text).SingleLine()
+					text, bad, _ := reposSummary(wsp.Repos)
 					wui.Text(c, joinNonEmpty(" · ", text, bad)).FontSize(noteFont).TextColor(t.TextMuted).SingleLine()
 				})
-				startChanges(a.W.Settings(), a.Ws.Repos, wsOf(a), winOf(a), a.Ed(), a, c)
-				startRecent(a.W.Settings(), a.W.Shared, wsOf(a), winOf(a), a.Ed().OpenFile, a.Palette().RepoOfPath, c)
-				startWorktrees(a.Ws.Repos, wsOf(a), winOf(a), a.Wt().OpenWorktree, c)
-				if winOf(a).startRows == 0 {
+				startChanges(win.Settings(), wsp.Repos, wsOf(win, wsp), winOf(win), actEd, actApp, c)
+				startRecent(win.Settings(), win.Shared, wsOf(win, wsp), winOf(win), actEd.OpenFile, actPalette.RepoOfPath, c)
+				startWorktrees(wsp.Repos, wsOf(win, wsp), winOf(win), actWt.OpenWorktree, c)
+				if winOf(win).startRows == 0 {
 					wui.Text(c, app.KeyHint("file.quickOpen", "在侧栏里点一个文件或一项变更，或 %s 按名字找", "在侧栏里点一个文件或一项变更，或用快速打开按名字找")).
 						FontSize(noteFont).TextColor(t.TextMuted)
 				}
 				wui.Row(c).Gap(14).AlignItems(wui.Center).Children(func() {
-					startLink(c, iconSearch, app.KeyHint("file.quickOpen", "快速打开 %s", "快速打开"), func() { a.Exec("file.quickOpen") })
-					startLink(c, iconFilePen, i18n.T("打开文件…"), a.Ed().ChooseFiles)
+					startLink(c, iconSearch, app.KeyHint("file.quickOpen", "快速打开 %s", "快速打开"), func() { actApp.Exec("file.quickOpen") })
+					startLink(c, iconFilePen, i18n.T("打开文件…"), actEd.ChooseFiles)
 				})
 			})
 		})
 	})
-	n := winOf(a).startRows
+	n := winOf(win).startRows
 	step := func(d int) func() {
 		return func() {
-			v := wsOf(a)
+			v := wsOf(win, wsp)
 			cur := wui.FocusedValue(c, &v.startFocus)
 			v.startFocus = min(max(cur+d, 1), n)
 		}

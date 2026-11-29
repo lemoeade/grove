@@ -236,7 +236,7 @@ func TestPaletteCommands(t *testing.T) {
 	a.Palette().MovePalette(-1) // ↑ 绕到最后一项（在终端运行），再 ↑ 是 two
 	a.Palette().MovePalette(-1)
 	a.Palette().AcceptPalette(p.Sel)
-	if p.Open || a.Current() != a.Ws.Repos[1] {
+	if p.Open || a.Ws.Current() != a.Ws.Repos[1] {
 		t.Fatalf("没切到 two：open=%v", p.Open)
 	}
 

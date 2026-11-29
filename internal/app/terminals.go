@@ -271,7 +271,7 @@ func (tm TermMod) CurTermTab(r *Repo) *TermTab {
 // TermRepo 是底栏的终端属于哪个仓库：当前仓库；一个仓库都没有（空工作区）时是家目录 ~，
 // 它不在仓库列表里，终端也不记进会话。
 func (tm TermMod) TermRepo() *Repo {
-	if r := tm.a.Current(); r != nil {
+	if r := tm.a.Ws.Current(); r != nil {
 		return r
 	}
 	if tm.a.Ws.Term.home == nil {

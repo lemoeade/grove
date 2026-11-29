@@ -55,12 +55,12 @@ func TestSubmodules(t *testing.T) {
 	}
 	mustClickRow(t, tt, "添加")
 	wait("加进来", func() bool { return len(a.Ws.Repos) == 2 && uitest.Idle(a.Ws.Repos[1])() })
-	if cur := a.Current(); cur == nil || !git.SamePath(cur.Root, subRoot) {
+	if cur := a.Ws.Current(); cur == nil || !git.SamePath(cur.Root, subRoot) {
 		t.Fatalf("没跳到子模块：%v", cur)
 	}
 	a.Tree().Reveal(r, "vendor/lib")
 	a.Tree().ClickTreeRow(true, false)
-	if a.Win().Confirming() != nil || !git.SamePath(a.Current().Root, subRoot) {
+	if a.Win().Confirming() != nil || !git.SamePath(a.Ws.Current().Root, subRoot) {
 		t.Errorf("已经加进来了还在问：%v", a.Win().Confirming())
 	}
 	a.Repos().RemoveRepo(a.Ws.Repos[1]) // 后面只看父仓库

@@ -130,5 +130,5 @@ func (a *App) TakeToast() string {
 	return m
 }
 
-// NoteGroupSize 记下编辑器组 g 这一帧画出来的大小（能不能再分看它，见 CanSplit）。
-func (a *App) NoteGroupSize(g *Group, w, h float32) { g.W, g.H = w, h }
+// NoteSize 记下编辑器组 g 这一帧画出来的大小（能不能再分看它，见 CanSplit）。
+func (g *Group) NoteSize(w, h float32) { g.W, g.H = w, h }

@@ -16,7 +16,7 @@ type dialogKey struct{ d app.Dialog }
 // 分支 / 标签 / 远程、克隆、关标签和退出时的"没保存"、凭据），后推的在上面。都走 dialogFrame（命令面板是自己的框，脸对齐）；
 // 每个框画的时候 open 是真，Esc / 点遮罩 / 取消把它置假，画完就 a.Dismiss。
 func dialogs(a *app.App, c *wui.Context) {
-	palette(a, c)
+	palette(a.W, a.Ws, a, a.Git(), a.Palette(), a.Win(), c)
 	for _, d := range a.Win().Dialogs() {
 		cc := c.Key(dialogKey{d})
 		switch d := d.(type) {
@@ -25,9 +25,9 @@ func dialogs(a *app.App, c *wui.Context) {
 		case *app.Alert:
 			alertDialog(a.Win().Dismiss, cc, d)
 		case *app.BranchDialog:
-			branchDialog(a.Ops(), a, a.Win(), cc, d)
+			branchDialog(a.Ws, a.Ops(), a, a.Win(), cc, d)
 		case *app.WorktreeDialog:
-			worktreeDialog(a, cc, d)
+			worktreeDialog(a.Ws, a, a.Win(), a.Wt(), cc, d)
 		case *app.RefDialog:
 			refDialog(a.Ws.Repos, a.Ops(), a.Win(), a, cc, d)
 		case *app.CloneDialog:
@@ -100,7 +100,6 @@ type branchDialogOpsActs interface {
 
 // branchDialogAppActs 是 branchDialog 要应用做的事（*app.App 满足它）。
 type branchDialogAppActs interface {
-	Current() *app.Repo
 	RepoFor(root string) *app.Repo
 }
 
@@ -109,10 +108,10 @@ type branchDialogWinActs interface {
 	Dismiss(d app.Dialog)
 }
 
-func branchDialog(actOps branchDialogOpsActs, actApp branchDialogAppActs, actWin branchDialogWinActs, c *wui.Context, b *app.BranchDialog) {
+func branchDialog(wsp *app.Workspace, actOps branchDialogOpsActs, actApp branchDialogAppActs, actWin branchDialogWinActs, c *wui.Context, b *app.BranchDialog) {
 	r := b.Repo
 	if r == nil || actApp.RepoFor(r.Root) != r {
-		r = actApp.Current()
+		r = wsp.Current()
 	}
 	if r == nil {
 		actWin.Dismiss(b)

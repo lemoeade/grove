@@ -80,23 +80,29 @@ func lspGroup(label string) (string, bool) {
 	return "", false
 }
 
+// lspSettingRowsAppActs 是 lspSettingRows（连同它传下去的函数）用到的 App 方法。
+type lspSettingRowsAppActs interface {
+	RepoFor(root string) *app.Repo
+	ShowToast(msg string)
+}
+
 // lspSettingRows 是"语言服务器"页的几项：每个内置服务器一项，每个自定义服务器一项，"添加语言服务器"，空闲时长。
-func lspSettingRows(a *app.App, s *workspace.Settings, done func()) []settingRow {
+func lspSettingRows(win *app.Window, actApp lspSettingRowsAppActs, actLSP app.LSPMod, s *workspace.Settings, done func()) []settingRow {
 	var rows, customs []settingRow
-	for _, in := range a.LSP().LSPServers() {
+	for _, in := range actLSP.LSPServers() {
 		name := in.Name
 		if in.Custom {
-			customs = append(customs, settingRow{lspPage, name, strings.Join(in.Exts, " "), func(c *wui.Context, l, d string) { lspServerField(a, c, name, l, "") }})
+			customs = append(customs, settingRow{lspPage, name, strings.Join(in.Exts, " "), func(c *wui.Context, l, d string) { lspServerField(win, actApp, actLSP, c, name, l, "") }})
 			continue
 		}
-		rows = append(rows, settingRow{lspPage, name, lspDescs[name], func(c *wui.Context, l, d string) { lspServerField(a, c, name, l, d) }})
+		rows = append(rows, settingRow{lspPage, name, lspDescs[name], func(c *wui.Context, l, d string) { lspServerField(win, actApp, actLSP, c, name, l, d) }})
 	}
 	lspFirstCustom = lspAddLabel
 	if len(customs) > 0 {
 		lspFirstCustom = customs[0].Label
 	}
 	rows = append(rows, customs...)
-	rows = append(rows, settingRow{lspPage, lspAddLabel, lspAddDesc, func(c *wui.Context, l, d string) { lspAddField(a.W.Settings(), a.LSP().LSPAddCustom, c, l, d) }})
+	rows = append(rows, settingRow{lspPage, lspAddLabel, lspAddDesc, func(c *wui.Context, l, d string) { lspAddField(win.Settings(), actLSP.LSPAddCustom, c, l, d) }})
 	rows = append(rows, settingRow{lspPage, lspIdleLabel, "一个仓库里这种语言的文件都关了，过这么久停掉它的语言服务器；再打开时重新启动", func(c *wui.Context, l, d string) {
 		v := float32(s.LSPIdle)
 		if v == 0 {
@@ -123,10 +129,16 @@ const lspIndent = 16 + 8
 // lspWake 是这一页已经约好了过一会儿重画（有服务器正在启动时，设置窗口收不到主窗口的重画）。
 var lspWake atomic.Bool
 
+// lspServerFieldAppActs 是 lspServerField（连同它传下去的函数）用到的 App 方法。
+type lspServerFieldAppActs interface {
+	RepoFor(root string) *app.Repo
+	ShowToast(msg string)
+}
+
 // lspServerField 画一个服务器（内置的或自定义的）那一项：一行头（箭头、名字、语言 / 扩展名、短状态、开关），展开时下面是详情。
 // desc 是内置的说明（已过 i18n），自定义的为空。
-func lspServerField(a *app.App, c *wui.Context, name, label, desc string) {
-	in := lspServerInfo(a.LSP().LSPServers, name)
+func lspServerField(win *app.Window, actApp lspServerFieldAppActs, actLSP app.LSPMod, c *wui.Context, name, label, desc string) {
+	in := lspServerInfo(actLSP.LSPServers, name)
 	if in.State == lsp.Starting && lspWake.CompareAndSwap(false, true) {
 		inv := c.Services().Invalidate // Services 不带着这一帧的东西，哪个 goroutine 都能调
 		time.AfterFunc(500*time.Millisecond, func() {
@@ -135,7 +147,7 @@ func lspServerField(a *app.App, c *wui.Context, name, label, desc string) {
 		})
 	}
 	open := lspOpen[name]
-	lspHeader(a.LSP().LSPToggle, c, in, label, open)
+	lspHeader(actLSP.LSPToggle, c, in, label, open)
 	if !open {
 		return
 	}
@@ -144,11 +156,11 @@ func lspServerField(a *app.App, c *wui.Context, name, label, desc string) {
 			wui.Text(c, desc).FontSize(11.5).TextColor(c.Theme().TextMuted).MinWidth(0)
 		}
 		if in.Custom {
-			lspCustomForm(a.W.Settings(), a.LSP().LSPEditCustom, a.LSP().LSPRemoveCustom, c, name)
+			lspCustomForm(win.Settings(), actLSP.LSPEditCustom, actLSP.LSPRemoveCustom, c, name)
 		} else {
-			lspCommandInput(a.W.Settings(), a.LSP().LSPSetCommand, c, name)
+			lspCommandInput(win.Settings(), actLSP.LSPSetCommand, c, name)
 		}
-		lspStatusRow(a.W.Proc, a.LSP(), a, c, in)
+		lspStatusRow(win.Proc, actLSP, actApp, c, in)
 	})
 }
 

@@ -54,7 +54,7 @@ func TestHistSearchFields(t *testing.T) {
 	r0.Write("app/a.go", "2\n")
 	r0.CommitAs("修 app", "Bob <bob@x.test>", day(3))
 	a, wait := newTestApp(t, testutil.Workspace(t, r0.Root))
-	r := a.Current()
+	r := a.Ws.Current()
 	subjects := func(q string) []string {
 		t.Helper()
 		a.Ws.Hist.Query = q

@@ -37,7 +37,7 @@ func TestCredDialogUI(t *testing.T) {
 	t.Cleanup(app.AskpassClose)
 	_, ws := testutil.TempRepo(t)
 	a, tt, wait := newUI(t, ws, t.TempDir())
-	r := a.Current()
+	r := a.Ws.Current()
 	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 
@@ -124,7 +124,7 @@ func TestScreenshotCredClone(t *testing.T) {
 	tt.SetScale(2)
 	tt.SetTitleBar(shotBar)
 	uitest.SetBottomBar(a, false)
-	r := a.Current()
+	r := a.Ws.Current()
 	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	a.W.Proc.ReadClipboard = func() string { return "https://github.com/octo/hello-world.git" }

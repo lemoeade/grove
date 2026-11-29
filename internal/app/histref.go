@@ -214,7 +214,7 @@ func (hm HistMod) RebaseRange(r *Repo, cm git.Commit) (commits []git.Commit, why
 
 // RebaseCommit 是命令"交互式变基…"用的提交：当前仓库右栏历史里选中的那条。
 func (hm HistMod) RebaseCommit() (*Repo, git.Commit, bool) {
-	r := hm.a.Current()
+	r := hm.a.Ws.Current()
 	if r == nil || hm.a.W.Lay.HistAll {
 		return nil, git.Commit{}, false
 	}

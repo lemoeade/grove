@@ -63,8 +63,8 @@ func TestSessionRestore(t *testing.T) {
 
 	// 同一个工作区再打开：New 放回展开状态，Start 里的 restoreTabs 放回标签
 	b, wait := newTestAppIn(t, ws, stateDir)
-	if b.Current().Root != two.Root || b.Ws.Repos[0].Expanded || !b.Ws.Repos[1].Expanded || !b.Ws.Repos[1].Files.Open["docs"] {
-		t.Fatalf("展开状态：当前 %s，%v %v %v", b.Current().Name, b.Ws.Repos[0].Expanded, b.Ws.Repos[1].Expanded, b.Ws.Repos[1].Files.Open)
+	if b.Ws.Current().Root != two.Root || b.Ws.Repos[0].Expanded || !b.Ws.Repos[1].Expanded || !b.Ws.Repos[1].Files.Open["docs"] {
+		t.Fatalf("展开状态：当前 %s，%v %v %v", b.Ws.Current().Name, b.Ws.Repos[0].Expanded, b.Ws.Repos[1].Expanded, b.Ws.Repos[1].Files.Open)
 	}
 	b.Space().restoreTabs()
 	t.Cleanup(b.Close)

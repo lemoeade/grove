@@ -121,7 +121,7 @@ Plain folders, "Show Ignored Files" being on, or a tree that hasn't finished loa
   - The sticky stack reads `treeSpans` (`ui`'s view state) (the rows' positions in the previous frame), and after the list is built shifts
     them to this frame by `sideShift` (the list's offset when last drawn minus this frame's), staying in the same frame as the rows.
   - When the cursor row is covered, the stack yields (that level and the ones below aren't drawn), but only for the row
-    the cursor just moved to: `stickyYields` checks `wsOf(a).treeYield`; after the cursor moves, that row lands in the list,
+    the cursor just moved to: `stickyYields` checks `wsOf(win, wsp).treeYield`; after the cursor moves, that row lands in the list,
     and once the list scrolls again the stack stops yielding (otherwise the whole stack would vanish while scrolling past
     the selected row). Rows entirely above the list (the two extra rows the list builds) don't make it yield.
   - When `treeRootH` hasn't been measured, it is estimated from `treeRowH()`, and measured once the pinned level is drawn.
@@ -131,7 +131,7 @@ Plain folders, "Show Ignored Files" being on, or a tree that hasn't finished loa
 
 `sideList` in `ui/widgets.go` is shared by the file tree, Git panel and search results; the state machine is in `uikit/sidescroll.go`.
 
-- The list `TrackScroll`s one `uikit.SideScroll` (`wsOf(a).sideScrolls`, keyed by `*ListState`).
+- The list `TrackScroll`s one `uikit.SideScroll` (`wsOf(win, wsp).sideScrolls`, keyed by `*ListState`).
 - Trackpad (precise) scrolling is left to mygo; mouse-wheel scrolling is handled by `sideWheel` (not with ⇧ / ⌃ held):
   one notch (mygo's 40 DIP, `WheelLine`) is one row height, n rows after system acceleration move n rows, up to
   `WheelMaxRows` 6 rows; `WheelGlide` glides to the accumulated target over 160 ms with a cubic ease-out, further notches in
@@ -159,7 +159,7 @@ Plain folders, "Show Ignored Files" being on, or a tree that hasn't finished loa
   Zed). The row's own double-click count (`DoubleClicked`, reported on the second press) doesn't count for folders; only the release's `Clicked` does.
 - ⌘ / ⇧ clicks, double-clicks and presses on the arrow still go to the list / the arrow; an already selected row is still handled by itself (so it can be dragged). The arrow doesn't switch to a pointing-hand cursor.
 - Right-click doesn't change the selection (an existing multi-selection stays); the menu applies only to that row, which
-  gets a 1 pt accent-colored outline (`menuRing`: while the menu is open and `wsOf(a).menu.Owner` is this row, `menuOnRow` / `menuOwned`).
+  gets a 1 pt accent-colored outline (`menuRing`: while the menu is open and `wsOf(win, wsp).menu.Owner` is this row, `menuOnRow` / `menuOwned`).
 
 #### Hover tooltips
 

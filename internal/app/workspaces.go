@@ -200,7 +200,7 @@ func (sp SpaceMod) chooseWorkspace(opts mygo.OpenDialogOptions, newWin bool) {
 func (sp SpaceMod) OpenWorkspace(p string) {
 	p = absPath(p)
 	if p == sp.a.Ws.WsPath {
-		sp.a.Ws.Toast = i18n.Tf("已经开着工作区 %s", sp.a.WsName())
+		sp.a.Ws.Toast = i18n.Tf("已经开着工作区 %s", sp.a.Ws.WsName())
 		return
 	}
 	if sp.a.W.Windows != nil && sp.a.W.Windows.Find(p) != nil {
@@ -440,7 +440,7 @@ func (sp SpaceMod) switchTo(p string, roots []string) {
 		sp.a.W.Win.SetTitle(sp.Title())
 	}
 	sp.a.Start()
-	sp.a.Ws.Toast = i18n.Tf("已打开工作区 %s", sp.a.WsName())
+	sp.a.Ws.Toast = i18n.Tf("已打开工作区 %s", sp.a.Ws.WsName())
 }
 
 // SpaceMod 是工作区模块：打开和切换工作区、会话、多窗口、更新检查（37 个方法，原来挂在 App 上）。零值不能用：从 App.Space() 拿。

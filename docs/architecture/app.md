@@ -74,10 +74,12 @@ and/or `Repo`, and only the module's own files touch its fields.
 | markdown | `MD()` `MDMod` | `markdown.go`, `mdimages.go`, `render.go`, `image.go`, `links.go` | the renderer (`Window.Rend`) |
 | window | `Win()` `WinMod` | `dialogs.go`, `focus.go`, `lists.go`, `zen.go`, `bottommax.go` | the dialog stack, focus request and list requests on `Window`, `Workspace.Zen`, `Workspace.BottomMax` |
 
-What stays on `App` (72 methods: the 16 accessors and 56 more, in `app.go`, `menu.go`, `frame.go`, `commands.go`, `bind.go`,
+What stays on `App` (66 methods: the 16 accessors and 50 more, in `app.go`, `menu.go`, `frame.go`, `commands.go`, `bind.go`,
 `datadrop.go`) is the composition core: the command table and `Exec`, confirmations and alerts (`Ask`, `AskDanger`, `Fail`),
 the frame phases (`BeginFrame`, `EndFrame`, `AfterFrame`), `MarkDirty`, the menu bar, the binding accessors and the dialog
-openers that span several modules. The arch metric `methods/app.App` holds that number.
+openers that span several modules. The arch metric `methods/app.App` holds that number. Reads that only look at
+workspace state are methods on `Workspace` (`Current`, `WsName`, `AnyLoading`, `TotalChanges`, and the read accessors
+`TreeState()`, `HistState()` …), so a view handed `wsp *app.Workspace` can ask them without the whole `App`.
 
 - **Facades are handles, not state.** A facade holds only the `*App` and reads `a.Ws` / `a.W` on every call, so a facade
   value stays valid across a workspace switch; still, take it where it's used (`a.Ed().Save(d)`) rather than keeping it in
@@ -178,7 +180,7 @@ the modules): `ListSel(app.ListFiles, nil)`, `TreeSelection`, `ChangeSelection`,
 inline edit (`TreeEdit`, `TermRename`, a terminal pane's find bar). After the widget changes the value the UI calls the
 matching "changed" method (`SearchEdited`, `HistQueryChanged`, `EditChanged`, `SettingsChanged`, `WtDirFollow`...). Every
 other change is a named method (`ShowToast`, `SetBottomTab`, `SetCommitMsg`, `CloseCommitBox`, `SelectSearchRow`,
-`SelectPaletteRow`, `PinTreeSel`, `WtSetNewBranch`, `WtSetBase`, `NoteGroupSize`, ...). `internal/arch` counts direct
+`SelectPaletteRow`, `PinTreeSel`, `WtSetNewBranch`, `WtSetBase`, `Group.NoteSize`, ...). `internal/arch` counts direct
 assignments from `ui` to fields of `app` types (`ui/state-writes`, any receiver, including `&x.F`); it is 0 and ratcheted.
 
 List and input-field widget state (`ListState`, `Handle`, `ScrollState` for the file tree, Git panel, history, search

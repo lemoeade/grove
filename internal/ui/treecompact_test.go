@@ -26,7 +26,7 @@ func TestTreeCompactGuides(t *testing.T) {
 	var copied string
 	a.W.Proc.CopyText = func(s string) { copied = s }
 	a.Ed().ShowSidebar(workspace.ModeFiles)
-	r := a.Current()
+	r := a.Ws.Current()
 	a.Tree().EnsureFiles(r)
 	wait("文件树", func() bool { return r.Files.Loaded && tt.HasText("internal") && tt.HasText("lib") })
 	// 分隔的 "/" 两边空得一样（以前画成过 "internal /ui"：" / " 末尾的空格量宽时不算）
@@ -152,7 +152,7 @@ func TestTreeStickyStack(t *testing.T) {
 	}
 	pinned := "big（仓库，钉在顶上）"
 	scroll := func(i int) {
-		wsOf(a).fileList.ScrollTo(i, wui.Start)
+		wsOf(a.W, a.Ws).fileList.ScrollTo(i, wui.Start)
 		for range 4 {
 			tt.Frame()
 		}
@@ -240,7 +240,7 @@ func TestTreeStickyStack(t *testing.T) {
 	if slices.Contains(got, "d4（钉在顶上）") {
 		t.Fatalf("点了 d4 那层还钉着它：%q", got)
 	}
-	d4, ok := wsOf(a).treeSpans[at(rd, "d1/d2/d3/d4")]
+	d4, ok := wsOf(a.W, a.Ws).treeSpans[at(rd, "d1/d2/d3/d4")]
 	if !ok || len(got) == 0 {
 		t.Fatalf("点了 d4 那层，真的 d4 那行没画出来（%v）或栈空了：%q", d4, got)
 	}

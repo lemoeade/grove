@@ -94,7 +94,7 @@ func stagesTip(r *app.Repo) string {
 
 // mergeKeys 是有冲突块时编辑器的 OnInput：⌥F7 / ⌥⇧F7、⌃⌥↓ / ⌃⌥↑ 下一处 / 上一处，⌃⌥1 / 2 / 3 用我的 / 他们的 / 两个都要
 // （键从命令注册表里取，和快捷键文档一致）；接了就返回 true，编辑器不再处理。没有块为 nil。
-func mergeKeys(a *app.App, d *docs.Doc, blocks []docs.ConflictBlock) func(wui.InputEvent) bool {
+func mergeKeys(actOps app.OpsMod, d *docs.Doc, blocks []docs.ConflictBlock) func(wui.InputEvent) bool {
 	if len(blocks) == 0 {
 		return nil
 	}
@@ -104,7 +104,7 @@ func mergeKeys(a *app.App, d *docs.Doc, blocks []docs.ConflictBlock) func(wui.In
 		}
 		for _, k := range mergeActions {
 			if keyIs(ev, app.Find(k.id)) {
-				k.run(a, d)
+				k.run(actOps, d)
 				return true
 			}
 		}
@@ -121,8 +121,8 @@ func keyIs(ev wui.InputEvent, cmd *app.Command) bool {
 // （editor.format 的键不在窗口上登记，这里接），再是冲突块的键（mergeKeys）。
 // macOS 上 mygo 把键交给编辑器以后照样让输入法打字，⌥ 打出的字（⇧⌥F 是 Ï）跟着送进来：接了 ⇧⌥F 就吞掉紧跟着的
 // 那一段字（d.EatText），别的键、点击来了就不再吞（测试的模拟窗口不会自己送这段字）。
-func docKeys(a *app.App, d *docs.Doc, blocks []docs.ConflictBlock) func(wui.InputEvent) bool {
-	merge := mergeKeys(a, d, blocks)
+func docKeys(actLSP app.LSPMod, actOps app.OpsMod, d *docs.Doc, blocks []docs.ConflictBlock) func(wui.InputEvent) bool {
+	merge := mergeKeys(actOps, d, blocks)
 	return func(ev wui.InputEvent) bool {
 		if unnamedKey(ev) {
 			return false
@@ -139,16 +139,16 @@ func docKeys(a *app.App, d *docs.Doc, blocks []docs.ConflictBlock) func(wui.Inpu
 		if ev.Kind == wui.InputKeyDown && app.SnippetsOf(d).Active != nil && ev.Key == wui.KeyTab {
 			switch ev.Mods {
 			case 0:
-				return a.LSP().SnipJump(d, 1)
+				return actLSP.SnipJump(d, 1)
 			case wui.Shift:
-				return a.LSP().SnipJump(d, -1)
+				return actLSP.SnipJump(d, -1)
 			}
 		}
 		if ev.Kind == wui.InputKeyDown && ev.Key == wui.KeyEscape && ev.Mods == 0 {
-			a.LSP().EndSnippet(d) // 不吞：编辑器照样关补全、查找、多光标
+			actLSP.EndSnippet(d) // 不吞：编辑器照样关补全、查找、多光标
 		}
 		if ev.Kind == wui.InputKeyDown && app.CanFormat(d) && keyIs(ev, app.Find("editor.format")) {
-			a.LSP().Format(d)
+			actLSP.Format(d)
 			viewOf(d).eatText = true
 			return true
 		}
@@ -158,15 +158,15 @@ func docKeys(a *app.App, d *docs.Doc, blocks []docs.ConflictBlock) func(wui.Inpu
 
 var mergeActions = []struct {
 	id  string
-	run func(a *app.App, d *docs.Doc)
+	run func(ops app.OpsMod, d *docs.Doc)
 }{
-	{"merge.next", func(a *app.App, d *docs.Doc) { a.Ops().GoToConflict(d, 1) }},
-	{"merge.prev", func(a *app.App, d *docs.Doc) { a.Ops().GoToConflict(d, -1) }},
-	{"merge.nextAlt", func(a *app.App, d *docs.Doc) { a.Ops().GoToConflict(d, 1) }},
-	{"merge.prevAlt", func(a *app.App, d *docs.Doc) { a.Ops().GoToConflict(d, -1) }},
-	{"merge.ours", func(a *app.App, d *docs.Doc) { a.Ops().ResolveCurrent(d, docs.TakeOurs) }},
-	{"merge.theirs", func(a *app.App, d *docs.Doc) { a.Ops().ResolveCurrent(d, docs.TakeTheirs) }},
-	{"merge.both", func(a *app.App, d *docs.Doc) { a.Ops().ResolveCurrent(d, docs.TakeBoth) }},
+	{"merge.next", func(ops app.OpsMod, d *docs.Doc) { ops.GoToConflict(d, 1) }},
+	{"merge.prev", func(ops app.OpsMod, d *docs.Doc) { ops.GoToConflict(d, -1) }},
+	{"merge.nextAlt", func(ops app.OpsMod, d *docs.Doc) { ops.GoToConflict(d, 1) }},
+	{"merge.prevAlt", func(ops app.OpsMod, d *docs.Doc) { ops.GoToConflict(d, -1) }},
+	{"merge.ours", func(ops app.OpsMod, d *docs.Doc) { ops.ResolveCurrent(d, docs.TakeOurs) }},
+	{"merge.theirs", func(ops app.OpsMod, d *docs.Doc) { ops.ResolveCurrent(d, docs.TakeTheirs) }},
+	{"merge.both", func(ops app.OpsMod, d *docs.Doc) { ops.ResolveCurrent(d, docs.TakeBoth) }},
 }
 
 // mergeMenu 是编辑器右键菜单里冲突的几项（在"保存"上面）：光标在块里时解决这一块，有块时上一处 / 下一处。

@@ -71,7 +71,7 @@ func TestFileGlyph(t *testing.T) {
 	repo.Commit("init")
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
 	a.Ed().ShowSidebar(workspace.ModeFiles)
-	r := a.Current()
+	r := a.Ws.Current()
 	a.Tree().EnsureFiles(r)
 	wait("文件树", func() bool { return r.Files.Loaded && tt.HasText("a.xyz") })
 	tt.Move(700, 400)
@@ -166,7 +166,7 @@ func TestFolderTint(t *testing.T) {
 	repo.Commit("init")
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
 	a.Ed().ShowSidebar(workspace.ModeFiles)
-	r := a.Current()
+	r := a.Ws.Current()
 	a.Tree().EnsureFiles(r)
 	wait("文件树", func() bool { return r.Files.Loaded && tt.HasText("node_modules") })
 	tt.Move(700, 400)
@@ -182,7 +182,7 @@ func TestFolderTint(t *testing.T) {
 			if row.Repo != r || row.Root || row.Path != dir {
 				continue
 			}
-			sp, ok := wsOf(a).treeSpans[i]
+			sp, ok := wsOf(a.W, a.Ws).treeSpans[i]
 			if !ok {
 				t.Fatalf("%s 那行没画出来", dir)
 			}

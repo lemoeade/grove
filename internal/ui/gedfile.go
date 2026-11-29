@@ -81,8 +81,13 @@ func edPush(d *docs.Doc) {
 	viewOf(d).edSel = d.Selections()
 }
 
+// gedFileAppActs 是 gedFile（连同它传下去的函数）用到的 App 方法。
+type gedFileAppActs interface {
+	Exec(id string)
+}
+
 // gedFile 建文件标签的 ged 编辑器（返回编辑器本身，好交键盘）：外面套一层 Row，补全列表、悬停提示叠在上面。
-func gedFile(a *app.App, c *wui.Context, d *docs.Doc, keys func(wui.InputEvent) bool) wui.Element {
+func gedFile(win *app.Window, wsp *app.Workspace, actApp gedFileAppActs, actEd app.EdMod, actHist app.HistMod, actLSP app.LSPMod, actMD app.MDMod, actOps app.OpsMod, actPalette app.PaletteMod, actRepos app.ReposMod, actSearch app.SearchMod, c *wui.Context, d *docs.Doc, keys func(wui.InputEvent) bool) wui.Element {
 	pop := app.PopupsOf(d)
 	v := viewOf(d)
 	if v.ed == nil {
@@ -93,22 +98,22 @@ func gedFile(a *app.App, c *wui.Context, d *docs.Doc, keys func(wui.InputEvent) 
 	g.SetBuffer(d.Buf, d.Buf.Language())
 	edPull(d)
 	t := c.Theme()
-	s := gedEditorStyle(a.MD().EditorFont, t)
+	s := gedEditorStyle(actMD.EditorFont, t)
 	s.Label = d.EditLabel() // “编辑 a.go”，和 mygo 的编辑器一样
 	s.Buf = d.Buf
 	s.ReadOnly = !edWritable(d)
-	s.Paste = func() string { return a.W.Proc.ReadClipboard() }
-	s.Copy = func(txt string) { a.W.Proc.CopyText(txt) }
+	s.Paste = func() string { return win.Proc.ReadClipboard() }
+	s.Copy = func(txt string) { win.Proc.CopyText(txt) }
 	s.Bindings = app.EditorBindings()
-	s.Indent = a.Repos().DocIndent(d)
-	s.Whitespace = a.W.Shared.Settings.Whitespace
+	s.Indent = actRepos.DocIndent(d)
+	s.Whitespace = win.Shared.Settings.Whitespace
 	s.Guides = true
-	s.Wrap = a.MD().WrapOf(d)
+	s.Wrap = actMD.WrapOf(d)
 	if d.Hex { // 一行 16 字节对齐着看：偏移就是行号，不要行号列、折叠、小地图和缩进线（折行 WrapOf 已经关了）
 		s.NoGutter, s.Minimap, s.Guides = true, false, false
 	}
 	s.NoWordOccur = d.Hex || d.Kind == docs.SearchDoc // 搜索编辑器的底色是搜到的那几处；十六进制没有词
-	if stickyOn(a.W.Settings(), d) {
+	if stickyOn(win.Settings(), d) {
 		s.Sticky = func(_ int, rowLine func(k int) int, n int) []int {
 			tree, wait := d.StickyOutline(c.Now())
 			if wait > 0 {
@@ -132,7 +137,7 @@ func gedFile(a *app.App, c *wui.Context, d *docs.Doc, keys func(wui.InputEvent) 
 	typed := false // 这次事件打的是标识符里的字：ged 插好以后要补全
 	trig := false  // 这次事件打的是语言服务器的补全触发字符（gopls 的 "."）：插好以后要补全
 	accept := func(it text.Completion) {
-		if a.LSP().AcceptCompletion(d, pop.Compl.Start, it) { // 语言服务器给的：按它的改动接（加 import 一起，一步撤销）
+		if actLSP.AcceptCompletion(d, pop.Compl.Start, it) { // 语言服务器给的：按它的改动接（加 import 一起，一步撤销）
 			pop.CloseCompl()
 			return
 		}
@@ -149,11 +154,11 @@ func gedFile(a *app.App, c *wui.Context, d *docs.Doc, keys func(wui.InputEvent) 
 			switch {
 			case pop.Compl != nil:
 				pop.CloseCompl()
-				a.LSP().CancelCompletion(d)
+				actLSP.CancelCompletion(d)
 				return true
 			case pop.Tip != nil:
 				pop.CloseTip()
-				a.LSP().CloseSignature(d)
+				actLSP.CloseSignature(d)
 				return true
 			case g.Find.Open:
 				g.CloseFind()
@@ -180,13 +185,13 @@ func gedFile(a *app.App, c *wui.Context, d *docs.Doc, keys func(wui.InputEvent) 
 				}
 			case wui.KeyEscape:
 				pop.CloseCompl()
-				a.LSP().CancelCompletion(d)
+				actLSP.CancelCompletion(d)
 				return true
 			}
 		}
 		if ev.Kind == wui.InputText {
 			typed = isWordText(ev.Text)
-			trig = !typed && a.LSP().CompletionTrigger(d, ev.Text)
+			trig = !typed && actLSP.CompletionTrigger(d, ev.Text)
 			if !typed {
 				pop.CloseCompl()
 			}
@@ -198,26 +203,26 @@ func gedFile(a *app.App, c *wui.Context, d *docs.Doc, keys func(wui.InputEvent) 
 		if typed {
 			typed = false
 			if pop.Compl == nil {
-				edComplete(a.LSP().Complete, d, false)
+				edComplete(actLSP.Complete, d, false)
 			}
 		}
 		if trig {
 			trig = false
-			edComplete(a.LSP().Complete, d, false)
+			edComplete(actLSP.Complete, d, false)
 		}
 	}
-	s.Fallback = func(cmd text.Command) bool { return edFallback(a.W.Settings(), a.LSP(), a.Palette(), d, cmd) }
+	s.Fallback = func(cmd text.Command) bool { return edFallback(win.Settings(), actLSP, actPalette, d, cmd) }
 	s.Hover = func(line, off int) {
 		if line < 0 {
 			viewOf(d).edOut = true
 			return
 		}
 		viewOf(d).edOut = false
-		edHover(a.W.Settings(), a.LSP().HoverAt, a.LSP().LSPHover, d, d.Buf.Offset(text.Pos{Line: line, Col: off}))
+		edHover(win.Settings(), actLSP.HoverAt, actLSP.LSPHover, d, d.Buf.Offset(text.Pos{Line: line, Col: off}))
 	}
 	s.Changes = edChanges(d)
 	if len(s.Changes) > 0 {
-		s.GutterClick = func(line int) bool { return a.Ed().TogglePeek(d, line) }
+		s.GutterClick = func(line int) bool { return actEd.TogglePeek(d, line) }
 	}
 	s.Squiggles = edSquiggles(d, fullCodeTheme(t))
 	if in := app.BlameOf(d).Inlay; in.Text != "" && in.Offset <= d.Buf.Len() { // 行内 blame（a.SyncInlineBlame 算好的）
@@ -225,18 +230,18 @@ func gedFile(a *app.App, c *wui.Context, d *docs.Doc, keys func(wui.InputEvent) 
 		s.NoteColor = t.TextMuted
 	}
 	if app.CanGoToDefinition(d) {
-		s.Definition = func(line, off int) { a.LSP().GoToDefinition(d, d.Buf.Offset(text.Pos{Line: line, Col: off})) }
+		s.Definition = func(line, off int) { actLSP.GoToDefinition(d, d.Buf.Offset(text.Pos{Line: line, Col: off})) }
 	}
 	// 冲突块染底色（mergeBar 在上面，⌃⌥1 / 2 / 3 这些键在 keys 里）
 	s.LineFill = conflictFill(t, d.ConflictBlocks())
 	if d.Kind == docs.SearchDoc { // 搜索编辑器：每一处涂上和结果列表一样的底，⌘点一行打开那个文件（双击、回车在 searchDocKeys）
 		s.LineMarks = searchLineMarks(d, t.Warning.Alpha(0.3))
-		s.Definition = func(line, off int) { a.Search().OpenSearchHit(d, d.Offset(line, off)) }
+		s.Definition = func(line, off int) { actSearch.OpenSearchHit(d, d.Offset(line, off)) }
 	}
 	owner := menuOwner{"gedfile", d.Where()}
-	s.Menu = menuPointer(wsOf(a), c, g.Bounds(), owner, func(m menu) { gedFileMenu(a, m, d) })
+	s.Menu = menuPointer(wsOf(win, wsp), c, g.Bounds(), owner, func(m menu) { gedFileMenu(actApp, actEd, actLSP, actOps, m, d) })
 
-	blame := app.BlameOf(d).Show && a.Hist().CanBlame(d) // 开着 blame：编辑器左边留出装订线的宽，再在左边叠一列（blameColumn，按 LineTop 对齐）
+	blame := app.BlameOf(d).Show && actHist.CanBlame(d) // 开着 blame：编辑器左边留出装订线的宽，再在左边叠一列（blameColumn，按 LineTop 对齐）
 	if blame {
 		blameStaleBar(c, d)
 	}
@@ -249,22 +254,22 @@ func gedFile(a *app.App, c *wui.Context, d *docs.Doc, keys func(wui.InputEvent) 
 	row.Children(func() {
 		el = ged.View(c, gedFileKey{d}, g, s).Grow(1).MinWidth(0).Margin(0, 0, 0, left)
 		if blame {
-			blameColumn(wsOf(a), a.Hist(), a.Ed(), c, d, left, edBlameGeom(d))
+			blameColumn(wsOf(win, wsp), actHist, actEd, c, d, left, edBlameGeom(d))
 		}
 		var compl wui.Rect
 		if len(list) > 0 {
-			compl = edCompletionList(a.LSP(), a.MD(), c, d, list, row, accept)
+			compl = edCompletionList(actLSP, actMD, c, d, list, row, accept)
 		}
 		if pop.Tip != nil {
-			edTipCard(winOf(a), a.MD(), a.LSP(), c, d, row, compl)
+			edTipCard(winOf(win), actMD, actLSP, c, d, row, compl)
 		}
-		edPeekCard(a, c, d, row, left)
+		edPeekCard(actEd, actMD, c, d, row, left)
 	})
 	if el.FocusWithin() {
 		sp, x, y := g.KeySpot()
 		b := g.Bounds()
-		wsOf(a).menuKeyAt = &uikit.MenuKeyTarget{Owner: owner, X: b.X + x, Y: b.Y + y,
-			Build: func(m uikit.MenuSink) { g.SetSpot(sp); gedFileMenu(a, m, d) }}
+		wsOf(win, wsp).menuKeyAt = &uikit.MenuKeyTarget{Owner: owner, X: b.X + x, Y: b.Y + y,
+			Build: func(m uikit.MenuSink) { g.SetSpot(sp); gedFileMenu(actApp, actEd, actLSP, actOps, m, d) }}
 	}
 	return el
 }
@@ -452,8 +457,8 @@ func edSquiggles(d *docs.Doc, ct *editor.Theme) []ged.Squiggle {
 }
 
 // edPeekCard 是 ged 编辑器上改动的就地卡（点了改动竖条开的，和 mygo 编辑器的 peekCard 同一张卡）：卡顶在这一块下面；left 是编辑器左边让出的宽（blame 装订线）。
-func edPeekCard(a *app.App, c *wui.Context, d *docs.Doc, row wui.Element, left float32) {
-	h, i, n, ok := a.Ed().PeekHunk(d)
+func edPeekCard(actEd app.EdMod, actMD app.MDMod, c *wui.Context, d *docs.Doc, row wui.Element, left float32) {
+	h, i, n, ok := actEd.PeekHunk(d)
 	if !ok {
 		return
 	}
@@ -485,7 +490,7 @@ func edPeekCard(a *app.App, c *wui.Context, d *docs.Doc, row wui.Element, left f
 	if rb := row.Bounds(); rb.H > 0 {
 		maxH = max(rb.H/3, 90)
 	}
-	peekCardAt(a.Ed(), a.MD(), c, d, left+g.LineX(1)-g.Bounds().X-4, top, maxH, lh, check, h, i, n)
+	peekCardAt(actEd, actMD, c, d, left+g.LineX(1)-g.Bounds().X-4, top, maxH, lh, check, h, i, n)
 }
 
 // edComplete 在光标处要补全（敲字时 explicit 是 false，⌃Space 是 true）：词、片段由 App 给（a.Complete → d.ShowCompletions）。
@@ -762,16 +767,21 @@ func edBindingOf(cmd text.Command) (text.Binding, bool) {
 // edMenuKeys 是有几个键的命令在菜单上写哪个：更改所有匹配项 VS Code 写 ⌘F2（⇧⌘L 是“选择所有匹配项”的）。
 var edMenuKeys = map[text.Command]wui.Key{text.SelectAllMatches: wui.KeyF2}
 
+// gedFileMenuAppActs 是 gedFileMenu（连同它传下去的函数）用到的 App 方法。
+type gedFileMenuAppActs interface {
+	Exec(id string)
+}
+
 // gedFileMenu 是 ged 的文件编辑器的右键菜单，照 VS Code 编辑器的右键菜单排：跳到定义、查找引用（开着语言服务器时还有重命名符号、
 // 代码操作）；更改所有匹配项、
 // 格式化文档；剪切、复制、粘贴；命令面板，到这为止。Grove 自己的（拆分、本地历史、Finder、复制路径）和 VS Code 一样在标签的右键菜单里，
 // 保存、检查、blame 在菜单栏和命令面板里；撤销、重做、全选 VS Code 的右键菜单里也没有（菜单栏“编辑”里有）。
-func gedFileMenu(a *app.App, m menu, d *docs.Doc) {
+func gedFileMenu(actApp gedFileMenuAppActs, actEd app.EdMod, actLSP app.LSPMod, actOps app.OpsMod, m menu, d *docs.Doc) {
 	g := viewOf(d).ed
 	if g == nil {
 		return
 	}
-	cur := a.Ed().CurrentDoc() == d
+	cur := actEd.CurrentDoc() == d
 	key := func(it menuItem, id string) menuItem {
 		if cur {
 			shortcut(it, id)
@@ -786,15 +796,15 @@ func gedFileMenu(a *app.App, m menu, d *docs.Doc) {
 		}
 		return it
 	}
-	mergeMenu(a.Ops().ConflictAtCursor, a.Ops().GoToConflict, a.Ops().ResolveConflict, m, d)
+	mergeMenu(actOps.ConflictAtCursor, actOps.GoToConflict, actOps.ResolveConflict, m, d)
 	if app.CanGoToDefinition(d) {
 		if edKey(m.Item(i18n.T("跳到定义")), text.GoToDefinition).Chosen() {
-			a.LSP().GoToDefinition(d, d.Caret())
+			actLSP.GoToDefinition(d, d.Caret())
 		}
 		if key(m.Item(i18n.T("查找引用")), "editor.findReferences").Chosen() {
-			a.LSP().FindReferences(d, d.Caret())
+			actLSP.FindReferences(d, d.Caret())
 		}
-		lspWriteItems(a.LSP(), a.Ed(), m, d)
+		lspWriteItems(actLSP, actEd, m, d)
 		m.Separator()
 	}
 	if edWritable(d) {
@@ -802,7 +812,7 @@ func gedFileMenu(a *app.App, m menu, d *docs.Doc) {
 		if edKey(all, text.SelectAllMatches).Chosen() {
 			d.Run(text.SelectAllMatches)
 		}
-		formatItem(a.Ed().CurrentDoc, a.LSP().Format, m, d)
+		formatItem(actEd.CurrentDoc, actLSP.Format, m, d)
 		m.Separator()
 	}
 	if m.Item(i18n.T("剪切")).Shortcut(wui.Super, wui.KeyX).Disabled(!g.HasSelection() || !edWritable(d)).Chosen() {
@@ -816,7 +826,7 @@ func gedFileMenu(a *app.App, m menu, d *docs.Doc) {
 	}
 	m.Separator()
 	if key(m.Item(i18n.T("命令面板…")), "palette.commands").Chosen() {
-		a.Exec("palette.commands")
+		actApp.Exec("palette.commands")
 	}
 }
 

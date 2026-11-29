@@ -21,7 +21,7 @@ import (
 // 大小、状态，和点语言 / 缩进 / 换行 / 编码弹的菜单（编码那几项也给只读打开时的编码条 encodingBar 用）。
 
 // docStatus 是状态栏右边关于当前标签的几项：光标位置、语言、换行、编码、大小、状态。
-func docStatus(a *app.App, c *wui.Context, d *docs.Doc) {
+func docStatus(win *app.Window, wsp *app.Workspace, actEd app.EdMod, actHist app.HistMod, actMD app.MDMod, actOps app.OpsMod, actRepos app.ReposMod, actTerm app.TermMod, c *wui.Context, d *docs.Doc) {
 	t := c.Theme()
 	muted := t.TextMuted
 	item := func(s string) wui.Element {
@@ -48,12 +48,12 @@ func docStatus(a *app.App, c *wui.Context, d *docs.Doc) {
 		if l := d.Buf.Language(); l != nil {
 			lang = l.Name
 		}
-		filterMenuButton(wsOf(a), c, item(lang).Label(i18n.Tf("语言 %s", lang)).Tooltip(i18n.T("按哪种语言高亮、缩进和注释；点开可以换一种")),
-			menuOwner{"status.lang", d.Where()}, i18n.T("打字筛选语言"), func(m menu) { languageMenu(a.Repos().SetDocLang, m, d) })
+		filterMenuButton(wsOf(win, wsp), c, item(lang).Label(i18n.Tf("语言 %s", lang)).Tooltip(i18n.T("按哪种语言高亮、缩进和注释；点开可以换一种")),
+			menuOwner{"status.lang", d.Where()}, i18n.T("打字筛选语言"), func(m menu) { languageMenu(actRepos.SetDocLang, m, d) })
 		if d.Kind == docs.File {
-			ind := a.MD().IndentLabel(d)
-			menuButton(wsOf(a), c, item(ind).Label(i18n.Tf("缩进 %s", ind)).Tooltip(i18n.T("这个文件的缩进；点开可以换，或把缩进转成空格 / Tab")),
-				menuOwner{"status.indent", d.Where()}, func(m menu) { indentMenu(a.Repos().ConvertIndent, a.Repos().DocIndent, a.Repos().SetDocIndent, m, d) })
+			ind := actMD.IndentLabel(d)
+			menuButton(wsOf(win, wsp), c, item(ind).Label(i18n.Tf("缩进 %s", ind)).Tooltip(i18n.T("这个文件的缩进；点开可以换，或把缩进转成空格 / Tab")),
+				menuOwner{"status.indent", d.Where()}, func(m menu) { indentMenu(actRepos.ConvertIndent, actRepos.DocIndent, actRepos.SetDocIndent, m, d) })
 		}
 		if d.Kind != docs.TermText && d.Kind != docs.SearchDoc && d.Kind != docs.SettingsDoc {
 			eol := "LF"
@@ -62,13 +62,13 @@ func docStatus(a *app.App, c *wui.Context, d *docs.Doc) {
 			}
 			x := item(eol).Tooltip(i18n.T("换行符"))
 			if d.Editable() {
-				menuButton(wsOf(a), c, x.Label(i18n.Tf("换行 %s", eol)).Tooltip(i18n.T("换行符；点开可以换成 LF 或 CRLF，保存时按它写")),
-					menuOwner{"status.eol", d.Where()}, func(m menu) { eolMenu(a.Ed().SetDocEOL, m, d) })
+				menuButton(wsOf(win, wsp), c, x.Label(i18n.Tf("换行 %s", eol)).Tooltip(i18n.T("换行符；点开可以换成 LF 或 CRLF，保存时按它写")),
+					menuOwner{"status.eol", d.Where()}, func(m menu) { eolMenu(actEd.SetDocEOL, m, d) })
 			}
 			enc := item(d.Enc.Label()).Tooltip(i18n.T("文件的编码；保存按同样的编码写回"))
 			if d.Kind == docs.File || d.Kind == docs.Version {
-				menuButton(wsOf(a), c, enc.Label(i18n.Tf("编码 %s", d.Enc.Label())).Tooltip(i18n.T("文件的编码；点开可以用别的编码重新打开")),
-					menuOwner{"status.enc", d.Where()}, func(m menu) { encodingMenu(a.Ed().ReopenWithEncoding, a.Ed().ConvertUTF8, m, d) })
+				menuButton(wsOf(win, wsp), c, enc.Label(i18n.Tf("编码 %s", d.Enc.Label())).Tooltip(i18n.T("文件的编码；点开可以用别的编码重新打开")),
+					menuOwner{"status.enc", d.Where()}, func(m menu) { encodingMenu(actEd.ReopenWithEncoding, actEd.ConvertUTF8, m, d) })
 			}
 		}
 	}
@@ -78,7 +78,7 @@ func docStatus(a *app.App, c *wui.Context, d *docs.Doc) {
 	if app.BlameOf(d).Show && app.BlameOf(d).Blame != nil {
 		x := item(i18n.Tn("blame · %d 次提交", app.BlameCommits(app.BlameOf(d).Blame))).Tooltip(app.Tip(i18n.T("关掉 blame 装订线"), "view.blame"))
 		if x.Clicked() {
-			a.Hist().ToggleBlame()
+			actHist.ToggleBlame()
 		}
 	}
 	if app.FormatOf(d).Running {
@@ -90,10 +90,10 @@ func docStatus(a *app.App, c *wui.Context, d *docs.Doc) {
 	if n := len(d.ConflictBlocks()); n > 0 {
 		x := item(i18n.Tn("%d 处冲突", n)).FontWeight(600).TextColor(t.Danger).Label(i18n.T("下一处冲突")).Tooltip(app.Tip(i18n.T("下一处冲突"), "merge.next"))
 		if x.Clicked() {
-			a.Ops().GoToConflict(d, 1)
+			actOps.GoToConflict(d, 1)
 		}
 	}
-	r := a.Ed().RepoOf(d)
+	r := actEd.RepoOf(d)
 	switch {
 	case d.Kind == docs.Version:
 		item(i18n.Tf("只读 · 提交 %s", git.Short(d.Commit)))
@@ -118,7 +118,7 @@ func docStatus(a *app.App, c *wui.Context, d *docs.Doc) {
 	case d.Kind == docs.MDPreview:
 		item(app.KeyHint("view.markdownSidePreview", "跟着源文件 · %s 关掉", "跟着源文件"))
 	case d.Kind == docs.Term:
-		if _, tab := a.Term().TermTabOf(d); tab != nil {
+		if _, tab := actTerm.TermTabOf(d); tab != nil {
 			if p := tab.Current(); p.Exited {
 				item(i18n.Tf("已退出 %d", p.ExitCode))
 			} else if p.Title != "" {

@@ -99,7 +99,7 @@ func TestSearchFollowsDisk(t *testing.T) {
 	r.Commit("初始")
 	a, wait := newTestApp(t, testutil.Workspace(t, r.Root))
 	t.Cleanup(a.Close)
-	repo := a.Current()
+	repo := a.Ws.Current()
 	a.Repos().RefreshRepo(repo, WhyManual)
 	wait("读状态", idle(repo))
 	a.Repos().StartWatching()
@@ -189,7 +189,7 @@ func TestSearchFollowsSave(t *testing.T) {
 	r.Commit("初始")
 	a, wait := newTestApp(t, testutil.Workspace(t, r.Root))
 	t.Cleanup(a.Close)
-	repo := a.Current()
+	repo := a.Ws.Current()
 	s := &a.Ws.Search
 	s.Query.Text = "foo"
 	a.Search().SearchNow()
@@ -316,7 +316,7 @@ func TestUndoReplaceSkipsChanged(t *testing.T) {
 	r.Commit("初始")
 	a, wait := newTestApp(t, testutil.Workspace(t, r.Root))
 	t.Cleanup(a.Close)
-	repo := a.Current()
+	repo := a.Ws.Current()
 	s := &a.Ws.Search
 	read := func(rel string) string { b, _ := os.ReadFile(filepath.Join(r.Root, rel)); return string(b) }
 	searchFor(t, a, wait, search.Query{Text: "foo", Exclude: "d.txt"})

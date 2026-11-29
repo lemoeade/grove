@@ -57,7 +57,7 @@ func (om OpsMod) AddSubmoduleRepo(r *Repo, p string) {
 				om.a.Fail(i18n.T("添加子模块失败"), err)
 				return
 			}
-			if om.a.Current() != nil {
+			if om.a.Ws.Current() != nil {
 				om.a.JumpRepo(om.a.Ws.Selected)
 			}
 		})

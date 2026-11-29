@@ -186,7 +186,7 @@ const (
 
 // headingLink 在标题左边留一条：指针在标题上或这一条上时出一个 🔗，点了复制这个标题的链接（仓库里的路径#slug）并滚到它。
 func (e *mdEnv) headingLink(c *wui.Context, doc *parser.Document, i int, r wui.Rect) {
-	v, d, a := e.v, e.d, e.a
+	v, d := e.v, e.d
 	slug := markdown.Slug(parser.PlainText(doc.Inlines(i)))
 	if slug == "" {
 		return
@@ -198,8 +198,8 @@ func (e *mdEnv) headingLink(c *wui.Context, doc *parser.Document, i int, r wui.R
 	}
 	gutter.Children(func() {
 		rowButton(c, iconLink, i18n.T("复制标题链接"), i18n.T("复制这个标题的链接，并滚到它"), func() {
-			a.W.Proc.CopyText(mdHeadingLink(d, slug))
-			a.ShowToast(i18n.T("已复制标题链接"))
+			e.win.Proc.CopyText(mdHeadingLink(d, slug))
+			e.acts.ShowToast(i18n.T("已复制标题链接"))
 			d.Anchor = slug
 		})
 	})

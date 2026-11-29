@@ -132,7 +132,7 @@ func TestCommitAuthorAndAutoPush(t *testing.T) {
 	r0.Git("remote", "add", "origin", remote)
 	r0.Git("push", "-q", "-u", "origin", "main")
 	a, wait := newTestApp(t, testutil.Workspace(t, r0.Root))
-	r := a.Current()
+	r := a.Ws.Current()
 	commit := func(text, msg string) {
 		t.Helper()
 		r0.Write("a.txt", text)
@@ -174,7 +174,7 @@ func TestCommitAuthorAndAutoPush(t *testing.T) {
 func TestAutoSave(t *testing.T) {
 	root, ws := testutil.TempRepo(t)
 	a, wait := newTestApp(t, ws)
-	r := a.Current()
+	r := a.Ws.Current()
 	d := a.Ed().OpenFile(r, "README.md", true)
 	wait("读文件", func() bool { return !d.Loading })
 	disk := func() string { b, _ := os.ReadFile(filepath.Join(root, "README.md")); return string(b) }

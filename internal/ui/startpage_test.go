@@ -41,7 +41,7 @@ func TestStartPage(t *testing.T) {
 	}
 	rows := []string{"alpha/" + chs[0].Path, "alpha/" + chs[1].Path, "alpha/b.txt"}
 
-	wsOf(a).startFocus = 1
+	wsOf(a.W, a.Ws).startFocus = 1
 	tt.Frame()
 	tt.Frame()
 	focus := func(want int) {
@@ -115,7 +115,7 @@ func TestStartPageThreeRepos(t *testing.T) {
 	if hasLabel(tt, "gamma/gamma.md") {
 		t.Fatal("干净的 gamma 不该列改动")
 	}
-	wsOf(a).startFocus = 1
+	wsOf(a.W, a.Ws).startFocus = 1
 	tt.Frame()
 	tt.Frame()
 	for i, want := range rows {
@@ -135,7 +135,7 @@ func TestStartPageThreeRepos(t *testing.T) {
 	if d := a.Ed().CurrentDoc(); d == nil || d.Root != beta.Root || d.Rel != "beta.go" {
 		t.Fatalf("⏎ 应开 beta.go 的 Diff：%+v", d)
 	}
-	if cur := a.Current(); cur == nil || cur.Root != beta.Root {
+	if cur := a.Ws.Current(); cur == nil || cur.Root != beta.Root {
 		t.Errorf("开了 beta 的改动，当前仓库应跟到 beta：%+v", cur)
 	}
 }

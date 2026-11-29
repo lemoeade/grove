@@ -247,8 +247,11 @@ reach state.json call `a.MarkDirty()`, which queues a single `Flush`.
 
 **A new ui view.** Pass it the state it reads (`a.W.Settings()`, a module's read accessor, `winOf(a)` / `wsOf(a)`) and
 either callbacks or one small interface per module it calls, declared above the function (`xxxEdActs`, satisfied by
-`a.Ed()`; `xxxAppActs` for what's left on `App`, satisfied by `a`), each at most 8 methods; only composition
-functions take `*app.App` (`ui/narrowable-app-funcs` = 0). View-only state (scroll, hover, widget state) goes into
+`a.Ed()`; `xxxAppActs` for what's left on `App`, satisfied by `a`), each at most 8 methods. A view whose call tree uses
+more of one module takes that module's facade value (`actTree app.TreeMod`), plus `win *app.Window` / `wsp *app.Workspace`
+for window and workspace state. Only the ten composition functions (`View`, `root`, `center`, `sidebar`, `rightBar`,
+`bottomBar`, `titleBar`, `statusBar`, `dialogs`, `SettingsView`) take `*app.App` (`ui/app-param-funcs` = 10,
+`ui/narrowable-app-funcs` = 0). View-only state (scroll, hover, widget state) goes into
 `winState` / `wsView` in `ui/winstate.go`, not into `app`. See [docs/architecture/ui.md](docs/architecture/ui.md). A new
 region, overlay or window also needs a step in `TestAccessLabels`.
 

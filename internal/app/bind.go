@@ -83,7 +83,7 @@ func (n *TermNode) Share() *float32 {
 func (a *App) SettingsInput() *workspace.Settings { return &a.W.Shared.Settings }
 
 // ViewSlot 是界面挂自己每窗口状态的地方（应用不看里面是什么）。
-func (a *App) ViewSlot() *any { return &a.W.View }
+func (w *Window) ViewSlot() *any { return &w.View }
 
 // CredInputs 是凭据框绑到控件上的几项。
 type CredInputs struct{ User, Pass, Answer *string }

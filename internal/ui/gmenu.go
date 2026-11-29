@@ -218,24 +218,32 @@ func isMenuKey(ev wui.InputEvent) bool {
 	return ev.Kind == wui.InputKeyDown && (ev.Key == wui.KeyContextMenu && ev.Mods == 0 || ev.Key == wui.KeyF10 && ev.Mods == wui.Shift)
 }
 
+// openTreeMenuByKeyAppActs 是 openTreeMenuByKey（连同它传下去的函数）用到的 App 方法。
+type openTreeMenuByKeyAppActs interface {
+	AfterFrame(fn func())
+	Fail(title string, err error)
+	OpenNewBranch(r *app.Repo, from string)
+	ShowToast(msg string)
+}
+
 // openTreeMenuByKey 是文件树有键盘时按了 ⇧F10 / 菜单键：在光标那一行左边、紧挨着它下面打开那一行的菜单
 // （和右键它的一样，多选里的一行对选中的全部），第一个能选的项高亮着；没有光标行（或它不在视野里）时开空白处的菜单，
 // 在列表左上角。关菜单时没选什么（Esc、点外面）键盘回到文件树（gmenuView）。list 是列表上一帧的位置，root 是上一帧的窗口
 // （它在按键的事件里调，那里取不到窗口大小，建元素时取好传进来）。
-func openTreeMenuByKey(a *app.App, c *wui.Context, rows []app.TreeRow, list, root wui.Rect, now time.Time) {
-	wsOf(a).treeTip.Dismiss()
-	gmenuMeasure(wsOf(a), c)
-	owner, build := any(treeOwner{Blank: true}), func(m menu) { treeMenu(a.W.Settings(), a.Ws.Repos, a.Tree(), m) }
+func openTreeMenuByKey(win *app.Window, wsp *app.Workspace, actApp openTreeMenuByKeyAppActs, actEd app.EdMod, actGit app.GitMod, actHist app.HistMod, actOps app.OpsMod, actRepos app.ReposMod, actSearch app.SearchMod, actTerm app.TermMod, actTree app.TreeMod, actWt app.WtMod, c *wui.Context, rows []app.TreeRow, list, root wui.Rect, now time.Time) {
+	wsOf(win, wsp).treeTip.Dismiss()
+	gmenuMeasure(wsOf(win, wsp), c)
+	owner, build := any(treeOwner{Blank: true}), func(m menu) { treeMenu(win.Settings(), wsp.Repos, actTree, m) }
 	x, y := list.X+8, list.Y+4
-	if i := a.Ws.Tree.Sel; i >= 0 && i < len(rows) {
-		if r, ok := wsOf(a).treeSpans[i]; ok && r.H > 0 && r.Y+r.H > list.Y && r.Y < list.Y+list.H {
+	if i := wsp.Tree.Sel; i >= 0 && i < len(rows) {
+		if r, ok := wsOf(win, wsp).treeSpans[i]; ok && r.H > 0 && r.Y+r.H > list.Y && r.Y < list.Y+list.H {
 			tr := rows[i]
-			owner, build = treeOwner{Key: tr.Key()}, treeRowBuild(a, tr)
+			owner, build = treeOwner{Key: tr.Key()}, treeRowBuild(win, wsp, actApp, actEd, actGit, actHist, actOps, actRepos, actSearch, actTerm, actTree, actWt, tr)
 			x, y = r.X, min(r.Y+r.H, list.Y+list.H)
 		}
 	}
-	wsOf(a).menu.OpenByKey(owner, build, x, y, root.W, root.H, now)
-	wsOf(a).menuByKey = true
+	wsOf(win, wsp).menu.OpenByKey(owner, build, x, y, root.W, root.H, now)
+	wsOf(win, wsp).menuByKey = true
 }
 
 // gmenuMeasure 设好量字的函数（按菜单的字号）。

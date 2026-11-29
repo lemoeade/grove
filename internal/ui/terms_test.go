@@ -101,8 +101,8 @@ func TestTermLazyStart(t *testing.T) {
 	}
 	a.Exec("view.bottom")
 	tt.Frame()
-	if n := a.Term().StartedPanes(); n != 1 || a.Current().Root != alpha.Root {
-		t.Fatalf("打开底栏后起了 %d 个 shell（当前 %s），应只起 alpha 的", n, a.Current().Name)
+	if n := a.Term().StartedPanes(); n != 1 || a.Ws.Current().Root != alpha.Root {
+		t.Fatalf("打开底栏后起了 %d 个 shell（当前 %s），应只起 alpha 的", n, a.Ws.Current().Name)
 	}
 	a.UseRepo(a.RepoFor(beta.Root))
 	tt.Frame()

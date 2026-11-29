@@ -763,7 +763,7 @@ func (em EdMod) ReopenClosed() {
 // ChooseFiles 用系统对话框选文件打开。
 func (em EdMod) ChooseFiles() {
 	var dir string
-	if r := em.a.Current(); r != nil {
+	if r := em.a.Ws.Current(); r != nil {
 		dir = r.Root
 	}
 	win, open := em.a.W.Win, em.a.W.Host.OpenDialog
@@ -934,7 +934,7 @@ func (em EdMod) ToggleArea(area *bool) {
 		em.a.Ws.BottomMax = false // 关了底栏，下次打开是普通高度
 	}
 	if area == &em.a.W.Lay.RightBar && *area {
-		if r := em.a.Current(); r != nil {
+		if r := em.a.Ws.Current(); r != nil {
 			em.a.Hist().EnsureHistory(r)
 		}
 	}

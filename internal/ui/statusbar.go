@@ -32,7 +32,7 @@ func statusBar(a *app.App, c *wui.Context) {
 		bar.Height(statusHeight).Draw(func(p *wui.Painter, r wui.Rect) { p.Fill(wui.Rect{X: r.X, Y: r.Y, W: r.W, H: 1}, line, 0) })
 	}
 	bar.Children(func() {
-		r := a.Current()
+		r := a.Ws.Current()
 		wui.Row(c).Gap(12).AlignItems(wui.Center).Grow(1).MinWidth(0).Children(func() {
 			if b := a.Ws.Net.Batch; b != nil {
 				batchStatus(a.Ops().StopBatch, c, b)
@@ -75,12 +75,12 @@ func statusBar(a *app.App, c *wui.Context) {
 				wui.Text(c, state).FontSize(10.5).TextColor(muted.Alpha(0.8)).SingleLine().Shrink(0).Tooltip(app.Tip(i18n.T("刷新"), "git.refresh"))
 			}
 		})
-		lspStatus(wsOf(a), a, a.LSP(), c) // 当前标签的语言服务器（开着时，lspstatus.go）
+		lspStatus(wsOf(a.W, a.Ws), a, a.LSP(), c) // 当前标签的语言服务器（开着时，lspstatus.go）
 		if d := a.Ed().CurrentDoc(); d != nil {
-			docStatus(a, c, d)
+			docStatus(a.W, a.Ws, a.Ed(), a.Hist(), a.MD(), a.Ops(), a.Repos(), a.Term(), c, d)
 		}
 		if a.Prefs().Zoomed() {
-			zoomStatus(a.W.Settings(), wsOf(a), a.Prefs().SetZoom, a.Prefs().ZoomReset, c)
+			zoomStatus(a.W.Settings(), wsOf(a.W, a.Ws), a.Prefs().SetZoom, a.Prefs().ZoomReset, c)
 		}
 	})
 }

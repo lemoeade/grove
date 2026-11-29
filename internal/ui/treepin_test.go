@@ -43,7 +43,7 @@ func pinTree(t *testing.T) (*appUI, func(int)) {
 	wait("文件", func() bool { return r.Files.Loaded && tt.HasText("f00.txt") })
 	u := &appUI{a, tt}
 	return u, func(i int) {
-		wsOf(a).fileList.ScrollTo(i, wui.Start)
+		wsOf(a.W, a.Ws).fileList.ScrollTo(i, wui.Start)
 		u.frames(4)
 	}
 }
@@ -56,7 +56,7 @@ func TestStickyKeepsOverRowsAbove(t *testing.T) {
 		uitest.SetTreeSel(u.a, sel)
 		u.frames(3)
 		if _, ok := u.tt.Find(bigPin); !ok {
-			first, _ := wsOf(u.a).fileList.Visible()
+			first, _ := wsOf(u.a.W, u.a.Ws).fileList.Visible()
 			t.Fatalf("选中第 %d 行（最上面看得见的是第 %d 行）：吸顶栈没了", sel, first)
 		}
 	}
@@ -78,11 +78,11 @@ func TestStickyStaysWhileScrollingPastSel(t *testing.T) {
 		u.tt.Scroll(x, y, 0, 6)
 		u.tt.Frame()
 		if _, ok := u.tt.Find(bigPin); !ok {
-			first, _ := wsOf(u.a).fileList.Visible()
+			first, _ := wsOf(u.a.W, u.a.Ws).fileList.Visible()
 			t.Fatalf("滚到第 %d 行时吸顶栈没了（选中第 36 行）", first)
 		}
 	}
-	if first, _ := wsOf(u.a).fileList.Visible(); first <= 36 {
+	if first, _ := wsOf(u.a.W, u.a.Ws).fileList.Visible(); first <= 36 {
 		t.Fatalf("只滚到第 %d 行，没滚过选中的行", first)
 	}
 	// 光标走到栈底下的那行：让位；再滚一下又钉上，哪怕那行还在栈底下
@@ -117,7 +117,7 @@ func TestStickyYieldsToArrowUp(t *testing.T) {
 		}
 		sel = uitest.TreeSel(u.a)
 		pin, pinned := u.tt.Find(bigPin)
-		if r := wsOf(u.a).treeSpans[sel]; pinned && r.Y < pin.Y+pin.H-0.5 {
+		if r := wsOf(u.a.W, u.a.Ws).treeSpans[sel]; pinned && r.Y < pin.Y+pin.H-0.5 {
 			t.Fatalf("光标那行（第 %d 行，%v）被钉着的仓库行（%v）盖住了", sel, r, pin)
 		}
 	}
@@ -129,14 +129,14 @@ func TestStickyWithoutRootRowDrawn(t *testing.T) {
 	a := u.a
 	a.Ed().ShowSidebar(workspace.ModeGit)
 	u.frames(3)
-	wsOf(a).treeRootH = 0
+	wsOf(a.W, a.Ws).treeRootH = 0
 	a.Tree().Reveal(a.Ws.Repos[0], "f80.txt")
 	a.Ed().ShowSidebar(workspace.ModeFiles)
 	u.frames(6)
 	if _, ok := u.tt.Find(bigPin); !ok {
 		t.Fatal("仓库行没画过时应该也钉着")
 	}
-	if wsOf(a).treeRootH == treeRowH() {
-		t.Fatalf("仓库行的高还是估计的 %v", wsOf(a).treeRootH)
+	if wsOf(a.W, a.Ws).treeRootH == treeRowH() {
+		t.Fatalf("仓库行的高还是估计的 %v", wsOf(a.W, a.Ws).treeRootH)
 	}
 }

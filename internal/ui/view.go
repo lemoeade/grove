@@ -22,7 +22,7 @@ func View(a *app.App) func(c *wui.Context) {
 }
 
 func root(a *app.App, c *wui.Context) {
-	wsOf(a).prune(a.Ws.Repos, a.Ed().Groups(), a.LSP().RefactorSel)
+	wsOf(a.W, a.Ws).prune(a.Ws.Repos, a.Ed().Groups(), a.LSP().RefactorSel)
 	t := c.Theme()
 	applyAccent(a.W.Settings(), t)
 	c.SetZoom(a.Prefs().ZoomFactor()) // 界面缩放（⌘= ⌘- ⌘0）：按窗口的，每个窗口自己设
@@ -31,7 +31,7 @@ func root(a *app.App, c *wui.Context) {
 	c.SetMenuPresentation(wui.PopoverMenus)
 	// Grove 菜单上一帧之后选了的项在建树之前执行（和系统菜单在下一帧建到那个元素时执行差不多）：换工作区、重搜这类
 	// 换掉列表状态的动作要是在树建完以后做，这一帧的布局还拿着旧的列表
-	chose := gmenuRunChoice(wsOf(a), c)
+	chose := gmenuRunChoice(wsOf(a.W, a.Ws), c)
 	for _, k := range app.WindowKeys() { // 窗口快捷键（没菜单栏时的那套，app/commands.go）
 		c.OnShortcut(k.Mods, k.Key, func() { a.RunKey(k.Mods, k.Key) })
 	}
@@ -53,7 +53,7 @@ func root(a *app.App, c *wui.Context) {
 		})
 		statusBar(a, c.Key("status"))
 	})
-	gmenuView(wsOf(a), a.Win().RequestFocus, c, chose) // Grove 画的菜单（右键、按钮的）
+	gmenuView(wsOf(a.W, a.Ws), a.Win().RequestFocus, c, chose) // Grove 画的菜单（右键、按钮的）
 	dialogs(a, c)
 	if a.EndFrame() { // AfterFrame 排的事（要等列表画完的）做了、或者半路换了要画的标签：再画一帧
 		c.Invalidate()
@@ -110,7 +110,7 @@ func center(a *app.App, c *wui.Context) {
 			}
 			col.Children(func() {
 				if !maxed {
-					mainArea(a, c.Key("main"))
+					mainArea(a.W, a.Ws, a, a.Ed(), a.Git(), a.Hist(), a.LSP(), a.MD(), a.Ops(), a.Palette(), a.Prefs(), a.Repos(), a.Search(), a.Term(), a.Tree(), a.Win(), a.Wt(), c.Key("main"))
 				}
 				if a.W.Lay.BottomBar && !right {
 					h := a.PanelSize(app.PanelBottom, defaultBottomH)

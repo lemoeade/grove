@@ -150,7 +150,7 @@ func TestRecentWorkspacesUI(t *testing.T) {
 	}
 	claimed()
 	a.Space().OpenWorkspace(wsB)
-	wait("乙的状态", func() bool { return a.WsName() == "乙" && uitest.Idle(a.Ws.Repos[0])() })
+	wait("乙的状态", func() bool { return a.Ws.WsName() == "乙" && uitest.Idle(a.Ws.Repos[0])() })
 	claimed()
 
 	mustClick(t, tt, "工作区 乙")

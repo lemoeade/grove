@@ -37,7 +37,7 @@ func TestStickyLayersGeometry(t *testing.T) {
 	const rootH, rowH = 26, 22
 	box := wui.Rect{X: 0, Y: 100, W: 270, H: 300}
 	a := app.Blank()
-	wsOf(a).treeRootH, wsOf(a).treeRowH, wsOf(a).treeSpans = rootH, rowH, map[int]wui.Rect{}
+	wsOf(a.W, a.Ws).treeRootH, wsOf(a.W, a.Ws).treeRowH, wsOf(a.W, a.Ws).treeSpans = rootH, rowH, map[int]wui.Rect{}
 	name := func(i int) string {
 		if rows[i].Root {
 			return "deep"
@@ -47,7 +47,7 @@ func TestStickyLayersGeometry(t *testing.T) {
 	prev := map[int]float32{}
 	sawCap := false
 	for s := float32(0); s < 1100; s++ {
-		clear(wsOf(a).treeSpans)
+		clear(wsOf(a.W, a.Ws).treeSpans)
 		first, last, y := -1, -1, box.Y+2-s
 		for i, row := range rows {
 			h := float32(rowH)
@@ -59,14 +59,14 @@ func TestStickyLayersGeometry(t *testing.T) {
 					first = i
 				}
 				last = i
-				wsOf(a).treeSpans[i] = wui.Rect{X: 4, Y: y, W: 262, H: h}
+				wsOf(a.W, a.Ws).treeSpans[i] = wui.Rect{X: 4, Y: y, W: 262, H: h}
 			}
 			y += h
 		}
 		if first < 0 {
 			break
 		}
-		layers := stickyLayers(wsOf(a), rows, box, first, last)
+		layers := stickyLayers(wsOf(a.W, a.Ws), rows, box, first, last)
 		desc := ""
 		for _, l := range layers {
 			desc += fmt.Sprintf(" %s@%.0f", name(l.i), l.y)
@@ -89,7 +89,7 @@ func TestStickyLayersGeometry(t *testing.T) {
 		end := box.Y + layers[len(layers)-1].y + layers[len(layers)-1].h
 		now := map[int]float32{}
 		for _, l := range layers {
-			if b, ok := wsOf(a).treeSpans[l.i]; ok && b.Y+b.H > end+0.5 {
+			if b, ok := wsOf(a.W, a.Ws).treeSpans[l.i]; ok && b.Y+b.H > end+0.5 {
 				t.Errorf("滚了 %.0f：%s 钉着，真的那行还露在栈底下（%.0f–%.0f，栈底 %.0f）：%s", s, name(l.i), b.Y, b.Y+b.H, end, desc)
 			}
 			if p, ok := prev[l.i]; ok && (l.y-p > 1.5 || p-l.y > 1.5) {
@@ -102,7 +102,7 @@ func TestStickyLayersGeometry(t *testing.T) {
 			sawCap = true
 		}
 		// 滚到 d4 的最后一个文件也上去了：d4 那层不在了
-		if b, ok := wsOf(a).treeSpans[5+39]; ok && b.Y+b.H < box.Y+rootH+2*rowH-rowH {
+		if b, ok := wsOf(a.W, a.Ws).treeSpans[5+39]; ok && b.Y+b.H < box.Y+rootH+2*rowH-rowH {
 			for _, l := range layers {
 				if name(l.i) == "d1/d2/d3/d4" {
 					t.Fatalf("滚了 %.0f：d4 的文件都上去了还钉着 d4：%s", s, desc)
@@ -127,7 +127,7 @@ func TestTreeSizes(t *testing.T) {
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
 	uitest.Settings(a).Look = "grove" // 量的是 Grove 风格的内缩（列表左右各留 4）；VS Code 风格的行满宽，整体左移 4
 	a.Ed().ShowSidebar(workspace.ModeFiles)
-	r := a.Current()
+	r := a.Ws.Current()
 	a.Tree().EnsureFiles(r)
 	wait("文件树", func() bool { return r.Files.Loaded })
 	r.Files.Reveal("a/b/c/n3.cs")
@@ -200,7 +200,7 @@ func TestTreeHeaderHover(t *testing.T) {
 	_, ws := testutil.TempRepo(t)
 	a, tt, wait := newUI(t, ws, "")
 	a.Ed().ShowSidebar(workspace.ModeFiles)
-	r := a.Current()
+	r := a.Ws.Current()
 	a.Tree().EnsureFiles(r)
 	wait("文件树", func() bool { return r.Files.Loaded && tt.HasText("a.txt") })
 	newFile := app.Tip(i18n.T("新建文件…"), "file.new")
@@ -255,7 +255,7 @@ func TestTreeHoverBg(t *testing.T) {
 	_, ws := testutil.TempRepo(t)
 	a, tt, wait := newUI(t, ws, "")
 	a.Ed().ShowSidebar(workspace.ModeFiles)
-	r := a.Current()
+	r := a.Ws.Current()
 	a.Tree().EnsureFiles(r)
 	wait("文件树", func() bool { return r.Files.Loaded && tt.HasText("a.txt") && tt.HasText("u.txt") })
 	for _, solid := range []bool{false, true} {

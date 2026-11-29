@@ -154,7 +154,7 @@ func (e *mdEnv) containerBody(c *wui.Context, el wui.Element, head, body string,
 	mdAlign(el, align)
 	el.Children(func() {
 		if strings.TrimSpace(head) != "" {
-			mdHTML(c, &mdEnv{a: e.a, d: e.d, prep: e.prep, th: e.th, depth: e.depth, align: align, links: e.links, anchor: e.anchor, o: e.o, css: e.css}, strings.TrimSpace(head))
+			mdHTML(c, &mdEnv{win: e.win, md: e.md, prefs: e.prefs, acts: e.acts, d: e.d, prep: e.prep, th: e.th, depth: e.depth, align: align, links: e.links, anchor: e.anchor, o: e.o, css: e.css}, strings.TrimSpace(head))
 		}
 		e.nested(c, wui.Column(c).AlignSelf(wui.Stretch), body, align)
 	})
@@ -280,8 +280,8 @@ func mdImages(c *wui.Context, e *mdEnv, items []mdImg) {
 // mdImage 是一张图片：读好了按写的（没写按本来的）大小、最宽一栏宽；没好时是写着说明的一小块；包在链接里的点了开链接。
 func mdImage(c *wui.Context, e *mdEnv, it mdImg) {
 	th := e.th
-	a, d := e.a, e.d
-	img, ok := a.MD().PreviewImage(d, it.src)
+	d := e.d
+	img, ok := e.md.PreviewImage(d, it.src)
 	var box wui.Element
 	if ok && img.Err == nil && img.Src != nil && img.W > 0 && img.H > 0 {
 		w, h := img.W, img.H
@@ -326,7 +326,7 @@ func mdImage(c *wui.Context, e *mdEnv, it mdImg) {
 			box.Tooltip(strings.TrimSpace(it.title + "\n" + it.href))
 		}
 		if box.Clicked() {
-			a.MD().MarkdownLink(d, it.href)
+			e.md.MarkdownLink(d, it.href)
 		}
 	case it.title != "":
 		box.Tooltip(it.title)

@@ -27,32 +27,32 @@ const (
 // refactorContent 是重构预览标签（语言服务器的改名、代码操作改到别的文件时，app/lspedit.go）：顶上 refactorBar
 // （改什么、按“应用”会怎样，取消、应用），左边按仓库分组的文件列表（涉及的仓库都列，能收起；↑ ↓ 换文件、回车把键盘给 diff），
 // 右边是选中的那个文件的只读 diff（现在 ↔ 重构后），底栏和 Diff 标签一样。按“应用”之前什么都不写；关掉标签就是取消。
-func refactorContent(a *app.App, c *wui.Context, d *docs.Doc, focused bool) {
-	refactorBar(a.LSP(), c, d)
+func refactorContent(win *app.Window, wsp *app.Workspace, actEd app.EdMod, actGit app.GitMod, actLSP app.LSPMod, actMD app.MDMod, actOps app.OpsMod, actRepos app.ReposMod, actWin app.WinMod, c *wui.Context, d *docs.Doc, focused bool) {
+	refactorBar(actLSP, c, d)
 	row := wui.Row(c).Grow(1).MinHeight(0).AlignItems(wui.Stretch)
 	w := float32(refactorListW)
 	if bw := row.Bounds().W; bw > 0 {
 		w = min(w, max(refactorListMin, bw*0.4))
 	}
 	row.Children(func() {
-		toDiff := refactorFiles(a.W.Settings(), a.Ws.Repos, wsOf(a), a.LSP(), a.Win(), c, d, w, focused)
+		toDiff := refactorFiles(win.Settings(), wsp.Repos, wsOf(win, wsp), actLSP, actWin, c, d, w, focused)
 		wui.Column(c).Grow(1).Basis(0).MinWidth(0).MinHeight(0).Children(func() {
 			switch {
 			case d.Info != "":
 				message(c, iconAlert, d.Info, "", c.Theme().TextMuted)
 			case d.DiffModel != nil:
-				diffLook(a.W.Layout(), d)
+				diffLook(win.Layout(), d)
 				d.DiffModel.HunkActions, d.DiffModel.LineSelection = false, false
 				if toDiff && viewOf(d).diff != nil {
 					viewOf(d).diff.Focus()
 				}
-				gedDiff(a, c, d)
+				gedDiff(win, wsp, actEd, actGit, actMD, actOps, actRepos, c, d)
 			default:
 				wui.Spacer(c).Grow(1)
 			}
 		})
 	})
-	diffFooter(a.Ed().RepoOf, c, d)
+	diffFooter(actEd.RepoOf, c, d)
 }
 
 // refactorBarActs 是 refactorBar 要语言服务器模块做的事（app.LSPMod 满足它）。

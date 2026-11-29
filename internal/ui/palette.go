@@ -17,10 +17,15 @@ const (
 	paletteRowH = 28
 )
 
+// paletteAppActs 是 palette（连同它传下去的函数）用到的 App 方法。
+type paletteAppActs interface {
+	ListSel(l app.ListID, r *app.Repo) *int
+}
+
 // palette 是快速打开 / 命令面板（⌘P、⇧⌘P、⌘K）：窗口上方居中的浮层，输入框加列表。
 // ↑ ↓ 选，回车或点一项执行，Esc 或点外面关掉。按输入的开头分哪几种模式、每项做什么见 app/palette.go。
-func palette(a *app.App, c *wui.Context) {
-	p, v := a.Palette().State(), wsOf(a)
+func palette(win *app.Window, wsp *app.Workspace, actApp paletteAppActs, actGit app.GitMod, actPalette app.PaletteMod, actWin app.WinMod, c *wui.Context) {
+	p, v := actPalette.State(), wsOf(win, wsp)
 	if !p.Open {
 		v.palShown = false
 		return
@@ -28,9 +33,9 @@ func palette(a *app.App, c *wui.Context) {
 	if !v.palShown { // 刚打开：指针上一帧的位置作废（面板开在不动的指针下面不算动）
 		v.palShown, v.palPtrIn = true, false
 	}
-	a.Palette().UpdatePalette()
+	actPalette.UpdatePalette()
 	t := c.Theme()
-	open, text := a.Git().PaletteInputs()
+	open, text := actGit.PaletteInputs()
 	wui.DialogBase(c, open, func(back, panel wui.Element) {
 		back.Justify(wui.Start).Padding(56, 16, 16, 16)
 		frostFill(c, panel.Width(640).Padding(6).Gap(4).Radius(dlgRadius), paletteBg(t)).Border(1, t.Border).
@@ -52,13 +57,13 @@ func palette(a *app.App, c *wui.Context) {
 				OnTextKey(func(k wui.TextKey) bool {
 					switch {
 					case k.Mods == wui.Alt && k.Key == wui.KeyEnter:
-						a.Palette().AcceptPaletteSide(p.Sel) // 文件项在侧边打开
+						actPalette.AcceptPaletteSide(p.Sel) // 文件项在侧边打开
 					case k.Mods != 0:
 						return false
 					case k.Key == wui.KeyDown:
-						a.Palette().MovePalette(1)
+						actPalette.MovePalette(1)
 					case k.Key == wui.KeyUp:
-						a.Palette().MovePalette(-1)
+						actPalette.MovePalette(-1)
 					default:
 						return false
 					}
@@ -68,7 +73,7 @@ func palette(a *app.App, c *wui.Context) {
 				in.Focus().SetTextSelection(0, len([]rune(p.Text)))
 			}
 			if in.Submitted() {
-				a.Palette().AcceptPalette(p.Sel)
+				actPalette.AcceptPalette(p.Sel)
 			}
 		})
 		if note := p.Busy(); note != "" {
@@ -83,10 +88,10 @@ func palette(a *app.App, c *wui.Context) {
 			return
 		}
 		wui.Divider(c)
-		paletteList(a.W.Settings(), a.Ws.PaletteView(), wsOf(a), a.Palette(), a, a.Win(), c, panel)
+		paletteList(win.Settings(), wsp.PaletteView(), wsOf(win, wsp), actPalette, actApp, actWin, c, panel)
 	})
 	if !p.Open {
-		a.Palette().ClosePalette()
+		actPalette.ClosePalette()
 	}
 }
 

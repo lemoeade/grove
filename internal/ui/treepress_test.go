@@ -112,7 +112,7 @@ func TestTreePressFeel(t *testing.T) {
 		t.Fatalf("右键没选中的行改了选中：%d 行", n)
 	}
 	// 描边画在行的上边上：开着菜单时那一点和右键前、菜单关了以后都不一样
-	r := wsOf(a).treeSpans[rowIndex(t, k, "a.txt")]
+	r := wsOf(a.W, a.Ws).treeSpans[rowIndex(t, k, "a.txt")]
 	px, py := int(r.X+r.W/2), int(r.Y)
 	open := tt.Image().At(px, py)
 	if open == before.At(px, py) {

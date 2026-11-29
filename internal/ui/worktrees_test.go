@@ -92,8 +92,8 @@ func TestWorktreeBlock(t *testing.T) {
 	mustRightClick(t, tt, "wt/feat", i18n.T("在工作区中打开"))
 	wait("打开的工作树", func() bool { return len(a.Ws.Repos) == 2 && uitest.AllLoaded(a)() })
 	fr := a.Ws.Repos[1]
-	if !uitest.Wt(fr).Linked || a.Current() != fr || !git.SamePath(uitest.Wt(fr).MainRoot, r.Root) {
-		t.Fatalf("打开的工作树：linked=%v main=%q 当前=%s", uitest.Wt(fr).Linked, uitest.Wt(fr).MainRoot, a.Current().Name)
+	if !uitest.Wt(fr).Linked || a.Ws.Current() != fr || !git.SamePath(uitest.Wt(fr).MainRoot, r.Root) {
+		t.Fatalf("打开的工作树：linked=%v main=%q 当前=%s", uitest.Wt(fr).Linked, uitest.Wt(fr).MainRoot, a.Ws.Current().Name)
 	}
 	if _, ok := tt.Find(i18n.T("链接的工作树")); !ok {
 		t.Error("段头没有\"工作树\"标签")
@@ -208,8 +208,8 @@ func TestWorktreeKeys(t *testing.T) {
 		if cr := selRow(); cr.Kind != app.RowWorktree || cr.Wt.Path != w.Path {
 			t.Fatalf("%s：选中的是 %v %q", what, cr.Kind, cr.Wt.Path)
 		}
-		if a.Current() != pr {
-			t.Errorf("%s：当前仓库是 %s", what, a.Current().Name)
+		if a.Ws.Current() != pr {
+			t.Errorf("%s：当前仓库是 %s", what, a.Ws.Current().Name)
 		}
 		mustText(t, tt, i18n.Tf("工作树：%s", title(w)))
 	}
@@ -283,7 +283,7 @@ func TestWorktreeKeys(t *testing.T) {
 	tt.Key(0, wui.KeyUp)
 	onWt("↑ 回到第一个工作树", w1)
 	tt.Key(0, wui.KeyUp)
-	wait("↑ 回到改动", func() bool { return uitest.HistAt(pr).Path == "" && a.Current() == pa })
+	wait("↑ 回到改动", func() bool { return uitest.HistAt(pr).Path == "" && a.Ws.Current() == pa })
 	tt.Frame()
 	if cr := selRow(); cr.Kind != app.RowChange || cr.Change.Path != "b.txt" {
 		t.Fatalf("↑ 选中的是 %v %q", cr.Kind, cr.Change.Path)

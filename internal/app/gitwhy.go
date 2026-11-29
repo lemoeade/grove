@@ -378,7 +378,7 @@ func (om OpsMod) RebaseWhy(r *Repo, cm git.Commit) string {
 // repoWhy 把对当前仓库的 XxxWhy 包成命令的 Why（没有当前仓库时空：Enabled 已经管了）。
 func repoWhy(fn func(r *Repo) string) func(a *App) string {
 	return func(a *App) string {
-		if r := a.Current(); r != nil {
+		if r := a.Ws.Current(); r != nil {
 			return fn(r)
 		}
 		return ""
