@@ -9,6 +9,7 @@ import (
 	wui "github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 )
 
 // 文件树里按空格是系统的"快速查看"：看光标那一行（文件、目录都行），↓ 之后再按是下一行；选了多行也只看光标那行；
@@ -69,7 +70,7 @@ func TestTreeQuickLook(t *testing.T) {
 	space()
 	expect("输入名字时")
 	tt.Key(0, wui.KeyEscape)
-	k.wait("输入框收起", func() bool { return a.Ws.Edit == nil })
+	k.wait("输入框收起", func() bool { return uitest.TreeEdit(a) == nil })
 
 	// 右键 → 更多 → 快速查看
 	k.menu("b.txt", "更多", "快速查看")

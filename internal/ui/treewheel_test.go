@@ -9,6 +9,7 @@ import (
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/testutil"
 	"github.com/lemoeade/grove/internal/uikit"
+	"github.com/lemoeade/grove/internal/uitest"
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
@@ -30,7 +31,7 @@ func TestTreeWheel(t *testing.T) {
 	wait("文件列表", func() bool { return repo.Files.Loaded })
 	repo.Files.Reveal("internal/ui/f000.go")
 	tt.Frame()
-	a.Ws.FileSel = -1
+	uitest.SetTreeSel(a, -1)
 	tt.Frame()
 	s := wsOf(a).sideScrolls[&wsOf(a).fileList]
 	if s == nil {

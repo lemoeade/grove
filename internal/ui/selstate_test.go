@@ -35,7 +35,7 @@ func TestSelectedRowStates(t *testing.T) {
 	d := a.OpenFile(r, "main.go", true)
 	wait("读好", func() bool { return uitest.Ready(d) })
 	a.Reveal(r, "main.go")
-	wait("选中 main.go", func() bool { row, ok := a.TreeRowAt(a.Ws.FileSel); return ok && row.Path == "main.go" })
+	wait("选中 main.go", func() bool { row, ok := a.TreeRowAt(uitest.TreeSel(a)); return ok && row.Path == "main.go" })
 
 	// 行底色取行右边往里 20 pt：选中的 main.go、悬停的 util.go、什么都不是的 zz.txt
 	type px struct{ sel, hov, bg color.RGBA }

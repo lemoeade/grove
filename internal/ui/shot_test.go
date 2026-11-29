@@ -89,7 +89,7 @@ func TestScreenshot(t *testing.T) {
 	})
 	if d != nil {
 		a.Reveal(r, d.Rel)
-		wait("文件树展开", func() bool { return a.Ws.FileSel >= 0 })
+		wait("文件树展开", func() bool { return uitest.TreeSel(a) >= 0 })
 	}
 	// 在终端里敲一条命令，让截图里有内容；等提示符画出来再敲，免得上面多一行预输入的回显
 	if _, _, p := a.ActivePane(); p != nil && p.Term != nil {
@@ -226,7 +226,7 @@ func TestScreenshotPreviewSettings(t *testing.T) {
 	a.Reveal(r, "src/main.go")
 	wait("展开 src", func() bool { return tt.HasText("main.go") })
 	mustClickRow(t, tt, "main.go")
-	wait("选中 main.go", func() bool { row, ok := a.TreeRowAt(a.Ws.FileSel); return ok && row.Path == "src/main.go" })
+	wait("选中 main.go", func() bool { row, ok := a.TreeRowAt(uitest.TreeSel(a)); return ok && row.Path == "src/main.go" })
 	tt.Key(0, wui.KeyF2)
 	wait("重命名输入框", func() bool { return tt.Focused("新名字") })
 	tt.Type("app")
@@ -750,7 +750,7 @@ func TestScreenshotFileIcons(t *testing.T) {
 	a.EnsureFiles(r)
 	wait("状态和文件树", func() bool { return uitest.Idle(r)() && r.Files.Loaded && tt.HasText("Makefile") })
 	a.Reveal(r, "main.go")
-	wait("选中 main.go", func() bool { row, ok := a.TreeRowAt(a.Ws.FileSel); return ok && row.Path == "main.go" })
+	wait("选中 main.go", func() bool { row, ok := a.TreeRowAt(uitest.TreeSel(a)); return ok && row.Path == "main.go" })
 	side := func() image.Image {
 		tt.Frame()
 		tt.Advance(500 * time.Millisecond)

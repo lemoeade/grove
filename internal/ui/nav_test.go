@@ -53,12 +53,12 @@ func TestBreadcrumbAndNav(t *testing.T) {
 		t.Fatalf("%v；菜单=%q", err, tt.Menu())
 	}
 	tt.Frame()
-	if row, ok := a.TreeRowAt(a.Ws.FileSel); !ok || !row.Dir || row.Path != "docs" || !row.Open || !uitest.Sidebar(a) {
+	if row, ok := a.TreeRowAt(uitest.TreeSel(a)); !ok || !row.Dir || row.Path != "docs" || !row.Open || !uitest.Sidebar(a) {
 		t.Fatalf("目录段没在树里显示 docs：%+v sidebar=%v", row, uitest.Sidebar(a))
 	}
 	// 文件段：点了在树里选中这个文件
 	mustClick(t, tt, "位置 demo/docs/guide.md")
-	if row, _ := a.TreeRowAt(a.Ws.FileSel); row.Path != "docs/guide.md" || row.Dir {
+	if row, _ := a.TreeRowAt(uitest.TreeSel(a)); row.Path != "docs/guide.md" || row.Dir {
 		t.Fatalf("文件段没在树里选中它：%+v", row)
 	}
 
@@ -109,7 +109,7 @@ func TestBreadcrumbAndNav(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if row, _ := a.TreeRowAt(a.Ws.FileSel); !row.Holds("x/y/z") || !row.Dir { // x/y/z/w 合并成一行，选中那一行
+	if row, _ := a.TreeRowAt(uitest.TreeSel(a)); !row.Holds("x/y/z") || !row.Dir { // x/y/z/w 合并成一行，选中那一行
 		t.Fatalf("… → z → 在文件树里显示 选中的是 %+v", row)
 	}
 }

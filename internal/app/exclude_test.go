@@ -42,7 +42,7 @@ func TestFilesExclude(t *testing.T) {
 	ws := filepath.Join(t.TempDir(), "ex.code-workspace")
 	excludeWs(t, ws, r0.Root, map[string]any{"**/node_modules": true, "build": true, "src": false, "**/*.go": map[string]string{"when": "$(basename).ts"}})
 	a, wait := newTestApp(t, ws)
-	a.W.Shared.Settings.Exclude, a.Ws.excludeOn = "**/tmp, ", "**/tmp, "
+	a.W.Shared.Settings.Exclude, a.Ws.Tree.excludeOn = "**/tmp, ", "**/tmp, "
 	r := a.Ws.Repos[0]
 	want := []string{".gitignore", ".vscode/settings.json", "logs/y.log", "src/a.go", "web/build/k.go"}
 	found := func(q search.Query) []string {

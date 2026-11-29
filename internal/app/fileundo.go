@@ -37,26 +37,26 @@ func (a *App) pushUndo(op FileOp) {
 	if len(op.To) == 0 {
 		return
 	}
-	a.Ws.FileUndo = append(a.Ws.FileUndo, op)
-	if n := len(a.Ws.FileUndo) - undoCap; n > 0 {
-		a.Ws.FileUndo = slices.Delete(a.Ws.FileUndo, 0, n)
+	a.Ws.Tree.Undo = append(a.Ws.Tree.Undo, op)
+	if n := len(a.Ws.Tree.Undo) - undoCap; n > 0 {
+		a.Ws.Tree.Undo = slices.Delete(a.Ws.Tree.Undo, 0, n)
 	}
 }
 
 // dropUndo 丢掉仓库 r 的条目（移除仓库时）。
 func (a *App) dropUndo(r *Repo) {
-	a.Ws.FileUndo = slices.DeleteFunc(a.Ws.FileUndo, func(op FileOp) bool { return op.Repo == r })
+	a.Ws.Tree.Undo = slices.DeleteFunc(a.Ws.Tree.Undo, func(op FileOp) bool { return op.Repo == r })
 }
 
 // CanUndoFile 是有能撤销的、也没在输入名字（输入名字时 ⌘Z 归输入框）。
-func (a *App) CanUndoFile() bool { return a.Ws.Edit == nil && len(a.Ws.FileUndo) > 0 }
+func (a *App) CanUndoFile() bool { return a.Ws.Tree.Edit == nil && len(a.Ws.Tree.Undo) > 0 }
 
 // FileUndoLabel 是下一次撤销要撤的（命令面板的灰字、右键菜单），没有为空。
 func (a *App) FileUndoLabel() string {
-	if len(a.Ws.FileUndo) == 0 {
+	if len(a.Ws.Tree.Undo) == 0 {
 		return ""
 	}
-	return a.Ws.FileUndo[len(a.Ws.FileUndo)-1].Label
+	return a.Ws.Tree.Undo[len(a.Ws.Tree.Undo)-1].Label
 }
 
 // UndoFile 撤销最近一次文件操作。先看磁盘还是不是做完时的样子，不是就说一声、这条丢掉；
@@ -65,8 +65,8 @@ func (a *App) UndoFile() {
 	if !a.CanUndoFile() {
 		return
 	}
-	op := a.Ws.FileUndo[len(a.Ws.FileUndo)-1]
-	pop := func() { a.Ws.FileUndo = a.Ws.FileUndo[:len(a.Ws.FileUndo)-1] }
+	op := a.Ws.Tree.Undo[len(a.Ws.Tree.Undo)-1]
+	pop := func() { a.Ws.Tree.Undo = a.Ws.Tree.Undo[:len(a.Ws.Tree.Undo)-1] }
 	if p := a.undoStale(op); p != "" {
 		pop()
 		a.Ws.Toast = i18n.Tf("%s 已经变了，不能撤销", path.Base(p))

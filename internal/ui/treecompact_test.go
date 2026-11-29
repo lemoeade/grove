@@ -10,6 +10,7 @@ import (
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
@@ -177,14 +178,14 @@ func TestTreeStickyStack(t *testing.T) {
 		t.Fatalf("big 滚到中间，钉着的是 %q，应该只有它的仓库行", got)
 	}
 	// 光标那行在钉着的仓库行底下（↑ 走到顶时滚成这样）：不钉，先让它看得见；光标往下挪开又钉上
-	a.Ws.FileSel = root + 40
+	uitest.SetTreeSel(a, root+40)
 	for range 3 {
 		tt.Frame()
 	}
 	if _, ok := tt.Find(pinned); ok {
 		t.Fatal("光标那行被钉着的仓库行盖住了")
 	}
-	a.Ws.FileSel = root + 45
+	uitest.SetTreeSel(a, root+45)
 	for range 3 {
 		tt.Frame()
 	}
@@ -218,7 +219,7 @@ func TestTreeStickyStack(t *testing.T) {
 	}
 
 	// 合并行的文件深处：[deep, src / main / java]
-	a.Ws.FileSel = -1
+	uitest.SetTreeSel(a, -1)
 	scroll(at(rd, "src/main/java/F20.java"))
 	if got := pins(); !slices.Equal(got, []string{"deep（仓库，钉在顶上）", "src / main / java（钉在顶上）"}) {
 		t.Errorf("滚到 src/main/java 的文件深处，钉着的是 %q", got)

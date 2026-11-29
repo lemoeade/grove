@@ -123,7 +123,7 @@ func TestMeasureFilter(t *testing.T) {
 	}
 	a := bigFilterApp(paths)
 	// 第一个字要先算一遍路径缓存（筛选每个目录第一次用时拼完整路径），单独量
-	a.Ws.Filter, a.Ws.tree.ver = "t", a.Ws.tree.ver+1
+	a.Ws.Tree.Filter, a.Ws.Tree.cache.ver = "t", a.Ws.Tree.cache.ver+1
 	start := time.Now()
 	a.TreeRows()
 	t.Logf("第一个字（连路径缓存）：%v", time.Since(start).Round(100*time.Microsecond))
@@ -133,7 +133,7 @@ func TestMeasureFilter(t *testing.T) {
 		var ds []time.Duration
 		var rows []TreeRow
 		for range 7 {
-			a.Ws.Filter, a.Ws.tree.ver = q, a.Ws.tree.ver+1
+			a.Ws.Tree.Filter, a.Ws.Tree.cache.ver = q, a.Ws.Tree.cache.ver+1
 			start := time.Now()
 			rows = a.TreeRows()
 			ds = append(ds, time.Since(start))

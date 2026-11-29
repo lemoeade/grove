@@ -431,7 +431,10 @@ range checks moved to `histref.go`; `syncRefHistory` handles both tag and worktr
 PROBLEMS selection `Sel`; anchoring, dropping a server's problems and replacing one file's are its methods;
 `probcommands.go`); `format.go` and the format command belong to lspclient. palette (`PaletteState` and the unopened-file outline cache
 `olCache`; the language features that borrow the palette — definitions, references, rename, code actions — go through
-`showDefs` / `askRename` / `askActions`; `palettecommands.go`).
+`showDefs` / `askRename` / `askActions`; `palettecommands.go`). filetree (`Workspace.Tree TreeState`: filter, cursor `Sel` and
+multi-select `Chosen`, clicks and drags, hidden-files state, file undo, copied files, the name being typed, row cache and
+tips; the hover / focus / drag reports moved from `frame.go` to `tree.go`; `treecommands.go`). ui tests read it through
+`uitest.TreeSel` / `TreeChosen` / …, which took 87 field references out of the tests.
 
 **Phase 3 progress**: frames run in three phases (`BeginFrame` / `EndFrame` / `AfterFrame`). Every modal is one item on the
 window's dialog stack (`Window.dialogs`; `ShowDialog` / `Dismiss` / `Top[T]`), which replaces the per-dialog "open"

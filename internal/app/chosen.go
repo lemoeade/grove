@@ -32,14 +32,14 @@ const OpenAsk = 20
 // 说明行和输入框不算。一行都没选（还没点过）就是光标那一行。
 func (a *App) ChosenRows() []TreeRow {
 	var out []TreeRow
-	if a.Ws.FileChosen.Len() == 0 {
-		if row, ok := a.TreeRowAt(a.Ws.FileSel); ok && row.Note == "" && !row.Edit {
+	if a.Ws.Tree.Chosen.Len() == 0 {
+		if row, ok := a.TreeRowAt(a.Ws.Tree.Sel); ok && row.Note == "" && !row.Edit {
 			out = append(out, row)
 		}
 		return out
 	}
 	for _, row := range a.TreeRows() {
-		if row.Note == "" && !row.Edit && a.Ws.FileChosen.Has(row.Key()) {
+		if row.Note == "" && !row.Edit && a.Ws.Tree.Chosen.Has(row.Key()) {
 			out = append(out, row)
 		}
 	}
@@ -60,31 +60,31 @@ func actOn[T any](row T, inChosen bool, chosen func() []T) []T {
 
 // MenuRows 是右键 row 弹的菜单（拖 row）作用于哪些行，见 actOn。
 func (a *App) MenuRows(row TreeRow) []TreeRow {
-	return actOn(row, a.Ws.FileChosen.Has(row.Key()), a.ChosenRows)
+	return actOn(row, a.Ws.Tree.Chosen.Has(row.Key()), a.ChosenRows)
 }
 
 // ClearTreeSel 是点了文件树行下面的空白处：一行也不选（光标也去掉），键盘留在树上。
 func (a *App) ClearTreeSel() {
-	a.Ws.FileSel = -1
-	a.Ws.FileChosen.Clear()
+	a.Ws.Tree.Sel = -1
+	a.Ws.Tree.Chosen.Clear()
 	a.RequestFocus(FocusFiles)
-	a.Ws.treeClick.anchor, a.Ws.treeClick.own = FileKey{}, true // 之后的 ⇧点只选那一行
+	a.Ws.Tree.click.anchor, a.Ws.Tree.click.own = FileKey{}, true // 之后的 ⇧点只选那一行
 }
 
 // ClearTreeChosen 是文件树里的 Esc：不再多选，只留光标那行。
 func (a *App) ClearTreeChosen() {
-	if a.Ws.FileChosen.Len() > 1 {
-		a.chooseOnly(a.Ws.FileSel)
+	if a.Ws.Tree.Chosen.Len() > 1 {
+		a.chooseOnly(a.Ws.Tree.Sel)
 	}
 }
 
 // chooseOnly 把选中换成第 i 行（应用自己选的：显示文件、新建、重命名之后，键盘 ← →）；-1 清掉。⇧点从它选起。
 func (a *App) chooseOnly(i int) {
-	a.Ws.FileChosen.Clear()
-	a.Ws.treeClick.anchor, a.Ws.treeClick.own = FileKey{}, true
+	a.Ws.Tree.Chosen.Clear()
+	a.Ws.Tree.click.anchor, a.Ws.Tree.click.own = FileKey{}, true
 	if row, ok := a.TreeRowAt(i); ok {
-		a.Ws.FileChosen.Add(row.Key())
-		a.Ws.treeClick.anchor = row.Key()
+		a.Ws.Tree.Chosen.Add(row.Key())
+		a.Ws.Tree.click.anchor = row.Key()
 	}
 }
 
@@ -219,7 +219,7 @@ func RowPaths(rows []TreeRow, rel bool) string {
 func (a *App) RenameChosen() {
 	rows := a.ChosenRows()
 	switch {
-	case len(rows) != 1 || a.Ws.Edit != nil || rows[0].Root:
+	case len(rows) != 1 || a.Ws.Tree.Edit != nil || rows[0].Root:
 	case rows[0].Linked:
 		a.linkedToast()
 	default:
@@ -229,7 +229,7 @@ func (a *App) RenameChosen() {
 
 // TrashChosen 是 ⌘⌫：把选中的都移到废纸篓（先确认）；选中里有仓库行就不做。
 func (a *App) TrashChosen() {
-	if a.Ws.Edit == nil {
+	if a.Ws.Tree.Edit == nil {
 		a.TrashRows(a.ChosenRows())
 	}
 }

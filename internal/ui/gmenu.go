@@ -227,7 +227,7 @@ func openTreeMenuByKey(a *app.App, c *wui.Context, rows []app.TreeRow, list, roo
 	gmenuMeasure(a, c)
 	owner, build := any(treeOwner{Blank: true}), func(m menu) { treeMenu(a, m) }
 	x, y := list.X+8, list.Y+4
-	if i := a.Ws.FileSel; i >= 0 && i < len(rows) {
+	if i := a.Ws.Tree.Sel; i >= 0 && i < len(rows) {
 		if r, ok := wsOf(a).treeSpans[i]; ok && r.H > 0 && r.Y+r.H > list.Y && r.Y < list.Y+list.H {
 			tr := rows[i]
 			owner, build = treeOwner{Key: tr.Key()}, treeRowBuild(a, tr)

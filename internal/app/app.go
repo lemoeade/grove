@@ -261,32 +261,11 @@ type Workspace struct {
 	gitMultiDoc *docs.Doc
 	gitAfter    gitAfter // 暂存 / 取消暂存 / 丢弃了选中的行之后，那行没了时选中落到哪（gitchosen.go）
 
-	// 侧栏文件树
-	Filter       string
-	FileSel      int                   // 文件树的光标行（键盘从它走、新建放在它的目录），-1 为无
-	FileChosen   ui.Selection[FileKey] // 文件树里选中的行（⌘点、⇧点、⌘A 多选），见 ChosenRows
-	fileHover    int                   // 这一帧指针所在的行，用来区分点击和键盘移动
-	treeClick    treeClick             // 文件树里选中的（可拖的）行自己接到的点击，列表建好之后补做（ApplyTreeClick）
-	ignoredOn    bool                  // 文件树最近一次读的时候开没开"显示被忽略的文件"（设置改了对不上就全部重读）
-	ready        *readyLog             // 启动计时还在等的几步（ready.go），打过就是 nil
-	excludeOn    string                // 文件树最近按的设置里的"隐藏的文件"（exclude.go）
-	CompareSel   *CompareItem          // 文件树右键"选择以进行比较"记下的文件（filecompare.go）
-	FileUndo     []FileOp              // 文件树能撤销的操作，最新的在后（fileundo.go）
-	excludeWait  debounce              // 设置里的"隐藏的文件"停手之后重读
-	wsExclude    []string              // 工作区文件 settings 的 files.exclude（exclude.go）
-	wsMod        time.Time             // 读 wsExclude 时工作区文件的修改时间
-	tree         treeCache
-	treeSel      *int // 应用自己选的行，界面画完列表后再设一次（见 setTreeSel）
-	revealLater  *revealReq
-	follow       follow               // 文件树跟随当前文件（FollowCurrent）
-	treeDragging bool                 // 上一帧文件树里有行在拖（界面写，FollowCurrent 读：拖的时候树不跟着动）
-	listReqs     map[ListID]ListReq   // 等着界面做的列表请求（lists.go）
-	dwell        treeDwell            // 拖着停在哪个收起的目录行 / 仓库行上（DwellTree）
-	TreeClip     []string             // 文件树里 ⌘C 复制的文件 / 目录（绝对路径），⌘V 粘贴它们；应用里记着，不读系统剪贴板
-	rowTips      map[FileKey]rowTip   // 文件树行的悬停提示，仓库刷新之后重算（RowTip）
-	dirInfos     map[FileKey]*dirInfo // 目录行悬停提示的大小、最近改动（dirtip.go）
-	Edit         *TreeEdit            // 文件树里正在输入的名字（新建 / 重命名），nil 为没有
-	treeFocused  bool                 // 这一帧文件树有焦点（界面每帧写；⌘N 据此决定建在哪）
+	// 侧栏文件树（tree.go）
+	Tree TreeState
+
+	ready    *readyLog          // 启动计时还在等的几步（ready.go），打过就是 nil
+	listReqs map[ListID]ListReq // 等着界面做的列表请求（lists.go）
 
 	wtShowOn    bool                   // 上次套上的"在 Git 栏显示工作树"（syncShownGroups 比它认出开关变了）
 	stashShowOn bool                   // 上次套上的"在 Git 栏显示贮藏"
@@ -401,12 +380,12 @@ func newApp(wsPath string, roots []string, st workspace.State, w *Window) *App {
 		w.ownStore = workspace.NewStore("", st) // 没有注册表（测试）：别的工作区的会话从这份接着存
 	}
 	a.Ws.Added, a.Ws.Hidden = slices.Clone(st.Added), slices.Clone(st.Hidden) // 老版本顶层的（那时不分工作区）
-	a.Ws.DocSel, a.Ws.FileSel, a.Ws.fileHover, a.Ws.GitSel, a.Ws.gitPrev, a.Ws.gitHover = -1, -1, -1, -1, -1, -1
+	a.Ws.DocSel, a.Ws.GitSel, a.Ws.gitPrev, a.Ws.gitHover = -1, -1, -1, -1
+	a.Ws.Tree.init(st.Settings.Exclude)
 	a.Ws.Probs.init()
 	a.Ws.Hist.init()
 	a.Ws.Search.init()
 	a.Editors()
-	a.Ws.excludeOn = st.Settings.Exclude
 	a.Ws.wtShowOn, a.Ws.stashShowOn = st.Settings.ShowWorktrees, st.Settings.ShowStashes
 	if wsPath == "" {
 		return a
@@ -464,7 +443,7 @@ func (a *App) Close() {
 	a.stopWatching()
 	a.Ws.Search.close()
 	a.Ws.Hist.close()
-	a.Ws.excludeWait.stop()
+	a.Ws.Tree.close()
 	for _, r := range a.Ws.Repos {
 		r.close()
 	}
@@ -611,7 +590,7 @@ func (a *App) SelectRepo(i int) {
 	a.UseRepo(r)
 	if !r.Expanded {
 		r.Expanded = true
-		a.Ws.tree.ver++
+		a.Ws.Tree.rowsChanged()
 		a.EnsureFiles(r)
 	}
 }

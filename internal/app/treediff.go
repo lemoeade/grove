@@ -76,7 +76,7 @@ type treeDiff struct {
 // 普通文件夹、显示着被忽略的文件、树还没读完或读失败了都整棵读。
 func (a *App) startTreeDiff(r *Repo, h fileHints) *treeDiff {
 	t := &r.Files
-	if h.full || len(h.dirs)+len(h.files) == 0 || r.Plain || a.Ws.ignoredOn || !t.Loaded || t.Loading || t.Err != nil || t.Root == nil {
+	if h.full || len(h.dirs)+len(h.files) == 0 || r.Plain || a.Ws.Tree.ignoredOn || !t.Loaded || t.Loading || t.Err != nil || t.Root == nil {
 		return nil
 	}
 	return &treeDiff{snap: &files.Tree{Root: t.Root, Links: maps.Clone(t.Links)}, gen: t.Gen.Count(), hints: h, nested: r.nested,
@@ -169,7 +169,7 @@ func (a *App) applyTreeDiff(r *Repo, d *treeDiff) {
 	}
 	made := t.AddEmpty(d.empty) // 先记进 Extra：去掉文件后空了的目录 Apply 就不收掉
 	if t.Apply(d.added, d.removed, d.unlinked, d.links) || made {
-		if a.Ws.Edit != nil && a.Ws.Edit.Repo == r {
+		if a.Ws.Tree.Edit != nil && a.Ws.Tree.Edit.Repo == r {
 			a.selectEditRow() // 输入框那行跟着挪了
 		}
 	}

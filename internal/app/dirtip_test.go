@@ -39,8 +39,8 @@ func TestDirTip(t *testing.T) {
 	}
 	want := "3 个文件 · 共 60 B · 最近改动 2 天前"
 	wait("算好", func() bool { return a.RowTip(d) == want })
-	c := a.Ws.dirInfos[d.Key()]
-	if a.RowTip(d); a.Ws.dirInfos[d.Key()] != c || c.busy {
+	c := a.Ws.Tree.dirInfos[d.Key()]
+	if a.RowTip(d); a.Ws.Tree.dirInfos[d.Key()] != c || c.busy {
 		t.Fatal("算好了又重算")
 	}
 

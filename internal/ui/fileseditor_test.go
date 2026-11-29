@@ -85,7 +85,7 @@ func TestTreeDragMove(t *testing.T) {
 		t.Fatalf("一个干净的文件应直接移过去：confirm=%+v", a.Confirming())
 	}
 	wait("树里 lib 展开、选中移过去的", func() bool {
-		row, ok := a.TreeRowAt(a.Ws.FileSel)
+		row, ok := a.TreeRowAt(uitest.TreeSel(a))
 		return uitest.Idle(r)() && ok && row.Path == "lib/u.txt" && tt.HasText("x.txt")
 	})
 
@@ -130,8 +130,8 @@ func TestTreeDragMove(t *testing.T) {
 	wait("筛选", func() bool { return tt.HasText("z.txt") && !tt.HasText("docs") })
 	chooseRow(t, a, tt, "a.txt")
 	dragTo(t, tt, "a.txt", "z.txt", 0.5)
-	if a.Confirming() != nil || !exists(filepath.Join(root, "a.txt")) || a.Ws.FileChosen.Len() < 2 {
-		t.Fatalf("筛选时拖了：confirm=%v 选中 %d", a.Confirming() != nil, a.Ws.FileChosen.Len())
+	if a.Confirming() != nil || !exists(filepath.Join(root, "a.txt")) || uitest.TreeChosen(a).Len() < 2 {
+		t.Fatalf("筛选时拖了：confirm=%v 选中 %d", a.Confirming() != nil, uitest.TreeChosen(a).Len())
 	}
 }
 

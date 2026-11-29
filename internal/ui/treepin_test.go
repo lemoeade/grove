@@ -6,6 +6,7 @@ import (
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 	"github.com/lemoeade/grove/internal/workspace"
 
 	wui "github.com/egoist/mygo/ui"
@@ -52,7 +53,7 @@ func TestStickyKeepsOverRowsAbove(t *testing.T) {
 	u, scroll := pinTree(t)
 	scroll(40)
 	for _, sel := range []int{36, 37, 38} {
-		u.a.Ws.FileSel = sel
+		uitest.SetTreeSel(u.a, sel)
 		u.frames(3)
 		if _, ok := u.tt.Find(bigPin); !ok {
 			first, _ := wsOf(u.a).fileList.Visible()
@@ -65,7 +66,7 @@ func TestStickyKeepsOverRowsAbove(t *testing.T) {
 func TestStickyStaysWhileScrollingPastSel(t *testing.T) {
 	u, scroll := pinTree(t)
 	scroll(30)
-	u.a.Ws.FileSel = 36
+	uitest.SetTreeSel(u.a, 36)
 	u.frames(3)
 	b, ok := u.tt.Find(bigPin)
 	if !ok {
@@ -86,7 +87,7 @@ func TestStickyStaysWhileScrollingPastSel(t *testing.T) {
 	}
 	// 光标走到栈底下的那行：让位；再滚一下又钉上，哪怕那行还在栈底下
 	scroll(50)
-	u.a.Ws.FileSel = 50
+	uitest.SetTreeSel(u.a, 50)
 	u.frames(4)
 	if _, ok := u.tt.Find(bigPin); ok {
 		t.Fatal("光标走到被盖住的行应该让位")
@@ -107,14 +108,14 @@ func TestStickyYieldsToArrowUp(t *testing.T) {
 		t.Fatal(err)
 	}
 	u.frames(3)
-	sel := u.a.Ws.FileSel
+	sel := uitest.TreeSel(u.a)
 	for sel > 30 {
 		u.tt.Key(0, wui.KeyUp)
 		u.frames(3)
-		if u.a.Ws.FileSel != sel-1 {
-			t.Fatalf("↑ 之后光标在第 %d 行，应该在第 %d 行", u.a.Ws.FileSel, sel-1)
+		if uitest.TreeSel(u.a) != sel-1 {
+			t.Fatalf("↑ 之后光标在第 %d 行，应该在第 %d 行", uitest.TreeSel(u.a), sel-1)
 		}
-		sel = u.a.Ws.FileSel
+		sel = uitest.TreeSel(u.a)
 		pin, pinned := u.tt.Find(bigPin)
 		if r := wsOf(u.a).treeSpans[sel]; pinned && r.Y < pin.Y+pin.H-0.5 {
 			t.Fatalf("光标那行（第 %d 行，%v）被钉着的仓库行（%v）盖住了", sel, r, pin)

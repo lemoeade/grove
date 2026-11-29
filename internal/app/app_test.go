@@ -354,8 +354,8 @@ func TestTreeAndFilter(t *testing.T) {
 
 	// 在文件树里显示：清掉筛选、展开、选中
 	a.Reveal(o, "docs/guide.md")
-	row, ok := a.TreeRowAt(a.Ws.FileSel)
-	if a.Ws.Filter != "" || !ok || row.Repo != o || row.Path != "docs/guide.md" {
+	row, ok := a.TreeRowAt(a.Ws.Tree.Sel)
+	if a.Ws.Tree.Filter != "" || !ok || row.Repo != o || row.Path != "docs/guide.md" {
 		t.Fatalf("Reveal 后选中 %+v", row)
 	}
 	if a.W.Lay.SidebarMode != workspace.ModeFiles || !a.W.Lay.Sidebar {
@@ -364,21 +364,21 @@ func TestTreeAndFilter(t *testing.T) {
 
 	// 键盘：← 走到父目录，再 ← 收起它
 	a.TreeLeft()
-	if row, _ := a.TreeRowAt(a.Ws.FileSel); row.Path != "docs" {
+	if row, _ := a.TreeRowAt(a.Ws.Tree.Sel); row.Path != "docs" {
 		t.Fatalf("← 后选中 %q", row.Path)
 	}
 	a.TreeLeft()
-	if row, _ := a.TreeRowAt(a.Ws.FileSel); row.Open {
+	if row, _ := a.TreeRowAt(a.Ws.Tree.Sel); row.Open {
 		t.Fatal("← 没收起目录")
 	}
 
 	// 目录也能显示（面包屑的目录段）：选中并展开；空路径是仓库那一行
 	a.Reveal(o, "docs")
-	if row, _ := a.TreeRowAt(a.Ws.FileSel); !row.Dir || row.Path != "docs" || !row.Open {
+	if row, _ := a.TreeRowAt(a.Ws.Tree.Sel); !row.Dir || row.Path != "docs" || !row.Open {
 		t.Fatalf("Reveal(docs) 后选中 %+v", row)
 	}
 	a.Reveal(o, "")
-	if row, _ := a.TreeRowAt(a.Ws.FileSel); !row.Root || row.Repo != o {
+	if row, _ := a.TreeRowAt(a.Ws.Tree.Sel); !row.Root || row.Repo != o {
 		t.Fatalf("Reveal(\"\") 后选中 %+v", row)
 	}
 }

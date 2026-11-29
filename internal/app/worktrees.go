@@ -115,7 +115,7 @@ func (a *App) setWorktrees(r *Repo, x git.Extra, l wtList) {
 	r.Worktrees = l.wts
 	if !slices.Equal(r.nested, l.nested) {
 		r.nested = l.nested
-		a.Ws.tree.ver++
+		a.Ws.Tree.rowsChanged()
 		if r.Files.Loaded || r.Files.Loading {
 			a.LoadFiles(r)
 		}
@@ -136,7 +136,7 @@ func (a *App) clearWorktrees(r *Repo) {
 	r.wtGen.Cancel()
 	if r.nested != nil {
 		r.nested = nil
-		a.Ws.tree.ver++
+		a.Ws.Tree.rowsChanged()
 		if r.Files.Loaded || r.Files.Loading {
 			a.LoadFiles(r)
 		}

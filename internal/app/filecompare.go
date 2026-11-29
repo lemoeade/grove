@@ -21,22 +21,22 @@ type CompareItem struct {
 
 // SelectForCompare 记下 r 里的 rel，等下一次"与已选项目比较"。
 func (a *App) SelectForCompare(r *Repo, rel string) {
-	a.Ws.CompareSel = &CompareItem{Repo: r, Rel: rel, Abs: filepath.Join(r.Root, filepath.FromSlash(rel))}
+	a.Ws.Tree.CompareSel = &CompareItem{Repo: r, Rel: rel, Abs: filepath.Join(r.Root, filepath.FromSlash(rel))}
 	a.Ws.Toast = i18n.Tf("已选择 %s，在另一个文件上右键“与 %s 比较”", filepath.Base(rel), filepath.Base(rel))
 }
 
 // CanCompareWithSel 是 r 里的 rel 能和已选的比较：选过、不是同一个文件。
 func (a *App) CanCompareWithSel(r *Repo, rel string) bool {
-	s := a.Ws.CompareSel
+	s := a.Ws.Tree.CompareSel
 	return s != nil && s.Abs != filepath.Join(r.Root, filepath.FromSlash(rel))
 }
 
 // CompareSelName 是已选的文件名（菜单的"与 a.go 比较"），没选为空。
 func (a *App) CompareSelName() string {
-	if a.Ws.CompareSel == nil {
+	if a.Ws.Tree.CompareSel == nil {
 		return ""
 	}
-	return filepath.Base(a.Ws.CompareSel.Abs)
+	return filepath.Base(a.Ws.Tree.CompareSel.Abs)
 }
 
 // CompareWithSel 打开已选的（左）和 r 里的 rel（右）的比较，清掉已选的。
@@ -44,15 +44,15 @@ func (a *App) CompareWithSel(r *Repo, rel string) *docs.Doc {
 	if !a.CanCompareWithSel(r, rel) {
 		return nil
 	}
-	left := a.Ws.CompareSel.Abs
-	a.Ws.CompareSel = nil
+	left := a.Ws.Tree.CompareSel.Abs
+	a.Ws.Tree.CompareSel = nil
 	return a.CompareFiles(left, filepath.Join(r.Root, filepath.FromSlash(rel)))
 }
 
 // CanCompareCurrent 是当前标签是磁盘上的文件、能和已选的比较（命令 diff.compareWithSel）。
 func (a *App) CanCompareCurrent() bool {
 	d := a.CurrentDoc()
-	return a.Ws.CompareSel != nil && d != nil && d.Kind == docs.File && d.Abs != "" && d.Abs != a.Ws.CompareSel.Abs
+	return a.Ws.Tree.CompareSel != nil && d != nil && d.Kind == docs.File && d.Abs != "" && d.Abs != a.Ws.Tree.CompareSel.Abs
 }
 
 // CompareCurrentWithSel 打开已选的（左）和当前文件（右）的比较，清掉已选的。
@@ -60,8 +60,8 @@ func (a *App) CompareCurrentWithSel() {
 	if !a.CanCompareCurrent() {
 		return
 	}
-	left := a.Ws.CompareSel.Abs
-	a.Ws.CompareSel = nil
+	left := a.Ws.Tree.CompareSel.Abs
+	a.Ws.Tree.CompareSel = nil
 	a.CompareFiles(left, a.CurrentDoc().Abs)
 }
 

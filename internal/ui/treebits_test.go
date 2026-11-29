@@ -49,8 +49,8 @@ func TestTreeTypeToFind(t *testing.T) {
 		tt.Advance(2 * time.Second) // 下一次重新打
 	}
 	typed("打 b b（一秒内）", "bravo.md", wui.KeyB, wui.KeyB)
-	if a.CurrentDoc() != nil || a.Ws.FileChosen.Len() != 1 {
-		t.Fatalf("找字只选中、不预览：标签 %v，选中 %d 项", a.CurrentDoc(), a.Ws.FileChosen.Len())
+	if a.CurrentDoc() != nil || uitest.TreeChosen(a).Len() != 1 {
+		t.Fatalf("找字只选中、不预览：标签 %v，选中 %d 项", a.CurrentDoc(), uitest.TreeChosen(a).Len())
 	}
 	typed("过了一秒再打 b（从光标往下，绕回来）", "beta.txt", wui.KeyB)
 	typed("打 br", "bravo.md", wui.KeyB, wui.KeyR)
@@ -68,12 +68,12 @@ func TestTreeTypeToFind(t *testing.T) {
 
 	// 仓库行：打 o 到 other 仓库、打 p 回 proj 仓库（行不展开也不收起）
 	typed("打 o", "仓库", wui.KeyO)
-	if row, _ := a.TreeRowAt(a.Ws.FileSel); row.Repo.Name != "other" || !row.Repo.Expanded {
+	if row, _ := a.TreeRowAt(uitest.TreeSel(a)); row.Repo.Name != "other" || !row.Repo.Expanded {
 		t.Fatalf("打 o 该到 other 仓库行（还展开着）：%+v", row)
 	}
 	typed("打 om", "omega.txt", wui.KeyO, wui.KeyM)
 	typed("打 p", "仓库", wui.KeyP)
-	if row, _ := a.TreeRowAt(a.Ws.FileSel); row.Repo.Name != "proj" {
+	if row, _ := a.TreeRowAt(uitest.TreeSel(a)); row.Repo.Name != "proj" {
 		t.Fatalf("打 p 该到 proj 仓库行：%+v", row)
 	}
 
@@ -91,8 +91,8 @@ func TestTreeTypeToFind(t *testing.T) {
 	mustClickRow(t, tt, "筛选文件")
 	tt.Type("bra")
 	tt.Frame()
-	if a.Ws.Filter != "bra" {
-		t.Fatalf("筛选框里打字：筛选 %q", a.Ws.Filter)
+	if uitest.TreeFilter(a) != "bra" {
+		t.Fatalf("筛选框里打字：筛选 %q", uitest.TreeFilter(a))
 	}
 }
 
@@ -188,7 +188,7 @@ func TestTreeDragDwell(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(proj.Root, "u.txt")); err != nil {
 		t.Fatal("跨仓库复制把原来的拿走了")
 	}
-	if row, ok := a.TreeRowAt(a.Ws.FileSel); !ok || row.Repo != or || row.Path != "u.txt" {
+	if row, ok := a.TreeRowAt(uitest.TreeSel(a)); !ok || row.Repo != or || row.Path != "u.txt" {
 		t.Errorf("没选中复制过去的：%+v", row)
 	}
 }
@@ -352,7 +352,7 @@ func TestTreeRepoReorder(t *testing.T) {
 	if names() != "third proj other" || saved() != "third proj other" {
 		t.Fatalf("third 拖到 proj 上面：Repos %s，工作区文件 %s", names(), saved())
 	}
-	if row, _ := a.TreeRowAt(a.Ws.FileSel); !row.Root || row.Repo.Name != "third" {
+	if row, _ := a.TreeRowAt(uitest.TreeSel(a)); !row.Root || row.Repo.Name != "third" {
 		t.Errorf("光标没跟着 third：%+v", row)
 	}
 

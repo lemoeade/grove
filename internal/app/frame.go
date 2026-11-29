@@ -40,7 +40,7 @@ func (a *App) shownDocs() []shownDoc {
 func (a *App) BeginFrame() {
 	a.SyncMenu()
 	a.AutoSaveTick()
-	a.Ws.treeFocused = false // 文件树画出来时再写
+	a.Ws.Tree.beginFrame()
 	a.Ws.Term.beginFrame()
 	if !a.W.Lay.BottomBar {
 		a.Ws.BottomMax = false // 底栏不管怎么关的（换工作区之类），下次打开都是普通高度
@@ -122,24 +122,6 @@ func (a *App) RevealDoc(d *docs.Doc) {
 
 // HoverGitRow 报 Git 栏指针所在的行（-1 为不在哪行上）。
 func (a *App) HoverGitRow(i int) { a.Ws.gitHover = i }
-
-// HoverFileRow 报文件树指针所在的行（-1 为不在哪行上）。
-func (a *App) HoverFileRow(i int) { a.Ws.fileHover = i }
-
-// FileHovered 是文件树指针所在的行（HoverFileRow 报的），-1 为不在哪行上。
-func (a *App) FileHovered() int { return a.Ws.fileHover }
-
-// NoteTreeFocus 报这一帧文件树有没有键盘。
-func (a *App) NoteTreeFocus(on bool) { a.Ws.treeFocused = on }
-
-// TreeHasFocus 是这一帧文件树有键盘。
-func (a *App) TreeHasFocus() bool { return a.Ws.treeFocused }
-
-// NoteTreeDrag 报这一帧文件树里有没有行在拖。
-func (a *App) NoteTreeDrag(on bool) { a.Ws.treeDragging = on }
-
-// TreeDragged 是文件树里有行在拖（这一帧到目前为止、或上一帧报的）。
-func (a *App) TreeDragged() bool { return a.Ws.treeDragging }
 
 // ShowToast 在下一帧显示一句 toast（复制了、跳不到…）；后说的盖掉先说的。
 func (a *App) ShowToast(msg string) { a.Ws.Toast = msg }

@@ -283,3 +283,21 @@ func SetHistAllSel(a *app.App, i int) { a.Ws.Hist.AllSel = i }
 
 // SetProbSel 选中问题列表里的第 i 行。
 func SetProbSel(a *app.App, i int) { a.Ws.Probs.Sel = i }
+
+// TreeSel 是文件树的光标行，-1 为无。
+func TreeSel(a *app.App) int { return a.Ws.Tree.Sel }
+
+// SetTreeSel 把文件树的光标放到第 i 行。
+func SetTreeSel(a *app.App, i int) { a.Ws.Tree.Sel = i }
+
+// TreeChosen 是文件树里选中的多行。
+func TreeChosen(a *app.App) *wui.Selection[app.FileKey] { return &a.Ws.Tree.Chosen }
+
+// TreeClip 是文件树里 ⌘C 复制的文件。
+func TreeClip(a *app.App) []string { return a.Ws.Tree.Clip }
+
+// TreeEdit 是文件树里正在输入的名字，nil 为没有。
+func TreeEdit(a *app.App) *app.TreeEdit { return a.Ws.Tree.Edit }
+
+// TreeFilter 是文件树筛选框里的字。
+func TreeFilter(a *app.App) string { return a.Ws.Tree.Filter }

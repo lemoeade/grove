@@ -59,7 +59,7 @@ func (k *treeKit) repo(name string) *app.Repo {
 
 // sel 是光标那行的仓库内路径（仓库行是 "仓库"，没有是 "-"）。
 func (k *treeKit) sel() string {
-	row, ok := k.a.TreeRowAt(k.a.Ws.FileSel)
+	row, ok := k.a.TreeRowAt(uitest.TreeSel(k.a))
 	switch {
 	case !ok:
 		return "-"
@@ -154,8 +154,8 @@ func TestTreeClicks(t *testing.T) {
 		t.Fatal("点了文件树的行，键盘应该在树上")
 	}
 	k.click(0, "展开 docs")
-	if !r.Files.Open["docs"] || k.sel() != "b.txt" || a.Ws.FileChosen.Len() != 1 || !a.TreeHasFocus() {
-		t.Fatalf("点箭头：展开 %v，选中 %s / %d 项，键盘在树上 %v", r.Files.Open["docs"], k.sel(), a.Ws.FileChosen.Len(), a.TreeHasFocus())
+	if !r.Files.Open["docs"] || k.sel() != "b.txt" || uitest.TreeChosen(a).Len() != 1 || !a.TreeHasFocus() {
+		t.Fatalf("点箭头：展开 %v，选中 %s / %d 项，键盘在树上 %v", r.Files.Open["docs"], k.sel(), uitest.TreeChosen(a).Len(), a.TreeHasFocus())
 	}
 
 	// 再点选中着的文件：标签关掉了也重新预览出来；双击固定打开
@@ -174,8 +174,8 @@ func TestTreeClicks(t *testing.T) {
 	for range 3 {
 		tt.Frame()
 	}
-	if a.Ws.FileSel != -1 || a.Ws.FileChosen.Len() != 0 || !a.TreeHasFocus() {
-		t.Fatalf("点空白处：光标 %d，选中 %d 项，键盘在树上 %v", a.Ws.FileSel, a.Ws.FileChosen.Len(), a.TreeHasFocus())
+	if uitest.TreeSel(a) != -1 || uitest.TreeChosen(a).Len() != 0 || !a.TreeHasFocus() {
+		t.Fatalf("点空白处：光标 %d，选中 %d 项，键盘在树上 %v", uitest.TreeSel(a), uitest.TreeChosen(a).Len(), a.TreeHasFocus())
 	}
 	// 之后的 ⇧点只选那一行（列表的锚点还在 b.txt 上，不从它选起）
 	k.click(wui.Shift, "a.txt")
@@ -186,8 +186,8 @@ func TestTreeClicks(t *testing.T) {
 	// Esc：多选收成光标那一行
 	k.click(0, "a.txt")
 	k.click(wui.Cmd, "b.txt")
-	if a.Ws.FileChosen.Len() != 2 {
-		t.Fatalf("⌘点之后选中 %d 项", a.Ws.FileChosen.Len())
+	if uitest.TreeChosen(a).Len() != 2 {
+		t.Fatalf("⌘点之后选中 %d 项", uitest.TreeChosen(a).Len())
 	}
 	tt.Key(0, wui.KeyEscape)
 	tt.Frame()
@@ -203,8 +203,8 @@ func TestTreeClicks(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if k.sel() != was || a.Ws.FileChosen.Len() != 1 || a.CurrentDoc() != nil {
-		t.Fatalf("右键 d.md：选中 %s / %d 项，当前标签 %v", k.sel(), a.Ws.FileChosen.Len(), a.CurrentDoc())
+	if k.sel() != was || uitest.TreeChosen(a).Len() != 1 || a.CurrentDoc() != nil {
+		t.Fatalf("右键 d.md：选中 %s / %d 项，当前标签 %v", k.sel(), uitest.TreeChosen(a).Len(), a.CurrentDoc())
 	}
 	closeMenu(t, tt)
 	k.click(0, "a.txt")
@@ -215,8 +215,8 @@ func TestTreeClicks(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if items := shownMenu(t, tt); a.Ws.FileChosen.Len() != 2 || !hasItem(items, "复制 2 项") {
-		t.Fatalf("右键多选里的 a.txt：选中 %d 项，菜单 %q", a.Ws.FileChosen.Len(), items)
+	if items := shownMenu(t, tt); uitest.TreeChosen(a).Len() != 2 || !hasItem(items, "复制 2 项") {
+		t.Fatalf("右键多选里的 a.txt：选中 %d 项，菜单 %q", uitest.TreeChosen(a).Len(), items)
 	}
 	closeMenu(t, tt)
 }
@@ -336,8 +336,8 @@ func TestTreeContextMenus(t *testing.T) {
 	k.click(0, "b.txt")
 	tt.Key(wui.Cmd, wui.KeyC)
 	want := []string{filepath.Join(rp.Root, "b.txt")}
-	if !slices.Equal(a.Ws.TreeClip, want) || !slices.Equal(clipped, want) {
-		t.Fatalf("⌘C：记下 %q，剪贴板 %q", a.Ws.TreeClip, clipped)
+	if !slices.Equal(uitest.TreeClip(a), want) || !slices.Equal(clipped, want) {
+		t.Fatalf("⌘C：记下 %q，剪贴板 %q", uitest.TreeClip(a), clipped)
 	}
 	k.click(0, "docs")
 	tt.Key(wui.Cmd, wui.KeyV)
@@ -351,8 +351,8 @@ func TestTreeContextMenus(t *testing.T) {
 	// 菜单栏"编辑"：拷贝、全选（窗口里 ⌘C ⌘A 走这条）
 	k.click(0, "a.txt")
 	tt.Command("copy")
-	if want := []string{filepath.Join(rp.Root, "a.txt")}; !slices.Equal(a.Ws.TreeClip, want) {
-		t.Fatalf("拷贝：记下 %q", a.Ws.TreeClip)
+	if want := []string{filepath.Join(rp.Root, "a.txt")}; !slices.Equal(uitest.TreeClip(a), want) {
+		t.Fatalf("拷贝：记下 %q", uitest.TreeClip(a))
 	}
 	tt.Command("selectAll")
 	n := 0
@@ -361,8 +361,8 @@ func TestTreeContextMenus(t *testing.T) {
 			n++
 		}
 	}
-	if a.Ws.FileChosen.Len() != n {
-		t.Fatalf("全选：选中 %d 行，有 %d 行", a.Ws.FileChosen.Len(), n)
+	if uitest.TreeChosen(a).Len() != n {
+		t.Fatalf("全选：选中 %d 行，有 %d 行", uitest.TreeChosen(a).Len(), n)
 	}
 
 	// ⌘D：菜单栏里是终端的分屏，键盘在文件树上时 RunKey 落到创建副本

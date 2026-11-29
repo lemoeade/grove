@@ -35,7 +35,7 @@ func TestCompareFiles(t *testing.T) {
 		t.Fatalf("选了 a.go：和自己 %v、和 b.go %v、名字 %q", a.CanCompareWithSel(r, "a.go"), a.CanCompareWithSel(r, "b.go"), a.CompareSelName())
 	}
 	d := a.CompareWithSel(r, "b.go")
-	if a.Ws.CompareSel != nil {
+	if a.Ws.Tree.CompareSel != nil {
 		t.Error("比较完已选的应该清掉")
 	}
 	if d == nil || d.Kind != docs.Compare || d.Title != "a.go ↔ b.go" || d.Root != r.Root || d.Rel != "a.go" || !d.Pinned {
@@ -148,7 +148,7 @@ func TestCompareClipboard(t *testing.T) {
 	a.SelectForCompare(r, "b.go")
 	a.Exec("diff.compareWithSel")
 	cd := a.CurrentDoc()
-	if cd.Kind != docs.Compare || cd.Title != "b.go ↔ a.go" || a.Ws.CompareSel != nil {
-		t.Fatalf("比较当前文件与已选项目：%q、已选 %v", cd.Title, a.Ws.CompareSel)
+	if cd.Kind != docs.Compare || cd.Title != "b.go ↔ a.go" || a.Ws.Tree.CompareSel != nil {
+		t.Fatalf("比较当前文件与已选项目：%q、已选 %v", cd.Title, a.Ws.Tree.CompareSel)
 	}
 }

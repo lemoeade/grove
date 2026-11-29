@@ -32,7 +32,7 @@ func TestVSListSelection(t *testing.T) {
 	a.EnsureFiles(r)
 	wait("文件树", func() bool { return uitest.Idle(r)() && r.Files.Loaded && tt.HasText("zz.txt") })
 	a.Reveal(r, "main.go")
-	wait("选中 main.go", func() bool { row, ok := a.TreeRowAt(a.Ws.FileSel); return ok && row.Path == "main.go" })
+	wait("选中 main.go", func() bool { row, ok := a.TreeRowAt(uitest.TreeSel(a)); return ok && row.Path == "main.go" })
 	tt.Move(1000, 400)
 
 	near := func(c color.RGBA, w wui.Color, tol int) bool {
@@ -151,7 +151,7 @@ func TestVSTreeHoverGuides(t *testing.T) {
 	wait("文件树", func() bool { return uitest.Idle(r)() && r.Files.Loaded && tt.HasText("dir") })
 	a.Reveal(r, "dir/sub/deep.txt")
 	wait("选中 deep.txt", func() bool {
-		row, ok := a.TreeRowAt(a.Ws.FileSel)
+		row, ok := a.TreeRowAt(uitest.TreeSel(a))
 		return ok && row.Path == "dir/sub/deep.txt" && tt.HasText("third.txt")
 	})
 	a.RequestFocus(app.FocusFiles)

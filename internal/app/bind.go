@@ -14,7 +14,7 @@ import (
 func (a *App) ListSel(l ListID, r *Repo) *int {
 	switch l {
 	case ListFiles:
-		return &a.Ws.FileSel
+		return a.Ws.Tree.selRef()
 	case ListChanges:
 		return &a.Ws.GitSel
 	case ListHistory:
@@ -33,17 +33,11 @@ func (a *App) ListSel(l ListID, r *Repo) *int {
 	panic("app: ListSel: 不认识的列表")
 }
 
-// TreeSelection 是文件树里选中的多行（⌘点、⇧点、⌘A、拖着选）。
-func (a *App) TreeSelection() *ui.Selection[FileKey] { return &a.Ws.FileChosen }
-
 // ChangeSelection 是 Git 栏里选中的多行。
 func (a *App) ChangeSelection() *ui.Selection[ChangeKey] { return &a.Ws.GitChosen }
 
 // HistQueryInput 是右栏历史搜索框里的字（变了调 HistQueryChanged）。
 func (a *App) HistQueryInput() *string { return a.Ws.Hist.queryRef() }
-
-// FilterInput 是文件树筛选框里的字（变了调 SetFilter）。
-func (a *App) FilterInput() *string { return &a.Ws.Filter }
 
 // CommitMsgInput 是仓库 r 的提交信息框里的字。
 func (a *App) CommitMsgInput(r *Repo) *string { return &r.CommitMsg }

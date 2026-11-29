@@ -82,7 +82,7 @@ func TestSubmodules(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if row, ok := a.TreeRowAt(a.Ws.FileSel); !ok || row.Path != "vendor/lib 2" {
+	if row, ok := a.TreeRowAt(uitest.TreeSel(a)); !ok || row.Path != "vendor/lib 2" {
 		t.Errorf("菜单里点了没在树里选中：%+v", row)
 	}
 

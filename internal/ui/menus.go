@@ -415,7 +415,7 @@ func repoMenu(a *app.App, m menu, r *app.Repo, tree bool) {
 			a.NewWorktree(r)
 		}
 	}
-	if tree && shortcut(m.Item(i18n.T("粘贴")), "tree.paste").Disabled(len(a.Ws.TreeClip) == 0).Chosen() {
+	if tree && shortcut(m.Item(i18n.T("粘贴")), "tree.paste").Disabled(len(a.Ws.Tree.Clip) == 0).Chosen() {
 		a.PasteInto(r, "")
 	}
 	m.Separator()
@@ -652,7 +652,7 @@ func clipItems(a *app.App, m menu, at app.TreeRow, rows []app.TreeRow) {
 	if shortcut(m.Item(copyLabel), "tree.copy").Chosen() {
 		a.CopyRows(rows)
 	}
-	if shortcut(m.Item(i18n.T("粘贴")), "tree.paste").Disabled(len(a.Ws.TreeClip) == 0).Chosen() {
+	if shortcut(m.Item(i18n.T("粘贴")), "tree.paste").Disabled(len(a.Ws.Tree.Clip) == 0).Chosen() {
 		a.PasteInto(at.Repo, app.PasteDir(at))
 	}
 	if shortcut(m.Item(dupLabel), "tree.duplicate").Chosen() {

@@ -11,6 +11,7 @@ import (
 	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
@@ -260,7 +261,7 @@ func TestTreeHoverBg(t *testing.T) {
 	for _, solid := range []bool{false, true} {
 		a.W.Shared.Settings.SolidSelection = solid
 		a.SettingsChanged()
-		a.Ws.FileSel = -1
+		uitest.SetTreeSel(a, -1)
 		tt.Move(700, 400)
 		tt.Frame()
 		tt.Frame()

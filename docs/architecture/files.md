@@ -175,7 +175,7 @@ Plain folders, "Show Ignored Files" being on, or a tree that hasn't finished loa
 
 #### Multi-select and drag and drop
 
-- Multi-select (`FileChosen`): ⌘-click, ⇧-click.
+- Multi-select (`Workspace.Tree.Chosen`): ⌘-click, ⇧-click.
 - Dragging within the tree (`app/treedrag.go`; the dragged item is a `TreeDrag`, and `DropTree` decides move vs. copy):
   within the same repository it's a move (`MoveTree`), from another repository it's a copy (`CopyTree`, asks first), and
   holding ⌥ copies (without asking); a selection spanning repositories doesn't move. When moving, folders, multiple items

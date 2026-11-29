@@ -14,7 +14,7 @@ import (
 
 // selPath 是文件树光标那行的仓库和路径（没有为 nil, ""）。
 func selPath(a *App) (*Repo, string) {
-	row, ok := a.TreeRowAt(a.Ws.FileSel)
+	row, ok := a.TreeRowAt(a.Ws.Tree.Sel)
 	if !ok {
 		return nil, ""
 	}
@@ -53,14 +53,14 @@ func TestFollowCurrent(t *testing.T) {
 
 	// 文件树自己打开的：光标已经在那行，不再动
 	i := slices.IndexFunc(a.TreeRows(), func(row TreeRow) bool { return row.Repo == r && row.Path == "u.txt" })
-	a.Ws.FileSel, a.Ws.fileHover = i, i
+	a.Ws.Tree.Sel, a.Ws.Tree.hover = i, i
 	a.chooseOnly(i)
 	a.ClickTreeRow(false, false)
 	if d := a.CurrentDoc(); d == nil || d.Rel != "u.txt" {
 		t.Fatalf("点了 u.txt 打开的是 %+v", d)
 	}
 	ver := r.Files.Version
-	if frame() || a.Ws.FileSel != i || r.Files.Version != ver {
+	if frame() || a.Ws.Tree.Sel != i || r.Files.Version != ver {
 		t.Fatal("树自己打开的文件不该再跟")
 	}
 
@@ -102,11 +102,11 @@ func TestFollowCurrent(t *testing.T) {
 		t.Fatal("关了跟随还在跟")
 	}
 	a.W.Shared.Settings.TreeNoFollow = false
-	a.Ws.treeDragging = true
+	a.Ws.Tree.dragging = true
 	if frame() {
 		t.Fatal("拖的时候不该跟")
 	}
-	a.Ws.treeDragging = false
+	a.Ws.Tree.dragging = false
 	if !frame() {
 		t.Fatal("打开跟随、不拖了，应该跟上当前标签")
 	}
@@ -116,8 +116,8 @@ func TestFollowCurrent(t *testing.T) {
 	a.SelectDoc(docIdx(r, "a.txt"))
 	a.SetFilter("nothing")
 	a.RevealCurrent()
-	if rr, p := selPath(a); a.Ws.Filter != "" || rr != r || p != "a.txt" {
-		t.Fatalf("定位当前文件后筛选 %q，选中 %v %q", a.Ws.Filter, rr, p)
+	if rr, p := selPath(a); a.Ws.Tree.Filter != "" || rr != r || p != "a.txt" {
+		t.Fatalf("定位当前文件后筛选 %q，选中 %v %q", a.Ws.Tree.Filter, rr, p)
 	}
 	a.W.Shared.Settings.TreeNoFollow = false
 	if frame() {
@@ -168,7 +168,7 @@ func TestCompactTree(t *testing.T) {
 	}
 	// 点这一行：收起只收最深那段
 	i := slices.IndexFunc(a.TreeRows(), func(row TreeRow) bool { return row.Path == "internal/ui" })
-	a.Ws.FileSel, a.Ws.fileHover = i, i
+	a.Ws.Tree.Sel, a.Ws.Tree.hover = i, i
 	a.chooseOnly(i)
 	a.ClickTreeRow(false, false)
 	if !r.Files.Open["internal"] || r.Files.Open["internal/ui"] {
@@ -186,7 +186,7 @@ func TestCompactTree(t *testing.T) {
 
 	// 显示中间那段：选中合并行
 	a.Reveal(r, "lib/one")
-	if row, _ := a.TreeRowAt(a.Ws.FileSel); row.Path != "lib/one/two" || len(row.Chain) != 3 {
+	if row, _ := a.TreeRowAt(a.Ws.Tree.Sel); row.Path != "lib/one/two" || len(row.Chain) != 3 {
 		t.Fatalf("显示 lib/one 选中 %+v", row.Row)
 	}
 
@@ -194,7 +194,7 @@ func TestCompactTree(t *testing.T) {
 	a.StartNew(r, "lib/one", false)
 	want("在 lib/one 新建", "docs", "internal / ui", "lib", "  one", "    [输入框]", "    two")
 	a.CancelEdit()
-	if row, _ := a.TreeRowAt(a.Ws.FileSel); row.Path != "lib/one/two" {
+	if row, _ := a.TreeRowAt(a.Ws.Tree.Sel); row.Path != "lib/one/two" {
 		t.Fatalf("取消新建后选中 %+v", row.Row)
 	}
 

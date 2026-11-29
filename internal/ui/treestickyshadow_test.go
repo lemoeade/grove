@@ -8,6 +8,7 @@ import (
 
 	wui "github.com/egoist/mygo/ui"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
@@ -30,7 +31,7 @@ func TestTreeStickyShadow(t *testing.T) {
 	wait("文件列表", func() bool { return repo.Files.Loaded })
 	repo.Files.Reveal("internal/ui/f00_test.go")
 	tt.Frame()
-	a.Ws.FileSel = -1
+	uitest.SetTreeSel(a, -1)
 	rows := a.TreeRows()
 	target := -1
 	for i, row := range rows {

@@ -228,7 +228,7 @@ func (a *App) refreshSaved(d *docs.Doc) {
 // 历史清掉（重新要的时候再读）、监听按新的样子重开。
 func (a *App) setPlain(r *Repo, plain, first bool) {
 	r.Plain = plain
-	a.Ws.tree.ver++
+	a.Ws.Tree.rowsChanged()
 	if first {
 		return
 	}

@@ -42,10 +42,10 @@ func (a *App) dirTip(r *Repo, p string, n *files.Node) string {
 		return i18n.Tn("%d 个文件", 0)
 	}
 	k := FileKey{r.Root, p, ""}
-	c := a.Ws.dirInfos[k]
+	c := a.Ws.Tree.dirInfos[k]
 	if c == nil || !c.busy && (!r.Files.Gen.Is(c.gen) || !c.at.Equal(r.LoadedAt)) {
 		a.countDir(r, p, n, c)
-		c = a.Ws.dirInfos[k]
+		c = a.Ws.Tree.dirInfos[k]
 	}
 	if !c.ok {
 		return i18n.Tn("%d 个文件 · 正在算…", total)
@@ -60,13 +60,13 @@ func (a *App) dirTip(r *Repo, p string, n *files.Node) string {
 // countDir 在后台 Lstat 目录 p 下树里列着的文件（最多 dirInfoCap 个），算好了存进 dirInfos、刷一帧。
 // old 是上次算的（重算时先接着给它）。文件列表重读过（Gen 变了）的仓库，别的目录的缓存一起清掉。
 func (a *App) countDir(r *Repo, p string, n *files.Node, old *dirInfo) {
-	if a.Ws.dirInfos == nil || len(a.Ws.dirInfos) > 500 {
-		a.Ws.dirInfos = map[FileKey]*dirInfo{}
+	if a.Ws.Tree.dirInfos == nil || len(a.Ws.Tree.dirInfos) > 500 {
+		a.Ws.Tree.dirInfos = map[FileKey]*dirInfo{}
 	}
 	gen, at := r.Files.Gen.Count(), r.LoadedAt
-	for k, c := range a.Ws.dirInfos {
+	for k, c := range a.Ws.Tree.dirInfos {
 		if k.Root == r.Root && c.gen != gen {
-			delete(a.Ws.dirInfos, k)
+			delete(a.Ws.Tree.dirInfos, k)
 		}
 	}
 	c := &dirInfo{busy: true, gen: gen, at: at}
@@ -74,7 +74,7 @@ func (a *App) countDir(r *Repo, p string, n *files.Node, old *dirInfo) {
 		c.info, c.ok = old.info, old.ok
 	}
 	k := FileKey{r.Root, p, ""}
-	a.Ws.dirInfos[k] = c
+	a.Ws.Tree.dirInfos[k] = c
 	var rels []string
 	partial := !collectFiles(n, &rels, dirInfoCap)
 	root := r.Root
@@ -95,7 +95,7 @@ func (a *App) countDir(r *Repo, p string, n *files.Node, old *dirInfo) {
 		}
 		return info, nil
 	}, func(info DirInfo, err error) {
-		if err == nil && a.Ws.dirInfos[k] == c {
+		if err == nil && a.Ws.Tree.dirInfos[k] == c {
 			c.info, c.ok, c.busy = info, true, false
 		}
 	})

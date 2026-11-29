@@ -8,6 +8,7 @@ import (
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 )
 
 // 文件树行的悬停提示（#20）：停 0.6 s 还没有（mygo 全局的延迟），停满 1 s 才出，画在行的下方、不盖上一行；
@@ -117,8 +118,8 @@ func TestTreeRowTip(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if a.Ws.FileChosen.Len() != 2 {
-		t.Errorf("b.txt 的提示盖着 c.txt 时 ⌘点 c.txt，没加选上：选中 %d 项", a.Ws.FileChosen.Len())
+	if uitest.TreeChosen(a).Len() != 2 {
+		t.Errorf("b.txt 的提示盖着 c.txt 时 ⌘点 c.txt，没加选上：选中 %d 项", uitest.TreeChosen(a).Len())
 	}
 
 	// 截断的名字：提示第一行是全名（名字本身也叫这个，所以比出提示前后多了几处）

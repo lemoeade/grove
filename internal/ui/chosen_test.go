@@ -167,7 +167,7 @@ func TestTreeMultiSelect(t *testing.T) {
 		return d1 != nil && d2 != nil && d1.Pinned && d2.Pinned
 	})
 	treeKey(0, wui.KeyF2)
-	if a.Ws.Edit != nil {
+	if uitest.TreeEdit(a) != nil {
 		t.Fatal("选了两项时 F2 不该重命名")
 	}
 
@@ -185,7 +185,7 @@ func TestTreeMultiSelect(t *testing.T) {
 	click(wui.Cmd, "x.md")
 	expect("beta.go 加 x.md", "alpha:docs/x.md", "beta:beta.go")
 	treeKey(wui.Cmd, wui.KeyN)
-	if e := a.Ws.Edit; e == nil || e.Repo != ra || e.Dir != "docs" {
+	if e := uitest.TreeEdit(a); e == nil || e.Repo != ra || e.Dir != "docs" {
 		t.Fatalf("⌘N 应该建在 alpha 的 docs 里：%+v", e)
 	}
 	a.CancelEdit()
@@ -193,7 +193,7 @@ func TestTreeMultiSelect(t *testing.T) {
 	// ⌘⌫：只问一次；docs 和它里面的 x.md、y.md 只移 docs。
 	// 取消新建之后选着的是 docs：单击它是它自己接的（列表不知道），收起它；列表的锚点还在 x.md 上、收起之后没了，
 	// ⇧点要从 docs 选起（TreeListChanged）
-	if !a.Ws.FileChosen.Has(app.FileKey{Root: ra.Root, Path: "docs"}) {
+	if !uitest.TreeChosen(a).Has(app.FileKey{Root: ra.Root, Path: "docs"}) {
 		t.Fatalf("取消新建之后该选着 docs：%q", chosen())
 	}
 	click(0, "docs")
@@ -244,7 +244,7 @@ func TestTreeMultiSelect(t *testing.T) {
 
 	// 移除仓库：选中清掉
 	a.RemoveRepo(rb)
-	if a.Ws.FileChosen.Len() != 0 {
-		t.Fatalf("移除仓库后还选着 %d 行", a.Ws.FileChosen.Len())
+	if uitest.TreeChosen(a).Len() != 0 {
+		t.Fatalf("移除仓库后还选着 %d 行", uitest.TreeChosen(a).Len())
 	}
 }

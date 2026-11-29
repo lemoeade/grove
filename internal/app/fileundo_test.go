@@ -35,9 +35,9 @@ func TestUndoRename(t *testing.T) {
 	}
 
 	a.StartRename(r, "u.txt", false)
-	a.Ws.Edit.Name = "v.txt"
+	a.Ws.Tree.Edit.Name = "v.txt"
 	if !a.CommitEdit() {
-		t.Fatalf("没改成：%q", a.Ws.Edit.Err)
+		t.Fatalf("没改成：%q", a.Ws.Tree.Edit.Err)
 	}
 	if a.FileUndoLabel() != "重命名 u.txt → v.txt" || !Find("tree.undo").Enabled(a) {
 		t.Fatalf("没记下：%q", a.FileUndoLabel())
@@ -53,8 +53,8 @@ func TestUndoRename(t *testing.T) {
 	if !exists(filepath.Join(root, "u.txt")) || exists(filepath.Join(root, "v.txt")) {
 		t.Fatal("没改回去")
 	}
-	if u.Rel != "u.txt" || a.Ws.Toast != "已撤销：重命名 u.txt → v.txt" || len(a.Ws.FileUndo) != 0 {
-		t.Fatalf("标签 %q，toast %q，栈 %d", u.Rel, a.Ws.Toast, len(a.Ws.FileUndo))
+	if u.Rel != "u.txt" || a.Ws.Toast != "已撤销：重命名 u.txt → v.txt" || len(a.Ws.Tree.Undo) != 0 {
+		t.Fatalf("标签 %q，toast %q，栈 %d", u.Rel, a.Ws.Toast, len(a.Ws.Tree.Undo))
 	}
 	if e := a.W.Output[len(a.W.Output)-1]; e.Title != "重命名 v.txt → u.txt" || e.Failed {
 		t.Errorf("输出栏：%+v", e)
@@ -65,12 +65,12 @@ func TestUndoRename(t *testing.T) {
 	for i := range 25 {
 		a.pushUndo(FileOp{Repo: r, Kind: OpCreate, To: []string{"x"}, Label: string(rune('a' + i))})
 	}
-	if len(a.Ws.FileUndo) != undoCap || a.Ws.FileUndo[0].Label != "f" || a.FileUndoLabel() != "y" {
-		t.Fatalf("封顶：%d %q", len(a.Ws.FileUndo), a.Ws.FileUndo[0].Label)
+	if len(a.Ws.Tree.Undo) != undoCap || a.Ws.Tree.Undo[0].Label != "f" || a.FileUndoLabel() != "y" {
+		t.Fatalf("封顶：%d %q", len(a.Ws.Tree.Undo), a.Ws.Tree.Undo[0].Label)
 	}
 	a.removeRepo(r)
-	if len(a.Ws.FileUndo) != 0 {
-		t.Fatalf("移除仓库后还有 %d 条", len(a.Ws.FileUndo))
+	if len(a.Ws.Tree.Undo) != 0 {
+		t.Fatalf("移除仓库后还有 %d 条", len(a.Ws.Tree.Undo))
 	}
 }
 
@@ -131,18 +131,18 @@ func TestUndoCreateEmpty(t *testing.T) {
 
 	// 带子目录新建：撤销时缺的上级目录一起拿走，不问
 	a.StartNew(r, "", false)
-	a.Ws.Edit.Name = "notes/deep/todo.md"
+	a.Ws.Tree.Edit.Name = "notes/deep/todo.md"
 	if !a.CommitEdit() {
-		t.Fatalf("没建成：%q", a.Ws.Edit.Err)
+		t.Fatalf("没建成：%q", a.Ws.Tree.Edit.Err)
 	}
-	if a.FileUndoLabel() != "新建文件 notes/deep/todo.md" || !slices.Equal(a.Ws.FileUndo[0].To, []string{"notes"}) {
-		t.Fatalf("记的：%+v", a.Ws.FileUndo)
+	if a.FileUndoLabel() != "新建文件 notes/deep/todo.md" || !slices.Equal(a.Ws.Tree.Undo[0].To, []string{"notes"}) {
+		t.Fatalf("记的：%+v", a.Ws.Tree.Undo)
 	}
 	// 新建文件夹
 	a.StartNew(r, "", true)
-	a.Ws.Edit.Name = "empty"
+	a.Ws.Tree.Edit.Name = "empty"
 	if !a.CommitEdit() {
-		t.Fatalf("文件夹没建成：%q", a.Ws.Edit.Err)
+		t.Fatalf("文件夹没建成：%q", a.Ws.Tree.Edit.Err)
 	}
 
 	a.UndoFile()
@@ -175,7 +175,7 @@ func TestUndoCreateDirty(t *testing.T) {
 	a.DropFiles([]string{filepath.Join(out, "z.txt"), filepath.Join(out, "y.txt")}, r, "")
 	a.Accept()
 	a.Cancel()
-	wait("复制好", func() bool { return idle(r)() && hasFile(r, "z.txt") && len(a.Ws.FileUndo) == 1 })
+	wait("复制好", func() bool { return idle(r)() && hasFile(r, "z.txt") && len(a.Ws.Tree.Undo) == 1 })
 	if a.FileUndoLabel() != "复制 2 项 → 仓库根目录" {
 		t.Fatalf("撤销说明：%q", a.FileUndoLabel())
 	}
@@ -185,20 +185,20 @@ func TestUndoCreateDirty(t *testing.T) {
 		t.Fatalf("没先问：%+v", a.Confirming())
 	}
 	a.Cancel()
-	if len(a.Ws.FileUndo) != 1 || len(moved()) != 0 {
+	if len(a.Ws.Tree.Undo) != 1 || len(moved()) != 0 {
 		t.Fatal("取消了还是动了")
 	}
 	a.UndoFile()
 	a.Accept()
 	a.Cancel()
 	wait("进废纸篓", func() bool { return len(moved()) == 2 })
-	if exists(filepath.Join(root, "z.txt")) || exists(filepath.Join(root, "y.txt")) || len(a.Ws.FileUndo) != 0 {
+	if exists(filepath.Join(root, "z.txt")) || exists(filepath.Join(root, "y.txt")) || len(a.Ws.Tree.Undo) != 0 {
 		t.Fatal("没拿走")
 	}
 
 	// 新建后在编辑器里写了没保存：也问（磁盘上是空的，但标签里有字）
 	a.StartNew(r, "", false)
-	a.Ws.Edit.Name = "w.md"
+	a.Ws.Tree.Edit.Name = "w.md"
 	a.CommitEdit()
 	w := a.OpenFile(r, "w.md", true)
 	wait("读好", func() bool { return w.Buf != nil })
@@ -214,22 +214,22 @@ func TestUndoStale(t *testing.T) {
 
 	// 重命名之后又有了原来的名字：不撤，说一声，条目丢掉
 	a.StartRename(r, "u.txt", false)
-	a.Ws.Edit.Name = "v.txt"
+	a.Ws.Tree.Edit.Name = "v.txt"
 	a.CommitEdit()
 	os.WriteFile(filepath.Join(root, "u.txt"), []byte("新的\n"), 0o644)
 	a.UndoFile()
-	if a.Ws.Toast != "u.txt 已经变了，不能撤销" || len(a.Ws.FileUndo) != 0 || !exists(filepath.Join(root, "v.txt")) {
-		t.Fatalf("toast %q，栈 %d", a.Ws.Toast, len(a.Ws.FileUndo))
+	if a.Ws.Toast != "u.txt 已经变了，不能撤销" || len(a.Ws.Tree.Undo) != 0 || !exists(filepath.Join(root, "v.txt")) {
+		t.Fatalf("toast %q，栈 %d", a.Ws.Toast, len(a.Ws.Tree.Undo))
 	}
 
 	// 新建的已经不在了
 	a.StartNew(r, "", false)
-	a.Ws.Edit.Name = "gone.txt"
+	a.Ws.Tree.Edit.Name = "gone.txt"
 	a.CommitEdit()
 	os.Remove(filepath.Join(root, "gone.txt"))
 	a.UndoFile()
-	if a.Ws.Toast != "gone.txt 已经变了，不能撤销" || len(a.Ws.FileUndo) != 0 || a.Confirming() != nil || len(moved()) != 0 {
-		t.Fatalf("toast %q，栈 %d", a.Ws.Toast, len(a.Ws.FileUndo))
+	if a.Ws.Toast != "gone.txt 已经变了，不能撤销" || len(a.Ws.Tree.Undo) != 0 || a.Confirming() != nil || len(moved()) != 0 {
+		t.Fatalf("toast %q，栈 %d", a.Ws.Toast, len(a.Ws.Tree.Undo))
 	}
 	wait("树里", func() bool { return idle(r)() && hasFile(r, "v.txt") })
 }

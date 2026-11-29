@@ -55,12 +55,12 @@ func TestTreeGroveMenu(t *testing.T) {
 	}
 
 	// 右键开、对着的那一行有描边（Owner 是那一行），选中不变
-	before := a.Ws.FileSel
+	before := uitest.TreeSel(a)
 	open("menu.txt")
 	if !menuOnRow(a, rowKey(t, k, "menu.txt")) {
 		t.Fatalf("菜单该对着 menu.txt：%+v", wsOf(a).menu.Owner)
 	}
-	if a.Ws.FileSel != before {
+	if uitest.TreeSel(a) != before {
 		t.Fatal("右键不该改选中")
 	}
 	if shot != "" {
@@ -107,8 +107,8 @@ func TestTreeGroveMenu(t *testing.T) {
 	if wsOf(a).menu.IsOpen() || len(popMenus(t, tt)) != 0 {
 		t.Fatal("点外面该关菜单")
 	}
-	if a.Ws.FileSel != before || a.Ws.Repos[0].Expanded != open1 || len(a.Ws.Docs) != 0 {
-		t.Fatalf("点外面的那一下落到了底下：选中 %d→%d，展开 %v→%v，%d 个标签", before, a.Ws.FileSel, open1, a.Ws.Repos[0].Expanded, len(a.Ws.Docs))
+	if uitest.TreeSel(a) != before || a.Ws.Repos[0].Expanded != open1 || len(a.Ws.Docs) != 0 {
+		t.Fatalf("点外面的那一下落到了底下：选中 %d→%d，展开 %v→%v，%d 个标签", before, uitest.TreeSel(a), open1, a.Ws.Repos[0].Expanded, len(a.Ws.Docs))
 	}
 
 	// 子菜单：停一会儿才开
@@ -182,7 +182,7 @@ func TestTreeGroveMenuByKey(t *testing.T) {
 		mods wui.Modifiers
 		key  wui.Key
 	}{{wui.Shift, wui.KeyF10}, {0, wui.KeyContextMenu}} {
-		a.Ws.FileSel = rowIndex(t, k, "beta.go")
+		uitest.SetTreeSel(a, rowIndex(t, k, "beta.go"))
 		a.RequestFocus(app.FocusFiles)
 		tt.Frame()
 		tt.Frame()
@@ -194,7 +194,7 @@ func TestTreeGroveMenuByKey(t *testing.T) {
 		if !wsOf(a).menu.IsOpen() || !menuOnRow(a, rowKey(t, k, "beta.go")) {
 			t.Fatalf("%v：该开 beta.go 的菜单：open=%v owner=%+v", key, wsOf(a).menu.IsOpen(), wsOf(a).menu.Owner)
 		}
-		row := wsOf(a).treeSpans[a.Ws.FileSel]
+		row := wsOf(a).treeSpans[uitest.TreeSel(a)]
 		ms := popMenus(t, tt)
 		if len(ms) != 1 {
 			t.Fatalf("开了 %d 层", len(ms))
@@ -218,7 +218,7 @@ func TestTreeGroveMenuByKey(t *testing.T) {
 	}
 
 	// 回车选第一项（打开）
-	a.Ws.FileSel = rowIndex(t, k, "beta.go")
+	uitest.SetTreeSel(a, rowIndex(t, k, "beta.go"))
 	tt.Frame()
 	tt.Key(wui.Shift, wui.KeyF10)
 	tt.Frame()
@@ -243,10 +243,10 @@ func TestTreeGroveMenuRightClickElsewhere(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if a.Ws.FileChosen.Len() != 2 {
-		t.Fatalf("该选着两行：%d", a.Ws.FileChosen.Len())
+	if uitest.TreeChosen(a).Len() != 2 {
+		t.Fatalf("该选着两行：%d", uitest.TreeChosen(a).Len())
 	}
-	sel := a.Ws.FileSel
+	sel := uitest.TreeSel(a)
 	if err := rightClickRow(tt, "notes.md"); err != nil {
 		t.Fatal(err)
 	}
@@ -276,8 +276,8 @@ func TestTreeGroveMenuRightClickElsewhere(t *testing.T) {
 	if p := ms[0].Panel; abs(p.X-float64(x)) > 1 && abs(p.X+p.W-float64(x)) > 1 {
 		t.Fatalf("新菜单该开在指针处：面板 %+v，指针 (%.0f, %.0f)", p, x, y)
 	}
-	if a.Ws.FileChosen.Len() != 2 || a.Ws.FileSel != sel {
-		t.Fatalf("右键多选外面的行不该改选中：%d 行，光标 %d→%d", a.Ws.FileChosen.Len(), sel, a.Ws.FileSel)
+	if uitest.TreeChosen(a).Len() != 2 || uitest.TreeSel(a) != sel {
+		t.Fatalf("右键多选外面的行不该改选中：%d 行，光标 %d→%d", uitest.TreeChosen(a).Len(), sel, uitest.TreeSel(a))
 	}
 	if len(a.Ws.Docs) > 1 {
 		t.Fatalf("右键不该打开文件：%d 个标签", len(a.Ws.Docs))

@@ -80,8 +80,8 @@ func (e *TreeEdit) Stem() int {
 // 仓库行是仓库根；见 PasteDir），否则是当前标签的文件所在的目录，再不然是当前仓库的根。不往指向目录的链接里放
 // （files.Tree.OutsideLinks）。
 func (a *App) FileOpTarget() (*Repo, string) {
-	if a.Ws.treeFocused {
-		if row, ok := a.TreeRowAt(a.Ws.FileSel); ok && row.Note == "" && !row.Edit {
+	if a.Ws.Tree.focused {
+		if row, ok := a.TreeRowAt(a.Ws.Tree.Sel); ok && row.Note == "" && !row.Edit {
 			return row.Repo, PasteDir(row)
 		}
 	}
@@ -130,8 +130,8 @@ func (a *App) StartRename(r *Repo, p string, isDir bool) {
 
 func (a *App) startEdit(e *TreeEdit) {
 	r := e.Repo
-	a.Ws.Edit = e
-	if a.Ws.Filter != "" {
+	a.Ws.Tree.Edit = e
+	if a.Ws.Tree.Filter != "" {
 		a.SetFilter("")
 	}
 	if !r.Expanded {
@@ -146,7 +146,7 @@ func (a *App) startEdit(e *TreeEdit) {
 		r.Files.Reveal(target)
 		r.Files.SetOpen(target, true)
 	}
-	a.Ws.tree.ver++
+	a.Ws.Tree.cache.ver++
 	a.selectEditRow()
 	a.ShowSidebar(workspace.ModeFiles)
 }
@@ -162,12 +162,12 @@ func (a *App) selectEditRow() {
 // CancelEdit 收起输入框，什么都不改；选中回到原来那行（新建时是目标目录）。焦点不动（失焦取消时
 // 焦点已经去了别处）；按 Esc 取消的由界面把焦点还给文件树。
 func (a *App) CancelEdit() {
-	e := a.Ws.Edit
+	e := a.Ws.Tree.Edit
 	if e == nil {
 		return
 	}
-	a.Ws.Edit = nil
-	a.Ws.tree.ver++
+	a.Ws.Tree.Edit = nil
+	a.Ws.Tree.cache.ver++
 	sel, dir := e.Path, e.IsDir
 	if e.Kind != EditRename {
 		sel, dir = e.Dir, true
@@ -178,7 +178,7 @@ func (a *App) CancelEdit() {
 // CommitEdit 是在输入框里按回车：名字不行就在输入框下面说为什么、输入框留着；行就新建或重命名。
 // 返回做没做成。
 func (a *App) CommitEdit() bool {
-	e := a.Ws.Edit
+	e := a.Ws.Tree.Edit
 	if e == nil {
 		return false
 	}
@@ -216,9 +216,9 @@ func (a *App) CommitEdit() bool {
 		return false
 	}
 	a.pushUndo(op)
-	a.Ws.Edit = nil
-	a.Ws.tree.ver++
-	a.Ws.revealLater = &revealReq{repo: r, rel: rel} // 文件列表重读好了再选中
+	a.Ws.Tree.Edit = nil
+	a.Ws.Tree.cache.ver++
+	a.Ws.Tree.revealLater = &revealReq{repo: r, rel: rel} // 文件列表重读好了再选中
 	a.LoadFiles(r)
 	a.RefreshRepo(r, WhyFileOp)
 	if e.Kind == EditNewFile {
@@ -420,7 +420,7 @@ func (e *TreeEdit) Input() *string { return &e.Name }
 
 // EditChanged 是文件树输入框里的名字改了：先不说名字哪里不行，等再回车。
 func (a *App) EditChanged() {
-	if a.Ws.Edit != nil {
-		a.Ws.Edit.Err = ""
+	if a.Ws.Tree.Edit != nil {
+		a.Ws.Tree.Edit.Err = ""
 	}
 }

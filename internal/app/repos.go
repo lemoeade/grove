@@ -51,7 +51,7 @@ func (a *App) AddRepoDir(dir string) error {
 	a.RefreshRepo(r, WhyOpen)
 	a.watchRepo(r)
 	a.wtReposChanged()
-	a.Ws.tree.ver++
+	a.Ws.Tree.rowsChanged()
 	a.SelectRepo(at)
 	if plain {
 		a.Ws.Toast = i18n.Tf("已添加 %s（不是 Git 仓库）", r.Name)
@@ -93,7 +93,7 @@ func (a *App) removeRepo(r *Repo) {
 	a.dropUndo(r)
 	a.dropProblems(r.Root)
 	a.lspDropRoot(r.Root)
-	a.Ws.FileChosen.Clear()
+	a.Ws.Tree.clearChosen()
 	a.Ws.GitChosen.Clear()
 	if j := slices.Index(a.Ws.Added, r.Root); j >= 0 {
 		a.Ws.Added = slices.Delete(a.Ws.Added, j, j+1)
@@ -109,7 +109,7 @@ func (a *App) removeRepo(r *Repo) {
 	case a.Ws.Selected >= len(a.Ws.Repos):
 		a.Ws.Selected = len(a.Ws.Repos) - 1
 	}
-	a.Ws.tree.ver++
+	a.Ws.Tree.rowsChanged()
 	a.wtReposChanged()
 }
 
@@ -141,7 +141,7 @@ func (a *App) ShowAllRepos() {
 		a.Ws.Selected = i
 	}
 	a.wtReposChanged()
-	a.Ws.tree.ver++
+	a.Ws.Tree.rowsChanged()
 }
 
 // InWsFile 是 r 属于工作区自己（.code-workspace 的 folders 里的、打开的文件夹下面找到的），不是"添加仓库"加进来的。
@@ -230,7 +230,7 @@ func (a *App) MoveRepo(r *Repo, to int) {
 		}
 	}
 	a.Ws.Selected = max(slices.Index(a.Ws.Repos, cur), 0)
-	a.Ws.tree.ver++
+	a.Ws.Tree.rowsChanged()
 	if !a.Filtering() {
 		if k := rowOf(a.TreeRows(), r, "", false); k >= 0 {
 			a.setTreeSel(k) // 光标跟着挪过去的仓库行

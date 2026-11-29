@@ -127,8 +127,8 @@ func filesView(a *app.App, c *wui.Context, tools bool) {
 			wsOf(a).fileList.Label = func(i int) string {
 				row := rows[i]
 				switch {
-				case row.Edit && a.Ws.Edit != nil:
-					return a.Ws.Edit.Label()
+				case row.Edit && a.Ws.Tree.Edit != nil:
+					return a.Ws.Tree.Edit.Label()
 				case row.Root:
 					return i18n.Tf("%s（仓库）", row.Repo.Name) // 名字在前：打字跳到仓库行
 				case row.Note != "":
@@ -175,7 +175,7 @@ func filesView(a *app.App, c *wui.Context, tools bool) {
 					if sideWheel(a, c, &wsOf(a).fileList, ev) { // menuPress 换掉了 sideList 装的 HandleInput
 						return true
 					}
-					if isMenuKey(ev) && a.Ws.Edit == nil {
+					if isMenuKey(ev) && a.Ws.Tree.Edit == nil {
 						openTreeMenuByKey(a, c, rows, lb, win, ev.Time)
 						return true
 					}
@@ -202,8 +202,8 @@ func filesView(a *app.App, c *wui.Context, tools bool) {
 				wsOf(a).treeTip.Dismiss()        // 点了一行：它的提示收掉，指针离开前不再出
 				a.TreeListChanged(c.Modifiers()) // ⇧点时锚点可能是应用记的
 				// ⌥点在侧边打开。⌥点已经单独选中的那行列表不报 Changed，那时用 ⌥回车或右键
-				if c.Modifiers()&(wui.Cmd|wui.Shift) == 0 && a.FileHovered() == a.Ws.FileSel {
-					a.NoteTreeClick(a.Ws.FileSel, c.Now())
+				if c.Modifiers()&(wui.Cmd|wui.Shift) == 0 && a.FileHovered() == a.Ws.Tree.Sel {
+					a.NoteTreeClick(a.Ws.Tree.Sel, c.Now())
 				}
 				a.ClickTreeRow(false, c.Modifiers()&wui.Alt != 0)
 			}
@@ -221,7 +221,7 @@ func filesView(a *app.App, c *wui.Context, tools bool) {
 			onKey(c, fl, "tree.rename", a.RenameChosen)
 			onKey(c, fl, "tree.trash", a.TrashChosen)
 			onKey(c, fl, "tree.openSide", a.OpenSideChosen)
-			if a.Ws.Edit == nil { // 输入名字时这几个键归输入框
+			if a.Ws.Tree.Edit == nil { // 输入名字时这几个键归输入框
 				onKey(c, fl, "tree.quickLook", a.QuickLookChosen)
 				// 窗口里 ⌘C ⌘V ⌘Z 先被菜单栏"编辑"接走（treeCommands），⌘D 是菜单栏的终端分屏（RunKey 分派到 tree.duplicate）；
 				// 这里接的是没有菜单栏的时候（测试）
@@ -229,7 +229,7 @@ func filesView(a *app.App, c *wui.Context, tools bool) {
 				onKey(c, fl, "tree.paste", a.PasteChosen)
 				onKey(c, fl, "tree.duplicate", a.DuplicateChosen)
 				onKey(c, fl, "tree.undoKey", a.UndoFile)
-				if a.Ws.FileChosen.Len() > 1 {
+				if a.Ws.Tree.Chosen.Len() > 1 {
 					wsOf(a).fileList.OnShortcut(c, 0, wui.KeyEscape, a.ClearTreeChosen)
 				}
 			}
@@ -247,7 +247,7 @@ func filesView(a *app.App, c *wui.Context, tools bool) {
 			field := wui.SearchField(c.Key("filter"), a.FilterInput()).Label(i18n.T("筛选文件")).
 				Tooltip(app.Tip(i18n.T("按名字筛选所有仓库的文件；跨仓库模糊找文件用快速打开"), "file.quickOpen")).FontSize(sideSub).Fill()
 			if field.Changed() {
-				a.SetFilter(a.Ws.Filter)
+				a.SetFilter(a.Ws.Tree.Filter)
 			}
 			if field.Submitted() {
 				a.OpenFirstMatch()
@@ -260,7 +260,7 @@ func filesView(a *app.App, c *wui.Context, tools bool) {
 // 不当按键送来，只送给有焦点的元素的 HandleInput。输入名字时输入框有焦点，送不到这里。
 func treeCommands(a *app.App) func(wui.InputEvent) bool {
 	return func(ev wui.InputEvent) bool {
-		if ev.Kind != wui.InputCommand || a.Ws.Edit != nil {
+		if ev.Kind != wui.InputCommand || a.Ws.Tree.Edit != nil {
 			return false
 		}
 		// 菜单栏"编辑"的 ⌘C ⌘V ⌘Z：对应的命令还是这个键时才归文件树（keybindings.json 改走了就不接）
@@ -335,7 +335,7 @@ type treeGuides struct {
 
 func guidesFor(a *app.App) treeGuides {
 	g := treeGuides{on: !a.W.Shared.Settings.TreeNoGuides && !a.Filtering(), level: -1}
-	if sr, ok := a.TreeRowAt(a.Ws.FileSel); ok && !sr.Root && sr.Note == "" && !sr.Edit {
+	if sr, ok := a.TreeRowAt(a.Ws.Tree.Sel); ok && !sr.Root && sr.Note == "" && !sr.Edit {
 		top := sr.Path
 		if len(sr.Chain) > 0 {
 			top = sr.Chain[0]
@@ -454,11 +454,11 @@ func treeRow(a *app.App, row wui.ListRow, tr app.TreeRow, dragOf func(app.TreeRo
 	k, pressing := a.TreePressed()
 	pressing = pressing && k == tr.Key() // 按下时选中了这一行，还按着：松开之前接着收它的移动和松开
 	var press func(wui.InputEvent) bool
-	if pressing || !a.Ws.FileChosen.Has(tr.Key()) {
+	if pressing || !a.Ws.Tree.Chosen.Has(tr.Key()) {
 		press = treePress(a, row.Index, tr, indent)
 	}
 	menuPress(a, c, el, treeOwner{Key: tr.Key()}, treeRowBuild(a, tr), press)
-	if !filtering && a.Ws.FileChosen.Has(tr.Key()) {
+	if !filtering && a.Ws.Tree.Chosen.Has(tr.Key()) {
 		// 按下归这一行了（列表接不到点击），点击记下来等列表建好再照列表的规矩做（ApplyTreeClick）
 		el.Drag(dragOf(tr))
 		if el.Clicked() || el.DoubleClicked() {
@@ -717,7 +717,7 @@ func treeDropTarget(a *app.App, c *wui.Context, el wui.Element, tr app.TreeRow) 
 // （焦点回到文件树），焦点离开也取消；名字不行就在下面用红字说为什么。这一行可能是选中行（重命名，sel 为画在实心选中块上），
 // 输入框的字明确用正文色，不跟着选中行变白。图标跟着敲的名字换（彩色底块）；线形风格是 icon 色的线框。
 func editRow(a *app.App, c *wui.Context, tr app.TreeRow, icon wui.Color, sel bool) wui.Element {
-	e := a.Ws.Edit
+	e := a.Ws.Tree.Edit
 	if e == nil {
 		return wui.Box(c)
 	}
@@ -806,7 +806,7 @@ func repoRow(a *app.App, c *wui.Context, row wui.ListRow, tr app.TreeRow, filter
 		a.HoverFileRow(row.Index)
 		treeTip(a, c, el, tr.Key(), "", a.RepoTip(r), treeIndent(0), a.TreeDragged())
 	}
-	if !filtering && a.Ws.FileChosen.Has(tr.Key()) {
+	if !filtering && a.Ws.Tree.Chosen.Has(tr.Key()) {
 		el.Drag(app.RepoDrag{Repo: r}) // 和文件行一样：按下归这一行，点击转给 ApplyTreeClick
 		if el.Clicked() || el.DoubleClicked() {
 			a.TreeRowClicked(row.Index, el.ClickModifiers(), el.Clicked(), el.DoubleClicked(), c.Now())
@@ -886,9 +886,9 @@ func stickyStack(a *app.App, c *wui.Context, rows []app.TreeRow, box wui.Rect) {
 		return
 	}
 	// 光标那行（↑ 走上去滚到顶的）在哪层底下：那层和下面的先不画，让光标那行看得见。整行都在列表上面的（列表多建的那两行）看不见，不用让
-	if sel, ok := wsOf(a).treeSpans[a.Ws.FileSel]; ok && yields && sel.Y+sel.H > box.Y+0.5 {
+	if sel, ok := wsOf(a).treeSpans[a.Ws.Tree.Sel]; ok && yields && sel.Y+sel.H > box.Y+0.5 {
 		for k, l := range layers {
-			if a.Ws.FileSel > l.i && sel.Y < box.Y+l.y+l.h-0.5 {
+			if a.Ws.Tree.Sel > l.i && sel.Y < box.Y+l.y+l.h-0.5 {
 				layers = layers[:k]
 				break
 			}
@@ -938,8 +938,8 @@ func stickyStack(a *app.App, c *wui.Context, rows []app.TreeRow, box wui.Rect) {
 // 落进列表之前的滚动是列表跟着光标滚的（比换行晚几帧），不算。
 func stickyYields(a *app.App, rows []app.TreeRow, box wui.Rect) bool {
 	var sel app.FileKey
-	if a.Ws.FileSel >= 0 && a.Ws.FileSel < len(rows) {
-		sel = rows[a.Ws.FileSel].Key()
+	if a.Ws.Tree.Sel >= 0 && a.Ws.Tree.Sel < len(rows) {
+		sel = rows[a.Ws.Tree.Sel].Key()
 	}
 	y, at := &wsOf(a).treeYield, sideScroll(a, &wsOf(a).fileList).S.Y
 	if sel != y.Sel {
@@ -947,7 +947,7 @@ func stickyYields(a *app.App, rows []app.TreeRow, box wui.Rect) bool {
 	}
 	switch {
 	case !y.Landed:
-		r, ok := wsOf(a).treeSpans[a.Ws.FileSel]
+		r, ok := wsOf(a).treeSpans[a.Ws.Tree.Sel]
 		y.Landed, y.Y = ok && r.Y >= box.Y-0.5 && r.Y+r.H <= box.Y+box.H+0.5, at
 	case abs32(at-y.Y) > 0.5:
 		y.Scrolled = true
@@ -1250,7 +1250,7 @@ func treePress(a *app.App, i int, tr app.TreeRow, indent float32) func(ev wui.In
 	return func(ev wui.InputEvent) bool {
 		switch ev.Kind {
 		case wui.InputPointerDown:
-			if ev.Button != 0 || ev.Clicks > 1 || ev.Mods&(wui.Cmd|wui.Shift|wui.Ctrl) != 0 || a.Ws.FileChosen.Has(tr.Key()) {
+			if ev.Button != 0 || ev.Clicks > 1 || ev.Mods&(wui.Cmd|wui.Shift|wui.Ctrl) != 0 || a.Ws.Tree.Chosen.Has(tr.Key()) {
 				return false
 			}
 			if tr.Dir && !a.Filtering() && ev.X >= indent-2 && ev.X <= indent+18 {

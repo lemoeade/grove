@@ -213,8 +213,8 @@ func buildCommands() []*Command {
 			Enabled: hasDoc, Run: (*App).CloseSaved},
 		{ID: "file.reopen", Title: "重新打开关闭的标签", Group: "文件", Mods: shift | cmd, Key: ui.KeyT,
 			Enabled: (*App).CanReopen, Run: (*App).ReopenClosed},
-		{ID: "tree.undo", Title: "撤销上次文件操作", Group: "文件", Enabled: (*App).CanUndoFile, Run: (*App).UndoFile},
 	}...)
+	cs = append(cs, treeUndoCommands()...)
 	cs = append(cs, localHistCommands()...)
 	cs = append(cs, []*Command{
 		{ID: "file.clearLocalHistory", Title: "清理本地历史…", Group: "文件", Enabled: hasLocalHist, Run: (*App).ClearAllLocalHistory},
@@ -241,9 +241,8 @@ func buildCommands() []*Command {
 		{ID: "view.zoomReset", Title: "实际大小", Group: "视图", Mods: cmd, Key: ui.Key0, Enabled: (*App).Zoomed, Run: (*App).ZoomReset},
 		{ID: "view.files", Title: "文件", Group: "视图", Sep: true, Mods: shift | cmd, Key: ui.KeyE,
 			Checked: sidebarIs(workspace.ModeFiles), Run: func(a *App) { a.ToggleSidebarMode(workspace.ModeFiles) }},
-		{ID: "file.revealCurrent", Title: "在文件树里定位当前文件", Group: "视图", Mods: alt | shift | cmd, Key: ui.KeyE,
-			Enabled: (*App).CanRevealCurrent, Run: (*App).RevealCurrent},
 	}...)
+	cs = append(cs, treeRevealCommands()...)
 	cs = append(cs, searchMenuCommands()...)
 	cs = append(cs, []*Command{
 		{ID: "view.git", Title: "Git", Group: "视图", Mods: shift | cmd, Key: ui.KeyG,
@@ -301,9 +300,9 @@ func buildCommands() []*Command {
 			Checked: func(a *App) bool { return a.W.Shared.Settings.ShowIgnored }, Run: (*App).ToggleShowIgnored},
 		{ID: "view.openEditors", Title: "打开的编辑器", Group: "视图", // 侧栏文件模式上面那一段，和设置 → 文件树那一项是同一个
 			Checked: func(a *App) bool { return a.W.Shared.Settings.ShowOpenEditors }, Run: (*App).ToggleOpenEditors},
-		{ID: "tree.expandChangedAll", Title: "展开所有仓库有改动的目录", Group: "视图", // 和文件树空白处右键的那一项一样，侧栏切到文件
-			Enabled: func(a *App) bool { return slices.ContainsFunc(a.Ws.Repos, HasChanges) },
-			Run:     func(a *App) { a.ShowSidebar(workspace.ModeFiles); a.ExpandAllChanged() }},
+	}...)
+	cs = append(cs, treeExpandCommands()...)
+	cs = append(cs, []*Command{
 		{ID: "view.markdownPreview", Title: "Markdown / SVG 预览", Group: "视图", Mods: shift | cmd, Key: ui.KeyV,
 			Enabled: func(a *App) bool { d := a.CurrentDoc(); return d != nil && d.CanPreview() },
 			Checked: func(a *App) bool { d := a.CurrentDoc(); return d != nil && d.Preview }, Run: (*App).TogglePreview},
@@ -457,21 +456,8 @@ func buildCommands() []*Command {
 			Enabled: func(a *App) bool { return a.CanToggleStage(a.KeyChanges()) }, Run: (*App).ToggleStageChosen},
 		&Command{ID: "changes.discard", Title: "丢弃选中的改动…", Mods: cmd, Key: ui.KeyBackspace, Context: GitList,
 			Enabled: func(a *App) bool { return CountChanges(a.KeyChanges(), CanStage) > 0 }, Run: (*App).DiscardChosen},
-		&Command{ID: "tree.expand", Title: "展开目录 / 仓库", Key: ui.KeyRight, Context: FileTree},
-		&Command{ID: "tree.collapse", Title: "收起目录 / 仓库，或走到上一级", Key: ui.KeyLeft, Context: FileTree},
-		&Command{ID: "tree.open", Title: "固定打开文件", Key: ui.KeyEnter, Context: FileTree},
-		&Command{ID: "tree.openSide", Title: "在侧边打开", Mods: alt, Key: ui.KeyEnter, Context: FileTree},
-		&Command{ID: "tree.quickLook", Title: "快速查看", Key: ui.KeySpace, Context: FileTree},
-		&Command{ID: "tree.rename", Title: "重命名…", Key: ui.KeyF2, Context: FileTree},
-		&Command{ID: "tree.trash", Title: "移到废纸篓…", Mods: cmd, Key: ui.KeyBackspace, Context: FileTree},
-		&Command{ID: "tree.copy", Title: "复制文件", Mods: cmd, Key: ui.KeyC, Context: FileTree},
-		&Command{ID: "tree.paste", Title: "粘贴文件", Mods: cmd, Key: ui.KeyV, Context: FileTree},
-		// ⌘D 在菜单栏里是终端的"左右分屏"：菜单接到按键、RunKey 分派，键盘在文件树里时落到这里
-		&Command{ID: "tree.duplicate", Title: "创建副本", Mods: cmd, Key: ui.KeyD, Context: FileTree, Run: (*App).DuplicateChosen},
-		// ⌘Z 在窗口里先被菜单栏"编辑"的撤销接走，键盘在文件树里时 treeCommands 接（没有菜单栏时文件树自己接），
-		// 这里只进文档；命令面板和菜单栏用的是"文件"里的 tree.undo
-		&Command{ID: "tree.undoKey", Title: "撤销上次文件操作", Mods: cmd, Key: ui.KeyZ, Context: FileTree},
 	)
+	cs = append(cs, treeKeyCommands()...)
 	cs = append(cs, editorCommands(cs)...)
 	// 当前仓库是普通文件夹（不是 Git 仓库）时 git 命令都不能用；刷新、取消、全部抓取 / 拉取 / 停止不看当前仓库，
 	// "运行 git 命令…"留着（能 git init，别的命令 RunCommand 会说不行）。
@@ -662,7 +648,7 @@ func (a *App) run(c *Command) {
 
 // CanRun 是命令现在能不能用：上下文对、Enabled 为真。
 func (a *App) CanRun(c *Command) bool {
-	if c.Context == DiffTab && !onDiffTab(a) || c.Context == Terminal && !a.TermHasFocus() || c.Context == FileTree && !a.Ws.treeFocused {
+	if c.Context == DiffTab && !onDiffTab(a) || c.Context == Terminal && !a.TermHasFocus() || c.Context == FileTree && !a.TreeHasFocus() {
 		return false
 	}
 	return (c.Enabled == nil || c.Enabled(a)) && a.WhyNot(c) == ""

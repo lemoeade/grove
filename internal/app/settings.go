@@ -25,7 +25,7 @@ func (a *App) SettingsChanged() {
 	}
 	a.ApplySettings()
 	for _, o := range a.peers() {
-		o.Ws.tree.ver++ // 合并目录的开关
+		o.Ws.Tree.rowsChanged() // 合并目录的开关
 		o.reloadIgnored()
 		o.reloadExclude()
 		o.dropInlineBlames()
