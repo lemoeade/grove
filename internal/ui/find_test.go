@@ -84,8 +84,8 @@ func TestFindReplaceGoToLine(t *testing.T) {
 	tt.Frame()
 	tt.Key(wui.Ctrl, wui.KeyG)
 	tt.Frame()
-	if !a.Ws.Palette.Open || a.Ws.Palette.Text != ":" {
-		t.Fatalf("⌃G 没打开跳行：open=%v %q", a.Ws.Palette.Open, a.Ws.Palette.Text)
+	if open, txt := uitest.Palette(a); !open || txt != ":" {
+		t.Fatalf("⌃G 没打开跳行：open=%v %q", open, txt)
 	}
 	tt.Type("30")
 	tt.Key(0, wui.KeyEnter)

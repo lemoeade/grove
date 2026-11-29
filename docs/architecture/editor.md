@@ -218,6 +218,7 @@ With a ready language server, F2 (`editor.rename`) renames the symbol under the 
 #### Caret
 
 - After the caret moves via the keyboard, ged keeps min(5 lines, 1/5 of the view height) above and below it (`revealCaret`, like VS Code's `cursorSurroundingLines`); clicks, the scroll wheel and a caret placed from outside scroll only as far as needed.
+- When the caret rests on an identifier (no selection, a single caret, no other carets) for `ged.OccurRest` (250 ms), other occurrences of the same name (whole word, case-sensitive) get the `Occurrence` background (`occTick` / `identAt` in `ged/find.go`); typing or moving to another word clears them at once, moving to another occurrence of the same word keeps them. Only painted lines are searched, so large files cost nothing extra. Search editors and the hex view set `Style.NoWordOccur`. With a selection, other occurrences of the selected text are marked instead (`occurText`).
 - The caret doesn't blink. A blinking caret schedules a frame every 500 ms while the editor has the keyboard, and mygo only releases the window-sized frame memory after 2 seconds without a new frame, so blinking would cost an extra one or two hundred MB and steady CPU.
 
 ## Editor component (internal/ged)
@@ -240,7 +241,7 @@ It uses only mygo's public text shaping, painting and input APIs (`ui.ShapeRichT
 | `editor.go` | The single-pane editor: `NewEditor`, `SetText`, folding, selection, `VisibleLines` / `ScrollToLine` / `TopLine` and other queries for the App, `Command` / `Lookup` |
 | `keys.go` | Keymap and editing commands |
 | `tokens.go` | Per-line tokenizer state and bracket depth, with the per-frame budget (`stateNow`) |
-| `find.go` | Find and replace, other occurrences of the selected text |
+| `find.go` | Find and replace, other occurrences of the selected text or the word under the caret |
 | `wrap.go` | Word wrap: prefix sums of screen rows per line, with estimates for lines not yet shaped |
 | `sticky.go` | Sticky scroll |
 | `minimap.go` | Minimap |

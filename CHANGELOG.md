@@ -22,6 +22,9 @@ What changed in each version, newest first.
   also keeps its memory down.
 - Large files no longer start a background pass that colors the whole file: the editor colors what is on screen
   within a few milliseconds per frame, so opening a 64 MB file costs no extra CPU after the first screen.
+- When the caret rests on a word (no selection, one caret) for about 250 ms, Grove's own editor highlights the other
+  occurrences of that word (whole word, case-sensitive) as the older editor did; typing clears them until the caret
+  rests again. Search editors and the hex view don't mark words.
 - In Grove's own editor, moving the caret with the keyboard keeps up to five lines of context above and below it, and
   the caret line is never hidden under the sticky scroll lines.
 - Dialogs stack: a confirmation or dialog that comes up while another is open opens on top of it instead of replacing

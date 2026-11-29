@@ -105,6 +105,7 @@ func gedFile(a *app.App, c *wui.Context, d *docs.Doc, keys func(wui.InputEvent) 
 	if d.Hex { // 一行 16 字节对齐着看：偏移就是行号，不要行号列、折叠、小地图和缩进线（折行 WrapOf 已经关了）
 		s.NoGutter, s.Minimap, s.Guides = true, false, false
 	}
+	s.NoWordOccur = d.Hex || d.Kind == docs.SearchDoc // 搜索编辑器的底色是搜到的那几处；十六进制没有词
 	if stickyOn(a, d) {
 		s.Sticky = func(_ int, rowLine func(k int) int, n int) []int {
 			tree, wait := d.StickyOutline(c.Now())

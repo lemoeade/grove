@@ -161,6 +161,9 @@ func Select(d *docs.Doc, start, end int) { d.Select(start, end) }
 // Selected 是选中的文字。
 func Selected(d *docs.Doc) string { return d.SelectedText() }
 
+// Palette 是命令面板开着没有、框里的字。
+func Palette(a *app.App) (open bool, text string) { p := &a.Ws.Palette; return p.Open, p.Text }
+
 // --- 窗口布局：在 a.Lay（workspace.Panels，归窗口）里 ---
 
 // BottomBar 是底栏（终端、输出）开着没有。

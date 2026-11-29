@@ -5,11 +5,13 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	wui "github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/docs"
+	"github.com/lemoeade/grove/internal/ged"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/testutil"
 	"github.com/lemoeade/grove/internal/text"
@@ -299,5 +301,26 @@ func TestEdMenuKeys(t *testing.T) {
 	}
 	if b, ok := edBindingOf(text.GoToDefinition); !ok || b.Key != wui.KeyF12 || b.Mods != 0 {
 		t.Errorf("跳到定义该写 F12，是 %+v（%v）", b, ok)
+	}
+}
+
+// TestWordOccurrenceUI：文件标签里光标停在一个词上 ged.OccurRest 以后，这个词在别的行的出现涂一层（整词）；打字时不涂。
+func TestWordOccurrenceUI(t *testing.T) {
+	_, tt, d, _, _ := openGedFile(t)
+	d.GoTo(text.Pos{Line: 10, Col: 2}) // g 里调用的 foobar
+	tt.Frame()
+	tt.Frame()
+	if got := d.Ed.Occurrences(1, 2); len(got) != 0 {
+		t.Fatalf("还没停稳就涂了：%v", got)
+	}
+	tt.Advance(ged.OccurRest + 50*time.Millisecond)
+	tt.Frame()
+	if got := d.Ed.Occurrences(1, 2); len(got) != 1 {
+		t.Errorf("第 3 行声明的 foobar 该涂：%v", got)
+	}
+	tt.Type("x")
+	tt.Frame()
+	if got := d.Ed.Occurrences(1, 2); len(got) != 0 {
+		t.Errorf("打了字还在涂：%v", got)
 	}
 }

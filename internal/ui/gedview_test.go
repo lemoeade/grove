@@ -1060,8 +1060,8 @@ func TestGedGoToLine(t *testing.T) {
 	tt.Frame()
 	g := diffDoc(a, "").Ged
 	a.Exec("edit.goToLine")
-	if !a.Ws.Palette.Open || a.Ws.Palette.Text != ":" {
-		t.Fatalf("⌃G 该开 \":\" 面板：open=%v text=%q", a.Ws.Palette.Open, a.Ws.Palette.Text)
+	if open, txt := uitest.Palette(a); !open || txt != ":" {
+		t.Fatalf("⌃G 该开 \":\" 面板：open=%v text=%q", open, txt)
 	}
 	a.Ws.Palette.Text = ":150"
 	a.UpdatePalette()

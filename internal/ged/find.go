@@ -1,6 +1,13 @@
 package ged
 
-import "strings"
+import (
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	wui "github.com/egoist/mygo/ui"
+)
 
 // 查找：在 Diff 里找字（不分大小写，只折 ASCII 的大小写：中日韩没有大小写，别的折了字节数会变）。找的是看得见的字各一遍：
 // 新的一边的每一行，加上旧的一边删掉、改掉的行（没改的行两边一样，算新的一边的；并排时左边也一样涂）。
@@ -331,9 +338,82 @@ func (d *diffLayer) sameText(r Row) bool {
 // occurMax 是选中的字多长以内才涂别处一样的（再长就不像是在看“这个词还在哪用了”）。
 const occurMax = 200
 
-// occurText 是要涂别处一样的字：选中了一行之内的、不全是空白的字（VS Code 的 selection highlight，分大小写）。
+// OccurRest 是光标在一个词上停稳多久后涂这个词的别处（像 VS Code 的 occurrencesHighlight）：打字时不涂。
+const OccurRest = 250 * time.Millisecond
+
+// occRest 是光标下的词停了多久（occTick）。
+type occRest struct {
+	ver  uint64    // 量的时候缓冲区的版本：一改字就重新计时
+	word string    // 光标下的词，空为不在词上
+	line int       // 词在新的一边第几行
+	from int       // 词在那行的第几个字节（这一处自己不涂）
+	at   time.Time // 停到这个词上的时候
+	on   bool      // 停够了 OccurRest，在涂
+}
+
+// occTick 每帧跟上光标下的词：单栏编辑器、一个光标、没选字时，光标在一个标识符上（或刚好在它末尾）停够 OccurRest
+// 就涂它的别处（整词、分大小写）；改了字或换了个词先不涂、重新计时，同一个词的另一处接着涂。
+// cur 是光标那一行（clean 过的；不是单栏编辑器、光标不在行上时为空）。
+func (d *editLayer) occTick(c *wui.Context, s *Style, cur string) {
+	o := &d.occRest
+	word, line, from := "", -1, 0
+	var ver uint64
+	if cur != "" && d.buf != nil && !s.NoWordOccur && len(s.Extra) == 0 && d.sel.side == 1 && d.sel.empty() {
+		ver = d.buf.Version()
+		src := cur
+		if a, b := identAt(src, d.sel.b.off); b > a {
+			word, line, from = src[a:b], d.sel.b.line, a
+		}
+	}
+	if ver != o.ver || word != o.word {
+		o.on, o.at = false, c.Now()
+	}
+	o.ver, o.word, o.line, o.from = ver, word, line, from
+	if word == "" || o.on {
+		return
+	}
+	if wait := OccurRest - c.Now().Sub(o.at); wait > 0 {
+		c.After(wait)
+		return
+	}
+	o.on = true
+}
+
+// identAt 是 src 里 off 处（或刚好在它末尾）的标识符 [a, b)：字母、数字、下划线连成的，不以数字开头；不在标识符上 a == b。
+func identAt(src string, off int) (a, b int) {
+	off = min(max(off, 0), len(src))
+	a, b = off, off
+	for a > 0 {
+		r, n := utf8.DecodeLastRuneInString(src[:a])
+		if !identRune(r) {
+			break
+		}
+		a -= n
+	}
+	for b < len(src) {
+		r, n := utf8.DecodeRuneInString(src[b:])
+		if !identRune(r) {
+			break
+		}
+		b += n
+	}
+	if r, _ := utf8.DecodeRuneInString(src[a:]); a == b || unicode.IsDigit(r) {
+		return off, off
+	}
+	return a, b
+}
+
+func identRune(r rune) bool { return r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r) }
+
+// occurText 是要涂别处一样的字：选中了一行之内的、不全是空白的字（VS Code 的 selection highlight，分大小写）；
+// 没选字时是停稳了的光标下的词（occTick，occWord 为真）。
 func (d *Diff) occurText() string {
+	d.occWord = false
 	if d.sel.empty() {
+		if o := d.occRest; o.on && o.word != "" {
+			d.occWord = true
+			return o.word
+		}
 		return ""
 	}
 	a, b := d.sel.span()
@@ -347,7 +427,7 @@ func (d *Diff) occurText() string {
 	return t
 }
 
-// occurrences 是 side 那边第 line 行里和选中的字一样的几处（字节偏移，选中的那处自己不算）。
+// occurrences 是 side 那边第 line 行里和选中的字（或光标下的词，整词）一样的几处（字节偏移，选中的那处、光标下的那个词自己不算）。
 func (d *Diff) occurrences(side, line int) []int {
 	if d.occ == "" || line < 0 || line >= len(d.lines[side]) {
 		return nil
@@ -355,17 +435,35 @@ func (d *Diff) occurrences(side, line int) []int {
 	src := clean(d.lines[side][line])
 	var out []int
 	a, _ := d.sel.span()
+	own := a.off
+	if d.occWord {
+		own = d.occRest.from
+	}
 	for at := 0; ; {
 		k := strings.Index(src[at:], d.occ)
 		if k < 0 {
 			return out
 		}
 		o := at + k
-		if side != d.sel.side || line != a.line || o != a.off {
+		at = o + len(d.occ)
+		if d.occWord && !wholeWord(src, o, at) {
+			continue
+		}
+		if side != d.sel.side || line != a.line || o != own {
 			out = append(out, o)
 		}
-		at = o + len(d.occ)
 	}
+}
+
+// wholeWord 是 src[a:b] 前后都不挨着标识符的字。
+func wholeWord(src string, a, b int) bool {
+	if r, _ := utf8.DecodeLastRuneInString(src[:a]); a > 0 && identRune(r) {
+		return false
+	}
+	if r, _ := utf8.DecodeRuneInString(src[b:]); b < len(src) && identRune(r) {
+		return false
+	}
+	return true
 }
 
 // Occurrences 是 side 那边第 line 行里涂了的几处（上一帧算的选中的字）。给测试用。

@@ -97,6 +97,8 @@ type Style struct {
 	Hover func(line, off int)
 	// Definition 是 ⌘点了第 line 行第 off 个字节（跳到定义）。nil 不接（⌘点和点一样）。
 	Definition func(line, off int)
+	// NoWordOccur 是不涂光标下那个词的别处（搜索编辑器：底色是搜到的那几处；十六进制没有词）。选中的字的别处照涂。
+	NoWordOccur bool
 	// Extra 是另外几个光标 / 选中的字（多光标：界面那边从 mygo 的 State 拿来），画得和主的一样。
 	Extra []Range
 	// Changes 是行号右边那道改动的竖条（VS Code 的 dirty diff：加的绿、改的蓝，删的在下一行顶上画个红三角），
@@ -300,6 +302,8 @@ type findState struct {
 	findReveal bool              // 下一帧把当前那处滚进视图
 	findBox    wui.Rect          // 查找条在哪（本地坐标，上一帧量的）
 	occ        string            // 这一帧选中的字（occurrence 用，见 occurText）
+	occWord    bool              // occ 是光标下的词（整词才算，见 occTick），不是选中的字
+	occRest    occRest           // 光标停在哪个词上、停了多久（occTick）
 }
 
 // findTop 是查找条离视图顶多远。
@@ -1195,6 +1199,11 @@ func View(c *wui.Context, key any, d *Diff, s Style) wui.Element {
 		return took
 	})
 	d.hoverTick(c, el.Hovered(), &s)
+	cur := ""
+	if d.plain && d.sel.b.line < len(d.lines[1]) {
+		cur = clean(d.lines[1][d.sel.b.line])
+	}
+	d.occTick(c, &s, cur)
 	size, fsize := d.barBox, d.findBox
 	d.barBox, d.findBox = wui.Rect{}, wui.Rect{}
 	findOpen := d.Find.Open && s.FindBar != nil
