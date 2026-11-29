@@ -337,3 +337,18 @@ func DirOpen(r *app.Repo) map[string]bool { return r.Panel.DirOpen }
 
 // SetGitFold 设仓库 r 在 Git 栏里的折叠（app.FoldAuto / FoldOpen / FoldClosed）。
 func SetGitFold(r *app.Repo, f int) { r.Panel.Fold = f }
+
+// Docs 是有键盘的那组的标签。
+func Docs(a *app.App) []*docs.Doc { return a.Ws.Editor.Docs }
+
+// DocSel 是有键盘的那组的当前标签，-1 为没有。
+func DocSel(a *app.App) int { return a.Ws.Editor.Sel }
+
+// EdRoot 是编辑器组的拆分树（不建组：还没建过时是 nil）。
+func EdRoot(a *app.App) *app.EdNode { return a.Ws.Editor.Ed }
+
+// Peek 是编辑器里就地看的那块改动。
+func Peek(a *app.App) app.Peek { return a.Ws.Editor.Peek }
+
+// PeekDoc 是就地看改动的那个标签，没开是 nil。
+func PeekDoc(a *app.App) *docs.Doc { return a.Ws.Editor.Peek.Doc }

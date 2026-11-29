@@ -371,14 +371,14 @@ func TestTermTextTab(t *testing.T) {
 	mustText(t, tt, fmt.Sprintf("已复制 %d 行", d.Lines))
 
 	// 再按一次是同一个标签
-	n := len(a.Ws.Docs)
+	n := len(uitest.Docs(a))
 	a.RequestTermFocus(nil)
 	tt.Frame()
 	typeLine(t, tt, p, "echo 又一行", "\n又一行")
 	tt.Key(wui.Cmd|wui.Shift, wui.KeyC)
 	wait("再按 ⇧⌘C", func() bool { return strings.Contains(uitest.Text(d), "\n又一行") })
-	if len(a.Ws.Docs) != n || a.CurrentDoc() != d || !strings.Contains(uitest.Text(d), "\n又一行") {
-		t.Fatalf("同一格再按 ⇧⌘C 应刷新原来的标签：%d 个标签", len(a.Ws.Docs))
+	if len(uitest.Docs(a)) != n || a.CurrentDoc() != d || !strings.Contains(uitest.Text(d), "\n又一行") {
+		t.Fatalf("同一格再按 ⇧⌘C 应刷新原来的标签：%d 个标签", len(uitest.Docs(a)))
 	}
 	a.RequestTermFocus(nil) // ⇧⌘C 把键盘给了标签
 	tt.Frame()
@@ -422,7 +422,7 @@ func TestTermTextTab(t *testing.T) {
 	// 关了 ⇧⌘T 不回来
 	a.CloseDoc(d)
 	a.ReopenClosed()
-	for _, x := range a.Ws.Docs {
+	for _, x := range uitest.Docs(a) {
 		if x.Kind == docs.TermText {
 			t.Fatal("⇧⌘T 把终端输出标签开回来了")
 		}

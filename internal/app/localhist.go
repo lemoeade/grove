@@ -377,7 +377,7 @@ func (a *App) DeleteLocal(abs string, e history.Entry) {
 		if err := s.Delete(abs, e.T); err != nil {
 			a.Fail(i18n.T("没能删掉"), err)
 		}
-		for _, d := range slices.Clone(a.AllDocs()) { // CloseDoc 改 a.Docs
+		for _, d := range slices.Clone(a.AllDocs()) { // CloseDoc 改 Editor.Docs
 			if d.Snapshot == e.T && (d.Compare.Right == abs || d.Kind == docs.File) {
 				a.CloseDoc(d)
 			}

@@ -42,7 +42,7 @@ func TestDocLookSession(t *testing.T) {
 	b, wait := newTestAppIn(t, ws, stateDir)
 	b.restoreTabs()
 	t.Cleanup(b.Close)
-	bd := b.Ws.Docs[0]
+	bd := b.Ws.Editor.Docs[0]
 	wait("重开读完", func() bool { return bd.Buf != nil && !bd.Loading })
 	if l := bd.Buf.Language(); l == nil || l.Name != "Python" || bd.Indent != "2" || b.IndentLabel(bd) != "空格 2" {
 		t.Fatalf("重开：%v %q %q", l, bd.Indent, b.IndentLabel(bd))

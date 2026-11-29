@@ -439,7 +439,10 @@ multi-select, the selection parked on a worktree / stash / untracked directory, 
 lands after an action, the last applied show toggles; `gitcommands.go` holds the commit box and change-list keys). Its per-repo part is `Repo.Panel RepoPanel` (fold, toggled groups,
 open worktree block / stashes / untracked dirs, the commit box); saving it into the session and restoring it are its
 methods, and `commit.go` joins the module. The interactive rebase plan (`Repo.rebase`) stays on `Repo`: it outlives the
-wizard and is an operation, not panel state.
+wizard and is an operation, not panel state. editors (`Workspace.Editor EditorState`: the focused group's tabs `Docs` / `Sel`,
+the split tree `Ed` and focused group `Grp`, closed tabs, ‹ › history, preview-tab views, ⌃Tab order, Peek, and the
+"after a pause" autosave timers, whose code moved from `settings.go` to `autosave.go`); other files ask for the focused
+group with `FocusedGroup()`, and ui tests use `uitest.Docs` / `DocSel` / `EdRoot` / `PeekDoc`.
 
 **Phase 3 progress**: frames run in three phases (`BeginFrame` / `EndFrame` / `AfterFrame`). Every modal is one item on the
 window's dialog stack (`Window.dialogs`; `ShowDialog` / `Dismiss` / `Top[T]`), which replaces the per-dialog "open"

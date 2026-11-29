@@ -115,7 +115,7 @@ func (a *App) OpenRowsSide(rows []TreeRow) {
 		return
 	}
 	open := func() {
-		from, side := a.Ws.Grp, a.sideOf(a.Ws.Grp)
+		from, side := a.FocusedGroup(), a.sideOf(a.FocusedGroup())
 		for _, row := range rows {
 			_, side = a.openSide(row.Repo, row.Path, from, side)
 		}

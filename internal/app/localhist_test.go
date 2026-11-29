@@ -82,7 +82,7 @@ func TestLocalHistorySave(t *testing.T) {
 	a.W.Shared.Settings.AutoSave = "delay"
 	d.Buf.Set("四\n")
 	a.AutoSaveTick()
-	a.Ws.autoVer[d] = autoSave{d.Buf.Version(), time.Now().Add(-AutoSaveDelay)}
+	a.Ws.Editor.autoVer[d] = autoSave{d.Buf.Version(), time.Now().Add(-AutoSaveDelay)}
 	a.AutoSaveTick()
 	if d.Modified() {
 		t.Fatal("自动保存没存")

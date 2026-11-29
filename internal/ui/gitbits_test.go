@@ -258,11 +258,11 @@ func TestGitMultiSelect(t *testing.T) {
 	}
 	click(wui.Cmd, "beta.go")
 	click(wui.Cmd, "alpha.txt")
-	if got := chosen(); !slices.Equal(got, []string{"alpha.txt", "notes.md", "beta.go"}) || len(a.Ws.Docs) != 1 || a.CurrentDoc().Change.Path != "notes.md" {
-		t.Fatalf("⌘点两行后选中 %q、%d 个标签", got, len(a.Ws.Docs))
+	if got := chosen(); !slices.Equal(got, []string{"alpha.txt", "notes.md", "beta.go"}) || len(uitest.Docs(a)) != 1 || a.CurrentDoc().Change.Path != "notes.md" {
+		t.Fatalf("⌘点两行后选中 %q、%d 个标签", got, len(uitest.Docs(a)))
 	}
 	click(wui.Cmd, "beta.go")
-	if got := chosen(); !slices.Equal(got, []string{"alpha.txt", "notes.md"}) || len(a.Ws.Docs) != 1 {
+	if got := chosen(); !slices.Equal(got, []string{"alpha.txt", "notes.md"}) || len(uitest.Docs(a)) != 1 {
 		t.Fatalf("⌘点取消后选中 %q", got)
 	}
 	accessCheck(t, tt, "Git 栏多选")
@@ -289,7 +289,7 @@ func TestGitMultiSelect(t *testing.T) {
 	tt.Key(0, wui.KeyEnter)
 	tt.Frame()
 	pinned := 0
-	for _, d := range a.Ws.Docs {
+	for _, d := range uitest.Docs(a) {
 		if d.Kind == docs.Diff && d.Pinned {
 			pinned++
 		}

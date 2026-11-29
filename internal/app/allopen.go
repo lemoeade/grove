@@ -2,7 +2,6 @@ package app
 
 import (
 	"log"
-	"slices"
 	"time"
 
 	"github.com/lemoeade/grove/internal/docs"
@@ -36,7 +35,7 @@ func (a *App) AllOpen(q string) {
 				}
 			}
 		}
-		if i := slices.Index(a.Ws.Docs, cur); i >= 0 {
+		if i := a.Ws.Editor.index(cur); i >= 0 {
 			a.SelectDoc(i)
 		}
 		if r := a.Current(); r != nil {

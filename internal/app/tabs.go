@@ -18,6 +18,35 @@ import (
 	"github.com/lemoeade/grove/internal/textenc"
 )
 
+// EditorState 是编辑器模块的状态：打开的标签和当前标签、编辑器组的拆分树和有键盘的组、关掉的标签、
+// 走过的位置（‹ ›）、被顶掉的预览标签看到哪、⌃Tab 的顺序、就地看的改动、“停手后自动保存”的计时。
+type EditorState struct {
+	Docs    []*docs.Doc
+	Sel     int     // 当前标签，-1 为没有
+	Ed      *EdNode // 编辑器组的拆分树（Editors 取，没分屏时是一个叶子）
+	Grp     *Group  // 有键盘的那组
+	closed  []closedDoc
+	nav     []navPoint // 看过的标签和位置，‹ › 在里面走
+	navPos  int
+	views   map[docs.Key]viewMark  // 被顶掉的预览标签看到哪了（noteView）
+	mru     []docs.Key             // 切到过的标签，最近的在前（⌃Tab 按它走，tabswitch.go）
+	Peek    Peek                   // 编辑器里就地看的那块改动（peek.go），一次只开一张
+	autoVer map[*docs.Doc]autoSave // "停手后自动保存"：每个改过的文件最后一次改动（autosave.go）
+}
+
+func (e *EditorState) init() { e.Sel = -1 }
+
+// index 是 d 在有键盘的那组标签里的位置，不在是 -1。
+func (e *EditorState) index(d *docs.Doc) int { return slices.Index(e.Docs, d) }
+
+// restored 在恢复会话之后调：清掉走过的位置，active 在就选它。
+func (e *EditorState) restored(active *docs.Doc) {
+	e.nav, e.navPos = nil, 0
+	if i := e.index(active); i >= 0 {
+		e.Sel = i
+	}
+}
+
 // 这个文件是主区的标签：文件、只读的历史版本、Diff。读文件、版本和 diff 都在后台；
 // 写磁盘只在用户按 ⌘S、点"保存"或在关标签 / 退出的确认框里选了保存之后。
 //
@@ -40,10 +69,10 @@ const maxNav = 100
 
 // CurrentDoc 是当前标签；没有为 nil。
 func (a *App) CurrentDoc() *docs.Doc {
-	if a.Ws.DocSel < 0 || a.Ws.DocSel >= len(a.Ws.Docs) {
+	if a.Ws.Editor.Sel < 0 || a.Ws.Editor.Sel >= len(a.Ws.Editor.Docs) {
 		return nil
 	}
-	return a.Ws.Docs[a.Ws.DocSel]
+	return a.Ws.Editor.Docs[a.Ws.Editor.Sel]
 }
 
 // RepoOf 是标签所属的仓库；仓库外的文件、仓库已移出列表为 nil。
@@ -51,14 +80,14 @@ func (a *App) RepoOf(d *docs.Doc) *Repo { return a.RepoFor(d.Root) }
 
 // SelectDoc 切到第 i 个标签。
 func (a *App) SelectDoc(i int) {
-	if i < 0 || i >= len(a.Ws.Docs) {
+	if i < 0 || i >= len(a.Ws.Editor.Docs) {
 		return
 	}
 	a.markNav()
 	a.showEditor()
-	a.Ws.DocSel = i
-	a.visit(a.Ws.Docs[i].Key())
-	a.noteRecent(a.Ws.Docs[i])
+	a.Ws.Editor.Sel = i
+	a.visit(a.Ws.Editor.Docs[i].Key())
+	a.noteRecent(a.Ws.Editor.Docs[i])
 	a.syncChangeSel()
 }
 
@@ -72,32 +101,32 @@ type navPoint struct {
 // markNav 在离开当前这一步之前记下光标在哪，回来时放回去。
 func (a *App) markNav() {
 	d := a.CurrentDoc()
-	if d == nil || a.Ws.navPos >= len(a.Ws.nav) || a.Ws.nav[a.Ws.navPos].key != d.Key() {
+	if d == nil || a.Ws.Editor.navPos >= len(a.Ws.Editor.nav) || a.Ws.Editor.nav[a.Ws.Editor.navPos].key != d.Key() {
 		return
 	}
 	if p, ok := d.Cursor(); ok {
-		a.Ws.nav[a.Ws.navPos].pos, a.Ws.nav[a.Ws.navPos].at = p, true
+		a.Ws.Editor.nav[a.Ws.Editor.navPos].pos, a.Ws.Editor.nav[a.Ws.Editor.navPos].at = p, true
 	}
 }
 
 // visit 把切到的标签记进 ‹ › 的历史；在历史中间切到新标签就丢掉"前进"的那些。
 func (a *App) visit(k docs.Key) {
 	a.noteTabUse(k)
-	if a.Ws.navPos < len(a.Ws.nav) && a.Ws.nav[a.Ws.navPos].key == k {
+	if a.Ws.Editor.navPos < len(a.Ws.Editor.nav) && a.Ws.Editor.nav[a.Ws.Editor.navPos].key == k {
 		return
 	}
 	a.push(navPoint{key: k})
 }
 
 func (a *App) push(p navPoint) {
-	if len(a.Ws.nav) > 0 {
-		a.Ws.nav = a.Ws.nav[:a.Ws.navPos+1]
+	if len(a.Ws.Editor.nav) > 0 {
+		a.Ws.Editor.nav = a.Ws.Editor.nav[:a.Ws.Editor.navPos+1]
 	}
-	a.Ws.nav = append(a.Ws.nav, p)
-	if len(a.Ws.nav) > maxNav {
-		a.Ws.nav = slices.Delete(a.Ws.nav, 0, len(a.Ws.nav)-maxNav)
+	a.Ws.Editor.nav = append(a.Ws.Editor.nav, p)
+	if len(a.Ws.Editor.nav) > maxNav {
+		a.Ws.Editor.nav = slices.Delete(a.Ws.Editor.nav, 0, len(a.Ws.Editor.nav)-maxNav)
 	}
-	a.Ws.navPos = len(a.Ws.nav) - 1
+	a.Ws.Editor.navPos = len(a.Ws.Editor.nav) - 1
 }
 
 // CanBack / CanForward 是 ‹ › 能不能走（关掉的标签跳过）。
@@ -105,8 +134,8 @@ func (a *App) CanBack() bool    { return a.navTarget(-1) >= 0 }
 func (a *App) CanForward() bool { return a.navTarget(1) >= 0 }
 
 func (a *App) navTarget(step int) int {
-	for p := a.Ws.navPos + step; p >= 0 && p < len(a.Ws.nav); p += step {
-		if g, _ := a.locate(a.Ws.nav[p].key); g != nil {
+	for p := a.Ws.Editor.navPos + step; p >= 0 && p < len(a.Ws.Editor.nav); p += step {
+		if g, _ := a.locate(a.Ws.Editor.nav[p].key); g != nil {
 			return p
 		}
 	}
@@ -125,12 +154,12 @@ func (a *App) navGo(step int) {
 		return
 	}
 	a.markNav()
-	a.Ws.navPos = p
-	g, i := a.locate(a.Ws.nav[p].key)
+	a.Ws.Editor.navPos = p
+	g, i := a.locate(a.Ws.Editor.nav[p].key)
 	a.toGroup(g)
-	a.Ws.DocSel = i
-	if np := a.Ws.nav[p]; np.at {
-		a.Ws.Docs[a.Ws.DocSel].JumpTo(docs.Jump{Line: np.pos.Line, Col: np.pos.Col})
+	a.Ws.Editor.Sel = i
+	if np := a.Ws.Editor.nav[p]; np.at {
+		a.Ws.Editor.Docs[a.Ws.Editor.Sel].JumpTo(docs.Jump{Line: np.pos.Line, Col: np.pos.Col})
 	}
 	a.syncChangeSel()
 }
@@ -168,15 +197,15 @@ func (a *App) jumpIn(d *docs.Doc, j docs.Jump, same bool) {
 	d.JumpTo(j)
 	d.Top = 0 // 跳到哪看哪，不回 resumeView 记下的那一行
 	to := navPoint{key: d.Key(), pos: text.Pos{Line: j.Line, Col: j.Col}, at: true}
-	if a.Ws.navPos >= len(a.Ws.nav) || a.Ws.nav[a.Ws.navPos].key != to.key {
+	if a.Ws.Editor.navPos >= len(a.Ws.Editor.nav) || a.Ws.Editor.nav[a.Ws.Editor.navPos].key != to.key {
 		a.push(to)
 		return
 	}
-	if cur := a.Ws.nav[a.Ws.navPos]; same && cur.at && cur.pos.Line != j.Line {
+	if cur := a.Ws.Editor.nav[a.Ws.Editor.navPos]; same && cur.at && cur.pos.Line != j.Line {
 		a.push(to)
 		return
 	}
-	a.Ws.nav[a.Ws.navPos] = to
+	a.Ws.Editor.nav[a.Ws.Editor.navPos] = to
 }
 
 // addDoc 把标签加进去并切过去：不固定时顶掉一个没固定、没改过的预览标签。
@@ -184,18 +213,18 @@ func (a *App) addDoc(d *docs.Doc, pin bool) {
 	d.Pinned = pin
 	a.resumeView(d)
 	if !pin {
-		for i, old := range a.Ws.Docs {
+		for i, old := range a.Ws.Editor.Docs {
 			if !old.Pinned && !old.Modified() {
 				old.Gen.Cancel() // 还在读的话作废
 				a.noteView(old)
-				a.Ws.Docs[i] = d
+				a.Ws.Editor.Docs[i] = d
 				a.SelectDoc(i)
 				return
 			}
 		}
 	}
-	a.Ws.Docs = append(a.Ws.Docs, d)
-	a.SelectDoc(len(a.Ws.Docs) - 1)
+	a.Ws.Editor.Docs = append(a.Ws.Editor.Docs, d)
+	a.SelectDoc(len(a.Ws.Editor.Docs) - 1)
 }
 
 // viewMark 是预览标签被顶掉时文件看到的地方：光标和最上面那一行。
@@ -212,17 +241,17 @@ func (a *App) noteView(d *docs.Doc) {
 	if d.Kind != docs.File || d.Hex || !ok || last == 0 || p == (text.Pos{}) && first == 0 {
 		return
 	}
-	if a.Ws.views == nil {
-		a.Ws.views = map[docs.Key]viewMark{}
+	if a.Ws.Editor.views == nil {
+		a.Ws.Editor.views = map[docs.Key]viewMark{}
 	}
-	a.Ws.views[d.Key()] = viewMark{p, first}
+	a.Ws.Editor.views[d.Key()] = viewMark{p, first}
 }
 
 // resumeView 让新开的标签回到 noteView 记下的地方；要跳去别处的（jumpIn）跳的时候不用它。
 func (a *App) resumeView(d *docs.Doc) {
 	k := d.Key()
-	if m, ok := a.Ws.views[k]; ok {
-		delete(a.Ws.views, k)
+	if m, ok := a.Ws.Editor.views[k]; ok {
+		delete(a.Ws.Editor.views, k)
 		if m.pos != (text.Pos{}) { // 光标本来就在开头：不跳，跳了第一帧会把开头露出来
 			d.JumpTo(docs.Jump{Line: m.pos.Line, Col: m.pos.Col})
 		}
@@ -238,7 +267,7 @@ func (a *App) reuse(k docs.Key, pin bool) *docs.Doc {
 	}
 	a.markNav()
 	a.toGroup(g)
-	d := a.Ws.Docs[i]
+	d := a.Ws.Editor.Docs[i]
 	d.Pinned = d.Pinned || pin
 	a.SelectDoc(i)
 	return d
@@ -602,7 +631,7 @@ func (a *App) RemoveDoc(d *docs.Doc) {
 	if copies {
 		a.promoteCopy(d)
 	}
-	if a.Ws.Peek.Doc == d {
+	if a.Ws.Editor.Peek.Doc == d {
 		a.ClosePeek()
 	}
 	if p := d.Rebase; p != nil && !p.Running && (!p.Stopped || p.Ended) { // 变基还停着的，临时文件留到结束（后面的 exec 还要读）
@@ -617,10 +646,10 @@ func (a *App) RemoveDoc(d *docs.Doc) {
 	a.lspRelease(d)
 	a.refactorClosed(d)
 	if !copies && d.Snapshot == 0 && d.Kind.Reopenable() { // 只在内存里的、编辑器区的终端关了就没了（docs.Kind 的分类）
-		a.Ws.closed = append(a.Ws.closed, closedDoc{kind: d.Kind, root: d.Root, rel: d.Rel, abs: d.Abs, ch: d.Change, enc: d.ForcedEnc,
+		a.Ws.Editor.closed = append(a.Ws.Editor.closed, closedDoc{kind: d.Kind, root: d.Root, rel: d.Rel, abs: d.Abs, ch: d.Change, enc: d.ForcedEnc,
 			lang: d.Lang, ind: d.Indent})
-		if len(a.Ws.closed) > 20 {
-			a.Ws.closed = a.Ws.closed[1:]
+		if len(a.Ws.Editor.closed) > 20 {
+			a.Ws.Editor.closed = a.Ws.Editor.closed[1:]
 		}
 	}
 	a.takeOut(g, d)
@@ -646,7 +675,7 @@ func (a *App) CloseCurrent() {
 // CloseOthers 关掉有键盘的这组里除 keep 之外没改过的标签；改过的、有命令在跑的终端留着并提示。keep 为 nil 就是关全部（⇧⌘W）。
 func (a *App) CloseOthers(keep *docs.Doc) {
 	left, busy := 0, 0
-	for _, d := range slices.Clone(a.Ws.Docs) {
+	for _, d := range slices.Clone(a.Ws.Editor.Docs) {
 		switch {
 		case d == keep:
 		case d.Modified():
@@ -669,7 +698,7 @@ func (a *App) CloseOthers(keep *docs.Doc) {
 // CloseSaved 关掉有键盘的这组里没改过的标签（包括预览标签），改过的留着（"关闭已保存的标签"，⌥⌘W）。
 func (a *App) CloseSaved() {
 	n, left, busy := 0, 0, 0
-	for _, d := range slices.Clone(a.Ws.Docs) { // 关完这组可能收起、a.Docs 换成兄弟的：按拷贝数
+	for _, d := range slices.Clone(a.Ws.Editor.Docs) { // 关完这组可能收起、Editor.Docs 换成兄弟的：按拷贝数
 		switch {
 		case d.Modified():
 			left++
@@ -692,24 +721,24 @@ func (a *App) CloseSaved() {
 
 // MoveDoc 把标签从 from 挪到 to（拖标签）；当前标签不变。顺序按工作区记进会话。
 func (a *App) MoveDoc(from, to int) {
-	if from == to || from < 0 || to < 0 || from >= len(a.Ws.Docs) || to >= len(a.Ws.Docs) {
+	if from == to || from < 0 || to < 0 || from >= len(a.Ws.Editor.Docs) || to >= len(a.Ws.Editor.Docs) {
 		return
 	}
 	cur := a.CurrentDoc()
-	d := a.Ws.Docs[from]
-	a.Ws.Docs = slices.Insert(slices.Delete(a.Ws.Docs, from, from+1), to, d)
-	a.Ws.DocSel = slices.Index(a.Ws.Docs, cur)
+	d := a.Ws.Editor.Docs[from]
+	a.Ws.Editor.Docs = slices.Insert(slices.Delete(a.Ws.Editor.Docs, from, from+1), to, d)
+	a.Ws.Editor.Sel = slices.Index(a.Ws.Editor.Docs, cur)
 	a.MarkDirty()
 }
 
 // CanReopen 是有没有关掉的标签可以重新打开。
-func (a *App) CanReopen() bool { return len(a.Ws.closed) > 0 }
+func (a *App) CanReopen() bool { return len(a.Ws.Editor.closed) > 0 }
 
 // ReopenClosed 重新打开最近关掉的标签（⇧⌘T）；所属仓库不在列表里了就跳过它。
 func (a *App) ReopenClosed() {
-	for len(a.Ws.closed) > 0 {
-		c := a.Ws.closed[len(a.Ws.closed)-1]
-		a.Ws.closed = a.Ws.closed[:len(a.Ws.closed)-1]
+	for len(a.Ws.Editor.closed) > 0 {
+		c := a.Ws.Editor.closed[len(a.Ws.Editor.closed)-1]
+		a.Ws.Editor.closed = a.Ws.Editor.closed[:len(a.Ws.Editor.closed)-1]
 		r := a.RepoFor(c.root)
 		var d *docs.Doc
 		switch {

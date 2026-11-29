@@ -107,7 +107,7 @@ func TestGitRowsAllRepos(t *testing.T) {
 		t.Errorf("往上应回到 notes.md（%d）: sel=%d 当前 %s", notes, a.Ws.Git.Sel, a.Current().Name)
 	}
 	// 鼠标点在分组标题上：选中退回原来那行，什么都不开
-	docs := len(a.Ws.Docs)
+	docs := len(a.Ws.Editor.Docs)
 	g := rowIndex(t, rows, "alpha.txt") - 1 // alpha 的"改动"标题
 	if rows[g].Kind != RowGroup {
 		t.Fatalf("alpha.txt 上面应是分组标题: %s", rowsSummary(rows))
@@ -115,7 +115,7 @@ func TestGitRowsAllRepos(t *testing.T) {
 	pickGit(a, g)
 	a.Ws.Git.hover = g
 	a.OnChangeSelected(false)
-	if a.Ws.Git.Sel != notes || len(a.Ws.Docs) != docs {
+	if a.Ws.Git.Sel != notes || len(a.Ws.Editor.Docs) != docs {
 		t.Errorf("点分组标题后 sel=%d（应退回 %d）", a.Ws.Git.Sel, notes)
 	}
 }

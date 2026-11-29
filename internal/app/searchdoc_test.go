@@ -194,9 +194,9 @@ func TestSearchEditor(t *testing.T) {
 	}
 
 	// 关了不进 ⇧⌘T
-	closed := len(a.Ws.closed)
+	closed := len(a.Ws.Editor.closed)
 	a.RemoveDoc(d)
-	if len(a.Ws.closed) != closed {
+	if len(a.Ws.Editor.closed) != closed {
 		t.Error("搜索编辑器进了最近关闭")
 	}
 	if _, ok := sessionTab(d); ok {

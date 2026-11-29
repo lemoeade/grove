@@ -1,22 +1,15 @@
 package app
 
 import (
-	"errors"
-	"time"
-
 	"github.com/egoist/mygo/plugins/terminal"
 	wui "github.com/egoist/mygo/ui"
 
-	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/i18n"
 )
 
 // 这个文件是设置（⌘, 的设置窗口）怎么生效。设置窗口每改一项调 SettingsChanged：外观和语言马上换，
 // 已经开着的终端换字体、配色和选中即复制（shell、回滚大小、光标闪烁、⌥ 作 Meta 和后台运行新开的终端才用），编辑器的选项每帧从设置里读
 // （EditorOptions），拉取方式、提交后推送、作者在下次操作时用，自动保存见 AutoSaveTick。
-
-// AutoSaveDelay 是"停手后自动保存"等的时间。
-const AutoSaveDelay = time.Second
 
 // SettingsChanged 在设置改了之后调：抄给别的窗口，套到界面和每个窗口的终端上，存进 state.json，窗口都重画。
 func (a *App) SettingsChanged() {
@@ -170,65 +163,9 @@ func (a *App) OnBlur() {
 	a.noteTermDirsLater()
 	if a.W.Shared.Settings.AutoSave == "blur" {
 		for _, d := range a.AllDocs() {
-			if a.canAutoSave(d) {
+			if canAutoSave(d) {
 				a.autoWrite(d, true)
 			}
 		}
 	}
-}
-
-// AutoSaveTick 每帧调：自动保存是"停手后"时，改过的文件在最后一次改动 AutoSaveDelay 之后保存。
-func (a *App) AutoSaveTick() {
-	if a.W.Shared.Settings.AutoSave != "delay" {
-		a.Ws.autoVer = nil
-		return
-	}
-	now := time.Now()
-	for _, d := range a.AllDocs() {
-		if !a.canAutoSave(d) {
-			delete(a.Ws.autoVer, d)
-			continue
-		}
-		v := d.Buf.Version()
-		p, ok := a.Ws.autoVer[d]
-		switch {
-		case !ok || p.ver != v:
-			if a.Ws.autoVer == nil {
-				a.Ws.autoVer = map[*docs.Doc]autoSave{}
-			}
-			a.Ws.autoVer[d] = autoSave{v, now}
-			up := a.W.Update
-			time.AfterFunc(AutoSaveDelay, func() { up(func() {}) })
-		case now.Sub(p.at) >= AutoSaveDelay:
-			delete(a.Ws.autoVer, d)
-			a.autoWrite(d, false) // 打字中间停一下，不动尾空白
-		}
-	}
-}
-
-// autoSave 是一个文件最后一次改动的版本和时间。
-type autoSave struct {
-	ver uint64
-	at  time.Time
-}
-
-// canAutoSave：改过的、能写的文件标签，磁盘上没被别处改过（那要用户自己决定覆不覆盖）。
-func (a *App) canAutoSave(d *docs.Doc) bool {
-	return d.Kind == docs.File && d.Editable() && d.Modified() && !d.NeedsOverwrite()
-}
-
-// autoWrite 自动保存一个文件：不弹"已保存"，出错照样提示。tidy 时先整理（切走时；停手后的不整理）。
-func (a *App) autoWrite(d *docs.Doc, tidy bool) {
-	if tidy {
-		a.TidyDoc(d)
-	}
-	if err := a.diskWrite(d, d.Write); err != nil {
-		if ue := (*docs.UnencodableError)(nil); errors.As(err, &ue) { // 不弹问话：⌘S 时再问要不要转成 UTF-8
-			a.Ws.Toast = i18n.Tf("%s 没自动保存：%v", d.Title, err)
-			return
-		}
-		a.Fail(i18n.T("自动保存失败"), err)
-		return
-	}
-	a.refreshSaved(d)
 }

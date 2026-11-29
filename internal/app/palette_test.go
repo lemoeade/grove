@@ -56,7 +56,7 @@ func TestPaletteSide(t *testing.T) {
 	if p.Open || d == nil || d.Root != two.Root || d.Rel != "y/util.go" || !d.Pinned || !a.WantsFocus(FocusEditor) {
 		t.Fatalf("没在侧边固定打开 two/y/util.go：open=%v doc=%+v", p.Open, d)
 	}
-	if !a.Ws.Ed.Row || a.GroupOf(left) != a.Ws.Ed.A.G || a.GroupOf(d) != a.Ws.Ed.B.G || a.Ws.Grp != a.Ws.Ed.B.G {
+	if !a.Ws.Editor.Ed.Row || a.GroupOf(left) != a.Ws.Editor.Ed.A.G || a.GroupOf(d) != a.Ws.Editor.Ed.B.G || a.Ws.Editor.Grp != a.Ws.Editor.Ed.B.G {
 		t.Fatalf("应分成左右两组、新文件和键盘在右：%d 组", len(a.Groups()))
 	}
 
@@ -64,7 +64,7 @@ func TestPaletteSide(t *testing.T) {
 	a.UpdatePalette()
 	a.AcceptPaletteSide(0)
 	d = a.CurrentDoc()
-	if d == nil || d.Rel != "a.go" || len(a.Groups()) != 2 || a.GroupOf(d) != a.Ws.Ed.B.G {
+	if d == nil || d.Rel != "a.go" || len(a.Groups()) != 2 || a.GroupOf(d) != a.Ws.Editor.Ed.B.G {
 		t.Fatalf("a.go:7 应进右组：%+v，%d 组", d, len(a.Groups()))
 	}
 	wait("读 a.go", func() bool { return d.Buf != nil })

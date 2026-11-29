@@ -71,16 +71,16 @@ func TestFilesAndEditor(t *testing.T) {
 	// 单击 u.txt → 主区开预览标签；再单击 README.md 顶掉它
 	mustClickRow(t, tt, "u.txt")
 	wait("u.txt 打开", func() bool { d := a.CurrentDoc(); return d != nil && d.Rel == "u.txt" && d.Buf != nil })
-	if a.Ws.Docs[0].Pinned || uitest.Text(a.Ws.Docs[0]) != "未跟踪\n" {
-		t.Errorf("单击应打开预览标签: pinned=%v", a.Ws.Docs[0].Pinned)
+	if uitest.Docs(a)[0].Pinned || uitest.Text(uitest.Docs(a)[0]) != "未跟踪\n" {
+		t.Errorf("单击应打开预览标签: pinned=%v", uitest.Docs(a)[0].Pinned)
 	}
-	if a.Ws.Docs[0].Base != nil {
+	if uitest.Docs(a)[0].Base != nil {
 		t.Error("未跟踪文件不该有 HEAD 版本")
 	}
 	mustClickRow(t, tt, "README.md")
 	wait("README 打开", func() bool { d := a.CurrentDoc(); return d != nil && d.Rel == "README.md" && d.Buf != nil })
-	if len(a.Ws.Docs) != 1 {
-		t.Errorf("预览标签应被顶掉，现在有 %d 个", len(a.Ws.Docs))
+	if len(uitest.Docs(a)) != 1 {
+		t.Errorf("预览标签应被顶掉，现在有 %d 个", len(uitest.Docs(a)))
 	}
 	mustText(t, tt, "Markdown")          // 状态栏的语言
 	mustText(t, tt, "位置 demo/README.md") // 面包屑
@@ -98,8 +98,8 @@ func TestFilesAndEditor(t *testing.T) {
 		return d != nil && d.Rel == "a.txt" && d.Buf != nil && !d.BasePending
 	})
 	d := a.CurrentDoc()
-	if !d.Pinned || len(a.Ws.Docs) != 2 {
-		t.Errorf("回车应固定打开: pinned=%v docs=%d", d.Pinned, len(a.Ws.Docs))
+	if !d.Pinned || len(uitest.Docs(a)) != 2 {
+		t.Errorf("回车应固定打开: pinned=%v docs=%d", d.Pinned, len(uitest.Docs(a)))
 	}
 	if d.Base == nil || !strings.Contains(d.Base.String(), "第 20 行\n") {
 		t.Error("应读到 HEAD 里的版本做对比基准")
@@ -125,7 +125,7 @@ func TestFilesAndEditor(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "README.md"), []byte("# demo\n\n别处改的\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	readme := a.Ws.Docs[0]
+	readme := uitest.Docs(a)[0]
 	if readme.Rel != "README.md" {
 		t.Fatalf("第一个标签应是 README: %q", readme.Rel)
 	}
@@ -166,8 +166,8 @@ func TestFilesAndEditor(t *testing.T) {
 	}
 	mustClickRow(t, tt, "不保存")
 	data, _ = os.ReadFile(filepath.Join(root, "a.txt"))
-	if len(a.Ws.Docs) != 1 || a.Ws.Docs[0] != readme || strings.HasPrefix(string(data), "y") {
-		t.Errorf("不保存应关掉标签且不写盘: docs=%d", len(a.Ws.Docs))
+	if len(uitest.Docs(a)) != 1 || uitest.Docs(a)[0] != readme || strings.HasPrefix(string(data), "y") {
+		t.Errorf("不保存应关掉标签且不写盘: docs=%d", len(uitest.Docs(a)))
 	}
 
 	// 历史里的版本只读

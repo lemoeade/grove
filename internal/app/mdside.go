@@ -66,7 +66,7 @@ func (a *App) ToggleSidePreview() {
 		a.focusDocIn(d)
 		return
 	}
-	from, side := a.Ws.Grp, a.sideOf(a.Ws.Grp)
+	from, side := a.Ws.Editor.Grp, a.sideOf(a.Ws.Editor.Grp)
 	if side == nil && !from.roomFor(true) {
 		a.Ws.Toast = i18n.T("这一组太小，分不开了")
 		return
@@ -75,7 +75,7 @@ func (a *App) ToggleSidePreview() {
 	if first, last := d.VisibleLines(); last > 0 && first > 0 {
 		pv.AnchorLine = first + 1 // 一开就是编辑器正看着的那一节
 	}
-	a.Ws.Docs = append(a.Ws.Docs, pv)
+	a.Ws.Editor.Docs = append(a.Ws.Editor.Docs, pv)
 	pv.Pinned = true
 	if side == nil {
 		a.splitOff(pv, from, SideRight)
@@ -92,7 +92,7 @@ func (a *App) focusDocIn(d *docs.Doc) {
 		return
 	}
 	a.swapTo(g)
-	if i := slices.Index(a.Ws.Docs, d); i >= 0 {
+	if i := slices.Index(a.Ws.Editor.Docs, d); i >= 0 {
 		a.SelectDoc(i)
 	}
 	a.RequestFocus(FocusEditor)

@@ -180,13 +180,13 @@ func TestRunKey(t *testing.T) {
 	if a.RunKey(full.Mods, full.Key) {
 		t.Error("没有标签时 ⌥⌘F 不该执行任何命令")
 	}
-	a.Ws.Docs = []*docs.Doc{{Kind: docs.Diff, Document: &docs.Document{}}}
+	a.Ws.Editor.Docs = []*docs.Doc{{Kind: docs.Diff, Document: &docs.Document{}}}
 	a.menuRun(full)
 	if !a.W.Lay.FullDiff {
 		t.Error("Diff 标签上的菜单项没切全文 diff")
 	}
 	// 文件标签（还没读好，没有编辑器）：两个命令都不能用
-	a.Ws.Docs = []*docs.Doc{{Kind: docs.File, Document: &docs.Document{}}}
+	a.Ws.Editor.Docs = []*docs.Doc{{Kind: docs.File, Document: &docs.Document{}}}
 	a.menuRun(full)
 	if !a.W.Lay.FullDiff || a.CanRun(Find("edit.replace")) {
 		t.Error("文件标签上 ⌥⌘F 不该切全文 diff；没读好的文件不能替换")

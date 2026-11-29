@@ -308,8 +308,8 @@ func TestChosenChanges(t *testing.T) {
 	a.Ws.Git.Sel = note
 	a.chooseGit(rows, note)
 	a.OnChangeSelected(false)
-	if len(a.Ws.Docs) != 1 || a.Ws.Git.Chosen.Len() != 1 || !a.Ws.Git.Chosen.Has(rows[note].Key()) {
-		t.Fatalf("单击后 docs %d chosen %d", len(a.Ws.Docs), a.Ws.Git.Chosen.Len())
+	if len(a.Ws.Editor.Docs) != 1 || a.Ws.Git.Chosen.Len() != 1 || !a.Ws.Git.Chosen.Has(rows[note].Key()) {
+		t.Fatalf("单击后 docs %d chosen %d", len(a.Ws.Editor.Docs), a.Ws.Git.Chosen.Len())
 	}
 	preview := a.CurrentDoc()
 
@@ -317,8 +317,8 @@ func TestChosenChanges(t *testing.T) {
 	group := slices.IndexFunc(rows, func(cr ChangeRow) bool { return cr.Kind == RowGroup })
 	a.Ws.Git.Chosen.Add(rows[group].Key()) // ⇧点一段会把分组标题也选上
 	a.OnChangeSelected(false)
-	if len(a.Ws.Docs) != 1 || a.CurrentDoc() != preview {
-		t.Fatalf("多选时点击预览了: %d 个标签", len(a.Ws.Docs))
+	if len(a.Ws.Editor.Docs) != 1 || a.CurrentDoc() != preview {
+		t.Fatalf("多选时点击预览了: %d 个标签", len(a.Ws.Editor.Docs))
 	}
 	if got := changePaths(a.ChosenChanges()); !slices.Equal(got, []string{"alpha:alpha.txt", "alpha:notes.md", "beta:beta.go"}) {
 		t.Fatalf("ChosenChanges %v", got)
@@ -436,8 +436,8 @@ func TestOpenDiffsChosen(t *testing.T) {
 	a, wait, alpha, _, _, roots := threeApp(t)
 	chooseGitRows(t, a, "alpha.txt", "notes.md", "beta.go")
 	a.OnChangeSelected(true)
-	if len(a.Ws.Docs) != 3 || slices.ContainsFunc(a.Ws.Docs, func(d *docs.Doc) bool { return d.Kind != docs.Diff || !d.Pinned }) {
-		t.Fatalf("回车后的标签 %v", titlesOf(a.Ws.Docs))
+	if len(a.Ws.Editor.Docs) != 3 || slices.ContainsFunc(a.Ws.Editor.Docs, func(d *docs.Doc) bool { return d.Kind != docs.Diff || !d.Pinned }) {
+		t.Fatalf("回车后的标签 %v", titlesOf(a.Ws.Editor.Docs))
 	}
 	if a.CurrentDoc().Change.Path != "beta.go" || a.Current().Name != "beta" {
 		t.Errorf("当前标签 %s，当前仓库 %s", a.CurrentDoc().Change.Path, a.Current().Name)

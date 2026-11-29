@@ -14,36 +14,36 @@ const maxTabMRU = 100
 
 // noteTabUse 把切到的标签记到最近使用的最前面（visit 里调）。
 func (a *App) noteTabUse(k docs.Key) {
-	if len(a.Ws.tabMRU) > 0 && a.Ws.tabMRU[0] == k {
+	if len(a.Ws.Editor.mru) > 0 && a.Ws.Editor.mru[0] == k {
 		return
 	}
-	a.Ws.tabMRU = slices.Insert(slices.DeleteFunc(a.Ws.tabMRU, func(o docs.Key) bool { return o == k }), 0, k)
-	if len(a.Ws.tabMRU) > maxTabMRU {
-		a.Ws.tabMRU = a.Ws.tabMRU[:maxTabMRU]
+	a.Ws.Editor.mru = slices.Insert(slices.DeleteFunc(a.Ws.Editor.mru, func(o docs.Key) bool { return o == k }), 0, k)
+	if len(a.Ws.Editor.mru) > maxTabMRU {
+		a.Ws.Editor.mru = a.Ws.Editor.mru[:maxTabMRU]
 	}
 }
 
 // StepTab 切到当前组的下一个（d = 1）/ 上一个（d = -1）标签，到头了绕回来。
 func (a *App) StepTab(d int) {
-	n := len(a.Ws.Docs)
+	n := len(a.Ws.Editor.Docs)
 	if n < 2 {
 		return
 	}
-	a.SelectDoc(((max(a.Ws.DocSel, 0)+d)%n + n) % n)
+	a.SelectDoc(((max(a.Ws.Editor.Sel, 0)+d)%n + n) % n)
 }
 
 // TabsByUse 是当前组的标签下标按最近使用排的顺序：当前标签在最前，记过的按记的先后，没记过的按标签条的顺序排在后面。
 func (a *App) TabsByUse() []int {
-	out := make([]int, 0, len(a.Ws.Docs))
-	if a.Ws.DocSel >= 0 && a.Ws.DocSel < len(a.Ws.Docs) {
-		out = append(out, a.Ws.DocSel)
+	out := make([]int, 0, len(a.Ws.Editor.Docs))
+	if a.Ws.Editor.Sel >= 0 && a.Ws.Editor.Sel < len(a.Ws.Editor.Docs) {
+		out = append(out, a.Ws.Editor.Sel)
 	}
-	for _, k := range a.Ws.tabMRU {
-		if i := slices.IndexFunc(a.Ws.Docs, func(d *docs.Doc) bool { return d.Key() == k }); i >= 0 && !slices.Contains(out, i) {
+	for _, k := range a.Ws.Editor.mru {
+		if i := slices.IndexFunc(a.Ws.Editor.Docs, func(d *docs.Doc) bool { return d.Key() == k }); i >= 0 && !slices.Contains(out, i) {
 			out = append(out, i)
 		}
 	}
-	for i := range a.Ws.Docs {
+	for i := range a.Ws.Editor.Docs {
 		if !slices.Contains(out, i) {
 			out = append(out, i)
 		}
@@ -66,4 +66,4 @@ func (a *App) StepTabByUse(d int) {
 }
 
 // hasTabs 是当前组不止一个标签（切得动）。
-func hasTabs(a *App) bool { return len(a.Ws.Docs) > 1 }
+func hasTabs(a *App) bool { return len(a.Ws.Editor.Docs) > 1 }

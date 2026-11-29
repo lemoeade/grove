@@ -238,7 +238,7 @@ func TestTermCloseConfirm(t *testing.T) {
 	a.OpenFile(r, "README.md", true)
 	wait("README 打开", func() bool { d := a.CurrentDoc(); return d != nil && d.Buf != nil })
 	readyPane(t, a, tt)
-	docs := len(a.Ws.Docs)
+	docs := len(uitest.Docs(a))
 
 	tt.Key(wui.Ctrl|wui.Shift, wui.KeyBackquote)
 	p := readyPane(t, a, tt)
@@ -248,7 +248,7 @@ func TestTermCloseConfirm(t *testing.T) {
 	if a.Confirming() != nil || len(uitest.TermTabs(r)) != 1 {
 		t.Fatalf("没命令在跑也问了，或没关：confirm=%v tabs=%d", a.Confirming(), len(uitest.TermTabs(r)))
 	}
-	if len(a.Ws.Docs) != docs {
+	if len(uitest.Docs(a)) != docs {
 		t.Fatal("键盘在终端里，⌘W 关了编辑器的标签")
 	}
 

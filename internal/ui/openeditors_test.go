@@ -64,11 +64,11 @@ func TestOpenEditors(t *testing.T) {
 
 	// 键盘在第二组（c.md）；点 a.txt 那一行回到第一组的 a.txt，键盘给编辑器
 	gs := a.Groups()
-	if a.Ws.Grp != gs[1] {
+	if a.FocusedGroup() != gs[1] {
 		t.Fatal("在侧边打开以后键盘该在第二组")
 	}
 	mustClick(t, tt, row("a.txt"))
-	if a.Ws.Grp != gs[0] || a.CurrentDoc() == nil || a.CurrentDoc().Rel != "a.txt" {
+	if a.FocusedGroup() != gs[0] || a.CurrentDoc() == nil || a.CurrentDoc().Rel != "a.txt" {
 		t.Fatalf("点行没换到第一组的 a.txt：%v", a.CurrentDoc())
 	}
 	tt.Frame()

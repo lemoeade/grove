@@ -106,8 +106,8 @@ func TestMarkdownPreview(t *testing.T) {
 	wait("找不到的提示", func() bool { return tt.HasText("找不到 nope.md") })
 	mustClick(t, tt, "奇怪的")
 	wait("协议的提示", func() bool { return tt.HasText("不打开 vscode: 链接") })
-	if len(opened) != 1 || len(a.Ws.Docs) != 1 {
-		t.Fatalf("不该开：网址 %q，标签 %d", opened, len(a.Ws.Docs))
+	if len(opened) != 1 || len(uitest.Docs(a)) != 1 {
+		t.Fatalf("不该开：网址 %q，标签 %d", opened, len(uitest.Docs(a)))
 	}
 
 	// 相对路径的 Markdown：开成预览，滚到 #第二节
@@ -118,7 +118,7 @@ func TestMarkdownPreview(t *testing.T) {
 	})
 
 	// 带行号的文件：编辑器里跳过去
-	a.SelectDoc(slices.Index(a.Ws.Docs, guide))
+	a.SelectDoc(slices.Index(uitest.Docs(a), guide))
 	wait("回到 guide 的预览", func() bool { return tt.HasText("单元格二") })
 	toTop(tt, wait, "代码")
 	mustClick(t, tt, "代码")
@@ -143,14 +143,14 @@ func TestMarkdownPreview(t *testing.T) {
 	if !slices.Equal(previews, []string{"guide.md", "other.md"}) {
 		t.Fatalf("存下来的预览 %q", previews)
 	}
-	a.SelectDoc(slices.Index(a.Ws.Docs, guide))
+	a.SelectDoc(slices.Index(uitest.Docs(a), guide))
 	wait("guide 的预览", func() bool { return tt.HasText("单元格二") })
 	tt.Key(wui.Shift|wui.Cmd, wui.KeyV)
 	wait("回到源码", func() bool { return !guide.Preview && tt.Focused("编辑 guide.md") })
 	if a.Exec("view.markdownPreview"); !guide.Preview {
 		t.Fatal("命令没切")
 	}
-	a.SelectDoc(slices.IndexFunc(a.Ws.Docs, func(d *docs.Doc) bool { return d.Rel == "a.txt" }))
+	a.SelectDoc(slices.IndexFunc(uitest.Docs(a), func(d *docs.Doc) bool { return d.Rel == "a.txt" }))
 	tt.Frame()
 	if a.CanRun(app.Find("view.markdownPreview")) {
 		t.Fatal("不是 Markdown 也能预览")

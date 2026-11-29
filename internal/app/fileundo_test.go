@@ -160,7 +160,7 @@ func TestUndoCreateEmpty(t *testing.T) {
 	}
 	wait("notes 进废纸篓", func() bool { return len(moved()) == 2 && !exists(filepath.Join(root, "notes")) })
 	wait("树里没了", func() bool { return idle(r)() && !hasFile(r, "notes/deep/todo.md") })
-	if slices.ContainsFunc(a.Ws.Docs, func(d *docs.Doc) bool { return d.Rel == "notes/deep/todo.md" }) {
+	if slices.ContainsFunc(a.Ws.Editor.Docs, func(d *docs.Doc) bool { return d.Rel == "notes/deep/todo.md" }) {
 		t.Error("没改过的标签还开着")
 	}
 }

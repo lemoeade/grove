@@ -80,7 +80,7 @@ func TestScreenshot(t *testing.T) {
 	}
 	a.EnsureFiles(r)
 	wait("文件、历史和标签", func() bool {
-		for _, d := range a.Ws.Docs {
+		for _, d := range uitest.Docs(a) {
 			if d.Loading {
 				return false
 			}
@@ -956,10 +956,10 @@ func TestScreenshotSplitEditors(t *testing.T) {
 		ds = append(ds, a.OpenFile(r, p, true))
 	}
 	wait("四个文件读好", func() bool { return !slices.ContainsFunc(ds, func(d *docs.Doc) bool { return d.Buf == nil }) })
-	a.SplitEditor(true)                     // order.go 到右边
-	a.DropDoc(ds[2], a.Ws.Grp, app.SideTop) // user.go 到它上面
-	a.SelectIn(a.GroupOf(ds[1]), 1)         // 左边看 main.go
-	a.FocusGroup(a.GroupOf(ds[3]))          // 键盘在右下的 order.go
+	a.SplitEditor(true)                             // order.go 到右边
+	a.DropDoc(ds[2], a.FocusedGroup(), app.SideTop) // user.go 到它上面
+	a.SelectIn(a.GroupOf(ds[1]), 1)                 // 左边看 main.go
+	a.FocusGroup(a.GroupOf(ds[3]))                  // 键盘在右下的 order.go
 	if got := len(a.Groups()); got != 3 {
 		t.Fatalf("分成了 %d 组", got)
 	}

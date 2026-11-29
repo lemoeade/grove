@@ -36,8 +36,8 @@ func TestOpenLink(t *testing.T) {
 			t.Errorf("%q 不该由应用打开", link)
 		}
 	}
-	if len(a.Ws.Docs) != 0 {
-		t.Fatalf("没打开东西却多了标签：%d", len(a.Ws.Docs))
+	if len(a.Ws.Editor.Docs) != 0 {
+		t.Fatalf("没打开东西却多了标签：%d", len(a.Ws.Editor.Docs))
 	}
 
 	if !a.OpenLink(root, "a.txt:20") || !a.WantsFocus(FocusEditor) {
@@ -80,7 +80,7 @@ func TestOpenLink(t *testing.T) {
 	}
 
 	// 仓库里的目录：在文件树里显示；仓库外的目录交回给终端
-	n := len(a.Ws.Docs)
+	n := len(a.Ws.Editor.Docs)
 	a.W.Lay.Sidebar = false
 	if !a.OpenLink(root, "./docs") || !a.W.Lay.Sidebar || a.W.Lay.SidebarMode != workspace.ModeFiles {
 		t.Fatal("./docs 没在文件树里显示")
@@ -89,7 +89,7 @@ func TestOpenLink(t *testing.T) {
 	if row := a.TreeRows()[a.Ws.Tree.Sel]; !row.Dir || row.Path != "docs" {
 		t.Fatalf("选中的是 %+v", row)
 	}
-	if a.OpenLink(root, home) || len(a.Ws.Docs) != n {
+	if a.OpenLink(root, home) || len(a.Ws.Editor.Docs) != n {
 		t.Fatal("仓库外的目录不该由应用打开")
 	}
 }

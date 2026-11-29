@@ -26,7 +26,7 @@ Tab rules (`app/tabs.go`):
 - ⇧⌘T reopens closed tabs; ‹ › go back and forward (`Back` / `Forward`, ⌃- / ⌃⇧-), and jumping to another line in the same file counts as a step.
 - Switching tabs in the current group (`app/tabswitch.go`):
   - ⇧⌘[ / ⇧⌘] and ⌥⌘← / ⌥⌘→ walk the tab strip in order, wrapping around at the ends (`StepTab`).
-  - ⌃Tab / ⌃⇧Tab walk in most-recently-used order (`StepTabByUse`), using the `tabMRU` recorded in `visit` (memory only, not saved to state.json). Each ⌃Tab press switches to the previously used tab (repeated presses toggle between two tabs); there is no tab-list overlay shown while ⌃ is held yet.
+  - ⌃Tab / ⌃⇧Tab walk in most-recently-used order (`StepTabByUse`), using the `EditorState.mru` recorded in `visit` (memory only, not saved to state.json). Each ⌃Tab press switches to the previously used tab (repeated presses toggle between two tabs); there is no tab-list overlay shown while ⌃ is held yet.
   - When the keyboard is in a terminal, these keys go to the terminal tabs first (`term.prevTab` and friends come first in the registry).
 - When a file changes on disk: unmodified tabs simply reload; modified tabs are flagged as conflicting, and the user chooses whether to keep their version or reload.
 
@@ -140,7 +140,7 @@ The workspace symbol index is built on first use: a few background workers read 
 
 #### The current group and other groups
 
-The tabs of the focused group live in `a.Ws.Docs` / `a.Ws.DocSel`, so code dealing with "the current tab" doesn't need to care about groups. Other groups keep their tabs to themselves, and switching groups swaps the two (`swapTo`). Use `AllDocs()` to iterate over every tab.
+The tabs of the focused group live in `a.Ws.Editor.Docs` / `a.Ws.Editor.Sel` (the editors module's `EditorState`, see `tabs.go`), so code dealing with "the current tab" doesn't need to care about groups. Other groups keep their tabs to themselves, and switching groups swaps the two (`swapTo`). Use `AllDocs()` to iterate over every tab.
 
 #### Splitting and dragging
 

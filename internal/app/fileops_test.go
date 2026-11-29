@@ -281,8 +281,8 @@ func TestTrashAsksFirst(t *testing.T) {
 	a.TrashPath(r, "u.txt", false)
 	a.Accept()
 	wait("挪走 u.txt", func() bool { return idle(r)() && !hasFile(r, "u.txt") && len(moved()) == 1 })
-	if got := moved(); got[0] != filepath.Join(root, "u.txt") || slices.Contains(a.Ws.Docs, u) {
-		t.Fatalf("废纸篓 %v，标签还在=%v", got, slices.Contains(a.Ws.Docs, u))
+	if got := moved(); got[0] != filepath.Join(root, "u.txt") || slices.Contains(a.Ws.Editor.Docs, u) {
+		t.Fatalf("废纸篓 %v，标签还在=%v", got, slices.Contains(a.Ws.Editor.Docs, u))
 	}
 
 	// 目录：说明里提到没保存的标签；没改过的关掉，改了的留着
@@ -292,8 +292,8 @@ func TestTrashAsksFirst(t *testing.T) {
 	}
 	a.Accept()
 	wait("挪走 docs", func() bool { return idle(r)() && !hasFile(r, "docs/x.md") && len(moved()) == 2 })
-	if slices.Contains(a.Ws.Docs, x) || !slices.Contains(a.Ws.Docs, y) {
-		t.Fatalf("标签：x 在=%v y 在=%v", slices.Contains(a.Ws.Docs, x), slices.Contains(a.Ws.Docs, y))
+	if slices.Contains(a.Ws.Editor.Docs, x) || !slices.Contains(a.Ws.Editor.Docs, y) {
+		t.Fatalf("标签：x 在=%v y 在=%v", slices.Contains(a.Ws.Editor.Docs, x), slices.Contains(a.Ws.Editor.Docs, y))
 	}
 	if r.Status.Untracked != 0 {
 		t.Fatalf("未跟踪 %d", r.Status.Untracked)

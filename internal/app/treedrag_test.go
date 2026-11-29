@@ -357,7 +357,7 @@ func TestOpenDropped(t *testing.T) {
 	wait("读完", func() bool {
 		return idle(r)() && hasFile(r, "src/m.go") && !readme.Loading && !at.Loading && !u.Loading
 	})
-	a.Ws.Grp.W, a.Ws.Grp.H = 1200, 800
+	a.Ws.Editor.Grp.W, a.Ws.Editor.Grp.H = 1200, 800
 	a.SplitEditor(true)
 	left, right := a.Groups()[0], a.Groups()[1]
 	if got := groupTitles(a); len(got) != 2 || !slices.Equal(got[1], []string{"u.txt"}) {
@@ -370,15 +370,15 @@ func TestOpenDropped(t *testing.T) {
 	_, ar := treeRow(t, a, "a.txt")
 	_, mr := treeRow(t, a, "src/m.go")
 	a.OpenDropped(TreeDrag{Repo: r, Paths: []string{"src"}, Rows: []TreeRow{dir}}, right)
-	if got := groupTitles(a); !slices.Equal(got[0], []string{"README.md", "a.txt"}) || !slices.Equal(got[1], []string{"u.txt"}) || a.Ws.Grp != left {
+	if got := groupTitles(a); !slices.Equal(got[0], []string{"README.md", "a.txt"}) || !slices.Equal(got[1], []string{"u.txt"}) || a.Ws.Editor.Grp != left {
 		t.Fatalf("只有目录也动了：%q", got)
 	}
 	a.OpenDropped(TreeDrag{Repo: r, Paths: []string{"src", "a.txt", "src/m.go"}, Rows: []TreeRow{dir, ar, mr}}, right)
 	if got := groupTitles(a); len(got) != 2 || !slices.Equal(got[0], []string{"README.md"}) || !slices.Equal(got[1], []string{"u.txt", "a.txt", "m.go"}) {
 		t.Fatalf("拖到右边那组：%q", got)
 	}
-	if d := a.CurrentDoc(); a.Ws.Grp != right || d == nil || d.Rel != "src/m.go" || !d.Pinned || !at.Pinned || !a.WantsFocus(FocusEditor) {
-		t.Fatalf("最后一个当前、都是固定标签：组对 %v 当前 %v", a.Ws.Grp == right, d)
+	if d := a.CurrentDoc(); a.Ws.Editor.Grp != right || d == nil || d.Rel != "src/m.go" || !d.Pinned || !at.Pinned || !a.WantsFocus(FocusEditor) {
+		t.Fatalf("最后一个当前、都是固定标签：组对 %v 当前 %v", a.Ws.Editor.Grp == right, d)
 	}
 }
 

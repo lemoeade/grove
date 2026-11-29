@@ -33,7 +33,7 @@ func TestFollowCurrent(t *testing.T) {
 	wait("读文件列表", func() bool { return r.Files.Loaded })
 	frame := func() bool { return a.FollowCurrent() }
 	docIdx := func(rr *Repo, rel string) int {
-		return slices.IndexFunc(a.Ws.Docs, func(d *docs.Doc) bool { return d.Root == rr.Root && d.Rel == rel })
+		return slices.IndexFunc(a.Ws.Editor.Docs, func(d *docs.Doc) bool { return d.Root == rr.Root && d.Rel == rel })
 	}
 
 	// 从别处打开另一个仓库的文件：树展开那个仓库（还没读，读到再选）；当前仓库、侧栏模式都不变

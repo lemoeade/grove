@@ -116,8 +116,8 @@ func TestGitOps(t *testing.T) {
 	mustClickRow(t, tt, "a.txt")
 	wait("最新提交的 diff", func() bool { return diffDoc(a, first) != nil })
 	d = diffDoc(a, first)
-	if len(a.Ws.Docs) != 1 {
-		t.Errorf("预览 Diff 标签应被顶掉，现在有 %d 个标签", len(a.Ws.Docs))
+	if len(uitest.Docs(a)) != 1 {
+		t.Errorf("预览 Diff 标签应被顶掉，现在有 %d 个标签", len(uitest.Docs(a)))
 	}
 	if added, deleted := d.DiffModel.Stats(); added != 1 || deleted != 1 {
 		t.Errorf("改一行的 diff 应是 +1 −1，得到 +%d −%d", added, deleted)

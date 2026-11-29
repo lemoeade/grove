@@ -10,13 +10,13 @@ import (
 )
 
 // 这个文件是编辑器组（分屏）：主区能左右 / 上下分成几组、可以嵌套，每组自己一条标签条。
-// 有键盘的那组（Grp）的标签就放在 a.Docs / a.DocSel 里，"当前标签"的地方照旧走它们；
+// 有键盘的那组（Grp）的标签就放在 Editor.Docs / Editor.Sel 里，"当前标签"的地方照旧走它们；
 // 别的组的标签放在组自己那里，键盘换组时两边对调（swapTo）。一个标签同时只在一组里：
 // 拖标签、⌘\ 都是搬过去，不复制。组里最后一个标签关掉（或搬走），这组就收起，兄弟占满。
 
 // Group 是一个编辑器组。
 type Group struct {
-	docs []*docs.Doc // 没有键盘时的标签；有键盘时它们在 a.Docs
+	docs []*docs.Doc // 没有键盘时的标签；有键盘时它们在 Editor.Docs
 	sel  int         // 没有键盘时的当前标签
 
 	W, H float32 // 界面上一帧排出来的大小，分屏前看分不分得开（0 = 没排过，算分得开）
@@ -83,12 +83,17 @@ func DropRect(s Side, w, h float32) (x, y, rw, rh float32) {
 }
 
 // Editors 是编辑器组的拆分树的根；只有一组时是那一组的叶子。
+// FocusedGroup 是有键盘的那组（还没建过组时是 nil）。
+func (a *App) FocusedGroup() *Group {
+	return a.Ws.Editor.Grp
+}
+
 func (a *App) Editors() *EdNode {
-	if a.Ws.Ed == nil {
-		a.Ws.Grp = &Group{sel: -1}
-		a.Ws.Ed = &EdNode{G: a.Ws.Grp}
+	if a.Ws.Editor.Ed == nil {
+		a.Ws.Editor.Grp = &Group{sel: -1}
+		a.Ws.Editor.Ed = &EdNode{G: a.Ws.Editor.Grp}
 	}
-	return a.Ws.Ed
+	return a.Ws.Editor.Ed
 }
 
 // Split 是不是分了屏（不止一组）。
@@ -112,24 +117,24 @@ func (a *App) Groups() []*Group {
 
 // GroupDocs 是组 g 的标签和它的当前标签（下标，-1 为没有）。
 func (a *App) GroupDocs(g *Group) ([]*docs.Doc, int) {
-	if g == a.Ws.Grp {
-		return a.Ws.Docs, a.Ws.DocSel
+	if g == a.Ws.Editor.Grp {
+		return a.Ws.Editor.Docs, a.Ws.Editor.Sel
 	}
 	return g.docs, g.sel
 }
 
 func (a *App) setGroupDocs(g *Group, ds []*docs.Doc, sel int) {
-	if g == a.Ws.Grp {
-		a.Ws.Docs, a.Ws.DocSel = ds, sel
+	if g == a.Ws.Editor.Grp {
+		a.Ws.Editor.Docs, a.Ws.Editor.Sel = ds, sel
 		return
 	}
 	g.docs, g.sel = ds, sel
 }
 
-// AllDocs 是所有组的标签，按组的顺序；只有一组时就是 a.Docs（要边走边关的拷一份再走）。
+// AllDocs 是所有组的标签，按组的顺序；只有一组时就是 Editor.Docs（要边走边关的拷一份再走）。
 func (a *App) AllDocs() []*docs.Doc {
 	if !a.Split() {
-		return a.Ws.Docs
+		return a.Ws.Editor.Docs
 	}
 	var out []*docs.Doc
 	for _, g := range a.Groups() {
@@ -171,21 +176,21 @@ func (a *App) locate(k docs.Key) (*Group, int) {
 	return nil, -1
 }
 
-// swapTo 把键盘换到组 g：现在这组的标签收回它自己那里，g 的放进 a.Docs / a.DocSel。
+// swapTo 把键盘换到组 g：现在这组的标签收回它自己那里，g 的放进 Editor.Docs / Editor.Sel。
 func (a *App) swapTo(g *Group) {
 	a.Editors()
-	if g == a.Ws.Grp {
+	if g == a.Ws.Editor.Grp {
 		return
 	}
-	a.Ws.Grp.docs, a.Ws.Grp.sel = a.Ws.Docs, a.Ws.DocSel
-	a.Ws.Docs, a.Ws.DocSel = g.docs, g.sel
+	a.Ws.Editor.Grp.docs, a.Ws.Editor.Grp.sel = a.Ws.Editor.Docs, a.Ws.Editor.Sel
+	a.Ws.Editor.Docs, a.Ws.Editor.Sel = g.docs, g.sel
 	g.docs, g.sel = nil, 0
-	a.Ws.Grp = g
+	a.Ws.Editor.Grp = g
 }
 
 // FocusGroup 把键盘给组 g（点了它的标签或里面的编辑器）：‹ › 记一步，Git 栏的选中跟着它的当前标签。
 func (a *App) FocusGroup(g *Group) {
-	if g == a.Ws.Grp || a.Editors().leaf(g) == nil {
+	if g == a.Ws.Editor.Grp || a.Editors().leaf(g) == nil {
 		return
 	}
 	a.markNav()
@@ -199,7 +204,7 @@ func (a *App) FocusGroup(g *Group) {
 
 // toGroup 是程序里换到组 g（‹ ›、打开已经开在别组的文件）：换了组就让那组的编辑器拿键盘。
 func (a *App) toGroup(g *Group) {
-	if g != a.Ws.Grp {
+	if g != a.Ws.Editor.Grp {
 		a.swapTo(g)
 		a.RequestFocus(FocusEditor)
 	}
@@ -207,7 +212,7 @@ func (a *App) toGroup(g *Group) {
 
 // SelectIn 切到组 g 的第 i 个标签（点标签）：别的组的就把键盘也给那组的编辑器。
 func (a *App) SelectIn(g *Group, i int) {
-	if g != a.Ws.Grp {
+	if g != a.Ws.Editor.Grp {
 		a.FocusGroup(g)
 		a.RequestFocus(FocusEditor)
 	}
@@ -234,7 +239,7 @@ func (a *App) collapse(g *Group) {
 	if s == nil {
 		return
 	}
-	if g == a.Ws.Grp {
+	if g == a.Ws.Editor.Grp {
 		a.swapTo(s.first())
 		a.RequestFocus(FocusEditor)
 	}
@@ -252,11 +257,11 @@ func (a *App) MoveDocTo(d *docs.Doc, g *Group, at int) {
 	a.showEditor()
 	a.takeOut(from, d)
 	a.swapTo(g)
-	if at < 0 || at > len(a.Ws.Docs) {
-		at = len(a.Ws.Docs)
+	if at < 0 || at > len(a.Ws.Editor.Docs) {
+		at = len(a.Ws.Editor.Docs)
 	}
-	a.Ws.Docs = slices.Insert(a.Ws.Docs, at, d)
-	a.Ws.DocSel = at
+	a.Ws.Editor.Docs = slices.Insert(a.Ws.Editor.Docs, at, d)
+	a.Ws.Editor.Sel = at
 	d.Pinned = true
 	if from != g {
 		if ds, _ := a.GroupDocs(from); len(ds) == 0 {
@@ -344,14 +349,14 @@ func (a *App) SplitEditor(row bool) {
 	d := a.CurrentDoc()
 	switch {
 	case d == nil:
-	case len(a.Ws.Docs) < 2:
+	case len(a.Ws.Editor.Docs) < 2:
 		a.Ws.Toast = i18n.T("这一组只有一个标签，分不出新的一组")
-	case !a.Ws.Grp.roomFor(row):
+	case !a.Ws.Editor.Grp.roomFor(row):
 		a.Ws.Toast = i18n.T("这一组太小，分不开了")
 	case row:
-		a.splitOff(d, a.Ws.Grp, SideRight)
+		a.splitOff(d, a.Ws.Editor.Grp, SideRight)
 	default:
-		a.splitOff(d, a.Ws.Grp, SideBottom)
+		a.splitOff(d, a.Ws.Editor.Grp, SideBottom)
 	}
 }
 
@@ -388,7 +393,7 @@ func (a *App) OpenFileSide(r *Repo, rel string) *docs.Doc {
 	if len(a.AllDocs()) == 0 {
 		return a.OpenFile(r, rel, true)
 	}
-	d, _ := a.openSide(r, rel, a.Ws.Grp, a.sideOf(a.Ws.Grp))
+	d, _ := a.openSide(r, rel, a.Ws.Editor.Grp, a.sideOf(a.Ws.Editor.Grp))
 	return d
 }
 
@@ -429,8 +434,8 @@ func (a *App) MergeGroups() {
 	for _, g := range a.Groups() {
 		g.docs = nil
 	}
-	a.Ws.Ed = &EdNode{G: a.Ws.Grp}
-	a.Ws.Docs, a.Ws.DocSel = all, slices.Index(all, cur)
+	a.Ws.Editor.Ed = &EdNode{G: a.Ws.Editor.Grp}
+	a.Ws.Editor.Docs, a.Ws.Editor.Sel = all, slices.Index(all, cur)
 	a.MarkDirty()
 }
 
@@ -483,7 +488,7 @@ func (a *App) layout(idx map[*docs.Doc]int) *workspace.Layout {
 		if n.G == nil {
 			return &workspace.Layout{Row: n.Row, Ratio: n.Ratio, A: walk(n.A), B: walk(n.B)}
 		}
-		l := &workspace.Layout{Focus: n.G == a.Ws.Grp}
+		l := &workspace.Layout{Focus: n.G == a.Ws.Editor.Grp}
 		ds, sel := a.GroupDocs(n.G)
 		for i, d := range ds {
 			if t, ok := idx[d]; ok {
@@ -546,12 +551,12 @@ func (a *App) restoreLayout(l *workspace.Layout, opened []*docs.Doc) {
 	if root == nil || root.G != nil {
 		return
 	}
-	for _, d := range a.Ws.Docs {
+	for _, d := range a.Ws.Editor.Docs {
 		if !used[d] {
 			focus.docs = append(focus.docs, d)
 		}
 	}
-	a.Ws.Ed, a.Ws.Grp = root, focus
-	a.Ws.Docs, a.Ws.DocSel = focus.docs, focus.sel
+	a.Ws.Editor.Ed, a.Ws.Editor.Grp = root, focus
+	a.Ws.Editor.Docs, a.Ws.Editor.Sel = focus.docs, focus.sel
 	focus.docs, focus.sel = nil, 0
 }

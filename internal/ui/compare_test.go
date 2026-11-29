@@ -55,8 +55,8 @@ func TestCompareMenu(t *testing.T) {
 		t.Fatalf("没选过时的菜单 %q", m)
 	}
 	mustRightClickRow(t, tt, "a.go", "更多", "与剪贴板比较")
-	if !tt.HasText("剪贴板是空的") || len(a.Ws.Docs) != 0 {
-		t.Errorf("剪贴板空着：toast %q，标签 %d", a.Ws.Toast, len(a.Ws.Docs))
+	if !tt.HasText("剪贴板是空的") || len(uitest.Docs(a)) != 0 {
+		t.Errorf("剪贴板空着：toast %q，标签 %d", a.Ws.Toast, len(uitest.Docs(a)))
 	}
 	mustRightClickRow(t, tt, "a.go", "更多", "选择以进行比较")
 	if a.CompareSelName() != "a.go" {

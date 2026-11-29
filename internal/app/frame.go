@@ -30,7 +30,7 @@ func (a *App) shownDocs() []shownDoc {
 	for _, g := range a.Groups() {
 		ds, sel := a.GroupDocs(g)
 		if sel >= 0 && sel < len(ds) && ds[sel] != nil {
-			out = append(out, shownDoc{ds[sel], g == a.Ws.Grp})
+			out = append(out, shownDoc{ds[sel], g == a.FocusedGroup()})
 		}
 	}
 	return out

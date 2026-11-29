@@ -233,10 +233,7 @@ func (a *App) restoreTabs() {
 	}
 	a.W.Shared.Recent = recent
 	a.restoreLayout(s.Layout, opened)
-	a.Ws.nav, a.Ws.navPos = nil, 0
-	if i := slices.Index(a.Ws.Docs, active); i >= 0 {
-		a.Ws.DocSel = i
-	}
+	a.Ws.Editor.restored(active)
 	if d := a.CurrentDoc(); d != nil {
 		a.visit(d.Key())
 		a.syncChangeSel()

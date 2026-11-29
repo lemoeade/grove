@@ -53,8 +53,8 @@ func TestUntrackedDirExpand(t *testing.T) {
 	a.Ws.Git.hover = -1
 	pick("harness/")
 	a.OnChangeSelected(false)
-	if len(a.Ws.Docs) != 0 || r.Panel.DirOpen["harness/"] {
-		t.Fatalf("选中目录行不开 Diff、不展开：%d 个标签，展开 %v", len(a.Ws.Docs), r.Panel.DirOpen)
+	if len(a.Ws.Editor.Docs) != 0 || r.Panel.DirOpen["harness/"] {
+		t.Fatalf("选中目录行不开 Diff、不展开：%d 个标签，展开 %v", len(a.Ws.Editor.Docs), r.Panel.DirOpen)
 	}
 	a.OnChangeSelected(true) // 回车
 	want := []string{"|c.md", "|harness/", "harness/|harness/a.md", "harness/|harness/sub/b.md"}
@@ -97,10 +97,10 @@ func TestUntrackedDirExpand(t *testing.T) {
 	}
 
 	rows := a.GitRows()
-	n := len(a.Ws.Docs)
+	n := len(a.Ws.Editor.Docs)
 	a.OpenDiffs([]ChangeRow{rows[rowOf("harness/")], rows[rowOf("c.md")]})
-	if len(a.Ws.Docs) != n+1 || slices.ContainsFunc(a.Ws.Docs, func(d *docs.Doc) bool { return d.Change.Path == "harness/" }) {
-		t.Errorf("OpenDiffs 该跳过目录行：%v", titlesOf(a.Ws.Docs))
+	if len(a.Ws.Editor.Docs) != n+1 || slices.ContainsFunc(a.Ws.Editor.Docs, func(d *docs.Doc) bool { return d.Change.Path == "harness/" }) {
+		t.Errorf("OpenDiffs 该跳过目录行：%v", titlesOf(a.Ws.Editor.Docs))
 	}
 
 	a.Stage(r, "harness/sub/b.md")

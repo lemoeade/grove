@@ -71,7 +71,7 @@ func TestChangeRowActions(t *testing.T) {
 	tt.Move(1200, 800) // 指针移开、列表没有键盘：哪一行都不出按钮
 	tt.Frame()
 	buttons("不悬停", nil, all)
-	if n := len(a.Ws.Docs); n != 0 {
+	if n := len(uitest.Docs(a)); n != 0 {
 		t.Fatalf("开始时应没有标签: %d", n)
 	}
 
@@ -81,15 +81,15 @@ func TestChangeRowActions(t *testing.T) {
 	mustClick(t, tt, "暂存")
 	wait("暂存", func() bool { return uitest.Idle(ra)() && kindOf(ra, "alpha.txt") == git.Staged })
 	tt.Frame()
-	if len(a.Ws.Docs) != 0 || uitest.GitSel(a) != sel {
-		t.Errorf("点暂存开了 %d 个标签、选中 %d → %d", len(a.Ws.Docs), sel, uitest.GitSel(a))
+	if len(uitest.Docs(a)) != 0 || uitest.GitSel(a) != sel {
+		t.Errorf("点暂存开了 %d 个标签、选中 %d → %d", len(uitest.Docs(a)), sel, uitest.GitSel(a))
 	}
 	hover("alpha.txt")
 	buttons("已暂存的行", []string{"在编辑器中打开", "取消暂存"}, []string{"暂存", "丢弃改动…", "删除文件…"})
 	mustClick(t, tt, "取消暂存")
 	wait("取消暂存", func() bool { return uitest.Idle(ra)() && kindOf(ra, "alpha.txt") == git.Unstaged })
-	if len(a.Ws.Docs) != 0 {
-		t.Errorf("点取消暂存开了 %d 个标签", len(a.Ws.Docs))
+	if len(uitest.Docs(a)) != 0 {
+		t.Errorf("点取消暂存开了 %d 个标签", len(uitest.Docs(a)))
 	}
 
 	// 丢弃：先问，确认后改动没了

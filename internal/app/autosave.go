@@ -1,0 +1,68 @@
+package app
+
+import (
+	"errors"
+	"time"
+
+	"github.com/lemoeade/grove/internal/docs"
+	"github.com/lemoeade/grove/internal/i18n"
+)
+
+// AutoSaveDelay 是"停手后自动保存"等的时间。
+const AutoSaveDelay = time.Second
+
+// AutoSaveTick 每帧调：自动保存是"停手后"时，改过的文件在最后一次改动 AutoSaveDelay 之后保存。
+func (a *App) AutoSaveTick() {
+	if a.W.Shared.Settings.AutoSave != "delay" {
+		a.Ws.Editor.autoVer = nil
+		return
+	}
+	now := time.Now()
+	for _, d := range a.AllDocs() {
+		if !canAutoSave(d) {
+			delete(a.Ws.Editor.autoVer, d)
+			continue
+		}
+		v := d.Buf.Version()
+		p, ok := a.Ws.Editor.autoVer[d]
+		switch {
+		case !ok || p.ver != v:
+			if a.Ws.Editor.autoVer == nil {
+				a.Ws.Editor.autoVer = map[*docs.Doc]autoSave{}
+			}
+			a.Ws.Editor.autoVer[d] = autoSave{v, now}
+			up := a.W.Update
+			time.AfterFunc(AutoSaveDelay, func() { up(func() {}) })
+		case now.Sub(p.at) >= AutoSaveDelay:
+			delete(a.Ws.Editor.autoVer, d)
+			a.autoWrite(d, false) // 打字中间停一下，不动尾空白
+		}
+	}
+}
+
+// autoSave 是一个文件最后一次改动的版本和时间。
+type autoSave struct {
+	ver uint64
+	at  time.Time
+}
+
+// canAutoSave：改过的、能写的文件标签，磁盘上没被别处改过（那要用户自己决定覆不覆盖）。
+func canAutoSave(d *docs.Doc) bool {
+	return d.Kind == docs.File && d.Editable() && d.Modified() && !d.NeedsOverwrite()
+}
+
+// autoWrite 自动保存一个文件：不弹"已保存"，出错照样提示。tidy 时先整理（切走时；停手后的不整理）。
+func (a *App) autoWrite(d *docs.Doc, tidy bool) {
+	if tidy {
+		a.TidyDoc(d)
+	}
+	if err := a.diskWrite(d, d.Write); err != nil {
+		if ue := (*docs.UnencodableError)(nil); errors.As(err, &ue) { // 不弹问话：⌘S 时再问要不要转成 UTF-8
+			a.Ws.Toast = i18n.Tf("%s 没自动保存：%v", d.Title, err)
+			return
+		}
+		a.Fail(i18n.T("自动保存失败"), err)
+		return
+	}
+	a.refreshSaved(d)
+}

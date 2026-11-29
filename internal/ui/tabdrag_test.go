@@ -52,7 +52,7 @@ func TestTabDrag(t *testing.T) {
 	a.OpenFile(r, "a.txt", true)
 	u := a.OpenFile(r, "u.txt", false) // 预览标签
 	wait("三个标签读好", func() bool {
-		return len(a.Ws.Docs) == 3 && !slices.ContainsFunc(a.Ws.Docs, func(d *docs.Doc) bool { return d.Buf == nil })
+		return len(uitest.Docs(a)) == 3 && !slices.ContainsFunc(uitest.Docs(a), func(d *docs.Doc) bool { return d.Buf == nil })
 	})
 	a.SelectDoc(1)
 	tt.Frame()
@@ -60,7 +60,7 @@ func TestTabDrag(t *testing.T) {
 
 	// 拖着时不动；松开在 README 上：u.txt 到最前面
 	dragTo(t, tt, "标签 u.txt", "标签 README.md", 0.3)
-	if got := titles(a.Ws.Docs); !slices.Equal(got, []string{"u.txt", "README.md", "a.txt"}) {
+	if got := titles(uitest.Docs(a)); !slices.Equal(got, []string{"u.txt", "README.md", "a.txt"}) {
 		t.Fatalf("拖到最前面后：%q", got)
 	}
 	if a.CurrentDoc() != cur {
@@ -68,7 +68,7 @@ func TestTabDrag(t *testing.T) {
 	}
 	// 往右拖：README 到 a.txt 的位置
 	dragTo(t, tt, "标签 README.md", "标签 a.txt", 0.7)
-	if got := titles(a.Ws.Docs); !slices.Equal(got, []string{"u.txt", "a.txt", "README.md"}) {
+	if got := titles(uitest.Docs(a)); !slices.Equal(got, []string{"u.txt", "a.txt", "README.md"}) {
 		t.Fatalf("往右拖后：%q", got)
 	}
 	// 按下不怎么动是点：选中，不换位置
@@ -77,8 +77,8 @@ func TestTabDrag(t *testing.T) {
 	tt.Move(f.X+f.W/2+1, f.Y+f.H/2)
 	tt.Release(f.X+f.W/2+1, f.Y+f.H/2)
 	tt.Frame()
-	if a.CurrentDoc() != u || titles(a.Ws.Docs)[0] != "u.txt" {
-		t.Errorf("点一下：当前 %q，顺序 %q", a.CurrentDoc().Title, titles(a.Ws.Docs))
+	if a.CurrentDoc() != u || titles(uitest.Docs(a))[0] != "u.txt" {
+		t.Errorf("点一下：当前 %q，顺序 %q", a.CurrentDoc().Title, titles(uitest.Docs(a)))
 	}
 
 	st, err := uitest.LoadState(state)
@@ -106,7 +106,7 @@ func TestTabDrag(t *testing.T) {
 		t.Fatal("输入后应是没保存的")
 	}
 	mustRightClick(t, tt, "标签 a.txt", "关闭已保存的")
-	if got := titles(a.Ws.Docs); !slices.Equal(got, []string{"a.txt"}) || !tt.HasText("关了 2 个已保存的标签，1 个没保存的留着") {
+	if got := titles(uitest.Docs(a)); !slices.Equal(got, []string{"a.txt"}) || !tt.HasText("关了 2 个已保存的标签，1 个没保存的留着") {
 		t.Fatalf("关闭已保存的：%q texts=%q", got, tt.Texts())
 	}
 	// ⌥⌘W：README 关掉，a.txt 留着
@@ -114,7 +114,7 @@ func TestTabDrag(t *testing.T) {
 	wait("README 读好", func() bool { d := a.CurrentDoc(); return d != nil && d.Buf != nil })
 	tt.Key(wui.Cmd|wui.Alt, wui.KeyW)
 	tt.Frame()
-	if got := titles(a.Ws.Docs); !slices.Equal(got, []string{"a.txt"}) {
+	if got := titles(uitest.Docs(a)); !slices.Equal(got, []string{"a.txt"}) {
 		t.Fatalf("⌥⌘W 后：%q", got)
 	}
 
@@ -125,8 +125,8 @@ func TestTabDrag(t *testing.T) {
 	a.Close()
 	b, _, wait2 := newUI(t, ws, state)
 	b.Start()
-	wait2("标签放回去", func() bool { return len(b.Ws.Docs) == 2 })
-	if got := titles(b.Ws.Docs); !slices.Equal(got, []string{"README.md", "a.txt"}) {
+	wait2("标签放回去", func() bool { return len(uitest.Docs(b)) == 2 })
+	if got := titles(uitest.Docs(b)); !slices.Equal(got, []string{"README.md", "a.txt"}) {
 		t.Errorf("重开后的顺序：%q", got)
 	}
 }

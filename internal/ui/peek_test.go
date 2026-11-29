@@ -56,10 +56,10 @@ func TestPeekCardUI(t *testing.T) {
 	}
 	tt.Key(0, wui.KeyEscape)
 	tt.Frame()
-	if a.Ws.Peek.Doc != nil || shown(tt, "第 1 / 1 处改动") {
-		t.Fatalf("Esc 该关：%+v", a.Ws.Peek)
+	if uitest.PeekDoc(a) != nil || shown(tt, "第 1 / 1 处改动") {
+		t.Fatalf("Esc 该关：%+v", uitest.Peek(a))
 	}
-	if a.TogglePeek(d, 4) || a.Ws.Peek.Doc != nil { // 不接：ged 照旧选中那一行
+	if a.TogglePeek(d, 4) || uitest.PeekDoc(a) != nil { // 不接：ged 照旧选中那一行
 		t.Error("块外的行号不该开卡")
 	}
 }

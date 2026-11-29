@@ -174,18 +174,18 @@ func TestTabsPreviewSaveReopen(t *testing.T) {
 	d1 := a.OpenFile(r, "README.md", false)
 	wait("读 README", func() bool { return !d1.Loading })
 	d2 := a.OpenFile(r, "a.txt", false)
-	if len(a.Ws.Docs) != 1 || a.CurrentDoc() != d2 {
-		t.Fatalf("预览没顶掉：%d 个标签", len(a.Ws.Docs))
+	if len(a.Ws.Editor.Docs) != 1 || a.CurrentDoc() != d2 {
+		t.Fatalf("预览没顶掉：%d 个标签", len(a.Ws.Editor.Docs))
 	}
 	wait("读 a.txt", func() bool { return !d2.Loading })
 	a.OpenFile(r, "a.txt", true)
-	if len(a.Ws.Docs) != 1 || !d2.Pinned {
+	if len(a.Ws.Editor.Docs) != 1 || !d2.Pinned {
 		t.Fatal("再打开同一个文件应固定它")
 	}
 	d3 := a.OpenFile(r, "README.md", false)
 	wait("读 README", func() bool { return !d3.Loading })
-	if len(a.Ws.Docs) != 2 {
-		t.Fatalf("固定的标签被顶掉了：%d", len(a.Ws.Docs))
+	if len(a.Ws.Editor.Docs) != 2 {
+		t.Fatalf("固定的标签被顶掉了：%d", len(a.Ws.Editor.Docs))
 	}
 
 	// ‹ ›
@@ -219,8 +219,8 @@ func TestTabsPreviewSaveReopen(t *testing.T) {
 	// 改过的标签关的时候先问；关全部留下改过的
 	d2.Buf.Set("x" + d2.Buf.String())
 	a.Exec("file.closeAll")
-	if len(a.Ws.Docs) != 1 || a.Ws.Toast != "1 个没保存的标签留着了" {
-		t.Fatalf("关全部后 %d 个标签，toast %q", len(a.Ws.Docs), a.Ws.Toast)
+	if len(a.Ws.Editor.Docs) != 1 || a.Ws.Toast != "1 个没保存的标签留着了" {
+		t.Fatalf("关全部后 %d 个标签，toast %q", len(a.Ws.Editor.Docs), a.Ws.Toast)
 	}
 	a.Exec("file.close")
 	if a.CloseAsking() == nil || a.CloseAsking().Doc != d2 {
@@ -228,8 +228,8 @@ func TestTabsPreviewSaveReopen(t *testing.T) {
 	}
 	a.Dismiss(a.CloseAsking())
 	a.RemoveDoc(d2)
-	if len(a.Ws.Docs) != 0 || a.Ws.DocSel != -1 {
-		t.Fatalf("关完还有 %d 个，DocSel=%d", len(a.Ws.Docs), a.Ws.DocSel)
+	if len(a.Ws.Editor.Docs) != 0 || a.Ws.Editor.Sel != -1 {
+		t.Fatalf("关完还有 %d 个，DocSel=%d", len(a.Ws.Editor.Docs), a.Ws.Editor.Sel)
 	}
 
 	// ⇧⌘T 按关的顺序倒着重开
@@ -238,10 +238,10 @@ func TestTabsPreviewSaveReopen(t *testing.T) {
 		t.Fatalf("重开的是 %+v", d)
 	}
 	a.Exec("file.reopen")
-	if d := a.CurrentDoc(); d == nil || d.Rel != "README.md" || len(a.Ws.Docs) != 2 {
+	if d := a.CurrentDoc(); d == nil || d.Rel != "README.md" || len(a.Ws.Editor.Docs) != 2 {
 		t.Fatalf("第二次重开的是 %+v", d)
 	}
-	wait("重开的标签读完", func() bool { return !a.Ws.Docs[0].Loading && !a.Ws.Docs[1].Loading })
+	wait("重开的标签读完", func() bool { return !a.Ws.Editor.Docs[0].Loading && !a.Ws.Editor.Docs[1].Loading })
 }
 
 func TestDiffTabsFollowStatus(t *testing.T) {
@@ -288,7 +288,7 @@ func TestDiffTabsFollowStatus(t *testing.T) {
 	// 暂存之后未暂存的那项没了：标签留着，显示说明
 	a.Stage(r, "a.txt")
 	wait("暂存", func() bool { return idle(r)() && r.Status.Staged == 1 })
-	if d.Info != GoneNote || d.DiffModel != nil || len(a.Ws.Docs) != 1 {
+	if d.Info != GoneNote || d.DiffModel != nil || len(a.Ws.Editor.Docs) != 1 {
 		t.Fatalf("改动没了之后 Info=%q", d.Info)
 	}
 	// 选中的那行挪走了：停在它原来的下一行（u.txt），不丢选中

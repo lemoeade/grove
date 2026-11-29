@@ -46,7 +46,7 @@ func (a *App) OpenEditorRows() []OpenEditorRow {
 
 // OpenEditorCurrent 是不是有键盘那组的当前标签（这一行画成选中的）；别的组的当前标签不另标。
 func (a *App) OpenEditorCurrent(r OpenEditorRow) bool {
-	return r.Doc != nil && r.G == a.Ws.Grp && r.I == a.Ws.DocSel
+	return r.Doc != nil && r.G == a.Ws.Editor.Grp && r.I == a.Ws.Editor.Sel
 }
 
 // PickOpenEditor 是点了打开的编辑器的一行：换到那组、那个标签，键盘给编辑器（这一段不拿键盘）。

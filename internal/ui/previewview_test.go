@@ -8,6 +8,7 @@ import (
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/testutil"
 	"github.com/lemoeade/grove/internal/text"
+	"github.com/lemoeade/grove/internal/uitest"
 )
 
 // 预览标签被顶掉再点回来，接着看原来的地方；搜索结果那样指明了行的照跳。
@@ -30,8 +31,8 @@ func TestPreviewResumesView(t *testing.T) {
 		t.Helper()
 		open("b.txt")
 		tt.Frame()
-		if len(a.Ws.Docs) != 1 {
-			t.Fatalf("预览没有顶掉上一个：%d 个标签", len(a.Ws.Docs))
+		if len(uitest.Docs(a)) != 1 {
+			t.Fatalf("预览没有顶掉上一个：%d 个标签", len(uitest.Docs(a)))
 		}
 	}
 

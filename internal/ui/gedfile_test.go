@@ -284,7 +284,7 @@ func TestGedFileMarks(t *testing.T) {
 	box, lh := g.Bounds(), g.RowHeight()
 	tt.ClickAt(box.X+6, box.Y+4.5*lh-g.ScrollY)
 	tt.Frame()
-	if a.Ws.Peek.Doc != d {
+	if uitest.PeekDoc(a) != d {
 		t.Fatal("点改了的那行的行号没开卡")
 	}
 	if !tt.HasText(i18n.Tf("第 %d / %d 处改动", 1, 1)) {
@@ -292,7 +292,7 @@ func TestGedFileMarks(t *testing.T) {
 	}
 	tt.ClickAt(box.X+6, box.Y+4.5*lh-g.ScrollY)
 	tt.Frame()
-	if a.Ws.Peek.Doc != nil {
+	if uitest.PeekDoc(a) != nil {
 		t.Error("再点没关卡")
 	}
 

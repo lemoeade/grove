@@ -73,8 +73,8 @@ func TestSwitchWorkspace(t *testing.T) {
 	if a.W.SettingsWin != settingsWin {
 		t.Errorf("换工作区丢了设置窗口：%p", a.W.SettingsWin)
 	}
-	if a.Ws.Leave != nil || a.Ws.WsPath != wsB || a.WsName() != "乙" || !slices.Equal(repoRoots(a), []string{rb.Root}) || len(a.Ws.Docs) != 0 {
-		t.Fatalf("换到乙：leave=%+v ws=%s repos=%v docs=%d", a.Ws.Leave, a.Ws.WsPath, repoRoots(a), len(a.Ws.Docs))
+	if a.Ws.Leave != nil || a.Ws.WsPath != wsB || a.WsName() != "乙" || !slices.Equal(repoRoots(a), []string{rb.Root}) || len(a.Ws.Editor.Docs) != 0 {
+		t.Fatalf("换到乙：leave=%+v ws=%s repos=%v docs=%d", a.Ws.Leave, a.Ws.WsPath, repoRoots(a), len(a.Ws.Editor.Docs))
 	}
 	if a.Ws.Toast != "已打开工作区 乙" || len(a.Ws.Added) != 0 {
 		t.Errorf("toast=%q added=%v", a.Ws.Toast, a.Ws.Added)
@@ -231,8 +231,8 @@ func TestLeave(t *testing.T) {
 	}
 	a.RequestLeave("") // 等的时候再按退出：不打断
 	wait("中断后换到乙", func() bool { return a.Ws.WsPath == wsB })
-	if a.Ws.Leave != nil || len(a.Ws.Docs) != 0 || !strings.Contains(a.W.Output[len(a.W.Output)-1].Text, "已取消：慢命令") {
-		t.Errorf("换过去之后：leave=%+v docs=%d", a.Ws.Leave, len(a.Ws.Docs))
+	if a.Ws.Leave != nil || len(a.Ws.Editor.Docs) != 0 || !strings.Contains(a.W.Output[len(a.W.Output)-1].Text, "已取消：慢命令") {
+		t.Errorf("换过去之后：leave=%+v docs=%d", a.Ws.Leave, len(a.Ws.Editor.Docs))
 	}
 
 	// 什么都没有：直接退出

@@ -89,7 +89,7 @@ func TestTreeMultiSelect(t *testing.T) {
 		tt.Frame()
 	}
 	fileDoc := func(rel string) *docs.Doc {
-		for _, d := range a.Ws.Docs {
+		for _, d := range uitest.Docs(a) {
 			if d.Kind == docs.File && d.Rel == rel {
 				return d
 			}
@@ -109,8 +109,8 @@ func TestTreeMultiSelect(t *testing.T) {
 	expect("⌘点加两行", "alpha:alpha.txt", "beta:beta.go", "gamma:gamma.md")
 	click(wui.Cmd, "beta.go")
 	expect("⌘点取消", "alpha:alpha.txt", "gamma:gamma.md")
-	if len(a.Ws.Docs) != 0 {
-		t.Fatalf("⌘点不该打开文件：%d 个标签", len(a.Ws.Docs))
+	if len(uitest.Docs(a)) != 0 {
+		t.Fatalf("⌘点不该打开文件：%d 个标签", len(uitest.Docs(a)))
 	}
 
 	// 右键选中的一行：菜单作用于选中的两行
@@ -129,7 +129,7 @@ func TestTreeMultiSelect(t *testing.T) {
 	menu("gamma.md", "查看 1 个文件的 diff") // gamma.md 没改过
 	wait("alpha.txt 的 diff", func() bool {
 		d := a.CurrentDoc()
-		return len(a.Ws.Docs) == 1 && d != nil && d.Kind == docs.Diff && d.Rel == "alpha.txt"
+		return len(uitest.Docs(a)) == 1 && d != nil && d.Kind == docs.Diff && d.Rel == "alpha.txt"
 	})
 	// 右键没选中的一行：菜单只对它，原来的多选留着（VS Code 也这样）
 	before := chosen()
@@ -153,7 +153,7 @@ func TestTreeMultiSelect(t *testing.T) {
 		t.Fatalf("打不开：alert=%v %q", a.Alerting() != nil, a.AlertShown().Title)
 	}
 	a.Dismiss(a.Alerting())
-	if len(a.Ws.Docs) != 0 {
+	if len(uitest.Docs(a)) != 0 {
 		t.Fatal("右键不该预览")
 	}
 

@@ -42,8 +42,8 @@ func TestMirrorTabs(t *testing.T) {
 	if m == d || m.Copy != 1 || d.Copy != 0 || m.Buf != d.Buf || m.Base != d.Base || m.Key() == d.Key() || !m.Pinned {
 		t.Fatalf("镜像：copy %d，共用缓冲区 %v、基准 %v", m.Copy, m.Buf == d.Buf, m.Base == d.Base)
 	}
-	if m.CaretPos().Line != 5 || a.GroupOf(m) != a.Ws.Grp || !a.WantsFocus(FocusEditor) {
-		t.Fatalf("镜像的光标 %+v，键盘在镜像那组 %v", m.CaretPos(), a.GroupOf(m) == a.Ws.Grp)
+	if m.CaretPos().Line != 5 || a.GroupOf(m) != a.Ws.Editor.Grp || !a.WantsFocus(FocusEditor) {
+		t.Fatalf("镜像的光标 %+v，键盘在镜像那组 %v", m.CaretPos(), a.GroupOf(m) == a.Ws.Editor.Grp)
 	}
 	m.GoTo(text.Pos{Line: 30})
 	if d.CaretPos().Line != 5 {
@@ -99,8 +99,8 @@ func TestMirrorTabs(t *testing.T) {
 	}
 	// 关正本：不问（改动还在镜像里），镜像提成正本；关最后一份才问
 	a.CloseDoc(d)
-	if a.CloseAsking() != nil || a.GroupOf(d) != nil || m.Copy != 0 || a.Split() || len(a.Ws.closed) != 0 {
-		t.Fatalf("关正本：问了 %v，镜像 copy %d，分屏 %v，⇧⌘T 记了 %d", a.CloseAsking() != nil, m.Copy, a.Split(), len(a.Ws.closed))
+	if a.CloseAsking() != nil || a.GroupOf(d) != nil || m.Copy != 0 || a.Split() || len(a.Ws.Editor.closed) != 0 {
+		t.Fatalf("关正本：问了 %v，镜像 copy %d，分屏 %v，⇧⌘T 记了 %d", a.CloseAsking() != nil, m.Copy, a.Split(), len(a.Ws.Editor.closed))
 	}
 	if x := a.OpenFile(r, "a.txt", true); x != m {
 		t.Fatal("打开文件没找提上来的那份")

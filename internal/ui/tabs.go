@@ -81,7 +81,7 @@ func groupCard(a *app.App, c *wui.Context, g *app.Group) {
 	if d == nil {
 		gv.tabShown = nil // 标签都关了：别留着最后那个（连同它的缓冲区）
 	}
-	split, focused := a.Split(), g == a.Ws.Grp
+	split, focused := a.Split(), g == a.FocusedGroup()
 	// 分屏时程序换了组（搬标签、收组、‹ ›）：先把键盘给这张卡片，内容里的编辑器再拿过去；Diff、预览、图片
 	// 拿不了也行，键盘至少离开了原来那组，回去点它才算进去
 	want := split && focused && a.WantsFocus(app.FocusEditor) && d != nil && !d.Loading
@@ -372,7 +372,7 @@ func tab(a *app.App, c *wui.Context, g *app.Group, i int, d *docs.Doc, active bo
 			wui.Text(c, r.Name+" /").FontSize(11).TextColor(t.TextMuted).SingleLine().Shrink(0).Margin(0, 0, textNudge, 0)
 		}
 		fg := panelTabColor(c, el, active)
-		if active && g != a.Ws.Grp && !hover { // 别的组的当前标签也是灰的：键盘不在那儿
+		if active && g != a.FocusedGroup() && !hover { // 别的组的当前标签也是灰的：键盘不在那儿
 			fg = t.TextMuted
 		}
 		title := panelTabText(c, d.Title, fg)

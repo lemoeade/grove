@@ -66,17 +66,17 @@ func TestEditorGroups(t *testing.T) {
 	at := a.OpenFile(r, "a.txt", true)
 	wait("读完", func() bool { return !readme.Loading && !at.Loading })
 
-	if a.Split() || len(a.Groups()) != 1 || !slices.Equal(a.AllDocs(), a.Ws.Docs) {
+	if a.Split() || len(a.Groups()) != 1 || !slices.Equal(a.AllDocs(), a.Ws.Editor.Docs) {
 		t.Fatal("一开始只有一组")
 	}
 	// ⌘\：a.txt 搬到右边
-	first := a.Ws.Grp
+	first := a.Ws.Editor.Grp
 	a.SplitEditor(true)
 	if got := groupTitles(a); !slices.Equal(got[0], []string{"README.md"}) || !slices.Equal(got[1], []string{"a.txt"}) || len(got) != 2 {
 		t.Fatalf("⌘\\ 之后：%q", got)
 	}
-	if !a.Ws.Ed.Row || a.Ws.Ed.Ratio != 0.5 || a.Ws.Grp == first || a.CurrentDoc() != at || !a.WantsFocus(FocusEditor) {
-		t.Fatalf("右边的新组：row=%v ratio=%v 当前 %v", a.Ws.Ed.Row, a.Ws.Ed.Ratio, a.CurrentDoc().Title)
+	if !a.Ws.Editor.Ed.Row || a.Ws.Editor.Ed.Ratio != 0.5 || a.Ws.Editor.Grp == first || a.CurrentDoc() != at || !a.WantsFocus(FocusEditor) {
+		t.Fatalf("右边的新组：row=%v ratio=%v 当前 %v", a.Ws.Editor.Ed.Row, a.Ws.Editor.Ed.Ratio, a.CurrentDoc().Title)
 	}
 	// 只有一个标签：分不出来
 	a.SplitEditor(false)
@@ -90,15 +90,15 @@ func TestEditorGroups(t *testing.T) {
 		t.Fatalf("回到左边：当前 %v", a.CurrentDoc().Title)
 	}
 	u := a.OpenFile(r, "u.txt", true)
-	a.Ws.Grp.H = 2*MinGroupH - 1
+	a.Ws.Editor.Grp.H = 2*MinGroupH - 1
 	a.SplitEditor(false)
 	if a.Ws.Toast != "这一组太小，分不开了" || len(a.Groups()) != 2 {
 		t.Fatalf("太小也分了：%q", groupTitles(a))
 	}
-	a.Ws.Grp.H = 600
+	a.Ws.Editor.Grp.H = 600
 	a.SplitEditor(false)
 	if got := groupTitles(a); len(got) != 3 || !slices.Equal(got[0], []string{"README.md"}) || !slices.Equal(got[1], []string{"u.txt"}) ||
-		!slices.Equal(got[2], []string{"a.txt"}) || a.Ws.Ed.A.Row || a.Ws.Ed.A.G != nil {
+		!slices.Equal(got[2], []string{"a.txt"}) || a.Ws.Editor.Ed.A.Row || a.Ws.Editor.Ed.A.G != nil {
 		t.Fatalf("嵌套分屏：%q", got)
 	}
 	if !slices.Equal(titlesOf(a.AllDocs()), []string{"README.md", "u.txt", "a.txt"}) {
@@ -107,7 +107,7 @@ func TestEditorGroups(t *testing.T) {
 
 	// 打开已经在右边的 a.txt：键盘跳过去；‹ 回到 u.txt 那组
 	a.OpenFile(r, "a.txt", true)
-	right := a.Ws.Grp
+	right := a.Ws.Editor.Grp
 	if a.CurrentDoc() != at || slices.Contains(a.Groups()[:2], right) {
 		t.Fatalf("打开开着的文件：当前 %v", a.CurrentDoc().Title)
 	}
@@ -127,7 +127,7 @@ func TestEditorGroups(t *testing.T) {
 	if got := groupTitles(a); len(got) != 2 || !slices.Equal(got[0], []string{"u.txt"}) || !slices.Equal(got[1], []string{"a.txt", "README.md"}) {
 		t.Fatalf("拖到中间：%q", got)
 	}
-	if a.Ws.Grp != right || a.CurrentDoc() != readme || !a.Ws.Ed.Row {
+	if a.Ws.Editor.Grp != right || a.CurrentDoc() != readme || !a.Ws.Editor.Ed.Row {
 		t.Fatalf("键盘跟着标签：当前 %v", a.CurrentDoc().Title)
 	}
 	// 拖 a.txt 到左边那组的上边：左边又上下分开，a.txt 在上
@@ -146,7 +146,7 @@ func TestEditorGroups(t *testing.T) {
 	// 关组里最后一个标签：组收起，兄弟占满，键盘到兄弟
 	a.FocusGroup(a.GroupOf(at))
 	a.RemoveDoc(at)
-	if a.Split() || a.CurrentDoc() == nil || !slices.Equal(titlesOf(a.Ws.Docs), []string{"README.md", "u.txt"}) {
+	if a.Split() || a.CurrentDoc() == nil || !slices.Equal(titlesOf(a.Ws.Editor.Docs), []string{"README.md", "u.txt"}) {
 		t.Fatalf("关了最后一个：%q，当前 %v", groupTitles(a), a.CurrentDoc())
 	}
 
@@ -168,8 +168,8 @@ func TestEditorGroups(t *testing.T) {
 	a.FocusGroup(a.Groups()[0])
 	cur = a.CurrentDoc()
 	a.MergeGroups()
-	if a.Split() || !slices.Equal(titlesOf(a.Ws.Docs), []string{"README.md", "a.txt"}) || a.CurrentDoc() != cur {
-		t.Fatalf("合并：%q，当前 %v", titlesOf(a.Ws.Docs), a.CurrentDoc().Title)
+	if a.Split() || !slices.Equal(titlesOf(a.Ws.Editor.Docs), []string{"README.md", "a.txt"}) || a.CurrentDoc() != cur {
+		t.Fatalf("合并：%q，当前 %v", titlesOf(a.Ws.Editor.Docs), a.CurrentDoc().Title)
 	}
 	_ = root
 }
@@ -195,8 +195,8 @@ func TestEditorLayoutRoundTrip(t *testing.T) {
 	wait("读完", func() bool { return !at.Loading && !u.Loading })
 	a.SplitEditor(true) // 右边 u.txt
 	diff := a.OpenDiff(r, git.Change{Kind: git.Unstaged, Path: "a.txt"}, true)
-	a.DropDoc(at, a.Ws.Grp, SideBottom) // 右边上下：u.txt + Diff / a.txt
-	a.Ws.Ed.Ratio = 0.3
+	a.DropDoc(at, a.Ws.Editor.Grp, SideBottom) // 右边上下：u.txt + Diff / a.txt
+	a.Ws.Editor.Ed.Ratio = 0.3
 	if got := groupTitles(a); len(got) != 3 || !slices.Equal(got[2], []string{"a.txt"}) {
 		t.Fatalf("分好的：%q", got)
 	}
@@ -226,8 +226,8 @@ func TestEditorLayoutRoundTrip(t *testing.T) {
 		!slices.Equal(got[2], []string{"a.txt"}) {
 		t.Fatalf("重开的组：%q", got)
 	}
-	if !b.Ws.Ed.Row || b.Ws.Ed.Ratio != 0.3 || b.Ws.Ed.B.Row || b.Ws.Grp != b.Groups()[1] || b.CurrentDoc().Kind != docs.Diff {
-		t.Fatalf("重开的树：row=%v ratio=%v 当前 %v", b.Ws.Ed.Row, b.Ws.Ed.Ratio, b.CurrentDoc().Title)
+	if !b.Ws.Editor.Ed.Row || b.Ws.Editor.Ed.Ratio != 0.3 || b.Ws.Editor.Ed.B.Row || b.Ws.Editor.Grp != b.Groups()[1] || b.CurrentDoc().Kind != docs.Diff {
+		t.Fatalf("重开的树：row=%v ratio=%v 当前 %v", b.Ws.Editor.Ed.Row, b.Ws.Editor.Ed.Ratio, b.CurrentDoc().Title)
 	}
 
 	// u.txt 没了：右上那组不要，右边只剩 a.txt 那组（先关掉 Diff，那组只剩 u.txt）
@@ -254,7 +254,7 @@ func TestEditorLayoutRoundTrip(t *testing.T) {
 	t.Cleanup(d.Close)
 	d.Ws.saved = old
 	d.restoreTabs()
-	if d.Split() || len(d.Ws.Docs) != 1 {
+	if d.Split() || len(d.Ws.Editor.Docs) != 1 {
 		t.Fatalf("老会话：%q", groupTitles(d))
 	}
 }
@@ -280,18 +280,18 @@ func TestOpenSide(t *testing.T) {
 	if a.Split() || a.CurrentDoc() != readme || !readme.Pinned {
 		t.Fatalf("没有标签时：%q", groupTitles(a))
 	}
-	left := a.Ws.Grp
+	left := a.Ws.Editor.Grp
 	at := a.OpenFileSide(r, "a.txt")
 	if got := groupTitles(a); len(got) != 2 || !slices.Equal(got[0], []string{"README.md"}) || !slices.Equal(got[1], []string{"a.txt"}) {
 		t.Fatalf("在侧边开 a.txt：%q", got)
 	}
-	right := a.Ws.Grp
-	if !a.Ws.Ed.Row || a.Ws.Ed.A.G != left || a.Ws.Ed.B.G != right || a.CurrentDoc() != at || !at.Pinned || !a.WantsFocus(FocusEditor) {
-		t.Fatalf("右边的新组：row=%v 当前 %v", a.Ws.Ed.Row, a.CurrentDoc().Title)
+	right := a.Ws.Editor.Grp
+	if !a.Ws.Editor.Ed.Row || a.Ws.Editor.Ed.A.G != left || a.Ws.Editor.Ed.B.G != right || a.CurrentDoc() != at || !at.Pinned || !a.WantsFocus(FocusEditor) {
+		t.Fatalf("右边的新组：row=%v 当前 %v", a.Ws.Editor.Ed.Row, a.CurrentDoc().Title)
 	}
 	// 键盘在右边（最后一组）：进现有的右组
 	u := a.OpenFileSide(r, "u.txt")
-	if got := groupTitles(a); len(got) != 2 || !slices.Equal(got[1], []string{"a.txt", "u.txt"}) || a.Ws.Grp != right || a.CurrentDoc() != u {
+	if got := groupTitles(a); len(got) != 2 || !slices.Equal(got[1], []string{"a.txt", "u.txt"}) || a.Ws.Editor.Grp != right || a.CurrentDoc() != u {
 		t.Fatalf("再在侧边开 u.txt：%q", got)
 	}
 
@@ -300,26 +300,26 @@ func TestOpenSide(t *testing.T) {
 	b := a.OpenFile(r, "b.txt", true)
 	a.OpenFileSide(r, "README.md")
 	if got := groupTitles(a); len(got) != 2 || !slices.Equal(got[0], []string{"b.txt"}) || !slices.Equal(got[1], []string{"a.txt", "u.txt", "README.md"}) ||
-		a.Ws.Grp != right || a.CurrentDoc() != readme {
+		a.Ws.Editor.Grp != right || a.CurrentDoc() != readme {
 		t.Fatalf("搬到右组：%q", got)
 	}
 	// 左组只剩它一个：只提示
 	a.FocusGroup(left)
 	a.Ws.Toast = ""
 	a.OpenFileSide(r, "b.txt")
-	if got := groupTitles(a); len(got) != 2 || !slices.Equal(got[0], []string{"b.txt"}) || a.Ws.Grp != left || a.CurrentDoc() != b ||
+	if got := groupTitles(a); len(got) != 2 || !slices.Equal(got[0], []string{"b.txt"}) || a.Ws.Editor.Grp != left || a.CurrentDoc() != b ||
 		a.Ws.Toast != "这一组只有一个标签，分不出新的一组" {
 		t.Fatalf("只有一个标签：%q %q", got, a.Ws.Toast)
 	}
 	// 开在右组的：跳过去选中它
 	a.OpenFileSide(r, "a.txt")
-	if got := groupTitles(a); len(got) != 2 || len(got[1]) != 3 || a.Ws.Grp != right || a.CurrentDoc() != at {
+	if got := groupTitles(a); len(got) != 2 || len(got[1]) != 3 || a.Ws.Editor.Grp != right || a.CurrentDoc() != at {
 		t.Fatalf("开在右组的：%q，当前 %v", got, a.CurrentDoc().Title)
 	}
 
 	// 一组、太小：提示，开在这组
 	a.MergeGroups()
-	a.Ws.Grp.W = 2*MinGroupW - 1
+	a.Ws.Editor.Grp.W = 2*MinGroupW - 1
 	a.Ws.Toast = ""
 	c := a.OpenFileSide(r, "c.txt")
 	if a.Split() || a.CurrentDoc() != c || !c.Pinned || a.Ws.Toast != "这一组太小，分不开了" {
@@ -327,11 +327,11 @@ func TestOpenSide(t *testing.T) {
 	}
 
 	// 多选两个：都进新分出的右组，最后一个当前
-	a.Ws.Grp.W = 800
-	n := len(a.Ws.Docs)
+	a.Ws.Editor.Grp.W = 800
+	n := len(a.Ws.Editor.Docs)
 	a.OpenRowsSide([]TreeRow{{Repo: r, Row: files.Row{Path: "d.txt"}}, {Repo: r, Row: files.Row{Path: "docs", Dir: true}}, {Repo: r, Row: files.Row{Path: "e.txt"}}})
 	if got := groupTitles(a); len(got) != 2 || len(got[0]) != n || !slices.Equal(got[1], []string{"d.txt", "e.txt"}) ||
-		a.CurrentDoc().Title != "e.txt" || a.Ws.Grp != a.Ws.Ed.B.G {
+		a.CurrentDoc().Title != "e.txt" || a.Ws.Editor.Grp != a.Ws.Editor.Ed.B.G {
 		t.Fatalf("多选在侧边打开：%q，当前 %v", got, a.CurrentDoc().Title)
 	}
 }
@@ -351,7 +351,7 @@ func TestSplitDoc(t *testing.T) {
 		s          Side
 		row, first bool
 	}{{SideRight, true, false}, {SideLeft, true, true}, {SideBottom, false, false}, {SideTop, false, true}} {
-		old := a.Ws.Grp
+		old := a.Ws.Editor.Grp
 		if !a.CanSplit(at, c.s) {
 			t.Fatalf("%v：不能分", c.s)
 		}
@@ -361,8 +361,8 @@ func TestSplitDoc(t *testing.T) {
 		if c.first {
 			want = [2]*Group{nn, old}
 		}
-		if a.Ws.Ed.G != nil || a.Ws.Ed.Row != c.row || [2]*Group{a.Ws.Ed.A.G, a.Ws.Ed.B.G} != want || a.Ws.Grp != nn || a.CurrentDoc() != at || !a.WantsFocus(FocusEditor) {
-			t.Fatalf("%v：row=%v，%q，当前 %v", c.s, a.Ws.Ed.Row, groupTitles(a), a.CurrentDoc().Title)
+		if a.Ws.Editor.Ed.G != nil || a.Ws.Editor.Ed.Row != c.row || [2]*Group{a.Ws.Editor.Ed.A.G, a.Ws.Editor.Ed.B.G} != want || a.Ws.Editor.Grp != nn || a.CurrentDoc() != at || !a.WantsFocus(FocusEditor) {
+			t.Fatalf("%v：row=%v，%q，当前 %v", c.s, a.Ws.Editor.Ed.Row, groupTitles(a), a.CurrentDoc().Title)
 		}
 		if a.CanSplit(at, SideRight) || a.CanSplit(at, SideBottom) {
 			t.Fatalf("%v：只有它一个的组还能分", c.s)
@@ -373,13 +373,13 @@ func TestSplitDoc(t *testing.T) {
 	// 不在键盘那组的：分它自己那组
 	a.SelectDoc(0)
 	a.SplitDoc(at, SideBottom)
-	if got := groupTitles(a); len(got) != 2 || !slices.Equal(got[1], []string{"a.txt"}) || a.Ws.Ed.Row || a.CurrentDoc() != at {
+	if got := groupTitles(a); len(got) != 2 || !slices.Equal(got[1], []string{"a.txt"}) || a.Ws.Editor.Ed.Row || a.CurrentDoc() != at {
 		t.Fatalf("分当前标签以外的：%q", got)
 	}
 	a.MergeGroups()
 
 	// 太小：那个方向灰，另一个方向能分；不是四个方向之一的不算
-	a.Ws.Grp.W, a.Ws.Grp.H = 2*MinGroupW-1, 600
+	a.Ws.Editor.Grp.W, a.Ws.Editor.Grp.H = 2*MinGroupW-1, 600
 	if a.CanSplit(at, SideLeft) || a.CanSplit(at, SideRight) || !a.CanSplit(at, SideTop) || a.CanSplit(at, SideCenter) || a.CanSplit(at, SideNone) {
 		t.Fatal("太窄时：左右该灰、上下能分")
 	}

@@ -132,8 +132,8 @@ func TestOpenArgs(t *testing.T) {
 	os.WriteFile(otherWs, []byte(`{"folders":[]}`), 0o644)
 	a.OpenArg(otherWs) // 别的工作区文件：换过去；打不开（没有 folders）就报错，还在这个工作区
 	tt.Frame()
-	if a.Alerting() == nil || !strings.Contains(a.AlertShown().Msg, "没有 folders") || a.Ws.WsPath != ws || len(a.Ws.Docs) != 3 || !tt.HasText(i18n.T("打不开工作区")) {
-		t.Errorf("打不开的工作区文件：%v %q，%d 个标签", a.Alerting() != nil, a.AlertShown().Msg, len(a.Ws.Docs))
+	if a.Alerting() == nil || !strings.Contains(a.AlertShown().Msg, "没有 folders") || a.Ws.WsPath != ws || len(uitest.Docs(a)) != 3 || !tt.HasText(i18n.T("打不开工作区")) {
+		t.Errorf("打不开的工作区文件：%v %q，%d 个标签", a.Alerting() != nil, a.AlertShown().Msg, len(uitest.Docs(a)))
 	}
 }
 

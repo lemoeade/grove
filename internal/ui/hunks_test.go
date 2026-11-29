@@ -131,7 +131,7 @@ func TestHunkOps(t *testing.T) {
 
 	// ⌥J / ⌥K：下一个 / 上一个改动的文件（预览标签，不堆标签）
 	wait("h.txt 的 diff", func() bool { d := diffDoc(a, ""); return d != nil && d.Rel == "h.txt" })
-	tabs := len(a.Ws.Docs)
+	tabs := len(uitest.Docs(a))
 	tt.Key(wui.Alt, wui.KeyJ)
 	wait("z.txt 的 diff", func() bool { d := diffDoc(a, ""); return d != nil && d.Rel == "z.txt" })
 	tt.Key(wui.Alt, wui.KeyJ)
@@ -141,8 +141,8 @@ func TestHunkOps(t *testing.T) {
 	}
 	tt.Key(wui.Alt, wui.KeyK)
 	wait("回到 h.txt", func() bool { d := a.CurrentDoc(); return d != nil && d.Rel == "h.txt" })
-	if len(a.Ws.Docs) > tabs+1 {
-		t.Errorf("一路 ⌥J / ⌥K 开了 %d 个标签", len(a.Ws.Docs)-tabs)
+	if len(uitest.Docs(a)) > tabs+1 {
+		t.Errorf("一路 ⌥J / ⌥K 开了 %d 个标签", len(uitest.Docs(a))-tabs)
 	}
 }
 

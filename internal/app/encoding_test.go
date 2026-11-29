@@ -62,7 +62,7 @@ func TestReopenWithEncoding(t *testing.T) {
 	b, wait := newTestAppIn(t, ws, stateDir)
 	b.restoreTabs()
 	t.Cleanup(b.Close)
-	bd := b.Ws.Docs[0]
+	bd := b.Ws.Editor.Docs[0]
 	wait("重开读完", func() bool { return bd.Buf != nil && !bd.Loading && bd.Enc == textenc.GB18030 })
 	if bd.ForcedEnc != textenc.GB18030 || !bd.Broken {
 		t.Fatalf("重开：%q 手动 %q", bd.Enc, bd.ForcedEnc)

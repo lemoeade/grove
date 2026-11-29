@@ -217,31 +217,19 @@ type Workspace struct {
 	Added, Hidden []string
 	saved         *workspace.Session // 打开时 state.json 里这个工作区的会话（restoreTabs 照它重开标签）；没有为 nil
 
-	// 主区的标签：有键盘的那组的（别的组的在组里，见 groups.go）
-	Docs   []*docs.Doc
-	DocSel int     // 当前标签，-1 为没有
-	Ed     *EdNode // 编辑器组的拆分树（Editors 取，没分屏时是一个叶子）
-	Grp    *Group  // 有键盘的那组
-	closed []closedDoc
-	nav    []navPoint // 看过的标签和位置，‹ › 在里面走
-	navPos int
-	views  map[docs.Key]viewMark // 被顶掉的预览标签看到哪了（noteView）
-	tabMRU []docs.Key            // 切到过的标签，最近的在前（⌃Tab 按它走，tabswitch.go）
+	Editor EditorState // 编辑器模块（tabs.go）：标签、编辑器组、走过的位置、就地看的改动、自动保存
 
 	olCache olCache // 快速打开"名字@符号"读的没开着的文件的大纲（palettesym.go）
 	taskVer int     // 哪个仓库的 Tasks 重扫了就加一（面板 "!" 跟着重算）
 
 	// Git 栏（changes.go）
-	Git  GitPanel
-	Peek Peek // 编辑器里就地看的那块改动（peek.go），一次只开一张
+	Git GitPanel
 
 	// 侧栏文件树（tree.go）
 	Tree TreeState
 
 	ready    *readyLog          // 启动计时还在等的几步（ready.go），打过就是 nil
 	listReqs map[ListID]ListReq // 等着界面做的列表请求（lists.go）
-
-	autoVer map[*docs.Doc]autoSave // "停手后自动保存"：每个改过的文件最后一次改动
 
 	// 侧栏搜索页；快速打开和命令面板
 	Search  SearchState
@@ -352,7 +340,7 @@ func newApp(wsPath string, roots []string, st workspace.State, w *Window) *App {
 		w.ownStore = workspace.NewStore("", st) // 没有注册表（测试）：别的工作区的会话从这份接着存
 	}
 	a.Ws.Added, a.Ws.Hidden = slices.Clone(st.Added), slices.Clone(st.Hidden) // 老版本顶层的（那时不分工作区）
-	a.Ws.DocSel = -1
+	a.Ws.Editor.init()
 	a.Ws.Git.init(st.Settings.ShowWorktrees, st.Settings.ShowStashes)
 	a.Ws.Tree.init(st.Settings.Exclude)
 	a.Ws.Probs.init()

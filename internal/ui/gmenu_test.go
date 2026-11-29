@@ -107,8 +107,8 @@ func TestTreeGroveMenu(t *testing.T) {
 	if wsOf(a).menu.IsOpen() || len(popMenus(t, tt)) != 0 {
 		t.Fatal("点外面该关菜单")
 	}
-	if uitest.TreeSel(a) != before || a.Ws.Repos[0].Expanded != open1 || len(a.Ws.Docs) != 0 {
-		t.Fatalf("点外面的那一下落到了底下：选中 %d→%d，展开 %v→%v，%d 个标签", before, uitest.TreeSel(a), open1, a.Ws.Repos[0].Expanded, len(a.Ws.Docs))
+	if uitest.TreeSel(a) != before || a.Ws.Repos[0].Expanded != open1 || len(uitest.Docs(a)) != 0 {
+		t.Fatalf("点外面的那一下落到了底下：选中 %d→%d，展开 %v→%v，%d 个标签", before, uitest.TreeSel(a), open1, a.Ws.Repos[0].Expanded, len(uitest.Docs(a)))
 	}
 
 	// 子菜单：停一会儿才开
@@ -279,8 +279,8 @@ func TestTreeGroveMenuRightClickElsewhere(t *testing.T) {
 	if uitest.TreeChosen(a).Len() != 2 || uitest.TreeSel(a) != sel {
 		t.Fatalf("右键多选外面的行不该改选中：%d 行，光标 %d→%d", uitest.TreeChosen(a).Len(), sel, uitest.TreeSel(a))
 	}
-	if len(a.Ws.Docs) > 1 {
-		t.Fatalf("右键不该打开文件：%d 个标签", len(a.Ws.Docs))
+	if len(uitest.Docs(a)) > 1 {
+		t.Fatalf("右键不该打开文件：%d 个标签", len(uitest.Docs(a)))
 	}
 
 	// 右键行下面的空白处：空白处的菜单

@@ -73,7 +73,7 @@ func TestTidy(t *testing.T) {
 	d.Buf.Set("x  \ny  \n")
 	d.Select(0, 0)
 	a.AutoSaveTick()
-	a.Ws.autoVer[d] = autoSave{d.Buf.Version(), time.Now().Add(-AutoSaveDelay)}
+	a.Ws.Editor.autoVer[d] = autoSave{d.Buf.Version(), time.Now().Add(-AutoSaveDelay)}
 	a.AutoSaveTick()
 	if got := disk("t.txt"); got != "x  \r\ny  \r\n" || d.Modified() {
 		t.Fatalf("停手后的自动保存：%q", got)

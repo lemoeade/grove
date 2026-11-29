@@ -120,7 +120,7 @@ func TestScreenshotTasksProfiles(t *testing.T) {
 	tt.SetTitleBar(shotBar)
 	r = a.Ws.Repos[0]
 	wait("git status", uitest.Idle(r))
-	a.SelectIn(a.Ws.Grp, 0) // 编辑器区先看 main.go（终端标签的那一格不抢键盘）
+	a.SelectIn(a.FocusedGroup(), 0) // 编辑器区先看 main.go（终端标签的那一格不抢键盘）
 	p = readyPane(t, a, tt)
 	if !strings.Contains(p.Term.Text(), "上次的输出（") {
 		t.Fatal("重开后没喂回上次的输出")

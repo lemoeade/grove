@@ -51,8 +51,8 @@ func TestCompareFiles(t *testing.T) {
 	if _, n, _ := HunkPos(d); n == 0 || !onDiffTab(a) || a.StepFile(1) {
 		t.Errorf("比较标签：%d 处改动、onDiffTab %v、StepFile 不该动", n, onDiffTab(a))
 	}
-	if again := a.CompareFiles(filepath.Join(r.Root, "a.go"), filepath.Join(r.Root, "b.go")); again != d || len(a.Ws.Docs) != 1 {
-		t.Errorf("同样两边应该切到开着的那个：%p / %p，%d 个标签", again, d, len(a.Ws.Docs))
+	if again := a.CompareFiles(filepath.Join(r.Root, "a.go"), filepath.Join(r.Root, "b.go")); again != d || len(a.Ws.Editor.Docs) != 1 {
+		t.Errorf("同样两边应该切到开着的那个：%p / %p，%d 个标签", again, d, len(a.Ws.Editor.Docs))
 	}
 	if _, ok := sessionTab(d); ok {
 		t.Error("比较标签不该记进会话")
@@ -91,16 +91,16 @@ func TestCompareFiles(t *testing.T) {
 		t.Errorf("目录：%q", dir.Info)
 	}
 
-	n := len(a.Ws.closed)
+	n := len(a.Ws.Editor.closed)
 	a.RemoveDoc(dir)
-	if len(a.Ws.closed) != n {
+	if len(a.Ws.Editor.closed) != n {
 		t.Error("关掉的比较标签不该进 ⇧⌘T")
 	}
-	a.SelectDoc(slices.Index(a.Ws.Docs, d))
+	a.SelectDoc(slices.Index(a.Ws.Editor.Docs, d))
 	if f := a.CompareLeft(d); f == nil || f.Kind != docs.File || f.Rel != "a.go" {
 		t.Errorf("在编辑器中打开左边：%+v", f)
 	}
-	a.SelectDoc(slices.Index(a.Ws.Docs, ext))
+	a.SelectDoc(slices.Index(a.Ws.Editor.Docs, ext))
 	if f := a.CompareLeft(ext); f == nil || f.Abs != out {
 		t.Errorf("仓库外的左边：%+v", f)
 	}
@@ -118,7 +118,7 @@ func TestCompareClipboard(t *testing.T) {
 	clip := ""
 	a.W.Proc.ReadClipboard = func() string { return clip }
 
-	if d := a.CompareClipboard(r, "a.go"); d != nil || a.Ws.Toast != "剪贴板是空的" || len(a.Ws.Docs) != 0 {
+	if d := a.CompareClipboard(r, "a.go"); d != nil || a.Ws.Toast != "剪贴板是空的" || len(a.Ws.Editor.Docs) != 0 {
 		t.Fatalf("剪贴板空着：%v、%q", d, a.Ws.Toast)
 	}
 	clip = "one\nthree\n"
@@ -131,7 +131,7 @@ func TestCompareClipboard(t *testing.T) {
 		t.Fatalf("右边应是剪贴板：%v %q", d.DiffModel != nil, d.Info)
 	}
 	clip = "one\ntwo\n"
-	if again := a.CompareClipboard(r, "a.go"); again != d || len(a.Ws.Docs) != 1 {
+	if again := a.CompareClipboard(r, "a.go"); again != d || len(a.Ws.Editor.Docs) != 1 {
 		t.Fatalf("同一个文件再和剪贴板比应是同一个标签")
 	}
 	wait("换成新的剪贴板", func() bool { return d.DiffModel != nil && d.DiffModel.New.String() == clip })

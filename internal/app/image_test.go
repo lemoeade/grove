@@ -110,7 +110,7 @@ func TestHexToggle(t *testing.T) {
 	n.restoreTabs()
 	t.Cleanup(n.Close)
 	var np *docs.Doc
-	for _, x := range n.Ws.Docs {
+	for _, x := range n.Ws.Editor.Docs {
 		if x.Name() == "pic.png" {
 			np = x
 		}

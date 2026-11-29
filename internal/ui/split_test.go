@@ -66,7 +66,7 @@ func TestEditorSplit(t *testing.T) {
 
 	// 拖回左边那组中间：一组
 	dragTo(t, tt, "标签 a.txt", "编辑 README.md", 0.5)
-	if a.Split() || !slices.Equal(titles(a.Ws.Docs), []string{"README.md", "a.txt"}) || a.CurrentDoc() != at {
+	if a.Split() || !slices.Equal(titles(uitest.Docs(a)), []string{"README.md", "a.txt"}) || a.CurrentDoc() != at {
 		t.Fatalf("拖回中间：%q", groupTitles(a))
 	}
 
@@ -103,7 +103,7 @@ func TestEditorSplit(t *testing.T) {
 	tt.Key(wui.Cmd|wui.Alt, wui.KeyBackslash)
 	tt.Frame()
 	tt.Frame()
-	if got := groupTitles(a); len(got) != 3 || !slices.Equal(got[1], []string{"u.txt"}) || a.Ws.Ed.A.G != nil || a.Ws.Ed.A.Row {
+	if got := groupTitles(a); len(got) != 3 || !slices.Equal(got[1], []string{"u.txt"}) || uitest.EdRoot(a).A.G != nil || uitest.EdRoot(a).A.Row {
 		t.Fatalf("⌥⌘\\：%q", got)
 	}
 	top, _ := tt.Find("编辑 README.md")

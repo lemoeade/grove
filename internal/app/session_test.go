@@ -35,11 +35,11 @@ func TestSessionRestore(t *testing.T) {
 	a.OpenDiff(r1, git.Change{Kind: git.Unstaged, Path: "a.txt"}, true)
 	a.OpenPath(outside)
 	wait("读完", func() bool {
-		return !slices.ContainsFunc(a.Ws.Docs, func(d *docs.Doc) bool { return d.Loading })
+		return !slices.ContainsFunc(a.Ws.Editor.Docs, func(d *docs.Doc) bool { return d.Loading })
 	})
 	at.JumpTo(docs.Jump{Line: 30, Col: 4})
 	at.Top = 22 // 没画过编辑器：按记着的存
-	a.SelectDoc(slices.Index(a.Ws.Docs, at))
+	a.SelectDoc(slices.Index(a.Ws.Editor.Docs, at))
 	a.Ws.Selected = 1
 	r1.Expanded, r2.Expanded = false, true
 	r2.Files.SetOpen("docs", true)
@@ -69,18 +69,18 @@ func TestSessionRestore(t *testing.T) {
 	b.restoreTabs()
 	t.Cleanup(b.Close)
 	var titles []string
-	for _, d := range b.Ws.Docs {
+	for _, d := range b.Ws.Editor.Docs {
 		titles = append(titles, d.Title)
 	}
 	if !slices.Equal(titles, []string{"a.txt", "README.md", "diff: a.txt", "out.txt"}) {
 		t.Fatalf("标签 %v（u.txt 没了要跳过）", titles)
 	}
-	ba := b.Ws.Docs[0]
-	if b.CurrentDoc() != ba || !ba.Pinned || b.Ws.Docs[1].Pinned || !b.Ws.Docs[2].Pinned || !b.Ws.Docs[3].Pinned || ba.Top != 22 {
-		t.Fatalf("当前 %v，固定 %v %v %v %v，Top %d", b.CurrentDoc().Title, ba.Pinned, b.Ws.Docs[1].Pinned, b.Ws.Docs[2].Pinned, b.Ws.Docs[3].Pinned, ba.Top)
+	ba := b.Ws.Editor.Docs[0]
+	if b.CurrentDoc() != ba || !ba.Pinned || b.Ws.Editor.Docs[1].Pinned || !b.Ws.Editor.Docs[2].Pinned || !b.Ws.Editor.Docs[3].Pinned || ba.Top != 22 {
+		t.Fatalf("当前 %v，固定 %v %v %v %v，Top %d", b.CurrentDoc().Title, ba.Pinned, b.Ws.Editor.Docs[1].Pinned, b.Ws.Editor.Docs[2].Pinned, b.Ws.Editor.Docs[3].Pinned, ba.Top)
 	}
 	wait("读完", func() bool {
-		return !slices.ContainsFunc(b.Ws.Docs, func(d *docs.Doc) bool { return d.Loading })
+		return !slices.ContainsFunc(b.Ws.Editor.Docs, func(d *docs.Doc) bool { return d.Loading })
 	})
 	if p, _ := ba.Cursor(); p != (text.Pos{Line: 30, Col: 4}) {
 		t.Fatalf("光标 %+v", p)
@@ -94,7 +94,7 @@ func TestSessionRestore(t *testing.T) {
 
 	// 没有记录的工作区：照旧只展开当前仓库
 	c, _ := newTestApp(t, testutil.Workspace(t, root, two.Root))
-	if !c.Ws.Repos[0].Expanded || c.Ws.Repos[1].Expanded || len(c.Ws.Docs) != 0 {
+	if !c.Ws.Repos[0].Expanded || c.Ws.Repos[1].Expanded || len(c.Ws.Editor.Docs) != 0 {
 		t.Fatal("没有记录时应只展开第一个仓库")
 	}
 }
@@ -133,7 +133,7 @@ func TestSessionGitTabs(t *testing.T) {
 	term := docs.NewTermText(r.Root, 1, "终端 · one · 终端 1")
 	a.addDoc(term, true)
 	wait("读完", func() bool {
-		return !slices.ContainsFunc(a.Ws.Docs, func(d *docs.Doc) bool { return d.Loading })
+		return !slices.ContainsFunc(a.Ws.Editor.Docs, func(d *docs.Doc) bool { return d.Loading })
 	})
 	ver.JumpTo(docs.Jump{Line: 3, Col: 5})
 	a.SplitDoc(ver, SideRight)
