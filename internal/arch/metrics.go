@@ -358,6 +358,28 @@ type appNeed struct {
 // uiNarrowableAppFuncs 数 internal/ui 里拿 *app.App、却一共只用到 ≤narrowMaxActs 个方法、≤narrowMaxState 份状态的函数。
 // 超过的是拼装层（菜单、整栏、根视图）：它们照样拿 *app.App，不另造一个聚合的 Env 去装它（见 docs/architecture/ui.md）。
 func uiNarrowableAppFuncs(p *Program) int {
+	needs, decls := uiAppNeeds(p)
+	n := 0
+	debug := os.Getenv("ARCH_DEBUG") != ""
+	var hits []string
+	for obj, nd := range needs {
+		if uiStateKeys[obj.Name()] || nd.whole || len(nd.acts) > narrowMaxActs || len(nd.state) > narrowMaxState {
+			continue
+		}
+		n++
+		if debug {
+			hits = append(hits, p.Fset.Position(decls[obj].Pos()).String()+" "+obj.Name()+" acts="+strings.Join(sortedKeys(nd.acts), ",")+" state="+strings.Join(sortedKeys(nd.state), ","))
+		}
+	}
+	sort.Strings(hits)
+	for _, h := range hits {
+		println("narrowable:", h)
+	}
+	return n
+}
+
+// uiAppNeeds 是 internal/ui 里每个拿 *app.App 的函数连同传下去的函数一共要的（到不动点）。
+func uiAppNeeds(p *Program) (map[types.Object]*appNeed, map[types.Object]*ast.FuncDecl) {
 	pk := p.Pkgs["internal/ui"]
 	parent := map[ast.Node]ast.Node{}
 	needs := map[types.Object]*appNeed{}
@@ -429,23 +451,7 @@ func uiNarrowableAppFuncs(p *Program) int {
 			}
 		}
 	}
-	n := 0
-	debug := os.Getenv("ARCH_DEBUG") != ""
-	var hits []string
-	for obj, nd := range needs {
-		if uiStateKeys[obj.Name()] || nd.whole || len(nd.acts) > narrowMaxActs || len(nd.state) > narrowMaxState {
-			continue
-		}
-		n++
-		if debug {
-			hits = append(hits, p.Fset.Position(decls[obj].Pos()).String()+" "+obj.Name()+" acts="+strings.Join(sortedKeys(nd.acts), ",")+" state="+strings.Join(sortedKeys(nd.state), ","))
-		}
-	}
-	sort.Strings(hits)
-	for _, h := range hits {
-		println("narrowable:", h)
-	}
-	return n
+	return needs, decls
 }
 
 // uiStateKeys 是按 a.W.View / a.Ws 认窗口、工作区的两个函数：只有它们得拿整个 App（工作区换了它们要知道）。
