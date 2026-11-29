@@ -70,7 +70,7 @@ func (d *Doc) Exec(cmd text.Command) bool {
 	}
 	switch cmd {
 	case text.Undo, text.Redo:
-		if d.model.readOnly {
+		if d.readOnly {
 			return false
 		}
 		step := d.Buf.Undo
@@ -86,10 +86,10 @@ func (d *Doc) Exec(cmd text.Command) bool {
 }
 
 // ReadOnly 是编辑器只读（历史版本、锁着的、编码写不回的、大文件……）。
-func (d *Doc) ReadOnly() bool { return d.model.readOnly }
+func (d *Doc) ReadOnly() bool { return d.readOnly }
 
 // SetReadOnly 设只读。
-func (d *Doc) SetReadOnly(on bool) { d.model.readOnly = on }
+func (d *Doc) SetReadOnly(on bool) { d.readOnly = on }
 
 // Diagnostics 是编辑器上标着的诊断（检查、语言服务器的），挪到缓冲区现在的样子。
 func (d *Doc) Diagnostics() []text.Diagnostic { return d.diagnostics() }
@@ -104,10 +104,10 @@ func (d *Doc) SetDiagnostics(rev Revision, ds []text.Diagnostic) {
 }
 
 // DiffBase 是装订线对比的底（HEAD 的那份；没有为 nil）。
-func (d *Doc) DiffBase() *text.Buffer { return d.model.diffBase }
+func (d *Doc) DiffBase() *text.Buffer { return d.diffBase }
 
 // EditLabel 是编辑器的无障碍名字（“编辑 a.go”）。
-func (d *Doc) EditLabel() string { return d.model.label }
+func (d *Doc) EditLabel() string { return d.label }
 
 // EditorOpts 是跟着设置和这个文件的编辑器选项（App.EditorOptions 每帧算；字体、空白字符、键位归界面）。
 type EditorOpts struct {

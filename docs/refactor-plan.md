@@ -387,13 +387,17 @@ algorithms), and `docs.HunkTracker` replaces the editor change bar's incremental
 `mygo-widgets` is 0.
 
 **Phase 4 progress**: `docs` imports no `ged`, `gmd` or mygo `ui` (the `docs → ged` / `docs → gmd` inversions are
-gone). Widget state moved out of `Doc` into attachments (`docs/ext.go`: `ExtKey[T]`, `Ext`, `DropExt`, path-bound keys
-dropped on rename): ui's per-tab `tabView` holds the ged views and their sync bookkeeping (`Ged`, `Ed`, `EdSel`,
+gone). Widget state moved out of `Doc` into attachments (`docs/ext.go`: `ExtKey[T]`, `Ext`, `ExtIf`; path-bound keys
+rebuilt after a rename): ui's per-tab `tabView` holds the ged views and their sync bookkeeping (`Ged`, `Ed`, `EdSel`,
 `EdRange`, `EdOut`, `GedFocus`, `EatText`), the outline sidebar state, the image view (`Img`), decoded bitmaps, the
 SVG preview parse, `MDView` and the rebase list; app's Markdown options (`MD`) are an app attachment. `Bitmap` became
 `docs.Image` (bytes + size; decoding is the UI's). `app` talks to the views through `docs.Finder` / `EditorView` /
-`DiffView`. Still open: the `Document` / payload / `Tab` split, `docs.Derived`, the other modules' attachments, and
-deleting `Doc.Share`.
+`DiffView`. `Doc` is split: `*Document` (embedded) holds what belongs to the file (path, buffer, base, disk and encoding
+state, language / indentation, the text-derived caches, the model's read-only / label / diff base) and is shared by
+mirrors (`docs.Mirror`); `Doc.Share` and its 30-field copy are gone, `relink` only replays pending jumps (`Doc.Follow`),
+and derived caches key on the buffer pointer instead of `xxOK` flags. Path-bound attachments are stamped with the path
+they were built for. Still open: per-kind payloads, the other modules' attachments (blame, format, lint, snippets,
+completions / tips, LSP outline), and the payload file-count gate.
 
 **Phase 3 progress**: frames run in three phases (`BeginFrame` / `EndFrame` / `AfterFrame`). Every modal is one item on the
 window's dialog stack (`Window.dialogs`; `ShowDialog` / `Dismiss` / `Top[T]`), which replaces the per-dialog "open"

@@ -28,18 +28,15 @@ func (s StringRev) Slice(start, end int) string { return string(s)[start:end] }
 
 // editModel 是 Doc 里的编辑模型。
 type editModel struct {
-	sels     []text.Selection // 主选择最后（不一定按位置排）；空为光标在开头
-	selRev   Revision         // sels 按哪一版文字算的
-	selBuf   *text.Buffer
-	selVer   uint64
-	readOnly bool
-	diags    []text.Diagnostic
-	diagRev  Revision
-	diagBuf  *text.Buffer
-	diagVer  uint64
-	label    string
-	diffBase *text.Buffer
-	opts     EditorOpts
+	sels    []text.Selection // 主选择最后（不一定按位置排）；空为光标在开头
+	selRev  Revision         // sels 按哪一版文字算的
+	selBuf  *text.Buffer
+	selVer  uint64
+	diags   []text.Diagnostic
+	diagRev Revision
+	diagBuf *text.Buffer
+	diagVer uint64
+	opts    EditorOpts
 }
 
 // rebase 是 rev 那一版里的偏移在 now 里挪到哪：前面 pre 个字节、后面 suf 个字节两版一样，中间换了。
@@ -158,7 +155,7 @@ func sorted(sels []text.Selection) []text.Selection {
 
 // insert 用 s 换掉每个选择里的字，一步撤销；光标落在换上的字后面。几个选择、s 正好那么多行时一个选择一行。
 func (d *Doc) insert(s string) {
-	if d.Buf == nil || d.model.readOnly {
+	if d.Buf == nil || d.readOnly {
 		return
 	}
 	sels := sorted(d.selections())

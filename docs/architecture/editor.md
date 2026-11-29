@@ -148,7 +148,7 @@ The tabs of the focused group live in `a.Ws.Docs` / `a.Ws.DocSel`, so code deali
 
 #### Mirror tabs
 
-To view the same file in two groups at once, use a mirror tab (`app/mirror.go`, ⇧⌘\): it shares the buffer and diff base with the original, while the caret, scrolling, folds and find state are independent. Reading from disk, saving, switching encodings and the like are done on one document only and then synced to the other mirrors via `relink`. Opening a file always finds the original (`Copy` is 0).
+To view the same file in two groups at once, use a mirror tab (`app/mirror.go`, ⇧⌘\): the tabs share one `docs.Document` (path, buffer, diff base, disk state, encoding / language / indentation, and caches derived from the text such as the outline and conflict blocks), while the caret, scrolling, folds and find state live on each `docs.Doc`. Reading from disk, saving, switching encodings and the like change the shared document, so every mirror sees them at once. After a read, `relink` lets the other copies take a jump they recorded while it was loading (`Doc.Follow`). When a read swaps the buffer, each copy's selections are carried over to the new text by the edit model. Opening a file always finds the original (`Copy` is 0).
 
 #### Maximized bottom panel and Zen Mode
 
@@ -414,7 +414,7 @@ In the right panel's file history, local history entries and commits are interle
 `docs` holds no widget state and imports neither `ged`, `gmd` nor mygo's `ui`. State that only the UI reads is hung on
 the tab as an attachment (`docs/ext.go`): a module declares one package-level `docs.ExtKey[T]`, and `docs.Ext(d, &key)`
 returns its value on that tab, creating it on first use; it is dropped with the tab. A key with `Path: true` is also
-dropped when the tab's path changes (a rename, a mirror following one), because what it holds depends on the file's
+rebuilt after the tab's path changes (a rename, including one made through a mirror sharing the document), because what it holds depends on the file's
 directory.
 
 - ui's `tabView` (`ui/tabview.go`, reached with `viewOf(d)`): the ged used for a Diff and for the single-pane editor and

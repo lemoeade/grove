@@ -213,7 +213,6 @@ func (a *App) RefreshRepo(r *Repo, why string) {
 
 // refreshSaved 是保存了 d（写回了磁盘）：重读它仓库的状态，文件树只看这一个文件。
 func (a *App) refreshSaved(d *docs.Doc) {
-	a.relink(d) // 镜像：时间、大小、换行、编码抄给别的几份
 	if r := a.RepoOf(d); r != nil {
 		r.hints.noteFile(d.Rel)
 		a.RefreshRepo(r, WhySave)

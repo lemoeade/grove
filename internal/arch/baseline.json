@@ -8,7 +8,7 @@
   "fields/app.Repo": 63,
   "fields/app.Window": 36,
   "fields/app.Workspace": 102,
-  "fields/docs.Doc": 106,
+  "fields/docs.Doc": 56,
   "fields/ged.Diff": 3,
   "fields/ged.diffLayer": 20,
   "fields/ged.editLayer": 26,

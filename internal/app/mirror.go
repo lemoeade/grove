@@ -7,9 +7,9 @@ import (
 	"github.com/lemoeade/grove/internal/i18n"
 )
 
-// 同一个文件在两组里开（镜像标签）：view.openInOtherGroup（⇧⌘\）在另一组里再开一份，和正本共用缓冲区、
-// 对比基准，光标、滚动、折叠、查找、预览各自的。改动在同一个缓冲区里，两边自然一起变；读盘、保存、外部改动、
-// 换编码 / 语言 / 缩进 / 换行只落在一份上，落完 relink 让别的几份跟上（docs.Doc.Share）。打开文件（文件树、⌘P、跳转）
+// 同一个文件在两组里开（镜像标签）：view.openInOtherGroup（⇧⌘\）在另一组里再开一份，和正本共用一个 docs.Document
+// （缓冲区、对比基准、从磁盘读来的状态），光标、滚动、折叠、查找、预览各自的。读盘、保存、外部改动、换编码 / 语言 /
+// 缩进 / 换行落在共用的文档上，几份自然一起变；读完 relink 让别的几份跳到还没跳的地方（docs.Doc.Follow）。打开文件（文件树、⌘P、跳转）
 // 找的是正本（Copy 为 0），镜像只从这条命令来。
 
 // siblings 是和 d 同一个文件的所有份（正本和镜像，含 d 自己），按组的顺序；d 不是文件标签为 nil。
@@ -33,11 +33,11 @@ func (a *App) siblings(d *docs.Doc) []*docs.Doc {
 // hasCopy 是 d 还有别的份开着（关它不算真的关：不问没保存的改动、⇧⌘T 不记）。
 func (a *App) hasCopy(d *docs.Doc) bool { return len(a.siblings(d)) > 1 }
 
-// relink 让 d 的别的几份跟上 d：d 重读（换了缓冲区）、保存、冲突、换了对比基准 / 编码 / 语言 / 缩进 / 换行之后。
+// relink 让 d 的别的几份跟上 d：d 读完之后，别的几份还没跳的跳转这时跳（文档本身是共用的，不用抄）。
 func (a *App) relink(d *docs.Doc) {
 	for _, o := range a.siblings(d) {
 		if o != d {
-			o.Share(d)
+			o.Follow()
 		}
 	}
 }
@@ -80,8 +80,8 @@ func (a *App) OpenMirror(d *docs.Doc) *docs.Doc {
 			return ds[i]
 		}
 	}
-	m := &docs.Doc{Kind: docs.File, StickyCur: d.StickyCur}
-	m.Share(d)
+	m := docs.Mirror(d)
+	m.StickyCur = d.StickyCur
 	for _, o := range sibs {
 		m.Copy = max(m.Copy, o.Copy+1)
 	}
@@ -131,8 +131,8 @@ func (a *App) promoteCopy(d *docs.Doc) {
 // mirrorOf 是会话恢复时同一个路径第二次出现：在有键盘的组里给 d 再开一份（restoreLayout 再分回各组）；
 // d 还在读的读完了跟上（ApplyFile 之后的 relink），记下的跳转那时跳。
 func (a *App) mirrorOf(d *docs.Doc) *docs.Doc {
-	m := &docs.Doc{Kind: docs.File, Pinned: true}
-	m.Share(d)
+	m := docs.Mirror(d)
+	m.Pinned = true
 	for _, o := range a.siblings(d) {
 		m.Copy = max(m.Copy, o.Copy+1)
 	}
@@ -143,5 +143,4 @@ func (a *App) mirrorOf(d *docs.Doc) *docs.Doc {
 // SetDocEOL 是状态栏换行菜单里选的（"\n" / "\r\n"）：换了算改过，别的几份跟着。
 func (a *App) SetDocEOL(d *docs.Doc, eol string) {
 	d.SetEOL(eol)
-	a.relink(d)
 }

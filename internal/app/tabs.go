@@ -320,7 +320,6 @@ func (a *App) readDoc(d *docs.Doc, fresh bool) {
 			up(func() {
 				if d.Gen.Is(gen) && d.Loading {
 					d.SlowLoad = true
-					a.relink(d)
 				}
 			})
 		})
@@ -333,9 +332,7 @@ func (a *App) readDoc(d *docs.Doc, fresh bool) {
 		}
 		b, sum := l.LoadBase()
 		up(func() {
-			if d.ApplyBase(gen, b, sum) {
-				a.relink(d)
-			}
+			d.ApplyBase(gen, b, sum)
 		})
 	}
 	// 新开的标签（Loading）读得快的不空一帧：主线程在下面最多等 quickLoad，后台读完先试着把"放上去"交给等着的主线程
@@ -363,7 +360,7 @@ func (a *App) readDoc(d *docs.Doc, fresh bool) {
 			}
 			hand(func() {
 				if d.ApplyFile(gen, l) {
-					a.relink(d) // 镜像：重读换了缓冲区，别的几份跟上
+					a.relink(d) // 镜像：别的几份还没跳的跳转这时跳
 				}
 			})
 			base(&l)
@@ -436,7 +433,6 @@ func (a *App) PinTab(d *docs.Doc) {
 // KeepMine 是冲突条的"保留我的"：下次 ⌘S 直接覆盖，不再问。
 func (a *App) KeepMine(d *docs.Doc) {
 	d.KeepMine()
-	a.relink(d)
 }
 
 // Save 把标签写回磁盘（⌘S）；磁盘上的文件被别处改过就先问一声。开着保存时格式化的先在后台格式化（saveFormatted），
@@ -857,7 +853,6 @@ func (a *App) syncFile(r *Repo, d *docs.Doc) {
 			if d.Buf != nil && !d.Big && !d.Hex && d.BaseSum != nsum {
 				d.SetBase(base, nsum)
 			}
-			a.relink(d)
 		})
 	})
 }

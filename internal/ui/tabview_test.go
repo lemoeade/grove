@@ -15,7 +15,7 @@ import (
 // 换了缓冲区（重读）重解。
 func TestSVGPreview(t *testing.T) {
 	src := `<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"><rect width="40" height="20" fill="red"/><text x="1" y="10">hi</text><svg:image href="x.png"/></svg>`
-	d := &docs.Doc{Kind: docs.File, Buf: text.NewBuffer(src)}
+	d := &docs.Doc{Kind: docs.File, Document: &docs.Document{Buf: text.NewBuffer(src)}}
 	img, errText, missing := svgParsed(d)
 	if img == nil || errText != "" {
 		t.Fatalf("解析：%v %q", img, errText)
@@ -46,7 +46,7 @@ func TestSVGPreview(t *testing.T) {
 func TestBitmapOf(t *testing.T) {
 	var b bytes.Buffer
 	png.Encode(&b, image.NewRGBA(image.Rect(0, 0, 3, 2)))
-	d := &docs.Doc{Kind: docs.File}
+	d := &docs.Doc{Kind: docs.File, Document: &docs.Document{}}
 	img := &docs.Image{Data: b.Bytes(), W: 3, H: 2}
 	bm, errText := bitmapOf(d, 0, img)
 	if bm == nil || errText != "" {

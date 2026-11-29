@@ -128,7 +128,7 @@ func TestGoToDefinition(t *testing.T) {
 	}
 
 	// 不是文件的标签没有跳到定义
-	if CanGoToDefinition(&docs.Doc{Kind: docs.SearchDoc}) {
+	if CanGoToDefinition(&docs.Doc{Kind: docs.SearchDoc, Document: &docs.Document{}}) {
 		t.Error("搜索结果不该能跳到定义")
 	}
 	if !strings.HasPrefix(Find("editor.goToDefinition").Hint, "F12") {

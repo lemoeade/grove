@@ -79,39 +79,19 @@ func (k Kind) Titled() bool {
 	return false
 }
 
-// Doc 是一个标签。
+// Doc 是一个标签：打开的那份文档（*Document，同一个文件的几份镜像共用一个）加上这个标签自己的光标、滚动、
+// 折叠、查找、预览和各种标签类型的内容。
 type Doc struct {
+	*Document
 	Kind   Kind
-	Root   string // 所属仓库的根；仓库外的文件为空
-	Rel    string // 仓库内路径；仓库外的文件为空
-	Abs    string // 磁盘路径；历史版本为空
-	Commit string // 历史版本、提交里的 diff：提交哈希
-	Title  string
 	Pinned bool // 固定的标签；没固定的"预览"标签会被下一个单击打开的顶掉
 	// Copy 是同一个文件开的第几份（view.openInOtherGroup）：0 是正本，1、2… 是镜像。镜像和正本共用缓冲区、
-	// 对比基准和从磁盘读来的状态（Share），光标、滚动、折叠、查找、预览、图片缩放各自的；Key 带着它，所以各算各的标签
+	// 对比基准和从磁盘读来的状态（共用一个 Document），光标、滚动、折叠、查找、预览、图片缩放各自的；Key 带着它，所以各算各的标签
 	Copy int
 
-	Buf   *text.Buffer
-	model editModel    // 光标、选择、只读、诊断、编辑器选项（model.go；门面在 editing.go）
-	Base  *text.Buffer // HEAD（历史版本：父提交）里的版本，编辑器槽里标出改动
-	Image *Image       // 图片：原样的字节和图头里的大小，界面画的时候解码
+	model editModel // 光标、选择、只读、诊断、编辑器选项（model.go；门面在 editing.go）
 	// ImgDiff 是 Diff 标签两边都是图片（或一边没有）时的两张：旧、新
 	ImgDiff *[2]ImgSide
-	// Hex 是按十六进制看：缓冲区里是 HexDump 的 dump（只读），HexTotal 是文件一共多少字节（dump 只有前 HexMax）
-	Hex      bool
-	HexTotal int64
-	Info     string // 不能显示时的说明（二进制、过大、读失败）
-	Loading  bool
-	// SlowLoad 是这次读已经超过 app 的 loadingDelay（约 150 ms）还没读完：这时才画"读取中…"，在那之前只露编辑区的底
-	SlowLoad bool
-	// BasePending 是文字已经放上了、HEAD（历史版本：父提交）里的那份还在后台读（ApplyBase 时清掉）：
-	// 重读时槽里先留着原来的基准
-	BasePending bool
-	// Gone 是要看的提交已经不在仓库里了（被变基后清理掉了、贮藏丢掉后 gc）：Info 写着 CommitGoneNote，下次会话不记
-	Gone bool
-	// Submodule 是 Diff 标签里的那一项是子模块：Info 写着两个提交（git.DiffContent.Submodule），下面有打开它的按钮
-	Submodule bool
 	// Rebase 是交互式变基向导的计划（Kind == Rebase）
 	Rebase *RebasePlan
 	// ReplaceVer、ReplaceText 是替换预览（Kind == ReplacePreview）按哪一版搜索结果（app 的搜索 ver）、哪个替换词生成的：对不上就是旧的
@@ -132,46 +112,11 @@ type Doc struct {
 	// Snapshot 是本地历史的标签：Compare 的左边、File 的 Abs 是那一条的内容文件（Compare 的右边是工作区的文件），
 	// 值是条目的 T（unix 毫秒）；0 为不是。File 的只读，不记进会话、最近打开和 ⇧⌘T
 	Snapshot int64
-	// 磁盘上的文件在别处被改了，而这里也改了没存：标签上面显示一条，让用户选
-	Conflict bool
-	// Locked 是硬性只读：语言服务器的跳转定义打开的仓库外文件（Go 模块缓存、标准库、node_modules 外的类型声明……），
-	// 不能编辑也不能保存；不记进会话（下次打开就是普通的文件标签）
-	Locked bool
 
-	Mtime time.Time
-	Size  int64
-	Mode  os.FileMode
-	Enc   textenc.Encoding // 文件的编码（自动认的或 ForcedEnc 解出来的）；保存按它写回，Writable 的才能编辑
-	Gen   core.Latest      // 每次（重）读一次，旧的结果作废
-	// ForcedEnc 是"用别的编码重新打开"选的编码（文件、历史版本），"" 为自动认；会话里记着（Tab.Enc），重读都按它
-	ForcedEnc textenc.Encoding
-	// Lossy 是按这个编码编回去和原来的字节不一样（GB18030、Shift_JIS 里单独的 0x80 之类），Broken 是选的编码有解不出来的字节：都只读
-	Lossy, Broken bool
-	// Lang 是状态栏手动选的语言（text.Language 的 Name，PlainLang 是纯文本），"" 为按文件名认；文件标签的记进会话（Tab.Lang）
-	Lang string
-	// Indent 是状态栏手动选的这个文件的缩进（IndentAuto 按语言、"tab"、"2"、"4"、"8"），"" 为跟设置；文件标签的记进会话（Tab.Indent）
-	Indent string
+	Gen core.Latest // 每次（重）读一次，旧的结果作废
 	// Wrap 是 ⌥Z 给这个标签自己定的软换行：0 跟设置（app.WrapOf）、1 换行、-1 不换；各个镜像各管各的，不记进会话
 	Wrap   int8
 	cursor cursorInfo // CursorInfo 上次算的
-	// 文字改没改（Modified 每帧都问）：缓冲区、内容版本、存盘次数都没变就用上次的结果。
-	// mygo 的 Buffer.Modified 在改过之后每次都把当前文本和存盘文本各拼成整串比较，大文件每帧几 MB 分配。
-	// MarkSaved、SetLineEnding 不动内容版本，所以自己数存盘和换换行的次数（saves，全局的：镜像标签共用一个缓冲区）；Reset、换缓冲区分别动版本和指针。
-	modBuf    *text.Buffer
-	modVer    uint64
-	modSaves  uint64
-	modVal    bool
-	modChecks int // 真去问了几次 Buffer.Modified（ModifiedChecks）
-	// Big 是超过 MaxEditBytes 的文本（文件、历史版本）：只读，不和 HEAD 对比，没有大纲、冲突检查和 blame，
-	// 重读最多每 2 s 一次（app.syncFile）
-	Big bool
-	// BaseSum 是 Base 那份原始字节的摘要：syncFile 在后台拿新读的 HEAD 版本和它比，一样就不回主线程
-	BaseSum Sum
-	// NoBase 是 HEAD 里有这个文件、可它或文件超过 MaxDiffBaseBytes，没设对比基准（BaseSum 照记）
-	NoBase bool
-	// ReloadAt 是上次开始（重）读的时候，ReloadQueued 是大文件已经排了一次到点的重读（app.syncFile 节流用）
-	ReloadAt     time.Time
-	ReloadQueued bool
 
 	Pending *Jump // 还没读完时要跳去的地方，读完再跳
 	Top     int   // 恢复标签时要滚到最上面的行：界面第一帧就滚，编辑器排过一次版后再滚一次并清零
@@ -185,25 +130,7 @@ type Doc struct {
 	MDSource *Doc
 	// MDLocked 是并排预览锁定了：不跟着换到别的 Markdown 标签（照 VS Code 的“锁定的预览”）
 	MDLocked bool
-	mdText   string
-	mdVer    uint64
-	mdOK     bool
-	// 冲突标记块（ConflictBlocks）：缓冲区变了才重新扫
-	cfBlocks []ConflictBlock
-	cfVer    uint64
-	cfOK     bool
 
-	// 大纲（Outline）：只在侧栏的大纲看得见、@ 面板开着、或粘性滚动画着时才算，缓冲区变了才重新解析
-	olTree *outline.Tree
-	olVer  uint64
-	olOK   bool
-	olSeen uint64        // 粘性滚动（StickyOutline）见过的最新版本
-	olEdit time.Time     // 和它第一次见到的时间
-	olCost time.Duration // 上一次解析花了多久：超过 StickySlow 的，粘性滚动停手了再重新解析
-	// 语言服务器给的大纲（app 填，SetServerOutline）：有就用它代替解析的；srvVer 是它对应的缓冲区版本（改着的时候先用旧的，
-	// 新的回来再换，免得在两种大纲之间来回跳），服务器停了、出错了 app 清掉，回到解析的
-	srvTree *outline.Tree
-	srvVer  uint64
 	// Diff 两边的大纲（DiffOutlineOf，0 旧 1 新）：折叠条上写“所在函数”、ged 的粘性滚动用，那一边换了缓冲区或版本才重新解析
 	dolTree [2]*outline.Tree
 	dolBuf  [2]*text.Buffer
@@ -255,6 +182,92 @@ type Doc struct {
 	TermNum int
 
 	ext map[any]extSlot // 别的模块的挂件（ext.go）
+}
+
+// Document 是打开的一份文档：路径、缓冲区、对比基准、从磁盘读来和保存时改的状态（时间、大小、编码、冲突、换行、
+// 语言、缩进）、从文字算出来的东西（预览的文字、冲突块、大纲）。同一个文件开的几份（镜像，view.openInOtherGroup）
+// 共用一个：读盘、保存、外部改动、换编码 / 语言 / 缩进 / 换行落在它上面，几份自然一起变；别的标签各有各的。
+type Document struct {
+	Root   string // 所属仓库的根；仓库外的文件为空
+	Rel    string // 仓库内路径；仓库外的文件为空
+	Abs    string // 磁盘路径；历史版本为空
+	Commit string // 历史版本、提交里的 diff：提交哈希
+	Title  string
+	Buf    *text.Buffer
+	Base   *text.Buffer // HEAD（历史版本：父提交）里的版本，编辑器槽里标出改动
+	Image  *Image       // 图片：原样的字节和图头里的大小，界面画的时候解码
+	// Hex 是按十六进制看：缓冲区里是 HexDump 的 dump（只读），HexTotal 是文件一共多少字节（dump 只有前 HexMax）
+	Hex      bool
+	HexTotal int64
+	Info     string // 不能显示时的说明（二进制、过大、读失败）
+	Loading  bool
+	// SlowLoad 是这次读已经超过 app 的 loadingDelay（约 150 ms）还没读完：这时才画"读取中…"，在那之前只露编辑区的底
+	SlowLoad bool
+	// BasePending 是文字已经放上了、HEAD（历史版本：父提交）里的那份还在后台读（ApplyBase 时清掉）：
+	// 重读时槽里先留着原来的基准
+	BasePending bool
+	// Gone 是要看的提交已经不在仓库里了（被变基后清理掉了、贮藏丢掉后 gc）：Info 写着 CommitGoneNote，下次会话不记
+	Gone bool
+	// Submodule 是 Diff 标签里的那一项是子模块：Info 写着两个提交（git.DiffContent.Submodule），下面有打开它的按钮
+	Submodule bool
+	// 磁盘上的文件在别处被改了，而这里也改了没存：标签上面显示一条，让用户选
+	Conflict bool
+	// Locked 是硬性只读：语言服务器的跳转定义打开的仓库外文件（Go 模块缓存、标准库、node_modules 外的类型声明……），
+	// 不能编辑也不能保存；不记进会话（下次打开就是普通的文件标签）
+	Locked bool
+	Mtime  time.Time
+	Size   int64
+	Mode   os.FileMode
+	Enc    textenc.Encoding // 文件的编码（自动认的或 ForcedEnc 解出来的）；保存按它写回，Writable 的才能编辑
+	// ForcedEnc 是"用别的编码重新打开"选的编码（文件、历史版本），"" 为自动认；会话里记着（Tab.Enc），重读都按它
+	ForcedEnc textenc.Encoding
+	// Lossy 是按这个编码编回去和原来的字节不一样（GB18030、Shift_JIS 里单独的 0x80 之类），Broken 是选的编码有解不出来的字节：都只读
+	Lossy, Broken bool
+	// Lang 是状态栏手动选的语言（text.Language 的 Name，PlainLang 是纯文本），"" 为按文件名认；文件标签的记进会话（Tab.Lang）
+	Lang string
+	// Indent 是状态栏手动选的这个文件的缩进（IndentAuto 按语言、"tab"、"2"、"4"、"8"），"" 为跟设置；文件标签的记进会话（Tab.Indent）
+	Indent string
+	// 文字改没改（Modified 每帧都问）：缓冲区、内容版本、存盘次数都没变就用上次的结果。
+	// mygo 的 Buffer.Modified 在改过之后每次都把当前文本和存盘文本各拼成整串比较，大文件每帧几 MB 分配。
+	// MarkSaved、SetLineEnding 不动内容版本，所以自己数存盘和换换行的次数（saves，全局的：镜像标签共用一个缓冲区）；Reset、换缓冲区分别动版本和指针。
+	modBuf    *text.Buffer
+	modVer    uint64
+	modSaves  uint64
+	modVal    bool
+	modChecks int // 真去问了几次 Buffer.Modified（ModifiedChecks）
+	// Big 是超过 MaxEditBytes 的文本（文件、历史版本）：只读，不和 HEAD 对比，没有大纲、冲突检查和 blame，
+	// 重读最多每 2 s 一次（app.syncFile）
+	Big bool
+	// BaseSum 是 Base 那份原始字节的摘要：syncFile 在后台拿新读的 HEAD 版本和它比，一样就不回主线程
+	BaseSum Sum
+	// NoBase 是 HEAD 里有这个文件、可它或文件超过 MaxDiffBaseBytes，没设对比基准（BaseSum 照记）
+	NoBase bool
+	// ReloadAt 是上次开始（重）读的时候，ReloadQueued 是大文件已经排了一次到点的重读（app.syncFile 节流用）
+	ReloadAt     time.Time
+	ReloadQueued bool
+	mdText       string
+	mdVer        uint64
+	mdBuf        *text.Buffer // mdText 是哪个缓冲区的（和 mdVer 一起认）
+	// 冲突标记块（ConflictBlocks）：缓冲区变了才重新扫
+	cfBlocks []ConflictBlock
+	cfVer    uint64
+	cfBuf    *text.Buffer
+	// 大纲（Outline）：只在侧栏的大纲看得见、@ 面板开着、或粘性滚动画着时才算，缓冲区变了才重新解析
+	olTree *outline.Tree
+	olVer  uint64
+	olBuf  *text.Buffer  // olTree 是哪个缓冲区的；nil 是要重新解析（换了语言、改了名）
+	olSeen uint64        // 粘性滚动（StickyOutline）见过的最新版本
+	olEdit time.Time     // 和它第一次见到的时间
+	olCost time.Duration // 上一次解析花了多久：超过 StickySlow 的，粘性滚动停手了再重新解析
+	// 语言服务器给的大纲（app 填，SetServerOutline）：有就用它代替解析的；srvVer 是它对应的缓冲区版本（改着的时候先用旧的，
+	// 新的回来再换，免得在两种大纲之间来回跳），服务器停了、出错了 app 清掉，回到解析的
+	srvTree *outline.Tree
+	srvVer  uint64
+
+	// 编辑模型里属于文档的那部分（model.go）：只读、撤销步骤的说明、编辑器槽里对比的基准
+	readOnly bool
+	label    string
+	diffBase *text.Buffer
 }
 
 // BlameKey 是 blame 算的是哪一版：第几次（重）读、缓冲区的版本（保存后变了要重算）、仓库的 HEAD（提交、切分支后重算）。
@@ -335,23 +348,22 @@ func (d *Doc) Key() Key {
 
 // NewFile 是仓库里一个文件的标签（还没读）。
 func NewFile(root, rel string) *Doc {
-	return &Doc{Kind: File, Root: root, Rel: rel, Abs: filepath.Join(root, filepath.FromSlash(rel)), Title: path.Base(rel)}
+	return &Doc{Kind: File, Document: &Document{Root: root, Rel: rel, Abs: filepath.Join(root, filepath.FromSlash(rel)), Title: path.Base(rel)}}
 }
 
 // NewPath 是仓库外一个文件的标签。
 func NewPath(abs string) *Doc {
-	return &Doc{Kind: File, Abs: abs, Title: filepath.Base(abs)}
+	return &Doc{Kind: File, Document: &Document{Abs: abs, Title: filepath.Base(abs)}}
 }
 
 // NewVersion 是历史里某次提交的一个文件的标签，标题如 a.txt @ 3818438。
 func NewVersion(root string, ch git.Change) *Doc {
-	return &Doc{Kind: Version, Root: root, Rel: ch.Path, Commit: ch.Commit, Change: ch,
-		Title: path.Base(ch.Path) + " @ " + git.Short(ch.Commit)}
+	return &Doc{Kind: Version, Change: ch, Document: &Document{Root: root, Rel: ch.Path, Commit: ch.Commit, Title: path.Base(ch.Path) + " @ " + git.Short(ch.Commit)}}
 }
 
 // NewDiff 是一项变更的 diff 标签，标题如 diff: a.txt。
 func NewDiff(root string, ch git.Change) *Doc {
-	d := &Doc{Kind: Diff, Root: root, Rel: ch.Path, Commit: ch.Commit, Change: ch, Title: "diff: " + path.Base(ch.Path)}
+	d := &Doc{Kind: Diff, Change: ch, Document: &Document{Root: root, Rel: ch.Path, Commit: ch.Commit, Title: "diff: " + path.Base(ch.Path)}}
 	if ch.Kind == git.Conflict && ch.Code == 'S' {
 		d.Title = i18n.Tf("%s（两边）", path.Base(ch.Path))
 	}
@@ -372,7 +384,7 @@ func NewCompare(left, right string, clip []byte) *Doc {
 		l = filepath.Base(filepath.Dir(left)) + "/" + l
 		r = filepath.Base(filepath.Dir(right)) + "/" + r
 	}
-	return &Doc{Kind: Compare, Abs: left, Right: right, RightText: clip, Title: l + " ↔ " + r}
+	return &Doc{Kind: Compare, Right: right, RightText: clip, Document: &Document{Abs: left, Title: l + " ↔ " + r}}
 }
 
 // ReadCompare 在后台读比较标签的两边（右边 right 为 "" 时用 clip）：超过 git.MaxDiffBytes 的 TooLarge、有 NUL 的 Binary，
@@ -428,17 +440,17 @@ func (d *Doc) UsingGed() bool {
 
 // NewTerm 是仓库 root 里号为 num 的终端标签开在编辑器区的样子，title 是标签名（app.Repo.TermLabel）。
 func NewTerm(root string, num int, title string) *Doc {
-	return &Doc{Kind: Term, Root: root, TermNum: num, Title: title, Pinned: true}
+	return &Doc{Kind: Term, TermNum: num, Pinned: true, Document: &Document{Root: root, Title: title}}
 }
 
 // NewTermText 是一格终端（pane 是 TermPane.ID）的输出标签，标题如 终端 · 仓库 · 终端 1；内容由 SetTermText 放。
 func NewTermText(root string, pane int, title string) *Doc {
-	return &Doc{Kind: TermText, Root: root, Pane: pane, Title: title}
+	return &Doc{Kind: TermText, Pane: pane, Document: &Document{Root: root, Title: title}}
 }
 
 // NewReplacePreview 是仓库 root 里 rel 的替换预览标签（两边由 SetReplacePreview 放进来）。
 func NewReplacePreview(root, rel string) *Doc {
-	return &Doc{Kind: ReplacePreview, Root: root, Rel: rel, Title: i18n.Tf("替换预览: %s", path.Base(rel)), Pinned: true}
+	return &Doc{Kind: ReplacePreview, Pinned: true, Document: &Document{Root: root, Rel: rel, Title: i18n.Tf("替换预览: %s", path.Base(rel))}}
 }
 
 // SetReplacePreview 放进替换预览的两边：old 是现在的文字，nw 是换好的；ver、repl 是按哪一版结果、哪个替换词生成的。
@@ -463,7 +475,7 @@ func (d *Doc) SetReplacePreview(old, nw []byte, ver int, repl string) {
 
 // NewRefactorPreview 是重构预览标签（标题 title；选中的那个文件的两边由 SetRefactorDiff 放进来）。
 func NewRefactorPreview(title string) *Doc {
-	return &Doc{Kind: RefactorPreview, Title: title, Pinned: true}
+	return &Doc{Kind: RefactorPreview, Pinned: true, Document: &Document{Title: title}}
 }
 
 // SetRefactorDiff 放进重构预览里选中的文件的两边：old 是现在的文字，nw 是改好的；rel 只用来认语言（高亮）。
@@ -502,7 +514,7 @@ type SearchMark struct {
 
 // NewSearchDoc 是搜索编辑器的标签（内容由 SetSearchText 放进来）。
 func NewSearchDoc(title string) *Doc {
-	return &Doc{Kind: SearchDoc, Title: title, Pinned: true}
+	return &Doc{Kind: SearchDoc, Pinned: true, Document: &Document{Title: title}}
 }
 
 // SettingsDocTitle 是设置文档的标签名：.json 结尾，按 JSON 高亮。
@@ -510,7 +522,7 @@ const SettingsDocTitle = "settings.json"
 
 // NewSettingsDoc 是设置文档的标签，内容是 text（workspace.SettingsJSON），算已保存。
 func NewSettingsDoc(text string) *Doc {
-	d := &Doc{Kind: SettingsDoc, Title: SettingsDocTitle, Pinned: true}
+	d := &Doc{Kind: SettingsDoc, Pinned: true, Document: &Document{Title: SettingsDocTitle}}
 	d.SetSettingsText(text)
 	return d
 }
@@ -531,7 +543,7 @@ func (d *Doc) SetSettingsText(s string) {
 		line = d.CaretPos().Line
 		d.Buf.Reset(s)
 	}
-	d.model.label = d.Title
+	d.label = d.Title
 	d.Size, d.Enc = int64(len(s)), textenc.UTF8
 	d.Lines = CountLines(s)
 	if line > 0 {
@@ -552,7 +564,7 @@ func (d *Doc) SetSearchText(s string, hits []SearchHit) {
 		d.Buf.Reset(s)
 	}
 	d.Hits = hits
-	d.model.label, d.model.readOnly = d.Title, true
+	d.label, d.readOnly = d.Title, true
 	d.Size, d.Enc = int64(len(s)), textenc.UTF8
 	d.Lines = CountLines(s)
 	d.JumpTo(Jump{Line: min(line, max(0, d.Lines-1))})
@@ -596,7 +608,7 @@ func (d *Doc) HitSpans(line int, out [][2]int) [][2]int {
 
 // NewRebase 是仓库 root 的交互式变基向导标签。
 func NewRebase(root, title string, plan *RebasePlan) *Doc {
-	return &Doc{Kind: Rebase, Root: root, Title: title, Rebase: plan}
+	return &Doc{Kind: Rebase, Rebase: plan, Document: &Document{Root: root, Title: title}}
 }
 
 // SetTermText 换上终端内容的快照 text（末尾的空行已去掉），at 是取的时候；光标放到最后一行、滚到那里。
@@ -608,7 +620,7 @@ func (d *Doc) SetTermText(s string, at time.Time) {
 	} else {
 		d.Buf.Reset(s)
 	}
-	d.model.label, d.model.readOnly = d.Title, true
+	d.label, d.readOnly = d.Title, true
 	d.Size, d.Enc = int64(len(s)), textenc.UTF8
 	d.Lines, d.Snap = CountLines(s), at
 	d.JumpTo(Jump{Line: max(0, d.Lines-1)})
@@ -628,44 +640,21 @@ func (d *Doc) Moved(rel string) {
 	d.Rel, d.Abs, d.Title = rel, filepath.Join(d.Root, filepath.FromSlash(rel)), path.Base(rel)
 	if d.Buf != nil {
 		d.Buf.SetLanguage(d.language())
-		d.model.label = i18n.Tf("编辑 %s", d.Title)
+		d.label = i18n.Tf("编辑 %s", d.Title)
 	}
-	d.dropPathExt() // 图片、链接相对的目录变了
-	d.olOK = false  // 语言可能换了
+	d.olBuf = nil // 语言可能换了
 }
 
-// Share 让 d（同一个文件的另一份）跟上 o：共用 o 的缓冲区和对比基准，抄 o 从磁盘读来、保存时改的状态
-// （时间、大小、编码、冲突、换行、语言、缩进、路径）；d 自己的光标、滚动、折叠、查找、预览、图片缩放不动。
-// 缓冲区换了（o 重读建了新的）光标留在原来那行（滚动 ged 自己留着），还没读完时记下的跳转这时跳。
-func (d *Doc) Share(o *Doc) {
-	if d.Buf != o.Buf {
-		swap := d.Buf != nil && o.Buf != nil
-		var at text.Pos
-		if swap {
-			at = d.CaretPos()
-			if at.Line >= o.Buf.LineCount()-1 {
-				at = text.Pos{Line: o.Buf.LineCount() - 1}
-			}
-		}
-		d.Buf = o.Buf
-		d.mdOK, d.cfOK, d.olOK = false, false, false
-		if swap {
-			d.GoTo(at)
-		}
-		if d.Pending != nil && d.Buf != nil {
-			d.JumpTo(*d.Pending)
-		}
+// Mirror 是 d（文件标签）的另一份：共用 d 的 Document（缓冲区、对比基准、从磁盘读来的状态），光标、滚动、折叠、
+// 查找、预览、图片缩放各自的。Copy 由调用的人定。
+func Mirror(d *Doc) *Doc { return &Doc{Kind: File, Document: d.Document} }
+
+// Follow 让镜像跟上共用的文档：还没读完时记下的跳转，读好了就跳（app 在一份读完后对别的几份调）。
+// 光标不用管：选择按文字的版本记，换了缓冲区读的时候自己挪过去（model.go）。
+func (d *Doc) Follow() {
+	if d.Pending != nil && d.Buf != nil {
+		d.JumpTo(*d.Pending)
 	}
-	if d.Rel != o.Rel || d.Abs != o.Abs {
-		d.dropPathExt()
-	}
-	d.Root, d.Rel, d.Abs, d.Title = o.Root, o.Rel, o.Abs, o.Title
-	d.Image, d.Info, d.Loading, d.Conflict, d.Hex, d.HexTotal = o.Image, o.Info, o.Loading, o.Conflict, o.Hex, o.HexTotal
-	d.SlowLoad, d.BasePending = o.SlowLoad, o.BasePending
-	d.Mtime, d.Size, d.Mode, d.Enc, d.ForcedEnc = o.Mtime, o.Size, o.Mode, o.Enc, o.ForcedEnc
-	d.Lossy, d.Broken, d.Big, d.Lang, d.Indent, d.Locked = o.Lossy, o.Broken, o.Big, o.Lang, o.Indent, o.Locked
-	d.Base, d.BaseSum, d.NoBase = o.Base, o.BaseSum, o.NoBase
-	d.model.diffBase, d.model.readOnly, d.model.label = o.model.diffBase, o.model.readOnly, o.model.label
 }
 
 // IsMarkdown 是不是 Markdown 文件（能预览）。
@@ -732,8 +721,8 @@ func (d *Doc) PreviewSource() string {
 	if d.Big || d.Buf == nil {
 		return ""
 	}
-	if v := d.Buf.Version(); !d.mdOK || v != d.mdVer {
-		d.mdText, d.mdVer, d.mdOK = d.Buf.String(), v, true
+	if v := d.Buf.Version(); d.mdBuf != d.Buf || v != d.mdVer {
+		d.mdText, d.mdVer, d.mdBuf = d.Buf.String(), v, d.Buf
 	}
 	return d.mdText
 }
@@ -743,8 +732,8 @@ func (d *Doc) ConflictBlocks() []ConflictBlock {
 	if d.Buf == nil || d.Kind != File || d.Big {
 		return nil
 	}
-	if v := d.Buf.Version(); !d.cfOK || v != d.cfVer {
-		d.cfBlocks, d.cfVer, d.cfOK = ParseConflicts(d.Buf.String()), v, true
+	if v := d.Buf.Version(); d.cfBuf != d.Buf || v != d.cfVer {
+		d.cfBlocks, d.cfVer, d.cfBuf = ParseConflicts(d.Buf.String()), v, d.Buf
 	}
 	return d.cfBlocks
 }
@@ -759,9 +748,9 @@ func (d *Doc) Outline() *outline.Tree {
 	if d.srvTree != nil {
 		return d.srvTree
 	}
-	if v := d.Buf.Version(); !d.olOK || v != d.olVer {
+	if v := d.Buf.Version(); d.olBuf != d.Buf || v != d.olVer {
 		t0 := time.Now()
-		d.olTree, d.olVer, d.olOK = outline.Build(outline.Parse(name, d.Buf.String())), v, true
+		d.olTree, d.olVer, d.olBuf = outline.Build(outline.Parse(name, d.Buf.String())), v, d.Buf
 		d.olCost = time.Since(t0)
 		outlineParses.Add(1)
 	}
@@ -797,7 +786,7 @@ func (d *Doc) LastOutline() *outline.Tree {
 	if d.srvTree != nil {
 		return d.srvTree
 	}
-	if !d.olOK {
+	if d.olBuf == nil || d.olBuf != d.Buf {
 		return nil
 	}
 	return d.olTree
@@ -831,7 +820,7 @@ func (d *Doc) StickyOutline(now time.Time) (t *outline.Tree, wait time.Duration)
 	if d.srvTree != nil {
 		return d.Outline(), 0
 	}
-	if !d.olOK || d.Buf == nil || d.Buf.Len() <= StickyQuick && d.olCost < StickySlow {
+	if d.Buf == nil || d.olBuf != d.Buf || d.Buf.Len() <= StickyQuick && d.olCost < StickySlow {
 		return d.Outline(), 0
 	}
 	v := d.Buf.Version()
@@ -909,7 +898,7 @@ func (d *Doc) SetLang(name string) {
 	if name != "" && name != PlainLang && highlight.LanguageNamed(name) == nil {
 		name = "" // 会话里存的、这个版本不认识的语言：照文件名认
 	}
-	d.Lang, d.olOK = name, false
+	d.Lang, d.olBuf = name, nil
 	if d.Buf != nil {
 		d.Buf.SetLanguage(d.language())
 	}
@@ -1126,7 +1115,7 @@ func (d *Doc) ApplyFile(gen int, l Loaded) bool {
 		d.Hex = false
 		d.Image, d.Enc, d.Big, d.Lossy, d.Broken = nil, l.Enc, l.Big, l.Lossy, l.Broken
 		d.setText(l)
-		d.model.readOnly = !l.Editable || d.Snapshot != 0 || d.Locked // 本地历史的那一份、硬性只读的只读
+		d.readOnly = !l.Editable || d.Snapshot != 0 || d.Locked // 本地历史的那一份、硬性只读的只读
 	}
 	return true
 }
@@ -1215,7 +1204,7 @@ func (d *Doc) ApplyVersion(gen int, l Loaded) bool {
 	default:
 		d.Size, d.Enc, d.Big, d.Lossy, d.Broken, d.Hex = l.Size, l.Enc, l.Big, l.Lossy, l.Broken, false
 		d.setText(l)
-		d.model.readOnly = true
+		d.readOnly = true
 	}
 	return true
 }
@@ -1301,7 +1290,7 @@ func (d *Doc) setText(l Loaded) {
 			d.Buf.SetLanguage(lang)
 		}
 	}
-	d.model.label = i18n.Tf("编辑 %s", d.Title)
+	d.label = i18n.Tf("编辑 %s", d.Title)
 	if d.BasePending = l.BasePending(); !d.BasePending {
 		d.SetBase(l.Base, l.BaseSum)
 	} else { // 基准还在后台读：重读的先留着原来的（HEAD 多半没变，改动标记不闪），新标签先占位
@@ -1327,10 +1316,10 @@ func (d *Doc) SetBase(base *text.Buffer, sum Sum) {
 // 没有基准的（未跟踪、父提交里没有）拿文字自己占位，自己和自己比没有改动条，代码也不会在基准放上时横跳。
 // 不和 HEAD 比的（大文件、NoBase、二进制、十六进制）不留这一条。
 func (d *Doc) holdGutter() {
-	d.model.diffBase = d.Base
+	d.diffBase = d.Base
 	if d.Base == nil && d.Buf != nil && d.Root != "" && !d.NoBase && !d.Big && !d.Hex && d.Enc != textenc.Binary &&
 		d.Buf.Len() <= MaxDiffBaseBytes {
-		d.model.diffBase = d.Buf
+		d.diffBase = d.Buf
 	}
 }
 
@@ -1446,7 +1435,7 @@ func (d *Doc) ConvertUTF8() error {
 	if err := d.write(textenc.UTF8); err != nil {
 		return err
 	}
-	d.Enc, d.ForcedEnc, d.Lossy, d.model.readOnly = textenc.UTF8, "", false, false
+	d.Enc, d.ForcedEnc, d.Lossy, d.readOnly = textenc.UTF8, "", false, false
 	return nil
 }
 

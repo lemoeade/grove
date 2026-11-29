@@ -43,7 +43,7 @@ func TestDiffRevs(t *testing.T) {
 
 // 缓冲区被别处改了（格式化、撤销、语言服务器）：前面的光标不动，后面的跟着挪，被改掉的那段里的夹进改了的那段。
 func TestModelFollowsEdits(t *testing.T) {
-	d := &Doc{Buf: text.NewBuffer("hello world\nsecond line\n")}
+	d := &Doc{Document: &Document{Buf: text.NewBuffer("hello world\nsecond line\n")}}
 	d.SetSelections(text.Selection{Anchor: 2, Head: 2}, text.Selection{Anchor: 12, Head: 18}) // "second"
 	d.Buf.Edit(text.Edit{Start: 0, End: 0, Text: ">> "})
 	got := d.Selections()
@@ -65,7 +65,7 @@ func TestModelFollowsEdits(t *testing.T) {
 
 // Insert：每个选择都换掉，一步撤销；行数和选择数一样时一个选择一行；只读时不改。
 func TestModelInsert(t *testing.T) {
-	d := &Doc{Buf: text.NewBuffer("ab cd")}
+	d := &Doc{Document: &Document{Buf: text.NewBuffer("ab cd")}}
 	d.SetSelections(text.Selection{Anchor: 0, Head: 2}, text.Selection{Anchor: 3, Head: 5})
 	if d.SelectedText() != "ab\ncd" {
 		t.Fatalf("选中的字 %q", d.SelectedText())
@@ -98,7 +98,7 @@ func TestModelInsert(t *testing.T) {
 // 诊断按给的那一版文字算，之后的编辑挪它们；整个在被改掉那段里的丢掉。
 func TestModelDiagnostics(t *testing.T) {
 	src := "aa bb cc"
-	d := &Doc{Buf: text.NewBuffer(src)}
+	d := &Doc{Document: &Document{Buf: text.NewBuffer(src)}}
 	d.Buf.Edit(text.Edit{Start: 0, End: 0, Text: "x"}) // 检查跑的时候又打了字
 	d.SetDiagnostics(StringRev(src), []text.Diagnostic{{Start: 0, End: 2, Message: "a"}, {Start: 3, End: 5, Message: "b"}, {Start: 6, End: 8, Message: "c"}})
 	ds := d.Diagnostics()

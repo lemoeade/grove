@@ -82,7 +82,7 @@ func (a *App) lspOutlineTick(d *docs.Doc) {
 		return
 	}
 	if o.got == ver && t == nil {
-		// 同一个缓冲区的另一个标签（Share）已经要到了：抄过来
+		// 同一个缓冲区的另一个标签已经要到了：抄过来
 		for _, od := range a.AllDocs() {
 			if od != d && od.Buf == d.Buf {
 				if ot, ov := od.ServerOutline(); ot != nil && ov == ver {

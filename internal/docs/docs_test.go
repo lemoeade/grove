@@ -247,7 +247,7 @@ func TestProse(t *testing.T) {
 			t.Errorf("IsProse(%q) = %v", name, got)
 		}
 	}
-	d := &Doc{Rel: "main.go"}
+	d := &Doc{Document: &Document{Rel: "main.go"}}
 	if d.Prose() {
 		t.Error("main.go 不是文字文件")
 	}

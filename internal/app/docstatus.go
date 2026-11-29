@@ -40,7 +40,6 @@ func (a *App) DocIndent(d *docs.Doc) string {
 func (a *App) SetDocLang(d *docs.Doc, name string) {
 	d.SetLang(name)
 	if d.Kind == docs.File {
-		a.relink(d)
 		a.MarkDirty()
 	}
 }
@@ -55,7 +54,6 @@ func (a *App) SetDocIndent(d *docs.Doc, indent string) {
 	default:
 		d.Indent = indent
 	}
-	a.relink(d)
 	a.MarkDirty()
 }
 

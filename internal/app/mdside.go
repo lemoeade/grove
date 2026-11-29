@@ -71,7 +71,7 @@ func (a *App) ToggleSidePreview() {
 		a.Ws.Toast = i18n.T("这一组太小，分不开了")
 		return
 	}
-	pv := &docs.Doc{Kind: docs.MDPreview, Root: d.Root, Rel: d.Rel, Abs: d.Abs, Title: sidePreviewTitle(d, false), MDSource: d}
+	pv := &docs.Doc{Kind: docs.MDPreview, MDSource: d, Document: &docs.Document{Root: d.Root, Rel: d.Rel, Abs: d.Abs, Title: sidePreviewTitle(d, false)}}
 	if first, last := d.VisibleLines(); last > 0 && first > 0 {
 		pv.AnchorLine = first + 1 // 一开就是编辑器正看着的那一节
 	}
@@ -145,7 +145,6 @@ func (a *App) FollowSidePreview(pv *docs.Doc) {
 	}
 	pv.MDSource, pv.Root, pv.Rel, pv.Abs = cur, cur.Root, cur.Rel, cur.Abs
 	pv.Title = sidePreviewTitle(cur, false)
-	docs.DropExt(pv, mdOptionsKey()) // 图片、链接相对新文件的目录（预览界面看见换了源文件自己重来，滚动位置从新文件来）
 	pv.Anchor = ""
 	pv.AnchorLine = 1 // 滚到新文件的开头，或者编辑器正停着的那一行（不然留着上一个文件滚过的位置）
 	if first, last := cur.VisibleLines(); last > 0 && first > 0 {
