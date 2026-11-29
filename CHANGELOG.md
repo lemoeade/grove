@@ -10,6 +10,8 @@ What changed in each version, newest first.
 - The settings document (settings.json), search editors and terminal output text tabs use Grove's own editor too. In
   a search editor each match is still highlighted, and Return, double-click or ⌘-click on a line opens that file at
   that line.
+- Files with the line-by-line blame column open stay in Grove's own editor (editable, with minimap and sticky
+  scroll) instead of switching to the older editor; the column sits to the left of the line numbers as before.
 - Dialogs stack: a confirmation or dialog that comes up while another is open opens on top of it instead of replacing
   it, and closing it returns to the one underneath (an error alert still replaces an earlier alert). The Command Palette
   stays below any dialog.

@@ -309,3 +309,19 @@ func TestMinimapClipsText(t *testing.T) {
 		}
 	}
 }
+
+// LineTop：按露着的行数乘行高、减滚动；折起来藏着的行和它后面露着的那行一样高，末尾是最后一行的底。
+func TestEditorLineTop(t *testing.T) {
+	d := plainEd(t, goSrc)
+	d.lh = 10
+	d.Fold(7) // 藏起 8–11
+	d.ScrollY = 5
+	for _, c := range []struct {
+		line int
+		want float32
+	}{{0, -5}, {7, 65}, {9, 75}, {12, 75}, {len(goSrc), float32(len(goSrc)-4)*10 - 5}} {
+		if got := d.LineTop(c.line); got != c.want {
+			t.Errorf("LineTop(%d) = %v，应 %v", c.line, got, c.want)
+		}
+	}
+}

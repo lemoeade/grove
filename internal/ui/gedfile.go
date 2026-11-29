@@ -35,10 +35,10 @@ var gedEditorOn = os.Getenv("WORKBENCH_GED_EDITOR") != "off"
 const gedEditorMaxLines = 50000
 
 // useGedEditor 是这个标签这一帧用不用 ged 的编辑器：开了、有文字（文件、历史版本、设置的 JSON、搜索编辑器、终端快照；
-// 只读的照样，Style.ReadOnly），不是十六进制、大文件、blame、冲突。
+// 只读的照样，Style.ReadOnly），不是十六进制、大文件、冲突（blame 装订线在 gedFile 里叠在左边）。
 func useGedEditor(a *app.App, d *docs.Doc, conflicts bool) bool {
 	return gedEditorOn && d.Buf != nil && !d.Hex && !d.Big &&
-		!conflicts && !(d.ShowBlame && a.CanBlame(d)) && d.Buf.LineCount() <= gedEditorMaxLines
+		!conflicts && d.Buf.LineCount() <= gedEditorMaxLines
 }
 
 // edWritable 是这个标签能改：编辑器没设只读（历史版本、锁着的、大文件），内容也写得回（编码、本地历史那一份）。
@@ -248,10 +248,21 @@ func gedFile(a *app.App, c *wui.Context, d *docs.Doc, keys func(wui.InputEvent) 
 	owner := menuOwner{"gedfile", d.Where()}
 	s.Menu = menuPointer(a, c, g.Bounds(), owner, func(m menu) { gedFileMenu(a, m, d) })
 
+	blame := d.ShowBlame && a.CanBlame(d) // 开着 blame：编辑器左边留出装订线的宽，再在左边叠一列（blameColumn，按 LineTop 对齐）
+	if blame {
+		blameStaleBar(c, d)
+	}
 	row := wui.Row(c.Key(gedFileRow{d})).Grow(1).MinHeight(0).AlignItems(wui.Stretch)
+	left := float32(0)
+	if blame {
+		left = blameWidth(row)
+	}
 	var el wui.Element
 	row.Children(func() {
-		el = ged.View(c, gedFileKey{d}, g, s).Grow(1).MinWidth(0)
+		el = ged.View(c, gedFileKey{d}, g, s).Grow(1).MinWidth(0).Margin(0, 0, 0, left)
+		if blame {
+			blameColumn(a, c, d, left, edBlameGeom(d))
+		}
 		var compl wui.Rect
 		if len(list) > 0 {
 			compl = edCompletionList(a, c, d, list, row, accept)
@@ -259,7 +270,7 @@ func gedFile(a *app.App, c *wui.Context, d *docs.Doc, keys func(wui.InputEvent) 
 		if d.EdTip != nil {
 			edTipCard(a, c, d, row, compl)
 		}
-		edPeekCard(a, c, d, row)
+		edPeekCard(a, c, d, row, left)
 	})
 	if el.FocusWithin() {
 		sp, x, y := g.KeySpot()
@@ -494,8 +505,8 @@ func edSquiggles(d *docs.Doc, ct *editor.Theme) []ged.Squiggle {
 	return out
 }
 
-// edPeekCard 是 ged 编辑器上改动的就地卡（点了改动竖条开的，和 mygo 编辑器的 peekCard 同一张卡）：卡顶在这一块下面。
-func edPeekCard(a *app.App, c *wui.Context, d *docs.Doc, row wui.Element) {
+// edPeekCard 是 ged 编辑器上改动的就地卡（点了改动竖条开的，和 mygo 编辑器的 peekCard 同一张卡）：卡顶在这一块下面；left 是编辑器左边让出的宽（blame 装订线）。
+func edPeekCard(a *app.App, c *wui.Context, d *docs.Doc, row wui.Element, left float32) {
 	h, i, n, ok := a.PeekHunk(d)
 	if !ok {
 		return
@@ -528,7 +539,7 @@ func edPeekCard(a *app.App, c *wui.Context, d *docs.Doc, row wui.Element) {
 	if rb := row.Bounds(); rb.H > 0 {
 		maxH = max(rb.H/3, 90)
 	}
-	peekCardAt(a, c, d, g.LineX(1)-g.Bounds().X-4, top, maxH, lh, check, h, i, n)
+	peekCardAt(a, c, d, left+g.LineX(1)-g.Bounds().X-4, top, maxH, lh, check, h, i, n)
 }
 
 // edComplete 在光标处要补全（敲字时 explicit 是 false，⌃Space 是 true）：词、片段由 App 给（a.Complete → d.ShowCompletions）。

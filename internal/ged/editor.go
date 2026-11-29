@@ -469,6 +469,13 @@ func (d *diffLayer) plainRow(line int) int {
 	return i
 }
 
+// LineTop 是单栏编辑器第 line 行的顶在视图里的 y（减过滚动，可以在视图外）：折起来藏着的行和它后面第一个露着的行一样，
+// line 到了末尾是最后一行的底。给界面在编辑器旁边对着行画东西（blame 装订线）。
+func (d *Diff) LineTop(line int) float32 {
+	i, _ := slices.BinarySearchFunc(d.rows, line, func(r Row, l int) int { return r.New - l })
+	return d.RowTop(i) - d.ScrollY
+}
+
 // stepLine 是从第 line 行往下（n > 0）/ 往上走 n 个看得见的行到第几行：单栏编辑器跳过折起来藏着的行，别的就是 line + n。
 func (d *diffLayer) stepLine(line, n int) int {
 	if !d.plain || len(d.folded) == 0 {

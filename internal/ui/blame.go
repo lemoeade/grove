@@ -26,19 +26,9 @@ type (
 // blameEditor 建开着 blame 的编辑器（返回编辑器本身，好交键盘）：编辑器先建、左边留出装订线的宽——这一帧的滚轮
 // 先落到它身上——再在左边叠一列，每段连续同一次提交改的行一块，按 LineTop - ScrollY 对齐到行上。
 func blameEditor(a *app.App, c *wui.Context, d *docs.Doc, build func() wui.Element) wui.Element {
-	t := c.Theme()
-	a.EnsureBlame(d)
-	if app.BlameStale(d) {
-		wui.Row(c).Padding(4, 10).Gap(8).AlignItems(wui.Center).Shrink(0).Background(t.Warning.Alpha(0.1)).
-			BorderWidth(0, 0, 1, 0).BorderColor(t.Border).Children(func() {
-			wui.Text(c, i18n.T("改了没保存，blame 的行号可能对不上；保存后重算")).FontSize(11.5).TextColor(t.TextMuted).SingleLine().Ellipsis("…").MinWidth(0)
-		})
-	}
+	blameStaleBar(c, d)
 	row := wui.Row(c.Key(blameRowKey{d})).Grow(1).MinHeight(0).AlignItems(wui.Stretch) // Row 默认竖直居中：不撑满的话编辑器高是 0
-	w := float32(blameNarrow)
-	if row.Bounds().W >= blameWideTab {
-		w = blameWide
-	}
+	w := blameWidth(row)
 	var bars *[]wui.Rect
 	if stickyOn(a, d) {
 		bars = stickyBars(d)
@@ -46,7 +36,7 @@ func blameEditor(a *app.App, c *wui.Context, d *docs.Doc, build func() wui.Eleme
 	var ed wui.Element
 	row.Children(func() {
 		ed = build().Grow(1).MinWidth(0).Margin(0, 0, 0, w)
-		blameColumn(a, c, d, w)
+		blameColumn(a, c, d, w, stBlameGeom(d))
 		peekCard(a, c, d, row, w)
 		if bars != nil { // 粘性滚动的叠层从装订线右边起
 			stickyRows(a, c, d, row, w, bars)
@@ -55,10 +45,51 @@ func blameEditor(a *app.App, c *wui.Context, d *docs.Doc, build func() wui.Eleme
 	return ed
 }
 
+// blameStaleBar 在改了没保存时在编辑器上面提醒行号可能对不上（blame 由 blameColumn 要）。
+func blameStaleBar(c *wui.Context, d *docs.Doc) {
+	t := c.Theme()
+	if app.BlameStale(d) {
+		wui.Row(c).Padding(4, 10).Gap(8).AlignItems(wui.Center).Shrink(0).Background(t.Warning.Alpha(0.1)).
+			BorderWidth(0, 0, 1, 0).BorderColor(t.Border).Children(func() {
+			wui.Text(c, i18n.T("改了没保存，blame 的行号可能对不上；保存后重算")).FontSize(11.5).TextColor(t.TextMuted).SingleLine().Ellipsis("…").MinWidth(0)
+		})
+	}
+}
+
+// blameWidth 是装订线多宽：标签（row 上一帧的宽）够宽时放短哈希和摘要。
+func blameWidth(row wui.Element) float32 {
+	if row.Bounds().W >= blameWideTab {
+		return blameWide
+	}
+	return blameNarrow
+}
+
+// blameGeom 是装订线怎么对上编辑器的行：mygo 的编辑器和 ged 的各给一份。
+type blameGeom struct {
+	top    func(line int) float32 // 第 line 行顶在列里的 y（line 到末尾是最后一行的底；折起来藏着的行和它后面露着的那行一样）
+	scroll func() float32         // 编辑器滚到哪（画的时候又滚了、行高变了，这一列要再建一帧）
+}
+
+// stBlameGeom 是 mygo 编辑器（St）的：LineTop - ScrollY。
+func stBlameGeom(d *docs.Doc) blameGeom {
+	st := &d.St
+	return blameGeom{
+		top:    func(line int) float32 { return float32(st.LineTop(line) - st.ScrollY()) },
+		scroll: func() float32 { return float32(st.ScrollY()) },
+	}
+}
+
+// edBlameGeom 是 ged 编辑器的：LineTop 已经减了滚动。
+func edBlameGeom(d *docs.Doc) blameGeom {
+	g := d.Ed
+	return blameGeom{top: g.LineTop, scroll: func() float32 { return g.ScrollY }}
+}
+
 // blameColumn 是装订线那一列。编辑器画的时候还会滚（光标跳出视图、拖选到边上、软换行量出行高），
 // 画到这一列时核对一下用的滚动和行高，变了就再建一帧，各段跟上。
-func blameColumn(a *app.App, c *wui.Context, d *docs.Doc, w float32) {
+func blameColumn(a *app.App, c *wui.Context, d *docs.Doc, w float32, geo blameGeom) {
 	t := c.Theme()
+	a.EnsureBlame(d)
 	col := wui.Box(c).Absolute().Left(0).Top(0).Bottom(0).Width(w).Clip().
 		BorderWidth(0, 1, 0, 0).BorderColor(t.Border).Label(i18n.T("blame 装订线"))
 	b := d.Blame
@@ -78,16 +109,15 @@ func blameColumn(a *app.App, c *wui.Context, d *docs.Doc, w float32) {
 	if app.BlameStale(d) {
 		col.Opacity(0.5)
 	}
-	st := &d.St
 	n := d.Buf.LineCount()
-	y0, total := st.ScrollY(), st.LineTop(n)
+	y0, total := geo.scroll(), geo.top(n)
 	h := col.Bounds().H
 	if h <= 0 {
 		h = 1e5
 	}
 	svc := c.Services()
 	col.Draw(func(*wui.Painter, wui.Rect) {
-		if st.ScrollY() != y0 || st.LineTop(n) != total {
+		if geo.scroll() != y0 || geo.top(n) != total {
 			svc.Invalidate()
 		}
 	})
@@ -103,8 +133,8 @@ func blameColumn(a *app.App, c *wui.Context, d *docs.Doc, w float32) {
 		if s.Start >= n {
 			break
 		}
-		top := float32(st.LineTop(s.Start) - y0)
-		bot := float32(st.LineTop(min(s.End, n)) - y0)
+		top := geo.top(s.Start)
+		bot := geo.top(min(s.End, n))
 		if top >= h {
 			break
 		}
@@ -112,12 +142,12 @@ func blameColumn(a *app.App, c *wui.Context, d *docs.Doc, w float32) {
 			continue
 		}
 		shown = append(shown, vis{s, top, bot})
-		if first := float32(st.LineTop(s.Start+1)-y0) - top; first > 0 && (lh == 0 || first < lh) {
+		if first := geo.top(s.Start+1) - top; first > 0 && (lh == 0 || first < lh) {
 			lh = first
 		}
 	}
 	oldest, newest := b.Span()
-	cur := st.CursorPos().Line
+	cur := d.CaretPos().Line
 	wide := w >= blameWide
 	col.Children(func() {
 		for _, v := range shown {

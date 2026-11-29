@@ -52,7 +52,10 @@ func TestBlameGutter(t *testing.T) {
 		t.Fatal("⌃⌘B 没开 blame")
 	}
 	wait("blame", func() bool { return d.Blame != nil && tt.HasText("Bob · 10 天前") })
-	if _, last := d.St.VisibleLines(); last < 5 {
+	if !d.UsingEd() {
+		t.Fatal("开着 blame 没用 ged 的编辑器")
+	}
+	if _, last := d.VisibleLines(); last < 5 {
 		t.Fatalf("开了装订线，编辑器只看得见 %d 行（没撑满高）", last+1)
 	}
 	if len(d.Blame.Lines) != 6 {
@@ -69,10 +72,10 @@ func TestBlameGutter(t *testing.T) {
 	if !ok1 || !ok2 {
 		t.Fatalf("找不到段：%v %v", ok1, ok2)
 	}
-	if want := float32(d.St.LineTop(2) - d.St.LineTop(0)); abs32(bob.Y-first.Y-want) > 0.5 {
+	if want := 2 * d.Ed.RowHeight(); abs32(bob.Y-first.Y-want) > 0.5 {
 		t.Errorf("Bob 那段在 %v，第一段在 %v，差应是两行 %v", bob.Y, first.Y, want)
 	}
-	if want := float32(d.St.LineTop(4) - d.St.LineTop(2)); abs32(bob.H-want) > 0.5 {
+	if want := 2 * d.Ed.RowHeight(); abs32(bob.H-want) > 0.5 {
 		t.Errorf("Bob 那段高 %v，应是两行 %v", bob.H, want)
 	}
 
