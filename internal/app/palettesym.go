@@ -181,7 +181,7 @@ func (a *App) outlineOf(r *Repo, rel string) (tree *outline.Tree, loading bool) 
 	if !ok {
 		return nil, false
 	}
-	c := &a.Ws.olCache
+	c := &a.Ws.Palette.olCache
 	if t, ok := c.get(k); ok {
 		return t, false
 	}

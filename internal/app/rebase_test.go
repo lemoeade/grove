@@ -237,12 +237,12 @@ func TestRebaseRun(t *testing.T) {
 
 	a.StartRebase(d)
 	if a.Confirming() == nil || a.Confirming().Title != "改写 run 的 6 个提交？" || a.Confirming().Button != "开始变基" ||
-		!strings.Contains(a.Confirming().Message, "没提交的改动先自动贮藏") || r.Busy != "" {
-		t.Fatalf("先问：%+v，busy %q", a.Confirming(), r.Busy)
+		!strings.Contains(a.Confirming().Message, "没提交的改动先自动贮藏") || r.Ops.Busy != "" {
+		t.Fatalf("先问：%+v，busy %q", a.Confirming(), r.Ops.Busy)
 	}
 	a.Accept()
-	if r.Busy != "交互式变基" || !p.Running || len(p.Files) != 3 || RebaseProblem(p) == "" {
-		t.Fatalf("跑起来：busy %q running %v，%d 个临时文件", r.Busy, p.Running, len(p.Files))
+	if r.Ops.Busy != "交互式变基" || !p.Running || len(p.Files) != 3 || RebaseProblem(p) == "" {
+		t.Fatalf("跑起来：busy %q running %v，%d 个临时文件", r.Ops.Busy, p.Running, len(p.Files))
 	}
 	files := p.Files
 	wait("变基", func() bool { return idle(r)() && !p.Running })

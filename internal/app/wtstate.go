@@ -85,13 +85,13 @@ func WtTop(states []WtState) (top WtState, ok bool) {
 
 // WtState 是仓库 r 里工作树 w 现在的状态。
 func (a *App) WtState(r *Repo, w Worktree) WtState {
-	return WtStateOf(a.WtAgent(r, w).State, w, r.WtInfo[w.Path])
+	return WtStateOf(a.WtAgent(r, w).State, w, r.Wt.Info[w.Path])
 }
 
 // wtStates 是仓库 r 每个工作树的状态。
 func (a *App) wtStates(r *Repo) []WtState {
-	out := make([]WtState, len(r.Worktrees))
-	for i, w := range r.Worktrees {
+	out := make([]WtState, len(r.Wt.List))
+	for i, w := range r.Wt.List {
 		out[i] = a.WtState(r, w)
 	}
 	return out
@@ -102,7 +102,7 @@ func (a *App) WtGroupTop(r *Repo) (WtState, bool) { return WtTop(a.wtStates(r)) 
 
 // SortedWorktrees 是 Git 栏里仓库 r 的工作树，按状态排好（SortWts）。
 func (a *App) SortedWorktrees(r *Repo) []Worktree {
-	return SortWts(r.Worktrees, func(w Worktree) WtState { return a.WtState(r, w) })
+	return SortWts(r.Wt.List, func(w Worktree) WtState { return a.WtState(r, w) })
 }
 
 // WtShown 是 Git 栏里仓库段的工作树组展开着（列出各工作树的行）：只有用户点开的（WtOpen，记在会话里），
@@ -120,7 +120,7 @@ func (r *Repo) WtTracked() bool { return r.ShowWts() && (r.Panel.WtOpen || r.Pan
 func (a *App) SyncWtAuto() {
 	for _, r := range a.Ws.Repos {
 		was := r.WtTracked()
-		if len(r.Worktrees) == 0 || !r.ShowWts() {
+		if len(r.Wt.List) == 0 || !r.ShowWts() {
 			r.Panel.wtAuto = false
 		} else {
 			_, r.Panel.wtAuto = a.WtGroupTop(r)
@@ -215,11 +215,11 @@ func MergeWtBranch(w Worktree) git.Branch {
 
 // MergeWorktreeWhy 是"合并到 main"不能做的原因：这一段自己是链接的工作树 → 分离 HEAD → 已经合并 → 有改动没提交 → MergeWhy。
 func MergeWorktreeWhy(r *Repo, w Worktree) string {
-	info := r.WtInfo[w.Path]
+	info := r.Wt.Info[w.Path]
 	switch {
 	case w.Main:
 		return i18n.T("主工作树")
-	case r.Linked:
+	case r.Wt.Linked:
 		return i18n.T("这一段是链接的工作树：到主仓库那一段合并")
 	case w.Branch == "":
 		return i18n.T("分离 HEAD，没有分支")
@@ -347,9 +347,9 @@ func (a *App) syncShownGroups() {
 		for _, r := range a.Ws.Repos {
 			switch {
 			case !s.ShowWorktrees:
-				r.Panel.wtAuto, r.WtInfo, r.WtLoading = false, nil, false
-				r.wtGen.Cancel() // 在算的那轮算完也不放进来
-			case r.WtTracked() && len(r.Worktrees) > 0:
+				r.Panel.wtAuto, r.Wt.Info, r.Wt.Loading = false, nil, false
+				r.Wt.gen.Cancel() // 在算的那轮算完也不放进来
+			case r.WtTracked() && len(r.Wt.List) > 0:
 				a.loadWtInfo(r)
 			}
 			a.syncWtWatch(r)
@@ -364,7 +364,7 @@ func (a *App) syncShownGroups() {
 // 收起时有工作树在等你、在跑、可合并（wtAuto）的话照旧接着算、接着盯（WtTracked）。
 func (a *App) ToggleWorktrees(r *Repo) {
 	r.Panel.WtOpen = !r.Panel.WtOpen
-	if r.Panel.WtOpen && len(r.Worktrees) > 0 {
+	if r.Panel.WtOpen && len(r.Wt.List) > 0 {
 		a.loadWtInfo(r) // 收着时没盯着，上次算的可能过时了
 	}
 	a.syncWtWatch(r)

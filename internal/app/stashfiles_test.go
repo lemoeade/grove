@@ -123,8 +123,8 @@ func TestStashApplyFileAsks(t *testing.T) {
 	if a.Confirming() == nil || a.Confirming() == nil || !a.Confirming().Danger || !strings.Contains(a.Confirming().Message, "会覆盖工作区里 a.txt 的改动") {
 		t.Fatalf("该先问：%v %+v", a.Confirming() != nil, a.Confirming())
 	}
-	if r.Busy != "" || readFile(t, repo.Root, "a.txt") != "我手上的\n" {
-		t.Fatalf("问的时候不该动：busy %q", r.Busy)
+	if r.Ops.Busy != "" || readFile(t, repo.Root, "a.txt") != "我手上的\n" {
+		t.Fatalf("问的时候不该动：busy %q", r.Ops.Busy)
 	}
 	a.Accept()
 	wait("应用", idle(r))
@@ -152,9 +152,9 @@ func TestStashApplyUntracked(t *testing.T) {
 		t.Errorf("该还是没跟踪的：%q", out)
 	}
 
-	busy := len(r.Queue)
+	busy := len(r.Ops.Queue)
 	a.ApplyStashFiles(r, []git.Change{{Kind: git.InCommit, Code: 'D', Path: "gone.txt", Commit: r.Extra.Stashes[0].Hash}})
-	if a.Confirming() != nil || len(r.Queue) != busy || r.Busy != "" {
+	if a.Confirming() != nil || len(r.Ops.Queue) != busy || r.Ops.Busy != "" {
 		t.Errorf("删掉的文件不该跑命令")
 	}
 }

@@ -90,19 +90,19 @@ func TestCloneUI(t *testing.T) {
 	a.CloneDlg().Parent = t.TempDir()
 	tt.Frame()
 	tt.Key(0, wui.KeyEnter) // 焦点在地址栏
-	wait("克隆完", func() bool { return len(a.Ws.Clones) == 0 && len(a.Ws.Repos) == 2 })
+	wait("克隆完", func() bool { return len(uitest.Clones(a)) == 0 && len(a.Ws.Repos) == 2 })
 	if a.CloneDlg() != nil || a.Alerting() != nil {
 		t.Fatalf("克隆完：对话框 %v，提示 %q", a.CloneDlg() != nil, a.AlertShown().Msg)
 	}
 
 	a.ShowSidebar(workspace.ModeFiles)
-	a.Ws.Clones = append(a.Ws.Clones, &app.Clone{URL: "https://github.com/octo/hello.git", Name: "hello", Text: "接收对象 45%", Pct: 45})
+	uitest.SetClones(a, append(uitest.Clones(a), &app.Clone{URL: "https://github.com/octo/hello.git", Name: "hello", Text: "接收对象 45%", Pct: 45}))
 	tt.Frame()
 	tt.Frame()
 	if !shown(tt, "hello") || !shown(tt, "接收对象 45%") || !shown(tt, "取消克隆 hello") {
 		t.Fatalf("占位行：%v", tt.Texts())
 	}
-	a.Ws.Clones = nil
+	uitest.SetClones(a, nil)
 }
 
 // TestScreenshotCredClone 是凭据和克隆的截图（WORKBENCH_SHOT=目录 时才跑），浅色、深色各一套（-light / -dark）：
@@ -165,9 +165,9 @@ func TestScreenshotCredClone(t *testing.T) {
 		shot("clone", dark)
 		a.Dismiss(a.CloneDlg())
 
-		a.Ws.Clones = []*app.Clone{{URL: "https://github.com/octo/hello-world.git", Name: "hello-world", Text: "接收对象 45%", Pct: 45}}
+		uitest.SetClones(a, []*app.Clone{{URL: "https://github.com/octo/hello-world.git", Name: "hello-world", Text: "接收对象 45%", Pct: 45}})
 		shot("cloning", dark)
-		a.Ws.Clones = nil
+		uitest.SetClones(a, nil)
 
 		a.Fail("推送失败", errors.New("To https://github.com/octo/demo.git\n ! [rejected]        main -> main (fetch first)\nerror: failed to push some refs to 'https://github.com/octo/demo.git'\nhint: Updates were rejected because the remote contains work that you do not\nhint: have locally. This is usually caused by another repository pushing to\nhint: the same ref. If you want to integrate the remote changes, use\nhint: 'git pull' before pushing again.\nhint: See the 'Note about fast-forwards' in 'git push --help' for details."))
 		shot("error", dark)

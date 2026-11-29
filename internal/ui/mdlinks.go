@@ -62,7 +62,7 @@ func mdLinkMenu(a *app.App, d *docs.Doc, m *wui.Menu, u string) {
 			it.Disabled(true)
 		}
 		if it.Chosen() {
-			if err := a.W.ShowPath(p); err != nil {
+			if err := a.W.Host.ShowPath(p); err != nil {
 				a.Fail(i18n.T("在访达中显示失败"), err)
 			}
 		}

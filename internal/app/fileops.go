@@ -377,7 +377,7 @@ type trashItem struct {
 // trashAll 在后台依次把 items 移到废纸篓，遇到移不动的就停下（前面的已经移了）。每项记一条日志，
 // 没改过的标签跟着关掉，最后每个碰过的仓库重读一次文件列表和状态。
 func (a *App) trashAll(items []trashItem) {
-	trash := a.W.Trash
+	trash := a.W.Host.Trash
 	// 写操作：换了工作区、关了窗口也照样记日志、报错，所以不挂会取消的 scope
 	core.Go(keepScope(a), func(context.Context) (int, error) {
 		n := 0

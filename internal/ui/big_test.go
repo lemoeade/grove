@@ -119,10 +119,10 @@ func newMeasureUI(t *testing.T, ws string) *measureUI {
 	}
 	m := &measureUI{a: a, q: testutil.NewQueue()}
 	a.W.Update = m.q.Post
-	a.W.OpenURL = func(string) error { return nil }
-	a.W.ShowPath = func(string) error { return nil }
-	a.W.InFinder = func(string) {}
-	a.W.Preview = func(string) error { return nil }
+	uitest.Host(a).OpenURL = func(string) error { return nil }
+	uitest.Host(a).ShowPath = func(string) error { return nil }
+	uitest.Host(a).InFinder = func(string) {}
+	uitest.Host(a).Preview = func(string) error { return nil }
 	t.Cleanup(a.Close)
 	view := View(a)
 	m.tt = wui.NewTester(func(c *wui.Context) { m.ctx = c; view(c) }, 1440, 880)

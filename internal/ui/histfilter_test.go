@@ -122,7 +122,7 @@ func TestHistoryFilter(t *testing.T) {
 
 	// 展开的提交：卡片上是短哈希和作者；完整哈希、邮箱、父提交在"更多"菜单里
 	mustClickRow(t, tt, "修复登录")
-	wait("展开", func() bool { return r.Hist.Expanded != "" && !r.Hist.FilesLoading })
+	wait("展开", func() bool { return uitest.HistExp(r).Expanded != "" && !uitest.HistExp(r).FilesLoading })
 	mustText(t, tt, "张三")
 	mustText(t, tt, repo.Git("rev-parse", "--short=7", "HEAD~2"))
 	if _, ok := tt.Find("复制提交哈希"); !ok {

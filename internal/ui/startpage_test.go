@@ -178,9 +178,9 @@ func TestScreenshotStartPage(t *testing.T) {
 	for _, r := range a.Ws.Repos {
 		a.RefreshRepo(r, app.WhyManual)
 	}
-	wait("两个仓库的状态和工作树", func() bool { return uitest.AllLoaded(a)() && len(a.Ws.Repos[0].Worktrees) >= 1 })
+	wait("两个仓库的状态和工作树", func() bool { return uitest.AllLoaded(a)() && len(uitest.Wt(a.Ws.Repos[0]).List) >= 1 })
 	a.ToggleWorktrees(a.Ws.Repos[0])
-	wait("工作树的状态", func() bool { return a.Ws.Repos[0].WtInfo != nil && !a.Ws.Repos[0].WtLoading })
+	wait("工作树的状态", func() bool { return uitest.Wt(a.Ws.Repos[0]).Info != nil && !uitest.Wt(a.Ws.Repos[0]).Loading })
 	writeShot(t, tt, dir, "start-page.png")
 	tt.SetDark(true)
 	writeShot(t, tt, dir, "start-page-dark.png")

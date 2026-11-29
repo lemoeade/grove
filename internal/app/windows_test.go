@@ -110,7 +110,7 @@ func (h *winHarness) close(a *App) {
 // answer 是在窗口 a 的退出对话框里选第 i 个按钮；问完了窗口自己关掉（leaveNext 的 a.Win.Close）。
 func (h *winHarness) answer(a *App, i int) {
 	a.LeaveAnswer(i)
-	if a.Ws.ForceClose && slices.Contains(h.w.Apps, a) {
+	if a.Ws.Quit.Force && slices.Contains(h.w.Apps, a) {
 		h.close(a)
 	}
 	h.q.Drain()
@@ -219,8 +219,8 @@ func TestWindowsOpenFocus(t *testing.T) {
 		t.Errorf("新窗口里再开甲：%v toast=%q", winPaths(h.w), a.Ws.Toast)
 	}
 	a.OpenWorkspace(ws[1]) // 换工作区、最近的工作区：换到别的窗口开着的也是叫过去，这个窗口不换
-	if a.Ws.WsPath != ws[0] || a.Ws.Leave != nil || h.w.Focused() != b || b.Ws.Toast != "已经开着工作区 乙" || len(h.w.Apps) != 2 {
-		t.Errorf("在甲里换到乙：甲=%s leave=%+v toast=%q", a.Ws.WsPath, a.Ws.Leave, b.Ws.Toast)
+	if a.Ws.WsPath != ws[0] || a.Ws.Quit.Leave != nil || h.w.Focused() != b || b.Ws.Toast != "已经开着工作区 乙" || len(h.w.Apps) != 2 {
+		t.Errorf("在甲里换到乙：甲=%s leave=%+v toast=%q", a.Ws.WsPath, a.Ws.Quit.Leave, b.Ws.Toast)
 	}
 
 	// 新建窗口：空工作区，可以开好几个
@@ -384,36 +384,36 @@ func TestWindowsQuitSequence(t *testing.T) {
 	h.open(b).Buf.Set("乙改了\n")
 
 	h.quit()
-	if len(h.w.Apps) != 3 || !a.Shown(a.Ws.Leave) || b.Ws.Leave != nil || h.w.Focused() != a {
-		t.Fatalf("先问甲：%v leave=%+v/%+v focused=%q", winPaths(h.w), a.Ws.Leave, b.Ws.Leave, h.w.Focused().Ws.WsPath)
+	if len(h.w.Apps) != 3 || !a.Shown(a.Ws.Quit.Leave) || b.Ws.Quit.Leave != nil || h.w.Focused() != a {
+		t.Fatalf("先问甲：%v leave=%+v/%+v focused=%q", winPaths(h.w), a.Ws.Quit.Leave, b.Ws.Quit.Leave, h.w.Focused().Ws.WsPath)
 	}
 	if _, msg, _ := a.LeaveQuestion(); msg != "README.md还没保存，退出前要保存吗？" {
 		t.Errorf("问的：%q", msg)
 	}
 	h.w.Focus(c)
 	h.quit() // 问的时候再按 ⌘Q：还是问甲，叫回前面
-	if b.Ws.Leave != nil || h.w.Focused() != a {
-		t.Errorf("再按 ⌘Q：leave 乙=%+v focused=%q", b.Ws.Leave, h.w.Focused().Ws.WsPath)
+	if b.Ws.Quit.Leave != nil || h.w.Focused() != a {
+		t.Errorf("再按 ⌘Q：leave 乙=%+v focused=%q", b.Ws.Quit.Leave, h.w.Focused().Ws.WsPath)
 	}
 
 	h.answer(a, 1) // 甲不保存退出：关掉，接着问乙
-	if !slices.Equal(winPaths(h.w), ws[1:]) || !b.Shown(b.Ws.Leave) || h.w.Focused() != b {
-		t.Fatalf("问完甲：%v leave=%+v", winPaths(h.w), b.Ws.Leave)
+	if !slices.Equal(winPaths(h.w), ws[1:]) || !b.Shown(b.Ws.Quit.Leave) || h.w.Focused() != b {
+		t.Fatalf("问完甲：%v leave=%+v", winPaths(h.w), b.Ws.Quit.Leave)
 	}
 	if got, _ := os.ReadFile(filepath.Join(roots[0], "README.md")); string(got) != "甲\n" {
 		t.Errorf("不保存的存上了：%q", got)
 	}
 	h.answer(b, 0) // 乙取消：停在这里，甲不开回来，丙照旧开着
-	if !slices.Equal(winPaths(h.w), ws[1:]) || b.Ws.Leave != nil || h.quits != 0 {
-		t.Fatalf("取消：%v leave=%+v quits=%d", winPaths(h.w), b.Ws.Leave, h.quits)
+	if !slices.Equal(winPaths(h.w), ws[1:]) || b.Ws.Quit.Leave != nil || h.quits != 0 {
+		t.Fatalf("取消：%v leave=%+v quits=%d", winPaths(h.w), b.Ws.Quit.Leave, h.quits)
 	}
 	if st := loadWinState(t, dir); !slices.Equal(st.Windows, ws[1:]) {
 		t.Errorf("取消后 windows = %q", st.Windows)
 	}
 
 	h.quit() // 再退：问乙，全部保存并退出；没有要问的了，丙一起关掉
-	if !b.Shown(b.Ws.Leave) {
-		t.Fatalf("再退：leave=%+v", b.Ws.Leave)
+	if !b.Shown(b.Ws.Quit.Leave) {
+		t.Fatalf("再退：leave=%+v", b.Ws.Quit.Leave)
 	}
 	h.answer(b, 2)
 	if len(h.w.Apps) != 0 || h.quits != 1 {
@@ -443,8 +443,8 @@ func TestWindowsQuitSequence(t *testing.T) {
 		t.Fatal("丙有没保存的没拦")
 	}
 	h.q.Drain()
-	if !c.Shown(c.Ws.Leave) || h.quits != 0 {
-		t.Fatalf("应问丙：leave=%+v quits=%d", c.Ws.Leave, h.quits)
+	if !c.Shown(c.Ws.Quit.Leave) || h.quits != 0 {
+		t.Fatalf("应问丙：leave=%+v quits=%d", c.Ws.Quit.Leave, h.quits)
 	}
 	h.answer(c, 1)
 	if len(h.w.Apps) != 0 || h.quits != 1 {
@@ -476,8 +476,8 @@ func TestWindowsLastClosed(t *testing.T) {
 
 	h.open(a).Buf.Set("改了\n")
 	h.close(a)
-	if len(h.w.Apps) != 1 || !a.Shown(a.Ws.Leave) {
-		t.Fatalf("关最后一个、有没保存的：%v leave=%+v", winPaths(h.w), a.Ws.Leave)
+	if len(h.w.Apps) != 1 || !a.Shown(a.Ws.Quit.Leave) {
+		t.Fatalf("关最后一个、有没保存的：%v leave=%+v", winPaths(h.w), a.Ws.Quit.Leave)
 	}
 	h.answer(a, 0)
 	if len(h.w.Apps) != 1 || h.quits != 0 {
@@ -794,8 +794,8 @@ func TestWindowsQuitDuringRestore(t *testing.T) {
 	h.open(a).Buf.Set("甲改了\n")
 	h.w.Ready(a)
 	h.quit()
-	if !a.Shown(a.Ws.Leave) {
-		t.Fatalf("应问甲：leave=%+v", a.Ws.Leave)
+	if !a.Shown(a.Ws.Quit.Leave) {
+		t.Fatalf("应问甲：leave=%+v", a.Ws.Quit.Leave)
 	}
 	h.tick()
 	if len(h.w.Apps) != 1 || len(h.later) != 0 {

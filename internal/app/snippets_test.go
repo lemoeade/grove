@@ -175,7 +175,7 @@ func TestSnippetPalette(t *testing.T) {
 		t.Errorf("没有标签时的提示：%q", note)
 	}
 	var shown string
-	a.W.ShowPath = func(p string) error { shown = p; return nil }
+	a.W.Host.ShowPath = func(p string) error { shown = p; return nil }
 	a.OpenSnippetDir()
 	if names, _ := filepath.Glob(filepath.Join(dir, "*.json")); len(names) != 5 || shown != dir {
 		t.Fatalf("打开片段目录：%d 个文件，打开了 %q", len(names), shown)

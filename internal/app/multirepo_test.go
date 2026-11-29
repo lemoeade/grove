@@ -230,8 +230,8 @@ func TestConflictGroup(t *testing.T) {
 		t.Fatalf("组头的 + 不该暂存冲突的文件: %+v", repo.Status)
 	}
 	a.StageAll(repo)
-	if a.Confirming() == nil || a.Confirming().Button != "全部暂存" || repo.Busy != "" {
-		t.Fatalf("有冲突时全部暂存应先问: %+v busy=%q", a.Confirming(), repo.Busy)
+	if a.Confirming() == nil || a.Confirming().Button != "全部暂存" || repo.Ops.Busy != "" {
+		t.Fatalf("有冲突时全部暂存应先问: %+v busy=%q", a.Confirming(), repo.Ops.Busy)
 	}
 	a.Accept()
 	wait("全部暂存", func() bool { return idle(repo)() && repo.Status.Conflicts == 0 })
@@ -332,14 +332,14 @@ func TestAllHistory(t *testing.T) {
 	if a.Current() != beta {
 		t.Fatalf("选 beta 2 后当前 %s", a.Current().Name)
 	}
-	wait("beta 2 的文件", func() bool { return beta.Hist.FilesFor != "" && !beta.Hist.FilesLoading })
+	wait("beta 2 的文件", func() bool { return beta.Hist.Exp.FilesFor != "" && !beta.Hist.Exp.FilesLoading })
 	rows = a.AllHistRows()
-	if row := rows[a.Ws.Hist.AllSel+1]; row.Kind != AllFile || row.Repo != beta || beta.Hist.Files[row.File].Path != "beta.go" {
+	if row := rows[a.Ws.Hist.AllSel+1]; row.Kind != AllFile || row.Repo != beta || beta.Hist.Exp.Files[row.File].Path != "beta.go" {
 		t.Errorf("beta 2 下面应是它的 beta.go: %+v", row)
 	}
 	pick("alpha 2") // 展开别的不收 beta 2
-	if a.Current() != alpha || beta.Hist.Expanded == "" || alpha.Hist.Expanded == "" {
-		t.Errorf("点 alpha 2 后当前 %s，beta 展开 %q", a.Current().Name, beta.Hist.Expanded)
+	if a.Current() != alpha || beta.Hist.Exp.Expanded == "" || alpha.Hist.Exp.Expanded == "" {
+		t.Errorf("点 alpha 2 后当前 %s，beta 展开 %q", a.Current().Name, beta.Hist.Exp.Expanded)
 	}
 	if row := a.AllHistRows()[a.Ws.Hist.AllSel]; row.Commit().Subject != "alpha 2" {
 		t.Errorf("选中行跟丢了: %s", row.Commit().Subject)

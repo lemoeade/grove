@@ -34,7 +34,7 @@ func statusBar(a *app.App, c *wui.Context) {
 	bar.Children(func() {
 		r := a.Current()
 		wui.Row(c).Gap(12).AlignItems(wui.Center).Grow(1).MinWidth(0).Children(func() {
-			if b := a.Ws.Batch; b != nil {
+			if b := a.Ws.Net.Batch; b != nil {
 				batchStatus(a, c, b)
 			}
 			if r == nil {
@@ -64,8 +64,8 @@ func statusBar(a *app.App, c *wui.Context) {
 			problemStatus(a, c) // 检查报的问题（所有仓库一起）
 			state := ""
 			switch {
-			case r.Busy != "":
-				state = i18n.Tf("正在%s…", r.Busy)
+			case r.Ops.Busy != "":
+				state = i18n.Tf("正在%s…", r.Ops.Busy)
 			case r.Loading:
 				state = i18n.T("正在刷新…")
 			case r.Loaded:

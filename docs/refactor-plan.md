@@ -444,7 +444,11 @@ the split tree `Ed` and focused group `Grp`, closed tabs, ‹ › history, previ
 "after a pause" autosave timers, whose code moved from `settings.go` to `autosave.go`); other files ask for the focused
 group with `FocusedGroup()`, and ui tests use `uitest.Docs` / `DocSel` / `EdRoot` / `PeekDoc`. The refresh pipeline is explicit: `RefreshRepo`'s callback puts the new
 state into `Repo` and calls `afterRefresh(r, refreshDelta)`, which runs the module hooks in their fixed order
-(`watch.go`).
+(`watch.go`). Field grouping: `Window` (36 → 23: `Host` for the system hooks tests replace, `Main` for what main hands
+the window), `Workspace` (35 → 25: `Zen`, `Quit`, `Net`, `life`; `olCache` moved into `PaletteState`), `Repo` (47 → 24:
+`Wt`, `Tree`, `Ops`, `bg`; `StashFiles` moved into `RepoPanel`) and `History` (39 → 22: `Exp`, `At`, `src`, `want`). The arch
+metric `app/big-structs` (structs among `App` / `Window` / `Workspace` / `Repo` and those hanging directly off them with more
+than 25 fields) is 0.
 
 **Phase 3 progress**: frames run in three phases (`BeginFrame` / `EndFrame` / `AfterFrame`). Every modal is one item on the
 window's dialog stack (`Window.dialogs`; `ShowDialog` / `Dismiss` / `Top[T]`), which replaces the per-dialog "open"

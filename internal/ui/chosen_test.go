@@ -29,11 +29,11 @@ func TestTreeMultiSelect(t *testing.T) {
 	a, tt, wait := newUI(t, ws, "")
 	trashDir := t.TempDir()
 	var trashed, revealed []string
-	a.W.Trash = func(p string) error {
+	uitest.Host(a).Trash = func(p string) error {
 		trashed = append(trashed, p)
 		return os.Rename(p, filepath.Join(trashDir, strconv.Itoa(len(trashed))+"-"+filepath.Base(p)))
 	}
-	a.W.InFinder = func(p string) { revealed = append(revealed, p) }
+	uitest.Host(a).InFinder = func(p string) { revealed = append(revealed, p) }
 	var copied string
 	a.W.Proc.CopyText = func(s string) { copied = s }
 
@@ -142,12 +142,12 @@ func TestTreeMultiSelect(t *testing.T) {
 	}
 	// 用默认应用打开：经 a.ShowPath（不真的打开），打不开的是应用自己的提示
 	var shown []string
-	a.W.ShowPath = func(p string) error { shown = append(shown, p); return nil }
+	uitest.Host(a).ShowPath = func(p string) error { shown = append(shown, p); return nil }
 	menu("notes.md", "更多", "用默认应用打开")
 	if want := []string{filepath.Join(ra.Root, "notes.md")}; !slices.Equal(shown, want) {
 		t.Fatalf("用默认应用打开了 %q", shown)
 	}
-	a.W.ShowPath = func(string) error { return errors.New("没有能打开它的应用") }
+	uitest.Host(a).ShowPath = func(string) error { return errors.New("没有能打开它的应用") }
 	menu("notes.md", "更多", "用默认应用打开")
 	if a.Alerting() == nil || a.AlertShown().Title != "打不开文件" {
 		t.Fatalf("打不开：alert=%v %q", a.Alerting() != nil, a.AlertShown().Title)

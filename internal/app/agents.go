@@ -56,8 +56,8 @@ const (
 
 // now 是现在（测试换成可拨的钟）。
 func (a *App) now() time.Time {
-	if a.W.clock != nil {
-		return a.W.clock()
+	if a.W.Host.clock != nil {
+		return a.W.Host.clock()
 	}
 	return time.Now()
 }
@@ -171,7 +171,7 @@ func inWorktree(r *Repo, path, dir string) bool {
 	if !git.SamePath(path, dir) && git.Under(path, dir) == "" {
 		return false
 	}
-	for _, o := range r.Worktrees {
+	for _, o := range r.Wt.List {
 		if o.Path == path || o.Real == path || git.SamePath(o.Path, path) {
 			continue
 		}
@@ -253,7 +253,7 @@ func (a *App) syncAgents() {
 		return
 	}
 	ap.running = true
-	jobsOf := a.W.fgJobs
+	jobsOf := a.W.Host.fgJobs
 	if jobsOf == nil {
 		jobsOf = foregroundJobs
 	}

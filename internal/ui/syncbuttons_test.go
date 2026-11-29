@@ -58,7 +58,7 @@ func TestGitBarSyncButtons(t *testing.T) {
 	// beta 的拉取灰着：点了什么也不排
 	open := beta.GitOpen()
 	mustClick(t, tt, "拉取 beta")
-	if beta.Running() != nil || len(beta.Queue) > 0 {
+	if beta.Running() != nil || len(uitest.Ops(beta).Queue) > 0 {
 		t.Fatal("没上游时拉取不该跑")
 	}
 	if beta.GitOpen() != open {
@@ -78,7 +78,7 @@ func TestGitBarSyncButtons(t *testing.T) {
 	if got, head := testutil.GitOut(t, bareA, "rev-parse", brA), ra.Git("rev-parse", "HEAD"); got != head {
 		t.Fatalf("推送后远端 %s，本地 %s", got, head)
 	}
-	if beta.Busy != "" || gamma.Busy != "" || app.Upstream(beta) != "" {
+	if uitest.Ops(beta).Busy != "" || uitest.Ops(gamma).Busy != "" || app.Upstream(beta) != "" {
 		t.Error("推送 alpha 动了别的仓库")
 	}
 
@@ -102,15 +102,15 @@ func TestGitBarSyncButtons(t *testing.T) {
 	}
 
 	// 正在推送（排着一条）：按钮转圈、点不了，不会多排一条
-	gamma.Queue = append(gamma.Queue, &app.Op{Label: "推送"})
+	uitest.Ops(gamma).Queue = append(uitest.Ops(gamma).Queue, &app.Op{Label: "推送"})
 	tt.Frame()
 	if s := syncOf(a, gamma); !s.pushing || !s.pushOff || s.pushTip != "正在推送…" {
 		t.Errorf("排着推送时: %+v", s)
 	}
 	mustClick(t, tt, "推送 gamma")
-	if len(gamma.Queue) != 1 {
-		t.Errorf("正在推送时又排了一条: %d", len(gamma.Queue))
+	if len(uitest.Ops(gamma).Queue) != 1 {
+		t.Errorf("正在推送时又排了一条: %d", len(uitest.Ops(gamma).Queue))
 	}
-	gamma.Queue = nil
+	uitest.Ops(gamma).Queue = nil
 	tt.Frame()
 }

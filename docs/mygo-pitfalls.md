@@ -642,7 +642,7 @@ Terminal, search, watching:
 
 Don't disturb the development machine:
 
-- Tests never call `copyText` or any clipboard action; those change the test machine's system clipboard. Web pages go through `a.OpenURL` and Finder / opening folders through `a.ShowPath`; replace them with functions that only record
+- Tests never call `copyText` or any clipboard action; those change the test machine's system clipboard. Web pages go through `a.W.Host.OpenURL` and Finder / opening folders through `a.W.Host.ShowPath`; replace them with functions that only record
   (`newUI` sets both to no-ops by default).
 - `git log` / `git diff` run in tests and screenshots need `--no-pager`: git in the terminal opens less, and the screen sticks at `(END)`.
 - Submodules from local paths in tests need `protocol.file.allow=always` (since git 2.38, cloning submodules from local paths is disallowed by default). `testutil.SubmoduleRepo` passes its own `-c`;

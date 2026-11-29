@@ -32,9 +32,9 @@ func TestSettingsApplyAndPersist(t *testing.T) {
 	stateDir := t.TempDir()
 	a, _ := newTestAppIn(t, ws, stateDir)
 	var got []workspace.Settings
-	a.W.OnSettings = func(s *workspace.Settings) { got = append(got, *s) }
+	a.W.Main.OnSettings = func(s *workspace.Settings) { got = append(got, *s) }
 	opened := 0
-	a.W.OpenSettings = func() { opened++ }
+	a.W.Main.OpenSettings = func() { opened++ }
 
 	s := &a.W.Shared.Settings
 	s.Theme, s.EditorSize, s.Indent, s.Wrap, s.TermDock, s.PullMode, s.Lang = "dark", 15, "4", "all", "right", "rebase", "en"

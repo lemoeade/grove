@@ -117,7 +117,7 @@ func TestWtExpandAndNeedsYou(t *testing.T) {
 		t.Fatalf("没算过状态时不该认出可合并：%+v", a.NeedsYou())
 	}
 	a.ToggleWorktrees(r)
-	wait("算工作树状态", func() bool { return r.WtInfo != nil && !r.WtLoading })
+	wait("算工作树状态", func() bool { return r.Wt.Info != nil && !r.Wt.Loading })
 	ns := a.NeedsYou()
 	if len(ns) != 2 || ns[0].State != WtMergeable || ns[1].State != WtMergeable {
 		t.Fatalf("两个都该可合并：%+v", ns)
@@ -136,9 +136,9 @@ func TestWtExpandAndNeedsYou(t *testing.T) {
 		t.Fatalf("收着时组头符号 %v %v、需要你 %d 条", top, ok, len(a.NeedsYou()))
 	}
 	a.RefreshRepo(r, WhyManual)
-	wait("重读", func() bool { return idle(r)() && !r.WtLoading })
+	wait("重读", func() bool { return idle(r)() && !r.Wt.Loading })
 	a.SyncWtAuto()
-	if r.WtInfo == nil || len(a.NeedsYou()) != 2 || r.WtShown() {
+	if r.Wt.Info == nil || len(a.NeedsYou()) != 2 || r.WtShown() {
 		t.Fatalf("收着重读后应照样算出可合并：%+v", a.NeedsYou())
 	}
 
@@ -191,8 +191,8 @@ func TestWtExpandAndNeedsYou(t *testing.T) {
 	}
 	a.Accept()
 	wait("合并完", func() bool {
-		info := r.WtInfo[feat.Path]
-		return idle(r)() && r.Running() == nil && info != nil && info.Ahead == 0 && !r.WtLoading
+		info := r.Wt.Info[feat.Path]
+		return idle(r)() && r.Running() == nil && info != nil && info.Ahead == 0 && !r.Wt.Loading
 	})
 	ns = a.NeedsYou()
 	if len(ns) != 1 || ns[0].Wt.Branch != "fix" {

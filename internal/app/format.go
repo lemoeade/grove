@@ -145,7 +145,7 @@ func (a *App) formatDoc(d *docs.Doc, then func(res formatOutcome, msg string)) {
 	r := a.RepoOf(d)
 	ctx := context.Background()
 	if r != nil {
-		ctx = r.ctx
+		ctx = r.bg.ctx
 	}
 	shell, title := a.shell(), i18n.Tf("格式化 %s", d.Title)
 	timeout := a.W.Proc.FormatTimeout // 包级开关在主线程上读好（测试会改它，后台 goroutine 不碰）

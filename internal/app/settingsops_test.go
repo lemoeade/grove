@@ -26,7 +26,7 @@ func TestZoomSteps(t *testing.T) {
 	stateDir := t.TempDir()
 	a, _ := newTestAppIn(t, ws, stateDir)
 	applied := 0
-	a.W.OnSettings = func(*workspace.Settings) { applied++ }
+	a.W.Main.OnSettings = func(*workspace.Settings) { applied++ }
 	s := &a.W.Shared.Settings
 	reset := Find("view.zoomReset")
 	if a.Zoomed() || a.CanRun(reset) || a.ZoomFactor() != 1 {
@@ -92,7 +92,7 @@ func TestSettingsExportImport(t *testing.T) {
 	out := filepath.Join(dir, "out.json")
 	var opts mygo.SaveDialogOptions
 	saveTo, asked := out, make(chan bool, 8)
-	a.W.SaveDialog = func(o mygo.SaveDialogOptions) (string, error) { opts = o; asked <- true; return saveTo, nil }
+	a.W.Host.SaveDialog = func(o mygo.SaveDialogOptions) (string, error) { opts = o; asked <- true; return saveTo, nil }
 	a.Ws.Toast = ""
 	a.Exec("app.settingsExport")
 	wait("导出", func() bool { return a.Ws.Toast != "" || a.Alerting() != nil })
@@ -145,7 +145,7 @@ func TestSettingsExportImport(t *testing.T) {
 
 	// 导入：换掉三项、一个不认识的键、一个类型不对的
 	pick := ""
-	a.W.OpenDialog = func(o mygo.OpenDialogOptions) ([]string, error) {
+	a.W.Host.OpenDialog = func(o mygo.OpenDialogOptions) ([]string, error) {
 		if o.Title != "导入设置" || o.ButtonLabel != "导入" || o.Filters[0].Extensions[0] != "json" {
 			t.Errorf("打开面板的选项 %+v", o)
 		}
@@ -242,7 +242,7 @@ func TestSettingsExportImport(t *testing.T) {
 		t.Fatal("取消导入还动了")
 	}
 	// 面板出错
-	a.W.OpenDialog = func(mygo.OpenDialogOptions) ([]string, error) { return nil, errors.New("面板坏了") }
+	a.W.Host.OpenDialog = func(mygo.OpenDialogOptions) ([]string, error) { return nil, errors.New("面板坏了") }
 	a.Exec("app.settingsImport")
 	wait("面板出错", func() bool { return a.Alerting() != nil })
 }

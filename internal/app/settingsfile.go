@@ -195,7 +195,7 @@ func (a *App) ExportSettings(parent *mygo.Window) {
 		def = filepath.Join(home, "Downloads", def)
 	}
 	data := SettingsExport(a.W.Shared.Settings, time.Now())
-	save := a.W.SaveDialog
+	save := a.W.Host.SaveDialog
 	// 不挂工作区：面板可能挂在设置窗口上，换了工作区用户选好的文件也照样写
 	core.Go(keepScope(a), func(context.Context) (string, error) {
 		return save(mygo.SaveDialogOptions{Parent: parent, Title: i18n.T("导出设置"), DefaultPath: def, ButtonLabel: i18n.T("导出"),
@@ -219,7 +219,7 @@ func (a *App) ExportSettings(parent *mygo.Window) {
 // 不然整个对象当设置），宽松地读（不认识的键、类型不对的跳过、数出来），Clamp，和现在一样就只提示；不一样先问
 // （列出会改的几项、跳过了几个键），确认了整份换成它。问的卡在工作台窗口里，从设置窗口点的先把工作台窗口叫到前面。
 func (a *App) ImportSettings(parent *mygo.Window) {
-	open := a.W.OpenDialog
+	open := a.W.Host.OpenDialog
 	type picked struct {
 		paths []string
 		data  []byte

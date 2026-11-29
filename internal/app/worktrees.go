@@ -100,42 +100,42 @@ func readWorktrees(ctx context.Context, root string, x git.Extra) wtList {
 // setWorktrees 放进读到的工作树列表（主线程，RefreshRepo 读完状态时）：套在里面的目录变了就重读文件树；
 // 块展开着就重新懒算（算完之前还显示上一次的数）、收着就把算过的扔掉（下次展开再算）；右栏在看的那个工作树没了就不看了。
 func (a *App) setWorktrees(r *Repo, x git.Extra, l wtList) {
-	if l.err != nil && r.ctx.Err() == nil {
-		r.WtErr = l.err
+	if l.err != nil && r.bg.ctx.Err() == nil {
+		r.Wt.Err = l.err
 		return // 读失败了：留着上一次的列表
 	}
-	r.WtErr = nil
+	r.Wt.Err = nil
 	r.real = l.real
-	r.Linked, r.MainRoot = x.Linked, ""
+	r.Wt.Linked, r.Wt.MainRoot = x.Linked, ""
 	if x.Linked {
 		if i := slices.IndexFunc(l.wts, func(w Worktree) bool { return w.Main }); i >= 0 && !l.wts[i].Bare {
-			r.MainRoot = l.wts[i].Path
+			r.Wt.MainRoot = l.wts[i].Path
 		}
 	}
-	r.Worktrees = l.wts
-	if !slices.Equal(r.nested, l.nested) {
-		r.nested = l.nested
+	r.Wt.List = l.wts
+	if !slices.Equal(r.Wt.nested, l.nested) {
+		r.Wt.nested = l.nested
 		a.Ws.Tree.rowsChanged()
 		if r.Files.Loaded || r.Files.Loading {
 			a.LoadFiles(r)
 		}
 	}
 	a.syncRefHistory(r) // 右栏在看的工作树删了就回到自己的历史，换了分支、HEAD 动了就跟着重读
-	if r.WtTracked() && len(r.Worktrees) > 0 {
+	if r.WtTracked() && len(r.Wt.List) > 0 {
 		a.loadWtInfo(r)
 	} else {
-		r.WtInfo = nil
-		r.wtGen.Cancel()
+		r.Wt.Info = nil
+		r.Wt.gen.Cancel()
 	}
 	a.syncWtWatch(r)
 }
 
 // clearWorktrees 是仓库成了普通文件夹或读状态失败：没有工作树了。
 func (a *App) clearWorktrees(r *Repo) {
-	r.Worktrees, r.WtInfo, r.Linked, r.MainRoot, r.WtErr = nil, nil, false, "", nil
-	r.wtGen.Cancel()
-	if r.nested != nil {
-		r.nested = nil
+	r.Wt.List, r.Wt.Info, r.Wt.Linked, r.Wt.MainRoot, r.Wt.Err = nil, nil, false, "", nil
+	r.Wt.gen.Cancel()
+	if r.Wt.nested != nil {
+		r.Wt.nested = nil
 		a.Ws.Tree.rowsChanged()
 		if r.Files.Loaded || r.Files.Loading {
 			a.LoadFiles(r)
@@ -148,7 +148,7 @@ func (a *App) clearWorktrees(r *Repo) {
 }
 
 // HasWorktrees 是 Git 栏里这个仓库段有"工作树"块：有别的工作树，或者自己就是链接的工作树。
-func (r *Repo) HasWorktrees() bool { return len(r.Worktrees) > 0 || r.Linked }
+func (r *Repo) HasWorktrees() bool { return len(r.Wt.List) > 0 || r.Wt.Linked }
 
 // loadWtInfo 在后台算每个工作树的改动数和领先 / 落后（并发 WtConcurrency 路），全算完一起放进 WtInfo。
 // 设置里没开"在 Git 栏显示工作树"时不算（WtTracked 是假的时候调用方本来也不调，这里再挡一道）。
@@ -156,12 +156,12 @@ func (a *App) loadWtInfo(r *Repo) {
 	if !r.ShowWts() {
 		return
 	}
-	gen := r.wtGen.Next()
-	wts := slices.Clone(r.Worktrees)
+	gen := r.Wt.gen.Next()
+	wts := slices.Clone(r.Wt.List)
 	base := wtBase(r)
-	r.WtLoading = true
+	r.Wt.Loading = true
 	up := a.W.Update
-	ctx := r.ctx
+	ctx := r.bg.ctx
 	// 不用 core.Go：回主线程之后还要在这个 goroutine 里收一次内存（FreeOSMemory 不能在主线程上跑）
 	core.Spawn(func() {
 		res := make(map[string]*WtInfo, len(wts))
@@ -181,10 +181,10 @@ func (a *App) loadWtInfo(r *Repo) {
 		}
 		wg.Wait()
 		up(func() {
-			if !r.wtGen.Is(gen) || r.gone() {
+			if !r.Wt.gen.Is(gen) || r.gone() {
 				return
 			}
-			r.WtInfo, r.WtLoading = res, false
+			r.Wt.Info, r.Wt.Loading = res, false
 		})
 		// 和搜完一样：几十个工作树一轮是近百条 git 命令，读输出的缓冲都成了垃圾，应用闲下来不会再触发 GC，
 		// 这几 MB 一直算在 footprint 里（atlas 的 45 个约 4 MB）。算完收一次、还给系统。
@@ -196,11 +196,11 @@ func (a *App) loadWtInfo(r *Repo) {
 
 // wtBase 是算领先 / 落后时比的基准：主工作树的 HEAD；自己是链接的就用列表里主的那条。
 func wtBase(r *Repo) string {
-	if !r.Linked {
+	if !r.Wt.Linked {
 		return r.Extra.Head
 	}
-	if i := slices.IndexFunc(r.Worktrees, func(w Worktree) bool { return w.Main }); i >= 0 {
-		return r.Worktrees[i].Head
+	if i := slices.IndexFunc(r.Wt.List, func(w Worktree) bool { return w.Main }); i >= 0 {
+		return r.Wt.List[i].Head
 	}
 	return ""
 }
@@ -232,15 +232,15 @@ func (a *App) RefreshWorktrees(r *Repo) {
 
 // WtSummary 是"工作树"块头的数：几条有改动（还没算出来时 loaded 为假）、几条可清理。
 func (r *Repo) WtSummary() (dirty, prunable int, loaded bool) {
-	for _, w := range r.Worktrees {
+	for _, w := range r.Wt.List {
 		if w.Prunable {
 			prunable++
 		}
-		if info := r.WtInfo[w.Path]; info != nil && info.Dirty > 0 {
+		if info := r.Wt.Info[w.Path]; info != nil && info.Dirty > 0 {
 			dirty++
 		}
 	}
-	return dirty, prunable, r.WtInfo != nil
+	return dirty, prunable, r.Wt.Info != nil
 }
 
 // WtRepo 是工作区里就是这个工作树的那一段（"已打开"），没有为 nil。路径解开符号链接比。
@@ -274,11 +274,11 @@ func (a *App) OpenWorktree(w Worktree) {
 
 // OpenMainRepo 是链接工作树的"打开主仓库"。
 func (a *App) OpenMainRepo(r *Repo) {
-	if r.MainRoot == "" {
+	if r.Wt.MainRoot == "" {
 		return
 	}
-	if i := slices.IndexFunc(r.Worktrees, func(w Worktree) bool { return w.Main }); i >= 0 {
-		a.OpenWorktree(r.Worktrees[i])
+	if i := slices.IndexFunc(r.Wt.List, func(w Worktree) bool { return w.Main }); i >= 0 {
+		a.OpenWorktree(r.Wt.List[i])
 	}
 }
 
@@ -376,8 +376,8 @@ func (a *App) WtDirFollow() {
 // WtDefaultDir 是新工作树的默认目录：主仓库旁边的 <主仓库名>-<分支最后一段>（照 atlas / atlas-fix-io 的习惯）。
 func WtDefaultDir(r *Repo, branch string) string {
 	main := r.Root
-	if r.Linked && r.MainRoot != "" {
-		main = r.MainRoot
+	if r.Wt.Linked && r.Wt.MainRoot != "" {
+		main = r.Wt.MainRoot
 	}
 	seg := branch[strings.LastIndexByte(branch, '/')+1:]
 	if seg == "" {

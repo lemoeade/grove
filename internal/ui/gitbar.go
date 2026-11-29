@@ -229,7 +229,7 @@ func repoHeader(a *app.App, c *wui.Context, r *app.Repo) {
 				wui.Text(c, r.Status.Branch).FontSize(sideSub).TextColor(t.TextMuted).SingleLine().Ellipsis("…").MinWidth(0)
 			})
 		}
-		if r.Linked {
+		if r.Wt.Linked {
 			linkedTag(c, r, false)
 		}
 		if op := r.Extra.Ongoing; op != git.NoOp {
@@ -243,7 +243,7 @@ func repoHeader(a *app.App, c *wui.Context, r *app.Repo) {
 				wui.Text(c, strconv.Itoa(n)).FontSize(sideSub).TextColor(t.TextMuted).SingleLine()
 			})
 		}
-		if n := len(r.Worktrees); n > 0 && !open && r.ShowWts() {
+		if n := len(r.Wt.List); n > 0 && !open && r.ShowWts() {
 			tip := i18n.Tf("%s 个工作树", strconv.Itoa(n))
 			wui.Row(c).Gap(2).AlignItems(wui.Center).Shrink(0).Tooltip(tip).Label(tip).Children(func() {
 				wui.Icon(c, iconWorktree).FontSize(iconInline).TextColor(t.TextMuted)
@@ -253,7 +253,7 @@ func repoHeader(a *app.App, c *wui.Context, r *app.Repo) {
 		wui.Spacer(c).Grow(1)
 		st := r.Status
 		switch {
-		case r.Running() != nil || len(r.Queue) > 0:
+		case r.Running() != nil || len(r.Ops.Queue) > 0:
 			queueButton(a, c, r)
 		case r.Loading:
 			wui.Spinner(c)
@@ -1118,8 +1118,8 @@ func commitLabel(r *app.Repo) string {
 // commitHint 是按钮左边的一句话：这次提交和平常不一样的地方，或者为什么现在点不了。
 func commitHint(r *app.Repo) string {
 	switch {
-	case r.Busy != "":
-		return r.Busy + "…"
+	case r.Ops.Busy != "":
+		return r.Ops.Busy + "…"
 	case r.Panel.Amend && r.Status.Staged == 0:
 		return i18n.T("只改上一次提交的信息")
 	case r.Panel.Amend:

@@ -61,7 +61,7 @@ func (a *App) keepsHistory(abs string) bool {
 	if strings.HasPrefix(abs, filepath.Clean(a.W.StateDir)+sep) || strings.Contains(abs, sep+".git"+sep) {
 		return false
 	}
-	if r, rel := a.repoOfPath(abs); r != nil && r.exclude.MatchRoot(rel) {
+	if r, rel := a.repoOfPath(abs); r != nil && r.Tree.exclude.MatchRoot(rel) {
 		return false
 	}
 	return true

@@ -66,7 +66,7 @@ func TestGitWhyMenus(t *testing.T) {
 	}
 	closeMenu(t, tt)
 	tt.Frame()
-	if len(r.Queue) > 0 || r.Running() != nil {
+	if len(uitest.Ops(r).Queue) > 0 || r.Running() != nil {
 		t.Fatal("状态变了以后还排了推送")
 	}
 }

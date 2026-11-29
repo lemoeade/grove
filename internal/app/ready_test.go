@@ -63,7 +63,7 @@ func TestReadyLog(t *testing.T) {
 			t.Errorf("第 %d 行 %q 不是 %s", i+1, got[i], w)
 		}
 	}
-	if a.Ws.ready != nil || !a.Ws.Repos[0].Files.Loaded || a.Ws.Repos[0].Files.Dir("empty") == nil {
+	if a.Ws.life.ready != nil || !a.Ws.Repos[0].Files.Loaded || a.Ws.Repos[0].Files.Dir("empty") == nil {
 		t.Error("打完还在等，或者树 / 空目录没读完就打了")
 	}
 
@@ -72,7 +72,7 @@ func TestReadyLog(t *testing.T) {
 	defer b.Close()
 	b.Start()
 	wait2("第二个读完", func() bool { return b.Ws.Repos[0].Files.Loaded && idle(b.Ws.Repos[2])() })
-	if n := len(lines()); n != 4 || b.Ws.ready != nil {
+	if n := len(lines()); n != 4 || b.Ws.life.ready != nil {
 		t.Errorf("第二个窗口也打了：%d 行", n)
 	}
 }

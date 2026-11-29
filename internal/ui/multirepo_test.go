@@ -220,11 +220,11 @@ func TestHistoryAllRepos(t *testing.T) {
 
 	// 选中 alpha 2：展开它的文件，当前仓库切回 alpha；点文件开提交里的 Diff 标签
 	mustClickRow(t, tt, "alpha alpha 2")
-	wait("alpha 2 的文件", func() bool { return alpha.Hist.FilesFor != "" && !alpha.Hist.FilesLoading })
+	wait("alpha 2 的文件", func() bool { return uitest.HistExp(alpha).FilesFor != "" && !uitest.HistExp(alpha).FilesLoading })
 	if a.Current() != alpha {
 		t.Errorf("选 alpha 2 后当前 %s", a.Current().Name)
 	}
-	a2 := alpha.Hist.Expanded
+	a2 := uitest.HistExp(alpha).Expanded
 	mustClickRow(t, tt, "alpha.txt")
 	wait("alpha 2 里 alpha.txt 的 diff", func() bool { return diffDoc(a, a2) != nil })
 	if d := diffDoc(a, a2); d.Root != alpha.Root || d.Change.Kind != git.InCommit {

@@ -273,8 +273,8 @@ func (a *App) rootsIn(sc *SearchScope) (roots []search.Root, gone bool) {
 			root.Sub = sc.Dir
 		}
 		if r.Files.Loaded && r.Files.Err == nil {
-			root.Files = r.Files.Paths // 已经去掉了 files.exclude 的
-			root.Exclude = r.exclude   // 被忽略的另列，也要去掉
+			root.Files = r.Files.Paths    // 已经去掉了 files.exclude 的
+			root.Exclude = r.Tree.exclude // 被忽略的另列，也要去掉
 		} else {
 			root.Exclude, _ = repoExclude(r.Root, a.excludeBase()) // 读一个小文件
 		}

@@ -179,7 +179,7 @@ func TestRebaseOnto(t *testing.T) {
 	// 已经在 main 上面了：不问、不跑，只提示
 	a.RebaseOnto(r, branchNamed(t, r, "main"))
 	wait("数提交", func() bool { return a.Ws.Toast == "topic 已经在 main 上面了，不用变基" })
-	if a.Confirming() != nil || r.Busy != "" {
+	if a.Confirming() != nil || r.Ops.Busy != "" {
 		t.Fatal("不用变基时不该问、不该跑")
 	}
 	// 当前分支没有自己的提交：问的是快进
@@ -263,7 +263,7 @@ func TestCherryPickRevert(t *testing.T) {
 
 	b := commitNamed(t, repo.Root, "add b")
 	a.Revert(r, b)
-	if r.Busy != "" || len(r.Queue) != 0 {
+	if r.Ops.Busy != "" || len(r.Ops.Queue) != 0 {
 		t.Fatal("还原没先问就跑了")
 	}
 	c := confirm(t, a, wait, "还原 "+b.Short+"？")
@@ -436,8 +436,8 @@ func TestSync(t *testing.T) {
 	repo.Git("remote", "add", "origin", bare) // 有 origin、没上游：同步就是推送并设置上游
 	a, r, wait := dailyApp(t, repo)
 	a.Sync(r)
-	if r.Busy != "推送（设置上游 origin）" && !strings.Contains(strings.Join(outputsFor(a, "sync"), "\n"), "push -u origin HEAD") {
-		t.Fatalf("没上游时应和推送一样：busy %q", r.Busy)
+	if r.Ops.Busy != "推送（设置上游 origin）" && !strings.Contains(strings.Join(outputsFor(a, "sync"), "\n"), "push -u origin HEAD") {
+		t.Fatalf("没上游时应和推送一样：busy %q", r.Ops.Busy)
 	}
 	wait("推送", idle(r))
 	a.Dismiss(a.Alerting())
@@ -445,8 +445,8 @@ func TestSync(t *testing.T) {
 	remote := bare
 	refresh(a, r, wait)
 	a.Sync(r)
-	if a.Ws.Toast != "和 origin 一致" || r.Busy != "" || len(r.Queue) != 0 {
-		t.Fatalf("一致时只提示：toast %q busy %q", a.Ws.Toast, r.Busy)
+	if a.Ws.Toast != "和 origin 一致" || r.Ops.Busy != "" || len(r.Ops.Queue) != 0 {
+		t.Fatalf("一致时只提示：toast %q busy %q", a.Ws.Toast, r.Ops.Busy)
 	}
 
 	repo.Write("a.txt", "2\n")

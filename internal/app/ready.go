@@ -45,17 +45,17 @@ func (a *App) startReadyLog() {
 		return
 	}
 	launchLogged = true
-	a.Ws.ready = &readyLog{win: time.Since(Launched), repos: map[*Repo]*repoReady{}}
+	a.Ws.life.ready = &readyLog{win: time.Since(Launched), repos: map[*Repo]*repoReady{}}
 }
 
 func (a *App) readyOf(r *Repo) *repoReady {
-	if a.Ws.ready == nil {
+	if a.Ws.life.ready == nil {
 		return nil
 	}
-	rr := a.Ws.ready.repos[r]
+	rr := a.Ws.life.ready.repos[r]
 	if rr == nil {
 		rr = &repoReady{}
-		a.Ws.ready.repos[r] = rr
+		a.Ws.life.ready.repos[r] = rr
 	}
 	return rr
 }
@@ -107,7 +107,7 @@ func (a *App) readyStep(r *Repo, step int, d time.Duration) {
 
 // readyCheck 是都读完了没有：每个仓库的状态、开始读了的树 / 空目录 / 历史。读完了打出来，不再等。
 func (a *App) readyCheck() {
-	rl := a.Ws.ready
+	rl := a.Ws.life.ready
 	if rl == nil {
 		return
 	}
@@ -117,7 +117,7 @@ func (a *App) readyCheck() {
 			return
 		}
 	}
-	a.Ws.ready = nil
+	a.Ws.life.ready = nil
 	for _, r := range a.Ws.Repos {
 		readyLogf("%s", readyLine(r.Name, rl.repos[r]))
 	}

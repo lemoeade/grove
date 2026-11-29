@@ -252,7 +252,7 @@ func TestTrashAsksFirst(t *testing.T) {
 	root, ws := testutil.TempRepo(t)
 	a, wait := newTestApp(t, ws)
 	trash, moved := fakeTrash(t)
-	a.W.Trash = trash
+	a.W.Host.Trash = trash
 	r := a.Current()
 	a.RefreshRepo(r, WhyManual)
 	a.EnsureFiles(r)
@@ -300,7 +300,7 @@ func TestTrashAsksFirst(t *testing.T) {
 	}
 
 	// 挪不动：弹错误、输出栏记一条失败
-	a.W.Trash = func(string) error { return os.ErrPermission }
+	a.W.Host.Trash = func(string) error { return os.ErrPermission }
 	a.TrashPath(r, "README.md", false)
 	a.Accept()
 	wait("失败提示", func() bool { return a.Alerting() != nil })

@@ -74,12 +74,12 @@ func TestHexToggle(t *testing.T) {
 		t.Fatalf("二进制：hex %v only %v info %q", b.Hex, b.HexOnly(), b.Info)
 	}
 	var shown []string
-	a.W.ShowPath = func(p string) error { shown = append(shown, p); return nil }
+	a.W.Host.ShowPath = func(p string) error { shown = append(shown, p); return nil }
 	a.OpenDefault(b)
 	if len(shown) != 1 || shown[0] != filepath.Join(root, "bin.dat") {
 		t.Errorf("用默认应用打开：%q", shown)
 	}
-	a.W.ShowPath = func(string) error { return errors.New("没有能打开它的应用") }
+	a.W.Host.ShowPath = func(string) error { return errors.New("没有能打开它的应用") }
 	a.OpenDefault(b)
 	if a.Ws.Toast != "打不开 bin.dat：没有能打开它的应用" {
 		t.Errorf("打不开的提示 %q", a.Ws.Toast)

@@ -87,10 +87,10 @@ func (a *App) reloadAllFiles() {
 
 // RepoTip 是文件树仓库行的悬停提示：按 files.exclude 藏了几个；没藏为空。
 func (a *App) RepoTip(r *Repo) string {
-	if r.Excluded == 0 {
+	if r.Tree.Excluded == 0 {
 		return ""
 	}
-	return i18n.Tn("按 files.exclude 藏了 %d 个", r.Excluded)
+	return i18n.Tn("按 files.exclude 藏了 %d 个", r.Tree.Excluded)
 }
 
 // touchesSettings 是这次增量刷新要看的地方里有 .vscode/settings.json。

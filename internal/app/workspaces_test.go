@@ -68,13 +68,13 @@ func TestSwitchWorkspace(t *testing.T) {
 
 	// 没有要问的：直接换。设置窗口换工作区不关，导出 / 导入的面板还要挂在它上面（只比指针）
 	settingsWin := new(mygo.Window)
-	a.W.SettingsWin = settingsWin
+	a.W.Main.SettingsWin = settingsWin
 	a.OpenWorkspace(wsB)
-	if a.W.SettingsWin != settingsWin {
-		t.Errorf("换工作区丢了设置窗口：%p", a.W.SettingsWin)
+	if a.W.Main.SettingsWin != settingsWin {
+		t.Errorf("换工作区丢了设置窗口：%p", a.W.Main.SettingsWin)
 	}
-	if a.Ws.Leave != nil || a.Ws.WsPath != wsB || a.WsName() != "乙" || !slices.Equal(repoRoots(a), []string{rb.Root}) || len(a.Ws.Editor.Docs) != 0 {
-		t.Fatalf("换到乙：leave=%+v ws=%s repos=%v docs=%d", a.Ws.Leave, a.Ws.WsPath, repoRoots(a), len(a.Ws.Editor.Docs))
+	if a.Ws.Quit.Leave != nil || a.Ws.WsPath != wsB || a.WsName() != "乙" || !slices.Equal(repoRoots(a), []string{rb.Root}) || len(a.Ws.Editor.Docs) != 0 {
+		t.Fatalf("换到乙：leave=%+v ws=%s repos=%v docs=%d", a.Ws.Quit.Leave, a.Ws.WsPath, repoRoots(a), len(a.Ws.Editor.Docs))
 	}
 	if a.Ws.Toast != "已打开工作区 乙" || len(a.Ws.Added) != 0 {
 		t.Errorf("toast=%q added=%v", a.Ws.Toast, a.Ws.Added)
@@ -201,13 +201,13 @@ func TestLeave(t *testing.T) {
 	// 退出：取消
 	a.RequestLeave("")
 	title, msg, buttons := a.LeaveQuestion()
-	if !a.Shown(a.Ws.Leave) || a.Ws.Leave.Step != LeaveDirty || title != "有文件没保存" || msg != "a.txt还没保存，退出前要保存吗？" ||
+	if !a.Shown(a.Ws.Quit.Leave) || a.Ws.Quit.Leave.Step != LeaveDirty || title != "有文件没保存" || msg != "a.txt还没保存，退出前要保存吗？" ||
 		!slices.Equal(buttons, []string{"取消", "不保存退出", "全部保存并退出"}) {
-		t.Fatalf("没保存的文件：%+v %q %q %q", a.Ws.Leave, title, msg, buttons)
+		t.Fatalf("没保存的文件：%+v %q %q %q", a.Ws.Quit.Leave, title, msg, buttons)
 	}
 	a.LeaveAnswer(0)
-	if a.Ws.Leave != nil || a.Ws.ForceClose {
-		t.Fatalf("取消了还要退出：%+v %v", a.Ws.Leave, a.Ws.ForceClose)
+	if a.Ws.Quit.Leave != nil || a.Ws.Quit.Force {
+		t.Fatalf("取消了还要退出：%+v %v", a.Ws.Quit.Leave, a.Ws.Quit.Force)
 	}
 
 	// 换工作区：先问文件；全部保存了再问在跑的命令；中断了等它结束再换
@@ -221,24 +221,24 @@ func TestLeave(t *testing.T) {
 		t.Errorf("全部保存没存上：%q", got)
 	}
 	title, msg, buttons = a.LeaveQuestion()
-	if a.Ws.Leave == nil || a.Ws.Leave.Step != LeaveWrites || title != "还有 git 命令在跑" || !strings.HasPrefix(msg, "demo：慢命令 还没跑完") ||
+	if a.Ws.Quit.Leave == nil || a.Ws.Quit.Leave.Step != LeaveWrites || title != "还有 git 命令在跑" || !strings.HasPrefix(msg, "demo：慢命令 还没跑完") ||
 		!slices.Equal(buttons, []string{"取消", "中断并切换"}) {
-		t.Fatalf("在跑的命令：%+v %q %q %q", a.Ws.Leave, title, msg, buttons)
+		t.Fatalf("在跑的命令：%+v %q %q %q", a.Ws.Quit.Leave, title, msg, buttons)
 	}
 	a.LeaveAnswer(1)
-	if a.Ws.Leave == nil || !a.Ws.Leave.Waiting || a.Ws.WsPath == wsB {
-		t.Fatalf("应等命令结束：%+v", a.Ws.Leave)
+	if a.Ws.Quit.Leave == nil || !a.Ws.Quit.Leave.Waiting || a.Ws.WsPath == wsB {
+		t.Fatalf("应等命令结束：%+v", a.Ws.Quit.Leave)
 	}
 	a.RequestLeave("") // 等的时候再按退出：不打断
 	wait("中断后换到乙", func() bool { return a.Ws.WsPath == wsB })
-	if a.Ws.Leave != nil || len(a.Ws.Editor.Docs) != 0 || !strings.Contains(a.W.Output[len(a.W.Output)-1].Text, "已取消：慢命令") {
-		t.Errorf("换过去之后：leave=%+v docs=%d", a.Ws.Leave, len(a.Ws.Editor.Docs))
+	if a.Ws.Quit.Leave != nil || len(a.Ws.Editor.Docs) != 0 || !strings.Contains(a.W.Output[len(a.W.Output)-1].Text, "已取消：慢命令") {
+		t.Errorf("换过去之后：leave=%+v docs=%d", a.Ws.Quit.Leave, len(a.Ws.Editor.Docs))
 	}
 
 	// 什么都没有：直接退出
 	a.RequestLeave("")
-	if a.Ws.Leave != nil || !a.Ws.ForceClose {
-		t.Errorf("没有要问的应直接退出：%+v %v", a.Ws.Leave, a.Ws.ForceClose)
+	if a.Ws.Quit.Leave != nil || !a.Ws.Quit.Force {
+		t.Errorf("没有要问的应直接退出：%+v %v", a.Ws.Quit.Leave, a.Ws.Quit.Force)
 	}
 	wait("乙的状态", func() bool { return idle(a.Ws.Repos[0])() })
 }
@@ -346,8 +346,8 @@ func TestPanelsPerWorkspace(t *testing.T) {
 	// 禅模式里换走：甲记的是进之前的三个面板
 	a.ToggleZen()
 	a.OpenWorkspace(wsB)
-	if p := a.keptPanels(); a.Ws.Zen || !p.RightBar || p.BottomBar || !p.Sidebar || p.SidebarW != 300 || p.Unified || !p.HistAll || p.BottomH != 500 {
-		t.Fatalf("回到乙不是乙的：zen=%v %+v", a.Ws.Zen, p)
+	if p := a.keptPanels(); a.Ws.Zen.On || !p.RightBar || p.BottomBar || !p.Sidebar || p.SidebarW != 300 || p.Unified || !p.HistAll || p.BottomH != 500 {
+		t.Fatalf("回到乙不是乙的：zen=%v %+v", a.Ws.Zen.On, p)
 	}
 	wait("乙的状态", func() bool { return idle(a.Ws.Repos[0])() })
 	a.Flush()

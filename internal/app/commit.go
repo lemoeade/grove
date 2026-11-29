@@ -112,7 +112,7 @@ func (a *App) commit(r *Repo, push bool) {
 	}
 	all := r.CommitsAll()
 	switch { // 前面排着的可能是暂存，刚跑完的暂存状态也还没读回来：等一下，不然把别的文件一起提交了
-	case all && (r.Running() != nil || len(r.Queue) > 0):
+	case all && (r.Running() != nil || len(r.Ops.Queue) > 0):
 		a.Ws.Toast = i18n.T("有 git 命令在跑")
 		return
 	case all && r.Loading:

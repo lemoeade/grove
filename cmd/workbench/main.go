@@ -215,7 +215,7 @@ func main() {
 				Hidden:          true, // 挪到打开它的工作台窗口正中再显示（showOver）
 				Content:         wui.View(ui.SettingsView(a)),
 			})
-			a.W.SettingsWin = settingsWin
+			a.W.Main.SettingsWin = settingsWin
 			showOver(settingsWin, a.W.Win)
 		}
 		openAbout := func(a *app.App) {
@@ -247,7 +247,7 @@ func main() {
 		closeAux := func(a *app.App) { // a 为 nil：都关
 			if settingsWin != nil && (a == nil || settingsApp == a) {
 				settingsWin.Destroy()
-				settingsApp.W.SettingsWin = nil
+				settingsApp.W.Main.SettingsWin = nil
 				settingsWin, settingsApp = nil, nil
 			}
 			if aboutWin != nil && (a == nil || aboutApp == a) {
@@ -265,10 +265,10 @@ func main() {
 		// 每个新的 App：跟着进程走的回调和日志目录。
 		wins.Setup = func(a *app.App) {
 			a.W.HasMenu = true
-			a.W.LogDir, a.W.LastCrash = logDir, lastCrash
-			a.W.OnSettings = onSettings
-			a.W.OpenSettings = func() { openSettings(a) }
-			a.W.OpenAbout = func() { openAbout(a) }
+			a.W.Main.LogDir, a.W.Main.LastCrash = logDir, lastCrash
+			a.W.Main.OnSettings = onSettings
+			a.W.Main.OpenSettings = func() { openSettings(a) }
+			a.W.Main.OpenAbout = func() { openAbout(a) }
 		}
 		// 每个工作台窗口：位置按槽位记（StateKey）；新开的（不是启动时开回来的）错开 from 24 pt、一样大。
 		wins.NewWindow = func(a, from *app.App) {

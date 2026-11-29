@@ -43,32 +43,32 @@ func TestHistToggle(t *testing.T) {
 		t.Fatalf("没有提交 %q", subject)
 		return ""
 	}
-	read := func() { wait("读文件", func() bool { return len(h.Open) == 0 || !h.FilesLoading }) }
+	read := func() { wait("读文件", func() bool { return len(h.Exp.Open) == 0 || !h.Exp.FilesLoading }) }
 	third, second := hash("feat: third"), hash("feat: second")
 
 	mustClickTitle(t, tt, "feat: third")
 	read()
-	if !h.Open[third] || h.Expanded != third {
-		t.Fatalf("点标题没展开：%v", h.Open)
+	if !h.Exp.Open[third] || h.Exp.Expanded != third {
+		t.Fatalf("点标题没展开：%v", h.Exp.Open)
 	}
 	mustClickTitle(t, tt, "feat: second")
 	read()
-	if !h.Open[third] || !h.Open[second] {
-		t.Fatalf("展开 second 把 third 收起了：%v", h.Open)
+	if !h.Exp.Open[third] || !h.Exp.Open[second] {
+		t.Fatalf("展开 second 把 third 收起了：%v", h.Exp.Open)
 	}
 	mustClickTitle(t, tt, "feat: third")
-	if h.Open[third] || !h.Open[second] || h.Expanded == third {
-		t.Fatalf("再点 third 的标题该只收起它：%v expanded=%.7s", h.Open, h.Expanded)
+	if h.Exp.Open[third] || !h.Exp.Open[second] || h.Exp.Expanded == third {
+		t.Fatalf("再点 third 的标题该只收起它：%v expanded=%.7s", h.Exp.Open, h.Exp.Expanded)
 	}
 
 	// 方向键只移选中：走过 first 不展开
-	before := len(h.Open)
+	before := len(h.Exp.Open)
 	for range 6 {
 		tt.Key(0, wui.KeyDown)
 		tt.Frame()
 	}
-	if len(h.Open) != before {
-		t.Fatalf("方向键展开了提交：%v", h.Open)
+	if len(h.Exp.Open) != before {
+		t.Fatalf("方向键展开了提交：%v", h.Exp.Open)
 	}
 	// 回车切：选着 third 时开、再回车收
 	for i, row := range app.HistRows(r) {
@@ -80,13 +80,13 @@ func TestHistToggle(t *testing.T) {
 	tt.Key(0, wui.KeyEnter)
 	tt.Frame()
 	read()
-	if !h.Open[third] {
-		t.Fatalf("回车没展开选中的提交：%v", h.Open)
+	if !h.Exp.Open[third] {
+		t.Fatalf("回车没展开选中的提交：%v", h.Exp.Open)
 	}
 	tt.Key(0, wui.KeyEnter)
 	tt.Frame()
-	if h.Open[third] {
-		t.Fatalf("再回车没收起：%v", h.Open)
+	if h.Exp.Open[third] {
+		t.Fatalf("再回车没收起：%v", h.Exp.Open)
 	}
 
 	// 双击只切一次：第一下开，第二下（双击）和它带来的 Submitted 不再收回去
@@ -97,8 +97,8 @@ func TestHistToggle(t *testing.T) {
 	tt.ClickAt(x, y)
 	tt.Frame()
 	read()
-	if !h.Open[third] {
-		t.Fatalf("双击该开着（只切一次）：%v", h.Open)
+	if !h.Exp.Open[third] {
+		t.Fatalf("双击该开着（只切一次）：%v", h.Exp.Open)
 	}
 
 	// 所有仓库：两个仓库的提交可以同时开着，再点收起
@@ -108,12 +108,12 @@ func TestHistToggle(t *testing.T) {
 	tt.Frame()
 	betaTop := beta.Hist.Commits[0]
 	mustClickTitle(t, tt, betaTop.Subject)
-	wait("beta 的文件", func() bool { return beta.Hist.Open[betaTop.Hash] && !beta.Hist.FilesLoading })
-	if !h.Open[third] || !h.Open[second] {
-		t.Errorf("展开 beta 的提交把 alpha 的收起了：%v", h.Open)
+	wait("beta 的文件", func() bool { return uitest.HistExp(beta).Open[betaTop.Hash] && !uitest.HistExp(beta).FilesLoading })
+	if !h.Exp.Open[third] || !h.Exp.Open[second] {
+		t.Errorf("展开 beta 的提交把 alpha 的收起了：%v", h.Exp.Open)
 	}
 	mustClickTitle(t, tt, betaTop.Subject)
-	if beta.Hist.Open[betaTop.Hash] {
+	if uitest.HistExp(beta).Open[betaTop.Hash] {
 		t.Errorf("所有仓库视图里再点标题没收起")
 	}
 }

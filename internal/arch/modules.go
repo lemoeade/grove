@@ -1,10 +1,13 @@
 package arch
 
 import (
+	"fmt"
 	"go/ast"
 	"go/types"
+	"os"
 	"path/filepath"
 	"slices"
+	"sort"
 )
 
 // AppModule 是 internal/app 里的一个模块：它的文件和它的状态类型（挂在 Workspace / Repo 上的那个结构体）。
@@ -73,3 +76,58 @@ func CrossRefs(p *Program) []string {
 }
 
 func crossRefs(p *Program) int { return len(CrossRefs(p)) }
+
+// MaxStructFields 是 App 的根和挂在上面的每个结构体最多几个字段（docs/refactor-plan.md 阶段 6 的关口）。
+const MaxStructFields = 25
+
+// BigStructs 是 App、Window、Workspace、Repo 和它们的字段里直接是 app 包结构体（值或指针）的那些中，
+// 字段数超过 MaxStructFields 的（类型名 字段数）。
+func BigStructs(p *Program) []string {
+	var out []string
+	seen := map[string]bool{}
+	var visit func(name string, depth int)
+	visit = func(name string, depth int) {
+		if seen[name] {
+			return
+		}
+		seen[name] = true
+		n := named(p, "internal/app", name)
+		if n == nil {
+			return
+		}
+		s, ok := n.Underlying().(*types.Struct)
+		if !ok {
+			return
+		}
+		if s.NumFields() > MaxStructFields {
+			out = append(out, fmt.Sprintf("%s %d", name, s.NumFields()))
+		}
+		if depth == 0 {
+			return
+		}
+		for i := range s.NumFields() {
+			t := s.Field(i).Type()
+			if pt, ok := t.(*types.Pointer); ok {
+				t = pt.Elem()
+			}
+			if nt, ok := t.(*types.Named); ok && objPkg(nt.Obj()) == appPath {
+				visit(nt.Obj().Name(), depth-1)
+			}
+		}
+	}
+	for _, root := range []string{"App", "Window", "Workspace", "Repo"} {
+		visit(root, 1)
+	}
+	sort.Strings(out)
+	return out
+}
+
+func bigStructs(p *Program) int {
+	out := BigStructs(p)
+	if os.Getenv("ARCH_DEBUG") != "" {
+		for _, s := range out {
+			fmt.Println("big struct:", s)
+		}
+	}
+	return len(out)
+}

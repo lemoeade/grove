@@ -35,7 +35,7 @@ func TestHistNumstat(t *testing.T) {
 	}
 	wait("历史", func() bool { return r.Hist.Loaded && !r.Hist.Loading && len(r.Hist.Commits) == 2 })
 	mustClickRow(t, tt, "改三个文件")
-	wait("展开", func() bool { return r.Hist.FilesFor != "" && !r.Hist.FilesLoading })
+	wait("展开", func() bool { return uitest.HistExp(r).FilesFor != "" && !uitest.HistExp(r).FilesLoading })
 	tt.Frame()
 	mustText(t, tt, "3 个文件")
 	for _, s := range []string{"+5", "+2", "−1", "+3", "二进制"} {
@@ -70,7 +70,7 @@ func TestStashFileRows(t *testing.T) {
 	mustText(t, tt, "改了两个")
 
 	mustClickRow(t, tt, "改了两个")
-	wait("读贮藏的文件", func() bool { return len(r.StashFiles) > 0 })
+	wait("读贮藏的文件", func() bool { return len(uitest.StashFiles(r)) > 0 })
 	tt.Frame()
 	for _, s := range []string{"a.txt", "新文件.txt", "+2", "−1", "收起 stash@{0}"} {
 		if !shows(tt, s) {
@@ -106,7 +106,7 @@ func TestStashFileRows(t *testing.T) {
 		t.Errorf("收起后选中应在贮藏上: %d", uitest.GitSel(a))
 	}
 	mustClickRow(t, tt, "改了两个")
-	wait("读贮藏的文件", func() bool { return len(r.StashFiles) > 0 })
+	wait("读贮藏的文件", func() bool { return len(uitest.StashFiles(r)) > 0 })
 	mustClickRow(t, tt, "改了两个")
 	if len(uitest.StashOpen(r)) != 0 {
 		t.Fatalf("选中的贮藏再点应收起: %v", uitest.StashOpen(r))
@@ -343,7 +343,7 @@ func TestTagsMenu(t *testing.T) {
 	if err := chooseMenu(t, tt, "标签", "v1 · "+git.Ago(r.Tags[0].Date)); err != nil {
 		t.Fatal(err)
 	}
-	wait("标签的历史", func() bool { return loaded() && h.RefKind == app.RefTag && len(h.Commits) == 1 })
+	wait("标签的历史", func() bool { return loaded() && h.At.Kind == app.RefTag && len(h.Commits) == 1 })
 	tt.Frame()
 	for _, s := range []string{"标签：v1", "v1（标签）", "打标签的提交"} {
 		if !shows(tt, s) {
@@ -356,7 +356,7 @@ func TestTagsMenu(t *testing.T) {
 	accessCheck(t, tt, "看标签的历史")
 
 	mustClickRow(t, tt, "回到这个仓库自己的历史")
-	wait("回到自己的历史", func() bool { return loaded() && h.RefKind == app.RefNone && len(h.Commits) == 2 })
+	wait("回到自己的历史", func() bool { return loaded() && h.At.Kind == app.RefNone && len(h.Commits) == 2 })
 	tt.Frame()
 	if shows(tt, "标签：v1") {
 		t.Errorf("× 之后胶囊还在: %q", tt.Texts())
@@ -617,7 +617,7 @@ func TestGitRowsGroveMenu(t *testing.T) {
 	// 贮藏里的文件
 	mustClickRow(t, tt, "展开 贮藏")
 	mustClickRow(t, tt, "藏一个")
-	wait("读贮藏的文件", func() bool { return len(r.StashFiles) > 0 })
+	wait("读贮藏的文件", func() bool { return len(uitest.StashFiles(r)) > 0 })
 	tt.Frame()
 	if err := rightClickRow(tt, "st.txt"); err != nil {
 		t.Fatal(err)
@@ -722,7 +722,7 @@ func TestChangeLetterAtEnd(t *testing.T) {
 	}
 	wait("历史", func() bool { return r.Hist.Loaded && !r.Hist.Loading && len(r.Hist.Commits) == 2 })
 	mustClickRow(t, tt, "加一行")
-	wait("展开", func() bool { return r.Hist.FilesFor != "" && !r.Hist.FilesLoading })
+	wait("展开", func() bool { return uitest.HistExp(r).FilesFor != "" && !uitest.HistExp(r).FilesLoading })
 	tt.Move(0, 0)
 	tt.Frame()
 	tt.Frame()

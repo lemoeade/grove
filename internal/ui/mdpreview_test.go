@@ -14,6 +14,7 @@ import (
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 )
 
 // writeDoc 在临时仓库 root 下写一个文件（目录跟着建）。
@@ -59,7 +60,7 @@ func TestMarkdownRichPreview(t *testing.T) {
 
 	a, tt, wait := newUI(t, ws, "")
 	var shown []string
-	a.W.ShowPath = func(p string) error { shown = append(shown, p); return nil }
+	uitest.Host(a).ShowPath = func(p string) error { shown = append(shown, p); return nil }
 	a.OpenFile(a.Ws.Repos[0], "docs/guide.md", true)
 	guide := a.CurrentDoc()
 	wait("读好 guide.md", func() bool { return guide.Buf != nil })

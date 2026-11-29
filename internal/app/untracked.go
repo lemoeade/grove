@@ -31,7 +31,7 @@ type dirLists struct {
 // listDirs 在后台列 st 里的未跟踪目录。
 func listDirs(r *Repo, st git.Status) dirLists {
 	var dl dirLists
-	dl.files, dl.more, dl.err = git.ListUntrackedDirs(r.ctx, r.Root, st)
+	dl.files, dl.more, dl.err = git.ListUntrackedDirs(r.bg.ctx, r.Root, st)
 	if dl.err != nil && !errors.Is(dl.err, git.ErrCanceled) {
 		log.Printf("列 %s 的未跟踪目录: %v", r.Root, dl.err)
 	}

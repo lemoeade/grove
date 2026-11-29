@@ -34,8 +34,8 @@ func TestContinueRebase(t *testing.T) {
 	}
 
 	a.ContinueOngoing(r)
-	if a.Ws.Toast != "还有 1 个文件有冲突" || r.Busy != "" || len(r.Queue) != 0 {
-		t.Fatalf("有冲突时不该跑: toast %q busy %q queue %d", a.Ws.Toast, r.Busy, len(r.Queue))
+	if a.Ws.Toast != "还有 1 个文件有冲突" || r.Ops.Busy != "" || len(r.Ops.Queue) != 0 {
+		t.Fatalf("有冲突时不该跑: toast %q busy %q queue %d", a.Ws.Toast, r.Ops.Busy, len(r.Ops.Queue))
 	}
 
 	repo.Write("f.txt", "1\nTM\n3\n")
@@ -47,8 +47,8 @@ func TestContinueRebase(t *testing.T) {
 	}
 
 	a.ContinueOngoing(r)
-	if r.Busy != "继续变基" {
-		t.Fatalf("Busy = %q", r.Busy)
+	if r.Ops.Busy != "继续变基" {
+		t.Fatalf("Busy = %q", r.Ops.Busy)
 	}
 	wait("继续变基", func() bool { return idle(r)() && r.Extra.Ongoing == git.NoOp })
 	if a.Ws.Toast != "继续变基完成" {
@@ -103,7 +103,7 @@ func TestSkipRebase(t *testing.T) {
 		!strings.Contains(a.Confirming().Message, "topic one") || a.Confirming().Button != "跳过这个提交" {
 		t.Fatalf("跳过应先问: %+v", a.Confirming())
 	}
-	if r.Busy != "" || len(r.Queue) != 0 {
+	if r.Ops.Busy != "" || len(r.Ops.Queue) != 0 {
 		t.Fatal("问的时候就跑了")
 	}
 	a.Accept()

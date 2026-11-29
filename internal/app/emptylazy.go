@@ -18,15 +18,15 @@ import (
 func (a *App) lazyEmpty(r *Repo) {
 	t := &r.Files
 	at := [2]int{t.Gen.Count(), t.Version}
-	if r.emptyAt == at {
+	if r.Tree.emptyAt == at {
 		return
 	}
-	r.emptyAt = at
+	r.Tree.emptyAt = at
 	if r.Plain || !t.Loaded || t.Loading || t.Err != nil || t.Root == nil || t.Count <= files.MaxEmptyScan {
 		return
 	}
-	if r.emptyRead == nil {
-		r.emptyRead = map[string]int{}
+	if r.Tree.emptyRead == nil {
+		r.Tree.emptyRead = map[string]int{}
 	}
 	type layer struct {
 		dir   string
@@ -39,10 +39,10 @@ func (a *App) lazyEmpty(r *Repo) {
 	}
 	for _, d := range dirs {
 		n := t.Dir(d)
-		if r.emptyRead[d] == t.Gen.Count() || n == nil || n.Ignored || (d != "" && (!t.Open[d] || t.DirLink(d))) {
+		if r.Tree.emptyRead[d] == t.Gen.Count() || n == nil || n.Ignored || (d != "" && (!t.Open[d] || t.DirLink(d))) {
 			continue
 		}
-		r.emptyRead[d] = t.Gen.Count()
+		r.Tree.emptyRead[d] = t.Gen.Count()
 		l := layer{d, map[string]bool{}}
 		for _, c := range n.Dirs {
 			l.known[c.Name] = true
@@ -52,7 +52,7 @@ func (a *App) lazyEmpty(r *Repo) {
 	if len(todo) == 0 {
 		return
 	}
-	root, nested, hide, gen, ctx, up := r.Root, r.nested, r.exclude.Matcher(), t.Gen.Count(), r.ctx, a.W.Update
+	root, nested, hide, gen, ctx, up := r.Root, r.Wt.nested, r.Tree.exclude.Matcher(), t.Gen.Count(), r.bg.ctx, a.W.Update
 	showIgnored := a.W.Shared.Settings.ShowIgnored
 	// 不用 core.Go：没找到空目录时不回主线程（core.Go 总要回一次，多画一帧）
 	core.Spawn(func() {

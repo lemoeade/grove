@@ -33,7 +33,7 @@ func TestGitBarGroupsSetting(t *testing.T) {
 	a, wait := newTestApp(t, wsFile(t, "开关", m.Root))
 	r := a.Ws.Repos[0]
 	a.RefreshAll(WhyOpen)
-	wait("读完", func() bool { return idle(r)() && len(r.Worktrees) > 0 && len(r.Extra.Stashes) == 1 })
+	wait("读完", func() bool { return idle(r)() && len(r.Wt.List) > 0 && len(r.Extra.Stashes) == 1 })
 	a.StartWatching()
 	defer a.Close()
 	wait("监听开了", r.Watching)
@@ -46,8 +46,8 @@ func TestGitBarGroupsSetting(t *testing.T) {
 		t.Error("干净、只有工作树的仓库不该自动展开")
 	case len(rows) != 1:
 		t.Errorf("关着时只该有段头：%+v", rows)
-	case r.WtShown() || r.WtTracked() || len(r.wtWatch) != 0 || r.WtInfo != nil || r.WtLoading:
-		t.Errorf("关着时不该算、不该盯：shown=%v tracked=%v watch=%v info=%v", r.WtShown(), r.WtTracked(), r.wtWatch, r.WtInfo)
+	case r.WtShown() || r.WtTracked() || len(r.Wt.watch) != 0 || r.Wt.Info != nil || r.Wt.Loading:
+		t.Errorf("关着时不该算、不该盯：shown=%v tracked=%v watch=%v info=%v", r.WtShown(), r.WtTracked(), r.Wt.watch, r.Wt.Info)
 	case a.NeedsYou() != nil:
 		t.Errorf("关着时不该有\"需要你\"：%+v", a.NeedsYou())
 	}
@@ -56,13 +56,13 @@ func TestGitBarGroupsSetting(t *testing.T) {
 		t.Errorf("展开了也不该有工作树组、贮藏组：%+v", rows)
 	}
 	r.Panel.Fold = FoldAuto
-	a.GoToWorktree(r, r.Worktrees[0])
+	a.GoToWorktree(r, r.Wt.List[0])
 	if a.Ws.Git.WtExp != nil || r.Panel.Fold != FoldAuto || a.Ws.Git.Sel != -1 {
 		t.Errorf("关着时 GoToWorktree 不该留下状态：exp=%v fold=%v sel=%d", a.Ws.Git.WtExp, r.Panel.Fold, a.Ws.Git.Sel)
 	}
 
 	showGroups(a)
-	wait("打开后算状态、盯目录", func() bool { return r.WtInfo != nil && !r.WtLoading && r.WtWatching() == 1 })
+	wait("打开后算状态、盯目录", func() bool { return r.Wt.Info != nil && !r.Wt.Loading && r.WtWatching() == 1 })
 	a.SyncWtAuto()
 	rows = a.GitRows()
 	if !r.GitOpen() || !hasRow(rows, r, RowWorktrees) || !hasRow(rows, r, RowWorktree) || !hasRow(rows, r, RowStashes) {
@@ -84,8 +84,8 @@ func TestGitBarGroupsSetting(t *testing.T) {
 	}
 	r.Panel.Fold = FoldOpen
 	switch rows := a.GitRows(); {
-	case len(r.wtWatch) != 0 || r.WtInfo != nil:
-		t.Errorf("关掉后还在盯 / 留着状态：%v %v", r.wtWatch, r.WtInfo)
+	case len(r.Wt.watch) != 0 || r.Wt.Info != nil:
+		t.Errorf("关掉后还在盯 / 留着状态：%v %v", r.Wt.watch, r.Wt.Info)
 	case a.Ws.Git.WtExp != nil:
 		t.Error("关掉后展开着的工作树该收起")
 	case !r.Panel.WtOpen:

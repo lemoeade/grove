@@ -1040,7 +1040,7 @@ func (r *Repo) hasDir(d string) bool {
 		return false
 	}
 	rel = filepath.ToSlash(rel)
-	return rel == "." || !slices.ContainsFunc(r.nested, func(n string) bool { return files.Under(rel, n) })
+	return rel == "." || !slices.ContainsFunc(r.Wt.nested, func(n string) bool { return files.Under(rel, n) })
 }
 
 // typeLater 等终端 t 出了提示符（屏幕上有字，最多 5 秒）再把 line 放进输入行，enter 为真时再回车。

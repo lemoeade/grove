@@ -73,35 +73,16 @@ type History struct {
 	Err     error
 	gen     core.Latest // 每次重读一次，旧的结果作废
 
-	// 展开着的提交：点标题开、再点收（回车也一样），开别的不收这个，方向键只移选中，像 VS Code 的源代码管理图。
-	// Expanded 是最近展开、还开着的那个，Files / FilesFor / FilesLoading / FilesSince 说的是它（syncCur 跟着改）；
-	// 每个提交的文件在 files 里（提交不会变，读过一次就不再读）。
-	Open         map[string]bool
-	Expanded     string
-	BodyOpen     string       // 卡片里正文全露出来的提交（"展开全文"）
-	Files        []git.Change // Expanded 改的文件
-	FilesFor     string
-	FilesLoading bool
-	FilesSince   time.Time
-	files        map[string][]git.Change // 读过的提交的文件
-	loading      map[string]time.Time    // 正在读文件的提交和开始读的时候
-	Sel, PrevSel int                     // 列表里选中的行（含有改动时第一行的"未提交的改动"）
+	Exp          HistExpand // 展开着的提交和读过的提交文件
+	Sel, PrevSel int        // 列表里选中的行（含有改动时第一行的"未提交的改动"）
 
 	Path    string // 文件历史：只看动过它的提交（仓库内路径），空为不筛
 	PathDir bool   // Path 是目录（不跟重命名）
 
-	// 别处的历史：单击 Git 栏"工作树"块里的一条，是从它的分支（分离 HEAD 时是哈希）往前读；
-	// 分支菜单里选一个标签，是从那个标签的提交往前读。都代替 HEAD
-	RefKind RefKind
-	Ref     string // git log 的起点，空为不是
-	RefName string // 标题里的名字：分支，或"分离 HEAD · 短哈希"，或标签名
-	RefPath string // 那个工作树的目录（看标签时为空）
-
-	query, path, ref string   // Commits 是按哪个搜索词、哪个文件、从哪读的（筛选变了才重读）
-	all              bool     // Commits 是不是按所有分支读的
-	agent            bool     // Commits 是不是只留了 agent 写的（Commit.Agent 不空）
-	read             int      // git log 一共读了几条（只看 agent 时 Commits 比它少，下一页从这里接着读）
-	BadDates         []string // 读的时候查询里 git 也认不出的日期（没算进条件）
+	At       HistRef  // 别处的历史（工作树的分支、标签）：代替 HEAD 从那里往前读
+	src      histSrc  // Commits 是按什么读的（筛选变了才重读）
+	BadDates []string // 读的时候查询里 git 也认不出的日期（没算进条件）
+	want     histWant // ShowInHistory 要选中、还没读到的提交
 
 	// Graph 和 Commits 一一对应，是提交图的每一行；读的时候有搜索词或是文件历史（只是一部分提交，连线没意义）就是空的。
 	Graph  []graph.Row
@@ -111,12 +92,47 @@ type History struct {
 	CompareFrom *git.Commit // 右键"标记为比较起点"标的提交
 	Compare     *Compare    // 正在比较的两个提交（在"未提交的改动"下面一段），× 才清
 
-	want     string // ShowInHistory 要选中的提交（blame 上点的）：读完一页还没有就接着读，最多再读 wantLeft 页
-	wantLeft int
-
 	// Local 是文件历史（Path 是文件）那个文件的本地历史（localhist.go），旧的在前；HistRows 把它和提交按时间混排
 	Local    []history.Entry
 	localFor string // Local 是哪个文件的（绝对路径），空为没有
+}
+
+// HistExpand 是历史里展开着的提交：点标题开、再点收（回车也一样），开别的不收这个，方向键只移选中，像 VS Code 的源代码管理图。
+// Expanded 是最近展开、还开着的那个，Files / FilesFor / FilesLoading / FilesSince 说的是它（syncCur 跟着改）；
+// 每个提交的文件在 files 里（提交不会变，读过一次就不再读）。
+type HistExpand struct {
+	Open         map[string]bool
+	Expanded     string
+	BodyOpen     string       // 卡片里正文全露出来的提交（"展开全文"）
+	Files        []git.Change // Expanded 改的文件
+	FilesFor     string
+	FilesLoading bool
+	FilesSince   time.Time
+	files        map[string][]git.Change // 读过的提交的文件
+	loading      map[string]time.Time    // 正在读文件的提交和开始读的时候
+}
+
+// HistRef 是别处的历史：单击 Git 栏"工作树"块里的一条，是从它的分支（分离 HEAD 时是哈希）往前读；
+// 分支菜单里选一个标签，是从那个标签的提交往前读。都代替 HEAD。
+type HistRef struct {
+	Kind RefKind
+	Ref  string // git log 的起点，空为不是
+	Name string // 标题里的名字：分支，或"分离 HEAD · 短哈希"，或标签名
+	Path string // 那个工作树的目录（看标签时为空）
+}
+
+// histSrc 是 Commits 是按什么读的。
+type histSrc struct {
+	query, path, ref string // 搜索词、文件、起点
+	all              bool   // 按所有分支读的
+	agent            bool   // 只留了 agent 写的（Commit.Agent 不空）
+	read             int    // git log 一共读了几条（只看 agent 时 Commits 比它少，下一页从这里接着读）
+}
+
+// histWant 是 ShowInHistory 要选中的提交（blame 上点的）：读完一页还没有就接着读，最多再读 left 页。
+type histWant struct {
+	hash string
+	left int
 }
 
 // HasGraph 是读到的历史算了提交图（没有搜索词、不是文件历史）。
@@ -189,7 +205,7 @@ func DayStart(cs []git.Commit, ci int) bool {
 
 // uncommittedRow 是历史列表第一行要不要"未提交的改动"：这个仓库自己的历史、工作区干净时没有这一行。
 func uncommittedRow(r *Repo) bool {
-	return !r.Loaded || r.Err != nil || r.Status.Count > 0 || r.Hist.RefKind != RefNone
+	return !r.Loaded || r.Err != nil || r.Status.Count > 0 || r.Hist.At.Kind != RefNone
 }
 
 // keepRowSel 在第一行"未提交的改动"来了 / 走了之后（had 是之前有没有）让选中还落在原来那行；选着它的就不选了。
@@ -207,7 +223,7 @@ func keepRowSel(r *Repo, had bool) {
 // HistRows 是历史列表现在的行。
 func HistRows(r *Repo) []HistRow {
 	h := &r.Hist
-	rows := make([]HistRow, 0, 2+len(h.Commits)+len(h.Files))
+	rows := make([]HistRow, 0, 2+len(h.Commits)+len(h.Exp.Files))
 	// 展开的几个提交的文件各自跟在它下面（File 是 FilesOf(那个提交) 的下标）
 	if uncommittedRow(r) {
 		rows = append(rows, HistRow{-1, -1})
@@ -282,7 +298,7 @@ func (a *App) LoadHistory(r *Repo, reset bool) {
 	h.Loading = true
 	skip := 0
 	if !reset {
-		skip = h.read
+		skip = h.src.read
 	}
 	agent := a.Ws.Hist.Agent
 	ci, file := histKey(r)
@@ -317,9 +333,9 @@ func (a *App) LoadHistory(r *Repo, reset bool) {
 		}
 		a.readyStep(r, readyHist, took)
 		h.Loading, h.Loaded, h.Err = false, true, err
-		h.query, h.path, h.all, h.ref, h.BadDates, h.agent = raw, q.Path, q.All, q.Rev, bad, agent
+		h.src.query, h.src.path, h.src.all, h.src.ref, h.BadDates, h.src.agent = raw, q.Path, q.All, q.Rev, bad, agent
 		if err != nil {
-			h.want = ""
+			h.want.hash = ""
 			return
 		}
 		n := len(cs)
@@ -327,13 +343,13 @@ func (a *App) LoadHistory(r *Repo, reset bool) {
 			cs = slices.DeleteFunc(cs, func(c git.Commit) bool { return c.Agent == "" })
 		}
 		if reset {
-			h.read = n
+			h.src.read = n
 			h.Commits = cs
 			h.Graph, h.GraphW, h.lanes = nil, 0, graph.Lanes{}
 			h.lanes.Reserve(head)
 			a.readLocal(r)
 		} else {
-			h.read += n
+			h.src.read += n
 			h.Commits = append(h.Commits, cs...)
 		}
 		if !agent && !q.Narrowed() && q.Path == "" && len(h.Graph) == len(h.Commits)-len(cs) {
@@ -347,13 +363,13 @@ func (a *App) LoadHistory(r *Repo, reset bool) {
 		h.Done = n < git.LogPage
 		// 展开着的提交不在新读的里面了（换了筛选、改写了历史）就收起；还在的不用重读文件（提交不会变）
 		if reset {
-			for hash := range h.Open {
+			for hash := range h.Exp.Open {
 				if !slices.ContainsFunc(h.Commits, func(c git.Commit) bool { return c.Hash == hash }) {
-					delete(h.Open, hash)
+					delete(h.Exp.Open, hash)
 				}
 			}
-			if !h.Open[h.Expanded] {
-				h.Expanded = ""
+			if !h.Exp.Open[h.Exp.Expanded] {
+				h.Exp.Expanded = ""
 			}
 			h.syncCur()
 		}
@@ -383,13 +399,13 @@ type histPage struct {
 
 // FilesOf 是读过的提交 hash 改的文件。
 func (h *History) FilesOf(hash string) ([]git.Change, bool) {
-	fs, ok := h.files[hash]
+	fs, ok := h.Exp.files[hash]
 	return fs, ok
 }
 
 // ShownFiles 是列表里跟在提交 hash 下面的文件：展开着、文件读好了才有。
 func (h *History) ShownFiles(hash string) ([]git.Change, bool) {
-	if !h.Open[hash] {
+	if !h.Exp.Open[hash] {
 		return nil, false
 	}
 	return h.FilesOf(hash)
@@ -403,19 +419,19 @@ func (h *History) FileAt(ci, j int) git.Change {
 
 // LoadingOf 是提交 hash 的文件还在读，和从什么时候开始读的。
 func (h *History) LoadingOf(hash string) (time.Time, bool) {
-	t, ok := h.loading[hash]
+	t, ok := h.Exp.loading[hash]
 	return t, ok
 }
 
 // syncCur 让 Files / FilesFor / FilesLoading / FilesSince 跟上 Expanded。
 func (h *History) syncCur() {
-	fs, ok := h.files[h.Expanded]
-	since, ld := h.loading[h.Expanded]
-	h.Files, h.FilesFor = nil, ""
-	if h.Expanded != "" && ok {
-		h.Files, h.FilesFor = fs, h.Expanded
+	fs, ok := h.Exp.files[h.Exp.Expanded]
+	since, ld := h.Exp.loading[h.Exp.Expanded]
+	h.Exp.Files, h.Exp.FilesFor = nil, ""
+	if h.Exp.Expanded != "" && ok {
+		h.Exp.Files, h.Exp.FilesFor = fs, h.Exp.Expanded
 	}
-	h.FilesLoading, h.FilesSince = h.Expanded != "" && ld, since
+	h.Exp.FilesLoading, h.Exp.FilesSince = h.Exp.Expanded != "" && ld, since
 }
 
 // filesCacheMax 是 History.files 最多记几个提交：多了把没展开的扔掉。
@@ -429,10 +445,10 @@ func (a *App) ToggleCommit(r *Repo, ci int) {
 	}
 	c := h.Commits[ci]
 	sci, file := histKey(r)
-	if h.Open[c.Hash] {
-		delete(h.Open, c.Hash)
-		if h.Expanded == c.Hash {
-			h.Expanded = ""
+	if h.Exp.Open[c.Hash] {
+		delete(h.Exp.Open, c.Hash)
+		if h.Exp.Expanded == c.Hash {
+			h.Exp.Expanded = ""
 		}
 		h.syncCur()
 		if sci == ci { // 选着它下面的文件：选中回到它自己
@@ -454,10 +470,10 @@ func (a *App) ExpandCommit(r *Repo, ci int) {
 	}
 	c := h.Commits[ci]
 	sci, file := histKey(r)
-	if h.Open == nil {
-		h.Open = map[string]bool{}
+	if h.Exp.Open == nil {
+		h.Exp.Open = map[string]bool{}
 	}
-	h.Open[c.Hash], h.Expanded = true, c.Hash
+	h.Exp.Open[c.Hash], h.Exp.Expanded = true, c.Hash
 	a.loadCommitFiles(r, c)
 	h.syncCur()
 	if sci >= 0 {
@@ -469,16 +485,16 @@ func (a *App) ExpandCommit(r *Repo, ci int) {
 // 读好时列表变长，选中的行（histKey）照旧选着。
 func (a *App) loadCommitFiles(r *Repo, c git.Commit) {
 	h := &r.Hist
-	if _, ok := h.files[c.Hash]; ok {
+	if _, ok := h.Exp.files[c.Hash]; ok {
 		return
 	}
-	if _, ok := h.loading[c.Hash]; ok {
+	if _, ok := h.Exp.loading[c.Hash]; ok {
 		return
 	}
-	if h.loading == nil {
-		h.loading = map[string]time.Time{}
+	if h.Exp.loading == nil {
+		h.Exp.loading = map[string]time.Time{}
 	}
-	h.loading[c.Hash] = time.Now()
+	h.Exp.loading[c.Hash] = time.Now()
 	core.Go(repoScope(a, r), func(ctx context.Context) ([]git.Change, error) {
 		return git.CommitFiles(ctx, r.Root, c)
 	}, func(fs []git.Change, err error) {
@@ -486,25 +502,25 @@ func (a *App) loadCommitFiles(r *Repo, c git.Commit) {
 			return
 		}
 		ci, file := histKey(r)
-		delete(h.loading, c.Hash)
+		delete(h.Exp.loading, c.Hash)
 		defer h.syncCur()
 		if err != nil {
-			if h.Open[c.Hash] {
+			if h.Exp.Open[c.Hash] {
 				a.Fail(i18n.T("读提交的文件失败"), err)
 			}
 			return
 		}
-		if len(h.files) >= filesCacheMax {
-			for k := range h.files {
-				if !h.Open[k] {
-					delete(h.files, k)
+		if len(h.Exp.files) >= filesCacheMax {
+			for k := range h.Exp.files {
+				if !h.Exp.Open[k] {
+					delete(h.Exp.files, k)
 				}
 			}
 		}
-		if h.files == nil {
-			h.files = map[string][]git.Change{}
+		if h.Exp.files == nil {
+			h.Exp.files = map[string][]git.Change{}
 		}
-		h.files[c.Hash] = fs
+		h.Exp.files[c.Hash] = fs
 		h.syncCur()
 		if ci >= 0 {
 			setHistSel(r, ci, file)
@@ -574,11 +590,11 @@ func (a *App) OnHistSelected(r *Repo) {
 // ToggleCommitBody 展开 / 收起卡片里提交 cm 的正文。
 func (a *App) ToggleCommitBody(r *Repo, cm git.Commit) {
 	h := &r.Hist
-	if h.BodyOpen == cm.Hash {
-		h.BodyOpen = ""
+	if h.Exp.BodyOpen == cm.Hash {
+		h.Exp.BodyOpen = ""
 		return
 	}
-	h.BodyOpen = cm.Hash
+	h.Exp.BodyOpen = cm.Hash
 }
 
 // SetHistAll 切换右栏的"所有仓库"（头部的开关），记进 state.json。
@@ -719,7 +735,7 @@ func (a *App) AllLogLoading() bool {
 
 // AllHistLoading 是有仓库的历史或提交文件正在读。
 func (a *App) AllHistLoading() bool {
-	return slices.ContainsFunc(a.Ws.Repos, func(r *Repo) bool { return r.Hist.Loading || len(r.Hist.loading) > 0 })
+	return slices.ContainsFunc(a.Ws.Repos, func(r *Repo) bool { return r.Hist.Loading || len(r.Hist.Exp.loading) > 0 })
 }
 
 // ToggleAllCommit 是"所有仓库"视图里展开 / 收起一个提交（点标题、回车）：当前仓库切到它的仓库，选中留在这个提交上。

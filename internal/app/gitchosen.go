@@ -320,7 +320,7 @@ func (a *App) RevealChanges(rows []ChangeRow) {
 		p := cr.fullPath()
 		if dir := filepath.Dir(p); !seen[dir] {
 			seen[dir] = true
-			a.W.InFinder(p)
+			a.W.Host.InFinder(p)
 		}
 	}
 }

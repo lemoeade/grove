@@ -29,8 +29,8 @@ type wtWatcher struct {
 // syncWtWatch 让 r 的工作树监听和现在该看的对上（主线程）：展开状态、列表、工作区里开着哪些仓库变了之后调。
 func (a *App) syncWtWatch(r *Repo) {
 	want := map[string]bool{}
-	if a.Ws.watching && r.WtTracked() && !r.gone() && slices.Contains(a.Ws.Repos, r) {
-		for _, w := range r.Worktrees {
+	if a.Ws.life.watching && r.WtTracked() && !r.gone() && slices.Contains(a.Ws.Repos, r) {
+		for _, w := range r.Wt.List {
 			if len(want) >= WtWatchMax {
 				break
 			}
@@ -39,21 +39,21 @@ func (a *App) syncWtWatch(r *Repo) {
 			}
 		}
 	}
-	for p, e := range r.wtWatch {
+	for p, e := range r.Wt.watch {
 		if !want[p] {
 			e.close()
-			delete(r.wtWatch, p)
+			delete(r.Wt.watch, p)
 		}
 	}
 	for p := range want {
-		if _, ok := r.wtWatch[p]; ok {
+		if _, ok := r.Wt.watch[p]; ok {
 			continue
 		}
-		if r.wtWatch == nil {
-			r.wtWatch = map[string]*wtWatcher{}
+		if r.Wt.watch == nil {
+			r.Wt.watch = map[string]*wtWatcher{}
 		}
 		e := &wtWatcher{}
-		r.wtWatch[p] = e
+		r.Wt.watch[p] = e
 		up := a.W.Update // 监听的回调也用它
 		// 不挂仓库的 scope：开好了却已经停掉的监听要在主线程上认出来、关掉
 		core.Go(keepScope(a), func(context.Context) (*watch.Watcher, error) {
@@ -106,16 +106,16 @@ func (e *wtWatcher) close() {
 
 // stopWtWatch 停掉 r 的所有工作树监听（仓库移除、关窗口）。
 func (r *Repo) stopWtWatch() {
-	for _, e := range r.wtWatch {
+	for _, e := range r.Wt.watch {
 		e.close()
 	}
-	r.wtWatch = nil
+	r.Wt.watch = nil
 }
 
 // WtWatching 是 r 现在在看的工作树目录数（开起来了的）。
 func (r *Repo) WtWatching() int {
 	n := 0
-	for _, e := range r.wtWatch {
+	for _, e := range r.Wt.watch {
 		if e.w != nil {
 			n++
 		}
@@ -126,20 +126,20 @@ func (r *Repo) WtWatching() int {
 // reloadWtInfo 重算一个工作树（目录 path）的状态：它的目录里变了。只算这一条、算完换进 WtInfo；
 // 不再算状态了、整块重算了（wtGen 变了）就扔掉。整块还在算（可能是变之前开始的）就整块重来。
 func (a *App) reloadWtInfo(r *Repo, path string) {
-	i := slices.IndexFunc(r.Worktrees, func(w Worktree) bool { return w.Path == path })
+	i := slices.IndexFunc(r.Wt.List, func(w Worktree) bool { return w.Path == path })
 	if !r.WtTracked() || r.gone() || i < 0 {
 		return
 	}
-	if r.WtLoading || r.WtInfo == nil {
+	if r.Wt.Loading || r.Wt.Info == nil {
 		a.loadWtInfo(r)
 		return
 	}
-	w, gen, base, root := r.Worktrees[i], r.wtGen.Count(), wtBase(r), r.Root
+	w, gen, base, root := r.Wt.List[i], r.Wt.gen.Count(), wtBase(r), r.Root
 	core.Go(repoScope(a, r), func(ctx context.Context) (*WtInfo, error) {
 		return wtInfo(ctx, root, base, w.Worktree), nil
 	}, func(info *WtInfo, err error) {
-		if err == nil && r.wtGen.Is(gen) && !r.gone() && r.WtInfo != nil { // err 只会是仓库移除了（scope 取消）
-			r.WtInfo[w.Path] = info
+		if err == nil && r.Wt.gen.Is(gen) && !r.gone() && r.Wt.Info != nil { // err 只会是仓库移除了（scope 取消）
+			r.Wt.Info[w.Path] = info
 		}
 	})
 }
@@ -148,10 +148,10 @@ func (a *App) reloadWtInfo(r *Repo, path string) {
 // 那一条的状态跟着重算（这种工作树不另开监听）。
 func (a *App) wtTouched(o *Repo) {
 	for _, r := range a.Ws.Repos {
-		if r == o || !r.WtTracked() || len(r.Worktrees) == 0 {
+		if r == o || !r.WtTracked() || len(r.Wt.List) == 0 {
 			continue
 		}
-		for _, w := range r.Worktrees {
+		for _, w := range r.Wt.List {
 			if a.WtRepo(w) == o {
 				a.reloadWtInfo(r, w.Path)
 			}

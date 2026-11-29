@@ -180,7 +180,7 @@ func (a *App) chooseWorkspace(opts mygo.OpenDialogOptions, newWin bool) {
 	if a.Ws.WsPath == "" {
 		opts.DefaultPath, _ = os.UserHomeDir()
 	}
-	open := a.W.OpenDialog
+	open := a.W.Host.OpenDialog
 	core.Go(wsScope(a), func(context.Context) ([]string, error) {
 		return open(opts)
 	}, func(paths []string, err error) {
@@ -210,6 +210,12 @@ func (a *App) OpenWorkspace(p string) {
 	a.RequestLeave(p)
 }
 
+// QuitState 是退出或换工作区之前问到哪了。
+type QuitState struct {
+	Leave *Leave // 在问的，nil 为没有
+	Force bool   // 问完了要退出，这次关窗口不再拦
+}
+
 // Leave 是退出或换工作区之前一步一步问的（LeaveQuestion、LeaveAnswer）：没保存的文件、
 // 在跑的 git 写命令，换工作区时还有终端里在跑的程序。不用问的步骤直接跳过。
 type Leave struct {
@@ -231,7 +237,7 @@ const (
 // RequestLeave 开始退出（to 为空）或换到工作区 to：问完了才真的关窗口或换工作区。
 // 工作区打不开就报错，现在的工作区不动。
 func (a *App) RequestLeave(to string) {
-	if l := a.Ws.Leave; l != nil && l.Waiting {
+	if l := a.Ws.Quit.Leave; l != nil && l.Waiting {
 		a.Ws.Toast = i18n.T("正在中断 git 命令…")
 		return
 	}
@@ -245,22 +251,22 @@ func (a *App) RequestLeave(to string) {
 		}
 		l.roots = roots
 	}
-	a.Ws.Leave = l
+	a.Ws.Quit.Leave = l
 	a.leaveNext()
 }
 
 // leaveNext 从现在这一步往下找要问的；都问完了就退出或换工作区。
 func (a *App) leaveNext() {
-	l := a.Ws.Leave
+	l := a.Ws.Quit.Leave
 	for ; l.Step < leaveDone; l.Step++ {
 		if a.leaveNeeds(l) {
 			a.ShowDialog(l)
 			return
 		}
 	}
-	a.Ws.Leave = nil
+	a.Ws.Quit.Leave = nil
 	if l.To == "" {
-		a.Ws.ForceClose = true
+		a.Ws.Quit.Force = true
 		if a.W.Win != nil {
 			a.W.Win.Close()
 		}
@@ -295,7 +301,7 @@ func (a *App) leaveNeeds(l *Leave) bool {
 
 // LeaveQuestion 是这一步对话框的标题、正文和按钮（第一个是取消，最后一个是默认）。
 func (a *App) LeaveQuestion() (title, msg string, buttons []string) {
-	l := a.Ws.Leave
+	l := a.Ws.Quit.Leave
 	if l == nil {
 		return "", "", nil
 	}
@@ -344,13 +350,13 @@ func (a *App) LeaveQuestion() (title, msg string, buttons []string) {
 
 // LeaveAnswer 是这一步对话框选了第 i 个按钮（0 和 Esc 是取消）。
 func (a *App) LeaveAnswer(i int) {
-	l := a.Ws.Leave
+	l := a.Ws.Quit.Leave
 	if l == nil {
 		return
 	}
 	a.Dismiss(l)
 	if i <= 0 {
-		a.Ws.Leave = nil
+		a.Ws.Quit.Leave = nil
 		a.leaveDropped()
 		return
 	}
@@ -359,7 +365,7 @@ func (a *App) LeaveAnswer(i int) {
 		if i == 2 {
 			a.SaveAll()
 			if a.DirtyDocs() > 0 { // 有没存上的：WriteDoc 已经报了错，留下来
-				a.Ws.Leave = nil
+				a.Ws.Quit.Leave = nil
 				a.leaveDropped()
 				return
 			}
@@ -379,11 +385,11 @@ func (a *App) LeaveAnswer(i int) {
 // stopWrites 停掉全部抓取 / 拉取，清空每个仓库的队列，取消正在跑的写命令和克隆。
 func (a *App) stopWrites() {
 	a.StopBatch()
-	for _, cl := range a.Ws.Clones {
+	for _, cl := range a.Ws.Net.Clones {
 		a.CancelClone(cl)
 	}
 	for _, r := range a.Ws.Repos {
-		for len(r.Queue) > 0 {
+		for len(r.Ops.Queue) > 0 {
 			a.Dequeue(r, 0)
 		}
 		a.CancelOp(r)
@@ -393,13 +399,13 @@ func (a *App) stopWrites() {
 // writesStopped 在一条写命令跑完后调（opDone）：在等中断的退出 / 换工作区，命令都结束了就接着走。
 // 中断后留下了锁文件（opDone 弹了提示）就不走了，先让人看到提示。
 func (a *App) writesStopped() {
-	l := a.Ws.Leave
+	l := a.Ws.Quit.Leave
 	if l == nil || !l.Waiting || len(a.WritesRunning()) > 0 {
 		return
 	}
 	l.Waiting = false
 	if a.Alerting() != nil {
-		a.Ws.Leave = nil
+		a.Ws.Quit.Leave = nil
 		a.leaveDropped()
 		return
 	}

@@ -372,7 +372,7 @@ func repoControls(a *app.App, c *wui.Context, r *app.Repo) {
 		wui.Spinner(c)
 		return
 	}
-	if r.Running() != nil || len(r.Queue) > 0 {
+	if r.Running() != nil || len(r.Ops.Queue) > 0 {
 		queueButton(a, c, r)
 	}
 	if r.Plain { // 普通文件夹：灰的"无 Git"、点不了，git 按钮都灰着

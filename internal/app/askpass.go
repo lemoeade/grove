@@ -173,8 +173,8 @@ func (a *App) credAsk(o *askOwner, text string, reply func(askpass.Reply)) {
 	a.Log(o.repo, i18n.T("凭据提示"), what, false)
 	if p.Kind == askpass.Password {
 		k := credKey(p.Host, p.User)
-		if c, ok := a.Ws.credCache[k]; ok {
-			delete(a.Ws.credCache, k)
+		if c, ok := a.Ws.Net.creds[k]; ok {
+			delete(a.Ws.Net.creds, k)
 			if time.Now().Before(c.until) {
 				reply(askpass.Reply{OK: true, Text: c.pass})
 				return
@@ -209,10 +209,10 @@ func (a *App) AnswerCred(ok bool) {
 	case askpass.Username:
 		text = strings.TrimSpace(q.User)
 		if q.Pass != "" {
-			if a.Ws.credCache == nil {
-				a.Ws.credCache = map[string]credPass{}
+			if a.Ws.Net.creds == nil {
+				a.Ws.Net.creds = map[string]credPass{}
 			}
-			a.Ws.credCache[credKey(q.Host, text)] = credPass{q.Pass, time.Now().Add(credKeep)}
+			a.Ws.Net.creds[credKey(q.Host, text)] = credPass{q.Pass, time.Now().Add(credKeep)}
 		}
 	case askpass.HostKey:
 		text = "yes"

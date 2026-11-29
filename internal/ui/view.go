@@ -93,11 +93,11 @@ func center(a *app.App, c *wui.Context) {
 	row := wui.Row(c).Grow(1).MinWidth(0).AlignItems(wui.Stretch).Padding(gap, gap, 0, left)
 	// 禅模式：窗口够宽时编辑器组最宽 ZenWidth、放在中间，两边露出窗口底；面板都关着时，连按两下没人接的 Esc 退出
 	// （登记在叠层上：编辑器的取消、查找条、对话框先拿 Esc，见 app.ZenEsc）
-	zen := a.Ws.Zen && c.Root().Bounds().W >= app.ZenWidth+2*app.ZenMargin
+	zen := a.Ws.Zen.On && c.Root().Bounds().W >= app.ZenWidth+2*app.ZenMargin
 	if zen {
 		row.Justify(wui.Center)
 	}
-	if a.Ws.Zen && !a.W.Lay.Sidebar && !a.W.Lay.RightBar && !a.W.Lay.BottomBar && row.OverlayShortcut(0, wui.KeyEscape) {
+	if a.Ws.Zen.On && !a.W.Lay.Sidebar && !a.W.Lay.RightBar && !a.W.Lay.BottomBar && row.OverlayShortcut(0, wui.KeyEscape) {
 		a.ZenEsc(c.Now())
 	}
 	row.Children(func() {

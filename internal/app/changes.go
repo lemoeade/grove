@@ -35,13 +35,14 @@ type GitPanel struct {
 
 // RepoPanel 是 Git 栏里一个仓库段的状态：折叠、点过的分组、展开着的工作树块 / 贮藏 / 未跟踪目录、提交框。
 type RepoPanel struct {
-	Fold       int             // Git 栏里这个仓库段的折叠：FoldAuto / FoldOpen / FoldClosed
-	Toggled    map[string]bool // Git 栏里这个仓库段点过、和默认（贮藏收着，别的展开）反过来的分组（GroupKey）
-	CommitOpen bool            // 用户点开了段底的"提交…"
-	WtOpen     bool            // Git 栏里"工作树"块展开着（记在会话的 wtOpen）
-	wtAuto     bool            // 有工作树在等你、在跑或可合并：组收着也接着算状态、盯着目录（SyncWtAuto 每帧对）
-	StashOpen  map[string]bool // 展开看文件的贮藏（Stash.Hash，stash.go，不保存）
-	DirOpen    map[string]bool // Git 栏里展开着的未跟踪目录（Change.Path，untracked.go），不保存：换了工作区仓库是新的，自然清掉
+	Fold       int                     // Git 栏里这个仓库段的折叠：FoldAuto / FoldOpen / FoldClosed
+	Toggled    map[string]bool         // Git 栏里这个仓库段点过、和默认（贮藏收着，别的展开）反过来的分组（GroupKey）
+	CommitOpen bool                    // 用户点开了段底的"提交…"
+	WtOpen     bool                    // Git 栏里"工作树"块展开着（记在会话的 wtOpen）
+	wtAuto     bool                    // 有工作树在等你、在跑或可合并：组收着也接着算状态、盯着目录（SyncWtAuto 每帧对）
+	StashOpen  map[string]bool         // 展开看文件的贮藏（Stash.Hash，stash.go，不保存）
+	StashFiles map[string][]git.Change // 读过的贮藏改了的文件（按 Stash.Hash；贮藏的内容不会变，收起了也留着，贮藏没了才删）；展开着却还没有的是在读
+	DirOpen    map[string]bool         // Git 栏里展开着的未跟踪目录（Change.Path，untracked.go），不保存：换了工作区仓库是新的，自然清掉
 	CommitMsg  string
 	Amend      bool   // 提交框里勾着"修改上一次提交"
 	amendKeep  string // 勾上之前框里写着的（取消勾选时放回去）
@@ -313,10 +314,10 @@ func (a *App) GitRows() []ChangeRow {
 	for _, r := range a.Ws.Repos {
 		n += 1 + len(r.Status.Changes) + 8 + len(r.Extra.Stashes)
 		for h := range r.Panel.StashOpen {
-			n += len(r.StashFiles[h])
+			n += len(r.Panel.StashFiles[h])
 		}
 		if r.WtShown() {
-			n += len(r.Worktrees)
+			n += len(r.Wt.List)
 		}
 	}
 	rows := make([]ChangeRow, 0, n)
@@ -353,7 +354,7 @@ func (a *App) GitRows() []ChangeRow {
 // appendWorktrees 加上仓库的"工作树"块：一行组头，展开时下面每个工作树一行（按状态排，SortedWorktrees）；
 // 展开着的那个工作树下面是摘要、比主分支多出的文件和（有 agent 时）终端。
 func (a *App) appendWorktrees(rows []ChangeRow, r *Repo) []ChangeRow {
-	rows = append(rows, ChangeRow{Kind: RowWorktrees, Repo: r, Title: i18n.T("工作树"), Count: len(r.Worktrees)})
+	rows = append(rows, ChangeRow{Kind: RowWorktrees, Repo: r, Title: i18n.T("工作树"), Count: len(r.Wt.List)})
 	if !r.WtShown() {
 		return rows
 	}
@@ -388,7 +389,7 @@ func appendStashes(rows []ChangeRow, r *Repo) []ChangeRow {
 		if !r.Panel.StashOpen[s.Hash] {
 			continue
 		}
-		fs, read := r.StashFiles[s.Hash]
+		fs, read := r.Panel.StashFiles[s.Hash]
 		switch {
 		case !read:
 			rows = append(rows, ChangeRow{Kind: RowNote, Repo: r, Stash: s, Title: i18n.T("读取中…")})

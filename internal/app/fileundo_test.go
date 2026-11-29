@@ -18,7 +18,7 @@ func undoApp(t *testing.T) (string, *App, *Repo, func(string, func() bool), func
 	root, ws := testutil.TempRepo(t)
 	a, wait := newTestApp(t, ws)
 	trash, moved := fakeTrash(t)
-	a.W.Trash = trash
+	a.W.Host.Trash = trash
 	r := a.Current()
 	a.RefreshRepo(r, WhyManual)
 	a.EnsureFiles(r)

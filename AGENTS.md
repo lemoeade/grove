@@ -49,7 +49,7 @@ Docs:
      `worktree list` / `status` / `rev-list` / `log`: never create, remove, lock or `prune`. To measure a repo with many
      worktrees, `git clone file://…` it into a temporary directory and run `worktree add` on the copy.
    - Tests don't touch anything else on the dev machine either: the clipboard (`TestMain` starts from `app.System.Offline()`; a test that checks what was copied replaces `a.W.Proc.CopyText`),
-     the browser and Finder (`a.OpenURL` / `a.ShowPath` are replaced with versions that record instead of opening),
+     the browser and Finder (`a.W.Host.OpenURL` / `ShowPath` / `InFinder` / `Trash` are replaced with versions that record instead of opening; ui tests reach them through `uitest.Host(a)`),
      `~/Library/Application Support/Grove/`, `~/Library/Logs/Grove/`, and a running Grove instance and its termd (see
      "Single instance" below).
 3. **mygo is pinned to the version in go.mod**. Before upgrading, run the full test suite (including `-race`).

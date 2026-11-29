@@ -52,54 +52,71 @@ type Repo struct {
 	Files    files.Tree
 	Expanded bool // 侧栏文件树里这个仓库展开着
 
-	Tasks     []tasks.Task // 仓库根的 package.json / Makefile / justfile / Cargo.toml / go.mod 认出来的任务（读状态时后台扫，那几个文件变了才重扫）
-	taskStamp string       // Tasks 是按那几个文件的哪个样子扫的（tasks.Stamp）
+	Tasks []tasks.Task // 仓库根的 package.json / Makefile / justfile / Cargo.toml / go.mod 认出来的任务（读状态时后台扫，那几个文件变了才重扫）
 
-	// Git 工作树（worktrees.go）
-	Worktrees  []Worktree          // 这个仓库的别的工作树（不含自己）：主的在最前，别的按提交时间倒序
-	Linked     bool                // 自己是链接的工作树（git worktree add 出来的）
-	MainRoot   string              // 链接的工作树：主工作树的目录（主仓库是 bare 时为空）
-	set        *workspace.Settings // 所在窗口的设置（App.newRepo 给的 &a.Shared.Settings）：ShowWts / ShowStashes 读它；nil 当默认
-	WtInfo     map[string]*WtInfo  // 工作树路径 → 懒算的改动数、领先 / 落后；nil 为还没算（块展开时算，重读状态时重算）
-	WtLoading  bool                // 正在算 WtInfo
-	WtErr      error               // 上一次读工作树列表失败的原因
-	wtGen      core.Latest         // 每次算 WtInfo 一次，旧的结果作废
-	real       string              // Root 解开符号链接（认"已打开"用；第一次读完状态才有）
-	nested     []string            // 套在 Root 下面的别的工作树（仓库内路径），文件树不显示
-	Excluded   int                 // 按 files.exclude 藏掉的文件和目录数（整棵读时数的，exclude.go）
-	exclude    globs.Set           // 文件树最近一次整棵读时按的 files.exclude
-	excludeKey string              // exclude 是哪些模式（比较变了没有）
-	emptyRead  map[string]int      // 大仓库里读过一层找空目录的目录 → 那次文件列表的 Gen（emptylazy.go）
-	emptyAt    [2]int              // lazyEmpty 上次看的时候 Files 的 Gen、Version
+	set  *workspace.Settings // 所在窗口的设置（App.newRepo 给的 &a.Shared.Settings）：ShowWts / ShowStashes 读它；nil 当默认
+	real string              // Root 解开符号链接（认"已打开"用；第一次读完状态才有）
 
-	// Git 栏里展开看文件的贮藏（stash.go，不保存）：一个仓库可以同时展开好几条
-	StashFiles map[string][]git.Change // 读过的贮藏改了的文件（按 Stash.Hash；贮藏的内容不会变，收起了也留着，贮藏没了才删）；展开着却还没有的是在读
-
-	Busy    string    // 正在跑的 git 写命令的名字，如 "推送"；空为没有（排着的在 Queue）
-	Queue   []*Op     // 排着队、还没跑的 git 写命令（queue.go）
-	running *Op       // 正在跑的那条
-	Extra   git.Extra // 状态以外的几样：进行到一半的合并、HEAD、没推送的提交
+	Extra git.Extra // 状态以外的几样：进行到一半的合并、HEAD、没推送的提交
 
 	rebase *docs.RebasePlan // 跑着 / 停着的交互式变基（rebase.go）：向导关了也跟着它，变基结束时删临时文件
 
-	watcher  *watch.Watcher
-	watching bool                  // 监听正在启动或在跑
-	wtWatch  map[string]*wtWatcher // "工作树"块展开时链接工作树目录的监听（wtwatch.go），键是 Worktree.Path
-	WatchErr error                 // 监听停了的原因（这时切回窗口会重读，⌘R 也行）
-	LastWhy  string                // 最近一次重读的原因（RefreshRepo 的 why）
-	again    string                // 正在读的时候又要重读：读完以这个原因再读一遍
-	hints    fileHints             // 下一次重读时文件树要看的地方（增量刷新，treediff.go）
+	Wt   RepoWorktrees // 这个仓库的 Git 工作树（worktrees.go）
+	Tree RepoTree      // 文件树按 files.exclude 藏的、大仓库找空目录的进度
+	Ops  OpQueue       // git 写命令：正在跑的和排着的（queue.go）
+	bg   repoBg        // 后台读和监听：ctx、监听器、重读的原因和排着的下一次
 
 	Term RepoTerms // 终端模块的（terminals.go）
 
-	ctx  context.Context // 这个仓库所有 git 命令的 ctx：移除仓库、切工作区、关窗口时取消（close）
-	stop context.CancelFunc
+}
+
+// RepoWorktrees 是一个仓库的 Git 工作树：别的工作树的列表和懒算的信息、自己是不是链接的工作树、展开时的监听。
+type RepoWorktrees struct {
+	List     []Worktree            // 这个仓库的别的工作树（不含自己）：主的在最前，别的按提交时间倒序
+	Linked   bool                  // 自己是链接的工作树（git worktree add 出来的）
+	MainRoot string                // 链接的工作树：主工作树的目录（主仓库是 bare 时为空）
+	Info     map[string]*WtInfo    // 工作树路径 → 懒算的改动数、领先 / 落后；nil 为还没算（块展开时算，重读状态时重算）
+	Loading  bool                  // 正在算 WtInfo
+	Err      error                 // 上一次读工作树列表失败的原因
+	gen      core.Latest           // 每次算 WtInfo 一次，旧的结果作废
+	nested   []string              // 套在 Root 下面的别的工作树（仓库内路径），文件树不显示
+	watch    map[string]*wtWatcher // "工作树"块展开时链接工作树目录的监听（wtwatch.go），键是 Worktree.Path
+}
+
+// RepoTree 是文件树在仓库上记的：按 files.exclude 藏了多少、按的哪些模式，大仓库里找空目录读到哪了。
+type RepoTree struct {
+	Excluded   int            // 按 files.exclude 藏掉的文件和目录数（整棵读时数的，exclude.go）
+	exclude    globs.Set      // 文件树最近一次整棵读时按的 files.exclude
+	excludeKey string         // exclude 是哪些模式（比较变了没有）
+	emptyRead  map[string]int // 大仓库里读过一层找空目录的目录 → 那次文件列表的 Gen（emptylazy.go）
+	emptyAt    [2]int         // lazyEmpty 上次看的时候 Files 的 Gen、Version
+}
+
+// OpQueue 是一个仓库的 git 写命令：一次跑一条，别的排队（queue.go）。
+type OpQueue struct {
+	Busy    string // 正在跑的 git 写命令的名字，如 "推送"；空为没有（排着的在 Queue）
+	Queue   []*Op  // 排着队、还没跑的 git 写命令（queue.go）
+	running *Op    // 正在跑的那条
+}
+
+// repoBg 是仓库的后台读和监听：所有 git 命令的 ctx、文件监听、上一次重读的原因、读的时候又要读的那一次、
+// 下次重读时文件树要看的地方、任务按哪个样子扫的。
+type repoBg struct {
+	taskStamp string // Tasks 是按那几个文件的哪个样子扫的（tasks.Stamp）
+	watcher   *watch.Watcher
+	watching  bool            // 监听正在启动或在跑
+	WatchErr  error           // 监听停了的原因（这时切回窗口会重读，⌘R 也行）
+	LastWhy   string          // 最近一次重读的原因（RefreshRepo 的 why）
+	again     string          // 正在读的时候又要重读：读完以这个原因再读一遍
+	hints     fileHints       // 下一次重读时文件树要看的地方（增量刷新，treediff.go）
+	ctx       context.Context // 这个仓库所有 git 命令的 ctx：移除仓库、切工作区、关窗口时取消（close）
+	stop      context.CancelFunc
 }
 
 // NewRepo 是一个还没读状态的仓库。
 func NewRepo(root string) *Repo {
 	r := &Repo{Name: filepath.Base(root), Root: root, Hist: History{Sel: -1, PrevSel: -1}}
-	r.ctx, r.stop = context.WithCancel(context.Background())
+	r.bg.ctx, r.bg.stop = context.WithCancel(context.Background())
 	return r
 }
 
@@ -167,32 +184,43 @@ type Window struct {
 	// Lay 是这个窗口的布局（三栏开关和大小、侧栏的页、diff 和右栏历史的看法）：换工作区时换成那个工作区记的
 	Lay workspace.Panels
 	// View 是 ui 包自己的每窗口状态（ui.winState）：app 不看，只替它挂着
-	View         any
-	after        []func()                                       // AfterFrame 排的、这一帧画完再做的事（frame.go）
-	ticked       []*docs.Doc                                    // 这一帧 BeginFrame 同步过的标签（EndFrame 看半路换没换）
-	focus        FocusReq                                       // 还没被界面拿走的焦点请求（focus.go）
-	saveQueued   bool                                           // MarkDirty 排了一次 Flush 还没跑
-	Trash        func(path string) error                        // 移到废纸篓；默认 mygo.Shell.TrashItem，测试里换掉
-	InFinder     func(path string)                              // 在访达里显示；默认 mygo.Shell.ShowItemInFolder，测试里换掉
-	OpenURL      func(url string) error                         // 用系统浏览器 / 邮件开网址；默认 mygo.Shell.OpenExternal，测试里换掉
-	Preview      func(path string) error                        // 系统的"快速查看"（访达里按空格的那个面板）；默认 mygo.Shell.PreviewItem，测试里换掉
-	OpenDialog   func(mygo.OpenDialogOptions) ([]string, error) // 系统的打开面板；默认 mygo.Dialog.Open，测试里换掉
-	SaveDialog   func(mygo.SaveDialogOptions) (string, error)   // 系统的存储面板（导出设置）；默认 mygo.Dialog.Save，测试里换掉
-	OnSettings   func(s *workspace.Settings)                    // 外观和语言交给窗口（main 里给；测试里没有）
-	OpenSettings func()                                         // 打开设置窗口（⌘,；main 里给）
-	OpenAbout    func()                                         // 打开关于窗口（main 里给）
-	SettingsWin  *mygo.Window                                   // 开着的设置窗口（main 里给，导出 / 导入的面板挂在它上面）；没开、测试里为 nil
-	ShowPath     func(path string) error                        // 用访达 / 默认程序打开目录或文件（关于窗口的日志目录、许可）；默认 mygo.Shell.OpenPath，测试里换掉
-	LogDir       string                                         // 崩溃和错误日志的目录（main 里给；测试里空）
-	LastCrash    string                                         // 上次崩溃留下的日志（main 里给），没有为空
-	clock        func() time.Time                               // 测试换的钟；nil 为 time.Now
-	fgJobs       func([]int) map[int]string                     // 测试换的前台命令；nil 为 ps
-	dialogs      []Dialog                                       // 叠着的对话框，从下到上（dialogs.go）
-	Output       []LogEntry
-	BottomTab    int
-	Proc         *Process         // 和系统打交道的接缝（剪贴板、termd、语言服务器、更新），System 的副本；测试换自己这份
-	ownStore     *workspace.Store // 没有注册表时自己的 Store（store）
-	lastPane     int              // 最后发出去的终端格号（TermPane.ID）：整个窗口唯一，换工作区也接着数，输出标签按它找格
+	View       any
+	after      []func()    // AfterFrame 排的、这一帧画完再做的事（frame.go）
+	ticked     []*docs.Doc // 这一帧 BeginFrame 同步过的标签（EndFrame 看半路换没换）
+	focus      FocusReq    // 还没被界面拿走的焦点请求（focus.go）
+	saveQueued bool        // MarkDirty 排了一次 Flush 还没跑
+	Host       Host        // 和系统打交道的窗口级接缝：废纸篓、访达、浏览器、快速查看、打开 / 存储面板、钟（测试里换掉）
+	Main       MainHooks   // main 给的：设置和关于窗口、日志目录、上次崩溃（测试里多半没有）
+	dialogs    []Dialog    // 叠着的对话框，从下到上（dialogs.go）
+	Output     []LogEntry
+	BottomTab  int
+	Proc       *Process         // 和系统打交道的接缝（剪贴板、termd、语言服务器、更新），System 的副本；测试换自己这份
+	ownStore   *workspace.Store // 没有注册表时自己的 Store（store）
+	lastPane   int              // 最后发出去的终端格号（TermPane.ID）：整个窗口唯一，换工作区也接着数，输出标签按它找格
+}
+
+// Host 是窗口和系统打交道的接缝：默认走 mygo.Shell / mygo.Dialog / time.Now / ps，测试里换成记录的版本，
+// 不开真的访达、浏览器、面板。
+type Host struct {
+	Trash      func(path string) error                        // 移到废纸篓；默认 mygo.Shell.TrashItem，测试里换掉
+	InFinder   func(path string)                              // 在访达里显示；默认 mygo.Shell.ShowItemInFolder，测试里换掉
+	OpenURL    func(url string) error                         // 用系统浏览器 / 邮件开网址；默认 mygo.Shell.OpenExternal，测试里换掉
+	Preview    func(path string) error                        // 系统的"快速查看"（访达里按空格的那个面板）；默认 mygo.Shell.PreviewItem，测试里换掉
+	OpenDialog func(mygo.OpenDialogOptions) ([]string, error) // 系统的打开面板；默认 mygo.Dialog.Open，测试里换掉
+	SaveDialog func(mygo.SaveDialogOptions) (string, error)   // 系统的存储面板（导出设置）；默认 mygo.Dialog.Save，测试里换掉
+	ShowPath   func(path string) error                        // 用访达 / 默认程序打开目录或文件（关于窗口的日志目录、许可）；默认 mygo.Shell.OpenPath，测试里换掉
+	clock      func() time.Time                               // 测试换的钟；nil 为 time.Now
+	fgJobs     func([]int) map[int]string                     // 测试换的前台命令；nil 为 ps
+}
+
+// MainHooks 是 main 给窗口的：外观和语言、设置 / 关于窗口、日志目录和上次崩溃。测试里多半是零值。
+type MainHooks struct {
+	OnSettings   func(s *workspace.Settings) // 外观和语言交给窗口（main 里给；测试里没有）
+	OpenSettings func()                      // 打开设置窗口（⌘,；main 里给）
+	OpenAbout    func()                      // 打开关于窗口（main 里给）
+	SettingsWin  *mygo.Window                // 开着的设置窗口（main 里给，导出 / 导入的面板挂在它上面）；没开、测试里为 nil
+	LogDir       string                      // 崩溃和错误日志的目录（main 里给；测试里空）
+	LastCrash    string                      // 上次崩溃留下的日志（main 里给），没有为空
 }
 
 // App 是一个窗口的状态：跟着窗口走的（W）和这个窗口开着的工作区（Ws）。用的时候写明是哪一份（a.Ws.Repos、
@@ -204,8 +232,7 @@ type App struct {
 
 // Workspace 是一个打开的工作区的状态：仓库、标签、各面板的选中和缓存。换工作区时整个换新的。
 type Workspace struct {
-	ctx  context.Context // 挂在这个工作区上的后台活儿的 ctx（scope）：Close 时取消
-	stop context.CancelFunc
+	life wsLife // 这个工作区活着的这段：后台活儿的 ctx、监听、启动计时
 
 	lsps lspState // 语言服务器模块：登记的文档、悬停缓存、工作区符号索引、补全的词、代码片段……（lsp.go）
 
@@ -219,8 +246,7 @@ type Workspace struct {
 
 	Editor EditorState // 编辑器模块（tabs.go）：标签、编辑器组、走过的位置、就地看的改动、自动保存
 
-	olCache olCache // 快速打开"名字@符号"读的没开着的文件的大纲（palettesym.go）
-	taskVer int     // 哪个仓库的 Tasks 重扫了就加一（面板 "!" 跟着重算）
+	taskVer int // 哪个仓库的 Tasks 重扫了就加一（面板 "!" 跟着重算）
 
 	// Git 栏（changes.go）
 	Git GitPanel
@@ -228,7 +254,6 @@ type Workspace struct {
 	// 侧栏文件树（tree.go）
 	Tree TreeState
 
-	ready    *readyLog          // 启动计时还在等的几步（ready.go），打过就是 nil
 	listReqs map[ListID]ListReq // 等着界面做的列表请求（lists.go）
 
 	// 侧栏搜索页；快速打开和命令面板
@@ -240,27 +265,29 @@ type Workspace struct {
 	BottomMax bool // 底栏最大化着（bottommax.go，不持久；底栏关着时不算，看 BottomMaxed）
 
 	// 禅模式（zen.go）
-	Zen    bool
-	zenWas [3]bool   // 进禅模式时侧栏、右栏、底栏的开关
-	zenEsc time.Time // 禅模式里上一下没人接的 Esc
 
 	// 底栏的终端（terminals.go）
+	Zen  ZenMode   // 禅模式（zen.go）
+	Quit QuitState // 退出或换工作区之前在问的（workspaces.go）
+	Net  NetJobs   // 全部抓取 / 拉取、记住的凭据、正在跑的克隆
+
 	Term Terminals // 终端模块的（terminals.go）
 
 	// 对话框和提示
-	Leave      *Leave // 退出或换工作区之前在问的（workspaces.go），nil 为没有
-	ForceClose bool   // 问完了要退出，这次关窗口不再拦
-	Toast      string // 下一帧要显示的 toast
-	Batch      *Batch // 正在跑的全部抓取 / 全部拉取，nil 为没有
-	credCache  map[string]credPass
-	Clones     []*Clone // 正在跑的克隆（clone.go），侧栏顶上一个一行
+	Toast string // 下一帧要显示的 toast
 
 	Probs Problems // 检查报的问题（lint.go）：所有仓库一起，换工作区时不带过去
 
-	LastRefresh time.Time
-	watching    bool // StartWatching 之后、Close 之前：新加的仓库也开监听
-
 	menuSig string
+}
+
+// wsLife 是一个工作区从打开到关掉的那些：Close 时取消 ctx、停监听。
+type wsLife struct {
+	ctx         context.Context // 挂在这个工作区上的后台活儿的 ctx（scope）：Close 时取消
+	stop        context.CancelFunc
+	watching    bool      // StartWatching 之后、Close 之前：新加的仓库也开监听
+	lastRefresh time.Time // 上一次切回窗口时重读没监听的仓库（RefreshOnFocus）
+	ready       *readyLog // 启动计时还在等的几步（ready.go），打过就是 nil
 }
 
 // New 读取自己的 state.json 和工作区（.code-workspace 或目录，见 workspaceRoots），建好仓库列表；
@@ -297,9 +324,9 @@ func New(wsPath, stateDir string) (*App, error) {
 // defaults 是窗口建好之前的 Update（直接跑）和系统的废纸篓、浏览器、访达、打开 / 存储面板。
 func (a *App) defaults() {
 	a.W.Update = func(fn func()) { fn() }
-	a.W.Trash, a.W.OpenURL, a.W.ShowPath, a.W.InFinder = mygo.Shell.TrashItem, mygo.Shell.OpenExternal, mygo.Shell.OpenPath, mygo.Shell.ShowItemInFolder
-	a.W.Preview = mygo.Shell.PreviewItem
-	a.W.OpenDialog, a.W.SaveDialog = mygo.Dialog.Open, mygo.Dialog.Save
+	a.W.Host.Trash, a.W.Host.OpenURL, a.W.Host.ShowPath, a.W.Host.InFinder = mygo.Shell.TrashItem, mygo.Shell.OpenExternal, mygo.Shell.OpenPath, mygo.Shell.ShowItemInFolder
+	a.W.Host.Preview = mygo.Shell.PreviewItem
+	a.W.Host.OpenDialog, a.W.Host.SaveDialog = mygo.Dialog.Open, mygo.Dialog.Save
 }
 
 // newWindow 是一个还没接上 mygo 窗口的 Window。
@@ -315,15 +342,15 @@ func Blank() *App {
 // newWorkspace 是一个零值的 Workspace，带着自己的 ctx。
 func newWorkspace() *Workspace {
 	w := &Workspace{}
-	w.ctx, w.stop = context.WithCancel(context.Background())
+	w.life.ctx, w.life.stop = context.WithCancel(context.Background())
 	return w
 }
 
 // wsScope 是挂在 a 现在的工作区上的后台活儿：换工作区、关窗口（Close）之后作废。在主线程上取。
-func wsScope(a *App) core.Scope { return core.Scope{Ctx: a.Ws.ctx, Up: a.W.Update} }
+func wsScope(a *App) core.Scope { return core.Scope{Ctx: a.Ws.life.ctx, Up: a.W.Update} }
 
 // repoScope 是挂在仓库 r 上的后台活儿：r 移除、换工作区、关窗口之后作废。在主线程上取。
-func repoScope(a *App, r *Repo) core.Scope { return core.Scope{Ctx: r.ctx, Up: a.W.Update} }
+func repoScope(a *App, r *Repo) core.Scope { return core.Scope{Ctx: r.bg.ctx, Up: a.W.Update} }
 
 // keepScope 是不作废的后台活儿：只回主线程，不随仓库、工作区取消（写操作做完照样要记日志、报错，
 // 结果里有要收拾的连接，或者 apply 自己会认出过期）。要取消 work 的在 work 里用自己的 ctx。在主线程上取。
@@ -395,8 +422,8 @@ func (a *App) Start() {
 
 // Close 关掉所有终端和文件监听、取消还在跑的 git 命令、停掉还没搜完的搜索（窗口关了之后）。
 func (a *App) Close() {
-	if a.Ws.stop != nil {
-		a.Ws.stop()
+	if a.Ws.life.stop != nil {
+		a.Ws.life.stop()
 	}
 	a.lspDetach()
 	a.stopAgents()
@@ -408,7 +435,7 @@ func (a *App) Close() {
 		r.close()
 	}
 	a.Ws.Term.close()
-	for _, cl := range a.Ws.Clones {
+	for _, cl := range a.Ws.Net.Clones {
 		cl.cancel()
 	}
 }
@@ -477,8 +504,8 @@ func (a *App) state() workspace.State {
 // keptPanels 是要记下的布局：禅模式不持久，记的是进之前的三个面板。
 func (a *App) keptPanels() workspace.Panels {
 	p := a.W.Lay
-	if a.Ws.Zen {
-		p.Sidebar, p.RightBar, p.BottomBar = a.Ws.zenWas[0], a.Ws.zenWas[1], a.Ws.zenWas[2]
+	if a.Ws.Zen.On {
+		p.Sidebar, p.RightBar, p.BottomBar = a.Ws.Zen.was[0], a.Ws.Zen.was[1], a.Ws.Zen.was[2]
 	}
 	return p
 }
@@ -533,7 +560,7 @@ func (a *App) UseRepo(r *Repo) {
 	}
 	a.Ws.Selected = i
 	a.ClearLocalPath() // 本地历史的路径模式：切仓库就退出
-	if !r.Loading && (!r.Loaded || r.watcher == nil && time.Since(r.LoadedAt) > StaleAfter) {
+	if !r.Loading && (!r.Loaded || r.bg.watcher == nil && time.Since(r.LoadedAt) > StaleAfter) {
 		a.RefreshRepo(r, WhyOpen)
 	}
 	if a.W.Lay.RightBar {

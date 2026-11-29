@@ -30,14 +30,14 @@ type Op struct {
 }
 
 // Running 是仓库里正在跑的那条，没有为 nil。
-func (r *Repo) Running() *Op { return r.running }
+func (r *Repo) Running() *Op { return r.Ops.running }
 
 // Queued 是仓库里叫 label 的命令在跑或在排队（防止连点两下提交排进两条）。
 func (r *Repo) Queued(label string) bool {
-	if r.running != nil && r.running.Label == label {
+	if r.Ops.running != nil && r.Ops.running.Label == label {
 		return true
 	}
-	return slices.ContainsFunc(r.Queue, func(o *Op) bool { return o.Label == label })
+	return slices.ContainsFunc(r.Ops.Queue, func(o *Op) bool { return o.Label == label })
 }
 
 // runOp 是 RunOp 们的底：排进仓库的队列，前面没有在跑的就马上跑。
@@ -50,19 +50,19 @@ func (a *App) enqueue(r *Repo, o *Op) {
 	if r.gone() {
 		return
 	}
-	r.Queue = append(r.Queue, o)
+	r.Ops.Queue = append(r.Ops.Queue, o)
 	a.nextOp(r)
 }
 
 // nextOp 在仓库没有在跑的命令时跑队列里的下一条。
 func (a *App) nextOp(r *Repo) {
-	if r.running != nil || len(r.Queue) == 0 || r.gone() {
+	if r.Ops.running != nil || len(r.Ops.Queue) == 0 || r.gone() {
 		return
 	}
-	o := r.Queue[0]
-	r.Queue = slices.Delete(r.Queue, 0, 1)
-	ctx, cancel := context.WithCancel(r.ctx)
-	r.running, r.Busy, o.cancel = o, o.Label, cancel
+	o := r.Ops.Queue[0]
+	r.Ops.Queue = slices.Delete(r.Ops.Queue, 0, 1)
+	ctx, cancel := context.WithCancel(r.bg.ctx)
+	r.Ops.running, r.Ops.Busy, o.cancel = o, o.Label, cancel
 	up := a.W.Update
 	o.ask = a.askRegister(r, r.Name, up)
 	env := append(askEnv(o.ask), o.env...) // 交互式变基的 GIT_SEQUENCE_EDITOR 之类接在后面
@@ -87,8 +87,8 @@ func (a *App) nextOp(r *Repo) {
 
 // opDone 是一条命令跑完（主线程）：记输出、出提示，重读状态，跑下一条。
 func (a *App) opDone(r *Repo, o *Op, out string, err error, locks []string) {
-	if r.running == o {
-		r.running, r.Busy = nil, ""
+	if r.Ops.running == o {
+		r.Ops.running, r.Ops.Busy = nil, ""
 	}
 	if o.ask != nil && o.ask.canceled && err != nil { // 凭据框里点了取消：git 是没拿到凭据失败的，当作取消
 		err = git.ErrCanceled
@@ -151,18 +151,18 @@ func locksText(locks []string) string {
 
 // CancelOp 取消仓库里正在跑的命令（git 的整个进程组都结束）；跑完的回调照常走，记"已取消"并重读状态。
 func (a *App) CancelOp(r *Repo) {
-	if o := r.running; o != nil && o.cancel != nil {
+	if o := r.Ops.running; o != nil && o.cancel != nil {
 		o.cancel()
 	}
 }
 
 // Dequeue 把仓库队列里第 i 条（还没跑的）移出队列。
 func (a *App) Dequeue(r *Repo, i int) {
-	if i < 0 || i >= len(r.Queue) {
+	if i < 0 || i >= len(r.Ops.Queue) {
 		return
 	}
-	o := r.Queue[i]
-	r.Queue = slices.Delete(r.Queue, i, i+1)
+	o := r.Ops.Queue[i]
+	r.Ops.Queue = slices.Delete(r.Ops.Queue, i, i+1)
 	if o.done != nil {
 		o.done("", git.ErrCanceled)
 	} else {
@@ -174,33 +174,40 @@ func (a *App) Dequeue(r *Repo, i int) {
 func (a *App) WritesRunning() []string {
 	var ops []string
 	for _, r := range a.Ws.Repos {
-		if o := r.running; o != nil {
+		if o := r.Ops.running; o != nil {
 			ops = append(ops, r.Name+i18n.Colon()+o.Label)
 		}
-		for _, o := range r.Queue {
+		for _, o := range r.Ops.Queue {
 			ops = append(ops, r.Name+i18n.Colon()+o.Label)
 		}
 	}
-	for _, cl := range a.Ws.Clones {
+	for _, cl := range a.Ws.Net.Clones {
 		ops = append(ops, i18n.Tf("克隆 %s", cl.Name))
 	}
 	return ops
 }
 
 // gone 是仓库已经不在用了（移除、切工作区、关窗口）：它的读命令和写命令都取消了。
-func (r *Repo) gone() bool { return r.ctx.Err() != nil }
+func (r *Repo) gone() bool { return r.bg.ctx.Err() != nil }
 
 // close 取消仓库所有在跑的 git 命令（读的和写的）、清空队列、关掉它的终端和监听。
 func (r *Repo) close() {
-	queued := r.Queue
-	r.Queue = nil
-	r.stop()
+	queued := r.Ops.Queue
+	r.Ops.Queue = nil
+	r.bg.stop()
 	for _, o := range queued {
 		if o.done != nil { // 全部抓取里排着的：算没跑，接着排下一个（下一个多半也关了，跳过）
 			o.done("", git.ErrCanceled)
 		}
 	}
 	r.closeTerms()
+}
+
+// NetJobs 是工作区里和远端打交道、跨仓库的那些：全部抓取 / 拉取、这次记住的凭据、正在跑的克隆。
+type NetJobs struct {
+	Batch  *Batch // 正在跑的全部抓取 / 全部拉取，nil 为没有
+	creds  map[string]credPass
+	Clones []*Clone // 正在跑的克隆（clone.go），侧栏顶上一个一行
 }
 
 // Batch 是正在跑的全部抓取 / 全部拉取：按 Git 栏的顺序一个仓库跑完再排下一个，失败的不挡后面的。
@@ -236,8 +243,8 @@ func (a *App) PullAll() {
 }
 
 func (a *App) runAll(label string, args func(r *Repo) ([]string, string)) {
-	if a.Ws.Batch != nil {
-		a.Ws.Toast = i18n.Tf("正在全部%s（%d/%d）", a.Ws.Batch.Label, a.Ws.Batch.Done+1, a.Ws.Batch.Total)
+	if a.Ws.Net.Batch != nil {
+		a.Ws.Toast = i18n.Tf("正在全部%s（%d/%d）", a.Ws.Net.Batch.Label, a.Ws.Net.Batch.Done+1, a.Ws.Net.Batch.Total)
 		return
 	}
 	repos := slices.DeleteFunc(slices.Clone(a.Ws.Repos), func(r *Repo) bool { return r.Plain }) // 普通文件夹没有远程
@@ -245,7 +252,7 @@ func (a *App) runAll(label string, args func(r *Repo) ([]string, string)) {
 		return
 	}
 	b := &Batch{Label: label, Total: len(repos), repos: repos, args: args}
-	a.Ws.Batch = b
+	a.Ws.Net.Batch = b
 	a.batchNext(b)
 }
 
@@ -296,8 +303,8 @@ func (a *App) batchNext(b *Batch) {
 }
 
 func (a *App) batchEnd(b *Batch) {
-	if a.Ws.Batch == b {
-		a.Ws.Batch = nil
+	if a.Ws.Net.Batch == b {
+		a.Ws.Net.Batch = nil
 	}
 	head := i18n.Tf("全部%s完成", b.Label)
 	if b.Stopped {
@@ -318,7 +325,7 @@ func (a *App) batchEnd(b *Batch) {
 
 // StopBatch 停止全部抓取 / 全部拉取：正在跑的那个仓库取消，后面的不跑了。
 func (a *App) StopBatch() {
-	b := a.Ws.Batch
+	b := a.Ws.Net.Batch
 	if b == nil {
 		return
 	}
@@ -327,10 +334,10 @@ func (a *App) StopBatch() {
 	switch {
 	case r == nil || o == nil:
 		a.batchNext(b)
-	case r.running == o:
+	case r.Ops.running == o:
 		a.CancelOp(r) // 跑完的回调接着走 batchNext，看到 Stopped 就收尾
 	default:
-		if i := slices.Index(r.Queue, o); i >= 0 {
+		if i := slices.Index(r.Ops.Queue, o); i >= 0 {
 			a.Dequeue(r, i)
 		}
 	}

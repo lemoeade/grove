@@ -125,13 +125,13 @@ func TestStashExpand(t *testing.T) {
 		}
 	}
 	uniq("读完")
-	read := r.StashFiles
-	r.StashFiles = nil
+	read := r.Panel.StashFiles
+	r.Panel.StashFiles = nil
 	if n := len(slices.DeleteFunc(a.GitRows(), func(cr ChangeRow) bool { return cr.Title != "读取中…" })); n != 2 {
 		t.Errorf("两条都在读应各有一句读取中…: %d", n)
 	}
 	uniq("都在读")
-	r.StashFiles = read
+	r.Panel.StashFiles = read
 	// 收起再展开：读过的不再读，文件马上就在
 	a.ToggleStash(r, two)
 	a.ToggleStash(r, two)
@@ -143,7 +143,7 @@ func TestStashExpand(t *testing.T) {
 	repo.Git("stash", "drop", "-q", "stash@{0}")
 	a.RefreshRepo(r, WhyManual)
 	wait("重读", func() bool { return idle(r)() && len(r.Extra.Stashes) == 1 })
-	if r.Panel.StashOpen[empty.Hash] || r.StashFiles[empty.Hash] != nil || !r.Panel.StashOpen[two.Hash] {
+	if r.Panel.StashOpen[empty.Hash] || r.Panel.StashFiles[empty.Hash] != nil || !r.Panel.StashOpen[two.Hash] {
 		t.Errorf("丢掉的应收起、别的还开着: %v", r.Panel.StashOpen)
 	}
 	// 剩下那条再点一次收起
@@ -226,8 +226,8 @@ func TestCompareCommits(t *testing.T) {
 	h.Sel = 5
 	a.OnHistSelected(r)
 	a.ToggleCommit(r, 0)
-	wait("C 的文件", func() bool { return h.FilesFor == cC.Hash })
-	a.OpenDiff(r, h.Files[0], true)
+	wait("C 的文件", func() bool { return h.Exp.FilesFor == cC.Hash })
+	a.OpenDiff(r, h.Exp.Files[0], true)
 	var keys []docs.Key
 	for _, d := range a.AllDocs() {
 		if d.Kind == docs.Diff {
@@ -266,7 +266,7 @@ func TestCompareCommits(t *testing.T) {
 	// × 清掉；起点留着
 	h.Sel = 2
 	a.ClearCompare(r)
-	if h.Compare != nil || h.Sel != -1 || len(HistRows(r)) != 1+3+len(h.Files) || h.CompareFrom == nil {
+	if h.Compare != nil || h.Sel != -1 || len(HistRows(r)) != 1+3+len(h.Exp.Files) || h.CompareFrom == nil {
 		t.Errorf("清掉后 compare %v 选中 %d 行 %v", h.Compare, h.Sel, HistRows(r))
 	}
 
@@ -492,8 +492,8 @@ func TestRefHistoryTag(t *testing.T) {
 	loaded := func() bool { return h.Loaded && !h.Loading }
 
 	a.ShowTagHistory(r, r.Tags[0])
-	if a.W.Lay.HistAll || !a.W.Lay.RightBar || h.RefKind != RefTag || h.RefName != "v1" || h.Ref != c1 || h.RefPath != "" {
-		t.Fatalf("选标签后：all=%v right=%v %v %q %q %q", a.W.Lay.HistAll, a.W.Lay.RightBar, h.RefKind, h.RefName, h.Ref, h.RefPath)
+	if a.W.Lay.HistAll || !a.W.Lay.RightBar || h.At.Kind != RefTag || h.At.Name != "v1" || h.At.Ref != c1 || h.At.Path != "" {
+		t.Fatalf("选标签后：all=%v right=%v %v %q %q %q", a.W.Lay.HistAll, a.W.Lay.RightBar, h.At.Kind, h.At.Name, h.At.Ref, h.At.Path)
 	}
 	wait("标签的历史", loaded)
 	if len(h.Commits) != 1 || h.Commits[0].Subject != "c1" || !h.HasGraph() || r.RefHead() != c1 || r.RefDirty() != -1 || !r.ViewingTag("v1") {
@@ -503,30 +503,30 @@ func TestRefHistoryTag(t *testing.T) {
 	pickGit(a, gitRow(a, func(cr ChangeRow) bool { return cr.Kind == RowChange }))
 	a.Ws.Git.hover = -1
 	a.OnChangeSelected(false)
-	if h.RefKind != RefTag {
-		t.Errorf("点一项改动不该回到自己的历史：%v", h.RefKind)
+	if h.At.Kind != RefTag {
+		t.Errorf("点一项改动不该回到自己的历史：%v", h.At.Kind)
 	}
 
 	repo.Git("tag", "-f", "v1", c2)
 	a.RefreshRepo(r, WhyManual)
-	wait("标签挪了", func() bool { return idle(r)() && loaded() && h.Ref == c2 && len(h.Commits) == 2 })
+	wait("标签挪了", func() bool { return idle(r)() && loaded() && h.At.Ref == c2 && len(h.Commits) == 2 })
 
 	a.ShowTagHistory(r, r.Tags[0])
 	wait("再选一次回去", loaded)
-	if h.RefKind != RefNone || h.Ref != "" || h.RefName != "" || len(h.Commits) != 2 || r.ViewingTag("v1") {
-		t.Errorf("再选一次之后：%v %q %+v", h.RefKind, h.Ref, h.Commits)
+	if h.At.Kind != RefNone || h.At.Ref != "" || h.At.Name != "" || len(h.Commits) != 2 || r.ViewingTag("v1") {
+		t.Errorf("再选一次之后：%v %q %+v", h.At.Kind, h.At.Ref, h.Commits)
 	}
 
 	a.ShowTagHistory(r, r.Tags[0])
 	a.ClearRefHistory(r)
-	if h.RefKind != RefNone || h.Ref != "" {
-		t.Errorf("× 之后：%v %q", h.RefKind, h.Ref)
+	if h.At.Kind != RefNone || h.At.Ref != "" {
+		t.Errorf("× 之后：%v %q", h.At.Kind, h.At.Ref)
 	}
 
 	a.ShowTagHistory(r, r.Tags[0])
 	repo.Git("tag", "-d", "v1")
 	a.RefreshRepo(r, WhyManual)
-	wait("标签删了", func() bool { return idle(r)() && loaded() && h.RefKind == RefNone && len(h.Commits) == 2 })
+	wait("标签删了", func() bool { return idle(r)() && loaded() && h.At.Kind == RefNone && len(h.Commits) == 2 })
 }
 
 // 多选丢弃里的子模块：检出的提交变了的照旧检出回记录的提交；只有里面改动 / 未跟踪文件的不算进 N 项、
@@ -591,5 +591,5 @@ func TestDiscardChosenSubs(t *testing.T) {
 
 // stashRead 是这条贮藏的文件读完了。
 func stashRead(r *Repo, hash string) func() bool {
-	return func() bool { _, ok := r.StashFiles[hash]; return ok }
+	return func() bool { _, ok := r.Panel.StashFiles[hash]; return ok }
 }

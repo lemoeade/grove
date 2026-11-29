@@ -320,7 +320,7 @@ func (a *App) LoadFiles(r *Repo) {
 	gen := r.Files.Start()
 	extra := maps.Clone(r.Files.Extra)
 	plain := r.Plain
-	nested := r.nested
+	nested := r.Wt.nested
 	showIgnored := a.W.Shared.Settings.ShowIgnored
 	a.Ws.Tree.ignoredOn = showIgnored
 	base := a.excludeBase()
@@ -339,17 +339,17 @@ func (a *App) LoadFiles(r *Repo) {
 		hidden := 0
 		if !plain {
 			var l git.Listing
-			l, err = ls(r.ctx, r.Root)
+			l, err = ls(r.bg.ctx, r.Root)
 			paths, cands = l.Paths, slices.Concat(l.Links, l.Others) // 符号链接：已跟踪的看索引，未跟踪的才看磁盘
-			plain = err != nil && r.ctx.Err() == nil && git.NotRepo(r.Root)
+			plain = err != nil && r.bg.ctx.Err() == nil && git.NotRepo(r.Root)
 			if err == nil && showIgnored {
-				ignored, _ = git.LsIgnored(r.ctx, r.Root) // 读不到只是不显示
+				ignored, _ = git.LsIgnored(r.bg.ctx, r.Root) // 读不到只是不显示
 				ignored = dropNested(ignored, nested)
 			}
 		}
 		if plain {
 			// 不往里走的 node_modules、点开头的目录当被忽略的目录列（不管"显示被忽略的文件"）
-			paths, dirs, cands, ignored, err = files.Walk(r.ctx, r.Root)
+			paths, dirs, cands, ignored, err = files.Walk(r.bg.ctx, r.Root)
 		}
 		var links map[string]files.Link
 		if err == nil {
@@ -372,7 +372,7 @@ func (a *App) LoadFiles(r *Repo) {
 				defer a.readyTreeDone(r, took, r.Files.Count, hidden, scan)
 				if err == nil {
 					r.Files.Extra, r.Files.Links = extra, links
-					r.exclude, r.excludeKey, r.Excluded = ex, exKey, hidden
+					r.Tree.exclude, r.Tree.excludeKey, r.Tree.Excluded = ex, exKey, hidden
 				}
 				if a.Ws.Tree.Edit != nil && a.Ws.Tree.Edit.Repo == r {
 					a.selectEditRow() // 输入框是在文件列表读到之前开的
@@ -393,7 +393,7 @@ func (a *App) LoadFiles(r *Repo) {
 			return // 普通文件夹的空目录 Walk 已经列了
 		}
 		t1 := time.Now()
-		empty, _ := hide.Filter(emptyDirs(r.ctx, r.Root, nested, showIgnored)) // 树先画出来，空目录随后补上
+		empty, _ := hide.Filter(emptyDirs(r.bg.ctx, r.Root, nested, showIgnored)) // 树先画出来，空目录随后补上
 		// 另起一个变量：上面那个闭包可能还没在界面线程上跑，它读的 took 不能再改
 		emptyTook := time.Since(t1)
 		up(func() {
@@ -568,7 +568,7 @@ func (a *App) QuickLookChosen() {
 
 // QuickLook 用系统的"快速查看"面板看 path（只看，不改文件）；打不开时说一声。
 func (a *App) QuickLook(path string) {
-	if err := a.W.Preview(path); err != nil {
+	if err := a.W.Host.Preview(path); err != nil {
 		a.Fail(i18n.T("没法快速查看"), err)
 	}
 }

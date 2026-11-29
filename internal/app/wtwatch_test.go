@@ -27,20 +27,20 @@ func TestWatchWorktreeDirty(t *testing.T) {
 	a.StartWatching()
 	defer a.Close()
 	wait("监听开了", func() bool { return r.Watching() && or.Watching() })
-	if len(r.wtWatch) != 0 {
-		t.Fatalf("收着的块不该盯：%v", r.wtWatch)
+	if len(r.Wt.watch) != 0 {
+		t.Fatalf("收着的块不该盯：%v", r.Wt.watch)
 	}
 
 	a.ToggleWorktrees(r)
-	wait("展开、懒算、开监听", func() bool { return r.WtInfo != nil && !r.WtLoading && r.WtWatching() == 1 })
-	if _, ok := r.wtWatch[wtAt(t, r, feat).Path]; !ok || len(r.wtWatch) != 1 {
-		t.Fatalf("该只盯没打开的 proj-feat：%v", r.wtWatch)
+	wait("展开、懒算、开监听", func() bool { return r.Wt.Info != nil && !r.Wt.Loading && r.WtWatching() == 1 })
+	if _, ok := r.Wt.watch[wtAt(t, r, feat).Path]; !ok || len(r.Wt.watch) != 1 {
+		t.Fatalf("该只盯没打开的 proj-feat：%v", r.Wt.watch)
 	}
 	dirty := func(dir string, n int) func() bool {
-		return func() bool { i := r.WtInfo[wtAt(t, r, dir).Path]; return i != nil && i.Dirty == n }
+		return func() bool { i := r.Wt.Info[wtAt(t, r, dir).Path]; return i != nil && i.Dirty == n }
 	}
 	if !dirty(feat, 0)() || !dirty(open, 0)() {
-		t.Fatalf("初始：%+v %+v", r.WtInfo[wtAt(t, r, feat).Path], r.WtInfo[wtAt(t, r, open).Path])
+		t.Fatalf("初始：%+v %+v", r.Wt.Info[wtAt(t, r, feat).Path], r.Wt.Info[wtAt(t, r, open).Path])
 	}
 
 	// 没打开的工作树里写文件：它自己的监听 → 只重算那一条（wtGen 不变，没整块重来）。
@@ -49,14 +49,14 @@ func TestWatchWorktreeDirty(t *testing.T) {
 	// 所以先等稳下来再记 wtGen；还碰上了就换一个新文件再写，三次里至少一次看到只重算那一条。
 	single := false
 	for k := 1; k <= 3 && !single; k++ {
-		wait("稳下来", func() bool { return idle(r)() && idle(or)() && !r.WtLoading })
-		gen := r.wtGen.Count()
+		wait("稳下来", func() bool { return idle(r)() && idle(or)() && !r.Wt.Loading })
+		gen := r.Wt.gen.Count()
 		if err := os.WriteFile(filepath.Join(feat, fmt.Sprintf("new%d.txt", k)), []byte("x\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
 		wait("proj-feat 有改动", dirty(feat, k))
-		if single = r.wtGen.Is(gen); !single {
-			t.Logf("第 %d 次碰上了整块重算：wtGen %d → %d，换个文件再试", k, gen, r.wtGen.Count())
+		if single = r.Wt.gen.Is(gen); !single {
+			t.Logf("第 %d 次碰上了整块重算：wtGen %d → %d，换个文件再试", k, gen, r.Wt.gen.Count())
 		}
 	}
 	if !single {
@@ -70,16 +70,16 @@ func TestWatchWorktreeDirty(t *testing.T) {
 
 	// 收起就停；再展开再开；移除打开着的那个仓库，它在主仓库块里也要自己盯了；关窗口全停
 	a.ToggleWorktrees(r)
-	if len(r.wtWatch) != 0 {
-		t.Errorf("收起后还在盯：%v", r.wtWatch)
+	if len(r.Wt.watch) != 0 {
+		t.Errorf("收起后还在盯：%v", r.Wt.watch)
 	}
 	a.ToggleWorktrees(r)
 	wait("再展开", func() bool { return r.WtWatching() == 1 })
 	a.removeRepo(or)
 	wait("移除后两个都盯", func() bool { return r.WtWatching() == 2 })
 	a.Close()
-	if len(r.wtWatch) != 0 || r.Watching() {
-		t.Errorf("关窗口后还在盯：%v", r.wtWatch)
+	if len(r.Wt.watch) != 0 || r.Watching() {
+		t.Errorf("关窗口后还在盯：%v", r.Wt.watch)
 	}
 }
 
@@ -96,8 +96,8 @@ func TestWatchLinkedGitdir(t *testing.T) {
 	a.RefreshAll(WhyOpen)
 	r, lr := a.Ws.Repos[0], a.Ws.Repos[1]
 	wait("读完", func() bool { return idle(r)() && idle(lr)() })
-	if !lr.Linked || lr.Status.Branch != "wt/a" || wtAt(t, r, wt).Branch != "wt/a" {
-		t.Fatalf("初始：linked=%v %q %+v", lr.Linked, lr.Status.Branch, r.Worktrees)
+	if !lr.Wt.Linked || lr.Status.Branch != "wt/a" || wtAt(t, r, wt).Branch != "wt/a" {
+		t.Fatalf("初始：linked=%v %q %+v", lr.Wt.Linked, lr.Status.Branch, r.Wt.List)
 	}
 	a.StartWatching()
 	defer a.Close()

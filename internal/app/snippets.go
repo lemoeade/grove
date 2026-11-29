@@ -59,7 +59,7 @@ func (a *App) OpenSnippetDir() {
 		}
 		a.ReloadSnippets()
 	}
-	if err := a.W.ShowPath(dir); err != nil {
+	if err := a.W.Host.ShowPath(dir); err != nil {
 		a.Ws.Toast = i18n.Tf("打不开 %s：%s", dir, err.Error())
 	}
 }

@@ -12,32 +12,39 @@ const (
 	zenEscGap = time.Second
 )
 
+// ZenMode 是禅模式的状态。
+type ZenMode struct {
+	On  bool
+	was [3]bool   // 进禅模式时侧栏、右栏、底栏的开关
+	esc time.Time // 禅模式里上一下没人接的 Esc
+}
+
 // ToggleZen 进 / 出禅模式。
 func (a *App) ToggleZen() {
-	if a.Ws.Zen {
-		a.Ws.Zen = false
-		a.W.Lay.Sidebar, a.W.Lay.RightBar, a.W.Lay.BottomBar = a.Ws.zenWas[0], a.Ws.zenWas[1], a.Ws.zenWas[2]
+	if a.Ws.Zen.On {
+		a.Ws.Zen.On = false
+		a.W.Lay.Sidebar, a.W.Lay.RightBar, a.W.Lay.BottomBar = a.Ws.Zen.was[0], a.Ws.Zen.was[1], a.Ws.Zen.was[2]
 	} else {
-		a.Ws.Zen = true
+		a.Ws.Zen.On = true
 		a.Ws.BottomMax = false
-		a.Ws.zenWas = [3]bool{a.W.Lay.Sidebar, a.W.Lay.RightBar, a.W.Lay.BottomBar}
+		a.Ws.Zen.was = [3]bool{a.W.Lay.Sidebar, a.W.Lay.RightBar, a.W.Lay.BottomBar}
 		a.W.Lay.Sidebar, a.W.Lay.RightBar, a.W.Lay.BottomBar = false, false, false
 		a.RequestFocus(FocusEditor)
 	}
-	a.Ws.zenEsc = time.Time{}
+	a.Ws.Zen.esc = time.Time{}
 	a.MarkDirty()
 }
 
 // ZenEsc 是禅模式里一下没人接的 Esc（编辑器没东西可取消、没有对话框）：和上一下隔不到 1 s 就退出禅模式，
 // 退了返回 true。
 func (a *App) ZenEsc(now time.Time) bool {
-	if !a.Ws.Zen {
+	if !a.Ws.Zen.On {
 		return false
 	}
-	if !a.Ws.zenEsc.IsZero() && now.Sub(a.Ws.zenEsc) <= zenEscGap {
+	if !a.Ws.Zen.esc.IsZero() && now.Sub(a.Ws.Zen.esc) <= zenEscGap {
 		a.ToggleZen()
 		return true
 	}
-	a.Ws.zenEsc = now
+	a.Ws.Zen.esc = now
 	return false
 }

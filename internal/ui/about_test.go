@@ -163,7 +163,7 @@ func TestGreet(t *testing.T) {
 	if a.Ws.Toast != i18n.Tf("已更新到 Grove %s", "0.2.0") {
 		t.Errorf("换版本：%q", a.Ws.Toast)
 	}
-	a.W.LastCrash = "/x/crash-20261029-120000.log"
+	uitest.Main(a).LastCrash = "/x/crash-20261029-120000.log"
 	a.Greet("0.2.0")
 	if !strings.Contains(a.Ws.Toast, "crash-20261029-120000.log") {
 		t.Errorf("上次崩了：%q", a.Ws.Toast)
@@ -180,14 +180,14 @@ func TestAboutView(t *testing.T) {
 	}
 	t.Cleanup(a.Close)
 	var shown []string
-	a.W.ShowPath = func(p string) error { shown = append(shown, p); return nil }
-	a.W.LogDir = t.TempDir()
-	a.W.LastCrash = filepath.Join(a.W.LogDir, "crash-20261029-120000.log")
+	uitest.Host(a).ShowPath = func(p string) error { shown = append(shown, p); return nil }
+	uitest.Main(a).LogDir = t.TempDir()
+	uitest.Main(a).LastCrash = filepath.Join(uitest.Main(a).LogDir, "crash-20261029-120000.log")
 	licenses, _ := filepath.Abs("../../resources/licenses")
 
 	tt := wui.NewTester(AboutView(a, licenses), 460, 640)
 	tt.SetLocale(i18n.Locale())
-	for _, s := range []string{"Grove", i18n.Tf("版本 %s", version.App), version.Mygo(), a.W.LogDir, "mygo", "purego", "SIL OFL 1.1"} {
+	for _, s := range []string{"Grove", i18n.Tf("版本 %s", version.App), version.Mygo(), uitest.Main(a).LogDir, "mygo", "purego", "SIL OFL 1.1"} {
 		if !tt.HasText(s) {
 			t.Errorf("关于窗口里没有 %q：%q", s, tt.Texts())
 		}
@@ -196,7 +196,7 @@ func TestAboutView(t *testing.T) {
 	mustClick(t, tt, i18n.T("打开日志目录"))
 	mustClick(t, tt, i18n.T("上次的崩溃日志"))
 	mustClick(t, tt, i18n.T("查看许可证全文"))
-	if !slices.Equal(shown, []string{a.W.LogDir, a.W.LastCrash, licenses}) {
+	if !slices.Equal(shown, []string{uitest.Main(a).LogDir, uitest.Main(a).LastCrash, licenses}) {
 		t.Errorf("打开的是 %q", shown)
 	}
 	for _, f := range []string{"README.txt", "phosphor.txt", "simple-icons.txt", "mygo.txt", "ghostty.txt", "go.txt", "go-text-typesetting.txt", "purego.txt", "regexp2.txt", "mermaid.txt", "mathjax.txt", "jetbrains-mono-nerd-font.txt"} {
@@ -206,7 +206,7 @@ func TestAboutView(t *testing.T) {
 	}
 
 	// 测试里（go run 也一样）没有日志目录和许可目录：按钮灰掉，点了不开
-	a.W.LogDir, a.W.LastCrash, shown = "", "", nil
+	uitest.Main(a).LogDir, uitest.Main(a).LastCrash, shown = "", "", nil
 	tt2 := wui.NewTester(AboutView(a, ""), 460, 600)
 	tt2.SetLocale(i18n.Locale())
 	tt2.Click(i18n.T("打开日志目录"))
@@ -217,7 +217,7 @@ func TestAboutView(t *testing.T) {
 	}
 
 	if dir := os.Getenv("WORKBENCH_SHOT"); dir != "" {
-		a.W.LogDir = "/Users/me/Library/Logs/Grove"
+		uitest.Main(a).LogDir = "/Users/me/Library/Logs/Grove"
 		tt.SetScale(2)
 		writeShot(t, tt, dir, "about.png")
 	}

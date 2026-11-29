@@ -319,8 +319,8 @@ func TestLeaveSkipsTerms(t *testing.T) {
 	tt.Key(0, wui.KeyEnter)
 	wait("sleep 在前台", func() bool { return p.Job() == "sleep" })
 	a.OpenWorkspace(wsB)
-	if a.Ws.WsPath != wsB || a.Ws.Leave != nil {
-		t.Fatalf("后台的终端在跑命令也不该问：%s %+v；texts=%q", a.Ws.WsPath, a.Ws.Leave, tt.Texts())
+	if a.Ws.WsPath != wsB || uitest.Leave(a) != nil {
+		t.Fatalf("后台的终端在跑命令也不该问：%s %+v；texts=%q", a.Ws.WsPath, uitest.Leave(a), tt.Texts())
 	}
 	waitSessions(t, sock, "断开、命令照跑", func(in []termd.Info) bool {
 		return len(in) == 1 && !in[0].Attached && in[0].Busy && in[0].WS == wsA

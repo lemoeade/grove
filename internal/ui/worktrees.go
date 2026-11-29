@@ -28,7 +28,7 @@ func worktreesHeader(a *app.App, row wui.ListRow, cr app.ChangeRow) {
 				wtMark(c, top)
 			})
 		}
-		if r.WtLoading {
+		if r.Wt.Loading {
 			wui.Spinner(c)
 		}
 		squareButton(c, iconPlus, i18n.T("新建工作树…"), app.Tip(i18n.T("新建工作树…（git worktree add）"), "git.newWorktree"),
@@ -73,7 +73,7 @@ func worktreeRow(a *app.App, row wui.ListRow, r *app.Repo, w app.Worktree, g *gi
 		muted = t.AccentText.Alpha(0.75)
 	}
 	ag := a.WtAgent(r, w)
-	info := r.WtInfo[w.Path]
+	info := r.Wt.Info[w.Path]
 	st := app.WtStateOf(ag.State, w, info)
 	el := wui.Row(c).Height(28).Padding(0, 6, 0, 26).Gap(6).AlignItems(wui.Center).Radius(6).
 		Tooltip(wtTip(w, st))
@@ -93,7 +93,7 @@ func worktreeRow(a *app.App, row wui.ListRow, r *app.Repo, w app.Worktree, g *gi
 	}
 	if !sel && a.WtExpanded(r, w) && !w.Main { // 展开着：强调色 20% 的底加左边 3px 的竖条
 		el.Background(t.Accent.Alpha(0.2)).BorderWidth(0, 0, 0, 3).BorderColor(t.Accent)
-	} else if !sel && r.Hist.RefPath == w.Path {
+	} else if !sel && r.Hist.At.Path == w.Path {
 		el.Background(t.Accent.Alpha(0.12))
 	}
 	el.Children(func() {
@@ -137,7 +137,7 @@ func wtTrailing(a *app.App, c *wui.Context, r *app.Repo, w app.Worktree, st app.
 	case info != nil && info.Err != nil:
 		pill(c, "!", t.Danger, sel).Tooltip(info.Err.Error())
 		return
-	case info == nil && r.WtLoading && st != app.WtWaiting && st != app.WtRunning:
+	case info == nil && r.Wt.Loading && st != app.WtWaiting && st != app.WtRunning:
 		small("…", "")
 		return
 	}
@@ -196,7 +196,7 @@ func worktreeMenu(a *app.App, m menu, r *app.Repo, w app.Worktree) {
 	if m.Item(open).Disabled(w.Bare || w.Prunable && a.WtRepo(w) == nil).Chosen() {
 		a.OpenWorktree(w)
 	}
-	if !w.Main && m.Item(i18n.T("查看分支历史")).Checked(r.Hist.RefPath == w.Path).Disabled(w.Head == "").Chosen() {
+	if !w.Main && m.Item(i18n.T("查看分支历史")).Checked(r.Hist.At.Path == w.Path).Disabled(w.Head == "").Chosen() {
 		a.ShowWorktreeHistory(r, w)
 	}
 	m.Separator()
@@ -204,7 +204,7 @@ func worktreeMenu(a *app.App, m menu, r *app.Repo, w app.Worktree) {
 		a.NewTerminal(r, w.Path)
 	}
 	if m.Item(i18n.T("在 Finder 中显示")).Disabled(w.Prunable).Chosen() {
-		a.W.InFinder(w.Path)
+		a.W.Host.InFinder(w.Path)
 	}
 	if m.Item(i18n.T("复制路径")).Chosen() {
 		a.W.Proc.CopyText(w.Path)
@@ -280,8 +280,8 @@ func wtTip(w app.Worktree, st app.WtState) string {
 // linkedTag 是链接工作树的段头 / 根行上的"工作树"标签，悬停说主仓库在哪。
 func linkedTag(c *wui.Context, r *app.Repo, onAccent bool) {
 	tip := i18n.T("这是一个链接的工作树")
-	if r.MainRoot != "" {
-		tip = i18n.Tf("主仓库 %s", r.MainRoot)
+	if r.Wt.MainRoot != "" {
+		tip = i18n.Tf("主仓库 %s", r.Wt.MainRoot)
 	}
 	pill(c, i18n.T("工作树"), c.Theme().TextMuted, onAccent).Tooltip(tip).Label(i18n.T("链接的工作树"))
 }
@@ -442,7 +442,7 @@ func removeWorktreeDlg(a *app.App, c *wui.Context, d *app.WorktreeDialog, r *app
 	t := c.Theme()
 	w := d.Wt
 	note := i18n.T("会删掉这个目录（git worktree remove）；分支和提交还在。")
-	if info := r.WtInfo[w.Path]; info != nil && info.Dirty > 0 {
+	if info := r.Wt.Info[w.Path]; info != nil && info.Dirty > 0 {
 		note = i18n.Tf("这个工作树有 %s 处未提交的改动：git 会先拒绝，再问一次才强制移除，改动就丢了。", strconv.Itoa(info.Dirty))
 	}
 	remove := func() {

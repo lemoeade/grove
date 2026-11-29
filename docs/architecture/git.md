@@ -184,7 +184,7 @@ A repository's status is `git status --porcelain=v2 -z --branch` plus `git.Extra
 Refreshing has exactly one entry point: `RefreshRepo(r, why)` in `app/watch.go`.
 
 - `why` is one of `WhyManual` / `WhyOpen` / `WhyOp` / `WhySave` / `WhyFileOp` / `WhyWatchGit` / `WhyWatchFiles` /
-  `WhyFocus`, recorded in `Repo.LastWhy` for logs and tests.
+  `WhyFocus`, recorded in `Repo.bg.LastWhy` for logs and tests.
 - It reads the status, branches, file tree (when needed) and rereads open documents (`syncDocs`) in the background, then
   swaps them all in together on the main thread.
 - Once the new state is in `Repo`, `afterRefresh(r, refreshDelta)` lets each module catch up, in a fixed order written out
@@ -304,7 +304,7 @@ remote, add remote), with a live preview of the command to run at the bottom; `r
 - `TagRemote` figures out which remote a tag should be pushed to.
 - Tags and remotes are read in `git/refs.go`.
 
-The right-panel history can show a branch's or tag's history (`Hist.RefKind`), or a worktree's.
+The right-panel history can show a branch's or tag's history (`Hist.At.Kind`), or a worktree's.
 
 ### History
 
@@ -326,7 +326,7 @@ A page (`LogPage`) is 200 commits; scrolling down loads the next page.
 - The file list in commit details is `diffTreeFiles`: first `--name-status`, then `--numstat` for added / removed line counts.
 - Comparing two commits is in `app/compare.go` (`docs.Key.Parent` records which one is on the left).
 - Stashes (`app/stash.go`) can be expanded to show their files (untracked files of a `-u` stash are in `^3`). Several can
-  be open per repo: `Repo.Panel.StashOpen` is a set of stash hashes and `Repo.StashFiles` caches the files read per hash (a
+  be open per repo: `Repo.Panel.StashOpen` is a set of stash hashes and `Repo.Panel.StashFiles` caches the files read per hash (a
   stash's content never changes, so collapsing keeps it; `syncStashOpen` drops both for stashes that are gone). Open
   without cached files means still loading (`StashLoading`); the "Loading…" note's row key includes the stash hash so two
   loading stashes don't collide.

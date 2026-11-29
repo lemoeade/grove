@@ -24,7 +24,7 @@ func TestTreeQuickLook(t *testing.T) {
 	a, tt := k.a, k.tt
 	var seen []string
 	var fail error
-	a.W.Preview = func(p string) error {
+	uitest.Host(a).Preview = func(p string) error {
 		seen = append(seen, p)
 		return fail
 	}

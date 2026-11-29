@@ -91,7 +91,7 @@ func newTestAppIn(t *testing.T, ws, stateDir string) (*App, func(what string, co
 
 // idle 是仓库没有在跑的操作、也没有在读状态。
 func idle(r *Repo) func() bool {
-	return func() bool { return r.Busy == "" && len(r.Queue) == 0 && !r.Loading && r.Loaded }
+	return func() bool { return r.Ops.Busy == "" && len(r.Ops.Queue) == 0 && !r.Loading && r.Loaded }
 }
 
 func TestOpsOnTempRepo(t *testing.T) {
@@ -113,12 +113,12 @@ func TestOpsOnTempRepo(t *testing.T) {
 	r.Panel.CommitMsg = "测试提交"
 
 	a.Exec("git.stageAll")
-	if r.Busy != "暂存全部" {
-		t.Fatalf("Busy = %q", r.Busy)
+	if r.Ops.Busy != "暂存全部" {
+		t.Fatalf("Busy = %q", r.Ops.Busy)
 	}
 	a.Exec("git.stash") // 跑着的时候再点：排在后面
-	if len(r.Queue) != 1 || r.Queue[0].Label != "贮藏" || !r.Queued("贮藏") || len(a.WritesRunning()) != 2 {
-		t.Fatalf("应排队：%d %v", len(r.Queue), a.WritesRunning())
+	if len(r.Ops.Queue) != 1 || r.Ops.Queue[0].Label != "贮藏" || !r.Queued("贮藏") || len(a.WritesRunning()) != 2 {
+		t.Fatalf("应排队：%d %v", len(r.Ops.Queue), a.WritesRunning())
 	}
 	a.Dequeue(r, 0) // 移出队列：不跑，输出里记一笔
 	wait("暂存全部", func() bool { return idle(r)() && r.Status.Staged == 2 })
@@ -409,11 +409,11 @@ func TestHistoryRows(t *testing.T) {
 	// 选中提交只是选中（方向键走过不展开）；点标题（ToggleCommit）展开它，点它的文件开预览 Diff 标签
 	r.Hist.Sel = 2
 	a.OnHistSelected(r)
-	if len(r.Hist.Open) != 0 || len(HistRows(r)) != 4 {
-		t.Fatalf("只是选中就展开了：%v", r.Hist.Open)
+	if len(r.Hist.Exp.Open) != 0 || len(HistRows(r)) != 4 {
+		t.Fatalf("只是选中就展开了：%v", r.Hist.Exp.Open)
 	}
 	a.ToggleCommit(r, 0)
-	wait("读提交的文件", func() bool { return !r.Hist.FilesLoading && r.Hist.FilesFor != "" })
+	wait("读提交的文件", func() bool { return !r.Hist.Exp.FilesLoading && r.Hist.Exp.FilesFor != "" })
 	rows = HistRows(r)
 	if len(rows) != 5 || rows[3].File != 0 {
 		t.Fatalf("展开后 %+v", rows)

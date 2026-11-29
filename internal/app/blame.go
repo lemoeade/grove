@@ -209,7 +209,7 @@ func (a *App) ShowInHistory(r *Repo, hash string) {
 		a.MarkDirty()
 	}
 	h := &r.Hist
-	h.want, h.wantLeft = hash, blameMaxHistPages
+	h.want.hash, h.want.left = hash, blameMaxHistPages
 	if !h.Loaded && !h.Loading {
 		a.LoadHistory(r, true)
 		return
@@ -220,24 +220,24 @@ func (a *App) ShowInHistory(r *Repo, hash string) {
 // findWanted 接着找 ShowInHistory 要的那次提交：读完一页历史后也调。
 func (a *App) findWanted(r *Repo) {
 	h := &r.Hist
-	if h.want == "" || h.Loading {
+	if h.want.hash == "" || h.Loading {
 		return
 	}
-	if i := slices.IndexFunc(h.Commits, func(c git.Commit) bool { return c.Hash == h.want }); i >= 0 {
-		h.want = ""
+	if i := slices.IndexFunc(h.Commits, func(c git.Commit) bool { return c.Hash == h.want.hash }); i >= 0 {
+		h.want.hash = ""
 		setHistSel(r, i, -1)
 		a.ExpandCommit(r, i)
 		a.ListDo(ListHistory, ScrollIntoView, h.Sel)
 		return
 	}
-	if h.Err != nil || h.Done || h.wantLeft <= 0 {
-		h.want = ""
+	if h.Err != nil || h.Done || h.want.left <= 0 {
+		h.want.hash = ""
 		if h.Err == nil {
 			a.Ws.Toast = i18n.T("这次提交太早，历史里没读到")
 		}
 		return
 	}
-	h.wantLeft--
+	h.want.left--
 	a.LoadHistory(r, false)
 }
 

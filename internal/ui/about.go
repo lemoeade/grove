@@ -39,7 +39,7 @@ func AboutView(a *app.App, licenses string) func(c *wui.Context) {
 			icon = wui.NewBitmap(appicon.Draw(256))
 		}
 		show := func(p string) {
-			if err := a.W.ShowPath(p); err != nil {
+			if err := a.W.Host.ShowPath(p); err != nil {
 				a.Fail(i18n.T("打不开"), err)
 			}
 		}
@@ -54,19 +54,19 @@ func AboutView(a *app.App, licenses string) func(c *wui.Context) {
 				wui.Column(c).Gap(4).Padding(10, 14).Radius(8).Background(t.Surface).Selectable().Children(func() {
 					aboutRow(c, "mygo", version.Mygo())
 					aboutRow(c, "Go", version.Go()+" · "+version.Platform())
-					dir := a.W.LogDir
+					dir := a.W.Main.LogDir
 					if dir == "" {
 						dir = "—"
 					}
 					aboutRow(c, i18n.T("日志"), dir)
 				})
 				wui.Row(c).Gap(8).Margin(8, 0, 0, 0).Children(func() {
-					if wui.Button(c, i18n.T("打开日志目录")).Disabled(a.W.LogDir == "").
+					if wui.Button(c, i18n.T("打开日志目录")).Disabled(a.W.Main.LogDir == "").
 						Tooltip(i18n.T("崩溃日志（crash-….log）和错误日志（workbench.log）在这里")).Clicked() {
-						show(a.W.LogDir)
+						show(a.W.Main.LogDir)
 					}
-					if a.W.LastCrash != "" && wui.Button(c, i18n.T("上次的崩溃日志")).Tooltip(filepath.Base(a.W.LastCrash)).Clicked() {
-						show(a.W.LastCrash)
+					if a.W.Main.LastCrash != "" && wui.Button(c, i18n.T("上次的崩溃日志")).Tooltip(filepath.Base(a.W.Main.LastCrash)).Clicked() {
+						show(a.W.Main.LastCrash)
 					}
 				})
 

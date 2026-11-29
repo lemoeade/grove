@@ -40,16 +40,16 @@ func TestWorktreeBlock(t *testing.T) {
 	a.Exec("view.git")
 	pr := a.Ws.Repos[0]
 	a.RefreshRepo(pr, app.WhyManual)
-	wait("工作树列表", func() bool { return uitest.AllLoaded(a)() && len(pr.Worktrees) == 2 })
+	wait("工作树列表", func() bool { return uitest.AllLoaded(a)() && len(uitest.Wt(pr).List) == 2 })
 	mustText(t, tt, "工作树")
-	if tt.HasText("wt/feat") || pr.WtInfo != nil {
+	if tt.HasText("wt/feat") || uitest.Wt(pr).Info != nil {
 		t.Fatalf("块默认收着、不算状态：%q", tt.Texts())
 	}
 
 	// 展开：两行，状态懒算出来；组头只有图标和个数。wt/feat 有改动（文件夹加改动数徽标），分离 HEAD 的写短哈希、
 	// 没有 agent（文件夹）；路径、分支都只在悬停提示里
 	mustClick(t, tt, "展开 工作树")
-	wait("懒算的状态", func() bool { return pr.WtInfo != nil && tt.HasText(i18n.Tf("%s 处未提交的改动", "1")) })
+	wait("懒算的状态", func() bool { return uitest.Wt(pr).Info != nil && tt.HasText(i18n.Tf("%s 处未提交的改动", "1")) })
 	for _, s := range []string{"wt/feat", app.WtDetachedName(head), "2", i18n.T("有改动"), i18n.T("没有 agent")} {
 		mustText(t, tt, s)
 	}
@@ -64,7 +64,7 @@ func TestWorktreeBlock(t *testing.T) {
 	// 单击：右栏看 wt/feat 的历史（有它自己的提交），胶囊 × 回到仓库自己的历史
 	mustClick(t, tt, "wt/feat")
 	wait("工作树的历史", func() bool {
-		return pr.Hist.RefPath != "" && pr.Hist.Loaded && !pr.Hist.Loading && tt.HasText("工作树里的提交")
+		return uitest.HistAt(pr).Path != "" && pr.Hist.Loaded && !pr.Hist.Loading && tt.HasText("工作树里的提交")
 	})
 	mustText(t, tt, i18n.Tf("工作树：%s", "wt/feat"))
 	mustText(t, tt, i18n.Tf("%s（工作树）", "wt/feat"))
@@ -72,7 +72,7 @@ func TestWorktreeBlock(t *testing.T) {
 	tt.Advance(time.Second) // 和下一次点隔开，不算双击
 	mustClick(t, tt, "回到这个仓库自己的历史")
 	wait("回到自己的历史", func() bool {
-		return pr.Hist.RefPath == "" && pr.Hist.Loaded && !pr.Hist.Loading && !tt.HasText("工作树里的提交")
+		return uitest.HistAt(pr).Path == "" && pr.Hist.Loaded && !pr.Hist.Loading && !tt.HasText("工作树里的提交")
 	})
 
 	// 分支菜单：wt/feat 在 proj-feat 检出着，灰的
@@ -92,8 +92,8 @@ func TestWorktreeBlock(t *testing.T) {
 	mustRightClick(t, tt, "wt/feat", i18n.T("在工作区中打开"))
 	wait("打开的工作树", func() bool { return len(a.Ws.Repos) == 2 && uitest.AllLoaded(a)() })
 	fr := a.Ws.Repos[1]
-	if !fr.Linked || a.Current() != fr || !git.SamePath(fr.MainRoot, r.Root) {
-		t.Fatalf("打开的工作树：linked=%v main=%q 当前=%s", fr.Linked, fr.MainRoot, a.Current().Name)
+	if !uitest.Wt(fr).Linked || a.Current() != fr || !git.SamePath(uitest.Wt(fr).MainRoot, r.Root) {
+		t.Fatalf("打开的工作树：linked=%v main=%q 当前=%s", uitest.Wt(fr).Linked, uitest.Wt(fr).MainRoot, a.Current().Name)
 	}
 	if _, ok := tt.Find(i18n.T("链接的工作树")); !ok {
 		t.Error("段头没有\"工作树\"标签")
@@ -178,9 +178,9 @@ func TestWorktreeKeys(t *testing.T) {
 	pa, pr := a.Ws.Repos[0], a.Ws.Repos[1]
 	a.RefreshRepo(pa, app.WhyManual)
 	a.RefreshRepo(pr, app.WhyManual)
-	wait("状态和工作树", func() bool { return uitest.AllLoaded(a)() && pa.Status.Count == 2 && len(pr.Worktrees) == 2 })
+	wait("状态和工作树", func() bool { return uitest.AllLoaded(a)() && pa.Status.Count == 2 && len(uitest.Wt(pr).List) == 2 })
 	mustClick(t, tt, "展开 工作树")
-	wait("懒算的状态", func() bool { return pr.WtInfo != nil && !pr.WtLoading })
+	wait("懒算的状态", func() bool { return uitest.Wt(pr).Info != nil && !uitest.Wt(pr).Loading })
 	tt.Frame()
 	mustText(t, tt, i18n.T("需要你")) // wt/feat 干净、领先 1：可合并，"需要你"条出现
 	ws := a.SortedWorktrees(pr)    // 组里按状态排：可合并的 wt/feat 在没有 agent 的分离 HEAD 前面
@@ -202,7 +202,7 @@ func TestWorktreeKeys(t *testing.T) {
 	onWt := func(what string, w app.Worktree) {
 		t.Helper()
 		wait(what, func() bool {
-			return pr.Hist.RefPath == w.Path && pr.Hist.Loaded && !pr.Hist.Loading
+			return uitest.HistAt(pr).Path == w.Path && pr.Hist.Loaded && !pr.Hist.Loading
 		})
 		tt.Frame()
 		if cr := selRow(); cr.Kind != app.RowWorktree || cr.Wt.Path != w.Path {
@@ -264,7 +264,7 @@ func TestWorktreeKeys(t *testing.T) {
 	tt.Advance(time.Second)
 	mustRightClick(t, tt, title(w2), i18n.T("在工作区中打开"))
 	wait("打开的工作树", func() bool { return len(a.Ws.Repos) == 3 && uitest.AllLoaded(a)() })
-	if a.WtRepo(w2) == nil || !a.Ws.Repos[2].Linked {
+	if a.WtRepo(w2) == nil || !uitest.Wt(a.Ws.Repos[2]).Linked {
 		t.Fatalf("没有在工作区中打开 %s", w2.Path)
 	}
 	tt.Frame()
@@ -283,7 +283,7 @@ func TestWorktreeKeys(t *testing.T) {
 	tt.Key(0, wui.KeyUp)
 	onWt("↑ 回到第一个工作树", w1)
 	tt.Key(0, wui.KeyUp)
-	wait("↑ 回到改动", func() bool { return pr.Hist.RefPath == "" && a.Current() == pa })
+	wait("↑ 回到改动", func() bool { return uitest.HistAt(pr).Path == "" && a.Current() == pa })
 	tt.Frame()
 	if cr := selRow(); cr.Kind != app.RowChange || cr.Change.Path != "b.txt" {
 		t.Fatalf("↑ 选中的是 %v %q", cr.Kind, cr.Change.Path)

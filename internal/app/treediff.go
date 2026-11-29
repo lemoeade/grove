@@ -79,8 +79,8 @@ func (a *App) startTreeDiff(r *Repo, h fileHints) *treeDiff {
 	if h.full || len(h.dirs)+len(h.files) == 0 || r.Plain || a.Ws.Tree.ignoredOn || !t.Loaded || t.Loading || t.Err != nil || t.Root == nil {
 		return nil
 	}
-	return &treeDiff{snap: &files.Tree{Root: t.Root, Links: maps.Clone(t.Links)}, gen: t.Gen.Count(), hints: h, nested: r.nested,
-		lazy: t.Count > files.MaxEmptyScan, exclude: r.exclude, excludeKey: r.excludeKey, base: a.excludeBase()}
+	return &treeDiff{snap: &files.Tree{Root: t.Root, Links: maps.Clone(t.Links)}, gen: t.Gen.Count(), hints: h, nested: r.Wt.nested,
+		lazy: t.Count > files.MaxEmptyScan, exclude: r.Tree.exclude, excludeKey: r.Tree.excludeKey, base: a.excludeBase()}
 }
 
 // run 在后台对一遍磁盘：多出来的文件问一次 git（一个进程）是不是要列（被忽略的不列），新目录里有要列的就整棵读。

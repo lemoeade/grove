@@ -147,7 +147,7 @@ func TestRemoveWorktreeWhy(t *testing.T) {
 			t.Errorf("%+v：%q，要 %q", c.w, got, c.want)
 		}
 	}
-	r.running = &Op{Label: "抓取"}
+	r.Ops.running = &Op{Label: "抓取"}
 	if got := RemoveWorktreeWhy(r, Worktree{}); got != "有 git 命令在跑" {
 		t.Errorf("有命令在跑：%q", got)
 	}
@@ -161,7 +161,7 @@ func TestBlockedAtClick(t *testing.T) {
 	bareRemote(t, repo)
 	a, r, _ := dailyApp(t, repo)
 	a.Push(r)
-	if len(r.Queue) > 0 || r.Running() != nil {
+	if len(r.Ops.Queue) > 0 || r.Running() != nil {
 		t.Fatal("和 origin 一致时推送不该排进队列")
 	}
 	if a.Ws.Toast != "和 origin 一致" {

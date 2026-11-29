@@ -77,7 +77,7 @@ func TestPlainFolder(t *testing.T) {
 		}
 	}
 	a.RunCommand(r, "git status")
-	if a.Ws.Toast != "当前文件夹不是 Git 仓库" || r.Running() != nil || len(r.Queue) != 0 {
+	if a.Ws.Toast != "当前文件夹不是 Git 仓库" || r.Running() != nil || len(r.Ops.Queue) != 0 {
 		t.Errorf("git status：toast %q", a.Ws.Toast)
 	}
 	a.UseRepo(gr)

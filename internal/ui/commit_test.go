@@ -248,8 +248,8 @@ func TestCommitButton(t *testing.T) {
 	}
 	_ = tt.Click(label)
 	tt.Frame()
-	if len(r.Queue) != 1 {
-		t.Errorf("灰着的按钮点了又排了一条：%d", len(r.Queue))
+	if len(uitest.Ops(r).Queue) != 1 {
+		t.Errorf("灰着的按钮点了又排了一条：%d", len(uitest.Ops(r).Queue))
 	}
 	a.CancelOp(r) // 慢命令取消了，排着的提交接着跑完
 	wait("提交完", func() bool { return uitest.Idle(r)() && r.Status.Staged == 0 })

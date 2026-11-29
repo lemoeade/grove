@@ -44,7 +44,7 @@ func TestWatchFollowsExternalChanges(t *testing.T) {
 		if d := time.Since(start); d > testutil.Budget(3*time.Second) {
 			t.Fatalf("%s 用了 %v，超过 %v", what, d, testutil.Budget(3*time.Second))
 		} else {
-			t.Logf("%s：%v 跟上（%s）", what, d.Round(time.Millisecond), r.LastWhy)
+			t.Logf("%s：%v 跟上（%s）", what, d.Round(time.Millisecond), r.bg.LastWhy)
 		}
 	}
 
@@ -88,12 +88,12 @@ func TestRefreshAgainWhileLoading(t *testing.T) {
 	os.WriteFile(filepath.Join(root, "late.txt"), []byte("晚\n"), 0o644)
 	a.RefreshRepo(r, WhyWatchFiles)
 	a.RefreshRepo(r, WhyWatchGit) // 合并成一次，取不是"只有文件"的那个
-	if r.again != WhyWatchGit {
-		t.Fatalf("again = %q", r.again)
+	if r.bg.again != WhyWatchGit {
+		t.Fatalf("again = %q", r.bg.again)
 	}
-	wait("读完两遍", func() bool { return idle(r)() && r.again == "" && r.Status.Untracked == 2 })
-	if r.LastWhy != WhyWatchGit {
-		t.Fatalf("LastWhy = %q", r.LastWhy)
+	wait("读完两遍", func() bool { return idle(r)() && r.bg.again == "" && r.Status.Untracked == 2 })
+	if r.bg.LastWhy != WhyWatchGit {
+		t.Fatalf("LastWhy = %q", r.bg.LastWhy)
 	}
 }
 
@@ -115,14 +115,14 @@ func TestWatchStoppedFallsBackToFocus(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer os.Rename(moved, root)
-	wait("监听停了", func() bool { return !r.Watching() && r.WatchErr != nil })
+	wait("监听停了", func() bool { return !r.Watching() && r.bg.WatchErr != nil })
 	if n := len(a.W.Output); n == 0 || a.W.Output[n-1].Title != "文件监听停了" {
 		t.Fatalf("输出栏 %+v", a.W.Output)
 	}
-	a.Ws.LastRefresh = time.Time{}
+	a.Ws.life.lastRefresh = time.Time{}
 	a.RefreshOnFocus()
-	if !r.Loading || r.LastWhy != WhyFocus {
-		t.Fatalf("监听停了切回窗口没重读：loading=%v why=%q", r.Loading, r.LastWhy)
+	if !r.Loading || r.bg.LastWhy != WhyFocus {
+		t.Fatalf("监听停了切回窗口没重读：loading=%v why=%q", r.Loading, r.bg.LastWhy)
 	}
 	wait("读完", idle(r))
 }

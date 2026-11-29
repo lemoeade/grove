@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 )
 
 // 窄右栏（300）：上周的行尾只写星期几；别的分支的胶囊只写名字最后一段；仓库名写不全时头部不写分支名
@@ -69,7 +70,7 @@ func TestHistNarrow(t *testing.T) {
 
 	mustClickRow(t, tt, "docs: 1115")
 	wait("展开", func() bool {
-		return r.Hist.Expanded != "" && r.Hist.FilesFor == r.Hist.Expanded && !r.Hist.FilesLoading
+		return uitest.HistExp(r).Expanded != "" && uitest.HistExp(r).FilesFor == uitest.HistExp(r).Expanded && !uitest.HistExp(r).FilesLoading
 	})
 	frames()
 	for _, d := range []string{"app-portal", "cppt-reports"} {
@@ -79,18 +80,20 @@ func TestHistNarrow(t *testing.T) {
 	}
 	// 再展开一个：前一个照旧开着
 	mustClickRow(t, tt, "docs: 同步成就徽章的说明和截图")
-	wait("展开第二个", func() bool { return !r.Hist.FilesLoading && r.Hist.FilesFor == r.Hist.Expanded })
-	if len(r.Hist.Open) != 2 {
-		t.Errorf("展开第二个把第一个收起了：%v", r.Hist.Open)
+	wait("展开第二个", func() bool {
+		return !uitest.HistExp(r).FilesLoading && uitest.HistExp(r).FilesFor == uitest.HistExp(r).Expanded
+	})
+	if len(uitest.HistExp(r).Open) != 2 {
+		t.Errorf("展开第二个把第一个收起了：%v", uitest.HistExp(r).Open)
 	}
 	// 收起再展开：读过的文件从缓存拿，点下去这一帧就排好，不再转圈、不再写"读取文件…"
 	mustClickTitle(t, tt, "docs: 1115")
-	if r.Hist.Open[r.Hist.Commits[0].Hash] {
+	if uitest.HistExp(r).Open[r.Hist.Commits[0].Hash] {
 		t.Fatal("点开着的提交的标题没收起")
 	}
 	mustClickTitle(t, tt, "docs: 1115")
-	if r.Hist.FilesLoading || r.Hist.FilesFor != r.Hist.Expanded || len(r.Hist.Files) != 2 {
-		t.Errorf("切回读过的提交还要再读：loading=%v files=%d", r.Hist.FilesLoading, len(r.Hist.Files))
+	if uitest.HistExp(r).FilesLoading || uitest.HistExp(r).FilesFor != uitest.HistExp(r).Expanded || len(uitest.HistExp(r).Files) != 2 {
+		t.Errorf("切回读过的提交还要再读：loading=%v files=%d", uitest.HistExp(r).FilesLoading, len(uitest.HistExp(r).Files))
 	}
 	if dir := os.Getenv("HIST_NARROW_PNG"); dir != "" {
 		savePNG(t, filepath.Join(dir, "hist-narrow.png"), tt.Image())

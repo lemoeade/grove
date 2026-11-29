@@ -194,7 +194,7 @@ func (a *App) RevealRows(rows []TreeRow) {
 		p := row.FullPath()
 		if dir := filepath.Dir(p); !seen[dir] {
 			seen[dir] = true
-			a.W.InFinder(p)
+			a.W.Host.InFinder(p)
 		}
 	}
 }

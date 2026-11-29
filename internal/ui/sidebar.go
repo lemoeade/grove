@@ -1212,12 +1212,12 @@ func repoLine(a *app.App, c *wui.Context, tr app.TreeRow, sel, filtering, pin bo
 				wui.Text(c, b).FontSize(sideSub).TextColor(muted).SingleLine().Ellipsis("…").MinWidth(0)
 			})
 		}
-		if r.Linked {
+		if r.Wt.Linked {
 			linkedTag(c, r, sel)
 		}
 		wui.Spacer(c).Grow(1)
 		switch {
-		case r.Busy != "" || (r.Loading && !r.Loaded):
+		case r.Ops.Busy != "" || (r.Loading && !r.Loaded):
 			wui.Spinner(c)
 		case r.Err != nil:
 			pill(c, "!", t.Danger, sel).Tooltip(r.Err.Error())

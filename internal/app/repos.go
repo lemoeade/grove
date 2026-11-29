@@ -65,9 +65,9 @@ func (a *App) RemoveRepo(r *Repo) {
 	if !slices.Contains(a.Ws.Repos, r) {
 		return
 	}
-	if r.running != nil || len(r.Queue) > 0 {
-		n := len(r.Queue)
-		if r.running != nil {
+	if r.Ops.running != nil || len(r.Ops.Queue) > 0 {
+		n := len(r.Ops.Queue)
+		if r.Ops.running != nil {
 			n++
 		}
 		a.Ask(i18n.Tf("从列表移除 %s？", r.Name), i18n.Tn("它还有 %d 条 git 操作在跑或排队，移除会中断它们。", n), i18n.T("中断并移除"), func() { a.removeRepo(r) })
@@ -241,7 +241,7 @@ func (a *App) MoveRepo(r *Repo, to int) {
 // ChooseRepoDir 弹系统的选目录对话框，把选中的目录加进列表
 // （⇧⌘O、"仓库"菜单、侧栏的 + 按钮）。对话框会阻塞，所以在 goroutine 里开。
 func (a *App) ChooseRepoDir() {
-	win, open := a.W.Win, a.W.OpenDialog
+	win, open := a.W.Win, a.W.Host.OpenDialog
 	core.Go(wsScope(a), func(context.Context) ([]string, error) {
 		return open(mygo.OpenDialogOptions{
 			Parent:      win,

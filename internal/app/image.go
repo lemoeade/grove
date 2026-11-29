@@ -37,7 +37,7 @@ func (a *App) OpenDefault(d *docs.Doc) {
 	if d == nil || d.Abs == "" {
 		return
 	}
-	if err := a.W.ShowPath(d.Abs); err != nil {
+	if err := a.W.Host.ShowPath(d.Abs); err != nil {
 		a.Ws.Toast = i18n.Tf("打不开 %s：%s", d.Title, err.Error())
 	}
 }

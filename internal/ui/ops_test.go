@@ -92,9 +92,9 @@ func TestGitOps(t *testing.T) {
 	mustText(t, tt, "加 a.txt")
 	mustClickRow(t, tt, "加 a.txt")
 	second := h.Commits[1].Hash
-	wait("提交的文件列表", func() bool { return h.FilesFor == second && !h.FilesLoading })
-	if len(h.Files) != 1 || h.Files[0].Path != "a.txt" || h.Files[0].Code != 'A' {
-		t.Fatalf("提交里的文件不对: %+v", h.Files)
+	wait("提交的文件列表", func() bool { return h.Exp.FilesFor == second && !h.Exp.FilesLoading })
+	if len(h.Exp.Files) != 1 || h.Exp.Files[0].Path != "a.txt" || h.Exp.Files[0].Code != 'A' {
+		t.Fatalf("提交里的文件不对: %+v", h.Exp.Files)
 	}
 	mustClickRow(t, tt, "a.txt")
 	wait("提交里 a.txt 的 diff", func() bool { return diffDoc(a, second) != nil })
@@ -112,7 +112,7 @@ func TestGitOps(t *testing.T) {
 	// 最新那个提交只改了一行：局部 diff 折叠大部分，全文展开整个文件；预览标签被顶掉
 	mustClickRow(t, tt, "改第 20 行")
 	first := h.Commits[0].Hash
-	wait("最新提交的文件", func() bool { return h.FilesFor == first && !h.FilesLoading })
+	wait("最新提交的文件", func() bool { return h.Exp.FilesFor == first && !h.Exp.FilesLoading })
 	mustClickRow(t, tt, "a.txt")
 	wait("最新提交的 diff", func() bool { return diffDoc(a, first) != nil })
 	d = diffDoc(a, first)
@@ -255,7 +255,7 @@ func TestGitOps(t *testing.T) {
 	// 没有上游时拉取按钮灰着；直接调（点时再查）也不跑，提示原因
 	a.Pull(r)
 	tt.Frame()
-	if r.Running() != nil || len(r.Queue) > 0 || a.Alerting() != nil {
+	if r.Running() != nil || len(uitest.Ops(r).Queue) > 0 || a.Alerting() != nil {
 		t.Error("没有上游时拉取不该跑")
 	}
 	mustText(t, tt, "没有上游")

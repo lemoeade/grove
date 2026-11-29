@@ -130,7 +130,7 @@ func graphBox(c *wui.Context, h *app.History) wui.Element {
 // histHead 是右栏历史的 HEAD 和它上面未提交的改动数：平时是这个仓库的，看着一个工作树的历史时是那个工作树的
 // （改动数没算出来是 -1），看着一个标签时是标签的提交（改动数 -1）。
 func histHead(r *app.Repo) (head string, dirty int) {
-	if r.Hist.RefKind != app.RefNone {
+	if r.Hist.At.Kind != app.RefNone {
 		return r.RefHead(), r.RefDirty()
 	}
 	return r.Extra.Head, r.Status.Count

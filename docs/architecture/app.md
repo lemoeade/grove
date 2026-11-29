@@ -92,9 +92,10 @@ belongs to the window; switching workspaces keeps only alerts.
 running git commands, debounce timers), builds a new `Workspace` with `newApp` in the same `Window` and swaps the pointer.
 
 - `Window` holds what belongs to the window and survives the switch: the window itself (`Win`, `Update`, `HasMenu`,
-  `StateDir`, `Windows`, `Slot`, `ownStore`), the renderer (`Rend`, `RenderOpen`), the settings / About windows and
-  their callbacks, the system hooks tests replace (`Trash`, `OpenURL`, `ShowPath`, `InFinder`, `OpenDialog`, `SaveDialog`,
-  `Preview`, `clock`, `fgJobs`), logs (`LogDir`, `LastCrash`), the output panel (`Output`, `BottomTab`) the dialog stack
+  `StateDir`, `Windows`, `Slot`, `ownStore`), the renderer (`Rend`, `RenderOpen`), what main hands the window
+  (`Main MainHooks`: the settings / About windows and their callbacks, `LogDir`, `LastCrash`), the system hooks tests
+  replace (`Host Host`: `Trash`, `OpenURL`, `ShowPath`, `InFinder`, `OpenDialog`, `SaveDialog`, `Preview`, `clock`,
+  `fgJobs`), the output panel (`Output`, `BottomTab`) the dialog stack
   (`dialogs`; only alerts survive a switch), the frame-phase queues (`after`, `ticked`), and `Proc`. A new per-window field goes here.
 - `Proc` (`*Process`, `app/process.go`) is the seam to the world outside the process: clipboard (`CopyText`,
   `ReadClipboard`, `CopyFiles`), `FetchImage`, `TermdStart` / `TermdLog`, `LSPOptions`, `LSPSampleMem`,
@@ -105,7 +106,13 @@ running git commands, debounce timers), builds a new `Workspace` with `newApp` i
   the first window); each window gets a copy when it is created. A test changes its own `a.W.Proc`, or `app.System` before
   it creates the App (the LSP hub and termd are built from the first window's copy). Both test packages' `TestMain`
   start from `app.System.Offline()`: an in-process clipboard, no-op file copy, no network.
-- Everything else is in `Workspace` and starts fresh. `switchTo` still carries the command palette history
+- Everything else is in `Workspace` and starts fresh. Its fields are grouped by owner: one state struct per module
+  (`Editor`, `Tree`, `Git`, `Search`, `Palette`, `Hist`, `Term`, `Probs`, `lsps`), plus `Zen ZenMode`, `Quit QuitState`
+  (the leave questions), `Net NetJobs` (Fetch / Pull all, remembered credentials, clones) and `life` (ctx, watching,
+  startup timing). `Repo` is grouped the same way: `Panel` (its Git panel section), `Hist`, `Term`, `Wt` (worktrees), `Tree`
+  (excluded files, empty-directory scan), `Ops` (the write-command queue) and `bg` (ctx, watcher, refresh bookkeeping).
+  The arch metric `app/big-structs` keeps `App`, `Window`, `Workspace`, `Repo` and every struct hanging directly off them
+  at ≤ 25 fields; when one fills up, split it by owner rather than raising the limit. `switchTo` still carries the command palette history
   (`Palette.History`) and the process-wide language server hub (`lsps.own`). `Close` cancels the old `Workspace`'s ctx.
 - A background task saves `up := a.Update` before it starts, applies its result through `up`, and checks that what it
   belongs to is still alive: `wsScope(a)` / `repoScope(a, r)` (a `core.Scope`: workspace or repository ctx plus `a.W.Update`; `keepScope(a)` has no ctx)

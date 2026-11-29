@@ -225,7 +225,7 @@ func TestHistoryGraph(t *testing.T) {
 	a.W.Shared.Settings.SolidSelection = true
 	mustClickRow(t, tt, "登录校验")
 	wait("展开登录校验", func() bool {
-		return r.Hist.Expanded != "" && r.Hist.FilesFor == r.Hist.Expanded && tt.HasText("login.txt")
+		return uitest.HistExp(r).Expanded != "" && uitest.HistExp(r).FilesFor == uitest.HistExp(r).Expanded && tt.HasText("login.txt")
 	})
 	tt.Frame()
 	expect("选中的登录校验的节点", at(gx(1), nodeY("登录校验")), rgba(th.AccentText))

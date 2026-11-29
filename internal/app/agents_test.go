@@ -47,7 +47,7 @@ func TestWtAgent(t *testing.T) {
 	a.RefreshRepo(r, WhyManual)
 	wait("读完状态", idle(r))
 	clock := time.Date(2026, 11, 4, 12, 0, 0, 0, time.UTC)
-	a.W.clock = func() time.Time { return clock }
+	a.W.Host.clock = func() time.Time { return clock }
 
 	wtB := t.TempDir()
 	main := Worktree{Worktree: git.Worktree{Path: r.Root, Main: true}}

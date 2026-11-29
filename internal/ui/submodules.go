@@ -40,7 +40,7 @@ func submoduleMenu(a *app.App, m menu, r *app.Repo, p string) {
 	}
 	m.Separator()
 	if m.Item(i18n.T("在 Finder 中显示")).Chosen() {
-		a.W.InFinder(filepath.Join(r.Root, filepath.FromSlash(p)))
+		a.W.Host.InFinder(filepath.Join(r.Root, filepath.FromSlash(p)))
 	}
 	if m.Item(i18n.T("复制 URL")).Disabled(s.URL == "").Chosen() {
 		a.W.Proc.CopyText(s.URL)

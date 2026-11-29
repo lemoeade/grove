@@ -1,4 +1,5 @@
 {
+  "app/big-structs": 0,
   "app/embeds": 0,
   "app/go-stmts": 0,
   "app/struct-copy": 0,
@@ -6,9 +7,9 @@
   "docs/st-refs": 0,
   "env-fallbacks": 0,
   "fields/app.App": 2,
-  "fields/app.Repo": 47,
-  "fields/app.Window": 36,
-  "fields/app.Workspace": 35,
+  "fields/app.Repo": 24,
+  "fields/app.Window": 23,
+  "fields/app.Workspace": 25,
   "fields/docs.Doc": 33,
   "fields/ged.Diff": 3,
   "fields/ged.diffLayer": 20,
@@ -33,6 +34,6 @@
   "ui/resting-calls": 0,
   "ui/state-writes": 0,
   "ui/useGedEditor-conds": 0,
-  "uitest/app-field-refs": 2371,
+  "uitest/app-field-refs": 2322,
   "uitest/docs-field-refs": 615
 }

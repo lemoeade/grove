@@ -139,10 +139,10 @@ func histTitle(a *app.App, c *wui.Context, r *app.Repo, avail float32) {
 	default:
 		name(r.Name)
 		switch h := r.History(); {
-		case h.RefKind == app.RefWorktree:
-			sub(iconWorktree, i18n.Tf("%s（工作树）", h.RefName), h.RefPath)
-		case h.RefKind == app.RefTag:
-			sub(iconTag, i18n.Tf("%s（标签）", h.RefName), "")
+		case h.At.Kind == app.RefWorktree:
+			sub(iconWorktree, i18n.Tf("%s（工作树）", h.At.Name), h.At.Path)
+		case h.At.Kind == app.RefTag:
+			sub(iconTag, i18n.Tf("%s（标签）", h.At.Name), "")
 		case r.Loaded && r.Err == nil && !r.Plain:
 			sub(iconBranch, r.Status.Branch, "")
 		}
@@ -224,15 +224,15 @@ func histSearch(a *app.App, c *wui.Context) {
 
 // histPills 是看工作树 / 标签 / 文件历史 / 比较时头部下面的胶囊（× 去掉）。
 func histPills(a *app.App, c *wui.Context, r *app.Repo) {
-	if r.Hist.Path == "" && r.Hist.RefKind == app.RefNone && r.Hist.Compare == nil {
+	if r.Hist.Path == "" && r.Hist.At.Kind == app.RefNone && r.Hist.Compare == nil {
 		return
 	}
 	wui.Row(c).Padding(6, 8, 2, 8).Gap(6).Shrink(0).Children(func() {
-		switch h := r.History(); h.RefKind {
+		switch h := r.History(); h.At.Kind {
 		case app.RefWorktree:
-			filterPill(c, iconWorktree, i18n.Tf("工作树：%s", h.RefName), h.RefPath, i18n.T("回到这个仓库自己的历史"), func() { a.ClearRefHistory(r) })
+			filterPill(c, iconWorktree, i18n.Tf("工作树：%s", h.At.Name), h.At.Path, i18n.T("回到这个仓库自己的历史"), func() { a.ClearRefHistory(r) })
 		case app.RefTag:
-			filterPill(c, iconTag, i18n.Tf("标签：%s", h.RefName), h.RefName+"  "+git.Short(h.Ref), i18n.T("回到这个仓库自己的历史"), func() { a.ClearRefHistory(r) })
+			filterPill(c, iconTag, i18n.Tf("标签：%s", h.At.Name), h.At.Name+"  "+git.Short(h.At.Ref), i18n.T("回到这个仓库自己的历史"), func() { a.ClearRefHistory(r) })
 		}
 		if p := r.Hist.Path; p != "" {
 			filterPill(c, iconFile, i18n.Tf("文件历史：%s", p), p, i18n.T("不再只看这个文件"), func() { a.ClearFileHistory(r) })
@@ -573,7 +573,7 @@ func histCommitRow(a *app.App, l *listLook, row wui.ListRow, r *app.Repo, ci int
 	}
 	head, _ := histHead(r)
 	left := histLeft(w)
-	open := h.Open[cm.Hash]
+	open := h.Exp.Open[cm.Hash]
 	var tail func()
 	if open {
 		tail = func() {
@@ -755,7 +755,7 @@ func refChip(c *wui.Context, r *app.Repo, ref commitRef, lane int, onAccent, tig
 	switch {
 	case strings.HasPrefix(name, "tag: "):
 		name, ic = strings.TrimPrefix(name, "tag: "), iconTag
-	case r.Hist.RefKind == app.RefNone && name == r.Status.Branch:
+	case r.Hist.At.Kind == app.RefNone && name == r.Status.Branch:
 		bg, fg = t.Accent.Alpha(0.12), t.Accent
 	}
 	maxW := float32(histChipMax)
@@ -941,7 +941,7 @@ func commitBody(a *app.App, c *wui.Context, r *app.Repo, cm git.Commit) {
 	}
 	t := c.Theme()
 	muted := t.TextMuted
-	open := r.Hist.BodyOpen == cm.Hash
+	open := r.Hist.Exp.BodyOpen == cm.Hash
 	fits := bodyFits(items, a.W.Lay.RightW)
 	shown, lines := items, 1
 	if !open {
@@ -1064,7 +1064,7 @@ func uncommittedRow(a *app.App, row wui.ListRow, r *app.Repo) {
 	el := wui.Row(c).Height(histRowH()).Tooltip(app.Tip(i18n.T("未提交的改动：在侧栏的 Git 栏里看"), "view.git"))
 	body := func() {
 		_, n := histHead(r)
-		ref := r.Hist.RefKind != app.RefNone
+		ref := r.Hist.At.Kind != app.RefNone
 		wui.Text(c, i18n.T("未提交的改动")).FontSize(13).SingleLine().Shrink(0)
 		switch {
 		case !r.Loaded || n < 0:
@@ -1234,7 +1234,7 @@ func allHistRow(a *app.App, l *listLook, row wui.ListRow, rows []app.AllHistRow)
 				break
 			}
 		}
-		open := r.Hist.Open[cm.Hash]
+		open := r.Hist.Exp.Open[cm.Hash]
 		var tail func()
 		if open {
 			tail = func() { commitCard(a, c, r, cm, allTitleLeft, true, -1) }

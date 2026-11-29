@@ -25,9 +25,9 @@ func TestSettingsWindow(t *testing.T) {
 	stateDir := t.TempDir()
 	a, tt, wait := newUI(t, testutil.Workspace(t, r0.Root), stateDir)
 	var themes []string
-	a.W.OnSettings = func(s *workspace.Settings) { themes = append(themes, s.Theme) }
+	uitest.Main(a).OnSettings = func(s *workspace.Settings) { themes = append(themes, s.Theme) }
 	opened := 0
-	a.W.OpenSettings = func() { opened++ }
+	uitest.Main(a).OpenSettings = func() { opened++ }
 	r := a.Ws.Repos[0]
 	uitest.SetBottomBar(a, true)
 	d := a.OpenFile(r, "main.go", true)

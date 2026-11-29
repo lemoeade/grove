@@ -110,8 +110,8 @@ func (a *App) askAdd(roots []string) {
 // Greet 是启动时状态栏的提示：上次崩了说一声（关于窗口里能打开崩溃日志）；否则换了版本（含第一次用）报一下版本号。
 func (a *App) Greet(version string) {
 	switch {
-	case a.W.LastCrash != "":
-		a.Ws.Toast = i18n.Tf("上次异常退出了，崩溃日志 %s 在\"关于 Grove\"里能打开", filepath.Base(a.W.LastCrash))
+	case a.W.Main.LastCrash != "":
+		a.Ws.Toast = i18n.Tf("上次异常退出了，崩溃日志 %s 在\"关于 Grove\"里能打开", filepath.Base(a.W.Main.LastCrash))
 	case a.Ws.Toast != "": // 启动时已经有要说的（最近的工作区都打不开了）
 	case a.W.Shared.AppVersion == "":
 		a.Ws.Toast = i18n.Tf("欢迎使用 Grove %s", version)

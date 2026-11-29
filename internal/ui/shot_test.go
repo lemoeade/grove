@@ -438,10 +438,10 @@ func TestScreenshotGitBar(t *testing.T) {
 	})
 	mustClickRow(t, tt, "web-client Move API calls to v2")
 	w := a.Ws.Repos[1]
-	wait("提交的文件", func() bool { return w.Hist.FilesFor != "" && !w.Hist.FilesLoading })
+	wait("提交的文件", func() bool { return uitest.HistExp(w).FilesFor != "" && !uitest.HistExp(w).FilesLoading })
 	// Git 栏里也有 src/api.ts（工作区的改动），按行选右栏里提交的那个
 	uitest.SetHistAllSel(a, slices.IndexFunc(a.AllHistRows(), func(row app.AllHistRow) bool {
-		return row.Kind == app.AllFile && row.Repo == w && w.Hist.Files[row.File].Path == "src/api.ts"
+		return row.Kind == app.AllFile && row.Repo == w && uitest.HistExp(w).Files[row.File].Path == "src/api.ts"
 	}))
 	a.OnAllHistSelected()
 	wait("提交里的 diff", func() bool { d := a.CurrentDoc(); return d != nil && d.Commit != "" && !d.Loading })
@@ -535,7 +535,7 @@ func TestScreenshotHunksHistory(t *testing.T) {
 	tt.Type("接口")
 	wait("搜索", func() bool { return r.Hist.Loaded && !r.Hist.Loading && len(r.Hist.Commits) == 2 })
 	mustClickRow(t, tt, "加用户列表接口")
-	wait("提交的文件", func() bool { return r.Hist.Expanded != "" && !r.Hist.FilesLoading })
+	wait("提交的文件", func() bool { return uitest.HistExp(r).Expanded != "" && !uitest.HistExp(r).FilesLoading })
 	mustText(t, tt, "在 GitHub 打开")
 	writeShot(t, tt, dir, "history-filter.png")
 }
@@ -717,7 +717,9 @@ func TestScreenshotHistoryGraph(t *testing.T) {
 	})
 	tt.Frame()
 	mustClickRow(t, tt, graphEnglish("合并 feature/login"))
-	wait("展开合并", func() bool { return r.Hist.Expanded != "" && r.Hist.FilesFor == r.Hist.Expanded })
+	wait("展开合并", func() bool {
+		return uitest.HistExp(r).Expanded != "" && uitest.HistExp(r).FilesFor == uitest.HistExp(r).Expanded
+	})
 	writeShot(t, tt, dir, "history-graph.png")
 }
 
@@ -895,10 +897,10 @@ func TestScreenshotWorktrees(t *testing.T) {
 	for _, r := range a.Ws.Repos {
 		a.RefreshRepo(r, app.WhyManual)
 	}
-	wait("两个仓库的状态和工作树", func() bool { return uitest.AllLoaded(a)() && len(a.Ws.Repos[0].Worktrees) == 4 })
+	wait("两个仓库的状态和工作树", func() bool { return uitest.AllLoaded(a)() && len(uitest.Wt(a.Ws.Repos[0]).List) == 4 })
 	r := a.Ws.Repos[0]
 	var fixW, searchW app.Worktree
-	for _, w := range r.Worktrees {
+	for _, w := range uitest.Wt(r).List {
 		switch w.Branch {
 		case "wt/fix-io":
 			fixW = w
@@ -909,7 +911,7 @@ func TestScreenshotWorktrees(t *testing.T) {
 	a.OpenWorktree(fixW)
 	wait("打开的 wt/fix-io", func() bool { return len(a.Ws.Repos) == 3 && uitest.AllLoaded(a)() })
 	a.ToggleWorktrees(r)
-	wait("工作树的状态", func() bool { return r.WtInfo != nil && !r.WtLoading })
+	wait("工作树的状态", func() bool { return uitest.Wt(r).Info != nil && !uitest.Wt(r).Loading })
 	a.ShowWorktreeHistory(r, searchW)
 	a.ExpandWorktree(r, searchW)
 	wait("wt/search 的历史和 main...wt/search", func() bool {

@@ -20,7 +20,7 @@ func queueButton(a *app.App, c *wui.Context, r *app.Repo) {
 	if o := r.Running(); o != nil {
 		tip = i18n.Tf("正在%s…", o.Label)
 	}
-	if n := len(r.Queue); n > 0 {
+	if n := len(r.Ops.Queue); n > 0 {
 		if tip != "" {
 			tip += "\n"
 		}
@@ -33,7 +33,7 @@ func queueButton(a *app.App, c *wui.Context, r *app.Repo) {
 	}
 	b.Children(func() {
 		wui.Spinner(c).Size(13, 13)
-		if n := len(r.Queue); n > 0 {
+		if n := len(r.Ops.Queue); n > 0 {
 			wui.Text(c, i18n.Tf("排队 %d", n)).FontSize(10.5).TextColor(t.TextMuted).SingleLine().Margin(0, 0, textNudge, 0)
 		}
 	})
@@ -48,17 +48,17 @@ func queueMenu(a *app.App, m menu, r *app.Repo) {
 			a.CancelOp(r)
 		}
 	}
-	if len(r.Queue) > 0 {
+	if len(r.Ops.Queue) > 0 {
 		m.Separator()
-		m.Item(i18n.Tf("排队 %d 条", len(r.Queue))).Disabled(true)
-		for i, o := range r.Queue {
+		m.Item(i18n.Tf("排队 %d 条", len(r.Ops.Queue))).Disabled(true)
+		for i, o := range r.Ops.Queue {
 			if m.Item(strconv.Itoa(i+1) + ". " + i18n.Tf("移出队列：%s", o.Label)).Chosen() {
 				a.Dequeue(r, i)
 				break
 			}
 		}
 	}
-	if b := a.Ws.Batch; b != nil {
+	if b := a.Ws.Net.Batch; b != nil {
 		m.Separator()
 		if m.Item(i18n.Tf("停止全部%s", b.Label)).Chosen() {
 			a.StopBatch()

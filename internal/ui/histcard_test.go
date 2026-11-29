@@ -143,7 +143,7 @@ func TestHistDayHeader(t *testing.T) {
 	tt.Frame()
 	tt.Frame()
 	mustClickRow(t, tt, "第 2 天 0")
-	wait("展开", func() bool { return h.FilesFor != "" && !h.FilesLoading })
+	wait("展开", func() bool { return h.Exp.FilesFor != "" && !h.Exp.FilesLoading })
 	tt.Frame()
 	tt.Key(0, wui.KeyDown)
 	tt.Frame()
@@ -164,7 +164,7 @@ func TestHistCard(t *testing.T) {
 	repo.Commit("改了四件事\n\n- 第一件\n- 第二件\n- 第三件\n- 第四件\n\nCo-Authored-By: Claude <noreply@anthropic.com>")
 	a, tt, wait, r := histUI(t, repo, 2)
 	mustClickRow(t, tt, "改了四件事")
-	wait("展开", func() bool { return r.Hist.FilesFor != "" && !r.Hist.FilesLoading })
+	wait("展开", func() bool { return uitest.HistExp(r).FilesFor != "" && !uitest.HistExp(r).FilesLoading })
 	tt.Frame()
 	mustText(t, tt, "第三件")
 	if tt.HasText("第四件") || tt.HasText("Co-Authored-By: Claude <noreply@anthropic.com>") {

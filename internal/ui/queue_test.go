@@ -58,7 +58,9 @@ func TestQueueUI(t *testing.T) {
 	wait("两个仓库的状态", uitest.AllLoaded(a))
 	a.Exec("view.git")
 	r := a.Ws.Repos[0]
-	allIdle := func() bool { return a.Ws.Batch == nil && uitest.Idle(a.Ws.Repos[0])() && uitest.Idle(a.Ws.Repos[1])() }
+	allIdle := func() bool {
+		return uitest.Batch(a) == nil && uitest.Idle(a.Ws.Repos[0])() && uitest.Idle(a.Ws.Repos[1])()
+	}
 
 	// 慢命令在跑，暂存全部排在后面
 	slowOp(a, r)
@@ -75,8 +77,8 @@ func TestQueueUI(t *testing.T) {
 		}
 	}
 	choose(t, tt, "1. 移出队列：暂存全部")
-	if len(r.Queue) != 0 || r.Running() == nil || !slices.Contains(outputTitles(a), "$ git add -A") {
-		t.Fatalf("移出队列：queue=%d running=%v 输出=%q", len(r.Queue), r.Running(), outputTitles(a))
+	if len(uitest.Ops(r).Queue) != 0 || r.Running() == nil || !slices.Contains(outputTitles(a), "$ git add -A") {
+		t.Fatalf("移出队列：queue=%d running=%v 输出=%q", len(uitest.Ops(r).Queue), r.Running(), outputTitles(a))
 	}
 	if countText(tt, "排队 1") != 0 {
 		t.Error("移出之后还写着排队")
@@ -95,13 +97,13 @@ func TestQueueUI(t *testing.T) {
 	// 全部抓取排在慢命令后面：状态栏有进度；点 × 停止，后面的仓库不跑
 	slowOp(a, r)
 	mustClick(t, tt, "全部抓取")
-	if a.Ws.Batch == nil || len(r.Queue) != 1 {
-		t.Fatalf("全部抓取应排在慢命令后面：batch=%v queue=%d", a.Ws.Batch, len(r.Queue))
+	if uitest.Batch(a) == nil || len(uitest.Ops(r).Queue) != 1 {
+		t.Fatalf("全部抓取应排在慢命令后面：batch=%v queue=%d", uitest.Batch(a), len(uitest.Ops(r).Queue))
 	}
 	mustText(t, tt, "抓取 1/2：demo…")
 	mustClick(t, tt, "停止全部抓取")
-	if a.Ws.Batch != nil || len(r.Queue) != 0 || r.Running() == nil {
-		t.Fatalf("停止：batch=%v queue=%d running=%v", a.Ws.Batch, len(r.Queue), r.Running())
+	if uitest.Batch(a) != nil || len(uitest.Ops(r).Queue) != 0 || r.Running() == nil {
+		t.Fatalf("停止：batch=%v queue=%d running=%v", uitest.Batch(a), len(uitest.Ops(r).Queue), r.Running())
 	}
 	mustText(t, tt, "全部抓取已停止：成功 0 个，跳过 1 个，没跑 1 个")
 	if tt.HasText("抓取 1/2：demo…") {
@@ -114,8 +116,8 @@ func TestQueueUI(t *testing.T) {
 	mustText(t, tt, "还有 git 命令在跑")
 	mustText(t, tt, "demo：慢命令 还没跑完。退出会中断正在跑的、不跑排着的。")
 	mustClick(t, tt, "取消")
-	if a.Ws.Leave != nil || a.Ws.ForceClose || r.Running() == nil {
-		t.Fatalf("取消了还要退出：%+v %v", a.Ws.Leave, a.Ws.ForceClose)
+	if uitest.Leave(a) != nil || uitest.ForceClose(a) || r.Running() == nil {
+		t.Fatalf("取消了还要退出：%+v %v", uitest.Leave(a), uitest.ForceClose(a))
 	}
 	a.CancelOp(r)
 	wait("取消", allIdle)
@@ -162,8 +164,8 @@ func TestRecentWorkspacesUI(t *testing.T) {
 		t.Errorf("列出了现在这个工作区：%q", menu)
 	}
 	choose(t, tt, itemA)
-	if a.Ws.WsPath != wsA || a.Ws.Leave != nil {
-		t.Fatalf("没换到甲：%s %+v", a.Ws.WsPath, a.Ws.Leave)
+	if a.Ws.WsPath != wsA || uitest.Leave(a) != nil {
+		t.Fatalf("没换到甲：%s %+v", a.Ws.WsPath, uitest.Leave(a))
 	}
 	wait("甲的状态", func() bool { return uitest.Idle(a.Ws.Repos[0])() })
 
@@ -177,8 +179,8 @@ func TestRecentWorkspacesUI(t *testing.T) {
 	mustText(t, tt, "关掉终端？")
 	mustText(t, tt, "“sleep”还在运行，关掉终端会结束它。")
 	mustClick(t, tt, "取消")
-	if a.Ws.Leave != nil || a.Ws.WsPath != wsA || p.Term == nil {
-		t.Fatalf("取消了还是换了：%+v %s", a.Ws.Leave, a.Ws.WsPath)
+	if uitest.Leave(a) != nil || a.Ws.WsPath != wsA || p.Term == nil {
+		t.Fatalf("取消了还是换了：%+v %s", uitest.Leave(a), a.Ws.WsPath)
 	}
 	mustClick(t, tt, "工作区 甲")
 	choose(t, tt, itemB)

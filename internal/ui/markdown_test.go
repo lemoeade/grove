@@ -63,7 +63,7 @@ func TestMarkdownPreview(t *testing.T) {
 	stateDir := t.TempDir()
 	a, tt, wait := newUI(t, ws, stateDir)
 	var opened []string
-	a.W.OpenURL = func(u string) error { opened = append(opened, u); return nil }
+	uitest.Host(a).OpenURL = func(u string) error { opened = append(opened, u); return nil }
 	r := a.Ws.Repos[0]
 	a.OpenFile(r, "docs/guide.md", true)
 	a.RequestFocus(app.FocusEditor)

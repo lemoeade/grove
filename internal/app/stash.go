@@ -124,7 +124,7 @@ func (a *App) ToggleStash(r *Repo, s git.Stash) {
 	}
 	r.Panel.StashOpen[s.Hash] = true
 	a.syncChangeSel()
-	if _, ok := r.StashFiles[s.Hash]; ok {
+	if _, ok := r.Panel.StashFiles[s.Hash]; ok {
 		return
 	}
 	root := r.Root
@@ -140,17 +140,17 @@ func (a *App) ToggleStash(r *Repo, s git.Stash) {
 			a.Fail(i18n.T("读贮藏的文件失败"), err)
 			return
 		}
-		if r.StashFiles == nil {
-			r.StashFiles = map[string][]git.Change{}
+		if r.Panel.StashFiles == nil {
+			r.Panel.StashFiles = map[string][]git.Change{}
 		}
-		r.StashFiles[s.Hash] = fs
+		r.Panel.StashFiles[s.Hash] = fs
 		a.syncChangeSel()
 	})
 }
 
 // StashLoading 是这条贮藏展开着、文件还在读。
 func (r *Repo) StashLoading(hash string) bool {
-	_, ok := r.StashFiles[hash]
+	_, ok := r.Panel.StashFiles[hash]
 	return r.Panel.StashOpen[hash] && !ok
 }
 
@@ -164,9 +164,9 @@ func (r *Repo) syncStashOpen() {
 			delete(r.Panel.StashOpen, h)
 		}
 	}
-	for h := range r.StashFiles {
+	for h := range r.Panel.StashFiles {
 		if !has(h) {
-			delete(r.StashFiles, h)
+			delete(r.Panel.StashFiles, h)
 		}
 	}
 }
@@ -176,7 +176,7 @@ func (r *Repo) InStash(ch git.Change) bool {
 	if ch.Kind != git.InCommit {
 		return false
 	}
-	for _, fs := range r.StashFiles {
+	for _, fs := range r.Panel.StashFiles {
 		if slices.ContainsFunc(fs, func(f git.Change) bool { return f.Commit == ch.Commit }) {
 			return true
 		}
@@ -186,7 +186,7 @@ func (r *Repo) InStash(ch git.Change) bool {
 
 // OpenWeb 用浏览器打开仓库在托管网站上的一个网页。
 func (a *App) OpenWeb(u string) {
-	if err := a.W.OpenURL(u); err != nil {
+	if err := a.W.Host.OpenURL(u); err != nil {
 		a.Fail(i18n.T("打开网页失败"), err)
 	}
 }

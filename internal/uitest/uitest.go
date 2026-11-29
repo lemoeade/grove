@@ -59,10 +59,10 @@ func Start(t testing.TB, ws, stateDir string, build func(a *app.App) func(*wui.C
 	})
 	q := testutil.NewQueue()
 	a.W.Update = q.Post
-	a.W.OpenURL = func(string) error { return nil }
-	a.W.ShowPath = func(string) error { return nil }
-	a.W.InFinder = func(string) {}
-	a.W.Preview = func(string) error { return nil }
+	a.W.Host.OpenURL = func(string) error { return nil }
+	a.W.Host.ShowPath = func(string) error { return nil }
+	a.W.Host.InFinder = func(string) {}
+	a.W.Host.Preview = func(string) error { return nil }
 	t.Cleanup(a.Close)
 	tt := wui.NewTester(build(a), 1440, 880)
 	tt.SetLocale(i18n.Locale())
@@ -137,7 +137,7 @@ func AllLoaded(a *app.App) func() bool {
 
 // Idle 是仓库没有在跑的操作、也没有在读状态。
 func Idle(r *app.Repo) func() bool {
-	return func() bool { return r.Busy == "" && len(r.Queue) == 0 && !r.Loading && r.Loaded }
+	return func() bool { return r.Ops.Busy == "" && len(r.Ops.Queue) == 0 && !r.Loading && r.Loaded }
 }
 
 // SetSettings 改设置，和在设置窗口里改一样走 SettingsChanged。
@@ -352,3 +352,45 @@ func Peek(a *app.App) app.Peek { return a.Ws.Editor.Peek }
 
 // PeekDoc 是就地看改动的那个标签，没开是 nil。
 func PeekDoc(a *app.App) *docs.Doc { return a.Ws.Editor.Peek.Doc }
+
+// Host 是窗口和系统打交道的接缝，测试换成记录的版本。
+func Host(a *app.App) *app.Host { return &a.W.Host }
+
+// Main 是 main 给窗口的钩子和目录。
+func Main(a *app.App) *app.MainHooks { return &a.W.Main }
+
+// Zen 是禅模式开着。
+func Zen(a *app.App) bool { return a.Ws.Zen.On }
+
+// Batch 是正在跑的全部抓取 / 拉取，nil 为没有。
+func Batch(a *app.App) *app.Batch { return a.Ws.Net.Batch }
+
+// Clones 是正在跑的克隆。
+func Clones(a *app.App) []*app.Clone { return a.Ws.Net.Clones }
+
+// SetClones 换掉正在跑的克隆（画侧栏顶上的克隆行用）。
+func SetClones(a *app.App, cs []*app.Clone) { a.Ws.Net.Clones = cs }
+
+// Leave 是退出或换工作区之前在问的，nil 为没有。
+func Leave(a *app.App) *app.Leave { return a.Ws.Quit.Leave }
+
+// ForceClose 是问完了要退出、这次关窗口不再拦。
+func ForceClose(a *app.App) bool { return a.Ws.Quit.Force }
+
+// Wt 是仓库的 Git 工作树（列表、懒算的信息、自己是不是链接的工作树）。
+func Wt(r *app.Repo) *app.RepoWorktrees { return &r.Wt }
+
+// Ops 是仓库的 git 写命令队列。
+func Ops(r *app.Repo) *app.OpQueue { return &r.Ops }
+
+// RepoTree 是文件树在仓库上记的（按 files.exclude 藏了多少……）。
+func RepoTree(r *app.Repo) *app.RepoTree { return &r.Tree }
+
+// StashFiles 是读过的贮藏改了的文件（按 Stash.Hash）。
+func StashFiles(r *app.Repo) map[string][]git.Change { return r.Panel.StashFiles }
+
+// HistExp 是仓库历史里展开着的提交和它的文件。
+func HistExp(r *app.Repo) *app.HistExpand { return &r.Hist.Exp }
+
+// HistAt 是仓库历史在看的别处（工作树的分支、标签）。
+func HistAt(r *app.Repo) *app.HistRef { return &r.Hist.At }

@@ -417,7 +417,7 @@ func (a *App) readDoc(d *docs.Doc, fresh bool) {
 	case docs.Diff:
 		ctx := context.Background()
 		if r := a.RepoFor(root); r != nil {
-			ctx = r.ctx // 切工作区、移除仓库时没读完的 diff 不读了
+			ctx = r.bg.ctx // 切工作区、移除仓库时没读完的 diff 不读了
 		}
 		limit := git.MaxDiffBytes
 		if docs.IsImage(ch.Path) {
@@ -766,7 +766,7 @@ func (a *App) ChooseFiles() {
 	if r := a.Current(); r != nil {
 		dir = r.Root
 	}
-	win, open := a.W.Win, a.W.OpenDialog
+	win, open := a.W.Win, a.W.Host.OpenDialog
 	core.Go(wsScope(a), func(context.Context) ([]string, error) {
 		return open(mygo.OpenDialogOptions{
 			Parent:      win,

@@ -76,15 +76,15 @@ func TestFetchAllPullAll(t *testing.T) {
 				return false
 			}
 		}
-		return a.Ws.Batch == nil
+		return a.Ws.Net.Batch == nil
 	}
 	a.RefreshAll(WhyManual)
 	wait("三个仓库的状态", allIdle)
 
 	// 全部抓取：按 Git 栏的顺序一个跑完再下一个；bad 失败不挡后面的
 	a.Exec("git.fetchAll")
-	b := a.Ws.Batch
-	if b == nil || b.Total != 3 || b.Cur != a.Ws.Repos[0] || a.Ws.Repos[0].Busy != "抓取" || a.Ws.Repos[1].Busy != "" {
+	b := a.Ws.Net.Batch
+	if b == nil || b.Total != 3 || b.Cur != a.Ws.Repos[0] || a.Ws.Repos[0].Ops.Busy != "抓取" || a.Ws.Repos[1].Ops.Busy != "" {
 		t.Fatalf("应从第一个仓库开始：%+v", b)
 	}
 	a.Exec("git.fetchAll") // 跑着时再按：提示，不排第二遍
@@ -140,8 +140,8 @@ func TestQueueCancel(t *testing.T) {
 	// 同一个仓库：第二条排在第一条后面；取消第一条，第二条接着跑
 	slowOp(a, r)
 	a.StageAll(r)
-	if r.Running() == nil || r.Running().Label != "慢命令" || len(r.Queue) != 1 {
-		t.Fatalf("应一条在跑一条排队：%v %d", r.Running(), len(r.Queue))
+	if r.Running() == nil || r.Running().Label != "慢命令" || len(r.Ops.Queue) != 1 {
+		t.Fatalf("应一条在跑一条排队：%v %d", r.Running(), len(r.Ops.Queue))
 	}
 	a.Exec("git.cancel")
 	wait("取消后跑排着的", func() bool { return idle(r)() && r.Status.Staged == 2 })
@@ -173,12 +173,12 @@ func TestQueueCancel(t *testing.T) {
 	wait("读状态", idle(r))
 	slowOp(a, r)
 	a.FetchAll()
-	if len(r.Queue) != 1 || a.Ws.Batch == nil {
-		t.Fatalf("抓取应排在慢命令后面：%d", len(r.Queue))
+	if len(r.Ops.Queue) != 1 || a.Ws.Net.Batch == nil {
+		t.Fatalf("抓取应排在慢命令后面：%d", len(r.Ops.Queue))
 	}
 	a.Exec("git.stopAll")
-	if a.Ws.Batch != nil || len(r.Queue) != 0 || a.Ws.Toast != "全部抓取已停止：成功 0 个，跳过 1 个" {
-		t.Errorf("停止：batch=%v queue=%d toast=%q", a.Ws.Batch, len(r.Queue), a.Ws.Toast)
+	if a.Ws.Net.Batch != nil || len(r.Ops.Queue) != 0 || a.Ws.Toast != "全部抓取已停止：成功 0 个，跳过 1 个" {
+		t.Errorf("停止：batch=%v queue=%d toast=%q", a.Ws.Net.Batch, len(r.Ops.Queue), a.Ws.Toast)
 	}
 	if w := a.WritesRunning(); len(w) != 1 || w[0] != "demo：慢命令" {
 		t.Errorf("还在跑的：%v", w)

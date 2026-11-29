@@ -18,7 +18,7 @@ const HistDebounce = 250 * time.Millisecond
 // logQuery 是读这个仓库的历史时用的筛选，日期还没认（hq.resolveDates 在后台填）。
 func (a *App) logQuery(r *Repo) (git.LogQuery, HistQuery) {
 	h := &r.Hist
-	q := git.LogQuery{All: a.W.Lay.HistBranches, Path: h.Path, Follow: h.Path != "" && !h.PathDir, Rev: h.Ref}
+	q := git.LogQuery{All: a.W.Lay.HistBranches, Path: h.Path, Follow: h.Path != "" && !h.PathDir, Rev: h.At.Ref}
 	hq := ParseHistQuery(a.Ws.Hist.Query)
 	hq.apply(&q)
 	return q, hq
@@ -37,7 +37,7 @@ func (a *App) HistQueryErr() string {
 	}
 	bad := ParseHistQuery(raw).Bad
 	for _, r := range a.Ws.Repos {
-		if h := &r.Hist; h.query == raw {
+		if h := &r.Hist; h.src.query == raw {
 			for _, d := range h.BadDates {
 				if !slices.Contains(bad, d) {
 					bad = append(bad, d)
@@ -61,7 +61,7 @@ func (a *App) ReloadHistories() {
 	a.Ws.Hist.typing.stop()
 	q := strings.TrimSpace(a.Ws.Hist.Query)
 	for _, r := range a.Ws.Repos {
-		if h := &r.Hist; (h.Loaded || h.Loading) && (h.query != q || h.all != a.W.Lay.HistBranches || h.agent != a.Ws.Hist.Agent || h.path != h.Path || h.ref != h.Ref) {
+		if h := &r.Hist; (h.Loaded || h.Loading) && (h.src.query != q || h.src.all != a.W.Lay.HistBranches || h.src.agent != a.Ws.Hist.Agent || h.src.path != h.Path || h.src.ref != h.At.Ref) {
 			a.LoadHistory(r, true)
 		}
 	}

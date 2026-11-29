@@ -40,8 +40,8 @@ func TestOngoingBanner(t *testing.T) {
 	}
 	closeMenu(t, tt)
 	mustClick(t, tt, "继续合并") // 灰的：点了什么都不做
-	if r.Busy != "" || len(r.Queue) != 0 || a.Ws.Toast != "" {
-		t.Fatalf("灰的继续被点了: busy %q toast %q", r.Busy, a.Ws.Toast)
+	if uitest.Ops(r).Busy != "" || len(uitest.Ops(r).Queue) != 0 || a.Ws.Toast != "" {
+		t.Fatalf("灰的继续被点了: busy %q toast %q", uitest.Ops(r).Busy, a.Ws.Toast)
 	}
 	mustClick(t, tt, "放弃")
 	mustText(t, tt, "中止 merge 里进行到一半的合并？")
@@ -91,7 +91,7 @@ func TestOngoingBanner(t *testing.T) {
 	closeMenu(t, tt)
 	mustClick(t, tt, "跳过")
 	mustText(t, tt, "跳过 rebase 停在的这个提交？")
-	if r.Busy != "" {
+	if uitest.Ops(r).Busy != "" {
 		t.Fatal("问的时候就跑了")
 	}
 	mustClick(t, tt, "跳过这个提交")

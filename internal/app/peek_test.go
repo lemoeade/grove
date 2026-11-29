@@ -115,7 +115,7 @@ func TestPeekStage(t *testing.T) {
 	a.Ws.Editor.Peek.sel = d.Selection()
 	d.Insert("x")
 	a.PeekStage()
-	if r.Busy != "" || len(r.Queue) != 0 {
+	if r.Ops.Busy != "" || len(r.Ops.Queue) != 0 {
 		t.Fatal("没保存不该暂存")
 	}
 	d.Exec(text.Undo)

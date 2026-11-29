@@ -92,11 +92,12 @@ type PaletteItem struct {
 
 // PaletteState 是面板的状态。
 type PaletteState struct {
-	Open  bool
-	Text  string
-	Sel   int
-	Items []PaletteItem
-	Note  string // 输入框下面的一行提示（怎么用、没有匹配、不能跳行的原因……）
+	olCache olCache // 快速打开"名字@符号"读的没开着的文件的大纲（palettesym.go）
+	Open    bool
+	Text    string
+	Sel     int
+	Items   []PaletteItem
+	Note    string // 输入框下面的一行提示（怎么用、没有匹配、不能跳行的原因……）
 
 	History []string // 跑过的 git 命令的参数，最新的在最后
 	sig     string   // 上次算 Items 时的输入和文件数，变了才重算

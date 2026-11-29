@@ -52,7 +52,7 @@ func TestCommitAllStageFails(t *testing.T) {
 	}
 	r.Panel.CommitMsg = "不该提交"
 	a.Commit(r)
-	wait("暂存失败", func() bool { return r.Busy == "" && len(r.Queue) == 0 && a.Alerting() != nil })
+	wait("暂存失败", func() bool { return r.Ops.Busy == "" && len(r.Ops.Queue) == 0 && a.Alerting() != nil })
 	os.Remove(lock)
 	wait("读完状态", idle(r))
 	if got := testutil.GitOut(t, root, "rev-parse", "HEAD"); got != head {
@@ -78,17 +78,17 @@ func TestCommitAllBlocked(t *testing.T) {
 	if a.Ws.Toast != i18n.T("正在读状态，稍后再提交") {
 		t.Errorf("读状态时的提示：%q", a.Ws.Toast)
 	}
-	r.running = &Op{Label: "别的命令"}
+	r.Ops.running = &Op{Label: "别的命令"}
 	if why := CommitWhy(r); why != i18n.T("有 git 命令在跑") {
 		t.Errorf("跑命令时的原因：%q", why)
 	}
 	a.Commit(r)
-	r.running = nil
+	r.Ops.running = nil
 	if a.Ws.Toast != i18n.T("有 git 命令在跑") {
 		t.Errorf("跑命令时的提示：%q", a.Ws.Toast)
 	}
-	if got := testutil.GitOut(t, root, "rev-parse", "HEAD"); got != head || len(r.Queue) != 0 {
-		t.Errorf("被拦的提交跑了：%s 队列 %d", got, len(r.Queue))
+	if got := testutil.GitOut(t, root, "rev-parse", "HEAD"); got != head || len(r.Ops.Queue) != 0 {
+		t.Errorf("被拦的提交跑了：%s 队列 %d", got, len(r.Ops.Queue))
 	}
 }
 

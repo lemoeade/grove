@@ -422,10 +422,10 @@ func SettingsView(a *app.App) func(c *wui.Context) {
 						}
 						m.Separator()
 						if m.Item(i18n.T("导出…")).Chosen() {
-							a.ExportSettings(a.W.SettingsWin)
+							a.ExportSettings(a.W.Main.SettingsWin)
 						}
 						if m.Item(i18n.T("导入…")).Chosen() {
-							a.ImportSettings(a.W.SettingsWin)
+							a.ImportSettings(a.W.Main.SettingsWin)
 						}
 						m.Separator()
 						if m.Item(i18n.T("恢复默认…")).Chosen() {
@@ -676,7 +676,7 @@ func localUsageLine(a *app.App, c *wui.Context) {
 		wui.Text(c, msg).FontSize(11.5).TextColor(c.Theme().TextMuted)
 		if linkButton(c, i18n.T("在访达中显示"), i18n.T("本地历史的目录")).Clicked() {
 			if d := a.LocalHistDir(); d != "" {
-				a.W.InFinder(d)
+				a.W.Host.InFinder(d)
 			}
 		}
 	})

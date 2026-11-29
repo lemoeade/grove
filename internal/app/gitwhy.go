@@ -302,7 +302,7 @@ func CommitWhy(r *Repo) string {
 		return i18n.T("有冲突的文件，先解决")
 	case !r.CommitsAll():
 		return i18n.T("没有已暂存的改动")
-	case r.Running() != nil || len(r.Queue) > 0:
+	case r.Running() != nil || len(r.Ops.Queue) > 0:
 		return i18n.T("有 git 命令在跑")
 	}
 	return ""

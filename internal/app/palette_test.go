@@ -276,8 +276,8 @@ func TestPaletteCommands(t *testing.T) {
 	n := len(a.W.Output)
 	a.W.Lay.BottomBar, a.Ws.Toast = false, "" // toast 平时由界面取走
 	a.AcceptPalette(0)
-	if p.Open || r.Busy != "git rev-parse --show-toplevel" {
-		t.Fatalf("应关掉面板并开始跑：open=%v busy=%q", p.Open, r.Busy)
+	if p.Open || r.Ops.Busy != "git rev-parse --show-toplevel" {
+		t.Fatalf("应关掉面板并开始跑：open=%v busy=%q", p.Open, r.Ops.Busy)
 	}
 	wait("git 命令", func() bool { return idle(r)() && len(a.W.Output) > n })
 	last := a.W.Output[len(a.W.Output)-1]
@@ -311,8 +311,8 @@ func TestPaletteCommands(t *testing.T) {
 	// 还在跑时第二条排队，跑完一条跑下一条，输出按顺序记
 	a.RunCommand(r, "rev-parse HEAD~0")
 	a.RunCommand(r, "status --short")
-	if r.Busy != "git rev-parse HEAD~0" || len(r.Queue) != 1 || r.Queue[0].Label != "git status --short" {
-		t.Fatalf("应排队：busy=%q queue=%d", r.Busy, len(r.Queue))
+	if r.Ops.Busy != "git rev-parse HEAD~0" || len(r.Ops.Queue) != 1 || r.Ops.Queue[0].Label != "git status --short" {
+		t.Fatalf("应排队：busy=%q queue=%d", r.Ops.Busy, len(r.Ops.Queue))
 	}
 	wait("排队的两条", func() bool { return idle(r)() && len(a.W.Output) >= n+4 })
 	if a, b := a.W.Output[n+2].Title, a.W.Output[n+3].Title; a != "$ git rev-parse HEAD~0" || b != "$ git status --short" {
@@ -348,8 +348,8 @@ func TestPaletteFileSymbols(t *testing.T) {
 	if len(p.Items) != 2 || p.Items[1].Kind != ItemSymbol || !strings.HasSuffix(p.Items[1].Text, "Start") || !p.Items[1].Under || p.Items[1].Detail != "第 5 行" {
 		t.Fatalf("svc@start：%v %+v", itemTexts(p.Items), p.Items)
 	}
-	if len(a.Ws.olCache.keys) != 1 {
-		t.Fatalf("缓存 %d 个", len(a.Ws.olCache.keys))
+	if len(a.Ws.Palette.olCache.keys) != 1 {
+		t.Fatalf("缓存 %d 个", len(a.Ws.Palette.olCache.keys))
 	}
 	p.Text = "svc@"
 	a.UpdatePalette()

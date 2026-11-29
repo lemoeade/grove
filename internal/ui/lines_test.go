@@ -79,8 +79,8 @@ func TestLineStaging(t *testing.T) {
 	// 选的都是没改的行：说一声，什么也不跑
 	pick(text.DiffNew, 0, 1)
 	mustClick(t, tt, "暂存选中的行")
-	if !tt.HasText("选中的行里没有改动") || r.Busy != "" {
-		t.Errorf("只选了没改的行：toast=%q busy=%q", a.Ws.Toast, r.Busy)
+	if !tt.HasText("选中的行里没有改动") || uitest.Ops(r).Busy != "" {
+		t.Errorf("只选了没改的行：toast=%q busy=%q", a.Ws.Toast, uitest.Ops(r).Busy)
 	}
 
 	// Esc 取消选择

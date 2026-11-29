@@ -42,8 +42,8 @@ func (a *App) SettingsChanged() {
 // ApplySettings 换语言，把外观和语言交给窗口（main 里给的 OnSettings，套到每个窗口上）；启动时和设置改了之后调。
 func (a *App) ApplySettings() {
 	i18n.Set(a.W.Shared.Settings.Lang)
-	if a.W.OnSettings != nil {
-		a.W.OnSettings(&a.W.Shared.Settings)
+	if a.W.Main.OnSettings != nil {
+		a.W.Main.OnSettings(&a.W.Shared.Settings)
 	}
 }
 

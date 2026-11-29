@@ -146,7 +146,7 @@ func TestLSPStatusItem(t *testing.T) {
 	}
 	// 设置：开设置窗口，翻到"语言服务器"页
 	opened := 0
-	a.W.OpenSettings = func() { opened++ }
+	uitest.Main(a).OpenSettings = func() { opened++ }
 	t.Cleanup(func() { settingsWant = "" })
 	open(i18n.T("语言服务器设置…"))
 	if opened != 1 || settingsWant != lspPageName {

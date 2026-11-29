@@ -82,7 +82,7 @@ func TestBlameGutter(t *testing.T) {
 	// 单击：右栏历史里选中、展开它
 	tt.ClickAt(bob.X+bob.W/2, bob.Y+bob.H/2)
 	tt.Frame()
-	wait("历史里选中", func() bool { return r.Hist.Expanded == h[1] })
+	wait("历史里选中", func() bool { return uitest.HistExp(r).Expanded == h[1] })
 	if !uitest.RightBar(a) || a.W.Lay.HistAll {
 		t.Errorf("右栏没切到当前仓库的历史：RightBar=%v HistAll=%v", uitest.RightBar(a), a.W.Lay.HistAll)
 	}

@@ -70,7 +70,7 @@ func (a *App) MarkdownLink(d *docs.Doc, u string) {
 			a.Ws.Toast = i18n.Tf("不打开这个链接：%s", u)
 			return
 		}
-		if err := a.W.OpenURL(u); err != nil {
+		if err := a.W.Host.OpenURL(u); err != nil {
 			a.Fail(i18n.T("打开链接失败"), err)
 		}
 	case scheme != "" && scheme != "file":

@@ -235,7 +235,7 @@ func buildCommands() []*Command {
 		{ID: "view.right", Title: "右栏（历史）", Group: "视图", Mods: alt | cmd, Key: ui.KeyB,
 			Checked: func(a *App) bool { return a.W.Lay.RightBar }, Run: func(a *App) { a.ToggleArea(&a.W.Lay.RightBar) }},
 		{ID: "view.zen", Title: "禅模式", Group: "视图", Mods: ctrl | cmd, Key: ui.KeyZ,
-			Checked: func(a *App) bool { return a.Ws.Zen }, Run: (*App).ToggleZen},
+			Checked: func(a *App) bool { return a.Ws.Zen.On }, Run: (*App).ToggleZen},
 		{ID: "view.zoomIn", Title: "放大", Group: "视图", Sep: true, Mods: cmd, Key: ui.KeyEqual, Run: (*App).ZoomIn},
 		{ID: "view.zoomOut", Title: "缩小", Group: "视图", Mods: cmd, Key: ui.KeyMinus, Run: (*App).ZoomOut},
 		{ID: "view.zoomReset", Title: "实际大小", Group: "视图", Mods: cmd, Key: ui.Key0, Enabled: (*App).Zoomed, Run: (*App).ZoomReset},
@@ -334,7 +334,7 @@ func buildCommands() []*Command {
 		{ID: "git.cancel", Title: "取消正在跑的 git 命令", Group: "Git",
 			Enabled: func(a *App) bool { r := a.Current(); return r != nil && r.Running() != nil }, Run: withRepo((*App).CancelOp)},
 		{ID: "git.stopAll", Title: "停止全部抓取 / 拉取", Group: "Git",
-			Enabled: func(a *App) bool { return a.Ws.Batch != nil }, Run: (*App).StopBatch},
+			Enabled: func(a *App) bool { return a.Ws.Net.Batch != nil }, Run: (*App).StopBatch},
 		{ID: "git.stageAll", Title: "暂存全部", Group: "Git", Sep: true, Enabled: hasRepo, Why: repoWhy(StageAllWhy), Run: withRepo((*App).StageAll)},
 		{ID: "git.unstageAll", Title: "取消全部暂存", Group: "Git", Enabled: hasRepo, Why: repoWhy(UnstageAllWhy), Run: withRepo((*App).UnstageAll)},
 		{ID: "git.discardAll", Title: "丢弃所有未暂存改动…", Group: "Git", Enabled: hasRepo, Why: repoWhy(DiscardAllWhy), Run: withRepo((*App).DiscardAll)},
@@ -389,15 +389,15 @@ func buildCommands() []*Command {
 
 		// 应用菜单（菜单栏最左边那个）
 		&Command{ID: "app.about", Title: "关于 Grove", Group: AppGroup, Run: func(a *App) {
-			if a.W.OpenAbout != nil {
-				a.W.OpenAbout()
+			if a.W.Main.OpenAbout != nil {
+				a.W.Main.OpenAbout()
 			}
 		}},
 		&Command{ID: "app.checkUpdates", Title: "检查更新…", Group: AppGroup,
 			Enabled: func(a *App) bool { return a.W.Proc.Updates != nil }, Run: (*App).CheckUpdates},
 		&Command{ID: "app.settings", Title: "设置…", Group: AppGroup, Sep: true, Mods: cmd, Key: ui.KeyComma, Run: func(a *App) {
-			if a.W.OpenSettings != nil {
-				a.W.OpenSettings()
+			if a.W.Main.OpenSettings != nil {
+				a.W.Main.OpenSettings()
 			}
 		}},
 		&Command{ID: "app.settingsJSON", Title: "编辑设置文件（JSON）…", Group: AppGroup, Run: (*App).OpenSettingsDoc},

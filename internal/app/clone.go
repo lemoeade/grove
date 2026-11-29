@@ -141,7 +141,7 @@ func (a *App) cloneParent() string {
 
 // ChooseCloneParent 弹系统的选目录对话框选"放到"（对话框里的"选择…"）；对话框会阻塞，所以在 goroutine 里开。
 func (a *App) ChooseCloneParent() {
-	win, open := a.W.Win, a.W.OpenDialog
+	win, open := a.W.Win, a.W.Host.OpenDialog
 	d := a.CloneDlg()
 	if d == nil {
 		return
@@ -217,7 +217,7 @@ func (a *App) CloneErrs() (parentErr, nameErr string) {
 	case strings.ContainsAny(name, "/\\") || name == "." || name == "..":
 		nameErr = i18n.T("目录名里不能有 /")
 	case parentErr != "" || parent == "":
-	case slices.ContainsFunc(a.Ws.Clones, func(c *Clone) bool { return c.Dest == d.Dest() }):
+	case slices.ContainsFunc(a.Ws.Net.Clones, func(c *Clone) bool { return c.Dest == d.Dest() }):
 		nameErr = i18n.T("正在往这个目录克隆")
 	case !emptyOrMissing(d.Dest()):
 		nameErr = i18n.T("已经有这个目录了，而且不是空的")
@@ -256,7 +256,7 @@ func (a *App) StartClone() {
 	up := a.W.Update
 	cl.ask = a.askRegister(nil, cl.Name, up)
 	env := askEnv(cl.ask)
-	a.Ws.Clones = append(a.Ws.Clones, cl)
+	a.Ws.Net.Clones = append(a.Ws.Net.Clones, cl)
 	core.Spawn(func() { // 不用 core.Go：一路推进度要回主线程好几次
 		var last time.Time
 		out, err := git.RunStream(ctx, cl.Parent, env, cl.ask.keep, func(s string) {
@@ -280,7 +280,7 @@ func (a *App) StartClone() {
 
 // cloneDone 是克隆跑完（主线程）：成功的加进列表并选中，失败的出错框（带 git.Explain 的说明），取消的只 toast。
 func (a *App) cloneDone(cl *Clone, out string, err error) {
-	a.Ws.Clones = slices.DeleteFunc(a.Ws.Clones, func(c *Clone) bool { return c == cl })
+	a.Ws.Net.Clones = slices.DeleteFunc(a.Ws.Net.Clones, func(c *Clone) bool { return c == cl })
 	if cl.ask.canceled && err != nil {
 		err = git.ErrCanceled
 	}

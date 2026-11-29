@@ -47,7 +47,7 @@ func TestDirTip(t *testing.T) {
 	// 保存过、状态重读了（文件列表没整棵读）：先给上次的，后台重算（大小变了跟着变）
 	os.WriteFile(filepath.Join(root, "d", "x.txt"), []byte(strings.Repeat("x", 110)), 0o644)
 	at, gen := r.LoadedAt, r.Files.Gen.Count()
-	r.hints.noteFile("d/x.txt")
+	r.bg.hints.noteFile("d/x.txt")
 	a.RefreshRepo(r, WhySave)
 	wait("状态重读", func() bool { return idle(r)() && !r.LoadedAt.Equal(at) })
 	if !r.Files.Gen.Is(gen) {
@@ -92,8 +92,8 @@ func TestEmptyDirsLazy(t *testing.T) {
 	if has("ign") {
 		t.Fatal("被忽略的空目录也放进来了")
 	}
-	if r.emptyRead[""] != r.Files.Gen.Count() || r.emptyRead["keep"] != r.Files.Gen.Count() {
-		t.Fatalf("读过的：%v", r.emptyRead)
+	if r.Tree.emptyRead[""] != r.Files.Gen.Count() || r.Tree.emptyRead["keep"] != r.Files.Gen.Count() {
+		t.Fatalf("读过的：%v", r.Tree.emptyRead)
 	}
 
 	// 展开 outer：读它那一层
@@ -102,7 +102,7 @@ func TestEmptyDirsLazy(t *testing.T) {
 
 	// 增量刷新时冒出来的新目录：只算它自己，里面的不往下找
 	os.MkdirAll(filepath.Join(root, "fresh", "kid"), 0o755)
-	r.hints.dirs = append(r.hints.dirs, "fresh")
+	r.bg.hints.dirs = append(r.bg.hints.dirs, "fresh")
 	a.RefreshRepo(r, WhyWatchFiles)
 	wait("新目录", func() bool { return idle(r)() && has("fresh") })
 	if has("fresh/kid") {

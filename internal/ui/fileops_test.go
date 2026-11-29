@@ -21,7 +21,7 @@ func TestTreeFileOps(t *testing.T) {
 	a, tt, wait := newUI(t, ws, "")
 	trashDir := t.TempDir()
 	var trashed []string
-	a.W.Trash = func(p string) error {
+	uitest.Host(a).Trash = func(p string) error {
 		trashed = append(trashed, p)
 		return os.Rename(p, filepath.Join(trashDir, filepath.Base(p)))
 	}

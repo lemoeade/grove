@@ -29,7 +29,7 @@ func TestStashAndWeb(t *testing.T) {
 	a, tt, wait := newUI(t, ws, "")
 	showGroups(a)
 	var opened []string
-	a.W.OpenURL = func(u string) error { opened = append(opened, u); return nil }
+	uitest.Host(a).OpenURL = func(u string) error { opened = append(opened, u); return nil }
 	r := a.Ws.Repos[0]
 	a.Exec("view.git")
 	a.RefreshRepo(r, app.WhyManual)
@@ -136,7 +136,7 @@ func TestStashAndWeb(t *testing.T) {
 	wait("文件树", func() bool { return r.Files.Loaded && tt.HasText("a.txt") })
 	mustRightClickRow(t, tt, "a.txt", "更多", "在 GitHub 打开")
 	mustClickRow(t, tt, "初始提交")
-	wait("展开", func() bool { return r.Hist.Expanded != "" && !r.Hist.FilesLoading })
+	wait("展开", func() bool { return uitest.HistExp(r).Expanded != "" && !uitest.HistExp(r).FilesLoading })
 	mustClickRow(t, tt, "在 GitHub 打开")
 	want := []string{"https://github.com/me/stash-demo", "https://github.com/me/stash-demo/blob/" + head + "/a.txt",
 		"https://github.com/me/stash-demo/commit/" + head}
@@ -161,7 +161,7 @@ func TestGitGroupsHiddenByDefault(t *testing.T) {
 	r := a.Ws.Repos[0]
 	a.Exec("view.git")
 	a.RefreshRepo(r, app.WhyManual)
-	wait("git status", func() bool { return uitest.Idle(r)() && len(r.Worktrees) == 1 && len(r.Extra.Stashes) == 1 })
+	wait("git status", func() bool { return uitest.Idle(r)() && len(uitest.Wt(r).List) == 1 && len(r.Extra.Stashes) == 1 })
 	tt.Frame()
 	if r.GitOpen() {
 		t.Error("干净、只有工作树的仓库不该自动展开")

@@ -453,7 +453,7 @@ func (w *Windows) Closed(a *App) {
 // CanClose 在窗口 a 要关时调（OnClose）：没什么要问的、或已经问完了就让它关；否则拦下来先问（RequestLeave("")）。
 // 退出时关到它才发现有要问的（刚改的），就接着一个个问。
 func (w *Windows) CanClose(a *App) bool {
-	if a.Ws.ForceClose || !a.mustAsk() {
+	if a.Ws.Quit.Force || !a.mustAsk() {
 		return true
 	}
 	if w.ending {

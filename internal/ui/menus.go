@@ -53,7 +53,7 @@ func wsMenu(a *app.App, m menu) {
 	}
 	m.Separator()
 	if m.Item(i18n.T("在 Finder 中显示工作区文件")).Disabled(none).Chosen() {
-		a.W.InFinder(a.Ws.WsPath)
+		a.W.Host.InFinder(a.Ws.WsPath)
 	}
 	if m.Item(i18n.T("复制工作区文件路径")).Disabled(none).Chosen() {
 		a.W.Proc.CopyText(a.Ws.WsPath)
@@ -62,7 +62,7 @@ func wsMenu(a *app.App, m menu) {
 
 // gitMenu 是标题栏"更多 git 操作"菜单，和菜单栏的 Git 菜单一样。
 func gitMenu(a *app.App, m menu, r *app.Repo) {
-	if r.Running() != nil || len(r.Queue) > 0 {
+	if r.Running() != nil || len(r.Ops.Queue) > 0 {
 		queueMenu(a, m, r)
 		m.Separator()
 	}
@@ -385,7 +385,7 @@ func repoMenu(a *app.App, m menu, r *app.Repo, tree bool) {
 		a.SearchIn(r, "")
 	}
 	if m.Item(i18n.T("在 Finder 中显示")).Chosen() {
-		a.W.InFinder(r.Root)
+		a.W.Host.InFinder(r.Root)
 	}
 	if m.Item(i18n.T("复制路径")).Chosen() {
 		a.W.Proc.CopyText(r.Root)
@@ -463,7 +463,7 @@ func repoMoreItems(a *app.App, m menu, r *app.Repo, tree bool) {
 		if m.Item(i18n.T("显示被忽略的文件")).Checked(a.W.Shared.Settings.ShowIgnored).Chosen() {
 			a.ToggleShowIgnored()
 		}
-		if r.Linked && m.Item(i18n.T("打开主仓库")).Disabled(r.MainRoot == "").Chosen() {
+		if r.Wt.Linked && m.Item(i18n.T("打开主仓库")).Disabled(r.Wt.MainRoot == "").Chosen() {
 			a.OpenMainRepo(r)
 		}
 	}
@@ -544,7 +544,7 @@ func fileMenu(a *app.App, m menu, r *app.Repo, row files.Row) {
 	}
 	m.Separator()
 	if m.Item(i18n.T("在 Finder 中显示")).Chosen() {
-		a.W.InFinder(full)
+		a.W.Host.InFinder(full)
 	}
 	if m.Item(i18n.T("复制路径")).Chosen() {
 		a.W.Proc.CopyText(full)
@@ -636,7 +636,7 @@ func linkedMenu(a *app.App, m menu, r *app.Repo, row files.Row) {
 	}
 	m.Separator()
 	if m.Item(i18n.T("在 Finder 中显示")).Chosen() {
-		a.W.InFinder(full)
+		a.W.Host.InFinder(full)
 	}
 	if m.Item(i18n.T("复制路径")).Chosen() {
 		a.W.Proc.CopyText(full)
@@ -823,7 +823,7 @@ func changeMenu(a *app.App, m menu, r *app.Repo, ch git.Change) {
 		m.Separator()
 	}
 	if m.Item(i18n.T("在 Finder 中显示")).Chosen() {
-		a.W.InFinder(full)
+		a.W.Host.InFinder(full)
 	}
 	if m.Item(i18n.T("复制路径")).Chosen() {
 		a.W.Proc.CopyText(full)
@@ -1090,7 +1090,7 @@ func pathItems(a *app.App, m menu, d *docs.Doc) {
 	}
 	m.Separator()
 	if m.Item(i18n.T("在 Finder 中显示")).Chosen() {
-		a.W.InFinder(d.Abs)
+		a.W.Host.InFinder(d.Abs)
 	}
 	if u, ok := a.WebLines(d); u != "" && m.Item(i18n.Tf("在 %s 打开这几行", a.WebOf(a.RepoOf(d)).Site())).Disabled(!ok).Chosen() {
 		a.OpenWeb(u)
@@ -1102,7 +1102,7 @@ func pathItems(a *app.App, m menu, d *docs.Doc) {
 
 // openWithDefault 用默认应用打开 path：经 a.ShowPath（测试里换掉），打不开的弹应用自己的提示。
 func openWithDefault(a *app.App, path string) {
-	if err := a.W.ShowPath(path); err != nil {
+	if err := a.W.Host.ShowPath(path); err != nil {
 		a.Fail(i18n.T("打不开文件"), err)
 	}
 }

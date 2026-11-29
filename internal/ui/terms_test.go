@@ -521,8 +521,8 @@ func TestRunCommandToTerminal(t *testing.T) {
 	}
 	out := len(a.W.Output)
 	a.AcceptPalette(0)
-	if a.Ws.Toast != "git bisect log：要交互，已在终端里运行" || !uitest.BottomBar(a) || a.W.BottomTab != app.BottomTerminal || len(r.Queue) != 0 {
-		t.Fatalf("toast %q，底栏 %v，队列 %d", a.Ws.Toast, uitest.BottomBar(a), len(r.Queue))
+	if a.Ws.Toast != "git bisect log：要交互，已在终端里运行" || !uitest.BottomBar(a) || a.W.BottomTab != app.BottomTerminal || len(uitest.Ops(r).Queue) != 0 {
+		t.Fatalf("toast %q，底栏 %v，队列 %d", a.Ws.Toast, uitest.BottomBar(a), len(uitest.Ops(r).Queue))
 	}
 	// 敲的字在输入行里、回了车（后面又出了提示符）
 	ran := func(p *app.TermPane, cmd string) func() bool {
@@ -538,7 +538,7 @@ func TestRunCommandToTerminal(t *testing.T) {
 	}
 	_, _, p := a.ActivePane()
 	wait("终端里跑了", ran(p, "git bisect log"))
-	if len(a.W.Output) != out || len(r.Queue) != 0 || !slices.Contains(a.Ws.Palette.History, "bisect log") {
+	if len(a.W.Output) != out || len(uitest.Ops(r).Queue) != 0 || !slices.Contains(a.Ws.Palette.History, "bisect log") {
 		t.Fatalf("输出栏 %d → %d，历史 %v", out, len(a.W.Output), a.Ws.Palette.History)
 	}
 

@@ -182,7 +182,7 @@ func startWorktrees(a *app.App, c *wui.Context) {
 	}
 	var items []item
 	for _, r := range a.Ws.Repos {
-		for _, w := range r.Worktrees {
+		for _, w := range r.Wt.List {
 			if !w.Main && !w.Bare && !w.Prunable {
 				items = append(items, item{r, w})
 			}
@@ -203,7 +203,7 @@ func startWorktrees(a *app.App, c *wui.Context) {
 				wui.Text(c, it.r.Name).FontSize(11.5).TextColor(t.TextMuted).SingleLine()
 				wui.Spacer(c).Grow(1)
 				var bits []string
-				if x := it.r.WtInfo[it.w.Path]; x != nil && x.Err == nil {
+				if x := it.r.Wt.Info[it.w.Path]; x != nil && x.Err == nil {
 					if x.Dirty > 0 {
 						bits = append(bits, i18n.Tn("%d 个改动", x.Dirty))
 					}
