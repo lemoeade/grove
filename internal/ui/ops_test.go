@@ -22,7 +22,7 @@ import (
 
 // diffDoc 是当前标签，当它是读完了的、指定提交（空 = 工作区）的 Diff 标签时。
 func diffDoc(a *app.App, commit string) *docs.Doc {
-	d := a.CurrentDoc()
+	d := a.Ed().CurrentDoc()
 	if d == nil || d.Kind != docs.Diff || d.Loading || d.Commit != commit || d.DiffModel == nil {
 		return nil
 	}
@@ -41,7 +41,7 @@ func TestGitOps(t *testing.T) {
 	}
 	r := a.Ws.Repos[0]
 	a.Exec("view.git")
-	a.RefreshRepo(r, app.WhyManual)
+	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	if r.Status.Branch != "main" || r.Status.Unstaged != 1 || r.Status.Untracked != 1 || r.Status.Staged != 0 {
 		t.Fatalf("初始状态不对: %+v", r.Status)
@@ -234,11 +234,11 @@ func TestGitOps(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if a.Confirming() == nil || !tt.HasText("删除未跟踪的 u.txt？") {
-		t.Fatalf("没弹确认: confirm=%v texts=%q", a.Confirming(), tt.Texts())
+	if a.Win().Confirming() == nil || !tt.HasText("删除未跟踪的 u.txt？") {
+		t.Fatalf("没弹确认: confirm=%v texts=%q", a.Win().Confirming(), tt.Texts())
 	}
 	mustClickRow(t, tt, "取消")
-	if a.Confirming() != nil || a.Confirming() != nil {
+	if a.Win().Confirming() != nil || a.Win().Confirming() != nil {
 		t.Error("取消后确认框还在")
 	}
 	if _, err := os.Stat(filepath.Join(root, "u.txt")); err != nil {
@@ -253,9 +253,9 @@ func TestGitOps(t *testing.T) {
 	mustText(t, tt, "工作区干净")
 
 	// 没有上游时拉取按钮灰着；直接调（点时再查）也不跑，提示原因
-	a.Pull(r)
+	a.Ops().Pull(r)
 	tt.Frame()
-	if r.Running() != nil || len(uitest.Ops(r).Queue) > 0 || a.Alerting() != nil {
+	if r.Running() != nil || len(uitest.Ops(r).Queue) > 0 || a.Win().Alerting() != nil {
 		t.Error("没有上游时拉取不该跑")
 	}
 	mustText(t, tt, "没有上游")
@@ -298,7 +298,7 @@ func TestHistoryPaging(t *testing.T) {
 	}
 	a, tt, wait := newUI(t, ws, "")
 	r := a.Ws.Repos[0]
-	a.RefreshRepo(r, app.WhyManual)
+	a.Repos().RefreshRepo(r, app.WhyManual)
 	h := &r.Hist
 	wait("历史第一页", func() bool { return h.Loaded && !h.Loading })
 	if len(h.Commits) != git.LogPage || h.Done {

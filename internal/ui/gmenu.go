@@ -225,7 +225,7 @@ func isMenuKey(ev wui.InputEvent) bool {
 func openTreeMenuByKey(a *app.App, c *wui.Context, rows []app.TreeRow, list, root wui.Rect, now time.Time) {
 	wsOf(a).treeTip.Dismiss()
 	gmenuMeasure(wsOf(a), c)
-	owner, build := any(treeOwner{Blank: true}), func(m menu) { treeMenu(a.W.Settings(), a.Ws.Repos, a, m) }
+	owner, build := any(treeOwner{Blank: true}), func(m menu) { treeMenu(a.W.Settings(), a.Ws.Repos, a.Tree(), m) }
 	x, y := list.X+8, list.Y+4
 	if i := a.Ws.Tree.Sel; i >= 0 && i < len(rows) {
 		if r, ok := wsOf(a).treeSpans[i]; ok && r.H > 0 && r.Y+r.H > list.Y && r.Y < list.Y+list.H {

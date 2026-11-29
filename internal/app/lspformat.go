@@ -16,11 +16,11 @@ import (
 // 回来时缓冲区还是那个、那一版才一步套上（和外部命令一样走 formatDoc 的 then：格式化文档、保存时格式化都一样）。
 // 没有开着的服务器、没就绪、不支持、出错、超时都是 formatFailed，说原因，不退回外部命令。
 // 一个文件交给了几个服务器（ty + ruff）时用第一个支持格式化的（主服务器在前）；都不支持才说不支持。
-func (a *App) lspFormat(d *docs.Doc, lang string, then func(res formatOutcome, msg string)) {
+func (lm LSPMod) lspFormat(d *docs.Doc, lang string, then func(res formatOutcome, msg string)) {
 	var reg *lspReg
 	if d != nil && d.Buf != nil {
-		a.SyncLSP(d)
-		reg = a.Ws.lsps.docs[d.Buf]
+		lm.SyncLSP(d)
+		reg = lm.a.Ws.lsps.docs[d.Buf]
 	}
 	if reg == nil || !reg.attached() {
 		then(formatFailed, i18n.Tf("%s 设成用语言服务器格式化，但没有开着的语言服务器", lang))
@@ -49,14 +49,14 @@ func (a *App) lspFormat(d *docs.Doc, lang string, then func(res formatOutcome, m
 		}
 		return
 	}
-	size, tabs := a.IndentOf(d)
-	doc := a.lspDoc(d, reg)
+	size, tabs := lm.a.MD().IndentOf(d)
+	doc := lm.lspDoc(d, reg)
 	FormatOf(d).Running = true
 	buf := d.Buf
-	timeout := a.W.Proc.FormatTimeout // 包级开关在主线程上读好
+	timeout := lm.a.W.Proc.FormatTimeout // 包级开关在主线程上读好
 	name := srv.Name()
 	// 不挂会取消的 scope：apply 总要跑（清 Formatting、调 then；标签没了它自己认出来走 formatGone），和原来一样
-	core.Go(keepScope(a), func(context.Context) (lsp.Formatting, error) {
+	core.Go(keepScope(lm.a), func(context.Context) (lsp.Formatting, error) {
 		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		res, err := srv.Formatting(ctx, doc, lsp.FormatOptions{TabSize: size, InsertSpaces: !tabs})
 		cancel()
@@ -64,7 +64,7 @@ func (a *App) lspFormat(d *docs.Doc, lang string, then func(res formatOutcome, m
 	}, func(res lsp.Formatting, err error) {
 		FormatOf(d).Running = false
 		switch {
-		case a.GroupOf(d) == nil:
+		case lm.a.Ed().GroupOf(d) == nil:
 			then(formatGone, "")
 		case errors.Is(err, context.DeadlineExceeded):
 			then(formatFailed, i18n.Tf("%s 格式化超时，没有格式化", name))

@@ -61,11 +61,11 @@ func TestOpenFileTextBeforeBase(t *testing.T) {
 	r.Write("a.go", "package a\n\nfunc A() { println() }\n")
 	a, wait := newTestApp(t, testutil.Workspace(t, r.Root))
 	repo := a.Ws.Repos[0]
-	a.RefreshRepo(repo, WhyManual)
+	a.Repos().RefreshRepo(repo, WhyManual)
 	wait("仓库读完", idle(repo))
 	g := gateBlobs(t)
 
-	d := a.OpenFile(repo, "a.go", true)
+	d := a.Ed().OpenFile(repo, "a.go", true)
 	wait("文字", func() bool { return !d.Loading && d.Buf != nil })
 	wait("开始读基准", func() bool { return g.count() == 1 })
 	if !d.BasePending || d.Base != nil || d.DiffBase() != d.Buf || DocHunks(d) != nil { // 文字自己占着装订线
@@ -124,7 +124,7 @@ func TestOpenVersionTextBeforeBase(t *testing.T) {
 	r.Commit("二")
 	a, wait := newTestApp(t, testutil.Workspace(t, r.Root))
 	repo := a.Ws.Repos[0]
-	a.RefreshRepo(repo, WhyManual)
+	a.Repos().RefreshRepo(repo, WhyManual)
 	wait("仓库读完", idle(repo))
 	cs, err := git.Log(context.Background(), r.Root, 0, 1, git.LogQuery{})
 	if err != nil || len(cs) == 0 {
@@ -135,7 +135,7 @@ func TestOpenVersionTextBeforeBase(t *testing.T) {
 		t.Fatalf("提交里的文件：%v %v", files, err)
 	}
 	g := gateBlobs(t)
-	d := a.OpenVersion(repo, files[0])
+	d := a.Ed().OpenVersion(repo, files[0])
 	wait("文字", func() bool { return !d.Loading && d.Buf != nil })
 	if !d.BasePending || d.Base != nil {
 		t.Fatal("父提交的那份还没回来")
@@ -159,7 +159,7 @@ func TestSlowLoadAfterDelay(t *testing.T) {
 	}
 	a, wait := newTestApp(t, testutil.Workspace(t, dir))
 	start := time.Now()
-	d := a.OpenPath(fifo)
+	d := a.Ed().OpenPath(fifo)
 	// 主线程最多等 quickLoad 就回来（issue #50：读得快的同步放上，读得慢的照旧在后台读），不卡死
 	if took := time.Since(start); took > a.W.Proc.QuickLoad+testutil.Budget(500*time.Millisecond) {
 		t.Fatalf("打开读不完的文件在主线程上等了 %v", took)
@@ -192,15 +192,15 @@ func TestGutterHeldWithoutBase(t *testing.T) {
 	}
 	a, wait := newTestApp(t, testutil.Workspace(t, r.Root))
 	repo := a.Ws.Repos[0]
-	a.RefreshRepo(repo, WhyManual)
+	a.Repos().RefreshRepo(repo, WhyManual)
 	wait("仓库读完", idle(repo))
 
-	d := a.OpenFile(repo, "new.go", true)
+	d := a.Ed().OpenFile(repo, "new.go", true)
 	wait("未跟踪的文件", func() bool { return !d.Loading && !d.BasePending })
 	if d.Base != nil || d.DiffBase() != d.Buf || DocHunks(d) != nil {
 		t.Fatalf("未跟踪：base=%v 占位=%v hunks=%d", d.Base != nil, d.DiffBase() == d.Buf, len(DocHunks(d)))
 	}
-	o := a.OpenPath(out)
+	o := a.Ed().OpenPath(out)
 	wait("仓库外的文件", func() bool { return !o.Loading && !o.BasePending })
 	if o.DiffBase() != nil {
 		t.Fatal("仓库外的文件不留改动条那一条")
@@ -218,10 +218,10 @@ func TestDiffQuickLoad(t *testing.T) {
 	r.Write("a.go", "package a\n\nvar A = 1\n")
 	a, wait := newTestApp(t, testutil.Workspace(t, r.Root))
 	repo := a.Ws.Repos[0]
-	a.RefreshRepo(repo, WhyManual)
+	a.Repos().RefreshRepo(repo, WhyManual)
 	wait("仓库读完", idle(repo))
 
-	d := a.OpenDiff(repo, repo.Status.Changes[0], false)
+	d := a.Ed().OpenDiff(repo, repo.Status.Changes[0], false)
 	if d.Loading || d.DiffModel == nil {
 		t.Fatalf("打开后还没放上：loading=%v diff=%v", d.Loading, d.DiffModel != nil)
 	}

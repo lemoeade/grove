@@ -22,8 +22,8 @@ func TestReplacePreviewText(t *testing.T) {
 	s.Replace = "bar"
 
 	// 没开着的：读盘解码，CRLF 原样留在 Raw 里；磁盘不动
-	a.PreviewReplace(matchAt(t, s, "disk.txt", 2, 2), false)
-	d := a.CurrentDoc()
+	a.Search().PreviewReplace(matchAt(t, s, "disk.txt", 2, 2), false)
+	d := a.Ed().CurrentDoc()
 	if d.Kind != docs.ReplacePreview || d.Title != "替换预览: disk.txt" || d.DiffModel == nil || d.DiffModel.Editable {
 		t.Fatalf("标签 kind=%v title=%q diff=%v", d.Kind, d.Title, d.DiffModel)
 	}
@@ -41,8 +41,8 @@ func TestReplacePreviewText(t *testing.T) {
 	}
 
 	// 开着、改了没存：旧的一边是缓冲区（多出来的第 3 行不在结果里，不换），缓冲区不动
-	a.PreviewReplace(matchAt(t, s, "dirty.go", 1, 0), false)
-	d = a.CurrentDoc()
+	a.Search().PreviewReplace(matchAt(t, s, "dirty.go", 1, 0), false)
+	d = a.Ed().CurrentDoc()
 	if string(d.Raw[0]) != "foo 1\nfoo 2\nfoo 3\n" || string(d.Raw[1]) != "bar 1\nbar 2\nfoo 3\n" {
 		t.Fatalf("dirty.go 两边 %q → %q", d.Raw[0], d.Raw[1])
 	}
@@ -51,17 +51,17 @@ func TestReplacePreviewText(t *testing.T) {
 	}
 
 	// 同一个文件再预览一次是同一个标签；关掉不进 ⇧⌘T
-	n := len(a.AllDocs())
-	a.PreviewReplaceFirst() // 第一个有结果的是 clean.go
-	if d = a.CurrentDoc(); d.Rel != "clean.go" || string(d.Raw[1]) != "bar bar\n" {
+	n := len(a.Ed().AllDocs())
+	a.Search().PreviewReplaceFirst() // 第一个有结果的是 clean.go
+	if d = a.Ed().CurrentDoc(); d.Rel != "clean.go" || string(d.Raw[1]) != "bar bar\n" {
 		t.Fatalf("“预览”开了 %s：%q", d.Rel, d.Raw[1])
 	}
-	a.PreviewReplace(matchAt(t, s, "clean.go", 1, 4), true)
-	if len(a.AllDocs()) != n+1 || a.CurrentDoc() != d {
-		t.Errorf("又开了一个标签：%d → %d", n, len(a.AllDocs()))
+	a.Search().PreviewReplace(matchAt(t, s, "clean.go", 1, 4), true)
+	if len(a.Ed().AllDocs()) != n+1 || a.Ed().CurrentDoc() != d {
+		t.Errorf("又开了一个标签：%d → %d", n, len(a.Ed().AllDocs()))
 	}
-	a.RemoveDoc(d)
-	if a.CanReopen() {
+	a.Ed().RemoveDoc(d)
+	if a.Ed().CanReopen() {
 		t.Error("关掉的替换预览进了 ⇧⌘T")
 	}
 }
@@ -81,8 +81,8 @@ func TestReplacePreviewRegexp(t *testing.T) {
 	s := &a.Ws.Search
 	searchFor(t, a, wait, search.Query{Text: `f(o+)`, Regexp: true})
 	s.Replace = "<$1>"
-	a.PreviewReplace(matchAt(t, s, "far.txt", 26, 2), true)
-	d := a.CurrentDoc()
+	a.Search().PreviewReplace(matchAt(t, s, "far.txt", 26, 2), true)
+	d := a.Ed().CurrentDoc()
 	want := strings.Replace(strings.Replace(string(d.Raw[0]), "a foo b", "a <oo> b", 1), "c fooo d", "c <ooo> d", 1)
 	if string(d.Raw[1]) != want {
 		t.Fatalf("新的一边 %q", d.Raw[1])
@@ -100,53 +100,53 @@ func TestReplacePreviewStale(t *testing.T) {
 	s := &a.Ws.Search
 	searchFor(t, a, wait, search.Query{Text: "foo"})
 	s.Replace = "bar"
-	a.PreviewReplace(matchAt(t, s, "disk.txt", 1, 2), true)
-	d := a.CurrentDoc()
+	a.Search().PreviewReplace(matchAt(t, s, "disk.txt", 1, 2), true)
+	d := a.Ed().CurrentDoc()
 	disk := filepath.Join(one.Root, "disk.txt")
-	if a.PreviewStale(d) || a.PreviewCount(d) != 2 {
-		t.Fatalf("刚生成的：stale=%v count=%d", a.PreviewStale(d), a.PreviewCount(d))
+	if a.Search().PreviewStale(d) || a.Search().PreviewCount(d) != 2 {
+		t.Fatalf("刚生成的：stale=%v count=%d", a.Search().PreviewStale(d), a.Search().PreviewCount(d))
 	}
 
 	// 改了替换词：旧了，点替换不动
 	s.Replace = "baz"
-	if !a.PreviewStale(d) {
+	if !a.Search().PreviewStale(d) {
 		t.Fatal("改了替换词还不算旧")
 	}
-	a.ReplaceFromPreview(d)
+	a.Search().ReplaceFromPreview(d)
 	if got := mustRead(t, disk); got != "x foo\r\ny foo\r\n" {
 		t.Fatalf("旧的预览换了：%q", got)
 	}
-	a.RegenPreview(d)
-	if a.PreviewStale(d) || string(d.Raw[1]) != "x baz\r\ny baz\r\n" {
-		t.Fatalf("重新生成：stale=%v %q", a.PreviewStale(d), d.Raw[1])
+	a.Search().RegenPreview(d)
+	if a.Search().PreviewStale(d) || string(d.Raw[1]) != "x baz\r\ny baz\r\n" {
+		t.Fatalf("重新生成：stale=%v %q", a.Search().PreviewStale(d), d.Raw[1])
 	}
 
 	// 排除了一处：旧了；重新生成之后只换剩下那处
-	a.DismissMatch(matchAt(t, s, "disk.txt", 1, 2))
-	if !a.PreviewStale(d) {
+	a.Search().DismissMatch(matchAt(t, s, "disk.txt", 1, 2))
+	if !a.Search().PreviewStale(d) {
 		t.Fatal("排除了还不算旧")
 	}
-	a.RegenPreview(d)
-	if a.PreviewCount(d) != 1 || string(d.Raw[1]) != "x foo\r\ny baz\r\n" {
-		t.Fatalf("排除后：%d 处 %q", a.PreviewCount(d), d.Raw[1])
+	a.Search().RegenPreview(d)
+	if a.Search().PreviewCount(d) != 1 || string(d.Raw[1]) != "x foo\r\ny baz\r\n" {
+		t.Fatalf("排除后：%d 处 %q", a.Search().PreviewCount(d), d.Raw[1])
 	}
 
 	// 从预览替换：写盘、关掉预览
-	a.ReplaceFromPreview(d)
+	a.Search().ReplaceFromPreview(d)
 	if got := mustRead(t, disk); got != "x foo\r\ny baz\r\n" {
 		t.Fatalf("换完：%q", got)
 	}
-	for _, x := range a.AllDocs() {
+	for _, x := range a.Ed().AllDocs() {
 		if x == d {
 			t.Fatal("换完预览还开着")
 		}
 	}
 
 	// 重搜：别的文件的预览也旧了
-	a.PreviewReplace(matchAt(t, s, "clean.go", 1, 0), false)
-	d = a.CurrentDoc()
+	a.Search().PreviewReplace(matchAt(t, s, "clean.go", 1, 0), false)
+	d = a.Ed().CurrentDoc()
 	searchFor(t, a, wait, search.Query{Text: "foo"})
-	if !a.PreviewStale(d) {
+	if !a.Search().PreviewStale(d) {
 		t.Error("重搜之后还不算旧")
 	}
 }

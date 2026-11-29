@@ -153,7 +153,7 @@ func TestScreenshotMedia(t *testing.T) {
 		tt.SetScale(2)
 		tt.SetTitleBar(shotBar)
 		r := a.Ws.Repos[0]
-		a.RefreshRepo(r, app.WhyManual)
+		a.Repos().RefreshRepo(r, app.WhyManual)
 		wait("git status", uitest.Idle(r))
 		return a, tt, wait
 	}
@@ -168,7 +168,7 @@ func TestScreenshotMedia(t *testing.T) {
 	}
 	open := func(a *app.App, wait func(string, func() bool), rel string) {
 		t.Helper()
-		d := a.OpenFile(a.Ws.Repos[0], rel, true)
+		d := a.Ed().OpenFile(a.Ws.Repos[0], rel, true)
 		wait(rel+" 打开", func() bool { return uitest.Ready(d) })
 	}
 
@@ -178,9 +178,9 @@ func TestScreenshotMedia(t *testing.T) {
 	shots(tt, "svg-preview")
 
 	a, tt, wait = fresh()
-	d := a.OpenFile(a.Ws.Repos[0], "assets/photo.png", true)
+	d := a.Ed().OpenFile(a.Ws.Repos[0], "assets/photo.png", true)
 	wait("photo.png", func() bool { return d.Image != nil && !d.Loading })
-	a.RequestFocus(app.FocusEditor)
+	a.Win().RequestFocus(app.FocusEditor)
 	tt.Frame()
 	tt.Frame()
 	mustClick(t, tt, "100%")
@@ -190,8 +190,8 @@ func TestScreenshotMedia(t *testing.T) {
 	shots(tt, "image-zoom")
 
 	a, tt, wait = fresh()
-	a.ShowDiffFor(a.Ws.Repos[0], "assets/icon.png")
-	wait("icon.png 的 diff", func() bool { d := a.CurrentDoc(); return d != nil && !d.Loading && d.ImgDiff != nil })
+	a.Ed().ShowDiffFor(a.Ws.Repos[0], "assets/icon.png")
+	wait("icon.png 的 diff", func() bool { d := a.Ed().CurrentDoc(); return d != nil && !d.Loading && d.ImgDiff != nil })
 	shots(tt, "image-diff")
 
 	a, tt, wait = fresh()
@@ -226,9 +226,9 @@ func TestScreenshotMedia(t *testing.T) {
 	}
 
 	a, tt, wait = fresh()
-	d = a.OpenFile(a.Ws.Repos[0], "src/main.go", true)
+	d = a.Ed().OpenFile(a.Ws.Repos[0], "src/main.go", true)
 	wait("main.go", func() bool { return uitest.Ready(d) })
-	a.RequestFocus(app.FocusEditor)
+	a.Win().RequestFocus(app.FocusEditor)
 	tt.Frame()
 	tt.Frame()
 	d.GoTo(text.Pos{Line: 7, Col: 1})
@@ -259,9 +259,9 @@ func TestScreenshotMedia(t *testing.T) {
 	}
 
 	a, tt, wait = fresh()
-	d = a.OpenFile(a.Ws.Repos[0], "src/long.go", true)
+	d = a.Ed().OpenFile(a.Ws.Repos[0], "src/long.go", true)
 	wait("long.go", func() bool { return uitest.Ready(d) })
-	a.RequestFocus(app.FocusEditor)
+	a.Win().RequestFocus(app.FocusEditor)
 	tt.Frame()
 	tt.Frame()
 	viewOf(d).ed.ScrollToLine(60)

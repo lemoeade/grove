@@ -25,7 +25,7 @@ func TestGitWhyMenus(t *testing.T) {
 	r := a.Ws.Repos[0]
 	a.UseRepo(r)
 	a.Exec("view.git")
-	a.RefreshRepo(r, app.WhyManual)
+	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("状态", uitest.Idle(r))
 	tt.Frame()
 
@@ -44,7 +44,7 @@ func TestGitWhyMenus(t *testing.T) {
 	// 领先 1：推送能用
 	repo.Write("b.txt", "b\n")
 	repo.Commit("ahead")
-	a.RefreshRepo(r, app.WhyManual)
+	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("领先", func() bool { return uitest.Idle(r)() && r.Status.Ahead == 1 })
 	tt.Frame()
 	mustClickRow(t, tt, "Git 操作")
@@ -53,7 +53,7 @@ func TestGitWhyMenus(t *testing.T) {
 	}
 	// 菜单开着时别人（另一个 agent）推了：刷新成和 origin 一致
 	repo.Git("push", "-q")
-	a.RefreshRepo(r, app.WhyManual)
+	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("一致", func() bool { return uitest.Idle(r)() && r.Status.Ahead == 0 })
 	a.Ws.Toast = ""
 	// 菜单画在窗口里（SetMenuPresentation），每帧重建：推送跟着状态变灰、标签里写原因，选不了

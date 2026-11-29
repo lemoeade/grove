@@ -106,8 +106,8 @@ func (s *SearchState) UndoReplaceTip() string {
 }
 
 // UndoReplace 问过之后撤销上次替换：直接写了盘的文件写回替换前的内容。
-func (a *App) UndoReplace() {
-	u := a.Ws.Search.lastReplace
+func (sm SearchMod) UndoReplace() {
+	u := sm.a.Ws.Search.lastReplace
 	if u == nil {
 		return
 	}
@@ -123,18 +123,18 @@ func (a *App) UndoReplace() {
 	} else {
 		msg += i18n.T("。替换之后又改过的文件不动。")
 	}
-	a.Ask(title, msg, i18n.T("撤销"), func() {
-		if a.Ws.Search.lastReplace != u {
-			a.Ws.Toast = i18n.T("问的时候又替换或重构了一次，没有撤销")
+	sm.a.Ask(title, msg, i18n.T("撤销"), func() {
+		if sm.a.Ws.Search.lastReplace != u {
+			sm.a.Ws.Toast = i18n.T("问的时候又替换或重构了一次，没有撤销")
 			return
 		}
-		a.undoReplace(u)
+		sm.undoReplace(u)
 	})
 }
 
 // undoReplace 写回 u 里还是替换完那个样子的文件，刷新这些仓库，结果里重搜这些文件（不在结果里了的插回去）。
-func (a *App) undoReplace(u *replaceUndo) {
-	s := &a.Ws.Search
+func (sm SearchMod) undoReplace(u *replaceUndo) {
+	s := &sm.a.Ws.Search
 	s.lastReplace = nil
 	type repoLog struct {
 		n      int
@@ -149,7 +149,7 @@ func (a *App) undoReplace(u *replaceUndo) {
 	find := s.Done && s.matcher != nil && s.Res.Err == nil
 	var buf []byte
 	for _, f := range u.files {
-		r := a.RepoFor(f.root)
+		r := sm.a.RepoFor(f.root)
 		if r == nil {
 			changed++
 			continue
@@ -171,14 +171,14 @@ func (a *App) undoReplace(u *replaceUndo) {
 				l.lines = append(l.lines, i18n.Tf("%s：替换之后改过了，没动", f.rel))
 			}
 			continue
-		case a.openDocModified(f.root, f.rel):
+		case sm.openDocModified(f.root, f.rel):
 			changed++
 			l.lines = append(l.lines, i18n.Tf("%s：在编辑器里改了还没保存，没动", f.rel))
 			continue
 		}
-		keep := u.refactor && a.keepsHistory(abs) // 重构写进去的那份已经记过；写回的这份也记一条
+		keep := u.refactor && sm.a.Hist().keepsHistory(abs) // 重构写进去的那份已经记过；写回的这份也记一条
 		if keep {
-			if _, err := a.LocalHist().BeforeWrite(abs); err != nil {
+			if _, err := sm.a.Hist().LocalHist().BeforeWrite(abs); err != nil {
 				log.Printf("本地历史：记 %s 撤销重构前的那份：%v", abs, err)
 			}
 		}
@@ -188,7 +188,7 @@ func (a *App) undoReplace(u *replaceUndo) {
 			continue
 		}
 		if keep {
-			a.recordLocal(abs, history.WhyRefactor)
+			sm.a.Hist().recordLocal(abs, history.WhyRefactor)
 		}
 		restored++
 		l.n++
@@ -204,52 +204,52 @@ func (a *App) undoReplace(u *replaceUndo) {
 	for _, r := range order {
 		l := logs[r]
 		if l.n > 0 {
-			a.RefreshRepo(r, WhyFileOp)
+			sm.a.Repos().RefreshRepo(r, WhyFileOp)
 		}
 		if u.refactor {
-			a.Log(r, i18n.Tn("撤销重构：写回 %d 个文件", l.n), strings.Join(l.lines, "\n"), l.failed)
+			sm.a.Log(r, i18n.Tn("撤销重构：写回 %d 个文件", l.n), strings.Join(l.lines, "\n"), l.failed)
 		} else {
-			a.Log(r, i18n.Tn("撤销替换：写回 %d 个文件", l.n), strings.Join(l.lines, "\n"), l.failed)
+			sm.a.Log(r, i18n.Tn("撤销替换：写回 %d 个文件", l.n), strings.Join(l.lines, "\n"), l.failed)
 		}
 	}
 	if len(fresh) > 0 {
-		a.spliceBack(fresh)
+		sm.spliceBack(fresh)
 	}
 	switch {
 	case restored > 0 && u.refactor:
-		a.Ws.Toast = i18n.Tn("撤销了重构，写回 %d 个文件", restored)
+		sm.a.Ws.Toast = i18n.Tn("撤销了重构，写回 %d 个文件", restored)
 		if changed > 0 {
-			a.Ws.Toast += i18n.Tn("；%d 个文件重构之后改过了，没动（见输出栏）", changed)
+			sm.a.Ws.Toast += i18n.Tn("；%d 个文件重构之后改过了，没动（见输出栏）", changed)
 		}
 	case restored > 0:
-		a.Ws.Toast = i18n.Tn("撤销了替换，写回 %d 个文件", restored)
+		sm.a.Ws.Toast = i18n.Tn("撤销了替换，写回 %d 个文件", restored)
 		if changed > 0 {
-			a.Ws.Toast += i18n.Tn("；%d 个文件替换之后改过了，没动（见输出栏）", changed)
+			sm.a.Ws.Toast += i18n.Tn("；%d 个文件替换之后改过了，没动（见输出栏）", changed)
 		}
 	case changed > 0 && u.refactor:
-		a.Ws.Toast = i18n.Tn("这 %d 个文件重构之后都改过了，没动（见输出栏）", changed)
+		sm.a.Ws.Toast = i18n.Tn("这 %d 个文件重构之后都改过了，没动（见输出栏）", changed)
 	case changed > 0:
-		a.Ws.Toast = i18n.Tn("这 %d 个文件替换之后都改过了，没动（见输出栏）", changed)
+		sm.a.Ws.Toast = i18n.Tn("这 %d 个文件替换之后都改过了，没动（见输出栏）", changed)
 	}
 	if len(fails) > 0 {
 		if u.refactor {
-			a.Fail(i18n.T("撤销重构失败"), errors.New(strings.Join(fails, "\n")))
+			sm.a.Fail(i18n.T("撤销重构失败"), errors.New(strings.Join(fails, "\n")))
 		} else {
-			a.Fail(i18n.T("撤销替换失败"), errors.New(strings.Join(fails, "\n")))
+			sm.a.Fail(i18n.T("撤销替换失败"), errors.New(strings.Join(fails, "\n")))
 		}
 	}
 }
 
 // openDocModified 是这个文件开着、改了还没保存（撤销替换不写它的磁盘，不然保存时冲突）。
-func (a *App) openDocModified(root, rel string) bool {
-	d := a.openDocAt(root, rel)
+func (sm SearchMod) openDocModified(root, rel string) bool {
+	d := sm.openDocAt(root, rel)
 	return d != nil && d.Modified()
 }
 
 // spliceBack 同 splice，结果里没有了的文件（替换之后没有配上的、撤销后又配上了）按仓库的顺序和路径插回去，
 // 和搜出来的顺序一样；排除了的几处 (line, col) 配不上了就丢掉；超过上限的截掉。
-func (a *App) spliceBack(fresh map[fileKey][]search.Match) {
-	s := &a.Ws.Search
+func (sm SearchMod) spliceBack(fresh map[fileKey][]search.Match) {
+	s := &sm.a.Ws.Search
 	in := map[fileKey]bool{}
 	for _, m := range s.Res.Matches {
 		in[fileKey{m.Root, m.Path}] = true
@@ -267,7 +267,7 @@ func (a *App) spliceBack(fresh map[fileKey][]search.Match) {
 	}
 	if len(add) > 0 {
 		rank := map[string]int{}
-		for i, r := range a.Ws.Repos {
+		for i, r := range sm.a.Ws.Repos {
 			rank[r.Root] = i
 		}
 		ms := append(slices.Clip(s.Res.Matches), add...)

@@ -44,10 +44,10 @@ func TestOneSidedDiff(t *testing.T) {
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
 	uitest.SetUnified(a, false)
 	r := a.Ws.Repos[0]
-	a.RefreshRepo(r, app.WhyManual)
+	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 
-	a.OpenDiff(r, git.Change{Kind: git.Unstaged, Code: 'A', Path: "new.txt"}, true)
+	a.Ed().OpenDiff(r, git.Change{Kind: git.Unstaged, Code: 'A', Path: "new.txt"}, true)
 	wait("new.txt 的 diff", func() bool { d := diffDoc(a, ""); return d != nil && d.DiffModel != nil && d.Rel == "new.txt" })
 	tt.Frame()
 	if !uitest.DiffUnified(diffDoc(a, "")) {
@@ -56,7 +56,7 @@ func TestOneSidedDiff(t *testing.T) {
 	mustText(t, tt, "只有一边有内容，只显示一栏")
 	mustText(t, tt, "未暂存的改动")
 
-	a.OpenDiff(r, git.Change{Kind: git.Unstaged, Code: 'M', Path: "a.txt"}, true)
+	a.Ed().OpenDiff(r, git.Change{Kind: git.Unstaged, Code: 'M', Path: "a.txt"}, true)
 	wait("a.txt 的 diff", func() bool { d := diffDoc(a, ""); return d != nil && d.DiffModel != nil && d.Rel == "a.txt" })
 	tt.Frame()
 	if uitest.DiffUnified(diffDoc(a, "")) {

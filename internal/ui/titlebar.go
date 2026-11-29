@@ -40,10 +40,10 @@ func titleBar(a *app.App, c *wui.Context) {
 			// ‹ › 挨着，看着是一对
 			wui.Row(c).AlignItems(wui.Center).Shrink(0).Children(func() {
 				back, fwd := app.Tip(i18n.T("后退"), "nav.back"), app.Tip(i18n.T("前进"), "nav.forward")
-				toolButton(c, iconChevronLeft, back, !a.CanBack(), a.Back)
-				toolButton(c, iconChevronRight, fwd, !a.CanForward(), a.Forward)
+				toolButton(c, iconChevronLeft, back, !a.Ed().CanBack(), a.Ed().Back)
+				toolButton(c, iconChevronRight, fwd, !a.Ed().CanForward(), a.Ed().Forward)
 			})
-			breadcrumb(a.W.Settings(), a, c, tb)
+			breadcrumb(a.W.Settings(), a.Ed(), a.Tree(), a.Hist(), a.Term(), a.Win(), c, tb)
 		})
 		quickOpen(a.Exec, c)
 		wui.Row(c).Grow(1).MinWidth(0).Gap(2).AlignItems(wui.Center).Justify(wui.End).Children(func() {
@@ -78,25 +78,41 @@ func wsButton(a *app.App, c *wui.Context) {
 	menuButton(wsOf(a), c, b, menuOwner{"workspace", ""}, func(m menu) { wsMenu(a, m) })
 }
 
-// breadcrumbActs 是 breadcrumb 要应用做的事（*app.App 满足它）。
-type breadcrumbActs interface {
+// breadcrumbEdActs 是 breadcrumb 要编辑器模块做的事（app.EdMod 满足它）。
+type breadcrumbEdActs interface {
 	CurrentDoc() *docs.Doc
-	EnsureFiles(r *app.Repo)
-	LocalCompareFile(d *docs.Doc) (r *app.Repo, rel string)
-	NewTerminal(r *app.Repo, dir string)
 	OpenFile(r *app.Repo, rel string, pin bool) *docs.Doc
 	RepoOf(d *docs.Doc) *app.Repo
-	RequestFocus(to app.FocusTarget)
+}
+
+// breadcrumbTreeActs 是 breadcrumb 要文件树模块做的事（app.TreeMod 满足它）。
+type breadcrumbTreeActs interface {
+	EnsureFiles(r *app.Repo)
 	Reveal(r *app.Repo, rel string)
+}
+
+// breadcrumbHistActs 是 breadcrumb 要历史模块做的事（app.HistMod 满足它）。
+type breadcrumbHistActs interface {
+	LocalCompareFile(d *docs.Doc) (r *app.Repo, rel string)
+}
+
+// breadcrumbTermActs 是 breadcrumb 要终端模块做的事（app.TermMod 满足它）。
+type breadcrumbTermActs interface {
+	NewTerminal(r *app.Repo, dir string)
+}
+
+// breadcrumbWinActs 是 breadcrumb 要窗口模块做的事（app.WinMod 满足它）。
+type breadcrumbWinActs interface {
+	RequestFocus(to app.FocusTarget)
 }
 
 // breadcrumb 是当前标签的位置：仓库 › 目录 › 文件，目录太深时中间收成"…"，位置不够时见 crumbFit。
 // 仓库和目录段点开是那个目录的菜单（在文件树里显示、子目录、文件），文件段点了在文件树里显示它。
 // 每段的文字带标签"位置 仓库/路径"，免得测试按文字找文件树里同名的行时找到这里。仓库外的文件只显示路径。
 // tb 是整条标题栏，用来算这一帧窗口变了多宽。
-func breadcrumb(set *workspace.Settings, act breadcrumbActs, c *wui.Context, tb wui.Element) {
+func breadcrumb(set *workspace.Settings, actEd breadcrumbEdActs, actTree breadcrumbTreeActs, actHist breadcrumbHistActs, actTerm breadcrumbTermActs, actWin breadcrumbWinActs, c *wui.Context, tb wui.Element) {
 	t := c.Theme()
-	d := act.CurrentDoc()
+	d := actEd.CurrentDoc()
 	if d == nil {
 		return
 	}
@@ -104,10 +120,10 @@ func breadcrumb(set *workspace.Settings, act breadcrumbActs, c *wui.Context, tb 
 	if tip == "" {
 		tip = d.Where()
 	}
-	r, rel := act.RepoOf(d), d.Rel
+	r, rel := actEd.RepoOf(d), d.Rel
 	if d.Kind == docs.Compare && d.Snapshot != 0 { // 本地历史比较：左边是历史里的内容文件，面包屑给工作区里的那个
 		tip = d.Compare.Right
-		r, rel = act.LocalCompareFile(d)
+		r, rel = actHist.LocalCompareFile(d)
 	}
 	// 这一行 Grow(1)，宽度就是左边那组剩下的位置、和内容无关：拿上一帧的宽度，窗口这一帧变了多宽，左右两组各分一半。
 	// 新出来的这一行还没有上一帧，先不限宽、再要一帧。ClipX 兜底：算差了也不画到快速打开上。
@@ -166,22 +182,22 @@ func breadcrumb(set *workspace.Settings, act breadcrumbActs, c *wui.Context, tb 
 			file += " @ " + git.Short(d.Commit)
 		}
 		l := crumbFit(c, avail, r.Name, dirs, file)
-		crumb(act, c, r, "", r.Name, false).MaxWidth(l.repoMax)
+		crumb(actTree, actTerm, actEd, actWin, c, r, "", r.Name, false).MaxWidth(l.repoMax)
 		sep := func() {
 			wui.Text(c, "›").FontSize(barFont).TextColor(t.TextMuted.Alpha(0.6)).Shrink(0).Margin(0, 0, textNudge, 0)
 		}
 		for i := 0; i < len(dirs); i++ {
 			sep()
 			if i == l.lo && l.hi > l.lo {
-				crumbMore(act, c, r, dirs, l.lo, l.hi)
+				crumbMore(actTree, actTerm, actEd, actWin, c, r, dirs, l.lo, l.hi)
 				i = l.hi - 1
 				continue
 			}
-			crumb(act, c, r, strings.Join(dirs[:i+1], "/"), dirs[i], false)
+			crumb(actTree, actTerm, actEd, actWin, c, r, strings.Join(dirs[:i+1], "/"), dirs[i], false)
 		}
 		sep()
 		kind()
-		crumb(act, c, r, rel, file, true).MaxWidth(l.fileMax).Tooltip(i18n.Tf("%s\n点一下在文件树里显示", tip))
+		crumb(actTree, actTerm, actEd, actWin, c, r, rel, file, true).MaxWidth(l.fileMax).Tooltip(i18n.Tf("%s\n点一下在文件树里显示", tip))
 	})
 }
 
@@ -245,23 +261,35 @@ func crumbFit(c *wui.Context, avail float32, repo string, dirs []string, file st
 	return l
 }
 
-// crumbMoreActs 是 crumbMore 要应用做的事（*app.App 满足它）。
-type crumbMoreActs interface {
+// crumbMoreTreeActs 是 crumbMore 要文件树模块做的事（app.TreeMod 满足它）。
+type crumbMoreTreeActs interface {
 	EnsureFiles(r *app.Repo)
-	NewTerminal(r *app.Repo, dir string)
-	OpenFile(r *app.Repo, rel string, pin bool) *docs.Doc
-	RequestFocus(to app.FocusTarget)
 	Reveal(r *app.Repo, rel string)
 }
 
+// crumbMoreTermActs 是 crumbMore 要终端模块做的事（app.TermMod 满足它）。
+type crumbMoreTermActs interface {
+	NewTerminal(r *app.Repo, dir string)
+}
+
+// crumbMoreEdActs 是 crumbMore 要编辑器模块做的事（app.EdMod 满足它）。
+type crumbMoreEdActs interface {
+	OpenFile(r *app.Repo, rel string, pin bool) *docs.Doc
+}
+
+// crumbMoreWinActs 是 crumbMore 要窗口模块做的事（app.WinMod 满足它）。
+type crumbMoreWinActs interface {
+	RequestFocus(to app.FocusTarget)
+}
+
 // crumbMore 是面包屑里收起来的目录 dirs[lo:hi]：点开列出它们，每个是那个目录的菜单。
-func crumbMore(act crumbMoreActs, c *wui.Context, r *app.Repo, dirs []string, lo, hi int) {
+func crumbMore(actTree crumbMoreTreeActs, actTerm crumbMoreTermActs, actEd crumbMoreEdActs, actWin crumbMoreWinActs, c *wui.Context, r *app.Repo, dirs []string, lo, hi int) {
 	t := c.Theme()
 	b := wui.ButtonBase(c).Label(i18n.T("位置 省略的目录")).Padding(2, 4).Radius(ctlRadius).Shrink(0).Cursor(wui.CursorPointer).
 		Tooltip(strings.Join(dirs[lo:hi], "/"))
 	if b.Hovered() {
 		b.Background(toolFill(t, 0.06))
-		act.EnsureFiles(r)
+		actTree.EnsureFiles(r)
 	}
 	b.Children(func() {
 		wui.Text(c, "…").FontSize(barFont).TextColor(t.TextMuted).SingleLine().Margin(0, 0, textNudge, 0)
@@ -269,7 +297,7 @@ func crumbMore(act crumbMoreActs, c *wui.Context, r *app.Repo, dirs []string, lo
 	b.Menu(func(m *wui.Menu) {
 		for i := lo; i < hi; i++ {
 			path := strings.Join(dirs[:i+1], "/")
-			m.Submenu(dirs[i], func(m *wui.Menu) { dirMenu(act, m, r, path, 0) })
+			m.Submenu(dirs[i], func(m *wui.Menu) { dirMenu(actTree, actTerm, actEd, actWin, m, r, path, 0) })
 		}
 	})
 }
@@ -277,17 +305,29 @@ func crumbMore(act crumbMoreActs, c *wui.Context, r *app.Repo, dirs []string, lo
 // crumbMenuMax 是面包屑菜单每一层最多列几项，再多用快速打开找。
 const crumbMenuMax = 80
 
-// crumbActs 是 crumb 要应用做的事（*app.App 满足它）。
-type crumbActs interface {
+// crumbTreeActs 是 crumb 要文件树模块做的事（app.TreeMod 满足它）。
+type crumbTreeActs interface {
 	EnsureFiles(r *app.Repo)
-	NewTerminal(r *app.Repo, dir string)
-	OpenFile(r *app.Repo, rel string, pin bool) *docs.Doc
-	RequestFocus(to app.FocusTarget)
 	Reveal(r *app.Repo, rel string)
 }
 
+// crumbTermActs 是 crumb 要终端模块做的事（app.TermMod 满足它）。
+type crumbTermActs interface {
+	NewTerminal(r *app.Repo, dir string)
+}
+
+// crumbEdActs 是 crumb 要编辑器模块做的事（app.EdMod 满足它）。
+type crumbEdActs interface {
+	OpenFile(r *app.Repo, rel string, pin bool) *docs.Doc
+}
+
+// crumbWinActs 是 crumb 要窗口模块做的事（app.WinMod 满足它）。
+type crumbWinActs interface {
+	RequestFocus(to app.FocusTarget)
+}
+
 // crumb 是面包屑的一段：file 为最后一段（点了在文件树里显示），否则是目录（空 path 为仓库），点开菜单。
-func crumb(act crumbActs, c *wui.Context, r *app.Repo, path, text string, file bool) wui.Element {
+func crumb(actTree crumbTreeActs, actTerm crumbTermActs, actEd crumbEdActs, actWin crumbWinActs, c *wui.Context, r *app.Repo, path, text string, file bool) wui.Element {
 	t := c.Theme()
 	label := i18n.Tf("位置 %s", r.Name)
 	switch {
@@ -303,7 +343,7 @@ func crumb(act crumbActs, c *wui.Context, r *app.Repo, path, text string, file b
 	}
 	if b.Hovered() {
 		b.Background(toolFill(t, 0.06))
-		act.EnsureFiles(r) // 先读文件列表，点开菜单时就有了
+		actTree.EnsureFiles(r) // 先读文件列表，点开菜单时就有了
 	}
 	color := t.TextMuted
 	if file {
@@ -314,34 +354,46 @@ func crumb(act crumbActs, c *wui.Context, r *app.Repo, path, text string, file b
 	})
 	if file {
 		if b.Clicked() {
-			act.Reveal(r, path)
+			actTree.Reveal(r, path)
 		}
 		return b
 	}
 	b.Tooltip(r.Root + strings.TrimSuffix("/"+path, "/"))
-	b.Menu(func(m *wui.Menu) { dirMenu(act, m, r, path, 0) })
+	b.Menu(func(m *wui.Menu) { dirMenu(actTree, actTerm, actEd, actWin, m, r, path, 0) })
 	return b
 }
 
-// dirMenuActs 是 dirMenu 要应用做的事（*app.App 满足它）。
-type dirMenuActs interface {
+// dirMenuTreeActs 是 dirMenu 要文件树模块做的事（app.TreeMod 满足它）。
+type dirMenuTreeActs interface {
 	EnsureFiles(r *app.Repo)
-	NewTerminal(r *app.Repo, dir string)
-	OpenFile(r *app.Repo, rel string, pin bool) *docs.Doc
-	RequestFocus(to app.FocusTarget)
 	Reveal(r *app.Repo, rel string)
+}
+
+// dirMenuTermActs 是 dirMenu 要终端模块做的事（app.TermMod 满足它）。
+type dirMenuTermActs interface {
+	NewTerminal(r *app.Repo, dir string)
+}
+
+// dirMenuEdActs 是 dirMenu 要编辑器模块做的事（app.EdMod 满足它）。
+type dirMenuEdActs interface {
+	OpenFile(r *app.Repo, rel string, pin bool) *docs.Doc
+}
+
+// dirMenuWinActs 是 dirMenu 要窗口模块做的事（app.WinMod 满足它）。
+type dirMenuWinActs interface {
+	RequestFocus(to app.FocusTarget)
 }
 
 // dirMenu 是面包屑里目录段的菜单：在文件树里显示，然后是目录里的子目录（子菜单，最多两层）和文件（选了打开）。
 // 还是 mygo 的菜单（wui.Menu）：Grove 菜单每帧连子菜单一起重建，两层 × 每层 80 项最坏几十万项，要先让子菜单按需建（docs/architecture/menus.md）。
-func dirMenu(act dirMenuActs, m *wui.Menu, r *app.Repo, dir string, depth int) {
-	act.EnsureFiles(r)
+func dirMenu(actTree dirMenuTreeActs, actTerm dirMenuTermActs, actEd dirMenuEdActs, actWin dirMenuWinActs, m *wui.Menu, r *app.Repo, dir string, depth int) {
+	actTree.EnsureFiles(r)
 	if depth == 0 {
 		if m.Item(i18n.T("在文件树里显示")).Chosen() {
-			act.Reveal(r, dir)
+			actTree.Reveal(r, dir)
 		}
 		if m.Item(i18n.T("在此打开终端")).Chosen() {
-			act.NewTerminal(r, filepath.Join(r.Root, filepath.FromSlash(dir)))
+			actTerm.NewTerminal(r, filepath.Join(r.Root, filepath.FromSlash(dir)))
 		}
 		m.Separator()
 	}
@@ -358,16 +410,16 @@ func dirMenu(act dirMenuActs, m *wui.Menu, r *app.Repo, dir string, depth int) {
 	for _, sub := range n.Dirs[:min(len(n.Dirs), crumbMenuMax)] {
 		k++
 		if depth < 2 {
-			m.Submenu(sub.Name, func(m *wui.Menu) { dirMenu(act, m, r, sub.Path, depth+1) })
+			m.Submenu(sub.Name, func(m *wui.Menu) { dirMenu(actTree, actTerm, actEd, actWin, m, r, sub.Path, depth+1) })
 		} else if m.Item(sub.Name + "/").Chosen() {
-			act.Reveal(r, sub.Path)
+			actTree.Reveal(r, sub.Path)
 		}
 	}
 	for _, name := range n.Files[:min(len(n.Files), crumbMenuMax-k)] {
 		k++
 		if m.Item(name).Chosen() {
-			act.OpenFile(r, files.JoinPath(dir, name), true)
-			act.RequestFocus(app.FocusEditor)
+			actEd.OpenFile(r, files.JoinPath(dir, name), true)
+			actWin.RequestFocus(app.FocusEditor)
 		}
 	}
 	if rest := len(n.Dirs) + len(n.Files) - k; rest > 0 {
@@ -413,7 +465,7 @@ func repoControls(a *app.App, c *wui.Context, r *app.Repo) {
 		return
 	}
 	if r.Running() != nil || len(r.Ops.Queue) > 0 {
-		queueButton(wsOf(a), a.Ws.NetView(), a, c, r)
+		queueButton(wsOf(a), a.Ws.NetView(), a.Ops(), c, r)
 	}
 	if r.Plain { // 普通文件夹：灰的"无 Git"、点不了，git 按钮都灰着
 		chip(c, iconBranch, i18n.T("无 Git"), t.TextMuted, t.Text.Alpha(0.06)).Margin(0, 4, 0, 0).
@@ -430,10 +482,10 @@ func repoControls(a *app.App, c *wui.Context, r *app.Repo) {
 	if fetchWhy != "" {
 		fetchTip = withWhy(i18n.T("抓取"), fetchWhy)
 	}
-	toolButton(c, iconFetch, fetchTip, fetchWhy != "", func() { a.Fetch(r) })
-	toolButton(c, iconPull, s.pullTip, s.pullOff, func() { a.Pull(r) })
-	push := toolButton(c, iconPush, s.pushTip, s.pushOff, func() { a.Push(r) })
-	ctxMenu(wsOf(a), c, push, menuOwner{"push", r.Root}, func(m menu) { pushMenu(a.PushForce, a.Sync, m, r) })
+	toolButton(c, iconFetch, fetchTip, fetchWhy != "", func() { a.Ops().Fetch(r) })
+	toolButton(c, iconPull, s.pullTip, s.pullOff, func() { a.Ops().Pull(r) })
+	push := toolButton(c, iconPush, s.pushTip, s.pushOff, func() { a.Ops().Push(r) })
+	ctxMenu(wsOf(a), c, push, menuOwner{"push", r.Root}, func(m menu) { pushMenu(a.Ops().PushForce, a.Ops().Sync, m, r) })
 	more := wui.ButtonBase(c).Label(i18n.T("Git 操作")).Size(toolSize, toolSize).Tooltip(i18n.T("更多 git 操作"))
 	fg := toolStyle(c, more, false, false)
 	more.Children(func() {

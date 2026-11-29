@@ -23,7 +23,7 @@ func treeKeyCommands() []*Command {
 		{ID: "tree.copy", Title: "复制文件", Mods: cmd, Key: ui.KeyC, Context: FileTree},
 		{ID: "tree.paste", Title: "粘贴文件", Mods: cmd, Key: ui.KeyV, Context: FileTree},
 		// ⌘D 在菜单栏里是终端的"左右分屏"：菜单接到按键、RunKey 分派，键盘在文件树里时落到这里
-		{ID: "tree.duplicate", Title: "创建副本", Mods: cmd, Key: ui.KeyD, Context: FileTree, Run: (*App).DuplicateChosen},
+		{ID: "tree.duplicate", Title: "创建副本", Mods: cmd, Key: ui.KeyD, Context: FileTree, Run: func(a *App) { a.Tree().DuplicateChosen() }},
 		// ⌘Z 在窗口里先被菜单栏"编辑"的撤销接走，键盘在文件树里时 treeCommands 接（没有菜单栏时文件树自己接），
 		// 这里只进文档；命令面板和菜单栏用的是"文件"里的 tree.undo
 		{ID: "tree.undoKey", Title: "撤销上次文件操作", Mods: cmd, Key: ui.KeyZ, Context: FileTree},
@@ -33,7 +33,7 @@ func treeKeyCommands() []*Command {
 // treeUndoCommands 是菜单栏“文件”里的撤销上次文件操作。
 func treeUndoCommands() []*Command {
 	return []*Command{
-		{ID: "tree.undo", Title: "撤销上次文件操作", Group: "文件", Enabled: (*App).CanUndoFile, Run: (*App).UndoFile},
+		{ID: "tree.undo", Title: "撤销上次文件操作", Group: "文件", Enabled: func(a *App) bool { return a.Tree().CanUndoFile() }, Run: func(a *App) { a.Tree().UndoFile() }},
 	}
 }
 
@@ -42,7 +42,7 @@ func treeRevealCommands() []*Command {
 	cmd, shift, alt := ui.Cmd, ui.Shift, ui.Alt
 	return []*Command{
 		{ID: "file.revealCurrent", Title: "在文件树里定位当前文件", Group: "视图", Mods: alt | shift | cmd, Key: ui.KeyE,
-			Enabled: (*App).CanRevealCurrent, Run: (*App).RevealCurrent},
+			Enabled: func(a *App) bool { return a.Tree().CanRevealCurrent() }, Run: func(a *App) { a.Tree().RevealCurrent() }},
 	}
 }
 
@@ -51,6 +51,6 @@ func treeExpandCommands() []*Command {
 	return []*Command{
 		{ID: "tree.expandChangedAll", Title: "展开所有仓库有改动的目录", Group: "视图", // 和文件树空白处右键的那一项一样，侧栏切到文件
 			Enabled: func(a *App) bool { return slices.ContainsFunc(a.Ws.Repos, HasChanges) },
-			Run:     func(a *App) { a.ShowSidebar(workspace.ModeFiles); a.ExpandAllChanged() }},
+			Run:     func(a *App) { a.Ed().ShowSidebar(workspace.ModeFiles); a.Tree().ExpandAllChanged() }},
 	}
 }

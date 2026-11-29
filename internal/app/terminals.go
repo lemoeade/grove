@@ -67,11 +67,11 @@ func (t *Terminals) close() {
 func (t *RepoTerms) restore(s *workspace.Terms) { t.saved = s }
 
 // TermHasFocus 是这一帧键盘在终端里（底栏或编辑器区）。
-func (a *App) TermHasFocus() bool { return a.Ws.Term.focused }
+func (tm TermMod) TermHasFocus() bool { return tm.a.Ws.Term.focused }
 
 // selectIdleTerm 让仓库 r 的当前终端标签是叫 name、前台没在跑命令的那个；没有就在最后新开一个叫 name 的（任务用）。
-func (a *App) selectIdleTerm(r *Repo, name string) {
-	a.initTerms(r)
+func (tm TermMod) selectIdleTerm(r *Repo, name string) {
+	tm.initTerms(r)
 	at := -1
 	for i, tab := range r.Term.Tabs {
 		if tab.Name != name {
@@ -84,7 +84,7 @@ func (a *App) selectIdleTerm(r *Repo, name string) {
 	}
 	if at < 0 {
 		at = len(r.Term.Tabs)
-		a.addTermTab(r, at, name, "")
+		tm.addTermTab(r, at, name, "")
 	}
 	r.Term.Sel = at
 }
@@ -253,14 +253,14 @@ func (r *Repo) TermLabel(t *TermTab) string {
 }
 
 // TermTabs 是仓库的终端标签；第一次问时按会话建好（不启动 shell）。
-func (a *App) TermTabs(r *Repo) []*TermTab {
-	a.initTerms(r)
+func (tm TermMod) TermTabs(r *Repo) []*TermTab {
+	tm.initTerms(r)
 	return r.Term.Tabs
 }
 
 // CurTermTab 是仓库当前的终端标签；一个都没有（全关了）为 nil。
-func (a *App) CurTermTab(r *Repo) *TermTab {
-	a.initTerms(r)
+func (tm TermMod) CurTermTab(r *Repo) *TermTab {
+	tm.initTerms(r)
 	if len(r.Term.Tabs) == 0 {
 		return nil
 	}
@@ -270,29 +270,29 @@ func (a *App) CurTermTab(r *Repo) *TermTab {
 
 // TermRepo 是底栏的终端属于哪个仓库：当前仓库；一个仓库都没有（空工作区）时是家目录 ~，
 // 它不在仓库列表里，终端也不记进会话。
-func (a *App) TermRepo() *Repo {
-	if r := a.Current(); r != nil {
+func (tm TermMod) TermRepo() *Repo {
+	if r := tm.a.Current(); r != nil {
 		return r
 	}
-	if a.Ws.Term.home == nil {
+	if tm.a.Ws.Term.home == nil {
 		dir, err := os.UserHomeDir()
 		if err != nil {
 			dir = "/"
 		}
-		a.Ws.Term.home = NewRepo(dir)
-		a.Ws.Term.home.Name, a.Ws.Term.home.Plain = "~", true
+		tm.a.Ws.Term.home = NewRepo(dir)
+		tm.a.Ws.Term.home.Name, tm.a.Ws.Term.home.Plain = "~", true
 	}
-	return a.Ws.Term.home
+	return tm.a.Ws.Term.home
 }
 
 // ActivePane 是当前仓库（TermRepo）当前终端标签里有键盘的那一格；没有为 nil。
 // 键盘在编辑器区的终端里时（TermFocused）是那个标签的：终端的快捷键、菜单都对它。
-func (a *App) ActivePane() (*Repo, *TermTab, *TermPane) {
-	if t, er := a.Ws.Term.edTab, a.Ws.Term.edRepo; a.Ws.Term.focused && t != nil && er != nil && slices.Contains(er.Term.Ed, t) {
+func (tm TermMod) ActivePane() (*Repo, *TermTab, *TermPane) {
+	if t, er := tm.a.Ws.Term.edTab, tm.a.Ws.Term.edRepo; tm.a.Ws.Term.focused && t != nil && er != nil && slices.Contains(er.Term.Ed, t) {
 		return er, t, t.Current()
 	}
-	r := a.TermRepo()
-	tab := a.CurTermTab(r)
+	r := tm.TermRepo()
+	tab := tm.CurTermTab(r)
 	if tab == nil {
 		return r, nil, nil
 	}
@@ -308,7 +308,7 @@ func (t *TermTab) Current() *TermPane {
 }
 
 // initTerms 建仓库的终端标签：会话里记着的，没有就一个在仓库根的。不启动 shell。
-func (a *App) initTerms(r *Repo) {
+func (tm TermMod) initTerms(r *Repo) {
 	if r.Term.inited {
 		return
 	}
@@ -318,47 +318,47 @@ func (a *App) initTerms(r *Repo) {
 		for _, t := range s.Tabs {
 			var tab *TermTab
 			if t.InEditor { // 编辑器区的：restoreTabs 按 saved 对上会话里的 docs.Term 标签，对不上的放回底栏
-				tab = a.newTermTab(r, t.Name, t.Dir)
+				tab = tm.newTermTab(r, t.Name, t.Dir)
 				tab.InEditor, tab.saved = true, max(t.Num, 1)
 				r.Term.Ed = append(r.Term.Ed, tab)
 			} else {
-				tab = a.addTermTab(r, len(r.Term.Tabs), t.Name, t.Dir)
+				tab = tm.addTermTab(r, len(r.Term.Tabs), t.Name, t.Dir)
 			}
 			if t.Split != nil {
-				gone = append(gone, a.restoreSplit(r, tab, t.Split)...)
+				gone = append(gone, tm.restoreSplit(r, tab, t.Split)...)
 			} else {
-				a.restoreSids(r, tab, t)
+				tm.restoreSids(r, tab, t)
 			}
 		}
 		if len(r.Term.Tabs) == 0 { // 底栏的全挪到编辑器区了：底栏照旧有一个
-			a.addTermTab(r, 0, "", "")
+			tm.addTermTab(r, 0, "", "")
 		}
 		r.Term.Sel = s.Active
 		if len(gone) > 0 {
-			a.Ws.Toast = i18n.Tf("终端配置“%s”没有了，用默认的 shell", gone[0])
+			tm.a.Ws.Toast = i18n.Tf("终端配置“%s”没有了，用默认的 shell", gone[0])
 		}
 	} else {
-		a.addTermTab(r, 0, "", "")
+		tm.addTermTab(r, 0, "", "")
 	}
 	r.Term.saved = nil
 }
 
-func (a *App) addTermTab(r *Repo, at int, name, dir string) *TermTab {
-	t := a.newTermTab(r, name, dir)
+func (tm TermMod) addTermTab(r *Repo, at int, name, dir string) *TermTab {
+	t := tm.newTermTab(r, name, dir)
 	r.Term.Tabs = slices.Insert(r.Term.Tabs, at, t)
 	return t
 }
 
 // newTermTab 是仓库里新的一个终端标签（一格，还没启动），不放进哪一边。
-func (a *App) newTermTab(r *Repo, name, dir string) *TermTab {
+func (tm TermMod) newTermTab(r *Repo, name, dir string) *TermTab {
 	r.Term.num++
-	p := a.newPane(r, dir)
+	p := tm.newPane(r, dir)
 	return &TermTab{Name: name, Num: r.Term.num, Root: &TermNode{Pane: p}, Active: p}
 }
 
 // restoreSids 给还原的标签接上会话里记的 termd 会话：一个 sid 一格，几格从左到右等分（分屏的样子不记）。
 // 接回去在各格第一次显示时（StartPane）。
-func (a *App) restoreSids(r *Repo, tab *TermTab, t workspace.TermTab) {
+func (tm TermMod) restoreSids(r *Repo, tab *TermTab, t workspace.TermTab) {
 	sids := t.Sids
 	if len(sids) == 0 {
 		return
@@ -367,7 +367,7 @@ func (a *App) restoreSids(r *Repo, tab *TermTab, t workspace.TermTab) {
 	panes := []*TermPane{tab.Root.Pane}
 	panes[0].Sid = sids[0]
 	for _, sid := range sids[1:] {
-		q := a.newPane(r, t.Dir)
+		q := tm.newPane(r, t.Dir)
 		q.Sid = sid
 		panes = append(panes, q)
 	}
@@ -376,13 +376,13 @@ func (a *App) restoreSids(r *Repo, tab *TermTab, t workspace.TermTab) {
 
 // restoreSplit 按会话里记的分屏树建标签的格：每格自己的目录、终端配置、termd 会话和上次的回滚，
 // 有键盘的是第一格。都不启动。返回设置里已经没有了的配置（那几格用默认的）。
-func (a *App) restoreSplit(r *Repo, tab *TermTab, s *workspace.TermSplit) (gone []string) {
+func (tm TermMod) restoreSplit(r *Repo, tab *TermTab, s *workspace.TermSplit) (gone []string) {
 	var build func(s *workspace.TermSplit) *TermNode
 	build = func(s *workspace.TermSplit) *TermNode {
 		if s.A == nil {
-			p := a.newPane(r, s.Dir)
+			p := tm.newPane(r, s.Dir)
 			p.Sid, p.hist, p.Profile = s.Sid, s.Hist, s.Profile
-			if p.Profile != "" && a.W.Shared.Settings.Profile(p.Profile) == nil {
+			if p.Profile != "" && tm.a.W.Shared.Settings.Profile(p.Profile) == nil {
 				gone, p.Profile = append(gone, p.Profile), ""
 			}
 			return &TermNode{Pane: p}
@@ -395,7 +395,7 @@ func (a *App) restoreSplit(r *Repo, tab *TermTab, s *workspace.TermSplit) (gone 
 }
 
 // splitOf 是分屏树 n 在会话里的样子。
-func (a *App) splitOf(r *Repo, n *TermNode) *workspace.TermSplit {
+func (tm TermMod) splitOf(r *Repo, n *TermNode) *workspace.TermSplit {
 	if p := n.Pane; p != nil {
 		dir := p.workDir(false)
 		if atRoot(r, dir) {
@@ -407,7 +407,7 @@ func (a *App) splitOf(r *Repo, n *TermNode) *workspace.TermSplit {
 		}
 		return s
 	}
-	return &workspace.TermSplit{Row: n.Row, Ratio: n.Ratio, A: a.splitOf(r, n.A), B: a.splitOf(r, n.B)}
+	return &workspace.TermSplit{Row: n.Row, Ratio: n.Ratio, A: tm.splitOf(r, n.A), B: tm.splitOf(r, n.B)}
 }
 
 // chainPanes 是从左到右等分的几格。
@@ -418,24 +418,24 @@ func chainPanes(ps []*TermPane) *TermNode {
 	return &TermNode{Row: true, Ratio: 1 / float32(len(ps)), A: &TermNode{Pane: ps[0]}, B: chainPanes(ps[1:])}
 }
 
-func (a *App) newPane(r *Repo, dir string) *TermPane {
+func (tm TermMod) newPane(r *Repo, dir string) *TermPane {
 	if atRoot(r, dir) {
 		dir = ""
 	}
-	a.W.lastPane++
-	return &TermPane{ID: a.W.lastPane, Dir: dir}
+	tm.a.W.lastPane++
+	return &TermPane{ID: tm.a.W.lastPane, Dir: dir}
 }
 
 // EnsurePane 在这一格第一次要显示时启动它的 shell（懒启动）；启动过的（退出了、失败了也算）不再自己启动。
-func (a *App) EnsurePane(r *Repo, p *TermPane) {
+func (tm TermMod) EnsurePane(r *Repo, p *TermPane) {
 	if !p.Started() {
-		a.StartPane(r, p)
+		tm.StartPane(r, p)
 	}
 }
 
 // StartPane 启动（或重新启动）一格的 shell：在它的目录（没有了就仓库根）里，用设置里的 shell、字体和配色。
 // 后台模式（设置开着，或者这一格是还原的 termd 会话）在后台连 termd，连上之前格里转圈；重新启动的关掉原来的会话、开个新的。
-func (a *App) StartPane(r *Repo, p *TermPane) {
+func (tm TermMod) StartPane(r *Repo, p *TermPane) {
 	if p.Term != nil || p.dial != nil {
 		closeTerm(p, true)
 		p.Sid = ""
@@ -445,23 +445,23 @@ func (a *App) StartPane(r *Repo, p *TermPane) {
 	p.lost, p.rdir, p.ready = "", "", nil
 	p.bellAt, p.runAt, p.job = time.Time{}, time.Time{}, ""
 	p.outNs.Store(0)
-	p.feed = a.takeHist(p) // 接到 termd 上的用不着（attachPane 丢掉），连不上退回本地的照样喂
+	p.feed = tm.takeHist(p) // 接到 termd 上的用不着（attachPane 丢掉），连不上退回本地的照样喂
 	dir := r.Root
 	if p.Dir != "" {
 		if fi, err := os.Stat(p.Dir); err == nil && fi.IsDir() {
 			dir = p.Dir
 		}
 	}
-	if sock := a.termdSock(); sock != "" && (p.Sid != "" || a.W.Shared.Settings.TermDaemon) {
-		a.dialPane(r, p, gen, dir, sock)
+	if sock := tm.termdSock(); sock != "" && (p.Sid != "" || tm.a.W.Shared.Settings.TermDaemon) {
+		tm.dialPane(r, p, gen, dir, sock)
 		return
 	}
-	a.startLocal(r, p, gen, dir)
+	tm.startLocal(r, p, gen, dir)
 }
 
 // startLocal 在应用进程里起这一格的 shell。
-func (a *App) startLocal(r *Repo, p *TermPane, gen int, dir string) {
-	term, err := terminal.New(a.paneOptions(r, p, gen, dir))
+func (tm TermMod) startLocal(r *Repo, p *TermPane, gen int, dir string) {
+	term, err := terminal.New(tm.paneOptions(r, p, gen, dir))
 	if err != nil {
 		p.Err = err
 		return
@@ -474,15 +474,15 @@ func (a *App) startLocal(r *Repo, p *TermPane, gen int, dir string) {
 		log.Printf("终端回滚：喂回 %d 字节，%v", len(f), time.Since(start).Round(time.Microsecond))
 	}
 	p.Term = term
-	if !slices.Contains(a.Ws.Term.pidWait, p) {
-		a.Ws.Term.pidWait = append(a.Ws.Term.pidWait, p)
+	if !slices.Contains(tm.a.Ws.Term.pidWait, p) {
+		tm.a.Ws.Term.pidWait = append(tm.a.Ws.Term.pidWait, p)
 	}
-	a.pollPids()
+	tm.pollPids()
 }
 
 // paneOptions 是一格终端的选项（两种模式都用）：链接、标题、退出、终端的局部快捷键和设置里的字体配色。
-func (a *App) paneOptions(r *Repo, p *TermPane, gen int, dir string) terminal.Options {
-	up := a.W.Update // 下面几个回调在终端自己的 goroutine 上调
+func (tm TermMod) paneOptions(r *Repo, p *TermPane, gen int, dir string) terminal.Options {
+	up := tm.a.W.Update // 下面几个回调在终端自己的 goroutine 上调
 	opts := terminal.Options{
 		Dir:          dir,
 		Padding:      terminal.Padding{X: 12, Y: 8},
@@ -493,7 +493,7 @@ func (a *App) paneOptions(r *Repo, p *TermPane, gen int, dir string) terminal.Op
 			if s := p.shellDir(); s != "" {
 				d = s
 			}
-			return a.OpenLink(d, link)
+			return tm.a.MD().OpenLink(d, link)
 		},
 		OnTitle: func(title string) {
 			up(func() {
@@ -510,29 +510,29 @@ func (a *App) paneOptions(r *Repo, p *TermPane, gen int, dir string) terminal.Op
 			})
 		},
 		// 响铃（BEL，OSC 里当结束符的不算）和通知（OSC 9 / 777）：用户没在看这一格就是 agent 在等你
-		OnBell:   func() { up(func() { a.paneBell(p, gen) }) },
-		OnNotify: func(string, string) { up(func() { a.paneBell(p, gen) }) },
+		OnBell:   func() { up(func() { tm.paneBell(p, gen) }) },
+		OnNotify: func(string, string) { up(func() { tm.paneBell(p, gen) }) },
 		// 窗口没登记的键（⌘D 分屏、⇧⌘[ ⇧⌘] 切标签）先到这里；编辑器自己要 ⌘D，所以不放到窗口上
-		OnKey: func(mods ui.Modifiers, key ui.Key) bool { return a.termKey(r, p, mods, key) },
+		OnKey: func(mods ui.Modifiers, key ui.Key) bool { return tm.termKey(r, p, mods, key) },
 	}
-	a.termOptions(&opts, p.Profile)
+	tm.a.Prefs().termOptions(&opts, p.Profile)
 	return opts
 }
 
 // termKey 是终端视图的 OnKey（主线程，按键事件里）：终端的局部快捷键交给命令执行，别的键照常给 shell。
 // 终端自带的字号键（⌘= ⇧⌘= ⌘- ⌘0）让给界面缩放：菜单和窗口快捷键本来就先接到，这里接住剩下的 ⇧⌘=。
 // 自定义的终端键可以不带 ⌘，所以每个键都查一遍注册表。
-func (a *App) termKey(r *Repo, p *TermPane, mods ui.Modifiers, key ui.Key) bool {
-	if zoom := a.termZoomKeyFor(mods, key); mods&ui.Super != 0 && zoom != nil {
-		a.W.Update(zoom)
+func (tm TermMod) termKey(r *Repo, p *TermPane, mods ui.Modifiers, key ui.Key) bool {
+	if zoom := tm.termZoomKeyFor(mods, key); mods&ui.Super != 0 && zoom != nil {
+		tm.a.W.Update(zoom)
 		return true
 	}
 	for _, c := range Commands {
 		if c.Context == Terminal && c.Mods == mods && c.Key == key && c.Run != nil {
-			a.W.Update(func() { // 放到下一帧前跑：改了底栏要重画
-				a.focusPane(r, p)
-				a.Ws.Term.focused = true
-				c.Run(a)
+			tm.a.W.Update(func() { // 放到下一帧前跑：改了底栏要重画
+				tm.focusPane(r, p)
+				tm.a.Ws.Term.focused = true
+				c.Run(tm.a)
 			})
 			return true
 		}
@@ -541,146 +541,146 @@ func (a *App) termKey(r *Repo, p *TermPane, mods ui.Modifiers, key ui.Key) bool 
 }
 
 // termZoomKeyFor 是终端里按到的界面缩放键要跑的；不是为 nil。
-func (a *App) termZoomKeyFor(mods ui.Modifiers, key ui.Key) func() {
+func (tm TermMod) termZoomKeyFor(mods ui.Modifiers, key ui.Key) func() {
 	switch {
 	case key == ui.KeyEqual && (mods == ui.Super || mods == ui.Super|ui.Shift):
-		return a.ZoomIn
+		return tm.a.Prefs().ZoomIn
 	case key == ui.KeyMinus && mods == ui.Super:
-		return a.ZoomOut
+		return tm.a.Prefs().ZoomOut
 	case key == ui.Key0 && mods == ui.Super:
-		return a.ZoomReset
+		return tm.a.Prefs().ZoomReset
 	}
 	return nil
 }
 
 // FocusPane 在界面上记下键盘在哪一格（终端视图有焦点的那一帧）：它所在的标签当前、这一格是标签里有键盘的。
-func (a *App) FocusPane(r *Repo, p *TermPane) {
-	a.Ws.Term.focused = true
-	a.focusPane(r, p)
+func (tm TermMod) FocusPane(r *Repo, p *TermPane) {
+	tm.a.Ws.Term.focused = true
+	tm.focusPane(r, p)
 	p.seen()
 }
 
-func (a *App) focusPane(r *Repo, p *TermPane) {
+func (tm TermMod) focusPane(r *Repo, p *TermPane) {
 	for i, t := range r.Term.Tabs {
 		if t.Root.leaf(p) != nil {
 			r.Term.Sel, t.Active = i, p
-			a.Ws.Term.edTab, a.Ws.Term.edRepo = nil, nil
+			tm.a.Ws.Term.edTab, tm.a.Ws.Term.edRepo = nil, nil
 			return
 		}
 	}
 	for _, t := range r.Term.Ed {
 		if t.Root.leaf(p) != nil {
 			t.Active = p
-			a.Ws.Term.edTab, a.Ws.Term.edRepo = t, r
+			tm.a.Ws.Term.edTab, tm.a.Ws.Term.edRepo = t, r
 			return
 		}
 	}
 }
 
 // FocusTermTab 下一帧把键盘给终端标签 tab 里有键盘的那一格（底栏的或编辑器区的；改名、关查找条、关了一格之后）。
-func (a *App) FocusTermTab(tab *TermTab) { a.RequestTermFocus(tab) }
+func (tm TermMod) FocusTermTab(tab *TermTab) { tm.a.Win().RequestTermFocus(tab) }
 
 // focusBottom 下一帧把键盘给底栏当前的终端标签。
-func (a *App) focusBottom() { a.RequestTermFocus(nil) }
+func (tm TermMod) focusBottom() { tm.a.Win().RequestTermFocus(nil) }
 
 // showTerm 切到仓库、打开底栏的终端页，下一帧把键盘给它当前的那一格。
-func (a *App) showTerm(r *Repo) {
-	a.UseRepo(r)
-	a.W.Lay.BottomBar = true
-	a.W.BottomTab = BottomTerminal
-	a.focusBottom()
+func (tm TermMod) showTerm(r *Repo) {
+	tm.a.UseRepo(r)
+	tm.a.W.Lay.BottomBar = true
+	tm.a.W.BottomTab = BottomTerminal
+	tm.focusBottom()
 }
 
 // NewTerminal 在仓库里开一个新的终端标签（排在当前标签后面），shell 在 dir 里启动（空为仓库根）；
 // 切到这个仓库、打开底栏、把键盘给它（⌘T、"在此打开终端"）。
-func (a *App) NewTerminal(r *Repo, dir string) { a.NewTerminalProfile(r, dir, "") }
+func (tm TermMod) NewTerminal(r *Repo, dir string) { tm.NewTerminalProfile(r, dir, "") }
 
 // NewTerminalProfile 和 NewTerminal 一样，shell 按终端配置 profile 开（"" 或设置里没有了是默认）。
-func (a *App) NewTerminalProfile(r *Repo, dir, profile string) {
-	a.initTerms(r)
+func (tm TermMod) NewTerminalProfile(r *Repo, dir, profile string) {
+	tm.initTerms(r)
 	at := 0
 	if len(r.Term.Tabs) > 0 {
 		at = min(r.Term.Sel+1, len(r.Term.Tabs))
 	}
-	if a.W.Shared.Settings.Profile(profile) == nil {
+	if tm.a.W.Shared.Settings.Profile(profile) == nil {
 		profile = ""
 	}
-	a.addTermTab(r, at, "", dir).Root.Pane.Profile = profile
+	tm.addTermTab(r, at, "", dir).Root.Pane.Profile = profile
 	r.Term.Sel = at
-	a.showTerm(r)
-	a.MarkDirty()
+	tm.showTerm(r)
+	tm.a.MarkDirty()
 }
 
 // SelectTermTab 切到仓库的第 i 个终端标签。
-func (a *App) SelectTermTab(r *Repo, i int) {
+func (tm TermMod) SelectTermTab(r *Repo, i int) {
 	if i < 0 || i >= len(r.Term.Tabs) {
 		return
 	}
 	r.Term.Sel = i
-	a.W.BottomTab = BottomTerminal
-	a.focusBottom()
-	a.MarkDirty()
+	tm.a.W.BottomTab = BottomTerminal
+	tm.focusBottom()
+	tm.a.MarkDirty()
 }
 
 // StepTermTab 切到当前仓库的下一个（d = 1）/ 上一个（d = -1）终端标签，到头了绕回来。
-func (a *App) StepTermTab(d int) {
-	r := a.TermRepo()
+func (tm TermMod) StepTermTab(d int) {
+	r := tm.TermRepo()
 	if len(r.Term.Tabs) < 2 {
 		return
 	}
 	n := len(r.Term.Tabs)
-	a.SelectTermTab(r, ((r.Term.Sel+d)%n+n)%n)
+	tm.SelectTermTab(r, ((r.Term.Sel+d)%n+n)%n)
 }
 
 // MoveTermTab 把终端标签从 from 挪到 to（拖标签）。
-func (a *App) MoveTermTab(r *Repo, from, to int) {
+func (tm TermMod) MoveTermTab(r *Repo, from, to int) {
 	if from == to || from < 0 || to < 0 || from >= len(r.Term.Tabs) || to >= len(r.Term.Tabs) {
 		return
 	}
 	t := r.Term.Tabs[from]
 	r.Term.Tabs = slices.Insert(slices.Delete(r.Term.Tabs, from, from+1), to, t)
 	r.Term.Sel = to
-	a.MarkDirty()
+	tm.a.MarkDirty()
 }
 
 // SplitTerm 把当前终端标签里有键盘的那一格分成两半（row 为左右，否则上下），新的一格在右 / 下，
 // 从那一格 shell 现在的目录启动、拿到键盘。键盘在编辑器区的终端里时分的是那个标签。
-func (a *App) SplitTerm(r *Repo, row bool) {
-	if er, tab, p := a.ActivePane(); tab != nil && tab.InEditor {
-		a.SplitPane(er, tab, p, row)
+func (tm TermMod) SplitTerm(r *Repo, row bool) {
+	if er, tab, p := tm.ActivePane(); tab != nil && tab.InEditor {
+		tm.SplitPane(er, tab, p, row)
 		return
 	}
-	tab := a.CurTermTab(r)
+	tab := tm.CurTermTab(r)
 	if tab == nil {
-		a.NewTerminal(r, "")
+		tm.NewTerminal(r, "")
 		return
 	}
-	if r != a.TermRepo() {
-		a.UseRepo(r)
+	if r != tm.TermRepo() {
+		tm.a.UseRepo(r)
 	}
-	a.SplitPane(r, tab, tab.Current(), row)
+	tm.SplitPane(r, tab, tab.Current(), row)
 }
 
 // SplitPane 把终端标签 tab 里的一格 p 分成两半（编辑器区标签的工具栏、SplitTerm）。
-func (a *App) SplitPane(r *Repo, tab *TermTab, p *TermPane, row bool) {
+func (tm TermMod) SplitPane(r *Repo, tab *TermTab, p *TermPane, row bool) {
 	leaf := tab.Root.leaf(p)
 	if leaf == nil {
 		return
 	}
 	if len(tab.Panes()) >= MaxPanes {
-		a.Ws.Toast = i18n.Tf("一个终端标签最多分 %d 格", MaxPanes)
+		tm.a.Ws.Toast = i18n.Tf("一个终端标签最多分 %d 格", MaxPanes)
 		return
 	}
-	q := a.newPane(r, p.workDir(true))
+	q := tm.newPane(r, p.workDir(true))
 	q.Profile = p.Profile
 	old := *leaf
 	*leaf = TermNode{Row: row, Ratio: 0.5, A: &old, B: &TermNode{Pane: q}}
 	tab.Active = q
 	if tab.InEditor {
-		a.FocusTermTab(tab)
+		tm.FocusTermTab(tab)
 		return
 	}
-	a.showTerm(r)
+	tm.showTerm(r)
 }
 
 // workDir 是 shell 现在的目录：shell 报告的（OSC 7），或 lsof 读的（live 为真时现读，否则用上次读的），
@@ -703,33 +703,33 @@ func (p *TermPane) workDir(live bool) string {
 }
 
 // ClosePane 关掉一格（⌘W、退出条上的"关闭"）：前台有命令在跑先问。分屏里关一格另一半占满，标签里最后一格关了标签也关。
-func (a *App) ClosePane(r *Repo, tab *TermTab, p *TermPane) {
-	do := func() { a.dropPane(r, tab, p) }
+func (tm TermMod) ClosePane(r *Repo, tab *TermTab, p *TermPane) {
+	do := func() { tm.dropPane(r, tab, p) }
 	if job := p.Job(); job != "" {
-		a.Ask(i18n.T("关闭终端？"), jobMessage([]string{job}), i18n.T("关闭"), do)
+		tm.a.Ask(i18n.T("关闭终端？"), jobMessage([]string{job}), i18n.T("关闭"), do)
 		return
 	}
 	do()
 }
 
 // CloseActivePane 是 ⌘W（焦点在终端里）：关掉有键盘的那一格（编辑器区的终端里是那个标签的）。
-func (a *App) CloseActivePane(*Repo) {
-	if r, tab, p := a.ActivePane(); p != nil {
-		a.ClosePane(r, tab, p)
+func (tm TermMod) CloseActivePane(*Repo) {
+	if r, tab, p := tm.ActivePane(); p != nil {
+		tm.ClosePane(r, tab, p)
 	}
 }
 
 // CloseTermTab 关掉一个终端标签（标签上的 ×、菜单）：它的格里前台有命令在跑先问。
-func (a *App) CloseTermTab(r *Repo, tab *TermTab) {
+func (tm TermMod) CloseTermTab(r *Repo, tab *TermTab) {
 	var jobs []string
 	for _, p := range tab.Panes() {
 		if j := p.Job(); j != "" {
 			jobs = append(jobs, j)
 		}
 	}
-	do := func() { a.closeTab(r, tab) }
+	do := func() { tm.closeTab(r, tab) }
 	if len(jobs) > 0 {
-		a.Ask(i18n.T("关闭终端标签？"), jobMessage(jobs), i18n.T("关闭"), do)
+		tm.a.Ask(i18n.T("关闭终端标签？"), jobMessage(jobs), i18n.T("关闭"), do)
 		return
 	}
 	do()
@@ -744,59 +744,59 @@ func jobMessage(jobs []string) string {
 	return i18n.Tf("“%s”还在运行，关掉终端会结束它。", strings.Join(slices.Compact(named), "”"+i18n.ListSep()+"“"))
 }
 
-func (a *App) dropPane(r *Repo, tab *TermTab, p *TermPane) {
+func (tm TermMod) dropPane(r *Repo, tab *TermTab, p *TermPane) {
 	if r.tabOf(p) != tab {
 		return
 	}
 	rest := tab.Root.cut(p)
 	if rest == nil {
-		a.closeTab(r, tab)
+		tm.closeTab(r, tab)
 		return
 	}
-	a.killPane(p)
+	tm.killPane(p)
 	if tab.Active == p {
 		tab.Active = rest.first()
 	}
-	a.syncTermDoc(r, tab) // 默认名跟着第一格的终端配置
-	a.FocusTermTab(tab)
-	a.MarkDirty()
+	tm.syncTermDoc(r, tab) // 默认名跟着第一格的终端配置
+	tm.FocusTermTab(tab)
+	tm.a.MarkDirty()
 }
 
 // closeTab 关掉终端标签（不问）：底栏的 dropTab，编辑器区的连它的标签一起关。
-func (a *App) closeTab(r *Repo, tab *TermTab) {
+func (tm TermMod) closeTab(r *Repo, tab *TermTab) {
 	if i := slices.Index(r.Term.Tabs, tab); i >= 0 {
-		a.dropTab(r, i)
+		tm.dropTab(r, i)
 	} else if tab.InEditor {
-		a.closeEdTab(r, tab)
+		tm.closeEdTab(r, tab)
 	}
 }
 
-func (a *App) dropTab(r *Repo, i int) {
+func (tm TermMod) dropTab(r *Repo, i int) {
 	for _, p := range r.Term.Tabs[i].Panes() {
-		a.killPane(p)
+		tm.killPane(p)
 	}
 	r.Term.Tabs = slices.Delete(r.Term.Tabs, i, i+1)
 	if r.Term.Sel > i || r.Term.Sel >= len(r.Term.Tabs) {
 		r.Term.Sel = max(r.Term.Sel-1, 0)
 	}
-	if a.Ws.Term.Rename != nil && !slices.Contains(r.allTerms(), a.Ws.Term.Rename.Tab) {
-		a.Ws.Term.Rename = nil
+	if tm.a.Ws.Term.Rename != nil && !slices.Contains(r.allTerms(), tm.a.Ws.Term.Rename.Tab) {
+		tm.a.Ws.Term.Rename = nil
 	}
 	if len(r.Term.Tabs) > 0 {
-		a.RequestTermFocus(nil)
+		tm.a.Win().RequestTermFocus(nil)
 	} else {
-		a.DropFocus(FocusTerminal)
+		tm.a.Win().DropFocus(FocusTerminal)
 	}
-	a.MarkDirty()
+	tm.a.MarkDirty()
 }
 
 // killPane 关掉一格（关格、关标签、移除仓库）：shell 结束，后台的会话也关掉（还没接上的按 sid 关）。
-func (a *App) killPane(p *TermPane) {
+func (tm TermMod) killPane(p *TermPane) {
 	if p.conn == nil && p.dial == nil && p.Sid != "" {
-		a.killSaved(p.Sid)
+		tm.killSaved(p.Sid)
 	}
 	p.Sid = ""
-	a.dropHist(p.hist)
+	tm.dropHist(p.hist)
 	p.hist, p.feed = "", nil
 	closePane(p, true)
 }
@@ -843,30 +843,30 @@ func closeTerm(p *TermPane, kill bool) {
 }
 
 // RestartPane 重新启动一格的 shell（在它启动的目录）：前台有命令在跑先问。
-func (a *App) RestartPane(r *Repo, p *TermPane) {
+func (tm TermMod) RestartPane(r *Repo, p *TermPane) {
 	do := func() {
-		a.StartPane(r, p)
-		a.FocusTermTab(r.tabOf(p))
+		tm.StartPane(r, p)
+		tm.FocusTermTab(r.tabOf(p))
 	}
 	if job := p.Job(); job != "" {
-		a.Ask(i18n.T("重新启动终端？"), jobMessage([]string{job}), i18n.T("重新启动"), do)
+		tm.a.Ask(i18n.T("重新启动终端？"), jobMessage([]string{job}), i18n.T("重新启动"), do)
 		return
 	}
 	do()
 }
 
 // RestartTerm 重新启动当前终端标签里有键盘的那一格（菜单、仓库的右键菜单）；一个标签都没有就新开一个。
-func (a *App) RestartTerm(r *Repo) {
-	if r != a.TermRepo() {
-		a.UseRepo(r)
+func (tm TermMod) RestartTerm(r *Repo) {
+	if r != tm.TermRepo() {
+		tm.a.UseRepo(r)
 	}
-	_, _, p := a.ActivePane()
+	_, _, p := tm.ActivePane()
 	if p == nil {
-		a.NewTerminal(r, "")
+		tm.NewTerminal(r, "")
 		return
 	}
-	a.showTerm(r)
-	a.RestartPane(r, p)
+	tm.showTerm(r)
+	tm.RestartPane(r, p)
 }
 
 // TermRename 是正在改名的终端标签（双击标签）。
@@ -876,9 +876,9 @@ type TermRename struct {
 }
 
 // TermRenaming 是终端标签 tab 正在改名时的状态，不在改名为 nil。
-func (a *App) TermRenaming(tab *TermTab) *TermRename {
-	if a.Ws.Term.Rename != nil && a.Ws.Term.Rename.Tab == tab {
-		return a.Ws.Term.Rename
+func (tm TermMod) TermRenaming(tab *TermTab) *TermRename {
+	if tm.a.Ws.Term.Rename != nil && tm.a.Ws.Term.Rename.Tab == tab {
+		return tm.a.Ws.Term.Rename
 	}
 	return nil
 }
@@ -890,60 +890,60 @@ func (e *TermRename) Input() *string { return &e.Text }
 func (p *TermPane) FindInput() *string { return &p.Find.Text }
 
 // CancelRenameTerm 是改名时按 Esc：名字不变，键盘还给终端。
-func (a *App) CancelRenameTerm() {
-	if a.Ws.Term.Rename != nil {
-		a.FocusTermTab(a.Ws.Term.Rename.Tab)
+func (tm TermMod) CancelRenameTerm() {
+	if tm.a.Ws.Term.Rename != nil {
+		tm.FocusTermTab(tm.a.Ws.Term.Rename.Tab)
 	}
-	a.Ws.Term.Rename = nil
+	tm.a.Ws.Term.Rename = nil
 }
 
 // StartRenameTerm 开始给终端标签改名：标签变成输入框，里面是现在的名字。
-func (a *App) StartRenameTerm(r *Repo, tab *TermTab) {
-	a.Ws.Term.Rename = &TermRename{Tab: tab, Text: r.TermLabel(tab)}
+func (tm TermMod) StartRenameTerm(r *Repo, tab *TermTab) {
+	tm.a.Ws.Term.Rename = &TermRename{Tab: tab, Text: r.TermLabel(tab)}
 }
 
 // RenameTerm 给终端标签改名；空的、和默认名一样的回到默认名。
-func (a *App) RenameTerm(r *Repo, tab *TermTab, name string) {
-	a.Ws.Term.Rename = nil
+func (tm TermMod) RenameTerm(r *Repo, tab *TermTab, name string) {
+	tm.a.Ws.Term.Rename = nil
 	name = strings.TrimSpace(name)
 	tab.Name = ""
 	if name != r.TermLabel(tab) {
 		tab.Name = name
 	}
-	a.syncTermDoc(r, tab)
-	a.MarkDirty()
+	tm.syncTermDoc(r, tab)
+	tm.a.MarkDirty()
 }
 
 // ClearTerm 是 ⌘K（焦点在终端里）：清掉有键盘的那一格的屏幕和回滚，提示符留着；全屏程序里不清。
 // 后台的会话交给 termd 清（下一帧就是清过的；全屏程序里它回一声，OnNoClear 提示）。
-func (a *App) ClearTerm() {
-	_, _, p := a.ActivePane()
+func (tm TermMod) ClearTerm() {
+	_, _, p := tm.ActivePane()
 	switch {
 	case p == nil || p.Term == nil:
 	case p.conn != nil:
 		p.conn.Clear()
 	case !p.Term.ClearScreen():
-		a.Ws.Toast = i18n.T("全屏程序里不清屏")
+		tm.a.Ws.Toast = i18n.T("全屏程序里不清屏")
 	}
 }
 
 // FindInTerm 是 ⌘F（焦点在终端里）：在有键盘的那一格上打开查找条、把键盘给它。
-func (a *App) FindInTerm() {
-	if _, _, p := a.ActivePane(); p != nil {
-		a.FindInPane(p)
+func (tm TermMod) FindInTerm() {
+	if _, _, p := tm.ActivePane(); p != nil {
+		tm.FindInPane(p)
 	}
 }
 
 // FindInPane 在一格上打开查找条、把键盘给它（编辑器区终端标签卡片头上的放大镜）。
-func (a *App) FindInPane(p *TermPane) {
+func (tm TermMod) FindInPane(p *TermPane) {
 	if p.Term != nil {
 		p.Find.Open = true
-		a.RequestFocusOn(FocusReq{To: FocusTermFind, Pane: p})
+		tm.a.Win().RequestFocusOn(FocusReq{To: FocusTermFind, Pane: p})
 	}
 }
 
 // SearchTerm 在一格终端的屏幕和回滚里找 text（查找条里敲字）；空的结束查找。
-func (a *App) SearchTerm(p *TermPane, text string) {
+func (tm TermMod) SearchTerm(p *TermPane, text string) {
 	p.Find.Text = text
 	if p.Term != nil {
 		p.Term.Search(text)
@@ -951,13 +951,13 @@ func (a *App) SearchTerm(p *TermPane, text string) {
 }
 
 // StepTermFind 是 ⌘G / ⇧⌘G：选下一个（往旧的输出找）/ 上一个匹配；查找条没开先打开。
-func (a *App) StepTermFind(d int) {
-	_, _, p := a.ActivePane()
+func (tm TermMod) StepTermFind(d int) {
+	_, _, p := tm.ActivePane()
 	if p == nil || p.Term == nil {
 		return
 	}
 	if !p.Find.Open || p.Find.Text == "" {
-		a.FindInTerm()
+		tm.FindInTerm()
 		return
 	}
 	if d > 0 {
@@ -968,44 +968,44 @@ func (a *App) StepTermFind(d int) {
 }
 
 // EndTermFind 关掉一格的查找条（Esc、×），去掉高亮，键盘还给终端。
-func (a *App) EndTermFind(p *TermPane) {
+func (tm TermMod) EndTermFind(p *TermPane) {
 	if p.Term != nil {
 		p.Term.EndSearch()
 	}
 	p.Find = TermFind{}
-	a.FocusTermTab(a.tabOfPane(p))
+	tm.FocusTermTab(tm.tabOfPane(p))
 }
 
 // RunInTerminal 把命令放进当前仓库终端（有键盘的那一格）的输入行，不回车（命令面板里"在终端运行"）。
 // shell 还没启动就先启动，等它出了提示符再放；退出了的重新启动。
-func (a *App) RunInTerminal(line string) { a.termInput(a.TermRepo(), line, false, false) }
+func (tm TermMod) RunInTerminal(line string) { tm.termInput(tm.TermRepo(), line, false, false) }
 
 // termInput 把 line 放进仓库 r 当前终端标签有键盘的那一格的输入行（一个标签都没有、newTab 为真时新开一个），
 // enter 为真时再回车；切到这个仓库、打开底栏、键盘给终端。还没启动、已经退出的那一格先（重新）启动，出了提示符再放。
-func (a *App) termInput(r *Repo, line string, enter, newTab bool) {
+func (tm TermMod) termInput(r *Repo, line string, enter, newTab bool) {
 	if line == "" {
 		return
 	}
-	if newTab || a.CurTermTab(r) == nil {
-		a.NewTerminal(r, "")
+	if newTab || tm.CurTermTab(r) == nil {
+		tm.NewTerminal(r, "")
 	}
-	p := a.CurTermTab(r).Current()
-	a.showTerm(r)
+	p := tm.CurTermTab(r).Current()
+	tm.showTerm(r)
 	fresh := !p.Started() || p.Exited
 	if fresh {
-		a.StartPane(r, p)
+		tm.StartPane(r, p)
 	}
 	if p.Term == nil && p.dial != nil { // 在连 termd：接上了再放
 		p.ready = append(p.ready, func() {
 			if p.Term != nil {
-				a.typeLater(p, p.Term, line, enter)
+				tm.typeLater(p, p.Term, line, enter)
 			}
 		})
 		return
 	}
 	t := p.Term
 	if t == nil {
-		a.Ws.Toast = i18n.T("终端启动失败")
+		tm.a.Ws.Toast = i18n.T("终端启动失败")
 		return
 	}
 	if !fresh {
@@ -1015,19 +1015,19 @@ func (a *App) termInput(r *Repo, line string, enter, newTab bool) {
 		}
 		return
 	}
-	a.typeLater(p, t, line, enter)
+	tm.typeLater(p, t, line, enter)
 }
 
 // runGitInTerm 把要人输入的 git 命令（line 是 git 后面的原样参数）送进仓库 r 的终端回车跑（>git）。
 // 当前那一格前台有命令在跑、shell 不在这个仓库里（cd 走了、在套着的别的仓库里）就新开一个标签：免得敲进别的程序、跑错仓库。
-func (a *App) runGitInTerm(r *Repo, line string) {
+func (tm TermMod) runGitInTerm(r *Repo, line string) {
 	reuse := false
-	if tab := a.CurTermTab(r); tab != nil {
+	if tab := tm.CurTermTab(r); tab != nil {
 		p := tab.Current()
 		job := p.Job()
 		reuse = (job == "" || job == "?") && r.hasDir(p.workDir(true))
 	}
-	a.termInput(r, "git "+line, true, !reuse)
+	tm.termInput(r, "git "+line, true, !reuse)
 }
 
 // hasDir 是目录 d（绝对路径，"" 为仓库根）在这个仓库里、不在套着的别的工作树里。
@@ -1044,8 +1044,8 @@ func (r *Repo) hasDir(d string) bool {
 }
 
 // typeLater 等终端 t 出了提示符（屏幕上有字，最多 5 秒）再把 line 放进输入行，enter 为真时再回车。
-func (a *App) typeLater(p *TermPane, t *terminal.Terminal, line string, enter bool) {
-	core.Do(keepScope(a), func(context.Context) { // 过期只认 p.Term == t，和原来一样
+func (tm TermMod) typeLater(p *TermPane, t *terminal.Terminal, line string, enter bool) {
+	core.Do(keepScope(tm.a), func(context.Context) { // 过期只认 p.Term == t，和原来一样
 		for range 100 {
 			if strings.TrimSpace(t.Text()) != "" {
 				break
@@ -1064,44 +1064,44 @@ func (a *App) typeLater(p *TermPane, t *terminal.Terminal, line string, enter bo
 
 // TypeInTerminal 在第一个仓库（没有仓库是 ~）的第一个终端标签里敲 line 再回车，等它出了提示符
 // （调试的 WORKBENCH_TERM_CMD：量后台进程的内存、手测接回去）。
-func (a *App) TypeInTerminal(line string) {
-	r := a.TermRepo()
-	if len(a.Ws.Repos) > 0 {
-		r = a.Ws.Repos[0]
+func (tm TermMod) TypeInTerminal(line string) {
+	r := tm.TermRepo()
+	if len(tm.a.Ws.Repos) > 0 {
+		r = tm.a.Ws.Repos[0]
 	}
-	ts := a.TermTabs(r)
+	ts := tm.TermTabs(r)
 	if len(ts) == 0 || line == "" {
 		return
 	}
 	p := ts[0].Root.first()
-	a.EnsurePane(r, p)
+	tm.EnsurePane(r, p)
 	switch {
 	case p.Term != nil:
-		a.typeLater(p, p.Term, line, true)
+		tm.typeLater(p, p.Term, line, true)
 	case p.dial != nil:
 		p.ready = append(p.ready, func() {
 			if p.Term != nil {
-				a.typeLater(p, p.Term, line, true)
+				tm.typeLater(p, p.Term, line, true)
 			}
 		})
 	}
 }
 
 // StartAllTerms 启动所有仓库所有终端标签的 shell（量内存的 WORKBENCH_TERMS=all）。
-func (a *App) StartAllTerms() {
-	for _, r := range a.Ws.Repos {
-		for _, t := range a.TermTabs(r) {
+func (tm TermMod) StartAllTerms() {
+	for _, r := range tm.a.Ws.Repos {
+		for _, t := range tm.TermTabs(r) {
 			for _, p := range t.Panes() {
-				a.EnsurePane(r, p)
+				tm.EnsurePane(r, p)
 			}
 		}
 	}
 }
 
 // StartedPanes 是启动过、还开着的 shell 数（量内存、测试用）。
-func (a *App) StartedPanes() int {
+func (tm TermMod) StartedPanes() int {
 	n := 0
-	a.eachPane(func(_ *Repo, p *TermPane) {
+	tm.eachPane(func(_ *Repo, p *TermPane) {
 		if p.Term != nil && !p.Exited {
 			n++
 		}
@@ -1109,10 +1109,10 @@ func (a *App) StartedPanes() int {
 	return n
 }
 
-func (a *App) eachPane(fn func(r *Repo, p *TermPane)) {
-	rs := a.Ws.Repos
-	if a.Ws.Term.home != nil {
-		rs = append(slices.Clip(rs), a.Ws.Term.home)
+func (tm TermMod) eachPane(fn func(r *Repo, p *TermPane)) {
+	rs := tm.a.Ws.Repos
+	if tm.a.Ws.Term.home != nil {
+		rs = append(slices.Clip(rs), tm.a.Ws.Term.home)
 	}
 	for _, r := range rs {
 		for _, t := range r.allTerms() {
@@ -1124,10 +1124,10 @@ func (a *App) eachPane(fn func(r *Repo, p *TermPane)) {
 }
 
 // tabOfPane 是格 p 所在的终端标签（哪个仓库的都行）；关掉了为 nil。
-func (a *App) tabOfPane(p *TermPane) *TermTab {
-	rs := a.Ws.Repos
-	if a.Ws.Term.home != nil {
-		rs = append(slices.Clip(rs), a.Ws.Term.home)
+func (tm TermMod) tabOfPane(p *TermPane) *TermTab {
+	rs := tm.a.Ws.Repos
+	if tm.a.Ws.Term.home != nil {
+		rs = append(slices.Clip(rs), tm.a.Ws.Term.home)
 	}
 	for _, r := range rs {
 		if t := r.tabOf(p); t != nil {
@@ -1147,10 +1147,10 @@ func (r *Repo) closeTerms() {
 }
 
 // killTerms 关掉仓库所有的 shell 和它在 termd 里的会话（移除仓库），还没建过终端的仓库按会话里记的 sid 关。
-func (a *App) killTerms(r *Repo) {
+func (tm TermMod) killTerms(r *Repo) {
 	for _, t := range r.allTerms() {
 		for _, p := range t.Panes() {
-			a.killPane(p)
+			tm.killPane(p)
 		}
 	}
 	if s := r.Term.saved; s != nil {
@@ -1165,44 +1165,44 @@ func (a *App) killTerms(r *Repo) {
 				}
 			}
 			for _, sid := range sids {
-				a.killSaved(sid)
+				tm.killSaved(sid)
 			}
 		}
 		for _, h := range splitHists(s) {
-			a.dropHist(h)
+			tm.dropHist(h)
 		}
 	}
 }
 
 // NoteTermDirs 用 lsof 读每个开着的 shell 现在的目录，记下来给会话用；在应用进程里的格的回滚写进 termhist
 // （关窗口、换工作区前，同步）。
-func (a *App) NoteTermDirs() {
-	a.eachPane(func(_ *Repo, p *TermPane) {
+func (tm TermMod) NoteTermDirs() {
+	tm.eachPane(func(_ *Repo, p *TermPane) {
 		if p.Term != nil && !p.Exited && p.pid != 0 && p.shellDir() == "" {
 			if d := procCwd(p.pid); d != "" {
 				p.cwd = d
 			}
 		}
 	})
-	a.saveTermHist()
+	tm.saveTermHist()
 }
 
 // noteTermDirsLater 是后台的 NoteTermDirs，读完有变化再存一次（窗口切走时）。
-func (a *App) noteTermDirsLater() {
+func (tm TermMod) noteTermDirsLater() {
 	type job struct {
 		p   *TermPane
 		pid int
 	}
 	var jobs []job
-	a.eachPane(func(_ *Repo, p *TermPane) {
+	tm.eachPane(func(_ *Repo, p *TermPane) {
 		if p.Term != nil && !p.Exited && p.pid != 0 && p.shellDir() == "" {
 			jobs = append(jobs, job{p, p.pid})
 		}
 	})
-	if len(jobs) == 0 || a.W.Update == nil {
+	if len(jobs) == 0 || tm.a.W.Update == nil {
 		return
 	}
-	core.Go(wsScope(a), func(context.Context) ([]string, error) { // 换工作区前 switchTo 已经同步记过目录：旧的格不用再填
+	core.Go(wsScope(tm.a), func(context.Context) ([]string, error) { // 换工作区前 switchTo 已经同步记过目录：旧的格不用再填
 		dirs := make([]string, len(jobs))
 		for i, j := range jobs {
 			dirs[i] = procCwd(j.pid)
@@ -1219,7 +1219,7 @@ func (a *App) noteTermDirsLater() {
 			}
 		}
 		if changed {
-			a.MarkDirty()
+			tm.a.MarkDirty()
 		}
 	})
 }
@@ -1227,7 +1227,7 @@ func (a *App) noteTermDirsLater() {
 // sessionTerms 是仓库的终端标签在会话里的样子：名字、顺序、shell 的目录和 termd 的会话，分了屏或者有回滚的
 // 再记分屏树（Split）。没建过的照搬上次记的；只有一个没改名、在仓库根、不在后台、没有回滚的标签时为 nil（不记）。
 // 编辑器区的排在底栏的后面（Active 还是底栏的下标），记 InEditor 和号（会话里的 docs.Term 标签按号对上）。
-func (a *App) sessionTerms(r *Repo) *workspace.Terms {
+func (tm TermMod) sessionTerms(r *Repo) *workspace.Terms {
 	if !r.Term.inited {
 		return r.Term.saved
 	}
@@ -1255,7 +1255,7 @@ func (a *App) sessionTerms(r *Repo) *workspace.Terms {
 			tt.InEditor, tt.Num = true, t.Num
 		}
 		if p := t.Root.Pane; p == nil || p.hist != "" || p.Profile != "" {
-			tt.Split = a.splitOf(r, t.Root)
+			tt.Split = tm.splitOf(r, t.Root)
 		}
 		ts.Tabs = append(ts.Tabs, tt)
 	}
@@ -1274,3 +1274,9 @@ func atRoot(r *Repo, dir string) bool {
 	real, err := filepath.EvalSymlinks(r.Root)
 	return err == nil && dir == real
 }
+
+// TermMod 是终端模块：底栏和编辑器区的终端、终端任务、后台的 termd（115 个方法，原来挂在 App 上）。零值不能用：从 App.Term() 拿。
+type TermMod struct{ a *App }
+
+// Term 是终端模块：底栏和编辑器区的终端、终端任务、后台的 termd。
+func (a *App) Term() TermMod { return TermMod{a} }

@@ -18,10 +18,10 @@ func TestBreadcrumbKeepsRepoName(t *testing.T) {
 	r0.Commit("初始提交")
 	a, tt, wait := newUI(t, testutil.Workspace(t, r0.Root), "")
 	r := a.Ws.Repos[0]
-	a.RefreshRepo(r, app.WhyManual)
+	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
-	a.OpenFile(r, "projects/reporting-system/services/scheduler/python-components-inventory.csv", true)
-	wait("读文件", func() bool { return a.CurrentDoc() != nil && !a.CurrentDoc().Loading })
+	a.Ed().OpenFile(r, "projects/reporting-system/services/scheduler/python-components-inventory.csv", true)
+	wait("读文件", func() bool { return a.Ed().CurrentDoc() != nil && !a.Ed().CurrentDoc().Loading })
 
 	const (
 		repoLabel = "位置 corp-docs-workspace"

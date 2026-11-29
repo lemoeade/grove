@@ -61,8 +61,8 @@ func TestMarkdownRichPreview(t *testing.T) {
 	a, tt, wait := newUI(t, ws, "")
 	var shown []string
 	uitest.Host(a).ShowPath = func(p string) error { shown = append(shown, p); return nil }
-	a.OpenFile(a.Ws.Repos[0], "docs/guide.md", true)
-	guide := a.CurrentDoc()
+	a.Ed().OpenFile(a.Ws.Repos[0], "docs/guide.md", true)
+	guide := a.Ed().CurrentDoc()
 	wait("读好 guide.md", func() bool { return guide.Buf != nil })
 	a.Exec("view.markdownPreview")
 	wait("预览", func() bool { return guide.Preview && tt.HasText("点开看细节") })
@@ -117,7 +117,7 @@ func TestMarkdownRichPreview(t *testing.T) {
 
 	// 行内代码里的路径：点了打开那个文件
 	mustClick(t, tt, "docs/other.md")
-	wait("打开 other.md", func() bool { d := a.CurrentDoc(); return d != guide && d.Rel == "docs/other.md" })
+	wait("打开 other.md", func() bool { d := a.Ed().CurrentDoc(); return d != guide && d.Rel == "docs/other.md" })
 }
 
 // 大文件的预览分段画在虚拟列表里：#标题 的链接、大纲（AnchorLine）都滚得到还没排出来的那一段；切回源码再切回来接着用分好的段。
@@ -143,8 +143,8 @@ func TestMarkdownBigPreview(t *testing.T) {
 	writeDoc(t, root, "big.md", b.String())
 
 	a, tt, wait := newUI(t, ws, "")
-	a.OpenFile(a.Ws.Repos[0], "big.md", true)
-	d := a.CurrentDoc()
+	a.Ed().OpenFile(a.Ws.Repos[0], "big.md", true)
+	d := a.Ed().CurrentDoc()
 	wait("读好 big.md", func() bool { return d.Buf != nil })
 	a.Exec("view.markdownPreview")
 	wait("预览", func() bool { return tt.HasText("跳到结尾") })
@@ -195,21 +195,21 @@ func TestMarkdownSidePreview(t *testing.T) {
 	writeDoc(t, root, "guide.md", b.String())
 
 	a, tt, wait := newUI(t, ws, "")
-	a.OpenFile(a.Ws.Repos[0], "guide.md", true)
-	a.RequestFocus(app.FocusEditor)
+	a.Ed().OpenFile(a.Ws.Repos[0], "guide.md", true)
+	a.Win().RequestFocus(app.FocusEditor)
 	wait("打开 guide.md", func() bool { return tt.Focused("编辑 guide.md") })
-	guide := a.CurrentDoc()
+	guide := a.Ed().CurrentDoc()
 
 	tt.Key(wui.Alt|wui.Shift|wui.Cmd, wui.KeyV)
 	var pv *docs.Doc
 	wait("并排预览", func() bool {
-		pv = a.SidePreviewOf(guide)
-		return pv != nil && len(a.Groups()) == 2 && tt.HasText("开头")
+		pv = a.Ed().SidePreviewOf(guide)
+		return pv != nil && len(a.Ed().Groups()) == 2 && tt.HasText("开头")
 	})
 	if _, ok := tt.Find("预览 guide.md"); !ok {
 		t.Fatal("没有预览区")
 	}
-	wait("键盘还在源文件", func() bool { return tt.Focused("编辑 guide.md") && a.CurrentDoc() == guide })
+	wait("键盘还在源文件", func() bool { return tt.Focused("编辑 guide.md") && a.Ed().CurrentDoc() == guide })
 	if !app.Find("view.markdownSidePreview").Checked(a) {
 		t.Fatal("菜单没打勾")
 	}
@@ -236,14 +236,14 @@ func TestMarkdownSidePreview(t *testing.T) {
 
 	// 再按一次：关掉，键盘还在源文件
 	tt.Key(wui.Alt|wui.Shift|wui.Cmd, wui.KeyV)
-	wait("关掉并排预览", func() bool { return a.SidePreviewOf(guide) == nil && len(a.Groups()) == 1 })
+	wait("关掉并排预览", func() bool { return a.Ed().SidePreviewOf(guide) == nil && len(a.Ed().Groups()) == 1 })
 
 	// 源文件关了：预览跟着关
 	tt.Key(wui.Alt|wui.Shift|wui.Cmd, wui.KeyV)
-	wait("又开了", func() bool { return a.SidePreviewOf(guide) != nil })
-	a.RemoveDoc(guide)
+	wait("又开了", func() bool { return a.Ed().SidePreviewOf(guide) != nil })
+	a.Ed().RemoveDoc(guide)
 	wait("跟着关", func() bool {
-		return !slices.ContainsFunc(a.AllDocs(), func(d *docs.Doc) bool { return d.Kind == docs.MDPreview })
+		return !slices.ContainsFunc(a.Ed().AllDocs(), func(d *docs.Doc) bool { return d.Kind == docs.MDPreview })
 	})
 }
 
@@ -280,8 +280,8 @@ func TestMarkdownStyledHTML(t *testing.T) {
 		".c { background: #e8f1ff; border: 1px solid #9ab8e8; border-radius: 8px; padding: 10px; }\n</style>\n\n"+
 		"<div class=\"g\">\n  <div class=\"c\">接入层</div>\n  <div class=\"c\">服务层</div>\n  <div class=\"c\">存储层</div>\n</div>\n\n正文。\n")
 	a, tt, wait := newUI(t, ws, "")
-	a.OpenFile(a.Ws.Repos[0], "arch.md", true)
-	d := a.CurrentDoc()
+	a.Ed().OpenFile(a.Ws.Repos[0], "arch.md", true)
+	d := a.Ed().CurrentDoc()
 	wait("读好 arch.md", func() bool { return d.Buf != nil })
 	a.Exec("view.markdownPreview")
 	wait("预览", func() bool { return d.Preview && tt.HasText("存储层") && tt.HasText("正文。") })

@@ -28,11 +28,11 @@ func stashFiles(t *testing.T, untracked bool) (*App, *Repo, *testutil.Repo, func
 	a, wait := newTestApp(t, testutil.Workspace(t, repo.Root))
 	showGroups(a)
 	r := a.Ws.Repos[0]
-	a.RefreshRepo(r, WhyManual)
+	a.Repos().RefreshRepo(r, WhyManual)
 	wait("读状态", idle(r))
-	a.ToggleGitRepo(r)
-	a.ToggleGitGroup(r, GroupStash)
-	a.ToggleStash(r, r.Extra.Stashes[0])
+	a.Git().ToggleGitRepo(r)
+	a.Git().ToggleGitGroup(r, GroupStash)
+	a.Git().ToggleStash(r, r.Extra.Stashes[0])
 	wait("读贮藏的文件", stashRead(r, r.Extra.Stashes[0].Hash))
 	return a, r, repo, wait
 }
@@ -42,9 +42,9 @@ func stashFileRow(t *testing.T, a *App, p string) ChangeRow {
 	t.Helper()
 	i := gitRow(a, func(cr ChangeRow) bool { return cr.Kind == RowStashFile && cr.Change.Path == p })
 	if i < 0 {
-		t.Fatalf("没有 %s 这行：%+v", p, a.GitRows())
+		t.Fatalf("没有 %s 这行：%+v", p, a.Git().GitRows())
 	}
-	return a.GitRows()[i]
+	return a.Git().GitRows()[i]
 }
 
 func readFile(t *testing.T, root, p string) string {
@@ -60,13 +60,13 @@ func readFile(t *testing.T, root, p string) string {
 func TestStashApplyFiles(t *testing.T) {
 	a, r, repo, wait := stashFiles(t, false)
 	cr := stashFileRow(t, a, "a.txt")
-	files := a.StashFileRows(cr)
+	files := a.Git().StashFileRows(cr)
 	if len(files) != 1 || files[0].Path != "a.txt" {
 		t.Fatalf("没多选时只管它：%+v", files)
 	}
-	a.ApplyStashFiles(r, files)
-	if a.Confirming() != nil {
-		t.Fatalf("工作区干净不该问：%+v", a.Confirming())
+	a.Git().ApplyStashFiles(r, files)
+	if a.Win().Confirming() != nil {
+		t.Fatalf("工作区干净不该问：%+v", a.Win().Confirming())
 	}
 	wait("应用", idle(r))
 	if got := readFile(t, repo.Root, "a.txt"); got != "a 改了\n" {
@@ -87,17 +87,17 @@ func TestStashApplyFiles(t *testing.T) {
 
 	// 多选同一条贮藏里的两个文件：右键其中一个，两个都管；b.txt 干净，a.txt 刚才改过 → 先问
 	repo.Git("checkout", "--", "a.txt")
-	a.RefreshRepo(r, WhyManual)
+	a.Repos().RefreshRepo(r, WhyManual)
 	wait("读状态", idle(r))
 	ka, kb := stashFileRow(t, a, "a.txt"), stashFileRow(t, a, "b.txt")
 	a.Ws.Git.Chosen.Clear()
 	a.Ws.Git.Chosen.Add(ka.Key())
 	a.Ws.Git.Chosen.Add(kb.Key())
-	files = a.StashFileRows(kb)
+	files = a.Git().StashFileRows(kb)
 	if len(files) != 2 {
 		t.Fatalf("多选两个：%+v", files)
 	}
-	a.ApplyStashFiles(r, files)
+	a.Git().ApplyStashFiles(r, files)
 	wait("应用", idle(r))
 	if readFile(t, repo.Root, "a.txt") != "a 改了\n" || readFile(t, repo.Root, "b.txt") != "b 改了\n" {
 		t.Errorf("两个都该回来：%q %q", readFile(t, repo.Root, "a.txt"), readFile(t, repo.Root, "b.txt"))
@@ -108,7 +108,7 @@ func TestStashApplyFiles(t *testing.T) {
 	// 不在选中里的行：只管它自己
 	a.Ws.Git.Chosen.Clear()
 	a.Ws.Git.Chosen.Add(ka.Key())
-	if files := a.StashFileRows(kb); len(files) != 1 || files[0].Path != "b.txt" {
+	if files := a.Git().StashFileRows(kb); len(files) != 1 || files[0].Path != "b.txt" {
 		t.Errorf("右键没选中的行：%+v", files)
 	}
 }
@@ -117,16 +117,16 @@ func TestStashApplyFiles(t *testing.T) {
 func TestStashApplyFileAsks(t *testing.T) {
 	a, r, repo, wait := stashFiles(t, false)
 	repo.Write("a.txt", "我手上的\n")
-	a.RefreshRepo(r, WhyManual)
+	a.Repos().RefreshRepo(r, WhyManual)
 	wait("读状态", idle(r))
-	a.ApplyStashFiles(r, []git.Change{stashFileRow(t, a, "a.txt").Change})
-	if a.Confirming() == nil || a.Confirming() == nil || !a.Confirming().Danger || !strings.Contains(a.Confirming().Message, "会覆盖工作区里 a.txt 的改动") {
-		t.Fatalf("该先问：%v %+v", a.Confirming() != nil, a.Confirming())
+	a.Git().ApplyStashFiles(r, []git.Change{stashFileRow(t, a, "a.txt").Change})
+	if a.Win().Confirming() == nil || a.Win().Confirming() == nil || !a.Win().Confirming().Danger || !strings.Contains(a.Win().Confirming().Message, "会覆盖工作区里 a.txt 的改动") {
+		t.Fatalf("该先问：%v %+v", a.Win().Confirming() != nil, a.Win().Confirming())
 	}
 	if r.Ops.Busy != "" || readFile(t, repo.Root, "a.txt") != "我手上的\n" {
 		t.Fatalf("问的时候不该动：busy %q", r.Ops.Busy)
 	}
-	a.Accept()
+	a.Win().Accept()
 	wait("应用", idle(r))
 	if got := readFile(t, repo.Root, "a.txt"); got != "a 改了\n" {
 		t.Errorf("确认后 a.txt = %q", got)
@@ -143,7 +143,7 @@ func TestStashApplyUntracked(t *testing.T) {
 	if cr.Change.Commit == r.Extra.Stashes[0].Hash {
 		t.Fatalf("没跟踪的该从第三个父提交取：%+v", cr.Change)
 	}
-	a.ApplyStashFiles(r, a.StashFileRows(cr))
+	a.Git().ApplyStashFiles(r, a.Git().StashFileRows(cr))
 	wait("应用", idle(r))
 	if got := readFile(t, repo.Root, "new.txt"); got != "新的\n" {
 		t.Errorf("new.txt = %q", got)
@@ -153,8 +153,8 @@ func TestStashApplyUntracked(t *testing.T) {
 	}
 
 	busy := len(r.Ops.Queue)
-	a.ApplyStashFiles(r, []git.Change{{Kind: git.InCommit, Code: 'D', Path: "gone.txt", Commit: r.Extra.Stashes[0].Hash}})
-	if a.Confirming() != nil || len(r.Ops.Queue) != busy || r.Ops.Busy != "" {
+	a.Git().ApplyStashFiles(r, []git.Change{{Kind: git.InCommit, Code: 'D', Path: "gone.txt", Commit: r.Extra.Stashes[0].Hash}})
+	if a.Win().Confirming() != nil || len(r.Ops.Queue) != busy || r.Ops.Busy != "" {
 		t.Errorf("删掉的文件不该跑命令")
 	}
 }

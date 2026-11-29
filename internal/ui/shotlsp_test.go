@@ -65,7 +65,7 @@ func shotLSP(t *testing.T, dir, lang string, cfg lsptest.Config, states ...strin
 	lspLoaded(a, wait)
 	lspOn(t, a, langserver.Gopls, langserver.TSServer)
 	ra := a.RepoFor(alpha.Root)
-	d := a.OpenFile(ra, "a.go", true)
+	d := a.Ed().OpenFile(ra, "a.go", true)
 	wait("读好 a.go", func() bool { return uitest.Ready(d) })
 	for _, state := range states {
 		want := map[string]lsp.State{"ready": lsp.Ready, "starting": lsp.Starting, "failed": lsp.Failed}[state]
@@ -76,12 +76,12 @@ func shotLSP(t *testing.T, dir, lang string, cfg lsptest.Config, states ...strin
 	if states[0] != "ready" {
 		return
 	}
-	x := a.OpenFile(ra, "x.ts", true)
+	x := a.Ed().OpenFile(ra, "x.ts", true)
 	wait("读好 x.ts", func() bool { return uitest.Ready(x) })
 	missing := lspStatusLabel(app.LSPServerInfo{Name: langserver.TSServer, State: lsp.Missing})
 	wait(missing, func() bool { tt.Frame(); return shown(tt, missing) })
 	statusShot(t, tt, dir, "lsp-status-"+lang+"-missing.png")
-	a.OpenFile(ra, "a.go", true)
+	a.Ed().OpenFile(ra, "a.go", true)
 	tt.Frame()
 	for _, dark := range []bool{false, true} {
 		st := wui.NewTester(SettingsView(a), 860, 900)

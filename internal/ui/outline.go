@@ -10,19 +10,23 @@ import (
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
-// outlineViewActs 是 outlineView 要应用做的事（*app.App 满足它）。
-type outlineViewActs interface {
+// outlineViewEdActs 是 outlineView 要编辑器模块做的事（app.EdMod 满足它）。
+type outlineViewEdActs interface {
 	CurrentDoc() *docs.Doc
 	JumpHere(j docs.Jump)
+}
+
+// outlineViewWinActs 是 outlineView 要窗口模块做的事（app.WinMod 满足它）。
+type outlineViewWinActs interface {
 	RequestFocus(to app.FocusTarget)
 }
 
 // outlineView 是侧栏的大纲模式：当前标签的文件的符号树（internal/outline）。单击跳到那一行、键盘回到编辑器，
 // 方向键挪选中时编辑器跟着滚过去、回车跳过去；光标所在的符号选中并滚到眼前（收着的选最近的展开着的祖先）。
 // 展开状态按标签记，新出现的有子项的符号默认展开。只有这一页开着时才解析大纲。
-func outlineView(set *workspace.Settings, act outlineViewActs, c *wui.Context) {
+func outlineView(set *workspace.Settings, actEd outlineViewEdActs, actWin outlineViewWinActs, c *wui.Context) {
 	t := c.Theme()
-	d := act.CurrentDoc()
+	d := actEd.CurrentDoc()
 	if d != nil && d.IsDiffView() {
 		d = nil
 	}
@@ -65,7 +69,7 @@ func outlineView(set *workspace.Settings, act outlineViewActs, c *wui.Context) {
 		case tree == nil || len(tree.Flat) == 0:
 			message(c, iconOutline, i18n.T("没有符号"), "", t.TextMuted)
 		default:
-			outlineTree(set, act, c.Key(outlineKey{d}), d, tree)
+			outlineTree(set, actEd, actWin, c.Key(outlineKey{d}), d, tree)
 			if tree.More != "" {
 				wui.Text(c, tree.More).FontSize(sideSub).TextColor(t.TextMuted).Padding(4, 12).Shrink(0)
 			}
@@ -76,15 +80,19 @@ func outlineView(set *workspace.Settings, act outlineViewActs, c *wui.Context) {
 // outlineKey 让每个标签的大纲有自己的一套元素（滚动位置跟着标签走）。
 type outlineKey struct{ d *docs.Doc }
 
-// outlineTreeActs 是 outlineTree 要应用做的事（*app.App 满足它）。
-type outlineTreeActs interface {
+// outlineTreeEdActs 是 outlineTree 要编辑器模块做的事（app.EdMod 满足它）。
+type outlineTreeEdActs interface {
 	CurrentDoc() *docs.Doc
 	JumpHere(j docs.Jump)
+}
+
+// outlineTreeWinActs 是 outlineTree 要窗口模块做的事（app.WinMod 满足它）。
+type outlineTreeWinActs interface {
 	RequestFocus(to app.FocusTarget)
 }
 
 // outlineTree 是大纲的树：wui.Outline，键是 outline.Flat.Key。
-func outlineTree(set *workspace.Settings, act outlineTreeActs, c *wui.Context, d *docs.Doc, tree *outline.Tree) {
+func outlineTree(set *workspace.Settings, actEd outlineTreeEdActs, actWin outlineTreeWinActs, c *wui.Context, d *docs.Doc, tree *outline.Tree) {
 	st := &viewOf(d).outlineSt
 	if viewOf(d).outlineSeen == nil {
 		viewOf(d).outlineSeen, viewOf(d).outlineSel = map[string]bool{}, -1
@@ -136,17 +144,17 @@ func outlineTree(set *workspace.Settings, act outlineTreeActs, c *wui.Context, d
 			return
 		}
 		line := tree.Flat[tree.ByKey[st.Item(viewOf(d).outlineSel)]].Line
-		switch pv := act.CurrentDoc(); {
+		switch pv := actEd.CurrentDoc(); {
 		case pv != nil && pv != d: // 旁边的预览：预览滚过去，源文件的光标也挪过去
 			pv.AnchorLine = line + 1
 			d.JumpTo(docs.Jump{Line: line})
 		case d.Preview && d.CanPreview() && !docs.IsSVG(d.Name()): // 显示着预览：预览滚到那一节，键盘不回（看不见的）编辑器
-			act.JumpHere(docs.Jump{Line: line})
+			actEd.JumpHere(docs.Jump{Line: line})
 			d.AnchorLine = line + 1
 		default:
-			act.JumpHere(docs.Jump{Line: line})
+			actEd.JumpHere(docs.Jump{Line: line})
 			if focus {
-				act.RequestFocus(app.FocusEditor)
+				actWin.RequestFocus(app.FocusEditor)
 			}
 		}
 	}

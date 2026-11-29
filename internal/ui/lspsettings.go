@@ -83,7 +83,7 @@ func lspGroup(label string) (string, bool) {
 // lspSettingRows 是"语言服务器"页的几项：每个内置服务器一项，每个自定义服务器一项，"添加语言服务器"，空闲时长。
 func lspSettingRows(a *app.App, s *workspace.Settings, done func()) []settingRow {
 	var rows, customs []settingRow
-	for _, in := range a.LSPServers() {
+	for _, in := range a.LSP().LSPServers() {
 		name := in.Name
 		if in.Custom {
 			customs = append(customs, settingRow{lspPage, name, strings.Join(in.Exts, " "), func(c *wui.Context, l, d string) { lspServerField(a, c, name, l, "") }})
@@ -96,7 +96,7 @@ func lspSettingRows(a *app.App, s *workspace.Settings, done func()) []settingRow
 		lspFirstCustom = customs[0].Label
 	}
 	rows = append(rows, customs...)
-	rows = append(rows, settingRow{lspPage, lspAddLabel, lspAddDesc, func(c *wui.Context, l, d string) { lspAddField(a.W.Settings(), a.LSPAddCustom, c, l, d) }})
+	rows = append(rows, settingRow{lspPage, lspAddLabel, lspAddDesc, func(c *wui.Context, l, d string) { lspAddField(a.W.Settings(), a.LSP().LSPAddCustom, c, l, d) }})
 	rows = append(rows, settingRow{lspPage, lspIdleLabel, "一个仓库里这种语言的文件都关了，过这么久停掉它的语言服务器；再打开时重新启动", func(c *wui.Context, l, d string) {
 		v := float32(s.LSPIdle)
 		if v == 0 {
@@ -126,7 +126,7 @@ var lspWake atomic.Bool
 // lspServerField 画一个服务器（内置的或自定义的）那一项：一行头（箭头、名字、语言 / 扩展名、短状态、开关），展开时下面是详情。
 // desc 是内置的说明（已过 i18n），自定义的为空。
 func lspServerField(a *app.App, c *wui.Context, name, label, desc string) {
-	in := lspServerInfo(a.LSPServers, name)
+	in := lspServerInfo(a.LSP().LSPServers, name)
 	if in.State == lsp.Starting && lspWake.CompareAndSwap(false, true) {
 		inv := c.Services().Invalidate // Services 不带着这一帧的东西，哪个 goroutine 都能调
 		time.AfterFunc(500*time.Millisecond, func() {
@@ -135,7 +135,7 @@ func lspServerField(a *app.App, c *wui.Context, name, label, desc string) {
 		})
 	}
 	open := lspOpen[name]
-	lspHeader(a.LSPToggle, c, in, label, open)
+	lspHeader(a.LSP().LSPToggle, c, in, label, open)
 	if !open {
 		return
 	}
@@ -144,11 +144,11 @@ func lspServerField(a *app.App, c *wui.Context, name, label, desc string) {
 			wui.Text(c, desc).FontSize(11.5).TextColor(c.Theme().TextMuted).MinWidth(0)
 		}
 		if in.Custom {
-			lspCustomForm(a.W.Settings(), a.LSPEditCustom, a.LSPRemoveCustom, c, name)
+			lspCustomForm(a.W.Settings(), a.LSP().LSPEditCustom, a.LSP().LSPRemoveCustom, c, name)
 		} else {
-			lspCommandInput(a.W.Settings(), a.LSPSetCommand, c, name)
+			lspCommandInput(a.W.Settings(), a.LSP().LSPSetCommand, c, name)
 		}
-		lspStatusRow(a.W.Proc, a, c, in)
+		lspStatusRow(a.W.Proc, a.LSP(), a, c, in)
 	})
 }
 
@@ -269,23 +269,27 @@ func lspServerInfo(lspServers func() []app.LSPServerInfo, name string) app.LSPSe
 	return app.LSPServerInfo{}
 }
 
-// lspStatusRowActs 是 lspStatusRow 要应用做的事（*app.App 满足它）。
-type lspStatusRowActs interface {
+// lspStatusRowLSPActs 是 lspStatusRow 要语言服务器模块做的事（app.LSPMod 满足它）。
+type lspStatusRowLSPActs interface {
 	LSPMemory(redraw func()) map[string]app.LSPMem
 	LSPRestart(names ...string)
 	LSPStop(names ...string)
+}
+
+// lspStatusRowAppActs 是 lspStatusRow 要应用做的事（*app.App 满足它）。
+type lspStatusRowAppActs interface {
 	RepoFor(root string) *app.Repo
 	ShowToast(msg string)
 }
 
 // lspStatusRow 是展开后的状态：找不到时的安装命令，状态行（错误、一起来就退出的那行 stderr）和停止 / 重启，
 // 下面是被别的服务器接手的扩展名、每个进程一行。
-func lspStatusRow(proc *app.Process, act lspStatusRowActs, c *wui.Context, in app.LSPServerInfo) {
+func lspStatusRow(proc *app.Process, actLSP lspStatusRowLSPActs, actApp lspStatusRowAppActs, c *wui.Context, in app.LSPServerInfo) {
 	t := c.Theme()
 	name := in.Name
 	wui.Column(c.Key("status")).Gap(4).Children(func() {
 		wui.Row(c).Gap(12).AlignItems(wui.Center).Children(func() {
-			msg, col := lspStatusLine(act.LSPMemory, c, in)
+			msg, col := lspStatusLine(actLSP.LSPMemory, c, in)
 			st := wui.Text(c, msg).FontSize(bodyFont).TextColor(col).Grow(1).MinWidth(0).Selectable()
 			if in.Pid > 0 { // 运行中的一行（带着进度）不换行：进度来来去去，下面不跳；放不下截断，全文在悬停提示里
 				st.SingleLine().Ellipsis("…").Tooltip(msg)
@@ -293,10 +297,10 @@ func lspStatusRow(proc *app.Process, act lspStatusRowActs, c *wui.Context, in ap
 			running := in.Pid > 0 || in.State == lsp.Starting
 			wui.Row(c).Gap(8).Shrink(0).AlignItems(wui.Center).Children(func() {
 				if wui.Button(c, i18n.T("停止")).Label(i18n.Tf("停止 %s", name)).Tooltip(i18n.Tf("停掉 %s，到重启之前不再起", name)).Disabled(!running).Clicked() {
-					act.LSPStop(name)
+					actLSP.LSPStop(name)
 				}
 				if wui.Button(c, i18n.T("重启")).Label(i18n.Tf("重启 %s", name)).Tooltip(i18n.Tf("重新启动 %s（装好了以后也按这个）", name)).Disabled(!in.On).Clicked() {
-					act.LSPRestart(name)
+					actLSP.LSPRestart(name)
 				}
 			})
 		})
@@ -305,11 +309,11 @@ func lspStatusRow(proc *app.Process, act lspStatusRowActs, c *wui.Context, in ap
 				wui.Text(c, in.Install).Font(mono()).FontSize(11.5).TextColor(t.Text).Selectable().MinWidth(0)
 				if linkButton(c, i18n.T("复制"), i18n.T("复制安装命令，到终端里自己跑")).Label(i18n.Tf("复制 %s 的安装命令", name)).Clicked() {
 					proc.CopyText(in.Install)
-					act.ShowToast(i18n.T("已复制安装命令"))
+					actApp.ShowToast(i18n.T("已复制安装命令"))
 				}
 			})
 		}
-		for _, l := range lspNotes(act.RepoFor, in) {
+		for _, l := range lspNotes(actApp.RepoFor, in) {
 			wui.Text(c, l).FontSize(11.5).TextColor(t.TextMuted).Selectable().MinWidth(0)
 		}
 	})

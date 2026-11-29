@@ -50,34 +50,34 @@ type wordOffer struct {
 }
 
 // Complete 是编辑器要补全时（敲字、⌃Space，State.OnCompletion）：片段在前、词在后，一起给。
-func (a *App) Complete(d *docs.Doc, req text.CompletionRequest) {
-	snips, offer := a.snippetCompletions(d, req)
+func (lm LSPMod) Complete(d *docs.Doc, req text.CompletionRequest) {
+	snips, offer := lm.snippetCompletions(d, req)
 	SnippetsOf(d).Offer = offer
-	words := a.wordItems(d, req)
+	words := lm.wordItems(d, req)
 	items := append(snips, words...)
-	a.Ws.lsps.words.offer = nil
-	defer a.lspComplete(d, req, items, len(snips)) // 语言服务器开着时再问它，回来合并（lspcomplete.go）
+	lm.a.Ws.lsps.words.offer = nil
+	defer lm.lspComplete(d, req, items, len(snips)) // 语言服务器开着时再问它，回来合并（lspcomplete.go）
 	if len(items) == 0 {
 		return
 	}
 	start := req.Offset - len(req.Prefix)
 	if len(words) > 0 {
-		a.Ws.lsps.words.offer = &wordOffer{d: d, start: start, ver: d.Buf.Version(), cur: req.Offset, items: items}
+		lm.a.Ws.lsps.words.offer = &wordOffer{d: d, start: start, ver: d.Buf.Version(), cur: req.Offset, items: items}
 	}
 	showCompletions(d, start, items)
 }
 
 // autoWords 是 d 敲字时就给词：设置开着、能改的代码文件（Markdown、纯文本这些只在 ⌃Space 时给）。
-func (a *App) autoWords(d *docs.Doc) bool {
-	if a.W.Shared.Settings.NoWordComplete || d.Buf.Language() == nil {
+func (lm LSPMod) autoWords(d *docs.Doc) bool {
+	if lm.a.W.Shared.Settings.NoWordComplete || d.Buf.Language() == nil {
 		return false
 	}
 	return !docs.IsProse(d.Name())
 }
 
 // wordItems 是补全里的词：匹配 req.Prefix（字按顺序出现、不分大小写）的，以它开头的在前；不给正好等于它的。
-func (a *App) wordItems(d *docs.Doc, req text.CompletionRequest) []text.Completion {
-	if !snipEditable(d) || SnippetsOf(d).Active != nil || !req.Explicit && (req.Prefix == "" || !a.autoWords(d)) {
+func (lm LSPMod) wordItems(d *docs.Doc, req text.CompletionRequest) []text.Completion {
+	if !snipEditable(d) || SnippetsOf(d).Active != nil || !req.Explicit && (req.Prefix == "" || !lm.autoWords(d)) {
 		return nil
 	}
 	start := req.Offset - len(req.Prefix)
@@ -121,7 +121,7 @@ func (a *App) wordItems(d *docs.Doc, req text.CompletionRequest) []text.Completi
 
 	// 开着的同一种语言的文件
 	fam := langFamily(d.Name())
-	all := a.AllDocs()
+	all := lm.a.Ed().AllDocs()
 	open := map[string]bool{d.Abs: true}
 	n := 0
 	for _, od := range all {
@@ -132,17 +132,17 @@ func (a *App) wordItems(d *docs.Doc, req text.CompletionRequest) []text.Completi
 		if n++; n > wordOtherDoc {
 			break
 		}
-		for _, w := range a.docWords(od) {
+		for _, w := range lm.docWords(od) {
 			if !add(w, text.CompletionText, od.Name(), "") {
 				break
 			}
 		}
 	}
-	a.pruneWords(all)
+	lm.pruneWords(all)
 
 	// 符号索引里同一仓库的（建过才用，不为补全去建）
-	if r, _ := a.repoOfPath(d.Abs); r != nil && fam != "" {
-		for abs, f := range a.Ws.lsps.syms.files {
+	if r, _ := lm.a.Palette().repoOfPath(d.Abs); r != nil && fam != "" {
+		for abs, f := range lm.a.Ws.lsps.syms.files {
 			if f.r != r || open[abs] || langFamily(f.rel) != fam {
 				continue
 			}
@@ -159,13 +159,13 @@ func (a *App) wordItems(d *docs.Doc, req text.CompletionRequest) []text.Completi
 
 // CompleteTick 每帧（画编辑器前）跟上 d：给过词、光标往后打了字，打出来的正好是列表里的一个词时把它拿掉重给一遍
 // （回车就是换行，不是"接"一个一模一样的词）；拿完了列表就关。光标跑出那个词、换了行，这批作废。
-func (a *App) CompleteTick(d *docs.Doc) {
-	o := a.Ws.lsps.words.offer
+func (lm LSPMod) CompleteTick(d *docs.Doc) {
+	o := lm.a.Ws.lsps.words.offer
 	if o == nil || o.d != d {
 		return
 	}
 	if d.Buf == nil {
-		a.Ws.lsps.words.offer = nil
+		lm.a.Ws.lsps.words.offer = nil
 		return
 	}
 	ver := d.Buf.Version()
@@ -174,12 +174,12 @@ func (a *App) CompleteTick(d *docs.Doc) {
 	}
 	cur, n := d.Caret(), d.Buf.Len()
 	if cur < o.start || o.start > n || d.Buf.Pos(cur).Line != d.Buf.Pos(o.start).Line {
-		a.Ws.lsps.words.offer = nil
+		lm.a.Ws.lsps.words.offer = nil
 		return
 	}
 	typed := d.Buf.Slice(o.start, cur)
 	if !isIdentText(typed) {
-		a.Ws.lsps.words.offer = nil
+		lm.a.Ws.lsps.words.offer = nil
 		return
 	}
 	forward := cur > o.cur
@@ -222,9 +222,9 @@ func nearWords(b *text.Buffer, off, skip int) []string {
 }
 
 // docWords 是别的开着的文件 d 里的词（不重复，按出现的先后），按内容版本记着；太大的不扫。
-func (a *App) docWords(d *docs.Doc) []string {
+func (lm LSPMod) docWords(d *docs.Doc) []string {
 	ver := d.Buf.Version()
-	if l, ok := a.Ws.lsps.words.docs[d]; ok && l.ver == ver {
+	if l, ok := lm.a.Ws.lsps.words.docs[d]; ok && l.ver == ver {
 		return l.words
 	}
 	var words []string
@@ -237,22 +237,22 @@ func (a *App) docWords(d *docs.Doc) []string {
 			}
 		})
 	}
-	if a.Ws.lsps.words.docs == nil {
-		a.Ws.lsps.words.docs = map[*docs.Doc]wordList{}
+	if lm.a.Ws.lsps.words.docs == nil {
+		lm.a.Ws.lsps.words.docs = map[*docs.Doc]wordList{}
 	}
-	a.Ws.lsps.words.docs[d] = wordList{ver: ver, words: words}
+	lm.a.Ws.lsps.words.docs[d] = wordList{ver: ver, words: words}
 	return words
 }
 
 // pruneWords 丢掉已经关了的标签记着的词。
-func (a *App) pruneWords(all []*docs.Doc) {
-	for d := range a.Ws.lsps.words.docs {
+func (lm LSPMod) pruneWords(all []*docs.Doc) {
+	for d := range lm.a.Ws.lsps.words.docs {
 		if !slices.Contains(all, d) {
-			delete(a.Ws.lsps.words.docs, d)
+			delete(lm.a.Ws.lsps.words.docs, d)
 		}
 	}
-	if o := a.Ws.lsps.words.offer; o != nil && !slices.Contains(all, o.d) {
-		a.Ws.lsps.words.offer = nil
+	if o := lm.a.Ws.lsps.words.offer; o != nil && !slices.Contains(all, o.d) {
+		lm.a.Ws.lsps.words.offer = nil
 	}
 }
 

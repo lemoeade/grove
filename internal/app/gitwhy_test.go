@@ -160,7 +160,7 @@ func TestBlockedAtClick(t *testing.T) {
 	repo.Commit("base")
 	bareRemote(t, repo)
 	a, r, _ := dailyApp(t, repo)
-	a.Push(r)
+	a.Ops().Push(r)
 	if len(r.Ops.Queue) > 0 || r.Running() != nil {
 		t.Fatal("和 origin 一致时推送不该排进队列")
 	}

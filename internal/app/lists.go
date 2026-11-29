@@ -35,19 +35,19 @@ type ListReq struct {
 }
 
 // ListDo 请求列表 l 做 op（到第 row 行）。
-func (a *App) ListDo(l ListID, op ListOp, row int) {
-	if a.Ws.listReqs == nil {
-		a.Ws.listReqs = map[ListID]ListReq{}
+func (wi WinMod) ListDo(l ListID, op ListOp, row int) {
+	if wi.a.Ws.listReqs == nil {
+		wi.a.Ws.listReqs = map[ListID]ListReq{}
 	}
-	a.Ws.listReqs[l] = ListReq{Op: op, Row: row}
+	wi.a.Ws.listReqs[l] = ListReq{Op: op, Row: row}
 }
 
 // TakeListReq 拿走列表 l 等着的请求：built 为假时只拿建列表之前做的（滚动），为真时只拿建好之后做的（扩选）。
-func (a *App) TakeListReq(l ListID, built bool) (ListReq, bool) {
-	r, ok := a.Ws.listReqs[l]
+func (wi WinMod) TakeListReq(l ListID, built bool) (ListReq, bool) {
+	r, ok := wi.a.Ws.listReqs[l]
 	if !ok || (r.Op == ExtendTo) != built {
 		return ListReq{}, false
 	}
-	delete(a.Ws.listReqs, l)
+	delete(wi.a.Ws.listReqs, l)
 	return r, true
 }

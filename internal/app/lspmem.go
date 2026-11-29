@@ -17,15 +17,15 @@ import (
 
 // LSPSetCommand 把名为 name 的语言服务器的命令换成 cmd（空是用内置的）：换一份新的 map（设置在窗口间共用，不能就地改），
 // 存进 state.json，各窗口按新命令重新登记。设置页在回车或失焦时才调，打字中间不调（不然半截命令也会被当成服务器起）。
-func (a *App) LSPSetCommand(name, cmd string) {
-	if _, ok := a.W.Proc.lspBuiltin(name); !ok {
+func (lm LSPMod) LSPSetCommand(name, cmd string) {
+	if _, ok := lm.a.W.Proc.lspBuiltin(name); !ok {
 		return // 自定义的命令用 LSPEditCustom 改
 	}
 	cmd = strings.TrimSpace(cmd)
 	if len(cmd) > workspace.MaxLangServerCmd {
 		cmd = cmd[:workspace.MaxLangServerCmd]
 	}
-	s := &a.W.Shared.Settings
+	s := &lm.a.W.Shared.Settings
 	if s.LangServers[name].Cmd == cmd {
 		return
 	}
@@ -44,11 +44,11 @@ func (a *App) LSPSetCommand(name, cmd string) {
 		m = nil
 	}
 	s.LangServers = m
-	a.SettingsChanged()
+	lm.a.Prefs().SettingsChanged()
 	if cmd == "" {
-		a.Ws.Toast = i18n.Tf("%s 改回内置的命令", name)
+		lm.a.Ws.Toast = i18n.Tf("%s 改回内置的命令", name)
 	} else {
-		a.Ws.Toast = i18n.Tf("%s 的命令改成了 %s", name, cmd)
+		lm.a.Ws.Toast = i18n.Tf("%s 的命令改成了 %s", name, cmd)
 	}
 }
 
@@ -101,10 +101,10 @@ var lspMemSeen struct {
 // LSPMemory 是每个在跑的语言服务器（名字 → 合计）的内存；记下的旧了（LSPMemEvery）在后台重新量，量完调 redraw
 // （任意 goroutine 里；设置窗口给它自己的 Invalidate），LSPMemEvery 之后再调一次好接着量。只有设置页画着时调，
 // 所以页面关了就不再量。主线程上调。
-func (a *App) LSPMemory(redraw func()) map[string]LSPMem {
+func (lm LSPMod) LSPMemory(redraw func()) map[string]LSPMem {
 	pids := map[string][]int{}
 	var all []int
-	for _, st := range a.lsp().Status() {
+	for _, st := range lm.lsp().Status() {
 		if st.Pid > 0 {
 			pids[st.Name] = append(pids[st.Name], st.Pid)
 			all = append(all, st.Pid)
@@ -115,7 +115,7 @@ func (a *App) LSPMemory(redraw func()) map[string]LSPMem {
 	defer m.Unlock()
 	if len(all) > 0 && time.Since(m.at) >= LSPMemEvery && !m.asking {
 		m.asking = true
-		sample := a.W.Proc.LSPSampleMem
+		sample := lm.a.W.Proc.LSPSampleMem
 		core.Spawn(func() { // 不回主线程：结果放进包级的 lspMemSeen，重画交给 redraw
 			by := sample(all)
 			m.Lock()

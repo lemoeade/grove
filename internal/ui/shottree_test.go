@@ -62,10 +62,10 @@ func TestScreenshotTreeCompare(t *testing.T) {
 	tt.SetScale(2)
 	tt.SetTitleBar(shotBar)
 	r := a.Ws.Repos[0]
-	a.RefreshRepo(r, app.WhyManual)
+	a.Repos().RefreshRepo(r, app.WhyManual)
 	r.Expanded = true
 	r.Files.SetOpen("src", true)
-	a.EnsureFiles(r)
+	a.Tree().EnsureFiles(r)
 	wait("文件列表", func() bool { return uitest.Idle(r)() && r.Files.Loaded && uitest.RepoTree(r).Excluded == 2 })
 	shot := func(name string, dark bool) {
 		t.Helper()
@@ -95,9 +95,9 @@ func TestScreenshotTreeCompare(t *testing.T) {
 		hover("shop")
 		shot("exclude", dark)
 		wait("算好大小", func() bool {
-			for _, row := range a.TreeRows() {
+			for _, row := range a.Tree().TreeRows() {
 				if row.Path == "src" && row.Dir {
-					return strings.Contains(a.RowTip(row), "最近改动")
+					return strings.Contains(a.Tree().RowTip(row), "最近改动")
 				}
 			}
 			return false
@@ -106,20 +106,20 @@ func TestScreenshotTreeCompare(t *testing.T) {
 		shot("dirtip", dark)
 		tt.Move(900, 500)
 
-		cmp := a.CompareFiles(filepath.Join(shop.Root, "src", "cart.go"), filepath.Join(shop.Root, "src", "legacy", "cart_old.go"))
+		cmp := a.Tree().CompareFiles(filepath.Join(shop.Root, "src", "cart.go"), filepath.Join(shop.Root, "src", "legacy", "cart_old.go"))
 		wait("读比较", func() bool { return cmp != nil && !cmp.Loading })
 		shot("compare", dark)
-		clipDoc := a.CompareClipboard(r, "src/price.go")
+		clipDoc := a.Tree().CompareClipboard(r, "src/price.go")
 		wait("读剪贴板比较", func() bool { return clipDoc != nil && !clipDoc.Loading })
 		shot("compare-clip", dark)
 
 		a.W.Lay.BottomH = 400
 		if !dark {
-			a.RunCommand(r, "commit")
+			a.Palette().RunCommand(r, "commit")
 		} else {
 			uitest.SetBottomBar(a, true)
 		}
-		_, _, p := a.ActivePane()
+		_, _, p := a.Term().ActivePane()
 		wait("编辑器开了", func() bool {
 			tt.Frame()
 			return p.Term != nil && strings.Contains(p.Term.Text(), "# Please enter the commit message")

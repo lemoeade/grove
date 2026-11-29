@@ -45,27 +45,27 @@ func TestPaletteSide(t *testing.T) {
 	a, wait := newTestApp(t, ws)
 	t.Cleanup(a.Close)
 	p := &a.Ws.Palette
-	left := a.OpenFile(a.Ws.Repos[0], "x/util.go", true)
-	a.OpenPalette("") // 打开面板时才读文件列表
+	left := a.Ed().OpenFile(a.Ws.Repos[0], "x/util.go", true)
+	a.Palette().OpenPalette("") // 打开面板时才读文件列表
 	wait("读文件列表", func() bool { return a.Ws.Repos[0].Files.Loaded && a.Ws.Repos[1].Files.Loaded })
 
-	a.OpenPalette("two util")
-	a.UpdatePalette()
-	a.AcceptPaletteSide(p.Sel)
-	d := a.CurrentDoc()
-	if p.Open || d == nil || d.Root != two.Root || d.Rel != "y/util.go" || !d.Pinned || !a.WantsFocus(FocusEditor) {
+	a.Palette().OpenPalette("two util")
+	a.Palette().UpdatePalette()
+	a.Palette().AcceptPaletteSide(p.Sel)
+	d := a.Ed().CurrentDoc()
+	if p.Open || d == nil || d.Root != two.Root || d.Rel != "y/util.go" || !d.Pinned || !a.Win().WantsFocus(FocusEditor) {
 		t.Fatalf("没在侧边固定打开 two/y/util.go：open=%v doc=%+v", p.Open, d)
 	}
-	if !a.Ws.Editor.Ed.Row || a.GroupOf(left) != a.Ws.Editor.Ed.A.G || a.GroupOf(d) != a.Ws.Editor.Ed.B.G || a.Ws.Editor.Grp != a.Ws.Editor.Ed.B.G {
-		t.Fatalf("应分成左右两组、新文件和键盘在右：%d 组", len(a.Groups()))
+	if !a.Ws.Editor.Ed.Row || a.Ed().GroupOf(left) != a.Ws.Editor.Ed.A.G || a.Ed().GroupOf(d) != a.Ws.Editor.Ed.B.G || a.Ws.Editor.Grp != a.Ws.Editor.Ed.B.G {
+		t.Fatalf("应分成左右两组、新文件和键盘在右：%d 组", len(a.Ed().Groups()))
 	}
 
-	a.OpenPalette("a.go:7")
-	a.UpdatePalette()
-	a.AcceptPaletteSide(0)
-	d = a.CurrentDoc()
-	if d == nil || d.Rel != "a.go" || len(a.Groups()) != 2 || a.GroupOf(d) != a.Ws.Editor.Ed.B.G {
-		t.Fatalf("a.go:7 应进右组：%+v，%d 组", d, len(a.Groups()))
+	a.Palette().OpenPalette("a.go:7")
+	a.Palette().UpdatePalette()
+	a.Palette().AcceptPaletteSide(0)
+	d = a.Ed().CurrentDoc()
+	if d == nil || d.Rel != "a.go" || len(a.Ed().Groups()) != 2 || a.Ed().GroupOf(d) != a.Ws.Editor.Ed.B.G {
+		t.Fatalf("a.go:7 应进右组：%+v，%d 组", d, len(a.Ed().Groups()))
 	}
 	wait("读 a.go", func() bool { return d.Buf != nil })
 	if pos, _ := d.Cursor(); pos.Line != 6 {
@@ -85,14 +85,14 @@ func TestPaletteFiles(t *testing.T) {
 		t.Fatalf("⌘P 没打开面板：%+v", p)
 	}
 	wait("读文件列表", func() bool { return a.Ws.Repos[0].Files.Loaded && a.Ws.Repos[1].Files.Loaded })
-	a.UpdatePalette()
+	a.Palette().UpdatePalette()
 	if len(p.Items) != 0 || !strings.HasPrefix(p.Note, "敲文件名") {
 		t.Fatalf("没打开过文件时应只有提示：%v %q", itemTexts(p.Items), p.Note)
 	}
 
 	// 一样好时短的靠前；同样长按字母
 	p.Text = "util"
-	a.UpdatePalette()
+	a.Palette().UpdatePalette()
 	if got := itemTexts(p.Items); !slices.Equal(got, []string{"one/x/util.go", "two/y/util.go"}) || p.Sel != 0 {
 		t.Fatalf("util：%v sel=%d", got, p.Sel)
 	}
@@ -100,22 +100,22 @@ func TestPaletteFiles(t *testing.T) {
 		t.Errorf("命中应在文件名里：%+v", it)
 	}
 	p.Text = "app.go"
-	a.UpdatePalette()
+	a.Palette().UpdatePalette()
 	if got := itemTexts(p.Items); len(got) != 2 || got[0] != "two/app.go" {
 		t.Fatalf("app.go：%v", got)
 	}
 	p.Text = "zzz"
-	a.UpdatePalette()
+	a.Palette().UpdatePalette()
 	if len(p.Items) != 0 || p.Note != "没有匹配的文件" || p.Sel != -1 {
 		t.Fatalf("zzz：%v %q", itemTexts(p.Items), p.Note)
 	}
 
 	// 打开 two/y/util.go：面板关掉，固定标签，焦点给编辑器，记进最近打开
 	p.Text = "two util"
-	a.UpdatePalette()
-	a.AcceptPalette(p.Sel)
-	d := a.CurrentDoc()
-	if p.Open || d == nil || d.Root != two.Root || d.Rel != "y/util.go" || !d.Pinned || !a.WantsFocus(FocusEditor) {
+	a.Palette().UpdatePalette()
+	a.Palette().AcceptPalette(p.Sel)
+	d := a.Ed().CurrentDoc()
+	if p.Open || d == nil || d.Root != two.Root || d.Rel != "y/util.go" || !d.Pinned || !a.Win().WantsFocus(FocusEditor) {
 		t.Fatalf("没固定打开 two/y/util.go：open=%v doc=%+v", p.Open, d)
 	}
 	if want := filepath.Join(two.Root, "y", "util.go"); len(a.W.Shared.Recent) != 1 || a.W.Shared.Recent[0] != want {
@@ -126,60 +126,60 @@ func TestPaletteFiles(t *testing.T) {
 	}
 
 	// 再打开 one/a.go：空着时列最近打开的（当前的除外）；匹配时最近打开的靠前
-	a.OpenFile(a.Ws.Repos[0], "a.go", true)
-	a.OpenPalette("")
-	a.UpdatePalette()
+	a.Ed().OpenFile(a.Ws.Repos[0], "a.go", true)
+	a.Palette().OpenPalette("")
+	a.Palette().UpdatePalette()
 	if got := itemTexts(p.Items); !slices.Equal(got, []string{"two/y/util.go"}) || !p.Items[0].Recent {
 		t.Fatalf("最近打开的：%v", got)
 	}
 	p.Text = "util"
-	a.UpdatePalette()
+	a.Palette().UpdatePalette()
 	if got := itemTexts(p.Items); !slices.Equal(got, []string{"two/y/util.go", "one/x/util.go"}) {
 		t.Fatalf("最近打开的应靠前：%v", got)
 	}
 
 	// 名字:行号
 	p.Text = "a.go:7"
-	a.UpdatePalette()
+	a.Palette().UpdatePalette()
 	if len(p.Items) == 0 || p.Items[0].Text != "one/a.go" || p.Note != "回车打开并跳到第 7 行" {
 		t.Fatalf("a.go:7：%v %q", itemTexts(p.Items), p.Note)
 	}
-	a.AcceptPalette(0)
-	d = a.CurrentDoc()
+	a.Palette().AcceptPalette(0)
+	d = a.Ed().CurrentDoc()
 	wait("读 a.go", func() bool { return d.Buf != nil })
 	if pos, _ := d.Cursor(); pos.Line != 6 {
 		t.Fatalf("光标在 %+v，应在第 7 行", pos)
 	}
 
 	// :行号:列 在当前文件里跳
-	a.OpenPalette(":3:2")
-	a.UpdatePalette()
+	a.Palette().OpenPalette(":3:2")
+	a.Palette().UpdatePalette()
 	if got := itemTexts(p.Items); !slices.Equal(got, []string{"跳到第 3 行第 2 列"}) || p.Items[0].Detail != "a.go · 共 11 行" {
 		t.Fatalf(":3:2：%v %q", got, p.Items[0].Detail)
 	}
-	a.AcceptPalette(0)
+	a.Palette().AcceptPalette(0)
 	if pos, _ := d.Cursor(); pos.Line != 2 || pos.Col != 1 || p.Open {
 		t.Fatalf("光标在 %+v", pos)
 	}
-	if !a.CanBack() {
+	if !a.Ed().CanBack() {
 		t.Error("跳行后应能后退")
 	}
 
 	// 没有文件时不能跳行
-	a.CloseOthers(nil)
-	a.OpenPalette(":3")
-	a.UpdatePalette()
+	a.Ed().CloseOthers(nil)
+	a.Palette().OpenPalette(":3")
+	a.Palette().UpdatePalette()
 	if len(p.Items) != 0 || p.Note != "先打开一个文件再跳行" {
 		t.Fatalf("没文件时 :3：%v %q", itemTexts(p.Items), p.Note)
 	}
 
 	// 仓库移除后选它的文件只提示
-	a.OpenPalette("one/a.go")
-	a.UpdatePalette()
-	a.RemoveRepo(a.Ws.Repos[0])
-	a.AcceptPalette(0)
-	if a.Ws.Toast != "one 已经不在列表里了" || a.CurrentDoc() != nil {
-		t.Errorf("toast %q doc %v", a.Ws.Toast, a.CurrentDoc())
+	a.Palette().OpenPalette("one/a.go")
+	a.Palette().UpdatePalette()
+	a.Repos().RemoveRepo(a.Ws.Repos[0])
+	a.Palette().AcceptPalette(0)
+	if a.Ws.Toast != "one 已经不在列表里了" || a.Ed().CurrentDoc() != nil {
+		t.Errorf("toast %q doc %v", a.Ws.Toast, a.Ed().CurrentDoc())
 	}
 }
 
@@ -212,51 +212,51 @@ func TestPaletteCommands(t *testing.T) {
 	t.Cleanup(a.Close)
 	p := &a.Ws.Palette
 	r := a.Ws.Repos[0]
-	a.RefreshRepo(r, WhyManual)
+	a.Repos().RefreshRepo(r, WhyManual)
 	wait("git status", idle(r))
 
 	a.Exec("palette.commands")
-	a.UpdatePalette()
+	a.Palette().UpdatePalette()
 	if p.Text != ">" || len(p.Items) == 0 || p.Items[0].Text != "新建文件…" || p.Items[0].Detail != "文件" {
 		t.Fatalf("⇧⌘P：%q %v", p.Text, itemTexts(p.Items))
 	}
 	p.Text = ">切到"
-	a.UpdatePalette()
+	a.Palette().UpdatePalette()
 	// 最后一项总是"在终端运行"：敲的不是命令名时把它当 shell 命令放进终端
 	if got := itemTexts(p.Items); !slices.Equal(got, []string{"切到仓库 one", "切到仓库 two", "在终端运行：切到"}) || p.Items[0].Keys != "⌘1" ||
 		p.Items[2].Kind != ItemTerm {
 		t.Fatalf(">切到：%v", got)
 	}
-	a.MovePalette(1)
-	a.MovePalette(1)
-	a.MovePalette(1) // 绕回第一项
+	a.Palette().MovePalette(1)
+	a.Palette().MovePalette(1)
+	a.Palette().MovePalette(1) // 绕回第一项
 	if p.Sel != 0 {
 		t.Errorf("↓ 到底应绕回：sel=%d", p.Sel)
 	}
-	a.MovePalette(-1) // ↑ 绕到最后一项（在终端运行），再 ↑ 是 two
-	a.MovePalette(-1)
-	a.AcceptPalette(p.Sel)
+	a.Palette().MovePalette(-1) // ↑ 绕到最后一项（在终端运行），再 ↑ 是 two
+	a.Palette().MovePalette(-1)
+	a.Palette().AcceptPalette(p.Sel)
 	if p.Open || a.Current() != a.Ws.Repos[1] {
 		t.Fatalf("没切到 two：open=%v", p.Open)
 	}
 
 	// 不能用的命令灰掉，选它只提示
-	a.OpenPalette(">全文diff")
-	a.UpdatePalette()
+	a.Palette().OpenPalette(">全文diff")
+	a.Palette().UpdatePalette()
 	if len(p.Items) == 0 || p.Items[0].Text != "全文 diff" || !p.Items[0].Off {
 		t.Fatalf(">全文diff：%+v", p.Items)
 	}
-	a.AcceptPalette(0)
+	a.Palette().AcceptPalette(0)
 	if !p.Open || a.Ws.Toast != "“全文 diff”现在不能用" {
 		t.Errorf("不能用的命令：open=%v toast=%q", p.Open, a.Ws.Toast)
 	}
 	p.Text = ">git"
-	a.UpdatePalette()
+	a.Palette().UpdatePalette()
 	if !slices.Contains(itemTexts(p.Items), "刷新 Git 状态") {
 		t.Errorf(">git（没有空格）应还是找命令：%v", itemTexts(p.Items))
 	}
 	p.Text = ">zzz"
-	a.UpdatePalette()
+	a.Palette().UpdatePalette()
 	if got := itemTexts(p.Items); !slices.Equal(got, []string{"在终端运行：zzz"}) || !strings.HasPrefix(p.Note, "没有匹配的命令") {
 		t.Errorf(">zzz：%v %q", got, p.Note)
 	}
@@ -264,18 +264,18 @@ func TestPaletteCommands(t *testing.T) {
 	// >git：⌘K 带着它打开；在当前仓库跑，输出记进底栏
 	a.SelectRepo(0)
 	a.Exec("git.command")
-	a.UpdatePalette()
+	a.Palette().UpdatePalette()
 	if p.Text != ">git " || len(p.Items) != 0 || !strings.HasPrefix(p.Note, "在 one · ") {
 		t.Fatalf("⌘K：%q %v %q", p.Text, itemTexts(p.Items), p.Note)
 	}
 	p.Text = ">git rev-parse --show-toplevel"
-	a.UpdatePalette()
+	a.Palette().UpdatePalette()
 	if got := itemTexts(p.Items); !slices.Equal(got, []string{"git rev-parse --show-toplevel"}) {
 		t.Fatalf(">git rev-parse：%v", got)
 	}
 	n := len(a.W.Output)
 	a.W.Lay.BottomBar, a.Ws.Toast = false, "" // toast 平时由界面取走
-	a.AcceptPalette(0)
+	a.Palette().AcceptPalette(0)
 	if p.Open || r.Ops.Busy != "git rev-parse --show-toplevel" {
 		t.Fatalf("应关掉面板并开始跑：open=%v busy=%q", p.Open, r.Ops.Busy)
 	}
@@ -289,18 +289,18 @@ func TestPaletteCommands(t *testing.T) {
 	}
 	// 跑过的列在下面；选它填回输入框，不直接跑
 	a.Exec("git.command")
-	a.UpdatePalette()
+	a.Palette().UpdatePalette()
 	if got := itemTexts(p.Items); !slices.Equal(got, []string{"git rev-parse --show-toplevel"}) || p.Items[0].Kind != ItemGitHistory {
 		t.Fatalf("历史：%v", got)
 	}
-	a.AcceptPalette(0)
+	a.Palette().AcceptPalette(0)
 	if !p.Open || p.Text != ">git rev-parse --show-toplevel" || len(a.W.Output) != n+1 {
 		t.Fatalf("选历史应填回输入框：%q", p.Text)
 	}
 	// 失败的命令：toast
 	p.Text = ">git no-such-subcommand"
-	a.UpdatePalette()
-	a.AcceptPalette(0)
+	a.Palette().UpdatePalette()
+	a.Palette().AcceptPalette(0)
 	wait("失败的命令", func() bool { return idle(r)() && len(a.W.Output) > n+1 })
 	if last := a.W.Output[len(a.W.Output)-1]; !last.Failed || a.Ws.Toast != "git no-such-subcommand 失败，输出在底栏" {
 		t.Errorf("失败：%+v toast=%q", last, a.Ws.Toast)
@@ -309,8 +309,8 @@ func TestPaletteCommands(t *testing.T) {
 		t.Errorf("历史：%v", p.History)
 	}
 	// 还在跑时第二条排队，跑完一条跑下一条，输出按顺序记
-	a.RunCommand(r, "rev-parse HEAD~0")
-	a.RunCommand(r, "status --short")
+	a.Palette().RunCommand(r, "rev-parse HEAD~0")
+	a.Palette().RunCommand(r, "status --short")
 	if r.Ops.Busy != "git rev-parse HEAD~0" || len(r.Ops.Queue) != 1 || r.Ops.Queue[0].Label != "git status --short" {
 		t.Fatalf("应排队：busy=%q queue=%d", r.Ops.Busy, len(r.Ops.Queue))
 	}
@@ -332,19 +332,19 @@ func TestPaletteFileSymbols(t *testing.T) {
 	a, wait := newTestApp(t, testutil.Workspace(t, one.Root))
 	t.Cleanup(a.Close)
 	p := &a.Ws.Palette
-	a.OpenPalette("")
+	a.Palette().OpenPalette("")
 	wait("读文件列表", func() bool { return a.Ws.Repos[0].Files.Loaded })
-	a.UpdatePalette()
+	a.Palette().UpdatePalette()
 	if !strings.Contains(p.Note, "名字@符号") {
 		t.Fatalf("空着时的提示没有 名字@符号：%q", p.Note)
 	}
 
 	p.Text = "svc@start"
-	a.UpdatePalette()
+	a.Palette().UpdatePalette()
 	if p.Note != "正在读大纲…" || len(p.Items) != 1 || p.Items[0].Kind != ItemFile || p.Items[0].Text != "one/svc.go" {
 		t.Fatalf("没开的文件先读大纲：%v %q", itemTexts(p.Items), p.Note)
 	}
-	wait("读大纲", func() bool { a.UpdatePalette(); return p.Note == "" })
+	wait("读大纲", func() bool { a.Palette().UpdatePalette(); return p.Note == "" })
 	if len(p.Items) != 2 || p.Items[1].Kind != ItemSymbol || !strings.HasSuffix(p.Items[1].Text, "Start") || !p.Items[1].Under || p.Items[1].Detail != "第 5 行" {
 		t.Fatalf("svc@start：%v %+v", itemTexts(p.Items), p.Items)
 	}
@@ -352,15 +352,15 @@ func TestPaletteFileSymbols(t *testing.T) {
 		t.Fatalf("缓存 %d 个", len(a.Ws.Palette.olCache.keys))
 	}
 	p.Text = "svc@"
-	a.UpdatePalette()
+	a.Palette().UpdatePalette()
 	if got := itemTexts(p.Items); len(got) != 4 || got[0] != "one/svc.go" || !strings.HasSuffix(got[3], "NewServer") || p.Note != "" {
 		t.Fatalf("svc@（缓存里的，按文件里的顺序）：%v %q", got, p.Note)
 	}
 	p.Text = "svc@start"
-	a.UpdatePalette()
-	a.AcceptPalette(1)
-	d := a.CurrentDoc()
-	if p.Open || d == nil || d.Rel != "svc.go" || !a.WantsFocus(FocusEditor) {
+	a.Palette().UpdatePalette()
+	a.Palette().AcceptPalette(1)
+	d := a.Ed().CurrentDoc()
+	if p.Open || d == nil || d.Rel != "svc.go" || !a.Win().WantsFocus(FocusEditor) {
 		t.Fatalf("回车没打开 svc.go：%v %+v", p.Open, d)
 	}
 	wait("读 svc.go", func() bool { return d.Buf != nil })
@@ -370,32 +370,32 @@ func TestPaletteFileSymbols(t *testing.T) {
 
 	// 开着的：用标签的大纲（改了没存的也算），不读盘
 	d.Buf.Edit(text.Edit{Start: d.Buf.Len(), End: d.Buf.Len(), Text: "\nfunc Extra() {}\n"})
-	a.OpenFile(a.Ws.Repos[0], "logo@2x.png", true) // 这组有两个标签才分得出侧边的一组
-	a.OpenPalette("svc@extra")
-	a.UpdatePalette()
+	a.Ed().OpenFile(a.Ws.Repos[0], "logo@2x.png", true) // 这组有两个标签才分得出侧边的一组
+	a.Palette().OpenPalette("svc@extra")
+	a.Palette().UpdatePalette()
 	if got := itemTexts(p.Items); len(got) != 2 || !strings.HasSuffix(got[1], "Extra") || p.Note != "" {
 		t.Fatalf("开着的 svc.go@extra：%v %q", got, p.Note)
 	}
-	a.AcceptPaletteSide(1)
-	if len(a.Groups()) != 2 {
-		t.Fatalf("⌥↩ 应在侧边打开：%d 组", len(a.Groups()))
+	a.Palette().AcceptPaletteSide(1)
+	if len(a.Ed().Groups()) != 2 {
+		t.Fatalf("⌥↩ 应在侧边打开：%d 组", len(a.Ed().Groups()))
 	}
 
 	// 有大纲、没匹配：提示一句，下面是整段当文件名的结果（这里没有）
-	a.OpenPalette("svc@zzz")
-	a.UpdatePalette()
+	a.Palette().OpenPalette("svc@zzz")
+	a.Palette().UpdatePalette()
 	if p.Note != "svc.go 里没有匹配 zzz 的符号" || len(p.Items) != 0 {
 		t.Fatalf("svc@zzz：%v %q", itemTexts(p.Items), p.Note)
 	}
 	// 第一名没有大纲：整段当文件名
 	p.Text = "logo@2x"
-	a.UpdatePalette()
+	a.Palette().UpdatePalette()
 	if got := itemTexts(p.Items); len(got) != 1 || got[0] != "one/logo@2x.png" || p.Items[0].Kind != ItemFile {
 		t.Fatalf("logo@2x：%v %q", got, p.Note)
 	}
 	p.Text = "empty@x"
-	a.UpdatePalette()
-	wait("读 empty.go", func() bool { a.UpdatePalette(); return p.Note != "正在读大纲…" })
+	a.Palette().UpdatePalette()
+	wait("读 empty.go", func() bool { a.Palette().UpdatePalette(); return p.Note != "正在读大纲…" })
 	if p.Note != "empty.go 里没有符号" || len(p.Items) != 1 {
 		t.Fatalf("empty@x：%v %q", itemTexts(p.Items), p.Note)
 	}
@@ -444,7 +444,7 @@ func TestMeasureFileSymbols(t *testing.T) {
 	a, wait := newTestApp(t, testutil.Workspace(t, one.Root))
 	t.Cleanup(a.Close)
 	p := &a.Ws.Palette
-	a.OpenPalette("")
+	a.Palette().OpenPalette("")
 	wait("读文件列表", func() bool { return a.Ws.Repos[0].Files.Loaded })
 	t.Logf("big.go %d 字节", b.Len())
 
@@ -471,11 +471,11 @@ func TestMeasureFileSymbols(t *testing.T) {
 		}
 		p.Text = "big@serve"
 		start := time.Now()
-		a.UpdatePalette()
-		wait("读大纲", func() bool { a.UpdatePalette(); return p.Note == "" && len(p.Items) > 1 })
+		a.Palette().UpdatePalette()
+		wait("读大纲", func() bool { a.Palette().UpdatePalette(); return p.Note == "" && len(p.Items) > 1 })
 		e2e = append(e2e, time.Since(start))
 		p.Text = ""
-		a.UpdatePalette()
+		a.Palette().UpdatePalette()
 	}
 	slices.Sort(e2e)
 	t.Logf("敲下 @ 到列出：中位 %v、最快 %v、最慢 %v", e2e[2].Round(100*time.Microsecond), e2e[0].Round(100*time.Microsecond), e2e[4].Round(100*time.Microsecond))
@@ -485,7 +485,7 @@ func TestMeasureFileSymbols(t *testing.T) {
 	for i, q := range []string{"big@s", "big@se", "big@ser", "big@serv", "big@serve", "big@h1", "big@h12", "big@new", "big@", "big@handler99"} {
 		p.Text = q
 		start := time.Now()
-		a.UpdatePalette()
+		a.Palette().UpdatePalette()
 		hit = append(hit, time.Since(start))
 		if p.Note != "" || len(p.Items) < 2 {
 			t.Fatalf("%d %q：没命中缓存 %q", i, q, p.Note)

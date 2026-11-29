@@ -34,12 +34,12 @@ func pinTree(t *testing.T) (*appUI, func(int)) {
 	}
 	big.Commit("init")
 	a, tt, wait := newUI(t, testutil.Workspace(t, big.Root), "")
-	a.ShowSidebar(workspace.ModeFiles)
+	a.Ed().ShowSidebar(workspace.ModeFiles)
 	r := a.Ws.Repos[0]
 	if !r.Expanded {
-		a.ToggleRepo(r)
+		a.Tree().ToggleRepo(r)
 	}
-	a.EnsureFiles(r)
+	a.Tree().EnsureFiles(r)
 	wait("文件", func() bool { return r.Files.Loaded && tt.HasText("f00.txt") })
 	u := &appUI{a, tt}
 	return u, func(i int) {
@@ -127,11 +127,11 @@ func TestStickyYieldsToArrowUp(t *testing.T) {
 func TestStickyWithoutRootRowDrawn(t *testing.T) {
 	u, _ := pinTree(t)
 	a := u.a
-	a.ShowSidebar(workspace.ModeGit)
+	a.Ed().ShowSidebar(workspace.ModeGit)
 	u.frames(3)
 	wsOf(a).treeRootH = 0
-	a.Reveal(a.Ws.Repos[0], "f80.txt")
-	a.ShowSidebar(workspace.ModeFiles)
+	a.Tree().Reveal(a.Ws.Repos[0], "f80.txt")
+	a.Ed().ShowSidebar(workspace.ModeFiles)
 	u.frames(6)
 	if _, ok := u.tt.Find(bigPin); !ok {
 		t.Fatal("仓库行没画过时应该也钉着")

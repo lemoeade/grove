@@ -19,11 +19,11 @@ func TestPreviewResumesView(t *testing.T) {
 	r.Commit("init")
 	a, tt, wait := newUI(t, testutil.Workspace(t, r.Root), t.TempDir())
 	repo := a.Ws.Repos[0]
-	a.RefreshRepo(repo, app.WhyManual)
+	a.Repos().RefreshRepo(repo, app.WhyManual)
 	wait("读状态", func() bool { return repo.Loaded && !repo.Loading })
 	open := func(rel string) *docs.Doc {
 		t.Helper()
-		d := a.OpenFile(repo, rel, false)
+		d := a.Ed().OpenFile(repo, rel, false)
 		wait("读好 "+rel, func() bool { return !d.Loading })
 		return d
 	}
@@ -65,7 +65,7 @@ func TestPreviewResumesView(t *testing.T) {
 
 	// 指明了行的不回原来的地方
 	away()
-	d = a.OpenAt(repo, "long.txt", docs.Jump{Line: 1500}, false)
+	d = a.Ed().OpenAt(repo, "long.txt", docs.Jump{Line: 1500}, false)
 	wait("读好", func() bool { return !d.Loading })
 	tt.Frame()
 	tt.Frame()

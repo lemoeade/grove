@@ -17,7 +17,7 @@ func TestOngoingBanner(t *testing.T) {
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
 	r := a.Ws.Repos[0]
 	a.Exec("view.git")
-	a.RefreshRepo(r, app.WhyManual)
+	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	if r.Extra.Ongoing != git.Merging || r.Status.Conflicts != 1 {
 		t.Fatalf("应在合并、1 个冲突: %v %+v", r.Extra.Ongoing, r.Status)
@@ -51,7 +51,7 @@ func TestOngoingBanner(t *testing.T) {
 	}
 
 	repo.Write("c.txt", "1\n我的\n")
-	a.Stage(r, "c.txt")
+	a.Ops().Stage(r, "c.txt")
 	wait("暂存", func() bool { return uitest.Idle(r)() && r.Status.Conflicts == 0 })
 	tt.Frame()
 	mustText(t, tt, "冲突都解决了：点继续，或在提交框里写信息提交")
@@ -73,7 +73,7 @@ func TestOngoingBanner(t *testing.T) {
 	a, tt, wait = newUI(t, testutil.Workspace(t, rb.Root), "")
 	r = a.Ws.Repos[0]
 	a.Exec("view.git")
-	a.RefreshRepo(r, app.WhyManual)
+	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	mustText(t, tt, "变基中（1 / 2）：topic one")
 	mustText(t, tt, "topic → main")

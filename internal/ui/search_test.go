@@ -20,7 +20,7 @@ func TestSearchPage(t *testing.T) {
 	_, ws := testutil.TempRepo(t)
 	a, tt, wait := newUI(t, ws, "")
 	r := a.Ws.Repos[0]
-	a.RefreshRepo(r, app.WhyManual)
+	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	s := a.Ws.SearchView()
 	// expect 等上次之后又搜完了一次、摘要里有 want（敲字后要等 150 ms 才搜，不能只看 Done）
@@ -28,7 +28,7 @@ func TestSearchPage(t *testing.T) {
 	expect := func(want string) {
 		t.Helper()
 		wait(want, func() bool {
-			text, _ := a.SearchSummary()
+			text, _ := a.Search().SearchSummary()
 			return s.Searches() > seen && !s.Running && strings.Contains(text, want)
 		})
 		seen = s.Searches()
@@ -48,7 +48,7 @@ func TestSearchPage(t *testing.T) {
 
 	// 点那一处："第 20 行（改过）"里"改"在第 13 个字节
 	mustClickRow(t, tt, "结果 demo/a.txt:20:14")
-	d := a.CurrentDoc()
+	d := a.Ed().CurrentDoc()
 	if d == nil || d.Rel != "a.txt" || d.Pinned {
 		t.Fatalf("没在预览标签里打开 a.txt：%+v", d)
 	}
@@ -62,7 +62,7 @@ func TestSearchPage(t *testing.T) {
 	}
 	tt.Key(0, wui.KeyEnter)
 	tt.Frame()
-	if !d.Pinned || a.CurrentDoc() != d {
+	if !d.Pinned || a.Ed().CurrentDoc() != d {
 		t.Errorf("回车应固定标签")
 	}
 	// ← 收起文件，→ 展开
@@ -115,7 +115,7 @@ func TestSearchPage(t *testing.T) {
 	if s.Sel != 1 || !tt.Focused("结果 demo/README.md:3:1") {
 		t.Fatalf("↓ 后 sel=%d", s.Sel)
 	}
-	if c := a.CurrentDoc(); c == nil || c.Rel != "README.md" {
+	if c := a.Ed().CurrentDoc(); c == nil || c.Rel != "README.md" {
 		t.Fatalf("↓ 没打开第一处：%+v", c)
 	}
 }
@@ -130,14 +130,14 @@ func TestSearchAlsoIgnoredBig(t *testing.T) {
 	repo.Write("big.txt", strings.Repeat("0123456789\n", 3<<20/11)+"第三\n")
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
 	r := a.Ws.Repos[0]
-	a.RefreshRepo(r, app.WhyManual)
+	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	s := a.Ws.SearchView()
 	seen := 0
 	expect := func(want string) {
 		t.Helper()
 		wait(want, func() bool {
-			text, _ := a.SearchSummary()
+			text, _ := a.Search().SearchSummary()
 			return s.Searches() > seen && !s.Running && strings.Contains(text, want)
 		})
 		seen = s.Searches()
@@ -198,7 +198,7 @@ func TestSearchMultiLine(t *testing.T) {
 	repo.Commit("初始")
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
 	r := a.Ws.Repos[0]
-	a.RefreshRepo(r, app.WhyManual)
+	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	s := a.Ws.SearchView()
 	tt.Key(wui.Cmd|wui.Shift, wui.KeyH)
@@ -232,7 +232,7 @@ func TestSearchMultiLine(t *testing.T) {
 
 	// 打开 CRLF 的那处：选中整个匹配（缓冲区里没有 \r）
 	mustClickRow(t, tt, "结果 demo/b.txt:1:1")
-	d := a.CurrentDoc()
+	d := a.Ed().CurrentDoc()
 	wait("读 b.txt", func() bool { return d != nil && d.Buf != nil && uitest.Selected(d) != "" })
 	if got := uitest.Selected(d); got != "foo\nbar" {
 		t.Errorf("选中 %q", got)
@@ -250,7 +250,7 @@ func TestSearchMultiLine(t *testing.T) {
 		t.Fatalf("替换框：%q 预览 %q", s.Replace, s.Preview(0))
 	}
 	tt.Key(0, wui.KeyEnter)
-	wait("问全部替换", func() bool { return a.Confirming() != nil })
+	wait("问全部替换", func() bool { return a.Win().Confirming() != nil })
 	tt.Frame()
 	mustText(t, tt, "把 2 处换成 “x⏎y”？")
 	mustClick(t, tt, "全部替换")
@@ -282,8 +282,8 @@ func TestSearchMultiLine(t *testing.T) {
 
 	// 撤销上次替换：清空了搜索框也在；写盘的 a.txt 写回去，开着的 b.txt 留给 ⌘Z
 	mustClick(t, tt, "撤销上次替换")
-	if a.Confirming() == nil || a.Confirming().Title != "撤销上次替换？" || !strings.Contains(a.Confirming().Message, "把 1 个文件写回替换前的内容（开着的 1 个文件请在编辑器里 ⌘Z）") {
-		t.Fatalf("问话 %+v", a.Confirming())
+	if a.Win().Confirming() == nil || a.Win().Confirming().Title != "撤销上次替换？" || !strings.Contains(a.Win().Confirming().Message, "把 1 个文件写回替换前的内容（开着的 1 个文件请在编辑器里 ⌘Z）") {
+		t.Fatalf("问话 %+v", a.Win().Confirming())
 	}
 	mustClick(t, tt, "撤销")
 	tt.Frame()
@@ -299,7 +299,7 @@ func TestSearchBoxCaret(t *testing.T) {
 	repo.Commit("初始")
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
 	r := a.Ws.Repos[0]
-	a.RefreshRepo(r, app.WhyManual)
+	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	s := a.Ws.SearchView()
 	tt.Key(wui.Cmd|wui.Shift, wui.KeyF)

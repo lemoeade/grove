@@ -47,7 +47,7 @@ func TestFilesExclude(t *testing.T) {
 	want := []string{".gitignore", ".vscode/settings.json", "logs/y.log", "src/a.go", "web/build/k.go"}
 	found := func(q search.Query) []string {
 		t.Helper()
-		roots, _ := a.rootsIn(nil)
+		roots, _ := a.Search().rootsIn(nil)
 		res := search.Search(context.Background(), roots, q)
 		if res.Err != nil {
 			t.Fatal(res.Err)
@@ -63,7 +63,7 @@ func TestFilesExclude(t *testing.T) {
 		t.Errorf("文件树还没读时搜到 %q，要 %q", got, needles)
 	}
 
-	a.EnsureFiles(r)
+	a.Tree().EnsureFiles(r)
 	wait("读文件树", func() bool { return r.Files.Loaded && !r.Files.Loading })
 	if got := r.Files.Paths; !slices.Equal(got, want) {
 		t.Errorf("Paths = %q，要 %q", got, want)
@@ -72,7 +72,7 @@ func TestFilesExclude(t *testing.T) {
 		t.Errorf("Excluded = %d，要 4", r.Tree.Excluded)
 	}
 	i18n.Set("")
-	if got := a.RepoTip(r); got != "按 files.exclude 藏了 4 个" {
+	if got := a.Tree().RepoTip(r); got != "按 files.exclude 藏了 4 个" {
 		t.Errorf("RepoTip = %q", got)
 	}
 	if got := found(search.Query{Text: "needle"}); !slices.Equal(got, needles) {
@@ -86,13 +86,13 @@ func TestFilesExclude(t *testing.T) {
 	a.W.Proc.ExcludeDelay = 0
 	t.Cleanup(func() { a.W.Proc.ExcludeDelay = old })
 	a.W.Shared.Settings.Exclude = ""
-	a.SettingsChanged()
+	a.Prefs().SettingsChanged()
 	wait("设置改了重读", func() bool { return hasFile(r, "src/tmp/t.go") })
 
 	excludeWs(t, ws, r0.Root, map[string]any{"build": true})
 	future := time.Now().Add(time.Minute)
 	os.Chtimes(ws, future, future)
-	a.RefreshAll(WhyManual)
+	a.Repos().RefreshAll(WhyManual)
 	wait("工作区文件改了重读", func() bool { return idle(r)() && hasFile(r, "web/node_modules/m.js") })
 	if r.Files.Has("build/out.o") || r.Files.Has("x.log") || r.Tree.Excluded != 2 {
 		t.Errorf("还该藏着 build、x.log：Excluded = %d", r.Tree.Excluded)
@@ -116,8 +116,8 @@ func TestExcludeIncremental(t *testing.T) {
 	old := a.W.Proc.LsFiles
 	a.W.Proc.LsFiles = func(ctx context.Context, root string) (git.Listing, error) { calls.Add(1); return old(ctx, root) }
 	t.Cleanup(func() { a.W.Proc.LsFiles = old })
-	a.RefreshRepo(r, WhyManual)
-	a.EnsureFiles(r)
+	a.Repos().RefreshRepo(r, WhyManual)
+	a.Tree().EnsureFiles(r)
 	wait("读文件树", func() bool { return idle(r)() && hasFile(r, "src/a.go") })
 	if r.Files.Has("web/node_modules/m.js") {
 		t.Fatal("node_modules 没藏")
@@ -131,7 +131,7 @@ func TestExcludeIncremental(t *testing.T) {
 			t.Errorf("%s：整棵读了 %d 次，要 %d 次", what, got, more)
 		}
 	}
-	changed := func(dirs ...string) { a.watchChanged(r, watch.Change{Files: true, Dirs: dirs}) }
+	changed := func(dirs ...string) { a.Repos().watchChanged(r, watch.Change{Files: true, Dirs: dirs}) }
 	step("藏起来的目录里新建", func() {
 		r0.Write("web/node_modules/n.js", "n\n")
 		changed("web/node_modules")
@@ -147,7 +147,7 @@ func TestExcludeIncremental(t *testing.T) {
 	step("保存根下的 log", func() {
 		r0.Write("x.log", "x\n")
 		r.bg.hints.noteFile("x.log")
-		a.RefreshRepo(r, WhySave)
+		a.Repos().RefreshRepo(r, WhySave)
 	}, 0, func() bool { return true })
 	if r.Files.Has("x.log") {
 		t.Error("x.log 该藏着")

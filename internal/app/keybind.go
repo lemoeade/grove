@@ -461,10 +461,10 @@ func KeyConflict(c *Command, mods ui.Modifiers, key ui.Key) *Command {
 }
 
 // SetKeyRecording 开始 / 结束录键：录着的时候菜单栏不带快捷键（马上重建）。
-func (a *App) SetKeyRecording(on bool) {
+func (ps PrefsMod) SetKeyRecording(on bool) {
 	if KeyRecording != on {
 		KeyRecording = on
-		a.SyncMenu()
+		ps.a.SyncMenu()
 	}
 }
 
@@ -475,18 +475,18 @@ func KeyErrors() []string { return keyErrors }
 func KeysCustomized() bool { return len(keyFile) > 0 }
 
 // KeybindingsPath 是 keybindings.json 的位置；没有状态目录（测试）为空。
-func (a *App) KeybindingsPath() string {
-	if a.W.StateDir == "" {
+func (ps PrefsMod) KeybindingsPath() string {
+	if ps.a.W.StateDir == "" {
 		return ""
 	}
-	return filepath.Join(a.W.StateDir, "keybindings.json")
+	return filepath.Join(ps.a.W.StateDir, "keybindings.json")
 }
 
 // LoadKeybindings 读 keybindings.json 再 apply（启动时、在编辑器里保存了它时）；没有这个文件就是全默认。
-func (a *App) LoadKeybindings() {
+func (ps PrefsMod) LoadKeybindings() {
 	keyFile, keyErrors, keyBroken = nil, nil, false
 	var err error
-	if p := a.KeybindingsPath(); p != "" {
+	if p := ps.KeybindingsPath(); p != "" {
 		var data []byte
 		if data, err = os.ReadFile(p); err == nil && len(bytes.TrimSpace(data)) > 0 {
 			if json.Unmarshal(data, &keyFile) != nil {
@@ -506,11 +506,11 @@ func (a *App) LoadKeybindings() {
 }
 
 // startKeybindings 是启动时读快捷键；有看不懂的提示一次。
-func (a *App) startKeybindings() {
-	a.LoadKeybindings()
+func (ps PrefsMod) startKeybindings() {
+	ps.LoadKeybindings()
 	if n := len(keyErrors); n > 0 && !keyToasted {
 		keyToasted = true
-		a.Ws.Toast = keyErrorsToast(n)
+		ps.a.Ws.Toast = keyErrorsToast(n)
 	}
 }
 
@@ -522,19 +522,19 @@ func keyErrorsToast(n int) string {
 }
 
 // keybindingsSaved 是 d 刚写了盘：是 keybindings.json 就重读快捷键，有看不懂的说一声。
-func (a *App) keybindingsSaved(d *docs.Doc) {
-	if p := a.KeybindingsPath(); p == "" || d.Abs != p {
+func (ps PrefsMod) keybindingsSaved(d *docs.Doc) {
+	if p := ps.KeybindingsPath(); p == "" || d.Abs != p {
 		return
 	}
-	a.LoadKeybindings()
+	ps.LoadKeybindings()
 	if n := len(keyErrors); n > 0 {
-		a.Ws.Toast = keyErrorsToast(n)
+		ps.a.Ws.Toast = keyErrorsToast(n)
 	}
 }
 
 // SetKeybinding 把命令 c 的键换成 mods+key（key 为 0 = 去掉），写进 keybindings.json 再 apply。
 // 和默认的一样就只删掉文件里的那条。
-func (a *App) SetKeybinding(c *Command, mods ui.Modifiers, key ui.Key) {
+func (ps PrefsMod) SetKeybinding(c *Command, mods ui.Modifiers, key ui.Key) {
 	saveKeyDefaults()
 	d := keyDefaults[c]
 	list := slices.DeleteFunc(slices.Clone(keyFile), func(b Keybinding) bool { return b.Command == c.ID })
@@ -545,35 +545,35 @@ func (a *App) SetKeybinding(c *Command, mods ui.Modifiers, key ui.Key) {
 	if !same {
 		list = append(list, Keybinding{c.ID, FormatKeys(mods, key)})
 	}
-	a.writeKeybindings(list)
+	ps.writeKeybindings(list)
 }
 
 // ResetKeybinding 把命令 c 放回默认键（删掉文件里它的条目）。
-func (a *App) ResetKeybinding(c *Command) {
-	a.writeKeybindings(slices.DeleteFunc(slices.Clone(keyFile), func(b Keybinding) bool { return b.Command == c.ID }))
+func (ps PrefsMod) ResetKeybinding(c *Command) {
+	ps.writeKeybindings(slices.DeleteFunc(slices.Clone(keyFile), func(b Keybinding) bool { return b.Command == c.ID }))
 }
 
 // ResetAllKeybindings 问过以后把所有快捷键放回默认（文件写成空数组）。
-func (a *App) ResetAllKeybindings() {
+func (ps PrefsMod) ResetAllKeybindings() {
 	n := len(keyFile)
 	if n == 0 {
 		return
 	}
-	a.AskDanger(i18n.T("重置全部快捷键？"), i18n.Tn("keybindings.json 里的 %d 条都会删掉，所有命令回到默认键。", n), i18n.T("重置"),
-		func() { a.writeKeybindings([]Keybinding{}) })
+	ps.a.AskDanger(i18n.T("重置全部快捷键？"), i18n.Tn("keybindings.json 里的 %d 条都会删掉，所有命令回到默认键。", n), i18n.T("重置"),
+		func() { ps.writeKeybindings([]Keybinding{}) })
 }
 
 // writeKeybindings 把 list 写进 keybindings.json（普通 JSON，一条一行；原来的注释会丢）再 apply；
 // 开着它的标签没改动的话跟着重读。文件读不了时不写（会盖掉用户手写的），提示去编辑器里改。
-func (a *App) writeKeybindings(list []Keybinding) {
-	p := a.KeybindingsPath()
+func (ps PrefsMod) writeKeybindings(list []Keybinding) {
+	p := ps.KeybindingsPath()
 	if p == "" {
 		keyFile = list
 		keyErrors = applyKeybindings(list)
 		return
 	}
 	if keyBroken {
-		a.Fail(i18n.T("没有改快捷键"), errors.New(i18n.T("keybindings.json 读不了，先在编辑器里改好它")))
+		ps.a.Fail(i18n.T("没有改快捷键"), errors.New(i18n.T("keybindings.json 读不了，先在编辑器里改好它")))
 		return
 	}
 	var b strings.Builder
@@ -591,14 +591,14 @@ func (a *App) writeKeybindings(list []Keybinding) {
 	}
 	b.WriteString("]\n")
 	if err := writeFileAtomic(p, []byte(b.String())); err != nil {
-		a.Fail(i18n.T("没有改快捷键"), err)
+		ps.a.Fail(i18n.T("没有改快捷键"), err)
 		return
 	}
 	keyFile = list
 	keyErrors = applyKeybindings(list)
-	for _, d := range a.AllDocs() {
+	for _, d := range ps.a.Ed().AllDocs() {
 		if d.Abs == p && !d.Modified() {
-			a.Reload(d)
+			ps.a.Ed().Reload(d)
 		}
 	}
 }
@@ -626,18 +626,18 @@ func writeFileAtomic(p string, data []byte) error {
 }
 
 // OpenKeybindings 在主窗口里把 keybindings.json 开成标签（没有就先写一个空数组）。
-func (a *App) OpenKeybindings() {
-	p := a.KeybindingsPath()
+func (ps PrefsMod) OpenKeybindings() {
+	p := ps.KeybindingsPath()
 	if p == "" {
 		return
 	}
 	if _, err := os.Stat(p); errors.Is(err, fs.ErrNotExist) {
 		if err := writeFileAtomic(p, []byte("[]\n")); err != nil {
-			a.Fail(i18n.T("打不开 keybindings.json"), err)
+			ps.a.Fail(i18n.T("打不开 keybindings.json"), err)
 			return
 		}
 	}
-	a.OpenPath(p)
+	ps.a.Ed().OpenPath(p)
 }
 
 // KeysOf 是 mods+key 显示的写法（⇧⌘P）；key 为 0 是空串。

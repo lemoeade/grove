@@ -52,23 +52,23 @@ func textWeights(t *testing.T, tt *wui.Tester, s string) []int64 {
 func TestTreeCurrentNotBold(t *testing.T) {
 	_, _, _, ws := testutil.ThreeRepos(t)
 	a, tt, wait := newUI(t, ws, "")
-	a.ShowSidebar(workspace.ModeFiles)
+	a.Ed().ShowSidebar(workspace.ModeFiles)
 	for _, r := range a.Ws.Repos {
 		if !r.Expanded {
-			a.ToggleRepo(r)
+			a.Tree().ToggleRepo(r)
 		}
-		a.RefreshRepo(r, app.WhyManual)
-		a.EnsureFiles(r)
+		a.Repos().RefreshRepo(r, app.WhyManual)
+		a.Tree().EnsureFiles(r)
 	}
 	wait("三个仓库的文件", func() bool {
 		return uitest.AllLoaded(a)() && tt.HasText("notes.md") && tt.HasText("beta.go") && tt.HasText("gamma.md")
 	})
 	gamma := a.Ws.Repos[2]
-	if d := a.OpenFile(gamma, "gamma.md", true); d == nil {
+	if d := a.Ed().OpenFile(gamma, "gamma.md", true); d == nil {
 		t.Fatal("打不开 gamma.md")
 	}
 	wait("gamma.md 是当前文件", func() bool {
-		d := a.CurrentDoc()
+		d := a.Ed().CurrentDoc()
 		return d != nil && d.Root == gamma.Root && d.Rel == "gamma.md"
 	})
 	tt.Frame()

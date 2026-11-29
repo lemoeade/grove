@@ -31,10 +31,10 @@ func TestBackdrop(t *testing.T) {
 	uitest.SetBottomBar(a, false)
 	uitest.Settings(a).Look = "grove" // 窗口底只在 Grove 风格里用
 	for _, r := range a.Ws.Repos {
-		a.RefreshRepo(r, app.WhyManual)
+		a.Repos().RefreshRepo(r, app.WhyManual)
 	}
 	wait("两个仓库的状态", uitest.AllLoaded(a))
-	a.ShowSidebar(workspace.ModeGit)
+	a.Ed().ShowSidebar(workspace.ModeGit)
 	wait("alpha 的未跟踪文件", func() bool { return tt.HasText("new00.txt") })
 
 	// 列表往下滚，alpha 的段头贴在顶上，下面是滚上来的行

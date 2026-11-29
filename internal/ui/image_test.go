@@ -50,8 +50,8 @@ func TestImageZoom(t *testing.T) {
 	writePNG(t, root, "small.png", 20, 10, color.RGBA{255, 0, 0, 255})
 	a, tt, wait := newUI(t, ws, termState(t, false))
 	r := a.Ws.Repos[0]
-	d := a.OpenFile(r, "big.png", true)
-	a.RequestFocus(app.FocusEditor) // 像在文件树里点开的
+	d := a.Ed().OpenFile(r, "big.png", true)
+	a.Win().RequestFocus(app.FocusEditor) // 像在文件树里点开的
 	wait("读好", func() bool { return d.Image != nil && !d.Loading })
 	tt.Frame()
 	tt.Frame()
@@ -128,7 +128,7 @@ func TestImageZoom(t *testing.T) {
 		t.Errorf("拖了 (-100, -50)：滚动从 (%v, %v) 到 (%v, %v)", x0, y0, v.Scroll.X, v.Scroll.Y)
 	}
 
-	s := a.OpenFile(r, "small.png", true)
+	s := a.Ed().OpenFile(r, "small.png", true)
 	wait("读好小图", func() bool { return s.Image != nil && !s.Loading })
 	tt.Frame()
 	tt.Frame()
@@ -148,7 +148,7 @@ func TestSVGPreviewUI(t *testing.T) {
 	src := `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100"><rect width="200" height="100" fill="#3b82f6"/><circle cx="50" cy="50" r="30" fill="none" stroke="white" stroke-width="6"/><text x="100" y="60">Hi</text></svg>`
 	os.WriteFile(filepath.Join(root, "logo.svg"), []byte(src), 0o644)
 	a, tt, wait := newUI(t, ws, termState(t, false))
-	d := a.OpenFile(a.Ws.Repos[0], "logo.svg", true)
+	d := a.Ed().OpenFile(a.Ws.Repos[0], "logo.svg", true)
 	wait("读好", func() bool { return uitest.Ready(d) })
 	tt.Frame()
 	if _, ok := tt.Find(app.Tip(i18n.T("SVG 预览"), "view.markdownPreview")); !ok {
@@ -188,10 +188,10 @@ func TestImageDiffUI(t *testing.T) {
 	writePNG(t, r.Root, "new.png", 16, 16, color.RGBA{255, 200, 0, 255})
 	a, tt, wait := newUI(t, testutil.Workspace(t, r.Root), termState(t, false))
 	repo := a.Ws.Repos[0]
-	a.RefreshAll(app.WhyOpen)
+	a.Repos().RefreshAll(app.WhyOpen)
 	wait("读状态", uitest.AllLoaded(a))
-	a.ShowDiffFor(repo, "logo.png")
-	d := a.CurrentDoc()
+	a.Ed().ShowDiffFor(repo, "logo.png")
+	d := a.Ed().CurrentDoc()
 	wait("读 diff", func() bool { return d != nil && !d.Loading && d.ImgDiff != nil })
 	tt.Frame()
 	tt.Frame()
@@ -205,8 +205,8 @@ func TestImageDiffUI(t *testing.T) {
 	if viewOf(d).img.Zoom != 1 {
 		t.Errorf("100%% 后 %v", viewOf(d).img.Zoom)
 	}
-	a.ShowDiffFor(repo, "new.png")
-	n := a.CurrentDoc()
+	a.Ed().ShowDiffFor(repo, "new.png")
+	n := a.Ed().CurrentDoc()
 	wait("读新文件的 diff", func() bool { return n != d && !n.Loading && n.ImgDiff != nil })
 	tt.Frame()
 	mustText(t, tt, i18n.T("旧")+" · "+i18n.T("没有"))
@@ -226,7 +226,7 @@ func TestHexViewUI(t *testing.T) {
 	os.WriteFile(filepath.Join(root, "blob.bin"), data, 0o644)
 	a, tt, wait := newUI(t, ws, termState(t, false))
 	r := a.Ws.Repos[0]
-	b := a.OpenFile(r, "blob.bin", true)
+	b := a.Ed().OpenFile(r, "blob.bin", true)
 	wait("读好", func() bool { return uitest.Ready(b) })
 	tt.Frame()
 	tt.Frame()
@@ -248,7 +248,7 @@ func TestHexViewUI(t *testing.T) {
 		t.Errorf("用默认应用打开：%q", shown)
 	}
 
-	d := a.OpenFile(r, "README.md", true)
+	d := a.Ed().OpenFile(r, "README.md", true)
 	wait("读好文本", func() bool { return uitest.Ready(d) })
 	a.Exec("view.hex")
 	wait("十六进制", func() bool { return d.Hex && d.Buf != nil && !d.Loading })

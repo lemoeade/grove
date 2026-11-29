@@ -25,40 +25,40 @@ func TestSaveUnencodable(t *testing.T) {
 	os.WriteFile(p, ja, 0o644)
 	a, wait := newTestApp(t, ws)
 	t.Cleanup(a.Close)
-	d := a.OpenFile(a.Ws.Repos[0], "ja.txt", true)
+	d := a.Ed().OpenFile(a.Ws.Repos[0], "ja.txt", true)
 	wait("读好", func() bool { return d.Buf != nil && !d.Loading })
 	if d.Enc != textenc.ShiftJIS || !d.Editable() {
 		t.Fatalf("读成 %q，能编辑 %v", d.Enc, d.Editable())
 	}
 
 	d.Buf.Edit(text.Edit{Start: 0, End: 0, Text: "新"})
-	a.Save(d)
-	if got, _ := os.ReadFile(p); a.Confirming() != nil || d.Modified() || !bytes.Equal(got, encodeAs(t, japanese.ShiftJIS, "新"+line+"\n")) {
-		t.Fatalf("按 Shift_JIS 存：问 %v，改过 %v，%q", a.Confirming() != nil, d.Modified(), got)
+	a.Ed().Save(d)
+	if got, _ := os.ReadFile(p); a.Win().Confirming() != nil || d.Modified() || !bytes.Equal(got, encodeAs(t, japanese.ShiftJIS, "新"+line+"\n")) {
+		t.Fatalf("按 Shift_JIS 存：问 %v，改过 %v，%q", a.Win().Confirming() != nil, d.Modified(), got)
 	}
 
 	d.Buf.Edit(text.Edit{Start: 0, End: 0, Text: "😀"})
 	saved, _ := os.ReadFile(p)
-	if a.WriteDoc(d, true) == nil {
+	if a.Ed().WriteDoc(d, true) == nil {
 		t.Fatal("有写不进去的字还算存上了")
 	}
-	c := a.Confirming()
-	if a.Confirming() == nil || c.Title != "有 1 个字 Shift_JIS 写不了：转成 UTF-8 保存？" || c.Button != "转成 UTF-8" ||
+	c := a.Win().Confirming()
+	if a.Win().Confirming() == nil || c.Title != "有 1 个字 Shift_JIS 写不了：转成 UTF-8 保存？" || c.Button != "转成 UTF-8" ||
 		!strings.Contains(c.Message, "git 里会显示整个文件改了") {
 		t.Fatalf("问话 %+v", c)
 	}
 	if got, _ := os.ReadFile(p); !bytes.Equal(got, saved) || !d.Modified() {
 		t.Fatal("没点就存了")
 	}
-	a.Cancel() // 取消：不存
+	a.Win().Cancel() // 取消：不存
 	a.W.Shared.Settings.AutoSave = "blur"
-	a.OnBlur()
-	if got, _ := os.ReadFile(p); a.Confirming() != nil || !bytes.Equal(got, saved) || a.Ws.Toast != "ja.txt 没自动保存：有 1 个字 Shift_JIS 写不了" {
-		t.Fatalf("自动保存：问 %v，提示 %q", a.Confirming() != nil, a.Ws.Toast)
+	a.Prefs().OnBlur()
+	if got, _ := os.ReadFile(p); a.Win().Confirming() != nil || !bytes.Equal(got, saved) || a.Ws.Toast != "ja.txt 没自动保存：有 1 个字 Shift_JIS 写不了" {
+		t.Fatalf("自动保存：问 %v，提示 %q", a.Win().Confirming() != nil, a.Ws.Toast)
 	}
 	a.W.Shared.Settings.AutoSave = ""
-	a.Save(d)
-	a.Accept()
+	a.Ed().Save(d)
+	a.Win().Accept()
 	if got, _ := os.ReadFile(p); string(got) != "😀新"+line+"\n" || d.Enc != textenc.UTF8 || d.Modified() || a.Ws.Toast != "已按 UTF-8 保存 ja.txt" {
 		t.Fatalf("转成 UTF-8 存：%q %q，提示 %q", got, d.Enc, a.Ws.Toast)
 	}
@@ -70,16 +70,16 @@ func TestSaveUnencodable(t *testing.T) {
 	s := &a.Ws.Search
 	searchFor(t, a, wait, search.Query{Text: "foo"})
 	s.Replace = "😀"
-	a.ReplaceMatches([]int{matchAt(t, s, "sj.txt", 1, len(line))})
+	a.Search().ReplaceMatches([]int{matchAt(t, s, "sj.txt", 1, len(line))})
 	if got, _ := os.ReadFile(q); !bytes.Equal(got, sj) {
 		t.Error("替换成写不进去的字也换了")
 	}
-	if a.Alerting() == nil || !strings.Contains(a.AlertShown().Msg, "sj.txt：替换成的文字有 1 个字 Shift_JIS 写不了") {
-		t.Errorf("没报：提示 %q，弹框 %q", a.Ws.Toast, a.AlertShown().Msg)
+	if a.Win().Alerting() == nil || !strings.Contains(a.Win().AlertShown().Msg, "sj.txt：替换成的文字有 1 个字 Shift_JIS 写不了") {
+		t.Errorf("没报：提示 %q，弹框 %q", a.Ws.Toast, a.Win().AlertShown().Msg)
 	}
-	a.Dismiss(a.Alerting())
+	a.Win().Dismiss(a.Win().Alerting())
 	s.Replace = "済"
-	a.ReplaceMatches([]int{matchAt(t, s, "sj.txt", 1, len(line))})
+	a.Search().ReplaceMatches([]int{matchAt(t, s, "sj.txt", 1, len(line))})
 	if got, _ := os.ReadFile(q); !bytes.Equal(got, encodeAs(t, japanese.ShiftJIS, line+"済\n")) {
 		t.Errorf("按 Shift_JIS 写回：%q，提示 %q", got, a.Ws.Toast)
 	}

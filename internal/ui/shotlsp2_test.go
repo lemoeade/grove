@@ -57,7 +57,7 @@ func shotLSPEditor(t *testing.T, dir, lang string, dark bool) {
 	if lang == "en" {
 		uitest.Settings(a).Lang = "en"
 	}
-	a.ApplySettings()
+	a.Prefs().ApplySettings()
 	tt.SetLocale(i18n.Locale())
 	tt.SetDark(dark)
 	tt.SetScale(2)
@@ -109,7 +109,7 @@ func shotLSPEditor(t *testing.T, dir, lang string, dark bool) {
 	app.PopupsOf(d).CloseCompl()
 	wait("签名帮助", func() bool {
 		tt.Frame()
-		in, ok := a.SignatureInfo(d)
+		in, ok := a.LSP().SignatureInfo(d)
 		return ok && in.Param == "b int" && shown(tt, i18n.T("签名帮助"))
 	})
 	editorShot(t, tt, d, dir, "lsp-sig-"+lang+"-"+theme+".png")
@@ -149,17 +149,17 @@ func shotLSPEditor(t *testing.T, dir, lang string, dark bool) {
 	// 查找引用（服务器的）
 	off := strings.Index(uitest.Text(d), "\tfoobar()") + 2
 	uitest.Select(d, off, off)
-	a.FindReferences(d, off)
+	a.LSP().FindReferences(d, off)
 	wait("引用", func() bool { tt.Frame(); return a.Ws.Palette.Open && tt.HasText(" · "+langserver.Gopls) })
 	paletteShot(t, tt, dir, "lsp-refs-"+lang+".png")
-	a.ClosePalette()
+	a.Palette().ClosePalette()
 	tt.Frame()
 
 	// ⌘T：服务器给的符号
-	a.OpenPalette("#foo")
+	a.Palette().OpenPalette("#foo")
 	wait("服务器的符号", func() bool { tt.Frame(); return tt.HasText("fooListen") })
 	paletteShot(t, tt, dir, "lsp-symbols-"+lang+".png")
-	a.ClosePalette()
+	a.Palette().ClosePalette()
 	tt.Frame()
 }
 

@@ -13,45 +13,45 @@ import (
 // J / K 也不再跳改动（要打字）。
 
 // CanEditDiff 是这个 Diff 标签能不能就地编辑：比的是工作区里的文件（未暂存、未跟踪），文本 diff，文件还在。
-func (a *App) CanEditDiff(d *docs.Doc) bool {
+func (om OpsMod) CanEditDiff(d *docs.Doc) bool {
 	if d == nil || d.Kind != docs.Diff || d.DiffModel == nil || d.Change.Code == 'D' || d.Change.Dir || d.Change.Sub != "" {
 		return false
 	}
 	if d.Change.Kind != git.Unstaged && d.Change.Kind != git.Untracked {
 		return false
 	}
-	return a.RepoOf(d) != nil
+	return om.a.Ed().RepoOf(d) != nil
 }
 
 // ToggleDiffEdit 开关 Diff 里的就地编辑：开的时候文件没开着就在后面开一个（固定的标签），焦点留在 Diff 上，
 // Diff 标签也固定下来（正改着的不该被下一个预览顶掉）。关的时候文件标签留着，没存的改动还在它里面。
-func (a *App) ToggleDiffEdit(d *docs.Doc) {
+func (om OpsMod) ToggleDiffEdit(d *docs.Doc) {
 	if d == nil {
 		return
 	}
 	if d.EditDoc != nil {
 		d.StopEdit()
-		a.loadDoc(d) // 新的一边换回从磁盘读的
+		om.a.Ed().loadDoc(d) // 新的一边换回从磁盘读的
 		return
 	}
-	if !a.CanEditDiff(d) {
+	if !om.CanEditDiff(d) {
 		return
 	}
-	f := a.OpenFile(a.RepoOf(d), d.Change.Path, true)
-	a.reuse(d.Key(), true) // 回到 Diff
+	f := om.a.Ed().OpenFile(om.a.Ed().RepoOf(d), d.Change.Path, true)
+	om.a.Ed().reuse(d.Key(), true) // 回到 Diff
 	d.EditDoc = f
 }
 
 // BindDiffEdit 每帧画 Diff 之前调：就地编辑时新的一边接上文件标签现在的缓冲区（重读会换缓冲区，ApplyDiff 会换 Diff 模型），
 // 文件标签关了、或者这个 Diff 不再是比工作区的（暂存了）就退回只看。文件标签还没读完、不能编辑（编码、太大）时先只看。
-func (a *App) BindDiffEdit(d *docs.Doc) {
+func (om OpsMod) BindDiffEdit(d *docs.Doc) {
 	if d.DiffModel == nil {
 		return
 	}
 	f := d.EditDoc
-	if f != nil && (!slices.Contains(a.AllDocs(), f) || !a.CanEditDiff(d)) {
+	if f != nil && (!slices.Contains(om.a.Ed().AllDocs(), f) || !om.CanEditDiff(d)) {
 		d.StopEdit()
-		a.loadDoc(d)
+		om.a.Ed().loadDoc(d)
 		return
 	}
 	if f == nil || f.Buf == nil || f.Loading || !f.Editable() {

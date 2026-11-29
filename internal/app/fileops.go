@@ -79,22 +79,22 @@ func (e *TreeEdit) Stem() int {
 // FileOpTarget 是 ⌘N / ⇧⌘N 把新东西放在哪：文件树有焦点时按选中的那行（目录就是它，文件是它所在的目录，
 // 仓库行是仓库根；见 PasteDir），否则是当前标签的文件所在的目录，再不然是当前仓库的根。不往指向目录的链接里放
 // （files.Tree.OutsideLinks）。
-func (a *App) FileOpTarget() (*Repo, string) {
-	if a.Ws.Tree.focused {
-		if row, ok := a.TreeRowAt(a.Ws.Tree.Sel); ok && row.Note == "" && !row.Edit {
+func (tr TreeMod) FileOpTarget() (*Repo, string) {
+	if tr.a.Ws.Tree.focused {
+		if row, ok := tr.TreeRowAt(tr.a.Ws.Tree.Sel); ok && row.Note == "" && !row.Edit {
 			return row.Repo, PasteDir(row)
 		}
 	}
-	if d := a.CurrentDoc(); d != nil && d.Kind == docs.File && d.Root != "" {
-		if r := a.repoByRoot(d.Root); r != nil {
+	if d := tr.a.Ed().CurrentDoc(); d != nil && d.Kind == docs.File && d.Root != "" {
+		if r := tr.repoByRoot(d.Root); r != nil {
 			return r, r.Files.OutsideLinks(files.DirOf(d.Rel))
 		}
 	}
-	return a.Current(), ""
+	return tr.a.Current(), ""
 }
 
-func (a *App) repoByRoot(root string) *Repo {
-	for _, r := range a.Ws.Repos {
+func (tr TreeMod) repoByRoot(root string) *Repo {
+	for _, r := range tr.a.Ws.Repos {
 		if r.Root == root {
 			return r
 		}
@@ -103,13 +103,13 @@ func (a *App) repoByRoot(root string) *Repo {
 }
 
 // NewHere 是 ⌘N / ⇧⌘N：在 FileOpTarget 那里新建文件（folder 为 true 时是文件夹）。
-func (a *App) NewHere(folder bool) {
-	r, dir := a.FileOpTarget()
-	a.StartNew(r, dir, folder)
+func (tr TreeMod) NewHere(folder bool) {
+	r, dir := tr.FileOpTarget()
+	tr.StartNew(r, dir, folder)
 }
 
 // StartNew 在文件树里 dir 下面插一行输入框，输入名字回车后新建文件或文件夹。
-func (a *App) StartNew(r *Repo, dir string, folder bool) {
+func (tr TreeMod) StartNew(r *Repo, dir string, folder bool) {
 	if r == nil {
 		return
 	}
@@ -117,27 +117,27 @@ func (a *App) StartNew(r *Repo, dir string, folder bool) {
 	if folder {
 		kind = EditNewDir
 	}
-	a.startEdit(&TreeEdit{Repo: r, Kind: kind, Dir: dir, IsDir: folder})
+	tr.startEdit(&TreeEdit{Repo: r, Kind: kind, Dir: dir, IsDir: folder})
 }
 
 // StartRename 把文件树里 p 那一行换成输入框，改名字回车后重命名。
-func (a *App) StartRename(r *Repo, p string, isDir bool) {
+func (tr TreeMod) StartRename(r *Repo, p string, isDir bool) {
 	if r == nil || p == "" {
 		return
 	}
-	a.startEdit(&TreeEdit{Repo: r, Kind: EditRename, Path: p, IsDir: isDir, Name: path.Base(p)})
+	tr.startEdit(&TreeEdit{Repo: r, Kind: EditRename, Path: p, IsDir: isDir, Name: path.Base(p)})
 }
 
-func (a *App) startEdit(e *TreeEdit) {
+func (tr TreeMod) startEdit(e *TreeEdit) {
 	r := e.Repo
-	a.Ws.Tree.Edit = e
-	if a.Ws.Tree.Filter != "" {
-		a.SetFilter("")
+	tr.a.Ws.Tree.Edit = e
+	if tr.a.Ws.Tree.Filter != "" {
+		tr.SetFilter("")
 	}
 	if !r.Expanded {
 		r.Expanded = true
 	}
-	a.EnsureFiles(r)
+	tr.EnsureFiles(r)
 	target := e.Dir
 	if e.Kind == EditRename {
 		target = files.DirOf(e.Path)
@@ -146,45 +146,45 @@ func (a *App) startEdit(e *TreeEdit) {
 		r.Files.Reveal(target)
 		r.Files.SetOpen(target, true)
 	}
-	a.Ws.Tree.cache.ver++
-	a.selectEditRow()
-	a.ShowSidebar(workspace.ModeFiles)
+	tr.a.Ws.Tree.cache.ver++
+	tr.selectEditRow()
+	tr.a.Ed().ShowSidebar(workspace.ModeFiles)
 }
 
 // selectEditRow 选中输入框那一行并滚到眼前（文件列表还没读到时读到后再滚）。
-func (a *App) selectEditRow() {
-	if i := slices.IndexFunc(a.TreeRows(), func(row TreeRow) bool { return row.Edit }); i >= 0 {
-		a.setTreeSel(i)
-		a.ListDo(ListFiles, ScrollIntoView, i)
+func (tr TreeMod) selectEditRow() {
+	if i := slices.IndexFunc(tr.TreeRows(), func(row TreeRow) bool { return row.Edit }); i >= 0 {
+		tr.setTreeSel(i)
+		tr.a.Win().ListDo(ListFiles, ScrollIntoView, i)
 	}
 }
 
 // CancelEdit 收起输入框，什么都不改；选中回到原来那行（新建时是目标目录）。焦点不动（失焦取消时
 // 焦点已经去了别处）；按 Esc 取消的由界面把焦点还给文件树。
-func (a *App) CancelEdit() {
-	e := a.Ws.Tree.Edit
+func (tr TreeMod) CancelEdit() {
+	e := tr.a.Ws.Tree.Edit
 	if e == nil {
 		return
 	}
-	a.Ws.Tree.Edit = nil
-	a.Ws.Tree.cache.ver++
+	tr.a.Ws.Tree.Edit = nil
+	tr.a.Ws.Tree.cache.ver++
 	sel, dir := e.Path, e.IsDir
 	if e.Kind != EditRename {
 		sel, dir = e.Dir, true
 	}
-	a.setTreeSel(rowOf(a.TreeRows(), e.Repo, sel, dir))
+	tr.setTreeSel(rowOf(tr.TreeRows(), e.Repo, sel, dir))
 }
 
 // CommitEdit 是在输入框里按回车：名字不行就在输入框下面说为什么、输入框留着；行就新建或重命名。
 // 返回做没做成。
-func (a *App) CommitEdit() bool {
-	e := a.Ws.Tree.Edit
+func (tr TreeMod) CommitEdit() bool {
+	e := tr.a.Ws.Tree.Edit
 	if e == nil {
 		return false
 	}
 	name := strings.TrimSpace(e.Name)
 	if e.Kind == EditRename && name == path.Base(e.Path) {
-		a.CancelEdit() // 没改
+		tr.CancelEdit() // 没改
 		return false
 	}
 	if err := checkName(name, e.Kind != EditRename); err != nil {
@@ -198,13 +198,13 @@ func (a *App) CommitEdit() bool {
 	switch e.Kind {
 	case EditRename:
 		rel = files.JoinPath(files.DirOf(e.Path), name)
-		err = a.rename(r, e.Path, rel)
+		err = tr.rename(r, e.Path, rel)
 		op = FileOp{Repo: r, Kind: OpRename, From: []string{e.Path}, To: []string{rel},
 			Label: i18n.Tf("重命名 %s → %s", path.Base(e.Path), name)}
 	default:
 		rel = files.JoinPath(e.Dir, strings.Trim(name, "/"))
 		top := topNew(r.Root, rel) // 缺的上级目录一起建：撤销时整个拿走
-		err = a.create(r, rel, e.IsDir)
+		err = tr.create(r, rel, e.IsDir)
 		what := i18n.T("新建文件 ")
 		if e.IsDir {
 			what = i18n.T("新建文件夹 ")
@@ -215,17 +215,17 @@ func (a *App) CommitEdit() bool {
 		e.Err = err.Error()
 		return false
 	}
-	a.pushUndo(op)
-	a.Ws.Tree.Edit = nil
-	a.Ws.Tree.cache.ver++
-	a.Ws.Tree.revealLater = &revealReq{repo: r, rel: rel} // 文件列表重读好了再选中
-	a.LoadFiles(r)
-	a.RefreshRepo(r, WhyFileOp)
+	tr.pushUndo(op)
+	tr.a.Ws.Tree.Edit = nil
+	tr.a.Ws.Tree.cache.ver++
+	tr.a.Ws.Tree.revealLater = &revealReq{repo: r, rel: rel} // 文件列表重读好了再选中
+	tr.LoadFiles(r)
+	tr.a.Repos().RefreshRepo(r, WhyFileOp)
 	if e.Kind == EditNewFile {
-		a.OpenFile(r, rel, true)
-		a.RequestFocus(FocusEditor) // 新文件打开就能写
+		tr.a.Ed().OpenFile(r, rel, true)
+		tr.a.Win().RequestFocus(FocusEditor) // 新文件打开就能写
 	} else {
-		a.RequestFocus(FocusFiles)
+		tr.a.Win().RequestFocus(FocusFiles)
 	}
 	return true
 }
@@ -256,7 +256,7 @@ func checkName(name string, slash bool) error {
 
 // create 新建空文件（O_EXCL，已经有了就失败）或文件夹，缺的上级目录一起建；
 // 建的目录记进 Extra，空的时候 git ls-files 列不出来也能在树里看到。
-func (a *App) create(r *Repo, rel string, dir bool) error {
+func (tr TreeMod) create(r *Repo, rel string, dir bool) error {
 	abs := filepath.Join(r.Root, filepath.FromSlash(rel))
 	if _, err := os.Lstat(abs); err == nil {
 		return fmt.Errorf(i18n.T("已经有 %s 了"), path.Base(rel))
@@ -286,13 +286,13 @@ func (a *App) create(r *Repo, rel string, dir bool) error {
 			r.Files.Extra[d] = true
 		}
 	}
-	a.Log(r, what+rel, "", false)
+	tr.a.Log(r, what+rel, "", false)
 	return nil
 }
 
 // rename 改名（只改最后一段）：目标已经有了就不改（macOS 的 rename 会覆盖），只改大小写的除外；
 // 打开着的标签跟着换路径，没保存的改动留着。
-func (a *App) rename(r *Repo, from, to string) error {
+func (tr TreeMod) rename(r *Repo, from, to string) error {
 	oldAbs := filepath.Join(r.Root, filepath.FromSlash(from))
 	newAbs := filepath.Join(r.Root, filepath.FromSlash(to))
 	oldFi, err := os.Lstat(oldAbs)
@@ -305,17 +305,17 @@ func (a *App) rename(r *Repo, from, to string) error {
 	if err := os.Rename(oldAbs, newAbs); err != nil {
 		return friendly(err)
 	}
-	a.localMoved(oldAbs, newAbs, oldFi.IsDir())
-	for _, d := range a.AllDocs() {
+	tr.a.Hist().localMoved(oldAbs, newAbs, oldFi.IsDir())
+	for _, d := range tr.a.Ed().AllDocs() {
 		if d.Kind == docs.File && d.Root == r.Root && files.Under(d.Rel, from) {
 			d.Moved(to + d.Rel[len(from):])
 		}
 	}
 	r.Files.Moved(from, to)
 	if files.DirOf(from) != files.DirOf(to) { // 文件树里拖到别的目录
-		a.Log(r, i18n.Tf("移动 %s → %s", from, to), "", false)
+		tr.a.Log(r, i18n.Tf("移动 %s → %s", from, to), "", false)
 	} else {
-		a.Log(r, i18n.Tf("重命名 %s → %s", from, to), "", false)
+		tr.a.Log(r, i18n.Tf("重命名 %s → %s", from, to), "", false)
 	}
 	return nil
 }
@@ -345,20 +345,20 @@ func friendly(err error) error {
 
 // TrashPath 先确认，再把仓库里的文件或目录移到废纸篓（Finder 里能找回）。没改过的标签跟着关掉，
 // 改了没保存的留着。
-func (a *App) TrashPath(r *Repo, p string, isDir bool) {
+func (tr TreeMod) TrashPath(r *Repo, p string, isDir bool) {
 	what, msg := i18n.T("文件"), i18n.T("可以在废纸篓里找回。")
 	if isDir {
 		what, msg = i18n.T("文件夹"), i18n.Tf("里面的文件会一起移过去，%s", msg)
 	}
-	if n := a.dirtyUnder(r, p); n > 0 {
+	if n := tr.dirtyUnder(r, p); n > 0 {
 		msg += i18n.Tn("\n有 %d 个打开的标签改了没保存，它们会留着。", n)
 	}
-	a.Ask(i18n.Tf("把%s“%s”移到废纸篓？", what, path.Base(p)), msg, i18n.T("移到废纸篓"), func() { a.trash(r, p) })
+	tr.a.Ask(i18n.Tf("把%s“%s”移到废纸篓？", what, path.Base(p)), msg, i18n.T("移到废纸篓"), func() { tr.trash(r, p) })
 }
 
-func (a *App) dirtyUnder(r *Repo, p string) int {
+func (tr TreeMod) dirtyUnder(r *Repo, p string) int {
 	n := 0
-	for _, d := range a.AllDocs() {
+	for _, d := range tr.a.Ed().AllDocs() {
 		if d.Kind == docs.File && d.Root == r.Root && files.Under(d.Rel, p) && d.Modified() && d.Copy == 0 {
 			n++
 		}
@@ -366,7 +366,7 @@ func (a *App) dirtyUnder(r *Repo, p string) int {
 	return n
 }
 
-func (a *App) trash(r *Repo, p string) { a.trashAll([]trashItem{{r, p}}) }
+func (tr TreeMod) trash(r *Repo, p string) { tr.trashAll([]trashItem{{r, p}}) }
 
 // trashItem 是要移到废纸篓的一项：仓库和仓库内路径。
 type trashItem struct {
@@ -376,10 +376,10 @@ type trashItem struct {
 
 // trashAll 在后台依次把 items 移到废纸篓，遇到移不动的就停下（前面的已经移了）。每项记一条日志，
 // 没改过的标签跟着关掉，最后每个碰过的仓库重读一次文件列表和状态。
-func (a *App) trashAll(items []trashItem) {
-	trash := a.W.Host.Trash
+func (tr TreeMod) trashAll(items []trashItem) {
+	trash := tr.a.W.Host.Trash
 	// 写操作：换了工作区、关了窗口也照样记日志、报错，所以不挂会取消的 scope
-	core.Go(keepScope(a), func(context.Context) (int, error) {
+	core.Go(keepScope(tr.a), func(context.Context) (int, error) {
 		n := 0
 		for ; n < len(items); n++ {
 			it := items[n]
@@ -392,10 +392,10 @@ func (a *App) trashAll(items []trashItem) {
 		var repos []*Repo
 		for _, it := range items[:n] {
 			r, p := it.repo, it.path
-			a.Log(r, i18n.Tf("移到废纸篓 %s", p), "", false)
-			for _, d := range slices.Clone(a.AllDocs()) {
+			tr.a.Log(r, i18n.Tf("移到废纸篓 %s", p), "", false)
+			for _, d := range slices.Clone(tr.a.Ed().AllDocs()) {
 				if d.Kind == docs.File && d.Root == r.Root && files.Under(d.Rel, p) && !d.Modified() {
-					a.RemoveDoc(d)
+					tr.a.Ed().RemoveDoc(d)
 				}
 			}
 			r.Files.Removed(p)
@@ -405,12 +405,12 @@ func (a *App) trashAll(items []trashItem) {
 		}
 		if err != nil {
 			it := items[n]
-			a.Log(it.repo, i18n.Tf("移到废纸篓 %s", it.path), err.Error(), true)
-			a.Fail(i18n.T("没能移到废纸篓"), err)
+			tr.a.Log(it.repo, i18n.Tf("移到废纸篓 %s", it.path), err.Error(), true)
+			tr.a.Fail(i18n.T("没能移到废纸篓"), err)
 		}
 		for _, r := range repos {
-			a.LoadFiles(r)
-			a.RefreshRepo(r, WhyFileOp)
+			tr.LoadFiles(r)
+			tr.a.Repos().RefreshRepo(r, WhyFileOp)
 		}
 	})
 }
@@ -419,8 +419,8 @@ func (a *App) trashAll(items []trashItem) {
 func (e *TreeEdit) Input() *string { return &e.Name }
 
 // EditChanged 是文件树输入框里的名字改了：先不说名字哪里不行，等再回车。
-func (a *App) EditChanged() {
-	if a.Ws.Tree.Edit != nil {
-		a.Ws.Tree.Edit.Err = ""
+func (tr TreeMod) EditChanged() {
+	if tr.a.Ws.Tree.Edit != nil {
+		tr.a.Ws.Tree.Edit.Err = ""
 	}
 }

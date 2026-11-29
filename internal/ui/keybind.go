@@ -71,7 +71,7 @@ func keyItems(q string) []keyItem {
 	return out
 }
 
-// shortcutsPageActs 是 shortcutsPage 要应用做的事（*app.App 满足它）。
+// shortcutsPageActs 是 shortcutsPage 要设置模块做的事（app.PrefsMod 满足它）。
 type shortcutsPageActs interface {
 	KeybindingsPath() string
 	OpenKeybindings()
@@ -172,7 +172,7 @@ func keyHeader(c *wui.Context, title string, first bool) {
 	wui.Text(c, title).FontSize(11.5).FontWeight(600).TextColor(c.Theme().TextMuted).Padding(top, 10, 4, 10)
 }
 
-// keyRowActs 是 keyRow 要应用做的事（*app.App 满足它）。
+// keyRowActs 是 keyRow 要设置模块做的事（app.PrefsMod 满足它）。
 type keyRowActs interface {
 	ResetKeybinding(c *app.Command)
 	SetKeyRecording(on bool)
@@ -227,7 +227,7 @@ func keyRow(set *workspace.Settings, act keyRowActs, c *wui.Context, cmd *app.Co
 	})
 }
 
-// keyResultsActs 是 keyResults 要应用做的事（*app.App 满足它）。
+// keyResultsActs 是 keyResults 要设置模块做的事（app.PrefsMod 满足它）。
 type keyResultsActs interface {
 	ResetKeybinding(c *app.Command)
 	SetKeyRecording(on bool)

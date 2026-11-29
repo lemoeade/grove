@@ -22,11 +22,11 @@ import (
 // 一个状态目录一个 termd（套接字 termd.SockPath(StateDir)），用 WORKBENCH_STATE 的实例有自己的。
 
 // termdSock 是这个窗口的 termd 的套接字；没有状态目录（测试）为空，终端都在进程里。
-func (a *App) termdSock() string {
-	if a.W.StateDir == "" {
+func (tm TermMod) termdSock() string {
+	if tm.a.W.StateDir == "" {
 		return ""
 	}
-	return termd.SockPath(a.W.StateDir)
+	return termd.SockPath(tm.a.W.StateDir)
 }
 
 // Daemon 是这一格的 shell 跑在终端后台进程里（接上了）。
@@ -99,9 +99,9 @@ func dialSession(sock, sid string, req termd.NewReq, spawn bool, start func(stri
 
 // termdReq 是给这一格在 termd 里开新会话的请求：设置里的 shell 和回滚大小；用终端配置的，换成配置的 shell、参数，
 // 环境接上配置的（同名的配置的算）。
-func (a *App) termdReq(r *Repo, p *TermPane, dir string) termd.NewReq {
-	s := &a.W.Shared.Settings
-	req := termd.NewReq{WS: a.Ws.WsPath, Repo: r.Root, Dir: dir, Env: os.Environ(), Shell: s.Shell}
+func (tm TermMod) termdReq(r *Repo, p *TermPane, dir string) termd.NewReq {
+	s := &tm.a.W.Shared.Settings
+	req := termd.NewReq{WS: tm.a.Ws.WsPath, Repo: r.Root, Dir: dir, Env: os.Environ(), Shell: s.Shell}
 	if pr := s.Profile(p.Profile); pr != nil {
 		req.Shell, req.Args, req.Env = pr.Shell, pr.Args, append(req.Env, pr.Env...)
 	}
@@ -112,13 +112,13 @@ func (a *App) termdReq(r *Repo, p *TermPane, dir string) termd.NewReq {
 }
 
 // dialPane 在后台连 termd 给这一格接回 / 开一个会话（StartPane 在后台模式下），连上了在主线程上建终端。
-func (a *App) dialPane(r *Repo, p *TermPane, gen int, dir, sock string) {
+func (tm TermMod) dialPane(r *Repo, p *TermPane, gen int, dir, sock string) {
 	d := &termDial{}
 	p.dial = d
-	req := a.termdReq(r, p, dir)
-	proc := a.W.Proc
-	sid, spawn, start := p.Sid, a.W.Shared.Settings.TermDaemon, func(sock string) error { return proc.TermdStart(proc, sock) }
-	core.Go(keepScope(a), func(context.Context) (dialResult, error) { // 不挂工作区：过期的连接要在主线程上断开 / 关掉
+	req := tm.termdReq(r, p, dir)
+	proc := tm.a.W.Proc
+	sid, spawn, start := p.Sid, tm.a.W.Shared.Settings.TermDaemon, func(sock string) error { return proc.TermdStart(proc, sock) }
+	core.Go(keepScope(tm.a), func(context.Context) (dialResult, error) { // 不挂工作区：过期的连接要在主线程上断开 / 关掉
 		return dialSession(sock, sid, req, spawn, start), nil
 	}, func(res dialResult, _ error) {
 		if p.dial != d || !p.gen.Is(gen) { // 连上之前关掉 / 重新启动了
@@ -135,28 +135,28 @@ func (a *App) dialPane(r *Repo, p *TermPane, gen int, dir, sock string) {
 		switch {
 		case res.err != nil:
 			log.Printf("终端后台进程：%v", res.err)
-			a.Ws.Toast = i18n.T("终端后台进程没起来，这次用普通终端")
+			tm.a.Ws.Toast = i18n.T("终端后台进程没起来，这次用普通终端")
 			p.Sid = ""
-			a.startLocal(r, p, gen, dir)
+			tm.startLocal(r, p, gen, dir)
 		case res.conn == nil:
 			p.Sid = ""
-			a.startLocal(r, p, gen, dir)
+			tm.startLocal(r, p, gen, dir)
 		default:
-			a.attachPane(r, p, gen, dir, res)
+			tm.attachPane(r, p, gen, dir, res)
 		}
 		if res.lost && res.err == nil {
-			a.Ws.Toast = i18n.T("上次的终端会话不在了，开了新的")
+			tm.a.Ws.Toast = i18n.T("上次的终端会话不在了，开了新的")
 		}
-		a.runReady(p)
+		tm.runReady(p)
 	})
 }
 
 // attachPane 用连上的会话建这一格的终端：屏幕的大小跟着 termd 那边（ResizeByConn），⌘K 交给 termd 清，
 // 进程号、退出了没有、shell 报的目录在 Hello 里。
-func (a *App) attachPane(r *Repo, p *TermPane, gen int, dir string, res dialResult) {
+func (tm TermMod) attachPane(r *Repo, p *TermPane, gen int, dir string, res dialResult) {
 	conn := res.conn
-	up := a.W.Update
-	opts := a.paneOptions(r, p, gen, dir)
+	up := tm.a.W.Update
+	opts := tm.paneOptions(r, p, gen, dir)
 	opts.Conn, opts.ResizeByConn = conn, true
 	opts.OnClear = func(terminal.Clear) bool {
 		conn.Clear()
@@ -215,22 +215,22 @@ func (a *App) attachPane(r *Repo, p *TermPane, gen int, dir string, res dialResu
 			}
 		})
 	}
-	conn.OnBell = func() { up(func() { a.paneBell(p, gen) }) }
+	conn.OnBell = func() { up(func() { tm.paneBell(p, gen) }) }
 	conn.OnOutput = func() { p.paneOutput(time.Now()) }
 	conn.OnNoClear = func() {
 		up(func() {
 			if p.gen.Is(gen) {
-				a.Ws.Toast = i18n.T("全屏程序里不清屏")
+				tm.a.Ws.Toast = i18n.T("全屏程序里不清屏")
 			}
 		})
 	}
 	conn.Start()
-	a.syncAgents()
-	a.MarkDirty() // 会话里记下 sid
+	tm.syncAgents()
+	tm.a.MarkDirty() // 会话里记下 sid
 }
 
 // runReady 跑这一格等着终端建好的事（RunInTerminal 之类在连 termd 时排的）。
-func (a *App) runReady(p *TermPane) {
+func (tm TermMod) runReady(p *TermPane) {
 	fns := p.ready
 	p.ready = nil
 	for _, fn := range fns {
@@ -239,8 +239,8 @@ func (a *App) runReady(p *TermPane) {
 }
 
 // killSaved 关掉 termd 里一个这次还没接上的会话（还原了但没显示过的格、没建过终端的仓库，关标签、移除仓库时）。
-func (a *App) killSaved(sid string) {
-	sock := a.termdSock()
+func (tm TermMod) killSaved(sid string) {
+	sock := tm.termdSock()
 	if sid == "" || sock == "" {
 		return
 	}
@@ -273,8 +273,8 @@ var termdSeen struct {
 
 // TermdStatus 是记下的 termd 的样子；旧了（2 秒）在后台重新查，查完变了就调 redraw（任意 goroutine 里；
 // 设置窗口给它自己的 Invalidate），nil 为重画这个窗口。
-func (a *App) TermdStatus(redraw func()) TermdState {
-	sock := a.termdSock()
+func (tm TermMod) TermdStatus(redraw func()) TermdState {
+	sock := tm.termdSock()
 	if sock == "" {
 		return TermdState{}
 	}
@@ -284,8 +284,8 @@ func (a *App) TermdStatus(redraw func()) TermdState {
 	if m.sock != sock {
 		m.sock, m.at, m.st = sock, time.Time{}, TermdState{}
 	}
-	if redraw == nil && a.W.Update != nil {
-		up := a.W.Update
+	if redraw == nil && tm.a.W.Update != nil {
+		up := tm.a.W.Update
 		redraw = func() { up(func() {}) }
 	}
 	if time.Since(m.at) > 2*time.Second && !m.asking && redraw != nil {
@@ -333,33 +333,33 @@ func askTermd(sock string) TermdState {
 
 // StopTermDaemon 是"停止终端后台进程…"：问过之后挂断 termd 里所有的 shell（SIGHUP）；
 // 开着的格显示已退出，termd 没有会话、没有连接后自己退出。
-func (a *App) StopTermDaemon() {
-	sock := a.termdSock()
+func (tm TermMod) StopTermDaemon() {
+	sock := tm.termdSock()
 	st := askTermd(sock)
 	if !st.Running || st.Total == 0 {
-		a.Ws.Toast = i18n.T("终端后台进程里没有会话")
+		tm.a.Ws.Toast = i18n.T("终端后台进程里没有会话")
 		return
 	}
-	a.Ask(i18n.T("停止终端后台进程？"),
+	tm.a.Ask(i18n.T("停止终端后台进程？"),
 		i18n.Tn("后台里的 %d 个 shell（%d 个还在跑命令）会被挂断（SIGHUP），开着的终端格会显示已退出。", st.Total, st.Busy),
 		i18n.T("停止"), func() {
 			// 用户确认过的操作：换了工作区也照样报结果
-			core.Go(keepScope(a), func(context.Context) (int, error) {
+			core.Go(keepScope(tm.a), func(context.Context) (int, error) {
 				n, err := termd.Killall(sock)
 				forgetTermd()
 				return n, err
 			}, func(n int, err error) {
 				if err != nil {
-					a.Ws.Toast = i18n.Tf("停止失败：%v", err)
+					tm.a.Ws.Toast = i18n.Tf("停止失败：%v", err)
 					return
 				}
-				a.Ws.Toast = i18n.Tn("挂断了 %d 个 shell", n)
+				tm.a.Ws.Toast = i18n.Tn("挂断了 %d 个 shell", n)
 			})
 		})
 }
 
 // termdRunning 是"停止终端后台进程…"能不能用：termd 在跑而且有会话（记下的样子）。
 func termdRunning(a *App) bool {
-	st := a.TermdStatus(nil)
+	st := a.Term().TermdStatus(nil)
 	return st.Running && st.Total > 0
 }

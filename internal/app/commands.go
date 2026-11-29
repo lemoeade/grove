@@ -84,17 +84,17 @@ func withRepo(fn func(a *App, r *Repo)) func(a *App) {
 
 // withTermRepo 是对底栏终端所在仓库（TermRepo：没有仓库时是家目录）做的命令。
 func withTermRepo(fn func(a *App, r *Repo)) func(a *App) {
-	return func(a *App) { fn(a, a.TermRepo()) }
+	return func(a *App) { fn(a, a.Term().TermRepo()) }
 }
 
 func hasRepo(a *App) bool     { return a.Current() != nil }
 func hasWs(a *App) bool       { return a.Ws.WsPath != "" }
-func hasTermTab(a *App) bool  { _, t, _ := a.ActivePane(); return t != nil }
+func hasTermTab(a *App) bool  { _, t, _ := a.Term().ActivePane(); return t != nil }
 func hasProfiles(a *App) bool { return len(a.W.Shared.Settings.Profiles()) > 0 }
-func hasSplit(a *App) bool    { _, t, _ := a.ActivePane(); return t != nil && t.Root.Pane == nil }
-func hasDoc(a *App) bool      { return a.CurrentDoc() != nil }
+func hasSplit(a *App) bool    { _, t, _ := a.Term().ActivePane(); return t != nil && t.Root.Pane == nil }
+func hasDoc(a *App) bool      { return a.Ed().CurrentDoc() != nil }
 func onDiffTab(a *App) bool {
-	d := a.CurrentDoc()
+	d := a.Ed().CurrentDoc()
 	return d != nil && d.IsDiffView() // 替换预览、比较也是 diff：J / K、⌥⌘L、⌥⌘F 照用
 }
 
@@ -105,7 +105,7 @@ func hasGitRepo(a *App) bool {
 
 // hasEditor 是当前标签是读好了的文件或历史版本（有编辑器，Diff 标签没有）。
 func hasEditor(a *App) bool {
-	d := a.CurrentDoc()
+	d := a.Ed().CurrentDoc()
 	return d != nil && d.Kind != docs.Diff && d.Buf != nil
 }
 
@@ -114,7 +114,7 @@ func gedFind(a *App) bool { return findGed(a) != nil }
 
 // findGed 是当前标签上画着的部件的查找条（Diff 的或单栏编辑器的）；还没画过、没有标签是 nil。
 func findGed(a *App) docs.Finder {
-	d := a.CurrentDoc()
+	d := a.Ed().CurrentDoc()
 	switch {
 	case d == nil:
 		return nil
@@ -130,7 +130,7 @@ func canFind(a *App) bool { return hasEditor(a) || gedFind(a) }
 
 // canReplace 是替换能按：文件编辑器，或就地编辑着的 ged 的 Diff（查找条下面开替换）。
 func canReplace(a *App) bool {
-	if g := findGed(a); g != nil && a.CurrentDoc().Kind == docs.Diff {
+	if g := findGed(a); g != nil && a.Ed().CurrentDoc().Kind == docs.Diff {
 		return g.CanEdit()
 	}
 	return hasEditor(a)
@@ -141,7 +141,7 @@ func replaceIn(a *App) {
 		g.OpenReplace()
 		return
 	}
-	a.CurrentDoc().Run(text.FindReplace)
+	a.Ed().CurrentDoc().Run(text.FindReplace)
 }
 
 // findIn 是查找、查找下一个的 Run：ged（Diff 或单栏编辑器）上开它的查找条（dir 0）或跳到下一处（查找条没开、
@@ -150,7 +150,7 @@ func findIn(cmd text.Command, dir int) func(a *App) {
 	return func(a *App) {
 		g := findGed(a)
 		if g == nil {
-			a.CurrentDoc().Run(cmd)
+			a.Ed().CurrentDoc().Run(cmd)
 			return
 		}
 		if dir == 0 || !g.FindShown() {
@@ -164,10 +164,10 @@ func findIn(cmd text.Command, dir int) func(a *App) {
 // goToLine 是跳到行的 Run：ged 上开命令面板的 ":"（Diff 跳的是新的一边的行），别的在编辑器里开它的跳行条。
 func goToLine(a *App) {
 	if gedFind(a) {
-		a.OpenPalette(":")
+		a.Palette().OpenPalette(":")
 		return
 	}
-	a.CurrentDoc().Run(text.GoToLine)
+	a.Ed().CurrentDoc().Run(text.GoToLine)
 }
 
 func sidebarIs(mode string) func(a *App) bool {
@@ -186,192 +186,192 @@ func buildCommands() []*Command {
 	cs = append(cs, []*Command{
 
 		// 文件
-		{ID: "file.new", Title: "新建文件…", Group: "文件", Mods: cmd, Key: ui.KeyN, Enabled: hasRepo, Run: func(a *App) { a.NewHere(false) }},
-		{ID: "file.newFolder", Title: "新建文件夹…", Group: "文件", Mods: shift | cmd, Key: ui.KeyN, Enabled: hasRepo, Run: func(a *App) { a.NewHere(true) }},
-		{ID: "file.open", Title: "打开文件…", Group: "文件", Sep: true, Run: (*App).ChooseFiles},
-		{ID: "file.openFolder", Title: "打开文件夹…", Group: "文件", Mods: cmd, Key: ui.KeyO, Run: (*App).ChooseFolder},
-		{ID: "file.openWsFile", Title: "打开工作区文件…", Group: "文件", Run: (*App).ChooseWsFile},
-		{ID: "file.clearRecent", Title: "清除最近工作区", Group: "文件", Enabled: func(a *App) bool { return len(a.W.Shared.RecentWs) > 0 }, Run: (*App).ClearRecentWs},
-		{ID: "file.newWindow", Title: "新建窗口", Group: "文件", Sep: true, Mods: alt | cmd, Key: ui.KeyN, Run: (*App).NewWindow},
-		{ID: "file.openFolderNewWindow", Title: "在新窗口中打开文件夹…", Group: "文件", Mods: alt | cmd, Key: ui.KeyO, Run: (*App).ChooseFolderNewWindow},
-		{ID: "file.openWsFileNewWindow", Title: "在新窗口中打开工作区文件…", Group: "文件", Run: (*App).ChooseWsFileNewWindow},
+		{ID: "file.new", Title: "新建文件…", Group: "文件", Mods: cmd, Key: ui.KeyN, Enabled: hasRepo, Run: func(a *App) { a.Tree().NewHere(false) }},
+		{ID: "file.newFolder", Title: "新建文件夹…", Group: "文件", Mods: shift | cmd, Key: ui.KeyN, Enabled: hasRepo, Run: func(a *App) { a.Tree().NewHere(true) }},
+		{ID: "file.open", Title: "打开文件…", Group: "文件", Sep: true, Run: func(a *App) { a.Ed().ChooseFiles() }},
+		{ID: "file.openFolder", Title: "打开文件夹…", Group: "文件", Mods: cmd, Key: ui.KeyO, Run: func(a *App) { a.Space().ChooseFolder() }},
+		{ID: "file.openWsFile", Title: "打开工作区文件…", Group: "文件", Run: func(a *App) { a.Space().ChooseWsFile() }},
+		{ID: "file.clearRecent", Title: "清除最近工作区", Group: "文件", Enabled: func(a *App) bool { return len(a.W.Shared.RecentWs) > 0 }, Run: func(a *App) { a.Space().ClearRecentWs() }},
+		{ID: "file.newWindow", Title: "新建窗口", Group: "文件", Sep: true, Mods: alt | cmd, Key: ui.KeyN, Run: func(a *App) { a.Space().NewWindow() }},
+		{ID: "file.openFolderNewWindow", Title: "在新窗口中打开文件夹…", Group: "文件", Mods: alt | cmd, Key: ui.KeyO, Run: func(a *App) { a.Space().ChooseFolderNewWindow() }},
+		{ID: "file.openWsFileNewWindow", Title: "在新窗口中打开工作区文件…", Group: "文件", Run: func(a *App) { a.Space().ChooseWsFileNewWindow() }},
 	}...)
 	cs = append(cs, paletteMenuCommands()...)
 	cs = append(cs, []*Command{
 		{ID: "file.save", Title: "保存", Group: "文件", Sep: true, Mods: cmd, Key: ui.KeyS,
 			Enabled: func(a *App) bool {
-				d := a.CurrentDoc()
+				d := a.Ed().CurrentDoc()
 				return d != nil && (d.Editable() || d.EditDoc != nil && d.EditDoc.Editable())
 			},
-			Run: func(a *App) { a.Save(a.CurrentDoc()) }},
+			Run: func(a *App) { a.Ed().Save(a.Ed().CurrentDoc()) }},
 		{ID: "file.saveAll", Title: "全部保存", Group: "文件", Mods: alt | cmd, Key: ui.KeyS,
-			Enabled: func(a *App) bool { return a.DirtyDocs() > 0 }, Run: (*App).SaveEach},
-		{ID: "file.close", Title: "关闭标签", Group: "文件", Mods: cmd, Key: ui.KeyW, Run: (*App).CloseCurrent},
+			Enabled: func(a *App) bool { return a.Ed().DirtyDocs() > 0 }, Run: func(a *App) { a.LSP().SaveEach() }},
+		{ID: "file.close", Title: "关闭标签", Group: "文件", Mods: cmd, Key: ui.KeyW, Run: func(a *App) { a.Ed().CloseCurrent() }},
 		{ID: "file.closeAll", Title: "关闭全部标签", Group: "文件", Mods: shift | cmd, Key: ui.KeyW,
-			Enabled: hasDoc, Run: func(a *App) { a.CloseOthers(nil) }},
+			Enabled: hasDoc, Run: func(a *App) { a.Ed().CloseOthers(nil) }},
 		{ID: "file.closeSaved", Title: "关闭已保存的标签", Group: "文件", Mods: alt | cmd, Key: ui.KeyW,
-			Enabled: hasDoc, Run: (*App).CloseSaved},
+			Enabled: hasDoc, Run: func(a *App) { a.Ed().CloseSaved() }},
 		{ID: "file.reopen", Title: "重新打开关闭的标签", Group: "文件", Mods: shift | cmd, Key: ui.KeyT,
-			Enabled: (*App).CanReopen, Run: (*App).ReopenClosed},
+			Enabled: func(a *App) bool { return a.Ed().CanReopen() }, Run: func(a *App) { a.Ed().ReopenClosed() }},
 	}...)
 	cs = append(cs, treeUndoCommands()...)
 	cs = append(cs, localHistCommands()...)
 	cs = append(cs, []*Command{
-		{ID: "file.clearLocalHistory", Title: "清理本地历史…", Group: "文件", Enabled: hasLocalHist, Run: (*App).ClearAllLocalHistory},
-		{ID: "git.refresh", Title: "刷新 Git 状态", Group: "文件", Sep: true, Mods: cmd, Key: ui.KeyR, Run: func(a *App) { a.RefreshAll(WhyManual) }},
+		{ID: "file.clearLocalHistory", Title: "清理本地历史…", Group: "文件", Enabled: hasLocalHist, Run: func(a *App) { a.Hist().ClearAllLocalHistory() }},
+		{ID: "git.refresh", Title: "刷新 Git 状态", Group: "文件", Sep: true, Mods: cmd, Key: ui.KeyR, Run: func(a *App) { a.Repos().RefreshAll(WhyManual) }},
 		{ID: "git.command", Title: "运行 git 命令…", Group: "文件", Mods: cmd, Key: ui.KeyK,
-			Enabled: hasRepo, Run: func(a *App) { a.OpenPalette(">git ") }},
+			Enabled: hasRepo, Run: func(a *App) { a.Palette().OpenPalette(">git ") }},
 
 		// 视图
 		{ID: "view.sidebar", Title: "侧栏", Group: "视图", Mods: cmd, Key: ui.KeyB,
-			Checked: func(a *App) bool { return a.W.Lay.Sidebar }, Run: func(a *App) { a.ToggleArea(&a.W.Lay.Sidebar) }},
+			Checked: func(a *App) bool { return a.W.Lay.Sidebar }, Run: func(a *App) { a.Ed().ToggleArea(&a.W.Lay.Sidebar) }},
 		{ID: "view.bottom", Title: "底栏（终端 / 输出）", Group: "视图", Mods: cmd, Key: ui.KeyJ,
-			Checked: func(a *App) bool { return a.W.Lay.BottomBar }, Run: func(a *App) { a.ToggleArea(&a.W.Lay.BottomBar) }},
+			Checked: func(a *App) bool { return a.W.Lay.BottomBar }, Run: func(a *App) { a.Ed().ToggleArea(&a.W.Lay.BottomBar) }},
 		{ID: "view.maximizeBottom", Title: "最大化底栏", Group: "视图", Mods: shift | cmd, Key: ui.KeyJ,
-			Checked: (*App).BottomMaxed, Run: (*App).ToggleBottomMax},
+			Checked: func(a *App) bool { return a.Win().BottomMaxed() }, Run: func(a *App) { a.Win().ToggleBottomMax() }},
 	}...)
 	cs = append(cs, problemsMenuCommands()...)
 	cs = append(cs, []*Command{
 		{ID: "view.right", Title: "右栏（历史）", Group: "视图", Mods: alt | cmd, Key: ui.KeyB,
-			Checked: func(a *App) bool { return a.W.Lay.RightBar }, Run: func(a *App) { a.ToggleArea(&a.W.Lay.RightBar) }},
+			Checked: func(a *App) bool { return a.W.Lay.RightBar }, Run: func(a *App) { a.Ed().ToggleArea(&a.W.Lay.RightBar) }},
 		{ID: "view.zen", Title: "禅模式", Group: "视图", Mods: ctrl | cmd, Key: ui.KeyZ,
-			Checked: func(a *App) bool { return a.Ws.Zen.On }, Run: (*App).ToggleZen},
-		{ID: "view.zoomIn", Title: "放大", Group: "视图", Sep: true, Mods: cmd, Key: ui.KeyEqual, Run: (*App).ZoomIn},
-		{ID: "view.zoomOut", Title: "缩小", Group: "视图", Mods: cmd, Key: ui.KeyMinus, Run: (*App).ZoomOut},
-		{ID: "view.zoomReset", Title: "实际大小", Group: "视图", Mods: cmd, Key: ui.Key0, Enabled: (*App).Zoomed, Run: (*App).ZoomReset},
+			Checked: func(a *App) bool { return a.Ws.Zen.On }, Run: func(a *App) { a.Win().ToggleZen() }},
+		{ID: "view.zoomIn", Title: "放大", Group: "视图", Sep: true, Mods: cmd, Key: ui.KeyEqual, Run: func(a *App) { a.Prefs().ZoomIn() }},
+		{ID: "view.zoomOut", Title: "缩小", Group: "视图", Mods: cmd, Key: ui.KeyMinus, Run: func(a *App) { a.Prefs().ZoomOut() }},
+		{ID: "view.zoomReset", Title: "实际大小", Group: "视图", Mods: cmd, Key: ui.Key0, Enabled: func(a *App) bool { return a.Prefs().Zoomed() }, Run: func(a *App) { a.Prefs().ZoomReset() }},
 		{ID: "view.files", Title: "文件", Group: "视图", Sep: true, Mods: shift | cmd, Key: ui.KeyE,
-			Checked: sidebarIs(workspace.ModeFiles), Run: func(a *App) { a.ToggleSidebarMode(workspace.ModeFiles) }},
+			Checked: sidebarIs(workspace.ModeFiles), Run: func(a *App) { a.Ed().ToggleSidebarMode(workspace.ModeFiles) }},
 	}...)
 	cs = append(cs, treeRevealCommands()...)
 	cs = append(cs, searchMenuCommands()...)
 	cs = append(cs, []*Command{
 		{ID: "view.git", Title: "Git", Group: "视图", Mods: shift | cmd, Key: ui.KeyG,
-			Checked: sidebarIs(workspace.ModeGit), Run: func(a *App) { a.ToggleSidebarMode(workspace.ModeGit) }},
+			Checked: sidebarIs(workspace.ModeGit), Run: func(a *App) { a.Ed().ToggleSidebarMode(workspace.ModeGit) }},
 		{ID: "view.outline", Title: "大纲", Group: "视图",
-			Checked: sidebarIs(workspace.ModeOutline), Run: func(a *App) { a.ToggleSidebarMode(workspace.ModeOutline) }},
+			Checked: sidebarIs(workspace.ModeOutline), Run: func(a *App) { a.Ed().ToggleSidebarMode(workspace.ModeOutline) }},
 		{ID: "nav.back", Title: "后退", Group: "视图", Sep: true, Mods: ctrl, Key: ui.KeyMinus,
-			Enabled: (*App).CanBack, Run: (*App).Back},
+			Enabled: func(a *App) bool { return a.Ed().CanBack() }, Run: func(a *App) { a.Ed().Back() }},
 		{ID: "nav.forward", Title: "前进", Group: "视图", Mods: ctrl | shift, Key: ui.KeyMinus,
-			Enabled: (*App).CanForward, Run: (*App).Forward},
+			Enabled: func(a *App) bool { return a.Ed().CanForward() }, Run: func(a *App) { a.Ed().Forward() }},
 		{ID: "view.prevTab", Title: "上一个标签", Group: "视图", Sep: true, Mods: shift | cmd, Key: ui.KeyBracketLeft,
-			Enabled: hasTabs, Run: func(a *App) { a.StepTab(-1) }},
+			Enabled: hasTabs, Run: func(a *App) { a.Ed().StepTab(-1) }},
 		{ID: "view.nextTab", Title: "下一个标签", Group: "视图", Mods: shift | cmd, Key: ui.KeyBracketRight,
-			Enabled: hasTabs, Run: func(a *App) { a.StepTab(1) }},
+			Enabled: hasTabs, Run: func(a *App) { a.Ed().StepTab(1) }},
 		{ID: "view.recentTab", Title: "上一个用过的标签", Group: "视图", Mods: ctrl, Key: ui.KeyTab,
-			Enabled: hasTabs, Run: func(a *App) { a.StepTabByUse(1) }},
+			Enabled: hasTabs, Run: func(a *App) { a.Ed().StepTabByUse(1) }},
 		{ID: "view.oldestTab", Title: "最久没用的标签", Group: "视图", Mods: ctrl | shift, Key: ui.KeyTab,
-			Enabled: hasTabs, Run: func(a *App) { a.StepTabByUse(-1) }},
+			Enabled: hasTabs, Run: func(a *App) { a.Ed().StepTabByUse(-1) }},
 		// ⌥⌘← / ⌥⌘→ 是 ⇧⌘[ / ⇧⌘] 的另一组键（菜单项只能挂一个键，所以不进菜单；窗口照样登记，不要求编辑器有焦点）
 		{ID: "view.prevTabAlt", Title: "上一个标签（备用键）", Mods: alt | cmd, Key: ui.KeyLeft, Context: Editor,
-			Enabled: hasTabs, Run: func(a *App) { a.StepTab(-1) }},
+			Enabled: hasTabs, Run: func(a *App) { a.Ed().StepTab(-1) }},
 		{ID: "view.nextTabAlt", Title: "下一个标签（备用键）", Mods: alt | cmd, Key: ui.KeyRight, Context: Editor,
-			Enabled: hasTabs, Run: func(a *App) { a.StepTab(1) }},
+			Enabled: hasTabs, Run: func(a *App) { a.Ed().StepTab(1) }},
 		{ID: "view.splitRight", Title: "向右拆分编辑器", Group: "视图", Sep: true, Mods: cmd, Key: ui.KeyBackslash,
-			Enabled: hasDoc, Run: func(a *App) { a.SplitEditor(true) }},
+			Enabled: hasDoc, Run: func(a *App) { a.Ed().SplitEditor(true) }},
 		{ID: "view.splitDown", Title: "向下拆分编辑器", Group: "视图", Mods: alt | cmd, Key: ui.KeyBackslash,
-			Enabled: hasDoc, Run: func(a *App) { a.SplitEditor(false) }},
+			Enabled: hasDoc, Run: func(a *App) { a.Ed().SplitEditor(false) }},
 		{ID: "view.openInOtherGroup", Title: "在另一组里再开一份", Group: "视图", Mods: shift | cmd, Key: ui.KeyBackslash,
-			Enabled: func(a *App) bool { return a.CanMirror(a.CurrentDoc()) }, Run: (*App).OpenMirrorCurrent},
-		{ID: "view.mergeGroups", Title: "合并所有编辑器组", Group: "视图", Enabled: (*App).Split, Run: (*App).MergeGroups},
+			Enabled: func(a *App) bool { return a.Ed().CanMirror(a.Ed().CurrentDoc()) }, Run: func(a *App) { a.Ed().OpenMirrorCurrent() }},
+		{ID: "view.mergeGroups", Title: "合并所有编辑器组", Group: "视图", Enabled: func(a *App) bool { return a.Ed().Split() }, Run: func(a *App) { a.Ed().MergeGroups() }},
 		{ID: "diff.unified", Title: "统一 diff", Group: "视图", Sep: true, Mods: alt | cmd, Key: ui.KeyL, Context: DiffTab,
-			Checked: func(a *App) bool { return a.W.Lay.Unified }, Run: (*App).ToggleLayout},
+			Checked: func(a *App) bool { return a.W.Lay.Unified }, Run: func(a *App) { a.Ed().ToggleLayout() }},
 		{ID: "diff.full", Title: "全文 diff", Group: "视图", Mods: alt | cmd, Key: ui.KeyF, Context: DiffTab,
-			Checked: func(a *App) bool { return a.W.Lay.FullDiff }, Run: (*App).ToggleScope},
+			Checked: func(a *App) bool { return a.W.Lay.FullDiff }, Run: func(a *App) { a.Ed().ToggleScope() }},
 		{ID: "diff.ignoreTrim", Title: "忽略行首行尾空白", Group: "视图", Context: DiffTab,
-			Enabled: func(a *App) bool { d := a.CurrentDoc(); return d != nil && d.UsingGed() },
-			Checked: func(a *App) bool { return a.W.Lay.DiffTrim }, Run: (*App).ToggleDiffTrim},
+			Enabled: func(a *App) bool { d := a.Ed().CurrentDoc(); return d != nil && d.UsingGed() },
+			Checked: func(a *App) bool { return a.W.Lay.DiffTrim }, Run: func(a *App) { a.Ed().ToggleDiffTrim() }},
 		{ID: "diff.editInPlace", Title: "在 Diff 里就地编辑", Group: "视图", Context: DiffTab,
-			Enabled: func(a *App) bool { d := a.CurrentDoc(); return DiffEditing(d) || a.CanEditDiff(d) },
-			Checked: func(a *App) bool { return DiffEditing(a.CurrentDoc()) },
-			Run:     func(a *App) { a.ToggleDiffEdit(a.CurrentDoc()) }},
+			Enabled: func(a *App) bool { d := a.Ed().CurrentDoc(); return DiffEditing(d) || a.Ops().CanEditDiff(d) },
+			Checked: func(a *App) bool { return DiffEditing(a.Ed().CurrentDoc()) },
+			Run:     func(a *App) { a.Ops().ToggleDiffEdit(a.Ed().CurrentDoc()) }},
 		{ID: "diff.nextFile", Title: "下一个文件", Group: "视图", Mods: alt, Key: ui.KeyJ, Context: DiffTab,
-			Run: func(a *App) { a.StepFile(1) }},
+			Run: func(a *App) { a.Ops().StepFile(1) }},
 		{ID: "diff.prevFile", Title: "上一个文件", Group: "视图", Mods: alt, Key: ui.KeyK, Context: DiffTab,
-			Run: func(a *App) { a.StepFile(-1) }},
-		{ID: "diff.compareWithSel", Title: "比较当前文件与已选项目", Group: "视图", Enabled: (*App).CanCompareCurrent, Run: (*App).CompareCurrentWithSel},
+			Run: func(a *App) { a.Ops().StepFile(-1) }},
+		{ID: "diff.compareWithSel", Title: "比较当前文件与已选项目", Group: "视图", Enabled: func(a *App) bool { return a.Tree().CanCompareCurrent() }, Run: func(a *App) { a.Tree().CompareCurrentWithSel() }},
 		{ID: "view.softWrap", Title: "软换行", Group: "视图", Sep: true, Mods: alt, Key: ui.KeyZ,
-			Enabled: func(a *App) bool { return canWrap(a.CurrentDoc()) },
-			Checked: func(a *App) bool { d := a.CurrentDoc(); return canWrap(d) && a.WrapOf(d) }, Run: (*App).ToggleSoftWrap},
+			Enabled: func(a *App) bool { return canWrap(a.Ed().CurrentDoc()) },
+			Checked: func(a *App) bool { d := a.Ed().CurrentDoc(); return canWrap(d) && a.MD().WrapOf(d) }, Run: func(a *App) { a.MD().ToggleSoftWrap() }},
 		{ID: "view.whitespace", Title: "显示空白字符", Group: "视图",
-			Checked: func(a *App) bool { return a.W.Shared.Settings.Whitespace == "all" }, Run: (*App).ToggleWhitespace},
+			Checked: func(a *App) bool { return a.W.Shared.Settings.Whitespace == "all" }, Run: func(a *App) { a.MD().ToggleWhitespace() }},
 		{ID: "view.stickyScroll", Title: "粘性滚动", Group: "视图",
-			Checked: func(a *App) bool { return !a.W.Shared.Settings.NoStickyScroll }, Run: (*App).ToggleStickyScroll},
+			Checked: func(a *App) bool { return !a.W.Shared.Settings.NoStickyScroll }, Run: func(a *App) { a.MD().ToggleStickyScroll() }},
 		{ID: "files.ignored", Title: "显示被忽略的文件", Group: "视图",
-			Checked: func(a *App) bool { return a.W.Shared.Settings.ShowIgnored }, Run: (*App).ToggleShowIgnored},
+			Checked: func(a *App) bool { return a.W.Shared.Settings.ShowIgnored }, Run: func(a *App) { a.Tree().ToggleShowIgnored() }},
 		{ID: "view.openEditors", Title: "打开的编辑器", Group: "视图", // 侧栏文件模式上面那一段，和设置 → 文件树那一项是同一个
-			Checked: func(a *App) bool { return a.W.Shared.Settings.ShowOpenEditors }, Run: (*App).ToggleOpenEditors},
+			Checked: func(a *App) bool { return a.W.Shared.Settings.ShowOpenEditors }, Run: func(a *App) { a.Ed().ToggleOpenEditors() }},
 	}...)
 	cs = append(cs, treeExpandCommands()...)
 	cs = append(cs, []*Command{
 		{ID: "view.markdownPreview", Title: "Markdown / SVG 预览", Group: "视图", Mods: shift | cmd, Key: ui.KeyV,
-			Enabled: func(a *App) bool { d := a.CurrentDoc(); return d != nil && d.CanPreview() },
-			Checked: func(a *App) bool { d := a.CurrentDoc(); return d != nil && d.Preview }, Run: (*App).TogglePreview},
+			Enabled: func(a *App) bool { d := a.Ed().CurrentDoc(); return d != nil && d.CanPreview() },
+			Checked: func(a *App) bool { d := a.Ed().CurrentDoc(); return d != nil && d.Preview }, Run: func(a *App) { a.MD().TogglePreview() }},
 		{ID: "view.markdownSidePreview", Title: "在旁边预览 Markdown", Group: "视图", Mods: alt | shift | cmd, Key: ui.KeyV,
-			Enabled: func(a *App) bool { return a.CanSidePreview() },
-			Checked: (*App).sidePreviewOn, Run: (*App).ToggleSidePreview},
+			Enabled: func(a *App) bool { return a.Ed().CanSidePreview() },
+			Checked: func(a *App) bool { return a.Ed().sidePreviewOn() }, Run: func(a *App) { a.Ed().ToggleSidePreview() }},
 		{ID: "view.markdownLockPreview", Title: "锁定 Markdown 预览", Group: "视图", // 锁定的并排预览不跟着换到别的 Markdown 标签
-			Enabled: func(a *App) bool { return a.lockTarget() != nil },
-			Checked: func(a *App) bool { pv := a.lockTarget(); return pv != nil && pv.Side.Locked }, Run: (*App).ToggleLockPreview},
+			Enabled: func(a *App) bool { return a.Ed().lockTarget() != nil },
+			Checked: func(a *App) bool { pv := a.Ed().lockTarget(); return pv != nil && pv.Side.Locked }, Run: func(a *App) { a.Ed().ToggleLockPreview() }},
 		{ID: "view.hex", Title: "以十六进制查看", Group: "视图",
-			Enabled: func(a *App) bool { return a.CanHex(a.CurrentDoc()) }, Checked: (*App).hexOn, Run: (*App).ToggleHex},
+			Enabled: func(a *App) bool { return a.MD().CanHex(a.Ed().CurrentDoc()) }, Checked: func(a *App) bool { return a.MD().hexOn() }, Run: func(a *App) { a.MD().ToggleHex() }},
 	}...)
 	cs = append(cs, blameCommands()...)
 	cs = append(cs, termMenuCommands()...)
 	cs = append(cs, []*Command{
 
 		// Git
-		{ID: "git.fetch", Title: "抓取（fetch --prune）", Group: "Git", Enabled: hasRepo, Why: repoWhy(FetchWhy), Run: withRepo((*App).Fetch)},
+		{ID: "git.fetch", Title: "抓取（fetch --prune）", Group: "Git", Enabled: hasRepo, Why: repoWhy(FetchWhy), Run: withRepo(func(a *App, p0 *Repo) { a.Ops().Fetch(p0) })},
 		{ID: "git.pull", Title: "拉取", Group: "Git", Mods: shift | cmd, Key: ui.KeyU,
-			Enabled: hasRepo, Why: repoWhy(PullWhy), Run: withRepo((*App).Pull)},
-		{ID: "git.push", Title: "推送", Group: "Git", Mods: alt | cmd, Key: ui.KeyP, Enabled: hasRepo, Why: repoWhy(PushWhy), Run: withRepo((*App).Push)},
+			Enabled: hasRepo, Why: repoWhy(PullWhy), Run: withRepo(func(a *App, p0 *Repo) { a.Ops().Pull(p0) })},
+		{ID: "git.push", Title: "推送", Group: "Git", Mods: alt | cmd, Key: ui.KeyP, Enabled: hasRepo, Why: repoWhy(PushWhy), Run: withRepo(func(a *App, p0 *Repo) { a.Ops().Push(p0) })},
 		{ID: "git.pushForce", Title: "强制推送（--force-with-lease）…", Group: "Git",
-			Enabled: hasRepo, Why: repoWhy(PushForceWhy), Run: withRepo((*App).PushForce)},
-		{ID: "git.sync", Title: "同步（拉取再推送）", Group: "Git", Enabled: hasRepo, Why: repoWhy(SyncWhy), Run: withRepo((*App).Sync)},
+			Enabled: hasRepo, Why: repoWhy(PushForceWhy), Run: withRepo(func(a *App, p0 *Repo) { a.Ops().PushForce(p0) })},
+		{ID: "git.sync", Title: "同步（拉取再推送）", Group: "Git", Enabled: hasRepo, Why: repoWhy(SyncWhy), Run: withRepo(func(a *App, p0 *Repo) { a.Ops().Sync(p0) })},
 		{ID: "git.fetchAll", Title: "全部抓取", Group: "Git", Sep: true, Mods: shift | cmd, Key: ui.KeyR,
-			Enabled: hasGitRepo, Run: (*App).FetchAll},
+			Enabled: hasGitRepo, Run: func(a *App) { a.Ops().FetchAll() }},
 		{ID: "git.pullAll", Title: "全部拉取", Group: "Git", Mods: alt | shift | cmd, Key: ui.KeyU,
-			Enabled: hasGitRepo, Run: (*App).PullAll},
+			Enabled: hasGitRepo, Run: func(a *App) { a.Ops().PullAll() }},
 		{ID: "git.cancel", Title: "取消正在跑的 git 命令", Group: "Git",
-			Enabled: func(a *App) bool { r := a.Current(); return r != nil && r.Running() != nil }, Run: withRepo((*App).CancelOp)},
+			Enabled: func(a *App) bool { r := a.Current(); return r != nil && r.Running() != nil }, Run: withRepo(func(a *App, p0 *Repo) { a.Ops().CancelOp(p0) })},
 		{ID: "git.stopAll", Title: "停止全部抓取 / 拉取", Group: "Git",
-			Enabled: func(a *App) bool { return a.Ws.Net.Batch != nil }, Run: (*App).StopBatch},
-		{ID: "git.stageAll", Title: "暂存全部", Group: "Git", Sep: true, Enabled: hasRepo, Why: repoWhy(StageAllWhy), Run: withRepo((*App).StageAll)},
-		{ID: "git.unstageAll", Title: "取消全部暂存", Group: "Git", Enabled: hasRepo, Why: repoWhy(UnstageAllWhy), Run: withRepo((*App).UnstageAll)},
-		{ID: "git.discardAll", Title: "丢弃所有未暂存改动…", Group: "Git", Enabled: hasRepo, Why: repoWhy(DiscardAllWhy), Run: withRepo((*App).DiscardAll)},
-		{ID: "git.commitPush", Title: "提交并推送", Group: "Git", Sep: true, Enabled: hasRepo, Why: repoWhy(CommitPushWhy), Run: withRepo((*App).CommitPush)},
+			Enabled: func(a *App) bool { return a.Ws.Net.Batch != nil }, Run: func(a *App) { a.Ops().StopBatch() }},
+		{ID: "git.stageAll", Title: "暂存全部", Group: "Git", Sep: true, Enabled: hasRepo, Why: repoWhy(StageAllWhy), Run: withRepo(func(a *App, p0 *Repo) { a.Ops().StageAll(p0) })},
+		{ID: "git.unstageAll", Title: "取消全部暂存", Group: "Git", Enabled: hasRepo, Why: repoWhy(UnstageAllWhy), Run: withRepo(func(a *App, p0 *Repo) { a.Ops().UnstageAll(p0) })},
+		{ID: "git.discardAll", Title: "丢弃所有未暂存改动…", Group: "Git", Enabled: hasRepo, Why: repoWhy(DiscardAllWhy), Run: withRepo(func(a *App, p0 *Repo) { a.Ops().DiscardAll(p0) })},
+		{ID: "git.commitPush", Title: "提交并推送", Group: "Git", Sep: true, Enabled: hasRepo, Why: repoWhy(CommitPushWhy), Run: withRepo(func(a *App, p0 *Repo) { a.Git().CommitPush(p0) })},
 		{ID: "git.amend", Title: "修改上一次提交…", Group: "Git",
 			Enabled: func(a *App) bool { r := a.Current(); return r != nil && r.Extra.Head != "" },
 			Checked: func(a *App) bool { r := a.Current(); return r != nil && r.Panel.amending() },
-			Run:     withRepo(func(a *App, r *Repo) { a.SetAmend(r, !r.Panel.amending()); a.ShowCommit(r) })},
+			Run:     withRepo(func(a *App, r *Repo) { a.Git().SetAmend(r, !r.Panel.amending()); a.Git().ShowCommit(r) })},
 		{ID: "git.undoCommit", Title: "撤销上次提交", Group: "Git",
-			Enabled: hasRepo, Why: repoWhy(UndoWhy), Run: withRepo((*App).UndoCommit)},
+			Enabled: hasRepo, Why: repoWhy(UndoWhy), Run: withRepo(func(a *App, p0 *Repo) { a.Ops().UndoCommit(p0) })},
 		{ID: "git.continue", Title: "继续合并 / 变基", Group: "Git",
 			Enabled: func(a *App) bool {
 				r := a.Current()
 				return r != nil && r.Extra.Ongoing != git.NoOp && r.Status.Conflicts == 0
 			},
-			Run: withRepo((*App).ContinueOngoing)},
+			Run: withRepo(func(a *App, p0 *Repo) { a.Ops().ContinueOngoing(p0) })},
 		{ID: "git.skip", Title: "跳过这个提交…", Group: "Git",
 			Enabled: func(a *App) bool { r := a.Current(); return r != nil && r.Extra.Ongoing.SkipArgs() != nil },
-			Run:     withRepo((*App).SkipOngoing)},
+			Run:     withRepo(func(a *App, p0 *Repo) { a.Ops().SkipOngoing(p0) })},
 		{ID: "git.abort", Title: "中止合并 / 变基…", Group: "Git",
 			Enabled: func(a *App) bool { r := a.Current(); return r != nil && r.Extra.Ongoing != git.NoOp },
-			Run:     withRepo((*App).AbortOngoing)},
-		{ID: "git.rebaseInteractive", Title: "交互式变基…", Group: "Git", Enabled: canRebaseHere, Run: (*App).RebaseHere},
-		{ID: "git.stash", Title: "贮藏改动（stash）", Group: "Git", Sep: true, Enabled: hasRepo, Why: repoWhy(StashWhy), Run: withRepo((*App).Stash)},
+			Run:     withRepo(func(a *App, p0 *Repo) { a.Ops().AbortOngoing(p0) })},
+		{ID: "git.rebaseInteractive", Title: "交互式变基…", Group: "Git", Enabled: canRebaseHere, Run: func(a *App) { a.Ops().RebaseHere() }},
+		{ID: "git.stash", Title: "贮藏改动（stash）", Group: "Git", Sep: true, Enabled: hasRepo, Why: repoWhy(StashWhy), Run: withRepo(func(a *App, p0 *Repo) { a.Git().Stash(p0) })},
 		{ID: "git.stashPop", Title: "弹出贮藏（stash pop）", Group: "Git",
-			Enabled: hasRepo, Why: repoWhy(StashPopWhy), Run: withRepo((*App).StashPop)},
+			Enabled: hasRepo, Why: repoWhy(StashPopWhy), Run: withRepo(func(a *App, p0 *Repo) { a.Git().StashPop(p0) })},
 		{ID: "git.openWeb", Title: "在网页打开仓库", Group: "Git", Sep: true,
 			Enabled: func(a *App) bool { r := a.Current(); return r != nil && r.Extra.Web.OK() },
-			Run:     withRepo(func(a *App, r *Repo) { a.OpenWeb(a.WebOf(r).Base) })},
+			Run:     withRepo(func(a *App, r *Repo) { a.Git().OpenWeb(a.Git().WebOf(r).Base) })},
 		{ID: "git.newBranch", Title: "新建分支…", Group: "Git", Sep: true, Mods: alt | shift | cmd, Key: ui.KeyB, // 不用 ⇧⌘B（给了运行任务）
 			Enabled: hasRepo, Run: func(a *App) { a.OpenNewBranch(nil, "") }},
 		{ID: "git.newWorktree", Title: "新建工作树…", Group: "Git", Sep: true,
 			Enabled: func(a *App) bool { r := a.Current(); return r != nil && r.Loaded && r.Err == nil },
-			Run:     withRepo((*App).NewWorktree)},
-		{ID: "git.refreshWorktrees", Title: "刷新工作树", Group: "Git", Enabled: hasRepo, Run: withRepo((*App).RefreshWorktrees)},
+			Run:     withRepo(func(a *App, p0 *Repo) { a.Wt().NewWorktree(p0) })},
+		{ID: "git.refreshWorktrees", Title: "刷新工作树", Group: "Git", Enabled: hasRepo, Run: withRepo(func(a *App, p0 *Repo) { a.Wt().RefreshWorktrees(p0) })},
 		{ID: "git.pruneWorktrees", Title: "清理失效的工作树…", Group: "Git",
-			Enabled: func(a *App) bool { r := a.Current(); return r != nil && r.HasWorktrees() }, Run: withRepo((*App).PruneWorktrees)},
+			Enabled: func(a *App) bool { r := a.Current(); return r != nil && r.HasWorktrees() }, Run: withRepo(func(a *App, p0 *Repo) { a.Wt().PruneWorktrees(p0) })},
 	}...)
 
 	// 仓库：⌘1–9 切仓库，文件树和 Git 栏滚到它那一段（菜单里显示仓库名，见 menu.go）
@@ -382,10 +382,10 @@ func buildCommands() []*Command {
 			Run:     func(a *App) { a.JumpRepo(i) }})
 	}
 	cs = append(cs,
-		&Command{ID: "repo.add", Title: "添加仓库…", Group: "仓库", Sep: true, Mods: shift | cmd, Key: ui.KeyO, Enabled: hasWs, Run: (*App).ChooseRepoDir},
-		&Command{ID: "repo.clone", Title: "克隆仓库…", Group: "仓库", Run: (*App).OpenClone}, // 空工作区也能克隆：克隆完当工作区打开
+		&Command{ID: "repo.add", Title: "添加仓库…", Group: "仓库", Sep: true, Mods: shift | cmd, Key: ui.KeyO, Enabled: hasWs, Run: func(a *App) { a.Repos().ChooseRepoDir() }},
+		&Command{ID: "repo.clone", Title: "克隆仓库…", Group: "仓库", Run: func(a *App) { a.Ops().OpenClone() }}, // 空工作区也能克隆：克隆完当工作区打开
 		&Command{ID: "repo.showHidden", Title: "显示移除的工作区仓库", Group: "仓库",
-			Enabled: func(a *App) bool { return len(a.Ws.Hidden) > 0 }, Run: (*App).ShowAllRepos},
+			Enabled: func(a *App) bool { return len(a.Ws.Hidden) > 0 }, Run: func(a *App) { a.Repos().ShowAllRepos() }},
 
 		// 应用菜单（菜单栏最左边那个）
 		&Command{ID: "app.about", Title: "关于 Grove", Group: AppGroup, Run: func(a *App) {
@@ -394,16 +394,16 @@ func buildCommands() []*Command {
 			}
 		}},
 		&Command{ID: "app.checkUpdates", Title: "检查更新…", Group: AppGroup,
-			Enabled: func(a *App) bool { return a.W.Proc.Updates != nil }, Run: (*App).CheckUpdates},
+			Enabled: func(a *App) bool { return a.W.Proc.Updates != nil }, Run: func(a *App) { a.Space().CheckUpdates() }},
 		&Command{ID: "app.settings", Title: "设置…", Group: AppGroup, Sep: true, Mods: cmd, Key: ui.KeyComma, Run: func(a *App) {
 			if a.W.Main.OpenSettings != nil {
 				a.W.Main.OpenSettings()
 			}
 		}},
-		&Command{ID: "app.settingsJSON", Title: "编辑设置文件（JSON）…", Group: AppGroup, Run: (*App).OpenSettingsDoc},
-		&Command{ID: "app.settingsExport", Title: "导出设置…", Group: AppGroup, Run: func(a *App) { a.ExportSettings(a.W.Win) }},
-		&Command{ID: "app.settingsImport", Title: "导入设置…", Group: AppGroup, Run: func(a *App) { a.ImportSettings(a.W.Win) }},
-		&Command{ID: "app.settingsReset", Title: "恢复默认设置…", Group: AppGroup, Run: (*App).ResetSettings},
+		&Command{ID: "app.settingsJSON", Title: "编辑设置文件（JSON）…", Group: AppGroup, Run: func(a *App) { a.Prefs().OpenSettingsDoc() }},
+		&Command{ID: "app.settingsExport", Title: "导出设置…", Group: AppGroup, Run: func(a *App) { a.Prefs().ExportSettings(a.W.Win) }},
+		&Command{ID: "app.settingsImport", Title: "导入设置…", Group: AppGroup, Run: func(a *App) { a.Prefs().ImportSettings(a.W.Win) }},
+		&Command{ID: "app.settingsReset", Title: "恢复默认设置…", Group: AppGroup, Run: func(a *App) { a.Prefs().ResetSettings() }},
 
 		// 编辑器：编辑器有焦点时它自己接这些键；没焦点（焦点在文件树、终端）或从命令面板来时走这里。
 		// 不进菜单栏：⌥⌘F 在菜单里是 Diff 的全文 diff，同一个键按当前标签分派（RunKey）
@@ -414,7 +414,7 @@ func buildCommands() []*Command {
 		&Command{ID: "edit.goToLine", Title: "跳到行…", Mods: ctrl, Key: ui.KeyG, Context: Editor, Enabled: canFind, Run: goToLine, ed: text.GoToLine},
 		// ⇧⌘O 是添加仓库，跳到符号换成 ⌃⇧O
 		&Command{ID: "editor.symbol", Title: "跳到符号…", Mods: ctrl | shift, Key: ui.KeyO, Context: Editor, Enabled: hasEditor,
-			Run: func(a *App) { a.OpenPalette("@") }},
+			Run: func(a *App) { a.Palette().OpenPalette("@") }},
 	)
 	cs = append(cs, lspEditorCommands()...)
 	cs = append(cs, lintEditorCommands()...)
@@ -431,23 +431,23 @@ func buildCommands() []*Command {
 		&Command{ID: "merge.both", Title: "冲突：两个都要", Mods: ctrl | alt, Key: ui.Key3, Context: Editor},
 		// 行级暂存：Diff 里点行号选几行以后，底下那一栏的按钮和命令面板里的这几个
 		&Command{ID: "diff.stageLines", Title: "暂存选中的行", Context: DiffTab,
-			Enabled: func(a *App) bool { s, _, _ := LinesOps(a.CurrentDoc()); return s }, Run: func(a *App) { a.StageLines(a.CurrentDoc()) }},
+			Enabled: func(a *App) bool { s, _, _ := LinesOps(a.Ed().CurrentDoc()); return s }, Run: func(a *App) { a.Ops().StageLines(a.Ed().CurrentDoc()) }},
 		&Command{ID: "diff.unstageLines", Title: "取消暂存选中的行", Context: DiffTab,
-			Enabled: func(a *App) bool { _, u, _ := LinesOps(a.CurrentDoc()); return u }, Run: func(a *App) { a.UnstageLines(a.CurrentDoc()) }},
+			Enabled: func(a *App) bool { _, u, _ := LinesOps(a.Ed().CurrentDoc()); return u }, Run: func(a *App) { a.Ops().UnstageLines(a.Ed().CurrentDoc()) }},
 		&Command{ID: "diff.discardLines", Title: "丢弃选中的行…", Context: DiffTab,
-			Enabled: func(a *App) bool { _, _, d := LinesOps(a.CurrentDoc()); return d }, Run: func(a *App) { a.DiscardLines(a.CurrentDoc()) }},
+			Enabled: func(a *App) bool { _, _, d := LinesOps(a.Ed().CurrentDoc()); return d }, Run: func(a *App) { a.Ops().DiscardLines(a.Ed().CurrentDoc()) }},
 		// J / K 由 mygo 的 Diff 自己接（ui/tabs.go hunkKeys；ged 的并排 Diff 是 ui/gedview.go gedKeys），Run 给命令面板和标签条上的按钮
 		&Command{ID: "diff.nextHunk", Title: "下一处改动", Key: ui.KeyJ, Context: DiffTab, Local: true,
-			Enabled: func(a *App) bool { return CanGoToHunk(a.CurrentDoc(), 1) }, Run: func(a *App) { a.GoToHunk(a.CurrentDoc(), 1) }},
+			Enabled: func(a *App) bool { return CanGoToHunk(a.Ed().CurrentDoc(), 1) }, Run: func(a *App) { a.Ops().GoToHunk(a.Ed().CurrentDoc(), 1) }},
 		&Command{ID: "diff.prevHunk", Title: "上一处改动", Key: ui.KeyK, Context: DiffTab, Local: true,
-			Enabled: func(a *App) bool { return CanGoToHunk(a.CurrentDoc(), -1) }, Run: func(a *App) { a.GoToHunk(a.CurrentDoc(), -1) }},
+			Enabled: func(a *App) bool { return CanGoToHunk(a.Ed().CurrentDoc(), -1) }, Run: func(a *App) { a.Ops().GoToHunk(a.Ed().CurrentDoc(), -1) }},
 		// 编辑器装订线上的改动块（peek.go）：不配默认键，光标在块里时可用；点改动条是同一件事
 		&Command{ID: "diff.peekHunk", Title: "就地看这处改动", Context: Editor,
 			Enabled: func(a *App) bool {
-				d := a.CurrentDoc()
+				d := a.Ed().CurrentDoc()
 				return d != nil && d.Buf != nil && HunkAt(DocHunks(d), d.CaretPos().Line, d.Buf.LineCount()) >= 0
 			},
-			Run: func(a *App) { d := a.CurrentDoc(); a.TogglePeek(d, d.CaretPos().Line) }},
+			Run: func(a *App) { d := a.Ed().CurrentDoc(); a.Ed().TogglePeek(d, d.CaretPos().Line) }},
 	)
 	cs = append(cs, searchKeyCommands()...)
 	cs = append(cs, gitPanelKeyCommands()...)
@@ -569,7 +569,7 @@ func editorCommands(menu []*Command) []*Command {
 		en := hasEditor
 		if f := e.flags; f != 0 {
 			en = func(a *App) bool {
-				d := a.CurrentDoc()
+				d := a.Ed().CurrentDoc()
 				return hasEditor(a) && (f&edits == 0 || d.Editable()) && (f&hunk == 0 || d.Base != nil && !d.NoBase) &&
 					(f&whole == 0 || d.Buf.Len() <= MaxWholeTextBytes)
 			}
@@ -596,8 +596,8 @@ func inEditorChecked(en func(a *App) bool, fn func(d *docs.Doc)) func(a *App) {
 		if !en(a) {
 			return
 		}
-		fn(a.CurrentDoc())
-		a.RequestFocus(FocusEditor)
+		fn(a.Ed().CurrentDoc())
+		a.Win().RequestFocus(FocusEditor)
 	}
 }
 
@@ -642,7 +642,7 @@ func (a *App) run(c *Command) {
 
 // CanRun 是命令现在能不能用：上下文对、Enabled 为真。
 func (a *App) CanRun(c *Command) bool {
-	if c.Context == DiffTab && !onDiffTab(a) || c.Context == Terminal && !a.TermHasFocus() || c.Context == FileTree && !a.TreeHasFocus() {
+	if c.Context == DiffTab && !onDiffTab(a) || c.Context == Terminal && !a.Term().TermHasFocus() || c.Context == FileTree && !a.Tree().TreeHasFocus() {
 		return false
 	}
 	return (c.Enabled == nil || c.Enabled(a)) && a.WhyNot(c) == ""

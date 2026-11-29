@@ -32,7 +32,7 @@ func TestTreeRowTip(t *testing.T) {
 	other := k.repo("other")
 	rowOf := func(path string) app.TreeRow {
 		t.Helper()
-		for _, row := range a.TreeRows() {
+		for _, row := range a.Tree().TreeRows() {
 			if row.Repo == other && !row.Root && row.Path == path {
 				return row
 			}
@@ -45,7 +45,7 @@ func TestTreeRowTip(t *testing.T) {
 		t.Helper()
 		key := rowOf(path).Key()
 		for i, b := range wsOf(a).treeSpans {
-			if row, ok := a.TreeRowAt(i); ok && row.Key() == key {
+			if row, ok := a.Tree().TreeRowAt(i); ok && row.Key() == key {
 				return b
 			}
 		}
@@ -60,7 +60,7 @@ func TestTreeRowTip(t *testing.T) {
 		tt.Frame()
 		return b
 	}
-	tipOf := func(path string) string { return a.RowTip(rowOf(path)) }
+	tipOf := func(path string) string { return a.Tree().RowTip(rowOf(path)) }
 	shown := func(path string) (wui.Rect, bool) { return tt.Find(tipOf(path)) }
 
 	row := hover("b.txt")

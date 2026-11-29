@@ -24,14 +24,14 @@ func TestLoadingOnlyWhenSlow(t *testing.T) {
 	}
 	a, tt, wait := newUI(t, testutil.Workspace(t, r.Root), "")
 	repo := a.Ws.Repos[0]
-	a.RefreshRepo(repo, app.WhyManual)
+	a.Repos().RefreshRepo(repo, app.WhyManual)
 	wait("git status", uitest.Idle(repo))
-	first := a.OpenFile(repo, "a.txt", false)
+	first := a.Ed().OpenFile(repo, "a.txt", false)
 	wait("读文件", func() bool { return !first.Loading && first.Buf != nil })
 	tt.Frame()
 
-	d := a.OpenFile(repo, "slow.txt", false) // 换掉预览标签
-	if a.CurrentDoc() != d || !d.Loading {
+	d := a.Ed().OpenFile(repo, "slow.txt", false) // 换掉预览标签
+	if a.Ed().CurrentDoc() != d || !d.Loading {
 		t.Fatalf("应换成正在读的预览标签：loading=%v", d.Loading)
 	}
 	label := i18n.T("读取中…")

@@ -29,17 +29,17 @@ func TestSessionRestore(t *testing.T) {
 
 	a, wait := newTestAppIn(t, ws, stateDir)
 	r1, r2 := a.Ws.Repos[0], a.Ws.Repos[1]
-	at := a.OpenFile(r1, "a.txt", true)
-	a.OpenFile(r1, "README.md", false)
-	a.OpenFile(r1, "u.txt", true)
-	a.OpenDiff(r1, git.Change{Kind: git.Unstaged, Path: "a.txt"}, true)
-	a.OpenPath(outside)
+	at := a.Ed().OpenFile(r1, "a.txt", true)
+	a.Ed().OpenFile(r1, "README.md", false)
+	a.Ed().OpenFile(r1, "u.txt", true)
+	a.Ed().OpenDiff(r1, git.Change{Kind: git.Unstaged, Path: "a.txt"}, true)
+	a.Ed().OpenPath(outside)
 	wait("读完", func() bool {
 		return !slices.ContainsFunc(a.Ws.Editor.Docs, func(d *docs.Doc) bool { return d.Loading })
 	})
 	at.JumpTo(docs.Jump{Line: 30, Col: 4})
 	at.Top = 22 // 没画过编辑器：按记着的存
-	a.SelectDoc(slices.Index(a.Ws.Editor.Docs, at))
+	a.Ed().SelectDoc(slices.Index(a.Ws.Editor.Docs, at))
 	a.Ws.Selected = 1
 	r1.Expanded, r2.Expanded = false, true
 	r2.Files.SetOpen("docs", true)
@@ -66,7 +66,7 @@ func TestSessionRestore(t *testing.T) {
 	if b.Current().Root != two.Root || b.Ws.Repos[0].Expanded || !b.Ws.Repos[1].Expanded || !b.Ws.Repos[1].Files.Open["docs"] {
 		t.Fatalf("展开状态：当前 %s，%v %v %v", b.Current().Name, b.Ws.Repos[0].Expanded, b.Ws.Repos[1].Expanded, b.Ws.Repos[1].Files.Open)
 	}
-	b.restoreTabs()
+	b.Space().restoreTabs()
 	t.Cleanup(b.Close)
 	var titles []string
 	for _, d := range b.Ws.Editor.Docs {
@@ -76,8 +76,8 @@ func TestSessionRestore(t *testing.T) {
 		t.Fatalf("标签 %v（u.txt 没了要跳过）", titles)
 	}
 	ba := b.Ws.Editor.Docs[0]
-	if b.CurrentDoc() != ba || !ba.Pinned || b.Ws.Editor.Docs[1].Pinned || !b.Ws.Editor.Docs[2].Pinned || !b.Ws.Editor.Docs[3].Pinned || ba.Top != 22 {
-		t.Fatalf("当前 %v，固定 %v %v %v %v，Top %d", b.CurrentDoc().Title, ba.Pinned, b.Ws.Editor.Docs[1].Pinned, b.Ws.Editor.Docs[2].Pinned, b.Ws.Editor.Docs[3].Pinned, ba.Top)
+	if b.Ed().CurrentDoc() != ba || !ba.Pinned || b.Ws.Editor.Docs[1].Pinned || !b.Ws.Editor.Docs[2].Pinned || !b.Ws.Editor.Docs[3].Pinned || ba.Top != 22 {
+		t.Fatalf("当前 %v，固定 %v %v %v %v，Top %d", b.Ed().CurrentDoc().Title, ba.Pinned, b.Ws.Editor.Docs[1].Pinned, b.Ws.Editor.Docs[2].Pinned, b.Ws.Editor.Docs[3].Pinned, ba.Top)
 	}
 	wait("读完", func() bool {
 		return !slices.ContainsFunc(b.Ws.Editor.Docs, func(d *docs.Doc) bool { return d.Loading })
@@ -88,7 +88,7 @@ func TestSessionRestore(t *testing.T) {
 	if !slices.Equal(b.W.Shared.Recent, []string{"/x/last.go"}) {
 		t.Fatalf("最近打开被打乱了：%v", b.W.Shared.Recent)
 	}
-	if b.CanBack() {
+	if b.Ed().CanBack() {
 		t.Fatal("重开的标签不该进 ‹ › 的历史")
 	}
 
@@ -125,19 +125,19 @@ func TestSessionGitTabs(t *testing.T) {
 
 	a, wait := newTestAppIn(t, ws, stateDir)
 	repo := a.Ws.Repos[0]
-	ver := a.OpenVersion(repo, git.Change{Kind: git.InCommit, Path: "a.go", Code: 'M', Commit: c2, Parent: c1})
-	inCommit := a.OpenDiff(repo, git.Change{Kind: git.InCommit, Path: "a.go", Code: 'M', Commit: c2, Parent: c1}, true)
-	rng := a.OpenDiff(repo, git.Change{Kind: git.InCommit, Path: "b.txt", Code: 'A', Commit: c3, Parent: c1, Range: true}, false)
-	unstaged := a.OpenDiff(repo, git.Change{Kind: git.Unstaged, Path: "a.go", Code: 'M'}, true)
-	goneVer := a.OpenVersion(repo, git.Change{Kind: git.InCommit, Path: "gone.txt", Code: 'A', Commit: c4, Parent: c3})
+	ver := a.Ed().OpenVersion(repo, git.Change{Kind: git.InCommit, Path: "a.go", Code: 'M', Commit: c2, Parent: c1})
+	inCommit := a.Ed().OpenDiff(repo, git.Change{Kind: git.InCommit, Path: "a.go", Code: 'M', Commit: c2, Parent: c1}, true)
+	rng := a.Ed().OpenDiff(repo, git.Change{Kind: git.InCommit, Path: "b.txt", Code: 'A', Commit: c3, Parent: c1, Range: true}, false)
+	unstaged := a.Ed().OpenDiff(repo, git.Change{Kind: git.Unstaged, Path: "a.go", Code: 'M'}, true)
+	goneVer := a.Ed().OpenVersion(repo, git.Change{Kind: git.InCommit, Path: "gone.txt", Code: 'A', Commit: c4, Parent: c3})
 	term := docs.NewTermText(r.Root, 1, "终端 · one · 终端 1")
-	a.addDoc(term, true)
+	a.Ed().addDoc(term, true)
 	wait("读完", func() bool {
 		return !slices.ContainsFunc(a.Ws.Editor.Docs, func(d *docs.Doc) bool { return d.Loading })
 	})
 	ver.JumpTo(docs.Jump{Line: 3, Col: 5})
-	a.SplitDoc(ver, SideRight)
-	if !a.Split() || a.GroupOf(ver) == a.GroupOf(inCommit) {
+	a.Ed().SplitDoc(ver, SideRight)
+	if !a.Ed().Split() || a.Ed().GroupOf(ver) == a.Ed().GroupOf(inCommit) {
 		t.Fatal("历史版本没分到右边")
 	}
 	keys := map[docs.Key]bool{}
@@ -190,16 +190,16 @@ func TestSessionGitTabs(t *testing.T) {
 		t.Fatal(err)
 	}
 	b, wait := newTestAppIn(t, ws, stateDir)
-	b.restoreTabs()
+	b.Space().restoreTabs()
 	t.Cleanup(b.Close)
-	if len(b.AllDocs()) != 5 || !b.Split() {
-		t.Fatalf("重开了 %d 个，分组 %v", len(b.AllDocs()), b.Split())
+	if len(b.Ed().AllDocs()) != 5 || !b.Ed().Split() {
+		t.Fatalf("重开了 %d 个，分组 %v", len(b.Ed().AllDocs()), b.Ed().Split())
 	}
 	wait("读完", func() bool {
-		return !slices.ContainsFunc(b.AllDocs(), func(d *docs.Doc) bool { return d.Loading })
+		return !slices.ContainsFunc(b.Ed().AllDocs(), func(d *docs.Doc) bool { return d.Loading })
 	})
 	var bver, bgone, bcommit *docs.Doc
-	for _, d := range b.AllDocs() {
+	for _, d := range b.Ed().AllDocs() {
 		if !keys[d.Key()] {
 			t.Fatalf("多出来 %v", d.Key())
 		}
@@ -212,8 +212,8 @@ func TestSessionGitTabs(t *testing.T) {
 			bcommit = d
 		}
 	}
-	if p, _ := bver.Cursor(); p != (text.Pos{Line: 3, Col: 5}) || b.GroupOf(bver) == b.GroupOf(bcommit) || bver.Info != "" {
-		t.Fatalf("历史版本光标 %+v，和提交里的 Diff 同组 %v，%q", p, b.GroupOf(bver) == b.GroupOf(bcommit), bver.Info)
+	if p, _ := bver.Cursor(); p != (text.Pos{Line: 3, Col: 5}) || b.Ed().GroupOf(bver) == b.Ed().GroupOf(bcommit) || bver.Info != "" {
+		t.Fatalf("历史版本光标 %+v，和提交里的 Diff 同组 %v，%q", p, b.Ed().GroupOf(bver) == b.Ed().GroupOf(bcommit), bver.Info)
 	}
 	if bcommit.DiffModel == nil || bcommit.Gone {
 		t.Fatalf("提交里的 Diff 没读出来：%q", bcommit.Info)
@@ -229,19 +229,19 @@ func TestSessionGitTabs(t *testing.T) {
 	}
 
 	// ⇧⌘T 重开提交没了的标签也是那句；提交里的 Diff 也一样
-	b.CloseDoc(bgone)
-	b.ReopenClosed()
-	again := b.CurrentDoc()
+	b.Ed().CloseDoc(bgone)
+	b.Ed().ReopenClosed()
+	again := b.Ed().CurrentDoc()
 	wait("重开读完", func() bool { return !again.Loading })
 	if again.Key() != goneVer.Key() || again.Info != docs.CommitGoneNote(c4) {
 		t.Fatalf("⇧⌘T 重开：%v %q", again.Key(), again.Info)
 	}
-	gd := b.OpenDiff(b.Ws.Repos[0], git.Change{Kind: git.InCommit, Path: "gone.txt", Code: 'A', Commit: c4, Parent: c3}, true)
+	gd := b.Ed().OpenDiff(b.Ws.Repos[0], git.Change{Kind: git.InCommit, Path: "gone.txt", Code: 'A', Commit: c4, Parent: c3}, true)
 	wait("Diff 读完", func() bool { return !gd.Loading })
 	if !gd.Gone || gd.Info != docs.CommitGoneNote(c4) || gd.DiffModel != nil {
 		t.Fatalf("提交没了的 Diff：Gone %v，%q", gd.Gone, gd.Info)
 	}
-	if got := b.session(); len(got.Tabs) != 4 {
+	if got := b.Space().session(); len(got.Tabs) != 4 {
 		t.Fatalf("下次记 %d 个（提交没了的两个不记）", len(got.Tabs))
 	}
 }

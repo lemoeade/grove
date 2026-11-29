@@ -52,16 +52,16 @@ func waitDirs(dirs chan dirLists) (dl dirLists, late chan dirLists) {
 }
 
 // lateDirs 是这次贴上去的状态里的未跟踪目录还没列完：列完了、状态还是这一次的（LoadedAt 没变）就补上。
-func (a *App) lateDirs(r *Repo, late chan dirLists) {
+func (gm GitMod) lateDirs(r *Repo, late chan dirLists) {
 	at := r.LoadedAt
-	core.Go(repoScope(a, r), func(context.Context) (dirLists, error) {
+	core.Go(repoScope(gm.a, r), func(context.Context) (dirLists, error) {
 		return <-late, nil
 	}, func(dl dirLists, err error) {
 		if err != nil || r.gone() || r.LoadedAt != at || dl.err != nil { // err 只会是仓库移除了（scope 取消）
 			return
 		}
 		r.Status.DirFiles, r.Status.DirMore = dl.files, dl.more
-		a.syncChangeSel()
+		gm.syncChangeSel()
 	})
 }
 
@@ -102,9 +102,11 @@ func appendDirFiles(rows []ChangeRow, r *Repo, dir string) []ChangeRow {
 }
 
 // ToggleUntrackedDir 展开 / 收起 Git 栏里仓库 r 的未跟踪目录 dir（点目录行、回车、右键），选中停在它那一行。
-func (a *App) ToggleUntrackedDir(r *Repo, dir string) { a.setDirOpen(r, dir, !r.Panel.DirOpen[dir]) }
+func (gm GitMod) ToggleUntrackedDir(r *Repo, dir string) {
+	gm.setDirOpen(r, dir, !r.Panel.DirOpen[dir])
+}
 
-func (a *App) setDirOpen(r *Repo, dir string, open bool) {
+func (gm GitMod) setDirOpen(r *Repo, dir string, open bool) {
 	if open {
 		if r.Panel.DirOpen == nil {
 			r.Panel.DirOpen = map[string]bool{}
@@ -113,27 +115,27 @@ func (a *App) setDirOpen(r *Repo, dir string, open bool) {
 	} else {
 		delete(r.Panel.DirOpen, dir)
 	}
-	a.stopOnDir(r, dir)
+	gm.stopOnDir(r, dir)
 }
 
 // stopOnDir 让 Git 栏的选中停在仓库 r 的未跟踪目录 dir 那一行；换了标签就跟着标签走（同停在贮藏上）。
-func (a *App) stopOnDir(r *Repo, dir string) {
-	a.Ws.Git.wt, a.Ws.Git.stash, a.Ws.Git.multi = "", "", false
-	a.Ws.Git.dir, a.Ws.Git.dirDoc = ChangeKey{r.Root, RowChange, git.Untracked, dir}, a.CurrentDoc()
-	a.syncChangeSel()
+func (gm GitMod) stopOnDir(r *Repo, dir string) {
+	gm.a.Ws.Git.wt, gm.a.Ws.Git.stash, gm.a.Ws.Git.multi = "", "", false
+	gm.a.Ws.Git.dir, gm.a.Ws.Git.dirDoc = ChangeKey{r.Root, RowChange, git.Untracked, dir}, gm.a.Ed().CurrentDoc()
+	gm.syncChangeSel()
 }
 
 // FoldGitDir 是 Git 栏里的 ← →：选中停在未跟踪目录上时收起 / 展开它；停在展开的目录里的文件上时 ← 回到目录那行。
-func (a *App) FoldGitDir(open bool) {
-	rows := a.GitRows()
-	if a.Ws.Git.Sel < 0 || a.Ws.Git.Sel >= len(rows) {
+func (gm GitMod) FoldGitDir(open bool) {
+	rows := gm.GitRows()
+	if gm.a.Ws.Git.Sel < 0 || gm.a.Ws.Git.Sel >= len(rows) {
 		return
 	}
-	switch cr := rows[a.Ws.Git.Sel]; {
+	switch cr := rows[gm.a.Ws.Git.Sel]; {
 	case cr.Kind == RowChange && cr.Change.Dir:
-		a.setDirOpen(cr.Repo, cr.Change.Path, open)
+		gm.setDirOpen(cr.Repo, cr.Change.Path, open)
 	case cr.InDir != "" && !open:
-		a.stopOnDir(cr.Repo, cr.InDir)
+		gm.stopOnDir(cr.Repo, cr.InDir)
 	}
 }
 

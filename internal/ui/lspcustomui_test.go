@@ -35,7 +35,7 @@ func TestLSPCustomSettingsPage(t *testing.T) {
 	lspResetUI(t)
 	a, tt, wait := newUI(t, ws, termState(t, false))
 	lspLoaded(a, wait)
-	t.Cleanup(func() { a.LSPManager().StopAll(time.Second) })
+	t.Cleanup(func() { a.LSP().LSPManager().StopAll(time.Second) })
 	st := wui.NewTester(SettingsView(a), 860, lspTestH)
 	st.SetLocale(i18n.Locale())
 	st.Frame()
@@ -95,7 +95,7 @@ func TestLSPCustomSettingsPage(t *testing.T) {
 
 	// 打开两个仓库的 .zz：每个仓库一个进程，各一行
 	for i, rel := range []string{"x.zz", "y.zz"} {
-		d := a.OpenFile(a.Ws.Repos[i], rel, true)
+		d := a.Ed().OpenFile(a.Ws.Repos[i], rel, true)
 		wait("读好", func() bool { tt.Frame(); return uitest.Ready(d) })
 	}
 	until("两个进程", func() bool { return len(sp.Named("zzls")) == 2 })

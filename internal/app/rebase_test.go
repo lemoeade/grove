@@ -18,10 +18,10 @@ func rebaseApp(t *testing.T, repo *testutil.Repo) (*App, *Repo, func(string, fun
 	a, wait := newTestApp(t, testutil.Workspace(t, repo.Root))
 	r := a.Ws.Repos[0]
 	a.UseRepo(r)
-	a.RefreshRepo(r, WhyManual)
+	a.Repos().RefreshRepo(r, WhyManual)
 	wait("读状态", idle(r))
-	a.SetHistAll(false)
-	a.LoadHistory(r, true)
+	a.Hist().SetHistAll(false)
+	a.Hist().LoadHistory(r, true)
 	wait("历史", func() bool { return r.Hist.Loaded && !r.Hist.Loading && len(r.Hist.Commits) > 0 })
 	return a, r, wait
 }
@@ -48,12 +48,12 @@ func TestRebasePlan(t *testing.T) {
 	h := &r.Hist
 	c3, c2, c1, base := h.Commits[0], h.Commits[1], h.Commits[2], h.Commits[3]
 
-	if cs, why := a.RebaseRange(r, c1); why != "" || len(cs) != 3 || cs[0].Hash != c3.Hash {
+	if cs, why := a.Hist().RebaseRange(r, c1); why != "" || len(cs) != 3 || cs[0].Hash != c3.Hash {
 		t.Fatalf("c1 起的范围 %d 个，why %q", len(cs), why)
 	}
-	a.OpenRebase(r, c1)
-	d := a.CurrentDoc()
-	if d == nil || d.Kind != docs.Rebase || d.Title != "交互式变基 · plan · 3 个提交" || !a.WantsFocus(FocusEditor) {
+	a.Ops().OpenRebase(r, c1)
+	d := a.Ed().CurrentDoc()
+	if d == nil || d.Kind != docs.Rebase || d.Title != "交互式变基 · plan · 3 个提交" || !a.Win().WantsFocus(FocusEditor) {
 		t.Fatalf("向导标签 %+v", d)
 	}
 	p := d.Rebase
@@ -64,15 +64,15 @@ func TestRebasePlan(t *testing.T) {
 		t.Errorf("没改时 %q", why)
 	}
 
-	a.SetRebaseAction(p, 0, docs.RebaseSquash)
+	a.Ops().SetRebaseAction(p, 0, docs.RebaseSquash)
 	if p.Steps[0].Action != docs.RebasePick || a.Ws.Toast != "前面没有能并入的提交" {
 		t.Errorf("第一条 squash：%v，toast %q", p.Steps[0].Action, a.Ws.Toast)
 	}
-	a.SetRebaseAction(p, 1, docs.RebaseSquash)
+	a.Ops().SetRebaseAction(p, 1, docs.RebaseSquash)
 	if got := p.Steps[1].Msg; got != "c1\n\nc2" {
 		t.Errorf("c2 squash 的默认信息 %q", got)
 	}
-	a.SetRebaseAction(p, 2, docs.RebaseSquash)
+	a.Ops().SetRebaseAction(p, 2, docs.RebaseSquash)
 	if got := p.Steps[2].Msg; got != "c1\n\nc2\n\nc3\n\n正文三" {
 		t.Errorf("连着两条 squash 的默认信息 %q", got)
 	}
@@ -88,52 +88,52 @@ func TestRebasePlan(t *testing.T) {
 	if why := RebaseProblem(p); why != "第 2 行的提交信息是空的" {
 		t.Errorf("空信息 %q", why)
 	}
-	a.SetRebaseAction(p, 0, docs.RebaseDrop)
+	a.Ops().SetRebaseAction(p, 0, docs.RebaseDrop)
 	if !CanMeld(p, 2) || CanMeld(p, 1) || RebaseProblem(p) != "第 2 行前面没有能并入的提交" {
 		t.Errorf("第一条丢掉后：problem %q", RebaseProblem(p))
 	}
 
-	a.ResetRebase(p)
-	a.MoveRebaseStep(p, 2, -1)
+	a.Ops().ResetRebase(p)
+	a.Ops().MoveRebaseStep(p, 2, -1)
 	if p.Steps[1].Commit.Hash != c3.Hash || p.Sel != 1 || !p.Changed() {
 		t.Errorf("上移：第 2 行 %s，选中 %d", p.Steps[1].Commit.Subject, p.Sel)
 	}
-	a.MoveRebaseStep(p, 0, -1) // 第一行上不去
-	a.ResetRebase(p)
+	a.Ops().MoveRebaseStep(p, 0, -1) // 第一行上不去
+	a.Ops().ResetRebase(p)
 	if p.Changed() || p.Steps[1].Commit.Hash != c2.Hash || p.Steps[1].Action != docs.RebasePick {
 		t.Errorf("重置后 %+v", p.Steps)
 	}
 
 	// 再开同一个仓库：没开始的换成新的范围
-	a.OpenRebase(r, base)
-	if d2 := a.CurrentDoc(); d2 != d || len(d.Rebase.Steps) != 4 || d.Rebase.Base != "" {
+	a.Ops().OpenRebase(r, base)
+	if d2 := a.Ed().CurrentDoc(); d2 != d || len(d.Rebase.Steps) != 4 || d.Rebase.Base != "" {
 		t.Errorf("从根提交开：同一个标签 %v，%d 步，base %q", d2 == d, len(d.Rebase.Steps), d.Rebase.Base)
 	}
-	if d.Title != "交互式变基 · plan · 4 个提交" || len(a.AllDocs()) != 1 {
-		t.Errorf("标题 %q，%d 个标签", d.Title, len(a.AllDocs()))
+	if d.Title != "交互式变基 · plan · 4 个提交" || len(a.Ed().AllDocs()) != 1 {
+		t.Errorf("标题 %q，%d 个标签", d.Title, len(a.Ed().AllDocs()))
 	}
 	d.Rebase.Stopped = true
-	a.OpenRebase(r, c2)
+	a.Ops().OpenRebase(r, c2)
 	if len(d.Rebase.Steps) != 4 || a.Ws.Toast != "这个仓库的变基还没结束" {
 		t.Errorf("停着的不换：%d 步，toast %q", len(d.Rebase.Steps), a.Ws.Toast)
 	}
 	d.Rebase.Stopped = false
 
 	// 开不了的：所有仓库视图、进行中的操作、合并提交、超过上限
-	a.SetHistAll(true)
-	if _, why := a.RebaseRange(r, c1); why == "" || a.RebaseView(r) {
+	a.Hist().SetHistAll(true)
+	if _, why := a.Hist().RebaseRange(r, c1); why == "" || a.Hist().RebaseView(r) {
 		t.Error("所有仓库视图里能开")
 	}
-	a.SetHistAll(false)
+	a.Hist().SetHistAll(false)
 	r.Extra.Ongoing = git.Merging
-	if _, why := a.RebaseRange(r, c1); why != "有进行中的操作" {
+	if _, why := a.Hist().RebaseRange(r, c1); why != "有进行中的操作" {
 		t.Errorf("进行中 %q", why)
 	}
 	r.Extra.Ongoing = git.NoOp
 	saved := h.Commits
 	m := git.Commit{Hash: "m", Parents: []string{c3.Hash, "x"}}
 	h.Commits, r.Extra.Head = append([]git.Commit{m}, saved...), "m"
-	if _, why := a.RebaseRange(r, c1); why != "范围里有合并提交" {
+	if _, why := a.Hist().RebaseRange(r, c1); why != "范围里有合并提交" {
 		t.Errorf("合并提交 %q", why)
 	}
 	long := make([]git.Commit, RebaseLimit+2)
@@ -141,13 +141,13 @@ func TestRebasePlan(t *testing.T) {
 		long[i] = git.Commit{Hash: fmt.Sprint("h", i), Parents: []string{fmt.Sprint("h", i+1)}}
 	}
 	h.Commits, r.Extra.Head = long, "h0"
-	if _, why := a.RebaseRange(r, long[RebaseLimit-1]); why != "" {
+	if _, why := a.Hist().RebaseRange(r, long[RebaseLimit-1]); why != "" {
 		t.Errorf("正好 %d 个 %q", RebaseLimit, why)
 	}
-	if _, why := a.RebaseRange(r, long[RebaseLimit]); why != "一次最多 100 个提交" {
+	if _, why := a.Hist().RebaseRange(r, long[RebaseLimit]); why != "一次最多 100 个提交" {
 		t.Errorf("超过上限 %q", why)
 	}
-	if _, why := a.RebaseRange(r, git.Commit{Hash: "nope"}); why == "" {
+	if _, why := a.Hist().RebaseRange(r, git.Commit{Hash: "nope"}); why == "" {
 		t.Error("不在列表里的提交能开")
 	}
 }
@@ -216,40 +216,40 @@ func TestRebaseRun(t *testing.T) {
 	a, r, wait := rebaseApp(t, repo)
 	h := &r.Hist
 	c1, base := h.Commits[5], h.Commits[6]
-	a.OpenRebase(r, c1)
-	d := a.CurrentDoc()
+	a.Ops().OpenRebase(r, c1)
+	d := a.Ed().CurrentDoc()
 	p := d.Rebase
 	for i := 5; i > 1; i-- {
-		a.MoveRebaseStep(p, i, -1)
+		a.Ops().MoveRebaseStep(p, i, -1)
 	}
 	if p.Steps[1].Commit.Subject != "c6" || p.Sel != 1 {
 		t.Fatalf("c6 没挪上去：%s", p.Steps[1].Commit.Subject)
 	}
-	a.SetRebaseAction(p, 1, docs.RebaseSquash)
+	a.Ops().SetRebaseAction(p, 1, docs.RebaseSquash)
 	p.Steps[1].Msg = "一和六"
-	a.SetRebaseAction(p, 2, docs.RebaseDrop)
-	a.SetRebaseAction(p, 3, docs.RebaseReword)
+	a.Ops().SetRebaseAction(p, 2, docs.RebaseDrop)
+	a.Ops().SetRebaseAction(p, 3, docs.RebaseReword)
 	p.Steps[3].Msg = "三（改）"
-	a.SetRebaseAction(p, 4, docs.RebaseFixup)
+	a.Ops().SetRebaseAction(p, 4, docs.RebaseFixup)
 	if RebaseResult(p) != 3 || RebaseProblem(p) != "" {
 		t.Fatalf("结果 %d 个，problem %q", RebaseResult(p), RebaseProblem(p))
 	}
 
-	a.StartRebase(d)
-	if a.Confirming() == nil || a.Confirming().Title != "改写 run 的 6 个提交？" || a.Confirming().Button != "开始变基" ||
-		!strings.Contains(a.Confirming().Message, "没提交的改动先自动贮藏") || r.Ops.Busy != "" {
-		t.Fatalf("先问：%+v，busy %q", a.Confirming(), r.Ops.Busy)
+	a.Ops().StartRebase(d)
+	if a.Win().Confirming() == nil || a.Win().Confirming().Title != "改写 run 的 6 个提交？" || a.Win().Confirming().Button != "开始变基" ||
+		!strings.Contains(a.Win().Confirming().Message, "没提交的改动先自动贮藏") || r.Ops.Busy != "" {
+		t.Fatalf("先问：%+v，busy %q", a.Win().Confirming(), r.Ops.Busy)
 	}
-	a.Accept()
+	a.Win().Accept()
 	if r.Ops.Busy != "交互式变基" || !p.Running || len(p.Files) != 3 || RebaseProblem(p) == "" {
 		t.Fatalf("跑起来：busy %q running %v，%d 个临时文件", r.Ops.Busy, p.Running, len(p.Files))
 	}
 	files := p.Files
 	wait("变基", func() bool { return idle(r)() && !p.Running })
-	if a.Ws.Toast != "变基完成：6 个提交 → 3 个" || a.Alerting() != nil {
-		t.Fatalf("toast %q，alert %q %q\n%s", a.Ws.Toast, a.AlertShown().Title, a.AlertShown().Msg, a.W.Output[len(a.W.Output)-1].Text)
+	if a.Ws.Toast != "变基完成：6 个提交 → 3 个" || a.Win().Alerting() != nil {
+		t.Fatalf("toast %q，alert %q %q\n%s", a.Ws.Toast, a.Win().AlertShown().Title, a.Win().AlertShown().Msg, a.W.Output[len(a.W.Output)-1].Text)
 	}
-	if a.GroupOf(d) != nil || r.rebase != nil || len(p.Files) != 0 {
+	if a.Ed().GroupOf(d) != nil || r.rebase != nil || len(p.Files) != 0 {
 		t.Error("做完向导还开着 / 计划还挂着")
 	}
 	for _, f := range files {
@@ -279,19 +279,19 @@ func TestRebaseRun(t *testing.T) {
 func TestRebaseEditStops(t *testing.T) {
 	repo := linearRepo(t, "edit", 3)
 	a, r, wait := rebaseApp(t, repo)
-	a.OpenRebase(r, r.Hist.Commits[2])
-	d := a.CurrentDoc()
+	a.Ops().OpenRebase(r, r.Hist.Commits[2])
+	d := a.Ed().CurrentDoc()
 	p := d.Rebase
-	a.SetRebaseAction(p, 1, docs.RebaseEdit)
-	a.SetRebaseAction(p, 2, docs.RebaseReword)
+	a.Ops().SetRebaseAction(p, 1, docs.RebaseEdit)
+	a.Ops().SetRebaseAction(p, 2, docs.RebaseReword)
 	p.Steps[2].Msg = "三！"
-	a.StartRebase(d)
-	a.Accept()
+	a.Ops().StartRebase(d)
+	a.Win().Accept()
 	wait("停在 edit", func() bool { return idle(r)() && !p.Running && r.Extra.Ongoing == git.Rebasing })
-	if !p.Stopped || p.Ended || p.Reason != "停在 edit 这一步" || a.Alerting() != nil || a.Ws.Toast != "变基停下了：停在 edit 这一步" {
-		t.Fatalf("停下：stopped %v reason %q alert %v toast %q", p.Stopped, p.Reason, a.Alerting() != nil, a.Ws.Toast)
+	if !p.Stopped || p.Ended || p.Reason != "停在 edit 这一步" || a.Win().Alerting() != nil || a.Ws.Toast != "变基停下了：停在 edit 这一步" {
+		t.Fatalf("停下：stopped %v reason %q alert %v toast %q", p.Stopped, p.Reason, a.Win().Alerting() != nil, a.Ws.Toast)
 	}
-	if a.GroupOf(d) == nil || r.rebase != p || len(p.Files) != 2 || RebaseProblem(p) != "这次变基已经开始了" {
+	if a.Ed().GroupOf(d) == nil || r.rebase != p || len(p.Files) != 2 || RebaseProblem(p) != "这次变基已经开始了" {
 		t.Fatalf("停下后向导 / 计划：%d 个文件", len(p.Files))
 	}
 	for _, f := range p.Files {
@@ -300,7 +300,7 @@ func TestRebaseEditStops(t *testing.T) {
 		}
 	}
 	files := p.Files
-	a.ContinueOngoing(r)
+	a.Ops().ContinueOngoing(r)
 	wait("继续变基", func() bool { return idle(r)() && r.Extra.Ongoing == git.NoOp })
 	if !p.Ended || r.rebase != nil || len(p.Files) != 0 {
 		t.Errorf("继续完：ended %v，%d 个文件", p.Ended, len(p.Files))
@@ -326,26 +326,26 @@ func TestRebaseConflictStops(t *testing.T) {
 	repo.Commit("改成 B")
 	head := repo.Git("rev-parse", "HEAD")
 	a, r, wait := rebaseApp(t, repo)
-	a.OpenRebase(r, r.Hist.Commits[1])
-	d := a.CurrentDoc()
+	a.Ops().OpenRebase(r, r.Hist.Commits[1])
+	d := a.Ed().CurrentDoc()
 	p := d.Rebase
-	a.MoveRebaseStep(p, 1, -1)
-	a.StartRebase(d)
-	a.Accept()
+	a.Ops().MoveRebaseStep(p, 1, -1)
+	a.Ops().StartRebase(d)
+	a.Win().Accept()
 	wait("冲突", func() bool { return idle(r)() && !p.Running && r.Extra.Ongoing == git.Rebasing })
-	if !p.Stopped || p.Reason != "有冲突" || a.Alerting() != nil || r.Status.Conflicts == 0 {
-		t.Fatalf("冲突停下：stopped %v reason %q alert %v conflicts %d", p.Stopped, p.Reason, a.Alerting() != nil, r.Status.Conflicts)
+	if !p.Stopped || p.Reason != "有冲突" || a.Win().Alerting() != nil || r.Status.Conflicts == 0 {
+		t.Fatalf("冲突停下：stopped %v reason %q alert %v conflicts %d", p.Stopped, p.Reason, a.Win().Alerting() != nil, r.Status.Conflicts)
 	}
 	files := p.Files
-	a.CloseDoc(d)
-	if a.GroupOf(d) != nil || len(p.Files) == 0 {
+	a.Ed().CloseDoc(d)
+	if a.Ed().GroupOf(d) != nil || len(p.Files) == 0 {
 		t.Fatal("关向导：标签还在，或临时文件删早了")
 	}
 	if _, err := os.Stat(files[0]); err != nil {
 		t.Fatalf("关了向导临时文件就没了：%v", err)
 	}
-	a.AbortOngoing(r)
-	a.Accept()
+	a.Ops().AbortOngoing(r)
+	a.Win().Accept()
 	wait("放弃变基", func() bool { return idle(r)() && r.Extra.Ongoing == git.NoOp })
 	if !p.Ended || r.rebase != nil {
 		t.Errorf("放弃以后 ended %v", p.Ended)

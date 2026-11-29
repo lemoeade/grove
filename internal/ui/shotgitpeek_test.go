@@ -59,7 +59,7 @@ func TestScreenshotGitPeek(t *testing.T) {
 	tt.SetTitleBar(shotBar)
 	uitest.SetBottomBar(a, false)
 	for _, r := range a.Ws.Repos {
-		a.RefreshRepo(r, app.WhyManual)
+		a.Repos().RefreshRepo(r, app.WhyManual)
 	}
 	r := a.Ws.Repos[slices.IndexFunc(a.Ws.Repos, func(r *app.Repo) bool { return r.Name == "demo" })]
 	wait("状态", func() bool {
@@ -69,7 +69,7 @@ func TestScreenshotGitPeek(t *testing.T) {
 	if !uitest.RightBar(a) {
 		a.Exec("view.right")
 	}
-	d := a.OpenFile(r, "a.txt", true)
+	d := a.Ed().OpenFile(r, "a.txt", true)
 	wait("读好 a.txt", func() bool { return d.Buf != nil && d.Base != nil && !d.Loading })
 	subjects := func() []string {
 		var out []string
@@ -81,7 +81,7 @@ func TestScreenshotGitPeek(t *testing.T) {
 	search := func(s string, want ...string) {
 		t.Helper()
 		uitest.SetHistQuery(a, s)
-		a.HistQueryChanged()
+		a.Hist().HistQueryChanged()
 		wait("搜 "+s, func() bool {
 			tt.Frame()
 			return r.Hist.Loaded && !r.Hist.Loading && slices.Equal(subjects(), want)
@@ -99,24 +99,24 @@ func TestScreenshotGitPeek(t *testing.T) {
 	}
 	for _, dark := range []bool{false, true} {
 		tt.SetDark(dark)
-		a.ShowSidebar(workspace.ModeGit)
-		a.SetHistAll(false)
+		a.Ed().ShowSidebar(workspace.ModeGit)
+		a.Hist().SetHistAll(false)
 		search("", "两个文件", "登录校验", "修文档", "初始 登录页")
 
 		tt.Frame()
 		tt.Frame()
-		a.TogglePeek(d, 1)
+		a.Ed().TogglePeek(d, 1)
 		shot(tt, "peek", dark)
-		a.TogglePeek(d, 5)
+		a.Ed().TogglePeek(d, 5)
 		shot(tt, "peek-del", dark)
-		a.ClosePeek()
+		a.Ed().ClosePeek()
 
-		a.ToggleGitGroup(r, app.GroupStash)
-		a.ToggleStash(r, r.Extra.Stashes[0])
+		a.Git().ToggleGitGroup(r, app.GroupStash)
+		a.Git().ToggleStash(r, r.Extra.Stashes[0])
 		wait("贮藏的文件", func() bool { return len(uitest.StashFiles(r)[r.Extra.Stashes[0].Hash]) == 3 })
 		shot(tt, "stash", dark)
-		a.ToggleStash(r, r.Extra.Stashes[0])
-		a.ToggleGitGroup(r, app.GroupStash)
+		a.Git().ToggleStash(r, r.Extra.Stashes[0])
+		a.Git().ToggleGitGroup(r, app.GroupStash)
 
 		search("after:2026-10", "两个文件", "登录校验", "修文档")
 		shot(tt, "search-dots", dark)
@@ -124,10 +124,13 @@ func TestScreenshotGitPeek(t *testing.T) {
 		shot(tt, "query-bad", dark)
 
 		search("", "两个文件", "登录校验", "修文档", "初始 登录页")
-		a.SetHistAll(true)
-		wait("所有仓库", func() bool { tt.Frame(); return a.AllHistDone() && !a.AllHistLoading() && len(a.AllHistRows()) >= 6 })
+		a.Hist().SetHistAll(true)
+		wait("所有仓库", func() bool {
+			tt.Frame()
+			return a.Hist().AllHistDone() && !a.Hist().AllHistLoading() && len(a.Hist().AllHistRows()) >= 6
+		})
 		shot(tt, "all-graph", dark)
-		a.SetHistAll(false)
+		a.Hist().SetHistAll(false)
 
 		uitest.Settings(a).WebHosts = []workspace.WebHost{{Host: "git.example.com", Kind: "gitlab"}}
 		st := wui.NewTester(SettingsView(a), 640, 520)

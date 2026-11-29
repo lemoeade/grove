@@ -119,12 +119,12 @@ func TestSelectedRowLook(t *testing.T) {
 	uitest.SetRightBar(a, false)
 	uitest.Settings(a).Look, uitest.Settings(a).Backdrop = "grove", "flat" // 竖条、圆角是 Grove 风格的；VS Code 风格的见 TestVSListSelection
 	r := a.Ws.Repos[0]
-	a.RefreshRepo(r, app.WhyManual)
-	a.ShowSidebar(workspace.ModeFiles)
-	a.EnsureFiles(r)
+	a.Repos().RefreshRepo(r, app.WhyManual)
+	a.Ed().ShowSidebar(workspace.ModeFiles)
+	a.Tree().EnsureFiles(r)
 	wait("文件树", func() bool { return uitest.Idle(r)() && r.Files.Loaded && tt.HasText("zz.txt") })
-	a.Reveal(r, "main.go")
-	wait("选中 main.go", func() bool { row, ok := a.TreeRowAt(uitest.TreeSel(a)); return ok && row.Path == "main.go" })
+	a.Tree().Reveal(r, "main.go")
+	wait("选中 main.go", func() bool { row, ok := a.Tree().TreeRowAt(uitest.TreeSel(a)); return ok && row.Path == "main.go" })
 
 	type shot struct {
 		img         *image.RGBA
@@ -190,7 +190,7 @@ func TestSelectedRowLook(t *testing.T) {
 
 	// 默认的淡底，列表没有键盘（焦点在编辑器）：非活动选中，侧栏底色上叠一层中性的灰（字色 8%），字是深的，没有竖条
 	uitest.Settings(a).SolidSelection = false
-	a.DropFocus(app.FocusFiles)
+	a.Win().DropFocus(app.FocusFiles)
 	s = frame()
 	sel, bg := rowBg(s)
 	opaque := func(c color.RGBA) wui.Color { return wui.Color{R: c.R, G: c.G, B: c.B, A: 255} }
@@ -217,7 +217,7 @@ func TestSelectedRowLook(t *testing.T) {
 	inactive := sel
 
 	// 列表有键盘：活动选中，侧栏底色上叠 20% 的青绿，左边一道 3 pt 的竖条
-	a.RequestFocus(app.FocusFiles)
+	a.Win().RequestFocus(app.FocusFiles)
 	tt.Frame()
 	s = frame()
 	sel, bg = rowBg(s)
@@ -238,14 +238,14 @@ func TestSelectedRowLook(t *testing.T) {
 
 	// 点进编辑器：树上的选中变灰；焦点回到树：又是强调色
 	active := sel
-	d := a.OpenFile(r, "main.go", true)
+	d := a.Ed().OpenFile(r, "main.go", true)
 	wait("读好", func() bool { return uitest.Ready(d) })
-	a.RequestFocus(app.FocusEditor)
+	a.Win().RequestFocus(app.FocusEditor)
 	tt.Frame()
 	if got, _ := rowBg(frame()); !near(got, opaque(inactive), 3) {
 		t.Errorf("编辑器有键盘时选中行是 %v，应是非活动选中 %v", got, inactive)
 	}
-	a.RequestFocus(app.FocusFiles)
+	a.Win().RequestFocus(app.FocusFiles)
 	tt.Frame()
 	if got, _ := rowBg(frame()); !near(got, opaque(active), 3) {
 		t.Errorf("焦点回到树时选中行是 %v，应是活动选中 %v", got, active)

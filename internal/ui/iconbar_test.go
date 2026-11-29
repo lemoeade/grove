@@ -16,7 +16,7 @@ func TestRepoHeaderSlim(t *testing.T) {
 	a, tt, wait := newUI(t, ws, "")
 	a.Exec("view.git")
 	for _, r := range a.Ws.Repos {
-		a.RefreshRepo(r, app.WhyManual)
+		a.Repos().RefreshRepo(r, app.WhyManual)
 	}
 	wait("读状态", func() bool {
 		return uitest.AllLoaded(a)() && uitest.Idle(a.Ws.Repos[0])() && uitest.Idle(a.Ws.Repos[1])() && uitest.Idle(a.Ws.Repos[2])()
@@ -28,12 +28,12 @@ func TestRepoHeaderSlim(t *testing.T) {
 		}
 	}
 	if !r.GitOpen() {
-		a.ToggleGitRepo(r)
+		a.Git().ToggleGitRepo(r)
 	}
 	tt.Frame()
 	sum := changeSummary(r.Status) // 别处也可能写着这句，所以比收起前后多没多
 	before := countText(tt, sum)
-	a.ToggleGitRepo(r)
+	a.Git().ToggleGitRepo(r)
 	tt.Frame()
 	if after := countText(tt, sum); after <= before {
 		t.Errorf("收起时段头该多出改动数 %q：%d → %d", sum, before, after)
@@ -49,7 +49,7 @@ func TestGroupActionsOnHover(t *testing.T) {
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
 	r := a.Ws.Repos[0]
 	a.Exec("view.git")
-	a.RefreshRepo(r, app.WhyManual)
+	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("读状态", func() bool { return uitest.Idle(r)() && r.Status.Unstaged == 1 })
 	tt.Move(1200, 800)
 	tt.Frame()
@@ -83,9 +83,9 @@ func TestAmendToggle(t *testing.T) {
 	a, tt, wait := newUI(t, ws, "")
 	r := a.Ws.Repos[0]
 	a.Exec("view.git")
-	a.RefreshRepo(r, app.WhyManual)
+	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("读状态", uitest.Idle(r))
-	a.OpenCommit(r)
+	a.Git().OpenCommit(r)
 	tt.Frame()
 
 	name := i18n.T("修改上一次提交…")
@@ -102,7 +102,7 @@ func TestAmendToggle(t *testing.T) {
 	// 没写信息：框里没有提交按钮
 	repo.Write("a.txt", "b\n")
 	repo.Git("add", "a.txt")
-	a.RefreshRepo(r, app.WhyManual)
+	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("暂存", func() bool { return uitest.Idle(r)() && r.Status.Staged == 1 })
 	uitest.SetCommitMsg(r, "")
 	tt.Frame()
@@ -114,7 +114,7 @@ func TestAmendToggle(t *testing.T) {
 	// 前面排着一条慢命令，提交排在它后面：提交中，▾ 里那一项灰着
 	slowOp(a, r)
 	uitest.SetCommitMsg(r, "改一下")
-	a.Commit(r)
+	a.Git().Commit(r)
 	tt.Frame()
 	if !r.Committing() {
 		t.Fatal("提交该在排队")
@@ -125,6 +125,6 @@ func TestAmendToggle(t *testing.T) {
 	}
 	tt.Key(0, wui.KeyEscape)
 	tt.Frame()
-	a.CancelOp(r) // 慢命令取消了，排着的提交接着跑完
+	a.Ops().CancelOp(r) // 慢命令取消了，排着的提交接着跑完
 	wait("队列跑完", uitest.Idle(r))
 }

@@ -18,8 +18,8 @@ func TestEditorTabSwitch(t *testing.T) {
 	for _, f := range []struct {
 		root, rel string
 	}{{alpha.Root, "alpha.txt"}, {beta.Root, "beta.go"}, {gamma.Root, "gamma.md"}} {
-		a.OpenFile(a.RepoFor(f.root), f.rel, true)
-		wait("读文件 "+f.rel, func() bool { d := a.CurrentDoc(); return d != nil && d.Rel == f.rel && !d.Loading })
+		a.Ed().OpenFile(a.RepoFor(f.root), f.rel, true)
+		wait("读文件 "+f.rel, func() bool { d := a.Ed().CurrentDoc(); return d != nil && d.Rel == f.rel && !d.Loading })
 	}
 	if len(uitest.Docs(a)) != 3 || uitest.DocSel(a) != 2 {
 		t.Fatalf("开了 %d 个标签、当前第 %d 个，应为 3 个、第 2 个", len(uitest.Docs(a)), uitest.DocSel(a))
@@ -30,7 +30,7 @@ func TestEditorTabSwitch(t *testing.T) {
 		tt.Key(mods, key)
 		tt.Frame()
 		if uitest.DocSel(a) != want {
-			t.Fatalf("%s 之后当前是第 %d 个标签（%s），应为第 %d 个", what, uitest.DocSel(a), a.CurrentDoc().Rel, want)
+			t.Fatalf("%s 之后当前是第 %d 个标签（%s），应为第 %d 个", what, uitest.DocSel(a), a.Ed().CurrentDoc().Rel, want)
 		}
 	}
 	press(wui.Cmd|wui.Shift, wui.KeyBracketRight, 0, "⇧⌘]（绕回）")
@@ -43,13 +43,13 @@ func TestEditorTabSwitch(t *testing.T) {
 	// 最近用过的：2 ← 0 ← 2 …，现在是 2，上一个用过的是 0
 	press(wui.Ctrl, wui.KeyTab, 0, "⌃Tab")
 	press(wui.Ctrl, wui.KeyTab, 2, "再按 ⌃Tab（来回）")
-	a.SelectDoc(1)
+	a.Ed().SelectDoc(1)
 	tt.Frame()
 	press(wui.Ctrl, wui.KeyTab, 2, "切到 1 之后 ⌃Tab")
 	press(wui.Ctrl|wui.Shift, wui.KeyTab, 0, "⌃⇧Tab（最久没用的）")
 
 	// 键盘在终端里：⇧⌘] / ⌥⌘→ 切终端标签，编辑器标签不动
-	r := a.TermRepo()
+	r := a.Term().TermRepo()
 	a.Exec("view.bottom")
 	readyPane(t, a, tt)
 	tt.Key(wui.Ctrl|wui.Shift, wui.KeyBackquote) // 再开一个终端标签

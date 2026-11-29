@@ -54,14 +54,14 @@ func TestBigFileBar(t *testing.T) {
 	f.Close()
 	a, tt, wait := newUI(t, ws, "")
 	r := a.Ws.Repos[0]
-	d := a.OpenFile(r, "big.go", true)
+	d := a.Ed().OpenFile(r, "big.go", true)
 	wait("读好", func() bool { return uitest.Ready(d) })
 	tt.Frame()
 	mustText(t, tt, i18n.Tf("大文件（%s），只读：不和 HEAD 对比，没有大纲、冲突检查和 blame", docs.HumanSize(int64(len(text)))))
 	if !d.ReadOnly() || tt.HasText("转成 UTF-8…") {
 		t.Error("大文件应只读、没有转换按钮")
 	}
-	a.ShowSidebar(workspace.ModeOutline)
+	a.Ed().ShowSidebar(workspace.ModeOutline)
 	tt.Frame()
 	mustText(t, tt, "文件太大，没有大纲")
 	if !d.UsingEd() {
@@ -76,7 +76,7 @@ func TestBigFileBar(t *testing.T) {
 		t.Error("大文件的说明条里已经说了不对比")
 	}
 
-	h := a.OpenFile(r, "huge.log", true)
+	h := a.Ed().OpenFile(r, "huge.log", true)
 	wait("读好", func() bool { return !h.Loading && h.Info != "" })
 	tt.Frame()
 	mustText(t, tt, "文件超过 64 MB，用默认应用打开")
@@ -90,7 +90,7 @@ func TestBigFileBar(t *testing.T) {
 	repo.Commit("中等")
 	repo.Write("mid.go", mid+"// 改过\n")
 	a2, tt2, wait2 := newUI(t, testutil.Workspace(t, repo.Root), "")
-	m := a2.OpenFile(a2.Ws.Repos[0], "mid.go", true)
+	m := a2.Ed().OpenFile(a2.Ws.Repos[0], "mid.go", true)
 	wait2("读好", func() bool { return uitest.Ready(m) && !m.BasePending }) // 基准在文字之后补上（#22）
 	tt2.Frame()
 	mustText(t, tt2, "文件较大，不和 HEAD 对比")
@@ -237,29 +237,29 @@ func TestMeasureBigFile(t *testing.T) {
 	m := newMeasureUI(t, testutil.Workspace(t, r.Root))
 	a := m.a
 	repo := a.Ws.Repos[0]
-	a.RefreshRepo(repo, app.WhyManual)
+	a.Repos().RefreshRepo(repo, app.WhyManual)
 	m.until(t, "仓库读完", func() bool { return repo.Loaded && !repo.Loading })
 	// 先开一个小文件，量出一帧的底（整个界面重建、软件画 1440×880）
-	small := a.OpenFile(repo, "small.go", true)
+	small := a.Ed().OpenFile(repo, "small.go", true)
 	m.until(t, "小文件", func() bool { return uitest.Ready(small) })
 	for range 30 {
 		m.ctx.Invalidate()
 		m.once()
 	}
 	t.Logf("一帧的底（小文件、整个界面重建、软件画）：平均 %s，最长 %s", ms(avg(m.frames)), ms(m.frame))
-	a.CloseDoc(small)
+	a.Ed().CloseDoc(small)
 
 	open := func(name string) (*docs.Doc, time.Duration) {
 		m.reset()
 		t0 := time.Now()
-		d := a.OpenFile(repo, name, true)
+		d := a.Ed().OpenFile(repo, name, true)
 		m.until(t, name, func() bool { return uitest.Ready(d) })
 		m.ctx.Invalidate()
 		m.once()
 		return d, time.Since(t0)
 	}
 	closeDoc := func(d *docs.Doc) {
-		a.CloseDoc(d)
+		a.Ed().CloseDoc(d)
 		for range 3 {
 			m.ctx.Invalidate()
 			m.once()

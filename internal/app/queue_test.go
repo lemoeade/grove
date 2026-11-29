@@ -78,7 +78,7 @@ func TestFetchAllPullAll(t *testing.T) {
 		}
 		return a.Ws.Net.Batch == nil
 	}
-	a.RefreshAll(WhyManual)
+	a.Repos().RefreshAll(WhyManual)
 	wait("三个仓库的状态", allIdle)
 
 	// 全部抓取：按 Git 栏的顺序一个跑完再下一个；bad 失败不挡后面的
@@ -103,8 +103,8 @@ func TestFetchAllPullAll(t *testing.T) {
 	if r := a.Ws.Repos[0]; r.Status.Behind != 1 {
 		t.Errorf("抓取后 ok 应落后 1：%+v", r.Status)
 	}
-	if a.Alerting() != nil {
-		t.Errorf("全部抓取不弹失败窗口：%q", a.AlertShown().Msg)
+	if a.Win().Alerting() != nil {
+		t.Errorf("全部抓取不弹失败窗口：%q", a.Win().AlertShown().Msg)
 	}
 
 	// 全部拉取：ok 快进，bad 失败，none 没有上游跳过
@@ -127,19 +127,19 @@ func TestFetchAllPullAll(t *testing.T) {
 
 // slowOp 排一条 30 秒的 git 命令（alias 跑 sleep），等取消。
 func slowOp(a *App, r *Repo) {
-	a.RunOp(r, "慢命令", "-c", "alias.slow=!sleep 30", "slow")
+	a.Ops().RunOp(r, "慢命令", "-c", "alias.slow=!sleep 30", "slow")
 }
 
 func TestQueueCancel(t *testing.T) {
 	root, ws := testutil.TempRepo(t)
 	a, wait := newTestApp(t, ws)
 	r := a.Current()
-	a.RefreshRepo(r, WhyManual)
+	a.Repos().RefreshRepo(r, WhyManual)
 	wait("读状态", idle(r))
 
 	// 同一个仓库：第二条排在第一条后面；取消第一条，第二条接着跑
 	slowOp(a, r)
-	a.StageAll(r)
+	a.Ops().StageAll(r)
 	if r.Running() == nil || r.Running().Label != "慢命令" || len(r.Ops.Queue) != 1 {
 		t.Fatalf("应一条在跑一条排队：%v %d", r.Running(), len(r.Ops.Queue))
 	}
@@ -148,8 +148,8 @@ func TestQueueCancel(t *testing.T) {
 	if len(a.W.Output) != 2 || !a.W.Output[0].Failed || !strings.HasSuffix(a.W.Output[0].Text, "已取消：慢命令") || a.W.Output[1].Title != "$ git add -A" {
 		t.Fatalf("输出：%+v", a.W.Output)
 	}
-	if a.Alerting() != nil {
-		t.Errorf("没留下锁文件不该弹窗：%q", a.AlertShown().Msg)
+	if a.Win().Alerting() != nil {
+		t.Errorf("没留下锁文件不该弹窗：%q", a.Win().AlertShown().Msg)
 	}
 
 	// 取消时仓库里有 index.lock：提醒，不删
@@ -158,21 +158,21 @@ func TestQueueCancel(t *testing.T) {
 	if err := os.WriteFile(lock, nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	a.CancelOp(r)
-	wait("取消", func() bool { return r.Running() == nil && a.Alerting() != nil })
-	if a.AlertShown().Title != "取消后留下了锁文件" || !strings.Contains(a.AlertShown().Msg, "index.lock") {
-		t.Errorf("锁文件提醒：%q %q", a.AlertShown().Title, a.AlertShown().Msg)
+	a.Ops().CancelOp(r)
+	wait("取消", func() bool { return r.Running() == nil && a.Win().Alerting() != nil })
+	if a.Win().AlertShown().Title != "取消后留下了锁文件" || !strings.Contains(a.Win().AlertShown().Msg, "index.lock") {
+		t.Errorf("锁文件提醒：%q %q", a.Win().AlertShown().Title, a.Win().AlertShown().Msg)
 	}
 	if _, err := os.Stat(lock); err != nil {
 		t.Errorf("不该删锁文件：%v", err)
 	}
 	os.Remove(lock)
-	a.Dismiss(a.Alerting())
+	a.Win().Dismiss(a.Win().Alerting())
 
 	// 全部抓取排在别的命令后面时停止：它移出队列，后面的仓库不跑
 	wait("读状态", idle(r))
 	slowOp(a, r)
-	a.FetchAll()
+	a.Ops().FetchAll()
 	if len(r.Ops.Queue) != 1 || a.Ws.Net.Batch == nil {
 		t.Fatalf("抓取应排在慢命令后面：%d", len(r.Ops.Queue))
 	}
@@ -180,7 +180,7 @@ func TestQueueCancel(t *testing.T) {
 	if a.Ws.Net.Batch != nil || len(r.Ops.Queue) != 0 || a.Ws.Toast != "全部抓取已停止：成功 0 个，跳过 1 个" {
 		t.Errorf("停止：batch=%v queue=%d toast=%q", a.Ws.Net.Batch, len(r.Ops.Queue), a.Ws.Toast)
 	}
-	if w := a.WritesRunning(); len(w) != 1 || w[0] != "demo：慢命令" {
+	if w := a.Ops().WritesRunning(); len(w) != 1 || w[0] != "demo：慢命令" {
 		t.Errorf("还在跑的：%v", w)
 	}
 

@@ -56,7 +56,7 @@ func TestTermProfileUI(t *testing.T) {
 	p := readyPane(t, a, tt)
 	if p.Profile != "sh-i" {
 		var labels []string
-		for _, tb := range a.TermTabs(r) {
+		for _, tb := range a.Term().TermTabs(r) {
 			labels = append(labels, r.TermLabel(tb))
 		}
 		t.Fatalf("右键菜单开的格配置 %q；标签 %q，选中 %d", p.Profile, labels, uitest.TermSel(r))
@@ -72,5 +72,5 @@ func TestTermProfileUI(t *testing.T) {
 		t.Fatalf("⌥点「+」：面板 %v %q", a.Ws.Palette.Open, a.Ws.Palette.Text)
 	}
 	mustText(t, tt, "默认")
-	a.ClosePalette()
+	a.Palette().ClosePalette()
 }

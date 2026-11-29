@@ -71,9 +71,9 @@ func TestScreenshotTasksProfiles(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		tt.SetDark(dark)
 		a.Exec("task.run")
-		a.UpdatePalette()
+		a.Palette().UpdatePalette()
 		shot("tasks", dark)
-		a.ClosePalette()
+		a.Palette().ClosePalette()
 	}
 
 	sv := wui.NewTester(SettingsView(a), 720, 560)
@@ -87,8 +87,8 @@ func TestScreenshotTasksProfiles(t *testing.T) {
 	}
 
 	tt.SetDark(false)
-	a.OpenFile(r, "src/main.go", true)
-	wait("main.go 打开", func() bool { d := a.CurrentDoc(); return d != nil && d.Buf != nil })
+	a.Ed().OpenFile(r, "src/main.go", true)
+	wait("main.go 打开", func() bool { d := a.Ed().CurrentDoc(); return d != nil && d.Buf != nil })
 	a.Exec("term.newEditor")
 	tab := uitest.EdTerms(r)[0]
 	ready := func(p *app.TermPane) {
@@ -103,7 +103,7 @@ func TestScreenshotTasksProfiles(t *testing.T) {
 	ep := tab.Current()
 	ready(ep)
 	typeLine(t, tt, ep, "ls", "package.json")
-	a.SplitPane(r, tab, ep, true)
+	a.Term().SplitPane(r, tab, ep, true)
 	ready(tab.Current())
 	typeLine(t, tt, tab.Current(), "git --no-pager log --oneline", "初始")
 	for _, dark := range []bool{false, true} {
@@ -111,7 +111,7 @@ func TestScreenshotTasksProfiles(t *testing.T) {
 		shot("term-editor", dark)
 	}
 
-	a.NoteTermDirs()
+	a.Term().NoteTermDirs()
 	a.Flush()
 	a.Close()
 	a, tt, wait = termUI(t, ws, stateDir)
@@ -120,7 +120,7 @@ func TestScreenshotTasksProfiles(t *testing.T) {
 	tt.SetTitleBar(shotBar)
 	r = a.Ws.Repos[0]
 	wait("git status", uitest.Idle(r))
-	a.SelectIn(a.FocusedGroup(), 0) // 编辑器区先看 main.go（终端标签的那一格不抢键盘）
+	a.Ed().SelectIn(a.Ed().FocusedGroup(), 0) // 编辑器区先看 main.go（终端标签的那一格不抢键盘）
 	p = readyPane(t, a, tt)
 	if !strings.Contains(p.Term.Text(), "上次的输出（") {
 		t.Fatal("重开后没喂回上次的输出")

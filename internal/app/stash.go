@@ -16,54 +16,54 @@ import (
 // 和仓库的网页（GitHub、GitLab、Bitbucket、Gitea 或通用，设置里能按主机指定）。列表本身是 git.ReadExtra 只读读来的。
 
 // Stash 贮藏改动。
-func (a *App) Stash(r *Repo) {
-	if a.Blocked(StashWhy(r)) {
+func (gm GitMod) Stash(r *Repo) {
+	if gm.a.Ops().Blocked(StashWhy(r)) {
 		return
 	}
-	a.RunOp(r, i18n.T("贮藏"), "stash", "push", "-q")
+	gm.a.Ops().RunOp(r, i18n.T("贮藏"), "stash", "push", "-q")
 }
 
 // StashPop 弹出最新的贮藏。
-func (a *App) StashPop(r *Repo) {
-	if a.Blocked(StashPopWhy(r)) {
+func (gm GitMod) StashPop(r *Repo) {
+	if gm.a.Ops().Blocked(StashPopWhy(r)) {
 		return
 	}
-	a.RunOp(r, i18n.T("弹出贮藏"), "stash", "pop", "-q")
+	gm.a.Ops().RunOp(r, i18n.T("弹出贮藏"), "stash", "pop", "-q")
 }
 
 // StashApply 把一条贮藏的改动放回工作区，贮藏留着。
-func (a *App) StashApply(r *Repo, s git.Stash) {
-	a.RunOp(r, i18n.T("应用贮藏"), "stash", "apply", "-q", s.Ref)
+func (gm GitMod) StashApply(r *Repo, s git.Stash) {
+	gm.a.Ops().RunOp(r, i18n.T("应用贮藏"), "stash", "apply", "-q", s.Ref)
 }
 
 // StashPopRef 把一条贮藏的改动放回工作区，成功了就删掉它（有冲突时 git 留着它）。
-func (a *App) StashPopRef(r *Repo, s git.Stash) {
-	a.RunOp(r, i18n.T("弹出贮藏"), "stash", "pop", "-q", s.Ref)
+func (gm GitMod) StashPopRef(r *Repo, s git.Stash) {
+	gm.a.Ops().RunOp(r, i18n.T("弹出贮藏"), "stash", "pop", "-q", s.Ref)
 }
 
 // StashDrop 丢掉一条贮藏；先问。问完再核对一次 stash@{n} 还指着它（中间别处贮藏 / 弹出过，序号会挪）。
-func (a *App) StashDrop(r *Repo, s git.Stash) {
-	a.AskDanger(a.inRepo(r, i18n.Tf("丢弃贮藏 %s？", s.Ref)), i18n.Tf("“%s”里的改动会丢掉，不能撤销。", s.Message), i18n.T("丢弃"), func() {
+func (gm GitMod) StashDrop(r *Repo, s git.Stash) {
+	gm.a.AskDanger(gm.a.inRepo(r, i18n.Tf("丢弃贮藏 %s？", s.Ref)), i18n.Tf("“%s”里的改动会丢掉，不能撤销。", s.Message), i18n.T("丢弃"), func() {
 		// 用户确认过的写操作：不随仓库取消，核对完照原样交给 RunOp
-		core.Go(keepScope(a), func(context.Context) ([]byte, error) {
+		core.Go(keepScope(gm.a), func(context.Context) ([]byte, error) {
 			return git.Run(r.Root, "rev-parse", "-q", "--verify", s.Ref)
 		}, func(out []byte, err error) {
 			if err != nil || strings.TrimSpace(string(out)) != s.Hash {
-				a.Fail(i18n.T("丢弃贮藏"), errors.New(i18n.T("贮藏列表刚变过，看一眼再丢")))
-				a.RefreshRepo(r, WhyOp)
+				gm.a.Fail(i18n.T("丢弃贮藏"), errors.New(i18n.T("贮藏列表刚变过，看一眼再丢")))
+				gm.a.Repos().RefreshRepo(r, WhyOp)
 				return
 			}
-			a.RunOp(r, i18n.T("丢弃贮藏"), "stash", "drop", "-q", s.Ref)
+			gm.a.Ops().RunOp(r, i18n.T("丢弃贮藏"), "stash", "drop", "-q", s.Ref)
 		})
 	})
 }
 
 // StashFileRows 是右键贮藏里的文件 cr 时“应用”管哪些文件（见 actOn）：它在两行以上的选中里，就是选中的、同一条贮藏里的文件；不然只有它。
-func (a *App) StashFileRows(cr ChangeRow) []git.Change {
-	return actOn(cr.Change, a.Ws.Git.Chosen.Has(cr.Key()), func() []git.Change {
+func (gm GitMod) StashFileRows(cr ChangeRow) []git.Change {
+	return actOn(cr.Change, gm.a.Ws.Git.Chosen.Has(cr.Key()), func() []git.Change {
 		var out []git.Change
-		for _, o := range a.GitRows() {
-			if o.Kind == RowStashFile && o.Repo == cr.Repo && o.Stash.Hash == cr.Stash.Hash && a.Ws.Git.Chosen.Has(o.Key()) {
+		for _, o := range gm.GitRows() {
+			if o.Kind == RowStashFile && o.Repo == cr.Repo && o.Stash.Hash == cr.Stash.Hash && gm.a.Ws.Git.Chosen.Has(o.Key()) {
 				out = append(out, o.Change)
 			}
 		}
@@ -74,7 +74,7 @@ func (a *App) StashFileRows(cr ChangeRow) []git.Change {
 // ApplyStashFiles 只把贮藏里的这几个文件放回工作区（git restore --source --worktree：暂存区不动，贮藏留着）。
 // 跟踪的文件从贮藏的提交取，没跟踪的从它的第三个父提交取（Change.Commit 已经分好）；贮藏里删掉的文件不管，
 // 改名的只放回新名字。工作区里这些文件已经有改动的先问，会覆盖掉。
-func (a *App) ApplyStashFiles(r *Repo, files []git.Change) {
+func (gm GitMod) ApplyStashFiles(r *Repo, files []git.Change) {
 	groups := map[string][]string{}
 	var order, dirty []string
 	n := 0
@@ -98,37 +98,37 @@ func (a *App) ApplyStashFiles(r *Repo, files []git.Change) {
 		for i, c := range order {
 			var then func(string)
 			if i == len(order)-1 {
-				then = func(string) { a.Ws.Toast = i18n.Tn("已应用 %d 个文件", n) }
+				then = func(string) { gm.a.Ws.Toast = i18n.Tn("已应用 %d 个文件", n) }
 			}
-			a.RunOpThen(r, i18n.T("应用贮藏里的文件"), then, append([]string{"restore", "--source=" + c, "--worktree", "--"}, groups[c]...)...)
+			gm.a.Ops().RunOpThen(r, i18n.T("应用贮藏里的文件"), then, append([]string{"restore", "--source=" + c, "--worktree", "--"}, groups[c]...)...)
 		}
 	}
 	if len(dirty) == 0 {
 		run()
 		return
 	}
-	a.AskDanger(a.inRepo(r, i18n.T("覆盖工作区的改动？")), i18n.Tf("会覆盖工作区里 %s 的改动，不能撤销。", i18n.List(dirty)), i18n.T("应用改动"), run)
+	gm.a.AskDanger(gm.a.inRepo(r, i18n.T("覆盖工作区的改动？")), i18n.Tf("会覆盖工作区里 %s 的改动，不能撤销。", i18n.List(dirty)), i18n.T("应用改动"), run)
 }
 
 // ToggleStash 展开 / 收起 Git 栏里的一条贮藏（点它、回车、点箭头、右键）：展开时在后台读它改了哪些文件（只读，读过的不再读），
 // 下面一行一个；一个仓库可以同时展开好几条。Git 栏的选中停到这条贮藏上（点它的时候列表也在选它，别抢回去）。
-func (a *App) ToggleStash(r *Repo, s git.Stash) {
-	a.Ws.Git.wt, a.Ws.Git.stash, a.Ws.Git.stashDoc = "", s.Hash, a.CurrentDoc()
+func (gm GitMod) ToggleStash(r *Repo, s git.Stash) {
+	gm.a.Ws.Git.wt, gm.a.Ws.Git.stash, gm.a.Ws.Git.stashDoc = "", s.Hash, gm.a.Ed().CurrentDoc()
 	if r.Panel.StashOpen[s.Hash] {
 		delete(r.Panel.StashOpen, s.Hash)
-		a.syncChangeSel()
+		gm.syncChangeSel()
 		return
 	}
 	if r.Panel.StashOpen == nil {
 		r.Panel.StashOpen = map[string]bool{}
 	}
 	r.Panel.StashOpen[s.Hash] = true
-	a.syncChangeSel()
+	gm.syncChangeSel()
 	if _, ok := r.Panel.StashFiles[s.Hash]; ok {
 		return
 	}
 	root := r.Root
-	core.Go(repoScope(a, r), func(ctx context.Context) ([]git.Change, error) {
+	core.Go(repoScope(gm.a, r), func(ctx context.Context) ([]git.Change, error) {
 		return git.StashFiles(ctx, root, s)
 	}, func(fs []git.Change, err error) {
 		if !r.Panel.StashOpen[s.Hash] || r.gone() { // 读的时候收起了、移除了仓库
@@ -136,15 +136,15 @@ func (a *App) ToggleStash(r *Repo, s git.Stash) {
 		}
 		if err != nil {
 			delete(r.Panel.StashOpen, s.Hash)
-			a.syncChangeSel()
-			a.Fail(i18n.T("读贮藏的文件失败"), err)
+			gm.syncChangeSel()
+			gm.a.Fail(i18n.T("读贮藏的文件失败"), err)
 			return
 		}
 		if r.Panel.StashFiles == nil {
 			r.Panel.StashFiles = map[string][]git.Change{}
 		}
 		r.Panel.StashFiles[s.Hash] = fs
-		a.syncChangeSel()
+		gm.syncChangeSel()
 	})
 }
 
@@ -185,22 +185,22 @@ func (r *Repo) InStash(ch git.Change) bool {
 }
 
 // OpenWeb 用浏览器打开仓库在托管网站上的一个网页。
-func (a *App) OpenWeb(u string) {
-	if err := a.W.Host.OpenURL(u); err != nil {
-		a.Fail(i18n.T("打开网页失败"), err)
+func (gm GitMod) OpenWeb(u string) {
+	if err := gm.a.W.Host.OpenURL(u); err != nil {
+		gm.a.Fail(i18n.T("打开网页失败"), err)
 	}
 }
 
 // WebOf 是这个仓库的网页：从远程地址认出来的风格，设置 → Git 的"网页风格"表里给这台主机指定了就按那个。
-func (a *App) WebOf(r *Repo) git.Web {
+func (gm GitMod) WebOf(r *Repo) git.Web {
 	w := r.Extra.Web
-	return w.With(git.WebKind(a.W.Shared.Settings.WebKindFor(w.Host)))
+	return w.With(git.WebKind(gm.a.W.Shared.Settings.WebKindFor(w.Host)))
 }
 
 // WebLines 是编辑器右键"在 … 打开这几行"的网页：选区（没选就是光标那行）在网页上的那几行，钉在 WebRef。
 // 文件没保存、工作区里有改动、没跟踪时行号对不上网页，ok 为 false（菜单项灰）；没有网页时 u 也是空的。
-func (a *App) WebLines(d *docs.Doc) (u string, ok bool) {
-	r := a.RepoOf(d)
+func (gm GitMod) WebLines(d *docs.Doc) (u string, ok bool) {
+	r := gm.a.Ed().RepoOf(d)
 	if r == nil || d.Kind != docs.File || d.Rel == "" || !r.Extra.Web.OK() {
 		return "", false
 	}
@@ -210,7 +210,7 @@ func (a *App) WebLines(d *docs.Doc) (u string, ok bool) {
 	if l1 > l0 && d.Buf.Pos(to).Col == 0 {
 		l1-- // 选到下一行行首的不算那一行
 	}
-	u = a.WebOf(r).Lines(r.WebRef(), d.Rel, l0+1, l1+1)
+	u = gm.WebOf(r).Lines(r.WebRef(), d.Rel, l0+1, l1+1)
 	dirty := slices.ContainsFunc(r.Status.Changes, func(ch git.Change) bool { return ch.Path == d.Rel })
 	return u, !d.Modified() && !dirty
 }

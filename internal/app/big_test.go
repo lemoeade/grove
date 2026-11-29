@@ -29,20 +29,20 @@ func TestOpenBigFile(t *testing.T) {
 	r.Commit("大文件")
 	a, wait := newTestApp(t, testutil.Workspace(t, r.Root))
 	repo := a.Ws.Repos[0]
-	a.RefreshRepo(repo, WhyManual)
+	a.Repos().RefreshRepo(repo, WhyManual)
 	wait("仓库读完", idle(repo))
-	d := a.OpenFile(repo, "big.go", true)
+	d := a.Ed().OpenFile(repo, "big.go", true)
 	wait("读大文件", func() bool { return !d.Loading })
 	if d.Info != "" || !d.Big || !d.ReadOnly() || d.Base != nil || d.DiffBase() != nil || d.Buf.Len() != len(text) {
 		t.Fatalf("大文件：info=%q big=%v readOnly=%v base=%v", d.Info, d.Big, d.ReadOnly(), d.Base != nil)
 	}
-	if a.CanBlame(d) || d.Editable() {
+	if a.Hist().CanBlame(d) || d.Editable() {
 		t.Error("大文件不该能 blame、保存")
 	}
 	// HEAD 变了（再提交一次别的改动），syncFile 也不给大文件读 HEAD 版本
 	r.Write("other.txt", "x\n")
 	r.Commit("别的")
-	a.RefreshRepo(repo, WhyManual)
+	a.Repos().RefreshRepo(repo, WhyManual)
 	wait("仓库重读", idle(repo))
 	time.Sleep(100 * time.Millisecond)
 	wait("syncFile 回来", func() bool { return true })
@@ -62,9 +62,9 @@ func TestBigReloadThrottle(t *testing.T) {
 	r.Commit("日志")
 	a, wait := newTestApp(t, testutil.Workspace(t, r.Root))
 	repo := a.Ws.Repos[0]
-	a.RefreshRepo(repo, WhyManual)
+	a.Repos().RefreshRepo(repo, WhyManual)
 	wait("仓库读完", idle(repo))
-	d := a.OpenFile(repo, "big.log", true)
+	d := a.Ed().OpenFile(repo, "big.log", true)
 	wait("读大文件", func() bool { return !d.Loading && d.Buf != nil })
 	gen, start := d.Gen.Count(), d.ReloadAt
 
@@ -78,13 +78,13 @@ func TestBigReloadThrottle(t *testing.T) {
 		f.Close()
 	}
 	appendLine("第一次追加\n")
-	a.syncDocs(repo)
+	a.Ed().syncDocs(repo)
 	wait("排上到点的重读", func() bool { return d.ReloadQueued })
 	if !d.Gen.Is(gen) {
 		t.Fatal("刚读过的大文件不该马上重读")
 	}
 	appendLine("第二次追加\n")
-	a.syncDocs(repo)
+	a.Ed().syncDocs(repo)
 	// 重读时缓冲区还在，Loading 不置上：等内容换上
 	wait("重读", func() bool { return strings.HasSuffix(d.Buf.String(), "第二次追加\n") })
 	if !d.Gen.Is(gen+1) || time.Since(start) < a.W.Proc.BigReloadGap || d.ReloadQueued {
@@ -97,7 +97,7 @@ func TestBigReloadThrottle(t *testing.T) {
 	time.Sleep(a.W.Proc.BigReloadGap)
 	appendLine("第三次追加\n")
 	gen = d.Gen.Count()
-	a.syncDocs(repo)
+	a.Ed().syncDocs(repo)
 	wait("马上重读", func() bool { return !d.Gen.Is(gen) })
 	if d.ReloadQueued {
 		t.Error("隔够了应马上重读")
@@ -116,10 +116,10 @@ func TestNoBaseSync(t *testing.T) {
 	r.Write("small.go", small+"// 工作区\n")
 	a, wait := newTestApp(t, testutil.Workspace(t, r.Root))
 	repo := a.Ws.Repos[0]
-	a.RefreshRepo(repo, WhyManual)
+	a.Repos().RefreshRepo(repo, WhyManual)
 	wait("仓库读完", idle(repo))
-	b := a.OpenFile(repo, "big.go", true)
-	s := a.OpenFile(repo, "small.go", true)
+	b := a.Ed().OpenFile(repo, "big.go", true)
+	s := a.Ed().OpenFile(repo, "small.go", true)
 	wait("读好", func() bool {
 		return !b.Loading && !s.Loading && !b.BasePending && !s.BasePending && b.Buf != nil && s.Buf != nil
 	})
@@ -137,7 +137,7 @@ func TestNoBaseSync(t *testing.T) {
 	commitBlob("small.go", small+"// HEAD\n")
 	r.Git("commit", "-q", "-m", "只改 HEAD")
 	bsum, ssum := b.BaseSum, s.BaseSum
-	a.RefreshRepo(repo, WhyManual)
+	a.Repos().RefreshRepo(repo, WhyManual)
 	wait("仓库重读", idle(repo))
 	wait("摘要换了", func() bool { return b.BaseSum != bsum && s.BaseSum != ssum })
 	if b.Base != nil || !b.NoBase || b.BaseSum != docs.SumOf([]byte(big+"// HEAD\n")) {

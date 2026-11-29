@@ -84,7 +84,7 @@ func nearRGBA(a, b color.RGBA) bool {
 // allCommits 是"所有仓库"视图里提交行的标题，按显示顺序。
 func allCommits(a *app.App) []string {
 	var out []string
-	for _, row := range a.AllHistRows() {
+	for _, row := range a.Hist().AllHistRows() {
 		if row.Kind == app.AllCommit {
 			out = append(out, row.Commit().Subject)
 		}
@@ -99,21 +99,21 @@ func TestAllHistGraphRows(t *testing.T) {
 	a, tt, wait := newUI(t, ws, "")
 	tt.SetScale(graphScale)
 	for _, r := range a.Ws.Repos {
-		a.RefreshRepo(r, app.WhyManual)
+		a.Repos().RefreshRepo(r, app.WhyManual)
 	}
 	wait("状态", func() bool { return uitest.Idle(a.Ws.Repos[0])() && uitest.Idle(a.Ws.Repos[1])() })
 	if !uitest.RightBar(a) {
 		a.Exec("view.right")
 	}
-	a.SetHistAll(true)
+	a.Hist().SetHistAll(true)
 	order := []string{"甲 登录按钮", "甲 修文档", "乙 登录", "甲 登录校验", "甲 登录页", "乙 初始", "甲 初始"}
 	wait("所有仓库的历史", func() bool {
 		tt.Frame()
-		return a.AllHistDone() && !a.AllHistLoading() && slices.Equal(allCommits(a), order)
+		return a.Hist().AllHistDone() && !a.Hist().AllHistLoading() && slices.Equal(allCommits(a), order)
 	})
 	tt.Frame()
 	for _, r := range a.Ws.Repos {
-		if !a.HistGraph(r) {
+		if !a.Hist().HistGraph(r) {
 			t.Fatalf("%s 没有提交图", r.Name)
 		}
 	}
@@ -127,12 +127,12 @@ func TestAllHistGraphRows(t *testing.T) {
 		"甲 登录按钮": {false, true}, "甲 修文档": {true, false}, "乙 登录": {false, false},
 		"甲 登录校验": {false, true}, "甲 登录页": {true, false}, "乙 初始": {false, false}, "甲 初始": {false, false},
 	}
-	rows := a.AllHistRows()
+	rows := a.Hist().AllHistRows()
 	for i, row := range rows {
 		if row.Kind != app.AllCommit {
 			continue
 		}
-		up, down := a.AllHistLinks(rows, i)
+		up, down := a.Hist().AllHistLinks(rows, i)
 		if got, w := (link{up, down}), want[row.Commit().Subject]; got != w {
 			t.Errorf("%s 连线 %+v，想要 %+v", row.Commit().Subject, got, w)
 		}
@@ -140,7 +140,7 @@ func TestAllHistGraphRows(t *testing.T) {
 
 	// 没有提交图：每行左边一个仓库圆点，颜色按仓库顺序轮换（alpha 第一个、beta 第二个）
 	g := graphPixels{t, tt}
-	if a.HistGraph(a.Ws.Repos[0]) && histGraphW(a.HistDots, a.HistGraph, a.Ws.Repos[0]) == 0 {
+	if a.Hist().HistGraph(a.Ws.Repos[0]) && histGraphW(a.Hist().HistDots, a.Hist().HistGraph, a.Ws.Repos[0]) == 0 {
 		t.Fatal("当前仓库视图应有提交图")
 	}
 	th := lightTheme()
@@ -170,7 +170,7 @@ func TestSearchGraphLinks(t *testing.T) {
 	a, tt, wait := newUI(t, ws, "")
 	tt.SetScale(graphScale)
 	for _, r := range a.Ws.Repos {
-		a.RefreshRepo(r, app.WhyManual)
+		a.Repos().RefreshRepo(r, app.WhyManual)
 	}
 	wait("状态", func() bool { return uitest.Idle(a.Ws.Repos[0])() && uitest.Idle(a.Ws.Repos[1])() })
 	if !uitest.RightBar(a) {
@@ -197,8 +197,8 @@ func TestSearchGraphLinks(t *testing.T) {
 		return r.Hist.Loaded && !r.Hist.Loading && slices.Equal(subjects(), []string{"甲 登录按钮", "甲 登录校验", "甲 登录页"})
 	})
 	tt.Frame()
-	if a.HistGraph(r) || !a.HistDots(r) {
-		t.Fatalf("搜索时 HistGraph=%v HistDots=%v，应只画点", a.HistGraph(r), a.HistDots(r))
+	if a.Hist().HistGraph(r) || !a.Hist().HistDots(r) {
+		t.Fatalf("搜索时 HistGraph=%v HistDots=%v，应只画点", a.Hist().HistGraph(r), a.Hist().HistDots(r))
 	}
 	// 登录按钮的父提交是修文档（没搜出来）→ 和登录校验不连；登录校验的父提交是登录页 → 连
 	for ci, w := range [][2]bool{{false, false}, {false, true}, {true, false}} {
@@ -207,7 +207,7 @@ func TestSearchGraphLinks(t *testing.T) {
 		}
 	}
 	// 一条直线的历史，提交图本来就一条泳道宽：搜出来的点和原来的节点在同一列
-	if w := histGraphW(a.HistDots, a.HistGraph, r); w != graphWidth(1) {
+	if w := histGraphW(a.Hist().HistDots, a.Hist().HistGraph, r); w != graphWidth(1) {
 		t.Errorf("搜索时图格宽 %.1f，应为一条泳道宽 %.1f", w, graphWidth(1))
 	}
 	x0 := g.find("甲 登录校验").X
@@ -240,21 +240,21 @@ func TestSearchGraphLinks(t *testing.T) {
 	}
 
 	// 所有仓库也一样：乙 登录夹在中间，和两边都不连；登录校验 → 登录页 连
-	a.SetHistAll(true)
+	a.Hist().SetHistAll(true)
 	order := []string{"甲 登录按钮", "乙 登录", "甲 登录校验", "甲 登录页"}
 	wait("所有仓库的搜索结果", func() bool {
 		tt.Frame()
-		return a.AllHistDone() && !a.AllHistLoading() && slices.Equal(allCommits(a), order)
+		return a.Hist().AllHistDone() && !a.Hist().AllHistLoading() && slices.Equal(allCommits(a), order)
 	})
 	tt.Frame()
 	type link struct{ up, down bool }
 	want := map[string]link{"甲 登录按钮": {false, false}, "乙 登录": {false, false}, "甲 登录校验": {false, true}, "甲 登录页": {true, false}}
-	rows := a.AllHistRows()
+	rows := a.Hist().AllHistRows()
 	for i, rw := range rows {
 		if rw.Kind != app.AllCommit {
 			continue
 		}
-		up, down := a.AllHistLinks(rows, i)
+		up, down := a.Hist().AllHistLinks(rows, i)
 		if got, w := (link{up, down}), want[rw.Commit().Subject]; got != w {
 			t.Errorf("所有仓库：%s 连线 %+v，想要 %+v", rw.Commit().Subject, got, w)
 		}

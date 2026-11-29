@@ -281,7 +281,7 @@ func mdImages(c *wui.Context, e *mdEnv, items []mdImg) {
 func mdImage(c *wui.Context, e *mdEnv, it mdImg) {
 	th := e.th
 	a, d := e.a, e.d
-	img, ok := a.PreviewImage(d, it.src)
+	img, ok := a.MD().PreviewImage(d, it.src)
 	var box wui.Element
 	if ok && img.Err == nil && img.Src != nil && img.W > 0 && img.H > 0 {
 		w, h := img.W, img.H
@@ -326,7 +326,7 @@ func mdImage(c *wui.Context, e *mdEnv, it mdImg) {
 			box.Tooltip(strings.TrimSpace(it.title + "\n" + it.href))
 		}
 		if box.Clicked() {
-			a.MarkdownLink(d, it.href)
+			a.MD().MarkdownLink(d, it.href)
 		}
 	case it.title != "":
 		box.Tooltip(it.title)

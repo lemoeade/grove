@@ -36,11 +36,11 @@ var (
 )
 
 // LocalHist 是这个窗口的本地历史；没有状态目录（测试里的 New(ws, "")）是 nil。
-func (a *App) LocalHist() *history.Store {
-	if a.W.StateDir == "" {
+func (hm HistMod) LocalHist() *history.Store {
+	if hm.a.W.StateDir == "" {
 		return nil
 	}
-	dir := filepath.Join(a.W.StateDir, "history")
+	dir := filepath.Join(hm.a.W.StateDir, "history")
 	histMu.Lock()
 	defer histMu.Unlock()
 	s := histStores[dir]
@@ -53,15 +53,15 @@ func (a *App) LocalHist() *history.Store {
 
 // keepsHistory 是 abs 记不记本地历史：开着、有状态目录；状态目录里的、.git 下面的、图片、files.exclude 藏掉的不记
 // （二进制和太大的由调用方和 Record 挡）。
-func (a *App) keepsHistory(abs string) bool {
-	if abs == "" || a.W.Shared.Settings.NoLocalHistory || a.LocalHist() == nil || docs.IsImage(abs) {
+func (hm HistMod) keepsHistory(abs string) bool {
+	if abs == "" || hm.a.W.Shared.Settings.NoLocalHistory || hm.LocalHist() == nil || docs.IsImage(abs) {
 		return false
 	}
 	sep := string(filepath.Separator)
-	if strings.HasPrefix(abs, filepath.Clean(a.W.StateDir)+sep) || strings.Contains(abs, sep+".git"+sep) {
+	if strings.HasPrefix(abs, filepath.Clean(hm.a.W.StateDir)+sep) || strings.Contains(abs, sep+".git"+sep) {
 		return false
 	}
-	if r, rel := a.repoOfPath(abs); r != nil && r.Tree.exclude.MatchRoot(rel) {
+	if r, rel := hm.a.Palette().repoOfPath(abs); r != nil && r.Tree.exclude.MatchRoot(rel) {
 		return false
 	}
 	return true
@@ -69,10 +69,10 @@ func (a *App) keepsHistory(abs string) bool {
 
 // diskWrite 是文件标签写盘的唯一的口：write 之前磁盘上的那份还没记过就先记一条"保存前磁盘上的"（第一次保存、
 // 别的程序改过的那份），write 成功后记写进去的那份（10 s 内连着存的合成一条）。d 是 keybindings.json 时重读快捷键。
-func (a *App) diskWrite(d *docs.Doc, write func() error) error {
-	keep := d.Kind == docs.File && d.Enc != textenc.Binary && a.keepsHistory(d.Abs)
+func (hm HistMod) diskWrite(d *docs.Doc, write func() error) error {
+	keep := d.Kind == docs.File && d.Enc != textenc.Binary && hm.keepsHistory(d.Abs)
 	if keep {
-		if _, err := a.LocalHist().BeforeWrite(d.Abs); err != nil {
+		if _, err := hm.LocalHist().BeforeWrite(d.Abs); err != nil {
 			log.Printf("本地历史：记 %s 保存前的那份：%v", d.Abs, err)
 		}
 	}
@@ -80,46 +80,46 @@ func (a *App) diskWrite(d *docs.Doc, write func() error) error {
 		return err
 	}
 	if keep {
-		a.recordLocal(d.Abs, history.WhySave)
+		hm.recordLocal(d.Abs, history.WhySave)
 	}
-	a.keybindingsSaved(d)
+	hm.a.Prefs().keybindingsSaved(d)
 	return nil
 }
 
 // recordLocal 把磁盘上 abs 现在的内容记一条 why（太大、读不了的不记），右栏开着它的历史就跟着刷新。
-func (a *App) recordLocal(abs, why string) {
+func (hm HistMod) recordLocal(abs, why string) {
 	fi, err := os.Stat(abs)
 	if err != nil || !fi.Mode().IsRegular() || fi.Size() > history.MaxSnapshot {
 		return
 	}
 	data, err := os.ReadFile(abs)
 	if err == nil {
-		_, err = a.LocalHist().Record(abs, data, why)
+		_, err = hm.LocalHist().Record(abs, data, why)
 	}
 	if err != nil {
 		log.Printf("本地历史：记 %s：%v", abs, err)
 	}
-	a.localChanged(abs)
+	hm.localChanged(abs)
 }
 
 // localMoved 跟着应用里的重命名 / 移动（rename，含撤销文件操作时改回去）挪本地历史；dir 是挪的目录。
-func (a *App) localMoved(oldAbs, newAbs string, dir bool) {
-	s := a.LocalHist()
+func (hm HistMod) localMoved(oldAbs, newAbs string, dir bool) {
+	s := hm.LocalHist()
 	if s == nil {
 		return
 	}
 	if n, err := s.Move(oldAbs, newAbs, dir); err != nil {
 		log.Printf("本地历史：%s 改名成 %s（挪了 %d 个文件的）：%v", oldAbs, newAbs, n, err)
 	}
-	if a.Ws.Hist.LocalPath == oldAbs {
-		a.Ws.Hist.LocalPath = newAbs
+	if hm.a.Ws.Hist.LocalPath == oldAbs {
+		hm.a.Ws.Hist.LocalPath = newAbs
 	}
-	a.localChanged(newAbs)
+	hm.localChanged(newAbs)
 }
 
 // startLocalHistory 在启动后 PruneDelay 在后台清理一次：删超过保留天数的条目、超总量的从最早的删起。
-func (a *App) startLocalHistory() {
-	s := a.LocalHist()
+func (hm HistMod) startLocalHistory() {
+	s := hm.LocalHist()
 	if s == nil {
 		return
 	}
@@ -130,7 +130,7 @@ func (a *App) startLocalHistory() {
 	if done {
 		return
 	}
-	days := a.W.Shared.Settings.LocalHistoryDays()
+	days := hm.a.W.Shared.Settings.LocalHistoryDays()
 	time.AfterFunc(PruneDelay, func() {
 		if n, err := s.Prune(days); n > 0 || err != nil {
 			log.Printf("本地历史：清理了 %d 条（留 %d 天）%v", n, days, cmp.Or[any](err, ""))
@@ -171,26 +171,26 @@ func LocalMeta(e history.Entry) string {
 }
 
 // localChanged 是 abs 的本地历史变了：右栏正看着它的（文件历史、路径模式）重读条目。
-func (a *App) localChanged(abs string) {
-	for _, r := range a.Ws.Repos {
+func (hm HistMod) localChanged(abs string) {
+	for _, r := range hm.a.Ws.Repos {
 		if h := &r.Hist; h.localFor == abs {
-			a.loadLocal(r)
+			hm.loadLocal(r)
 		}
 	}
-	if a.Ws.Hist.LocalPath == abs {
-		a.Ws.Hist.LocalRows = a.LocalHist().Load(abs).Entries
+	if hm.a.Ws.Hist.LocalPath == abs {
+		hm.a.Ws.Hist.LocalRows = hm.LocalHist().Load(abs).Entries
 	}
 }
 
 // loadLocal 重读 r 的文件历史对应的本地历史（readLocal），选中的行跟着条目走（行号变了也还选着那条 / 那个提交）。
-func (a *App) loadLocal(r *Repo) {
+func (hm HistMod) loadLocal(r *Repo) {
 	h := &r.Hist
 	ci, file := histKey(r)
 	var selT int64
 	if ci == LocalRow && file >= 0 && file < len(h.Local) {
 		selT = h.Local[file].T
 	}
-	a.readLocal(r)
+	hm.readLocal(r)
 	switch {
 	case selT != 0:
 		setHistSel(r, LocalRow, slices.IndexFunc(h.Local, func(e history.Entry) bool { return e.T == selT }))
@@ -200,19 +200,19 @@ func (a *App) loadLocal(r *Repo) {
 }
 
 // readLocal 读 r 的文件历史（Path 是文件）对应的本地历史；不是文件历史就清掉。
-func (a *App) readLocal(r *Repo) {
+func (hm HistMod) readLocal(r *Repo) {
 	h := &r.Hist
 	h.Local, h.localFor = nil, ""
-	if s := a.LocalHist(); s != nil && h.Path != "" && !h.PathDir {
+	if s := hm.LocalHist(); s != nil && h.Path != "" && !h.PathDir {
 		h.localFor = filepath.Join(r.Root, filepath.FromSlash(h.Path))
 		h.Local = s.Load(h.localFor).Entries
 	}
 }
 
 // LocalAbs 是右栏现在看的本地历史是哪个文件：路径模式的，或文件历史的；都不是为空。
-func (a *App) LocalAbs(r *Repo) string {
-	if a.Ws.Hist.LocalPath != "" {
-		return a.Ws.Hist.LocalPath
+func (hm HistMod) LocalAbs(r *Repo) string {
+	if hm.a.Ws.Hist.LocalPath != "" {
+		return hm.a.Ws.Hist.LocalPath
 	}
 	if r != nil {
 		return r.Hist.localFor
@@ -222,93 +222,93 @@ func (a *App) LocalAbs(r *Repo) string {
 
 // ShowLocalHistory 是"查看本地历史"（file.localHistory）：Git 仓库里已跟踪的文件就是文件历史（本地的混排在里面）；
 // 仓库外、普通文件夹里、未跟踪的进右栏的路径模式，只列本地的。
-func (a *App) ShowLocalHistory(abs string) {
+func (hm HistMod) ShowLocalHistory(abs string) {
 	if abs == "" {
 		return
 	}
 	abs = filepath.Clean(abs)
-	if r, rel := a.repoOfPath(abs); r != nil && !r.Plain && ChangedIn(r, rel) != '?' {
-		a.Ws.Hist.LocalPath = ""
-		a.ShowFileHistory(r, rel, false)
+	if r, rel := hm.a.Palette().repoOfPath(abs); r != nil && !r.Plain && ChangedIn(r, rel) != '?' {
+		hm.a.Ws.Hist.LocalPath = ""
+		hm.ShowFileHistory(r, rel, false)
 		return
 	}
-	a.Ws.Hist.LocalPath, a.Ws.Hist.LocalSel = abs, -1
-	a.Ws.Hist.LocalRows = nil
-	if s := a.LocalHist(); s != nil {
-		a.Ws.Hist.LocalRows = s.Load(abs).Entries
+	hm.a.Ws.Hist.LocalPath, hm.a.Ws.Hist.LocalSel = abs, -1
+	hm.a.Ws.Hist.LocalRows = nil
+	if s := hm.LocalHist(); s != nil {
+		hm.a.Ws.Hist.LocalRows = s.Load(abs).Entries
 	}
-	a.W.Lay.RightBar = true
-	a.MarkDirty()
+	hm.a.W.Lay.RightBar = true
+	hm.a.MarkDirty()
 }
 
 // ClearLocalPath 退出右栏的路径模式（胶囊上的 ×、切仓库）。
-func (a *App) ClearLocalPath() {
-	a.Ws.Hist.LocalPath, a.Ws.Hist.LocalRows, a.Ws.Hist.LocalSel = "", nil, -1
+func (hm HistMod) ClearLocalPath() {
+	hm.a.Ws.Hist.LocalPath, hm.a.Ws.Hist.LocalRows, hm.a.Ws.Hist.LocalSel = "", nil, -1
 }
 
-func hasLocalHist(a *App) bool { return a.LocalHist() != nil }
+func hasLocalHist(a *App) bool { return a.Hist().LocalHist() != nil }
 
 // CanShowLocalHistory 是当前标签是磁盘上的文件（命令 file.localHistory）。
-func (a *App) CanShowLocalHistory() bool {
-	d := a.CurrentDoc()
-	return a.LocalHist() != nil && d != nil && d.Kind == docs.File && d.Abs != "" && d.Snapshot == 0
+func (hm HistMod) CanShowLocalHistory() bool {
+	d := hm.a.Ed().CurrentDoc()
+	return hm.LocalHist() != nil && d != nil && d.Kind == docs.File && d.Abs != "" && d.Snapshot == 0
 }
 
 // OpenLocalCompare 打开 abs 的本地历史 e ↔ 工作区里的 abs 的只读比较标签（同一条再点切过去）；pin 为 false 是预览标签。
-func (a *App) OpenLocalCompare(abs string, e history.Entry, pin bool) *docs.Doc {
-	s := a.LocalHist()
+func (hm HistMod) OpenLocalCompare(abs string, e history.Entry, pin bool) *docs.Doc {
+	s := hm.LocalHist()
 	if s == nil {
 		return nil
 	}
 	p, err := s.ContentPath(abs, e)
 	if err != nil {
-		a.Fail(i18n.T("读本地历史失败"), err)
+		hm.a.Fail(i18n.T("读本地历史失败"), err)
 		return nil
 	}
 	d := docs.NewCompare(p, abs, nil)
 	d.Snapshot = e.T
 	name := filepath.Base(abs)
 	d.Title = i18n.Tf("%s · %s 的本地历史 ↔ %s", name, LocalStamp(e.Time()), name)
-	return a.openCompareAs(d, pin)
+	return hm.a.Tree().openCompareAs(d, pin)
 }
 
 // LocalCompareFile 是本地历史比较标签比的那个工作区文件（d.Right）所在的仓库和路径，面包屑用；
 // 不是这种标签、或文件在仓库外时 r 为 nil。
-func (a *App) LocalCompareFile(d *docs.Doc) (r *Repo, rel string) {
+func (hm HistMod) LocalCompareFile(d *docs.Doc) (r *Repo, rel string) {
 	if d.Kind != docs.Compare || d.Snapshot == 0 {
 		return nil, ""
 	}
-	return a.repoOfPath(d.Compare.Right)
+	return hm.a.Palette().repoOfPath(d.Compare.Right)
 }
 
 // RestoreSnapshot 是本地历史比较标签上的"恢复到这一份"：d.Right 恢复到 d.Snapshot 那一条。
-func (a *App) RestoreSnapshot(d *docs.Doc) {
-	s := a.LocalHist()
+func (hm HistMod) RestoreSnapshot(d *docs.Doc) {
+	s := hm.LocalHist()
 	if s == nil || d.Snapshot == 0 {
 		return
 	}
 	for _, e := range s.Load(d.Compare.Right).Entries {
 		if e.T == d.Snapshot {
-			a.RestoreLocal(d.Compare.Right, e)
+			hm.RestoreLocal(d.Compare.Right, e)
 			return
 		}
 	}
-	a.Ws.Toast = i18n.T("这一条本地历史已经没有了")
+	hm.a.Ws.Toast = i18n.T("这一条本地历史已经没有了")
 }
 
 // OpenLocalFile 只读地打开 abs 的本地历史 e（右键"在编辑器中打开"）：标题 "a.go · 14:32"，不进会话、最近打开。
-func (a *App) OpenLocalFile(abs string, e history.Entry) *docs.Doc {
-	s := a.LocalHist()
+func (hm HistMod) OpenLocalFile(abs string, e history.Entry) *docs.Doc {
+	s := hm.LocalHist()
 	if s == nil {
 		return nil
 	}
 	p, err := s.ContentPath(abs, e)
 	if err != nil {
-		a.Fail(i18n.T("读本地历史失败"), err)
+		hm.a.Fail(i18n.T("读本地历史失败"), err)
 		return nil
 	}
 	d := docs.NewPath(p)
-	if old := a.reuse(d.Key(), true); old != nil {
+	if old := hm.a.Ed().reuse(d.Key(), true); old != nil {
 		return old
 	}
 	d.Snapshot = e.T
@@ -316,123 +316,123 @@ func (a *App) OpenLocalFile(abs string, e history.Entry) *docs.Doc {
 	if l := highlight.LanguageFor(abs); l != nil { // 内容文件没有扩展名，语言按原来的文件认
 		d.Lang = l.Name
 	}
-	a.addDoc(d, true)
-	a.loadDoc(d)
+	hm.a.Ed().addDoc(d, true)
+	hm.a.Ed().loadDoc(d)
 	return d
 }
 
 // RestoreLocal 把 abs 恢复到本地历史里的 e（比较标签的"恢复到这一份"、右键）：先把磁盘上现在的记一条"恢复前"，
 // 再写回那份（权限照旧），开着的标签重读。开着的标签有没保存的改动先问。
-func (a *App) RestoreLocal(abs string, e history.Entry) {
-	s := a.LocalHist()
+func (hm HistMod) RestoreLocal(abs string, e history.Entry) {
+	s := hm.LocalHist()
 	if s == nil {
 		return
 	}
 	run := func() {
 		data, err := s.Content(abs, e)
 		if err != nil {
-			a.Fail(i18n.T("恢复失败"), err)
+			hm.a.Fail(i18n.T("恢复失败"), err)
 			return
 		}
 		mode := os.FileMode(0o644)
 		if fi, err := os.Stat(abs); err == nil {
 			mode = fi.Mode().Perm()
-			a.recordLocal(abs, history.WhyRestore)
+			hm.recordLocal(abs, history.WhyRestore)
 		}
 		if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
-			a.Fail(i18n.T("恢复失败"), err)
+			hm.a.Fail(i18n.T("恢复失败"), err)
 			return
 		}
 		if err := os.WriteFile(abs, data, mode); err != nil {
-			a.Fail(i18n.T("恢复失败"), err)
+			hm.a.Fail(i18n.T("恢复失败"), err)
 			return
 		}
-		a.afterLocalWrite(abs)
-		a.Ws.Toast = i18n.Tf("已恢复到 %s 的那一份（恢复前的留在本地历史里）", LocalStamp(e.Time()))
+		hm.afterLocalWrite(abs)
+		hm.a.Ws.Toast = i18n.Tf("已恢复到 %s 的那一份（恢复前的留在本地历史里）", LocalStamp(e.Time()))
 	}
-	if slices.ContainsFunc(a.AllDocs(), func(d *docs.Doc) bool { return d.Kind == docs.File && d.Abs == abs && d.Modified() }) {
-		a.AskDanger(i18n.Tf("%s 有没保存的改动，恢复会丢掉它们", filepath.Base(abs)), i18n.T("磁盘上现在的那份会留在本地历史里。"), i18n.T("恢复"), run)
+	if slices.ContainsFunc(hm.a.Ed().AllDocs(), func(d *docs.Doc) bool { return d.Kind == docs.File && d.Abs == abs && d.Modified() }) {
+		hm.a.AskDanger(i18n.Tf("%s 有没保存的改动，恢复会丢掉它们", filepath.Base(abs)), i18n.T("磁盘上现在的那份会留在本地历史里。"), i18n.T("恢复"), run)
 		return
 	}
 	run()
 }
 
 // afterLocalWrite 是从本地历史写回 abs 之后：开着的标签重读，所在仓库重读状态，右栏的条目刷新。
-func (a *App) afterLocalWrite(abs string) {
-	for _, d := range a.AllDocs() {
+func (hm HistMod) afterLocalWrite(abs string) {
+	for _, d := range hm.a.Ed().AllDocs() {
 		if d.Kind == docs.File && d.Abs == abs || d.Kind == docs.Compare && (d.Abs == abs || d.Compare.Right == abs) {
-			a.Reload(d)
+			hm.a.Ed().Reload(d)
 		}
 	}
-	if r, rel := a.repoOfPath(abs); r != nil {
-		a.RefreshRepo(r, WhySave)
-		a.SearchFilesChanged(r, []string{rel}, false)
+	if r, rel := hm.a.Palette().repoOfPath(abs); r != nil {
+		hm.a.Repos().RefreshRepo(r, WhySave)
+		hm.a.Search().SearchFilesChanged(r, []string{rel}, false)
 	}
-	a.localChanged(abs)
+	hm.localChanged(abs)
 }
 
 // DeleteLocal 删 abs 的一条本地历史（右键"删除这一条"），开着它的比较标签关掉。
-func (a *App) DeleteLocal(abs string, e history.Entry) {
-	if s := a.LocalHist(); s != nil {
+func (hm HistMod) DeleteLocal(abs string, e history.Entry) {
+	if s := hm.LocalHist(); s != nil {
 		if err := s.Delete(abs, e.T); err != nil {
-			a.Fail(i18n.T("没能删掉"), err)
+			hm.a.Fail(i18n.T("没能删掉"), err)
 		}
-		for _, d := range slices.Clone(a.AllDocs()) { // CloseDoc 改 Editor.Docs
+		for _, d := range slices.Clone(hm.a.Ed().AllDocs()) { // CloseDoc 改 Editor.Docs
 			if d.Snapshot == e.T && (d.Compare.Right == abs || d.Kind == docs.File) {
-				a.CloseDoc(d)
+				hm.a.Ed().CloseDoc(d)
 			}
 		}
-		a.localChanged(abs)
+		hm.localChanged(abs)
 	}
 }
 
 // ClearLocal 问过之后删掉 abs 的全部本地历史（右键"清除这个文件的本地历史…"）。
-func (a *App) ClearLocal(abs string) {
-	s := a.LocalHist()
+func (hm HistMod) ClearLocal(abs string) {
+	s := hm.LocalHist()
 	if s == nil {
 		return
 	}
 	n := len(s.Load(abs).Entries)
-	a.AskDanger(i18n.Tf("清除 %s 的本地历史？", filepath.Base(abs)), i18n.Tn("%d 条都会删掉，不能撤销。", n), i18n.T("清除"), func() {
+	hm.a.AskDanger(i18n.Tf("清除 %s 的本地历史？", filepath.Base(abs)), i18n.Tn("%d 条都会删掉，不能撤销。", n), i18n.T("清除"), func() {
 		if err := s.Clear(abs); err != nil {
-			a.Fail(i18n.T("没能清除"), err)
+			hm.a.Fail(i18n.T("没能清除"), err)
 		}
-		a.localChanged(abs)
+		hm.localChanged(abs)
 	})
 }
 
 // ClearAllLocalHistory 是"清理本地历史…"（file.clearLocalHistory）：问过之后删掉整个 history 目录。
-func (a *App) ClearAllLocalHistory() {
-	s := a.LocalHist()
+func (hm HistMod) ClearAllLocalHistory() {
+	s := hm.LocalHist()
 	if s == nil {
 		return
 	}
 	size, n := s.Usage()
 	if n == 0 {
-		a.Ws.Toast = i18n.T("还没有本地历史")
+		hm.a.Ws.Toast = i18n.T("还没有本地历史")
 		return
 	}
-	a.AskDanger(i18n.Tn("删掉全部 %d 个文件的本地历史（%s）？", n, docs.HumanSize(size)), i18n.T("比较、恢复都用不了了，不能撤销。"), i18n.T("全部删掉"), func() {
+	hm.a.AskDanger(i18n.Tn("删掉全部 %d 个文件的本地历史（%s）？", n, docs.HumanSize(size)), i18n.T("比较、恢复都用不了了，不能撤销。"), i18n.T("全部删掉"), func() {
 		if err := s.ClearAll(); err != nil {
-			a.Fail(i18n.T("没能清除"), err)
+			hm.a.Fail(i18n.T("没能清除"), err)
 		}
-		a.Ws.Hist.localUsage = localUsage{}
-		for _, r := range a.Ws.Repos {
+		hm.a.Ws.Hist.localUsage = localUsage{}
+		for _, r := range hm.a.Ws.Repos {
 			if r.Hist.localFor != "" {
-				a.loadLocal(r)
+				hm.loadLocal(r)
 			}
 		}
-		if a.Ws.Hist.LocalPath != "" {
-			a.Ws.Hist.LocalRows = nil
+		if hm.a.Ws.Hist.LocalPath != "" {
+			hm.a.Ws.Hist.LocalRows = nil
 		}
-		a.Ws.Toast = i18n.T("已清除本地历史")
+		hm.a.Ws.Toast = i18n.T("已清除本地历史")
 	})
 }
 
 // deletedItems 是 ">restore 名字"（"从本地历史恢复文件…"）：本地历史里记过、磁盘上已经没有的文件，最近的在前，
 // 路径模糊匹配；右边"3 条 · 昨天"。
-func (a *App) deletedItems(q string) ([]PaletteItem, string) {
-	s := a.LocalHist()
+func (hm HistMod) deletedItems(q string) ([]PaletteItem, string) {
+	s := hm.LocalHist()
 	if s == nil {
 		return nil, i18n.T("没有状态目录，不记本地历史")
 	}
@@ -454,14 +454,14 @@ func (a *App) deletedItems(q string) ([]PaletteItem, string) {
 }
 
 // RestoreDeleted 把本地历史里 abs 最新的一份写回 abs（目录不在就建；路径又有了先问要不要覆盖），再打开它。
-func (a *App) RestoreDeleted(abs string) {
-	s := a.LocalHist()
+func (hm HistMod) RestoreDeleted(abs string) {
+	s := hm.LocalHist()
 	if s == nil {
 		return
 	}
 	e, ok := s.Load(abs).Latest()
 	if !ok {
-		a.Ws.Toast = i18n.Tf("本地历史里没有 %s", filepath.Base(abs))
+		hm.a.Ws.Toast = i18n.Tf("本地历史里没有 %s", filepath.Base(abs))
 		return
 	}
 	run := func() {
@@ -471,20 +471,20 @@ func (a *App) RestoreDeleted(abs string) {
 		}
 		if err == nil {
 			if _, serr := os.Stat(abs); serr == nil {
-				a.recordLocal(abs, history.WhyRestore)
+				hm.recordLocal(abs, history.WhyRestore)
 			}
 			err = os.WriteFile(abs, data, 0o644)
 		}
 		if err != nil {
-			a.Fail(i18n.T("恢复失败"), err)
+			hm.a.Fail(i18n.T("恢复失败"), err)
 			return
 		}
-		a.afterLocalWrite(abs)
-		a.OpenPath(abs)
-		a.Ws.Toast = i18n.Tf("已恢复 %s（%s 的那一份）", filepath.Base(abs), LocalStamp(e.Time()))
+		hm.afterLocalWrite(abs)
+		hm.a.Ed().OpenPath(abs)
+		hm.a.Ws.Toast = i18n.Tf("已恢复 %s（%s 的那一份）", filepath.Base(abs), LocalStamp(e.Time()))
 	}
 	if _, err := os.Lstat(abs); err == nil {
-		a.AskDanger(i18n.Tf("%s 又有了，覆盖它？", filepath.Base(abs)), i18n.T("磁盘上现在的那份会留在本地历史里。"), i18n.T("覆盖"), run)
+		hm.a.AskDanger(i18n.Tf("%s 又有了，覆盖它？", filepath.Base(abs)), i18n.T("磁盘上现在的那份会留在本地历史里。"), i18n.T("覆盖"), run)
 		return
 	}
 	run()
@@ -499,18 +499,18 @@ type localUsage struct {
 }
 
 // LocalUsage 是本地历史占了多少、记了几个文件（设置页那行）；ok 为假是还没算出来（在后台算着）。
-func (a *App) LocalUsage() (bytes int64, files int, ok bool) {
-	u := &a.Ws.Hist.localUsage
-	if s := a.LocalHist(); s != nil && !u.running && time.Since(u.at) > 10*time.Second {
+func (hm HistMod) LocalUsage() (bytes int64, files int, ok bool) {
+	u := &hm.a.Ws.Hist.localUsage
+	if s := hm.LocalHist(); s != nil && !u.running && time.Since(u.at) > 10*time.Second {
 		u.running = true
 		// 换了工作区：新的那份自己再算，这次的不往里写
-		core.Go(wsScope(a), func(context.Context) (localUsage, error) {
+		core.Go(wsScope(hm.a), func(context.Context) (localUsage, error) {
 			b, n := s.Usage()
 			return localUsage{bytes: b, files: n}, nil
 		}, func(got localUsage, err error) {
 			if err == nil {
 				got.at = time.Now()
-				a.Ws.Hist.localUsage = got
+				hm.a.Ws.Hist.localUsage = got
 			}
 		})
 	}
@@ -518,8 +518,8 @@ func (a *App) LocalUsage() (bytes int64, files int, ok bool) {
 }
 
 // LocalHistDir 是本地历史的目录（设置页的"在访达中显示"）；没有时建出来，访达才有东西可指。
-func (a *App) LocalHistDir() string {
-	s := a.LocalHist()
+func (hm HistMod) LocalHistDir() string {
+	s := hm.LocalHist()
 	if s == nil {
 		return ""
 	}

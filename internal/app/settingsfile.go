@@ -24,88 +24,88 @@ import (
 // 设置还是 state.json 里的 settings 一份（workspace.Settings），这里只是换几种方式看它、改它。
 
 // ZoomFactor 是界面缩放给 c.SetZoom 的倍数（100% 是 1）。每个窗口（工作台、设置、关于）每帧自己设一次：mygo 的缩放是按窗口的。
-func (a *App) ZoomFactor() float32 { return float32(a.W.Shared.Settings.ZoomPercent()) / 100 }
+func (ps PrefsMod) ZoomFactor() float32 { return float32(ps.a.W.Shared.Settings.ZoomPercent()) / 100 }
 
 // SetZoom 把界面缩放换成 p%（夹到 50–300），所有窗口一起，存进设置；提示一行 "125%"。
 // 不走 Clamp：设置窗口里正在填的终端配置不能被它丢掉。
-func (a *App) SetZoom(p int) {
+func (ps PrefsMod) SetZoom(p int) {
 	p = min(max(p, workspace.ZoomSteps[0]), workspace.ZoomSteps[len(workspace.ZoomSteps)-1])
 	if p == 100 {
 		p = 0
 	}
-	a.W.Shared.Settings.Zoom = p
-	a.SettingsChanged()
-	a.Ws.Toast = fmt.Sprintf("%d%%", a.W.Shared.Settings.ZoomPercent())
+	ps.a.W.Shared.Settings.Zoom = p
+	ps.SettingsChanged()
+	ps.a.Ws.Toast = fmt.Sprintf("%d%%", ps.a.W.Shared.Settings.ZoomPercent())
 }
 
 // ZoomIn、ZoomOut 是 ⌘=、⌘-：缩放表里比现在大 / 小的下一档（现在不在表上的，比如设置里填的 105，也是挨着的那档），到头了不动。
-func (a *App) ZoomIn() {
-	cur := a.W.Shared.Settings.ZoomPercent()
+func (ps PrefsMod) ZoomIn() {
+	cur := ps.a.W.Shared.Settings.ZoomPercent()
 	for _, z := range workspace.ZoomSteps {
 		if z > cur {
-			a.SetZoom(z)
+			ps.SetZoom(z)
 			return
 		}
 	}
-	a.SetZoom(cur)
+	ps.SetZoom(cur)
 }
 
-func (a *App) ZoomOut() {
-	cur := a.W.Shared.Settings.ZoomPercent()
+func (ps PrefsMod) ZoomOut() {
+	cur := ps.a.W.Shared.Settings.ZoomPercent()
 	for i := len(workspace.ZoomSteps) - 1; i >= 0; i-- {
 		if z := workspace.ZoomSteps[i]; z < cur {
-			a.SetZoom(z)
+			ps.SetZoom(z)
 			return
 		}
 	}
-	a.SetZoom(cur)
+	ps.SetZoom(cur)
 }
 
 // ZoomReset 是 ⌘0：回到 100%（已经是 100% 就不动）。
-func (a *App) ZoomReset() {
-	if a.Zoomed() {
-		a.SetZoom(100)
+func (ps PrefsMod) ZoomReset() {
+	if ps.Zoomed() {
+		ps.SetZoom(100)
 	}
 }
 
 // Zoomed 是界面缩放不是 100%（⌘0 能用、状态栏有缩放的那一格）。
-func (a *App) Zoomed() bool { return a.W.Shared.Settings.ZoomPercent() != 100 }
+func (ps PrefsMod) Zoomed() bool { return ps.a.W.Shared.Settings.ZoomPercent() != 100 }
 
 // OpenSettingsDoc 在编辑器区开设置文档（settings.json：全部设置键，零值也写），键盘给它；已经开着就切过去，
 // 没改过的按现在的设置重新生成。⌘S 是套用（applySettingsDoc），不写盘。
-func (a *App) OpenSettingsDoc() {
-	text := string(workspace.SettingsJSON(a.W.Shared.Settings))
-	if d := a.reuse(docs.Key{Kind: docs.SettingsDoc}, true); d != nil {
+func (ps PrefsMod) OpenSettingsDoc() {
+	text := string(workspace.SettingsJSON(ps.a.W.Shared.Settings))
+	if d := ps.a.Ed().reuse(docs.Key{Kind: docs.SettingsDoc}, true); d != nil {
 		if !d.Modified() {
 			d.SetSettingsText(text)
 		}
 	} else {
-		a.addDoc(docs.NewSettingsDoc(text), true)
+		ps.a.Ed().addDoc(docs.NewSettingsDoc(text), true)
 	}
-	a.RequestFocus(FocusEditor)
+	ps.a.Win().RequestFocus(FocusEditor)
 }
 
 // RegenSettingsDoc 是设置文档上面那条的“恢复成现在的设置”：内容换回现在的设置。改了没保存的先问（换了不能撤销）。
-func (a *App) RegenSettingsDoc(d *docs.Doc) {
+func (ps PrefsMod) RegenSettingsDoc(d *docs.Doc) {
 	regen := func() {
-		d.SetSettingsText(string(workspace.SettingsJSON(a.W.Shared.Settings)))
-		a.Ws.Toast = i18n.T("已换回现在的设置")
+		d.SetSettingsText(string(workspace.SettingsJSON(ps.a.W.Shared.Settings)))
+		ps.a.Ws.Toast = i18n.T("已换回现在的设置")
 	}
 	if !d.Modified() {
 		regen()
 		return
 	}
-	a.AskDanger(i18n.T("丢掉设置文档里的改动？"), i18n.T("内容换回现在的设置，这里没保存的改动不能撤销。"), i18n.T("丢掉改动"), regen)
+	ps.a.AskDanger(i18n.T("丢掉设置文档里的改动？"), i18n.T("内容换回现在的设置，这里没保存的改动不能撤销。"), i18n.T("丢掉改动"), regen)
 }
 
 // syncSettingsDocs 让没改过的设置文档跟上现在的设置（设置窗口、⌘=、导入改了之后，SettingsChanged 里调）：
 // 不然开着一份旧的，改别的键一保存就把刚改的盖回去。改过没保存的不动（保存时整份套上，提示里报改了几项）。
-func (a *App) syncSettingsDocs() {
+func (ps PrefsMod) syncSettingsDocs() {
 	var text string
-	for _, d := range a.AllDocs() {
+	for _, d := range ps.a.Ed().AllDocs() {
 		if d.Kind == docs.SettingsDoc && !d.Modified() {
 			if text == "" {
-				text = string(workspace.SettingsJSON(a.W.Shared.Settings))
+				text = string(workspace.SettingsJSON(ps.a.W.Shared.Settings))
 			}
 			d.SetSettingsText(text)
 		}
@@ -114,26 +114,26 @@ func (a *App) syncSettingsDocs() {
 
 // applySettingsDoc 是设置文档的保存（WriteDoc 里分出来的，不写盘）：严格地解（不认识的键、类型不对的值报错、
 // 光标跳到出错的地方，什么都不改），Clamp，整份换成它，所有窗口套上、存进 state.json；内容换成规范格式（Clamp 过的），算已保存。
-func (a *App) applySettingsDoc(d *docs.Doc) error {
+func (ps PrefsMod) applySettingsDoc(d *docs.Doc) error {
 	s, err := workspace.ParseSettings([]byte(d.Buf.String()))
 	if err != nil {
 		var se *workspace.SettingsError
 		if errors.As(err, &se) && se.Line > 0 {
 			d.JumpTo(docs.Jump{Line: se.Line - 1, Col: se.Col - 1})
 		}
-		a.Fail(i18n.T("settings.json 不对"), settingsErrText(err))
+		ps.a.Fail(i18n.T("settings.json 不对"), settingsErrText(err))
 		return err
 	}
 	s.Clamp()
-	n := len(workspace.ChangedKeys(a.W.Shared.Settings, s))
-	a.W.Shared.Settings = s
+	n := len(workspace.ChangedKeys(ps.a.W.Shared.Settings, s))
+	ps.a.W.Shared.Settings = s
 	d.SetSettingsText(string(workspace.SettingsJSON(s)))
 	if n > 0 {
-		a.SettingsChanged()
+		ps.SettingsChanged()
 	}
-	a.Ws.Toast = i18n.T("设置没变")
+	ps.a.Ws.Toast = i18n.T("设置没变")
 	if n > 0 {
-		a.Ws.Toast = i18n.Tn("已应用 %d 项设置", n)
+		ps.a.Ws.Toast = i18n.Tn("已应用 %d 项设置", n)
 	}
 	return nil
 }
@@ -189,28 +189,28 @@ func SettingsExport(s workspace.Settings, now time.Time) []byte {
 
 // ExportSettings 是"导出设置…"：系统的存储面板（默认 ~/Downloads/grove-settings.json），写全部设置；parent 是面板挂在哪个窗口上
 // （设置窗口的 ⋯ 菜单里点的挂设置窗口，命令面板来的挂工作台窗口）。
-func (a *App) ExportSettings(parent *mygo.Window) {
+func (ps PrefsMod) ExportSettings(parent *mygo.Window) {
 	def := "grove-settings.json"
 	if home, err := os.UserHomeDir(); err == nil {
 		def = filepath.Join(home, "Downloads", def)
 	}
-	data := SettingsExport(a.W.Shared.Settings, time.Now())
-	save := a.W.Host.SaveDialog
+	data := SettingsExport(ps.a.W.Shared.Settings, time.Now())
+	save := ps.a.W.Host.SaveDialog
 	// 不挂工作区：面板可能挂在设置窗口上，换了工作区用户选好的文件也照样写
-	core.Go(keepScope(a), func(context.Context) (string, error) {
+	core.Go(keepScope(ps.a), func(context.Context) (string, error) {
 		return save(mygo.SaveDialogOptions{Parent: parent, Title: i18n.T("导出设置"), DefaultPath: def, ButtonLabel: i18n.T("导出"),
 			Filters: []mygo.FileFilter{{Name: "JSON", Extensions: []string{"json"}}}, CreateDirectories: true})
 	}, func(path string, err error) {
 		switch {
 		case err != nil:
-			a.Fail(i18n.T("没能导出设置"), err)
+			ps.a.Fail(i18n.T("没能导出设置"), err)
 		case path == "": // 取消了
 		default:
 			if err := os.WriteFile(path, data, 0o644); err != nil {
-				a.Fail(i18n.T("没能导出设置"), err)
+				ps.a.Fail(i18n.T("没能导出设置"), err)
 				return
 			}
-			a.Ws.Toast = i18n.Tf("已导出到 %s", tildePath(path))
+			ps.a.Ws.Toast = i18n.Tf("已导出到 %s", tildePath(path))
 		}
 	})
 }
@@ -218,14 +218,14 @@ func (a *App) ExportSettings(parent *mygo.Window) {
 // ImportSettings 是"导入设置…"：系统的打开面板挑一个 JSON（导出的文件；有 "settings" 键的取它，所以整份 state.json 也行，
 // 不然整个对象当设置），宽松地读（不认识的键、类型不对的跳过、数出来），Clamp，和现在一样就只提示；不一样先问
 // （列出会改的几项、跳过了几个键），确认了整份换成它。问的卡在工作台窗口里，从设置窗口点的先把工作台窗口叫到前面。
-func (a *App) ImportSettings(parent *mygo.Window) {
-	open := a.W.Host.OpenDialog
+func (ps PrefsMod) ImportSettings(parent *mygo.Window) {
+	open := ps.a.W.Host.OpenDialog
 	type picked struct {
 		paths []string
 		data  []byte
 	}
 	// 不挂工作区：设置是全局的，面板可能挂在设置窗口上
-	core.Go(keepScope(a), func(context.Context) (picked, error) {
+	core.Go(keepScope(ps.a), func(context.Context) (picked, error) {
 		paths, err := open(mygo.OpenDialogOptions{Parent: parent, Title: i18n.T("导入设置"), ButtonLabel: i18n.T("导入"),
 			Filters: []mygo.FileFilter{{Name: "JSON", Extensions: []string{"json"}}}})
 		var data []byte
@@ -236,30 +236,30 @@ func (a *App) ImportSettings(parent *mygo.Window) {
 	}, func(p picked, err error) {
 		switch {
 		case err != nil:
-			a.Fail(i18n.T("没能导入设置"), err)
+			ps.a.Fail(i18n.T("没能导入设置"), err)
 		case len(p.paths) == 0: // 取消了
 		default:
-			if parent != nil && a.W.Win != nil && parent != a.W.Win {
-				a.W.Win.Focus()
+			if parent != nil && ps.a.W.Win != nil && parent != ps.a.W.Win {
+				ps.a.W.Win.Focus()
 			}
-			a.importSettings(p.data)
+			ps.importSettings(p.data)
 		}
 	})
 }
 
 // importSettings 是 ImportSettings 读到文件之后的那半。
-func (a *App) importSettings(data []byte) {
+func (ps PrefsMod) importSettings(data []byte) {
 	s, ignored, err := workspace.ReadSettingsFile(data)
 	if err != nil {
-		a.Fail(i18n.T("没能导入设置"), settingsErrText(err))
+		ps.a.Fail(i18n.T("没能导入设置"), settingsErrText(err))
 		return
 	}
 	s.Clamp()
-	changed := workspace.ChangedKeys(a.W.Shared.Settings, s)
+	changed := workspace.ChangedKeys(ps.a.W.Shared.Settings, s)
 	if len(changed) == 0 {
-		a.Ws.Toast = i18n.T("和现在的设置一样")
+		ps.a.Ws.Toast = i18n.T("和现在的设置一样")
 		if len(ignored) > 0 {
-			a.Ws.Toast += " · " + i18n.Tn("忽略了 %d 个不认识的键", len(ignored))
+			ps.a.Ws.Toast += " · " + i18n.Tn("忽略了 %d 个不认识的键", len(ignored))
 		}
 		return
 	}
@@ -267,24 +267,24 @@ func (a *App) importSettings(data []byte) {
 	if len(ignored) > 0 {
 		msg += i18n.Tn("；忽略了 %d 个不认识的键", len(ignored))
 	}
-	a.AskDanger(i18n.T("导入设置？"), msg+i18n.T("。现在的设置整份换掉，不合并。"), i18n.T("导入"), func() {
-		a.W.Shared.Settings = s
-		a.SettingsChanged()
-		a.Ws.Toast = i18n.Tn("已导入 %d 项设置", len(changed))
+	ps.a.AskDanger(i18n.T("导入设置？"), msg+i18n.T("。现在的设置整份换掉，不合并。"), i18n.T("导入"), func() {
+		ps.a.W.Shared.Settings = s
+		ps.SettingsChanged()
+		ps.a.Ws.Toast = i18n.Tn("已导入 %d 项设置", len(changed))
 	})
 }
 
 // ResetSettings 是"恢复默认设置…"：先问（几项会回到默认），确认了整份换成零值（默认）。问的卡在工作台窗口里。
-func (a *App) ResetSettings() {
-	n := len(workspace.ChangedKeys(a.W.Shared.Settings, workspace.Settings{}))
+func (ps PrefsMod) ResetSettings() {
+	n := len(workspace.ChangedKeys(ps.a.W.Shared.Settings, workspace.Settings{}))
 	if n == 0 {
-		a.Ws.Toast = i18n.T("已经是默认设置")
+		ps.a.Ws.Toast = i18n.T("已经是默认设置")
 		return
 	}
-	a.AskDanger(i18n.T("恢复默认设置？"), i18n.Tn("%d 项会回到默认（界面语言和缩放也会）；不能撤销，想留一份先导出。", n), i18n.T("恢复默认"), func() {
-		a.W.Shared.Settings = workspace.Settings{}
-		a.SettingsChanged()
-		a.Ws.Toast = i18n.T("已恢复默认设置")
+	ps.a.AskDanger(i18n.T("恢复默认设置？"), i18n.Tn("%d 项会回到默认（界面语言和缩放也会）；不能撤销，想留一份先导出。", n), i18n.T("恢复默认"), func() {
+		ps.a.W.Shared.Settings = workspace.Settings{}
+		ps.SettingsChanged()
+		ps.a.Ws.Toast = i18n.T("已恢复默认设置")
 	})
 }
 
@@ -331,3 +331,9 @@ func SettingNames(keys []string, n int) string {
 	}
 	return s
 }
+
+// PrefsMod 是设置模块：设置、settings.json、自定义快捷键（33 个方法，原来挂在 App 上）。零值不能用：从 App.Prefs() 拿。
+type PrefsMod struct{ a *App }
+
+// Prefs 是设置模块：设置、settings.json、自定义快捷键。
+func (a *App) Prefs() PrefsMod { return PrefsMod{a} }

@@ -41,17 +41,17 @@ func referenceGlobs(name string) string {
 
 // FindReferences 找 d 里 off 处的名字的引用：语言服务器开着、就绪时问它，结果在面板里；不然在整个工作区里搜这个名字
 // （整词、区分大小写、同一种语言的文件），结果在侧栏的搜索里。
-func (a *App) FindReferences(d *docs.Doc, off int) {
+func (lm LSPMod) FindReferences(d *docs.Doc, off int) {
 	if !CanGoToDefinition(d) {
 		return
 	}
 	word, _, _ := identAt(d.Buf, off)
 	if word == "" {
-		a.Ws.Toast = i18n.T("光标不在名字上")
+		lm.a.Ws.Toast = i18n.T("光标不在名字上")
 		return
 	}
-	if a.lspReferences(d, off, word) { // 语言服务器开着、就绪时先问它（lspsym.go），不行再按名字搜
+	if lm.lspReferences(d, off, word) { // 语言服务器开着、就绪时先问它（lspsym.go），不行再按名字搜
 		return
 	}
-	a.findReferencesByName(d, word)
+	lm.a.Search().findReferencesByName(d, word)
 }

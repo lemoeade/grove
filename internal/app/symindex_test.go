@@ -41,14 +41,14 @@ func TestSymbolIndex(t *testing.T) {
 		t.Helper()
 		p.Text = "#" + q
 		wait("建索引", func() bool {
-			a.UpdatePalette()
+			a.Palette().UpdatePalette()
 			return a.Ws.Repos[0].Files.Loaded && a.Ws.Repos[1].Files.Loaded && ix.files != nil && !ix.building
 		})
-		a.UpdatePalette()
+		a.Palette().UpdatePalette()
 		return symLocs(p.Items)
 	}
 
-	a.OpenPalette("#")
+	a.Palette().OpenPalette("#")
 	if got := find("main"); !slices.Equal(got, []string{"main one/main.go:3", "main two/tool.py:1"}) {
 		t.Fatalf("#main：%q（%q）", got, p.Note)
 	}
@@ -70,7 +70,7 @@ func TestSymbolIndex(t *testing.T) {
 	later := time.Now().Add(time.Hour)
 	os.WriteFile(filepath.Join(one.Root, "pkg/lib.go"), []byte("package pkg\n\nfunc Lib2() {}\n"), 0o644)
 	os.Chtimes(filepath.Join(one.Root, "pkg/lib.go"), later, later)
-	a.symFilesChanged(a.Ws.Repos[0], []string{"pkg"}, false)
+	a.LSP().symFilesChanged(a.Ws.Repos[0], []string{"pkg"}, false)
 	if got := find("lib"); !slices.Equal(got, []string{"Lib2 one/pkg/lib.go:3"}) {
 		t.Errorf("改了之后 #lib：%q", got)
 	}
@@ -81,7 +81,7 @@ func TestSymbolIndex(t *testing.T) {
 	os.WriteFile(filepath.Join(one.Root, "main.go"), []byte("package main\n\nfunc main() {}\n\nfunc renamed() {}\n"), 0o644)
 	os.Chtimes(filepath.Join(one.Root, "main.go"), later, later)
 	before := ix.files[filepath.Join(one.Root, "notes.md")]
-	a.symFilesChanged(a.Ws.Repos[0], nil, true)
+	a.LSP().symFilesChanged(a.Ws.Repos[0], nil, true)
 	if got := find("helper"); len(got) != 0 {
 		t.Errorf("删掉的 helper 还在：%q", got)
 	}
@@ -94,7 +94,7 @@ func TestSymbolIndex(t *testing.T) {
 
 	// 文件列表里没了：去掉
 	os.Remove(filepath.Join(two.Root, "tool.py"))
-	a.LoadFiles(a.Ws.Repos[1])
+	a.Tree().LoadFiles(a.Ws.Repos[1])
 	wait("重读文件列表", func() bool {
 		return a.Ws.Repos[1].Files.Loaded && !slices.Contains(a.Ws.Repos[1].Files.Paths, "tool.py")
 	})
@@ -103,7 +103,7 @@ func TestSymbolIndex(t *testing.T) {
 	}
 
 	// 开着的文件：用标签的大纲（改了没存的也算），不重复列
-	d := a.OpenFile(a.Ws.Repos[0], "main.go", true)
+	d := a.Ed().OpenFile(a.Ws.Repos[0], "main.go", true)
 	wait("读 main.go", func() bool { return d.Buf != nil && !d.Loading })
 	d.Buf.Edit(text.Edit{Start: d.Buf.Len(), End: d.Buf.Len(), Text: "\nfunc unsaved() {}\n"})
 	if got := find("unsaved"); !slices.Equal(got, []string{"unsaved one/main.go:7"}) {
@@ -115,16 +115,16 @@ func TestSymbolIndex(t *testing.T) {
 
 	// 回车打开文件跳到那一行，记进最近跳过的
 	find("lib2")
-	a.AcceptPalette(0)
-	if cur := a.CurrentDoc(); cur == nil || cur.Rel != "pkg/lib.go" || p.Open {
+	a.Palette().AcceptPalette(0)
+	if cur := a.Ed().CurrentDoc(); cur == nil || cur.Rel != "pkg/lib.go" || p.Open {
 		t.Fatalf("回车没打开 pkg/lib.go：%+v", cur)
 	}
-	cur := a.CurrentDoc()
+	cur := a.Ed().CurrentDoc()
 	wait("读 lib.go", func() bool { return cur.Buf != nil })
 	if pos, _ := cur.Cursor(); pos.Line != 2 {
 		t.Errorf("光标在 %+v，应在 Lib2 那行", pos)
 	}
-	a.OpenPalette("#")
+	a.Palette().OpenPalette("#")
 	if got := find(""); !slices.Equal(got, []string{"Lib2 one/pkg/lib.go:3"}) || !strings.Contains(p.Note, "名字@符号") {
 		t.Errorf("空查询应列最近跳过的符号：%q %q", got, p.Note)
 	}
@@ -133,12 +133,12 @@ func TestSymbolIndex(t *testing.T) {
 	a2, wait2 := newTestApp(t, testutil.Workspace(t, one.Root, two.Root))
 	t.Cleanup(a2.Close)
 	a2.W.Proc.MaxIndexSymbols = 3 // 这时盘上一共 5 个符号
-	a2.OpenPalette("#")
+	a2.Palette().OpenPalette("#")
 	wait2("建索引", func() bool {
-		a2.UpdatePalette()
+		a2.Palette().UpdatePalette()
 		return a2.Ws.Repos[0].Files.Loaded && a2.Ws.Repos[1].Files.Loaded && a2.Ws.lsps.syms.files != nil && !a2.Ws.lsps.syms.building
 	})
-	a2.UpdatePalette()
+	a2.Palette().UpdatePalette()
 	if ix2 := &a2.Ws.lsps.syms; !ix2.capped || ix2.count > 3 || !strings.HasPrefix(a2.Ws.Palette.Note, "索引太大，只建了前 ") {
 		t.Errorf("封顶：capped %v，%d 个符号，提示 %q", ix2.capped, ix2.count, a2.Ws.Palette.Note)
 	}

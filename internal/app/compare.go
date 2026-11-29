@@ -21,25 +21,25 @@ type Compare struct {
 }
 
 // MarkCompareFrom 把 cm 标成比较起点（提交右键"标记为比较起点"）。
-func (a *App) MarkCompareFrom(r *Repo, cm git.Commit) {
+func (hm HistMod) MarkCompareFrom(r *Repo, cm git.Commit) {
 	r.Hist.CompareFrom = &cm
-	a.Ws.Toast = i18n.Tf("起点：%s，再在另一个提交上右键“与 %s 比较”", cm.Short, cm.Short)
+	hm.a.Ws.Toast = i18n.Tf("起点：%s，再在另一个提交上右键“与 %s 比较”", cm.Short, cm.Short)
 }
 
 // CompareCommits 比较同一个仓库的两个提交：时间早的当起点（同一时间的保持点的顺序），在后台读它们之间改了的文件。
 // 右栏换到"当前仓库"视图（比较段只在那里），列表滚到比较段。
-func (a *App) CompareCommits(r *Repo, from, to git.Commit) {
+func (hm HistMod) CompareCommits(r *Repo, from, to git.Commit) {
 	if to.Date.Before(from.Date) {
 		from, to = to, from
 	}
-	a.UseRepo(r)
-	a.SetHistAll(false)
+	hm.a.UseRepo(r)
+	hm.SetHistAll(false)
 	h := &r.Hist
 	cp := &Compare{From: from, To: to, Loading: true, Open: true}
 	keepHistSel(r, func() { h.Compare = cp })
-	a.ListDo(ListHistory, ScrollStart, 1)
+	hm.a.Win().ListDo(ListHistory, ScrollStart, 1)
 	root := r.Root
-	core.Go(repoScope(a, r), func(ctx context.Context) ([]git.Change, error) {
+	core.Go(repoScope(hm.a, r), func(ctx context.Context) ([]git.Change, error) {
 		return git.DiffFiles(ctx, root, from.Hash, to.Hash)
 	}, func(fs []git.Change, err error) {
 		if h.Compare != cp || r.gone() { // 读的时候清掉了、又比了别的
@@ -47,7 +47,7 @@ func (a *App) CompareCommits(r *Repo, from, to git.Commit) {
 		}
 		if err != nil {
 			keepHistSel(r, func() { h.Compare = nil })
-			a.Fail(i18n.T("比较提交失败"), err)
+			hm.a.Fail(i18n.T("比较提交失败"), err)
 			return
 		}
 		keepHistSel(r, func() { cp.Files, cp.Loading = fs, false })
@@ -55,14 +55,14 @@ func (a *App) CompareCommits(r *Repo, from, to git.Commit) {
 }
 
 // ToggleCompare 展开 / 收起比较段的文件（点它的标题、回车）。
-func (a *App) ToggleCompare(r *Repo) {
+func (hm HistMod) ToggleCompare(r *Repo) {
 	if cp := r.Hist.Compare; cp != nil {
 		keepHistSel(r, func() { cp.Open = !cp.Open })
 	}
 }
 
 // ClearCompare 不再比较（胶囊的 ×、比较段的右键）。起点留着，还能和别的提交比。
-func (a *App) ClearCompare(r *Repo) {
+func (hm HistMod) ClearCompare(r *Repo) {
 	keepHistSel(r, func() { r.Hist.Compare = nil })
 }
 

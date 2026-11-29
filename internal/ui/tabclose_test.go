@@ -18,10 +18,10 @@ func TestTabDirtyDot(t *testing.T) {
 	r0.Commit("初始提交")
 	a, tt, wait := newUI(t, testutil.Workspace(t, r0.Root), "")
 	r := a.Ws.Repos[0]
-	a.RefreshRepo(r, app.WhyManual)
+	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
-	db := a.OpenFile(r, "b.txt", true)
-	d := a.OpenFile(r, "a.txt", true)
+	db := a.Ed().OpenFile(r, "b.txt", true)
+	d := a.Ed().OpenFile(r, "a.txt", true)
 	wait("两个文件读进来", func() bool { tt.Frame(); return d.Buf != nil && db.Buf != nil })
 	tt.Move(1, 1) // 指针不在标签上
 	tt.Frame()

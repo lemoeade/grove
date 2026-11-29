@@ -23,14 +23,14 @@ type shownDoc struct {
 
 // shownDocs 是这一帧编辑器组里画出来的当前标签（底栏最大化时主区不画，一个也没有）。
 func (a *App) shownDocs() []shownDoc {
-	if a.BottomMaxed() {
+	if a.Win().BottomMaxed() {
 		return nil
 	}
 	var out []shownDoc
-	for _, g := range a.Groups() {
-		ds, sel := a.GroupDocs(g)
+	for _, g := range a.Ed().Groups() {
+		ds, sel := a.Ed().GroupDocs(g)
 		if sel >= 0 && sel < len(ds) && ds[sel] != nil {
-			out = append(out, shownDoc{ds[sel], g == a.FocusedGroup()})
+			out = append(out, shownDoc{ds[sel], g == a.Ed().FocusedGroup()})
 		}
 	}
 	return out
@@ -39,7 +39,7 @@ func (a *App) shownDocs() []shownDoc {
 // BeginFrame 在建树之前：跑完每帧都要对一遍的同步，画的时候看到的就是这一帧的样子。
 func (a *App) BeginFrame() {
 	a.SyncMenu()
-	a.AutoSaveTick()
+	a.Ed().AutoSaveTick()
 	a.Ws.Tree.beginFrame()
 	a.Ws.Term.beginFrame()
 	if !a.W.Lay.BottomBar {
@@ -60,7 +60,7 @@ func (a *App) docFrame(d *docs.Doc, focused bool) {
 	switch d.Kind {
 	case docs.Diff:
 		if d.Info == "" && d.ImgDiff == nil && !d.Loading {
-			a.BindDiffEdit(d)
+			a.Ops().BindDiffEdit(d)
 		}
 		return
 	case docs.ReplacePreview, docs.RefactorPreview, docs.Compare, docs.Rebase, docs.Term, docs.MDPreview:
@@ -69,13 +69,13 @@ func (a *App) docFrame(d *docs.Doc, focused bool) {
 	if d.Loading || d.Info != "" || d.Image != nil || d.Buf == nil || d.Preview {
 		return
 	}
-	a.SyncInlineBlame(d, focused) // 设置里开着行内 blame：光标行末尾那一条（只在键盘所在那组的当前标签上）
-	a.SyncProblems(d)             // 检查报的问题：这个文件的变了才重设诊断
-	a.SyncLSP(d)                  // 语言服务器：开着的语言第一次看见时交过去，改了发改动
-	a.SnipTick(d)                 // 代码片段：补全里选了的认出来开始跳位，跳位会话跟着改动挪
-	a.CompleteTick(d)             // 词补全：敲完一个整词时列表里拿掉它，回车好换行
-	a.LSPTick(d)                  // 语言服务器：补全不全时接着问、签名帮助跟着打字、大纲换成服务器的（没开时什么都不做）
-	a.SyncPeek(d)                 // 就地卡跟上光标，块没了就关
+	a.Hist().SyncInlineBlame(d, focused) // 设置里开着行内 blame：光标行末尾那一条（只在键盘所在那组的当前标签上）
+	a.Probs().SyncProblems(d)            // 检查报的问题：这个文件的变了才重设诊断
+	a.LSP().SyncLSP(d)                   // 语言服务器：开着的语言第一次看见时交过去，改了发改动
+	a.LSP().SnipTick(d)                  // 代码片段：补全里选了的认出来开始跳位，跳位会话跟着改动挪
+	a.LSP().CompleteTick(d)              // 词补全：敲完一个整词时列表里拿掉它，回车好换行
+	a.LSP().LSPTick(d)                   // 语言服务器：补全不全时接着问、签名帮助跟着打字、大纲换成服务器的（没开时什么都不做）
+	a.Ed().SyncPeek(d)                   // 就地卡跟上光标，块没了就关
 }
 
 // AfterFrame 排一件这一帧画完再做的事（比如在列表的行循环里选了"移除仓库"：等列表画完再改列表）。
@@ -93,7 +93,7 @@ func (a *App) EndFrame() bool {
 		}
 		redraw = true
 	}
-	if a.FollowCurrent() {
+	if a.Tree().FollowCurrent() {
 		redraw = true
 	}
 	shown := a.shownDocs()
@@ -105,7 +105,7 @@ func (a *App) EndFrame() bool {
 
 // RevealDoc 是标签菜单的"在文件树里显示"：切到它的仓库、在树里选中它。
 func (a *App) RevealDoc(d *docs.Doc) {
-	r := a.RepoOf(d)
+	r := a.Ed().RepoOf(d)
 	if r == nil {
 		return
 	}
@@ -114,7 +114,7 @@ func (a *App) RevealDoc(d *docs.Doc) {
 			a.SelectRepo(i)
 		}
 	}
-	a.Reveal(r, d.Rel)
+	a.Tree().Reveal(r, d.Rel)
 }
 
 // 界面每帧报回来的这一帧的情形（指针在哪行、键盘在不在文件树、有没有行在拖）：应用据此分点击和按键、

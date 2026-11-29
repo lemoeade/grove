@@ -20,7 +20,7 @@ func mergeUI(t *testing.T, base, ours, theirs string) (*app.App, *app.Repo, *wui
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
 	r := a.Ws.Repos[0]
 	a.Exec("view.git")
-	a.RefreshRepo(r, app.WhyManual)
+	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	if r.Status.Conflicts != 1 {
 		t.Fatalf("应有 1 个冲突: %+v", r.Status)
@@ -33,7 +33,7 @@ func mergeUI(t *testing.T, base, ours, theirs string) (*app.App, *app.Repo, *wui
 func TestMergeBar(t *testing.T) {
 	a, r, tt, wait := mergeUI(t, "a\n2\n3\n4\n5\n6\n7\nz\n",
 		"a\n我的二\n3\n4\n5\n6\n我的七\nz\n", "a\n他们的二\n3\n4\n5\n6\n他们的七\nz\n")
-	d := a.OpenFile(r, "c.txt", true)
+	d := a.Ed().OpenFile(r, "c.txt", true)
 	wait("读文件", func() bool { return d.Buf != nil })
 	tt.Frame()
 	mustText(t, tt, "第 1 / 2 处冲突")
@@ -66,7 +66,7 @@ func TestMergeBar(t *testing.T) {
 	// 键盘在编辑器里：⌃⌥2 用他们的（编辑器的 OnInput 接 ⌃⌥ 的键）
 	if !tt.Focused("编辑 c.txt") {
 		mustClick(t, tt, "编辑 c.txt")
-		a.GoToConflict(d, 1)
+		a.Ops().GoToConflict(d, 1)
 		tt.Frame()
 	}
 	tt.Key(wui.Ctrl|wui.Alt, wui.Key2)
@@ -99,13 +99,13 @@ func TestConflictRowOpensEditor(t *testing.T) {
 	x, y := row.X+row.W/2, row.Y+row.H/2
 
 	mustClickRow(t, tt, "c.txt")
-	wait("打开文件", func() bool { d := a.CurrentDoc(); return d != nil && d.Buf != nil })
+	wait("打开文件", func() bool { d := a.Ed().CurrentDoc(); return d != nil && d.Buf != nil })
 	tt.Frame()
-	if d := a.CurrentDoc(); d.Kind != docs.File || d.Rel != "c.txt" {
+	if d := a.Ed().CurrentDoc(); d.Kind != docs.File || d.Rel != "c.txt" {
 		t.Fatalf("单击冲突行应开文件，开的是 %v %q", d.Kind, d.Title)
 	}
 	mustText(t, tt, "第 1 / 1 处冲突")
-	if uitest.GitSel(a) < 0 || a.GitRows()[uitest.GitSel(a)].Change.Kind != git.Conflict {
+	if uitest.GitSel(a) < 0 || a.Git().GitRows()[uitest.GitSel(a)].Change.Kind != git.Conflict {
 		t.Errorf("Git 栏的冲突行应还选着: %d", uitest.GitSel(a))
 	}
 
@@ -121,7 +121,7 @@ func TestConflictRowOpensEditor(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if d := a.CurrentDoc(); d.Kind != docs.Diff || d.Change.Code != 'U' {
+	if d := a.Ed().CurrentDoc(); d.Kind != docs.Diff || d.Change.Code != 'U' {
 		t.Fatalf("应开 HEAD ↔ 工作区的 Diff: %v %q", d.Kind, d.Title)
 	}
 
@@ -131,14 +131,14 @@ func TestConflictRowOpensEditor(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	s := a.CurrentDoc()
+	s := a.Ed().CurrentDoc()
 	if s.Kind != docs.Diff || s.Change.Code != 'S' || s.Title != "c.txt（两边）" {
 		t.Fatalf("应开两边的 diff: %v %q", s.Kind, s.Title)
 	}
 	wait("读两边", func() bool { return !s.Loading })
 	tt.Frame()
 	mustText(t, tt, "我们的（:2）↔ 他们的（:3）")
-	if n := len(a.AllDocs()); n != 3 {
+	if n := len(a.Ed().AllDocs()); n != 3 {
 		t.Errorf("应有文件、HEAD Diff、两边 diff 三个标签，有 %d 个", n)
 	}
 

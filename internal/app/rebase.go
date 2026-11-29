@@ -26,10 +26,10 @@ func RebaseTitle(r *Repo, n int) string {
 
 // OpenRebase 开交互式变基向导：从 HEAD 到 cm 的提交排成计划（最老的在上面，全是 pick），开成一个标签、键盘给它。
 // 什么都不跑，直到点"开始变基"。这个仓库已经开着向导的：没开始的换成新的范围，跑着 / 停着的只切过去。
-func (a *App) OpenRebase(r *Repo, cm git.Commit) {
-	commits, why := a.RebaseRange(r, cm)
+func (om OpsMod) OpenRebase(r *Repo, cm git.Commit) {
+	commits, why := om.a.Hist().RebaseRange(r, cm)
 	if why != "" {
-		a.Ws.Toast = why
+		om.a.Ws.Toast = why
 		return
 	}
 	plan := &docs.RebasePlan{Head: r.Extra.Head}
@@ -41,38 +41,38 @@ func (a *App) OpenRebase(r *Repo, cm git.Commit) {
 		plan.Steps = append(plan.Steps, docs.RebaseStep{Commit: c, Pushed: r.Extra.Pushed(c.Hash), Orig: i})
 	}
 	d := docs.NewRebase(r.Root, RebaseTitle(r, len(commits)), plan)
-	if old := a.reuse(d.Key(), true); old != nil {
+	if old := om.a.Ed().reuse(d.Key(), true); old != nil {
 		if p := old.Rebase; p.Running || p.Stopped && !p.Ended {
-			a.Ws.Toast = i18n.T("这个仓库的变基还没结束")
-			a.RequestFocus(FocusEditor)
+			om.a.Ws.Toast = i18n.T("这个仓库的变基还没结束")
+			om.a.Win().RequestFocus(FocusEditor)
 			return
 		}
-		a.dropRebaseFiles(old.Rebase)
+		om.dropRebaseFiles(old.Rebase)
 		old.Rebase, old.Title = plan, d.Title
 		d = old
 	} else {
-		a.addDoc(d, true)
+		om.a.Ed().addDoc(d, true)
 	}
 	plan.Defaults()
-	a.RequestFocus(FocusEditor)
+	om.a.Win().RequestFocus(FocusEditor)
 }
 
 // canRebaseHere 是命令"交互式变基…"能不能用。
 func canRebaseHere(a *App) bool {
-	r, cm, ok := a.RebaseCommit()
+	r, cm, ok := a.Hist().RebaseCommit()
 	if !ok {
 		return false
 	}
-	return a.RebaseWhy(r, cm) == ""
+	return a.Ops().RebaseWhy(r, cm) == ""
 }
 
 // RebaseHere 是命令"交互式变基…"：对右栏历史里选中的提交开向导。
-func (a *App) RebaseHere() {
-	if r, cm, ok := a.RebaseCommit(); ok {
-		a.OpenRebase(r, cm)
+func (om OpsMod) RebaseHere() {
+	if r, cm, ok := om.a.Hist().RebaseCommit(); ok {
+		om.OpenRebase(r, cm)
 		return
 	}
-	a.Ws.Toast = i18n.T("先在右栏的历史里选一个提交")
+	om.a.Ws.Toast = i18n.T("先在右栏的历史里选一个提交")
 }
 
 // RebaseResult 是做完以后剩几个提交（drop、squash、fixup 都不算）。
@@ -144,12 +144,12 @@ func RebaseProblem(p *docs.RebasePlan) string {
 }
 
 // SetRebaseAction 把第 i 步设成 x（第一条之类前面没有能并入的，不能 squash / fixup）。
-func (a *App) SetRebaseAction(p *docs.RebasePlan, i int, x docs.RebaseAction) {
+func (om OpsMod) SetRebaseAction(p *docs.RebasePlan, i int, x docs.RebaseAction) {
 	if p.Running || p.Stopped || i < 0 || i >= len(p.Steps) {
 		return
 	}
 	if x.Melds() && !CanMeld(p, i) {
-		a.Ws.Toast = i18n.T("前面没有能并入的提交")
+		om.a.Ws.Toast = i18n.T("前面没有能并入的提交")
 		return
 	}
 	s := &p.Steps[i]
@@ -161,7 +161,7 @@ func (a *App) SetRebaseAction(p *docs.RebasePlan, i int, x docs.RebaseAction) {
 }
 
 // MoveRebaseStep 把第 i 步挪 by 格（-1 往上一格）。
-func (a *App) MoveRebaseStep(p *docs.RebasePlan, i, by int) {
+func (om OpsMod) MoveRebaseStep(p *docs.RebasePlan, i, by int) {
 	if p.Running || p.Stopped {
 		return
 	}
@@ -171,7 +171,7 @@ func (a *App) MoveRebaseStep(p *docs.RebasePlan, i, by int) {
 }
 
 // ResetRebase 把计划换回开的时候（全是 pick、原来的顺序）。
-func (a *App) ResetRebase(p *docs.RebasePlan) {
+func (om OpsMod) ResetRebase(p *docs.RebasePlan) {
 	if p.Running || p.Stopped {
 		return
 	}
@@ -273,50 +273,50 @@ func removeFiles(files []string) {
 }
 
 // dropRebaseFiles 删掉计划写过的临时文件。
-func (a *App) dropRebaseFiles(p *docs.RebasePlan) {
+func (om OpsMod) dropRebaseFiles(p *docs.RebasePlan) {
 	removeFiles(p.Files)
 	p.Files = nil
 }
 
 // StartRebase 是向导上的"开始变基"：先问一次（历史会重写、推送过的要强制推送、停下时交给横幅），确认后跑。
-func (a *App) StartRebase(d *docs.Doc) {
-	r, p := a.RepoOf(d), d.Rebase
+func (om OpsMod) StartRebase(d *docs.Doc) {
+	r, p := om.a.Ed().RepoOf(d), d.Rebase
 	if r == nil || p == nil {
 		return
 	}
 	p.Defaults()
 	if why := RebaseProblem(p); why != "" {
-		a.Ws.Toast = why
+		om.a.Ws.Toast = why
 		return
 	}
 	switch {
 	case r.Extra.Ongoing != git.NoOp:
-		a.Ws.Toast = i18n.T("有进行中的操作")
+		om.a.Ws.Toast = i18n.T("有进行中的操作")
 		return
 	case r.Extra.Head != p.Head:
-		a.Ws.Toast = i18n.T("仓库的 HEAD 变了，从历史里重新开一次向导")
+		om.a.Ws.Toast = i18n.T("仓库的 HEAD 变了，从历史里重新开一次向导")
 		return
 	}
 	n := len(p.Steps)
 	msg := i18n.Tn("这 %d 个提交会换成新的 %d 个（新的哈希）。", n, RebaseResult(p))
-	ask := a.Ask
+	ask := om.a.Ask
 	if k := RebasePushed(p); k > 0 { // 改写推送过的提交：红的确认（和修改、撤销推送过的提交一样）
 		msg += i18n.Tn("其中 %d 个已经推送过，做完要强制推送（Git 菜单 → 强制推送）。", k)
-		ask = a.AskDanger
+		ask = om.a.AskDanger
 	}
 	if r.Status.Staged+r.Status.Unstaged > 0 {
 		msg += i18n.T("没提交的改动先自动贮藏，做完再恢复。")
 	}
 	msg += i18n.T("有冲突或停在 edit 时会停下来，在 Git 栏的横幅里继续、跳过或放弃。")
-	ask(i18n.Tn("改写 %s 的 %d 个提交？", r.Name, n), msg, i18n.T("开始变基"), func() { a.runRebase(r, d) })
+	ask(i18n.Tn("改写 %s 的 %d 个提交？", r.Name, n), msg, i18n.T("开始变基"), func() { om.runRebase(r, d) })
 }
 
 // runRebase 写好 todo、排进仓库的队列：git rebase -i --autostash <Base>（根提交是 --root）。
-func (a *App) runRebase(r *Repo, d *docs.Doc) {
+func (om OpsMod) runRebase(r *Repo, d *docs.Doc) {
 	p := d.Rebase
 	todo, files, err := writeRebaseFiles(p)
 	if err != nil {
-		a.Fail(i18n.T("写变基的计划失败"), err)
+		om.a.Fail(i18n.T("写变基的计划失败"), err)
 		return
 	}
 	args, from := []string{"rebase", "-i", "--autostash"}, "--root"
@@ -340,27 +340,27 @@ func (a *App) runRebase(r *Repo, d *docs.Doc) {
 		}
 		switch {
 		case stopped: // 冲突、edit、exec 失败：横幅接手，临时文件留到变基结束（后面的 exec 还要读）
-			a.Log(r, o.Cmd, logText(out, nil), false)
+			om.a.Log(r, o.Cmd, logText(out, nil), false)
 			p.Stopped, p.Reason = true, rebaseReason(out)
-			a.Ws.Toast = i18n.Tf("变基停下了：%s", p.Reason)
+			om.a.Ws.Toast = i18n.Tf("变基停下了：%s", p.Reason)
 		case errors.Is(err, git.ErrCanceled):
-			a.Log(r, o.Cmd, canceledText(out, label, nil), true)
-			a.Ws.Toast = i18n.Tf("已取消：%s", label)
-			a.dropRebaseFiles(p)
+			om.a.Log(r, o.Cmd, canceledText(out, label, nil), true)
+			om.a.Ws.Toast = i18n.Tf("已取消：%s", label)
+			om.dropRebaseFiles(p)
 		case err != nil:
-			a.Log(r, o.Cmd, logText(out, err), true)
-			a.Fail(i18n.Tf("%s失败", label), err)
-			a.dropRebaseFiles(p)
+			om.a.Log(r, o.Cmd, logText(out, err), true)
+			om.a.Fail(i18n.Tf("%s失败", label), err)
+			om.dropRebaseFiles(p)
 		default:
-			a.Log(r, o.Cmd, logText(out, nil), false)
-			a.dropRebaseFiles(p)
-			a.Ws.Toast = i18n.Tn("变基完成：%d 个提交 → %d 个", n, m)
-			if a.GroupOf(d) != nil {
-				a.RemoveDoc(d)
+			om.a.Log(r, o.Cmd, logText(out, nil), false)
+			om.dropRebaseFiles(p)
+			om.a.Ws.Toast = i18n.Tn("变基完成：%d 个提交 → %d 个", n, m)
+			if om.a.Ed().GroupOf(d) != nil {
+				om.a.Ed().RemoveDoc(d)
 			}
 		}
 	}
-	a.enqueue(r, o)
+	om.enqueue(r, o)
 }
 
 // rebaseReason 从 git 的输出里认出为什么停下。
@@ -378,7 +378,7 @@ func rebaseReason(out string) string {
 
 // followRebase 在状态重读后跟上仓库：停下的变基在横幅里继续完了或放弃了（不再是变基中），向导标成结束、删临时文件
 // （向导关了也一样，计划记在 r.rebase 上）。
-func (a *App) followRebase(r *Repo) {
+func (om OpsMod) followRebase(r *Repo) {
 	p := r.rebase
 	if p == nil || p.Running || r.Extra.Ongoing == git.Rebasing {
 		return
@@ -388,5 +388,5 @@ func (a *App) followRebase(r *Repo) {
 	}
 	r.rebase = nil
 	p.Ended = true
-	a.dropRebaseFiles(p)
+	om.dropRebaseFiles(p)
 }

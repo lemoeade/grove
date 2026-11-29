@@ -95,9 +95,13 @@ func firstLine(s string) string {
 	return s
 }
 
-// lspStatusActs 是 lspStatus 要应用做的事（*app.App 满足它）。
-type lspStatusActs interface {
+// lspStatusAppActs 是 lspStatus 要应用做的事（*app.App 满足它）。
+type lspStatusAppActs interface {
 	Exec(id string)
+}
+
+// lspStatusLSPActs 是 lspStatus 要语言服务器模块做的事（app.LSPMod 满足它）。
+type lspStatusLSPActs interface {
 	LSPRestart(names ...string)
 	LSPStatuses() []app.LSPServerInfo
 	LSPStop(names ...string)
@@ -105,8 +109,8 @@ type lspStatusActs interface {
 }
 
 // lspStatus 是状态栏的语言服务器那一项（当前标签有开着的语言服务器时；主服务器、附加的几个合成一项）。
-func lspStatus(ws *wsView, act lspStatusActs, c *wui.Context) {
-	ins := act.LSPStatuses()
+func lspStatus(ws *wsView, actApp lspStatusAppActs, actLSP lspStatusLSPActs, c *wui.Context) {
+	ins := actLSP.LSPStatuses()
 	if len(ins) == 0 {
 		return
 	}
@@ -154,31 +158,35 @@ func lspStatus(ws *wsView, act lspStatusActs, c *wui.Context) {
 		wui.Text(c, strings.Join(shown, ", ")).FontSize(10.5).TextColor(fg).SingleLine().Shrink(0)
 	})
 	key := strings.Join(names, ",")
-	menuButton(ws, c, x, menuOwner{"status.lsp", key}, func(m menu) { lspMenu(act, m, names) })
+	menuButton(ws, c, x, menuOwner{"status.lsp", key}, func(m menu) { lspMenu(actApp, actLSP, m, names) })
 }
 
-// lspMenuActs 是 lspMenu 要应用做的事（*app.App 满足它）。
-type lspMenuActs interface {
+// lspMenuAppActs 是 lspMenu 要应用做的事（*app.App 满足它）。
+type lspMenuAppActs interface {
 	Exec(id string)
+}
+
+// lspMenuLSPActs 是 lspMenu 要语言服务器模块做的事（app.LSPMod 满足它）。
+type lspMenuLSPActs interface {
 	LSPRestart(names ...string)
 	LSPStop(names ...string)
 	ShowLSPLog()
 }
 
 // lspMenu 是点状态栏语言服务器那一项弹的菜单：重启、停止都对这个文件的几个服务器一起。
-func lspMenu(act lspMenuActs, m menu, names []string) {
+func lspMenu(actApp lspMenuAppActs, actLSP lspMenuLSPActs, m menu, names []string) {
 	all := strings.Join(names, ", ")
 	if m.Item(i18n.Tf("重启 %s", all)).Chosen() {
-		act.LSPRestart(names...)
+		actLSP.LSPRestart(names...)
 	}
 	if m.Item(i18n.Tf("停止 %s", all)).Chosen() {
-		act.LSPStop(names...)
+		actLSP.LSPStop(names...)
 	}
 	m.Separator()
 	if shortcut(m.Item(i18n.T("显示语言服务器日志")), "lsp.log").Chosen() {
-		act.ShowLSPLog()
+		actLSP.ShowLSPLog()
 	}
 	if m.Item(i18n.T("语言服务器设置…")).Chosen() {
-		OpenSettingsPage(act.Exec, lspPageName)
+		OpenSettingsPage(actApp.Exec, lspPageName)
 	}
 }

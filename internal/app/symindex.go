@@ -101,15 +101,15 @@ func (ix *symIndex) drop(abs string) {
 }
 
 // SymbolIndexBuilding 是索引在后台建（或重新 stat）着，和这一轮的进度。
-func (a *App) SymbolIndexBuilding() (done, total int, ok bool) {
-	ix := &a.Ws.lsps.syms
+func (lm LSPMod) SymbolIndexBuilding() (done, total int, ok bool) {
+	ix := &lm.a.Ws.lsps.syms
 	return ix.done, ix.total, ix.building
 }
 
 // symFilesChanged 是 watch 报仓库 r 里 dirs 下面（full：说不清哪里）的文件变了、或在应用里保存了：
 // 索引建过的话记下来，下次用 "#" 时重新 stat 那些文件；面板正开着 "#" 就马上重算。
-func (a *App) symFilesChanged(r *Repo, dirs []string, full bool) {
-	ix := &a.Ws.lsps.syms
+func (lm LSPMod) symFilesChanged(r *Repo, dirs []string, full bool) {
+	ix := &lm.a.Ws.lsps.syms
 	if _, ok := ix.paths[r]; !ok {
 		return
 	}
@@ -128,7 +128,7 @@ func (a *App) symFilesChanged(r *Repo, dirs []string, full bool) {
 	if d.full {
 		d.dirs = nil
 	}
-	a.Ws.Palette.symbolsChanged()
+	lm.a.Ws.Palette.symbolsChanged()
 }
 
 // samePaths 是同一个 Files.Paths（文件列表只整个换掉、不改里面的，所以看底层数组就行）。
@@ -138,8 +138,8 @@ func samePaths(x, y []string) bool {
 
 // refreshSymbols 在算 "#" 的列表时调：没在建的话，把文件列表换了的、标脏的仓库里要读的文件交给后台。
 // 文件列表还没读好的仓库先跳过（读好了面板会重算，再调到这里）。
-func (a *App) refreshSymbols() {
-	ix := &a.Ws.lsps.syms
+func (lm LSPMod) refreshSymbols() {
+	ix := &lm.a.Ws.lsps.syms
 	if ix.building {
 		return
 	}
@@ -147,7 +147,7 @@ func (a *App) refreshSymbols() {
 		ix.files, ix.paths = map[string]*symFile{}, map[*Repo][]string{}
 	}
 	live := map[*Repo]bool{}
-	for _, r := range a.Ws.Repos {
+	for _, r := range lm.a.Ws.Repos {
 		live[r] = true
 	}
 	for abs, f := range ix.files {
@@ -162,7 +162,7 @@ func (a *App) refreshSymbols() {
 		}
 	}
 	var jobs []symJob
-	for _, r := range a.Ws.Repos {
+	for _, r := range lm.a.Ws.Repos {
 		if !r.Files.Loaded {
 			continue
 		}
@@ -204,7 +204,7 @@ func (a *App) refreshSymbols() {
 	}
 	stop := new(atomic.Bool)
 	ix.building, ix.stop, ix.done, ix.total = true, stop, 0, len(jobs)
-	up := a.W.Update
+	up := lm.a.W.Update
 	// 不用 core.Go：读到一批就回主线程并进去一批，回好几次
 	core.Spawn(func() {
 		out := make(chan symResult, 64)
@@ -231,10 +231,10 @@ func (a *App) refreshSymbols() {
 			if time.Since(last) >= symFlush {
 				b := batch
 				batch, last = nil, time.Now()
-				up(func() { a.mergeSymbols(b, stop, false) })
+				up(func() { lm.mergeSymbols(b, stop, false) })
 			}
 		}
-		up(func() { a.mergeSymbols(batch, stop, true) })
+		up(func() { lm.mergeSymbols(batch, stop, true) })
 	})
 }
 
@@ -271,8 +271,8 @@ func symEntries(flat []outline.Flat) []symEntry {
 }
 
 // mergeSymbols 把后台读好的一批并进索引（主线程）；符号到了 maxIndexSymbols 就叫后台停下，剩下的新文件不加。
-func (a *App) mergeSymbols(rs []symResult, stop *atomic.Bool, last bool) {
-	ix := &a.Ws.lsps.syms
+func (lm LSPMod) mergeSymbols(rs []symResult, stop *atomic.Bool, last bool) {
+	ix := &lm.a.Ws.lsps.syms
 	if ix.stop != stop {
 		return
 	}
@@ -290,7 +290,7 @@ func (a *App) mergeSymbols(rs []symResult, stop *atomic.Bool, last bool) {
 		if old != nil {
 			n -= len(old.syms)
 		}
-		if ix.count+n > a.W.Proc.MaxIndexSymbols {
+		if ix.count+n > lm.a.W.Proc.MaxIndexSymbols {
 			ix.capped = true
 			stop.Store(true)
 			continue
@@ -303,15 +303,15 @@ func (a *App) mergeSymbols(rs []symResult, stop *atomic.Bool, last bool) {
 	}
 	ix.ver++
 	if last {
-		a.defIndexed() // 跳到定义等着索引的，接着找
+		lm.defIndexed() // 跳到定义等着索引的，接着找
 	}
 }
 
 // workspaceSymbolItems 是 "#"：所有仓库里名字模糊匹配 q 的符号，分高的、路径短的、名字短的靠前，最多 maxSymbolItems 条；
 // q 为空时列最近跳过的符号。
-func (a *App) workspaceSymbolItems(q string) ([]PaletteItem, string) {
-	a.refreshSymbols()
-	ix := &a.Ws.lsps.syms
+func (lm LSPMod) workspaceSymbolItems(q string) ([]PaletteItem, string) {
+	lm.refreshSymbols()
+	ix := &lm.a.Ws.lsps.syms
 	progress := func(note string) string {
 		switch {
 		case ix.building:
@@ -325,7 +325,7 @@ func (a *App) workspaceSymbolItems(q string) ([]PaletteItem, string) {
 	if pat.Empty() {
 		var items []PaletteItem
 		for _, it := range ix.recent {
-			if a.RepoFor(it.repo.Root) == it.repo {
+			if lm.a.RepoFor(it.repo.Root) == it.repo {
 				items = append(items, it)
 			}
 		}
@@ -345,11 +345,11 @@ func (a *App) workspaceSymbolItems(q string) ([]PaletteItem, string) {
 	}
 	// 开着的文件用标签的大纲
 	open := map[string]bool{}
-	for _, d := range a.AllDocs() {
+	for _, d := range lm.a.Ed().AllDocs() {
 		if d.Kind != docs.File || d.Buf == nil || open[d.Abs] || !outline.Supported(d.Name()) {
 			continue
 		}
-		r, rel := a.repoOfPath(d.Abs)
+		r, rel := lm.a.Palette().repoOfPath(d.Abs)
 		if r == nil {
 			continue
 		}
@@ -361,7 +361,7 @@ func (a *App) workspaceSymbolItems(q string) ([]PaletteItem, string) {
 		}
 	}
 	live := map[*Repo]bool{}
-	for _, r := range a.Ws.Repos {
+	for _, r := range lm.a.Ws.Repos {
 		live[r] = true
 	}
 	for abs, f := range ix.files {
@@ -387,7 +387,7 @@ func (a *App) workspaceSymbolItems(q string) ([]PaletteItem, string) {
 		items[i] = PaletteItem{Kind: ItemSymbol, Text: h.s.Name, Hits: hits, Detail: h.s.Detail, Sym: h.s.Kind,
 			Loc: h.r.Name + "/" + h.rel + ":" + strconv.Itoa(int(h.s.Line)+1), repo: h.r, path: h.rel, jump: docs.Jump{Line: int(h.s.Line)}, at: true}
 	}
-	return a.lspWorkspaceMerge(q, items, progress(note)) // 语言服务器的接在后面（lspsym.go）
+	return lm.lspWorkspaceMerge(q, items, progress(note)) // 语言服务器的接在后面（lspsym.go）
 }
 
 // symHit 是 "#" 匹配上的一个符号。
@@ -405,8 +405,8 @@ func (x symHit) cmp(y symHit) int {
 }
 
 // noteSymbol 把刚跳过去的工作区符号记到最近跳过的最前面（只在内存里）。
-func (a *App) noteSymbol(it PaletteItem) {
-	ix := &a.Ws.lsps.syms
+func (lm LSPMod) noteSymbol(it PaletteItem) {
+	ix := &lm.a.Ws.lsps.syms
 	it.Hits = nil
 	ix.recent = slices.DeleteFunc(ix.recent, func(o PaletteItem) bool {
 		return o.repo == it.repo && o.path == it.path && o.jump == it.jump && o.Text == it.Text

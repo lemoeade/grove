@@ -93,17 +93,17 @@ func gedFile(a *app.App, c *wui.Context, d *docs.Doc, keys func(wui.InputEvent) 
 	g.SetBuffer(d.Buf, d.Buf.Language())
 	edPull(d)
 	t := c.Theme()
-	s := gedEditorStyle(a.EditorFont, t)
+	s := gedEditorStyle(a.MD().EditorFont, t)
 	s.Label = d.EditLabel() // “编辑 a.go”，和 mygo 的编辑器一样
 	s.Buf = d.Buf
 	s.ReadOnly = !edWritable(d)
 	s.Paste = func() string { return a.W.Proc.ReadClipboard() }
 	s.Copy = func(txt string) { a.W.Proc.CopyText(txt) }
 	s.Bindings = app.EditorBindings()
-	s.Indent = a.DocIndent(d)
+	s.Indent = a.Repos().DocIndent(d)
 	s.Whitespace = a.W.Shared.Settings.Whitespace
 	s.Guides = true
-	s.Wrap = a.WrapOf(d)
+	s.Wrap = a.MD().WrapOf(d)
 	if d.Hex { // 一行 16 字节对齐着看：偏移就是行号，不要行号列、折叠、小地图和缩进线（折行 WrapOf 已经关了）
 		s.NoGutter, s.Minimap, s.Guides = true, false, false
 	}
@@ -132,7 +132,7 @@ func gedFile(a *app.App, c *wui.Context, d *docs.Doc, keys func(wui.InputEvent) 
 	typed := false // 这次事件打的是标识符里的字：ged 插好以后要补全
 	trig := false  // 这次事件打的是语言服务器的补全触发字符（gopls 的 "."）：插好以后要补全
 	accept := func(it text.Completion) {
-		if a.AcceptCompletion(d, pop.Compl.Start, it) { // 语言服务器给的：按它的改动接（加 import 一起，一步撤销）
+		if a.LSP().AcceptCompletion(d, pop.Compl.Start, it) { // 语言服务器给的：按它的改动接（加 import 一起，一步撤销）
 			pop.CloseCompl()
 			return
 		}
@@ -149,11 +149,11 @@ func gedFile(a *app.App, c *wui.Context, d *docs.Doc, keys func(wui.InputEvent) 
 			switch {
 			case pop.Compl != nil:
 				pop.CloseCompl()
-				a.CancelCompletion(d)
+				a.LSP().CancelCompletion(d)
 				return true
 			case pop.Tip != nil:
 				pop.CloseTip()
-				a.CloseSignature(d)
+				a.LSP().CloseSignature(d)
 				return true
 			case g.Find.Open:
 				g.CloseFind()
@@ -180,13 +180,13 @@ func gedFile(a *app.App, c *wui.Context, d *docs.Doc, keys func(wui.InputEvent) 
 				}
 			case wui.KeyEscape:
 				pop.CloseCompl()
-				a.CancelCompletion(d)
+				a.LSP().CancelCompletion(d)
 				return true
 			}
 		}
 		if ev.Kind == wui.InputText {
 			typed = isWordText(ev.Text)
-			trig = !typed && a.CompletionTrigger(d, ev.Text)
+			trig = !typed && a.LSP().CompletionTrigger(d, ev.Text)
 			if !typed {
 				pop.CloseCompl()
 			}
@@ -198,26 +198,26 @@ func gedFile(a *app.App, c *wui.Context, d *docs.Doc, keys func(wui.InputEvent) 
 		if typed {
 			typed = false
 			if pop.Compl == nil {
-				edComplete(a.Complete, d, false)
+				edComplete(a.LSP().Complete, d, false)
 			}
 		}
 		if trig {
 			trig = false
-			edComplete(a.Complete, d, false)
+			edComplete(a.LSP().Complete, d, false)
 		}
 	}
-	s.Fallback = func(cmd text.Command) bool { return edFallback(a.W.Settings(), a, d, cmd) }
+	s.Fallback = func(cmd text.Command) bool { return edFallback(a.W.Settings(), a.LSP(), a.Palette(), d, cmd) }
 	s.Hover = func(line, off int) {
 		if line < 0 {
 			viewOf(d).edOut = true
 			return
 		}
 		viewOf(d).edOut = false
-		edHover(a.W.Settings(), a.HoverAt, a.LSPHover, d, d.Buf.Offset(text.Pos{Line: line, Col: off}))
+		edHover(a.W.Settings(), a.LSP().HoverAt, a.LSP().LSPHover, d, d.Buf.Offset(text.Pos{Line: line, Col: off}))
 	}
 	s.Changes = edChanges(d)
 	if len(s.Changes) > 0 {
-		s.GutterClick = func(line int) bool { return a.TogglePeek(d, line) }
+		s.GutterClick = func(line int) bool { return a.Ed().TogglePeek(d, line) }
 	}
 	s.Squiggles = edSquiggles(d, fullCodeTheme(t))
 	if in := app.BlameOf(d).Inlay; in.Text != "" && in.Offset <= d.Buf.Len() { // 行内 blame（a.SyncInlineBlame 算好的）
@@ -225,18 +225,18 @@ func gedFile(a *app.App, c *wui.Context, d *docs.Doc, keys func(wui.InputEvent) 
 		s.NoteColor = t.TextMuted
 	}
 	if app.CanGoToDefinition(d) {
-		s.Definition = func(line, off int) { a.GoToDefinition(d, d.Buf.Offset(text.Pos{Line: line, Col: off})) }
+		s.Definition = func(line, off int) { a.LSP().GoToDefinition(d, d.Buf.Offset(text.Pos{Line: line, Col: off})) }
 	}
 	// 冲突块染底色（mergeBar 在上面，⌃⌥1 / 2 / 3 这些键在 keys 里）
 	s.LineFill = conflictFill(t, d.ConflictBlocks())
 	if d.Kind == docs.SearchDoc { // 搜索编辑器：每一处涂上和结果列表一样的底，⌘点一行打开那个文件（双击、回车在 searchDocKeys）
 		s.LineMarks = searchLineMarks(d, t.Warning.Alpha(0.3))
-		s.Definition = func(line, off int) { a.OpenSearchHit(d, d.Offset(line, off)) }
+		s.Definition = func(line, off int) { a.Search().OpenSearchHit(d, d.Offset(line, off)) }
 	}
 	owner := menuOwner{"gedfile", d.Where()}
 	s.Menu = menuPointer(wsOf(a), c, g.Bounds(), owner, func(m menu) { gedFileMenu(a, m, d) })
 
-	blame := app.BlameOf(d).Show && a.CanBlame(d) // 开着 blame：编辑器左边留出装订线的宽，再在左边叠一列（blameColumn，按 LineTop 对齐）
+	blame := app.BlameOf(d).Show && a.Hist().CanBlame(d) // 开着 blame：编辑器左边留出装订线的宽，再在左边叠一列（blameColumn，按 LineTop 对齐）
 	if blame {
 		blameStaleBar(c, d)
 	}
@@ -249,14 +249,14 @@ func gedFile(a *app.App, c *wui.Context, d *docs.Doc, keys func(wui.InputEvent) 
 	row.Children(func() {
 		el = ged.View(c, gedFileKey{d}, g, s).Grow(1).MinWidth(0).Margin(0, 0, 0, left)
 		if blame {
-			blameColumn(wsOf(a), a, c, d, left, edBlameGeom(d))
+			blameColumn(wsOf(a), a.Hist(), a.Ed(), c, d, left, edBlameGeom(d))
 		}
 		var compl wui.Rect
 		if len(list) > 0 {
-			compl = edCompletionList(a, c, d, list, row, accept)
+			compl = edCompletionList(a.LSP(), a.MD(), c, d, list, row, accept)
 		}
 		if pop.Tip != nil {
-			edTipCard(winOf(a), a, c, d, row, compl)
+			edTipCard(winOf(a), a.MD(), a.LSP(), c, d, row, compl)
 		}
 		edPeekCard(a, c, d, row, left)
 	})
@@ -291,34 +291,38 @@ func bracketColors(t *wui.Theme) []wui.Color {
 	return []wui.Color{wui.Hex("#0431FA"), wui.Hex("#319331"), wui.Hex("#7B3814")}
 }
 
-// edFallbackActs 是 edFallback 要应用做的事（*app.App 满足它）。
-type edFallbackActs interface {
+// edFallbackLSPActs 是 edFallback 要语言服务器模块做的事（app.LSPMod 满足它）。
+type edFallbackLSPActs interface {
 	Complete(d *docs.Doc, req text.CompletionRequest)
 	GoToDefinition(d *docs.Doc, off int)
 	HoverAt(d *docs.Doc, off int) *app.Hover
 	LSPHover(d *docs.Doc, off int, then func(*app.Hover)) *app.Hover
+}
+
+// edFallbackPaletteActs 是 edFallback 要命令面板模块做的事（app.PaletteMod 满足它）。
+type edFallbackPaletteActs interface {
 	OpenPalette(prefix string)
 }
 
 // edFallback 是 ged 自己不做的命令：跳行开命令面板的 ":"，补全、跳到定义、悬停、丢弃这一块走 App。
-func edFallback(set *workspace.Settings, act edFallbackActs, d *docs.Doc, cmd text.Command) bool {
+func edFallback(set *workspace.Settings, actLSP edFallbackLSPActs, actPalette edFallbackPaletteActs, d *docs.Doc, cmd text.Command) bool {
 	edPush(d) // ged 刚挪过的光标先推给模型：下面问的是模型的光标
 	switch cmd {
 	case text.GoToLine:
-		act.OpenPalette(":")
+		actPalette.OpenPalette(":")
 		return true
 	case text.ShowCompletions:
-		edComplete(act.Complete, d, true)
+		edComplete(actLSP.Complete, d, true)
 		return true
 	case text.GoToDefinition:
 		if app.CanGoToDefinition(d) {
-			act.GoToDefinition(d, d.Caret())
+			actLSP.GoToDefinition(d, d.Caret())
 		}
 		return true
 	case text.ShowHover:
 		if app.CanGoToDefinition(d) {
 			viewOf(d).edOut = false
-			edHover(set, act.HoverAt, act.LSPHover, d, d.Caret())
+			edHover(set, actLSP.HoverAt, actLSP.LSPHover, d, d.Caret())
 		}
 		return true
 	case text.RevertHunk:
@@ -449,7 +453,7 @@ func edSquiggles(d *docs.Doc, ct *editor.Theme) []ged.Squiggle {
 
 // edPeekCard 是 ged 编辑器上改动的就地卡（点了改动竖条开的，和 mygo 编辑器的 peekCard 同一张卡）：卡顶在这一块下面；left 是编辑器左边让出的宽（blame 装订线）。
 func edPeekCard(a *app.App, c *wui.Context, d *docs.Doc, row wui.Element, left float32) {
-	h, i, n, ok := a.PeekHunk(d)
+	h, i, n, ok := a.Ed().PeekHunk(d)
 	if !ok {
 		return
 	}
@@ -481,7 +485,7 @@ func edPeekCard(a *app.App, c *wui.Context, d *docs.Doc, row wui.Element, left f
 	if rb := row.Bounds(); rb.H > 0 {
 		maxH = max(rb.H/3, 90)
 	}
-	peekCardAt(a, c, d, left+g.LineX(1)-g.Bounds().X-4, top, maxH, lh, check, h, i, n)
+	peekCardAt(a.Ed(), a.MD(), c, d, left+g.LineX(1)-g.Bounds().X-4, top, maxH, lh, check, h, i, n)
 }
 
 // edComplete 在光标处要补全（敲字时 explicit 是 false，⌃Space 是 true）：词、片段由 App 给（a.Complete → d.ShowCompletions）。
@@ -569,30 +573,34 @@ func subsequence(w, q string) bool {
 // edCompletionRows 是补全列表最多露几行（多的跟着选中的那项滚）。
 const edCompletionRows = 10
 
-// edCompletionListActs 是 edCompletionList 要应用做的事（*app.App 满足它）。
-type edCompletionListActs interface {
+// edCompletionListLSPActs 是 edCompletionList 要语言服务器模块做的事（app.LSPMod 满足它）。
+type edCompletionListLSPActs interface {
 	CompletionInfo(d *docs.Doc, it text.Completion) (app.CompletionInfo, bool)
-	EditorFont() wui.Font
 	LSPCompletions(d *docs.Doc) (items []text.Completion, incomplete bool)
 	ResolveCompletion(d *docs.Doc, it text.Completion)
+}
+
+// edCompletionListMDActs 是 edCompletionList 要Markdown 模块做的事（app.MDMod 满足它）。
+type edCompletionListMDActs interface {
+	EditorFont() wui.Font
 }
 
 // edCompletionList 画补全列表：贴在正在打的词下面（底下放不下放上面），选中的那行垫强调色，点一项接它。
 // 有语言服务器给的项时每项带种类记号、detail 靠右，选中的服务器项旁边有文档（lspcompl.go）。
 // 返回列表和文档盖住的那块（相对编辑器那一行；签名帮助躲开它），没画为空。
-func edCompletionList(act edCompletionListActs, c *wui.Context, d *docs.Doc, list []text.Completion, row wui.Element, accept func(text.Completion)) wui.Rect {
+func edCompletionList(actLSP edCompletionListLSPActs, actMD edCompletionListMDActs, c *wui.Context, d *docs.Doc, list []text.Completion, row wui.Element, accept func(text.Completion)) wui.Rect {
 	pop := app.PopupsOf(d)
 	t := c.Theme()
 	cl := pop.Compl
 	if cl.Sel >= 0 && cl.Sel < len(list) {
-		act.ResolveCompletion(d, list[cl.Sel]) // 语言服务器给的、还没文档的问它要（不支持 resolve 的什么都不做）
+		actLSP.ResolveCompletion(d, list[cl.Sel]) // 语言服务器给的、还没文档的问它要（不支持 resolve 的什么都不做）
 	}
 	p := d.Buf.Pos(cl.Start)
 	box, ok := viewOf(d).ed.CharBox(p.Line, p.Col)
 	if !ok {
 		return wui.Rect{}
 	}
-	font := act.EditorFont()
+	font := actMD.EditorFont()
 	rowH := box.H + 2
 	n := min(len(list), edCompletionRows)
 	h := float32(n)*rowH + 6
@@ -619,7 +627,7 @@ func edCompletionList(act edCompletionListActs, c *wui.Context, d *docs.Doc, lis
 		w = min(w, area.W)
 		left = max(0, min(left, area.W-w))
 	}
-	infos, rich := edComplInfos(act.CompletionInfo, act.LSPCompletions, d, list)
+	infos, rich := edComplInfos(actLSP.CompletionInfo, actLSP.LSPCompletions, d, list)
 	first := min(max(0, cl.Sel-n+1), len(list)-n)
 	frostFill(c, wui.Column(c.Key("edcompl")).Absolute().Left(left).Top(y).Width(w).Padding(3).Radius(ctlRadius), widgetBg(t)).
 		Border(1, t.Border).Shadow(shadowFloat()).Children(func() {
@@ -635,7 +643,7 @@ func edCompletionList(act edCompletionListActs, c *wui.Context, d *docs.Doc, lis
 			r.Children(func() {
 				if rich {
 					in, srv := infos[i]
-					edComplRichRow(act.EditorFont, c, it, in, srv)
+					edComplRichRow(actMD.EditorFont, c, it, in, srv)
 					return
 				}
 				wui.Text(c, completionMark(it.Kind)).Font(font.Family).FontSize(t.FontSize - 2).TextColor(t.TextMuted).
@@ -653,7 +661,7 @@ func edCompletionList(act edCompletionListActs, c *wui.Context, d *docs.Doc, lis
 	lr := wui.Rect{X: left, Y: y, W: w, H: h}
 	out := lr
 	if in, ok := infos[cl.Sel]; ok && rich {
-		if dr := edComplDoc(act.EditorFont, c, in, lr, above, float32(edCompletionRows)*rowH+6, area); dr.W > 0 {
+		if dr := edComplDoc(actMD.EditorFont, c, in, lr, above, float32(edCompletionRows)*rowH+6, area); dr.W > 0 {
 			out = unionRect(lr, dr)
 		}
 	}
@@ -675,9 +683,13 @@ func completionMark(k text.CompletionKind) string {
 	return "ab"
 }
 
-// edTipCardActs 是 edTipCard 要应用做的事（*app.App 满足它）。
-type edTipCardActs interface {
+// edTipCardMDActs 是 edTipCard 要Markdown 模块做的事（app.MDMod 满足它）。
+type edTipCardMDActs interface {
 	EditorFont() wui.Font
+}
+
+// edTipCardLSPActs 是 edTipCard 要语言服务器模块做的事（app.LSPMod 满足它）。
+type edTipCardLSPActs interface {
 	GoToDefinition(d *docs.Doc, off int)
 	OpenHoverSite(h *app.Hover)
 	SignatureInfo(d *docs.Doc) (app.SignatureInfo, bool)
@@ -685,7 +697,7 @@ type edTipCardActs interface {
 
 // edTipCard 画悬停提示：贴在那个名字上面（上面放不下放下面），等宽字的声明，下面是注释和位置。指针离开名字后
 // 指着提示的话留着（好点里面的链接），不指着了关。签名帮助的提示画成 edSigCard（躲开光标那行和 compl：补全列表盖住的那块）。
-func edTipCard(win *winState, act edTipCardActs, c *wui.Context, d *docs.Doc, row wui.Element, compl wui.Rect) {
+func edTipCard(win *winState, actMD edTipCardMDActs, actLSP edTipCardLSPActs, c *wui.Context, d *docs.Doc, row wui.Element, compl wui.Rect) {
 	pop := app.PopupsOf(d)
 	tip := pop.Tip
 	t := c.Theme()
@@ -700,8 +712,8 @@ func edTipCard(win *winState, act edTipCardActs, c *wui.Context, d *docs.Doc, ro
 		return
 	}
 	if tip.Keyboard {
-		if in, ok := act.SignatureInfo(d); ok {
-			edSigCard(win, act.EditorFont, c, d, in, box, row.Bounds(), compl)
+		if in, ok := actLSP.SignatureInfo(d); ok {
+			edSigCard(win, actMD.EditorFont, c, d, in, box, row.Bounds(), compl)
 			return
 		}
 	}
@@ -714,9 +726,9 @@ func edTipCard(win *winState, act edTipCardActs, c *wui.Context, d *docs.Doc, ro
 	}
 	card.Children(func() {
 		if tip.Code != "" {
-			wui.Text(c, tip.Code).Font(act.EditorFont().Family).FontSize(act.EditorFont().Size).TextColor(t.Text).Shrink(1)
+			wui.Text(c, tip.Code).Font(actMD.EditorFont().Family).FontSize(actMD.EditorFont().Size).TextColor(t.Text).Shrink(1)
 		}
-		tipBody(act.GoToDefinition, act.OpenHoverSite, c, d, tip.Body)
+		tipBody(actLSP.GoToDefinition, actLSP.OpenHoverSite, c, d, tip.Body)
 	})
 	if viewOf(d).edOut && !card.Hovered() && !tip.Keyboard { // 签名帮助跟着光标，不跟着指针
 		pop.CloseTip()
@@ -759,7 +771,7 @@ func gedFileMenu(a *app.App, m menu, d *docs.Doc) {
 	if g == nil {
 		return
 	}
-	cur := a.CurrentDoc() == d
+	cur := a.Ed().CurrentDoc() == d
 	key := func(it menuItem, id string) menuItem {
 		if cur {
 			shortcut(it, id)
@@ -774,15 +786,15 @@ func gedFileMenu(a *app.App, m menu, d *docs.Doc) {
 		}
 		return it
 	}
-	mergeMenu(a.ConflictAtCursor, a.GoToConflict, a.ResolveConflict, m, d)
+	mergeMenu(a.Ops().ConflictAtCursor, a.Ops().GoToConflict, a.Ops().ResolveConflict, m, d)
 	if app.CanGoToDefinition(d) {
 		if edKey(m.Item(i18n.T("跳到定义")), text.GoToDefinition).Chosen() {
-			a.GoToDefinition(d, d.Caret())
+			a.LSP().GoToDefinition(d, d.Caret())
 		}
 		if key(m.Item(i18n.T("查找引用")), "editor.findReferences").Chosen() {
-			a.FindReferences(d, d.Caret())
+			a.LSP().FindReferences(d, d.Caret())
 		}
-		lspWriteItems(a, m, d)
+		lspWriteItems(a.LSP(), a.Ed(), m, d)
 		m.Separator()
 	}
 	if edWritable(d) {
@@ -790,7 +802,7 @@ func gedFileMenu(a *app.App, m menu, d *docs.Doc) {
 		if edKey(all, text.SelectAllMatches).Chosen() {
 			d.Run(text.SelectAllMatches)
 		}
-		formatItem(a.CurrentDoc, a.Format, m, d)
+		formatItem(a.Ed().CurrentDoc, a.LSP().Format, m, d)
 		m.Separator()
 	}
 	if m.Item(i18n.T("剪切")).Shortcut(wui.Super, wui.KeyX).Disabled(!g.HasSelection() || !edWritable(d)).Chosen() {

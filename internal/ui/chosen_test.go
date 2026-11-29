@@ -37,24 +37,24 @@ func TestTreeMultiSelect(t *testing.T) {
 	var copied string
 	a.W.Proc.CopyText = func(s string) { copied = s }
 
-	a.ShowSidebar(workspace.ModeFiles)
+	a.Ed().ShowSidebar(workspace.ModeFiles)
 	for _, r := range a.Ws.Repos {
 		if !r.Expanded {
-			a.ToggleRepo(r)
+			a.Tree().ToggleRepo(r)
 		}
-		a.RefreshRepo(r, app.WhyManual)
-		a.EnsureFiles(r)
+		a.Repos().RefreshRepo(r, app.WhyManual)
+		a.Tree().EnsureFiles(r)
 	}
 	ra, rb, rc := a.Ws.Repos[0], a.Ws.Repos[1], a.Ws.Repos[2]
 	wait("三个仓库的文件", func() bool {
 		return uitest.AllLoaded(a)() && ra.Files.Loaded && tt.HasText("notes.md") && tt.HasText("beta.go") && tt.HasText("gamma.md")
 	})
-	a.ToggleDir(ra, "docs")
+	a.Tree().ToggleDir(ra, "docs")
 	wait("docs 展开", func() bool { return tt.HasText("x.md") })
 
 	chosen := func() []string {
 		var out []string
-		for _, row := range a.ChosenRows() {
+		for _, row := range a.Tree().ChosenRows() {
 			out = append(out, row.Repo.Name+":"+row.Path)
 		}
 		return out
@@ -83,7 +83,7 @@ func TestTreeMultiSelect(t *testing.T) {
 		mustRightClickRow(t, tt, name, item...)
 	}
 	treeKey := func(mods wui.Modifiers, key wui.Key) {
-		a.RequestFocus(app.FocusFiles)
+		a.Win().RequestFocus(app.FocusFiles)
 		tt.Frame()
 		tt.Key(mods, key)
 		tt.Frame()
@@ -100,7 +100,7 @@ func TestTreeMultiSelect(t *testing.T) {
 	// 点一行：只选它、预览
 	click(0, "alpha.txt")
 	expect("点 alpha.txt", "alpha:alpha.txt")
-	if d := a.CurrentDoc(); d == nil || d.Rel != "alpha.txt" || d.Pinned {
+	if d := a.Ed().CurrentDoc(); d == nil || d.Rel != "alpha.txt" || d.Pinned {
 		t.Fatalf("点一下应该预览 alpha.txt：%+v", d)
 	}
 	// ⌘点加上别的仓库的行，再 ⌘点取消一行：都不预览
@@ -128,7 +128,7 @@ func TestTreeMultiSelect(t *testing.T) {
 	}
 	menu("gamma.md", "查看 1 个文件的 diff") // gamma.md 没改过
 	wait("alpha.txt 的 diff", func() bool {
-		d := a.CurrentDoc()
+		d := a.Ed().CurrentDoc()
 		return len(uitest.Docs(a)) == 1 && d != nil && d.Kind == docs.Diff && d.Rel == "alpha.txt"
 	})
 	// 右键没选中的一行：菜单只对它，原来的多选留着（VS Code 也这样）
@@ -149,10 +149,10 @@ func TestTreeMultiSelect(t *testing.T) {
 	}
 	uitest.Host(a).ShowPath = func(string) error { return errors.New("没有能打开它的应用") }
 	menu("notes.md", "更多", "用默认应用打开")
-	if a.Alerting() == nil || a.AlertShown().Title != "打不开文件" {
-		t.Fatalf("打不开：alert=%v %q", a.Alerting() != nil, a.AlertShown().Title)
+	if a.Win().Alerting() == nil || a.Win().AlertShown().Title != "打不开文件" {
+		t.Fatalf("打不开：alert=%v %q", a.Win().Alerting() != nil, a.Win().AlertShown().Title)
 	}
-	a.Dismiss(a.Alerting())
+	a.Win().Dismiss(a.Win().Alerting())
 	if len(uitest.Docs(a)) != 0 {
 		t.Fatal("右键不该预览")
 	}
@@ -176,8 +176,8 @@ func TestTreeMultiSelect(t *testing.T) {
 	click(wui.Shift, "beta.go")
 	expect("⇧点一段", "alpha:notes.md", "beta:", "beta:beta.go")
 	treeKey(wui.Cmd, wui.KeyBackspace)
-	if a.Confirming() != nil {
-		t.Fatalf("选中有仓库行时不该问：%q", a.Confirming().Title)
+	if a.Win().Confirming() != nil {
+		t.Fatalf("选中有仓库行时不该问：%q", a.Win().Confirming().Title)
 	}
 
 	// 新建文件放在光标那行（最后点的）的目录
@@ -188,7 +188,7 @@ func TestTreeMultiSelect(t *testing.T) {
 	if e := uitest.TreeEdit(a); e == nil || e.Repo != ra || e.Dir != "docs" {
 		t.Fatalf("⌘N 应该建在 alpha 的 docs 里：%+v", e)
 	}
-	a.CancelEdit()
+	a.Tree().CancelEdit()
 
 	// ⌘⌫：只问一次；docs 和它里面的 x.md、y.md 只移 docs。
 	// 取消新建之后选着的是 docs：单击它是它自己接的（列表不知道），收起它；列表的锚点还在 x.md 上、收起之后没了，
@@ -200,7 +200,7 @@ func TestTreeMultiSelect(t *testing.T) {
 	if tt.HasText("x.md") {
 		t.Fatal("单击选着的 docs 该收起")
 	}
-	a.ToggleDir(ra, "docs")
+	a.Tree().ToggleDir(ra, "docs")
 	wait("docs 展开", func() bool { return tt.HasText("x.md") })
 	click(wui.Shift, "alpha.txt")
 	expect("⇧点从 docs 选起", "alpha:docs", "alpha:docs/x.md", "alpha:docs/y.md", "alpha:alpha.txt")
@@ -225,25 +225,25 @@ func TestTreeMultiSelect(t *testing.T) {
 	// ⌘A：看得见的行全选（说明行不算）
 	treeKey(wui.Cmd, wui.KeyA)
 	n := 0
-	for _, row := range a.TreeRows() {
+	for _, row := range a.Tree().TreeRows() {
 		if row.Note == "" {
 			n++
 		}
 	}
-	if got := len(a.ChosenRows()); got != n || n < 5 {
+	if got := len(a.Tree().ChosenRows()); got != n || n < 5 {
 		t.Fatalf("⌘A 选了 %d 行，看得见的有 %d 行", got, n)
 	}
 
 	// 筛选：筛掉的不算，清掉筛选又回来
-	a.SetFilter("beta")
+	a.Tree().SetFilter("beta")
 	expect("筛 beta", "beta:", "beta:beta.go")
-	a.SetFilter("")
-	if got := len(a.ChosenRows()); got != n {
+	a.Tree().SetFilter("")
+	if got := len(a.Tree().ChosenRows()); got != n {
 		t.Fatalf("清掉筛选后选中 %d 行，想要 %d", got, n)
 	}
 
 	// 移除仓库：选中清掉
-	a.RemoveRepo(rb)
+	a.Repos().RemoveRepo(rb)
 	if uitest.TreeChosen(a).Len() != 0 {
 		t.Fatalf("移除仓库后还选着 %d 行", uitest.TreeChosen(a).Len())
 	}

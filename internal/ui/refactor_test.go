@@ -43,7 +43,7 @@ func refactorUICfg(t *testing.T, cfg lsptest.Config) (*app.App, *wui.Tester, fun
 	gamma.Write("def.go", refDef)
 	a, tt, wait := newUI(t, ws, "")
 	lspLoaded(a, wait)
-	d := a.OpenFile(a.Ws.Repos[0], "main.go", true)
+	d := a.Ed().OpenFile(a.Ws.Repos[0], "main.go", true)
 	wait("ged 的编辑器", func() bool { tt.Frame(); return uitest.Ready(d) && d.UsingEd() && viewOf(d).ed.Bounds().H > 0 })
 	lspOn(t, a, langserver.Gopls)
 	ready := lspStatusLabel(app.LSPServerInfo{Name: langserver.Gopls, State: lsp.Ready})
@@ -57,7 +57,7 @@ func refactorUICfg(t *testing.T, cfg lsptest.Config) (*app.App, *wui.Tester, fun
 		_, _, ok := sv.Text(lsp.FileURI(paths[0]))
 		return ok
 	})
-	a.RequestFocus(app.FocusEditor)
+	a.Win().RequestFocus(app.FocusEditor)
 	wait("键盘给编辑器", func() bool { tt.Frame(); return viewOf(d).ed.Focused() })
 	return a, tt, wait, d, paths, sv
 }
@@ -89,13 +89,16 @@ func TestRefactorPreviewUI(t *testing.T) {
 	tt.Frame()
 	mustText(t, tt, "重命名为 Common")
 	tt.Key(0, wui.KeyEnter)
-	wait("预览标签", func() bool { tt.Frame(); return a.CurrentDoc() != nil && a.CurrentDoc().Kind == docs.RefactorPreview })
-	prev := a.CurrentDoc()
+	wait("预览标签", func() bool {
+		tt.Frame()
+		return a.Ed().CurrentDoc() != nil && a.Ed().CurrentDoc().Kind == docs.RefactorPreview
+	})
+	prev := a.Ed().CurrentDoc()
 	for _, s := range []string{"alpha", "beta", "gamma", "main.go", "use.go", "def.go", "5 处改动 · 3 个文件 · 3 个仓库", "按“应用改动”后：1 个开着的文件改在编辑器里（不保存，⌘Z 撤销），2 个文件写进磁盘（记本地历史，能撤销）。在那之前什么都不改", "应用改动", "取消"} {
 		wait("预览上有 "+s, func() bool { tt.Frame(); return shown(tt, s) })
 	}
 	sel := func() string {
-		for _, g := range a.RefactorGroups(prev) {
+		for _, g := range a.LSP().RefactorGroups(prev) {
 			for _, f := range g.Files {
 				if f.Sel {
 					return g.Repo + "/" + f.Rel
@@ -114,7 +117,7 @@ func TestRefactorPreviewUI(t *testing.T) {
 		t.Fatal("按“应用”之前就改了")
 	}
 	mustClick(t, tt, "应用改动")
-	wait("应用了", func() bool { tt.Frame(); return a.CurrentDoc() != prev })
+	wait("应用了", func() bool { tt.Frame(); return a.Ed().CurrentDoc() != prev })
 	if !strings.Contains(refDisk(t, paths[1]), "var _ = Common") || !strings.Contains(refDisk(t, paths[2]), "func Common() {}") {
 		t.Fatal("没开的文件没写盘")
 	}
@@ -125,8 +128,8 @@ func TestRefactorPreviewUI(t *testing.T) {
 	// 再改一次，用“取消”关掉：什么都不写
 	sv.Index(lsp.FileURI(paths[1]), refDisk(t, paths[1]))
 	sv.Index(lsp.FileURI(paths[2]), refDisk(t, paths[2]))
-	a.RequestFocus(app.FocusEditor)
-	wait("键盘回到编辑器", func() bool { tt.Frame(); return a.CurrentDoc() == d && viewOf(d).ed.Focused() })
+	a.Win().RequestFocus(app.FocusEditor)
+	wait("键盘回到编辑器", func() bool { tt.Frame(); return a.Ed().CurrentDoc() == d && viewOf(d).ed.Focused() })
 	at = strings.Index(uitest.Text(d), "Common()") + 2
 	uitest.Select(d, at, at)
 	tt.Frame()
@@ -135,11 +138,14 @@ func TestRefactorPreviewUI(t *testing.T) {
 	tt.Key(wui.Cmd, wui.KeyA)
 	tt.Type("Other")
 	tt.Key(0, wui.KeyEnter)
-	wait("预览标签", func() bool { tt.Frame(); return a.CurrentDoc() != nil && a.CurrentDoc().Kind == docs.RefactorPreview })
-	prev, buf, use := a.CurrentDoc(), uitest.Text(d), refDisk(t, paths[1])
+	wait("预览标签", func() bool {
+		tt.Frame()
+		return a.Ed().CurrentDoc() != nil && a.Ed().CurrentDoc().Kind == docs.RefactorPreview
+	})
+	prev, buf, use := a.Ed().CurrentDoc(), uitest.Text(d), refDisk(t, paths[1])
 	wait("取消按钮", func() bool { tt.Frame(); return shown(tt, "取消") })
 	mustClick(t, tt, "取消")
-	wait("关掉预览", func() bool { tt.Frame(); return a.CurrentDoc() != prev })
+	wait("关掉预览", func() bool { tt.Frame(); return a.Ed().CurrentDoc() != prev })
 	if uitest.Text(d) != buf || refDisk(t, paths[1]) != use {
 		t.Fatal("取消了还改")
 	}
@@ -152,7 +158,7 @@ func TestCodeActionUI(t *testing.T) {
 	uitest.Select(d, at, at)
 	wait("BAD 的诊断", func() bool {
 		tt.Frame()
-		list, _, _ := a.ProblemList()
+		list, _, _ := a.Probs().ProblemList()
 		for _, q := range list {
 			if q.Source == langserver.Gopls {
 				return true
@@ -183,8 +189,8 @@ func TestCodeActionUI(t *testing.T) {
 	}
 	tt.Key(0, wui.KeyEnter)
 	wait("改了", func() bool { tt.Frame(); return !a.Ws.Palette.Open && strings.Contains(uitest.Text(d), "var x = GOOD") })
-	if a.CurrentDoc() != d || !d.Modified() || refDisk(t, paths[0]) != refMain || !toastLike(a, tt, lsptest.TitleFixBad+"：改了 1 处") {
-		t.Fatalf("单个开着的文件该直接改、不保存：当前 %v，提示 %q", a.CurrentDoc().Title, a.Ws.Toast)
+	if a.Ed().CurrentDoc() != d || !d.Modified() || refDisk(t, paths[0]) != refMain || !toastLike(a, tt, lsptest.TitleFixBad+"：改了 1 处") {
+		t.Fatalf("单个开着的文件该直接改、不保存：当前 %v，提示 %q", a.Ed().CurrentDoc().Title, a.Ws.Toast)
 	}
 }
 
@@ -214,10 +220,13 @@ func TestRefactorPreviewKeys(t *testing.T) {
 	tt.Type("Common")
 	tt.Frame()
 	tt.Key(0, wui.KeyEnter)
-	wait("预览标签", func() bool { tt.Frame(); return a.CurrentDoc() != nil && a.CurrentDoc().Kind == docs.RefactorPreview })
-	prev := a.CurrentDoc()
+	wait("预览标签", func() bool {
+		tt.Frame()
+		return a.Ed().CurrentDoc() != nil && a.Ed().CurrentDoc().Kind == docs.RefactorPreview
+	})
+	prev := a.Ed().CurrentDoc()
 	sel := func() string {
-		for _, g := range a.RefactorGroups(prev) {
+		for _, g := range a.LSP().RefactorGroups(prev) {
 			for _, f := range g.Files {
 				if f.Sel {
 					return g.Repo + "/" + f.Rel
@@ -237,7 +246,7 @@ func TestRefactorPreviewKeys(t *testing.T) {
 	head := "beta（仓库），1 处改动"
 	mustClickRow(t, tt, head)
 	wait("收起 beta", func() bool { tt.Frame(); return !shown(tt, "beta/use.go，1 处改动，写盘") })
-	if gs := a.RefactorGroups(prev); !gs[1].Folded || gs[0].Folded || gs[2].Folded {
+	if gs := a.LSP().RefactorGroups(prev); !gs[1].Folded || gs[0].Folded || gs[2].Folded {
 		t.Fatalf("只该收起 beta：%+v", gs)
 	}
 	mustClickRow(t, tt, head)
@@ -250,7 +259,7 @@ func TestRefactorPreviewKeys(t *testing.T) {
 		return shown(tt, "不能应用") && shown(tt, "main.go 在预览之后改了")
 	})
 	mustClick(t, tt, "应用改动")
-	if a.CurrentDoc() != prev || refDisk(t, paths[1]) != refUse {
+	if a.Ed().CurrentDoc() != prev || refDisk(t, paths[1]) != refUse {
 		t.Fatal("不能应用时点“应用”不该做什么")
 	}
 }
@@ -355,11 +364,11 @@ func TestLSPWriteMenu(t *testing.T) {
 		t.Fatal(err)
 	}
 	wait("问新名字", func() bool { tt.Frame(); return a.Ws.Palette.Open && a.Ws.Palette.Mode() == app.PaletteRename })
-	a.ClosePalette()
+	a.Palette().ClosePalette()
 	tt.Frame()
 
 	uitest.Settings(a).LangServers = nil
-	a.SettingsChanged()
+	a.Prefs().SettingsChanged()
 	tt.Frame()
 	got = menuAt()
 	if slices.Contains(got, "重命名符号…") || slices.Contains(got, "代码操作…") || !slices.Contains(got, "查找引用") {

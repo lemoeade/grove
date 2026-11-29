@@ -22,12 +22,12 @@ func TestTreeWheel(t *testing.T) {
 	}
 	r.Commit("init")
 	a, tt, wait := newUI(t, testutil.Workspace(t, r.Root), "")
-	a.ShowSidebar(workspace.ModeFiles)
+	a.Ed().ShowSidebar(workspace.ModeFiles)
 	repo := a.Ws.Repos[0]
 	if !repo.Expanded {
-		a.ToggleRepo(repo)
+		a.Tree().ToggleRepo(repo)
 	}
-	a.EnsureFiles(repo)
+	a.Tree().EnsureFiles(repo)
 	wait("文件列表", func() bool { return repo.Files.Loaded })
 	repo.Files.Reveal("internal/ui/f000.go")
 	tt.Frame()
@@ -91,7 +91,7 @@ func TestTreeWheel(t *testing.T) {
 	moved := 0
 	for range 10 {
 		tt.Advance(tick)
-		rows := a.TreeRows()
+		rows := a.Tree().TreeRows()
 		for i, b := range wsOf(a).treeSpans {
 			if rows[i].Root || i%7 != 0 || b.Y < lb.Y+4*rowH {
 				continue
@@ -112,7 +112,7 @@ func TestTreeWheel(t *testing.T) {
 
 	// ListState 的 ScrollTo 在 TrackScroll 下照常（定位当前文件、吸顶栈点击跳转都走 ListState）；
 	// 到底了再往下滚不动，反过来一格，下一帧就往上走
-	wsOf(a).fileList.ScrollTo(len(a.TreeRows())-1, wui.End)
+	wsOf(a).fileList.ScrollTo(len(a.Tree().TreeRows())-1, wui.End)
 	for range 4 {
 		tt.Frame()
 	}
@@ -152,12 +152,12 @@ func wheelTree(t *testing.T) (*app.App, *wui.Tester, *uikit.SideScroll, float32,
 		roots = append(roots, r.Root)
 	}
 	a, tt, wait := newUI(t, testutil.Workspace(t, roots...), "")
-	a.ShowSidebar(workspace.ModeFiles)
+	a.Ed().ShowSidebar(workspace.ModeFiles)
 	for _, r := range a.Ws.Repos {
 		if !r.Expanded {
-			a.ToggleRepo(r)
+			a.Tree().ToggleRepo(r)
 		}
-		a.EnsureFiles(r)
+		a.Tree().EnsureFiles(r)
 	}
 	wait("文件列表", func() bool {
 		for _, r := range a.Ws.Repos {
@@ -174,7 +174,7 @@ func wheelTree(t *testing.T) (*app.App, *wui.Tester, *uikit.SideScroll, float32,
 	}
 	tt.Frame()
 	tt.Frame()
-	lb, ok := tt.Find(a.TreeRows()[6].Name)
+	lb, ok := tt.Find(a.Tree().TreeRows()[6].Name)
 	if !ok {
 		t.Fatalf("找不到第 6 行：%q", tt.Texts())
 	}
@@ -184,7 +184,7 @@ func wheelTree(t *testing.T) (*app.App, *wui.Tester, *uikit.SideScroll, float32,
 // 到底后往上滚：滚轮事件之后的第一帧来得多早都走得动（第一帧走不到 0.5 DIP 时列表把它拉回底上，这一格原来就丢了）。
 func TestTreeWheelLeavesEnd(t *testing.T) {
 	a, tt, s, x, y := wheelTree(t)
-	wsOf(a).fileList.ScrollTo(len(a.TreeRows())-1, wui.End)
+	wsOf(a).fileList.ScrollTo(len(a.Tree().TreeRows())-1, wui.End)
 	for range 4 {
 		tt.Frame()
 	}
@@ -210,7 +210,7 @@ func TestTreeWheelLeavesEnd(t *testing.T) {
 // 跳到底（上面的行还没量过）往上滚：列表量到新行时修正偏移，滑动不断，一格走满一行。
 func TestTreeWheelFullRowWhileMeasuring(t *testing.T) {
 	a, tt, s, x, y := wheelTree(t)
-	wsOf(a).fileList.ScrollTo(len(a.TreeRows())-1, wui.End)
+	wsOf(a).fileList.ScrollTo(len(a.Tree().TreeRows())-1, wui.End)
 	for range 4 {
 		tt.Frame()
 	}

@@ -143,7 +143,7 @@ func Idle(r *app.Repo) func() bool {
 // SetSettings 改设置，和在设置窗口里改一样走 SettingsChanged。
 func SetSettings(a *app.App, fn func(s *workspace.Settings)) {
 	fn(&a.W.Shared.Settings)
-	a.SettingsChanged()
+	a.Prefs().SettingsChanged()
 }
 
 // Ready 是文档读好了（有缓冲区、不在读）。

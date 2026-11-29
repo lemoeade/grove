@@ -27,20 +27,20 @@ func TestContinueSearch(t *testing.T) {
 	s := &a.Ws.Search
 	done := func() bool { return s.Done && !s.Running }
 	s.Query.Text = "hit"
-	a.SearchNow()
+	a.Search().SearchNow()
 	wait("搜", done)
 	if len(s.Res.Matches) != search.MaxMatches || !s.Res.Truncated || !s.CanSearchMore() || s.AtMaxLimit() {
 		t.Fatalf("第一次：%d 处 truncated=%v", len(s.Res.Matches), s.Res.Truncated)
 	}
-	if text, _ := a.SearchSummary(); !strings.HasPrefix(text, "只显示前 5000 处，3 个文件") {
+	if text, _ := a.Search().SearchSummary(); !strings.HasPrefix(text, "只显示前 5000 处，3 个文件") {
 		t.Errorf("摘要 %q", text)
 	}
 	first := s.Res.Matches[:search.MaxMatches:search.MaxMatches]
-	a.ToggleSearchFile(0) // 收起 a.txt
-	a.DismissMatch(2000)  // b.txt 第 1 行
+	a.Search().ToggleSearchFile(0) // 收起 a.txt
+	a.Search().DismissMatch(2000)  // b.txt 第 1 行
 	s.Sel = 2
 	gen := s.Searches()
-	a.SearchMore()
+	a.Search().SearchMore()
 	wait("再读", func() bool { return s.Searches() > gen && done() })
 	if len(s.Res.Matches) != 6000 || s.Res.Truncated || s.CanSearchMore() || s.Query.Limit != 10000 {
 		t.Fatalf("再读：%d 处 truncated=%v limit=%d", len(s.Res.Matches), s.Res.Truncated, s.Query.Limit)
@@ -53,7 +53,7 @@ func TestContinueSearch(t *testing.T) {
 	if s.Rows[0].Open || s.Sel != 2 || s.Dismissed() != 1 {
 		t.Errorf("收起 %v、选中 %d、排除 %d 没留住", s.Rows[0].Open, s.Sel, s.Dismissed())
 	}
-	if text, _ := a.SearchSummary(); !strings.HasPrefix(text, "5999 处，3 个文件（排除了 1 处）") {
+	if text, _ := a.Search().SearchSummary(); !strings.HasPrefix(text, "5999 处，3 个文件（排除了 1 处）") {
 		t.Errorf("摘要 %q", text)
 	}
 	if s.Res.Files != 3 || len(s.Rows) != 1+2*(1+1999)+1 {
@@ -62,7 +62,7 @@ func TestContinueSearch(t *testing.T) {
 
 	// 改了条件：重搜，上限回到默认
 	s.Query.Text = "hi"
-	a.SearchNow()
+	a.Search().SearchNow()
 	wait("重搜", done)
 	if s.Query.Limit != 0 || len(s.Res.Matches) != search.MaxMatches || s.Dismissed() != 0 || !s.Rows[0].Open {
 		t.Errorf("重搜：limit=%d %d 处", s.Query.Limit, len(s.Res.Matches))
@@ -100,19 +100,19 @@ func TestSearchFollowsDisk(t *testing.T) {
 	a, wait := newTestApp(t, testutil.Workspace(t, r.Root))
 	t.Cleanup(a.Close)
 	repo := a.Current()
-	a.RefreshRepo(repo, WhyManual)
+	a.Repos().RefreshRepo(repo, WhyManual)
 	wait("读状态", idle(repo))
-	a.StartWatching()
+	a.Repos().StartWatching()
 	wait("监听开了", repo.Watching)
 	s := &a.Ws.Search
 	s.Query.Text = "foo"
-	a.SearchNow()
+	a.Search().SearchNow()
 	wait("搜", func() bool { return s.Done && !s.Running })
 	if got := where(s); got != "a.txt:0:0 a.txt:1:4 b.txt:0:0 sub/d.txt:0:0 sub/d.txt:0:4" {
 		t.Fatalf("搜出来 %s", got)
 	}
-	a.DismissMatch(1) // a.txt:1:4
-	a.DismissMatch(4) // sub/d.txt:0:4
+	a.Search().DismissMatch(1) // a.txt:1:4
+	a.Search().DismissMatch(4) // sub/d.txt:0:4
 	gen := s.Searches()
 
 	write := func(name, text string) {
@@ -132,7 +132,7 @@ func TestSearchFollowsDisk(t *testing.T) {
 	if s.Searches() != gen {
 		t.Errorf("重搜了全部（%d → %d）", gen, s.Searches())
 	}
-	if text, _ := a.SearchSummary(); !strings.HasPrefix(text, "2 处，2 个文件（排除了 1 处）") {
+	if text, _ := a.Search().SearchSummary(); !strings.HasPrefix(text, "2 处，2 个文件（排除了 1 处）") {
 		t.Errorf("摘要 %q", text)
 	}
 	if len(s.dismissed) != 1 {
@@ -141,8 +141,8 @@ func TestSearchFollowsDisk(t *testing.T) {
 
 	// 重读一样的：ver 不变
 	ver := s.ver
-	a.SearchFilesChanged(repo, []string{"a.txt"}, false)
-	a.SearchFilesChanged(repo, nil, true)
+	a.Search().SearchFilesChanged(repo, []string{"a.txt"}, false)
+	a.Search().SearchFilesChanged(repo, nil, true)
 	if !s.follow[fileKey{r.Root, "a.txt"}] || !s.follow[fileKey{r.Root, "sub/d.txt"}] || s.followTimer == nil {
 		t.Fatalf("没记下要重搜的 %v", s.follow)
 	}
@@ -154,15 +154,15 @@ func TestSearchFollowsDisk(t *testing.T) {
 	// 重读的时候排除了一处：回来的作废，按现在的再读一次
 	write("a.txt", "x foo\nbar foo\nfoo\n")
 	s.follow = map[fileKey]bool{{r.Root, "a.txt"}: true}
-	a.followSearch(s.gen.Count())
+	a.Search().followSearch(s.gen.Count())
 	if !s.following {
 		t.Fatal("没在后台重搜")
 	}
-	a.DismissMatch(0) // a.txt:0:2
+	a.Search().DismissMatch(0) // a.txt:0:2
 	wait("再读一次", func() bool { return where(s) == "a.txt:0:2x a.txt:1:4x a.txt:2:0 sub/d.txt:0:0" && followIdle(s) })
 
 	// 重新搜索：c.txt 进来，排除的留着
-	a.Research()
+	a.Search().Research()
 	wait("重新搜索", func() bool { return s.Searches() > gen && s.Done && !s.Running })
 	if got := where(s); got != "a.txt:0:2x a.txt:1:4x a.txt:2:0 c.txt:0:0 sub/d.txt:0:0" {
 		t.Errorf("重新搜索 %s", got)
@@ -171,7 +171,7 @@ func TestSearchFollowsDisk(t *testing.T) {
 	// 新搜的时候不跟（等着的丢掉）
 	s.follow = map[fileKey]bool{{r.Root, "a.txt"}: true}
 	s.Query.Text = "bar"
-	a.SearchNow()
+	a.Search().SearchNow()
 	if !followIdle(s) {
 		t.Error("新搜了还等着重搜")
 	}
@@ -192,25 +192,25 @@ func TestSearchFollowsSave(t *testing.T) {
 	repo := a.Current()
 	s := &a.Ws.Search
 	s.Query.Text = "foo"
-	a.SearchNow()
+	a.Search().SearchNow()
 	wait("搜", func() bool { return s.Done && !s.Running })
-	d := a.OpenFile(repo, "b.txt", true)
+	d := a.Ed().OpenFile(repo, "b.txt", true)
 	wait("读文件", func() bool { return !d.Loading && d.Buf != nil })
 
 	d.Buf.Set("foo\nfoo foo\n")
-	a.SearchFilesChanged(repo, []string{"a.txt"}, false) // 别的文件变了：b.txt 不重读
+	a.Search().SearchFilesChanged(repo, []string{"a.txt"}, false) // 别的文件变了：b.txt 不重读
 	wait("没存不变", func() bool { return followIdle(s) })
 	if got := where(s); got != "a.txt:0:0 b.txt:0:0 b.txt:1:0" {
 		t.Fatalf("没存就变了 %s", got)
 	}
-	a.Save(d)
+	a.Ed().Save(d)
 	wait("⌘S 之后", func() bool { return where(s) == "a.txt:0:0 b.txt:0:0 b.txt:1:0 b.txt:1:4" && followIdle(s) })
 
 	a.W.Shared.Settings.AutoSave = "blur"
 	d.Buf.Set("bar\nfoo\n")
-	a.OnBlur()
+	a.Prefs().OnBlur()
 	wait("自动保存之后", func() bool { return where(s) == "a.txt:0:0 b.txt:1:0" && followIdle(s) })
-	if text, _ := a.SearchSummary(); !strings.HasPrefix(text, "2 处，2 个文件") {
+	if text, _ := a.Search().SearchSummary(); !strings.HasPrefix(text, "2 处，2 个文件") {
 		t.Errorf("摘要 %q", text)
 	}
 }
@@ -250,7 +250,7 @@ func TestUndoReplaceOnDisk(t *testing.T) {
 	if s.CanUndoReplace() {
 		t.Fatal("还没替换就能撤销")
 	}
-	a.ReplaceAll()
+	a.Search().ReplaceAll()
 	confirm(t, a, wait, "把 8 处换成 “bar”？")
 	if got := string(disk(one, "disk.txt")); got != "x bar\r\ny bar\r\n" || !s.CanUndoReplace() {
 		t.Fatalf("替换完 %q，能撤销 %v", got, s.CanUndoReplace())
@@ -267,16 +267,16 @@ func TestUndoReplaceOnDisk(t *testing.T) {
 
 	// 换了搜索词也还在
 	searchFor(t, a, wait, search.Query{Text: "x"})
-	a.UndoReplace()
-	if a.Confirming().Message != "把 3 个文件写回替换前的内容（开着的 2 个文件请在编辑器里 ⌘Z）。替换之后又改过的文件不动。" || a.Confirming().Button != "撤销" {
-		t.Fatalf("问话 %+v", a.Confirming())
+	a.Search().UndoReplace()
+	if a.Win().Confirming().Message != "把 3 个文件写回替换前的内容（开着的 2 个文件请在编辑器里 ⌘Z）。替换之后又改过的文件不动。" || a.Win().Confirming().Button != "撤销" {
+		t.Fatalf("问话 %+v", a.Win().Confirming())
 	}
-	a.Cancel()
+	a.Win().Cancel()
 	searchFor(t, a, wait, search.Query{Text: "foo"})
 	if got := where(s); got != "dirty.go:0:0 dirty.go:1:0" { // 磁盘上的 dirty.go 还是没存的
 		t.Fatalf("再搜 %s", got)
 	}
-	a.UndoReplace()
+	a.Search().UndoReplace()
 	confirm(t, a, wait, "撤销上次替换？")
 	for _, c := range []struct {
 		r    *testutil.Repo
@@ -321,13 +321,13 @@ func TestUndoReplaceSkipsChanged(t *testing.T) {
 	read := func(rel string) string { b, _ := os.ReadFile(filepath.Join(r.Root, rel)); return string(b) }
 	searchFor(t, a, wait, search.Query{Text: "foo", Exclude: "d.txt"})
 	s.Replace = "bar"
-	a.ReplaceAll()
+	a.Search().ReplaceAll()
 	confirm(t, a, wait, "把 3 处换成 “bar”？")
 	r.Write("b.txt", "bar!\n")
-	c := a.OpenFile(repo, "c.txt", true)
+	c := a.Ed().OpenFile(repo, "c.txt", true)
 	wait("读文件", func() bool { return c.Buf != nil })
 	c.Buf.Set("bar?\n")
-	a.UndoReplace()
+	a.Search().UndoReplace()
 	confirm(t, a, wait, "撤销上次替换？")
 	if read("a.txt") != "foo\n" || read("b.txt") != "bar!\n" || read("c.txt") != "bar\n" || c.Buf.String() != "bar?\n" {
 		t.Errorf("a %q b %q c %q / %q", read("a.txt"), read("b.txt"), read("c.txt"), c.Buf.String())
@@ -345,9 +345,9 @@ func TestUndoReplaceSkipsChanged(t *testing.T) {
 	// 全都改过了
 	c.Buf.Set("bar\n")
 	searchFor(t, a, wait, search.Query{Text: "foo", Include: "a.txt"})
-	a.ReplaceFile(0)
+	a.Search().ReplaceFile(0)
 	r.Write("a.txt", "改了\n")
-	a.UndoReplace()
+	a.Search().UndoReplace()
 	confirm(t, a, wait, "撤销上次替换？")
 	if a.Ws.Toast != "这 1 个文件替换之后都改过了，没动（见输出栏）" || read("a.txt") != "改了\n" {
 		t.Errorf("全改过了：%q %q", a.Ws.Toast, read("a.txt"))
@@ -355,13 +355,13 @@ func TestUndoReplaceSkipsChanged(t *testing.T) {
 
 	// 问着的时候又替换了一次：不撤销
 	searchFor(t, a, wait, search.Query{Text: "foo"})
-	a.ReplaceFile(matchAt(t, s, "d.txt", 1, 0))
-	a.UndoReplace()
-	fn := a.Confirming().Fn
-	a.Cancel()
+	a.Search().ReplaceFile(matchAt(t, s, "d.txt", 1, 0))
+	a.Search().UndoReplace()
+	fn := a.Win().Confirming().Fn
+	a.Win().Cancel()
 	r.Write("e.txt", "foo\n")
 	searchFor(t, a, wait, search.Query{Text: "foo"})
-	a.ReplaceFile(0)
+	a.Search().ReplaceFile(0)
 	fn()
 	if a.Ws.Toast != "问的时候又替换或重构了一次，没有撤销" || read("d.txt") != "bar\n" {
 		t.Errorf("又替换了一次：%q d %q", a.Ws.Toast, read("d.txt"))
@@ -372,10 +372,10 @@ func TestUndoReplaceSkipsChanged(t *testing.T) {
 		t.Fatal("e.txt 那次该能撤销")
 	}
 	r.Write("f.txt", "foo\n")
-	f := a.OpenFile(repo, "f.txt", true)
+	f := a.Ed().OpenFile(repo, "f.txt", true)
 	wait("读文件", func() bool { return f.Buf != nil })
 	searchFor(t, a, wait, search.Query{Text: "foo", Include: "f.txt"})
-	a.ReplaceFile(0)
+	a.Search().ReplaceFile(0)
 	if f.Buf.String() != "bar\n" || s.CanUndoReplace() {
 		t.Errorf("只改了缓冲区：%q 能撤销 %v", f.Buf.String(), s.CanUndoReplace())
 	}
@@ -383,11 +383,11 @@ func TestUndoReplaceSkipsChanged(t *testing.T) {
 	// 什么都没换（搜完之后变了）：留着上一次的
 	r.Write("g.txt", "foo\n")
 	searchFor(t, a, wait, search.Query{Text: "foo", Include: "g.txt"})
-	a.ReplaceFile(0)
+	a.Search().ReplaceFile(0)
 	r.Write("h.txt", "foo\n")
 	searchFor(t, a, wait, search.Query{Text: "foo", Include: "h.txt"})
 	r.Write("h.txt", "xx foo\n")
-	a.ReplaceFile(0)
+	a.Search().ReplaceFile(0)
 	if !s.CanUndoReplace() || !strings.Contains(a.Ws.Toast, "变了") {
 		t.Errorf("没换成也清了：%v %q", s.CanUndoReplace(), a.Ws.Toast)
 	}
@@ -395,7 +395,7 @@ func TestUndoReplaceSkipsChanged(t *testing.T) {
 	// 原文件合计超过 20 MB：不记，报告里说
 	r.Write("big.txt", strings.Repeat("0123456789\n", 21<<20/11)+"foo\n")
 	searchFor(t, a, wait, search.Query{Text: "foo", Include: "big.txt", Big: true})
-	a.ReplaceFile(0)
+	a.Search().ReplaceFile(0)
 	if s.CanUndoReplace() || !strings.HasSuffix(a.Ws.Toast, "；这次太大（原文件合计超过 20 MB），不能撤销") {
 		t.Errorf("太大：%v %q", s.CanUndoReplace(), a.Ws.Toast)
 	}

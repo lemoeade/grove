@@ -29,10 +29,10 @@ func TestProblemsPanel(t *testing.T) {
 	// 每个仓库根下跑：不在这个仓库里的文件（stat 不到）自己丢掉
 	s.Linters = map[string]string{"Go": "printf 'cart.go:4:6: declared and not used: unused\\nmain.go:2:5: warning: shadow\\nutil.go:1:1: note: just a note\\n'; exit 1"}
 	shop, lib := a.RepoFor(r1.Root), a.RepoFor(r2.Root)
-	main := a.OpenFile(shop, "main.go", true)
-	util := a.OpenFile(lib, "util.go", true)
+	main := a.Ed().OpenFile(shop, "main.go", true)
+	util := a.Ed().OpenFile(lib, "util.go", true)
 	wait("读好", func() bool { tt.Frame(); return main.Buf != nil && util.Buf != nil && !main.Loading && !util.Loading })
-	idle := func() bool { return len(a.LintRunning()) == 0 }
+	idle := func() bool { return len(a.Probs().LintRunning()) == 0 }
 
 	tt.Key(wui.Shift|wui.Cmd, wui.KeyM)
 	tt.Frame()
@@ -41,19 +41,19 @@ func TestProblemsPanel(t *testing.T) {
 	}
 	mustText(t, tt, "没有问题")
 
-	a.Lint(util)
+	a.Probs().Lint(util)
 	tt.Frame()
 	mustText(t, tt, "正在检查 printf…")
 	wait("lib 检查完", idle)
 	a.Exec("lint.run") // util.go 是当前标签；问题还是那一条（编辑器右键照 VS Code 没有“检查”）
 	wait("又检查完", idle)
-	a.Lint(main)
+	a.Probs().Lint(main)
 	wait("shop 检查完", idle)
 	tt.Frame()
-	list, errs, warns := a.ProblemList()
+	list, errs, warns := a.Probs().ProblemList()
 	var got []string
 	for _, q := range list {
-		got = append(got, a.ProblemPlace(q))
+		got = append(got, a.Probs().ProblemPlace(q))
 	}
 	if strings.Join(got, "|") != "shop · cart.go:4:6|shop · main.go:2:5|lib · util.go:1:1" || errs != 1 || warns != 1 {
 		t.Fatalf("问题：%q（错误 %d 警告 %d）", got, errs, warns)
@@ -61,13 +61,13 @@ func TestProblemsPanel(t *testing.T) {
 	mustText(t, tt, "问题 2")
 	above(t, tt, "declared and not used: unused", "shadow")
 	above(t, tt, "shadow", "just a note")
-	a.MoveRepo(lib, 0) // 侧栏拖动仓库：面板马上按新顺序排，不等下一次检查
+	a.Repos().MoveRepo(lib, 0) // 侧栏拖动仓库：面板马上按新顺序排，不等下一次检查
 	tt.Frame()
-	if list, _, _ := a.ProblemList(); len(list) != 3 || a.ProblemPlace(list[0]) != "lib · util.go:1:1" {
+	if list, _, _ := a.Probs().ProblemList(); len(list) != 3 || a.Probs().ProblemPlace(list[0]) != "lib · util.go:1:1" {
 		t.Fatalf("lib 挪到前面以后：%+v", list)
 	}
 	above(t, tt, "just a note", "declared and not used: unused")
-	a.MoveRepo(lib, 1)
+	a.Repos().MoveRepo(lib, 1)
 	tt.Frame()
 	above(t, tt, "shadow", "just a note")
 	if !shows(tt, i18n.Tn("%d 个问题", 2)) {
@@ -77,11 +77,11 @@ func TestProblemsPanel(t *testing.T) {
 	mustClick(t, tt, "declared and not used: unused")
 	wait("开到 cart.go", func() bool {
 		tt.Frame()
-		d := a.CurrentDoc()
+		d := a.Ed().CurrentDoc()
 		return d != nil && d.Rel == "cart.go" && d.Buf != nil && !d.Loading
 	})
 	tt.Frame()
-	d := a.CurrentDoc()
+	d := a.Ed().CurrentDoc()
 	if p := d.CaretPos(); p != (text.Pos{Line: 3, Col: 5}) || d.Pinned {
 		t.Errorf("单击：光标 %+v，固定 %v", p, d.Pinned)
 	}
@@ -95,7 +95,7 @@ func TestProblemsPanel(t *testing.T) {
 	tt.ClickAt(at.X+at.W/2, at.Y+at.H/2)
 	tt.ClickAt(at.X+at.W/2, at.Y+at.H/2)
 	tt.Frame()
-	if !a.CurrentDoc().Pinned {
+	if !a.Ed().CurrentDoc().Pinned {
 		t.Error("双击没固定")
 	}
 
@@ -115,8 +115,8 @@ func TestProblemsPanel(t *testing.T) {
 
 	mustClick(t, tt, "清空")
 	tt.Frame()
-	if a.HasProblems() || !tt.HasText("没有问题") || shows(tt, i18n.Tn("%d 个问题", 2)) || len(a.CurrentDoc().Diagnostics()) != 0 {
-		t.Errorf("清空以后：%v %q", a.HasProblems(), tt.Texts())
+	if a.Probs().HasProblems() || !tt.HasText("没有问题") || shows(tt, i18n.Tn("%d 个问题", 2)) || len(a.Ed().CurrentDoc().Diagnostics()) != 0 {
+		t.Errorf("清空以后：%v %q", a.Probs().HasProblems(), tt.Texts())
 	}
 	mustText(t, tt, "问题")
 }

@@ -60,7 +60,7 @@ func TestTerminalLinks(t *testing.T) {
 	r := a.Ws.Repos[0]
 	uitest.SetBottomBar(a, true)
 	a.W.BottomTab = app.BottomTerminal
-	a.RefreshRepo(r, app.WhyManual)
+	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	term := activeTerm(t, a)
 	testutil.WaitTermReady(t, tt, term, 400*time.Millisecond, 15*time.Second)
@@ -92,7 +92,7 @@ func TestTerminalLinks(t *testing.T) {
 
 	tt.ClickAtWith(wui.Cmd, view.X+at.X+3.5*cell, y)
 	tt.Frame()
-	d := a.CurrentDoc()
+	d := a.Ed().CurrentDoc()
 	if d == nil || d.Rel != "a.txt" || !d.Pinned {
 		t.Fatalf("⌘点 a.txt:20 没固定打开 a.txt：%+v", d)
 	}
@@ -111,7 +111,7 @@ func TestTerminalLinks(t *testing.T) {
 	if u := tt.OpenedURLs(); len(u) != 1 || u[0] != "https://example.org" {
 		t.Fatalf("⌘点网址交给系统的是 %q", u)
 	}
-	if a.CurrentDoc() != d {
+	if a.Ed().CurrentDoc() != d {
 		t.Fatal("⌘点网址不该换标签")
 	}
 }
@@ -119,7 +119,7 @@ func TestTerminalLinks(t *testing.T) {
 // activeTerm 是当前仓库当前终端标签里有键盘的那一格的终端：底栏画过一帧（shell 懒启动）后才有。
 func activeTerm(t *testing.T, a *app.App) *terminal.Terminal {
 	t.Helper()
-	_, _, p := a.ActivePane()
+	_, _, p := a.Term().ActivePane()
 	if p == nil || p.Term == nil {
 		var err error
 		if p != nil {

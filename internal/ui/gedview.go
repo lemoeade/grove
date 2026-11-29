@@ -63,12 +63,12 @@ func gedDiff(a *app.App, c *wui.Context, d *docs.Doc) wui.Element {
 		g.GoToHunk(0)
 	}
 	v.gedFocus = 0
-	s := gedStyle(a.EditorFont, c.Theme())
+	s := gedStyle(a.MD().EditorFont, c.Theme())
 	s.Label = d.Where()
 	if st.HunkActions { // diffContent 定的：未暂存 / 已暂存的改了的文件，不在就地编辑
 		stage, unstage, discard := app.HunkOps(d)
 		s.HunkBar = func(c *wui.Context, bar wui.Element, _ int, h ged.Hunk) {
-			hunkActions(a.DiscardHunk, a.StageHunk, a.UnstageHunk, c, bar, d, text.DiffHunk{OldStart: h.OldStart, OldEnd: h.OldEnd, NewStart: h.NewStart, NewEnd: h.NewEnd},
+			hunkActions(a.Ops().DiscardHunk, a.Ops().StageHunk, a.Ops().UnstageHunk, c, bar, d, text.DiffHunk{OldStart: h.OldStart, OldEnd: h.OldEnd, NewStart: h.NewStart, NewEnd: h.NewEnd},
 				stage, unstage, discard)
 		}
 	}
@@ -94,7 +94,7 @@ func gedDiff(a *app.App, c *wui.Context, d *docs.Doc) wui.Element {
 		s.Buf = st.New
 		s.Paste = func() string { return a.W.Proc.ReadClipboard() }
 		s.Bindings = app.DiffEditBindings() // 和文件标签的编辑器一张键位表（改过的键一起变）
-		s.Indent = a.DocIndent(d)
+		s.Indent = a.Repos().DocIndent(d)
 	}
 	s.Whitespace = a.W.Shared.Settings.Whitespace
 	s.Guides = true // 和编辑器一样画缩进参考线
@@ -114,9 +114,9 @@ func gedDiff(a *app.App, c *wui.Context, d *docs.Doc) wui.Element {
 		}
 		s.StickyShadow = pick(c.Theme(), wui.RGBA(0, 0, 0, 0.12), wui.RGBA(0, 0, 0, 0.5)) // VS Code 的 scrollbar.shadow 那样
 	}
-	s.Wrap = a.WrapOf(d) // ⌥Z：按设置，只切这一个标签
+	s.Wrap = a.MD().WrapOf(d) // ⌥Z：按设置，只切这一个标签
 	s.FindBar = func(c *wui.Context, bar wui.Element) { gedFindBar(c, bar, g, i18n.T("在 Diff 里查找")) }
-	s.Keys = func(ev wui.InputEvent) bool { return gedKeys(a.GoToHunk, d, ev) }
+	s.Keys = func(ev wui.InputEvent) bool { return gedKeys(a.Ops().GoToHunk, d, ev) }
 	owner := menuOwner{"ged", d.Where()}
 	s.Menu = menuPointer(wsOf(a), c, g.Bounds(), owner, func(m menu) { gedMenu(a, m, d) })
 	el := ged.View(c, gedKey{d}, g, s)
@@ -138,7 +138,7 @@ func gedMenu(a *app.App, m menu, d *docs.Doc) {
 		return
 	}
 	sp := g.MenuSpot()
-	cur := a.CurrentDoc() == d
+	cur := a.Ed().CurrentDoc() == d
 	key := func(it menuItem, id string) menuItem {
 		if cur {
 			shortcut(it, id)
@@ -185,25 +185,25 @@ func gedMenu(a *app.App, m menu, d *docs.Doc) {
 		stage, unstage, discard := app.HunkOps(d)
 		m.Separator()
 		if stage && m.Item(i18n.T("暂存这一块")).Chosen() {
-			a.StageHunk(d, eh)
+			a.Ops().StageHunk(d, eh)
 		}
 		if unstage && m.Item(i18n.T("取消暂存这一块")).Chosen() {
-			a.UnstageHunk(d, eh)
+			a.Ops().UnstageHunk(d, eh)
 		}
 		if discard && m.Item(i18n.T("丢弃这一块…")).Danger().Chosen() {
-			a.DiscardHunk(d, eh)
+			a.Ops().DiscardHunk(d, eh)
 		}
 	}
 	if stage, unstage, discard := app.LinesOps(d); stage || unstage || discard {
 		m.Separator()
 		if stage && key(m.Item(i18n.T("暂存选中的行")), "diff.stageLines").Chosen() {
-			a.StageLines(d)
+			a.Ops().StageLines(d)
 		}
 		if unstage && key(m.Item(i18n.T("取消暂存选中的行")), "diff.unstageLines").Chosen() {
-			a.UnstageLines(d)
+			a.Ops().UnstageLines(d)
 		}
 		if discard && key(m.Item(i18n.T("丢弃选中的行…")), "diff.discardLines").Danger().Chosen() {
-			a.DiscardLines(d)
+			a.Ops().DiscardLines(d)
 		}
 	}
 	m.Separator()
@@ -220,39 +220,39 @@ func gedMenu(a *app.App, m menu, d *docs.Doc) {
 		g.OpenFind()
 	}
 	if key(m.Item(i18n.T("下一处改动")), "diff.nextHunk").Disabled(!app.CanGoToHunk(d, 1)).Chosen() {
-		a.GoToHunk(d, 1)
+		a.Ops().GoToHunk(d, 1)
 	}
 	if key(m.Item(i18n.T("上一处改动")), "diff.prevHunk").Disabled(!app.CanGoToHunk(d, -1)).Chosen() {
-		a.GoToHunk(d, -1)
+		a.Ops().GoToHunk(d, -1)
 	}
-	if r := a.RepoOf(d); r != nil && (d.Kind == docs.Diff && d.Change.Code != 'D' && d.Change.Kind != git.InCommit || d.Kind == docs.ReplacePreview) {
+	if r := a.Ed().RepoOf(d); r != nil && (d.Kind == docs.Diff && d.Change.Code != 'D' && d.Change.Kind != git.InCommit || d.Kind == docs.ReplacePreview) {
 		if m.Item(i18n.T("在编辑器中打开这一行")).Chosen() {
-			a.OpenAt(r, d.Rel, docs.Jump{Line: sp.New}, true)
+			a.Ed().OpenAt(r, d.Rel, docs.Jump{Line: sp.New}, true)
 		}
 	}
 	m.Separator()
 	if key(m.Item(i18n.T("统一 diff")), "diff.unified").Checked(a.W.Lay.Unified).Disabled(oneSided(st)).Chosen() {
-		a.ToggleLayout()
+		a.Ed().ToggleLayout()
 	}
 	if key(m.Item(i18n.T("全文 diff")), "diff.full").Checked(a.W.Lay.FullDiff).Chosen() {
-		a.ToggleScope()
+		a.Ed().ToggleScope()
 	}
 	if key(m.Item(i18n.T("忽略行首行尾空白")), "diff.ignoreTrim").Checked(a.W.Lay.DiffTrim).Chosen() {
-		a.ToggleDiffTrim()
+		a.Ed().ToggleDiffTrim()
 	}
-	if key(m.Item(i18n.T("软换行")), "view.softWrap").Checked(a.WrapOf(d)).Chosen() {
-		a.ToggleWrapOf(d)
+	if key(m.Item(i18n.T("软换行")), "view.softWrap").Checked(a.MD().WrapOf(d)).Chosen() {
+		a.MD().ToggleWrapOf(d)
 	}
-	if editing := app.DiffEditing(d); editing || a.CanEditDiff(d) {
+	if editing := app.DiffEditing(d); editing || a.Ops().CanEditDiff(d) {
 		if key(m.Item(i18n.T("在 Diff 里就地编辑")), "diff.editInPlace").Checked(editing).Chosen() {
-			a.ToggleDiffEdit(d)
+			a.Ops().ToggleDiffEdit(d)
 		}
 	}
 	m.Separator()
 	if m.Item(i18n.T("全选")).Shortcut(wui.Super, wui.KeyA).Chosen() {
 		g.Run("selectAll")
 	}
-	pathItems(a.W.Proc, a.W.Hooks(), a, m, d)
+	pathItems(a.W.Proc, a.W.Hooks(), a.Git(), a.Ed(), m, d)
 }
 
 // gedKeys 是 ged 的 Diff 有焦点时界面这边接的键：下一处 / 上一处改动（默认 J / K，按命令注册表里现在的键）；

@@ -57,6 +57,7 @@ var Metrics = []Metric{
 	{"docs/payload-files", "app / ui / docs 里碰几种标签各自内容（Doc 的 Replace、Search、Compare、Side、TermText、Rebase 字段或它们的类型）的文件数：只该是开它的模块和画它的界面", payloadFiles},
 	{"app/big-structs", "App、Window、Workspace、Repo 和它们直接挂着的 app 包结构体（模块状态、分组）里字段超过 25 个的个数（ARCH_DEBUG=1 列出）", bigStructs},
 	{"modules/cross-refs", "internal/app 里在模块外面碰模块状态字段（modules.go 的 AppModules）的次数：模块之间经过方法", crossRefs},
+	{"modules/foreign-calls", "internal/app 里一个模块门面（XMod）的方法调别的模块门面的方法：不同的（调用的模块, 被调的模块.方法）对数（ARCH_DEBUG=1 列出）", foreignCalls},
 	{"kind-files", "app / ui 里用到 docs.Kind（类型或常量）的文件数", kindFiles},
 	{"mygo-editor/buf-calls", "app / ui 里调 mygo editor.Buffer 方法的次数", bufCalls},
 	{"mygo-editor/uses", "app / ui 里引用 mygo ui/editor 包里任何东西的次数", mygoEditorUses},
@@ -465,6 +466,13 @@ func (nd *appNeed) collect(pk *Package, parent map[ast.Node]ast.Node, fd *ast.Fu
 				return true
 			}
 			if sel.Kind() != types.FieldVal {
+				// a.Ed() 这种访问器拿到的是模块门面：算的是门面上用到的方法（a.Ed().Save 算 Ed.Save），访问器本身不算
+				if call, ok := parent[par].(*ast.CallExpr); ok && call.Fun == par && isFacade(pk.Info.TypeOf(call)) {
+					if !nd.facadeUse(pk, parent, call, par.Sel.Name) {
+						nd.whole = true
+					}
+					return true
+				}
 				nd.acts[par.Sel.Name] = true
 				return true
 			}
@@ -508,6 +516,42 @@ func (nd *appNeed) collect(pk *Package, parent map[ast.Node]ast.Node, fd *ast.Fu
 		}
 		return true
 	})
+}
+
+// isFacade 说 t 是不是 app 的模块门面（type XMod struct{ a *App }，从 App 的访问器拿）。
+func isFacade(t types.Type) bool {
+	nt, ok := t.(*types.Named)
+	return ok && objPkg(nt.Obj()) == appPath && strings.HasSuffix(nt.Obj().Name(), "Mod")
+}
+
+// facadeUse 记下门面 call（a.Acc()）的用处：调它的方法、拿方法值算一个方法，传给接口参数算那个接口的方法；
+// 别的用处（存起来、传给具体类型）报 false，调用方当整个拿 App 算。
+func (nd *appNeed) facadeUse(pk *Package, parent map[ast.Node]ast.Node, call *ast.CallExpr, acc string) bool {
+	switch gp := parent[call].(type) {
+	case *ast.SelectorExpr:
+		nd.acts[acc+"."+gp.Sel.Name] = true
+		return true
+	case *ast.CallExpr:
+		sig, _ := pk.Info.TypeOf(gp.Fun).(*types.Signature)
+		if sig == nil {
+			return false
+		}
+		for i, arg := range gp.Args {
+			if arg != ast.Expr(call) {
+				continue
+			}
+			pt := sig.Params().At(min(i, sig.Params().Len()-1)).Type()
+			iface, ok := pt.Underlying().(*types.Interface)
+			if !ok {
+				return false
+			}
+			for j := 0; j < iface.NumMethods(); j++ {
+				nd.acts[acc+"."+iface.Method(j).Name()] = true
+			}
+		}
+		return true
+	}
+	return false
 }
 
 func calleeObj(info *types.Info, fun ast.Expr) types.Object {

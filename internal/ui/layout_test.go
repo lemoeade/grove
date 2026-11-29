@@ -19,7 +19,7 @@ func TestLayoutShortcuts(t *testing.T) {
 	_, ws := testutil.TempRepo(t)
 	a, tt, wait := newUI(t, ws, "")
 	r := a.Ws.Repos[0]
-	a.RefreshRepo(r, app.WhyManual)
+	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 
 	// 默认：侧栏（文件）、右栏、底栏都开着
@@ -132,7 +132,7 @@ func TestStateMigrationUI(t *testing.T) {
 			}
 			a, tt, wait := newUI(t, ws, dir)
 			r := a.Ws.Repos[0]
-			a.RefreshRepo(r, app.WhyManual)
+			a.Repos().RefreshRepo(r, app.WhyManual)
 			wait("git status", uitest.Idle(r))
 			if !uitest.Sidebar(a) || uitest.SidebarMode(a) != c.mode || uitest.RightBar(a) != c.right || uitest.BottomBar(a) != c.bottom {
 				t.Fatalf("迁移后 %+v", a.W.Lay)

@@ -25,8 +25,8 @@ func TestMoveRepo(t *testing.T) {
 	stateDir := t.TempDir()
 	a, wait := newTestAppIn(t, ws, stateDir)
 	repo := func(root string) *Repo { return a.RepoFor(root) }
-	near := func(r, target *Repo, after bool) { a.MoveRepo(r, a.RepoNear(r, target, after)) } // 拖到 target 的上半 / 下半松手
-	by := func(r *Repo, n int) { a.MoveRepo(r, slices.Index(a.Ws.Repos, r)+n) }               // 菜单的上移 / 下移
+	near := func(r, target *Repo, after bool) { a.Repos().MoveRepo(r, a.Repos().RepoNear(r, target, after)) } // 拖到 target 的上半 / 下半松手
+	by := func(r *Repo, n int) { a.Repos().MoveRepo(r, slices.Index(a.Ws.Repos, r)+n) }                       // 菜单的上移 / 下移
 	order := func(what string, want ...string) {
 		t.Helper()
 		if got := repoRoots(a); !slices.Equal(got, want) {
@@ -47,7 +47,7 @@ func TestMoveRepo(t *testing.T) {
 		}
 	}
 
-	if a.CanMoveRepo(repo(ra), -1) || a.CanMoveRepo(repo(rc), 3) {
+	if a.Repos().CanMoveRepo(repo(ra), -1) || a.Repos().CanMoveRepo(repo(rc), 3) {
 		t.Fatal("到顶还能上移 / 到底还能下移")
 	}
 	near(repo(rc), repo(ra), false) // 拖 c 到 a 的上半
@@ -59,21 +59,21 @@ func TestMoveRepo(t *testing.T) {
 	if a.Current() != repo(ra) {
 		t.Errorf("挪了别的仓库，当前仓库变成了 %s", a.Current().Name)
 	}
-	if a.CanMoveRepoNear(repo(rc), repo(ra), true) || a.CanMoveRepoNear(repo(rc), repo(rb), false) {
+	if a.Repos().CanMoveRepoNear(repo(rc), repo(ra), true) || a.Repos().CanMoveRepoNear(repo(rc), repo(rb), false) {
 		t.Error("放在自己原来的位置上也算挪")
 	}
 
 	// "添加仓库"的那组：排在后面、各排各的，顺序进会话，不写工作区文件
 	for _, r := range []string{rx, ry} {
-		if err := a.AddRepoDir(r); err != nil {
+		if err := a.Repos().AddRepoDir(r); err != nil {
 			t.Fatal(err)
 		}
 	}
 	before, _ := os.ReadFile(ws)
-	if a.CanMoveRepo(repo(rx), 2) || a.CanMoveRepoNear(repo(rx), repo(rb), false) || a.CanMoveRepo(repo(rb), 3) {
+	if a.Repos().CanMoveRepo(repo(rx), 2) || a.Repos().CanMoveRepoNear(repo(rx), repo(rb), false) || a.Repos().CanMoveRepo(repo(rb), 3) {
 		t.Fatal("挪过了工作区文件和添加的两组的边界")
 	}
-	if !a.CanMoveRepoNear(repo(ry), repo(rb), true) {
+	if !a.Repos().CanMoveRepoNear(repo(ry), repo(rb), true) {
 		t.Fatal("y 拖到 b 的下半（添加那组的最前面）该能挪")
 	}
 	near(repo(ry), repo(rb), true)
@@ -84,17 +84,17 @@ func TestMoveRepo(t *testing.T) {
 	if st, _ := loadState(stateDir); st.Sessions[ws] == nil || !slices.Equal(st.Sessions[ws].Added, []string{ry, rx}) {
 		t.Errorf("添加的仓库的顺序没进会话：%+v", st.Sessions[ws])
 	}
-	if a.CanMoveRepo(repo(rx), 5) || a.CanMoveRepo(repo(ry), 2) {
+	if a.Repos().CanMoveRepo(repo(rx), 5) || a.Repos().CanMoveRepo(repo(ry), 2) {
 		t.Error("添加的那组到头了还能挪")
 	}
 
 	// 移除过的工作区仓库：排序时文件里它的那项不动，加回来回到工作区那组里它的位置
 	wait("状态", func() bool { return idle(repo(rx))() && idle(repo(ry))() })
-	a.RemoveRepo(repo(rc))
+	a.Repos().RemoveRepo(repo(rc))
 	by(repo(rb), -1)
 	order("移除 c 后 b 上移", rb, ra, ry, rx)
 	file("移除 c 后 b 上移", rb, rc, ra) // c 那项原地不动，b 和 a 换了先后
-	if err := a.AddRepoDir(rc); err != nil {
+	if err := a.Repos().AddRepoDir(rc); err != nil {
 		t.Fatal(err)
 	}
 	order("c 加回来", rb, rc, ra, ry, rx)
@@ -106,8 +106,8 @@ func TestMoveRepo(t *testing.T) {
 	t.Cleanup(func() { os.Chmod(filepath.Dir(ws), 0o755) })
 	by(repo(ra), -1)
 	order("写不了", rb, rc, ra, ry, rx)
-	if a.Alerting() == nil || a.AlertShown().Title != "没能写工作区文件" {
-		t.Errorf("写不了没报错：%q %v", a.AlertShown().Title, a.Alerting() != nil)
+	if a.Win().Alerting() == nil || a.Win().AlertShown().Title != "没能写工作区文件" {
+		t.Errorf("写不了没报错：%q %v", a.Win().AlertShown().Title, a.Win().Alerting() != nil)
 	}
 	os.Chmod(filepath.Dir(ws), 0o755)
 	wait("状态", func() bool { return idle(repo(rc))() })
@@ -128,8 +128,8 @@ func TestMoveRepo(t *testing.T) {
 	was := entries()
 	b, _ := newTestAppIn(t, dir, t.TempDir())
 	p, q := b.Ws.Repos[0], b.Ws.Repos[1]
-	b.MoveRepo(p, 1)
-	if !slices.Equal(b.Ws.Repos, []*Repo{q, p}) || (b.Alerting() != nil) || !slices.Equal(entries(), was) {
-		t.Errorf("文件夹工作区：%v alert=%q 目录 %v", repoRoots(b), b.AlertShown().Msg, entries())
+	b.Repos().MoveRepo(p, 1)
+	if !slices.Equal(b.Ws.Repos, []*Repo{q, p}) || (b.Win().Alerting() != nil) || !slices.Equal(entries(), was) {
+		t.Errorf("文件夹工作区：%v alert=%q 目录 %v", repoRoots(b), b.Win().AlertShown().Msg, entries())
 	}
 }

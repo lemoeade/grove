@@ -27,10 +27,10 @@ func TestLineStaging(t *testing.T) {
 
 	a, tt, wait := newUI(t, ws, "")
 	r := a.Ws.Repos[0]
-	a.RefreshRepo(r, app.WhyManual)
+	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	h := git.Change{Kind: git.Unstaged, Code: 'M', Path: "h.txt"}
-	a.OpenDiff(r, h, true)
+	a.Ed().OpenDiff(r, h, true)
 	wait("h.txt 的 diff", func() bool { return diffDoc(a, "") != nil })
 	d := diffDoc(a, "")
 	tt.Frame()
@@ -95,7 +95,7 @@ func TestLineStaging(t *testing.T) {
 	// 丢弃 3y：先问，确认后工作区里没了，3x 和删掉的 8 还在
 	pick(text.DiffNew, 3, 3)
 	mustClick(t, tt, "丢弃选中的行…")
-	if a.Confirming() == nil || !tt.HasText("丢弃 h.txt 里选中的 1 行？") {
+	if a.Win().Confirming() == nil || !tt.HasText("丢弃 h.txt 里选中的 1 行？") {
 		t.Fatalf("没弹确认: %q", tt.Texts())
 	}
 	mustClick(t, tt, "丢弃")
@@ -106,7 +106,7 @@ func TestLineStaging(t *testing.T) {
 	})
 
 	// 已暂存的 diff：取消暂存 3x，索引回到 HEAD，工作区不动
-	a.OpenDiff(r, git.Change{Kind: git.Staged, Code: 'M', Path: "h.txt"}, true)
+	a.Ed().OpenDiff(r, git.Change{Kind: git.Staged, Code: 'M', Path: "h.txt"}, true)
 	wait("已暂存的 diff", func() bool { d := diffDoc(a, ""); return d != nil && d.Change.Kind == git.Staged })
 	pick(text.DiffNew, 2, 2)
 	if !shows(tt, "取消暂存选中的行") || shows(tt, "暂存选中的行") || shows(tt, "丢弃选中的行…") {

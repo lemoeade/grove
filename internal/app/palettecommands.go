@@ -8,8 +8,8 @@ import "github.com/egoist/mygo/ui"
 func paletteMenuCommands() []*Command {
 	cmd, shift := ui.Cmd, ui.Shift
 	return []*Command{
-		{ID: "file.quickOpen", Title: "快速打开…", Group: "文件", Sep: true, Mods: cmd, Key: ui.KeyP, Run: func(a *App) { a.OpenPalette("") }},
-		{ID: "palette.commands", Title: "命令面板…", Group: "文件", Mods: shift | cmd, Key: ui.KeyP, Run: func(a *App) { a.OpenPalette(">") }},
-		{ID: "palette.symbols", Title: "跳到工作区里的符号…", Group: "文件", Mods: cmd, Key: ui.KeyT, Run: func(a *App) { a.OpenPalette("#") }},
+		{ID: "file.quickOpen", Title: "快速打开…", Group: "文件", Sep: true, Mods: cmd, Key: ui.KeyP, Run: func(a *App) { a.Palette().OpenPalette("") }},
+		{ID: "palette.commands", Title: "命令面板…", Group: "文件", Mods: shift | cmd, Key: ui.KeyP, Run: func(a *App) { a.Palette().OpenPalette(">") }},
+		{ID: "palette.symbols", Title: "跳到工作区里的符号…", Group: "文件", Mods: cmd, Key: ui.KeyT, Run: func(a *App) { a.Palette().OpenPalette("#") }},
 	}
 }

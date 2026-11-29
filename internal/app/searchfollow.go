@@ -19,8 +19,8 @@ const FollowDelay = 300 * time.Millisecond
 
 // SearchFilesChanged 是仓库 r 里 dirs 底下（仓库内路径，文件或目录；full 是整个仓库）的文件变了：
 // 结果里有的这些文件记下来，FollowDelay 后重搜。正在搜、出错了、还没搜的不管（搜完的就是新的）。
-func (a *App) SearchFilesChanged(r *Repo, dirs []string, full bool) {
-	s := &a.Ws.Search
+func (sm SearchMod) SearchFilesChanged(r *Repo, dirs []string, full bool) {
+	s := &sm.a.Ws.Search
 	if !s.Done || s.Running || s.matcher == nil || s.Res.Err != nil {
 		return
 	}
@@ -36,20 +36,20 @@ func (a *App) SearchFilesChanged(r *Repo, dirs []string, full bool) {
 		}
 		i = j
 	}
-	a.followLater()
+	sm.followLater()
 }
 
 // followLater 在记了要重搜的文件、又没有在等或在读的时候起一个 FollowDelay 的定时器。
-func (a *App) followLater() {
-	s := &a.Ws.Search
+func (sm SearchMod) followLater() {
+	s := &sm.a.Ws.Search
 	if len(s.follow) == 0 || s.followTimer != nil || s.following {
 		return
 	}
-	gen, up, ws := s.gen.Count(), a.W.Update, wsScope(a)
+	gen, up, ws := s.gen.Count(), sm.a.W.Update, wsScope(sm.a)
 	s.followTimer = time.AfterFunc(FollowDelay, func() {
 		up(func() {
 			if ws.Alive() {
-				a.followSearch(gen)
+				sm.followSearch(gen)
 			}
 		})
 	})
@@ -65,8 +65,8 @@ func (s *SearchState) stopFollow() {
 }
 
 // followSearch 在后台重读重搜记下的文件，读完回主线程 searchFollowed。
-func (a *App) followSearch(gen int) {
-	s := &a.Ws.Search
+func (sm SearchMod) followSearch(gen int) {
+	s := &sm.a.Ws.Search
 	if !s.gen.Is(gen) {
 		return
 	}
@@ -80,7 +80,7 @@ func (a *App) followSearch(gen int) {
 	for _, m := range s.Res.Matches {
 		repos[m.Root] = m.Repo
 	}
-	m, limit, ver, up, ws := s.matcher, s.resQ.MaxSize(), s.ver, a.W.Update, wsScope(a)
+	m, limit, ver, up, ws := s.matcher, s.resQ.MaxSize(), s.ver, sm.a.W.Update, wsScope(sm.a)
 	s.following = true
 	// 不用 core.Go：回主线程之后还要在这个 goroutine 里收一次内存（FreeOSMemory 不能在主线程上跑）
 	core.Spawn(func() {
@@ -95,7 +95,7 @@ func (a *App) followSearch(gen int) {
 		}
 		up(func() {
 			if ws.Alive() {
-				a.searchFollowed(gen, ver, fresh)
+				sm.searchFollowed(gen, ver, fresh)
 			}
 		})
 		if len(keys) > 100 { // 整个仓库变了（Full）时结果里的文件全读一遍：和搜完一样收一次
@@ -106,8 +106,8 @@ func (a *App) followSearch(gen int) {
 
 // searchFollowed 把重搜的结果换进来：和原来一样的文件不动（不然 ver 变了，问着的"全部替换？"会作废）；
 // 读的时候结果或排除变了（替换了、排除了）就按现在的样子再读一次。排除了的几处 (line, col) 还配得上就留着。
-func (a *App) searchFollowed(gen, ver int, fresh map[fileKey][]search.Match) {
-	s := &a.Ws.Search
+func (sm SearchMod) searchFollowed(gen, ver int, fresh map[fileKey][]search.Match) {
+	s := &sm.a.Ws.Search
 	if !s.gen.Is(gen) {
 		return
 	}
@@ -119,7 +119,7 @@ func (a *App) searchFollowed(gen, ver int, fresh map[fileKey][]search.Match) {
 		for k := range fresh {
 			s.follow[k] = true
 		}
-		a.followLater()
+		sm.followLater()
 		return
 	}
 	old := map[fileKey][]search.Match{}
@@ -149,5 +149,5 @@ func (a *App) searchFollowed(gen, ver int, fresh map[fileKey][]search.Match) {
 			s.splice(nil) // 重算文件数和行
 		}
 	}
-	a.followLater()
+	sm.followLater()
 }

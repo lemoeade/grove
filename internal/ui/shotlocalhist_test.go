@@ -62,11 +62,11 @@ func TestScreenshotLocalHistory(t *testing.T) {
 	tt.SetScale(2)
 	tt.SetTitleBar(shotBar)
 	r := a.Ws.Repos[0]
-	a.RefreshRepo(r, app.WhyManual)
+	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", func() bool { return uitest.Idle(r)() && r.Status.DirFiles["drafts/"] != nil })
 
 	abs := filepath.Join(shop.Root, "src", "cart", "cart.go")
-	s := a.LocalHist()
+	s := a.Hist().LocalHist()
 	var last lhist.Entry
 	for _, e := range []struct {
 		ago  time.Duration
@@ -85,21 +85,24 @@ func TestScreenshotLocalHistory(t *testing.T) {
 	}
 	s.Now = nil
 	last, _ = s.Load(abs).Latest()
-	a.ExpandChanged(r)
-	a.OpenFile(r, "src/cart/cart.go", true)
-	wait("cart.go 打开", func() bool { d := a.CurrentDoc(); return d != nil && d.Buf != nil && !d.Loading })
-	a.ShowLocalHistory(abs)
+	a.Tree().ExpandChanged(r)
+	a.Ed().OpenFile(r, "src/cart/cart.go", true)
+	wait("cart.go 打开", func() bool { d := a.Ed().CurrentDoc(); return d != nil && d.Buf != nil && !d.Loading })
+	a.Hist().ShowLocalHistory(abs)
 	wait("文件历史", func() bool { return r.Hist.Loaded && !r.Hist.Loading && r.Hist.Done && len(r.Hist.Local) == 3 })
 	shots(tt, "local-history")
 
-	d := a.OpenLocalCompare(abs, last, true)
+	d := a.Hist().OpenLocalCompare(abs, last, true)
 	wait("比较", func() bool { return d != nil && !d.Loading && d.DiffModel != nil })
 	shots(tt, "local-compare")
 
-	a.ToggleUntrackedDir(r, "drafts/")
-	a.ShowSidebar(workspace.ModeGit)
-	a.ShowDiffFor(r, "drafts/plan.md")
-	wait("drafts/plan.md 的 diff", func() bool { d := a.CurrentDoc(); return d != nil && !d.Loading && d.Change.Path == "drafts/plan.md" })
+	a.Git().ToggleUntrackedDir(r, "drafts/")
+	a.Ed().ShowSidebar(workspace.ModeGit)
+	a.Ed().ShowDiffFor(r, "drafts/plan.md")
+	wait("drafts/plan.md 的 diff", func() bool {
+		d := a.Ed().CurrentDoc()
+		return d != nil && !d.Loading && d.Change.Path == "drafts/plan.md"
+	})
 	shots(tt, "gitbar-untracked-dir")
 
 	sv := wui.NewTester(SettingsView(a), 720, 560)

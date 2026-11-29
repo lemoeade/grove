@@ -36,36 +36,36 @@ func TestPlainFolder(t *testing.T) {
 	}
 
 	// 文件树：直接列目录，node_modules 和点开头的目录列着但不往里走（见 TestPlainDotDirs）
-	a.ToggleRepo(r)
+	a.Tree().ToggleRepo(r)
 	wait("文件树", func() bool { return r.Files.Loaded && !r.Files.Loading })
 	if r.Files.Err != nil || !slices.Equal(r.Files.Paths, []string{"a.txt", "sub/b.go"}) {
 		t.Fatalf("文件：%v %v", r.Files.Paths, r.Files.Err)
 	}
 
 	// Git 栏：只有段头；展开 / 收起都不动它
-	rows := a.GitRows()
+	rows := a.Git().GitRows()
 	if n := len(slices.DeleteFunc(slices.Clone(rows), func(row ChangeRow) bool { return row.Repo != r })); n != 1 || r.GitOpen() {
 		t.Errorf("普通文件夹在 Git 栏里有 %d 行，open=%v", n, r.GitOpen())
 	}
-	a.ToggleGitRepo(r)
-	a.SetAllGitOpen(false)
-	if r.Panel.Fold != FoldAuto || r.GitOpen() || gr.GitOpen() || a.AllGitOpen() {
-		t.Errorf("fold=%d open=%v 仓库 open=%v all=%v", r.Panel.Fold, r.GitOpen(), gr.GitOpen(), a.AllGitOpen())
+	a.Git().ToggleGitRepo(r)
+	a.Git().SetAllGitOpen(false)
+	if r.Panel.Fold != FoldAuto || r.GitOpen() || gr.GitOpen() || a.Git().AllGitOpen() {
+		t.Errorf("fold=%d open=%v 仓库 open=%v all=%v", r.Panel.Fold, r.GitOpen(), gr.GitOpen(), a.Git().AllGitOpen())
 	}
-	a.SetAllGitOpen(true)
-	if r.Panel.Fold != FoldAuto || !a.AllGitOpen() {
-		t.Errorf("全部展开后 fold=%d all=%v", r.Panel.Fold, a.AllGitOpen())
+	a.Git().SetAllGitOpen(true)
+	if r.Panel.Fold != FoldAuto || !a.Git().AllGitOpen() {
+		t.Errorf("全部展开后 fold=%d all=%v", r.Panel.Fold, a.Git().AllGitOpen())
 	}
 
 	// 历史：不读；"所有仓库"只排仓库的提交
-	a.EnsureHistory(r)
+	a.Hist().EnsureHistory(r)
 	if r.Hist.Loading || r.Hist.Loaded {
 		t.Error("普通文件夹读了历史")
 	}
-	a.EnsureAllHistory()
+	a.Hist().EnsureAllHistory()
 	wait("仓库的历史", func() bool { return gr.Hist.Loaded && !gr.Hist.Loading })
-	if !a.AllHistDone() || AllHistShown(a.AllHistRows()) != 1 {
-		t.Errorf("所有仓库：done=%v 提交 %d", a.AllHistDone(), AllHistShown(a.AllHistRows()))
+	if !a.Hist().AllHistDone() || AllHistShown(a.Hist().AllHistRows()) != 1 {
+		t.Errorf("所有仓库：done=%v 提交 %d", a.Hist().AllHistDone(), AllHistShown(a.Hist().AllHistRows()))
 	}
 
 	// 命令：当前是普通文件夹时 git 命令都不能用（刷新、运行 git 命令、全部抓取除外）
@@ -76,7 +76,7 @@ func TestPlainFolder(t *testing.T) {
 			t.Errorf("%s 能用 = %v，要 %v", id, got, want)
 		}
 	}
-	a.RunCommand(r, "git status")
+	a.Palette().RunCommand(r, "git status")
 	if a.Ws.Toast != "当前文件夹不是 Git 仓库" || r.Running() != nil || len(r.Ops.Queue) != 0 {
 		t.Errorf("git status：toast %q", a.Ws.Toast)
 	}
@@ -87,7 +87,7 @@ func TestPlainFolder(t *testing.T) {
 
 	// 搜索：普通文件夹也搜（列目录）
 	a.Ws.Search.Query.Text = "needle"
-	a.SearchNow()
+	a.Search().SearchNow()
 	wait("搜完", func() bool { return !a.Ws.Search.Running })
 	var hits []string
 	for _, m := range a.Ws.Search.Res.Matches {
@@ -104,7 +104,7 @@ func TestPlainFolder(t *testing.T) {
 	wait("新文件进文件树", func() bool { return r.Files.Loaded && slices.Contains(r.Files.Paths, "sub/c.md") })
 
 	// git init（命令面板里唯一能跑的）：跑完重读就成了仓库，文件树换成 ls-files、监听重开
-	a.RunCommand(r, "init")
+	a.Palette().RunCommand(r, "init")
 	wait("成了仓库", func() bool {
 		return idle(r)() && !r.Plain && r.Status.Untracked > 0 && r.Watching() && r.Files.Loaded && !r.Files.Loading
 	})
@@ -143,14 +143,14 @@ func TestPlainDotDirs(t *testing.T) {
 		t.Fatal("不是普通文件夹")
 	}
 	if !r.Expanded { // 只有一个仓库时本来就展开着
-		a.ToggleRepo(r)
+		a.Tree().ToggleRepo(r)
 	}
 	wait("文件树", func() bool { return r.Files.Loaded && !r.Files.Loading })
 	if !slices.Equal(r.Files.Paths, []string{".coverage", "main.py"}) {
 		t.Fatalf("文件：%v %v", r.Files.Paths, r.Files.Err)
 	}
 	row := func(p string) (TreeRow, bool) {
-		for _, row := range a.TreeRows() {
+		for _, row := range a.Tree().TreeRows() {
 			if row.Repo == r && !row.Root && row.Path == p {
 				return row, true
 			}
@@ -169,7 +169,7 @@ func TestPlainDotDirs(t *testing.T) {
 	}
 
 	// 展开 .venv：读到里面一层
-	a.ToggleDir(r, ".venv")
+	a.Tree().ToggleDir(r, ".venv")
 	if row, ok := row(".venv/bin"); !ok || !row.Dir || !row.Ignored {
 		t.Errorf(".venv/bin：%v %+v", ok, row)
 	}
@@ -179,12 +179,12 @@ func TestPlainDotDirs(t *testing.T) {
 
 	// ⌘P：搜不到 .venv 里的
 	p := &a.Ws.Palette
-	a.OpenPalette("pyvenv")
-	a.UpdatePalette()
+	a.Palette().OpenPalette("pyvenv")
+	a.Palette().UpdatePalette()
 	if got := itemTexts(p.Items); slices.ContainsFunc(got, func(s string) bool { return strings.Contains(s, "pyvenv") }) {
 		t.Errorf("⌘P 搜到了 .venv 里的：%v", got)
 	}
-	a.ClosePalette()
+	a.Palette().ClosePalette()
 
 	// 根下新建 .cache/、删掉 .pytest_cache/：树跟着变
 	if err := os.Mkdir(filepath.Join(dir, ".cache"), 0o755); err != nil {

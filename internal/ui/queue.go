@@ -12,7 +12,7 @@ import (
 // 这个文件是 git 写命令队列（app/queue.go）在界面上的样子：Git 栏段头和标题栏上转圈的队列按钮，
 // 点开是队列菜单（取消正在跑的、把排着的移出队列、停止全部抓取 / 拉取）；状态栏上全部抓取 / 拉取的进度。
 
-// queueButtonActs 是 queueButton 要应用做的事（*app.App 满足它）。
+// queueButtonActs 是 queueButton 要Git 操作模块做的事（app.OpsMod 满足它）。
 type queueButtonActs interface {
 	CancelOp(r *app.Repo)
 	Dequeue(r *app.Repo, i int)
@@ -47,7 +47,7 @@ func queueButton(ws *wsView, net *app.NetJobs, act queueButtonActs, c *wui.Conte
 	menuButton(ws, c, b, menuOwner{"queue", r.Root}, func(m menu) { queueMenu(net, act, m, r) })
 }
 
-// queueMenuActs 是 queueMenu 要应用做的事（*app.App 满足它）。
+// queueMenuActs 是 queueMenu 要Git 操作模块做的事（app.OpsMod 满足它）。
 type queueMenuActs interface {
 	CancelOp(r *app.Repo)
 	Dequeue(r *app.Repo, i int)

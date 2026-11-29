@@ -53,20 +53,20 @@ func OngoingNote(r *Repo) string {
 
 // ContinueOngoing 接着做停下来的操作（git rebase --continue 之类，用原来的提交信息，不开编辑器）。
 // 还有冲突时不跑，只提示一声。
-func (a *App) ContinueOngoing(r *Repo) {
+func (om OpsMod) ContinueOngoing(r *Repo) {
 	op := r.Extra.Ongoing
 	if op == git.NoOp {
 		return
 	}
 	if n := r.Status.Conflicts; n > 0 {
-		a.Ws.Toast = i18n.Tn("还有 %d 个文件有冲突", n)
+		om.a.Ws.Toast = i18n.Tn("还有 %d 个文件有冲突", n)
 		return
 	}
-	a.runStep(r, op.ContinueLabel(), op.ContinueArgs())
+	om.runStep(r, op.ContinueLabel(), op.ContinueArgs())
 }
 
 // SkipOngoing 跳过停在的这个提交（git rebase --skip 之类），先用红的确认问：它的改动不会进结果。合并没有跳过。
-func (a *App) SkipOngoing(r *Repo) {
+func (om OpsMod) SkipOngoing(r *Repo) {
 	op := r.Extra.Ongoing
 	args := op.SkipArgs()
 	if args == nil {
@@ -77,48 +77,48 @@ func (a *App) SkipOngoing(r *Repo) {
 		what = git.Short(r.Extra.Progress.Head)
 	}
 	label := op.SkipLabel()
-	a.AskDanger(i18n.Tf("跳过 %s 停在的这个提交？", r.Name), i18n.Tf("它（%s）的改动不会进结果；想找回要翻 reflog。", what),
-		label, func() { a.runStep(r, label, args) })
+	om.a.AskDanger(i18n.Tf("跳过 %s 停在的这个提交？", r.Name), i18n.Tf("它（%s）的改动不会进结果；想找回要翻 reflog。", what),
+		label, func() { om.runStep(r, label, args) })
 }
 
 // AbortOngoing 中止进行到一半的合并 / 变基 / 拣选 / 还原（git merge --abort 之类），先问一声：
 // 解决到一半的冲突会丢掉。
-func (a *App) AbortOngoing(r *Repo) {
+func (om OpsMod) AbortOngoing(r *Repo) {
 	op := r.Extra.Ongoing
 	if op == git.NoOp {
 		return
 	}
 	label := op.AbortLabel()
-	a.AskDanger(i18n.Tf("中止 %s 里进行到一半的%s？", r.Name, op.String()),
+	om.a.AskDanger(i18n.Tf("中止 %s 里进行到一半的%s？", r.Name, op.String()),
 		i18n.Tf("仓库会回到开始%s之前的样子，已经解决的冲突和这中间改的文件都会丢掉，不能撤销。", op.String()),
-		i18n.T("中止"), func() { a.RunOp(r, label, op.AbortArgs()...) })
+		i18n.T("中止"), func() { om.RunOp(r, label, op.AbortArgs()...) })
 }
 
 // runStep 排继续 / 跳过：变基、拣选好几个时 git 做完这一步又停在下一个冲突上会返回非零，
 // 那不算失败，输出栏照记、提示"又停在下一处"；真失败了照常弹，git 说这个提交没有改动了就补一句用"跳过"。
-func (a *App) runStep(r *Repo, label string, args []string) {
+func (om OpsMod) runStep(r *Repo, label string, args []string) {
 	o := &Op{Label: label, Cmd: "$ git " + strings.Join(args, " "), args: args}
 	gitDir := r.Extra.GitDir
 	o.done = func(out string, err error) {
 		switch {
 		case errors.Is(err, git.ErrCanceled):
-			a.Log(r, o.Cmd, canceledText(out, label, nil), true)
-			a.Ws.Toast = i18n.Tf("已取消：%s", label)
+			om.a.Log(r, o.Cmd, canceledText(out, label, nil), true)
+			om.a.Ws.Toast = i18n.Tf("已取消：%s", label)
 		case err != nil && strings.Contains(out, "CONFLICT ("):
-			a.Log(r, o.Cmd, logText(out, nil), false)
-			a.Ws.Toast = i18n.T("继续了，又停在下一处冲突")
+			om.a.Log(r, o.Cmd, logText(out, nil), false)
+			om.a.Ws.Toast = i18n.T("继续了，又停在下一处冲突")
 		case err != nil:
-			a.Log(r, o.Cmd, logText(out, err), true)
-			a.Fail(i18n.Tf("%s失败", label), skipHint(args, err))
+			om.a.Log(r, o.Cmd, logText(out, err), true)
+			om.a.Fail(i18n.Tf("%s失败", label), skipHint(args, err))
 		default:
-			a.Log(r, o.Cmd, logText(out, nil), false)
-			a.Ws.Toast = i18n.Tf("%s完成", label)
+			om.a.Log(r, o.Cmd, logText(out, nil), false)
+			om.a.Ws.Toast = i18n.Tf("%s完成", label)
 			if gitDir != "" && git.ReadOngoing(gitDir) != git.NoOp { // 停在了不是冲突的地方（edit、exec）；只看几个文件在不在
-				a.Ws.Toast = i18n.T("继续了，又停在下一处")
+				om.a.Ws.Toast = i18n.T("继续了，又停在下一处")
 			}
 		}
 	}
-	a.enqueue(r, o)
+	om.enqueue(r, o)
 }
 
 // skipHint 给"继续"失败的提示补一句：git 说这个提交解决完没有改动了（和那边一样），该点的是"跳过"。合并没有跳过，不补。

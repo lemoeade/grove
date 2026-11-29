@@ -36,7 +36,7 @@ func CanGoToHunk(d *docs.Doc, dir int) bool { return hunkTarget(d, dir) >= 0 }
 
 // GoToHunk 把 Diff 标签的光标挪到上一处（dir < 0）或下一处改动的开头，滚到视图中间。
 // 和 J / K 一样（那两个是 ged 有焦点时 ui 接的键，这里给标签条按钮和命令面板）。
-func (a *App) GoToHunk(d *docs.Doc, dir int) {
+func (om OpsMod) GoToHunk(d *docs.Doc, dir int) {
 	if i := hunkTarget(d, dir); i >= 0 {
 		d.DiffModel.GoToHunk(i)
 	}

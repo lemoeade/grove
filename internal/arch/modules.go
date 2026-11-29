@@ -131,3 +131,53 @@ func bigStructs(p *Program) int {
 	}
 	return len(out)
 }
+
+// ForeignCalls 是 internal/app 里一个模块门面的方法（接收者是 XMod）调别的模块门面的方法的地方，去重成
+// "调用的门面 → 被调的门面.方法"。App 自己的方法（拼装层）调门面不算。
+func ForeignCalls(p *Program) []string {
+	seen := map[string]bool{}
+	eachFile(p, []string{"internal/app"}, func(pk *Package, f *ast.File) {
+		for _, d := range f.Decls {
+			fd, ok := d.(*ast.FuncDecl)
+			if !ok || fd.Recv == nil || fd.Body == nil {
+				continue
+			}
+			from := pk.Info.TypeOf(fd.Recv.List[0].Type)
+			if !isFacade(from) {
+				continue
+			}
+			fromName := from.(*types.Named).Obj().Name()
+			ast.Inspect(fd.Body, func(x ast.Node) bool {
+				se, ok := x.(*ast.SelectorExpr)
+				if !ok {
+					return true
+				}
+				s := pk.Info.Selections[se]
+				if s == nil || s.Kind() != types.MethodVal || !isFacade(s.Recv()) {
+					return true
+				}
+				to := s.Recv().(*types.Named).Obj().Name()
+				if to != fromName {
+					seen[fromName+" → "+to+"."+se.Sel.Name] = true
+				}
+				return true
+			})
+		}
+	})
+	var out []string
+	for k := range seen {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
+}
+
+func foreignCalls(p *Program) int {
+	out := ForeignCalls(p)
+	if os.Getenv("ARCH_DEBUG") != "" {
+		for _, s := range out {
+			fmt.Println("foreign call:", s)
+		}
+	}
+	return len(out)
+}

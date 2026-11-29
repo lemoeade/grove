@@ -16,7 +16,7 @@ import (
 
 // slowOp 在仓库里排一条 30 秒的 git 命令（alias 跑 sleep），等着取消。
 func slowOp(a *app.App, r *app.Repo) {
-	a.RunOp(r, "慢命令", "-c", "alias.slow=!sleep 30", "slow")
+	a.Ops().RunOp(r, "慢命令", "-c", "alias.slow=!sleep 30", "slow")
 }
 
 // choose 选开着的菜单里的一项。
@@ -53,7 +53,7 @@ func TestQueueUI(t *testing.T) {
 	a, tt, wait := newUI(t, testutil.Workspace(t, root, rb.Root), "")
 	uitest.SetBottomBar(a, false)
 	for _, r := range a.Ws.Repos {
-		a.RefreshRepo(r, app.WhyManual)
+		a.Repos().RefreshRepo(r, app.WhyManual)
 	}
 	wait("两个仓库的状态", uitest.AllLoaded(a))
 	a.Exec("view.git")
@@ -64,7 +64,7 @@ func TestQueueUI(t *testing.T) {
 
 	// 慢命令在跑，暂存全部排在后面
 	slowOp(a, r)
-	a.StageAll(r)
+	a.Ops().StageAll(r)
 	tt.Frame()
 	if n := countText(tt, "排队 1"); n != 2 {
 		t.Errorf("标题栏和 Git 栏段头应各有一个\"排队 1\"：%d", n)
@@ -111,7 +111,7 @@ func TestQueueUI(t *testing.T) {
 	}
 
 	// 退出前问在跑的命令：取消就不退
-	a.RequestLeave("")
+	a.Space().RequestLeave("")
 	tt.Frame()
 	mustText(t, tt, "还有 git 命令在跑")
 	mustText(t, tt, "demo：慢命令 还没跑完。退出会中断正在跑的、不跑排着的。")
@@ -119,7 +119,7 @@ func TestQueueUI(t *testing.T) {
 	if uitest.Leave(a) != nil || uitest.ForceClose(a) || r.Running() == nil {
 		t.Fatalf("取消了还要退出：%+v %v", uitest.Leave(a), uitest.ForceClose(a))
 	}
-	a.CancelOp(r)
+	a.Ops().CancelOp(r)
 	wait("取消", allIdle)
 
 	// 都空着：两个仓库都抓（没有远程，什么也不做）；拉取都没有上游，跳过
@@ -149,7 +149,7 @@ func TestRecentWorkspacesUI(t *testing.T) {
 		wait("认领到 shell 的进程号", func() bool { return p.Job() == "" }) // 刚起的 shell 算"可能有命令在跑"
 	}
 	claimed()
-	a.OpenWorkspace(wsB)
+	a.Space().OpenWorkspace(wsB)
 	wait("乙的状态", func() bool { return a.WsName() == "乙" && uitest.Idle(a.Ws.Repos[0])() })
 	claimed()
 

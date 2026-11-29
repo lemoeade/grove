@@ -32,7 +32,7 @@ func TestStashAndWeb(t *testing.T) {
 	uitest.Host(a).OpenURL = func(u string) error { opened = append(opened, u); return nil }
 	r := a.Ws.Repos[0]
 	a.Exec("view.git")
-	a.RefreshRepo(r, app.WhyManual)
+	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	if n := len(r.Extra.Stashes); n != 2 || r.Extra.Stashes[0].Message != "On main: 第二个" || r.Extra.Web.Site() != "GitHub" {
 		t.Fatalf("贮藏 / 网页没读对: %+v", r.Extra)
@@ -41,7 +41,7 @@ func TestStashAndWeb(t *testing.T) {
 	if _, ok := tt.Find("2 条贮藏"); !ok {
 		t.Fatalf("段头没有贮藏条数: %q", tt.Texts())
 	}
-	a.ToggleGitRepo(r)
+	a.Git().ToggleGitRepo(r)
 	tt.Frame()
 	if tt.HasText("第二个") || !shows(tt, "贮藏") {
 		t.Fatalf("贮藏组应默认收着、标题上有条数: %q", tt.Texts())
@@ -73,7 +73,7 @@ func TestStashAndWeb(t *testing.T) {
 	repo.Git("checkout", "--", ".")
 
 	// 右键"弹出贮藏"：放回后这条贮藏没了
-	a.RefreshRepo(r, app.WhyManual)
+	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("干净", func() bool { return uitest.Idle(r)() && r.Status.Count == 0 })
 	mustRightClickRow(t, tt, "第二个", "弹出贮藏")
 	wait("弹出贮藏", func() bool { return uitest.Idle(r)() && len(r.Extra.Stashes) == 1 })
@@ -81,7 +81,7 @@ func TestStashAndWeb(t *testing.T) {
 		t.Fatalf("弹出后 a.txt=%q，贮藏 %+v", read(), r.Extra.Stashes)
 	}
 	repo.Git("checkout", "--", ".")
-	a.RefreshRepo(r, app.WhyManual)
+	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("干净", func() bool { return uitest.Idle(r)() && r.Status.Count == 0 })
 
 	// 丢弃先问，取消不动；问完 stash@{0} 已经不是它了就不丢
@@ -94,11 +94,11 @@ func TestStashAndWeb(t *testing.T) {
 	}
 	moved := r.Extra.Stashes[0]
 	moved.Hash = strings.Repeat("0", 40)
-	a.StashDrop(r, moved)
+	a.Git().StashDrop(r, moved)
 	tt.Frame()
 	mustClickRow(t, tt, "丢弃")
 	wait("核对", func() bool {
-		return uitest.Idle(r)() && a.Alerting() != nil && a.AlertShown().Msg == "贮藏列表刚变过，看一眼再丢"
+		return uitest.Idle(r)() && a.Win().Alerting() != nil && a.Win().AlertShown().Msg == "贮藏列表刚变过，看一眼再丢"
 	})
 	mustClickRow(t, tt, "好")
 	if n := len(strings.Fields(repo.Git("stash", "list", "--format=%H"))); n != 1 {
@@ -129,10 +129,10 @@ func TestStashAndWeb(t *testing.T) {
 	}
 	closeMenu(t, tt)
 	repo.Git("update-ref", "refs/remotes/origin/main", "HEAD") // 当它推送过了（只改本地的远程分支引用）
-	a.RefreshRepo(r, app.WhyManual)
+	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("推送后的状态", func() bool { return uitest.Idle(r)() && r.Extra.HeadPushed() })
-	a.ShowSidebar(workspace.ModeFiles)
-	a.EnsureFiles(r)
+	a.Ed().ShowSidebar(workspace.ModeFiles)
+	a.Tree().EnsureFiles(r)
 	wait("文件树", func() bool { return r.Files.Loaded && tt.HasText("a.txt") })
 	mustRightClickRow(t, tt, "a.txt", "更多", "在 GitHub 打开")
 	mustClickRow(t, tt, "初始提交")
@@ -160,7 +160,7 @@ func TestGitGroupsHiddenByDefault(t *testing.T) {
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
 	r := a.Ws.Repos[0]
 	a.Exec("view.git")
-	a.RefreshRepo(r, app.WhyManual)
+	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", func() bool { return uitest.Idle(r)() && len(uitest.Wt(r).List) == 1 && len(r.Extra.Stashes) == 1 })
 	tt.Frame()
 	if r.GitOpen() {
@@ -171,7 +171,7 @@ func TestGitGroupsHiddenByDefault(t *testing.T) {
 			t.Errorf("关着时不该有 %q", s)
 		}
 	}
-	a.ToggleGitRepo(r)
+	a.Git().ToggleGitRepo(r)
 	tt.Frame()
 	for _, s := range []string{"贮藏", "工作树"} {
 		if shows(tt, s) {

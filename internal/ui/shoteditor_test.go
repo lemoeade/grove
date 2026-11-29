@@ -41,7 +41,7 @@ func TestScreenshotEditorExtras(t *testing.T) {
 	tt.SetTitleBar(shotBar)
 	uitest.SetBottomBar(a, false) // 测试里不起 shell，空终端占地方
 	for _, r := range a.Ws.Repos {
-		a.RefreshRepo(r, app.WhyManual)
+		a.Repos().RefreshRepo(r, app.WhyManual)
 		wait("git status", uitest.Idle(r))
 	}
 	shot := func(name string, dark bool) {
@@ -54,7 +54,7 @@ func TestScreenshotEditorExtras(t *testing.T) {
 		}
 		writeShot(t, tt, dir, name+suffix)
 	}
-	d := a.OpenFile(a.Ws.Repos[0], "shop.py", true)
+	d := a.Ed().OpenFile(a.Ws.Repos[0], "shop.py", true)
 	wait("读 shop.py", func() bool { return uitest.Ready(d) })
 	for _, dark := range []bool{false, true} {
 		tt.SetDark(dark)
@@ -64,18 +64,18 @@ func TestScreenshotEditorExtras(t *testing.T) {
 		tt.Frame()
 		shot("sticky", dark)
 
-		a.ToggleZen()
+		a.Win().ToggleZen()
 		tt.Frame()
 		d.ScrollTo(40)
 		shot("zen", dark)
-		a.ToggleZen()
+		a.Win().ToggleZen()
 
-		a.OpenPalette("#check")
+		a.Palette().OpenPalette("#check")
 		wait("建索引", func() bool { // 两个仓库都建完：checkout、Checkout flow、Checkout、CheckStock、check_all、Checker
-			a.UpdatePalette()
+			a.Palette().UpdatePalette()
 			return len(a.Ws.Palette.Items) >= 6 && !strings.HasPrefix(a.Ws.Palette.Note, "正在建索引")
 		})
-		a.UpdatePalette()
+		a.Palette().UpdatePalette()
 		shot("symbols", dark)
 		a.Ws.Palette.Open = false
 	}

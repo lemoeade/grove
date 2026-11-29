@@ -104,7 +104,7 @@ func TestSettingsSearch(t *testing.T) {
 
 	// 英文界面里搜中文、英文都行
 	uitest.Settings(a).Lang = "en"
-	a.SettingsChanged()
+	a.Prefs().SettingsChanged()
 	sv.SetLocale(i18n.Locale())
 	sv.Frame()
 	sv.Key(wui.Cmd, wui.KeyF)
@@ -128,7 +128,7 @@ func TestZoomKeys(t *testing.T) {
 	wait("读完状态", uitest.AllLoaded(a))
 	tt.Frame()
 	chip := func(p int) bool { _, ok := tt.Find("界面缩放 " + itoa(p) + "%"); return ok }
-	if a.Zoomed() || chip(100) {
+	if a.Prefs().Zoomed() || chip(100) {
 		t.Fatal("一开始就有缩放")
 	}
 	key := func(mods wui.Modifiers, k wui.Key, want int) {
@@ -151,7 +151,7 @@ func TestZoomKeys(t *testing.T) {
 	key(wui.Cmd, wui.KeyEqual, 110)
 	key(wui.Cmd|wui.Shift, wui.KeyEqual, 125)
 	key(wui.Cmd, wui.KeyMinus, 110)
-	if !a.TermHasFocus() {
+	if !a.Term().TermHasFocus() {
 		t.Fatal("缩放把键盘从终端拿走了")
 	}
 	typeLine(t, tt, p, "echo zoom-$((5*5))", "zoom-25")
@@ -175,7 +175,7 @@ func TestZoomKeys(t *testing.T) {
 	}
 
 	// 设置窗口、关于窗口每帧自己设一次（mygo 的缩放按窗口）：布局用的宽是窗口的 1/1.5
-	for name, view := range map[string]func(*wui.Context){"设置窗口": SettingsView(a), "关于窗口": AboutView(a.W.Settings(), a.W.Hooks(), a.W.FromMain(), a.Fail, a.ZoomFactor, "")} {
+	for name, view := range map[string]func(*wui.Context){"设置窗口": SettingsView(a), "关于窗口": AboutView(a.W.Settings(), a.W.Hooks(), a.W.FromMain(), a.Fail, a.Prefs().ZoomFactor, "")} {
 		var z, w float32
 		st := wui.NewTester(func(c *wui.Context) {
 			view(c)
@@ -198,8 +198,8 @@ func TestSettingsDoc(t *testing.T) {
 	a, tt, wait := newUI(t, ws, stateDir)
 	a.Exec("app.settingsJSON")
 	tt.Frame()
-	d := a.CurrentDoc()
-	if d == nil || d.Kind != docs.SettingsDoc || d.Title != "settings.json" || d.Modified() || !a.WantsFocus(app.FocusEditor) && !tt.Focused("settings.json") {
+	d := a.Ed().CurrentDoc()
+	if d == nil || d.Kind != docs.SettingsDoc || d.Title != "settings.json" || d.Modified() || !a.Win().WantsFocus(app.FocusEditor) && !tt.Focused("settings.json") {
 		t.Fatalf("app.settingsJSON 开的是 %+v", d)
 	}
 	txt := uitest.Text(d)
@@ -224,7 +224,7 @@ func TestSettingsDoc(t *testing.T) {
 	save := func() {
 		t.Helper()
 		a.Ws.Toast = ""
-		a.Dismiss(a.Alerting())
+		a.Win().Dismiss(a.Win().Alerting())
 		tt.Frame() // 上一次的出错框关掉（开着时它接走 ⌘S）
 		tt.Key(wui.Cmd, wui.KeyS)
 		tt.Frame()
@@ -252,8 +252,8 @@ func TestSettingsDoc(t *testing.T) {
 	before := a.W.Shared.Settings
 	replace("{\n", "{\n  \"colour\": 1,\n")
 	save()
-	if a.Alerting() == nil || a.AlertShown().Title != "settings.json 不对" || a.AlertShown().Msg != "第 2 行第 3 列：不认识的键“colour”" {
-		t.Fatalf("不认识的键：%v %q %q", a.Alerting() != nil, a.AlertShown().Title, a.AlertShown().Msg)
+	if a.Win().Alerting() == nil || a.Win().AlertShown().Title != "settings.json 不对" || a.Win().AlertShown().Msg != "第 2 行第 3 列：不认识的键“colour”" {
+		t.Fatalf("不认识的键：%v %q %q", a.Win().Alerting() != nil, a.Win().AlertShown().Title, a.Win().AlertShown().Msg)
 	}
 	if pos := d.CaretPos(); pos.Line != 1 || pos.Col != 2 || !d.Modified() || len(workspace.ChangedKeys(before, a.W.Shared.Settings)) != 0 {
 		t.Fatalf("光标 %+v，改过 %v，设置变了 %v", pos, d.Modified(), workspace.ChangedKeys(before, a.W.Shared.Settings))
@@ -261,16 +261,16 @@ func TestSettingsDoc(t *testing.T) {
 	replace("  \"colour\": 1,\n", "")
 	replace(`"scrollback": 0`, `"scrollback": "很多"`)
 	save()
-	if a.Alerting() == nil || !strings.HasSuffix(a.AlertShown().Msg, "“scrollback”要的是数字，写的是字符串") {
-		t.Fatalf("类型不对：%q", a.AlertShown().Msg)
+	if a.Win().Alerting() == nil || !strings.HasSuffix(a.Win().AlertShown().Msg, "“scrollback”要的是数字，写的是字符串") {
+		t.Fatalf("类型不对：%q", a.Win().AlertShown().Msg)
 	}
 
 	// 改过的“恢复成现在的设置”先问（红的），确认了换回
-	a.Dismiss(a.Alerting())
+	a.Win().Dismiss(a.Win().Alerting())
 	tt.Frame()
 	mustClick(t, tt, "恢复成现在的设置")
-	if a.Confirming() == nil || !a.Confirming().Danger || a.Confirming().Title != "丢掉设置文档里的改动？" {
-		t.Fatalf("改过的恢复没问：%+v", a.Confirming())
+	if a.Win().Confirming() == nil || !a.Win().Confirming().Danger || a.Win().Confirming().Title != "丢掉设置文档里的改动？" {
+		t.Fatalf("改过的恢复没问：%+v", a.Win().Confirming())
 	}
 	mustClick(t, tt, "丢掉改动")
 	if d.Modified() || !strings.Contains(uitest.Text(d), `"scrollback": 0,`) || !toasted("已换回现在的设置") {
@@ -294,19 +294,19 @@ func TestSettingsDoc(t *testing.T) {
 	// 再开一次是同一个；关掉不进 ⇧⌘T
 	a.Exec("app.settingsJSON")
 	n := 0
-	for _, x := range a.AllDocs() {
+	for _, x := range a.Ed().AllDocs() {
 		if x.Kind == docs.SettingsDoc {
 			n++
 		}
 	}
-	if n != 1 || a.CurrentDoc() != d {
+	if n != 1 || a.Ed().CurrentDoc() != d {
 		t.Fatalf("再开一次：%d 个设置文档", n)
 	}
-	a.CloseDoc(d)
+	a.Ed().CloseDoc(d)
 	tt.Frame()
 	a.Exec("file.reopen")
 	tt.Frame()
-	if cur := a.CurrentDoc(); cur != nil && cur.Kind == docs.SettingsDoc {
+	if cur := a.Ed().CurrentDoc(); cur != nil && cur.Kind == docs.SettingsDoc {
 		t.Fatal("⇧⌘T 把设置文档开回来了")
 	}
 }

@@ -56,20 +56,20 @@ func TestSwitchWorkspace(t *testing.T) {
 	a, wait := newTestAppIn(t, wsA, stateDir)
 	a.Start()
 	wait("甲的状态", func() bool { return idle(a.Ws.Repos[0])() })
-	if err := a.AddRepoDir(rx.Root); err != nil {
+	if err := a.Repos().AddRepoDir(rx.Root); err != nil {
 		t.Fatal(err)
 	}
 	xr := realDir(t, rx.Root) // 加进来的仓库记的是 git 报的根（解开符号链接）
-	a.OpenFile(a.Ws.Repos[0], "README.md", true)
-	wait("README 打开", func() bool { d := a.CurrentDoc(); return d != nil && d.Buf != nil })
-	if !slices.Equal(a.W.Shared.RecentWs, []string{wsA}) || a.RecentWorkspaces() != nil {
-		t.Fatalf("最近的工作区：%v / %v", a.W.Shared.RecentWs, a.RecentWorkspaces())
+	a.Ed().OpenFile(a.Ws.Repos[0], "README.md", true)
+	wait("README 打开", func() bool { d := a.Ed().CurrentDoc(); return d != nil && d.Buf != nil })
+	if !slices.Equal(a.W.Shared.RecentWs, []string{wsA}) || a.Space().RecentWorkspaces() != nil {
+		t.Fatalf("最近的工作区：%v / %v", a.W.Shared.RecentWs, a.Space().RecentWorkspaces())
 	}
 
 	// 没有要问的：直接换。设置窗口换工作区不关，导出 / 导入的面板还要挂在它上面（只比指针）
 	settingsWin := new(mygo.Window)
 	a.W.Main.SettingsWin = settingsWin
-	a.OpenWorkspace(wsB)
+	a.Space().OpenWorkspace(wsB)
 	if a.W.Main.SettingsWin != settingsWin {
 		t.Errorf("换工作区丢了设置窗口：%p", a.W.Main.SettingsWin)
 	}
@@ -79,8 +79,8 @@ func TestSwitchWorkspace(t *testing.T) {
 	if a.Ws.Toast != "已打开工作区 乙" || len(a.Ws.Added) != 0 {
 		t.Errorf("toast=%q added=%v", a.Ws.Toast, a.Ws.Added)
 	}
-	if !slices.Equal(a.W.Shared.RecentWs, []string{wsB, wsA}) || !slices.Equal(a.RecentWorkspaces(), []string{wsA}) {
-		t.Errorf("最近的工作区：%v / %v", a.W.Shared.RecentWs, a.RecentWorkspaces())
+	if !slices.Equal(a.W.Shared.RecentWs, []string{wsB, wsA}) || !slices.Equal(a.Space().RecentWorkspaces(), []string{wsA}) {
+		t.Errorf("最近的工作区：%v / %v", a.W.Shared.RecentWs, a.Space().RecentWorkspaces())
 	}
 	st, err := loadState(stateDir)
 	if err != nil {
@@ -92,29 +92,29 @@ func TestSwitchWorkspace(t *testing.T) {
 	wait("乙的状态", func() bool { return idle(a.Ws.Repos[0])() })
 
 	// 换回甲：加进来的仓库和标签都回来
-	a.OpenWorkspace(wsA)
+	a.Space().OpenWorkspace(wsA)
 	if !slices.Equal(repoRoots(a), []string{ra.Root, xr}) || !slices.Equal(a.Ws.Added, []string{xr}) {
 		t.Fatalf("换回甲：repos=%v added=%v", repoRoots(a), a.Ws.Added)
 	}
-	wait("甲的标签", func() bool { d := a.CurrentDoc(); return d != nil && d.Buf != nil })
-	if d := a.CurrentDoc(); d.Abs != filepath.Join(ra.Root, "README.md") {
+	wait("甲的标签", func() bool { d := a.Ed().CurrentDoc(); return d != nil && d.Buf != nil })
+	if d := a.Ed().CurrentDoc(); d.Abs != filepath.Join(ra.Root, "README.md") {
 		t.Errorf("标签：%s", d.Abs)
 	}
-	a.OpenWorkspace(wsA)
+	a.Space().OpenWorkspace(wsA)
 	if a.Ws.Toast != "已经开着工作区 甲" {
 		t.Errorf("再开同一个：%q", a.Ws.Toast)
 	}
 
 	// 文件夹：是仓库就是它自己；不是就找下面一层
 	wait("甲的状态", func() bool { return idle(a.Ws.Repos[0])() && idle(a.Ws.Repos[1])() })
-	a.OpenWorkspace(rb.Root)
+	a.Space().OpenWorkspace(rb.Root)
 	if a.WsName() != "b" || !slices.Equal(repoRoots(a), []string{realDir(t, rb.Root)}) {
 		t.Errorf("仓库目录：%s %v", a.WsName(), repoRoots(a))
 	}
 	wait("b 的状态", func() bool { return idle(a.Ws.Repos[0])() })
 	parent := filepath.Dir(rx.Root)
 	os.MkdirAll(filepath.Join(parent, ".hidden", ".git"), 0o755)
-	a.OpenWorkspace(parent)
+	a.Space().OpenWorkspace(parent)
 	if !slices.Equal(repoRoots(a), []string{rx.Root}) {
 		t.Errorf("下面一层的仓库：%v", repoRoots(a))
 	}
@@ -123,12 +123,12 @@ func TestSwitchWorkspace(t *testing.T) {
 	// 不是仓库、下面一层也没有仓库：当普通文件夹打开
 	empty := t.TempDir()
 	a.W.Shared.RecentWs = append(a.W.Shared.RecentWs, filepath.Join(empty, "没有了.code-workspace"))
-	if slices.Contains(a.RecentWorkspaces(), filepath.Join(empty, "没有了.code-workspace")) {
+	if slices.Contains(a.Space().RecentWorkspaces(), filepath.Join(empty, "没有了.code-workspace")) {
 		t.Error("磁盘上没有的也列出来了")
 	}
-	a.OpenWorkspace(empty)
-	if a.Alerting() != nil || a.Ws.WsPath != empty || !slices.Equal(repoRoots(a), []string{empty}) {
-		t.Fatalf("普通文件夹：alert=%v %q ws=%s repos=%v", a.Alerting() != nil, a.AlertShown().Msg, a.Ws.WsPath, repoRoots(a))
+	a.Space().OpenWorkspace(empty)
+	if a.Win().Alerting() != nil || a.Ws.WsPath != empty || !slices.Equal(repoRoots(a), []string{empty}) {
+		t.Fatalf("普通文件夹：alert=%v %q ws=%s repos=%v", a.Win().Alerting() != nil, a.Win().AlertShown().Msg, a.Ws.WsPath, repoRoots(a))
 	}
 	wait("普通文件夹的状态", func() bool { return idle(a.Ws.Repos[0])() })
 	if !a.Ws.Repos[0].Plain || a.Ws.Repos[0].Err != nil {
@@ -138,14 +138,14 @@ func TestSwitchWorkspace(t *testing.T) {
 	// 打不开的：报错，还在原来的工作区；最近的里面有它就去掉
 	gone := filepath.Join(empty, "没有了")
 	a.W.Shared.RecentWs = append(a.W.Shared.RecentWs, gone)
-	a.OpenWorkspace(gone)
-	if a.Alerting() == nil || a.Ws.WsPath != empty || slices.Contains(a.W.Shared.RecentWs, gone) {
-		t.Errorf("没有的目录：alert=%v %q ws=%s recent=%v", a.Alerting() != nil, a.AlertShown().Msg, a.Ws.WsPath, a.W.Shared.RecentWs)
+	a.Space().OpenWorkspace(gone)
+	if a.Win().Alerting() == nil || a.Ws.WsPath != empty || slices.Contains(a.W.Shared.RecentWs, gone) {
+		t.Errorf("没有的目录：alert=%v %q ws=%s recent=%v", a.Win().Alerting() != nil, a.Win().AlertShown().Msg, a.Ws.WsPath, a.W.Shared.RecentWs)
 	}
-	a.Dismiss(a.Alerting())
+	a.Win().Dismiss(a.Win().Alerting())
 
-	a.ClearRecentWs()
-	if len(a.W.Shared.RecentWs) != 0 || a.RecentWorkspaces() != nil {
+	a.Space().ClearRecentWs()
+	if len(a.W.Shared.RecentWs) != 0 || a.Space().RecentWorkspaces() != nil {
 		t.Errorf("清除后：%v", a.W.Shared.RecentWs)
 	}
 	if st, _ := loadState(stateDir); len(st.RecentWs) != 0 {
@@ -153,7 +153,7 @@ func TestSwitchWorkspace(t *testing.T) {
 	}
 
 	// 没给工作区：开最近的
-	a.OpenWorkspace(wsB)
+	a.Space().OpenWorkspace(wsB)
 	flushDir(stateDir)
 	b, err := New("", stateDir)
 	if err != nil || b.Ws.WsPath != wsB {
@@ -191,52 +191,52 @@ func TestLeave(t *testing.T) {
 	wsB := wsFile(t, "乙", rb.Root)
 	a, wait := newTestApp(t, ws)
 	r := a.Current()
-	a.RefreshRepo(r, WhyManual)
+	a.Repos().RefreshRepo(r, WhyManual)
 	wait("读状态", idle(r))
-	a.OpenFile(r, "a.txt", true)
-	wait("a.txt 打开", func() bool { d := a.CurrentDoc(); return d != nil && d.Buf != nil })
-	d := a.CurrentDoc()
+	a.Ed().OpenFile(r, "a.txt", true)
+	wait("a.txt 打开", func() bool { d := a.Ed().CurrentDoc(); return d != nil && d.Buf != nil })
+	d := a.Ed().CurrentDoc()
 	d.Buf.Set("改了\n")
 
 	// 退出：取消
-	a.RequestLeave("")
-	title, msg, buttons := a.LeaveQuestion()
-	if !a.Shown(a.Ws.Quit.Leave) || a.Ws.Quit.Leave.Step != LeaveDirty || title != "有文件没保存" || msg != "a.txt还没保存，退出前要保存吗？" ||
+	a.Space().RequestLeave("")
+	title, msg, buttons := a.Space().LeaveQuestion()
+	if !a.Win().Shown(a.Ws.Quit.Leave) || a.Ws.Quit.Leave.Step != LeaveDirty || title != "有文件没保存" || msg != "a.txt还没保存，退出前要保存吗？" ||
 		!slices.Equal(buttons, []string{"取消", "不保存退出", "全部保存并退出"}) {
 		t.Fatalf("没保存的文件：%+v %q %q %q", a.Ws.Quit.Leave, title, msg, buttons)
 	}
-	a.LeaveAnswer(0)
+	a.Space().LeaveAnswer(0)
 	if a.Ws.Quit.Leave != nil || a.Ws.Quit.Force {
 		t.Fatalf("取消了还要退出：%+v %v", a.Ws.Quit.Leave, a.Ws.Quit.Force)
 	}
 
 	// 换工作区：先问文件；全部保存了再问在跑的命令；中断了等它结束再换
 	slowOp(a, r)
-	a.RequestLeave(wsB)
-	if _, _, buttons := a.LeaveQuestion(); !slices.Equal(buttons, []string{"取消", "不保存并切换", "全部保存并切换"}) {
+	a.Space().RequestLeave(wsB)
+	if _, _, buttons := a.Space().LeaveQuestion(); !slices.Equal(buttons, []string{"取消", "不保存并切换", "全部保存并切换"}) {
 		t.Fatalf("换工作区的按钮：%q", buttons)
 	}
-	a.LeaveAnswer(2)
+	a.Space().LeaveAnswer(2)
 	if got, _ := os.ReadFile(filepath.Join(root, "a.txt")); string(got) != "改了\n" {
 		t.Errorf("全部保存没存上：%q", got)
 	}
-	title, msg, buttons = a.LeaveQuestion()
+	title, msg, buttons = a.Space().LeaveQuestion()
 	if a.Ws.Quit.Leave == nil || a.Ws.Quit.Leave.Step != LeaveWrites || title != "还有 git 命令在跑" || !strings.HasPrefix(msg, "demo：慢命令 还没跑完") ||
 		!slices.Equal(buttons, []string{"取消", "中断并切换"}) {
 		t.Fatalf("在跑的命令：%+v %q %q %q", a.Ws.Quit.Leave, title, msg, buttons)
 	}
-	a.LeaveAnswer(1)
+	a.Space().LeaveAnswer(1)
 	if a.Ws.Quit.Leave == nil || !a.Ws.Quit.Leave.Waiting || a.Ws.WsPath == wsB {
 		t.Fatalf("应等命令结束：%+v", a.Ws.Quit.Leave)
 	}
-	a.RequestLeave("") // 等的时候再按退出：不打断
+	a.Space().RequestLeave("") // 等的时候再按退出：不打断
 	wait("中断后换到乙", func() bool { return a.Ws.WsPath == wsB })
 	if a.Ws.Quit.Leave != nil || len(a.Ws.Editor.Docs) != 0 || !strings.Contains(a.W.Output[len(a.W.Output)-1].Text, "已取消：慢命令") {
 		t.Errorf("换过去之后：leave=%+v docs=%d", a.Ws.Quit.Leave, len(a.Ws.Editor.Docs))
 	}
 
 	// 什么都没有：直接退出
-	a.RequestLeave("")
+	a.Space().RequestLeave("")
 	if a.Ws.Quit.Leave != nil || !a.Ws.Quit.Force {
 		t.Errorf("没有要问的应直接退出：%+v %v", a.Ws.Quit.Leave, a.Ws.Quit.Force)
 	}
@@ -252,11 +252,11 @@ func TestOpenArgsMany(t *testing.T) {
 		r.Commit("f")
 	}
 	a, _ := newTestApp(t, ws)
-	a.OpenArgs([]string{r1.Root, r2.Root, filepath.Join(r1.Root, "f.txt")}, "")
-	if a.Confirming() == nil || a.Confirming().Title != "添加 2 个仓库" || !strings.Contains(a.Confirming().Message, realDir(t, r1.Root)) || !strings.Contains(a.Confirming().Message, realDir(t, r2.Root)) {
-		t.Fatalf("应一起问：%+v", a.Confirming())
+	a.Space().OpenArgs([]string{r1.Root, r2.Root, filepath.Join(r1.Root, "f.txt")}, "")
+	if a.Win().Confirming() == nil || a.Win().Confirming().Title != "添加 2 个仓库" || !strings.Contains(a.Win().Confirming().Message, realDir(t, r1.Root)) || !strings.Contains(a.Win().Confirming().Message, realDir(t, r2.Root)) {
+		t.Fatalf("应一起问：%+v", a.Win().Confirming())
 	}
-	a.Accept()
+	a.Win().Accept()
 	if len(a.Ws.Repos) != 3 || len(a.Ws.Added) != 2 {
 		t.Errorf("没都加进来：%v %v", repoRoots(a), a.Ws.Added)
 	}
@@ -278,7 +278,7 @@ func TestStartEmpty(t *testing.T) {
 		t.Fatalf("应是空工作区：ws=%q repos=%v toast=%q", a.Ws.WsPath, repoRoots(a), a.Ws.Toast)
 	}
 	home, _ := os.UserHomeDir()
-	if r := a.TermRepo(); r.Root != home || r.Name != "~" || slices.Contains(a.Ws.Repos, r) || a.TermRepo() != r {
+	if r := a.Term().TermRepo(); r.Root != home || r.Name != "~" || slices.Contains(a.Ws.Repos, r) || a.Term().TermRepo() != r {
 		t.Errorf("终端应在家目录、不在列表里：%+v", r)
 	}
 	if a.CanRun(Find("repo.add")) || !a.CanRun(Find("term.new")) || !a.CanRun(Find("file.openFolder")) {
@@ -289,9 +289,9 @@ func TestStartEmpty(t *testing.T) {
 		t.Errorf("空工作区存的：recent=%v sessions=%v added=%v", st.RecentWs, st.Sessions, st.Added)
 	}
 
-	a.OpenArg(ra.Root)
-	if a.Confirming() != nil || a.Ws.WsPath != ra.Root || len(a.Ws.Repos) != 2 || !slices.Contains(repoRoots(a), rx.Root) {
-		t.Fatalf("打开目录应换过去：confirm=%v ws=%q repos=%v", a.Confirming(), a.Ws.WsPath, repoRoots(a))
+	a.Space().OpenArg(ra.Root)
+	if a.Win().Confirming() != nil || a.Ws.WsPath != ra.Root || len(a.Ws.Repos) != 2 || !slices.Contains(repoRoots(a), rx.Root) {
+		t.Fatalf("打开目录应换过去：confirm=%v ws=%q repos=%v", a.Win().Confirming(), a.Ws.WsPath, repoRoots(a))
 	}
 	wait("仓库读完", func() bool { return idle(a.Ws.Repos[0])() && idle(a.Ws.Repos[1])() })
 	a.Flush()
@@ -307,7 +307,7 @@ func TestStartEmpty(t *testing.T) {
 	}
 	b, _ := newTestAppIn(t, "", stateDir)
 	t.Cleanup(b.Close)
-	b.Greet("9.9.9")
+	b.Space().Greet("9.9.9")
 	if b.Ws.WsPath != "" || len(b.Ws.Repos) != 0 || b.Ws.Toast != "最近的工作区都打不开了" {
 		t.Errorf("最近的都打不开：ws=%q repos=%v toast=%q", b.Ws.WsPath, repoRoots(b), b.Ws.Toast)
 	}
@@ -329,7 +329,7 @@ func TestPanelsPerWorkspace(t *testing.T) {
 	a.W.Lay.RightBar, a.W.Lay.SidebarW, a.W.Lay.Unified, a.W.Lay.SidebarMode = false, 400, true, workspace.ModeGit
 
 	// 乙没记过：接着用甲的
-	a.OpenWorkspace(wsB)
+	a.Space().OpenWorkspace(wsB)
 	if a.Ws.WsPath != wsB || a.W.Lay.RightBar || a.W.Lay.SidebarW != 400 || !a.W.Lay.Unified || a.W.Lay.SidebarMode != workspace.ModeGit {
 		t.Fatalf("乙没接着用最近的：%+v", a.keptPanels())
 	}
@@ -337,15 +337,15 @@ func TestPanelsPerWorkspace(t *testing.T) {
 	a.W.Lay.RightBar, a.W.Lay.BottomBar, a.W.Lay.SidebarW, a.W.Lay.Unified, a.W.Lay.HistAll = true, false, 300, false, true
 	a.W.Lay.SidebarMode, a.W.Lay.BottomH = workspace.ModeFiles, 500
 
-	a.OpenWorkspace(wsA)
+	a.Space().OpenWorkspace(wsA)
 	if p := a.keptPanels(); p.RightBar || !p.BottomBar || p.SidebarW != 400 || !p.Unified || p.SidebarMode != workspace.ModeGit || p.HistAll || p.BottomH != 0 {
 		t.Fatalf("回到甲不是甲的：%+v", p)
 	}
 	wait("甲的状态", func() bool { return idle(a.Ws.Repos[0])() })
 
 	// 禅模式里换走：甲记的是进之前的三个面板
-	a.ToggleZen()
-	a.OpenWorkspace(wsB)
+	a.Win().ToggleZen()
+	a.Space().OpenWorkspace(wsB)
 	if p := a.keptPanels(); a.Ws.Zen.On || !p.RightBar || p.BottomBar || !p.Sidebar || p.SidebarW != 300 || p.Unified || !p.HistAll || p.BottomH != 500 {
 		t.Fatalf("回到乙不是乙的：zen=%v %+v", a.Ws.Zen.On, p)
 	}

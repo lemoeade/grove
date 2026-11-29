@@ -28,7 +28,7 @@ func TestHistNumstat(t *testing.T) {
 	repo.Commit("改三个文件")
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
 	r := a.Ws.Repos[0]
-	a.RefreshRepo(r, app.WhyManual)
+	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	if !uitest.RightBar(a) {
 		a.Exec("view.right")
@@ -62,9 +62,9 @@ func TestStashFileRows(t *testing.T) {
 	showGroups(a)
 	r := a.Ws.Repos[0]
 	a.Exec("view.git")
-	a.RefreshRepo(r, app.WhyManual)
+	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
-	a.ToggleGitRepo(r)
+	a.Git().ToggleGitRepo(r)
 	tt.Frame()
 	mustClickRow(t, tt, "展开 贮藏")
 	mustText(t, tt, "改了两个")
@@ -77,7 +77,7 @@ func TestStashFileRows(t *testing.T) {
 			t.Errorf("展开后没有 %q: %q", s, tt.Texts())
 		}
 	}
-	rows := a.GitRows()
+	rows := a.Git().GitRows()
 	if uitest.GitSel(a) < 0 || rows[uitest.GitSel(a)].Kind != app.RowStash {
 		t.Errorf("点贮藏应选中它: %d", uitest.GitSel(a))
 	}
@@ -85,11 +85,11 @@ func TestStashFileRows(t *testing.T) {
 
 	mustClickRow(t, tt, "新文件.txt")
 	tt.Frame()
-	d := a.CurrentDoc()
+	d := a.Ed().CurrentDoc()
 	if d == nil || d.Kind != docs.Diff || d.Change.Kind != git.InCommit || d.Change.Path != "新文件.txt" {
 		t.Fatalf("点贮藏里的文件应看它的 Diff: %+v", d)
 	}
-	if rows := a.GitRows(); uitest.GitSel(a) < 0 || rows[uitest.GitSel(a)].Kind != app.RowStashFile || rows[uitest.GitSel(a)].Change.Path != "新文件.txt" {
+	if rows := a.Git().GitRows(); uitest.GitSel(a) < 0 || rows[uitest.GitSel(a)].Kind != app.RowStashFile || rows[uitest.GitSel(a)].Change.Path != "新文件.txt" {
 		t.Errorf("选中应在贮藏里的文件上: %d", uitest.GitSel(a))
 	}
 	wait("读 Diff", func() bool { return !d.Loading })
@@ -102,7 +102,7 @@ func TestStashFileRows(t *testing.T) {
 	if len(uitest.StashOpen(r)) != 0 || shows(tt, "新文件.txt") {
 		t.Fatalf("再点应收起: %v", uitest.StashOpen(r))
 	}
-	if rows := a.GitRows(); uitest.GitSel(a) < 0 || rows[uitest.GitSel(a)].Kind != app.RowStash {
+	if rows := a.Git().GitRows(); uitest.GitSel(a) < 0 || rows[uitest.GitSel(a)].Kind != app.RowStash {
 		t.Errorf("收起后选中应在贮藏上: %d", uitest.GitSel(a))
 	}
 	mustClickRow(t, tt, "改了两个")
@@ -142,7 +142,7 @@ func TestCompareRows(t *testing.T) {
 	repo.CommitAt("提交丙", t0.Add(2*time.Hour)) // 起点标在晚的上，比较时早的在前
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
 	r := a.Ws.Repos[0]
-	a.RefreshRepo(r, app.WhyManual)
+	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	if !uitest.RightBar(a) {
 		a.Exec("view.right")
@@ -150,7 +150,7 @@ func TestCompareRows(t *testing.T) {
 	h := &r.Hist
 	wait("历史", func() bool { return h.Loaded && !h.Loading && len(h.Commits) == 3 })
 	tt.Frame()
-	if !a.HistGraph(r) {
+	if !a.Hist().HistGraph(r) {
 		t.Fatal("默认应画提交图")
 	}
 	cC, cA := h.Commits[0], h.Commits[2]
@@ -176,7 +176,7 @@ func TestCompareRows(t *testing.T) {
 	accessCheck(t, tt, "比较两个提交（有提交图）")
 
 	mustClickRow(t, tt, "c.txt")
-	d := a.CurrentDoc()
+	d := a.Ed().CurrentDoc()
 	if d == nil || d.Kind != docs.Diff || !d.Change.Range || d.Change.Path != "c.txt" {
 		t.Fatalf("点比较里的文件应开它的 Diff: %+v", d)
 	}
@@ -212,7 +212,7 @@ func TestCompareRows(t *testing.T) {
 	tt.Advance(time.Second)
 	mustClickRow(t, tt, title)
 
-	a.ToggleHistGraph()
+	a.Hist().ToggleHistGraph()
 	tt.Frame()
 	mustText(t, tt, title)
 	accessCheck(t, tt, "比较两个提交（没有提交图）")
@@ -232,14 +232,14 @@ func TestGitMultiSelect(t *testing.T) {
 	a.W.Proc.CopyText = func(s string) { copied = s }
 	a.Exec("view.git")
 	for _, r := range a.Ws.Repos {
-		a.RefreshRepo(r, app.WhyManual)
+		a.Repos().RefreshRepo(r, app.WhyManual)
 	}
 	wait("git status", uitest.AllLoaded(a))
 	tt.Frame()
 	alpha, beta := a.Ws.Repos[0], a.Ws.Repos[1]
 	chosen := func() []string {
 		var out []string
-		for _, cr := range a.ChosenChanges() {
+		for _, cr := range a.Git().ChosenChanges() {
 			out = append(out, cr.Change.Path)
 		}
 		return out
@@ -253,12 +253,12 @@ func TestGitMultiSelect(t *testing.T) {
 	}
 
 	click(0, "notes.md") // 标题栏的面包屑里会有当前文件名：先点的那个以后不再按名字点
-	if d := a.CurrentDoc(); d == nil || d.Change.Path != "notes.md" || d.Pinned {
+	if d := a.Ed().CurrentDoc(); d == nil || d.Change.Path != "notes.md" || d.Pinned {
 		t.Fatalf("点一下应预览 notes.md: %+v", d)
 	}
 	click(wui.Cmd, "beta.go")
 	click(wui.Cmd, "alpha.txt")
-	if got := chosen(); !slices.Equal(got, []string{"alpha.txt", "notes.md", "beta.go"}) || len(uitest.Docs(a)) != 1 || a.CurrentDoc().Change.Path != "notes.md" {
+	if got := chosen(); !slices.Equal(got, []string{"alpha.txt", "notes.md", "beta.go"}) || len(uitest.Docs(a)) != 1 || a.Ed().CurrentDoc().Change.Path != "notes.md" {
 		t.Fatalf("⌘点两行后选中 %q、%d 个标签", got, len(uitest.Docs(a)))
 	}
 	click(wui.Cmd, "beta.go")
@@ -314,7 +314,7 @@ func TestGitMultiSelect(t *testing.T) {
 	}
 	tt.Key(0, wui.KeyEscape)
 	tt.Frame()
-	if rows := a.GitRows(); uitest.GitChosen(a).Len() != 1 || uitest.GitSel(a) < 0 || rows[uitest.GitSel(a)].Change.Path != "beta.go" {
+	if rows := a.Git().GitRows(); uitest.GitChosen(a).Len() != 1 || uitest.GitSel(a) < 0 || rows[uitest.GitSel(a)].Change.Path != "beta.go" {
 		t.Errorf("Esc 后选着 %d 行（sel %d）", uitest.GitChosen(a).Len(), uitest.GitSel(a))
 	}
 }
@@ -330,7 +330,7 @@ func TestTagsMenu(t *testing.T) {
 	repo.Commit("后来的提交")
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
 	r := a.Ws.Repos[0]
-	a.RefreshRepo(r, app.WhyManual)
+	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	h := &r.Hist
 	loaded := func() bool { return h.Loaded && !h.Loading }
@@ -363,7 +363,7 @@ func TestTagsMenu(t *testing.T) {
 	}
 
 	repo.Git("tag", "-d", "v1")
-	a.RefreshRepo(r, app.WhyManual)
+	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("标签删了", func() bool { return uitest.Idle(r)() && len(r.Tags) == 0 })
 	mustClickRow(t, tt, "分支 main")
 	if err := chooseMenu(t, tt, "标签", "没有标签"); err == nil || !strings.Contains(err.Error(), "disabled") {
@@ -388,7 +388,7 @@ func TestRemotesMenu(t *testing.T) {
 	t.Cleanup(func() { app.System.CopyText = keep })
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
 	r := a.Ws.Repos[0]
-	a.RefreshRepo(r, app.WhyManual)
+	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", func() bool { return uitest.Idle(r)() && len(r.Extra.Remotes) == 1 })
 	tt.Frame()
 	row := r.Name + "（仓库）"
@@ -427,7 +427,7 @@ func TestRemotesMenu(t *testing.T) {
 
 	push := t.TempDir()
 	repo.Git("remote", "set-url", "--push", "origin", push)
-	a.RefreshRepo(r, app.WhyManual)
+	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("推送地址", func() bool { return uitest.Idle(r)() && len(r.Extra.Remotes) == 1 && r.Extra.Remotes[0].Push == push })
 	open()
 	if err := chooseMenu(t, tt, "更多", "远程", "推送："+push); err == nil || !strings.Contains(err.Error(), "disabled") {
@@ -436,7 +436,7 @@ func TestRemotesMenu(t *testing.T) {
 	closeMenu(t, tt)
 
 	repo.Git("remote", "remove", "origin")
-	a.RefreshRepo(r, app.WhyManual)
+	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("没有远程", func() bool { return uitest.Idle(r)() && len(r.Extra.Remotes) == 0 })
 	open()
 	if err := chooseMenu(t, tt, "更多", "远程", "没有远程"); err == nil || !strings.Contains(err.Error(), "disabled") {
@@ -459,7 +459,7 @@ func TestUnstagedGroupWithUntracked(t *testing.T) {
 	showGroups(a)
 	uitest.SetBottomBar(a, false)
 	r := a.Ws.Repos[0]
-	a.RefreshRepo(r, app.WhyManual)
+	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	a.Exec("view.git")
 	tt.Frame()
@@ -474,11 +474,11 @@ func TestUnstagedGroupWithUntracked(t *testing.T) {
 		t.Errorf("贮藏组头应写着\"贮藏\"：%d 个 %q", n, tt.Texts())
 	}
 	repo.Write("a.txt", "二\n")
-	a.RefreshRepo(r, app.WhyManual)
+	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("改了 a.txt", func() bool { return uitest.Idle(r)() && r.Status.Unstaged == 1 })
 	tt.Frame()
 	mustText(t, tt, "丢弃所有未暂存的改动…")
-	rows := a.GitRows()
+	rows := a.Git().GitRows()
 	var got []string
 	for _, cr := range rows {
 		switch cr.Kind {
@@ -519,7 +519,7 @@ func TestGitRowsGroveMenu(t *testing.T) {
 	showGroups(a)
 	r := a.Ws.Repos[0]
 	a.Exec("view.git")
-	a.RefreshRepo(r, app.WhyManual)
+	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	if !uitest.RightBar(a) {
 		a.Exec("view.right")
@@ -576,7 +576,7 @@ func TestGitRowsGroveMenu(t *testing.T) {
 	tt.Advance(time.Second)
 	tt.ClickAt(at("a.txt"))
 	tt.Frame()
-	if d := a.CurrentDoc(); d == nil || d.Change.Path != "a.txt" || d.Pinned {
+	if d := a.Ed().CurrentDoc(); d == nil || d.Change.Path != "a.txt" || d.Pinned {
 		t.Fatalf("单击变更行应预览 a.txt：%+v", d)
 	}
 	tt.Advance(time.Second)
@@ -584,7 +584,7 @@ func TestGitRowsGroveMenu(t *testing.T) {
 	tt.ClickAt(x, y)
 	tt.ClickAt(x, y)
 	tt.Frame()
-	if d := a.CurrentDoc(); d == nil || d.Change.Path != "a.txt" || !d.Pinned {
+	if d := a.Ed().CurrentDoc(); d == nil || d.Change.Path != "a.txt" || !d.Pinned {
 		t.Fatalf("双击变更行应固定 a.txt：%+v", d)
 	}
 
@@ -593,7 +593,7 @@ func TestGitRowsGroveMenu(t *testing.T) {
 	x, y = at("s.txt")
 	tt.ClickAtWith(wui.Cmd, x, y)
 	tt.Frame()
-	if n := len(a.ChosenChanges()); n != 2 {
+	if n := len(a.Git().ChosenChanges()); n != 2 {
 		t.Fatalf("⌘点后选中 %d 行", n)
 	}
 	tt.RightClickAt(at("a.txt"))
@@ -630,7 +630,7 @@ func TestGitRowsGroveMenu(t *testing.T) {
 	if !a.W.Lay.HistNoGraph != !graph {
 		t.Fatal("右键历史标题行的提交图没切换")
 	}
-	a.ToggleHistGraph()
+	a.Hist().ToggleHistGraph()
 	tt.Frame()
 }
 
@@ -647,7 +647,7 @@ func TestChangeNameFirst(t *testing.T) {
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
 	r := a.Ws.Repos[0]
 	a.Exec("view.git")
-	a.RefreshRepo(r, app.WhyManual)
+	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("读状态", func() bool { return uitest.Idle(r)() && r.Status.Unstaged == 2 })
 
 	width := func(side float32) wui.Rect {
@@ -690,7 +690,7 @@ func TestChangeLetterAtEnd(t *testing.T) {
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
 	r := a.Ws.Repos[0]
 	a.Exec("view.git")
-	a.RefreshRepo(r, app.WhyManual)
+	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("读状态", func() bool { return uitest.Idle(r)() && r.Status.Unstaged == 1 })
 	tt.Move(0, 0)
 	tt.Frame()
@@ -715,7 +715,7 @@ func TestChangeLetterAtEnd(t *testing.T) {
 	}
 
 	repo.Git("checkout", "src/a.txt") // 工作区干净了，界面上的 M 只剩提交文件行那个
-	a.RefreshRepo(r, app.WhyManual)
+	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("读状态", func() bool { return uitest.Idle(r)() && r.Status.Unstaged == 0 })
 	if !uitest.RightBar(a) {
 		a.Exec("view.right")

@@ -12,30 +12,30 @@ import (
 const AutoSaveDelay = time.Second
 
 // AutoSaveTick 每帧调：自动保存是"停手后"时，改过的文件在最后一次改动 AutoSaveDelay 之后保存。
-func (a *App) AutoSaveTick() {
-	if a.W.Shared.Settings.AutoSave != "delay" {
-		a.Ws.Editor.autoVer = nil
+func (em EdMod) AutoSaveTick() {
+	if em.a.W.Shared.Settings.AutoSave != "delay" {
+		em.a.Ws.Editor.autoVer = nil
 		return
 	}
 	now := time.Now()
-	for _, d := range a.AllDocs() {
+	for _, d := range em.AllDocs() {
 		if !canAutoSave(d) {
-			delete(a.Ws.Editor.autoVer, d)
+			delete(em.a.Ws.Editor.autoVer, d)
 			continue
 		}
 		v := d.Buf.Version()
-		p, ok := a.Ws.Editor.autoVer[d]
+		p, ok := em.a.Ws.Editor.autoVer[d]
 		switch {
 		case !ok || p.ver != v:
-			if a.Ws.Editor.autoVer == nil {
-				a.Ws.Editor.autoVer = map[*docs.Doc]autoSave{}
+			if em.a.Ws.Editor.autoVer == nil {
+				em.a.Ws.Editor.autoVer = map[*docs.Doc]autoSave{}
 			}
-			a.Ws.Editor.autoVer[d] = autoSave{v, now}
-			up := a.W.Update
+			em.a.Ws.Editor.autoVer[d] = autoSave{v, now}
+			up := em.a.W.Update
 			time.AfterFunc(AutoSaveDelay, func() { up(func() {}) })
 		case now.Sub(p.at) >= AutoSaveDelay:
-			delete(a.Ws.Editor.autoVer, d)
-			a.autoWrite(d, false) // 打字中间停一下，不动尾空白
+			delete(em.a.Ws.Editor.autoVer, d)
+			em.autoWrite(d, false) // 打字中间停一下，不动尾空白
 		}
 	}
 }
@@ -52,17 +52,17 @@ func canAutoSave(d *docs.Doc) bool {
 }
 
 // autoWrite 自动保存一个文件：不弹"已保存"，出错照样提示。tidy 时先整理（切走时；停手后的不整理）。
-func (a *App) autoWrite(d *docs.Doc, tidy bool) {
+func (em EdMod) autoWrite(d *docs.Doc, tidy bool) {
 	if tidy {
-		a.TidyDoc(d)
+		em.TidyDoc(d)
 	}
-	if err := a.diskWrite(d, d.Write); err != nil {
+	if err := em.a.Hist().diskWrite(d, d.Write); err != nil {
 		if ue := (*docs.UnencodableError)(nil); errors.As(err, &ue) { // 不弹问话：⌘S 时再问要不要转成 UTF-8
-			a.Ws.Toast = i18n.Tf("%s 没自动保存：%v", d.Title, err)
+			em.a.Ws.Toast = i18n.Tf("%s 没自动保存：%v", d.Title, err)
 			return
 		}
-		a.Fail(i18n.T("自动保存失败"), err)
+		em.a.Fail(i18n.T("自动保存失败"), err)
 		return
 	}
-	a.refreshSaved(d)
+	em.a.Repos().refreshSaved(d)
 }

@@ -37,10 +37,10 @@ type Alert struct {
 type CloseAsk struct{ Doc *docs.Doc }
 
 // Dialogs 是这一帧要画的对话框，从下到上。凭据框排队：同时只露最早的那个（git 一个一个地等）。
-func (a *App) Dialogs() []Dialog {
-	out := make([]Dialog, 0, len(a.W.dialogs))
+func (wi WinMod) Dialogs() []Dialog {
+	out := make([]Dialog, 0, len(wi.a.W.dialogs))
 	cred := false
-	for _, d := range a.W.dialogs {
+	for _, d := range wi.a.W.dialogs {
 		if _, ok := d.(*CredReq); ok {
 			if cred {
 				continue
@@ -53,20 +53,22 @@ func (a *App) Dialogs() []Dialog {
 }
 
 // ShowDialog 把 d 推到栈顶（已经在栈里的先拿掉）。
-func (a *App) ShowDialog(d Dialog) {
-	a.W.dialogs = append(slices.DeleteFunc(a.W.dialogs, func(x Dialog) bool { return x == d }), d)
+func (wi WinMod) ShowDialog(d Dialog) {
+	wi.a.W.dialogs = append(slices.DeleteFunc(wi.a.W.dialogs, func(x Dialog) bool { return x == d }), d)
 }
 
 // Dismiss 关掉 d（不在栈里什么都不做）。
-func (a *App) Dismiss(d Dialog) {
-	a.W.dialogs = slices.DeleteFunc(a.W.dialogs, func(x Dialog) bool { return x == d })
+func (wi WinMod) Dismiss(d Dialog) {
+	wi.a.W.dialogs = slices.DeleteFunc(wi.a.W.dialogs, func(x Dialog) bool { return x == d })
 }
 
 // Shown 是 d 在栈里。
-func (a *App) Shown(d Dialog) bool { return slices.Contains(a.W.dialogs, d) }
+func (wi WinMod) Shown(d Dialog) bool { return slices.Contains(wi.a.W.dialogs, d) }
 
 // dismissIf 关掉 keep 为真的那些。
-func (a *App) dismissIf(drop func(Dialog) bool) { a.W.dialogs = slices.DeleteFunc(a.W.dialogs, drop) }
+func (wi WinMod) dismissIf(drop func(Dialog) bool) {
+	wi.a.W.dialogs = slices.DeleteFunc(wi.a.W.dialogs, drop)
+}
 
 // Top 是栈里最上面的一个 T，没有时是零值。
 func Top[T Dialog](a *App) T {
@@ -91,51 +93,57 @@ func All[T Dialog](a *App) []T {
 }
 
 // Confirming 是最上面那个在问的确认（Ask / AskDanger），没有为 nil。
-func (a *App) Confirming() *ConfirmReq { return Top[*ConfirmReq](a) }
+func (wi WinMod) Confirming() *ConfirmReq { return Top[*ConfirmReq](wi.a) }
 
 // Alerting 是开着的出错提示，没有为 nil。
-func (a *App) Alerting() *Alert { return Top[*Alert](a) }
+func (wi WinMod) Alerting() *Alert { return Top[*Alert](wi.a) }
 
 // AnswerConfirm 回答确认 q：yes 先关掉再跑它的 Fn（Fn 可能接着问下一个），否则只关掉。
-func (a *App) AnswerConfirm(q *ConfirmReq, yes bool) {
-	if q == nil || !a.Shown(q) {
+func (wi WinMod) AnswerConfirm(q *ConfirmReq, yes bool) {
+	if q == nil || !wi.Shown(q) {
 		return
 	}
-	a.Dismiss(q)
+	wi.Dismiss(q)
 	if yes {
 		q.Fn()
 	}
 }
 
 // Accept 是点了最上面那个确认的按钮（测试和 ⏎ 用）。
-func (a *App) Accept() { a.AnswerConfirm(a.Confirming(), true) }
+func (wi WinMod) Accept() { wi.AnswerConfirm(wi.Confirming(), true) }
 
 // Cancel 是取消最上面那个确认。
-func (a *App) Cancel() { a.AnswerConfirm(a.Confirming(), false) }
+func (wi WinMod) Cancel() { wi.AnswerConfirm(wi.Confirming(), false) }
 
 // CloseAsking 是在问存不存的关标签，没有为 nil。
-func (a *App) CloseAsking() *CloseAsk { return Top[*CloseAsk](a) }
+func (wi WinMod) CloseAsking() *CloseAsk { return Top[*CloseAsk](wi.a) }
 
 // AnswerClose 回答关标签前的问话：0 取消，1 不保存，2 保存（存上了才关）。
-func (a *App) AnswerClose(q *CloseAsk, choice int) {
-	if !a.Shown(q) {
+func (wi WinMod) AnswerClose(q *CloseAsk, choice int) {
+	if !wi.Shown(q) {
 		return
 	}
-	a.Dismiss(q)
+	wi.Dismiss(q)
 	switch choice {
 	case 2:
-		if a.WriteDoc(q.Doc, true) == nil {
-			a.RemoveDoc(q.Doc)
+		if wi.a.Ed().WriteDoc(q.Doc, true) == nil {
+			wi.a.Ed().RemoveDoc(q.Doc)
 		}
 	case 1:
-		a.RemoveDoc(q.Doc)
+		wi.a.Ed().RemoveDoc(q.Doc)
 	}
 }
 
 // AlertShown 是开着的出错提示（一份拷贝），没开时是零值：测试和日志读标题、说明用，不用先判空。
-func (a *App) AlertShown() Alert {
-	if al := a.Alerting(); al != nil {
+func (wi WinMod) AlertShown() Alert {
+	if al := wi.Alerting(); al != nil {
 		return *al
 	}
 	return Alert{}
 }
+
+// WinMod 是窗口模块：对话框栈、焦点请求、列表请求、禅模式、底栏放大（29 个方法，原来挂在 App 上）。零值不能用：从 App.Win() 拿。
+type WinMod struct{ a *App }
+
+// Win 是窗口模块：对话框栈、焦点请求、列表请求、禅模式、底栏放大。
+func (a *App) Win() WinMod { return WinMod{a} }

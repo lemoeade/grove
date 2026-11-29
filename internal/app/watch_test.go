@@ -23,13 +23,13 @@ func TestWatchFollowsExternalChanges(t *testing.T) {
 	root, ws := testutil.TempRepo(t)
 	a, wait := newTestApp(t, ws)
 	r := a.Current()
-	a.RefreshRepo(r, WhyManual)
-	a.LoadHistory(r, true)
-	a.EnsureFiles(r)
-	readme := a.OpenFile(r, "README.md", true)
-	at := a.OpenFile(r, "a.txt", true)
+	a.Repos().RefreshRepo(r, WhyManual)
+	a.Hist().LoadHistory(r, true)
+	a.Tree().EnsureFiles(r)
+	readme := a.Ed().OpenFile(r, "README.md", true)
+	at := a.Ed().OpenFile(r, "a.txt", true)
 	wait("读状态", func() bool { return idle(r)() && r.Hist.Loaded && r.Files.Loaded && readme.Buf != nil && at.Buf != nil })
-	a.StartWatching()
+	a.Repos().StartWatching()
 	defer a.Close()
 	wait("监听开了", r.Watching)
 	if r.Status.Count != 2 {
@@ -80,14 +80,14 @@ func TestRefreshAgainWhileLoading(t *testing.T) {
 	root, ws := testutil.TempRepo(t)
 	a, wait := newTestApp(t, ws)
 	r := a.Current()
-	a.RefreshRepo(r, WhyManual)
+	a.Repos().RefreshRepo(r, WhyManual)
 	if !r.Loading {
 		t.Fatal("没在读")
 	}
 	// 第一次读的 goroutine 可能已经跑完 git status 了，这时写的文件它看不到
 	os.WriteFile(filepath.Join(root, "late.txt"), []byte("晚\n"), 0o644)
-	a.RefreshRepo(r, WhyWatchFiles)
-	a.RefreshRepo(r, WhyWatchGit) // 合并成一次，取不是"只有文件"的那个
+	a.Repos().RefreshRepo(r, WhyWatchFiles)
+	a.Repos().RefreshRepo(r, WhyWatchGit) // 合并成一次，取不是"只有文件"的那个
 	if r.bg.again != WhyWatchGit {
 		t.Fatalf("again = %q", r.bg.again)
 	}
@@ -102,11 +102,11 @@ func TestWatchStoppedFallsBackToFocus(t *testing.T) {
 	root, ws := testutil.TempRepo(t)
 	a, wait := newTestApp(t, ws)
 	r := a.Current()
-	a.RefreshRepo(r, WhyManual)
-	a.StartWatching()
+	a.Repos().RefreshRepo(r, WhyManual)
+	a.Repos().StartWatching()
 	defer a.Close()
 	wait("监听开了", func() bool { return idle(r)() && r.Watching() })
-	a.RefreshOnFocus() // 在监听的仓库切回窗口不重读
+	a.Repos().RefreshOnFocus() // 在监听的仓库切回窗口不重读
 	if r.Loading {
 		t.Fatal("在监听的仓库切回窗口也重读了")
 	}
@@ -120,7 +120,7 @@ func TestWatchStoppedFallsBackToFocus(t *testing.T) {
 		t.Fatalf("输出栏 %+v", a.W.Output)
 	}
 	a.Ws.life.lastRefresh = time.Time{}
-	a.RefreshOnFocus()
+	a.Repos().RefreshOnFocus()
 	if !r.Loading || r.bg.LastWhy != WhyFocus {
 		t.Fatalf("监听停了切回窗口没重读：loading=%v why=%q", r.Loading, r.bg.LastWhy)
 	}
@@ -160,8 +160,8 @@ func TestTreeIncremental(t *testing.T) {
 	old := a.W.Proc.LsFiles
 	a.W.Proc.LsFiles = func(ctx context.Context, root string) (git.Listing, error) { calls.Add(1); return old(ctx, root) }
 	t.Cleanup(func() { a.W.Proc.LsFiles = old })
-	a.RefreshRepo(r, WhyManual)
-	a.EnsureFiles(r)
+	a.Repos().RefreshRepo(r, WhyManual)
+	a.Tree().EnsureFiles(r)
 	wait("读文件树", func() bool { return idle(r)() && hasFile(r, "src/a.go") })
 
 	step := func(what string, act func(), c watch.Change, more int32, cond func() bool) {
@@ -169,9 +169,9 @@ func TestTreeIncremental(t *testing.T) {
 		before := calls.Load()
 		act()
 		if c.Git || c.Files {
-			a.watchChanged(r, c)
+			a.Repos().watchChanged(r, c)
 		} else {
-			a.RefreshRepo(r, WhyManual)
+			a.Repos().RefreshRepo(r, WhyManual)
 		}
 		wait(what, func() bool { return idle(r)() && !r.Files.Loading && cond() })
 		if got := calls.Load() - before; got != more {
@@ -195,11 +195,11 @@ func TestTreeIncremental(t *testing.T) {
 	step("删到目录空了", func() { os.Remove(filepath.Join(r0.Root, "docs/x.md")) }, watch.Change{Files: true, Dirs: []string{"docs"}}, 0,
 		func() bool { return !r.Files.Has("docs/x.md") && r.Files.Dir("docs") != nil && r.Files.Extra["docs"] })
 	// 保存：只看那一个文件
-	d := a.OpenFile(r, "src/a.go", true)
+	d := a.Ed().OpenFile(r, "src/a.go", true)
 	wait("读文件", func() bool { return !d.Loading })
 	d.Buf.Set("// 头\n" + d.Buf.String())
 	before, n := paths(), calls.Load()
-	if err := a.WriteDoc(d, false); err != nil {
+	if err := a.Ed().WriteDoc(d, false); err != nil {
 		t.Fatal(err)
 	}
 	wait("保存后", idle(r)) // WriteDoc 里已经开始读了

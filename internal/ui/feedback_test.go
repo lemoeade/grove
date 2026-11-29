@@ -32,7 +32,7 @@ func TestSidebarFits(t *testing.T) {
 	const h = 480
 	tt.SetSize(1000, h)
 	r := a.Ws.Repos[0]
-	a.RefreshRepo(r, app.WhyManual)
+	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	status := float32(h - statusHeight) // VS Code 风格（默认）卡片贴着状态栏，Grove 风格中间还隔一道缝
 	fits := func(what, s string) {
@@ -46,11 +46,11 @@ func TestSidebarFits(t *testing.T) {
 		}
 	}
 
-	a.ShowSidebar(workspace.ModeFiles)
+	a.Ed().ShowSidebar(workspace.ModeFiles)
 	tt.Frame()
 	fits("文件页", i18n.T("筛选文件"))
 
-	a.ShowSidebar(workspace.ModeGit)
+	a.Ed().ShowSidebar(workspace.ModeGit)
 	tt.Frame()
 	// 提交框在改动上面：文件再多，不滚也看得见
 	fits("Git 栏顶上", i18n.Tf("提交 %s 的改动…", r.Name))
@@ -76,10 +76,10 @@ func TestTabStripScroll(t *testing.T) {
 	a, tt, wait := newUI(t, ws, "")
 	uitest.SetBottomBar(a, false) // 不起 shell
 	r := a.Ws.Repos[0]
-	a.RefreshRepo(r, app.WhyManual)
+	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	for i := range 20 {
-		a.OpenFile(r, fmt.Sprintf("file-%02d.go", i), true)
+		a.Ed().OpenFile(r, fmt.Sprintf("file-%02d.go", i), true)
 	}
 	wait("20 个标签", func() bool { return len(uitest.Docs(a)) == 20 && !uitest.Docs(a)[19].Loading })
 	tt.Frame()
@@ -88,8 +88,8 @@ func TestTabStripScroll(t *testing.T) {
 		return image.Rect(int(rc.X), int(rc.Y), int(rc.X+rc.W), int(rc.Y+rc.H))
 	}
 	last := tabBox("file-19.go")
-	if last.Empty() || !tabBox("file-00.go").Empty() || wsOf(a).group(a.FocusedGroup()).strip.MaxX <= 0 {
-		t.Fatalf("新开的最后一个标签应滚进视图、第一个滚出去: 最后 %v 第一 %v MaxX %.0f", last, tabBox("file-00.go"), wsOf(a).group(a.FocusedGroup()).strip.MaxX)
+	if last.Empty() || !tabBox("file-00.go").Empty() || wsOf(a).group(a.Ed().FocusedGroup()).strip.MaxX <= 0 {
+		t.Fatalf("新开的最后一个标签应滚进视图、第一个滚出去: 最后 %v 第一 %v MaxX %.0f", last, tabBox("file-00.go"), wsOf(a).group(a.Ed().FocusedGroup()).strip.MaxX)
 	}
 
 	// 指针在标签条上：底边 2 pt 是细条（一长段深一点的像素），往上 3–9 pt（原来 6 pt 滚动条的地方）没有
@@ -124,10 +124,10 @@ func TestTabStripScroll(t *testing.T) {
 	}
 
 	// 换到第一个标签（后退、命令面板这样不点标签换过去的）：滚回最左
-	a.SelectDoc(0)
+	a.Ed().SelectDoc(0)
 	tt.Frame()
-	if uitest.DocSel(a) != 0 || tabBox("file-00.go").Empty() || wsOf(a).group(a.FocusedGroup()).strip.X != 0 {
-		t.Errorf("换到第一个标签后它应滚进视图: 当前 %d 框 %v X %.0f", uitest.DocSel(a), tabBox("file-00.go"), wsOf(a).group(a.FocusedGroup()).strip.X)
+	if uitest.DocSel(a) != 0 || tabBox("file-00.go").Empty() || wsOf(a).group(a.Ed().FocusedGroup()).strip.X != 0 {
+		t.Errorf("换到第一个标签后它应滚进视图: 当前 %d 框 %v X %.0f", uitest.DocSel(a), tabBox("file-00.go"), wsOf(a).group(a.Ed().FocusedGroup()).strip.X)
 	}
 }
 
@@ -142,9 +142,9 @@ func TestTipsBelowTitleBar(t *testing.T) {
 	a, tt, wait := newUI(t, ws, "")
 	uitest.SetBottomBar(a, false) // 不起 shell
 	r := a.Ws.Repos[0]
-	a.RefreshRepo(r, app.WhyManual)
+	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
-	d := a.OpenFile(r, "src/deep/a.txt", true)
+	d := a.Ed().OpenFile(r, "src/deep/a.txt", true)
 	wait("读 a.txt", func() bool { return !d.Loading })
 	a.UseRepo(r)
 	wait("历史", func() bool { return r.Hist.Loaded })
@@ -177,7 +177,7 @@ func TestTipsBelowTitleBar(t *testing.T) {
 		}
 	}
 
-	a.ShowSidebar(workspace.ModeFiles)
+	a.Ed().ShowSidebar(workspace.ModeFiles)
 	tt.Frame()
 	below(i18n.T("文件"), app.Tip(i18n.T("文件"), "view.files"))
 	if dir := os.Getenv("WORKBENCH_SHOT"); dir != "" { // 侧栏"文件"那段的提示在它下面、红绿灯露着
@@ -191,7 +191,7 @@ func TestTipsBelowTitleBar(t *testing.T) {
 		t.Errorf("%q 的提示盖到了标题栏（下沿 %d）：元素 %v 提示 %v", i18n.T("所有仓库"), barHeight, ar, tr)
 	}
 
-	a.ShowSidebar(workspace.ModeGit)
+	a.Ed().ShowSidebar(workspace.ModeGit)
 	tt.Frame()
 	label := i18n.T("暂存所有未暂存的改动")
 	tt.Move(0, 0)

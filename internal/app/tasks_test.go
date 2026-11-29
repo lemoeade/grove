@@ -23,7 +23,7 @@ func TestTaskPalette(t *testing.T) {
 	state := t.TempDir()
 	a, wait := newTestAppIn(t, ws, state)
 	for _, r := range a.Ws.Repos {
-		a.RefreshRepo(r, WhyManual)
+		a.Repos().RefreshRepo(r, WhyManual)
 	}
 	for _, r := range a.Ws.Repos {
 		wait("读完状态", idle(r))
@@ -35,8 +35,8 @@ func TestTaskPalette(t *testing.T) {
 		}
 		return out
 	}
-	a.OpenPalette("!")
-	a.UpdatePalette()
+	a.Palette().OpenPalette("!")
+	a.Palette().UpdatePalette()
 	want := []string{
 		"alpha · pnpm run dev | package.json", "alpha · pnpm run build | package.json",
 		"beta · make all | Makefile", "beta · make check | Makefile",
@@ -48,28 +48,28 @@ func TestTaskPalette(t *testing.T) {
 
 	// 模糊匹配：命令里的字
 	a.Ws.Palette.Text = "!gotest"
-	a.UpdatePalette()
+	a.Palette().UpdatePalette()
 	if got := texts(); len(got) == 0 || got[0] != "beta · go test ./... | go.mod" {
 		t.Fatalf("!gotest：%q", got)
 	}
 	a.Ws.Palette.Text = "!zzzz"
-	a.UpdatePalette()
+	a.Palette().UpdatePalette()
 	if len(a.Ws.Palette.Items) != 0 || a.Ws.Palette.Note != "没有匹配的任务" {
 		t.Fatalf("没匹配：%q %q", texts(), a.Ws.Palette.Note)
 	}
 
 	// 跑过的靠前（不真跑：只记历史），最近的在最前；存进 state.json
-	a.noteTask(a.Ws.Repos[1], a.Ws.Repos[1].Tasks[1]) // make check
-	a.noteTask(a.Ws.Repos[0], a.Ws.Repos[0].Tasks[1]) // pnpm run build
+	a.Term().noteTask(a.Ws.Repos[1], a.Ws.Repos[1].Tasks[1]) // make check
+	a.Term().noteTask(a.Ws.Repos[0], a.Ws.Repos[0].Tasks[1]) // pnpm run build
 	a.Flush()
 	a.Ws.Palette.Text = "!"
-	a.UpdatePalette()
+	a.Palette().UpdatePalette()
 	if got := texts(); len(got) != 7 || got[0] != "alpha · pnpm run build | package.json" || got[1] != "beta · make check | Makefile" ||
 		!a.Ws.Palette.Items[0].Recent || a.Ws.Palette.Items[2].Recent {
 		t.Fatalf("跑过的应靠前：%q", got)
 	}
 	a.Ws.Palette.Text = "!make"
-	a.UpdatePalette()
+	a.Palette().UpdatePalette()
 	if got := texts(); len(got) < 2 || got[0] != "beta · make check | Makefile" {
 		t.Fatalf("!make 跑过的靠前：%q", got)
 	}
@@ -82,25 +82,25 @@ func TestTaskPalette(t *testing.T) {
 	later := time.Now().Add(time.Minute)
 	beta.Write("Makefile", "lint:\n")
 	os.Chtimes(filepath.Join(beta.Root, "Makefile"), later, later)
-	a.RefreshRepo(a.Ws.Repos[1], WhyManual)
+	a.Repos().RefreshRepo(a.Ws.Repos[1], WhyManual)
 	wait("重读", idle(a.Ws.Repos[1]))
 	a.Ws.Palette.Text = "!make"
-	a.UpdatePalette()
+	a.Palette().UpdatePalette()
 	if got := texts(); len(got) != 1 || got[0] != "beta · make lint | Makefile" {
 		t.Fatalf("改了 Makefile：%q", got)
 	}
-	if got := a.TasksOf(a.Ws.Repos[1], "Makefile"); len(got) != 1 || got[0].Cmd != "make lint" || a.TasksOf(a.Ws.Repos[1], "sub/Makefile") != nil {
+	if got := a.Term().TasksOf(a.Ws.Repos[1], "Makefile"); len(got) != 1 || got[0].Cmd != "make lint" || a.Term().TasksOf(a.Ws.Repos[1], "sub/Makefile") != nil {
 		t.Fatalf("文件树右键的任务：%+v", got)
 	}
-	a.ClosePalette()
+	a.Palette().ClosePalette()
 
 	// 没有任务的工作区
 	_, ws2 := testutil.TempRepo(t)
 	b, wait2 := newTestApp(t, ws2)
-	b.RefreshRepo(b.Ws.Repos[0], WhyManual)
+	b.Repos().RefreshRepo(b.Ws.Repos[0], WhyManual)
 	wait2("读完状态", idle(b.Ws.Repos[0]))
-	b.OpenPalette("!")
-	b.UpdatePalette()
+	b.Palette().OpenPalette("!")
+	b.Palette().UpdatePalette()
 	if len(b.Ws.Palette.Items) != 0 || b.Ws.Palette.Note != "这些仓库里没认出任务 · 找 package.json 的 scripts、Makefile / justfile 的目标、cargo / go 的常用命令" {
 		t.Fatalf("没有任务：%d 项，%q", len(b.Ws.Palette.Items), b.Ws.Palette.Note)
 	}

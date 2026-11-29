@@ -36,10 +36,10 @@ func TestRebaseTab(t *testing.T) {
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
 	r := a.Ws.Repos[0]
 	a.UseRepo(r)
-	a.RefreshRepo(r, app.WhyManual)
+	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("状态", uitest.Idle(r))
-	a.SetHistAll(false)
-	a.LoadHistory(r, true)
+	a.Hist().SetHistAll(false)
+	a.Hist().LoadHistory(r, true)
 	h := &r.Hist
 	wait("历史", func() bool { return h.Loaded && !h.Loading && len(h.Commits) == 4 })
 	tt.Frame()
@@ -52,7 +52,7 @@ func TestRebaseTab(t *testing.T) {
 	}
 
 	mustRightClickRow(t, tt, "c1", "从这里开始交互式变基…")
-	d := a.CurrentDoc()
+	d := a.Ed().CurrentDoc()
 	if d == nil || d.Kind != docs.Rebase {
 		t.Fatalf("没开向导：%+v", d)
 	}
@@ -68,7 +68,7 @@ func TestRebaseTab(t *testing.T) {
 		t.Errorf("推送过的胶囊 %d 个，steps %v %v", n, p.Steps[0].Pushed, p.Steps[2].Pushed)
 	}
 	mustClick(t, tt, "开始变基") // 还没改：灰着
-	if a.Confirming() != nil {
+	if a.Win().Confirming() != nil {
 		t.Fatal("没改也能开始")
 	}
 
@@ -132,30 +132,30 @@ func TestRebaseTab(t *testing.T) {
 	accessCheck(t, tt, "交互式变基向导")
 
 	mustClick(t, tt, "开始变基")
-	if a.Confirming() == nil || a.Confirming().Title != "改写 rebase 的 3 个提交？" || !strings.Contains(a.Confirming().Message, "其中 2 个已经推送过") {
-		t.Fatalf("先问：%+v", a.Confirming())
+	if a.Win().Confirming() == nil || a.Win().Confirming().Title != "改写 rebase 的 3 个提交？" || !strings.Contains(a.Win().Confirming().Message, "其中 2 个已经推送过") {
+		t.Fatalf("先问：%+v", a.Win().Confirming())
 	}
-	a.Accept()
-	a.Cancel()
+	a.Win().Accept()
+	a.Win().Cancel()
 	wait("变基", func() bool { return uitest.Idle(r)() && !p.Running })
 	tt.Frame()
-	if a.GroupOf(d) != nil || !tt.HasText("变基完成：3 个提交 → 3 个") {
-		t.Fatalf("做完：向导还开着 %v，提示 %q", a.GroupOf(d) != nil, tt.Texts())
+	if a.Ed().GroupOf(d) != nil || !tt.HasText("变基完成：3 个提交 → 3 个") {
+		t.Fatalf("做完：向导还开着 %v，提示 %q", a.Ed().GroupOf(d) != nil, tt.Texts())
 	}
 	if log := repo.Git("log", "--format=%s"); log != "c3\n二！\nc1\nbase" {
 		t.Errorf("变基后的历史:\n%s", log)
 	}
 
 	// 停在 edit：上面一栏、只剩关闭；放弃以后写结束了
-	a.LoadHistory(r, true)
+	a.Hist().LoadHistory(r, true)
 	wait("新的历史", func() bool { return h.Loaded && !h.Loading && len(h.Commits) == 4 && h.Commits[0].Hash == r.Extra.Head })
-	a.OpenRebase(r, h.Commits[2])
-	d = a.CurrentDoc()
+	a.Ops().OpenRebase(r, h.Commits[2])
+	d = a.Ed().CurrentDoc()
 	p = d.Rebase
-	a.SetRebaseAction(p, 0, docs.RebaseEdit)
-	a.StartRebase(d)
-	a.Accept()
-	a.Cancel()
+	a.Ops().SetRebaseAction(p, 0, docs.RebaseEdit)
+	a.Ops().StartRebase(d)
+	a.Win().Accept()
+	a.Win().Cancel()
 	wait("停在 edit", func() bool { return uitest.Idle(r)() && !p.Running && r.Extra.Ongoing == git.Rebasing })
 	tt.Frame()
 	if !slices.ContainsFunc(tt.Texts(), func(s string) bool {
@@ -167,14 +167,14 @@ func TestRebaseTab(t *testing.T) {
 		t.Error("停下以后应只剩关闭")
 	}
 	accessCheck(t, tt, "停下的交互式变基向导")
-	a.AbortOngoing(r)
-	a.Accept()
-	a.Cancel()
+	a.Ops().AbortOngoing(r)
+	a.Win().Accept()
+	a.Win().Cancel()
 	wait("放弃", func() bool { return uitest.Idle(r)() && r.Extra.Ongoing == git.NoOp && p.Ended })
 	tt.Frame()
 	mustText(t, tt, "这次变基已经结束了，可以关掉这个标签")
 	mustClick(t, tt, "关闭")
-	if a.GroupOf(d) != nil {
+	if a.Ed().GroupOf(d) != nil {
 		t.Error("关闭没关掉向导")
 	}
 }

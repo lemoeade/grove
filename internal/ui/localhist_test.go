@@ -18,9 +18,9 @@ func TestLocalCompareBreadcrumb(t *testing.T) {
 	r0.Commit("初始提交")
 	a, tt, wait := newUI(t, testutil.Workspace(t, r0.Root), "")
 	r := a.Ws.Repos[0]
-	a.RefreshRepo(r, app.WhyManual)
+	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
-	s := a.LocalHist()
+	s := a.Hist().LocalHist()
 	if s == nil {
 		t.Fatal("没有本地历史")
 	}
@@ -32,7 +32,7 @@ func TestLocalCompareBreadcrumb(t *testing.T) {
 	if !ok {
 		t.Fatal("没记上")
 	}
-	d := a.OpenLocalCompare(abs, e, true)
+	d := a.Hist().OpenLocalCompare(abs, e, true)
 	wait("比较", func() bool { return d != nil && !d.Loading })
 	tt.Frame()
 	if _, ok := tt.Find("位置 crumbs/src/a.go"); !ok {

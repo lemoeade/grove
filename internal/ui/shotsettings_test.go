@@ -42,7 +42,7 @@ func TestScreenshotSettingsSearch(t *testing.T) {
 	tt.SetScale(2)
 	tt.SetTitleBar(shotBar)
 	r := a.Ws.Repos[0]
-	a.RefreshRepo(r, app.WhyManual)
+	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 
 	sv := wui.NewTester(SettingsView(a), 640, 560)
@@ -65,10 +65,10 @@ func TestScreenshotSettingsSearch(t *testing.T) {
 		tt.Frame()
 		writeShot(t, tt, dir, name+suffix(dark))
 	}
-	a.OpenFile(r, "src/main.go", true)
-	wait("main.go 打开", func() bool { d := a.CurrentDoc(); return d != nil && d.Buf != nil })
+	a.Ed().OpenFile(r, "src/main.go", true)
+	wait("main.go 打开", func() bool { d := a.Ed().CurrentDoc(); return d != nil && d.Buf != nil })
 	a.Exec("app.settingsJSON")
-	d := a.CurrentDoc()
+	d := a.Ed().CurrentDoc()
 	old := `"wrap": ""`
 	i := strings.Index(uitest.Text(d), old)
 	d.Buf.Edit(text.Edit{Start: i, End: i + len(old), Text: `"wrap": "all"`})
@@ -76,14 +76,14 @@ func TestScreenshotSettingsSearch(t *testing.T) {
 		shot("settings-json", dark)
 	}
 
-	a.Save(d) // 套上（软换行），关的时候不问
-	a.CloseDoc(d)
-	a.SetZoom(150)
+	a.Ed().Save(d) // 套上（软换行），关的时候不问
+	a.Ed().CloseDoc(d)
+	a.Prefs().SetZoom(150)
 	a.Ws.Toast = ""
 	for _, dark := range []bool{false, true} {
 		shot("zoom-150", dark)
 	}
-	a.SetZoom(100)
+	a.Prefs().SetZoom(100)
 	a.Ws.Toast = ""
 
 	pick := filepath.Join(t.TempDir(), "workbench-settings.json")
@@ -92,7 +92,7 @@ func TestScreenshotSettingsSearch(t *testing.T) {
 	}
 	uitest.Host(a).OpenDialog = func(mygo.OpenDialogOptions) ([]string, error) { return []string{pick}, nil }
 	a.Exec("app.settingsImport")
-	wait("导入的确认", func() bool { return a.Confirming() != nil })
+	wait("导入的确认", func() bool { return a.Win().Confirming() != nil })
 	for _, dark := range []bool{false, true} {
 		shot("import-confirm", dark)
 	}

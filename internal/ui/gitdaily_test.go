@@ -34,7 +34,7 @@ func TestGitDailyMenus(t *testing.T) {
 	r := a.Ws.Repos[0]
 	a.UseRepo(r)
 	a.Exec("view.git")
-	a.RefreshRepo(r, app.WhyManual)
+	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("状态", uitest.Idle(r))
 	tt.Frame()
 
@@ -52,7 +52,7 @@ func TestGitDailyMenus(t *testing.T) {
 		t.Fatal(err)
 	}
 	wait("合并", func() bool { return uitest.Idle(r)() && r.Status.Ahead == 3 })
-	if a.Confirming() != nil {
+	if a.Win().Confirming() != nil {
 		t.Fatal("合并不该问")
 	}
 	if f := strings.Fields(repo.Git("rev-list", "-n", "1", "--parents", "HEAD")); len(f) != 3 {
@@ -64,7 +64,7 @@ func TestGitDailyMenus(t *testing.T) {
 		t.Fatal(err)
 	}
 	wait("不用变基", func() bool { return tt.HasText("main 已经在 feature 上面了，不用变基") })
-	if a.Confirming() != nil {
+	if a.Win().Confirming() != nil {
 		t.Fatal("不用变基也问了")
 	}
 
@@ -89,8 +89,8 @@ func TestGitDailyMenus(t *testing.T) {
 	if !uitest.RightBar(a) {
 		a.Exec("view.right")
 	}
-	a.SetHistAll(false)
-	a.LoadHistory(r, true)
+	a.Hist().SetHistAll(false)
+	a.Hist().LoadHistory(r, true)
 	h := &r.Hist
 	wait("历史", func() bool { return h.Loaded && !h.Loading && len(h.Commits) == 5 })
 	tt.Frame()
@@ -119,8 +119,8 @@ func TestGitDailyMenus(t *testing.T) {
 
 	// 还原先问，确认后多一个 Revert 提交
 	mustRightClickRow(t, tt, "main three", "还原这个提交…")
-	wait("还原的问话", func() bool { return a.Confirming() != nil })
-	if c := a.Confirming(); !strings.HasPrefix(c.Title, "还原 ") || c.Button != "还原提交" {
+	wait("还原的问话", func() bool { return a.Win().Confirming() != nil })
+	if c := a.Win().Confirming(); !strings.HasPrefix(c.Title, "还原 ") || c.Button != "还原提交" {
 		t.Fatalf("还原的问话: %+v", c)
 	}
 	mustClickRow(t, tt, "还原提交")
@@ -131,8 +131,8 @@ func TestGitDailyMenus(t *testing.T) {
 	// 撤销上次提交（工作区干净时段收着，在段头右键）：没推送，不问；改动回到暂存区、信息回到提交框，框里也有这个按钮
 	mustRightClickRow(t, tt, "daily（仓库）", "撤销上次提交")
 	wait("撤销", func() bool { return uitest.Idle(r)() && r.Status.Ahead == 0 && r.Status.Staged == 1 })
-	if a.Confirming() != nil || !strings.HasPrefix(uitest.CommitMsg(r), `Revert "main three"`) {
-		t.Fatalf("撤销后问了 %v，框里 %q", a.Confirming() != nil, uitest.CommitMsg(r))
+	if a.Win().Confirming() != nil || !strings.HasPrefix(uitest.CommitMsg(r), `Revert "main three"`) {
+		t.Fatalf("撤销后问了 %v，框里 %q", a.Win().Confirming() != nil, uitest.CommitMsg(r))
 	}
 	tt.Frame()
 	if _, ok := tt.Find("更多提交操作"); !ok {
@@ -141,8 +141,8 @@ func TestGitDailyMenus(t *testing.T) {
 
 	// 重置三档在子菜单里；硬重置问话里带推送过的提交数和要丢的改动数
 	mustRightClickRow(t, tt, "main three", "重置到这个提交", "硬（丢掉改动）…")
-	wait("重置的问话", func() bool { return a.Confirming() != nil })
-	c := a.Confirming()
+	wait("重置的问话", func() bool { return a.Win().Confirming() != nil })
+	c := a.Win().Confirming()
 	for _, want := range []string{"中间的 2 个提交只能从 reflog 找回", "其中 2 个已经推送过", "工作区里 1 处未提交的改动也会丢"} {
 		if !strings.Contains(c.Message, want) {
 			t.Errorf("硬重置的问话没有 %q: %q", want, c.Message)

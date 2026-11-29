@@ -46,25 +46,25 @@ func TestTabDrag(t *testing.T) {
 	state := t.TempDir()
 	a, tt, wait := newUI(t, ws, state)
 	r := a.Ws.Repos[0]
-	a.RefreshRepo(r, app.WhyManual)
+	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
-	a.OpenFile(r, "README.md", true)
-	a.OpenFile(r, "a.txt", true)
-	u := a.OpenFile(r, "u.txt", false) // 预览标签
+	a.Ed().OpenFile(r, "README.md", true)
+	a.Ed().OpenFile(r, "a.txt", true)
+	u := a.Ed().OpenFile(r, "u.txt", false) // 预览标签
 	wait("三个标签读好", func() bool {
 		return len(uitest.Docs(a)) == 3 && !slices.ContainsFunc(uitest.Docs(a), func(d *docs.Doc) bool { return d.Buf == nil })
 	})
-	a.SelectDoc(1)
+	a.Ed().SelectDoc(1)
 	tt.Frame()
-	cur := a.CurrentDoc()
+	cur := a.Ed().CurrentDoc()
 
 	// 拖着时不动；松开在 README 上：u.txt 到最前面
 	dragTo(t, tt, "标签 u.txt", "标签 README.md", 0.3)
 	if got := titles(uitest.Docs(a)); !slices.Equal(got, []string{"u.txt", "README.md", "a.txt"}) {
 		t.Fatalf("拖到最前面后：%q", got)
 	}
-	if a.CurrentDoc() != cur {
-		t.Errorf("拖标签换了当前标签：%q", a.CurrentDoc().Title)
+	if a.Ed().CurrentDoc() != cur {
+		t.Errorf("拖标签换了当前标签：%q", a.Ed().CurrentDoc().Title)
 	}
 	// 往右拖：README 到 a.txt 的位置
 	dragTo(t, tt, "标签 README.md", "标签 a.txt", 0.7)
@@ -77,8 +77,8 @@ func TestTabDrag(t *testing.T) {
 	tt.Move(f.X+f.W/2+1, f.Y+f.H/2)
 	tt.Release(f.X+f.W/2+1, f.Y+f.H/2)
 	tt.Frame()
-	if a.CurrentDoc() != u || titles(uitest.Docs(a))[0] != "u.txt" {
-		t.Errorf("点一下：当前 %q，顺序 %q", a.CurrentDoc().Title, titles(uitest.Docs(a)))
+	if a.Ed().CurrentDoc() != u || titles(uitest.Docs(a))[0] != "u.txt" {
+		t.Errorf("点一下：当前 %q，顺序 %q", a.Ed().CurrentDoc().Title, titles(uitest.Docs(a)))
 	}
 
 	st, err := uitest.LoadState(state)
@@ -98,7 +98,7 @@ func TestTabDrag(t *testing.T) {
 	// 改一下 a.txt，右键"关闭已保存的"：只留 a.txt
 	mustClick(t, tt, "标签 a.txt")
 	mustClick(t, tt, "编辑 a.txt")
-	ad := a.CurrentDoc()
+	ad := a.Ed().CurrentDoc()
 	uitest.Select(ad, 0, 0)
 	tt.Type("y")
 	tt.Frame()
@@ -110,8 +110,8 @@ func TestTabDrag(t *testing.T) {
 		t.Fatalf("关闭已保存的：%q texts=%q", got, tt.Texts())
 	}
 	// ⌥⌘W：README 关掉，a.txt 留着
-	a.OpenFile(r, "README.md", true)
-	wait("README 读好", func() bool { d := a.CurrentDoc(); return d != nil && d.Buf != nil })
+	a.Ed().OpenFile(r, "README.md", true)
+	wait("README 读好", func() bool { d := a.Ed().CurrentDoc(); return d != nil && d.Buf != nil })
 	tt.Key(wui.Cmd|wui.Alt, wui.KeyW)
 	tt.Frame()
 	if got := titles(uitest.Docs(a)); !slices.Equal(got, []string{"a.txt"}) {
@@ -119,8 +119,8 @@ func TestTabDrag(t *testing.T) {
 	}
 
 	// 重开：顺序是拖过之后的
-	a.OpenFile(r, "README.md", true)
-	a.MoveDoc(1, 0)
+	a.Ed().OpenFile(r, "README.md", true)
+	a.Ed().MoveDoc(1, 0)
 	a.Flush()
 	a.Close()
 	b, _, wait2 := newUI(t, ws, state)
@@ -138,10 +138,10 @@ func TestTermTabDrag(t *testing.T) {
 	a, tt, wait := termUI(t, ws, state)
 	r := a.Ws.Repos[0]
 	wait("git status", uitest.Idle(r))
-	a.NewTerminal(r, "")
-	a.NewTerminal(r, "")
+	a.Term().NewTerminal(r, "")
+	a.Term().NewTerminal(r, "")
 	tt.Frame()
-	ts := a.TermTabs(r)
+	ts := a.Term().TermTabs(r)
 	if len(ts) != 3 {
 		t.Fatalf("应有 3 个终端标签：%d", len(ts))
 	}

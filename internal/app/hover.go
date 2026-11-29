@@ -40,20 +40,20 @@ type Hover struct {
 }
 
 // HoverAt 是 d 里 off 处那个名字的悬停提示，没有为 nil。
-func (a *App) HoverAt(d *docs.Doc, off int) *Hover {
-	if a.W.Shared.Settings.NoHoverDef || !CanGoToDefinition(d) {
+func (lm LSPMod) HoverAt(d *docs.Doc, off int) *Hover {
+	if lm.a.W.Shared.Settings.NoHoverDef || !CanGoToDefinition(d) {
 		return nil
 	}
 	word, from, qual := identAt(d.Buf, off)
 	if word == "" {
 		return nil
 	}
-	for _, r := range a.Ws.Repos { // 索引按需建（都读过、建过就什么都不做）；建着时先用已经有的
-		a.EnsureFiles(r)
+	for _, r := range lm.a.Ws.Repos { // 索引按需建（都读过、建过就什么都不做）；建着时先用已经有的
+		lm.a.Tree().EnsureFiles(r)
 	}
-	a.refreshSymbols()
+	lm.refreshSymbols()
 	here := d.Buf.Pos(from).Line
-	sites := a.definitions(word)
+	sites := lm.definitions(word)
 	for _, s := range sites {
 		if s.abs == d.Abs && s.line == here {
 			return nil // 这就是声明
@@ -66,7 +66,7 @@ func (a *App) HoverAt(d *docs.Doc, off int) *Hover {
 	s := sites[0]
 	h := &Hover{Start: from, End: from + len(word), More: len(sites) - 1, site: s,
 		Loc: s.r.Name + "/" + s.rel + ":" + strconv.Itoa(s.line+1)}
-	if lines, at := a.siteLines(s); lines != nil {
+	if lines, at := lm.siteLines(s); lines != nil {
 		h.Code, h.Doc = declText(lines, at, path.Ext(s.rel))
 	}
 	if h.Code == "" {
@@ -76,19 +76,19 @@ func (a *App) HoverAt(d *docs.Doc, off int) *Hover {
 }
 
 // OpenHoverSite 打开悬停提示里写的那一处（点了提示里的位置）。
-func (a *App) OpenHoverSite(h *Hover) {
+func (lm LSPMod) OpenHoverSite(h *Hover) {
 	s := h.site
-	if s.r == nil || a.RepoFor(s.r.Root) != s.r {
+	if s.r == nil || lm.a.RepoFor(s.r.Root) != s.r {
 		return
 	}
-	a.OpenAt(s.r, s.rel, docs.Jump{Line: s.line}, true)
-	a.RequestFocus(FocusEditor)
+	lm.a.Ed().OpenAt(s.r, s.rel, docs.Jump{Line: s.line}, true)
+	lm.a.Win().RequestFocus(FocusEditor)
 }
 
 // siteLines 是那处声明所在文件的行和声明在其中第几行：开着的读缓冲区（没存的改动也算，只取声明上下一段），
 // 别的读磁盘；读不了、太大为 nil。
-func (a *App) siteLines(s defSite) ([]string, int) {
-	for _, od := range a.AllDocs() {
+func (lm LSPMod) siteLines(s defSite) ([]string, int) {
+	for _, od := range lm.a.Ed().AllDocs() {
 		if od.Kind == docs.File && od.Abs == s.abs && od.Buf != nil {
 			lo, hi := max(0, s.line-2*hoverDoc), min(od.Buf.LineCount(), s.line+hoverDecl+hoverDoc)
 			if s.line >= hi {

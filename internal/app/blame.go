@@ -21,35 +21,35 @@ import (
 const blameMaxHistPages = 3
 
 // CanBlame 是这个标签能开 blame：Git 仓库里的文件或历史版本（读好了、不是图片、二进制和大文件）。
-func (a *App) CanBlame(d *docs.Doc) bool {
+func (hm HistMod) CanBlame(d *docs.Doc) bool {
 	if d == nil || d.Root == "" || d.Rel == "" || d.Buf == nil || d.Image != nil || d.Info != "" || d.Big || d.Hex {
 		return false
 	}
 	if d.Kind != docs.File && d.Kind != docs.Version {
 		return false
 	}
-	r := a.RepoOf(d)
+	r := hm.a.Ed().RepoOf(d)
 	return r != nil && !r.Plain
 }
 
 // ToggleBlame 开关当前标签的 blame 装订线。
-func (a *App) ToggleBlame() { a.ToggleDocBlame(a.CurrentDoc()) }
+func (hm HistMod) ToggleBlame() { hm.ToggleDocBlame(hm.a.Ed().CurrentDoc()) }
 
 // ToggleDocBlame 开关 d 的 blame 装订线（编辑器右键的那一项不一定是当前标签）。关掉时（行内 blame 也没开）扔掉读好的（再开重读）。
-func (a *App) ToggleDocBlame(d *docs.Doc) {
-	if !a.CanBlame(d) {
+func (hm HistMod) ToggleDocBlame(d *docs.Doc) {
+	if !hm.CanBlame(d) {
 		return
 	}
 	b := BlameOf(d)
 	b.Show = !b.Show
-	if !a.wantBlame(d) {
+	if !hm.wantBlame(d) {
 		dropBlame(d)
 	}
 }
 
 // wantBlame 是 d 要读 blame：开着装订线，或开着行内 blame 的文件标签。
-func (a *App) wantBlame(d *docs.Doc) bool {
-	return BlameOf(d).Show || a.W.Shared.Settings.InlineBlame && d.Kind == docs.File
+func (hm HistMod) wantBlame(d *docs.Doc) bool {
+	return BlameOf(d).Show || hm.a.W.Shared.Settings.InlineBlame && d.Kind == docs.File
 }
 
 func dropBlame(d *docs.Doc) {
@@ -58,15 +58,15 @@ func dropBlame(d *docs.Doc) {
 }
 
 // ToggleInlineBlame 开关行内 blame（命令面板、视图菜单、编辑器右键；和设置 Git 页那一项是同一个，所有窗口一起）。
-func (a *App) ToggleInlineBlame() {
-	a.W.Shared.Settings.InlineBlame = !a.W.Shared.Settings.InlineBlame
-	a.SettingsChanged()
+func (hm HistMod) ToggleInlineBlame() {
+	hm.a.W.Shared.Settings.InlineBlame = !hm.a.W.Shared.Settings.InlineBlame
+	hm.a.Prefs().SettingsChanged()
 }
 
 // dropInlineBlames 在关掉行内 blame 后扔掉没开装订线的标签读好的 blame（设置改了之后调）。行尾那一条下一帧画它的时候拿掉（SyncInlineBlame）。
-func (a *App) dropInlineBlames() {
-	for _, d := range a.AllDocs() {
-		if b := BlameOf(d); !a.wantBlame(d) && (b.Blame != nil || b.Err != "") {
+func (hm HistMod) dropInlineBlames() {
+	for _, d := range hm.a.Ed().AllDocs() {
+		if b := BlameOf(d); !hm.wantBlame(d) && (b.Blame != nil || b.Err != "") {
 			dropBlame(d)
 		}
 	}
@@ -79,10 +79,10 @@ const inlineBlameMax = 60
 // 在光标所在行（多光标是最新的那个，和状态栏的行列一样）的行尾放一条"作者，多久前 · 摘要"。别的标签、关掉了、
 // 改了没存或正在重读（行号可能对不上，免得说错人）、读不了、太大都不放（装订线那边有说明）。
 // 界面（ui/gedfile.go）照 d.BlameInlay 画。
-func (a *App) SyncInlineBlame(d *docs.Doc, current bool) {
+func (hm HistMod) SyncInlineBlame(d *docs.Doc, current bool) {
 	var in text.Inlay
-	if current && a.W.Shared.Settings.InlineBlame && d.Kind == docs.File && a.CanBlame(d) {
-		a.EnsureBlame(d)
+	if current && hm.a.W.Shared.Settings.InlineBlame && d.Kind == docs.File && hm.CanBlame(d) {
+		hm.EnsureBlame(d)
 		in = inlineBlame(d)
 	}
 	BlameOf(d).Inlay = in
@@ -137,16 +137,16 @@ func BlameStale(d *docs.Doc) bool {
 
 // EnsureBlame 在开着 blame（装订线或行内）的标签上按需（重）读：界面每帧画装订线前、SyncInlineBlame 里调。改了没保存时不重读（git blame 读的是
 // 磁盘上的那份），接着用上一次的、画淡一点；一次都还没读过（改着的时候才打开）就先读磁盘上的那份。
-func (a *App) EnsureBlame(d *docs.Doc) {
+func (hm HistMod) EnsureBlame(d *docs.Doc) {
 	st := BlameOf(d)
-	if !a.wantBlame(d) || d.Loading || st.Loading || !a.CanBlame(d) {
+	if !hm.wantBlame(d) || d.Loading || st.Loading || !hm.CanBlame(d) {
 		return
 	}
 	dirty := d.Modified()
 	if dirty && st.For != (BlameKey{}) {
 		return
 	}
-	r := a.RepoOf(d)
+	r := hm.a.Ed().RepoOf(d)
 	key := blameKeyOf(r, d)
 	if dirty {
 		key.Ver = 0 // 读的是磁盘上的，不是这一版：存了以后要重读
@@ -161,11 +161,11 @@ func (a *App) EnsureBlame(d *docs.Doc) {
 	}
 	st.Loading = true
 	root, commit, rel := r.Root, d.Commit, d.Rel
-	core.Go(repoScope(a, r), func(ctx context.Context) (*git.Blame, error) {
+	core.Go(repoScope(hm.a, r), func(ctx context.Context) (*git.Blame, error) {
 		return git.ReadBlame(ctx, root, commit, rel)
 	}, func(b *git.Blame, err error) {
 		st.Loading = false
-		if r.gone() || !a.wantBlame(d) || errors.Is(err, git.ErrCanceled) {
+		if r.gone() || !hm.wantBlame(d) || errors.Is(err, git.ErrCanceled) {
 			return
 		}
 		if err != nil {
@@ -202,23 +202,23 @@ func BlameCommits(b *git.Blame) int {
 
 // ShowInHistory 在右栏"当前仓库"的历史里选中、展开这次提交（单击 blame 的一段）。还没读到就往下多读几页
 // （最多 blameMaxHistPages 页），还没有就说一声。
-func (a *App) ShowInHistory(r *Repo, hash string) {
-	a.UseRepo(r)
-	if a.W.Lay.HistAll || !a.W.Lay.RightBar {
-		a.W.Lay.HistAll, a.W.Lay.RightBar = false, true
-		a.MarkDirty()
+func (hm HistMod) ShowInHistory(r *Repo, hash string) {
+	hm.a.UseRepo(r)
+	if hm.a.W.Lay.HistAll || !hm.a.W.Lay.RightBar {
+		hm.a.W.Lay.HistAll, hm.a.W.Lay.RightBar = false, true
+		hm.a.MarkDirty()
 	}
 	h := &r.Hist
 	h.want.hash, h.want.left = hash, blameMaxHistPages
 	if !h.Loaded && !h.Loading {
-		a.LoadHistory(r, true)
+		hm.LoadHistory(r, true)
 		return
 	}
-	a.findWanted(r)
+	hm.findWanted(r)
 }
 
 // findWanted 接着找 ShowInHistory 要的那次提交：读完一页历史后也调。
-func (a *App) findWanted(r *Repo) {
+func (hm HistMod) findWanted(r *Repo) {
 	h := &r.Hist
 	if h.want.hash == "" || h.Loading {
 		return
@@ -226,19 +226,19 @@ func (a *App) findWanted(r *Repo) {
 	if i := slices.IndexFunc(h.Commits, func(c git.Commit) bool { return c.Hash == h.want.hash }); i >= 0 {
 		h.want.hash = ""
 		setHistSel(r, i, -1)
-		a.ExpandCommit(r, i)
-		a.ListDo(ListHistory, ScrollIntoView, h.Sel)
+		hm.ExpandCommit(r, i)
+		hm.a.Win().ListDo(ListHistory, ScrollIntoView, h.Sel)
 		return
 	}
 	if h.Err != nil || h.Done || h.want.left <= 0 {
 		h.want.hash = ""
 		if h.Err == nil {
-			a.Ws.Toast = i18n.T("这次提交太早，历史里没读到")
+			hm.a.Ws.Toast = i18n.T("这次提交太早，历史里没读到")
 		}
 		return
 	}
 	h.want.left--
-	a.LoadHistory(r, false)
+	hm.LoadHistory(r, false)
 }
 
 // blamePath 是这个文件在那次提交里的路径（改过名时和标签上的不一样）。
@@ -250,8 +250,8 @@ func blamePath(d *docs.Doc, c *git.BlameCommit) string {
 }
 
 // BlameDiff 打开这次提交里这个文件的 diff（blame 一段的右键菜单）。第一次加进来的文件是新增。
-func (a *App) BlameDiff(d *docs.Doc, c *git.BlameCommit) {
-	r := a.RepoOf(d)
+func (hm HistMod) BlameDiff(d *docs.Doc, c *git.BlameCommit) {
+	r := hm.a.Ed().RepoOf(d)
 	if r == nil || c.Uncommitted() {
 		return
 	}
@@ -262,12 +262,12 @@ func (a *App) BlameDiff(d *docs.Doc, c *git.BlameCommit) {
 	case c.PrevPath != "" && c.PrevPath != ch.Path:
 		ch.Code, ch.Orig = 'R', c.PrevPath
 	}
-	a.OpenDiff(r, ch, true)
+	hm.a.Ed().OpenDiff(r, ch, true)
 }
 
 // BlamePrevious 只读地打开这一段改之前的那一版（blame 一段的右键菜单"查看上一版"）；第一次加进来的没有上一版。
-func (a *App) BlamePrevious(d *docs.Doc, c *git.BlameCommit) {
-	r := a.RepoOf(d)
+func (hm HistMod) BlamePrevious(d *docs.Doc, c *git.BlameCommit) {
+	r := hm.a.Ed().RepoOf(d)
 	if r == nil || c.Uncommitted() || c.Previous == "" {
 		return
 	}
@@ -275,13 +275,13 @@ func (a *App) BlamePrevious(d *docs.Doc, c *git.BlameCommit) {
 	if rel == "" {
 		rel = blamePath(d, c)
 	}
-	a.OpenVersion(r, git.Change{Kind: git.InCommit, Commit: c.Previous, Path: rel, Code: 'M'})
+	hm.a.Ed().OpenVersion(r, git.Change{Kind: git.InCommit, Commit: c.Previous, Path: rel, Code: 'M'})
 }
 
 // CopyBlameHash 把这次提交的完整哈希复制到剪贴板。
-func (a *App) CopyBlameHash(c *git.BlameCommit) {
-	a.W.Proc.CopyText(c.Hash)
-	a.Ws.Toast = i18n.Tf("已复制 %s", c.Short)
+func (hm HistMod) CopyBlameHash(c *git.BlameCommit) {
+	hm.a.W.Proc.CopyText(c.Hash)
+	hm.a.Ws.Toast = i18n.Tf("已复制 %s", c.Short)
 }
 
 // BlameState 是一个标签的 blame（装订线和行内），挂在标签上（docs.Ext，标签关了一起丢），不进 state.json。

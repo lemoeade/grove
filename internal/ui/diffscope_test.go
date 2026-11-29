@@ -48,7 +48,7 @@ func scopeRepo(t *testing.T) (*app.App, func(string, func() bool), *app.Repo) {
 	uitest.SetFullDiff(a, false)
 	uitest.SetUnified(a, false)
 	r := a.Ws.Repos[0]
-	a.RefreshRepo(r, app.WhyManual)
+	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	return a, wait, r
 }
@@ -64,9 +64,9 @@ func TestDiffSepScope(t *testing.T) {
 	uitest.SetFullDiff(a, false)
 	uitest.SetUnified(a, false)
 	r := a.Ws.Repos[0]
-	a.RefreshRepo(r, app.WhyManual)
+	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
-	a.OpenDiff(r, git.Change{Kind: git.Unstaged, Code: 'M', Path: "demo.go"}, true)
+	a.Ed().OpenDiff(r, git.Change{Kind: git.Unstaged, Code: 'M', Path: "demo.go"}, true)
 	wait("demo.go 的 diff", func() bool { d := diffDoc(a, ""); return d != nil && !d.Loading && len(foldScopes(d)) > 0 })
 	tt.Frame()
 	got := foldScopes(diffDoc(a, ""))
@@ -88,19 +88,19 @@ func TestDiffSepScope(t *testing.T) {
 // ⌥Z 在 Diff 标签里也管用：只切这一个标签的软换行。
 func TestDiffSoftWrap(t *testing.T) {
 	a, wait, r := scopeRepo(t)
-	a.OpenDiff(r, git.Change{Kind: git.Unstaged, Code: 'M', Path: "demo.go"}, true)
+	a.Ed().OpenDiff(r, git.Change{Kind: git.Unstaged, Code: 'M', Path: "demo.go"}, true)
 	wait("demo.go 的 diff", func() bool { d := diffDoc(a, ""); return d != nil && !d.Loading && d.DiffModel != nil })
 	d := diffDoc(a, "")
-	if a.WrapOf(d) {
+	if a.MD().WrapOf(d) {
 		t.Fatal("Go 文件的 Diff 默认不该软换行")
 	}
 	if c := app.Find("view.softWrap"); c.Enabled == nil || !c.Enabled(a) {
 		t.Fatal("Diff 标签里 ⌥Z 应该能用")
 	}
 	a.Exec("view.softWrap")
-	wait("软换行", func() bool { return a.WrapOf(d) })
+	wait("软换行", func() bool { return a.MD().WrapOf(d) })
 	a.Exec("view.softWrap")
-	wait("关掉软换行", func() bool { return !a.WrapOf(d) })
+	wait("关掉软换行", func() bool { return !a.MD().WrapOf(d) })
 }
 
 // TestScreenshotDiffLook 是 Diff 的截图（WORKBENCH_SHOT=目录 时才跑）：
@@ -124,10 +124,10 @@ func TestScreenshotDiffLook(t *testing.T) {
 	uitest.SetFullDiff(a, false)
 	uitest.SetUnified(a, false)
 	r := a.Ws.Repos[0]
-	a.RefreshRepo(r, app.WhyManual)
+	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	a.Exec("view.git")
-	a.OpenDiff(r, git.Change{Kind: git.Unstaged, Code: 'M', Path: "demo.go"}, true)
+	a.Ed().OpenDiff(r, git.Change{Kind: git.Unstaged, Code: 'M', Path: "demo.go"}, true)
 	wait("demo.go 的 diff", func() bool { d := diffDoc(a, ""); return d != nil && !d.Loading && len(foldScopes(d)) > 0 })
 	writeShot(t, tt, dir, "diff-scope.png")
 
@@ -184,16 +184,16 @@ func TestDiffSepScopeChangedLine(t *testing.T) {
 	uitest.SetFullDiff(a, false)
 	uitest.SetUnified(a, false)
 	r := a.Ws.Repos[0]
-	a.RefreshRepo(r, app.WhyManual)
+	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 
-	a.OpenDiff(r, git.Change{Kind: git.Unstaged, Code: 'M', Path: "demo.go"}, true)
+	a.Ed().OpenDiff(r, git.Change{Kind: git.Unstaged, Code: 'M', Path: "demo.go"}, true)
 	wait("demo.go 的 diff", func() bool { d := diffDoc(a, ""); return d != nil && !d.Loading && len(foldScopes(d)) > 0 })
 	if got := foldScopes(diffDoc(a, "")); slices.ContainsFunc(got, func(s string) bool { return strings.HasPrefix(s, "func ") }) {
 		t.Errorf("改动在两个函数之间，折叠条不该写函数：%q", got)
 	}
 
-	a.OpenDiff(r, git.Change{Kind: git.Unstaged, Code: 'M', Path: "notes.md"}, true)
+	a.Ed().OpenDiff(r, git.Change{Kind: git.Unstaged, Code: 'M', Path: "notes.md"}, true)
 	wait("notes.md 的 diff", func() bool {
 		d := diffDoc(a, "")
 		return d != nil && !d.Loading && strings.HasSuffix(d.Title, "notes.md") && len(foldScopes(d)) > 0

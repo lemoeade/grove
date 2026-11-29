@@ -19,12 +19,12 @@ func TestFindReplaceGoToLine(t *testing.T) {
 	_, ws := testutil.TempRepo(t)
 	a, tt, wait := newUI(t, ws, "")
 	r := a.Ws.Repos[0]
-	a.RefreshRepo(r, app.WhyManual)
+	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
-	a.OpenFile(r, "a.txt", true)
-	wait("a.txt", func() bool { d := a.CurrentDoc(); return d != nil && d.Buf != nil })
-	d := a.CurrentDoc()
-	a.RequestFocus(app.FocusEditor)
+	a.Ed().OpenFile(r, "a.txt", true)
+	wait("a.txt", func() bool { d := a.Ed().CurrentDoc(); return d != nil && d.Buf != nil })
+	d := a.Ed().CurrentDoc()
+	a.Win().RequestFocus(app.FocusEditor)
 	tt.Frame()
 	tt.Frame()
 	if !d.EditorFocused() || !d.UsingEd() {
@@ -79,7 +79,7 @@ func TestFindReplaceGoToLine(t *testing.T) {
 
 	// ⌃G：跳到行（命令面板的 ":"）
 	d.GoTo(text.Pos{})
-	a.RequestFocus(app.FocusEditor)
+	a.Win().RequestFocus(app.FocusEditor)
 	tt.Frame()
 	tt.Frame()
 	tt.Key(wui.Ctrl, wui.KeyG)
@@ -107,7 +107,7 @@ func TestFindReplaceGoToLine(t *testing.T) {
 	tt.Frame()
 
 	// ⌥⌘F 在 Diff 标签里是全文 diff（同一个键按当前标签分派）
-	a.OpenDiff(r, r.Status.Changes[0], false)
+	a.Ed().OpenDiff(r, r.Status.Changes[0], false)
 	tt.Frame()
 	full := uitest.FullDiff(a)
 	tt.Key(wui.Cmd|wui.Alt, wui.KeyF)

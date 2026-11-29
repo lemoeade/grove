@@ -36,7 +36,7 @@ func TestStatusBarMenus(t *testing.T) {
 	repo.Commit("base")
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
 	r := a.Ws.Repos[0]
-	d := a.OpenFile(r, "a.go", true)
+	d := a.Ed().OpenFile(r, "a.go", true)
 	wait("读好", func() bool { return uitest.Ready(d) })
 	tt.Frame()
 
@@ -104,7 +104,7 @@ func TestStatusBarMenus(t *testing.T) {
 	}
 	mustClick(t, tt, "换行 LF")
 	chooseMenu(t, tt, "CRLF")
-	a.Save(d)
+	a.Ed().Save(d)
 	if got, _ := os.ReadFile(filepath.Join(repo.Root, "a.go")); !strings.HasPrefix(string(got), "package a\r\n\r\n") || d.Modified() {
 		t.Fatalf("按 CRLF 存：%q 改过 %v", got, d.Modified())
 	}
@@ -159,7 +159,7 @@ func TestLangMenuFilter(t *testing.T) {
 	repo.Write("a.go", "package a\n\nfunc f() {}\n")
 	repo.Commit("base")
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
-	d := a.OpenFile(a.Ws.Repos[0], "a.go", true)
+	d := a.Ed().OpenFile(a.Ws.Repos[0], "a.go", true)
 	wait("读好", func() bool { return uitest.Ready(d) })
 	tt.Frame()
 

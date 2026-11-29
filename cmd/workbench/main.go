@@ -240,7 +240,7 @@ func main() {
 				StateKey:        "about",
 				DisableMaximize: true,
 				Hidden:          true,
-				Content:         wui.View(ui.AboutView(a.W.Settings(), a.W.Hooks(), a.W.FromMain(), a.Fail, a.ZoomFactor, licenses)),
+				Content:         wui.View(ui.AboutView(a.W.Settings(), a.W.Hooks(), a.W.FromMain(), a.Fail, a.Prefs().ZoomFactor, licenses)),
 			})
 			showOver(aboutWin, a.W.Win)
 		}
@@ -273,12 +273,12 @@ func main() {
 		// 每个工作台窗口：位置按槽位记（StateKey）；新开的（不是启动时开回来的）错开 from 24 pt、一样大。
 		wins.NewWindow = func(a, from *app.App) {
 			opts := mygo.WindowOptions{
-				Title:     a.Title(),
+				Title:     a.Space().Title(),
 				Width:     1440,
 				Height:    880,
 				MinWidth:  960,
 				MinHeight: 600,
-				StateKey:  a.StateKey(),
+				StateKey:  a.Space().StateKey(),
 				Hidden:    from != nil, // 挪好位置再显示
 				// 紧凑的 38 pt 标题栏：红绿灯挪到和标题栏的图标一条中线上（不用 HiddenInset 那 66 pt 高的）
 				TitleBarStyle:        mygo.TitleBarHidden,
@@ -312,15 +312,15 @@ func main() {
 			// 到前台：菜单栏换成它的；文件监听停了的仓库顺手刷新一次（兜底；在监听的仓库不用）。
 			win.OnFocus(func() {
 				wins.Focus(a)
-				a.W.Update(a.RefreshOnFocus)
+				a.W.Update(a.Repos().RefreshOnFocus)
 			})
 			// 切走时存一下标签和展开状态，崩了也不至于全丢；自动保存是"切走时"的话保存改过的文件。
-			win.OnBlur(func() { a.W.Update(a.OnBlur) })
+			win.OnBlur(func() { a.W.Update(a.Prefs().OnBlur) })
 			// 从访达拖进窗口、没落在文件树目录行上的（那儿是复制进去，见 ui.treeDropTarget）：照命令行参数的规矩开，
 			// 文件开标签，目录跳到它的仓库或问要不要加进来。
 			win.OnFileDrop(func(e *mygo.FileDropEvent) {
 				paths := e.Paths
-				a.W.Update(func() { a.OpenArgs(paths, "") })
+				a.W.Update(func() { a.Space().OpenArgs(paths, "") })
 			})
 		}
 		wins.Quit = func() {
@@ -357,7 +357,7 @@ func main() {
 		}
 		a := wins.Apps[0] // 调试开关和启动提示只管第一个窗口
 		win := a.W.Win
-		a.W.Update(func() { a.Greet(version.App) }) // 状态栏：换了版本报版本号，上次崩了说一声
+		a.W.Update(func() { a.Space().Greet(version.App) }) // 状态栏：换了版本报版本号，上次崩了说一声
 		// 调试（量内存）：WORKBENCH_SECOND=<工作区> 启动时再开一个窗口；WORKBENCH_SECOND_CLOSE=<时长> 过这么久把它关掉
 		// （看关掉的窗口占的内存还不还回来）。
 		if p := os.Getenv("WORKBENCH_SECOND"); p != "" {
@@ -383,24 +383,24 @@ func main() {
 		// 没有辅助功能权限也能量"光标在编辑器 / 终端里、窗口在前面"的内存。
 		switch os.Getenv("WORKBENCH_FOCUS") {
 		case "editor":
-			a.W.Update(func() { a.RequestFocus(app.FocusEditor) })
+			a.W.Update(func() { a.Win().RequestFocus(app.FocusEditor) })
 		case "terminal":
-			a.W.Update(func() { a.RequestTermFocus(nil) })
+			a.W.Update(func() { a.Win().RequestTermFocus(nil) })
 		}
 		// 调试（量内存）：WORKBENCH_TERMS=all 启动时就开所有仓库所有终端标签的 shell（不等第一次显示），
 		// 用来量"几个仓库各开几个终端"的空闲内存；最早就是启动时每个仓库开一个。
 		if os.Getenv("WORKBENCH_TERMS") == "all" {
-			a.W.Update(a.StartAllTerms)
+			a.W.Update(a.Term().StartAllTerms)
 		}
 		// 调试：WORKBENCH_TERM_CMD=命令 在第一个仓库的第一个终端里等出了提示符敲这一行再回车
 		// （量终端后台进程跑着命令时的内存、手测关窗口后命令还在跑）。
 		if line := os.Getenv("WORKBENCH_TERM_CMD"); line != "" {
-			a.W.Update(func() { a.TypeInTerminal(line) })
+			a.W.Update(func() { a.Term().TypeInTerminal(line) })
 		}
 		// 调试（量内存）：WORKBENCH_ALLOPEN=搜索词 是量内存用的"全开"（app.AllOpen）：仓库都读完后再开两个 Diff 标签，
 		// 侧栏搜这个词，当前仓库的终端标签都起 shell；搜完日志里一行"全开：…（用时 … ms…）"。
 		if q := os.Getenv("WORKBENCH_ALLOPEN"); q != "" {
-			a.W.Update(func() { a.AllOpen(q) })
+			a.W.Update(func() { a.Space().AllOpen(q) })
 		}
 
 		// 调试：WORKBENCH_CAPTURE=文件.png 时，启动 5 秒（或 WORKBENCH_CAPTURE_AFTER，如 2s）后把窗口内容

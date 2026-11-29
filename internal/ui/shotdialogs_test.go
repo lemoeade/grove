@@ -61,7 +61,7 @@ func TestScreenshotDialogs(t *testing.T) {
 	tt.SetTitleBar(shotBar)
 	uitest.SetBottomBar(a, false) // 测试里不起 shell，空终端占地方
 	r := a.Ws.Repos[0]
-	a.RefreshRepo(r, app.WhyManual)
+	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	if !uitest.RightBar(a) {
 		a.Exec("view.right")
@@ -90,65 +90,65 @@ func TestScreenshotDialogs(t *testing.T) {
 	}
 	for _, dark := range []bool{false, true} {
 		tt.SetDark(dark)
-		a.ShowSidebar(workspace.ModeGit)
-		a.OpenDiff(r, git.Change{Kind: git.Unstaged, Code: 'M', Path: "a.txt"}, true)
+		a.Ed().ShowSidebar(workspace.ModeGit)
+		a.Ed().OpenDiff(r, git.Change{Kind: git.Unstaged, Code: 'M', Path: "a.txt"}, true)
 		wait("a.txt 的 diff", func() bool { return diffDoc(a, "") != nil })
 		tt.Frame()
 		a.Exec("diff.nextHunk")
 		a.Exec("diff.nextHunk")
 		shot("diff", dark)
 
-		a.DeleteBranch(r, branch("feature"))
-		wait("删分支的问话", func() bool { return a.Confirming() != nil })
+		a.Ops().DeleteBranch(r, branch("feature"))
+		wait("删分支的问话", func() bool { return a.Win().Confirming() != nil })
 		shot("danger", dark)
-		a.Cancel()
+		a.Win().Cancel()
 
-		a.ResetTo(r, cs[1], app.ResetSoft)
-		wait("软重置的问话", func() bool { return a.Confirming() != nil })
+		a.Ops().ResetTo(r, cs[1], app.ResetSoft)
+		wait("软重置的问话", func() bool { return a.Win().Confirming() != nil })
 		shot("reset", dark)
-		a.Cancel()
+		a.Win().Cancel()
 
 		a.Fail("推送失败", errors.New("! [rejected] main -> main (fetch first)\n远程有本地没有的提交，先拉取再推送。"))
 		shot("error", dark)
-		a.Dismiss(a.Alerting())
+		a.Win().Dismiss(a.Win().Alerting())
 
 		a.Exec("git.newBranch")
 		tt.Frame()
 		tt.Type("fix-dialog")
 		shot("branch", dark)
-		a.Dismiss(a.BranchDlg())
+		a.Win().Dismiss(a.BranchDlg())
 
-		a.OpenNewTag(r, "")
+		a.Ops().OpenNewTag(r, "")
 		tt.Frame()
 		tt.Type("v2")
 		shot("tag", dark)
-		a.Dismiss(a.RefDlg())
+		a.Win().Dismiss(a.Ops().RefDlg())
 
-		a.OpenDeleteTag(r, git.Tag{Name: "v1"})
+		a.Ops().OpenDeleteTag(r, git.Tag{Name: "v1"})
 		shot("deltag", dark)
-		a.Dismiss(a.RefDlg())
+		a.Win().Dismiss(a.Ops().RefDlg())
 
-		a.NewWorktree(r)
+		a.Wt().NewWorktree(r)
 		tt.Frame()
 		tt.Type("try-it")
 		shot("worktree", dark)
-		a.Dismiss(a.WtDlg())
+		a.Win().Dismiss(a.Wt().WtDlg())
 
-		d := a.OpenFile(r, "b.txt", true)
+		d := a.Ed().OpenFile(r, "b.txt", true)
 		wait("b.txt", func() bool { return d.Buf != nil })
 		d.Buf.Set("x" + uitest.Text(d))
 		a.Exec("file.close")
 		shot("closetab", dark)
-		a.Dismiss(a.CloseAsking())
+		a.Win().Dismiss(a.Win().CloseAsking())
 		d.Buf.Undo()
 
-		a.ShowSidebar(workspace.ModeSearch)
+		a.Ed().ShowSidebar(workspace.ModeSearch)
 		a.Ws.Search.Query.Text = "改了"
-		a.SearchNow()
+		a.Search().SearchNow()
 		wait("搜索", func() bool { return a.Ws.Search.Done && !a.Ws.Search.Running })
 		shot("toggles", dark)
 
-		l := a.OpenFile(r, "lossy.txt", true)
+		l := a.Ed().OpenFile(r, "lossy.txt", true)
 		wait("lossy.txt", func() bool { return l.Buf != nil })
 		shot("banner", dark)
 	}

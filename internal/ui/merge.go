@@ -14,22 +14,26 @@ import (
 // 冲突：有冲突标记的文件标签上面一条 mergeBar，编辑器里按块染底色、<<<<<<< 行的槽里一个红点，
 // 右键菜单里解决光标所在的那块，⌃⌥1 / 2 / 3、⌥F7 之类在编辑器的 OnInput 里接。解决的动作在 app/conflicts.go。
 
-// mergeBarActs 是 mergeBar 要应用做的事（*app.App 满足它）。
-type mergeBarActs interface {
+// mergeBarOpsActs 是 mergeBar 要Git 操作模块做的事（app.OpsMod 满足它）。
+type mergeBarOpsActs interface {
 	CurrentConflict(d *docs.Doc) int
 	GoToConflict(d *docs.Doc, dir int)
 	MarkResolved(d *docs.Doc)
 	OpenStagesDiff(r *app.Repo, rel string) *docs.Doc
-	RepoOf(d *docs.Doc) *app.Repo
 	ResolveAll(d *docs.Doc, how docs.Take)
 	ResolveConflict(d *docs.Doc, i int, how docs.Take)
 }
 
+// mergeBarEdActs 是 mergeBar 要编辑器模块做的事（app.EdMod 满足它）。
+type mergeBarEdActs interface {
+	RepoOf(d *docs.Doc) *app.Repo
+}
+
 // mergeBar 显示在 conflictBar 下面：第几处冲突、解决这一处（用我的 / 用他们的 / 两个都要）、上一处 / 下一处、
 // 全部用某边、两边的 diff。标记都处理完了、仓库还把它当冲突时，换成"标记为已解决"。
-func mergeBar(act mergeBarActs, c *wui.Context, d *docs.Doc, blocks []docs.ConflictBlock, flagged bool) {
+func mergeBar(actOps mergeBarOpsActs, actEd mergeBarEdActs, c *wui.Context, d *docs.Doc, blocks []docs.ConflictBlock, flagged bool) {
 	t := c.Theme()
-	r := act.RepoOf(d)
+	r := actEd.RepoOf(d)
 	// 都是图标按钮（iconAction）：读屏名和测试按的名字是原来按钮上的字。我的绿、他们的强调色，和编辑器里两块的底色一样。
 	ours, theirs, plain := t.Success, t.Accent, wui.Transparent
 	button := func(ic *wui.SVG, label, tip string, fg wui.Color) bool {
@@ -37,7 +41,7 @@ func mergeBar(act mergeBarActs, c *wui.Context, d *docs.Doc, blocks []docs.Confl
 	}
 	stagesDiff := func() {
 		if flagged && button(iconDiff, i18n.T("两边的 diff"), stagesTip(r), plain) {
-			act.OpenStagesDiff(r, d.Rel)
+			actOps.OpenStagesDiff(r, d.Rel)
 		}
 	}
 	wui.Row(c).Padding(5, 10).Gap(2).Wrap().AlignItems(wui.Center).Shrink(0).Background(t.Danger.Alpha(0.12)).
@@ -46,34 +50,34 @@ func mergeBar(act mergeBarActs, c *wui.Context, d *docs.Doc, blocks []docs.Confl
 		if len(blocks) == 0 {
 			wui.Text(c, i18n.T("冲突标记都处理完了")).FontSize(11.5).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
 			if button(iconCheck, i18n.T("标记为已解决"), i18n.T("保存并 git add：这个文件的冲突算解决了；冲突都解决了就在 Git 栏的横幅上继续"), plain) {
-				act.MarkResolved(d)
+				actOps.MarkResolved(d)
 			}
 			stagesDiff()
 			return
 		}
-		i := act.CurrentConflict(d)
+		i := actOps.CurrentConflict(d)
 		wui.Text(c, i18n.Tf("第 %d / %d 处冲突", i+1, len(blocks))).FontSize(11.5).FontWeight(600).SingleLine().Shrink(0).Margin(0, 4, 0, 0)
 		if button(iconTakeOurs, i18n.T("用我的"), app.Tip(i18n.T("留下我们这边（<<<<<<< 和 ======= 之间）"), "merge.ours"), ours) {
-			act.ResolveConflict(d, i, docs.TakeOurs)
+			actOps.ResolveConflict(d, i, docs.TakeOurs)
 		}
 		if button(iconTakeTheirs, i18n.T("用他们的"), app.Tip(i18n.T("留下他们那边（======= 和 >>>>>>> 之间）"), "merge.theirs"), theirs) {
-			act.ResolveConflict(d, i, docs.TakeTheirs)
+			actOps.ResolveConflict(d, i, docs.TakeTheirs)
 		}
 		if button(iconTakeBoth, i18n.T("两个都要"), app.Tip(i18n.T("我的在前、他们的在后；⌥点是他们的在前"), "merge.both"), plain) {
 			how := docs.TakeBoth
 			if c.Modifiers()&wui.Alt != 0 {
 				how = docs.TakeBothReversed
 			}
-			act.ResolveConflict(d, i, how)
+			actOps.ResolveConflict(d, i, how)
 		}
-		rowButton(c, iconChevronUp, i18n.T("上一处冲突"), app.Tip(i18n.T("上一处冲突"), "merge.prev"), func() { act.GoToConflict(d, -1) })
-		rowButton(c, iconChevron, i18n.T("下一处冲突"), app.Tip(i18n.T("下一处冲突"), "merge.next"), func() { act.GoToConflict(d, 1) })
+		rowButton(c, iconChevronUp, i18n.T("上一处冲突"), app.Tip(i18n.T("上一处冲突"), "merge.prev"), func() { actOps.GoToConflict(d, -1) })
+		rowButton(c, iconChevron, i18n.T("下一处冲突"), app.Tip(i18n.T("下一处冲突"), "merge.next"), func() { actOps.GoToConflict(d, 1) })
 		wui.Spacer(c).Grow(1)
 		if button(iconChevronsUp, i18n.T("全部用我的"), i18n.T("每处冲突都留下我们这边，先问一声"), ours) {
-			act.ResolveAll(d, docs.TakeOurs)
+			actOps.ResolveAll(d, docs.TakeOurs)
 		}
 		if button(iconChevronsDn, i18n.T("全部用他们的"), i18n.T("每处冲突都留下他们那边，先问一声"), theirs) {
-			act.ResolveAll(d, docs.TakeTheirs)
+			actOps.ResolveAll(d, docs.TakeTheirs)
 		}
 		stagesDiff()
 	})
@@ -135,16 +139,16 @@ func docKeys(a *app.App, d *docs.Doc, blocks []docs.ConflictBlock) func(wui.Inpu
 		if ev.Kind == wui.InputKeyDown && app.SnippetsOf(d).Active != nil && ev.Key == wui.KeyTab {
 			switch ev.Mods {
 			case 0:
-				return a.SnipJump(d, 1)
+				return a.LSP().SnipJump(d, 1)
 			case wui.Shift:
-				return a.SnipJump(d, -1)
+				return a.LSP().SnipJump(d, -1)
 			}
 		}
 		if ev.Kind == wui.InputKeyDown && ev.Key == wui.KeyEscape && ev.Mods == 0 {
-			a.EndSnippet(d) // 不吞：编辑器照样关补全、查找、多光标
+			a.LSP().EndSnippet(d) // 不吞：编辑器照样关补全、查找、多光标
 		}
 		if ev.Kind == wui.InputKeyDown && app.CanFormat(d) && keyIs(ev, app.Find("editor.format")) {
-			a.Format(d)
+			a.LSP().Format(d)
 			viewOf(d).eatText = true
 			return true
 		}
@@ -156,13 +160,13 @@ var mergeActions = []struct {
 	id  string
 	run func(a *app.App, d *docs.Doc)
 }{
-	{"merge.next", func(a *app.App, d *docs.Doc) { a.GoToConflict(d, 1) }},
-	{"merge.prev", func(a *app.App, d *docs.Doc) { a.GoToConflict(d, -1) }},
-	{"merge.nextAlt", func(a *app.App, d *docs.Doc) { a.GoToConflict(d, 1) }},
-	{"merge.prevAlt", func(a *app.App, d *docs.Doc) { a.GoToConflict(d, -1) }},
-	{"merge.ours", func(a *app.App, d *docs.Doc) { a.ResolveCurrent(d, docs.TakeOurs) }},
-	{"merge.theirs", func(a *app.App, d *docs.Doc) { a.ResolveCurrent(d, docs.TakeTheirs) }},
-	{"merge.both", func(a *app.App, d *docs.Doc) { a.ResolveCurrent(d, docs.TakeBoth) }},
+	{"merge.next", func(a *app.App, d *docs.Doc) { a.Ops().GoToConflict(d, 1) }},
+	{"merge.prev", func(a *app.App, d *docs.Doc) { a.Ops().GoToConflict(d, -1) }},
+	{"merge.nextAlt", func(a *app.App, d *docs.Doc) { a.Ops().GoToConflict(d, 1) }},
+	{"merge.prevAlt", func(a *app.App, d *docs.Doc) { a.Ops().GoToConflict(d, -1) }},
+	{"merge.ours", func(a *app.App, d *docs.Doc) { a.Ops().ResolveCurrent(d, docs.TakeOurs) }},
+	{"merge.theirs", func(a *app.App, d *docs.Doc) { a.Ops().ResolveCurrent(d, docs.TakeTheirs) }},
+	{"merge.both", func(a *app.App, d *docs.Doc) { a.Ops().ResolveCurrent(d, docs.TakeBoth) }},
 }
 
 // mergeMenu 是编辑器右键菜单里冲突的几项（在"保存"上面）：光标在块里时解决这一块，有块时上一处 / 下一处。

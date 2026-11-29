@@ -70,9 +70,9 @@ func TestFileGlyph(t *testing.T) {
 	repo.Write("a.xyz", "?\n")
 	repo.Commit("init")
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
-	a.ShowSidebar(workspace.ModeFiles)
+	a.Ed().ShowSidebar(workspace.ModeFiles)
 	r := a.Current()
-	a.EnsureFiles(r)
+	a.Tree().EnsureFiles(r)
 	wait("文件树", func() bool { return r.Files.Loaded && tt.HasText("a.xyz") })
 	tt.Move(700, 400)
 	const scale = 2
@@ -106,7 +106,7 @@ func TestFileGlyph(t *testing.T) {
 		}
 	}
 	uitest.Settings(a).TreeIconsPlain = true
-	a.SettingsChanged()
+	a.Prefs().SettingsChanged()
 	tt.Frame()
 	tt.Frame()
 	for _, name := range []string{"a.cs", "run.sh"} {
@@ -165,9 +165,9 @@ func TestFolderTint(t *testing.T) {
 	}
 	repo.Commit("init")
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
-	a.ShowSidebar(workspace.ModeFiles)
+	a.Ed().ShowSidebar(workspace.ModeFiles)
 	r := a.Current()
-	a.EnsureFiles(r)
+	a.Tree().EnsureFiles(r)
 	wait("文件树", func() bool { return r.Files.Loaded && tt.HasText("node_modules") })
 	tt.Move(700, 400)
 	const scale = 2
@@ -178,7 +178,7 @@ func TestFolderTint(t *testing.T) {
 		tt.Frame()
 		tt.Frame()
 		img := tt.Image()
-		for i, row := range a.TreeRows() {
+		for i, row := range a.Tree().TreeRows() {
 			if row.Repo != r || row.Root || row.Path != dir {
 				continue
 			}
@@ -214,7 +214,7 @@ func TestFolderTint(t *testing.T) {
 		t.Errorf("不在表里的 foo（%v）和 node_modules（%v）应该一样灰，和 src（%v）不一样", foo, nm, src)
 	}
 	uitest.Settings(a).TreeIconsPlain = true
-	a.SettingsChanged()
+	a.Prefs().SettingsChanged()
 	if px, bg := fill("src"); inkDist(px, bg) > 25 {
 		t.Errorf("线形的目录里面是 %v，底色 %v：应该是空心的", px, bg)
 	}

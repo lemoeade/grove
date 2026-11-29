@@ -51,7 +51,7 @@ func TestTreeFilterHits(t *testing.T) {
 		return n, float32(minX) / scale
 	}
 
-	a.SetFilter("docs")
+	a.Tree().SetFilter("docs")
 	wait("筛选", func() bool { return tt.HasText("docs.txt") && tt.HasText("api.md") && !tt.HasText("main.go") })
 	tt.Frame()
 	n1, left1 := hl("docs.txt")
@@ -63,9 +63,9 @@ func TestTreeFilterHits(t *testing.T) {
 		t.Errorf("api.md 那行的底色从 %.1f 开始、docs.txt 那行从 %.1f：目录里的命中该在名字后面", left2, left1)
 	}
 
-	a.SetFilter("")
+	a.Tree().SetFilter("")
 	wait("树", func() bool { return tt.HasText("main.go") })
-	a.Reveal(a.Ws.Repos[0], "notes/docs.txt")
+	a.Tree().Reveal(a.Ws.Repos[0], "notes/docs.txt")
 	tt.Frame()
 	tt.Frame()
 	if n, _ := hl("docs.txt"); n > 6 {

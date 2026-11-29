@@ -56,13 +56,13 @@ func TestHoverAt(t *testing.T) {
 	gamma.Commit("go")
 	a, wait := newTestApp(t, ws)
 	t.Cleanup(a.Close)
-	d := a.OpenFile(a.Ws.Repos[0], "main.go", true)
+	d := a.Ed().OpenFile(a.Ws.Repos[0], "main.go", true)
 	wait("读好", func() bool { return d.Buf != nil && !d.Loading })
 	at := func(line, col int) int { return d.Buf.Offset(text.Pos{Line: line, Col: col}) }
 
 	// 第一次悬停时索引还没建：先不给，建好了再停就有
 	var h *Hover
-	wait("建索引", func() bool { h = a.HoverAt(d, at(5, 3)); return h != nil && !a.defPending() })
+	wait("建索引", func() bool { h = a.LSP().HoverAt(d, at(5, 3)); return h != nil && !a.LSP().defPending() })
 
 	if h.Code != "func Combine(a int,\n\tb string) error" || h.Doc != "Combine 把两样合起来。\n第二行。" ||
 		h.Loc != "beta/combine.go:5" || h.More != 0 {
@@ -71,43 +71,43 @@ func TestHoverAt(t *testing.T) {
 	if s, e := h.Start, h.End; d.Buf.Slice(s, e) != "Combine" {
 		t.Errorf("范围：%q", d.Buf.Slice(s, e))
 	}
-	if h := a.HoverAt(d, at(3, 1)); h == nil || h.Code != "func helper()" || h.Doc != "helper 帮忙。" || h.Loc != "alpha/main.go:12" {
+	if h := a.LSP().HoverAt(d, at(3, 1)); h == nil || h.Code != "func helper()" || h.Doc != "helper 帮忙。" || h.Loc != "alpha/main.go:12" {
 		t.Errorf("helper：%+v", h)
 	}
-	if h := a.HoverAt(d, at(4, 8)); h == nil || h.Loc != "alpha/util/parse.go:4" || h.Doc != "Parse 解析 util 的。" {
+	if h := a.LSP().HoverAt(d, at(4, 8)); h == nil || h.Loc != "alpha/util/parse.go:4" || h.Doc != "Parse 解析 util 的。" {
 		t.Errorf("util.Parse：%+v", h)
 	}
-	if h := a.HoverAt(d, at(6, 2)); h == nil || h.More != 1 || !slices.Contains([]string{"beta/shared.go:3", "gamma/shared.go:3"}, h.Loc) {
+	if h := a.LSP().HoverAt(d, at(6, 2)); h == nil || h.More != 1 || !slices.Contains([]string{"beta/shared.go:3", "gamma/shared.go:3"}, h.Loc) {
 		t.Errorf("Shared：%+v", h)
 	}
-	if h := a.HoverAt(d, at(11, 7)); h != nil {
+	if h := a.LSP().HoverAt(d, at(11, 7)); h != nil {
 		t.Errorf("在声明上不该给：%+v", h)
 	}
-	if h := a.HoverAt(d, at(7, 3)); h != nil {
+	if h := a.LSP().HoverAt(d, at(7, 3)); h != nil {
 		t.Errorf("找不到的不该给：%+v", h)
 	}
-	if h := a.HoverAt(d, at(2, 0)); h != nil {
+	if h := a.LSP().HoverAt(d, at(2, 0)); h != nil {
 		t.Errorf("关键字 func 不该给：%+v", h)
 	}
 
 	// 点位置打开那一处
-	h = a.HoverAt(d, at(5, 3))
-	a.OpenHoverSite(h)
-	if c := a.CurrentDoc(); c.Root != beta.Root || c.Rel != "combine.go" {
+	h = a.LSP().HoverAt(d, at(5, 3))
+	a.LSP().OpenHoverSite(h)
+	if c := a.Ed().CurrentDoc(); c.Root != beta.Root || c.Rel != "combine.go" {
 		t.Fatalf("打开了 %s/%s", c.Root, c.Rel)
 	}
-	if a.OpenFile(a.Ws.Repos[0], "main.go", true) != d {
+	if a.Ed().OpenFile(a.Ws.Repos[0], "main.go", true) != d {
 		t.Fatal("回 main.go 开了新标签")
 	}
 
 	// 没存的改动也算（开着的文件读缓冲区）
 	d.Buf.Edit(text.Edit{Start: d.Buf.Len(), End: d.Buf.Len(), Text: "\n// nowhere 新加的。\nfunc nowhere(x int) {\n}\n"})
-	if h := a.HoverAt(d, at(7, 3)); h == nil || h.Code != "func nowhere(x int)" || h.Doc != "nowhere 新加的。" {
+	if h := a.LSP().HoverAt(d, at(7, 3)); h == nil || h.Code != "func nowhere(x int)" || h.Doc != "nowhere 新加的。" {
 		t.Errorf("没存的 nowhere：%+v", h)
 	}
 
 	a.W.Shared.Settings.NoHoverDef = true
-	if h := a.HoverAt(d, at(5, 3)); h != nil {
+	if h := a.LSP().HoverAt(d, at(5, 3)); h != nil {
 		t.Errorf("设置关了还给：%+v", h)
 	}
 }
@@ -125,10 +125,10 @@ func TestFindReferences(t *testing.T) {
 	gamma.Commit("ts")
 	a, wait := newTestApp(t, ws)
 	t.Cleanup(a.Close)
-	d := a.OpenFile(a.Ws.Repos[0], "main.go", true)
+	d := a.Ed().OpenFile(a.Ws.Repos[0], "main.go", true)
 	wait("读好", func() bool { return d.Buf != nil && !d.Loading })
 
-	a.FindReferences(d, d.Buf.Offset(text.Pos{Line: 3, Col: 2}))
+	a.LSP().FindReferences(d, d.Buf.Offset(text.Pos{Line: 3, Col: 2}))
 	q := a.Ws.Search.Query
 	if q.Text != "helper" || !q.WholeWord || !q.CaseSensitive || q.Include != "*.go" || a.W.Lay.SidebarMode != "search" {
 		t.Fatalf("查询：%+v，侧栏 %q", q, a.W.Lay.SidebarMode)
@@ -143,7 +143,7 @@ func TestFindReferences(t *testing.T) {
 	}
 
 	// TypeScript：js 那一家的扩展名都搜
-	ts := a.OpenFile(a.RepoFor(gamma.Root), "web/app.ts", true)
+	ts := a.Ed().OpenFile(a.RepoFor(gamma.Root), "web/app.ts", true)
 	wait("读好 app.ts", func() bool { return ts.Buf != nil && !ts.Loading })
 	a.Exec("editor.findReferences")
 	if !strings.Contains(a.Ws.Search.Query.Include, "*.tsx") {
@@ -156,7 +156,7 @@ func TestFindReferences(t *testing.T) {
 
 	// 不在名字上
 	ts.Select(ts.Buf.Len(), ts.Buf.Len())
-	a.FindReferences(ts, ts.Buf.Len())
+	a.LSP().FindReferences(ts, ts.Buf.Len())
 	if a.Ws.Toast == "" {
 		t.Error("不在名字上该提示")
 	}

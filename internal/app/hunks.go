@@ -48,45 +48,45 @@ func hunkNote(d *docs.Doc, h text.DiffHunk) string {
 }
 
 // applyHunk 把补丁交给 git apply；补丁空了（两边已经一样）就不跑。
-func (a *App) applyHunk(d *docs.Doc, h text.DiffHunk, label string, stage bool, args ...string) {
-	r := a.RepoOf(d)
+func (om OpsMod) applyHunk(d *docs.Doc, h text.DiffHunk, label string, stage bool, args ...string) {
+	r := om.a.Ed().RepoOf(d)
 	if r == nil {
 		return
 	}
 	patch, ok := hunkPatch(d, h, stage)
 	if !ok || patch == "" {
-		a.Fail(label, errors.New(i18n.T("这一块已经和磁盘上的对不上了，等 diff 重读后再试")))
+		om.a.Fail(label, errors.New(i18n.T("这一块已经和磁盘上的对不上了，等 diff 重读后再试")))
 		return
 	}
-	a.runOp(r, label, patch, hunkNote(d, h), nil, append(args, "-")...)
+	om.runOp(r, label, patch, hunkNote(d, h), nil, append(args, "-")...)
 }
 
 // StageHunk 暂存未暂存 diff 里的一块（git apply --cached）。
-func (a *App) StageHunk(d *docs.Doc, h text.DiffHunk) {
-	a.applyHunk(d, h, i18n.T("暂存这一块"), true, "apply", "--cached")
+func (om OpsMod) StageHunk(d *docs.Doc, h text.DiffHunk) {
+	om.applyHunk(d, h, i18n.T("暂存这一块"), true, "apply", "--cached")
 }
 
 // UnstageHunk 取消暂存已暂存 diff 里的一块（git apply --cached -R）。
-func (a *App) UnstageHunk(d *docs.Doc, h text.DiffHunk) {
-	a.applyHunk(d, h, i18n.T("取消暂存这一块"), false, "apply", "--cached", "-R")
+func (om OpsMod) UnstageHunk(d *docs.Doc, h text.DiffHunk) {
+	om.applyHunk(d, h, i18n.T("取消暂存这一块"), false, "apply", "--cached", "-R")
 }
 
 // DiscardHunk 丢弃未暂存 diff 里的一块（git apply -R，改工作区里的文件）；先问。
-func (a *App) DiscardHunk(d *docs.Doc, h text.DiffHunk) {
+func (om OpsMod) DiscardHunk(d *docs.Doc, h text.DiffHunk) {
 	n := max(h.NewEnd-h.NewStart, h.OldEnd-h.OldStart)
 	lines := strings.TrimSpace(i18n.Tn("第 %d 行起的 %d 行", h.NewStart+1, n))
-	a.AskDanger(i18n.Tf("丢弃 %s 里的这一块改动？", d.Change.Path),
+	om.a.AskDanger(i18n.Tf("丢弃 %s 里的这一块改动？", d.Change.Path),
 		i18n.Tf("工作区里%s会恢复成暂存区的样子，不能撤销。", lines), i18n.T("丢弃"), func() {
-			a.applyHunk(d, h, i18n.T("丢弃这一块"), false, "apply", "-R")
+			om.applyHunk(d, h, i18n.T("丢弃这一块"), false, "apply", "-R")
 		})
 }
 
 // diffFiles 是 d 这个 Diff 标签所在的那串文件和它在里面的位置：未提交的改动是所有仓库的
 // （按 Git 栏的顺序，收起的段也算），提交里的是那次提交改的文件（历史里读过它的文件时）。
-func (a *App) diffFiles(d *docs.Doc) (r []*Repo, chs []git.Change, at int) {
+func (om OpsMod) diffFiles(d *docs.Doc) (r []*Repo, chs []git.Change, at int) {
 	at = -1
 	if d.Change.Kind == git.InCommit {
-		x := a.RepoOf(d)
+		x := om.a.Ed().RepoOf(d)
 		if x == nil {
 			return nil, nil, -1
 		}
@@ -108,7 +108,7 @@ func (a *App) diffFiles(d *docs.Doc) (r []*Repo, chs []git.Change, at int) {
 		}
 		r, chs = append(r, x), append(chs, ch)
 	}
-	for _, x := range a.Ws.Repos {
+	for _, x := range om.a.Ws.Repos {
 		for _, ch := range x.Status.Changes {
 			fs, ok := x.Status.DirFiles[ch.Path]
 			if !ch.Dir || !ok {
@@ -125,12 +125,12 @@ func (a *App) diffFiles(d *docs.Doc) (r []*Repo, chs []git.Change, at int) {
 
 // StepFile 打开那串文件里的下一个（dir 1）或上一个（-1）的 Diff，到头了就停在原处；
 // 当前文件已经不在那串里（刚提交了）时从头 / 从尾开始。返回有没有换。
-func (a *App) StepFile(dir int) bool {
-	d := a.CurrentDoc()
+func (om OpsMod) StepFile(dir int) bool {
+	d := om.a.Ed().CurrentDoc()
 	if d == nil || d.Kind != docs.Diff { // 比较、替换预览没有"下一个文件"
 		return false
 	}
-	rs, chs, at := a.diffFiles(d)
+	rs, chs, at := om.diffFiles(d)
 	if len(chs) == 0 {
 		return false
 	}
@@ -142,13 +142,13 @@ func (a *App) StepFile(dir int) bool {
 		}
 	}
 	if next < 0 || next >= len(chs) {
-		a.Ws.Toast = i18n.T("已经是最后一个文件")
+		om.a.Ws.Toast = i18n.T("已经是最后一个文件")
 		if dir < 0 {
-			a.Ws.Toast = i18n.T("已经是第一个文件")
+			om.a.Ws.Toast = i18n.T("已经是第一个文件")
 		}
 		return false
 	}
-	a.UseRepo(rs[next])
-	a.OpenDiff(rs[next], chs[next], false) // 和单击一样是预览标签：一路按下去不会堆一排标签
+	om.a.UseRepo(rs[next])
+	om.a.Ed().OpenDiff(rs[next], chs[next], false) // 和单击一样是预览标签：一路按下去不会堆一排标签
 	return true
 }

@@ -28,14 +28,14 @@ func TestSelectedRowStates(t *testing.T) {
 	uitest.Settings(a).Look, uitest.Settings(a).Backdrop = "grove", "flat" // 三档淡填充是 Grove 风格的；VS Code 风格照它的颜色（TestVSListSelection）
 	uitest.Settings(a).Accent = "blue"                                     // 量活动选中带不带强调色的色相；默认的黑没有色相（TestSoftFillsNeutral）
 	r := a.Ws.Repos[0]
-	a.RefreshRepo(r, app.WhyManual)
-	a.ShowSidebar(workspace.ModeFiles)
-	a.EnsureFiles(r)
+	a.Repos().RefreshRepo(r, app.WhyManual)
+	a.Ed().ShowSidebar(workspace.ModeFiles)
+	a.Tree().EnsureFiles(r)
 	wait("文件树", func() bool { return uitest.Idle(r)() && r.Files.Loaded && tt.HasText("zz.txt") })
-	d := a.OpenFile(r, "main.go", true)
+	d := a.Ed().OpenFile(r, "main.go", true)
 	wait("读好", func() bool { return uitest.Ready(d) })
-	a.Reveal(r, "main.go")
-	wait("选中 main.go", func() bool { row, ok := a.TreeRowAt(uitest.TreeSel(a)); return ok && row.Path == "main.go" })
+	a.Tree().Reveal(r, "main.go")
+	wait("选中 main.go", func() bool { row, ok := a.Tree().TreeRowAt(uitest.TreeSel(a)); return ok && row.Path == "main.go" })
 
 	// 行底色取行右边往里 20 pt：选中的 main.go、悬停的 util.go、什么都不是的 zz.txt
 	type px struct{ sel, hov, bg color.RGBA }
@@ -68,13 +68,13 @@ func TestSelectedRowStates(t *testing.T) {
 		b, _ := tt.Find("util.go")
 		tt.Move(b.X+b.W-20, b.Y+b.H/2)
 
-		a.RequestFocus(app.FocusEditor) // 点了编辑器
+		a.Win().RequestFocus(app.FocusEditor) // 点了编辑器
 		tt.Frame()
 		in := sample()
 		if dir != "" {
 			writeShot(t, tt, dir, "tree-selection-inactive-"+theme+".png")
 		}
-		a.RequestFocus(app.FocusFiles) // 点回树
+		a.Win().RequestFocus(app.FocusFiles) // 点回树
 		tt.Frame()
 		act := sample()
 		if dir != "" {

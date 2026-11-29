@@ -14,18 +14,18 @@ func TestDocLookSession(t *testing.T) {
 	stateDir := t.TempDir()
 	a, wait := newTestAppIn(t, ws, stateDir)
 	a.W.Shared.Settings.Indent = "4"
-	d := a.OpenFile(a.Ws.Repos[0], "a.txt", true)
+	d := a.Ed().OpenFile(a.Ws.Repos[0], "a.txt", true)
 	wait("读好", func() bool { return d.Buf != nil && !d.Loading })
-	a.SetDocLang(d, "Python")
-	a.SetDocIndent(d, "4")
+	a.Repos().SetDocLang(d, "Python")
+	a.Repos().SetDocIndent(d, "4")
 	if d.Lang != "Python" || d.Indent != "" || d.Buf.Language() == nil || d.Buf.Language().Name != "Python" {
 		t.Fatalf("选 Python、4 个空格：%q %q", d.Lang, d.Indent)
 	}
-	a.SetDocIndent(d, "")
-	if d.Indent != docs.IndentAuto || a.DocIndent(d) != "" {
+	a.Repos().SetDocIndent(d, "")
+	if d.Indent != docs.IndentAuto || a.Repos().DocIndent(d) != "" {
 		t.Fatalf("按语言默认：%q", d.Indent)
 	}
-	a.SetDocIndent(d, "2")
+	a.Repos().SetDocIndent(d, "2")
 	if tab, _ := sessionTab(d); tab.Lang != "Python" || tab.Indent != "2" {
 		t.Fatalf("会话里记成 %+v", tab)
 	}
@@ -40,21 +40,21 @@ func TestDocLookSession(t *testing.T) {
 	}
 
 	b, wait := newTestAppIn(t, ws, stateDir)
-	b.restoreTabs()
+	b.Space().restoreTabs()
 	t.Cleanup(b.Close)
 	bd := b.Ws.Editor.Docs[0]
 	wait("重开读完", func() bool { return bd.Buf != nil && !bd.Loading })
-	if l := bd.Buf.Language(); l == nil || l.Name != "Python" || bd.Indent != "2" || b.IndentLabel(bd) != "空格 2" {
-		t.Fatalf("重开：%v %q %q", l, bd.Indent, b.IndentLabel(bd))
+	if l := bd.Buf.Language(); l == nil || l.Name != "Python" || bd.Indent != "2" || b.MD().IndentLabel(bd) != "空格 2" {
+		t.Fatalf("重开：%v %q %q", l, bd.Indent, b.MD().IndentLabel(bd))
 	}
-	b.CloseDoc(bd)
-	b.ReopenClosed()
-	again := b.CurrentDoc()
+	b.Ed().CloseDoc(bd)
+	b.Ed().ReopenClosed()
+	again := b.Ed().CurrentDoc()
 	wait("⇧⌘T 读完", func() bool { return again.Buf != nil && !again.Loading })
 	if l := again.Buf.Language(); l == nil || l.Name != "Python" || again.Indent != "2" {
 		t.Fatalf("⇧⌘T：%v %q", l, again.Indent)
 	}
-	b.SetDocLang(again, "")
+	b.Repos().SetDocLang(again, "")
 	if l := again.Buf.Language(); l != nil || again.Lang != "" { // a.txt 按文件名是纯文本
 		t.Fatalf("回到按文件名：%v %q", l, again.Lang)
 	}

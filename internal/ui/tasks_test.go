@@ -30,23 +30,23 @@ func TestRunTask(t *testing.T) {
 	}
 	labels := func() []string {
 		var out []string
-		for _, tb := range a.TermTabs(r) {
+		for _, tb := range a.Term().TermTabs(r) {
 			out = append(out, r.TermLabel(tb))
 		}
 		return out
 	}
 
 	a.Exec("task.run")
-	a.UpdatePalette()
+	a.Palette().UpdatePalette()
 	if !a.Ws.Palette.Open || a.Ws.Palette.Text != "!" || len(a.Ws.Palette.Items) != 2 || a.Ws.Palette.Items[0].Text != "demo · echo task-$((6*7))" {
 		t.Fatalf("⇧⌘B：%v %q %+v", a.Ws.Palette.Open, a.Ws.Palette.Text, a.Ws.Palette.Items)
 	}
 	tt.Frame()
 	mustText(t, tt, "Makefile")
-	a.AcceptPalette(0)
+	a.Palette().AcceptPalette(0)
 	tt.Frame()
-	_, tab, p := a.ActivePane()
-	if a.Ws.Palette.Open || tab.Name != "hello" || uitest.TermSel(r) != 1 || len(a.TermTabs(r)) != 2 {
+	_, tab, p := a.Term().ActivePane()
+	if a.Ws.Palette.Open || tab.Name != "hello" || uitest.TermSel(r) != 1 || len(a.Term().TermTabs(r)) != 2 {
 		t.Fatalf("回车后：面板 %v，标签 %q，选中 %d", a.Ws.Palette.Open, labels(), uitest.TermSel(r))
 	}
 	wait("任务跑了", ran(p, "\ntask-42", 1))
@@ -55,23 +55,23 @@ func TestRunTask(t *testing.T) {
 	}
 
 	// 切回第一个标签再跑：用回 hello 那个标签
-	a.SelectTermTab(r, 0)
+	a.Term().SelectTermTab(r, 0)
 	tt.Frame()
-	a.RunTask(r, r.Tasks[0])
+	a.Term().RunTask(r, r.Tasks[0])
 	tt.Frame()
-	if _, _, q := a.ActivePane(); q != p || len(a.TermTabs(r)) != 2 {
+	if _, _, q := a.Term().ActivePane(); q != p || len(a.Term().TermTabs(r)) != 2 {
 		t.Fatalf("同一个任务应用回那个标签：%q，选中 %d", labels(), uitest.TermSel(r))
 	}
 	wait("又跑了一遍", ran(p, "\ntask-42", 2))
 
 	// nap 在跑（前台有命令）时再跑 nap：再开一个
-	a.RunTask(r, r.Tasks[1])
+	a.Term().RunTask(r, r.Tasks[1])
 	tt.Frame()
-	_, _, n1 := a.ActivePane()
+	_, _, n1 := a.Term().ActivePane()
 	wait("sleep 在跑", func() bool { tt.Frame(); return n1.Job() == "sleep" })
-	a.RunTask(r, r.Tasks[1])
+	a.Term().RunTask(r, r.Tasks[1])
 	tt.Frame()
-	if _, _, n2 := a.ActivePane(); n2 == n1 || len(a.TermTabs(r)) != 4 {
+	if _, _, n2 := a.Term().ActivePane(); n2 == n1 || len(a.Term().TermTabs(r)) != 4 {
 		t.Fatalf("前台有命令时应再开一个：%q", labels())
 	}
 	if got := labels(); got[1] != "hello" || got[2] != "nap" || got[3] != "nap" {

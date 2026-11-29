@@ -274,17 +274,17 @@ func TestAccessLabels(t *testing.T) {
 	wait("历史", func() bool { return r.Hist.Loaded })
 	accessCheck(t, tt, "刚打开（主区没有标签）")
 
-	a.ShowSidebar(workspace.ModeFiles)
-	a.EnsureFiles(r)
+	a.Ed().ShowSidebar(workspace.ModeFiles)
+	a.Tree().EnsureFiles(r)
 	wait("文件树", func() bool { return r.Files.Loaded })
-	a.ToggleDir(r, "src")
-	d := a.OpenFile(r, "README.md", true)
+	a.Tree().ToggleDir(r, "src")
+	d := a.Ed().OpenFile(r, "README.md", true)
 	wait("读 README.md", func() bool { return !d.Loading })
 	a.Exec("view.markdownPreview")
 	p := readyPane(t, a, tt)
 	accessCheck(t, tt, "文件树 + 编辑器 + Markdown 预览 + 历史 + 终端")
 
-	tab := a.CurTermTab(r)
+	tab := a.Term().CurTermTab(r)
 	tt.Key(wui.Cmd, wui.KeyD)
 	wait("左右分屏", func() bool { return len(tab.Panes()) == 2 })
 	readyPane(t, a, tt)
@@ -304,18 +304,18 @@ func TestAccessLabels(t *testing.T) {
 
 	a.Exec("view.git")
 	ch := r.Status.Changes[0]
-	dd := a.OpenDiff(r, ch, true)
+	dd := a.Ed().OpenDiff(r, ch, true)
 	wait("diff", func() bool { return !dd.Loading })
 	accessCheck(t, tt, "Git 栏 + Diff + 贮藏")
 
 	slowOp(a, r)
-	a.FetchAll() // 排在慢命令后面
+	a.Ops().FetchAll() // 排在慢命令后面
 	accessCheck(t, tt, "git 队列：队列按钮、全部抓取的进度和停止")
-	a.RequestLeave("")
+	a.Space().RequestLeave("")
 	accessCheck(t, tt, "退出前问在跑的 git 命令")
-	a.LeaveAnswer(0)
-	a.StopBatch()
-	a.CancelOp(r)
+	a.Space().LeaveAnswer(0)
+	a.Ops().StopBatch()
+	a.Ops().CancelOp(r)
 	wait("取消", uitest.Idle(r))
 
 	mustClickRow(t, tt, "A 返回 1") // 提交行装了 Grove 的右键菜单（ctxMenu），点它按坐标
@@ -330,41 +330,44 @@ func TestAccessLabels(t *testing.T) {
 			t.Errorf("历史头部没有叫 %q 的开关", name)
 		}
 	}
-	a.SetHistAll(true)
-	wait("所有仓库的历史", func() bool { return a.AllHistDone() && !a.AllHistLoading() })
+	a.Hist().SetHistAll(true)
+	wait("所有仓库的历史", func() bool { return a.Hist().AllHistDone() && !a.Hist().AllHistLoading() })
 	accessCheck(t, tt, "所有仓库的历史")
 
 	a.Exec("view.search")
 	a.Ws.Search.Query.Text = "TODO"
-	a.SearchNow()
-	wait("搜索结果", func() bool { txt, _ := a.SearchSummary(); return !a.Ws.Search.Running && strings.Contains(txt, "1") })
+	a.Search().SearchNow()
+	wait("搜索结果", func() bool {
+		txt, _ := a.Search().SearchSummary()
+		return !a.Ws.Search.Running && strings.Contains(txt, "1")
+	})
 	accessCheck(t, tt, "搜索结果")
 
-	a.OpenPalette("")
+	a.Palette().OpenPalette("")
 	tt.Frame()
 	accessCheck(t, tt, "快速打开")
-	a.OpenPalette(">")
+	a.Palette().OpenPalette(">")
 	tt.Frame()
 	accessCheck(t, tt, "命令面板")
-	a.ClosePalette()
+	a.Palette().ClosePalette()
 
 	a.Ask("丢弃改动？", "README.md 的改动会丢掉。", "丢弃", func() {})
 	accessCheck(t, tt, "确认框")
-	a.Cancel()
+	a.Win().Cancel()
 	a.Exec("git.newBranch")
 	accessCheck(t, tt, "新建分支框")
-	a.Dismiss(a.BranchDlg())
+	a.Win().Dismiss(a.BranchDlg())
 
 	// 侧栏的大纲、编不回原样的 GB18030 文件的只读条（Big5 能编辑，没有条了）
 	a.UseRepo(r)
-	md := a.OpenFile(r, "README.md", true)
+	md := a.Ed().OpenFile(r, "README.md", true)
 	wait("读 README.md", func() bool { return md.Buf != nil })
-	a.ShowSidebar(workspace.ModeOutline)
+	a.Ed().ShowSidebar(workspace.ModeOutline)
 	wait("大纲", func() bool { return tt.HasText("说明") })
 	accessCheck(t, tt, "大纲")
 	gb, _ := simplifiedchinese.GB18030.NewEncoder().Bytes([]byte("中文"))
 	os.WriteFile(filepath.Join(work.Root, "lossy.txt"), append(gb, 0x80, '\n'), 0o644)
-	gd := a.OpenFile(r, "lossy.txt", true)
+	gd := a.Ed().OpenFile(r, "lossy.txt", true)
 	wait("读 lossy.txt", func() bool {
 		return gd.Buf != nil && tt.HasText(i18n.T("转成 UTF-8…")) && tt.HasText(i18n.T("换编码…"))
 	})
@@ -373,22 +376,22 @@ func TestAccessLabels(t *testing.T) {
 	// 并排的 Markdown 预览：front matter 卡片、<details>、链接、预览标签头上的按钮
 	os.WriteFile(filepath.Join(work.Root, "rich.md"), []byte("---\ntitle: 富文本\n---\n\n# 富文本\n\n"+
 		"<details>\n<summary>细节</summary>\n\n藏着的\n\n</details>\n\n去看[说明](README.md)吧\n"), 0o644)
-	rd := a.OpenFile(r, "rich.md", true)
+	rd := a.Ed().OpenFile(r, "rich.md", true)
 	wait("读 rich.md", func() bool { return rd.Buf != nil })
 	a.Exec("view.markdownSidePreview")
 	wait("并排预览", func() bool {
-		return a.SidePreviewOf(rd) != nil && tt.HasText(i18n.T("元数据")) && tt.HasText("细节")
+		return a.Ed().SidePreviewOf(rd) != nil && tt.HasText(i18n.T("元数据")) && tt.HasText("细节")
 	})
 	accessCheck(t, tt, "并排预览")
 	a.Exec("view.markdownSidePreview")
-	wait("关掉并排预览", func() bool { return a.SidePreviewOf(rd) == nil })
+	wait("关掉并排预览", func() bool { return a.Ed().SidePreviewOf(rd) == nil })
 
 	// 悬停提示：声明、注释、位置那个链接按钮（没存的改动里用到 A）
-	sd := a.OpenFile(r, "src/a.go", true)
+	sd := a.Ed().OpenFile(r, "src/a.go", true)
 	wait("读 src/a.go", func() bool { return uitest.Ready(sd) })
 	sd.Buf.Edit(text.Edit{Start: sd.Buf.Len(), End: sd.Buf.Len(), Text: "\nvar _ = A()\n"})
 	use := sd.Buf.Len() - 3
-	wait("符号索引", func() bool { return a.HoverAt(sd, use) != nil })
+	wait("符号索引", func() bool { return a.LSP().HoverAt(sd, use) != nil })
 	uitest.Select(sd, use, use)
 	sd.Run(text.ShowHover)
 	wait("悬停提示", func() bool { return tt.HasText("work/src/a.go:4") })
@@ -414,7 +417,7 @@ func TestAccessLabels(t *testing.T) {
 	app.PopupsOf(sd).CloseTip() // 关掉上面的悬停提示
 	sd.Buf.Edit(text.Edit{Start: sd.Buf.Len(), End: sd.Buf.Len(), Text: sigSrcGed + "\nfunc use() {\n\t\n}\n"})
 	uitest.Select(sd, sd.Buf.Len()-3, sd.Buf.Len()-3)
-	a.RequestFocus(app.FocusEditor)
+	a.Win().RequestFocus(app.FocusEditor)
 	wait("键盘给 src/a.go", func() bool { tt.Frame(); return sd.UsingEd() && viewOf(sd).ed.Focused() })
 	for _, s := range []string{"add", "(", "1", ",", " "} {
 		tt.Type(s)
@@ -456,11 +459,11 @@ func TestAccessLabels(t *testing.T) {
 	wait("问新名字", func() bool { tt.Frame(); return a.Ws.Palette.Open && a.Ws.Palette.Mode() == app.PaletteRename })
 	accessCheck(t, tt, "改名的输入框")
 	a.Ws.Palette.Text = "plus"
-	a.UpdatePalette()
-	a.AcceptPalette(0)
+	a.Palette().UpdatePalette()
+	a.Palette().AcceptPalette(0)
 	wait("重构预览", func() bool {
 		tt.Frame()
-		cur := a.CurrentDoc()
+		cur := a.Ed().CurrentDoc()
 		return cur != nil && cur.Kind == docs.RefactorPreview && cur.DiffModel != nil && shown(tt, i18n.T("应用改动"))
 	})
 	accessCheck(t, tt, "重构预览")
@@ -469,7 +472,7 @@ func TestAccessLabels(t *testing.T) {
 	sd.Buf.Edit(text.Edit{Start: 0, End: 0, Text: "// x\n"})
 	wait("不能应用的预览", func() bool { tt.Frame(); return shown(tt, i18n.T("不能应用")) })
 	accessCheck(t, tt, "不能应用的重构预览")
-	a.CancelRefactor(a.CurrentDoc())
+	a.LSP().CancelRefactor(a.Ed().CurrentDoc())
 	sd.Buf.Edit(text.Edit{Start: 0, End: len(uitest.Text(sd)), Text: orig})
 	tt.Frame()
 	a.Exec("editor.codeAction")
@@ -478,7 +481,7 @@ func TestAccessLabels(t *testing.T) {
 		return a.Ws.Palette.Open && a.Ws.Palette.Mode() == app.PaletteCodeAction && shown(tt, lsptest.DisabledReason)
 	})
 	accessCheck(t, tt, "代码操作列表")
-	a.ClosePalette()
+	a.Palette().ClosePalette()
 	tt.Frame()
 
 	// 一个文件交给两个语言服务器（ty + ruff）：状态栏那一项写两个名字，点开的菜单重启、停止两个一起
@@ -486,7 +489,7 @@ func TestAccessLabels(t *testing.T) {
 		t.Fatal(err)
 	}
 	lspOn(t, a, langserver.Gopls, langserver.TyServer, langserver.Ruff)
-	pd := a.OpenFile(r, "src/c.py", true)
+	pd := a.Ed().OpenFile(r, "src/c.py", true)
 	wait("读好 c.py", func() bool { return uitest.Ready(pd) })
 	both := lspStatusesLabel([]app.LSPServerInfo{{Name: langserver.TyServer, State: lsp.Ready}, {Name: langserver.Ruff, State: lsp.Ready}})
 	wait("两个语言服务器就绪", func() bool { tt.Frame(); return shown(tt, both) })
@@ -497,19 +500,19 @@ func TestAccessLabels(t *testing.T) {
 	}
 	accessCheck(t, tt, "两个语言服务器的菜单")
 	wsOf(a).menu.Close()
-	a.OpenFile(r, "src/a.go", true)
+	a.Ed().OpenFile(r, "src/a.go", true)
 	tt.Frame()
 
 	// 普通文件夹：标题栏的"无 Git"和灰掉的按钮、Git 栏的仓库头、历史的提示
 	plain := t.TempDir()
 	os.WriteFile(filepath.Join(plain, "a.txt"), []byte("一\n"), 0o644)
-	if err := a.AddRepoDir(plain); err != nil {
+	if err := a.Repos().AddRepoDir(plain); err != nil {
 		t.Fatal(err)
 	}
 	pr := a.Ws.Repos[len(a.Ws.Repos)-1]
 	wait("普通文件夹", func() bool { return pr.Loaded && pr.Plain && !pr.Loading })
 	a.UseRepo(pr)
-	a.SetHistAll(false)
+	a.Hist().SetHistAll(false)
 	a.Exec("view.git")
 	accessCheck(t, tt, "普通文件夹 + Git 栏")
 	if !tt.HasText(i18n.T("这个文件夹不是 Git 仓库")) || !tt.HasText(i18n.T("无 Git")) {
@@ -517,7 +520,7 @@ func TestAccessLabels(t *testing.T) {
 	}
 
 	// 语言服务器页：有一个自定义服务器（它那一块）、添加那一块有被拒的原因
-	if err := a.LSPAddCustom(langserver.Custom{Name: "zz", Command: "zzls", Exts: []string{".zz"}}, true); err != nil {
+	if err := a.LSP().LSPAddCustom(langserver.Custom{Name: "zz", Command: "zzls", Exts: []string{".zz"}}, true); err != nil {
 		t.Fatal(err)
 	}
 	lspFormOf(uitest.Settings(a), "").err = app.LSPCustomErrorText(langserver.ErrCustomNoExt)

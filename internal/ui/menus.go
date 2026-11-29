@@ -20,34 +20,34 @@ import (
 // 换工作区的在上面：打开文件夹 / 工作区文件、最近的工作区（直接列出来，点了换过去）、清除最近工作区。
 func wsMenu(a *app.App, m menu) {
 	if shortcut(m.Item(i18n.T("打开文件夹…")), "file.openFolder").Chosen() {
-		a.ChooseFolder()
+		a.Space().ChooseFolder()
 	}
 	if m.Item(i18n.T("打开工作区文件…")).Chosen() {
-		a.ChooseWsFile()
+		a.Space().ChooseWsFile()
 	}
 	if shortcut(m.Item(i18n.T("在新窗口中打开…")), "file.openFolderNewWindow").Chosen() {
-		a.ChooseFolderNewWindow()
+		a.Space().ChooseFolderNewWindow()
 	}
 	m.Separator()
 	m.Item(i18n.T("最近的工作区")).Disabled(true)
-	for _, p := range a.RecentWorkspaces() {
+	for _, p := range a.Space().RecentWorkspaces() {
 		if m.Item("    " + app.WsLabel(p)).Chosen() {
-			a.OpenWorkspace(p)
+			a.Space().OpenWorkspace(p)
 		}
 	}
 	if m.Item(i18n.T("清除最近工作区")).Disabled(len(a.W.Shared.RecentWs) == 0).Chosen() {
-		a.ClearRecentWs()
+		a.Space().ClearRecentWs()
 	}
 	m.Separator()
 	none := a.Ws.WsPath == "" // 空工作区
 	if shortcut(m.Item(i18n.T("添加仓库…")), "repo.add").Disabled(none).Chosen() {
-		a.ChooseRepoDir()
+		a.Repos().ChooseRepoDir()
 	}
 	if m.Item(i18n.T("克隆仓库…")).Chosen() { // 空工作区也能：克隆完当工作区打开
-		a.OpenClone()
+		a.Ops().OpenClone()
 	}
 	if m.Item(i18n.T("显示移除的工作区仓库")).Disabled(none || len(a.Ws.Hidden) == 0).Chosen() {
-		a.ShowAllRepos()
+		a.Repos().ShowAllRepos()
 	}
 	if m.Item(i18n.T("刷新所有仓库")).Disabled(len(a.Ws.Repos) == 0).Chosen() {
 		a.Exec("git.refresh")
@@ -64,49 +64,49 @@ func wsMenu(a *app.App, m menu) {
 // gitMenu 是标题栏"更多 git 操作"菜单，和菜单栏的 Git 菜单一样。
 func gitMenu(a *app.App, m menu, r *app.Repo) {
 	if r.Running() != nil || len(r.Ops.Queue) > 0 {
-		queueMenu(a.Ws.NetView(), a, m, r)
+		queueMenu(a.Ws.NetView(), a.Ops(), m, r)
 		m.Separator()
 	}
 	if whyItem(m, i18n.T("抓取（fetch --prune）"), app.FetchWhy(r)).Chosen() {
-		a.Fetch(r)
+		a.Ops().Fetch(r)
 	}
 	if whyItem(m, i18n.T("拉取"), app.PullWhy(r)).Chosen() {
-		a.Pull(r)
+		a.Ops().Pull(r)
 	}
 	push := i18n.T("推送")
 	if app.Upstream(r) == "" {
 		push = i18n.T("推送并设置上游")
 	}
 	if whyItem(m, push, app.PushWhy(r)).Chosen() {
-		a.Push(r)
+		a.Ops().Push(r)
 	}
 	if whyItem(m, i18n.T("强制推送（--force-with-lease）…"), app.PushForceWhy(r)).Danger().Chosen() {
-		a.PushForce(r)
+		a.Ops().PushForce(r)
 	}
 	if whyItem(m, i18n.T("同步（拉取再推送）"), app.SyncWhy(r)).Chosen() {
-		a.Sync(r)
+		a.Ops().Sync(r)
 	}
 	m.Separator()
 	if whyItem(m, i18n.T("暂存全部"), app.StageAllWhy(r)).Chosen() {
-		a.StageAll(r)
+		a.Ops().StageAll(r)
 	}
 	if whyItem(m, i18n.T("取消全部暂存"), app.UnstageAllWhy(r)).Chosen() {
-		a.UnstageAll(r)
+		a.Ops().UnstageAll(r)
 	}
 	if whyItem(m, i18n.T("丢弃所有未暂存改动…"), app.DiscardAllWhy(r)).Danger().Chosen() {
-		a.DiscardAll(r)
+		a.Ops().DiscardAll(r)
 	}
 	m.Separator()
 	if whyItem(m, i18n.T("贮藏改动（stash）"), app.StashWhy(r)).Chosen() {
-		a.Stash(r)
+		a.Git().Stash(r)
 	}
 	if whyItem(m, i18n.T("弹出贮藏（stash pop）"), app.StashPopWhy(r)).Chosen() {
-		a.StashPop(r)
+		a.Git().StashPop(r)
 	}
-	if w := a.WebOf(r); w.OK() {
+	if w := a.Git().WebOf(r); w.OK() {
 		m.Separator()
 		if m.Item(i18n.Tf("在 %s 打开仓库", w.Site())).Chosen() {
-			a.OpenWeb(w.Base)
+			a.Git().OpenWeb(w.Base)
 		}
 	}
 	m.Separator()
@@ -114,7 +114,7 @@ func gitMenu(a *app.App, m menu, r *app.Repo) {
 		a.OpenNewBranch(r, "")
 	}
 	if m.Item(i18n.T("运行 git 命令…")).Chosen() {
-		a.OpenPalette(">git ")
+		a.Palette().OpenPalette(">git ")
 	}
 }
 
@@ -140,7 +140,7 @@ func branchMenu(a *app.App, m menu, r *app.Repo) {
 			label = b.Name + " · " + why
 		}
 		if m.Item(label).Checked(b.Current).Disabled(why != "").Chosen() {
-			a.SwitchBranch(r, b)
+			a.Ops().SwitchBranch(r, b)
 		}
 	}
 	if local > 30 {
@@ -164,7 +164,7 @@ func branchMenu(a *app.App, m menu, r *app.Repo) {
 					break
 				}
 				if m.Item(b.Name).Chosen() {
-					a.SwitchBranch(r, b)
+					a.Ops().SwitchBranch(r, b)
 				}
 			}
 		})
@@ -172,14 +172,14 @@ func branchMenu(a *app.App, m menu, r *app.Repo) {
 	if remote == 0 {
 		m.Separator()
 	}
-	m.Submenu(i18n.T("标签"), func(m menu) { tagItems(a, m, r) })
+	m.Submenu(i18n.T("标签"), func(m menu) { tagItems(a.Ops(), a.Hist(), m, r) })
 	m.Separator()
 	why := app.RefWhy(r)
 	m.Submenu(withWhy(i18n.T("合并到当前分支"), why), func(m menu) {
-		refItems(m, r, app.MergeWhy, func(b git.Branch) { a.Merge(r, b) })
+		refItems(m, r, app.MergeWhy, func(b git.Branch) { a.Ops().Merge(r, b) })
 	}).Disabled(why != "")
 	m.Submenu(withWhy(i18n.T("把当前分支变基到"), why), func(m menu) {
-		refItems(m, r, app.RebaseOntoWhy, func(b git.Branch) { a.RebaseOnto(r, b) })
+		refItems(m, r, app.RebaseOntoWhy, func(b git.Branch) { a.Ops().RebaseOnto(r, b) })
 	}).Disabled(why != "")
 	m.Separator()
 	if m.Item(i18n.T("新建分支…")).Chosen() {
@@ -187,12 +187,12 @@ func branchMenu(a *app.App, m menu, r *app.Repo) {
 	}
 	cur, onBranch := app.CurrentBranch(r)
 	if whyItem(m, i18n.T("重命名当前分支…"), app.RenameBranchWhy(r)).Chosen() {
-		a.OpenRenameBranch(r)
+		a.Ops().OpenRenameBranch(r)
 	}
 	if onBranch && cur.Upstream == "" && app.HasRemote(r, "origin") && m.Item(i18n.T("发布到 origin（推送并设置上游）")).Chosen() {
-		a.Push(r)
+		a.Ops().Push(r)
 	}
-	m.Submenu(i18n.T("删除分支"), func(m menu) { deleteBranchItems(a.DeleteBranch, m, r) }).Danger()
+	m.Submenu(i18n.T("删除分支"), func(m menu) { deleteBranchItems(a.Ops().DeleteBranch, m, r) }).Danger()
 	if remote > 0 {
 		m.Submenu(i18n.T("删除远程分支"), func(m menu) {
 			n := 0
@@ -205,7 +205,7 @@ func branchMenu(a *app.App, m menu, r *app.Repo) {
 					break
 				}
 				if m.Item(b.Name).Chosen() {
-					a.DeleteRemoteBranch(r, b) // 它先问
+					a.Ops().DeleteRemoteBranch(r, b) // 它先问
 				}
 			}
 		})
@@ -285,17 +285,21 @@ func refItems(m menu, r *app.Repo, why func(*app.Repo, git.Branch) string, pick 
 	}
 }
 
-// tagItemsActs 是 tagItems 要应用做的事（*app.App 满足它）。
-type tagItemsActs interface {
+// tagItemsOpsActs 是 tagItems 要Git 操作模块做的事（app.OpsMod 满足它）。
+type tagItemsOpsActs interface {
 	OpenDeleteTag(r *app.Repo, t git.Tag)
 	OpenNewTag(r *app.Repo, from string)
 	PushTag(r *app.Repo, name string)
+}
+
+// tagItemsHistActs 是 tagItems 要历史模块做的事（app.HistMod 满足它）。
+type tagItemsHistActs interface {
 	ShowTagHistory(r *app.Repo, t git.Tag)
 }
 
 // tagItems 是分支菜单"标签"子菜单的内容：新的在前（最多 60 个），"v0.9.0 · 3 天前"，选一个右栏看它往前的历史；
 // 底下新建标签、推送标签、删除标签。
-func tagItems(act tagItemsActs, m menu, r *app.Repo) {
+func tagItems(actOps tagItemsOpsActs, actHist tagItemsHistActs, m menu, r *app.Repo) {
 	for i, t := range r.Tags {
 		if i == 60 {
 			more := strconv.Itoa(len(r.Tags) - 60)
@@ -310,7 +314,7 @@ func tagItems(act tagItemsActs, m menu, r *app.Repo) {
 			label += " · " + ago
 		}
 		if m.Item(label).Checked(r.ViewingTag(t.Name)).Chosen() {
-			act.ShowTagHistory(r, t)
+			actHist.ShowTagHistory(r, t)
 		}
 	}
 	if len(r.Tags) == 0 {
@@ -318,7 +322,7 @@ func tagItems(act tagItemsActs, m menu, r *app.Repo) {
 	}
 	m.Separator()
 	if m.Item(i18n.T("新建标签…")).Disabled(r.Extra.Head == "").Chosen() {
-		act.OpenNewTag(r, "")
+		actOps.OpenNewTag(r, "")
 	}
 	rm := app.TagRemote(r)
 	pushWhy := app.PushTagWhy(r)
@@ -327,14 +331,14 @@ func tagItems(act tagItemsActs, m menu, r *app.Repo) {
 		push = i18n.Tf("推送标签到 %s", rm)
 	}
 	m.Submenu(withWhy(push, pushWhy), func(m menu) {
-		tagList(m, r, func(t git.Tag) { act.PushTag(r, t.Name) })
+		tagList(m, r, func(t git.Tag) { actOps.PushTag(r, t.Name) })
 		m.Separator()
 		if m.Item(i18n.T("全部（--tags）")).Chosen() {
-			act.PushTag(r, "")
+			actOps.PushTag(r, "")
 		}
 	}).Disabled(pushWhy != "")
 	m.Submenu(i18n.T("删除标签"), func(m menu) {
-		tagList(m, r, func(t git.Tag) { act.OpenDeleteTag(r, t) })
+		tagList(m, r, func(t git.Tag) { actOps.OpenDeleteTag(r, t) })
 	}).Disabled(len(r.Tags) == 0).Danger()
 }
 
@@ -351,37 +355,41 @@ func tagList(m menu, r *app.Repo, pick func(t git.Tag)) {
 	}
 }
 
-// remoteItemsActs 是 remoteItems 要应用做的事（*app.App 满足它）。
-type remoteItemsActs interface {
+// remoteItemsOpsActs 是 remoteItems 要Git 操作模块做的事（app.OpsMod 满足它）。
+type remoteItemsOpsActs interface {
 	DeleteRemote(r *app.Repo, name string)
 	FetchRemote(r *app.Repo, name string)
 	OpenAddRemote(r *app.Repo)
 	OpenRenameRemote(r *app.Repo, name string)
+}
+
+// remoteItemsAppActs 是 remoteItems 要应用做的事（*app.App 满足它）。
+type remoteItemsAppActs interface {
 	ShowToast(msg string)
 }
 
 // remoteItems 是仓库菜单"远程"子菜单的内容：每个远程一段，"origin  地址"（复制地址）、"抓取 origin"，
 // 推送地址不一样时再一行灰的"推送：地址"，再是改名 / 删除；最底下"添加远程…"。
-func remoteItems(proc *app.Process, act remoteItemsActs, m menu, r *app.Repo) {
+func remoteItems(proc *app.Process, actOps remoteItemsOpsActs, actApp remoteItemsAppActs, m menu, r *app.Repo) {
 	for i, rm := range r.Extra.Remotes {
 		if i > 0 {
 			m.Separator()
 		}
 		if m.Item(rm.Name + "  " + rm.URL).Chosen() {
 			proc.CopyText(rm.URL)
-			act.ShowToast(i18n.Tf("已复制 %s 的地址", rm.Name))
+			actApp.ShowToast(i18n.Tf("已复制 %s 的地址", rm.Name))
 		}
 		if m.Item(i18n.Tf("抓取 %s", rm.Name)).Chosen() {
-			act.FetchRemote(r, rm.Name)
+			actOps.FetchRemote(r, rm.Name)
 		}
 		if rm.Push != "" {
 			m.Item(i18n.Tf("推送：%s", rm.Push)).Disabled(true)
 		}
 		if m.Item(i18n.Tf("把 %s 改名…", rm.Name)).Chosen() {
-			act.OpenRenameRemote(r, rm.Name)
+			actOps.OpenRenameRemote(r, rm.Name)
 		}
 		if m.Item(i18n.Tf("删除 %s…", rm.Name)).Danger().Chosen() {
-			act.DeleteRemote(r, rm.Name) // 它先问
+			actOps.DeleteRemote(r, rm.Name) // 它先问
 		}
 	}
 	if len(r.Extra.Remotes) == 0 {
@@ -389,7 +397,7 @@ func remoteItems(proc *app.Process, act remoteItemsActs, m menu, r *app.Repo) {
 	}
 	m.Separator()
 	if m.Item(i18n.T("添加远程…")).Chosen() {
-		act.OpenAddRemote(r)
+		actOps.OpenAddRemote(r)
 	}
 }
 
@@ -397,10 +405,10 @@ func remoteItems(proc *app.Process, act remoteItemsActs, m menu, r *app.Repo) {
 func repoMenu(a *app.App, m menu, r *app.Repo, tree bool) {
 	// 顶层只放常用的（14 项以内），不常用的收进"更多"。
 	if m.Item(i18n.T("在此打开终端")).Chosen() {
-		a.NewTerminal(r, r.Root)
+		a.Term().NewTerminal(r, r.Root)
 	}
 	if m.Item(i18n.T("在此搜索")).Chosen() {
-		a.SearchIn(r, "")
+		a.Search().SearchIn(r, "")
 	}
 	if m.Item(i18n.T("在 Finder 中显示")).Chosen() {
 		a.W.Host.InFinder(r.Root)
@@ -413,34 +421,34 @@ func repoMenu(a *app.App, m menu, r *app.Repo, tree bool) {
 		m.Submenu(i18n.T("分支"), func(m menu) { branchMenu(a, m, r) })
 	}
 	if r.Extra.Head != "" {
-		lastCommitItems(a.SetAmend, a.ShowCommit, a.UndoCommit, m, r)
+		lastCommitItems(a.Git().SetAmend, a.Git().ShowCommit, a.Ops().UndoCommit, m, r)
 	}
 	if op := r.Extra.Ongoing; op != git.NoOp {
 		if m.Item(op.ContinueLabel()).Disabled(r.Status.Conflicts > 0).Chosen() {
-			a.ContinueOngoing(r)
+			a.Ops().ContinueOngoing(r)
 		}
 		if op.SkipArgs() != nil && m.Item(op.SkipLabel()+"…").Chosen() {
-			a.SkipOngoing(r)
+			a.Ops().SkipOngoing(r)
 		}
 		if m.Item(op.AbortLabel() + "…").Danger().Chosen() {
-			a.AbortOngoing(r)
+			a.Ops().AbortOngoing(r)
 		}
 	}
 	m.Separator()
-	newItems(a.StartNew, m, r, "")
+	newItems(a.Tree().StartNew, m, r, "")
 	if !r.Plain {
 		if m.Item(i18n.T("新建工作树…")).Disabled(!r.Loaded || r.Err != nil).Chosen() {
-			a.NewWorktree(r)
+			a.Wt().NewWorktree(r)
 		}
 	}
 	if tree && shortcut(m.Item(i18n.T("粘贴")), "tree.paste").Disabled(len(a.Ws.Tree.Clip) == 0).Chosen() {
-		a.PasteInto(r, "")
+		a.Tree().PasteInto(r, "")
 	}
 	m.Separator()
 	m.Submenu(i18n.T("更多"), func(m menu) { repoMoreItems(a, m, r, tree) })
 	m.Separator()
 	if m.Item(i18n.T("从列表移除")).Danger().Chosen() {
-		a.AfterFrame(func() { a.RemoveRepo(r) })
+		a.AfterFrame(func() { a.Repos().RemoveRepo(r) })
 	}
 }
 
@@ -451,42 +459,42 @@ func repoMoreItems(a *app.App, m menu, r *app.Repo, tree bool) {
 		refresh = i18n.T("刷新")
 	}
 	if m.Item(refresh).Disabled(r.Loading).Chosen() {
-		a.RefreshRepo(r, app.WhyManual)
+		a.Repos().RefreshRepo(r, app.WhyManual)
 	}
 	if m.Item(i18n.T("重新启动终端")).Chosen() {
-		a.RestartTerm(r)
+		a.Term().RestartTerm(r)
 	}
 	if tree {
 		if m.Item(i18n.T("展开有改动的目录")).Disabled(!app.HasChanges(r)).Chosen() {
-			a.ExpandChanged(r)
+			a.Tree().ExpandChanged(r)
 		}
 		if m.Item(i18n.T("收起其他仓库")).Disabled(len(a.Ws.Repos) < 2).Chosen() {
-			a.CollapseOtherRepos(r)
+			a.Tree().CollapseOtherRepos(r)
 		}
 	}
 	// 和拖仓库行一样（MoveRepo）：只在同一组里挪，到头了灰着。键盘走法：文件树里光标停在仓库行上按 ⇧F10 / 菜单键，
 	// 在那一行下面打开 Grove 画的这份菜单（第一项高亮），↑↓ 挪到"更多"、→ 进去，再挪到上移 / 下移、回车
 	m.Separator()
 	i := slices.Index(a.Ws.Repos, r)
-	if m.Item(i18n.T("上移")).Disabled(!a.CanMoveRepo(r, i-1)).Chosen() {
-		a.AfterFrame(func() { a.MoveRepo(r, i-1) })
+	if m.Item(i18n.T("上移")).Disabled(!a.Repos().CanMoveRepo(r, i-1)).Chosen() {
+		a.AfterFrame(func() { a.Repos().MoveRepo(r, i-1) })
 	}
-	if m.Item(i18n.T("下移")).Disabled(!a.CanMoveRepo(r, i+1)).Chosen() {
-		a.AfterFrame(func() { a.MoveRepo(r, i+1) })
+	if m.Item(i18n.T("下移")).Disabled(!a.Repos().CanMoveRepo(r, i+1)).Chosen() {
+		a.AfterFrame(func() { a.Repos().MoveRepo(r, i+1) })
 	}
 	if !r.Plain {
 		m.Separator()
-		m.Submenu(i18n.T("远程"), func(m menu) { remoteItems(a.W.Proc, a, m, r) })
-		m.Submenu(i18n.T("子模块"), func(m menu) { submoduleItems(a.InitAllSubmodules, a.Reveal, m, r) })
+		m.Submenu(i18n.T("远程"), func(m menu) { remoteItems(a.W.Proc, a.Ops(), a, m, r) })
+		m.Submenu(i18n.T("子模块"), func(m menu) { submoduleItems(a.Ops().InitAllSubmodules, a.Tree().Reveal, m, r) })
 		if m.Item(i18n.T("显示被忽略的文件")).Checked(a.W.Shared.Settings.ShowIgnored).Chosen() {
-			a.ToggleShowIgnored()
+			a.Tree().ToggleShowIgnored()
 		}
 		if r.Wt.Linked && m.Item(i18n.T("打开主仓库")).Disabled(r.Wt.MainRoot == "").Chosen() {
-			a.OpenMainRepo(r)
+			a.Wt().OpenMainRepo(r)
 		}
 	}
-	if w := a.WebOf(r); w.OK() && m.Item(i18n.Tf("在 %s 打开", w.Site())).Chosen() {
-		a.OpenWeb(w.Base)
+	if w := a.Git().WebOf(r); w.OK() && m.Item(i18n.Tf("在 %s 打开", w.Site())).Chosen() {
+		a.Git().OpenWeb(w.Base)
 	}
 }
 
@@ -505,11 +513,11 @@ func newItems(startNew func(r *app.Repo, dir string, folder bool), m menu, r *ap
 // 复制粘贴 | 重命名、废纸篓 | 更多。指向目录的链接能展开，别的和文件一样。链接里面的行见 linkedMenu。
 func fileMenu(a *app.App, m menu, r *app.Repo, row files.Row) {
 	if row.Sub != 0 {
-		submoduleMenu(a.W.Proc, a.W.Hooks(), a, m, r, row.Path)
+		submoduleMenu(a.W.Proc, a.W.Hooks(), a.Ops(), a, m, r, row.Path)
 		return
 	}
 	if row.Linked {
-		linkedMenu(a.W.Proc, a.W.Hooks(), a, m, r, row)
+		linkedMenu(a.W.Proc, a.W.Hooks(), a.Ed(), a.Tree(), m, r, row)
 		return
 	}
 	tr := app.TreeRow{Repo: r, Row: row}
@@ -522,30 +530,30 @@ func fileMenu(a *app.App, m menu, r *app.Repo, row files.Row) {
 			label = i18n.T("收起")
 		}
 		if m.Item(label).Chosen() {
-			a.ToggleDir(r, row.Path)
+			a.Tree().ToggleDir(r, row.Path)
 		}
 		if m.Item(i18n.T("在此打开终端")).Chosen() {
-			a.NewTerminal(r, full)
+			a.Term().NewTerminal(r, full)
 		}
 		if !isLink {
 			if m.Item(i18n.T("在此搜索")).Chosen() {
-				a.SearchIn(r, row.Path)
+				a.Search().SearchIn(r, row.Path)
 			}
 			m.Separator()
-			newItems(a.StartNew, m, r, row.Path)
+			newItems(a.Tree().StartNew, m, r, row.Path)
 		}
 	} else {
 		if m.Item(i18n.T("打开")).Chosen() {
-			a.OpenFile(r, row.Path, true)
+			a.Ed().OpenFile(r, row.Path, true)
 		}
 		if shortcut(m.Item(i18n.T("在侧边打开")), "tree.openSide").Chosen() {
-			a.OpenFileSide(r, row.Path)
+			a.Ed().OpenFileSide(r, row.Path)
 		}
 		if whyItem(m, i18n.T("查看 diff"), noDiffWhy(row.Code == 0)).Chosen() {
-			a.ShowDiffFor(r, row.Path)
+			a.Ed().ShowDiffFor(r, row.Path)
 		}
 		if m.Item(i18n.T("查看文件历史")).Disabled(row.Code == '?' || r.Plain).Chosen() {
-			a.ShowFileHistory(r, row.Path, false)
+			a.Hist().ShowFileHistory(r, row.Path, false)
 		}
 	}
 	if !r.Plain && !asDir {
@@ -556,7 +564,7 @@ func fileMenu(a *app.App, m menu, r *app.Repo, row files.Row) {
 					m.Separator()
 					sep = false
 				}
-				stageItems(a, m, r, ch, true)
+				stageItems(a.Ops(), m, r, ch, true)
 			}
 		}
 	}
@@ -571,13 +579,13 @@ func fileMenu(a *app.App, m menu, r *app.Repo, row files.Row) {
 		a.W.Proc.CopyText(row.Path)
 	}
 	m.Separator()
-	clipItems(a.Ws.TreeState(), a, m, tr, []app.TreeRow{tr})
+	clipItems(a.Ws.TreeState(), a.Tree(), m, tr, []app.TreeRow{tr})
 	m.Separator()
 	if shortcut(m.Item(i18n.T("重命名…")), "tree.rename").Chosen() {
-		a.StartRename(r, row.Path, asDir)
+		a.Tree().StartRename(r, row.Path, asDir)
 	}
 	if shortcut(m.Item(i18n.T("移到废纸篓…")).Danger(), "tree.trash").Chosen() {
-		a.TrashPath(r, row.Path, asDir)
+		a.Tree().TrashPath(r, row.Path, asDir)
 	}
 	m.Separator()
 	m.Submenu(i18n.T("更多"), func(m menu) { fileMoreItems(a, m, tr, full) })
@@ -590,58 +598,62 @@ func fileMoreItems(a *app.App, m menu, tr app.TreeRow, full string) {
 	isLink := tr.DirLink()
 	if row.Dir {
 		if m.Item(i18n.T("收起所有目录")).Chosen() {
-			a.CollapseAll()
+			a.Tree().CollapseAll()
 		}
 		if isLink {
 			if m.Item(i18n.T("查看文件历史")).Disabled(row.Code == '?' || r.Plain).Chosen() {
-				a.ShowFileHistory(r, row.Path, false)
+				a.Hist().ShowFileHistory(r, row.Path, false)
 			}
 		} else if m.Item(i18n.T("查看目录历史")).Disabled(r.Plain).Chosen() {
-			a.ShowFileHistory(r, row.Path, true)
+			a.Hist().ShowFileHistory(r, row.Path, true)
 		}
 	} else {
-		localHistItem(a.LocalHist, a.ShowLocalHistory, m, full)
-		if tks := a.TasksOf(r, row.Path); len(tks) > 0 { // 仓库根的 package.json / Makefile / justfile……：挑一个跑
+		localHistItem(a.Hist().LocalHist, a.Hist().ShowLocalHistory, m, full)
+		if tks := a.Term().TasksOf(r, row.Path); len(tks) > 0 { // 仓库根的 package.json / Makefile / justfile……：挑一个跑
 			m.Submenu(i18n.T("运行"), func(m menu) {
 				for _, tk := range tks {
 					if m.Item(tk.Cmd).Chosen() {
-						a.RunTask(r, tk)
+						a.Term().RunTask(r, tk)
 					}
 				}
 			})
 		}
 		m.Separator()
-		compareItems(a, m, r, row.Path)
+		compareItems(a.Tree(), m, r, row.Path)
 	}
 	if !r.Plain {
 		m.Separator()
 		if m.Item(i18n.T("添加到 .gitignore")).Disabled(!app.CanIgnore([]app.TreeRow{tr})).Chosen() {
-			a.IgnoreRows([]app.TreeRow{tr})
+			a.Tree().IgnoreRows([]app.TreeRow{tr})
 		}
 	}
-	w := a.WebOf(r)
+	w := a.Git().WebOf(r)
 	m.Separator()
 	if shortcut(m.Item(i18n.T("快速查看")), "tree.quickLook").Chosen() {
-		a.QuickLook(full)
+		a.Tree().QuickLook(full)
 	}
 	if !row.Dir && m.Item(i18n.T("用默认应用打开")).Chosen() {
 		openWithDefault(a.W.Hooks(), a.Fail, full)
 	}
 	if w.OK() && m.Item(i18n.Tf("在 %s 打开", w.Site())).Disabled(row.Code == '?' || row.Code == 'A').Chosen() {
-		a.OpenWeb(w.File(r.WebRef(), row.Path, row.Dir && !isLink))
+		a.Git().OpenWeb(w.File(r.WebRef(), row.Path, row.Dir && !isLink))
 	}
 }
 
-// linkedMenuActs 是 linkedMenu 要应用做的事（*app.App 满足它）。
-type linkedMenuActs interface {
+// linkedMenuEdActs 是 linkedMenu 要编辑器模块做的事（app.EdMod 满足它）。
+type linkedMenuEdActs interface {
 	OpenFile(r *app.Repo, rel string, pin bool) *docs.Doc
 	OpenFileSide(r *app.Repo, rel string) *docs.Doc
+}
+
+// linkedMenuTreeActs 是 linkedMenu 要文件树模块做的事（app.TreeMod 满足它）。
+type linkedMenuTreeActs interface {
 	ToggleDir(r *app.Repo, p string)
 }
 
 // linkedMenu 是指向目录的链接里面的行的右键菜单：只能展开 / 打开、在访达中显示、复制路径
 // （它们在链接指向的地方：不新建、不重命名、不删，也没有 git 状态）。
-func linkedMenu(proc *app.Process, host *app.Host, act linkedMenuActs, m menu, r *app.Repo, row files.Row) {
+func linkedMenu(proc *app.Process, host *app.Host, actEd linkedMenuEdActs, actTree linkedMenuTreeActs, m menu, r *app.Repo, row files.Row) {
 	full := filepath.Join(r.Root, filepath.FromSlash(row.Path))
 	if row.Dir {
 		label := i18n.T("展开")
@@ -649,14 +661,14 @@ func linkedMenu(proc *app.Process, host *app.Host, act linkedMenuActs, m menu, r
 			label = i18n.T("收起")
 		}
 		if m.Item(label).Chosen() {
-			act.ToggleDir(r, row.Path)
+			actTree.ToggleDir(r, row.Path)
 		}
 	} else {
 		if m.Item(i18n.T("打开")).Chosen() {
-			act.OpenFile(r, row.Path, true)
+			actEd.OpenFile(r, row.Path, true)
 		}
 		if shortcut(m.Item(i18n.T("在侧边打开")), "tree.openSide").Chosen() {
-			act.OpenFileSide(r, row.Path)
+			actEd.OpenFileSide(r, row.Path)
 		}
 	}
 	m.Separator()
@@ -668,7 +680,7 @@ func linkedMenu(proc *app.Process, host *app.Host, act linkedMenuActs, m menu, r
 	}
 }
 
-// clipItemsActs 是 clipItems 要应用做的事（*app.App 满足它）。
+// clipItemsActs 是 clipItems 要文件树模块做的事（app.TreeMod 满足它）。
 type clipItemsActs interface {
 	CopyRows(rows []app.TreeRow)
 	DuplicateRows(rows []app.TreeRow)
@@ -700,7 +712,7 @@ func noDiffWhy(clean bool) string {
 	return ""
 }
 
-// compareItemsActs 是 compareItems 要应用做的事（*app.App 满足它）。
+// compareItemsActs 是 compareItems 要文件树模块做的事（app.TreeMod 满足它）。
 type compareItemsActs interface {
 	CanCompareWithSel(r *app.Repo, rel string) bool
 	CompareClipboard(r *app.Repo, rel string) *docs.Doc
@@ -729,18 +741,18 @@ func compareItems(act compareItemsActs, m menu, r *app.Repo, rel string) {
 func chosenMenu(a *app.App, m menu, at app.TreeRow, rows []app.TreeRow) {
 	n, nf, nc := len(rows), app.Files(rows), app.Changed(rows)
 	if m.Item(i18n.Tn("打开 %d 个文件", nf)).Disabled(nf == 0).Chosen() {
-		a.OpenRows(rows)
+		a.Tree().OpenRows(rows)
 	}
 	if shortcut(m.Item(i18n.Tn("在侧边打开 %d 个文件", nf)), "tree.openSide").Disabled(nf == 0).Chosen() {
-		a.OpenRowsSide(rows)
+		a.Tree().OpenRowsSide(rows)
 	}
 	if app.CanCompareRows(rows) && m.Item(i18n.T("比较这两个文件")).Chosen() {
-		a.CompareRows(rows)
+		a.Tree().CompareRows(rows)
 	}
 	if app.HasLinked(rows) {
 		m.Separator()
 		if m.Item(i18n.T("在 Finder 中显示")).Chosen() {
-			a.RevealRows(rows)
+			a.Tree().RevealRows(rows)
 		}
 		if m.Item(i18n.Tn("复制 %d 个路径", n)).Chosen() {
 			a.W.Proc.CopyText(app.RowPaths(rows, false))
@@ -748,16 +760,16 @@ func chosenMenu(a *app.App, m menu, at app.TreeRow, rows []app.TreeRow) {
 		return
 	}
 	if m.Item(i18n.Tn("查看 %d 个文件的 diff", nc)).Disabled(nc == 0).Chosen() {
-		a.DiffRows(rows)
+		a.Tree().DiffRows(rows)
 	}
 	whyItem(m, i18n.T("查看文件历史"), i18n.T("只能查看一个文件的历史"))
 	m.Separator()
 	if m.Item(i18n.T("添加到 .gitignore")).Disabled(!app.CanIgnore(rows)).Chosen() {
-		a.IgnoreRows(rows)
+		a.Tree().IgnoreRows(rows)
 	}
 	m.Separator()
 	if m.Item(i18n.T("在 Finder 中显示")).Chosen() {
-		a.RevealRows(rows)
+		a.Tree().RevealRows(rows)
 	}
 	if m.Item(i18n.Tn("复制 %d 个路径", n)).Chosen() {
 		a.W.Proc.CopyText(app.RowPaths(rows, false))
@@ -766,15 +778,15 @@ func chosenMenu(a *app.App, m menu, at app.TreeRow, rows []app.TreeRow) {
 		a.W.Proc.CopyText(app.RowPaths(rows, true))
 	}
 	m.Separator()
-	clipItems(a.Ws.TreeState(), a, m, at, rows)
+	clipItems(a.Ws.TreeState(), a.Tree(), m, at, rows)
 	m.Separator()
 	shortcut(whyItem(m, i18n.T("重命名…"), i18n.T("一次只能重命名一项")), "tree.rename")
 	if shortcut(m.Item(i18n.Tn("把 %d 项移到废纸篓…", n)).Danger(), "tree.trash").Disabled(app.HasRoot(rows)).Chosen() {
-		a.TrashRows(rows)
+		a.Tree().TrashRows(rows)
 	}
 }
 
-// chosenChangeMenuActs 是 chosenChangeMenu 要应用做的事（*app.App 满足它）。
+// chosenChangeMenuActs 是 chosenChangeMenu 要Git 面板模块做的事（app.GitMod 满足它）。
 type chosenChangeMenuActs interface {
 	DiscardChanges(rows []app.ChangeRow)
 	OpenDiffs(rows []app.ChangeRow)
@@ -812,7 +824,7 @@ func chosenChangeMenu(proc *app.Process, act chosenChangeMenuActs, m menu, rows 
 	}
 }
 
-// stageItemsActs 是 stageItems 要应用做的事（*app.App 满足它）。
+// stageItemsActs 是 stageItems 要Git 操作模块做的事（app.OpsMod 满足它）。
 type stageItemsActs interface {
 	Discard(r *app.Repo, ch git.Change)
 	MarkResolvedPath(r *app.Repo, rel string)
@@ -854,29 +866,29 @@ func changeMenu(a *app.App, m menu, r *app.Repo, ch git.Change) {
 	full := filepath.Join(r.Root, filepath.FromSlash(ch.Path))
 	if ch.Kind == git.InCommit {
 		if m.Item(i18n.T("查看此版本")).Disabled(ch.Code == 'D').Chosen() {
-			a.OpenVersion(r, ch)
+			a.Ed().OpenVersion(r, ch)
 		}
 		if m.Item(i18n.T("打开当前文件")).Chosen() {
-			a.OpenFile(r, ch.Path, true)
+			a.Ed().OpenFile(r, ch.Path, true)
 		}
 	} else if ch.Kind == git.Conflict {
 		if m.Item(i18n.T("在编辑器中解决冲突")).Chosen() {
-			a.OpenConflict(r, ch, true)
+			a.Ops().OpenConflict(r, ch, true)
 		}
 		if m.Item(i18n.T("查看 diff（HEAD ↔ 工作区）")).Chosen() {
-			a.OpenDiff(r, ch, true)
+			a.Ed().OpenDiff(r, ch, true)
 		}
 		if m.Item(i18n.T("两边的 diff")).Chosen() {
-			a.OpenStagesDiff(r, ch.Path)
+			a.Ops().OpenStagesDiff(r, ch.Path)
 		}
 	} else if m.Item(i18n.T("打开")).Disabled(ch.Code == 'D').Chosen() {
-		a.OpenFile(r, ch.Path, true)
+		a.Ed().OpenFile(r, ch.Path, true)
 	}
 	if m.Item(i18n.T("查看文件历史")).Disabled(ch.Kind == git.Untracked).Chosen() {
-		a.ShowFileHistory(r, ch.Path, false)
+		a.Hist().ShowFileHistory(r, ch.Path, false)
 	}
 	m.Separator()
-	stageItems(a, m, r, ch, false)
+	stageItems(a.Ops(), m, r, ch, false)
 	if ch.Kind != git.InCommit {
 		m.Separator()
 	}
@@ -893,7 +905,7 @@ func changeMenu(a *app.App, m menu, r *app.Repo, ch git.Change) {
 	if m.Item(i18n.T("用默认应用打开")).Disabled(ch.Code == 'D').Chosen() {
 		openWithDefault(a.W.Hooks(), a.Fail, full)
 	}
-	if w := a.WebOf(r); w.OK() {
+	if w := a.Git().WebOf(r); w.OK() {
 		u, ok := w.File(r.WebRef(), ch.Path, false), ch.Kind != git.Untracked && ch.Code != 'A'
 		if ch.Kind == git.InCommit { // 这次提交里的那个版本（删掉的看父提交里的）
 			ref := ch.Commit
@@ -903,7 +915,7 @@ func changeMenu(a *app.App, m menu, r *app.Repo, ch git.Change) {
 			u, ok = w.File(ref, ch.Path, false), ref != "" && r.Extra.Pushed(ch.Commit) && !r.InStash(ch)
 		}
 		if m.Item(i18n.Tf("在 %s 打开", w.Site())).Disabled(!ok).Chosen() {
-			a.OpenWeb(u)
+			a.Git().OpenWeb(u)
 		}
 	}
 }
@@ -924,8 +936,8 @@ func commitMenu(a *app.App, m menu, r *app.Repo, cm git.Commit) {
 	if chosen(m.Item(i18n.Tf("复制短哈希 %s", cm.Short))) {
 		a.W.Proc.CopyText(cm.Short)
 	}
-	if w := a.WebOf(r); w.OK() && chosen(m.Item(i18n.Tf("在 %s 打开", w.Site())).Disabled(!r.Extra.Pushed(cm.Hash))) {
-		a.OpenWeb(w.Commit(cm.Hash))
+	if w := a.Git().WebOf(r); w.OK() && chosen(m.Item(i18n.Tf("在 %s 打开", w.Site())).Disabled(!r.Extra.Pushed(cm.Hash))) {
+		a.Git().OpenWeb(w.Commit(cm.Hash))
 	}
 	if chosen(m.Item(i18n.T("复制提交信息"))) {
 		msg := cm.Subject
@@ -939,16 +951,16 @@ func commitMenu(a *app.App, m menu, r *app.Repo, cm git.Commit) {
 		a.OpenNewBranch(r, cm.Short)
 	}
 	if chosen(m.Item(i18n.T("在这里打标签…"))) {
-		a.OpenNewTag(r, cm.Short)
+		a.Ops().OpenNewTag(r, cm.Short)
 	}
 	if chosen(m.Item(i18n.T("检出这个提交（分离 HEAD）…"))) {
-		a.Checkout(r, cm) // 它先问
+		a.Ops().Checkout(r, cm) // 它先问
 	}
 	if why := app.PickWhy(r, cm); chosen(m.Item(withWhy(i18n.T("拣选这个提交"), why)).Disabled(why != "")) {
-		a.CherryPick(r, cm)
+		a.Ops().CherryPick(r, cm)
 	}
 	if why := app.RevertWhy(r, cm); chosen(m.Item(withWhy(i18n.T("还原这个提交…"), why)).Disabled(why != "")) {
-		a.Revert(r, cm) // 它先问
+		a.Ops().Revert(r, cm) // 它先问
 	}
 	why := app.ResetWhy(r, cm)
 	m.Submenu(withWhy(i18n.T("重置到这个提交"), why), func(m menu) {
@@ -958,32 +970,32 @@ func commitMenu(a *app.App, m menu, r *app.Repo, cm git.Commit) {
 				it.Danger()
 			}
 			if chosen(it) {
-				a.ResetTo(r, cm, mode) // 三档都先问
+				a.Ops().ResetTo(r, cm, mode) // 三档都先问
 			}
 		}
 	}).Disabled(why != "")
-	if a.RebaseView(r) { // 只在当前分支的历史里（不筛、不是所有分支 / 所有仓库）
+	if a.Hist().RebaseView(r) { // 只在当前分支的历史里（不筛、不是所有分支 / 所有仓库）
 		m.Separator()
-		why := a.RebaseWhy(r, cm)
+		why := a.Ops().RebaseWhy(r, cm)
 		label := i18n.T("从这里开始交互式变基…")
 		if why != "" {
 			label = i18n.Tf("从这里开始交互式变基（%s）", why) // 原生菜单项没有悬停说明，原因括在后面
 		}
 		if chosen(m.Item(label).Disabled(why != "")) {
-			a.OpenRebase(r, cm)
+			a.Ops().OpenRebase(r, cm)
 		}
 	}
 	m.Separator()
 	from := r.Hist.CompareFrom
 	if chosen(m.Item(i18n.T("标记为比较起点")).Checked(from != nil && from.Hash == cm.Hash)) {
-		a.MarkCompareFrom(r, cm)
+		a.Hist().MarkCompareFrom(r, cm)
 	}
 	if from != nil && from.Hash != cm.Hash && chosen(m.Item(i18n.Tf("与 %s 比较", from.Short))) {
-		a.CompareCommits(r, *from, cm)
+		a.Hist().CompareCommits(r, *from, cm)
 	}
 }
 
-// stashMenuActs 是 stashMenu 要应用做的事（*app.App 满足它）。
+// stashMenuActs 是 stashMenu 要Git 面板模块做的事（app.GitMod 满足它）。
 type stashMenuActs interface {
 	StashApply(r *app.Repo, s git.Stash)
 	StashDrop(r *app.Repo, s git.Stash)
@@ -1019,60 +1031,60 @@ func stashMenu(proc *app.Process, act stashMenuActs, m menu, r *app.Repo, s git.
 
 // tabMenu 是标签的右键菜单。
 func tabMenu(a *app.App, m menu, d *docs.Doc) {
-	g := a.GroupOf(d)
-	ds, _ := a.GroupDocs(g)
+	g := a.Ed().GroupOf(d)
+	ds, _ := a.Ed().GroupDocs(g)
 	if m.Item(i18n.T("关闭")).Chosen() {
-		a.CloseDoc(d)
+		a.Ed().CloseDoc(d)
 	}
 	// 关其他 / 已保存的 / 全部都只在这个标签那一组里：先把键盘换过去
 	if m.Item(i18n.T("关闭其他")).Disabled(len(ds) < 2).Chosen() {
-		a.FocusGroup(g)
-		a.CloseOthers(d)
+		a.Ed().FocusGroup(g)
+		a.Ed().CloseOthers(d)
 	}
 	if shortcut(m.Item(i18n.T("关闭已保存的")), "file.closeSaved").Chosen() {
-		a.FocusGroup(g)
-		a.CloseSaved()
+		a.Ed().FocusGroup(g)
+		a.Ed().CloseSaved()
 	}
 	if m.Item(i18n.T("关闭全部")).Chosen() {
-		a.FocusGroup(g)
-		a.CloseOthers(nil)
+		a.Ed().FocusGroup(g)
+		a.Ed().CloseOthers(nil)
 	}
-	if r, tt := a.TermTabOf(d); tt != nil { // 编辑器区的终端：同底栏终端标签的那几项，加挪回底栏
+	if r, tt := a.Term().TermTabOf(d); tt != nil { // 编辑器区的终端：同底栏终端标签的那几项，加挪回底栏
 		m.Separator()
 		if m.Item(i18n.T("重命名…")).Chosen() {
-			a.StartRenameTerm(r, tt)
+			a.Term().StartRenameTerm(r, tt)
 		}
 		if m.Item(i18n.T("挪回底栏")).Chosen() {
-			a.MoveTermToBottom(d)
+			a.Term().MoveTermToBottom(d)
 		}
 		p := tt.Current()
 		if m.Item(i18n.T("把终端内容开成标签")).Disabled(p.Term == nil).Chosen() {
-			a.OpenPaneText(r, tt, p)
+			a.Term().OpenPaneText(r, tt, p)
 		}
 		if m.Item(i18n.T("复制全部输出")).Disabled(p.Term == nil).Chosen() {
-			a.CopyPaneOutput(p)
+			a.Term().CopyPaneOutput(p)
 		}
 	}
 	if d.Kind == docs.MDPreview { // 并排的 Markdown 预览：锁定了就不跟着换到别的 Markdown 标签
 		m.Separator()
 		if shortcut(m.Item(i18n.T("锁定预览")).Checked(d.Side.Locked), "view.markdownLockPreview").Chosen() {
-			a.LockPreview(d)
+			a.Ed().LockPreview(d)
 		}
 	}
 	m.Separator()
-	splitItems(a, m, d)
+	splitItems(a.Ed(), m, d)
 	if m.Item(i18n.T("固定标签")).Disabled(d.Pinned).Chosen() {
-		a.PinTab(d)
+		a.Ed().PinTab(d)
 	}
-	if d.Kind == docs.File && a.RepoOf(d) != nil {
+	if d.Kind == docs.File && a.Ed().RepoOf(d) != nil {
 		if m.Item(i18n.T("在文件树里显示")).Chosen() {
 			a.AfterFrame(func() { a.RevealDoc(d) })
 		}
 	}
 	if d.Kind == docs.File && d.Snapshot == 0 {
-		localHistItem(a.LocalHist, a.ShowLocalHistory, m, d.Abs)
+		localHistItem(a.Hist().LocalHist, a.Hist().ShowLocalHistory, m, d.Abs)
 	}
-	pathItems(a.W.Proc, a.W.Hooks(), a, m, d)
+	pathItems(a.W.Proc, a.W.Hooks(), a.Git(), a.Ed(), m, d)
 }
 
 // localHistItem 是标签、编辑器、文件树文件行右键里的"查看本地历史"：仓库外、未跟踪的也能用。
@@ -1082,36 +1094,40 @@ func localHistItem(localHist func() *lhist.Store, showLocalHistory func(abs stri
 	}
 }
 
-// lspWriteItemsActs 是 lspWriteItems 要应用做的事（*app.App 满足它）。
-type lspWriteItemsActs interface {
+// lspWriteItemsLSPActs 是 lspWriteItems 要语言服务器模块做的事（app.LSPMod 满足它）。
+type lspWriteItemsLSPActs interface {
 	CodeAction(d *docs.Doc)
 	CodeActionWhy(d *docs.Doc) string
-	CurrentDoc() *docs.Doc
 	HasLSP(d *docs.Doc) bool
 	RenameSymbol(d *docs.Doc)
 	RenameSymbolWhy(d *docs.Doc) string
 }
 
+// lspWriteItemsEdActs 是 lspWriteItems 要编辑器模块做的事（app.EdMod 满足它）。
+type lspWriteItemsEdActs interface {
+	CurrentDoc() *docs.Doc
+}
+
 // lspWriteItems 是编辑器右键菜单里语言服务器的写操作，跟在查找引用后面：重命名符号（F2）、代码操作（⌘.）。
 // 这种文件开着语言服务器时才列（都关着时菜单和以前一样）；还没就绪、服务器不支持、文件只读时灰着写原因。
-func lspWriteItems(act lspWriteItemsActs, m menu, d *docs.Doc) {
-	if !act.HasLSP(d) {
+func lspWriteItems(actLSP lspWriteItemsLSPActs, actEd lspWriteItemsEdActs, m menu, d *docs.Doc) {
+	if !actLSP.HasLSP(d) {
 		return
 	}
-	cur := act.CurrentDoc() == d
-	rename := whyItem(m, i18n.T("重命名符号…"), act.RenameSymbolWhy(d))
+	cur := actEd.CurrentDoc() == d
+	rename := whyItem(m, i18n.T("重命名符号…"), actLSP.RenameSymbolWhy(d))
 	if cur {
 		shortcut(rename, "editor.rename")
 	}
 	if rename.Chosen() {
-		act.RenameSymbol(d)
+		actLSP.RenameSymbol(d)
 	}
-	action := whyItem(m, i18n.T("代码操作…"), act.CodeActionWhy(d))
+	action := whyItem(m, i18n.T("代码操作…"), actLSP.CodeActionWhy(d))
 	if cur {
 		shortcut(action, "editor.codeAction")
 	}
 	if action.Chosen() {
-		act.CodeAction(d)
+		actLSP.CodeAction(d)
 	}
 }
 
@@ -1129,7 +1145,7 @@ func formatItem(currentDoc func() *docs.Doc, format func(d *docs.Doc), m menu, d
 	}
 }
 
-// splitItemsActs 是 splitItems 要应用做的事（*app.App 满足它）。
+// splitItemsActs 是 splitItems 要编辑器模块做的事（app.EdMod 满足它）。
 type splitItemsActs interface {
 	CanMirror(d *docs.Doc) bool
 	CanSplit(d *docs.Doc, s app.Side) bool
@@ -1169,15 +1185,19 @@ func splitItems(act splitItemsActs, m menu, d *docs.Doc) {
 	}
 }
 
-// pathItemsActs 是 pathItems 要应用做的事（*app.App 满足它）。
-type pathItemsActs interface {
+// pathItemsGitActs 是 pathItems 要Git 面板模块做的事（app.GitMod 满足它）。
+type pathItemsGitActs interface {
 	OpenWeb(u string)
-	RepoOf(d *docs.Doc) *app.Repo
 	WebLines(d *docs.Doc) (u string, ok bool)
 	WebOf(r *app.Repo) git.Web
 }
 
-func pathItems(proc *app.Process, host *app.Host, act pathItemsActs, m menu, d *docs.Doc) {
+// pathItemsEdActs 是 pathItems 要编辑器模块做的事（app.EdMod 满足它）。
+type pathItemsEdActs interface {
+	RepoOf(d *docs.Doc) *app.Repo
+}
+
+func pathItems(proc *app.Process, host *app.Host, actGit pathItemsGitActs, actEd pathItemsEdActs, m menu, d *docs.Doc) {
 	if d.Abs == "" {
 		return
 	}
@@ -1185,8 +1205,8 @@ func pathItems(proc *app.Process, host *app.Host, act pathItemsActs, m menu, d *
 	if m.Item(i18n.T("在 Finder 中显示")).Chosen() {
 		host.InFinder(d.Abs)
 	}
-	if u, ok := act.WebLines(d); u != "" && m.Item(i18n.Tf("在 %s 打开这几行", act.WebOf(act.RepoOf(d)).Site())).Disabled(!ok).Chosen() {
-		act.OpenWeb(u)
+	if u, ok := actGit.WebLines(d); u != "" && m.Item(i18n.Tf("在 %s 打开这几行", actGit.WebOf(actEd.RepoOf(d)).Site())).Disabled(!ok).Chosen() {
+		actGit.OpenWeb(u)
 	}
 	if m.Item(i18n.T("复制路径")).Chosen() {
 		proc.CopyText(d.Abs)

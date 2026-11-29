@@ -51,7 +51,7 @@ func TestReplaceRow(t *testing.T) {
 	repo, ws := replaceRepo(t)
 	a, tt, wait := newUI(t, ws, "")
 	r := a.Ws.Repos[0]
-	a.RefreshRepo(r, app.WhyManual)
+	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	s := a.Ws.SearchView()
 	// 等搜完、结果里有 n 处 q（输入后要等去抖的定时器，Done 可能还是上一次的）
@@ -96,7 +96,7 @@ func TestReplaceRow(t *testing.T) {
 
 	// 键盘：点一处（开了预览标签、焦点在列表上），⌘↩ 换它，开着的标签跟着变；⌫ 排除
 	mustClickRow(t, tt, "结果 demo/a.txt:3:1")
-	d := a.CurrentDoc()
+	d := a.Ed().CurrentDoc()
 	wait("读 a.txt", func() bool { return d != nil && d.Buf != nil })
 	tt.Frame()
 	tt.Key(wui.Cmd, wui.KeyEnter)
@@ -108,7 +108,7 @@ func TestReplaceRow(t *testing.T) {
 
 	// 全部替换：先问，取消不换；点了换完、Git 栏有 M
 	mustClickRow(t, tt, "全部替换（1 处）")
-	if a.Confirming() == nil || !tt.HasText("把 1 处换成 “bar”？") {
+	if a.Win().Confirming() == nil || !tt.HasText("把 1 处换成 “bar”？") {
 		t.Fatalf("没先问；texts=%q", tt.Texts())
 	}
 	mustClickRow(t, tt, "取消")
@@ -151,7 +151,7 @@ func TestReplaceRow(t *testing.T) {
 	mustClickRow(t, tt, "结果 demo/a.txt:3:1")
 	tt.Key(0, wui.KeyBackspace)
 	tt.Frame()
-	if text, _ := a.SearchSummary(); !strings.HasPrefix(text, "0 处，0 个文件（排除了 3 处）") {
+	if text, _ := a.Search().SearchSummary(); !strings.HasPrefix(text, "0 处，0 个文件（排除了 3 处）") {
 		t.Errorf("摘要 %q", text)
 	}
 }
@@ -220,9 +220,9 @@ func TestSearchInMenu(t *testing.T) {
 	a, tt, wait := newUI(t, ws, "")
 	r := a.Ws.Repos[0]
 	s := a.Ws.SearchView()
-	a.ShowSidebar(workspace.ModeFiles)
-	a.RefreshRepo(r, app.WhyManual)
-	a.EnsureFiles(r)
+	a.Ed().ShowSidebar(workspace.ModeFiles)
+	a.Repos().RefreshRepo(r, app.WhyManual)
+	a.Tree().EnsureFiles(r)
 	wait("树里有 docs", func() bool { return !r.Files.Loading && tt.HasText("docs") })
 	s.Query.Text = "foo"
 
@@ -252,7 +252,7 @@ func TestSearchInMenu(t *testing.T) {
 	}
 
 	// 仓库行右键：在此搜索
-	a.ShowSidebar(workspace.ModeFiles)
+	a.Ed().ShowSidebar(workspace.ModeFiles)
 	tt.Frame()
 	mustRightClickRow(t, tt, "demo（仓库）", "在此搜索")
 	wait("搜索", func() bool { return s.Done && !s.Running && len(s.Res.Matches) == 4 })
@@ -267,9 +267,9 @@ func TestSearchMenuStale(t *testing.T) {
 	_, ws := replaceRepo(t)
 	a, tt, wait := newUI(t, ws, "")
 	s := a.Ws.SearchView()
-	a.ShowSidebar(workspace.ModeSearch)
+	a.Ed().ShowSidebar(workspace.ModeSearch)
 	s.Query.Text = "foo"
-	a.SearchNow()
+	a.Search().SearchNow()
 	wait("搜索", func() bool { return s.Done && !s.Running && len(s.Res.Matches) == 4 })
 	tt.Frame()
 
@@ -282,7 +282,7 @@ func TestSearchMenuStale(t *testing.T) {
 			t.Fatalf("右键 %q 没开菜单", row)
 		}
 		s.Query.Text = "foo one" // 只剩 a.txt 的一处：b.md 那一行的下标越界
-		a.SearchNow()
+		a.Search().SearchNow()
 		wait("重搜", func() bool { return s.Done && !s.Running && len(s.Res.Matches) == 1 })
 		tt.Frame()
 		tt.Frame()
@@ -290,7 +290,7 @@ func TestSearchMenuStale(t *testing.T) {
 			t.Fatalf("%q 的结果没了，菜单还开着", row)
 		}
 		s.Query.Text = "foo"
-		a.SearchNow()
+		a.Search().SearchNow()
 		wait("搜回来", func() bool { return s.Done && !s.Running && len(s.Res.Matches) == 4 })
 		tt.Frame()
 	}
@@ -301,7 +301,7 @@ func TestSearchMenuStale(t *testing.T) {
 	}
 	tt.Frame()
 	s.Query.Text = "o" // 结果多了、顺序变了：原来那个下标上是 a.txt 的另一处
-	a.SearchNow()
+	a.Search().SearchNow()
 	wait("重搜", func() bool { return s.Done && !s.Running && len(s.Res.Matches) > 4 })
 	tt.Frame()
 	if wsOf(a).menu.IsOpen() {

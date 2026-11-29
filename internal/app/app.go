@@ -155,7 +155,7 @@ type BranchDialog struct {
 // OpenNewBranch 开"新建分支"对话框：建在 r 里（nil = 当前仓库），从 from 起（空 = 那个仓库的 HEAD）。
 // 菜单栏、各仓库的分支 / Git 菜单、历史里"从这里新建分支"都走这里，哪个仓库的菜单就建在哪个仓库。
 func (a *App) OpenNewBranch(r *Repo, from string) {
-	a.ShowDialog(&BranchDialog{From: from, Repo: r})
+	a.Win().ShowDialog(&BranchDialog{From: from, Repo: r})
 }
 
 // 底栏的标签。
@@ -373,12 +373,12 @@ func newApp(wsPath string, roots []string, st workspace.State, w *Window) *App {
 	a.Ws.Probs.init()
 	a.Ws.Hist.init()
 	a.Ws.Search.init()
-	a.Editors()
+	a.Ed().Editors()
 	if wsPath == "" {
 		return a
 	}
-	a.loadWsSettings()
-	a.Ws.saved = st.Sessions[a.sessionKey()]
+	a.Tree().loadWsSettings()
+	a.Ws.saved = st.Sessions[a.Space().sessionKey()]
 	if s := a.Ws.saved; s != nil && (s.Added != nil || s.Hidden != nil) {
 		a.Ws.Added, a.Ws.Hidden = slices.Clone(s.Added), slices.Clone(s.Hidden)
 	}
@@ -397,7 +397,7 @@ func newApp(wsPath string, roots []string, st workspace.State, w *Window) *App {
 		}
 	}
 	if s := a.Ws.saved; s != nil {
-		a.restoreTree(s)
+		a.Space().restoreTree(s)
 	} else if r := a.Current(); r != nil {
 		r.Expanded = true
 	}
@@ -406,18 +406,18 @@ func newApp(wsPath string, roots []string, st workspace.State, w *Window) *App {
 
 // Start 重新打开上次的标签并在后台读状态；窗口建好之后调。终端第一次要显示时才启动（terminals.go）。
 func (a *App) Start() {
-	a.startKeybindings()
-	a.startReadyLog()
-	a.restoreTabs()
-	a.RefreshAll(WhyOpen)
-	a.StartWatching()
+	a.Prefs().startKeybindings()
+	a.Repos().startReadyLog()
+	a.Space().restoreTabs()
+	a.Repos().RefreshAll(WhyOpen)
+	a.Repos().StartWatching()
 	for _, r := range a.Ws.Repos {
 		if r.Expanded {
-			a.EnsureFiles(r)
+			a.Tree().EnsureFiles(r)
 		}
 	}
-	a.noteWs() // 会存一次：标签放回去之后再存，不然会话里的标签就丢了
-	a.startLocalHistory()
+	a.Space().noteWs() // 会存一次：标签放回去之后再存，不然会话里的标签就丢了
+	a.Hist().startLocalHistory()
 }
 
 // Close 关掉所有终端和文件监听、取消还在跑的 git 命令、停掉还没搜完的搜索（窗口关了之后）。
@@ -425,9 +425,9 @@ func (a *App) Close() {
 	if a.Ws.life.stop != nil {
 		a.Ws.life.stop()
 	}
-	a.lspDetach()
-	a.stopAgents()
-	a.stopWatching()
+	a.LSP().lspDetach()
+	a.Term().stopAgents()
+	a.Repos().stopWatching()
 	a.Ws.Search.close()
 	a.Ws.Hist.close()
 	a.Ws.Tree.close()
@@ -478,7 +478,7 @@ func (a *App) Flush() {
 			if n.Sessions == nil {
 				n.Sessions = map[string]*workspace.Session{}
 			}
-			n.Sessions[a.sessionKey()] = a.session()
+			n.Sessions[a.Space().sessionKey()] = a.Space().session()
 			n.Added, n.Hidden = nil, nil // 记在会话里了（空工作区没有会话，老版本顶层的留着）
 		}
 		if a.W.Windows != nil {
@@ -559,12 +559,12 @@ func (a *App) UseRepo(r *Repo) {
 		return
 	}
 	a.Ws.Selected = i
-	a.ClearLocalPath() // 本地历史的路径模式：切仓库就退出
+	a.Hist().ClearLocalPath() // 本地历史的路径模式：切仓库就退出
 	if !r.Loading && (!r.Loaded || r.bg.watcher == nil && time.Since(r.LoadedAt) > StaleAfter) {
-		a.RefreshRepo(r, WhyOpen)
+		a.Repos().RefreshRepo(r, WhyOpen)
 	}
 	if a.W.Lay.RightBar {
-		a.EnsureHistory(r)
+		a.Hist().EnsureHistory(r)
 	}
 }
 
@@ -578,7 +578,7 @@ func (a *App) SelectRepo(i int) {
 	if !r.Expanded {
 		r.Expanded = true
 		a.Ws.Tree.rowsChanged()
-		a.EnsureFiles(r)
+		a.Tree().EnsureFiles(r)
 	}
 }
 
@@ -592,11 +592,11 @@ func (a *App) JumpRepo(i int) {
 	if !r.GitOpen() {
 		r.Panel.unfold()
 	}
-	if row := a.GitRowOf(r); row >= 0 {
-		a.ListDo(ListChanges, ScrollStart, row)
+	if row := a.Git().GitRowOf(r); row >= 0 {
+		a.Win().ListDo(ListChanges, ScrollStart, row)
 	}
-	if row := slices.IndexFunc(a.TreeRows(), func(tr TreeRow) bool { return tr.Root && tr.Repo == r }); row >= 0 {
-		a.ListDo(ListFiles, ScrollStart, row)
+	if row := slices.IndexFunc(a.Tree().TreeRows(), func(tr TreeRow) bool { return tr.Root && tr.Repo == r }); row >= 0 {
+		a.Win().ListDo(ListFiles, ScrollStart, row)
 	}
 }
 
@@ -616,13 +616,13 @@ func (a *App) TotalChanges() int {
 
 // Ask 让用户确认一步会改仓库或丢东西的操作；点了 button 才跑 fn。
 func (a *App) Ask(title, message, button string, fn func()) {
-	a.ShowDialog(&ConfirmReq{Title: title, Message: message, Button: button, Fn: fn})
+	a.Win().ShowDialog(&ConfirmReq{Title: title, Message: message, Button: button, Fn: fn})
 }
 
 // AskDanger 是 Ask 的危险版：删分支 / 标签 / 远程、丢弃改动、重置 --hard、强制推送、移除工作树、中止变基 / 合并、丢弃贮藏这一类，
 // 对话框是红的警告和红按钮；保存时盖掉磁盘上别人的改动、换编码丢掉没保存的、撤销 / 修改推送过的提交也是。
 func (a *App) AskDanger(title, message, button string, fn func()) {
-	a.ShowDialog(&ConfirmReq{Title: title, Message: message, Button: button, Fn: fn, Danger: true})
+	a.Win().ShowDialog(&ConfirmReq{Title: title, Message: message, Button: button, Fn: fn, Danger: true})
 }
 
 // inRepo 给整个仓库范围的确认（丢弃全部、强制推送、重置、删分支……）的标题前加上“仓库名：”，工作区里只有一个仓库时不加。
@@ -642,8 +642,8 @@ func (a *App) Fail(title string, err error) {
 	if why := git.Explain(err.Error()); why != "" && !errors.As(err, &said) {
 		al.Msg, al.Detail = why, tailLines(err.Error(), alertTail)
 	}
-	a.dismissIf(func(d Dialog) bool { _, ok := d.(*Alert); return ok }) // 同时只一个出错提示：新的换掉旧的
-	a.ShowDialog(al)
+	a.Win().dismissIf(func(d Dialog) bool { _, ok := d.(*Alert); return ok }) // 同时只一个出错提示：新的换掉旧的
+	a.Win().ShowDialog(al)
 }
 
 // humanErr 是已经写给人看的错误（如取消后留下锁文件的那句），Fail 照原样显示、不拿 git.Explain 认。

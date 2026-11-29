@@ -53,14 +53,14 @@ func TestDropOnDoc(t *testing.T) {
 	a, wait := newTestApp(t, ws)
 	t.Cleanup(a.Close)
 	r := a.Current()
-	at := a.OpenFile(r, "a.txt", true)
+	at := a.Ed().OpenFile(r, "a.txt", true)
 	wait("读完", func() bool { return !at.Loading })
 	before := at.Buf.String()
 	at.Select(0, 0)
 
-	a.DropFocus(FocusEditor)
+	a.Win().DropFocus(FocusEditor)
 	a.DropOnDoc(at, transfer.Drop{Data: transfer.TextData("拖来的\r\n"), Operation: transfer.Copy})
-	if got := at.Buf.String(); got != "拖来的\n"+before || !at.Modified() || !a.WantsFocus(FocusEditor) {
+	if got := at.Buf.String(); got != "拖来的\n"+before || !at.Modified() || !a.Win().WantsFocus(FocusEditor) {
 		t.Fatalf("插在光标处（换行收成 \\n）、标签改过、键盘给它：%q…", firstLine(got))
 	}
 	at.Buf.Undo()
@@ -84,7 +84,7 @@ func TestDropOnDoc(t *testing.T) {
 	b, _ := item.Read(transfer.FileList)
 	both := transfer.New(transfer.NewItem(transfer.Bytes(transfer.FileList, b), transfer.Bytes(transfer.Text, []byte("README.md"))))
 	a.DropOnDoc(at, transfer.Drop{Data: both, Operation: transfer.Copy})
-	if d := a.CurrentDoc(); d == nil || d.Rel != "README.md" || at.Buf.String() != before {
+	if d := a.Ed().CurrentDoc(); d == nil || d.Rel != "README.md" || at.Buf.String() != before {
 		t.Fatalf("带文件的要打开文件：当前 %v", d)
 	}
 }
@@ -98,7 +98,7 @@ func TestDropOnTermIdle(t *testing.T) {
 	a.DropOnTerm(r, p, transfer.Drop{Data: transfer.TextData("echo hi")})
 	p.Exited = true
 	a.DropOnTerm(r, p, transfer.Drop{Data: transfer.TextData("echo hi")})
-	if a.WantsFocus(FocusTerminal) || a.Ws.Term.focused || a.CurrentDoc() != nil {
+	if a.Win().WantsFocus(FocusTerminal) || a.Ws.Term.focused || a.Ed().CurrentDoc() != nil {
 		t.Fatal("shell 没起来 / 退出了的格子不接文字")
 	}
 	// 退出了的格子：访达拖来的文件照窗口的规矩打开
@@ -107,8 +107,8 @@ func TestDropOnTermIdle(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.DropOnTerm(r, p, transfer.Drop{Data: files, Operation: transfer.Copy})
-	wait("开了", func() bool { d := a.CurrentDoc(); return d != nil && d.Rel == "README.md" })
-	if a.WantsFocus(FocusTerminal) {
+	wait("开了", func() bool { d := a.Ed().CurrentDoc(); return d != nil && d.Rel == "README.md" })
+	if a.Win().WantsFocus(FocusTerminal) {
 		t.Fatal("键盘不该给退出了的格子")
 	}
 }

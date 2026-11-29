@@ -72,15 +72,15 @@ var images = &imageCache{lru: list.New(), m: map[string]*list.Element{}, sem: ma
 
 // PreviewImage 是 d 的预览里地址 u 的图片：读好了给（ok 为 true，读不出来时 Err 不为空）；没读过就在后台读，
 // 读好了叫界面重画。在主线程上调。
-func (a *App) PreviewImage(d *docs.Doc, u string) (*MDImage, bool) {
-	key, remote, err := a.imageKey(d.Dir(), u)
+func (md MDMod) PreviewImage(d *docs.Doc, u string) (*MDImage, bool) {
+	key, remote, err := md.imageKey(d.Dir(), u)
 	if err != nil {
 		return &MDImage{Err: err}, true
 	}
 	var rend *render.Renderer
 	var scale float32
-	if rend = a.Renderer(); rend != nil {
-		scale = rend.Scale(2) * a.ZoomFactor()
+	if rend = md.Renderer(); rend != nil {
+		scale = rend.Scale(2) * md.a.Prefs().ZoomFactor()
 		key += fmt.Sprintf("|%g", scale) // 带字的 SVG 按这个密度画
 	}
 	images.mu.Lock()
@@ -101,10 +101,10 @@ func (a *App) PreviewImage(d *docs.Doc, u string) (*MDImage, bool) {
 	images.m[key] = images.lru.PushFront(en)
 	images.mu.Unlock()
 
-	fetch := a.W.Proc.FetchImage // 后台 goroutine 别读 a
+	fetch := md.a.W.Proc.FetchImage // 后台 goroutine 别读 a
 	dir := d.Dir()
 	// 读好的图放进包级的缓存，回主线程只是让它重画一帧：缓存不跟着工作区走，所以不挂会取消的 scope
-	core.Do(keepScope(a), func(context.Context) {
+	core.Do(keepScope(md.a), func(context.Context) {
 		img := loadImage(fetch, dir, u, rend, scale)
 		images.mu.Lock()
 		en.done, en.img = true, img
@@ -129,9 +129,9 @@ func (a *App) PreviewImage(d *docs.Doc, u string) (*MDImage, bool) {
 }
 
 // ImageLoader 是给预览的 gmd.Options.LoadImage（预览里自己没接手的图片走它）：在后台 goroutine 里同步读。
-func (a *App) ImageLoader(d *docs.Doc) func(string) (ui.ImageSource, error) {
-	dir, fetch := d.Dir(), a.W.Proc.FetchImage
-	off := a.W.Shared.Settings.NoRemoteImages
+func (md MDMod) ImageLoader(d *docs.Doc) func(string) (ui.ImageSource, error) {
+	dir, fetch := d.Dir(), md.a.W.Proc.FetchImage
+	off := md.a.W.Shared.Settings.NoRemoteImages
 	return func(u string) (ui.ImageSource, error) {
 		if off && isRemote(u) {
 			return nil, errRemoteOff
@@ -142,12 +142,12 @@ func (a *App) ImageLoader(d *docs.Doc) func(string) (ui.ImageSource, error) {
 }
 
 // imageKey 是缓存里认 u 的键：本地文件是绝对路径加修改时间和大小（改了图片重读），网上的是地址本身。
-func (a *App) imageKey(dir, u string) (key string, remote bool, err error) {
+func (md MDMod) imageKey(dir, u string) (key string, remote bool, err error) {
 	switch {
 	case strings.HasPrefix(u, "data:"):
 		return u, false, nil
 	case isRemote(u):
-		if a.W.Shared.Settings.NoRemoteImages {
+		if md.a.W.Shared.Settings.NoRemoteImages {
 			return "", true, errRemoteOff
 		}
 		if strings.HasPrefix(strings.ToLower(u), "http:") {

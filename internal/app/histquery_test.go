@@ -58,9 +58,9 @@ func TestHistSearchFields(t *testing.T) {
 	subjects := func(q string) []string {
 		t.Helper()
 		a.Ws.Hist.Query = q
-		a.ReloadHistories()
+		a.Hist().ReloadHistories()
 		if !r.Hist.Loading {
-			a.LoadHistory(r, true)
+			a.Hist().LoadHistory(r, true)
 		}
 		wait("读历史 "+q, func() bool { return !r.Hist.Loading && r.Hist.Loaded })
 		var out []string
@@ -86,22 +86,22 @@ func TestHistSearchFields(t *testing.T) {
 		if got := subjects(tc.q); !slices.Equal(got, tc.want) {
 			t.Errorf("%q：%q，应为 %q", tc.q, got, tc.want)
 		}
-		if a.HistGraph(r) != (tc.q == "") {
-			t.Errorf("%q：提交图 %v", tc.q, a.HistGraph(r))
+		if a.Hist().HistGraph(r) != (tc.q == "") {
+			t.Errorf("%q：提交图 %v", tc.q, a.Hist().HistGraph(r))
 		}
 	}
 
-	if got := subjects("after:2026-13-01 author:ada"); !slices.Equal(got, []string{"加 app"}) || !strings.Contains(a.HistQueryErr(), "2026-13-01") {
-		t.Errorf("写错的日期：%q，小字 %q", got, a.HistQueryErr())
+	if got := subjects("after:2026-13-01 author:ada"); !slices.Equal(got, []string{"加 app"}) || !strings.Contains(a.Hist().HistQueryErr(), "2026-13-01") {
+		t.Errorf("写错的日期：%q，小字 %q", got, a.Hist().HistQueryErr())
 	}
 	a.Ws.Hist.Query = "before:zzz"
-	if a.HistQueryErr() != "" {
-		t.Errorf("git 认之前就说了：%q", a.HistQueryErr())
+	if a.Hist().HistQueryErr() != "" {
+		t.Errorf("git 认之前就说了：%q", a.Hist().HistQueryErr())
 	}
-	if got := subjects("before:zzz"); len(got) != 3 || !strings.Contains(a.HistQueryErr(), "zzz") {
-		t.Errorf("git 认不出的日期不算：%q，小字 %q", got, a.HistQueryErr())
+	if got := subjects("before:zzz"); len(got) != 3 || !strings.Contains(a.Hist().HistQueryErr(), "zzz") {
+		t.Errorf("git 认不出的日期不算：%q，小字 %q", got, a.Hist().HistQueryErr())
 	}
-	if subjects(""); a.HistQueryErr() != "" {
-		t.Errorf("清空后还有小字 %q", a.HistQueryErr())
+	if subjects(""); a.Hist().HistQueryErr() != "" {
+		t.Errorf("清空后还有小字 %q", a.Hist().HistQueryErr())
 	}
 }

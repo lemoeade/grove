@@ -46,7 +46,7 @@ func TestAskpassCancelOp(t *testing.T) {
 	_, ws := testutil.TempRepo(t)
 	a, wait := newTestApp(t, ws)
 	r := a.Current()
-	a.RefreshRepo(r, WhyManual)
+	a.Repos().RefreshRepo(r, WhyManual)
 	wait("读状态", idle(r))
 
 	out := filepath.Join(t.TempDir(), "got")
@@ -54,9 +54,9 @@ func TestAskpassCancelOp(t *testing.T) {
 p=$("$GIT_ASKPASS" "Password for 'https://$u@git.test': ") || { echo "fatal: Authentication failed for 'https://git.test/'" >&2; exit 128; }
 printf '%s|%s\n' "$u" "$p" > '`+out+`'`)
 
-	a.RunOp(r, "推送", args...)
+	a.Ops().RunOp(r, "推送", args...)
 	wait("凭据框", func() bool { return len(All[*CredReq](a)) == 1 })
-	q := a.Cred()
+	q := a.Ops().Cred()
 	if q.Kind != askpass.Username || q.Host != "git.test" || q.Repo != r.Name || r.Ops.Busy != "推送" {
 		t.Fatalf("凭据框 %+v，Busy %q", q.Prompt, r.Ops.Busy)
 	}
@@ -64,13 +64,13 @@ printf '%s|%s\n' "$u" "$p" > '`+out+`'`)
 		t.Error("没填用户名就能点登录")
 	}
 	q.User, q.Pass = "octo", "tok-123"
-	a.AnswerCred(true)
+	a.Ops().AnswerCred(true)
 	wait("推送跑完", idle(r))
 	if b, err := os.ReadFile(out); err != nil || string(b) != "octo|tok-123\n" {
 		t.Fatalf("git 拿到 %q %v", b, err)
 	}
-	if len(All[*CredReq](a)) != 0 || a.Alerting() != nil || a.Ws.Toast != "推送完成" {
-		t.Fatalf("答完：凭据框 %d，提示 %v %q，toast %q", len(All[*CredReq](a)), a.Alerting() != nil, a.AlertShown().Msg, a.Ws.Toast)
+	if len(All[*CredReq](a)) != 0 || a.Win().Alerting() != nil || a.Ws.Toast != "推送完成" {
+		t.Fatalf("答完：凭据框 %d，提示 %v %q，toast %q", len(All[*CredReq](a)), a.Win().Alerting() != nil, a.Win().AlertShown().Msg, a.Ws.Toast)
 	}
 	asks := 0
 	for _, e := range a.W.Output {
@@ -87,12 +87,12 @@ printf '%s|%s\n' "$u" "$p" > '`+out+`'`)
 
 	os.Remove(out)
 	a.Ws.Toast = ""
-	a.RunOp(r, "推送", args...)
+	a.Ops().RunOp(r, "推送", args...)
 	wait("凭据框", func() bool { return len(All[*CredReq](a)) == 1 })
-	a.AnswerCred(false)
+	a.Ops().AnswerCred(false)
 	wait("推送跑完", idle(r))
-	if a.Alerting() != nil || a.Ws.Toast != "已取消：推送" {
-		t.Fatalf("取消：提示 %v %q，toast %q", a.Alerting() != nil, a.AlertShown().Msg, a.Ws.Toast)
+	if a.Win().Alerting() != nil || a.Ws.Toast != "已取消：推送" {
+		t.Fatalf("取消：提示 %v %q，toast %q", a.Win().Alerting() != nil, a.Win().AlertShown().Msg, a.Ws.Toast)
 	}
 	if e := a.W.Output[len(a.W.Output)-1]; !e.Failed || !strings.Contains(e.Text, "已取消：推送") {
 		t.Errorf("取消后输出栏 %+v", e)
@@ -109,61 +109,61 @@ func TestAskpassPasswordCache(t *testing.T) {
 	a, _ := newTestApp(t, ws)
 	r := a.Current()
 	up := func(fn func()) { fn() }
-	o := a.askRegister(r, r.Name, up)
-	defer a.askDone(o)
+	o := a.Ops().askRegister(r, r.Name, up)
+	defer a.Ops().askDone(o)
 
 	var got []askpass.Reply
 	reply := func(rep askpass.Reply) { got = append(got, rep) }
-	a.credAsk(o, "Username for 'https://h.test': ", reply)
+	a.Ops().credAsk(o, "Username for 'https://h.test': ", reply)
 	if len(All[*CredReq](a)) != 1 || len(got) != 0 {
 		t.Fatalf("用户名：框 %d，回了 %v", len(All[*CredReq](a)), got)
 	}
-	a.Cred().User, a.Cred().Pass = " u ", "p1"
-	a.AnswerCred(true)
-	a.credAsk(o, "Password for 'https://u@h.test': ", reply)
+	a.Ops().Cred().User, a.Ops().Cred().Pass = " u ", "p1"
+	a.Ops().AnswerCred(true)
+	a.Ops().credAsk(o, "Password for 'https://u@h.test': ", reply)
 	if len(All[*CredReq](a)) != 0 || len(got) != 2 || got[0] != (askpass.Reply{OK: true, Text: "u"}) || got[1] != (askpass.Reply{OK: true, Text: "p1"}) {
 		t.Fatalf("记着的密码：框 %d，回了 %v", len(All[*CredReq](a)), got)
 	}
-	a.credAsk(o, "Password for 'https://u@h.test': ", reply) // 用过一次就忘
-	if len(All[*CredReq](a)) != 1 || a.Cred().Kind != askpass.Password || a.Cred().User != "u" {
+	a.Ops().credAsk(o, "Password for 'https://u@h.test': ", reply) // 用过一次就忘
+	if len(All[*CredReq](a)) != 1 || a.Ops().Cred().Kind != askpass.Password || a.Ops().Cred().User != "u" {
 		t.Fatalf("第二次问密码：%+v", All[*CredReq](a))
 	}
-	if CredReady(a.Cred()) {
+	if CredReady(a.Ops().Cred()) {
 		t.Error("空密码能点登录")
 	}
-	a.Cred().Pass = "p2"
-	a.AnswerCred(true)
+	a.Ops().Cred().Pass = "p2"
+	a.Ops().AnswerCred(true)
 	if got[2] != (askpass.Reply{OK: true, Text: "p2"}) {
 		t.Fatalf("密码框回了 %v", got[2])
 	}
 
 	a.Ws.Net.creds = map[string]credPass{credKey("h.test", "u"): {"old", time.Now().Add(-time.Second)}}
-	a.credAsk(o, "Password for 'https://u@h.test': ", reply)
+	a.Ops().credAsk(o, "Password for 'https://u@h.test': ", reply)
 	if len(All[*CredReq](a)) != 1 || len(got) != 3 {
 		t.Fatalf("过期的密码不该用：框 %d，回了 %v", len(All[*CredReq](a)), got)
 	}
 
 	// 取消之后这条命令再问一律不弹；主机指纹回 yes
-	a.AnswerCred(false)
+	a.Ops().AnswerCred(false)
 	if got[3].OK || !o.canceled {
 		t.Fatalf("取消：%v %v", got[3], o.canceled)
 	}
-	a.credAsk(o, "git@h.test's password: ", reply)
+	a.Ops().credAsk(o, "git@h.test's password: ", reply)
 	if len(All[*CredReq](a)) != 0 || got[4].OK {
 		t.Fatalf("取消后再问：框 %d，回了 %v", len(All[*CredReq](a)), got[4])
 	}
-	o2 := a.askRegister(r, r.Name, up)
-	a.credAsk(o2, "The authenticity of host 'h.test (10.0.0.1)' can't be established.\nAre you sure you want to continue connecting (yes/no/[fingerprint])? ", reply)
-	a.AnswerCred(true)
+	o2 := a.Ops().askRegister(r, r.Name, up)
+	a.Ops().credAsk(o2, "The authenticity of host 'h.test (10.0.0.1)' can't be established.\nAre you sure you want to continue connecting (yes/no/[fingerprint])? ", reply)
+	a.Ops().AnswerCred(true)
 	if got[5] != (askpass.Reply{OK: true, Text: "yes"}) {
 		t.Fatalf("主机指纹回了 %v", got[5])
 	}
-	a.credAsk(o2, "Enter passphrase for key '/k': ", reply)
-	a.askDone(o2) // 命令结束了框还在：撤掉
+	a.Ops().credAsk(o2, "Enter passphrase for key '/k': ", reply)
+	a.Ops().askDone(o2) // 命令结束了框还在：撤掉
 	if len(All[*CredReq](a)) != 0 || got[6].OK {
 		t.Fatalf("结束后：框 %d，回了 %v", len(All[*CredReq](a)), got[6])
 	}
-	a.credAsk(o2, "Enter passphrase for key '/k': ", reply) // 注销了的命令
+	a.Ops().credAsk(o2, "Enter passphrase for key '/k': ", reply) // 注销了的命令
 	if len(All[*CredReq](a)) != 0 || got[7].OK {
 		t.Fatalf("注销后：框 %d，回了 %v", len(All[*CredReq](a)), got[7])
 	}

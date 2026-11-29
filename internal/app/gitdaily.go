@@ -25,22 +25,22 @@ func CurrentBranch(r *Repo) (b git.Branch, ok bool) {
 }
 
 // Merge 把分支 b 合并进当前分支（git merge b），不问：停在冲突上有横幅，合并的方式照用户的 git 配置。
-func (a *App) Merge(r *Repo, b git.Branch) {
-	if a.Blocked(MergeWhy(r, b)) {
+func (om OpsMod) Merge(r *Repo, b git.Branch) {
+	if om.Blocked(MergeWhy(r, b)) {
 		return
 	}
-	a.stopOp(r, i18n.Tf("合并 %s", b.Name), "merge", b.Name)
+	om.stopOp(r, i18n.Tf("合并 %s", b.Name), "merge", b.Name)
 }
 
 // RebaseOnto 把当前分支变基到 b 上（git rebase --autostash b）。先在后台数当前分支上有几个提交会重写、
 // 其中几个推送过，再问；没有未提交的改动也带着 --autostash（有的话 git 先贮藏、做完放回）。
-func (a *App) RebaseOnto(r *Repo, b git.Branch) {
+func (om OpsMod) RebaseOnto(r *Repo, b git.Branch) {
 	cur, ok := CurrentBranch(r)
-	if a.Blocked(RebaseOntoWhy(r, b)) || !ok {
+	if om.Blocked(RebaseOntoWhy(r, b)) || !ok {
 		return
 	}
 	root := r.Root
-	core.Go(repoScope(a, r), func(ctx context.Context) (revCounts, error) {
+	core.Go(repoScope(om.a, r), func(ctx context.Context) (revCounts, error) {
 		n, pushed, err := git.RangeCount(ctx, root, b.Name)
 		behind := 0
 		if err == nil {
@@ -53,47 +53,47 @@ func (a *App) RebaseOnto(r *Repo, b git.Branch) {
 			return
 		}
 		if err != nil {
-			a.Fail(i18n.T("数提交失败"), err)
+			om.a.Fail(i18n.T("数提交失败"), err)
 			return
 		}
 		if behind == 0 { // 目标已经在当前分支里了：git 什么也不会做，不问
-			a.Ws.Toast = i18n.Tf("%s 已经在 %s 上面了，不用变基", cur.Name, b.Name)
+			om.a.Ws.Toast = i18n.Tf("%s 已经在 %s 上面了，不用变基", cur.Name, b.Name)
 			return
 		}
 		var msg string
-		ask := a.Ask
+		ask := om.a.Ask
 		if n == 0 {
 			msg = i18n.Tf("当前分支没有 %s 上没有的提交，会直接快进过去。", b.Name)
 		} else {
 			msg = i18n.Tn("当前分支的 %d 个提交会重写。", n)
 			if pushed > 0 { // 改写推送过的提交：红的确认
 				msg += i18n.Tn("其中 %d 个已经推送过，做完要强制推送（Git 菜单 → 强制推送）。", pushed)
-				ask = a.AskDanger
+				ask = om.a.AskDanger
 			}
 		}
 		msg += i18n.T("有未提交的改动会先自动贮藏、做完再放回（--autostash）。")
 		label := i18n.Tf("变基到 %s", b.Name)
-		ask(a.inRepo(r, i18n.Tf("把 %s 变基到 %s？", cur.Name, b.Name)), msg, i18n.T("开始变基"), func() {
-			a.stopOp(r, label, "rebase", "--autostash", b.Name)
+		ask(om.a.inRepo(r, i18n.Tf("把 %s 变基到 %s？", cur.Name, b.Name)), msg, i18n.T("开始变基"), func() {
+			om.stopOp(r, label, "rebase", "--autostash", b.Name)
 		})
 	})
 }
 
 // CherryPick 把这个提交的改动拣到当前分支上（git cherry-pick），不问。
-func (a *App) CherryPick(r *Repo, cm git.Commit) {
-	if a.Blocked(PickWhy(r, cm)) {
+func (om OpsMod) CherryPick(r *Repo, cm git.Commit) {
+	if om.Blocked(PickWhy(r, cm)) {
 		return
 	}
-	a.stopOp(r, i18n.Tf("拣选 %s", cm.Short), "cherry-pick", cm.Hash)
+	om.stopOp(r, i18n.Tf("拣选 %s", cm.Short), "cherry-pick", cm.Hash)
 }
 
 // Revert 生成一个把这个提交的改动反过来的新提交（git revert --no-edit），先问。
-func (a *App) Revert(r *Repo, cm git.Commit) {
-	if a.Blocked(RevertWhy(r, cm)) {
+func (om OpsMod) Revert(r *Repo, cm git.Commit) {
+	if om.Blocked(RevertWhy(r, cm)) {
 		return
 	}
-	a.Ask(i18n.Tf("还原 %s？", cm.Short), i18n.Tf("会生成一个新的提交把 %s 的改动反过来（“%s”）。", cm.Short, cm.Subject),
-		i18n.T("还原提交"), func() { a.stopOp(r, i18n.Tf("还原 %s", cm.Short), "revert", "--no-edit", cm.Hash) })
+	om.a.Ask(i18n.Tf("还原 %s？", cm.Short), i18n.Tf("会生成一个新的提交把 %s 的改动反过来（“%s”）。", cm.Short, cm.Subject),
+		i18n.T("还原提交"), func() { om.stopOp(r, i18n.Tf("还原 %s", cm.Short), "revert", "--no-edit", cm.Hash) })
 }
 
 // ResetMode 是重置的三档。
@@ -120,12 +120,12 @@ func (m ResetMode) ask(short string) string {
 
 // ResetTo 把 HEAD（和当前分支）重置到这个提交，三档都先问：先在后台数 HEAD 上会离开的提交和其中推送过的，
 // 硬重置再加上工作区里会丢的改动（已跟踪的文件；未跟踪的 git reset --hard 不动）。
-func (a *App) ResetTo(r *Repo, cm git.Commit, mode ResetMode) {
-	if a.Blocked(ResetWhy(r, cm)) {
+func (om OpsMod) ResetTo(r *Repo, cm git.Commit, mode ResetMode) {
+	if om.Blocked(ResetWhy(r, cm)) {
 		return
 	}
 	root := r.Root
-	core.Go(repoScope(a, r), func(ctx context.Context) (revCounts, error) {
+	core.Go(repoScope(om.a, r), func(ctx context.Context) (revCounts, error) {
 		n, pushed, err := git.RangeCount(ctx, root, cm.Hash)
 		return revCounts{n: n, pushed: pushed}, err
 	}, func(c revCounts, err error) {
@@ -134,7 +134,7 @@ func (a *App) ResetTo(r *Repo, cm git.Commit, mode ResetMode) {
 			return
 		}
 		if err != nil {
-			a.Fail(i18n.T("数提交失败"), err)
+			om.a.Fail(i18n.T("数提交失败"), err)
 			return
 		}
 		b, onBranch := CurrentBranch(r)
@@ -158,12 +158,12 @@ func (a *App) ResetTo(r *Repo, cm git.Commit, mode ResetMode) {
 			button = i18n.T("重置并丢弃改动")
 		}
 		label := i18n.Tf("重置到 %s", cm.Short)
-		ask := a.Ask
+		ask := om.a.Ask
 		if mode == ResetHard {
-			ask = a.AskDanger
+			ask = om.a.AskDanger
 		}
-		ask(a.inRepo(r, mode.ask(cm.Short)), msg, button, func() {
-			a.RunOp(r, label, "reset", "-q", mode.Flag(), cm.Hash)
+		ask(om.a.inRepo(r, mode.ask(cm.Short)), msg, button, func() {
+			om.RunOp(r, label, "reset", "-q", mode.Flag(), cm.Hash)
 		})
 	})
 }
@@ -173,24 +173,24 @@ type revCounts struct{ n, pushed, behind, local int }
 
 // UndoCommit 撤销上一次提交（git reset --soft HEAD~1）：改动留在暂存区，提交信息回到提交框——框里已经有字的
 // 不覆盖，放进提交信息历史（空框里按 ↑ 取）。只在这个提交已经推送过时先问。
-func (a *App) UndoCommit(r *Repo) {
-	if a.Blocked(UndoWhy(r)) {
+func (om OpsMod) UndoCommit(r *Repo) {
+	if om.Blocked(UndoWhy(r)) {
 		return
 	}
 	run := func() {
 		root := r.Root
-		core.Go(repoScope(a, r), func(context.Context) (string, error) {
+		core.Go(repoScope(om.a, r), func(context.Context) (string, error) {
 			msg := git.LastMessage(root)
 			return msg, nil
 		}, func(msg string, _ error) {
 			if r.gone() {
 				return
 			}
-			a.RunOpThen(r, i18n.T("撤销上次提交"), func(string) { a.refillCommit(r, msg) }, "reset", "-q", "--soft", "HEAD~1")
+			om.RunOpThen(r, i18n.T("撤销上次提交"), func(string) { om.a.Git().refillCommit(r, msg) }, "reset", "-q", "--soft", "HEAD~1")
 		})
 	}
 	if r.Extra.HeadPushed() {
-		a.AskDanger(a.inRepo(r, i18n.T("撤销已经推送过的提交？")), i18n.T("这个提交已经推送过，撤销后要强制推送。改动留在暂存区，提交信息回到提交框。"),
+		om.a.AskDanger(om.a.inRepo(r, i18n.T("撤销已经推送过的提交？")), i18n.T("这个提交已经推送过，撤销后要强制推送。改动留在暂存区，提交信息回到提交框。"),
 			i18n.T("撤销提交"), run)
 		return
 	}
@@ -198,52 +198,52 @@ func (a *App) UndoCommit(r *Repo) {
 }
 
 // PushForce 强制推送当前分支（git push --force-with-lease），先问：远程分支自从上次抓取后被别人推过就会被拒绝。
-func (a *App) PushForce(r *Repo) {
-	if a.Blocked(PushForceWhy(r)) {
+func (om OpsMod) PushForce(r *Repo) {
+	if om.Blocked(PushForceWhy(r)) {
 		return
 	}
 	upstream := Upstream(r)
 	b, _ := CurrentBranch(r)
-	a.AskDanger(a.inRepo(r, i18n.Tf("强制推送 %s → %s？", b.Name, upstream)),
+	om.a.AskDanger(om.a.inRepo(r, i18n.Tf("强制推送 %s → %s？", b.Name, upstream)),
 		i18n.Tf("用 --force-with-lease：远程分支自从上次抓取后被别人改过就会被拒绝。本地领先 %d、落后 %d。", r.Status.Ahead, r.Status.Behind),
-		i18n.T("强制推送"), func() { a.RunOp(r, i18n.T("强制推送"), "push", "--force-with-lease") })
+		i18n.T("强制推送"), func() { om.RunOp(r, i18n.T("强制推送"), "push", "--force-with-lease") })
 }
 
 // Sync 拉取再推送：按设置的拉取方式拉，成功了再推；拉取失败（冲突、不能快进）就停在那。
 // 没有上游时和推送一样（推到 origin 并设置上游）；领先落后都是 0（按上次抓取）时只提示。
-func (a *App) Sync(r *Repo) {
+func (om OpsMod) Sync(r *Repo) {
 	switch {
-	case a.Blocked(SyncWhy(r)):
+	case om.Blocked(SyncWhy(r)):
 	case Upstream(r) == "":
-		a.pushNow(r)
+		om.pushNow(r)
 	default:
-		a.RunOpThen(r, i18n.T("拉取"), func(string) { a.pushNow(r) }, PullArgs(a.W.Shared.Settings.PullMode)...)
+		om.RunOpThen(r, i18n.T("拉取"), func(string) { om.pushNow(r) }, PullArgs(om.a.W.Shared.Settings.PullMode)...)
 	}
 }
 
 // stopOp 排一条可能停在冲突上的命令（合并、变基到、拣选、还原）：停下了（输出里有 CONFLICT，或 git 目录里
 // 有了进行中的记号）不算失败，输出栏照记，提示到横幅里接着做；真失败照常弹。
-func (a *App) stopOp(r *Repo, label string, args ...string) {
+func (om OpsMod) stopOp(r *Repo, label string, args ...string) {
 	o := &Op{Label: label, Cmd: "$ git " + strings.Join(args, " "), args: args}
 	gitDir := r.Extra.GitDir
 	o.done = func(out string, err error) {
 		switch {
 		case errors.Is(err, git.ErrCanceled):
-			a.Log(r, o.Cmd, canceledText(out, label, nil), true)
-			a.Ws.Toast = i18n.Tf("已取消：%s", label)
+			om.a.Log(r, o.Cmd, canceledText(out, label, nil), true)
+			om.a.Ws.Toast = i18n.Tf("已取消：%s", label)
 		case err != nil && strings.Contains(out, "CONFLICT ("):
-			a.Log(r, o.Cmd, logText(out, nil), false)
-			a.Ws.Toast = i18n.Tf("%s停在了冲突上：在 Git 栏的横幅里解决后继续，或中止", label)
+			om.a.Log(r, o.Cmd, logText(out, nil), false)
+			om.a.Ws.Toast = i18n.Tf("%s停在了冲突上：在 Git 栏的横幅里解决后继续，或中止", label)
 		case err != nil && gitDir != "" && git.ReadOngoing(gitDir) != git.NoOp:
-			a.Log(r, o.Cmd, logText(out, nil), false)
-			a.Ws.Toast = i18n.Tf("%s停下了：输出栏里有原因，在 Git 栏的横幅里继续、跳过或中止", label)
+			om.a.Log(r, o.Cmd, logText(out, nil), false)
+			om.a.Ws.Toast = i18n.Tf("%s停下了：输出栏里有原因，在 Git 栏的横幅里继续、跳过或中止", label)
 		case err != nil:
-			a.Log(r, o.Cmd, logText(out, err), true)
-			a.Fail(i18n.Tf("%s失败", label), err)
+			om.a.Log(r, o.Cmd, logText(out, err), true)
+			om.a.Fail(i18n.Tf("%s失败", label), err)
 		default:
-			a.Log(r, o.Cmd, logText(out, nil), false)
-			a.Ws.Toast = i18n.Tf("%s完成", label)
+			om.a.Log(r, o.Cmd, logText(out, nil), false)
+			om.a.Ws.Toast = i18n.Tf("%s完成", label)
 		}
 	}
-	a.enqueue(r, o)
+	om.enqueue(r, o)
 }

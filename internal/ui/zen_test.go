@@ -22,7 +22,7 @@ func TestZen(t *testing.T) {
 	stateDir := t.TempDir()
 	a, tt, wait := newUI(t, ws, stateDir)
 	r := a.Ws.Repos[0]
-	d := a.OpenFile(r, "a.txt", true)
+	d := a.Ed().OpenFile(r, "a.txt", true)
 	wait("读好", func() bool { return uitest.Ready(d) })
 	uitest.SetRightBar(a, false) // 进之前的样子：侧栏、底栏开着，右栏关着
 	tt.Frame()
@@ -70,7 +70,7 @@ func TestZen(t *testing.T) {
 
 	// Esc：编辑器里有选区时第一下是编辑器的（收起选区），不算；之后 1 s 内两下出
 	a.Exec("view.zen")
-	a.RequestFocus(app.FocusEditor)
+	a.Win().RequestFocus(app.FocusEditor)
 	tt.Frame()
 	tt.Frame()
 	uitest.Select(d, 0, 3)

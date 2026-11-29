@@ -167,7 +167,7 @@ func TestLSPGedSignatureCard(t *testing.T) {
 	sigLabel := i18n.T("签名帮助")
 	wait("签名卡片", func() bool {
 		tt.Frame()
-		in, ok := a.SignatureInfo(d)
+		in, ok := a.LSP().SignatureInfo(d)
 		return ok && in.Param == "b int" && shown(tt, sigLabel)
 	})
 	if !shown(tt, i18n.Tf("第 %d 个，共 %d 个", 1, 2)) {
@@ -243,7 +243,7 @@ func TestLSPStatusProgress(t *testing.T) {
 	srv.Progress("load", lsp.WorkDoneProgress{Kind: "begin", Title: "Loading", Message: "packages"})
 	label := lspStatusLabel(app.LSPServerInfo{Name: langserver.Gopls, State: lsp.Ready, Progress: "Loading: packages"})
 	wait("进度", func() bool { tt.Frame(); return shown(tt, label) })
-	if in, _ := a.LSPStatus(); !strings.Contains(lspStatusTip(in), "Loading: packages") {
+	if in, _ := a.LSP().LSPStatus(); !strings.Contains(lspStatusTip(in), "Loading: packages") {
 		t.Errorf("悬停提示应有进度：%q", lspStatusTip(in))
 	}
 	if n, _ := tt.Find(langserver.Gopls); n != name0 {

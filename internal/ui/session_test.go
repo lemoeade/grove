@@ -24,7 +24,7 @@ func TestRestoreTabs(t *testing.T) {
 	a, tt, wait := newUI(t, ws, stateDir)
 	a.Start()
 	wait("标签回来、滚回去", func() bool {
-		d := a.CurrentDoc()
+		d := a.Ed().CurrentDoc()
 		if d == nil || d.Buf == nil || d.Title != "a.txt" {
 			return false
 		}
@@ -32,7 +32,7 @@ func TestRestoreTabs(t *testing.T) {
 		return d.Top == 0 && first == 20 && tt.HasText("README.md")
 	})
 	tt.Frame()
-	d := a.CurrentDoc()
+	d := a.Ed().CurrentDoc()
 	if first, _ := d.VisibleLines(); first != 20 {
 		t.Fatalf("又滚走了：第一行 %d", first)
 	}

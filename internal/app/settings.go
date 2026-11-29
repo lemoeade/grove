@@ -12,47 +12,47 @@ import (
 // （EditorOptions），拉取方式、提交后推送、作者在下次操作时用，自动保存见 AutoSaveTick。
 
 // SettingsChanged 在设置改了之后调：抄给别的窗口，套到界面和每个窗口的终端上，存进 state.json，窗口都重画。
-func (a *App) SettingsChanged() {
-	for _, o := range a.peers() {
-		o.W.Shared.Settings = a.W.Shared.Settings
+func (ps PrefsMod) SettingsChanged() {
+	for _, o := range ps.a.Space().peers() {
+		o.W.Shared.Settings = ps.a.W.Shared.Settings
 	}
-	a.ApplySettings()
-	for _, o := range a.peers() {
+	ps.ApplySettings()
+	for _, o := range ps.a.Space().peers() {
 		o.Ws.Tree.rowsChanged() // 合并目录的开关
-		o.reloadIgnored()
-		o.reloadExclude()
-		o.dropInlineBlames()
-		o.syncShownGroups()
-		o.eachPane(func(_ *Repo, p *TermPane) {
+		o.Tree().reloadIgnored()
+		o.Tree().reloadExclude()
+		o.Hist().dropInlineBlames()
+		o.Git().syncShownGroups()
+		o.Term().eachPane(func(_ *Repo, p *TermPane) {
 			if p.Term != nil {
-				p.Term.SetFont(o.TermFont())
-				p.Term.SetTheme(o.TermTheme())
-				p.Term.SetCopyOnSelect(o.copyOnSelect())
+				p.Term.SetFont(o.Prefs().TermFont())
+				p.Term.SetTheme(o.Prefs().TermTheme())
+				p.Term.SetCopyOnSelect(o.Prefs().copyOnSelect())
 			}
 		})
-		o.syncSettingsDocs()
-		o.lspCheckSettings() // 语言服务器的开关、命令、空闲时长（lsp.go）
+		o.Prefs().syncSettingsDocs()
+		o.LSP().lspCheckSettings() // 语言服务器的开关、命令、空闲时长（lsp.go）
 	}
-	a.MarkDirty()
-	for _, o := range a.peers() {
+	ps.a.MarkDirty()
+	for _, o := range ps.a.Space().peers() {
 		o.W.Update(func() {})
 	}
 }
 
 // ApplySettings 换语言，把外观和语言交给窗口（main 里给的 OnSettings，套到每个窗口上）；启动时和设置改了之后调。
-func (a *App) ApplySettings() {
-	i18n.Set(a.W.Shared.Settings.Lang)
-	if a.W.Main.OnSettings != nil {
-		a.W.Main.OnSettings(&a.W.Shared.Settings)
+func (ps PrefsMod) ApplySettings() {
+	i18n.Set(ps.a.W.Shared.Settings.Lang)
+	if ps.a.W.Main.OnSettings != nil {
+		ps.a.W.Main.OnSettings(&ps.a.W.Shared.Settings)
 	}
 }
 
 // TermFont 是终端的字体：没设就跟编辑器一样的家族，12.5 号。
-func (a *App) TermFont() terminal.Font {
-	s := &a.W.Shared.Settings
+func (ps PrefsMod) TermFont() terminal.Font {
+	s := &ps.a.W.Shared.Settings
 	f := terminal.Font{Family: s.TermFont, Size: s.TermSize, LineHeight: 1.1}
 	if f.Family == "" {
-		f.Family = a.EditorFont().Family
+		f.Family = ps.a.MD().EditorFont().Family
 	}
 	if f.Size == 0 {
 		f.Size = 12.5
@@ -73,8 +73,8 @@ var termLight, termDark = func() (*terminal.Theme, *terminal.Theme) {
 }()
 
 // TermTheme 是终端的配色：没设就跟着窗口的浅色 / 深色走（两份都给）；Ghostty 的主题名找不到（主题文件删了）也跟着外观。
-func (a *App) TermTheme() (theme, dark *terminal.Theme) {
-	switch name := a.W.Shared.Settings.TermTheme; name {
+func (ps PrefsMod) TermTheme() (theme, dark *terminal.Theme) {
+	switch name := ps.a.W.Shared.Settings.TermTheme; name {
 	case "":
 	case "light":
 		return termLight, termLight
@@ -90,27 +90,27 @@ func (a *App) TermTheme() (theme, dark *terminal.Theme) {
 
 // termOptions 是新开的终端用的 shell、字体、配色、回滚大小和光标闪不闪；profile 是终端配置的名字（"" 默认）：
 // 有这个配置就跑它的命令、加它的环境，没有（删了）用设置里的 shell。
-func (a *App) termOptions(o *terminal.Options, profile string) {
-	s := &a.W.Shared.Settings
+func (ps PrefsMod) termOptions(o *terminal.Options, profile string) {
+	s := &ps.a.W.Shared.Settings
 	if pr := s.Profile(profile); pr != nil {
 		o.Command = pr.Command()
 		o.Env = append(o.Env, pr.Env...)
 	} else if s.Shell != "" {
 		o.Command = []string{s.Shell, "-l"}
 	}
-	o.Font = a.TermFont()
-	o.Theme, o.DarkTheme = a.TermTheme()
+	o.Font = ps.TermFont()
+	o.Theme, o.DarkTheme = ps.TermTheme()
 	if s.Scrollback > 0 {
 		o.Scrollback = s.Scrollback << 20
 	}
 	o.NoBlink = !s.TermBlink
 	o.OptionAsAlt = s.TermOptionAsAlt
-	o.CopyOnSelect = a.copyOnSelect()
+	o.CopyOnSelect = ps.copyOnSelect()
 }
 
 // copyOnSelect 是设置里的"选中即复制"：开着时终端里选中的字松手就进剪贴板。
-func (a *App) copyOnSelect() terminal.CopyOnSelect {
-	if a.W.Shared.Settings.TermCopyOnSelect {
+func (ps PrefsMod) copyOnSelect() terminal.CopyOnSelect {
+	if ps.a.W.Shared.Settings.TermCopyOnSelect {
 		return terminal.CopyOnSelectClipboard
 	}
 	return terminal.CopyOnSelectNone
@@ -118,11 +118,11 @@ func (a *App) copyOnSelect() terminal.CopyOnSelect {
 
 // TermDaemonChanged 在设置里开关"关掉窗口后终端继续在后台运行"之后调：只对新开的终端生效，
 // 已经开着的另一种终端提示一句。
-func (a *App) TermDaemonChanged() {
-	on := a.W.Shared.Settings.TermDaemon
+func (ps PrefsMod) TermDaemonChanged() {
+	on := ps.a.W.Shared.Settings.TermDaemon
 	other := 0
-	for _, o := range a.peers() {
-		o.eachPane(func(_ *Repo, p *TermPane) {
+	for _, o := range ps.a.Space().peers() {
+		o.Term().eachPane(func(_ *Repo, p *TermPane) {
 			if p.Term != nil && !p.Exited && p.Daemon() != on {
 				other++
 			}
@@ -131,9 +131,9 @@ func (a *App) TermDaemonChanged() {
 	switch {
 	case other == 0:
 	case on:
-		a.Ws.Toast = i18n.T("已经开着的终端重新启动后才会在后台运行")
+		ps.a.Ws.Toast = i18n.T("已经开着的终端重新启动后才会在后台运行")
 	default:
-		a.Ws.Toast = i18n.T("已经开着的终端重新启动后才会在进程内运行")
+		ps.a.Ws.Toast = i18n.T("已经开着的终端重新启动后才会在进程内运行")
 	}
 }
 
@@ -149,22 +149,22 @@ func PullArgs(mode string) []string {
 }
 
 // commitArgs 是提交的 git 参数；设置里填了作者（名字和邮箱都要有）就用 --author 换掉 git 配置里的。
-func (a *App) commitArgs(msg string) []string {
+func (ps PrefsMod) commitArgs(msg string) []string {
 	args := []string{"commit", "-q", "-m", msg}
-	if s := &a.W.Shared.Settings; s.AuthorName != "" && s.AuthorEmail != "" {
+	if s := &ps.a.W.Shared.Settings; s.AuthorName != "" && s.AuthorEmail != "" {
 		args = append(args, "--author="+s.AuthorName+" <"+s.AuthorEmail+">")
 	}
 	return args
 }
 
 // OnBlur 在窗口切走时调：存标签和展开状态，自动保存是"切走时"就保存改过的文件。
-func (a *App) OnBlur() {
-	a.MarkDirty()
-	a.noteTermDirsLater()
-	if a.W.Shared.Settings.AutoSave == "blur" {
-		for _, d := range a.AllDocs() {
+func (ps PrefsMod) OnBlur() {
+	ps.a.MarkDirty()
+	ps.a.Term().noteTermDirsLater()
+	if ps.a.W.Shared.Settings.AutoSave == "blur" {
+		for _, d := range ps.a.Ed().AllDocs() {
 			if canAutoSave(d) {
-				a.autoWrite(d, true)
+				ps.a.Ed().autoWrite(d, true)
 			}
 		}
 	}

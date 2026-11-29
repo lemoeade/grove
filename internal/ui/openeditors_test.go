@@ -29,18 +29,18 @@ func TestOpenEditors(t *testing.T) {
 	r0.Commit("初始提交")
 	a, tt, wait := newUI(t, testutil.Workspace(t, r0.Root), "")
 	r := a.Ws.Repos[0]
-	a.RefreshRepo(r, app.WhyManual)
+	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
-	a.ShowSidebar(workspace.ModeFiles)
-	a.OpenFile(r, "a.txt", true)
-	a.OpenFile(r, "sub/b.go", true)
-	a.OpenFileSide(r, "c.md")
+	a.Ed().ShowSidebar(workspace.ModeFiles)
+	a.Ed().OpenFile(r, "a.txt", true)
+	a.Ed().OpenFile(r, "sub/b.go", true)
+	a.Ed().OpenFileSide(r, "c.md")
 	wait("三个文件读进来", func() bool {
 		tt.Frame()
-		return !slices.ContainsFunc(a.AllDocs(), func(d *docs.Doc) bool { return d.Buf == nil })
+		return !slices.ContainsFunc(a.Ed().AllDocs(), func(d *docs.Doc) bool { return d.Buf == nil })
 	})
-	if len(a.Groups()) != 2 {
-		t.Fatalf("应该两组：%d", len(a.Groups()))
+	if len(a.Ed().Groups()) != 2 {
+		t.Fatalf("应该两组：%d", len(a.Ed().Groups()))
 	}
 	row := func(name string) string { return i18n.Tf("打开的编辑器 %s", name) }
 	if shows(tt, "打开的编辑器") || shows(tt, row("a.txt")) {
@@ -63,24 +63,24 @@ func TestOpenEditors(t *testing.T) {
 	above(t, tt, row("c.md"), "仓库")
 
 	// 键盘在第二组（c.md）；点 a.txt 那一行回到第一组的 a.txt，键盘给编辑器
-	gs := a.Groups()
-	if a.FocusedGroup() != gs[1] {
+	gs := a.Ed().Groups()
+	if a.Ed().FocusedGroup() != gs[1] {
 		t.Fatal("在侧边打开以后键盘该在第二组")
 	}
 	mustClick(t, tt, row("a.txt"))
-	if a.FocusedGroup() != gs[0] || a.CurrentDoc() == nil || a.CurrentDoc().Rel != "a.txt" {
-		t.Fatalf("点行没换到第一组的 a.txt：%v", a.CurrentDoc())
+	if a.Ed().FocusedGroup() != gs[0] || a.Ed().CurrentDoc() == nil || a.Ed().CurrentDoc().Rel != "a.txt" {
+		t.Fatalf("点行没换到第一组的 a.txt：%v", a.Ed().CurrentDoc())
 	}
 	tt.Frame()
 	tt.Type("x")
 	tt.Frame()
-	if a.DirtyDocs() != 1 {
-		t.Fatalf("在编辑器里打了字该有一个没保存的：%d", a.DirtyDocs())
+	if a.Ed().DirtyDocs() != 1 {
+		t.Fatalf("在编辑器里打了字该有一个没保存的：%d", a.Ed().DirtyDocs())
 	}
 	// 悬停 b.go 那一行，× 关掉它（标签条上它不是当前标签，× 只有这一个）
 	hoverOn(t, tt, row("b.go"))
 	mustClick(t, tt, i18n.Tf("关闭 %s", "b.go"))
-	if slices.ContainsFunc(a.AllDocs(), func(d *docs.Doc) bool { return d.Rel == "sub/b.go" }) {
+	if slices.ContainsFunc(a.Ed().AllDocs(), func(d *docs.Doc) bool { return d.Rel == "sub/b.go" }) {
 		t.Fatal("× 没关掉 b.go")
 	}
 	tt.Frame()
@@ -89,8 +89,8 @@ func TestOpenEditors(t *testing.T) {
 	}
 
 	mustClick(t, tt, app.Tip(i18n.T("全部保存"), "file.saveAll"))
-	if got, _ := os.ReadFile(filepath.Join(r0.Root, "a.txt")); !strings.Contains(string(got), "x") || a.DirtyDocs() != 0 {
-		t.Fatalf("全部保存没写盘：%q，还有 %d 个没保存", got, a.DirtyDocs())
+	if got, _ := os.ReadFile(filepath.Join(r0.Root, "a.txt")); !strings.Contains(string(got), "x") || a.Ed().DirtyDocs() != 0 {
+		t.Fatalf("全部保存没写盘：%q，还有 %d 个没保存", got, a.Ed().DirtyDocs())
 	}
 
 	mustClick(t, tt, i18n.Tf("收起 %s", "打开的编辑器"))
@@ -103,7 +103,7 @@ func TestOpenEditors(t *testing.T) {
 	}
 
 	mustClick(t, tt, "关闭全部标签（所有组）") // 两组都关（⇧⌘W 只关有键盘的那组）
-	if n := len(a.AllDocs()); n != 0 {
+	if n := len(a.Ed().AllDocs()); n != 0 {
 		t.Fatalf("关闭全部以后还有 %d 个标签", n)
 	}
 	if shows(tt, row("a.txt")) || shows(tt, "第 1 组") {
@@ -126,11 +126,11 @@ func TestOpenEditorsCap(t *testing.T) {
 	r0.Commit("初始提交")
 	a, tt, wait := newUI(t, testutil.Workspace(t, r0.Root), "")
 	r := a.Ws.Repos[0]
-	a.RefreshRepo(r, app.WhyManual)
+	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
-	a.ShowSidebar(workspace.ModeFiles)
+	a.Ed().ShowSidebar(workspace.ModeFiles)
 	for i := range 12 {
-		a.OpenFile(r, fmt.Sprintf("f%02d.txt", i), true)
+		a.Ed().OpenFile(r, fmt.Sprintf("f%02d.txt", i), true)
 	}
 	uitest.Settings(a).ShowOpenEditors = true
 	wait("文件树画出行", func() bool { tt.Frame(); return wsOf(a).treeRowH > 0 })
@@ -157,23 +157,23 @@ func TestHintsFollowKeys(t *testing.T) {
 	a, tt, wait := newUI(t, testutil.Workspace(t, r0.Root), "")
 	bareStartPage = false // 提示在起始页上（没有改动、没有最近的文件时）
 	t.Cleanup(func() { bareStartPage = true })
-	p := a.KeybindingsPath()
+	p := a.Prefs().KeybindingsPath()
 	t.Cleanup(func() {
 		os.Remove(p)
-		a.LoadKeybindings()
+		a.Prefs().LoadKeybindings()
 	})
-	a.RefreshRepo(a.Ws.Repos[0], app.WhyManual)
+	a.Repos().RefreshRepo(a.Ws.Repos[0], app.WhyManual)
 	wait("git status", uitest.Idle(a.Ws.Repos[0]))
 	tt.Frame()
 	if !hasPrefixText(tt, "在侧栏里点一个文件或一项变更，或 ⌘P 按名字找") {
 		t.Fatalf("默认键的提示：%q", tt.Texts())
 	}
-	a.SetKeybinding(app.Find("file.quickOpen"), wui.Ctrl, wui.KeyP)
+	a.Prefs().SetKeybinding(app.Find("file.quickOpen"), wui.Ctrl, wui.KeyP)
 	tt.Frame()
 	if !hasPrefixText(tt, "在侧栏里点一个文件或一项变更，或 ⌃P 按名字找") || hasPrefixText(tt, "在侧栏里点一个文件或一项变更，或 ⌘P") {
 		t.Fatalf("改成 ⌃P 以后的提示：%q", tt.Texts())
 	}
-	a.SetKeybinding(app.Find("file.quickOpen"), 0, 0)
+	a.Prefs().SetKeybinding(app.Find("file.quickOpen"), 0, 0)
 	tt.Frame()
 	if !hasPrefixText(tt, "在侧栏里点一个文件或一项变更，或用快速打开按名字找") {
 		t.Fatalf("去掉键以后的提示：%q", tt.Texts())
@@ -184,8 +184,8 @@ func TestHintsFollowKeys(t *testing.T) {
 		}
 	}
 
-	a.SetKeybinding(app.Find("file.save"), wui.Ctrl, wui.KeyS)
-	d := a.OpenFile(a.Ws.Repos[0], "a.txt", true)
+	a.Prefs().SetKeybinding(app.Find("file.save"), wui.Ctrl, wui.KeyS)
+	d := a.Ed().OpenFile(a.Ws.Repos[0], "a.txt", true)
 	wait("a.txt 读进来", func() bool { tt.Frame(); return d.Buf != nil })
 	mustClick(t, tt, "编辑 a.txt")
 	tt.Type("新")
@@ -193,9 +193,9 @@ func TestHintsFollowKeys(t *testing.T) {
 	if !d.Modified() || !shows(tt, "未保存 · ⌃S") || shows(tt, "未保存 · ⌘S") {
 		t.Errorf("改过的文件状态栏没跟着 ⌃S：modified=%v %q", d.Modified(), tt.Texts())
 	}
-	a.OpenSettingsDoc()
+	a.Prefs().OpenSettingsDoc()
 	tt.Frame()
-	if d = a.CurrentDoc(); d == nil {
+	if d = a.Ed().CurrentDoc(); d == nil {
 		t.Fatal("设置文档没开")
 	}
 	if !hasPrefixText(tt, "这是 state.json 里的 settings；⌃S 保存即生效") || hasPrefixText(tt, "这是 state.json 里的 settings；⌘S") {
@@ -206,7 +206,7 @@ func TestHintsFollowKeys(t *testing.T) {
 	if !shows(tt, "没应用 · ⌃S") || shows(tt, "没应用 · ⌘S") {
 		t.Errorf("设置文档的状态没跟着 ⌃S：%q", tt.Texts())
 	}
-	a.SetKeybinding(app.Find("file.save"), 0, 0)
+	a.Prefs().SetKeybinding(app.Find("file.save"), 0, 0)
 	tt.Frame()
 	if !shows(tt, "没应用") || !hasPrefixText(tt, "这是 state.json 里的 settings；保存即生效") {
 		t.Errorf("去掉保存键以后该只写“没应用”、横幅不带键：%q", tt.Texts())

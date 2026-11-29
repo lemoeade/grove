@@ -20,31 +20,31 @@ type ZenMode struct {
 }
 
 // ToggleZen 进 / 出禅模式。
-func (a *App) ToggleZen() {
-	if a.Ws.Zen.On {
-		a.Ws.Zen.On = false
-		a.W.Lay.Sidebar, a.W.Lay.RightBar, a.W.Lay.BottomBar = a.Ws.Zen.was[0], a.Ws.Zen.was[1], a.Ws.Zen.was[2]
+func (wi WinMod) ToggleZen() {
+	if wi.a.Ws.Zen.On {
+		wi.a.Ws.Zen.On = false
+		wi.a.W.Lay.Sidebar, wi.a.W.Lay.RightBar, wi.a.W.Lay.BottomBar = wi.a.Ws.Zen.was[0], wi.a.Ws.Zen.was[1], wi.a.Ws.Zen.was[2]
 	} else {
-		a.Ws.Zen.On = true
-		a.Ws.BottomMax = false
-		a.Ws.Zen.was = [3]bool{a.W.Lay.Sidebar, a.W.Lay.RightBar, a.W.Lay.BottomBar}
-		a.W.Lay.Sidebar, a.W.Lay.RightBar, a.W.Lay.BottomBar = false, false, false
-		a.RequestFocus(FocusEditor)
+		wi.a.Ws.Zen.On = true
+		wi.a.Ws.BottomMax = false
+		wi.a.Ws.Zen.was = [3]bool{wi.a.W.Lay.Sidebar, wi.a.W.Lay.RightBar, wi.a.W.Lay.BottomBar}
+		wi.a.W.Lay.Sidebar, wi.a.W.Lay.RightBar, wi.a.W.Lay.BottomBar = false, false, false
+		wi.RequestFocus(FocusEditor)
 	}
-	a.Ws.Zen.esc = time.Time{}
-	a.MarkDirty()
+	wi.a.Ws.Zen.esc = time.Time{}
+	wi.a.MarkDirty()
 }
 
 // ZenEsc 是禅模式里一下没人接的 Esc（编辑器没东西可取消、没有对话框）：和上一下隔不到 1 s 就退出禅模式，
 // 退了返回 true。
-func (a *App) ZenEsc(now time.Time) bool {
-	if !a.Ws.Zen.On {
+func (wi WinMod) ZenEsc(now time.Time) bool {
+	if !wi.a.Ws.Zen.On {
 		return false
 	}
-	if !a.Ws.Zen.esc.IsZero() && now.Sub(a.Ws.Zen.esc) <= zenEscGap {
-		a.ToggleZen()
+	if !wi.a.Ws.Zen.esc.IsZero() && now.Sub(wi.a.Ws.Zen.esc) <= zenEscGap {
+		wi.ToggleZen()
 		return true
 	}
-	a.Ws.Zen.esc = now
+	wi.a.Ws.Zen.esc = now
 	return false
 }

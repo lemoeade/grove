@@ -13,7 +13,7 @@ import (
 func openEditors(a *app.App, c *wui.Context, tools bool) {
 	t := c.Theme()
 	open := !a.W.Lay.OpenEditorsFolded
-	rows := a.OpenEditorRows()
+	rows := a.Ed().OpenEditorRows()
 	name := i18n.T("打开的编辑器")
 	wui.Row(c.Key("head")).Padding(0, 8, 2, 2).Gap(2).AlignItems(wui.Center).Shrink(0).Children(func() {
 		// 三角 + 名字一起是收起的开关（三角窄一点，名字和下面“仓库”的左边齐）
@@ -32,14 +32,14 @@ func openEditors(a *app.App, c *wui.Context, tools bool) {
 			wui.Text(c, name).FontSize(sideTitle()).FontWeight(600).TextColor(t.TextMuted).SingleLine().Ellipsis("…").MinWidth(0)
 		})
 		if h.Clicked() {
-			a.ToggleOpenEditorsFolded()
+			a.Ed().ToggleOpenEditorsFolded()
 		}
 		if !tools {
 			wui.Box(c).Size(0, toolSize).Shrink(0)
 			return
 		}
-		toolButton(c, iconSave, app.Tip(i18n.T("全部保存"), "file.saveAll"), a.DirtyDocs() == 0, func() { a.Exec("file.saveAll") })
-		toolButton(c, iconCloseAll, i18n.T("关闭全部标签（所有组）"), len(rows) == 0, a.CloseAllEditors)
+		toolButton(c, iconSave, app.Tip(i18n.T("全部保存"), "file.saveAll"), a.Ed().DirtyDocs() == 0, func() { a.Exec("file.saveAll") })
+		toolButton(c, iconCloseAll, i18n.T("关闭全部标签（所有组）"), len(rows) == 0, a.Ed().CloseAllEditors)
 	})
 	if !open || len(rows) == 0 {
 		return
@@ -70,7 +70,7 @@ func openEditors(a *app.App, c *wui.Context, tools bool) {
 func openEditorRow(a *app.App, c *wui.Context, r app.OpenEditorRow, indent float32) {
 	t := c.Theme()
 	d := r.Doc
-	cur := a.OpenEditorCurrent(r)
+	cur := a.Ed().OpenEditorCurrent(r)
 	on := onAccent(a.W.Settings(), cur)
 	el := wui.Row(c).Padding(3, 4, 3, indent).Gap(treeGap).Radius(rowRadius).AlignItems(wui.Center).
 		Cursor(wui.CursorPointer).Label(i18n.Tf("打开的编辑器 %s", d.Title))
@@ -86,16 +86,16 @@ func openEditorRow(a *app.App, c *wui.Context, r app.OpenEditorRow, indent float
 		el.Background(toolFill(t, 0.06))
 	}
 	if el.Clicked() {
-		a.PickOpenEditor(r)
+		a.Ed().PickOpenEditor(r)
 	}
 	if el.DoubleClicked() {
-		a.PinTab(d) // 和标签条一样：双击固定
+		a.Ed().PinTab(d) // 和标签条一样：双击固定
 	}
 	el.Children(func() {
 		if cur && !on {
 			wui.Box(c.Key("bar")).Absolute().Left(0).Top(softBarInset).Bottom(softBarInset).Width(2).Radius(1).Background(t.Accent)
 		}
-		docGlyph(a.W.Settings(), a.TabAgent, a.TermTabOf, c, d, on)
+		docGlyph(a.W.Settings(), a.Term().TabAgent, a.Term().TermTabOf, c, d, on)
 		title := wui.Text(c, d.Title).FontSize(sideFont()).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
 		if !d.Pinned {
 			title.Italic()
@@ -103,7 +103,7 @@ func openEditorRow(a *app.App, c *wui.Context, r app.OpenEditorRow, indent float
 		if on {
 			title.TextColor(t.AccentText)
 		}
-		if s := a.OpenEditorDetail(d); s != "" {
+		if s := a.Ed().OpenEditorDetail(d); s != "" {
 			muted := t.TextMuted
 			if on {
 				muted = t.AccentText.Alpha(0.75)
@@ -112,6 +112,6 @@ func openEditorRow(a *app.App, c *wui.Context, r app.OpenEditorRow, indent float
 			wui.Text(c, s).FontSize(sideSub).TextColor(muted).SingleLine().Ellipsis("…").MinWidth(0).Shrink(100).Margin(0, 0, textNudge, 0)
 		}
 		wui.Spacer(c).Grow(1)
-		tabClose(a.CloseDoc, c, d, false, hover)
+		tabClose(a.Ed().CloseDoc, c, d, false, hover)
 	})
 }

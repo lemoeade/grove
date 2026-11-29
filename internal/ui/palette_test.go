@@ -18,7 +18,7 @@ func TestPalette(t *testing.T) {
 	_, ws := testutil.TempRepo(t)
 	a, tt, wait := newUI(t, ws, "")
 	r := a.Ws.Repos[0]
-	a.RefreshRepo(r, app.WhyManual)
+	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	p := a.Ws.PaletteView()
 	input := "快速打开或命令"
@@ -39,7 +39,7 @@ func TestPalette(t *testing.T) {
 	}
 	tt.Key(0, wui.KeyEnter)
 	tt.Frame()
-	d := a.CurrentDoc()
+	d := a.Ed().CurrentDoc()
 	if p.Open || d == nil || d.Rel != "a.txt" || !d.Pinned {
 		t.Fatalf("回车没固定打开 a.txt：open=%v doc=%+v", p.Open, d)
 	}
@@ -77,7 +77,7 @@ func TestPalette(t *testing.T) {
 	tt.Frame()
 	mustClickRow(t, tt, "打开 demo/README.md")
 	tt.Frame()
-	if c := a.CurrentDoc(); p.Open || c == nil || c.Rel != "README.md" {
+	if c := a.Ed().CurrentDoc(); p.Open || c == nil || c.Rel != "README.md" {
 		t.Fatalf("点一项没打开 README.md：open=%v", p.Open)
 	}
 	// 现在空着打开列出最近的 a.txt
@@ -130,7 +130,7 @@ func TestPaletteMouseFollows(t *testing.T) {
 		}
 		return r
 	}
-	a.OpenPalette(">")
+	a.Palette().OpenPalette(">")
 	tt.Frame()
 	tt.Frame()
 	if len(p.Items) <= paletteRows {
@@ -166,9 +166,9 @@ func TestPaletteMouseFollows(t *testing.T) {
 		writeShot(t, tt, dir, "palette-commands.png")
 	}
 	// 重开：指针还停在列表上，选中从第一项开始
-	a.ClosePalette()
+	a.Palette().ClosePalette()
 	tt.Frame()
-	a.OpenPalette(">")
+	a.Palette().OpenPalette(">")
 	tt.Frame()
 	tt.Frame()
 	if p.Sel != 0 {

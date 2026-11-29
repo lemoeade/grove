@@ -21,11 +21,11 @@ func TestUntrackedDirExpand(t *testing.T) {
 	repo.Write("c.md", "c\n")
 	a, wait := newTestApp(t, testutil.Workspace(t, repo.Root))
 	r := a.Ws.Repos[0]
-	a.RefreshRepo(r, WhyManual)
+	a.Repos().RefreshRepo(r, WhyManual)
 	wait("读状态、列未跟踪目录", func() bool { return idle(r)() && r.Status.DirFiles["harness/"] != nil })
 	shown := func() []string {
 		var out []string
-		for _, cr := range a.GitRows() {
+		for _, cr := range a.Git().GitRows() {
 			if cr.Kind == RowChange || cr.InDir != "" {
 				out = append(out, cr.InDir+"|"+cr.Change.Path)
 			}
@@ -34,7 +34,7 @@ func TestUntrackedDirExpand(t *testing.T) {
 	}
 	rowOf := func(p string) int {
 		t.Helper()
-		i := slices.IndexFunc(a.GitRows(), func(cr ChangeRow) bool { return cr.Kind == RowChange && cr.Change.Path == p })
+		i := slices.IndexFunc(a.Git().GitRows(), func(cr ChangeRow) bool { return cr.Kind == RowChange && cr.Change.Path == p })
 		if i < 0 {
 			t.Fatalf("Git 栏里没有 %s：%q", p, shown())
 		}
@@ -44,7 +44,7 @@ func TestUntrackedDirExpand(t *testing.T) {
 		t.Helper()
 		i := rowOf(p)
 		a.Ws.Git.Sel = i
-		a.chooseGit(a.GitRows(), i)
+		a.Git().chooseGit(a.Git().GitRows(), i)
 	}
 	if got := shown(); !slices.Equal(got, []string{"|c.md", "|harness/"}) || r.Status.Untracked != 2 {
 		t.Fatalf("收着的目录：%q（未跟踪 %d）", got, r.Status.Untracked)
@@ -52,27 +52,27 @@ func TestUntrackedDirExpand(t *testing.T) {
 
 	a.Ws.Git.hover = -1
 	pick("harness/")
-	a.OnChangeSelected(false)
+	a.Git().OnChangeSelected(false)
 	if len(a.Ws.Editor.Docs) != 0 || r.Panel.DirOpen["harness/"] {
 		t.Fatalf("选中目录行不开 Diff、不展开：%d 个标签，展开 %v", len(a.Ws.Editor.Docs), r.Panel.DirOpen)
 	}
-	a.OnChangeSelected(true) // 回车
+	a.Git().OnChangeSelected(true) // 回车
 	want := []string{"|c.md", "|harness/", "harness/|harness/a.md", "harness/|harness/sub/b.md"}
 	if got := shown(); !slices.Equal(got, want) || a.Ws.Git.Sel != rowOf("harness/") {
 		t.Fatalf("回车展开：%q，选中 %d", got, a.Ws.Git.Sel)
 	}
-	a.FoldGitDir(false)
+	a.Git().FoldGitDir(false)
 	if got := shown(); len(got) != 2 || a.Ws.Git.Sel != rowOf("harness/") {
 		t.Fatalf("← 收起：%q，选中 %d", got, a.Ws.Git.Sel)
 	}
-	a.FoldGitDir(true)
+	a.Git().FoldGitDir(true)
 	if got := shown(); !slices.Equal(got, want) {
 		t.Fatalf("→ 展开：%q", got)
 	}
 
 	pick("harness/sub/b.md")
-	a.OnChangeSelected(false)
-	d := a.CurrentDoc()
+	a.Git().OnChangeSelected(false)
+	d := a.Ed().CurrentDoc()
 	if d == nil || d.Kind != docs.Diff || d.Change.Kind != git.Untracked || d.Change.Path != "harness/sub/b.md" {
 		t.Fatalf("点子行开的标签：%+v", d)
 	}
@@ -80,7 +80,7 @@ func TestUntrackedDirExpand(t *testing.T) {
 	if string(d.Raw[0]) != "" || string(d.Raw[1]) != "b 的内容\n" {
 		t.Errorf("Diff 两边：%q / %q", d.Raw[0], d.Raw[1])
 	}
-	a.RefreshRepo(r, WhyManual)
+	a.Repos().RefreshRepo(r, WhyManual)
 	wait("重读", idle(r))
 	if d.Info == GoneNote || d.DiffModel == nil {
 		t.Errorf("重读后目录里的文件的 Diff 不该算没了：%q", d.Info)
@@ -88,22 +88,22 @@ func TestUntrackedDirExpand(t *testing.T) {
 	if a.Ws.Git.Sel != rowOf("harness/sub/b.md") {
 		t.Errorf("重读后选中该跟着标签：%d", a.Ws.Git.Sel)
 	}
-	a.FoldGitDir(false) // 子行上 ← 回到目录行，不收起
+	a.Git().FoldGitDir(false) // 子行上 ← 回到目录行，不收起
 	if a.Ws.Git.Sel != rowOf("harness/") || !r.Panel.DirOpen["harness/"] {
 		t.Errorf("子行上 ←：选中 %d，展开 %v", a.Ws.Git.Sel, r.Panel.DirOpen)
 	}
-	if !a.StepFile(-1) || a.CurrentDoc().Change.Path != "harness/a.md" {
-		t.Errorf("‹ 走到目录里的上一个文件：%+v", a.CurrentDoc().Change)
+	if !a.Ops().StepFile(-1) || a.Ed().CurrentDoc().Change.Path != "harness/a.md" {
+		t.Errorf("‹ 走到目录里的上一个文件：%+v", a.Ed().CurrentDoc().Change)
 	}
 
-	rows := a.GitRows()
+	rows := a.Git().GitRows()
 	n := len(a.Ws.Editor.Docs)
-	a.OpenDiffs([]ChangeRow{rows[rowOf("harness/")], rows[rowOf("c.md")]})
+	a.Git().OpenDiffs([]ChangeRow{rows[rowOf("harness/")], rows[rowOf("c.md")]})
 	if len(a.Ws.Editor.Docs) != n+1 || slices.ContainsFunc(a.Ws.Editor.Docs, func(d *docs.Doc) bool { return d.Change.Path == "harness/" }) {
 		t.Errorf("OpenDiffs 该跳过目录行：%v", titlesOf(a.Ws.Editor.Docs))
 	}
 
-	a.Stage(r, "harness/sub/b.md")
+	a.Ops().Stage(r, "harness/sub/b.md")
 	wait("暂存子行", func() bool { return idle(r)() && !r.Status.HasDirs() })
 	got := shown()
 	if !slices.Contains(got, "|harness/a.md") || slices.Contains(got, "|harness/") || slices.Contains(got, "harness/|harness/a.md") || r.Status.Untracked != 2 {

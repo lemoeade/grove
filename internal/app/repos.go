@@ -23,7 +23,7 @@ import (
 
 // AddRepoDir 把一个目录加进列表：目录在哪个 Git 仓库里就加哪个仓库的根
 // （只读的 rev-parse），不在仓库里就把它当普通文件夹加进来；已经在列表里的就只是选中它。
-func (a *App) AddRepoDir(dir string) error {
+func (rm ReposMod) AddRepoDir(dir string) error {
 	root, err := git.Toplevel(dir)
 	plain := err != nil && git.NotRepo(dir)
 	if err != nil && !plain {
@@ -32,37 +32,37 @@ func (a *App) AddRepoDir(dir string) error {
 	if plain {
 		root = filepath.Clean(dir)
 	}
-	if r := a.RepoFor(root); r != nil {
-		a.SelectRepo(slices.Index(a.Ws.Repos, r))
+	if r := rm.a.RepoFor(root); r != nil {
+		rm.a.SelectRepo(slices.Index(rm.a.Ws.Repos, r))
 		return nil
 	}
-	r := a.newRepo(root)
-	at := len(a.Ws.Repos)
-	if a.Ws.WsPath != "" && slices.Contains(a.Ws.WsRoots, root) {
-		at = a.wsSlot(root) // 移除过的工作区仓库放回它那组里（两组各排各的，CanMoveRepo）
+	r := rm.a.newRepo(root)
+	at := len(rm.a.Ws.Repos)
+	if rm.a.Ws.WsPath != "" && slices.Contains(rm.a.Ws.WsRoots, root) {
+		at = rm.wsSlot(root) // 移除过的工作区仓库放回它那组里（两组各排各的，CanMoveRepo）
 	}
-	a.Ws.Repos = slices.Insert(a.Ws.Repos, at, r)
-	if i := slices.Index(a.Ws.Hidden, root); i >= 0 {
-		a.Ws.Hidden = slices.Delete(a.Ws.Hidden, i, i+1)
-	} else if !slices.Contains(a.Ws.WsRoots, root) && !slices.Contains(a.Ws.Added, root) {
-		a.Ws.Added = append(a.Ws.Added, root)
+	rm.a.Ws.Repos = slices.Insert(rm.a.Ws.Repos, at, r)
+	if i := slices.Index(rm.a.Ws.Hidden, root); i >= 0 {
+		rm.a.Ws.Hidden = slices.Delete(rm.a.Ws.Hidden, i, i+1)
+	} else if !slices.Contains(rm.a.Ws.WsRoots, root) && !slices.Contains(rm.a.Ws.Added, root) {
+		rm.a.Ws.Added = append(rm.a.Ws.Added, root)
 	}
-	a.MarkDirty()
-	a.RefreshRepo(r, WhyOpen)
-	a.watchRepo(r)
-	a.wtReposChanged()
-	a.Ws.Tree.rowsChanged()
-	a.SelectRepo(at)
+	rm.a.MarkDirty()
+	rm.RefreshRepo(r, WhyOpen)
+	rm.watchRepo(r)
+	rm.wtReposChanged()
+	rm.a.Ws.Tree.rowsChanged()
+	rm.a.SelectRepo(at)
 	if plain {
-		a.Ws.Toast = i18n.Tf("已添加 %s（不是 Git 仓库）", r.Name)
+		rm.a.Ws.Toast = i18n.Tf("已添加 %s（不是 Git 仓库）", r.Name)
 	}
 	return nil
 }
 
 // RemoveRepo 把仓库从列表拿掉并关掉它的终端：工作区里的记成隐藏，
 // 自己加的从 added 里删掉。不动仓库本身，也不关它的标签。还有 git 写命令在跑或排队时先问（移除会中断它们）。
-func (a *App) RemoveRepo(r *Repo) {
-	if !slices.Contains(a.Ws.Repos, r) {
+func (rm ReposMod) RemoveRepo(r *Repo) {
+	if !slices.Contains(rm.a.Ws.Repos, r) {
 		return
 	}
 	if r.Ops.running != nil || len(r.Ops.Queue) > 0 {
@@ -70,100 +70,100 @@ func (a *App) RemoveRepo(r *Repo) {
 		if r.Ops.running != nil {
 			n++
 		}
-		a.Ask(i18n.Tf("从列表移除 %s？", r.Name), i18n.Tn("它还有 %d 条 git 操作在跑或排队，移除会中断它们。", n), i18n.T("中断并移除"), func() { a.removeRepo(r) })
+		rm.a.Ask(i18n.Tf("从列表移除 %s？", r.Name), i18n.Tn("它还有 %d 条 git 操作在跑或排队，移除会中断它们。", n), i18n.T("中断并移除"), func() { rm.removeRepo(r) })
 		return
 	}
-	a.removeRepo(r)
+	rm.removeRepo(r)
 }
 
-func (a *App) removeRepo(r *Repo) {
-	i := slices.Index(a.Ws.Repos, r)
+func (rm ReposMod) removeRepo(r *Repo) {
+	i := slices.Index(rm.a.Ws.Repos, r)
 	if i < 0 {
 		return
 	}
-	for _, d := range a.AllDocs() { // 编辑器区的终端标签跟着关（别的标签留着）
+	for _, d := range rm.a.Ed().AllDocs() { // 编辑器区的终端标签跟着关（别的标签留着）
 		if d.Kind == docs.Term && d.Root == r.Root {
-			a.RemoveDoc(d)
+			rm.a.Ed().RemoveDoc(d)
 		}
 	}
-	a.killTerms(r) // 后台的会话也关掉（关窗口、换工作区时只断开）
+	rm.a.Term().killTerms(r) // 后台的会话也关掉（关窗口、换工作区时只断开）
 	r.close()
 	r.unwatch()
-	a.Ws.Repos = slices.Delete(a.Ws.Repos, i, i+1)
-	a.dropUndo(r)
-	a.dropProblems(r.Root)
-	a.lspDropRoot(r.Root)
-	a.Ws.Tree.clearChosen()
-	a.Ws.Git.clearChosen()
-	if j := slices.Index(a.Ws.Added, r.Root); j >= 0 {
-		a.Ws.Added = slices.Delete(a.Ws.Added, j, j+1)
-	} else if !slices.Contains(a.Ws.Hidden, r.Root) {
-		a.Ws.Hidden = append(a.Ws.Hidden, r.Root)
+	rm.a.Ws.Repos = slices.Delete(rm.a.Ws.Repos, i, i+1)
+	rm.a.Tree().dropUndo(r)
+	rm.a.Probs().dropProblems(r.Root)
+	rm.a.LSP().lspDropRoot(r.Root)
+	rm.a.Ws.Tree.clearChosen()
+	rm.a.Ws.Git.clearChosen()
+	if j := slices.Index(rm.a.Ws.Added, r.Root); j >= 0 {
+		rm.a.Ws.Added = slices.Delete(rm.a.Ws.Added, j, j+1)
+	} else if !slices.Contains(rm.a.Ws.Hidden, r.Root) {
+		rm.a.Ws.Hidden = append(rm.a.Ws.Hidden, r.Root)
 	}
-	a.MarkDirty()
+	rm.a.MarkDirty()
 	switch {
-	case len(a.Ws.Repos) == 0:
-		a.Ws.Selected = 0
-	case a.Ws.Selected > i:
-		a.Ws.Selected--
-	case a.Ws.Selected >= len(a.Ws.Repos):
-		a.Ws.Selected = len(a.Ws.Repos) - 1
+	case len(rm.a.Ws.Repos) == 0:
+		rm.a.Ws.Selected = 0
+	case rm.a.Ws.Selected > i:
+		rm.a.Ws.Selected--
+	case rm.a.Ws.Selected >= len(rm.a.Ws.Repos):
+		rm.a.Ws.Selected = len(rm.a.Ws.Repos) - 1
 	}
-	a.Ws.Tree.rowsChanged()
-	a.wtReposChanged()
+	rm.a.Ws.Tree.rowsChanged()
+	rm.wtReposChanged()
 }
 
 // ShowAllRepos 把移除过的工作区仓库放回来，按工作区文件里的顺序排在前面。
-func (a *App) ShowAllRepos() {
-	if len(a.Ws.Hidden) == 0 {
+func (rm ReposMod) ShowAllRepos() {
+	if len(rm.a.Ws.Hidden) == 0 {
 		return
 	}
-	a.Ws.Hidden = nil
-	a.MarkDirty()
-	cur := a.Current()
-	ordered := make([]*Repo, 0, len(a.Ws.WsRoots)+len(a.Ws.Repos))
-	for _, root := range a.Ws.WsRoots {
-		r := a.RepoFor(root)
+	rm.a.Ws.Hidden = nil
+	rm.a.MarkDirty()
+	cur := rm.a.Current()
+	ordered := make([]*Repo, 0, len(rm.a.Ws.WsRoots)+len(rm.a.Ws.Repos))
+	for _, root := range rm.a.Ws.WsRoots {
+		r := rm.a.RepoFor(root)
 		if r == nil {
-			r = a.newRepo(root)
-			a.RefreshRepo(r, WhyOpen)
-			a.watchRepo(r)
+			r = rm.a.newRepo(root)
+			rm.RefreshRepo(r, WhyOpen)
+			rm.watchRepo(r)
 		}
 		ordered = append(ordered, r)
 	}
-	for _, r := range a.Ws.Repos {
+	for _, r := range rm.a.Ws.Repos {
 		if !slices.Contains(ordered, r) {
 			ordered = append(ordered, r)
 		}
 	}
-	a.Ws.Repos = ordered
-	if i := slices.Index(a.Ws.Repos, cur); i >= 0 {
-		a.Ws.Selected = i
+	rm.a.Ws.Repos = ordered
+	if i := slices.Index(rm.a.Ws.Repos, cur); i >= 0 {
+		rm.a.Ws.Selected = i
 	}
-	a.wtReposChanged()
-	a.Ws.Tree.rowsChanged()
+	rm.wtReposChanged()
+	rm.a.Ws.Tree.rowsChanged()
 }
 
 // InWsFile 是 r 属于工作区自己（.code-workspace 的 folders 里的、打开的文件夹下面找到的），不是"添加仓库"加进来的。
-func (a *App) InWsFile(r *Repo) bool {
-	return a.Ws.WsPath != "" && slices.Contains(a.Ws.WsRoots, r.Root)
+func (rm ReposMod) InWsFile(r *Repo) bool {
+	return rm.a.Ws.WsPath != "" && slices.Contains(rm.a.Ws.WsRoots, r.Root)
 }
 
 // CanMoveRepo 是仓库 r 能不能挪到 a.Repos 的下标 to：只在同一组里挪（工作区文件里的在前、"添加仓库"加的在后，
 // 打开工作区时就是这样排的，各排各的）。
-func (a *App) CanMoveRepo(r *Repo, to int) bool {
-	i := slices.Index(a.Ws.Repos, r)
-	return i >= 0 && to >= 0 && to < len(a.Ws.Repos) && to != i && a.InWsFile(a.Ws.Repos[to]) == a.InWsFile(r)
+func (rm ReposMod) CanMoveRepo(r *Repo, to int) bool {
+	i := slices.Index(rm.a.Ws.Repos, r)
+	return i >= 0 && to >= 0 && to < len(rm.a.Ws.Repos) && to != i && rm.InWsFile(rm.a.Ws.Repos[to]) == rm.InWsFile(r)
 }
 
 // RepoDrag 是文件树里拖着的仓库行（调顺序）：只有别的仓库行接它（和 TreeDrag 分开，目录行不接）。
 type RepoDrag struct{ Repo *Repo }
 
 // wsSlot 是工作区文件里的 root 放回列表时的下标：照文件里的先后插在工作区那组里。
-func (a *App) wsSlot(root string) int {
-	k, at := slices.Index(a.Ws.WsRoots, root), 0
-	for n, x := range a.Ws.Repos {
-		if j := slices.Index(a.Ws.WsRoots, x.Root); j >= 0 && j < k {
+func (rm ReposMod) wsSlot(root string) int {
+	k, at := slices.Index(rm.a.Ws.WsRoots, root), 0
+	for n, x := range rm.a.Ws.Repos {
+		if j := slices.Index(rm.a.Ws.WsRoots, x.Root); j >= 0 && j < k {
 			at = n + 1
 		}
 	}
@@ -171,8 +171,8 @@ func (a *App) wsSlot(root string) int {
 }
 
 // RepoNear 是把仓库 r 插到仓库 target 前面（after 为假）/ 后面时 r 的新下标；-1 是不认得。
-func (a *App) RepoNear(r, target *Repo, after bool) int {
-	i, j := slices.Index(a.Ws.Repos, r), slices.Index(a.Ws.Repos, target)
+func (rm ReposMod) RepoNear(r, target *Repo, after bool) int {
+	i, j := slices.Index(rm.a.Ws.Repos, r), slices.Index(rm.a.Ws.Repos, target)
 	if i < 0 || j < 0 || r == target {
 		return -1
 	}
@@ -186,63 +186,63 @@ func (a *App) RepoNear(r, target *Repo, after bool) int {
 }
 
 // CanMoveRepoNear 是把 r 拖到 target 的上半（after 为假）/ 下半松手会不会挪：同一组里、挪了位置才算（画插入线）。
-func (a *App) CanMoveRepoNear(r, target *Repo, after bool) bool {
-	return a.CanMoveRepo(r, a.RepoNear(r, target, after))
+func (rm ReposMod) CanMoveRepoNear(r, target *Repo, after bool) bool {
+	return rm.CanMoveRepo(r, rm.RepoNear(r, target, after))
 }
 
 // MoveRepo 把仓库 r 挪到 a.Repos 的下标 to（CanMoveRepo）：文件树、Git 栏、历史的仓库顺序都跟着。
 // 工作区文件里的那组写回 .code-workspace 的 folders 顺序（workspace.Reorder：只换那几项，别的原样；写不了就退回去），
 // "添加仓库"加的那组记进会话（added 的先后）；打开的是文件夹时它下面找到的那组只改内存。会话里按根路径记的（展开、标签……）不受影响。
-func (a *App) MoveRepo(r *Repo, to int) {
-	if !a.CanMoveRepo(r, to) {
+func (rm ReposMod) MoveRepo(r *Repo, to int) {
+	if !rm.CanMoveRepo(r, to) {
 		return
 	}
-	cur, old := a.Current(), slices.Clone(a.Ws.Repos)
-	i := slices.Index(a.Ws.Repos, r)
-	a.Ws.Repos = slices.Insert(slices.Delete(a.Ws.Repos, i, i+1), to, r)
-	switch info, err := os.Stat(a.Ws.WsPath); {
-	case !a.InWsFile(r):
+	cur, old := rm.a.Current(), slices.Clone(rm.a.Ws.Repos)
+	i := slices.Index(rm.a.Ws.Repos, r)
+	rm.a.Ws.Repos = slices.Insert(slices.Delete(rm.a.Ws.Repos, i, i+1), to, r)
+	switch info, err := os.Stat(rm.a.Ws.WsPath); {
+	case !rm.InWsFile(r):
 		var added []string
-		for _, x := range a.Ws.Repos {
-			if slices.Contains(a.Ws.Added, x.Root) {
+		for _, x := range rm.a.Ws.Repos {
+			if slices.Contains(rm.a.Ws.Added, x.Root) {
 				added = append(added, x.Root)
 			}
 		}
-		a.Ws.Added = added
-		a.MarkDirty()
+		rm.a.Ws.Added = added
+		rm.a.MarkDirty()
 	case err == nil && info.IsDir():
 		// 打开的是文件夹：下面找到的仓库没有文件可写，只改内存
 	default:
 		var roots []string
-		for _, x := range a.Ws.Repos {
-			if a.InWsFile(x) {
+		for _, x := range rm.a.Ws.Repos {
+			if rm.InWsFile(x) {
 				roots = append(roots, x.Root)
 			}
 		}
-		err = workspace.Reorder(a.Ws.WsPath, roots)
+		err = workspace.Reorder(rm.a.Ws.WsPath, roots)
 		if err == nil {
-			a.Ws.WsRoots, err = workspace.Load(a.Ws.WsPath)
+			rm.a.Ws.WsRoots, err = workspace.Load(rm.a.Ws.WsPath)
 		}
 		if err != nil {
-			a.Ws.Repos = old
-			a.Fail(i18n.T("没能写工作区文件"), err)
+			rm.a.Ws.Repos = old
+			rm.a.Fail(i18n.T("没能写工作区文件"), err)
 			return
 		}
 	}
-	a.Ws.Selected = max(slices.Index(a.Ws.Repos, cur), 0)
-	a.Ws.Tree.rowsChanged()
-	if !a.Filtering() {
-		if k := rowOf(a.TreeRows(), r, "", false); k >= 0 {
-			a.setTreeSel(k) // 光标跟着挪过去的仓库行
+	rm.a.Ws.Selected = max(slices.Index(rm.a.Ws.Repos, cur), 0)
+	rm.a.Ws.Tree.rowsChanged()
+	if !rm.a.Tree().Filtering() {
+		if k := rowOf(rm.a.Tree().TreeRows(), r, "", false); k >= 0 {
+			rm.a.Tree().setTreeSel(k) // 光标跟着挪过去的仓库行
 		}
 	}
 }
 
 // ChooseRepoDir 弹系统的选目录对话框，把选中的目录加进列表
 // （⇧⌘O、"仓库"菜单、侧栏的 + 按钮）。对话框会阻塞，所以在 goroutine 里开。
-func (a *App) ChooseRepoDir() {
-	win, open := a.W.Win, a.W.Host.OpenDialog
-	core.Go(wsScope(a), func(context.Context) ([]string, error) {
+func (rm ReposMod) ChooseRepoDir() {
+	win, open := rm.a.W.Win, rm.a.W.Host.OpenDialog
+	core.Go(wsScope(rm.a), func(context.Context) ([]string, error) {
 		return open(mygo.OpenDialogOptions{
 			Parent:      win,
 			Title:       i18n.T("添加仓库"),
@@ -257,12 +257,12 @@ func (a *App) ChooseRepoDir() {
 		}
 		var errs []string
 		for _, p := range paths {
-			if err := a.AddRepoDir(p); err != nil {
+			if err := rm.AddRepoDir(p); err != nil {
 				errs = append(errs, err.Error())
 			}
 		}
 		if len(errs) > 0 {
-			a.Fail(i18n.T("有目录没加进来"), humanErr(strings.Join(errs, "\n")))
+			rm.a.Fail(i18n.T("有目录没加进来"), humanErr(strings.Join(errs, "\n")))
 		}
 	})
 }
@@ -298,3 +298,9 @@ func ChangedIn(r *Repo, rel string) byte {
 	}
 	return 0
 }
+
+// ReposMod 是仓库模块：加载和刷新仓库、监听改动、就绪状态（38 个方法，原来挂在 App 上）。零值不能用：从 App.Repos() 拿。
+type ReposMod struct{ a *App }
+
+// Repos 是仓库模块：加载和刷新仓库、监听改动、就绪状态。
+func (a *App) Repos() ReposMod { return ReposMod{a} }

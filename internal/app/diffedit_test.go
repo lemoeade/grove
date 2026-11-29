@@ -22,25 +22,25 @@ func TestDiffEditInPlace(t *testing.T) {
 	m.Write("a.txt", "一\n二改\n三\n")
 	a, wait := newTestApp(t, wsFile(t, "diff", m.Root))
 	r := a.Ws.Repos[0]
-	a.RefreshRepo(r, WhyOpen)
+	a.Repos().RefreshRepo(r, WhyOpen)
 	wait("读状态", idle(r))
 	ch, ok := r.ChangeOf("a.txt")
 	if !ok || ch.Kind != git.Unstaged {
 		t.Fatalf("改动：%+v %v", ch, ok)
 	}
-	d := a.OpenDiff(r, ch, false)
+	d := a.Ed().OpenDiff(r, ch, false)
 	wait("读 diff", func() bool { return !d.Loading && d.DiffModel != nil })
 	edit := Find("diff.editInPlace")
-	if !a.CanEditDiff(d) || DiffEditing(d) || !a.CanRun(edit) || edit.Checked(a) {
-		t.Fatalf("未暂存的 diff 应能就地编辑：can=%v editing=%v", a.CanEditDiff(d), DiffEditing(d))
+	if !a.Ops().CanEditDiff(d) || DiffEditing(d) || !a.CanRun(edit) || edit.Checked(a) {
+		t.Fatalf("未暂存的 diff 应能就地编辑：can=%v editing=%v", a.Ops().CanEditDiff(d), DiffEditing(d))
 	}
 	a.Exec("diff.editInPlace")
-	if a.CurrentDoc() != d || d.EditDoc == nil || d.EditDoc.Kind != docs.File || !d.Pinned || !edit.Checked(a) {
-		t.Fatalf("编辑：焦点应留在 diff 上、diff 固定下来，后面开一个文件标签：cur=%v pinned=%v edit=%+v", a.CurrentDoc() == d, d.Pinned, d.EditDoc)
+	if a.Ed().CurrentDoc() != d || d.EditDoc == nil || d.EditDoc.Kind != docs.File || !d.Pinned || !edit.Checked(a) {
+		t.Fatalf("编辑：焦点应留在 diff 上、diff 固定下来，后面开一个文件标签：cur=%v pinned=%v edit=%+v", a.Ed().CurrentDoc() == d, d.Pinned, d.EditDoc)
 	}
 	f := d.EditDoc
 	wait("读文件", func() bool { return f.Buf != nil && !f.Loading })
-	a.BindDiffEdit(d)
+	a.Ops().BindDiffEdit(d)
 	if !d.DiffModel.Editable || d.DiffModel.New != f.Buf {
 		t.Fatal("新的一边应是文件标签的缓冲区")
 	}
@@ -60,7 +60,7 @@ func TestDiffEditInPlace(t *testing.T) {
 
 	// 关掉编辑：文件标签留着，diff 退回只看
 	a.Exec("diff.editInPlace")
-	a.BindDiffEdit(d)
+	a.Ops().BindDiffEdit(d)
 	if DiffEditing(d) || d.DiffModel.Editable {
 		t.Fatal("退出编辑后应只看")
 	}
@@ -75,25 +75,25 @@ func TestDiffEditInPlace(t *testing.T) {
 
 	// 再开，然后把文件标签关了：退回只看
 	a.Exec("diff.editInPlace")
-	a.BindDiffEdit(d)
+	a.Ops().BindDiffEdit(d)
 	if !d.DiffModel.Editable {
 		t.Fatal("再开应能编辑")
 	}
-	a.RemoveDoc(f)
-	a.BindDiffEdit(d)
+	a.Ed().RemoveDoc(f)
+	a.Ops().BindDiffEdit(d)
 	if d.EditDoc != nil || d.DiffModel != nil && d.DiffModel.Editable {
 		t.Fatal("文件标签关了应退回只看")
 	}
 
 	// 已暂存的不能改
 	m.Git("add", "a.txt")
-	a.RefreshRepo(r, WhyOpen)
+	a.Repos().RefreshRepo(r, WhyOpen)
 	wait("读状态", idle(r))
 	st, _ := r.ChangeOf("a.txt")
-	ds := a.OpenDiff(r, st, true)
+	ds := a.Ed().OpenDiff(r, st, true)
 	wait("读 diff", func() bool { return !ds.Loading && ds.DiffModel != nil })
-	if st.Kind != git.Staged || a.CanEditDiff(ds) || a.CanRun(edit) {
-		t.Fatalf("已暂存的 diff 不该能改：%+v can=%v", st, a.CanEditDiff(ds))
+	if st.Kind != git.Staged || a.Ops().CanEditDiff(ds) || a.CanRun(edit) {
+		t.Fatalf("已暂存的 diff 不该能改：%+v can=%v", st, a.Ops().CanEditDiff(ds))
 	}
 }
 

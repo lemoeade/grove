@@ -22,12 +22,12 @@ import (
 // 换完在内存里重搜改过的文件，结果列表跟着变。
 
 // ShowReplace 打开搜索页并显示替换那一行（⇧⌘H）：搜索框里有字就把焦点给替换框。
-func (a *App) ShowReplace() {
-	a.ShowSearch()
-	s := &a.Ws.Search
+func (sm SearchMod) ShowReplace() {
+	sm.ShowSearch()
+	s := &sm.a.Ws.Search
 	s.Replacing = true
 	if s.Query.Text != "" {
-		a.RequestFocus(FocusReplace)
+		sm.a.Win().RequestFocus(FocusReplace)
 	}
 }
 
@@ -46,16 +46,16 @@ func (s *SearchState) Preview(i int) string {
 }
 
 // ReplaceOne 换掉第 i 处（行上的按钮、⌘↩、右键菜单），不问。
-func (a *App) ReplaceOne(i int) { a.ReplaceMatches([]int{i}) }
+func (sm SearchMod) ReplaceOne(i int) { sm.ReplaceMatches([]int{i}) }
 
 // ReplaceFile 换掉第 i 处所在的文件里没排除的全部，不问。
-func (a *App) ReplaceFile(i int) {
-	s := &a.Ws.Search
+func (sm SearchMod) ReplaceFile(i int) {
+	s := &sm.a.Ws.Search
 	if i < 0 || i >= len(s.Res.Matches) {
 		return
 	}
 	lo, hi := s.fileRange(i)
-	a.ReplaceMatches(s.kept(lo, hi))
+	sm.ReplaceMatches(s.kept(lo, hi))
 }
 
 // FileCount 是第 i 处所在的文件里没排除的有几处。
@@ -78,8 +78,8 @@ func (s *SearchState) kept(lo, hi int) []int {
 }
 
 // ReplaceAll 把没排除的全部换掉（"全部替换"按钮、替换框里回车）：先问，说清几处、几个文件、几个仓库，没开着的直接写盘。
-func (a *App) ReplaceAll() {
-	s := &a.Ws.Search
+func (sm SearchMod) ReplaceAll() {
+	s := &sm.a.Ws.Search
 	if !s.CanReplace() {
 		return
 	}
@@ -97,13 +97,13 @@ func (a *App) ReplaceAll() {
 		title = i18n.Tn("删掉这 %d 处？", len(idx))
 	}
 	ver := s.ver
-	a.Ask(title, i18n.Tn("%d 个文件，%d 个仓库。没开着的文件直接写进磁盘：换完可以点摘要行的“撤销上次替换”写回，或用 Git 栏的 diff 看、不要了就丢弃。", len(files), len(repos)),
+	sm.a.Ask(title, i18n.Tn("%d 个文件，%d 个仓库。没开着的文件直接写进磁盘：换完可以点摘要行的“撤销上次替换”写回，或用 Git 栏的 diff 看、不要了就丢弃。", len(files), len(repos)),
 		i18n.T("全部替换"), func() {
-			if a.Ws.Search.ver != ver {
-				a.Ws.Toast = i18n.T("搜索结果变了，没有替换；再看一眼再换")
+			if sm.a.Ws.Search.ver != ver {
+				sm.a.Ws.Toast = i18n.T("搜索结果变了，没有替换；再看一眼再换")
 				return
 			}
-			a.ReplaceMatches(idx)
+			sm.ReplaceMatches(idx)
 		})
 }
 
@@ -125,8 +125,8 @@ type replaced struct {
 }
 
 // ReplaceMatches 把 Res.Matches 里下标为 idx 的几处（排除了的跳过）换成 Replace，按文件一个个来，一个出错接着换别的。
-func (a *App) ReplaceMatches(idx []int) {
-	s := &a.Ws.Search
+func (sm SearchMod) ReplaceMatches(idx []int) {
+	s := &sm.a.Ws.Search
 	if !s.CanReplace() {
 		return
 	}
@@ -156,7 +156,7 @@ func (a *App) ReplaceMatches(idx []int) {
 	var results []replaced
 	fresh := map[fileKey][]search.Match{}
 	for _, g := range groups {
-		res := a.replaceIn(g.root, g.path, g.ms)
+		res := sm.replaceIn(g.root, g.path, g.ms)
 		results = append(results, res)
 		if !res.keep {
 			fresh[fileKey{g.root, g.path}] = res.fresh
@@ -164,16 +164,16 @@ func (a *App) ReplaceMatches(idx []int) {
 	}
 	s.splice(fresh)
 	big := s.noteUndo(results)
-	a.reportReplace(results)
+	sm.reportReplace(results)
 	if big {
-		a.Ws.Toast += i18n.Tf("；这次太大（原文件合计超过 %d MB），不能撤销", MaxUndoReplace>>20)
+		sm.a.Ws.Toast += i18n.Tf("；这次太大（原文件合计超过 %d MB），不能撤销", MaxUndoReplace>>20)
 	}
 }
 
 // replaceIn 换掉一个文件里的 ms：开着、能编辑的改缓冲区，否则读盘、换好写回；换完在内存里重搜这个文件。
-func (a *App) replaceIn(root, rel string, ms []search.Match) replaced {
-	s := &a.Ws.Search
-	res := replaced{repo: a.RepoFor(root), path: rel}
+func (sm SearchMod) replaceIn(root, rel string, ms []search.Match) replaced {
+	s := &sm.a.Ws.Search
+	res := replaced{repo: sm.a.RepoFor(root), path: rel}
 	if res.repo == nil {
 		res.keep, res.err = true, errors.New(i18n.Tf("%s 已经不在列表里了", ms[0].Repo))
 		return res
@@ -182,7 +182,7 @@ func (a *App) replaceIn(root, rel string, ms []search.Match) replaced {
 		data, out []byte
 		edits     []search.Edit
 	)
-	d := a.openDocAt(root, rel)
+	d := sm.openDocAt(root, rel)
 	switch {
 	case d != nil && !d.Editable():
 		res.keep, res.readonly = true, true
@@ -268,8 +268,8 @@ func (a *App) replaceIn(root, rel string, ms []search.Match) replaced {
 }
 
 // openDocAt 是所有组里开着的、读好了的这个文件的标签。
-func (a *App) openDocAt(root, rel string) *docs.Doc {
-	for _, d := range a.AllDocs() {
+func (sm SearchMod) openDocAt(root, rel string) *docs.Doc {
+	for _, d := range sm.a.Ed().AllDocs() {
 		if d.Kind == docs.File && d.Root == root && d.Rel == rel && d.Buf != nil {
 			return d
 		}
@@ -328,8 +328,8 @@ func (s *SearchState) splice(fresh map[fileKey][]search.Match) {
 }
 
 // reportReplace 说换了多少（提示），记进输出栏（每个仓库一条），刷新写过盘的仓库的 Git 状态；有出错的弹出来。
-func (a *App) reportReplace(results []replaced) {
-	s := &a.Ws.Search
+func (sm SearchMod) reportReplace(results []replaced) {
+	s := &sm.a.Ws.Search
 	var done, files, stale, dirty, readonly int
 	var fails, encs []string // encs：因为编码只读的文件各是哪种（去重，按出现的顺序）
 	encRO := 0
@@ -380,43 +380,43 @@ func (a *App) reportReplace(results []replaced) {
 			l.lines = append(l.lines, i18n.Tf("%s：%d 处", r.path, r.done))
 		}
 		if r.wrote {
-			a.RefreshRepo(r.repo, WhyFileOp)
+			sm.a.Repos().RefreshRepo(r.repo, WhyFileOp)
 		}
 	}
 	for _, r := range order {
 		if l := logs[r]; len(l.lines) > 0 {
-			a.Log(r, i18n.Tn("替换 “%s” → “%s”：%d 处 / %d 个文件", s.resQ.Text, s.Replace, l.n, l.files), strings.Join(l.lines, "\n"), l.failed)
+			sm.a.Log(r, i18n.Tn("替换 “%s” → “%s”：%d 处 / %d 个文件", s.resQ.Text, s.Replace, l.n, l.files), strings.Join(l.lines, "\n"), l.failed)
 		}
 	}
 	switch {
 	case done > 0:
-		a.Ws.Toast = i18n.Tn("替换了 %d 处，%d 个文件", done, files)
+		sm.a.Ws.Toast = i18n.Tn("替换了 %d 处，%d 个文件", done, files)
 	case stale > 0:
-		a.Ws.Toast = i18n.Tn("这 %d 处在搜完后变了，没动", stale)
+		sm.a.Ws.Toast = i18n.Tn("这 %d 处在搜完后变了，没动", stale)
 		stale = 0
 	case encRO > 0:
-		a.Ws.Toast = i18n.Tn("%d 个文件因为编码只读（%s），没换", encRO, i18n.List(encs))
+		sm.a.Ws.Toast = i18n.Tn("%d 个文件因为编码只读（%s），没换", encRO, i18n.List(encs))
 		encRO = 0
 	case readonly > 0:
-		a.Ws.Toast = i18n.T("只读的文件没动")
+		sm.a.Ws.Toast = i18n.T("只读的文件没动")
 		readonly = 0
 	default:
-		a.Ws.Toast = ""
+		sm.a.Ws.Toast = ""
 	}
 	if stale > 0 {
-		a.Ws.Toast += i18n.Tn("；%d 处在搜完后变了，没动", stale)
+		sm.a.Ws.Toast += i18n.Tn("；%d 处在搜完后变了，没动", stale)
 	}
 	if encRO > 0 {
-		a.Ws.Toast += i18n.Tn("；%d 个文件因为编码只读（%s），没换", encRO, i18n.List(encs))
+		sm.a.Ws.Toast += i18n.Tn("；%d 个文件因为编码只读（%s），没换", encRO, i18n.List(encs))
 	}
 	if readonly > 0 {
-		a.Ws.Toast += i18n.Tn("；%d 个文件只读，没动", readonly)
+		sm.a.Ws.Toast += i18n.Tn("；%d 个文件只读，没动", readonly)
 	}
 	if dirty > 0 {
-		a.Ws.Toast += i18n.Tn("；%d 个文件在编辑器里改了，还没保存", dirty)
+		sm.a.Ws.Toast += i18n.Tn("；%d 个文件在编辑器里改了，还没保存", dirty)
 	}
 	if len(fails) > 0 {
 		slices.Sort(fails)
-		a.Fail(i18n.T("替换失败"), errors.New(strings.Join(fails, "\n")))
+		sm.a.Fail(i18n.T("替换失败"), errors.New(strings.Join(fails, "\n")))
 	}
 }

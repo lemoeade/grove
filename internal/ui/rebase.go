@@ -28,44 +28,52 @@ var rebaseKeys = []struct {
 // rebaseKeyNames 是菜单里每个动作后面括的键。
 var rebaseKeyNames = [...]string{"P", "R", "S", "F", "D", "E"}
 
-// rebaseContentActs 是 rebaseContent 要应用做的事（*app.App 满足它）。
-type rebaseContentActs interface {
+// rebaseContentEdActs 是 rebaseContent 要编辑器模块做的事（app.EdMod 满足它）。
+type rebaseContentEdActs interface {
 	CloseDoc(d *docs.Doc)
-	MoveRebaseStep(p *docs.RebasePlan, i int, by int)
 	RepoOf(d *docs.Doc) *app.Repo
+}
+
+// rebaseContentOpsActs 是 rebaseContent 要Git 操作模块做的事（app.OpsMod 满足它）。
+type rebaseContentOpsActs interface {
+	MoveRebaseStep(p *docs.RebasePlan, i int, by int)
 	ResetRebase(p *docs.RebasePlan)
 	SetRebaseAction(p *docs.RebasePlan, i int, x docs.RebaseAction)
 	StartRebase(d *docs.Doc)
+}
+
+// rebaseContentWinActs 是 rebaseContent 要窗口模块做的事（app.WinMod 满足它）。
+type rebaseContentWinActs interface {
 	TakeFocus(to app.FocusTarget) bool
 }
 
 // rebaseContent 是交互式变基向导标签的内容；focused 是它在有键盘的那组。
-func rebaseContent(set *workspace.Settings, ws *wsView, act rebaseContentActs, c *wui.Context, d *docs.Doc, focused bool) {
+func rebaseContent(set *workspace.Settings, ws *wsView, actEd rebaseContentEdActs, actOps rebaseContentOpsActs, actWin rebaseContentWinActs, c *wui.Context, d *docs.Doc, focused bool) {
 	p := d.Rebase
 	p.Defaults()
 	rl := &viewOf(d).rebaseList
 	locked := p.Running || p.Stopped
-	rebaseBar(act.RepoOf, c, d)
+	rebaseBar(actEd.RepoOf, c, d)
 	rl.Selected = &p.Sel
 	rl.Key = func(i int) any { return p.Steps[i].Commit.Hash } // 挪行时信息框跟着它的提交
 	l := newListLook(set, c, 0)
 	l.build(c, func() {
 		wui.List(c, rl, len(p.Steps)).Label(i18n.T("交互式变基的提交")).Grow(1).MinHeight(0).PaddingX(6).PaddingY(4).Rows(l.rows(func(row wui.ListRow) {
-			rebaseRow(set, ws, act.MoveRebaseStep, act.SetRebaseAction, row, p, row.Index, locked)
+			rebaseRow(set, ws, actOps.MoveRebaseStep, actOps.SetRebaseAction, row, p, row.Index, locked)
 		}))
 	})
 	// 只在列表自己有键盘时登记：信息框里打字时 P、S 是字
 	if !locked && rl.Focused(c) {
-		rl.OnShortcut(c, wui.Alt, wui.KeyUp, func() { act.MoveRebaseStep(p, p.Sel, -1) })
-		rl.OnShortcut(c, wui.Alt, wui.KeyDown, func() { act.MoveRebaseStep(p, p.Sel, 1) })
+		rl.OnShortcut(c, wui.Alt, wui.KeyUp, func() { actOps.MoveRebaseStep(p, p.Sel, -1) })
+		rl.OnShortcut(c, wui.Alt, wui.KeyDown, func() { actOps.MoveRebaseStep(p, p.Sel, 1) })
 		for _, k := range rebaseKeys {
-			rl.OnShortcut(c, 0, k.key, func() { act.SetRebaseAction(p, p.Sel, k.x) })
+			rl.OnShortcut(c, 0, k.key, func() { actOps.SetRebaseAction(p, p.Sel, k.x) })
 		}
 	}
-	if focused && act.TakeFocus(app.FocusEditor) {
+	if focused && actWin.TakeFocus(app.FocusEditor) {
 		rl.Focus(c)
 	}
-	rebaseFooter(act, c, d)
+	rebaseFooter(actEd, actOps, c, d)
 }
 
 // rebaseRow 是计划里的一步。
@@ -162,19 +170,23 @@ func rebaseBar(repoOf func(d *docs.Doc) *app.Repo, c *wui.Context, d *docs.Doc) 
 	})
 }
 
-// rebaseFooterActs 是 rebaseFooter 要应用做的事（*app.App 满足它）。
-type rebaseFooterActs interface {
+// rebaseFooterEdActs 是 rebaseFooter 要编辑器模块做的事（app.EdMod 满足它）。
+type rebaseFooterEdActs interface {
 	CloseDoc(d *docs.Doc)
 	RepoOf(d *docs.Doc) *app.Repo
+}
+
+// rebaseFooterOpsActs 是 rebaseFooter 要Git 操作模块做的事（app.OpsMod 满足它）。
+type rebaseFooterOpsActs interface {
 	ResetRebase(p *docs.RebasePlan)
 	StartRebase(d *docs.Doc)
 }
 
 // rebaseFooter 是向导底下一栏：几个提交变几个、推送过几个、要不要自动贮藏，"开始变基 / 重置 / 关闭"。
-func rebaseFooter(act rebaseFooterActs, c *wui.Context, d *docs.Doc) {
+func rebaseFooter(actEd rebaseFooterEdActs, actOps rebaseFooterOpsActs, c *wui.Context, d *docs.Doc) {
 	t := c.Theme()
 	p := d.Rebase
-	r := act.RepoOf(d)
+	r := actEd.RepoOf(d)
 	wui.Row(c).Padding(6, 10).Gap(8).AlignItems(wui.Center).Shrink(0).BorderWidth(1, 0, 0, 0).BorderColor(t.Border).Children(func() {
 		wui.Column(c).Gap(2).Grow(1).MinWidth(0).Children(func() {
 			wui.Row(c).Gap(10).AlignItems(wui.Center).Children(func() {
@@ -193,7 +205,7 @@ func rebaseFooter(act rebaseFooterActs, c *wui.Context, d *docs.Doc) {
 		if !p.Stopped {
 			why := app.RebaseProblem(p)
 			if iconAction(c.Key("start"), iconPlay, i18n.T("开始变基"), i18n.T("先问一次，再跑 git rebase -i --autostash"), why, t.Accent) {
-				act.StartRebase(d)
+				actOps.StartRebase(d)
 			}
 			resetWhy := ""
 			switch {
@@ -203,7 +215,7 @@ func rebaseFooter(act rebaseFooterActs, c *wui.Context, d *docs.Doc) {
 				resetWhy = i18n.T("还没改过")
 			}
 			if iconAction(c.Key("reset"), iconUndo, i18n.T("重置"), i18n.T("换回全是 pick、原来的顺序"), resetWhy, wui.Transparent) {
-				act.ResetRebase(p)
+				actOps.ResetRebase(p)
 			}
 		}
 		closeWhy := ""
@@ -211,7 +223,7 @@ func rebaseFooter(act rebaseFooterActs, c *wui.Context, d *docs.Doc) {
 			closeWhy = i18n.T("正在变基")
 		}
 		if iconAction(c.Key("close"), iconClose, i18n.T("关闭"), i18n.T("关掉向导（什么都不改）"), closeWhy, wui.Transparent) {
-			act.CloseDoc(d)
+			actEd.CloseDoc(d)
 		}
 	})
 }

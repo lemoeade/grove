@@ -16,13 +16,13 @@ func TestWebHostSetting(t *testing.T) {
 	testutil.GitOut(t, root, "remote", "add", "origin", "git@git.corp.test:team/sub/demo.git")
 	a, wait := newTestApp(t, ws)
 	r := a.Current()
-	a.RefreshRepo(r, WhyManual)
+	a.Repos().RefreshRepo(r, WhyManual)
 	wait("读状态", idle(r))
-	if w := a.WebOf(r); w.Kind != git.WebGeneric || w.Site() != "git.corp.test" || w.Commit("abc") != "https://git.corp.test/team/sub/demo/commit/abc" {
+	if w := a.Git().WebOf(r); w.Kind != git.WebGeneric || w.Site() != "git.corp.test" || w.Commit("abc") != "https://git.corp.test/team/sub/demo/commit/abc" {
 		t.Fatalf("自动认：%+v %s", w, w.Commit("abc"))
 	}
 	a.W.Shared.Settings.WebHosts = []workspace.WebHost{{Host: "GIT.corp.test", Kind: "gitlab"}}
-	w := a.WebOf(r)
+	w := a.Git().WebOf(r)
 	if w.Kind != git.WebGitLab || w.Site() != "GitLab" || w.Commit("abc") != "https://git.corp.test/team/sub/demo/-/commit/abc" ||
 		w.File("main", "a.txt", false) != "https://git.corp.test/team/sub/demo/-/blob/main/a.txt" {
 		t.Errorf("设置指定 GitLab：%+v", w)
@@ -31,20 +31,20 @@ func TestWebHostSetting(t *testing.T) {
 		t.Error("设置不该改读到的远程本身")
 	}
 
-	d := a.OpenFile(r, "README.md", true)
+	d := a.Ed().OpenFile(r, "README.md", true)
 	wait("读 README", func() bool { return !d.Loading })
 	d.SetSelections(text.Selection{Anchor: d.Buf.Offset(text.Pos{Line: 0}), Head: d.Buf.Offset(text.Pos{Line: 2})})
-	u, ok := a.WebLines(d)
+	u, ok := a.Git().WebLines(d)
 	if !ok || u != "https://git.corp.test/team/sub/demo/-/blob/HEAD/README.md#L1-2" {
 		t.Errorf("这几行：%q %v（选到第 3 行行首，不算第 3 行）", u, ok)
 	}
 	d.SetSelections(text.Selection{Anchor: d.Buf.Offset(text.Pos{Line: 2, Col: 1}), Head: d.Buf.Offset(text.Pos{Line: 2, Col: 1})})
-	if u, _ := a.WebLines(d); u != "https://git.corp.test/team/sub/demo/-/blob/HEAD/README.md#L3" {
+	if u, _ := a.Git().WebLines(d); u != "https://git.corp.test/team/sub/demo/-/blob/HEAD/README.md#L3" {
 		t.Errorf("光标那一行：%q", u)
 	}
-	da := a.OpenFile(r, "a.txt", true)
+	da := a.Ed().OpenFile(r, "a.txt", true)
 	wait("读 a.txt", func() bool { return !da.Loading })
-	if _, ok := a.WebLines(da); ok {
+	if _, ok := a.Git().WebLines(da); ok {
 		t.Error("工作区里改过的文件，行号对不上网页，该灰")
 	}
 }

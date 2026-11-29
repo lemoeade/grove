@@ -74,13 +74,13 @@ type treeDiff struct {
 
 // startTreeDiff 是这次刷新能不能只看变了的地方：能就返回要在后台跑的 treeDiff，不能（要整棵读）为 nil。
 // 普通文件夹、显示着被忽略的文件、树还没读完或读失败了都整棵读。
-func (a *App) startTreeDiff(r *Repo, h fileHints) *treeDiff {
+func (tr TreeMod) startTreeDiff(r *Repo, h fileHints) *treeDiff {
 	t := &r.Files
-	if h.full || len(h.dirs)+len(h.files) == 0 || r.Plain || a.Ws.Tree.ignoredOn || !t.Loaded || t.Loading || t.Err != nil || t.Root == nil {
+	if h.full || len(h.dirs)+len(h.files) == 0 || r.Plain || tr.a.Ws.Tree.ignoredOn || !t.Loaded || t.Loading || t.Err != nil || t.Root == nil {
 		return nil
 	}
 	return &treeDiff{snap: &files.Tree{Root: t.Root, Links: maps.Clone(t.Links)}, gen: t.Gen.Count(), hints: h, nested: r.Wt.nested,
-		lazy: t.Count > files.MaxEmptyScan, exclude: r.Tree.exclude, excludeKey: r.Tree.excludeKey, base: a.excludeBase()}
+		lazy: t.Count > files.MaxEmptyScan, exclude: r.Tree.exclude, excludeKey: r.Tree.excludeKey, base: tr.excludeBase()}
 }
 
 // run 在后台对一遍磁盘：多出来的文件问一次 git（一个进程）是不是要列（被忽略的不列），新目录里有要列的就整棵读。
@@ -158,19 +158,19 @@ func emptyIn(ctx context.Context, root string, removed, newDirs []string, lazy b
 }
 
 // apply 回到主线程把算出来的改动放进树。算的时候树整棵读过或正在读：以整棵的为准（那次是在变化之后开始的）。
-func (a *App) applyTreeDiff(r *Repo, d *treeDiff) {
+func (tr TreeMod) applyTreeDiff(r *Repo, d *treeDiff) {
 	t := &r.Files
 	if !t.Gen.Is(d.gen) || t.Loading || !t.Loaded {
 		return
 	}
 	if d.full {
-		a.LoadFiles(r)
+		tr.LoadFiles(r)
 		return
 	}
 	made := t.AddEmpty(d.empty) // 先记进 Extra：去掉文件后空了的目录 Apply 就不收掉
 	if t.Apply(d.added, d.removed, d.unlinked, d.links) || made {
-		if a.Ws.Tree.Edit != nil && a.Ws.Tree.Edit.Repo == r {
-			a.selectEditRow() // 输入框那行跟着挪了
+		if tr.a.Ws.Tree.Edit != nil && tr.a.Ws.Tree.Edit.Repo == r {
+			tr.selectEditRow() // 输入框那行跟着挪了
 		}
 	}
 }

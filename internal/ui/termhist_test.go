@@ -28,7 +28,7 @@ func TestTermHistSaveRestore(t *testing.T) {
 	typeLine(t, tt, p, "seq 1 $((60000-1))", "59999")
 	typeLine(t, tt, p, "echo hello-$((6*7))", "hello-42")
 	start := time.Now()
-	a.NoteTermDirs()
+	a.Term().NoteTermDirs()
 	took := time.Since(start)
 	a.Flush()
 	st, err := uitest.LoadState(state)

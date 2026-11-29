@@ -19,10 +19,10 @@ func TestBottomMaximize(t *testing.T) {
 	_, ws := testutil.TempRepo(t)
 	a, tt, wait := newUI(t, ws, "")
 	r := a.Ws.Repos[0]
-	a.RefreshRepo(r, app.WhyManual)
+	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
-	a.OpenFile(r, "a.txt", true)
-	wait("a.txt", func() bool { return !a.CurrentDoc().Loading })
+	a.Ed().OpenFile(r, "a.txt", true)
+	wait("a.txt", func() bool { return !a.Ed().CurrentDoc().Loading })
 	tt.Frame()
 	find := func(label string) wui.Rect {
 		t.Helper()
@@ -38,8 +38,8 @@ func TestBottomMaximize(t *testing.T) {
 
 	tt.Key(wui.Cmd|wui.Shift, wui.KeyJ)
 	tt.Frame()
-	if !a.BottomMaxed() || a.W.Lay.BottomH != h {
-		t.Fatalf("⇧⌘J 后应最大化、BottomH 不变: max=%v H=%v→%v", a.BottomMaxed(), h, a.W.Lay.BottomH)
+	if !a.Win().BottomMaxed() || a.W.Lay.BottomH != h {
+		t.Fatalf("⇧⌘J 后应最大化、BottomH 不变: max=%v H=%v→%v", a.Win().BottomMaxed(), h, a.W.Lay.BottomH)
 	}
 	for _, gone := range []string{"标签 a.txt", "调整底栏高度", maxTip} {
 		if _, ok := tt.Find(gone); ok {
@@ -51,12 +51,12 @@ func TestBottomMaximize(t *testing.T) {
 		t.Errorf("最大化后底栏标题行在 y=%.0f，原来编辑区顶 y=%.0f、底栏标题行 y=%.0f", got.Y, tab.Y, out.Y)
 	}
 	mustClick(t, tt, restoreTip)
-	if a.BottomMaxed() || find("输出").Y != out.Y {
+	if a.Win().BottomMaxed() || find("输出").Y != out.Y {
 		t.Fatalf("点还原后应回到原来的高度")
 	}
 
 	// 双击标题行的空白处切换
-	probs := find(problemsTabLabel(a.ProblemList))
+	probs := find(problemsTabLabel(a.Probs().ProblemList))
 	dbl := func() {
 		tt.Advance(time.Second)
 		x, y := probs.X+probs.W+60, probs.Y+probs.H/2
@@ -65,13 +65,13 @@ func TestBottomMaximize(t *testing.T) {
 		tt.Frame()
 	}
 	dbl()
-	if !a.BottomMaxed() {
+	if !a.Win().BottomMaxed() {
 		t.Fatal("双击标题行空白处应最大化")
 	}
 	// 打开文件（快速打开、文件树、搜索结果都走 SelectDoc）自动还原
-	a.OpenFile(r, "README.md", true)
+	a.Ed().OpenFile(r, "README.md", true)
 	tt.Frame()
-	if a.BottomMaxed() {
+	if a.Win().BottomMaxed() {
 		t.Fatal("打开文件后应还原")
 	}
 
@@ -81,7 +81,7 @@ func TestBottomMaximize(t *testing.T) {
 	tt.Frame()
 	tt.Key(wui.Cmd, wui.KeyJ)
 	tt.Frame()
-	if a.BottomMaxed() || !uitest.BottomBar(a) {
+	if a.Win().BottomMaxed() || !uitest.BottomBar(a) {
 		t.Fatal("关掉再打开底栏应是普通高度")
 	}
 	// 底栏关着时执行：打开并直接最大化
@@ -89,7 +89,7 @@ func TestBottomMaximize(t *testing.T) {
 	tt.Frame()
 	tt.Key(wui.Cmd|wui.Shift, wui.KeyJ)
 	tt.Frame()
-	if !uitest.BottomBar(a) || !a.BottomMaxed() {
+	if !uitest.BottomBar(a) || !a.Win().BottomMaxed() {
 		t.Fatal("底栏关着时 ⇧⌘J 应打开并最大化")
 	}
 	a.Exec("view.maximizeBottom")

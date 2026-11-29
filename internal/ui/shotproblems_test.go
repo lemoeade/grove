@@ -53,25 +53,25 @@ func TestScreenshotProblems(t *testing.T) {
 		"Shell": fake("shellcheck", "deploy.sh:4:15: note: Double quote to prevent globbing and word splitting. [SC2086]\n") + " -f gcc {file}",
 	}
 	r1, r2 := a.Ws.Repos[0], a.Ws.Repos[1]
-	sh := a.OpenFile(r1, "deploy.sh", true)
-	api := a.OpenFile(r2, "src/api.ts", true)
-	cart := a.OpenFile(r1, "src/cart/cart.go", true)
+	sh := a.Ed().OpenFile(r1, "deploy.sh", true)
+	api := a.Ed().OpenFile(r2, "src/api.ts", true)
+	cart := a.Ed().OpenFile(r1, "src/cart/cart.go", true)
 	wait("读好", func() bool {
 		tt.Frame()
 		return uitest.Ready(cart) && sh.Buf != nil && !sh.Loading && api.Buf != nil && !api.Loading
 	})
 	for _, d := range []*docs.Doc{sh, api, cart} {
-		a.Lint(d)
-		wait("检查完", func() bool { return len(a.LintRunning()) == 0 })
+		a.Probs().Lint(d)
+		wait("检查完", func() bool { return len(a.Probs().LintRunning()) == 0 })
 	}
-	list, _, _ := a.ProblemList()
+	list, _, _ := a.Probs().ProblemList()
 	if len(list) != 5 {
 		t.Fatalf("问题 %d 条：%+v", len(list), list)
 	}
 	uitest.SetRightBar(a, false) // 右栏的历史和这版无关，腾地方
 	a.Exec("view.problems")
 	uitest.SetProbSel(a, 1) // 选中 cart.go:8 那条、开到那一行（固定）
-	a.OpenProblem(list[1], true)
+	a.Probs().OpenProblem(list[1], true)
 	tt.Move(1, 1)
 	for _, dark := range []bool{false, true} {
 		tt.SetDark(dark)

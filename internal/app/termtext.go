@@ -21,28 +21,28 @@ func paneText(p *TermPane) string {
 
 // hasTermOutput 是有键盘的那格终端建好了（"把终端内容开成标签"、"复制全部输出"能不能用）。
 func hasTermOutput(a *App) bool {
-	_, _, p := a.ActivePane()
+	_, _, p := a.Term().ActivePane()
 	return p != nil && p.Term != nil
 }
 
 // OpenTermText 把有键盘的那格终端的内容开成一个只读标签（⇧⌘C）。
-func (a *App) OpenTermText() { a.OpenPaneText(a.ActivePane()) }
+func (tm TermMod) OpenTermText() { tm.OpenPaneText(tm.ActivePane()) }
 
 // OpenPaneText 把仓库 r 的终端标签 tab 里的一格 p 的内容开成一个只读标签，切过去、键盘给它；
 // 这一格已经开过的话刷新那个标签。
-func (a *App) OpenPaneText(r *Repo, tab *TermTab, p *TermPane) {
+func (tm TermMod) OpenPaneText(r *Repo, tab *TermTab, p *TermPane) {
 	if p == nil || p.Term == nil {
-		a.Ws.Toast = i18n.T("这个终端还没启动")
+		tm.a.Ws.Toast = i18n.T("这个终端还没启动")
 		return
 	}
 	d := docs.NewTermText(r.Root, p.ID, termTextTitle(r, tab))
-	if old := a.reuse(d.Key(), true); old != nil {
+	if old := tm.a.Ed().reuse(d.Key(), true); old != nil {
 		d = old
 	} else {
-		a.addDoc(d, true)
+		tm.a.Ed().addDoc(d, true)
 	}
 	d.SetTermText(paneText(p), time.Now())
-	a.RequestFocus(FocusEditor)
+	tm.a.Win().RequestFocus(FocusEditor)
 }
 
 // termTextTitle 是终端输出标签的名字：终端 · 仓库；第 2 个起的终端标签带上它的号，改过名的带上名字。
@@ -57,9 +57,9 @@ func termTextTitle(r *Repo, tab *TermTab) string {
 }
 
 // termTextPane 是终端输出标签取自的那一格；关掉了为 nil。
-func (a *App) termTextPane(d *docs.Doc) *TermPane {
+func (tm TermMod) termTextPane(d *docs.Doc) *TermPane {
 	var found *TermPane
-	a.eachPane(func(r *Repo, p *TermPane) {
+	tm.eachPane(func(r *Repo, p *TermPane) {
 		if r.Root == d.Root && p.ID == d.TermText.Pane {
 			found = p
 		}
@@ -68,50 +68,50 @@ func (a *App) termTextPane(d *docs.Doc) *TermPane {
 }
 
 // RefreshTermText 是终端输出标签横幅上的"刷新"：重新取那一格的内容；那一格关了就留着现在的。
-func (a *App) RefreshTermText(d *docs.Doc) {
-	p := a.termTextPane(d)
+func (tm TermMod) RefreshTermText(d *docs.Doc) {
+	p := tm.termTextPane(d)
 	if p == nil || p.Term == nil {
-		a.Ws.Toast = i18n.T("这个终端已经关了，标签里是关之前的内容")
+		tm.a.Ws.Toast = i18n.T("这个终端已经关了，标签里是关之前的内容")
 		return
 	}
 	d.SetTermText(paneText(p), time.Now())
 }
 
 // CanRefreshTermText 是终端输出标签取自的那一格还在。
-func (a *App) CanRefreshTermText(d *docs.Doc) bool {
-	p := a.termTextPane(d)
+func (tm TermMod) CanRefreshTermText(d *docs.Doc) bool {
+	p := tm.termTextPane(d)
 	return p != nil && p.Term != nil
 }
 
 // copyLines 把 text 写进剪贴板，提示复制了几行。
-func (a *App) copyLines(text string) {
+func (tm TermMod) copyLines(text string) {
 	n := docs.CountLines(text)
 	if n == 0 {
-		a.Ws.Toast = i18n.T("终端里没有输出")
+		tm.a.Ws.Toast = i18n.T("终端里没有输出")
 		return
 	}
-	a.W.Proc.CopyText(text)
-	a.Ws.Toast = i18n.Tn("已复制 %d 行", n)
+	tm.a.W.Proc.CopyText(text)
+	tm.a.Ws.Toast = i18n.Tn("已复制 %d 行", n)
 }
 
 // CopyTermText 是终端输出标签横幅上的"复制全部"。
-func (a *App) CopyTermText(d *docs.Doc) {
+func (tm TermMod) CopyTermText(d *docs.Doc) {
 	if d.Buf != nil {
-		a.copyLines(d.Buf.String())
+		tm.copyLines(d.Buf.String())
 	}
 }
 
 // CopyAllOutput 是"复制全部输出"：有键盘的那格终端的屏幕和回滚，末尾的空行不要。
-func (a *App) CopyAllOutput() {
-	_, _, p := a.ActivePane()
-	a.CopyPaneOutput(p)
+func (tm TermMod) CopyAllOutput() {
+	_, _, p := tm.ActivePane()
+	tm.CopyPaneOutput(p)
 }
 
 // CopyPaneOutput 复制一格终端的屏幕和回滚。
-func (a *App) CopyPaneOutput(p *TermPane) {
+func (tm TermMod) CopyPaneOutput(p *TermPane) {
 	if p == nil || p.Term == nil {
-		a.Ws.Toast = i18n.T("这个终端还没启动")
+		tm.a.Ws.Toast = i18n.T("这个终端还没启动")
 		return
 	}
-	a.copyLines(paneText(p))
+	tm.copyLines(paneText(p))
 }

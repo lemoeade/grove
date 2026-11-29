@@ -27,8 +27,8 @@ func TestTreeFileOps(t *testing.T) {
 	}
 	r := a.Ws.Repos[0]
 	a.Exec("view.files")
-	a.RefreshRepo(r, app.WhyManual)
-	a.EnsureFiles(r)
+	a.Repos().RefreshRepo(r, app.WhyManual)
+	a.Tree().EnsureFiles(r)
 	wait("文件树", func() bool { return uitest.Idle(r)() && r.Files.Loaded && tt.HasText("a.txt") })
 
 	// ⌘N：树里出来一个输入框，焦点在它上面
@@ -54,7 +54,7 @@ func TestTreeFileOps(t *testing.T) {
 	tt.Type("notes/todo.md")
 	tt.Key(0, wui.KeyEnter)
 	wait("建好并打开", func() bool {
-		d := a.CurrentDoc()
+		d := a.Ed().CurrentDoc()
 		return d != nil && d.Rel == "notes/todo.md" && d.Buf != nil && tt.Focused("编辑 todo.md") && tt.HasText("todo.md")
 	})
 	if _, err := os.Stat(filepath.Join(root, "notes", "todo.md")); err != nil {
@@ -68,7 +68,7 @@ func TestTreeFileOps(t *testing.T) {
 	tt.Type("drafts")
 	tt.Key(0, wui.KeyEnter)
 	wait("文件夹建好、在树里选中", func() bool {
-		row, ok := a.TreeRowAt(uitest.TreeSel(a))
+		row, ok := a.Tree().TreeRowAt(uitest.TreeSel(a))
 		return ok && row.Path == "notes/drafts" && tt.HasText("drafts")
 	})
 	if fi, err := os.Stat(filepath.Join(root, "notes", "drafts")); err != nil || !fi.IsDir() {
@@ -77,7 +77,7 @@ func TestTreeFileOps(t *testing.T) {
 
 	// 选中 u.txt，F2：输入框里先选中 "u"，打字换掉它
 	mustClickRow(t, tt, "u.txt")
-	wait("选中 u.txt", func() bool { row, ok := a.TreeRowAt(uitest.TreeSel(a)); return ok && row.Path == "u.txt" })
+	wait("选中 u.txt", func() bool { row, ok := a.Tree().TreeRowAt(uitest.TreeSel(a)); return ok && row.Path == "u.txt" })
 	tt.Key(0, wui.KeyF2)
 	wait("重命名输入框", func() bool { return tt.Focused("新名字") })
 	tt.Type("v")
@@ -87,8 +87,8 @@ func TestTreeFileOps(t *testing.T) {
 		t.Fatal(err)
 	}
 	wait("树里选中 v.txt、焦点回到树", func() bool {
-		row, ok := a.TreeRowAt(uitest.TreeSel(a))
-		return ok && row.Path == "v.txt" && a.TreeHasFocus()
+		row, ok := a.Tree().TreeRowAt(uitest.TreeSel(a))
+		return ok && row.Path == "v.txt" && a.Tree().TreeHasFocus()
 	})
 
 	// ⌘⌫：先确认，点了"移到废纸篓"才挪

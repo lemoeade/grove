@@ -259,35 +259,35 @@ func TestEditorCommands(t *testing.T) {
 		}
 	}
 
-	d := a.OpenFile(repo, "a.go", true)
+	d := a.Ed().OpenFile(repo, "a.go", true)
 	wait("读 a.go", func() bool { return d.Buf != nil && d.Base != nil })
 
 	// 英文名搜得到，标题上不标字；分组写"编辑器 · 折叠"；从面板跑完键盘回到编辑器（命令在 ged 里的效果见
 	// ui 的 TestGedFileEdit / TestGedFileMultiCursor：这里没画编辑器）
 	p := &a.Ws.Palette
-	a.OpenPalette(">foldAll")
-	a.UpdatePalette()
+	a.Palette().OpenPalette(">foldAll")
+	a.Palette().UpdatePalette()
 	if len(p.Items) == 0 || p.Items[0].cmd != Find("editor.foldAll") || p.Items[0].Hits != nil || p.Items[0].Detail != "编辑器 · 折叠" {
 		t.Fatalf(">foldAll：%+v", p.Items)
 	}
-	a.DropFocus(FocusEditor)
-	a.AcceptPalette(0)
-	if p.Open || !a.WantsFocus(FocusEditor) {
-		t.Fatalf("全部折叠：open=%v focus=%v", p.Open, a.WantsFocus(FocusEditor))
+	a.Win().DropFocus(FocusEditor)
+	a.Palette().AcceptPalette(0)
+	if p.Open || !a.Win().WantsFocus(FocusEditor) {
+		t.Fatalf("全部折叠：open=%v focus=%v", p.Open, a.Win().WantsFocus(FocusEditor))
 	}
 	if !a.CanRun(Find("editor.nextHunk")) || !a.CanRun(Find("editor.revertHunk")) {
 		t.Error("跟踪了的文件有 HEAD 基准，跳改动、还原改动应能用")
 	}
 
 	// 没跟踪的文件没有基准：跳改动不能用
-	nd := a.OpenFile(repo, "new.go", true)
+	nd := a.Ed().OpenFile(repo, "new.go", true)
 	wait("读 new.go", func() bool { return nd.Buf != nil })
 	if a.CanRun(Find("editor.nextHunk")) || !a.CanRun(Find("editor.deleteLine")) {
 		t.Error("没跟踪的文件：跳改动不能用、删除行能用")
 	}
 
 	// 超过 MaxWholeTextBytes 的：扫整篇的（全部折叠、选中所有相同的）不能用，别的照样能用
-	bd := a.OpenFile(repo, "big.txt", true)
+	bd := a.Ed().OpenFile(repo, "big.txt", true)
 	wait("读 big.txt", func() bool { return bd.Buf != nil })
 	if a.CanRun(Find("editor.foldAll")) || a.CanRun(Find("editor.foldLevel2")) || a.CanRun(Find("editor.selectAllMatches")) ||
 		!a.CanRun(Find("editor.fold")) || !a.CanRun(Find("editor.selectNext")) {
@@ -296,7 +296,7 @@ func TestEditorCommands(t *testing.T) {
 
 	// 历史版本只读：改文字的不能用，硬调 Run 文字也不变；选择、折叠照样能用
 	head := strings.TrimSpace(r.Git("rev-parse", "HEAD"))
-	v := a.OpenVersion(repo, git.Change{Kind: git.InCommit, Path: "a.go", Code: 'A', Commit: head})
+	v := a.Ed().OpenVersion(repo, git.Change{Kind: git.InCommit, Path: "a.go", Code: 'A', Commit: head})
 	wait("读历史版本", func() bool { return !v.Loading && v.Buf != nil })
 	vtext := v.Buf.String()
 	for _, id := range []string{"editor.deleteLine", "editor.sortLines", "editor.uppercase", "editor.revertHunk"} {
@@ -315,7 +315,7 @@ func TestEditorCommands(t *testing.T) {
 	}
 
 	// Diff 标签：一条都不能用
-	a.OpenDiff(repo, git.Change{Kind: git.InCommit, Path: "a.go", Code: 'A', Commit: head}, true)
+	a.Ed().OpenDiff(repo, git.Change{Kind: git.InCommit, Path: "a.go", Code: 'A', Commit: head}, true)
 	for _, c := range Commands {
 		if c.Section != "" && a.CanRun(c) {
 			t.Errorf("Diff 标签上 %s 不该能用", c.ID)

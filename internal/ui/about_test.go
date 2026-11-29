@@ -36,7 +36,7 @@ func TestOpenArgs(t *testing.T) {
 
 	stateDir := termState(t, false) // 底栏关着，不起 shell
 	a, tt, wait := newUI(t, ws, stateDir)
-	a.RefreshAll(app.WhyOpen)
+	a.Repos().RefreshAll(app.WhyOpen)
 	wait("仓库状态", uitest.AllLoaded(a))
 
 	if got := app.Args([]string{"-psn_0_12345", "", "src", "/tmp/x"}); !slices.Equal(got, []string{"src", "/tmp/x"}) {
@@ -44,40 +44,40 @@ func TestOpenArgs(t *testing.T) {
 	}
 
 	// 相对路径按第二个实例的工作目录算
-	a.OpenArgs([]string{"README.md"}, work.Root)
+	a.Space().OpenArgs([]string{"README.md"}, work.Root)
 	tt.Frame()
-	if d := a.CurrentDoc(); d == nil || d.Rel != "README.md" || d.Root != work.Root {
+	if d := a.Ed().CurrentDoc(); d == nil || d.Rel != "README.md" || d.Root != work.Root {
 		t.Fatalf("README.md 没开成仓库里的标签：%+v", d)
 	}
-	a.OpenArgs([]string{outside}, "")
+	a.Space().OpenArgs([]string{outside}, "")
 	tt.Frame()
-	if d := a.CurrentDoc(); d == nil || d.Abs != outside {
+	if d := a.Ed().CurrentDoc(); d == nil || d.Abs != outside {
 		t.Fatalf("仓库外的文件没开：%+v", d)
 	}
 
 	// 列表里的仓库（子目录也算）：跳过去，不问
 	a.SelectRepo(-1)
-	a.OpenArgs([]string{filepath.Join(work.Root, "src")}, "")
-	if a.Current() == nil || a.Current().Root != work.Root || a.Confirming() != nil {
-		t.Fatalf("work/src 应该跳到 work、不问：current=%v confirm=%v", a.Current(), a.Confirming() != nil)
+	a.Space().OpenArgs([]string{filepath.Join(work.Root, "src")}, "")
+	if a.Current() == nil || a.Current().Root != work.Root || a.Win().Confirming() != nil {
+		t.Fatalf("work/src 应该跳到 work、不问：current=%v confirm=%v", a.Current(), a.Win().Confirming() != nil)
 	}
 
 	// 不在列表里的仓库：先问；取消就不加
-	a.OpenArg(other.Root)
+	a.Space().OpenArg(other.Root)
 	tt.Frame()
-	if a.Confirming() == nil || a.Confirming() == nil || !strings.Contains(a.Confirming().Message, otherRoot) || !tt.HasText(i18n.T("添加仓库")) {
-		t.Fatalf("应该问要不要加 other：%+v", a.Confirming())
+	if a.Win().Confirming() == nil || a.Win().Confirming() == nil || !strings.Contains(a.Win().Confirming().Message, otherRoot) || !tt.HasText(i18n.T("添加仓库")) {
+		t.Fatalf("应该问要不要加 other：%+v", a.Win().Confirming())
 	}
 	mustClick(t, tt, i18n.T("取消"))
 	if len(a.Ws.Repos) != 1 || len(a.Ws.Added) != 0 {
 		t.Fatalf("取消了还是加了：%d %v", len(a.Ws.Repos), a.Ws.Added)
 	}
-	a.OpenArg(filepath.Join(other.Root, "x.txt")) // 文件：直接按外部文件开，不问
+	a.Space().OpenArg(filepath.Join(other.Root, "x.txt")) // 文件：直接按外部文件开，不问
 	tt.Frame()
-	if a.Confirming() != nil || a.CurrentDoc() == nil || a.CurrentDoc().Abs != filepath.Join(other.Root, "x.txt") {
-		t.Fatalf("other/x.txt：confirm=%v doc=%+v", a.Confirming() != nil, a.CurrentDoc())
+	if a.Win().Confirming() != nil || a.Ed().CurrentDoc() == nil || a.Ed().CurrentDoc().Abs != filepath.Join(other.Root, "x.txt") {
+		t.Fatalf("other/x.txt：confirm=%v doc=%+v", a.Win().Confirming() != nil, a.Ed().CurrentDoc())
 	}
-	a.OpenArg(other.Root)
+	a.Space().OpenArg(other.Root)
 	tt.Frame()
 	mustClick(t, tt, i18n.T("添加"))
 	wait("other 加进来、读完状态", func() bool { return len(a.Ws.Repos) == 2 && uitest.AllLoaded(a)() })
@@ -91,17 +91,17 @@ func TestOpenArgs(t *testing.T) {
 	if after, _ := os.ReadFile(ws); string(after) != string(wsBefore) {
 		t.Errorf("工作区文件被改了：%s", after)
 	}
-	a.OpenArg(other.Root) // 再来一次：已经在列表里，不问
-	if a.Confirming() != nil {
+	a.Space().OpenArg(other.Root) // 再来一次：已经在列表里，不问
+	if a.Win().Confirming() != nil {
 		t.Error("已经在列表里的仓库又问了一遍")
 	}
 
 	// 不是仓库的目录：当普通文件夹，一样先问；加进来之后再给它或它的子目录就是跳过去
 	os.MkdirAll(filepath.Join(plain, "sub"), 0o755)
-	a.OpenArg(plain)
+	a.Space().OpenArg(plain)
 	tt.Frame()
-	if a.Confirming() == nil || a.Confirming() == nil || !strings.Contains(a.Confirming().Message, plain) {
-		t.Fatalf("应该问要不要加 %s：%+v", plain, a.Confirming())
+	if a.Win().Confirming() == nil || a.Win().Confirming() == nil || !strings.Contains(a.Win().Confirming().Message, plain) {
+		t.Fatalf("应该问要不要加 %s：%+v", plain, a.Win().Confirming())
 	}
 	mustClick(t, tt, i18n.T("添加"))
 	if added := i18n.Tf("已添加 %s（不是 Git 仓库）", filepath.Base(plain)); a.Ws.Toast != added && !tt.HasText(added) {
@@ -112,9 +112,9 @@ func TestOpenArgs(t *testing.T) {
 		t.Errorf("加完应该在 %s、是普通文件夹：%s plain=%v err=%v", plain, r.Root, r.Plain, r.Err)
 	}
 	a.SelectRepo(0)
-	a.OpenArg(filepath.Join(plain, "sub"))
-	if a.Confirming() != nil || a.Current().Root != plain {
-		t.Errorf("普通文件夹的子目录应该跳过去、不问：confirm=%v current=%s", a.Confirming() != nil, a.Current().Root)
+	a.Space().OpenArg(filepath.Join(plain, "sub"))
+	if a.Win().Confirming() != nil || a.Current().Root != plain {
+		t.Errorf("普通文件夹的子目录应该跳过去、不问：confirm=%v current=%s", a.Win().Confirming() != nil, a.Current().Root)
 	}
 
 	// 只给提示的
@@ -123,17 +123,17 @@ func TestOpenArgs(t *testing.T) {
 		{ws, ""}, // 就是开着的这个工作区：什么都不说
 	} {
 		a.Ws.Toast = ""
-		a.OpenArg(c.path)
-		if a.Ws.Toast != c.want || a.Confirming() != nil {
-			t.Errorf("%s：toast %q，要 %q（confirm=%v）", c.path, a.Ws.Toast, c.want, a.Confirming() != nil)
+		a.Space().OpenArg(c.path)
+		if a.Ws.Toast != c.want || a.Win().Confirming() != nil {
+			t.Errorf("%s：toast %q，要 %q（confirm=%v）", c.path, a.Ws.Toast, c.want, a.Win().Confirming() != nil)
 		}
 	}
 	otherWs := filepath.Join(plain, "别的.code-workspace")
 	os.WriteFile(otherWs, []byte(`{"folders":[]}`), 0o644)
-	a.OpenArg(otherWs) // 别的工作区文件：换过去；打不开（没有 folders）就报错，还在这个工作区
+	a.Space().OpenArg(otherWs) // 别的工作区文件：换过去；打不开（没有 folders）就报错，还在这个工作区
 	tt.Frame()
-	if a.Alerting() == nil || !strings.Contains(a.AlertShown().Msg, "没有 folders") || a.Ws.WsPath != ws || len(uitest.Docs(a)) != 3 || !tt.HasText(i18n.T("打不开工作区")) {
-		t.Errorf("打不开的工作区文件：%v %q，%d 个标签", a.Alerting() != nil, a.AlertShown().Msg, len(uitest.Docs(a)))
+	if a.Win().Alerting() == nil || !strings.Contains(a.Win().AlertShown().Msg, "没有 folders") || a.Ws.WsPath != ws || len(uitest.Docs(a)) != 3 || !tt.HasText(i18n.T("打不开工作区")) {
+		t.Errorf("打不开的工作区文件：%v %q，%d 个标签", a.Win().Alerting() != nil, a.Win().AlertShown().Msg, len(uitest.Docs(a)))
 	}
 }
 
@@ -142,7 +142,7 @@ func TestGreet(t *testing.T) {
 	_, ws := testutil.TempRepo(t)
 	stateDir := termState(t, false)
 	a, tt, _ := newUI(t, ws, stateDir)
-	a.Greet("0.1.0")
+	a.Space().Greet("0.1.0")
 	welcome := i18n.Tf("欢迎使用 Grove %s", "0.1.0")
 	if a.Ws.Toast != welcome {
 		t.Errorf("第一次：%q", a.Ws.Toast)
@@ -155,16 +155,16 @@ func TestGreet(t *testing.T) {
 		t.Errorf("state.json 的 appVersion = %q", st.AppVersion)
 	}
 	a.Ws.Toast = ""
-	a.Greet("0.1.0")
+	a.Space().Greet("0.1.0")
 	if a.Ws.Toast != "" {
 		t.Errorf("同一版本也说了：%q", a.Ws.Toast)
 	}
-	a.Greet("0.2.0")
+	a.Space().Greet("0.2.0")
 	if a.Ws.Toast != i18n.Tf("已更新到 Grove %s", "0.2.0") {
 		t.Errorf("换版本：%q", a.Ws.Toast)
 	}
 	uitest.Main(a).LastCrash = "/x/crash-20261029-120000.log"
-	a.Greet("0.2.0")
+	a.Space().Greet("0.2.0")
 	if !strings.Contains(a.Ws.Toast, "crash-20261029-120000.log") {
 		t.Errorf("上次崩了：%q", a.Ws.Toast)
 	}
@@ -185,7 +185,7 @@ func TestAboutView(t *testing.T) {
 	uitest.Main(a).LastCrash = filepath.Join(uitest.Main(a).LogDir, "crash-20261029-120000.log")
 	licenses, _ := filepath.Abs("../../resources/licenses")
 
-	tt := wui.NewTester(AboutView(a.W.Settings(), a.W.Hooks(), a.W.FromMain(), a.Fail, a.ZoomFactor, licenses), 460, 640)
+	tt := wui.NewTester(AboutView(a.W.Settings(), a.W.Hooks(), a.W.FromMain(), a.Fail, a.Prefs().ZoomFactor, licenses), 460, 640)
 	tt.SetLocale(i18n.Locale())
 	for _, s := range []string{"Grove", i18n.Tf("版本 %s", version.App), version.Mygo(), uitest.Main(a).LogDir, "mygo", "purego", "SIL OFL 1.1"} {
 		if !tt.HasText(s) {
@@ -207,7 +207,7 @@ func TestAboutView(t *testing.T) {
 
 	// 测试里（go run 也一样）没有日志目录和许可目录：按钮灰掉，点了不开
 	uitest.Main(a).LogDir, uitest.Main(a).LastCrash, shown = "", "", nil
-	tt2 := wui.NewTester(AboutView(a.W.Settings(), a.W.Hooks(), a.W.FromMain(), a.Fail, a.ZoomFactor, ""), 460, 600)
+	tt2 := wui.NewTester(AboutView(a.W.Settings(), a.W.Hooks(), a.W.FromMain(), a.Fail, a.Prefs().ZoomFactor, ""), 460, 600)
 	tt2.SetLocale(i18n.Locale())
 	tt2.Click(i18n.T("打开日志目录"))
 	tt2.Click(i18n.T("查看许可证全文"))

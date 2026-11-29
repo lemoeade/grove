@@ -62,8 +62,8 @@ const FormatOff = "-"
 const FormatLSP = "lsp"
 
 // FormatterOf 是语言 lang 现在的格式化命令（设置里改过的，没改是内置默认；{file} 还没换）；"" 为没有或关掉了。
-func (a *App) FormatterOf(lang string) string {
-	cmd := strings.TrimSpace(a.W.Shared.Settings.Formatters[lang])
+func (lm LSPMod) FormatterOf(lang string) string {
+	cmd := strings.TrimSpace(lm.a.W.Shared.Settings.Formatters[lang])
 	if cmd == "" {
 		cmd = DefaultFormatters[lang]
 	}
@@ -74,9 +74,9 @@ func (a *App) FormatterOf(lang string) string {
 }
 
 // ExtraFormatterLangs 是设置里另加了一行的语言（不在 FormatterLangs 里），按名字排。
-func (a *App) ExtraFormatterLangs() []string {
+func (lm LSPMod) ExtraFormatterLangs() []string {
 	var out []string
-	for l := range a.W.Shared.Settings.Formatters {
+	for l := range lm.a.W.Shared.Settings.Formatters {
 		if !slices.Contains(FormatterLangs, l) {
 			out = append(out, l)
 		}
@@ -91,15 +91,15 @@ func CanFormat(d *docs.Doc) bool {
 }
 
 // formatCommand 是给 d 跑的命令（{file} 已换好）；没有时 cmd 为空、why 是为什么。
-func (a *App) formatCommand(d *docs.Doc) (cmd, why string) {
+func (lm LSPMod) formatCommand(d *docs.Doc) (cmd, why string) {
 	name := formatLang(d)
-	switch strings.TrimSpace(a.W.Shared.Settings.Formatters[name]) {
+	switch strings.TrimSpace(lm.a.W.Shared.Settings.Formatters[name]) {
 	case FormatLSP: // 不当命令跑（formatDoc 先分走了，这里兜底）
 		return "", i18n.Tf("%s 设成了用语言服务器格式化", name)
 	case FormatOff:
 		return "", i18n.Tf("%s 的格式化在设置里关掉了", name)
 	}
-	if cmd = a.FormatterOf(name); cmd == "" {
+	if cmd = lm.FormatterOf(name); cmd == "" {
 		return "", i18n.Tf("没有 %s 的格式化命令（设置里加）", name)
 	}
 	return strings.ReplaceAll(cmd, "{file}", ShellQuote(d.Abs)), ""
@@ -126,12 +126,12 @@ const (
 )
 
 // formatDoc 在后台格式化 d，回到主线程时文字没再改就套上，然后 then(结果, 给人看的话)（主线程上调）。
-func (a *App) formatDoc(d *docs.Doc, then func(res formatOutcome, msg string)) {
-	if name := formatLang(d); strings.TrimSpace(a.W.Shared.Settings.Formatters[name]) == FormatLSP {
-		a.lspFormat(d, name, then)
+func (lm LSPMod) formatDoc(d *docs.Doc, then func(res formatOutcome, msg string)) {
+	if name := formatLang(d); strings.TrimSpace(lm.a.W.Shared.Settings.Formatters[name]) == FormatLSP {
+		lm.lspFormat(d, name, then)
 		return
 	}
-	cmd, why := a.formatCommand(d)
+	cmd, why := lm.formatCommand(d)
 	if cmd == "" {
 		then(formatNone, why)
 		return
@@ -142,25 +142,25 @@ func (a *App) formatDoc(d *docs.Doc, then func(res formatOutcome, msg string)) {
 	if dir == "" {
 		dir = filepath.Dir(d.Abs)
 	}
-	r := a.RepoOf(d)
+	r := lm.a.Ed().RepoOf(d)
 	ctx := context.Background()
 	if r != nil {
 		ctx = r.bg.ctx
 	}
-	shell, title := a.shell(), i18n.Tf("格式化 %s", d.Title)
-	timeout := a.W.Proc.FormatTimeout // 包级开关在主线程上读好（测试会改它，后台 goroutine 不碰）
+	shell, title := lm.shell(), i18n.Tf("格式化 %s", d.Title)
+	timeout := lm.a.W.Proc.FormatTimeout // 包级开关在主线程上读好（测试会改它，后台 goroutine 不碰）
 	// 不挂仓库的 scope：apply 总要跑（清 Formatting、调 then），仓库移除了 runFormatter 自己按 ctx 停下报出来，和原来一样
-	core.Go(keepScope(a), func(context.Context) (formatRun, error) {
+	core.Go(keepScope(lm.a), func(context.Context) (formatRun, error) {
 		out, msg, detail := runFormatter(ctx, shell, dir, cmd, text, timeout)
 		return formatRun{out, msg, detail}, nil
 	}, func(res formatRun, _ error) {
 		out, msg, detail := res.out, res.msg, res.detail
 		FormatOf(d).Running = false
 		switch {
-		case a.GroupOf(d) == nil:
+		case lm.a.Ed().GroupOf(d) == nil:
 			then(formatGone, "")
 		case msg != "":
-			a.Log(r, title+" · $ "+cmd, detail, true)
+			lm.a.Log(r, title+" · $ "+cmd, detail, true)
 			then(formatFailed, msg)
 		case d.Buf != buf || buf.Version() != ver:
 			then(formatStale, i18n.T("文件改了，没套用格式化"))
@@ -177,8 +177,8 @@ func (a *App) formatDoc(d *docs.Doc, then func(res formatOutcome, msg string)) {
 type formatRun struct{ out, msg, detail string }
 
 // shell 是跑格式化命令的 shell：设置里的 Shell，没设是 $SHELL。
-func (a *App) shell() string {
-	if s := a.W.Shared.Settings.Shell; s != "" {
+func (lm LSPMod) shell() string {
+	if s := lm.a.W.Shared.Settings.Shell; s != "" {
 		return s
 	}
 	if s := os.Getenv("SHELL"); s != "" {
@@ -275,16 +275,16 @@ func runFormatter(ctx context.Context, shell, dir, cmd, text string, timeout tim
 }
 
 // Format 是"格式化文档"（⇧⌥F、编辑器右键、命令面板）：结果在提示里说，套上了不另说。
-func (a *App) Format(d *docs.Doc) {
+func (lm LSPMod) Format(d *docs.Doc) {
 	if !CanFormat(d) || FormatOf(d).Running {
 		return
 	}
-	a.formatDoc(d, func(res formatOutcome, msg string) {
+	lm.formatDoc(d, func(res formatOutcome, msg string) {
 		if res == formatSame || res == formatApplied {
 			FormatOf(d).Warned = false
 		}
 		if msg != "" {
-			a.Ws.Toast = msg
+			lm.a.Ws.Toast = msg
 		}
 	})
 }
@@ -292,21 +292,21 @@ func (a *App) Format(d *docs.Doc) {
 // saveFormatted 保存 d：开着"保存时格式化"、这种语言有命令时先在后台格式化，回来套上（文字没再改的话）再整理、写；
 // 格式化失败照样存，提示一次（这个标签格式化成功之前不再提示）。done（可以为 nil）在写完或没写成之后调，带着 WriteDoc 的错误；
 // 跑完时标签已经关了就不写，done(nil)。
-func (a *App) saveFormatted(d *docs.Doc, done func(error)) {
+func (lm LSPMod) saveFormatted(d *docs.Doc, done func(error)) {
 	finish := func(note string) {
-		err := a.WriteDoc(d, true)
+		err := lm.a.Ed().WriteDoc(d, true)
 		if err == nil && note != "" {
-			a.Ws.Toast = i18n.Tf("已保存 %s · %s", d.Title, note)
+			lm.a.Ws.Toast = i18n.Tf("已保存 %s · %s", d.Title, note)
 		}
 		if done != nil {
 			done(err)
 		}
 	}
-	if !a.W.Shared.Settings.FormatOnSave || !CanFormat(d) {
+	if !lm.a.W.Shared.Settings.FormatOnSave || !CanFormat(d) {
 		finish("")
 		return
 	}
-	a.formatDoc(d, func(res formatOutcome, msg string) {
+	lm.formatDoc(d, func(res formatOutcome, msg string) {
 		switch res {
 		case formatGone:
 			if done != nil {
@@ -333,8 +333,8 @@ func (a *App) saveFormatted(d *docs.Doc, done func(error)) {
 
 // SaveEach 是 ⌥⌘S：所有组里改过的标签一个一个存，开着保存时格式化的一个一个格式化（前一个写完才跑下一个）；
 // 有一个没存上就停。退出确认里的"全部保存"用 SaveAll，不等格式化。
-func (a *App) SaveEach() {
-	todo := slices.Clone(a.AllDocs())
+func (lm LSPMod) SaveEach() {
+	todo := slices.Clone(lm.a.Ed().AllDocs())
 	var next func(error)
 	next = func(err error) {
 		if err != nil {
@@ -344,7 +344,7 @@ func (a *App) SaveEach() {
 			d := todo[0]
 			todo = todo[1:]
 			if d.Modified() && d.Editable() && !FormatOf(d).Running {
-				a.saveFormatted(d, next)
+				lm.saveFormatted(d, next)
 				return
 			}
 		}

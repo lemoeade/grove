@@ -126,9 +126,9 @@ func TestTreeSizes(t *testing.T) {
 	repo.Commit("init")
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
 	uitest.Settings(a).Look = "grove" // 量的是 Grove 风格的内缩（列表左右各留 4）；VS Code 风格的行满宽，整体左移 4
-	a.ShowSidebar(workspace.ModeFiles)
+	a.Ed().ShowSidebar(workspace.ModeFiles)
 	r := a.Current()
-	a.EnsureFiles(r)
+	a.Tree().EnsureFiles(r)
 	wait("文件树", func() bool { return r.Files.Loaded })
 	r.Files.Reveal("a/b/c/n3.cs")
 	tt.Move(700, 400)
@@ -167,7 +167,7 @@ func TestTreeSizes(t *testing.T) {
 	}
 	// 下面量的是线形
 	uitest.Settings(a).TreeIconsPlain = true
-	a.SettingsChanged()
+	a.Prefs().SettingsChanged()
 	tt.Frame()
 	tt.Frame()
 	img = tt.Image()
@@ -199,9 +199,9 @@ func TestTreeSizes(t *testing.T) {
 func TestTreeHeaderHover(t *testing.T) {
 	_, ws := testutil.TempRepo(t)
 	a, tt, wait := newUI(t, ws, "")
-	a.ShowSidebar(workspace.ModeFiles)
+	a.Ed().ShowSidebar(workspace.ModeFiles)
 	r := a.Current()
-	a.EnsureFiles(r)
+	a.Tree().EnsureFiles(r)
 	wait("文件树", func() bool { return r.Files.Loaded && tt.HasText("a.txt") })
 	newFile := app.Tip(i18n.T("新建文件…"), "file.new")
 	at := func(x, y float32) (head, row wui.Rect, shown bool) {
@@ -242,7 +242,7 @@ func TestTreeHeaderHover(t *testing.T) {
 	if _, _, shown := at(700, 400); shown {
 		t.Error("指针回到编辑器，按钮还在")
 	}
-	a.RequestFocus(app.FocusFiles)
+	a.Win().RequestFocus(app.FocusFiles)
 	tt.Frame()
 	tt.Frame()
 	if _, ok := tt.Find(newFile); !ok {
@@ -254,13 +254,13 @@ func TestTreeHeaderHover(t *testing.T) {
 func TestTreeHoverBg(t *testing.T) {
 	_, ws := testutil.TempRepo(t)
 	a, tt, wait := newUI(t, ws, "")
-	a.ShowSidebar(workspace.ModeFiles)
+	a.Ed().ShowSidebar(workspace.ModeFiles)
 	r := a.Current()
-	a.EnsureFiles(r)
+	a.Tree().EnsureFiles(r)
 	wait("文件树", func() bool { return r.Files.Loaded && tt.HasText("a.txt") && tt.HasText("u.txt") })
 	for _, solid := range []bool{false, true} {
 		uitest.Settings(a).SolidSelection = solid
-		a.SettingsChanged()
+		a.Prefs().SettingsChanged()
 		uitest.SetTreeSel(a, -1)
 		tt.Move(700, 400)
 		tt.Frame()

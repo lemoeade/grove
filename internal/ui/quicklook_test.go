@@ -57,7 +57,7 @@ func TestTreeQuickLook(t *testing.T) {
 	// 选了两行：只看光标那行（最后点的）
 	k.click(0, "a.txt")
 	k.click(wui.Cmd, "b.txt")
-	if n := len(a.ChosenRows()); n != 2 {
+	if n := len(a.Tree().ChosenRows()); n != 2 {
 		t.Fatalf("选中 %d 行", n)
 	}
 	space()
@@ -81,7 +81,7 @@ func TestTreeQuickLook(t *testing.T) {
 	k.click(0, "a.txt")
 	space()
 	expect("打不开时", full("a.txt"))
-	if a.Alerting() == nil || a.AlertShown().Title != "没法快速查看" {
-		t.Fatalf("打不开：alert=%v %q", a.Alerting() != nil, a.AlertShown().Title)
+	if a.Win().Alerting() == nil || a.Win().AlertShown().Title != "没法快速查看" {
+		t.Fatalf("打不开：alert=%v %q", a.Win().Alerting() != nil, a.Win().AlertShown().Title)
 	}
 }

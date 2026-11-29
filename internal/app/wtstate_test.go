@@ -111,44 +111,44 @@ func TestWtExpandAndNeedsYou(t *testing.T) {
 	a, wait := newTestApp(t, wsFile(t, "需要你", m.Root))
 	showGroups(a)
 	r := a.Ws.Repos[0]
-	a.RefreshRepo(r, WhyOpen)
+	a.Repos().RefreshRepo(r, WhyOpen)
 	wait("读状态", idle(r))
-	if len(a.NeedsYou()) != 0 {
-		t.Fatalf("没算过状态时不该认出可合并：%+v", a.NeedsYou())
+	if len(a.Git().NeedsYou()) != 0 {
+		t.Fatalf("没算过状态时不该认出可合并：%+v", a.Git().NeedsYou())
 	}
-	a.ToggleWorktrees(r)
+	a.Git().ToggleWorktrees(r)
 	wait("算工作树状态", func() bool { return r.Wt.Info != nil && !r.Wt.Loading })
-	ns := a.NeedsYou()
+	ns := a.Git().NeedsYou()
 	if len(ns) != 2 || ns[0].State != WtMergeable || ns[1].State != WtMergeable {
 		t.Fatalf("两个都该可合并：%+v", ns)
 	}
 
 	// 收起组：有可合并的也不再自动展开，只剩组头；但状态照样算（"需要你"条、组头的符号还在），重读后 WtInfo 也还在
-	a.ToggleWorktrees(r)
-	a.SyncWtAuto()
+	a.Git().ToggleWorktrees(r)
+	a.Git().SyncWtAuto()
 	if r.WtShown() || !r.WtTracked() {
 		t.Fatalf("收起后应不列行、照样算状态：shown=%v tracked=%v", r.WtShown(), r.WtTracked())
 	}
-	if slices.ContainsFunc(a.GitRows(), func(cr ChangeRow) bool { return cr.Kind == RowWorktree }) {
+	if slices.ContainsFunc(a.Git().GitRows(), func(cr ChangeRow) bool { return cr.Kind == RowWorktree }) {
 		t.Fatal("收起的组不该列工作树")
 	}
-	if top, ok := a.WtGroupTop(r); !ok || top != WtMergeable || len(a.NeedsYou()) != 2 {
-		t.Fatalf("收着时组头符号 %v %v、需要你 %d 条", top, ok, len(a.NeedsYou()))
+	if top, ok := a.Git().WtGroupTop(r); !ok || top != WtMergeable || len(a.Git().NeedsYou()) != 2 {
+		t.Fatalf("收着时组头符号 %v %v、需要你 %d 条", top, ok, len(a.Git().NeedsYou()))
 	}
-	a.RefreshRepo(r, WhyManual)
+	a.Repos().RefreshRepo(r, WhyManual)
 	wait("重读", func() bool { return idle(r)() && !r.Wt.Loading })
-	a.SyncWtAuto()
-	if r.Wt.Info == nil || len(a.NeedsYou()) != 2 || r.WtShown() {
-		t.Fatalf("收着重读后应照样算出可合并：%+v", a.NeedsYou())
+	a.Git().SyncWtAuto()
+	if r.Wt.Info == nil || len(a.Git().NeedsYou()) != 2 || r.WtShown() {
+		t.Fatalf("收着重读后应照样算出可合并：%+v", a.Git().NeedsYou())
 	}
 
 	// 下一个：跳到第一个，展开、选中
-	a.StepNeedsYou(1)
+	a.Git().StepNeedsYou(1)
 	first := ns[0].Wt
-	if !a.WtExpanded(r, first) {
+	if !a.Git().WtExpanded(r, first) {
 		t.Fatalf("下一个后应展开 %s", first.Branch)
 	}
-	rows := a.GitRows()
+	rows := a.Git().GitRows()
 	if a.Ws.Git.Sel < 0 || rows[a.Ws.Git.Sel].Kind != RowWorktree || rows[a.Ws.Git.Sel].Wt.Path != first.Path {
 		t.Fatalf("下一个后应选中 %s：%d", first.Branch, a.Ws.Git.Sel)
 	}
@@ -157,7 +157,7 @@ func TestWtExpandAndNeedsYou(t *testing.T) {
 	if x := a.Ws.Git.WtExp; x.Err != nil || x.Commits != 1 || len(x.Files) != 1 || x.Files[0].Path != want {
 		t.Fatalf("main...%s 应只有 %s：%+v", first.Branch, want, x)
 	}
-	rows = a.GitRows()
+	rows = a.Git().GitRows()
 	i := slices.IndexFunc(rows, func(cr ChangeRow) bool { return cr.Kind == RowWtFile })
 	if i < 0 || rows[i-1].Kind != RowWtSummary || rows[i].Change.Path != want || !rows[i].Change.Range {
 		t.Fatalf("展开的工作树下面应是摘要和 %s：%+v", want, rows)
@@ -167,16 +167,16 @@ func TestWtExpandAndNeedsYou(t *testing.T) {
 	}
 
 	// 下一个、再下一个：在两个之间转圈；上一个往回
-	a.StepNeedsYou(1)
-	if !a.WtExpanded(r, ns[1].Wt) {
+	a.Git().StepNeedsYou(1)
+	if !a.Git().WtExpanded(r, ns[1].Wt) {
 		t.Errorf("再下一个应展开 %s", ns[1].Wt.Branch)
 	}
-	a.StepNeedsYou(1)
-	if !a.WtExpanded(r, first) {
+	a.Git().StepNeedsYou(1)
+	if !a.Git().WtExpanded(r, first) {
 		t.Errorf("转回第一个")
 	}
-	a.StepNeedsYou(-1)
-	if !a.WtExpanded(r, ns[1].Wt) {
+	a.Git().StepNeedsYou(-1)
+	if !a.Git().WtExpanded(r, ns[1].Wt) {
 		t.Errorf("上一个应回到 %s", ns[1].Wt.Branch)
 	}
 
@@ -185,20 +185,20 @@ func TestWtExpandAndNeedsYou(t *testing.T) {
 	if why := MergeWorktreeWhy(r, feat); why != "" {
 		t.Fatalf("feat 应能合并：%s", why)
 	}
-	a.MergeWorktree(r, feat)
-	if a.Confirming() == nil || a.Confirming() == nil {
+	a.Git().MergeWorktree(r, feat)
+	if a.Win().Confirming() == nil || a.Win().Confirming() == nil {
 		t.Fatal("合并前应先问")
 	}
-	a.Accept()
+	a.Win().Accept()
 	wait("合并完", func() bool {
 		info := r.Wt.Info[feat.Path]
 		return idle(r)() && r.Running() == nil && info != nil && info.Ahead == 0 && !r.Wt.Loading
 	})
-	ns = a.NeedsYou()
+	ns = a.Git().NeedsYou()
 	if len(ns) != 1 || ns[0].Wt.Branch != "fix" {
 		t.Errorf("合并后条上只剩 fix：%+v", ns)
 	}
-	if s := a.WtState(r, feat); s != WtMerged {
+	if s := a.Git().WtState(r, feat); s != WtMerged {
 		t.Errorf("合并后 feat 应是已合并：%v", s)
 	}
 }

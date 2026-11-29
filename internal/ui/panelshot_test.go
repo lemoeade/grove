@@ -28,7 +28,7 @@ func TestPanelShots(t *testing.T) {
 	a, tt, wait := newUI(t, testutil.Workspace(t, merge.Root, two.Root), "")
 	a.Exec("view.git")
 	for _, r := range a.Ws.Repos {
-		a.RefreshRepo(r, app.WhyManual)
+		a.Repos().RefreshRepo(r, app.WhyManual)
 	}
 	wait("读状态", func() bool {
 		return uitest.AllLoaded(a)() && uitest.Idle(a.Ws.Repos[0])() && uitest.Idle(a.Ws.Repos[1])()
@@ -38,11 +38,11 @@ func TestPanelShots(t *testing.T) {
 		m, w = w, m
 	}
 	for _, f := range []string{"main.go", "一个名字很长很长很长很长很长很长很长很长的文件.md", "util.go"} {
-		a.OpenFile(w, f, true)
+		a.Ed().OpenFile(w, f, true)
 	}
-	a.OpenFile(m, "c.txt", true)
-	a.SplitEditor(true)
-	a.OpenFile(w, "main.go", true)
+	a.Ed().OpenFile(m, "c.txt", true)
+	a.Ed().SplitEditor(true)
+	a.Ed().OpenFile(w, "main.go", true)
 
 	// 底栏：三个终端标签，输出里有一条
 	a.UseRepo(m)
@@ -50,11 +50,11 @@ func TestPanelShots(t *testing.T) {
 		a.Exec("view.bottom")
 	}
 	for range 3 {
-		a.NewTerminal(m, "")
+		a.Term().NewTerminal(m, "")
 	}
-	a.StageAll(w)
+	a.Ops().StageAll(w)
 	wait("暂存", uitest.Idle(w))
-	a.OpenCommit(m)
+	a.Git().OpenCommit(m)
 	shot := func(name string) {
 		t.Helper()
 		tt.Frame()
@@ -68,9 +68,9 @@ func TestPanelShots(t *testing.T) {
 	shot("panels-problems.png")
 	a.W.BottomTab = app.BottomTerminal
 	if m.Extra.Head != "" {
-		a.SetAmend(m, true)
+		a.Git().SetAmend(m, true)
 		shot("panels-amend-on.png")
-		a.SetAmend(m, false)
+		a.Git().SetAmend(m, false)
 	}
 	tt.SetDark(true)
 	shot("panels-dark.png")

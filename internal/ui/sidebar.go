@@ -32,7 +32,7 @@ func sidebar(a *app.App, c *wui.Context) {
 				seg{iconSearch, i18n.T("搜索"), app.Tip(i18n.T("搜索"), "view.search")}, seg{iconBranch, "Git", app.Tip("Git", "view.git")},
 				seg{iconOutline, i18n.T("大纲"), i18n.T("当前文件的大纲")}) // 靠左一组，不铺满
 			if seg.Changed() {
-				a.ShowSidebar(sidebarModes[mode])
+				a.Ed().ShowSidebar(sidebarModes[mode])
 			}
 		})
 		switch a.W.Lay.SidebarMode {
@@ -41,49 +41,57 @@ func sidebar(a *app.App, c *wui.Context) {
 		case workspace.ModeGit:
 			gitView(a, c.Key("git"))
 		case workspace.ModeOutline:
-			outlineView(a.W.Settings(), a, c.Key("outline"))
+			outlineView(a.W.Settings(), a.Ed(), a.Win(), c.Key("outline"))
 		default:
 			filesView(a, c.Key("files"), tools)
 		}
 	})
 }
 
-// noReposActs 是 noRepos 要应用做的事（*app.App 满足它）。
-type noReposActs interface {
+// noReposReposActs 是 noRepos 要仓库模块做的事（app.ReposMod 满足它）。
+type noReposReposActs interface {
 	ChooseRepoDir()
-	Exec(id string)
-	OpenClone()
 	ShowAllRepos()
 }
 
+// noReposAppActs 是 noRepos 要应用做的事（*app.App 满足它）。
+type noReposAppActs interface {
+	Exec(id string)
+}
+
+// noReposOpsActs 是 noRepos 要Git 操作模块做的事（app.OpsMod 满足它）。
+type noReposOpsActs interface {
+	OpenClone()
+}
+
 // noRepos 是列表里一个仓库都没有时侧栏的样子；空工作区（第一次用）是打开文件夹 / 工作区文件两个按钮。两种都能克隆。
-func noRepos(wsPath string, hidden []string, act noReposActs, c *wui.Context) {
+func noRepos(wsPath string, hidden []string, actRepos noReposReposActs, actApp noReposAppActs, actOps noReposOpsActs, c *wui.Context) {
 	t := c.Theme()
 	wui.Column(c).Grow(1).MinHeight(0).Justify(wui.Center).AlignItems(wui.Center).Gap(10).Padding(16).Children(func() {
 		wui.Icon(c, iconFolder).FontSize(iconEmpty).TextColor(t.TextMuted.Alpha(0.6))
 		if wsPath == "" { // 空工作区：第一次用，或最近的都打不开了
 			wui.Text(c, i18n.T("没有打开的工作区")).FontSize(sideSub).TextColor(t.TextMuted)
 			if wui.Button(c, i18n.T("打开文件夹…")).Tooltip(app.Tip(i18n.T("打开文件夹"), "file.openFolder")).Clicked() {
-				act.Exec("file.openFolder")
+				actApp.Exec("file.openFolder")
 			}
 			if wui.Button(c, i18n.T("打开工作区文件…")).Tooltip(i18n.T("打开 VS Code 的 .code-workspace")).Clicked() {
-				act.Exec("file.openWsFile")
+				actApp.Exec("file.openWsFile")
 			}
 			if wui.Button(c, i18n.T("克隆仓库…")).Tooltip(i18n.T("从地址克隆一个 Git 仓库，克隆完当工作区打开")).Clicked() {
-				act.OpenClone()
+				actOps.OpenClone()
 			}
 			return
 		}
 		wui.Text(c, i18n.T("列表里没有仓库")).FontSize(sideSub).TextColor(t.TextMuted)
 		if wui.Button(c, i18n.T("添加仓库…")).Tooltip(app.Tip(i18n.T("添加仓库"), "repo.add")).Clicked() {
-			act.ChooseRepoDir()
+			actRepos.ChooseRepoDir()
 		}
 		if wui.Button(c, i18n.T("克隆仓库…")).Tooltip(i18n.T("从地址克隆一个 Git 仓库，克隆完加进列表")).Clicked() {
-			act.OpenClone()
+			actOps.OpenClone()
 		}
 		if len(hidden) > 0 {
 			if wui.Button(c, i18n.T("显示移除的工作区仓库")).Clicked() {
-				act.ShowAllRepos()
+				actRepos.ShowAllRepos()
 			}
 		}
 	})
@@ -112,24 +120,24 @@ func filesView(a *app.App, c *wui.Context, tools bool) {
 				iconButton(c, iconFolderPlus, app.Tip(i18n.T("新建文件夹…"), "file.newFolder"), func() { a.Exec("file.newFolder") })
 			}
 			if a.Ws.WsPath != "" { // 空工作区没有可以加进去的工作区文件
-				iconButton(c, iconPlus, app.Tip(i18n.T("添加仓库…"), "repo.add"), a.ChooseRepoDir)
+				iconButton(c, iconPlus, app.Tip(i18n.T("添加仓库…"), "repo.add"), a.Repos().ChooseRepoDir)
 			}
-			toolButton(c, iconLocate, app.Tip(i18n.T("定位当前文件"), "file.revealCurrent"), !a.CanRevealCurrent(), a.RevealCurrent)
-			iconButton(c, iconCollapseAll, i18n.T("收起所有目录"), a.CollapseAll)
+			toolButton(c, iconLocate, app.Tip(i18n.T("定位当前文件"), "file.revealCurrent"), !a.Tree().CanRevealCurrent(), a.Tree().RevealCurrent)
+			iconButton(c, iconCollapseAll, i18n.T("收起所有目录"), a.Tree().CollapseAll)
 			if a.AnyLoading() {
 				wui.Spinner(c)
 			} else {
 				iconButton(c, iconRefresh, app.Tip(i18n.T("重新读取所有仓库的 git 状态"), "git.refresh"), func() { a.Exec("git.refresh") })
 			}
 		})
-		cloneRows(wsOf(a), a.Ws.NetView(), a.CancelClone, c)
+		cloneRows(wsOf(a), a.Ws.NetView(), a.Ops().CancelClone, c)
 		if len(a.Ws.Repos) == 0 {
-			noRepos(a.Ws.WsPath, a.Ws.Hidden, a, c)
+			noRepos(a.Ws.WsPath, a.Ws.Hidden, a.Repos(), a, a.Ops(), c)
 			return
 		}
-		rows := a.TreeRows()
+		rows := a.Tree().TreeRows()
 		switch {
-		case len(rows) == 0 && a.Filtering():
+		case len(rows) == 0 && a.Tree().Filtering():
 			message(c, iconSearch, i18n.T("没有匹配的文件"), "", t.TextMuted)
 		default:
 			wsOf(a).fileList.Key = func(i int) any { return rows[i].Key() }
@@ -146,32 +154,32 @@ func filesView(a *app.App, c *wui.Context, tools bool) {
 				return row.FindLabel() // 合并行念 "internal / ui"；去掉开头的点，打 git 跳到 .gitignore
 			}
 			wsOf(a).fileList.Selected = a.ListSel(app.ListFiles, nil)
-			wsOf(a).fileList.Selection = a.TreeSelection() // ⌘点、⇧点、⌘A、拖着选多行
+			wsOf(a).fileList.Selection = a.Tree().TreeSelection() // ⌘点、⇧点、⌘A、拖着选多行
 			wsOf(a).fileList.DragSelect = true
 			// 右键不改选中：列表替我们选中时和点击分不开，会把那个文件预览出来。没选中的那行的菜单只对它（MenuRows）
 			wsOf(a).fileList.MenuKeepsSelection = true
-			a.HoverFileRow(-1)
-			a.NoteTreeDrag(false) // 行在拖的话画的时候再设上（下一帧 FollowCurrent 看）
+			a.Tree().HoverFileRow(-1)
+			a.Tree().NoteTreeDrag(false) // 行在拖的话画的时候再设上（下一帧 FollowCurrent 看）
 			if wsOf(a).treeSpans == nil {
 				wsOf(a).treeSpans = map[int]wui.Rect{}
 			}
 			clear(wsOf(a).treeSpans)
-			want, set := a.TakeTreeSel()
+			want, set := a.Tree().TakeTreeSel()
 			var drag *app.TreeDrag // 选中的行拖起来带着的东西，这一帧算一次（每个选中的行都一样）
 			dragOf := func(tr app.TreeRow) app.TreeDrag {
 				if drag == nil {
-					d := a.TreeDragOf(tr)
+					d := a.Tree().TreeDragOf(tr)
 					drag = &d
 				}
 				return *drag
 			}
-			g := guidesFor(a.W.Settings(), a.Ws.TreeState(), a.Filtering, a.TreeRowAt)
+			g := guidesFor(a.W.Settings(), a.Ws.TreeState(), a.Tree().Filtering, a.Tree().TreeRowAt)
 			var list wui.Element
-			listReq(a.TakeListReq, c, app.ListFiles, &wsOf(a).fileList, false)
+			listReq(a.Win().TakeListReq, c, app.ListFiles, &wsOf(a).fileList, false)
 			box := wui.Column(c).Grow(1).MinHeight(0).Clip() // 吸顶栈叠在列表上面
 			box.Children(func() {
 				list = sideList(a.W.Settings(), wsOf(a), c, &wsOf(a).fileList, len(rows), func(row wui.ListRow) { treeRow(a, row, rows[row.Index], dragOf, g) })
-				listReq(a.TakeListReq, c, app.ListFiles, &wsOf(a).fileList, true)
+				listReq(a.Win().TakeListReq, c, app.ListFiles, &wsOf(a).fileList, true)
 				// 行记的是上一帧的位置：按列表这一帧滚了多少挪到这一帧，吸顶栈和行同帧（不然滚得快时顶上几层跳）
 				if dy := sideShift(wsOf(a), &wsOf(a).fileList); dy != 0 && abs32(dy) < list.Bounds().H {
 					for i, r := range wsOf(a).treeSpans {
@@ -179,8 +187,8 @@ func filesView(a *app.App, c *wui.Context, tools bool) {
 						wsOf(a).treeSpans[i] = r
 					}
 				}
-				cmds, lb, win := treeCommands(a.Ws.TreeState(), a), list.Bounds(), c.Root().Bounds()
-				menuPress(wsOf(a), c, list, treeOwner{Blank: true}, func(m menu) { treeMenu(a.W.Settings(), a.Ws.Repos, a, m) }, func(ev wui.InputEvent) bool { // 行下面的空白处
+				cmds, lb, win := treeCommands(a.Ws.TreeState(), a.Tree()), list.Bounds(), c.Root().Bounds()
+				menuPress(wsOf(a), c, list, treeOwner{Blank: true}, func(m menu) { treeMenu(a.W.Settings(), a.Ws.Repos, a.Tree(), m) }, func(ev wui.InputEvent) bool { // 行下面的空白处
 					if sideWheel(wsOf(a), c, &wsOf(a).fileList, ev) { // menuPress 换掉了 sideList 装的 HandleInput
 						return true
 					}
@@ -192,80 +200,80 @@ func filesView(a *app.App, c *wui.Context, tools bool) {
 				})
 				stickyStack(a, c, rows, box.Bounds())
 			})
-			if a.FileHovered() < 0 {
+			if a.Tree().FileHovered() < 0 {
 				wsOf(a).treeTip.Leave() // 指针不在任何一行上：下回停在哪行都从头等
 			}
 			v := wsOf(a) // 松手会不会复制、是不是放不下：留给下一帧画拖着的行的光标
 			v.treeCopying, v.treeDropCopy = v.treeDropCopy, false
 			v.treeNoDrop, v.treeDropNone = v.treeDropNone, false
-			if a.EndTreeDrop() {
+			if a.Tree().EndTreeDrop() {
 				c.AnimationFrame() // 拖着停够了展开的目录：指针不动也画出来
 			}
 			if set {
-				a.PinTreeSel(want) // 列表按键把选中挪回了旧的那项时，以应用选的为准
+				a.Tree().PinTreeSel(want) // 列表按键把选中挪回了旧的那项时，以应用选的为准
 			}
 			if list.Clicked() {
-				a.ClearTreeSel() // 点在行下面的空白处（行自己接点击，列表只接到空白处的）
+				a.Tree().ClearTreeSel() // 点在行下面的空白处（行自己接点击，列表只接到空白处的）
 			}
 			if list.Changed() {
-				wsOf(a).treeTip.Dismiss()        // 点了一行：它的提示收掉，指针离开前不再出
-				a.TreeListChanged(c.Modifiers()) // ⇧点时锚点可能是应用记的
+				wsOf(a).treeTip.Dismiss()               // 点了一行：它的提示收掉，指针离开前不再出
+				a.Tree().TreeListChanged(c.Modifiers()) // ⇧点时锚点可能是应用记的
 				// ⌥点在侧边打开。⌥点已经单独选中的那行列表不报 Changed，那时用 ⌥回车或右键
-				if c.Modifiers()&(wui.Cmd|wui.Shift) == 0 && a.FileHovered() == a.Ws.Tree.Sel {
-					a.NoteTreeClick(a.Ws.Tree.Sel, c.Now())
+				if c.Modifiers()&(wui.Cmd|wui.Shift) == 0 && a.Tree().FileHovered() == a.Ws.Tree.Sel {
+					a.Tree().NoteTreeClick(a.Ws.Tree.Sel, c.Now())
 				}
-				a.ClickTreeRow(false, c.Modifiers()&wui.Alt != 0)
+				a.Tree().ClickTreeRow(false, c.Modifiers()&wui.Alt != 0)
 			}
-			a.ApplyTreeClick() // 选中的行自己接的点击（它可拖，列表接不到）
+			a.Tree().ApplyTreeClick() // 选中的行自己接的点击（它可拖，列表接不到）
 			if list.Submitted() {
-				a.ClickTreeRow(true, false)
+				a.Tree().ClickTreeRow(true, false)
 			}
 			// 键从注册表读（keybindings.json 改过的跟着变）；⏎ 是列表自己的（Submitted），tree.open 改成别的键时两个都能用
 			fl := &wsOf(a).fileList.Handle
-			onKey(c, fl, "tree.expand", a.TreeRight)
-			onKey(c, fl, "tree.collapse", a.TreeLeft)
+			onKey(c, fl, "tree.expand", a.Tree().TreeRight)
+			onKey(c, fl, "tree.collapse", a.Tree().TreeLeft)
 			if mods, key, ok := app.KeyOf("tree.open"); ok && (mods != 0 || key != wui.KeyEnter) {
-				fl.OnShortcut(c, mods, key, func() { a.ClickTreeRow(true, false) })
+				fl.OnShortcut(c, mods, key, func() { a.Tree().ClickTreeRow(true, false) })
 			}
-			onKey(c, fl, "tree.rename", a.RenameChosen)
-			onKey(c, fl, "tree.trash", a.TrashChosen)
-			onKey(c, fl, "tree.openSide", a.OpenSideChosen)
+			onKey(c, fl, "tree.rename", a.Tree().RenameChosen)
+			onKey(c, fl, "tree.trash", a.Tree().TrashChosen)
+			onKey(c, fl, "tree.openSide", a.Tree().OpenSideChosen)
 			if a.Ws.Tree.Edit == nil { // 输入名字时这几个键归输入框
-				onKey(c, fl, "tree.quickLook", a.QuickLookChosen)
+				onKey(c, fl, "tree.quickLook", a.Tree().QuickLookChosen)
 				// 窗口里 ⌘C ⌘V ⌘Z 先被菜单栏"编辑"接走（treeCommands），⌘D 是菜单栏的终端分屏（RunKey 分派到 tree.duplicate）；
 				// 这里接的是没有菜单栏的时候（测试）
-				onKey(c, fl, "tree.copy", a.CopyChosen)
-				onKey(c, fl, "tree.paste", a.PasteChosen)
-				onKey(c, fl, "tree.duplicate", a.DuplicateChosen)
-				onKey(c, fl, "tree.undoKey", a.UndoFile)
+				onKey(c, fl, "tree.copy", a.Tree().CopyChosen)
+				onKey(c, fl, "tree.paste", a.Tree().PasteChosen)
+				onKey(c, fl, "tree.duplicate", a.Tree().DuplicateChosen)
+				onKey(c, fl, "tree.undoKey", a.Tree().UndoFile)
 				if a.Ws.Tree.Chosen.Len() > 1 {
-					wsOf(a).fileList.OnShortcut(c, 0, wui.KeyEscape, a.ClearTreeChosen)
+					wsOf(a).fileList.OnShortcut(c, 0, wui.KeyEscape, a.Tree().ClearTreeChosen)
 				}
 			}
-			a.NoteTreeFocus(wsOf(a).fileList.Focused(c))
-			if a.WantsFocus(app.FocusFiles) && wsOf(a).fileList.Focus(c) {
-				a.DropFocus(app.FocusFiles)
+			a.Tree().NoteTreeFocus(wsOf(a).fileList.Focused(c))
+			if a.Win().WantsFocus(app.FocusFiles) && wsOf(a).fileList.Focus(c) {
+				a.Win().DropFocus(app.FocusFiles)
 			}
-			if a.TreeTruncated() {
+			if a.Tree().TreeTruncated() {
 				wui.Textf(c, i18n.T("匹配太多，只显示前 %d 个"), files.FilterCap).FontSize(sideSub).TextColor(t.TextMuted).
 					Padding(4, 12).Shrink(0)
 			}
 		}
 		// 底下不留 padding：筛选框的底边和右边卡片的底边一条线（卡片下面的缝算在状态栏里）
 		wui.Box(c).Padding(6, 8, 0, 8).Shrink(0).BorderWidth(1, 0, 0, 0).BorderColor(t.Border).Children(func() {
-			field := wui.SearchField(c.Key("filter"), a.FilterInput()).Label(i18n.T("筛选文件")).
+			field := wui.SearchField(c.Key("filter"), a.Tree().FilterInput()).Label(i18n.T("筛选文件")).
 				Tooltip(app.Tip(i18n.T("按名字筛选所有仓库的文件；跨仓库模糊找文件用快速打开"), "file.quickOpen")).FontSize(sideSub).Fill()
 			if field.Changed() {
-				a.SetFilter(a.Ws.Tree.Filter)
+				a.Tree().SetFilter(a.Ws.Tree.Filter)
 			}
 			if field.Submitted() {
-				a.OpenFirstMatch()
+				a.Tree().OpenFirstMatch()
 			}
 		})
 	})
 }
 
-// treeCommandsActs 是 treeCommands 要应用做的事（*app.App 满足它）。
+// treeCommandsActs 是 treeCommands 要文件树模块做的事（app.TreeMod 满足它）。
 type treeCommandsActs interface {
 	ChooseAllTree()
 	CopyChosen()
@@ -321,7 +329,7 @@ func menuOnRow(ws *wsView, key app.FileKey) bool {
 	return ws.menu.IsOpen() && ok && o.Key == key && !o.Pin && !o.Blank
 }
 
-// treeMenuActs 是 treeMenu 要应用做的事（*app.App 满足它）。
+// treeMenuActs 是 treeMenu 要文件树模块做的事（app.TreeMod 满足它）。
 type treeMenuActs interface {
 	CanUndoFile() bool
 	CollapseAll()
@@ -447,10 +455,10 @@ func treeRow(a *app.App, row wui.ListRow, tr app.TreeRow, dragOf func(app.TreeRo
 	if sel {
 		muted, folder = t.AccentText.Alpha(0.75), t.AccentText
 	}
-	filtering := a.Filtering()
+	filtering := a.Tree().Filtering()
 	r := tr.Repo
 	if tr.Edit {
-		span(wsOf(a), row, editRow(a.W.Settings(), a.Ws.TreeState(), wsOf(a), a, c, tr, folder, sel))
+		span(wsOf(a), row, editRow(a.W.Settings(), a.Ws.TreeState(), wsOf(a), a.Tree(), a.Win(), c, tr, folder, sel))
 		return
 	}
 	if tr.Note != "" {
@@ -476,25 +484,25 @@ func treeRow(a *app.App, row wui.ListRow, tr app.TreeRow, dragOf func(app.TreeRo
 	}
 	hov := el.Hovered()
 	if hov {
-		a.HoverFileRow(row.Index)
+		a.Tree().HoverFileRow(row.Index)
 	}
-	k, pressing := a.TreePressed()
+	k, pressing := a.Tree().TreePressed()
 	pressing = pressing && k == tr.Key() // 按下时选中了这一行，还按着：松开之前接着收它的移动和松开
 	var press func(wui.InputEvent) bool
 	if pressing || !a.Ws.Tree.Chosen.Has(tr.Key()) {
-		press = treePress(a.Ws.TreeState(), wsOf(a), a, row.Index, tr, indent)
+		press = treePress(a.Ws.TreeState(), wsOf(a), a.Tree(), row.Index, tr, indent)
 	}
 	menuPress(wsOf(a), c, el, treeOwner{Key: tr.Key()}, treeRowBuild(a, tr), press)
 	if !filtering && a.Ws.Tree.Chosen.Has(tr.Key()) {
 		// 按下归这一行了（列表接不到点击），点击记下来等列表建好再照列表的规矩做（ApplyTreeClick）
 		el.Drag(dragOf(tr))
 		if el.Clicked() || el.DoubleClicked() {
-			a.TreeRowClicked(row.Index, el.ClickModifiers(), el.Clicked(), el.DoubleClicked(), c.Now())
+			a.Tree().TreeRowClicked(row.Index, el.ClickModifiers(), el.Clicked(), el.DoubleClicked(), c.Now())
 			wsOf(a).treeTip.Dismiss()
 		}
 		if el.Dragging() {
 			el.Opacity(0.5)
-			a.NoteTreeDrag(true)
+			a.Tree().NoteTreeDrag(true)
 			switch {
 			case wsOf(a).treeCopying:
 				el.Cursor(wui.CursorCopy) // 拖着时光标归按下的这一行
@@ -503,14 +511,14 @@ func treeRow(a *app.App, row wui.ListRow, tr app.TreeRow, dragOf func(app.TreeRo
 			}
 		}
 	} else if tr.Sub != 0 && el.RowDoubleClicked() {
-		a.OpenSubmodule(r, tr.Path)
+		a.Ops().OpenSubmodule(r, tr.Path)
 		wsOf(a).treeTip.Dismiss()
 	} else if !tr.Dir && el.RowDoubleClicked() {
-		a.OpenFile(r, tr.Path, true)
+		a.Ed().OpenFile(r, tr.Path, true)
 		wsOf(a).treeTip.Dismiss()
 	}
 	if tr.Dir && !filtering && !tr.Linked && !tr.DirLink() { // 不往链接指的地方放
-		treeDropTarget(wsOf(a), a, c, el, tr)
+		treeDropTarget(wsOf(a), a.Tree(), c, el, tr)
 	}
 	var nameEl wui.Element // 名字（截断了的话提示里带全名）；合并行没有（hasName 为假）
 	hasName := false
@@ -526,18 +534,18 @@ func treeRow(a *app.App, row wui.ListRow, tr app.TreeRow, dragOf func(app.TreeRo
 		case tr.Sub != 0:
 			tip = subTip(r, tr.Path)
 		default: // 文件要 stat 一次：只在悬停时算（RowTip 记着）
-			tip = a.RowTip(tr)
+			tip = a.Tree().RowTip(tr)
 		}
 		full := ""
 		if hasName {
 			full = cutName(c, nameEl, tr.Name, sideFont())
 		}
-		skip := a.TreeDragged() || slices.ContainsFunc(inner, wui.Element.Hovered)
+		skip := a.Tree().TreeDragged() || slices.ContainsFunc(inner, wui.Element.Hovered)
 		treeTip(wsOf(a), c, el, tr.Key(), full, tip, indent, skip)
 	}()
 	el.Children(func() {
 		if tr.Dir {
-			chevron(c, iconTool, tr.Open, tr.Label(), muted, func() { a.ToggleDir(r, tr.Path) })
+			chevron(c, iconTool, tr.Open, tr.Label(), muted, func() { a.Tree().ToggleDir(r, tr.Path) })
 			folderGlyph(a.W.Settings(), c, dirsOf(tr.Row), tr.Open, tr.Ignored, sel)
 			nameCol := dirNameColor(a.W.Settings(), t, tr, muted, sel)
 			if len(tr.Chain) > 0 {
@@ -629,7 +637,7 @@ func treeRowBuild(a *app.App, tr app.TreeRow) func(menu) {
 	if tr.Root {
 		return func(m menu) {
 			wsOf(a).treeTip.Dismiss()
-			if rows := a.MenuRows(tr); len(rows) > 1 {
+			if rows := a.Tree().MenuRows(tr); len(rows) > 1 {
 				chosenMenu(a, m, tr, rows)
 			} else {
 				repoMenu(a, m, tr.Repo, true)
@@ -644,7 +652,7 @@ func treeRowBuild(a *app.App, tr app.TreeRow) func(menu) {
 // 菜单只对它，那一行画一圈描边（menuRing）表示菜单是对它开的。
 func rowMenu(a *app.App, m menu, tr app.TreeRow, row files.Row) {
 	wsOf(a).treeTip.Dismiss()
-	if rows := a.MenuRows(tr); len(rows) > 1 {
+	if rows := a.Tree().MenuRows(tr); len(rows) > 1 {
 		chosenMenu(a, m, tr.At(row), rows)
 	} else {
 		fileMenu(a, m, tr.Repo, row)
@@ -709,7 +717,7 @@ func statusName(t *wui.Theme, name wui.Element, code byte, sel bool) {
 	}
 }
 
-// treeDropTargetActs 是 treeDropTarget 要应用做的事（*app.App 满足它）。
+// treeDropTargetActs 是 treeDropTarget 要文件树模块做的事（app.TreeMod 满足它）。
 type treeDropTargetActs interface {
 	DropFiles(paths []string, r *app.Repo, dir string)
 	DropTree(d app.TreeDrag, r *app.Repo, dir string, alt bool)
@@ -747,18 +755,22 @@ func treeDropTarget(ws *wsView, act treeDropTargetActs, c *wui.Context, el wui.E
 	}
 }
 
-// editRowActs 是 editRow 要应用做的事（*app.App 满足它）。
-type editRowActs interface {
+// editRowTreeActs 是 editRow 要文件树模块做的事（app.TreeMod 满足它）。
+type editRowTreeActs interface {
 	CancelEdit()
 	CommitEdit() bool
 	EditChanged()
+}
+
+// editRowWinActs 是 editRow 要窗口模块做的事（app.WinMod 满足它）。
+type editRowWinActs interface {
 	RequestFocus(to app.FocusTarget)
 }
 
 // editRow 是文件树里的输入框那一行：新建文件 / 文件夹的名字，或重命名。回车提交，Esc 取消
 // （焦点回到文件树），焦点离开也取消；名字不行就在下面用红字说为什么。这一行可能是选中行（重命名，sel 为画在实心选中块上），
 // 输入框的字明确用正文色，不跟着选中行变白。图标跟着敲的名字换（彩色底块）；线形风格是 icon 色的线框。
-func editRow(set *workspace.Settings, tree *app.TreeState, ws *wsView, act editRowActs, c *wui.Context, tr app.TreeRow, icon wui.Color, sel bool) wui.Element {
+func editRow(set *workspace.Settings, tree *app.TreeState, ws *wsView, actTree editRowTreeActs, actWin editRowWinActs, c *wui.Context, tr app.TreeRow, icon wui.Color, sel bool) wui.Element {
 	e := tree.Edit
 	if e == nil {
 		return wui.Box(c)
@@ -780,8 +792,8 @@ func editRow(set *workspace.Settings, tree *app.TreeState, ws *wsView, act editR
 					if k.Key != wui.KeyEscape || k.Mods != 0 {
 						return false
 					}
-					act.CancelEdit()
-					act.RequestFocus(app.FocusFiles)
+					actTree.CancelEdit()
+					actWin.RequestFocus(app.FocusFiles)
 					return true
 				})
 			if e.Err != "" {
@@ -796,15 +808,15 @@ func editRow(set *workspace.Settings, tree *app.TreeState, ws *wsView, act editR
 			}
 			switch {
 			case in.Submitted():
-				act.CommitEdit()
+				actTree.CommitEdit()
 			case in.Focused():
 				ws.editLife.of(e).focused = true
 			case ws.editLife.of(e).focused:
-				act.CancelEdit() // 点到别处去了
+				actTree.CancelEdit() // 点到别处去了
 				return
 			}
 			if in.Changed() {
-				act.EditChanged()
+				actTree.EditChanged()
 			}
 		})
 		if e.Err != "" {
@@ -839,50 +851,54 @@ func repoRow(a *app.App, c *wui.Context, row wui.ListRow, tr app.TreeRow, filter
 	// 外面这层接拖着的仓库行（调顺序）：一个元素只接一种拖的东西，里面那行接文件（TreeDrag）
 	slot := wui.Column(c)
 	slot.Children(func() {
-		el = repoLine(a.Ws.Repos, wsOf(a), a.Current, a.ToggleRepo, c, tr, onAccent(a.W.Settings(), row.Selected()), filtering, false, treeRowBuild(a, tr))
+		el = repoLine(a.Ws.Repos, wsOf(a), a.Current, a.Tree().ToggleRepo, c, tr, onAccent(a.W.Settings(), row.Selected()), filtering, false, treeRowBuild(a, tr))
 	})
 	if b := span(wsOf(a), row, el); b.H > 0 {
 		wsOf(a).treeRootH = b.H
 	}
 	if el.Hovered() {
-		a.HoverFileRow(row.Index)
-		treeTip(wsOf(a), c, el, tr.Key(), "", a.RepoTip(r), treeIndent(0), a.TreeDragged())
+		a.Tree().HoverFileRow(row.Index)
+		treeTip(wsOf(a), c, el, tr.Key(), "", a.Tree().RepoTip(r), treeIndent(0), a.Tree().TreeDragged())
 	}
 	if !filtering && a.Ws.Tree.Chosen.Has(tr.Key()) {
 		el.Drag(app.RepoDrag{Repo: r}) // 和文件行一样：按下归这一行，点击转给 ApplyTreeClick
 		if el.Clicked() || el.DoubleClicked() {
-			a.TreeRowClicked(row.Index, el.ClickModifiers(), el.Clicked(), el.DoubleClicked(), c.Now())
+			a.Tree().TreeRowClicked(row.Index, el.ClickModifiers(), el.Clicked(), el.DoubleClicked(), c.Now())
 			wsOf(a).treeTip.Dismiss()
 		}
 		if el.Dragging() {
 			el.Opacity(0.5)
-			a.NoteTreeDrag(true)
+			a.Tree().NoteTreeDrag(true)
 		}
 	}
 	if !filtering {
-		treeDropTarget(wsOf(a), a, c, el, tr)
-		repoDropTarget(a, c, slot, r)
+		treeDropTarget(wsOf(a), a.Tree(), c, el, tr)
+		repoDropTarget(a, a.Repos(), c, slot, r)
 	}
 }
 
-// repoDropTargetActs 是 repoDropTarget 要应用做的事（*app.App 满足它）。
-type repoDropTargetActs interface {
+// repoDropTargetAppActs 是 repoDropTarget 要应用做的事（*app.App 满足它）。
+type repoDropTargetAppActs interface {
 	AfterFrame(fn func())
+	ShowToast(msg string)
+}
+
+// repoDropTargetReposActs 是 repoDropTarget 要仓库模块做的事（app.ReposMod 满足它）。
+type repoDropTargetReposActs interface {
 	CanMoveRepoNear(r *app.Repo, target *app.Repo, after bool) bool
 	InWsFile(r *app.Repo) bool
 	MoveRepo(r *app.Repo, to int)
 	RepoNear(r *app.Repo, target *app.Repo, after bool) int
-	ShowToast(msg string)
 }
 
 // repoDropTarget 让仓库行 el 接拖着的别的仓库行：停在上半 / 下半画一条插入线（插到它前面 / 后面），松手才挪（AfterFrame，列表画完再挪）。
 // 挪不了的（同一个位置、跨了工作区文件和"添加仓库"两组）不画线，松手不动；跨组的给个提示。
-func repoDropTarget(act repoDropTargetActs, c *wui.Context, el wui.Element, r *app.Repo) {
+func repoDropTarget(actApp repoDropTargetAppActs, actRepos repoDropTargetReposActs, c *wui.Context, el wui.Element, r *app.Repo) {
 	after := func() bool {
 		_, y, _ := el.PointerPosition()
 		return y > el.Bounds().H/2
 	}
-	if d, ok := wui.DragOver[app.RepoDrag](el); ok && act.CanMoveRepoNear(d.Repo, r, after()) {
+	if d, ok := wui.DragOver[app.RepoDrag](el); ok && actRepos.CanMoveRepoNear(d.Repo, r, after()) {
 		below, col := after(), c.Theme().Accent
 		el.DrawOver(func(p *wui.Painter, b wui.Rect) {
 			y := b.Y - 1
@@ -893,11 +909,11 @@ func repoDropTarget(act repoDropTargetActs, c *wui.Context, el wui.Element, r *a
 		})
 	}
 	if d, ok := wui.Drop[app.RepoDrag](el); ok && d.Repo != r {
-		if below := after(); act.CanMoveRepoNear(d.Repo, r, below) {
-			to := act.RepoNear(d.Repo, r, below)
-			act.AfterFrame(func() { act.MoveRepo(d.Repo, to) })
-		} else if act.InWsFile(d.Repo) != act.InWsFile(r) {
-			act.ShowToast(i18n.T("工作区文件里的仓库和后来添加的各排各的"))
+		if below := after(); actRepos.CanMoveRepoNear(d.Repo, r, below) {
+			to := actRepos.RepoNear(d.Repo, r, below)
+			actApp.AfterFrame(func() { actRepos.MoveRepo(d.Repo, to) })
+		} else if actRepos.InWsFile(d.Repo) != actRepos.InWsFile(r) {
+			actApp.ShowToast(i18n.T("工作区文件里的仓库和后来添加的各排各的"))
 		}
 	}
 }
@@ -926,7 +942,7 @@ const maxSticky = 3
 // 用的是上一帧的位置（Visible、TreeSpans），滚得快时晚一帧跟上。
 func stickyStack(a *app.App, c *wui.Context, rows []app.TreeRow, box wui.Rect) {
 	first, last := wsOf(a).fileList.Visible()
-	if a.Filtering() || first < 0 || last < first {
+	if a.Tree().Filtering() || first < 0 || last < first {
 		return
 	}
 	if wsOf(a).treeRootH <= 0 {
@@ -969,7 +985,7 @@ func stickyStack(a *app.App, c *wui.Context, rows []app.TreeRow, box wui.Rect) {
 		pin.Children(func() {
 			var el wui.Element
 			if tr.Root {
-				el = repoLine(a.Ws.Repos, wsOf(a), a.Current, a.ToggleRepo, c, tr, false, false, true, func(m menu) { repoMenu(a, m, tr.Repo, true) }).
+				el = repoLine(a.Ws.Repos, wsOf(a), a.Current, a.Tree().ToggleRepo, c, tr, false, false, true, func(m menu) { repoMenu(a, m, tr.Repo, true) }).
 					Label(i18n.Tf("%s（仓库，钉在顶上）", tr.Repo.Name))
 				if b := el.Bounds(); b.H > 0 {
 					wsOf(a).treeRootH = b.H
@@ -1207,7 +1223,7 @@ func stickyDir(a *app.App, c *wui.Context, tr app.TreeRow) wui.Element {
 		Label(i18n.Tf("%s（钉在顶上）", tr.Label()))
 	menuPress(wsOf(a), c, el, treeOwner{Key: tr.Key(), Pin: true}, func(m menu) { fileMenu(a, m, tr.Repo, tr.Row) }, nil)
 	el.Children(func() {
-		chevron(c, iconTool, true, tr.Label(), muted, func() { a.ToggleDir(tr.Repo, tr.Path) })
+		chevron(c, iconTool, true, tr.Label(), muted, func() { a.Tree().ToggleDir(tr.Repo, tr.Path) })
 		folderGlyph(a.W.Settings(), c, dirsOf(tr.Row), true, tr.Ignored, false)
 		col := dirNameColor(a.W.Settings(), t, tr, muted, false)
 		if len(tr.Chain) > 0 {
@@ -1294,7 +1310,7 @@ func menuRing(el wui.Element, on *bool) {
 	})
 }
 
-// treePressActs 是 treePress 要应用做的事（*app.App 满足它）。
+// treePressActs 是 treePress 要文件树模块做的事（app.TreeMod 满足它）。
 type treePressActs interface {
 	DragTreePress(j int)
 	Filtering() bool

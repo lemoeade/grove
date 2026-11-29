@@ -24,27 +24,35 @@ func problemsTabLabel(problemList func() (list []app.Problem, errs int, warns in
 	return i18n.T("问题")
 }
 
-// problemsHeaderActs 是 problemsHeader 要应用做的事（*app.App 满足它）。
-type problemsHeaderActs interface {
+// problemsHeaderProbsActs 是 problemsHeader 要问题模块做的事（app.ProbMod 满足它）。
+type problemsHeaderProbsActs interface {
 	ClearProblems()
-	CurrentDoc() *docs.Doc
-	Exec(id string)
 	HasProblems() bool
 	LintRunning() []string
 	Linting(d *docs.Doc) bool
 }
 
+// problemsHeaderEdActs 是 problemsHeader 要编辑器模块做的事（app.EdMod 满足它）。
+type problemsHeaderEdActs interface {
+	CurrentDoc() *docs.Doc
+}
+
+// problemsHeaderAppActs 是 problemsHeader 要应用做的事（*app.App 满足它）。
+type problemsHeaderAppActs interface {
+	Exec(id string)
+}
+
 // problemsHeader 是在问题页时标题行右边的：在跑时一句“正在检查 go…”，重新检查当前文件、清空。
-func problemsHeader(act problemsHeaderActs, c *wui.Context) {
+func problemsHeader(actProbs problemsHeaderProbsActs, actEd problemsHeaderEdActs, actApp problemsHeaderAppActs, c *wui.Context) {
 	t := c.Theme()
-	if run := act.LintRunning(); len(run) > 0 {
+	if run := actProbs.LintRunning(); len(run) > 0 {
 		wui.Text(c, i18n.Tf("正在检查 %s…", i18n.List(run))).FontSize(11).TextColor(t.TextMuted).SingleLine().Ellipsis("…").
 			MinWidth(0).Shrink(1).Margin(0, 6, 0, 0)
 	}
-	cur := act.CurrentDoc()
-	toolButton(c, iconRefresh, app.Tip(i18n.T("重新检查当前文件"), "lint.run"), !app.CanLint(cur) || act.Linting(cur), func() { act.Exec("lint.run") })
-	if act.HasProblems() {
-		iconButton(c, iconTrash, i18n.T("清空"), act.ClearProblems)
+	cur := actEd.CurrentDoc()
+	toolButton(c, iconRefresh, app.Tip(i18n.T("重新检查当前文件"), "lint.run"), !app.CanLint(cur) || actProbs.Linting(cur), func() { actApp.Exec("lint.run") })
+	if actProbs.HasProblems() {
+		iconButton(c, iconTrash, i18n.T("清空"), actProbs.ClearProblems)
 	}
 }
 
@@ -59,18 +67,22 @@ func sevIcon(t *wui.Theme, s text.Severity) (*wui.SVG, wui.Color) {
 	return iconInfo, t.TextMuted
 }
 
-// problemsActs 是 problems 要应用做的事（*app.App 满足它）。
-type problemsActs interface {
+// problemsAppActs 是 problems 要应用做的事（*app.App 满足它）。
+type problemsAppActs interface {
 	ListSel(l app.ListID, r *app.Repo) *int
+}
+
+// problemsProbsActs 是 problems 要问题模块做的事（app.ProbMod 满足它）。
+type problemsProbsActs interface {
 	OpenProblem(q app.Problem, pin bool)
 	ProblemList() (list []app.Problem, errs int, warns int)
 	ProblemPlace(q app.Problem) string
 }
 
 // problems 是底栏的问题页：一条一行，图标、位置（灰）、信息、命令名（右边，灰）。单击开到那一行（预览标签），双击 / 回车固定。
-func problems(set *workspace.Settings, ws *wsView, probs *app.Problems, act problemsActs, c *wui.Context) {
+func problems(set *workspace.Settings, ws *wsView, probs *app.Problems, actApp problemsAppActs, actProbs problemsProbsActs, c *wui.Context) {
 	t := c.Theme()
-	list, _, _ := act.ProblemList()
+	list, _, _ := actProbs.ProblemList()
 	n := len(list)
 	if n == 0 {
 		sub := app.KeyHint("lint.run", "开着“保存时检查”时保存后列在这里，或按 %s 检查当前文件", "开着“保存时检查”（设置 → 格式化）时保存后列在这里，或右键编辑器“检查”")
@@ -78,8 +90,8 @@ func problems(set *workspace.Settings, ws *wsView, probs *app.Problems, act prob
 		return
 	}
 	ws.probList.Key = func(i int) any { return list[i] }
-	ws.probList.Label = func(i int) string { return act.ProblemPlace(list[i]) + " " + list[i].Msg }
-	ws.probList.Selected = act.ListSel(app.ListProblems, nil)
+	ws.probList.Label = func(i int) string { return actProbs.ProblemPlace(list[i]) + " " + list[i].Msg }
+	ws.probList.Selected = actApp.ListSel(app.ListProblems, nil)
 	l := newListLook(set, c, 0)
 	var el wui.Element
 	l.build(c, func() {
@@ -97,11 +109,11 @@ func problems(set *workspace.Settings, ws *wsView, probs *app.Problems, act prob
 			}
 			r := wui.Row(c).Padding(3, 8).Gap(8).AlignItems(wui.Center).Tooltip(q.Msg)
 			if r.RowDoubleClicked() {
-				act.OpenProblem(q, true)
+				actProbs.OpenProblem(q, true)
 			}
 			r.Children(func() {
 				wui.Icon(c, ic).FontSize(iconRow).TextColor(col).Shrink(0)
-				wui.Text(c, act.ProblemPlace(q)).FontSize(11).TextColor(muted).SingleLine().Ellipsis("…").MinWidth(0).Shrink(0).MaxWidth(360)
+				wui.Text(c, actProbs.ProblemPlace(q)).FontSize(11).TextColor(muted).SingleLine().Ellipsis("…").MinWidth(0).Shrink(0).MaxWidth(360)
 				wui.Text(c, q.Msg).FontSize(noteFont).TextColor(fg).SingleLine().Ellipsis("…").MinWidth(0).Grow(1).Basis(0)
 				if q.Source != "" {
 					wui.Text(c, q.Source).FontSize(10.5).TextColor(muted).SingleLine().Shrink(0)
@@ -110,7 +122,7 @@ func problems(set *workspace.Settings, ws *wsView, probs *app.Problems, act prob
 		}))
 	})
 	if i := probs.Sel; i >= 0 && i < n && (el.Changed() || el.Submitted()) {
-		act.OpenProblem(list[i], el.Submitted())
+		actProbs.OpenProblem(list[i], el.Submitted())
 	}
 }
 

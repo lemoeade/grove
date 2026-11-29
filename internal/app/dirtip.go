@@ -36,16 +36,16 @@ type dirInfo struct {
 }
 
 // dirTip 是目录行的悬停提示："N 个文件 · 共 X · 最近改动 Y"；后两段第一次算好之前写"正在算…"。
-func (a *App) dirTip(r *Repo, p string, n *files.Node) string {
+func (tr TreeMod) dirTip(r *Repo, p string, n *files.Node) string {
 	total := filesUnder(n)
 	if total == 0 {
 		return i18n.Tn("%d 个文件", 0)
 	}
 	k := FileKey{r.Root, p, ""}
-	c := a.Ws.Tree.dirInfos[k]
+	c := tr.a.Ws.Tree.dirInfos[k]
 	if c == nil || !c.busy && (!r.Files.Gen.Is(c.gen) || !c.at.Equal(r.LoadedAt)) {
-		a.countDir(r, p, n, c)
-		c = a.Ws.Tree.dirInfos[k]
+		tr.countDir(r, p, n, c)
+		c = tr.a.Ws.Tree.dirInfos[k]
 	}
 	if !c.ok {
 		return i18n.Tn("%d 个文件 · 正在算…", total)
@@ -59,14 +59,14 @@ func (a *App) dirTip(r *Repo, p string, n *files.Node) string {
 
 // countDir 在后台 Lstat 目录 p 下树里列着的文件（最多 dirInfoCap 个），算好了存进 dirInfos、刷一帧。
 // old 是上次算的（重算时先接着给它）。文件列表重读过（Gen 变了）的仓库，别的目录的缓存一起清掉。
-func (a *App) countDir(r *Repo, p string, n *files.Node, old *dirInfo) {
-	if a.Ws.Tree.dirInfos == nil || len(a.Ws.Tree.dirInfos) > 500 {
-		a.Ws.Tree.dirInfos = map[FileKey]*dirInfo{}
+func (tr TreeMod) countDir(r *Repo, p string, n *files.Node, old *dirInfo) {
+	if tr.a.Ws.Tree.dirInfos == nil || len(tr.a.Ws.Tree.dirInfos) > 500 {
+		tr.a.Ws.Tree.dirInfos = map[FileKey]*dirInfo{}
 	}
 	gen, at := r.Files.Gen.Count(), r.LoadedAt
-	for k, c := range a.Ws.Tree.dirInfos {
+	for k, c := range tr.a.Ws.Tree.dirInfos {
 		if k.Root == r.Root && c.gen != gen {
-			delete(a.Ws.Tree.dirInfos, k)
+			delete(tr.a.Ws.Tree.dirInfos, k)
 		}
 	}
 	c := &dirInfo{busy: true, gen: gen, at: at}
@@ -74,12 +74,12 @@ func (a *App) countDir(r *Repo, p string, n *files.Node, old *dirInfo) {
 		c.info, c.ok = old.info, old.ok
 	}
 	k := FileKey{r.Root, p, ""}
-	a.Ws.Tree.dirInfos[k] = c
+	tr.a.Ws.Tree.dirInfos[k] = c
 	var rels []string
 	partial := !collectFiles(n, &rels, dirInfoCap)
 	root := r.Root
 	// 换了工作区 a.dirInfos 是新的那张表，原来也对不上 c：scope 取消时不填和原来一样
-	core.Go(wsScope(a), func(context.Context) (DirInfo, error) {
+	core.Go(wsScope(tr.a), func(context.Context) (DirInfo, error) {
 		info := DirInfo{Files: len(rels), Partial: partial}
 		for _, rel := range rels {
 			fi, err := os.Lstat(filepath.Join(root, filepath.FromSlash(rel)))
@@ -95,7 +95,7 @@ func (a *App) countDir(r *Repo, p string, n *files.Node, old *dirInfo) {
 		}
 		return info, nil
 	}, func(info DirInfo, err error) {
-		if err == nil && a.Ws.Tree.dirInfos[k] == c {
+		if err == nil && tr.a.Ws.Tree.dirInfos[k] == c {
 			c.info, c.ok, c.busy = info, true, false
 		}
 	})

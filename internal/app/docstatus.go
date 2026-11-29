@@ -26,10 +26,10 @@ func restoreLook(d *docs.Doc, lang, indent string) {
 }
 
 // DocIndent 是 d 现在用的缩进，写法同设置里的（"" 按语言、"tab"、"2"、"4"、"8"）：这个文件选过的，没选跟设置。
-func (a *App) DocIndent(d *docs.Doc) string {
+func (rm ReposMod) DocIndent(d *docs.Doc) string {
 	switch d.Indent {
 	case "":
-		return a.W.Shared.Settings.Indent
+		return rm.a.W.Shared.Settings.Indent
 	case docs.IndentAuto:
 		return ""
 	}
@@ -37,44 +37,44 @@ func (a *App) DocIndent(d *docs.Doc) string {
 }
 
 // SetDocLang 是状态栏语言菜单里选的（"" 为按文件名认，docs.PlainLang 为纯文本）。
-func (a *App) SetDocLang(d *docs.Doc, name string) {
+func (rm ReposMod) SetDocLang(d *docs.Doc, name string) {
 	d.SetLang(name)
 	if d.Kind == docs.File {
-		a.MarkDirty()
+		rm.a.MarkDirty()
 	}
 }
 
 // SetDocIndent 是状态栏缩进菜单里选的这个文件的缩进（写法同设置里的，"" 为按语言）：和设置一样的不另记。
-func (a *App) SetDocIndent(d *docs.Doc, indent string) {
+func (rm ReposMod) SetDocIndent(d *docs.Doc, indent string) {
 	switch {
-	case indent == a.W.Shared.Settings.Indent:
+	case indent == rm.a.W.Shared.Settings.Indent:
 		d.Indent = ""
 	case indent == "":
 		d.Indent = docs.IndentAuto
 	default:
 		d.Indent = indent
 	}
-	a.MarkDirty()
+	rm.a.MarkDirty()
 }
 
 // ConvertIndent 把 d 每行开头的缩进按现在的宽度换成空格或 Tab（一步撤销），之后这个文件的缩进也跟着换。
-func (a *App) ConvertIndent(d *docs.Doc, toTabs bool) {
+func (rm ReposMod) ConvertIndent(d *docs.Doc, toTabs bool) {
 	if !d.Editable() {
 		return
 	}
-	size, _ := a.IndentOf(d)
+	size, _ := rm.a.MD().IndentOf(d)
 	n := d.ConvertIndent(size, toTabs)
 	if toTabs {
-		a.SetDocIndent(d, "tab")
+		rm.SetDocIndent(d, "tab")
 	} else {
-		a.SetDocIndent(d, strconv.Itoa(size))
+		rm.SetDocIndent(d, strconv.Itoa(size))
 	}
 	switch {
 	case n == 0:
-		a.Ws.Toast = i18n.T("没有要转的缩进")
+		rm.a.Ws.Toast = i18n.T("没有要转的缩进")
 	case toTabs:
-		a.Ws.Toast = i18n.Tn("%d 行的缩进转成了 Tab", n)
+		rm.a.Ws.Toast = i18n.Tn("%d 行的缩进转成了 Tab", n)
 	default:
-		a.Ws.Toast = i18n.Tn("%d 行的缩进转成了空格", n)
+		rm.a.Ws.Toast = i18n.Tn("%d 行的缩进转成了空格", n)
 	}
 }

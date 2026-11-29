@@ -105,10 +105,10 @@ func TestTitleBarAlign(t *testing.T) {
 	a, tt, wait := newUI(t, ws, "")
 	uitest.Settings(a).Look = "grove" // 卡片之间的缝是 Grove 风格的
 	r := a.Ws.Repos[0]
-	a.RefreshRepo(r, app.WhyManual)
+	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
-	a.OpenFile(r, "a.txt", true)
-	wait("a.txt", func() bool { d := a.CurrentDoc(); return d != nil && d.Buf != nil })
+	a.Ed().OpenFile(r, "a.txt", true)
+	wait("a.txt", func() bool { d := a.Ed().CurrentDoc(); return d != nil && d.Buf != nil })
 	a.Exec("view.git")
 	const scale = 4
 	tt.SetScale(scale)
@@ -161,7 +161,7 @@ func TestTitleBarAlign(t *testing.T) {
 	crumbGap(img, 20)
 	defer func() {
 		uitest.Settings(a).TreeIconsPlain = true
-		a.SettingsChanged()
+		a.Prefs().SettingsChanged()
 		tt.Frame()
 		tt.Frame()
 		crumbGap(tt.Image(), 90)
@@ -196,10 +196,10 @@ func TestStatusBarEdges(t *testing.T) {
 	a, tt, wait := newUI(t, ws, "")
 	uitest.Settings(a).Look = "grove" // 卡片之间的缝是 Grove 风格的
 	r := a.Ws.Repos[0]
-	a.RefreshRepo(r, app.WhyManual)
+	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
-	a.OpenFile(r, "a.txt", true)
-	wait("a.txt", func() bool { d := a.CurrentDoc(); return d != nil && d.Buf != nil })
+	a.Ed().OpenFile(r, "a.txt", true)
+	wait("a.txt", func() bool { d := a.Ed().CurrentDoc(); return d != nil && d.Buf != nil })
 	uitest.SetSidebar(a, true)
 	uitest.SetRightBar(a, true)
 	tt.Frame()
@@ -219,7 +219,7 @@ func TestStatusBarEdges(t *testing.T) {
 		t.Errorf("状态栏的字中线在 %.1f，卡片底边 %.0f 和窗口底边 %d 的中点是 %.1f", mid, bottom, h, (bottom+h)/2)
 	}
 	// 侧栏底下的筛选框和卡片底边一条线
-	a.ShowSidebar(workspace.ModeFiles)
+	a.Ed().ShowSidebar(workspace.ModeFiles)
 	tt.Frame()
 	if f := find("筛选文件"); f.Y+f.H != bottom {
 		t.Errorf("筛选框的底边在 %.1f，卡片底边在 %.0f", f.Y+f.H, bottom)

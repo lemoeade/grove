@@ -23,16 +23,16 @@ import (
 // 读完就删。后台（termd）的格不写：会话本来就在。不定时写，全屏程序开着时（History 是空的）留着上一次写的。
 
 // termHistRoot 是 <StateDir>/termhist；没有状态目录为空。
-func (a *App) termHistRoot() string {
-	if a.W.StateDir == "" {
+func (tm TermMod) termHistRoot() string {
+	if tm.a.W.StateDir == "" {
 		return ""
 	}
-	return filepath.Join(a.W.StateDir, "termhist")
+	return filepath.Join(tm.a.W.StateDir, "termhist")
 }
 
 // termHistDir 是这个工作区的回滚目录；空工作区（终端不记进会话）为空。
-func (a *App) termHistDir() string {
-	root, key := a.termHistRoot(), a.sessionKey()
+func (tm TermMod) termHistDir() string {
+	root, key := tm.termHistRoot(), tm.a.Space().sessionKey()
 	if root == "" || key == "" {
 		return ""
 	}
@@ -59,19 +59,19 @@ func trimHist(h []byte, limit int) []byte {
 }
 
 // saveTermHist 把每个在应用进程里、启动过的格的回滚写进 termhist（关窗口 / 换工作区前，同步），再清掉用不着的文件。
-func (a *App) saveTermHist() {
-	dir := a.termHistDir()
+func (tm TermMod) saveTermHist() {
+	dir := tm.termHistDir()
 	if dir == "" {
 		return
 	}
 	start, n, size := time.Now(), 0, 0
-	for _, r := range a.Ws.Repos {
+	for _, r := range tm.a.Ws.Repos {
 		for _, t := range r.allTerms() {
 			for _, p := range t.Panes() {
 				if p.Term == nil || p.conn != nil {
 					continue
 				}
-				h := trimHist(p.Term.History(), a.W.Proc.TermHistCap)
+				h := trimHist(p.Term.History(), tm.a.W.Proc.TermHistCap)
 				if len(bytes.TrimSpace(h)) == 0 {
 					continue // 空的、全屏程序开着：留着上一次的（没有就不记）
 				}
@@ -92,24 +92,24 @@ func (a *App) saveTermHist() {
 			}
 		}
 	}
-	a.gcTermHist()
+	tm.gcTermHist()
 	if n > 0 {
 		log.Printf("终端回滚：写了 %d 格、%d 字节，%v", n, size, time.Since(start).Round(time.Microsecond))
 	}
 }
 
 // takeHist 读回这一格上次的回滚、删掉文件，返回要喂给新终端的（分隔行 + 回滚）；没有为 nil。
-func (a *App) takeHist(p *TermPane) []byte {
+func (tm TermMod) takeHist(p *TermPane) []byte {
 	name := p.hist
 	p.hist = ""
-	dir := a.termHistDir()
+	dir := tm.termHistDir()
 	if name == "" || dir == "" {
 		return nil
 	}
 	path := filepath.Join(dir, name)
 	defer os.Remove(path)
 	fi, err := os.Stat(path)
-	if err != nil || !fi.Mode().IsRegular() || fi.Size() > int64(a.W.Proc.TermHistCap)+4096 {
+	if err != nil || !fi.Mode().IsRegular() || fi.Size() > int64(tm.a.W.Proc.TermHistCap)+4096 {
 		return nil
 	}
 	h, err := os.ReadFile(path)
@@ -126,8 +126,8 @@ func (a *App) takeHist(p *TermPane) []byte {
 }
 
 // dropHist 删掉这一格还没读回去的回滚（关格、关标签、移除仓库）。
-func (a *App) dropHist(name string) {
-	if dir := a.termHistDir(); name != "" && dir != "" {
+func (tm TermMod) dropHist(name string) {
+	if dir := tm.termHistDir(); name != "" && dir != "" {
 		os.Remove(filepath.Join(dir, name))
 	}
 }
@@ -150,16 +150,16 @@ func splitHists(ts *workspace.Terms) []string {
 
 // gcTermHist 清 termhist：这个工作区的目录里格上没记着的文件、别的工作区的会话里没记的文件和没有会话的工作区的目录；
 // 剩下的超过 TermHistMax 先删最老的。
-func (a *App) gcTermHist() {
-	root := a.termHistRoot()
+func (tm TermMod) gcTermHist() {
+	root := tm.termHistRoot()
 	if root == "" {
 		return
 	}
 	keep := map[string]bool{} // "<目录>/<文件>"
-	mine := a.sessionKey()
+	mine := tm.a.Space().sessionKey()
 	if mine != "" {
 		d := termHistKey(mine)
-		for _, r := range a.Ws.Repos {
+		for _, r := range tm.a.Ws.Repos {
 			for _, t := range r.allTerms() {
 				for _, p := range t.Panes() {
 					if p.hist != "" {
@@ -172,14 +172,14 @@ func (a *App) gcTermHist() {
 			}
 		}
 	}
-	if a.W.Windows != nil { // 别的窗口排着没存的会话先存上，不然它刚开的终端的回滚文件会被当成没人要
-		for _, o := range a.W.Windows.Apps {
+	if tm.a.W.Windows != nil { // 别的窗口排着没存的会话先存上，不然它刚开的终端的回滚文件会被当成没人要
+		for _, o := range tm.a.W.Windows.Apps {
 			if o.W.saveQueued {
 				o.Flush()
 			}
 		}
 	}
-	for key, s := range a.store().State().Sessions {
+	for key, s := range tm.a.store().State().Sessions {
 		if key == mine || s == nil {
 			continue
 		}
@@ -221,12 +221,12 @@ func (a *App) gcTermHist() {
 			os.Remove(sub)
 		}
 	}
-	if total <= a.W.Proc.TermHistMax {
+	if total <= tm.a.W.Proc.TermHistMax {
 		return
 	}
 	slices.SortFunc(files, func(x, y file) int { return x.mod.Compare(y.mod) })
 	for _, f := range files {
-		if total <= a.W.Proc.TermHistMax {
+		if total <= tm.a.W.Proc.TermHistMax {
 			break
 		}
 		if err := os.Remove(f.path); err == nil || errors.Is(err, fs.ErrNotExist) {

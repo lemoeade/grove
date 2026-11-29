@@ -107,10 +107,10 @@ func absPath(p string) string {
 }
 
 // RecentWorkspaces 是最近打开过的别的工作区，最近的在前；磁盘上已经没有的不列。
-func (a *App) RecentWorkspaces() []string {
+func (sp SpaceMod) RecentWorkspaces() []string {
 	var out []string
-	for _, p := range a.W.Shared.RecentWs {
-		if p == a.Ws.WsPath {
+	for _, p := range sp.a.W.Shared.RecentWs {
+		if p == sp.a.Ws.WsPath {
 			continue
 		}
 		if _, err := os.Stat(p); err == nil {
@@ -121,26 +121,26 @@ func (a *App) RecentWorkspaces() []string {
 }
 
 // noteWs 把现在的工作区记成最近打开的（放到最前；文件菜单和程序坞菜单里列）。
-func (a *App) noteWs() {
-	if p := a.Ws.WsPath; p != "" { // 空工作区不记
-		a.W.Shared.RecentWs = slices.Insert(slices.DeleteFunc(a.W.Shared.RecentWs, func(s string) bool { return s == p }), 0, p)
-		if len(a.W.Shared.RecentWs) > workspace.MaxRecentWs {
-			a.W.Shared.RecentWs = a.W.Shared.RecentWs[:workspace.MaxRecentWs]
+func (sp SpaceMod) noteWs() {
+	if p := sp.a.Ws.WsPath; p != "" { // 空工作区不记
+		sp.a.W.Shared.RecentWs = slices.Insert(slices.DeleteFunc(sp.a.W.Shared.RecentWs, func(s string) bool { return s == p }), 0, p)
+		if len(sp.a.W.Shared.RecentWs) > workspace.MaxRecentWs {
+			sp.a.W.Shared.RecentWs = sp.a.W.Shared.RecentWs[:workspace.MaxRecentWs]
 		}
 	}
-	a.MarkDirty()
+	sp.a.MarkDirty()
 }
 
 // ClearRecentWs 清空最近的工作区（菜单里的"清除最近工作区"）。
-func (a *App) ClearRecentWs() {
-	a.W.Shared.RecentWs = nil
-	a.MarkDirty()
-	a.Ws.Toast = i18n.T("已清除最近工作区")
+func (sp SpaceMod) ClearRecentWs() {
+	sp.a.W.Shared.RecentWs = nil
+	sp.a.MarkDirty()
+	sp.a.Ws.Toast = i18n.T("已清除最近工作区")
 }
 
 // ChooseFolder 用系统的打开面板选一个文件夹当工作区（⌘O）。
-func (a *App) ChooseFolder() {
-	a.chooseWorkspace(mygo.OpenDialogOptions{
+func (sp SpaceMod) ChooseFolder() {
+	sp.chooseWorkspace(mygo.OpenDialogOptions{
 		Title:     i18n.T("打开文件夹"),
 		Message:   i18n.T("选一个文件夹：Git 仓库、下面一层有仓库的文件夹，或普通文件夹；会换掉现在的工作区"),
 		Directory: true,
@@ -148,8 +148,8 @@ func (a *App) ChooseFolder() {
 }
 
 // ChooseWsFile 用系统的打开面板选一个 .code-workspace。
-func (a *App) ChooseWsFile() {
-	a.chooseWorkspace(mygo.OpenDialogOptions{
+func (sp SpaceMod) ChooseWsFile() {
+	sp.chooseWorkspace(mygo.OpenDialogOptions{
 		Title:   i18n.T("打开工作区文件"),
 		Message: i18n.T("选一个 VS Code 的 .code-workspace；会换掉现在的工作区"),
 		Filters: []mygo.FileFilter{{Name: i18n.T("VS Code 工作区"), Extensions: []string{"code-workspace"}}},
@@ -157,8 +157,8 @@ func (a *App) ChooseWsFile() {
 }
 
 // ChooseFolderNewWindow 选一个文件夹，在新窗口里打开（⌥⌘O）。
-func (a *App) ChooseFolderNewWindow() {
-	a.chooseWorkspace(mygo.OpenDialogOptions{
+func (sp SpaceMod) ChooseFolderNewWindow() {
+	sp.chooseWorkspace(mygo.OpenDialogOptions{
 		Title:     i18n.T("在新窗口中打开文件夹"),
 		Message:   i18n.T("选一个文件夹：Git 仓库、下面一层有仓库的文件夹，或普通文件夹；在新窗口里打开"),
 		Directory: true,
@@ -166,8 +166,8 @@ func (a *App) ChooseFolderNewWindow() {
 }
 
 // ChooseWsFileNewWindow 选一个 .code-workspace，在新窗口里打开。
-func (a *App) ChooseWsFileNewWindow() {
-	a.chooseWorkspace(mygo.OpenDialogOptions{
+func (sp SpaceMod) ChooseWsFileNewWindow() {
+	sp.chooseWorkspace(mygo.OpenDialogOptions{
 		Title:   i18n.T("在新窗口中打开工作区文件"),
 		Message: i18n.T("选一个 VS Code 的 .code-workspace；在新窗口里打开"),
 		Filters: []mygo.FileFilter{{Name: i18n.T("VS Code 工作区"), Extensions: []string{"code-workspace"}}},
@@ -175,39 +175,39 @@ func (a *App) ChooseWsFileNewWindow() {
 }
 
 // chooseWorkspace 弹打开面板，选好了换到那个工作区（newWin 时在新窗口里开）。
-func (a *App) chooseWorkspace(opts mygo.OpenDialogOptions, newWin bool) {
-	opts.Parent, opts.ButtonLabel, opts.DefaultPath = a.W.Win, i18n.T("打开"), filepath.Dir(a.Ws.WsPath)
-	if a.Ws.WsPath == "" {
+func (sp SpaceMod) chooseWorkspace(opts mygo.OpenDialogOptions, newWin bool) {
+	opts.Parent, opts.ButtonLabel, opts.DefaultPath = sp.a.W.Win, i18n.T("打开"), filepath.Dir(sp.a.Ws.WsPath)
+	if sp.a.Ws.WsPath == "" {
 		opts.DefaultPath, _ = os.UserHomeDir()
 	}
-	open := a.W.Host.OpenDialog
-	core.Go(wsScope(a), func(context.Context) ([]string, error) {
+	open := sp.a.W.Host.OpenDialog
+	core.Go(wsScope(sp.a), func(context.Context) ([]string, error) {
 		return open(opts)
 	}, func(paths []string, err error) {
 		if err != nil || len(paths) == 0 {
 			return
 		}
 		if newWin {
-			a.openNewWindow(paths[0])
+			sp.openNewWindow(paths[0])
 		} else {
-			a.OpenWorkspace(paths[0])
+			sp.OpenWorkspace(paths[0])
 		}
 	})
 }
 
 // OpenWorkspace 换到工作区 p（.code-workspace 或目录）：先问该问的（RequestLeave），再关掉现在的、打开 p。
 // p 已经开在别的窗口里就把那个窗口叫到前面，这个窗口不换。
-func (a *App) OpenWorkspace(p string) {
+func (sp SpaceMod) OpenWorkspace(p string) {
 	p = absPath(p)
-	if p == a.Ws.WsPath {
-		a.Ws.Toast = i18n.Tf("已经开着工作区 %s", a.WsName())
+	if p == sp.a.Ws.WsPath {
+		sp.a.Ws.Toast = i18n.Tf("已经开着工作区 %s", sp.a.WsName())
 		return
 	}
-	if a.W.Windows != nil && a.W.Windows.Find(p) != nil {
-		a.W.Windows.Open(p, a)
+	if sp.a.W.Windows != nil && sp.a.W.Windows.Find(p) != nil {
+		sp.a.W.Windows.Open(p, sp.a)
 		return
 	}
-	a.RequestLeave(p)
+	sp.RequestLeave(p)
 }
 
 // QuitState 是退出或换工作区之前问到哪了。
@@ -236,57 +236,57 @@ const (
 
 // RequestLeave 开始退出（to 为空）或换到工作区 to：问完了才真的关窗口或换工作区。
 // 工作区打不开就报错，现在的工作区不动。
-func (a *App) RequestLeave(to string) {
-	if l := a.Ws.Quit.Leave; l != nil && l.Waiting {
-		a.Ws.Toast = i18n.T("正在中断 git 命令…")
+func (sp SpaceMod) RequestLeave(to string) {
+	if l := sp.a.Ws.Quit.Leave; l != nil && l.Waiting {
+		sp.a.Ws.Toast = i18n.T("正在中断 git 命令…")
 		return
 	}
 	l := &Leave{To: to}
 	if to != "" {
 		roots, err := workspaceRoots(to)
 		if err != nil {
-			a.W.Shared.RecentWs = slices.DeleteFunc(a.W.Shared.RecentWs, func(s string) bool { return s == to })
-			a.Fail(i18n.T("打不开工作区"), err)
+			sp.a.W.Shared.RecentWs = slices.DeleteFunc(sp.a.W.Shared.RecentWs, func(s string) bool { return s == to })
+			sp.a.Fail(i18n.T("打不开工作区"), err)
 			return
 		}
 		l.roots = roots
 	}
-	a.Ws.Quit.Leave = l
-	a.leaveNext()
+	sp.a.Ws.Quit.Leave = l
+	sp.leaveNext()
 }
 
 // leaveNext 从现在这一步往下找要问的；都问完了就退出或换工作区。
-func (a *App) leaveNext() {
-	l := a.Ws.Quit.Leave
+func (sp SpaceMod) leaveNext() {
+	l := sp.a.Ws.Quit.Leave
 	for ; l.Step < leaveDone; l.Step++ {
-		if a.leaveNeeds(l) {
-			a.ShowDialog(l)
+		if sp.leaveNeeds(l) {
+			sp.a.Win().ShowDialog(l)
 			return
 		}
 	}
-	a.Ws.Quit.Leave = nil
+	sp.a.Ws.Quit.Leave = nil
 	if l.To == "" {
-		a.Ws.Quit.Force = true
-		if a.W.Win != nil {
-			a.W.Win.Close()
+		sp.a.Ws.Quit.Force = true
+		if sp.a.W.Win != nil {
+			sp.a.W.Win.Close()
 		}
 		return
 	}
-	a.switchTo(l.To, l.roots)
+	sp.switchTo(l.To, l.roots)
 }
 
-func (a *App) leaveNeeds(l *Leave) bool {
+func (sp SpaceMod) leaveNeeds(l *Leave) bool {
 	switch l.Step {
 	case LeaveDirty:
-		return a.DirtyDocs() > 0
+		return sp.a.Ed().DirtyDocs() > 0
 	case LeaveWrites:
-		return len(a.WritesRunning()) > 0
+		return len(sp.a.Ops().WritesRunning()) > 0
 	case LeaveJobs:
 		if l.To == "" { // 退出时终端照旧直接关
 			return false
 		}
 		l.jobs = nil
-		a.eachPane(func(_ *Repo, p *TermPane) {
+		sp.a.Term().eachPane(func(_ *Repo, p *TermPane) {
 			if p.Daemon() { // 后台的会话只断开，命令照跑
 				return
 			}
@@ -300,8 +300,8 @@ func (a *App) leaveNeeds(l *Leave) bool {
 }
 
 // LeaveQuestion 是这一步对话框的标题、正文和按钮（第一个是取消，最后一个是默认）。
-func (a *App) LeaveQuestion() (title, msg string, buttons []string) {
-	l := a.Ws.Quit.Leave
+func (sp SpaceMod) LeaveQuestion() (title, msg string, buttons []string) {
+	l := sp.a.Ws.Quit.Leave
 	if l == nil {
 		return "", "", nil
 	}
@@ -315,13 +315,13 @@ func (a *App) LeaveQuestion() (title, msg string, buttons []string) {
 	switch l.Step {
 	case LeaveDirty:
 		var names []string
-		for _, d := range a.AllDocs() {
+		for _, d := range sp.a.Ed().AllDocs() {
 			if d.Modified() && d.Copy == 0 && len(names) < 3 {
 				names = append(names, d.Title)
 			}
 		}
 		list := i18n.List(names)
-		if n := a.DirtyDocs(); n > len(names) {
+		if n := sp.a.Ed().DirtyDocs(); n > len(names) {
 			list += i18n.Tn(" 等 %d 个文件", n)
 		}
 		if quit {
@@ -331,7 +331,7 @@ func (a *App) LeaveQuestion() (title, msg string, buttons []string) {
 		}
 		return i18n.T("有文件没保存"), msg, []string{i18n.T("取消"), pick("不保存退出", "不保存并切换"), pick("全部保存并退出", "全部保存并切换")}
 	case LeaveWrites:
-		ops := a.WritesRunning()
+		ops := sp.a.Ops().WritesRunning()
 		list := i18n.List(ops[:min(len(ops), 3)])
 		if len(ops) > 3 {
 			list += i18n.Tf(" 等 %d 条", len(ops))
@@ -349,96 +349,102 @@ func (a *App) LeaveQuestion() (title, msg string, buttons []string) {
 }
 
 // LeaveAnswer 是这一步对话框选了第 i 个按钮（0 和 Esc 是取消）。
-func (a *App) LeaveAnswer(i int) {
-	l := a.Ws.Quit.Leave
+func (sp SpaceMod) LeaveAnswer(i int) {
+	l := sp.a.Ws.Quit.Leave
 	if l == nil {
 		return
 	}
-	a.Dismiss(l)
+	sp.a.Win().Dismiss(l)
 	if i <= 0 {
-		a.Ws.Quit.Leave = nil
-		a.leaveDropped()
+		sp.a.Ws.Quit.Leave = nil
+		sp.leaveDropped()
 		return
 	}
 	switch l.Step {
 	case LeaveDirty:
 		if i == 2 {
-			a.SaveAll()
-			if a.DirtyDocs() > 0 { // 有没存上的：WriteDoc 已经报了错，留下来
-				a.Ws.Quit.Leave = nil
-				a.leaveDropped()
+			sp.a.Ed().SaveAll()
+			if sp.a.Ed().DirtyDocs() > 0 { // 有没存上的：WriteDoc 已经报了错，留下来
+				sp.a.Ws.Quit.Leave = nil
+				sp.leaveDropped()
 				return
 			}
 		}
 	case LeaveWrites:
-		a.stopWrites()
-		if len(a.WritesRunning()) > 0 {
+		sp.stopWrites()
+		if len(sp.a.Ops().WritesRunning()) > 0 {
 			l.Waiting = true
-			a.Ws.Toast = i18n.T("正在中断 git 命令…")
+			sp.a.Ws.Toast = i18n.T("正在中断 git 命令…")
 			return // writesStopped 接着走
 		}
 	}
 	l.Step++
-	a.leaveNext()
+	sp.leaveNext()
 }
 
 // stopWrites 停掉全部抓取 / 拉取，清空每个仓库的队列，取消正在跑的写命令和克隆。
-func (a *App) stopWrites() {
-	a.StopBatch()
-	for _, cl := range a.Ws.Net.Clones {
-		a.CancelClone(cl)
+func (sp SpaceMod) stopWrites() {
+	sp.a.Ops().StopBatch()
+	for _, cl := range sp.a.Ws.Net.Clones {
+		sp.a.Ops().CancelClone(cl)
 	}
-	for _, r := range a.Ws.Repos {
+	for _, r := range sp.a.Ws.Repos {
 		for len(r.Ops.Queue) > 0 {
-			a.Dequeue(r, 0)
+			sp.a.Ops().Dequeue(r, 0)
 		}
-		a.CancelOp(r)
+		sp.a.Ops().CancelOp(r)
 	}
 }
 
 // writesStopped 在一条写命令跑完后调（opDone）：在等中断的退出 / 换工作区，命令都结束了就接着走。
 // 中断后留下了锁文件（opDone 弹了提示）就不走了，先让人看到提示。
-func (a *App) writesStopped() {
-	l := a.Ws.Quit.Leave
-	if l == nil || !l.Waiting || len(a.WritesRunning()) > 0 {
+func (sp SpaceMod) writesStopped() {
+	l := sp.a.Ws.Quit.Leave
+	if l == nil || !l.Waiting || len(sp.a.Ops().WritesRunning()) > 0 {
 		return
 	}
 	l.Waiting = false
-	if a.Alerting() != nil {
-		a.Ws.Quit.Leave = nil
-		a.leaveDropped()
+	if sp.a.Win().Alerting() != nil {
+		sp.a.Ws.Quit.Leave = nil
+		sp.leaveDropped()
 		return
 	}
 	l.Step++
-	a.leaveNext()
+	sp.leaveNext()
 }
 
 // switchTo 换到工作区 p（问完之后）：存下现在的会话，关掉终端、文件监听、还在跑的 git 命令和所有标签，
 // 按 p 和它上次的会话建新的 Workspace 换上。Window（窗口、输出栏……）和命令面板的历史留着。
-func (a *App) switchTo(p string, roots []string) {
-	a.NoteTermDirs()
-	a.Flush()
-	a.Close()
-	for _, d := range a.AllDocs() {
+func (sp SpaceMod) switchTo(p string, roots []string) {
+	sp.a.Term().NoteTermDirs()
+	sp.a.Flush()
+	sp.a.Close()
+	for _, d := range sp.a.Ed().AllDocs() {
 		d.Gen.Cancel() // 还在后台读的结果作废
 	}
 	// 新的应用不在禅模式：没记过布局的工作区接着用进禅模式之前的三个面板（keptPanels）
-	st := a.state()
-	st.Shared = a.W.Shared                   // 还是同一份，不要拷贝
-	st.Sessions = a.store().State().Sessions // 别的窗口存过的会话也在里面
-	if a.Ws.WsPath != "" {
+	st := sp.a.state()
+	st.Shared = sp.a.W.Shared                   // 还是同一份，不要拷贝
+	st.Sessions = sp.a.store().State().Sessions // 别的窗口存过的会话也在里面
+	if sp.a.Ws.WsPath != "" {
 		st.Added, st.Hidden = nil, nil // 现在这个工作区的已经存进它的会话（空工作区没有会话，老版本顶层的归给下一个）
 	}
-	n := newApp(p, roots, st, a.W)
-	n.Ws.Palette.inherit(&a.Ws.Palette)
+	n := newApp(p, roots, st, sp.a.W)
+	n.Ws.Palette.inherit(&sp.a.Ws.Palette)
 	// 旧的后台回调经 a 读这两个计数认出自己过期了（停手计时器在 Close 里停了，回调读的是旧 Workspace 里的 tick）
-	n.Ws.lsps.inherit(&a.Ws.lsps)                                              // Manager 留着（Close 里已经退订）；旧的语言服务器回调认出旧 Workspace 的 ctx 取消了
-	a.Ws = n.Ws                                                                // Window（窗口、设置窗口、系统接口、输出栏、取消后留下锁文件的提示）留着
-	a.dismissIf(func(d Dialog) bool { _, alert := d.(*Alert); return !alert }) // 问的都是旧工作区里的东西；出错提示留着
-	a.W.focus = FocusReq{}                                                     // 焦点请求说的也是旧工作区里的东西
-	if a.W.Win != nil {
-		a.W.Win.SetTitle(a.Title())
+	n.Ws.lsps.inherit(&sp.a.Ws.lsps)                                                    // Manager 留着（Close 里已经退订）；旧的语言服务器回调认出旧 Workspace 的 ctx 取消了
+	sp.a.Ws = n.Ws                                                                      // Window（窗口、设置窗口、系统接口、输出栏、取消后留下锁文件的提示）留着
+	sp.a.Win().dismissIf(func(d Dialog) bool { _, alert := d.(*Alert); return !alert }) // 问的都是旧工作区里的东西；出错提示留着
+	sp.a.W.focus = FocusReq{}                                                           // 焦点请求说的也是旧工作区里的东西
+	if sp.a.W.Win != nil {
+		sp.a.W.Win.SetTitle(sp.Title())
 	}
-	a.Start()
-	a.Ws.Toast = i18n.Tf("已打开工作区 %s", a.WsName())
+	sp.a.Start()
+	sp.a.Ws.Toast = i18n.Tf("已打开工作区 %s", sp.a.WsName())
 }
+
+// SpaceMod 是工作区模块：打开和切换工作区、会话、多窗口、更新检查（37 个方法，原来挂在 App 上）。零值不能用：从 App.Space() 拿。
+type SpaceMod struct{ a *App }
+
+// Space 是工作区模块：打开和切换工作区、会话、多窗口、更新检查。
+func (a *App) Space() SpaceMod { return SpaceMod{a} }

@@ -98,12 +98,12 @@ func splitAt(s string) (name, sym string, ok bool) {
 // fileSymbolItems 是"名字@符号"（text 是整段输入）：名字打分第一的文件和它大纲里匹配 sym 的符号。
 // 第一名没有大纲（语言不认）时整段当文件名找（名字里本来就带 @ 的，如 logo@2x.png）；有大纲、一个符号都不匹配时
 // 提示一句，下面也是整段当文件名找的结果。
-func (a *App) fileSymbolItems(text, name, sym string) ([]PaletteItem, string) {
+func (pa PaletteMod) fileSymbolItems(text, name, sym string) ([]PaletteItem, string) {
 	whole := func() ([]PaletteItem, string) {
 		n, j, at := splitLine(text)
-		return a.fileItems(n, j, at)
+		return pa.fileItems(n, j, at)
 	}
-	files, note := a.fileItems(name, docs.Jump{}, false)
+	files, note := pa.fileItems(name, docs.Jump{}, false)
 	if len(files) == 0 {
 		if items, n := whole(); len(items) > 0 {
 			return items, n
@@ -116,7 +116,7 @@ func (a *App) fileSymbolItems(text, name, sym string) ([]PaletteItem, string) {
 	if !outline.Supported(top.path) {
 		return whole()
 	}
-	tree, loading := a.outlineOf(top.repo, top.path)
+	tree, loading := pa.outlineOf(top.repo, top.path)
 	head := []PaletteItem{top}
 	switch {
 	case loading:
@@ -170,8 +170,8 @@ func symbolsOf(flat []outline.Flat, q string) []PaletteItem {
 
 // outlineOf 是仓库 r 里 rel 这个文件的大纲：开着、读好了的用标签的（改了没存的也算）；没开的看 olCache，
 // 没有就在后台读盘、解析（loading 为真，读完让面板重算）。超过 outline.MaxBytes、大文件、读不了的为 nil。
-func (a *App) outlineOf(r *Repo, rel string) (tree *outline.Tree, loading bool) {
-	for _, d := range a.AllDocs() {
+func (pa PaletteMod) outlineOf(r *Repo, rel string) (tree *outline.Tree, loading bool) {
+	for _, d := range pa.a.Ed().AllDocs() {
 		if d.Kind == docs.File && d.Root == r.Root && d.Rel == rel && d.Buf != nil {
 			return d.Outline(), false
 		}
@@ -181,7 +181,7 @@ func (a *App) outlineOf(r *Repo, rel string) (tree *outline.Tree, loading bool) 
 	if !ok {
 		return nil, false
 	}
-	c := &a.Ws.Palette.olCache
+	c := &pa.a.Ws.Palette.olCache
 	if t, ok := c.get(k); ok {
 		return t, false
 	}
@@ -192,7 +192,7 @@ func (a *App) outlineOf(r *Repo, rel string) (tree *outline.Tree, loading bool) 
 		c.pending = map[olKey]bool{}
 	}
 	c.pending[k] = true
-	core.Go(wsScope(a), func(context.Context) (*outline.Tree, error) {
+	core.Go(wsScope(pa.a), func(context.Context) (*outline.Tree, error) {
 		return parseOutline(abs, rel), nil
 	}, func(t *outline.Tree, err error) {
 		delete(c.pending, k)
@@ -200,8 +200,8 @@ func (a *App) outlineOf(r *Repo, rel string) (tree *outline.Tree, loading bool) 
 			return
 		}
 		c.put(k, t)
-		if a.Ws.Palette.Open {
-			a.Ws.Palette.sig = "\x00" // 下一帧重算
+		if pa.a.Ws.Palette.Open {
+			pa.a.Ws.Palette.sig = "\x00" // 下一帧重算
 		}
 	})
 	return nil, true

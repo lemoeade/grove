@@ -109,7 +109,7 @@ func TestLSPGedSignatureKeys(t *testing.T) {
 	if uitest.Tip(d).Code != "func foobar()" {
 		t.Fatalf("签名：%+v", uitest.Tip(d))
 	}
-	if in, ok := a.SignatureInfo(d); !ok || in.Doc != "doc for foobar" {
+	if in, ok := a.LSP().SignatureInfo(d); !ok || in.Doc != "doc for foobar" {
 		t.Errorf("SignatureInfo：%+v %v", in, ok)
 	}
 	tt.Type(")")
@@ -124,7 +124,7 @@ func TestLSPGedSignatureKeys(t *testing.T) {
 	if uitest.Tip(d) != nil {
 		t.Fatal("Esc 应关")
 	}
-	if _, ok := a.SignatureInfo(d); ok {
+	if _, ok := a.LSP().SignatureInfo(d); ok {
 		t.Error("Esc 以后签名状态还在")
 	}
 	tt.Frame()

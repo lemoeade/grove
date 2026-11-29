@@ -25,9 +25,9 @@ func TestTreeCompactGuides(t *testing.T) {
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
 	var copied string
 	a.W.Proc.CopyText = func(s string) { copied = s }
-	a.ShowSidebar(workspace.ModeFiles)
+	a.Ed().ShowSidebar(workspace.ModeFiles)
 	r := a.Current()
-	a.EnsureFiles(r)
+	a.Tree().EnsureFiles(r)
 	wait("文件树", func() bool { return r.Files.Loaded && tt.HasText("internal") && tt.HasText("lib") })
 	// 分隔的 "/" 两边空得一样（以前画成过 "internal /ui"：" / " 末尾的空格量宽时不算）
 	seg, ok0 := tt.Find("internal")
@@ -90,7 +90,7 @@ func TestTreeCompactGuides(t *testing.T) {
 		}
 	}
 	uitest.Settings(a).TreeNoGuides = true
-	a.SettingsChanged()
+	a.Prefs().SettingsChanged()
 	tt.Frame()
 	tt.Frame()
 	b, _ := tt.Find("收起 internal / ui")
@@ -122,19 +122,19 @@ func TestTreeStickyStack(t *testing.T) {
 	}
 	deep.Commit("init")
 	a, tt, wait := newUI(t, testutil.Workspace(t, small.Root, big.Root, deep.Root), "")
-	a.ShowSidebar(workspace.ModeFiles)
+	a.Ed().ShowSidebar(workspace.ModeFiles)
 	for _, r := range a.Ws.Repos {
 		if !r.Expanded {
-			a.ToggleRepo(r)
+			a.Tree().ToggleRepo(r)
 		}
-		a.EnsureFiles(r)
+		a.Tree().EnsureFiles(r)
 	}
 	rb, rd := a.Ws.Repos[1], a.Ws.Repos[2]
 	wait("三个仓库的文件", func() bool { return rb.Files.Loaded && rd.Files.Loaded && tt.HasText("a.txt") })
 	rd.Files.Reveal("src/main/java/App.java")
 	rd.Files.Reveal("d1/d2/d3/d4/g00.txt")
 	tt.Frame()
-	rows := a.TreeRows()
+	rows := a.Tree().TreeRows()
 	root := -1
 	at := func(r *app.Repo, p string) int {
 		for i, row := range rows {

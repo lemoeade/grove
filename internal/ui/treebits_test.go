@@ -49,8 +49,8 @@ func TestTreeTypeToFind(t *testing.T) {
 		tt.Advance(2 * time.Second) // 下一次重新打
 	}
 	typed("打 b b（一秒内）", "bravo.md", wui.KeyB, wui.KeyB)
-	if a.CurrentDoc() != nil || uitest.TreeChosen(a).Len() != 1 {
-		t.Fatalf("找字只选中、不预览：标签 %v，选中 %d 项", a.CurrentDoc(), uitest.TreeChosen(a).Len())
+	if a.Ed().CurrentDoc() != nil || uitest.TreeChosen(a).Len() != 1 {
+		t.Fatalf("找字只选中、不预览：标签 %v，选中 %d 项", a.Ed().CurrentDoc(), uitest.TreeChosen(a).Len())
 	}
 	typed("过了一秒再打 b（从光标往下，绕回来）", "beta.txt", wui.KeyB)
 	typed("打 br", "bravo.md", wui.KeyB, wui.KeyR)
@@ -68,12 +68,12 @@ func TestTreeTypeToFind(t *testing.T) {
 
 	// 仓库行：打 o 到 other 仓库、打 p 回 proj 仓库（行不展开也不收起）
 	typed("打 o", "仓库", wui.KeyO)
-	if row, _ := a.TreeRowAt(uitest.TreeSel(a)); row.Repo.Name != "other" || !row.Repo.Expanded {
+	if row, _ := a.Tree().TreeRowAt(uitest.TreeSel(a)); row.Repo.Name != "other" || !row.Repo.Expanded {
 		t.Fatalf("打 o 该到 other 仓库行（还展开着）：%+v", row)
 	}
 	typed("打 om", "omega.txt", wui.KeyO, wui.KeyM)
 	typed("打 p", "仓库", wui.KeyP)
-	if row, _ := a.TreeRowAt(uitest.TreeSel(a)); row.Repo.Name != "proj" {
+	if row, _ := a.Tree().TreeRowAt(uitest.TreeSel(a)); row.Repo.Name != "proj" {
 		t.Fatalf("打 p 该到 proj 仓库行：%+v", row)
 	}
 
@@ -83,7 +83,7 @@ func TestTreeTypeToFind(t *testing.T) {
 	a.Exec("file.closeAll")
 	tt.Frame()
 	typed("多选时打 r", "README.md", wui.KeyR)
-	if rows := a.ChosenRows(); len(rows) != 1 || rows[0].Path != "README.md" {
+	if rows := a.Tree().ChosenRows(); len(rows) != 1 || rows[0].Path != "README.md" {
 		t.Fatalf("多选时找字之后选中 %d 项", len(rows))
 	}
 
@@ -111,7 +111,7 @@ func TestTreeDragDwell(t *testing.T) {
 	k := newTreeKit(t, proj.Root, other.Root)
 	a, tt := k.a, k.tt
 	pr, or := k.repo("proj"), k.repo("other")
-	a.ToggleRepo(or) // other 收起
+	a.Tree().ToggleRepo(or) // other 收起
 	k.click(0, "u.txt")
 	a.Exec("file.closeAll")
 	tt.Frame()
@@ -180,15 +180,15 @@ func TestTreeDragDwell(t *testing.T) {
 	}
 	tt.Release(x, y)
 	tt.Frame()
-	if a.Confirming() == nil || a.Confirming().Title != "把 u.txt 复制到 other？" || !strings.Contains(a.Confirming().Message, "proj 里原来的不动") {
-		t.Fatalf("跨仓库松手没先问复制：%+v", a.Confirming())
+	if a.Win().Confirming() == nil || a.Win().Confirming().Title != "把 u.txt 复制到 other？" || !strings.Contains(a.Win().Confirming().Message, "proj 里原来的不动") {
+		t.Fatalf("跨仓库松手没先问复制：%+v", a.Win().Confirming())
 	}
 	mustClickRow(t, tt, "复制")
 	k.wait("复制到 other", func() bool { return uitest.Idle(or)() && or.Files.Has("u.txt") })
 	if _, err := os.Stat(filepath.Join(proj.Root, "u.txt")); err != nil {
 		t.Fatal("跨仓库复制把原来的拿走了")
 	}
-	if row, ok := a.TreeRowAt(uitest.TreeSel(a)); !ok || row.Repo != or || row.Path != "u.txt" {
+	if row, ok := a.Tree().TreeRowAt(uitest.TreeSel(a)); !ok || row.Repo != or || row.Path != "u.txt" {
 		t.Errorf("没选中复制过去的：%+v", row)
 	}
 }
@@ -352,7 +352,7 @@ func TestTreeRepoReorder(t *testing.T) {
 	if names() != "third proj other" || saved() != "third proj other" {
 		t.Fatalf("third 拖到 proj 上面：Repos %s，工作区文件 %s", names(), saved())
 	}
-	if row, _ := a.TreeRowAt(uitest.TreeSel(a)); !row.Root || row.Repo.Name != "third" {
+	if row, _ := a.Tree().TreeRowAt(uitest.TreeSel(a)); !row.Root || row.Repo.Name != "third" {
 		t.Errorf("光标没跟着 third：%+v", row)
 	}
 
@@ -413,7 +413,7 @@ func TestTreeSymlinks(t *testing.T) {
 	if tp := tips[i]; tp.x < row.X+60 || tp.x > row.X+row.W/2 || tp.y > row.Y+row.H || tp.y+iconRow < row.Y {
 		t.Errorf("dirlink 的链接图标 @(%.0f,%.0f) 不在那一行 %+v 的名字后面", tp.x, tp.y, row)
 	}
-	if row, ok := k.a.TreeRowAt(slices.IndexFunc(k.a.TreeRows(), func(r app.TreeRow) bool { return r.Path == "dirlink" })); !ok || !row.Dir || !row.DirLink() {
+	if row, ok := k.a.Tree().TreeRowAt(slices.IndexFunc(k.a.Tree().TreeRows(), func(r app.TreeRow) bool { return r.Path == "dirlink" })); !ok || !row.Dir || !row.DirLink() {
 		t.Error("指向目录的链接该是能展开的目录行")
 	}
 }

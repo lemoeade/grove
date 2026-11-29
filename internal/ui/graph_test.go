@@ -85,7 +85,7 @@ func TestHistoryGraph(t *testing.T) {
 	const s = 4
 	tt.SetScale(s)
 	r := a.Ws.Repos[0]
-	a.RefreshRepo(r, app.WhyManual)
+	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	if !uitest.RightBar(a) {
 		a.Exec("view.right")
@@ -104,15 +104,15 @@ func TestHistoryGraph(t *testing.T) {
 	}
 	all := []string{"试验：新布局", "合并 feature/search", "搜索结果", "合并 feature/login", "修文档",
 		"登录校验", "搜索框", "登录页", "加 README", "初始提交"}
-	a.ToggleHistBranches()
+	a.Hist().ToggleHistBranches()
 	waitHist("所有分支的历史", all...)
 	if dir := os.Getenv("GRAPH_PNG"); dir != "" {
 		savePNG(t, filepath.Join(dir, "graph.png"), tt.Image())
 	}
 
 	// 算法有表测试，这里只看接上了：每个提交一行，HEAD（合并 feature/search）在泳道 0（Reserve），topic 更新、在泳道 1
-	if !a.HistGraph(r) || r.Hist.GraphW != 3 {
-		t.Fatalf("没有提交图：HistGraph=%v GraphW=%d", a.HistGraph(r), r.Hist.GraphW)
+	if !a.Hist().HistGraph(r) || r.Hist.GraphW != 3 {
+		t.Fatalf("没有提交图：HistGraph=%v GraphW=%d", a.Hist().HistGraph(r), r.Hist.GraphW)
 	}
 	var lanes []int
 	for _, row := range r.Hist.Graph {
@@ -197,10 +197,10 @@ func TestHistoryGraph(t *testing.T) {
 	}
 	search("登录")
 	waitHist("搜索", "登录校验", "登录页")
-	if a.HistGraph(r) {
+	if a.Hist().HistGraph(r) {
 		t.Error("搜索结果也画了提交图")
 	}
-	if w := histGraphW(a.HistDots, a.HistGraph, r); w != graphWidth(1) {
+	if w := histGraphW(a.Hist().HistDots, a.Hist().HistGraph, r); w != graphWidth(1) {
 		t.Errorf("搜索时图格宽 %.1f，应为 %.1f", w, graphWidth(1))
 	}
 	if n := count(x0, find("登录校验").Y, x0+graphWidth(3), find("登录页").Y+find("登录页").H, lane(2)); n > 0 {
@@ -208,17 +208,17 @@ func TestHistoryGraph(t *testing.T) {
 	}
 	search("")
 	waitHist("清空搜索", all...)
-	if !a.HistGraph(r) {
+	if !a.Hist().HistGraph(r) {
 		t.Error("清空搜索后提交图没回来")
 	}
 
 	// 看文件历史时不画
-	a.ShowFileHistory(r, "README.md", false)
+	a.Hist().ShowFileHistory(r, "README.md", false)
 	waitHist("README.md 的历史", "加 README")
-	if a.HistGraph(r) {
+	if a.Hist().HistGraph(r) {
 		t.Error("文件历史也画了提交图")
 	}
-	a.ClearFileHistory(r)
+	a.Hist().ClearFileHistory(r)
 	waitHist("去掉文件筛选", all...)
 
 	// 选中的行图是 AccentText（实心的选中行；默认的淡底时图不换色）；点一下还展开，文件行上泳道 0、2 穿过去，泳道 1 是这个提交连下去的
@@ -240,7 +240,7 @@ func TestHistoryGraph(t *testing.T) {
 		t.Error("工作区干净时不该有未提交的改动那行")
 	}
 	repo.Write("a.txt", "改\n")
-	a.RefreshRepo(r, app.WhyManual)
+	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("改动", func() bool { return uitest.Idle(r)() && r.Status.Count > 0 })
 	tt.Frame()
 	und := find("未提交的改动")
@@ -260,7 +260,7 @@ func TestHistoryGraph(t *testing.T) {
 
 	// 开关在头部的右键菜单里：关了图格没了，记进 state.json，新开的 App 也是关的
 	mustRightClickRow(t, tt, "历史", "提交图")
-	if !a.W.Lay.HistNoGraph || a.HistGraph(r) || histGraphW(a.HistDots, a.HistGraph, r) != 0 {
+	if !a.W.Lay.HistNoGraph || a.Hist().HistGraph(r) || histGraphW(a.Hist().HistDots, a.Hist().HistGraph, r) != 0 {
 		t.Fatal("点了提交图开关没关掉")
 	}
 	a.Flush()
@@ -273,7 +273,7 @@ func TestHistoryGraph(t *testing.T) {
 	}
 	b.Close()
 	mustRightClickRow(t, tt, "历史", "提交图")
-	if a.W.Lay.HistNoGraph || histGraphW(a.HistDots, a.HistGraph, r) != graphWidth(3) {
+	if a.W.Lay.HistNoGraph || histGraphW(a.Hist().HistDots, a.Hist().HistGraph, r) != graphWidth(3) {
 		t.Error("再点一下提交图没回来")
 	}
 }

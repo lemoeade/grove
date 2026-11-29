@@ -20,7 +20,7 @@ const (
 // palette 是快速打开 / 命令面板（⌘P、⇧⌘P、⌘K）：窗口上方居中的浮层，输入框加列表。
 // ↑ ↓ 选，回车或点一项执行，Esc 或点外面关掉。按输入的开头分哪几种模式、每项做什么见 app/palette.go。
 func palette(a *app.App, c *wui.Context) {
-	p, v := a.Palette(), wsOf(a)
+	p, v := a.Palette().State(), wsOf(a)
 	if !p.Open {
 		v.palShown = false
 		return
@@ -28,9 +28,9 @@ func palette(a *app.App, c *wui.Context) {
 	if !v.palShown { // 刚打开：指针上一帧的位置作废（面板开在不动的指针下面不算动）
 		v.palShown, v.palPtrIn = true, false
 	}
-	a.UpdatePalette()
+	a.Palette().UpdatePalette()
 	t := c.Theme()
-	open, text := a.PaletteInputs()
+	open, text := a.Git().PaletteInputs()
 	wui.DialogBase(c, open, func(back, panel wui.Element) {
 		back.Justify(wui.Start).Padding(56, 16, 16, 16)
 		frostFill(c, panel.Width(640).Padding(6).Gap(4).Radius(dlgRadius), paletteBg(t)).Border(1, t.Border).
@@ -52,13 +52,13 @@ func palette(a *app.App, c *wui.Context) {
 				OnTextKey(func(k wui.TextKey) bool {
 					switch {
 					case k.Mods == wui.Alt && k.Key == wui.KeyEnter:
-						a.AcceptPaletteSide(p.Sel) // 文件项在侧边打开
+						a.Palette().AcceptPaletteSide(p.Sel) // 文件项在侧边打开
 					case k.Mods != 0:
 						return false
 					case k.Key == wui.KeyDown:
-						a.MovePalette(1)
+						a.Palette().MovePalette(1)
 					case k.Key == wui.KeyUp:
-						a.MovePalette(-1)
+						a.Palette().MovePalette(-1)
 					default:
 						return false
 					}
@@ -68,7 +68,7 @@ func palette(a *app.App, c *wui.Context) {
 				in.Focus().SetTextSelection(0, len([]rune(p.Text)))
 			}
 			if in.Submitted() {
-				a.AcceptPalette(p.Sel)
+				a.Palette().AcceptPalette(p.Sel)
 			}
 		})
 		if note := p.Busy(); note != "" {
@@ -83,10 +83,10 @@ func palette(a *app.App, c *wui.Context) {
 			return
 		}
 		wui.Divider(c)
-		paletteList(a.W.Settings(), a.Ws.PaletteView(), wsOf(a), a, c, panel)
+		paletteList(a.W.Settings(), a.Ws.PaletteView(), wsOf(a), a.Palette(), a, a.Win(), c, panel)
 	})
 	if !p.Open {
-		a.ClosePalette()
+		a.Palette().ClosePalette()
 	}
 }
 
@@ -116,12 +116,19 @@ func paletteHeading(c *wui.Context, p *app.PaletteState) {
 	})
 }
 
-// paletteListActs 是 paletteList 要应用做的事（*app.App 满足它）。
-type paletteListActs interface {
+// paletteListPaletteActs 是 paletteList 要命令面板模块做的事（app.PaletteMod 满足它）。
+type paletteListPaletteActs interface {
 	AcceptPalette(i int)
-	ListSel(l app.ListID, r *app.Repo) *int
-	Palette() *app.PaletteState
 	SelectPaletteRow(i int)
+}
+
+// paletteListAppActs 是 paletteList 要应用做的事（*app.App 满足它）。
+type paletteListAppActs interface {
+	ListSel(l app.ListID, r *app.Repo) *int
+}
+
+// paletteListWinActs 是 paletteList 要窗口模块做的事（app.WinMod 满足它）。
+type paletteListWinActs interface {
 	TakeListReq(l app.ListID, built bool) (app.ListReq, bool)
 }
 
@@ -130,10 +137,10 @@ type paletteListActs interface {
 // 鼠标和键盘共用一个选中（Spotlight 那样）：指针在面板里动了，选中就跟到它下面那行，所以不画悬停的底，
 // 不然键盘移走选中以后指针下面还剩一块灰，像选中了两行。指针位置拿 panel 的（不随列表滚），
 // 面板开在不动的指针下面、上下键、滚轮都不会把选中拽到指针那行。
-func paletteList(set *workspace.Settings, pal *app.PaletteState, ws *wsView, act paletteListActs, c *wui.Context, panel wui.Element) {
-	p, v := act.Palette(), ws
-	ws.paletteList.Selected = act.ListSel(app.ListPalette, nil)
-	listReq(act.TakeListReq, c, app.ListPalette, &ws.paletteList, false)
+func paletteList(set *workspace.Settings, pal *app.PaletteState, ws *wsView, actPalette paletteListPaletteActs, actApp paletteListAppActs, actWin paletteListWinActs, c *wui.Context, panel wui.Element) {
+	p, v := pal, ws
+	ws.paletteList.Selected = actApp.ListSel(app.ListPalette, nil)
+	listReq(actWin.TakeListReq, c, app.ListPalette, &ws.paletteList, false)
 	ws.paletteList.Label = func(i int) string {
 		it := p.Items[i]
 		switch it.Kind {
@@ -193,11 +200,11 @@ func paletteList(set *workspace.Settings, pal *app.PaletteState, ws *wsView, act
 		}))
 	})
 	if moved && hovered >= 0 && hovered != p.Sel {
-		act.SelectPaletteRow(hovered)
+		actPalette.SelectPaletteRow(hovered)
 		c.Invalidate() // 这一帧的行已经按旧的选中画了
 	}
 	if clicked >= 0 {
-		act.AcceptPalette(clicked)
+		actPalette.AcceptPalette(clicked)
 	}
 }
 

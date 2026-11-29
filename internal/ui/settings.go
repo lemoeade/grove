@@ -106,10 +106,10 @@ func SettingsView(a *app.App) func(c *wui.Context) {
 		}
 		t := c.Theme()
 		applyAccent(a.W.Settings(), t)
-		c.SetZoom(a.ZoomFactor())
+		c.SetZoom(a.Prefs().ZoomFactor())
 		c.Root().Background(t.Background)
 		s := a.SettingsInput()
-		done := a.SettingsChanged
+		done := a.Prefs().SettingsChanged
 		mono := func() []string {
 			if families == nil {
 				families = []string{""}
@@ -182,7 +182,7 @@ func SettingsView(a *app.App) func(c *wui.Context) {
 			}},
 			{0, "界面缩放（%）", "放大、缩小、回到 100% 的快捷键；所有窗口一起", func(c *wui.Context, l, d string) {
 				zoom := float32(s.ZoomPercent())
-				number(c, l, zoomDesc(), &zoom, 100, 50, 300, 5, func() { a.SetZoom(int(zoom)) })
+				number(c, l, zoomDesc(), &zoom, 100, 50, 300, 5, func() { a.Prefs().SetZoom(int(zoom)) })
 			}},
 			{0, "Markdown 预览里渲染 Mermaid 图和公式", "关了只显示代码块和公式的 TeX 原文；渲染用一个看不见的网页视图，60 秒不用就关掉", func(c *wui.Context, l, d string) {
 				on := !s.NoDiagrams
@@ -266,21 +266,21 @@ func SettingsView(a *app.App) func(c *wui.Context) {
 					s.HistoryDays, _ = strconv.Atoi(days)
 					done()
 				}, func(v string) string { return i18n.Tf("%s 天", v) }).Disabled(s.NoLocalHistory)
-				localUsageLine(a.W.Hooks(), a.LocalHistDir, a.LocalUsage, c)
+				localUsageLine(a.W.Hooks(), a.Hist().LocalHistDir, a.Hist().LocalUsage, c)
 			}},
 			{2, "保存时格式化", "保存时先跑这种语言的格式化命令再存；失败了照样存，提示一次", func(c *wui.Context, l, d string) {
 				toggle(c, l, formatOnSaveDesc(), &s.FormatOnSave, done)
 			}},
 			// 格式化表算一项（名字不画：每行是语言名），说明是这一页底下那段
 			{2, "格式化命令", formatterFoot, func(c *wui.Context, _, _ string) {
-				formatterTable(a.ExtraFormatterLangs, s).draw(c, done)
+				formatterTable(a.LSP().ExtraFormatterLangs, s).draw(c, done)
 			}},
 			// 检查：画在格式化那段说明后面另起的一组（afterFoot）
 			{2, "保存时检查", "保存后跑这种语言的检查命令，问题标进编辑器（波浪线）、列进底栏的问题面板；没装、失败提示一次", func(c *wui.Context, l, d string) {
 				toggle(c, l, d, &s.LintOnSave, done)
 			}},
 			{2, "检查命令", lintFoot, func(c *wui.Context, _, _ string) {
-				linterTable(a.ExtraLinterLangs, s).draw(c, done)
+				linterTable(a.Probs().ExtraLinterLangs, s).draw(c, done)
 			}},
 			{3, "文件树跟随当前文件", "换了标签，文件树展开到那个文件、选中它（不抢焦点）；关着时用文件树头上的“定位当前文件”", func(c *wui.Context, l, d string) {
 				follow := !s.TreeNoFollow
@@ -367,11 +367,11 @@ func SettingsView(a *app.App) func(c *wui.Context) {
 			{4, "关掉窗口后终端继续在后台运行", termdDesc, func(c *wui.Context, l, d string) {
 				toggle(c, l, i18n.Tf(termdDesc, termdMB), &s.TermDaemon, func() {
 					done()
-					a.TermDaemonChanged()
+					a.Prefs().TermDaemonChanged()
 				})
 			}},
 			{4, "后台", "终端后台进程在不在跑、几个会话；停止…", func(c *wui.Context, l, d string) {
-				termdField(a.W.Update, a.W.Win, a.StopTermDaemon, a.TermdStatus, c, l)
+				termdField(a.W.Update, a.W.Win, a.Term().StopTermDaemon, a.Term().TermdStatus, c, l)
 			}},
 			{4, "agent 命令", "终端前台是这些命令时，标签上标出 agent 在等你（响铃、通知）或运行中；claude、codex、gemini、aider、opencode 不用写。逗号分开", func(c *wui.Context, l, d string) {
 				settingField(c, l, d, func() {
@@ -398,7 +398,7 @@ func SettingsView(a *app.App) func(c *wui.Context) {
 			{5, "网页风格", webHostsDesc, func(c *wui.Context, _, _ string) {
 				webHostsField(a.Current, c, s, done)
 			}},
-			{6, "片段目录", snippetDirDesc, func(c *wui.Context, l, d string) { snippetDirField(a, c, l, d) }},
+			{6, "片段目录", snippetDirDesc, func(c *wui.Context, l, d string) { snippetDirField(a.LSP(), c, l, d) }},
 			{7, "界面语言", "", func(c *wui.Context, l, d string) { langField(c, l, d, s, done) }},
 			{9, "自动检查更新", "每天在后台看一次 GitHub 上有没有新版本，有就弹窗说改了什么，装不装由你", func(c *wui.Context, l, d string) {
 				updateToggle(a.W.Proc.Updates, c, l, d, func(u *app.UpdateHooks) func() bool { return u.AutoCheck }, func(u *app.UpdateHooks) func(bool) { return u.SetAutoCheck }, nil)
@@ -407,7 +407,9 @@ func SettingsView(a *app.App) func(c *wui.Context) {
 				updateToggle(a.W.Proc.Updates, c, l, d, func(u *app.UpdateHooks) func() bool { return u.AutoDownload }, func(u *app.UpdateHooks) func(bool) { return u.SetAutoDownload },
 					func(u *app.UpdateHooks) bool { return u.AutoCheck != nil && u.AutoCheck() })
 			}},
-			{9, "版本", "", func(c *wui.Context, l, _ string) { updateStatusField(a.W.Proc, a.W.Update, a.CheckUpdates, c, l) }},
+			{9, "版本", "", func(c *wui.Context, l, _ string) {
+				updateStatusField(a.W.Proc, a.W.Update, a.Space().CheckUpdates, c, l)
+			}},
 		}
 		rows = append(rows, lspSettingRows(a, s, done)...) // 语言服务器页（lspsettings.go）
 		q := strings.ToLower(strings.TrimSpace(query))
@@ -420,20 +422,20 @@ func SettingsView(a *app.App) func(c *wui.Context) {
 					filterBox(c, &query, &box, i18n.T("搜索设置"), i18n.T("搜索设置"), nil).Tooltip(i18n.T("在所有分组里找设置，名字、说明都算，中英文都行（⌘F）"))
 					iconButton(c, iconMore, i18n.T("更多"), func() {}).Menu(func(m *wui.Menu) {
 						if m.Item(i18n.T("编辑 JSON…")).Chosen() {
-							a.W.Update(a.OpenSettingsDoc)
+							a.W.Update(a.Prefs().OpenSettingsDoc)
 							toMain()
 						}
 						m.Separator()
 						if m.Item(i18n.T("导出…")).Chosen() {
-							a.ExportSettings(a.W.Main.SettingsWin)
+							a.Prefs().ExportSettings(a.W.Main.SettingsWin)
 						}
 						if m.Item(i18n.T("导入…")).Chosen() {
-							a.ImportSettings(a.W.Main.SettingsWin)
+							a.Prefs().ImportSettings(a.W.Main.SettingsWin)
 						}
 						m.Separator()
 						if m.Item(i18n.T("恢复默认…")).Chosen() {
 							toMain()
-							a.W.Update(a.ResetSettings)
+							a.W.Update(a.Prefs().ResetSettings)
 						}
 					})
 				})
@@ -454,7 +456,7 @@ func SettingsView(a *app.App) func(c *wui.Context) {
 				}
 				wui.Text(c, title).FontSize(settingsTitleFont).FontWeight(600).TextColor(t.Text).Padding(18, 28, 10).Shrink(0).SingleLine()
 				if page == keysPage && q == "" {
-					shortcutsPage(a.W.Settings(), a.W.Update, a, c, &keys, toMain)
+					shortcutsPage(a.W.Settings(), a.W.Update, a.Prefs(), c, &keys, toMain)
 					return
 				}
 				key := any(page)
@@ -465,7 +467,7 @@ func SettingsView(a *app.App) func(c *wui.Context) {
 					wui.Column(c).Padding(4, 28, 28).Gap(14).Children(func() {
 						if q != "" {
 							found := settingsResults(c, rows, q)
-							if keyResults(a.W.Settings(), a, c, q, &keys.rec, func() { page, keys.query, query = keysPage, query, "" }) {
+							if keyResults(a.W.Settings(), a.Prefs(), c, q, &keys.rec, func() { page, keys.query, query = keysPage, query, "" }) {
 								found = true
 							}
 							if !found {
@@ -484,7 +486,7 @@ func SettingsView(a *app.App) func(c *wui.Context) {
 						case 4:
 							foot(i18n.T("Shell、回滚大小、光标闪烁、⌥ 作为 Meta 键和后台运行新开的终端才用（开着的按“重新启动终端”）；字体、配色和选中即复制马上换。"))
 						case 6:
-							snippetTables(a.Snippets, c)
+							snippetTables(a.LSP().Snippets, c)
 						case lspPage:
 							foot(i18n.T(lspFoot))
 						}
@@ -492,7 +494,7 @@ func SettingsView(a *app.App) func(c *wui.Context) {
 				})
 			})
 		})
-		keyRecorder(a.SetKeyRecording, a.SetKeybinding, c, &keys.rec)
+		keyRecorder(a.Prefs().SetKeyRecording, a.Prefs().SetKeybinding, c, &keys.rec)
 	}
 }
 
@@ -1039,7 +1041,7 @@ func (t toolTable) add(c *wui.Context, done func()) {
 	})
 }
 
-// snippetDirFieldActs 是 snippetDirField 要应用做的事（*app.App 满足它）。
+// snippetDirFieldActs 是 snippetDirField 要语言服务器模块做的事（app.LSPMod 满足它）。
 type snippetDirFieldActs interface {
 	OpenSnippetDir()
 	ReloadSnippets()

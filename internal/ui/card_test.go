@@ -54,11 +54,11 @@ func TestCardGeometry(t *testing.T) {
 	uitest.Settings(a).Look, uitest.Settings(a).Backdrop = "grove", "flat" // 卡片的圆角、缝是 Grove 风格的
 	r := a.Ws.Repos[0]
 	wait("git status", uitest.Idle(r))
-	a.OpenFile(r, "a.txt", true)
-	wait("a.txt", func() bool { d := a.CurrentDoc(); return d != nil && d.Buf != nil })
+	a.Ed().OpenFile(r, "a.txt", true)
+	wait("a.txt", func() bool { d := a.Ed().CurrentDoc(); return d != nil && d.Buf != nil })
 	readyPane(t, a, tt)
-	a.SplitTerm(r, true)
-	wait("左右分屏", func() bool { return len(a.CurTermTab(r).Panes()) == 2 })
+	a.Term().SplitTerm(r, true)
+	wait("左右分屏", func() bool { return len(a.Term().CurTermTab(r).Panes()) == 2 })
 	readyPane(t, a, tt)
 
 	const s = 4

@@ -166,7 +166,7 @@ func TestTreeGroveMenu(t *testing.T) {
 	tt.Key(0, wui.KeyEnter)
 	tt.Frame()
 	tt.Frame()
-	if dd := a.CurrentDoc(); dd == nil || dd.Rel != "menu.txt" {
+	if dd := a.Ed().CurrentDoc(); dd == nil || dd.Rel != "menu.txt" {
 		t.Fatalf("↓ 回车该选“打开”：%v", dd)
 	}
 }
@@ -183,10 +183,10 @@ func TestTreeGroveMenuByKey(t *testing.T) {
 		key  wui.Key
 	}{{wui.Shift, wui.KeyF10}, {0, wui.KeyContextMenu}} {
 		uitest.SetTreeSel(a, rowIndex(t, k, "beta.go"))
-		a.RequestFocus(app.FocusFiles)
+		a.Win().RequestFocus(app.FocusFiles)
 		tt.Frame()
 		tt.Frame()
-		if !a.TreeHasFocus() {
+		if !a.Tree().TreeHasFocus() {
 			t.Fatal("文件树该有键盘")
 		}
 		tt.Key(key.mods, key.key)
@@ -212,7 +212,7 @@ func TestTreeGroveMenuByKey(t *testing.T) {
 		if wsOf(a).menu.IsOpen() {
 			t.Fatal("Esc 该关")
 		}
-		if !a.TreeHasFocus() {
+		if !a.Tree().TreeHasFocus() {
 			t.Fatal("键盘开的菜单关了，键盘该回到文件树")
 		}
 	}
@@ -225,7 +225,7 @@ func TestTreeGroveMenuByKey(t *testing.T) {
 	tt.Key(0, wui.KeyEnter)
 	tt.Frame()
 	tt.Frame()
-	if d := a.CurrentDoc(); d == nil || d.Rel != "beta.go" {
+	if d := a.Ed().CurrentDoc(); d == nil || d.Rel != "beta.go" {
 		t.Fatalf("⇧F10 回车该打开 beta.go：%v", d)
 	}
 }
@@ -284,7 +284,7 @@ func TestTreeGroveMenuRightClickElsewhere(t *testing.T) {
 	}
 
 	// 右键行下面的空白处：空白处的菜单
-	last := wsOf(a).treeSpans[len(a.TreeRows())-1]
+	last := wsOf(a).treeSpans[len(a.Tree().TreeRows())-1]
 	p := popMenus(t, tt)[0].Panel
 	bx, by := float64(last.X+4), float64(last.Y+last.H+30) // 别落在开着的菜单上
 	if bx >= p.X && bx < p.X+p.W {                         // 菜单在行底下展开，盖住了左边：点它右边
@@ -340,16 +340,16 @@ func TestGroveMenuGivesFocusBack(t *testing.T) {
 	k := newTreeKit(t, alpha.Root, beta.Root, gamma.Root)
 	tt, a := k.tt, k.a
 	r := k.repo("alpha")
-	a.OpenFile(r, "alpha.txt", true)
-	a.OpenFile(r, "notes.md", true)
+	a.Ed().OpenFile(r, "alpha.txt", true)
+	a.Ed().OpenFile(r, "notes.md", true)
 	tt.Frame()
 
 	focusTree := func() {
 		t.Helper()
-		a.RequestFocus(app.FocusFiles)
+		a.Win().RequestFocus(app.FocusFiles)
 		tt.Frame()
 		tt.Frame()
-		if !a.TreeHasFocus() {
+		if !a.Tree().TreeHasFocus() {
 			t.Fatal("文件树该有键盘")
 		}
 	}
@@ -360,8 +360,8 @@ func TestGroveMenuGivesFocusBack(t *testing.T) {
 		}
 		tt.Frame()
 		tt.Frame()
-		if !wsOf(a).menu.IsOpen() || a.TreeHasFocus() {
-			t.Fatalf("菜单该开着、键盘在菜单上：open=%v tree=%v", wsOf(a).menu.IsOpen(), a.TreeHasFocus())
+		if !wsOf(a).menu.IsOpen() || a.Tree().TreeHasFocus() {
+			t.Fatalf("菜单该开着、键盘在菜单上：open=%v tree=%v", wsOf(a).menu.IsOpen(), a.Tree().TreeHasFocus())
 		}
 	}
 	back := func(how string) {
@@ -371,7 +371,7 @@ func TestGroveMenuGivesFocusBack(t *testing.T) {
 		if wsOf(a).menu.IsOpen() {
 			t.Fatalf("%s：菜单该关了", how)
 		}
-		if !a.TreeHasFocus() {
+		if !a.Tree().TreeHasFocus() {
 			t.Fatalf("%s：键盘该回到文件树", how)
 		}
 	}
@@ -392,7 +392,7 @@ func TestGroveMenuGivesFocusBack(t *testing.T) {
 		t.Fatal(err)
 	}
 	back("选了一项")
-	if n := len(a.AllDocs()); n != 1 {
+	if n := len(a.Ed().AllDocs()); n != 1 {
 		t.Fatalf("“关闭其他”该只剩一个标签：%d", n)
 	}
 }
@@ -403,7 +403,7 @@ func TestCtxMenuByKey(t *testing.T) {
 	a, tt, wait := newUI(t, ws, t.TempDir())
 	uitest.SetBottomBar(a, false)
 	for _, r := range a.Ws.Repos {
-		a.RefreshRepo(r, app.WhyManual)
+		a.Repos().RefreshRepo(r, app.WhyManual)
 	}
 	wait("三个仓库的状态", uitest.AllLoaded(a))
 	wait("alpha 的历史", func() bool { return tt.HasText("alpha 2") })
@@ -452,9 +452,9 @@ func TestGroveMenuShots(t *testing.T) {
 	k := newTreeKit(t, alpha.Root, beta.Root, gamma.Root)
 	tt, a := k.tt, k.a
 	r := k.repo("alpha")
-	d := a.OpenFile(r, "dirty.go", true)
+	d := a.Ed().OpenFile(r, "dirty.go", true)
 	k.wait("读好", func() bool { return uitest.Ready(d) })
-	a.ShowSidebar(workspace.ModeGit)
+	a.Ed().ShowSidebar(workspace.ModeGit)
 	tt.Frame()
 	tt.Frame()
 

@@ -19,48 +19,48 @@ import (
 const snipCheckEvery = time.Second
 
 // SnippetDir 是片段目录：<状态目录>/snippets；没有状态目录（测试、不保存）时为空，只有内置的。
-func (a *App) SnippetDir() string {
-	if a.W.StateDir == "" {
+func (lm LSPMod) SnippetDir() string {
+	if lm.a.W.StateDir == "" {
 		return ""
 	}
-	return filepath.Join(a.W.StateDir, "snippets")
+	return filepath.Join(lm.a.W.StateDir, "snippets")
 }
 
 // Snippets 是读好的片段（内置的和片段目录里的）：第一次用时读，之后用到时最多一秒看一次目录，文件变了重读。
-func (a *App) Snippets() *snippets.Set {
-	dir := a.SnippetDir()
+func (lm LSPMod) Snippets() *snippets.Set {
+	dir := lm.SnippetDir()
 	switch {
-	case a.Ws.lsps.snips == nil || a.Ws.lsps.snips.Dir != dir:
-		a.ReloadSnippets()
-	case time.Since(a.Ws.lsps.snipCheck) >= snipCheckEvery:
-		a.Ws.lsps.snipCheck = time.Now()
-		if a.Ws.lsps.snips.Stale() {
-			a.ReloadSnippets()
+	case lm.a.Ws.lsps.snips == nil || lm.a.Ws.lsps.snips.Dir != dir:
+		lm.ReloadSnippets()
+	case time.Since(lm.a.Ws.lsps.snipCheck) >= snipCheckEvery:
+		lm.a.Ws.lsps.snipCheck = time.Now()
+		if lm.a.Ws.lsps.snips.Stale() {
+			lm.ReloadSnippets()
 		}
 	}
-	return a.Ws.lsps.snips
+	return lm.a.Ws.lsps.snips
 }
 
 // ReloadSnippets 重读片段目录（设置页的"重新加载"）。
-func (a *App) ReloadSnippets() {
-	a.Ws.lsps.snips, a.Ws.lsps.snipCheck = snippets.Load(a.SnippetDir()), time.Now()
+func (lm LSPMod) ReloadSnippets() {
+	lm.a.Ws.lsps.snips, lm.a.Ws.lsps.snipCheck = snippets.Load(lm.SnippetDir()), time.Now()
 }
 
 // OpenSnippetDir 在访达里打开片段目录（设置页的按钮）：没有就建，里面一个 .json 都没有时先复制一份内置的当样板。
-func (a *App) OpenSnippetDir() {
-	dir := a.SnippetDir()
+func (lm LSPMod) OpenSnippetDir() {
+	dir := lm.SnippetDir()
 	if dir == "" {
 		return
 	}
 	if names, _ := filepath.Glob(filepath.Join(dir, "*.json")); len(names) == 0 {
 		if _, err := snippets.WriteBuiltins(dir); err != nil {
-			a.Ws.Toast = i18n.Tf("建不了片段目录：%s", err.Error())
+			lm.a.Ws.Toast = i18n.Tf("建不了片段目录：%s", err.Error())
 			return
 		}
-		a.ReloadSnippets()
+		lm.ReloadSnippets()
 	}
-	if err := a.W.Host.ShowPath(dir); err != nil {
-		a.Ws.Toast = i18n.Tf("打不开 %s：%s", dir, err.Error())
+	if err := lm.a.W.Host.ShowPath(dir); err != nil {
+		lm.a.Ws.Toast = i18n.Tf("打不开 %s：%s", dir, err.Error())
 	}
 }
 
@@ -73,10 +73,10 @@ func snipLang(d *docs.Doc) string {
 }
 
 // snipIndent 是在 off 插片段时第二行起补的缩进（那一行行首的空白）和一级缩进（片段里行首的 Tab 换成它，跟着文档的缩进设置）。
-func (a *App) snipIndent(d *docs.Doc, off int) (indent, unit string) {
+func (lm LSPMod) snipIndent(d *docs.Doc, off int) (indent, unit string) {
 	line := d.Buf.Line(d.Buf.Pos(off).Line)
 	indent = line[:len(line)-len(strings.TrimLeft(line, " \t"))]
-	size, tabs := a.IndentOf(d)
+	size, tabs := lm.a.MD().IndentOf(d)
 	if tabs {
 		return indent, "\t"
 	}
@@ -89,8 +89,8 @@ func snipEditable(d *docs.Doc) bool {
 }
 
 // SnippetCompletions 是编辑器要补全时（敲字、⌃Space）只给片段（测试用；编辑器接的是 Complete，片段和词一起给）。
-func (a *App) SnippetCompletions(d *docs.Doc, req text.CompletionRequest) {
-	items, offer := a.snippetCompletions(d, req)
+func (lm LSPMod) SnippetCompletions(d *docs.Doc, req text.CompletionRequest) {
+	items, offer := lm.snippetCompletions(d, req)
 	SnippetsOf(d).Offer = offer
 	if len(items) > 0 {
 		showCompletions(d, req.Offset-len(req.Prefix), items)
@@ -99,15 +99,15 @@ func (a *App) SnippetCompletions(d *docs.Doc, req text.CompletionRequest) {
 
 // snippetCompletions 是补全里的片段：前缀（不分大小写）以光标前的词开头的；敲字时词至少一个字，⌃Space 时词空着就全给。
 // 跳位会话里不给（Tab 留给跳位）。offer 是给了的那批（存进 SnipOffer，SnipTick 事后认），没有片段为 nil。
-func (a *App) snippetCompletions(d *docs.Doc, req text.CompletionRequest) (items []text.Completion, offer *snippets.Offer) {
+func (lm LSPMod) snippetCompletions(d *docs.Doc, req text.CompletionRequest) (items []text.Completion, offer *snippets.Offer) {
 	if SnippetsOf(d).Active != nil || !snipEditable(d) || !req.Explicit && req.Prefix == "" {
 		return nil, nil
 	}
 	start := req.Offset - len(req.Prefix)
-	indent, unit := a.snipIndent(d, start)
+	indent, unit := lm.snipIndent(d, start)
 	low := strings.ToLower(req.Prefix)
 	offer = &snippets.Offer{Start: start, Ver: d.Buf.Version()}
-	for _, sn := range a.Snippets().For(snipLang(d)) {
+	for _, sn := range lm.Snippets().For(snipLang(d)) {
 		if !strings.HasPrefix(strings.ToLower(sn.Prefix), low) {
 			continue
 		}
@@ -123,7 +123,7 @@ func (a *App) snippetCompletions(d *docs.Doc, req text.CompletionRequest) (items
 
 // SnipTick 每帧（画编辑器前）跟上 d：补全给过片段、缓冲区变了，光标前正好是哪一条展开的文字就认作选了它，开跳位会话；
 // 光标跑到那个词前面或别的行，这批作废。跳位会话跟着缓冲区挪，改在别处（对不上）或光标出了片段就结束。
-func (a *App) SnipTick(d *docs.Doc) {
+func (lm LSPMod) SnipTick(d *docs.Doc) {
 	st := SnippetsOf(d)
 	if d.Buf == nil {
 		st.Active, st.Offer = nil, nil
@@ -135,7 +135,7 @@ func (a *App) SnipTick(d *docs.Doc) {
 			for _, e := range o.Items {
 				if end := o.Start + len(e.Text); cur == end && end <= n && d.Buf.Slice(o.Start, end) == e.Text {
 					st.Offer = nil
-					a.startSnippet(d, o.Start, e)
+					lm.startSnippet(d, o.Start, e)
 					return
 				}
 			}
@@ -153,7 +153,7 @@ func (a *App) SnipTick(d *docs.Doc) {
 }
 
 // startSnippet 是在 at 插好了 e.Text 之后：有跳位的开会话、选中 $1 的几处（多光标）；只有 $0 的光标放到 $0（有默认值的选中它）。
-func (a *App) startSnippet(d *docs.Doc, at int, e snippets.Expansion) {
+func (lm LSPMod) startSnippet(d *docs.Doc, at int, e snippets.Expansion) {
 	st := SnippetsOf(d)
 	st.Active = snippets.NewSession(at, e, d.Buf.Len(), d.Buf.Version())
 	if st.Active != nil {
@@ -175,13 +175,13 @@ func selectRanges(d *docs.Doc, rs [][2]int) {
 
 // SnipJump 是跳位会话里的 Tab（dir 1）/ ⇧Tab（-1）：选中下一个 / 上一个跳位；走到 $0 时光标放过去（有默认值的选中），会话结束。
 // 没有会话返回 false（Tab 照编辑器的）。
-func (a *App) SnipJump(d *docs.Doc, dir int) bool {
+func (lm LSPMod) SnipJump(d *docs.Doc, dir int) bool {
 	st := SnippetsOf(d)
 	s := st.Active
 	if s == nil {
 		return false
 	}
-	a.SnipTick(d) // 这一帧刚打的字先对上
+	lm.SnipTick(d) // 这一帧刚打的字先对上
 	if s = st.Active; s == nil {
 		return false
 	}
@@ -199,26 +199,26 @@ func (a *App) SnipJump(d *docs.Doc, dir int) bool {
 }
 
 // EndSnippet 结束 d 的跳位会话（Esc）。
-func (a *App) EndSnippet(d *docs.Doc) {
+func (lm LSPMod) EndSnippet(d *docs.Doc) {
 	if d != nil {
 		SnippetsOf(d).Active = nil
 	}
 }
 
 // CanInsertSnippet 是"插入片段…"能不能用：当前标签是能改的文件。
-func (a *App) CanInsertSnippet() bool { return snipEditable(a.CurrentDoc()) }
+func (lm LSPMod) CanInsertSnippet() bool { return snipEditable(lm.a.Ed().CurrentDoc()) }
 
 // InsertSnippet 把 sn 展开插到 d 的主选区（选着字的换掉），开跳位会话。
-func (a *App) InsertSnippet(d *docs.Doc, sn snippets.Snippet) {
+func (lm LSPMod) InsertSnippet(d *docs.Doc, sn snippets.Snippet) {
 	if !snipEditable(d) {
 		return
 	}
 	sel := d.Selection()
-	indent, unit := a.snipIndent(d, sel.Start())
+	indent, unit := lm.snipIndent(d, sel.Start())
 	e := snippets.Expand(sn.Body, indent, unit)
 	SnippetsOf(d).Offer = nil
 	d.Buf.Edit(text.Edit{Start: sel.Start(), End: sel.End(), Text: e.Text})
-	a.startSnippet(d, sel.Start(), e)
+	lm.startSnippet(d, sel.Start(), e)
 }
 
 // SnippetStatus 是状态栏的"片段 2/3"；没有会话为空。
@@ -242,8 +242,8 @@ func SnippetFileOf(sn snippets.Snippet) string {
 }
 
 // SnippetDirExists 是片段目录建了没有（设置页提示"还没有，点按钮建"）。
-func (a *App) SnippetDirExists() bool {
-	dir := a.SnippetDir()
+func (lm LSPMod) SnippetDirExists() bool {
+	dir := lm.SnippetDir()
 	if dir == "" {
 		return false
 	}

@@ -41,8 +41,8 @@ var DefaultLinters = map[string]string{
 var LinterLangs = []string{"Go", "TypeScript", "JavaScript", "Python", "Rust", "Shell"}
 
 // LinterOf 是语言 lang 现在的检查命令（设置里改过的，没改是内置默认；占位符还没换）；"" 为没有或关掉了。
-func (a *App) LinterOf(lang string) string {
-	cmd := strings.TrimSpace(a.W.Shared.Settings.Linters[lang])
+func (pm ProbMod) LinterOf(lang string) string {
+	cmd := strings.TrimSpace(pm.a.W.Shared.Settings.Linters[lang])
 	if cmd == "" {
 		cmd = DefaultLinters[lang]
 	}
@@ -53,9 +53,9 @@ func (a *App) LinterOf(lang string) string {
 }
 
 // ExtraLinterLangs 是设置里另加了一行的语言（不在 LinterLangs 里），按名字排。
-func (a *App) ExtraLinterLangs() []string {
+func (pm ProbMod) ExtraLinterLangs() []string {
 	var out []string
-	for l := range a.W.Shared.Settings.Linters {
+	for l := range pm.a.W.Shared.Settings.Linters {
 		if !slices.Contains(LinterLangs, l) {
 			out = append(out, l)
 		}
@@ -202,21 +202,21 @@ func (p *Problems) replaceFile(set lintSet, rel string, ps []Problem, limit int)
 }
 
 // ProblemList 是所有问题，按 仓库（列表里的顺序，仓库外的最后）→ 文件 → 行 → 列 排；errs、warns 是错误、警告数。
-func (a *App) ProblemList() (list []Problem, errs, warns int) {
-	p := &a.Ws.Probs
-	same := slices.EqualFunc(p.listOrd, a.Ws.Repos, func(root string, r *Repo) bool { return root == r.Root })
+func (pm ProbMod) ProblemList() (list []Problem, errs, warns int) {
+	p := &pm.a.Ws.Probs
+	same := slices.EqualFunc(p.listOrd, pm.a.Ws.Repos, func(root string, r *Repo) bool { return root == r.Root })
 	if p.listVer == p.Ver && same && (p.list != nil || p.Ver == 0) {
 		return p.list, p.errs, p.warns
 	}
 	order := map[string]int{}
-	for i, r := range a.Ws.Repos {
+	for i, r := range pm.a.Ws.Repos {
 		order[r.Root] = i
 	}
 	rank := func(root string) int {
 		if i, ok := order[root]; ok {
 			return i
 		}
-		return len(a.Ws.Repos)
+		return len(pm.a.Ws.Repos)
 	}
 	list = []Problem{}
 	errs, warns = 0, 0
@@ -239,16 +239,16 @@ func (a *App) ProblemList() (list []Problem, errs, warns int) {
 	})
 	p.list, p.listVer, p.errs, p.warns = list, p.Ver, errs, warns
 	p.listOrd = p.listOrd[:0]
-	for _, r := range a.Ws.Repos {
+	for _, r := range pm.a.Ws.Repos {
 		p.listOrd = append(p.listOrd, r.Root)
 	}
 	return list, errs, warns
 }
 
 // LintRunning 是在跑的检查的命令名（去重，按名字排）：问题面板头上“正在检查 go…”。
-func (a *App) LintRunning() []string {
+func (pm ProbMod) LintRunning() []string {
 	var out []string
-	for _, j := range a.Ws.Probs.jobs {
+	for _, j := range pm.a.Ws.Probs.jobs {
 		if !slices.Contains(out, j.src) {
 			out = append(out, j.src)
 		}
@@ -258,13 +258,13 @@ func (a *App) LintRunning() []string {
 }
 
 // Linting 是 d 那个 key 的检查在跑（编辑器右键的“检查”灰着）。
-func (a *App) Linting(d *docs.Doc) bool {
+func (pm ProbMod) Linting(d *docs.Doc) bool {
 	if !CanLint(d) {
 		return false
 	}
 	lang := langName(d)
-	cmd := a.LinterOf(lang)
-	return cmd != "" && a.Ws.Probs.jobs[lintKeyOf(d, lang, cmd)] != nil
+	cmd := pm.LinterOf(lang)
+	return cmd != "" && pm.a.Ws.Probs.jobs[lintKeyOf(d, lang, cmd)] != nil
 }
 
 // langName 是 d 的语言名（设置里的 key）；没有语言是“纯文本”。
@@ -294,19 +294,19 @@ func lintKeyOf(d *docs.Doc, lang, cmd string) lintKey {
 }
 
 // Lint 是“检查当前文件”（命令面板、编辑器右键、问题面板头上）：不看“保存时检查”开没开，没有命令时提示里说。
-func (a *App) Lint(d *docs.Doc) { a.lint(d, true) }
+func (pm ProbMod) Lint(d *docs.Doc) { pm.lint(d, true) }
 
 // lintSaved 是存好了 d（refreshSaved）：开着“保存时检查”、这种语言有命令就检查。
-func (a *App) lintSaved(d *docs.Doc) {
-	if a.W.Shared.Settings.LintOnSave {
-		a.lint(d, false)
+func (pm ProbMod) lintSaved(d *docs.Doc) {
+	if pm.a.W.Shared.Settings.LintOnSave {
+		pm.lint(d, false)
 	}
 }
 
 // lint 在后台给 d 跑这种语言的检查命令；manual 是手动的（没有命令、失败都提示）。同一个 key 在跑时只记下“跑完再跑一次”。
-func (a *App) lint(d *docs.Doc, manual bool) {
+func (pm ProbMod) lint(d *docs.Doc, manual bool) {
 	if CanLint(d) {
-		a.lintFrom(snapOf(d), manual)
+		pm.lintFrom(snapOf(d), manual)
 	}
 }
 
@@ -316,11 +316,11 @@ var lspLints = map[string]string{langserver.Ruff: "Python"}
 
 // lintByLSP 是 d 的内置默认检查交给了哪个接上的语言服务器（"" = 没有交出去，照常跑命令）：设置里填了命令的（包括关掉）、
 // 服务器失败了的不算。
-func (a *App) lintByLSP(d *docs.Doc, lang string) string {
-	if d == nil || strings.TrimSpace(a.W.Shared.Settings.Linters[lang]) != "" {
+func (pm ProbMod) lintByLSP(d *docs.Doc, lang string) string {
+	if d == nil || strings.TrimSpace(pm.a.W.Shared.Settings.Linters[lang]) != "" {
 		return ""
 	}
-	reg := a.Ws.lsps.regOf(d.Buf)
+	reg := pm.a.Ws.lsps.regOf(d.Buf)
 	if reg == nil || reg.path != d.Abs {
 		return ""
 	}
@@ -336,13 +336,13 @@ func (a *App) lintByLSP(d *docs.Doc, lang string) string {
 
 // lspDropCoveredLint 是 d 接上了管它默认检查的服务器（lintByLSP）：丢掉这个文件之前那条默认命令报的问题（不然
 // 服务器的和旧的命令行的叠在一起，而且命令不再跑，旧的永远不会更新）。
-func (a *App) lspDropCoveredLint(d *docs.Doc) {
+func (pm ProbMod) lspDropCoveredLint(d *docs.Doc) {
 	lang := langName(d)
-	if a.lintByLSP(d, lang) == "" {
+	if pm.lintByLSP(d, lang) == "" {
 		return
 	}
 	src, _, _ := strings.Cut(strings.TrimSpace(DefaultLinters[lang]), " ")
-	p := &a.Ws.Probs
+	p := &pm.a.Ws.Probs
 	set := lintSet{d.Root, lang}
 	qs := p.sets[set]
 	keep := slices.DeleteFunc(slices.Clone(qs), func(q Problem) bool { return q.Source == src && q.Abs() == d.Abs })
@@ -354,31 +354,31 @@ func (a *App) lspDropCoveredLint(d *docs.Doc) {
 	} else {
 		delete(p.sets, set)
 	}
-	a.touchProblems(map[string]bool{d.Abs: true})
+	pm.touchProblems(map[string]bool{d.Abs: true})
 }
 
-func (a *App) lintFrom(sn lintSnap, manual bool) {
+func (pm ProbMod) lintFrom(sn lintSnap, manual bool) {
 	d := sn.d
 	lang := langName(d)
-	if name := a.lintByLSP(d, lang); name != "" {
+	if name := pm.lintByLSP(d, lang); name != "" {
 		if manual {
-			a.Ws.Toast = i18n.Tf("%s 语言服务器已经在检查这个文件（设置里另填检查命令才会再跑命令行的）", name)
+			pm.a.Ws.Toast = i18n.Tf("%s 语言服务器已经在检查这个文件（设置里另填检查命令才会再跑命令行的）", name)
 		}
 		return
 	}
-	cmd := a.LinterOf(lang)
+	cmd := pm.LinterOf(lang)
 	if cmd == "" {
 		if manual {
-			if strings.TrimSpace(a.W.Shared.Settings.Linters[lang]) == FormatOff {
-				a.Ws.Toast = i18n.Tf("%s 的检查在设置里关掉了", lang)
+			if strings.TrimSpace(pm.a.W.Shared.Settings.Linters[lang]) == FormatOff {
+				pm.a.Ws.Toast = i18n.Tf("%s 的检查在设置里关掉了", lang)
 			} else {
-				a.Ws.Toast = i18n.Tf("没有 %s 的检查命令（设置里加）", lang)
+				pm.a.Ws.Toast = i18n.Tf("没有 %s 的检查命令（设置里加）", lang)
 			}
 		}
 		return
 	}
 	k := lintKeyOf(d, lang, cmd)
-	p := &a.Ws.Probs
+	p := &pm.a.Ws.Probs
 	if j := p.jobs[k]; j != nil {
 		j.again = &sn
 		return
@@ -397,13 +397,13 @@ func (a *App) lintFrom(sn lintSnap, manual bool) {
 	}
 	run := strings.ReplaceAll(cmd, "{file}", ShellQuote(d.Abs))
 	run = strings.ReplaceAll(run, "{dir}", ShellQuote(dir))
-	r := a.RepoOf(d)
-	s := keepScope(a) // 仓库外的文件：没有会取消的 ctx
+	r := pm.a.Ed().RepoOf(d)
+	s := keepScope(pm.a) // 仓库外的文件：没有会取消的 ctx
 	if r != nil {
-		s = repoScope(a, r)
+		s = repoScope(pm.a, r)
 	}
-	shell, title, root := a.shell(), i18n.Tf("检查 %s", d.Title)+" · $ "+run, d.Root
-	timeout := a.W.Proc.LintTimeout // 包级开关在主线程上读好（测试会改它，后台 goroutine 不碰）
+	shell, title, root := pm.a.LSP().shell(), i18n.Tf("检查 %s", d.Title)+" · $ "+run, d.Root
+	timeout := pm.a.W.Proc.LintTimeout // 包级开关在主线程上读好（测试会改它，后台 goroutine 不碰）
 	type lintRun struct {
 		res toolRun
 		ps  []Problem
@@ -426,7 +426,7 @@ func (a *App) lintFrom(sn lintSnap, manual bool) {
 		res, ps := lr.res, lr.ps
 		delete(p.jobs, k)
 		// err 是跑的时候仓库移除了（scope 取消）
-		if err != nil || res.canceled || k.root != "" && a.RepoFor(k.root) == nil { // 跑的时候仓库移出了列表、换了工作区
+		if err != nil || res.canceled || k.root != "" && pm.a.RepoFor(k.root) == nil { // 跑的时候仓库移出了列表、换了工作区
 			return
 		}
 		if msg := lintFailure(res, ps, timeout); msg != "" {
@@ -439,15 +439,15 @@ func (a *App) lintFrom(sn lintSnap, manual bool) {
 				if detail == "" {
 					detail = strings.TrimSpace(res.stdout)
 				}
-				a.Log(r, title, detail, true)
-				a.Ws.Toast = msg
+				pm.a.Log(r, title, detail, true)
+				pm.a.Ws.Toast = msg
 			}
 		} else {
 			delete(p.warned, lang)
-			a.setProblems(k, ps, sn)
+			pm.setProblems(k, ps, sn)
 		}
 		if j := job.again; j != nil && CanLint(j.d) {
-			a.lintFrom(*j, false)
+			pm.lintFrom(*j, false)
 		}
 	})
 }
@@ -495,8 +495,8 @@ func (k lintKey) inScope(q Problem) bool {
 
 // setProblems 用 k 这次跑出来的 ps 换掉它那一片上次的；开着的标签里的诊断回头在 SyncProblems 里重设。
 // sn 是照着跑的标签那一刻的样子。
-func (a *App) setProblems(k lintKey, ps []Problem, sn lintSnap) {
-	p := &a.Ws.Probs
+func (pm ProbMod) setProblems(k lintKey, ps []Problem, sn lintSnap) {
+	p := &pm.a.Ws.Probs
 	set := lintSet{k.root, k.lang}
 	touched := map[string]bool{}
 	var keep []Problem
@@ -518,16 +518,16 @@ func (a *App) setProblems(k lintKey, ps []Problem, sn lintSnap) {
 	} else {
 		delete(p.sets, set)
 	}
-	a.touchProblems(touched)
+	pm.touchProblems(touched)
 	// 照着跑的那个标签：按跑那一刻的文字算位置，交给编辑器从那一版挪过来（跑的时候又打了字也对得上）
 	if d := sn.d; sn.text != "" && d.Buf == sn.buf && touched[d.Abs] {
-		p.anchors[sn.buf] = lintAnchor{docs.StringRev(sn.text), diagnosticsIn(sn.text, a.problemsOf(d.Abs))}
+		p.anchors[sn.buf] = lintAnchor{docs.StringRev(sn.text), diagnosticsIn(sn.text, pm.problemsOf(d.Abs))}
 	}
 }
 
 // touchProblems 是这几个文件的问题变了：Ver 加一，它们的标签重设诊断；顺手丢掉已经没有标签的缓冲区记的那份。
-func (a *App) touchProblems(abs map[string]bool) {
-	p := &a.Ws.Probs
+func (pm ProbMod) touchProblems(abs map[string]bool) {
+	p := &pm.a.Ws.Probs
 	p.Ver++
 	if p.absVer == nil {
 		p.absVer = map[string]int{}
@@ -536,13 +536,13 @@ func (a *App) touchProblems(abs map[string]bool) {
 		p.absVer[f] = p.Ver
 	}
 	live := map[*text.Buffer]bool{}
-	for _, d := range a.AllDocs() {
+	for _, d := range pm.a.Ed().AllDocs() {
 		if d.Buf != nil {
 			live[d.Buf] = true
 		}
 	}
 	for b := range p.anchors {
-		if !live[b] || abs[a.bufAbs(b)] {
+		if !live[b] || abs[pm.bufAbs(b)] {
 			delete(p.anchors, b)
 		}
 	}
@@ -552,8 +552,8 @@ func (a *App) touchProblems(abs map[string]bool) {
 }
 
 // bufAbs 是开着缓冲区 b 的那个文件标签的路径；没有为空。
-func (a *App) bufAbs(b *text.Buffer) string {
-	for _, d := range a.AllDocs() {
+func (pm ProbMod) bufAbs(b *text.Buffer) string {
+	for _, d := range pm.a.Ed().AllDocs() {
 		if d.Buf == b && d.Kind == docs.File {
 			return d.Abs
 		}
@@ -562,8 +562,8 @@ func (a *App) bufAbs(b *text.Buffer) string {
 }
 
 // problemsOf 是文件 abs 的问题，按行列排。
-func (a *App) problemsOf(abs string) []Problem {
-	list, _, _ := a.ProblemList()
+func (pm ProbMod) problemsOf(abs string) []Problem {
+	list, _, _ := pm.ProblemList()
 	var out []Problem
 	for _, q := range list {
 		if q.Abs() == abs {
@@ -574,8 +574,8 @@ func (a *App) problemsOf(abs string) []Problem {
 }
 
 // ClearProblems 是问题面板头上的“清空”：所有仓库的问题都拿掉（在跑的照样跑完，回来照常列）。
-func (a *App) ClearProblems() {
-	p := &a.Ws.Probs
+func (pm ProbMod) ClearProblems() {
+	p := &pm.a.Ws.Probs
 	abs := map[string]bool{}
 	for _, ps := range p.sets {
 		for _, q := range ps {
@@ -583,52 +583,54 @@ func (a *App) ClearProblems() {
 		}
 	}
 	p.sets = nil
-	a.touchProblems(abs)
+	pm.touchProblems(abs)
 }
 
 // OpenProblem 开到问题 q 那一行（问题面板单击：预览标签；双击、回车 pin 固定）。
-func (a *App) OpenProblem(q Problem, pin bool) {
+func (pm ProbMod) OpenProblem(q Problem, pin bool) {
 	j := docs.Jump{Line: q.Line - 1, Col: max(q.Col-1, 0)}
-	if r := a.RepoFor(q.Root); r != nil && q.Root != "" {
-		a.OpenAt(r, q.Rel, j, pin)
+	if r := pm.a.RepoFor(q.Root); r != nil && q.Root != "" {
+		pm.a.Ed().OpenAt(r, q.Rel, j, pin)
 		return
 	}
-	if d := a.OpenPath(q.Abs()); d != nil {
-		a.jumpIn(d, j, false)
+	if d := pm.a.Ed().OpenPath(q.Abs()); d != nil {
+		pm.a.Ed().jumpIn(d, j, false)
 	}
 }
 
 // ProblemPlace 是问题在哪：“仓库 · 路径:行:列”（仓库外的是 ~/… 路径:行:列）。
-func (a *App) ProblemPlace(q Problem) string {
+func (pm ProbMod) ProblemPlace(q Problem) string {
 	at := strconv.Itoa(q.Line)
 	if q.Col > 0 {
 		at += ":" + strconv.Itoa(q.Col)
 	}
-	if r := a.RepoFor(q.Root); r != nil && q.Root != "" {
+	if r := pm.a.RepoFor(q.Root); r != nil && q.Root != "" {
 		return r.Name + " · " + q.Rel + ":" + at
 	}
 	return tildePath(q.Abs()) + ":" + at
 }
 
 // HasProblems 是有问题（“清空问题”亮着）。
-func (a *App) HasProblems() bool { return len(a.Ws.Probs.sets) > 0 }
+func (pm ProbMod) HasProblems() bool { return len(pm.a.Ws.Probs.sets) > 0 }
 
 // ProblemsShown 是底栏开着、在问题页（视图菜单“问题面板”的勾）。
-func (a *App) ProblemsShown() bool { return a.W.Lay.BottomBar && a.W.BottomTab == BottomProblems }
+func (pm ProbMod) ProblemsShown() bool {
+	return pm.a.W.Lay.BottomBar && pm.a.W.BottomTab == BottomProblems
+}
 
 // ToggleProblems 是“问题面板”（⇧⌘M）：开在问题页就关掉底栏，不然开底栏、换到问题页。
-func (a *App) ToggleProblems() {
-	if a.ProblemsShown() {
-		a.W.Lay.BottomBar, a.Ws.BottomMax = false, false
+func (pm ProbMod) ToggleProblems() {
+	if pm.ProblemsShown() {
+		pm.a.W.Lay.BottomBar, pm.a.Ws.BottomMax = false, false
 	} else {
-		a.W.Lay.BottomBar, a.W.BottomTab = true, BottomProblems
+		pm.a.W.Lay.BottomBar, pm.a.W.BottomTab = true, BottomProblems
 	}
-	a.MarkDirty()
+	pm.a.MarkDirty()
 }
 
 // dropProblems 是仓库移出了列表：它的问题拿掉。
-func (a *App) dropProblems(root string) {
-	p := &a.Ws.Probs
+func (pm ProbMod) dropProblems(root string) {
+	p := &pm.a.Ws.Probs
 	abs := map[string]bool{}
 	for s, ps := range p.sets {
 		if s.root == root {
@@ -639,24 +641,24 @@ func (a *App) dropProblems(root string) {
 		}
 	}
 	if len(abs) > 0 {
-		a.touchProblems(abs)
+		pm.touchProblems(abs)
 	}
 }
 
 // SyncProblems 把 d 的问题交给编辑器（每帧，在编辑器画之前）：这个文件的问题变了、或换了缓冲区（开晚了、重读了）才重设。
 // 有记下的那份（跑那一刻的文字、版本）就照它让编辑器沿编辑挪；缓冲区没留那段历史、或没记的，按现在的文字算。
-func (a *App) SyncProblems(d *docs.Doc) {
+func (pm ProbMod) SyncProblems(d *docs.Doc) {
 	if d.Kind != docs.File || d.Buf == nil || d.Loading {
 		return
 	}
-	p := &a.Ws.Probs
+	p := &pm.a.Ws.Probs
 	gen := p.absVer[d.Abs]
 	if lintOf(d).Buf == d.Buf && lintOf(d).Ver == gen {
 		return
 	}
 	first := lintOf(d).Buf == nil
 	lintOf(d).Buf, lintOf(d).Ver = d.Buf, gen
-	ps := a.problemsOf(d.Abs)
+	ps := pm.problemsOf(d.Abs)
 	if first && len(ps) == 0 {
 		return
 	}
@@ -840,3 +842,9 @@ type lintState struct {
 func lintExtKey() docs.ExtKey[lintState] { return docs.ExtKey[lintState]{Name: "app.lint"} }
 
 func lintOf(d *docs.Doc) *lintState { return docs.Ext(d, lintExtKey()) }
+
+// ProbMod 是问题模块：检查工具和语言服务器报的问题（23 个方法，原来挂在 App 上）。零值不能用：从 App.Probs() 拿。
+type ProbMod struct{ a *App }
+
+// Probs 是问题模块：检查工具和语言服务器报的问题。
+func (a *App) Probs() ProbMod { return ProbMod{a} }

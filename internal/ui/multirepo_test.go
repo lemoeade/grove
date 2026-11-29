@@ -37,7 +37,7 @@ func TestGitBarAllRepos(t *testing.T) {
 	alpha, beta, gamma := a.Ws.Repos[0], a.Ws.Repos[1], a.Ws.Repos[2]
 	a.Exec("view.git")
 	for _, r := range a.Ws.Repos {
-		a.RefreshRepo(r, app.WhyManual)
+		a.Repos().RefreshRepo(r, app.WhyManual)
 	}
 	wait("三个仓库的状态", uitest.AllLoaded(a))
 
@@ -140,7 +140,7 @@ func TestGitBarAllRepos(t *testing.T) {
 	if got := ra.Git("rev-parse", "HEAD"); got != alphaHead {
 		t.Error("alpha 的 HEAD 变了")
 	}
-	a.RefreshRepo(alpha, app.WhyManual)
+	a.Repos().RefreshRepo(alpha, app.WhyManual)
 	wait("alpha", uitest.Idle(alpha))
 	if alpha.Status.Unstaged != 1 || alpha.Status.Untracked != 1 || alpha.Status.Staged != 0 {
 		t.Errorf("alpha 的状态变了: %+v", alpha.Status)
@@ -169,7 +169,7 @@ func TestHistoryAllRepos(t *testing.T) {
 	uitest.SetBottomBar(a, false)
 	alpha, beta := a.Ws.Repos[0], a.Ws.Repos[1]
 	for _, r := range a.Ws.Repos {
-		a.RefreshRepo(r, app.WhyManual)
+		a.Repos().RefreshRepo(r, app.WhyManual)
 	}
 	wait("三个仓库的状态", uitest.AllLoaded(a))
 	wait("alpha 的历史", func() bool { return tt.HasText("alpha 3") })
@@ -178,7 +178,7 @@ func TestHistoryAllRepos(t *testing.T) {
 	}
 
 	mustClickRow(t, tt, "所有仓库")
-	wait("所有仓库的历史", func() bool { return a.AllHistDone() && !a.AllHistLoading() && tt.HasText("beta beta 2") })
+	wait("所有仓库的历史", func() bool { return a.Hist().AllHistDone() && !a.Hist().AllHistLoading() && tt.HasText("beta beta 2") })
 	if !a.W.Lay.HistAll {
 		t.Error("没切到所有仓库")
 	}
@@ -197,7 +197,7 @@ func TestHistoryAllRepos(t *testing.T) {
 		t.Error("干净的 gamma 不该在未提交的改动里")
 	}
 	mustText(t, tt, i18n.T("全部仓库"))
-	if n := app.AllHistShown(a.AllHistRows()); n != 6 {
+	if n := app.AllHistShown(a.Hist().AllHistRows()); n != 6 {
 		t.Errorf("所有仓库排出 %d 个提交，应为 6", n)
 	}
 
@@ -256,7 +256,7 @@ func TestGitBarBranchEntry(t *testing.T) {
 	uitest.SetBottomBar(a, false)
 	a.Exec("view.git")
 	for _, r := range a.Ws.Repos {
-		a.RefreshRepo(r, app.WhyManual)
+		a.Repos().RefreshRepo(r, app.WhyManual)
 	}
 	wait("三个仓库的状态", uitest.AllLoaded(a))
 	alpha, beta := a.Ws.Repos[0], a.Ws.Repos[1]

@@ -47,7 +47,8 @@ Dependencies point left to right, with no cycles (Go wouldn't allow them anyway)
       see [app.md](architecture/app.md#frame-phases)), and what only `ui` reads about the previous frame stays in `ui`.
   - That is why `app` also imports mygo's `ui` and `editor`, but only for key / modifier types and plain data (`Selection`, `Font`, `Color`, decoded images, `Rect`); all list and input widget state (`ListState`, `Handle`, `ScrollState`) is `ui`'s, `app` asks for scrolls through list requests (`ListDo`), and widgets bind to app state only through binding accessors (`app/bind.go`).
 - A drawing function takes the state it reads (`*workspace.Settings`, a module's state, `[]*app.Repo`, ui's own `*wsView`) and
-  either callbacks or a small interface it declares for the `App` methods it calls (at most eight). Only composition
+  either callbacks or small interfaces it declares, one per module it calls (at most eight methods each; the caller
+  passes `a.Ed()`, `a.Win()`, ..., or `a` for what's left on `App`). Only composition
   functions (context menus, whole panels, the root view) take `*app.App`. `internal/arch` checks this
   (`ui/narrowable-app-funcs` = 0); see [The UI layer](architecture/ui.md).
 
@@ -94,7 +95,8 @@ Besides `app` / `ui`, it uses directly:
 ### Threads and state
 
 - `app.App` holds all the state of one window: `*Window` (survives a workspace switch) and `*Workspace` (replaced by one). The UI reads that state every frame and changes it only through commands
-  (`a.Exec(id)`) or `App` methods.
+  (`a.Exec(id)`) or methods. Each module's methods hang on its facade (`a.Ed()`, `a.Term()`, `a.Win()`, ...); `App` itself
+  keeps 72 (the accessors and the composition core: commands, confirmations, frame phases, saving state).
 - Background work starts through `internal/core` (`core.Go` / `core.Do` / `core.GoLatest` for work that reports back
   once, `core.Spawn` for loops, work that reports back several times, fire-and-forget helpers and workers feeding a
   parent goroutine; each remaining `Spawn` that reports back says why next to it); `app` has no bare `go` statement
@@ -208,7 +210,8 @@ Ratchets that are not at their floor and may only go down:
 
 | Metric | Value | What it is |
 |---|---|---|
-| `methods/app.App` | 1172 | methods on `*App`. Modules are file groups inside package `app`, so their methods still hang on `App` |
+| `methods/app.App` | 72 | methods on `App`: the module accessors and the composition core; module methods are on their facades (see [app.md](architecture/app.md#modules)) |
+| `modules/foreign-calls` | 336 | distinct (calling facade, other facade's method) pairs inside `app`: the coupling between modules |
 | `ui/app-param-funcs` | 96 | ui functions taking `*app.App`, all composition (see [ui.md](architecture/ui.md)) |
 | `mygo-editor/buf-calls` | 159 | calls on `text.Buffer` (mygo's buffer behind the `internal/text` aliases) from `app` / `ui` |
 | `kind-files` | 55 | files that switch on `docs.Kind` |
@@ -224,10 +227,10 @@ variables of `app` and `ui` (all of them, and the ones written after init) are r
 
 New code must follow these conventions:
 
-- The UI only reads state; state changes go through commands (`a.Exec(id)`) or `App` methods. Background goroutines return to
+- The UI only reads state; state changes go through commands (`a.Exec(id)`) or module methods (`a.Ed().Save(d)`). Background goroutines return to
   the main thread only through `a.W.Update`; grab `up := a.W.Update` before starting (`switchTo` swaps `a.Ws`).
 - New `app` state belongs to a module: add it to that module's state struct (listed in `internal/arch/modules.go`) and give
-  other files methods, not fields. New ui functions take the state they read and a small interface for the methods they
+  other files methods, not fields. New `app` methods go on the owning module's facade (`func (em EdMod) …`), not on `App`. New ui functions take the state they read and a small interface for the methods they
   call (see [ui.md](architecture/ui.md)).
 - Register new actions in `app/commands.go` first; menus, shortcuts, the palette, tooltips and the shortcut docs all come from
   there. After changing keys, run `TestShortcutDoc -update`.
@@ -255,7 +258,7 @@ New code must follow these conventions:
   All other disk reads go in a background goroutine.
 - Dialogs use only `dialogFrame` from `ui/dialogframe.go` and its `dlgButton` / `dlgField` / `dlgInput` and friends, so they look
   the same. A new dialog is an `XxxDialog` struct that implements `app.Dialog`, opened by an `a.OpenXxx(…)` that fills it in
-  and pushes it with `a.ShowDialog` (`OpenNewBranch`); the UI draws it from `a.Dialogs()` and closes it with `a.Dismiss`
+  and pushes it with `a.Win().ShowDialog` (`OpenNewBranch`); the UI draws it from `a.Win().Dialogs()` and closes it with `a.Win().Dismiss`
   (see [Dialogs](architecture/app.md#dialogs)). Don't add `Open` flags or other one-off slots.
 - Switches that are on by default are stored inverted in settings (`noHoverDefinition`, `noStickyScroll`, `treeNoCompact`, ...;
   the zero value is the default, and `omitempty` keeps it out of the file). These are the key names users see in the settings

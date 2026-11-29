@@ -32,12 +32,12 @@ func TestFilterFuzzy(t *testing.T) {
 	beta.Write("other.txt", "o\n")
 	beta.Commit("init")
 	a, wait := newTestApp(t, testutil.Workspace(t, alpha.Root, beta.Root))
-	a.SetFilter("docs")
+	a.Tree().SetFilter("docs")
 	wait("读两个仓库的文件", func() bool { return a.Ws.Repos[0].Files.Loaded && a.Ws.Repos[1].Files.Loaded })
-	a.SetFilter("docs") // 读完重算（SetFilter 让缓存作废）
+	a.Tree().SetFilter("docs") // 读完重算（SetFilter 让缓存作废）
 
-	rows := a.TreeRows()
-	if !a.TreeTruncated() {
+	rows := a.Tree().TreeRows()
+	if !a.Tree().TreeTruncated() {
 		t.Error("603 个匹配该截断")
 	}
 	var got []string
@@ -74,15 +74,15 @@ func TestFilterFuzzy(t *testing.T) {
 
 	// 字隔开、大小写、空格
 	for _, q := range []string{"tsb", "TreeSide", "tree side"} {
-		a.SetFilter(q)
-		rows = a.TreeRows()
-		if len(rows) != 2 || rows[1].Path != "src/tree_sidebar.go" || a.TreeTruncated() {
+		a.Tree().SetFilter(q)
+		rows = a.Tree().TreeRows()
+		if len(rows) != 2 || rows[1].Path != "src/tree_sidebar.go" || a.Tree().TreeTruncated() {
 			t.Errorf("%q：%d 行 %+v", q, len(rows), rows)
 		}
 	}
 	// 只有空格：不算在筛选，照常的树
-	a.SetFilter("   ")
-	if rows = a.TreeRows(); len(rows) == 0 || !rows[0].Root || rows[0].Hits != nil || a.TreeTruncated() {
+	a.Tree().SetFilter("   ")
+	if rows = a.Tree().TreeRows(); len(rows) == 0 || !rows[0].Root || rows[0].Hits != nil || a.Tree().TreeTruncated() {
 		t.Errorf("只有空格：%+v", rows)
 	}
 }
@@ -125,7 +125,7 @@ func TestMeasureFilter(t *testing.T) {
 	// 第一个字要先算一遍路径缓存（筛选每个目录第一次用时拼完整路径），单独量
 	a.Ws.Tree.Filter, a.Ws.Tree.cache.ver = "t", a.Ws.Tree.cache.ver+1
 	start := time.Now()
-	a.TreeRows()
+	a.Tree().TreeRows()
 	t.Logf("第一个字（连路径缓存）：%v", time.Since(start).Round(100*time.Microsecond))
 	// 每个查询量 7 次取中位数（机器忙时个别几次会被别的进程拖慢）
 	worst := time.Duration(0)
@@ -135,12 +135,12 @@ func TestMeasureFilter(t *testing.T) {
 		for range 7 {
 			a.Ws.Tree.Filter, a.Ws.Tree.cache.ver = q, a.Ws.Tree.cache.ver+1
 			start := time.Now()
-			rows = a.TreeRows()
+			rows = a.Tree().TreeRows()
 			ds = append(ds, time.Since(start))
 		}
 		slices.Sort(ds)
 		worst = max(worst, ds[3])
-		t.Logf("%-12q %3d 行%s：中位 %v、最快 %v、最慢 %v", q, len(rows), map[bool]string{true: "（截断）"}[a.TreeTruncated()],
+		t.Logf("%-12q %3d 行%s：中位 %v、最快 %v、最慢 %v", q, len(rows), map[bool]string{true: "（截断）"}[a.Tree().TreeTruncated()],
 			ds[3].Round(100*time.Microsecond), ds[0].Round(100*time.Microsecond), ds[6].Round(100*time.Microsecond))
 	}
 	t.Logf("中位数最慢 %v", worst.Round(100*time.Microsecond))

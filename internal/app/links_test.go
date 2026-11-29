@@ -32,7 +32,7 @@ func TestOpenLink(t *testing.T) {
 	line := func(d *docs.Doc) int { p, _ := d.Cursor(); return p.Line }
 
 	for _, link := range []string{"https://example.org", "mailto:a@b.c", "nope.txt:3", "/no/such/file"} {
-		if a.OpenLink(root, link) {
+		if a.MD().OpenLink(root, link) {
 			t.Errorf("%q 不该由应用打开", link)
 		}
 	}
@@ -40,10 +40,10 @@ func TestOpenLink(t *testing.T) {
 		t.Fatalf("没打开东西却多了标签：%d", len(a.Ws.Editor.Docs))
 	}
 
-	if !a.OpenLink(root, "a.txt:20") || !a.WantsFocus(FocusEditor) {
+	if !a.MD().OpenLink(root, "a.txt:20") || !a.Win().WantsFocus(FocusEditor) {
 		t.Fatal("a.txt:20 没打开")
 	}
-	d := a.CurrentDoc()
+	d := a.Ed().CurrentDoc()
 	if d.Rel != "a.txt" || !d.Pinned || d.Kind != docs.File {
 		t.Fatalf("a.txt:20 打开的是 %+v", d)
 	}
@@ -53,24 +53,24 @@ func TestOpenLink(t *testing.T) {
 	}
 
 	// 相对终端现在的目录：在 docs 里 ⌘点 ../a.txt:5:3
-	if !a.OpenLink(filepath.Join(root, "docs"), "../a.txt:5:3") {
+	if !a.MD().OpenLink(filepath.Join(root, "docs"), "../a.txt:5:3") {
 		t.Fatal("../a.txt:5:3 没打开")
 	}
-	if c := a.CurrentDoc(); c != d || line(d) != 4 {
+	if c := a.Ed().CurrentDoc(); c != d || line(d) != 4 {
 		t.Fatalf("../a.txt:5:3 应在同一个标签里跳到第 5 行：%v 第 %d 行", c == d, line(d)+1)
 	}
-	if !a.OpenLink(filepath.Join(root, "docs"), "guide.md") || a.CurrentDoc().Rel != "docs/guide.md" {
-		t.Fatalf("docs 里的 guide.md 没打开：%+v", a.CurrentDoc())
+	if !a.MD().OpenLink(filepath.Join(root, "docs"), "guide.md") || a.Ed().CurrentDoc().Rel != "docs/guide.md" {
+		t.Fatalf("docs 里的 guide.md 没打开：%+v", a.Ed().CurrentDoc())
 	}
 
 	// file:// 和 ~/ 都能开仓库外的文件
-	if !a.OpenLink(root, "file://"+root+"/README.md") || a.CurrentDoc().Rel != "README.md" {
-		t.Fatalf("file:// 没打开 README.md：%+v", a.CurrentDoc())
+	if !a.MD().OpenLink(root, "file://"+root+"/README.md") || a.Ed().CurrentDoc().Rel != "README.md" {
+		t.Fatalf("file:// 没打开 README.md：%+v", a.Ed().CurrentDoc())
 	}
-	if !a.OpenLink(root, "~/notes.txt:2") {
+	if !a.MD().OpenLink(root, "~/notes.txt:2") {
 		t.Fatal("~/notes.txt:2 没打开")
 	}
-	o := a.CurrentDoc()
+	o := a.Ed().CurrentDoc()
 	if o.Abs != outside || o.Kind != docs.File {
 		t.Fatalf("~/notes.txt 打开的是 %+v", o)
 	}
@@ -82,14 +82,14 @@ func TestOpenLink(t *testing.T) {
 	// 仓库里的目录：在文件树里显示；仓库外的目录交回给终端
 	n := len(a.Ws.Editor.Docs)
 	a.W.Lay.Sidebar = false
-	if !a.OpenLink(root, "./docs") || !a.W.Lay.Sidebar || a.W.Lay.SidebarMode != workspace.ModeFiles {
+	if !a.MD().OpenLink(root, "./docs") || !a.W.Lay.Sidebar || a.W.Lay.SidebarMode != workspace.ModeFiles {
 		t.Fatal("./docs 没在文件树里显示")
 	}
 	wait("文件列表", func() bool { return r.Files.Loaded && a.Ws.Tree.Sel >= 0 })
-	if row := a.TreeRows()[a.Ws.Tree.Sel]; !row.Dir || row.Path != "docs" {
+	if row := a.Tree().TreeRows()[a.Ws.Tree.Sel]; !row.Dir || row.Path != "docs" {
 		t.Fatalf("选中的是 %+v", row)
 	}
-	if a.OpenLink(root, home) || len(a.Ws.Editor.Docs) != n {
+	if a.MD().OpenLink(root, home) || len(a.Ws.Editor.Docs) != n {
 		t.Fatal("仓库外的目录不该由应用打开")
 	}
 }

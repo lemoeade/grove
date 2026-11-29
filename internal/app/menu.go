@@ -34,7 +34,7 @@ func (a *App) menuSignature() string {
 		b.WriteByte(';')
 	}
 	b.WriteByte('|')
-	for _, o := range a.peers() { // 开着的工作区不进程序坞菜单
+	for _, o := range a.Space().peers() { // 开着的工作区不进程序坞菜单
 		b.WriteString(o.Ws.WsPath)
 		b.WriteByte(';')
 	}
@@ -90,7 +90,10 @@ func (a *App) BuildMenu() *mygo.Menu {
 			if c.ID == "repo.9" { // 第 10 个起的仓库没有快捷键
 				for i := 9; i < len(a.Ws.Repos); i++ {
 					items = append(items, &mygo.MenuItem{Label: a.Ws.Repos[i].Name, ToolTip: a.Ws.Repos[i].Root,
-						Click: func(_ *mygo.MenuItem, win *mygo.Window) { t := a.target(win); t.W.Update(func() { t.JumpRepo(i) }) }})
+						Click: func(_ *mygo.MenuItem, win *mygo.Window) {
+							t := a.Space().target(win)
+							t.W.Update(func() { t.JumpRepo(i) })
+						}})
 				}
 			}
 		}
@@ -105,11 +108,11 @@ func (a *App) BuildMenu() *mygo.Menu {
 // recentMenu 是文件菜单里的"最近的工作区"：点了换过去，最后是"清除最近工作区"。
 func (a *App) recentMenu() *mygo.MenuItem {
 	var items []*mygo.MenuItem
-	for _, p := range a.RecentWorkspaces() {
+	for _, p := range a.Space().RecentWorkspaces() {
 		items = append(items, &mygo.MenuItem{Label: WsLabel(p), ToolTip: p,
 			Click: func(_ *mygo.MenuItem, win *mygo.Window) {
-				t := a.target(win)
-				t.W.Update(func() { t.OpenWorkspace(p) })
+				t := a.Space().target(win)
+				t.W.Update(func() { t.Space().OpenWorkspace(p) })
 			}})
 	}
 	if len(items) > 0 {
@@ -123,12 +126,15 @@ func (a *App) recentMenu() *mygo.MenuItem {
 // （和从访达交进来的一样走 Route），再是"新建窗口"。
 func (a *App) DockMenu() *mygo.Menu {
 	var items []*mygo.MenuItem
-	for _, p := range a.RecentWorkspaces() {
-		if slices.ContainsFunc(a.peers(), func(o *App) bool { return o.Ws.WsPath == p }) {
+	for _, p := range a.Space().RecentWorkspaces() {
+		if slices.ContainsFunc(a.Space().peers(), func(o *App) bool { return o.Ws.WsPath == p }) {
 			continue
 		}
 		items = append(items, &mygo.MenuItem{Label: WsLabel(p), ToolTip: p,
-			Click: func(_ *mygo.MenuItem, win *mygo.Window) { t := a.target(win); t.W.Update(func() { t.openFromDock(p) }) }})
+			Click: func(_ *mygo.MenuItem, win *mygo.Window) {
+				t := a.Space().target(win)
+				t.W.Update(func() { t.openFromDock(p) })
+			}})
 	}
 	if len(items) > 0 {
 		items = append([]*mygo.MenuItem{{Label: i18n.T("最近的工作区"), Disabled: true}}, items...)
@@ -142,7 +148,7 @@ func (a *App) DockMenu() *mygo.Menu {
 // 前台是空工作区就在它里面开）；没有（测试）时在这个窗口里换。
 func (a *App) openFromDock(p string) {
 	if a.W.Windows == nil {
-		a.OpenWorkspace(p)
+		a.Space().OpenWorkspace(p)
 		return
 	}
 	a.W.Windows.Route([]string{p})
@@ -157,8 +163,8 @@ func (a *App) profileMenu() *mygo.MenuItem {
 	}
 	open := func(name string) func(*mygo.MenuItem, *mygo.Window) {
 		return func(_ *mygo.MenuItem, win *mygo.Window) {
-			t := a.target(win)
-			t.W.Update(func() { t.NewTerminalProfile(t.TermRepo(), "", name) })
+			t := a.Space().target(win)
+			t.W.Update(func() { t.Term().NewTerminalProfile(t.Term().TermRepo(), "", name) })
 		}
 	}
 	items := []*mygo.MenuItem{{Label: i18n.T("默认"), Click: open("")}, mygo.Separator()}
@@ -192,7 +198,10 @@ func (a *App) menuItem(c *Command) *mygo.MenuItem {
 		accel = ""
 	}
 	item := &mygo.MenuItem{ID: c.ID, Label: c.Label(), Accelerator: accel,
-		Click: func(_ *mygo.MenuItem, win *mygo.Window) { t := a.target(win); t.W.Update(func() { t.menuRun(c) }) }}
+		Click: func(_ *mygo.MenuItem, win *mygo.Window) {
+			t := a.Space().target(win)
+			t.W.Update(func() { t.menuRun(c) })
+		}}
 	if c.Checked != nil {
 		item.Type, item.Checked = mygo.MenuItemCheckbox, c.Checked(a)
 	}

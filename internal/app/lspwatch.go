@@ -27,11 +27,11 @@ const (
 )
 
 // lspWatching 是有语言服务器在 root 上注册了要看的文件。
-func (a *App) lspWatching(root string) bool {
-	if !a.Ws.lsps.subbed {
+func (lm LSPMod) lspWatching(root string) bool {
+	if !lm.a.Ws.lsps.subbed {
 		return false
 	}
-	for _, st := range a.lsp().Status() {
+	for _, st := range lm.lsp().Status() {
 		if st.Watching > 0 && st.State == lsp.Ready && slices.Contains(st.Folders, root) {
 			return true
 		}
@@ -40,8 +40,8 @@ func (a *App) lspWatching(root string) bool {
 }
 
 // lspFilesChanged 是监听报来 r 的工作区变化 c（watchChanged，在 RefreshRepo 换掉文件树之前）。
-func (a *App) lspFilesChanged(r *Repo, c watch.Change) {
-	if !c.Files || !a.lspWatching(r.Root) {
+func (lm LSPMod) lspFilesChanged(r *Repo, c watch.Change) {
+	if !c.Files || !lm.lspWatching(r.Root) {
 		return
 	}
 	var old map[string]bool
@@ -51,7 +51,7 @@ func (a *App) lspFilesChanged(r *Repo, c watch.Change) {
 			old[p] = true
 		}
 	}
-	m, root := a.lsp(), r.Root
+	m, root := lm.lsp(), r.Root
 	dirs, full := slices.Clone(c.Dirs), c.Full || len(c.Dirs) == 0
 	since := time.Now().Add(-lspRecentScan)
 	core.Spawn(func() { // 扫完直接交给语言服务器，不回主线程
@@ -135,8 +135,8 @@ func lspUnder(p string, dirs []string) bool {
 }
 
 // lspReloadRoot 让在 root 上的语言服务器整个重读（切了分支）。没开语言服务器时什么都不做。
-func (a *App) lspReloadRoot(root string) {
-	if a.Ws.lsps.subbed {
-		a.lsp().ReloadRoot(root)
+func (lm LSPMod) lspReloadRoot(root string) {
+	if lm.a.Ws.lsps.subbed {
+		lm.lsp().ReloadRoot(root)
 	}
 }

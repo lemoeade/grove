@@ -45,7 +45,7 @@ func TestReadyLog(t *testing.T) {
 	a, wait := newTestApp(t, ws)
 	defer a.Close()
 	a.Start()
-	a.EnsureHistory(a.Ws.Repos[1]) // 右栏开着 beta 的历史
+	a.Hist().EnsureHistory(a.Ws.Repos[1]) // 右栏开着 beta 的历史
 	wait("就绪行", func() bool { return len(lines()) >= 4 })
 	got := lines()
 	ms := `\d+ ms`
@@ -90,7 +90,7 @@ func TestAllOpenTiming(t *testing.T) {
 	defer a.Close()
 	a.W.Shared.Settings.Shell = "/bin/sh"
 	a.Start()
-	a.AllOpen("二")
+	a.Space().AllOpen("二")
 	wait("全开那行", func() bool { return len(lines()) > 0 })
 	re := regexp.MustCompile(`^全开：2 个标签（2 个 Diff），搜 "二" (\d+) 处（用时 \d+ ms，搜了 (\d+) 个文件、跳过 0 个），1 个 shell$`)
 	m := re.FindStringSubmatch(lines()[0])

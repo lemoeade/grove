@@ -249,19 +249,19 @@ func (w *Windows) slotUsed(slot int) bool {
 }
 
 // StateKey 是窗口记位置和大小用的键：第一个槽位是 main（和单窗口时一样），往后是 main-2、main-3……
-func (a *App) StateKey() string {
-	if a.W.Slot <= 1 {
+func (sp SpaceMod) StateKey() string {
+	if sp.a.W.Slot <= 1 {
 		return "main"
 	}
-	return "main-" + strconv.Itoa(a.W.Slot)
+	return "main-" + strconv.Itoa(sp.a.W.Slot)
 }
 
 // Title 是窗口的标题（窗口菜单、调度中心里看得到）：工作区名 — Grove，空工作区就是 Grove。
-func (a *App) Title() string {
-	if a.Ws.WsPath == "" {
+func (sp SpaceMod) Title() string {
+	if sp.a.Ws.WsPath == "" {
 		return "Grove"
 	}
-	return a.WsName() + " — Grove"
+	return sp.a.WsName() + " — Grove"
 }
 
 // Find 是开着工作区 ws（绝对路径）的窗口，没有为 nil。
@@ -319,7 +319,7 @@ func (w *Windows) Route(paths []string) {
 	}
 	if t := w.Focused(); t != nil {
 		w.Show(t)
-		t.W.Update(func() { t.OpenArgs(rest, "") })
+		t.W.Update(func() { t.Space().OpenArgs(rest, "") })
 	}
 }
 
@@ -340,7 +340,7 @@ func (w *Windows) routeDir(p string) {
 	}
 	for _, a := range w.Apps {
 		for _, root := range roots {
-			if r, rel := a.linkRepo(root); r != nil && rel == "" {
+			if r, rel := a.MD().linkRepo(root); r != nil && rel == "" {
 				w.Show(a)
 				a.W.Update(func() { a.JumpRepo(slices.Index(a.Ws.Repos, r)) })
 				return
@@ -349,7 +349,7 @@ func (w *Windows) routeDir(p string) {
 	}
 	if t := w.Focused(); t != nil && t.Ws.WsPath == "" {
 		w.Show(t)
-		t.W.Update(func() { t.OpenWorkspace(p) })
+		t.W.Update(func() { t.Space().OpenWorkspace(p) })
 		return
 	}
 	w.Open(p, nil)
@@ -422,7 +422,7 @@ func (w *Windows) Closed(a *App) {
 	if w.focused == a {
 		w.focused = nil
 	}
-	a.NoteTermDirs() // shell 不报告目录时用 lsof 读，会话里记下每个终端标签在哪
+	a.Term().NoteTermDirs() // shell 不报告目录时用 lsof 读，会话里记下每个终端标签在哪
 	a.Flush()
 	a.Close()
 	if a.W.Rend != nil { // 渲染器跟着窗口走（换工作区的 Close 不关它）
@@ -453,13 +453,13 @@ func (w *Windows) Closed(a *App) {
 // CanClose 在窗口 a 要关时调（OnClose）：没什么要问的、或已经问完了就让它关；否则拦下来先问（RequestLeave("")）。
 // 退出时关到它才发现有要问的（刚改的），就接着一个个问。
 func (w *Windows) CanClose(a *App) bool {
-	if a.Ws.Quit.Force || !a.mustAsk() {
+	if a.Ws.Quit.Force || !a.Space().mustAsk() {
 		return true
 	}
 	if w.ending {
 		w.ending, w.quitting = false, a
 	}
-	a.W.Update(func() { a.RequestLeave("") })
+	a.W.Update(func() { a.Space().RequestLeave("") })
 	return false
 }
 
@@ -483,10 +483,10 @@ func (w *Windows) RequestQuit() bool {
 // ask 问下一个要问的窗口；没有了返回 false。
 func (w *Windows) ask() bool {
 	for _, a := range w.Apps {
-		if a.mustAsk() {
+		if a.Space().mustAsk() {
 			w.quitting = a
 			w.Show(a)
-			a.W.Update(func() { a.RequestLeave("") })
+			a.W.Update(func() { a.Space().RequestLeave("") })
 			return true
 		}
 	}
@@ -496,10 +496,10 @@ func (w *Windows) ask() bool {
 // leaveDropped 在退出或换工作区没走完就放弃时调（取消、文件存不上、中断后留下了锁文件）：退出时一个个问的就停在这里，
 // 已经关掉的窗口不再开回来，state.json 的 windows 按还开着的记。还原到一半时取消退出就当没按过 ⌘Q：
 // 还没开的接着开（不然它们只在 windows 里、下次启动才回来，这次要自己一个个再开）。
-func (a *App) leaveDropped() {
-	if w := a.W.Windows; w != nil && w.quitting == a {
+func (sp SpaceMod) leaveDropped() {
+	if w := sp.a.W.Windows; w != nil && w.quitting == sp.a {
 		w.quitting, w.keep = nil, nil
-		a.Flush()
+		sp.a.Flush()
 		if w.waiting == nil {
 			w.after()
 		}
@@ -507,36 +507,38 @@ func (a *App) leaveDropped() {
 }
 
 // mustAsk 是关窗口（退出）前要不要问：有没保存的文件，或有 git 写命令在跑。
-func (a *App) mustAsk() bool { return a.DirtyDocs() > 0 || len(a.WritesRunning()) > 0 }
+func (sp SpaceMod) mustAsk() bool {
+	return sp.a.Ed().DirtyDocs() > 0 || len(sp.a.Ops().WritesRunning()) > 0
+}
 
 // peers 是所有开着的窗口（没有注册表时只有自己）。
-func (a *App) peers() []*App {
-	if a.W.Windows == nil {
-		return []*App{a}
+func (sp SpaceMod) peers() []*App {
+	if sp.a.W.Windows == nil {
+		return []*App{sp.a}
 	}
-	return a.W.Windows.Apps
+	return sp.a.W.Windows.Apps
 }
 
 // target 是菜单项该交给的 App：Click 带来的窗口是哪个工作台窗口就是哪个，否则是前台的工作台窗口（a 建的菜单）。
-func (a *App) target(win *mygo.Window) *App {
-	if a.W.Windows == nil {
-		return a
+func (sp SpaceMod) target(win *mygo.Window) *App {
+	if sp.a.W.Windows == nil {
+		return sp.a
 	}
-	return cmp.Or(a.W.Windows.For(win), a)
+	return cmp.Or(sp.a.W.Windows.For(win), sp.a)
 }
 
 // NewWindow 开一个空工作区的新窗口（⌥⌘N）。
-func (a *App) NewWindow() {
-	if a.W.Windows != nil {
-		a.W.Windows.Open("", a)
+func (sp SpaceMod) NewWindow() {
+	if sp.a.W.Windows != nil {
+		sp.a.W.Windows.Open("", sp.a)
 	}
 }
 
 // openNewWindow 在新窗口里打开工作区 p（已经开着就叫到前面）；没有注册表（测试）时在这个窗口里换。
-func (a *App) openNewWindow(p string) {
-	if a.W.Windows == nil {
-		a.OpenWorkspace(p)
+func (sp SpaceMod) openNewWindow(p string) {
+	if sp.a.W.Windows == nil {
+		sp.OpenWorkspace(p)
 		return
 	}
-	a.W.Windows.Open(p, a)
+	sp.a.W.Windows.Open(p, sp.a)
 }

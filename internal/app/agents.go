@@ -55,17 +55,17 @@ const (
 )
 
 // now 是现在（测试换成可拨的钟）。
-func (a *App) now() time.Time {
-	if a.W.Host.clock != nil {
-		return a.W.Host.clock()
+func (tm TermMod) now() time.Time {
+	if tm.a.W.Host.clock != nil {
+		return tm.a.W.Host.clock()
 	}
 	return time.Now()
 }
 
 // agentNames 是认作 agent 的命令名：默认的加设置里的（逗号或空格分开）。
-func (a *App) agentNames() []string {
+func (tm TermMod) agentNames() []string {
 	names := slices.Clone(DefaultAgents)
-	for _, f := range strings.FieldsFunc(a.W.Shared.Settings.AgentNames, func(r rune) bool { return r == ',' || r == ' ' || r == '，' }) {
+	for _, f := range strings.FieldsFunc(tm.a.W.Shared.Settings.AgentNames, func(r rune) bool { return r == ',' || r == ' ' || r == '，' }) {
 		if f = strings.TrimSpace(f); f != "" && !slices.Contains(names, f) {
 			names = append(names, f)
 		}
@@ -74,24 +74,24 @@ func (a *App) agentNames() []string {
 }
 
 // isAgent 是前台命令 job 在名单里。
-func (a *App) isAgent(job string) bool { return matchAgent(a.agentNames(), job) }
+func (tm TermMod) isAgent(job string) bool { return matchAgent(tm.agentNames(), job) }
 
 // paneLooked 是用户正看着这一格：键盘在它上面。
-func (a *App) paneLooked(p *TermPane) bool {
-	if !a.Ws.Term.focused {
+func (tm TermMod) paneLooked(p *TermPane) bool {
+	if !tm.a.Ws.Term.focused {
 		return false
 	}
-	_, _, cur := a.ActivePane()
+	_, _, cur := tm.ActivePane()
 	return cur == p
 }
 
 // paneBell 是这一格响了铃 / 要了通知（主线程）：用户没在看它就记成等你。
-func (a *App) paneBell(p *TermPane, gen int) {
-	if !p.gen.Is(gen) || a.paneLooked(p) {
+func (tm TermMod) paneBell(p *TermPane, gen int) {
+	if !p.gen.Is(gen) || tm.paneLooked(p) {
 		return
 	}
 	if p.bellAt.IsZero() {
-		p.bellAt = a.now()
+		p.bellAt = tm.now()
 	}
 }
 
@@ -110,41 +110,41 @@ func (p *TermPane) lastOutput() time.Time {
 func (p *TermPane) seen() { p.bellAt = time.Time{} }
 
 // PaneAgent 是一格终端上 agent 的状态（只看记下的，不跑命令）。
-func (a *App) PaneAgent(p *TermPane) AgentKind {
+func (tm TermMod) PaneAgent(p *TermPane) AgentKind {
 	if p == nil || p.Term == nil {
 		return AgentNone
 	}
 	if !p.bellAt.IsZero() {
 		return AgentWaiting
 	}
-	if p.Exited || !a.isAgent(p.job) {
+	if p.Exited || !tm.isAgent(p.job) {
 		return AgentNone
 	}
-	if out := p.lastOutput(); !out.IsZero() && a.now().Sub(out) < agentQuiet {
+	if out := p.lastOutput(); !out.IsZero() && tm.now().Sub(out) < agentQuiet {
 		return AgentRunning
 	}
 	return AgentIdle
 }
 
 // TabAgent 是终端标签里最需要你的那一格的状态。
-func (a *App) TabAgent(tab *TermTab) AgentKind {
+func (tm TermMod) TabAgent(tab *TermTab) AgentKind {
 	k := AgentNone
 	for _, p := range tab.Panes() {
-		k = max(k, a.PaneAgent(p))
+		k = max(k, tm.PaneAgent(p))
 	}
 	return k
 }
 
 // WtAgent 是工作树 w（主工作树也算）上的 agent：这个窗口开着的终端里，现在的目录落在 w 里的那些格中最需要你的一个
 // （等你 > 运行中 > 空闲；一样的取先开的）。套在 w 里面的别的工作树的目录算那个工作树的。
-func (a *App) WtAgent(r *Repo, w Worktree) AgentState {
+func (tm TermMod) WtAgent(r *Repo, w Worktree) AgentState {
 	var best AgentState
 	path := w.Path
 	if w.Real != "" {
 		path = w.Real
 	}
-	a.eachPane(func(pr *Repo, p *TermPane) {
-		k := a.PaneAgent(p)
+	tm.eachPane(func(pr *Repo, p *TermPane) {
+		k := tm.PaneAgent(p)
 		if k <= best.State {
 			return
 		}
@@ -155,7 +155,7 @@ func (a *App) WtAgent(r *Repo, w Worktree) AgentState {
 		if !inWorktree(r, path, dir) {
 			return
 		}
-		best = AgentState{State: k, Repo: pr, Tab: a.tabOfPane(p), Pane: p}
+		best = AgentState{State: k, Repo: pr, Tab: tm.tabOfPane(p), Pane: p}
 		switch k {
 		case AgentWaiting:
 			best.WaitSince = p.bellAt
@@ -184,27 +184,27 @@ func inWorktree(r *Repo, path, dir string) bool {
 
 // GoToPane 切到这一格终端（工作树行上的终端按钮、"需要你"条的上一个 / 下一个用）：底栏的打开底栏、切到它的仓库和标签，
 // 编辑器区的切到那个标签；键盘给这一格，等你的记号随之去掉。
-func (a *App) GoToPane(r *Repo, tab *TermTab, p *TermPane) {
+func (tm TermMod) GoToPane(r *Repo, tab *TermTab, p *TermPane) {
 	if r == nil || tab == nil || p == nil || tab.Root.leaf(p) == nil {
 		return
 	}
 	tab.Active = p
 	p.seen()
 	if tab.InEditor {
-		if d := a.termDocOf(r, tab); d != nil {
-			if g, i := a.locate(d.Key()); g != nil {
-				a.SelectIn(g, i)
+		if d := tm.termDocOf(r, tab); d != nil {
+			if g, i := tm.a.Ed().locate(d.Key()); g != nil {
+				tm.a.Ed().SelectIn(g, i)
 			}
 		}
-		a.Ws.Term.edTab, a.Ws.Term.edRepo = tab, r
-		a.FocusTermTab(tab)
+		tm.a.Ws.Term.edTab, tm.a.Ws.Term.edRepo = tab, r
+		tm.FocusTermTab(tab)
 		return
 	}
 	if i := slices.Index(r.Term.Tabs, tab); i >= 0 {
-		a.UseRepo(r)
-		a.W.Lay.BottomBar = true
-		a.SelectTermTab(r, i)
-		a.FocusTermTab(tab)
+		tm.a.UseRepo(r)
+		tm.a.W.Lay.BottomBar = true
+		tm.SelectTermTab(r, i)
+		tm.FocusTermTab(tab)
 	}
 }
 
@@ -228,9 +228,9 @@ type agentJob struct {
 }
 
 // syncAgents 把开着的终端交给后台轮询（主线程：格认领到进程号、接上 termd、关了、前台换了之后）；有格没起就起。
-func (a *App) syncAgents() {
+func (tm TermMod) syncAgents() {
 	var jobs []agentJob
-	a.eachPane(func(_ *Repo, p *TermPane) {
+	tm.eachPane(func(_ *Repo, p *TermPane) {
 		if p.Term != nil && !p.Exited && p.pid != 0 {
 			j := agentJob{p: p, pid: p.pid, local: p.conn == nil}
 			if j.local {
@@ -239,31 +239,31 @@ func (a *App) syncAgents() {
 			jobs = append(jobs, j)
 		}
 	})
-	if a.Ws.Term.agents == nil {
+	if tm.a.Ws.Term.agents == nil {
 		if len(jobs) == 0 {
 			return
 		}
-		a.Ws.Term.agents = &agentPoller{}
+		tm.a.Ws.Term.agents = &agentPoller{}
 	}
-	ap := a.Ws.Term.agents
+	ap := tm.a.Ws.Term.agents
 	ap.mu.Lock()
 	defer ap.mu.Unlock()
-	ap.panes, ap.names = jobs, a.agentNames()
-	if ap.running || ap.quit || len(jobs) == 0 || a.W.Update == nil {
+	ap.panes, ap.names = jobs, tm.agentNames()
+	if ap.running || ap.quit || len(jobs) == 0 || tm.a.W.Update == nil {
 		return
 	}
 	ap.running = true
-	jobsOf := a.W.Host.fgJobs
+	jobsOf := tm.a.W.Host.fgJobs
 	if jobsOf == nil {
 		jobsOf = foregroundJobs
 	}
-	up, note := a.W.Update, a.noteAgents
+	up, note := tm.a.W.Update, tm.noteAgents
 	core.Spawn(func() { ap.poll(up, jobsOf, note) }) // 长期轮询，回主线程好几次：不是一来一回的 core.Go
 }
 
 // stopAgents 停掉后台轮询（窗口关了）。
-func (a *App) stopAgents() {
-	if ap := a.Ws.Term.agents; ap != nil {
+func (tm TermMod) stopAgents() {
+	if ap := tm.a.Ws.Term.agents; ap != nil {
 		ap.mu.Lock()
 		ap.quit = true
 		ap.mu.Unlock()
@@ -328,14 +328,14 @@ func (ap *agentPoller) poll(up func(func()), jobsOf func([]int) map[int]string, 
 }
 
 // noteAgents 记下后台读到的（主线程）：前台的命令、运行从什么时候起；顺手按现在的格和名单换一次表。
-func (a *App) noteAgents(jobs []agentJob) {
+func (tm TermMod) noteAgents(jobs []agentJob) {
 	for _, j := range jobs {
 		p := j.p
 		if p.pid != j.pid {
 			continue
 		}
 		p.job = j.job
-		if j.run && a.isAgent(j.job) {
+		if j.run && tm.isAgent(j.job) {
 			if p.runAt.IsZero() {
 				p.runAt = p.lastOutput()
 			}
@@ -343,7 +343,7 @@ func (a *App) noteAgents(jobs []agentJob) {
 			p.runAt = time.Time{}
 		}
 	}
-	a.syncAgents()
+	tm.syncAgents()
 }
 
 // matchAgent 是前台命令 job 在名单 names 里（不分大小写）。

@@ -43,9 +43,9 @@ func TestBlameGutter(t *testing.T) {
 	r0, h := blameRepo(t)
 	a, tt, wait := newUI(t, testutil.Workspace(t, r0.Root), "")
 	r := a.Ws.Repos[0]
-	a.RefreshRepo(r, app.WhyManual)
+	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
-	d := a.OpenFile(r, "a.txt", true)
+	d := a.Ed().OpenFile(r, "a.txt", true)
 	wait("读文件", func() bool { return !d.Loading })
 	tt.Key(wui.Ctrl|wui.Cmd, wui.KeyB)
 	if !uitest.BlameShown(d) {
@@ -94,15 +94,15 @@ func TestBlameGutter(t *testing.T) {
 		t.Fatalf("右键菜单：%v %q", err, shownMenu(t, tt))
 	}
 	tt.Frame()
-	dd := a.CurrentDoc()
+	dd := a.Ed().CurrentDoc()
 	if dd.Kind != docs.Diff || dd.Change.Commit != h[1] || dd.Change.Parent != h[0] || dd.Change.Path != "a.txt" {
 		t.Fatalf("打开的是 %v %+v", dd.Kind, dd.Change)
 	}
-	a.CloseDoc(dd)
+	a.Ed().CloseDoc(dd)
 	tt.Frame()
 
 	// 改了没保存：淡下去、说一声，不重读；保存后重读，未提交的那段变成两段（第 1、5 行）
-	if a.CurrentDoc() != d {
+	if a.Ed().CurrentDoc() != d {
 		t.Fatal("关了 diff 标签没回到 a.txt")
 	}
 	d.Buf.Edit(editAt(d, 0, "ONE"))
@@ -110,7 +110,7 @@ func TestBlameGutter(t *testing.T) {
 	if !tt.HasText("改了没保存，blame 的行号可能对不上；保存后重算") {
 		t.Errorf("改了没保存没说：%q", tt.Texts())
 	}
-	a.Save(d)
+	a.Ed().Save(d)
 	wait("保存后重算", func() bool {
 		return !d.Modified() && uitest.Blame(d) != nil && uitest.Blame(d).Lines[0].Hash == git.ZeroHash && !uitest.BlameLoading(d)
 	})
@@ -142,9 +142,9 @@ func TestInlineBlame(t *testing.T) {
 	r0.Git("-c", "user.name=x", "commit", "-q", "--author=Carol <carol@example.com>", "-m", long)
 	a, tt, wait := newUI(t, testutil.Workspace(t, r0.Root), "")
 	r := a.Ws.Repos[0]
-	a.RefreshRepo(r, app.WhyManual)
+	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
-	d := a.OpenFile(r, "a.txt", true)
+	d := a.Ed().OpenFile(r, "a.txt", true)
 	wait("读文件", func() bool { return !d.Loading })
 	tt.Frame()
 	if uitest.Blame(d) != nil || uitest.BlameLoading(d) || uitest.BlameInlay(d).Text != "" {
@@ -185,19 +185,19 @@ func TestInlineBlame(t *testing.T) {
 	if uitest.BlameInlay(d).Text != "" {
 		t.Fatalf("改了没保存还放着 %q", uitest.BlameInlay(d).Text)
 	}
-	a.Save(d)
+	a.Ed().Save(d)
 	wait("保存后重读", func() bool { return !uitest.BlameLoading(d) && uitest.BlameInlay(d).Text == "    未提交的改动" })
 
 	// 摘要太长：60 个字加…；分屏到右边，键盘跟过去：左边那组的 a.txt 拿掉
-	b := a.OpenFile(r, "b.txt", false)
+	b := a.Ed().OpenFile(r, "b.txt", false)
 	wait("读 b.txt", func() bool { return !b.Loading })
-	a.SplitDoc(b, app.SideRight)
+	a.Ed().SplitDoc(b, app.SideRight)
 	cursor(b, 0)
 	wait("b.txt 的行内 blame", func() bool { return uitest.BlameInlay(b).Text != "" })
 	if want := "    Carol，刚刚 · " + string([]rune(long)[:60]) + "…"; uitest.BlameInlay(b).Text != want {
 		t.Fatalf("长摘要：%q", uitest.BlameInlay(b).Text)
 	}
-	if a.CurrentDoc() != b || uitest.BlameInlay(d).Text != "" {
+	if a.Ed().CurrentDoc() != b || uitest.BlameInlay(d).Text != "" {
 		t.Fatalf("分屏后左边那组还放着 %q", uitest.BlameInlay(d).Text)
 	}
 

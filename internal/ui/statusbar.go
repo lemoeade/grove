@@ -35,7 +35,7 @@ func statusBar(a *app.App, c *wui.Context) {
 		r := a.Current()
 		wui.Row(c).Gap(12).AlignItems(wui.Center).Grow(1).MinWidth(0).Children(func() {
 			if b := a.Ws.Net.Batch; b != nil {
-				batchStatus(a.StopBatch, c, b)
+				batchStatus(a.Ops().StopBatch, c, b)
 			}
 			if r == nil {
 				wui.Text(c, i18n.T("没有仓库")).FontSize(10.5).TextColor(muted).SingleLine()
@@ -58,10 +58,10 @@ func statusBar(a *app.App, c *wui.Context) {
 					}
 				})
 				if x.Clicked() {
-					a.ShowSidebar(workspace.ModeGit)
+					a.Ed().ShowSidebar(workspace.ModeGit)
 				}
 			}
-			problemStatus(a.Exec, a.ProblemList, c) // 检查报的问题（所有仓库一起）
+			problemStatus(a.Exec, a.Probs().ProblemList, c) // 检查报的问题（所有仓库一起）
 			state := ""
 			switch {
 			case r.Ops.Busy != "":
@@ -75,12 +75,12 @@ func statusBar(a *app.App, c *wui.Context) {
 				wui.Text(c, state).FontSize(10.5).TextColor(muted.Alpha(0.8)).SingleLine().Shrink(0).Tooltip(app.Tip(i18n.T("刷新"), "git.refresh"))
 			}
 		})
-		lspStatus(wsOf(a), a, c) // 当前标签的语言服务器（开着时，lspstatus.go）
-		if d := a.CurrentDoc(); d != nil {
+		lspStatus(wsOf(a), a, a.LSP(), c) // 当前标签的语言服务器（开着时，lspstatus.go）
+		if d := a.Ed().CurrentDoc(); d != nil {
 			docStatus(a, c, d)
 		}
-		if a.Zoomed() {
-			zoomStatus(a.W.Settings(), wsOf(a), a.SetZoom, a.ZoomReset, c)
+		if a.Prefs().Zoomed() {
+			zoomStatus(a.W.Settings(), wsOf(a), a.Prefs().SetZoom, a.Prefs().ZoomReset, c)
 		}
 	})
 }

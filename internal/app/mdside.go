@@ -20,91 +20,91 @@ func sidePreviewKey(d *docs.Doc) docs.Key {
 }
 
 // SidePreviewOf 是开着的 d 的并排预览标签，没有是 nil。
-func (a *App) SidePreviewOf(d *docs.Doc) *docs.Doc {
+func (em EdMod) SidePreviewOf(d *docs.Doc) *docs.Doc {
 	if d == nil || d.Kind != docs.File {
 		return nil
 	}
-	g, i := a.locate(sidePreviewKey(d))
+	g, i := em.locate(sidePreviewKey(d))
 	if g == nil {
 		return nil
 	}
-	ds, _ := a.GroupDocs(g)
+	ds, _ := em.GroupDocs(g)
 	return ds[i]
 }
 
 // CanSidePreview 是当前标签能不能开 / 关并排预览：Markdown 文件，或者就是一个并排预览。
-func (a *App) CanSidePreview() bool {
-	d := a.CurrentDoc()
+func (em EdMod) CanSidePreview() bool {
+	d := em.CurrentDoc()
 	return d != nil && (d.Kind == docs.MDPreview || d.Kind == docs.File && d.CanPreview() && docs.IsMarkdown(d.Name()))
 }
 
 // sidePreviewOn 是菜单里“在旁边预览”打不打勾：当前标签旁边开着预览，或者它就是一个并排预览。
-func (a *App) sidePreviewOn() bool {
-	d := a.CurrentDoc()
-	return d != nil && (d.Kind == docs.MDPreview || a.SidePreviewOf(d) != nil)
+func (em EdMod) sidePreviewOn() bool {
+	d := em.CurrentDoc()
+	return d != nil && (d.Kind == docs.MDPreview || em.SidePreviewOf(d) != nil)
 }
 
 // ToggleSidePreview 是 ⌥⇧⌘V：Markdown 文件旁边没有预览就在旁边一组开一个（只有一组时向右分出一组），键盘留在源文件；
 // 已经有了就关掉它。在并排预览上按是关掉它自己，键盘回源文件。
-func (a *App) ToggleSidePreview() {
-	d := a.CurrentDoc()
+func (em EdMod) ToggleSidePreview() {
+	d := em.CurrentDoc()
 	switch {
 	case d == nil:
 		return
 	case d.Kind == docs.MDPreview:
 		src := d.Side.Source
-		a.RemoveDoc(d)
-		if src != nil && slices.Contains(a.AllDocs(), src) {
-			a.focusDocIn(src)
+		em.RemoveDoc(d)
+		if src != nil && slices.Contains(em.AllDocs(), src) {
+			em.focusDocIn(src)
 		}
 		return
 	case d.Kind != docs.File || !d.CanPreview() || !docs.IsMarkdown(d.Name()):
 		return
 	}
-	if pv := a.SidePreviewOf(d); pv != nil {
-		a.RemoveDoc(pv)
-		a.focusDocIn(d)
+	if pv := em.SidePreviewOf(d); pv != nil {
+		em.RemoveDoc(pv)
+		em.focusDocIn(d)
 		return
 	}
-	from, side := a.Ws.Editor.Grp, a.sideOf(a.Ws.Editor.Grp)
+	from, side := em.a.Ws.Editor.Grp, em.sideOf(em.a.Ws.Editor.Grp)
 	if side == nil && !from.roomFor(true) {
-		a.Ws.Toast = i18n.T("这一组太小，分不开了")
+		em.a.Ws.Toast = i18n.T("这一组太小，分不开了")
 		return
 	}
 	pv := &docs.Doc{Kind: docs.MDPreview, Document: &docs.Document{Root: d.Root, Rel: d.Rel, Abs: d.Abs, Title: sidePreviewTitle(d, false)}, Side: docs.SidePreview{Source: d}}
 	if first, last := d.VisibleLines(); last > 0 && first > 0 {
 		pv.AnchorLine = first + 1 // 一开就是编辑器正看着的那一节
 	}
-	a.Ws.Editor.Docs = append(a.Ws.Editor.Docs, pv)
+	em.a.Ws.Editor.Docs = append(em.a.Ws.Editor.Docs, pv)
 	pv.Pinned = true
 	if side == nil {
-		a.splitOff(pv, from, SideRight)
+		em.splitOff(pv, from, SideRight)
 	} else {
-		a.MoveDocTo(pv, side, -1)
+		em.MoveDocTo(pv, side, -1)
 	}
-	a.focusDocIn(d)
+	em.focusDocIn(d)
 }
 
 // focusDocIn 把键盘还给 d 所在的组、选中 d、交给它的编辑器。
-func (a *App) focusDocIn(d *docs.Doc) {
-	g := a.GroupOf(d)
+func (em EdMod) focusDocIn(d *docs.Doc) {
+	g := em.GroupOf(d)
 	if g == nil {
 		return
 	}
-	a.swapTo(g)
-	if i := slices.Index(a.Ws.Editor.Docs, d); i >= 0 {
-		a.SelectDoc(i)
+	em.swapTo(g)
+	if i := slices.Index(em.a.Ws.Editor.Docs, d); i >= 0 {
+		em.SelectDoc(i)
 	}
-	a.RequestFocus(FocusEditor)
-	a.syncChangeSel()
+	em.a.Win().RequestFocus(FocusEditor)
+	em.a.Git().syncChangeSel()
 }
 
 // closeSidePreviews 在 d 关了以后（RemoveDoc 末尾调）处理跟着它的并排预览：同一个文件还有别的份开着就改跟那一份，没有就关掉。
-func (a *App) closeSidePreviews(d *docs.Doc) {
+func (em EdMod) closeSidePreviews(d *docs.Doc) {
 	if d.Kind != docs.File {
 		return
 	}
-	all := a.AllDocs()
+	all := em.AllDocs()
 	var other *docs.Doc
 	if i := slices.IndexFunc(all, func(o *docs.Doc) bool { return o != d && o.Kind == docs.File && o.Key() == d.Key() }); i >= 0 {
 		other = all[i]
@@ -117,7 +117,7 @@ func (a *App) closeSidePreviews(d *docs.Doc) {
 			pv.Side.Source = other
 			pv.Title = sidePreviewTitle(other, pv.Side.Locked)
 		} else {
-			a.RemoveDoc(pv)
+			em.RemoveDoc(pv)
 		}
 	}
 }
@@ -132,15 +132,15 @@ func sidePreviewTitle(src *docs.Doc, locked bool) string {
 
 // FollowSidePreview 让没锁定的并排预览 pv 跟着换到当前的 Markdown 标签（照 VS Code：预览显示最近用的那个 Markdown 编辑器）。
 // 当前标签在 pv 那一组、不是 Markdown、已经有自己的并排预览时不换。预览画的时候每帧调。
-func (a *App) FollowSidePreview(pv *docs.Doc) {
+func (em EdMod) FollowSidePreview(pv *docs.Doc) {
 	if pv == nil || pv.Kind != docs.MDPreview || pv.Side.Locked {
 		return
 	}
-	cur := a.CurrentDoc()
+	cur := em.CurrentDoc()
 	if cur == nil || cur == pv.Side.Source || cur.Kind != docs.File || !cur.CanPreview() || !docs.IsMarkdown(cur.Name()) {
 		return
 	}
-	if a.GroupOf(cur) == a.GroupOf(pv) || a.SidePreviewOf(cur) != nil {
+	if em.GroupOf(cur) == em.GroupOf(pv) || em.SidePreviewOf(cur) != nil {
 		return
 	}
 	pv.Side.Source, pv.Root, pv.Rel, pv.Abs = cur, cur.Root, cur.Rel, cur.Abs
@@ -153,19 +153,19 @@ func (a *App) FollowSidePreview(pv *docs.Doc) {
 }
 
 // lockTarget 是“锁定预览”作用的并排预览：当前标签就是一个，或者当前 Markdown 标签旁边开着的那个。
-func (a *App) lockTarget() *docs.Doc {
-	d := a.CurrentDoc()
+func (em EdMod) lockTarget() *docs.Doc {
+	d := em.CurrentDoc()
 	if d != nil && d.Kind == docs.MDPreview {
 		return d
 	}
-	return a.SidePreviewOf(d)
+	return em.SidePreviewOf(d)
 }
 
 // ToggleLockPreview 锁定 / 解锁并排预览：锁定的不跟着换到别的 Markdown 标签。
-func (a *App) ToggleLockPreview() { a.LockPreview(a.lockTarget()) }
+func (em EdMod) ToggleLockPreview() { em.LockPreview(em.lockTarget()) }
 
 // LockPreview 切换并排预览 pv 锁不锁（标签右键菜单用）。
-func (a *App) LockPreview(pv *docs.Doc) {
+func (em EdMod) LockPreview(pv *docs.Doc) {
 	if pv == nil || pv.Kind != docs.MDPreview || pv.Side.Source == nil {
 		return
 	}
@@ -175,18 +175,18 @@ func (a *App) LockPreview(pv *docs.Doc) {
 
 // RevealSource 是在预览里双击（VS Code 的 markdown.preview.doubleClickToSwitchToEditor）：回到源码的第 line 行（从 0 起）。
 // 并排预览把键盘交给源文件的标签；标签里的预览（⇧⌘V）切回源码。
-func (a *App) RevealSource(d *docs.Doc, line int) {
+func (em EdMod) RevealSource(d *docs.Doc, line int) {
 	src := d
 	switch {
 	case d.Kind == docs.MDPreview:
 		src = d.Side.Source
-		if src == nil || !slices.Contains(a.AllDocs(), src) {
+		if src == nil || !slices.Contains(em.AllDocs(), src) {
 			return
 		}
-		a.focusDocIn(src)
+		em.focusDocIn(src)
 	case d.Preview:
 		d.Preview, d.Anchor = false, ""
-		a.RequestFocus(FocusEditor)
+		em.a.Win().RequestFocus(FocusEditor)
 	default:
 		return
 	}

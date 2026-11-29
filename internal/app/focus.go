@@ -30,51 +30,53 @@ type FocusReq struct {
 }
 
 // RequestFocus 请求下一帧把键盘给 to。
-func (a *App) RequestFocus(to FocusTarget) { a.W.focus = FocusReq{To: to} }
+func (wi WinMod) RequestFocus(to FocusTarget) { wi.a.W.focus = FocusReq{To: to} }
 
 // RequestTermFocus 请求把键盘给终端标签 tab 里有键盘的那一格（nil 为底栏当前的标签）。
-func (a *App) RequestTermFocus(tab *TermTab) { a.W.focus = FocusReq{To: FocusTerminal, Term: tab} }
+func (wi WinMod) RequestTermFocus(tab *TermTab) {
+	wi.a.W.focus = FocusReq{To: FocusTerminal, Term: tab}
+}
 
 // RequestFocusOn 请求下一帧把键盘给 r 指名的那一个（提交信息框给哪个仓库、查找框给哪一格）。
-func (a *App) RequestFocusOn(r FocusReq) { a.W.focus = r }
+func (wi WinMod) RequestFocusOn(r FocusReq) { wi.a.W.focus = r }
 
 // Focusing 是还没被拿走的焦点请求（没有时 To 为 FocusNone）。
-func (a *App) Focusing() FocusReq { return a.W.focus }
+func (wi WinMod) Focusing() FocusReq { return wi.a.W.focus }
 
 // WantsFocus 是有一个给 to 的请求在等着。
-func (a *App) WantsFocus(to FocusTarget) bool { return a.W.focus.To == to }
+func (wi WinMod) WantsFocus(to FocusTarget) bool { return wi.a.W.focus.To == to }
 
 // TakeFocus 拿走给 to 的请求：有就清掉、返回真，界面接着把焦点给它。
-func (a *App) TakeFocus(to FocusTarget) bool {
-	if a.W.focus.To != to {
+func (wi WinMod) TakeFocus(to FocusTarget) bool {
+	if wi.a.W.focus.To != to {
 		return false
 	}
-	a.W.focus = FocusReq{}
+	wi.a.W.focus = FocusReq{}
 	return true
 }
 
 // TakeTermFocus 拿走给终端标签 tab 的请求（inEditor：tab 在编辑器区；请求没指名标签时只给底栏的）。
-func (a *App) TakeTermFocus(tab *TermTab, inEditor bool) bool {
-	f := a.W.focus
+func (wi WinMod) TakeTermFocus(tab *TermTab, inEditor bool) bool {
+	f := wi.a.W.focus
 	if f.To != FocusTerminal || f.Term != tab && (f.Term != nil || inEditor) {
 		return false
 	}
-	a.W.focus = FocusReq{}
+	wi.a.W.focus = FocusReq{}
 	return true
 }
 
 // TakeFocusOn 拿走正好是 r 的请求（提交信息框、查找框：指名的那一个画出来时）。
-func (a *App) TakeFocusOn(r FocusReq) bool {
-	if a.W.focus != r {
+func (wi WinMod) TakeFocusOn(r FocusReq) bool {
+	if wi.a.W.focus != r {
 		return false
 	}
-	a.W.focus = FocusReq{}
+	wi.a.W.focus = FocusReq{}
 	return true
 }
 
 // DropFocus 撤掉给 to 的请求（给的东西没了、或这回不用给了）；请求的是别的就不动。
-func (a *App) DropFocus(to FocusTarget) {
-	if a.W.focus.To == to {
-		a.W.focus = FocusReq{}
+func (wi WinMod) DropFocus(to FocusTarget) {
+	if wi.a.W.focus.To == to {
+		wi.a.W.focus = FocusReq{}
 	}
 }

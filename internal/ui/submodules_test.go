@@ -25,14 +25,14 @@ func TestSubmodules(t *testing.T) {
 	subRoot := filepath.Join(m.Root, "vendor", "lib")
 	a, tt, wait := newUI(t, testutil.Workspace(t, m.Root), "")
 	r := a.Ws.Repos[0]
-	a.RefreshRepo(r, app.WhyManual)
+	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", func() bool { return uitest.Idle(r)() && len(r.Extra.Subs) == 2 })
 
 	// 文件树：两行文件，标着子模块的状态
-	a.Reveal(r, "vendor/lib")
+	a.Tree().Reveal(r, "vendor/lib")
 	wait("文件树", func() bool { return shows(tt, "lib 2") })
-	a.Reveal(r, "vendor/lib") // 文件列表读到以后再选中
-	rows := a.TreeRows()
+	a.Tree().Reveal(r, "vendor/lib") // 文件列表读到以后再选中
+	rows := a.Tree().TreeRows()
 	sub := func(p string) byte {
 		i := slices.IndexFunc(rows, func(row app.TreeRow) bool { return row.Path == p })
 		if i < 0 {
@@ -48,9 +48,9 @@ func TestSubmodules(t *testing.T) {
 	}
 
 	// 回车：问添加为仓库，确认后加进来、跳过去；再回车直接跳，不再问
-	a.ClickTreeRow(true, false)
+	a.Tree().ClickTreeRow(true, false)
 	tt.Frame()
-	if a.Confirming() == nil || !tt.HasText("把子模块 vendor/lib 添加为工作区里的仓库？") {
+	if a.Win().Confirming() == nil || !tt.HasText("把子模块 vendor/lib 添加为工作区里的仓库？") {
 		t.Fatalf("回车没问添加：%q", tt.Texts())
 	}
 	mustClickRow(t, tt, "添加")
@@ -58,12 +58,12 @@ func TestSubmodules(t *testing.T) {
 	if cur := a.Current(); cur == nil || !git.SamePath(cur.Root, subRoot) {
 		t.Fatalf("没跳到子模块：%v", cur)
 	}
-	a.Reveal(r, "vendor/lib")
-	a.ClickTreeRow(true, false)
-	if a.Confirming() != nil || !git.SamePath(a.Current().Root, subRoot) {
-		t.Errorf("已经加进来了还在问：%v", a.Confirming())
+	a.Tree().Reveal(r, "vendor/lib")
+	a.Tree().ClickTreeRow(true, false)
+	if a.Win().Confirming() != nil || !git.SamePath(a.Current().Root, subRoot) {
+		t.Errorf("已经加进来了还在问：%v", a.Win().Confirming())
 	}
-	a.RemoveRepo(a.Ws.Repos[1]) // 后面只看父仓库
+	a.Repos().RemoveRepo(a.Ws.Repos[1]) // 后面只看父仓库
 	tt.Frame()
 
 	// 仓库菜单：子模块下面两项，点了在树里选中
@@ -82,14 +82,14 @@ func TestSubmodules(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if row, ok := a.TreeRowAt(uitest.TreeSel(a)); !ok || row.Path != "vendor/lib 2" {
+	if row, ok := a.Tree().TreeRowAt(uitest.TreeSel(a)); !ok || row.Path != "vendor/lib 2" {
 		t.Errorf("菜单里点了没在树里选中：%+v", row)
 	}
 
 	// 子模块里检出别的提交：Git 栏那一项带胶囊，Diff 写两次提交
 	prev := lib.Git("rev-parse", "HEAD~1")
 	m.In(subRoot).Git("checkout", "-q", "HEAD~1")
-	a.RefreshRepo(r, app.WhyManual)
+	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("子模块变了", func() bool { return uitest.Idle(r)() && r.Status.Unstaged == 1 })
 	tt.Frame()
 	ch := r.Status.Changes[0]
@@ -97,10 +97,10 @@ func TestSubmodules(t *testing.T) {
 		t.Fatalf("那一项是 %+v", ch)
 	}
 	mustText(t, tt, "子模块") // Git 栏的胶囊
-	a.OpenDiff(r, ch, true)
+	a.Ed().OpenDiff(r, ch, true)
 	note := "子模块 vendor/lib：" + git.Short(head) + " → " + git.Short(prev)
-	wait("子模块的 Diff", func() bool { d := a.CurrentDoc(); return d != nil && !d.Loading && d.Info != "" })
-	if d := a.CurrentDoc(); !d.Submodule || d.Info != note {
+	wait("子模块的 Diff", func() bool { d := a.Ed().CurrentDoc(); return d != nil && !d.Loading && d.Info != "" })
+	if d := a.Ed().CurrentDoc(); !d.Submodule || d.Info != note {
 		t.Errorf("Diff：%v %q，要 %q", d.Submodule, d.Info, note)
 	}
 	tt.Frame()
@@ -109,9 +109,9 @@ func TestSubmodules(t *testing.T) {
 	}
 
 	// 丢弃：先问，确认后检出回记录的那次
-	a.Discard(r, ch)
+	a.Ops().Discard(r, ch)
 	tt.Frame()
-	if a.Confirming() == nil || !tt.HasText("把子模块 vendor/lib 检出回记录的提交？") {
+	if a.Win().Confirming() == nil || !tt.HasText("把子模块 vendor/lib 检出回记录的提交？") {
 		t.Fatalf("丢弃没问：%q", tt.Texts())
 	}
 	mustClickRow(t, tt, "检出")
@@ -121,10 +121,10 @@ func TestSubmodules(t *testing.T) {
 	}
 
 	// 没初始化的：回车问初始化，确认后检出来
-	a.Reveal(r, "vendor/lib 2")
-	a.ClickTreeRow(true, false)
+	a.Tree().Reveal(r, "vendor/lib 2")
+	a.Tree().ClickTreeRow(true, false)
 	tt.Frame()
-	if a.Confirming() == nil || !tt.HasText("初始化并更新子模块 vendor/lib 2？") {
+	if a.Win().Confirming() == nil || !tt.HasText("初始化并更新子模块 vendor/lib 2？") {
 		t.Fatalf("没初始化的回车没问：%q", tt.Texts())
 	}
 	mustClickRow(t, tt, "初始化并更新")

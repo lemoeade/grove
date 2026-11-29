@@ -16,27 +16,27 @@ import (
 const HistDebounce = 250 * time.Millisecond
 
 // logQuery 是读这个仓库的历史时用的筛选，日期还没认（hq.resolveDates 在后台填）。
-func (a *App) logQuery(r *Repo) (git.LogQuery, HistQuery) {
+func (hm HistMod) logQuery(r *Repo) (git.LogQuery, HistQuery) {
 	h := &r.Hist
-	q := git.LogQuery{All: a.W.Lay.HistBranches, Path: h.Path, Follow: h.Path != "" && !h.PathDir, Rev: h.At.Ref}
-	hq := ParseHistQuery(a.Ws.Hist.Query)
+	q := git.LogQuery{All: hm.a.W.Lay.HistBranches, Path: h.Path, Follow: h.Path != "" && !h.PathDir, Rev: h.At.Ref}
+	hq := ParseHistQuery(hm.a.Ws.Hist.Query)
 	hq.apply(&q)
 	return q, hq
 }
 
 // HistFiltered 是这个仓库的历史现在有筛选（搜索、只看 agent 或文件历史；所有分支不算，它是另一种看法）。
-func (a *App) HistFiltered(r *Repo) bool {
-	return strings.TrimSpace(a.Ws.Hist.Query) != "" || a.Ws.Hist.Agent || r.Hist.Path != ""
+func (hm HistMod) HistFiltered(r *Repo) bool {
+	return strings.TrimSpace(hm.a.Ws.Hist.Query) != "" || hm.a.Ws.Hist.Agent || r.Hist.Path != ""
 }
 
 // HistQueryErr 是搜索框下面那行小字：查询里看不懂的日期（写错的 yyyy-mm-dd 马上有；git 也认不出的读完才有），没有为空。
-func (a *App) HistQueryErr() string {
-	raw := strings.TrimSpace(a.Ws.Hist.Query)
+func (hm HistMod) HistQueryErr() string {
+	raw := strings.TrimSpace(hm.a.Ws.Hist.Query)
 	if raw == "" {
 		return ""
 	}
 	bad := ParseHistQuery(raw).Bad
-	for _, r := range a.Ws.Repos {
+	for _, r := range hm.a.Ws.Repos {
 		if h := &r.Hist; h.src.query == raw {
 			for _, d := range h.BadDates {
 				if !slices.Contains(bad, d) {
@@ -52,50 +52,50 @@ func (a *App) HistQueryErr() string {
 }
 
 // HistQueryChanged 在历史搜索框的字变了之后调：停 HistDebounce 再按新的字重读读过的历史。
-func (a *App) HistQueryChanged() {
-	a.Ws.Hist.typing.kick(a.W.Update, HistDebounce, a.ReloadHistories)
+func (hm HistMod) HistQueryChanged() {
+	hm.a.Ws.Hist.typing.kick(hm.a.W.Update, HistDebounce, hm.ReloadHistories)
 }
 
 // ReloadHistories 按现在的筛选重读每个读过（或正在读）历史的仓库；回车、开关变了时直接调。
-func (a *App) ReloadHistories() {
-	a.Ws.Hist.typing.stop()
-	q := strings.TrimSpace(a.Ws.Hist.Query)
-	for _, r := range a.Ws.Repos {
-		if h := &r.Hist; (h.Loaded || h.Loading) && (h.src.query != q || h.src.all != a.W.Lay.HistBranches || h.src.agent != a.Ws.Hist.Agent || h.src.path != h.Path || h.src.ref != h.At.Ref) {
-			a.LoadHistory(r, true)
+func (hm HistMod) ReloadHistories() {
+	hm.a.Ws.Hist.typing.stop()
+	q := strings.TrimSpace(hm.a.Ws.Hist.Query)
+	for _, r := range hm.a.Ws.Repos {
+		if h := &r.Hist; (h.Loaded || h.Loading) && (h.src.query != q || h.src.all != hm.a.W.Lay.HistBranches || h.src.agent != hm.a.Ws.Hist.Agent || h.src.path != h.Path || h.src.ref != h.At.Ref) {
+			hm.LoadHistory(r, true)
 		}
 	}
 }
 
 // ToggleHistBranches 切换右栏历史的"所有分支"（本地、远程分支和标签），记进 state.json。
-func (a *App) ToggleHistBranches() {
-	a.W.Lay.HistBranches = !a.W.Lay.HistBranches
-	a.MarkDirty()
-	a.ReloadHistories()
+func (hm HistMod) ToggleHistBranches() {
+	hm.a.W.Lay.HistBranches = !hm.a.W.Lay.HistBranches
+	hm.a.MarkDirty()
+	hm.ReloadHistories()
 }
 
 // ToggleHistAgent 切换右栏历史的"只看 agent 写的"（Commit.Agent 不空的提交），和搜索、所有分支叠加。
 // 只在这个窗口里记着，不进 state.json（和搜索词一样）。
-func (a *App) ToggleHistAgent() {
-	a.Ws.Hist.Agent = !a.Ws.Hist.Agent
-	a.ReloadHistories()
+func (hm HistMod) ToggleHistAgent() {
+	hm.a.Ws.Hist.Agent = !hm.a.Ws.Hist.Agent
+	hm.ReloadHistories()
 }
 
 // ToggleHistGraph 开关右栏历史的提交图，记进 state.json。图是读历史时就算好的，不用重读。
-func (a *App) ToggleHistGraph() {
-	a.W.Lay.HistNoGraph = !a.W.Lay.HistNoGraph
-	a.MarkDirty()
+func (hm HistMod) ToggleHistGraph() {
+	hm.a.W.Lay.HistNoGraph = !hm.a.W.Lay.HistNoGraph
+	hm.a.MarkDirty()
 }
 
 // HistGraph 是这个仓库的历史这会儿画不画提交图：开关开着，读的时候没有搜索词、也不是文件历史。
-func (a *App) HistGraph(r *Repo) bool {
-	return !a.W.Lay.HistNoGraph && r.Hist.HasGraph()
+func (hm HistMod) HistGraph(r *Repo) bool {
+	return !hm.a.W.Lay.HistNoGraph && r.Hist.HasGraph()
 }
 
 // HistDots 是这个仓库的历史画圆点代替提交图：开关开着，但读的时候有搜索词或是文件历史——提交不连续，泳道没意义，
 // 每个提交左边一个点，相邻两行在完整历史里是父子（DotLink）才连一条短线。
-func (a *App) HistDots(r *Repo) bool {
-	return !a.W.Lay.HistNoGraph && !r.Plain && len(r.Hist.Commits) > 0 && !r.Hist.HasGraph()
+func (hm HistMod) HistDots(r *Repo) bool {
+	return !hm.a.W.Lay.HistNoGraph && !r.Plain && len(r.Hist.Commits) > 0 && !r.Hist.HasGraph()
 }
 
 // DotLink 是搜出来挨着的两个提交（above 在上）在完整历史里是父子：above 的 Parents 里有 below。
@@ -112,13 +112,13 @@ func (h *History) DotLinks(ci int) (up, down bool) {
 // AllHistLinks 是"所有仓库"视图第 i 行（AllCommit；AllFile 算它那个提交）和上 / 下一个提交行连不连：得是同一个仓库，
 // 画提交图时是它历史里挨着的两个提交（CI 差 1；别的仓库的行插在中间就断开，段与段之间不连），画圆点时是父子（DotLink）。
 // 中间隔着的展开文件行和日期段头不算，隔着"提交"段头就不连。
-func (a *App) AllHistLinks(rows []AllHistRow, i int) (up, down bool) {
+func (hm HistMod) AllHistLinks(rows []AllHistRow, i int) (up, down bool) {
 	row := rows[i]
 	link := func(above, below AllHistRow) bool {
 		if above.Repo != below.Repo {
 			return false
 		}
-		if a.HistGraph(above.Repo) {
+		if hm.HistGraph(above.Repo) {
 			return below.CI == above.CI+1
 		}
 		return DotLink(above.Commit(), below.Commit())
@@ -143,30 +143,30 @@ func (a *App) AllHistLinks(rows []AllHistRow, i int) (up, down bool) {
 }
 
 // ShowFileHistory 在右栏只看这个仓库里动过 rel 的提交（文件跟着重命名往前找），切到"当前仓库"视图。
-func (a *App) ShowFileHistory(r *Repo, rel string, dir bool) {
-	a.ClearLocalPath()
-	a.UseRepo(r)
+func (hm HistMod) ShowFileHistory(r *Repo, rel string, dir bool) {
+	hm.ClearLocalPath()
+	hm.a.UseRepo(r)
 	r.Hist.Path, r.Hist.PathDir = rel, dir
-	a.W.Lay.HistAll, a.W.Lay.RightBar = false, true
-	a.MarkDirty()
-	a.LoadHistory(r, true)
+	hm.a.W.Lay.HistAll, hm.a.W.Lay.RightBar = false, true
+	hm.a.MarkDirty()
+	hm.LoadHistory(r, true)
 }
 
 // ClearFileHistory 去掉文件历史的筛选（右栏里那个胶囊上的 ×）。
-func (a *App) ClearFileHistory(r *Repo) {
+func (hm HistMod) ClearFileHistory(r *Repo) {
 	if r.Hist.Path == "" {
 		return
 	}
 	r.Hist.Path, r.Hist.PathDir = "", false
 	if r.Hist.Loaded || r.Hist.Loading {
-		a.LoadHistory(r, true)
+		hm.LoadHistory(r, true)
 	}
 }
 
 // ClearHistQuery 清掉历史搜索框里的字，按不筛重读（搜索框收起时）；本来就空什么都不做。
-func (a *App) ClearHistQuery() {
-	if a.Ws.Hist.Query != "" {
-		a.Ws.Hist.Query = ""
-		a.ReloadHistories()
+func (hm HistMod) ClearHistQuery() {
+	if hm.a.Ws.Hist.Query != "" {
+		hm.a.Ws.Hist.Query = ""
+		hm.ReloadHistories()
 	}
 }

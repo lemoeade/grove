@@ -111,7 +111,7 @@ func TestLintOnSave(t *testing.T) {
 	s.Shell, s.LintOnSave = "/bin/sh", true
 	set := func(cmd string) { s.Linters = map[string]string{"Go": cmd} }
 	open := func(name string) *docs.Doc {
-		d := a.OpenFile(a.Ws.Repos[0], name, true)
+		d := a.Ed().OpenFile(a.Ws.Repos[0], name, true)
 		wait("读好 "+name, func() bool { return d.Buf != nil && !d.Loading })
 		return d
 	}
@@ -119,14 +119,14 @@ func TestLintOnSave(t *testing.T) {
 	save := func(d *docs.Doc, what string) {
 		t.Helper()
 		d.Buf.Edit(text.Edit{Start: d.Buf.Len(), End: d.Buf.Len(), Text: "\n"})
-		a.Save(d)
+		a.Ed().Save(d)
 		if idle() {
 			t.Fatalf("%s：存了没检查", what)
 		}
 		wait(what, idle)
 	}
 	probs := func() []string {
-		list, _, _ := a.ProblemList()
+		list, _, _ := a.Probs().ProblemList()
 		var out []string
 		for _, q := range list {
 			out = append(out, q.Rel+":"+q.Msg)
@@ -137,11 +137,11 @@ func TestLintOnSave(t *testing.T) {
 
 	set("printf 'a.go:2:5: boom\\n'; exit 1")
 	save(d, "保存时检查")
-	list, errs, _ := a.ProblemList()
+	list, errs, _ := a.Probs().ProblemList()
 	if len(list) != 1 || errs != 1 || list[0].Line != 2 || list[0].Col != 5 || list[0].Source != "printf" || list[0].Root != repo.Root {
 		t.Fatalf("问题：%+v（错误 %d）", list, errs)
 	}
-	a.SyncProblems(d)
+	a.Probs().SyncProblems(d)
 	ds := d.Diagnostics()
 	at := d.Buf.Offset(text.Pos{Line: 1, Col: 4})
 	if len(ds) != 1 || ds[0].Start != at || ds[0].End != at+3 || ds[0].Message != "boom" || ds[0].Severity != text.SeverityError {
@@ -150,7 +150,7 @@ func TestLintOnSave(t *testing.T) {
 
 	set("exit 0")
 	save(d, "退出 0")
-	a.SyncProblems(d)
+	a.Probs().SyncProblems(d)
 	if len(probs()) != 0 || len(d.Diagnostics()) != 0 {
 		t.Fatalf("退出 0 没清掉：%q %+v", probs(), d.Diagnostics())
 	}
@@ -180,7 +180,7 @@ func TestLintOnSave(t *testing.T) {
 	t.Cleanup(func() { a.W.Proc.LintTimeout = old })
 	set("sleep 5")
 	start := time.Now()
-	a.Lint(d) // 手动的：失败都提示
+	a.Probs().Lint(d) // 手动的：失败都提示
 	wait("超时", idle)
 	if !strings.Contains(a.Ws.Toast, "没跑完") || failed() != 2 || time.Since(start) > 4*time.Second {
 		t.Fatalf("超时：提示 %q，输出栏 %d 条，用了 %v", a.Ws.Toast, failed(), time.Since(start))
@@ -219,7 +219,7 @@ func TestLintOnSave(t *testing.T) {
 	set("echo run >> " + ShellQuote(runs) + "; sleep 0.3; printf 'a.go:2:5: boom\\n'; exit 1")
 	for range 3 {
 		d.Buf.Edit(text.Edit{Start: d.Buf.Len(), End: d.Buf.Len(), Text: "\n"})
-		a.Save(d)
+		a.Ed().Save(d)
 	}
 	// 跑的时候在开头插一行（没存）：回来的诊断跟着挪
 	d.Buf.Edit(text.Edit{Start: 0, End: 0, Text: "// new\n"})
@@ -230,7 +230,7 @@ func TestLintOnSave(t *testing.T) {
 	if got := probs(); !slices.Equal(got, []string{"a.go:boom"}) {
 		t.Fatalf("整个仓库一起换：%q", got)
 	}
-	a.SyncProblems(d)
+	a.Probs().SyncProblems(d)
 	ds = d.Diagnostics()
 	if len(ds) != 1 || ds[0].Start != at+len("// new\n") {
 		t.Errorf("跑的时候打了字：%+v（应从 %d 起）", ds, at+len("// new\n"))
@@ -239,24 +239,24 @@ func TestLintOnSave(t *testing.T) {
 	// 关掉保存时检查：存了不跑；手动的照跑，没有命令时提示
 	s.LintOnSave = false
 	d.Buf.Edit(text.Edit{Start: d.Buf.Len(), End: d.Buf.Len(), Text: "\n"})
-	a.Save(d)
+	a.Ed().Save(d)
 	if !idle() {
 		t.Error("关着保存时检查还跑了")
 	}
 	set(FormatOff)
-	a.Lint(d)
+	a.Probs().Lint(d)
 	if !idle() || a.Ws.Toast != "Go 的检查在设置里关掉了" {
 		t.Errorf("关掉了：%q", a.Ws.Toast)
 	}
 	s.Linters = nil
-	if a.LinterOf("Go") != "go vet ./{dir}" || a.LinterOf("Kotlin") != "" {
-		t.Errorf("内置默认：%q %q", a.LinterOf("Go"), a.LinterOf("Kotlin"))
+	if a.Probs().LinterOf("Go") != "go vet ./{dir}" || a.Probs().LinterOf("Kotlin") != "" {
+		t.Errorf("内置默认：%q %q", a.Probs().LinterOf("Go"), a.Probs().LinterOf("Kotlin"))
 	}
 
 	// 清空
-	a.ClearProblems()
-	a.SyncProblems(d)
-	if len(probs()) != 0 || len(d.Diagnostics()) != 0 || a.HasProblems() {
+	a.Probs().ClearProblems()
+	a.Probs().SyncProblems(d)
+	if len(probs()) != 0 || len(d.Diagnostics()) != 0 || a.Probs().HasProblems() {
 		t.Errorf("清空：%q %+v", probs(), d.Diagnostics())
 	}
 }

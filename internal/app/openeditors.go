@@ -29,11 +29,11 @@ type OpenEditorRow struct {
 func (r OpenEditorRow) Head() bool { return r.Doc == nil }
 
 // OpenEditorRows 是打开的编辑器的行：组按从左到右、从上到下，组里按标签条的顺序；只有一组时不出小标题。
-func (a *App) OpenEditorRows() []OpenEditorRow {
-	gs := a.Groups()
+func (em EdMod) OpenEditorRows() []OpenEditorRow {
+	gs := em.Groups()
 	var out []OpenEditorRow
 	for n, g := range gs {
-		ds, _ := a.GroupDocs(g)
+		ds, _ := em.GroupDocs(g)
 		if len(gs) > 1 {
 			out = append(out, OpenEditorRow{G: g, N: n + 1})
 		}
@@ -45,26 +45,26 @@ func (a *App) OpenEditorRows() []OpenEditorRow {
 }
 
 // OpenEditorCurrent 是不是有键盘那组的当前标签（这一行画成选中的）；别的组的当前标签不另标。
-func (a *App) OpenEditorCurrent(r OpenEditorRow) bool {
-	return r.Doc != nil && r.G == a.Ws.Editor.Grp && r.I == a.Ws.Editor.Sel
+func (em EdMod) OpenEditorCurrent(r OpenEditorRow) bool {
+	return r.Doc != nil && r.G == em.a.Ws.Editor.Grp && r.I == em.a.Ws.Editor.Sel
 }
 
 // PickOpenEditor 是点了打开的编辑器的一行：换到那组、那个标签，键盘给编辑器（这一段不拿键盘）。
-func (a *App) PickOpenEditor(r OpenEditorRow) {
+func (em EdMod) PickOpenEditor(r OpenEditorRow) {
 	if r.Doc == nil {
 		return
 	}
-	ds, _ := a.GroupDocs(r.G)
+	ds, _ := em.GroupDocs(r.G)
 	if r.I >= len(ds) || ds[r.I] != r.Doc {
 		return // 这一帧里组变了（关掉、拖走），行是旧的
 	}
-	a.SelectIn(r.G, r.I)
-	a.RequestFocus(FocusEditor)
+	em.SelectIn(r.G, r.I)
+	em.a.Win().RequestFocus(FocusEditor)
 }
 
 // OpenEditorDetail 是一行右边的灰字：仓库名 / 所在目录（仓库根下的只有仓库名；提交里的带上短哈希），
 // 仓库外的文件是 ~ 开头的目录；终端、搜索、设置这类没有。
-func (a *App) OpenEditorDetail(d *docs.Doc) string {
+func (em EdMod) OpenEditorDetail(d *docs.Doc) string {
 	switch d.Kind {
 	case docs.Term, docs.TermText, docs.SearchDoc, docs.SettingsDoc, docs.Rebase, docs.Compare:
 		return ""
@@ -76,7 +76,7 @@ func (a *App) OpenEditorDetail(d *docs.Doc) string {
 		return tildePath(filepath.Dir(d.Abs))
 	}
 	s := ""
-	if r := a.RepoOf(d); r != nil {
+	if r := em.RepoOf(d); r != nil {
 		s = r.Name
 	}
 	if dir := path.Dir(d.Rel); dir != "." {
@@ -93,16 +93,16 @@ func (a *App) OpenEditorDetail(d *docs.Doc) string {
 
 // CloseAllEditors 是打开的编辑器头上的“关闭全部”：所有组的标签照“关闭全部标签”的规矩关（那个命令 ⇧⌘W 只关有键盘的那组），
 // 改过的、终端还在跑的留着，合起来提示一次。
-func (a *App) CloseAllEditors() {
+func (em EdMod) CloseAllEditors() {
 	left, busy := 0, 0
-	for _, d := range slices.Clone(a.AllDocs()) {
+	for _, d := range slices.Clone(em.AllDocs()) {
 		switch {
 		case d.Modified():
 			left++
-		case a.termBusy(d):
+		case em.a.Term().termBusy(d):
 			busy++
 		default:
-			a.RemoveDoc(d)
+			em.RemoveDoc(d)
 		}
 	}
 	msg := ""
@@ -110,21 +110,21 @@ func (a *App) CloseAllEditors() {
 		msg = i18n.Tn("%d 个没保存的标签留着了", left)
 	}
 	if msg = busyToast(msg, busy); msg != "" {
-		a.Ws.Toast = msg
+		em.a.Ws.Toast = msg
 	}
 }
 
 // ToggleOpenEditors 开关打开的编辑器（视图菜单、设置 → 文件树）；打开时侧栏切到文件，看得见它。
-func (a *App) ToggleOpenEditors() {
-	a.W.Shared.Settings.ShowOpenEditors = !a.W.Shared.Settings.ShowOpenEditors
-	if a.W.Shared.Settings.ShowOpenEditors {
-		a.ShowSidebar(workspace.ModeFiles)
+func (em EdMod) ToggleOpenEditors() {
+	em.a.W.Shared.Settings.ShowOpenEditors = !em.a.W.Shared.Settings.ShowOpenEditors
+	if em.a.W.Shared.Settings.ShowOpenEditors {
+		em.ShowSidebar(workspace.ModeFiles)
 	}
-	a.SettingsChanged()
+	em.a.Prefs().SettingsChanged()
 }
 
 // ToggleOpenEditorsFolded 收起 / 展开这一段（头一行的三角），按工作区记。
-func (a *App) ToggleOpenEditorsFolded() {
-	a.W.Lay.OpenEditorsFolded = !a.W.Lay.OpenEditorsFolded
-	a.MarkDirty()
+func (em EdMod) ToggleOpenEditorsFolded() {
+	em.a.W.Lay.OpenEditorsFolded = !em.a.W.Lay.OpenEditorsFolded
+	em.a.MarkDirty()
 }

@@ -37,8 +37,8 @@ func TestTreeLinks(t *testing.T) {
 	old := a.W.Proc.LsFiles
 	a.W.Proc.LsFiles = func(ctx context.Context, root string) (git.Listing, error) { calls.Add(1); return old(ctx, root) }
 	t.Cleanup(func() { a.W.Proc.LsFiles = old })
-	a.RefreshRepo(r, WhyManual)
-	a.EnsureFiles(r)
+	a.Repos().RefreshRepo(r, WhyManual)
+	a.Tree().EnsureFiles(r)
 	wait("读文件树", func() bool { return idle(r)() && hasFile(r, "src/ul") })
 	want := map[string]files.Link{"l": {Target: "a.txt"}, "dl": {Target: "src", Dir: true}, "bad": {Target: "nope", Broken: true}, "src/ul": {Target: "../a.txt"}}
 	if len(r.Files.Links) != len(want) {
@@ -53,7 +53,7 @@ func TestTreeLinks(t *testing.T) {
 		t.Error("指向目录的链接在树里该是一个文件")
 	}
 	rowFor := func(p string) TreeRow {
-		for _, tr := range a.TreeRows() {
+		for _, tr := range a.Tree().TreeRows() {
 			if tr.Path == p {
 				return tr
 			}
@@ -61,23 +61,23 @@ func TestTreeLinks(t *testing.T) {
 		t.Fatalf("树里没有 %s", p)
 		return TreeRow{}
 	}
-	if tip := a.RowTip(rowFor("bad")); tip != "→ nope（目标不存在） · 没有改动" { // 断了的 stat 不到，没有大小和时间
+	if tip := a.Tree().RowTip(rowFor("bad")); tip != "→ nope（目标不存在） · 没有改动" { // 断了的 stat 不到，没有大小和时间
 		t.Errorf("断了的链接提示 %q", tip)
 	}
-	if tip := a.RowTip(rowFor("l")); !strings.HasPrefix(tip, "→ a.txt · ") {
+	if tip := a.Tree().RowTip(rowFor("l")); !strings.HasPrefix(tip, "→ a.txt · ") {
 		t.Errorf("链接提示 %q", tip)
 	}
 
 	n := calls.Load()
 	src := watch.Change{Files: true, Dirs: []string{"src"}}
 	link("b.go", "src/nl")
-	a.watchChanged(r, src)
+	a.Repos().watchChanged(r, src)
 	wait("新建链接", func() bool { return idle(r)() && !r.Files.Loading && hasFile(r, "src/nl") })
 	if r.Files.Links["src/nl"] != (files.Link{Target: "b.go"}) {
 		t.Errorf("增量加的链接 %v", r.Files.Links)
 	}
 	os.Remove(filepath.Join(r0.Root, "src/ul"))
-	a.watchChanged(r, src)
+	a.Repos().watchChanged(r, src)
 	wait("删链接", func() bool { return idle(r)() && !r.Files.Loading && !r.Files.Has("src/ul") })
 	if _, ok := r.Files.Links["src/ul"]; ok {
 		t.Error("删了的链接还在 Links 里")
@@ -85,7 +85,7 @@ func TestTreeLinks(t *testing.T) {
 	// 已跟踪的普通文件删掉、同名换成链接：增量刷新认出来，有链接图标；再换回普通文件，图标没了
 	os.Remove(filepath.Join(r0.Root, "src/b.go"))
 	link("../a.txt", "src/b.go")
-	a.watchChanged(r, src)
+	a.Repos().watchChanged(r, src)
 	wait("文件换成链接", func() bool {
 		return idle(r)() && !r.Files.Loading && r.Files.Links["src/b.go"] == (files.Link{Target: "../a.txt"})
 	})
@@ -94,7 +94,7 @@ func TestTreeLinks(t *testing.T) {
 	}
 	os.Remove(filepath.Join(r0.Root, "src/b.go"))
 	os.WriteFile(filepath.Join(r0.Root, "src/b.go"), []byte("package src\n"), 0o644)
-	a.watchChanged(r, src)
+	a.Repos().watchChanged(r, src)
 	wait("链接换回文件", func() bool { _, ok := r.Files.Links["src/b.go"]; return idle(r)() && !r.Files.Loading && !ok })
 	if !r.Files.Has("src/b.go") || r.Files.Links["src/nl"] != (files.Link{Target: "b.go"}) {
 		t.Errorf("换回文件后：在树里 %v，Links %v", r.Files.Has("src/b.go"), r.Files.Links)
@@ -118,21 +118,21 @@ func TestDirLinkRows(t *testing.T) {
 	r0.Commit("初始")
 	a, wait := newTestApp(t, testutil.Workspace(t, r0.Root))
 	r := a.Ws.Repos[0]
-	a.RefreshRepo(r, WhyManual)
-	a.EnsureFiles(r)
+	a.Repos().RefreshRepo(r, WhyManual)
+	a.Tree().EnsureFiles(r)
 	wait("读文件树", func() bool { return idle(r)() && hasFile(r, "dl") && r.Files.Links["dl"].Dir })
 	_, dl := treeRow(t, a, "dl")
 	if !dl.Dir || !dl.DirLink() || dl.Linked || dl.Open {
 		t.Fatalf("链接目录那行 %+v", dl)
 	}
-	if tip := a.RowTip(dl); tip != "→ src（目录） · 没有改动" {
+	if tip := a.Tree().RowTip(dl); tip != "→ src（目录） · 没有改动" {
 		t.Errorf("链接目录提示 %q", tip)
 	}
-	a.ToggleDir(r, "src")
-	if _, self := treeRow(t, a, "src/self"); self.Dir || a.RowTip(self) != "→ .（指向上层目录，不展开） · 没有改动" {
-		t.Errorf("指向上层的 %+v，提示 %q", self, a.RowTip(self))
+	a.Tree().ToggleDir(r, "src")
+	if _, self := treeRow(t, a, "src/self"); self.Dir || a.Tree().RowTip(self) != "→ .（指向上层目录，不展开） · 没有改动" {
+		t.Errorf("指向上层的 %+v，提示 %q", self, a.Tree().RowTip(self))
 	}
-	a.ToggleDir(r, "dl")
+	a.Tree().ToggleDir(r, "dl")
 	_, in := treeRow(t, a, "dl/b.go")
 	if !in.Linked || in.Code != 0 || in.Dir {
 		t.Fatalf("链接里面的 %+v", in)
@@ -140,33 +140,33 @@ func TestDirLinkRows(t *testing.T) {
 	if _, self := treeRow(t, a, "dl/self"); !self.Linked || self.Dir {
 		t.Errorf("链接里面指向上层的 %+v", self)
 	}
-	d := a.OpenFile(r, "dl/b.go", true)
+	d := a.Ed().OpenFile(r, "dl/b.go", true)
 	wait("打开链接里面的", func() bool { return d.Buf != nil && !d.Loading })
 	if d.Rel != "dl/b.go" || d.Buf.String() != "package src\n" {
 		t.Errorf("打开的 %q：%q", d.Rel, d.Buf.String())
 	}
-	a.TrashRows([]TreeRow{in})
-	if a.Confirming() != nil || a.Ws.Toast != "链接目录里面的只能打开、复制路径、在访达中显示" {
-		t.Errorf("删链接里面的：confirm=%v toast=%q", a.Confirming() != nil, a.Ws.Toast)
+	a.Tree().TrashRows([]TreeRow{in})
+	if a.Win().Confirming() != nil || a.Ws.Toast != "链接目录里面的只能打开、复制路径、在访达中显示" {
+		t.Errorf("删链接里面的：confirm=%v toast=%q", a.Win().Confirming() != nil, a.Ws.Toast)
 	}
 	a.Ws.Toast = ""
-	a.DuplicateRows([]TreeRow{in})
+	a.Tree().DuplicateRows([]TreeRow{in})
 	if a.Ws.Toast == "" {
 		t.Error("创建副本没说一声")
 	}
 	if PasteDir(in) != "" || PasteDir(dl) != "" || CanIgnore([]TreeRow{in}) {
 		t.Errorf("粘贴到 %q / %q，能忽略 %v", PasteDir(in), PasteDir(dl), CanIgnore([]TreeRow{in}))
 	}
-	drag := a.TreeDragOf(in)
+	drag := a.Tree().TreeDragOf(in)
 	if !drag.Linked() || len(drag.FileRows()) != 1 {
 		t.Fatalf("拖着的 %+v", drag)
 	}
 	a.Ws.Toast = ""
-	a.DropTree(drag, r, "", false)
+	a.Tree().DropTree(drag, r, "", false)
 	if a.Ws.Toast != "链接目录里面的不能移动，按着 ⌥ 拖是复制" || !exists(filepath.Join(r0.Root, "src", "b.go")) {
 		t.Fatalf("移动链接里面的：toast=%q", a.Ws.Toast)
 	}
-	a.DropTree(drag, r, "", true)
+	a.Tree().DropTree(drag, r, "", true)
 	wait("⌥ 复制出来", func() bool { return idle(r)() && hasFile(r, "b.go") })
 	if !exists(filepath.Join(r0.Root, "src", "b.go")) {
 		t.Error("复制出来把原来的拿走了")

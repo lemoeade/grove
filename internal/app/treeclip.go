@@ -20,14 +20,14 @@ import (
 // 写磁盘的都只在点了菜单、按了键之后。
 
 // CopyChosen 是文件树里的 ⌘C：复制选中的文件 / 目录（CopyRows）。
-func (a *App) CopyChosen() {
-	if a.Ws.Tree.Edit == nil {
-		a.CopyRows(a.ChosenRows())
+func (tr TreeMod) CopyChosen() {
+	if tr.a.Ws.Tree.Edit == nil {
+		tr.CopyRows(tr.ChosenRows())
 	}
 }
 
 // CopyRows 记下 rows（仓库行不算，选了目录又选了它里面的只记目录）的绝对路径等着粘贴，系统剪贴板里放它们的文件 URL。
-func (a *App) CopyRows(rows []TreeRow) {
+func (tr TreeMod) CopyRows(rows []TreeRow) {
 	var paths []string
 	for _, row := range outermost(rows) {
 		if !row.Root {
@@ -37,19 +37,19 @@ func (a *App) CopyRows(rows []TreeRow) {
 	if len(paths) == 0 {
 		return
 	}
-	a.Ws.Tree.Clip = paths
-	a.W.Proc.CopyFiles(paths)
+	tr.a.Ws.Tree.Clip = paths
+	tr.a.W.Proc.CopyFiles(paths)
 }
 
 // PasteChosen 是文件树里的 ⌘V：粘贴到光标那行（PasteDir），没有光标时粘贴到当前仓库的根。
-func (a *App) PasteChosen() {
-	if a.Ws.Tree.Edit != nil {
+func (tr TreeMod) PasteChosen() {
+	if tr.a.Ws.Tree.Edit != nil {
 		return
 	}
-	if row, ok := a.TreeRowAt(a.Ws.Tree.Sel); ok && row.Note == "" && !row.Edit {
-		a.PasteInto(row.Repo, PasteDir(row))
-	} else if r := a.Current(); r != nil {
-		a.PasteInto(r, "")
+	if row, ok := tr.TreeRowAt(tr.a.Ws.Tree.Sel); ok && row.Note == "" && !row.Edit {
+		tr.PasteInto(row.Repo, PasteDir(row))
+	} else if r := tr.a.Current(); r != nil {
+		tr.PasteInto(r, "")
 	}
 }
 
@@ -66,24 +66,24 @@ func PasteDir(row TreeRow) string {
 }
 
 // PasteInto 把 ⌘C 记下的复制到 r 的 dir 下，重名的换成" 副本"（freeName）。
-func (a *App) PasteInto(r *Repo, dir string) {
-	if len(a.Ws.Tree.Clip) > 0 && r != nil {
-		a.copyAll(r, slices.Clone(a.Ws.Tree.Clip), dir, true)
+func (tr TreeMod) PasteInto(r *Repo, dir string) {
+	if len(tr.a.Ws.Tree.Clip) > 0 && r != nil {
+		tr.copyAll(r, slices.Clone(tr.a.Ws.Tree.Clip), dir, true)
 	}
 }
 
 // DuplicateChosen 是文件树里的 ⌘D：选中的各自在旁边复制一份（DuplicateRows）。
-func (a *App) DuplicateChosen() {
-	if a.Ws.Tree.Edit == nil {
-		a.DuplicateRows(a.ChosenRows())
+func (tr TreeMod) DuplicateChosen() {
+	if tr.a.Ws.Tree.Edit == nil {
+		tr.DuplicateRows(tr.ChosenRows())
 	}
 }
 
 // DuplicateRows 把 rows（仓库行不算）各自在它所在的目录里复制一份："main.go" → "main 副本.go"。
 // 有链接目录里面的行时不做（说一声）。
-func (a *App) DuplicateRows(rows []TreeRow) {
+func (tr TreeMod) DuplicateRows(rows []TreeRow) {
 	if HasLinked(rows) {
-		a.linkedToast()
+		tr.linkedToast()
 		return
 	}
 	type place struct {
@@ -103,7 +103,7 @@ func (a *App) DuplicateRows(rows []TreeRow) {
 		srcs[p] = append(srcs[p], filepath.Join(row.Repo.Root, filepath.FromSlash(row.Path)))
 	}
 	for _, p := range order {
-		a.copyAll(p.r, srcs[p], p.dir, true)
+		tr.copyAll(p.r, srcs[p], p.dir, true)
 	}
 }
 
@@ -144,7 +144,7 @@ func ignorable(row TreeRow) bool {
 // IgnoreRows 是"添加到 .gitignore"：把 rows 里能加的（ignorable）的仓库内路径加到各自仓库根的 .gitignore 末尾，
 // 一行一个、以 / 开头只认这一个（目录后面带 /），没有 .gitignore 就建一个；然后重读文件树和状态。
 // 已经提交过的文件加了也照样被跟踪（git 的规矩），这里不替它取消跟踪。
-func (a *App) IgnoreRows(rows []TreeRow) {
+func (tr TreeMod) IgnoreRows(rows []TreeRow) {
 	var order []*Repo
 	lines := map[*Repo][]string{}
 	for _, row := range outermost(rows) {
@@ -159,13 +159,13 @@ func (a *App) IgnoreRows(rows []TreeRow) {
 	for _, r := range order {
 		what := strings.Join(lines[r], " ")
 		if err := appendIgnore(r.Root, lines[r]); err != nil {
-			a.Log(r, i18n.Tf("添加到 .gitignore：%s", what), err.Error(), true)
-			a.Fail(i18n.T("没能写 .gitignore"), err)
+			tr.a.Log(r, i18n.Tf("添加到 .gitignore：%s", what), err.Error(), true)
+			tr.a.Fail(i18n.T("没能写 .gitignore"), err)
 			continue
 		}
-		a.Log(r, i18n.Tf("添加到 .gitignore：%s", what), "", false)
-		a.LoadFiles(r) // 被忽略的行重新算
-		a.RefreshRepo(r, WhyOp)
+		tr.a.Log(r, i18n.Tf("添加到 .gitignore：%s", what), "", false)
+		tr.LoadFiles(r) // 被忽略的行重新算
+		tr.a.Repos().RefreshRepo(r, WhyOp)
 	}
 }
 
@@ -219,33 +219,33 @@ func appendIgnore(root string, lines []string) error {
 }
 
 // CollapseOtherRepos 是仓库菜单的"收起其他仓库"：别的仓库都收起（它们里面展开的目录记着），r 展开。
-func (a *App) CollapseOtherRepos(r *Repo) {
-	for _, o := range a.Ws.Repos {
+func (tr TreeMod) CollapseOtherRepos(r *Repo) {
+	for _, o := range tr.a.Ws.Repos {
 		o.Expanded = o == r
 	}
-	a.Ws.Tree.cache.ver++
-	a.EnsureFiles(r)
+	tr.a.Ws.Tree.cache.ver++
+	tr.EnsureFiles(r)
 }
 
 // ExpandChanged 是仓库菜单的"展开有改动的目录"：展开 r，把有改动的文件所在的各级目录都展开（别的不动）。
-func (a *App) ExpandChanged(r *Repo) {
+func (tr TreeMod) ExpandChanged(r *Repo) {
 	if !r.Expanded {
 		r.Expanded = true
-		a.EnsureFiles(r)
+		tr.EnsureFiles(r)
 	}
 	for _, ch := range r.Status.Changes {
 		if ch.Kind != git.InCommit {
 			r.Files.Reveal(strings.TrimSuffix(ch.Path, "/"))
 		}
 	}
-	a.Ws.Tree.cache.ver++
+	tr.a.Ws.Tree.cache.ver++
 }
 
 // ExpandAllChanged 是文件树空白处的"展开所有仓库有改动的目录"：有改动的仓库都 ExpandChanged，没改动的不动。
-func (a *App) ExpandAllChanged() {
-	for _, r := range a.Ws.Repos {
+func (tr TreeMod) ExpandAllChanged() {
+	for _, r := range tr.a.Ws.Repos {
 		if HasChanges(r) {
-			a.ExpandChanged(r)
+			tr.ExpandChanged(r)
 		}
 	}
 }
@@ -270,24 +270,24 @@ type rowTip struct {
 // RowTip 是文件树里一行悬停时的提示：文件是"大小 · 修改时间 · 状态"（第一次悬停时 stat，仓库刷新之后重算），
 // 目录是"N 个文件 · 共 X · 最近改动 Y"（文件数按读到的树数，后两段后台算，见 dirTip）；被忽略的说被忽略。
 // 仓库行、说明行、子模块为空（它们有自己的）。
-func (a *App) RowTip(row TreeRow) string {
+func (tr TreeMod) RowTip(row TreeRow) string {
 	if row.Root || row.Note != "" || row.Edit || row.Sub != 0 {
 		return ""
 	}
 	r, k := row.Repo, row.Key()
 	if _, isLink := r.Files.Link(row.Path); row.Dir && !isLink && !row.Ignored {
 		if n := r.Files.Dir(row.Path); n != nil && !n.Ignored {
-			return a.dirTip(r, row.Path, n) // 自己有缓存：算好了要换掉"正在算…"
+			return tr.dirTip(r, row.Path, n) // 自己有缓存：算好了要换掉"正在算…"
 		}
 	}
-	if t, ok := a.Ws.Tree.rowTips[k]; ok && t.at.Equal(r.LoadedAt) && t.ver == r.Files.Version {
+	if t, ok := tr.a.Ws.Tree.rowTips[k]; ok && t.at.Equal(r.LoadedAt) && t.ver == r.Files.Version {
 		return t.text
 	}
-	if a.Ws.Tree.rowTips == nil || len(a.Ws.Tree.rowTips) > 500 {
-		a.Ws.Tree.rowTips = map[FileKey]rowTip{}
+	if tr.a.Ws.Tree.rowTips == nil || len(tr.a.Ws.Tree.rowTips) > 500 {
+		tr.a.Ws.Tree.rowTips = map[FileKey]rowTip{}
 	}
 	text := rowTipText(r, row)
-	a.Ws.Tree.rowTips[k] = rowTip{r.LoadedAt, r.Files.Version, text}
+	tr.a.Ws.Tree.rowTips[k] = rowTip{r.LoadedAt, r.Files.Version, text}
 	return text
 }
 
@@ -382,10 +382,10 @@ func codeWord(code byte) string {
 }
 
 // ChooseAllTree 是文件树里的全选：菜单栏"编辑 › 全选"（⌘A 在窗口里被它接走）落到文件树时，选中看得见的所有行。
-func (a *App) ChooseAllTree() {
-	for _, row := range a.TreeRows() {
+func (tr TreeMod) ChooseAllTree() {
+	for _, row := range tr.TreeRows() {
 		if row.Note == "" && !row.Edit {
-			a.Ws.Tree.Chosen.Add(row.Key())
+			tr.a.Ws.Tree.Chosen.Add(row.Key())
 		}
 	}
 }

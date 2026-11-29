@@ -23,7 +23,7 @@ func TestChangeRowActions(t *testing.T) {
 	a, tt, wait := newUI(t, ws, "")
 	a.Exec("view.git")
 	for _, r := range a.Ws.Repos {
-		a.RefreshRepo(r, app.WhyManual)
+		a.Repos().RefreshRepo(r, app.WhyManual)
 	}
 	wait("git status", uitest.AllLoaded(a))
 	tt.Frame()
@@ -112,7 +112,7 @@ func TestChangeRowActions(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if n := len(a.ChosenChanges()); n != 2 {
+	if n := len(a.Git().ChosenChanges()); n != 2 {
 		t.Fatalf("应选中两行: %d", n)
 	}
 	hover("beta.go")
@@ -134,7 +134,7 @@ func TestChangeRowActions(t *testing.T) {
 	tt.Key(0, wui.KeySpace)
 	wait("空格取消暂存", func() bool { return uitest.Idle(rb)() && kindOf(rb, "beta.go") == git.Unstaged })
 	tt.Frame()
-	if rows := a.GitRows(); uitest.GitSel(a) < 0 || uitest.GitSel(a) >= len(rows) {
+	if rows := a.Git().GitRows(); uitest.GitSel(a) < 0 || uitest.GitSel(a) >= len(rows) {
 		t.Errorf("空格之后没有选中了: %d", uitest.GitSel(a))
 	}
 	t.Logf("空格之后选中 %d", uitest.GitSel(a))
@@ -201,7 +201,7 @@ func TestScreenshotRowActions(t *testing.T) {
 	tt.SetScale(2)
 	tt.SetTitleBar(shotBar)
 	r := a.Ws.Repos[0]
-	a.RefreshRepo(r, app.WhyManual)
+	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	a.W.Lay.SidebarW = 300
 	for _, dark := range []bool{false, true} {

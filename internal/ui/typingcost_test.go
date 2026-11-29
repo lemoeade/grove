@@ -36,9 +36,9 @@ func TestTypingNoFullRecompute(t *testing.T) {
 	repo.Commit("base")
 	repo.Write("big.go", strings.Replace(src, "func F3() {\n\tprintln(1)", "func F3() {\n\tprintln(3)", 1))
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
-	d := a.OpenFile(a.Ws.Repos[0], "big.go", true)
+	d := a.Ed().OpenFile(a.Ws.Repos[0], "big.go", true)
 	wait("读好", func() bool { return d.Buf != nil && d.Base != nil && !d.Loading })
-	a.RequestFocus(app.FocusEditor)
+	a.Win().RequestFocus(app.FocusEditor)
 	for range 3 {
 		tt.Frame()
 	}
@@ -86,7 +86,7 @@ func TestTypingNoFullRecompute(t *testing.T) {
 	if got := app.DocHunks(d); !slices.Equal(got, fresh) || len(got) != 2 {
 		t.Errorf("块 %+v，从头算是 %+v", got, fresh)
 	}
-	a.TogglePeek(d, line)
+	a.Ed().TogglePeek(d, line)
 	tt.Frame()
 	tt.Frame()
 	if !shown(tt, "第 2 / 2 处改动") {

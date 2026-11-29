@@ -27,12 +27,12 @@ func TestDiffEditUI(t *testing.T) {
 	os.WriteFile(ws, []byte(`{"folders":[{"path":"`+m.Root+`"}]}`), 0o644)
 	a, tt, wait := newUI(t, ws, t.TempDir())
 	r := a.Ws.Repos[0]
-	a.RefreshRepo(r, app.WhyOpen)
+	a.Repos().RefreshRepo(r, app.WhyOpen)
 	wait("读状态", uitest.Idle(r))
 	const on, off = "就地编辑：直接改工作区那一边，保存写回文件", "退出编辑，只看"
 
 	st, _ := r.ChangeOf("b.txt")
-	ds := a.OpenDiff(r, st, true)
+	ds := a.Ed().OpenDiff(r, st, true)
 	wait("读 b.txt 的 diff", func() bool { return !ds.Loading && ds.DiffModel != nil })
 	tt.Frame()
 	if found(tt, on) {
@@ -40,7 +40,7 @@ func TestDiffEditUI(t *testing.T) {
 	}
 
 	ch, _ := r.ChangeOf("a.txt")
-	d := a.OpenDiff(r, ch, true)
+	d := a.Ed().OpenDiff(r, ch, true)
 	wait("读 a.txt 的 diff", func() bool { return !d.Loading && d.DiffModel != nil })
 	tt.Frame()
 	if !tt.HasText("只读 · ") {
@@ -52,8 +52,8 @@ func TestDiffEditUI(t *testing.T) {
 	tt.Frame()
 	wait("文件标签读完", func() bool { return d.EditDoc != nil && d.EditDoc.Buf != nil && !d.EditDoc.Loading })
 	tt.Frame()
-	if a.CurrentDoc() != d || !uitest.DiffEditable(d) || uitest.DiffNew(d) != d.EditDoc.Buf {
-		t.Fatalf("就地编辑：cur=%v editable=%v", a.CurrentDoc() == d, uitest.DiffEditable(d))
+	if a.Ed().CurrentDoc() != d || !uitest.DiffEditable(d) || uitest.DiffNew(d) != d.EditDoc.Buf {
+		t.Fatalf("就地编辑：cur=%v editable=%v", a.Ed().CurrentDoc() == d, uitest.DiffEditable(d))
 	}
 	if !found(tt, off) || found(tt, on) {
 		t.Error("按钮该换成退出编辑")
@@ -99,7 +99,7 @@ func TestDiffEditUI(t *testing.T) {
 	if d.EditDoc != nil || uitest.DiffEditable(d) || !found(tt, on) {
 		t.Fatalf("退出编辑：edit=%v editable=%v", d.EditDoc != nil, uitest.DiffEditable(d))
 	}
-	if a.CurrentDoc() != d {
+	if a.Ed().CurrentDoc() != d {
 		t.Error("退出编辑后还该在 Diff 上")
 	}
 }

@@ -43,18 +43,18 @@ func droppedText(d transfer.Data) string {
 // 只读的标签界面那边不登记。
 func (a *App) DropOnDoc(d *docs.Doc, drop transfer.Drop) {
 	if paths, _ := drop.Data.Files(); len(paths) > 0 {
-		a.OpenArgs(paths, "")
+		a.Space().OpenArgs(paths, "")
 		return
 	}
 	text := droppedText(drop.Data)
 	if text == "" || d.Buf == nil || d.ReadOnly() {
 		return
 	}
-	if g := a.GroupOf(d); g != nil {
-		a.FocusGroup(g)
+	if g := a.Ed().GroupOf(d); g != nil {
+		a.Ed().FocusGroup(g)
 	}
 	d.Insert(text)
-	a.RequestFocus(FocusEditor)
+	a.Win().RequestFocus(FocusEditor)
 }
 
 // DropOnTerm 是别的应用拖到终端的一格 p 上松手，都不回车，键盘给这一格：带文件的贴引号过的绝对路径（ShellFiles，
@@ -64,7 +64,7 @@ func (a *App) DropOnTerm(r *Repo, p *TermPane, drop transfer.Drop) {
 	paths, _ := drop.Data.Files()
 	if p.Term == nil || p.Exited {
 		if len(paths) > 0 {
-			a.OpenArgs(paths, "")
+			a.Space().OpenArgs(paths, "")
 		}
 		return
 	}
@@ -75,8 +75,8 @@ func (a *App) DropOnTerm(r *Repo, p *TermPane, drop transfer.Drop) {
 	} else {
 		return
 	}
-	a.FocusPane(r, p)
-	a.FocusTermTab(r.tabOf(p))
+	a.Term().FocusPane(r, p)
+	a.Term().FocusTermTab(r.tabOf(p))
 }
 
 // ShellFiles 是拖到终端的文件：文字是 shellJoin（和文件树拖来的一样）；读剪贴板的程序（mode 5522）

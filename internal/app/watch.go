@@ -33,24 +33,24 @@ const (
 func filesOnly(why string) bool { return why == WhyWatchFiles || why == WhySave || why == WhyFileOp }
 
 // RefreshAll 在后台重新读所有仓库的状态（⌘R、启动）。
-func (a *App) RefreshAll(why string) {
-	a.Ws.life.lastRefresh = time.Now()
-	a.checkWsSettings()
-	for _, r := range a.Ws.Repos {
-		a.RefreshRepo(r, why)
+func (rm ReposMod) RefreshAll(why string) {
+	rm.a.Ws.life.lastRefresh = time.Now()
+	rm.a.Tree().checkWsSettings()
+	for _, r := range rm.a.Ws.Repos {
+		rm.RefreshRepo(r, why)
 	}
 }
 
 // RefreshOnFocus 是切回窗口：监听停了（或没开）的仓库重读一次，在监听的不用。
-func (a *App) RefreshOnFocus() {
-	if time.Since(a.Ws.life.lastRefresh) < 3*time.Second {
+func (rm ReposMod) RefreshOnFocus() {
+	if time.Since(rm.a.Ws.life.lastRefresh) < 3*time.Second {
 		return
 	}
-	a.Ws.life.lastRefresh = time.Now()
-	a.checkWsSettings()
-	for _, r := range a.Ws.Repos {
+	rm.a.Ws.life.lastRefresh = time.Now()
+	rm.a.Tree().checkWsSettings()
+	for _, r := range rm.a.Ws.Repos {
 		if r.bg.watcher == nil {
-			a.RefreshRepo(r, WhyFocus)
+			rm.RefreshRepo(r, WhyFocus)
 		}
 	}
 }
@@ -72,7 +72,7 @@ type repoRead struct {
 // RefreshRepo 在后台重读仓库的状态和分支；文件树和（不是只有文件变了时）历史已经读过的也重读；
 // 跟着更新这个仓库的文件标签和 Diff 标签。正在读的时候又来一次，就等这次读完再读一遍，变化不会丢。
 // 文件树：只有监听报的工作区变化和保存时按 r.hints 只看变了的地方（treediff.go），别的原因整棵读。
-func (a *App) RefreshRepo(r *Repo, why string) {
+func (rm ReposMod) RefreshRepo(r *Repo, why string) {
 	r.bg.LastWhy = why
 	if why != WhyWatchFiles && why != WhySave {
 		r.bg.hints.full = true
@@ -88,12 +88,12 @@ func (a *App) RefreshRepo(r *Repo, why string) {
 	wasPlain := r.Plain
 	var inc *treeDiff
 	if r.Files.Loaded || r.Files.Loading {
-		inc = a.startTreeDiff(r, r.bg.hints)
+		inc = rm.a.Tree().startTreeDiff(r, r.bg.hints)
 	}
 	r.bg.hints = fileHints{}
 	oldStamp := r.bg.taskStamp
 	t0 := time.Now()
-	core.Go(repoScope(a, r), func(context.Context) (repoRead, error) {
+	core.Go(repoScope(rm.a, r), func(context.Context) (repoRead, error) {
 		done := make(chan struct{})
 		if inc != nil { // 和下面读状态一起跑，读完由 done 交回来，不单独回主线程
 			core.Spawn(func() { inc.run(r.bg.ctx, r.Root); close(done) })
@@ -148,7 +148,7 @@ func (a *App) RefreshRepo(r *Repo, why string) {
 		stamp, tks, dl, late := rr.stamp, rr.tks, rr.dl, rr.late
 		if stamp != oldStamp {
 			r.Tasks, r.bg.taskStamp = tks, stamp
-			a.Ws.taskVer++
+			rm.a.Ws.taskVer++
 		}
 		if err != nil && (r.Err == nil || r.Err.Error() != err.Error()) {
 			log.Printf("读 %s 的状态: %v", r.Root, err) // 同一个错只记一次
@@ -158,7 +158,7 @@ func (a *App) RefreshRepo(r *Repo, why string) {
 		r.Loading, r.Loaded, r.LoadedAt = false, true, time.Now()
 		if late != nil {
 			st.DirFiles, st.DirMore = keepDirs(r.Status, st)
-			a.lateDirs(r, late)
+			rm.a.Git().lateDirs(r, late)
 		} else {
 			st.DirFiles, st.DirMore = dl.files, dl.more
 		}
@@ -170,21 +170,21 @@ func (a *App) RefreshRepo(r *Repo, why string) {
 		if extra || err != nil || plain {
 			r.Extra = x
 		}
-		a.afterRefresh(r, refreshDelta{first: first, moved: moved, extra: extra, failed: err != nil, plain: plain,
+		rm.afterRefresh(r, refreshDelta{first: first, moved: moved, extra: extra, failed: err != nil, plain: plain,
 			wts: wts, inc: inc, dirtyRow: dirtyRow})
 		if again := r.bg.again; again != "" {
 			r.bg.again = ""
-			a.RefreshRepo(r, again)
+			rm.RefreshRepo(r, again)
 		}
 		if first {
-			a.readyStatus(r, took)
+			rm.readyStatus(r, took)
 		}
 	})
 	if !filesOnly(why) && r.Hist.active() {
-		a.LoadHistory(r, true)
+		rm.a.Hist().LoadHistory(r, true)
 	}
 	if inc == nil && (r.Files.Loaded || r.Files.Loading) {
-		a.LoadFiles(r)
+		rm.a.Tree().LoadFiles(r)
 	}
 }
 
@@ -203,73 +203,73 @@ type refreshDelta struct {
 // afterRefresh 是读完一个仓库（新状态已经放进 r）之后各模块跟上的流水线，顺序是有意的，别打乱：
 // 语言服务器换分支 → Git 面板丢掉没了的 stash、文件树换子模块状态 → 跟上进行中的 rebase → 历史的选中留在原来那行 →
 // 普通文件夹 / 仓库互换 → worktree → 引用历史 → 文件树的增量 → 改动标记 → 这个仓库的标签 → Git 面板的选中。
-func (a *App) afterRefresh(r *Repo, d refreshDelta) {
+func (rm ReposMod) afterRefresh(r *Repo, d refreshDelta) {
 	if d.moved {
-		a.lspReloadRoot(r.Root) // lspclient
+		rm.a.LSP().lspReloadRoot(r.Root) // lspclient
 	}
 	if d.extra || d.failed || d.plain {
 		r.syncStashOpen()                        // gitpanel
 		r.Files.SetSubs(subStates(r.Extra.Subs)) // filetree
 	}
 	if d.extra && !d.failed {
-		a.followRebase(r) // rebase
+		rm.a.Ops().followRebase(r) // rebase
 	}
 	keepRowSel(r, d.dirtyRow) // history
 	if d.plain != r.Plain {
-		a.setPlain(r, d.plain, d.first)
+		rm.setPlain(r, d.plain, d.first)
 	}
 	switch {
 	case d.failed || d.plain:
-		a.clearWorktrees(r)
+		rm.a.Wt().clearWorktrees(r)
 	case d.extra:
-		a.setWorktrees(r, r.Extra, d.wts)
+		rm.a.Wt().setWorktrees(r, r.Extra, d.wts)
 	}
-	a.syncRefHistory(r) // history
+	rm.a.Hist().syncRefHistory(r) // history
 	if d.inc != nil {
-		a.applyTreeDiff(r, d.inc) // filetree
+		rm.a.Tree().applyTreeDiff(r, d.inc) // filetree
 	}
-	r.Files.Version++ // 文件树上的改动标记跟着状态变
-	a.syncDocs(r)     // editors
-	a.syncChangeSel() // gitpanel
+	r.Files.Version++          // 文件树上的改动标记跟着状态变
+	rm.a.Ed().syncDocs(r)      // editors
+	rm.a.Git().syncChangeSel() // gitpanel
 }
 
 // refreshSaved 是保存了 d（写回了磁盘）：重读它仓库的状态，文件树只看这一个文件。
-func (a *App) refreshSaved(d *docs.Doc) {
-	if r := a.RepoOf(d); r != nil {
+func (rm ReposMod) refreshSaved(d *docs.Doc) {
+	if r := rm.a.Ed().RepoOf(d); r != nil {
 		r.bg.hints.noteFile(d.Rel)
-		a.RefreshRepo(r, WhySave)
-		a.SearchFilesChanged(r, []string{d.Rel}, false)
-		a.symFilesChanged(r, []string{d.Rel}, false)
+		rm.RefreshRepo(r, WhySave)
+		rm.a.Search().SearchFilesChanged(r, []string{d.Rel}, false)
+		rm.a.LSP().symFilesChanged(r, []string{d.Rel}, false)
 	}
-	a.lintSaved(d) // 保存时检查：开着才跑
-	a.lspSaved(d)  // 交给语言服务器的：发 didSave
+	rm.a.Probs().lintSaved(d) // 保存时检查：开着才跑
+	rm.a.LSP().lspSaved(d)    // 交给语言服务器的：发 didSave
 }
 
 // setPlain 是读状态时发现仓库成了普通文件夹（本来就不是仓库，或 .git 被删了），或普通文件夹 git init 了。
 // 第一次读状态就发现的只记下来（文件树、监听自己会按普通文件夹读和开）；读过之后变的，文件树换种方式重读、
 // 历史清掉（重新要的时候再读）、监听按新的样子重开。
-func (a *App) setPlain(r *Repo, plain, first bool) {
+func (rm ReposMod) setPlain(r *Repo, plain, first bool) {
 	r.Plain = plain
-	a.Ws.Tree.rowsChanged()
+	rm.a.Ws.Tree.rowsChanged()
 	if first {
 		return
 	}
 	if r.Files.Loaded || r.Files.Loading {
-		a.LoadFiles(r)
+		rm.a.Tree().LoadFiles(r)
 	}
 	r.Hist.reset()
 	if r.bg.watching {
 		r.unwatch()
-		a.watchRepo(r)
+		rm.watchRepo(r)
 	}
 }
 
 // StartWatching 给每个仓库开文件监听，之后加进来的仓库也开（Start 里调；测试按需调）。
-func (a *App) StartWatching() {
-	a.Ws.life.watching = true
-	for _, r := range a.Ws.Repos {
-		a.watchRepo(r)
-		a.syncWtWatch(r)
+func (rm ReposMod) StartWatching() {
+	rm.a.Ws.life.watching = true
+	for _, r := range rm.a.Ws.Repos {
+		rm.watchRepo(r)
+		rm.syncWtWatch(r)
 	}
 }
 
@@ -277,23 +277,23 @@ func (a *App) StartWatching() {
 func (r *Repo) Watching() bool { return r.bg.watcher != nil }
 
 // watchRepo 在后台给仓库开监听（rev-parse、读忽略的目录要几十毫秒，不卡界面）。
-func (a *App) watchRepo(r *Repo) {
-	if !a.Ws.life.watching || r.bg.watching {
+func (rm ReposMod) watchRepo(r *Repo) {
+	if !rm.a.Ws.life.watching || r.bg.watching {
 		return
 	}
 	r.bg.watching, r.bg.WatchErr = true, nil
-	up := a.W.Update // 监听的回调也用它
+	up := rm.a.W.Update // 监听的回调也用它
 	// 不挂仓库的 scope：开好了却过期的监听要在主线程上关掉
-	core.Go(keepScope(a), func(context.Context) (*watch.Watcher, error) {
+	core.Go(keepScope(rm.a), func(context.Context) (*watch.Watcher, error) {
 		onChange := func(c watch.Change) {
 			up(func() {
 				if r.bg.watcher != nil {
-					a.watchChanged(r, c)
+					rm.watchChanged(r, c)
 				}
 			})
 		}
 		onStop := func(err error) {
-			up(func() { a.watchStopped(r, err) })
+			up(func() { rm.watchStopped(r, err) })
 		}
 		w, err := watch.Start(r.Root, onChange, onStop)
 		if err != nil && git.NotRepo(r.Root) {
@@ -303,8 +303,8 @@ func (a *App) watchRepo(r *Repo) {
 	}, func(w *watch.Watcher, err error) {
 		switch {
 		case err != nil:
-			a.watchStopped(r, err)
-		case !a.Ws.life.watching || !r.bg.watching || !slices.Contains(a.Ws.Repos, r): // 等的时候关了窗口或移除了仓库
+			rm.watchStopped(r, err)
+		case !rm.a.Ws.life.watching || !r.bg.watching || !slices.Contains(rm.a.Ws.Repos, r): // 等的时候关了窗口或移除了仓库
 			w.Close()
 		default:
 			r.bg.watcher = w
@@ -313,32 +313,32 @@ func (a *App) watchRepo(r *Repo) {
 }
 
 // watchChanged 是监听报来一批合并过的变化：记下文件树要看的地方，重读。
-func (a *App) watchChanged(r *Repo, c watch.Change) {
+func (rm ReposMod) watchChanged(r *Repo, c watch.Change) {
 	why := WhyWatchFiles
 	if c.Git {
 		why = WhyWatchGit
 	}
 	if c.Files {
-		a.lspFilesChanged(r, c) // 先记下文件树原来的路径（RefreshRepo 会换掉）
+		rm.a.LSP().lspFilesChanged(r, c) // 先记下文件树原来的路径（RefreshRepo 会换掉）
 	}
 	r.bg.hints.note(c)
-	a.RefreshRepo(r, why)
+	rm.RefreshRepo(r, why)
 	if c.Files {
-		a.SearchFilesChanged(r, c.Dirs, c.Full)
-		a.symFilesChanged(r, c.Dirs, c.Full)
-		a.wtTouched(r)
+		rm.a.Search().SearchFilesChanged(r, c.Dirs, c.Full)
+		rm.a.LSP().symFilesChanged(r, c.Dirs, c.Full)
+		rm.wtTouched(r)
 	}
 }
 
 // watchStopped 是仓库的监听停了或没开起来：记进输出栏，之后靠切回窗口和 ⌘R 刷新。
-func (a *App) watchStopped(r *Repo, err error) {
+func (rm ReposMod) watchStopped(r *Repo, err error) {
 	if r.bg.watcher != nil {
 		w := r.bg.watcher
 		core.Spawn(func() { w.Close() }) // 等它的 goroutine 退出，别在主线程上等
 	}
 	r.bg.watcher, r.bg.watching, r.bg.WatchErr = nil, false, err
-	if slices.Contains(a.Ws.Repos, r) {
-		a.Log(r, i18n.T("文件监听停了"), KeyHint("git.refresh", "%s\n之后切回窗口或按 %s 刷新。", "%s\n之后切回窗口或运行“刷新 Git 状态”。", err.Error()), true)
+	if slices.Contains(rm.a.Ws.Repos, r) {
+		rm.a.Log(r, i18n.T("文件监听停了"), KeyHint("git.refresh", "%s\n之后切回窗口或按 %s 刷新。", "%s\n之后切回窗口或运行“刷新 Git 状态”。", err.Error()), true)
 	}
 }
 
@@ -352,9 +352,9 @@ func (r *Repo) unwatch() {
 }
 
 // stopWatching 停掉所有监听（关窗口）。
-func (a *App) stopWatching() {
-	a.Ws.life.watching = false
-	for _, r := range a.Ws.Repos {
+func (rm ReposMod) stopWatching() {
+	rm.a.Ws.life.watching = false
+	for _, r := range rm.a.Ws.Repos {
 		r.unwatch()
 	}
 }

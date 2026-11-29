@@ -200,13 +200,14 @@ How the common changes are put together. Pages under [docs/architecture/](docs/a
 **A new action.** Add a `Command` (ID, Chinese `Title`, `Group`, optional `Mods` / `Key`, `Enabled`, `Run`) to the list
 returned by the owning module's `xxxCommands()` function in that module's file (`blameCommands` in `histcommands.go`,
 `termMenuCommands` in `termcommands.go`, …), or to `buildCommands` in `commands.go` for general menu items; the position in
-`buildCommands` is the position in the menu. `Run` calls an `App` method, and the UI calls `a.Exec(id)`. If it writes,
+`buildCommands` is the position in the menu. `Run` calls a module method (`a.Hist().ToggleBlame()`), and the UI calls
+`a.Exec(id)`. If it writes,
 it runs only from that command; if it loses data, changes a remote or rewrites history, `Run` goes through `a.AskDanger`.
 Then run `TestShortcutConflicts`, `TestShortcutDoc -update` and `TestCatalog -update` and fill in `en.json`.
 
 **A dialog.** Define a struct in `app` for its state, give it the `dialog()` marker in `dialogs.go`, push it with
-`a.ShowDialog(d)` and close it with `a.Dismiss(d)` (cancel, Esc, clicking the scrim, done). There is no "open" flag: the UI
-draws `a.Dialogs()` bottom to top every frame, so add a case for the new type where they are drawn. Text fields bind
+`a.Win().ShowDialog(d)` and close it with `a.Win().Dismiss(d)` (cancel, Esc, clicking the scrim, done). There is no "open" flag: the UI
+draws `a.Win().Dialogs()` bottom to top every frame, so add a case for the new type where they are drawn. Text fields bind
 through the dialog's `Inputs()` accessor in `bind.go`. Decide in `switchTo` whether it survives a workspace switch (only
 alerts do).
 
@@ -217,8 +218,8 @@ belongs to: `repoScope(a, r)` (dropped when the repo is removed), `wsScope(a)` (
 state and use `core.GoLatest`; don't hand-roll generation counters (`gen-fields` = 0). Long-lived loops (watchers, readers)
 use `core.Spawn`.
 
-**Giving a widget the keyboard.** In `app`: `a.RequestFocus(FocusX)` (or `RequestFocusOn` / `RequestTermFocus` for a
-particular repo, pane or terminal tab). In the drawing function for that widget: `if a.TakeFocus(FocusX) { el.Focus(c) }`.
+**Giving a widget the keyboard.** In `app`: `a.Win().RequestFocus(FocusX)` (or `RequestFocusOn` / `RequestTermFocus` for a
+particular repo, pane or terminal tab). In the drawing function for that widget: `if act.TakeFocus(FocusX) { el.Focus(c) }` (`act` is the `app.WinMod` from `a.Win()`, through the view's consumer interface).
 A new target is a new `FocusTarget` constant in `focus.go`. There is one request per window; a later request replaces an
 earlier one.
 
@@ -234,12 +235,19 @@ has been built (changing a list while its rows are being drawn) is queued with `
 asks for another frame. What a module must do after a repository has been read goes into `afterRefresh` in `watch.go`, in
 the order given there.
 
+**A new `app` method.** It goes on the facade of the module whose state it reads or writes (`func (em EdMod) Xxx()` in an
+editors file; callers write `a.Ed().Xxx()`), not on `App`: `methods/app.App` only goes down. Calling another module goes
+through its accessor (`em.a.Term().Xxx()`), and each new (module, other module's method) pair raises
+`modules/foreign-calls`, which may not grow; prefer moving the method to the module that owns the data. A new module is an
+entry in `AppModules` plus a `type XxxMod struct{ a *App }` and its accessor in the module's first file.
+
 **New `app` state.** It belongs to a module (listed in `internal/arch/modules.go`): add it to that module's state struct
 on `Workspace` or `Repo`, and give other files methods rather than fields (`modules/cross-refs` = 0). Writes that must
 reach state.json call `a.MarkDirty()`, which queues a single `Flush`.
 
 **A new ui view.** Pass it the state it reads (`a.W.Settings()`, a module's read accessor, `winOf(a)` / `wsOf(a)`) and
-either callbacks or a small `xxxActs` interface above the function for the `App` methods it calls; only composition
+either callbacks or one small interface per module it calls, declared above the function (`xxxEdActs`, satisfied by
+`a.Ed()`; `xxxAppActs` for what's left on `App`, satisfied by `a`), each at most 8 methods; only composition
 functions take `*app.App` (`ui/narrowable-app-funcs` = 0). View-only state (scroll, hover, widget state) goes into
 `winState` / `wsView` in `ui/winstate.go`, not into `app`. See [docs/architecture/ui.md](docs/architecture/ui.md). A new
 region, overlay or window also needs a step in `TestAccessLabels`.

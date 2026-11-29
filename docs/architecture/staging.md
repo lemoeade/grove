@@ -224,7 +224,7 @@ over the line; `geom` splits the two sides by it, and the wrap width follows. It
 
 - When `DiffModel.Editable`, `gedDiff` (on top of the shared `gedStyle`) sets `Style.Buf` to `DiffModel.New` (which is the file tab's buffer, connected
   by `BindDiffEdit`), `Style.Paste` reads the clipboard (`a.W.Proc.ReadClipboard`), `Style.Bindings` is
-  `app.DiffEditBindings()`, and `Style.Indent` is `a.DocIndent(d)`.
+  `app.DiffEditBindings()`, and `Style.Indent` is `a.Repos().DocIndent(d)`.
 - The caret is the b end of the new side's text selection (`caret`; a point when a == b); click, drag, ⇧-click and
   double-click work as before, and typing replaces the selected text. With no text selected, the caret line gets
   `Code.ActiveLine` behind it and its line number uses `ActiveLineNumber`.
@@ -270,7 +270,7 @@ over the line; `geom` splits the two sides by it, and the wrap width follows. It
 
 ### Soft wrap (`ged/wrap.go`)
 
-- When `Style.Wrap` (`a.WrapOf(d)`, ⌥Z) is on, `layout` lays out to the width of that cell's text (`setWrapWidth`; the
+- When `Style.Wrap` (`a.MD().WrapOf(d)`, ⌥Z) is on, `layout` lays out to the width of that cell's text (`setWrapWidth`; the
   right cell leaves room for the overview ruler), and `lineLayout.n` is how many lines it wraps into.
 - How many "screen lines" (`lh` tall) a `Row` takes is the larger of the two sides' wrap counts (in the unified view, its
   one side). `tops` is a prefix sum: lines not yet laid out are estimated by cell count (wide characters count as two),

@@ -18,11 +18,11 @@ func TestPeekCardUI(t *testing.T) {
 	repo.Write("a.txt", "1\n二\n3\n4\n5\n6\n7\n8\n八点五\n9\n")
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
 	r := a.Ws.Repos[0]
-	d := a.OpenFile(r, "a.txt", true)
+	d := a.Ed().OpenFile(r, "a.txt", true)
 	wait("读好", func() bool { return d.Buf != nil && d.Base != nil && !d.Loading })
 	tt.Frame()
 	tt.Frame()
-	if !a.TogglePeek(d, 1) { // ged 的 Style.GutterClick 接的就是它
+	if !a.Ed().TogglePeek(d, 1) { // ged 的 Style.GutterClick 接的就是它
 		t.Fatal("点改动块里的行号该开卡")
 	}
 	tt.Frame()
@@ -59,7 +59,7 @@ func TestPeekCardUI(t *testing.T) {
 	if uitest.PeekDoc(a) != nil || shown(tt, "第 1 / 1 处改动") {
 		t.Fatalf("Esc 该关：%+v", uitest.Peek(a))
 	}
-	if a.TogglePeek(d, 4) || uitest.PeekDoc(a) != nil { // 不接：ged 照旧选中那一行
+	if a.Ed().TogglePeek(d, 4) || uitest.PeekDoc(a) != nil { // 不接：ged 照旧选中那一行
 		t.Error("块外的行号不该开卡")
 	}
 }

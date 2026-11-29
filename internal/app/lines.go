@@ -87,7 +87,7 @@ func LinesEdits(old, nw []byte, hunks []text.DiffHunk, sel text.DiffLineRange, t
 }
 
 // linesPatch 是 d 里选中的行的补丁和选了几行；补丁空了（选中的都是没改的行）时 toast 说一声。
-func (a *App) linesPatch(d *docs.Doc, toOld bool) (patch string, n int) {
+func (om OpsMod) linesPatch(d *docs.Doc, toOld bool) (patch string, n int) {
 	sel, ok := d.DiffModel.SelectedLines()
 	if !ok {
 		return "", 0
@@ -98,7 +98,7 @@ func (a *App) linesPatch(d *docs.Doc, toOld bool) (patch string, n int) {
 	}
 	patch = git.LinesPatch(d.Change.Path, base, LinesEdits(d.Raw[0], d.Raw[1], d.DiffModel.Hunks(), sel, toOld))
 	if patch == "" {
-		a.Ws.Toast = i18n.T("选中的行里没有改动")
+		om.a.Ws.Toast = i18n.T("选中的行里没有改动")
 	}
 	return patch, sel.End - sel.Start + 1
 }
@@ -110,46 +110,46 @@ func linesNote(d *docs.Doc, n int) string {
 }
 
 // applyLines 把选中的行的补丁交给 git apply，做完取消选择。
-func (a *App) applyLines(d *docs.Doc, label, patch, note string, args ...string) {
-	r := a.RepoOf(d)
+func (om OpsMod) applyLines(d *docs.Doc, label, patch, note string, args ...string) {
+	r := om.a.Ed().RepoOf(d)
 	if r == nil {
 		return
 	}
-	a.runOp(r, label, patch, note, func(string) { ClearSelectedLines(d) }, append(args, "-")...)
+	om.runOp(r, label, patch, note, func(string) { ClearSelectedLines(d) }, append(args, "-")...)
 }
 
 // StageLines 只暂存选中的行（git apply --cached）。
-func (a *App) StageLines(d *docs.Doc) {
+func (om OpsMod) StageLines(d *docs.Doc) {
 	if stage, _, _ := LinesOps(d); !stage {
 		return
 	}
-	if patch, n := a.linesPatch(d, true); patch != "" {
-		a.applyLines(d, i18n.T("暂存选中的行"), patch, linesNote(d, n), "apply", "--cached")
+	if patch, n := om.linesPatch(d, true); patch != "" {
+		om.applyLines(d, i18n.T("暂存选中的行"), patch, linesNote(d, n), "apply", "--cached")
 	}
 }
 
 // UnstageLines 把选中的行移出暂存区，工作区不动（在索引那一边上正着打，git apply --cached）。
-func (a *App) UnstageLines(d *docs.Doc) {
+func (om OpsMod) UnstageLines(d *docs.Doc) {
 	if _, unstage, _ := LinesOps(d); !unstage {
 		return
 	}
-	if patch, n := a.linesPatch(d, false); patch != "" {
-		a.applyLines(d, i18n.T("取消暂存选中的行"), patch, linesNote(d, n), "apply", "--cached")
+	if patch, n := om.linesPatch(d, false); patch != "" {
+		om.applyLines(d, i18n.T("取消暂存选中的行"), patch, linesNote(d, n), "apply", "--cached")
 	}
 }
 
 // DiscardLines 把工作区里选中的行恢复成暂存区的样子（git apply，改工作区里的文件）；先问。
-func (a *App) DiscardLines(d *docs.Doc) {
+func (om OpsMod) DiscardLines(d *docs.Doc) {
 	if _, _, discard := LinesOps(d); !discard {
 		return
 	}
-	patch, n := a.linesPatch(d, false)
+	patch, n := om.linesPatch(d, false)
 	if patch == "" {
 		return
 	}
 	note := linesNote(d, n)
-	a.AskDanger(i18n.Tn("丢弃 %s 里选中的 %d 行？", d.Change.Path, n),
+	om.a.AskDanger(i18n.Tn("丢弃 %s 里选中的 %d 行？", d.Change.Path, n),
 		i18n.T("工作区里这几行会恢复成暂存区的样子，不能撤销。"), i18n.T("丢弃"), func() {
-			a.applyLines(d, i18n.T("丢弃选中的行"), patch, note, "apply")
+			om.applyLines(d, i18n.T("丢弃选中的行"), patch, note, "apply")
 		})
 }

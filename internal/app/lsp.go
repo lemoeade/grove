@@ -256,29 +256,29 @@ type lspHoverHit struct {
 }
 
 // lspHub 是这个窗口用的 Manager 那一套。
-func (a *App) lspHub() *lspHub {
-	if w := a.W.Windows; w != nil {
+func (lm LSPMod) lspHub() *lspHub {
+	if w := lm.a.W.Windows; w != nil {
 		if w.lspHub == nil {
-			w.lspHub = newLSPHub(a.W.Proc, a.W.Shared.Settings, w.store.Dir())
+			w.lspHub = newLSPHub(lm.a.W.Proc, lm.a.W.Shared.Settings, w.store.Dir())
 		}
 		return w.lspHub
 	}
-	if a.Ws.lsps.own == nil {
-		a.Ws.lsps.own = newLSPHub(a.W.Proc, a.W.Shared.Settings, a.W.StateDir)
+	if lm.a.Ws.lsps.own == nil {
+		lm.a.Ws.lsps.own = newLSPHub(lm.a.W.Proc, lm.a.W.Shared.Settings, lm.a.W.StateDir)
 	}
-	return a.Ws.lsps.own
+	return lm.a.Ws.lsps.own
 }
 
 // lsp 是这个窗口用的 Manager。
-func (a *App) lsp() *lsp.Manager { return a.lspHub().m }
+func (lm LSPMod) lsp() *lsp.Manager { return lm.lspHub().m }
 
 // LSPManager 是这个窗口用的 Manager（设置页、状态栏要更细的状态时读 Status）。
-func (a *App) LSPManager() *lsp.Manager { return a.lsp() }
+func (lm LSPMod) LSPManager() *lsp.Manager { return lm.lsp() }
 
 // lspSpec 是生效集合里名为 name 的服务器（内置的命令已经换成设置里填的）；关着、没有这个名字时 ok 为 false。
-func (a *App) lspSpec(name string) (lsp.Spec, bool) {
-	a.lspCheckSettings()
-	for _, sp := range a.Ws.lsps.specs {
+func (lm LSPMod) lspSpec(name string) (lsp.Spec, bool) {
+	lm.lspCheckSettings()
+	for _, sp := range lm.a.Ws.lsps.specs {
 		if sp.Name == name {
 			return sp, true
 		}
@@ -297,22 +297,22 @@ func (p *Process) lspBuiltin(name string) (lsp.Spec, bool) {
 }
 
 // lspSpecOf 是管 d 的服务器（主服务器：d 能交给语言服务器、生效集合里有管它的时）。
-func (a *App) lspSpecOf(d *docs.Doc) (lsp.Spec, bool) {
-	if !lspEligible(d) || d.Root != "" && a.RepoFor(d.Root) == nil {
+func (lm LSPMod) lspSpecOf(d *docs.Doc) (lsp.Spec, bool) {
+	if !lspEligible(d) || d.Root != "" && lm.a.RepoFor(d.Root) == nil {
 		return lsp.Spec{}, false
 	}
-	a.lspCheckSettings()
-	return lspResolve(a.Ws.lsps.specs, d.Abs, langName(d))
+	lm.lspCheckSettings()
+	return lspResolve(lm.a.Ws.lsps.specs, d.Abs, langName(d))
 }
 
 // lspExtrasOf 是跟着主服务器一起拿到 d 的附加服务器（lsp.Extras：开着的、服务 d 的语言又管它的扩展名的），
 // 主服务器有没有、是谁都一样。
-func (a *App) lspExtrasOf(d *docs.Doc) []lsp.Spec {
-	if !lspEligible(d) || d.Root != "" && a.RepoFor(d.Root) == nil {
+func (lm LSPMod) lspExtrasOf(d *docs.Doc) []lsp.Spec {
+	if !lspEligible(d) || d.Root != "" && lm.a.RepoFor(d.Root) == nil {
 		return nil
 	}
-	a.lspCheckSettings()
-	return lsp.Extras(a.Ws.lsps.specs, d.Abs, langName(d))
+	lm.lspCheckSettings()
+	return lsp.Extras(lm.a.Ws.lsps.specs, d.Abs, langName(d))
 }
 
 // lspResolve 在生效集合 specs 里挑管 path 的服务器：管这个扩展名的自定义服务器优先（几个都管时名字小的，lsp.Resolve），
@@ -342,25 +342,25 @@ func lspEligible(d *docs.Doc) bool {
 }
 
 // lspSubscribe 第一次用时登记回调：诊断和状态变化都转回主线程，回来时认 wsScope 还活着。
-func (a *App) lspSubscribe() {
-	if a.Ws.lsps.subbed {
+func (lm LSPMod) lspSubscribe() {
+	if lm.a.Ws.lsps.subbed {
 		return
 	}
-	a.Ws.lsps.subbed = true
-	up, ws := a.W.Update, wsScope(a)
-	a.lsp().Subscribe(a, lsp.Sub{
+	lm.a.Ws.lsps.subbed = true
+	up, ws := lm.a.W.Update, wsScope(lm.a)
+	lm.lsp().Subscribe(lm.a, lsp.Sub{
 		Diagnostics: func(ev lsp.Diagnostics) {
 			ps := lspProblems(ev) // 换算行列在后台做（1000 条，长行）
 			up(func() {
 				if ws.Alive() {
-					a.lspDiagnostics(ev, ps)
+					lm.lspDiagnostics(ev, ps)
 				}
 			})
 		},
 		Changed: func(st lsp.Status) {
 			up(func() {
 				if ws.Alive() {
-					a.lspChanged(st)
+					lm.lspChanged(st)
 				}
 			})
 		},
@@ -370,7 +370,7 @@ func (a *App) lspSubscribe() {
 					req.Reply(false, "窗口换了工作区")
 					return
 				}
-				a.lspApplyEdit(req)
+				lm.lspApplyEdit(req)
 			})
 		},
 	})
@@ -378,30 +378,30 @@ func (a *App) lspSubscribe() {
 
 // SyncLSP 把 d 交给语言服务器（每帧，跟着 SyncProblems）：登记过、版本没变的什么都不做；语言开着、能交的第一次看见时
 // Ensure + Open，改了 Change（整份文本，Manager 防抖），不该交了 Close。
-func (a *App) SyncLSP(d *docs.Doc) {
+func (lm LSPMod) SyncLSP(d *docs.Doc) {
 	if d == nil || d.Buf == nil || d.Kind != docs.File {
 		return
 	}
-	a.lspCheckSettings()
-	reg := a.Ws.lsps.docs[d.Buf]
-	if reg != nil && reg.set == a.Ws.lsps.set && reg.ver == d.Buf.Version() && reg.lang == d.Buf.Language() && (!reg.attached() || reg.path == d.Abs) {
-		a.lspSweep()
+	lm.lspCheckSettings()
+	reg := lm.a.Ws.lsps.docs[d.Buf]
+	if reg != nil && reg.set == lm.a.Ws.lsps.set && reg.ver == d.Buf.Version() && reg.lang == d.Buf.Language() && (!reg.attached() || reg.path == d.Abs) {
+		lm.lspSweep()
 		return
 	}
-	a.lspRegister(d, reg)
-	a.lspSweep()
+	lm.lspRegister(d, reg)
+	lm.lspSweep()
 }
 
 // lspRegister 是 SyncLSP 的慢路：重新判断 d 该不该交、交给哪些（主服务器加附加的），登记或发改动。
 // 还是同一个 Spec、同一个路径的服务器接着用（版本变了发 Change），不要了的先 Close，新加的 Ensure + Open。
-func (a *App) lspRegister(d *docs.Doc, reg *lspReg) {
+func (lm LSPMod) lspRegister(d *docs.Doc, reg *lspReg) {
 	ver := d.Buf.Version()
-	sp, ok := a.lspSpecOf(d)
+	sp, ok := lm.lspSpecOf(d)
 	if d.Loading { // 还在读：先不判断，读好了再来
 		return
 	}
-	extras := a.lspExtrasOf(d)
-	n := &lspReg{path: d.Abs, root: d.Root, ver: ver, set: a.Ws.lsps.set, lang: d.Buf.Language()}
+	extras := lm.lspExtrasOf(d)
+	n := &lspReg{path: d.Abs, root: d.Root, ver: ver, set: lm.a.Ws.lsps.set, lang: d.Buf.Language()}
 	// 旧登记里还能接着用的服务器：同一个文件（路径、根没变）、Spec 还是那个
 	var old []lspSide
 	if reg != nil {
@@ -424,12 +424,12 @@ func (a *App) lspRegister(d *docs.Doc, reg *lspReg) {
 	use := func(want lsp.Spec) *lsp.Server {
 		if s := take(want); s != nil {
 			if reg.ver != ver {
-				s.Change(a.lspDoc(d, n))
+				s.Change(lm.lspDoc(d, n))
 			}
 			return s
 		}
-		a.lspSubscribe()
-		s := a.lsp().Ensure(a, want, d.Root)
+		lm.lspSubscribe()
+		s := lm.lsp().Ensure(lm.a, want, d.Root)
 		fresh = append(fresh, s)
 		return s
 	}
@@ -444,73 +444,73 @@ func (a *App) lspRegister(d *docs.Doc, reg *lspReg) {
 			o.srv.Close(d.Buf, reg.path)
 		}
 	}
-	if a.Ws.lsps.docs == nil {
-		a.Ws.lsps.docs = map[*text.Buffer]*lspReg{}
+	if lm.a.Ws.lsps.docs == nil {
+		lm.a.Ws.lsps.docs = map[*text.Buffer]*lspReg{}
 	}
-	a.Ws.lsps.docs[d.Buf] = n
+	lm.a.Ws.lsps.docs[d.Buf] = n
 	for _, s := range fresh {
-		s.Open(a.lspDoc(d, n))
+		s.Open(lm.lspDoc(d, n))
 	}
 	if len(extras) > 0 {
-		a.lspDropCoveredLint(d)
+		lm.a.Probs().lspDropCoveredLint(d)
 	}
 }
 
 // lspDoc 是 d 现在的样子（快照，后台 goroutine 里也能读）。
-func (a *App) lspDoc(d *docs.Doc, reg *lspReg) lsp.Doc {
+func (lm LSPMod) lspDoc(d *docs.Doc, reg *lspReg) lsp.Doc {
 	snap := d.Buf.Snapshot()
-	return lsp.Doc{Owner: a, Holder: d.Buf, Path: reg.path, Root: reg.root, Version: snap.Version(), Text: snap}
+	return lsp.Doc{Owner: lm.a, Holder: d.Buf, Path: reg.path, Root: reg.root, Version: snap.Version(), Text: snap}
 }
 
 // lspSweep 至多一秒一次：关掉已经没有标签拿着的缓冲区的登记（预览标签被顶掉、重读换了缓冲区）。
-func (a *App) lspSweep() {
-	if len(a.Ws.lsps.docs) == 0 {
+func (lm LSPMod) lspSweep() {
+	if len(lm.a.Ws.lsps.docs) == 0 {
 		return
 	}
 	now := time.Now()
-	if now.Sub(a.Ws.lsps.swept) < time.Second {
+	if now.Sub(lm.a.Ws.lsps.swept) < time.Second {
 		return
 	}
-	a.Ws.lsps.swept = now
+	lm.a.Ws.lsps.swept = now
 	live := map[*text.Buffer]bool{}
-	for _, d := range a.AllDocs() {
+	for _, d := range lm.a.Ed().AllDocs() {
 		if d.Buf != nil {
 			live[d.Buf] = true
 		}
 	}
-	for b, reg := range a.Ws.lsps.docs {
+	for b, reg := range lm.a.Ws.lsps.docs {
 		if !live[b] {
 			reg.closeAll(b)
-			delete(a.Ws.lsps.docs, b)
+			delete(lm.a.Ws.lsps.docs, b)
 		}
 	}
-	a.lspSweepTicks(live)
+	lm.lspSweepTicks(live)
 }
 
 // lspRelease 是标签 d 关了（RemoveDoc）：没有别的标签拿着它的缓冲区就去掉登记（服务器收到 didClose）。
-func (a *App) lspRelease(d *docs.Doc) {
+func (lm LSPMod) lspRelease(d *docs.Doc) {
 	b := d.Buf
-	reg := a.Ws.lsps.docs[b]
+	reg := lm.a.Ws.lsps.docs[b]
 	if b == nil || reg == nil {
 		return
 	}
-	for _, o := range a.AllDocs() {
+	for _, o := range lm.a.Ed().AllDocs() {
 		if o != d && o.Buf == b {
 			return
 		}
 	}
 	reg.closeAll(b)
-	delete(a.Ws.lsps.docs, b)
+	delete(lm.a.Ws.lsps.docs, b)
 }
 
 // lspSaved 是 d 存好了（refreshSaved）：先把没发的改动发出去，服务器要的话发 didSave。
-func (a *App) lspSaved(d *docs.Doc) {
+func (lm LSPMod) lspSaved(d *docs.Doc) {
 	if d.Buf == nil {
 		return
 	}
-	if reg := a.Ws.lsps.docs[d.Buf]; reg != nil && reg.attached() {
+	if reg := lm.a.Ws.lsps.docs[d.Buf]; reg != nil && reg.attached() {
 		reg.ver = d.Buf.Version()
-		doc := a.lspDoc(d, reg)
+		doc := lm.lspDoc(d, reg)
 		for _, s := range reg.servers() {
 			s.Save(doc)
 		}
@@ -518,54 +518,54 @@ func (a *App) lspSaved(d *docs.Doc) {
 }
 
 // lspDetach 是窗口关了、换工作区（Close）：退订，关掉它登记的文档、去掉只有它要的根。
-func (a *App) lspDetach() {
-	if a.Ws.lsps.subbed || len(a.Ws.lsps.docs) > 0 {
-		a.lsp().Detach(a)
+func (lm LSPMod) lspDetach() {
+	if lm.a.Ws.lsps.subbed || len(lm.a.Ws.lsps.docs) > 0 {
+		lm.lsp().Detach(lm.a)
 	}
-	a.Ws.lsps.docs, a.Ws.lsps.subbed = nil, false
-	a.Ws.lsps.hovers, a.Ws.lsps.hoverWait, a.Ws.lsps.hoverWant = nil, nil, lspHoverKey{}
-	a.lspCancelCompl()
-	a.lspCloseSig()
-	a.lspCancelWsym()
-	a.Ws.lsps.ticks, a.Ws.lsps.outline = nil, nil
-	a.Ws.lsps.refSeq.Cancel()
-	a.cancelRefactor("窗口换了工作区")
-	a.Ws.lsps.edit.cmdWait, a.Ws.lsps.edit.cmdBy = 0, nil
-	a.Ws.lsps.edit.seq.Cancel()
+	lm.a.Ws.lsps.docs, lm.a.Ws.lsps.subbed = nil, false
+	lm.a.Ws.lsps.hovers, lm.a.Ws.lsps.hoverWait, lm.a.Ws.lsps.hoverWant = nil, nil, lspHoverKey{}
+	lm.lspCancelCompl()
+	lm.lspCloseSig()
+	lm.lspCancelWsym()
+	lm.a.Ws.lsps.ticks, lm.a.Ws.lsps.outline = nil, nil
+	lm.a.Ws.lsps.refSeq.Cancel()
+	lm.cancelRefactor("窗口换了工作区")
+	lm.a.Ws.lsps.edit.cmdWait, lm.a.Ws.lsps.edit.cmdBy = 0, nil
+	lm.a.Ws.lsps.edit.seq.Cancel()
 }
 
 // lspDropRoot 是仓库 root 移出了列表（removeRepo）：关掉这个窗口在它下面登记的文档、去掉这个根（问题由 dropProblems 拿掉）。
-func (a *App) lspDropRoot(root string) {
-	if !a.Ws.lsps.subbed && len(a.Ws.lsps.docs) == 0 {
+func (lm LSPMod) lspDropRoot(root string) {
+	if !lm.a.Ws.lsps.subbed && len(lm.a.Ws.lsps.docs) == 0 {
 		return
 	}
-	a.lsp().DropRoot(a, root)
-	for b, reg := range a.Ws.lsps.docs {
+	lm.lsp().DropRoot(lm.a, root)
+	for b, reg := range lm.a.Ws.lsps.docs {
 		if reg.root == root {
-			delete(a.Ws.lsps.docs, b)
+			delete(lm.a.Ws.lsps.docs, b)
 		}
 	}
 }
 
 // lspCheckSettings 看设置里的语言服务器变没变（换了表、改了空闲时长）：变了先套到 Manager 上（apply，只套一次），
 // 再按新设置重新登记这个窗口的文档（lspResync）。设置改的时候要换一张新表，不要原地改（clampLangServers、LSPToggle 都是新表）。
-func (a *App) lspCheckSettings() {
-	s := &a.W.Shared.Settings
+func (lm LSPMod) lspCheckSettings() {
+	s := &lm.a.W.Shared.Settings
 	p := reflect.ValueOf(s.LangServers).Pointer()
-	if p == a.Ws.lsps.setPtr && s.LSPIdle == a.Ws.lsps.idle && a.Ws.lsps.set > 0 {
+	if p == lm.a.Ws.lsps.setPtr && s.LSPIdle == lm.a.Ws.lsps.idle && lm.a.Ws.lsps.set > 0 {
 		return
 	}
-	first := a.Ws.lsps.set == 0
-	a.Ws.lsps.setPtr, a.Ws.lsps.idle = p, s.LSPIdle
-	a.Ws.lsps.set++
-	h := a.lspHub()
+	first := lm.a.Ws.lsps.set == 0
+	lm.a.Ws.lsps.setPtr, lm.a.Ws.lsps.idle = p, s.LSPIdle
+	lm.a.Ws.lsps.set++
+	h := lm.lspHub()
 	if !lspSettingsEqual(h.applied, s.LangServers) || h.idle != s.LSPIdle {
 		h.apply(s)
 	}
-	prev := a.Ws.lsps.specs
-	a.Ws.lsps.specs = h.specs
+	prev := lm.a.Ws.lsps.specs
+	lm.a.Ws.lsps.specs = h.specs
 	if !first {
-		a.lspResync(prev)
+		lm.lspResync(prev)
 	}
 }
 
@@ -573,9 +573,9 @@ func (a *App) lspCheckSettings() {
 // 从登记里拿掉（主服务器、附加的各管各的；一个都不剩的登记整个去掉），下一帧 SyncLSP 按新集合重新判断，交给新的
 // 服务器或不交；这些名字报的问题清掉。别的登记也会重新判断一次（set 加了一）：新开的服务器接手它管的已经打开的
 // 文件，自定义的抢了内置的扩展名时文件换到自定义的那个，附加的跟着开、关。
-func (a *App) lspResync(prev []lsp.Spec) {
-	cur := a.Ws.lsps.specs
-	for b, reg := range a.Ws.lsps.docs {
+func (lm LSPMod) lspResync(prev []lsp.Spec) {
+	cur := lm.a.Ws.lsps.specs
+	for b, reg := range lm.a.Ws.lsps.docs {
 		had := reg.attached()
 		if reg.srv != nil && !lspHasSpec(cur, reg.spec) {
 			reg.srv.Close(b, reg.path)
@@ -589,15 +589,15 @@ func (a *App) lspResync(prev []lsp.Spec) {
 			return true
 		})
 		if had && !reg.attached() {
-			delete(a.Ws.lsps.docs, b)
+			delete(lm.a.Ws.lsps.docs, b)
 		}
 	}
 	for _, sp := range prev {
 		if !lspHasSpec(cur, sp) {
-			a.lspClear(sp.Name, "", true)
+			lm.lspClear(sp.Name, "", true)
 		}
 	}
-	a.Ws.lsps.hovers = nil
+	lm.a.Ws.lsps.hovers = nil
 }
 
 // ---- 状态 ----
@@ -671,10 +671,10 @@ func stateRank(s lsp.State) int {
 
 // LSPServers 是所有语言服务器的状态：内置的按内置表的顺序，后面是自定义的按名字。便宜：缓存着，状态变了或过了一秒
 // 才重算；只在主线程上调。
-func (a *App) LSPServers() []LSPServerInfo {
-	a.lspCheckSettings()
-	h := a.lspHub()
-	if !h.dirty && h.infoSet == a.Ws.lsps.set && time.Since(h.infoAt) < time.Second && h.info != nil {
+func (lm LSPMod) LSPServers() []LSPServerInfo {
+	lm.lspCheckSettings()
+	h := lm.lspHub()
+	if !h.dirty && h.infoSet == lm.a.Ws.lsps.set && time.Since(h.infoAt) < time.Second && h.info != nil {
 		// 内存另外量（LSPMemory），量到了马上重画：存着的表也换上最新的，不然每个进程那一行要等下一次量才有数
 		mem := lspLastMem()
 		for i := range h.info {
@@ -686,13 +686,13 @@ func (a *App) LSPServers() []LSPServerInfo {
 		return h.info
 	}
 	all := h.m.Status()
-	set := a.W.Shared.Settings.LangServers
+	set := lm.a.W.Shared.Settings.LangServers
 	type entry struct {
 		in LSPServerInfo
 		sp lsp.Spec // 生效的样子（开着时和集合里的一样）；自定义的填得不对时为零
 	}
 	var list []entry
-	for _, base := range a.W.Proc.LSPSpecs() {
+	for _, base := range lm.a.W.Proc.LSPSpecs() {
 		e := set[base.Name]
 		sp := base
 		if c := strings.Fields(e.Cmd); len(c) > 0 {
@@ -747,7 +747,7 @@ func (a *App) LSPServers() []LSPServerInfo {
 			in.State = lsp.Missing
 		}
 		// 扩展名归谁：在生效集合里（关着的当它开着）按 lsp.Resolve 挑；附加的不归谁管
-		specs := a.Ws.lsps.specs
+		specs := lm.a.Ws.lsps.specs
 		if !lspHasSpec(specs, en.sp) {
 			specs = append(slices.Clone(specs), en.sp)
 		}
@@ -762,20 +762,20 @@ func (a *App) LSPServers() []LSPServerInfo {
 		in.AllTaken = len(in.Exts) > 0 && len(in.Taken) == len(in.Exts)
 		out = append(out, in)
 	}
-	h.info, h.infoAt, h.infoSet, h.dirty = out, time.Now(), a.Ws.lsps.set, false
+	h.info, h.infoAt, h.infoSet, h.dirty = out, time.Now(), lm.a.Ws.lsps.set, false
 	return out
 }
 
 // LSPStatus 是管当前标签的语言服务器（生效集合里挑，和登记的一样）；没有开着的时退回服务这种语言的内置服务器（On 为 false）。
 // ok 为 false 是当前标签没有能管它的服务器（不是代码文件、语言没有内置的、也没有自定义的管这个扩展名）。
-func (a *App) LSPStatus() (info LSPServerInfo, ok bool) {
-	d := a.CurrentDoc()
+func (lm LSPMod) LSPStatus() (info LSPServerInfo, ok bool) {
+	d := lm.a.Ed().CurrentDoc()
 	if d == nil || d.Kind != docs.File || d.Buf == nil || d.Abs == "" {
 		return LSPServerInfo{}, false
 	}
 	lang := langName(d)
-	infos := a.LSPServers()
-	if sp, ok := lspResolve(a.Ws.lsps.specs, d.Abs, lang); ok {
+	infos := lm.LSPServers()
+	if sp, ok := lspResolve(lm.a.Ws.lsps.specs, d.Abs, lang); ok {
 		for _, in := range infos {
 			if in.Name == sp.Name {
 				return in, true
@@ -792,17 +792,17 @@ func (a *App) LSPStatus() (info LSPServerInfo, ok bool) {
 
 // LSPStatuses 是当前标签开着的所有语言服务器（状态栏那一项）：管它的主服务器在前（开着时），后面是跟着一起拿到它的
 // 附加服务器（开着的、服务这种语言又管这个扩展名的）。都关着、不是代码文件时为空。
-func (a *App) LSPStatuses() []LSPServerInfo {
-	d := a.CurrentDoc()
+func (lm LSPMod) LSPStatuses() []LSPServerInfo {
+	d := lm.a.Ed().CurrentDoc()
 	if d == nil || d.Kind != docs.File || d.Buf == nil || d.Abs == "" {
 		return nil
 	}
 	var out []LSPServerInfo
-	if in, ok := a.LSPStatus(); ok && in.On {
+	if in, ok := lm.LSPStatus(); ok && in.On {
 		out = append(out, in)
 	}
-	extras := lsp.Extras(a.Ws.lsps.specs, d.Abs, langName(d))
-	for _, in := range a.LSPServers() {
+	extras := lsp.Extras(lm.a.Ws.lsps.specs, d.Abs, langName(d))
+	for _, in := range lm.LSPServers() {
 		if in.Extra && in.On && slices.ContainsFunc(extras, func(sp lsp.Spec) bool { return sp.Name == in.Name }) {
 			out = append(out, in)
 		}
@@ -811,16 +811,16 @@ func (a *App) LSPStatuses() []LSPServerInfo {
 }
 
 // LSPOn 是名为 name 的语言服务器在生效集合里（设置里开着；自定义的还要填得对）。
-func (a *App) LSPOn(name string) bool {
-	_, ok := a.lspSpec(name)
+func (lm LSPMod) LSPOn(name string) bool {
+	_, ok := lm.lspSpec(name)
 	return ok
 }
 
 // LSPToggle 开 / 关名为 name 的语言服务器（内置的，或设置里有的自定义服务器；存进 state.json，所有窗口跟着）。
 // 关掉的服务器的进程由 SetSpecs 停掉；开了的在打开它管的文件时才起。
-func (a *App) LSPToggle(name string) {
-	s := &a.W.Shared.Settings
-	if _, ok := a.W.Proc.lspBuiltin(name); !ok && !workspace.IsCustomServer(name, s.LangServers[name]) {
+func (lm LSPMod) LSPToggle(name string) {
+	s := &lm.a.W.Shared.Settings
+	if _, ok := lm.a.W.Proc.lspBuiltin(name); !ok && !workspace.IsCustomServer(name, s.LangServers[name]) {
 		return
 	}
 	m := maps.Clone(s.LangServers)
@@ -838,18 +838,18 @@ func (a *App) LSPToggle(name string) {
 		m = nil
 	}
 	s.LangServers = m
-	a.SettingsChanged()
+	lm.a.Prefs().SettingsChanged()
 	if e.On {
-		a.Ws.Toast = i18n.Tf("已启用 %s", name)
+		lm.a.Ws.Toast = i18n.Tf("已启用 %s", name)
 	} else {
-		a.Ws.Toast = i18n.Tf("已停用 %s", name)
+		lm.a.Ws.Toast = i18n.Tf("已停用 %s", name)
 	}
 }
 
 // lspToggle 是命令面板里开 / 关一个内置语言服务器的命令（勾着的是开着）。和别的开关一样没有 Why：关着也能开。
 func lspToggle(name, title string) *Command {
 	return &Command{ID: "lsp.toggle." + name, Title: title, Context: Editor,
-		Checked: func(a *App) bool { return a.LSPOn(name) }, Run: func(a *App) { a.LSPToggle(name) }}
+		Checked: func(a *App) bool { return a.LSP().LSPOn(name) }, Run: func(a *App) { a.LSP().LSPToggle(name) }}
 }
 
 // lspPicked 说明 names 里有 name（names 为空或有 "" 是所有的）。
@@ -859,13 +859,13 @@ func lspPicked(names []string, name string) bool {
 
 // LSPRestart 重启这几个名字的语言服务器（不给或给 "" 是所有开着的；状态栏那一项给当前标签的几个）：清掉崩溃计数、
 // 停止和找不到的状态，重新取登录环境（装好了就找得到）。
-func (a *App) LSPRestart(names ...string) {
-	h := a.lspHub()
-	a.lspCheckSettings()
+func (lm LSPMod) LSPRestart(names ...string) {
+	h := lm.lspHub()
+	lm.lspCheckSettings()
 	var done []string
-	for _, sp := range a.Ws.lsps.specs {
+	for _, sp := range lm.a.Ws.lsps.specs {
 		if lspPicked(names, sp.Name) {
-			a.lspClear(sp.Name, "", true)
+			lm.lspClear(sp.Name, "", true)
 			h.m.Restart(sp.Name)
 			done = append(done, sp.Name)
 		}
@@ -873,26 +873,26 @@ func (a *App) LSPRestart(names ...string) {
 	h.stopped, h.dirty = false, true
 	switch {
 	case len(done) == 0:
-		a.Ws.Toast = i18n.T("没有开着的语言服务器（设置里开）")
+		lm.a.Ws.Toast = i18n.T("没有开着的语言服务器（设置里开）")
 	case len(names) > 0 && !slices.Contains(names, ""):
-		a.Ws.Toast = i18n.Tf("正在重启 %s…", strings.Join(done, ", "))
+		lm.a.Ws.Toast = i18n.Tf("正在重启 %s…", strings.Join(done, ", "))
 	default:
-		a.Ws.Toast = i18n.T("正在重启语言服务器…")
+		lm.a.Ws.Toast = i18n.T("正在重启语言服务器…")
 	}
 }
 
 // LSPStop 停掉这几个名字的语言服务器（不给或给 "" 是所有的），到重启之前不再起；跳到定义、悬停退回按名字找。
-func (a *App) LSPStop(names ...string) {
-	h := a.lspHub()
-	a.lspCheckSettings()
-	for _, sp := range a.Ws.lsps.specs {
+func (lm LSPMod) LSPStop(names ...string) {
+	h := lm.lspHub()
+	lm.lspCheckSettings()
+	for _, sp := range lm.a.Ws.lsps.specs {
 		if lspPicked(names, sp.Name) {
 			h.m.Stop(sp.Name)
-			a.lspClear(sp.Name, "", true)
+			lm.lspClear(sp.Name, "", true)
 		}
 	}
 	h.dirty = true
-	a.Ws.Toast = i18n.T("已停止语言服务器")
+	lm.a.Ws.Toast = i18n.T("已停止语言服务器")
 }
 
 // lspStatusErr 是服务器状态里的错误给用户看的样子：lsp 包的错误是中文原文、带着 "lsp: " 前缀，这里按种类换成过了
@@ -919,9 +919,9 @@ func lspCause(err, kind error) string {
 }
 
 // ShowLSPLog 把每个起过的语言服务器的 stderr 和日志的最后一段记进输出栏，打开底栏的输出页。
-func (a *App) ShowLSPLog() {
+func (lm LSPMod) ShowLSPLog() {
 	n := 0
-	for _, st := range a.lsp().Status() {
+	for _, st := range lm.lsp().Status() {
 		text := strings.TrimSpace(st.Stderr)
 		if st.Err != nil {
 			text = strings.TrimSpace(lspStatusErr(st.Err) + "\n" + text)
@@ -933,22 +933,22 @@ func (a *App) ShowLSPLog() {
 		if st.Root != "" {
 			title += " · " + tildePath(st.Root)
 		}
-		a.Log(nil, title+" · "+st.State.String(), text, false)
+		lm.a.Log(nil, title+" · "+st.State.String(), text, false)
 		n++
 	}
 	if n == 0 {
-		a.Ws.Toast = i18n.T("还没有起过语言服务器")
+		lm.a.Ws.Toast = i18n.T("还没有起过语言服务器")
 		return
 	}
-	a.W.BottomTab = BottomOutput
-	if !a.W.Lay.BottomBar {
-		a.ToggleArea(&a.W.Lay.BottomBar)
+	lm.a.W.BottomTab = BottomOutput
+	if !lm.a.W.Lay.BottomBar {
+		lm.a.Ed().ToggleArea(&lm.a.W.Lay.BottomBar)
 	}
 }
 
 // lspChanged 是某个服务器的状态变了（主线程）：找不到的在输出栏记一次；停了、重启、崩了、找不到的清掉它的问题。
-func (a *App) lspChanged(st lsp.Status) {
-	h := a.lspHub()
+func (lm LSPMod) lspChanged(st lsp.Status) {
+	h := lm.lspHub()
 	h.dirty = true
 	switch st.State {
 	case lsp.Missing:
@@ -958,22 +958,22 @@ func (a *App) lspChanged(st lsp.Status) {
 			if st.Err != nil {
 				text = lspStatusErr(st.Err)
 			}
-			if sp, ok := a.W.Proc.lspBuiltin(st.Name); ok && sp.Install != "" {
+			if sp, ok := lm.a.W.Proc.lspBuiltin(st.Name); ok && sp.Install != "" {
 				text += "\n" + i18n.Tf("安装：%s", sp.Install)
 			}
 			text += "\n" + i18n.T("装好后在命令面板里运行“重启语言服务器”；在那之前跳到定义、悬停按名字找")
-			a.Log(nil, i18n.Tf("找不到语言服务器 %s", st.Name), strings.TrimSpace(text), false)
+			lm.a.Log(nil, i18n.Tf("找不到语言服务器 %s", st.Name), strings.TrimSpace(text), false)
 		}
-		a.lspClear(st.Name, st.Root, false)
+		lm.lspClear(st.Name, st.Root, false)
 	case lsp.Stopped, lsp.Failed, lsp.Disabled, lsp.Starting:
-		a.lspClear(st.Name, st.Root, false)
+		lm.lspClear(st.Name, st.Root, false)
 	}
 }
 
 // lspClear 拿掉服务器 name 报的问题；root 不为空时只拿这个仓库的（每个根一个进程的那种），all 为 true 时不管 root。
-func (a *App) lspClear(name, root string, all bool) {
-	if abs := a.Ws.Probs.drop("lsp:"+name, root, all); len(abs) > 0 {
-		a.touchProblems(abs)
+func (lm LSPMod) lspClear(name, root string, all bool) {
+	if abs := lm.a.Ws.Probs.drop("lsp:"+name, root, all); len(abs) > 0 {
+		lm.a.Probs().touchProblems(abs)
 	}
 }
 
@@ -1021,26 +1021,26 @@ func lspSeverity(s int) text.Severity {
 
 // lspDiagnostics 换掉一个文件里服务器 ev.Server 报的问题（主线程）。对着的是这个窗口的缓冲区时，按服务器算的那一版
 // 记下锚点，编辑器沿之后的编辑挪过来。
-func (a *App) lspDiagnostics(ev lsp.Diagnostics, ps []Problem) {
+func (lm LSPMod) lspDiagnostics(ev lsp.Diagnostics, ps []Problem) {
 	if ev.Path == "" {
 		return
 	}
-	if len(ps) > 0 && !a.LSPOn(ev.Server) {
+	if len(ps) > 0 && !lm.LSPOn(ev.Server) {
 		return // 关掉之后才到的
 	}
 	abs := filepath.Clean(ev.Path)
 	root, rel := "", filepath.ToSlash(abs)
-	if r, rr := a.repoOfPath(abs); r != nil {
+	if r, rr := lm.a.Palette().repoOfPath(abs); r != nil {
 		root, rel = r.Root, rr
 	}
-	if !a.Ws.Probs.replaceFile(lintSet{root, "lsp:" + ev.Server}, rel, ps, lspMaxPerSrv) {
+	if !lm.a.Ws.Probs.replaceFile(lintSet{root, "lsp:" + ev.Server}, rel, ps, lspMaxPerSrv) {
 		return // 本来就没有
 	}
-	a.touchProblems(map[string]bool{abs: true})
-	if b, ok := ev.Holder.(*text.Buffer); ok && ev.Text != nil && a.Ws.lsps.docs[b] != nil {
+	lm.a.Probs().touchProblems(map[string]bool{abs: true})
+	if b, ok := ev.Holder.(*text.Buffer); ok && ev.Text != nil && lm.a.Ws.lsps.docs[b] != nil {
 		if s, ok := ev.Text.(interface{ String() string }); ok {
 			txt := s.String()
-			a.Ws.Probs.anchor(b, docs.StringRev(txt), diagnosticsIn(txt, a.problemsOf(abs)))
+			lm.a.Ws.Probs.anchor(b, docs.StringRev(txt), diagnosticsIn(txt, lm.a.Probs().problemsOf(abs)))
 		}
 	}
 }
@@ -1099,12 +1099,12 @@ func dedupeLSP(sets map[lintSet][]Problem) map[lintSet][]Problem {
 // ---- 请求 ----
 
 // lspReady 是 d 登记了、它的服务器就绪了时的登记（没登记的先登记一次）；不然 nil（走按名字找）。
-func (a *App) lspReady(d *docs.Doc) *lspReg {
+func (lm LSPMod) lspReady(d *docs.Doc) *lspReg {
 	if d == nil || d.Buf == nil {
 		return nil
 	}
-	a.SyncLSP(d)
-	reg := a.Ws.lsps.docs[d.Buf]
+	lm.SyncLSP(d)
+	reg := lm.a.Ws.lsps.docs[d.Buf]
 	if reg == nil || reg.srv == nil || reg.srv.State() != lsp.Ready {
 		return nil
 	}
@@ -1121,17 +1121,17 @@ type lspTarget struct {
 
 // lspDefinition 问语言服务器 d 里 off 处的定义（GoToDefinition）：服务器没就绪返回 false（调用的走按名字找）。
 // 回来时工作区、标签、内容、光标有一样变了就丢掉；出错、空、超时走按名字找。
-func (a *App) lspDefinition(d *docs.Doc, off int) bool {
-	reg := a.lspReady(d)
+func (lm LSPMod) lspDefinition(d *docs.Doc, off int) bool {
+	reg := lm.lspReady(d)
 	if reg == nil {
 		return false
 	}
-	doc := a.lspDoc(d, reg)
-	srv, ws := reg.srv, wsScope(a)
+	doc := lm.lspDoc(d, reg)
+	srv, ws := reg.srv, wsScope(lm.a)
 	buf, dgen, cur, root := d.Buf, d.Gen.Count(), d.Caret(), d.Root
-	r := a.RepoFor(root)
-	seq := a.Ws.lsps.defSeq.Next()
-	timeout := a.W.Proc.LSPTimeout
+	r := lm.a.RepoFor(root)
+	seq := lm.a.Ws.lsps.defSeq.Next()
+	timeout := lm.a.W.Proc.LSPTimeout
 	core.Go(ws, func(context.Context) (lspDef, error) {
 		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		res, err := srv.Definition(ctx, doc, off)
@@ -1143,17 +1143,17 @@ func (a *App) lspDefinition(d *docs.Doc, off int) bool {
 		return lspDef{res, ts}, err
 	}, func(got lspDef, err error) {
 		res, ts := got.res, got.ts
-		if !ws.Alive() || !a.Ws.lsps.defSeq.Is(seq) {
+		if !ws.Alive() || !lm.a.Ws.lsps.defSeq.Is(seq) {
 			return
 		}
-		if !d.Gen.Is(dgen) || d.Buf != buf || buf.Version() != doc.Version || d.Caret() != cur || root != "" && a.RepoFor(root) != r {
+		if !d.Gen.Is(dgen) || d.Buf != buf || buf.Version() != doc.Version || d.Caret() != cur || root != "" && lm.a.RepoFor(root) != r {
 			return // 等的时候改了、换了、移走了：这次作废
 		}
 		if err != nil || len(ts) == 0 {
-			a.goToDefinitionByName(d, off)
+			lm.goToDefinitionByName(d, off)
 			return
 		}
-		a.lspJump(d, off, ts, res.Encoding)
+		lm.lspJump(d, off, ts, res.Encoding)
 	})
 	return true
 }
@@ -1208,9 +1208,9 @@ func lspTargets(res lsp.Definition) []lspTarget {
 }
 
 // lspJump 跳到定义的结果（主线程）：开着的文件按缓冲区重新换算列（没存的改动也算）；一处直接开，几处开面板。
-func (a *App) lspJump(d *docs.Doc, off int, ts []lspTarget, enc lsp.Encoding) {
+func (lm LSPMod) lspJump(d *docs.Doc, off int, ts []lspTarget, enc lsp.Encoding) {
 	for i, t := range ts {
-		for _, od := range a.AllDocs() {
+		for _, od := range lm.a.Ed().AllDocs() {
 			if od.Kind == docs.File && od.Abs == t.abs && od.Buf != nil && !od.Loading {
 				snap := od.Buf.Snapshot()
 				o := lsp.ToOff(snap, t.pos, enc)
@@ -1222,10 +1222,10 @@ func (a *App) lspJump(d *docs.Doc, off int, ts []lspTarget, enc lsp.Encoding) {
 	}
 	word, _, _ := identAt(d.Buf, off)
 	if len(ts) == 1 || word == "" {
-		a.lspOpenTarget(ts[0])
+		lm.lspOpenTarget(ts[0])
 		return
 	}
-	sites := a.definitions(word)
+	sites := lm.definitions(word)
 	items := make([]PaletteItem, 0, len(ts))
 	hits := make([]int, 0, len(word))
 	for i := range word {
@@ -1240,7 +1240,7 @@ func (a *App) lspJump(d *docs.Doc, off int, ts []lspTarget, enc lsp.Encoding) {
 				it.Detail = sites[i].detail
 			}
 		}
-		if r, rel := a.repoOfPath(t.abs); r != nil {
+		if r, rel := lm.a.Palette().repoOfPath(t.abs); r != nil {
 			it.repo, it.path, it.Loc = r, rel, r.Name+"/"+rel+":"+strconv.Itoa(t.line+1)
 		} else {
 			it.abs, it.Loc = t.abs, tildePath(t.abs)+":"+strconv.Itoa(t.line+1)
@@ -1248,8 +1248,8 @@ func (a *App) lspJump(d *docs.Doc, off int, ts []lspTarget, enc lsp.Encoding) {
 		items = append(items, it)
 	}
 	slices.SortStableFunc(items, func(x, y PaletteItem) int { return cmp.Compare(lspNear(x, d), lspNear(y, d)) })
-	a.OpenPalette("#" + word)
-	a.Ws.Palette.showDefs(word, d, "", items, "")
+	lm.a.Palette().OpenPalette("#" + word)
+	lm.a.Ws.Palette.showDefs(word, d, "", items, "")
 }
 
 // lspNear 是面板里的先后：这个文件的、同一个仓库的、别的仓库的、仓库外的。
@@ -1267,41 +1267,41 @@ func lspNear(it PaletteItem, d *docs.Doc) int {
 
 // lspOpenTarget 打开一处定义：仓库里的照常开（固定标签）；仓库外的（标准库、模块缓存）硬性只读打开（新开的标签才锁，
 // 本来就开着的照旧），并提示一声。
-func (a *App) lspOpenTarget(t lspTarget) {
+func (lm LSPMod) lspOpenTarget(t lspTarget) {
 	j := docs.Jump{Line: t.line, Col: t.col}
-	if r, rel := a.repoOfPath(t.abs); r != nil {
-		a.OpenAt(r, rel, j, true)
-		a.RequestFocus(FocusEditor)
+	if r, rel := lm.a.Palette().repoOfPath(t.abs); r != nil {
+		lm.a.Ed().OpenAt(r, rel, j, true)
+		lm.a.Win().RequestFocus(FocusEditor)
 		return
 	}
-	a.openLocked(t.abs, j)
+	lm.openLocked(t.abs, j)
 }
 
 // openLocked 只读打开仓库外的文件 abs 并跳到 j（跳到定义、面板里选的仓库外那一处）。
-func (a *App) openLocked(abs string, j docs.Jump) {
-	before := a.AllDocs()
-	d := a.OpenPath(abs)
+func (lm LSPMod) openLocked(abs string, j docs.Jump) {
+	before := lm.a.Ed().AllDocs()
+	d := lm.a.Ed().OpenPath(abs)
 	if d == nil {
 		return
 	}
 	if !slices.Contains(before, d) {
 		d.Locked = true
 		d.SetReadOnly(true)
-		a.Ws.Toast = i18n.Tf("%s 不在工作区的仓库里，只读打开", tildePath(abs))
+		lm.a.Ws.Toast = i18n.Tf("%s 不在工作区的仓库里，只读打开", tildePath(abs))
 	}
-	a.jumpIn(d, j, false)
-	a.RequestFocus(FocusEditor)
+	lm.a.Ed().jumpIn(d, j, false)
+	lm.a.Win().RequestFocus(FocusEditor)
 }
 
 // LSPHover 是语言服务器给 d 里 off 处的悬停提示：缓存里有（同一个缓冲区同一版同一个词）就返回；没有就发请求、返回 nil，
 // 回来时还是最后要的那个词、标签和内容都没变才在主线程上调 then（then 为 nil 只进缓存，下次悬停用）。
 // 设置关了悬停、服务器没就绪、不是名字的都返回 nil、不发请求。
-func (a *App) LSPHover(d *docs.Doc, off int, then func(*Hover)) *Hover {
-	a.Ws.lsps.hoverWant = lspHoverKey{}
-	if a.W.Shared.Settings.NoHoverDef || !CanGoToDefinition(d) {
+func (lm LSPMod) LSPHover(d *docs.Doc, off int, then func(*Hover)) *Hover {
+	lm.a.Ws.lsps.hoverWant = lspHoverKey{}
+	if lm.a.W.Shared.Settings.NoHoverDef || !CanGoToDefinition(d) {
 		return nil
 	}
-	reg := a.lspReady(d)
+	reg := lm.lspReady(d)
 	if reg == nil {
 		return nil
 	}
@@ -1309,23 +1309,23 @@ func (a *App) LSPHover(d *docs.Doc, off int, then func(*Hover)) *Hover {
 	if word == "" {
 		return nil
 	}
-	doc := a.lspDoc(d, reg)
+	doc := lm.lspDoc(d, reg)
 	key := lspHoverKey{buf: d.Buf, ver: doc.Version, from: from}
-	a.Ws.lsps.hoverWant = key
-	for _, e := range a.Ws.lsps.hovers {
+	lm.a.Ws.lsps.hoverWant = key
+	for _, e := range lm.a.Ws.lsps.hovers {
 		if e.key == key {
 			return e.h
 		}
 	}
-	if a.Ws.lsps.hoverWait[key] {
+	if lm.a.Ws.lsps.hoverWait[key] {
 		return nil
 	}
-	if a.Ws.lsps.hoverWait == nil {
-		a.Ws.lsps.hoverWait = map[lspHoverKey]bool{}
+	if lm.a.Ws.lsps.hoverWait == nil {
+		lm.a.Ws.lsps.hoverWait = map[lspHoverKey]bool{}
 	}
-	a.Ws.lsps.hoverWait[key] = true
-	srv, ws, dgen, name := reg.srv, wsScope(a), d.Gen.Count(), reg.name
-	timeout := a.W.Proc.LSPTimeout
+	lm.a.Ws.lsps.hoverWait[key] = true
+	srv, ws, dgen, name := reg.srv, wsScope(lm.a), d.Gen.Count(), reg.name
+	timeout := lm.a.W.Proc.LSPTimeout
 	core.Go(ws, func(context.Context) (*Hover, error) {
 		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		res, err := srv.Hover(ctx, doc, off)
@@ -1344,15 +1344,15 @@ func (a *App) LSPHover(d *docs.Doc, off int, then func(*Hover)) *Hover {
 		if !ws.Alive() {
 			return
 		}
-		delete(a.Ws.lsps.hoverWait, key)
+		delete(lm.a.Ws.lsps.hoverWait, key)
 		if err != nil && !errors.Is(err, lsp.ErrUnsupported) {
 			return // 超时、没就绪：不记，下次再问
 		}
-		a.Ws.lsps.hovers = append(a.Ws.lsps.hovers, lspHoverHit{key, h})
-		if n := len(a.Ws.lsps.hovers); n > lspHoverCache {
-			a.Ws.lsps.hovers = slices.Delete(a.Ws.lsps.hovers, 0, n-lspHoverCache)
+		lm.a.Ws.lsps.hovers = append(lm.a.Ws.lsps.hovers, lspHoverHit{key, h})
+		if n := len(lm.a.Ws.lsps.hovers); n > lspHoverCache {
+			lm.a.Ws.lsps.hovers = slices.Delete(lm.a.Ws.lsps.hovers, 0, n-lspHoverCache)
 		}
-		if then == nil || h == nil || a.Ws.lsps.hoverWant != key || !d.Gen.Is(dgen) || d.Buf != key.buf || d.Buf.Version() != key.ver {
+		if then == nil || h == nil || lm.a.Ws.lsps.hoverWant != key || !d.Gen.Is(dgen) || d.Buf != key.buf || d.Buf.Version() != key.ver {
 			return
 		}
 		then(h)
@@ -1416,3 +1416,9 @@ func clip(s string, n int) string {
 	}
 	return s + "…"
 }
+
+// LSPMod 是语言服务器模块：补全、悬停、跳转、重命名、格式化、符号、代码片段（168 个方法，原来挂在 App 上）。零值不能用：从 App.LSP() 拿。
+type LSPMod struct{ a *App }
+
+// LSP 是语言服务器模块：补全、悬停、跳转、重命名、格式化、符号、代码片段。
+func (a *App) LSP() LSPMod { return LSPMod{a} }

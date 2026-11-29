@@ -67,40 +67,40 @@ func (s *SearchState) CanOpenSearchEditor() bool {
 
 // OpenSearchEditor 把搜索页现在显示的结果（没排除的几处）开成搜索编辑器（摘要行的图标、表头右键、search.openInEditor）：
 // 同一个查询的标签已经开着就重写它。还没有结果、正在搜就等搜完再开。
-func (a *App) OpenSearchEditor() {
-	s := &a.Ws.Search
+func (sm SearchMod) OpenSearchEditor() {
+	s := &sm.a.Ws.Search
 	switch {
 	case s.Running && !s.Done:
 		s.toEditor = s.gen.Count()
 	case !s.CanOpenSearchEditor():
-		a.Ws.Toast = i18n.T("没有能打开的搜索结果")
+		sm.a.Ws.Toast = i18n.T("没有能打开的搜索结果")
 	default:
-		a.openSearchEditor()
+		sm.openSearchEditor()
 	}
 }
 
 // SearchToEditor 是搜索框里的 ⌥⏎：按框里的条件搜（框里的就是显示着的结果就不重搜），搜完开成搜索编辑器。
-func (a *App) SearchToEditor() {
-	s := &a.Ws.Search
+func (sm SearchMod) SearchToEditor() {
+	s := &sm.a.Ws.Search
 	switch {
 	case s.Query.Text == "":
 		return
 	case s.Running && !s.typing.pending(): // 正在搜的就是框里的
 		s.toEditor = s.gen.Count()
 	case s.typing.pending() || !s.Done || EntryOf(s.Query) != EntryOf(s.resQ):
-		a.SearchSubmitted()
+		sm.SearchSubmitted()
 		s.toEditor = s.gen.Count()
 	default:
-		a.noteSearch(s.Query)
-		a.OpenSearchEditor()
+		sm.noteSearch(s.Query)
+		sm.OpenSearchEditor()
 	}
 }
 
 // openSearchEditor 照搜索页的结果开（或重写）搜索编辑器标签，键盘给它。
-func (a *App) openSearchEditor() {
-	s := &a.Ws.Search
+func (sm SearchMod) openSearchEditor() {
+	s := &sm.a.Ws.Search
 	if s.Res.Err != nil || len(s.Rows) == 0 {
-		a.Ws.Toast = i18n.T("没有能打开的搜索结果")
+		sm.a.Ws.Toast = i18n.T("没有能打开的搜索结果")
 		return
 	}
 	res := s.Res
@@ -116,17 +116,17 @@ func (a *App) openSearchEditor() {
 		src.scope = &cp
 	}
 	d := docs.NewSearchDoc(searchDocTitle(src.q))
-	if old := a.reuse(d.Key(), true); old != nil {
+	if old := sm.a.Ed().reuse(d.Key(), true); old != nil {
 		d = old
 		if o := searchSrcOf(d); o != nil {
 			o.stop()
 		}
 	} else {
-		a.addDoc(d, true)
+		sm.a.Ed().addDoc(d, true)
 	}
-	d.Search.Src, d.Search.Lines = src, a.Ws.Search.EditorLines
-	a.fillSearchDoc(d)
-	a.RequestFocus(FocusEditor)
+	d.Search.Src, d.Search.Lines = src, sm.a.Ws.Search.EditorLines
+	sm.fillSearchDoc(d)
+	sm.a.Win().RequestFocus(FocusEditor)
 }
 
 // searchDocTitle 是搜索编辑器标签的名字：搜索: foo（换行画成 ⏎，太长截到 40 个字）。
@@ -144,7 +144,7 @@ func shortQuery(text string, n int) string {
 }
 
 // fillSearchDoc 在后台按标签记着的结果和上下文行数重读文件、生成文字，回来放进标签（第一次之前是"读取中"）。
-func (a *App) fillSearchDoc(d *docs.Doc) {
+func (sm SearchMod) fillSearchDoc(d *docs.Doc) {
 	src := searchSrcOf(d)
 	if src == nil {
 		return
@@ -162,7 +162,7 @@ func (a *App) fillSearchDoc(d *docs.Doc) {
 		text string
 		hits []docs.SearchHit
 	}
-	core.Go(wsScope(a), func(context.Context) (docText, error) {
+	core.Go(wsScope(sm.a), func(context.Context) (docText, error) {
 		text, hits := SearchEditorText(res, q, scope, dismissed, n, diskLines(q))
 		return docText{text, hits}, nil
 	}, func(t docText, err error) {
@@ -192,14 +192,14 @@ func diskLines(q search.Query) func(root, rel string) []string {
 
 // ResearchSearchDoc 是搜索编辑器顶栏的"重新搜索"：按标签记的条件和范围在后台重搜，搜完重写标签（光标留在原来那行）。
 // 范围那个仓库已经不在列表里了就改成搜全部。
-func (a *App) ResearchSearchDoc(d *docs.Doc) {
+func (sm SearchMod) ResearchSearchDoc(d *docs.Doc) {
 	src := searchSrcOf(d)
 	if src == nil || src.running {
 		return
 	}
-	roots, gone := a.rootsIn(src.scope)
+	roots, gone := sm.rootsIn(src.scope)
 	if gone {
-		a.Ws.Toast = i18n.Tf("%s 已经不在列表里了，改成搜全部", src.scope.Repo)
+		sm.a.Ws.Toast = i18n.Tf("%s 已经不在列表里了，改成搜全部", src.scope.Repo)
 		src.scope = nil
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -210,7 +210,7 @@ func (a *App) ResearchSearchDoc(d *docs.Doc) {
 	if src.scope != nil {
 		scope = src.scope.Label()
 	}
-	up := a.W.Update
+	up := sm.a.W.Update
 	// 不用 core.Go：回主线程之后还要在这个 goroutine 里收一次内存（FreeOSMemory 不能在主线程上跑）
 	core.Spawn(func() {
 		res := search.Search(ctx, roots, q)
@@ -234,31 +234,31 @@ func (a *App) ResearchSearchDoc(d *docs.Doc) {
 }
 
 // SetSearchLines 是顶栏"上下文 N 行"菜单：记在窗口上（之后开的搜索编辑器也用它，不存设置），重写这个标签。
-func (a *App) SetSearchLines(d *docs.Doc, n int) {
-	a.Ws.Search.EditorLines = n
+func (sm SearchMod) SetSearchLines(d *docs.Doc, n int) {
+	sm.a.Ws.Search.EditorLines = n
 	if d.Search.Lines == n {
 		return
 	}
 	d.Search.Lines = n
-	a.fillSearchDoc(d)
+	sm.fillSearchDoc(d)
 }
 
 // OpenSearchHit 打开搜索编辑器里 offset 所在那一行指向的文件（预览标签）：匹配行选中那一处，上下文行、文件名那行只跳到那一行。
-func (a *App) OpenSearchHit(d *docs.Doc, offset int) {
+func (sm SearchMod) OpenSearchHit(d *docs.Doc, offset int) {
 	h, m, ok := d.HitAt(offset)
 	if !ok {
 		return
 	}
-	r := a.RepoFor(h.Root)
+	r := sm.a.RepoFor(h.Root)
 	if r == nil {
-		a.Ws.Toast = i18n.Tf("%s 已经不在列表里了", filepath.Base(h.Root))
+		sm.a.Ws.Toast = i18n.Tf("%s 已经不在列表里了", filepath.Base(h.Root))
 		return
 	}
 	j := docs.Jump{Line: h.Line}
 	if m != nil {
 		j.Col, j.Len = m.Col, m.Len
 	}
-	a.OpenAt(r, h.Path, j, false)
+	sm.a.Ed().OpenAt(r, h.Path, j, false)
 }
 
 // SearchEditorText 生成搜索编辑器的文字和每一行指向的地方（下标是行号）。res 里只有要显示的几处（按仓库、路径、行排好），

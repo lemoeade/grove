@@ -19,22 +19,22 @@ import (
 
 // sessionKey 是这个工作区在 state.json 里的键：工作区文件的绝对路径；空工作区没有会话，是 ""
 // （filepath.Abs("") 是当前目录，会撞上把它当工作区打开过的会话）。
-func (a *App) sessionKey() string {
-	if a.Ws.WsPath == "" {
+func (sp SpaceMod) sessionKey() string {
+	if sp.a.Ws.WsPath == "" {
 		return ""
 	}
-	if abs, err := filepath.Abs(a.Ws.WsPath); err == nil {
+	if abs, err := filepath.Abs(sp.a.Ws.WsPath); err == nil {
 		return abs
 	}
-	return filepath.Clean(a.Ws.WsPath)
+	return filepath.Clean(sp.a.Ws.WsPath)
 }
 
 // session 是现在的样子。
-func (a *App) session() *workspace.Session {
-	s := &workspace.Session{Active: -1, Added: slices.Clone(a.Ws.Added), Hidden: slices.Clone(a.Ws.Hidden)}
-	cur := a.CurrentDoc()
+func (sp SpaceMod) session() *workspace.Session {
+	s := &workspace.Session{Active: -1, Added: slices.Clone(sp.a.Ws.Added), Hidden: slices.Clone(sp.a.Ws.Hidden)}
+	cur := sp.a.Ed().CurrentDoc()
 	idx := map[*docs.Doc]int{}
-	for _, d := range a.AllDocs() {
+	for _, d := range sp.a.Ed().AllDocs() {
 		t, ok := sessionTab(d)
 		if !ok || len(s.Tabs) == workspace.MaxTabs {
 			continue
@@ -45,13 +45,13 @@ func (a *App) session() *workspace.Session {
 		idx[d] = len(s.Tabs)
 		s.Tabs = append(s.Tabs, t)
 	}
-	s.Layout = a.layout(idx)
-	p := a.keptPanels()
+	s.Layout = sp.a.Ed().layout(idx)
+	p := sp.a.keptPanels()
 	s.Panels = &p
-	if r := a.Current(); r != nil {
+	if r := sp.a.Current(); r != nil {
 		s.Repo = r.Root
 	}
-	for _, r := range a.Ws.Repos {
+	for _, r := range sp.a.Ws.Repos {
 		if r.Expanded {
 			s.Open = append(s.Open, r.Root)
 		}
@@ -62,7 +62,7 @@ func (a *App) session() *workspace.Session {
 			s.Dirs[r.Root] = dirs
 		}
 		r.Panel.save(s, r.Root)
-		if ts := a.sessionTerms(r); ts != nil {
+		if ts := sp.a.Term().sessionTerms(r); ts != nil {
 			if s.Terms == nil {
 				s.Terms = map[string]*workspace.Terms{}
 			}
@@ -115,8 +115,8 @@ var changeKinds = map[git.Kind]string{git.Staged: "staged", git.Unstaged: "unsta
 	git.InCommit: "commit", git.Conflict: "conflict"}
 
 // gitTab 重开会话里的一个历史版本或 Diff 标签；仓库不在列表里、不是 Git 仓库、记的东西不全的为 nil。
-func (a *App) gitTab(t workspace.Tab) *docs.Doc {
-	r, c := a.RepoFor(t.Repo), t.Change
+func (sp SpaceMod) gitTab(t workspace.Tab) *docs.Doc {
+	r, c := sp.a.RepoFor(t.Repo), t.Change
 	if r == nil || r.Plain || c == nil || c.Path == "" || len(c.Code) > 1 || !inGit(r.Root) {
 		return nil
 	}
@@ -136,9 +136,9 @@ func (a *App) gitTab(t workspace.Tab) *docs.Doc {
 	ch.Kind = git.Kind(kind)
 	switch {
 	case t.Kind == workspace.TabVersion && ch.Kind == git.InCommit:
-		return a.OpenVersion(r, ch)
+		return sp.a.Ed().OpenVersion(r, ch)
 	case t.Kind == workspace.TabDiff:
-		return a.OpenDiff(r, ch, true)
+		return sp.a.Ed().OpenDiff(r, ch, true)
 	}
 	return nil
 }
@@ -159,11 +159,11 @@ func inGit(dir string) bool {
 }
 
 // restoreTree 放回当前仓库和文件树的展开状态（New 里，仓库列表建好之后）。
-func (a *App) restoreTree(s *workspace.Session) {
-	if i := slices.IndexFunc(a.Ws.Repos, func(r *Repo) bool { return r.Root == s.Repo }); i >= 0 {
-		a.Ws.Selected = i
+func (sp SpaceMod) restoreTree(s *workspace.Session) {
+	if i := slices.IndexFunc(sp.a.Ws.Repos, func(r *Repo) bool { return r.Root == s.Repo }); i >= 0 {
+		sp.a.Ws.Selected = i
 	}
-	for _, r := range a.Ws.Repos {
+	for _, r := range sp.a.Ws.Repos {
 		r.Expanded = slices.Contains(s.Open, r.Root)
 		for _, d := range s.Dirs[r.Root] {
 			r.Files.SetOpen(d, true)
@@ -176,20 +176,20 @@ func (a *App) restoreTree(s *workspace.Session) {
 // restoreTabs 重新打开上次的标签（Start 里）：磁盘上已经没有的文件、仓库不在了的历史版本和 Diff 跳过；光标读完再放，
 // 滚动等编辑器第一次排好版再滚（界面里看 Doc.Top）。‹ › 的历史从当前标签重新开始，
 // "最近打开"的顺序不因为这次重开而变。编辑器区的终端按号对上仓库的 Terms，对不上的标签丢掉、对不上的终端放回底栏。
-func (a *App) restoreTabs() {
-	defer a.settleEdTerms()
-	s := a.Ws.saved
+func (sp SpaceMod) restoreTabs() {
+	defer sp.a.Term().settleEdTerms()
+	s := sp.a.Ws.saved
 	if s == nil || len(s.Tabs) == 0 {
 		return
 	}
-	recent := slices.Clone(a.W.Shared.Recent)
+	recent := slices.Clone(sp.a.W.Shared.Recent)
 	var active *docs.Doc
 	opened := make([]*docs.Doc, len(s.Tabs))
 	seen := map[string]*docs.Doc{} // 文件标签的路径 → 第一次开的那份：再出现就是它的镜像
 	for i, t := range s.Tabs {
 		var d *docs.Doc
 		if t.Kind == workspace.TabTerm {
-			if d = a.restoreTermDoc(t); d != nil {
+			if d = sp.a.Term().restoreTermDoc(t); d != nil {
 				opened[i] = d
 				if i == s.Active {
 					active = d
@@ -200,12 +200,12 @@ func (a *App) restoreTabs() {
 		mirror := false
 		switch first := seen[t.Path]; {
 		case t.Kind != "":
-			d = a.gitTab(t)
+			d = sp.gitTab(t)
 		case first != nil && !first.Hex && first.Kind == docs.File:
-			d, mirror = a.mirrorOf(first), true
+			d, mirror = sp.a.Ed().mirrorOf(first), true
 		default:
 			if fi, err := os.Stat(t.Path); err == nil && !fi.IsDir() {
-				d = a.OpenPath(t.Path)
+				d = sp.a.Ed().OpenPath(t.Path)
 				seen[t.Path] = d
 			}
 		}
@@ -214,10 +214,10 @@ func (a *App) restoreTabs() {
 		}
 		opened[i] = d
 		if !mirror { // 镜像的编码、十六进制跟着第一份
-			a.reopenAs(d, textenc.Encoding(t.Enc))
+			sp.a.Ed().reopenAs(d, textenc.Encoding(t.Enc))
 			if t.Hex && !d.Hex && (d.Kind == docs.File || d.Kind == docs.Version) { // 照十六进制开（二进制读好了自己就是）
 				d.Hex, d.Buf, d.Image = true, nil, nil
-				a.readDoc(d, true)
+				sp.a.Ed().readDoc(d, true)
 			}
 		}
 		restoreLook(d, t.Lang, t.Indent)
@@ -231,11 +231,11 @@ func (a *App) restoreTabs() {
 			active = d
 		}
 	}
-	a.W.Shared.Recent = recent
-	a.restoreLayout(s.Layout, opened)
-	a.Ws.Editor.restored(active)
-	if d := a.CurrentDoc(); d != nil {
-		a.visit(d.Key())
-		a.syncChangeSel()
+	sp.a.W.Shared.Recent = recent
+	sp.a.Ed().restoreLayout(s.Layout, opened)
+	sp.a.Ws.Editor.restored(active)
+	if d := sp.a.Ed().CurrentDoc(); d != nil {
+		sp.a.Ed().visit(d.Key())
+		sp.a.Git().syncChangeSel()
 	}
 }

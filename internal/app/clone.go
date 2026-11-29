@@ -114,23 +114,23 @@ func CloneProgress(s string) (text string, pct int, ok bool) {
 }
 
 // OpenClone 打开克隆对话框：剪贴板里像 git 地址就预填，放到上次克隆的目录，没有就第一个仓库的父目录、再没有就家目录。
-func (a *App) OpenClone() {
-	d := &CloneDialog{Parent: tildePath(a.cloneParent())}
-	if s := strings.TrimSpace(a.W.Proc.ReadClipboard()); LooksGitURL(s) {
+func (om OpsMod) OpenClone() {
+	d := &CloneDialog{Parent: tildePath(om.cloneParent())}
+	if s := strings.TrimSpace(om.a.W.Proc.ReadClipboard()); LooksGitURL(s) {
 		d.URL, d.Prefilled = s, true
 	}
 	d.Sync()
-	a.ShowDialog(d)
+	om.a.Win().ShowDialog(d)
 }
 
 // CloneDlg 是开着的克隆对话框，没开为 nil。
-func (a *App) CloneDlg() *CloneDialog { return Top[*CloneDialog](a) }
+func (om OpsMod) CloneDlg() *CloneDialog { return Top[*CloneDialog](om.a) }
 
-func (a *App) cloneParent() string {
-	if p := a.W.Shared.CloneDir; p != "" && isDir(p) {
+func (om OpsMod) cloneParent() string {
+	if p := om.a.W.Shared.CloneDir; p != "" && isDir(p) {
 		return p
 	}
-	for _, r := range a.Ws.Repos {
+	for _, r := range om.a.Ws.Repos {
 		if p := filepath.Dir(r.Root); isDir(p) {
 			return p
 		}
@@ -140,14 +140,14 @@ func (a *App) cloneParent() string {
 }
 
 // ChooseCloneParent 弹系统的选目录对话框选"放到"（对话框里的"选择…"）；对话框会阻塞，所以在 goroutine 里开。
-func (a *App) ChooseCloneParent() {
-	win, open := a.W.Win, a.W.Host.OpenDialog
-	d := a.CloneDlg()
+func (om OpsMod) ChooseCloneParent() {
+	win, open := om.a.W.Win, om.a.W.Host.OpenDialog
+	d := om.CloneDlg()
 	if d == nil {
 		return
 	}
 	def := typedPath(strings.TrimSpace(d.Parent))
-	core.Go(wsScope(a), func(context.Context) ([]string, error) {
+	core.Go(wsScope(om.a), func(context.Context) ([]string, error) {
 		return open(mygo.OpenDialogOptions{
 			Parent:      win,
 			Title:       i18n.T("克隆到"),
@@ -160,7 +160,7 @@ func (a *App) ChooseCloneParent() {
 		if err != nil || len(paths) == 0 {
 			return
 		}
-		if a.Shown(d) {
+		if om.a.Win().Shown(d) {
 			d.Parent = tildePath(paths[0])
 		}
 	})
@@ -203,8 +203,8 @@ func (d *CloneDialog) Command() string {
 }
 
 // CloneErrs 是对话框里的红字：父目录不在、目录名不合法 / 已经有了而且不空 / 正在往那里克隆。空的不算错（按钮灰着就行）。
-func (a *App) CloneErrs() (parentErr, nameErr string) {
-	d := a.CloneDlg()
+func (om OpsMod) CloneErrs() (parentErr, nameErr string) {
+	d := om.CloneDlg()
 	if d == nil {
 		return
 	}
@@ -217,7 +217,7 @@ func (a *App) CloneErrs() (parentErr, nameErr string) {
 	case strings.ContainsAny(name, "/\\") || name == "." || name == "..":
 		nameErr = i18n.T("目录名里不能有 /")
 	case parentErr != "" || parent == "":
-	case slices.ContainsFunc(a.Ws.Net.Clones, func(c *Clone) bool { return c.Dest == d.Dest() }):
+	case slices.ContainsFunc(om.a.Ws.Net.Clones, func(c *Clone) bool { return c.Dest == d.Dest() }):
 		nameErr = i18n.T("正在往这个目录克隆")
 	case !emptyOrMissing(d.Dest()):
 		nameErr = i18n.T("已经有这个目录了，而且不是空的")
@@ -226,22 +226,22 @@ func (a *App) CloneErrs() (parentErr, nameErr string) {
 }
 
 // CloneReady 是能不能点"克隆"。
-func (a *App) CloneReady() bool {
-	d := a.CloneDlg()
+func (om OpsMod) CloneReady() bool {
+	d := om.CloneDlg()
 	if d == nil {
 		return false
 	}
-	p, n := a.CloneErrs()
+	p, n := om.CloneErrs()
 	return strings.TrimSpace(d.URL) != "" && d.Dest() != "" && p == "" && n == ""
 }
 
 // StartClone 按对话框里填的开始克隆（点了"克隆"或 ⏎）。
-func (a *App) StartClone() {
-	if !a.CloneReady() {
+func (om OpsMod) StartClone() {
+	if !om.CloneReady() {
 		return
 	}
-	d := a.CloneDlg()
-	a.Dismiss(d)
+	d := om.CloneDlg()
+	om.a.Win().Dismiss(d)
 	cl := &Clone{URL: strings.TrimSpace(d.URL), Parent: typedPath(strings.TrimSpace(d.Parent)), Name: strings.TrimSpace(d.Name),
 		Dest: d.Dest(), Sub: d.Sub, Text: i18n.T("连接中…"), Pct: -1}
 	_, err := os.Stat(cl.Dest)
@@ -253,10 +253,10 @@ func (a *App) StartClone() {
 	args = append(args, "--", cl.URL, cl.Name)
 	ctx, cancel := context.WithCancel(context.Background())
 	cl.cancel = cancel
-	up := a.W.Update
-	cl.ask = a.askRegister(nil, cl.Name, up)
+	up := om.a.W.Update
+	cl.ask = om.askRegister(nil, cl.Name, up)
 	env := askEnv(cl.ask)
-	a.Ws.Net.Clones = append(a.Ws.Net.Clones, cl)
+	om.a.Ws.Net.Clones = append(om.a.Ws.Net.Clones, cl)
 	core.Spawn(func() { // 不用 core.Go：一路推进度要回主线程好几次
 		var last time.Time
 		out, err := git.RunStream(ctx, cl.Parent, env, cl.ask.keep, func(s string) {
@@ -272,15 +272,15 @@ func (a *App) StartClone() {
 			os.RemoveAll(cl.Dest)
 		}
 		up(func() {
-			a.askDone(cl.ask)
-			a.cloneDone(cl, out, err)
+			om.askDone(cl.ask)
+			om.cloneDone(cl, out, err)
 		})
 	})
 }
 
 // cloneDone 是克隆跑完（主线程）：成功的加进列表并选中，失败的出错框（带 git.Explain 的说明），取消的只 toast。
-func (a *App) cloneDone(cl *Clone, out string, err error) {
-	a.Ws.Net.Clones = slices.DeleteFunc(a.Ws.Net.Clones, func(c *Clone) bool { return c == cl })
+func (om OpsMod) cloneDone(cl *Clone, out string, err error) {
+	om.a.Ws.Net.Clones = slices.DeleteFunc(om.a.Ws.Net.Clones, func(c *Clone) bool { return c == cl })
 	if cl.ask.canceled && err != nil {
 		err = git.ErrCanceled
 	}
@@ -288,28 +288,28 @@ func (a *App) cloneDone(cl *Clone, out string, err error) {
 	label := i18n.Tf("克隆 %s", cl.Name)
 	switch {
 	case errors.Is(err, git.ErrCanceled):
-		a.Log(nil, cmd, canceledText(out, label, nil), true)
-		a.Ws.Toast = i18n.Tf("已取消：%s", label)
+		om.a.Log(nil, cmd, canceledText(out, label, nil), true)
+		om.a.Ws.Toast = i18n.Tf("已取消：%s", label)
 	case err != nil:
-		a.Log(nil, cmd, logText(out, err), true)
-		a.Fail(i18n.T("克隆失败"), err)
+		om.a.Log(nil, cmd, logText(out, err), true)
+		om.a.Fail(i18n.T("克隆失败"), err)
 	default:
-		a.Log(nil, cmd, logText(out, nil), false)
-		a.W.Shared.CloneDir = cl.Parent
-		if a.Ws.WsPath == "" { // 空工作区没有可以加进去的工作区：把克隆下来的当工作区打开
-			a.MarkDirty()
-			a.OpenWorkspace(cl.Dest)
-		} else if err := a.AddRepoDir(cl.Dest); err != nil {
-			a.Fail(i18n.T("克隆好了，加进列表失败"), err)
+		om.a.Log(nil, cmd, logText(out, nil), false)
+		om.a.W.Shared.CloneDir = cl.Parent
+		if om.a.Ws.WsPath == "" { // 空工作区没有可以加进去的工作区：把克隆下来的当工作区打开
+			om.a.MarkDirty()
+			om.a.Space().OpenWorkspace(cl.Dest)
+		} else if err := om.a.Repos().AddRepoDir(cl.Dest); err != nil {
+			om.a.Fail(i18n.T("克隆好了，加进列表失败"), err)
 			break
 		}
-		a.Ws.Toast = i18n.Tf("已克隆 %s", cl.Name)
+		om.a.Ws.Toast = i18n.Tf("已克隆 %s", cl.Name)
 	}
-	a.writesStopped()
+	om.a.Space().writesStopped()
 }
 
 // CancelClone 取消一个克隆（占位行的 ✕、右键）：git 的进程组结束，建了一半的目录删掉。
-func (a *App) CancelClone(cl *Clone) {
+func (om OpsMod) CancelClone(cl *Clone) {
 	if cl.cancel != nil {
 		cl.cancel()
 	}

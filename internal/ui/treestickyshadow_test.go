@@ -22,17 +22,17 @@ func TestTreeStickyShadow(t *testing.T) {
 	}
 	r.Commit("init")
 	a, tt, wait := newUI(t, testutil.Workspace(t, r.Root), "")
-	a.ShowSidebar(workspace.ModeFiles)
+	a.Ed().ShowSidebar(workspace.ModeFiles)
 	repo := a.Ws.Repos[0]
 	if !repo.Expanded {
-		a.ToggleRepo(repo)
+		a.Tree().ToggleRepo(repo)
 	}
-	a.EnsureFiles(repo)
+	a.Tree().EnsureFiles(repo)
 	wait("文件列表", func() bool { return repo.Files.Loaded })
 	repo.Files.Reveal("internal/ui/f00_test.go")
 	tt.Frame()
 	uitest.SetTreeSel(a, -1)
-	rows := a.TreeRows()
+	rows := a.Tree().TreeRows()
 	target := -1
 	for i, row := range rows {
 		if !row.Root && row.Path == "internal/ui/f30_test.go" {

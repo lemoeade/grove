@@ -255,17 +255,21 @@ func checker(p *wui.Painter, r, vis wui.Rect, dark bool) {
 	})
 }
 
-// svgPreviewActs 是 svgPreview 要应用做的事（*app.App 满足它）。
-type svgPreviewActs interface {
+// svgPreviewMDActs 是 svgPreview 要Markdown 模块做的事（app.MDMod 满足它）。
+type svgPreviewMDActs interface {
 	CanHex(d *docs.Doc) bool
-	DropFocus(to app.FocusTarget)
 	SetHex(d *docs.Doc, on bool)
+}
+
+// svgPreviewWinActs 是 svgPreview 要窗口模块做的事（app.WinMod 满足它）。
+type svgPreviewWinActs interface {
+	DropFocus(to app.FocusTarget)
 	TakeFocus(to app.FocusTarget) bool
 }
 
 // svgPreview 是 SVG 的预览（⇧⌘V）：按缓冲区现在的文字画，改了跟着变；解析失败上面一条红字、画布上留着上一张；
 // 里面有 mygo 画不出来的元素（文字、内嵌 HTML、内嵌图）淡淡地说一句。
-func svgPreview(act svgPreviewActs, c *wui.Context, d *docs.Doc, focused bool) {
+func svgPreview(actMD svgPreviewMDActs, actWin svgPreviewWinActs, c *wui.Context, d *docs.Doc, focused bool) {
 	t := c.Theme()
 	img, errText, missing := svgParsed(d)
 	if errText != "" {
@@ -292,12 +296,12 @@ func svgPreview(act svgPreviewActs, c *wui.Context, d *docs.Doc, focused bool) {
 	}
 	if img == nil {
 		if focused {
-			act.DropFocus(app.FocusEditor)
+			actWin.DropFocus(app.FocusEditor)
 		}
 		message(c, iconImage, i18n.T("SVG 画不出来"), app.KeyHint("view.markdownPreview", "改好源码（%s 回去）后这里跟着变", "改好源码后这里跟着变"), t.TextMuted)
 		return
 	}
-	imageView(act.CanHex, act.SetHex, act.TakeFocus, c, d, img, focused)
+	imageView(actMD.CanHex, actMD.SetHex, actWin.TakeFocus, c, d, img, focused)
 }
 
 // imageDiff 是图片的 diff（工作区、暂存区、提交里的改动）：左边旧的、右边新的，一起缩放、各自滚动；

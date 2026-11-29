@@ -93,8 +93,8 @@ func TestCloneDialogPrefill(t *testing.T) {
 	clip := "git@github.com:octo/hello.git"
 	a.W.Proc.ReadClipboard = func() string { return clip }
 
-	a.OpenClone()
-	d := a.CloneDlg()
+	a.Ops().OpenClone()
+	d := a.Ops().CloneDlg()
 	if d == nil || d.URL != clip || !d.Prefilled || d.Name != "hello" || untilde(d.Parent) != filepath.Dir(root) {
 		t.Fatalf("预填：%+v", *d)
 	}
@@ -113,41 +113,41 @@ func TestCloneDialogPrefill(t *testing.T) {
 
 	parent := t.TempDir()
 	d.Parent = parent
-	if p, n := a.CloneErrs(); p != "" || n != "" || !a.CloneReady() {
+	if p, n := a.Ops().CloneErrs(); p != "" || n != "" || !a.Ops().CloneReady() {
 		t.Fatalf("能克隆的：%q %q", p, n)
 	}
 	d.Parent = filepath.Join(parent, "nope")
-	if p, _ := a.CloneErrs(); p != "没有这个目录" || a.CloneReady() {
+	if p, _ := a.Ops().CloneErrs(); p != "没有这个目录" || a.Ops().CloneReady() {
 		t.Errorf("父目录不在：%q", p)
 	}
 	d.Parent, d.Name = parent, "a/b"
-	if _, n := a.CloneErrs(); n != "目录名里不能有 /" {
+	if _, n := a.Ops().CloneErrs(); n != "目录名里不能有 /" {
 		t.Errorf("目录名带 /：%q", n)
 	}
 	d.Name = "mine"
 	os.Mkdir(filepath.Join(parent, "mine"), 0o755)
-	if _, n := a.CloneErrs(); n != "" {
+	if _, n := a.Ops().CloneErrs(); n != "" {
 		t.Errorf("空目录应能克隆进去：%q", n)
 	}
 	os.WriteFile(filepath.Join(parent, "mine", "x"), nil, 0o644)
-	if _, n := a.CloneErrs(); n != "已经有这个目录了，而且不是空的" || a.CloneReady() {
+	if _, n := a.Ops().CloneErrs(); n != "已经有这个目录了，而且不是空的" || a.Ops().CloneReady() {
 		t.Errorf("不空的目录：%q", n)
 	}
 	d.URL = ""
 	d.Name = "fresh"
-	if p, n := a.CloneErrs(); p != "" || n != "" || a.CloneReady() {
-		t.Errorf("没填地址：%q %q %v", p, n, a.CloneReady())
+	if p, n := a.Ops().CloneErrs(); p != "" || n != "" || a.Ops().CloneReady() {
+		t.Errorf("没填地址：%q %q %v", p, n, a.Ops().CloneReady())
 	}
 
 	clip = "hello world"
-	a.OpenClone()
-	if a.CloneDlg().URL != "" || a.CloneDlg().Prefilled || a.CloneDlg().Name != "" {
-		t.Errorf("剪贴板不是地址也预填了：%+v", a.CloneDlg())
+	a.Ops().OpenClone()
+	if a.Ops().CloneDlg().URL != "" || a.Ops().CloneDlg().Prefilled || a.Ops().CloneDlg().Name != "" {
+		t.Errorf("剪贴板不是地址也预填了：%+v", a.Ops().CloneDlg())
 	}
 	a.W.Shared.CloneDir = parent
-	a.OpenClone()
-	if untilde(a.CloneDlg().Parent) != parent {
-		t.Errorf("没放到上次克隆的目录：%q", a.CloneDlg().Parent)
+	a.Ops().OpenClone()
+	if untilde(a.Ops().CloneDlg().Parent) != parent {
+		t.Errorf("没放到上次克隆的目录：%q", a.Ops().CloneDlg().Parent)
 	}
 }
 
@@ -164,19 +164,19 @@ func TestCloneRuns(t *testing.T) {
 	a, wait := newTestAppIn(t, ws, stateDir)
 	parent := t.TempDir()
 
-	a.ShowDialog(&CloneDialog{URL: "file://" + src.Root, Parent: parent})
-	a.CloneDlg().Sync()
-	if a.CloneDlg().Name != "src" || !a.CloneReady() {
-		t.Fatalf("对话框：%+v", a.CloneDlg())
+	a.Win().ShowDialog(&CloneDialog{URL: "file://" + src.Root, Parent: parent})
+	a.Ops().CloneDlg().Sync()
+	if a.Ops().CloneDlg().Name != "src" || !a.Ops().CloneReady() {
+		t.Fatalf("对话框：%+v", a.Ops().CloneDlg())
 	}
-	a.StartClone()
-	if a.CloneDlg() != nil || len(a.Ws.Net.Clones) != 1 || !slices.Contains(a.WritesRunning(), "克隆 src") {
-		t.Fatalf("开始后：对话框 %v，占位 %d，在跑 %v", a.CloneDlg() != nil, len(a.Ws.Net.Clones), a.WritesRunning())
+	a.Ops().StartClone()
+	if a.Ops().CloneDlg() != nil || len(a.Ws.Net.Clones) != 1 || !slices.Contains(a.Ops().WritesRunning(), "克隆 src") {
+		t.Fatalf("开始后：对话框 %v，占位 %d，在跑 %v", a.Ops().CloneDlg() != nil, len(a.Ws.Net.Clones), a.Ops().WritesRunning())
 	}
 	wait("克隆完", func() bool { return len(a.Ws.Net.Clones) == 0 })
 	dest := filepath.Join(parent, "src")
-	if a.Alerting() != nil || a.Ws.Toast != "已克隆 src" {
-		t.Fatalf("克隆完：提示 %v %q %q，toast %q", a.Alerting() != nil, a.AlertShown().Msg, a.AlertShown().Detail, a.Ws.Toast)
+	if a.Win().Alerting() != nil || a.Ws.Toast != "已克隆 src" {
+		t.Fatalf("克隆完：提示 %v %q %q，toast %q", a.Win().Alerting() != nil, a.Win().AlertShown().Msg, a.Win().AlertShown().Detail, a.Ws.Toast)
 	}
 	if !slices.ContainsFunc(a.Ws.Repos, func(r *Repo) bool { return git.SamePath(r.Root, dest) }) {
 		t.Fatalf("没进仓库列表：%v", repoRoots(a))
@@ -193,39 +193,39 @@ func TestCloneRuns(t *testing.T) {
 	}
 
 	// 失败：原话里认得出的说一句人话
-	a.ShowDialog(&CloneDialog{URL: "file://" + filepath.Join(t.TempDir(), "nope.git"), Parent: parent})
-	a.CloneDlg().Sync()
-	a.StartClone()
+	a.Win().ShowDialog(&CloneDialog{URL: "file://" + filepath.Join(t.TempDir(), "nope.git"), Parent: parent})
+	a.Ops().CloneDlg().Sync()
+	a.Ops().StartClone()
 	wait("克隆失败", func() bool { return len(a.Ws.Net.Clones) == 0 })
-	if a.Alerting() == nil || a.AlertShown().Title != "克隆失败" || a.AlertShown().Msg != "远程仓库不存在，或者没有权限看它。" || !strings.Contains(a.AlertShown().Detail, "does not appear to be a git repository") {
-		t.Fatalf("失败框：%q %q %q", a.AlertShown().Title, a.AlertShown().Msg, a.AlertShown().Detail)
+	if a.Win().Alerting() == nil || a.Win().AlertShown().Title != "克隆失败" || a.Win().AlertShown().Msg != "远程仓库不存在，或者没有权限看它。" || !strings.Contains(a.Win().AlertShown().Detail, "does not appear to be a git repository") {
+		t.Fatalf("失败框：%q %q %q", a.Win().AlertShown().Title, a.Win().AlertShown().Msg, a.Win().AlertShown().Detail)
 	}
 	if _, err := os.Stat(filepath.Join(parent, "nope")); err == nil {
 		t.Error("失败了还留着目录")
 	}
-	a.Dismiss(a.Alerting())
+	a.Win().Dismiss(a.Win().Alerting())
 	a.Fail("推送失败", errors.New("To h:x\n ! [rejected]        main -> main (fetch first)\nerror: failed to push some refs to 'h:x'\nhint: Updates were rejected\nhint: See git push --help."))
-	if a.AlertShown().Msg != "远程有本地没有的提交：先拉取（或变基到远程）再推送。" || a.AlertShown().Detail != "To h:x\n ! [rejected]        main -> main (fetch first)\nerror: failed to push some refs to 'h:x'" {
-		t.Errorf("推送被拒：%q %q", a.AlertShown().Msg, a.AlertShown().Detail)
+	if a.Win().AlertShown().Msg != "远程有本地没有的提交：先拉取（或变基到远程）再推送。" || a.Win().AlertShown().Detail != "To h:x\n ! [rejected]        main -> main (fetch first)\nerror: failed to push some refs to 'h:x'" {
+		t.Errorf("推送被拒：%q %q", a.Win().AlertShown().Msg, a.Win().AlertShown().Detail)
 	}
 	a.Fail("取消后留下了锁文件", humanErr("仓库里有锁文件：.git/index.lock。"))
-	if a.AlertShown().Msg != "仓库里有锁文件：.git/index.lock。" || a.AlertShown().Detail != "" {
-		t.Errorf("自己写的话也拿去认了：%q %q", a.AlertShown().Msg, a.AlertShown().Detail)
+	if a.Win().AlertShown().Msg != "仓库里有锁文件：.git/index.lock。" || a.Win().AlertShown().Detail != "" {
+		t.Errorf("自己写的话也拿去认了：%q %q", a.Win().AlertShown().Msg, a.Win().AlertShown().Detail)
 	}
-	a.Dismiss(a.Alerting())
+	a.Win().Dismiss(a.Win().Alerting())
 
 	// 空工作区：克隆下来的当工作区打开
 	e, wait2 := newTestAppIn(t, "", t.TempDir())
 	if e.Ws.WsPath != "" {
 		t.Fatalf("不是空工作区：%q", e.Ws.WsPath)
 	}
-	e.ShowDialog(&CloneDialog{URL: "file://" + src.Root, Parent: t.TempDir(), Name: "copy"})
-	e.CloneDlg().Sync()
-	dest2 := e.CloneDlg().Dest()
-	e.StartClone()
+	e.Win().ShowDialog(&CloneDialog{URL: "file://" + src.Root, Parent: t.TempDir(), Name: "copy"})
+	e.Ops().CloneDlg().Sync()
+	dest2 := e.Ops().CloneDlg().Dest()
+	e.Ops().StartClone()
 	wait2("空工作区里克隆完", func() bool { return len(e.Ws.Net.Clones) == 0 && e.Ws.WsPath != "" })
-	if !git.SamePath(e.Ws.WsPath, dest2) || (e.Alerting() != nil) {
-		t.Errorf("空工作区克隆完：工作区 %q（应为 %q），提示 %q", e.Ws.WsPath, dest2, e.AlertShown().Msg)
+	if !git.SamePath(e.Ws.WsPath, dest2) || (e.Win().Alerting() != nil) {
+		t.Errorf("空工作区克隆完：工作区 %q（应为 %q），提示 %q", e.Ws.WsPath, dest2, e.Win().AlertShown().Msg)
 	}
 }
 
@@ -251,21 +251,21 @@ func TestCloneCancel(t *testing.T) {
 printf 'Receiving objects:  45%% (9/20)\r' >&2
 exec sleep 30`)
 
-	a.ShowDialog(&CloneDialog{URL: "ssh://h.test/x.git", Parent: parent})
-	a.CloneDlg().Sync()
-	a.StartClone()
+	a.Win().ShowDialog(&CloneDialog{URL: "ssh://h.test/x.git", Parent: parent})
+	a.Ops().CloneDlg().Sync()
+	a.Ops().StartClone()
 	cl := a.Ws.Net.Clones[0]
 	wait("进度", func() bool { return cl.Text == "接收对象 45%" && cl.Pct == 45 })
-	a.ShowDialog(&CloneDialog{URL: "ssh://h.test/x.git", Parent: parent})
-	a.CloneDlg().Sync()
-	if _, n := a.CloneErrs(); n != "正在往这个目录克隆" {
+	a.Win().ShowDialog(&CloneDialog{URL: "ssh://h.test/x.git", Parent: parent})
+	a.Ops().CloneDlg().Sync()
+	if _, n := a.Ops().CloneErrs(); n != "正在往这个目录克隆" {
 		t.Errorf("同一个目录：%q", n)
 	}
-	a.Dismiss(a.CloneDlg())
-	a.CancelClone(cl)
+	a.Win().Dismiss(a.Ops().CloneDlg())
+	a.Ops().CancelClone(cl)
 	wait("取消完", func() bool { return len(a.Ws.Net.Clones) == 0 })
-	if a.Alerting() != nil || a.Ws.Toast != "已取消：克隆 x" {
-		t.Fatalf("取消后：提示 %v %q，toast %q", a.Alerting() != nil, a.AlertShown().Msg, a.Ws.Toast)
+	if a.Win().Alerting() != nil || a.Ws.Toast != "已取消：克隆 x" {
+		t.Fatalf("取消后：提示 %v %q，toast %q", a.Win().Alerting() != nil, a.Win().AlertShown().Msg, a.Ws.Toast)
 	}
 	if _, err := os.Stat(filepath.Join(parent, "x")); err == nil {
 		t.Error("取消了还留着目录")
@@ -277,17 +277,17 @@ exec sleep 30`)
 	fakeSSH(t, `"$SSH_ASKPASS" "git@h.test's password: " >/dev/null || { echo "git@h.test: Permission denied (publickey,password)." >&2; exit 255; }
 exec sleep 30`)
 	a.Ws.Toast = ""
-	a.ShowDialog(&CloneDialog{URL: "ssh://git@h.test/y.git", Parent: parent})
-	a.CloneDlg().Sync()
-	a.StartClone()
+	a.Win().ShowDialog(&CloneDialog{URL: "ssh://git@h.test/y.git", Parent: parent})
+	a.Ops().CloneDlg().Sync()
+	a.Ops().StartClone()
 	wait("凭据框", func() bool { return len(All[*CredReq](a)) == 1 })
-	if q := a.Cred(); q.Repo != "y" || q.Kind != askpass.Other {
+	if q := a.Ops().Cred(); q.Repo != "y" || q.Kind != askpass.Other {
 		t.Fatalf("克隆的凭据框：%q %+v", q.Repo, q.Prompt)
 	}
-	a.AnswerCred(false)
+	a.Ops().AnswerCred(false)
 	wait("取消完", func() bool { return len(a.Ws.Net.Clones) == 0 })
-	if a.Alerting() != nil || a.Ws.Toast != "已取消：克隆 y" {
-		t.Fatalf("凭据框取消后：提示 %v %q，toast %q", a.Alerting() != nil, a.AlertShown().Msg, a.Ws.Toast)
+	if a.Win().Alerting() != nil || a.Ws.Toast != "已取消：克隆 y" {
+		t.Fatalf("凭据框取消后：提示 %v %q，toast %q", a.Win().Alerting() != nil, a.Win().AlertShown().Msg, a.Ws.Toast)
 	}
 	if _, err := os.Stat(filepath.Join(parent, "y")); err == nil {
 		t.Error("取消了还留着目录")

@@ -176,7 +176,7 @@ func TestKeybindingsApply(t *testing.T) {
 func TestKeybindingsFile(t *testing.T) {
 	resetKeys(t)
 	a, _ := newTestApp(t, t.TempDir())
-	p := a.KeybindingsPath()
+	p := a.Prefs().KeybindingsPath()
 	if p != filepath.Join(a.W.StateDir, "keybindings.json") {
 		t.Fatalf("KeybindingsPath = %q", p)
 	}
@@ -196,13 +196,13 @@ func TestKeybindingsFile(t *testing.T) {
 	}
 	pal, push := mustFind(t, "palette.commands"), mustFind(t, "git.push")
 
-	a.LoadKeybindings() // 没有文件：全默认
+	a.Prefs().LoadKeybindings() // 没有文件：全默认
 	if len(KeyErrors()) != 0 || KeysCustomized() || pal.Key != ui.KeyP {
 		t.Fatalf("没有文件该是全默认：%q", KeyErrors())
 	}
 
 	write("// 我的快捷键\n[\n  {\"command\": \"palette.commands\", \"key\": \"cmd+shift+f6\"}, /* 面板 */\n  {\"command\": \"nope\", \"key\": \"cmd+1\"},\n]\n")
-	a.LoadKeybindings()
+	a.Prefs().LoadKeybindings()
 	if pal.Key != ui.KeyF6 || len(KeyErrors()) != 1 || !KeysCustomized() {
 		t.Fatalf("带注释的文件：%v，看不懂的 %q", pal.Key, KeyErrors())
 	}
@@ -211,7 +211,7 @@ func TestKeybindingsFile(t *testing.T) {
 	}
 
 	// 改一条：看不懂的条目原样留着，新的接在后面
-	a.SetKeybinding(push, ui.Super|ui.Shift, ui.KeyF5)
+	a.Prefs().SetKeybinding(push, ui.Super|ui.Shift, ui.KeyF5)
 	want := "[\n  {\"command\": \"palette.commands\", \"key\": \"cmd+shift+f6\"},\n  {\"command\": \"nope\", \"key\": \"cmd+1\"},\n  {\"command\": \"git.push\", \"key\": \"cmd+shift+f5\"}\n]\n"
 	if got := read(); got != want {
 		t.Errorf("写回的文件：\n%s\n应是：\n%s", got, want)
@@ -220,8 +220,8 @@ func TestKeybindingsFile(t *testing.T) {
 		t.Errorf("写了要马上生效：%v", push.Key)
 	}
 	// 和默认一样：删掉那条；去掉键：写空
-	a.SetKeybinding(pal, ui.Super|ui.Shift, ui.KeyP)
-	a.SetKeybinding(push, 0, 0)
+	a.Prefs().SetKeybinding(pal, ui.Super|ui.Shift, ui.KeyP)
+	a.Prefs().SetKeybinding(push, 0, 0)
 	want = "[\n  {\"command\": \"nope\", \"key\": \"cmd+1\"},\n  {\"command\": \"git.push\", \"key\": \"\"}\n]\n"
 	if got := read(); got != want {
 		t.Errorf("改回默认、去掉键以后：\n%s", got)
@@ -229,49 +229,49 @@ func TestKeybindingsFile(t *testing.T) {
 	if pal.Custom || pal.Key != ui.KeyP || push.Key != 0 || !push.Custom {
 		t.Errorf("palette %v custom=%v，push %v", pal.Key, pal.Custom, push.Key)
 	}
-	a.ResetKeybinding(push)
+	a.Prefs().ResetKeybinding(push)
 	if got := read(); got != "[\n  {\"command\": \"nope\", \"key\": \"cmd+1\"}\n]\n" || push.Custom || push.Key == 0 {
 		t.Errorf("重置一条：\n%s", got)
 	}
 
 	// 重置全部：先问，确定了写成空数组
-	a.ResetAllKeybindings()
-	if a.Confirming() == nil || a.Confirming() == nil {
+	a.Prefs().ResetAllKeybindings()
+	if a.Win().Confirming() == nil || a.Win().Confirming() == nil {
 		t.Fatal("重置全部该先问")
 	}
 	if strings.Contains(read(), "[]") {
 		t.Fatal("没确定就写了")
 	}
-	a.Accept()
+	a.Win().Accept()
 	if got := read(); got != "[]\n" || KeysCustomized() || len(KeyErrors()) != 0 {
 		t.Errorf("重置全部以后：%q", got)
 	}
-	a.Cancel()
-	a.ResetAllKeybindings()
-	if a.Confirming() != nil {
+	a.Win().Cancel()
+	a.Prefs().ResetAllKeybindings()
+	if a.Win().Confirming() != nil {
 		t.Error("没有自定义时重置全部不该问")
 	}
 
 	// 读不了的文件：全默认，设置页不往里写
 	write("{\"command\": ")
-	a.LoadKeybindings()
+	a.Prefs().LoadKeybindings()
 	if !keyBroken || len(KeyErrors()) != 1 || pal.Key != ui.KeyP {
 		t.Fatalf("读不了的文件：broken=%v %q", keyBroken, KeyErrors())
 	}
-	a.SetKeybinding(push, ui.Super|ui.Shift, ui.KeyF5)
-	if got := read(); got != "{\"command\": " || a.Alerting() == nil || push.Key == ui.KeyF5 {
-		t.Errorf("读不了的文件不该写：%q alert=%v", got, a.Alerting() != nil)
+	a.Prefs().SetKeybinding(push, ui.Super|ui.Shift, ui.KeyF5)
+	if got := read(); got != "{\"command\": " || a.Win().Alerting() == nil || push.Key == ui.KeyF5 {
+		t.Errorf("读不了的文件不该写：%q alert=%v", got, a.Win().Alerting() != nil)
 	}
-	a.Dismiss(a.Alerting())
+	a.Win().Dismiss(a.Win().Alerting())
 
 	// 在编辑器里保存了它：重读，有看不懂的说一声；别的文件不管
 	write("[{\"command\": \"git.push\", \"key\": \"cmd+shift+f4\"}, {\"command\": \"x\", \"key\": \"y\"}]")
 	a.Ws.Toast = ""
-	a.keybindingsSaved(&docs.Doc{Document: &docs.Document{Abs: filepath.Join(a.W.StateDir, "other.json")}})
+	a.Prefs().keybindingsSaved(&docs.Doc{Document: &docs.Document{Abs: filepath.Join(a.W.StateDir, "other.json")}})
 	if push.Key == ui.KeyF4 {
 		t.Fatal("别的文件保存了不该重读")
 	}
-	a.keybindingsSaved(&docs.Doc{Document: &docs.Document{Abs: p}})
+	a.Prefs().keybindingsSaved(&docs.Doc{Document: &docs.Document{Abs: p}})
 	if push.Key != ui.KeyF4 || keyBroken || a.Ws.Toast == "" {
 		t.Errorf("保存了 keybindings.json 该重读：%v toast=%q", push.Key, a.Ws.Toast)
 	}
@@ -285,7 +285,7 @@ func TestKeybindingsFile(t *testing.T) {
 
 	// 没有文件时“打开 keybindings.json”先写一个空数组
 	os.Remove(p)
-	a.OpenKeybindings()
+	a.Prefs().OpenKeybindings()
 	if got := read(); got != "[]\n" {
 		t.Errorf("新建的 keybindings.json：%q", got)
 	}
@@ -311,7 +311,7 @@ func TestEditorBindingsOverride(t *testing.T) {
 		t.Errorf("Diff 默认是 J / K：%v", ds)
 	}
 
-	a.SetKeybinding(tc, ui.Super|ui.Shift, ui.Key7)
+	a.Prefs().SetKeybinding(tc, ui.Super|ui.Shift, ui.Key7)
 	bs := EditorBindings()
 	if tc.Key != ui.Key7 || tc.Hint != "" || ShownKeys(tc) != "⇧⌘7" ||
 		!has(bs, text.Binding{Mods: ui.Super | ui.Shift, Key: ui.Key7, Command: text.ToggleComment}) ||
@@ -325,13 +325,13 @@ func TestEditorBindingsOverride(t *testing.T) {
 		t.Errorf("搜索按现在的键：%q", ShownKeys(tc))
 	}
 	// 改回默认键：删掉那条
-	a.SetKeybinding(tc, ui.Super, ui.KeySlash)
+	a.Prefs().SetKeybinding(tc, ui.Super, ui.KeySlash)
 	if tc.Custom || tc.Hint != "⌘/" || len(keyFile) != 0 || len(EditorBindings()) != 0 {
 		t.Errorf("改回 ⌘/：custom=%v hint %q file %v", tc.Custom, tc.Hint, keyFile)
 	}
 
 	// 全局命令拿了 ⌘D：加选下一个让出来，编辑器不再接 ⌘D
-	a.SetKeybinding(mustFind(t, "git.push"), ui.Super, ui.KeyD)
+	a.Prefs().SetKeybinding(mustFind(t, "git.push"), ui.Super, ui.KeyD)
 	if sn.Hint != "" || sn.Shadowed != "git.push" || ShownKeys(sn) != "" || !has(EditorBindings(), text.Binding{Mods: ui.Super, Key: ui.KeyD}) {
 		t.Errorf("加选下一个：hint %q shadowed %q，EditorBindings %v", sn.Hint, sn.Shadowed, EditorBindings())
 	}
@@ -420,11 +420,11 @@ func TestMenuFollowsKeys(t *testing.T) {
 		t.Error("改了快捷键菜单的签名该变")
 	}
 	sig = a.menuSignature()
-	a.SetKeyRecording(true)
+	a.Prefs().SetKeyRecording(true)
 	if accel("palette.commands") != "" || accel("app.settings") != "" || a.menuSignature() == sig {
 		t.Errorf("录键时菜单栏不该带键：%q %q", accel("palette.commands"), accel("app.settings"))
 	}
-	a.SetKeyRecording(false)
+	a.Prefs().SetKeyRecording(false)
 	if accel("app.settings") != "Cmd+," {
 		t.Errorf("录完键回来：%q", accel("app.settings"))
 	}

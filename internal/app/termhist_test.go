@@ -22,13 +22,13 @@ func TestTermSplitRoundTrip(t *testing.T) {
 	state := t.TempDir()
 	a, wait := newTestAppIn(t, ws, state)
 	r := a.Ws.Repos[0]
-	a.RefreshRepo(r, WhyManual)
+	a.Repos().RefreshRepo(r, WhyManual)
 	wait("读完状态", idle(r))
-	a.SplitTerm(r, true)
-	_, tab, right := a.ActivePane()
+	a.Term().SplitTerm(r, true)
+	_, tab, right := a.Term().ActivePane()
 	right.Dir = filepath.Join(root, "docs")
-	a.SplitTerm(r, false)
-	_, _, low := a.ActivePane()
+	a.Term().SplitTerm(r, false)
+	_, _, low := a.Term().ActivePane()
 	low.Dir = filepath.Join(root, "src")
 	tab.Root.Ratio = 0.3
 	tab.Root.B.Ratio = 0.6
@@ -39,7 +39,7 @@ func TestTermSplitRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := st.Sessions[a.sessionKey()]
+	s := st.Sessions[a.Space().sessionKey()]
 	if s == nil || s.Terms[r.Root] == nil || len(s.Terms[r.Root].Tabs) != 1 || s.Terms[r.Root].Tabs[0].Split == nil {
 		t.Fatalf("会话里没记分屏：%+v", s)
 	}
@@ -49,9 +49,9 @@ func TestTermSplitRoundTrip(t *testing.T) {
 
 	b, wait2 := newTestAppIn(t, ws, state)
 	r2 := b.Ws.Repos[0]
-	b.RefreshRepo(r2, WhyManual)
+	b.Repos().RefreshRepo(r2, WhyManual)
 	wait2("读完状态", idle(r2))
-	tabs := b.TermTabs(r2)
+	tabs := b.Term().TermTabs(r2)
 	if len(tabs) != 1 {
 		t.Fatalf("重开后 %d 个标签", len(tabs))
 	}
@@ -62,8 +62,8 @@ func TestTermSplitRoundTrip(t *testing.T) {
 	if n.A.Pane.Dir != "" || n.B.A.Pane.Dir != filepath.Join(root, "docs") || n.B.B.Pane.Dir != filepath.Join(root, "src") {
 		t.Fatalf("各格的目录：%q %q %q", n.A.Pane.Dir, n.B.A.Pane.Dir, n.B.B.Pane.Dir)
 	}
-	if tabs[0].Current() != n.A.Pane || b.StartedPanes() != 0 {
-		t.Fatalf("有键盘的应是第一格、一个都不启动：起了 %d 个", b.StartedPanes())
+	if tabs[0].Current() != n.A.Pane || b.Term().StartedPanes() != 0 {
+		t.Fatalf("有键盘的应是第一格、一个都不启动：起了 %d 个", b.Term().StartedPanes())
 	}
 }
 
@@ -83,10 +83,10 @@ func TestTermHistGC(t *testing.T) {
 	}
 	a, wait := newTestAppIn(t, ws, state)
 	r := a.Ws.Repos[0]
-	a.RefreshRepo(r, WhyManual)
+	a.Repos().RefreshRepo(r, WhyManual)
 	wait("读完状态", idle(r))
 	hroot := filepath.Join(state, "termhist")
-	mine, theirs, gone := a.termHistDir(), filepath.Join(hroot, termHistKey(other)), filepath.Join(hroot, termHistKey("/没有了.code-workspace"))
+	mine, theirs, gone := a.Term().termHistDir(), filepath.Join(hroot, termHistKey(other)), filepath.Join(hroot, termHistKey("/没有了.code-workspace"))
 	write := func(dir, name string, size int, age time.Duration) string {
 		t.Helper()
 		if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -101,14 +101,14 @@ func TestTermHistGC(t *testing.T) {
 		return p
 	}
 	exists := func(p string) bool { _, err := os.Stat(p); return err == nil }
-	_, _, p := a.ActivePane()
+	_, _, p := a.Term().ActivePane()
 	p.hist = "5-1.vt"
 	kept := write(mine, "5-1.vt", 10, time.Hour)
 	stale := write(mine, "4-1.vt", 10, time.Hour)
 	theirsKept := write(theirs, "1-1.vt", 10, time.Hour)
 	theirsStale := write(theirs, "2-2.vt", 10, time.Hour)
 	goneFile := write(gone, "3-3.vt", 10, time.Hour)
-	a.gcTermHist()
+	a.Term().gcTermHist()
 	if !exists(kept) || exists(stale) || !exists(theirsKept) || exists(theirsStale) || exists(goneFile) || exists(gone) {
 		t.Fatalf("清理之后：本工作区记着的 %v、没记的 %v；别的工作区记着的 %v、没记的 %v；没有会话的 %v（目录 %v）",
 			exists(kept), exists(stale), exists(theirsKept), exists(theirsStale), exists(goneFile), exists(gone))
@@ -119,7 +119,7 @@ func TestTermHistGC(t *testing.T) {
 	a.W.Proc.TermHistMax = 15
 	t.Cleanup(func() { a.W.Proc.TermHistMax = old })
 	write(mine, "5-1.vt", 10, time.Minute)
-	a.gcTermHist()
+	a.Term().gcTermHist()
 	if !exists(kept) || exists(theirsKept) {
 		t.Fatalf("超过上限应先删最老的：新的 %v、老的 %v", exists(kept), exists(theirsKept))
 	}

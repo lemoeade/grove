@@ -55,14 +55,14 @@ func TestMarkdownPreviewSync(t *testing.T) {
 	t.Cleanup(func() { app.System.CopyText = keep })
 
 	a, tt, wait := newUI(t, ws, "")
-	a.OpenFile(a.Ws.Repos[0], "guide.md", true)
-	a.RequestFocus(app.FocusEditor)
+	a.Ed().OpenFile(a.Ws.Repos[0], "guide.md", true)
+	a.Win().RequestFocus(app.FocusEditor)
 	wait("打开 guide.md", func() bool { return tt.Focused("编辑 guide.md") })
-	guide := a.CurrentDoc()
+	guide := a.Ed().CurrentDoc()
 	mustClick(t, tt, "在旁边打开预览（左右并排，跟着编辑器滚）（⌥⇧⌘V）") // 标签条上的按钮
 	var pv *docs.Doc
 	wait("并排预览", func() bool {
-		pv = a.SidePreviewOf(guide)
+		pv = a.Ed().SidePreviewOf(guide)
 		return pv != nil && tt.HasText("第 3 段。")
 	})
 	if !tt.HasText("开头 🎉") {
@@ -78,7 +78,7 @@ func TestMarkdownPreviewSync(t *testing.T) {
 	tt.ClickAt(rc.X+4, rc.Y+rc.H/2)
 	wait("回到源码那一行", func() bool {
 		p, ok := guide.Cursor()
-		return ok && p.Line == 6 && a.CurrentDoc() == guide
+		return ok && p.Line == 6 && a.Ed().CurrentDoc() == guide
 	})
 
 	// 标题左边的 🔗：指针移到标题上才出来，点了复制 guide.md#slug
@@ -118,8 +118,8 @@ func TestMarkdownPreviewSync(t *testing.T) {
 	})
 
 	// 换到 other.md：预览跟过去；锁定以后换回 guide.md 不跟
-	a.FocusGroup(a.GroupOf(guide)) // 点过预览：键盘在预览那组，新文件要开在源文件那一组
-	other := a.OpenFile(a.Ws.Repos[0], "other.md", true)
+	a.Ed().FocusGroup(a.Ed().GroupOf(guide)) // 点过预览：键盘在预览那组，新文件要开在源文件那一组
+	other := a.Ed().OpenFile(a.Ws.Repos[0], "other.md", true)
 	wait("预览跟到 other.md", func() bool { return uitest.PreviewSource(pv) == other && tt.HasText("另一篇") })
 	if pv.Title != "预览 other.md" {
 		t.Fatalf("标题 %q", pv.Title)
@@ -128,7 +128,7 @@ func TestMarkdownPreviewSync(t *testing.T) {
 	if !uitest.PreviewLocked(pv) || pv.Title != "[预览] other.md" || !app.Find("view.markdownLockPreview").Checked(a) {
 		t.Fatalf("没锁上：%v %q", uitest.PreviewLocked(pv), pv.Title)
 	}
-	a.OpenFile(a.Ws.Repos[0], "guide.md", true)
+	a.Ed().OpenFile(a.Ws.Repos[0], "guide.md", true)
 	tt.Frame()
 	tt.Frame()
 	if uitest.PreviewSource(pv) != other || !tt.HasText("另一篇") {
@@ -144,8 +144,8 @@ func TestMarkdownPreviewOrphan(t *testing.T) {
 	writeDoc(t, root, "two.md", "# 第二篇\n")
 	writeDoc(t, root, "three.md", "# 第三篇\n")
 	a, tt, wait := newUI(t, ws, "")
-	one := a.OpenFile(a.Ws.Repos[0], "one.md", false)
-	a.RequestFocus(app.FocusEditor)
+	one := a.Ed().OpenFile(a.Ws.Repos[0], "one.md", false)
+	a.Win().RequestFocus(app.FocusEditor)
 	wait("打开 one.md", func() bool { return tt.Focused("编辑 one.md") })
 	eye := app.Tip(i18n.T("Markdown 预览"), "view.markdownPreview")
 	if _, ok := tt.Find(eye); ok {
@@ -153,19 +153,19 @@ func TestMarkdownPreviewOrphan(t *testing.T) {
 	}
 	mustClick(t, tt, "在旁边打开预览（左右并排，跟着编辑器滚）（⌥⇧⌘V）")
 	var pv *docs.Doc
-	wait("并排预览", func() bool { pv = a.SidePreviewOf(one); return pv != nil && tt.HasText("第一篇") })
+	wait("并排预览", func() bool { pv = a.Ed().SidePreviewOf(one); return pv != nil && tt.HasText("第一篇") })
 
-	a.FocusGroup(a.GroupOf(one))
-	two := a.OpenFile(a.Ws.Repos[0], "two.md", false) // 顶掉 one.md
+	a.Ed().FocusGroup(a.Ed().GroupOf(one))
+	two := a.Ed().OpenFile(a.Ws.Repos[0], "two.md", false) // 顶掉 one.md
 	wait("跟到 two.md", func() bool {
 		return uitest.PreviewSource(pv) == two && tt.HasText("第二篇") && !tt.HasText("源文件的标签关了")
 	})
 
-	a.OpenFile(a.Ws.Repos[0], "a.txt", false) // 顶掉 two.md，不是 Markdown
+	a.Ed().OpenFile(a.Ws.Repos[0], "a.txt", false) // 顶掉 two.md，不是 Markdown
 	wait("等下一个 Markdown", func() bool {
 		return tt.HasText("源文件的标签关了") && tt.HasText("打开一个 Markdown 文件，预览就跟过去")
 	})
-	three := a.OpenFile(a.Ws.Repos[0], "three.md", true)
+	three := a.Ed().OpenFile(a.Ws.Repos[0], "three.md", true)
 	wait("跟到 three.md", func() bool { return uitest.PreviewSource(pv) == three && tt.HasText("第三篇") })
 
 	a.Exec("view.markdownPreview") // 就地预览里留一个回源码的按钮
@@ -197,13 +197,13 @@ func testPreviewSmooth(t *testing.T, n int) {
 	}
 	writeDoc(t, root, "guide.md", b.String())
 	a, tt, wait := newUI(t, ws, "")
-	a.OpenFile(a.Ws.Repos[0], "guide.md", true)
-	a.RequestFocus(app.FocusEditor)
+	a.Ed().OpenFile(a.Ws.Repos[0], "guide.md", true)
+	a.Win().RequestFocus(app.FocusEditor)
 	wait("打开 guide.md", func() bool { return tt.Focused("编辑 guide.md") })
-	guide := a.CurrentDoc()
+	guide := a.Ed().CurrentDoc()
 	a.Exec("view.markdownSidePreview")
 	var pv *docs.Doc
-	wait("并排预览", func() bool { pv = a.SidePreviewOf(guide); return pv != nil && tt.HasText("开头") })
+	wait("并排预览", func() bool { pv = a.Ed().SidePreviewOf(guide); return pv != nil && tt.HasText("开头") })
 	v := mdViewOf(pv)
 	if chunked := n > 200; (v.chunks != nil) != chunked {
 		t.Fatalf("%d 段：分段 = %v，应为 %v", n, v.chunks != nil, chunked)
@@ -304,12 +304,12 @@ func TestMarkdownPreviewStyleBlock(t *testing.T) {
 	}
 	writeDoc(t, root, "guide.md", b.String())
 	a, tt, wait := newUI(t, ws, "")
-	guide := a.OpenFile(a.Ws.Repos[0], "guide.md", true)
-	a.RequestFocus(app.FocusEditor)
+	guide := a.Ed().OpenFile(a.Ws.Repos[0], "guide.md", true)
+	a.Win().RequestFocus(app.FocusEditor)
 	wait("打开 guide.md", func() bool { return tt.Focused("编辑 guide.md") })
 	a.Exec("view.markdownSidePreview")
 	var pv *docs.Doc
-	wait("并排预览", func() bool { pv = a.SidePreviewOf(guide); return pv != nil && tt.HasText("开头") })
+	wait("并排预览", func() bool { pv = a.Ed().SidePreviewOf(guide); return pv != nil && tt.HasText("开头") })
 	if mdViewOf(pv).chunks == nil {
 		t.Fatal("没分段")
 	}
@@ -358,15 +358,15 @@ func TestMarkdownPreviewSameGroup(t *testing.T) {
 	}
 	writeDoc(t, root, "guide.md", b.String())
 	a, tt, wait := newUI(t, ws, "")
-	guide := a.OpenFile(a.Ws.Repos[0], "guide.md", true)
-	a.RequestFocus(app.FocusEditor)
+	guide := a.Ed().OpenFile(a.Ws.Repos[0], "guide.md", true)
+	a.Win().RequestFocus(app.FocusEditor)
 	wait("打开 guide.md", func() bool { return tt.Focused("编辑 guide.md") })
 	a.Exec("view.markdownSidePreview")
 	var pv *docs.Doc
-	wait("并排预览", func() bool { pv = a.SidePreviewOf(guide); return pv != nil && tt.HasText("第 3 段。") })
-	a.MoveDocTo(pv, a.GroupOf(guide), -1)
+	wait("并排预览", func() bool { pv = a.Ed().SidePreviewOf(guide); return pv != nil && tt.HasText("第 3 段。") })
+	a.Ed().MoveDocTo(pv, a.Ed().GroupOf(guide), -1)
 	wait("预览搬进源文件那一组", func() bool {
-		return a.GroupOf(pv) == a.GroupOf(guide) && a.CurrentDoc() == pv && !a.EditorShown(guide) && tt.HasText("第 3 段。")
+		return a.Ed().GroupOf(pv) == a.Ed().GroupOf(guide) && a.Ed().CurrentDoc() == pv && !a.Ed().EditorShown(guide) && tt.HasText("第 3 段。")
 	})
 	rc, ok := tt.Find("第 3 段。")
 	if !ok {
@@ -426,12 +426,12 @@ func TestMarkdownPreviewTableSteady(t *testing.T) {
 	root, ws := testutil.TempRepo(t)
 	writeDoc(t, root, "guide.md", mdTableDoc())
 	a, tt, wait := newUI(t, ws, "")
-	guide := a.OpenFile(a.Ws.Repos[0], "guide.md", true)
-	a.RequestFocus(app.FocusEditor)
+	guide := a.Ed().OpenFile(a.Ws.Repos[0], "guide.md", true)
+	a.Win().RequestFocus(app.FocusEditor)
 	wait("打开 guide.md", func() bool { return tt.Focused("编辑 guide.md") })
 	a.Exec("view.markdownSidePreview")
 	var pv *docs.Doc
-	wait("并排预览", func() bool { pv = a.SidePreviewOf(guide); return pv != nil && tt.HasText("内容与用途") })
+	wait("并排预览", func() bool { pv = a.Ed().SidePreviewOf(guide); return pv != nil && tt.HasText("内容与用途") })
 	tt.Move(500, 300) // 指针在编辑器上
 	tt.Frame()
 	heights := map[int]float32{} // 每一块（按第一行）排出来多高
@@ -480,12 +480,12 @@ func TestMarkdownPreviewTail(t *testing.T) {
 	writeDoc(t, root, "guide.md", src)
 	writeDoc(t, root, "short.md", "# 短\n\n一段。\n")
 	a, tt, wait := newUI(t, ws, "")
-	guide := a.OpenFile(a.Ws.Repos[0], "guide.md", true)
-	a.RequestFocus(app.FocusEditor)
+	guide := a.Ed().OpenFile(a.Ws.Repos[0], "guide.md", true)
+	a.Win().RequestFocus(app.FocusEditor)
 	wait("打开 guide.md", func() bool { return tt.Focused("编辑 guide.md") })
 	a.Exec("view.markdownSidePreview")
 	var pv *docs.Doc
-	wait("并排预览", func() bool { pv = a.SidePreviewOf(guide); return pv != nil && tt.HasText("内容与用途") })
+	wait("并排预览", func() bool { pv = a.Ed().SidePreviewOf(guide); return pv != nil && tt.HasText("内容与用途") })
 	v := mdViewOf(pv)
 	tt.Move(500, 300)
 	for range 120 {
@@ -512,12 +512,12 @@ func TestMarkdownPreviewTail(t *testing.T) {
 
 	// 一屏放得下的：底下只留原来那一点，不能滚
 	a2, tt2, wait2 := newUI(t, ws, "")
-	short := a2.OpenFile(a2.Ws.Repos[0], "short.md", true)
-	a2.RequestFocus(app.FocusEditor)
+	short := a2.Ed().OpenFile(a2.Ws.Repos[0], "short.md", true)
+	a2.Win().RequestFocus(app.FocusEditor)
 	wait2("打开 short.md", func() bool { return tt2.Focused("编辑 short.md") })
 	a2.Exec("view.markdownSidePreview")
 	var spv *docs.Doc
-	wait2("short.md 的并排预览", func() bool { spv = a2.SidePreviewOf(short); return spv != nil && mdViewOf(spv).viewH > 0 })
+	wait2("short.md 的并排预览", func() bool { spv = a2.Ed().SidePreviewOf(short); return spv != nil && mdViewOf(spv).viewH > 0 })
 	for range 3 {
 		tt2.Frame()
 	}

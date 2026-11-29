@@ -38,7 +38,7 @@ func TestCredDialogUI(t *testing.T) {
 	_, ws := testutil.TempRepo(t)
 	a, tt, wait := newUI(t, ws, t.TempDir())
 	r := a.Current()
-	a.RefreshRepo(r, app.WhyManual)
+	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 
 	out := filepath.Join(t.TempDir(), "got")
@@ -50,7 +50,7 @@ printf '%s|%s\n' "$u" "$p" > '` + out + "'\n"
 	if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	a.RunOp(r, "推送", "-c", "alias.ask=!"+script, "ask")
+	a.Ops().RunOp(r, "推送", "-c", "alias.ask=!"+script, "ask")
 	wait("凭据框", func() bool { return len(app.All[*app.CredReq](a)) == 1 })
 	tt.Frame()
 	tt.Frame()
@@ -86,16 +86,16 @@ func TestCloneUI(t *testing.T) {
 	if !tt.HasText("克隆仓库") || !shown(tt, "git clone git@github.com:octo/hello.git hello") {
 		t.Fatalf("对话框：%v", tt.Texts())
 	}
-	a.CloneDlg().URL = "file://" + src.Root
-	a.CloneDlg().Parent = t.TempDir()
+	a.Ops().CloneDlg().URL = "file://" + src.Root
+	a.Ops().CloneDlg().Parent = t.TempDir()
 	tt.Frame()
 	tt.Key(0, wui.KeyEnter) // 焦点在地址栏
 	wait("克隆完", func() bool { return len(uitest.Clones(a)) == 0 && len(a.Ws.Repos) == 2 })
-	if a.CloneDlg() != nil || a.Alerting() != nil {
-		t.Fatalf("克隆完：对话框 %v，提示 %q", a.CloneDlg() != nil, a.AlertShown().Msg)
+	if a.Ops().CloneDlg() != nil || a.Win().Alerting() != nil {
+		t.Fatalf("克隆完：对话框 %v，提示 %q", a.Ops().CloneDlg() != nil, a.Win().AlertShown().Msg)
 	}
 
-	a.ShowSidebar(workspace.ModeFiles)
+	a.Ed().ShowSidebar(workspace.ModeFiles)
 	uitest.SetClones(a, append(uitest.Clones(a), &app.Clone{URL: "https://github.com/octo/hello.git", Name: "hello", Text: "接收对象 45%", Pct: 45}))
 	tt.Frame()
 	tt.Frame()
@@ -125,7 +125,7 @@ func TestScreenshotCredClone(t *testing.T) {
 	tt.SetTitleBar(shotBar)
 	uitest.SetBottomBar(a, false)
 	r := a.Current()
-	a.RefreshRepo(r, app.WhyManual)
+	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	a.W.Proc.ReadClipboard = func() string { return "https://github.com/octo/hello-world.git" }
 	shot := func(name string, dark bool) {
@@ -140,16 +140,16 @@ func TestScreenshotCredClone(t *testing.T) {
 	}
 	cred := func(prompt string) {
 		for _, q := range app.All[*app.CredReq](a) {
-			a.Dismiss(q)
+			a.Win().Dismiss(q)
 		}
-		a.ShowDialog(&app.CredReq{Prompt: askpass.Classify(prompt), Repo: r.Name})
+		a.Win().ShowDialog(&app.CredReq{Prompt: askpass.Classify(prompt), Repo: r.Name})
 	}
 	for _, dark := range []bool{false, true} {
 		tt.SetDark(dark)
-		a.ShowSidebar(workspace.ModeFiles)
+		a.Ed().ShowSidebar(workspace.ModeFiles)
 
 		cred("Username for 'https://github.com': ")
-		a.Cred().User = "octo"
+		a.Ops().Cred().User = "octo"
 		shot("cred-user", dark)
 		cred("Password for 'https://octo@github.com': ")
 		shot("cred-pass", dark)
@@ -158,12 +158,12 @@ func TestScreenshotCredClone(t *testing.T) {
 		cred("The authenticity of host 'github.com (140.82.112.3)' can't be established.\nED25519 key fingerprint is SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU.\nThis key is not known by any other names.\nAre you sure you want to continue connecting (yes/no/[fingerprint])? ")
 		shot("cred-host", dark)
 		for _, q := range app.All[*app.CredReq](a) {
-			a.Dismiss(q)
+			a.Win().Dismiss(q)
 		}
 
-		a.OpenClone()
+		a.Ops().OpenClone()
 		shot("clone", dark)
-		a.Dismiss(a.CloneDlg())
+		a.Win().Dismiss(a.Ops().CloneDlg())
 
 		uitest.SetClones(a, []*app.Clone{{URL: "https://github.com/octo/hello-world.git", Name: "hello-world", Text: "接收对象 45%", Pct: 45}})
 		shot("cloning", dark)
@@ -171,6 +171,6 @@ func TestScreenshotCredClone(t *testing.T) {
 
 		a.Fail("推送失败", errors.New("To https://github.com/octo/demo.git\n ! [rejected]        main -> main (fetch first)\nerror: failed to push some refs to 'https://github.com/octo/demo.git'\nhint: Updates were rejected because the remote contains work that you do not\nhint: have locally. This is usually caused by another repository pushing to\nhint: the same ref. If you want to integrate the remote changes, use\nhint: 'git pull' before pushing again.\nhint: See the 'Note about fast-forwards' in 'git push --help' for details."))
 		shot("error", dark)
-		a.Dismiss(a.Alerting())
+		a.Win().Dismiss(a.Win().Alerting())
 	}
 }

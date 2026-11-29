@@ -14,7 +14,7 @@ func ongoingApp(t *testing.T, repo *testutil.Repo, op git.Ongoing) (*App, *Repo,
 	t.Helper()
 	a, wait := newTestApp(t, testutil.Workspace(t, repo.Root))
 	r := a.Ws.Repos[0]
-	a.RefreshRepo(r, WhyManual)
+	a.Repos().RefreshRepo(r, WhyManual)
 	wait("读状态", idle(r))
 	if r.Extra.Ongoing != op {
 		t.Fatalf("应停在%v: %v", op, r.Extra.Ongoing)
@@ -33,20 +33,20 @@ func TestContinueRebase(t *testing.T) {
 		t.Errorf("小字 %q", got)
 	}
 
-	a.ContinueOngoing(r)
+	a.Ops().ContinueOngoing(r)
 	if a.Ws.Toast != "还有 1 个文件有冲突" || r.Ops.Busy != "" || len(r.Ops.Queue) != 0 {
 		t.Fatalf("有冲突时不该跑: toast %q busy %q queue %d", a.Ws.Toast, r.Ops.Busy, len(r.Ops.Queue))
 	}
 
 	repo.Write("f.txt", "1\nTM\n3\n")
 	repo.Git("add", "f.txt")
-	a.RefreshRepo(r, WhyManual)
+	a.Repos().RefreshRepo(r, WhyManual)
 	wait("暂存", func() bool { return idle(r)() && r.Status.Conflicts == 0 })
 	if got := OngoingNote(r); got != "冲突都解决了，可以继续" {
 		t.Errorf("解决后小字 %q", got)
 	}
 
-	a.ContinueOngoing(r)
+	a.Ops().ContinueOngoing(r)
 	if r.Ops.Busy != "继续变基" {
 		t.Fatalf("Busy = %q", r.Ops.Busy)
 	}
@@ -81,9 +81,9 @@ func TestContinueStopsAgain(t *testing.T) {
 
 	repo.Write("f.txt", "1\nMT\n3\n") // 和 topic one 不一样，第二步改 T 那行就又冲突
 	repo.Git("add", "f.txt")
-	a.RefreshRepo(r, WhyManual)
+	a.Repos().RefreshRepo(r, WhyManual)
 	wait("暂存", func() bool { return idle(r)() && r.Status.Conflicts == 0 })
-	a.ContinueOngoing(r)
+	a.Ops().ContinueOngoing(r)
 	wait("继续变基", func() bool { return idle(r)() && r.Status.Conflicts == 1 })
 	if a.Ws.Toast != "继续了，又停在下一处冲突" || r.Extra.Ongoing != git.Rebasing {
 		t.Errorf("toast %q，%v", a.Ws.Toast, r.Extra.Ongoing)
@@ -98,15 +98,15 @@ func TestSkipRebase(t *testing.T) {
 	repo := testutil.RebaseRepo(t, "skip")
 	a, r, wait := ongoingApp(t, repo, git.Rebasing)
 
-	a.SkipOngoing(r)
-	if a.Confirming() == nil || a.Confirming() == nil || !strings.Contains(a.Confirming().Title, "跳过") ||
-		!strings.Contains(a.Confirming().Message, "topic one") || a.Confirming().Button != "跳过这个提交" {
-		t.Fatalf("跳过应先问: %+v", a.Confirming())
+	a.Ops().SkipOngoing(r)
+	if a.Win().Confirming() == nil || a.Win().Confirming() == nil || !strings.Contains(a.Win().Confirming().Title, "跳过") ||
+		!strings.Contains(a.Win().Confirming().Message, "topic one") || a.Win().Confirming().Button != "跳过这个提交" {
+		t.Fatalf("跳过应先问: %+v", a.Win().Confirming())
 	}
 	if r.Ops.Busy != "" || len(r.Ops.Queue) != 0 {
 		t.Fatal("问的时候就跑了")
 	}
-	a.Accept()
+	a.Win().Accept()
 	wait("跳过", func() bool { return idle(r)() && r.Extra.Ongoing == git.NoOp })
 	if a.Ws.Toast != "跳过这个提交完成" {
 		t.Errorf("toast %q", a.Ws.Toast)
@@ -126,19 +126,19 @@ func TestContinueMerge(t *testing.T) {
 	if got := OngoingTitle(r); got != "合并中：Merge branch 'feature'" {
 		t.Errorf("标题 %q", got)
 	}
-	a.SkipOngoing(r)
-	if a.Confirming() != nil {
+	a.Ops().SkipOngoing(r)
+	if a.Win().Confirming() != nil {
 		t.Fatal("合并不该有跳过")
 	}
 
 	repo.Write("c.txt", "1\n我的\n")
 	repo.Git("add", "c.txt")
-	a.RefreshRepo(r, WhyManual)
+	a.Repos().RefreshRepo(r, WhyManual)
 	wait("暂存", func() bool { return idle(r)() && r.Status.Conflicts == 0 })
 	if got := OngoingNote(r); got != "冲突都解决了：点继续，或在提交框里写信息提交" {
 		t.Errorf("小字 %q", got)
 	}
-	a.ContinueOngoing(r)
+	a.Ops().ContinueOngoing(r)
 	wait("继续合并", func() bool { return idle(r)() && r.Extra.Ongoing == git.NoOp })
 	if parents := strings.Fields(repo.Git("rev-list", "--parents", "-n1", "HEAD")); len(parents) != 3 {
 		t.Errorf("应有两个父提交: %v", parents)

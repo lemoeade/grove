@@ -75,8 +75,8 @@ func TestWorkbenchView(t *testing.T) {
 	ch := repo.Status.Changes[i]
 	base := ch.Path[strings.LastIndex(ch.Path, "/")+1:]
 	mustClick(t, tt, base)
-	wait("diff 读完", func() bool { d := a.CurrentDoc(); return d != nil && !d.Loading && d.Kind == docs.Diff })
-	d := a.CurrentDoc()
+	wait("diff 读完", func() bool { d := a.Ed().CurrentDoc(); return d != nil && !d.Loading && d.Kind == docs.Diff })
+	d := a.Ed().CurrentDoc()
 	if d.Info != "" || d.DiffModel == nil {
 		t.Fatalf("diff 显示了说明而不是内容: %s", d.Info)
 	}
@@ -194,13 +194,13 @@ func TestRepoMenuAddRemove(t *testing.T) {
 			}
 		}
 	}
-	if err := a.AddRepoDir(sub); err != nil {
+	if err := a.Repos().AddRepoDir(sub); err != nil {
 		t.Fatal(err)
 	}
 	if len(a.Ws.Repos) != n || a.Ws.Selected != 1 {
 		t.Errorf("添加 %s 应只选中第二个仓库: repos=%d selected=%d", sub, len(a.Ws.Repos), a.Ws.Selected)
 	}
-	if err := a.AddRepoDir(filepath.Join(t.TempDir(), "没有")); err == nil {
+	if err := a.Repos().AddRepoDir(filepath.Join(t.TempDir(), "没有")); err == nil {
 		t.Error("不存在的目录应该报错")
 	}
 	if len(a.Ws.Repos) != n || len(a.Ws.Added) != 0 {
@@ -208,11 +208,11 @@ func TestRepoMenuAddRemove(t *testing.T) {
 	}
 	// 不是 Git 仓库的目录：当普通文件夹加进来，移除后从 added 里删掉
 	plain := t.TempDir()
-	if err := a.AddRepoDir(plain); err != nil || len(a.Ws.Repos) != n+1 || !slices.Contains(a.Ws.Added, plain) ||
+	if err := a.Repos().AddRepoDir(plain); err != nil || len(a.Ws.Repos) != n+1 || !slices.Contains(a.Ws.Added, plain) ||
 		a.Ws.Toast != i18n.Tf("已添加 %s（不是 Git 仓库）", filepath.Base(plain)) {
 		t.Fatalf("加普通文件夹：err=%v repos=%d added=%v toast=%q", err, len(a.Ws.Repos), a.Ws.Added, a.Ws.Toast)
 	}
-	a.RemoveRepo(a.Ws.Repos[n])
+	a.Repos().RemoveRepo(a.Ws.Repos[n])
 	if len(a.Ws.Repos) != n || len(a.Ws.Added) != 0 {
 		t.Errorf("移除普通文件夹后: repos=%d added=%v", len(a.Ws.Repos), a.Ws.Added)
 	}

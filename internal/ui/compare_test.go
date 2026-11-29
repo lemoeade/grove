@@ -26,13 +26,13 @@ func TestCompareMenu(t *testing.T) {
 	a, tt, wait := newUI(t, testutil.Workspace(t, r0.Root), "")
 	clip := ""
 	a.W.Proc.ReadClipboard = func() string { return clip }
-	a.ShowSidebar(workspace.ModeFiles)
+	a.Ed().ShowSidebar(workspace.ModeFiles)
 	r := a.Ws.Repos[0]
 	if !r.Expanded {
-		a.ToggleRepo(r)
+		a.Tree().ToggleRepo(r)
 	}
-	a.RefreshRepo(r, app.WhyManual)
-	a.EnsureFiles(r)
+	a.Repos().RefreshRepo(r, app.WhyManual)
+	a.Tree().EnsureFiles(r)
 	wait("文件树", func() bool { return uitest.AllLoaded(a)() && r.Files.Loaded && tt.HasText("c.go") })
 
 	menu := func(name string) []string {
@@ -59,14 +59,14 @@ func TestCompareMenu(t *testing.T) {
 		t.Errorf("剪贴板空着：toast %q，标签 %d", a.Ws.Toast, len(uitest.Docs(a)))
 	}
 	mustRightClickRow(t, tt, "a.go", "更多", "选择以进行比较")
-	if a.CompareSelName() != "a.go" {
-		t.Fatalf("已选 %q", a.CompareSelName())
+	if a.Tree().CompareSelName() != "a.go" {
+		t.Fatalf("已选 %q", a.Tree().CompareSelName())
 	}
 	if m := menu("a.go"); slices.Contains(m, "与 a.go 比较") {
 		t.Errorf("同一个文件上不该有与 a.go 比较：%q", m)
 	}
 	mustRightClickRow(t, tt, "b.go", "更多", "与 a.go 比较")
-	d := a.CurrentDoc()
+	d := a.Ed().CurrentDoc()
 	if d == nil || d.Kind != docs.Compare || d.Title != "a.go ↔ b.go" {
 		t.Fatalf("当前标签 %+v", d)
 	}
@@ -92,7 +92,7 @@ func TestCompareMenu(t *testing.T) {
 	clickRowWith(tt, wui.Cmd, "c.go")
 	tt.Frame()
 	mustRightClickRow(t, tt, "c.go", "比较这两个文件")
-	if d := a.CurrentDoc(); d == nil || d.Title != "a.go ↔ c.go" {
+	if d := a.Ed().CurrentDoc(); d == nil || d.Title != "a.go ↔ c.go" {
 		t.Fatalf("比较这两个文件：%+v", d)
 	}
 	a.Exec("file.closeAll")

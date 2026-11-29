@@ -28,19 +28,19 @@ func TestDirTip(t *testing.T) {
 		}
 		os.Chtimes(p, mod, mod)
 	}
-	a.RefreshRepo(r, WhyManual)
-	a.EnsureFiles(r)
+	a.Repos().RefreshRepo(r, WhyManual)
+	a.Tree().EnsureFiles(r)
 	wait("读好", func() bool { return idle(r)() && hasFile(r, "d/sub/z.txt") })
 
 	// 第一次悬停：文件数马上有，后两段在算；算好了换上，再悬停不重算
 	_, d := treeRow(t, a, "d")
-	if tip := a.RowTip(d); tip != "3 个文件 · 正在算…" {
+	if tip := a.Tree().RowTip(d); tip != "3 个文件 · 正在算…" {
 		t.Fatalf("第一帧：%q", tip)
 	}
 	want := "3 个文件 · 共 60 B · 最近改动 2 天前"
-	wait("算好", func() bool { return a.RowTip(d) == want })
+	wait("算好", func() bool { return a.Tree().RowTip(d) == want })
 	c := a.Ws.Tree.dirInfos[d.Key()]
-	if a.RowTip(d); a.Ws.Tree.dirInfos[d.Key()] != c || c.busy {
+	if a.Tree().RowTip(d); a.Ws.Tree.dirInfos[d.Key()] != c || c.busy {
 		t.Fatal("算好了又重算")
 	}
 
@@ -48,24 +48,24 @@ func TestDirTip(t *testing.T) {
 	os.WriteFile(filepath.Join(root, "d", "x.txt"), []byte(strings.Repeat("x", 110)), 0o644)
 	at, gen := r.LoadedAt, r.Files.Gen.Count()
 	r.bg.hints.noteFile("d/x.txt")
-	a.RefreshRepo(r, WhySave)
+	a.Repos().RefreshRepo(r, WhySave)
 	wait("状态重读", func() bool { return idle(r)() && !r.LoadedAt.Equal(at) })
 	if !r.Files.Gen.Is(gen) {
 		t.Fatal("保存后整棵重读了文件列表")
 	}
-	if tip := a.RowTip(d); tip != want {
+	if tip := a.Tree().RowTip(d); tip != want {
 		t.Fatalf("重算时先给上次的：%q", tip)
 	}
-	wait("重算好", func() bool { return a.RowTip(d) == "3 个文件 · 共 160 B · 最近改动 刚刚" })
+	wait("重算好", func() bool { return a.Tree().RowTip(d) == "3 个文件 · 共 160 B · 最近改动 刚刚" })
 
 	// 文件列表整棵重读过：缓存清掉，又从"正在算"开始
-	a.LoadFiles(r)
+	a.Tree().LoadFiles(r)
 	wait("重读文件列表", func() bool { return idle(r)() && hasFile(r, "d/x.txt") })
 	_, sub := treeRow(t, a, "d")
-	if tip := a.RowTip(sub); tip != "3 个文件 · 正在算…" {
+	if tip := a.Tree().RowTip(sub); tip != "3 个文件 · 正在算…" {
 		t.Fatalf("重读之后：%q", tip)
 	}
-	wait("又算好", func() bool { return strings.HasPrefix(a.RowTip(sub), "3 个文件 · 共 160 B") })
+	wait("又算好", func() bool { return strings.HasPrefix(a.Tree().RowTip(sub), "3 个文件 · 共 160 B") })
 }
 
 func TestEmptyDirsLazy(t *testing.T) {
@@ -81,10 +81,10 @@ func TestEmptyDirsLazy(t *testing.T) {
 	r := a.Current()
 	r.Expanded = true
 	r.Files.SetOpen("keep", true) // 会话里记着展开的：读好文件列表后也读它那一层
-	a.RefreshRepo(r, WhyManual)
-	a.EnsureFiles(r)
+	a.Repos().RefreshRepo(r, WhyManual)
+	a.Tree().EnsureFiles(r)
 
-	has := func(d string) bool { a.TreeRows(); return r.Files.Dir(d) != nil }
+	has := func(d string) bool { a.Tree().TreeRows(); return r.Files.Dir(d) != nil }
 	wait("根下的空目录", func() bool { return idle(r)() && r.Files.Loaded && has("e1") && has("outer") && has("keep/deep") })
 	if has("outer/inner") || has("keep/deep/er") {
 		t.Fatal("没展开的那层也读了")
@@ -97,13 +97,13 @@ func TestEmptyDirsLazy(t *testing.T) {
 	}
 
 	// 展开 outer：读它那一层
-	a.ToggleDir(r, "outer")
+	a.Tree().ToggleDir(r, "outer")
 	wait("outer 里面的", func() bool { return has("outer/inner") })
 
 	// 增量刷新时冒出来的新目录：只算它自己，里面的不往下找
 	os.MkdirAll(filepath.Join(root, "fresh", "kid"), 0o755)
 	r.bg.hints.dirs = append(r.bg.hints.dirs, "fresh")
-	a.RefreshRepo(r, WhyWatchFiles)
+	a.Repos().RefreshRepo(r, WhyWatchFiles)
 	wait("新目录", func() bool { return idle(r)() && has("fresh") })
 	if has("fresh/kid") {
 		t.Fatal("新目录里面的也找了")

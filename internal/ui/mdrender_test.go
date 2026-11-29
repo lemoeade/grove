@@ -99,7 +99,7 @@ func TestRenderHooks(t *testing.T) {
 			a.W.Rend.Close()
 		}
 	})
-	d := a.OpenFile(a.Ws.Repos[0], "m.md", true)
+	d := a.Ed().OpenFile(a.Ws.Repos[0], "m.md", true)
 	wait("读好", func() bool { return uitest.Ready(d) })
 	a.Exec("view.markdownPreview")
 	tt.Frame()
@@ -172,7 +172,7 @@ func TestRenderVectorTheme(t *testing.T) {
 			a.W.Rend.Close()
 		}
 	})
-	d := a.OpenFile(a.Ws.Repos[0], "v.md", true)
+	d := a.Ed().OpenFile(a.Ws.Repos[0], "v.md", true)
 	wait("读好", func() bool { return uitest.Ready(d) })
 	a.Exec("view.markdownPreview")
 	wait("都画好", func() bool {

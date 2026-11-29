@@ -95,9 +95,9 @@ func setDaemon(t *testing.T, dir string, on bool) {
 // startedPane 画一帧（有键盘的那一格在这时才启动）、把键盘给它，等它建好终端（后台模式要先连上 termd）、出提示符。
 func startedPane(t *testing.T, a *app.App, tt *wui.Tester, wait func(string, func() bool)) *app.TermPane {
 	t.Helper()
-	a.RequestTermFocus(nil)
+	a.Win().RequestTermFocus(nil)
 	tt.Frame()
-	_, _, p := a.ActivePane()
+	_, _, p := a.Term().ActivePane()
 	if p == nil {
 		t.Fatal("没有终端格")
 	}
@@ -147,7 +147,7 @@ func TestDaemonPane(t *testing.T) {
 	a, tt, wait := termUI(t, ws, state)
 	// 第一帧就起了这一格；连 termd 的回调排在队列里，没跑之前一直是"启动中…"
 	tt.Frame()
-	if _, _, p := a.ActivePane(); p == nil || !p.Connecting() {
+	if _, _, p := a.Term().ActivePane(); p == nil || !p.Connecting() {
 		t.Fatalf("第一帧之后应在连 termd：%+v", p)
 	}
 	mustText(t, tt, "启动中…")
@@ -165,7 +165,7 @@ func TestDaemonPane(t *testing.T) {
 	}
 	sid, wsPath, root := p.Sid, a.Ws.WsPath, r.Root
 
-	a.NoteTermDirs()
+	a.Term().NoteTermDirs()
 	a.Flush()
 	a.Close()
 	waitSessions(t, sock, "会话断开", func(in []termd.Info) bool { return len(in) == 1 && !in[0].Attached && !in[0].Exited })
@@ -189,7 +189,7 @@ func TestDaemonPane(t *testing.T) {
 	typeLine(t, tt, p, "echo 接回$((1+1))", "接回2")
 	waitSessions(t, sock, "接回", func(in []termd.Info) bool { return len(in) == 1 && in[0].Attached })
 
-	a.CloseTermTab(r, uitest.TermTabs(r)[0])
+	a.Term().CloseTermTab(r, uitest.TermTabs(r)[0])
 	waitSessions(t, sock, "会话关掉", func(in []termd.Info) bool { return len(in) == 0 })
 }
 
@@ -210,7 +210,7 @@ func TestCloseKillsExited(t *testing.T) {
 		t.Fatalf("退出码 %d，lost %q", p.ExitCode, p.Lost())
 	}
 	waitSessions(t, sock, "接着的退出了的会话还在", func(in []termd.Info) bool { return len(in) == 1 && in[0].Exited && in[0].Attached })
-	a.NoteTermDirs()
+	a.Term().NoteTermDirs()
 	a.Flush()
 	a.Close()
 	// termd 的 Linger 是默认的 10 秒：3 秒内没了就是关掉的、不是断开的
@@ -318,7 +318,7 @@ func TestLeaveSkipsTerms(t *testing.T) {
 	tt.Type("sleep 30")
 	tt.Key(0, wui.KeyEnter)
 	wait("sleep 在前台", func() bool { return p.Job() == "sleep" })
-	a.OpenWorkspace(wsB)
+	a.Space().OpenWorkspace(wsB)
 	if a.Ws.WsPath != wsB || uitest.Leave(a) != nil {
 		t.Fatalf("后台的终端在跑命令也不该问：%s %+v；texts=%q", a.Ws.WsPath, uitest.Leave(a), tt.Texts())
 	}
@@ -345,8 +345,8 @@ func TestTermTextTab(t *testing.T) {
 
 	// 终端里的局部快捷键排到下一帧前跑
 	tt.Key(wui.Cmd|wui.Shift, wui.KeyC)
-	wait("⇧⌘C", func() bool { return a.CurrentDoc() != nil })
-	d := a.CurrentDoc()
+	wait("⇧⌘C", func() bool { return a.Ed().CurrentDoc() != nil })
+	d := a.Ed().CurrentDoc()
 	if d == nil || d.Kind != docs.TermText || d.Title != "终端 · demo" || !d.ReadOnly() {
 		t.Fatalf("⇧⌘C 没开成只读标签：%+v", d)
 	}
@@ -372,15 +372,15 @@ func TestTermTextTab(t *testing.T) {
 
 	// 再按一次是同一个标签
 	n := len(uitest.Docs(a))
-	a.RequestTermFocus(nil)
+	a.Win().RequestTermFocus(nil)
 	tt.Frame()
 	typeLine(t, tt, p, "echo 又一行", "\n又一行")
 	tt.Key(wui.Cmd|wui.Shift, wui.KeyC)
 	wait("再按 ⇧⌘C", func() bool { return strings.Contains(uitest.Text(d), "\n又一行") })
-	if len(uitest.Docs(a)) != n || a.CurrentDoc() != d || !strings.Contains(uitest.Text(d), "\n又一行") {
+	if len(uitest.Docs(a)) != n || a.Ed().CurrentDoc() != d || !strings.Contains(uitest.Text(d), "\n又一行") {
 		t.Fatalf("同一格再按 ⇧⌘C 应刷新原来的标签：%d 个标签", len(uitest.Docs(a)))
 	}
-	a.RequestTermFocus(nil) // ⇧⌘C 把键盘给了标签
+	a.Win().RequestTermFocus(nil) // ⇧⌘C 把键盘给了标签
 	tt.Frame()
 	typeLine(t, tt, p, "echo 第三次", "\n第三次")
 	mustClick(t, tt, "刷新")
@@ -389,7 +389,7 @@ func TestTermTextTab(t *testing.T) {
 	}
 
 	// "终端"菜单里的复制全部输出：有键盘的那一格
-	a.RequestTermFocus(nil)
+	a.Win().RequestTermFocus(nil)
 	tt.Frame()
 	a.Exec("term.copyAll")
 	if len(copied) != 2 || !strings.Contains(copied[1], "第三次") {
@@ -407,12 +407,12 @@ func TestTermTextTab(t *testing.T) {
 	}
 
 	// 终端关了：刷新变灰，标签里留着关之前的
-	a.CloseTermTab(r, uitest.TermTabs(r)[0])
+	a.Term().CloseTermTab(r, uitest.TermTabs(r)[0])
 	tt.Frame()
-	if a.CanRefreshTermText(d) {
+	if a.Term().CanRefreshTermText(d) {
 		t.Fatal("终端关了还能刷新")
 	}
-	a.RefreshTermText(d)
+	a.Term().RefreshTermText(d)
 	tt.Frame()
 	mustText(t, tt, "这个终端已经关了，标签里是关之前的内容")
 	if !strings.Contains(uitest.Text(d), "第三次") {
@@ -420,8 +420,8 @@ func TestTermTextTab(t *testing.T) {
 	}
 
 	// 关了 ⇧⌘T 不回来
-	a.CloseDoc(d)
-	a.ReopenClosed()
+	a.Ed().CloseDoc(d)
+	a.Ed().ReopenClosed()
 	for _, x := range uitest.Docs(a) {
 		if x.Kind == docs.TermText {
 			t.Fatal("⇧⌘T 把终端输出标签开回来了")
@@ -445,7 +445,7 @@ func TestTermTabMenuText(t *testing.T) {
 		t.Fatalf("右键复制全部输出：%q", copied)
 	}
 	mustRightClick(t, tt, "终端 · demo", "把终端内容开成标签")
-	if d := a.CurrentDoc(); d == nil || d.Kind != docs.TermText || !strings.Contains(uitest.Text(d), "菜单9") {
+	if d := a.Ed().CurrentDoc(); d == nil || d.Kind != docs.TermText || !strings.Contains(uitest.Text(d), "菜单9") {
 		t.Fatalf("右键开成标签：%+v", d)
 	}
 }
@@ -473,8 +473,8 @@ func TestTermCmdEnv(t *testing.T) {
 	_, ws := testutil.TempRepo(t)
 	a, _, wait := termUI(t, ws, termState(t, true))
 	wait("git status", uitest.Idle(a.Ws.Repos[0]))
-	a.TypeInTerminal("echo 调试$((6*7))")
-	_, _, p := a.ActivePane()
+	a.Term().TypeInTerminal("echo 调试$((6*7))")
+	_, _, p := a.Term().ActivePane()
 	wait("终端建好", func() bool { return p != nil && p.Term != nil })
 	wait("敲进去", func() bool { return strings.Contains(p.Term.Text(), "\n调试42") })
 }

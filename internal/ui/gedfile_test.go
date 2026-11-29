@@ -33,9 +33,9 @@ func openGedFile(t *testing.T) (*app.App, *wui.Tester, *docs.Doc, string, func(s
 	repo.Commit("初始提交")
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), t.TempDir())
 	r := a.Ws.Repos[0]
-	d := a.OpenFile(r, "demo.go", true)
+	d := a.Ed().OpenFile(r, "demo.go", true)
 	wait("ged 的编辑器", func() bool { tt.Frame(); return uitest.Ready(d) && d.UsingEd() && viewOf(d).ed.Bounds().H > 0 })
-	a.RequestFocus(app.FocusEditor)
+	a.Win().RequestFocus(app.FocusEditor)
 	wait("键盘给编辑器", func() bool { tt.Frame(); return viewOf(d).ed.Focused() })
 	return a, tt, d, filepath.Join(repo.Root, "demo.go"), wait
 }
@@ -73,7 +73,7 @@ func TestGedFileEdit(t *testing.T) {
 		t.Errorf("看得见的行 %d–%d：该问 ged 的", first, last)
 	}
 
-	a.Save(d)
+	a.Ed().Save(d)
 	if b, _ := os.ReadFile(path); !strings.Contains(string(b), "xfunc foobar") {
 		t.Fatalf("保存后磁盘上是 %q", b)
 	}
@@ -249,7 +249,7 @@ func TestGedFileReadOnly(t *testing.T) {
 func TestGedFileHover(t *testing.T) {
 	a, tt, d, _, wait := openGedFile(t)
 	at := d.Buf.Offset(text.Pos{Line: 10, Col: len("\tfoo")}) // g 里调 foobar 的那处
-	wait("符号索引", func() bool { tt.Frame(); return a.HoverAt(d, at) != nil })
+	wait("符号索引", func() bool { tt.Frame(); return a.LSP().HoverAt(d, at) != nil })
 	uitest.Select(d, at, at)
 	tt.Frame()
 	d.Run(text.ShowHover)
@@ -303,7 +303,7 @@ func TestGedFileMarks(t *testing.T) {
 	if len(sq) != 1 || sq[0].AL != 6 || sq[0].AO != 1 || sq[0].BO != 7 {
 		t.Fatalf("波浪线：%+v", sq)
 	}
-	edHover(uitest.Settings(a), a.HoverAt, a.LSPHover, d, at+2)
+	edHover(uitest.Settings(a), a.LSP().HoverAt, a.LSP().LSPHover, d, at+2)
 	tt.Frame()
 	if uitest.Tip(d) == nil || !tt.HasText("别这样写") {
 		t.Fatalf("停在诊断上的提示：%v %q", uitest.Tip(d), tt.Texts())

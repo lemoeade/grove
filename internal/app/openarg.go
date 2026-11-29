@@ -29,54 +29,54 @@ func Args(args []string) []string {
 }
 
 // OpenArgs 依次打开 paths（相对路径按 wd 算）。不在列表里的仓库攒起来一起问一次。
-func (a *App) OpenArgs(paths []string, wd string) {
+func (sp SpaceMod) OpenArgs(paths []string, wd string) {
 	var add []string
 	for _, p := range paths {
 		if !filepath.IsAbs(p) {
 			p = filepath.Join(wd, p)
 		}
-		if root := a.openArg(filepath.Clean(p)); root != "" && !slices.Contains(add, root) {
+		if root := sp.openArg(filepath.Clean(p)); root != "" && !slices.Contains(add, root) {
 			add = append(add, root)
 		}
 	}
-	a.askAdd(add)
+	sp.askAdd(add)
 }
 
 // OpenArg 打开一个绝对路径：文件开标签（仓库里的按仓库开，别的按外部文件开）；.code-workspace 换到那个工作区
 // （先问没保存的，见 OpenWorkspace）；目录在 git 仓库里时，仓库已在列表里就跳到它那一段，不在就先问要不要
 // 加进这个工作区（只记进 state.json，不改 .code-workspace）；不在仓库里的目录当普通文件夹，一样先问；
 // 空工作区里目录直接当工作区打开。找不到的路径给个提示。
-func (a *App) OpenArg(p string) { a.askAdd([]string{a.openArg(p)}) }
+func (sp SpaceMod) OpenArg(p string) { sp.askAdd([]string{sp.openArg(p)}) }
 
 // openArg 是 OpenArg 除了问之外的部分；返回要问着加进来的仓库根，没有为 ""。
-func (a *App) openArg(p string) string {
+func (sp SpaceMod) openArg(p string) string {
 	info, err := os.Stat(p)
 	switch {
 	case err != nil:
-		a.Ws.Toast = i18n.Tf("找不到 %s", p)
+		sp.a.Ws.Toast = i18n.Tf("找不到 %s", p)
 	case !info.IsDir() && filepath.Ext(p) == ".code-workspace":
-		if p != a.Ws.WsPath {
-			a.OpenWorkspace(p)
+		if p != sp.a.Ws.WsPath {
+			sp.OpenWorkspace(p)
 		}
 	case !info.IsDir():
-		a.OpenPath(p)
-	case a.Ws.WsPath == "": // 空工作区没有可加进去的：目录直接当工作区打开
-		a.OpenWorkspace(p)
+		sp.a.Ed().OpenPath(p)
+	case sp.a.Ws.WsPath == "": // 空工作区没有可加进去的：目录直接当工作区打开
+		sp.OpenWorkspace(p)
 	default:
 		root, err := git.Toplevel(p)
 		if err != nil && !git.NotRepo(p) {
-			a.Ws.Toast = err.Error()
+			sp.a.Ws.Toast = err.Error()
 			return ""
 		}
 		if err != nil { // 普通文件夹；列表里普通文件夹的子目录就是跳到那个文件夹
-			if r, _ := a.linkRepo(p); r != nil && r.Plain {
-				a.JumpRepo(slices.Index(a.Ws.Repos, r))
+			if r, _ := sp.a.MD().linkRepo(p); r != nil && r.Plain {
+				sp.a.JumpRepo(slices.Index(sp.a.Ws.Repos, r))
 				return ""
 			}
 			root = p
 		}
-		if r, rel := a.linkRepo(root); r != nil && rel == "" { // git 报的根是解开符号链接的（/var → /private/var）
-			a.JumpRepo(slices.Index(a.Ws.Repos, r))
+		if r, rel := sp.a.MD().linkRepo(root); r != nil && rel == "" { // git 报的根是解开符号链接的（/var → /private/var）
+			sp.a.JumpRepo(slices.Index(sp.a.Ws.Repos, r))
 			return ""
 		}
 		return root
@@ -85,7 +85,7 @@ func (a *App) openArg(p string) string {
 }
 
 // askAdd 问要不要把 roots 这几个仓库加进这个工作区（一次问完，几个一起加）。
-func (a *App) askAdd(roots []string) {
+func (sp SpaceMod) askAdd(roots []string) {
 	roots = slices.DeleteFunc(roots, func(s string) bool { return s == "" })
 	if len(roots) == 0 {
 		return
@@ -94,32 +94,32 @@ func (a *App) askAdd(roots []string) {
 	if len(roots) > 1 {
 		title, msg = i18n.Tn("添加 %d 个仓库", len(roots)), i18n.Tn("把这 %d 个仓库加进这个工作区？\n%s", len(roots), strings.Join(roots, "\n"))
 	}
-	a.Ask(title, msg+"\n"+i18n.T("只记在 Grove 自己的设置里，不改工作区文件。"), i18n.T("添加"), func() {
+	sp.a.Ask(title, msg+"\n"+i18n.T("只记在 Grove 自己的设置里，不改工作区文件。"), i18n.T("添加"), func() {
 		var errs []string
 		for _, root := range roots {
-			if err := a.AddRepoDir(root); err != nil {
+			if err := sp.a.Repos().AddRepoDir(root); err != nil {
 				errs = append(errs, err.Error())
 			}
 		}
 		if len(errs) > 0 {
-			a.Fail(i18n.T("添加仓库失败"), errors.New(strings.Join(errs, "\n")))
+			sp.a.Fail(i18n.T("添加仓库失败"), errors.New(strings.Join(errs, "\n")))
 		}
 	})
 }
 
 // Greet 是启动时状态栏的提示：上次崩了说一声（关于窗口里能打开崩溃日志）；否则换了版本（含第一次用）报一下版本号。
-func (a *App) Greet(version string) {
+func (sp SpaceMod) Greet(version string) {
 	switch {
-	case a.W.Main.LastCrash != "":
-		a.Ws.Toast = i18n.Tf("上次异常退出了，崩溃日志 %s 在\"关于 Grove\"里能打开", filepath.Base(a.W.Main.LastCrash))
-	case a.Ws.Toast != "": // 启动时已经有要说的（最近的工作区都打不开了）
-	case a.W.Shared.AppVersion == "":
-		a.Ws.Toast = i18n.Tf("欢迎使用 Grove %s", version)
-	case a.W.Shared.AppVersion != version:
-		a.Ws.Toast = i18n.Tf("已更新到 Grove %s", version)
+	case sp.a.W.Main.LastCrash != "":
+		sp.a.Ws.Toast = i18n.Tf("上次异常退出了，崩溃日志 %s 在\"关于 Grove\"里能打开", filepath.Base(sp.a.W.Main.LastCrash))
+	case sp.a.Ws.Toast != "": // 启动时已经有要说的（最近的工作区都打不开了）
+	case sp.a.W.Shared.AppVersion == "":
+		sp.a.Ws.Toast = i18n.Tf("欢迎使用 Grove %s", version)
+	case sp.a.W.Shared.AppVersion != version:
+		sp.a.Ws.Toast = i18n.Tf("已更新到 Grove %s", version)
 	}
-	if a.W.Shared.AppVersion != version {
-		a.W.Shared.AppVersion = version
-		a.MarkDirty()
+	if sp.a.W.Shared.AppVersion != version {
+		sp.a.W.Shared.AppVersion = version
+		sp.a.MarkDirty()
 	}
 }

@@ -34,10 +34,10 @@ func TestHunkOps(t *testing.T) {
 	a, tt, wait := newUI(t, ws, "")
 	r := a.Ws.Repos[0]
 	a.Exec("view.git")
-	a.RefreshRepo(r, app.WhyManual)
+	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	h := git.Change{Kind: git.Unstaged, Code: 'M', Path: "h.txt"}
-	a.OpenDiff(r, h, true)
+	a.Ed().OpenDiff(r, h, true)
 	wait("h.txt 的 diff", func() bool { return diffDoc(a, "") != nil })
 	d := diffDoc(a, "")
 	if n := len(d.DiffModel.Hunks()); n != 2 {
@@ -81,7 +81,7 @@ func TestHunkOps(t *testing.T) {
 	wait("未暂存的 diff 重读", func() bool { d := diffDoc(a, ""); return d != nil && len(d.DiffModel.Hunks()) == 1 })
 
 	// 已暂存的 diff：取消暂存这一块
-	a.OpenDiff(r, git.Change{Kind: git.Staged, Code: 'M', Path: "h.txt"}, true)
+	a.Ed().OpenDiff(r, git.Change{Kind: git.Staged, Code: 'M', Path: "h.txt"}, true)
 	wait("已暂存的 diff", func() bool { d := diffDoc(a, ""); return d != nil && d.Change.Kind == git.Staged })
 	d = diffDoc(a, "")
 	focusNewSide(t, tt, d)
@@ -97,7 +97,7 @@ func TestHunkOps(t *testing.T) {
 	}
 
 	// 丢弃第 2 块：先问，取消不动，确认后工作区恢复
-	a.OpenDiff(r, h, true)
+	a.Ed().OpenDiff(r, h, true)
 	wait("h.txt 的 diff", func() bool {
 		d := diffDoc(a, "")
 		return d != nil && d.Change.Kind == git.Unstaged && len(d.DiffModel.Hunks()) == 2
@@ -107,7 +107,7 @@ func TestHunkOps(t *testing.T) {
 	viewOf(d).diff.GoToHunk(1)
 	tt.Frame()
 	mustClick(t, tt, "丢弃这一块")
-	if a.Confirming() == nil || !tt.HasText("丢弃 h.txt 里的这一块改动？") {
+	if a.Win().Confirming() == nil || !tt.HasText("丢弃 h.txt 里的这一块改动？") {
 		t.Fatalf("没弹确认: texts=%q", tt.Texts())
 	}
 	mustClick(t, tt, "取消")
@@ -136,11 +136,11 @@ func TestHunkOps(t *testing.T) {
 	wait("z.txt 的 diff", func() bool { d := diffDoc(a, ""); return d != nil && d.Rel == "z.txt" })
 	tt.Key(wui.Alt, wui.KeyJ)
 	tt.Frame()
-	if d := a.CurrentDoc(); d.Rel != "z.txt" || !tt.HasText("已经是最后一个文件") {
+	if d := a.Ed().CurrentDoc(); d.Rel != "z.txt" || !tt.HasText("已经是最后一个文件") {
 		t.Errorf("到头了应停在 z.txt 并提示: %s %q", d.Rel, tt.Texts())
 	}
 	tt.Key(wui.Alt, wui.KeyK)
-	wait("回到 h.txt", func() bool { d := a.CurrentDoc(); return d != nil && d.Rel == "h.txt" })
+	wait("回到 h.txt", func() bool { d := a.Ed().CurrentDoc(); return d != nil && d.Rel == "h.txt" })
 	if len(uitest.Docs(a)) > tabs+1 {
 		t.Errorf("一路 ⌥J / ⌥K 开了 %d 个标签", len(uitest.Docs(a))-tabs)
 	}
@@ -187,9 +187,9 @@ func TestDiffFirstHunk(t *testing.T) {
 	a, tt, wait := newUI(t, ws, "")
 	uitest.SetFullDiff(a, true)
 	r := a.Ws.Repos[0]
-	a.RefreshRepo(r, app.WhyManual)
+	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
-	a.OpenDiff(r, git.Change{Kind: git.Unstaged, Code: 'M', Path: "p.txt"}, true)
+	a.Ed().OpenDiff(r, git.Change{Kind: git.Unstaged, Code: 'M', Path: "p.txt"}, true)
 	wait("p.txt 的 diff", func() bool { return diffDoc(a, "") != nil })
 	tt.Frame()
 	d := diffDoc(a, "")
@@ -203,12 +203,12 @@ func TestDiffFirstHunk(t *testing.T) {
 		}
 	}
 	check("全文打开", 0)
-	a.ToggleScope()
+	a.Ed().ToggleScope()
 	tt.Frame()
 	check("切到局部", 0)
 	viewOf(d).diff.GoToHunk(1)
 	tt.Frame()
-	a.ToggleScope()
+	a.Ed().ToggleScope()
 	tt.Frame()
 	check("在第 2 块切回全文", 1)
 }

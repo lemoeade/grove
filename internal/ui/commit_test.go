@@ -35,7 +35,7 @@ func TestCommitAmend(t *testing.T) {
 	a.W.Shared.CommitMsgs = []string{"甲", "乙"}
 	r := a.Ws.Repos[0]
 	a.Exec("view.git")
-	a.RefreshRepo(r, app.WhyManual)
+	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	head := repo.Git("rev-parse", "HEAD")
 	if !r.Extra.HasRemote || !r.Extra.Unpushed[head] || len(r.Extra.Unpushed) != 1 || r.Extra.HeadPushed() {
@@ -78,7 +78,7 @@ func TestCommitAmend(t *testing.T) {
 	}
 
 	// 空着的提交框里 ↑ 往前翻、↓ 往回翻，翻过最近那条回到空；写了别的 ↑ 不动
-	a.OpenCommit(r)
+	a.Git().OpenCommit(r)
 	tt.Frame()
 	focusCommitBox(t, tt)
 	for _, step := range []struct {
@@ -104,7 +104,7 @@ func TestCommitAmend(t *testing.T) {
 
 	// 推送之后再修改：先问，取消就不动
 	repo.Git("push", "-q", "origin", "main")
-	a.RefreshRepo(r, app.WhyManual)
+	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("推送后的状态", func() bool { return uitest.Idle(r)() && r.Extra.HeadPushed() })
 	wait("标记消失", func() bool { return countText(tt, "未推送") == 0 })
 	chooseCommitMenu(t, tt, "修改上一次提交…")
@@ -139,7 +139,7 @@ func TestAbortMerge(t *testing.T) {
 	a, tt, wait := newUI(t, ws, "")
 	r := a.Ws.Repos[0]
 	a.Exec("view.git")
-	a.RefreshRepo(r, app.WhyManual)
+	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	if r.Extra.Ongoing != git.Merging || r.Status.Conflicts != 1 {
 		t.Fatalf("应在合并、1 个冲突: %v %+v", r.Extra.Ongoing, r.Status)
@@ -184,10 +184,10 @@ func TestCommitButton(t *testing.T) {
 			repo.Write("f"+strconv.Itoa(n)+".txt", "x\n")
 		}
 		repo.Git("add", "-A")
-		a.RefreshRepo(r, app.WhyManual)
+		a.Repos().RefreshRepo(r, app.WhyManual)
 		wait("git status", func() bool { return uitest.Idle(r)() && r.Status.Staged == want })
 		if !r.CommitShown() {
-			a.OpenCommit(r)
+			a.Git().OpenCommit(r)
 		}
 		uitest.SetCommitMsg(r, "")
 		tt.Frame()
@@ -228,7 +228,7 @@ func TestCommitButton(t *testing.T) {
 	// 前面排着慢命令，提交排在后面：按钮灰着，点了不再排一条。
 	// 不调 Disabled（mygo 的 Disabled 不显示悬停提示），提示里写原因
 	slowOp(a, r)
-	a.Commit(r)
+	a.Git().Commit(r)
 	tt.Frame()
 	label := i18n.Tn("提交 %d 个文件", 120)
 	var found *accNode
@@ -251,7 +251,7 @@ func TestCommitButton(t *testing.T) {
 	if len(uitest.Ops(r).Queue) != 1 {
 		t.Errorf("灰着的按钮点了又排了一条：%d", len(uitest.Ops(r).Queue))
 	}
-	a.CancelOp(r) // 慢命令取消了，排着的提交接着跑完
+	a.Ops().CancelOp(r) // 慢命令取消了，排着的提交接着跑完
 	wait("提交完", func() bool { return uitest.Idle(r)() && r.Status.Staged == 0 })
 	if got := repo.Git("log", "-1", "--format=%s"); got != "一百二十个" {
 		t.Errorf("最新提交 %q", got)
@@ -267,15 +267,15 @@ func TestCommitAllButton(t *testing.T) {
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
 	r := a.Ws.Repos[0]
 	a.Exec("view.git")
-	a.RefreshRepo(r, app.WhyManual)
+	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("读状态", func() bool { return uitest.Idle(r)() && r.Status.Unstaged == 1 })
-	a.OpenCommit(r)
+	a.Git().OpenCommit(r)
 	uitest.SetCommitMsg(r, "一个文件")
 	tt.Frame()
 	mustText(t, tt, i18n.Tn("提交 %d 个文件", 1))
 
 	repo.Write("new.txt", "新\n")
-	a.RefreshRepo(r, app.WhyManual)
+	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("读到未跟踪的", func() bool { return uitest.Idle(r)() && r.Status.Untracked == 1 })
 	uitest.SetCommitMsg(r, "全部")
 	tt.Frame()
@@ -301,7 +301,7 @@ func TestCommitStagedOnly(t *testing.T) {
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
 	r := a.Ws.Repos[0]
 	a.Exec("view.git")
-	a.RefreshRepo(r, app.WhyManual)
+	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("读状态", func() bool { return uitest.Idle(r)() && r.Status.Staged == 1 })
 	uitest.SetCommitMsg(r, "只提交 a")
 	tt.Frame()
@@ -325,7 +325,7 @@ func TestCommitAndPush(t *testing.T) {
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
 	r := a.Ws.Repos[0]
 	a.Exec("view.git")
-	a.RefreshRepo(r, app.WhyManual)
+	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("读状态", func() bool { return uitest.Idle(r)() && r.Status.Unstaged == 1 })
 	tt.Frame()
 
@@ -336,7 +336,7 @@ func TestCommitAndPush(t *testing.T) {
 	tt.Key(0, wui.KeyEscape)
 	tt.Frame()
 
-	a.OpenCommit(r)
+	a.Git().OpenCommit(r)
 	uitest.SetCommitMsg(r, "推上去")
 	tt.Frame()
 	chooseCommitMenu(t, tt, "提交并推送")

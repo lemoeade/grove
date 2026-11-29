@@ -33,9 +33,9 @@ func filesUI(t *testing.T, ws string, want string) (*app.App, *wui.Tester, func(
 	t.Helper()
 	a, tt, wait := newUI(t, ws, "")
 	r := a.Ws.Repos[0]
-	a.ShowSidebar(workspace.ModeFiles)
-	a.RefreshRepo(r, app.WhyManual)
-	a.EnsureFiles(r)
+	a.Ed().ShowSidebar(workspace.ModeFiles)
+	a.Repos().RefreshRepo(r, app.WhyManual)
+	a.Tree().EnsureFiles(r)
 	wait("文件树", func() bool { return uitest.Idle(r)() && r.Files.Loaded && tt.HasText(want) })
 	return a, tt, wait
 }
@@ -81,11 +81,11 @@ func TestTreeDragMove(t *testing.T) {
 	}
 	tt.Release(x1, y1)
 	tt.Frame()
-	if a.Confirming() != nil || !exists(filepath.Join(root, "lib", "u.txt")) || exists(filepath.Join(root, "u.txt")) {
-		t.Fatalf("一个干净的文件应直接移过去：confirm=%+v", a.Confirming())
+	if a.Win().Confirming() != nil || !exists(filepath.Join(root, "lib", "u.txt")) || exists(filepath.Join(root, "u.txt")) {
+		t.Fatalf("一个干净的文件应直接移过去：confirm=%+v", a.Win().Confirming())
 	}
 	wait("树里 lib 展开、选中移过去的", func() bool {
-		row, ok := a.TreeRowAt(uitest.TreeSel(a))
+		row, ok := a.Tree().TreeRowAt(uitest.TreeSel(a))
 		return uitest.Idle(r)() && ok && row.Path == "lib/u.txt" && tt.HasText("x.txt")
 	})
 
@@ -100,11 +100,11 @@ func TestTreeDragMove(t *testing.T) {
 	// 目录：先问，点"移动"才移
 	chooseRow(t, a, tt, "docs")
 	dragTo(t, tt, "docs", "lib", 0.5)
-	if a.Confirming() == nil || a.Confirming().Title != "把 docs 移到 lib？" || !exists(filepath.Join(root, "docs")) {
-		t.Fatalf("拖目录没先问：%+v", a.Confirming())
+	if a.Win().Confirming() == nil || a.Win().Confirming().Title != "把 docs 移到 lib？" || !exists(filepath.Join(root, "docs")) {
+		t.Fatalf("拖目录没先问：%+v", a.Win().Confirming())
 	}
 	mustClickRow(t, tt, "移动")
-	if a.Confirming() != nil || !exists(filepath.Join(root, "lib", "docs", "n.md")) {
+	if a.Win().Confirming() != nil || !exists(filepath.Join(root, "lib", "docs", "n.md")) {
 		t.Fatal("点了移动没移")
 	}
 	wait("树里", func() bool { return uitest.Idle(r)() && r.Files.Has("lib/docs/n.md") })
@@ -116,8 +116,8 @@ func TestTreeDragMove(t *testing.T) {
 	if !tt.DropFiles(lib.X+lib.W/2, lib.Y+lib.H/2, filepath.Join(out, "z.txt")) {
 		t.Fatal("目录行没接访达拖来的文件")
 	}
-	if a.Confirming() == nil || a.Confirming().Title != "把 1 项复制到 lib？" {
-		t.Fatalf("访达拖来的没先问：%+v", a.Confirming())
+	if a.Win().Confirming() == nil || a.Win().Confirming().Title != "把 1 项复制到 lib？" {
+		t.Fatalf("访达拖来的没先问：%+v", a.Win().Confirming())
 	}
 	mustClickRow(t, tt, "复制")
 	wait("复制进来", func() bool { return uitest.Idle(r)() && r.Files.Has("lib/z.txt") })
@@ -126,12 +126,12 @@ func TestTreeDragMove(t *testing.T) {
 	}
 
 	// 筛选时：没有目录行可放，按住选中的行拖是拖着选，不移动
-	a.SetFilter("txt")
+	a.Tree().SetFilter("txt")
 	wait("筛选", func() bool { return tt.HasText("z.txt") && !tt.HasText("docs") })
 	chooseRow(t, a, tt, "a.txt")
 	dragTo(t, tt, "a.txt", "z.txt", 0.5)
-	if a.Confirming() != nil || !exists(filepath.Join(root, "a.txt")) || uitest.TreeChosen(a).Len() < 2 {
-		t.Fatalf("筛选时拖了：confirm=%v 选中 %d", a.Confirming() != nil, uitest.TreeChosen(a).Len())
+	if a.Win().Confirming() != nil || !exists(filepath.Join(root, "a.txt")) || uitest.TreeChosen(a).Len() < 2 {
+		t.Fatalf("筛选时拖了：confirm=%v 选中 %d", a.Win().Confirming() != nil, uitest.TreeChosen(a).Len())
 	}
 }
 
@@ -159,7 +159,7 @@ func TestIgnoredRows(t *testing.T) {
 	mustClickRow(t, tt, "展开 build")
 	wait("读一层", func() bool { return tt.HasText("out.bin") && tt.HasText("obj") })
 
-	a.OpenPalette("")
+	a.Palette().OpenPalette("")
 	tt.Frame()
 	tt.Type("debug")
 	tt.Frame()
@@ -168,7 +168,7 @@ func TestIgnoredRows(t *testing.T) {
 			t.Errorf("快速打开里有被忽略的：%q", it.Text)
 		}
 	}
-	a.ClosePalette()
+	a.Palette().ClosePalette()
 
 	a.Exec("files.ignored")
 	wait("灰行没了", func() bool { return !tt.HasText("debug.log") && !tt.HasText("out.bin") && r.Files.Loaded })
@@ -193,14 +193,14 @@ func TestEncodingBar(t *testing.T) {
 	a, tt, wait := newUI(t, ws, "")
 	r := a.Ws.Repos[0]
 
-	g := a.OpenFile(r, "gb.txt", true)
+	g := a.Ed().OpenFile(r, "gb.txt", true)
 	wait("读好", func() bool { return g.Buf != nil })
 	tt.Frame()
 	if _, ok := tt.Find("编码 GB18030"); !ok || g.ReadOnly() || !g.Editable() || tt.HasText("换编码…") {
 		t.Fatalf("GB18030 应能编辑、没有条：只读 %v", g.ReadOnly())
 	}
 
-	d := a.OpenFile(r, "lossy.txt", true)
+	d := a.Ed().OpenFile(r, "lossy.txt", true)
 	wait("读好", func() bool { return d.Buf != nil })
 	tt.Frame()
 	mustText(t, tt, "按 GB18030 解码显示，有编回去和原来不一样的字节，只读")
@@ -208,8 +208,8 @@ func TestEncodingBar(t *testing.T) {
 		t.Fatalf("编不回原样的应只读：%v %v", d.ReadOnly(), d.Lossy)
 	}
 	mustClickRow(t, tt, "转成 UTF-8…")
-	if a.Confirming() == nil || a.Confirming().Title != "把 lossy.txt 转成 UTF-8 保存？" || !strings.Contains(a.Confirming().Message, "0x80") {
-		t.Fatalf("没先问，或没提醒字节会变：%+v", a.Confirming())
+	if a.Win().Confirming() == nil || a.Win().Confirming().Title != "把 lossy.txt 转成 UTF-8 保存？" || !strings.Contains(a.Win().Confirming().Message, "0x80") {
+		t.Fatalf("没先问，或没提醒字节会变：%+v", a.Win().Confirming())
 	}
 	mustClickRow(t, tt, "转换")
 	if got, _ := os.ReadFile(filepath.Join(root, "lossy.txt")); string(got) != "中文€\n" || d.Enc != textenc.UTF8 || d.ReadOnly() {
@@ -223,7 +223,7 @@ func TestEncodingBar(t *testing.T) {
 		t.Error("状态栏没换成 UTF-8")
 	}
 
-	w := a.OpenFile(r, "tw.txt", true)
+	w := a.Ed().OpenFile(r, "tw.txt", true)
 	wait("读好", func() bool { return w.Buf != nil })
 	tt.Frame()
 	if tt.HasText("换编码…") || w.ReadOnly() || !w.Editable() { // 编得回原样的 Big5 能编辑，没有只读条
@@ -263,7 +263,7 @@ func TestEncodingBar(t *testing.T) {
 		t.Error("换编码把文件改了")
 	}
 
-	b := a.OpenFile(r, "bad.txt", true)
+	b := a.Ed().OpenFile(r, "bad.txt", true)
 	wait("读好", func() bool { return b.Buf != nil && tt.HasText("编码不明") })
 	if tt.HasText("转成 UTF-8…") || !b.ReadOnly() {
 		t.Error("认不出的文件不该能转、应只读")
@@ -281,7 +281,7 @@ func TestOutlinePanel(t *testing.T) {
 	tt.Frame()
 	mustText(t, tt, "没有打开的文件")
 
-	d := a.OpenFile(r, "doc.md", true)
+	d := a.Ed().OpenFile(r, "doc.md", true)
 	wait("大纲", func() bool { return d.Buf != nil && tt.HasText("小节") })
 	st := &viewOf(d).outlineSt
 	var rows []string
@@ -316,7 +316,7 @@ func TestOutlinePanel(t *testing.T) {
 	}
 
 	// @ 面板
-	a.OpenPalette("@")
+	a.Palette().OpenPalette("@")
 	tt.Frame()
 	tt.Type("第一")
 	tt.Frame()
@@ -329,7 +329,7 @@ func TestOutlinePanel(t *testing.T) {
 		t.Fatalf("@ 回车没跳过去：行 %d", p.Line+1)
 	}
 
-	a.OpenFile(r, "a.txt", true)
+	a.Ed().OpenFile(r, "a.txt", true)
 	wait("a.txt", func() bool { return tt.HasText("a.txt 没有大纲") })
 }
 
@@ -340,7 +340,7 @@ func TestTidySave(t *testing.T) {
 	a, tt, wait := newUI(t, ws, "")
 	uitest.Settings(a).TrimTrailing, uitest.Settings(a).FinalNewline = true, true
 	r := a.Ws.Repos[0]
-	d := a.OpenFile(r, "t.txt", true)
+	d := a.Ed().OpenFile(r, "t.txt", true)
 	wait("读好", func() bool { return d.Buf != nil })
 	mustClickRow(t, tt, "编辑 t.txt")
 	uitest.Select(d, 5, 5) // 第二行的 b 后面

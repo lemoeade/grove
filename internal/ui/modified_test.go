@@ -29,9 +29,9 @@ func TestModifiedCached(t *testing.T) {
 	}
 	a, tt, wait := newUI(t, ws, t.TempDir())
 	r := a.Ws.Repos[0]
-	a.RefreshRepo(r, app.WhyManual)
+	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
-	d := a.OpenFile(r, "big.go", true)
+	d := a.Ed().OpenFile(r, "big.go", true)
 	wait("big.go 读好", func() bool { return uitest.Ready(d) })
 	tt.Frame()
 	if d.Modified() || tt.HasText("未保存 · ⌘S") {

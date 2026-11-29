@@ -18,12 +18,12 @@ func conflictApp(t *testing.T, base, ours, theirs string) (*App, *Repo, *docs.Do
 	repo := testutil.ConflictRepo(t, "merge", "c.txt", base, ours, theirs)
 	a, wait := newTestApp(t, testutil.Workspace(t, repo.Root))
 	r := a.Ws.Repos[0]
-	a.RefreshRepo(r, WhyManual)
+	a.Repos().RefreshRepo(r, WhyManual)
 	wait("读状态", idle(r))
 	if r.Status.Conflicts != 1 || r.Extra.Ongoing != git.Merging {
 		t.Fatalf("应在合并、1 个冲突: %v %+v", r.Extra.Ongoing, r.Status)
 	}
-	d := a.OpenFile(r, "c.txt", true)
+	d := a.Ed().OpenFile(r, "c.txt", true)
 	wait("读文件", func() bool { return d.Buf != nil })
 	return a, r, d, wait
 }
@@ -31,7 +31,7 @@ func conflictApp(t *testing.T, base, ours, theirs string) (*App, *Repo, *docs.Do
 // 一块冲突的四种解法，每次之后 ⌘Z 回到原样；只改缓冲区，磁盘上的还带着标记。
 func TestResolveConflict(t *testing.T) {
 	a, _, d, _ := conflictApp(t, "1\n2\n3\n", "1\n我的\n3\n", "1\n他们的\n3\n")
-	blocks, flagged := a.Conflicted(d)
+	blocks, flagged := a.Ops().Conflicted(d)
 	if len(blocks) != 1 || !flagged || blocks[0].OursLabel != "HEAD" || blocks[0].TheirsLabel != "feature" {
 		t.Fatalf("冲突块 %+v，仓库标着 %v", blocks, flagged)
 	}
@@ -45,7 +45,7 @@ func TestResolveConflict(t *testing.T) {
 		{docs.TakeBoth, "1\n我的\n他们的\n3\n"},
 		{docs.TakeBothReversed, "1\n他们的\n我的\n3\n"},
 	} {
-		a.ResolveConflict(d, 0, c.how)
+		a.Ops().ResolveConflict(d, 0, c.how)
 		if got := d.Buf.String(); got != c.want {
 			t.Errorf("how %d: %q, want %q", c.how, got, c.want)
 		}
@@ -76,32 +76,32 @@ func TestResolveConflictBlocks(t *testing.T) {
 	orig := d.Buf.String()
 
 	d.JumpTo(docs.Jump{Line: 0})
-	a.GoToConflict(d, 1)
-	if d.CaretPos().Line != blocks[0].Start || a.CurrentConflict(d) != 0 {
+	a.Ops().GoToConflict(d, 1)
+	if d.CaretPos().Line != blocks[0].Start || a.Ops().CurrentConflict(d) != 0 {
 		t.Errorf("下一处: 第 %d 行", d.CaretPos().Line)
 	}
-	a.GoToConflict(d, 1)
-	if d.CaretPos().Line != blocks[1].Start || a.CurrentConflict(d) != 1 {
+	a.Ops().GoToConflict(d, 1)
+	if d.CaretPos().Line != blocks[1].Start || a.Ops().CurrentConflict(d) != 1 {
 		t.Errorf("再下一处: 第 %d 行", d.CaretPos().Line)
 	}
-	a.GoToConflict(d, 1) // 绕回第一块
+	a.Ops().GoToConflict(d, 1) // 绕回第一块
 	if d.CaretPos().Line != blocks[0].Start {
 		t.Errorf("绕回: 第 %d 行", d.CaretPos().Line)
 	}
-	a.GoToConflict(d, -1) // 往上绕到最后一块
+	a.Ops().GoToConflict(d, -1) // 往上绕到最后一块
 	if d.CaretPos().Line != blocks[1].Start {
 		t.Errorf("上一处绕回: 第 %d 行", d.CaretPos().Line)
 	}
 
-	a.ResolveConflict(d, 0, docs.TakeTheirs)
+	a.Ops().ResolveConflict(d, 0, docs.TakeTheirs)
 	left := d.ConflictBlocks()
-	if len(left) != 1 || a.CurrentConflict(d) != 0 {
+	if len(left) != 1 || a.Ops().CurrentConflict(d) != 0 {
 		t.Fatalf("解决第一块后: %+v", left)
 	}
 	if lines := strings.Split(d.Buf.String(), "\n"); lines[left[0].Start+1] != "我的七" || lines[left[0].Mid+1] != "他们的七" {
 		t.Errorf("剩下的一块不对: %+v\n%s", left[0], d.Buf.String())
 	}
-	a.ResolveCurrent(d, docs.TakeOurs) // 光标在第一块换上的那行，"当前"是后面那块
+	a.Ops().ResolveCurrent(d, docs.TakeOurs) // 光标在第一块换上的那行，"当前"是后面那块
 	if got := d.Buf.String(); got != "a\n他们的二\n3\n4\n5\n6\n我的七\nz\n" {
 		t.Errorf("两块都解决: %q", got)
 	}
@@ -111,14 +111,14 @@ func TestResolveConflictBlocks(t *testing.T) {
 		t.Fatalf("两次 ⌘Z 后 %q", d.Buf.String())
 	}
 
-	a.ResolveAll(d, docs.TakeOurs)
-	if a.Confirming() == nil || a.Confirming() == nil || a.Confirming().Title != "2 处冲突全部用我的？" {
-		t.Fatalf("全部用我的应先问: %+v", a.Confirming())
+	a.Ops().ResolveAll(d, docs.TakeOurs)
+	if a.Win().Confirming() == nil || a.Win().Confirming() == nil || a.Win().Confirming().Title != "2 处冲突全部用我的？" {
+		t.Fatalf("全部用我的应先问: %+v", a.Win().Confirming())
 	}
 	if d.Buf.String() != orig {
 		t.Fatal("问的时候就改了")
 	}
-	a.Accept()
+	a.Win().Accept()
 	if got := d.Buf.String(); got != "a\n我的二\n3\n4\n5\n6\n我的七\nz\n" {
 		t.Errorf("全部用我的: %q", got)
 	}
@@ -133,27 +133,27 @@ func TestMarkResolved(t *testing.T) {
 	a, r, d, wait := conflictApp(t, "1\n2\n3\n", "1\n我的\n3\n", "1\n他们的\n3\n")
 
 	// 还有标记：先问，不点就什么都不做
-	a.MarkResolved(d)
-	if a.Confirming() == nil || a.Confirming().Title != "还有 1 处冲突标记，标成已解决？" {
-		t.Fatalf("有标记应先问: %+v", a.Confirming())
+	a.Ops().MarkResolved(d)
+	if a.Win().Confirming() == nil || a.Win().Confirming().Title != "还有 1 处冲突标记，标成已解决？" {
+		t.Fatalf("有标记应先问: %+v", a.Win().Confirming())
 	}
-	a.Cancel()
-	a.MarkResolvedPath(r, "c.txt") // 开着的照标签来，也问
-	if a.Confirming() == nil {
+	a.Win().Cancel()
+	a.Ops().MarkResolvedPath(r, "c.txt") // 开着的照标签来，也问
+	if a.Win().Confirming() == nil {
 		t.Fatal("Git 栏的标记为已解决也应先问")
 	}
-	a.Cancel()
+	a.Win().Cancel()
 
-	a.ResolveConflict(d, 0, docs.TakeTheirs) // 用我的就和 HEAD 一样，git add 之后没有可暂存的了
+	a.Ops().ResolveConflict(d, 0, docs.TakeTheirs) // 用我的就和 HEAD 一样，git add 之后没有可暂存的了
 	if !d.Modified() {
 		t.Fatal("解决之后应是没保存")
 	}
-	if _, flagged := a.Conflicted(d); !flagged {
+	if _, flagged := a.Ops().Conflicted(d); !flagged {
 		t.Fatal("没 git add 之前仓库还当它是冲突")
 	}
-	a.MarkResolved(d)
-	if a.Confirming() != nil {
-		t.Fatalf("没有标记了不该问: %+v", a.Confirming())
+	a.Ops().MarkResolved(d)
+	if a.Win().Confirming() != nil {
+		t.Fatalf("没有标记了不该问: %+v", a.Win().Confirming())
 	}
 	wait("暂存", func() bool { return idle(r)() && r.Status.Conflicts == 0 })
 	if r.Status.Staged != 1 || d.Modified() {
@@ -162,7 +162,7 @@ func TestMarkResolved(t *testing.T) {
 	if disk, _ := os.ReadFile(filepath.Join(r.Root, "c.txt")); string(disk) != "1\n他们的\n3\n" {
 		t.Errorf("磁盘上 %q", disk)
 	}
-	if _, flagged := a.Conflicted(d); flagged {
+	if _, flagged := a.Ops().Conflicted(d); flagged {
 		t.Error("暂存后仓库不该再当它是冲突")
 	}
 }
@@ -172,13 +172,13 @@ func TestMarkResolvedPath(t *testing.T) {
 	repo := testutil.ConflictRepo(t, "merge", "c.txt", "1\n2\n3\n", "1\n我的\n3\n", "1\n他们的\n3\n")
 	a, wait := newTestApp(t, testutil.Workspace(t, repo.Root))
 	r := a.Ws.Repos[0]
-	a.RefreshRepo(r, WhyManual)
+	a.Repos().RefreshRepo(r, WhyManual)
 	wait("读状态", idle(r))
-	a.MarkResolvedPath(r, "c.txt")
-	if a.Confirming() == nil || a.Confirming().Button != "仍然标记" {
-		t.Fatalf("磁盘上有标记应先问: %+v", a.Confirming())
+	a.Ops().MarkResolvedPath(r, "c.txt")
+	if a.Win().Confirming() == nil || a.Win().Confirming().Button != "仍然标记" {
+		t.Fatalf("磁盘上有标记应先问: %+v", a.Win().Confirming())
 	}
-	a.Accept()
+	a.Win().Accept()
 	wait("暂存", func() bool { return idle(r)() && r.Status.Conflicts == 0 })
 	if r.Status.Staged != 1 || !strings.Contains(testutil.GitOut(t, r.Root, "show", ":c.txt"), "<<<<<<< HEAD") {
 		t.Errorf("标记后 %+v", r.Status)
@@ -188,15 +188,15 @@ func TestMarkResolvedPath(t *testing.T) {
 // 同一个冲突文件的 HEAD ↔ 工作区（'U'）和两边（'S'）是两个标签。
 func TestConflictKey(t *testing.T) {
 	a, r, _, wait := conflictApp(t, "1\n2\n3\n", "1\n我的\n3\n", "1\n他们的\n3\n")
-	u := a.OpenDiff(r, r.Status.Changes[0], true)
-	s := a.OpenStagesDiff(r, "c.txt")
+	u := a.Ed().OpenDiff(r, r.Status.Changes[0], true)
+	s := a.Ops().OpenStagesDiff(r, "c.txt")
 	if u == s || u.Key() == s.Key() {
 		t.Fatalf("'U' 和 'S' 应是两个标签: %+v %+v", u.Key(), s.Key())
 	}
 	if s.Title != "c.txt（两边）" || u.Title != "diff: c.txt" {
 		t.Errorf("标题 %q %q", u.Title, s.Title)
 	}
-	if again := a.OpenStagesDiff(r, "c.txt"); again != s {
+	if again := a.Ops().OpenStagesDiff(r, "c.txt"); again != s {
 		t.Error("再开两边的 diff 应回到同一个标签")
 	}
 	wait("读 diff", func() bool { return !s.Loading && !u.Loading })
@@ -207,9 +207,9 @@ func TestConflictKey(t *testing.T) {
 		t.Errorf("两边 %q ↔ %q", old, nw)
 	}
 	a.UseRepo(r)
-	a.SelectDoc(slices.Index(a.Ws.Editor.Docs, s))
-	a.syncChangeSel()
-	if a.Ws.Git.Sel < 0 || a.GitRows()[a.Ws.Git.Sel].Change.Path != "c.txt" {
+	a.Ed().SelectDoc(slices.Index(a.Ws.Editor.Docs, s))
+	a.Git().syncChangeSel()
+	if a.Ws.Git.Sel < 0 || a.Git().GitRows()[a.Ws.Git.Sel].Change.Path != "c.txt" {
 		t.Errorf("两边的 diff 也该选中 Git 栏的冲突行: %d", a.Ws.Git.Sel)
 	}
 }
@@ -221,16 +221,16 @@ func TestCommitMergeAllOurs(t *testing.T) {
 	if r.CanCommit() || r.MergeReady() {
 		t.Fatal("还有冲突时不该能提交")
 	}
-	a.ResolveConflict(d, 0, docs.TakeOurs)
-	a.MarkResolved(d)
+	a.Ops().ResolveConflict(d, 0, docs.TakeOurs)
+	a.Ops().MarkResolved(d)
 	wait("暂存", func() bool { return idle(r)() && r.Status.Conflicts == 0 })
 	if r.Status.Staged != 0 || !r.MergeReady() || !r.CanCommit() || !r.CommitShown() {
 		t.Fatalf("冲突都解决了应能提交合并: %+v，%v %v", r.Status, r.MergeReady(), r.CanCommit())
 	}
-	a.Commit(r)
+	a.Git().Commit(r)
 	wait("提交", func() bool { return idle(r)() && r.Extra.Ongoing != git.Merging })
-	if a.Alerting() != nil {
-		t.Fatalf("提交失败: %q", a.AlertShown().Msg)
+	if a.Win().Alerting() != nil {
+		t.Fatalf("提交失败: %q", a.Win().AlertShown().Msg)
 	}
 	if parents := strings.Fields(testutil.GitOut(t, r.Root, "rev-list", "--parents", "-1", "HEAD")); len(parents) != 3 {
 		t.Errorf("应是合并提交: %q", parents)

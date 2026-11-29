@@ -48,7 +48,7 @@ func TestMirrorTabUI(t *testing.T) {
 	_, ws := testutil.TempRepo(t)
 	a, tt, wait := newUI(t, ws, termState(t, false))
 	r := a.Ws.Repos[0]
-	d := a.OpenFile(r, "README.md", true)
+	d := a.Ed().OpenFile(r, "README.md", true)
 	wait("读好", func() bool { return uitest.Ready(d) })
 	tt.Frame()
 	if err := tt.RightClick("标签 README.md"); err != nil {
@@ -60,9 +60,9 @@ func TestMirrorTabUI(t *testing.T) {
 	}
 	tt.Frame()
 	tt.Frame()
-	m := a.CurrentDoc()
-	if m == d || m.Copy != 1 || m.Buf != d.Buf || len(a.Groups()) != 2 {
-		t.Fatalf("没开出镜像：copy %d，%d 组", m.Copy, len(a.Groups()))
+	m := a.Ed().CurrentDoc()
+	if m == d || m.Copy != 1 || m.Buf != d.Buf || len(a.Ed().Groups()) != 2 {
+		t.Fatalf("没开出镜像：copy %d，%d 组", m.Copy, len(a.Ed().Groups()))
 	}
 	mark, ok := tt.Find("同一个文件的第 2 份，改动是同一份")
 	if !ok {
@@ -83,9 +83,9 @@ func TestSnippetUI(t *testing.T) {
 	root, ws := testutil.TempRepo(t)
 	os.WriteFile(filepath.Join(root, "x.go"), []byte("package main\n\nfunc main() {\n\t\n}\n"), 0o644)
 	a, tt, wait := newUI(t, ws, termState(t, false))
-	d := a.OpenFile(a.Ws.Repos[0], "x.go", true)
+	d := a.Ed().OpenFile(a.Ws.Repos[0], "x.go", true)
 	wait("读好", func() bool { return uitest.Ready(d) })
-	a.RequestFocus(app.FocusEditor)
+	a.Win().RequestFocus(app.FocusEditor)
 	tt.Frame()
 	tt.Frame()
 	if !d.EditorFocused() {
@@ -125,7 +125,7 @@ func TestSnippetUI(t *testing.T) {
 	if !strings.Contains(uitest.Text(d), "\n\t\t\t\n\t}") {
 		t.Fatalf("会话外的 Tab：%q", uitest.Text(d))
 	}
-	a.InsertSnippet(d, snippetOf(t, a, "iferr"))
+	a.LSP().InsertSnippet(d, snippetOf(t, a, "iferr"))
 	tt.Frame()
 	if uitest.Snippet(d) == nil {
 		t.Fatal("插入 iferr 没开跳位")
@@ -148,7 +148,7 @@ func TestSnippetUI(t *testing.T) {
 // snippetOf 是 Go 能用的、名字是 name 的片段。
 func snippetOf(t *testing.T, a *app.App, name string) snippets.Snippet {
 	t.Helper()
-	for _, sn := range a.Snippets().For("go") {
+	for _, sn := range a.LSP().Snippets().For("go") {
 		if sn.Name == name {
 			return sn
 		}

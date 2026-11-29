@@ -139,9 +139,9 @@ func mdPreviewSource(allDocs func() []*docs.Doc, d *docs.Doc) (string, bool) {
 func markdownPreview(a *app.App, c *wui.Context, d *docs.Doc) {
 	if d.Kind == docs.MDPreview {
 		// 没锁定的跟着换到当前的 Markdown 标签；源文件的标签没了（关了、被预览标签顶掉了）的也是，换到下一个 Markdown 文件就又有内容
-		a.FollowSidePreview(d)
+		a.Ed().FollowSidePreview(d)
 	}
-	src, ok := mdPreviewSource(a.AllDocs, d)
+	src, ok := mdPreviewSource(a.Ed().AllDocs, d)
 	if !ok {
 		hint := i18n.T("打开一个 Markdown 文件，预览就跟过去")
 		if d.Side.Locked {
@@ -164,13 +164,13 @@ func markdownPreview(a *app.App, c *wui.Context, d *docs.Doc) {
 	if v.dblOK { // 上一帧双击了：回到源码那一行
 		v.dblOK = false
 		if L, ok := v.lineAt(v.dblY); ok {
-			a.RevealSource(d, int(L))
+			a.Ed().RevealSource(d, int(L))
 		}
 	}
 	if d.Kind == docs.MDPreview { // 跟着源文件的编辑器滚：顶上那一行变了，预览把它在块里按比例滚到顶上
 		// 源文件的编辑器看不见（预览拖进了同一组、源文件在显示就地预览）时不跟：它不排版，TopLine 停在最后画的那一帧，
 		// 预览一滚、过了安静期就被拉回那儿。再看得见的第一帧只记下来，不跟
-		if !a.EditorShown(d.Side.Source) {
+		if !a.Ed().EditorShown(d.Side.Source) {
 			v.srcSeen = false
 		} else if L, ok := d.Side.Source.TopLine(); ok {
 			if v.srcSeen && abs64(L-v.srcTop) > 1e-3 && now.After(v.edQuiet) && !a.W.Shared.Settings.NoPreviewSync {
@@ -206,9 +206,9 @@ func markdownPreview(a *app.App, c *wui.Context, d *docs.Doc) {
 	}
 	v.drawn = now
 
-	o := a.MarkdownOptions(d)
+	o := a.MD().MarkdownOptions(d)
 	e := &v.env
-	*e = mdEnv{a: a, d: d, prep: v.prep, th: mdTheme(a.EditorFont, c), v: v, links: e.links, css: v.styles()}
+	*e = mdEnv{a: a, d: d, prep: v.prep, th: mdTheme(a.MD().EditorFont, c), v: v, links: e.links, css: v.styles()}
 	if e.links == nil || len(e.links) > 512 {
 		e.links = map[string]string{}
 	}
@@ -433,14 +433,14 @@ func (v *mdView) laidOut(line int) bool {
 
 // setup 给 o 挂上这个预览的钩子，返回行内公式的代数（见 mdRender）。
 func (e *mdEnv) setup(c *wui.Context, o *gmd.Options) uint64 {
-	gen := mdRender(e.a.Renderer, e.a.ZoomFactor, c, o)
+	gen := mdRender(e.a.MD().Renderer, e.a.Prefs().ZoomFactor, c, o)
 	e.o = o
 	o.Theme, o.CSS, o.Strings = e.th, e.css, mdStrings()
 	o.HTML = func(c *wui.Context, html string) { mdHTML(c, e, html) }
 	o.CodeBlock = e.codeBlock
 	o.Block = e.block
 	a, d := e.a, e.d
-	o.LinkMenu = func(m *wui.Menu, u string) { mdLinkMenu(a.W.Proc, a.W.Hooks(), a.Fail, a.MarkdownLink, d, m, u) }
+	o.LinkMenu = func(m *wui.Menu, u string) { mdLinkMenu(a.W.Proc, a.W.Hooks(), a.Fail, a.MD().MarkdownLink, d, m, u) }
 	o.Preview = func(c *wui.Context, dest string) func(wui.Element) { return mdLinkPreview(d, c, dest) }
 	o.CodeLink = e.codeLink
 	return gen
@@ -486,11 +486,11 @@ func (e *mdEnv) block(c *wui.Context, doc *parser.Document, i int) bool {
 func (e *mdEnv) options() *gmd.Options {
 	o := &gmd.Options{}
 	ne := &mdEnv{a: e.a, d: e.d, prep: &mdprep.Doc{}, th: e.th, depth: e.depth + 1, links: e.links, anchor: e.anchor, o: o, css: e.css}
-	o.Theme, o.LoadImage = e.th, e.a.ImageLoader(e.d)
+	o.Theme, o.LoadImage = e.th, e.a.MD().ImageLoader(e.d)
 	if e.o != nil {
 		o.Extensions, o.InlineMath, o.LinkMenu, o.Preview = e.o.Extensions, e.o.InlineMath, e.o.LinkMenu, e.o.Preview
 	}
-	o.OnLink = func(u string) { e.a.MarkdownLink(e.d, u) }
+	o.OnLink = func(u string) { e.a.MD().MarkdownLink(e.d, u) }
 	o.HTML = func(c *wui.Context, html string) { mdHTML(c, ne, html) }
 	o.Block = ne.block
 	o.CodeLink = e.codeLink
@@ -517,9 +517,9 @@ func (e *mdEnv) nested(c *wui.Context, el wui.Element, src string, align wui.Ali
 		st.o = &gmd.Options{ShareSelection: true}
 	}
 	o := st.o
-	o.LoadImage = e.a.ImageLoader(e.d)
+	o.LoadImage = e.a.MD().ImageLoader(e.d)
 	a, d := e.a, e.d
-	o.OnLink = func(u string) { a.MarkdownLink(d, u) }
+	o.OnLink = func(u string) { a.MD().MarkdownLink(d, u) }
 	ne := &mdEnv{a: a, d: d, prep: st.prep, th: e.th, depth: e.depth + 1, align: align, links: e.links, anchor: e.anchor, css: e.css}
 	ne.setup(c, o)
 	el.Children(func() { mdShow(c, st.prep.Src, o) })

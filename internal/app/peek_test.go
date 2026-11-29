@@ -36,7 +36,7 @@ func peekRepo(t *testing.T) (*App, *Repo, *testutil.Repo, func(string, func() bo
 	repo.Write("a.txt", "1\n二\n3\n4\n5\n6\n7\n8\n八点五\n9\n")
 	a, wait := newTestApp(t, testutil.Workspace(t, repo.Root))
 	r := a.Ws.Repos[0]
-	a.RefreshRepo(r, WhyManual)
+	a.Repos().RefreshRepo(r, WhyManual)
 	wait("读状态", idle(r))
 	return a, r, repo, wait
 }
@@ -45,48 +45,48 @@ func peekRepo(t *testing.T) (*App, *Repo, *testutil.Repo, func(string, func() bo
 // 光标挪到别处（点了编辑器别处）卡关；光标停到某块开头（上 / 下一处改动）卡跟过去。
 func TestPeekRevert(t *testing.T) {
 	a, r, _, wait := peekRepo(t)
-	d := a.OpenFile(r, "a.txt", true)
+	d := a.Ed().OpenFile(r, "a.txt", true)
 	wait("读 a.txt", func() bool { return d.Buf != nil && d.Base != nil })
 	if hs := DocHunks(d); len(hs) != 2 {
 		t.Fatalf("块：%+v", hs)
 	}
-	if a.TogglePeek(d, 4) || a.Ws.Editor.Peek.Doc != nil {
+	if a.Ed().TogglePeek(d, 4) || a.Ws.Editor.Peek.Doc != nil {
 		t.Fatal("块外不开")
 	}
-	if !a.TogglePeek(d, 1) || a.Ws.Editor.Peek.Doc != d || a.Ws.Editor.Peek.Hunk != 0 {
+	if !a.Ed().TogglePeek(d, 1) || a.Ws.Editor.Peek.Doc != d || a.Ws.Editor.Peek.Hunk != 0 {
 		t.Fatalf("点第 2 行：%+v", a.Ws.Editor.Peek)
 	}
-	if !a.TogglePeek(d, 1) || a.Ws.Editor.Peek.Doc != nil {
+	if !a.Ed().TogglePeek(d, 1) || a.Ws.Editor.Peek.Doc != nil {
 		t.Fatal("再点同一块该关")
 	}
 
 	// 上 / 下一处改动：卡跟过去；点了别处：关
-	a.TogglePeek(d, 1)
-	a.PeekStep(1)
-	if _, i, n, ok := a.PeekHunk(d); !ok || i != 1 || n != 2 || d.CaretPos().Line != 8 {
+	a.Ed().TogglePeek(d, 1)
+	a.Ed().PeekStep(1)
+	if _, i, n, ok := a.Ed().PeekHunk(d); !ok || i != 1 || n != 2 || d.CaretPos().Line != 8 {
 		t.Fatalf("↓：%d/%d 光标 %v", i, n, d.CaretPos())
 	}
 	d.GoTo(text.Pos{Line: 1}) // 上一处改动（text.PreviousHunk 要建过编辑器才认得 DiffBase）停到块的开头
-	a.SyncPeek(d)
+	a.Ed().SyncPeek(d)
 	if a.Ws.Editor.Peek.Doc != d || a.Ws.Editor.Peek.Hunk != 0 {
 		t.Fatalf("上一处改动后卡该跟到第 1 块：%+v", a.Ws.Editor.Peek)
 	}
 	d.GoTo(text.Pos{Line: 5, Col: 0})
-	a.SyncPeek(d)
+	a.Ed().SyncPeek(d)
 	if a.Ws.Editor.Peek.Doc != nil {
 		t.Fatal("光标挪到块外该关")
 	}
 
 	// 还原第 1 块
-	a.TogglePeek(d, 1)
-	a.PeekRevert()
+	a.Ed().TogglePeek(d, 1)
+	a.Ed().PeekRevert()
 	if got := d.Buf.Line(1); got != "2" {
 		t.Errorf("还原后第 2 行 %q", got)
 	}
 	if !d.Modified() {
 		t.Error("还原后文件该变脏")
 	}
-	if _, i, n, ok := a.PeekHunk(d); !ok || i != 0 || n != 1 {
+	if _, i, n, ok := a.Ed().PeekHunk(d); !ok || i != 0 || n != 1 {
 		t.Errorf("还剩一块，卡该在它上面：%v %d/%d", ok, i, n)
 	}
 	d.Exec(text.Undo)
@@ -94,12 +94,12 @@ func TestPeekRevert(t *testing.T) {
 		t.Errorf("⌘Z 后第 2 行 %q", got)
 	}
 	// 两块都还原：没块了就关
-	a.TogglePeek(d, 8)
-	a.PeekRevert()
-	if _, i, n, ok := a.PeekHunk(d); !ok || i != 0 || n != 1 {
+	a.Ed().TogglePeek(d, 8)
+	a.Ed().PeekRevert()
+	if _, i, n, ok := a.Ed().PeekHunk(d); !ok || i != 0 || n != 1 {
 		t.Errorf("还原最后一块后卡该落到剩下那块：%v %d/%d", ok, i, n)
 	}
-	a.PeekRevert()
+	a.Ed().PeekRevert()
 	if a.Ws.Editor.Peek.Doc != nil || d.Buf.String() != d.Base.String() {
 		t.Errorf("全还原后卡该关、内容同 HEAD：%+v %q", a.Ws.Editor.Peek, d.Buf.String())
 	}
@@ -108,13 +108,13 @@ func TestPeekRevert(t *testing.T) {
 // 暂存一块：没保存时不做；保存了以后 git apply --cached，暂存区里只有这一块，工作区不动。在 Diff 中打开：停在同一块。
 func TestPeekStage(t *testing.T) {
 	a, r, repo, wait := peekRepo(t)
-	d := a.OpenFile(r, "a.txt", true)
+	d := a.Ed().OpenFile(r, "a.txt", true)
 	wait("读 a.txt", func() bool { return d.Buf != nil && d.Base != nil })
-	a.TogglePeek(d, 8)
+	a.Ed().TogglePeek(d, 8)
 	d.GoTo(text.Pos{Line: 8})
 	a.Ws.Editor.Peek.sel = d.Selection()
 	d.Insert("x")
-	a.PeekStage()
+	a.Ed().PeekStage()
 	if r.Ops.Busy != "" || len(r.Ops.Queue) != 0 {
 		t.Fatal("没保存不该暂存")
 	}
@@ -122,12 +122,12 @@ func TestPeekStage(t *testing.T) {
 	if d.Modified() {
 		t.Fatalf("撤回后该是干净的：%q", d.Buf.String())
 	}
-	a.ClosePeek()
-	a.TogglePeek(d, 8)
+	a.Ed().ClosePeek()
+	a.Ed().TogglePeek(d, 8)
 	if a.Ws.Editor.Peek.Doc != d || a.Ws.Editor.Peek.Hunk != 1 {
 		t.Fatalf("卡：%+v", a.Ws.Editor.Peek)
 	}
-	a.PeekStage()
+	a.Ed().PeekStage()
 	wait("暂存", func() bool { return idle(r)() && strings.Contains(repo.Git("diff", "--cached"), "八点五") })
 	cached := repo.Git("diff", "--cached")
 	if strings.Contains(cached, "二") || !strings.Contains(cached, "+八点五") {
@@ -138,11 +138,11 @@ func TestPeekStage(t *testing.T) {
 	}
 
 	// 在 Diff 中打开：未暂存的 diff 里只剩第 1 块，停在它上面
-	a.RefreshRepo(r, WhyManual)
+	a.Repos().RefreshRepo(r, WhyManual)
 	wait("读状态", idle(r))
-	a.TogglePeek(d, 1)
-	a.PeekOpenDiff()
-	dd := a.CurrentDoc()
+	a.Ed().TogglePeek(d, 1)
+	a.Ed().PeekOpenDiff()
+	dd := a.Ed().CurrentDoc()
 	if dd == nil || dd == d || dd.HunkLine != 2 || !dd.ToHunk || a.Ws.Editor.Peek.Doc != nil {
 		t.Fatalf("Diff 标签：%+v", dd)
 	}

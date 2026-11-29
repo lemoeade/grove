@@ -22,11 +22,10 @@ type (
 	peekClipKey struct{ d *docs.Doc }
 )
 
-// peekCardAtActs 是 peekCardAt 要应用做的事（*app.App 满足它）。
-type peekCardAtActs interface {
+// peekCardAtEdActs 是 peekCardAt 要编辑器模块做的事（app.EdMod 满足它）。
+type peekCardAtEdActs interface {
 	CanStepPeek(dir int) bool
 	ClosePeek()
-	EditorFont() wui.Font
 	PeekOpenDiff()
 	PeekRevert()
 	PeekStage()
@@ -34,8 +33,13 @@ type peekCardAtActs interface {
 	RepoOf(d *docs.Doc) *app.Repo
 }
 
+// peekCardAtMDActs 是 peekCardAt 要Markdown 模块做的事（app.MDMod 满足它）。
+type peekCardAtMDActs interface {
+	EditorFont() wui.Font
+}
+
 // peekCardAt 是卡本身：clipLeft 是裁剪框左边（编辑器装订线右缘），top 是卡顶离编辑器顶多远，check 每帧看滚动变了没有。
-func peekCardAt(act peekCardAtActs, c *wui.Context, d *docs.Doc, clipLeft, top, maxH, lh float32, check func(*wui.Painter, wui.Rect), h text.DiffHunk, i, n int) {
+func peekCardAt(actEd peekCardAtEdActs, actMD peekCardAtMDActs, c *wui.Context, d *docs.Doc, clipLeft, top, maxH, lh float32, check func(*wui.Painter, wui.Rect), h text.DiffHunk, i, n int) {
 	t := c.Theme()
 	ct := fullCodeTheme(t)
 	clip := wui.Box(c.Key(peekClipKey{d})).Absolute().Top(0).Bottom(0).Left(clipLeft).Right(8).Clip().PassThrough().Draw(check)
@@ -44,16 +48,16 @@ func peekCardAt(act peekCardAtActs, c *wui.Context, d *docs.Doc, clipLeft, top, 
 			Background(ct.Background).Border(1, t.Border).Radius(6).Shadow(shadowFloat()).
 			Label(i18n.T("这处改动"))
 		if card.OverlayShortcut(0, wui.KeyEscape) {
-			act.ClosePeek()
+			actEd.ClosePeek()
 		}
 		card.Children(func() {
-			peekHead(act, c, d, h, i, n)
-			peekBody(c, d, h, lh, ct, act.EditorFont())
+			peekHead(actEd, c, d, h, i, n)
+			peekBody(c, d, h, lh, ct, actMD.EditorFont())
 		})
 	})
 }
 
-// peekHeadActs 是 peekHead 要应用做的事（*app.App 满足它）。
+// peekHeadActs 是 peekHead 要编辑器模块做的事（app.EdMod 满足它）。
 type peekHeadActs interface {
 	CanStepPeek(dir int) bool
 	ClosePeek()

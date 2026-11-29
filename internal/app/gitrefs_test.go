@@ -52,24 +52,24 @@ func TestSplitRemote(t *testing.T) {
 func TestRenameBranch(t *testing.T) {
 	repo, bare := refsRepo(t)
 	a, r, wait := dailyApp(t, repo)
-	a.OpenRenameBranch(r)
-	if d := a.RefDlg(); d == nil || d.Kind != DlgRenameBranch || d.Old != "main" || d.Name != "main" {
+	a.Ops().OpenRenameBranch(r)
+	if d := a.Ops().RefDlg(); d == nil || d.Kind != DlgRenameBranch || d.Old != "main" || d.Name != "main" {
 		t.Fatalf("改名对话框: %+v", d)
 	}
-	a.RenameBranch(r, "main", " trunk ")
+	a.Ops().RenameBranch(r, "main", " trunk ")
 	wait("改名", func() bool { return idle(r)() && strings.Contains(a.Ws.Toast, "推送时会新建 origin/trunk") })
 	b, ok := CurrentBranch(r)
 	if !ok || b.Name != "trunk" || b.Upstream != "" {
 		t.Fatalf("改名后当前分支 %+v", b)
 	}
-	a.Push(r)
+	a.Ops().Push(r)
 	wait("推送", func() bool { return idle(r)() && Upstream(r) == "origin/trunk" })
 	if got := refsIn(t, bare, "refs/heads"); !slices.Equal(got, []string{"refs/heads/main", "refs/heads/trunk"}) {
 		t.Errorf("远程分支 %q", got)
 	}
 	// 没上游的分支改名不多跑一步
 	a.Ws.Toast = ""
-	a.RenameBranch(r, "feature", "feat")
+	a.Ops().RenameBranch(r, "feature", "feat")
 	wait("改名 feature", func() bool {
 		return idle(r)() && slices.ContainsFunc(r.Branches, func(b git.Branch) bool { return b.Name == "feat" })
 	})
@@ -98,7 +98,7 @@ func TestDeleteBranch(t *testing.T) {
 		t.Errorf("别的工作树检出着的原因 %q", why)
 	}
 
-	a.DeleteBranch(r, branchNamed(t, r, "done"))
+	a.Ops().DeleteBranch(r, branchNamed(t, r, "done"))
 	c := confirm(t, a, wait, "删除分支 done？")
 	if !strings.Contains(c.Message, "done 上的提交都已经在当前分支里了") {
 		t.Errorf("done 的问话: %q", c.Message)
@@ -107,7 +107,7 @@ func TestDeleteBranch(t *testing.T) {
 		return idle(r)() && !slices.ContainsFunc(r.Branches, func(b git.Branch) bool { return b.Name == "done" })
 	})
 
-	a.DeleteBranch(r, branchNamed(t, r, "pushed"))
+	a.Ops().DeleteBranch(r, branchNamed(t, r, "pushed"))
 	c = confirm(t, a, wait, "删除分支 pushed？")
 	for _, want := range []string{"有 1 个提交不在当前分支里，都已经推送过", "远程上的 origin/pushed 不会删"} {
 		if !strings.Contains(c.Message, want) {
@@ -117,11 +117,11 @@ func TestDeleteBranch(t *testing.T) {
 	wait("删 pushed", func() bool {
 		return idle(r)() && !slices.ContainsFunc(r.Branches, func(b git.Branch) bool { return b.Name == "pushed" })
 	})
-	if a.Confirming() != nil {
+	if a.Win().Confirming() != nil {
 		t.Fatal("推送过的不该再问强制删除")
 	}
 
-	a.DeleteBranch(r, branchNamed(t, r, "feature"))
+	a.Ops().DeleteBranch(r, branchNamed(t, r, "feature"))
 	c = confirm(t, a, wait, "删除分支 feature？")
 	if !strings.Contains(c.Message, "其中 1 个没推送过") {
 		t.Errorf("feature 的问话: %q", c.Message)
@@ -137,7 +137,7 @@ func TestDeleteRemoteBranch(t *testing.T) {
 	repo, bare := refsRepo(t)
 	repo.Git("push", "-q", "-u", "origin", "feature")
 	a, r, wait := dailyApp(t, repo)
-	a.DeleteRemoteBranch(r, branchNamed(t, r, "origin/feature"))
+	a.Ops().DeleteRemoteBranch(r, branchNamed(t, r, "origin/feature"))
 	c := confirm(t, a, wait, "删除远程分支 origin/feature？")
 	for _, want := range []string{"会在 origin 上删掉分支 feature", "上面有 1 个提交不在当前分支里", "本地分支 feature 留着"} {
 		if !strings.Contains(c.Message, want) {
@@ -162,12 +162,12 @@ func TestTags(t *testing.T) {
 		return slices.ContainsFunc(r.Tags, func(x git.Tag) bool { return x.Name == name })
 	}
 
-	a.OpenNewTag(r, base.Short)
-	if d := a.RefDlg(); d == nil || d.Kind != DlgNewTag || d.From != base.Short {
+	a.Ops().OpenNewTag(r, base.Short)
+	if d := a.Ops().RefDlg(); d == nil || d.Kind != DlgNewTag || d.From != base.Short {
 		t.Fatalf("新建标签对话框: %+v", d)
 	}
-	a.NewTag(r, "v1", "  ", "")
-	a.NewTag(r, "v2", "release two", base.Short)
+	a.Ops().NewTag(r, "v1", "  ", "")
+	a.Ops().NewTag(r, "v2", "release two", base.Short)
 	wait("打标签", func() bool { return idle(r)() && hasTag("v1") && hasTag("v2") })
 	if typ := repo.Git("cat-file", "-t", "v1"); typ != "commit" {
 		t.Errorf("v1 应是轻量标签: %s", typ)
@@ -179,19 +179,19 @@ func TestTags(t *testing.T) {
 		t.Errorf("v2 打在 %s，不是 base %s", got, base.Hash)
 	}
 
-	a.PushTag(r, "v1")
+	a.Ops().PushTag(r, "v1")
 	wait("推送 v1", idle(r))
 	if got := refsIn(t, bare, "refs/tags"); !slices.Equal(got, []string{"refs/tags/v1"}) {
 		t.Fatalf("推一个后远程标签 %q", got)
 	}
-	a.PushTag(r, "")
+	a.Ops().PushTag(r, "")
 	wait("推送全部", idle(r))
 	if got := refsIn(t, bare, "refs/tags"); !slices.Equal(got, []string{"refs/tags/v1", "refs/tags/v2"}) {
 		t.Fatalf("推全部后远程标签 %q", got)
 	}
 
-	a.DeleteTag(r, "v1", true)
-	a.DeleteTag(r, "v2", false)
+	a.Ops().DeleteTag(r, "v1", true)
+	a.Ops().DeleteTag(r, "v2", false)
 	wait("删标签", func() bool { return idle(r)() && !hasTag("v1") && !hasTag("v2") })
 	if got := refsIn(t, bare, "refs/tags"); !slices.Equal(got, []string{"refs/tags/v2"}) {
 		t.Errorf("删后远程标签 %q（v1 连远程删，v2 只删本地）", got)
@@ -205,16 +205,16 @@ func TestRemotes(t *testing.T) {
 	repo.Git("init", "-q", "--bare", "-b", "main", other)
 	repo.Git("push", "-q", other, "feature:x")
 	a, r, wait := dailyApp(t, repo)
-	a.OpenAddRemote(r)
-	if d := a.RefDlg(); d == nil || d.Kind != DlgAddRemote || d.Name != "" || d.Prefilled {
+	a.Ops().OpenAddRemote(r)
+	if d := a.Ops().RefDlg(); d == nil || d.Kind != DlgAddRemote || d.Name != "" || d.Prefilled {
 		t.Fatalf("有 origin 时添加远程: %+v", d)
 	}
 
-	a.AddRemote(r, "up", other)
+	a.Ops().AddRemote(r, "up", other)
 	wait("添加并抓取", func() bool {
 		return idle(r)() && HasRemote(r, "up") && slices.ContainsFunc(r.Branches, func(b git.Branch) bool { return b.Name == "up/x" })
 	})
-	a.RenameRemote(r, "up", "upstream")
+	a.Ops().RenameRemote(r, "up", "upstream")
 	wait("远程改名", func() bool {
 		return idle(r)() && HasRemote(r, "upstream") && slices.ContainsFunc(r.Branches, func(b git.Branch) bool { return b.Name == "upstream/x" })
 	})
@@ -222,21 +222,21 @@ func TestRemotes(t *testing.T) {
 		t.Errorf("upstream 的远程分支引用 %d 个", n)
 	}
 
-	a.DeleteRemote(r, "upstream")
+	a.Ops().DeleteRemote(r, "upstream")
 	c := confirm(t, a, wait, "删除远程 upstream？")
 	if !strings.Contains(c.Message, "本地的 1 个远程分支引用（upstream/…）会一起删") || strings.Contains(c.Message, "上游") {
 		t.Errorf("删 upstream 的问话: %q", c.Message)
 	}
 	wait("删 upstream", func() bool { return idle(r)() && !HasRemote(r, "upstream") })
 
-	a.DeleteRemote(r, "origin")
+	a.Ops().DeleteRemote(r, "origin")
 	c = confirm(t, a, wait, "删除远程 origin？")
 	if !strings.Contains(c.Message, "当前分支的上游 origin/main 也会没有") {
 		t.Errorf("删 origin 的问话: %q", c.Message)
 	}
 	wait("删 origin", func() bool { return idle(r)() && len(r.Extra.Remotes) == 0 })
-	a.OpenAddRemote(r)
-	if d := a.RefDlg(); d == nil || d.Name != "origin" || !d.Prefilled {
+	a.Ops().OpenAddRemote(r)
+	if d := a.Ops().RefDlg(); d == nil || d.Name != "origin" || !d.Prefilled {
 		t.Errorf("没有 origin 时添加远程: %+v", d)
 	}
 }

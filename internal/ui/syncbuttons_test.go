@@ -33,7 +33,7 @@ func TestGitBarSyncButtons(t *testing.T) {
 	alpha, beta, gamma := a.Ws.Repos[0], a.Ws.Repos[1], a.Ws.Repos[2]
 	a.Exec("view.git")
 	for _, r := range a.Ws.Repos {
-		a.RefreshRepo(r, app.WhyManual)
+		a.Repos().RefreshRepo(r, app.WhyManual)
 	}
 	wait("三个仓库的状态", uitest.AllLoaded(a))
 	tt.Frame()
@@ -84,7 +84,7 @@ func TestGitBarSyncButtons(t *testing.T) {
 
 	// 回退一个提交：落后 1，"↓1"，点拉取追上
 	ra.Git("reset", "-q", "--hard", "HEAD~1")
-	a.RefreshRepo(alpha, app.WhyManual)
+	a.Repos().RefreshRepo(alpha, app.WhyManual)
 	wait("alpha 落后 1", func() bool { return uitest.Idle(alpha)() && alpha.Status.Behind == 1 })
 	tt.Frame()
 	mustText(t, tt, "↓1")

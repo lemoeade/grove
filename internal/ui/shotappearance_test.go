@@ -52,7 +52,7 @@ func TestScreenshotAppearance(t *testing.T) {
 		tt.SetScale(2)
 		tt.SetTitleBar(shotBar)
 		r := a.Ws.Repos[0]
-		a.RefreshRepo(r, app.WhyManual)
+		a.Repos().RefreshRepo(r, app.WhyManual)
 		wait("git status", uitest.Idle(r))
 		return a, tt, wait
 	}
@@ -71,11 +71,11 @@ func TestScreenshotAppearance(t *testing.T) {
 		t.Fatalf("强调色 %q / 默认 %q，该是默认的黑", uitest.Settings(a).Accent, workspace.DefaultAccent)
 	}
 	r := a.Ws.Repos[0]
-	a.ExpandChanged(r)
-	a.OpenFile(r, "src/cart/cart.go", true)
-	wait("cart.go 打开", func() bool { d := a.CurrentDoc(); return d != nil && d.Buf != nil && !d.Loading })
-	a.ShowDiffFor(r, "src/main.go")
-	wait("main.go 的 diff", func() bool { d := a.CurrentDoc(); return d != nil && !d.Loading })
+	a.Tree().ExpandChanged(r)
+	a.Ed().OpenFile(r, "src/cart/cart.go", true)
+	wait("cart.go 打开", func() bool { d := a.Ed().CurrentDoc(); return d != nil && d.Buf != nil && !d.Loading })
+	a.Ed().ShowDiffFor(r, "src/main.go")
+	wait("main.go 的 diff", func() bool { d := a.Ed().CurrentDoc(); return d != nil && !d.Loading })
 	a.Exec("app.settingsJSON")
 	if !uitest.RightBar(a) {
 		a.Exec("view.right")
@@ -83,15 +83,15 @@ func TestScreenshotAppearance(t *testing.T) {
 	wait("历史", func() bool { return r.Hist.Loaded && !r.Hist.Loading && len(r.Hist.Commits) == 2 })
 	shots(tt, "main")
 
-	a.ShowSidebar(workspace.ModeGit)
+	a.Ed().ShowSidebar(workspace.ModeGit)
 	shots(tt, "git")
 
 	a, tt, wait = fresh()
-	d := a.OpenFile(a.Ws.Repos[0], "assets/photo.png", true)
+	d := a.Ed().OpenFile(a.Ws.Repos[0], "assets/photo.png", true)
 	wait("photo.png", func() bool { return d.Image != nil && !d.Loading })
 	shots(tt, "image")
 
-	ab := wui.NewTester(AboutView(a.W.Settings(), a.W.Hooks(), a.W.FromMain(), a.Fail, a.ZoomFactor, ""), 460, 600)
+	ab := wui.NewTester(AboutView(a.W.Settings(), a.W.Hooks(), a.W.FromMain(), a.Fail, a.Prefs().ZoomFactor, ""), 460, 600)
 	ab.SetScale(2)
 	ab.SetLocale(i18n.Locale())
 	shots(ab, "about")

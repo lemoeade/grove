@@ -113,9 +113,9 @@ func TestGoToHunk(t *testing.T) {
 	a, tt, wait := newUI(t, testutil.Workspace(t, r.Root), "")
 	repo := a.Ws.Repos[0]
 	a.Exec("view.git")
-	a.RefreshRepo(repo, app.WhyManual)
+	a.Repos().RefreshRepo(repo, app.WhyManual)
 	wait("git status", uitest.Idle(repo))
-	a.OpenDiff(repo, git.Change{Kind: git.Unstaged, Code: 'M', Path: "a.txt"}, true)
+	a.Ed().OpenDiff(repo, git.Change{Kind: git.Unstaged, Code: 'M', Path: "a.txt"}, true)
 	wait("a.txt 的 diff", func() bool { return diffDoc(a, "") != nil })
 	d := diffDoc(a, "")
 	if n := len(d.DiffModel.Hunks()); n != 3 {
@@ -163,9 +163,9 @@ func TestBranchDialogBackdrop(t *testing.T) {
 	r.Commit("初始")
 	a, tt, wait := newUI(t, testutil.Workspace(t, r.Root), "")
 	repo := a.Ws.Repos[0]
-	a.RefreshRepo(repo, app.WhyManual)
+	a.Repos().RefreshRepo(repo, app.WhyManual)
 	wait("git status", uitest.Idle(repo))
-	a.ShowSidebar(workspace.ModeGit)
+	a.Ed().ShowSidebar(workspace.ModeGit)
 	if !uitest.RightBar(a) {
 		a.Exec("view.right")
 	}

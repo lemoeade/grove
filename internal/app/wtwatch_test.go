@@ -21,17 +21,17 @@ func TestWatchWorktreeDirty(t *testing.T) {
 	m.Git("worktree", "add", "-q", "-b", "wt/open", open)
 	a, wait := newTestApp(t, wsFile(t, "工作树监听", m.Root, open))
 	showGroups(a)
-	a.RefreshAll(WhyOpen)
+	a.Repos().RefreshAll(WhyOpen)
 	r, or := a.Ws.Repos[0], a.Ws.Repos[1]
 	wait("读完", func() bool { return idle(r)() && idle(or)() })
-	a.StartWatching()
+	a.Repos().StartWatching()
 	defer a.Close()
 	wait("监听开了", func() bool { return r.Watching() && or.Watching() })
 	if len(r.Wt.watch) != 0 {
 		t.Fatalf("收着的块不该盯：%v", r.Wt.watch)
 	}
 
-	a.ToggleWorktrees(r)
+	a.Git().ToggleWorktrees(r)
 	wait("展开、懒算、开监听", func() bool { return r.Wt.Info != nil && !r.Wt.Loading && r.WtWatching() == 1 })
 	if _, ok := r.Wt.watch[wtAt(t, r, feat).Path]; !ok || len(r.Wt.watch) != 1 {
 		t.Fatalf("该只盯没打开的 proj-feat：%v", r.Wt.watch)
@@ -69,13 +69,13 @@ func TestWatchWorktreeDirty(t *testing.T) {
 	wait("proj-open 有改动", func() bool { return dirty(open, 1)() && idle(or)() && or.Status.Count == 1 })
 
 	// 收起就停；再展开再开；移除打开着的那个仓库，它在主仓库块里也要自己盯了；关窗口全停
-	a.ToggleWorktrees(r)
+	a.Git().ToggleWorktrees(r)
 	if len(r.Wt.watch) != 0 {
 		t.Errorf("收起后还在盯：%v", r.Wt.watch)
 	}
-	a.ToggleWorktrees(r)
+	a.Git().ToggleWorktrees(r)
 	wait("再展开", func() bool { return r.WtWatching() == 1 })
-	a.removeRepo(or)
+	a.Repos().removeRepo(or)
 	wait("移除后两个都盯", func() bool { return r.WtWatching() == 2 })
 	a.Close()
 	if len(r.Wt.watch) != 0 || r.Watching() {
@@ -93,13 +93,13 @@ func TestWatchLinkedGitdir(t *testing.T) {
 	m.Git("worktree", "add", "-q", "-b", "wt/a", wt)
 	a, wait := newTestApp(t, wsFile(t, "链接", m.Root, wt))
 	showGroups(a)
-	a.RefreshAll(WhyOpen)
+	a.Repos().RefreshAll(WhyOpen)
 	r, lr := a.Ws.Repos[0], a.Ws.Repos[1]
 	wait("读完", func() bool { return idle(r)() && idle(lr)() })
 	if !lr.Wt.Linked || lr.Status.Branch != "wt/a" || wtAt(t, r, wt).Branch != "wt/a" {
 		t.Fatalf("初始：linked=%v %q %+v", lr.Wt.Linked, lr.Status.Branch, r.Wt.List)
 	}
-	a.StartWatching()
+	a.Repos().StartWatching()
 	defer a.Close()
 	wait("监听开了", func() bool { return r.Watching() && lr.Watching() })
 

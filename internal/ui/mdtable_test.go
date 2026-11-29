@@ -21,8 +21,8 @@ func TestMarkdownImageTable(t *testing.T) {
 		t.Fatal(err)
 	}
 	a, tt, wait := newUI(t, ws, "")
-	a.OpenFile(a.Ws.Repos[0], "pics.md", true)
-	d := a.CurrentDoc()
+	a.Ed().OpenFile(a.Ws.Repos[0], "pics.md", true)
+	d := a.Ed().CurrentDoc()
 	d.Preview = true
 	wait("图片读好", func() bool {
 		ra, okA := tt.Find("甲图")

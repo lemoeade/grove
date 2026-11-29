@@ -17,8 +17,8 @@ import (
 // LoadFiles 在 Files.Done 之前去掉，增量刷新加进来的也去掉，所以文件树、⌘P、全文搜索、# 都看不到；Git 栏的改动照常列。
 
 // excludeBase 是这个窗口里每个仓库都用的模式：工作区文件的加上设置里的。
-func (a *App) excludeBase() []string {
-	return slices.Concat(a.Ws.Tree.wsExclude, globs.Split(a.W.Shared.Settings.Exclude))
+func (tr TreeMod) excludeBase() []string {
+	return slices.Concat(tr.a.Ws.Tree.wsExclude, globs.Split(tr.a.W.Shared.Settings.Exclude))
 }
 
 // repoExclude 读仓库 root 的 .vscode/settings.json（读不了、写坏了当没有），并上 base，编成一组规则；
@@ -37,56 +37,56 @@ func repoExclude(root string, base []string) (globs.Set, string) {
 }
 
 // loadWsSettings 读工作区文件的 settings（打开的是文件夹、读不了的当没有）；改了返回 true。
-func (a *App) loadWsSettings() bool {
-	info, err := os.Stat(a.Ws.WsPath)
-	if a.Ws.WsPath == "" || err != nil || info.IsDir() {
-		changed := a.Ws.Tree.wsExclude != nil
-		a.Ws.Tree.wsExclude, a.Ws.Tree.wsMod = nil, time.Time{}
+func (tr TreeMod) loadWsSettings() bool {
+	info, err := os.Stat(tr.a.Ws.WsPath)
+	if tr.a.Ws.WsPath == "" || err != nil || info.IsDir() {
+		changed := tr.a.Ws.Tree.wsExclude != nil
+		tr.a.Ws.Tree.wsExclude, tr.a.Ws.Tree.wsMod = nil, time.Time{}
 		return changed
 	}
-	if info.ModTime().Equal(a.Ws.Tree.wsMod) {
+	if info.ModTime().Equal(tr.a.Ws.Tree.wsMod) {
 		return false
 	}
-	a.Ws.Tree.wsMod = info.ModTime()
-	s, _ := workspace.LoadSettings(a.Ws.WsPath)
-	if slices.Equal(s.Exclude, a.Ws.Tree.wsExclude) {
+	tr.a.Ws.Tree.wsMod = info.ModTime()
+	s, _ := workspace.LoadSettings(tr.a.Ws.WsPath)
+	if slices.Equal(s.Exclude, tr.a.Ws.Tree.wsExclude) {
 		return false
 	}
-	a.Ws.Tree.wsExclude = s.Exclude
+	tr.a.Ws.Tree.wsExclude = s.Exclude
 	return true
 }
 
 // checkWsSettings 看一眼工作区文件改了没有（它多半不在哪个仓库里，没有监听）：切回窗口、⌘R 时调，files.exclude 变了就重读文件树。
-func (a *App) checkWsSettings() {
-	if a.loadWsSettings() {
-		a.reloadAllFiles()
+func (tr TreeMod) checkWsSettings() {
+	if tr.loadWsSettings() {
+		tr.reloadAllFiles()
 	}
 }
 
 // reloadExclude 是设置改了：“隐藏的文件”变了的话停手 ExcludeDelay 之后重读文件树。
-func (a *App) reloadExclude() {
-	if a.Ws.Tree.excludeOn == a.W.Shared.Settings.Exclude {
+func (tr TreeMod) reloadExclude() {
+	if tr.a.Ws.Tree.excludeOn == tr.a.W.Shared.Settings.Exclude {
 		return
 	}
-	a.Ws.Tree.excludeWait.kick(a.W.Update, a.W.Proc.ExcludeDelay, func() {
-		if a.Ws.Tree.excludeOn != a.W.Shared.Settings.Exclude {
-			a.Ws.Tree.excludeOn = a.W.Shared.Settings.Exclude
-			a.reloadAllFiles()
+	tr.a.Ws.Tree.excludeWait.kick(tr.a.W.Update, tr.a.W.Proc.ExcludeDelay, func() {
+		if tr.a.Ws.Tree.excludeOn != tr.a.W.Shared.Settings.Exclude {
+			tr.a.Ws.Tree.excludeOn = tr.a.W.Shared.Settings.Exclude
+			tr.reloadAllFiles()
 		}
 	})
 }
 
 // reloadAllFiles 重读所有读过（或正在读）的仓库的文件列表。
-func (a *App) reloadAllFiles() {
-	for _, r := range a.Ws.Repos {
+func (tr TreeMod) reloadAllFiles() {
+	for _, r := range tr.a.Ws.Repos {
 		if r.Files.Loaded || r.Files.Loading {
-			a.LoadFiles(r)
+			tr.LoadFiles(r)
 		}
 	}
 }
 
 // RepoTip 是文件树仓库行的悬停提示：按 files.exclude 藏了几个；没藏为空。
-func (a *App) RepoTip(r *Repo) string {
+func (tr TreeMod) RepoTip(r *Repo) string {
 	if r.Tree.Excluded == 0 {
 		return ""
 	}

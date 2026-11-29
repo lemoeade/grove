@@ -24,18 +24,18 @@ func rowKey(rows []ChangeRow, i int) ChangeKey {
 }
 
 // chooseGit 把选中换成第 i 行（应用自己选的：跟着当前标签、键盘跳过分组标题之后）；-1 清掉。
-func (a *App) chooseGit(rows []ChangeRow, i int) {
-	a.Ws.Git.Chosen.Clear()
+func (gm GitMod) chooseGit(rows []ChangeRow, i int) {
+	gm.a.Ws.Git.Chosen.Clear()
 	if i >= 0 && i < len(rows) {
-		a.Ws.Git.Chosen.Add(rows[i].Key())
+		gm.a.Ws.Git.Chosen.Add(rows[i].Key())
 	}
 }
 
 // shownChosen 是 rows 里选中的行数。
-func (a *App) shownChosen(rows []ChangeRow) int {
+func (gm GitMod) shownChosen(rows []ChangeRow) int {
 	n := 0
 	for _, cr := range rows {
-		if a.Ws.Git.Chosen.Has(cr.Key()) {
+		if gm.a.Ws.Git.Chosen.Has(cr.Key()) {
 			n++
 		}
 	}
@@ -43,13 +43,13 @@ func (a *App) shownChosen(rows []ChangeRow) int {
 }
 
 // ChosenChanges 是 Git 栏里选中的变更行（RowChange），按显示的顺序；收起的组里、已经不在了的不算。
-func (a *App) ChosenChanges() []ChangeRow {
+func (gm GitMod) ChosenChanges() []ChangeRow {
 	var out []ChangeRow
-	if a.Ws.Git.Chosen.Len() == 0 {
+	if gm.a.Ws.Git.Chosen.Len() == 0 {
 		return out
 	}
-	for _, cr := range a.GitRows() {
-		if cr.Kind == RowChange && a.Ws.Git.Chosen.Has(cr.Key()) {
+	for _, cr := range gm.GitRows() {
+		if cr.Kind == RowChange && gm.a.Ws.Git.Chosen.Has(cr.Key()) {
 			out = append(out, cr)
 		}
 	}
@@ -58,44 +58,44 @@ func (a *App) ChosenChanges() []ChangeRow {
 
 // MenuChanges 是变更行 cr 的右键菜单、行内的暂存 / 取消暂存 / 丢弃按钮作用于哪些行，见 actOn：
 // 它在两行以上的选中里就是选中的全部，不然只有它。
-func (a *App) MenuChanges(cr ChangeRow) []ChangeRow {
-	return actOn(cr, a.Ws.Git.Chosen.Has(cr.Key()), a.ChosenChanges)
+func (gm GitMod) MenuChanges(cr ChangeRow) []ChangeRow {
+	return actOn(cr, gm.a.Ws.Git.Chosen.Has(cr.Key()), gm.ChosenChanges)
 }
 
 // ClearGitChosen 是 Git 栏里的 Esc：不再多选，选中回到当前标签那一行。
-func (a *App) ClearGitChosen() {
-	a.Ws.Git.multi = false
-	a.syncChangeSel()
+func (gm GitMod) ClearGitChosen() {
+	gm.a.Ws.Git.multi = false
+	gm.syncChangeSel()
 }
 
 // OpenDiffs 把 rows 都开成固定的 Diff 标签（冲突开成编辑器），多于 OpenAsk 个先问；Git 栏的多选留着。
 // 未跟踪目录那行跳过（开出来只是一句说明，里面的文件要展开了选）。
-func (a *App) OpenDiffs(rows []ChangeRow) {
+func (gm GitMod) OpenDiffs(rows []ChangeRow) {
 	rows = slices.DeleteFunc(slices.Clone(rows), func(cr ChangeRow) bool { return cr.Change.Dir })
 	if len(rows) == 0 {
 		return
 	}
 	open := func() {
-		keys, cur := slices.Collect(a.Ws.Git.Chosen.All()), a.Ws.Git.Sel
+		keys, cur := slices.Collect(gm.a.Ws.Git.Chosen.All()), gm.a.Ws.Git.Sel
 		for _, cr := range rows {
 			if cr.Change.Kind == git.Conflict {
-				a.OpenConflict(cr.Repo, cr.Change, true)
+				gm.a.Ops().OpenConflict(cr.Repo, cr.Change, true)
 			} else {
-				a.OpenDiff(cr.Repo, cr.Change, true)
+				gm.a.Ed().OpenDiff(cr.Repo, cr.Change, true)
 			}
 		}
-		a.UseRepo(rows[len(rows)-1].Repo)
+		gm.a.UseRepo(rows[len(rows)-1].Repo)
 		if len(keys) > 1 { // 开标签时选中跟着当前标签收成了一行：放回去
-			a.Ws.Git.Chosen.Clear()
+			gm.a.Ws.Git.Chosen.Clear()
 			for _, k := range keys {
-				a.Ws.Git.Chosen.Add(k)
+				gm.a.Ws.Git.Chosen.Add(k)
 			}
-			a.Ws.Git.Sel, a.Ws.Git.prev = cur, cur
-			a.Ws.Git.multi, a.Ws.Git.multiDoc = true, a.CurrentDoc()
+			gm.a.Ws.Git.Sel, gm.a.Ws.Git.prev = cur, cur
+			gm.a.Ws.Git.multi, gm.a.Ws.Git.multiDoc = true, gm.a.Ed().CurrentDoc()
 		}
 	}
 	if len(rows) > OpenAsk {
-		a.Ask(i18n.Tn("打开 %d 个 Diff？", len(rows)), i18n.T("每个文件开一个标签。"), i18n.T("打开"), open)
+		gm.a.Ask(i18n.Tn("打开 %d 个 Diff？", len(rows)), i18n.T("每个文件开一个标签。"), i18n.T("打开"), open)
 		return
 	}
 	open()
@@ -135,18 +135,18 @@ func CountChanges(rows []ChangeRow, keep func(git.Change) bool) int {
 }
 
 // StageChanges 暂存 rows 里未暂存、未跟踪的，一个仓库一条 git add。
-func (a *App) StageChanges(rows []ChangeRow) {
+func (gm GitMod) StageChanges(rows []ChangeRow) {
 	repos, paths := byRepo(rows, CanStage)
 	for _, r := range repos {
-		a.Stage(r, paths[r]...)
+		gm.a.Ops().Stage(r, paths[r]...)
 	}
 }
 
 // UnstageChanges 取消暂存 rows 里已暂存的，一个仓库一条 git restore --staged。
-func (a *App) UnstageChanges(rows []ChangeRow) {
+func (gm GitMod) UnstageChanges(rows []ChangeRow) {
 	repos, paths := byRepo(rows, CanUnstage)
 	for _, r := range repos {
-		a.Unstage(r, paths[r]...)
+		gm.a.Ops().Unstage(r, paths[r]...)
 	}
 }
 
@@ -160,23 +160,23 @@ type gitAfter struct {
 }
 
 // markGitAfter 在改动 r 里的 paths 之前记下 gitAfter；选中的行不是其中之一时不记。
-func (a *App) markGitAfter(r *Repo, paths []string) {
-	rows := a.GitRows()
-	sel := a.Ws.Git.Sel
+func (gm GitMod) markGitAfter(r *Repo, paths []string) {
+	rows := gm.GitRows()
+	sel := gm.a.Ws.Git.Sel
 	if sel < 0 || sel >= len(rows) || rows[sel].Kind != RowChange || rows[sel].Repo != r || !slices.Contains(paths, rows[sel].Change.Path) {
 		return
 	}
 	after := gitAfter{set: true, at: sel}
 	near := func(d int) ChangeKey {
 		for i := nextStop(rows, sel, d); i >= 0; i = nextStop(rows, i, d) {
-			if k := rows[i].Key(); !a.Ws.Git.Chosen.Has(k) {
+			if k := rows[i].Key(); !gm.a.Ws.Git.Chosen.Has(k) {
 				return k
 			}
 		}
 		return ChangeKey{}
 	}
 	after.next, after.prev = near(1), near(-1)
-	a.Ws.Git.after = after
+	gm.a.Ws.Git.after = after
 }
 
 // pick 是状态重读后选中落到的行，没有为 -1。
@@ -204,52 +204,52 @@ func (g gitAfter) pick(rows []ChangeRow) int {
 
 // KeyChanges 是 Git 栏键盘上的暂存 / 丢弃键（命令面板里的同一条）作用于哪些行：选中的变更；
 // 选中里没有变更时是光标那一行（是变更的话）。都没有为 nil。
-func (a *App) KeyChanges() []ChangeRow {
-	if rows := a.ChosenChanges(); len(rows) > 0 {
+func (gm GitMod) KeyChanges() []ChangeRow {
+	if rows := gm.ChosenChanges(); len(rows) > 0 {
 		return rows
 	}
-	rows := a.GitRows()
-	if a.Ws.Git.Sel >= 0 && a.Ws.Git.Sel < len(rows) && rows[a.Ws.Git.Sel].Kind == RowChange {
-		return rows[a.Ws.Git.Sel : a.Ws.Git.Sel+1 : a.Ws.Git.Sel+1]
+	rows := gm.GitRows()
+	if gm.a.Ws.Git.Sel >= 0 && gm.a.Ws.Git.Sel < len(rows) && rows[gm.a.Ws.Git.Sel].Kind == RowChange {
+		return rows[gm.a.Ws.Git.Sel : gm.a.Ws.Git.Sel+1 : gm.a.Ws.Git.Sel+1]
 	}
 	return nil
 }
 
 // CanToggleStage 是 rows 里有能暂存或能取消暂存的（全是冲突、或是空的就不能）。
-func (a *App) CanToggleStage(rows []ChangeRow) bool {
+func (gm GitMod) CanToggleStage(rows []ChangeRow) bool {
 	return CountChanges(rows, CanStage)+CountChanges(rows, CanUnstage) > 0
 }
 
 // ToggleStageRows 是暂存键：rows 里有能暂存的（未暂存、未跟踪）就暂存它们，没有就取消暂存已暂存的。冲突不动。
-func (a *App) ToggleStageRows(rows []ChangeRow) {
+func (gm GitMod) ToggleStageRows(rows []ChangeRow) {
 	if CountChanges(rows, CanStage) > 0 {
-		a.StageChanges(rows)
+		gm.StageChanges(rows)
 		return
 	}
-	a.UnstageChanges(rows)
+	gm.UnstageChanges(rows)
 }
 
 // DiscardRows 是丢弃键 / 行内的丢弃按钮：一项时和右键菜单的"丢弃改动…" / "删除文件…"一样（Discard），
 // 好几项时是"丢弃 N 项改动…"（DiscardChanges）。都先问。
-func (a *App) DiscardRows(rows []ChangeRow) {
+func (gm GitMod) DiscardRows(rows []ChangeRow) {
 	if len(rows) == 1 {
-		a.Discard(rows[0].Repo, rows[0].Change)
+		gm.a.Ops().Discard(rows[0].Repo, rows[0].Change)
 		return
 	}
-	a.DiscardChanges(rows)
+	gm.DiscardChanges(rows)
 }
 
 // ToggleStageChosen 是 changes.toggleStage：对 KeyChanges 暂存 / 取消暂存。
-func (a *App) ToggleStageChosen() { a.ToggleStageRows(a.KeyChanges()) }
+func (gm GitMod) ToggleStageChosen() { gm.ToggleStageRows(gm.KeyChanges()) }
 
 // DiscardChosen 是 changes.discard：丢弃 KeyChanges 里未暂存的改动、删掉未跟踪的（先问）。
-func (a *App) DiscardChosen() { a.DiscardRows(a.KeyChanges()) }
+func (gm GitMod) DiscardChosen() { gm.DiscardRows(gm.KeyChanges()) }
 
 // DiscardChanges 丢掉 rows 里未暂存的改动、删掉未跟踪的文件：只问一次（列出前 5 个），
 // 然后每个仓库一条 git restore、一条 git clean。已暂存的、冲突不动。
 // 子模块 git restore 管不到：检出的提交变了的（Sub 里有 C）检出回记录的提交（同 Discard），里面的改动不动；
 // 只有里面的改动 / 未跟踪文件的不算进 N 项、单说一句（这里丢不了，要到子模块自己的仓库里），选中的全是这种时不问、只提示。
-func (a *App) DiscardChanges(rows []ChangeRow) {
+func (gm GitMod) DiscardChanges(rows []ChangeRow) {
 	isSub := func(ch git.Change) bool { return ch.Kind == git.Unstaged && ch.Sub != "" }
 	isInner := func(ch git.Change) bool { return isSub(ch) && !strings.Contains(ch.Sub, "C") }
 	isSubMoved := func(ch git.Change) bool { return isSub(ch) && strings.Contains(ch.Sub, "C") }
@@ -261,7 +261,7 @@ func (a *App) DiscardChanges(rows []ChangeRow) {
 	switch {
 	case nu == 0 && nn == 0:
 		if ni > 0 {
-			a.Ws.Toast = inner
+			gm.a.Ws.Toast = inner
 		}
 		return
 	case nn == 0:
@@ -289,20 +289,20 @@ func (a *App) DiscardChanges(rows []ChangeRow) {
 	if ni > 0 {
 		msg += "\n" + inner
 	}
-	a.AskDanger(title, msg, i18n.T("丢弃"), func() {
+	gm.a.AskDanger(title, msg, i18n.T("丢弃"), func() {
 		_, restore := byRepo(rows, func(ch git.Change) bool { return ch.Kind == git.Unstaged && ch.Sub == "" })
 		_, subs := byRepo(rows, isSubMoved)
 		_, clean := byRepo(rows, isUntracked)
-		for _, r := range a.Ws.Repos { // 仓库按列表的顺序；问的时候移除了的跳过
-			a.markGitAfter(r, slices.Concat(restore[r], subs[r], clean[r]))
+		for _, r := range gm.a.Ws.Repos { // 仓库按列表的顺序；问的时候移除了的跳过
+			gm.markGitAfter(r, slices.Concat(restore[r], subs[r], clean[r]))
 			if ps := restore[r]; len(ps) > 0 {
-				a.RunOp(r, i18n.T("丢弃改动"), append([]string{"restore", "--"}, ps...)...)
+				gm.a.Ops().RunOp(r, i18n.T("丢弃改动"), append([]string{"restore", "--"}, ps...)...)
 			}
 			if ps := subs[r]; len(ps) > 0 {
-				a.RunOp(r, i18n.T("更新子模块"), append([]string{"submodule", "update", "--"}, ps...)...)
+				gm.a.Ops().RunOp(r, i18n.T("更新子模块"), append([]string{"submodule", "update", "--"}, ps...)...)
 			}
 			if ps := clean[r]; len(ps) > 0 {
-				a.RunOp(r, i18n.T("删除"), append([]string{"clean", "-fdq", "--"}, ps...)...)
+				gm.a.Ops().RunOp(r, i18n.T("删除"), append([]string{"clean", "-fdq", "--"}, ps...)...)
 			}
 		}
 	})
@@ -314,13 +314,13 @@ func (cr ChangeRow) fullPath() string {
 }
 
 // RevealChanges 在访达里显示 rows：每个目录只显示其中第一项（同 RevealRows）。
-func (a *App) RevealChanges(rows []ChangeRow) {
+func (gm GitMod) RevealChanges(rows []ChangeRow) {
 	seen := map[string]bool{}
 	for _, cr := range rows {
 		p := cr.fullPath()
 		if dir := filepath.Dir(p); !seen[dir] {
 			seen[dir] = true
-			a.W.Host.InFinder(p)
+			gm.a.W.Host.InFinder(p)
 		}
 	}
 }

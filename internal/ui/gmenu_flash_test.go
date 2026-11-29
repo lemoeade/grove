@@ -52,7 +52,7 @@ func TestGroveMenuNoFlash(t *testing.T) {
 		t.Fatalf("松开右键：开着 %v，选了 %v", wsOf(a).menu.IsOpen(), wsOf(a).menu.Chosen())
 	}
 	// 窗口里别的元素拿键盘：留着
-	a.RequestFocus(app.FocusFiles)
+	a.Win().RequestFocus(app.FocusFiles)
 	tt.Frame()
 	tt.Frame()
 	tt.Frame()

@@ -27,7 +27,7 @@ func TestStartPage(t *testing.T) {
 	bareStartPage = false
 	t.Cleanup(func() { bareStartPage = true })
 	a.W.Shared.Recent = []string{filepath.Join(alpha.Root, "b.txt")}
-	a.RefreshRepo(a.Ws.Repos[0], app.WhyManual)
+	a.Repos().RefreshRepo(a.Ws.Repos[0], app.WhyManual)
 	wait("仓库的状态", uitest.AllLoaded(a))
 	tt.Frame()
 	for _, s := range []string{"有改动的文件", "最近打开", "打开文件…"} {
@@ -64,7 +64,7 @@ func TestStartPage(t *testing.T) {
 	}
 	tt.Key(0, wui.KeyEnter)
 	tt.Frame()
-	if d := a.CurrentDoc(); d == nil || d.Rel != "b.txt" {
+	if d := a.Ed().CurrentDoc(); d == nil || d.Rel != "b.txt" {
 		t.Fatalf("⏎ 应打开 b.txt：%+v", d)
 	}
 	if tt.HasText("最近打开") {
@@ -82,12 +82,12 @@ func TestStartPageClickChange(t *testing.T) {
 	uitest.SetBottomBar(a, false)
 	bareStartPage = false
 	t.Cleanup(func() { bareStartPage = true })
-	a.RefreshRepo(a.Ws.Repos[0], app.WhyManual)
+	a.Repos().RefreshRepo(a.Ws.Repos[0], app.WhyManual)
 	wait("仓库的状态", uitest.AllLoaded(a))
 	tt.Frame()
 	mustClick(t, tt, "alpha/a.txt")
 	tt.Frame()
-	if d := a.CurrentDoc(); d == nil || d.Rel != "a.txt" {
+	if d := a.Ed().CurrentDoc(); d == nil || d.Rel != "a.txt" {
 		t.Fatalf("点了应开 a.txt 的 Diff：%+v", d)
 	}
 	if tt.HasText("有改动的文件") {
@@ -104,7 +104,7 @@ func TestStartPageThreeRepos(t *testing.T) {
 	bareStartPage = false
 	t.Cleanup(func() { bareStartPage = true })
 	for _, r := range a.Ws.Repos {
-		a.RefreshRepo(r, app.WhyManual)
+		a.Repos().RefreshRepo(r, app.WhyManual)
 	}
 	wait("三个仓库的状态", uitest.AllLoaded(a))
 	tt.Frame()
@@ -132,7 +132,7 @@ func TestStartPageThreeRepos(t *testing.T) {
 	}
 	tt.Key(0, wui.KeyEnter)
 	tt.Frame()
-	if d := a.CurrentDoc(); d == nil || d.Root != beta.Root || d.Rel != "beta.go" {
+	if d := a.Ed().CurrentDoc(); d == nil || d.Root != beta.Root || d.Rel != "beta.go" {
 		t.Fatalf("⏎ 应开 beta.go 的 Diff：%+v", d)
 	}
 	if cur := a.Current(); cur == nil || cur.Root != beta.Root {
@@ -173,13 +173,13 @@ func TestScreenshotStartPage(t *testing.T) {
 	showGroups(a)
 	tt.SetScale(2)
 	tt.SetTitleBar(shotBar)
-	a.ShowSidebar(workspace.ModeGit)
+	a.Ed().ShowSidebar(workspace.ModeGit)
 	a.W.Shared.Recent = []string{filepath.Join(api.Root, "main.go"), filepath.Join(web.Root, "package.json"), filepath.Join(api.Root, "go.mod")}
 	for _, r := range a.Ws.Repos {
-		a.RefreshRepo(r, app.WhyManual)
+		a.Repos().RefreshRepo(r, app.WhyManual)
 	}
 	wait("两个仓库的状态和工作树", func() bool { return uitest.AllLoaded(a)() && len(uitest.Wt(a.Ws.Repos[0]).List) >= 1 })
-	a.ToggleWorktrees(a.Ws.Repos[0])
+	a.Git().ToggleWorktrees(a.Ws.Repos[0])
 	wait("工作树的状态", func() bool { return uitest.Wt(a.Ws.Repos[0]).Info != nil && !uitest.Wt(a.Ws.Repos[0]).Loading })
 	writeShot(t, tt, dir, "start-page.png")
 	tt.SetDark(true)

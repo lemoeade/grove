@@ -16,7 +16,7 @@ func TestCommitAll(t *testing.T) {
 	root, ws := testutil.TempRepo(t)
 	a, wait := newTestApp(t, ws)
 	r := a.Current()
-	a.RefreshRepo(r, WhyManual)
+	a.Repos().RefreshRepo(r, WhyManual)
 	wait("读状态", idle(r))
 	if !r.CommitsAll() || r.Status.Untracked == 0 {
 		t.Fatalf("该提交全部：%+v", r.Status)
@@ -25,10 +25,10 @@ func TestCommitAll(t *testing.T) {
 	if why := CommitWhy(r); why != "" {
 		t.Fatalf("不该拦：%q", why)
 	}
-	a.Commit(r)
+	a.Git().Commit(r)
 	wait("提交完", func() bool { return idle(r)() && r.Status.Count == 0 })
-	if a.Alerting() != nil {
-		t.Fatalf("提交全部报错：%q", a.AlertShown().Msg)
+	if a.Win().Alerting() != nil {
+		t.Fatalf("提交全部报错：%q", a.Win().AlertShown().Msg)
 	}
 	if r.Panel.CommitMsg != "" {
 		t.Errorf("提交后框里还有 %q", r.Panel.CommitMsg)
@@ -43,7 +43,7 @@ func TestCommitAllStageFails(t *testing.T) {
 	root, ws := testutil.TempRepo(t)
 	a, wait := newTestApp(t, ws)
 	r := a.Current()
-	a.RefreshRepo(r, WhyManual)
+	a.Repos().RefreshRepo(r, WhyManual)
 	wait("读状态", idle(r))
 	head := testutil.GitOut(t, root, "rev-parse", "HEAD")
 	lock := filepath.Join(root, ".git", "index.lock")
@@ -51,8 +51,8 @@ func TestCommitAllStageFails(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.Panel.CommitMsg = "不该提交"
-	a.Commit(r)
-	wait("暂存失败", func() bool { return r.Ops.Busy == "" && len(r.Ops.Queue) == 0 && a.Alerting() != nil })
+	a.Git().Commit(r)
+	wait("暂存失败", func() bool { return r.Ops.Busy == "" && len(r.Ops.Queue) == 0 && a.Win().Alerting() != nil })
 	os.Remove(lock)
 	wait("读完状态", idle(r))
 	if got := testutil.GitOut(t, root, "rev-parse", "HEAD"); got != head {
@@ -68,12 +68,12 @@ func TestCommitAllBlocked(t *testing.T) {
 	root, ws := testutil.TempRepo(t)
 	a, wait := newTestApp(t, ws)
 	r := a.Current()
-	a.RefreshRepo(r, WhyManual)
+	a.Repos().RefreshRepo(r, WhyManual)
 	wait("读状态", idle(r))
 	head := testutil.GitOut(t, root, "rev-parse", "HEAD")
 	r.Panel.CommitMsg = "等等"
 	r.Loading = true
-	a.Commit(r)
+	a.Git().Commit(r)
 	r.Loading = false
 	if a.Ws.Toast != i18n.T("正在读状态，稍后再提交") {
 		t.Errorf("读状态时的提示：%q", a.Ws.Toast)
@@ -82,7 +82,7 @@ func TestCommitAllBlocked(t *testing.T) {
 	if why := CommitWhy(r); why != i18n.T("有 git 命令在跑") {
 		t.Errorf("跑命令时的原因：%q", why)
 	}
-	a.Commit(r)
+	a.Git().Commit(r)
 	r.Ops.running = nil
 	if a.Ws.Toast != i18n.T("有 git 命令在跑") {
 		t.Errorf("跑命令时的提示：%q", a.Ws.Toast)
@@ -132,7 +132,7 @@ func TestCommitPush(t *testing.T) {
 	a, wait := newTestApp(t, testutil.Workspace(t, repo.Root))
 	a.W.Shared.Settings.AutoPush = false
 	r := a.Current()
-	a.RefreshRepo(r, WhyManual)
+	a.Repos().RefreshRepo(r, WhyManual)
 	wait("读状态", idle(r))
 
 	if why := CommitPushWhy(r); why != i18n.T("还没写提交信息") {
@@ -153,7 +153,7 @@ func TestCommitPush(t *testing.T) {
 	if why := CommitPushWhy(r); why != "" {
 		t.Fatalf("不该拦：%q", why)
 	}
-	a.CommitPush(r)
+	a.Git().CommitPush(r)
 	wait("推完", func() bool {
 		return idle(r)() && r.Status.Count == 0 && repo.Git("rev-parse", "origin/main") == repo.Git("rev-parse", "HEAD")
 	})

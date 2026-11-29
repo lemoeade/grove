@@ -18,7 +18,7 @@ func TestSearchEditorUI(t *testing.T) {
 	_, ws := testutil.TempRepo(t)
 	a, tt, wait := newUI(t, ws, "")
 	r := a.Ws.Repos[0]
-	a.RefreshRepo(r, app.WhyManual)
+	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 
 	tt.Key(wui.Cmd|wui.Shift, wui.KeyF)
@@ -26,11 +26,11 @@ func TestSearchEditorUI(t *testing.T) {
 	tt.Type("改过")
 	tt.Key(wui.Alt, wui.KeyEnter)
 	wait("开成搜索编辑器", func() bool {
-		d := a.CurrentDoc()
+		d := a.Ed().CurrentDoc()
 		return d != nil && d.Kind == docs.SearchDoc && d.Buf != nil && !d.Loading
 	})
 	tt.Frame()
-	d := a.CurrentDoc()
+	d := a.Ed().CurrentDoc()
 	if d.Title != "搜索: 改过" || !strings.Contains(uitest.Text(d), "demo/a.txt:\n") || !strings.Contains(uitest.Text(d), "20: 第 20 行（改过）") {
 		t.Fatalf("%s：%q", d.Title, uitest.Text(d))
 	}
@@ -62,21 +62,21 @@ func TestSearchEditorUI(t *testing.T) {
 		}
 	}
 	d.JumpTo(docs.Jump{Line: line})
-	a.RequestFocus(app.FocusEditor)
+	a.Win().RequestFocus(app.FocusEditor)
 	tt.Frame()
 	tt.Frame()
 	tt.Key(0, wui.KeyEnter)
-	wait("打开 a.txt", func() bool { f := a.CurrentDoc(); return f.Kind == docs.File && f.Buf != nil })
+	wait("打开 a.txt", func() bool { f := a.Ed().CurrentDoc(); return f.Kind == docs.File && f.Buf != nil })
 	tt.Frame()
-	if f := a.CurrentDoc(); f.Rel != "a.txt" || uitest.Selected(f) != "改过" || f.CaretPos().Line != 19 {
+	if f := a.Ed().CurrentDoc(); f.Rel != "a.txt" || uitest.Selected(f) != "改过" || f.CaretPos().Line != 19 {
 		t.Fatalf("回车打开了 %s，选中 %q", f.Rel, uitest.Selected(f))
 	}
 
 	// 摘要行的图标：开回同一个标签
-	n := len(a.AllDocs())
+	n := len(a.Ed().AllDocs())
 	mustClick(t, tt, "在编辑器里打开")
-	wait("切回搜索编辑器", func() bool { return a.CurrentDoc() == d && !d.Loading })
-	if len(a.AllDocs()) != n {
-		t.Errorf("又开了一个标签：%d → %d", n, len(a.AllDocs()))
+	wait("切回搜索编辑器", func() bool { return a.Ed().CurrentDoc() == d && !d.Loading })
+	if len(a.Ed().AllDocs()) != n {
+		t.Errorf("又开了一个标签：%d → %d", n, len(a.Ed().AllDocs()))
 	}
 }

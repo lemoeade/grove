@@ -17,8 +17,8 @@ type UpdateHooks struct {
 }
 
 // CheckUpdates 是菜单 / 命令面板的“检查更新…”。
-func (a *App) CheckUpdates() {
-	if u := a.W.Proc.Updates; u != nil && u.Check != nil {
+func (sp SpaceMod) CheckUpdates() {
+	if u := sp.a.W.Proc.Updates; u != nil && u.Check != nil {
 		u.Check()
 	}
 }

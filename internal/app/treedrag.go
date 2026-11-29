@@ -34,9 +34,9 @@ type TreeDrag struct {
 }
 
 // TreeDragOf 是从 row 拖起来带着的：row 在选中里就是选中的全部（仓库行不算），不然只是它。
-func (a *App) TreeDragOf(row TreeRow) TreeDrag {
+func (tr TreeMod) TreeDragOf(row TreeRow) TreeDrag {
 	d := TreeDrag{Repo: row.Repo}
-	for _, r := range outermost(a.MenuRows(row)) {
+	for _, r := range outermost(tr.MenuRows(row)) {
 		if r.Root {
 			continue
 		}
@@ -68,19 +68,19 @@ func (d TreeDrag) HasFiles() bool { return len(d.FileRows()) > 0 }
 
 // OpenDropped 是文件树的行拖到编辑器组 g 上松手：里面的文件按顺序在 g 里打开成固定标签，最后一个当前；
 // 已经开在别的组的搬过来。目录、子模块不算（全是这些时什么都不做）；不问。
-func (a *App) OpenDropped(d TreeDrag, g *Group) {
+func (tr TreeMod) OpenDropped(d TreeDrag, g *Group) {
 	rows := d.FileRows()
-	if len(rows) == 0 || a.Editors().leaf(g) == nil {
+	if len(rows) == 0 || tr.a.Ed().Editors().leaf(g) == nil {
 		return
 	}
 	for _, row := range rows {
-		a.FocusGroup(g)
-		if doc := a.OpenFile(row.Repo, row.Path, true); a.GroupOf(doc) != g {
-			a.MoveDocTo(doc, g, -1)
+		tr.a.Ed().FocusGroup(g)
+		if doc := tr.a.Ed().OpenFile(row.Repo, row.Path, true); tr.a.Ed().GroupOf(doc) != g {
+			tr.a.Ed().MoveDocTo(doc, g, -1)
 		}
 	}
-	a.UseRepo(rows[len(rows)-1].Repo)
-	a.RequestFocus(FocusEditor)
+	tr.a.UseRepo(rows[len(rows)-1].Repo)
+	tr.a.Win().RequestFocus(FocusEditor)
 }
 
 // ShellText 是拖到终端上贴进去的：每一行的绝对路径（ShellQuote 过）用空格连起来，末尾一个空格，好接着敲。
@@ -117,13 +117,13 @@ func shellSafe(r rune) bool {
 
 // PastePaths 是文件树的行拖到终端的一格 p 上松手：ShellText 粘进去（不回车），键盘给这一格。
 // shell 退出了（或还没起来）不接，界面那边不登记放的地方。
-func (a *App) PastePaths(r *Repo, p *TermPane, d TreeDrag) {
+func (tr TreeMod) PastePaths(r *Repo, p *TermPane, d TreeDrag) {
 	if p.Term == nil || p.Exited || len(d.Rows) == 0 {
 		return
 	}
 	p.Term.Paste(d.ShellText())
-	a.FocusPane(r, p)
-	a.FocusTermTab(r.tabOf(p))
+	tr.a.Term().FocusPane(r, p)
+	tr.a.Term().FocusTermTab(r.tabOf(p))
 }
 
 // placeName 是目标目录在提示里的写法：仓库根是"仓库根目录"。
@@ -136,16 +136,16 @@ func placeName(dir string) string {
 
 // MoveTree 把 d 移到 r 的目录 dir（"" 是仓库根）下面。别的仓库的不动（给个提示）；本来就在 dir 里的跳过；
 // 拖进自己或自己里面的整个不动。一个干净的文件直接移，目录、多项、有改了没保存的标签先问。
-func (a *App) MoveTree(d TreeDrag, r *Repo, dir string) {
+func (tr TreeMod) MoveTree(d TreeDrag, r *Repo, dir string) {
 	if len(d.Paths) == 0 || r == nil {
 		return
 	}
 	if d.Repo != r {
-		a.Ws.Toast = i18n.T("只能在同一个仓库里移动")
+		tr.a.Ws.Toast = i18n.T("只能在同一个仓库里移动")
 		return
 	}
 	if d.Linked() {
-		a.Ws.Toast = i18n.T("链接目录里面的不能移动，按着 ⌥ 拖是复制")
+		tr.a.Ws.Toast = i18n.T("链接目录里面的不能移动，按着 ⌥ 拖是复制")
 		return
 	}
 	var items []string
@@ -161,12 +161,12 @@ func (a *App) MoveTree(d TreeDrag, r *Repo, dir string) {
 		if fi, err := os.Lstat(filepath.Join(r.Root, filepath.FromSlash(p))); err == nil && fi.IsDir() {
 			isDir = true // 被忽略的目录里读到的一层不在 Files 的树里，看磁盘
 		}
-		dirty += a.dirtyUnder(r, p)
+		dirty += tr.dirtyUnder(r, p)
 	}
 	if len(items) == 0 {
 		return
 	}
-	move := func() { a.moveAll(r, items, dir) }
+	move := func() { tr.moveAll(r, items, dir) }
 	if len(items) == 1 && !isDir && dirty == 0 {
 		move()
 		return
@@ -179,20 +179,20 @@ func (a *App) MoveTree(d TreeDrag, r *Repo, dir string) {
 	if dirty > 0 {
 		msg += i18n.Tn("\n有 %d 个打开的标签改了没保存，它们跟着换到新的路径。", dirty)
 	}
-	a.Ask(title, msg, i18n.T("移动"), move)
+	tr.a.Ask(title, msg, i18n.T("移动"), move)
 }
 
 // DropTree 是文件树里拖着的 d 在 r 的目录 dir（"" 是仓库根）上松手：别的仓库来的复制过来（先问），
 // 按着 ⌥（alt）在同一个仓库里也是复制（访达的规矩，不问），别的是移动（MoveTree）。选中的跨了仓库的不动。
-func (a *App) DropTree(d TreeDrag, r *Repo, dir string, alt bool) {
+func (tr TreeMod) DropTree(d TreeDrag, r *Repo, dir string, alt bool) {
 	switch {
 	case len(d.Paths) == 0 || r == nil:
 	case d.Repo == nil:
-		a.Ws.Toast = i18n.T("选中的在好几个仓库里，不能一起拖")
+		tr.a.Ws.Toast = i18n.T("选中的在好几个仓库里，不能一起拖")
 	case DropCopies(d, r, alt):
-		a.CopyTree(d, r, dir)
+		tr.CopyTree(d, r, dir)
 	default:
-		a.MoveTree(d, r, dir)
+		tr.MoveTree(d, r, dir)
 	}
 }
 
@@ -215,7 +215,7 @@ func DropInside(d TreeDrag, r *Repo, dir string) bool {
 
 // CopyTree 把 d 复制到 r 的目录 dir 下，同名的换个名字（"副本"，见 freeName），复制好的选中第一个。
 // 别的仓库来的先问（说清楚是复制、原来的不动），同一个仓库里（⌥ 拖）不问。拖进它自己或它里面的整个不动。
-func (a *App) CopyTree(d TreeDrag, r *Repo, dir string) {
+func (tr TreeMod) CopyTree(d TreeDrag, r *Repo, dir string) {
 	if len(d.Paths) == 0 || d.Repo == nil || r == nil || DropInside(d, r, dir) {
 		return
 	}
@@ -223,9 +223,9 @@ func (a *App) CopyTree(d TreeDrag, r *Repo, dir string) {
 	dirty := 0
 	for i, p := range d.Paths {
 		srcs[i] = filepath.Join(d.Repo.Root, filepath.FromSlash(p))
-		dirty += a.dirtyUnder(d.Repo, p)
+		dirty += tr.dirtyUnder(d.Repo, p)
 	}
-	run := func() { a.copyAll(r, srcs, dir, true) }
+	run := func() { tr.copyAll(r, srcs, dir, true) }
 	if d.Repo == r {
 		run()
 		return
@@ -242,7 +242,7 @@ func (a *App) CopyTree(d TreeDrag, r *Repo, dir string) {
 	if dirty > 0 {
 		msg += i18n.Tn("\n有 %d 个打开的标签改了没保存，复制的是磁盘上的。", dirty)
 	}
-	a.Ask(title, msg, i18n.T("复制"), run)
+	tr.a.Ask(title, msg, i18n.T("复制"), run)
 }
 
 // TreeDwell 是拖着在收起的目录行 / 仓库行上停多久展开它。
@@ -262,7 +262,7 @@ type treeDwell struct {
 // DwellTree 是这一帧拖着（文件树里拖的、访达拖进来的）停在 row（目录行或仓库行）上：换了一行重新计时，
 // 同一行停满 TreeDwell 而它还收着就在行画完之后展开（EndTreeDrop：仓库行展开仓库，合并行整条链都展开），挪走了不收回。
 // 返回还要等多久再来一帧（0 是不用等：已经展开着或停够了）。
-func (a *App) DwellTree(row TreeRow, now time.Time) time.Duration {
+func (tr TreeMod) DwellTree(row TreeRow, now time.Time) time.Duration {
 	if !row.Root && !row.Dir {
 		return 0
 	}
@@ -270,7 +270,7 @@ func (a *App) DwellTree(row TreeRow, now time.Time) time.Duration {
 	if row.Root {
 		p, open = "", row.Repo.Expanded
 	}
-	w := &a.Ws.Tree.dwell
+	w := &tr.a.Ws.Tree.dwell
 	if w.repo != row.Repo || w.path != p {
 		*w = treeDwell{repo: row.Repo, path: p, chain: row.Chain, since: now}
 	}
@@ -284,15 +284,15 @@ func (a *App) DwellTree(row TreeRow, now time.Time) time.Duration {
 }
 
 // EndTreeDrop 在文件树的行都画完之后：停够了的那行展开（返回 true：要再画一帧）；这一帧没停在哪一行上就忘掉停在哪儿。
-func (a *App) EndTreeDrop() bool {
-	w := &a.Ws.Tree.dwell
+func (tr TreeMod) EndTreeDrop() bool {
+	w := &tr.a.Ws.Tree.dwell
 	opened := w.seen && w.due
 	switch {
 	case !w.seen:
 		*w = treeDwell{}
 	case w.due && w.path == "":
 		if !w.repo.Expanded {
-			a.ToggleRepo(w.repo)
+			tr.ToggleRepo(w.repo)
 		}
 	case w.due:
 		for _, q := range w.chain {
@@ -306,50 +306,50 @@ func (a *App) EndTreeDrop() bool {
 
 // moveAll 依次把 items 移到 dir 下（rename，打开着的标签跟着换路径），第一个失败就停下报错；
 // 移好的展开目标目录、选中第一个。
-func (a *App) moveAll(r *Repo, items []string, dir string) {
+func (tr TreeMod) moveAll(r *Repo, items []string, dir string) {
 	var moved []string
 	for _, p := range items {
 		to := files.JoinPath(dir, path.Base(p))
-		if err := a.rename(r, p, to); err != nil {
-			a.Log(r, i18n.Tf("移动 %s → %s", p, to), err.Error(), true)
-			a.Fail(i18n.T("没能移动"), err)
+		if err := tr.rename(r, p, to); err != nil {
+			tr.a.Log(r, i18n.Tf("移动 %s → %s", p, to), err.Error(), true)
+			tr.a.Fail(i18n.T("没能移动"), err)
 			break
 		}
 		moved = append(moved, to)
 	}
 	from := items[:len(moved)]
-	a.pushUndo(FileOp{Repo: r, Kind: OpRename, From: slices.Clone(from), To: moved, Label: moveLabel(from, dir)})
-	a.landed(r, dir, moved)
+	tr.pushUndo(FileOp{Repo: r, Kind: OpRename, From: slices.Clone(from), To: moved, Label: moveLabel(from, dir)})
+	tr.landed(r, dir, moved)
 }
 
 // landed 是移动 / 复制进 dir 的 rels 落地之后：展开 dir，文件列表重读好了选中第一个，刷新 git 状态。
-func (a *App) landed(r *Repo, dir string, rels []string) {
+func (tr TreeMod) landed(r *Repo, dir string, rels []string) {
 	if len(rels) == 0 {
 		return
 	}
 	if dir != "" {
 		r.Files.SetOpen(dir, true)
 	}
-	a.Ws.Tree.cache.ver++
-	a.Ws.Tree.revealLater = &revealReq{repo: r, rel: rels[0]}
-	a.LoadFiles(r)
-	a.RefreshRepo(r, WhyFileOp)
+	tr.a.Ws.Tree.cache.ver++
+	tr.a.Ws.Tree.revealLater = &revealReq{repo: r, rel: rels[0]}
+	tr.LoadFiles(r)
+	tr.a.Repos().RefreshRepo(r, WhyFileOp)
 }
 
 // DropFiles 是从访达拖到 r 的目录 dir（"" 是仓库根）上放下的 paths：本来就在这个仓库里的是移动（MoveTree），
 // 别处的（别的仓库也算）先问再复制进来。混着的（同一个访达窗口拖不出来）只复制外面的。
-func (a *App) DropFiles(paths []string, r *Repo, dir string) {
+func (tr TreeMod) DropFiles(paths []string, r *Repo, dir string) {
 	var inside, outside []string
 	for _, p := range paths {
 		p = filepath.Clean(p)
-		if rr, rel := a.linkRepo(p); rr == r && rel != "" {
+		if rr, rel := tr.a.MD().linkRepo(p); rr == r && rel != "" {
 			inside = append(inside, rel)
 		} else {
 			outside = append(outside, p)
 		}
 	}
 	if len(outside) == 0 {
-		a.MoveTree(TreeDrag{Repo: r, Paths: inside}, r, dir)
+		tr.MoveTree(TreeDrag{Repo: r, Paths: inside}, r, dir)
 		return
 	}
 	names := make([]string, 0, 6)
@@ -360,21 +360,21 @@ func (a *App) DropFiles(paths []string, r *Repo, dir string) {
 		}
 		names = append(names, "  "+filepath.Base(p))
 	}
-	a.Ask(i18n.Tn("把 %d 项复制到 %s？", len(outside), placeName(dir)), strings.Join(names, "\n"), i18n.T("复制"), func() {
-		a.copyAll(r, outside, dir, false)
+	tr.a.Ask(i18n.Tn("把 %d 项复制到 %s？", len(outside), placeName(dir)), strings.Join(names, "\n"), i18n.T("复制"), func() {
+		tr.copyAll(r, outside, dir, false)
 	})
 }
 
 // copyAll 在后台把 srcs 依次复制到 r 的 dir 下（文件保留权限位，符号链接还是链接，目录整个复制），同名的已经有了就算失败
 // （dup 时换个名字：粘贴、创建副本，见 freeName）；第一个失败就停下报错。复制好的记进 Files.Extra（ls-files 列出来之前也看得见）。
-func (a *App) copyAll(r *Repo, srcs []string, dir string, dup bool) {
+func (tr TreeMod) copyAll(r *Repo, srcs []string, dir string, dup bool) {
 	root := r.Root
 	type copied struct {
 		done  []string
 		isDir []bool
 	}
 	// 写操作：不随仓库、工作区取消，复制了的照样记日志、记撤销
-	core.Go(keepScope(a), func(context.Context) (copied, error) {
+	core.Go(keepScope(tr.a), func(context.Context) (copied, error) {
 		var done []string
 		var isDir []bool
 		var err error
@@ -398,15 +398,15 @@ func (a *App) copyAll(r *Repo, srcs []string, dir string, dup bool) {
 			r.Files.Extra = map[string]bool{}
 		}
 		for i, rel := range done {
-			a.Log(r, i18n.Tf("复制 %s → %s", srcs[i], rel), "", false)
+			tr.a.Log(r, i18n.Tf("复制 %s → %s", srcs[i], rel), "", false)
 			r.Files.Extra[rel] = isDir[i]
 		}
 		if err != nil {
-			a.Log(r, i18n.Tf("复制 %s → %s", srcs[len(done)], placeName(dir)), err.Error(), true)
-			a.Fail(i18n.T("没能复制"), err)
+			tr.a.Log(r, i18n.Tf("复制 %s → %s", srcs[len(done)], placeName(dir)), err.Error(), true)
+			tr.a.Fail(i18n.T("没能复制"), err)
 		}
-		a.pushUndo(FileOp{Repo: r, Kind: OpCreate, To: done, Label: copyLabel(srcs[:len(done)], dir)})
-		a.landed(r, dir, done)
+		tr.pushUndo(FileOp{Repo: r, Kind: OpCreate, To: done, Label: copyLabel(srcs[:len(done)], dir)})
+		tr.landed(r, dir, done)
 	})
 }
 
@@ -523,58 +523,58 @@ type treeClick struct {
 
 // PressTreeRow 是鼠标在第 i 行（没选中的文件 / 目录行，没按 ⌘ ⇧）上按下：选中这一帧就挪过去（VS Code 也是按下选中），
 // 提示收起；打开文件 / 展开目录等松开（ReleaseTreePress）。alt 是按着 ⌥（松开时在侧边打开），now 是按下的时间。
-func (a *App) PressTreeRow(i int, alt bool, now time.Time) {
-	row, ok := a.TreeRowAt(i)
+func (tr TreeMod) PressTreeRow(i int, alt bool, now time.Time) {
+	row, ok := tr.TreeRowAt(i)
 	if !ok || row.Note != "" || row.Edit {
 		return
 	}
-	a.RequestFocus(FocusFiles)
-	a.chooseOnly(i)
-	a.Ws.Tree.Sel = i
-	tc := &a.Ws.Tree.click
+	tr.a.Win().RequestFocus(FocusFiles)
+	tr.chooseOnly(i)
+	tr.a.Ws.Tree.Sel = i
+	tc := &tr.a.Ws.Tree.click
 	tc.anchor, tc.own = row.Key(), true
 	tc.press, tc.pressRow, tc.pressAlt, tc.pressing, tc.dragged = row.Key(), i, alt, true, false
 	tc.key, tc.at = row.Key(), now // 第二下按在它上面时（那时它已经选中、归它自己）认成双击
 }
 
 // TreePressed 是按下还没松开、也没拖走的那行（PressTreeRow 记的），没有时第二个值为假。界面拿它让那一行接着收移动和松开（不画“按下”的底色）。
-func (a *App) TreePressed() (FileKey, bool) {
-	tc := &a.Ws.Tree.click
+func (tr TreeMod) TreePressed() (FileKey, bool) {
+	tc := &tr.a.Ws.Tree.click
 	return tc.press, tc.pressing && !tc.dragged
 }
 
 // DragTreePress 是按着拖到了第 j 行（-1 是不在任何一行上）：拖到别的行就是拖着选，选中从按下的那行到 j。
-func (a *App) DragTreePress(j int) {
-	tc := &a.Ws.Tree.click
+func (tr TreeMod) DragTreePress(j int) {
+	tc := &tr.a.Ws.Tree.click
 	if !tc.pressing || j < 0 || j == tc.pressRow && !tc.dragged {
 		return
 	}
 	tc.dragged = true
-	a.extendFrom(j)
+	tr.extendFrom(j)
 }
 
 // ReleaseTreePress 是按下的那次松开了：没拖走就照单击做按下的那行（文件预览 / 切到它的标签，⌥ 在侧边打开，目录展开 / 收起）。
-func (a *App) ReleaseTreePress() {
-	tc := &a.Ws.Tree.click
+func (tr TreeMod) ReleaseTreePress() {
+	tc := &tr.a.Ws.Tree.click
 	if !tc.pressing {
 		return
 	}
 	tc.pressing = false
-	row, ok := a.TreeRowAt(a.Ws.Tree.Sel)
+	row, ok := tr.TreeRowAt(tr.a.Ws.Tree.Sel)
 	if tc.dragged || !ok || row.Key() != tc.press {
 		return
 	}
 	tc.eat = row.Key()
-	a.Ws.Tree.hover = a.Ws.Tree.Sel // 松开时指针在它上面（ClickTreeRow 拿这个分点击和按键）
-	a.ClickTreeRow(false, tc.pressAlt)
+	tr.a.Ws.Tree.hover = tr.a.Ws.Tree.Sel // 松开时指针在它上面（ClickTreeRow 拿这个分点击和按键）
+	tr.ClickTreeRow(false, tc.pressAlt)
 }
 
 // TreeRowClicked 记下第 i 行（选中、可拖的那种）自己接到的点击：mods 是按着的键，clicked 是这一帧松开了一次
 // （el.Clicked），double 是它自己数到的双击（第二下按下时报，el.DoubleClicked），now 是这一帧的时间。
 // 目录 / 仓库行不认双击：只看松开的那次，按下时报的双击不算（不然第二下切两次）。
-func (a *App) TreeRowClicked(i int, mods ui.Modifiers, clicked, double bool, now time.Time) {
-	tc := &a.Ws.Tree.click
-	row, ok := a.TreeRowAt(i)
+func (tr TreeMod) TreeRowClicked(i int, mods ui.Modifiers, clicked, double bool, now time.Time) {
+	tc := &tr.a.Ws.Tree.click
+	row, ok := tr.TreeRowAt(i)
 	if ok && row.Dir {
 		if !clicked {
 			return
@@ -590,69 +590,69 @@ func (a *App) TreeRowClicked(i int, mods ui.Modifiers, clicked, double bool, now
 }
 
 // NoteTreeClick 记下列表接的一次单击（第 i 行，没按 ⌘ ⇧），后面一下点在它自己上时认成双击。
-func (a *App) NoteTreeClick(i int, now time.Time) {
-	if row, ok := a.TreeRowAt(i); ok {
-		a.Ws.Tree.click.key, a.Ws.Tree.click.at = row.Key(), now
+func (tr TreeMod) NoteTreeClick(i int, now time.Time) {
+	if row, ok := tr.TreeRowAt(i); ok {
+		tr.a.Ws.Tree.click.key, tr.a.Ws.Tree.click.at = row.Key(), now
 	}
 }
 
 // TreeListChanged 是列表自己改了选中（点击、按键、拖着选），mods 是按着的键：没按 ⇧ 的，列表的锚点又对了；
 // 按着 ⇧、锚点是这里记的，就按这里的锚点重选（列表是从它自己那个旧锚点选的）。
-func (a *App) TreeListChanged(mods ui.Modifiers) {
-	switch tc := &a.Ws.Tree.click; {
+func (tr TreeMod) TreeListChanged(mods ui.Modifiers) {
+	switch tc := &tr.a.Ws.Tree.click; {
 	case mods&ui.Shift == 0:
 		tc.own = false
 	case tc.own:
-		a.extendFrom(a.Ws.Tree.Sel)
+		tr.extendFrom(tr.a.Ws.Tree.Sel)
 	}
 }
 
 // extendFrom 把选中换成从 treeClick.anchor 到第 i 行的一段（说明行、输入框不算），光标在 i；
 // 锚点那行不在了（收起了、点空白处清掉了）只选 i，和列表没有锚点时一样。
-func (a *App) extendFrom(i int) {
-	rows := a.TreeRows()
+func (tr TreeMod) extendFrom(i int) {
+	rows := tr.TreeRows()
 	if i < 0 || i >= len(rows) {
 		return
 	}
-	j := slices.IndexFunc(rows, func(row TreeRow) bool { return row.Key() == a.Ws.Tree.click.anchor })
+	j := slices.IndexFunc(rows, func(row TreeRow) bool { return row.Key() == tr.a.Ws.Tree.click.anchor })
 	if j < 0 {
 		j = i
 	}
-	a.Ws.Tree.Chosen.Clear()
+	tr.a.Ws.Tree.Chosen.Clear()
 	for _, row := range rows[min(i, j) : max(i, j)+1] {
 		if row.Note == "" && !row.Edit {
-			a.Ws.Tree.Chosen.Add(row.Key())
+			tr.a.Ws.Tree.Chosen.Add(row.Key())
 		}
 	}
-	a.Ws.Tree.Sel = i
+	tr.a.Ws.Tree.Sel = i
 }
 
 // ApplyTreeClick 在列表建好之后照列表的规矩做记下的点击：⇧点从锚点选到它，⌘点把它从选中里去掉，
 // 单击把多选收成只选它、照点没选中的行那样做（目录展开 / 收起，文件切到它的标签或重新预览，⌥点在侧边打开），
 // 双击文件固定打开（同列表的 Submitted）；目录 / 仓库行不认双击，每一下单击都展开 / 收起。
 // 每帧在文件树的行画完之后调：顺带清掉 ReleaseTreePress 记的 eat（只管松开后紧接着的那一帧）。
-func (a *App) ApplyTreeClick() {
-	tc := &a.Ws.Tree.click
+func (tr TreeMod) ApplyTreeClick() {
+	tc := &tr.a.Ws.Tree.click
 	tc.eat = FileKey{}
 	if !tc.pending {
 		return
 	}
 	tc.pending = false
-	row, ok := a.TreeRowAt(tc.row)
+	row, ok := tr.TreeRowAt(tc.row)
 	if !ok || row.Note != "" || row.Edit {
 		return
 	}
-	a.RequestFocus(FocusFiles)
+	tr.a.Win().RequestFocus(FocusFiles)
 	switch {
 	case tc.mods&ui.Shift != 0 && tc.own:
-		a.extendFrom(tc.row)
+		tr.extendFrom(tc.row)
 		return
 	case tc.mods&ui.Shift != 0:
-		a.ListDo(ListFiles, ExtendTo, tc.row)
+		tr.a.Win().ListDo(ListFiles, ExtendTo, tc.row)
 		return
 	case tc.mods&ui.Cmd != 0:
-		a.Ws.Tree.Chosen.Remove(row.Key())
-		a.Ws.Tree.Sel = tc.row
+		tr.a.Ws.Tree.Chosen.Remove(row.Key())
+		tr.a.Ws.Tree.Sel = tc.row
 		tc.anchor, tc.own = row.Key(), true
 		return
 	}
@@ -669,15 +669,15 @@ func (a *App) ApplyTreeClick() {
 	default:
 		tc.key, tc.at = row.Key(), tc.now
 	}
-	collapse := a.Ws.Tree.Chosen.Len() > 1
+	collapse := tr.a.Ws.Tree.Chosen.Len() > 1
 	if collapse {
-		a.chooseOnly(tc.row)
+		tr.chooseOnly(tc.row)
 	}
-	a.Ws.Tree.Sel = tc.row
+	tr.a.Ws.Tree.Sel = tc.row
 	tc.anchor, tc.own = row.Key(), true
 	if double {
-		a.ClickTreeRow(true, false)
+		tr.ClickTreeRow(true, false)
 	} else {
-		a.ClickTreeRow(false, tc.alt)
+		tr.ClickTreeRow(false, tc.alt)
 	}
 }

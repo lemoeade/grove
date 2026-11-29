@@ -81,7 +81,7 @@ func askHandle(req askpass.Request, reply func(askpass.Reply)) {
 	}
 	o.keep.Hold()
 	o.up(func() {
-		o.app.credAsk(o, req.Prompt, func(rep askpass.Reply) {
+		o.app.Ops().credAsk(o, req.Prompt, func(rep askpass.Reply) {
 			reply(rep)
 			o.keep.Release()
 		})
@@ -89,10 +89,10 @@ func askHandle(req askpass.Request, reply func(askpass.Reply)) {
 }
 
 // askRegister 登记一条要跑的命令（主线程）；跑完调 askDone。
-func (a *App) askRegister(r *Repo, name string, up func(func())) *askOwner {
+func (om OpsMod) askRegister(r *Repo, name string, up func(func())) *askOwner {
 	b := make([]byte, 12)
 	rand.Read(b)
-	o := &askOwner{id: hex.EncodeToString(b), app: a, up: up, repo: r, name: name, keep: &git.Keep{}}
+	o := &askOwner{id: hex.EncodeToString(b), app: om.a, up: up, repo: r, name: name, keep: &git.Keep{}}
 	asks.mu.Lock()
 	if asks.owners == nil {
 		asks.owners = map[string]*askOwner{}
@@ -103,14 +103,14 @@ func (a *App) askRegister(r *Repo, name string, up func(func())) *askOwner {
 }
 
 // askDone 是命令跑完了（主线程）：注销 id，还排着的这条命令的凭据框撤掉。
-func (a *App) askDone(o *askOwner) {
+func (om OpsMod) askDone(o *askOwner) {
 	if o == nil {
 		return
 	}
 	asks.mu.Lock()
 	delete(asks.owners, o.id)
 	asks.mu.Unlock()
-	a.dismissIf(func(d Dialog) bool {
+	om.a.Win().dismissIf(func(d Dialog) bool {
 		if q, ok := d.(*CredReq); ok && q.owner == o {
 			q.reply(askpass.Reply{})
 			return true
@@ -154,7 +154,7 @@ type credPass struct {
 func credKey(host, user string) string { return host + "\x00" + user }
 
 // credAsk 是一个提示到了（主线程）：记着密码的直接回，否则排进凭据框。
-func (a *App) credAsk(o *askOwner, text string, reply func(askpass.Reply)) {
+func (om OpsMod) credAsk(o *askOwner, text string, reply func(askpass.Reply)) {
 	asks.mu.Lock()
 	live := asks.owners[o.id] == o
 	asks.mu.Unlock()
@@ -170,35 +170,35 @@ func (a *App) credAsk(o *askOwner, text string, reply func(askpass.Reply)) {
 	case what == "":
 		what = p.Title()
 	}
-	a.Log(o.repo, i18n.T("凭据提示"), what, false)
+	om.a.Log(o.repo, i18n.T("凭据提示"), what, false)
 	if p.Kind == askpass.Password {
 		k := credKey(p.Host, p.User)
-		if c, ok := a.Ws.Net.creds[k]; ok {
-			delete(a.Ws.Net.creds, k)
+		if c, ok := om.a.Ws.Net.creds[k]; ok {
+			delete(om.a.Ws.Net.creds, k)
 			if time.Now().Before(c.until) {
 				reply(askpass.Reply{OK: true, Text: c.pass})
 				return
 			}
 		}
 	}
-	a.ShowDialog(&CredReq{Prompt: p, Repo: o.name, User: p.User, owner: o, reply: reply})
+	om.a.Win().ShowDialog(&CredReq{Prompt: p, Repo: o.name, User: p.User, owner: o, reply: reply})
 }
 
 // Cred 是最前面（最早来的）那个凭据框，没有为 nil；排在它后面的等它答完（Dialogs 只露它）。
-func (a *App) Cred() *CredReq {
-	if qs := All[*CredReq](a); len(qs) > 0 {
+func (om OpsMod) Cred() *CredReq {
+	if qs := All[*CredReq](om.a); len(qs) > 0 {
 		return qs[0]
 	}
 	return nil
 }
 
 // AnswerCred 回答最前面的凭据框：ok 为 false 是取消（这条命令失败，只 toast"已取消"）。
-func (a *App) AnswerCred(ok bool) {
-	q := a.Cred()
+func (om OpsMod) AnswerCred(ok bool) {
+	q := om.Cred()
 	if q == nil {
 		return
 	}
-	a.Dismiss(q)
+	om.a.Win().Dismiss(q)
 	if !ok {
 		q.owner.canceled = true
 		q.reply(askpass.Reply{})
@@ -209,10 +209,10 @@ func (a *App) AnswerCred(ok bool) {
 	case askpass.Username:
 		text = strings.TrimSpace(q.User)
 		if q.Pass != "" {
-			if a.Ws.Net.creds == nil {
-				a.Ws.Net.creds = map[string]credPass{}
+			if om.a.Ws.Net.creds == nil {
+				om.a.Ws.Net.creds = map[string]credPass{}
 			}
-			a.Ws.Net.creds[credKey(q.Host, text)] = credPass{q.Pass, time.Now().Add(credKeep)}
+			om.a.Ws.Net.creds[credKey(q.Host, text)] = credPass{q.Pass, time.Now().Add(credKeep)}
 		}
 	case askpass.HostKey:
 		text = "yes"

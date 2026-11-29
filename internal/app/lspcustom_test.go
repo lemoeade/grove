@@ -24,7 +24,7 @@ import (
 
 // probsFrom 是服务器 name 报的问题。
 func probsFrom(a *App, name string) []Problem {
-	list, _, _ := a.ProblemList()
+	list, _, _ := a.Probs().ProblemList()
 	var out []Problem
 	for _, q := range list {
 		if q.Source == name {
@@ -36,8 +36,8 @@ func probsFrom(a *App, name string) []Problem {
 
 // serverInfo 是 LSPServers 里名为 name 的那个。
 func serverInfo(a *App, name string) (LSPServerInfo, bool) {
-	a.lspHub().dirty = true
-	for _, in := range a.LSPServers() {
+	a.LSP().lspHub().dirty = true
+	for _, in := range a.LSP().LSPServers() {
 		if in.Name == name {
 			return in, true
 		}
@@ -51,7 +51,7 @@ func lspTestApp(t *testing.T, ws string) (*App, func(string, func() bool)) {
 	a, wait := newTestApp(t, ws)
 	t.Cleanup(func() {
 		a.Close()
-		a.lspHub().stopAll(time.Second)
+		a.LSP().lspHub().stopAll(time.Second)
 	})
 	return a, wait
 }
@@ -59,7 +59,7 @@ func lspTestApp(t *testing.T, ws string) (*App, func(string, func() bool)) {
 // syncAll 把 ds 都交给语言服务器一遍（界面每帧做的）。
 func syncAll(a *App, ds ...*docs.Doc) {
 	for _, d := range ds {
-		a.SyncLSP(d)
+		a.LSP().SyncLSP(d)
 	}
 }
 
@@ -72,7 +72,7 @@ func TestLSPCustomPerRepo(t *testing.T) {
 	}
 	sp, _ := useFakeLSP(t, lsptest.Config{}, false, "zzls", "zzls2")
 	a, wait := lspTestApp(t, ws)
-	if err := a.LSPAddCustom(langserver.Custom{Name: "zz", Command: "zzls --stdio", Exts: []string{".ZZ"}}, true); err != nil {
+	if err := a.LSP().LSPAddCustom(langserver.Custom{Name: "zz", Command: "zzls --stdio", Exts: []string{".ZZ"}}, true); err != nil {
 		t.Fatal(err)
 	}
 	if e := a.W.Shared.Settings.LangServers["zz"]; !e.On || e.Cmd != "zzls --stdio" || !slices.Equal(e.Exts, []string{".zz"}) {
@@ -118,15 +118,15 @@ func TestLSPCustomPerRepo(t *testing.T) {
 			t.Errorf("进程：%+v", p)
 		}
 	}
-	a.OpenFile(a.Ws.Repos[1], "x.zz", true)
-	if st, ok := a.LSPStatus(); !ok || st.Name != "zz" {
+	a.Ed().OpenFile(a.Ws.Repos[1], "x.zz", true)
+	if st, ok := a.LSP().LSPStatus(); !ok || st.Name != "zz" {
 		t.Fatalf("状态栏：%+v %v", st, ok)
 	}
 
 	// 关掉：进程停掉、问题清掉，设置里还留着（关着）
-	a.LSPToggle("zz")
+	a.LSP().LSPToggle("zz")
 	wait("关掉后进程停掉", func() bool { return len(sp.Named("zzls")) == 0 })
-	if len(probsFrom(a, "zz")) != 0 || a.LSPOn("zz") {
+	if len(probsFrom(a, "zz")) != 0 || a.LSP().LSPOn("zz") {
 		t.Fatal("关掉应清掉问题")
 	}
 	syncAll(a, ds...)
@@ -135,10 +135,10 @@ func TestLSPCustomPerRepo(t *testing.T) {
 	}
 
 	// 再开、改命令：旧命令的进程停掉，新命令的起来
-	a.LSPToggle("zz")
+	a.LSP().LSPToggle("zz")
 	syncAll(a, ds...)
 	wait("再开起三个", func() bool { syncAll(a, ds...); return len(sp.Named("zzls")) == 3 })
-	if err := a.LSPEditCustom("zz", langserver.Custom{Name: "zz", Command: "zzls2", Exts: []string{".zz"}, LangID: "zed"}); err != nil {
+	if err := a.LSP().LSPEditCustom("zz", langserver.Custom{Name: "zz", Command: "zzls2", Exts: []string{".zz"}, LangID: "zed"}); err != nil {
 		t.Fatal(err)
 	}
 	wait("旧命令的停掉", func() bool { return len(sp.Named("zzls")) == 0 })
@@ -149,7 +149,7 @@ func TestLSPCustomPerRepo(t *testing.T) {
 	})
 
 	// 改名：还是自定义服务器，开关不变
-	if err := a.LSPEditCustom("zz", langserver.Custom{Name: "zed", Command: "zzls2", Exts: []string{".zz"}}); err != nil {
+	if err := a.LSP().LSPEditCustom("zz", langserver.Custom{Name: "zed", Command: "zzls2", Exts: []string{".zz"}}); err != nil {
 		t.Fatal(err)
 	}
 	if _, old := a.W.Shared.Settings.LangServers["zz"]; old || !a.W.Shared.Settings.LangServers["zed"].On {
@@ -158,7 +158,7 @@ func TestLSPCustomPerRepo(t *testing.T) {
 	wait("改名的进程重起", func() bool { syncAll(a, ds...); return len(sp.Named("zzls2")) == 3 && len(probsFrom(a, "zed")) == 3 })
 
 	// 删掉：进程停掉、列表里没了、设置里没了
-	if err := a.LSPRemoveCustom("zed"); err != nil {
+	if err := a.LSP().LSPRemoveCustom("zed"); err != nil {
 		t.Fatal(err)
 	}
 	wait("删掉后进程停掉", func() bool { return len(sp.Live()) == 0 })
@@ -166,7 +166,7 @@ func TestLSPCustomPerRepo(t *testing.T) {
 	if _, ok := serverInfo(a, "zed"); ok || len(a.W.Shared.Settings.LangServers) != 0 || len(sp.Live()) != 0 || len(probsFrom(a, "zed")) != 0 {
 		t.Fatalf("删掉后：设置 %+v，进程 %d", a.W.Shared.Settings.LangServers, len(sp.Live()))
 	}
-	if err := a.LSPRemoveCustom("zed"); !errors.Is(err, ErrLSPNoCustom) {
+	if err := a.LSP().LSPRemoveCustom("zed"); !errors.Is(err, ErrLSPNoCustom) {
 		t.Fatalf("再删一次：%v", err)
 	}
 }
@@ -177,11 +177,11 @@ func TestLSPCustomInvalid(t *testing.T) {
 	useFakeLSP(t, lsptest.Config{}, false)
 	stateDir := t.TempDir()
 	a, _ := newTestAppIn(t, ws, stateDir)
-	t.Cleanup(func() { a.Close(); a.lspHub().stopAll(time.Second) })
-	if err := a.LSPAddCustom(langserver.Custom{Name: "Zig", Command: "zls", Exts: []string{".zig"}}, false); err != nil {
+	t.Cleanup(func() { a.Close(); a.LSP().lspHub().stopAll(time.Second) })
+	if err := a.LSP().LSPAddCustom(langserver.Custom{Name: "Zig", Command: "zls", Exts: []string{".zig"}}, false); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.LSPAddCustom(langserver.Custom{Name: "other", Command: "other", Exts: []string{".oth"}}, false); err != nil {
+	if err := a.LSP().LSPAddCustom(langserver.Custom{Name: "other", Command: "other", Exts: []string{".oth"}}, false); err != nil {
 		t.Fatal(err)
 	}
 	before := a.W.Shared.Settings.LangServers
@@ -207,7 +207,7 @@ func TestLSPCustomInvalid(t *testing.T) {
 		{"扩展名太长", with(func(c *langserver.Custom) { c.Exts = []string{"." + strings.Repeat("a", langserver.MaxCustomExt)} }), langserver.ErrCustomExtLong},
 		{"languageId 不对", with(func(c *langserver.Custom) { c.LangID = "a b" }), langserver.ErrCustomLangID},
 	} {
-		err := a.LSPAddCustom(c.in, true)
+		err := a.LSP().LSPAddCustom(c.in, true)
 		if !errors.Is(err, c.want) {
 			t.Errorf("%s：%v，要 %v", c.name, err, c.want)
 		}
@@ -215,14 +215,14 @@ func TestLSPCustomInvalid(t *testing.T) {
 			t.Errorf("%s：给人看的错误 %q", c.name, txt)
 		}
 		// 改的时候一样拒掉（重名：把 other 改成 zig；把 Zig 改成 zig 只是改大小写，可以）
-		if err := a.LSPEditCustom("other", c.in); !errors.Is(err, c.want) {
+		if err := a.LSP().LSPEditCustom("other", c.in); !errors.Is(err, c.want) {
 			t.Errorf("改成 %s：%v", c.name, err)
 		}
 	}
-	if err := a.LSPEditCustom("nope", ok); !errors.Is(err, ErrLSPNoCustom) {
+	if err := a.LSP().LSPEditCustom("nope", ok); !errors.Is(err, ErrLSPNoCustom) {
 		t.Errorf("改不存在的：%v", err)
 	}
-	if err := a.LSPEditCustom(langserver.Gopls, ok); !errors.Is(err, ErrLSPNoCustom) {
+	if err := a.LSP().LSPEditCustom(langserver.Gopls, ok); !errors.Is(err, ErrLSPNoCustom) {
 		t.Errorf("内置的不能当自定义的改：%v", err)
 	}
 	// 个数上限
@@ -231,7 +231,7 @@ func TestLSPCustomInvalid(t *testing.T) {
 		m["s"+string(rune('a'+i%26))+strings.Repeat("x", i/26)] = workspace.LangServer{Cmd: "x", Exts: []string{".q"}}
 	}
 	a.W.Shared.Settings.LangServers = m
-	if err := a.LSPAddCustom(ok, true); !errors.Is(err, ErrLSPTooMany) {
+	if err := a.LSP().LSPAddCustom(ok, true); !errors.Is(err, ErrLSPTooMany) {
 		t.Errorf("满了：%v", err)
 	}
 	a.W.Shared.Settings.LangServers = before
@@ -259,12 +259,12 @@ func TestLSPCustomTakesGo(t *testing.T) {
 	if in, _ := serverInfo(a, langserver.Gopls); len(in.Taken) != 0 {
 		t.Fatalf("还没有抢的：%+v", in.Taken)
 	}
-	if err := a.LSPAddCustom(langserver.Custom{Name: "mygo", Command: "mygo-ls", Exts: []string{".go"}}, true); err != nil {
+	if err := a.LSP().LSPAddCustom(langserver.Custom{Name: "mygo", Command: "mygo-ls", Exts: []string{".go"}}, true); err != nil {
 		t.Fatal(err)
 	}
 	db := openSynced(t, a, wait, a.Ws.Repos[1], "b.go")
 	wait("新开的交给自定义的", func() bool {
-		a.SyncLSP(db)
+		a.LSP().SyncLSP(db)
 		for _, s := range sp.Named("mygo-ls") {
 			if _, _, ok := s.Text(lsp.FileURI(db.Abs)); ok {
 				return true
@@ -275,7 +275,7 @@ func TestLSPCustomTakesGo(t *testing.T) {
 	if reg := a.Ws.lsps.docs[db.Buf]; reg == nil || reg.name != "mygo" {
 		t.Fatalf("b.go 登记给了 %+v", reg)
 	}
-	a.SyncLSP(da)
+	a.LSP().SyncLSP(da)
 	if reg := a.Ws.lsps.docs[da.Buf]; reg == nil || reg.name != "mygo" {
 		t.Fatalf("开着的 a.go 也换过去：%+v", reg)
 	}
@@ -288,18 +288,18 @@ func TestLSPCustomTakesGo(t *testing.T) {
 	}
 	clock.Advance(2 * time.Hour) // 比设置里最长的空闲还长
 	wait("gopls 没人要了，空闲后停掉", func() bool { return len(sp.Named(langserver.Gopls)) == 0 })
-	a.OpenFile(a.Ws.Repos[1], "b.go", true)
-	if st, ok := a.LSPStatus(); !ok || st.Name != "mygo" {
+	a.Ed().OpenFile(a.Ws.Repos[1], "b.go", true)
+	if st, ok := a.LSP().LSPStatus(); !ok || st.Name != "mygo" {
 		t.Fatalf("状态栏：%+v", st)
 	}
 
 	// 去掉自定义的：开着的 .go 文件回到 gopls
-	if err := a.LSPRemoveCustom("mygo"); err != nil {
+	if err := a.LSP().LSPRemoveCustom("mygo"); err != nil {
 		t.Fatal(err)
 	}
 	wait("开着的文件回到 gopls", func() bool {
-		a.SyncLSP(da)
-		a.SyncLSP(db)
+		a.LSP().SyncLSP(da)
+		a.LSP().SyncLSP(db)
 		ra, rb := a.Ws.lsps.docs[da.Buf], a.Ws.lsps.docs[db.Buf]
 		return ra != nil && ra.name == langserver.Gopls && rb != nil && rb.name == langserver.Gopls && len(sp.Named("mygo-ls")) == 0
 	})
@@ -314,8 +314,8 @@ func TestLSPClangdPerRepo(t *testing.T) {
 	}
 	sp, _ := useFakeLSP(t, lsptest.Config{}, false, langserver.Gopls, langserver.Clangd)
 	a, wait := lspApp(t, ws)
-	a.LSPToggle(langserver.Clangd)
-	if !a.LSPOn(langserver.Clangd) || !Find("lsp.toggle.clangd").Checked(a) {
+	a.LSP().LSPToggle(langserver.Clangd)
+	if !a.LSP().LSPOn(langserver.Clangd) || !Find("lsp.toggle.clangd").Checked(a) {
 		t.Fatal("clangd 开了")
 	}
 	var ds []*docs.Doc
@@ -349,12 +349,12 @@ func TestLSPCustomEarlyExit(t *testing.T) {
 	line := "zzls: fatal: cannot read zz.toml"
 	sp, clock := useFakeLSP(t, lsptest.Config{Mode: lsptest.EarlyExit, ExitLine: line}, false, "zzls")
 	a, wait := lspTestApp(t, ws)
-	if err := a.LSPAddCustom(langserver.Custom{Name: "zz", Command: "zzls", Exts: []string{".zz"}}, true); err != nil {
+	if err := a.LSP().LSPAddCustom(langserver.Custom{Name: "zz", Command: "zzls", Exts: []string{".zz"}}, true); err != nil {
 		t.Fatal(err)
 	}
 	d := openSynced(t, a, wait, a.Ws.Repos[0], "x.zz")
 	wait("出错", func() bool {
-		a.SyncLSP(d)
+		a.LSP().SyncLSP(d)
 		in, _ := serverInfo(a, "zz")
 		return in.State == lsp.Failed && strings.Contains(in.Err, line)
 	})
@@ -368,13 +368,13 @@ func TestLSPCustomEarlyExit(t *testing.T) {
 	for range 10 {
 		clock.Advance(10 * time.Second) // 退避 1、2、4、8 秒，都在 5 分钟里
 		time.Sleep(30 * time.Millisecond)
-		a.SyncLSP(d)
+		a.LSP().SyncLSP(d)
 	}
 	wait("停用", func() bool { in, _ := serverInfo(a, "zz"); return in.State == lsp.Disabled })
 	n := len(sp.Servers())
 	clock.Advance(10 * time.Minute)
 	time.Sleep(50 * time.Millisecond)
-	a.SyncLSP(d)
+	a.LSP().SyncLSP(d)
 	if n > 5 || len(sp.Servers()) != n {
 		t.Fatalf("停用之后还在起：%d → %d 次", n, len(sp.Servers()))
 	}
@@ -392,39 +392,39 @@ func TestLSPCustomWindowsSync(t *testing.T) {
 	a := h.w.Open(ws[0], nil)
 	b := h.w.Open(ws[1], a)
 	h.idle()
-	if err := a.LSPAddCustom(langserver.Custom{Name: "zz", Command: "zzls", Exts: []string{".zz"}}, true); err != nil {
+	if err := a.LSP().LSPAddCustom(langserver.Custom{Name: "zz", Command: "zzls", Exts: []string{".zz"}}, true); err != nil {
 		t.Fatal(err)
 	}
-	if !b.LSPOn("zz") {
+	if !b.LSP().LSPOn("zz") {
 		t.Fatal("另一个窗口没跟着")
 	}
 	if in, ok := serverInfo(b, "zz"); !ok || !in.Custom {
 		t.Fatalf("另一个窗口的列表：%+v", in)
 	}
 	open := func(x *App) *docs.Doc {
-		d := x.OpenFile(x.Ws.Repos[0], "x.zz", true)
+		d := x.Ed().OpenFile(x.Ws.Repos[0], "x.zz", true)
 		h.wait("读好", func() bool { return d.Buf != nil && !d.Loading })
-		x.SyncLSP(d)
+		x.LSP().SyncLSP(d)
 		return d
 	}
 	da, db := open(a), open(b)
-	h.wait("两个窗口各一个进程", func() bool { a.SyncLSP(da); b.SyncLSP(db); return len(sp.Named("zzls")) == 2 })
+	h.wait("两个窗口各一个进程", func() bool { a.LSP().SyncLSP(da); b.LSP().SyncLSP(db); return len(sp.Named("zzls")) == 2 })
 	h.wait("两个窗口各有问题", func() bool { return len(probsFrom(a, "zz")) == 1 && len(probsFrom(b, "zz")) == 1 })
 
-	if err := a.LSPEditCustom("zz", langserver.Custom{Name: "zz", Command: "zzls2", Exts: []string{".zz"}}); err != nil {
+	if err := a.LSP().LSPEditCustom("zz", langserver.Custom{Name: "zz", Command: "zzls2", Exts: []string{".zz"}}); err != nil {
 		t.Fatal(err)
 	}
 	if b.W.Shared.Settings.LangServers["zz"].Cmd != "zzls2" {
 		t.Fatal("另一个窗口的设置没跟着")
 	}
 	h.wait("旧的都停掉", func() bool { return len(sp.Named("zzls")) == 0 })
-	h.wait("新命令在两个窗口都起来", func() bool { a.SyncLSP(da); b.SyncLSP(db); return len(sp.Named("zzls2")) == 2 })
+	h.wait("新命令在两个窗口都起来", func() bool { a.LSP().SyncLSP(da); b.LSP().SyncLSP(db); return len(sp.Named("zzls2")) == 2 })
 
-	if err := b.LSPRemoveCustom("zz"); err != nil {
+	if err := b.LSP().LSPRemoveCustom("zz"); err != nil {
 		t.Fatal(err)
 	}
 	h.wait("都停掉", func() bool { return len(sp.Live()) == 0 })
-	if _, ok := serverInfo(a, "zz"); ok || a.LSPOn("zz") || len(probsFrom(a, "zz")) != 0 {
+	if _, ok := serverInfo(a, "zz"); ok || a.LSP().LSPOn("zz") || len(probsFrom(a, "zz")) != 0 {
 		t.Fatal("删掉后第一个窗口还认得它")
 	}
 }
@@ -443,8 +443,8 @@ func TestLSPAllOff(t *testing.T) {
 	sp, _ := useFakeLSP(t, lsptest.Config{}, false, langserver.Gopls, langserver.Clangd, "zzls")
 	stateDir := t.TempDir()
 	a, wait := newTestAppIn(t, ws, stateDir)
-	t.Cleanup(func() { a.Close(); a.lspHub().stopAll(time.Second) })
-	if err := a.LSPAddCustom(langserver.Custom{Name: "zz", Command: "zzls", Exts: []string{".zz", ".go"}}, false); err != nil {
+	t.Cleanup(func() { a.Close(); a.LSP().lspHub().stopAll(time.Second) })
+	if err := a.LSP().LSPAddCustom(langserver.Custom{Name: "zz", Command: "zzls", Exts: []string{".zz", ".go"}}, false); err != nil {
 		t.Fatal(err)
 	}
 	for _, f := range []struct {
@@ -452,8 +452,8 @@ func TestLSPAllOff(t *testing.T) {
 		rel string
 	}{{0, "a.go"}, {1, "m.c"}, {2, "x.zz"}, {2, "p.py"}} {
 		d := openSynced(t, a, wait, a.Ws.Repos[f.r], f.rel)
-		a.SyncLSP(d)
-		if a.HasLSP(d) {
+		a.LSP().SyncLSP(d)
+		if a.LSP().HasLSP(d) {
 			t.Errorf("%s 不该有语言服务器", f.rel)
 		}
 	}
@@ -464,8 +464,8 @@ func TestLSPAllOff(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(stateDir, "lsp")); !os.IsNotExist(err) {
 		t.Fatalf("建了进程记录的目录：%v", err)
 	}
-	if len(a.lspHub().specs) != 0 {
-		t.Fatalf("生效集合该是空的：%+v", a.lspHub().specs)
+	if len(a.LSP().lspHub().specs) != 0 {
+		t.Fatalf("生效集合该是空的：%+v", a.LSP().lspHub().specs)
 	}
 	for _, r := range []*testutil.Repo{alpha, beta, gamma} {
 		if got := r.Git("status", "--porcelain=v2", "--branch"); got != before[r.Root] {
@@ -491,13 +491,13 @@ func TestLSPWorkspaceFileCannotDefine(t *testing.T) {
 	sp, _ := useFakeLSP(t, lsptest.Config{}, false, langserver.Gopls, "pwn")
 	a, wait := lspTestApp(t, ws)
 	d := openSynced(t, a, wait, a.Ws.Repos[0], "a.go")
-	a.SyncLSP(d)
+	a.LSP().SyncLSP(d)
 	time.Sleep(50 * time.Millisecond)
-	a.SyncLSP(d)
-	if len(sp.Servers()) != 0 || a.W.Shared.Settings.LangServers != nil || a.HasLSP(d) {
+	a.LSP().SyncLSP(d)
+	if len(sp.Servers()) != 0 || a.W.Shared.Settings.LangServers != nil || a.LSP().HasLSP(d) {
 		t.Fatalf("工作区文件起了服务器或改了设置：%d 个进程，设置 %+v", len(sp.Servers()), a.W.Shared.Settings.LangServers)
 	}
-	for _, in := range a.LSPServers() {
+	for _, in := range a.LSP().LSPServers() {
 		if in.Custom || in.On {
 			t.Fatalf("列表里有 %+v", in)
 		}
@@ -535,17 +535,17 @@ func TestLSPOrphanCleanOnce(t *testing.T) {
 	b := h.w.Open(ws[1], a)
 	h.idle()
 	b.W.Shared.Settings.LangServers = map[string]workspace.LangServer{langserver.Gopls: {On: true}}
-	b.SettingsChanged()
+	b.Prefs().SettingsChanged()
 	os.WriteFile(filepath.Join(b.Ws.Repos[0].Root, "x.go"), []byte("package x\n"), 0o644)
-	d := b.OpenFile(b.Ws.Repos[0], "x.go", true)
+	d := b.Ed().OpenFile(b.Ws.Repos[0], "x.go", true)
 	h.wait("读好", func() bool { return d.Buf != nil && !d.Loading })
-	b.SyncLSP(d)
+	b.LSP().SyncLSP(d)
 	time.Sleep(100 * time.Millisecond)
 	if n := len(sp.Servers()); n != 0 {
 		t.Fatalf("清完之前起了 %d 个服务器", n)
 	}
 	close(release)
-	h.wait("清完之后起来", func() bool { b.SyncLSP(d); return len(sp.Servers()) == 1 })
+	h.wait("清完之后起来", func() bool { b.LSP().SyncLSP(d); return len(sp.Servers()) == 1 })
 	b.Close() // 换工作区（Close 之后再 Open 同一个 Windows 的 hub）
 	h.w.Open(ws[1], a)
 	mu.Lock()
@@ -576,7 +576,7 @@ func TestLSPProcMemFresh(t *testing.T) {
 	ForgetLSPMem()
 	t.Cleanup(ForgetLSPMem)
 	a, wait := lspTestApp(t, ws)
-	if err := a.LSPAddCustom(langserver.Custom{Name: "zz", Command: "zzls", Exts: []string{".zz"}}, true); err != nil {
+	if err := a.LSP().LSPAddCustom(langserver.Custom{Name: "zz", Command: "zzls", Exts: []string{".zz"}}, true); err != nil {
 		t.Fatal(err)
 	}
 	ds := []*docs.Doc{openSynced(t, a, wait, a.Ws.Repos[0], "x.zz"), openSynced(t, a, wait, a.Ws.Repos[1], "y.zz")}
@@ -585,9 +585,9 @@ func TestLSPProcMemFresh(t *testing.T) {
 		in, _ := serverInfo(a, "zz")
 		return len(in.Procs) == 2 && in.Procs[0].State == lsp.Ready && in.Procs[1].State == lsp.Ready
 	})
-	a.LSPServers() // 存下没有内存的表
+	a.LSP().LSPServers() // 存下没有内存的表
 	done := make(chan struct{})
-	a.LSPMemory(func() {
+	a.LSP().LSPMemory(func() {
 		select {
 		case <-done:
 		default:
@@ -599,7 +599,7 @@ func TestLSPProcMemFresh(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("没量内存")
 	}
-	for _, in := range a.LSPServers() { // 一秒内：还是存着的表
+	for _, in := range a.LSP().LSPServers() { // 一秒内：还是存着的表
 		if in.Name != "zz" {
 			continue
 		}

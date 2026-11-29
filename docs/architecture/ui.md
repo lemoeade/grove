@@ -27,33 +27,45 @@ A drawing function takes the state it reads, not the whole `*app.App`:
   `FromMain()`). The accessors return pointers so a view sees the current value every frame; writing through them is still
   counted by `ui/state-writes`. ui's own view state comes as `win *winState` / `ws *wsView` (below).
 - **Actions** come as callbacks when there are one or two (`closeDoc func(d *docs.Doc)`, passed as the method value
-  `a.CloseDoc`). With three to eight, the function declares a consumer interface right above itself, named after it:
+  `a.Ed().CloseDoc`). With more, the function declares consumer interfaces right above itself, one per module it calls
+  (`app` methods live on module facades, see [app.md](app.md#modules)), named after the function and the module, each at most
+  eight methods:
 
   ```go
-  // histSearchActs 是 histSearch 要应用做的事（*app.App 满足它）。
-  type histSearchActs interface {
+  // histSearchHistActs 是 histSearch 要历史模块做的事（app.HistMod 满足它）。
+  type histSearchHistActs interface {
   	ClearHistQuery()
   	HistQueryChanged()
   	HistQueryErr() string
-  	HistQueryInput() *string
   	ReloadHistories()
+  }
+
+  // histSearchAppActs 是 histSearch 要应用做的事（*app.App 满足它）。
+  type histSearchAppActs interface {
+  	HistQueryInput() *string
+  }
+
+  // histSearchWinActs 是 histSearch 要窗口模块做的事（app.WinMod 满足它）。
+  type histSearchWinActs interface {
   	TakeFocus(to app.FocusTarget) bool
   }
 
-  func histSearch(hist *app.HistPanel, ws *wsView, act histSearchActs, c *wui.Context) { … }
+  func histSearch(hist *app.HistPanel, ws *wsView, actHist histSearchHistActs, actApp histSearchAppActs, actWin histSearchWinActs, c *wui.Context) { … }
   ```
 
-  `*app.App` satisfies every such interface, so callers pass `a`. A caller whose own interface is a superset hands it down
-  as `act`.
+  Callers pass the facades (`histSearch(a.Ws.HistState(), wsOf(a), a.Hist(), a, a.Win(), c)`); a caller that only has its
+  own interfaces hands down the matching one. A facade's field is unexported, so a view handed `a.Hist()` can call history
+  methods and nothing else.
 - **Composition** functions keep `*app.App`: context menus (`repoMenu`, `fileMenu`, `tabMenu`), whole panels (`gitView`,
   `sidebar`, `allHistory`, `rightBar`), the main area and the root `View`. What they and the functions they call need adds
   up to more than eight methods or four pieces of state, so narrowing them would mean one big interface or an aggregate
   "environment" struct. That only renames the dependency on everything, so they take `*app.App` and say so.
 
 The rule is checked, not just written down. `ui/narrowable-app-funcs` counts ui functions that take `*app.App` although
-everything they and the functions they hand `a` to use fits in eight `App` methods and four pieces of state (`a.W.X` /
-`a.Ws.X`, or a `winOf` / `wsOf` result). A function that passes `a` into an interface parameter is charged with that
-interface's methods; one that stores `a` or passes it outside ui counts as needing all of it. The metric is gated at 0. The
+everything they and the functions they hand `a` to use fits in eight methods and four pieces of state (`a.W.X` /
+`a.Ws.X`, or a `winOf` / `wsOf` result). Facade methods count by name (`a.Ed().Save` is `Ed.Save`; the accessor itself is
+free). A function that passes `a` or a facade into an interface parameter is charged with that interface's methods; one
+that stores either or passes it outside ui counts as needing all of it. The metric is gated at 0. The
 total number of ui functions that still take `*app.App` (`ui/app-param-funcs`) is a ratchet and may only go down.
 
 `winOf(a)` and `wsOf(a)` are the exceptions: they are how ui keys its own state to the window and to the workspace (next

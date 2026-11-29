@@ -20,7 +20,7 @@ func TestFormatUI(t *testing.T) {
 	repo.Commit("base")
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
 	uitest.Settings(a).Shell = "/bin/sh"
-	d := a.OpenFile(a.Ws.Repos[0], "a.go", true)
+	d := a.Ed().OpenFile(a.Ws.Repos[0], "a.go", true)
 	wait("读好", func() bool { return uitest.Ready(d) })
 	tt.Frame()
 
@@ -47,7 +47,7 @@ func TestFormatUI(t *testing.T) {
 		t.Fatal("移除 Kotlin 没拿掉")
 	}
 
-	a.RequestFocus(app.FocusEditor)
+	a.Win().RequestFocus(app.FocusEditor)
 	tt.Frame()
 	tt.Frame()
 	if !d.EditorFocused() {

@@ -38,14 +38,14 @@ func TestSettingsApplyAndPersist(t *testing.T) {
 
 	s := &a.W.Shared.Settings
 	s.Theme, s.EditorSize, s.Indent, s.Wrap, s.TermDock, s.PullMode, s.Lang = "dark", 15, "4", "all", "right", "rebase", "en"
-	a.SettingsChanged()
+	a.Prefs().SettingsChanged()
 	if len(got) != 1 || got[0].Theme != "dark" {
 		t.Fatalf("OnSettings 收到 %+v", got)
 	}
 	if i18n.Lang() != "en" || i18n.T("设置") != "Settings" {
 		t.Fatalf("语言没换：%q", i18n.Lang())
 	}
-	if f := a.EditorFont(); f.Size != 15 {
+	if f := a.MD().EditorFont(); f.Size != 15 {
 		t.Fatalf("编辑器字号 %v", f.Size)
 	}
 	if a.Exec("app.settings"); opened != 1 {
@@ -61,7 +61,7 @@ func TestSettingsApplyAndPersist(t *testing.T) {
 	}
 	i18n.Set("")
 	b, _ := newTestAppIn(t, ws, stateDir)
-	b.ApplySettings()
+	b.Prefs().ApplySettings()
 	if !reflect.DeepEqual(b.W.Shared.Settings, *s) || i18n.Lang() != "en" {
 		t.Fatalf("重启后设置 %+v 语言 %q", b.W.Shared.Settings, i18n.Lang())
 	}
@@ -71,22 +71,22 @@ func TestSettingsApplyAndPersist(t *testing.T) {
 func TestTermSettings(t *testing.T) {
 	a := Blank()
 	a.W.Shared.Settings.EditorFont = "Menlo"
-	if f := a.TermFont(); f.Family != "Menlo" || f.Size != 12.5 {
+	if f := a.Prefs().TermFont(); f.Family != "Menlo" || f.Size != 12.5 {
 		t.Fatalf("默认终端字体 %+v", f)
 	}
-	if l, d := a.TermTheme(); l != termLight || d != termDark || l.Background != wui.Hex("#ffffff") || d.Background != CardDark {
+	if l, d := a.Prefs().TermTheme(); l != termLight || d != termDark || l.Background != wui.Hex("#ffffff") || d.Background != CardDark {
 		t.Fatal("默认终端配色应跟着外观，底色和卡片一样（浅色白、深色 #202023）")
 	}
 	s := &a.W.Shared.Settings
 	s.TermFont, s.TermSize, s.TermTheme, s.Shell, s.Scrollback = "Monaco", 14, "dark", "/bin/zsh", 50
-	if f := a.TermFont(); f.Family != "Monaco" || f.Size != 14 {
+	if f := a.Prefs().TermFont(); f.Family != "Monaco" || f.Size != 14 {
 		t.Fatalf("终端字体 %+v", f)
 	}
-	if l, d := a.TermTheme(); l == nil || l != d {
+	if l, d := a.Prefs().TermTheme(); l == nil || l != d {
 		t.Fatal("深色终端配色应浅色、深色外观都用深色")
 	}
 	var o terminal.Options
-	a.termOptions(&o, "")
+	a.Prefs().termOptions(&o, "")
 	if !slices.Equal(o.Command, []string{"/bin/zsh", "-l"}) || o.Scrollback != 50<<20 || o.Font.Family != "Monaco" {
 		t.Fatalf("新终端选项 %+v", o)
 	}
@@ -94,7 +94,7 @@ func TestTermSettings(t *testing.T) {
 		t.Error("终端光标默认不该闪")
 	}
 	s.TermBlink = true
-	a.termOptions(&o, "")
+	a.Prefs().termOptions(&o, "")
 	if o.NoBlink {
 		t.Error("设置里打开了光标闪烁")
 	}
@@ -103,7 +103,7 @@ func TestTermSettings(t *testing.T) {
 		t.Errorf("⌥ 作 Meta、选中即复制默认应关：%v %v", o.OptionAsAlt, o.CopyOnSelect)
 	}
 	s.TermOptionAsAlt, s.TermCopyOnSelect = true, true
-	a.termOptions(&o, "")
+	a.Prefs().termOptions(&o, "")
 	if !o.OptionAsAlt || o.CopyOnSelect != terminal.CopyOnSelectClipboard {
 		t.Errorf("设置里打开了 ⌥ 作 Meta、选中即复制：%v %v", o.OptionAsAlt, o.CopyOnSelect)
 	}
@@ -113,11 +113,11 @@ func TestTermSettings(t *testing.T) {
 		t.Fatal("没有 Ghostty 主题")
 	}
 	s.TermTheme = names[0]
-	if l, d := a.TermTheme(); l == nil || l != d {
+	if l, d := a.Prefs().TermTheme(); l == nil || l != d {
 		t.Fatalf("Ghostty 主题 %q 没用上", names[0])
 	}
 	s.TermTheme = "没有这个主题"
-	if l, d := a.TermTheme(); l != termLight || d != termDark {
+	if l, d := a.Prefs().TermTheme(); l != termLight || d != termDark {
 		t.Fatal("找不到的主题应跟着外观")
 	}
 }
@@ -137,10 +137,10 @@ func TestCommitAuthorAndAutoPush(t *testing.T) {
 		t.Helper()
 		r0.Write("a.txt", text)
 		r0.Git("add", "a.txt")
-		a.RefreshRepo(r, WhyManual)
+		a.Repos().RefreshRepo(r, WhyManual)
 		wait("读状态", idle(r))
 		r.Panel.CommitMsg = msg
-		a.Commit(r)
+		a.Git().Commit(r)
 		wait("提交", func() bool { return idle(r)() && r.Panel.CommitMsg == "" })
 		wait("推送（如果有）", idle(r))
 	}
@@ -175,44 +175,44 @@ func TestAutoSave(t *testing.T) {
 	root, ws := testutil.TempRepo(t)
 	a, wait := newTestApp(t, ws)
 	r := a.Current()
-	d := a.OpenFile(r, "README.md", true)
+	d := a.Ed().OpenFile(r, "README.md", true)
 	wait("读文件", func() bool { return !d.Loading })
 	disk := func() string { b, _ := os.ReadFile(filepath.Join(root, "README.md")); return string(b) }
 
 	d.Buf.Set("改一\n")
-	a.AutoSaveTick()
-	a.OnBlur()
+	a.Ed().AutoSaveTick()
+	a.Prefs().OnBlur()
 	time.Sleep(AutoSaveDelay + 100*time.Millisecond)
-	a.AutoSaveTick()
+	a.Ed().AutoSaveTick()
 	if disk() == "改一\n" {
 		t.Fatal("默认不该自动保存")
 	}
 
 	a.W.Shared.Settings.AutoSave = "delay"
-	a.AutoSaveTick()
+	a.Ed().AutoSaveTick()
 	if disk() == "改一\n" {
 		t.Fatal("还没停手就保存了")
 	}
 	d.Buf.Set("改二\n") // 又改了：重新计时
-	a.AutoSaveTick()
+	a.Ed().AutoSaveTick()
 	start := time.Now()
-	wait("停手后自动保存", func() bool { a.AutoSaveTick(); return disk() == "改二\n" })
+	wait("停手后自动保存", func() bool { a.Ed().AutoSaveTick(); return disk() == "改二\n" })
 	if el := time.Since(start); el < AutoSaveDelay-50*time.Millisecond {
 		t.Fatalf("%v 就保存了", el)
 	}
-	if d.Modified() || a.Alerting() != nil || a.Ws.Toast != "" {
-		t.Fatalf("自动保存后 modified=%v alert=%v toast=%q", d.Modified(), a.Alerting() != nil, a.Ws.Toast)
+	if d.Modified() || a.Win().Alerting() != nil || a.Ws.Toast != "" {
+		t.Fatalf("自动保存后 modified=%v alert=%v toast=%q", d.Modified(), a.Win().Alerting() != nil, a.Ws.Toast)
 	}
 
 	a.W.Shared.Settings.AutoSave = "blur"
 	d.Buf.Set("改三\n")
-	a.AutoSaveTick()
+	a.Ed().AutoSaveTick()
 	time.Sleep(AutoSaveDelay + 100*time.Millisecond)
-	a.AutoSaveTick()
+	a.Ed().AutoSaveTick()
 	if disk() != "改二\n" {
 		t.Fatal("切走时保存的设置下不该按时间保存")
 	}
-	a.OnBlur()
+	a.Prefs().OnBlur()
 	if disk() != "改三\n" || d.Modified() {
 		t.Fatal("窗口切走时没保存")
 	}
@@ -222,9 +222,9 @@ func TestAutoSave(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "README.md"), []byte("外面改的\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	a.RefreshRepo(r, WhyWatchFiles)
+	a.Repos().RefreshRepo(r, WhyWatchFiles)
 	wait("发现磁盘上改了", func() bool { return d.NeedsOverwrite() })
-	a.OnBlur()
+	a.Prefs().OnBlur()
 	if disk() != "外面改的\n" {
 		t.Fatal("磁盘上被改过的文件不该自动覆盖")
 	}

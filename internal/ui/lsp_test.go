@@ -54,14 +54,14 @@ func lspOn(t *testing.T, a *app.App, names ...string) {
 		m[n] = workspace.LangServer{On: true}
 	}
 	uitest.Settings(a).LangServers = m
-	a.SettingsChanged()
-	t.Cleanup(func() { a.LSPManager().StopAll(time.Second) })
+	a.Prefs().SettingsChanged()
+	t.Cleanup(func() { a.LSP().LSPManager().StopAll(time.Second) })
 }
 
 // lspLoaded 读好所有仓库的状态（收着的仓库不自己读）。
 func lspLoaded(a *app.App, wait func(string, func() bool)) {
 	for _, r := range a.Ws.Repos {
-		a.RefreshRepo(r, app.WhyManual)
+		a.Repos().RefreshRepo(r, app.WhyManual)
 	}
 	wait("三个仓库的状态", uitest.AllLoaded(a))
 }
@@ -89,7 +89,7 @@ func TestLSPStatusItem(t *testing.T) {
 	ready := lspStatusLabel(app.LSPServerInfo{Name: langserver.Gopls, State: lsp.Ready})
 
 	// 关着：Go 文件也没有这一项
-	d := a.OpenFile(ra, "a.go", true)
+	d := a.Ed().OpenFile(ra, "a.go", true)
 	wait("读好 a.go", func() bool { return uitest.Ready(d) })
 	tt.Frame()
 	if l := lspLabel(tt); l != "" {
@@ -101,12 +101,12 @@ func TestLSPStatusItem(t *testing.T) {
 		t.Errorf("状态栏没写服务器的名字：%q", tt.Texts())
 	}
 	// 别的仓库里没有内置服务器的文件：没有这一项
-	a.OpenFile(rb, "notes.txt", true)
+	a.Ed().OpenFile(rb, "notes.txt", true)
 	tt.Frame()
 	if l := lspLabel(tt); l != "" {
 		t.Errorf("纯文本标签的状态栏有 %q", l)
 	}
-	a.OpenFile(ra, "a.go", true)
+	a.Ed().OpenFile(ra, "a.go", true)
 	tt.Frame()
 
 	open := func(item string) {
@@ -160,7 +160,7 @@ func TestLSPStatusItem(t *testing.T) {
 	}
 
 	// 关掉：这一项没了
-	a.LSPToggle(langserver.Gopls)
+	a.LSP().LSPToggle(langserver.Gopls)
 	tt.Frame()
 	if l := lspLabel(tt); l != "" {
 		t.Errorf("关了以后状态栏还有 %q", l)
@@ -176,7 +176,7 @@ func TestLSPStatusTwoServers(t *testing.T) {
 	a, tt, wait := newUI(t, ws, termState(t, false))
 	lspLoaded(a, wait)
 	lspOn(t, a, langserver.TyServer, langserver.Ruff)
-	d := a.OpenFile(a.RepoFor(alpha.Root), "a.py", true)
+	d := a.Ed().OpenFile(a.RepoFor(alpha.Root), "a.py", true)
 	wait("读好 a.py", func() bool { return uitest.Ready(d) })
 	label := func(ty, ruff lsp.State) string {
 		return lspStatusesLabel([]app.LSPServerInfo{{Name: langserver.TyServer, State: ty}, {Name: langserver.Ruff, State: ruff}})
@@ -224,8 +224,8 @@ func TestLSPStatusTwoServers(t *testing.T) {
 	// ty 崩了：ruff 照常，标签里 ty 出错
 	sp.Named(langserver.TyServer)[0].Crash()
 	wait("ty 出错", func() bool { tt.Frame(); return shown(tt, label(lsp.Failed, lsp.Ready)) })
-	if !strings.Contains(lspStatusesTip(a.LSPStatuses()), i18n.Tf("语言服务器：%s（%s）", langserver.Ruff, lspStateWord(lsp.Ready))) {
-		t.Errorf("悬停提示：%q", lspStatusesTip(a.LSPStatuses()))
+	if !strings.Contains(lspStatusesTip(a.LSP().LSPStatuses()), i18n.Tf("语言服务器：%s（%s）", langserver.Ruff, lspStateWord(lsp.Ready))) {
+		t.Errorf("悬停提示：%q", lspStatusesTip(a.LSP().LSPStatuses()))
 	}
 }
 
@@ -238,7 +238,7 @@ func TestLSPStatusStates(t *testing.T) {
 		a, tt, wait := newUI(t, ws, termState(t, false))
 		lspLoaded(a, wait)
 		lspOn(t, a, langserver.Gopls)
-		d := a.OpenFile(a.RepoFor(alpha.Root), "a.go", true)
+		d := a.Ed().OpenFile(a.RepoFor(alpha.Root), "a.go", true)
 		wait("读好 a.go", func() bool { return uitest.Ready(d) })
 		return a, tt, wait
 	}
@@ -285,7 +285,7 @@ func TestLSPSettingsPage(t *testing.T) {
 
 	a, tt, wait := newUI(t, ws, termState(t, false))
 	lspLoaded(a, wait)
-	t.Cleanup(func() { a.LSPManager().StopAll(time.Second) })
+	t.Cleanup(func() { a.LSP().LSPManager().StopAll(time.Second) })
 	lspResetUI(t)
 	st := wui.NewTester(SettingsView(a), 860, lspTestH) // 收着的六行（含 ruff）、自定义那块、空闲时长，加上展开的 gopls、TypeScript 两项，一屏放下
 	st.SetLocale(i18n.Locale())
@@ -309,7 +309,7 @@ func TestLSPSettingsPage(t *testing.T) {
 
 	// 开关在行头上；点名字那一片展开
 	mustClick(t, st, i18n.Tf("启用 %s", langserver.Gopls))
-	if !a.LSPOn(langserver.Gopls) {
+	if !a.LSP().LSPOn(langserver.Gopls) {
 		t.Fatal("点开关没打开 gopls")
 	}
 	until("开着、还没起", func() bool { return st.HasText(i18n.T("等待文件")) })
@@ -326,7 +326,7 @@ func TestLSPSettingsPage(t *testing.T) {
 
 	// 打开 Go 文件：在跑，进程号、内存（整个进程组）、文件夹数
 	ra := a.RepoFor(alpha.Root)
-	d := a.OpenFile(ra, "a.go", true)
+	d := a.Ed().OpenFile(ra, "a.go", true)
 	wait("读好 a.go", func() bool { tt.Frame(); return uitest.Ready(d) })
 	until("在跑", func() bool {
 		tt.Frame()
@@ -339,7 +339,7 @@ func TestLSPSettingsPage(t *testing.T) {
 	// TypeScript 打开但找不到命令：行头写没找到；展开后状态行说没找到，下面是安装命令和"复制"
 	mustClick(t, st, i18n.Tf("启用 %s", langserver.TSServer))
 	mustClick(t, st, i18n.Tf("展开 %s", langserver.TSServer))
-	x := a.OpenFile(ra, "x.ts", true)
+	x := a.Ed().OpenFile(ra, "x.ts", true)
 	wait("读好 x.ts", func() bool { tt.Frame(); return uitest.Ready(x) })
 	install := "npm install -g typescript-language-server typescript@6"
 	until("未找到", func() bool { tt.Frame(); return st.HasText(install) })
@@ -363,7 +363,7 @@ func TestLSPSettingsPage(t *testing.T) {
 	if c := uitest.Settings(a).LangServers[langserver.Gopls]; c.Cmd != "gopls -rpc.trace" || !c.On {
 		t.Fatalf("回车后的设置 %+v", c)
 	}
-	a.OpenFile(ra, "a.go", true) // 看得见的标签按新命令重新登记
+	a.Ed().OpenFile(ra, "a.go", true) // 看得见的标签按新命令重新登记
 	tt.Frame()
 	until("按新命令起", func() bool {
 		tt.Frame()
@@ -412,7 +412,7 @@ func TestLSPHoverReplace(t *testing.T) {
 	ready := lspStatusLabel(app.LSPServerInfo{Name: langserver.Gopls, State: lsp.Ready})
 	wait("就绪", func() bool { tt.Frame(); return shown(tt, ready) })
 	at := d.Buf.Offset(text.Pos{Line: 10, Col: len("\tfoo")}) // g 里调 foobar 的那处
-	wait("符号索引", func() bool { tt.Frame(); return a.HoverAt(d, at) != nil })
+	wait("符号索引", func() bool { tt.Frame(); return a.LSP().HoverAt(d, at) != nil })
 	uitest.Select(d, at, at)
 	tt.Frame()
 
@@ -424,7 +424,7 @@ func TestLSPHoverReplace(t *testing.T) {
 	}
 	tt.Key(0, wui.KeyEscape)
 	tt.Frame()
-	wait("回复进了缓存", func() bool { tt.Frame(); return a.LSPHover(d, at, nil) != nil })
+	wait("回复进了缓存", func() bool { tt.Frame(); return a.LSP().LSPHover(d, at, nil) != nil })
 	tt.Frame()
 	if uitest.Tip(d) != nil {
 		t.Fatalf("关掉以后回复到了又弹出来：%+v", uitest.Tip(d))
@@ -441,7 +441,7 @@ func TestLSPHoverReplace(t *testing.T) {
 
 	// 改了内容（缓存对不上了）：先按名字的，回复到了原地换掉（提示一直开着）
 	d.Buf.Edit(text.Edit{Start: d.Buf.Len(), End: d.Buf.Len(), Text: "\n"})
-	wait("交过去改动", func() bool { tt.Frame(); return a.HoverAt(d, at) != nil })
+	wait("交过去改动", func() bool { tt.Frame(); return a.LSP().HoverAt(d, at) != nil })
 	uitest.Select(d, at, at)
 	tt.Frame()
 	d.Run(text.ShowHover)
@@ -468,7 +468,7 @@ func TestLSPDefinitionOutsideRepos(t *testing.T) {
 	a, tt, wait := newUI(t, ws, termState(t, false))
 	lspLoaded(a, wait)
 	lspOn(t, a, langserver.Gopls)
-	d := a.OpenFile(a.RepoFor(alpha.Root), "main.go", true)
+	d := a.Ed().OpenFile(a.RepoFor(alpha.Root), "main.go", true)
 	ready := lspStatusLabel(app.LSPServerInfo{Name: langserver.Gopls, State: lsp.Ready})
 	wait("就绪", func() bool { tt.Frame(); return d.Buf != nil && shown(tt, ready) && len(sp.Live()) == 1 })
 	wait("main.go 交过去了", func() bool {
@@ -479,13 +479,13 @@ func TestLSPDefinitionOutsideRepos(t *testing.T) {
 	sp.Live()[0].Index(lsp.FileURI(ext), extSrc)
 
 	i := strings.Index(uitest.Text(d), "Outside()")
-	a.GoToDefinition(d, i+2)
+	a.LSP().GoToDefinition(d, i+2)
 	wait("开仓库外的", func() bool {
 		tt.Frame()
-		c := a.CurrentDoc()
+		c := a.Ed().CurrentDoc()
 		return c != nil && c.Abs == ext && c.Buf != nil && !c.Loading
 	})
-	o := a.CurrentDoc()
+	o := a.Ed().CurrentDoc()
 	wait("跳到行", func() bool { tt.Frame(); return o.CaretPos().Line == 2 })
 	if !o.Locked || o.Editable() || !o.ReadOnly() {
 		t.Fatalf("仓库外的定义应只读打开：locked=%v editable=%v ro=%v", o.Locked, o.Editable(), o.ReadOnly())
@@ -497,7 +497,7 @@ func TestLSPDefinitionOutsideRepos(t *testing.T) {
 		t.Errorf("应提示只读打开：%q", tt.Texts())
 	}
 	// 打不了字
-	a.RequestFocus(app.FocusEditor)
+	a.Win().RequestFocus(app.FocusEditor)
 	tt.Frame()
 	before := uitest.Text(o)
 	tt.Type("zzz")
@@ -512,6 +512,6 @@ func TestLSPDefinitionOutsideRepos(t *testing.T) {
 		return ok
 	})
 	j := strings.Index(uitest.Text(o), "deeper()")
-	a.GoToDefinition(o, j+1)
-	wait("接着跳", func() bool { tt.Frame(); return a.CurrentDoc() == o && o.CaretPos().Line == 6 })
+	a.LSP().GoToDefinition(o, j+1)
+	wait("接着跳", func() bool { tt.Frame(); return a.Ed().CurrentDoc() == o && o.CaretPos().Line == 6 })
 }

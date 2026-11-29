@@ -40,12 +40,12 @@ type lspOutline struct {
 }
 
 // lspOutlineTick 是 LSPTick 里大纲的那份（每帧）：服务器就绪、支持文档符号、这一版还没要过时去要。
-func (a *App) lspOutlineTick(d *docs.Doc) {
+func (lm LSPMod) lspOutlineTick(d *docs.Doc) {
 	if d.Buf == nil || !outline.Supported(d.Name()) {
 		return
 	}
 	t, _ := d.ServerOutline()
-	reg := a.Ws.lsps.docs[d.Buf]
+	reg := lm.a.Ws.lsps.docs[d.Buf]
 	if reg == nil || reg.srv == nil {
 		if t != nil && reg != nil {
 			d.SetServerOutline(nil, 0) // 不交给语言服务器了（关了这种语言）
@@ -70,20 +70,20 @@ func (a *App) lspOutlineTick(d *docs.Doc) {
 		return
 	}
 	ver := d.Buf.Version()
-	if a.Ws.lsps.outline == nil {
-		a.Ws.lsps.outline = map[*text.Buffer]*lspOutline{}
+	if lm.a.Ws.lsps.outline == nil {
+		lm.a.Ws.lsps.outline = map[*text.Buffer]*lspOutline{}
 	}
-	o := a.Ws.lsps.outline[d.Buf]
+	o := lm.a.Ws.lsps.outline[d.Buf]
 	if o == nil {
 		o = &lspOutline{}
-		a.Ws.lsps.outline[d.Buf] = o
+		lm.a.Ws.lsps.outline[d.Buf] = o
 	}
 	if o.got == ver && t != nil {
 		return
 	}
 	if o.got == ver && t == nil {
 		// 同一个缓冲区的另一个标签已经要到了：抄过来
-		for _, od := range a.AllDocs() {
+		for _, od := range lm.a.Ed().AllDocs() {
 			if od != d && od.Buf == d.Buf {
 				if ot, ov := od.ServerOutline(); ot != nil && ov == ver {
 					d.SetServerOutline(ot, ov)
@@ -97,9 +97,9 @@ func (a *App) lspOutlineTick(d *docs.Doc) {
 	}
 	o.inflight = true
 	seq := o.seq.Next()
-	doc := a.lspDoc(d, reg)
-	srv, ws, buf := reg.srv, wsScope(a), d.Buf
-	timeout := a.W.Proc.LSPTimeout
+	doc := lm.lspDoc(d, reg)
+	srv, ws, buf := reg.srv, wsScope(lm.a), d.Buf
+	timeout := lm.a.W.Proc.LSPTimeout
 	core.Go(ws, func(context.Context) (*outline.Tree, error) {
 		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		res, err := srv.DocumentSymbols(ctx, doc)
@@ -110,24 +110,24 @@ func (a *App) lspOutlineTick(d *docs.Doc) {
 		}
 		return tree, err
 	}, func(tree *outline.Tree, err error) {
-		if !ws.Alive() || a.Ws.lsps.outline[buf] != o || !o.seq.Is(seq) {
+		if !ws.Alive() || lm.a.Ws.lsps.outline[buf] != o || !o.seq.Is(seq) {
 			return
 		}
 		o.inflight = false
 		if err != nil {
 			// 超时、出错、不支持：换回解析的大纲（旧的那棵对不上现在的行了），这一版不再要，改了再要
-			a.lspSetOutline(buf, nil, 0)
+			lm.lspSetOutline(buf, nil, 0)
 			o.failed, o.hasFail = doc.Version, true
 			return
 		}
 		o.got, o.hasFail = doc.Version, false
-		a.lspSetOutline(buf, tree, doc.Version)
+		lm.lspSetOutline(buf, tree, doc.Version)
 	})
 }
 
 // lspSetOutline 把服务器的大纲换到所有拿着 buf 的标签上。
-func (a *App) lspSetOutline(buf *text.Buffer, t *outline.Tree, ver uint64) {
-	for _, d := range a.AllDocs() {
+func (lm LSPMod) lspSetOutline(buf *text.Buffer, t *outline.Tree, ver uint64) {
+	for _, d := range lm.a.Ed().AllDocs() {
 		if d.Buf == buf {
 			d.SetServerOutline(t, ver)
 		}
@@ -236,8 +236,8 @@ type lspWsym struct {
 }
 
 // lspCancelWsym 作废在等的工作区符号请求。
-func (a *App) lspCancelWsym() {
-	w := &a.Ws.lsps.wsym
+func (lm LSPMod) lspCancelWsym() {
+	w := &lm.a.Ws.lsps.wsym
 	if w.timer != nil {
 		w.timer.Stop()
 	}
@@ -250,22 +250,22 @@ func (a *App) lspCancelWsym() {
 
 // lspWorkspaceMerge 是 workspaceSymbolItems 的后半（q 不空）：输入变了时作废上一次、停手 LSPSymbolDelay 后问服务器；
 // q 的结果回来了就按（文件, 行）去重接在 items 后面。
-func (a *App) lspWorkspaceMerge(q string, items []PaletteItem, note string) ([]PaletteItem, string) {
-	if !a.Ws.lsps.subbed {
+func (lm LSPMod) lspWorkspaceMerge(q string, items []PaletteItem, note string) ([]PaletteItem, string) {
+	if !lm.a.Ws.lsps.subbed {
 		return items, note
 	}
-	w := &a.Ws.lsps.wsym
+	w := &lm.a.Ws.lsps.wsym
 	if q != w.q {
-		a.lspCancelWsym()
+		lm.lspCancelWsym()
 		w.q = q
-		if len(a.lspWsymServers()) == 0 {
+		if len(lm.lspWsymServers()) == 0 {
 			return items, note
 		}
-		seq, up, ws := w.seq.Count(), a.W.Update, wsScope(a)
+		seq, up, ws := w.seq.Count(), lm.a.W.Update, wsScope(lm.a)
 		w.timer = time.AfterFunc(LSPSymbolDelay, func() {
 			up(func() {
 				if ws.Alive() && w.seq.Is(seq) {
-					a.lspAskWsym(q)
+					lm.lspAskWsym(q)
 				}
 			})
 		})
@@ -287,7 +287,7 @@ func (a *App) lspWorkspaceMerge(q string, items []PaletteItem, note string) ([]P
 		k := [2]any{it.abs, it.jump.Line}
 		if it.repo != nil {
 			k[0] = filepath.Join(it.repo.Root, filepath.FromSlash(it.path))
-			if a.RepoFor(it.repo.Root) != it.repo {
+			if lm.a.RepoFor(it.repo.Root) != it.repo {
 				continue
 			}
 		}
@@ -310,39 +310,39 @@ func (a *App) lspWorkspaceMerge(q string, items []PaletteItem, note string) ([]P
 }
 
 // lspWsymServers 是能问工作区符号的服务器：这个窗口登记了文档的、就绪的、支持的；加上开着的语言在各仓库根上已经在跑的。
-func (a *App) lspWsymServers() []*lsp.Server {
+func (lm LSPMod) lspWsymServers() []*lsp.Server {
 	var out []*lsp.Server
 	add := func(s *lsp.Server) {
 		if s != nil && !slices.Contains(out, s) && s.State() == lsp.Ready && s.Features().WorkspaceSymbols {
 			out = append(out, s)
 		}
 	}
-	for _, reg := range a.Ws.lsps.docs {
+	for _, reg := range lm.a.Ws.lsps.docs {
 		add(reg.srv)
 	}
-	a.lspCheckSettings()
-	for _, sp := range a.Ws.lsps.specs {
+	lm.lspCheckSettings()
+	for _, sp := range lm.a.Ws.lsps.specs {
 		if sp.Extra {
 			continue // 附加的服务器（ruff）只管诊断、代码操作、格式化
 		}
-		for _, r := range a.Ws.Repos {
-			add(a.lsp().Server(sp, r.Root))
+		for _, r := range lm.a.Ws.Repos {
+			add(lm.lsp().Server(sp, r.Root))
 		}
 	}
 	return out
 }
 
 // lspAskWsym 问各服务器 q 的工作区符号（主线程发，后台等）。
-func (a *App) lspAskWsym(q string) {
-	w := &a.Ws.lsps.wsym
-	srvs := a.lspWsymServers()
+func (lm LSPMod) lspAskWsym(q string) {
+	w := &lm.a.Ws.lsps.wsym
+	srvs := lm.lspWsymServers()
 	if len(srvs) == 0 {
 		return
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	w.cancel = cancel
-	seq, ws := w.seq.Count(), wsScope(a)
-	timeout := a.W.Proc.LSPTimeout
+	seq, ws := w.seq.Count(), wsScope(lm.a)
+	timeout := lm.a.W.Proc.LSPTimeout
 	core.Go(ws, func(context.Context) ([]lsp.WorkspaceSymbol, error) {
 		var all []lsp.WorkspaceSymbol
 		for _, s := range srvs {
@@ -360,13 +360,13 @@ func (a *App) lspAskWsym(q string) {
 		}
 		w.cancel = nil
 		cancel()
-		w.items, w.done = a.lspWsymItems(all), true
+		w.items, w.done = lm.lspWsymItems(all), true
 		w.ver++
 	})
 }
 
 // lspWsymItems 把服务器的工作区符号换成面板项：仓库里的写 仓库/路径:行，仓库外的写 ~/…:行（只读打开）。
-func (a *App) lspWsymItems(syms []lsp.WorkspaceSymbol) []PaletteItem {
+func (lm LSPMod) lspWsymItems(syms []lsp.WorkspaceSymbol) []PaletteItem {
 	out := make([]PaletteItem, 0, len(syms))
 	for _, s := range syms {
 		if s.Path == "" {
@@ -378,7 +378,7 @@ func (a *App) lspWsymItems(syms []lsp.WorkspaceSymbol) []PaletteItem {
 			line = s.Range.Start.Line
 		}
 		it := PaletteItem{Kind: ItemSymbol, Text: s.Name, Detail: s.Container, Sym: lspOutlineKind(s.Kind), jump: docs.Jump{Line: line}, at: true}
-		if r, rel := a.repoOfPath(abs); r != nil {
+		if r, rel := lm.a.Palette().repoOfPath(abs); r != nil {
 			it.repo, it.path, it.Loc = r, rel, r.Name+"/"+rel+":"+strconv.Itoa(line+1)
 		} else {
 			it.abs, it.Loc = abs, tildePath(abs)+":"+strconv.Itoa(line+1)
@@ -404,23 +404,23 @@ type lspRef struct {
 
 // lspReferences 问服务器 d 里 off 处的引用（FindReferences）：服务器没就绪、不支持返回 false（调用的走按名字搜）。
 // 回来时工作区、标签、内容、光标变了就丢掉；出错、空、超时走按名字搜。
-func (a *App) lspReferences(d *docs.Doc, off int, word string) bool {
-	reg := a.lspReady(d)
+func (lm LSPMod) lspReferences(d *docs.Doc, off int, word string) bool {
+	reg := lm.lspReady(d)
 	if reg == nil || !reg.srv.Features().References {
 		return false
 	}
-	doc := a.lspDoc(d, reg)
+	doc := lm.lspDoc(d, reg)
 	open := map[string]lsp.Text{} // 开着的文件：按缓冲区换算、预览（没存的改动也算）
-	for _, od := range a.AllDocs() {
+	for _, od := range lm.a.Ed().AllDocs() {
 		if od.Kind == docs.File && od.Buf != nil && !od.Loading && od.Abs != "" {
 			if _, ok := open[od.Abs]; !ok {
 				open[od.Abs] = od.Buf.Snapshot()
 			}
 		}
 	}
-	srv, ws := reg.srv, wsScope(a)
+	srv, ws := reg.srv, wsScope(lm.a)
 	buf, dgen, cur := d.Buf, d.Gen.Count(), d.Caret()
-	seq := a.Ws.lsps.refSeq.Next()
+	seq := lm.a.Ws.lsps.refSeq.Next()
 	timeout := LSPRefTimeout
 	core.Go(ws, func(context.Context) ([]lspRef, error) {
 		ctx, cancel := context.WithTimeout(context.Background(), timeout)
@@ -432,18 +432,18 @@ func (a *App) lspReferences(d *docs.Doc, off int, word string) bool {
 		}
 		return refs, err
 	}, func(refs []lspRef, err error) {
-		if !ws.Alive() || !a.Ws.lsps.refSeq.Is(seq) {
+		if !ws.Alive() || !lm.a.Ws.lsps.refSeq.Is(seq) {
 			return
 		}
 		if !d.Gen.Is(dgen) || d.Buf != buf || buf.Version() != doc.Version || d.Caret() != cur {
 			return
 		}
 		if err != nil || len(refs) == 0 {
-			a.findReferencesByName(d, word)
-			a.Ws.Toast = i18n.Tf("%s 没给出引用，改为按名字搜（文本匹配）", srv.Name()) // 说清楚下面的不是服务器的结果
+			lm.a.Search().findReferencesByName(d, word)
+			lm.a.Ws.Toast = i18n.Tf("%s 没给出引用，改为按名字搜（文本匹配）", srv.Name()) // 说清楚下面的不是服务器的结果
 			return
 		}
-		a.lspShowRefs(d, word, refs, srv.Name())
+		lm.lspShowRefs(d, word, refs, srv.Name())
 	})
 	return true
 }
@@ -493,7 +493,7 @@ func lspRefs(res lsp.References, open map[string]lsp.Text) []lspRef {
 
 // lspShowRefs 在面板里列引用（"#名字"）：这个文件的、同一个仓库的、别的仓库的、仓库外的，再按位置。
 // 框下面的提示写几处、哪个服务器给的（"12 处引用 · gopls"）。
-func (a *App) lspShowRefs(d *docs.Doc, word string, refs []lspRef, server string) {
+func (lm LSPMod) lspShowRefs(d *docs.Doc, word string, refs []lspRef, server string) {
 	hits := make([]int, 0, len(word))
 	for i := range word {
 		hits = append(hits, i)
@@ -502,7 +502,7 @@ func (a *App) lspShowRefs(d *docs.Doc, word string, refs []lspRef, server string
 	for _, r := range refs {
 		it := PaletteItem{Kind: ItemSymbol, Text: word, Hits: hits, Detail: r.text, Sym: outline.Var,
 			jump: docs.Jump{Line: r.line, Col: r.col}, at: true, ref: true}
-		if rp, rel := a.repoOfPath(r.abs); rp != nil {
+		if rp, rel := lm.a.Palette().repoOfPath(r.abs); rp != nil {
 			it.repo, it.path, it.Loc = rp, rel, rp.Name+"/"+rel+":"+strconv.Itoa(r.line+1)
 		} else {
 			it.abs, it.Loc = r.abs, tildePath(r.abs)+":"+strconv.Itoa(r.line+1)
@@ -512,8 +512,8 @@ func (a *App) lspShowRefs(d *docs.Doc, word string, refs []lspRef, server string
 	slices.SortStableFunc(items, func(x, y PaletteItem) int {
 		return cmp.Or(cmp.Compare(lspNear(x, d), lspNear(y, d)), refLocCmp(x, y), cmp.Compare(x.jump.Line, y.jump.Line))
 	})
-	a.OpenPalette("#" + word)
-	a.Ws.Palette.showDefs(word, d, "", items, i18n.Tf("%s · %s", i18n.Tn("%d 处引用", len(items)), server))
+	lm.a.Palette().OpenPalette("#" + word)
+	lm.a.Ws.Palette.showDefs(word, d, "", items, i18n.Tf("%s · %s", i18n.Tn("%d 处引用", len(items)), server))
 }
 
 // refLocCmp 按文件比（Loc 去掉行号）。

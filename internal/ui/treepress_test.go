@@ -43,17 +43,17 @@ func TestTreePressFeel(t *testing.T) {
 	if k.sel() != "b.txt" {
 		t.Fatalf("按下 b.txt 选中没挪过去：%s", k.sel())
 	}
-	if a.CurrentDoc() != nil {
+	if a.Ed().CurrentDoc() != nil {
 		t.Fatal("按下就打开了文件，应该等松开")
 	}
-	if key, ok := a.TreePressed(); !ok || key.Path != "b.txt" {
+	if key, ok := a.Tree().TreePressed(); !ok || key.Path != "b.txt" {
 		t.Fatalf("没记下按下的行：%+v %v", key, ok)
 	}
 	pressed := tt.Image().At(int(x)+40, int(y))
 	tt.Release(x, y)
 	tt.Frame()
 	tt.Frame()
-	if d := a.CurrentDoc(); d == nil || d.Rel != "b.txt" {
+	if d := a.Ed().CurrentDoc(); d == nil || d.Rel != "b.txt" {
 		t.Fatalf("松开没打开 b.txt：%+v", d)
 	}
 	released := tt.Image().At(int(x)+40, int(y))
@@ -88,8 +88,8 @@ func TestTreePressFeel(t *testing.T) {
 	tt.Frame()
 	tt.Release(x2, y2)
 	tt.Frame()
-	if a.CurrentDoc() != nil {
-		t.Fatalf("拖着选了几行，松开打开了 %q", a.CurrentDoc().Rel)
+	if a.Ed().CurrentDoc() != nil {
+		t.Fatalf("拖着选了几行，松开打开了 %q", a.Ed().CurrentDoc().Rel)
 	}
 	if n := uitest.TreeChosen(a).Len(); n != 2 {
 		t.Fatalf("拖着选应该选中 2 行：%d", n)
@@ -159,7 +159,7 @@ func TestTreePressFeel(t *testing.T) {
 // rowKey 是文件树里路径为 rel 的那一行的键。
 func rowKey(t *testing.T, k *treeKit, rel string) app.FileKey {
 	t.Helper()
-	for _, row := range k.a.TreeRows() {
+	for _, row := range k.a.Tree().TreeRows() {
 		if !row.Root && row.Path == rel {
 			return row.Key()
 		}
@@ -171,7 +171,7 @@ func rowKey(t *testing.T, k *treeKit, rel string) app.FileKey {
 // rowIndex 是文件树里路径为 rel 的那一行是第几行。
 func rowIndex(t *testing.T, k *treeKit, rel string) int {
 	t.Helper()
-	for i, row := range k.a.TreeRows() {
+	for i, row := range k.a.Tree().TreeRows() {
 		if !row.Root && row.Path == rel {
 			return i
 		}
@@ -263,7 +263,7 @@ func TestTreeClickNoBlank(t *testing.T) {
 		tt.Advance(60 * time.Millisecond)
 		tt.Release(x, y)
 		tt.Frame()
-		d := a.CurrentDoc()
+		d := a.Ed().CurrentDoc()
 		if d == nil || d.Rel != name {
 			t.Fatalf("松开没打开 %s：%+v", name, d)
 		}

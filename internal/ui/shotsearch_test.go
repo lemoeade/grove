@@ -47,7 +47,7 @@ func TestScreenshotSearchExtras(t *testing.T) {
 	tt.SetTitleBar(shotBar)
 	uitest.SetBottomBar(a, false) // 测试里不起 shell，空终端占地方
 	r := a.Ws.Repos[0]
-	a.RefreshRepo(r, app.WhyManual)
+	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	shot := func(name string, dark bool) {
 		t.Helper()
@@ -61,23 +61,23 @@ func TestScreenshotSearchExtras(t *testing.T) {
 	search := func(text string, re bool) {
 		t.Helper()
 		a.Ws.Search.Query.Text, a.Ws.Search.Query.Regexp = text, re
-		a.SearchNow()
+		a.Search().SearchNow()
 		wait("搜索", func() bool { return a.Ws.Search.Done && !a.Ws.Search.Running })
 	}
 	closeAll := func() {
-		for _, d := range a.AllDocs() {
-			a.RemoveDoc(d)
+		for _, d := range a.Ed().AllDocs() {
+			a.Ed().RemoveDoc(d)
 		}
 	}
 	for _, dark := range []bool{false, true} {
 		tt.SetDark(dark)
 		closeAll()
-		a.ShowReplace()
+		a.Search().ShowReplace()
 		search("needle", false)
 		a.Ws.Search.Replace = "pin"
-		a.PreviewReplaceFirst()
+		a.Search().PreviewReplaceFirst()
 		wait("替换预览", func() bool {
-			d := a.CurrentDoc()
+			d := a.Ed().CurrentDoc()
 			return d != nil && d.Kind == docs.ReplacePreview && d.DiffModel != nil
 		})
 		shot("preview", dark)
@@ -87,9 +87,9 @@ func TestScreenshotSearchExtras(t *testing.T) {
 
 		closeAll()
 		a.Ws.Search.Replacing = false
-		a.OpenSearchEditor()
+		a.Search().OpenSearchEditor()
 		wait("搜索编辑器", func() bool {
-			d := a.CurrentDoc()
+			d := a.Ed().CurrentDoc()
 			return d != nil && d.Kind == docs.SearchDoc && d.Buf != nil && !d.Loading
 		})
 		shot("searchdoc", dark)
@@ -99,22 +99,22 @@ func TestScreenshotSearchExtras(t *testing.T) {
 		shot("advanced", dark)
 		a.Ws.Search.Query.Regexp = false
 
-		a.ShowSidebar(workspace.ModeGit)
-		a.OpenDeleteTag(r, git.Tag{Name: "v1"})
+		a.Ed().ShowSidebar(workspace.ModeGit)
+		a.Ops().OpenDeleteTag(r, git.Tag{Name: "v1"})
 		shot("deltag", dark)
-		a.Dismiss(a.RefDlg())
+		a.Win().Dismiss(a.Ops().RefDlg())
 
 		a.Fail("推送失败", errors.New("To https://github.com/owner/demo.git\n ! [rejected]        main -> main (fetch first)\nerror: failed to push some refs to 'https://github.com/owner/demo.git'\nhint: Updates were rejected because the remote contains work that you do not\nhint: have locally. This is usually caused by another repository pushing to\nhint: the same ref. If you want to integrate the remote changes, use\nhint: 'git pull' before pushing again.\nhint: See the 'Note about fast-forwards' in 'git push --help' for details.")) // 真的 git 原话，说明是 git.Explain 的
 		shot("error", dark)
-		a.Dismiss(a.Alerting())
+		a.Win().Dismiss(a.Win().Alerting())
 
-		d := a.OpenFile(r, "b.txt", true)
+		d := a.Ed().OpenFile(r, "b.txt", true)
 		wait("b.txt", func() bool { return d.Buf != nil })
 		d.Buf.Set("x" + uitest.Text(d))
-		a.ReopenWithEncoding(d, textenc.GB18030)
-		wait("重新打开的问话", func() bool { return a.Confirming() != nil })
+		a.Ed().ReopenWithEncoding(d, textenc.GB18030)
+		wait("重新打开的问话", func() bool { return a.Win().Confirming() != nil })
 		shot("reopen", dark)
-		a.Cancel()
+		a.Win().Cancel()
 		d.Buf.Undo()
 	}
 }

@@ -35,16 +35,16 @@ func startPage(a *app.App, c *wui.Context) {
 					text, bad, _ := reposSummary(a.Ws.Repos)
 					wui.Text(c, joinNonEmpty(" · ", text, bad)).FontSize(noteFont).TextColor(t.TextMuted).SingleLine()
 				})
-				startChanges(a.W.Settings(), a.Ws.Repos, wsOf(a), winOf(a), a, c)
-				startRecent(a.W.Settings(), a.W.Shared, wsOf(a), winOf(a), a.OpenFile, a.RepoOfPath, c)
-				startWorktrees(a.Ws.Repos, wsOf(a), winOf(a), a.OpenWorktree, c)
+				startChanges(a.W.Settings(), a.Ws.Repos, wsOf(a), winOf(a), a.Ed(), a, c)
+				startRecent(a.W.Settings(), a.W.Shared, wsOf(a), winOf(a), a.Ed().OpenFile, a.Palette().RepoOfPath, c)
+				startWorktrees(a.Ws.Repos, wsOf(a), winOf(a), a.Wt().OpenWorktree, c)
 				if winOf(a).startRows == 0 {
 					wui.Text(c, app.KeyHint("file.quickOpen", "在侧栏里点一个文件或一项变更，或 %s 按名字找", "在侧栏里点一个文件或一项变更，或用快速打开按名字找")).
 						FontSize(noteFont).TextColor(t.TextMuted)
 				}
 				wui.Row(c).Gap(14).AlignItems(wui.Center).Children(func() {
 					startLink(c, iconSearch, app.KeyHint("file.quickOpen", "快速打开 %s", "快速打开"), func() { a.Exec("file.quickOpen") })
-					startLink(c, iconFilePen, i18n.T("打开文件…"), a.ChooseFiles)
+					startLink(c, iconFilePen, i18n.T("打开文件…"), a.Ed().ChooseFiles)
 				})
 			})
 		})
@@ -93,14 +93,18 @@ func startRow(ws *wsView, win *winState, c *wui.Context, label string, fn func()
 	}
 }
 
-// startChangesActs 是 startChanges 要应用做的事（*app.App 满足它）。
-type startChangesActs interface {
+// startChangesEdActs 是 startChanges 要编辑器模块做的事（app.EdMod 满足它）。
+type startChangesEdActs interface {
 	OpenDiff(r *app.Repo, ch git.Change, pin bool) *docs.Doc
 	ShowSidebar(mode string)
+}
+
+// startChangesAppActs 是 startChanges 要应用做的事（*app.App 满足它）。
+type startChangesAppActs interface {
 	UseRepo(r *app.Repo)
 }
 
-func startChanges(set *workspace.Settings, repos []*app.Repo, ws *wsView, win *winState, act startChangesActs, c *wui.Context) {
+func startChanges(set *workspace.Settings, repos []*app.Repo, ws *wsView, win *winState, actEd startChangesEdActs, actApp startChangesAppActs, c *wui.Context) {
 	t := c.Theme()
 	var dirty []*app.Repo
 	for _, r := range repos {
@@ -123,14 +127,14 @@ func startChanges(set *workspace.Settings, repos []*app.Repo, ws *wsView, win *w
 			})
 			chs := r.Status.Changes
 			for i, ch := range chs[:min(5, len(chs))] {
-				startRow(ws, win, c.Key(r.Root+strconv.Itoa(i)), r.Name+"/"+ch.Path, func() { act.UseRepo(r); act.OpenDiff(r, ch, true) }, func() {
+				startRow(ws, win, c.Key(r.Root+strconv.Itoa(i)), r.Name+"/"+ch.Path, func() { actApp.UseRepo(r); actEd.OpenDiff(r, ch, true) }, func() {
 					wui.Box(c).Width(14).Shrink(0)
 					startFile(set, c, ch.Path)
 					codeLetter(c, t, ch.Code, false)
 				})
 			}
 			if n := len(chs) - 5; n > 0 {
-				startRow(ws, win, c.Key(r.Root+"more"), i18n.Tn("还有 %d 个…", n), func() { act.UseRepo(r); act.ShowSidebar(workspace.ModeGit) }, func() {
+				startRow(ws, win, c.Key(r.Root+"more"), i18n.Tn("还有 %d 个…", n), func() { actApp.UseRepo(r); actEd.ShowSidebar(workspace.ModeGit) }, func() {
 					wui.Box(c).Width(14).Shrink(0)
 					wui.Text(c, i18n.Tn("还有 %d 个…", n)).FontSize(noteFont).TextColor(t.TextMuted)
 				})

@@ -289,7 +289,7 @@ otherwise exactly one reason is reported, in a fixed "most fundamental first" or
 - Native menus: the ui's `whyItem` / `withWhy` append the reason in parentheses after the label;
 - Buttons: in the tooltip (`syncOf`);
 - The command registry's `Command.Why`: for the Command Palette (shown after the grayed-out command) and the menu bar (clicking shows the reason);
-- The action itself checks again at the start (`a.Blocked(XxxWhy(…))`: if non-empty, show a toast and don't run), so a
+- The action itself checks again at the start (`a.Ops().Blocked(XxxWhy(…))`: if non-empty, show a toast and don't run), so a
   state change while a menu is open can't make it go ahead anyway.
 
 Auto-push after commit, and the push half of sync after pulling, use the unchecked `pushNow` (the status hasn't been refreshed at that point).

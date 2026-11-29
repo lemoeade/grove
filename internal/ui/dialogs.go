@@ -17,27 +17,27 @@ type dialogKey struct{ d app.Dialog }
 // 每个框画的时候 open 是真，Esc / 点遮罩 / 取消把它置假，画完就 a.Dismiss。
 func dialogs(a *app.App, c *wui.Context) {
 	palette(a, c)
-	for _, d := range a.Dialogs() {
+	for _, d := range a.Win().Dialogs() {
 		cc := c.Key(dialogKey{d})
 		switch d := d.(type) {
 		case *app.ConfirmReq:
-			confirmDialog(a.AnswerConfirm, cc, d)
+			confirmDialog(a.Win().AnswerConfirm, cc, d)
 		case *app.Alert:
-			alertDialog(a.Dismiss, cc, d)
+			alertDialog(a.Win().Dismiss, cc, d)
 		case *app.BranchDialog:
-			branchDialog(a, cc, d)
+			branchDialog(a.Ops(), a, a.Win(), cc, d)
 		case *app.WorktreeDialog:
 			worktreeDialog(a, cc, d)
 		case *app.RefDialog:
-			refDialog(a.Ws.Repos, a, cc, d)
+			refDialog(a.Ws.Repos, a.Ops(), a.Win(), a, cc, d)
 		case *app.CloneDialog:
-			cloneDialog(a, cc, d)
+			cloneDialog(a.Ops(), a.Win(), cc, d)
 		case *app.CloseAsk:
-			closeDialog(a.AnswerClose, cc, d)
+			closeDialog(a.Win().AnswerClose, cc, d)
 		case *app.Leave:
-			leaveDialog(a.LeaveAnswer, a.LeaveQuestion, cc, d)
+			leaveDialog(a.Space().LeaveAnswer, a.Space().LeaveQuestion, cc, d)
 		case *app.CredReq:
-			credDialog(a.AnswerCred, a.Cred, cc, d)
+			credDialog(a.Ops().AnswerCred, a.Ops().Cred, cc, d)
 		}
 	}
 }
@@ -93,21 +93,29 @@ func alertDialog(dismiss func(d app.Dialog), c *wui.Context, al *app.Alert) {
 	}
 }
 
-// branchDialogActs 是 branchDialog 要应用做的事（*app.App 满足它）。
-type branchDialogActs interface {
+// branchDialogOpsActs 是 branchDialog 要Git 操作模块做的事（app.OpsMod 满足它）。
+type branchDialogOpsActs interface {
 	CreateBranch(r *app.Repo, name string, from string)
+}
+
+// branchDialogAppActs 是 branchDialog 要应用做的事（*app.App 满足它）。
+type branchDialogAppActs interface {
 	Current() *app.Repo
-	Dismiss(d app.Dialog)
 	RepoFor(root string) *app.Repo
 }
 
-func branchDialog(act branchDialogActs, c *wui.Context, b *app.BranchDialog) {
+// branchDialogWinActs 是 branchDialog 要窗口模块做的事（app.WinMod 满足它）。
+type branchDialogWinActs interface {
+	Dismiss(d app.Dialog)
+}
+
+func branchDialog(actOps branchDialogOpsActs, actApp branchDialogAppActs, actWin branchDialogWinActs, c *wui.Context, b *app.BranchDialog) {
 	r := b.Repo
-	if r == nil || act.RepoFor(r.Root) != r {
-		r = act.Current()
+	if r == nil || actApp.RepoFor(r.Root) != r {
+		r = actApp.Current()
 	}
 	if r == nil {
-		act.Dismiss(b)
+		actWin.Dismiss(b)
 		return
 	}
 	from := r.Status.Branch
@@ -120,8 +128,8 @@ func branchDialog(act branchDialogActs, c *wui.Context, b *app.BranchDialog) {
 			return
 		}
 		start := b.From
-		act.Dismiss(b)
-		act.CreateBranch(r, name, start)
+		actWin.Dismiss(b)
+		actOps.CreateBranch(r, name, start)
 	}
 	ok := strings.TrimSpace(b.Name) != ""
 	o := dialogOpts{Title: i18n.T("新建分支"), Note: i18n.Tf("在 %s 里从 %s 新建并切换过去", r.Name, from), Hint: i18n.T("新建")}
@@ -148,7 +156,7 @@ func branchDialog(act branchDialogActs, c *wui.Context, b *app.BranchDialog) {
 		}
 	})
 	if !open {
-		act.Dismiss(b)
+		actWin.Dismiss(b)
 	}
 }
 

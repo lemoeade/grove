@@ -59,7 +59,7 @@ func TestEmptyWorkspace(t *testing.T) {
 	tt.Frame()
 	base := count() // 标题栏按钮（标签和文字）、侧栏和主区
 	for _, mode := range []string{workspace.ModeFiles, workspace.ModeSearch, workspace.ModeGit} {
-		a.ShowSidebar(mode)
+		a.Ed().ShowSidebar(mode)
 		tt.Frame()
 		if base < 2 || count() != base {
 			t.Errorf("侧栏 %s：标题栏和侧栏应都写%q，有 %d 处（文件页 %d 处）", mode, none, count(), base)
@@ -75,7 +75,7 @@ func TestEmptyWorkspace(t *testing.T) {
 	if count() != base+1 {
 		t.Errorf("右栏也应写%q，一共 %d 处", none, count())
 	}
-	a.ShowSidebar(workspace.ModeFiles)
+	a.Ed().ShowSidebar(workspace.ModeFiles)
 	tt.Frame()
 
 	home, _ := os.UserHomeDir()

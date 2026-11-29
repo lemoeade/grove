@@ -50,24 +50,43 @@ at ≤ 25 fields; when one fills up, split it by owner rather than raising the l
 
 ### Modules
 
-The features inside package `app` are modules: file groups listed in `internal/arch/modules.go` (`AppModules`), each with its
-state types. A module's state is one struct on `Workspace` and/or `Repo`, and only the module's own files touch its fields.
+The features inside package `app` are modules: file groups listed in `internal/arch/modules.go` (`AppModules`). Each module's
+methods hang on its own facade type, `type XMod struct{ a *App }`, which callers get from an accessor on `App`: `a.Ed().Save(d)`,
+`a.Term().NewTerminal(r, dir)`, `a.Win().RequestFocus(app.FocusEditor)`. A module with state keeps it in one struct on `Workspace`
+and/or `Repo`, and only the module's own files touch its fields.
 
-| Module | Files | State (where it hangs) |
-|---|---|---|
-| terminals | `terminals.go`, `termeditor.go`, `termjobs.go`, `termhist.go`, `termd.go`, `termtext.go`, `agents.go`, `termcommands.go` | `Terminals` (`Workspace.Term`), `RepoTerms` (`Repo.Term`) |
-| lspclient | `lsp*.go`, `hover.go`, `definition.go`, `references.go`, `symindex.go`, `wordcomplete.go`, `snippets.go`, `format.go` | `lspState` (`Workspace.lsps`: registered documents, hover cache, workspace symbol index, completion words, snippets) |
-| search | `search.go`, `searchdoc.go`, `searchfollow.go`, `replace.go`, `replacepreview.go`, `replaceundo.go`, `searchcommands.go` | `SearchState` (`Workspace.Search`) |
-| history | `history.go`, `histfilter.go`, `histquery.go`, `histref.go`, `localhist.go`, `compare.go`, `blame.go`, `histcommands.go` | `HistPanel` (`Workspace.Hist`), `History` (`Repo.Hist`) |
-| problems | `lint.go`, `probcommands.go` | `Problems` (`Workspace.Probs`) |
-| palette | `palette.go`, `palettesym.go`, `palettecommands.go` | `PaletteState` (`Workspace.Palette`, including the outline cache `olCache`) |
-| filetree | `tree.go`, `treeclip.go`, `treediff.go`, `treedrag.go`, `treecommands.go`, `chosen.go`, `dirtip.go`, `exclude.go`, `filecompare.go`, `fileops.go`, `fileundo.go` | `TreeState` (`Workspace.Tree`) |
-| gitpanel | `changes.go`, `gitchosen.go`, `untracked.go`, `wtstate.go`, `stash.go`, `commit.go`, `gitcommands.go` | `GitPanel` (`Workspace.Git`), `RepoPanel` (`Repo.Panel`) |
-| editors | `tabs.go`, `groups.go`, `tabswitch.go`, `openeditors.go`, `mirror.go`, `mdside.go`, `peek.go`, `autosave.go` | `EditorState` (`Workspace.Editor`) |
+| Module | Facade | Files | State (where it hangs) |
+|---|---|---|---|
+| terminals | `Term()` `TermMod` | `terminals.go`, `termeditor.go`, `termjobs.go`, `termhist.go`, `termd.go`, `termtext.go`, `agents.go`, `termcommands.go`, `tasks.go` | `Terminals` (`Workspace.Term`), `RepoTerms` (`Repo.Term`) |
+| lspclient | `LSP()` `LSPMod` | `lsp*.go`, `hover.go`, `definition.go`, `references.go`, `symindex.go`, `wordcomplete.go`, `snippets.go`, `format.go` | `lspState` (`Workspace.lsps`: registered documents, hover cache, workspace symbol index, completion words, snippets) |
+| search | `Search()` `SearchMod` | `search.go`, `searchdoc.go`, `searchfollow.go`, `replace.go`, `replacepreview.go`, `replaceundo.go`, `searchcommands.go` | `SearchState` (`Workspace.Search`) |
+| history | `Hist()` `HistMod` | `history.go`, `histfilter.go`, `histquery.go`, `histref.go`, `localhist.go`, `compare.go`, `blame.go`, `histcommands.go` | `HistPanel` (`Workspace.Hist`), `History` (`Repo.Hist`) |
+| problems | `Probs()` `ProbMod` | `lint.go`, `probcommands.go` | `Problems` (`Workspace.Probs`) |
+| palette | `Palette()` `PaletteMod` | `palette.go`, `palettesym.go`, `palettecommands.go` | `PaletteState` (`Workspace.Palette`, including the outline cache `olCache`) |
+| filetree | `Tree()` `TreeMod` | `tree.go`, `treeclip.go`, `treediff.go`, `treedrag.go`, `treecommands.go`, `chosen.go`, `dirtip.go`, `exclude.go`, `filecompare.go`, `fileops.go`, `fileundo.go` | `TreeState` (`Workspace.Tree`) |
+| gitpanel | `Git()` `GitMod` | `changes.go`, `gitchosen.go`, `untracked.go`, `wtstate.go`, `stash.go`, `commit.go`, `gitcommands.go` | `GitPanel` (`Workspace.Git`), `RepoPanel` (`Repo.Panel`) |
+| editors | `Ed()` `EdMod` | `tabs.go`, `groups.go`, `tabswitch.go`, `openeditors.go`, `mirror.go`, `mdside.go`, `peek.go`, `autosave.go` | `EditorState` (`Workspace.Editor`) |
+| repos | `Repos()` `ReposMod` | `repos.go`, `watch.go`, `ready.go`, `wtwatch.go`, `docstatus.go`, `emptylazy.go` | the `Repo` values themselves |
+| gitops | `Ops()` `OpsMod` | `ops.go`, `gitrefs.go`, `conflicts.go`, `queue.go`, `rebase.go`, `clone.go`, `gitdaily.go`, `submodules.go`, `askpass.go`, `gitwhy.go`, `ongoing.go`, `hunks.go`, `lines.go`, `diffedit.go`, `diffnav.go` | `Repo.Ops` (the write-command queue), `Workspace.Net` |
+| worktrees | `Wt()` `WtMod` | `worktrees.go` | `Repo.Wt` |
+| workspaces | `Space()` `SpaceMod` | `workspaces.go`, `session.go`, `openarg.go`, `windows.go`, `allopen.go`, `updates.go` | the `Workspace` and the window registry |
+| settings | `Prefs()` `PrefsMod` | `settingsfile.go`, `settings.go`, `keybind.go` | `workspace.Settings` (state.json) |
+| markdown | `MD()` `MDMod` | `markdown.go`, `mdimages.go`, `render.go`, `image.go`, `links.go` | the renderer (`Window.Rend`) |
+| window | `Win()` `WinMod` | `dialogs.go`, `focus.go`, `lists.go`, `zen.go`, `bottommax.go` | the dialog stack, focus request and list requests on `Window`, `Workspace.Zen`, `Workspace.BottomMax` |
 
-The rest of `app` (repositories and refresh, workspaces and windows, frames, dialogs, Git operations, settings) is the shared
-core that modules use.
+What stays on `App` (72 methods: the 16 accessors and 56 more, in `app.go`, `menu.go`, `frame.go`, `commands.go`, `bind.go`,
+`datadrop.go`) is the composition core: the command table and `Exec`, confirmations and alerts (`Ask`, `AskDanger`, `Fail`),
+the frame phases (`BeginFrame`, `EndFrame`, `AfterFrame`), `MarkDirty`, the menu bar, the binding accessors and the dialog
+openers that span several modules. The arch metric `methods/app.App` holds that number.
 
+- **Facades are handles, not state.** A facade holds only the `*App` and reads `a.Ws` / `a.W` on every call, so a facade
+  value stays valid across a workspace switch; still, take it where it's used (`a.Ed().Save(d)`) rather than keeping it in
+  a field. Its field is unexported, so a ui function that is handed a facade (through a consumer interface) can call the
+  module's methods but can't reach `App` state through it.
+- **Facade to facade.** A module calls another module through that module's accessor (`sp.a.Term().EnsurePane(r, p)`). The
+  arch metric `modules/foreign-calls` counts the distinct (calling facade, called facade method) pairs, ratcheted: a new
+  cross-module call is a design decision, not a convenience. `App`'s own methods (the composition core) calling facades
+  don't count.
 - **Across modules, through methods.** Other files call a module's methods, never its fields: `TermHasFocus`,
   `selectIdleTerm`, `FocusedGroup`, `RepoTerms.restore`, `RepoPanel.save` / `restore`, the palette's `showDefs` /
   `askRename` / `askActions` for the language features that borrow it. The arch metric `modules/cross-refs` counts references
@@ -83,7 +102,8 @@ core that modules use.
   folder / repository changes, worktrees, ref history, the file tree increment, change marks, the repo's tabs, the Git panel
   selection.
 
-A new module adds its entry to `AppModules`; ui tests read module state through `uitest` accessors (`TermTabs`, `TreeSel`,
+A new module adds its entry to `AppModules` (name, facade type, files, state types), declares its facade type and accessor in
+its first file, and puts its methods on the facade; ui tests read module state through `uitest` accessors (`TermTabs`, `TreeSel`,
 `Docs`, ...), not fields.
 
 ### Frame phases
@@ -121,13 +141,13 @@ open one), "save before closing?" (`*CloseAsk`), the quit / switch questions (`*
 worktree (`*WorktreeDialog`), branch / tag / remote (`*RefDialog`) and clone (`*CloneDialog`) dialogs, and credential prompts
 (`*CredReq`, queued: only the oldest is shown).
 
-- An `OpenXxx` method fills an `XxxDialog` and pushes it (`OpenNewBranch`, `OpenClone`, `OpenNewTag`, `OpenAddRemote`, ...).
-  `ShowDialog` pushes (moving a value already on the stack to the top), `Dismiss` removes, `Shown` tests, and `Top[T]` /
+- An `OpenXxx` method fills an `XxxDialog` and pushes it (`a.OpenNewBranch`, `a.Ops().OpenClone`, `a.Ops().OpenNewTag`, ...).
+  The stack's methods are on the window module: `a.Win().ShowDialog` pushes (moving a value already on the stack to the top), `Dismiss` removes, `Shown` tests, and `Top[T]` /
   `All[T]` find values by type. Accessors such as `Confirming`, `Alerting`, `CloseAsking`, `BranchDlg`, `WtDlg`, `RefDlg`,
   `CloneDlg` and `Cred` return the open one or nil.
-- The UI draws `a.Dialogs()` bottom to top, each in `dialogFrame`. Esc, clicking the mask, Cancel or answering dismisses the
-  value, so there are no separate "open" flags. Answers that change state are `App` methods (`AnswerConfirm`, `AnswerClose`,
-  `LeaveAnswer`, `AnswerCred`); a dialog's text fields bind through its `Inputs()` / `NameInput()`.
+- The UI draws `a.Win().Dialogs()` bottom to top, each in `dialogFrame`. Esc, clicking the mask, Cancel or answering dismisses the
+  value, so there are no separate "open" flags. Answers that change state are module methods (`Win().AnswerConfirm`, `Win().AnswerClose`,
+  `Space().LeaveAnswer`, `Ops().AnswerCred`); a dialog's text fields bind through its `Inputs()` / `NameInput()`.
 - The stack belongs to the window; switching workspaces keeps only alerts (the other dialogs ask about the old workspace).
 
 Anything that loses data, changes a remote or rewrites history goes through `AskDanger`; `app/danger_test.go` counts those
@@ -136,10 +156,10 @@ call sites from the source.
 ### Focus requests
 
 To give the keyboard to a particular widget, `app` doesn't touch the widget (it has no access to `Focus(c)`). Instead it
-files a request on the window (`app/focus.go`): `a.RequestFocus(app.FocusEditor)` (also `FocusFiles`, `FocusHistory`,
-`FocusSearch`, `FocusReplace`), `a.RequestTermFocus(tab)` (nil: the bottom panel's current terminal tab), or
-`a.RequestFocusOn(app.FocusReq{To: app.FocusCommit, Repo: r})` / `{To: app.FocusTermFind, Pane: p}` for one repository's
-commit box or one pane's find bar. The UI function that draws the target calls `a.TakeFocus(...)` (`TakeTermFocus`,
+files a request on the window (`app/focus.go`): `a.Win().RequestFocus(app.FocusEditor)` (also `FocusFiles`, `FocusHistory`,
+`FocusSearch`, `FocusReplace`), `a.Win().RequestTermFocus(tab)` (nil: the bottom panel's current terminal tab), or
+`a.Win().RequestFocusOn(app.FocusReq{To: app.FocusCommit, Repo: r})` / `{To: app.FocusTermFind, Pane: p}` for one repository's
+commit box or one pane's find bar. The UI function that draws the target calls `a.Win().TakeFocus(...)` (`TakeTermFocus`,
 `TakeFocusOn`), which clears the request and returns true, then calls `Focus(c)`. `WantsFocus` peeks, `DropFocus` withdraws
 a request whose target went away.
 
@@ -164,7 +184,7 @@ assignments from `ui` to fields of `app` types (`ui/state-writes`, any receiver,
 List and input-field widget state (`ListState`, `Handle`, `ScrollState` for the file tree, Git panel, history, search
 results, Command Palette, tab strips, ...) belongs to ui. When an action needs a list scrolled (reveal a file, select a
 commit, open the palette) or a ⇧-range extended, it files a list request (`app/lists.go`):
-`a.ListDo(app.ListFiles, app.ScrollIntoView, row)` (also `ScrollStart`, `ScrollCenter`, `ExtendTo`). One slot per list, the
+`a.Win().ListDo(app.ListFiles, app.ScrollIntoView, row)` (also `ScrollStart`, `ScrollCenter`, `ExtendTo`). One slot per list, the
 later request wins; the UI takes it with `TakeListReq` when it builds that list (scrolls before building, `ExtendTo` after),
 so a request for a list not drawn waits until it is.
 

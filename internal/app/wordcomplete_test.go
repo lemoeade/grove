@@ -32,17 +32,17 @@ func TestWordCompletion(t *testing.T) {
 	a, wait := newTestApp(t, ws)
 	t.Cleanup(a.Close)
 	r := a.Ws.Repos[0]
-	a.OpenPalette("#")
+	a.Palette().OpenPalette("#")
 	wait("建索引", func() bool {
-		a.UpdatePalette()
-		return a.Ws.Repos[1].Files.Loaded && a.Ws.lsps.syms.files != nil && !a.defPending() && len(a.Ws.lsps.syms.files) >= 4
+		a.Palette().UpdatePalette()
+		return a.Ws.Repos[1].Files.Loaded && a.Ws.lsps.syms.files != nil && !a.LSP().defPending() && len(a.Ws.lsps.syms.files) >= 4
 	})
-	a.ClosePalette()
+	a.Palette().ClosePalette()
 	for _, rel := range []string{"other.go", "tool.py"} {
-		o := a.OpenFile(r, rel, true)
+		o := a.Ed().OpenFile(r, rel, true)
 		wait("读好 "+rel, func() bool { return o.Buf != nil && !o.Loading })
 	}
-	d := a.OpenFile(r, "main.go", true)
+	d := a.Ed().OpenFile(r, "main.go", true)
 	wait("读好", func() bool { return d.Buf != nil && !d.Loading })
 	d.Outline() // 界面画第一帧时解析过；补全只看上次解析的，不自己解析
 	off := d.Buf.Offset(text.Pos{Line: 6, Col: 3})
@@ -51,7 +51,7 @@ func TestWordCompletion(t *testing.T) {
 		return text.CompletionRequest{Offset: d.Caret(), Prefix: prefix, Version: d.Buf.Version(), Explicit: explicit}
 	}
 
-	items := a.wordItems(d, req("co", false))
+	items := a.LSP().wordItems(d, req("co", false))
 	if got := labels(items); !slices.Equal(got, []string{"counter", "computeTotal", "colorTable", "CopyAll"}) {
 		t.Fatalf("co：%q", got)
 	}
@@ -59,53 +59,53 @@ func TestWordCompletion(t *testing.T) {
 		items[3].Detail != "lib/lib.go" || items[3].Kind != text.CompletionFunction {
 		t.Errorf("种类、小字：%+v", items)
 	}
-	if got := labels(a.wordItems(d, req("counter", false))); slices.Contains(got, "counter") {
+	if got := labels(a.LSP().wordItems(d, req("counter", false))); slices.Contains(got, "counter") {
 		t.Errorf("不该给正好是前缀的：%q", got)
 	}
-	if got := labels(a.wordItems(d, req("cT", false))); !slices.Contains(got, "computeTotal") || !slices.Contains(got, "colorTable") {
+	if got := labels(a.LSP().wordItems(d, req("cT", false))); !slices.Contains(got, "computeTotal") || !slices.Contains(got, "colorTable") {
 		t.Errorf("cT 按字的顺序匹配：%q", got)
 	}
 
 	// 打完 counter：列表里拿掉它
-	a.Complete(d, req("co", false))
+	a.LSP().Complete(d, req("co", false))
 	if a.Ws.lsps.words.offer == nil || !slices.Contains(labels(a.Ws.lsps.words.offer.items), "counter") {
 		t.Fatal("Complete 没记下给的词")
 	}
 	d.Buf.Edit(text.Edit{Start: off, End: off, Text: "unter"})
 	d.Select(off+5, off+5)
-	a.CompleteTick(d)
+	a.LSP().CompleteTick(d)
 	if o := a.Ws.lsps.words.offer; o == nil || slices.Contains(labels(o.items), "counter") || len(o.items) != 3 {
 		t.Fatalf("打完 counter 应拿掉它：%+v", o)
 	}
 	// 换了行，那批作废
 	d.Buf.Edit(text.Edit{Start: off + 5, End: off + 5, Text: "\n"})
 	d.Select(off+6, off+6)
-	if a.CompleteTick(d); a.Ws.lsps.words.offer != nil {
+	if a.LSP().CompleteTick(d); a.Ws.lsps.words.offer != nil {
 		t.Error("换了行这批该作废")
 	}
 
 	// 设置关了：敲字不给，⌃Space 照样给
 	a.W.Shared.Settings.NoWordComplete = true
-	if got := a.wordItems(d, req("co", false)); got != nil {
+	if got := a.LSP().wordItems(d, req("co", false)); got != nil {
 		t.Errorf("关了还给：%q", labels(got))
 	}
-	if got := a.wordItems(d, req("co", true)); len(got) == 0 {
+	if got := a.LSP().wordItems(d, req("co", true)); len(got) == 0 {
 		t.Error("⌃Space 该照样给")
 	}
 	a.W.Shared.Settings.NoWordComplete = false
 
 	// Markdown：敲字不给，⌃Space 给
-	md := a.OpenFile(r, "notes.md", true)
+	md := a.Ed().OpenFile(r, "notes.md", true)
 	wait("读好 notes.md", func() bool { return md.Buf != nil && !md.Loading })
 	md.Buf.Edit(text.Edit{Start: md.Buf.Len(), End: md.Buf.Len(), Text: "drafting dr"})
 	end := md.Buf.Len()
 	md.Select(end, end)
 	mreq := text.CompletionRequest{Offset: end, Prefix: "dr", Version: md.Buf.Version()}
-	if got := a.wordItems(md, mreq); got != nil {
+	if got := a.LSP().wordItems(md, mreq); got != nil {
 		t.Errorf("Markdown 敲字不该给：%q", labels(got))
 	}
 	mreq.Explicit = true
-	if got := labels(a.wordItems(md, mreq)); !slices.Equal(got, []string{"drafting"}) {
+	if got := labels(a.LSP().wordItems(md, mreq)); !slices.Equal(got, []string{"drafting"}) {
 		t.Errorf("Markdown ⌃Space：%q", got)
 	}
 }

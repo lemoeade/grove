@@ -65,10 +65,10 @@ func TestMarkdownPreview(t *testing.T) {
 	var opened []string
 	uitest.Host(a).OpenURL = func(u string) error { opened = append(opened, u); return nil }
 	r := a.Ws.Repos[0]
-	a.OpenFile(r, "docs/guide.md", true)
-	a.RequestFocus(app.FocusEditor)
+	a.Ed().OpenFile(r, "docs/guide.md", true)
+	a.Win().RequestFocus(app.FocusEditor)
 	wait("打开 guide.md", func() bool { return tt.Focused("编辑 guide.md") })
-	guide := a.CurrentDoc()
+	guide := a.Ed().CurrentDoc()
 	mustText(t, tt, "空格 2") // 状态栏里的缩进（按语言：Markdown 是 2 个空格）
 
 	tt.Key(wui.Shift|wui.Cmd, wui.KeyV)
@@ -113,17 +113,17 @@ func TestMarkdownPreview(t *testing.T) {
 	// 相对路径的 Markdown：开成预览，滚到 #第二节
 	mustClick(t, tt, "另一篇")
 	wait("另一篇的预览", func() bool {
-		d := a.CurrentDoc()
+		d := a.Ed().CurrentDoc()
 		return d != guide && d.Rel == "docs/other.md" && d.Preview && tt.HasText("第二节的正文")
 	})
 
 	// 带行号的文件：编辑器里跳过去
-	a.SelectDoc(slices.Index(uitest.Docs(a), guide))
+	a.Ed().SelectDoc(slices.Index(uitest.Docs(a), guide))
 	wait("回到 guide 的预览", func() bool { return tt.HasText("单元格二") })
 	toTop(tt, wait, "代码")
 	mustClick(t, tt, "代码")
 	wait("a.txt 第 3 行", func() bool {
-		d := a.CurrentDoc()
+		d := a.Ed().CurrentDoc()
 		p, ok := d.Cursor()
 		return d.Rel == "a.txt" && ok && p.Line == 2 && tt.Focused("编辑 a.txt")
 	})
@@ -143,14 +143,14 @@ func TestMarkdownPreview(t *testing.T) {
 	if !slices.Equal(previews, []string{"guide.md", "other.md"}) {
 		t.Fatalf("存下来的预览 %q", previews)
 	}
-	a.SelectDoc(slices.Index(uitest.Docs(a), guide))
+	a.Ed().SelectDoc(slices.Index(uitest.Docs(a), guide))
 	wait("guide 的预览", func() bool { return tt.HasText("单元格二") })
 	tt.Key(wui.Shift|wui.Cmd, wui.KeyV)
 	wait("回到源码", func() bool { return !guide.Preview && tt.Focused("编辑 guide.md") })
 	if a.Exec("view.markdownPreview"); !guide.Preview {
 		t.Fatal("命令没切")
 	}
-	a.SelectDoc(slices.IndexFunc(uitest.Docs(a), func(d *docs.Doc) bool { return d.Rel == "a.txt" }))
+	a.Ed().SelectDoc(slices.IndexFunc(uitest.Docs(a), func(d *docs.Doc) bool { return d.Rel == "a.txt" }))
 	tt.Frame()
 	if a.CanRun(app.Find("view.markdownPreview")) {
 		t.Fatal("不是 Markdown 也能预览")
@@ -169,10 +169,10 @@ func TestEditorDisplayOptions(t *testing.T) {
 	r := a.Ws.Repos[0]
 	open := func(name string) *docs.Doc {
 		t.Helper()
-		a.OpenFile(r, name, true)
-		a.RequestFocus(app.FocusEditor)
+		a.Ed().OpenFile(r, name, true)
+		a.Win().RequestFocus(app.FocusEditor)
 		wait("打开 "+name, func() bool { return tt.Focused("编辑 " + name) })
-		return a.CurrentDoc()
+		return a.Ed().CurrentDoc()
 	}
 	on := func(id string) bool { return app.Find(id).Checked(a) }
 	checked := func() bool { return on("view.softWrap") }

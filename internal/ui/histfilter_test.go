@@ -35,7 +35,7 @@ func TestHistoryFilter(t *testing.T) {
 	stateDir := t.TempDir()
 	a, tt, wait := newUI(t, ws, stateDir)
 	r := a.Ws.Repos[0]
-	a.RefreshRepo(r, app.WhyManual)
+	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	if !uitest.RightBar(a) {
 		a.Exec("view.right")
@@ -99,13 +99,13 @@ func TestHistoryFilter(t *testing.T) {
 	waitHist("只当前分支", all...)
 
 	// 文件树右键：目录历史只看动过 docs 的提交；文件历史跟着重命名往前找到 a.txt 的提交
-	a.ShowSidebar(workspace.ModeFiles)
-	a.EnsureFiles(r)
+	a.Ed().ShowSidebar(workspace.ModeFiles)
+	a.Tree().EnsureFiles(r)
 	wait("文件树", func() bool { return r.Files.Loaded && tt.HasText("docs") })
 	mustRightClickRow(t, tt, "docs", "更多", "查看目录历史")
 	waitHist("目录历史", "挪 a")
 	mustText(t, tt, "文件历史：docs")
-	a.ToggleDir(r, "docs")
+	a.Tree().ToggleDir(r, "docs")
 	wait("展开 docs", func() bool { return tt.HasText("a.txt") })
 	mustRightClickRow(t, tt, "a.txt", "查看文件历史")
 	waitHist("文件历史", "挪 a", "改 a", "初始提交")
@@ -153,7 +153,7 @@ func TestHistoryAgentFilter(t *testing.T) {
 	ws := testutil.Workspace(t, repo.Root)
 	a, tt, wait := newUI(t, ws, "")
 	r := a.Ws.Repos[0]
-	a.RefreshRepo(r, app.WhyManual)
+	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	if !uitest.RightBar(a) {
 		a.Exec("view.right")
@@ -177,8 +177,8 @@ func TestHistoryAgentFilter(t *testing.T) {
 
 	pickHistFilter(t, tt, "只看 agent 写的")
 	waitHist("只看 agent", "改样式", "修登录")
-	if !a.HistFiltered(r) || a.HistGraph(r) {
-		t.Errorf("只看 agent 时 HistFiltered=%v HistGraph=%v", a.HistFiltered(r), a.HistGraph(r))
+	if !a.Hist().HistFiltered(r) || a.Hist().HistGraph(r) {
+		t.Errorf("只看 agent 时 HistFiltered=%v HistGraph=%v", a.Hist().HistFiltered(r), a.Hist().HistGraph(r))
 	}
 
 	// 和搜索叠加
@@ -197,17 +197,17 @@ func TestHistoryAgentFilter(t *testing.T) {
 	}
 
 	// 所有仓库里也只看 agent 的
-	a.SetHistAll(true)
+	a.Hist().SetHistAll(true)
 	wait("所有仓库", func() bool {
 		tt.Frame()
-		return a.AllHistDone() && !a.AllHistLoading() && app.AllHistShown(a.AllHistRows()) == 2
+		return a.Hist().AllHistDone() && !a.Hist().AllHistLoading() && app.AllHistShown(a.Hist().AllHistRows()) == 2
 	})
-	a.SetHistAll(false)
+	a.Hist().SetHistAll(false)
 	tt.Frame()
 
 	pickHistFilter(t, tt, "只看 agent 写的")
 	waitHist("关掉只看 agent", all...)
-	if !a.HistGraph(r) {
+	if !a.Hist().HistGraph(r) {
 		t.Error("关掉只看 agent 后提交图没回来")
 	}
 }

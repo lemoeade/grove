@@ -14,11 +14,11 @@ import (
 // 不为空就提示原因、不执行——菜单开着的时候状态可能已经变了（监听刷新、另一个 agent 刚推送）。
 
 // Blocked 是"点时再查一次"：why 不空时提示原因、返回真（调用方别再往下做）。
-func (a *App) Blocked(why string) bool {
+func (om OpsMod) Blocked(why string) bool {
 	if why == "" {
 		return false
 	}
-	a.Ws.Toast = why
+	om.a.Ws.Toast = why
 	return true
 }
 
@@ -370,8 +370,8 @@ func ResetWhy(r *Repo, cm git.Commit) string {
 }
 
 // RebaseWhy 是从 cm 开始交互式变基不能做的原因（RebaseRange 的 why）。
-func (a *App) RebaseWhy(r *Repo, cm git.Commit) string {
-	_, why := a.RebaseRange(r, cm)
+func (om OpsMod) RebaseWhy(r *Repo, cm git.Commit) string {
+	_, why := om.a.Hist().RebaseRange(r, cm)
 	return why
 }
 

@@ -40,44 +40,44 @@ const (
 )
 
 // startReadyLog 在第一个窗口的 Start 里调：进程记了启动时刻、还没打过时开始等。
-func (a *App) startReadyLog() {
-	if Launched.IsZero() || launchLogged || len(a.Ws.Repos) == 0 {
+func (rm ReposMod) startReadyLog() {
+	if Launched.IsZero() || launchLogged || len(rm.a.Ws.Repos) == 0 {
 		return
 	}
 	launchLogged = true
-	a.Ws.life.ready = &readyLog{win: time.Since(Launched), repos: map[*Repo]*repoReady{}}
+	rm.a.Ws.life.ready = &readyLog{win: time.Since(Launched), repos: map[*Repo]*repoReady{}}
 }
 
-func (a *App) readyOf(r *Repo) *repoReady {
-	if a.Ws.life.ready == nil {
+func (rm ReposMod) readyOf(r *Repo) *repoReady {
+	if rm.a.Ws.life.ready == nil {
 		return nil
 	}
-	rr := a.Ws.life.ready.repos[r]
+	rr := rm.a.Ws.life.ready.repos[r]
 	if rr == nil {
 		rr = &repoReady{}
-		a.Ws.life.ready.repos[r] = rr
+		rm.a.Ws.life.ready.repos[r] = rr
 	}
 	return rr
 }
 
 // readyAsk 是启动时开始读 r 的树 / 空目录 / 历史（step）：全部就绪要等它读完。读完过的不再等。
-func (a *App) readyAsk(r *Repo, step int) {
-	if rr := a.readyOf(r); rr != nil && rr.done&step == 0 {
+func (rm ReposMod) readyAsk(r *Repo, step int) {
+	if rr := rm.readyOf(r); rr != nil && rr.done&step == 0 {
 		rr.asked |= step
 	}
 }
 
 // readyStatus 是 r 第一次读完状态，用了 d。
-func (a *App) readyStatus(r *Repo, d time.Duration) {
-	if rr := a.readyOf(r); rr != nil && !rr.statusDone {
+func (rm ReposMod) readyStatus(r *Repo, d time.Duration) {
+	if rr := rm.readyOf(r); rr != nil && !rr.statusDone {
 		rr.statusDone, rr.status = true, d
-		a.readyCheck()
+		rm.readyCheck()
 	}
 }
 
 // readyTreeDone 是 r 的文件列表第一次读完：files 个文件、files.exclude 去掉了 hidden 个；scan 是接着要整棵找空目录。
-func (a *App) readyTreeDone(r *Repo, d time.Duration, files, hidden int, scan bool) {
-	rr := a.readyOf(r)
+func (rm ReposMod) readyTreeDone(r *Repo, d time.Duration, files, hidden int, scan bool) {
+	rr := rm.readyOf(r)
 	if rr == nil || rr.done&readyTree != 0 {
 		return
 	}
@@ -86,12 +86,12 @@ func (a *App) readyTreeDone(r *Repo, d time.Duration, files, hidden int, scan bo
 	if scan {
 		rr.asked |= readyEmpty
 	}
-	a.readyCheck()
+	rm.readyCheck()
 }
 
 // readyStep 是 r 的空目录或历史（step）第一次读完，用了 d。
-func (a *App) readyStep(r *Repo, step int, d time.Duration) {
-	rr := a.readyOf(r)
+func (rm ReposMod) readyStep(r *Repo, step int, d time.Duration) {
+	rr := rm.readyOf(r)
 	if rr == nil || rr.done&step != 0 {
 		return
 	}
@@ -102,23 +102,23 @@ func (a *App) readyStep(r *Repo, step int, d time.Duration) {
 	case readyHist:
 		rr.hist = d
 	}
-	a.readyCheck()
+	rm.readyCheck()
 }
 
 // readyCheck 是都读完了没有：每个仓库的状态、开始读了的树 / 空目录 / 历史。读完了打出来，不再等。
-func (a *App) readyCheck() {
-	rl := a.Ws.life.ready
+func (rm ReposMod) readyCheck() {
+	rl := rm.a.Ws.life.ready
 	if rl == nil {
 		return
 	}
-	for _, r := range a.Ws.Repos {
+	for _, r := range rm.a.Ws.Repos {
 		rr := rl.repos[r]
 		if rr == nil || !rr.statusDone || rr.asked&^rr.done != 0 {
 			return
 		}
 	}
-	a.Ws.life.ready = nil
-	for _, r := range a.Ws.Repos {
+	rm.a.Ws.life.ready = nil
+	for _, r := range rm.a.Ws.Repos {
 		readyLogf("%s", readyLine(r.Name, rl.repos[r]))
 	}
 	readyLogf("全部就绪 %d ms（窗口 %d ms）", time.Since(Launched).Milliseconds(), rl.win.Milliseconds())

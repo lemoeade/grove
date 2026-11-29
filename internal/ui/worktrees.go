@@ -17,24 +17,28 @@ import (
 // 每行是 Git 栏列表里能选中的一行：单击或 ↑↓ 停上去在右栏看它的分支历史，双击或回车在工作区中打开，
 // 右键是锁定 / 移除 / 清理之类。
 
-// worktreesHeaderActs 是 worktreesHeader 要应用做的事（*app.App 满足它）。
-type worktreesHeaderActs interface {
+// worktreesHeaderGitActs 是 worktreesHeader 要Git 面板模块做的事（app.GitMod 满足它）。
+type worktreesHeaderGitActs interface {
 	HoverGitRow(i int)
-	NewWorktree(r *app.Repo)
-	PruneWorktrees(r *app.Repo)
-	RefreshWorktrees(r *app.Repo)
 	ToggleWorktrees(r *app.Repo)
 	WtGroupTop(r *app.Repo) (app.WtState, bool)
 }
 
+// worktreesHeaderWtActs 是 worktreesHeader 要工作树模块做的事（app.WtMod 满足它）。
+type worktreesHeaderWtActs interface {
+	NewWorktree(r *app.Repo)
+	PruneWorktrees(r *app.Repo)
+	RefreshWorktrees(r *app.Repo)
+}
+
 // worktreesHeader 是工作树组头（高 26）：箭头、"工作树"、个数，和已暂存 / 改动两组一样；收起时右边放组里
 // 最需要你的那一档的符号（等你 / 运行中 / 可合并，没有就不放），右边是新建和更多。
-func worktreesHeader(ws *wsView, act worktreesHeaderActs, row wui.ListRow, cr app.ChangeRow) {
+func worktreesHeader(ws *wsView, actGit worktreesHeaderGitActs, actWt worktreesHeaderWtActs, row wui.ListRow, cr app.ChangeRow) {
 	c := row.Context
 	r := cr.Repo
 	open := r.WtShown()
-	foldHeader(ws, act.HoverGitRow, row, 26, cr.Title, false, strconv.Itoa(cr.Count), open, func() { act.ToggleWorktrees(r) }, func() {}, func(bool) {
-		if top, ok := act.WtGroupTop(r); ok && !open {
+	foldHeader(ws, actGit.HoverGitRow, row, 26, cr.Title, false, strconv.Itoa(cr.Count), open, func() { actGit.ToggleWorktrees(r) }, func() {}, func(bool) {
+		if top, ok := actGit.WtGroupTop(r); ok && !open {
 			wui.Box(c.Key("top")).Size(16, 16).AlignItems(wui.Center).Justify(wui.Center).Shrink(0).Children(func() {
 				wtMark(c, top)
 			})
@@ -43,13 +47,15 @@ func worktreesHeader(ws *wsView, act worktreesHeaderActs, row wui.ListRow, cr ap
 			wui.Spinner(c)
 		}
 		squareButton(c, iconPlus, i18n.T("新建工作树…"), app.Tip(i18n.T("新建工作树…（git worktree add）"), "git.newWorktree"),
-			toolSize, iconRow, r.Err != nil || !r.Loaded, func() { act.NewWorktree(r) })
+			toolSize, iconRow, r.Err != nil || !r.Loaded, func() { actWt.NewWorktree(r) })
 		more := wui.ButtonBase(c).Label(i18n.T("工作树操作")).Size(toolSize, toolSize).Tooltip(i18n.T("更多工作树操作"))
 		fg := toolStyle(c, more, false, false)
 		more.Children(func() {
 			wui.Icon(c, iconMore).FontSize(iconRow).TextColor(fg)
 		})
-		menuButton(ws, c, more, menuOwner{"worktrees", r.Root}, func(m menu) { worktreesMenu(act.PruneWorktrees, act.RefreshWorktrees, act.ToggleWorktrees, m, r) })
+		menuButton(ws, c, more, menuOwner{"worktrees", r.Root}, func(m menu) {
+			worktreesMenu(actWt.PruneWorktrees, actWt.RefreshWorktrees, actGit.ToggleWorktrees, m, r)
+		})
 	}, nil, nil)
 }
 
@@ -83,26 +89,26 @@ func worktreeRow(a *app.App, row wui.ListRow, r *app.Repo, w app.Worktree, g *gi
 	if sel {
 		muted = t.AccentText.Alpha(0.75)
 	}
-	ag := a.WtAgent(r, w)
+	ag := a.Term().WtAgent(r, w)
 	info := r.Wt.Info[w.Path]
 	st := app.WtStateOf(ag.State, w, info)
 	el := wui.Row(c).Height(28).Padding(0, 6, 0, 26).Gap(6).AlignItems(wui.Center).Radius(6).
 		Tooltip(wtTip(w, st))
-	ctxMenuRow(wsOf(a), c, row, el, menuOwner{"worktree", r.Root + "\x00" + w.Path}, func(m menu) { worktreeMenu(a.W.Proc, a.W.Hooks(), a, m, r, w) })
+	ctxMenuRow(wsOf(a), c, row, el, menuOwner{"worktree", r.Root + "\x00" + w.Path}, func(m menu) { worktreeMenu(a.W.Proc, a.W.Hooks(), a.Wt(), a.Term(), a.Hist(), m, r, w) })
 	hover := el.Hovered()
 	if hover {
-		a.HoverGitRow(row.Index)
+		a.Git().HoverGitRow(row.Index)
 	}
 	switch {
 	case el.RowDoubleClicked(): // 单击由列表选中（OnChangeSelected，展开）
-		a.OpenWorktree(w)
+		a.Wt().OpenWorktree(w)
 	case el.RowClicked() && !w.Main: // 点已经选着的那行：展开着就收起、收着就展开（点别的行是列表去选中）
-		g.again = func() { a.ToggleWorktree(r, w) }
+		g.again = func() { a.Git().ToggleWorktree(r, w) }
 	}
 	if st == app.WtMerged {
 		el.Opacity(0.5)
 	}
-	if !sel && a.WtExpanded(r, w) && !w.Main { // 展开着：强调色 20% 的底加左边 3px 的竖条
+	if !sel && a.Git().WtExpanded(r, w) && !w.Main { // 展开着：强调色 20% 的底加左边 3px 的竖条
 		el.Background(t.Accent.Alpha(0.2)).BorderWidth(0, 0, 0, 3).BorderColor(t.Accent)
 	} else if !sel && r.Hist.At.Path == w.Path {
 		el.Background(t.Accent.Alpha(0.12))
@@ -118,7 +124,7 @@ func worktreeRow(a *app.App, row wui.ListRow, r *app.Repo, w app.Worktree, g *gi
 		if w.Main {
 			wui.Icon(c, iconHome).FontSize(iconInline).TextColor(muted).Shrink(0).Label(i18n.T("主工作树")).Tooltip(i18n.T("主工作树"))
 		}
-		if a.WtRepo(w) != nil {
+		if a.Wt().WtRepo(w) != nil {
 			tip := i18n.T("已经是工作区里的一段：双击跳过去")
 			wui.Icon(c, iconLink).FontSize(iconInline).TextColor(muted).Shrink(0).Label(i18n.T("已打开")).Tooltip(tip)
 		}
@@ -130,10 +136,10 @@ func worktreeRow(a *app.App, row wui.ListRow, r *app.Repo, w app.Worktree, g *gi
 			wui.Icon(c, iconLock).FontSize(iconInline).TextColor(muted).Shrink(0).Tooltip(tip).Label(tip)
 		}
 		wui.Spacer(c).Grow(1)
-		if showActions(wsOf(a), row, hover) && wtActions(a.GoToPane, a.RemoveWorktree, a.ReviewWorktree, c, r, w, st, ag, g.do) {
+		if showActions(wsOf(a), row, hover) && wtActions(a.Term().GoToPane, a.Wt().RemoveWorktree, a.Git().ReviewWorktree, c, r, w, st, ag, g.do) {
 			return
 		}
-		wtTrailing(a.Now, c, r, w, st, ag, info, sel, muted)
+		wtTrailing(a.Git().Now, c, r, w, st, ag, info, sel, muted)
 	})
 }
 
@@ -198,33 +204,41 @@ func wtActions(goToPane func(r *app.Repo, tab *app.TermTab, p *app.TermPane), re
 	return any
 }
 
-// worktreeMenuActs 是 worktreeMenu 要应用做的事（*app.App 满足它）。
-type worktreeMenuActs interface {
+// worktreeMenuWtActs 是 worktreeMenu 要工作树模块做的事（app.WtMod 满足它）。
+type worktreeMenuWtActs interface {
 	LockWorktree(r *app.Repo, w app.Worktree)
-	NewTerminal(r *app.Repo, dir string)
 	OpenWorktree(w app.Worktree)
 	PruneWorktrees(r *app.Repo)
 	RemoveWorktree(r *app.Repo, w app.Worktree)
-	ShowWorktreeHistory(r *app.Repo, w app.Worktree)
 	UnlockWorktree(r *app.Repo, w app.Worktree)
 	WtRepo(w app.Worktree) *app.Repo
 }
 
+// worktreeMenuTermActs 是 worktreeMenu 要终端模块做的事（app.TermMod 满足它）。
+type worktreeMenuTermActs interface {
+	NewTerminal(r *app.Repo, dir string)
+}
+
+// worktreeMenuHistActs 是 worktreeMenu 要历史模块做的事（app.HistMod 满足它）。
+type worktreeMenuHistActs interface {
+	ShowWorktreeHistory(r *app.Repo, w app.Worktree)
+}
+
 // worktreeMenu 是一个工作树的右键菜单；主工作树只有打开、终端、访达、复制路径。
-func worktreeMenu(proc *app.Process, host *app.Host, act worktreeMenuActs, m menu, r *app.Repo, w app.Worktree) {
+func worktreeMenu(proc *app.Process, host *app.Host, actWt worktreeMenuWtActs, actTerm worktreeMenuTermActs, actHist worktreeMenuHistActs, m menu, r *app.Repo, w app.Worktree) {
 	open := i18n.T("在工作区中打开")
-	if act.WtRepo(w) != nil {
+	if actWt.WtRepo(w) != nil {
 		open = i18n.T("跳到区块")
 	}
-	if m.Item(open).Disabled(w.Bare || w.Prunable && act.WtRepo(w) == nil).Chosen() {
-		act.OpenWorktree(w)
+	if m.Item(open).Disabled(w.Bare || w.Prunable && actWt.WtRepo(w) == nil).Chosen() {
+		actWt.OpenWorktree(w)
 	}
 	if !w.Main && m.Item(i18n.T("查看分支历史")).Checked(r.Hist.At.Path == w.Path).Disabled(w.Head == "").Chosen() {
-		act.ShowWorktreeHistory(r, w)
+		actHist.ShowWorktreeHistory(r, w)
 	}
 	m.Separator()
 	if m.Item(i18n.T("在此打开终端")).Disabled(w.Prunable).Chosen() {
-		act.NewTerminal(r, w.Path)
+		actTerm.NewTerminal(r, w.Path)
 	}
 	if m.Item(i18n.T("在 Finder 中显示")).Disabled(w.Prunable).Chosen() {
 		host.InFinder(w.Path)
@@ -238,16 +252,16 @@ func worktreeMenu(proc *app.Process, host *app.Host, act worktreeMenuActs, m men
 	m.Separator()
 	if w.Locked {
 		if m.Item(i18n.T("解锁")).Chosen() {
-			act.UnlockWorktree(r, w)
+			actWt.UnlockWorktree(r, w)
 		}
 	} else if m.Item(i18n.T("锁定…")).Chosen() {
-		act.LockWorktree(r, w)
+		actWt.LockWorktree(r, w)
 	}
 	if whyItem(m, i18n.T("移除工作树…"), app.RemoveWorktreeWhy(r, w)).Danger().Chosen() {
-		act.RemoveWorktree(r, w)
+		actWt.RemoveWorktree(r, w)
 	}
 	if w.Prunable && m.Item(i18n.T("清理")).Chosen() {
-		act.PruneWorktrees(r)
+		actWt.PruneWorktrees(r)
 	}
 }
 
@@ -313,18 +327,18 @@ func linkedTag(c *wui.Context, r *app.Repo, onAccent bool) {
 func worktreeDialog(a *app.App, c *wui.Context, d *app.WorktreeDialog) {
 	r := d.Repo
 	if r == nil || a.RepoFor(r.Root) != r {
-		a.Dismiss(d)
+		a.Win().Dismiss(d)
 		return
 	}
 	var o dialogOpts
 	var body, footer func()
 	switch d.Kind {
 	case app.WtNew:
-		o, body, footer = newWorktreeDlg(a, c, d, r)
+		o, body, footer = newWorktreeDlg(a.Wt(), a.Win(), c, d, r)
 	case app.WtLock:
-		o, body, footer = lockWorktreeDlg(a.Dismiss, a.DoLockWorktree, c, d)
+		o, body, footer = lockWorktreeDlg(a.Win().Dismiss, a.Wt().DoLockWorktree, c, d)
 	case app.WtRemove:
-		o, body, footer = removeWorktreeDlg(a.Dismiss, a.DoRemoveWorktree, a.Shown, c, d, r)
+		o, body, footer = removeWorktreeDlg(a.Win().Dismiss, a.Wt().DoRemoveWorktree, a.Win().Shown, c, d, r)
 	}
 	if len(a.Ws.Repos) > 1 && d.Kind != app.WtNew { // 新建的说明里有仓库名
 		o.Repo = r.Name
@@ -333,14 +347,13 @@ func worktreeDialog(a *app.App, c *wui.Context, d *app.WorktreeDialog) {
 	open := true
 	dialogFrame(c, &open, o, body, footer)
 	if !open {
-		a.Dismiss(d)
+		a.Win().Dismiss(d)
 	}
 }
 
-// newWorktreeDlgActs 是 newWorktreeDlg 要应用做的事（*app.App 满足它）。
-type newWorktreeDlgActs interface {
+// newWorktreeDlgWtActs 是 newWorktreeDlg 要工作树模块做的事（app.WtMod 满足它）。
+type newWorktreeDlgWtActs interface {
 	CreateWorktree()
-	Dismiss(d app.Dialog)
 	WtCanCreate() bool
 	WtDirEdited()
 	WtDirExists() bool
@@ -349,14 +362,19 @@ type newWorktreeDlgActs interface {
 	WtSetNewBranch(on bool)
 }
 
+// newWorktreeDlgWinActs 是 newWorktreeDlg 要窗口模块做的事（app.WinMod 满足它）。
+type newWorktreeDlgWinActs interface {
+	Dismiss(d app.Dialog)
+}
+
 // newWorktreeDlg 是"新建工作树"：新分支（名字、起点）或已有的本地分支，目录（默认跟着分支名），建好后打开的勾。
 // 名字、目录框里 ⏎ 是新建（以前只能点按钮）。
-func newWorktreeDlg(act newWorktreeDlgActs, c *wui.Context, d *app.WorktreeDialog, r *app.Repo) (dialogOpts, func(), func()) {
+func newWorktreeDlg(actWt newWorktreeDlgWtActs, actWin newWorktreeDlgWinActs, c *wui.Context, d *app.WorktreeDialog, r *app.Repo) (dialogOpts, func(), func()) {
 	t := c.Theme()
 	o := dialogOpts{Title: i18n.T("新建工作树"), Note: i18n.Tf("给 %s 再检出一份，在另一个目录里同时改另一个分支", r.Name), Hint: i18n.T("新建")}
 	submitted := func(in wui.Element) {
-		if in.Submitted() && act.WtCanCreate() {
-			act.CreateWorktree()
+		if in.Submitted() && actWt.WtCanCreate() {
+			actWt.CreateWorktree()
 		}
 	}
 	body := func() {
@@ -366,13 +384,13 @@ func newWorktreeDlg(act newWorktreeDlgActs, c *wui.Context, d *app.WorktreeDialo
 			mode = 0
 		}
 		if segTabs(c, &mode, seg{label: i18n.T("新分支")}, seg{label: i18n.T("已有分支")}).Label(i18n.T("分支从哪来")).Changed() {
-			act.WtSetNewBranch(mode == 0)
+			actWt.WtSetNewBranch(mode == 0)
 		}
 		if d.NewBranch {
 			dlgField(c, i18n.T("分支名"), "", func() {
 				in := dlgInput(c, wui.TextInput(c, in.Name).Placeholder(i18n.T("如 wt/fix-io")).Label(i18n.T("分支名")).AutoFocus())
 				if in.Changed() {
-					act.WtDirFollow()
+					actWt.WtDirFollow()
 				}
 				submitted(in)
 			})
@@ -393,7 +411,7 @@ func newWorktreeDlg(act newWorktreeDlgActs, c *wui.Context, d *app.WorktreeDialo
 					if sel == head {
 						base = ""
 					}
-					act.WtSetBase(base)
+					actWt.WtSetBase(base)
 				}
 			})
 		} else {
@@ -404,7 +422,7 @@ func newWorktreeDlg(act newWorktreeDlgActs, c *wui.Context, d *app.WorktreeDialo
 					return
 				}
 				if wui.Select(c, in.Existing, free).Label(i18n.T("分支")).FontSize(bodyFont).TextColor(t.Text).Changed() {
-					act.WtDirFollow()
+					actWt.WtDirFollow()
 				}
 			})
 		}
@@ -413,27 +431,27 @@ func newWorktreeDlg(act newWorktreeDlgActs, c *wui.Context, d *app.WorktreeDialo
 		case dir == "":
 		case !filepath.IsAbs(dir):
 			dirErr = i18n.T("要写绝对路径")
-		case act.WtDirExists():
+		case actWt.WtDirExists():
 			dirErr = i18n.T("这个目录已经有了")
 		}
 		dlgField(c, i18n.T("目录"), dirErr, func() {
 			in := dlgInput(c, wui.TextInput(c, in.Dir).Label(i18n.T("目录")))
 			if in.Changed() {
-				act.WtDirEdited()
+				actWt.WtDirEdited()
 			}
 			submitted(in)
 		})
 		wui.Checkbox(c, in.OpenAfter, i18n.T("建好后在工作区中打开")).FontSize(noteFont)
-		if act.WtCanCreate() {
+		if actWt.WtCanCreate() {
 			dlgCommand(c, newWorktreeCmd(d))
 		}
 	}
 	footer := func() {
 		if dlgButton(c, i18n.T("取消"), btnPlain, false, false) {
-			act.Dismiss(d)
+			actWin.Dismiss(d)
 		}
-		if dlgButton(c, i18n.T("新建"), btnPrimary, !act.WtCanCreate(), false) {
-			act.CreateWorktree()
+		if dlgButton(c, i18n.T("新建"), btnPrimary, !actWt.WtCanCreate(), false) {
+			actWt.CreateWorktree()
 		}
 	}
 	return o, body, footer

@@ -13,15 +13,15 @@ func searchMenuCommands() []*Command {
 	cmd, shift := ui.Cmd, ui.Shift
 	return []*Command{
 		{ID: "view.search", Title: "搜索", Group: "视图", Mods: shift | cmd, Key: ui.KeyF,
-			Checked: sidebarIs(workspace.ModeSearch), Run: (*App).ShowSearch},
-		{ID: "view.replace", Title: "搜索并替换", Group: "视图", Mods: shift | cmd, Key: ui.KeyH, Run: (*App).ShowReplace},
+			Checked: sidebarIs(workspace.ModeSearch), Run: func(a *App) { a.Search().ShowSearch() }},
+		{ID: "view.replace", Title: "搜索并替换", Group: "视图", Mods: shift | cmd, Key: ui.KeyH, Run: func(a *App) { a.Search().ShowReplace() }},
 		{ID: "search.replaceAll", Title: "全部替换…", Group: "视图",
 			Enabled: func(a *App) bool { s := &a.Ws.Search; return s.Replacing && s.CanReplace() && len(s.Rows) > 0 },
-			Run:     (*App).ReplaceAll},
+			Run:     func(a *App) { a.Search().ReplaceAll() }},
 		{ID: "search.undoReplace", Title: "撤销上次替换或重构…", Group: "视图",
-			Enabled: func(a *App) bool { return a.Ws.Search.CanUndoReplace() }, Run: (*App).UndoReplace},
+			Enabled: func(a *App) bool { return a.Ws.Search.CanUndoReplace() }, Run: func(a *App) { a.Search().UndoReplace() }},
 		{ID: "search.openInEditor", Title: "在编辑器里打开搜索结果", Group: "视图",
-			Enabled: func(a *App) bool { return a.Ws.Search.CanOpenSearchEditor() }, Run: (*App).OpenSearchEditor},
+			Enabled: func(a *App) bool { return a.Ws.Search.CanOpenSearchEditor() }, Run: func(a *App) { a.Search().OpenSearchEditor() }},
 	}
 }
 

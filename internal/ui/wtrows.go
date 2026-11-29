@@ -82,7 +82,7 @@ func shortDur(d time.Duration) string {
 	return strconv.Itoa(int(d/(24*time.Hour))) + "d"
 }
 
-// wtSummaryRowActs 是 wtSummaryRow 要应用做的事（*app.App 满足它）。
+// wtSummaryRowActs 是 wtSummaryRow 要Git 面板模块做的事（app.GitMod 满足它）。
 type wtSummaryRowActs interface {
 	HoverGitRow(i int)
 	MergeWorktree(r *app.Repo, w app.Worktree)
@@ -155,27 +155,31 @@ func wtFileRow(set *workspace.Settings, hoverGitRow func(i int), onChangeSelecte
 	})
 }
 
-// wtTermRowActs 是 wtTermRow 要应用做的事（*app.App 满足它）。
-type wtTermRowActs interface {
+// wtTermRowTermActs 是 wtTermRow 要终端模块做的事（app.TermMod 满足它）。
+type wtTermRowTermActs interface {
 	GoToPane(r *app.Repo, tab *app.TermTab, p *app.TermPane)
-	HoverGitRow(i int)
-	Now() time.Time
 	WtAgent(r *app.Repo, w app.Worktree) app.AgentState
 }
 
+// wtTermRowGitActs 是 wtTermRow 要Git 面板模块做的事（app.GitMod 满足它）。
+type wtTermRowGitActs interface {
+	HoverGitRow(i int)
+	Now() time.Time
+}
+
 // wtTermRow 是展开的工作树上 agent 的终端：终端图标、前台进程名，做完了（空闲）是绿勾，加多久以前；点它跳到那个终端。
-func wtTermRow(act wtTermRowActs, row wui.ListRow, cr app.ChangeRow, g *gitFrame) {
+func wtTermRow(actTerm wtTermRowTermActs, actGit wtTermRowGitActs, row wui.ListRow, cr app.ChangeRow, g *gitFrame) {
 	c := row.Context
 	t := c.Theme()
-	ag := act.WtAgent(cr.Repo, cr.Wt)
+	ag := actTerm.WtAgent(cr.Repo, cr.Wt)
 	el := wui.Row(c).Height(26).Padding(0, 8, 0, 48).Gap(6).AlignItems(wui.Center).Cursor(wui.CursorPointer).Radius(6).
 		Label(i18n.T("跳到终端")).Tooltip(i18n.T("跳到这个工作树上的 agent 终端"))
 	if el.Hovered() {
-		act.HoverGitRow(row.Index)
+		actGit.HoverGitRow(row.Index)
 		el.Background(toolFill(t, 0.06))
 	}
 	if el.Clicked() && ag.Pane != nil {
-		g.do(func() { act.GoToPane(ag.Repo, ag.Tab, ag.Pane) })
+		g.do(func() { actTerm.GoToPane(ag.Repo, ag.Tab, ag.Pane) })
 	}
 	el.Children(func() {
 		wui.Icon(c, iconTerminal).FontSize(iconRow).TextColor(t.TextMuted).Shrink(0)
@@ -192,7 +196,7 @@ func wtTermRow(act wtTermRowActs, row wui.ListRow, cr app.ChangeRow, g *gitFrame
 		}
 		wui.Spacer(c).Grow(1)
 		if s := ag.Since(); !s.IsZero() {
-			wui.Text(c, shortDur(act.Now().Sub(s))).FontSize(sideSub).TextColor(t.TextMuted).SingleLine().FontFeatures("tnum")
+			wui.Text(c, shortDur(actGit.Now().Sub(s))).FontSize(sideSub).TextColor(t.TextMuted).SingleLine().FontFeatures("tnum")
 		}
 	})
 }

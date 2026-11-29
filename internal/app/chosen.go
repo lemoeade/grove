@@ -30,16 +30,16 @@ const OpenAsk = 20
 
 // ChosenRows 是文件树里选中的行，按显示的顺序；只算看得见的（收起的目录里、筛掉的、移走的不算），
 // 说明行和输入框不算。一行都没选（还没点过）就是光标那一行。
-func (a *App) ChosenRows() []TreeRow {
+func (tr TreeMod) ChosenRows() []TreeRow {
 	var out []TreeRow
-	if a.Ws.Tree.Chosen.Len() == 0 {
-		if row, ok := a.TreeRowAt(a.Ws.Tree.Sel); ok && row.Note == "" && !row.Edit {
+	if tr.a.Ws.Tree.Chosen.Len() == 0 {
+		if row, ok := tr.TreeRowAt(tr.a.Ws.Tree.Sel); ok && row.Note == "" && !row.Edit {
 			out = append(out, row)
 		}
 		return out
 	}
-	for _, row := range a.TreeRows() {
-		if row.Note == "" && !row.Edit && a.Ws.Tree.Chosen.Has(row.Key()) {
+	for _, row := range tr.TreeRows() {
+		if row.Note == "" && !row.Edit && tr.a.Ws.Tree.Chosen.Has(row.Key()) {
 			out = append(out, row)
 		}
 	}
@@ -59,48 +59,48 @@ func actOn[T any](row T, inChosen bool, chosen func() []T) []T {
 }
 
 // MenuRows 是右键 row 弹的菜单（拖 row）作用于哪些行，见 actOn。
-func (a *App) MenuRows(row TreeRow) []TreeRow {
-	return actOn(row, a.Ws.Tree.Chosen.Has(row.Key()), a.ChosenRows)
+func (tr TreeMod) MenuRows(row TreeRow) []TreeRow {
+	return actOn(row, tr.a.Ws.Tree.Chosen.Has(row.Key()), tr.ChosenRows)
 }
 
 // ClearTreeSel 是点了文件树行下面的空白处：一行也不选（光标也去掉），键盘留在树上。
-func (a *App) ClearTreeSel() {
-	a.Ws.Tree.Sel = -1
-	a.Ws.Tree.Chosen.Clear()
-	a.RequestFocus(FocusFiles)
-	a.Ws.Tree.click.anchor, a.Ws.Tree.click.own = FileKey{}, true // 之后的 ⇧点只选那一行
+func (tr TreeMod) ClearTreeSel() {
+	tr.a.Ws.Tree.Sel = -1
+	tr.a.Ws.Tree.Chosen.Clear()
+	tr.a.Win().RequestFocus(FocusFiles)
+	tr.a.Ws.Tree.click.anchor, tr.a.Ws.Tree.click.own = FileKey{}, true // 之后的 ⇧点只选那一行
 }
 
 // ClearTreeChosen 是文件树里的 Esc：不再多选，只留光标那行。
-func (a *App) ClearTreeChosen() {
-	if a.Ws.Tree.Chosen.Len() > 1 {
-		a.chooseOnly(a.Ws.Tree.Sel)
+func (tr TreeMod) ClearTreeChosen() {
+	if tr.a.Ws.Tree.Chosen.Len() > 1 {
+		tr.chooseOnly(tr.a.Ws.Tree.Sel)
 	}
 }
 
 // chooseOnly 把选中换成第 i 行（应用自己选的：显示文件、新建、重命名之后，键盘 ← →）；-1 清掉。⇧点从它选起。
-func (a *App) chooseOnly(i int) {
-	a.Ws.Tree.Chosen.Clear()
-	a.Ws.Tree.click.anchor, a.Ws.Tree.click.own = FileKey{}, true
-	if row, ok := a.TreeRowAt(i); ok {
-		a.Ws.Tree.Chosen.Add(row.Key())
-		a.Ws.Tree.click.anchor = row.Key()
+func (tr TreeMod) chooseOnly(i int) {
+	tr.a.Ws.Tree.Chosen.Clear()
+	tr.a.Ws.Tree.click.anchor, tr.a.Ws.Tree.click.own = FileKey{}, true
+	if row, ok := tr.TreeRowAt(i); ok {
+		tr.a.Ws.Tree.Chosen.Add(row.Key())
+		tr.a.Ws.Tree.click.anchor = row.Key()
 	}
 }
 
 // OpenRows 把 rows 里的文件都开成固定标签（目录、仓库行跳过），多于 OpenAsk 个先问。
-func (a *App) OpenRows(rows []TreeRow) {
+func (tr TreeMod) OpenRows(rows []TreeRow) {
 	rows = slices.DeleteFunc(slices.Clone(rows), func(row TreeRow) bool { return row.Dir || row.Sub != 0 }) // 子模块不是文件
 	open := func() {
 		for _, row := range rows {
-			a.OpenFile(row.Repo, row.Path, true)
+			tr.a.Ed().OpenFile(row.Repo, row.Path, true)
 		}
 		if len(rows) > 0 {
-			a.UseRepo(rows[len(rows)-1].Repo)
+			tr.a.UseRepo(rows[len(rows)-1].Repo)
 		}
 	}
 	if len(rows) > OpenAsk {
-		a.Ask(i18n.Tn("打开 %d 个文件？", len(rows)), i18n.T("每个文件开一个标签。"), i18n.T("打开"), open)
+		tr.a.Ask(i18n.Tn("打开 %d 个文件？", len(rows)), i18n.T("每个文件开一个标签。"), i18n.T("打开"), open)
 		return
 	}
 	open()
@@ -108,33 +108,33 @@ func (a *App) OpenRows(rows []TreeRow) {
 
 // OpenRowsSide 把 rows 里的文件按顺序都在侧边打开（OpenFileSide）：进同一个侧边的组，最后一个是当前标签；
 // 一个标签都没有时就是 OpenRows。多于 OpenAsk 个先问。
-func (a *App) OpenRowsSide(rows []TreeRow) {
+func (tr TreeMod) OpenRowsSide(rows []TreeRow) {
 	rows = slices.DeleteFunc(slices.Clone(rows), func(row TreeRow) bool { return row.Dir || row.Sub != 0 }) // 子模块不是文件
-	if len(a.AllDocs()) == 0 {
-		a.OpenRows(rows)
+	if len(tr.a.Ed().AllDocs()) == 0 {
+		tr.OpenRows(rows)
 		return
 	}
 	open := func() {
-		from, side := a.FocusedGroup(), a.sideOf(a.FocusedGroup())
+		from, side := tr.a.Ed().FocusedGroup(), tr.a.Ed().sideOf(tr.a.Ed().FocusedGroup())
 		for _, row := range rows {
-			_, side = a.openSide(row.Repo, row.Path, from, side)
+			_, side = tr.a.Ed().openSide(row.Repo, row.Path, from, side)
 		}
 		if len(rows) > 0 {
-			a.UseRepo(rows[len(rows)-1].Repo)
+			tr.a.UseRepo(rows[len(rows)-1].Repo)
 		}
 	}
 	if len(rows) > OpenAsk {
-		a.Ask(i18n.Tn("打开 %d 个文件？", len(rows)), i18n.T("每个文件开一个标签。"), i18n.T("打开"), open)
+		tr.a.Ask(i18n.Tn("打开 %d 个文件？", len(rows)), i18n.T("每个文件开一个标签。"), i18n.T("打开"), open)
 		return
 	}
 	open()
 }
 
 // DiffRows 打开 rows 里有改动的文件的 Diff。
-func (a *App) DiffRows(rows []TreeRow) {
+func (tr TreeMod) DiffRows(rows []TreeRow) {
 	for _, row := range rows {
 		if !row.Dir && row.Code != 0 {
-			a.ShowDiffFor(row.Repo, row.Path)
+			tr.a.Ed().ShowDiffFor(row.Repo, row.Path)
 		}
 	}
 }
@@ -178,8 +178,8 @@ func HasLinked(rows []TreeRow) bool {
 }
 
 // linkedToast 是对链接目录里面的行做了写磁盘的事（重命名、删掉、创建副本…）时说的。
-func (a *App) linkedToast() {
-	a.Ws.Toast = i18n.T("链接目录里面的只能打开、复制路径、在访达中显示")
+func (tr TreeMod) linkedToast() {
+	tr.a.Ws.Toast = i18n.T("链接目录里面的只能打开、复制路径、在访达中显示")
 }
 
 // FullPath 是这一行在磁盘上的路径（仓库行是仓库根）。
@@ -188,13 +188,13 @@ func (row TreeRow) FullPath() string {
 }
 
 // RevealRows 在访达里显示 rows：每个目录只显示其中第一项（每显示一次访达就换一次选中，多了只是一串窗口）。
-func (a *App) RevealRows(rows []TreeRow) {
+func (tr TreeMod) RevealRows(rows []TreeRow) {
 	seen := map[string]bool{}
 	for _, row := range rows {
 		p := row.FullPath()
 		if dir := filepath.Dir(p); !seen[dir] {
 			seen[dir] = true
-			a.W.Host.InFinder(p)
+			tr.a.W.Host.InFinder(p)
 		}
 	}
 }
@@ -216,37 +216,37 @@ func RowPaths(rows []TreeRow, rel bool) string {
 }
 
 // RenameChosen 是 F2：恰好选了一个文件或目录时重命名它。
-func (a *App) RenameChosen() {
-	rows := a.ChosenRows()
+func (tr TreeMod) RenameChosen() {
+	rows := tr.ChosenRows()
 	switch {
-	case len(rows) != 1 || a.Ws.Tree.Edit != nil || rows[0].Root:
+	case len(rows) != 1 || tr.a.Ws.Tree.Edit != nil || rows[0].Root:
 	case rows[0].Linked:
-		a.linkedToast()
+		tr.linkedToast()
 	default:
-		a.StartRename(rows[0].Repo, rows[0].Path, rows[0].Dir && !rows[0].DirLink())
+		tr.StartRename(rows[0].Repo, rows[0].Path, rows[0].Dir && !rows[0].DirLink())
 	}
 }
 
 // TrashChosen 是 ⌘⌫：把选中的都移到废纸篓（先确认）；选中里有仓库行就不做。
-func (a *App) TrashChosen() {
-	if a.Ws.Tree.Edit == nil {
-		a.TrashRows(a.ChosenRows())
+func (tr TreeMod) TrashChosen() {
+	if tr.a.Ws.Tree.Edit == nil {
+		tr.TrashRows(tr.ChosenRows())
 	}
 }
 
 // TrashRows 把 rows 移到废纸篓：一项时照旧问"把文件“x”移到废纸篓？"，多项时只问一次、列出前 5 个名字。
 // 选了目录又选了它里面的东西，只移目录。有仓库行就不做（菜单里是灰的）；有链接目录里面的行也不做（说一声）。
 // 指向目录的链接移走的是链接自己。
-func (a *App) TrashRows(rows []TreeRow) {
+func (tr TreeMod) TrashRows(rows []TreeRow) {
 	if len(rows) == 0 || HasRoot(rows) {
 		return
 	}
 	if HasLinked(rows) {
-		a.linkedToast()
+		tr.linkedToast()
 		return
 	}
 	if len(rows) == 1 {
-		a.TrashPath(rows[0].Repo, rows[0].Path, rows[0].Dir && !rows[0].DirLink())
+		tr.TrashPath(rows[0].Repo, rows[0].Path, rows[0].Dir && !rows[0].DirLink())
 		return
 	}
 	rows = outermost(rows)
@@ -255,7 +255,7 @@ func (a *App) TrashRows(rows []TreeRow) {
 		if i < 5 {
 			names = append(names, "  "+path.Base(row.Path))
 		}
-		dirty += a.dirtyUnder(row.Repo, row.Path)
+		dirty += tr.dirtyUnder(row.Repo, row.Path)
 	}
 	if len(rows) > 5 {
 		names = append(names, "  "+i18n.Tf("…还有 %d 项", len(rows)-5))
@@ -264,12 +264,12 @@ func (a *App) TrashRows(rows []TreeRow) {
 	if dirty > 0 {
 		msg += i18n.Tn("\n有 %d 个打开的标签改了没保存，它们会留着。", dirty)
 	}
-	a.Ask(i18n.Tn("把 %d 项移到废纸篓？", len(rows)), msg, i18n.T("移到废纸篓"), func() {
+	tr.a.Ask(i18n.Tn("把 %d 项移到废纸篓？", len(rows)), msg, i18n.T("移到废纸篓"), func() {
 		items := make([]trashItem, len(rows))
 		for i, row := range rows {
 			items[i] = trashItem{row.Repo, row.Path}
 		}
-		a.trashAll(items)
+		tr.trashAll(items)
 	})
 }
 
@@ -281,3 +281,9 @@ func outermost(rows []TreeRow) []TreeRow {
 		})
 	})
 }
+
+// TreeMod 是文件树模块：树的展开和选择、文件操作和撤销、拖放、剪贴板（129 个方法，原来挂在 App 上）。零值不能用：从 App.Tree() 拿。
+type TreeMod struct{ a *App }
+
+// Tree 是文件树模块：树的展开和选择、文件操作和撤销、拖放、剪贴板。
+func (a *App) Tree() TreeMod { return TreeMod{a} }

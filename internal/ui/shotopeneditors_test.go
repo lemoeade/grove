@@ -35,15 +35,15 @@ func TestScreenshotOpenEditors(t *testing.T) {
 	tt.SetScale(2)
 	tt.SetTitleBar(shotBar)
 	r := a.Ws.Repos[0]
-	a.RefreshRepo(r, app.WhyManual)
+	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
-	a.ShowSidebar(workspace.ModeFiles)
+	a.Ed().ShowSidebar(workspace.ModeFiles)
 	uitest.Settings(a).ShowOpenEditors = true
-	a.OpenFile(r, "src/main.go", true)
-	a.ShowDiffFor(r, "src/cart/cart.go")
-	a.CurrentDoc().Pinned = true
-	a.OpenFile(r, "README.md", false)
-	cart := a.OpenFile(r, "src/cart/cart.go", true)
+	a.Ed().OpenFile(r, "src/main.go", true)
+	a.Ed().ShowDiffFor(r, "src/cart/cart.go")
+	a.Ed().CurrentDoc().Pinned = true
+	a.Ed().OpenFile(r, "README.md", false)
+	cart := a.Ed().OpenFile(r, "src/cart/cart.go", true)
 	wait("cart.go 打开", func() bool { tt.Frame(); return uitest.Ready(cart) })
 	mustClick(t, tt, "编辑 cart.go")
 	uitest.Select(cart, 0, 0)
@@ -64,10 +64,10 @@ func TestScreenshotOpenEditors(t *testing.T) {
 	}
 
 	tt.SetDark(false)
-	a.OpenFileSide(r, "notes.txt")
+	a.Ed().OpenFileSide(r, "notes.txt")
 	wait("notes.txt 在第二组", func() bool {
 		tt.Frame()
-		return len(a.Groups()) == 2 && a.CurrentDoc() != nil && a.CurrentDoc().Buf != nil
+		return len(a.Ed().Groups()) == 2 && a.Ed().CurrentDoc() != nil && a.Ed().CurrentDoc().Buf != nil
 	})
 	tt.Move(1, 1)
 	tt.Frame()

@@ -98,18 +98,18 @@ func TestOpsOnTempRepo(t *testing.T) {
 	root, ws := testutil.TempRepo(t)
 	a, wait := newTestApp(t, ws)
 	r := a.Current()
-	a.RefreshRepo(r, WhyManual)
+	a.Repos().RefreshRepo(r, WhyManual)
 	wait("读状态", idle(r))
 	if r.Status.Unstaged != 1 || r.Status.Untracked != 1 || r.Status.Staged != 0 {
 		t.Fatalf("初始状态 %+v", r.Status)
 	}
 
 	// 没写提交信息、没暂存：提示而不跑
-	a.Commit(r)
-	if a.Alerting() == nil || a.AlertShown().Msg != "先写一句提交信息" {
-		t.Fatalf("没写信息的提交：%v %q", a.Alerting() != nil, a.AlertShown().Msg)
+	a.Git().Commit(r)
+	if a.Win().Alerting() == nil || a.Win().AlertShown().Msg != "先写一句提交信息" {
+		t.Fatalf("没写信息的提交：%v %q", a.Win().Alerting() != nil, a.Win().AlertShown().Msg)
 	}
-	a.Dismiss(a.Alerting())
+	a.Win().Dismiss(a.Win().Alerting())
 	r.Panel.CommitMsg = "测试提交"
 
 	a.Exec("git.stageAll")
@@ -117,16 +117,16 @@ func TestOpsOnTempRepo(t *testing.T) {
 		t.Fatalf("Busy = %q", r.Ops.Busy)
 	}
 	a.Exec("git.stash") // 跑着的时候再点：排在后面
-	if len(r.Ops.Queue) != 1 || r.Ops.Queue[0].Label != "贮藏" || !r.Queued("贮藏") || len(a.WritesRunning()) != 2 {
-		t.Fatalf("应排队：%d %v", len(r.Ops.Queue), a.WritesRunning())
+	if len(r.Ops.Queue) != 1 || r.Ops.Queue[0].Label != "贮藏" || !r.Queued("贮藏") || len(a.Ops().WritesRunning()) != 2 {
+		t.Fatalf("应排队：%d %v", len(r.Ops.Queue), a.Ops().WritesRunning())
 	}
-	a.Dequeue(r, 0) // 移出队列：不跑，输出里记一笔
+	a.Ops().Dequeue(r, 0) // 移出队列：不跑，输出里记一笔
 	wait("暂存全部", func() bool { return idle(r)() && r.Status.Staged == 2 })
 	if a.Ws.Toast != "暂存全部完成" || len(a.W.Output) != 2 || a.W.Output[0].Text != "已移出队列：贮藏" || a.W.Output[1].Title != "$ git add -A" {
 		t.Fatalf("toast %q 输出 %+v", a.Ws.Toast, a.W.Output)
 	}
 
-	a.Commit(r)
+	a.Git().Commit(r)
 	wait("提交", func() bool { return idle(r)() && r.Status.Count == 0 })
 	if r.Panel.CommitMsg != "" {
 		t.Errorf("提交后信息框没清空：%q", r.Panel.CommitMsg)
@@ -139,29 +139,29 @@ func TestOpsOnTempRepo(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "a.txt"), []byte("乱改\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	a.RefreshRepo(r, WhyManual)
+	a.Repos().RefreshRepo(r, WhyManual)
 	wait("读状态", func() bool { return idle(r)() && r.Status.Unstaged == 1 })
-	a.Discard(r, r.Status.Changes[0])
-	if a.Confirming() == nil || a.Confirming().Button != "丢弃" {
-		t.Fatalf("丢弃没先问：%+v", a.Confirming())
+	a.Ops().Discard(r, r.Status.Changes[0])
+	if a.Win().Confirming() == nil || a.Win().Confirming().Button != "丢弃" {
+		t.Fatalf("丢弃没先问：%+v", a.Win().Confirming())
 	}
 	if data, _ := os.ReadFile(filepath.Join(root, "a.txt")); string(data) != "乱改\n" {
 		t.Fatal("还没确认就丢了")
 	}
-	a.Accept()
+	a.Win().Accept()
 	wait("丢弃", func() bool { return idle(r)() && r.Status.Count == 0 })
 
 	// 新建分支、切回去
-	a.CreateBranch(r, " topic ", "")
+	a.Ops().CreateBranch(r, " topic ", "")
 	wait("新建分支", func() bool { return idle(r)() && r.Status.Branch == "topic" })
-	a.SwitchBranch(r, git.Branch{Name: "main"})
+	a.Ops().SwitchBranch(r, git.Branch{Name: "main"})
 	wait("切分支", func() bool { return idle(r)() && r.Status.Branch == "main" })
 
 	// 失败的命令：弹提示、记进输出
-	a.RunOp(r, "拉取", "pull", "--ff-only")
+	a.Ops().RunOp(r, "拉取", "pull", "--ff-only")
 	wait("拉取", idle(r))
-	if a.Alerting() == nil || a.AlertShown().Title != "拉取失败" || !a.W.Output[len(a.W.Output)-1].Failed {
-		t.Errorf("拉取失败没提示：%v %q", a.Alerting() != nil, a.AlertShown().Title)
+	if a.Win().Alerting() == nil || a.Win().AlertShown().Title != "拉取失败" || !a.W.Output[len(a.W.Output)-1].Failed {
+		t.Errorf("拉取失败没提示：%v %q", a.Win().Alerting() != nil, a.Win().AlertShown().Title)
 	}
 }
 
@@ -171,42 +171,42 @@ func TestTabsPreviewSaveReopen(t *testing.T) {
 	r := a.Current()
 
 	// 预览标签被下一个预览顶掉；固定的留着
-	d1 := a.OpenFile(r, "README.md", false)
+	d1 := a.Ed().OpenFile(r, "README.md", false)
 	wait("读 README", func() bool { return !d1.Loading })
-	d2 := a.OpenFile(r, "a.txt", false)
-	if len(a.Ws.Editor.Docs) != 1 || a.CurrentDoc() != d2 {
+	d2 := a.Ed().OpenFile(r, "a.txt", false)
+	if len(a.Ws.Editor.Docs) != 1 || a.Ed().CurrentDoc() != d2 {
 		t.Fatalf("预览没顶掉：%d 个标签", len(a.Ws.Editor.Docs))
 	}
 	wait("读 a.txt", func() bool { return !d2.Loading })
-	a.OpenFile(r, "a.txt", true)
+	a.Ed().OpenFile(r, "a.txt", true)
 	if len(a.Ws.Editor.Docs) != 1 || !d2.Pinned {
 		t.Fatal("再打开同一个文件应固定它")
 	}
-	d3 := a.OpenFile(r, "README.md", false)
+	d3 := a.Ed().OpenFile(r, "README.md", false)
 	wait("读 README", func() bool { return !d3.Loading })
 	if len(a.Ws.Editor.Docs) != 2 {
 		t.Fatalf("固定的标签被顶掉了：%d", len(a.Ws.Editor.Docs))
 	}
 
 	// ‹ ›
-	if !a.CanBack() {
+	if !a.Ed().CanBack() {
 		t.Fatal("应能后退")
 	}
 	a.Exec("nav.back")
-	if a.CurrentDoc() != d2 {
+	if a.Ed().CurrentDoc() != d2 {
 		t.Fatal("后退没回到 a.txt")
 	}
 	a.Exec("nav.forward")
-	if a.CurrentDoc() != d3 {
+	if a.Ed().CurrentDoc() != d3 {
 		t.Fatal("前进没到 README")
 	}
 
 	// 改了再保存
 	d2.Buf.Set("新的一行\n" + d2.Buf.String())
-	if !d2.Modified() || a.DirtyDocs() != 1 {
+	if !d2.Modified() || a.Ed().DirtyDocs() != 1 {
 		t.Fatal("改了没算改过")
 	}
-	a.SelectDoc(0)
+	a.Ed().SelectDoc(0)
 	a.Exec("file.save")
 	wait("保存后刷新", idle(r))
 	if d2.Modified() || a.Ws.Toast != "已保存 a.txt" {
@@ -223,22 +223,22 @@ func TestTabsPreviewSaveReopen(t *testing.T) {
 		t.Fatalf("关全部后 %d 个标签，toast %q", len(a.Ws.Editor.Docs), a.Ws.Toast)
 	}
 	a.Exec("file.close")
-	if a.CloseAsking() == nil || a.CloseAsking().Doc != d2 {
+	if a.Win().CloseAsking() == nil || a.Win().CloseAsking().Doc != d2 {
 		t.Fatal("关改过的标签没问")
 	}
-	a.Dismiss(a.CloseAsking())
-	a.RemoveDoc(d2)
+	a.Win().Dismiss(a.Win().CloseAsking())
+	a.Ed().RemoveDoc(d2)
 	if len(a.Ws.Editor.Docs) != 0 || a.Ws.Editor.Sel != -1 {
 		t.Fatalf("关完还有 %d 个，DocSel=%d", len(a.Ws.Editor.Docs), a.Ws.Editor.Sel)
 	}
 
 	// ⇧⌘T 按关的顺序倒着重开
 	a.Exec("file.reopen")
-	if d := a.CurrentDoc(); d == nil || d.Rel != "a.txt" {
+	if d := a.Ed().CurrentDoc(); d == nil || d.Rel != "a.txt" {
 		t.Fatalf("重开的是 %+v", d)
 	}
 	a.Exec("file.reopen")
-	if d := a.CurrentDoc(); d == nil || d.Rel != "README.md" || len(a.Ws.Editor.Docs) != 2 {
+	if d := a.Ed().CurrentDoc(); d == nil || d.Rel != "README.md" || len(a.Ws.Editor.Docs) != 2 {
 		t.Fatalf("第二次重开的是 %+v", d)
 	}
 	wait("重开的标签读完", func() bool { return !a.Ws.Editor.Docs[0].Loading && !a.Ws.Editor.Docs[1].Loading })
@@ -248,7 +248,7 @@ func TestDiffTabsFollowStatus(t *testing.T) {
 	_, ws := testutil.TempRepo(t)
 	a, wait := newTestApp(t, ws)
 	r := a.Current()
-	a.RefreshRepo(r, WhyManual)
+	a.Repos().RefreshRepo(r, WhyManual)
 	wait("读状态", idle(r))
 
 	// Diff 上下文的命令只在当前标签是 Diff 时生效
@@ -256,12 +256,12 @@ func TestDiffTabsFollowStatus(t *testing.T) {
 	if a.W.Lay.FullDiff {
 		t.Fatal("没有 Diff 标签时 ⌥⌘F 不该生效")
 	}
-	a.ShowDiffFor(r, "README.md")
+	a.Ed().ShowDiffFor(r, "README.md")
 	if a.Ws.Toast != "README.md 没有未提交的改动" {
 		t.Fatalf("toast %q", a.Ws.Toast)
 	}
-	a.ShowDiffFor(r, "a.txt")
-	d := a.CurrentDoc()
+	a.Ed().ShowDiffFor(r, "a.txt")
+	d := a.Ed().CurrentDoc()
 	if d == nil || d.Kind != docs.Diff || d.Change.Kind != git.Unstaged {
 		t.Fatalf("没打开 Diff 标签：%+v", d)
 	}
@@ -286,16 +286,16 @@ func TestDiffTabsFollowStatus(t *testing.T) {
 	}
 
 	// 暂存之后未暂存的那项没了：标签留着，显示说明
-	a.Stage(r, "a.txt")
+	a.Ops().Stage(r, "a.txt")
 	wait("暂存", func() bool { return idle(r)() && r.Status.Staged == 1 })
 	if d.Info != GoneNote || d.DiffModel != nil || len(a.Ws.Editor.Docs) != 1 {
 		t.Fatalf("改动没了之后 Info=%q", d.Info)
 	}
 	// 选中的那行挪走了：停在它原来的下一行（u.txt），不丢选中
-	if rows := a.GitRows(); a.Ws.Git.Sel < 0 || a.Ws.Git.Sel >= len(rows) || rows[a.Ws.Git.Sel].Change.Path != "u.txt" {
+	if rows := a.Git().GitRows(); a.Ws.Git.Sel < 0 || a.Ws.Git.Sel >= len(rows) || rows[a.Ws.Git.Sel].Change.Path != "u.txt" {
 		t.Errorf("改动没了之后 Git 栏选中 %d，应停在下一行 u.txt", a.Ws.Git.Sel)
 	}
-	staged := a.OpenDiff(r, r.Status.Changes[0], true)
+	staged := a.Ed().OpenDiff(r, r.Status.Changes[0], true)
 	wait("读暂存的 diff", func() bool { return !staged.Loading })
 	if staged.DiffModel == nil {
 		t.Fatal("暂存的 diff 没读出来")
@@ -304,13 +304,13 @@ func TestDiffTabsFollowStatus(t *testing.T) {
 		t.Errorf("已暂存的 a.txt 应选中第 3 行，是 %d", a.Ws.Git.Sel)
 	}
 	// 切到文件标签不选；‹ 回到 Diff 标签又选上
-	a.OpenFile(r, "README.md", true)
+	a.Ed().OpenFile(r, "README.md", true)
 	if a.Ws.Git.Sel != -1 {
 		t.Errorf("文件标签时 Git 栏还选中 %d", a.Ws.Git.Sel)
 	}
-	a.Back()
-	if a.CurrentDoc() != staged || a.Ws.Git.Sel != 3 {
-		t.Errorf("后退后标签 %v、选中 %d", a.CurrentDoc().Title, a.Ws.Git.Sel)
+	a.Ed().Back()
+	if a.Ed().CurrentDoc() != staged || a.Ws.Git.Sel != 3 {
+		t.Errorf("后退后标签 %v、选中 %d", a.Ed().CurrentDoc().Title, a.Ws.Git.Sel)
 	}
 }
 
@@ -323,10 +323,10 @@ func TestTreeAndFilter(t *testing.T) {
 	ws = testutil.Workspace(t, root, other.Root)
 	a, wait := newTestApp(t, ws)
 	r := a.Current()
-	a.EnsureFiles(r)
+	a.Tree().EnsureFiles(r)
 	wait("读文件列表", func() bool { return r.Files.Loaded })
 
-	rows := a.TreeRows()
+	rows := a.Tree().TreeRows()
 	var names []string
 	for _, row := range rows {
 		names = append(names, row.Name)
@@ -337,24 +337,24 @@ func TestTreeAndFilter(t *testing.T) {
 	}
 
 	// 筛选跨仓库：两个仓库的 a.txt 都在
-	a.SetFilter("a.txt")
+	a.Tree().SetFilter("a.txt")
 	o := a.Ws.Repos[1]
 	wait("读第二个仓库的文件", func() bool { return o.Files.Loaded })
 	names = names[:0]
-	for _, row := range a.TreeRows() {
+	for _, row := range a.Tree().TreeRows() {
 		names = append(names, row.Name)
 	}
 	if got := strings.Join(names, ","); got != "demo,a.txt,other,a.txt" {
 		t.Fatalf("筛选结果 %s", got)
 	}
-	a.OpenFirstMatch()
-	if d := a.CurrentDoc(); d == nil || d.Root != root || d.Rel != "a.txt" || !d.Pinned {
+	a.Tree().OpenFirstMatch()
+	if d := a.Ed().CurrentDoc(); d == nil || d.Root != root || d.Rel != "a.txt" || !d.Pinned {
 		t.Fatalf("回车打开的是 %+v", d)
 	}
 
 	// 在文件树里显示：清掉筛选、展开、选中
-	a.Reveal(o, "docs/guide.md")
-	row, ok := a.TreeRowAt(a.Ws.Tree.Sel)
+	a.Tree().Reveal(o, "docs/guide.md")
+	row, ok := a.Tree().TreeRowAt(a.Ws.Tree.Sel)
 	if a.Ws.Tree.Filter != "" || !ok || row.Repo != o || row.Path != "docs/guide.md" {
 		t.Fatalf("Reveal 后选中 %+v", row)
 	}
@@ -363,22 +363,22 @@ func TestTreeAndFilter(t *testing.T) {
 	}
 
 	// 键盘：← 走到父目录，再 ← 收起它
-	a.TreeLeft()
-	if row, _ := a.TreeRowAt(a.Ws.Tree.Sel); row.Path != "docs" {
+	a.Tree().TreeLeft()
+	if row, _ := a.Tree().TreeRowAt(a.Ws.Tree.Sel); row.Path != "docs" {
 		t.Fatalf("← 后选中 %q", row.Path)
 	}
-	a.TreeLeft()
-	if row, _ := a.TreeRowAt(a.Ws.Tree.Sel); row.Open {
+	a.Tree().TreeLeft()
+	if row, _ := a.Tree().TreeRowAt(a.Ws.Tree.Sel); row.Open {
 		t.Fatal("← 没收起目录")
 	}
 
 	// 目录也能显示（面包屑的目录段）：选中并展开；空路径是仓库那一行
-	a.Reveal(o, "docs")
-	if row, _ := a.TreeRowAt(a.Ws.Tree.Sel); !row.Dir || row.Path != "docs" || !row.Open {
+	a.Tree().Reveal(o, "docs")
+	if row, _ := a.Tree().TreeRowAt(a.Ws.Tree.Sel); !row.Dir || row.Path != "docs" || !row.Open {
 		t.Fatalf("Reveal(docs) 后选中 %+v", row)
 	}
-	a.Reveal(o, "")
-	if row, _ := a.TreeRowAt(a.Ws.Tree.Sel); !row.Root || row.Repo != o {
+	a.Tree().Reveal(o, "")
+	if row, _ := a.Tree().TreeRowAt(a.Ws.Tree.Sel); !row.Root || row.Repo != o {
 		t.Fatalf("Reveal(\"\") 后选中 %+v", row)
 	}
 }
@@ -387,13 +387,13 @@ func TestHistoryRows(t *testing.T) {
 	_, ws := testutil.TempRepo(t)
 	a, wait := newTestApp(t, ws)
 	r := a.Current()
-	a.RefreshRepo(r, WhyManual)
+	a.Repos().RefreshRepo(r, WhyManual)
 	a.Exec("view.right")
 	a.Exec("view.right")
 	if !a.W.Lay.RightBar {
 		t.Fatal("⌥⌘B 两次后右栏应开着")
 	}
-	a.EnsureHistory(r)
+	a.Hist().EnsureHistory(r)
 	wait("读历史", func() bool { return r.Hist.Loaded && idle(r)() })
 	rows := HistRows(r)
 	if len(rows) != 4 || rows[0].CI != -1 || rows[1] != (HistRow{DayRow, 0}) {
@@ -402,25 +402,25 @@ func TestHistoryRows(t *testing.T) {
 
 	// 第一行"未提交的改动"把侧栏切到 Git
 	r.Hist.Sel = 0
-	a.OnHistSelected(r)
+	a.Hist().OnHistSelected(r)
 	if a.W.Lay.SidebarMode != workspace.ModeGit {
 		t.Fatal("没切到 Git 栏")
 	}
 	// 选中提交只是选中（方向键走过不展开）；点标题（ToggleCommit）展开它，点它的文件开预览 Diff 标签
 	r.Hist.Sel = 2
-	a.OnHistSelected(r)
+	a.Hist().OnHistSelected(r)
 	if len(r.Hist.Exp.Open) != 0 || len(HistRows(r)) != 4 {
 		t.Fatalf("只是选中就展开了：%v", r.Hist.Exp.Open)
 	}
-	a.ToggleCommit(r, 0)
+	a.Hist().ToggleCommit(r, 0)
 	wait("读提交的文件", func() bool { return !r.Hist.Exp.FilesLoading && r.Hist.Exp.FilesFor != "" })
 	rows = HistRows(r)
 	if len(rows) != 5 || rows[3].File != 0 {
 		t.Fatalf("展开后 %+v", rows)
 	}
 	r.Hist.Sel = 3
-	a.OnHistSelected(r)
-	d := a.CurrentDoc()
+	a.Hist().OnHistSelected(r)
+	d := a.Ed().CurrentDoc()
 	if d == nil || d.Kind != docs.Diff || d.Change.Kind != git.InCommit || d.Pinned {
 		t.Fatalf("历史里的文件开的是 %+v", d)
 	}
@@ -428,7 +428,7 @@ func TestHistoryRows(t *testing.T) {
 	if d.DiffModel == nil {
 		t.Fatalf("提交的 diff：%q", d.Info)
 	}
-	v := a.OpenVersion(r, d.Change)
+	v := a.Ed().OpenVersion(r, d.Change)
 	wait("读历史版本", func() bool { return !v.Loading })
 	if v.Buf == nil || !v.ReadOnly() || v.Editable() {
 		t.Fatal("历史版本应只读")
@@ -481,7 +481,7 @@ func TestStateMigration(t *testing.T) {
 		t.Fatalf("迁移后 %+v", a.W.Lay)
 	}
 	// 旧文件里没有语言服务器的设置：全关、空闲时间是默认，也不会起任何语言服务器
-	if len(a.W.Shared.Settings.LangServers) != 0 || a.W.Shared.Settings.LSPIdle != 0 || len(a.LSPServers()) == 0 || a.LSPOn(langserver.Gopls) {
+	if len(a.W.Shared.Settings.LangServers) != 0 || a.W.Shared.Settings.LSPIdle != 0 || len(a.LSP().LSPServers()) == 0 || a.LSP().LSPOn(langserver.Gopls) {
 		t.Fatalf("旧文件的语言服务器设置 %+v %d", a.W.Shared.Settings.LangServers, a.W.Shared.Settings.LSPIdle)
 	}
 	a.Flush()
@@ -498,7 +498,7 @@ func TestStateMigration(t *testing.T) {
 // showGroups 打开设置里的"在 Git 栏显示工作树 / 贮藏"（默认都关）：测工作树、贮藏的行和监听的测试在 setup 里调。
 func showGroups(a *App) {
 	a.W.Shared.Settings.ShowWorktrees, a.W.Shared.Settings.ShowStashes = true, true
-	a.syncShownGroups()
+	a.Git().syncShownGroups()
 }
 
 // 工作区干净时历史没有"未提交的改动"那行；这行来了又走，选中还在原来的提交上。
@@ -508,22 +508,22 @@ func TestHistRowsClean(t *testing.T) {
 	repo.Commit("初始提交")
 	a, wait := newTestApp(t, testutil.Workspace(t, repo.Root))
 	r := a.Current()
-	a.RefreshRepo(r, WhyManual)
+	a.Repos().RefreshRepo(r, WhyManual)
 	wait("读状态", idle(r))
-	a.EnsureHistory(r)
+	a.Hist().EnsureHistory(r)
 	wait("读历史", func() bool { return r.Hist.Loaded && idle(r)() })
 	if rows := HistRows(r); len(rows) != 2 || rows[0] != (HistRow{DayRow, 0}) || r.Hist.Sel != -1 {
 		t.Fatalf("干净时 %+v 选中 %d", rows, r.Hist.Sel)
 	}
 	setHistSel(r, 0, -1)
 	repo.Write("a.txt", "2\n")
-	a.RefreshRepo(r, WhyManual)
+	a.Repos().RefreshRepo(r, WhyManual)
 	wait("有改动", func() bool { return idle(r)() && r.Status.Count > 0 })
 	if rows := HistRows(r); rows[0].CI != -1 || rows[r.Hist.Sel] != (HistRow{0, -1}) {
 		t.Fatalf("有改动时 %+v 选中 %d", rows, r.Hist.Sel)
 	}
 	repo.Write("a.txt", "1\n")
-	a.RefreshRepo(r, WhyManual)
+	a.Repos().RefreshRepo(r, WhyManual)
 	wait("干净了", func() bool { return idle(r)() && r.Status.Count == 0 })
 	if rows := HistRows(r); rows[0].CI != DayRow || rows[r.Hist.Sel] != (HistRow{0, -1}) {
 		t.Fatalf("又干净了 %+v 选中 %d", rows, r.Hist.Sel)

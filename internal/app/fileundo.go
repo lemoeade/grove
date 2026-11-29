@@ -33,43 +33,43 @@ type FileOp struct {
 const undoCap = 20
 
 // pushUndo 记一条能撤销的文件操作（To 是空的不记：一个都没做成）。
-func (a *App) pushUndo(op FileOp) {
+func (tr TreeMod) pushUndo(op FileOp) {
 	if len(op.To) == 0 {
 		return
 	}
-	a.Ws.Tree.Undo = append(a.Ws.Tree.Undo, op)
-	if n := len(a.Ws.Tree.Undo) - undoCap; n > 0 {
-		a.Ws.Tree.Undo = slices.Delete(a.Ws.Tree.Undo, 0, n)
+	tr.a.Ws.Tree.Undo = append(tr.a.Ws.Tree.Undo, op)
+	if n := len(tr.a.Ws.Tree.Undo) - undoCap; n > 0 {
+		tr.a.Ws.Tree.Undo = slices.Delete(tr.a.Ws.Tree.Undo, 0, n)
 	}
 }
 
 // dropUndo 丢掉仓库 r 的条目（移除仓库时）。
-func (a *App) dropUndo(r *Repo) {
-	a.Ws.Tree.Undo = slices.DeleteFunc(a.Ws.Tree.Undo, func(op FileOp) bool { return op.Repo == r })
+func (tr TreeMod) dropUndo(r *Repo) {
+	tr.a.Ws.Tree.Undo = slices.DeleteFunc(tr.a.Ws.Tree.Undo, func(op FileOp) bool { return op.Repo == r })
 }
 
 // CanUndoFile 是有能撤销的、也没在输入名字（输入名字时 ⌘Z 归输入框）。
-func (a *App) CanUndoFile() bool { return a.Ws.Tree.Edit == nil && len(a.Ws.Tree.Undo) > 0 }
+func (tr TreeMod) CanUndoFile() bool { return tr.a.Ws.Tree.Edit == nil && len(tr.a.Ws.Tree.Undo) > 0 }
 
 // FileUndoLabel 是下一次撤销要撤的（命令面板的灰字、右键菜单），没有为空。
-func (a *App) FileUndoLabel() string {
-	if len(a.Ws.Tree.Undo) == 0 {
+func (tr TreeMod) FileUndoLabel() string {
+	if len(tr.a.Ws.Tree.Undo) == 0 {
 		return ""
 	}
-	return a.Ws.Tree.Undo[len(a.Ws.Tree.Undo)-1].Label
+	return tr.a.Ws.Tree.Undo[len(tr.a.Ws.Tree.Undo)-1].Label
 }
 
 // UndoFile 撤销最近一次文件操作。先看磁盘还是不是做完时的样子，不是就说一声、这条丢掉；
 // 重命名 / 移动直接改回去，新建的空文件 / 空目录直接移到废纸篓，不空的（写过字、复制来的）先问。
-func (a *App) UndoFile() {
-	if !a.CanUndoFile() {
+func (tr TreeMod) UndoFile() {
+	if !tr.CanUndoFile() {
 		return
 	}
-	op := a.Ws.Tree.Undo[len(a.Ws.Tree.Undo)-1]
-	pop := func() { a.Ws.Tree.Undo = a.Ws.Tree.Undo[:len(a.Ws.Tree.Undo)-1] }
-	if p := a.undoStale(op); p != "" {
+	op := tr.a.Ws.Tree.Undo[len(tr.a.Ws.Tree.Undo)-1]
+	pop := func() { tr.a.Ws.Tree.Undo = tr.a.Ws.Tree.Undo[:len(tr.a.Ws.Tree.Undo)-1] }
+	if p := tr.undoStale(op); p != "" {
 		pop()
-		a.Ws.Toast = i18n.Tf("%s 已经变了，不能撤销", path.Base(p))
+		tr.a.Ws.Toast = i18n.Tf("%s 已经变了，不能撤销", path.Base(p))
 		return
 	}
 	r := op.Repo
@@ -78,31 +78,31 @@ func (a *App) UndoFile() {
 		pop()
 		var back []string
 		for i := len(op.To) - 1; i >= 0; i-- { // 倒着改回去
-			if err := a.rename(r, op.To[i], op.From[i]); err != nil {
-				a.Log(r, i18n.Tf("撤销：%s", op.Label), err.Error(), true)
-				a.Fail(i18n.T("没能撤销"), err)
+			if err := tr.rename(r, op.To[i], op.From[i]); err != nil {
+				tr.a.Log(r, i18n.Tf("撤销：%s", op.Label), err.Error(), true)
+				tr.a.Fail(i18n.T("没能撤销"), err)
 				break
 			}
 			back = append(back, op.From[i])
 		}
 		slices.Reverse(back)
 		if len(back) == len(op.To) {
-			a.Ws.Toast = i18n.Tf("已撤销：%s", op.Label)
+			tr.a.Ws.Toast = i18n.Tf("已撤销：%s", op.Label)
 		}
 		if len(back) > 0 {
-			a.landed(r, files.DirOf(back[0]), back)
+			tr.landed(r, files.DirOf(back[0]), back)
 		}
 	case OpCreate:
 		items := make([]trashItem, len(op.To))
 		empty := true
 		for i, p := range op.To {
 			items[i] = trashItem{r, p}
-			empty = empty && a.dirtyUnder(r, p) == 0 && emptyTree(filepath.Join(r.Root, filepath.FromSlash(p)))
+			empty = empty && tr.dirtyUnder(r, p) == 0 && emptyTree(filepath.Join(r.Root, filepath.FromSlash(p)))
 		}
 		run := func() {
 			pop()
-			a.trashAll(items)
-			a.Ws.Toast = i18n.Tf("已撤销：%s", op.Label)
+			tr.trashAll(items)
+			tr.a.Ws.Toast = i18n.Tf("已撤销：%s", op.Label)
 		}
 		if empty {
 			run()
@@ -116,13 +116,13 @@ func (a *App) UndoFile() {
 			}
 			names = append(names, path.Base(p))
 		}
-		a.Ask(i18n.Tf("撤销“%s”？", op.Label), i18n.Tf("撤销新建会把 %s 移到废纸篓（可以在废纸篓找回）", i18n.List(names)), i18n.T("移到废纸篓"), run)
+		tr.a.Ask(i18n.Tf("撤销“%s”？", op.Label), i18n.Tf("撤销新建会把 %s 移到废纸篓（可以在废纸篓找回）", i18n.List(names)), i18n.T("移到废纸篓"), run)
 	}
 }
 
 // undoStale 看 op 做完之后磁盘有没有变：重命名的 To 都还在、From 都不在（只改大小写的是同一个），新建的都还在。
 // 变了的返回第一个对不上的路径，没变返回空。
-func (a *App) undoStale(op FileOp) string {
+func (tr TreeMod) undoStale(op FileOp) string {
 	root := op.Repo.Root
 	abs := func(p string) string { return filepath.Join(root, filepath.FromSlash(p)) }
 	for i, to := range op.To {

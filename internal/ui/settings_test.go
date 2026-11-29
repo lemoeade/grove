@@ -30,7 +30,7 @@ func TestSettingsWindow(t *testing.T) {
 	uitest.Main(a).OpenSettings = func() { opened++ }
 	r := a.Ws.Repos[0]
 	uitest.SetBottomBar(a, true)
-	d := a.OpenFile(r, "main.go", true)
+	d := a.Ed().OpenFile(r, "main.go", true)
 	wait("读文件", func() bool { return !d.Loading })
 
 	tt.Key(wui.Cmd, wui.KeyComma)
@@ -213,9 +213,9 @@ func TestEnglishUI(t *testing.T) {
 	a, tt, wait := newUI(t, testutil.Workspace(t, r0.Root), "")
 	r := a.Ws.Repos[0]
 	uitest.SetBottomBar(a, true)
-	a.RefreshRepo(r, app.WhyManual)
+	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
-	d := a.OpenFile(r, "src/main.go", true)
+	d := a.Ed().OpenFile(r, "src/main.go", true)
 	wait("读文件", func() bool { return !d.Loading })
 
 	check := func(where string, texts []string) {
@@ -227,7 +227,7 @@ func TestEnglishUI(t *testing.T) {
 			}
 		}
 	}
-	a.EnsureFiles(r)
+	a.Tree().EnsureFiles(r)
 	wait("文件树", func() bool { return uitest.Idle(r)() && r.Files.Loaded && tt.HasText("README.md") })
 	check("主窗口", tt.Texts())
 	if !tt.HasText("Filter files") || !tt.HasText("Tab 4") {

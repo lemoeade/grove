@@ -89,7 +89,7 @@ Both steps only replace text within a line and never add or remove line breaks: 
 
 ### internal/render: Mermaid and math
 
-There is one `Renderer` per window (`a.Renderer()` in `app/render.go`, created lazily; the `NoDiagrams` setting turns it off, showing only the code block and the raw TeX).
+There is one `Renderer` per window (`a.MD().Renderer()` in `app/render.go`, created lazily; the `NoDiagrams` setting turns it off, showing only the code block and the raw TeX).
 
 - The preview requests results every frame (`Get`): a cache hit returns immediately; otherwise the request is queued, and in the meantime the version of the image from before the theme / scale change stands in, or, if there's no old version, the code block or raw TeX is shown.
 - A single background goroutine renders requests one by one and notifies the UI to redraw when each finishes.

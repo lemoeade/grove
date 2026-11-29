@@ -133,13 +133,13 @@ func TestSearchEditor(t *testing.T) {
 	r.Commit("初始")
 	a, wait := newTestApp(t, testutil.Workspace(t, r.Root))
 	searchFor(t, a, wait, search.Query{Text: "foo"})
-	a.DismissFile(matchAt(t, &a.Ws.Search, "b.txt", 1, 0))
+	a.Search().DismissFile(matchAt(t, &a.Ws.Search, "b.txt", 1, 0))
 	if !a.Ws.Search.CanOpenSearchEditor() {
 		t.Fatal("开不了")
 	}
-	a.OpenSearchEditor()
-	d := a.CurrentDoc()
-	if d == nil || d.Kind != docs.SearchDoc || d.Title != "搜索: foo" || !d.Pinned || !a.WantsFocus(FocusEditor) {
+	a.Search().OpenSearchEditor()
+	d := a.Ed().CurrentDoc()
+	if d == nil || d.Kind != docs.SearchDoc || d.Title != "搜索: foo" || !d.Pinned || !a.Win().WantsFocus(FocusEditor) {
 		t.Fatalf("标签 %+v", d)
 	}
 	wait("生成", func() bool { return d.Buf != nil && !d.Loading })
@@ -150,25 +150,25 @@ func TestSearchEditor(t *testing.T) {
 
 	// ⌘点 / 双击 / 回车一行：匹配行选中那一处（预览标签），上下文行只跳
 	off := strings.Index(d.Buf.String(), "seven")
-	a.OpenSearchHit(d, off)
-	f := a.CurrentDoc()
+	a.Search().OpenSearchHit(d, off)
+	f := a.Ed().CurrentDoc()
 	wait("打开", func() bool { return f.Buf != nil && !f.Loading })
 	if f.Kind != docs.File || f.Rel != "a.txt" || f.SelectedText() != "foo" || f.CaretPos().Line != 6 || f.Pinned {
 		t.Fatalf("打开了 %s，选中 %q，光标 %+v", f.Rel, f.SelectedText(), f.CaretPos())
 	}
-	a.reuse(d.Key(), true)
-	a.OpenSearchHit(d, strings.Index(d.Buf.String(), "four"))
-	if f := a.CurrentDoc(); f.Rel != "a.txt" || f.SelectedText() != "" || f.CaretPos().Line != 3 {
+	a.Ed().reuse(d.Key(), true)
+	a.Search().OpenSearchHit(d, strings.Index(d.Buf.String(), "four"))
+	if f := a.Ed().CurrentDoc(); f.Rel != "a.txt" || f.SelectedText() != "" || f.CaretPos().Line != 3 {
 		t.Errorf("上下文行：%s 选中 %q 光标 %+v", f.Rel, f.SelectedText(), f.CaretPos())
 	}
-	a.reuse(d.Key(), true)
-	a.OpenSearchHit(d, 0) // 表头不指向文件
-	if a.CurrentDoc() != d {
+	a.Ed().reuse(d.Key(), true)
+	a.Search().OpenSearchHit(d, 0) // 表头不指向文件
+	if a.Ed().CurrentDoc() != d {
 		t.Error("点表头打开了别的")
 	}
 
 	// 上下文 0 行：重写，记在窗口上
-	a.SetSearchLines(d, 0)
+	a.Search().SetSearchLines(d, 0)
 	wait("重写", func() bool { return strings.Count(d.Buf.String(), "\n") == 5 })
 	if a.Ws.Search.EditorLines != 0 || !strings.HasSuffix(d.Buf.String(), "  2: two foo\n  ⋯\n  7: seven foo") {
 		t.Errorf("0 行：%q", d.Buf.String())
@@ -176,7 +176,7 @@ func TestSearchEditor(t *testing.T) {
 
 	// 重新搜索：按标签记的条件（排除的不再算），磁盘上的新内容
 	r.Write("a.txt", "one\ntwo foo\nthree\nfour\nfive\nsix\nseven foo\neight foo\n")
-	a.ResearchSearchDoc(d)
+	a.Search().ResearchSearchDoc(d)
 	if !SearchDocRunning(d) {
 		t.Error("没在搜")
 	}
@@ -186,16 +186,16 @@ func TestSearchEditor(t *testing.T) {
 	}
 
 	// 同一个查询再开：重写那个标签，不多开
-	n := len(a.AllDocs())
+	n := len(a.Ed().AllDocs())
 	searchFor(t, a, wait, search.Query{Text: "foo"})
-	a.OpenSearchEditor()
-	if a.CurrentDoc() != d || len(a.AllDocs()) != n {
-		t.Errorf("又开了一个：%d → %d", n, len(a.AllDocs()))
+	a.Search().OpenSearchEditor()
+	if a.Ed().CurrentDoc() != d || len(a.Ed().AllDocs()) != n {
+		t.Errorf("又开了一个：%d → %d", n, len(a.Ed().AllDocs()))
 	}
 
 	// 关了不进 ⇧⌘T
 	closed := len(a.Ws.Editor.closed)
-	a.RemoveDoc(d)
+	a.Ed().RemoveDoc(d)
 	if len(a.Ws.Editor.closed) != closed {
 		t.Error("搜索编辑器进了最近关闭")
 	}
@@ -211,21 +211,21 @@ func TestSearchToEditor(t *testing.T) {
 	r.Commit("初始")
 	a, wait := newTestApp(t, testutil.Workspace(t, r.Root))
 	a.Ws.Search.Query.Text = "beta"
-	a.SearchEdited()
-	a.SearchToEditor()
-	wait("开", func() bool { d := a.CurrentDoc(); return d != nil && d.Kind == docs.SearchDoc && d.Buf != nil })
-	if d := a.CurrentDoc(); d.Title != "搜索: beta" || !strings.Contains(d.Buf.String(), "  2: beta") {
+	a.Search().SearchEdited()
+	a.Search().SearchToEditor()
+	wait("开", func() bool { d := a.Ed().CurrentDoc(); return d != nil && d.Kind == docs.SearchDoc && d.Buf != nil })
+	if d := a.Ed().CurrentDoc(); d.Title != "搜索: beta" || !strings.Contains(d.Buf.String(), "  2: beta") {
 		t.Fatalf("%s：%q", d.Title, d.Buf.String())
 	}
 	if len(a.W.Shared.SearchHistory) == 0 || a.W.Shared.SearchHistory[0].Text != "beta" {
 		t.Error("没记进最近搜索")
 	}
 	a.Ws.Search.Query.Text, a.Ws.Toast = "nothing-here", ""
-	a.SearchToEditor()
+	a.Search().SearchToEditor()
 	wait("搜完", func() bool {
 		return a.Ws.Search.Done && !a.Ws.Search.Running && a.Ws.Search.resQ.Text == "nothing-here"
 	})
-	if a.Ws.Toast == "" || a.CurrentDoc().Title != "搜索: beta" {
-		t.Errorf("没有结果还开了：%q %s", a.Ws.Toast, a.CurrentDoc().Title)
+	if a.Ws.Toast == "" || a.Ed().CurrentDoc().Title != "搜索: beta" {
+		t.Errorf("没有结果还开了：%q %s", a.Ws.Toast, a.Ed().CurrentDoc().Title)
 	}
 }

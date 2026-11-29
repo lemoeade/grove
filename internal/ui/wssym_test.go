@@ -38,7 +38,7 @@ func TestPaletteWorkspaceSymbols(t *testing.T) {
 	tt.Key(0, wui.KeyDown)
 	tt.Key(0, wui.KeyEnter)
 	tt.Frame()
-	d := a.CurrentDoc()
+	d := a.Ed().CurrentDoc()
 	if p.Open || d == nil || d.Rel != "tool.py" {
 		t.Fatalf("回车没打开 tool.py：open %v %+v", p.Open, d)
 	}

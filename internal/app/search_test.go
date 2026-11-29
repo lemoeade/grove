@@ -36,10 +36,10 @@ func TestSearchFlow(t *testing.T) {
 
 	// 敲字：停 150 ms 才搜，中间再敲只搜最后一次
 	s.Query.Text = "nee"
-	a.SearchChanged()
+	a.Search().SearchChanged()
 	start := time.Now()
 	s.Query.Text = "needle"
-	a.SearchChanged()
+	a.Search().SearchChanged()
 	if s.Running || s.Done {
 		t.Fatalf("还在等敲字停下就开始搜了")
 	}
@@ -50,7 +50,7 @@ func TestSearchFlow(t *testing.T) {
 	if n := len(s.Res.Matches); n != 5 || s.Res.Files != 3 || s.Res.Truncated {
 		t.Fatalf("结果 %d 处 %d 个文件 %+v", n, s.Res.Files, s.Res.Matches)
 	}
-	if text, failed := a.SearchSummary(); failed || !strings.HasPrefix(text, "5 处，3 个文件 · ") {
+	if text, failed := a.Search().SearchSummary(); failed || !strings.HasPrefix(text, "5 处，3 个文件 · ") {
 		t.Errorf("摘要 %q %v", text, failed)
 	}
 	// 行：文件行后面跟着它的每一处，仓库按列表顺序、文件按路径
@@ -69,8 +69,8 @@ func TestSearchFlow(t *testing.T) {
 
 	// 点第 4 行那一处：预览标签打开 a.go，读完后选中那个 needle
 	s.Sel = 2
-	a.OnSearchRow(true, false)
-	d := a.CurrentDoc()
+	a.Search().OnSearchRow(true, false)
+	d := a.Ed().CurrentDoc()
 	if d == nil || d.Rel != "a.go" || d.Pinned {
 		t.Fatalf("没在预览标签里打开 a.go: %+v", d)
 	}
@@ -80,26 +80,26 @@ func TestSearchFlow(t *testing.T) {
 	}
 	// 同一个文件里再跳到第 30 行，‹ 回到第 4 行，› 又到第 30 行
 	s.Sel = 3
-	a.OnSearchRow(true, false)
+	a.Search().OnSearchRow(true, false)
 	if p, _ := d.Cursor(); p.Line != 29 || d.SelectedText() != "Needle" {
 		t.Fatalf("跳到第 30 行后光标 %+v 选中 %q", p, d.SelectedText())
 	}
-	if !a.CanBack() {
+	if !a.Ed().CanBack() {
 		t.Fatal("同一个文件里跳了一次，应该能后退")
 	}
-	a.Back()
-	if p, _ := d.Cursor(); a.CurrentDoc() != d || p.Line != 3 {
-		t.Fatalf("后退后在 %+v 第 %d 行", a.CurrentDoc(), p.Line+1)
+	a.Ed().Back()
+	if p, _ := d.Cursor(); a.Ed().CurrentDoc() != d || p.Line != 3 {
+		t.Fatalf("后退后在 %+v 第 %d 行", a.Ed().CurrentDoc(), p.Line+1)
 	}
-	a.Forward()
+	a.Ed().Forward()
 	if p, _ := d.Cursor(); p.Line != 29 {
 		t.Fatalf("前进后在第 %d 行", p.Line+1)
 	}
 
 	// 另一个仓库的结果：回车固定标签，‹ 回到 a.go 第 30 行
 	s.Sel = len(s.Rows) - 1
-	a.OnSearchRow(false, true)
-	c := a.CurrentDoc()
+	a.Search().OnSearchRow(false, true)
+	c := a.Ed().CurrentDoc()
 	if c == nil || c.Root != two.Root || c.Rel != "c.txt" || !c.Pinned {
 		t.Fatalf("没固定打开 two/c.txt: %+v", c)
 	}
@@ -107,43 +107,43 @@ func TestSearchFlow(t *testing.T) {
 	if p, _ := c.Cursor(); p.Line != 0 || c.SelectedText() != "needle" {
 		t.Fatalf("c.txt 光标 %+v 选中 %q", p, c.SelectedText())
 	}
-	a.Back()
-	if p, _ := d.Cursor(); a.CurrentDoc() != d || p.Line != 29 {
-		t.Fatalf("后退应回到 a.go 第 30 行：%v 第 %d 行", a.CurrentDoc().Title, p.Line+1)
+	a.Ed().Back()
+	if p, _ := d.Cursor(); a.Ed().CurrentDoc() != d || p.Line != 29 {
+		t.Fatalf("后退应回到 a.go 第 30 行：%v 第 %d 行", a.Ed().CurrentDoc().Title, p.Line+1)
 	}
 
 	// 方向键走到文件行什么都不做；点文件行收起它，选中留在它上面
 	s.Sel = 0
-	a.OnSearchRow(false, false)
+	a.Search().OnSearchRow(false, false)
 	if !s.Rows[0].Open || len(s.Rows) != 8 {
 		t.Fatalf("键盘走到文件行不该收起")
 	}
 	s.Sel = 2
-	a.ToggleSearchFile(2)
+	a.Search().ToggleSearchFile(2)
 	if len(s.Rows) != 5 || s.Rows[0].Open || s.Sel != 0 {
 		t.Fatalf("收起 a.go 后 %d 行 open=%v sel=%d", len(s.Rows), s.Rows[0].Open, s.Sel)
 	}
-	a.OnSearchRow(true, false)
+	a.Search().OnSearchRow(true, false)
 	if len(s.Rows) != 8 || !s.Rows[0].Open {
 		t.Fatalf("再点一次应展开")
 	}
 
 	// 区分大小写：只剩小写的四处；正则写错了显示错误
 	s.Query.CaseSensitive = true
-	a.SearchNow()
+	a.Search().SearchNow()
 	wait("区分大小写", func() bool { return s.Done && !s.Running })
 	if len(s.Res.Matches) != 4 {
 		t.Errorf("区分大小写 %d 处", len(s.Res.Matches))
 	}
 	s.Query.Regexp, s.Query.Text = true, "needle("
-	a.SearchNow()
+	a.Search().SearchNow()
 	wait("错的正则", func() bool { return s.Done && !s.Running })
-	if text, failed := a.SearchSummary(); !failed || !strings.Contains(text, "正则写错了") {
+	if text, failed := a.Search().SearchSummary(); !failed || !strings.Contains(text, "正则写错了") {
 		t.Errorf("错的正则：%q %v", text, failed)
 	}
 	// 包含 / 排除
 	s.Query = docsOnly()
-	a.SearchNow()
+	a.Search().SearchNow()
 	wait("只搜 md", func() bool { return s.Done && !s.Running })
 	if len(s.Res.Matches) != 1 || s.Res.Matches[0].Path != "docs/b.md" {
 		t.Errorf("只搜 *.md：%+v", s.Res.Matches)
@@ -151,9 +151,9 @@ func TestSearchFlow(t *testing.T) {
 
 	// 清空：结果没了，正在等的也不搜了
 	s.Query.Text = "needle"
-	a.SearchChanged()
+	a.Search().SearchChanged()
 	s.Query.Text = ""
-	a.SearchChanged()
+	a.Search().SearchChanged()
 	if s.Done || s.Running || len(s.Rows) != 0 {
 		t.Fatalf("清空后还有结果")
 	}
@@ -165,10 +165,10 @@ func TestSearchFlow(t *testing.T) {
 
 	// 仓库移出列表后，旧结果点不开，给一句提示
 	s.Query = search.Query{Text: "needle"}
-	a.SearchNow()
+	a.Search().SearchNow()
 	wait("再搜", func() bool { return s.Done && !s.Running })
 	a.Ws.Repos = a.Ws.Repos[:1]
-	a.OpenSearchMatch(len(s.Res.Matches)-1, false)
+	a.Search().OpenSearchMatch(len(s.Res.Matches)-1, false)
 	if !strings.Contains(a.Ws.Toast, "two 已经不在列表里了") {
 		t.Errorf("toast %q", a.Ws.Toast)
 	}
@@ -184,10 +184,10 @@ func TestSearchCancelsPrevious(t *testing.T) {
 	t.Cleanup(a.Close)
 	s := &a.Ws.Search
 	s.Query.Text = "filler"
-	a.SearchNow()
+	a.Search().SearchNow()
 	first := s.cancel
 	s.Query.Text = "needle"
-	a.SearchNow()
+	a.Search().SearchNow()
 	if first == nil || s.cancel == nil {
 		t.Fatal("没有取消函数")
 	}
@@ -204,11 +204,11 @@ func TestShowSearchSeedsSelection(t *testing.T) {
 	a, wait := newTestApp(t, ws)
 	t.Cleanup(a.Close)
 	r := a.RepoFor(one.Root)
-	d := a.OpenAt(r, "a.go", docs.Jump{Line: 1, Col: 5, Len: 6}, true)
+	d := a.Ed().OpenAt(r, "a.go", docs.Jump{Line: 1, Col: 5, Len: 6}, true)
 	wait("读 a.go", func() bool { return d.Buf != nil })
 	a.Exec("view.search")
-	if a.W.Lay.SidebarMode != "search" || !a.WantsFocus(FocusSearch) || a.Ws.Search.Query.Text != "needle" || !a.Ws.Search.Running {
-		t.Fatalf("⇧⌘F：mode=%q focus=%v 查询 %q running=%v", a.W.Lay.SidebarMode, a.WantsFocus(FocusSearch), a.Ws.Search.Query.Text, a.Ws.Search.Running)
+	if a.W.Lay.SidebarMode != "search" || !a.Win().WantsFocus(FocusSearch) || a.Ws.Search.Query.Text != "needle" || !a.Ws.Search.Running {
+		t.Fatalf("⇧⌘F：mode=%q focus=%v 查询 %q running=%v", a.W.Lay.SidebarMode, a.Win().WantsFocus(FocusSearch), a.Ws.Search.Query.Text, a.Ws.Search.Running)
 	}
 	wait("搜索", func() bool { return a.Ws.Search.Done && !a.Ws.Search.Running })
 	// 选着跨行的文字不拿来搜

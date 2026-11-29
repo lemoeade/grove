@@ -23,7 +23,7 @@ func threeApp(t *testing.T) (a *App, wait func(string, func() bool), alpha, beta
 	}
 	alpha, beta, gamma = a.Ws.Repos[0], a.Ws.Repos[1], a.Ws.Repos[2]
 	for _, r := range a.Ws.Repos {
-		a.RefreshRepo(r, WhyManual)
+		a.Repos().RefreshRepo(r, WhyManual)
 	}
 	wait("三个仓库的状态", func() bool { return idle(alpha)() && idle(beta)() && idle(gamma)() })
 	return a, wait, alpha, beta, gamma, [3]*testutil.Repo{ra, rb, rc}
@@ -56,7 +56,7 @@ func TestGitRowsAllRepos(t *testing.T) {
 	if a.Current() != alpha {
 		t.Fatalf("当前仓库应是第一个: %s", a.Current().Name)
 	}
-	rows := a.GitRows()
+	rows := a.Git().GitRows()
 	// 提交框在分组上面；未跟踪的 notes.md 接在未暂存的 alpha.txt 后面、同一组
 	want := "#alpha ✎ =改动 alpha.txt notes.md #beta ✎ =改动 beta.go #gamma"
 	if got := rowsSummary(rows); got != want {
@@ -65,44 +65,44 @@ func TestGitRowsAllRepos(t *testing.T) {
 	if !alpha.GitOpen() || !beta.GitOpen() || gamma.GitOpen() {
 		t.Errorf("默认折叠: alpha=%v beta=%v gamma=%v", alpha.GitOpen(), beta.GitOpen(), gamma.GitOpen())
 	}
-	if a.AllGitOpen() {
+	if a.Git().AllGitOpen() {
 		t.Error("gamma 收着，AllGitOpen 应是 false")
 	}
 
 	// 折叠 / 展开按仓库，干净的展开后是一行说明
-	a.ToggleGitRepo(alpha)
-	a.ToggleGitRepo(gamma)
+	a.Git().ToggleGitRepo(alpha)
+	a.Git().ToggleGitRepo(gamma)
 	want = "#alpha #beta ✎ =改动 beta.go #gamma" // 干净由段头的勾表示，没有说明行
-	if got := rowsSummary(a.GitRows()); got != want {
+	if got := rowsSummary(a.Git().GitRows()); got != want {
 		t.Fatalf("折叠后:\n got %s\nwant %s", got, want)
 	}
-	a.SetAllGitOpen(true)
-	if !a.AllGitOpen() || len(a.GitRows()) != len(rows) { // 干净的 gamma 展开了也没有说明行
-		t.Errorf("全部展开后 %s", rowsSummary(a.GitRows()))
+	a.Git().SetAllGitOpen(true)
+	if !a.Git().AllGitOpen() || len(a.Git().GitRows()) != len(rows) { // 干净的 gamma 展开了也没有说明行
+		t.Errorf("全部展开后 %s", rowsSummary(a.Git().GitRows()))
 	}
-	a.SetAllGitOpen(false)
-	if got := rowsSummary(a.GitRows()); got != "#alpha #beta #gamma" {
+	a.Git().SetAllGitOpen(false)
+	if got := rowsSummary(a.Git().GitRows()); got != "#alpha #beta #gamma" {
 		t.Errorf("全部收起后 %s", got)
 	}
-	a.SetAllGitOpen(true)
-	rows = a.GitRows()
+	a.Git().SetAllGitOpen(true)
+	rows = a.Git().GitRows()
 
 	// 键盘从 notes.md 往下：跳过段头、提交框、分组标题，落到 beta.go，当前仓库切到 beta
 	notes := rowIndex(t, rows, "notes.md")
 	pickGit(a, notes)
 	a.Ws.Git.prev, a.Ws.Git.hover = notes, -1
-	a.OnChangeSelected(false)
+	a.Git().OnChangeSelected(false)
 	pickGit(a, notes+1) // beta 的段头
-	a.OnChangeSelected(false)
+	a.Git().OnChangeSelected(false)
 	if b := rowIndex(t, rows, "beta.go"); a.Ws.Git.Sel != b {
 		t.Fatalf("往下应跳到 beta.go（%d），停在 %d", b, a.Ws.Git.Sel)
 	}
-	if a.Current() != beta || a.CurrentDoc() == nil || a.CurrentDoc().Root != beta.Root {
+	if a.Current() != beta || a.Ed().CurrentDoc() == nil || a.Ed().CurrentDoc().Root != beta.Root {
 		t.Errorf("选 beta.go 后当前仓库 %s", a.Current().Name)
 	}
 	// 往上：跳回 notes.md，当前仓库回到 alpha
 	pickGit(a, a.Ws.Git.Sel-1) // beta 的分组标题
-	a.OnChangeSelected(false)
+	a.Git().OnChangeSelected(false)
 	if a.Ws.Git.Sel != notes || a.Current() != alpha {
 		t.Errorf("往上应回到 notes.md（%d）: sel=%d 当前 %s", notes, a.Ws.Git.Sel, a.Current().Name)
 	}
@@ -114,7 +114,7 @@ func TestGitRowsAllRepos(t *testing.T) {
 	}
 	pickGit(a, g)
 	a.Ws.Git.hover = g
-	a.OnChangeSelected(false)
+	a.Git().OnChangeSelected(false)
 	if a.Ws.Git.Sel != notes || len(a.Ws.Editor.Docs) != docs {
 		t.Errorf("点分组标题后 sel=%d（应退回 %d）", a.Ws.Git.Sel, notes)
 	}
@@ -138,7 +138,7 @@ func TestJumpRepo(t *testing.T) {
 	if a.Current() != gamma || !gamma.GitOpen() || !gamma.Expanded {
 		t.Fatalf("⌘3 后当前 %s open=%v expanded=%v", a.Current().Name, gamma.GitOpen(), gamma.Expanded)
 	}
-	if got := rowsSummary(a.GitRows()); !strings.HasSuffix(got, "#gamma") {
+	if got := rowsSummary(a.Git().GitRows()); !strings.HasSuffix(got, "#gamma") {
 		t.Errorf("跳到干净的 gamma 应展开它: %s", got)
 	}
 	a.Exec("repo.1")
@@ -154,13 +154,13 @@ func TestCommitInSecondRepo(t *testing.T) {
 	if beta.CommitShown() {
 		t.Fatal("没暂存时提交框应收着")
 	}
-	a.Stage(beta, "beta.go")
+	a.Ops().Stage(beta, "beta.go")
 	wait("暂存 beta.go", func() bool { return idle(beta)() && beta.Status.Staged == 1 })
 	if !beta.CommitShown() || alpha.CommitShown() {
 		t.Errorf("暂存后 beta 的提交框应展开、alpha 的收着: beta=%v alpha=%v", beta.CommitShown(), alpha.CommitShown())
 	}
 	beta.Panel.CommitMsg = "beta 3"
-	a.Commit(beta)
+	a.Git().Commit(beta)
 	wait("提交", func() bool { return idle(beta)() && beta.Status.Count == 0 })
 	if got := roots[1].Git("log", "-1", "--format=%s"); got != "beta 3" {
 		t.Errorf("beta 最新提交 %q", got)
@@ -168,7 +168,7 @@ func TestCommitInSecondRepo(t *testing.T) {
 	if got := roots[0].Git("rev-parse", "HEAD"); got != alphaHead {
 		t.Errorf("alpha 的 HEAD 变了: %s → %s", alphaHead, got)
 	}
-	a.RefreshRepo(alpha, WhyManual)
+	a.Repos().RefreshRepo(alpha, WhyManual)
 	wait("alpha 的状态", idle(alpha))
 	if alpha.Status.Unstaged != 1 || alpha.Status.Untracked != 1 || alpha.Status.Staged != 0 {
 		t.Errorf("alpha 的状态变了: %+v", alpha.Status)
@@ -176,7 +176,7 @@ func TestCommitInSecondRepo(t *testing.T) {
 	if beta.CommitShown() || beta.Panel.CommitMsg != "" {
 		t.Errorf("提交后提交框应收起: open=%v msg=%q", beta.Panel.CommitOpen, beta.Panel.CommitMsg)
 	}
-	if got := rowsSummary(a.GitRows()); !strings.Contains(got, "#beta #gamma") {
+	if got := rowsSummary(a.Git().GitRows()); !strings.Contains(got, "#beta #gamma") {
 		t.Errorf("beta 干净了应收成段头: %s", got)
 	}
 }
@@ -201,39 +201,39 @@ func TestConflictGroup(t *testing.T) {
 	}
 	a, wait := newTestApp(t, testutil.Workspace(t, r.Root))
 	repo := a.Current()
-	a.RefreshRepo(repo, WhyManual)
+	a.Repos().RefreshRepo(repo, WhyManual)
 	wait("状态", idle(repo))
 	if repo.Status.Conflicts != 1 || repo.Status.Changes[0].Kind != git.Conflict || repo.Status.Changes[0].Path != "x.txt" {
 		t.Fatalf("冲突没认出来: %+v", repo.Status)
 	}
 	want := "#merge ✎ =冲突 x.txt =改动 y.txt z.txt"
-	if got := rowsSummary(a.GitRows()); got != want {
+	if got := rowsSummary(a.Git().GitRows()); got != want {
 		t.Errorf("Git 栏:\n got %s\nwant %s", got, want)
 	}
-	if i := slices.IndexFunc(a.GitRows(), func(cr ChangeRow) bool { return cr.Kind == RowGroup && cr.Group == GroupUnstaged }); i < 0 ||
-		a.GitRows()[i].Count != 2 {
+	if i := slices.IndexFunc(a.Git().GitRows(), func(cr ChangeRow) bool { return cr.Kind == RowGroup && cr.Group == GroupUnstaged }); i < 0 ||
+		a.Git().GitRows()[i].Count != 2 {
 		t.Errorf("未暂存一组应是 2 条（含未跟踪的）")
 	}
 	dc, err := git.LoadDiffContent(context.Background(), repo.Root, repo.Status.Changes[0])
 	if err != nil || !strings.Contains(string(dc.Old), "main 改的") || !strings.Contains(string(dc.New), "<<<<<<<") {
 		t.Errorf("冲突的 diff 应是 HEAD ↔ 带冲突标记的工作区: err=%v old=%q new=%q", err, dc.Old, dc.New)
 	}
-	d := a.OpenDiff(repo, repo.Status.Changes[0], false)
+	d := a.Ed().OpenDiff(repo, repo.Status.Changes[0], false)
 	wait("冲突的 diff", func() bool { return !d.Loading })
 	if d.DiffModel == nil || d.Info != "" {
 		t.Errorf("冲突的 Diff 标签没画出来: info=%q", d.Info)
 	}
 	// "改动"组头的 +：暂存改动和未跟踪的文件，不碰冲突的（暂存了就算已解决）
-	a.StageUnstaged(repo)
+	a.Ops().StageUnstaged(repo)
 	wait("暂存这一组", func() bool { return idle(repo)() && repo.Status.Unstaged+repo.Status.Untracked == 0 })
 	if repo.Status.Conflicts != 1 || repo.Status.Staged != 2 {
 		t.Fatalf("组头的 + 不该暂存冲突的文件: %+v", repo.Status)
 	}
-	a.StageAll(repo)
-	if a.Confirming() == nil || a.Confirming().Button != "全部暂存" || repo.Ops.Busy != "" {
-		t.Fatalf("有冲突时全部暂存应先问: %+v busy=%q", a.Confirming(), repo.Ops.Busy)
+	a.Ops().StageAll(repo)
+	if a.Win().Confirming() == nil || a.Win().Confirming().Button != "全部暂存" || repo.Ops.Busy != "" {
+		t.Fatalf("有冲突时全部暂存应先问: %+v busy=%q", a.Win().Confirming(), repo.Ops.Busy)
 	}
-	a.Accept()
+	a.Win().Accept()
 	wait("全部暂存", func() bool { return idle(repo)() && repo.Status.Conflicts == 0 })
 	if repo.Status.Staged != 3 {
 		t.Errorf("全部暂存后 %+v", repo.Status)
@@ -258,12 +258,12 @@ func TestStageUnstagedNoConflict(t *testing.T) {
 	r.Write("u.txt", "未跟踪\n")
 	a, wait := newTestApp(t, testutil.Workspace(t, r.Root))
 	repo := a.Current()
-	a.RefreshRepo(repo, WhyManual)
+	a.Repos().RefreshRepo(repo, WhyManual)
 	wait("状态", idle(repo))
 	if repo.Status.Staged != 1 || repo.Status.Unstaged != 2 || repo.Status.Untracked != 2 || repo.Status.Conflicts != 0 {
 		t.Fatalf("起始状态不对: %+v", repo.Status)
 	}
-	a.StageUnstaged(repo)
+	a.Ops().StageUnstaged(repo)
 	wait("暂存这一组", func() bool { return idle(repo)() && repo.Status.Unstaged+repo.Status.Untracked == 0 })
 	if repo.Status.Staged != 5 {
 		t.Errorf("应全部暂存（含未跟踪的）: %+v", repo.Status)
@@ -283,9 +283,9 @@ func runGitIn(dir string, args ...string) (string, error) {
 // 就停在那里；选中提交展开它（别的仓库展开的收起），当前仓库切到它；有改动的仓库那行跳到 Git 栏。
 func TestAllHistory(t *testing.T) {
 	a, wait, alpha, beta, gamma, _ := threeApp(t)
-	a.EnsureAllHistory()
-	wait("三个仓库的历史", func() bool { return !a.AllHistLoading() && a.AllHistDone() })
-	rows := a.AllHistRows()
+	a.Hist().EnsureAllHistory()
+	wait("三个仓库的历史", func() bool { return !a.Hist().AllHistLoading() && a.Hist().AllHistDone() })
+	rows := a.Hist().AllHistRows()
 	var got []string
 	for _, row := range rows {
 		switch row.Kind {
@@ -310,19 +310,19 @@ func TestAllHistory(t *testing.T) {
 
 	// beta 那页"还没读到头"：beta 1 之后的 alpha 1 可能比 beta 没读的更早，先不排
 	beta.Hist.Done = false
-	if a.AllHistDone() || AllHistShown(a.AllHistRows()) != 5 {
-		t.Errorf("beta 没读完时应排到 beta 1 为止: %d 条", AllHistShown(a.AllHistRows()))
+	if a.Hist().AllHistDone() || AllHistShown(a.Hist().AllHistRows()) != 5 {
+		t.Errorf("beta 没读完时应排到 beta 1 为止: %d 条", AllHistShown(a.Hist().AllHistRows()))
 	}
 	beta.Hist.Done = true
 
 	// 点 beta 2 的标题：当前仓库切到 beta，展开它的文件
 	pick := func(subject string) {
 		t.Helper()
-		for i, row := range a.AllHistRows() {
+		for i, row := range a.Hist().AllHistRows() {
 			if row.Kind == AllCommit && row.Commit().Subject == subject {
 				a.Ws.Hist.AllSel = i
-				a.OnAllHistSelected()
-				a.ToggleAllCommit(row)
+				a.Hist().OnAllHistSelected()
+				a.Hist().ToggleAllCommit(row)
 				return
 			}
 		}
@@ -333,7 +333,7 @@ func TestAllHistory(t *testing.T) {
 		t.Fatalf("选 beta 2 后当前 %s", a.Current().Name)
 	}
 	wait("beta 2 的文件", func() bool { return beta.Hist.Exp.FilesFor != "" && !beta.Hist.Exp.FilesLoading })
-	rows = a.AllHistRows()
+	rows = a.Hist().AllHistRows()
 	if row := rows[a.Ws.Hist.AllSel+1]; row.Kind != AllFile || row.Repo != beta || beta.Hist.Exp.Files[row.File].Path != "beta.go" {
 		t.Errorf("beta 2 下面应是它的 beta.go: %+v", row)
 	}
@@ -341,14 +341,14 @@ func TestAllHistory(t *testing.T) {
 	if a.Current() != alpha || beta.Hist.Exp.Expanded == "" || alpha.Hist.Exp.Expanded == "" {
 		t.Errorf("点 alpha 2 后当前 %s，beta 展开 %q", a.Current().Name, beta.Hist.Exp.Expanded)
 	}
-	if row := a.AllHistRows()[a.Ws.Hist.AllSel]; row.Commit().Subject != "alpha 2" {
+	if row := a.Hist().AllHistRows()[a.Ws.Hist.AllSel]; row.Commit().Subject != "alpha 2" {
 		t.Errorf("选中行跟丢了: %s", row.Commit().Subject)
 	}
 
 	// 有改动的仓库那行：侧栏切到 Git 栏，当前仓库切过去
 	a.W.Lay.SidebarMode = workspace.ModeFiles
 	a.Ws.Hist.AllSel = 2 // *beta
-	a.OnAllHistSelected()
+	a.Hist().OnAllHistSelected()
 	if a.W.Lay.SidebarMode != workspace.ModeGit || a.Current() != beta {
 		t.Errorf("点 beta 的未提交改动后 mode=%q 当前 %s", a.W.Lay.SidebarMode, a.Current().Name)
 	}
@@ -363,7 +363,7 @@ func TestHistAllPersists(t *testing.T) {
 	if a.W.Lay.HistAll {
 		t.Fatal("默认应是当前仓库")
 	}
-	a.SetHistAll(true)
+	a.Hist().SetHistAll(true)
 	b, _ := newTestAppIn(t, ws, dir)
 	if !b.W.Lay.HistAll {
 		t.Error("重开后没记住所有仓库")
@@ -377,7 +377,7 @@ func TestGitFoldPersists(t *testing.T) {
 	open := func() (*App, *Repo, *Repo) {
 		a, wait := newTestAppIn(t, ws, dir)
 		for _, r := range a.Ws.Repos {
-			a.RefreshRepo(r, WhyManual)
+			a.Repos().RefreshRepo(r, WhyManual)
 		}
 		wait("状态", func() bool { return idle(a.Ws.Repos[0])() && idle(a.Ws.Repos[2])() })
 		return a, a.Ws.Repos[0], a.Ws.Repos[2]
@@ -386,8 +386,8 @@ func TestGitFoldPersists(t *testing.T) {
 	if !alpha.GitOpen() || gamma.GitOpen() {
 		t.Fatal("默认应是有改动的展开、没改动的收起")
 	}
-	a.ToggleGitRepo(alpha)
-	a.ToggleGitRepo(gamma)
+	a.Git().ToggleGitRepo(alpha)
+	a.Git().ToggleGitRepo(gamma)
 	a.Close()
 	st, err := loadState(dir)
 	if err != nil {
@@ -417,7 +417,7 @@ func TestGitGroupFold(t *testing.T) {
 	dir := t.TempDir()
 	open := func() (*App, *Repo) {
 		a, wait := newTestAppIn(t, ws, dir)
-		a.RefreshRepo(a.Ws.Repos[0], WhyManual)
+		a.Repos().RefreshRepo(a.Ws.Repos[0], WhyManual)
 		wait("状态", idle(a.Ws.Repos[0]))
 		return a, a.Ws.Repos[0]
 	}
@@ -425,7 +425,7 @@ func TestGitGroupFold(t *testing.T) {
 	rowsOf := func(a *App) map[string][2]int {
 		m := map[string][2]int{}
 		group := ""
-		for _, cr := range a.GitRows() {
+		for _, cr := range a.Git().GitRows() {
 			if cr.Repo.Root != ra.Root {
 				continue
 			}
@@ -446,7 +446,7 @@ func TestGitGroupFold(t *testing.T) {
 	if got := rowsOf(a); len(got) != 1 || got[GroupUnstaged] != [2]int{2, 2} {
 		t.Fatalf("默认应都展开: %v", got)
 	}
-	a.ToggleGitGroup(alpha, GroupUnstaged)
+	a.Git().ToggleGitGroup(alpha, GroupUnstaged)
 	if got := rowsOf(a); got[GroupUnstaged] != [2]int{2, 0} {
 		t.Fatalf("收起未暂存后: %v", got)
 	}
@@ -471,7 +471,7 @@ func TestGitGroupFold(t *testing.T) {
 	if got := rowsOf(b); got[GroupUnstaged] != [2]int{2, 0} {
 		t.Fatalf("重开后: %v", got)
 	}
-	b.ToggleGitGroup(alpha, GroupUnstaged)
+	b.Git().ToggleGitGroup(alpha, GroupUnstaged)
 	b.Close()
 	st, _ = loadState(dir)
 	if got := st.Sessions[ws].Groups; got != nil {
@@ -495,13 +495,13 @@ func TestStashGroupDefault(t *testing.T) {
 		showGroups(a)
 		r := a.Ws.Repos[0]
 		r.Panel.Fold = FoldOpen // 干净的仓库段默认收着：打开它才看得到分组
-		a.RefreshRepo(r, WhyManual)
+		a.Repos().RefreshRepo(r, WhyManual)
 		wait("贮藏", func() bool { return idle(r)() && len(r.Extra.Stashes) == 2 })
 		return a, r
 	}
 	// stashRows 是贮藏标题行的条数和列出来的贮藏数。
 	stashRows := func(a *App) (count, listed int) {
-		for _, cr := range a.GitRows() {
+		for _, cr := range a.Git().GitRows() {
 			switch cr.Kind {
 			case RowStashes:
 				count = cr.Count
@@ -515,7 +515,7 @@ func TestStashGroupDefault(t *testing.T) {
 	if count, listed := stashRows(a); count != 2 || listed != 0 || r.GroupOpen(GroupStash) {
 		t.Fatalf("贮藏默认应收着、标题上有 2 条: 条数 %d 列了 %d", count, listed)
 	}
-	a.ToggleGitGroup(r, GroupStash)
+	a.Git().ToggleGitGroup(r, GroupStash)
 	if _, listed := stashRows(a); listed != 2 {
 		t.Fatalf("点开后应列出 2 条，列了 %d", listed)
 	}
@@ -531,7 +531,7 @@ func TestStashGroupDefault(t *testing.T) {
 	if _, listed := stashRows(b); listed != 2 {
 		t.Fatalf("重开后贮藏应还开着，列了 %d", listed)
 	}
-	b.ToggleGitGroup(r, GroupStash)
+	b.Git().ToggleGitGroup(r, GroupStash)
 	b.Close()
 	if st, _ = loadState(dir); st.Sessions[ws].Groups != nil {
 		t.Errorf("收回默认后不该记: %v", st.Sessions[ws].Groups)
@@ -541,9 +541,9 @@ func TestStashGroupDefault(t *testing.T) {
 // 菜单栏的“丢弃全部改动”作用于当前仓库：工作区里不止一个仓库时，确认框标题前写明是哪个（inRepo），不点确认什么都不动。
 func TestConfirmNamesRepo(t *testing.T) {
 	a, _, alpha, _, _, _ := threeApp(t)
-	a.DiscardAll(alpha)
-	if a.Confirming() == nil || !a.Confirming().Danger || !strings.HasPrefix(a.Confirming().Title, "alpha：丢弃") {
-		t.Fatalf("确认框: open=%v danger=%v %q", a.Confirming() != nil, a.Confirming().Danger, a.Confirming().Title)
+	a.Ops().DiscardAll(alpha)
+	if a.Win().Confirming() == nil || !a.Win().Confirming().Danger || !strings.HasPrefix(a.Win().Confirming().Title, "alpha：丢弃") {
+		t.Fatalf("确认框: open=%v danger=%v %q", a.Win().Confirming() != nil, a.Win().Confirming().Danger, a.Win().Confirming().Title)
 	}
 	if alpha.Status.Unstaged == 0 {
 		t.Fatal("没确认就丢了")
