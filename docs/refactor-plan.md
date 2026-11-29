@@ -341,8 +341,9 @@ cost, big-file timings), which need an idle machine and a real workspace.
 `Doc.Gen`, `files.Tree.Gen` and every "only the last request" counter in `app` are `core.Latest`; the per-switch
 counters `lsps.gen` / `Search.gen` became `wsScope(a).Alive()` checks; `gen-fields` (now: integer gen/seq fields that
 something increments) is 0. Version stamps that are not invalidation counters were named for what they are
-(`Problems.Ver`, `Doc.ProbVer`; pane IDs are `Window.lastPane`). Still open in phase 2: moving `Spawn` sites that report
-back onto `Go` / `Do` with a scope, splitting the rest of `St` (layout → `Window`, session → `Workspace`). `SaveState` became `MarkDirty` (one coalesced
+(`Problems.Ver`, `Doc.ProbVer`; pane IDs are `Window.lastPane`). 54 of the 83 `Spawn` sites moved onto `Go` / `Do` with a
+scope (`repoScope` / `wsScope` / `keepScope`); the 29 left report back several times, free memory after reporting, never
+report back, or feed a parent goroutine, and say so in a comment. Still open in phase 2: splitting the rest of `St` (layout → `Window`, session → `Workspace`). `SaveState` became `MarkDirty` (one coalesced
 `Flush` per frame through `a.Update`) plus explicit `Flush` on window close, workspace switch, abandoned quit and in tests;
 the process-wide part of `St` is `workspace.Shared`, embedded as a pointer that every window shares (`syncShared` is
 gone; on-disk format unchanged). Package-level seams (clipboard, image fetch, termd start,
@@ -355,8 +356,10 @@ embeds `wrapState` and `dwellState`, `editLayer` embeds `findState`), and 81 met
 narrowest layer they touch. Lines come from the buffers through `SetBuffer` / `SetBuffers` (`ged/source.go`): ged
 reloads only when a version moves and splices its own edits into the existing lines, so typing no longer copies the
 whole document twice per keystroke (once in `linesOf`, once in ui's `bufLines`); the per-line budget is written down
-there. Still open in 5a: a rope-backed provider (no line copy at all), multi-cursor execution / undo grouping / position
-tracking, and the `internal/text` seam.
+there. Multi-cursor execution, undo grouping across cursors and position tracking for diagnostics / inlays / snippet
+stops still run on mygo's `St` (`edMulti` in `ui/gedfile.go`); they move into ged in 5b, together with deleting `St`,
+because a second implementation next to `St` would have no user until then. A rope-backed provider (no line copy at
+all) waits for D1-B. Still open in 5a: the `internal/text` seam.
 
 Order: **0 → 1 → (2 ∥ 5a) → 3 → 5b → 4 → 6 → 7 → 8.** Phase 2's embedding step is the highest-value, lowest-risk
 first move. Within phase 6, terminals / lspclient / search / history are independent and can proceed in parallel.
