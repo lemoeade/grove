@@ -385,9 +385,9 @@ func dirMenu(actTree dirMenuTreeActs, actTerm dirMenuTermActs, actEd dirMenuEdAc
 		}
 		m.Separator()
 	}
-	n := r.Files.Dir(dir)
+	n := app.FilesOf(r).Dir(dir)
 	switch {
-	case n == nil && !r.Files.Loaded:
+	case n == nil && !app.FilesOf(r).Loaded:
 		m.Item(i18n.T("正在读文件列表…")).Disabled(true)
 		return
 	case n == nil || len(n.Dirs)+len(n.Files) == 0:
@@ -504,8 +504,8 @@ func syncOf(set *workspace.Settings, r *app.Repo) syncState {
 		noUpstream: app.Upstream(r) == "",
 		ahead:      r.Status.Ahead,
 		behind:     r.Status.Behind,
-		pulling:    r.Pulling(),
-		pushing:    r.Pushing(),
+		pulling:    app.Pulling(r),
+		pushing:    app.Pushing(r),
 	}
 	if s.noUpstream {
 		s.pushTip = i18n.T("推送并设置上游（git push -u origin）")

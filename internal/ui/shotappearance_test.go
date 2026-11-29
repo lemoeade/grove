@@ -81,7 +81,7 @@ func TestScreenshotAppearance(t *testing.T) {
 		a.Exec("view.right")
 	}
 	wait("历史", func() bool {
-		return uitest.HistReady(r.History()) && len(uitest.Commits(r.History())) == 2
+		return uitest.HistReady(app.HistOf(r)) && len(uitest.Commits(app.HistOf(r))) == 2
 	})
 	shots(tt, "main")
 

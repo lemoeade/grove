@@ -66,7 +66,7 @@ func (tm TermMod) saveTermHist() {
 	}
 	start, n, size := time.Now(), 0, 0
 	for _, r := range tm.a.Ws.Repos {
-		for _, t := range r.allTerms() {
+		for _, t := range allTerms(r) {
 			for _, p := range t.Panes() {
 				if p.Term == nil || p.conn != nil {
 					continue
@@ -160,14 +160,14 @@ func (tm TermMod) gcTermHist() {
 	if mine != "" {
 		d := termHistKey(mine)
 		for _, r := range tm.a.Ws.Repos {
-			for _, t := range r.allTerms() {
+			for _, t := range allTerms(r) {
 				for _, p := range t.Panes() {
 					if p.hist != "" {
 						keep[d+"/"+p.hist] = true
 					}
 				}
 			}
-			for _, h := range splitHists(r.Term.saved) {
+			for _, h := range splitHists(TermsOf(r).saved) {
 				keep[d+"/"+h] = true
 			}
 		}

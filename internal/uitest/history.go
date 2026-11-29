@@ -7,7 +7,7 @@ import (
 	"github.com/lemoeade/grove/internal/history"
 )
 
-// --- 仓库历史（app.History，r.History() 拿）：读到的提交、选中、展开的提交和它的文件 ---
+// --- 仓库历史（app.History，app.HistOf(r) 拿）：读到的提交、选中、展开的提交和它的文件 ---
 
 // Commits 是历史里读到的提交，新的在前。
 func Commits(h *app.History) []git.Commit { return h.Commits }

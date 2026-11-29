@@ -30,7 +30,7 @@ func TestFollowCurrent(t *testing.T) {
 	a, wait := newTestApp(t, testutil.Workspace(t, root, other.Root))
 	r, o := a.Ws.Repos[0], a.Ws.Repos[1]
 	a.Tree().EnsureFiles(r)
-	wait("读文件列表", func() bool { return r.Files.Loaded })
+	wait("读文件列表", func() bool { return FilesOf(r).Loaded })
 	frame := func() bool { return a.Tree().FollowCurrent() }
 	docIdx := func(rr *Repo, rel string) int {
 		return slices.IndexFunc(a.Ws.Editor.Docs, func(d *docs.Doc) bool { return d.Root == rr.Root && d.Rel == rel })
@@ -42,12 +42,12 @@ func TestFollowCurrent(t *testing.T) {
 		t.Fatal("换了当前标签，树应该跟")
 	}
 	wait("读第二个仓库并选中", func() bool { rr, p := selPath(a); return rr == o && p == "docs/guide.md" })
-	if a.Ws.Current() != r || a.W.Lay.SidebarMode != workspace.ModeFiles || !o.Expanded {
-		t.Fatalf("跟随不该换当前仓库 %v / 模式 %s / 展开 %v", a.Ws.Current().Name, a.W.Lay.SidebarMode, o.Expanded)
+	if a.Ws.Current() != r || a.W.Lay.SidebarMode != workspace.ModeFiles || !TreeOf(o).Expanded {
+		t.Fatalf("跟随不该换当前仓库 %v / 模式 %s / 展开 %v", a.Ws.Current().Name, a.W.Lay.SidebarMode, TreeOf(o).Expanded)
 	}
 	// 同一个标签不再跟：收起目录后不会又被展开
 	a.Tree().ToggleDir(o, "docs")
-	if frame() || o.Files.Open["docs"] {
+	if frame() || FilesOf(o).Open["docs"] {
 		t.Fatal("同一个标签又跟了一遍")
 	}
 
@@ -59,8 +59,8 @@ func TestFollowCurrent(t *testing.T) {
 	if d := a.Ed().CurrentDoc(); d == nil || d.Rel != "u.txt" {
 		t.Fatalf("点了 u.txt 打开的是 %+v", d)
 	}
-	ver := r.Files.Version
-	if frame() || a.Ws.Tree.Sel != i || r.Files.Version != ver {
+	ver := FilesOf(r).Version
+	if frame() || a.Ws.Tree.Sel != i || FilesOf(r).Version != ver {
 		t.Fatal("树自己打开的文件不该再跟")
 	}
 
@@ -74,7 +74,7 @@ func TestFollowCurrent(t *testing.T) {
 	if !frame() {
 		t.Fatal("清掉筛选后应该跟一次")
 	}
-	if rr, p := selPath(a); rr != o || p != "docs/guide.md" || !o.Files.Open["docs"] {
+	if rr, p := selPath(a); rr != o || p != "docs/guide.md" || !FilesOf(o).Open["docs"] {
 		t.Fatalf("清掉筛选后选中 %v %q", rr, p)
 	}
 
@@ -163,7 +163,7 @@ func TestCompactTree(t *testing.T) {
 	// 点中间那段的箭头：整行展开（每一层都展开）
 	a.Tree().ToggleDir(r, "internal")
 	want("展开合并行", "docs", "internal / ui", "  view.go", "lib / one / two")
-	if !r.Files.Open["internal"] || !r.Files.Open["internal/ui"] {
+	if !FilesOf(r).Open["internal"] || !FilesOf(r).Open["internal/ui"] {
 		t.Fatal("展开合并行应该每一层都展开")
 	}
 	// 点这一行：收起只收最深那段
@@ -171,16 +171,16 @@ func TestCompactTree(t *testing.T) {
 	a.Ws.Tree.Sel, a.Ws.Tree.hover = i, i
 	a.Tree().chooseOnly(i)
 	a.Tree().ClickTreeRow(false, false)
-	if !r.Files.Open["internal"] || r.Files.Open["internal/ui"] {
-		t.Fatalf("收起合并行：%v", r.Files.Open)
+	if !FilesOf(r).Open["internal"] || FilesOf(r).Open["internal/ui"] {
+		t.Fatalf("收起合并行：%v", FilesOf(r).Open)
 	}
 	// → 展开、← 收起
 	a.Tree().TreeRight()
-	if !r.Files.Open["internal/ui"] {
+	if !FilesOf(r).Open["internal/ui"] {
 		t.Fatal("→ 没展开合并行")
 	}
 	a.Tree().TreeLeft()
-	if r.Files.Open["internal/ui"] {
+	if FilesOf(r).Open["internal/ui"] {
 		t.Fatal("← 没收起合并行")
 	}
 
@@ -202,13 +202,13 @@ func TestCompactTree(t *testing.T) {
 	repo.Write("lib/one/readme.md", "r\n")
 	a.Tree().LoadFiles(r)
 	wait("重读", func() bool { return hasFile(r, "lib/one/readme.md") })
-	r.Files.SetOpen("lib/one/two", false)
+	FilesOf(r).SetOpen("lib/one/two", false)
 	want("lib/one 有了文件", "docs", "internal / ui", "lib / one", "  two", "  readme.md")
 
 	// 设置关掉：一层一行
 	a.W.Shared.Settings.TreeNoCompact = true
 	a.Prefs().SettingsChanged()
-	r.Files.CollapseAll()
+	FilesOf(r).CollapseAll()
 	want("关掉合并", "docs", "internal", "lib")
 }
 
@@ -229,17 +229,17 @@ func TestEmptyDirsInTree(t *testing.T) {
 	a.Repos().RefreshRepo(r, WhyManual)
 	a.Tree().EnsureFiles(r)
 	wait("空目录放进树", func() bool {
-		return idle(r)() && !r.Files.Loading && r.Files.Dir("empty/dir") != nil && r.Files.Dir("src/keep") != nil
+		return idle(r)() && !FilesOf(r).Loading && FilesOf(r).Dir("empty/dir") != nil && FilesOf(r).Dir("src/keep") != nil
 	})
 	for _, d := range []string{"build/x", "src/cache.tmp"} {
-		if r.Files.Extra[d] {
+		if FilesOf(r).Extra[d] {
 			t.Errorf("被忽略的 %s 当成空目录放进来了", d)
 		}
 	}
 	r0.Write("empty/dir/f.txt", "f\n")
 	a.Repos().RefreshRepo(r, WhyManual)
-	wait("不空了", func() bool { return idle(r)() && hasFile(r, "empty/dir/f.txt") && !r.Files.Extra["empty/dir"] })
-	if !r.Files.Extra["src/keep"] {
+	wait("不空了", func() bool { return idle(r)() && hasFile(r, "empty/dir/f.txt") && !FilesOf(r).Extra["empty/dir"] })
+	if !FilesOf(r).Extra["src/keep"] {
 		t.Error("还空着的 src/keep 掉了")
 	}
 }

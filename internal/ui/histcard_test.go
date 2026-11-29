@@ -81,7 +81,7 @@ func histUI(t *testing.T, repo *testutil.Repo, commits int) (*app.App, *wui.Test
 		a.Exec("view.right")
 	}
 	wait("历史", func() bool {
-		return uitest.HistReady(r.History()) && len(uitest.Commits(r.History())) == commits
+		return uitest.HistReady(app.HistOf(r)) && len(uitest.Commits(app.HistOf(r))) == commits
 	})
 	tt.Frame()
 	return a, tt, wait, r
@@ -102,7 +102,7 @@ func TestHistDayHeader(t *testing.T) {
 	a, tt, wait, r := histUI(t, repo, 36)
 	tt.SetSize(1100, 500)
 	tt.Frame()
-	h := r.History()
+	h := app.HistOf(r)
 	rows := app.HistRows(r)
 	var days int
 	for _, row := range rows {
@@ -166,7 +166,7 @@ func TestHistCard(t *testing.T) {
 	repo.Commit("改了四件事\n\n- 第一件\n- 第二件\n- 第三件\n- 第四件\n\nCo-Authored-By: Claude <noreply@anthropic.com>")
 	a, tt, wait, r := histUI(t, repo, 2)
 	mustClickRow(t, tt, "改了四件事")
-	wait("展开", func() bool { return uitest.FilesFor(r.History()) != "" && !uitest.FilesLoading(r.History()) })
+	wait("展开", func() bool { return uitest.FilesFor(app.HistOf(r)) != "" && !uitest.FilesLoading(app.HistOf(r)) })
 	tt.Frame()
 	mustText(t, tt, "第三件")
 	if tt.HasText("第四件") || tt.HasText("Co-Authored-By: Claude <noreply@anthropic.com>") {

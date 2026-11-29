@@ -1,6 +1,7 @@
 package app
 
 import (
+	"github.com/lemoeade/grove/internal/repo"
 	"os"
 	"slices"
 	"strings"
@@ -79,7 +80,7 @@ func (tr TreeMod) reloadExclude() {
 // reloadAllFiles 重读所有读过（或正在读）的仓库的文件列表。
 func (tr TreeMod) reloadAllFiles() {
 	for _, r := range tr.a.Ws.Repos {
-		if r.Files.Loaded || r.Files.Loading {
+		if FilesOf(r).Loaded || FilesOf(r).Loading {
 			tr.LoadFiles(r)
 		}
 	}
@@ -87,14 +88,14 @@ func (tr TreeMod) reloadAllFiles() {
 
 // RepoTip 是文件树仓库行的悬停提示：按 files.exclude 藏了几个；没藏为空。
 func (tr TreeMod) RepoTip(r *Repo) string {
-	if r.Tree.Excluded == 0 {
+	if TreeOf(r).Excluded == 0 {
 		return ""
 	}
-	return i18n.Tn("按 files.exclude 藏了 %d 个", r.Tree.Excluded)
+	return i18n.Tn("按 files.exclude 藏了 %d 个", TreeOf(r).Excluded)
 }
 
 // touchesSettings 是这次增量刷新要看的地方里有 .vscode/settings.json。
-func (h fileHints) touchesSettings() bool {
+func touchesSettings(h repo.FileHints) bool {
 	const p = ".vscode/settings.json"
-	return slices.Contains(h.files, p) || slices.ContainsFunc(h.dirs, func(d string) bool { return files.Under(p, d) })
+	return slices.Contains(h.Files, p) || slices.ContainsFunc(h.Dirs, func(d string) bool { return files.Under(p, d) })
 }

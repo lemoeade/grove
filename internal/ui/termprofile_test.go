@@ -57,7 +57,7 @@ func TestTermProfileUI(t *testing.T) {
 	if uitest.TermProfile(p) != "sh-i" {
 		var labels []string
 		for _, tb := range a.Term().TermTabs(r) {
-			labels = append(labels, r.TermLabel(tb))
+			labels = append(labels, app.TermLabel(r, tb))
 		}
 		t.Fatalf("右键菜单开的格配置 %q；标签 %q，选中 %d", uitest.TermProfile(p), labels, uitest.TermSel(r))
 	}

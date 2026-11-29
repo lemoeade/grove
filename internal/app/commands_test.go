@@ -2,6 +2,7 @@ package app
 
 import (
 	"flag"
+	"github.com/lemoeade/grove/internal/repo"
 	"os"
 	"path/filepath"
 	"slices"
@@ -123,7 +124,7 @@ func TestShortcutDoc(t *testing.T) {
 // TestMenuStructure：菜单栏按 应用 / 文件 / 编辑 / 视图 / Git / 仓库 / 窗口 排；仓库菜单显示仓库名。
 func TestMenuStructure(t *testing.T) {
 	a := Blank()
-	a.Ws.Repos = []*Repo{NewRepo("/x/alpha"), NewRepo("/x/beta")}
+	a.Ws.Repos = []*Repo{repo.New("/x/alpha"), repo.New("/x/beta")}
 	a.W.Lay.Sidebar = true
 	items := a.BuildMenu().Items()
 	var labels []string

@@ -90,7 +90,7 @@ func TestScreenshotLocalHistory(t *testing.T) {
 	wait("cart.go 打开", func() bool { d := a.Ed().CurrentDoc(); return d != nil && uitest.Ready(d) })
 	a.Hist().ShowLocalHistory(abs)
 	wait("文件历史", func() bool {
-		return uitest.HistReady(r.History()) && uitest.HistDone(r.History()) && len(uitest.LocalEntries(r.History())) == 3
+		return uitest.HistReady(app.HistOf(r)) && uitest.HistDone(app.HistOf(r)) && len(uitest.LocalEntries(app.HistOf(r))) == 3
 	})
 	shots(tt, "local-history")
 

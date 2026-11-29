@@ -110,7 +110,7 @@ func TestOpsOnTempRepo(t *testing.T) {
 		t.Fatalf("没写信息的提交：%v %q", a.Win().Alerting() != nil, a.Win().AlertShown().Msg)
 	}
 	a.Win().Dismiss(a.Win().Alerting())
-	r.Panel.CommitMsg = "测试提交"
+	PanelOf(r).CommitMsg = "测试提交"
 
 	a.Exec("git.stageAll")
 	if r.Ops.Busy != "暂存全部" {
@@ -128,8 +128,8 @@ func TestOpsOnTempRepo(t *testing.T) {
 
 	a.Git().Commit(r)
 	wait("提交", func() bool { return idle(r)() && r.Status.Count == 0 })
-	if r.Panel.CommitMsg != "" {
-		t.Errorf("提交后信息框没清空：%q", r.Panel.CommitMsg)
+	if PanelOf(r).CommitMsg != "" {
+		t.Errorf("提交后信息框没清空：%q", PanelOf(r).CommitMsg)
 	}
 	if got := testutil.GitOut(t, root, "log", "-1", "--format=%s"); got != "测试提交" {
 		t.Errorf("最新提交 %q", got)
@@ -324,7 +324,7 @@ func TestTreeAndFilter(t *testing.T) {
 	a, wait := newTestApp(t, ws)
 	r := a.Ws.Current()
 	a.Tree().EnsureFiles(r)
-	wait("读文件列表", func() bool { return r.Files.Loaded })
+	wait("读文件列表", func() bool { return FilesOf(r).Loaded })
 
 	rows := a.Tree().TreeRows()
 	var names []string
@@ -339,7 +339,7 @@ func TestTreeAndFilter(t *testing.T) {
 	// 筛选跨仓库：两个仓库的 a.txt 都在
 	a.Tree().SetFilter("a.txt")
 	o := a.Ws.Repos[1]
-	wait("读第二个仓库的文件", func() bool { return o.Files.Loaded })
+	wait("读第二个仓库的文件", func() bool { return FilesOf(o).Loaded })
 	names = names[:0]
 	for _, row := range a.Tree().TreeRows() {
 		names = append(names, row.Name)
@@ -394,31 +394,31 @@ func TestHistoryRows(t *testing.T) {
 		t.Fatal("⌥⌘B 两次后右栏应开着")
 	}
 	a.Hist().EnsureHistory(r)
-	wait("读历史", func() bool { return r.Hist.Loaded && idle(r)() })
+	wait("读历史", func() bool { return HistOf(r).Loaded && idle(r)() })
 	rows := HistRows(r)
 	if len(rows) != 4 || rows[0].CI != -1 || rows[1] != (HistRow{DayRow, 0}) {
 		t.Fatalf("历史行 %+v", rows)
 	}
 
 	// 第一行"未提交的改动"把侧栏切到 Git
-	r.Hist.Sel = 0
+	HistOf(r).Sel = 0
 	a.Hist().OnHistSelected(r)
 	if a.W.Lay.SidebarMode != workspace.ModeGit {
 		t.Fatal("没切到 Git 栏")
 	}
 	// 选中提交只是选中（方向键走过不展开）；点标题（ToggleCommit）展开它，点它的文件开预览 Diff 标签
-	r.Hist.Sel = 2
+	HistOf(r).Sel = 2
 	a.Hist().OnHistSelected(r)
-	if len(r.Hist.Exp.Open) != 0 || len(HistRows(r)) != 4 {
-		t.Fatalf("只是选中就展开了：%v", r.Hist.Exp.Open)
+	if len(HistOf(r).Exp.Open) != 0 || len(HistRows(r)) != 4 {
+		t.Fatalf("只是选中就展开了：%v", HistOf(r).Exp.Open)
 	}
 	a.Hist().ToggleCommit(r, 0)
-	wait("读提交的文件", func() bool { return !r.Hist.Exp.FilesLoading && r.Hist.Exp.FilesFor != "" })
+	wait("读提交的文件", func() bool { return !HistOf(r).Exp.FilesLoading && HistOf(r).Exp.FilesFor != "" })
 	rows = HistRows(r)
 	if len(rows) != 5 || rows[3].File != 0 {
 		t.Fatalf("展开后 %+v", rows)
 	}
-	r.Hist.Sel = 3
+	HistOf(r).Sel = 3
 	a.Hist().OnHistSelected(r)
 	d := a.Ed().CurrentDoc()
 	if d == nil || d.Kind != docs.Diff || d.Change.Kind != git.InCommit || d.Pinned {
@@ -511,21 +511,21 @@ func TestHistRowsClean(t *testing.T) {
 	a.Repos().RefreshRepo(r, WhyManual)
 	wait("读状态", idle(r))
 	a.Hist().EnsureHistory(r)
-	wait("读历史", func() bool { return r.Hist.Loaded && idle(r)() })
-	if rows := HistRows(r); len(rows) != 2 || rows[0] != (HistRow{DayRow, 0}) || r.Hist.Sel != -1 {
-		t.Fatalf("干净时 %+v 选中 %d", rows, r.Hist.Sel)
+	wait("读历史", func() bool { return HistOf(r).Loaded && idle(r)() })
+	if rows := HistRows(r); len(rows) != 2 || rows[0] != (HistRow{DayRow, 0}) || HistOf(r).Sel != -1 {
+		t.Fatalf("干净时 %+v 选中 %d", rows, HistOf(r).Sel)
 	}
 	setHistSel(r, 0, -1)
 	repo.Write("a.txt", "2\n")
 	a.Repos().RefreshRepo(r, WhyManual)
 	wait("有改动", func() bool { return idle(r)() && r.Status.Count > 0 })
-	if rows := HistRows(r); rows[0].CI != -1 || rows[r.Hist.Sel] != (HistRow{0, -1}) {
-		t.Fatalf("有改动时 %+v 选中 %d", rows, r.Hist.Sel)
+	if rows := HistRows(r); rows[0].CI != -1 || rows[HistOf(r).Sel] != (HistRow{0, -1}) {
+		t.Fatalf("有改动时 %+v 选中 %d", rows, HistOf(r).Sel)
 	}
 	repo.Write("a.txt", "1\n")
 	a.Repos().RefreshRepo(r, WhyManual)
 	wait("干净了", func() bool { return idle(r)() && r.Status.Count == 0 })
-	if rows := HistRows(r); rows[0].CI != DayRow || rows[r.Hist.Sel] != (HistRow{0, -1}) {
-		t.Fatalf("又干净了 %+v 选中 %d", rows, r.Hist.Sel)
+	if rows := HistRows(r); rows[0].CI != DayRow || rows[HistOf(r).Sel] != (HistRow{0, -1}) {
+		t.Fatalf("又干净了 %+v 选中 %d", rows, HistOf(r).Sel)
 	}
 }

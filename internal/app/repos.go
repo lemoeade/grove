@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"github.com/lemoeade/grove/internal/repo"
 	"os"
 	"path/filepath"
 	"slices"
@@ -35,7 +36,7 @@ func (rm ReposMod) AddRepoDir(dir string) error {
 		rm.a.SelectRepo(slices.Index(rm.a.Ws.Repos, r))
 		return nil
 	}
-	r := rm.a.newRepo(root)
+	r := repo.New(root)
 	at := len(rm.a.Ws.Repos)
 	if rm.a.Ws.WsPath != "" && slices.Contains(rm.a.Ws.WsRoots, root) {
 		at = rm.wsSlot(root) // 移除过的工作区仓库放回它那组里（两组各排各的，CanMoveRepo）
@@ -64,9 +65,9 @@ func (rm ReposMod) RemoveRepo(r *Repo) {
 	if !slices.Contains(rm.a.Ws.Repos, r) {
 		return
 	}
-	if r.Ops.running != nil || len(r.Ops.Queue) > 0 {
+	if r.Ops.Pending() {
 		n := len(r.Ops.Queue)
-		if r.Ops.running != nil {
+		if r.Running() != nil {
 			n++
 		}
 		rm.a.Ask(i18n.Tf("从列表移除 %s？", r.Name), i18n.Tn("它还有 %d 条 git 操作在跑或排队，移除会中断它们。", n), i18n.T("中断并移除"), func() { rm.removeRepo(r) })
@@ -86,8 +87,8 @@ func (rm ReposMod) removeRepo(r *Repo) {
 		}
 	}
 	rm.a.Term().killTerms(r) // 后台的会话也关掉（关窗口、换工作区时只断开）
-	r.close(rm.a.W.Proc)
-	r.unwatch()
+	closeRepo(r, rm.a.W.Proc)
+	r.Unwatch()
 	rm.a.Ws.Repos = slices.Delete(rm.a.Ws.Repos, i, i+1)
 	rm.a.Tree().dropUndo(r)
 	rm.a.Probs().dropProblems(r.Root)
@@ -124,7 +125,7 @@ func (rm ReposMod) ShowAllRepos() {
 	for _, root := range rm.a.Ws.WsRoots {
 		r := rm.a.RepoFor(root)
 		if r == nil {
-			r = rm.a.newRepo(root)
+			r = repo.New(root)
 			rm.RefreshRepo(r, WhyOpen)
 			rm.watchRepo(r)
 		}

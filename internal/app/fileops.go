@@ -86,7 +86,7 @@ func (tr TreeMod) FileOpTarget() (*Repo, string) {
 	}
 	if d := tr.a.Ed().CurrentDoc(); d != nil && d.IsFile() && d.Root != "" {
 		if r := tr.repoByRoot(d.Root); r != nil {
-			return r, r.Files.OutsideLinks(files.DirOf(d.Rel))
+			return r, FilesOf(r).OutsideLinks(files.DirOf(d.Rel))
 		}
 	}
 	return tr.a.Ws.Current(), ""
@@ -133,8 +133,8 @@ func (tr TreeMod) startEdit(e *TreeEdit) {
 	if tr.a.Ws.Tree.Filter != "" {
 		tr.SetFilter("")
 	}
-	if !r.Expanded {
-		r.Expanded = true
+	if !TreeOf(r).Expanded {
+		TreeOf(r).Expanded = true
 	}
 	tr.EnsureFiles(r)
 	target := e.Dir
@@ -142,8 +142,8 @@ func (tr TreeMod) startEdit(e *TreeEdit) {
 		target = files.DirOf(e.Path)
 	}
 	if target != "" {
-		r.Files.Reveal(target)
-		r.Files.SetOpen(target, true)
+		FilesOf(r).Reveal(target)
+		FilesOf(r).SetOpen(target, true)
 	}
 	tr.a.Ws.Tree.cache.ver++
 	tr.selectEditRow()
@@ -276,13 +276,13 @@ func (tr TreeMod) create(r *Repo, rel string, dir bool) error {
 		}
 		f.Close()
 	}
-	if r.Files.Extra == nil {
-		r.Files.Extra = map[string]bool{}
+	if FilesOf(r).Extra == nil {
+		FilesOf(r).Extra = map[string]bool{}
 	}
-	r.Files.Extra[rel] = dir
+	FilesOf(r).Extra[rel] = dir
 	for d := files.DirOf(rel); d != ""; d = files.DirOf(d) {
-		if _, ok := r.Files.Extra[d]; !ok {
-			r.Files.Extra[d] = true
+		if _, ok := FilesOf(r).Extra[d]; !ok {
+			FilesOf(r).Extra[d] = true
 		}
 	}
 	tr.a.Log(r, what+rel, "", false)
@@ -310,7 +310,7 @@ func (tr TreeMod) rename(r *Repo, from, to string) error {
 			d.Moved(to + d.Rel[len(from):])
 		}
 	}
-	r.Files.Moved(from, to)
+	FilesOf(r).Moved(from, to)
 	if files.DirOf(from) != files.DirOf(to) { // 文件树里拖到别的目录
 		tr.a.Log(r, i18n.Tf("移动 %s → %s", from, to), "", false)
 	} else {
@@ -397,7 +397,7 @@ func (tr TreeMod) trashAll(items []trashItem) {
 					tr.a.Ed().RemoveDoc(d)
 				}
 			}
-			r.Files.Removed(p)
+			FilesOf(r).Removed(p)
 			if !slices.Contains(repos, r) {
 				repos = append(repos, r)
 			}

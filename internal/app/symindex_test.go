@@ -42,7 +42,7 @@ func TestSymbolIndex(t *testing.T) {
 		p.Text = "#" + q
 		wait("建索引", func() bool {
 			a.Palette().UpdatePalette()
-			return a.Ws.Repos[0].Files.Loaded && a.Ws.Repos[1].Files.Loaded && ix.files != nil && !ix.building
+			return FilesOf(a.Ws.Repos[0]).Loaded && FilesOf(a.Ws.Repos[1]).Loaded && ix.files != nil && !ix.building
 		})
 		a.Palette().UpdatePalette()
 		return symLocs(p.Items)
@@ -96,7 +96,7 @@ func TestSymbolIndex(t *testing.T) {
 	os.Remove(filepath.Join(two.Root, "tool.py"))
 	a.Tree().LoadFiles(a.Ws.Repos[1])
 	wait("重读文件列表", func() bool {
-		return a.Ws.Repos[1].Files.Loaded && !slices.Contains(a.Ws.Repos[1].Files.Paths, "tool.py")
+		return FilesOf(a.Ws.Repos[1]).Loaded && !slices.Contains(FilesOf(a.Ws.Repos[1]).Paths, "tool.py")
 	})
 	if got := find("runner"); len(got) != 0 {
 		t.Errorf("删了的 tool.py 还在：%q", got)
@@ -136,7 +136,7 @@ func TestSymbolIndex(t *testing.T) {
 	a2.Palette().OpenPalette("#")
 	wait2("建索引", func() bool {
 		a2.Palette().UpdatePalette()
-		return a2.Ws.Repos[0].Files.Loaded && a2.Ws.Repos[1].Files.Loaded && a2.Ws.lsps.syms.files != nil && !a2.Ws.lsps.syms.building
+		return FilesOf(a2.Ws.Repos[0]).Loaded && FilesOf(a2.Ws.Repos[1]).Loaded && a2.Ws.lsps.syms.files != nil && !a2.Ws.lsps.syms.building
 	})
 	a2.Palette().UpdatePalette()
 	if ix2 := &a2.Ws.lsps.syms; !ix2.capped || ix2.count > 3 || !strings.HasPrefix(a2.Ws.Palette.Note, "索引太大，只建了前 ") {

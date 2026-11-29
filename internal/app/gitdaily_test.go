@@ -242,7 +242,7 @@ func TestCherryPickRevert(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r.Hist.Commits = cs
+	HistOf(r).Commits = cs
 	if why := PickWhy(r, commitNamed(t, repo.Root, "base")); why != "HEAD 里已经有了" {
 		t.Errorf("HEAD 往前的提交拣选应灰：%q", why)
 	}
@@ -349,21 +349,21 @@ func TestUndoCommit(t *testing.T) {
 	if a.Win().Confirming() != nil {
 		t.Fatal("没推送过不该问")
 	}
-	wait("撤销", func() bool { return idle(r)() && r.Panel.CommitMsg != "" })
-	if r.Panel.CommitMsg != "second\n\nbody line" || r.Status.Staged != 1 || !r.Panel.CommitOpen {
-		t.Fatalf("信息 %q 暂存 %d 框开着 %v", r.Panel.CommitMsg, r.Status.Staged, r.Panel.CommitOpen)
+	wait("撤销", func() bool { return idle(r)() && PanelOf(r).CommitMsg != "" })
+	if PanelOf(r).CommitMsg != "second\n\nbody line" || r.Status.Staged != 1 || !PanelOf(r).CommitOpen {
+		t.Fatalf("信息 %q 暂存 %d 框开着 %v", PanelOf(r).CommitMsg, r.Status.Staged, PanelOf(r).CommitOpen)
 	}
 	if got := repo.Git("log", "--format=%s"); got != "first" {
 		t.Fatalf("撤销后的历史 %q", got)
 	}
 
 	repo.Git("commit", "-q", "-m", "again")
-	r.Panel.CommitMsg = "写了一半"
+	PanelOf(r).CommitMsg = "写了一半"
 	refresh(a, r, wait)
 	a.Ops().UndoCommit(r)
 	wait("撤销", func() bool { return idle(r)() && r.Extra.HeadRoot })
-	if r.Panel.CommitMsg != "写了一半" || a.W.Shared.CommitMsgs[0] != "again" || a.Ws.Toast != "信息已复制到提交信息历史（↑）" {
-		t.Fatalf("有字时：框 %q 历史 %q toast %q", r.Panel.CommitMsg, a.W.Shared.CommitMsgs, a.Ws.Toast)
+	if PanelOf(r).CommitMsg != "写了一半" || a.W.Shared.CommitMsgs[0] != "again" || a.Ws.Toast != "信息已复制到提交信息历史（↑）" {
+		t.Fatalf("有字时：框 %q 历史 %q toast %q", PanelOf(r).CommitMsg, a.W.Shared.CommitMsgs, a.Ws.Toast)
 	}
 
 	repo.Git("commit", "-q", "-m", "pushed")

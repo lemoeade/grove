@@ -47,7 +47,7 @@ func TestCommitAmend(t *testing.T) {
 		a.Exec("view.right")
 	}
 	wait("历史", func() bool {
-		return uitest.HistReady(r.History()) && len(uitest.Commits(r.History())) == 2
+		return uitest.HistReady(app.HistOf(r)) && len(uitest.Commits(app.HistOf(r))) == 2
 	})
 	if n := countText(tt, "未推送"); n != 1 {
 		t.Errorf("历史里应有 1 个未推送标记，有 %d 个", n)
@@ -188,7 +188,7 @@ func TestCommitButton(t *testing.T) {
 		repo.Git("add", "-A")
 		a.Repos().RefreshRepo(r, app.WhyManual)
 		wait("git status", func() bool { return uitest.Idle(r)() && uitest.Status(r).Staged == want })
-		if !r.CommitShown() {
+		if !app.CommitShown(r) {
 			a.Git().OpenCommit(r)
 		}
 		uitest.SetCommitMsg(r, "")
@@ -203,8 +203,8 @@ func TestCommitButton(t *testing.T) {
 			tt.Frame()
 			_ = tt.Click(label)
 			tt.Frame()
-			if !uitest.CommitOpen(r) || r.Committing() {
-				t.Errorf("没写信息点提交该展开输入框、不提交：open=%v committing=%v", uitest.CommitOpen(r), r.Committing())
+			if !uitest.CommitOpen(r) || app.Committing(r) {
+				t.Errorf("没写信息点提交该展开输入框、不提交：open=%v committing=%v", uitest.CommitOpen(r), app.Committing(r))
 			}
 		} else if tt.HasText(label) {
 			t.Fatal("没写信息时框里不该有提交按钮")

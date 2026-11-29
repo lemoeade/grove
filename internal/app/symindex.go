@@ -163,16 +163,16 @@ func (lm LSPMod) refreshSymbols() {
 	}
 	var jobs []symJob
 	for _, r := range lm.a.Ws.Repos {
-		if !r.Files.Loaded {
+		if !FilesOf(r).Loaded {
 			continue
 		}
 		old, seen := ix.paths[r]
 		dirty := ix.dirty[r]
-		if seen && dirty == nil && samePaths(old, r.Files.Paths) {
+		if seen && dirty == nil && samePaths(old, FilesOf(r).Paths) {
 			continue
 		}
 		want := map[string]bool{}
-		for _, rel := range r.Files.Paths {
+		for _, rel := range FilesOf(r).Paths {
 			if !outline.Supported(rel) {
 				continue
 			}
@@ -196,7 +196,7 @@ func (lm LSPMod) refreshSymbols() {
 				ix.drop(abs)
 			}
 		}
-		ix.paths[r] = r.Files.Paths
+		ix.paths[r] = FilesOf(r).Paths
 		delete(ix.dirty, r)
 	}
 	if len(jobs) == 0 {

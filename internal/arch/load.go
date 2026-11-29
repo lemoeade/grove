@@ -130,6 +130,7 @@ func Load(root string, check []string, withTests map[string]bool) (*Program, err
 			Defs:       map[*ast.Ident]types.Object{},
 			Uses:       map[*ast.Ident]types.Object{},
 			Selections: map[*ast.SelectorExpr]*types.Selection{},
+			Instances:  map[*ast.Ident]types.Instance{}, // 泛型的实例化（repo.ExtKey[T] 认挂件用）
 		}
 		conf := types.Config{Importer: imp, FakeImportC: true}
 		tp, err := conf.Check(Module+"/"+short, prog.Fset, p.Files, p.Info)

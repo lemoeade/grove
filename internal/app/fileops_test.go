@@ -110,13 +110,13 @@ func TestNewFileAndFolder(t *testing.T) {
 	}
 	wait("树里有空文件夹", func() bool {
 		row, ok := a.Tree().TreeRowAt(a.Ws.Tree.Sel)
-		return !r.Files.Loading && r.Files.Dir("notes/drafts") != nil && ok && row.Dir && row.Path == "notes/drafts"
+		return !FilesOf(r).Loading && FilesOf(r).Dir("notes/drafts") != nil && ok && row.Dir && row.Path == "notes/drafts"
 	})
 	// 外面删了它，再读一遍就不在树里了
 	os.Remove(filepath.Join(root, "notes", "drafts"))
 	a.Tree().LoadFiles(r)
-	wait("重读文件列表", func() bool { return !r.Files.Loading })
-	if r.Files.Dir("notes/drafts") != nil || r.Files.Extra["notes/drafts"] {
+	wait("重读文件列表", func() bool { return !FilesOf(r).Loading })
+	if FilesOf(r).Dir("notes/drafts") != nil || FilesOf(r).Extra["notes/drafts"] {
 		t.Fatal("删掉的空文件夹还在树里")
 	}
 }
@@ -136,7 +136,7 @@ func TestFileOpTarget(t *testing.T) {
 	a, wait := newTestApp(t, ws)
 	r := a.Ws.Current()
 	a.Tree().EnsureFiles(r)
-	r.Expanded = true
+	TreeOf(r).Expanded = true
 	a.Ws.Tree.cache.ver++
 	wait("读文件列表", func() bool { return hasFile(r, "a.txt") })
 	if got, dir := a.Tree().FileOpTarget(); got != r || dir != "" {
@@ -184,7 +184,7 @@ func TestRename(t *testing.T) {
 	m := a.Ed().OpenFile(r, "src/m.go", true)
 	wait("读好", func() bool { return idle(r)() && hasFile(r, "src/m.go") && d.Buf != nil && m.Buf != nil })
 	d.Buf.Set("没保存的\n" + d.Buf.String())
-	r.Files.SetOpen("src", true)
+	FilesOf(r).SetOpen("src", true)
 
 	// 文件：一开始选中扩展名之前那段；改了名，打开着的标签跟着换，没保存的改动留着
 	a.Tree().StartRename(r, "a.txt", false)
@@ -239,8 +239,8 @@ func TestRename(t *testing.T) {
 	if !a.Tree().CommitEdit() {
 		t.Fatalf("目录没改成：%q", a.Ws.Tree.Edit.Err)
 	}
-	if m.Rel != "lib/m.go" || m.Abs != filepath.Join(root, "lib", "m.go") || !r.Files.Open["lib"] || r.Files.Open["src"] {
-		t.Fatalf("目录改名后：%q open=%v", m.Rel, r.Files.Open)
+	if m.Rel != "lib/m.go" || m.Abs != filepath.Join(root, "lib", "m.go") || !FilesOf(r).Open["lib"] || FilesOf(r).Open["src"] {
+		t.Fatalf("目录改名后：%q open=%v", m.Rel, FilesOf(r).Open)
 	}
 	wait("树里换成 lib", func() bool {
 		row, ok := a.Tree().TreeRowAt(a.Ws.Tree.Sel)

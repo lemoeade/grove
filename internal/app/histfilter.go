@@ -17,7 +17,7 @@ const HistDebounce = 250 * time.Millisecond
 
 // logQuery 是读这个仓库的历史时用的筛选，日期还没认（hq.resolveDates 在后台填）。
 func (hm HistMod) logQuery(r *Repo) (git.LogQuery, HistQuery) {
-	h := &r.Hist
+	h := HistOf(r)
 	q := git.LogQuery{All: hm.a.W.Lay.HistBranches, Path: h.Path, Follow: h.Path != "" && !h.PathDir, Rev: h.At.Ref}
 	hq := ParseHistQuery(hm.a.Ws.Hist.Query)
 	hq.apply(&q)
@@ -26,7 +26,7 @@ func (hm HistMod) logQuery(r *Repo) (git.LogQuery, HistQuery) {
 
 // HistFiltered 是这个仓库的历史现在有筛选（搜索、只看 agent 或文件历史；所有分支不算，它是另一种看法）。
 func (hm HistMod) HistFiltered(r *Repo) bool {
-	return strings.TrimSpace(hm.a.Ws.Hist.Query) != "" || hm.a.Ws.Hist.Agent || r.Hist.Path != ""
+	return strings.TrimSpace(hm.a.Ws.Hist.Query) != "" || hm.a.Ws.Hist.Agent || HistOf(r).Path != ""
 }
 
 // HistQueryErr 是搜索框下面那行小字：查询里看不懂的日期（写错的 yyyy-mm-dd 马上有；git 也认不出的读完才有），没有为空。
@@ -37,7 +37,7 @@ func (hm HistMod) HistQueryErr() string {
 	}
 	bad := ParseHistQuery(raw).Bad
 	for _, r := range hm.a.Ws.Repos {
-		if h := &r.Hist; h.src.query == raw {
+		if h := HistOf(r); h.src.query == raw {
 			for _, d := range h.BadDates {
 				if !slices.Contains(bad, d) {
 					bad = append(bad, d)
@@ -61,7 +61,7 @@ func (hm HistMod) ReloadHistories() {
 	hm.a.Ws.Hist.typing.stop()
 	q := strings.TrimSpace(hm.a.Ws.Hist.Query)
 	for _, r := range hm.a.Ws.Repos {
-		if h := &r.Hist; (h.Loaded || h.Loading) && (h.src.query != q || h.src.all != hm.a.W.Lay.HistBranches || h.src.agent != hm.a.Ws.Hist.Agent || h.src.path != h.Path || h.src.ref != h.At.Ref) {
+		if h := HistOf(r); (h.Loaded || h.Loading) && (h.src.query != q || h.src.all != hm.a.W.Lay.HistBranches || h.src.agent != hm.a.Ws.Hist.Agent || h.src.path != h.Path || h.src.ref != h.At.Ref) {
 			hm.LoadHistory(r, true)
 		}
 	}
@@ -89,13 +89,13 @@ func (hm HistMod) ToggleHistGraph() {
 
 // HistGraph 是这个仓库的历史这会儿画不画提交图：开关开着，读的时候没有搜索词、也不是文件历史。
 func (hm HistMod) HistGraph(r *Repo) bool {
-	return !hm.a.W.Lay.HistNoGraph && r.Hist.HasGraph()
+	return !hm.a.W.Lay.HistNoGraph && HistOf(r).HasGraph()
 }
 
 // HistDots 是这个仓库的历史画圆点代替提交图：开关开着，但读的时候有搜索词或是文件历史——提交不连续，泳道没意义，
 // 每个提交左边一个点，相邻两行在完整历史里是父子（DotLink）才连一条短线。
 func (hm HistMod) HistDots(r *Repo) bool {
-	return !hm.a.W.Lay.HistNoGraph && !r.Plain && len(r.Hist.Commits) > 0 && !r.Hist.HasGraph()
+	return !hm.a.W.Lay.HistNoGraph && !r.Plain && len(HistOf(r).Commits) > 0 && !HistOf(r).HasGraph()
 }
 
 // DotLink 是搜出来挨着的两个提交（above 在上）在完整历史里是父子：above 的 Parents 里有 below。
@@ -146,7 +146,7 @@ func (hm HistMod) AllHistLinks(rows []AllHistRow, i int) (up, down bool) {
 func (hm HistMod) ShowFileHistory(r *Repo, rel string, dir bool) {
 	hm.ClearLocalPath()
 	hm.a.UseRepo(r)
-	r.Hist.Path, r.Hist.PathDir = rel, dir
+	HistOf(r).Path, HistOf(r).PathDir = rel, dir
 	hm.a.W.Lay.HistAll, hm.a.W.Lay.RightBar = false, true
 	hm.a.MarkDirty()
 	hm.LoadHistory(r, true)
@@ -154,11 +154,11 @@ func (hm HistMod) ShowFileHistory(r *Repo, rel string, dir bool) {
 
 // ClearFileHistory 去掉文件历史的筛选（右栏里那个胶囊上的 ×）。
 func (hm HistMod) ClearFileHistory(r *Repo) {
-	if r.Hist.Path == "" {
+	if HistOf(r).Path == "" {
 		return
 	}
-	r.Hist.Path, r.Hist.PathDir = "", false
-	if r.Hist.Loaded || r.Hist.Loading {
+	HistOf(r).Path, HistOf(r).PathDir = "", false
+	if HistOf(r).Loaded || HistOf(r).Loading {
 		hm.LoadHistory(r, true)
 	}
 }

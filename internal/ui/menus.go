@@ -328,7 +328,7 @@ func tagItems(actOps tagItemsOpsActs, actHist tagItemsHistActs, m menu, r *app.R
 		if ago := git.Ago(t.Date); ago != "" {
 			label += " · " + ago
 		}
-		if m.Item(label).Checked(r.ViewingTag(t.Name)).Chosen() {
+		if m.Item(label).Checked(app.HistOf(r).ViewingTag(t.Name)).Chosen() {
 			actHist.ShowTagHistory(r, t)
 		}
 	}
@@ -958,7 +958,7 @@ func changeMenu(win *app.Window, actApp changeMenuAppActs, actEd app.EdMod, actG
 			if ch.Code == 'D' {
 				ref = ch.Parent
 			}
-			u, ok = w.File(ref, ch.Path, false), ref != "" && r.Extra.Pushed(ch.Commit) && !r.InStash(ch)
+			u, ok = w.File(ref, ch.Path, false), ref != "" && r.Extra.Pushed(ch.Commit) && !app.PanelOf(r).InStash(ch)
 		}
 		if m.Item(i18n.Tf("在 %s 打开", w.Site())).Disabled(!ok).Chosen() {
 			actGit.OpenWeb(u)
@@ -1038,7 +1038,7 @@ func commitMenu(win *app.Window, actApp commitMenuAppActs, actGit app.GitMod, ac
 		}
 	}
 	m.Separator()
-	from := r.Hist.CompareFrom
+	from := app.HistOf(r).CompareFrom
 	if chosen(m.Item(i18n.T("标记为比较起点")).Checked(from != nil && from.Hash == cm.Hash)) {
 		actHist.MarkCompareFrom(r, cm)
 	}
@@ -1058,7 +1058,7 @@ type stashMenuActs interface {
 // stashMenu 是 Git 栏里一条贮藏的右键菜单。
 func stashMenu(proc *app.Process, act stashMenuActs, m menu, r *app.Repo, s git.Stash) {
 	look := i18n.T("查看改动")
-	if r.Panel.StashOpen[s.Hash] {
+	if app.PanelOf(r).StashOpen[s.Hash] {
 		look = i18n.T("收起")
 	}
 	if m.Item(look).Chosen() {

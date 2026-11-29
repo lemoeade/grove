@@ -41,8 +41,8 @@ func TestSessionRestore(t *testing.T) {
 	at.Top = 22 // 没画过编辑器：按记着的存
 	a.Ed().SelectDoc(slices.Index(a.Ws.Editor.Docs, at))
 	a.Ws.Selected = 1
-	r1.Expanded, r2.Expanded = false, true
-	r2.Files.SetOpen("docs", true)
+	TreeOf(r1).Expanded, TreeOf(r2).Expanded = false, true
+	FilesOf(r2).SetOpen("docs", true)
 	a.W.Shared.Recent = []string{"/x/last.go"}
 	a.Flush()
 	a.Close()
@@ -63,8 +63,8 @@ func TestSessionRestore(t *testing.T) {
 
 	// 同一个工作区再打开：New 放回展开状态，Start 里的 restoreTabs 放回标签
 	b, wait := newTestAppIn(t, ws, stateDir)
-	if b.Ws.Current().Root != two.Root || b.Ws.Repos[0].Expanded || !b.Ws.Repos[1].Expanded || !b.Ws.Repos[1].Files.Open["docs"] {
-		t.Fatalf("展开状态：当前 %s，%v %v %v", b.Ws.Current().Name, b.Ws.Repos[0].Expanded, b.Ws.Repos[1].Expanded, b.Ws.Repos[1].Files.Open)
+	if b.Ws.Current().Root != two.Root || TreeOf(b.Ws.Repos[0]).Expanded || !TreeOf(b.Ws.Repos[1]).Expanded || !FilesOf(b.Ws.Repos[1]).Open["docs"] {
+		t.Fatalf("展开状态：当前 %s，%v %v %v", b.Ws.Current().Name, TreeOf(b.Ws.Repos[0]).Expanded, TreeOf(b.Ws.Repos[1]).Expanded, FilesOf(b.Ws.Repos[1]).Open)
 	}
 	b.Space().restoreTabs()
 	t.Cleanup(b.Close)
@@ -94,7 +94,7 @@ func TestSessionRestore(t *testing.T) {
 
 	// 没有记录的工作区：照旧只展开当前仓库
 	c, _ := newTestApp(t, testutil.Workspace(t, root, two.Root))
-	if !c.Ws.Repos[0].Expanded || c.Ws.Repos[1].Expanded || len(c.Ws.Editor.Docs) != 0 {
+	if !TreeOf(c.Ws.Repos[0]).Expanded || TreeOf(c.Ws.Repos[1]).Expanded || len(c.Ws.Editor.Docs) != 0 {
 		t.Fatal("没有记录时应只展开第一个仓库")
 	}
 }

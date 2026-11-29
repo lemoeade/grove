@@ -25,9 +25,9 @@ func (om OpsMod) Blocked(why string) bool {
 // busyWhy 是拉取 / 推送 / 同步共同的第一条：同一个仓库里拉取或推送在跑或在排队。
 func busyWhy(r *Repo) string {
 	switch {
-	case r.Pulling():
+	case Pulling(r):
 		return i18n.T("正在拉取")
-	case r.Pushing():
+	case Pushing(r):
 		return i18n.T("正在推送")
 	}
 	return ""
@@ -209,7 +209,7 @@ func RebaseOntoWhy(r *Repo, b git.Branch) string {
 
 // headHasPrefix 是 HEAD 往前的历史里有哈希以 short 开头的提交（分支列表里是短哈希）。
 func headHasPrefix(r *Repo, short string) bool {
-	if h, ok := r.Hist.withPrefix(short); ok {
+	if h, ok := HistOf(r).withPrefix(short); ok {
 		return inHead(r, h)
 	}
 	return false
@@ -279,7 +279,7 @@ func UndoWhy(r *Repo) string {
 		return i18n.T("第一个提交，没有上一个")
 	case r.Extra.Ongoing != git.NoOp:
 		return i18n.T("有进行中的操作")
-	case r.Committing():
+	case Committing(r):
 		return i18n.T("提交在队列里")
 	}
 	return ""
@@ -290,17 +290,17 @@ func UndoWhy(r *Repo) string {
 func CommitWhy(r *Repo) string {
 	st := r.Status
 	switch {
-	case r.Committing():
+	case Committing(r):
 		return i18n.T("正在提交")
-	case !r.Panel.hasMessage():
+	case !PanelOf(r).hasMessage():
 		return i18n.T("还没写提交信息")
-	case st.Staged > 0 || r.Panel.amending() && r.Extra.Head != "" || r.MergeReady():
+	case st.Staged > 0 || PanelOf(r).amending() && r.Extra.Head != "" || MergeReady(r):
 		return ""
 	case st.Count == 0:
 		return i18n.T("没有可提交的改动")
 	case st.Conflicts > 0:
 		return i18n.T("有冲突的文件，先解决")
-	case !r.CommitsAll():
+	case !CommitsAll(r):
 		return i18n.T("没有已暂存的改动")
 	case r.Running() != nil || len(r.Ops.Queue) > 0:
 		return i18n.T("有 git 命令在跑")
@@ -317,7 +317,7 @@ func CommitPushWhy(r *Repo) string {
 	if why := busyWhy(r); why != "" {
 		return why
 	}
-	if r.Panel.amending() {
+	if PanelOf(r).amending() {
 		return i18n.T("修改后的提交要强推")
 	}
 	if _, ok := CurrentBranch(r); !ok {

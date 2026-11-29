@@ -105,7 +105,7 @@ func TestMergeWhy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r.Hist.Commits = cs
+	HistOf(r).Commits = cs
 	if got := MergeWhy(r, branchNamed(t, r, "main")); got != "就是当前分支" {
 		t.Errorf("当前分支：%q", got)
 	}
@@ -123,7 +123,7 @@ func TestMergeWhy(t *testing.T) {
 	if cs, err = git.Log(context.Background(), repo.Root, 0, 100, git.LogQuery{}); err != nil {
 		t.Fatal(err)
 	}
-	r.Hist.Commits = cs
+	HistOf(r).Commits = cs
 	if got := MergeWhy(r, branchNamed(t, r, "old")); got != "已经合并" {
 		t.Errorf("已经合并比进行中的合并根本：%q", got)
 	}
@@ -147,7 +147,8 @@ func TestRemoveWorktreeWhy(t *testing.T) {
 			t.Errorf("%+v：%q，要 %q", c.w, got, c.want)
 		}
 	}
-	r.Ops.running = &Op{Label: "抓取"}
+	r.Ops.Queue = []*Op{{Label: "抓取"}}
+	r.Ops.Next(context.Background())
 	if got := RemoveWorktreeWhy(r, Worktree{}); got != "有 git 命令在跑" {
 		t.Errorf("有命令在跑：%q", got)
 	}

@@ -15,7 +15,7 @@ func (hm HistMod) ShowWorktreeHistory(r *Repo, w Worktree) {
 	if w.Bare || w.Head == "" {
 		return
 	}
-	if r.Hist.At.Path == w.Path {
+	if HistOf(r).At.Path == w.Path {
 		hm.a.UseRepo(r)
 		hm.ClearRefHistory(r)
 		return
@@ -26,11 +26,11 @@ func (hm HistMod) ShowWorktreeHistory(r *Repo, w Worktree) {
 // viewWorktree 是 Git 栏的选中停在一个工作树上（单击、↑↓）：当前仓库切到它的仓库，右栏看它的历史；已经在看就不动。
 func (hm HistMod) viewWorktree(r *Repo, w Worktree) {
 	hm.a.UseRepo(r)
-	if w.Bare || w.Head == "" || r.Hist.At.Path == w.Path {
+	if w.Bare || w.Head == "" || HistOf(r).At.Path == w.Path {
 		return
 	}
 	hm.ShowRefHistory(r, RefWorktree, wtRev(w.Worktree), wtName(w.Worktree))
-	r.Hist.At.Path = w.Path
+	HistOf(r).At.Path = w.Path
 }
 
 // RefKind 是右栏历史从哪读。
@@ -45,7 +45,7 @@ const (
 // ShowRefHistory 让右栏（切到"当前仓库"视图）看 r 从 rev 往前的历史，标题写 name；r 成为当前仓库。
 func (hm HistMod) ShowRefHistory(r *Repo, kind RefKind, rev, name string) {
 	hm.a.UseRepo(r)
-	h := &r.Hist
+	h := HistOf(r)
 	h.At.Kind, h.At.Ref, h.At.Name, h.At.Path = kind, rev, name, ""
 	h.Sel, h.PrevSel = -1, -1
 	hm.a.W.Lay.HistAll, hm.a.W.Lay.RightBar = false, true
@@ -55,7 +55,7 @@ func (hm HistMod) ShowRefHistory(r *Repo, kind RefKind, rev, name string) {
 
 // ShowTagHistory 是分支菜单里"标签"下的一项：右栏看那个标签往前的历史；已经在看就回到这个仓库自己的历史。
 func (hm HistMod) ShowTagHistory(r *Repo, t git.Tag) {
-	if r.ViewingTag(t.Name) {
+	if HistOf(r).ViewingTag(t.Name) {
 		hm.a.UseRepo(r)
 		hm.ClearRefHistory(r)
 		return
@@ -64,14 +64,14 @@ func (hm HistMod) ShowTagHistory(r *Repo, t git.Tag) {
 }
 
 // ViewingTag 是右栏正看着标签 name 的历史。
-func (r *Repo) ViewingTag(name string) bool {
-	return r.Hist.At.Kind == RefTag && r.Hist.At.Name == name
+func (h *History) ViewingTag(name string) bool {
+	return h.At.Kind == RefTag && h.At.Name == name
 }
 
 // syncRefHistory 是读完了标签或工作树：右栏在看的标签 / 工作树没了就回到自己的历史，标签挪到了别的提交、
 // 工作树换了分支或分离 HEAD 动了就跟着重读。
 func (hm HistMod) syncRefHistory(r *Repo) {
-	h := &r.Hist
+	h := HistOf(r)
 	switch h.At.Kind {
 	case RefTag:
 		i := slices.IndexFunc(r.Tags, func(t git.Tag) bool { return t.Name == h.At.Name })
@@ -96,7 +96,7 @@ func (hm HistMod) syncRefHistory(r *Repo) {
 
 // ClearRefHistory 回到仓库自己的历史。Git 栏的选中停在那个工作树上的话也不再停（再点它就又看它的历史）。
 func (hm HistMod) ClearRefHistory(r *Repo) {
-	h := &r.Hist
+	h := HistOf(r)
 	if h.At.Kind == RefNone {
 		return
 	}
@@ -114,29 +114,29 @@ func (hm HistMod) ClearRefHistory(r *Repo) {
 // clearRefHistories 是在 Git 栏里选了别的（"点别处"）：除了 keep，看着工作树历史的都回到自己的历史（看标签的不动）。
 func (hm HistMod) clearRefHistories(keep *Repo) {
 	for _, r := range hm.a.Ws.Repos {
-		if r != keep && r.Hist.At.Kind == RefWorktree {
+		if r != keep && HistOf(r).At.Kind == RefWorktree {
 			hm.ClearRefHistory(r)
 		}
 	}
 }
 
 // RefDirty 是右栏在看的工作树有几处未提交的改动（"未提交的改动"那行用）；没算出来、看的是标签是 -1。
-func (r *Repo) RefDirty() int {
-	if r.Hist.At.Kind != RefWorktree {
+func RefDirty(r *Repo) int {
+	if HistOf(r).At.Kind != RefWorktree {
 		return -1
 	}
-	if info := r.Wt.Info[r.Hist.At.Path]; info != nil && info.Err == nil {
+	if info := r.Wt.Info[HistOf(r).At.Path]; info != nil && info.Err == nil {
 		return info.Dirty
 	}
 	return -1
 }
 
 // RefHead 是右栏在看的工作树的 HEAD 哈希（提交图在它的泳道上接"未提交的改动"）；看的是标签就是标签的提交。
-func (r *Repo) RefHead() string {
-	if r.Hist.At.Kind == RefTag {
-		return r.Hist.At.Ref
+func RefHead(r *Repo) string {
+	if HistOf(r).At.Kind == RefTag {
+		return HistOf(r).At.Ref
 	}
-	if i := slices.IndexFunc(r.Wt.List, func(w Worktree) bool { return w.Path == r.Hist.At.Path }); i >= 0 {
+	if i := slices.IndexFunc(r.Wt.List, func(w Worktree) bool { return w.Path == HistOf(r).At.Path }); i >= 0 {
 		return r.Wt.List[i].Head
 	}
 	return ""
@@ -148,7 +148,7 @@ func (h *History) viewsWorktree() bool { return h.At.Kind == RefWorktree }
 // inHead 是 hash 在 HEAD 往前的历史里：照右栏读进来的历史走父提交，读到的范围外的算不在。
 // 只看当前分支的历史时每一行都在；拣选这样的提交只会停在空提交上。
 func inHead(r *Repo, hash string) bool {
-	h := &r.Hist
+	h := HistOf(r)
 	if r.Extra.Head == "" || len(h.Commits) == 0 {
 		return false
 	}
@@ -174,14 +174,14 @@ func inHead(r *Repo, hash string) bool {
 // RebaseView 是 r 的右栏历史现在是当前分支的完整历史：不筛、不是所有分支、不是别的工作树 / 标签、
 // 不是"所有仓库"视图。交互式变基只从这里开（别的视图里右键菜单没有那一项）。
 func (hm HistMod) RebaseView(r *Repo) bool {
-	h := &r.Hist
+	h := HistOf(r)
 	return !hm.a.W.Lay.HistAll && h.At.Kind == RefNone && h.At.Ref == "" && h.src.ref == "" && !h.src.all && h.Path == "" && h.src.path == "" && h.src.query == ""
 }
 
 // RebaseRange 是从 HEAD 到 cm（含）的提交，最新的在前（历史列表里的顺序）；why 不空时不能从这里开始
 // （菜单项灰着、后面括着它）：范围是一条线、没有合并提交，最多 RebaseLimit 个，仓库里没有进行到一半的操作。
 func (hm HistMod) RebaseRange(r *Repo, cm git.Commit) (commits []git.Commit, why string) {
-	h := &r.Hist
+	h := HistOf(r)
 	switch {
 	case !hm.RebaseView(r):
 		return nil, i18n.T("只能在当前分支的历史里用（不筛选、不看所有分支）")
@@ -219,7 +219,7 @@ func (hm HistMod) RebaseCommit() (*Repo, git.Commit, bool) {
 		return nil, git.Commit{}, false
 	}
 	rows := HistRows(r)
-	h := &r.Hist
+	h := HistOf(r)
 	if h.Sel < 0 || h.Sel >= len(rows) {
 		return nil, git.Commit{}, false
 	}

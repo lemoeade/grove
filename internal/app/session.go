@@ -52,16 +52,16 @@ func (sp SpaceMod) session() *workspace.Session {
 		s.Repo = r.Root
 	}
 	for _, r := range sp.a.Ws.Repos {
-		if r.Expanded {
+		if TreeOf(r).Expanded {
 			s.Open = append(s.Open, r.Root)
 		}
-		if dirs := slices.Sorted(maps.Keys(r.Files.Open)); len(dirs) > 0 {
+		if dirs := slices.Sorted(maps.Keys(FilesOf(r).Open)); len(dirs) > 0 {
 			if s.Dirs == nil {
 				s.Dirs = map[string][]string{}
 			}
 			s.Dirs[r.Root] = dirs
 		}
-		r.Panel.save(s, r.Root)
+		PanelOf(r).save(s, r.Root)
 		if ts := sp.a.Term().sessionTerms(r); ts != nil {
 			if s.Terms == nil {
 				s.Terms = map[string]*workspace.Terms{}
@@ -164,12 +164,12 @@ func (sp SpaceMod) restoreTree(s *workspace.Session) {
 		sp.a.Ws.Selected = i
 	}
 	for _, r := range sp.a.Ws.Repos {
-		r.Expanded = slices.Contains(s.Open, r.Root)
+		TreeOf(r).Expanded = slices.Contains(s.Open, r.Root)
 		for _, d := range s.Dirs[r.Root] {
-			r.Files.SetOpen(d, true)
+			FilesOf(r).SetOpen(d, true)
 		}
-		r.Panel.restore(s, r.Root)
-		r.Term.restore(s.Terms[r.Root])
+		PanelOf(r).restore(s, r.Root)
+		TermsOf(r).restore(s.Terms[r.Root])
 	}
 }
 

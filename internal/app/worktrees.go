@@ -9,7 +9,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/git"
@@ -24,19 +23,7 @@ import (
 // WtConcurrency 是懒算工作树状态时同时跑的 git 命令数。
 const WtConcurrency = 4
 
-// Worktree 是仓库的一个别的工作树。
-type Worktree struct {
-	git.Worktree
-	Real string    // 解开符号链接的路径（认"已打开"、套在仓库里面的目录用）
-	Time time.Time // HEAD 的提交时间（排序用）；读不出来为零
-}
-
-// WtInfo 是一个工作树懒算的状态。
-type WtInfo struct {
-	Dirty         int // 未提交的改动数（git status --porcelain 的条数）
-	Ahead, Behind int // 比主工作树的 HEAD 多 / 少几个提交
-	Err           error
-}
+// Worktree、WtInfo 在 repo 包（app.go 里有别名）。
 
 // wtList 是后台读到的工作树列表（RefreshRepo 里和状态一起读）。
 type wtList struct {
@@ -99,12 +86,12 @@ func readWorktrees(ctx context.Context, root string, x git.Extra) wtList {
 // setWorktrees 放进读到的工作树列表（主线程，RefreshRepo 读完状态时）：套在里面的目录变了就重读文件树；
 // 块展开着就重新懒算（算完之前还显示上一次的数）、收着就把算过的扔掉（下次展开再算）；右栏在看的那个工作树没了就不看了。
 func (wm WtMod) setWorktrees(r *Repo, x git.Extra, l wtList) {
-	if l.err != nil && r.bg.ctx.Err() == nil {
+	if l.err != nil && r.Ctx().Err() == nil {
 		r.Wt.Err = l.err
 		return // 读失败了：留着上一次的列表
 	}
 	r.Wt.Err = nil
-	r.real = l.real
+	r.SetReal(l.real)
 	r.Wt.Linked, r.Wt.MainRoot = x.Linked, ""
 	if x.Linked {
 		if i := slices.IndexFunc(l.wts, func(w Worktree) bool { return w.Main }); i >= 0 && !l.wts[i].Bare {
@@ -112,19 +99,18 @@ func (wm WtMod) setWorktrees(r *Repo, x git.Extra, l wtList) {
 		}
 	}
 	r.Wt.List = l.wts
-	if !slices.Equal(r.Wt.nested, l.nested) {
-		r.Wt.nested = l.nested
+	if r.Wt.SetNested(l.nested) {
 		wm.a.Ws.Tree.rowsChanged()
-		if r.Files.Loaded || r.Files.Loading {
+		if FilesOf(r).Loaded || FilesOf(r).Loading {
 			wm.a.Tree().LoadFiles(r)
 		}
 	}
 	wm.a.Hist().syncRefHistory(r) // 右栏在看的工作树删了就回到自己的历史，换了分支、HEAD 动了就跟着重读
-	if r.WtTracked() && len(r.Wt.List) > 0 {
+	if wtTracked(r, &wm.a.W.Shared.Settings) && len(r.Wt.List) > 0 {
 		wm.loadWtInfo(r)
 	} else {
 		r.Wt.Info = nil
-		r.Wt.gen.Cancel()
+		r.Wt.Gen().Cancel()
 	}
 	wm.a.Repos().syncWtWatch(r)
 }
@@ -132,35 +118,31 @@ func (wm WtMod) setWorktrees(r *Repo, x git.Extra, l wtList) {
 // clearWorktrees 是仓库成了普通文件夹或读状态失败：没有工作树了。
 func (wm WtMod) clearWorktrees(r *Repo) {
 	r.Wt.List, r.Wt.Info, r.Wt.Linked, r.Wt.MainRoot, r.Wt.Err = nil, nil, false, "", nil
-	r.Wt.gen.Cancel()
-	if r.Wt.nested != nil {
-		r.Wt.nested = nil
+	r.Wt.Gen().Cancel()
+	if r.Wt.SetNested(nil) {
 		wm.a.Ws.Tree.rowsChanged()
-		if r.Files.Loaded || r.Files.Loading {
+		if FilesOf(r).Loaded || FilesOf(r).Loading {
 			wm.a.Tree().LoadFiles(r)
 		}
 	}
-	if r.Hist.viewsWorktree() {
+	if HistOf(r).viewsWorktree() {
 		wm.a.Hist().ClearRefHistory(r)
 	}
 	wm.a.Repos().syncWtWatch(r)
 }
 
-// HasWorktrees 是 Git 栏里这个仓库段有"工作树"块：有别的工作树，或者自己就是链接的工作树。
-func (r *Repo) HasWorktrees() bool { return len(r.Wt.List) > 0 || r.Wt.Linked }
-
 // loadWtInfo 在后台算每个工作树的改动数和领先 / 落后（并发 WtConcurrency 路），全算完一起放进 WtInfo。
 // 设置里没开"在 Git 栏显示工作树"时不算（WtTracked 是假的时候调用方本来也不调，这里再挡一道）。
 func (wm WtMod) loadWtInfo(r *Repo) {
-	if !r.ShowWts() {
+	if !wm.a.W.Shared.Settings.ShowWorktrees {
 		return
 	}
-	gen := r.Wt.gen.Next()
+	gen := r.Wt.Gen().Next()
 	wts := slices.Clone(r.Wt.List)
 	base := wtBase(r)
 	r.Wt.Loading = true
 	up := wm.a.W.Update
-	ctx := r.bg.ctx
+	ctx := r.Ctx()
 	// 不用 core.Go：回主线程之后还要在这个 goroutine 里收一次内存（FreeOSMemory 不能在主线程上跑）
 	core.Spawn(func() {
 		res := make(map[string]*WtInfo, len(wts))
@@ -180,7 +162,7 @@ func (wm WtMod) loadWtInfo(r *Repo) {
 		}
 		wg.Wait()
 		up(func() {
-			if !r.Wt.gen.Is(gen) || r.gone() {
+			if !r.Wt.Gen().Is(gen) || r.Gone() {
 				return
 			}
 			r.Wt.Info, r.Wt.Loading = res, false
@@ -229,23 +211,10 @@ func (wm WtMod) RefreshWorktrees(r *Repo) {
 	wm.a.Repos().RefreshRepo(r, WhyManual)
 }
 
-// WtSummary 是"工作树"块头的数：几条有改动（还没算出来时 loaded 为假）、几条可清理。
-func (r *Repo) WtSummary() (dirty, prunable int, loaded bool) {
-	for _, w := range r.Wt.List {
-		if w.Prunable {
-			prunable++
-		}
-		if info := r.Wt.Info[w.Path]; info != nil && info.Dirty > 0 {
-			dirty++
-		}
-	}
-	return dirty, prunable, r.Wt.Info != nil
-}
-
 // WtRepo 是工作区里就是这个工作树的那一段（"已打开"），没有为 nil。路径解开符号链接比。
 func (wm WtMod) WtRepo(w Worktree) *Repo {
 	for _, r := range wm.a.Ws.Repos {
-		if r.Root == w.Path || r.real != "" && (r.real == w.Real || strings.EqualFold(r.real, w.Real)) {
+		if r.IsWorktree(w) {
 			return r
 		}
 	}
@@ -343,17 +312,6 @@ func (wm WtMod) NewWorktree(r *Repo) {
 
 // WtDlg 是开着的工作树对话框，没开为 nil。
 func (wm WtMod) WtDlg() *WorktreeDialog { return Top[*WorktreeDialog](wm.a) }
-
-// WtFreeBranches 是新建工作树时可以检出的已有本地分支：没在任何工作树里检出的。
-func (r *Repo) WtFreeBranches() []string {
-	var names []string
-	for _, b := range r.Branches {
-		if !b.Remote && b.Worktree == "" {
-			names = append(names, b.Name)
-		}
-	}
-	return names
-}
 
 // WtBranch 是对话框里要检出的分支：新建的名字或选的已有分支。
 func (d *WorktreeDialog) WtBranch() string {
@@ -494,13 +452,13 @@ func (wm WtMod) removeWorktree(r *Repo, w Worktree, deleteBranch, force bool) {
 	args = append(args, w.Path)
 	label := i18n.Tf("移除工作树 %s", w.Name())
 	cmd := "$ git " + strings.Join(args, " ")
-	wm.a.Ops().enqueue(r, &Op{Label: label, Cmd: cmd, args: args, done: func(out string, err error) {
+	wm.a.Ops().enqueue(r, &Op{Label: label, Cmd: cmd, Args: args, Done: func(out string, err error) {
 		switch {
 		case errors.Is(err, git.ErrCanceled):
 			wm.a.Log(r, cmd, canceledText(out, label, nil), true)
 		case err != nil && !force && wtRefused(err):
 			wm.a.Log(r, cmd, logText(out, err), true)
-			if r.gone() {
+			if r.Gone() {
 				return
 			}
 			wm.a.AskDanger(i18n.Tf("强制移除工作树 %s？", w.Name()),
@@ -508,12 +466,12 @@ func (wm WtMod) removeWorktree(r *Repo, w Worktree, deleteBranch, force bool) {
 				i18n.T("强制移除"), func() { wm.removeWorktree(r, w, deleteBranch, true) })
 		case err != nil:
 			wm.a.Log(r, cmd, logText(out, err), true)
-			if !r.gone() {
+			if !r.Gone() {
 				wm.a.Fail(i18n.Tf("%s失败", label), err)
 			}
 		default:
 			wm.a.Log(r, cmd, logText(out, nil), false)
-			if r.gone() {
+			if r.Gone() {
 				return
 			}
 			wm.a.Ws.Toast = i18n.Tf("%s完成", label)
@@ -555,10 +513,10 @@ func (wm WtMod) deleteBranch(r *Repo, branch string, force bool) {
 	args := []string{"branch", flag, branch}
 	label := i18n.Tf("删除分支 %s", branch)
 	cmd := "$ git " + strings.Join(args, " ")
-	wm.a.Ops().enqueue(r, &Op{Label: label, Cmd: cmd, args: args, done: func(out string, err error) {
+	wm.a.Ops().enqueue(r, &Op{Label: label, Cmd: cmd, Args: args, Done: func(out string, err error) {
 		wm.a.Log(r, cmd, logText(out, err), err != nil)
 		switch {
-		case r.gone() || errors.Is(err, git.ErrCanceled):
+		case r.Gone() || errors.Is(err, git.ErrCanceled):
 		case err != nil && !force && strings.Contains(err.Error(), "not fully merged"):
 			wm.a.AskDanger(i18n.Tf("强制删除分支 %s？", branch), i18n.Tf("%s 还没合并进当前分支或它的上游，删掉后它独有的提交只能从 reflog 找回。", branch),
 				i18n.T("强制删除"), func() { wm.deleteBranch(r, branch, true) })
@@ -579,7 +537,7 @@ func (wm WtMod) PruneWorktrees(r *Repo) {
 	core.Go(repoScope(wm.a, r), func(ctx context.Context) ([]string, error) {
 		return git.PruneList(ctx, root)
 	}, func(list []string, err error) {
-		if r.gone() {
+		if r.Gone() {
 			return
 		}
 		if err != nil {

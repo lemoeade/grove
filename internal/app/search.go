@@ -272,9 +272,9 @@ func (sm SearchMod) rootsIn(sc *SearchScope) (roots []search.Root, gone bool) {
 		if sc != nil {
 			root.Sub = sc.Dir
 		}
-		if r.Files.Loaded && r.Files.Err == nil {
-			root.Files = r.Files.Paths    // 已经去掉了 files.exclude 的
-			root.Exclude = r.Tree.exclude // 被忽略的另列，也要去掉
+		if FilesOf(r).Loaded && FilesOf(r).Err == nil {
+			root.Files = FilesOf(r).Paths    // 已经去掉了 files.exclude 的
+			root.Exclude = TreeOf(r).exclude // 被忽略的另列，也要去掉
 		} else {
 			root.Exclude, _ = repoExclude(r.Root, sm.a.Tree().excludeBase()) // 读一个小文件
 		}

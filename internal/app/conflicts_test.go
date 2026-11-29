@@ -217,15 +217,15 @@ func TestConflictKey(t *testing.T) {
 // 冲突都用了我的：git add 之后和 HEAD 一样、没有已暂存的，提交框照样能提交这次合并（两个父提交）。
 func TestCommitMergeAllOurs(t *testing.T) {
 	a, r, d, wait := conflictApp(t, "1\n2\n3\n", "1\n我的\n3\n", "1\n他们的\n3\n")
-	r.Panel.CommitMsg = "合并 feature"
-	if r.CanCommit() || r.MergeReady() {
+	PanelOf(r).CommitMsg = "合并 feature"
+	if CanCommit(r) || MergeReady(r) {
 		t.Fatal("还有冲突时不该能提交")
 	}
 	a.Ops().ResolveConflict(d, 0, docs.TakeOurs)
 	a.Ops().MarkResolved(d)
 	wait("暂存", func() bool { return idle(r)() && r.Status.Conflicts == 0 })
-	if r.Status.Staged != 0 || !r.MergeReady() || !r.CanCommit() || !r.CommitShown() {
-		t.Fatalf("冲突都解决了应能提交合并: %+v，%v %v", r.Status, r.MergeReady(), r.CanCommit())
+	if r.Status.Staged != 0 || !MergeReady(r) || !CanCommit(r) || !CommitShown(r) {
+		t.Fatalf("冲突都解决了应能提交合并: %+v，%v %v", r.Status, MergeReady(r), CanCommit(r))
 	}
 	a.Git().Commit(r)
 	wait("提交", func() bool { return idle(r)() && r.Extra.Ongoing != git.Merging })
@@ -238,8 +238,8 @@ func TestCommitMergeAllOurs(t *testing.T) {
 	if got := testutil.GitOut(t, r.Root, "log", "-1", "--format=%s"); got != "合并 feature" {
 		t.Errorf("提交信息 %q", got)
 	}
-	r.Panel.CommitMsg = "再来"
-	if r.CanCommit() {
+	PanelOf(r).CommitMsg = "再来"
+	if CanCommit(r) {
 		t.Error("合并提交完了、没有暂存的不该还能提交")
 	}
 }

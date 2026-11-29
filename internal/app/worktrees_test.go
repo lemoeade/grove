@@ -92,9 +92,9 @@ func TestRepoWorktrees(t *testing.T) {
 
 	// 文件树里没有套在里面的工作树
 	a.Tree().EnsureFiles(mr)
-	wait("文件树", func() bool { return mr.Files.Loaded && !mr.Files.Loading })
-	if slices.ContainsFunc(mr.Files.Paths, func(p string) bool { return strings.HasPrefix(p, ".claude") }) || !slices.Contains(mr.Files.Paths, "a.txt") {
-		t.Errorf("文件树：%v", mr.Files.Paths)
+	wait("文件树", func() bool { return FilesOf(mr).Loaded && !FilesOf(mr).Loading })
+	if slices.ContainsFunc(FilesOf(mr).Paths, func(p string) bool { return strings.HasPrefix(p, ".claude") }) || !slices.Contains(FilesOf(mr).Paths, "a.txt") {
+		t.Errorf("文件树：%v", FilesOf(mr).Paths)
 	}
 
 	// Git 栏：段头下面一行"工作树 3"，默认收着；干净的另一个仓库还是收成一行
@@ -103,7 +103,7 @@ func TestRepoWorktrees(t *testing.T) {
 	if i != 1 || rows[i].Count != 3 || slices.ContainsFunc(rows, func(cr ChangeRow) bool { return cr.Kind == RowWorktree }) {
 		t.Fatalf("工作树块：%d %+v", i, rows[max(i, 0)])
 	}
-	if or.GitOpen() {
+	if a.Git().GitOpen(or) {
 		t.Error("干净、没有工作树的仓库应收着")
 	}
 	a.Git().ToggleWorktrees(mr)
@@ -130,16 +130,16 @@ func TestRepoWorktrees(t *testing.T) {
 
 	// 右栏看工作树的历史：它那个分支往前，提交图在；在 Git 栏里选一项改动就回到自己的历史
 	a.Hist().ShowWorktreeHistory(mr, mr.Wt.List[0])
-	wait("工作树历史", func() bool { return mr.Hist.Loaded && !mr.Hist.Loading })
-	h := &mr.Hist
-	if h.At.Name != "wt/feat" || len(h.Commits) != 2 || h.Commits[0].Subject != "工作树里的提交" || !h.HasGraph() || mr.RefHead() != h.Commits[0].Hash {
+	wait("工作树历史", func() bool { return HistOf(mr).Loaded && !HistOf(mr).Loading })
+	h := HistOf(mr)
+	if h.At.Name != "wt/feat" || len(h.Commits) != 2 || h.Commits[0].Subject != "工作树里的提交" || !h.HasGraph() || RefHead(mr) != h.Commits[0].Hash {
 		t.Fatalf("工作树历史：%q %+v", h.At.Name, h.Commits)
 	}
 	rows = a.Git().GitRows()
 	pickGit(a, slices.IndexFunc(rows, func(cr ChangeRow) bool { return cr.Kind == RowChange && cr.Repo == mr }))
 	a.Ws.Git.hover = -1
 	a.Git().OnChangeSelected(false)
-	wait("回到自己的历史", func() bool { return mr.Hist.Loaded && !mr.Hist.Loading })
+	wait("回到自己的历史", func() bool { return HistOf(mr).Loaded && !HistOf(mr).Loading })
 	if h.At.Path != "" || len(h.Commits) != 1 || h.Commits[0].Subject != "初始" {
 		t.Errorf("点别处之后：%q %+v", h.At.Path, h.Commits)
 	}
@@ -158,8 +158,8 @@ func TestRepoWorktrees(t *testing.T) {
 	a.Flush()
 	b, wait2 := newTestAppIn(t, ws, stateDir)
 	showGroups(b)
-	if !b.Ws.Repos[0].Panel.WtOpen || b.Ws.Repos[1].Panel.WtOpen || b.Ws.Repos[2].Panel.WtOpen {
-		t.Errorf("重开后 wtOpen：%v %v %v", b.Ws.Repos[0].Panel.WtOpen, b.Ws.Repos[1].Panel.WtOpen, b.Ws.Repos[2].Panel.WtOpen)
+	if !PanelOf(b.Ws.Repos[0]).WtOpen || PanelOf(b.Ws.Repos[1]).WtOpen || PanelOf(b.Ws.Repos[2]).WtOpen {
+		t.Errorf("重开后 wtOpen：%v %v %v", PanelOf(b.Ws.Repos[0]).WtOpen, PanelOf(b.Ws.Repos[1]).WtOpen, PanelOf(b.Ws.Repos[2]).WtOpen)
 	}
 	b.Repos().RefreshAll(WhyOpen)
 	wait2("重开后懒算", func() bool { return idle(b.Ws.Repos[0])() && b.Ws.Repos[0].Wt.Info != nil })

@@ -22,7 +22,7 @@ type Compare struct {
 
 // MarkCompareFrom 把 cm 标成比较起点（提交右键"标记为比较起点"）。
 func (hm HistMod) MarkCompareFrom(r *Repo, cm git.Commit) {
-	r.Hist.CompareFrom = &cm
+	HistOf(r).CompareFrom = &cm
 	hm.a.Ws.Toast = i18n.Tf("起点：%s，再在另一个提交上右键“与 %s 比较”", cm.Short, cm.Short)
 }
 
@@ -34,7 +34,7 @@ func (hm HistMod) CompareCommits(r *Repo, from, to git.Commit) {
 	}
 	hm.a.UseRepo(r)
 	hm.SetHistAll(false)
-	h := &r.Hist
+	h := HistOf(r)
 	cp := &Compare{From: from, To: to, Loading: true, Open: true}
 	keepHistSel(r, func() { h.Compare = cp })
 	hm.a.Win().ListDo(ListHistory, ScrollStart, 1)
@@ -42,7 +42,7 @@ func (hm HistMod) CompareCommits(r *Repo, from, to git.Commit) {
 	core.Go(repoScope(hm.a, r), func(ctx context.Context) ([]git.Change, error) {
 		return git.DiffFiles(ctx, root, from.Hash, to.Hash)
 	}, func(fs []git.Change, err error) {
-		if h.Compare != cp || r.gone() { // 读的时候清掉了、又比了别的
+		if h.Compare != cp || r.Gone() { // 读的时候清掉了、又比了别的
 			return
 		}
 		if err != nil {
@@ -56,29 +56,29 @@ func (hm HistMod) CompareCommits(r *Repo, from, to git.Commit) {
 
 // ToggleCompare 展开 / 收起比较段的文件（点它的标题、回车）。
 func (hm HistMod) ToggleCompare(r *Repo) {
-	if cp := r.Hist.Compare; cp != nil {
+	if cp := HistOf(r).Compare; cp != nil {
 		keepHistSel(r, func() { cp.Open = !cp.Open })
 	}
 }
 
 // ClearCompare 不再比较（胶囊的 ×、比较段的右键）。起点留着，还能和别的提交比。
 func (hm HistMod) ClearCompare(r *Repo) {
-	keepHistSel(r, func() { r.Hist.Compare = nil })
+	keepHistSel(r, func() { HistOf(r).Compare = nil })
 }
 
 // keepHistSel 在 fn 改了比较段的行之后让选中还在原来那一行上：选的是提交或它的文件就跟过去；
 // 选的是比较段里的文件而它没了（收起、换了一次比较）就落在比较段的标题上，比较段整个没了就不选。
 func keepHistSel(r *Repo, fn func()) {
-	old := r.Hist.Compare
+	old := HistOf(r).Compare
 	ci, file := histKey(r)
 	fn()
 	switch {
 	case ci >= 0:
 		setHistSel(r, ci, file)
-	case ci == CompareRow && r.Hist.Compare == nil:
-		r.Hist.Sel = -1
+	case ci == CompareRow && HistOf(r).Compare == nil:
+		HistOf(r).Sel = -1
 	case ci == CompareRow:
-		if r.Hist.Compare != old {
+		if HistOf(r).Compare != old {
 			file = -1
 		}
 		setHistSel(r, ci, file)

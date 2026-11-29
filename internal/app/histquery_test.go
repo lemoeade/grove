@@ -59,12 +59,12 @@ func TestHistSearchFields(t *testing.T) {
 		t.Helper()
 		a.Ws.Hist.Query = q
 		a.Hist().ReloadHistories()
-		if !r.Hist.Loading {
+		if !HistOf(r).Loading {
 			a.Hist().LoadHistory(r, true)
 		}
-		wait("读历史 "+q, func() bool { return !r.Hist.Loading && r.Hist.Loaded })
+		wait("读历史 "+q, func() bool { return !HistOf(r).Loading && HistOf(r).Loaded })
 		var out []string
-		for _, c := range r.Hist.Commits {
+		for _, c := range HistOf(r).Commits {
 			out = append(out, c.Subject)
 		}
 		return out

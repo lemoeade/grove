@@ -43,7 +43,7 @@ func (tr TreeMod) dirTip(r *Repo, p string, n *files.Node) string {
 	}
 	k := FileKey{r.Root, p, ""}
 	c := tr.a.Ws.Tree.dirInfos[k]
-	if c == nil || !c.busy && (!r.Files.Gen.Is(c.gen) || !c.at.Equal(r.LoadedAt)) {
+	if c == nil || !c.busy && (!FilesOf(r).Gen.Is(c.gen) || !c.at.Equal(r.LoadedAt)) {
 		tr.countDir(r, p, n, c)
 		c = tr.a.Ws.Tree.dirInfos[k]
 	}
@@ -63,7 +63,7 @@ func (tr TreeMod) countDir(r *Repo, p string, n *files.Node, old *dirInfo) {
 	if tr.a.Ws.Tree.dirInfos == nil || len(tr.a.Ws.Tree.dirInfos) > 500 {
 		tr.a.Ws.Tree.dirInfos = map[FileKey]*dirInfo{}
 	}
-	gen, at := r.Files.Gen.Count(), r.LoadedAt
+	gen, at := FilesOf(r).Gen.Count(), r.LoadedAt
 	for k, c := range tr.a.Ws.Tree.dirInfos {
 		if k.Root == r.Root && c.gen != gen {
 			delete(tr.a.Ws.Tree.dirInfos, k)

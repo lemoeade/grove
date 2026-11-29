@@ -6,6 +6,7 @@ import (
 	"go/token"
 	"go/types"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -18,7 +19,7 @@ const (
 
 // Checked 是 Measure 要从源码类型检查的包；WithTests 里的连同包内测试一起查。
 var (
-	Checked   = []string{"internal/app", "internal/ui", "internal/docs", "internal/ged", "internal/files"}
+	Checked   = []string{"internal/app", "internal/ui", "internal/docs", "internal/ged", "internal/files", "internal/repo"}
 	WithTests = map[string]bool{"internal/ui": true}
 )
 
@@ -34,7 +35,7 @@ var Metrics = []Metric{
 	{"fields/app.App", "App 的字段数（嵌入算一个）", fieldsOf("internal/app", "App")},
 	{"fields/app.Window", "Window（跟着窗口走的那部分 App）的字段数", fieldsOf("internal/app", "Window")},
 	{"fields/app.Workspace", "Workspace（跟着工作区走的那部分 App）的字段数", fieldsOf("internal/app", "Workspace")},
-	{"fields/app.Repo", "Repo 的字段数", fieldsOf("internal/app", "Repo")},
+	{"fields/app.Repo", "Repo 的字段数（app.Repo 是 repo.Repo 的别名，量的是 repo.Repo；各模块按仓库记的挂件不算）", fieldsOf("internal/app", "Repo")},
 	{"fields/docs.Doc", "docs.Doc 的字段数", fieldsOf("internal/docs", "Doc")},
 	{"fields/ged.Diff", "ged.Diff 的字段数", fieldsOf("internal/ged", "Diff")},
 	{"fields/ged.diffLayer", "ged.Diff 的 diff 层（比的内容）的字段数", fieldsOf("internal/ged", "diffLayer")},
@@ -44,18 +45,18 @@ var Metrics = []Metric{
 	{"methods/ged.Diff", "ged.Diff 上声明的方法数（跨层的；只用一层的挂在那一层上）", methodsOf("internal/ged", "Diff")},
 	{"app/go-stmts", "internal/app 里的 go 语句（不只是 go func）", goStmts},
 	{"app/struct-copy", "整个 App 按值赋值（*a = *n）的次数", appStructCopy},
-	{"gen-fields", "app / docs / files 里手写的代际计数字段（名字以 gen / seq 结尾、有地方 ++ / += 的整数字段；只存一份副本的不算）", genFields},
+	{"gen-fields", "app / docs / files / repo 里手写的代际计数字段（名字以 gen / seq 结尾、有地方 ++ / += 的整数字段；只存一份副本的不算）", genFields},
 	{"pkg-vars/app", "internal/app 的包级 var", pkgVars("internal/app")},
 	{"pkg-vars/ui", "internal/ui 的包级 var", pkgVars("internal/ui")},
 	{"pkg-vars-written/app", "app 里在 init 以外被写的包级变量（可变全局，阶段 2 的退出条件看它）", pkgVarsWritten("internal/app")},
 	{"pkg-vars-written/ui", "ui 里（连同包内测试）在 init 以外被写的包级变量", pkgVarsWritten("internal/ui")},
 	{"ui/app-param-funcs", "internal/ui 里参数有 *app.App 的函数和方法", uiAppParamFuncs},
 	{"ui/narrowable-app-funcs", "internal/ui 里还拿 *app.App、可它连同传下去的函数一共只用到 ≤8 个 App 方法、≤4 份状态（a.W.X / a.Ws.X 各算一份）的函数：这种该拿那几份状态和一个 ≤8 个方法的接口（阶段 7 的门槛，ARCH_DEBUG=1 列出）", uiNarrowableAppFuncs},
-	{"ui/state-writes", "internal/ui 写 app 包里声明的字段（赋值、++/--、取地址；链上任一段都算；ARCH_DEBUG=1 列出）", uiStateWrites(appPath)},
+	{"ui/state-writes", "internal/ui 写 app 包和 repo 包里声明的字段（赋值、++/--、取地址；链上任一段都算；ARCH_DEBUG=1 列出）", uiStateWrites(appPath, repoPath)},
 	{"ui/settings-writes", "internal/ui 写 workspace 包里声明的字段（设置、布局；画的函数拿 *workspace.Settings / *workspace.Panels 以后靠它看着：改设置走 SettingsInput 绑定或有名字的方法）", uiStateWrites(Module + "/internal/workspace")},
 	{"ui/docs-writes", "internal/ui 写 docs 包里声明的字段（同上；Tab 的视图附件和 St 在 5b / 4 里搬走或删掉）", uiStateWrites(Module + "/internal/docs")},
 	{"docs/payload-files", "app / ui / docs 里碰几种标签各自内容（Doc 的 Replace、Search、Compare、Side、TermText、Rebase 字段或它们的类型）的文件数：只该是开它的模块和画它的界面", payloadFiles},
-	{"app/big-structs", "App、Window、Workspace、Repo 和它们直接挂着的 app 包结构体（模块状态、分组）里字段超过 25 个的个数（ARCH_DEBUG=1 列出）", bigStructs},
+	{"app/big-structs", "App、Window、Workspace、Repo 和它们直接挂着的 app / repo 包结构体（模块状态、分组、仓库上的挂件）里字段超过 25 个的个数（ARCH_DEBUG=1 列出）", bigStructs},
 	{"modules/cross-refs", "internal/app 里在模块外面碰模块状态字段（modules.go 的 AppModules）的次数：模块之间经过方法", crossRefs},
 	{"modules/foreign-calls", "internal/app 里一个模块门面（XMod）的方法调别的模块门面的方法：不同的（调用的模块, 被调的模块.方法）对数（ARCH_DEBUG=1 列出）", foreignCalls},
 	{"kind-files", "app / ui 里用到 docs.Kind（类型或常量）的文件数", kindFiles},
@@ -67,13 +68,16 @@ var Metrics = []Metric{
 	{"ui/useGedEditor-conds", "useGedEditor 里 && 连起来的条件个数", useGedEditorConds},
 	{"ui/resting-calls", "restingEditor / restingDiff 的调用点", restingCalls},
 	{"env-fallbacks", "WORKBENCH_GED / WORKBENCH_GMD / WORKBENCH_GED_EDITOR 回退开关的字符串字面量", envFallbacks},
-	{"inversions", "反向依赖：docs→ged/gmd/mygo ui，search→docs，workspace→lsp，uikit→app/docs/workspace/ui", inversions},
+	{"inversions", "反向依赖：docs→ged/gmd/mygo ui，search→docs，workspace→lsp，uikit→app/docs/workspace/ui，repo→app/ui/mygo ui", inversions},
 	{"app/embeds", "App 的嵌入字段数（靠提升用 Window / Workspace 的字段；拆掉后为 0）", appEmbeds},
-	{"uitest/app-field-refs", "ui 测试直接读写 app 包里声明的字段的次数（迁到 uitest 驱动后降）", uiTestFieldRefs(appPath)},
+	{"uitest/app-field-refs", "ui 测试直接读写 app 包和 repo 包里声明的字段的次数（迁到 uitest 驱动后降）", uiTestFieldRefs(appPath, repoPath)},
 	{"uitest/docs-field-refs", "ui 测试直接读写 docs 包里声明的字段的次数", uiTestFieldRefs(Module + "/internal/docs")},
 }
 
-const appPath = Module + "/internal/app"
+const (
+	appPath  = Module + "/internal/app"
+	repoPath = Module + "/internal/repo" // app.Repo 的领域模型：app 里的别名指向它，量 app 的状态时连它一起算
+)
 
 // Measure 量全部指标。
 func Measure(p *Program) map[string]int {
@@ -103,7 +107,7 @@ func named(p *Program, pkg, name string) *types.Named {
 	if obj == nil {
 		return nil
 	}
-	n, _ := obj.Type().(*types.Named)
+	n, _ := types.Unalias(obj.Type()).(*types.Named) // 别名（app.Repo = repo.Repo）量它指向的类型
 	return n
 }
 
@@ -176,7 +180,7 @@ func appStructCopy(p *Program) int {
 }
 
 func genFields(p *Program) int {
-	pkgs := []string{"internal/app", "internal/docs", "internal/files"}
+	pkgs := []string{"internal/app", "internal/docs", "internal/files", "internal/repo"}
 	cand := map[types.Object]bool{}
 	eachFile(p, pkgs, func(pk *Package, f *ast.File) {
 		ast.Inspect(f, func(x ast.Node) bool {
@@ -583,8 +587,8 @@ func sortedKeys(m map[string]bool) []string {
 	return ks
 }
 
-// writesState 说 e（赋值的左边、取地址的对象）是不是落在 pkg 包声明的字段上（链上任一段）。
-func writesState(info *types.Info, e ast.Expr, pkg string) bool {
+// writesState 说 e（赋值的左边、取地址的对象）是不是落在 pkgs 里某个包声明的字段上（链上任一段）。
+func writesState(info *types.Info, e ast.Expr, pkgs []string) bool {
 	for {
 		switch x := e.(type) {
 		case *ast.ParenExpr:
@@ -595,7 +599,7 @@ func writesState(info *types.Info, e ast.Expr, pkg string) bool {
 			e = x.X
 		case *ast.SelectorExpr:
 			if s, ok := info.Selections[x]; ok && s.Kind() == types.FieldVal {
-				if objPkg(s.Obj()) == pkg {
+				if slices.Contains(pkgs, objPkg(s.Obj())) {
 					return true
 				}
 			}
@@ -606,14 +610,14 @@ func writesState(info *types.Info, e ast.Expr, pkg string) bool {
 	}
 }
 
-func uiStateWrites(pkg string) func(p *Program) int {
+func uiStateWrites(pkgs ...string) func(p *Program) int {
 	return func(p *Program) int {
 		n := 0
 		debug := os.Getenv("ARCH_DEBUG") != ""
 		hit := func(pk *Package, e ast.Expr) {
 			n++
 			if debug {
-				println(pkg, p.Fset.Position(e.Pos()).String(), types.ExprString(e))
+				println(strings.Join(pkgs, ","), p.Fset.Position(e.Pos()).String(), types.ExprString(e))
 			}
 		}
 		eachFile(p, []string{"internal/ui"}, func(pk *Package, f *ast.File) {
@@ -624,16 +628,16 @@ func uiStateWrites(pkg string) func(p *Program) int {
 						return true
 					}
 					for _, l := range s.Lhs {
-						if writesState(pk.Info, l, pkg) {
+						if writesState(pk.Info, l, pkgs) {
 							hit(pk, l)
 						}
 					}
 				case *ast.IncDecStmt:
-					if writesState(pk.Info, s.X, pkg) {
+					if writesState(pk.Info, s.X, pkgs) {
 						hit(pk, s.X)
 					}
 				case *ast.UnaryExpr:
-					if s.Op == token.AND && writesState(pk.Info, s.X, pkg) {
+					if s.Op == token.AND && writesState(pk.Info, s.X, pkgs) {
 						hit(pk, s.X)
 					}
 				}
@@ -867,6 +871,8 @@ func InversionEdges(p *Program) []string {
 		"internal/workspace": {Module + "/internal/lsp"},
 		// uikit 是界面共用的小部件：只认 mygo 和叶子包，不认应用状态，也不认 ui
 		"internal/uikit": {appPath, Module + "/internal/docs", Module + "/internal/workspace", Module + "/internal/ui"},
+		// repo 是仓库的领域模型：怎么读、怎么跑、怎么画在 app / ui，它不认它们
+		"internal/repo": {appPath, Module + "/internal/ui", mygoUI},
 	}
 	var out []string
 	for from, tos := range bad {
@@ -920,7 +926,7 @@ func appEmbeds(p *Program) int {
 	return n
 }
 
-func uiTestFieldRefs(declPkg string) func(p *Program) int {
+func uiTestFieldRefs(declPkgs ...string) func(p *Program) int {
 	return func(p *Program) int {
 		pk := p.Pkgs["internal/ui"]
 		n := 0
@@ -930,7 +936,7 @@ func uiTestFieldRefs(declPkg string) func(p *Program) int {
 			}
 			ast.Inspect(f, func(x ast.Node) bool {
 				if sel, ok := x.(*ast.SelectorExpr); ok {
-					if s, ok := pk.Info.Selections[sel]; ok && s.Kind() == types.FieldVal && objPkg(s.Obj()) == declPkg && !seam(s) && !appPart(s) {
+					if s, ok := pk.Info.Selections[sel]; ok && s.Kind() == types.FieldVal && slices.Contains(declPkgs, objPkg(s.Obj())) && !seam(s) && !appPart(s) {
 						n++
 					}
 				}

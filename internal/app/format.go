@@ -145,7 +145,7 @@ func (lm LSPMod) formatDoc(d *docs.Doc, then func(res formatOutcome, msg string)
 	r := lm.a.Ed().RepoOf(d)
 	ctx := context.Background()
 	if r != nil {
-		ctx = r.bg.ctx
+		ctx = r.Ctx()
 	}
 	shell, title := lm.shell(), i18n.Tf("格式化 %s", d.Title)
 	timeout := lm.a.W.Proc.FormatTimeout // 包级开关在主线程上读好（测试会改它，后台 goroutine 不碰）

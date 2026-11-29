@@ -15,9 +15,31 @@ import (
 	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/fuzzy"
 	"github.com/lemoeade/grove/internal/git"
+	"github.com/lemoeade/grove/internal/globs"
 	"github.com/lemoeade/grove/internal/i18n"
+	"github.com/lemoeade/grove/internal/repo"
 	"github.com/lemoeade/grove/internal/workspace"
 )
+
+// RepoTree 是文件树模块按仓库记的（仓库上的挂件，TreeOf 取）：这个仓库的文件树、侧栏里展开没有，
+// 按 files.exclude 藏了多少、按的哪些模式，大仓库里找空目录读到哪了。
+type RepoTree struct {
+	Files      files.Tree
+	Expanded   bool           // 侧栏文件树里这个仓库展开着
+	Excluded   int            // 按 files.exclude 藏掉的文件和目录数（整棵读时数的，exclude.go）
+	exclude    globs.Set      // 文件树最近一次整棵读时按的 files.exclude
+	excludeKey string         // exclude 是哪些模式（比较变了没有）
+	emptyRead  map[string]int // 大仓库里读过一层找空目录的目录 → 那次文件列表的 Gen（emptylazy.go）
+	emptyAt    [2]int         // lazyEmpty 上次看的时候 Files 的 Gen、Version
+}
+
+func treeExtKey() repo.ExtKey[RepoTree] { return repo.ExtKey[RepoTree]{Name: "app.tree"} }
+
+// TreeOf 是文件树模块在仓库 r 上记的（第一次要时建）。
+func TreeOf(r *Repo) *RepoTree { return repo.Ext(r, treeExtKey()) }
+
+// FilesOf 是仓库 r 的文件树。
+func FilesOf(r *Repo) *files.Tree { return &TreeOf(r).Files }
 
 // TreeState 是侧栏文件树模块的状态：筛选、光标和多选、点击和拖动、"隐藏的文件"、能撤销的文件操作、复制的文件、
 // 正在输入的名字、行的缓存和悬停提示。只有文件树的文件（tree*.go、file*.go、exclude.go、dirtip.go、chosen.go）碰它的字段。
@@ -115,11 +137,11 @@ func (tr TreeMod) TreeTruncated() bool { return tr.a.Ws.Tree.cache.Truncated }
 func (tr TreeMod) TreeRows() []TreeRow {
 	sum := 0
 	for _, r := range tr.a.Ws.Repos {
-		if r.Expanded && !tr.Filtering() {
-			r.Files.ReadLazy(r.Root)  // 刚展开的被忽略目录读一层（只读磁盘，一层很快）
-			tr.a.Repos().lazyEmpty(r) // 大仓库刚展开的目录后台读一层找空目录
+		if TreeOf(r).Expanded && !tr.Filtering() {
+			FilesOf(r).ReadLazy(r.Root) // 刚展开的被忽略目录读一层（只读磁盘，一层很快）
+			tr.a.Repos().lazyEmpty(r)   // 大仓库刚展开的目录后台读一层找空目录
 		}
-		sum += r.Files.Version
+		sum += FilesOf(r).Version
 	}
 	key := [2]int{tr.a.Ws.Tree.cache.ver, sum}
 	if tr.a.Ws.Tree.cache.rows != nil && tr.a.Ws.Tree.cache.key == key {
@@ -136,20 +158,20 @@ func (tr TreeMod) TreeRows() []TreeRow {
 	for _, r := range tr.a.Ws.Repos {
 		codes, marks := files.Marks(r.Status.Changes)
 		from := len(rows)
-		rows = append(rows, TreeRow{Repo: r, Root: true, Row: files.Row{Name: r.Name, Dir: true, Open: r.Expanded}})
-		if !r.Expanded {
+		rows = append(rows, TreeRow{Repo: r, Root: true, Row: files.Row{Name: r.Name, Dir: true, Open: TreeOf(r).Expanded}})
+		if !TreeOf(r).Expanded {
 			continue
 		}
 		switch {
-		case r.Files.Err != nil:
-			rows = append(rows, TreeRow{Repo: r, Note: i18n.Tf("读文件列表失败：%s", r.Files.Err.Error()), Row: files.Row{Depth: 1}})
-		case r.Files.Loaded && r.Files.Root != nil && len(r.Files.Root.Dirs)+len(r.Files.Root.Files) == 0:
+		case FilesOf(r).Err != nil:
+			rows = append(rows, TreeRow{Repo: r, Note: i18n.Tf("读文件列表失败：%s", FilesOf(r).Err.Error()), Row: files.Row{Depth: 1}})
+		case FilesOf(r).Loaded && FilesOf(r).Root != nil && len(FilesOf(r).Root.Dirs)+len(FilesOf(r).Root.Files) == 0:
 			rows = append(rows, TreeRow{Repo: r, Note: i18n.T("仓库里没有文件"), Row: files.Row{Depth: 1}})
 		default:
 			if tr.a.W.Shared.Settings.TreeNoCompact {
-				tmp = r.Files.Rows(1, codes, marks, tmp[:0])
+				tmp = FilesOf(r).Rows(1, codes, marks, tmp[:0])
 			} else {
-				tmp = r.Files.CompactRows(1, keepDir(tr.a.Ws.Tree.Edit, r), codes, marks, tmp[:0])
+				tmp = FilesOf(r).CompactRows(1, keepDir(tr.a.Ws.Tree.Edit, r), codes, marks, tmp[:0])
 			}
 			for _, fr := range tmp {
 				if fr.More > 0 {
@@ -173,7 +195,7 @@ func (tr TreeMod) TreeRows() []TreeRow {
 func (tr TreeMod) filterRows(pat fuzzy.Pattern, rows []TreeRow) []TreeRow {
 	var top topHits
 	for i, r := range tr.a.Ws.Repos {
-		r.Files.Match(pat, func(s files.Scored) { top.offer(repoHit{s, int32(i), top.seen}) })
+		FilesOf(r).Match(pat, func(s files.Scored) { top.offer(repoHit{s, int32(i), top.seen}) })
 	}
 	all := top.h
 	tr.a.Ws.Tree.cache.Truncated = int(top.seen) > len(all)
@@ -190,7 +212,7 @@ func (tr TreeMod) filterRows(pat fuzzy.Pattern, rows []TreeRow) []TreeRow {
 			rows = append(rows, TreeRow{Repo: r, Root: true, Row: files.Row{Name: r.Name, Dir: true, Open: true}})
 			codes, _ = files.Marks(r.Status.Changes)
 		}
-		rows = append(rows, TreeRow{Repo: r, Row: r.Files.HitRow(pat, h.Scored, 1, codes)})
+		rows = append(rows, TreeRow{Repo: r, Row: FilesOf(r).HitRow(pat, h.Scored, 1, codes)})
 	}
 	return rows
 }
@@ -317,10 +339,10 @@ func (tr TreeMod) TreeRowAt(i int) (TreeRow, bool) {
 // LoadFiles 在后台（重）读仓库的文件列表，并上应用里新建的空目录和被忽略的文件（Files.Extra）。
 // 普通文件夹（还没读状态的也是：ls-files 失败了再看）直接列目录。
 func (tr TreeMod) LoadFiles(r *Repo) {
-	gen := r.Files.Start()
-	extra := maps.Clone(r.Files.Extra)
+	gen := FilesOf(r).Start()
+	extra := maps.Clone(FilesOf(r).Extra)
 	plain := r.Plain
-	nested := r.Wt.nested
+	nested := r.Wt.Nested()
 	showIgnored := tr.a.W.Shared.Settings.ShowIgnored
 	tr.a.Ws.Tree.ignoredOn = showIgnored
 	base := tr.excludeBase()
@@ -339,17 +361,17 @@ func (tr TreeMod) LoadFiles(r *Repo) {
 		hidden := 0
 		if !plain {
 			var l git.Listing
-			l, err = ls(r.bg.ctx, r.Root)
+			l, err = ls(r.Ctx(), r.Root)
 			paths, cands = l.Paths, slices.Concat(l.Links, l.Others) // 符号链接：已跟踪的看索引，未跟踪的才看磁盘
-			plain = err != nil && r.bg.ctx.Err() == nil && git.NotRepo(r.Root)
+			plain = err != nil && r.Ctx().Err() == nil && git.NotRepo(r.Root)
 			if err == nil && showIgnored {
-				ignored, _ = git.LsIgnored(r.bg.ctx, r.Root) // 读不到只是不显示
+				ignored, _ = git.LsIgnored(r.Ctx(), r.Root) // 读不到只是不显示
 				ignored = dropNested(ignored, nested)
 			}
 		}
 		if plain {
 			// 不往里走的 node_modules、点开头的目录当被忽略的目录列（不管"显示被忽略的文件"）
-			paths, dirs, cands, ignored, err = files.Walk(r.bg.ctx, r.Root)
+			paths, dirs, cands, ignored, err = files.Walk(r.Ctx(), r.Root)
 		}
 		var links map[string]files.Link
 		if err == nil {
@@ -368,11 +390,11 @@ func (tr TreeMod) LoadFiles(r *Repo) {
 		took := time.Since(t0)
 		scan := err == nil && !plain && len(paths) <= maxScan
 		up(func() {
-			if r.Files.Done(gen, paths, err, ignored, dirs...) {
-				defer tr.a.Repos().readyTreeDone(r, took, r.Files.Count, hidden, scan)
+			if FilesOf(r).Done(gen, paths, err, ignored, dirs...) {
+				defer tr.a.Repos().readyTreeDone(r, took, FilesOf(r).Count, hidden, scan)
 				if err == nil {
-					r.Files.Extra, r.Files.Links = extra, links
-					r.Tree.exclude, r.Tree.excludeKey, r.Tree.Excluded = ex, exKey, hidden
+					FilesOf(r).Extra, FilesOf(r).Links = extra, links
+					TreeOf(r).exclude, TreeOf(r).excludeKey, TreeOf(r).Excluded = ex, exKey, hidden
 				}
 				if tr.a.Ws.Tree.Edit != nil && tr.a.Ws.Tree.Edit.Repo == r {
 					tr.selectEditRow() // 输入框是在文件列表读到之前开的
@@ -383,7 +405,7 @@ func (tr TreeMod) LoadFiles(r *Repo) {
 					switch {
 					case !q.follow:
 						tr.Reveal(r, q.rel)
-					case tr.treeShown() && tr.a.Ws.Tree.Edit == nil && r.Files.Has(q.rel):
+					case tr.treeShown() && tr.a.Ws.Tree.Edit == nil && FilesOf(r).Has(q.rel):
 						tr.revealIn(r, q.rel, true)
 					}
 				}
@@ -393,11 +415,11 @@ func (tr TreeMod) LoadFiles(r *Repo) {
 			return // 普通文件夹的空目录 Walk 已经列了
 		}
 		t1 := time.Now()
-		empty, _ := hide.Filter(emptyDirs(r.bg.ctx, r.Root, nested, showIgnored)) // 树先画出来，空目录随后补上
+		empty, _ := hide.Filter(emptyDirs(r.Ctx(), r.Root, nested, showIgnored)) // 树先画出来，空目录随后补上
 		// 另起一个变量：上面那个闭包可能还没在界面线程上跑，它读的 took 不能再改
 		emptyTook := time.Since(t1)
 		up(func() {
-			r.Files.SetEmpty(gen, empty)
+			FilesOf(r).SetEmpty(gen, empty)
 			tr.a.Repos().readyStep(r, readyEmpty, emptyTook)
 		})
 	})
@@ -447,16 +469,16 @@ func (tr TreeMod) reloadIgnored() {
 
 // EnsureFiles 读仓库的文件列表，已经读过或正在读就什么都不做。
 func (tr TreeMod) EnsureFiles(r *Repo) {
-	if !r.Files.Loaded && !r.Files.Loading {
+	if !FilesOf(r).Loaded && !FilesOf(r).Loading {
 		tr.LoadFiles(r)
 	}
 }
 
 // ToggleRepo 展开或收起文件树里的一个仓库。
 func (tr TreeMod) ToggleRepo(r *Repo) {
-	r.Expanded = !r.Expanded
+	TreeOf(r).Expanded = !TreeOf(r).Expanded
 	tr.a.Ws.Tree.cache.ver++
-	if r.Expanded {
+	if TreeOf(r).Expanded {
 		tr.EnsureFiles(r)
 	}
 }
@@ -466,19 +488,19 @@ func (tr TreeMod) ToggleDir(r *Repo, p string) {
 	if !tr.Filtering() {
 		rows := tr.TreeRows()
 		if i := rowOf(rows, r, p, true); i >= 0 && p != "" {
-			r.Files.ToggleRow(rows[i].Row)
+			FilesOf(r).ToggleRow(rows[i].Row)
 			return
 		}
 	}
-	r.Files.Toggle(p)
+	FilesOf(r).Toggle(p)
 }
 
 // CollapseAll 收起所有仓库的所有目录，只留当前仓库展开。
 func (tr TreeMod) CollapseAll() {
 	cur := tr.a.Ws.Current()
 	for _, r := range tr.a.Ws.Repos {
-		r.Files.CollapseAll()
-		r.Expanded = r == cur
+		FilesOf(r).CollapseAll()
+		TreeOf(r).Expanded = r == cur
 	}
 	tr.a.Ws.Tree.cache.ver++
 }
@@ -524,7 +546,7 @@ func (tr TreeMod) ClickTreeRow(submit, alt bool) {
 			tr.ToggleRepo(r)
 		}
 	case row.Dir && (submit || click):
-		r.Files.ToggleRow(row.Row)
+		FilesOf(r).ToggleRow(row.Row)
 	case row.Sub != 0 && submit:
 		tr.a.UseRepo(r)
 		tr.a.Ops().OpenSubmodule(r, row.Path)
@@ -583,7 +605,7 @@ func (tr TreeMod) TreeRight() {
 	case row.Root && !row.Open:
 		tr.ToggleRepo(row.Repo)
 	case !row.Root && !row.Open:
-		row.Repo.Files.ToggleRow(row.Row) // 合并行每一层都展开
+		FilesOf(row.Repo).ToggleRow(row.Row) // 合并行每一层都展开
 	case tr.a.Ws.Tree.Sel+1 < len(tr.TreeRows()):
 		tr.a.Ws.Tree.Sel++
 		tr.chooseOnly(tr.a.Ws.Tree.Sel)
@@ -601,7 +623,7 @@ func (tr TreeMod) TreeLeft() {
 		tr.ToggleRepo(row.Repo)
 		return
 	case row.Dir && !row.Root && row.Open:
-		row.Repo.Files.ToggleRow(row.Row) // 合并行只收最深那段
+		FilesOf(row.Repo).ToggleRow(row.Row) // 合并行只收最深那段
 		return
 	case row.Root:
 		return
@@ -645,21 +667,21 @@ func (tr TreeMod) Reveal(r *Repo, rel string) {
 // revealIn 展开到 rel（文件或目录，空 rel 是仓库那一行）、选中、滚到它那里。不清筛选、不切侧栏、不动焦点和当前仓库
 // （Reveal 和跟随当前文件共用）。文件列表还没读到就等读到再选；follow 是跟随发起的（读到时再看一次能不能跟）。
 func (tr TreeMod) revealIn(r *Repo, rel string, follow bool) {
-	if !r.Expanded {
-		r.Expanded = true
+	if !TreeOf(r).Expanded {
+		TreeOf(r).Expanded = true
 		tr.a.Ws.Tree.cache.ver++
 	}
 	tr.EnsureFiles(r)
-	dir := rel == "" || r.Files.Dir(rel) != nil || r.Files.DirLink(rel)
-	r.Files.Reveal(rel)
+	dir := rel == "" || FilesOf(r).Dir(rel) != nil || FilesOf(r).DirLink(rel)
+	FilesOf(r).Reveal(rel)
 	if dir && rel != "" {
-		r.Files.SetOpen(rel, true)
+		FilesOf(r).SetOpen(rel, true)
 	}
 	tr.setTreeSel(rowOf(tr.TreeRows(), r, rel, dir)) // 合并行里的一段选中那一行
 	if tr.a.Ws.Tree.Sel >= 0 {
 		tr.a.Win().ListDo(ListFiles, ScrollIntoView, tr.a.Ws.Tree.Sel)
 	}
-	if tr.a.Ws.Tree.Sel < 0 && !r.Files.Loaded {
+	if tr.a.Ws.Tree.Sel < 0 && !FilesOf(r).Loaded {
 		tr.a.Ws.Tree.revealLater = &revealReq{r, rel, follow} // 文件列表读到之后再选中
 	}
 }
@@ -713,7 +735,7 @@ func (tr TreeMod) FollowCurrent() bool {
 	if tr.a.Ws.Tree.Chosen.Len() > 1 && tr.a.Ws.Tree.Chosen.Has(FileKey{Root: r.Root, Path: d.Rel}) {
 		return false // 选了几行一起打开的（回车、⌥回车）：多选留着
 	}
-	if r.Files.Loaded && !r.Files.Has(d.Rel) {
+	if FilesOf(r).Loaded && !FilesOf(r).Has(d.Rel) {
 		return false // 不在树里（被忽略的、刚删掉的……）
 	}
 	tr.revealIn(r, d.Rel, true)

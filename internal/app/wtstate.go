@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"github.com/lemoeade/grove/internal/workspace"
 	"slices"
 	"time"
 
@@ -108,24 +109,28 @@ func (gm GitMod) SortedWorktrees(r *Repo) []Worktree {
 // WtShown 是 Git 栏里仓库段的工作树组展开着（列出各工作树的行）：只有用户点开的（WtOpen，记在会话里），
 // 或 GoToWorktree 跳过去的。在等你、在跑、可合并也不自动展开，收着的组头右边有状态符号（WtGroupTop）。
 // 设置里没开"在 Git 栏显示工作树"时总是假（WtOpen 留着，再打开时恢复）。
-func (r *Repo) WtShown() bool { return r.Panel.WtOpen && r.ShowWts() }
+func (gm GitMod) WtShown(r *Repo) bool {
+	return PanelOf(r).WtOpen && gm.a.W.Shared.Settings.ShowWorktrees
+}
 
 // WtTracked 是各工作树的状态在算、目录在盯（loadWtInfo、syncWtWatch）：组展开着，或者收着但有工作树在等你、
 // 在跑、可合并（wtAuto）。和 WtShown 分开：组收着时"需要你"条和组头的状态符号也要跟得上（可合并要有 WtInfo 才认得出）。
 // 设置里没开"在 Git 栏显示工作树"时总是假：不算、不盯。
-func (r *Repo) WtTracked() bool { return r.ShowWts() && (r.Panel.WtOpen || r.Panel.wtAuto) }
+func wtTracked(r *Repo, s *workspace.Settings) bool {
+	return s.ShowWorktrees && (PanelOf(r).WtOpen || PanelOf(r).wtAuto)
+}
 
 // SyncWtAuto 每帧画 Git 栏前对一次各仓库的 wtAuto：有工作树在等你、在跑或可合并就接着算状态（组不展开）；
 // 刚开始算时懒算各工作树的状态、盯着它们的目录（和点开一样），不用再算了就停掉监听。
 func (gm GitMod) SyncWtAuto() {
 	for _, r := range gm.a.Ws.Repos {
-		was := r.WtTracked()
-		if len(r.Wt.List) == 0 || !r.ShowWts() {
-			r.Panel.wtAuto = false
+		was := wtTracked(r, &gm.a.W.Shared.Settings)
+		if len(r.Wt.List) == 0 || !gm.a.W.Shared.Settings.ShowWorktrees {
+			PanelOf(r).wtAuto = false
 		} else {
-			_, r.Panel.wtAuto = gm.WtGroupTop(r)
+			_, PanelOf(r).wtAuto = gm.WtGroupTop(r)
 		}
-		switch now := r.WtTracked(); {
+		switch now := wtTracked(r, &gm.a.W.Shared.Settings); {
 		case !was && now:
 			gm.a.Wt().loadWtInfo(r)
 			gm.a.Repos().syncWtWatch(r)
@@ -175,7 +180,7 @@ func (gm GitMod) ExpandWorktree(r *Repo, w Worktree) {
 		_, fs, n, err := git.BranchFiles(ctx, root, base, w.Head)
 		return branchFiles{fs, n}, err
 	}, func(b branchFiles, err error) {
-		if gm.a.Ws.Git.WtExp != x || r.gone() { // scope 取消（仓库移除了）也在这里返回
+		if gm.a.Ws.Git.WtExp != x || r.Gone() { // scope 取消（仓库移除了）也在这里返回
 			return
 		}
 		fs, n := b.fs, b.n
@@ -293,13 +298,13 @@ func (gm GitMod) StepNeedsYou(d int) {
 // GoToWorktree 在 Git 栏里跳到工作树 w：展开它的仓库段和工作树组，展开它、选中它、滚到它（当前仓库跟过去）。
 // 设置里没开"在 Git 栏显示工作树"时什么都不做（没有工作树的行可跳）。
 func (gm GitMod) GoToWorktree(r *Repo, w Worktree) {
-	if !r.ShowWts() {
+	if !gm.a.W.Shared.Settings.ShowWorktrees {
 		return
 	}
-	if !r.GitOpen() {
-		r.Panel.Fold = FoldOpen
+	if !gm.GitOpen(r) {
+		PanelOf(r).Fold = FoldOpen
 	}
-	if !r.WtShown() {
+	if !gm.WtShown(r) {
 		gm.ToggleWorktrees(r)
 	}
 	gm.ExpandWorktree(r, w)
@@ -347,9 +352,9 @@ func (gm GitMod) syncShownGroups() {
 		for _, r := range gm.a.Ws.Repos {
 			switch {
 			case !s.ShowWorktrees:
-				r.Panel.wtAuto, r.Wt.Info, r.Wt.Loading = false, nil, false
-				r.Wt.gen.Cancel() // 在算的那轮算完也不放进来
-			case r.WtTracked() && len(r.Wt.List) > 0:
+				PanelOf(r).wtAuto, r.Wt.Info, r.Wt.Loading = false, nil, false
+				r.Wt.Gen().Cancel() // 在算的那轮算完也不放进来
+			case wtTracked(r, &gm.a.W.Shared.Settings) && len(r.Wt.List) > 0:
 				gm.a.Wt().loadWtInfo(r)
 			}
 			gm.a.Repos().syncWtWatch(r)
@@ -363,8 +368,8 @@ func (gm GitMod) syncShownGroups() {
 // ToggleWorktrees 展开 / 收起 Git 栏里仓库段的"工作树"块（记进会话的 wtOpen）；展开时重算各条的状态、开始盯着各工作树的目录。
 // 收起时有工作树在等你、在跑、可合并（wtAuto）的话照旧接着算、接着盯（WtTracked）。
 func (gm GitMod) ToggleWorktrees(r *Repo) {
-	r.Panel.WtOpen = !r.Panel.WtOpen
-	if r.Panel.WtOpen && len(r.Wt.List) > 0 {
+	PanelOf(r).WtOpen = !PanelOf(r).WtOpen
+	if PanelOf(r).WtOpen && len(r.Wt.List) > 0 {
 		gm.a.Wt().loadWtInfo(r) // 收着时没盯着，上次算的可能过时了
 	}
 	gm.a.Repos().syncWtWatch(r)

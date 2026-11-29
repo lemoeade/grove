@@ -47,7 +47,7 @@ func TestPaletteSide(t *testing.T) {
 	p := &a.Ws.Palette
 	left := a.Ed().OpenFile(a.Ws.Repos[0], "x/util.go", true)
 	a.Palette().OpenPalette("") // 打开面板时才读文件列表
-	wait("读文件列表", func() bool { return a.Ws.Repos[0].Files.Loaded && a.Ws.Repos[1].Files.Loaded })
+	wait("读文件列表", func() bool { return FilesOf(a.Ws.Repos[0]).Loaded && FilesOf(a.Ws.Repos[1]).Loaded })
 
 	a.Palette().OpenPalette("two util")
 	a.Palette().UpdatePalette()
@@ -84,7 +84,7 @@ func TestPaletteFiles(t *testing.T) {
 	if !p.Open || p.Text != "" {
 		t.Fatalf("⌘P 没打开面板：%+v", p)
 	}
-	wait("读文件列表", func() bool { return a.Ws.Repos[0].Files.Loaded && a.Ws.Repos[1].Files.Loaded })
+	wait("读文件列表", func() bool { return FilesOf(a.Ws.Repos[0]).Loaded && FilesOf(a.Ws.Repos[1]).Loaded })
 	a.Palette().UpdatePalette()
 	if len(p.Items) != 0 || !strings.HasPrefix(p.Note, "敲文件名") {
 		t.Fatalf("没打开过文件时应只有提示：%v %q", itemTexts(p.Items), p.Note)
@@ -333,7 +333,7 @@ func TestPaletteFileSymbols(t *testing.T) {
 	t.Cleanup(a.Close)
 	p := &a.Ws.Palette
 	a.Palette().OpenPalette("")
-	wait("读文件列表", func() bool { return a.Ws.Repos[0].Files.Loaded })
+	wait("读文件列表", func() bool { return FilesOf(a.Ws.Repos[0]).Loaded })
 	a.Palette().UpdatePalette()
 	if !strings.Contains(p.Note, "名字@符号") {
 		t.Fatalf("空着时的提示没有 名字@符号：%q", p.Note)
@@ -445,7 +445,7 @@ func TestMeasureFileSymbols(t *testing.T) {
 	t.Cleanup(a.Close)
 	p := &a.Ws.Palette
 	a.Palette().OpenPalette("")
-	wait("读文件列表", func() bool { return a.Ws.Repos[0].Files.Loaded })
+	wait("读文件列表", func() bool { return FilesOf(a.Ws.Repos[0]).Loaded })
 	t.Logf("big.go %d 字节", b.Len())
 
 	// 只量后台那段（读盘 + 解码 + Parse + Build），7 次取中位

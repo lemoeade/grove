@@ -73,7 +73,7 @@ func TestScreenshotGitPeek(t *testing.T) {
 	wait("读好 a.txt", func() bool { return uitest.Buf(d) != nil && uitest.Base(d) != nil && !uitest.Loading(d) })
 	subjects := func() []string {
 		var out []string
-		for _, c := range uitest.Commits(r.History()) {
+		for _, c := range uitest.Commits(app.HistOf(r)) {
 			out = append(out, c.Subject)
 		}
 		return out
@@ -84,7 +84,7 @@ func TestScreenshotGitPeek(t *testing.T) {
 		a.Hist().HistQueryChanged()
 		wait("搜 "+s, func() bool {
 			tt.Frame()
-			return uitest.HistReady(r.History()) && slices.Equal(subjects(), want)
+			return uitest.HistReady(app.HistOf(r)) && slices.Equal(subjects(), want)
 		})
 	}
 	shot := func(tt *wui.Tester, name string, dark bool) {

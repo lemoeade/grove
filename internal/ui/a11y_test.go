@@ -271,7 +271,7 @@ func TestAccessLabels(t *testing.T) {
 	wait("两个仓库的状态", uitest.AllLoaded(a))
 	r := uitest.Repos(a)[0]
 	a.UseRepo(r)
-	wait("历史", func() bool { return uitest.HistLoaded(r.History()) })
+	wait("历史", func() bool { return uitest.HistLoaded(app.HistOf(r)) })
 	accessCheck(t, tt, "刚打开（主区没有标签）")
 
 	a.Ed().ShowSidebar(workspace.ModeFiles)
@@ -319,7 +319,7 @@ func TestAccessLabels(t *testing.T) {
 	wait("取消", uitest.Idle(r))
 
 	mustClickRow(t, tt, "A 返回 1") // 提交行装了 Grove 的右键菜单（ctxMenu），点它按坐标
-	wait("展开的提交", func() bool { return uitest.ExpandedCommit(r.History()) != "" && !uitest.FilesLoading(r.History()) })
+	wait("展开的提交", func() bool { return uitest.ExpandedCommit(app.HistOf(r)) != "" && !uitest.FilesLoading(app.HistOf(r)) })
 	accessCheck(t, tt, "展开的提交")
 	// 头部的图标开关是切换按钮（按下 = 开）；所有分支 / 只看 agent 写的收在"筛选历史"的菜单里
 	if !slices.ContainsFunc(accessTree(t, tt), func(n accNode) bool { return n.Label == "筛选历史" }) {

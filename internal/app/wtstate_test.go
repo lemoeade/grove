@@ -126,8 +126,8 @@ func TestWtExpandAndNeedsYou(t *testing.T) {
 	// 收起组：有可合并的也不再自动展开，只剩组头；但状态照样算（"需要你"条、组头的符号还在），重读后 WtInfo 也还在
 	a.Git().ToggleWorktrees(r)
 	a.Git().SyncWtAuto()
-	if r.WtShown() || !r.WtTracked() {
-		t.Fatalf("收起后应不列行、照样算状态：shown=%v tracked=%v", r.WtShown(), r.WtTracked())
+	if a.Git().WtShown(r) || !wtTracked(r, &a.W.Shared.Settings) {
+		t.Fatalf("收起后应不列行、照样算状态：shown=%v tracked=%v", a.Git().WtShown(r), wtTracked(r, &a.W.Shared.Settings))
 	}
 	if slices.ContainsFunc(a.Git().GitRows(), func(cr ChangeRow) bool { return cr.Kind == RowWorktree }) {
 		t.Fatal("收起的组不该列工作树")
@@ -138,7 +138,7 @@ func TestWtExpandAndNeedsYou(t *testing.T) {
 	a.Repos().RefreshRepo(r, WhyManual)
 	wait("重读", func() bool { return idle(r)() && !r.Wt.Loading })
 	a.Git().SyncWtAuto()
-	if r.Wt.Info == nil || len(a.Git().NeedsYou()) != 2 || r.WtShown() {
+	if r.Wt.Info == nil || len(a.Git().NeedsYou()) != 2 || a.Git().WtShown(r) {
 		t.Fatalf("收着重读后应照样算出可合并：%+v", a.Git().NeedsYou())
 	}
 

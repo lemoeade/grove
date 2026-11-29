@@ -95,8 +95,8 @@ func TestWtAgent(t *testing.T) {
 	}
 
 	a.Term().GoToPane(r, tab1, p1) // 跳到那个终端：切过去，等你去掉
-	if r.Term.Sel != 0 || a.Term().CurTermTab(r) != tab1 || a.Term().PaneAgent(p1) != AgentNone {
-		t.Fatalf("跳过去之后 TermSel=%d，状态 %v", r.Term.Sel, a.Term().PaneAgent(p1))
+	if TermsOf(r).Sel != 0 || a.Term().CurTermTab(r) != tab1 || a.Term().PaneAgent(p1) != AgentNone {
+		t.Fatalf("跳过去之后 TermSel=%d，状态 %v", TermsOf(r).Sel, a.Term().PaneAgent(p1))
 	}
 	feed(p1, "\a")
 	if a.Term().PaneAgent(p1) != AgentNone {

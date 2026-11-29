@@ -48,7 +48,7 @@ Whether a program is running in a terminal (whether to ask before closing a tab 
 - The settings include "Use ⌥ as Meta key", "Copy on select", "Cursor blink", and colors (follow appearance, light / dark, or a
   Ghostty theme name).
 - Terminal profiles (`TermProfiles`, at most `workspace.MaxTermProfiles` 10) are a shell plus arguments; when the first pane uses a
-  profile, the tab is named after it (`Repo.TermLabel`).
+  profile, the tab is named after it (`TermLabel(r, t)`).
 
 #### ⌘-click
 
@@ -65,7 +65,7 @@ resolved before comparing (`linkRepo`).
 #### Opening in the editor area
 
 Terminal tabs can also be opened in the editor area (`app/termeditor.go`, ⌃⇧⌘`; the bottom panel tab's context menu can move them
-there too): a `TermTab` is either in the bottom panel (`Repo.Term.Tabs`) or in the editor area (`Repo.Term.Ed`, matching a `docs.Term`
+there too): a `TermTab` is either in the bottom panel (`TermsOf(r).Tabs`) or in the editor area (`TermsOf(r).Ed`, matching a `docs.Term`
 tab). Moving it doesn't restart the shell, only changes where it's shown; it's drawn the same way as in the bottom panel
 (`ui.termNode`).
 

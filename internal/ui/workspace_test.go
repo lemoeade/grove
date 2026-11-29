@@ -112,11 +112,11 @@ func TestWorkbenchView(t *testing.T) {
 	}
 
 	// 右栏默认开着，会自己读当前仓库的 git log
-	wait("历史", func() bool { return uitest.HistReady(repo.History()) })
-	if uitest.HistErr(repo.History()) != nil {
-		t.Errorf("读历史失败: %v", uitest.HistErr(repo.History()))
-	} else if len(uitest.Commits(repo.History())) > 0 && !tt.HasText(uitest.Commits(repo.History())[0].Short) {
-		t.Errorf("右栏没显示最新提交 %s", uitest.Commits(repo.History())[0].Short)
+	wait("历史", func() bool { return uitest.HistReady(app.HistOf(repo)) })
+	if uitest.HistErr(app.HistOf(repo)) != nil {
+		t.Errorf("读历史失败: %v", uitest.HistErr(app.HistOf(repo)))
+	} else if len(uitest.Commits(app.HistOf(repo))) > 0 && !tt.HasText(uitest.Commits(app.HistOf(repo))[0].Short) {
+		t.Errorf("右栏没显示最新提交 %s", uitest.Commits(app.HistOf(repo))[0].Short)
 	}
 
 	hdr, ok := tt.Find("终端 · " + uitest.RepoName(repo))

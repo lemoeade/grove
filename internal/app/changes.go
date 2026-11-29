@@ -1,6 +1,7 @@
 package app
 
 import (
+	"github.com/lemoeade/grove/internal/repo"
 	"maps"
 	"slices"
 	"strings"
@@ -32,6 +33,11 @@ type GitPanel struct {
 	wtShowOn    bool     // 上次套上的"在 Git 栏显示工作树"（syncShownGroups 比它认出开关变了）
 	stashShowOn bool     // 上次套上的"在 Git 栏显示贮藏"
 }
+
+func panelExtKey() repo.ExtKey[RepoPanel] { return repo.ExtKey[RepoPanel]{Name: "app.panel"} }
+
+// PanelOf 是仓库 r 在 Git 栏里那一段的状态（仓库上的挂件，第一次要时建）。
+func PanelOf(r *Repo) *RepoPanel { return repo.Ext(r, panelExtKey()) }
 
 // RepoPanel 是 Git 栏里一个仓库段的状态：折叠、点过的分组、展开着的工作树块 / 贮藏 / 未跟踪目录、提交框。
 type RepoPanel struct {
@@ -183,19 +189,19 @@ func groupKind(k git.Kind) git.Kind {
 }
 
 // GroupOpen 是仓库段里的这一组展开着：默认贮藏收着（很少要看，一条条列出来占地方）、别的展开，点过分组标题就反过来。
-func (r *Repo) GroupOpen(key string) bool { return groupOpenByDefault(key) != r.Panel.Toggled[key] }
+func (p *RepoPanel) GroupOpen(key string) bool { return groupOpenByDefault(key) != p.Toggled[key] }
 
 func groupOpenByDefault(key string) bool { return key != GroupStash }
 
 // ToggleGitGroup 收起 / 展开仓库段里的一组（点分组标题），记进 state.json。
 func (gm GitMod) ToggleGitGroup(r *Repo, key string) {
-	if r.Panel.Toggled == nil {
-		r.Panel.Toggled = map[string]bool{}
+	if PanelOf(r).Toggled == nil {
+		PanelOf(r).Toggled = map[string]bool{}
 	}
-	if r.Panel.Toggled[key] {
-		delete(r.Panel.Toggled, key)
+	if PanelOf(r).Toggled[key] {
+		delete(PanelOf(r).Toggled, key)
 	} else {
-		r.Panel.Toggled[key] = true
+		PanelOf(r).Toggled[key] = true
 	}
 	gm.syncChangeSel() // 选中的那项收进去了就不选
 	gm.a.MarkDirty()
@@ -248,17 +254,17 @@ const (
 )
 
 // GitOpen 是这个仓库在 Git 栏里展开着。
-func (r *Repo) GitOpen() bool {
+func (gm GitMod) GitOpen(r *Repo) bool {
 	if r.Plain {
 		return false // 普通文件夹只有段头
 	}
-	switch r.Panel.Fold {
+	switch PanelOf(r).Fold {
 	case FoldOpen:
 		return true
 	case FoldClosed:
 		return false
 	}
-	return r.Err != nil || r.Status.Count > 0 || (r.ShowWts() && r.HasWorktrees()) || r.Extra.Ongoing != git.NoOp // 合并都用了我的、干净了也要看得见横幅
+	return r.Err != nil || r.Status.Count > 0 || (gm.a.W.Shared.Settings.ShowWorktrees && r.HasWorktrees()) || r.Extra.Ongoing != git.NoOp // 合并都用了我的、干净了也要看得见横幅
 }
 
 // ToggleGitRepo 展开 / 收起 Git 栏里的一个仓库段，记进 state.json。
@@ -266,10 +272,10 @@ func (gm GitMod) ToggleGitRepo(r *Repo) {
 	if r.Plain {
 		return
 	}
-	if r.GitOpen() {
-		r.Panel.Fold = FoldClosed
+	if gm.GitOpen(r) {
+		PanelOf(r).Fold = FoldClosed
 	} else {
-		r.Panel.Fold = FoldOpen
+		PanelOf(r).Fold = FoldOpen
 	}
 	gm.a.MarkDirty()
 }
@@ -280,9 +286,9 @@ func (gm GitMod) SetAllGitOpen(open bool) {
 		if r.Plain {
 			continue
 		}
-		r.Panel.Fold = FoldClosed
+		PanelOf(r).Fold = FoldClosed
 		if open {
-			r.Panel.Fold = FoldOpen
+			PanelOf(r).Fold = FoldOpen
 		}
 	}
 	gm.a.MarkDirty()
@@ -290,20 +296,20 @@ func (gm GitMod) SetAllGitOpen(open bool) {
 
 // AllGitOpen 是 Git 栏里所有仓库段都展开着（普通文件夹不算）。
 func (gm GitMod) AllGitOpen() bool {
-	return !slices.ContainsFunc(gm.a.Ws.Repos, func(r *Repo) bool { return !r.Plain && !r.GitOpen() })
+	return !slices.ContainsFunc(gm.a.Ws.Repos, func(r *Repo) bool { return !r.Plain && !gm.GitOpen(r) })
 }
 
 // CommitShown 是提交框展开着：有已暂存的改动、写了信息、合并的冲突都解决了，或用户点开了"提交…"。
-func (r *Repo) CommitShown() bool {
-	return r.Panel.CommitOpen || r.Panel.CommitMsg != "" || r.Status.Staged > 0 || r.Panel.Amend || r.MergeReady()
+func CommitShown(r *Repo) bool {
+	return PanelOf(r).CommitOpen || PanelOf(r).CommitMsg != "" || r.Status.Staged > 0 || PanelOf(r).Amend || MergeReady(r)
 }
 
 // OpenCommit 点开仓库段里的"提交…"，下一帧焦点给提交信息框。
 func (gm GitMod) OpenCommit(r *Repo) {
-	r.Panel.CommitOpen = true
+	PanelOf(r).CommitOpen = true
 	gm.a.Win().RequestFocusOn(FocusReq{To: FocusCommit, Repo: r})
-	if !r.GitOpen() {
-		r.Panel.Fold = FoldOpen
+	if !gm.GitOpen(r) {
+		PanelOf(r).Fold = FoldOpen
 	}
 	gm.a.UseRepo(r)
 }
@@ -313,23 +319,23 @@ func (gm GitMod) GitRows() []ChangeRow {
 	n := 0
 	for _, r := range gm.a.Ws.Repos {
 		n += 1 + len(r.Status.Changes) + 8 + len(r.Extra.Stashes)
-		for h := range r.Panel.StashOpen {
-			n += len(r.Panel.StashFiles[h])
+		for h := range PanelOf(r).StashOpen {
+			n += len(PanelOf(r).StashFiles[h])
 		}
-		if r.WtShown() {
+		if gm.WtShown(r) {
 			n += len(r.Wt.List)
 		}
 	}
 	rows := make([]ChangeRow, 0, n)
 	for _, r := range gm.a.Ws.Repos {
 		rows = append(rows, ChangeRow{Kind: RowRepo, Repo: r})
-		if !r.GitOpen() {
+		if !gm.GitOpen(r) {
 			continue
 		}
 		if r.Err == nil && r.Loaded && r.Extra.Ongoing != git.NoOp {
 			rows = append(rows, ChangeRow{Kind: RowOngoing, Repo: r, Title: OngoingTitle(r)})
 		}
-		if r.Err == nil && r.Loaded && r.ShowWts() && r.HasWorktrees() {
+		if r.Err == nil && r.Loaded && gm.a.W.Shared.Settings.ShowWorktrees && r.HasWorktrees() {
 			rows = gm.appendWorktrees(rows, r)
 		}
 		switch {
@@ -338,14 +344,14 @@ func (gm GitMod) GitRows() []ChangeRow {
 		case !r.Loaded:
 			// 段头在转圈
 		case r.Status.Count == 0: // 干净由段头的勾表示，不再写一行"没有未提交的变更"
-			if r.CommitShown() { // 干净的仓库也能修改上一次提交（只改信息）
+			if CommitShown(r) { // 干净的仓库也能修改上一次提交（只改信息）
 				rows = append(rows, ChangeRow{Kind: RowCommit, Repo: r})
 			}
-			rows = appendStashes(rows, r)
+			rows = appendStashes(rows, r, &gm.a.W.Shared.Settings)
 		default: // 提交框在改动上面：文件多时不用滚到段底才够得着
 			rows = append(rows, ChangeRow{Kind: RowCommit, Repo: r})
 			rows = appendChanges(rows, r)
-			rows = appendStashes(rows, r)
+			rows = appendStashes(rows, r, &gm.a.W.Shared.Settings)
 		}
 	}
 	return rows
@@ -355,7 +361,7 @@ func (gm GitMod) GitRows() []ChangeRow {
 // 展开着的那个工作树下面是摘要、比主分支多出的文件和（有 agent 时）终端。
 func (gm GitMod) appendWorktrees(rows []ChangeRow, r *Repo) []ChangeRow {
 	rows = append(rows, ChangeRow{Kind: RowWorktrees, Repo: r, Title: i18n.T("工作树"), Count: len(r.Wt.List)})
-	if !r.WtShown() {
+	if !gm.WtShown(r) {
 		return rows
 	}
 	for _, w := range gm.SortedWorktrees(r) {
@@ -376,20 +382,20 @@ func (gm GitMod) appendWorktrees(rows []ChangeRow, r *Repo) []ChangeRow {
 }
 
 // appendStashes 加上仓库的贮藏（有的话）：一个分组标题，下面每条一行；展开的那条下面是它的文件。
-func appendStashes(rows []ChangeRow, r *Repo) []ChangeRow {
-	if len(r.Extra.Stashes) == 0 || !r.ShowStashes() { // 设置里没开"在 Git 栏显示贮藏"
+func appendStashes(rows []ChangeRow, r *Repo, set *workspace.Settings) []ChangeRow {
+	if len(r.Extra.Stashes) == 0 || !set.ShowStashes { // 设置里没开"在 Git 栏显示贮藏"
 		return rows
 	}
 	rows = append(rows, ChangeRow{Kind: RowStashes, Repo: r, Title: i18n.T("贮藏"), Count: len(r.Extra.Stashes), Group: GroupStash})
-	if !r.GroupOpen(GroupStash) {
+	if !PanelOf(r).GroupOpen(GroupStash) {
 		return rows
 	}
 	for _, s := range r.Extra.Stashes {
 		rows = append(rows, ChangeRow{Kind: RowStash, Repo: r, Stash: s})
-		if !r.Panel.StashOpen[s.Hash] {
+		if !PanelOf(r).StashOpen[s.Hash] {
 			continue
 		}
-		fs, read := r.Panel.StashFiles[s.Hash]
+		fs, read := PanelOf(r).StashFiles[s.Hash]
 		switch {
 		case !read:
 			rows = append(rows, ChangeRow{Kind: RowNote, Repo: r, Stash: s, Title: i18n.T("读取中…")})
@@ -420,13 +426,13 @@ func appendChanges(rows []ChangeRow, r *Repo) []ChangeRow {
 		if k := groupKind(ch.Kind); k != last {
 			last = k
 			key := GroupKey(k)
-			open = r.GroupOpen(key)
+			open = PanelOf(r).GroupOpen(key)
 			rows = append(rows, ChangeRow{Kind: RowGroup, Repo: r, Title: groupTitle(k), Count: groupCount(r.Status, k),
 				Change: git.Change{Kind: k}, Group: key})
 		}
 		if open {
 			rows = append(rows, ChangeRow{Kind: RowChange, Repo: r, Change: ch})
-			if ch.Dir && r.Panel.DirOpen[ch.Path] {
+			if ch.Dir && PanelOf(r).DirOpen[ch.Path] {
 				rows = appendDirFiles(rows, r, ch.Path)
 			}
 		}
@@ -631,10 +637,10 @@ func (gm GitMod) GitRowOf(r *Repo) int {
 func (gm GitMod) ClearOutput() { gm.a.W.Output = nil }
 
 // SetCommitMsg 换掉仓库 r 的提交信息（提交框里按提交键时界面拿到的整段字）。
-func (gm GitMod) SetCommitMsg(r *Repo, msg string) { r.Panel.CommitMsg = msg }
+func (gm GitMod) SetCommitMsg(r *Repo, msg string) { PanelOf(r).CommitMsg = msg }
 
 // CloseCommitBox 收起仓库 r 的提交框（空着时按 Esc）。
-func (gm GitMod) CloseCommitBox(r *Repo) { r.Panel.CommitOpen = false }
+func (gm GitMod) CloseCommitBox(r *Repo) { PanelOf(r).CommitOpen = false }
 
 // GitMod 是 Git 面板模块：改动列表、暂存、贮藏、提交框（75 个方法，原来挂在 App 上）。零值不能用：从 App.Git() 拿。
 type GitMod struct{ a *App }

@@ -583,7 +583,7 @@ func treeRow(win *app.Window, wsp *app.Workspace, actApp treeRowAppActs, actEd a
 			if tr.Mark {
 				inner = append(inner, wui.Box(c).Size(6, 6).Radius(3).Background(codeColor(t, 'M')).Shrink(0).Tooltip(i18n.T("里面有未提交的改动")))
 			}
-			if l, ok := r.Files.Link(tr.Path); ok { // 指向目录的链接：展开看里面，git 状态照文件那样跟在后面
+			if l, ok := app.FilesOf(r).Link(tr.Path); ok { // 指向目录的链接：展开看里面，git 状态照文件那样跟在后面
 				inner = append(inner, wui.Icon(c, iconLink).FontSize(iconRow).TextColor(muted).Shrink(0).Tooltip(app.LinkTip(l)))
 				if tr.Code != 0 {
 					wui.Spacer(c).Grow(1)
@@ -624,7 +624,7 @@ func treeRow(win *app.Window, wsp *app.Workspace, actApp treeRowAppActs, actEd a
 		} else if tr.Code != 0 && !win.Shared.Settings.TreeNoStatusColors {
 			statusName(t, name, tr.Code, sel)
 		}
-		if l, ok := r.Files.Link(tr.Path); ok { // 符号链接：名字后面一个链接图标，悬停看指向哪（双击打开的还是链接本身）
+		if l, ok := app.FilesOf(r).Link(tr.Path); ok { // 符号链接：名字后面一个链接图标，悬停看指向哪（双击打开的还是链接本身）
 			inner = append(inner, wui.Icon(c, iconLink).FontSize(iconRow).TextColor(muted).Shrink(0).Tooltip(app.LinkTip(l)))
 		}
 		if dir := files.DirOf(tr.Path); filtering && dir != "" {

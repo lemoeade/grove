@@ -414,7 +414,7 @@ func (em EdMod) readDoc(d *docs.Doc, fresh bool) {
 	case docs.Diff:
 		ctx := context.Background()
 		if r := em.a.RepoFor(root); r != nil {
-			ctx = r.bg.ctx // 切工作区、移除仓库时没读完的 diff 不读了
+			ctx = r.Ctx() // 切工作区、移除仓库时没读完的 diff 不读了
 		}
 		limit := git.MaxDiffBytes
 		if docs.IsImage(ch.Path) {

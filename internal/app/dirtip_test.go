@@ -46,11 +46,11 @@ func TestDirTip(t *testing.T) {
 
 	// 保存过、状态重读了（文件列表没整棵读）：先给上次的，后台重算（大小变了跟着变）
 	os.WriteFile(filepath.Join(root, "d", "x.txt"), []byte(strings.Repeat("x", 110)), 0o644)
-	at, gen := r.LoadedAt, r.Files.Gen.Count()
-	r.bg.hints.noteFile("d/x.txt")
+	at, gen := r.LoadedAt, FilesOf(r).Gen.Count()
+	r.Hints().NoteFile("d/x.txt")
 	a.Repos().RefreshRepo(r, WhySave)
 	wait("状态重读", func() bool { return idle(r)() && !r.LoadedAt.Equal(at) })
-	if !r.Files.Gen.Is(gen) {
+	if !FilesOf(r).Gen.Is(gen) {
 		t.Fatal("保存后整棵重读了文件列表")
 	}
 	if tip := a.Tree().RowTip(d); tip != want {
@@ -79,21 +79,21 @@ func TestEmptyDirsLazy(t *testing.T) {
 	os.WriteFile(filepath.Join(root, ".gitignore"), []byte("ign/\n"), 0o644)
 	a, wait := newTestApp(t, ws)
 	r := a.Ws.Current()
-	r.Expanded = true
-	r.Files.SetOpen("keep", true) // 会话里记着展开的：读好文件列表后也读它那一层
+	TreeOf(r).Expanded = true
+	FilesOf(r).SetOpen("keep", true) // 会话里记着展开的：读好文件列表后也读它那一层
 	a.Repos().RefreshRepo(r, WhyManual)
 	a.Tree().EnsureFiles(r)
 
-	has := func(d string) bool { a.Tree().TreeRows(); return r.Files.Dir(d) != nil }
-	wait("根下的空目录", func() bool { return idle(r)() && r.Files.Loaded && has("e1") && has("outer") && has("keep/deep") })
+	has := func(d string) bool { a.Tree().TreeRows(); return FilesOf(r).Dir(d) != nil }
+	wait("根下的空目录", func() bool { return idle(r)() && FilesOf(r).Loaded && has("e1") && has("outer") && has("keep/deep") })
 	if has("outer/inner") || has("keep/deep/er") {
 		t.Fatal("没展开的那层也读了")
 	}
 	if has("ign") {
 		t.Fatal("被忽略的空目录也放进来了")
 	}
-	if r.Tree.emptyRead[""] != r.Files.Gen.Count() || r.Tree.emptyRead["keep"] != r.Files.Gen.Count() {
-		t.Fatalf("读过的：%v", r.Tree.emptyRead)
+	if TreeOf(r).emptyRead[""] != FilesOf(r).Gen.Count() || TreeOf(r).emptyRead["keep"] != FilesOf(r).Gen.Count() {
+		t.Fatalf("读过的：%v", TreeOf(r).emptyRead)
 	}
 
 	// 展开 outer：读它那一层
@@ -102,7 +102,7 @@ func TestEmptyDirsLazy(t *testing.T) {
 
 	// 增量刷新时冒出来的新目录：只算它自己，里面的不往下找
 	os.MkdirAll(filepath.Join(root, "fresh", "kid"), 0o755)
-	r.bg.hints.dirs = append(r.bg.hints.dirs, "fresh")
+	r.Hints().Dirs = append(r.Hints().Dirs, "fresh")
 	a.Repos().RefreshRepo(r, WhyWatchFiles)
 	wait("新目录", func() bool { return idle(r)() && has("fresh") })
 	if has("fresh/kid") {

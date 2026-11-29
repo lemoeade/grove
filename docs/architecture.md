@@ -8,8 +8,8 @@ for, and the conventions to follow when changing code. Details of each subsystem
 ## Layers
 
 ```
-cmd/workbench ─► internal/ui ─► internal/app ─► logic packages internal/{git, files, docs, workspace, search, globs, fuzzy,
-(three windows,     (builds      (state machine,     watch, graph, outline, history, askpass, termd,
+cmd/workbench ─► internal/ui ─► internal/app ─► logic packages internal/{repo, git, files, docs, workspace, search, globs,
+(three windows,     (builds      (state machine,     fuzzy, watch, graph, outline, history, askpass, termd,
  single instance,    widgets,     command registry,  tasks, snippets, render, fonts, highlight,
                                                      textenc, langserver, lsp}
  logging, subcommand draws,       UI interaction     (build no widgets; docs, render, etc. use mygo types)
@@ -114,7 +114,7 @@ Besides `app` / `ui`, it uses directly:
 - State changes that must reach state.json call `MarkDirty`, which queues one `Flush` on the main loop however many times it is
   called before then; window close, workspace switch and quit flush directly.
 - Inside `app`, each feature is a module: a group of files listed in `internal/arch/modules.go` with one state struct on
-  `Workspace` and/or `Repo` (`Workspace.Term`, `Repo.Panel`, …) that only its own files touch; the rest of `app` goes
+  `Workspace` and/or an attachment on each repository (`Workspace.Term`, `PanelOf(r)`, …) that only its own files touch; the rest of `app` goes
   through its methods. Each module registers its commands from its own file, and after a repository refresh the modules'
   hooks run in a fixed order (`afterRefresh` in `watch.go`).
 
@@ -147,6 +147,7 @@ Other documents: [testing](testing.md), [releasing](release.md), [shortcut table
 |---|---|
 | `cmd/workbench/` | Entry point. When the first argument is `askpass` / `termd` it hands off to `askpass.Main` / `termd.Main`; otherwise it parses arguments (the workspace path), moves old folders (`migrate.go`), loads fonts, wires up auto-update (`setupUpdates`), creates `app.Windows` and connects mygo's window callbacks to it (`NewWindow`, `OnClose` → `CanClose`, `OnClosed` → `Closed`, `OnFocus`, `OnBeforeQuit` → `RequestQuit`); also the single-instance lock and `deliver`, logs and crash logs, the settings and About windows, and the `WORKBENCH_*` environment variables |
 | `internal/app/` | The state machine: workspaces and repositories, panel visibility, editor groups and tabs, the file tree, the Git sidebar, history, search, terminals, the git write-command queue, dialog state, the command registry and the menu bar generated from it, reading and writing state.json, the window registry, auto-update hooks (`updates.go`), and drag-and-drop geometry (see above). One `App` per window |
+| `internal/repo/` | The repository domain model behind `app.Repo` (an alias): what was read (status, branches, tags, extra, tasks), worktrees (list, lazily computed info, nested worktrees, per-worktree watchers), the git write-command queue (`Op`, `OpQueue`), background bookkeeping (ctx, watcher, refresh reasons, file-tree hints), and per-repository attachments for `app`'s modules (`ExtKey[T]`, `Ext`, `ExtIf`). Data and methods that only look at data; reading, running the queue and watching stay in `app`. Imports neither `app`, `ui` nor mygo's ui |
 | `internal/uikit/` | Widget-free UI interaction state machines owned by `ui`: Grove's own menus (`PopMenu`, `MenuSink`, targets, submenu timing, filtering), the sidebar scroll-wheel glide (`SideScroll`), file tree hover-tip timing (`TreeTip`). Tested headless by feeding events |
 | `internal/keys/` | Shortcut labels: `Label` (`⇧⌘P`), `Accel` (`Cmd+Shift+P`, for the menu bar), `Name` (one key). Leaf package shared by `app` and `uikit` |
 | `internal/core/` | Shared async primitives for `app`, independent of `App`: `Scope` (ctx + main-thread hop), `Go` / `Do` (background work that reports back unless its scope is cancelled), `Spawn` (long-lived loops), `Latest` / `GoLatest` (only the last request applies), `Running` (count for tests and logs) |
@@ -198,9 +199,10 @@ by changing the structure, never by hiding it from the counter. Every metric's d
 
 Held at 0 (a new hit is a design error):
 
-- layering: `inversions` (docs → ged / gmd / mygo ui, search → docs, workspace → lsp, uikit → app / docs / workspace / ui);
-- ownership: `ui/state-writes` (ui writing `app` fields), `modules/cross-refs` (an `app` file touching another module's
-  state), `app/big-structs` (structs on the `App` roots with more than 25 fields), `app/embeds`, `app/struct-copy`;
+- layering: `inversions` (docs → ged / gmd / mygo ui, search → docs, workspace → lsp, uikit → app / docs / workspace / ui,
+  repo → app / ui / mygo ui);
+- ownership: `ui/state-writes` (ui writing `app` or `repo` fields), `modules/cross-refs` (an `app` file touching another module's
+  state), `app/big-structs` (structs on the `App` roots or attached to a repository with more than 25 fields), `app/embeds`, `app/struct-copy`;
 - UI narrowing: `ui/narrowable-app-funcs`;
 - async: `app/go-stmts` (bare `go` in `app`), `gen-fields` (hand-rolled generation counters instead of `core.Latest`);
 - editor: `mygo-widgets`, `mygo-editor/text-types`, `mygo-editor/buf-calls` (calls of mygo's `editor.Buffer` methods from
@@ -213,16 +215,16 @@ now gated at 0: ui changes a tab through named methods such as `RestoreTop`, `Se
 
 | Metric | Value | What it is |
 |---|---|---|
-| `methods/app.App` | 66 | methods on `App`: the module accessors and the composition core; module methods are on their facades (see [app.md](architecture/app.md#modules)) |
+| `methods/app.App` | 65 | methods on `App`: the module accessors and the composition core; module methods are on their facades (see [app.md](architecture/app.md#modules)) |
 | `modules/foreign-calls` | 336 | distinct (calling facade, other facade's method) pairs inside `app`: the coupling between modules |
 | `ui/app-param-funcs` | 10 | ui functions taking `*app.App`: the ten composition functions; views below them take module facades and state (see [ui.md](architecture/ui.md)) |
 | `kind-files` | 7 | files that use `docs.Kind`: one dispatch file per package (`app/tabs.go`, `ui/tabs.go`) and the modules that own a kind (`filecompare`, `mdside`, `searchdoc`, `settingsfile`, `termeditor`); everything else asks `Doc` or the owner (see [editor.md](architecture/editor.md#documents-and-tabs)) |
-| `docs/payload-files` | 11 | files that touch a per-kind payload: `docs` itself, the module that opens each kind, and ui's rebase wizard |
+| `docs/payload-files` | 10 | files that touch a per-kind payload: `docs` itself, the module that opens each kind, and ui's rebase wizard |
 | `ui/settings-writes` | 54 | the Settings window's control bindings (one per setting); list edits and value conversions go through named `workspace.Settings` methods (`AddWebHost`, `RemoveTermProfile`, `SetProfileEnv`, `SetFrost`, …) |
 | `pkg-vars-written/app` / `ui` | 1 / 3 | package variables written after init: in `app` only `System` (process-wide state is on `Process`, see [app.md](architecture/app.md#app)); in `ui` only three theme-keyed memo caches (graph lane colors, image checker tiles, Markdown themes). The Settings window's drawing state is a `settingsForm` per open window (on `Process.SettingsViewSlot`), test switches are fields of `winState` |
 | `uitest/app-field-refs` / `uitest/docs-field-refs` | 306 / 77 | ui tests reading fields directly instead of through `uitest`; what is left is mostly fields of records the public facades return (confirm / alert requests, Git and tree rows, palette items, commands), rebase plan steps, the `Host` / `MainHooks` seams and the terminal / editor split trees |
 
-The field counts of `App`, `Window`, `Workspace`, `Repo`, `docs.Doc` and the three `ged.Diff` layers, the methods of
+The field counts of `App`, `Window`, `Workspace`, `Repo` (`repo.Repo` behind the alias, 17), `docs.Doc` and the three `ged.Diff` layers, the methods of
 `ged.Diff`, and the package-level
 variables of `app` and `ui` (all of them, and the ones written after init) are ratcheted the same way.
 

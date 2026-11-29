@@ -73,7 +73,7 @@ type Settings struct {
 	// Git
 	PullMode string `json:"pullMode,omitempty"` // 拉取方式："" 只快进（--ff-only）、"rebase"、"merge"
 	AutoPush bool   `json:"autoPush,omitempty"` // 提交后自动推送，默认关
-	// Git 栏里显示工作树 / 贮藏，默认都关（app.Repo.ShowWts / ShowStashes）
+	// Git 栏里显示工作树 / 贮藏，默认都关（app 里 GitMod.WtShown、wtTracked、appendStashes 读它们）
 	ShowWorktrees bool      `json:"showWorktrees,omitempty"` // 工作树组、"需要你"条、段头的工作树数；关着时也不算各工作树的状态、不盯它们的目录
 	ShowStashes   bool      `json:"showStashes,omitempty"`   // 贮藏组和段头的贮藏数；关着时贮藏、弹出贮藏照常能用
 	AuthorName    string    `json:"authorName,omitempty"`    // 提交时改用的作者，空为用 git 自己的配置（默认）

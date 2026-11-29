@@ -730,7 +730,7 @@ func TestLSPWorkspaceSymbols(t *testing.T) {
 	a.Palette().OpenPalette("#")
 	wait("建索引", func() bool {
 		a.Palette().UpdatePalette()
-		return a.Ws.Repos[1].Files.Loaded && a.Ws.lsps.syms.files != nil && !a.Ws.lsps.syms.building && len(a.Ws.lsps.syms.files) >= 2
+		return FilesOf(a.Ws.Repos[1]).Loaded && a.Ws.lsps.syms.files != nil && !a.Ws.lsps.syms.building && len(a.Ws.lsps.syms.files) >= 2
 	})
 	query := func(q string) []string {
 		a.Ws.Palette.Text = "#" + q
@@ -879,7 +879,7 @@ func TestLSPWatchedFiles(t *testing.T) {
 	wait("注册了要看的文件", func() bool { in, _ := a.LSP().LSPStatus(); return in.Watching == 1 && a.LSP().lspWatching(r.Root) })
 	a.Repos().RefreshRepo(r, WhyManual)
 	a.Tree().LoadFiles(r)
-	wait("文件树", func() bool { return r.Files.Loaded && idle(r)() })
+	wait("文件树", func() bool { return FilesOf(r).Loaded && idle(r)() })
 	events := func(name string) []lsp.FileChangeType {
 		var out []lsp.FileChangeType
 		for _, e := range srv.Watched() {
@@ -898,7 +898,7 @@ func TestLSPWatchedFiles(t *testing.T) {
 	if len(events("notes.txt")) != 0 {
 		t.Error("不匹配 glob 的不该发")
 	}
-	wait("文件树跟上", func() bool { return idle(r)() && slices.Contains(r.Files.Paths, "new.go") })
+	wait("文件树跟上", func() bool { return idle(r)() && slices.Contains(FilesOf(r).Paths, "new.go") })
 
 	// 改：Changed；子目录里新建：Created
 	os.WriteFile(filepath.Join(alpha.Root, "new.go"), []byte("package a\n\nfunc N() {}\n"), 0o644)
@@ -907,7 +907,7 @@ func TestLSPWatchedFiles(t *testing.T) {
 	wait("改、子目录新建", func() bool {
 		return slices.Contains(events("new.go"), lsp.FileChanged) && slices.Contains(events("x.go"), lsp.FileCreated)
 	})
-	wait("文件树跟上", func() bool { return idle(r)() && slices.Contains(r.Files.Paths, "pkg/x.go") })
+	wait("文件树跟上", func() bool { return idle(r)() && slices.Contains(FilesOf(r).Paths, "pkg/x.go") })
 
 	// 删：Deleted
 	os.Remove(filepath.Join(alpha.Root, "new.go"))

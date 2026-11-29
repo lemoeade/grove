@@ -18,28 +18,28 @@ func (tm TermMod) NewEditorTerminal(r *Repo) {
 	tm.initTerms(r) // 号接着底栏的数
 	tab := tm.newTermTab(r, "", "")
 	tab.InEditor = true
-	r.Term.Ed = append(r.Term.Ed, tab)
-	tm.a.Ed().addDoc(docs.NewTerm(r.Root, tab.Num, r.TermLabel(tab)), true)
+	TermsOf(r).Ed = append(TermsOf(r).Ed, tab)
+	tm.a.Ed().addDoc(docs.NewTerm(r.Root, tab.Num, TermLabel(r, tab)), true)
 	tm.FocusTermTab(tab)
 	tm.a.MarkDirty()
 }
 
 // MoveTermToEditor 把底栏的终端标签挪到编辑器区（底栏标签的右键菜单）：shell 不重启，键盘给它。
 func (tm TermMod) MoveTermToEditor(r *Repo, tab *TermTab) {
-	i := slices.Index(r.Term.Tabs, tab)
+	i := slices.Index(TermsOf(r).Tabs, tab)
 	if i < 0 {
 		return
 	}
-	r.Term.Tabs = slices.Delete(r.Term.Tabs, i, i+1)
-	if r.Term.Sel > i || r.Term.Sel >= len(r.Term.Tabs) {
-		r.Term.Sel = max(r.Term.Sel-1, 0)
+	TermsOf(r).Tabs = slices.Delete(TermsOf(r).Tabs, i, i+1)
+	if TermsOf(r).Sel > i || TermsOf(r).Sel >= len(TermsOf(r).Tabs) {
+		TermsOf(r).Sel = max(TermsOf(r).Sel-1, 0)
 	}
 	if tm.TermRenaming(tab) != nil {
 		tm.a.Ws.Term.Rename = nil
 	}
 	tab.InEditor = true
-	r.Term.Ed = append(r.Term.Ed, tab)
-	tm.a.Ed().addDoc(docs.NewTerm(r.Root, tab.Num, r.TermLabel(tab)), true)
+	TermsOf(r).Ed = append(TermsOf(r).Ed, tab)
+	tm.a.Ed().addDoc(docs.NewTerm(r.Root, tab.Num, TermLabel(r, tab)), true)
 	tm.FocusTermTab(tab)
 	tm.a.MarkDirty()
 }
@@ -50,14 +50,14 @@ func (tm TermMod) MoveTermToBottom(d *docs.Doc) {
 	if tab == nil {
 		return
 	}
-	r.Term.Ed = slices.DeleteFunc(r.Term.Ed, func(t *TermTab) bool { return t == tab })
+	TermsOf(r).Ed = slices.DeleteFunc(TermsOf(r).Ed, func(t *TermTab) bool { return t == tab })
 	tab.InEditor = false
 	if tm.TermRenaming(tab) != nil {
 		tm.a.Ws.Term.Rename = nil
 	}
 	tm.a.Ed().RemoveDoc(d) // 已经不在 EdTerms 里了：只关标签
-	r.Term.Tabs = append(r.Term.Tabs, tab)
-	r.Term.Sel = len(r.Term.Tabs) - 1
+	TermsOf(r).Tabs = append(TermsOf(r).Tabs, tab)
+	TermsOf(r).Sel = len(TermsOf(r).Tabs) - 1
 	tm.showTerm(r)
 	tm.a.MarkDirty()
 }
@@ -77,7 +77,7 @@ func (tm TermMod) TermTabOf(d *docs.Doc) (*Repo, *TermTab) {
 	if r == nil {
 		return nil, nil
 	}
-	for _, t := range r.Term.Ed {
+	for _, t := range TermsOf(r).Ed {
 		if t.Num == d.TermNum {
 			return r, t
 		}
@@ -101,7 +101,7 @@ func (tm TermMod) syncTermDoc(r *Repo, tab *TermTab) {
 		return
 	}
 	if d := tm.termDocOf(r, tab); d != nil {
-		d.Title = r.TermLabel(tab)
+		d.Title = TermLabel(r, tab)
 	}
 }
 
@@ -116,11 +116,11 @@ func (tm TermMod) closeEdTab(r *Repo, tab *TermTab) {
 
 // killEdTab 关掉编辑器区终端标签的 shell、从 EdTerms 拿掉（关它的标签时，RemoveDoc）。
 func (tm TermMod) killEdTab(r *Repo, tab *TermTab) {
-	i := slices.Index(r.Term.Ed, tab)
+	i := slices.Index(TermsOf(r).Ed, tab)
 	if i < 0 {
 		return
 	}
-	r.Term.Ed = slices.Delete(r.Term.Ed, i, i+1)
+	TermsOf(r).Ed = slices.Delete(TermsOf(r).Ed, i, i+1)
 	for _, p := range tab.Panes() {
 		tm.killPane(p)
 	}
@@ -164,10 +164,10 @@ func (tm TermMod) restoreTermDoc(t workspace.Tab) *docs.Doc {
 		return nil
 	}
 	tm.initTerms(r)
-	for _, tab := range r.Term.Ed {
+	for _, tab := range TermsOf(r).Ed {
 		if tab.saved == t.TermNum {
 			tab.saved = 0
-			d := docs.NewTerm(r.Root, tab.Num, r.TermLabel(tab))
+			d := docs.NewTerm(r.Root, tab.Num, TermLabel(r, tab))
 			tm.a.Ed().addDoc(d, true)
 			return d
 		}
@@ -179,16 +179,16 @@ func (tm TermMod) restoreTermDoc(t workspace.Tab) *docs.Doc {
 // 不然它的 shell 没地方画。
 func (tm TermMod) settleEdTerms() {
 	for _, r := range tm.a.Ws.Repos {
-		if s := r.Term.saved; s != nil && slices.ContainsFunc(s.Tabs, func(t workspace.TermTab) bool { return t.InEditor }) {
+		if s := TermsOf(r).saved; s != nil && slices.ContainsFunc(s.Tabs, func(t workspace.TermTab) bool { return t.InEditor }) {
 			tm.initTerms(r)
 		}
-		for _, tab := range slices.Clone(r.Term.Ed) {
+		for _, tab := range slices.Clone(TermsOf(r).Ed) {
 			if tab.saved == 0 {
 				continue
 			}
 			tab.saved, tab.InEditor = 0, false
-			r.Term.Ed = slices.DeleteFunc(r.Term.Ed, func(t *TermTab) bool { return t == tab })
-			r.Term.Tabs = append(r.Term.Tabs, tab)
+			TermsOf(r).Ed = slices.DeleteFunc(TermsOf(r).Ed, func(t *TermTab) bool { return t == tab })
+			TermsOf(r).Tabs = append(TermsOf(r).Tabs, tab)
 		}
 	}
 }

@@ -97,9 +97,9 @@ func (om OpsMod) AbortOngoing(r *Repo) {
 // runStep 排继续 / 跳过：变基、拣选好几个时 git 做完这一步又停在下一个冲突上会返回非零，
 // 那不算失败，输出栏照记、提示"又停在下一处"；真失败了照常弹，git 说这个提交没有改动了就补一句用"跳过"。
 func (om OpsMod) runStep(r *Repo, label string, args []string) {
-	o := &Op{Label: label, Cmd: "$ git " + strings.Join(args, " "), args: args}
+	o := &Op{Label: label, Cmd: "$ git " + strings.Join(args, " "), Args: args}
 	gitDir := r.Extra.GitDir
-	o.done = func(out string, err error) {
+	o.Done = func(out string, err error) {
 		switch {
 		case errors.Is(err, git.ErrCanceled):
 			om.a.Log(r, o.Cmd, canceledText(out, label, nil), true)
