@@ -22,7 +22,7 @@ func TestGitWhyMenus(t *testing.T) {
 	repo.Git("push", "-q", "-u", "origin", "main")
 
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
-	r := a.Ws.Repos[0]
+	r := uitest.Repos(a)[0]
 	a.UseRepo(r)
 	a.Exec("view.git")
 	a.Repos().RefreshRepo(r, app.WhyManual)
@@ -45,7 +45,7 @@ func TestGitWhyMenus(t *testing.T) {
 	repo.Write("b.txt", "b\n")
 	repo.Commit("ahead")
 	a.Repos().RefreshRepo(r, app.WhyManual)
-	wait("领先", func() bool { return uitest.Idle(r)() && r.Status.Ahead == 1 })
+	wait("领先", func() bool { return uitest.Idle(r)() && uitest.Status(r).Ahead == 1 })
 	tt.Frame()
 	mustClickRow(t, tt, "Git 操作")
 	if menu := menuWithWhy(t, tt, a); !slices.Contains(menu, "推送") {
@@ -54,8 +54,8 @@ func TestGitWhyMenus(t *testing.T) {
 	// 菜单开着时别人（另一个 agent）推了：刷新成和 origin 一致
 	repo.Git("push", "-q")
 	a.Repos().RefreshRepo(r, app.WhyManual)
-	wait("一致", func() bool { return uitest.Idle(r)() && r.Status.Ahead == 0 })
-	a.Ws.Toast = ""
+	wait("一致", func() bool { return uitest.Idle(r)() && uitest.Status(r).Ahead == 0 })
+	uitest.ClearToast(a)
 	// 菜单画在窗口里（SetMenuPresentation），每帧重建：推送跟着状态变灰、标签里写原因，选不了
 	tt.Frame()
 	if m := menuWithWhy(t, tt, a); !slices.Contains(m, "推送（和 origin 一致）") {
@@ -66,7 +66,7 @@ func TestGitWhyMenus(t *testing.T) {
 	}
 	closeMenu(t, tt)
 	tt.Frame()
-	if len(uitest.Ops(r).Queue) > 0 || r.Running() != nil {
+	if len(uitest.Queued(r)) > 0 || r.Running() != nil {
 		t.Fatal("状态变了以后还排了推送")
 	}
 }

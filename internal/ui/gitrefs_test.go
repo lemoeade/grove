@@ -36,14 +36,14 @@ func TestGitRefsMenus(t *testing.T) {
 	}
 
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
-	r := a.Ws.Repos[0]
+	r := uitest.Repos(a)[0]
 	a.UseRepo(r)
 	a.Exec("view.git")
 	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("状态", uitest.Idle(r))
 	tt.Frame()
 	hasTag := func(name string) bool {
-		return slices.ContainsFunc(r.Tags, func(x git.Tag) bool { return x.Name == name })
+		return slices.ContainsFunc(uitest.Tags(r), func(x git.Tag) bool { return x.Name == name })
 	}
 	cur := func() string { b, _ := app.CurrentBranch(r); return b.Name }
 
@@ -66,7 +66,7 @@ func TestGitRefsMenus(t *testing.T) {
 	}
 	mustClickRow(t, tt, "删除分支")
 	wait("删 feature", func() bool {
-		return uitest.Idle(r)() && !slices.ContainsFunc(r.Branches, func(b git.Branch) bool { return b.Name == "feature" })
+		return uitest.Idle(r)() && !slices.ContainsFunc(uitest.Branches(r), func(b git.Branch) bool { return b.Name == "feature" })
 	})
 
 	// 新建标签（打在 HEAD）→ 推送 → 删除时勾"同时删除 origin 上的"
@@ -140,10 +140,10 @@ func TestGitRefsMenus(t *testing.T) {
 		a.Exec("view.right")
 	}
 	a.Hist().LoadHistory(r, true)
-	h := &r.Hist
-	wait("历史", func() bool { return h.Loaded && !h.Loading && len(h.Commits) == 2 })
+	h := r.History()
+	wait("历史", func() bool { return uitest.HistReady(h) && len(uitest.Commits(h)) == 2 })
 	tt.Frame()
-	base := h.Commits[1]
+	base := uitest.Commits(h)[1]
 	mustRightClickRow(t, tt, "base", "在这里打标签…")
 	if !tt.HasText("打在 提交 " + base.Short + " 上；写了信息是附注标签，不写是轻量标签。") {
 		t.Fatalf("历史里打标签: %q", tt.Texts())
@@ -165,7 +165,7 @@ func TestGitRefsMenus(t *testing.T) {
 	tt.Type(other)
 	tt.Key(0, wui.KeyEnter)
 	wait("添加并抓取", func() bool {
-		return uitest.Idle(r)() && app.HasRemote(r, "up") && slices.ContainsFunc(r.Branches, func(b git.Branch) bool { return b.Name == "up/x" })
+		return uitest.Idle(r)() && app.HasRemote(r, "up") && slices.ContainsFunc(uitest.Branches(r), func(b git.Branch) bool { return b.Name == "up/x" })
 	})
 	mustRightClickRow(t, tt, "refs（仓库）", "更多", "远程", "删除 up…")
 	wait("删远程的问话", func() bool { return a.Win().Confirming() != nil })

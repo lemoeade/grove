@@ -98,10 +98,10 @@ func TestAllHistGraphRows(t *testing.T) {
 	alpha.Write("f.txt", "改\n") // 有一段"未提交的改动"，下面才有"提交"段头
 	a, tt, wait := newUI(t, ws, "")
 	tt.SetScale(graphScale)
-	for _, r := range a.Ws.Repos {
+	for _, r := range uitest.Repos(a) {
 		a.Repos().RefreshRepo(r, app.WhyManual)
 	}
-	wait("状态", func() bool { return uitest.Idle(a.Ws.Repos[0])() && uitest.Idle(a.Ws.Repos[1])() })
+	wait("状态", func() bool { return uitest.Idle(uitest.Repos(a)[0])() && uitest.Idle(uitest.Repos(a)[1])() })
 	if !uitest.RightBar(a) {
 		a.Exec("view.right")
 	}
@@ -112,9 +112,9 @@ func TestAllHistGraphRows(t *testing.T) {
 		return a.Hist().AllHistDone() && !a.Hist().AllHistLoading() && slices.Equal(allCommits(a), order)
 	})
 	tt.Frame()
-	for _, r := range a.Ws.Repos {
+	for _, r := range uitest.Repos(a) {
 		if !a.Hist().HistGraph(r) {
-			t.Fatalf("%s 没有提交图", r.Name)
+			t.Fatalf("%s 没有提交图", uitest.RepoName(r))
 		}
 	}
 	if dir := os.Getenv("GRAPH_PNG"); dir != "" {
@@ -140,7 +140,7 @@ func TestAllHistGraphRows(t *testing.T) {
 
 	// 没有提交图：每行左边一个仓库圆点，颜色按仓库顺序轮换（alpha 第一个、beta 第二个）
 	g := graphPixels{t, tt}
-	if a.Hist().HistGraph(a.Ws.Repos[0]) && histGraphW(a.Hist().HistDots, a.Hist().HistGraph, a.Ws.Repos[0]) == 0 {
+	if a.Hist().HistGraph(uitest.Repos(a)[0]) && histGraphW(a.Hist().HistDots, a.Hist().HistGraph, uitest.Repos(a)[0]) == 0 {
 		t.Fatal("当前仓库视图应有提交图")
 	}
 	th := lightTheme()
@@ -149,12 +149,12 @@ func TestAllHistGraphRows(t *testing.T) {
 		if strings.HasPrefix(subject, "乙") {
 			name = "beta"
 		}
-		return a.Ws.Repos[slices.IndexFunc(a.Ws.Repos, func(r *app.Repo) bool { return r.Name == name })]
+		return uitest.Repos(a)[slices.IndexFunc(uitest.Repos(a), func(r *app.Repo) bool { return uitest.RepoName(r) == name })]
 	}
 	for _, s := range order {
-		rc := g.find(repoOf(s).Name + " " + s)
+		rc := g.find(uitest.RepoName(repoOf(s)) + " " + s)
 		y := rc.Y + histRowH()/2
-		want := rgba(repoColor(a.Ws.Repos, th, repoOf(s)))
+		want := rgba(repoColor(uitest.Repos(a), th, repoOf(s)))
 		if c := g.at(rc.X+8+histDotD/2, y); !nearRGBA(c, want) {
 			t.Errorf("%s 的仓库圆点是 %v，应接近 %v", s, c, want)
 		}
@@ -169,32 +169,35 @@ func TestSearchGraphLinks(t *testing.T) {
 	_, _, ws := twoRepos(t)
 	a, tt, wait := newUI(t, ws, "")
 	tt.SetScale(graphScale)
-	for _, r := range a.Ws.Repos {
+	for _, r := range uitest.Repos(a) {
 		a.Repos().RefreshRepo(r, app.WhyManual)
 	}
-	wait("状态", func() bool { return uitest.Idle(a.Ws.Repos[0])() && uitest.Idle(a.Ws.Repos[1])() })
+	wait("状态", func() bool { return uitest.Idle(uitest.Repos(a)[0])() && uitest.Idle(uitest.Repos(a)[1])() })
 	if !uitest.RightBar(a) {
 		a.Exec("view.right")
 	}
-	ai := slices.IndexFunc(a.Ws.Repos, func(r *app.Repo) bool { return r.Name == "alpha" })
-	a.Ws.Selected = ai
-	r := a.Ws.Repos[ai]
+	ai := slices.IndexFunc(uitest.Repos(a), func(r *app.Repo) bool { return uitest.RepoName(r) == "alpha" })
+	uitest.SetSelectedRepo(a, ai)
+	r := uitest.Repos(a)[ai]
 	subjects := func() []string {
 		var out []string
-		for _, c := range r.Hist.Commits {
+		for _, c := range uitest.Commits(r.History()) {
 			out = append(out, c.Subject)
 		}
 		return out
 	}
 	tt.Frame()
-	wait("alpha 的历史", func() bool { tt.Frame(); return r.Hist.Loaded && !r.Hist.Loading && len(r.Hist.Commits) == 5 })
+	wait("alpha 的历史", func() bool {
+		tt.Frame()
+		return uitest.HistReady(r.History()) && len(uitest.Commits(r.History())) == 5
+	})
 	g := graphPixels{t, tt}
 	mustClick(t, tt, "搜索历史")
 	tt.Type("登录")
 	tt.Frame()
 	wait("搜索", func() bool {
 		tt.Frame()
-		return r.Hist.Loaded && !r.Hist.Loading && slices.Equal(subjects(), []string{"甲 登录按钮", "甲 登录校验", "甲 登录页"})
+		return uitest.HistReady(r.History()) && slices.Equal(subjects(), []string{"甲 登录按钮", "甲 登录校验", "甲 登录页"})
 	})
 	tt.Frame()
 	if a.Hist().HistGraph(r) || !a.Hist().HistDots(r) {
@@ -202,8 +205,8 @@ func TestSearchGraphLinks(t *testing.T) {
 	}
 	// 登录按钮的父提交是修文档（没搜出来）→ 和登录校验不连；登录校验的父提交是登录页 → 连
 	for ci, w := range [][2]bool{{false, false}, {false, true}, {true, false}} {
-		if up, down := r.Hist.DotLinks(ci); up != w[0] || down != w[1] {
-			t.Errorf("第 %d 个（%s）连线 %v %v，想要 %v", ci, r.Hist.Commits[ci].Subject, up, down, w)
+		if up, down := r.History().DotLinks(ci); up != w[0] || down != w[1] {
+			t.Errorf("第 %d 个（%s）连线 %v %v，想要 %v", ci, uitest.Commits(r.History())[ci].Subject, up, down, w)
 		}
 	}
 	// 一条直线的历史，提交图本来就一条泳道宽：搜出来的点和原来的节点在同一列

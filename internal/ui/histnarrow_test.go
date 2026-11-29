@@ -40,19 +40,19 @@ func TestHistNarrow(t *testing.T) {
 	// 头部的分支名：右栏里、列表上面那一条（标题栏的分支胶囊也写着 main，在右栏左边之外或更上面）
 	headBranch := func() bool {
 		for _, n := range accessTree(t, tt) {
-			if n.Label == "main" && n.X > float64(winW-a.W.Lay.RightW) && n.Y > 40 && n.Y < 40+histHeadH {
+			if n.Label == "main" && n.X > float64(winW-uitest.Layout(a).RightW) && n.Y > 40 && n.Y < 40+histHeadH {
 				return true
 			}
 		}
 		return false
 	}
-	a.W.Lay.RightW = 600
+	uitest.Layout(a).RightW = 600
 	frames()
 	if !headBranch() {
 		t.Fatalf("宽右栏头部没写分支名；texts=%q", tt.Texts())
 	}
 
-	a.W.Lay.RightW = histNarrow
+	uitest.Layout(a).RightW = histNarrow
 	frames()
 	if headBranch() {
 		t.Error("窄右栏仓库名都写不全，头部还写着分支名")
@@ -61,16 +61,16 @@ func TestHistNarrow(t *testing.T) {
 		t.Errorf("窄右栏的分支胶囊该只写最后一段；texts=%q", tt.Texts())
 	}
 	ci := 1
-	if r.Hist.Commits[ci].Subject != "docs: 同步成就徽章的说明和截图" {
-		t.Fatalf("第二个提交是 %q", r.Hist.Commits[ci].Subject)
+	if uitest.Commits(r.History())[ci].Subject != "docs: 同步成就徽章的说明和截图" {
+		t.Fatalf("第二个提交是 %q", uitest.Commits(r.History())[ci].Subject)
 	}
-	if when := rowWhen(r.Hist.Commits[ci].Date, true); !tt.HasText(when) || when != rowWhen(lastWeek, true) {
+	if when := rowWhen(uitest.Commits(r.History())[ci].Date, true); !tt.HasText(when) || when != rowWhen(lastWeek, true) {
 		t.Errorf("上周的行尾该是 %q；texts=%q", rowWhen(lastWeek, true), tt.Texts())
 	}
 
 	mustClickRow(t, tt, "docs: 1115")
 	wait("展开", func() bool {
-		return uitest.HistExp(r).Expanded != "" && uitest.HistExp(r).FilesFor == uitest.HistExp(r).Expanded && !uitest.HistExp(r).FilesLoading
+		return uitest.ExpandedCommit(r.History()) != "" && uitest.FilesFor(r.History()) == uitest.ExpandedCommit(r.History()) && !uitest.FilesLoading(r.History())
 	})
 	frames()
 	for _, d := range []string{"app-portal", "cppt-reports"} {
@@ -81,19 +81,19 @@ func TestHistNarrow(t *testing.T) {
 	// 再展开一个：前一个照旧开着
 	mustClickRow(t, tt, "docs: 同步成就徽章的说明和截图")
 	wait("展开第二个", func() bool {
-		return !uitest.HistExp(r).FilesLoading && uitest.HistExp(r).FilesFor == uitest.HistExp(r).Expanded
+		return !uitest.FilesLoading(r.History()) && uitest.FilesFor(r.History()) == uitest.ExpandedCommit(r.History())
 	})
-	if len(uitest.HistExp(r).Open) != 2 {
-		t.Errorf("展开第二个把第一个收起了：%v", uitest.HistExp(r).Open)
+	if len(uitest.OpenCommits(r.History())) != 2 {
+		t.Errorf("展开第二个把第一个收起了：%v", uitest.OpenCommits(r.History()))
 	}
 	// 收起再展开：读过的文件从缓存拿，点下去这一帧就排好，不再转圈、不再写"读取文件…"
 	mustClickTitle(t, tt, "docs: 1115")
-	if uitest.HistExp(r).Open[r.Hist.Commits[0].Hash] {
+	if uitest.OpenCommits(r.History())[uitest.Commits(r.History())[0].Hash] {
 		t.Fatal("点开着的提交的标题没收起")
 	}
 	mustClickTitle(t, tt, "docs: 1115")
-	if uitest.HistExp(r).FilesLoading || uitest.HistExp(r).FilesFor != uitest.HistExp(r).Expanded || len(uitest.HistExp(r).Files) != 2 {
-		t.Errorf("切回读过的提交还要再读：loading=%v files=%d", uitest.HistExp(r).FilesLoading, len(uitest.HistExp(r).Files))
+	if uitest.FilesLoading(r.History()) || uitest.FilesFor(r.History()) != uitest.ExpandedCommit(r.History()) || len(uitest.CommitFiles(r.History())) != 2 {
+		t.Errorf("切回读过的提交还要再读：loading=%v files=%d", uitest.FilesLoading(r.History()), len(uitest.CommitFiles(r.History())))
 	}
 	if dir := os.Getenv("HIST_NARROW_PNG"); dir != "" {
 		savePNG(t, filepath.Join(dir, "hist-narrow.png"), tt.Image())

@@ -59,7 +59,7 @@ func TestBodyFits(t *testing.T) {
 // 同名的远程分支折进本地分支；没有本地分支的远程分支和标签照旧。
 func TestFoldRefs(t *testing.T) {
 	r := &app.Repo{}
-	r.Extra.Remotes = []git.Remote{{Name: "origin"}, {Name: "up"}}
+	uitest.SetExtra(r, git.Extra{Remotes: []git.Remote{{Name: "origin"}, {Name: "up"}}})
 	got := foldRefs(r, []string{"main", "origin/main", "up/main", "tag: v1", "origin/dev", "dev2"})
 	want := []commitRef{{"main", "origin/main\nup/main"}, {"tag: v1", ""}, {"origin/dev", ""}, {"dev2", ""}}
 	if !slices.Equal(got, want) {
@@ -74,13 +74,15 @@ func TestFoldRefs(t *testing.T) {
 func histUI(t *testing.T, repo *testutil.Repo, commits int) (*app.App, *wui.Tester, func(string, func() bool), *app.Repo) {
 	t.Helper()
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
-	r := a.Ws.Repos[0]
+	r := uitest.Repos(a)[0]
 	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	if !uitest.RightBar(a) {
 		a.Exec("view.right")
 	}
-	wait("历史", func() bool { return r.Hist.Loaded && !r.Hist.Loading && len(r.Hist.Commits) == commits })
+	wait("历史", func() bool {
+		return uitest.HistReady(r.History()) && len(uitest.Commits(r.History())) == commits
+	})
 	tt.Frame()
 	return a, tt, wait, r
 }
@@ -100,7 +102,7 @@ func TestHistDayHeader(t *testing.T) {
 	a, tt, wait, r := histUI(t, repo, 36)
 	tt.SetSize(1100, 500)
 	tt.Frame()
-	h := &r.Hist
+	h := r.History()
 	rows := app.HistRows(r)
 	var days int
 	for _, row := range rows {
@@ -113,12 +115,12 @@ func TestHistDayHeader(t *testing.T) {
 	}
 
 	// 滚到第二天中间：它的段头钉在顶上，盖不住滚上来的那行
-	ci := slices.IndexFunc(h.Commits, func(c git.Commit) bool { return c.Subject == "第 1 天 5" })
+	ci := slices.IndexFunc(uitest.Commits(h), func(c git.Commit) bool { return c.Subject == "第 1 天 5" })
 	i := slices.Index(rows, app.HistRow{CI: ci, File: -1})
 	wsOf(a).histList.ScrollTo(i, wui.Start)
 	tt.Frame()
 	tt.Frame()
-	head, ok := tt.Find(groupLabel(h.Commits[ci].Date, time.Now()))
+	head, ok := tt.Find(groupLabel(uitest.Commits(h)[ci].Date, time.Now()))
 	if !ok {
 		t.Fatalf("段头没钉住；texts=%q", tt.Texts())
 	}
@@ -131,11 +133,11 @@ func TestHistDayHeader(t *testing.T) {
 	}
 
 	// 点段头不选中
-	sel := h.Sel
+	sel := uitest.HistSel(h)
 	tt.ClickAt(head.X+head.W/2, head.Y+head.H/2)
 	tt.Frame()
-	if rows := app.HistRows(r); h.Sel != sel {
-		t.Errorf("点段头选中了 %d（%+v）", h.Sel, rows[h.Sel])
+	if rows := app.HistRows(r); uitest.HistSel(h) != sel {
+		t.Errorf("点段头选中了 %d（%+v）", uitest.HistSel(h), rows[uitest.HistSel(h)])
 	}
 
 	// 一天最后一个提交的文件行往下：跳过下一天的段头，落在提交上
@@ -143,15 +145,15 @@ func TestHistDayHeader(t *testing.T) {
 	tt.Frame()
 	tt.Frame()
 	mustClickRow(t, tt, "第 2 天 0")
-	wait("展开", func() bool { return h.Exp.FilesFor != "" && !h.Exp.FilesLoading })
+	wait("展开", func() bool { return uitest.FilesFor(h) != "" && !uitest.FilesLoading(h) })
 	tt.Frame()
 	tt.Key(0, wui.KeyDown)
 	tt.Frame()
 	tt.Key(0, wui.KeyDown)
 	tt.Frame()
 	rows = app.HistRows(r)
-	if h.Sel < 0 || h.Sel >= len(rows) || rows[h.Sel].CI < 0 || h.Commits[rows[h.Sel].CI].Subject != "第 1 天 11" {
-		t.Errorf("方向键落在第 %d 行：%+v", h.Sel, rows)
+	if uitest.HistSel(h) < 0 || uitest.HistSel(h) >= len(rows) || rows[uitest.HistSel(h)].CI < 0 || uitest.Commits(h)[rows[uitest.HistSel(h)].CI].Subject != "第 1 天 11" {
+		t.Errorf("方向键落在第 %d 行：%+v", uitest.HistSel(h), rows)
 	}
 }
 
@@ -164,7 +166,7 @@ func TestHistCard(t *testing.T) {
 	repo.Commit("改了四件事\n\n- 第一件\n- 第二件\n- 第三件\n- 第四件\n\nCo-Authored-By: Claude <noreply@anthropic.com>")
 	a, tt, wait, r := histUI(t, repo, 2)
 	mustClickRow(t, tt, "改了四件事")
-	wait("展开", func() bool { return uitest.HistExp(r).FilesFor != "" && !uitest.HistExp(r).FilesLoading })
+	wait("展开", func() bool { return uitest.FilesFor(r.History()) != "" && !uitest.FilesLoading(r.History()) })
 	tt.Frame()
 	mustText(t, tt, "第三件")
 	if tt.HasText("第四件") || tt.HasText("Co-Authored-By: Claude <noreply@anthropic.com>") {
@@ -183,7 +185,7 @@ func TestHistCard(t *testing.T) {
 	}
 
 	mustText(t, tt, "和 HEAD 比较")
-	a.W.Lay.RightW = histNarrow - 1
+	uitest.Layout(a).RightW = histNarrow - 1
 	tt.Frame()
 	tt.Frame()
 	if tt.HasText("和 HEAD 比较") {

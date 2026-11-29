@@ -22,8 +22,8 @@ func TestHistToggle(t *testing.T) {
 	}
 	a, tt, wait := newUI(t, ws, "")
 	tt.SetSize(1100, 700)
-	r := a.Ws.Repos[0]
-	for _, x := range a.Ws.Repos {
+	r := uitest.Repos(a)[0]
+	for _, x := range uitest.Repos(a) {
 		a.Repos().RefreshRepo(x, app.WhyManual)
 	}
 	wait("git status", uitest.AllLoaded(a))
@@ -31,11 +31,13 @@ func TestHistToggle(t *testing.T) {
 	if !uitest.RightBar(a) {
 		a.Exec("view.right")
 	}
-	wait("历史", func() bool { return r.Hist.Loaded && !r.Hist.Loading && len(r.Hist.Commits) == 3+3 })
+	wait("历史", func() bool {
+		return uitest.HistReady(r.History()) && len(uitest.Commits(r.History())) == 3+3
+	})
 	tt.Frame()
-	h := &r.Hist
+	h := r.History()
 	hash := func(subject string) string {
-		for _, c := range h.Commits {
+		for _, c := range uitest.Commits(h) {
 			if c.Subject == subject {
 				return c.Hash
 			}
@@ -43,50 +45,52 @@ func TestHistToggle(t *testing.T) {
 		t.Fatalf("没有提交 %q", subject)
 		return ""
 	}
-	read := func() { wait("读文件", func() bool { return len(h.Exp.Open) == 0 || !h.Exp.FilesLoading }) }
+	read := func() {
+		wait("读文件", func() bool { return len(uitest.OpenCommits(h)) == 0 || !uitest.FilesLoading(h) })
+	}
 	third, second := hash("feat: third"), hash("feat: second")
 
 	mustClickTitle(t, tt, "feat: third")
 	read()
-	if !h.Exp.Open[third] || h.Exp.Expanded != third {
-		t.Fatalf("点标题没展开：%v", h.Exp.Open)
+	if !uitest.OpenCommits(h)[third] || uitest.ExpandedCommit(h) != third {
+		t.Fatalf("点标题没展开：%v", uitest.OpenCommits(h))
 	}
 	mustClickTitle(t, tt, "feat: second")
 	read()
-	if !h.Exp.Open[third] || !h.Exp.Open[second] {
-		t.Fatalf("展开 second 把 third 收起了：%v", h.Exp.Open)
+	if !uitest.OpenCommits(h)[third] || !uitest.OpenCommits(h)[second] {
+		t.Fatalf("展开 second 把 third 收起了：%v", uitest.OpenCommits(h))
 	}
 	mustClickTitle(t, tt, "feat: third")
-	if h.Exp.Open[third] || !h.Exp.Open[second] || h.Exp.Expanded == third {
-		t.Fatalf("再点 third 的标题该只收起它：%v expanded=%.7s", h.Exp.Open, h.Exp.Expanded)
+	if uitest.OpenCommits(h)[third] || !uitest.OpenCommits(h)[second] || uitest.ExpandedCommit(h) == third {
+		t.Fatalf("再点 third 的标题该只收起它：%v expanded=%.7s", uitest.OpenCommits(h), uitest.ExpandedCommit(h))
 	}
 
 	// 方向键只移选中：走过 first 不展开
-	before := len(h.Exp.Open)
+	before := len(uitest.OpenCommits(h))
 	for range 6 {
 		tt.Key(0, wui.KeyDown)
 		tt.Frame()
 	}
-	if len(h.Exp.Open) != before {
-		t.Fatalf("方向键展开了提交：%v", h.Exp.Open)
+	if len(uitest.OpenCommits(h)) != before {
+		t.Fatalf("方向键展开了提交：%v", uitest.OpenCommits(h))
 	}
 	// 回车切：选着 third 时开、再回车收
 	for i, row := range app.HistRows(r) {
 		if row.CI == 0 && row.File < 0 {
-			h.Sel = i
+			uitest.SetHistSel(h, i)
 		}
 	}
 	tt.Frame()
 	tt.Key(0, wui.KeyEnter)
 	tt.Frame()
 	read()
-	if !h.Exp.Open[third] {
-		t.Fatalf("回车没展开选中的提交：%v", h.Exp.Open)
+	if !uitest.OpenCommits(h)[third] {
+		t.Fatalf("回车没展开选中的提交：%v", uitest.OpenCommits(h))
 	}
 	tt.Key(0, wui.KeyEnter)
 	tt.Frame()
-	if h.Exp.Open[third] {
-		t.Fatalf("再回车没收起：%v", h.Exp.Open)
+	if uitest.OpenCommits(h)[third] {
+		t.Fatalf("再回车没收起：%v", uitest.OpenCommits(h))
 	}
 
 	// 双击只切一次：第一下开，第二下（双击）和它带来的 Submitted 不再收回去
@@ -97,23 +101,25 @@ func TestHistToggle(t *testing.T) {
 	tt.ClickAt(x, y)
 	tt.Frame()
 	read()
-	if !h.Exp.Open[third] {
-		t.Fatalf("双击该开着（只切一次）：%v", h.Exp.Open)
+	if !uitest.OpenCommits(h)[third] {
+		t.Fatalf("双击该开着（只切一次）：%v", uitest.OpenCommits(h))
 	}
 
 	// 所有仓库：两个仓库的提交可以同时开着，再点收起
-	beta := a.Ws.Repos[1]
+	beta := uitest.Repos(a)[1]
 	a.Hist().SetHistAll(true)
 	wait("所有仓库的历史", func() bool { return !a.Hist().AllHistLoading() && a.Hist().AllHistDone() })
 	tt.Frame()
-	betaTop := beta.Hist.Commits[0]
+	betaTop := uitest.Commits(beta.History())[0]
 	mustClickTitle(t, tt, betaTop.Subject)
-	wait("beta 的文件", func() bool { return uitest.HistExp(beta).Open[betaTop.Hash] && !uitest.HistExp(beta).FilesLoading })
-	if !h.Exp.Open[third] || !h.Exp.Open[second] {
-		t.Errorf("展开 beta 的提交把 alpha 的收起了：%v", h.Exp.Open)
+	wait("beta 的文件", func() bool {
+		return uitest.OpenCommits(beta.History())[betaTop.Hash] && !uitest.FilesLoading(beta.History())
+	})
+	if !uitest.OpenCommits(h)[third] || !uitest.OpenCommits(h)[second] {
+		t.Errorf("展开 beta 的提交把 alpha 的收起了：%v", uitest.OpenCommits(h))
 	}
 	mustClickTitle(t, tt, betaTop.Subject)
-	if uitest.HistExp(beta).Open[betaTop.Hash] {
+	if uitest.OpenCommits(beta.History())[betaTop.Hash] {
 		t.Errorf("所有仓库视图里再点标题没收起")
 	}
 }
