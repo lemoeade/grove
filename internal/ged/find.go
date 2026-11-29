@@ -48,7 +48,9 @@ func (d *Diff) OpenReplace() {
 }
 
 // CanReplace 是能替换：就地编辑着、查找条开着替换。
-func (d *Diff) CanReplace() bool { return d.editable && d.buf != nil && d.Find.Open && d.Find.Replace }
+func (d *editLayer) CanReplace() bool {
+	return d.editable && d.buf != nil && d.Find.Open && d.Find.Replace
+}
 
 // ReplaceOne 把当前那处换成 Find.With，跳到下一处（VS Code 的“替换”）：当前那处不在新的一边（旧的一边只能看）
 // 或还没跳过时，先跳到下一处新的一边的，不换。换了返回 true。
@@ -141,7 +143,7 @@ func (d *Diff) ReplaceAll() int {
 }
 
 // CloseFind 关查找条，键盘还给视图。
-func (d *Diff) CloseFind() {
+func (d *editLayer) CloseFind() {
 	d.Find.Open = false
 	d.focus = true
 }
@@ -187,7 +189,7 @@ func (d *Diff) FindStep(dir int) bool {
 }
 
 // FindStatus 是第几处（从 1 起，还没跳过是 0）、一共几处；more 是多到没记全。
-func (d *Diff) FindStatus() (cur, total int, more bool) {
+func (d *editLayer) FindStatus() (cur, total int, more bool) {
 	return d.findCur + 1, len(d.matches), len(d.matches) >= findMax
 }
 
@@ -316,7 +318,7 @@ func (d *Diff) findSpans(side int, row Row) []int {
 }
 
 // sameText 是没改的行两边的字一模一样（忽略行首行尾空白时，只改了空白的行也算没改，但字不一样）。
-func (d *Diff) sameText(r Row) bool {
+func (d *diffLayer) sameText(r Row) bool {
 	return r.Old >= 0 && r.New >= 0 && r.Old < len(d.lines[0]) && r.New < len(d.lines[1]) && d.lines[0][r.Old] == d.lines[1][r.New]
 }
 

@@ -142,71 +142,116 @@ const HoverDelay = 500 * time.Millisecond
 const Context = 3
 
 // Diff 是一个 Diff 视图的状态，跨帧留着（调用方按标签存）：两边的行、对齐的结果、折叠、滚动、排好的字。
+// Diff 是 Grove 自己画的 diff / 编辑器视图。按层分成三块（嵌入，字段和方法都提上来，调用的地方不用改）：
+//   - diffLayer：比的是什么——两边的行、对齐出来的行、折叠、改动块、行里改了的字、分词状态；
+//   - viewCore：怎么画、怎么滚——布局缓存、滚动、指针、小地图、分栏、自动换行、右键菜单；
+//   - editLayer：怎么改——就地编辑、光标和选区、撤销分组、查找、和弦。
+//
+// 方法挂在它只用得到的那一层上；跨层的才挂在 Diff 上。
 type Diff struct {
+	diffLayer
+	viewCore
+	editLayer
+}
+
+// diffLayer 是 Diff 比的内容：两边的行和由它们算出来的行、改动块、折叠、分词。
+type diffLayer struct {
+	plain   bool        // 单栏的文件编辑器（editor.go）：没有旧的一边
+	folded  map[int]int // 单栏编辑器折起来的：头一行 → 藏到第几行（含）
+	lines   [2][]string
+	lang    *editor.Language
+	aligned []Row
+	rows    []Row
+	open    map[int]Reveal   // 展开了的折叠段（按那段没改的行在旧的一边的第一行）
+	folds   map[int]foldInfo // 现在的 Fold 行（按 Old）的来历
+	full    bool             // 不折
+	trim    bool             // 忽略行首行尾空白（SetIgnoreTrim）
+	unified bool             // 统一的一栏（不是并排）
+	hunks   []Hunk
+	pairs   [2]map[int]int    // 配成对（Changed）的行：旧行号 → 新行号、新行号 → 旧行号（统一视图里找行里改了的字）
+	hunkRow []int             // 每处改动的第一行在 rows 里是第几行
+	hunkEnd []int             // 每处改动最后一行的下一行在 rows 里是第几行
+	rowHunk []int             // rows 的每一行是第几处改动的，-1 不是
+	cur     int               // 上次跳到、点过的那处改动，-1 没有
+	words   map[int][2][]Span // Changed 行按旧行号
+	states  [2][]uint64       // 每行开头的分词状态（块注释、多行字符串跨行）
+	depths  [2][]int          // 每行开头括号套了几层（和 states 一起算、一起截）
+	toks    []editor.Token
+}
+
+// viewCore 是 Diff 怎么画、怎么滚：布局缓存、滚动、指针、小地图、分栏，加上自动换行（wrapState）和指针停稳（dwellState）。
+type viewCore struct {
+	wrapState
+	dwellState
 	key         any
-	plain       bool             // 单栏的文件编辑器（editor.go）：没有旧的一边
-	folded      map[int]int      // 单栏编辑器折起来的：头一行 → 藏到第几行（含）
 	gutterHover bool             // 指针在行号那块上（单栏编辑器画能折的箭头）
 	ellipses    map[int]wui.Rect // 这一帧折起来的行后面那个“⋯”在哪（本地坐标）
 	guide       guides           // 这一帧的缩进参考线
 	stuck       [2][]int         // 这一帧两边吸在顶上的行（sticky.go）
 	stickyHover stickyHit
-	lines       [2][]string
-	lang        *editor.Language
-	aligned     []Row
-	rows        []Row
-	open        map[int]Reveal   // 展开了的折叠段（按那段没改的行在旧的一边的第一行）
-	folds       map[int]foldInfo // 现在的 Fold 行（按 Old）的来历
-	full        bool             // 不折
-	trim        bool             // 忽略行首行尾空白（SetIgnoreTrim）
-	unified     bool             // 统一的一栏（不是并排）
-	hunks       []Hunk
-	pairs       [2]map[int]int    // 配成对（Changed）的行：旧行号 → 新行号、新行号 → 旧行号（统一视图里找行里改了的字）
-	hunkRow     []int             // 每处改动的第一行在 rows 里是第几行
-	hunkEnd     []int             // 每处改动最后一行的下一行在 rows 里是第几行
-	rowHunk     []int             // rows 的每一行是第几处改动的，-1 不是
-	cur         int               // 上次跳到、点过的那处改动，-1 没有
-	want        int               // 下一帧要滚到的那行（rows 的下标），-1 没有
-	words       map[int][2][]Span // Changed 行按旧行号
-	states      [2][]uint64       // 每行开头的分词状态（块注释、多行字符串跨行）
-	depths      [2][]int          // 每行开头括号套了几层（和 states 一起算、一起截）
-	toks        []editor.Token
+	want        int // 下一帧要滚到的那行（rows 的下标），-1 没有
 	layouts     map[lineKey]*lineLayout
 	font        wui.Font // layouts 是按这个字体、这套颜色排的
 	theme       editor.Theme
 	brackColors []wui.Color
+	ScrollY     float32
+	glide       glide // 滚轮还在路上的那几格（glide.go）
+	still       bool  // 系统开了“减少动态效果”：滚轮一格一下跳过去，不滑
+	scrollX     [2]float32
+	widest      [2]float32
+	w, h        float32  // 上一帧的大小（本地坐标），输入按它换算
+	box         wui.Rect // 上一帧画在哪（画的坐标）
+	lh          float32
+	drag        bool
+	dragOff     float32
+	hover       int // 指针在第几行（rows 的下标），-1 不在
+	hoverZ      int // 指针在折叠条的哪个箭头上（foldZone）
+	onBar       bool
+	mm          mmState    // 小地图（minimap.go）
+	barBox      wui.Rect   // 改动上那排按钮在哪（本地坐标；大小是上一帧量的）：按在上面的归按钮
+	split       float32    // 并排时左边占多宽（0 到 1，0 是一半）：拖中间那道线改，双击还原
+	splitting   bool       // 正按着拖中间那道线
+	onSplit     bool       // 指针在中间那道线上
+	gutter      bool       // 指针在行号上（能选行时）
+	textLeft    [2]float32 // 两边正文从哪开始（画的坐标，上一帧的），给测试用
+	// 右键菜单（menu.go）
+	spot     Spot    // 上一次右键按在哪
+	menuHeld bool    // 右键按着（按着拖、松开也给 Style.Menu）
+	wantTop  int     // 下一帧滚到顶上的那行（rows 的下标 + 1），0 没有
+	wantFrac float32 // 和 wantTop 一起：那一行再往下滚过它自己高度的几分之几（0–1，并排预览拖着编辑器走时用）
+}
 
-	ScrollY float32
-	glide   glide // 滚轮还在路上的那几格（glide.go）
-	still   bool  // 系统开了“减少动态效果”：滚轮一格一下跳过去，不滑
-	scrollX [2]float32
-	widest  [2]float32
-	w, h    float32  // 上一帧的大小（本地坐标），输入按它换算
-	box     wui.Rect // 上一帧画在哪（画的坐标）
-	lh      float32
-	drag    bool
-	dragOff float32
-	hover   int // 指针在第几行（rows 的下标），-1 不在
-	hoverZ  int // 指针在折叠条的哪个箭头上（foldZone）
-	onBar   bool
-	mm      mmState  // 小地图（minimap.go）
-	barBox  wui.Rect // 改动上那排按钮在哪（本地坐标；大小是上一帧量的）：按在上面的归按钮
+// wrapState 是自动换行（wrap.go）。
+type wrapState struct {
+	// 自动换行（wrap.go）
+	wrap       bool       // 这一帧 Style.Wrap
+	wrapW      [2]float32 // 两边折行的宽（layouts 是按它排的）
+	tops       []int      // rows 的每一行从第几个“屏幕行”开始（多一个，最后是总数）；不换行时不用
+	etops      []int      // 同 tops，但每行都按估的折行数（RowOf / LineAtRow 用）：滚动时新排出来的行不会让它变
+	etopsDirty bool       // 行、宽、字体变了：etops 要重算（新排的行和估的不一样时不算）
+	topsDirty  bool       // 行变了、宽变了、新排的行和估的行数不一样：tops 要重算
+	wrapAt     int        // 开关换行前顶上的那行（rows 的下标），下一帧滚回它；-1 没有
+	style      *Style     // 上一次 View 的样子（估折几行用）
+}
 
-	split     float32 // 并排时左边占多宽（0 到 1，0 是一半）：拖中间那道线改，双击还原
-	splitting bool    // 正按着拖中间那道线
-	onSplit   bool    // 指针在中间那道线上
+// dwellState 是指针在字上停稳（单栏编辑器报 Style.Hover 用，editor.go）。
+type dwellState struct {
+	hoverPos  pos       // 指针停在哪个字上（hoverOn 时）
+	hoverOn   bool      // 指针在字上
+	hoverAt   time.Time // 指针停到 hoverPos 的时候
+	hoverSent bool      // 这次停稳已经报过 Style.Hover 了
+}
 
+// editLayer 是 Diff 怎么改：就地编辑、光标和选区、选行、撤销分组、和弦，加上查找（findState）。
+type editLayer struct {
+	findState
 	sel       selection
 	selecting bool // 正按着拖选
 	side      int  // 上次按在哪边（⌘A 全选那边，← → 横着滚那边）
 	focus     bool // 按下了：下一帧把键盘焦点给视图
-
-	picking  bool // 正按着在行号上拖着选行
-	anchor   int  // 选行的起点（⇧ 点、拖动从这算），-1 没有
-	gutter   bool // 指针在行号上（能选行时）
-	lsel     lineSel
-	textLeft [2]float32 // 两边正文从哪开始（画的坐标，上一帧的），给测试用
-
+	picking   bool // 正按着在行号上拖着选行
+	anchor    int  // 选行的起点（⇧ 点、拖动从这算），-1 没有
+	lsel      lineSel
 	// 就地编辑（edit.go）
 	editable     bool           // 这一帧给了 Style.Buf
 	buf          *editor.Buffer // 就是那个 Style.Buf（查找条上的替换用）
@@ -223,17 +268,13 @@ type Diff struct {
 	ver          uint64 // 我们上次改完 / 撤销完缓冲区的版本：不一样就是别处改过
 	undoGroups   []int  // 我们最近的几步撤销各是几次 Buffer.Edit（连着打的字合成一步）
 	redoGroups   []int
+	// 单栏编辑器（editor.go）
+	chord   editor.Binding // 按了和弦的第一个键（chordOn 时）
+	chordOn bool
+}
 
-	// 自动换行（wrap.go）
-	wrap       bool       // 这一帧 Style.Wrap
-	wrapW      [2]float32 // 两边折行的宽（layouts 是按它排的）
-	tops       []int      // rows 的每一行从第几个“屏幕行”开始（多一个，最后是总数）；不换行时不用
-	etops      []int      // 同 tops，但每行都按估的折行数（RowOf / LineAtRow 用）：滚动时新排出来的行不会让它变
-	etopsDirty bool       // 行、宽、字体变了：etops 要重算（新排的行和估的不一样时不算）
-	topsDirty  bool       // 行变了、宽变了、新排的行和估的行数不一样：tops 要重算
-	wrapAt     int        // 开关换行前顶上的那行（rows 的下标），下一帧滚回它；-1 没有
-	style      *Style     // 上一次 View 的样子（估折几行用）
-
+// findState 是查找（find.go）。
+type findState struct {
 	// 查找（find.go）
 	Find       Find
 	findQ      string // matches 是按它找的
@@ -243,20 +284,6 @@ type Diff struct {
 	findReveal bool              // 下一帧把当前那处滚进视图
 	findBox    wui.Rect          // 查找条在哪（本地坐标，上一帧量的）
 	occ        string            // 这一帧选中的字（occurrence 用，见 occurText）
-
-	// 右键菜单（menu.go）
-	spot     Spot // 上一次右键按在哪
-	menuHeld bool // 右键按着（按着拖、松开也给 Style.Menu）
-
-	// 单栏编辑器（editor.go）
-	chord     editor.Binding // 按了和弦的第一个键（chordOn 时）
-	chordOn   bool
-	wantTop   int       // 下一帧滚到顶上的那行（rows 的下标 + 1），0 没有
-	wantFrac  float32   // 和 wantTop 一起：那一行再往下滚过它自己高度的几分之几（0–1，并排预览拖着编辑器走时用）
-	hoverPos  pos       // 指针停在哪个字上（hoverOn 时）
-	hoverOn   bool      // 指针在字上
-	hoverAt   time.Time // 指针停到 hoverPos 的时候
-	hoverSent bool      // 这次停稳已经报过 Style.Hover 了
 }
 
 // findTop 是查找条离视图顶多远。
@@ -305,7 +332,9 @@ type lineLayout struct {
 
 // NewDiff 建一个空的 Diff。
 func NewDiff() *Diff {
-	return &Diff{open: map[int]Reveal{}, hover: -1, cur: -1, want: -1, side: 1, anchor: -1, goalX: -1, wrapAt: -1, findCur: -1}
+	d := &Diff{}
+	d.open, d.hover, d.cur, d.want, d.side, d.anchor, d.goalX, d.wrapAt, d.findCur = map[int]Reveal{}, -1, -1, -1, 1, -1, -1, -1, -1
+	return d
 }
 
 // Set 换上两边的内容：key 和上次一样就什么都不做（调用方拿两边的版本号当 key），不一样才调 load，
@@ -389,7 +418,7 @@ func (d *Diff) update(old, new []string) bool {
 }
 
 // align 按 lines、trim 重新对齐，跟着重算改动、配对的行、行里改了的字。
-func (d *Diff) align() {
+func (d *diffLayer) align() {
 	if d.plain {
 		n := len(d.lines[1])
 		d.aligned = make([]Row, n)
@@ -431,7 +460,7 @@ func (d *Diff) SetIgnoreTrim(on bool) {
 }
 
 // IgnoreTrim 是现在忽不忽略行首行尾空白。
-func (d *Diff) IgnoreTrim() bool { return d.trim }
+func (d *diffLayer) IgnoreTrim() bool { return d.trim }
 
 // SetFull 换成显示全文（on）或只看改动附近（没改的长段折起来）。
 func (d *Diff) SetFull(on bool) {
@@ -450,7 +479,7 @@ func (d *Diff) SetUnified(on bool) {
 }
 
 // Unified 是现在是不是统一的一栏。
-func (d *Diff) Unified() bool { return d.unified }
+func (d *diffLayer) Unified() bool { return d.unified }
 
 // refold 按 full、open、unified 重排显示的行，跟着重算行和改动的对应。
 func (d *Diff) refold() {
@@ -507,7 +536,7 @@ func (d *Diff) rowSide(r Row) int {
 }
 
 // Rows 是现在显示的行（折过的）。
-func (d *Diff) Rows() []Row { return d.rows }
+func (d *diffLayer) Rows() []Row { return d.rows }
 
 // Expand 展开 rows[i] 那段折叠；不是折叠时返回 false。
 func (d *Diff) Expand(i int) bool {
@@ -548,7 +577,7 @@ func (d *Diff) ExpandMore(i, dir int) bool {
 }
 
 // FoldDirs 是 rows[i] 那段折叠能往哪露：up 是上面挨着改动（能接着它往下露），down 是下面挨着改动。不是折叠时都是 false。
-func (d *Diff) FoldDirs(i int) (up, down bool) {
+func (d *diffLayer) FoldDirs(i int) (up, down bool) {
 	if i < 0 || i >= len(d.rows) || d.rows[i].Kind != Fold {
 		return false, false
 	}
@@ -582,7 +611,7 @@ func (d *Diff) Selected() string {
 }
 
 // Select 选中 side 那边从 (l0, o0) 到 (l1, o1) 的字（行号从 0 起，o 是字节）。
-func (d *Diff) Select(side, l0, o0, l1, o1 int) {
+func (d *editLayer) Select(side, l0, o0, l1, o1 int) {
 	d.sel = selection{side: side, a: pos{l0, o0}, b: pos{l1, o1}}
 }
 
@@ -598,7 +627,7 @@ func (d *Diff) SelectAll(side int) {
 }
 
 // Hunks 是一处处改动。
-func (d *Diff) Hunks() []Hunk { return d.hunks }
+func (d *diffLayer) Hunks() []Hunk { return d.hunks }
 
 // GoToHunk 把第 i 处改动滚到离顶上三行的地方，记成当前的那处（Current）。
 func (d *Diff) GoToHunk(i int) {
@@ -633,7 +662,7 @@ func (d *Diff) GoToLine(line int) {
 }
 
 // LineCount 是新的一边有几行（新的一边是空的时旧的一边）：跳行时给的范围。
-func (d *Diff) LineCount() int {
+func (d *diffLayer) LineCount() int {
 	if n := len(d.lines[1]); n > 0 {
 		return n
 	}
@@ -650,7 +679,7 @@ func (d *Diff) Refocus() bool {
 }
 
 // HunkAtLine 是 side（0 旧、1 新）那边第 line 行所在的、或者它后面的第一处改动；都在它前面时是最后一处，没有改动是 -1。
-func (d *Diff) HunkAtLine(side, line int) int {
+func (d *diffLayer) HunkAtLine(side, line int) int {
 	for i, h := range d.hunks {
 		s, e := h.OldStart, h.OldEnd
 		if side == 1 {
@@ -689,15 +718,15 @@ func (d *Diff) Current() (cur int, inside bool) {
 }
 
 // Bounds 是上一帧视图画在哪（窗口里的坐标，测试按它点）。
-func (d *Diff) Bounds() wui.Rect { return d.box }
+func (d *viewCore) Bounds() wui.Rect { return d.box }
 
 // RowHeight 是上一帧的行高（还没画过是 0）。
-func (d *Diff) RowHeight() float32 { return d.lh }
+func (d *viewCore) RowHeight() float32 { return d.lh }
 
 // ScrollToRow 把 rows[i] 滚到离顶上三行的地方（下一帧画的时候生效：那时才知道行高）。
-func (d *Diff) ScrollToRow(i int) { d.want = i }
+func (d *viewCore) ScrollToRow(i int) { d.want = i }
 
-func (d *Diff) wordsOf(r Row) [2][]Span {
+func (d *diffLayer) wordsOf(r Row) [2][]Span {
 	if w, ok := d.words[r.Old]; ok {
 		return w
 	}
@@ -707,7 +736,7 @@ func (d *Diff) wordsOf(r Row) [2][]Span {
 	return w
 }
 
-func (d *Diff) stateAt(side, line int) uint64 {
+func (d *diffLayer) stateAt(side, line int) uint64 {
 	if d.lang == nil || d.lang.Tokenizer == nil {
 		return 0
 	}
@@ -728,7 +757,7 @@ func (d *Diff) stateAt(side, line int) uint64 {
 }
 
 // depthAt 是第 line 行开头括号套了几层。
-func (d *Diff) depthAt(side, line int) int {
+func (d *diffLayer) depthAt(side, line int) int {
 	if d.lang == nil || d.lang.Tokenizer == nil {
 		return 0
 	}
@@ -747,7 +776,7 @@ func codeToken(k editor.TokenKind) bool {
 
 // walkBrackets 从 depth 层起走一遍 src 里算数的括号（单个字节的那几种），每个调 fn(在哪、第几层)，返回走完是几层。
 // 左括号的层是进去之前的，右括号是出来之后的（一对一样）；多出来的右括号不让层数变负。
-func (d *Diff) walkBrackets(src string, toks []editor.Token, depth int, fn func(off, level int)) int {
+func (d *diffLayer) walkBrackets(src string, toks []editor.Token, depth int, fn func(off, level int)) int {
 	var open, close [128]bool
 	any := false
 	for _, b := range d.brackets() {
@@ -960,12 +989,12 @@ const rulerW = 14
 const splitMin = 0.15
 
 // nearSplit 是 x 在并排时中间那道线上（左右各 3 pt 的热区）。
-func (d *Diff) nearSplit(x float32, g geom) bool {
+func (d *diffLayer) nearSplit(x float32, g geom) bool {
 	return !d.unified && x >= g.paneW[0]-3 && x <= g.paneX[1]+3
 }
 
 // Split 是并排时左边占多宽（0 是一半）。给测试用。
-func (d *Diff) Split() float32 { return d.split }
+func (d *viewCore) Split() float32 { return d.split }
 
 func (d *Diff) geom(s *Style, w, h, scale float32) geom {
 	size := s.Font.Size
@@ -1051,7 +1080,7 @@ func (d *Diff) clamp(g geom) {
 
 // tail 是最后一行下面还能滚出来多少：Diff 三行；单栏编辑器照 VS Code 的 scrollBeyondLastLine，最后一行能滚到顶上
 // （一屏放得下的文件不滚）。恢复的标签滚回原来的顶、跳到文件末尾的定义都靠它。
-func (d *Diff) tail(g geom) float32 {
+func (d *diffLayer) tail(g geom) float32 {
 	if d.plain && g.content > g.h {
 		return max(g.lh*3, g.h-g.lh)
 	}
@@ -1522,7 +1551,7 @@ func (d *Diff) pickLine(ev wui.InputEvent, i, side int, g geom, s *Style) bool {
 }
 
 // LineX 是 side 那边正文从哪开始（画的坐标，上一帧的）；往左是行号，按在上面是选行。给测试用。
-func (d *Diff) LineX(side int) float32 { return d.textLeft[side] }
+func (d *viewCore) LineX(side int) float32 { return d.textLeft[side] }
 
 // FoldArrowX 是 rows[i] 那条折叠上 dir 那个箭头的中间在窗口里的 x（新的一边那格）；没有那个箭头时 ok 是 false。给测试用。
 func (d *Diff) FoldArrowX(i, dir int) (x float32, ok bool) {
@@ -1649,7 +1678,7 @@ func byteAt(u16 []int, idx int) int {
 }
 
 // wordAt 是 p 所在的那个词（tokens 切的：字母数字连成一个，空白连成一个，别的一个字一个）。
-func (d *Diff) wordAt(side int, p pos) selection {
+func (d *diffLayer) wordAt(side int, p pos) selection {
 	src := clean(d.lines[side][p.line])
 	for _, t := range tokens(src) {
 		if p.off >= t.Start && p.off < t.End {
@@ -1931,7 +1960,7 @@ func (d *Diff) paintSpaces(p *wui.Painter, l *lineLayout, side, line int, sx flo
 }
 
 // paintCaret 画光标（2 pt 宽、一行高）；输入法拼着字时字下面画一道线，光标在拼着的字里。
-func (d *Diff) paintCaret(p *wui.Painter, r wui.Rect, l *lineLayout, sx float32, vy func(float32) float32, g geom, s *Style) {
+func (d *editLayer) paintCaret(p *wui.Painter, r wui.Rect, l *lineLayout, sx float32, vy func(float32) float32, g geom, s *Style) {
 	n := len(l.u16) - 1
 	off := min(d.sel.b.off, n)
 	if d.compose != "" {
@@ -2006,7 +2035,7 @@ func hatch(p *wui.Painter, r wui.Rect, cy float32, c wui.Color) {
 }
 
 // paintFold 画折叠条。z 是指针在哪：2 不在这条上，0 在条上（点了整段展开），-1 / 1 在那个箭头上。
-func (d *Diff) paintFold(p *wui.Painter, r wui.Rect, g geom, s *Style, i int, y float32, z int) {
+func (d *diffLayer) paintFold(p *wui.Painter, r wui.Rect, g geom, s *Style, i int, y float32, z int) {
 	row := d.rows[i]
 	bg := s.FoldBack
 	if z == 0 {
@@ -2082,7 +2111,7 @@ type foldArrow struct {
 
 // foldArrows 是 rows[i] 那条折叠上画哪几个箭头：剩的不比 FoldStep 多时一个也不画（点哪都是整段展开）。
 // 两个都有时往下露的在左、往上露的在右，只有一个时靠右（挨着正文）。
-func (d *Diff) foldArrows(i int, g geom) []foldArrow {
+func (d *diffLayer) foldArrows(i int, g geom) []foldArrow {
 	if i < 0 || i >= len(d.rows) || d.rows[i].Kind != Fold || d.rows[i].N <= FoldStep+1 {
 		return nil
 	}
@@ -2103,7 +2132,7 @@ func (d *Diff) foldArrows(i int, g geom) []foldArrow {
 }
 
 // foldZone 是 x（本地坐标）在 rows[i] 那条折叠的哪个箭头上（-1 / 1），别处（或不是折叠）是 0。
-func (d *Diff) foldZone(i int, x float32, g geom) int {
+func (d *diffLayer) foldZone(i int, x float32, g geom) int {
 	side := 1
 	if !d.unified && x < g.paneX[1] {
 		side = 0

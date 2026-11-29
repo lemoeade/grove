@@ -28,7 +28,7 @@ func NewEditor() *Diff {
 }
 
 // Plain 是单栏的文件编辑器（NewEditor 建的）。
-func (d *Diff) Plain() bool { return d.plain }
+func (d *diffLayer) Plain() bool { return d.plain }
 
 // SetText 换上内容（单栏编辑器用）：key 和上次一样就什么都不做（拿缓冲区的版本号当 key），返回内容变了没有。
 // 光标、选中的字、折叠、滚动都留着（夹到新的行里）。
@@ -37,10 +37,10 @@ func (d *Diff) SetText(key any, load func() []string, lang *editor.Language) boo
 }
 
 // Lines 是现在的每一行（单栏编辑器的内容）。
-func (d *Diff) Lines() []string { return d.lines[1] }
+func (d *diffLayer) Lines() []string { return d.lines[1] }
 
 // plainRows 是单栏的行：每行一个 Same，折起来的段藏掉（头一行留着）。
-func (d *Diff) plainRows() []Row {
+func (d *diffLayer) plainRows() []Row {
 	n := len(d.lines[1])
 	rows := make([]Row, 0, n)
 	for i := 0; i < n; i++ {
@@ -110,7 +110,7 @@ func (d *Diff) foldable(line int) bool {
 }
 
 // trailingOpener 是 s 末尾（去掉空白和行尾注释）的开括号在第几个字节。
-func (d *Diff) trailingOpener(line int, s string) (int, bool) {
+func (d *diffLayer) trailingOpener(line int, s string) (int, bool) {
 	t := strings.TrimRight(s, " \t")
 	if d.lang != nil && d.lang.LineComment != "" {
 		if i := strings.LastIndex(t, d.lang.LineComment); i >= 0 && d.tokenAt(pos{line, i}) == editor.TokenComment {
@@ -132,7 +132,7 @@ func (d *Diff) trailingOpener(line int, s string) (int, bool) {
 	return 0, false
 }
 
-func (d *Diff) tabSize() int {
+func (d *viewCore) tabSize() int {
 	if d.style != nil && d.style.Tab > 0 {
 		return d.style.Tab
 	}
@@ -155,10 +155,10 @@ func indentWidth(s string, tab int) int {
 }
 
 // IsFolded 是第 line 行折起来了没有（它后面的行藏着）。
-func (d *Diff) IsFolded(line int) bool { _, ok := d.folded[line]; return ok }
+func (d *diffLayer) IsFolded(line int) bool { _, ok := d.folded[line]; return ok }
 
 // Folded 是折起来的行（头一行，从小到大）。
-func (d *Diff) Folded() []int {
+func (d *diffLayer) Folded() []int {
 	out := make([]int, 0, len(d.folded))
 	for l := range d.folded {
 		out = append(out, l)
@@ -364,7 +364,7 @@ func (d *Diff) afterFold(line, end int) {
 }
 
 // hiddenBy 是第 line 行藏在哪一行的折叠里（最外层的头一行）。
-func (d *Diff) hiddenBy(line int) (int, bool) {
+func (d *diffLayer) hiddenBy(line int) (int, bool) {
 	best, ok := 0, false
 	for h, end := range d.folded {
 		if line > h && line <= end && (!ok || h < best) {
@@ -407,7 +407,7 @@ func (d *Diff) revealLine(line int) bool {
 const foldGutterW = 16
 
 // inFoldGutter 是 x（本地坐标）在折叠箭头那一格里。
-func (d *Diff) inFoldGutter(x float32, g geom) bool {
+func (d *diffLayer) inFoldGutter(x float32, g geom) bool {
 	return d.plain && x >= g.numR+4 && x < g.numR+4+foldGutterW
 }
 
@@ -461,7 +461,7 @@ func plainNumbersW(n int, cw float32) float32 {
 }
 
 // plainRow 是第 line 行在 rows 里是第几行（单栏，藏着的返回 -1）：rows 按行号从小到大，二分找。
-func (d *Diff) plainRow(line int) int {
+func (d *diffLayer) plainRow(line int) int {
 	i, ok := slices.BinarySearchFunc(d.rows, line, func(r Row, l int) int { return r.New - l })
 	if !ok {
 		return -1
@@ -470,7 +470,7 @@ func (d *Diff) plainRow(line int) int {
 }
 
 // stepLine 是从第 line 行往下（n > 0）/ 往上走 n 个看得见的行到第几行：单栏编辑器跳过折起来藏着的行，别的就是 line + n。
-func (d *Diff) stepLine(line, n int) int {
+func (d *diffLayer) stepLine(line, n int) int {
 	if !d.plain || len(d.folded) == 0 {
 		return line + n
 	}
@@ -526,7 +526,7 @@ func firstDiff(a, b []string) int {
 }
 
 // Selection 是选择（新的一边）：起点 (AL, AO)、光标那头 (BL, BO)。
-func (d *Diff) Selection() Range {
+func (d *editLayer) Selection() Range {
 	return Range{d.sel.a.line, d.sel.a.off, d.sel.b.line, d.sel.b.off}
 }
 
@@ -636,7 +636,7 @@ func (d *Diff) LineAtRow(v float64) float64 {
 }
 
 // lineAtRow 是第 v 个屏幕行对着第几行（带小数）：top / index 是排出来的（TopLine）或估的（LineAtRow）。
-func (d *Diff) lineAtRow(v float64, top, index func(int) int) float64 {
+func (d *diffLayer) lineAtRow(v float64, top, index func(int) int) float64 {
 	v = max(v, 0)
 	i := min(index(int(v)), len(d.rows)-1)
 	frac := 0.0
@@ -697,10 +697,10 @@ func (d *Diff) CharBox(line, off int) (wui.Rect, bool) {
 }
 
 // Focused 是上一帧视图有键盘焦点。
-func (d *Diff) Focused() bool { return d.focused }
+func (d *editLayer) Focused() bool { return d.focused }
 
 // Focus 让视图下一帧拿到键盘焦点。
-func (d *Diff) Focus() { d.focus = true }
+func (d *editLayer) Focus() { d.focus = true }
 
 // trackHover 记指针停在哪个字上（Style.Hover）：换了字重新计时，出了正文（行号、过了行尾、概览条）算走了。
 func (d *Diff) trackHover(x, y float32, i int, inBar bool, g geom, s *Style) {
@@ -723,7 +723,7 @@ func (d *Diff) trackHover(x, y float32, i int, inBar bool, g geom, s *Style) {
 }
 
 // endHover 是指针走了、按了键：停稳过的报一声 Hover(-1, 0)。
-func (d *Diff) endHover(s *Style) {
+func (d *viewCore) endHover(s *Style) {
 	if !d.hoverOn {
 		return
 	}
@@ -735,7 +735,7 @@ func (d *Diff) endHover(s *Style) {
 }
 
 // hoverTick 每帧看指针停够了没有（够了报 Style.Hover，不够排一帧到点再看）。
-func (d *Diff) hoverTick(c *wui.Context, hovered bool, s *Style) {
+func (d *viewCore) hoverTick(c *wui.Context, hovered bool, s *Style) {
 	if s.Hover == nil {
 		return
 	}

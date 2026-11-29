@@ -53,7 +53,7 @@ func (d *Diff) prepSticky(g geom, s *Style) {
 }
 
 // stickyPane 是 x 在哪一栏（统一视图只有新的一边那一栏）。
-func (d *Diff) stickyPane(x float32, g geom) int {
+func (d *diffLayer) stickyPane(x float32, g geom) int {
 	if d.unified || x >= g.paneX[1] {
 		return 1
 	}
@@ -149,7 +149,7 @@ func (d *Diff) stickyInput(ev wui.InputEvent, g geom) (took, handled bool) {
 }
 
 // Stuck 是这一帧 side 那边吸在顶上的行（从外到里；统一视图只有新的一边）。
-func (d *Diff) Stuck(side int) []int {
+func (d *viewCore) Stuck(side int) []int {
 	if side < 0 || side > 1 {
 		return nil
 	}

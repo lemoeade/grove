@@ -45,7 +45,7 @@ func (d *Diff) mmScroll(g geom) float32 {
 }
 
 // mmK 是滑块顶跟着编辑器滚多快：滑块顶 = ScrollY × mmK。
-func (d *Diff) mmK(g geom) float32 {
+func (d *diffLayer) mmK(g geom) float32 {
 	r := mmLH / g.lh
 	total := g.content * r
 	most := g.content - g.h + d.tail(g)

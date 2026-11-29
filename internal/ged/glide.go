@@ -38,7 +38,7 @@ func (d *Diff) wheel(dy float32, g geom) bool {
 }
 
 // stepGlide 每帧建视图时走一步：按缓出曲线算到这一帧该走多远，ScrollY 设到起点加那么多；还没走完就再要一帧。
-func (d *Diff) stepGlide(c *wui.Context) {
+func (d *viewCore) stepGlide(c *wui.Context) {
 	gl := &d.glide
 	if !gl.on {
 		return

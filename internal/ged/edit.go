@@ -35,7 +35,7 @@ func (d *Diff) caret(s *Style) (pos, bool) {
 }
 
 // Caret 是光标在新的一边第几行（从 0 起）第几个字节前；没有光标时 ok 为 false。给测试用。
-func (d *Diff) Caret() (line, off int, ok bool) {
+func (d *editLayer) Caret() (line, off int, ok bool) {
 	if d.sel.side != 1 || !d.sel.empty() || !d.editable {
 		return 0, 0, false
 	}
@@ -59,7 +59,7 @@ func linesOf(b *editor.Buffer) []string {
 	return out
 }
 
-func (d *Diff) clampPos(p pos) pos {
+func (d *diffLayer) clampPos(p pos) pos {
 	lines := d.lines[1]
 	if len(lines) == 0 {
 		return pos{}
@@ -85,10 +85,10 @@ func (d *Diff) moveTo(p pos, extend bool) {
 	d.endGroup()
 }
 
-func (d *Diff) endGroup() { d.lastKind = editOther }
+func (d *editLayer) endGroup() { d.lastKind = editOther }
 
 // left / right 是往左 / 右一个字（行头往上一行的行尾，行尾往下一行的行头）。
-func (d *Diff) left(p pos) pos {
+func (d *diffLayer) left(p pos) pos {
 	if p.off > 0 {
 		_, w := utf8.DecodeLastRuneInString(d.lines[1][p.line][:p.off])
 		return pos{p.line, p.off - w}
@@ -99,7 +99,7 @@ func (d *Diff) left(p pos) pos {
 	return p
 }
 
-func (d *Diff) right(p pos) pos {
+func (d *diffLayer) right(p pos) pos {
 	t := d.lines[1][p.line]
 	if p.off < len(t) {
 		_, w := utf8.DecodeRuneInString(t[p.off:])
@@ -112,7 +112,7 @@ func (d *Diff) right(p pos) pos {
 }
 
 // wordLeft / wordRight 是往左 / 右一个词（跳过中间的空白，按 tokens 切的词），行头行尾跨到上下一行。
-func (d *Diff) wordLeft(p pos) pos {
+func (d *diffLayer) wordLeft(p pos) pos {
 	if p.off == 0 {
 		return d.left(p)
 	}
@@ -130,7 +130,7 @@ func (d *Diff) wordLeft(p pos) pos {
 	return pos{p.line, 0}
 }
 
-func (d *Diff) wordRight(p pos) pos {
+func (d *diffLayer) wordRight(p pos) pos {
 	t := d.lines[1][p.line]
 	if p.off >= len(t) {
 		return d.right(p)
@@ -150,7 +150,7 @@ func (d *Diff) wordRight(p pos) pos {
 func isSpace(s string) bool { return strings.TrimLeft(s, " \t") == "" }
 
 // home 是这一行“行头”：先到缩进后面，已经在那就到最前（和 VS Code 一样）。
-func (d *Diff) home(p pos) int {
+func (d *diffLayer) home(p pos) int {
 	t := d.lines[1][p.line]
 	ind := len(t) - len(strings.TrimLeft(t, " \t"))
 	if p.off == ind {

@@ -290,7 +290,7 @@ func (d *Diff) deleteTo(s *Style, p pos) {
 }
 
 // paragraph 是往上 / 下（dir）到下一个空行（没有就到头）。
-func (d *Diff) paragraph(c pos, dir int) pos {
+func (d *diffLayer) paragraph(c pos, dir int) pos {
 	lines := d.lines[1]
 	for i := c.line + dir; i >= 0 && i < len(lines); i += dir {
 		if strings.TrimSpace(lines[i]) == "" && strings.TrimSpace(lines[i-dir]) != "" {
@@ -304,7 +304,7 @@ func (d *Diff) paragraph(c pos, dir int) pos {
 }
 
 // lineSpan 是选中的字占的几行（从 l0 到 l1，两头都算）：选到下一行行头的，那一行不算。
-func (d *Diff) lineSpan() (l0, l1 int) {
+func (d *editLayer) lineSpan() (l0, l1 int) {
 	a, b := d.sel.span()
 	l1 = b.line
 	if b.line > a.line && b.off == 0 {
@@ -340,7 +340,7 @@ func indentOf(t string) string { return t[:len(t)-len(strings.TrimLeft(t, " \t")
 
 // indentUnit 是缩进一级打什么：Style.Indent 定了按它，没定（自动）时看这个文件里用的是 Tab 还是几个空格，
 // 都没有按语言的习惯（Go 是 Tab），再没有是 4 个空格。
-func (d *Diff) indentUnit(s *Style) string {
+func (d *diffLayer) indentUnit(s *Style) string {
 	switch s.Indent {
 	case "tab":
 		return "\t"
@@ -380,7 +380,7 @@ func (d *Diff) indentUnit(s *Style) string {
 }
 
 // indentAt 是在 p 按 Tab 打进去的：用 Tab 缩进时是一个 Tab，用空格时补到下一格。
-func (d *Diff) indentAt(s *Style, p pos) string {
+func (d *diffLayer) indentAt(s *Style, p pos) string {
 	u := d.indentUnit(s)
 	if u == "\t" {
 		return u
@@ -548,7 +548,7 @@ func (d *Diff) newline(s *Style) {
 }
 
 // opensIndent 是光标前面这段字之后下一行该多缩一级：以开括号结尾，或语言的 IncreaseIndent 认。
-func (d *Diff) opensIndent(before string) bool {
+func (d *diffLayer) opensIndent(before string) bool {
 	t := strings.TrimRight(before, " \t")
 	if t == "" {
 		return false
@@ -565,7 +565,7 @@ func (d *Diff) opensIndent(before string) bool {
 }
 
 // closesFirst 是光标后面这段字以右括号开头。
-func (d *Diff) closesFirst(after string) bool {
+func (d *diffLayer) closesFirst(after string) bool {
 	t := strings.TrimLeft(after, " \t")
 	for _, p := range d.brackets() {
 		if strings.HasPrefix(t, p.Close) {
@@ -578,7 +578,7 @@ func (d *Diff) closesFirst(after string) bool {
 var plainBrackets = []editor.BracketPair{{Open: "(", Close: ")"}, {Open: "[", Close: "]"}, {Open: "{", Close: "}"}}
 
 // brackets 是这种语言配对的括号（不认识的语言是 () [] {}）。
-func (d *Diff) brackets() []editor.BracketPair {
+func (d *diffLayer) brackets() []editor.BracketPair {
 	if d.lang != nil && len(d.lang.Brackets) > 0 {
 		return d.lang.Brackets
 	}
@@ -586,7 +586,7 @@ func (d *Diff) brackets() []editor.BracketPair {
 }
 
 // autoPairs 是打了左边那个自动补上右边那个的几对（引号也在里面）。
-func (d *Diff) autoPairs() []editor.BracketPair {
+func (d *diffLayer) autoPairs() []editor.BracketPair {
 	if d.lang != nil && len(d.lang.AutoClose) > 0 {
 		return d.lang.AutoClose
 	}
@@ -594,7 +594,7 @@ func (d *Diff) autoPairs() []editor.BracketPair {
 }
 
 // runeAround 是光标前、后挨着的那个字（没有是 ""）。
-func (d *Diff) runeAround(c pos) (prev, next string) {
+func (d *diffLayer) runeAround(c pos) (prev, next string) {
 	t := d.lines[1][c.line]
 	if c.off > 0 {
 		_, w := utf8.DecodeLastRuneInString(t[:c.off])
@@ -608,7 +608,7 @@ func (d *Diff) runeAround(c pos) (prev, next string) {
 }
 
 // inPair 是光标正夹在一对空的括号 / 引号中间（退格两个一起删）。
-func (d *Diff) inPair(c pos) bool {
+func (d *diffLayer) inPair(c pos) bool {
 	prev, next := d.runeAround(c)
 	for _, p := range d.autoPairs() {
 		if prev == p.Open && next == p.Close {
@@ -669,7 +669,7 @@ func (d *Diff) typeChar(s *Style, text string) {
 }
 
 // tokenAt 是新的一边 p 前面那个字在哪种词里（字符串、注释……）；没有语法高亮是 TokenText。
-func (d *Diff) tokenAt(p pos) editor.TokenKind {
+func (d *diffLayer) tokenAt(p pos) editor.TokenKind {
 	if d.lang == nil || d.lang.Tokenizer == nil || p.off == 0 {
 		return editor.TokenText
 	}
@@ -683,7 +683,7 @@ func (d *Diff) tokenAt(p pos) editor.TokenKind {
 	return editor.TokenText
 }
 
-func (d *Diff) isCloser(t string) bool {
+func (d *diffLayer) isCloser(t string) bool {
 	for _, p := range d.autoPairs() {
 		if p.Close == t && p.Open != p.Close {
 			return true
@@ -821,7 +821,7 @@ func (d *Diff) trimTrailing(s *Style) {
 }
 
 // nextOccurrence 是 from 往后（到尾绕回开头）下一处 t（新的一边）。
-func (d *Diff) nextOccurrence(t string, from pos) (selection, bool) {
+func (d *diffLayer) nextOccurrence(t string, from pos) (selection, bool) {
 	if t == "" || strings.Contains(t, "\n") {
 		return selection{}, false
 	}
@@ -848,7 +848,7 @@ const bracketScan = 5000
 
 // matchBracket 是 side 那边 p 挨着的括号（先看后面那个字，再看前面那个）和配对的那个括号（字节位置）。
 // 只认单个字的括号；字符串、注释里的括号也算（不看高亮），找不到、太远返回 false。
-func (d *Diff) matchBracket(side int, p pos) (at, match pos, ok bool) {
+func (d *diffLayer) matchBracket(side int, p pos) (at, match pos, ok bool) {
 	lines := d.lines[side]
 	if p.line < 0 || p.line >= len(lines) {
 		return
@@ -885,7 +885,7 @@ func (d *Diff) matchBracket(side int, p pos) (at, match pos, ok bool) {
 }
 
 // scanBracket 从 from 那个括号（self）往 dir 找配对的 other（中间同样的括号成对跳过）。
-func (d *Diff) scanBracket(side int, from pos, self, other byte, dir int) (pos, bool) {
+func (d *diffLayer) scanBracket(side int, from pos, self, other byte, dir int) (pos, bool) {
 	lines := d.lines[side]
 	depth := 0
 	for l, n := from.line, 0; l >= 0 && l < len(lines) && n < bracketScan; l, n = l+dir, n+1 {

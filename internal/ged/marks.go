@@ -14,7 +14,7 @@ import (
 const changeW = 3
 
 // paintChange 画第 line 行行号右边的改动竖条；删的画在删掉的地方下面那一行的顶上（最后一行后面删的画在最后一行底下）。
-func (d *Diff) paintChange(p *wui.Painter, x0, y, h float32, line int, g geom, s *Style) {
+func (d *diffLayer) paintChange(p *wui.Painter, x0, y, h float32, line int, g geom, s *Style) {
 	cs := s.Changes
 	if len(cs) == 0 {
 		return
@@ -46,7 +46,7 @@ func deletedMark(p *wui.Painter, x, y, lh float32, c wui.Color) {
 }
 
 // paintSquiggles 画第 line 行上诊断的波浪线（在字的下沿）。
-func (d *Diff) paintSquiggles(p *wui.Painter, l *lineLayout, line int, sx float32, vy func(float32) float32, g geom, s *Style) {
+func (d *diffLayer) paintSquiggles(p *wui.Painter, l *lineLayout, line int, sx float32, vy func(float32) float32, g geom, s *Style) {
 	if len(s.Squiggles) == 0 || len(l.u16) == 0 {
 		return
 	}

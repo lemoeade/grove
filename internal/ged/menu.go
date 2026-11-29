@@ -16,7 +16,7 @@ type Spot struct {
 }
 
 // MenuSpot 是上一次右键（或 KeySpot）记下的位置。
-func (d *Diff) MenuSpot() Spot { return d.spot }
+func (d *viewCore) MenuSpot() Spot { return d.spot }
 
 // menuInput 把右键的按下、按着拖、松开交给 Style.Menu；按下时先记好按在哪、把选择挪过去。
 func (d *Diff) menuInput(ev wui.InputEvent, g geom, s *Style) (took, handled bool) {
@@ -85,7 +85,7 @@ func (d *Diff) menuAt(ev wui.InputEvent, g geom, s *Style) {
 }
 
 // newLineFrom 是 rows[i] 往下第一行新的一边的行号（rows[i] 自己有就是它）；到底了是最后一行。
-func (d *Diff) newLineFrom(i int) int {
+func (d *diffLayer) newLineFrom(i int) int {
 	for k := max(i, 0); k < len(d.rows); k++ {
 		r := d.rows[k]
 		if r.Kind == Fold {
@@ -135,7 +135,7 @@ func (d *Diff) KeySpot() (sp Spot, x, y float32) {
 }
 
 // SetSpot 定菜单对着哪（键盘开菜单时用 KeySpot 给的）。
-func (d *Diff) SetSpot(sp Spot) { d.spot = sp }
+func (d *viewCore) SetSpot(sp Spot) { d.spot = sp }
 
 // SpotLine 是 Spot 那一行的字（没有那一行时 ok 为 false）。
 func (d *Diff) SpotLine() (string, bool) {
@@ -156,13 +156,13 @@ func (d *Diff) Run(cmd string) bool {
 }
 
 // CanEdit 是这一帧能就地编辑（给了 Style.Buf）。
-func (d *Diff) CanEdit() bool { return d.editable }
+func (d *editLayer) CanEdit() bool { return d.editable }
 
 // HasSelection 是选着字（不是光标）。
-func (d *Diff) HasSelection() bool { return !d.sel.empty() }
+func (d *editLayer) HasSelection() bool { return !d.sel.empty() }
 
 // FoldSize 是 rows[i] 那条折叠折了几行（不是折叠是 0）。
-func (d *Diff) FoldSize(i int) int {
+func (d *diffLayer) FoldSize(i int) int {
 	if i < 0 || i >= len(d.rows) || d.rows[i].Kind != Fold {
 		return 0
 	}

@@ -139,6 +139,21 @@ Grove's theme or `internal/ui`. The UI-side wiring is in `ui/gedview.go` (`gedDi
   zero-based and half-open, the same as `editor.DiffHunk`.
 - `Unified` lays the rows out in one column: each change lists its old-side lines as `Deleted`, then its new-side lines as `Added`.
 
+### Layers of `ged.Diff`
+
+`ged.Diff` has no fields of its own: it embeds three layers, and each method sits on the narrowest layer whose state it
+needs (Go promotes them to `Diff`, so callers still write `d.X`):
+
+- `diffLayer`: the model of what is compared: both sides' lines and language, aligned rows, folds and revealed runs,
+  hunks, word ranges, tokenizer states and bracket depths.
+- `viewCore`: layout and painting state: wrapping (`wrapState`), hover dwell (`dwellState`), cached `TextLayout`s,
+  scrolling and gliding, the minimap, the split between sides, sticky scroll, the gutter.
+- `editLayer`: inline editing: the editable buffer, caret / selection / anchor, IME composition, undo groups, chords, and
+  the find bar (`findState`).
+
+Methods that need more than one layer stay on `Diff`. `internal/arch` counts each layer's fields
+(`fields/ged.diffLayer` / `viewCore` / `editLayer`, each ≤ 40) and the methods left on `Diff`.
+
 ### View (`ged/view.go`)
 
 - A single element that manages its own scrolling: `ScrollY` moves both sides together, while horizontally each side
