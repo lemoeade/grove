@@ -135,9 +135,6 @@ func TestPythonLanguage(t *testing.T) {
 	if n != 1 {
 		t.Errorf("Languages 里 Python 有 %d 个", n)
 	}
-	if w := Wrap(py); w == py || w.Highlighter == nil {
-		t.Errorf("Wrap(Python) = %+v", w)
-	}
 }
 
 func splitLines(s string) []string {

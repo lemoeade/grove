@@ -36,7 +36,6 @@ func refactorUI(t *testing.T) (*app.App, *wui.Tester, func(string, func() bool),
 // refactorUICfg 是 refactorUI，假 gopls 按 cfg 跑（slow：每个请求晚一会儿回）。
 func refactorUICfg(t *testing.T, cfg lsptest.Config) (*app.App, *wui.Tester, func(string, func() bool), *docs.Doc, []string, *lsptest.Server) {
 	t.Helper()
-	gedEditor(t, true)
 	sp := uiFakeLSP(t, cfg, langserver.Gopls)
 	alpha, beta, gamma, ws := testutil.ThreeRepos(t)
 	alpha.Write("main.go", refMain)

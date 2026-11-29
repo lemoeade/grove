@@ -95,21 +95,8 @@ type Tip struct {
 	Keyboard bool
 }
 
-// ShowTip 开悬停提示 t：ged 上挂在 EdTip；mygo 的编辑器等界面下一次画它时交给 State.ShowHover（TakeStTip）。
-func (d *Doc) ShowTip(t *Tip) {
-	if d.UsingEd() {
-		d.EdTip = t
-		return
-	}
-	d.stTip = t
-}
-
-// TakeStTip 拿走等着交给 mygo 编辑器的悬停提示（没有为 nil）。
-func (d *Doc) TakeStTip() *Tip {
-	t := d.stTip
-	d.stTip = nil
-	return t
-}
+// ShowTip 开悬停提示 t（ged 画编辑器时挂在 EdTip 上的那张卡）。
+func (d *Doc) ShowTip(t *Tip) { d.EdTip = t }
 
 // EditorFocused 是编辑器上一帧有键盘焦点（ged 的或 mygo 的，看这一帧用的哪个）。
 func (d *Doc) EditorFocused() bool {

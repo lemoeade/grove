@@ -380,16 +380,12 @@ func main() {
 		}
 
 		// 调试（量内存）：WORKBENCH_FOCUS=editor / terminal 启动时把键盘给当前标签的编辑器或终端，
-		// 没有辅助功能权限也能量"光标在编辑器 / 终端里、窗口在前面"的内存；WORKBENCH_CARET_REST=off
-		// 让编辑器光标一直闪（最早的样子），用来前后对比。
+		// 没有辅助功能权限也能量"光标在编辑器 / 终端里、窗口在前面"的内存。
 		switch os.Getenv("WORKBENCH_FOCUS") {
 		case "editor":
 			a.W.Update(func() { a.RequestFocus(app.FocusEditor) })
 		case "terminal":
 			a.W.Update(func() { a.RequestTermFocus(nil) })
-		}
-		if os.Getenv("WORKBENCH_CARET_REST") == "off" {
-			ui.CaretRest = 0
 		}
 		// 调试（量内存）：WORKBENCH_TERMS=all 启动时就开所有仓库所有终端标签的 shell（不等第一次显示），
 		// 用来量"几个仓库各开几个终端"的空闲内存；最早就是启动时每个仓库开一个。

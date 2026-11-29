@@ -10,7 +10,7 @@ single-pane ged editor in file tabs, see [editor.md](editor.md#editor-component-
 
 - Diff tabs, compare tabs and the replace preview are all drawn by Grove's own `internal/ged` (`gedDiff`,
   `ui/gedview.go`): side by side, unified and editing in place. There is no mygo fallback for Diffs any more (it was
-  removed in refactor phase 1). The file-tab editor is ged by default too (`useGedEditor`, `ui/gedfile.go`; see
+  removed in refactor phase 1). Every text tab uses ged's single-pane editor too (`gedFile`, `ui/gedfile.go`; see
   [editor.md](editor.md#editor-component-internalged)).
 - The model is still `docs.Doc.DiffSt` (mygo's `editor.DiffState`: both sides' buffers, `SelectedLines`, `Layout`,
   `Editable`), together with the hunk buttons `hunkActions`, the `linesBar` shown after selecting lines, and the staging
@@ -382,11 +382,10 @@ Staging itself: in the `git` package `TestHunkPatchApplies` / `TestHunkPatchOneO
 
 ## The ged editor in file tabs
 
-File tabs use ged by default too (the single-pane mode of `ged.NewEditor`, `ui/gedfile.go`): whether it's used, how it
-lines up with mygo's `editor.State`, completion and hover, the change bars, keys and the context menu, folding and the
+Every text tab uses ged too (the single-pane mode of `ged.NewEditor`, `ui/gedfile.go`): how it lines up with mygo's `editor.State`, completion and hover, the change bars, keys and the context menu, folding and the
 minimap are covered in [Editor widget (internal/ged)](editor.md#editor-component-internalged). Only one staging-related
 detail belongs here: the peek card opened by clicking the line number of a changed line (`Style.GutterClick` →
-`a.TogglePeek`) shares `peekCardAt` with the mygo editor (`edPeekCard` computes the card's top from `CharBox`); see
+`a.TogglePeek`) uses `peekCardAt` (`edPeekCard` computes the card's top from `CharBox`); see
 "Editor change bar and peek card" below.
 
 ## Editor change bar and peek card (`app/peek.go`, `ui/peek.go`)
@@ -396,8 +395,7 @@ bar (or a line number inside a changed hunk), or run the command `diff.peekHunk`
 
 - State and actions are in `app/peek.go`: `Peek` (the open card: which tab, which hunk), `DocHunks`, `HunkAt`,
   `TogglePeek`, `SyncPeek`, `PeekStep` (the card's ↑ ↓); the card is drawn in `ui/peek.go` (`peekCardAt`).
-- Handling clicks: on the mygo editor, `peekSetup` sets `St.OnGutterClick` (when there are hunks it takes over the whole
-  gutter; line numbers outside hunks still select that line); on the ged editor it's `Style.GutterClick`, and the card is placed by `edPeekCard`.
+- Handling clicks: ged's `Style.GutterClick`, and the card is placed by `edPeekCard`.
 - What the card can do:
   - Revert (`PeekRevert`: `DiffState.Revert`, which changes the buffer directly; ⌘Z undoes it, no confirmation).
   - Stage (`PeekStage`): the file must be saved first; the patch is computed from the raw bytes in HEAD and the file on

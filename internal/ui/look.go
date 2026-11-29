@@ -101,7 +101,7 @@ func vsScrollbar(t *wui.Theme) wui.ScrollbarStyle {
 // vsGuide 是文件树缩进参考线的颜色（VS Code 默认的 tree.indentGuidesStroke，2026 主题没改它）。
 func vsGuide(t *wui.Theme) wui.Color { return pick(t, wui.Hex("#a9a9a9"), wui.Hex("#585858")) }
 
-// vsSelection 是编辑器里选中的底：强调色的 25%（深色 33%）。softTheme 也拿它认出换了强调色、要重套的配色。
+// vsSelection 是编辑器里选中的底：强调色的 25%（深色 33%）。
 func vsSelection(t *wui.Theme) wui.Color { return accentTint(t).Alpha(pickF(t, 0x40, 0x55) / 255) }
 
 // accentTint 是拿强调色叠淡底时用的颜色（编辑器里的选中、配对括号、查找命中，Grove 风格列表的活动选中、打开的编辑器、
@@ -121,7 +121,7 @@ func neutral(c wui.Color) bool {
 	return hi-lo <= 12
 }
 
-// vsCodeText、vsLineNumber 是 VS Code 2026 编辑器的正文色和行号色（softTheme 拿它们认出已经套好的配色）。
+// vsCodeText、vsLineNumber 是 VS Code 2026 编辑器的正文色和行号色。
 func vsCodeText(t *wui.Theme) wui.Color   { return pick(t, wui.Hex("#202020"), wui.Hex("#bbbebf")) }
 func vsLineNumber(t *wui.Theme) wui.Color { return pick(t, wui.Hex("#606060"), wui.Hex("#858889")) }
 

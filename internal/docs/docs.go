@@ -246,8 +246,7 @@ type Doc struct {
 	// 改动、保存、撤销都是它的；nil 为只看。不记进会话
 	EditDoc *Doc
 
-	Rest Rest      // 编辑器 / Diff 视图的光标停手多久了（ui 的 restingEditor）
-	Ged  *ged.Diff // Grove 自己的并排 Diff 的状态（滚动、折叠、排好的字），ui 的 gedDiff 建
+	Ged *ged.Diff // Grove 自己的并排 Diff 的状态（滚动、折叠、排好的字），ui 的 gedDiff 建
 	// Ed 是 Grove 自己画的单栏编辑器（ged.NewEditor），文件标签用它画时 ui 的 gedFile 建；EdOn 是上一帧画的是它，
 	// 这时看得见哪几行、滚到哪、编辑器命令、补全列表都问它（edit.go），光标和选中的字两边对齐（EdSel）。
 	Ed      *ged.Diff
@@ -255,10 +254,8 @@ type Doc struct {
 	EdSel   []text.Selection // 上次对齐时 St 的选择：St 的和它不一样就是 App 那边挪过光标（GoTo、Select、命令）
 	EdCompl *Completions     // ged 编辑器上开着的补全列表；nil 没开
 	EdTip   *Tip             // ged 编辑器上的悬停提示；nil 没有
-	stTip   *Tip             // 等着交给 mygo 编辑器的悬停提示（ShowTip / TakeStTip）
 	EdRange ged.Range        // 上次对齐时 ged 的选择：ged 的变了才往 St 推（多光标时滚动、点空白不收掉别的光标）
 	EdOut   bool             // 指针离开了悬停的那个字：提示上一帧也没被指着就关
-	Occur   Occur            // 光标下那个词在本文件里的其他出现（ui 的 occurMarks）
 
 	// blame 装订线（⌃⌘B，app/blame.go）：按标签记，不进 state.json
 	ShowBlame    bool
@@ -296,35 +293,6 @@ type BlameKey struct {
 	Gen  int
 	Ver  uint64
 	Head string
-}
-
-// Occur 是"高亮光标下的词"要记的东西：界面每帧读写，别处不用。算出来的范围放在 St.TextBackgrounds 里
-// （Done 时那些底色是它的；搜索编辑器的底色是 searchDocMarks 的，它不碰）。
-type Occur struct {
-	Ver         uint64 // 上一帧的内容版本、主选区和选区个数：都没变就不重新找光标下的词
-	Sel         text.Selection
-	N           int
-	Word        string    // 光标下的词（"" 为没有：有选区、多个光标、不在标识符上）
-	From        int       // 那个词在光标下的那一处的起点（它自己不标）
-	At          time.Time // 词或内容最后一次变的时刻：停稳 OccurRest 才标
-	Done        bool      // 已经标了（St.TextBackgrounds 是它的）
-	Dark        bool      // 标的时候窗口是不是深色（换了外观重算颜色）
-	Partial     bool      // 大文件只标了看得见的那几行
-	First, Last int       // Partial 时标的是哪几行：滚了就重标
-}
-
-// Rest 是一个编辑器的光标"停手不闪"要记的东西：界面每帧读写，别处不用。
-type Rest struct {
-	H       ui.Handle // 绑在编辑器（Diff 视图是它的外框）上，建它之前就能问键盘在不在它那里
-	At      time.Time // 最后一次按键、点击、改动、选区变化或拿到键盘
-	Focused bool      // 上一帧键盘在不在它那里
-	Resting bool      // 歇着：光标不闪
-	Woke    bool      // 歇着的时候来了输入，下一帧醒
-	Ver     uint64    // 上一帧的内容版本、主选区和选区个数
-	Sel     text.Selection
-	NSel    int
-	Side    text.DiffSide
-	Keyed   bool // 上一帧之后编辑器收到的最后一个输入是键盘（按键、文字、命令），不是指针：光标因它而动时多留几行余量（caretMargin），每帧清掉
 }
 
 // Jump 是要跳去的地方：行、列（字节）从 0 起；Len > 0 时选中这么多字节（搜索结果）。
@@ -899,7 +867,7 @@ const (
 // StickySlow 是解析多慢就算“慢”（120 Hz 一帧 8.3 ms，留给光栅化）。变量只为测试能改小。
 var StickySlow = time.Millisecond
 
-// StickyOutline 是粘性滚动用的大纲（ui/sticky.go）：小文件和 Outline 一样；大的、解析慢的改着的时候先给旧的那棵（行号可能差几行），
+// StickyOutline 是粘性滚动用的大纲（ui/gedfile.go）：小文件和 Outline 一样；大的、解析慢的改着的时候先给旧的那棵（行号可能差几行），
 // wait > 0 时过这么久再来问。
 func (d *Doc) StickyOutline(now time.Time) (t *outline.Tree, wait time.Duration) {
 	if d.srvTree != nil {
@@ -1425,7 +1393,7 @@ func (d *Doc) ApplyBase(gen int, base *text.Buffer, sum Sum) bool {
 	return true
 }
 
-// language 是按标题认的语言（手动选了的用选的）；大文件的高亮在后台算（highlight.Wrap），别的照 mygo 的在主线程上每帧追一点。
+// language 是按标题认的语言（手动选了的用选的）；分词由 ged 在画的时候按预算做（大文件也一样）。
 func (d *Doc) language() *text.Language {
 	if d.Hex {
 		return nil // dump 不高亮
@@ -1438,9 +1406,6 @@ func (d *Doc) language() *text.Language {
 		return nil
 	default:
 		l = highlight.LanguageNamed(d.Lang)
-	}
-	if d.Big {
-		return highlight.Wrap(l)
 	}
 	return l
 }

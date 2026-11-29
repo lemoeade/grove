@@ -1016,24 +1016,6 @@ func localHistItem(a *app.App, m menu, abs string) {
 	}
 }
 
-// docMenu 是编辑器右键菜单里追加的几项。
-func docMenu(a *app.App, m menu, d *docs.Doc) {
-	mergeMenu(a, m, d)
-	m.Separator()
-	if app.CanGoToDefinition(d) { // 编辑器自己的菜单里有跳到定义；查找引用是搜整个工作区（app/references.go）
-		it := m.Item(i18n.T("查找引用"))
-		if a.CurrentDoc() == d {
-			shortcut(it, "editor.findReferences")
-		}
-		if it.Chosen() {
-			a.FindReferences(d, d.Caret())
-		}
-		lspWriteItems(a, m, d)
-		m.Separator()
-	}
-	docFileItems(a, m, d)
-}
-
 // lspWriteItems 是编辑器右键菜单里语言服务器的写操作，跟在查找引用后面：重命名符号（F2）、代码操作（⌘.）。
 // 这种文件开着语言服务器时才列（都关着时菜单和以前一样）；还没就绪、服务器不支持、文件只读时灰着写原因。
 func lspWriteItems(a *app.App, m menu, d *docs.Doc) {
@@ -1055,42 +1037,6 @@ func lspWriteItems(a *app.App, m menu, d *docs.Doc) {
 	if action.Chosen() {
 		a.CodeAction(d)
 	}
-}
-
-// docFileItems 是 mygo 编辑器右键菜单后半截：保存、格式化文档、检查、两种 blame、本地历史、拆分、路径
-// （ged 的照 VS Code 只到命令面板，见 gedFileMenu）。
-func docFileItems(a *app.App, m menu, d *docs.Doc) {
-	if m.Item(i18n.T("保存")).Disabled(!d.Modified()).Chosen() {
-		a.Save(d)
-	}
-	formatItem(a, m, d)
-	if d.Kind == docs.File && d.Abs != "" { // 检查：没有命令时照样能点，提示里说
-		it := m.Item(i18n.T("检查")).Disabled(!app.CanLint(d) || a.Linting(d))
-		if a.CurrentDoc() == d {
-			shortcut(it, "lint.run")
-		}
-		if it.Chosen() {
-			a.Lint(d)
-		}
-	}
-	if a.CanBlame(d) { // 两种 blame 并排；装订线按标签，行内的所有文件标签一起（设置 Git 页那一项）
-		m.Separator()
-		it := m.Item(i18n.T("显示 blame 装订线")).Checked(d.ShowBlame)
-		if a.CurrentDoc() == d {
-			shortcut(it, "view.blame")
-		}
-		if it.Chosen() {
-			a.ToggleDocBlame(d)
-		}
-		if d.Kind == docs.File && m.Item(i18n.T("显示行内 blame")).Checked(a.W.Shared.Settings.InlineBlame).Chosen() {
-			a.ToggleInlineBlame()
-		}
-	}
-	if d.Kind == docs.File && d.Snapshot == 0 {
-		localHistItem(a, m, d.Abs)
-	}
-	splitItems(a, m, d)
-	pathItems(a, m, d)
 }
 
 // formatItem 是“格式化文档”（能改的文件才有；这种语言没有命令时照样能点，提示里说为什么）。

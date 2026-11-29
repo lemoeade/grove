@@ -127,13 +127,11 @@ WORKBENCH_PANIC=1                            # panic in a background goroutine 3
 WORKBENCH_CAPTURE=<file.png>                 # save the window contents as a PNG 5 seconds after launch (don't use while measuring memory)
 WORKBENCH_CAPTURE_AFTER=2s                   # change how long after launch to capture
 WORKBENCH_FOCUS=editor|terminal              # give keyboard focus to the editor / terminal at launch (to measure memory with focus)
-WORKBENCH_CARET_REST=off                     # editor caret blinks forever (never rests); only for comparing memory
 WORKBENCH_TERMS=all                          # start every terminal at launch (to measure n repos × m terminals)
 WORKBENCH_TERM_CMD='echo MARK-$$'            # type this line once the first terminal of the first repo shows a prompt (termd smoke test)
 WORKBENCH_ALLOPEN='async def'                # "everything open": once repos are loaded, open two diffs, search the sidebar for this text, start the current repo's terminals
 WORKBENCH_MATERIAL=hud                       # material to use when the window background is translucent (a mygo.Vibrancy value); overrides the Material setting
 WORKBENCH_PLAIN=1                            # plain title bar, no vibrancy; for comparing memory
-WORKBENCH_GED_EDITOR=off                     # the editor in file tabs falls back to mygo's (also internal/ged by default)
 WORKBENCH_FONT=<font family>                 # monospace font for terminals / editors ("monospace" is the system default)
 WORKBENCH_SECOND=<workspace>  WORKBENCH_SECOND_CLOSE=30s   # open a second window at launch; close it after this long (to check memory is returned)
 WORKBENCH_RESTORE_GAP=600ms                  # when restoring several windows, wait this long after one draws its first frame before opening the next (default 2.5s)
@@ -261,8 +259,8 @@ Details are in [docs/architecture.md](docs/architecture.md) (overview and packag
   `snippets`, `render` (Mermaid and math), the leaf packages `core` (async primitives: `core.Go` / `Do` / `Spawn` /
   `Latest`; no bare `go` in `app`), `textenc` (encoding detection), `text` (aliases of mygo's editor data types: the one seam to mygo's editor) and `langserver` (language server catalog). Logic
   packages may depend on the `i18n` leaf, never on `app` / `ui`
-- `internal/ged`: Grove's own editor widgets (diffs: side by side, unified, edit in place, always drawn by ged; and the
-  single-pane editor in file tabs, used by default, `WORKBENCH_GED_EDITOR=off` falls back to mygo's). It only uses
+- `internal/ged`: Grove's own editor widgets (diffs: side by side, unified, edit in place; and the single-pane editor
+  that every text tab uses). It only uses
   mygo's public text layout, drawing and input APIs, and knows nothing of Grove's theme or `internal/ui`
 - `internal/gmd`: Grove's own Markdown preview (parsing comes from mygo; layout, drawing, selection and copy are its
   own; styled HTML blocks are drawn as grid / flex / boxes using styles computed by `internal/css`).

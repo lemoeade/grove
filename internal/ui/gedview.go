@@ -91,7 +91,7 @@ func gedDiff(a *app.App, c *wui.Context, d *docs.Doc) wui.Element {
 		s.StickyShadow = pick(c.Theme(), wui.RGBA(0, 0, 0, 0.12), wui.RGBA(0, 0, 0, 0.5)) // VS Code 的 scrollbar.shadow 那样
 	}
 	s.Wrap = a.WrapOf(d) // ⌥Z：按设置，只切这一个标签
-	s.FindBar = func(c *wui.Context, bar wui.Element) { gedFindBar(c, bar, g) }
+	s.FindBar = func(c *wui.Context, bar wui.Element) { gedFindBar(c, bar, g, i18n.T("在 Diff 里查找")) }
 	s.Keys = func(ev wui.InputEvent) bool { return gedKeys(a, d, ev) }
 	owner := menuOwner{"ged", d.Where()}
 	s.Menu = menuPointer(a, c, g.Bounds(), owner, func(m menu) { gedMenu(a, m, d) })
@@ -308,9 +308,9 @@ func gedStyleBase(t *wui.Theme, ct *editor.Theme, font wui.Font) ged.Style {
 	}
 }
 
-// gedFindBar 是 ged 的 Diff 右上角的查找条（样子同终端的查找条）：敲字就找（不分大小写），↩ / ⌘G 下一处，
+// gedFindBar 是 ged 的 Diff、文件编辑器右上角的查找条（label 是输入框的无障碍名字）（样子同终端的查找条）：敲字就找（不分大小写），↩ / ⌘G 下一处，
 // ⇧↩ 上一处，Esc 关掉、键盘回到 Diff。
-func gedFindBar(c *wui.Context, bar wui.Element, g *ged.Diff) {
+func gedFindBar(c *wui.Context, bar wui.Element, g *ged.Diff, label string) {
 	t := c.Theme()
 	f := &g.Find
 	edit := g.CanEdit()
@@ -329,7 +329,7 @@ func gedFindBar(c *wui.Context, bar wui.Element, g *ged.Diff) {
 		wui.Column(c).Gap(2).Children(func() {
 			wui.Row(c).Height(28).Gap(4).AlignItems(wui.Center).Padding(0, 0, 0, 6).Children(func() {
 				wui.Icon(c, iconSearch).FontSize(iconRow).TextColor(t.TextMuted).Shrink(0)
-				in := wui.TextInputBase(c.Key("q"), &f.Text).Label(i18n.T("在 Diff 里查找")).Placeholder(i18n.T("查找")).FontSize(bodyFont).Width(170).
+				in := wui.TextInputBase(c.Key("q"), &f.Text).Label(label).Placeholder(i18n.T("查找")).FontSize(bodyFont).Width(170).
 					OnTextKey(func(k wui.TextKey) bool {
 						switch {
 						case k.Key == wui.KeyEscape && k.Mods == 0:

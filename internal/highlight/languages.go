@@ -1,3 +1,4 @@
+// Package highlight 是 Grove 认的语言：mygo 的那些加上 Vue，Python 换成 Grove 改过分词的那份。
 package highlight
 
 import (

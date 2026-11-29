@@ -13,7 +13,7 @@ import (
 )
 
 // 编辑器装订线上改动块的就地卡（app/peek.go）：点改动条或改动块里的行号，在这一块下面弹一张卡。
-// 照粘性滚动（sticky.go）的写法叠在编辑器上：编辑器先建，卡是 Absolute，按 LineTop - ScrollY 跟着文字滚；
+// 叠在编辑器上：编辑器先建，卡是 Absolute，按 LineTop - ScrollY 跟着文字滚；
 // 左边从装订线右缘起，右到编辑器右缘留 8，最高编辑器高的三分之一，旧行多了在卡里滚。
 
 type (
@@ -21,72 +21,6 @@ type (
 	peekWrapKey struct{ d *docs.Doc }
 	peekClipKey struct{ d *docs.Doc }
 )
-
-// peekSetup 在建编辑器之前：卡跟上光标已经在 app.BeginFrame 里做了，这里只管：有改动块时接管装订线的点击——点在块里开 / 关卡，
-// 块外的行号照旧选中那一行（mygo 的 OnGutterClick 一设就是整条装订线，拖着选几行只在没有改动块的文件里有）。
-func peekSetup(a *app.App, d *docs.Doc) {
-	d.St.OnGutterClick = nil
-	if len(app.DocHunks(d)) == 0 {
-		return
-	}
-	d.St.OnGutterClick = func(line int) {
-		if a.TogglePeek(d, line) {
-			return
-		}
-		if line < 0 || line >= d.Buf.LineCount() {
-			return
-		}
-		start := d.Buf.Offset(text.Pos{Line: line})
-		end := d.Buf.Len()
-		if line+1 < d.Buf.LineCount() {
-			end = d.Buf.Offset(text.Pos{Line: line + 1})
-		}
-		d.Select(start, end)
-	}
-}
-
-// peekEditor 是没有 blame、没有粘性滚动时的编辑器：同样套一层 Row，卡叠在上面。
-func peekEditor(a *app.App, c *wui.Context, d *docs.Doc, build func() wui.Element) wui.Element {
-	row := wui.Row(c.Key(peekWrapKey{d})).Grow(1).MinHeight(0).AlignItems(wui.Stretch)
-	var ed wui.Element
-	row.Children(func() {
-		ed = build().Grow(1).MinWidth(0)
-		peekCard(a, c, d, row, 0)
-	})
-	return ed
-}
-
-// peekCard 是卡（d 上没开就什么也不画）：row 是编辑器外面那一层，left 是编辑器左边离 row 左边多远（开着 blame 时是那一列的宽）。
-// 外面一层撑满 row 的透明框只管裁掉滚出编辑器的部分（PassThrough，点击照旧落到编辑器上）。
-func peekCard(a *app.App, c *wui.Context, d *docs.Doc, row wui.Element, left float32) {
-	h, i, n, ok := a.PeekHunk(d)
-	if !ok {
-		return
-	}
-	st := &d.St
-	lines := d.Buf.LineCount()
-	y0 := st.ScrollY()
-	lh := float32(st.LineTop(1) - st.LineTop(0))
-	if lh <= 0.5 {
-		c.Invalidate() // 编辑器还没排过版
-		return
-	}
-	total := st.LineTop(lines)
-	top := float32(st.LineTop(min(h.NewEnd, lines)) - y0)
-	svc := c.Services()
-	check := func(*wui.Painter, wui.Rect) {
-		if st.ScrollY() != y0 || st.LineTop(lines) != total {
-			svc.Invalidate()
-		}
-	}
-	rb := row.Bounds()
-	maxH := float32(240)
-	if rb.H > 0 {
-		maxH = max(rb.H/3, 90)
-	}
-	g := stickyGutter(c, st, lines, lh)
-	peekCardAt(a, c, d, left+g.textX-4, top, maxH, lh, check, h, i, n)
-}
 
 // peekCardAt 是卡本身：clipLeft 是裁剪框左边（编辑器装订线右缘），top 是卡顶离编辑器顶多远，check 每帧看滚动变了没有。
 func peekCardAt(a *app.App, c *wui.Context, d *docs.Doc, clipLeft, top, maxH, lh float32, check func(*wui.Painter, wui.Rect), h text.DiffHunk, i, n int) {

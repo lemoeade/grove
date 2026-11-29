@@ -4,7 +4,6 @@ import (
 	"sort"
 
 	wui "github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/editor"
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/docs"
@@ -76,37 +75,6 @@ func stagesTip(r *app.Repo) string {
 		tip += "\n" + i18n.T("变基时'我们的'是上游那边")
 	}
 	return tip
-}
-
-// conflictMarks 给冲突块染底色（我的绿、他们的蓝、diff3 的基础灰，标记行深一点），<<<<<<< 行的槽里点一个红点。
-// LineBackgrounds 记的是设的时候的行号、不跟着编辑挪，所以每帧照现在的块重设；没有块就清掉。
-func conflictMarks(c *wui.Context, st *editor.State, blocks []docs.ConflictBlock) {
-	if len(blocks) == 0 {
-		st.LineBackgrounds, st.GutterMarks = nil, nil
-		return
-	}
-	t := c.Theme()
-	ours, theirs, base := t.Success, t.Accent, t.TextMuted
-	bg := make([]editor.LineBackground, 0, len(blocks)*7)
-	marks := make([]editor.GutterMark, 0, len(blocks))
-	fill := func(first, last int, col wui.Color, alpha float32) {
-		if first <= last {
-			bg = append(bg, editor.LineBackground{First: first, Last: last, Color: col.Alpha(alpha)})
-		}
-	}
-	for _, b := range blocks {
-		fill(b.Start, b.Start, ours, 0.22)
-		fill(b.Start+1, b.OursEnd()-1, ours, 0.10)
-		if b.Base >= 0 {
-			fill(b.Base, b.Base, base, 0.22)
-			fill(b.Base+1, b.Mid-1, base, 0.08)
-		}
-		fill(b.Mid, b.Mid, base, 0.22)
-		fill(b.Mid+1, b.End-1, theirs, 0.10)
-		fill(b.End, b.End, theirs, 0.22)
-		marks = append(marks, editor.GutterMark{Line: b.Start, Color: t.Danger})
-	}
-	st.LineBackgrounds, st.GutterMarks = bg, marks
 }
 
 // mergeKeys 是有冲突块时编辑器的 OnInput：⌥F7 / ⌥⇧F7、⌃⌥↓ / ⌃⌥↑ 下一处 / 上一处，⌃⌥1 / 2 / 3 用我的 / 他们的 / 两个都要
@@ -215,7 +183,7 @@ func mergeMenu(a *app.App, m menu, d *docs.Doc) {
 	}
 }
 
-// conflictFill 是 ged 编辑器的 Style.LineFill：和 conflictMarks 一样的颜色，<<<<<<< 那行左边一道红条。
+// conflictFill 是 ged 编辑器的 Style.LineFill：我的绿、他们的蓝、底的灰，<<<<<<< 那行左边一道红条。
 // 只问画出来的行，按块的起点二分找；没有块为 nil。
 func conflictFill(t *wui.Theme, blocks []docs.ConflictBlock) func(line int) (back, bar wui.Color) {
 	if len(blocks) == 0 {

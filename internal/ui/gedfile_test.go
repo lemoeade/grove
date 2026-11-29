@@ -16,20 +16,11 @@ import (
 	"github.com/lemoeade/grove/internal/uitest"
 )
 
-// gedEditor 让这个测试的文件标签用 ged 的单栏编辑器（测完还原）。
-func gedEditor(t *testing.T, on bool) {
-	t.Helper()
-	keep := gedEditorOn
-	gedEditorOn = on
-	t.Cleanup(func() { gedEditorOn = keep })
-}
-
 const gedFileSrc = "package demo\n\nfunc foobar() int {\n\tif true {\n\t\treturn 1\n\t}\n\treturn 2\n}\n\nfunc g() {\n\tfoobar()\n}\n"
 
 // openGedFile 在临时仓库里开 demo.go，等到 ged 的编辑器画好。
 func openGedFile(t *testing.T) (*app.App, *wui.Tester, *docs.Doc, string, func(string, func() bool)) {
 	t.Helper()
-	gedEditor(t, true)
 	keepCopy, keepRead := app.System.CopyText, app.System.ReadClipboard
 	clip := ""
 	app.System.CopyText = func(s string) { clip = s }
@@ -220,21 +211,6 @@ func TestGedFileReadOnly(t *testing.T) {
 	tt.Frame()
 	if !strings.HasPrefix(uitest.Text(d), "pyackage") {
 		t.Errorf("能写以后打字没进去：%q", uitest.Text(d)[:20])
-	}
-}
-
-// 关着开关、只读、blame 时还是 mygo 的编辑器。
-func TestGedFileOff(t *testing.T) {
-	gedEditor(t, false)
-	repo := testutil.NewRepo(t, "gedoff")
-	repo.Write("demo.go", gedFileSrc)
-	repo.Commit("初始提交")
-	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), t.TempDir())
-	d := a.OpenFile(a.Ws.Repos[0], "demo.go", true)
-	wait("读好", func() bool { tt.Frame(); return uitest.Ready(d) })
-	tt.Frame()
-	if d.UsingEd() || d.Ed != nil {
-		t.Fatal("开关关着也用了 ged 的编辑器")
 	}
 }
 

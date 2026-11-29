@@ -517,16 +517,7 @@ func docContent(a *app.App, c *wui.Context, d *docs.Doc, focused bool) {
 		if len(blocks) > 0 || flagged {
 			mergeBar(a, c, d, blocks, flagged)
 		}
-		conflictMarks(c, &d.St, blocks)
 		a.EditorOptions(d)
-		d.St.Font = a.EditorFont()
-		// 选中里的空白符号画淡些；光标在词上停稳后高亮这个词的其他出现
-		codeTheme(&d.St, c.Theme())
-		occurMarks(c, d)
-		if d.Hex { // 一行 16 字节对齐着看：不折行、没有行号（偏移就是行号）和折叠
-			d.St.LineNumbers, d.St.NoFolding, d.St.SoftWrap = editor.LineNumbersOff, true, false
-		}
-		d.St.ContextMenu = func(m *wui.Menu) { docMenu(a, nativeMenu(m), d) }
 		if d.Top > 0 { // 恢复的标签：第一帧就滚（光标在视野里就不再动），光标不在视野里第一帧会被挪走，排过版再滚一次
 			d.ScrollTo(d.Top)
 			if _, last := d.VisibleLines(); last > 0 {
@@ -535,42 +526,11 @@ func docContent(a *app.App, c *wui.Context, d *docs.Doc, focused bool) {
 				c.Invalidate()
 			}
 		}
-		d.St.OnCompletion = nil
-		if d.Kind == docs.File && d.Editable() {
-			d.St.OnCompletion = func(req text.CompletionRequest) { a.Complete(d, req) }
-		}
-		if d.Kind == docs.File { // ⌘点击、F12：按名字跳到定义（搜索结果文档的在 searchDocKeys 里另设）
-			d.St.OnDefinition = nil
-			if app.CanGoToDefinition(d) {
-				d.St.OnDefinition = func(off int) { a.GoToDefinition(d, off) }
-			}
-			hoverSetup(a, d)
-		}
-		if tip := d.TakeStTip(); tip != nil { // 签名帮助（app 给的数据）交给 mygo 编辑器的悬停提示
-			d.St.ShowHover(tip.Start, tip.End, tip.Code, func(c *wui.Context) { tipBody(a, c, d, tip.Body) })
-		}
 		keys := docKeys(a, d, blocks)
 		if d.Kind == docs.SearchDoc {
 			keys = searchDocKeys(a, c, d, keys)
 		}
-		peekSetup(a, d) // 装订线改动块的就地卡：三种编辑器都把卡叠在上面
-		var ed wui.Element
-		build := func() wui.Element { return restingEditor(c, d, &d.St, &d.Rest, keys) }
-		d.St.RenderFindBar, d.St.RenderGoToLine = nil, nil // 粘性滚动开着时换成记下位置的（stickyBars）
-		useEd := useGedEditor(d)
-		if !useEd && d.EdOn { // 从 ged 换回 mygo 的（开了 blame、变成只读……）：下次换回来重新对齐
-			d.EdOn, d.EdSel, d.EdCompl, d.EdTip = false, nil, nil, nil
-		}
-		switch {
-		case useEd:
-			ed = gedFile(a, c, d, keys)
-		case d.ShowBlame && a.CanBlame(d):
-			ed = blameEditor(a, c, d, build)
-		case stickyOn(a, d):
-			ed = stickyEditor(a, c, d, build)
-		default:
-			ed = peekEditor(a, c, d, build)
-		}
+		ed := gedFile(a, c, d, keys)
 		if focused && a.TakeFocus(app.FocusEditor) {
 			ed.Focus()
 		}
@@ -702,25 +662,6 @@ func searchDocBar(a *app.App, c *wui.Context, d *docs.Doc) {
 		squareButton(c, iconRefresh, i18n.T("重新搜索"), i18n.T("按这个标签的条件和范围再搜一遍，重写内容"), toolSize, iconTool, running,
 			func() { a.ResearchSearchDoc(d) })
 	})
-	d.St.OnDefinition = func(offset int) { a.OpenSearchHit(d, offset) }
-	searchDocMarks(c, d)
-}
-
-// searchDocMarks 把搜索编辑器里的每一处标成和结果列表一样的底色（文字重写了、换了主题时重算）。
-func searchDocMarks(c *wui.Context, d *docs.Doc) {
-	col := c.Theme().Warning.Alpha(0.3)
-	if bgs := d.St.TextBackgrounds; len(bgs) > 0 && bgs[0].Color == col {
-		return
-	}
-	var bgs []editor.TextBackground
-	for _, h := range d.Hits {
-		for _, m := range h.Marks {
-			if m.End > m.Start {
-				bgs = append(bgs, editor.TextBackground{Start: m.Start, End: m.End, Color: col})
-			}
-		}
-	}
-	d.St.TextBackgrounds = bgs
 }
 
 // searchDocKeys 给搜索编辑器加上 ⏎ 和双击：打开光标那一行指向的文件（双击等编辑器先把光标放到点的地方）。

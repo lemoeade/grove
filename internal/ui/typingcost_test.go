@@ -19,7 +19,6 @@ import (
 // 大纲只在停手 StickyPause 后解析一次（StickySlow 改成 0，当它解析得慢）；改动块一直用同一个 DiffState 增量算，不从头整篇 diff。
 // 停手后粘性滚动的标题、改动块都和从头算的一样。用计数不用计时（CI 负载下计时不稳）。
 func TestTypingNoFullRecompute(t *testing.T) {
-	gedEditor(t, false) // 测的是 mygo 编辑器自己的东西（FindBar、LineTop / ScrollY、TextBackgrounds、它画的粘性滚动）
 	keep := docs.StickySlow
 	docs.StickySlow = 0
 	t.Cleanup(func() { docs.StickySlow = keep })
@@ -45,18 +44,15 @@ func TestTypingNoFullRecompute(t *testing.T) {
 	for range 3 {
 		tt.Frame()
 	}
-	if d.St.OnGutterClick == nil {
-		t.Fatal("有改动块时该接管装订线的点击")
-	}
-	st := &d.St
 	// 光标放进 F20 里面、F20 那段滚到中间：粘性滚动吸着 func F20() {
-	line := 2 + 20*43 + 10
-	st.GoTo(text.Pos{Line: line, Col: 1})
-	st.SetScrollY(st.LineTop(line - 5))
+	head := 2 + 20*43
+	line := head + 10
+	d.GoTo(text.Pos{Line: line, Col: 1})
+	d.ScrollTo(line - 5)
 	tt.Frame()
 	tt.Frame()
-	if !slices.Contains(tt.Texts(), "func F20() {") {
-		t.Fatalf("该吸着 func F20() {：%q", tt.Texts())
+	if !slices.Contains(d.Ed.Stuck(1), head) {
+		t.Fatalf("该吸着 func F20() {（第 %d 行）：%v", head, d.Ed.Stuck(1))
 	}
 
 	parses, rebuilds := docs.OutlineParses(), app.HunkRebuilds()
@@ -83,8 +79,8 @@ func TestTypingNoFullRecompute(t *testing.T) {
 	if got := docs.OutlineParses() - before; got != 1 {
 		t.Errorf("停手后该解析一次，解析了 %d 次", got)
 	}
-	if !slices.Contains(tt.Texts(), "func F20() {") {
-		t.Errorf("停手后该吸着 func F20() {：%q", tt.Texts())
+	if !slices.Contains(d.Ed.Stuck(1), head) {
+		t.Errorf("停手后该吸着 func F20() {：%v", d.Ed.Stuck(1))
 	}
 
 	// 增量算的块和从头算的一样：F3 里改的一处 + 这里打字的一处
@@ -92,7 +88,7 @@ func TestTypingNoFullRecompute(t *testing.T) {
 	if got := app.DocHunks(d); !slices.Equal(got, fresh) || len(got) != 2 {
 		t.Errorf("块 %+v，从头算是 %+v", got, fresh)
 	}
-	d.St.OnGutterClick(line)
+	a.TogglePeek(d, line)
 	tt.Frame()
 	tt.Frame()
 	if !shown(tt, "第 2 / 2 处改动") {

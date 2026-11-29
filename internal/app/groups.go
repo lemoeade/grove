@@ -177,9 +177,6 @@ func (a *App) swapTo(g *Group) {
 	if g == a.Ws.Grp {
 		return
 	}
-	if d := a.CurrentDoc(); d != nil {
-		d.Rest.Woke = true // 歇着的编辑器每帧把键盘拿回去：叫醒它，键盘才换得到别的组
-	}
 	a.Ws.Grp.docs, a.Ws.Grp.sel = a.Ws.Docs, a.Ws.DocSel
 	a.Ws.Docs, a.Ws.DocSel = g.docs, g.sel
 	g.docs, g.sel = nil, 0

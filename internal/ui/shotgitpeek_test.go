@@ -105,9 +105,9 @@ func TestScreenshotGitPeek(t *testing.T) {
 
 		tt.Frame()
 		tt.Frame()
-		d.St.OnGutterClick(1)
+		a.TogglePeek(d, 1)
 		shot(tt, "peek", dark)
-		d.St.OnGutterClick(5)
+		a.TogglePeek(d, 5)
 		shot(tt, "peek-del", dark)
 		a.ClosePeek()
 

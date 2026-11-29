@@ -70,7 +70,7 @@ func TestReadFileBig(t *testing.T) {
 	}
 }
 
-// 大文件进标签：只读、Big，冲突标记块 / 大纲 / Markdown 预览都没有，不能保存，高亮在后台算（highlight.For）；
+// 大文件进标签：只读、Big，冲突标记块 / 大纲 / Markdown 预览都没有，不能保存，照常认语言（ged 画的时候按预算分词）；
 // 重读换上后台建好的缓冲区，光标留在原来那行，原来在最后一行的跟到新的最后一行。
 func TestApplyFileBig(t *testing.T) {
 	r := testutil.NewRepo(t, "big")
@@ -86,8 +86,8 @@ func TestApplyFileBig(t *testing.T) {
 	if d.ConflictBlocks() != nil || d.Outline() != nil {
 		t.Error("大文件不该扫冲突标记、解析大纲")
 	}
-	if d.Buf.Language() != highlight.For("big.go") || d.Buf.Language().Highlighter == nil {
-		t.Error("大文件的高亮应在后台算")
+	if d.Buf.Language() != highlight.LanguageFor("big.go") {
+		t.Error("大文件也该认出语言")
 	}
 	if err := d.Write(); err == nil {
 		t.Error("大文件不该能保存")
@@ -112,8 +112,8 @@ func TestApplyFileBig(t *testing.T) {
 	if p := d.CaretPos(); p.Line != d.Buf.LineCount()-1 || !strings.HasSuffix(d.Buf.String(), "// 两行\n") {
 		t.Errorf("重读后光标 %+v，应在最后一行 %d", p, d.Buf.LineCount()-1)
 	}
-	if d.Buf.Language() != highlight.For("big.go") {
-		t.Error("重读换上的缓冲区也该在后台高亮")
+	if d.Buf.Language() != highlight.LanguageFor("big.go") {
+		t.Error("重读换上的缓冲区也该认出语言")
 	}
 
 	md := NewFile(r.Root, "big.md")
@@ -173,7 +173,7 @@ func TestGrowsBig(t *testing.T) {
 		t.Fatal(err)
 	}
 	open(t, d)
-	if !d.Big || d.Buf == buf || d.Buf.Language() != highlight.For("a.go") || !d.ReadOnly() || d.St.Buffer != d.Buf {
+	if !d.Big || d.Buf == buf || d.Buf.Language() != highlight.LanguageFor("a.go") || !d.ReadOnly() || d.St.Buffer != d.Buf {
 		t.Fatalf("变大了：big=%v 换了缓冲区=%v readOnly=%v", d.Big, d.Buf != buf, d.ReadOnly())
 	}
 	os.WriteFile(d.Abs, []byte("package a\n"), 0o644)

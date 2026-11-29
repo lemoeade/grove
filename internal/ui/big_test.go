@@ -13,7 +13,6 @@ import (
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/docs"
-	"github.com/lemoeade/grove/internal/highlight"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/testutil"
 	"github.com/lemoeade/grove/internal/text"
@@ -292,23 +291,15 @@ func TestMeasureBigFile(t *testing.T) {
 				h0 := heapMB()
 				d, first := open(name)
 				t.Logf("%s（换行 %v）：读到第一帧 %s，最长回调 %s，最长一帧 %s", name, wrap, ms(first), ms(m.step), ms(m.frame))
-				// 马上 ⌘↓：一帧一帧推到不再要帧（1800 帧和 30 s 都过了也停：后台高亮在算时帧很便宜，1800 帧不到 0.2 s），
-				// 记下最后一行在屏幕上的位置哪一帧起不再变、后台高亮哪时算完
+				// 马上 ⌘↓：一帧一帧推到不再要帧（1800 帧和 30 s 都过了也停），记下最后一行在屏幕上的位置哪一帧起不再变
 				last := d.Buf.LineCount() - 1
 				d.GoTo(text.Pos{Line: last})
 				m.reset()
 				m.ctx.Invalidate()
 				settled, prev := 0, -1.0
 				jump := time.Now()
-				var bgDone time.Duration // 后台高亮算完（highlight.Running 归零）离 ⌘↓ 多久；没见它在算为 0
-				seen := false
 				for i := 0; (i < 1800 || time.Since(jump) < 30*time.Second) && m.tt.FramePending(); i++ {
 					m.once()
-					if n := highlight.Running(); n > 0 {
-						seen = true
-					} else if seen && bgDone == 0 {
-						bgDone = time.Since(jump)
-					}
 					first, end := d.VisibleLines()
 					y := float64(d.Ed.LineTop(last))
 					if !(first <= last && last <= end) {
@@ -328,8 +319,8 @@ func TestMeasureBigFile(t *testing.T) {
 					worst = max(worst, f)
 				}
 				idle := time.Since(jump)
-				t.Logf("  ⌘↓：第 %d 帧到位（60 Hz 约 %.0f ms），%d 帧、%s 后不再要帧（%v）；后台高亮算完 %s；跳的那帧 %s，之后每帧平均 %s、最长 %s",
-					settled, float64(settled)*1000/60, len(m.frames), ms(idle), !m.tt.FramePending(), ms(bgDone), ms(m.frames[0]), ms(avg(rest)), ms(worst))
+				t.Logf("  ⌘↓：第 %d 帧到位（60 Hz 约 %.0f ms），%d 帧、%s 后不再要帧（%v）；跳的那帧 %s，之后每帧平均 %s、最长 %s",
+					settled, float64(settled)*1000/60, len(m.frames), ms(idle), !m.tt.FramePending(), ms(m.frames[0]), ms(avg(rest)), ms(worst))
 				opened := heapMB()
 				// 重读：后台读好、建好缓冲区，主线程只换上
 				if wrap && ext == "log" {
@@ -344,30 +335,9 @@ func TestMeasureBigFile(t *testing.T) {
 					t.Logf("  重读换缓冲区：ApplyFile %s，下一帧 %s", ms(apply), ms(m.frame))
 				}
 				closeDoc(d)
-				for highlight.Running() != 0 { // 后台高亮拿着那份文字，算完才放
-					m.once()
-				}
 				after := heapMB()
 				t.Logf("  堆：开之前 %.1f MB，开着 %.1f MB，关了 %.1f MB（差 %+.1f）", h0, opened, after, after-h0)
 			}
 		}
 	}
-
-	// 后台高亮本身：64 MB 从头算完多久（退路 C 的线是 3 s），主线程上一帧分看得见的 60 行多久
-	txt := text.NewBuffer(bigSource(64<<20 - 4096)).Snapshot()
-	lang := highlight.For("big.go")
-	hl := highlight.New(lang.Tokenizer, txt, func() {})
-	for done, _ := hl.Done(); !done; done, _ = hl.Done() {
-		time.Sleep(time.Millisecond)
-	}
-	_, took := hl.Done()
-	n := txt.LineCount()
-	var toks []text.Token
-	s := time.Now()
-	for range 100 {
-		for i := n - 60; i < n; i++ {
-			toks, _ = hl.Tokens(i, txt.Line(i), toks[:0])
-		}
-	}
-	t.Logf("后台高亮 64 MB（%d 行）：算完 %s；看得见的 60 行分一次 %.1f µs", n, ms(took), float64(time.Since(s))/100/float64(time.Microsecond))
 }

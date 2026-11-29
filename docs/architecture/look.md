@@ -66,7 +66,7 @@ the 2026 themes is too solid). The ged Diff overview ruler is 14 wide.
 #### VS Code style: code colors
 
 - Code colors use `vsCodeTheme` (token colors are the classic Light+ / Dark+, everything else follows 2026), swapped in within
-  `fullCodeTheme` / `softTheme`.
+  `fullCodeTheme` (`ui/codetheme.go`).
 - ged Diff colors use the VS Code branch in `gedStyle` (`PlainNumbers` keeps the line numbers of changed lines from changing color).
 - The editor's selection, matching brackets and find matches are overlaid with `accentTint`: normally the accent color, but in dark
   mode, when the accent color is gray, light gray #D4D4D4 instead. `vsSelection` is 25% of it (33% in dark).

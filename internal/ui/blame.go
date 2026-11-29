@@ -23,28 +23,6 @@ type (
 	blameSegKey struct{ start int }
 )
 
-// blameEditor 建开着 blame 的编辑器（返回编辑器本身，好交键盘）：编辑器先建、左边留出装订线的宽——这一帧的滚轮
-// 先落到它身上——再在左边叠一列，每段连续同一次提交改的行一块，按 LineTop - ScrollY 对齐到行上。
-func blameEditor(a *app.App, c *wui.Context, d *docs.Doc, build func() wui.Element) wui.Element {
-	blameStaleBar(c, d)
-	row := wui.Row(c.Key(blameRowKey{d})).Grow(1).MinHeight(0).AlignItems(wui.Stretch) // Row 默认竖直居中：不撑满的话编辑器高是 0
-	w := blameWidth(row)
-	var bars *[]wui.Rect
-	if stickyOn(a, d) {
-		bars = stickyBars(d)
-	}
-	var ed wui.Element
-	row.Children(func() {
-		ed = build().Grow(1).MinWidth(0).Margin(0, 0, 0, w)
-		blameColumn(a, c, d, w, stBlameGeom(d))
-		peekCard(a, c, d, row, w)
-		if bars != nil { // 粘性滚动的叠层从装订线右边起
-			stickyRows(a, c, d, row, w, bars)
-		}
-	})
-	return ed
-}
-
 // blameStaleBar 在改了没保存时在编辑器上面提醒行号可能对不上（blame 由 blameColumn 要）。
 func blameStaleBar(c *wui.Context, d *docs.Doc) {
 	t := c.Theme()
@@ -68,15 +46,6 @@ func blameWidth(row wui.Element) float32 {
 type blameGeom struct {
 	top    func(line int) float32 // 第 line 行顶在列里的 y（line 到末尾是最后一行的底；折起来藏着的行和它后面露着的那行一样）
 	scroll func() float32         // 编辑器滚到哪（画的时候又滚了、行高变了，这一列要再建一帧）
-}
-
-// stBlameGeom 是 mygo 编辑器（St）的：LineTop - ScrollY。
-func stBlameGeom(d *docs.Doc) blameGeom {
-	st := &d.St
-	return blameGeom{
-		top:    func(line int) float32 { return float32(st.LineTop(line) - st.ScrollY()) },
-		scroll: func() float32 { return float32(st.ScrollY()) },
-	}
 }
 
 // edBlameGeom 是 ged 编辑器的：LineTop 已经减了滚动。

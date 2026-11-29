@@ -36,7 +36,7 @@ type Settings struct {
 	TrimTrailing bool    `json:"trimTrailing,omitempty"` // 保存时去掉行尾空白（光标所在的行、Markdown 的两空格硬换行不动）
 	FinalNewline bool    `json:"finalNewline,omitempty"` // 保存时补上末尾换行
 	// 默认开，存反面
-	NoStickyScroll bool `json:"noStickyScroll,omitempty"`    // 不粘性滚动（默认开：滚动时把当前函数 / 类 / 标题吸在编辑器顶上，ui/sticky.go）
+	NoStickyScroll bool `json:"noStickyScroll,omitempty"`    // 不粘性滚动（默认开：滚动时把当前函数 / 类 / 标题吸在编辑器顶上，ui/gedfile.go 的 stickyOn）
 	NoWordComplete bool `json:"noWordComplete,omitempty"`    // 敲字时不提示词补全（默认开：代码文件里敲字就列这个文件、开着的文件和符号索引里的词，app/wordcomplete.go；⌃Space 照样给）
 	NoHoverDef     bool `json:"noHoverDefinition,omitempty"` // 悬停时不显示定义（默认开：指针停在名字上给声明、注释和位置，app/hover.go）
 	ShowIgnored    bool `json:"showIgnored,omitempty"`       // 文件树里灰显被 .gitignore 忽略的文件和目录（放在设置的"文件树"页）

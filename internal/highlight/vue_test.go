@@ -205,8 +205,4 @@ func TestVueLanguage(t *testing.T) {
 	if v.BlockComment != html.BlockComment || v.TabSize != html.TabSize || len(v.Brackets) != len(html.Brackets) || v.IncreaseIndent != html.IncreaseIndent {
 		t.Error("Vue 的缩进、括号、注释应照 HTML")
 	}
-	// 大文件（docs.Doc.Big）的后台高亮也能包 Vue
-	if w := Wrap(v); w == v || w.Highlighter == nil || w.Name != "Vue" {
-		t.Errorf("Wrap(Vue) = %+v", w)
-	}
 }

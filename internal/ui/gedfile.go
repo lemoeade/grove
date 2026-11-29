@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"os"
 	"slices"
 	"strings"
 	"unicode"
@@ -28,13 +27,9 @@ import (
 // 多光标由 St 做（ged 只有一个光标）：St 有不止一个选择时，打字、按键在 Style.Intercept 里交给 St；⌥点击加光标。
 // 补全列表、悬停提示是这里画的（ged 不认 App），跳到定义走 App。
 
-// gedEditorOn：文件标签用 ged 的单栏编辑器（默认）；WORKBENCH_GED_EDITOR=off 退回 mygo 的。
-var gedEditorOn = os.Getenv("WORKBENCH_GED_EDITOR") != "off"
-
-// useGedEditor 是这个标签这一帧用不用 ged 的编辑器：开了、有文字（文件、历史版本、设置的 JSON、搜索编辑器、终端快照、
-// 大文件；只读的照样，Style.ReadOnly）。blame 装订线、冲突块的底色、十六进制没有行号列在 gedFile 里。
-func useGedEditor(d *docs.Doc) bool {
-	return gedEditorOn && d.Buf != nil
+// stickyOn：d 的编辑器要不要粘性滚动——设置开着、是文件标签、读好了、不是大文件和十六进制（Outline 再看语言和大小）。
+func stickyOn(a *app.App, d *docs.Doc) bool {
+	return !a.W.Shared.Settings.NoStickyScroll && d.Kind == docs.File && d.Buf != nil && !d.Big && !d.Hex
 }
 
 // edWritable 是这个标签能改：编辑器没设只读（历史版本、锁着的、大文件），内容也写得回（编码、本地历史那一份）。
@@ -128,7 +123,7 @@ func gedFile(a *app.App, c *wui.Context, d *docs.Doc, keys func(wui.InputEvent) 
 		}
 		s.StickyShadow = pick(t, wui.RGBA(0, 0, 0, 0.12), wui.RGBA(0, 0, 0, 0.5))
 	}
-	s.FindBar = func(c *wui.Context, bar wui.Element) { gedFindBar(c, bar, g) }
+	s.FindBar = func(c *wui.Context, bar wui.Element) { gedFindBar(c, bar, g, i18n.T("在文件里查找")) }
 
 	list := edCompletions(d)
 	typed := false // 这次事件打的是标识符里的字：ged 插好以后要补全

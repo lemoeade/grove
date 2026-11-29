@@ -14,6 +14,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 
@@ -272,4 +273,15 @@ func TestScreenshotMedia(t *testing.T) {
 		t.Fatal("没吸 func Long")
 	}
 	shots(tt, "sticky-cursor")
+}
+
+// stickyGo 是一个长 Go 文件：Long 从第 3 行（下标 2）到 205 行，后面跟一个 Other。
+func stickyGo() string {
+	var b strings.Builder
+	b.WriteString("package main\n\nfunc Long() {\n")
+	for range 200 {
+		b.WriteString("\tprintln(1)\n")
+	}
+	b.WriteString("}\n\nfunc Other() {\n\tprintln(2)\n}\n")
+	return b.String()
 }

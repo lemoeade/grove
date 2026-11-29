@@ -17,6 +17,11 @@ What changed in each version, newest first.
 - The hex view uses Grove's own editor too (no line numbers, minimap or folding, as before).
 - Large files (read-only, 8–64 MB) and files over 50,000 lines open in Grove's own editor too. Jumping to the end of a
   huge file shows it at once; syntax colors catch up over the next fraction of a second.
+- The caret in the editor no longer blinks: it stays steady, in every text view (the older editor stopped blinking only
+  after 30 seconds without input). A focused window that is otherwise idle no longer redraws twice a second, which
+  also keeps its memory down.
+- Large files no longer start a background pass that colors the whole file: the editor colors what is on screen
+  within a few milliseconds per frame, so opening a 64 MB file costs no extra CPU after the first screen.
 - In Grove's own editor, moving the caret with the keyboard keeps up to five lines of context above and below it, and
   the caret line is never hidden under the sticky scroll lines.
 - Dialogs stack: a confirmation or dialog that comes up while another is open opens on top of it instead of replacing
@@ -25,8 +30,8 @@ What changed in each version, newest first.
 - A request to move the keyboard somewhere that isn't on screen (for example to the file tree while the sidebar shows the
   Git panel) no longer grabs the keyboard later when that place shows up again: only the latest request counts.
 - The `WORKBENCH_GED=off` and `WORKBENCH_GMD=off` development switches are gone: Diffs are always drawn by Grove's own
-  editor and the Markdown preview is always Grove's own. (`WORKBENCH_GED_EDITOR=off` still switches file tabs back to
-  mygo's editor.)
+  editor and the Markdown preview is always Grove's own. `WORKBENCH_GED_EDITOR=off` (file tabs back on mygo's editor)
+  and `WORKBENCH_CARET_REST=off` are gone too: every text view is Grove's own editor.
 - Markdown side-by-side preview: scrolling the editor no longer makes the preview jump. On the frame the preview
   scrolled, the marker it scrolls by shifted the identity of the block after it, so a table read the wrong width,
   laid out at its narrowest (far taller) for one frame and pushed everything below it down.

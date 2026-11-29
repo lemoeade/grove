@@ -9,8 +9,8 @@ import (
 	"github.com/lemoeade/grove/internal/uitest"
 )
 
-// 装订线改动块的就地卡：点块里的行号（OnGutterClick）弹卡，头一行“第 1 / 2 处改动”、−1 +1，下面是 HEAD 里的旧行；
-// 纯新增的块写一句；没保存时暂存灰着；点丢弃，编辑器里那一行换回去；Esc 关；块外的行号照旧选中那一行。
+// 装订线改动块的就地卡：点块里的行号（Style.GutterClick → TogglePeek）弹卡，头一行“第 1 / 2 处改动”、−1 +1，下面是 HEAD 里的旧行；
+// 纯新增的块写一句；没保存时暂存灰着；点丢弃，编辑器里那一行换回去；Esc 关；块外的行号不开卡。
 func TestPeekCardUI(t *testing.T) {
 	repo := testutil.NewRepo(t, "peek")
 	repo.Write("a.txt", "1\n2\n3\n4\n5\n6\n7\n8\n9\n")
@@ -22,10 +22,9 @@ func TestPeekCardUI(t *testing.T) {
 	wait("读好", func() bool { return d.Buf != nil && d.Base != nil && !d.Loading })
 	tt.Frame()
 	tt.Frame()
-	if d.St.OnGutterClick == nil {
-		t.Fatal("有改动块时该接管装订线的点击")
+	if !a.TogglePeek(d, 1) { // ged 的 Style.GutterClick 接的就是它
+		t.Fatal("点改动块里的行号该开卡")
 	}
-	d.St.OnGutterClick(1)
 	tt.Frame()
 	tt.Frame()
 	for _, s := range []string{"第 1 / 2 处改动", "−1", "+1", "2", "丢弃", "暂存", "在 Diff 中打开"} {
@@ -60,8 +59,7 @@ func TestPeekCardUI(t *testing.T) {
 	if a.Ws.Peek.Doc != nil || shown(tt, "第 1 / 1 处改动") {
 		t.Fatalf("Esc 该关：%+v", a.Ws.Peek)
 	}
-	d.St.OnGutterClick(4)
-	if s := d.Selection(); d.Buf.Slice(min(s.Anchor, s.Head), max(s.Anchor, s.Head)) != "5\n" {
-		t.Errorf("块外的行号该选中那一行：%+v", s)
+	if a.TogglePeek(d, 4) || a.Ws.Peek.Doc != nil { // 不接：ged 照旧选中那一行
+		t.Error("块外的行号不该开卡")
 	}
 }

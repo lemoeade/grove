@@ -72,7 +72,7 @@ func TestEOLAndLang(t *testing.T) {
 	}
 	d.Big = true
 	d.SetLang("Go")
-	if l := d.Buf.Language(); l == nil || l.Name != "Go" || l.Highlighter == nil {
+	if l := d.Buf.Language(); l == nil || l.Name != "Go" {
 		t.Errorf("大文件选 Go：%+v", l)
 	}
 	d.SetLang("没有这种语言")

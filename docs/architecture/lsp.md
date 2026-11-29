@@ -414,8 +414,7 @@ sent, so a reply always maps onto the text the server actually saw.
 
 - With ged's editor (`edHover`, `ui/gedfile.go`), the name-based hover shows at once. When the server's reply arrives it
   replaces the card in place, but only if the same word is still wanted, the tab and its version are unchanged, and the
-  card is still the one that was opened. With mygo's editor (`WORKBENCH_GED_EDITOR=off`, `ui/hover.go`) hovers must be
-  answered synchronously, so only a cached reply is used and the request warms the cache for the next hover.
+  card is still the one that was opened.
 - The reply's Markdown is reduced to the first code block (the declaration, in the editor font) plus plain text (links,
   emphasis and headings removed), capped at 4 KB, with the server name as the source.
 - Show Definition on Hover off (`NoHoverDef`), server not ready, or not on an identifier → no request. Errors and timeouts
@@ -558,24 +557,6 @@ workspace. The status bar item shows a spinner while a ready server reports prog
 and accessibility label ("Language server: gopls (Ready): Setting up workspace: Loading packages..."), and the spinner sits
 in a slot of fixed width, so the name doesn't move as progress comes and goes. The settings page's status line adds it
 too.
-
-### Limits with mygo's editor
-
-With `WORKBENCH_GED_EDITOR=off` the same App code runs, but mygo's editor exposes less, so:
-
-- The list is ordered by mygo's own fuzzy score, not the server's `sortText`; the kind icons are mygo's ten, the detail
-  follows the label instead of being right-aligned, and there are no deprecated or server marks.
-- Grove can't tell whether the list is still open, so a late server reply can reopen a list closed with Esc.
-- No lazy documentation: mygo shows `Documentation` beside the list only when it came with the list (no resolve).
-- mygo inserts the accepted item itself; `lspMygoAccepted` recognizes it afterwards and applies the `additionalTextEdits`
-  as a second undo step.
-- When accepting adds only one identifier character, it looks exactly like typing, so it isn't recognized and the
-  additional edits aren't applied.
-- The Signature Help tip is mygo's hover (`State.ShowHover`): mygo closes it on typing, clicks and Esc and Grove can't hide
-  it from code, so it reopens with the next reply; the signature line itself has no highlighted parameter (the active
-  parameter is shown below it).
-- Triggers mygo doesn't know (it only reacts to `.` `:` `>`) are handled by `lspComplTick`, which requests completion for
-  it.
 
 ## Write operations
 
