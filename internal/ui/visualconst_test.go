@@ -9,15 +9,33 @@ import (
 	"testing"
 )
 
-// scanUI 解析 internal/ui 的非测试源码，每个调用表达式交给 fn。
+// uiPackages 是界面的几个包（相对 internal/ui）：扫源码的测试（图标、按钮、字号圆角这些常量）都扫它们。
+// 界面再分出子包时加在这里。
+var uiPackages = []string{".", "../uikit"}
+
+// uiSources 是 uiPackages 里的非测试源码。
+func uiSources(t *testing.T) []string {
+	t.Helper()
+	var out []string
+	for _, dir := range uiPackages {
+		paths, err := filepath.Glob(filepath.Join(dir, "*.go"))
+		if err != nil || len(paths) == 0 {
+			t.Fatalf("%s 里没有源码：%v", dir, err)
+		}
+		for _, p := range paths {
+			if !strings.HasSuffix(p, "_test.go") {
+				out = append(out, p)
+			}
+		}
+	}
+	return out
+}
+
+// scanUI 解析界面各包的非测试源码，每个调用表达式交给 fn。
 func scanUI(t *testing.T, fn func(fset *token.FileSet, f *ast.File, call *ast.CallExpr)) {
 	t.Helper()
-	paths, _ := filepath.Glob("*.go")
 	fset := token.NewFileSet()
-	for _, path := range paths {
-		if strings.HasSuffix(path, "_test.go") {
-			continue
-		}
+	for _, path := range uiSources(t) {
 		f, err := parser.ParseFile(fset, path, nil, 0)
 		if err != nil {
 			t.Fatal(err)

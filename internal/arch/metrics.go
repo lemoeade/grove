@@ -66,7 +66,7 @@ var Metrics = []Metric{
 	{"ui/useGedEditor-conds", "useGedEditor 里 && 连起来的条件个数", useGedEditorConds},
 	{"ui/resting-calls", "restingEditor / restingDiff 的调用点", restingCalls},
 	{"env-fallbacks", "WORKBENCH_GED / WORKBENCH_GMD / WORKBENCH_GED_EDITOR 回退开关的字符串字面量", envFallbacks},
-	{"inversions", "反向依赖：docs→ged/gmd/mygo ui，search→docs，workspace→lsp", inversions},
+	{"inversions", "反向依赖：docs→ged/gmd/mygo ui，search→docs，workspace→lsp，uikit→app/docs/workspace/ui", inversions},
 	{"app/embeds", "App 的嵌入字段数（靠提升用 Window / Workspace 的字段；拆掉后为 0）", appEmbeds},
 	{"uitest/app-field-refs", "ui 测试直接读写 app 包里声明的字段的次数（迁到 uitest 驱动后降）", uiTestFieldRefs(appPath)},
 	{"uitest/docs-field-refs", "ui 测试直接读写 docs 包里声明的字段的次数", uiTestFieldRefs(Module + "/internal/docs")},
@@ -815,6 +815,8 @@ func InversionEdges(p *Program) []string {
 		"internal/docs":      {Module + "/internal/ged", Module + "/internal/gmd", mygoUI},
 		"internal/search":    {Module + "/internal/docs"},
 		"internal/workspace": {Module + "/internal/lsp"},
+		// uikit 是界面共用的小部件：只认 mygo 和叶子包，不认应用状态，也不认 ui
+		"internal/uikit": {appPath, Module + "/internal/docs", Module + "/internal/workspace", Module + "/internal/ui"},
 	}
 	var out []string
 	for from, tos := range bad {

@@ -5,7 +5,6 @@ import (
 	"go/parser"
 	"go/token"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -21,20 +20,16 @@ var sizedIcons = map[string]struct {
 	"chevron":       {1, 6}, // chevron(c, size, open, name, color, toggle)
 }
 
-// TestIconSizes 扫 internal/ui 的源码：图标只有三档（iconInline / iconRow / iconTool，空态 iconEmpty），
+// TestIconSizes 扫界面各包（uiPackages）的源码：图标只有三档（iconInline / iconRow / iconTool，空态 iconEmpty），
 // Icon(...).FontSize 不能写数字，squareButton / fileGlyphSize / chevron 的图标大小也只能是这几个常量。
 func TestIconSizes(t *testing.T) {
 	if iconInline != 11 || iconRow != 13 || iconTool != 16 {
 		t.Errorf("三档是 11 / 13 / 16，现在 %v / %v / %v", iconInline, iconRow, iconTool)
 	}
 	tiers := map[string]bool{"iconInline": true, "iconRow": true, "iconTool": true, "iconEmpty": true}
-	paths, _ := filepath.Glob("*.go")
 	fset := token.NewFileSet()
 	n := 0
-	for _, path := range paths {
-		if strings.HasSuffix(path, "_test.go") {
-			continue
-		}
+	for _, path := range uiSources(t) {
 		f, err := parser.ParseFile(fset, path, nil, 0)
 		if err != nil {
 			t.Fatal(err)
