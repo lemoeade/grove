@@ -60,7 +60,7 @@ func lspOn(t *testing.T, a *app.App, names ...string) {
 
 // lspLoaded 读好所有仓库的状态（收着的仓库不自己读）。
 func lspLoaded(a *app.App, wait func(string, func() bool)) {
-	for _, r := range a.Ws.Repos {
+	for _, r := range uitest.Repos(a) {
 		a.Repos().RefreshRepo(r, app.WhyManual)
 	}
 	wait("三个仓库的状态", uitest.AllLoaded(a))
@@ -141,8 +141,8 @@ func TestLSPStatusItem(t *testing.T) {
 	wait("重启后就绪", func() bool { tt.Frame(); return shown(tt, ready) })
 	// 日志：打开底栏的输出页
 	open(i18n.T("显示语言服务器日志"))
-	if a.W.BottomTab != app.BottomOutput || !uitest.BottomBar(a) {
-		t.Errorf("显示日志后底栏 %v、页 %v", uitest.BottomBar(a), a.W.BottomTab)
+	if uitest.BottomTab(a) != app.BottomOutput || !uitest.BottomBar(a) {
+		t.Errorf("显示日志后底栏 %v、页 %v", uitest.BottomBar(a), uitest.BottomTab(a))
 	}
 	// 设置：开设置窗口，翻到"语言服务器"页
 	opened := 0
@@ -411,7 +411,7 @@ func TestLSPHoverReplace(t *testing.T) {
 	lspOn(t, a, langserver.Gopls)
 	ready := lspStatusLabel(app.LSPServerInfo{Name: langserver.Gopls, State: lsp.Ready})
 	wait("就绪", func() bool { tt.Frame(); return shown(tt, ready) })
-	at := d.Buf.Offset(text.Pos{Line: 10, Col: len("\tfoo")}) // g 里调 foobar 的那处
+	at := uitest.Buf(d).Offset(text.Pos{Line: 10, Col: len("\tfoo")}) // g 里调 foobar 的那处
 	wait("符号索引", func() bool { tt.Frame(); return a.LSP().HoverAt(d, at) != nil })
 	uitest.Select(d, at, at)
 	tt.Frame()
@@ -440,7 +440,7 @@ func TestLSPHoverReplace(t *testing.T) {
 	tt.Frame()
 
 	// 改了内容（缓存对不上了）：先按名字的，回复到了原地换掉（提示一直开着）
-	d.Buf.Edit(text.Edit{Start: d.Buf.Len(), End: d.Buf.Len(), Text: "\n"})
+	uitest.Buf(d).Edit(text.Edit{Start: uitest.Buf(d).Len(), End: uitest.Buf(d).Len(), Text: "\n"})
 	wait("交过去改动", func() bool { tt.Frame(); return a.LSP().HoverAt(d, at) != nil })
 	uitest.Select(d, at, at)
 	tt.Frame()
@@ -470,10 +470,10 @@ func TestLSPDefinitionOutsideRepos(t *testing.T) {
 	lspOn(t, a, langserver.Gopls)
 	d := a.Ed().OpenFile(a.RepoFor(alpha.Root), "main.go", true)
 	ready := lspStatusLabel(app.LSPServerInfo{Name: langserver.Gopls, State: lsp.Ready})
-	wait("就绪", func() bool { tt.Frame(); return d.Buf != nil && shown(tt, ready) && len(sp.Live()) == 1 })
+	wait("就绪", func() bool { tt.Frame(); return uitest.Buf(d) != nil && shown(tt, ready) && len(sp.Live()) == 1 })
 	wait("main.go 交过去了", func() bool {
 		tt.Frame()
-		_, _, ok := sp.Live()[0].Text(lsp.FileURI(d.Abs))
+		_, _, ok := sp.Live()[0].Text(lsp.FileURI(uitest.Abs(d)))
 		return ok
 	})
 	sp.Live()[0].Index(lsp.FileURI(ext), extSrc)
@@ -483,12 +483,12 @@ func TestLSPDefinitionOutsideRepos(t *testing.T) {
 	wait("开仓库外的", func() bool {
 		tt.Frame()
 		c := a.Ed().CurrentDoc()
-		return c != nil && c.Abs == ext && c.Buf != nil && !c.Loading
+		return c != nil && uitest.Abs(c) == ext && uitest.Ready(c)
 	})
 	o := a.Ed().CurrentDoc()
 	wait("跳到行", func() bool { tt.Frame(); return o.CaretPos().Line == 2 })
-	if !o.Locked || o.Editable() || !o.ReadOnly() {
-		t.Fatalf("仓库外的定义应只读打开：locked=%v editable=%v ro=%v", o.Locked, o.Editable(), o.ReadOnly())
+	if !uitest.Locked(o) || o.Editable() || !o.ReadOnly() {
+		t.Fatalf("仓库外的定义应只读打开：locked=%v editable=%v ro=%v", uitest.Locked(o), o.Editable(), o.ReadOnly())
 	}
 	if !tt.HasText(i18n.T("只读 · 不在工作区的仓库里")) {
 		t.Errorf("状态栏没写只读：%q", tt.Texts())

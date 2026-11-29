@@ -26,7 +26,7 @@ func TestLineStaging(t *testing.T) {
 	ws := testutil.Workspace(t, repo.Root)
 
 	a, tt, wait := newUI(t, ws, "")
-	r := a.Ws.Repos[0]
+	r := uitest.Repos(a)[0]
 	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	h := git.Change{Kind: git.Unstaged, Code: 'M', Path: "h.txt"}
@@ -46,7 +46,7 @@ func TestLineStaging(t *testing.T) {
 		if d == nil {
 			t.Fatal("没有 diff 标签")
 		}
-		d.DiffModel.SetSelectedLines(text.DiffLineRange{Side: side, Start: from, End: to}, true)
+		uitest.DiffModel(d).SetSelectedLines(text.DiffLineRange{Side: side, Start: from, End: to}, true)
 		tt.Frame()
 	}
 
@@ -60,16 +60,16 @@ func TestLineStaging(t *testing.T) {
 		t.Error("选着行时命令面板里的暂存选中的行应能用")
 	}
 	mustClick(t, tt, "暂存选中的行")
-	wait("暂存 3x", func() bool { return uitest.Idle(r)() && r.Status.Staged == 1 })
-	if got := string(git.Blob(r.Root, "", "h.txt")); got != join("1", "2", "3x", "4", "5", "6", "7", "8", "9", "10") {
+	wait("暂存 3x", func() bool { return uitest.Idle(r)() && uitest.Status(r).Staged == 1 })
+	if got := string(git.Blob(uitest.RepoRoot(r), "", "h.txt")); got != join("1", "2", "3x", "4", "5", "6", "7", "8", "9", "10") {
 		t.Fatalf("索引里是 %q", got)
 	}
-	if !strings.Contains(a.W.Output[len(a.W.Output)-1].Title, "git apply --cached -（h.txt 第 3 行起选中的 1 行）") {
-		t.Errorf("输出栏没记这条命令: %q", a.W.Output[len(a.W.Output)-1].Title)
+	if !strings.Contains(uitest.Output(a)[len(uitest.Output(a))-1].Title, "git apply --cached -（h.txt 第 3 行起选中的 1 行）") {
+		t.Errorf("输出栏没记这条命令: %q", uitest.Output(a)[len(uitest.Output(a))-1].Title)
 	}
 	wait("diff 重读、选择没了", func() bool {
 		d := diffDoc(a, "")
-		return d != nil && len(d.DiffModel.Hunks()) == 2 && app.SelectedLineCount(d) == 0
+		return d != nil && len(uitest.DiffModel(d).Hunks()) == 2 && app.SelectedLineCount(d) == 0
 	})
 	tt.Frame()
 	if shows(tt, "暂存选中的行") {
@@ -79,8 +79,8 @@ func TestLineStaging(t *testing.T) {
 	// 选的都是没改的行：说一声，什么也不跑
 	pick(text.DiffNew, 0, 1)
 	mustClick(t, tt, "暂存选中的行")
-	if !tt.HasText("选中的行里没有改动") || uitest.Ops(r).Busy != "" {
-		t.Errorf("只选了没改的行：toast=%q busy=%q", a.Ws.Toast, uitest.Ops(r).Busy)
+	if !tt.HasText("选中的行里没有改动") || uitest.Busy(r) != "" {
+		t.Errorf("只选了没改的行：toast=%q busy=%q", uitest.Toast(a), uitest.Busy(r))
 	}
 
 	// Esc 取消选择
@@ -107,13 +107,13 @@ func TestLineStaging(t *testing.T) {
 
 	// 已暂存的 diff：取消暂存 3x，索引回到 HEAD，工作区不动
 	a.Ed().OpenDiff(r, git.Change{Kind: git.Staged, Code: 'M', Path: "h.txt"}, true)
-	wait("已暂存的 diff", func() bool { d := diffDoc(a, ""); return d != nil && d.Change.Kind == git.Staged })
+	wait("已暂存的 diff", func() bool { d := diffDoc(a, ""); return d != nil && uitest.Change(d).Kind == git.Staged })
 	pick(text.DiffNew, 2, 2)
 	if !shows(tt, "取消暂存选中的行") || shows(tt, "暂存选中的行") || shows(tt, "丢弃选中的行…") {
 		t.Errorf("已暂存的 diff 那一栏的按钮不对：%q", tt.Texts())
 	}
 	mustClick(t, tt, "取消暂存选中的行")
-	wait("取消暂存 3x", func() bool { return uitest.Idle(r)() && r.Status.Staged == 0 })
+	wait("取消暂存 3x", func() bool { return uitest.Idle(r)() && uitest.Status(r).Staged == 0 })
 	if out := repo.Git("diff", "--cached"); out != "" {
 		t.Fatalf("取消暂存后暂存区应是空的:\n%s", out)
 	}

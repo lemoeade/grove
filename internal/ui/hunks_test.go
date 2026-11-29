@@ -32,7 +32,7 @@ func TestHunkOps(t *testing.T) {
 	ws := testutil.Workspace(t, repo.Root)
 
 	a, tt, wait := newUI(t, ws, "")
-	r := a.Ws.Repos[0]
+	r := uitest.Repos(a)[0]
 	a.Exec("view.git")
 	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
@@ -40,7 +40,7 @@ func TestHunkOps(t *testing.T) {
 	a.Ed().OpenDiff(r, h, true)
 	wait("h.txt 的 diff", func() bool { return diffDoc(a, "") != nil })
 	d := diffDoc(a, "")
-	if n := len(d.DiffModel.Hunks()); n != 2 {
+	if n := len(uitest.DiffModel(d).Hunks()); n != 2 {
 		t.Fatalf("h.txt 应有 2 块改动，有 %d", n)
 	}
 
@@ -70,19 +70,19 @@ func TestHunkOps(t *testing.T) {
 		t.Error("未暂存的 diff 不该有取消暂存这一块")
 	}
 	mustClick(t, tt, "暂存这一块")
-	wait("暂存第 1 块", func() bool { return uitest.Idle(r)() && r.Status.Staged == 1 })
+	wait("暂存第 1 块", func() bool { return uitest.Idle(r)() && uitest.Status(r).Staged == 1 })
 	cached := repo.Git("diff", "--cached", "--", "h.txt")
 	if !strings.Contains(cached, "+第 3 行（改过）") || strings.Contains(cached, "第 30 行（改过）") {
 		t.Fatalf("暂存区里应只有第 1 块:\n%s", cached)
 	}
-	if !strings.Contains(a.W.Output[len(a.W.Output)-1].Title, "git apply --cached -") {
-		t.Errorf("输出栏没记这条命令: %q", a.W.Output[len(a.W.Output)-1].Title)
+	if !strings.Contains(uitest.Output(a)[len(uitest.Output(a))-1].Title, "git apply --cached -") {
+		t.Errorf("输出栏没记这条命令: %q", uitest.Output(a)[len(uitest.Output(a))-1].Title)
 	}
-	wait("未暂存的 diff 重读", func() bool { d := diffDoc(a, ""); return d != nil && len(d.DiffModel.Hunks()) == 1 })
+	wait("未暂存的 diff 重读", func() bool { d := diffDoc(a, ""); return d != nil && len(uitest.DiffModel(d).Hunks()) == 1 })
 
 	// 已暂存的 diff：取消暂存这一块
 	a.Ed().OpenDiff(r, git.Change{Kind: git.Staged, Code: 'M', Path: "h.txt"}, true)
-	wait("已暂存的 diff", func() bool { d := diffDoc(a, ""); return d != nil && d.Change.Kind == git.Staged })
+	wait("已暂存的 diff", func() bool { d := diffDoc(a, ""); return d != nil && uitest.Change(d).Kind == git.Staged })
 	d = diffDoc(a, "")
 	focusNewSide(t, tt, d)
 	viewOf(d).diff.GoToHunk(0)
@@ -91,7 +91,7 @@ func TestHunkOps(t *testing.T) {
 		t.Error("已暂存的 diff 不该有暂存 / 丢弃这一块")
 	}
 	mustClick(t, tt, "取消暂存这一块")
-	wait("取消暂存", func() bool { return uitest.Idle(r)() && r.Status.Staged == 0 })
+	wait("取消暂存", func() bool { return uitest.Idle(r)() && uitest.Status(r).Staged == 0 })
 	if out := repo.Git("diff", "--cached"); out != "" {
 		t.Fatalf("取消暂存后暂存区应是空的:\n%s", out)
 	}
@@ -100,7 +100,7 @@ func TestHunkOps(t *testing.T) {
 	a.Ed().OpenDiff(r, h, true)
 	wait("h.txt 的 diff", func() bool {
 		d := diffDoc(a, "")
-		return d != nil && d.Change.Kind == git.Unstaged && len(d.DiffModel.Hunks()) == 2
+		return d != nil && uitest.Change(d).Kind == git.Unstaged && len(uitest.DiffModel(d).Hunks()) == 2
 	})
 	d = diffDoc(a, "")
 	focusNewSide(t, tt, d)
@@ -130,17 +130,17 @@ func TestHunkOps(t *testing.T) {
 	}
 
 	// ⌥J / ⌥K：下一个 / 上一个改动的文件（预览标签，不堆标签）
-	wait("h.txt 的 diff", func() bool { d := diffDoc(a, ""); return d != nil && d.Rel == "h.txt" })
+	wait("h.txt 的 diff", func() bool { d := diffDoc(a, ""); return d != nil && uitest.Rel(d) == "h.txt" })
 	tabs := len(uitest.Docs(a))
 	tt.Key(wui.Alt, wui.KeyJ)
-	wait("z.txt 的 diff", func() bool { d := diffDoc(a, ""); return d != nil && d.Rel == "z.txt" })
+	wait("z.txt 的 diff", func() bool { d := diffDoc(a, ""); return d != nil && uitest.Rel(d) == "z.txt" })
 	tt.Key(wui.Alt, wui.KeyJ)
 	tt.Frame()
-	if d := a.Ed().CurrentDoc(); d.Rel != "z.txt" || !tt.HasText("已经是最后一个文件") {
-		t.Errorf("到头了应停在 z.txt 并提示: %s %q", d.Rel, tt.Texts())
+	if d := a.Ed().CurrentDoc(); uitest.Rel(d) != "z.txt" || !tt.HasText("已经是最后一个文件") {
+		t.Errorf("到头了应停在 z.txt 并提示: %s %q", uitest.Rel(d), tt.Texts())
 	}
 	tt.Key(wui.Alt, wui.KeyK)
-	wait("回到 h.txt", func() bool { d := a.Ed().CurrentDoc(); return d != nil && d.Rel == "h.txt" })
+	wait("回到 h.txt", func() bool { d := a.Ed().CurrentDoc(); return d != nil && uitest.Rel(d) == "h.txt" })
 	if len(uitest.Docs(a)) > tabs+1 {
 		t.Errorf("一路 ⌥J / ⌥K 开了 %d 个标签", len(uitest.Docs(a))-tabs)
 	}
@@ -186,7 +186,7 @@ func TestDiffFirstHunk(t *testing.T) {
 
 	a, tt, wait := newUI(t, ws, "")
 	uitest.SetFullDiff(a, true)
-	r := a.Ws.Repos[0]
+	r := uitest.Repos(a)[0]
 	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	a.Ed().OpenDiff(r, git.Change{Kind: git.Unstaged, Code: 'M', Path: "p.txt"}, true)

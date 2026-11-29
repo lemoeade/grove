@@ -135,11 +135,11 @@ func TestKeysFollowCustom(t *testing.T) {
 		os.Remove(p)
 		a.Prefs().LoadKeybindings()
 	})
-	r := a.Ws.Repos[0]
+	r := uitest.Repos(a)[0]
 	r0.Write("a.txt", "b\n")
 	r0.Git("add", "a.txt")
 	a.Repos().RefreshRepo(r, app.WhyManual)
-	wait("git status", func() bool { return uitest.Idle(r)() && r.Status.Staged == 1 })
+	wait("git status", func() bool { return uitest.Idle(r)() && uitest.Status(r).Staged == 1 })
 	a.Ed().ShowSidebar(workspace.ModeGit)
 	a.Git().OpenCommit(r)
 	tt.Frame()
