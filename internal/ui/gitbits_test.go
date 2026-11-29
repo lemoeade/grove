@@ -78,8 +78,8 @@ func TestStashFileRows(t *testing.T) {
 		}
 	}
 	rows := a.GitRows()
-	if a.Ws.GitSel < 0 || rows[a.Ws.GitSel].Kind != app.RowStash {
-		t.Errorf("点贮藏应选中它: %d", a.Ws.GitSel)
+	if uitest.GitSel(a) < 0 || rows[uitest.GitSel(a)].Kind != app.RowStash {
+		t.Errorf("点贮藏应选中它: %d", uitest.GitSel(a))
 	}
 	accessCheck(t, tt, "展开的贮藏")
 
@@ -89,8 +89,8 @@ func TestStashFileRows(t *testing.T) {
 	if d == nil || d.Kind != docs.Diff || d.Change.Kind != git.InCommit || d.Change.Path != "新文件.txt" {
 		t.Fatalf("点贮藏里的文件应看它的 Diff: %+v", d)
 	}
-	if rows := a.GitRows(); a.Ws.GitSel < 0 || rows[a.Ws.GitSel].Kind != app.RowStashFile || rows[a.Ws.GitSel].Change.Path != "新文件.txt" {
-		t.Errorf("选中应在贮藏里的文件上: %d", a.Ws.GitSel)
+	if rows := a.GitRows(); uitest.GitSel(a) < 0 || rows[uitest.GitSel(a)].Kind != app.RowStashFile || rows[uitest.GitSel(a)].Change.Path != "新文件.txt" {
+		t.Errorf("选中应在贮藏里的文件上: %d", uitest.GitSel(a))
 	}
 	wait("读 Diff", func() bool { return !d.Loading })
 	if string(d.Raw[1]) != "n\n" {
@@ -102,8 +102,8 @@ func TestStashFileRows(t *testing.T) {
 	if len(r.StashOpen) != 0 || shows(tt, "新文件.txt") {
 		t.Fatalf("再点应收起: %v", r.StashOpen)
 	}
-	if rows := a.GitRows(); a.Ws.GitSel < 0 || rows[a.Ws.GitSel].Kind != app.RowStash {
-		t.Errorf("收起后选中应在贮藏上: %d", a.Ws.GitSel)
+	if rows := a.GitRows(); uitest.GitSel(a) < 0 || rows[uitest.GitSel(a)].Kind != app.RowStash {
+		t.Errorf("收起后选中应在贮藏上: %d", uitest.GitSel(a))
 	}
 	mustClickRow(t, tt, "改了两个")
 	wait("读贮藏的文件", func() bool { return len(r.StashFiles) > 0 })
@@ -309,13 +309,13 @@ func TestGitMultiSelect(t *testing.T) {
 	tt.Frame()
 	click(0, "beta.go")
 	click(wui.Cmd, "notes.md")
-	if a.Ws.GitChosen.Len() != 2 {
-		t.Fatalf("再选两行: %d", a.Ws.GitChosen.Len())
+	if uitest.GitChosen(a).Len() != 2 {
+		t.Fatalf("再选两行: %d", uitest.GitChosen(a).Len())
 	}
 	tt.Key(0, wui.KeyEscape)
 	tt.Frame()
-	if rows := a.GitRows(); a.Ws.GitChosen.Len() != 1 || a.Ws.GitSel < 0 || rows[a.Ws.GitSel].Change.Path != "beta.go" {
-		t.Errorf("Esc 后选着 %d 行（sel %d）", a.Ws.GitChosen.Len(), a.Ws.GitSel)
+	if rows := a.GitRows(); uitest.GitChosen(a).Len() != 1 || uitest.GitSel(a) < 0 || rows[uitest.GitSel(a)].Change.Path != "beta.go" {
+		t.Errorf("Esc 后选着 %d 行（sel %d）", uitest.GitChosen(a).Len(), uitest.GitSel(a))
 	}
 }
 

@@ -118,7 +118,7 @@ Add new problems to the matching section. If a similar entry already exists, upd
   applies the list's rules on top (⇧-click, ⌘-click, double click). Outline rows' contents also use `Clicked()`, so clicking an outline row moves focus to the editor; to focus the outline, click the empty area below the list.
 - A List doesn't fire `Changed` when you click a row that is already the only selected one, with or without modifiers. Consequently:
   - "Click again to go back" can't rely on `Changed`. A single click / ↑↓ on a worktree row shows its history (`viewWorktree`, without switching); Return / `RowDoubleClicked` opens it in the workspace;
-    going back is the "Show Branch History" menu item or the pill's × (`ClearRefHistory` also releases `gitWt`).
+    going back is the "Show Branch History" menu item or the pill's × (`ClearRefHistory` also releases `Git.wt`).
   - ⌥-clicking a file row opens it to the side by checking `c.Modifiers()&wui.Alt` in the frame where `Changed()` fires, so ⌥-clicking a row that is already the only selected one does nothing (use ⌥Return or the context menu).
     The list's own Return submit is `Shortcut(0, KeyEnter)`, which matches modifiers exactly, so ⌥Return isn't treated as a plain Return; it needs its own `FileList.OnShortcut(c, wui.Alt, wui.KeyEnter, …)`.
   - The title row of a compare section (`compareRow` in `ui/history.go`) toggles expansion with its own `Clicked()`. Both a double click and Return make the list report `Submitted`, and the first click of a double click has already toggled once,
@@ -133,11 +133,11 @@ Add new problems to the matching section. If a similar entry already exists, upd
   without ⇧ it clears `own`; with ⇧ and `own` set it reselects from the app's anchor via `extendFrom`. Other places should also change the selection through `chooseOnly`.
 - The file tree's list has `MenuKeepsSelection` on: without it, right-clicking a row first acts as a click (changes the selection and previews that row). Multi-selection menus use `a.MenuRows(row)` to decide whether to act on the whole selection or only that row;
   right-clicking an unselected row selects it via `a.MenuSelect(i)` in the menu callback (without previewing).
-- The Git sidebar's cursor `GitSel` and its selection set `GitChosen` must be updated together. The List has `Selection = &a.GitChosen`, so on clicks and arrow keys mygo changes both;
-  when the app moves the row itself (following the current tab, skipping group headers, Esc collapsing a multi-selection) it goes through `a.chooseGit(rows, i)`. If only `GitSel` changes, the highlight, which Diffs Return opens (`ChosenChanges`)
+- The Git sidebar's cursor `Workspace.Git.Sel` and its selection set `Git.Chosen` must be updated together. The List has `Selection = a.ChangeSelection()`, so on clicks and arrow keys mygo changes both;
+  when the app moves the row itself (following the current tab, skipping group headers, Esc collapsing a multi-selection) it goes through `a.chooseGit(rows, i)`. If only `Git.Sel` changes, the highlight, which Diffs Return opens (`ChosenChanges`)
   and whether a right-click counts as multi-selection (`MenuChanges`) all still follow the old row. Tests select rows programmatically with `pickGit(a, i)`.
 - `OnShortcut` on a list receives keys before a text field inside a row: a key goes to the innermost element on the focus chain that registered it, so Esc and ⌫ on a list get there before the commit box's or search box's own handlers.
-  Register list-level keys only when the list itself has focus (`Focused(c)`, not `FocusWithin`) and actually needs them: the Git sidebar's Esc requires `GitChosen.Len() > 1`; the search results' ⌘↩ / ⌫ require `s.List.Focused(c)`.
+  Register list-level keys only when the list itself has focus (`Focused(c)`, not `FocusWithin`) and actually needs them: the Git sidebar's Esc requires `Git.Chosen.Len() > 1`; the search results' ⌘↩ / ⌫ require `s.List.Focused(c)`.
 - When a button or context menu in a List row changes the rows, wait until the list has been built. `rowButton` runs its callback synchronously when pressed during the build, but mygo's `List` then keeps calling
   `Key` / `Label` with the row count from the start of the build, and if `Rows` has shrunk it crashes out of range. The search results' "Replace This Match" / "Dismiss" are handed to `do` and run after `sideList` returns; `Key` / `Label` also bounds-check the index.
   Actions that don't change rows, like opening a tab or copying, don't need to wait.

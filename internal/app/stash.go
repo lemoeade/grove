@@ -60,10 +60,10 @@ func (a *App) StashDrop(r *Repo, s git.Stash) {
 
 // StashFileRows 是右键贮藏里的文件 cr 时“应用”管哪些文件（见 actOn）：它在两行以上的选中里，就是选中的、同一条贮藏里的文件；不然只有它。
 func (a *App) StashFileRows(cr ChangeRow) []git.Change {
-	return actOn(cr.Change, a.Ws.GitChosen.Has(cr.Key()), func() []git.Change {
+	return actOn(cr.Change, a.Ws.Git.Chosen.Has(cr.Key()), func() []git.Change {
 		var out []git.Change
 		for _, o := range a.GitRows() {
-			if o.Kind == RowStashFile && o.Repo == cr.Repo && o.Stash.Hash == cr.Stash.Hash && a.Ws.GitChosen.Has(o.Key()) {
+			if o.Kind == RowStashFile && o.Repo == cr.Repo && o.Stash.Hash == cr.Stash.Hash && a.Ws.Git.Chosen.Has(o.Key()) {
 				out = append(out, o.Change)
 			}
 		}
@@ -113,7 +113,7 @@ func (a *App) ApplyStashFiles(r *Repo, files []git.Change) {
 // ToggleStash 展开 / 收起 Git 栏里的一条贮藏（点它、回车、点箭头、右键）：展开时在后台读它改了哪些文件（只读，读过的不再读），
 // 下面一行一个；一个仓库可以同时展开好几条。Git 栏的选中停到这条贮藏上（点它的时候列表也在选它，别抢回去）。
 func (a *App) ToggleStash(r *Repo, s git.Stash) {
-	a.Ws.gitWt, a.Ws.gitStash, a.Ws.gitStashDoc = "", s.Hash, a.CurrentDoc()
+	a.Ws.Git.wt, a.Ws.Git.stash, a.Ws.Git.stashDoc = "", s.Hash, a.CurrentDoc()
 	if r.StashOpen[s.Hash] {
 		delete(r.StashOpen, s.Hash)
 		a.syncChangeSel()

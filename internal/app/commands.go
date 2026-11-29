@@ -448,15 +448,9 @@ func buildCommands() []*Command {
 				return d != nil && d.Buf != nil && HunkAt(DocHunks(d), d.CaretPos().Line, d.Buf.LineCount()) >= 0
 			},
 			Run: func(a *App) { d := a.CurrentDoc(); a.TogglePeek(d, d.CaretPos().Line) }},
-		&Command{ID: "commit", Title: "提交", Mods: cmd, Key: ui.KeyEnter, Context: CommitBox},
-		&Command{ID: "search.replaceOne", Title: "替换选中的一处 / 文件", Mods: cmd, Key: ui.KeyEnter, Context: SearchList},
-		&Command{ID: "search.dismiss", Title: "排除选中的一处 / 文件", Key: ui.KeyBackspace, Context: SearchList},
-		// Git 栏的列表有焦点时由列表自己接键（ui/gitbar.go），作用于选中的变更；Run 也给命令面板
-		&Command{ID: "changes.toggleStage", Title: "暂存 / 取消暂存选中的变更", Key: ui.KeySpace, Context: GitList,
-			Enabled: func(a *App) bool { return a.CanToggleStage(a.KeyChanges()) }, Run: (*App).ToggleStageChosen},
-		&Command{ID: "changes.discard", Title: "丢弃选中的改动…", Mods: cmd, Key: ui.KeyBackspace, Context: GitList,
-			Enabled: func(a *App) bool { return CountChanges(a.KeyChanges(), CanStage) > 0 }, Run: (*App).DiscardChosen},
 	)
+	cs = append(cs, searchKeyCommands()...)
+	cs = append(cs, gitPanelKeyCommands()...)
 	cs = append(cs, treeKeyCommands()...)
 	cs = append(cs, editorCommands(cs)...)
 	// 当前仓库是普通文件夹（不是 Git 仓库）时 git 命令都不能用；刷新、取消、全部抓取 / 拉取 / 停止不看当前仓库，

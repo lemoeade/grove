@@ -150,18 +150,18 @@ type WtExpand struct {
 
 // WtExpanded 是 Git 栏里展开着的是仓库 r 的工作树 w。
 func (a *App) WtExpanded(r *Repo, w Worktree) bool {
-	return a.Ws.WtExp != nil && a.Ws.WtExp.Repo == r && a.Ws.WtExp.Path == w.Path
+	return a.Ws.Git.WtExp != nil && a.Ws.Git.WtExp.Repo == r && a.Ws.Git.WtExp.Path == w.Path
 }
 
 // ExpandWorktree 展开 Git 栏里的工作树 w（收起别的），在后台读它比主分支多出的改动（main...分支，只读）。
 // 主工作树、bare、目录没了的、没有 HEAD 的只展开不读。
 func (a *App) ExpandWorktree(r *Repo, w Worktree) {
 	base := wtBase(r)
-	if a.WtExpanded(r, w) && a.Ws.WtExp.Head == w.Head && a.Ws.WtExp.Base == base {
+	if a.WtExpanded(r, w) && a.Ws.Git.WtExp.Head == w.Head && a.Ws.Git.WtExp.Base == base {
 		return
 	}
 	x := &WtExpand{Repo: r, Path: w.Path, Head: w.Head, Base: base}
-	a.Ws.WtExp = x
+	a.Ws.Git.WtExp = x
 	if w.Main || w.Bare || w.Prunable || w.Head == "" || base == "" {
 		return
 	}
@@ -175,7 +175,7 @@ func (a *App) ExpandWorktree(r *Repo, w Worktree) {
 		_, fs, n, err := git.BranchFiles(ctx, root, base, w.Head)
 		return branchFiles{fs, n}, err
 	}, func(b branchFiles, err error) {
-		if a.Ws.WtExp != x || r.gone() { // scope 取消（仓库移除了）也在这里返回
+		if a.Ws.Git.WtExp != x || r.gone() { // scope 取消（仓库移除了）也在这里返回
 			return
 		}
 		fs, n := b.fs, b.n
@@ -189,7 +189,7 @@ func (a *App) ExpandWorktree(r *Repo, w Worktree) {
 // ToggleWorktree 展开 / 收起工作树 w（回车、点已经展开的那行）。
 func (a *App) ToggleWorktree(r *Repo, w Worktree) {
 	if a.WtExpanded(r, w) {
-		a.Ws.WtExp = nil
+		a.Ws.Git.WtExp = nil
 		return
 	}
 	a.ExpandWorktree(r, w)
@@ -198,7 +198,7 @@ func (a *App) ToggleWorktree(r *Repo, w Worktree) {
 // ReviewWorktree 是"审查"：展开工作树 w，在主区开它比主分支多出的第一个文件的 Diff（main...分支）；还在读就读完再开。
 func (a *App) ReviewWorktree(r *Repo, w Worktree) {
 	a.ExpandWorktree(r, w)
-	x := a.Ws.WtExp
+	x := a.Ws.Git.WtExp
 	if x.Loading {
 		x.review = true
 		return
@@ -277,7 +277,7 @@ func (a *App) StepNeedsYou(d int) {
 		return
 	}
 	i := slices.IndexFunc(ns, func(n NeedYou) bool {
-		return a.Ws.WtExp != nil && a.Ws.WtExp.Repo == n.Repo && a.Ws.WtExp.Path == n.Wt.Path
+		return a.Ws.Git.WtExp != nil && a.Ws.Git.WtExp.Repo == n.Repo && a.Ws.Git.WtExp.Path == n.Wt.Path
 	})
 	switch {
 	case i < 0 && d < 0:
@@ -308,9 +308,9 @@ func (a *App) GoToWorktree(r *Repo, w Worktree) {
 	if i < 0 {
 		return
 	}
-	a.Ws.GitSel, a.Ws.gitPrev = i, i
+	a.Ws.Git.Sel, a.Ws.Git.prev = i, i
 	a.chooseGit(rows, i)
-	a.Ws.gitWt, a.Ws.gitWtDoc = w.Path, a.CurrentDoc()
+	a.Ws.Git.wt, a.Ws.Git.wtDoc = w.Path, a.CurrentDoc()
 	a.ListDo(ListChanges, ScrollCenter, i)
 	a.UseRepo(r)
 }
@@ -337,11 +337,11 @@ func (a *App) Now() time.Time { return a.now() }
 // 打开时按会话里的 WtOpen 恢复各仓库的展开，展开着的重算状态、接上监听。选中落在没了的行上的跟着清掉（syncChangeSel）。
 func (a *App) syncShownGroups() {
 	s := &a.W.Shared.Settings
-	wt, st := s.ShowWorktrees != a.Ws.wtShowOn, s.ShowStashes != a.Ws.stashShowOn
-	a.Ws.wtShowOn, a.Ws.stashShowOn = s.ShowWorktrees, s.ShowStashes
+	wt, st := s.ShowWorktrees != a.Ws.Git.wtShowOn, s.ShowStashes != a.Ws.Git.stashShowOn
+	a.Ws.Git.wtShowOn, a.Ws.Git.stashShowOn = s.ShowWorktrees, s.ShowStashes
 	if wt {
 		if !s.ShowWorktrees {
-			a.Ws.WtExp = nil
+			a.Ws.Git.WtExp = nil
 			a.clearRefHistories(nil)
 		}
 		for _, r := range a.Ws.Repos {

@@ -99,7 +99,7 @@ func gitView(a *app.App, c *wui.Context) {
 			a.OnChangeSelected(true)
 		}
 		// Esc 只在列表自己有焦点、选了好几行时收回多选：焦点在行里的提交框上时 Esc 归提交框（收起空的提交框）
-		if a.Ws.GitChosen.Len() > 1 && wsOf(a).changeList.Focused(c) {
+		if a.Ws.Git.Chosen.Len() > 1 && wsOf(a).changeList.Focused(c) {
 			wsOf(a).changeList.OnShortcut(c, 0, wui.KeyEscape, a.ClearGitChosen)
 		}
 		if wsOf(a).changeList.Focused(c) { // ← → 收起 / 展开未跟踪目录；焦点在提交框上时归提交框

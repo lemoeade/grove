@@ -425,9 +425,9 @@ func TestScreenshotGitBar(t *testing.T) {
 	r := a.Ws.Repos[0]
 	r.CommitMsg = "Paginate users, add token refresh"
 	ch := r.Status.Changes[0]
-	a.Ws.GitSel = slices.IndexFunc(a.GitRows(), func(cr app.ChangeRow) bool {
+	uitest.SetGitSel(a, slices.IndexFunc(a.GitRows(), func(cr app.ChangeRow) bool {
 		return cr.Kind == app.RowChange && cr.Repo == r && cr.Change.Path == ch.Path && cr.Change.Kind == ch.Kind
-	})
+	}))
 	a.OpenDiff(r, ch, false)
 	wait("diff 和历史", func() bool { d := a.CurrentDoc(); return d != nil && !d.Loading && r.Hist.Loaded })
 	writeShot(t, tt, dir, "gitbar.png")
@@ -520,9 +520,9 @@ func TestScreenshotHunksHistory(t *testing.T) {
 	a.SetAmend(r, true)
 	wait("上一次提交的信息", func() bool { return r.CommitMsg == "加刷新令牌接口" })
 	ch := r.Status.Changes[0]
-	a.Ws.GitSel = slices.IndexFunc(a.GitRows(), func(cr app.ChangeRow) bool {
+	uitest.SetGitSel(a, slices.IndexFunc(a.GitRows(), func(cr app.ChangeRow) bool {
 		return cr.Kind == app.RowChange && cr.Repo == r && cr.Change.Path == ch.Path && cr.Change.Kind == ch.Kind
-	})
+	}))
 	a.OpenDiff(r, ch, true)
 	wait("diff 和历史", func() bool { d := diffDoc(a, ""); return d != nil && !d.Loading && r.Hist.Loaded })
 	focusNewSide(t, tt, diffDoc(a, ""))
@@ -913,7 +913,7 @@ func TestScreenshotWorktrees(t *testing.T) {
 	a.ShowWorktreeHistory(r, searchW)
 	a.ExpandWorktree(r, searchW)
 	wait("wt/search 的历史和 main...wt/search", func() bool {
-		return r.Hist.Loaded && !r.Hist.Loading && tt.HasText("搜索：按词查") && a.Ws.WtExp != nil && !a.Ws.WtExp.Loading
+		return r.Hist.Loaded && !r.Hist.Loading && tt.HasText("搜索：按词查") && uitest.GitWtExp(a) != nil && !uitest.GitWtExp(a).Loading
 	})
 	writeShot(t, tt, dir, "worktrees.png")
 	tt.SetDark(true)

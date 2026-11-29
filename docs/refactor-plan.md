@@ -434,7 +434,9 @@ PROBLEMS selection `Sel`; anchoring, dropping a server's problems and replacing 
 `showDefs` / `askRename` / `askActions`; `palettecommands.go`). filetree (`Workspace.Tree TreeState`: filter, cursor `Sel` and
 multi-select `Chosen`, clicks and drags, hidden-files state, file undo, copied files, the name being typed, row cache and
 tips; the hover / focus / drag reports moved from `frame.go` to `tree.go`; `treecommands.go`). ui tests read it through
-`uitest.TreeSel` / `TreeChosen` / …, which took 87 field references out of the tests.
+`uitest.TreeSel` / `TreeChosen` / …, which took 87 field references out of the tests. gitpanel, workspace part (`Workspace.Git GitPanel`: selection and
+multi-select, the selection parked on a worktree / stash / untracked directory, the expanded worktree, where the selection
+lands after an action, the last applied show toggles; `gitcommands.go` holds the commit box and change-list keys).
 
 **Phase 3 progress**: frames run in three phases (`BeginFrame` / `EndFrame` / `AfterFrame`). Every modal is one item on the
 window's dialog stack (`Window.dialogs`; `ShowDialog` / `Dismiss` / `Top[T]`), which replaces the per-dialog "open"

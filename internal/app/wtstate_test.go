@@ -149,12 +149,12 @@ func TestWtExpandAndNeedsYou(t *testing.T) {
 		t.Fatalf("下一个后应展开 %s", first.Branch)
 	}
 	rows := a.GitRows()
-	if a.Ws.GitSel < 0 || rows[a.Ws.GitSel].Kind != RowWorktree || rows[a.Ws.GitSel].Wt.Path != first.Path {
-		t.Fatalf("下一个后应选中 %s：%d", first.Branch, a.Ws.GitSel)
+	if a.Ws.Git.Sel < 0 || rows[a.Ws.Git.Sel].Kind != RowWorktree || rows[a.Ws.Git.Sel].Wt.Path != first.Path {
+		t.Fatalf("下一个后应选中 %s：%d", first.Branch, a.Ws.Git.Sel)
 	}
-	wait("读 main...分支", func() bool { return !a.Ws.WtExp.Loading })
+	wait("读 main...分支", func() bool { return !a.Ws.Git.WtExp.Loading })
 	want := map[string]string{"feat": "feat.txt", "fix": "fix.txt"}[first.Branch]
-	if x := a.Ws.WtExp; x.Err != nil || x.Commits != 1 || len(x.Files) != 1 || x.Files[0].Path != want {
+	if x := a.Ws.Git.WtExp; x.Err != nil || x.Commits != 1 || len(x.Files) != 1 || x.Files[0].Path != want {
 		t.Fatalf("main...%s 应只有 %s：%+v", first.Branch, want, x)
 	}
 	rows = a.GitRows()

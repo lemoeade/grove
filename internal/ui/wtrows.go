@@ -86,7 +86,7 @@ func shortDur(d time.Duration) string {
 func wtSummaryRow(a *app.App, row wui.ListRow, cr app.ChangeRow, g *gitFrame) {
 	c := row.Context
 	t := c.Theme()
-	r, w, x := cr.Repo, cr.Wt, a.Ws.WtExp
+	r, w, x := cr.Repo, cr.Wt, a.Ws.Git.WtExp
 	el := wui.Row(c).Height(36).Padding(0, 6, 0, 48).Gap(8).AlignItems(wui.Center)
 	if el.Hovered() {
 		a.HoverGitRow(row.Index)

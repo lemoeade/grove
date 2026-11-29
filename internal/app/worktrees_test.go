@@ -137,7 +137,7 @@ func TestRepoWorktrees(t *testing.T) {
 	}
 	rows = a.GitRows()
 	pickGit(a, slices.IndexFunc(rows, func(cr ChangeRow) bool { return cr.Kind == RowChange && cr.Repo == mr }))
-	a.Ws.gitHover = -1
+	a.Ws.Git.hover = -1
 	a.OnChangeSelected(false)
 	wait("回到自己的历史", func() bool { return mr.Hist.Loaded && !mr.Hist.Loading })
 	if h.RefPath != "" || len(h.Commits) != 1 || h.Commits[0].Subject != "初始" {

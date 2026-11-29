@@ -16,7 +16,6 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/docs"
@@ -244,22 +243,9 @@ type Workspace struct {
 	olCache olCache // 快速打开"名字@符号"读的没开着的文件的大纲（palettesym.go）
 	taskVer int     // 哪个仓库的 Tasks 重扫了就加一（面板 "!" 跟着重算）
 
-	// 列表
-	GitSel      int       // Git 栏里选中的行，-1 为无
-	gitPrev     int       // 上一次选中的行，用来判断键盘是往上还是往下走
-	gitWt       string    // Git 栏的选中停在这个工作树上（路径），空为没有
-	gitWtDoc    *docs.Doc // 停上去时的当前标签：换了标签选中就跟着标签走
-	gitStash    string    // Git 栏的选中停在这条贮藏上（Stash.Hash），空为没有；和 gitWt 一样跟着 gitStashDoc
-	gitStashDoc *docs.Doc
-	gitDir      ChangeKey // Git 栏的选中停在这个未跟踪目录上（它那行的 Key），空为没有；和 gitStash 一样跟着 gitDirDoc
-	gitDirDoc   *docs.Doc
-	gitHover    int                     // 这一帧指针所在的行，用来区分点击和键盘移动
-	WtExp       *WtExpand               // Git 栏里展开着的工作树（wtstate.go），nil 为没有
-	GitChosen   ui.Selection[ChangeKey] // Git 栏里选中的行（⌘点、⇧点、⌘A 多选），见 ChosenChanges；单选时就是 GitSel 那行
-	Peek        Peek                    // 编辑器里就地看的那块改动（peek.go），一次只开一张
-	gitMulti    bool                    // 选着好几行（点击不预览），只要当前标签还是 gitMultiDoc 就留着，见 syncChangeSel
-	gitMultiDoc *docs.Doc
-	gitAfter    gitAfter // 暂存 / 取消暂存 / 丢弃了选中的行之后，那行没了时选中落到哪（gitchosen.go）
+	// Git 栏（changes.go）
+	Git  GitPanel
+	Peek Peek // 编辑器里就地看的那块改动（peek.go），一次只开一张
 
 	// 侧栏文件树（tree.go）
 	Tree TreeState
@@ -267,9 +253,7 @@ type Workspace struct {
 	ready    *readyLog          // 启动计时还在等的几步（ready.go），打过就是 nil
 	listReqs map[ListID]ListReq // 等着界面做的列表请求（lists.go）
 
-	wtShowOn    bool                   // 上次套上的"在 Git 栏显示工作树"（syncShownGroups 比它认出开关变了）
-	stashShowOn bool                   // 上次套上的"在 Git 栏显示贮藏"
-	autoVer     map[*docs.Doc]autoSave // "停手后自动保存"：每个改过的文件最后一次改动
+	autoVer map[*docs.Doc]autoSave // "停手后自动保存"：每个改过的文件最后一次改动
 
 	// 侧栏搜索页；快速打开和命令面板
 	Search  SearchState
@@ -380,13 +364,13 @@ func newApp(wsPath string, roots []string, st workspace.State, w *Window) *App {
 		w.ownStore = workspace.NewStore("", st) // 没有注册表（测试）：别的工作区的会话从这份接着存
 	}
 	a.Ws.Added, a.Ws.Hidden = slices.Clone(st.Added), slices.Clone(st.Hidden) // 老版本顶层的（那时不分工作区）
-	a.Ws.DocSel, a.Ws.GitSel, a.Ws.gitPrev, a.Ws.gitHover = -1, -1, -1, -1
+	a.Ws.DocSel = -1
+	a.Ws.Git.init(st.Settings.ShowWorktrees, st.Settings.ShowStashes)
 	a.Ws.Tree.init(st.Settings.Exclude)
 	a.Ws.Probs.init()
 	a.Ws.Hist.init()
 	a.Ws.Search.init()
 	a.Editors()
-	a.Ws.wtShowOn, a.Ws.stashShowOn = st.Settings.ShowWorktrees, st.Settings.ShowStashes
 	if wsPath == "" {
 		return a
 	}

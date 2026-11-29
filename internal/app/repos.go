@@ -94,7 +94,7 @@ func (a *App) removeRepo(r *Repo) {
 	a.dropProblems(r.Root)
 	a.lspDropRoot(r.Root)
 	a.Ws.Tree.clearChosen()
-	a.Ws.GitChosen.Clear()
+	a.Ws.Git.clearChosen()
 	if j := slices.Index(a.Ws.Added, r.Root); j >= 0 {
 		a.Ws.Added = slices.Delete(a.Ws.Added, j, j+1)
 	} else if !slices.Contains(a.Ws.Hidden, r.Root) {

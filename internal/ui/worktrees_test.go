@@ -194,10 +194,10 @@ func TestWorktreeKeys(t *testing.T) {
 	selRow := func() app.ChangeRow {
 		t.Helper()
 		rows := a.GitRows()
-		if a.Ws.GitSel < 0 || a.Ws.GitSel >= len(rows) {
-			t.Fatalf("Git 栏没有选中行（%d）", a.Ws.GitSel)
+		if uitest.GitSel(a) < 0 || uitest.GitSel(a) >= len(rows) {
+			t.Fatalf("Git 栏没有选中行（%d）", uitest.GitSel(a))
 		}
-		return rows[a.Ws.GitSel]
+		return rows[uitest.GitSel(a)]
 	}
 	onWt := func(what string, w app.Worktree) {
 		t.Helper()
@@ -231,7 +231,7 @@ func TestWorktreeKeys(t *testing.T) {
 	accessCheck(t, tt, "选中工作树的行")
 
 	// 选中就展开：下面是摘要（不停）和 main...wt/feat 的文件 b.txt；再 ↓ 停在那个文件上，开它的 Diff
-	wait("读 main...wt/feat", func() bool { return a.WtExpanded(pr, w1) && !a.Ws.WtExp.Loading })
+	wait("读 main...wt/feat", func() bool { return a.WtExpanded(pr, w1) && !uitest.GitWtExp(a).Loading })
 	tt.Frame()
 	tt.Key(0, wui.KeyDown)
 	wait("↓ 到展开的工作树的文件", func() bool {

@@ -90,9 +90,9 @@ func TestStashApplyFiles(t *testing.T) {
 	a.RefreshRepo(r, WhyManual)
 	wait("读状态", idle(r))
 	ka, kb := stashFileRow(t, a, "a.txt"), stashFileRow(t, a, "b.txt")
-	a.Ws.GitChosen.Clear()
-	a.Ws.GitChosen.Add(ka.Key())
-	a.Ws.GitChosen.Add(kb.Key())
+	a.Ws.Git.Chosen.Clear()
+	a.Ws.Git.Chosen.Add(ka.Key())
+	a.Ws.Git.Chosen.Add(kb.Key())
 	files = a.StashFileRows(kb)
 	if len(files) != 2 {
 		t.Fatalf("多选两个：%+v", files)
@@ -106,8 +106,8 @@ func TestStashApplyFiles(t *testing.T) {
 		t.Errorf("Toast %q", a.Ws.Toast)
 	}
 	// 不在选中里的行：只管它自己
-	a.Ws.GitChosen.Clear()
-	a.Ws.GitChosen.Add(ka.Key())
+	a.Ws.Git.Chosen.Clear()
+	a.Ws.Git.Chosen.Add(ka.Key())
 	if files := a.StashFileRows(kb); len(files) != 1 || files[0].Path != "b.txt" {
 		t.Errorf("右键没选中的行：%+v", files)
 	}

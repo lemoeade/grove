@@ -76,13 +76,13 @@ func TestChangeRowActions(t *testing.T) {
 	}
 
 	// 暂存 → 已暂存组；点按钮不开 Diff、不改选中
-	sel := a.Ws.GitSel
+	sel := uitest.GitSel(a)
 	hover("alpha.txt")
 	mustClick(t, tt, "暂存")
 	wait("暂存", func() bool { return uitest.Idle(ra)() && kindOf(ra, "alpha.txt") == git.Staged })
 	tt.Frame()
-	if len(a.Ws.Docs) != 0 || a.Ws.GitSel != sel {
-		t.Errorf("点暂存开了 %d 个标签、选中 %d → %d", len(a.Ws.Docs), sel, a.Ws.GitSel)
+	if len(a.Ws.Docs) != 0 || uitest.GitSel(a) != sel {
+		t.Errorf("点暂存开了 %d 个标签、选中 %d → %d", len(a.Ws.Docs), sel, uitest.GitSel(a))
 	}
 	hover("alpha.txt")
 	buttons("已暂存的行", []string{"在编辑器中打开", "取消暂存"}, []string{"暂存", "丢弃改动…", "删除文件…"})
@@ -134,10 +134,10 @@ func TestChangeRowActions(t *testing.T) {
 	tt.Key(0, wui.KeySpace)
 	wait("空格取消暂存", func() bool { return uitest.Idle(rb)() && kindOf(rb, "beta.go") == git.Unstaged })
 	tt.Frame()
-	if rows := a.GitRows(); a.Ws.GitSel < 0 || a.Ws.GitSel >= len(rows) {
-		t.Errorf("空格之后没有选中了: %d", a.Ws.GitSel)
+	if rows := a.GitRows(); uitest.GitSel(a) < 0 || uitest.GitSel(a) >= len(rows) {
+		t.Errorf("空格之后没有选中了: %d", uitest.GitSel(a))
 	}
-	t.Logf("空格之后选中 %d", a.Ws.GitSel)
+	t.Logf("空格之后选中 %d", uitest.GitSel(a))
 	if err := clickRow(tt, "beta.go"); err != nil {
 		t.Fatal(err)
 	}

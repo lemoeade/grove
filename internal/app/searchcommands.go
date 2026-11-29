@@ -24,3 +24,12 @@ func searchMenuCommands() []*Command {
 			Enabled: func(a *App) bool { return a.Ws.Search.CanOpenSearchEditor() }, Run: (*App).OpenSearchEditor},
 	}
 }
+
+// searchKeyCommands 是搜索结果列表有焦点时的键（列表自己接，这里登记给快捷键文档）。
+func searchKeyCommands() []*Command {
+	cmd := ui.Cmd
+	return []*Command{
+		{ID: "search.replaceOne", Title: "替换选中的一处 / 文件", Mods: cmd, Key: ui.KeyEnter, Context: SearchList},
+		{ID: "search.dismiss", Title: "排除选中的一处 / 文件", Key: ui.KeyBackspace, Context: SearchList},
+	}
+}

@@ -301,3 +301,15 @@ func TreeEdit(a *app.App) *app.TreeEdit { return a.Ws.Tree.Edit }
 
 // TreeFilter 是文件树筛选框里的字。
 func TreeFilter(a *app.App) string { return a.Ws.Tree.Filter }
+
+// GitSel 是 Git 栏里选中的行，-1 为无。
+func GitSel(a *app.App) int { return a.Ws.Git.Sel }
+
+// SetGitSel 把 Git 栏的选中放到第 i 行。
+func SetGitSel(a *app.App, i int) { a.Ws.Git.Sel = i }
+
+// GitChosen 是 Git 栏里选中的多行。
+func GitChosen(a *app.App) *wui.Selection[app.ChangeKey] { return &a.Ws.Git.Chosen }
+
+// GitWtExp 是 Git 栏里展开着的工作树，nil 为没有。
+func GitWtExp(a *app.App) *app.WtExpand { return a.Ws.Git.WtExp }

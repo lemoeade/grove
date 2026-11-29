@@ -1,10 +1,6 @@
 package app
 
-import (
-	"github.com/egoist/mygo/ui"
-
-	"github.com/lemoeade/grove/internal/workspace"
-)
+import "github.com/lemoeade/grove/internal/workspace"
 
 // 控件绑定：立即模式的控件每帧要一个地址不变的值来改——输入框改字、开关切换、列表随键盘和点击改选中——
 // 这些值是应用的状态，界面从这里（和 SearchInputs）拿它们的指针交给控件，改完调对应的"变了"方法
@@ -16,7 +12,7 @@ func (a *App) ListSel(l ListID, r *Repo) *int {
 	case ListFiles:
 		return a.Ws.Tree.selRef()
 	case ListChanges:
-		return &a.Ws.GitSel
+		return a.Ws.Git.selRef()
 	case ListHistory:
 		return r.Hist.selRef()
 	case ListAllHist:
@@ -32,9 +28,6 @@ func (a *App) ListSel(l ListID, r *Repo) *int {
 	}
 	panic("app: ListSel: 不认识的列表")
 }
-
-// ChangeSelection 是 Git 栏里选中的多行。
-func (a *App) ChangeSelection() *ui.Selection[ChangeKey] { return &a.Ws.GitChosen }
 
 // HistQueryInput 是右栏历史搜索框里的字（变了调 HistQueryChanged）。
 func (a *App) HistQueryInput() *string { return a.Ws.Hist.queryRef() }

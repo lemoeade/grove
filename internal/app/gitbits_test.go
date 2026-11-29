@@ -14,7 +14,7 @@ import (
 
 // pickGit 像列表那样把 Git 栏的选中换成第 i 行（单击、方向键）：光标和选中都是它。
 func pickGit(a *App, i int) {
-	a.Ws.GitSel = i
+	a.Ws.Git.Sel = i
 	a.chooseGit(a.GitRows(), i)
 }
 
@@ -57,14 +57,14 @@ func TestStashExpand(t *testing.T) {
 
 	// 键盘走上来：只停住、不展开
 	pickGit(a, i)
-	a.Ws.gitHover = -1
+	a.Ws.Git.hover = -1
 	a.OnChangeSelected(false)
-	if len(r.StashOpen) != 0 || a.Ws.GitSel != i {
-		t.Fatalf("键盘走到贮藏上不该展开: open %v sel %d", r.StashOpen, a.Ws.GitSel)
+	if len(r.StashOpen) != 0 || a.Ws.Git.Sel != i {
+		t.Fatalf("键盘走到贮藏上不该展开: open %v sel %d", r.StashOpen, a.Ws.Git.Sel)
 	}
 	a.syncChangeSel()
-	if a.Ws.GitSel != i {
-		t.Errorf("选中应停在贮藏上: %d", a.Ws.GitSel)
+	if a.Ws.Git.Sel != i {
+		t.Errorf("选中应停在贮藏上: %d", a.Ws.Git.Sel)
 	}
 	// 回车展开：先是"读取中…"
 	a.OnChangeSelected(true)
@@ -86,21 +86,21 @@ func TestStashExpand(t *testing.T) {
 	if !slices.Equal(paths, []string{"a.txt", "new.txt"}) {
 		t.Fatalf("贮藏下面的文件: %q", paths)
 	}
-	if a.Ws.GitSel != i {
-		t.Errorf("展开后选中还应在贮藏上: %d", a.Ws.GitSel)
+	if a.Ws.Git.Sel != i {
+		t.Errorf("展开后选中还应在贮藏上: %d", a.Ws.Git.Sel)
 	}
 
 	// 单击贮藏里的文件：预览 Diff（InCommit，和贮藏时的 HEAD 比），选中跟着它
 	pickGit(a, i+2)
-	a.Ws.gitHover = i + 2
+	a.Ws.Git.hover = i + 2
 	a.OnChangeSelected(false)
 	d := a.CurrentDoc()
 	if d == nil || d.Kind != docs.Diff || d.Change.Kind != git.InCommit || d.Change.Path != "new.txt" || d.Pinned {
 		t.Fatalf("应在预览里看 new.txt: %+v", d)
 	}
 	a.syncChangeSel()
-	if a.Ws.GitSel != i+2 {
-		t.Errorf("选中应跟着贮藏里的文件: %d", a.Ws.GitSel)
+	if a.Ws.Git.Sel != i+2 {
+		t.Errorf("选中应跟着贮藏里的文件: %d", a.Ws.Git.Sel)
 	}
 
 	// 空的贮藏：再展开另一条（先开的那条还开着），写一句
@@ -282,11 +282,11 @@ func TestCompareCommits(t *testing.T) {
 func chooseGitRows(t *testing.T, a *App, paths ...string) {
 	t.Helper()
 	rows := a.GitRows()
-	a.Ws.GitChosen.Clear()
+	a.Ws.Git.Chosen.Clear()
 	for _, p := range paths {
 		i := rowIndex(t, rows, p)
-		a.Ws.GitChosen.Add(rows[i].Key())
-		a.Ws.GitSel = i
+		a.Ws.Git.Chosen.Add(rows[i].Key())
+		a.Ws.Git.Sel = i
 	}
 }
 
@@ -305,17 +305,17 @@ func TestChosenChanges(t *testing.T) {
 	rows := a.GitRows()
 	note := rowIndex(t, rows, "notes.md")
 	a.OnChangeSelected(false) // 先单击 notes.md：预览，选中就是它
-	a.Ws.GitSel = note
+	a.Ws.Git.Sel = note
 	a.chooseGit(rows, note)
 	a.OnChangeSelected(false)
-	if len(a.Ws.Docs) != 1 || a.Ws.GitChosen.Len() != 1 || !a.Ws.GitChosen.Has(rows[note].Key()) {
-		t.Fatalf("单击后 docs %d chosen %d", len(a.Ws.Docs), a.Ws.GitChosen.Len())
+	if len(a.Ws.Docs) != 1 || a.Ws.Git.Chosen.Len() != 1 || !a.Ws.Git.Chosen.Has(rows[note].Key()) {
+		t.Fatalf("单击后 docs %d chosen %d", len(a.Ws.Docs), a.Ws.Git.Chosen.Len())
 	}
 	preview := a.CurrentDoc()
 
 	chooseGitRows(t, a, "beta.go", "alpha.txt", "notes.md")
 	group := slices.IndexFunc(rows, func(cr ChangeRow) bool { return cr.Kind == RowGroup })
-	a.Ws.GitChosen.Add(rows[group].Key()) // ⇧点一段会把分组标题也选上
+	a.Ws.Git.Chosen.Add(rows[group].Key()) // ⇧点一段会把分组标题也选上
 	a.OnChangeSelected(false)
 	if len(a.Ws.Docs) != 1 || a.CurrentDoc() != preview {
 		t.Fatalf("多选时点击预览了: %d 个标签", len(a.Ws.Docs))
@@ -329,19 +329,19 @@ func TestChosenChanges(t *testing.T) {
 	a.RefreshRepo(alpha, WhyManual)
 	a.RefreshRepo(beta, WhyManual)
 	wait("重读", func() bool { return idle(alpha)() && idle(beta)() })
-	if a.Ws.GitChosen.Len() != 4 || len(a.ChosenChanges()) != 3 {
-		t.Fatalf("重读状态后多选只剩 %d", a.Ws.GitChosen.Len())
+	if a.Ws.Git.Chosen.Len() != 4 || len(a.ChosenChanges()) != 3 {
+		t.Fatalf("重读状态后多选只剩 %d", a.Ws.Git.Chosen.Len())
 	}
 	a.ClearGitChosen()
-	if a.Ws.GitChosen.Len() != 1 || !a.Ws.GitChosen.Has(rows[note].Key()) || a.Ws.GitSel != note {
-		t.Fatalf("Esc 后 chosen %d sel %d（应回到 %d）", a.Ws.GitChosen.Len(), a.Ws.GitSel, note)
+	if a.Ws.Git.Chosen.Len() != 1 || !a.Ws.Git.Chosen.Has(rows[note].Key()) || a.Ws.Git.Sel != note {
+		t.Fatalf("Esc 后 chosen %d sel %d（应回到 %d）", a.Ws.Git.Chosen.Len(), a.Ws.Git.Sel, note)
 	}
 
 	// ⌘点把光标那行取消了：不预览
 	chooseGitRows(t, a, "alpha.txt")
-	a.Ws.GitSel = rowIndex(t, rows, "beta.go")
+	a.Ws.Git.Sel = rowIndex(t, rows, "beta.go")
 	a.OnChangeSelected(false)
-	if a.CurrentDoc() != preview || !a.Ws.gitMulti {
+	if a.CurrentDoc() != preview || !a.Ws.Git.multi {
 		t.Errorf("取消光标那行后预览了")
 	}
 	if got := a.MenuChanges(rows[rowIndex(t, rows, "alpha.txt")]); len(got) != 1 {
@@ -352,17 +352,17 @@ func TestChosenChanges(t *testing.T) {
 	a.OnChangeSelected(false)
 	a.OpenFile(alpha, "alpha.txt", true)
 	wait("文件", func() bool { return !a.CurrentDoc().Loading })
-	if a.Ws.GitChosen.Len() != 0 || a.Ws.GitSel != -1 {
-		t.Errorf("换了标签后还选着 %d 行（sel %d）", a.Ws.GitChosen.Len(), a.Ws.GitSel)
+	if a.Ws.Git.Chosen.Len() != 0 || a.Ws.Git.Sel != -1 {
+		t.Errorf("换了标签后还选着 %d 行（sel %d）", a.Ws.Git.Chosen.Len(), a.Ws.Git.Sel)
 	}
 
 	// 键盘走到分组标题上跳到下一项：选中跟过去
 	g := slices.IndexFunc(rows, func(cr ChangeRow) bool { return cr.Kind == RowGroup && cr.Repo == beta })
-	a.Ws.gitPrev, a.Ws.GitSel = note, g
+	a.Ws.Git.prev, a.Ws.Git.Sel = note, g
 	a.chooseGit(rows, g)
 	a.OnChangeSelected(false)
-	if b := rowIndex(t, rows, "beta.go"); a.Ws.GitSel != b || !a.Ws.GitChosen.Has(rows[b].Key()) || a.Ws.GitChosen.Len() != 1 {
-		t.Errorf("键盘跳过分组标题后 sel %d chosen %d", a.Ws.GitSel, a.Ws.GitChosen.Len())
+	if b := rowIndex(t, rows, "beta.go"); a.Ws.Git.Sel != b || !a.Ws.Git.Chosen.Has(rows[b].Key()) || a.Ws.Git.Chosen.Len() != 1 {
+		t.Errorf("键盘跳过分组标题后 sel %d chosen %d", a.Ws.Git.Sel, a.Ws.Git.Chosen.Len())
 	}
 }
 
@@ -442,12 +442,12 @@ func TestOpenDiffsChosen(t *testing.T) {
 	if a.CurrentDoc().Change.Path != "beta.go" || a.Current().Name != "beta" {
 		t.Errorf("当前标签 %s，当前仓库 %s", a.CurrentDoc().Change.Path, a.Current().Name)
 	}
-	if a.Ws.GitChosen.Len() != 3 || !a.Ws.gitMulti {
-		t.Errorf("开完后多选只剩 %d", a.Ws.GitChosen.Len())
+	if a.Ws.Git.Chosen.Len() != 3 || !a.Ws.Git.multi {
+		t.Errorf("开完后多选只剩 %d", a.Ws.Git.Chosen.Len())
 	}
 	a.syncChangeSel()
-	if a.Ws.GitChosen.Len() != 3 {
-		t.Errorf("再对一次后多选只剩 %d", a.Ws.GitChosen.Len())
+	if a.Ws.Git.Chosen.Len() != 3 {
+		t.Errorf("再对一次后多选只剩 %d", a.Ws.Git.Chosen.Len())
 	}
 
 	for i := range OpenAsk + 1 { // 放在仓库根上：未跟踪的目录在 git status 里只是一行
@@ -455,10 +455,10 @@ func TestOpenDiffsChosen(t *testing.T) {
 	}
 	a.RefreshRepo(alpha, WhyManual)
 	wait("重读", idle(alpha))
-	a.Ws.GitChosen.Clear()
+	a.Ws.Git.Chosen.Clear()
 	for _, cr := range a.GitRows() {
 		if cr.Kind == RowChange && cr.Repo == alpha {
-			a.Ws.GitChosen.Add(cr.Key())
+			a.Ws.Git.Chosen.Add(cr.Key())
 		}
 	}
 	a.OnChangeSelected(true)
@@ -501,7 +501,7 @@ func TestRefHistoryTag(t *testing.T) {
 	}
 
 	pickGit(a, gitRow(a, func(cr ChangeRow) bool { return cr.Kind == RowChange }))
-	a.Ws.gitHover = -1
+	a.Ws.Git.hover = -1
 	a.OnChangeSelected(false)
 	if h.RefKind != RefTag {
 		t.Errorf("点一项改动不该回到自己的历史：%v", h.RefKind)

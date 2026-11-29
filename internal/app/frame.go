@@ -120,9 +120,6 @@ func (a *App) RevealDoc(d *docs.Doc) {
 // 界面每帧报回来的这一帧的情形（指针在哪行、键盘在不在文件树、有没有行在拖）：应用据此分点击和按键、
 // 决定 ⌘N 建在哪、拖的时候树不跟着当前文件动。BeginFrame 清掉要每帧重报的那些。
 
-// HoverGitRow 报 Git 栏指针所在的行（-1 为不在哪行上）。
-func (a *App) HoverGitRow(i int) { a.Ws.gitHover = i }
-
 // ShowToast 在下一帧显示一句 toast（复制了、跳不到…）；后说的盖掉先说的。
 func (a *App) ShowToast(msg string) { a.Ws.Toast = msg }
 

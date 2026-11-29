@@ -106,8 +106,7 @@ func (a *App) ClearRefHistory(r *Repo) {
 	if h.Loaded || h.Loading {
 		a.LoadHistory(r, true)
 	}
-	if wt != "" && a.Ws.gitWt == wt {
-		a.Ws.gitWt = ""
+	if wt != "" && a.Ws.Git.leaveWorktree(wt) {
 		a.syncChangeSel()
 	}
 }

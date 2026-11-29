@@ -266,8 +266,8 @@ func TestDiffTabsFollowStatus(t *testing.T) {
 		t.Fatalf("没打开 Diff 标签：%+v", d)
 	}
 	// 从文件树（"查看它的 diff"）开的 Diff 标签，Git 栏也选中它那一行：段头、提交框、未暂存标题、a.txt、u.txt（未跟踪，同一组）
-	if a.Ws.GitSel != 3 {
-		t.Errorf("Git 栏选中 %d，应是 a.txt 那行 3", a.Ws.GitSel)
+	if a.Ws.Git.Sel != 3 {
+		t.Errorf("Git 栏选中 %d，应是 a.txt 那行 3", a.Ws.Git.Sel)
 	}
 	wait("读 diff", func() bool { return !d.Loading })
 	if d.DiffModel == nil {
@@ -292,25 +292,25 @@ func TestDiffTabsFollowStatus(t *testing.T) {
 		t.Fatalf("改动没了之后 Info=%q", d.Info)
 	}
 	// 选中的那行挪走了：停在它原来的下一行（u.txt），不丢选中
-	if rows := a.GitRows(); a.Ws.GitSel < 0 || a.Ws.GitSel >= len(rows) || rows[a.Ws.GitSel].Change.Path != "u.txt" {
-		t.Errorf("改动没了之后 Git 栏选中 %d，应停在下一行 u.txt", a.Ws.GitSel)
+	if rows := a.GitRows(); a.Ws.Git.Sel < 0 || a.Ws.Git.Sel >= len(rows) || rows[a.Ws.Git.Sel].Change.Path != "u.txt" {
+		t.Errorf("改动没了之后 Git 栏选中 %d，应停在下一行 u.txt", a.Ws.Git.Sel)
 	}
 	staged := a.OpenDiff(r, r.Status.Changes[0], true)
 	wait("读暂存的 diff", func() bool { return !staged.Loading })
 	if staged.DiffModel == nil {
 		t.Fatal("暂存的 diff 没读出来")
 	}
-	if a.Ws.GitSel != 3 { // 段头、提交框、已暂存标题、a.txt
-		t.Errorf("已暂存的 a.txt 应选中第 3 行，是 %d", a.Ws.GitSel)
+	if a.Ws.Git.Sel != 3 { // 段头、提交框、已暂存标题、a.txt
+		t.Errorf("已暂存的 a.txt 应选中第 3 行，是 %d", a.Ws.Git.Sel)
 	}
 	// 切到文件标签不选；‹ 回到 Diff 标签又选上
 	a.OpenFile(r, "README.md", true)
-	if a.Ws.GitSel != -1 {
-		t.Errorf("文件标签时 Git 栏还选中 %d", a.Ws.GitSel)
+	if a.Ws.Git.Sel != -1 {
+		t.Errorf("文件标签时 Git 栏还选中 %d", a.Ws.Git.Sel)
 	}
 	a.Back()
-	if a.CurrentDoc() != staged || a.Ws.GitSel != 3 {
-		t.Errorf("后退后标签 %v、选中 %d", a.CurrentDoc().Title, a.Ws.GitSel)
+	if a.CurrentDoc() != staged || a.Ws.Git.Sel != 3 {
+		t.Errorf("后退后标签 %v、选中 %d", a.CurrentDoc().Title, a.Ws.Git.Sel)
 	}
 }
 

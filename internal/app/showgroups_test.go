@@ -57,8 +57,8 @@ func TestGitBarGroupsSetting(t *testing.T) {
 	}
 	r.GitFold = FoldAuto
 	a.GoToWorktree(r, r.Worktrees[0])
-	if a.Ws.WtExp != nil || r.GitFold != FoldAuto || a.Ws.GitSel != -1 {
-		t.Errorf("关着时 GoToWorktree 不该留下状态：exp=%v fold=%v sel=%d", a.Ws.WtExp, r.GitFold, a.Ws.GitSel)
+	if a.Ws.Git.WtExp != nil || r.GitFold != FoldAuto || a.Ws.Git.Sel != -1 {
+		t.Errorf("关着时 GoToWorktree 不该留下状态：exp=%v fold=%v sel=%d", a.Ws.Git.WtExp, r.GitFold, a.Ws.Git.Sel)
 	}
 
 	showGroups(a)
@@ -72,8 +72,8 @@ func TestGitBarGroupsSetting(t *testing.T) {
 		t.Errorf("打开后领先的工作树该在\"需要你\"里：%+v", ns)
 	}
 	a.GoToWorktree(r, wtAt(t, r, feat))
-	if !a.WtExpanded(r, wtAt(t, r, feat)) || a.Ws.GitSel < 0 {
-		t.Fatalf("打开后 GoToWorktree 该展开、选中：exp=%v sel=%d", a.Ws.WtExp, a.Ws.GitSel)
+	if !a.WtExpanded(r, wtAt(t, r, feat)) || a.Ws.Git.Sel < 0 {
+		t.Fatalf("打开后 GoToWorktree 该展开、选中：exp=%v sel=%d", a.Ws.Git.WtExp, a.Ws.Git.Sel)
 	}
 
 	// 关掉：收起展开着的工作树、停掉监听、扔掉状态；WtOpen 不清
@@ -86,14 +86,14 @@ func TestGitBarGroupsSetting(t *testing.T) {
 	switch rows := a.GitRows(); {
 	case len(r.wtWatch) != 0 || r.WtInfo != nil:
 		t.Errorf("关掉后还在盯 / 留着状态：%v %v", r.wtWatch, r.WtInfo)
-	case a.Ws.WtExp != nil:
+	case a.Ws.Git.WtExp != nil:
 		t.Error("关掉后展开着的工作树该收起")
 	case !r.WtOpen:
 		t.Error("关掉不该清会话里的 WtOpen")
 	case hasRow(rows, r, RowWorktrees) || !hasRow(rows, r, RowStashes):
 		t.Errorf("关掉工作树后只剩贮藏组：%+v", rows)
-	case a.Ws.GitSel >= 0 && a.Ws.GitSel < len(rows) && rows[a.Ws.GitSel].Kind == RowWorktree:
-		t.Errorf("选中还落在工作树行上：%d", a.Ws.GitSel)
+	case a.Ws.Git.Sel >= 0 && a.Ws.Git.Sel < len(rows) && rows[a.Ws.Git.Sel].Kind == RowWorktree:
+		t.Errorf("选中还落在工作树行上：%d", a.Ws.Git.Sel)
 	}
 }
 

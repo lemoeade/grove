@@ -25,9 +25,9 @@ func rowKey(rows []ChangeRow, i int) ChangeKey {
 
 // chooseGit 把选中换成第 i 行（应用自己选的：跟着当前标签、键盘跳过分组标题之后）；-1 清掉。
 func (a *App) chooseGit(rows []ChangeRow, i int) {
-	a.Ws.GitChosen.Clear()
+	a.Ws.Git.Chosen.Clear()
 	if i >= 0 && i < len(rows) {
-		a.Ws.GitChosen.Add(rows[i].Key())
+		a.Ws.Git.Chosen.Add(rows[i].Key())
 	}
 }
 
@@ -35,7 +35,7 @@ func (a *App) chooseGit(rows []ChangeRow, i int) {
 func (a *App) shownChosen(rows []ChangeRow) int {
 	n := 0
 	for _, cr := range rows {
-		if a.Ws.GitChosen.Has(cr.Key()) {
+		if a.Ws.Git.Chosen.Has(cr.Key()) {
 			n++
 		}
 	}
@@ -45,11 +45,11 @@ func (a *App) shownChosen(rows []ChangeRow) int {
 // ChosenChanges 是 Git 栏里选中的变更行（RowChange），按显示的顺序；收起的组里、已经不在了的不算。
 func (a *App) ChosenChanges() []ChangeRow {
 	var out []ChangeRow
-	if a.Ws.GitChosen.Len() == 0 {
+	if a.Ws.Git.Chosen.Len() == 0 {
 		return out
 	}
 	for _, cr := range a.GitRows() {
-		if cr.Kind == RowChange && a.Ws.GitChosen.Has(cr.Key()) {
+		if cr.Kind == RowChange && a.Ws.Git.Chosen.Has(cr.Key()) {
 			out = append(out, cr)
 		}
 	}
@@ -59,12 +59,12 @@ func (a *App) ChosenChanges() []ChangeRow {
 // MenuChanges 是变更行 cr 的右键菜单、行内的暂存 / 取消暂存 / 丢弃按钮作用于哪些行，见 actOn：
 // 它在两行以上的选中里就是选中的全部，不然只有它。
 func (a *App) MenuChanges(cr ChangeRow) []ChangeRow {
-	return actOn(cr, a.Ws.GitChosen.Has(cr.Key()), a.ChosenChanges)
+	return actOn(cr, a.Ws.Git.Chosen.Has(cr.Key()), a.ChosenChanges)
 }
 
 // ClearGitChosen 是 Git 栏里的 Esc：不再多选，选中回到当前标签那一行。
 func (a *App) ClearGitChosen() {
-	a.Ws.gitMulti = false
+	a.Ws.Git.multi = false
 	a.syncChangeSel()
 }
 
@@ -76,7 +76,7 @@ func (a *App) OpenDiffs(rows []ChangeRow) {
 		return
 	}
 	open := func() {
-		keys, cur := slices.Collect(a.Ws.GitChosen.All()), a.Ws.GitSel
+		keys, cur := slices.Collect(a.Ws.Git.Chosen.All()), a.Ws.Git.Sel
 		for _, cr := range rows {
 			if cr.Change.Kind == git.Conflict {
 				a.OpenConflict(cr.Repo, cr.Change, true)
@@ -86,12 +86,12 @@ func (a *App) OpenDiffs(rows []ChangeRow) {
 		}
 		a.UseRepo(rows[len(rows)-1].Repo)
 		if len(keys) > 1 { // 开标签时选中跟着当前标签收成了一行：放回去
-			a.Ws.GitChosen.Clear()
+			a.Ws.Git.Chosen.Clear()
 			for _, k := range keys {
-				a.Ws.GitChosen.Add(k)
+				a.Ws.Git.Chosen.Add(k)
 			}
-			a.Ws.GitSel, a.Ws.gitPrev = cur, cur
-			a.Ws.gitMulti, a.Ws.gitMultiDoc = true, a.CurrentDoc()
+			a.Ws.Git.Sel, a.Ws.Git.prev = cur, cur
+			a.Ws.Git.multi, a.Ws.Git.multiDoc = true, a.CurrentDoc()
 		}
 	}
 	if len(rows) > OpenAsk {
@@ -162,21 +162,21 @@ type gitAfter struct {
 // markGitAfter 在改动 r 里的 paths 之前记下 gitAfter；选中的行不是其中之一时不记。
 func (a *App) markGitAfter(r *Repo, paths []string) {
 	rows := a.GitRows()
-	sel := a.Ws.GitSel
+	sel := a.Ws.Git.Sel
 	if sel < 0 || sel >= len(rows) || rows[sel].Kind != RowChange || rows[sel].Repo != r || !slices.Contains(paths, rows[sel].Change.Path) {
 		return
 	}
 	after := gitAfter{set: true, at: sel}
 	near := func(d int) ChangeKey {
 		for i := nextStop(rows, sel, d); i >= 0; i = nextStop(rows, i, d) {
-			if k := rows[i].Key(); !a.Ws.GitChosen.Has(k) {
+			if k := rows[i].Key(); !a.Ws.Git.Chosen.Has(k) {
 				return k
 			}
 		}
 		return ChangeKey{}
 	}
 	after.next, after.prev = near(1), near(-1)
-	a.Ws.gitAfter = after
+	a.Ws.Git.after = after
 }
 
 // pick 是状态重读后选中落到的行，没有为 -1。
@@ -209,8 +209,8 @@ func (a *App) KeyChanges() []ChangeRow {
 		return rows
 	}
 	rows := a.GitRows()
-	if a.Ws.GitSel >= 0 && a.Ws.GitSel < len(rows) && rows[a.Ws.GitSel].Kind == RowChange {
-		return rows[a.Ws.GitSel : a.Ws.GitSel+1 : a.Ws.GitSel+1]
+	if a.Ws.Git.Sel >= 0 && a.Ws.Git.Sel < len(rows) && rows[a.Ws.Git.Sel].Kind == RowChange {
+		return rows[a.Ws.Git.Sel : a.Ws.Git.Sel+1 : a.Ws.Git.Sel+1]
 	}
 	return nil
 }

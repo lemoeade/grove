@@ -105,8 +105,8 @@ func TestConflictRowOpensEditor(t *testing.T) {
 		t.Fatalf("单击冲突行应开文件，开的是 %v %q", d.Kind, d.Title)
 	}
 	mustText(t, tt, "第 1 / 1 处冲突")
-	if a.Ws.GitSel < 0 || a.GitRows()[a.Ws.GitSel].Change.Kind != git.Conflict {
-		t.Errorf("Git 栏的冲突行应还选着: %d", a.Ws.GitSel)
+	if uitest.GitSel(a) < 0 || a.GitRows()[uitest.GitSel(a)].Change.Kind != git.Conflict {
+		t.Errorf("Git 栏的冲突行应还选着: %d", uitest.GitSel(a))
 	}
 
 	tt.RightClickAt(x, y)
