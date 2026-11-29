@@ -6,8 +6,8 @@ import (
 
 	wui "github.com/egoist/mygo/ui"
 
-	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uikit"
 )
 
 // 磨砂面板的底色是半透明的，底下是什么颜色字都得读得清：底下是主题自己的底色时，字和面板、字和高亮项至少 4.5:1；
@@ -74,7 +74,7 @@ func TestGroveMenuFrosted(t *testing.T) {
 		tt.Frame()
 		img := tt.Image()
 		s := float64(img.Bounds().Dx()) / winW
-		return img.RGBAAt(int((p.X+p.W/2)*s), int((p.Y+1+app.MenuPad/2)*s))
+		return img.RGBAAt(int((p.X+p.W/2)*s), int((p.Y+1+uikit.MenuPad/2)*s))
 	}
 	same := func(c color.RGBA, w wui.Color) bool {
 		d := func(a, b uint8) int { return max(int(a), int(b)) - min(int(a), int(b)) }

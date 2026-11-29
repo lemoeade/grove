@@ -1,4 +1,4 @@
-package app
+package uikit
 
 import "time"
 
@@ -9,7 +9,7 @@ const TreeTipDelay = 500 * time.Millisecond
 // 一条提示出来以后，指针在行间移动，新的一行的提示直接出、不再等；指针离开所有行、或者按下 / 右键收掉以后又要等满 TreeTipDelay。
 // 按下（点击、拖、右键）之后这一行不再出提示，直到指针离开它。
 type TreeTip struct {
-	key   FileKey
+	key   any
 	on    bool // 这一帧（到现在为止）指针在某一行上
 	since time.Time
 	gone  bool // 这一行的提示被按下收掉了
@@ -17,7 +17,7 @@ type TreeTip struct {
 }
 
 // Hover 报指针这一帧停在 key 那行上，返回还要等多久才出提示：≤ 0 是该出了；被按下收掉的返回很大的数。
-func (t *TreeTip) Hover(key FileKey, now time.Time) time.Duration {
+func (t *TreeTip) Hover(key any, now time.Time) time.Duration {
 	if !t.on || t.key != key {
 		t.key, t.on, t.since, t.gone = key, true, now, false
 		if t.warm {

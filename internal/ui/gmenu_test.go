@@ -12,6 +12,7 @@ import (
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uikit"
 	"github.com/lemoeade/grove/internal/uitest"
 	"github.com/lemoeade/grove/internal/workspace"
 )
@@ -57,7 +58,7 @@ func TestTreeGroveMenu(t *testing.T) {
 	before := a.Ws.FileSel
 	open("menu.txt")
 	if !menuOnRow(a, rowKey(t, k, "menu.txt")) {
-		t.Fatalf("菜单该对着 menu.txt：%+v", a.Ws.Menu.Owner)
+		t.Fatalf("菜单该对着 menu.txt：%+v", wsOf(a).menu.Owner)
 	}
 	if a.Ws.FileSel != before {
 		t.Fatal("右键不该改选中")
@@ -76,7 +77,7 @@ func TestTreeGroveMenu(t *testing.T) {
 	if tt.HasText("没有改动") {
 		t.Fatal("刚指上就出了原因")
 	}
-	tt.Advance(app.MenuTipDelay + 50*time.Millisecond)
+	tt.Advance(uikit.MenuTipDelay + 50*time.Millisecond)
 	tt.Frame()
 	if !tt.HasText("没有改动") {
 		t.Fatal("停够了该出灰项的原因")
@@ -103,7 +104,7 @@ func TestTreeGroveMenu(t *testing.T) {
 	tt.ClickAt(x, y)
 	tt.Frame()
 	tt.Frame()
-	if a.Ws.Menu.IsOpen() || len(popMenus(t, tt)) != 0 {
+	if wsOf(a).menu.IsOpen() || len(popMenus(t, tt)) != 0 {
 		t.Fatal("点外面该关菜单")
 	}
 	if a.Ws.FileSel != before || a.Ws.Repos[0].Expanded != open1 || len(a.Ws.Docs) != 0 {
@@ -118,7 +119,7 @@ func TestTreeGroveMenu(t *testing.T) {
 	if len(popMenus(t, tt)) != 1 {
 		t.Fatal("刚指上子菜单就开了")
 	}
-	tt.Advance(app.MenuSubDelay + 50*time.Millisecond)
+	tt.Advance(uikit.MenuSubDelay + 50*time.Millisecond)
 	tt.Frame()
 	if len(popMenus(t, tt)) != 2 {
 		t.Fatal("停够了子菜单该开")
@@ -135,7 +136,7 @@ func TestTreeGroveMenu(t *testing.T) {
 	open("menu.txt")
 	tt.Key(0, wui.KeyEscape)
 	tt.Frame()
-	if a.Ws.Menu.IsOpen() {
+	if wsOf(a).menu.IsOpen() {
 		t.Fatal("Esc 该关")
 	}
 	// 失去焦点（窗口不再是输入去的那个；窗口里别的东西拿键盘不算，见 TestGroveMenuNoFlash）
@@ -146,7 +147,7 @@ func TestTreeGroveMenu(t *testing.T) {
 	tt.SetWindowActive(false)
 	tt.Frame()
 	tt.Frame()
-	if a.Ws.Menu.IsOpen() {
+	if wsOf(a).menu.IsOpen() {
 		t.Fatal("窗口失去焦点该关")
 	}
 	tt.SetWindowActive(true)
@@ -156,7 +157,7 @@ func TestTreeGroveMenu(t *testing.T) {
 	open("menu.txt")
 	tt.Scroll(x, y, 0, 30)
 	tt.Frame()
-	if a.Ws.Menu.IsOpen() {
+	if wsOf(a).menu.IsOpen() {
 		t.Fatal("滚文件树该关")
 	}
 	// 键盘：↓ 回车选第一项（打开）
@@ -190,8 +191,8 @@ func TestTreeGroveMenuByKey(t *testing.T) {
 		}
 		tt.Key(key.mods, key.key)
 		tt.Frame()
-		if !a.Ws.Menu.IsOpen() || !menuOnRow(a, rowKey(t, k, "beta.go")) {
-			t.Fatalf("%v：该开 beta.go 的菜单：open=%v owner=%+v", key, a.Ws.Menu.IsOpen(), a.Ws.Menu.Owner)
+		if !wsOf(a).menu.IsOpen() || !menuOnRow(a, rowKey(t, k, "beta.go")) {
+			t.Fatalf("%v：该开 beta.go 的菜单：open=%v owner=%+v", key, wsOf(a).menu.IsOpen(), wsOf(a).menu.Owner)
 		}
 		row := a.Ws.TreeSpans[a.Ws.FileSel]
 		ms := popMenus(t, tt)
@@ -199,16 +200,16 @@ func TestTreeGroveMenuByKey(t *testing.T) {
 			t.Fatalf("开了 %d 层", len(ms))
 		}
 		p := ms[0].Panel
-		if abs(p.X-float64(max(row.X, app.MenuMargin))) > 1 || abs(p.Y-float64(row.Y+row.H)) > 1 { // 离窗口边至少 MenuMargin
+		if abs(p.X-float64(max(row.X, uikit.MenuMargin))) > 1 || abs(p.Y-float64(row.Y+row.H)) > 1 { // 离窗口边至少 MenuMargin
 			t.Fatalf("菜单该在那一行左边、紧挨着下面：面板 (%.0f, %.0f)，行 %+v", p.X, p.Y, row)
 		}
-		if h := a.Ws.Menu.Levels()[0].Hot; h != 0 {
+		if h := wsOf(a).menu.Levels()[0].Hot; h != 0 {
 			t.Fatalf("第一项该高亮：%d", h)
 		}
 		tt.Key(0, wui.KeyEscape)
 		tt.Frame()
 		tt.Frame()
-		if a.Ws.Menu.IsOpen() {
+		if wsOf(a).menu.IsOpen() {
 			t.Fatal("Esc 该关")
 		}
 		if !a.Ws.TreeFocused {
@@ -251,7 +252,7 @@ func TestTreeGroveMenuRightClickElsewhere(t *testing.T) {
 	}
 	tt.Frame()
 	if !menuOnRow(a, rowKey(t, k, "notes.md")) {
-		t.Fatalf("菜单该对着 notes.md：%+v", a.Ws.Menu.Owner)
+		t.Fatalf("菜单该对着 notes.md：%+v", wsOf(a).menu.Owner)
 	}
 
 	// 右键选中外面的 beta.go：菜单换成它的，开在指针处
@@ -265,8 +266,8 @@ func TestTreeGroveMenuRightClickElsewhere(t *testing.T) {
 	}
 	tt.RightClickAt(x, y)
 	tt.Frame()
-	if !a.Ws.Menu.IsOpen() || !menuOnRow(a, rowKey(t, k, "beta.go")) {
-		t.Fatalf("右键别的行该开它的菜单：open=%v owner=%+v", a.Ws.Menu.IsOpen(), a.Ws.Menu.Owner)
+	if !wsOf(a).menu.IsOpen() || !menuOnRow(a, rowKey(t, k, "beta.go")) {
+		t.Fatalf("右键别的行该开它的菜单：open=%v owner=%+v", wsOf(a).menu.IsOpen(), wsOf(a).menu.Owner)
 	}
 	ms := popMenus(t, tt)
 	if len(ms) != 1 {
@@ -294,8 +295,8 @@ func TestTreeGroveMenuRightClickElsewhere(t *testing.T) {
 	}
 	tt.RightClickAt(float32(bx), float32(by))
 	tt.Frame()
-	if o, ok := a.Ws.Menu.Owner.(treeOwner); !a.Ws.Menu.IsOpen() || !ok || !o.Blank {
-		t.Fatalf("右键空白处该开空白处的菜单：open=%v owner=%+v", a.Ws.Menu.IsOpen(), a.Ws.Menu.Owner)
+	if o, ok := wsOf(a).menu.Owner.(treeOwner); !wsOf(a).menu.IsOpen() || !ok || !o.Blank {
+		t.Fatalf("右键空白处该开空白处的菜单：open=%v owner=%+v", wsOf(a).menu.IsOpen(), wsOf(a).menu.Owner)
 	}
 	if !slices.Contains(shownMenu(t, tt), "显示被忽略的文件") {
 		t.Fatalf("空白处的菜单：%q", shownMenu(t, tt))
@@ -359,15 +360,15 @@ func TestGroveMenuGivesFocusBack(t *testing.T) {
 		}
 		tt.Frame()
 		tt.Frame()
-		if !a.Ws.Menu.IsOpen() || a.Ws.TreeFocused {
-			t.Fatalf("菜单该开着、键盘在菜单上：open=%v tree=%v", a.Ws.Menu.IsOpen(), a.Ws.TreeFocused)
+		if !wsOf(a).menu.IsOpen() || a.Ws.TreeFocused {
+			t.Fatalf("菜单该开着、键盘在菜单上：open=%v tree=%v", wsOf(a).menu.IsOpen(), a.Ws.TreeFocused)
 		}
 	}
 	back := func(how string) {
 		t.Helper()
 		tt.Frame()
 		tt.Frame()
-		if a.Ws.Menu.IsOpen() {
+		if wsOf(a).menu.IsOpen() {
 			t.Fatalf("%s：菜单该关了", how)
 		}
 		if !a.Ws.TreeFocused {
@@ -417,17 +418,17 @@ func TestCtxMenuByKey(t *testing.T) {
 		tt.Key(key.mods, key.key)
 		tt.Frame()
 		tt.Frame()
-		o, ok := a.Ws.Menu.Owner.(menuOwner)
-		if !a.Ws.Menu.IsOpen() || !ok || o.Kind != "commit" {
-			t.Fatalf("%v：该开选中提交的菜单：open=%v owner=%+v 系统菜单=%q", key, a.Ws.Menu.IsOpen(), a.Ws.Menu.Owner, tt.Menu())
+		o, ok := wsOf(a).menu.Owner.(menuOwner)
+		if !wsOf(a).menu.IsOpen() || !ok || o.Kind != "commit" {
+			t.Fatalf("%v：该开选中提交的菜单：open=%v owner=%+v 系统菜单=%q", key, wsOf(a).menu.IsOpen(), wsOf(a).menu.Owner, tt.Menu())
 		}
-		if h := a.Ws.Menu.Levels()[0].Hot; h != 0 {
+		if h := wsOf(a).menu.Levels()[0].Hot; h != 0 {
 			t.Fatalf("第一项该高亮：%d", h)
 		}
 		tt.Key(0, wui.KeyEscape)
 		tt.Frame()
 		tt.Frame()
-		if a.Ws.Menu.IsOpen() {
+		if wsOf(a).menu.IsOpen() {
 			t.Fatal("Esc 该关")
 		}
 	}
@@ -491,7 +492,7 @@ func TestGroveMenuShots(t *testing.T) {
 	br := item(i18n.T("分支"))
 	tt.Move(float32(br.X+br.W/2), float32(br.Y+br.H/2))
 	tt.Frame()
-	tt.Advance(app.MenuSubDelay + 50*time.Millisecond)
+	tt.Advance(uikit.MenuSubDelay + 50*time.Millisecond)
 	tt.Frame()
 	if len(popMenus(t, tt)) != 2 {
 		t.Fatalf("停在“分支”上该开子菜单：%d 层", len(popMenus(t, tt)))
@@ -525,8 +526,8 @@ func menuWithWhy(t *testing.T, tt *wui.Tester, a *app.App) []string {
 	if m := tt.Menu(); m != nil {
 		return m
 	}
-	ls := a.Ws.Menu.Levels()
-	if !a.Ws.Menu.IsOpen() || len(ls) == 0 {
+	ls := wsOf(a).menu.Levels()
+	if !wsOf(a).menu.IsOpen() || len(ls) == 0 {
 		return nil
 	}
 	out := []string{}
@@ -548,16 +549,16 @@ func TestFileMenuShape(t *testing.T) {
 	k := newTreeKit(t, repo.Root)
 	tt, a := k.tt, k.a
 
-	items := func(name string) []app.MenuEntry {
+	items := func(name string) []uikit.MenuEntry {
 		t.Helper()
 		closeMenu(t, tt)
 		if err := rightClickRow(tt, name); err != nil {
 			t.Fatal(err)
 		}
 		tt.Frame()
-		return a.Ws.Menu.Levels()[0].Items
+		return wsOf(a).menu.Levels()[0].Items
 	}
-	count := func(es []app.MenuEntry) (n int) {
+	count := func(es []uikit.MenuEntry) (n int) {
 		for _, e := range es {
 			if !e.Sep {
 				n++
@@ -565,7 +566,7 @@ func TestFileMenuShape(t *testing.T) {
 		}
 		return n
 	}
-	find := func(es []app.MenuEntry, label string) *app.MenuEntry {
+	find := func(es []uikit.MenuEntry, label string) *uikit.MenuEntry {
 		for i := range es {
 			if es[i].Label == label {
 				return &es[i]
@@ -616,17 +617,17 @@ func TestFileMenuShape(t *testing.T) {
 // 同一项高亮和不高亮各画一张，字的像素（和底差得多的点）位置一样；VS Code 风格的底是灰的半透明，不带强调色。
 func TestGroveMenuHotOnlyFill(t *testing.T) {
 	defer vsLook.Store(vsLook.Load())
-	it := app.MenuEntry{Label: "复制路径", Keys: "⌥⌘C"}
+	it := uikit.MenuEntry{Label: "复制路径", Keys: "⌥⌘C"}
 	for _, vs := range []bool{true, false} {
 		vsLook.Store(vs)
 		for _, dark := range []bool{false, true} {
 			ink := func(hot bool) map[[2]int]bool {
 				tt := wui.NewTester(func(c *wui.Context) {
 					t := c.Theme()
-					wui.Column(c).Width(240).Height(app.MenuItemH).Background(t.Background).Children(func() {
+					wui.Column(c).Width(240).Height(uikit.MenuItemH).Background(t.Background).Children(func() {
 						gmenuItem(c, t, it, hot, 20)
 					})
-				}, 240, int(app.MenuItemH))
+				}, 240, int(uikit.MenuItemH))
 				tt.SetDark(dark)
 				tt.Frame()
 				img := tt.Image()

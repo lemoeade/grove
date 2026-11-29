@@ -538,7 +538,6 @@ func (a *App) PressTreeRow(i int, alt bool, now time.Time) {
 	tc.anchor, tc.own = row.Key(), true
 	tc.press, tc.pressRow, tc.pressAlt, tc.pressing, tc.dragged = row.Key(), i, alt, true, false
 	tc.key, tc.at = row.Key(), now // 第二下按在它上面时（那时它已经选中、归它自己）认成双击
-	a.Ws.TreeTip.Dismiss()
 }
 
 // TreePressed 是按下还没松开、也没拖走的那行（PressTreeRow 记的），没有时第二个值为假。界面拿它让那一行接着收移动和松开（不画“按下”的底色）。

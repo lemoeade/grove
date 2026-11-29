@@ -33,13 +33,17 @@ Dependencies point left to right, with no cycles (Go wouldn't allow them anyway)
 - The boundary between them is not "logic vs. UI" but "who builds widgets":
   - `app` builds no widgets and draws nothing. Apart from `BindShortcuts` registering shortcuts on the `ui.Context` passed to
     it, it never touches `wui.Context`.
-  - For the sake of headless testing, UI interaction state machines live in `app`:
-    - the custom-drawn context menus (`popmenu.go`: items, position, hit testing, submenu timing);
-    - the feel of sidebar scroll-wheel scrolling (`sidescroll.go`);
-    - the delay and warm start of file tree hover tips (`treetip.go`);
-    - the drop-target geometry for dragging tabs between editor groups (`DropSide` / `DropRect` in `groups.go`);
+  - UI interaction state machines that need no widgets live in `internal/uikit`, owned by `ui` (the state sits in `ui`'s
+    per-window view state, `wsOf(a)` in `ui/winstate.go`, reset when the window switches workspace) and tested headless by
+    feeding them events:
+    - the custom-drawn context menus (`uikit/popmenu.go`: items, position, hit testing, submenu timing);
+    - the feel of sidebar scroll-wheel scrolling (`uikit/sidescroll.go`);
+    - the delay and warm start of file tree hover tips (`uikit/treetip.go`).
+  - Shortcut labels (`⇧⌘P`, `Cmd+Shift+P`) come from the leaf package `internal/keys`, shared by `app`'s command registry and
+    `uikit`'s menus.
+  - Still in `app`: the drop-target geometry for dragging tabs between editor groups (`DropSide` / `DropRect` in `groups.go`);
     - the "this frame / last frame" fields on `App` that `ui` writes back every frame (`GitHover`, `TreeSpans`, `TreeDragging`,
-      `MenuKeyAt`, `TermFocused`, ...).
+      `TermFocused`, ...).
   - That is why `app` also imports mygo's `ui` and `editor`, for types such as key codes, `ListState` and `Rect`.
 
 ### Logic packages and widget packages
@@ -109,7 +113,7 @@ For details (what is in `Window` and `Workspace`, the full list of `FocusXxx` fi
 | [Git](architecture/git.md) | All repositories visible at once, the Git sidebar, merged history; reads and refreshing, the write-command queue, credentials, conflicts, operations in progress, branches / tags / remotes, history, the commit graph, worktrees, submodules, interactive rebase, cloning, remote web pages, plain folders |
 | [Diff and staging](architecture/staging.md) | Staging / unstaging / discarding by hunk and by line and how patches are assembled; the two code paths of the Diff tab (ged / mygo), the model and view of the ged Diff, inline editing; the editor change bar and inline cards |
 | [File watching and the file tree](architecture/files.md) | One watcher per repository and its two kinds of hints; the file tree model (`git ls-files`, incremental updates, lazily read ignored files, compact folders), interaction and appearance |
-| [Context menus and button menus](architecture/menus.md) | Grove's own menus: where they are used, the `app.PopMenu` state machine, events and drawing in `ui/gmenu.go`, frosted glass, the few places that still use mygo menus |
+| [Context menus and button menus](architecture/menus.md) | Grove's own menus: where they are used, the `uikit.PopMenu` state machine, events and drawing in `ui/gmenu.go`, frosted glass, the few places that still use mygo menus |
 | [Editor, search and local history](architecture/editor.md) | Documents and tabs, large files, encodings, saving, formatting, outline and sticky scroll, navigation, editor groups; Grove's own editor widget `ged` (the single-pane editor and shared parts); cross-repository search and replace; local history |
 | [Markdown rendering](architecture/markdown.md) | Preprocessing in `mdprep`, layout and drawing in `gmd`, cascading in `css`, emoji shortcodes, Mermaid and math (`render`), side-by-side preview and scroll sync |
 | [Language servers](architecture/lsp.md) | Optional `gopls` / `typescript-language-server` / `clangd` / `rust-analyzer` / `ty` / `ruff` and custom servers added by extension in Settings, for Go to Definition, hover, diagnostics, completion, Signature Help, outline and workspace symbols, Find References, Rename Symbol, Code Actions and `lsp` formatting: the validated write path, refactor preview, undo and the `workspace/applyEdit` gate, one shared `lsp.Manager`, one process for every repository (one per repository for clangd and custom servers), `Resolve` precedence and the effective set, a primary server plus additional ones (ruff next to ty) on one file, cleanup of orphaned server processes, lifecycle, incremental document sync, watched files, progress, fallbacks and staleness rules, no network and no repository writes by the servers themselves, the settings page and status bar item, limits with mygo's editor, the fake server for tests |
@@ -124,7 +128,9 @@ Other documents: [testing](testing.md), [releasing](release.md), [shortcut table
 | Directory | Responsibility |
 |---|---|
 | `cmd/workbench/` | Entry point. When the first argument is `askpass` / `termd` it hands off to `askpass.Main` / `termd.Main`; otherwise it parses arguments (the workspace path), moves old folders (`migrate.go`), loads fonts, wires up auto-update (`setupUpdates`), creates `app.Windows` and connects mygo's window callbacks to it (`NewWindow`, `OnClose` → `CanClose`, `OnClosed` → `Closed`, `OnFocus`, `OnBeforeQuit` → `RequestQuit`); also the single-instance lock and `deliver`, logs and crash logs, the settings and About windows, and the `WORKBENCH_*` environment variables |
-| `internal/app/` | The state machine: workspaces and repositories, panel visibility, editor groups and tabs, the file tree, the Git sidebar, history, search, terminals, the git write-command queue, dialog state, the command registry and the menu bar generated from it, reading and writing state.json, the window registry, auto-update hooks (`updates.go`), and UI interaction state (custom-drawn menus, scroll wheel, drag-and-drop geometry; see above). One `App` per window |
+| `internal/app/` | The state machine: workspaces and repositories, panel visibility, editor groups and tabs, the file tree, the Git sidebar, history, search, terminals, the git write-command queue, dialog state, the command registry and the menu bar generated from it, reading and writing state.json, the window registry, auto-update hooks (`updates.go`), and drag-and-drop geometry (see above). One `App` per window |
+| `internal/uikit/` | Widget-free UI interaction state machines owned by `ui`: Grove's own menus (`PopMenu`, `MenuSink`, targets, submenu timing, filtering), the sidebar scroll-wheel glide (`SideScroll`), file tree hover-tip timing (`TreeTip`). Tested headless by feeding events |
+| `internal/keys/` | Shortcut labels: `Label` (`⇧⌘P`), `Accel` (`Cmd+Shift+P`, for the menu bar), `Name` (one key). Leaf package shared by `app` and `uikit` |
 | `internal/core/` | Shared async primitives for `app`, independent of `App`: `Scope` (ctx + main-thread hop), `Go` / `Do` (background work that reports back unless its scope is cancelled), `Spawn` (long-lived loops), `Latest` / `GoLatest` (only the last request applies), `Running` (count for tests and logs) |
 | `internal/ui/` | Pure UI, one file per area: `view.go` (overall layout), `titlebar.go`, `sidebar.go` (file tree), `gitbar.go`, `search.go`, `outline.go`, `openeditors.go`, `tabs.go` (editor groups and tab contents), `history.go` / `graph.go` (right panel), `bottom.go` (terminal / output / problems), `statusbar.go` / `statusdoc.go` (status bar; the latter holds the items for the current tab and the language / indentation / line ending / encoding menus), `palette.go`, `dialogs.go` / `dialogframe.go`, `menus.go` (context menus), `settings.go` / `about.go` (the two small windows), `widgets.go` / `icons.go` / `fileicons.go` / `accent.go` |
 | `internal/workspace/` | `.code-workspace` parsing, the state.json schema and migration of old formats, `Settings`, `Session` (per-workspace tabs, expanded folders, terminals, layout), the `Store` shared by all windows, the JSON form of settings (`settingsjson.go`), reading `files.exclude` |

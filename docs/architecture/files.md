@@ -129,9 +129,9 @@ Plain folders, "Show Ignored Files" being on, or a tree that hasn't finished loa
 
 #### Scrolling
 
-`sideList` in `ui/widgets.go` is shared by the file tree, Git panel and search results; the state machine is in `app/sidescroll.go`.
+`sideList` in `ui/widgets.go` is shared by the file tree, Git panel and search results; the state machine is in `uikit/sidescroll.go`.
 
-- The list `TrackScroll`s one `app.SideScroll` (`App.SideScrolls`, keyed by `*ListState`).
+- The list `TrackScroll`s one `uikit.SideScroll` (`wsOf(a).sideScrolls`, keyed by `*ListState`).
 - Trackpad (precise) scrolling is left to mygo; mouse-wheel scrolling is handled by `sideWheel` (not with ⇧ / ⌃ held):
   one notch (mygo's 40 DIP, `WheelLine`) is one row height, n rows after system acceleration move n rows, up to
   `WheelMaxRows` 6 rows; `WheelGlide` glides to the accumulated target over 160 ms with a cubic ease-out, further notches in
@@ -159,11 +159,11 @@ Plain folders, "Show Ignored Files" being on, or a tree that hasn't finished loa
   Zed). The row's own double-click count (`DoubleClicked`, reported on the second press) doesn't count for folders; only the release's `Clicked` does.
 - ⌘ / ⇧ clicks, double-clicks and presses on the arrow still go to the list / the arrow; an already selected row is still handled by itself (so it can be dragged). The arrow doesn't switch to a pointing-hand cursor.
 - Right-click doesn't change the selection (an existing multi-selection stays); the menu applies only to that row, which
-  gets a 1 pt accent-colored outline (`menuRing`: while the menu is open and `App.Menu.Owner` is this row, `menuOnRow` / `menuOwned`).
+  gets a 1 pt accent-colored outline (`menuRing`: while the menu is open and `wsOf(a).menu.Owner` is this row, `menuOnRow` / `menuOwned`).
 
 #### Hover tooltips
 
-- Row tooltips don't use mygo's `Tooltip` (0.6 s, hard-coded in mygo): `app.TreeTip` (`app/treetip.go`) records since when
+- Row tooltips don't use mygo's `Tooltip` (0.6 s, hard-coded in mygo): `uikit.TreeTip` (`uikit/treetip.go`) records since when
   the pointer has rested on which row, and only after `TreeTipDelay` (0.5 s) does `ui/treetip.go` draw it in the Overlay,
   attached below the row (`AttachTo`, flipping above when there's no room below).
 - Warm start: once one tooltip has shown, moving to another row shows its tooltip immediately; after the pointer leaves all
@@ -213,7 +213,7 @@ Plain folders, "Show Ignored Files" being on, or a tree that hasn't finished loa
 ### Context menu
 
 The file tree's context menu (like most context menus and button menus in the app) is drawn by Grove itself, with the
-state machine in `app/popmenu.go` and the UI in `ui/gmenu.go`; see [Context menus and button menus](menus.md).
+state machine in `uikit/popmenu.go` and the UI in `ui/gmenu.go`; see [Context menus and button menus](menus.md).
 
 ### Appearance
 

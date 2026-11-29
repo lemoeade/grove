@@ -11,6 +11,7 @@ import (
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/outline"
 	"github.com/lemoeade/grove/internal/text"
+	"github.com/lemoeade/grove/internal/uikit"
 )
 
 type gedKey struct{ d *docs.Doc }
@@ -98,8 +99,8 @@ func gedDiff(a *app.App, c *wui.Context, d *docs.Doc) wui.Element {
 	if el.FocusWithin() { // ⇧F10 / 菜单键：在光标（或当前那处改动）那一行下面开
 		sp, x, y := g.KeySpot()
 		b := g.Bounds()
-		a.Ws.MenuKeyAt = &app.MenuKeyTarget{Owner: owner, X: b.X + x, Y: b.Y + y,
-			Build: func(m app.MenuSink) { g.SetSpot(sp); gedMenu(a, m, d) }}
+		wsOf(a).menuKeyAt = &uikit.MenuKeyTarget{Owner: owner, X: b.X + x, Y: b.Y + y,
+			Build: func(m uikit.MenuSink) { g.SetSpot(sp); gedMenu(a, m, d) }}
 	}
 	return el
 }

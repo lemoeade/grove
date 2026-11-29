@@ -8,9 +8,10 @@ import (
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/i18n"
+	"github.com/lemoeade/grove/internal/uikit"
 )
 
-// 右键菜单和按钮的菜单是 Grove 自己画的（issue #48、#58），状态机是 app.PopMenu（App.Menu），这里只管喂事件和画。
+// 右键菜单和按钮的菜单是 Grove 自己画的（issue #48、#58），状态机是 uikit.PopMenu（App.Menu），这里只管喂事件和画。
 // 下面以文件树为例，别处用 ctxMenu / ctxMenuRow / menuButton 装上，行为一样：
 //
 //   - 文件树的行（文件 / 目录行、仓库行、钉在顶上的行、压缩目录的每一段）和列表的空白处在右键按下时打开它
@@ -26,10 +27,10 @@ import (
 // 为什么不用 mygo 的 PopoverMenu：它不能按住右键拖到项上松开，子菜单没有悬停延迟和安全三角，灰着的项说不了原因，
 // 点外面的那一下还会落到底下。见 docs/mygo-pitfalls.md。
 
-// menu / menuItem 是建菜单的函数用的接口：系统菜单经 nativeMenu 适配，Grove 画的菜单是 app.PopMenu 自己的。
+// menu / menuItem 是建菜单的函数用的接口：系统菜单经 nativeMenu 适配，Grove 画的菜单是 uikit.PopMenu 自己的。
 type (
-	menu     = app.MenuSink
-	menuItem = app.MenuItem
+	menu     = uikit.MenuSink
+	menuItem = uikit.MenuItem
 )
 
 // nativeMenu 把 mygo 的 *wui.Menu（ContextMenu / Menu / PopoverMenu 给的）包成 menu。
@@ -83,7 +84,7 @@ const (
 func menuPress(a *app.App, c *wui.Context, el wui.Element, owner any, build func(menu), other func(wui.InputEvent) bool) {
 	b := el.Bounds() // 上一帧的位置（事件里不能再用元素）
 	// 登记成能开菜单的地方：菜单开着时右键这里，关掉那份、在这里开新的（接收层盖着，事件到不了这个元素）
-	a.Ws.Menu.AddTarget(app.MenuRect{X: b.X, Y: b.Y, W: b.W, H: b.H}, menuZ(owner), owner, build)
+	wsOf(a).menu.AddTarget(uikit.MenuRect{X: b.X, Y: b.Y, W: b.W, H: b.H}, menuZ(owner), owner, build)
 	h := menuPointer(a, c, b, owner, build)
 	el.HandleInput(func(ev wui.InputEvent) bool {
 		if h(ev) {
@@ -103,14 +104,14 @@ func menuPointer(a *app.App, c *wui.Context, b wui.Rect, owner any, build func(m
 	held := false             // 这次右键按下是这个元素接的
 	root := c.Root().Bounds() // 上一帧的窗口大小：事件里再取是 0×0，菜单会按空窗口排成一小块（docs/mygo-pitfalls.md）
 	return func(ev wui.InputEvent) bool {
-		m := &a.Ws.Menu
+		m := &wsOf(a).menu
 		x, y := b.X+ev.X, b.Y+ev.Y
 		switch ev.Kind {
 		case wui.InputPointerDown:
 			if ev.Button == 1 || ev.Button == 0 && ev.Mods&wui.Ctrl != 0 {
-				a.Ws.TreeTip.Dismiss()
+				wsOf(a).treeTip.Dismiss()
 				gmenuMeasure(a, c)
-				m.OpenRow(owner, build, x, y, app.MenuRect{X: b.X, Y: b.Y, W: b.W, H: b.H}, root.W, root.H, true, ev.Time)
+				m.OpenRow(owner, build, x, y, uikit.MenuRect{X: b.X, Y: b.Y, W: b.W, H: b.H}, root.W, root.H, true, ev.Time)
 				held = true
 				return true
 			}
@@ -162,7 +163,7 @@ func menuDo(fn func()) { fn() }
 // menuKeyTarget 登记这一帧键盘能开菜单的地方（后登记的是里面的，盖掉外面的）；帧末 gmenuView 认 ⇧F10 / 菜单键。
 func menuKeyTarget(a *app.App, el wui.Element, owner any, build func(menu)) {
 	b := el.Bounds()
-	a.Ws.MenuKeyAt = &app.MenuKeyTarget{Owner: owner, Build: build, X: b.X, Y: b.Y + b.H}
+	wsOf(a).menuKeyAt = &uikit.MenuKeyTarget{Owner: owner, Build: build, X: b.X, Y: b.Y + b.H}
 }
 
 // openMenuBelow 在按钮 b（上一帧的位置）左下角下面打开 build 建的 Grove 菜单（按钮的菜单用它代替 Menu）。
@@ -171,8 +172,8 @@ func menuKeyTarget(a *app.App, el wui.Element, owner any, build func(menu)) {
 func openMenuBelow(a *app.App, c *wui.Context, b wui.Rect, owner menuOwner, build func(menu)) {
 	root := c.Root().Bounds()
 	gmenuMeasure(a, c)
-	a.Ws.TreeTip.Dismiss()
-	a.Ws.Menu.OpenRow(owner, build, b.X, b.Y+b.H, app.MenuRect{X: b.X, Y: b.Y - 2, W: b.W, H: b.H + 4}, root.W, root.H, false, c.Now())
+	wsOf(a).treeTip.Dismiss()
+	wsOf(a).menu.OpenRow(owner, build, b.X, b.Y+b.H, uikit.MenuRect{X: b.X, Y: b.Y - 2, W: b.W, H: b.H + 4}, root.W, root.H, false, c.Now())
 	c.Invalidate()
 }
 
@@ -184,11 +185,11 @@ func menuButton(a *app.App, c *wui.Context, b wui.Element, owner menuOwner, buil
 	return b
 }
 
-// filterMenuButton 同 menuButton，菜单顶上带筛选框（项很多的菜单用，见 app.PopMenu.Filterable）；hint 是框里没字时的灰字。
+// filterMenuButton 同 menuButton，菜单顶上带筛选框（项很多的菜单用，见 uikit.PopMenu.Filterable）；hint 是框里没字时的灰字。
 func filterMenuButton(a *app.App, c *wui.Context, b wui.Element, owner menuOwner, hint string, build func(menu)) wui.Element {
 	if b.Clicked() {
 		openMenuBelow(a, c, b.Bounds(), owner, build)
-		a.Ws.Menu.Filterable(hint)
+		wsOf(a).menu.Filterable(hint)
 	}
 	return b
 }
@@ -197,7 +198,7 @@ func filterMenuButton(a *app.App, c *wui.Context, b wui.Element, owner menuOwner
 func menuZ(owner any) int {
 	o, ok := owner.(treeOwner)
 	if !ok { // 文件树以外的（Git 栏、标签……）：不受文件树列表的裁剪
-		return app.MenuZFree
+		return uikit.MenuZFree
 	}
 	if o.Blank {
 		return 0
@@ -222,7 +223,7 @@ func isMenuKey(ev wui.InputEvent) bool {
 // 在列表左上角。关菜单时没选什么（Esc、点外面）键盘回到文件树（gmenuView）。list 是列表上一帧的位置，root 是上一帧的窗口
 // （它在按键的事件里调，那里取不到窗口大小，建元素时取好传进来）。
 func openTreeMenuByKey(a *app.App, c *wui.Context, rows []app.TreeRow, list, root wui.Rect, now time.Time) {
-	a.Ws.TreeTip.Dismiss()
+	wsOf(a).treeTip.Dismiss()
 	gmenuMeasure(a, c)
 	owner, build := any(treeOwner{Blank: true}), func(m menu) { treeMenu(a, m) }
 	x, y := list.X+8, list.Y+4
@@ -233,13 +234,13 @@ func openTreeMenuByKey(a *app.App, c *wui.Context, rows []app.TreeRow, list, roo
 			x, y = r.X, min(r.Y+r.H, list.Y+list.H)
 		}
 	}
-	a.Ws.Menu.OpenByKey(owner, build, x, y, root.W, root.H, now)
-	a.Ws.MenuByKey = true
+	wsOf(a).menu.OpenByKey(owner, build, x, y, root.W, root.H, now)
+	wsOf(a).menuByKey = true
 }
 
 // gmenuMeasure 设好量字的函数（按菜单的字号）。
 func gmenuMeasure(a *app.App, c *wui.Context) {
-	a.Ws.Menu.Measure = func(s string) float32 {
+	wsOf(a).menu.Measure = func(s string) float32 {
 		w, _ := c.MeasureText(0, wui.Span{Text: s, Size: gmenuFont})
 		return w
 	}
@@ -247,12 +248,12 @@ func gmenuMeasure(a *app.App, c *wui.Context) {
 
 // menuOwned 报文件树里对着 owner 的菜单开着（那一行画描边）。
 func menuOwned(a *app.App, owner any) bool {
-	return a.Ws.Menu.IsOpen() && a.Ws.Menu.Owner == owner
+	return wsOf(a).menu.IsOpen() && wsOf(a).menu.Owner == owner
 }
 
 // gmenuRunChoice 执行上一帧之后在菜单里选了的项（在 root 的开头、建树之前），报选了没有。
 func gmenuRunChoice(a *app.App, c *wui.Context) bool {
-	m := &a.Ws.Menu
+	m := &wsOf(a).menu
 	if !m.Chosen() {
 		return false
 	}
@@ -263,31 +264,31 @@ func gmenuRunChoice(a *app.App, c *wui.Context) bool {
 
 // gmenuView 画开着的菜单（在 root 里，所有东西之后）；chose 是这一帧开头执行了选中的项（gmenuRunChoice）。
 func gmenuView(a *app.App, c *wui.Context, chose bool) {
-	m := &a.Ws.Menu
+	m := &wsOf(a).menu
 	m.EndFrame() // 这一帧的树已经建完，能开菜单的地方都登记了
-	if k := a.Ws.MenuKeyAt; k != nil {
-		a.Ws.MenuKeyAt = nil
+	if k := wsOf(a).menuKeyAt; k != nil {
+		wsOf(a).menuKeyAt = nil
 		// 只在有这样的元素时登记这两个键：别处照旧归 mygo（文本框的系统菜单）和文件树自己（openTreeMenuByKey）
 		if !m.IsOpen() && (c.Shortcut(wui.Shift, wui.KeyF10) || c.Shortcut(0, wui.KeyContextMenu)) {
 			root := c.Root().Bounds()
 			gmenuMeasure(a, c)
-			a.Ws.TreeTip.Dismiss()
+			wsOf(a).treeTip.Dismiss()
 			m.OpenByKey(k.Owner, k.Build, k.X, k.Y, root.W, root.H, c.Now())
 			c.Invalidate()
 		}
 	}
 	if !m.IsOpen() {
-		if a.Ws.MenuByKey && a.Ws.MenuShown > 0 && !chose {
+		if wsOf(a).menuByKey && wsOf(a).menuShown > 0 && !chose {
 			a.RequestFocus(app.FocusFiles) // 键盘开的菜单没选就关了：键盘回到文件树
 		}
-		a.Ws.MenuShown, a.Ws.MenuByKey = 0, false
+		wsOf(a).menuShown, wsOf(a).menuByKey = 0, false
 		return
 	}
 	root := c.Root().Bounds()
 	gmenuMeasure(a, c)
 	m.Refresh(root.W, root.H)
 	if !m.IsOpen() { // 建菜单的函数说对着的东西没了（见 PopMenu.Refresh）
-		a.Ws.MenuShown, a.Ws.MenuByKey = 0, false
+		wsOf(a).menuShown, wsOf(a).menuByKey = 0, false
 		c.Invalidate()
 		return
 	}
@@ -300,17 +301,17 @@ func gmenuView(a *app.App, c *wui.Context, chose bool) {
 		// 自己的 key：不然关掉以后同一处建的下一个 Overlay（比如选了一项弹出的出错框的底）会接着这一层的点击，当成点了它
 		catcher := wui.Column(c.Key("treeMenu")).Absolute().Left(0).Top(0).Width(root.W).Height(root.H).Focusable().FocusRing(false)
 		catcher.Label(i18n.T("右键菜单"))
-		a.Ws.MenuShown++
+		wsOf(a).menuShown++
 		// 第一帧不拿键盘：mygo 在 Overlay 出现的那一帧（fn 跑完以后）记下当时有键盘的元素，接收层消失时把键盘还给它
 		// （restoreFocus）。这一帧就 Focus 的话记下的是接收层自己，关了菜单键盘就没了着落。下一帧马上补上。
-		if a.Ws.MenuShown > 1 {
+		if wsOf(a).menuShown > 1 {
 			catcher.Focus()
 		} else {
 			c.Invalidate()
 		}
 		// 窗口不再是输入去的那个（切到别的窗口 / 应用）才关。不看接收层有没有键盘：窗口里别的元素会在按下时自己拿键盘
 		// （列表），系统的浮层拿键盘时窗口也还活跃，这些时候菜单留着，下一帧接收层把键盘拿回来
-		if a.Ws.MenuShown > 2 && !c.WindowActive() {
+		if wsOf(a).menuShown > 2 && !c.WindowActive() {
 			m.Close()
 			c.Invalidate()
 		}
@@ -322,8 +323,8 @@ func gmenuView(a *app.App, c *wui.Context, chose bool) {
 					b = 1 // ⌃点和右键一样
 				}
 				if b == 1 && !m.Contains(ev.X, ev.Y) {
-					a.Ws.TreeTip.Dismiss()
-					a.Ws.MenuByKey = false // 右键在别处开的新菜单是鼠标开的
+					wsOf(a).treeTip.Dismiss()
+					wsOf(a).menuByKey = false // 右键在别处开的新菜单是鼠标开的
 				}
 				return m.Down(ev.X, ev.Y, b, ev.Time)
 			case wui.InputPointerUp:
@@ -426,7 +427,7 @@ func vsMenuHot(t *wui.Theme) wui.Color {
 
 // gmenuPanel 画一层：open 是这一层里开着子菜单的那项（高亮着）。l.Head 不为 0 的那层顶上钉着筛选框
 // （query 是打的字，hint 是没字时的灰字），项在它下面滚。press 是无障碍树里按了第 i 项（读屏、按名字按；指针和键盘走接收层）。
-func gmenuPanel(c *wui.Context, t *wui.Theme, l app.MenuLevel, open int, query, hint string, press func(i int)) wui.Element {
+func gmenuPanel(c *wui.Context, t *wui.Theme, l uikit.MenuLevel, open int, query, hint string, press func(i int)) wui.Element {
 	r := l.Rect
 	frosted := gmenuFrosted(c)
 	vs := vscode()
@@ -445,11 +446,11 @@ func gmenuPanel(c *wui.Context, t *wui.Theme, l app.MenuLevel, open int, query, 
 		panel.Background(gmenuBg(t))
 	}
 	items := func() {
-		col := wui.Column(c).Absolute().Left(0).Top(-l.Scroll).Width(r.W).Padding(app.MenuPad)
+		col := wui.Column(c).Absolute().Left(0).Top(-l.Scroll).Width(r.W).Padding(uikit.MenuPad)
 		col.Children(func() {
 			for i, it := range l.Items {
 				if it.Sep {
-					wui.Column(c).Height(app.MenuSepH).Shrink(0).Justify(wui.Center).Padding(0, 6).Children(func() {
+					wui.Column(c).Height(uikit.MenuSepH).Shrink(0).Justify(wui.Center).Padding(0, 6).Children(func() {
 						wui.Column(c).Height(1).Background(sep)
 					})
 					continue
@@ -474,13 +475,13 @@ func gmenuPanel(c *wui.Context, t *wui.Theme, l app.MenuLevel, open int, query, 
 
 // gmenuFilter 画筛选框：放大镜、打的字（后面一根光标）或没字时的灰字，底下一条线和项隔开。
 // 它不拿键盘（键盘在接收层上，打的字由 PopMenu.Key 收），只是把收到的字显示出来。
-func gmenuFilter(c *wui.Context, t *wui.Theme, l app.MenuLevel, query, hint string) {
+func gmenuFilter(c *wui.Context, t *wui.Theme, l uikit.MenuLevel, query, hint string) {
 	label := hint
 	if query != "" {
 		label = i18n.Tf("筛选：%s", query)
 	}
 	row := wui.Row(c).Absolute().Left(0).Top(0).Width(l.Rect.W).Height(l.Head).AlignItems(wui.Center).
-		Padding(0, app.MenuTextR, 0, app.MenuPad+app.MenuTextL0-2).Gap(6).Label(label)
+		Padding(0, uikit.MenuTextR, 0, uikit.MenuPad+uikit.MenuTextL0-2).Gap(6).Label(label)
 	row.Children(func() {
 		wui.Icon(c, iconSearch).FontSize(iconRow).TextColor(t.TextMuted).Shrink(0)
 		wui.Row(c).Grow(1).MinWidth(0).AlignItems(wui.Center).Gap(1).Children(func() {
@@ -497,10 +498,10 @@ func gmenuFilter(c *wui.Context, t *wui.Theme, l app.MenuLevel, query, hint stri
 }
 
 // gmenuItem 画一项；textL 是字左边留的（这一层有勾选项时留出勾的位置，见 MenuLevel.TextL）。
-func gmenuItem(c *wui.Context, t *wui.Theme, it app.MenuEntry, hot bool, textL float32) wui.Element {
+func gmenuItem(c *wui.Context, t *wui.Theme, it uikit.MenuEntry, hot bool, textL float32) wui.Element {
 	fg, muted := t.Text, t.TextMuted
-	row := wui.Row(c).Height(app.MenuItemH).Shrink(0).AlignItems(wui.Center).Radius(gmenuItemRad).
-		Padding(0, app.MenuTextR, 0, 0).Label(it.Label)
+	row := wui.Row(c).Height(uikit.MenuItemH).Shrink(0).AlignItems(wui.Center).Radius(gmenuItemRad).
+		Padding(0, uikit.MenuTextR, 0, 0).Label(it.Label)
 	switch {
 	case it.Disabled:
 		fg, muted = t.TextMuted.Alpha(0.6), t.TextMuted.Alpha(0.45)
@@ -533,10 +534,10 @@ func gmenuItem(c *wui.Context, t *wui.Theme, it app.MenuEntry, hot bool, textL f
 		})
 		wui.Text(c, it.Label).FontSize(gmenuFont).TextColor(fg).SingleLine().Grow(1).MinWidth(0)
 		if it.Keys != "" {
-			wui.Text(c, it.Keys).FontSize(gmenuFont).TextColor(muted).SingleLine().Shrink(0).Margin(0, 0, 0, app.MenuKeysGap)
+			wui.Text(c, it.Keys).FontSize(gmenuFont).TextColor(muted).SingleLine().Shrink(0).Margin(0, 0, 0, uikit.MenuKeysGap)
 		}
 		if it.HasSub {
-			wui.Row(c).Width(app.MenuArrowW).Shrink(0).Justify(wui.End).Children(func() {
+			wui.Row(c).Width(uikit.MenuArrowW).Shrink(0).Justify(wui.End).Children(func() {
 				wui.Icon(c, iconChevronRight).FontSize(iconInline).TextColor(muted)
 			})
 		}
@@ -545,7 +546,7 @@ func gmenuItem(c *wui.Context, t *wui.Theme, it app.MenuEntry, hot bool, textL f
 }
 
 // gmenuTip 是灰着的项的原因：画在那项右边（右边放不下画在左边），和树行提示一样的反色小块。
-func gmenuTip(c *wui.Context, t *wui.Theme, l app.MenuLevel, i int, why string, winW float32) {
+func gmenuTip(c *wui.Context, t *wui.Theme, l uikit.MenuLevel, i int, why string, winW float32) {
 	r := l.Rect
 	y := r.Y + l.ItemY(i) - l.Scroll
 	w := min(t.Space(80), winW/2)

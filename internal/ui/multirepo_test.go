@@ -274,8 +274,8 @@ func TestGitBarBranchEntry(t *testing.T) {
 	if beta.GitOpen() != open || a.Current() != alpha {
 		t.Errorf("点分支名不该折叠段落、不该切当前仓库：展开 %v→%v，当前 %s", open, beta.GitOpen(), a.Current().Name)
 	}
-	if o, ok := a.Ws.Menu.Owner.(menuOwner); !ok || o.Key != beta.Root {
-		t.Errorf("菜单该对着 beta：%+v", a.Ws.Menu.Owner)
+	if o, ok := wsOf(a).menu.Owner.(menuOwner); !ok || o.Key != beta.Root {
+		t.Errorf("菜单该对着 beta：%+v", wsOf(a).menu.Owner)
 	}
 	closeMenu(t, tt)
 

@@ -8,6 +8,7 @@ import (
 	wui "github.com/egoist/mygo/ui"
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uikit"
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
@@ -31,7 +32,7 @@ func TestTreeWheel(t *testing.T) {
 	tt.Frame()
 	a.Ws.FileSel = -1
 	tt.Frame()
-	s := a.Ws.SideScrolls[&a.Ws.FileList]
+	s := wsOf(a).sideScrolls[&a.Ws.FileList]
 	if s == nil {
 		t.Fatal("文件树没有 SideScroll")
 	}
@@ -49,7 +50,7 @@ func TestTreeWheel(t *testing.T) {
 	// 三格，每格隔 40 ms（比滑完一格的 160 ms 快）：每帧都在动、每帧不超过两行，最后正好三行
 	var ys []float32
 	for range 3 {
-		tt.Wheel(x, y, 0, app.WheelLine)
+		tt.Wheel(x, y, 0, uikit.WheelLine)
 		for range 5 {
 			tt.Advance(tick)
 			ys = append(ys, s.S.Y)
@@ -74,18 +75,18 @@ func TestTreeWheel(t *testing.T) {
 
 	// 加速后的一大格：3 行走 3 行，再大也不超过 6 行
 	before := s.S.Y
-	tt.Wheel(x, y, 0, 3*app.WheelLine)
+	tt.Wheel(x, y, 0, 3*uikit.WheelLine)
 	tt.Advance(time.Second)
 	if got, want := s.S.Y-before, 3*rowH; abs32(got-want) > 0.5 {
 		t.Errorf("3 行的一格走了 %.1f，要 %.1f", got, want)
 	}
-	if app.WheelRows(100*app.WheelLine) != app.WheelMaxRows {
-		t.Errorf("100 行的一格走 %.1f 行，要封顶 %d", app.WheelRows(100*app.WheelLine), app.WheelMaxRows)
+	if uikit.WheelRows(100*uikit.WheelLine) != uikit.WheelMaxRows {
+		t.Errorf("100 行的一格走 %.1f 行，要封顶 %d", uikit.WheelRows(100*uikit.WheelLine), uikit.WheelMaxRows)
 	}
 
 	// 滑的时候吸顶栈看的行位置（挪过的 TreeSpans）和这一帧行真画的地方一样（Find 给的是这一帧的布局）。
 	// 顶上几行会被吸顶栈里同名的层盖住，只看往下的
-	tt.Wheel(x, y, 0, 3*app.WheelLine)
+	tt.Wheel(x, y, 0, 3*uikit.WheelLine)
 	moved := 0
 	for range 10 {
 		tt.Advance(tick)
@@ -114,14 +115,14 @@ func TestTreeWheel(t *testing.T) {
 	for range 4 {
 		tt.Frame()
 	}
-	tt.Wheel(x, y, 0, app.WheelLine)
+	tt.Wheel(x, y, 0, uikit.WheelLine)
 	tt.Advance(time.Second)
 	end := s.S.Y
 	if abs32(end-s.S.MaxY) > 0.5 {
 		t.Fatalf("没滚到底：%.1f / %.1f", end, s.S.MaxY)
 	}
-	tt.Wheel(x, y, 0, app.WheelLine)
-	tt.Wheel(x, y, 0, -app.WheelLine)
+	tt.Wheel(x, y, 0, uikit.WheelLine)
+	tt.Wheel(x, y, 0, -uikit.WheelLine)
 	tt.Advance(tick)
 	if s.S.Y >= end-0.01 {
 		t.Errorf("到底后反向一格，下一帧没动：%.1f", s.S.Y)
@@ -138,7 +139,7 @@ func TestTreeWheel(t *testing.T) {
 }
 
 // wheelTree 是四个仓库的文件树（仓库行比别的行高，列表估的行高和量到的不一样），报滚动状态和滚轮的落点。
-func wheelTree(t *testing.T) (*app.App, *wui.Tester, *app.SideScroll, float32, float32) {
+func wheelTree(t *testing.T) (*app.App, *wui.Tester, *uikit.SideScroll, float32, float32) {
 	t.Helper()
 	var roots []string
 	for k := range 4 {
@@ -176,7 +177,7 @@ func wheelTree(t *testing.T) (*app.App, *wui.Tester, *app.SideScroll, float32, f
 	if !ok {
 		t.Fatalf("找不到第 6 行：%q", tt.Texts())
 	}
-	return a, tt, a.Ws.SideScrolls[&a.Ws.FileList], lb.X + lb.W/2, lb.Y + lb.H/2
+	return a, tt, wsOf(a).sideScrolls[&a.Ws.FileList], lb.X + lb.W/2, lb.Y + lb.H/2
 }
 
 // 到底后往上滚：滚轮事件之后的第一帧来得多早都走得动（第一帧走不到 0.5 DIP 时列表把它拉回底上，这一格原来就丢了）。
@@ -195,7 +196,7 @@ func TestTreeWheelLeavesEnd(t *testing.T) {
 		if abs32(end-s.S.MaxY) > 0.5 {
 			t.Fatalf("没到底：%.1f / %.1f", end, s.S.MaxY)
 		}
-		tt.Wheel(x, y, 0, -app.WheelLine)
+		tt.Wheel(x, y, 0, -uikit.WheelLine)
 		tt.Advance(first)
 		tt.Frame()
 		tt.Advance(time.Second)
@@ -216,7 +217,7 @@ func TestTreeWheelFullRowWhileMeasuring(t *testing.T) {
 	start := s.S.Y
 	for i := range 100 {
 		before := s.S.Y
-		tt.Wheel(x, y, 0, -app.WheelLine)
+		tt.Wheel(x, y, 0, -uikit.WheelLine)
 		tt.Advance(3 * time.Millisecond)
 		tt.Frame()
 		for range 15 {
@@ -235,7 +236,7 @@ func TestTreeWheelFullRowWhileMeasuring(t *testing.T) {
 // 滑的时候列表自己滚到一行（差一行以上）：滑动让给它。
 func TestTreeWheelYieldsToScrollTo(t *testing.T) {
 	a, tt, s, x, y := wheelTree(t)
-	tt.Wheel(x, y, 0, 3*app.WheelLine)
+	tt.Wheel(x, y, 0, 3*uikit.WheelLine)
 	tt.Advance(17 * time.Millisecond)
 	if !s.Gliding() {
 		t.Fatal("应该在滑")

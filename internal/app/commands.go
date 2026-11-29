@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"fmt"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -13,6 +12,7 @@ import (
 	"github.com/lemoeade/grove/internal/ged"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
+	"github.com/lemoeade/grove/internal/keys"
 	"github.com/lemoeade/grove/internal/langserver"
 	"github.com/lemoeade/grove/internal/text"
 	"github.com/lemoeade/grove/internal/workspace"
@@ -794,72 +794,11 @@ func (a *App) BindShortcuts(c *ui.Context) {
 	}
 }
 
-var keyNames = map[ui.Key][2]string{ // 菜单快捷键里的名字、显示的符号
-	ui.KeyEnter: {"Enter", "↩"}, ui.KeyMinus: {"-", "-"}, ui.KeyComma: {",", ","}, ui.KeyBackslash: {"\\", "\\"},
-	ui.KeyLeft: {"Left", "←"}, ui.KeyRight: {"Right", "→"}, ui.KeyUp: {"Up", "↑"}, ui.KeyDown: {"Down", "↓"},
-	ui.KeySpace: {"Space", "空格"}, ui.KeyBracketLeft: {"[", "["}, ui.KeyBracketRight: {"]", "]"},
-	ui.KeyBackspace: {"Backspace", "⌫"}, ui.KeyEscape: {"Escape", "Esc"},
-	ui.KeySlash: {"/", "/"}, ui.KeySemicolon: {";", ";"}, ui.KeyPeriod: {".", "."},
-	ui.KeyBackquote: {"`", "`"}, ui.KeyEqual: {"=", "="}, ui.KeyQuote: {"'", "'"},
-	// 默认键里没有、自定义（keybind.go）能用的
-	ui.KeyTab: {"Tab", "⇥"}, ui.KeyDelete: {"Delete", "⌦"}, ui.KeyInsert: {"Insert", "Ins"}, ui.KeyHome: {"Home", "↖"},
-	ui.KeyEnd: {"End", "↘"}, ui.KeyPageUp: {"PageUp", "⇞"}, ui.KeyPageDown: {"PageDown", "⇟"},
-}
-
-func keyName(k ui.Key, display bool) string {
-	switch {
-	case k >= ui.KeyA && k <= ui.KeyZ:
-		return string(rune('A' + k - ui.KeyA))
-	case k >= ui.Key0 && k <= ui.Key9:
-		return string(rune('0' + k - ui.Key0))
-	case k >= ui.KeyF1 && k <= ui.KeyF12:
-		return "F" + strconv.Itoa(int(k-ui.KeyF1)+1)
-	}
-	n := keyNames[k]
-	if display {
-		return i18n.T(n[1])
-	}
-	return n[0]
-}
-
 // Accel 是命令在菜单里的快捷键写法，如 "Cmd+Alt+L"；没有快捷键为空。
-func (c *Command) Accel() string {
-	if c.Key == 0 {
-		return ""
-	}
-	var parts []string
-	for _, m := range []struct {
-		mod  ui.Modifiers
-		name string
-	}{{ui.Super, "Cmd"}, {ui.Ctrl, "Ctrl"}, {ui.Alt, "Alt"}, {ui.Shift, "Shift"}} {
-		if c.Mods&m.mod != 0 {
-			parts = append(parts, m.name)
-		}
-	}
-	return strings.Join(append(parts, keyName(c.Key, false)), "+")
-}
+func (c *Command) Accel() string { return keys.Accel(c.Mods, c.Key) }
 
 // Keys 是命令快捷键的显示写法，按 macOS 的顺序（⌃⌥⇧⌘），如 "⌥⌘L"；没有快捷键为空。
-func (c *Command) Keys() string {
-	if c.Key == 0 {
-		return ""
-	}
-	return keysOf(c.Mods, c.Key)
-}
-
-func keysOf(mods ui.Modifiers, key ui.Key) string {
-	var b strings.Builder
-	for _, m := range []struct {
-		mod  ui.Modifiers
-		sign string
-	}{{ui.Ctrl, "⌃"}, {ui.Alt, "⌥"}, {ui.Shift, "⇧"}, {ui.Super, "⌘"}} {
-		if mods&m.mod != 0 {
-			b.WriteString(m.sign)
-		}
-	}
-	b.WriteString(keyName(key, true))
-	return b.String()
-}
+func (c *Command) Keys() string { return keys.Label(c.Mods, c.Key) }
 
 // Tip 是按钮的工具提示：text（已经过 i18n.T 的）后面带上命令的快捷键，如 "刷新（⌘R）"。
 func Tip(text, id string) string {

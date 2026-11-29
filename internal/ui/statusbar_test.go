@@ -13,6 +13,7 @@ import (
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/testutil"
 	"github.com/lemoeade/grove/internal/text"
+	"github.com/lemoeade/grove/internal/uikit"
 	"github.com/lemoeade/grove/internal/uitest"
 )
 
@@ -170,11 +171,11 @@ func TestLangMenuFilter(t *testing.T) {
 		t.Fatalf("开了 %d 层菜单", len(ms))
 	}
 	p := ms[0].Panel
-	if maxH := float64(app.MenuFilterH + 2*app.MenuPad + app.MenuFilterRows*app.MenuItemH); p.H > maxH+0.5 {
+	if maxH := float64(uikit.MenuFilterH + 2*uikit.MenuPad + uikit.MenuFilterRows*uikit.MenuItemH); p.H > maxH+0.5 {
 		t.Fatalf("语言菜单高 %.0f，最多 %.0f", p.H, maxH)
 	}
 	for _, it := range ms[0].Items {
-		if it.Label == "Go" && (it.Y < p.Y+app.MenuFilterH || it.Y+it.H > p.Y+p.H) {
+		if it.Label == "Go" && (it.Y < p.Y+uikit.MenuFilterH || it.Y+it.H > p.Y+p.H) {
 			t.Fatalf("打勾的 Go 没露在面板里：%.0f..%.0f，面板 %.0f..%.0f", it.Y, it.Y+it.H, p.Y, p.Y+p.H)
 		}
 	}

@@ -7,6 +7,7 @@ import (
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/fonts"
 	"github.com/lemoeade/grove/internal/i18n"
+	"github.com/lemoeade/grove/internal/uikit"
 )
 
 // 这个文件是各区域共用的小部件：图标按钮、开关按钮、胶囊、状态字母、居中的提示。
@@ -555,7 +556,7 @@ func underBackdrop(a *app.App, c *wui.Context, el wui.Element) {
 // sideList 是侧栏的列表（文件树、搜索结果、Git 栏）：选中行左右内缩 4、圆角 5（Finder 侧栏那样）。
 // 列表的选中块用主题的 Radius，所以在一份改了 Radius 的主题下建（listLook，淡底的选中行也在那里）。
 //
-// 滚动（issue #58）：列表 TrackScroll 一份 app.SideScroll。触控板（precise）的照旧交给 mygo；鼠标滚轮的由 sideWheel 接：
+// 滚动（issue #58）：列表 TrackScroll 一份 uikit.SideScroll。触控板（precise）的照旧交给 mygo；鼠标滚轮的由 sideWheel 接：
 // 一格走一个行高（mygo 一行是 40，等于 1.67 个树行，加速后一次好几行，缓动又前重后轻，一顿一顿的），往累计的目标滑。
 // 列表自己还要接别的输入的（文件树的 menuPress）把 sideWheel 串在自己的 HandleInput 里。
 func sideList(a *app.App, c *wui.Context, st *wui.ListState, n int, rows func(wui.ListRow)) wui.Element {
@@ -574,20 +575,20 @@ func sideList(a *app.App, c *wui.Context, st *wui.ListState, n int, rows func(wu
 }
 
 // sideScroll 是列表 st 的滚动状态（没有就建一份）。
-func sideScroll(a *app.App, st *wui.ListState) *app.SideScroll {
-	if a.Ws.SideScrolls == nil {
-		a.Ws.SideScrolls = map[*wui.ListState]*app.SideScroll{}
+func sideScroll(a *app.App, st *wui.ListState) *uikit.SideScroll {
+	if wsOf(a).sideScrolls == nil {
+		wsOf(a).sideScrolls = map[*wui.ListState]*uikit.SideScroll{}
 	}
-	s := a.Ws.SideScrolls[st]
+	s := wsOf(a).sideScrolls[st]
 	if s == nil {
-		s = &app.SideScroll{}
-		a.Ws.SideScrolls[st] = s
+		s = &uikit.SideScroll{}
+		wsOf(a).sideScrolls[st] = s
 	}
 	return s
 }
 
 // sideWheel 接侧栏列表 st 上的鼠标滚轮（不是 precise 的；带 ⇧ 横着滚、带 ⌃ 的不接）：一格一个行高，加速的照走、
-// 一次最多 6 行，约 160 ms 滑到累计的目标，连续几格接成一段，到头夹住，反向立刻转向（app.SideScroll）。
+// 一次最多 6 行，约 160 ms 滑到累计的目标，连续几格接成一段，到头夹住，反向立刻转向（uikit.SideScroll）。
 // 系统"减弱动态效果"时直接到位。
 func sideWheel(a *app.App, c *wui.Context, st *wui.ListState, ev wui.InputEvent) bool {
 	if ev.Kind != wui.InputScroll || ev.Precise || ev.Mods&(wui.Shift|wui.Ctrl) != 0 || ev.DY == 0 {

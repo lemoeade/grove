@@ -278,7 +278,7 @@ func TestSearchMenuStale(t *testing.T) {
 			t.Fatalf("右键 %q: %v；texts=%q", row, err, tt.Texts())
 		}
 		tt.Frame()
-		if !a.Ws.Menu.IsOpen() {
+		if !wsOf(a).menu.IsOpen() {
 			t.Fatalf("右键 %q 没开菜单", row)
 		}
 		s.Query.Text = "foo one" // 只剩 a.txt 的一处：b.md 那一行的下标越界
@@ -286,7 +286,7 @@ func TestSearchMenuStale(t *testing.T) {
 		wait("重搜", func() bool { return s.Done && !s.Running && len(s.Res.Matches) == 1 })
 		tt.Frame()
 		tt.Frame()
-		if a.Ws.Menu.IsOpen() {
+		if wsOf(a).menu.IsOpen() {
 			t.Fatalf("%q 的结果没了，菜单还开着", row)
 		}
 		s.Query.Text = "foo"
@@ -304,7 +304,7 @@ func TestSearchMenuStale(t *testing.T) {
 	a.SearchNow()
 	wait("重搜", func() bool { return s.Done && !s.Running && len(s.Res.Matches) > 4 })
 	tt.Frame()
-	if a.Ws.Menu.IsOpen() {
+	if wsOf(a).menu.IsOpen() {
 		t.Fatal("下标指到了别的一处，菜单还开着")
 	}
 }

@@ -15,6 +15,7 @@ import (
 	"github.com/lemoeade/grove/internal/ged"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/text"
+	"github.com/lemoeade/grove/internal/uikit"
 )
 
 // 文件标签的编辑器用 Grove 自己画的单栏编辑器（ged.NewEditor）：排字、画、光标、编辑、查找、折叠、换行、粘性滚动
@@ -254,8 +255,8 @@ func gedFile(a *app.App, c *wui.Context, d *docs.Doc, keys func(wui.InputEvent) 
 	if el.FocusWithin() {
 		sp, x, y := g.KeySpot()
 		b := g.Bounds()
-		a.Ws.MenuKeyAt = &app.MenuKeyTarget{Owner: owner, X: b.X + x, Y: b.Y + y,
-			Build: func(m app.MenuSink) { g.SetSpot(sp); gedFileMenu(a, m, d) }}
+		wsOf(a).menuKeyAt = &uikit.MenuKeyTarget{Owner: owner, X: b.X + x, Y: b.Y + y,
+			Build: func(m uikit.MenuSink) { g.SetSpot(sp); gedFileMenu(a, m, d) }}
 	}
 	return el
 }

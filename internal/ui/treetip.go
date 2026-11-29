@@ -11,7 +11,7 @@ import (
 // treeTipGap 是树行提示离行底边多远。
 const treeTipGap = 2
 
-// treeTip 是文件树一行（仓库行、目录行、文件行）的悬停提示：指针在 el 上停满 app.TreeTipDelay（1 s）才出，
+// treeTip 是文件树一行（仓库行、目录行、文件行）的悬停提示：指针在 el 上停满 uikit.TreeTipDelay（1 s）才出，
 // 画在行的下方、从 left（名字那一列）起，不盖住上一行；窗口底下放不下时 AttachTo 自己翻到上方。
 // 不用 mygo 的 Tooltip：它的 0.6 s 和"热身"（刚有提示消失就立刻弹下一条）都写死在 mygo 里，
 // 在树上上下找文件时一路冒提示。只在 el.Hovered() 时调；skip 是这一帧不出（行里的小图标自己的提示在出、按下了、在拖）。
@@ -27,7 +27,7 @@ func treeTip(a *app.App, c *wui.Context, el wui.Element, key app.FileKey, full, 
 		return
 	}
 	el.Description(desc)
-	wait := a.Ws.TreeTip.Hover(key, c.Now())
+	wait := wsOf(a).treeTip.Hover(key, c.Now())
 	if skip {
 		return
 	}

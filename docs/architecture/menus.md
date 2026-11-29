@@ -26,7 +26,7 @@ triangle, disabled items can't explain why, and the click outside falls through 
 - Widgets that receive their own events (the ged Diff) pass right-button press, drag and release to `menuPointer`.
 - Still drawn by mygo (`ContextMenu` / `Menu`):
   - "More" in the settings window (the settings and shortcuts pages): the settings window is a separate window with no
-    `gmenuView`, and `App.Menu` exists only for the main window.
+    `gmenuView`, and the per-window menu state (`wsOf(a).menu`) exists only for the main window.
   - The title bar breadcrumbs (`dirMenu`, two levels of submenus, at most `crumbMenuMax` 80 items per level): Grove's menu builds
     submenus along with everything else in `menuCollect` every frame, which in the worst case is hundreds of thousands of items;
     submenus would first have to be built on demand.
@@ -58,11 +58,12 @@ triangle, disabled items can't explain why, and the click outside falls through 
   the compare section, clone), and add nothing if it's gone; when there are no items at all, `Refresh` closes the menu and the
   chosen item doesn't run.
 
-## The state machine: `app.PopMenu`
+## The state machine: `uikit.PopMenu`
 
-`app/popmenu.go`, one `App.Menu` per window, never touches the UI.
+`uikit/popmenu.go`, one per window (`wsOf(a).menu` in `ui/winstate.go`, reset when the window switches workspace), never touches
+the UI.
 
-- Items are collected from the menu-building function through `app.MenuSink` (recollected every frame, so enabled state follows
+- Items are collected from the menu-building function through `uikit.MenuSink` (recollected every frame, so enabled state follows
   the current state). After an item is chosen, the menu-building function runs once more, and the chosen item's `Chosen()` reports
   true (the same as with mygo's menus).
 - Position, hit testing, submenu delay (`MenuSubDelay` 0.2 s), the safety triangle, tooltips on disabled items (`MenuTipDelay`
@@ -141,7 +142,7 @@ triangle, disabled items can't explain why, and the click outside falls through 
 
 ## Menu-building functions: `ui/menus.go`
 
-- They all take the `menu` interface (`app.MenuSink`); system menus (`ContextMenu` / `Menu`) are adapted via `nativeMenu(m)`, so
+- They all take the `menu` interface (`uikit.MenuSink`); system menus (`ContextMenu` / `Menu`) are adapted via `nativeMenu(m)`, so
   both kinds share the same code.
 - Disabled items explain why with `whyItem` / `whySub`: system menus put the reason in parentheses after the label (`withWhy`),
   Grove-drawn ones use a tooltip.

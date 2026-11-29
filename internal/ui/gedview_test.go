@@ -800,8 +800,8 @@ func TestGedMenu(t *testing.T) {
 
 	tt.RightClickAt(g.LineX(1)+30, y)
 	tt.Frame()
-	if o, ok := a.Ws.Menu.Owner.(menuOwner); !a.Ws.Menu.IsOpen() || !ok || o.Kind != "ged" {
-		t.Fatalf("右键 ged 的 Diff 该开它的菜单：open=%v owner=%+v", a.Ws.Menu.IsOpen(), a.Ws.Menu.Owner)
+	if o, ok := wsOf(a).menu.Owner.(menuOwner); !wsOf(a).menu.IsOpen() || !ok || o.Kind != "ged" {
+		t.Fatalf("右键 ged 的 Diff 该开它的菜单：open=%v owner=%+v", wsOf(a).menu.IsOpen(), wsOf(a).menu.Owner)
 	}
 	if sp := g.MenuSpot(); sp.Side != 1 || sp.Line != h.NewStart || sp.Hunk != 0 || sp.New != h.NewStart {
 		t.Fatalf("右键记下的位置 %+v，该是新的一边第 %d 行、第 0 处", sp, h.NewStart)
@@ -865,8 +865,8 @@ func TestGedMenu(t *testing.T) {
 	tt.Frame()
 	tt.Key(wui.Shift, wui.KeyF10)
 	tt.Frame()
-	if o, ok := a.Ws.Menu.Owner.(menuOwner); !a.Ws.Menu.IsOpen() || !ok || o.Kind != "ged" {
-		t.Fatalf("⇧F10 该开 ged 的菜单：open=%v owner=%+v", a.Ws.Menu.IsOpen(), a.Ws.Menu.Owner)
+	if o, ok := wsOf(a).menu.Owner.(menuOwner); !wsOf(a).menu.IsOpen() || !ok || o.Kind != "ged" {
+		t.Fatalf("⇧F10 该开 ged 的菜单：open=%v owner=%+v", wsOf(a).menu.IsOpen(), wsOf(a).menu.Owner)
 	}
 	if err := chooseMenu(t, tt, "查找…"); err != nil {
 		t.Fatal(err)

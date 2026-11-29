@@ -93,7 +93,7 @@ Add new problems to the matching section. If a similar entry already exists, upd
 ## Lists, clicks and dragging
 
 - While a list's `TrackScroll` `ScrollState.ScrollTo` animation is running, `ListState.ScrollTo` / `ScrollIntoView` / `ScrollToEnd` have no effect: every frame of the animation
-  writes the offset back onto the animation's path in `adoptScroll`, overriding whatever the list moved during layout. The sidebar's wheel animation therefore writes `ScrollState.Y` itself every frame (`app.SideScroll`).
+  writes the offset back onto the animation's path in `adoptScroll`, overriding whatever the list moved during layout. The sidebar's wheel animation therefore writes `ScrollState.Y` itself every frame (`uikit.SideScroll`).
 - For a mouse wheel (not precise), mygo counts one line as 40 DIP, and macOS acceleration sends several lines per event. The easing is front-loaded (one 40 notch moves 11.5 in the first frame, 400 moves 115),
   so a list with 24-high rows looks jerky. `Tester.Wheel` sends this kind of wheel scroll; `Tester.Scroll` sends trackpad scrolls.
 - An element's `Bounds()` is last frame's layout. Using it as a row's position to draw something layered over the list (the sticky header stack) lags the row by one frame; shift it by the difference between the list's offsets in the two frames.
@@ -108,7 +108,7 @@ Add new problems to the matching section. If a similar entry already exists, upd
   and the window stays active while a system overlay (Quick Look, an input method) has the keyboard. In tests the equivalent is `tt.SetWindowActive(false)`; `tt.SetFocused(false)` only moves the keyboard away.
 - Under `SetMenuPresentation(PopoverMenus)`, `ContextMenu` / `Menu` menus are rebuilt every frame (a system menu is a snapshot taken when it opens): if state changes while it's open, items gray out accordingly;
   the test scenario "choose an item that was enabled when the menu opened but no longer is" no longer exists, and `Tester.Menu` / `ChooseMenuItem` still work.
-  Grove's own menus (`app.PopMenu`) are also rebuilt every frame: a menu built by indexing a slice with the index from the frame it opened (search results' `s.Res.Matches[sr.Match]`)
+  Grove's own menus (`uikit.PopMenu`) are also rebuilt every frame: a menu built by indexing a slice with the index from the frame it opened (search results' `s.Res.Matches[sr.Match]`)
   goes out of range if the results shrink while it's open. Check that the item is still there and still the same one first; if not, add nothing (the menu closes).
 - Swapping out a list's state after the tree is built (at the end of `root`, e.g. switching workspaces) makes this frame's layout hit a nil pointer in `layoutList`: do the action before building the tree (the chosen item of a Grove menu runs at the start of `root`).
 - Once a row has `menuPress` (`HandleInput`), input goes to the row rather than the list cell: `tt.Click(name)` fails with "is not the input target"; use `clickRow`.
@@ -613,8 +613,8 @@ Pixel measurement:
   (they handle both kinds; drawn menus are found in the accessibility tree as RoleMenu / RoleMenuItem, so `gmenu.go`'s panel and items must set `Role`, `Label`, and `Disabled` on grayed items). `mustRightClick` already uses them.
 - `PopoverMenu` (v0.7.4; main `6121009b`'s `SetMenuPresentation(PopoverMenus)` is also it, so these points still hold) opens on right-button press on macOS (`menuPress`), and since no element is "pressed" when it opens, item hover highlights follow the pointer while the right button is held;
   but releasing the right button doesn't select the item under the pointer (items only respond to left-button `Clicked`), submenus open instantly on hover with no safe triangle, grayed items have no tooltip, and the click that closes it by clicking outside still lands on the element underneath.
-  Fixing these requires drawing our own menus (issue #46), which is why the file tree switched to Grove's own (issue #48, `app/popmenu.go` + `ui/gmenu.go`).
-  The Tester only has left-button `Press` / `Release`, and for the right button only `RightClickAt` (press and release together), so right-drag can't be tested: the menu's state machine lives in `app.PopMenu` and is tested by feeding it events directly.
+  Fixing these requires drawing our own menus (issue #46), which is why the file tree switched to Grove's own (issue #48, `uikit/popmenu.go` + `ui/gmenu.go`).
+  The Tester only has left-button `Press` / `Release`, and for the right button only `RightClickAt` (press and release together), so right-drag can't be tested: the menu's state machine lives in `uikit.PopMenu` and is tested by feeding it events directly.
 - Notes on drawing our own menus (issue #48): the right-button press is taken by the row's `HandleInput`; once taken, the moves and release while held are all delivered to that row (wherever the pointer is), so press-drag-release needs nothing else.
   An element has only one `HandleInput`, so the ones already attached (`treePress`, the list's `treeCommands`) must be wrapped inside it, forwarding everything that isn't a right-button event as before. A press that a `HandleInput` declines
   is not passed on to an outer element's `HandleInput` (`rt.handler` only takes the innermost one), so the list's blank-area menu only opens where no `HandleInput` is attached.

@@ -182,7 +182,7 @@ func filesView(a *app.App, c *wui.Context, tools bool) {
 				stickyStack(a, c, rows, box.Bounds())
 			})
 			if a.Ws.FileHover < 0 {
-				a.Ws.TreeTip.Leave() // 指针不在任何一行上：下回停在哪行都从头等
+				wsOf(a).treeTip.Leave() // 指针不在任何一行上：下回停在哪行都从头等
 			}
 			if a.EndTreeDrop() {
 				c.AnimationFrame() // 拖着停够了展开的目录：指针不动也画出来
@@ -194,7 +194,7 @@ func filesView(a *app.App, c *wui.Context, tools bool) {
 				a.ClearTreeSel() // 点在行下面的空白处（行自己接点击，列表只接到空白处的）
 			}
 			if list.Changed() {
-				a.Ws.TreeTip.Dismiss()           // 点了一行：它的提示收掉，指针离开前不再出
+				wsOf(a).treeTip.Dismiss()        // 点了一行：它的提示收掉，指针离开前不再出
 				a.TreeListChanged(c.Modifiers()) // ⇧点时锚点可能是应用记的
 				// ⌥点在侧边打开。⌥点已经单独选中的那行列表不报 Changed，那时用 ⌥回车或右键
 				if c.Modifiers()&(wui.Cmd|wui.Shift) == 0 && a.Ws.FileHover == a.Ws.FileSel {
@@ -295,8 +295,8 @@ type treeOwner struct {
 
 // menuOnRow 报菜单对着列表里 key 那一行（或它的一段）开着：那一行画描边。
 func menuOnRow(a *app.App, key app.FileKey) bool {
-	o, ok := a.Ws.Menu.Owner.(treeOwner)
-	return a.Ws.Menu.IsOpen() && ok && o.Key == key && !o.Pin && !o.Blank
+	o, ok := wsOf(a).menu.Owner.(treeOwner)
+	return wsOf(a).menu.IsOpen() && ok && o.Key == key && !o.Pin && !o.Blank
 }
 
 // treeMenu 是文件树空白处的右键菜单。
@@ -458,7 +458,7 @@ func treeRow(a *app.App, row wui.ListRow, tr app.TreeRow, dragOf func(app.TreeRo
 		el.Drag(dragOf(tr))
 		if el.Clicked() || el.DoubleClicked() {
 			a.TreeRowClicked(row.Index, el.ClickModifiers(), el.Clicked(), el.DoubleClicked(), c.Now())
-			a.Ws.TreeTip.Dismiss()
+			wsOf(a).treeTip.Dismiss()
 		}
 		if el.Dragging() {
 			el.Opacity(0.5)
@@ -472,10 +472,10 @@ func treeRow(a *app.App, row wui.ListRow, tr app.TreeRow, dragOf func(app.TreeRo
 		}
 	} else if tr.Sub != 0 && el.RowDoubleClicked() {
 		a.OpenSubmodule(r, tr.Path)
-		a.Ws.TreeTip.Dismiss()
+		wsOf(a).treeTip.Dismiss()
 	} else if !tr.Dir && el.RowDoubleClicked() {
 		a.OpenFile(r, tr.Path, true)
-		a.Ws.TreeTip.Dismiss()
+		wsOf(a).treeTip.Dismiss()
 	}
 	if tr.Dir && !filtering && !tr.Linked && !tr.DirLink() { // 不往链接指的地方放
 		treeDropTarget(a, c, el, tr)
@@ -596,7 +596,7 @@ func codeLetter(c *wui.Context, t *wui.Theme, code byte, sel bool) {
 func treeRowBuild(a *app.App, tr app.TreeRow) func(menu) {
 	if tr.Root {
 		return func(m menu) {
-			a.Ws.TreeTip.Dismiss()
+			wsOf(a).treeTip.Dismiss()
 			if rows := a.MenuRows(tr); len(rows) > 1 {
 				chosenMenu(a, m, tr, rows)
 			} else {
@@ -611,7 +611,7 @@ func treeRowBuild(a *app.App, tr app.TreeRow) func(menu) {
 // 否则对 row（合并行里右键的那一段，或整行）。右键没选中的行不改选中（原来的多选留着，VS Code 也是），
 // 菜单只对它，那一行画一圈描边（menuRing）表示菜单是对它开的。
 func rowMenu(a *app.App, m menu, tr app.TreeRow, row files.Row) {
-	a.Ws.TreeTip.Dismiss()
+	wsOf(a).treeTip.Dismiss()
 	if rows := a.MenuRows(tr); len(rows) > 1 {
 		at := tr
 		at.Row = row
@@ -807,7 +807,7 @@ func repoRow(a *app.App, c *wui.Context, row wui.ListRow, tr app.TreeRow, filter
 		el.Drag(app.RepoDrag{Repo: r}) // 和文件行一样：按下归这一行，点击转给 ApplyTreeClick
 		if el.Clicked() || el.DoubleClicked() {
 			a.TreeRowClicked(row.Index, el.ClickModifiers(), el.Clicked(), el.DoubleClicked(), c.Now())
-			a.Ws.TreeTip.Dismiss()
+			wsOf(a).treeTip.Dismiss()
 		}
 		if el.Dragging() {
 			el.Opacity(0.5)
@@ -1254,6 +1254,7 @@ func treePress(a *app.App, i int, tr app.TreeRow, indent float32) func(ev wui.In
 				return false // 箭头：只展开收起，不挪选中
 			}
 			a.PressTreeRow(i, ev.Mods&wui.Alt != 0, ev.Time)
+			wsOf(a).treeTip.Dismiss()
 			return true
 		case wui.InputPointerMove:
 			if ev.Button == 0 {

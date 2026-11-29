@@ -17,6 +17,7 @@ import (
 
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/i18n"
+	"github.com/lemoeade/grove/internal/keys"
 	"github.com/lemoeade/grove/internal/text"
 	"github.com/lemoeade/grove/internal/workspace"
 )
@@ -225,7 +226,7 @@ func DefaultKeys(c *Command) string {
 	saveKeyDefaults()
 	d := keyDefaults[c]
 	if d.key != 0 {
-		return keysOf(d.mods, d.key)
+		return keys.Label(d.mods, d.key)
 	}
 	return d.hint
 }
@@ -306,9 +307,9 @@ func edHint(defs []text.Binding, cmd text.Command, taken func(ui.Modifiers, ui.K
 		if b.Command != cmd || taken(b.Mods, b.Key) {
 			continue
 		}
-		h := keysOf(b.Mods, b.Key)
+		h := keys.Label(b.Mods, b.Key)
 		if b.ThenKey != 0 {
-			h += " " + keysOf(b.ThenMods, b.ThenKey)
+			h += " " + keys.Label(b.ThenMods, b.ThenKey)
 		}
 		return h, b, true
 	}
@@ -640,12 +641,7 @@ func (a *App) OpenKeybindings() {
 }
 
 // KeysOf 是 mods+key 显示的写法（⇧⌘P）；key 为 0 是空串。
-func KeysOf(mods ui.Modifiers, key ui.Key) string {
-	if key == 0 {
-		return ""
-	}
-	return keysOf(mods, key)
-}
+func KeysOf(mods ui.Modifiers, key ui.Key) string { return keys.Label(mods, key) }
 
 // ShownKeys 是快捷键表、命令面板里写的键：生效的键，编辑器自带的没改过时是它的默认键（可能是和弦）；没有为空。
 func ShownKeys(c *Command) string {

@@ -1,4 +1,4 @@
-package app
+package uikit
 
 import (
 	"slices"
@@ -11,6 +11,7 @@ import (
 
 	"github.com/lemoeade/grove/internal/fuzzy"
 	"github.com/lemoeade/grove/internal/i18n"
+	"github.com/lemoeade/grove/internal/keys"
 )
 
 // 右键菜单和按钮的菜单是 Grove 自己画的（issue #48 起是文件树，#58 起大多数地方；还是 mygo 的几处见 docs/architecture/menus.md）：mygo 的 PopoverMenu 不能按住右键拖到项上松开、子菜单没有悬停延迟
@@ -995,7 +996,7 @@ func (p popItem) e() *MenuEntry { return &p.s.items[p.i] }
 func (p popItem) Disabled(d bool) MenuItem { p.e().Disabled = d; return p }
 func (p popItem) Checked(on bool) MenuItem { p.e().Checked = on; return p }
 func (p popItem) Shortcut(mods ui.Modifiers, key ui.Key) MenuItem {
-	p.e().Keys = KeysOf(mods, key)
+	p.e().Keys = keys.Label(mods, key)
 	return p
 }
 func (p popItem) Why(why string) MenuItem {

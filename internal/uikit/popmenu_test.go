@@ -1,7 +1,8 @@
-package app
+package uikit
 
 import (
 	"fmt"
+	"github.com/lemoeade/grove/internal/keys"
 	"slices"
 	"testing"
 	"time"
@@ -88,7 +89,7 @@ func TestPopMenuItems(t *testing.T) {
 	if !it[1].Disabled || it[1].Why != "no reason" {
 		t.Fatalf("Why 该设上灰和原因：%+v", it[1])
 	}
-	if it[4].Keys != KeysOf(ui.Super, ui.KeyC) || it[4].Keys == "" {
+	if it[4].Keys != keys.Label(ui.Super, ui.KeyC) || it[4].Keys == "" {
 		t.Fatalf("快捷键：%q", it[4].Keys)
 	}
 	if !it[3].HasSub || len(it[3].Sub) != 2 {

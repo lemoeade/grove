@@ -7,8 +7,8 @@ import (
 
 	wui "github.com/egoist/mygo/ui"
 
-	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uikit"
 )
 
 // 右键菜单有两种：系统菜单（ContextMenu，Tester 的 Menu / ChooseMenuItem / CloseMenu 管）和 mygo 画在窗口里的
@@ -106,7 +106,7 @@ func chooseMenu(t *testing.T, tt *wui.Tester, path ...string) error {
 		}
 		// 要滚的菜单（窗口放不下的，或者带筛选框、最多露 12 项的语言菜单）：那一项不在面板里、或者可能压在顶上的筛选框
 		// 底下时，先在面板上把它滚到中间，和人滚轮一样。不用滚的菜单上滚一下什么也不动。
-		if p := ms[i].Panel; found.Y < p.Y+app.MenuFilterH+app.MenuPad || found.Y+found.H > p.Y+p.H {
+		if p := ms[i].Panel; found.Y < p.Y+uikit.MenuFilterH+uikit.MenuPad || found.Y+found.H > p.Y+p.H {
 			dy := found.Y + found.H/2 - (p.Y + p.H/2)
 			tt.Scroll(float32(p.X+p.W/2), float32(p.Y+p.H/2), 0, float32(dy))
 			tt.Frame()
