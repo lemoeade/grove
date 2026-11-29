@@ -26,10 +26,6 @@ const (
 	edSigDocLines = 8
 )
 
-// edSigLastH 是上次量到的签名卡片高度：卡片上一帧没画（刚开、或被补全列表挤掉）时拿它估放不放得下，
-// 免得按太小的估计画出来、下一帧又放不下收掉，来回闪。只在主线程用。
-var edSigLastH float32
-
 // sigCount 是“第几个 / 共几个”（只有一个签名时为空）。
 func sigCount(in app.SignatureInfo) string {
 	if in.Count <= 1 {
@@ -126,8 +122,8 @@ func edSigCard(a *app.App, c *wui.Context, d *docs.Doc, in app.SignatureInfo, op
 	prev := card.Bounds() // 上一帧的大小：决定放哪边、往左挪多少
 	h := prev.H
 	if h > 0 {
-		edSigLastH = h
-	} else if h = edSigLastH; h <= 0 {
+		winOf(a).sigH = h
+	} else if h = winOf(a).sigH; h <= 0 {
 		h = 3 * line.H
 	}
 	fitAbove, fitBelow := top-h-2 >= 0, bottom+2+h <= area.H

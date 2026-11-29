@@ -29,6 +29,12 @@ type ImgView struct {
 	Scroll, Scroll2 ui.ScrollState
 	Pane            [2]ImgPane
 	pix, pixOf      [2]*ui.Bitmap
+	// Drag 是正在拖着看的那块画布（Side 为 1 / 2，0 为没在拖）和按下时指针在画布里的位置、那时的滚动
+	Drag struct {
+		Side         int
+		X, Y, SX, SY float32
+	}
+	Focus int // 刚按下、下一帧要拿键盘的画布（1 / 2，0 为没有；输入回调里不能 Focus）
 }
 
 // ImgPane 是一块画布：W × H 是画布（能滚的那块）多大，IW × IH 是图本来多大。

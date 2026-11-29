@@ -346,7 +346,12 @@ scope (`repoScope` / `wsScope` / `keepScope`); the 29 left report back several t
 report back, or feed a parent goroutine, and say so in a comment. `St` is gone from `App`: process-wide state is `Window.Shared` (one copy per process, `CloneDir` moved into it),
 the layout is `Window.Lay` (`workspace.Panels`, which `State` embeds so the disk format is unchanged), the repos added /
 removed are `Workspace.Added` / `Hidden`, and the session a workspace was opened with is `Workspace.saved`; `App.state()`
-assembles a `workspace.State` only for saving. Still open in phase 2: the mutable package-level variables (`pkg-vars-written/app` / `ui`: keybinding tables, caches, per-window UI state in ui). `SaveState` became `MarkDirty` (one coalesced
+assembles a `workspace.State` only for saving. Package-level variables that are written after `init` are counted by `pkg-vars-written/app` / `ui` (21 / 25). Per-window
+UI state that sat in ui globals (signature card height, start page row counter, image drag and focus request) moved to
+`ui.winState` (`a.W.View`) and `docs.ImgView`. What is left is process-wide by design and stays as package state: the
+keymap (bound to the package-level command table), local history stores, the Markdown image cache, the askpass
+registry, once-per-process flags, the settings window's state (one settings window per process), theme-keyed drawing
+caches, and test switches. **Phase 2 is closed.** `SaveState` became `MarkDirty` (one coalesced
 `Flush` per frame through `a.Update`) plus explicit `Flush` on window close, workspace switch, abandoned quit and in tests;
 the process-wide part of `St` is `workspace.Shared`, embedded as a pointer that every window shares (`syncShared` is
 gone; on-disk format unchanged). Package-level seams (clipboard, image fetch, termd start,

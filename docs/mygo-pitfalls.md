@@ -329,7 +329,7 @@ Add new problems to the matching section. If a similar entry already exists, upd
   - New per-window fields go into `Window`; fields in `Workspace` start fresh. A timer or callback that holds a pointer into the old `Workspace` (a `debounce`) keeps seeing the old one,
     so stop it in `Close`; one that reads through `a` sees the new one, so it needs a liveness check: capture `ws := wsScope(a)` and check `ws.Alive()` (the old `Workspace`'s ctx is cancelled in `Close`), plus `Doc.Gen.Is(gen)` for a document.
 - Always save through `a.store()` (the registry's `Store`), never `workspace.SaveState` directly, or you overwrite other windows' sessions.
-- Don't keep UI state in package-level variables: several windows draw on the main thread, so package-level variables get changed by each in turn (e.g. with one window full screen and one not, a log line every frame). Put it on the window (`a.W.LastBar`);
+- Don't keep UI state in package-level variables: several windows draw on the main thread, so package-level variables get changed by each in turn (e.g. with one window full screen and one not, a log line every frame). Put it on the window (`a.W.LastBar`; state only `ui` reads goes in `ui.winState`, reached with `winOf(a)`), or on the tab's view state when it belongs to one tab (`docs.ImgView.Drag`);
   only process-wide things (settings, language, theme) are global.
 - The loop that draws the tab strip may see things that modify the slice, such as `Drop` or the context menu's "Close": iterate over `slices.Clone(a.Ws.Docs)` / `slices.Clone(a.TermTabs(r))`,
   not `range` over the original slice (modifying while iterating shifts items and duplicates Keys).

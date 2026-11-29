@@ -19,7 +19,7 @@ import (
 // 行是按钮：Tab 进来，↑↓ 在行间走（a.StartFocus，FocusBind），⏎ / 空格打开。
 func startPage(a *app.App, c *wui.Context) {
 	t := c.Theme()
-	startRows = 0
+	winOf(a).startRows = 0
 	if bareStartPage {
 		wui.Box(c).Grow(1)
 		return
@@ -36,7 +36,7 @@ func startPage(a *app.App, c *wui.Context) {
 				startChanges(a, c)
 				startRecent(a, c)
 				startWorktrees(a, c)
-				if startRows == 0 {
+				if winOf(a).startRows == 0 {
 					wui.Text(c, app.KeyHint("file.quickOpen", "在侧栏里点一个文件或一项变更，或 %s 按名字找", "在侧栏里点一个文件或一项变更，或用快速打开按名字找")).
 						FontSize(noteFont).TextColor(t.TextMuted)
 				}
@@ -47,7 +47,7 @@ func startPage(a *app.App, c *wui.Context) {
 			})
 		})
 	})
-	n := startRows
+	n := winOf(a).startRows
 	step := func(d int) func() {
 		return func() {
 			cur := wui.FocusedValue(c, &a.Ws.StartFocus)
@@ -60,9 +60,6 @@ func startPage(a *app.App, c *wui.Context) {
 // bareStartPage 只在测试里为 true（newUI 置上）：起始页画成空的，上面的文件名、"工作树"这些字不和侧栏、右栏里的撞
 // （Tester 按字找元素）。测起始页的测试自己关掉它。
 var bareStartPage bool
-
-// startRows 是这一帧起始页上已经画了几行（startRow 数，FocusBind 的值）。
-var startRows int
 
 // startSection 是起始页的一块：灰的小标题，下面一块圆角底，里面是 body 画的行。
 func startSection(c *wui.Context, title string, body func()) {
@@ -77,9 +74,10 @@ func startSection(c *wui.Context, title string, body func()) {
 // 同一个文件可以既有暂存又有未暂存的改动，名字会重。
 func startRow(a *app.App, c *wui.Context, label string, fn func(), body func()) {
 	t := c.Theme()
-	startRows++
+	w := winOf(a)
+	w.startRows++
 	b := wui.ButtonBase(c).Height(28).Padding(0, 8).Gap(8).Radius(6).AlignItems(wui.Center).Cursor(wui.CursorPointer).Label(label).
-		FocusBind(&a.Ws.StartFocus, startRows)
+		FocusBind(&a.Ws.StartFocus, w.startRows)
 	switch {
 	case b.Focused():
 		b.Background(toolFill(t, 0.1))

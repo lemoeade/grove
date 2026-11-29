@@ -183,7 +183,9 @@ type Window struct {
 	// Shared 是 state.json 里跟着进程走的那份（设置、最近的表、提交信息和搜索历史……）：有注册表时各窗口指着同一份
 	Shared *workspace.Shared
 	// Lay 是这个窗口的布局（三栏开关和大小、侧栏的页、diff 和右栏历史的看法）：换工作区时换成那个工作区记的
-	Lay          workspace.Panels
+	Lay workspace.Panels
+	// View 是 ui 包自己的每窗口状态（ui.winState）：app 不看，只替它挂着
+	View         any
 	saveQueued   bool                                           // MarkDirty 排了一次 Flush 还没跑
 	OutList      ui.ListState                                   // 底栏的输出，跟着最新一条
 	Trash        func(path string) error                        // 移到废纸篓；默认 mygo.Shell.TrashItem，测试里换掉

@@ -25,15 +25,6 @@ type imgKey struct {
 	side int
 }
 
-// imgDrag 是正在拖着看的那块画布：按下时指针在画布里的位置和那时的滚动。
-var imgDrag struct {
-	sc           *wui.ScrollState
-	x, y, sx, sy float32
-}
-
-// imgFocus 是刚按下、要拿键盘的那块画布（输入回调里不能 Focus，下一帧拿）。
-var imgFocus *wui.ScrollState
-
 // imageView 是一张图（位图，或 SVG 预览解析出来的）：工具栏和画布；focused 同 docContent，刚打开时画布拿键盘（= - 0 能用）。
 func imageView(a *app.App, c *wui.Context, d *docs.Doc, src wui.ImageSource, focused bool) {
 	imageBar(a, c, d, d.Bitmap != nil)
@@ -51,7 +42,7 @@ func imageBar(a *app.App, c *wui.Context, d *docs.Doc, hex bool) {
 	wui.Row(c).Height(28).Padding(0, 8).Gap(2).AlignItems(wui.Center).Shrink(0).
 		BorderWidth(0, 0, 1, 0).BorderColor(t.Border).Children(func() {
 		// 点完键盘还给画布（接着按 = - 0）
-		zoom := func(f func()) func() { return func() { f(); imgFocus = &v.Scroll } }
+		zoom := func(f func()) func() { return func() { f(); v.Focus = 1 } }
 		textButtonCur(c, i18n.T("适应"), i18n.T("大图缩到放得下，小图照原大小（0）"), false, v.Zoom == 0, zoom(func() { fitImage(v) }))
 		textButtonCur(c, "100%", i18n.T("按原大小显示"), false, v.Zoom == 1, zoom(func() { zoomAt(v, 1, 0, -1, -1) }))
 		rowButton(c, iconMinus, i18n.T("缩小"), i18n.T("缩小（-，或按住 ⌥ 滚动、双指捏合）"), zoom(func() { zoomAt(v, docs.ZoomStep(v.Shown, false), 0, -1, -1) }))
@@ -82,13 +73,13 @@ func imagePane(c *wui.Context, d *docs.Doc, side int, src wui.ImageSource, label
 	v.Shown = z
 	w, h := iw*z, ih*z
 	cw, ch := max(view.W, w+2*imgPad), max(view.H, h+2*imgPad)
-	if imgFocus == sc {
-		imgFocus = nil
+	if v.Focus == side+1 {
+		v.Focus = 0
 		box.Focus()
 	}
 	if w+2*imgPad > view.W || h+2*imgPad > view.H {
 		box.Cursor(wui.CursorGrab)
-		if imgDrag.sc == sc {
+		if v.Drag.Side == side+1 {
 			box.Cursor(wui.CursorGrabbing)
 		}
 	}
@@ -200,18 +191,20 @@ func imageInput(v *docs.ImgView, side int, sc *wui.ScrollState, ev wui.InputEven
 		if ev.Button != 0 {
 			return false
 		}
-		imgFocus = sc
-		imgDrag.sc, imgDrag.x, imgDrag.y, imgDrag.sx, imgDrag.sy = sc, ev.X, ev.Y, sc.X, sc.Y
+		g := &v.Drag
+		v.Focus = side + 1
+		g.Side, g.X, g.Y, g.SX, g.SY = side+1, ev.X, ev.Y, sc.X, sc.Y
 		return true
 	case wui.InputPointerMove:
-		if imgDrag.sc != sc {
+		g := &v.Drag
+		if g.Side != side+1 {
 			return false
 		}
-		sc.X, sc.Y = max(0, imgDrag.sx-(ev.X-imgDrag.x)), max(0, imgDrag.sy-(ev.Y-imgDrag.y))
+		sc.X, sc.Y = max(0, g.SX-(ev.X-g.X)), max(0, g.SY-(ev.Y-g.Y))
 		return true
 	case wui.InputPointerUp:
-		if imgDrag.sc == sc {
-			imgDrag.sc = nil
+		if v.Drag.Side == side+1 {
+			v.Drag.Side = 0
 			return true
 		}
 	}
