@@ -15,12 +15,12 @@ import (
 func TestOngoingBanner(t *testing.T) {
 	repo := testutil.ConflictRepo(t, "merge", "c.txt", "1\n2\n", "1\n我的\n", "1\n他们的\n")
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
-	r := a.Ws.Repos[0]
+	r := uitest.Repos(a)[0]
 	a.Exec("view.git")
 	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
-	if r.Extra.Ongoing != git.Merging || r.Status.Conflicts != 1 {
-		t.Fatalf("应在合并、1 个冲突: %v %+v", r.Extra.Ongoing, r.Status)
+	if uitest.Extra(r).Ongoing != git.Merging || uitest.Status(r).Conflicts != 1 {
+		t.Fatalf("应在合并、1 个冲突: %v %+v", uitest.Extra(r).Ongoing, uitest.Status(r))
 	}
 	mustText(t, tt, "合并中：Merge branch 'feature'")
 	mustText(t, tt, "还有 1 个文件有冲突")
@@ -40,26 +40,26 @@ func TestOngoingBanner(t *testing.T) {
 	}
 	closeMenu(t, tt)
 	mustClick(t, tt, "继续合并") // 灰的：点了什么都不做
-	if uitest.Ops(r).Busy != "" || len(uitest.Ops(r).Queue) != 0 || a.Ws.Toast != "" {
-		t.Fatalf("灰的继续被点了: busy %q toast %q", uitest.Ops(r).Busy, a.Ws.Toast)
+	if uitest.Busy(r) != "" || len(uitest.Queued(r)) != 0 || uitest.Toast(a) != "" {
+		t.Fatalf("灰的继续被点了: busy %q toast %q", uitest.Busy(r), uitest.Toast(a))
 	}
 	mustClick(t, tt, "放弃")
 	mustText(t, tt, "中止 merge 里进行到一半的合并？")
 	mustClick(t, tt, "取消")
-	if r.Extra.Ongoing != git.Merging {
+	if uitest.Extra(r).Ongoing != git.Merging {
 		t.Fatal("取消后应还在合并")
 	}
 
 	repo.Write("c.txt", "1\n我的\n")
 	a.Ops().Stage(r, "c.txt")
-	wait("暂存", func() bool { return uitest.Idle(r)() && r.Status.Conflicts == 0 })
+	wait("暂存", func() bool { return uitest.Idle(r)() && uitest.Status(r).Conflicts == 0 })
 	tt.Frame()
 	mustText(t, tt, "冲突都解决了：点继续，或在提交框里写信息提交")
 	if !a.CanRun(app.Find("git.continue")) {
 		t.Error("冲突解决了 Git 菜单里的继续应能点")
 	}
 	mustClick(t, tt, "继续合并")
-	wait("继续合并", func() bool { return uitest.Idle(r)() && r.Extra.Ongoing == git.NoOp })
+	wait("继续合并", func() bool { return uitest.Idle(r)() && uitest.Extra(r).Ongoing == git.NoOp })
 	tt.Frame()
 	if shows(tt, "合并中：Merge branch 'feature'") || shows(tt, "放弃") {
 		t.Error("合并做完横幅应没了")
@@ -71,7 +71,7 @@ func TestOngoingBanner(t *testing.T) {
 	// 变基停在第 1 / 2 步
 	rb := testutil.RebaseRepo(t, "rebase")
 	a, tt, wait = newUI(t, testutil.Workspace(t, rb.Root), "")
-	r = a.Ws.Repos[0]
+	r = uitest.Repos(a)[0]
 	a.Exec("view.git")
 	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
@@ -91,11 +91,11 @@ func TestOngoingBanner(t *testing.T) {
 	closeMenu(t, tt)
 	mustClick(t, tt, "跳过")
 	mustText(t, tt, "跳过 rebase 停在的这个提交？")
-	if uitest.Ops(r).Busy != "" {
+	if uitest.Busy(r) != "" {
 		t.Fatal("问的时候就跑了")
 	}
 	mustClick(t, tt, "跳过这个提交")
-	wait("跳过", func() bool { return uitest.Idle(r)() && r.Extra.Ongoing == git.NoOp })
+	wait("跳过", func() bool { return uitest.Idle(r)() && uitest.Extra(r).Ongoing == git.NoOp })
 	tt.Frame()
 	if shows(tt, "变基中（1 / 2）：topic one") {
 		t.Error("变基做完横幅应没了")

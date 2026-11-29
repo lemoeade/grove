@@ -28,7 +28,9 @@ func TestTreeQuickLook(t *testing.T) {
 		seen = append(seen, p)
 		return fail
 	}
-	full := func(rel string) string { return filepath.Join(a.Ws.Repos[0].Root, filepath.FromSlash(rel)) }
+	full := func(rel string) string {
+		return filepath.Join(uitest.RepoRoot(uitest.Repos(a)[0]), filepath.FromSlash(rel))
+	}
 	expect := func(what string, want ...string) {
 		t.Helper()
 		if !slices.Equal(seen, want) {

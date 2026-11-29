@@ -28,7 +28,7 @@ func TestOpenEditors(t *testing.T) {
 	r0.Write("c.md", "# c\n")
 	r0.Commit("初始提交")
 	a, tt, wait := newUI(t, testutil.Workspace(t, r0.Root), "")
-	r := a.Ws.Repos[0]
+	r := uitest.Repos(a)[0]
 	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	a.Ed().ShowSidebar(workspace.ModeFiles)
@@ -37,7 +37,7 @@ func TestOpenEditors(t *testing.T) {
 	a.Ed().OpenFileSide(r, "c.md")
 	wait("三个文件读进来", func() bool {
 		tt.Frame()
-		return !slices.ContainsFunc(a.Ed().AllDocs(), func(d *docs.Doc) bool { return d.Buf == nil })
+		return !slices.ContainsFunc(a.Ed().AllDocs(), func(d *docs.Doc) bool { return uitest.Buf(d) == nil })
 	})
 	if len(a.Ed().Groups()) != 2 {
 		t.Fatalf("应该两组：%d", len(a.Ed().Groups()))
@@ -52,7 +52,7 @@ func TestOpenEditors(t *testing.T) {
 	if !uitest.Settings(a).ShowOpenEditors || !shows(tt, "打开的编辑器") {
 		t.Fatalf("视图菜单打开以后该有：%q", tt.Texts())
 	}
-	for _, s := range []string{"第 1 组", "第 2 组", row("a.txt"), row("b.go"), row("c.md"), r.Name + "/sub"} {
+	for _, s := range []string{"第 1 组", "第 2 组", row("a.txt"), row("b.go"), row("c.md"), uitest.RepoName(r) + "/sub"} {
 		if !shows(tt, s) {
 			t.Errorf("没有 %q；texts=%q", s, tt.Texts())
 		}
@@ -68,7 +68,7 @@ func TestOpenEditors(t *testing.T) {
 		t.Fatal("在侧边打开以后键盘该在第二组")
 	}
 	mustClick(t, tt, row("a.txt"))
-	if a.Ed().FocusedGroup() != gs[0] || a.Ed().CurrentDoc() == nil || a.Ed().CurrentDoc().Rel != "a.txt" {
+	if a.Ed().FocusedGroup() != gs[0] || a.Ed().CurrentDoc() == nil || uitest.Rel(a.Ed().CurrentDoc()) != "a.txt" {
 		t.Fatalf("点行没换到第一组的 a.txt：%v", a.Ed().CurrentDoc())
 	}
 	tt.Frame()
@@ -80,7 +80,7 @@ func TestOpenEditors(t *testing.T) {
 	// 悬停 b.go 那一行，× 关掉它（标签条上它不是当前标签，× 只有这一个）
 	hoverOn(t, tt, row("b.go"))
 	mustClick(t, tt, i18n.Tf("关闭 %s", "b.go"))
-	if slices.ContainsFunc(a.Ed().AllDocs(), func(d *docs.Doc) bool { return d.Rel == "sub/b.go" }) {
+	if slices.ContainsFunc(a.Ed().AllDocs(), func(d *docs.Doc) bool { return uitest.Rel(d) == "sub/b.go" }) {
 		t.Fatal("× 没关掉 b.go")
 	}
 	tt.Frame()
@@ -94,7 +94,7 @@ func TestOpenEditors(t *testing.T) {
 	}
 
 	mustClick(t, tt, i18n.Tf("收起 %s", "打开的编辑器"))
-	if !a.W.Lay.OpenEditorsFolded || shows(tt, row("a.txt")) {
+	if !uitest.Layout(a).OpenEditorsFolded || shows(tt, row("a.txt")) {
 		t.Fatal("收起以后行还在")
 	}
 	mustClick(t, tt, i18n.Tf("展开 %s", "打开的编辑器"))
@@ -125,7 +125,7 @@ func TestOpenEditorsCap(t *testing.T) {
 	}
 	r0.Commit("初始提交")
 	a, tt, wait := newUI(t, testutil.Workspace(t, r0.Root), "")
-	r := a.Ws.Repos[0]
+	r := uitest.Repos(a)[0]
 	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	a.Ed().ShowSidebar(workspace.ModeFiles)
@@ -162,8 +162,8 @@ func TestHintsFollowKeys(t *testing.T) {
 		os.Remove(p)
 		a.Prefs().LoadKeybindings()
 	})
-	a.Repos().RefreshRepo(a.Ws.Repos[0], app.WhyManual)
-	wait("git status", uitest.Idle(a.Ws.Repos[0]))
+	a.Repos().RefreshRepo(uitest.Repos(a)[0], app.WhyManual)
+	wait("git status", uitest.Idle(uitest.Repos(a)[0]))
 	tt.Frame()
 	if !hasPrefixText(tt, "在侧栏里点一个文件或一项变更，或 ⌘P 按名字找") {
 		t.Fatalf("默认键的提示：%q", tt.Texts())
@@ -185,8 +185,8 @@ func TestHintsFollowKeys(t *testing.T) {
 	}
 
 	a.Prefs().SetKeybinding(app.Find("file.save"), wui.Ctrl, wui.KeyS)
-	d := a.Ed().OpenFile(a.Ws.Repos[0], "a.txt", true)
-	wait("a.txt 读进来", func() bool { tt.Frame(); return d.Buf != nil })
+	d := a.Ed().OpenFile(uitest.Repos(a)[0], "a.txt", true)
+	wait("a.txt 读进来", func() bool { tt.Frame(); return uitest.Buf(d) != nil })
 	mustClick(t, tt, "编辑 a.txt")
 	tt.Type("新")
 	tt.Frame()

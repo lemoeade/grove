@@ -37,6 +37,6 @@
   "ui/settings-writes": 70,
   "ui/state-writes": 0,
   "ui/useGedEditor-conds": 0,
-  "uitest/app-field-refs": 1485,
-  "uitest/docs-field-refs": 323
+  "uitest/app-field-refs": 1273,
+  "uitest/docs-field-refs": 290
 }

@@ -17,9 +17,9 @@ func TestPeekCardUI(t *testing.T) {
 	repo.Commit("base")
 	repo.Write("a.txt", "1\n二\n3\n4\n5\n6\n7\n8\n八点五\n9\n")
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
-	r := a.Ws.Repos[0]
+	r := uitest.Repos(a)[0]
 	d := a.Ed().OpenFile(r, "a.txt", true)
-	wait("读好", func() bool { return d.Buf != nil && d.Base != nil && !d.Loading })
+	wait("读好", func() bool { return uitest.Buf(d) != nil && uitest.Base(d) != nil && !uitest.Loading(d) })
 	tt.Frame()
 	tt.Frame()
 	if !a.Ed().TogglePeek(d, 1) { // ged 的 Style.GutterClick 接的就是它

@@ -18,13 +18,13 @@ func TestPreviewResumesView(t *testing.T) {
 	r.Write("b.txt", "b\n")
 	r.Commit("init")
 	a, tt, wait := newUI(t, testutil.Workspace(t, r.Root), t.TempDir())
-	repo := a.Ws.Repos[0]
+	repo := uitest.Repos(a)[0]
 	a.Repos().RefreshRepo(repo, app.WhyManual)
-	wait("读状态", func() bool { return repo.Loaded && !repo.Loading })
+	wait("读状态", func() bool { return uitest.RepoLoaded(repo) && !uitest.RepoLoading(repo) })
 	open := func(rel string) *docs.Doc {
 		t.Helper()
 		d := a.Ed().OpenFile(repo, rel, false)
-		wait("读好 "+rel, func() bool { return !d.Loading })
+		wait("读好 "+rel, func() bool { return !uitest.Loading(d) })
 		return d
 	}
 	away := func() {
@@ -66,7 +66,7 @@ func TestPreviewResumesView(t *testing.T) {
 	// 指明了行的不回原来的地方
 	away()
 	d = a.Ed().OpenAt(repo, "long.txt", docs.Jump{Line: 1500}, false)
-	wait("读好", func() bool { return !d.Loading })
+	wait("读好", func() bool { return !uitest.Loading(d) })
 	tt.Frame()
 	tt.Frame()
 	if first, last := d.VisibleLines(); d.CaretPos().Line != 1500 || first > 1500 || last < 1500 {
