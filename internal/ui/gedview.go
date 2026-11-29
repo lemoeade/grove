@@ -14,12 +14,6 @@ import (
 
 type gedKey struct{ d *docs.Doc }
 
-// gedText 是 ged.Diff.Set 的 key：两边的缓冲区和版本，一样就不重新对齐。
-type gedText struct {
-	old, new       *editor.Buffer
-	oldVer, newVer uint64
-}
-
 // gedDiff 建 ged 的 Diff（并排、统一、就地编辑）：内容取 DiffSt 的两个缓冲区，颜色见 diffstyle.go。
 func gedDiff(a *app.App, c *wui.Context, d *docs.Doc) wui.Element {
 	st := d.DiffSt
@@ -31,9 +25,7 @@ func gedDiff(a *app.App, c *wui.Context, d *docs.Doc) wui.Element {
 		lang = st.Old.Language()
 	}
 	g := d.Ged
-	g.Set(gedText{st.Old, st.New, st.Old.Version(), st.New.Version()}, func() (o, n []string) {
-		return bufLines(st.Old), bufLines(st.New)
-	}, lang)
+	g.SetBuffers(st.Old, st.New, lang)
 	g.SetFull(a.St.FullDiff)
 	g.SetIgnoreTrim(a.St.DiffTrim)
 	g.SetUnified(st.Layout == editor.DiffUnified) // diffLook 定的：设置里的统一，或者一边是空的（新文件、删掉的文件）
@@ -255,14 +247,6 @@ func gedKeys(a *app.App, d *docs.Doc, ev wui.InputEvent) bool {
 		}
 	}
 	return false
-}
-
-func bufLines(b *editor.Buffer) []string {
-	out := make([]string, b.LineCount())
-	for i := range out {
-		out[i] = b.Line(i)
-	}
-	return out
 }
 
 // gedStyle 是 ged 的 Diff 按 Grove 的主题的样子。

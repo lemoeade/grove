@@ -352,7 +352,10 @@ LSP options / memory sampling / orphan cleanup, update hooks) and tunables (time
 
 **Phase 5a progress**: `ged.Diff` is `struct{ diffLayer; viewCore; editLayer }` (21 / 38 / 25 fields; `viewCore`
 embeds `wrapState` and `dwellState`, `editLayer` embeds `findState`), and 81 methods moved from `*Diff` to the
-narrowest layer they touch. Still open in 5a: the line provider, multi-cursor execution / undo grouping / position
+narrowest layer they touch. Lines come from the buffers through `SetBuffer` / `SetBuffers` (`ged/source.go`): ged
+reloads only when a version moves and splices its own edits into the existing lines, so typing no longer copies the
+whole document twice per keystroke (once in `linesOf`, once in ui's `bufLines`); the per-line budget is written down
+there. Still open in 5a: a rope-backed provider (no line copy at all), multi-cursor execution / undo grouping / position
 tracking, and the `internal/text` seam.
 
 Order: **0 → 1 → (2 ∥ 5a) → 3 → 5b → 4 → 6 → 7 → 8.** Phase 2's embedding step is the highest-value, lowest-risk

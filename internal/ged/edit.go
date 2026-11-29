@@ -218,6 +218,7 @@ func (d *Diff) replace(s *Style, a, b pos, text string, kind editKind) {
 	if s.Buf.Version() != d.ver { // 别处（文件标签）改过：我们记的几步已经不是缓冲区最近的了
 		d.undoGroups = nil
 	}
+	pre := s.Buf.Version()
 	s.Buf.Edit(editor.Edit{Start: off(a), End: off(b), Text: text})
 	if merge && len(d.undoGroups) > 0 {
 		d.undoGroups[len(d.undoGroups)-1]++
@@ -227,7 +228,7 @@ func (d *Diff) replace(s *Style, a, b pos, text string, kind editKind) {
 	d.redoGroups = nil
 	d.lastKind, d.lastEdit, d.ver = kind, now, s.Buf.Version()
 	c := after(a, text)
-	d.reload(s)
+	d.edited(s, pre, a, b, text)
 	d.sel = selection{side: 1, a: c, b: c}
 	d.side, d.goalX, d.reveal = 1, -1, true
 }
@@ -242,7 +243,7 @@ func after(p pos, text string) pos {
 }
 
 // reload 按缓冲区现在的字重新对齐（旧的一边不变）。
-func (d *Diff) reload(s *Style) { d.update(d.lines[0], linesOf(s.Buf)) }
+func (d *Diff) reload(s *Style) { d.update(d.lines[0], linesOf(s.Buf)); d.keyTo(s.Buf) }
 
 // undo 撤销（redo 为真时重做）缓冲区上一步：连着打的字一起撤（undoGroups 记着我们这几步各合了几次 Edit），
 // 光标放到变了的地方。
@@ -276,6 +277,7 @@ func (d *Diff) undo(s *Style, redo bool) {
 	now := linesOf(s.Buf)
 	c := changedEnd(before, now)
 	d.update(d.lines[0], now)
+	d.keyTo(s.Buf)
 	d.sel = selection{side: 1, a: c, b: c}
 	d.side, d.goalX, d.reveal = 1, -1, true
 }

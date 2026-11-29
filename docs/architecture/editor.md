@@ -243,6 +243,7 @@ It uses only mygo's public text shaping, painting and input APIs (`ui.ShapeRichT
 | `diff.go` | The diff model: `Align` / `AlignTrim` alignment, `Folded` folding, `Words` word-level highlighting, `Hunks`, `Unified`; types such as `Row` / `Span` / `Hunk` |
 | `view.go` | `Style` (all configuration supplied by the caller), `View(c, key, d, s)` for drawing and taking input, the per-line shaping cache and tokenization, scrolling, the caret |
 | `edit.go` | In-place editing: buffer changes, undo grouping, `Caret` / `PlaceCaret`, `revealCaret` |
+| `source.go` | Where lines come from: `SetBuffer` / `SetBuffers` take the buffers and reload only when their version moves; ged's own edits are spliced into the existing lines (`spliceLines`) instead of re-reading the whole document, and the key follows the buffer's version so the next frame does nothing |
 | `editor.go` | The single-pane editor: `NewEditor`, `SetText`, folding, selection, `VisibleLines` / `ScrollToLine` / `TopLine` and other queries for the App, `Command` / `Lookup` |
 | `keys.go` | Keymap and editing commands |
 | `find.go` | Find and replace, other occurrences of the selected text |

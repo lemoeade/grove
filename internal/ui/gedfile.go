@@ -41,12 +41,6 @@ func useGedEditor(a *app.App, d *docs.Doc, conflicts bool) bool {
 type gedFileKey struct{ d *docs.Doc }
 type gedFileRow struct{ d *docs.Doc }
 
-// gedBufKey 是 ged.Diff.SetText 的 key：缓冲区和版本，一样就不重读。
-type gedBufKey struct {
-	b   *editor.Buffer
-	ver uint64
-}
-
 // edRange / edSel 在 St 的选择（字节偏移）和 ged 的选择（行、行里的字节）之间换。
 func edRange(b *editor.Buffer, s editor.Selection) ged.Range {
 	a, h := b.Pos(s.Anchor), b.Pos(s.Head)
@@ -96,7 +90,7 @@ func gedFile(a *app.App, c *wui.Context, d *docs.Doc, keys func(wui.InputEvent) 
 	}
 	g := d.Ed
 	d.EdOn = true
-	g.SetText(gedBufKey{d.Buf, d.Buf.Version()}, func() []string { return bufLines(d.Buf) }, d.Buf.Language())
+	g.SetBuffer(d.Buf, d.Buf.Language())
 	extra := edPull(d)
 	t := c.Theme()
 	s := gedEditorStyle(a, t)

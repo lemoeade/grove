@@ -168,8 +168,8 @@ Methods that need more than one layer stay on `Diff`. `internal/arch` counts eac
 - The background of changed text is positioned with `TextLayout.SelectionRects` and fills the line height; lines facing a
   blank get 45° hatching (`StrokePolyline`, since `Painter.Line` only draws horizontal and vertical lines).
 - A 14 pt overview ruler on the right (`rulerW`) marks the changes; press and drag on it to scroll.
-- The state, `ged.Diff`, lives in `Doc.Ged`; `Set` uses both sides' buffers and versions (`gedText`) to tell whether the
-  content changed; `SetFull` follows `St.FullDiff` (no folding in full-file mode).
+- The state, `ged.Diff`, lives in `Doc.Ged`; `SetBuffers` takes both sides' buffers and reloads only when a version moved
+  (inline edits are spliced in by ged itself, see `ged/source.go`); `SetFull` follows `St.FullDiff` (no folding in full-file mode).
 - Colors are supplied by `gedStyle` from Grove's theme: the backgrounds are `diffAddedLine` / `diffDeletedLine`
   and `diffTint` (`ui/diffstyle.go`, VS Code's default-theme `#9bb95533` / `#ff000033`); in the VS Code style (the default) they switch to VS Code 2026's Diff colors,
   `PlainNumbers` keeps the line numbers of changed lines uncolored, and brackets are colored by nesting level (see [Appearance](look.md)).
