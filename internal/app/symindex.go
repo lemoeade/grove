@@ -26,9 +26,6 @@ import (
 // 下次用时只重新 stat 脏的和新加的、版本（olKey）变了才重新解析。开着的文件用标签的大纲（改了没存的也算）。
 // 不常驻监听、不存盘；每个窗口一份。
 
-// maxIndexSymbols 是索引里最多放多少个符号：到了就不再加文件（提示"只建了前 N 个文件"）。测试里改小。
-var maxIndexSymbols = 200_000
-
 const (
 	maxSymbolItems = 200 // 列表最多列几条
 	maxRecentSyms  = 10  // 记住最近跳过的几个符号（空查询时列出来）
@@ -294,7 +291,7 @@ func (a *App) mergeSymbols(rs []symResult, stop *atomic.Bool, last bool) {
 		if old != nil {
 			n -= len(old.syms)
 		}
-		if ix.count+n > maxIndexSymbols {
+		if ix.count+n > a.Proc.MaxIndexSymbols {
 			ix.capped = true
 			stop.Store(true)
 			continue

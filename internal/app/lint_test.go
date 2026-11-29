@@ -176,9 +176,9 @@ func TestLintOnSave(t *testing.T) {
 		t.Errorf("保存时同一种语言失败第二次还提示：%q（输出栏 %d 条）", a.Toast, failed())
 	}
 
-	old := LintTimeout
-	LintTimeout = 200 * time.Millisecond
-	t.Cleanup(func() { LintTimeout = old })
+	old := a.Proc.LintTimeout
+	a.Proc.LintTimeout = 200 * time.Millisecond
+	t.Cleanup(func() { a.Proc.LintTimeout = old })
 	set("sleep 5")
 	start := time.Now()
 	a.Lint(d) // 手动的：失败都提示
@@ -186,7 +186,7 @@ func TestLintOnSave(t *testing.T) {
 	if !strings.Contains(a.Toast, "没跑完") || failed() != 2 || time.Since(start) > 4*time.Second {
 		t.Fatalf("超时：提示 %q，输出栏 %d 条，用了 %v", a.Toast, failed(), time.Since(start))
 	}
-	LintTimeout = old
+	a.Proc.LintTimeout = old
 
 	// {file}：每个文件只换自己的
 	b := open("b.go")

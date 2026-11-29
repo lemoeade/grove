@@ -47,9 +47,6 @@ type lspAction struct {
 	srv   *lsp.Server
 }
 
-// lspActionGrace 是第一个服务器带回代码操作之后，别的服务器最多再等多久（测试改短）。
-var lspActionGrace = 1500 * time.Millisecond
-
 // lspActionServers 是 d 现在能问代码操作的服务器：登记了的、就绪的、支持的，主服务器在前。
 func (a *App) lspActionServers(d *docs.Doc) []*lsp.Server {
 	reg := a.lsps.docs[d.Buf]
@@ -111,7 +108,7 @@ func (a *App) CodeAction(d *docs.Doc) {
 	up, ws := a.Update, wsScope(a)
 	buf, dgen := d.Buf, d.Gen.Count()
 	seq := a.lsps.edit.seq.Next()
-	timeout, grace := LSPEditTimeout, lspActionGrace // 包级开关在主线程上读好
+	timeout, grace := a.Proc.LSPEditTimeout, a.Proc.LSPActionGrace // 包级开关在主线程上读好
 	core.Spawn(func() {
 		type answer struct {
 			i   int
@@ -289,7 +286,7 @@ func (a *App) acceptAction(ask *actionAsk, i int) {
 	srv, up, ws := it.srv, a.Update, wsScope(a)
 	seq := a.lsps.edit.seq.Next()
 	ca := it.a
-	timeout := LSPEditTimeout
+	timeout := a.Proc.LSPEditTimeout
 	core.Spawn(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		res, err := srv.ResolveCodeAction(ctx, ca)

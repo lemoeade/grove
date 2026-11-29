@@ -63,11 +63,6 @@ type restoring struct {
 	gone    bool // 最近的工作区都打不开了，开的是空工作区：提示一声
 }
 
-// RestoreGap 是还原时一个窗口画完第一帧之后隔多久开下一个（调试：WORKBENCH_RESTORE_GAP）。
-// 前一个窗口启动时多拿的 drawable 第一帧后约 2.2–2.5 s 才还，比这短两个窗口的启动峰值照样叠在一起：实测间隔 2 s
-// 两个窗口峰值 322，2.5 s 259，一个窗口 ~217–246。要改先重新量（TestRestoreGapDefault 守着）。
-var RestoreGap = 2500 * time.Millisecond
-
 // NewWindows 读 stateDir 里的 state.json（stateDir 为空就不保存）。窗口由 Restore、Open 开。
 func NewWindows(stateDir string) *Windows {
 	st := workspace.Default()
@@ -186,7 +181,7 @@ func (w *Windows) Ready(a *App) {
 func (w *Windows) after() {
 	if len(w.queue) > 0 && !w.due && w.Later != nil {
 		w.due = true
-		w.Later(RestoreGap, w.next)
+		w.Later(System.RestoreGap, w.next)
 	}
 }
 

@@ -12,9 +12,6 @@ import (
 // allOpenLogf 是“全开”那行日志打到哪儿（测试换掉）。
 var allOpenLogf = log.Printf
 
-// AllOpenWait 是开始搜之后至少等多久才打“全开”那行（shell 起好）；测试调小。
-var AllOpenWait = 5 * time.Second
-
 // AllOpen 是量内存用的“全开”（WORKBENCH_ALLOPEN=搜索词，量内存用）：仓库都读完后
 // 再开两个 Diff 标签（头两项未提交的改动），侧栏换到搜索搜 q，再切回原来的标签，当前仓库的终端标签都起 shell；
 // 会话里的标签、底栏、终端标签照 state.json 恢复。搜完、且开始搜过了 AllOpenWait 后日志里一行：
@@ -56,7 +53,7 @@ func (a *App) AllOpen(q string) {
 		var report func()
 		report = func() {
 			s := &a.Search
-			if s.Running || !s.Done || time.Since(started) < AllOpenWait {
+			if s.Running || !s.Done || time.Since(started) < a.Proc.AllOpenWait {
 				time.AfterFunc(100*time.Millisecond, func() { up(report) })
 				return
 			}

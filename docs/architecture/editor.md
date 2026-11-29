@@ -45,10 +45,10 @@ Files are read in the background (`docs.Loaded`) and swapped in with `setText` o
 
 - Reading happens in two steps on the same background goroutine: first `ReadFileText` / `ReadVersionText` reads the text and `a.Update` puts it in place (at this point `Doc.BasePending` is set), then `Loaded.LoadBase` reads the HEAD copy (for history versions: the parent commit's) and `ApplyBase` puts it in place.
 - `Gen` tells whether a result still belongs to the current version: if `Gen` has changed (the file was reloaded), the result and base are discarded, and during a reload the slot keeps the old base in the meantime. The `fresh` parameter of `readDoc` is a separate matter: when true, a new buffer is built in the background instead of `Reset`-ing the old one on the main thread.
-- For newly opened file / history version / diff tabs (`Loading`), the main thread waits in `readDoc` for up to `quickLoad` (40 ms): when the background read finishes, it first tries to hand the "put in place" step over an unbuffered channel to the waiting main thread and apply it synchronously (so the editor area doesn't go blank for a frame when the preview tab switches files, issue #50); if nobody is waiting any more (timed out), it goes through `a.Update` as usual.
+- For newly opened file / history version / diff tabs (`Loading`), the main thread waits in `readDoc` for up to `Process.QuickLoad` (40 ms): when the background read finishes, it first tries to hand the "put in place" step over an unbuffered channel to the waiting main thread and apply it synchronously (so the editor area doesn't go blank for a frame when the preview tab switches files, issue #50); if nobody is waiting any more (timed out), it goes through `a.Update` as usual.
 - The base is not waited for in this step; it keeps loading in the background. Until it arrives — and for files with no base in the repository (untracked) — the text itself serves as `St.DiffBase`, reserving the change-bar strip in the gutter (`holdGutter`) so the code doesn't shift sideways when the base arrives.
-- `Doc.SlowLoad` is set and "Loading…" drawn only if a tab is still loading after `loadingDelay` (150 ms); before that, only the editor background shows.
-- When a read-only large file changes on disk, it is reloaded (`reloadBig`) after 2 seconds (`bigReloadGap`), to avoid constant reloads while a log file is being written.
+- `Doc.SlowLoad` is set and "Loading…" drawn only if a tab is still loading after `Process.LoadingDelay` (150 ms); before that, only the editor background shows.
+- When a read-only large file changes on disk, it is reloaded (`reloadBig`) after 2 seconds (`Process.BigReloadGap`), to avoid constant reloads while a log file is being written.
 
 #### Highlighting large files
 
@@ -85,7 +85,7 @@ Both formatting and linting call external commands; there are no built-in tools.
 
 **Linting** (`app/lint.go`, UI in `ui/problems.go`): on save ("Lint on save" on the Formatting page of Settings, off by default) or manually with "Lint Current File".
 
-- Default commands are in `DefaultLinters` (go vet, tsc, eslint, ruff, cargo check, shellcheck); `LinterOf` checks `Linters` in Settings first. There are two placeholders, `{file}` / `{dir}`, and `LintTimeout` is 60 seconds.
+- Default commands are in `DefaultLinters` (go vet, tsc, eslint, ruff, cargo check, shellcheck); `LinterOf` checks `Linters` in Settings first. There are two placeholders, `{file}` / `{dir}`, and `Process.LintTimeout` is 60 seconds.
 - Linters read the file on disk, so the buffer version is recorded at the moment of saving (`snapOf`).
 - Output is parsed as `path:line:col: message` (`ParseProblems`) and set as `St`'s diagnostics (`SyncProblems`: clear first, then set against the recorded version; if the version no longer matches, positions are recomputed against the current text). mygo's editor draws them itself; ged's editor takes them from `St.Diagnostics()` and draws squiggles (`edSquiggles`), also listing them in the hover.
 - The third tab of the bottom panel, "Problems", lists results from all repositories (sorted by repository, file, line), and the status bar shows the error and warning counts.
@@ -125,7 +125,7 @@ The ⌘P palette (`app/palette.go`) picks a mode by prefix:
 | `!` | Tasks |
 | `:line` | Go to line |
 
-The workspace symbol index is built on first use: a few background workers read and parse files and hand results back to the main thread in batches. After that, directories reported by the watcher are marked dirty, and the next use re-stats only dirty ones and reparses only files whose version changed. Open files use the tab's outline (unsaved edits count). The index isn't kept resident or saved to disk; there is one per window, capped at 200,000 symbols (`maxIndexSymbols`).
+The workspace symbol index is built on first use: a few background workers read and parse files and hand results back to the main thread in batches. After that, directories reported by the watcher are marked dirty, and the next use re-stats only dirty ones and reparses only files whose version changed. Open files use the tab's outline (unsaved edits count). The index isn't kept resident or saved to disk; there is one per window, capped at 200,000 symbols (`Process.MaxIndexSymbols`).
 
 ### Editor groups
 

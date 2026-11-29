@@ -22,12 +22,6 @@ import (
 // 文件名记进会话那一格（workspace.TermSplit.Hist）；下次这一格启动时读回来、喂给新终端（前面一行淡色的分隔），
 // 读完就删。后台（termd）的格不写：会话本来就在。不定时写，全屏程序开着时（History 是空的）留着上一次写的。
 
-// TermHistCap 是一格最多存多少回滚（从一行的开头截，留最后的）。
-var TermHistCap = 256 << 10
-
-// TermHistMax 是整个 termhist 目录的上限：超过了先删最老的。
-var TermHistMax int64 = 20 << 20
-
 // termHistRoot 是 <StateDir>/termhist；没有状态目录为空。
 func (a *App) termHistRoot() string {
 	if a.StateDir == "" {
@@ -77,7 +71,7 @@ func (a *App) saveTermHist() {
 				if p.Term == nil || p.conn != nil {
 					continue
 				}
-				h := trimHist(p.Term.History(), TermHistCap)
+				h := trimHist(p.Term.History(), a.Proc.TermHistCap)
 				if len(bytes.TrimSpace(h)) == 0 {
 					continue // 空的、全屏程序开着：留着上一次的（没有就不记）
 				}
@@ -115,7 +109,7 @@ func (a *App) takeHist(p *TermPane) []byte {
 	path := filepath.Join(dir, name)
 	defer os.Remove(path)
 	fi, err := os.Stat(path)
-	if err != nil || !fi.Mode().IsRegular() || fi.Size() > int64(TermHistCap)+4096 {
+	if err != nil || !fi.Mode().IsRegular() || fi.Size() > int64(a.Proc.TermHistCap)+4096 {
 		return nil
 	}
 	h, err := os.ReadFile(path)
@@ -220,12 +214,12 @@ func (a *App) gcTermHist() {
 			os.Remove(sub)
 		}
 	}
-	if total <= TermHistMax {
+	if total <= a.Proc.TermHistMax {
 		return
 	}
 	slices.SortFunc(files, func(x, y file) int { return x.mod.Compare(y.mod) })
 	for _, f := range files {
-		if total <= TermHistMax {
+		if total <= a.Proc.TermHistMax {
 			break
 		}
 		if err := os.Remove(f.path); err == nil || errors.Is(err, fs.ErrNotExist) {

@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
@@ -35,9 +34,6 @@ import (
 //
 // 不问 AskDanger：预览的“应用”就是用户明确的确认，写盘的能撤销（撤销上次重构、本地历史），和搜索页的替换（ReplaceMatches、
 // ReplaceFromPreview，都不在危险清单里）一个规矩。只改一个开着的缓冲区的不写盘，⌘Z 就回去。
-
-// LSPEditTimeout 是改名、代码操作、resolve 这些请求等回复的时限（比悬停那些长：gopls 改名要看整个模块）。
-var LSPEditTimeout = 10 * time.Second
 
 // errNoEdit 是编辑什么都不改。
 var errNoEdit = errors.New("no edit")

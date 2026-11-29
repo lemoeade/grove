@@ -357,7 +357,7 @@ Add new problems to the matching section. If a similar entry already exists, upd
   only brings the window being confirmed to the front. There is no `OnWindowAllClosed`; `Windows.Closed` quits by itself when the last window closes.
 - `Window.OnReadyToShow` fires only once (when the window finishes its first frame); handlers registered after that never fire. The restore queue advances on it: in main's `NewWindow` hook, register
   `win.OnReadyToShow(func() { wins.Ready(a) })` right away. A window closed before finishing its first frame never gets it, so `Windows.Closed` calls `Ready` on its behalf. Tests have no real windows and call `w.Ready(a)` directly.
-- The `RestoreGap` timer must go back to the main thread: `time.AfterFunc` runs on another goroutine, so when it fires it only does `mygo.RunOnMain(fn)`, and `fn` (`Windows.next`) reads and writes the registry on the main thread.
+- The `Process.RestoreGap` timer must go back to the main thread: `time.AfterFunc` runs on another goroutine, so when it fires it only does `mygo.RunOnMain(fn)`, and `fn` (`Windows.next`) reads and writes the registry on the main thread.
   `Windows.Later` is this hook; tests replace it with a stub that records the call to run it manually.
 - `mygo.App.SetWindowStateStore` must be called before Run: mygo reads the window position once when it creates the first window with a `StateKey` (that's the only read); setting it later only changes where it writes.
   So main decides `stateDir` (`WORKBENCH_STATE` or PathUserData) and sets `app.WindowStates` before `WhenReady`; `App.Path` is usable before Run.
@@ -437,7 +437,7 @@ Add new problems to the matching section. If a similar entry already exists, upd
   - The background job touches nothing owned by the main thread: the snapshot's `Links` is a `maps.Clone` copy (`Apply` modifies `t.Links` on the main thread), and `Diff` must not call `filePaths()` (it writes each directory's path cache on the main thread).
   - `Tree.Paths` may only be replaced wholesale with a new slice; ⌘P / search may be holding the old one.
   - Deleting the last file in a directory makes `Tree.Apply` remove the directory too. To keep the now-empty directory, record it in `Extra` with `AddEmpty` before `Apply`.
-  - To count `git ls-files` calls in tests, swap the `lsFiles` variable. When a test replaces a file with a link, `os.Remove` it first: `os.WriteFile` onto a link writes to the file it points to.
+  - To count `git ls-files` calls in tests, swap `a.Proc.LsFiles`. When a test replaces a file with a link, `os.Remove` it first: `os.WriteFile` onto a link writes to the file it points to.
 - Ignored directory rows sort after regular directories and before files; follow this when writing expected orders in tests.
 - Finding empty directories (`files.FindEmpty`): `find -empty` descends into submodules and nested repositories, and `-name .git -prune` alone isn't enough; empty directories inside nested repositories must be filtered out by repository path (`dropNested`),
   or they show up in the outer repository's file tree. Only leaf empty directories are listed (a parent with an empty subdirectory isn't empty); a directory containing only `.DS_Store` doesn't count as empty. Repositories above `files.MaxEmptyScan` (20,000 files) aren't scanned.
@@ -507,7 +507,7 @@ Add new problems to the matching section. If a similar entry already exists, upd
   (as `SearchNow` and `loadWtInfo` do). Don't call it every frame or on every keystroke.
 - The startup peak (two hundred-plus MiB in the first few seconds) is mygo's Metal renderer drawables and has nothing to do with app data (at the peak the Go heap is the same as when idle); don't attribute it to app data when investigating.
   Broken down by category with `footprint -p PID --sample 0.1 -f bytes`: right after a maximized window opens there are 3 IOSurface drawables totaling ~87 MiB, plus ~55 of graphics unmapped, and it takes about 2.5 s after the first frame to drop back to 1 drawable.
-  Every window opened adds another set of both, so windows opened closer together than ~2.5 s stack their peaks. That's why `RestoreGap` defaults to 2.5 s; don't just shorten it. Before changing it, re-measure the startup peak of two windows this way
+  Every window opened adds another set of both, so windows opened closer together than ~2.5 s stack their peaks. That's why `Process.RestoreGap` defaults to 2.5 s; don't just shorten it. Before changing it, re-measure the startup peak of two windows this way
   (`TestRestoreGapDefault` checks the default).
 - Frame memory: mygo only releases window-sized frame memory after 2 seconds without a new frame. A blinking caret, animations, or any component that keeps requesting frames in the background holds on to it, so measure memory both focused and unfocused.
 - When a window is completely covered by other windows, mygo stops producing frames (`holdFrame`) and only draws the first one, so idle memory is abnormally low (around 63 MiB). Numbers measured this way can't be compared directly with others;
@@ -665,7 +665,7 @@ Don't disturb the development machine:
 - Submodules from local paths in tests need `protocol.file.allow=always` (since git 2.38, cloning submodules from local paths is disallowed by default). `testutil.SubmoduleRepo` passes its own `-c`;
   initialization that goes through the app's `RunOp` must first `t.Setenv("GIT_CONFIG_COUNT", "1")` plus `GIT_CONFIG_KEY_0` / `GIT_CONFIG_VALUE_0` in tests. The app itself doesn't add this config.
 - Tests don't run real lint / format tools: go vet, tsc and cargo write GOCACHE / `target/`, are slow, and may not be installed. Always use a one-line shell command (`printf '…'; exit 1`)
-  or a fake script written into `t.TempDir()` (when a screenshot needs a realistic command name, write `#!/bin/sh` scripts named go / tsc), set `Settings.Shell` to `/bin/sh`, and shorten `LintTimeout` when testing timeouts.
+  or a fake script written into `t.TempDir()` (when a screenshot needs a realistic command name, write `#!/bin/sh` scripts named go / tsc), set `Settings.Shell` to `/bin/sh`, and shorten `Process.LintTimeout` when testing timeouts.
 
 Real windows and native drag and drop:
 

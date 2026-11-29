@@ -81,9 +81,9 @@ func TestReadyLog(t *testing.T) {
 // 搜完那行日志带用时、搜了几个文件、跳过几个。
 func TestAllOpenTiming(t *testing.T) {
 	_, _, _, ws := testutil.ThreeRepos(t)
-	old := AllOpenWait
-	AllOpenWait = 0
-	t.Cleanup(func() { AllOpenWait = old })
+	old := System.AllOpenWait
+	System.AllOpenWait = 0
+	t.Cleanup(func() { System.AllOpenWait = old })
 	lines := logLines(t, &allOpenLogf)
 
 	a, wait := newTestApp(t, ws)

@@ -117,7 +117,7 @@ func main() {
 	}
 	// 调试：WORKBENCH_RESTORE_GAP=600ms 改还原时两个窗口之间隔多久（默认 2.5s；量启动峰值、手测还原中 ⌘Q 用）。
 	if d, err := time.ParseDuration(os.Getenv("WORKBENCH_RESTORE_GAP")); err == nil {
-		app.RestoreGap = d
+		app.System.RestoreGap = d
 	}
 
 	// 外面交进来的路径（命令行、第二个实例、open -a、拖到 Dock）：窗口好之前、还原的窗口没开完时来的先攒着。

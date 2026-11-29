@@ -149,9 +149,9 @@ func TestOpenVersionTextBeforeBase(t *testing.T) {
 
 // 读得慢（这里是读一个还没人写的命名管道）的过了 loadingDelay 才置上 SlowLoad（界面这时才画"读取中…"），读完就放上内容。
 func TestSlowLoadAfterDelay(t *testing.T) {
-	keep := loadingDelay
-	loadingDelay = 10 * time.Millisecond
-	t.Cleanup(func() { loadingDelay = keep })
+	keep := System.LoadingDelay
+	System.LoadingDelay = 10 * time.Millisecond
+	t.Cleanup(func() { System.LoadingDelay = keep })
 	dir := t.TempDir()
 	fifo := filepath.Join(dir, "slow.txt")
 	if err := syscall.Mkfifo(fifo, 0o644); err != nil {
@@ -161,7 +161,7 @@ func TestSlowLoadAfterDelay(t *testing.T) {
 	start := time.Now()
 	d := a.OpenPath(fifo)
 	// 主线程最多等 quickLoad 就回来（issue #50：读得快的同步放上，读得慢的照旧在后台读），不卡死
-	if took := time.Since(start); took > quickLoad+testutil.Budget(500*time.Millisecond) {
+	if took := time.Since(start); took > a.Proc.QuickLoad+testutil.Budget(500*time.Millisecond) {
 		t.Fatalf("打开读不完的文件在主线程上等了 %v", took)
 	}
 	if !d.Loading || d.SlowLoad {
@@ -209,9 +209,9 @@ func TestGutterHeldWithoutBase(t *testing.T) {
 
 // Diff 标签和文件一样，读得快的在打开的这一下就放上，不空一帧。
 func TestDiffQuickLoad(t *testing.T) {
-	keep := quickLoad
-	quickLoad = testutil.Budget(10 * time.Second) // 这里只看放上的路径，不和机器快慢赛跑
-	t.Cleanup(func() { quickLoad = keep })
+	keep := System.QuickLoad
+	System.QuickLoad = testutil.Budget(10 * time.Second) // 这里只看放上的路径，不和机器快慢赛跑
+	t.Cleanup(func() { System.QuickLoad = keep })
 	r := testutil.NewRepo(t, "demo")
 	r.Write("a.go", "package a\n")
 	r.Commit("一")

@@ -41,9 +41,6 @@ var DefaultLinters = map[string]string{
 // LinterLangs 是设置里检查表先列出来的语言（都有内置默认），按这个顺序；设置里加过的别的语言排在后面。
 var LinterLangs = []string{"Go", "TypeScript", "JavaScript", "Python", "Rust", "Shell"}
 
-// LintTimeout 是一次检查最多等多久（cargo check、tsc 慢）；测试里调短。
-var LintTimeout = 60 * time.Second
-
 // LinterOf 是语言 lang 现在的检查命令（设置里改过的，没改是内置默认；占位符还没换）；"" 为没有或关掉了。
 func (a *App) LinterOf(lang string) string {
 	cmd := strings.TrimSpace(a.St.Settings.Linters[lang])
@@ -351,7 +348,7 @@ func (a *App) lintFrom(sn lintSnap, manual bool) {
 		ctx = r.ctx
 	}
 	shell, title, root := a.shell(), i18n.Tf("检查 %s", d.Title)+" · $ "+run, d.Root
-	timeout := LintTimeout // 包级开关在主线程上读好（测试会改它，后台 goroutine 不碰）
+	timeout := a.Proc.LintTimeout // 包级开关在主线程上读好（测试会改它，后台 goroutine 不碰）
 	up := a.Update
 	core.Spawn(func() {
 		res := runTool(ctx, shell, base, run, "", timeout)
@@ -371,7 +368,7 @@ func (a *App) lintFrom(sn lintSnap, manual bool) {
 			if res.canceled || k.root != "" && a.RepoFor(k.root) == nil { // 跑的时候仓库移出了列表、换了工作区
 				return
 			}
-			if msg := lintFailure(res, ps); msg != "" {
+			if msg := lintFailure(res, ps, timeout); msg != "" {
 				if manual || !p.warned[lang] {
 					if p.warned == nil {
 						p.warned = map[string]bool{}
@@ -396,7 +393,7 @@ func (a *App) lintFrom(sn lintSnap, manual bool) {
 }
 
 // lintFailure 是一次检查算不算没跑成：给人看的一句；跑成了（有问题行，或退出 0）为空。退出码不是 0 但认出了问题行算跑成了。
-func lintFailure(res toolRun, ps []Problem) string {
+func lintFailure(res toolRun, ps []Problem, timeout time.Duration) string {
 	first := func() string {
 		s := res.stderr
 		if s == "" {
@@ -409,7 +406,7 @@ func lintFailure(res toolRun, ps []Problem) string {
 	case res.canceled:
 		return ""
 	case res.timeout:
-		return i18n.Tf("检查失败：%d 秒还没跑完", int(math.Ceil(LintTimeout.Seconds())))
+		return i18n.Tf("检查失败：%d 秒还没跑完", int(math.Ceil(timeout.Seconds())))
 	case len(ps) > 0:
 		return ""
 	case res.missing != "":

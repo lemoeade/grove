@@ -43,12 +43,6 @@ import (
 //
 // 后台回调（Manager 的 Sub、请求的 goroutine）只经登记时捕获的 a.Update 回主线程，回来先认发出时的 wsScope 还活着（换工作区时旧 Workspace 的 ctx 取消）。
 
-// lspSpecs 是内置的服务器表（测试换成 Folders 为 false 的量"每个根一个进程"）。生效的集合由 lspSpecSet 从它和设置算出来。
-var lspSpecs = lsp.Specs
-
-// LSPTimeout 是跳到定义、悬停等语言服务器回复的时限：过了走按名字找（测试改短）。
-var LSPTimeout = 1500 * time.Millisecond
-
 const (
 	lspMaxBytes   = 2 << 20 // 超过的文件不交给语言服务器（编辑器里的和要读的目标文件都是）
 	lspMaxPerSrv  = 10000   // 一个服务器的问题最多留这么多（一个文件 1000 条 Manager 已经截了）
@@ -61,6 +55,7 @@ const (
 type lspHub struct {
 	m       *lsp.Manager
 	applied map[string]workspace.LangServer // 已经套到 Manager 上的设置（开关、命令）：哪个窗口先看到变了谁套，别的窗口再看是一样的
+	p       *Process                        // 建它的那个窗口的接缝（内置服务器表）
 	specs   []lsp.Spec                      // 按 applied 算的生效集合（lspSpecSet），已经 SetSpecs 给了 Manager
 	idle    int                             // 已经套上的空闲分钟数
 	missing map[string]bool                 // 这次运行里提示过找不到的服务器（每种只在输出栏记一次，重启、再打开也不再记）
@@ -86,8 +81,8 @@ func newLSPHub(p *Process, s workspace.Settings, stateDir string) *lspHub {
 		o.PidDir = filepath.Join(stateDir, "lsp")
 	}
 	o.Spawner = lspOrphans(p, o.PidDir, o.Spawner)
-	h := &lspHub{m: lsp.NewManager(o), applied: maps.Clone(s.LangServers), idle: s.LSPIdle, missing: map[string]bool{}, dirty: true}
-	h.specs = lspSpecSet(s.LangServers)
+	h := &lspHub{p: p, m: lsp.NewManager(o), applied: maps.Clone(s.LangServers), idle: s.LSPIdle, missing: map[string]bool{}, dirty: true}
+	h.specs = p.lspSpecSet(s.LangServers)
 	h.m.SetSpecs(h.specs)
 	return h
 }
@@ -95,9 +90,9 @@ func newLSPHub(p *Process, s workspace.Settings, stateDir string) *lspHub {
 // lspSpecSet 是设置 m 里生效的语言服务器：开着的内置服务器（按内置表的顺序，命令换成设置里填的），加上开着的、
 // 填得对的自定义服务器（按名字排）。挑服务器（lspSpecOf、状态栏、工作区符号、重启 / 停止……）都只看这个集合；
 // Manager 也拿着它（SetSpecs），集合外的 Spec 起不来。自定义服务器只从用户自己的设置来（见 workspace.LangServer）。
-func lspSpecSet(m map[string]workspace.LangServer) []lsp.Spec {
+func (p *Process) lspSpecSet(m map[string]workspace.LangServer) []lsp.Spec {
 	var out []lsp.Spec
-	for _, sp := range lspSpecs() {
+	for _, sp := range p.LSPSpecs() {
 		e := m[sp.Name]
 		if !e.On {
 			continue
@@ -139,7 +134,7 @@ func lspHasSpec(specs []lsp.Spec, sp lsp.Spec) bool {
 // apply 把设置套到 Manager 上（和上次套的比，没变什么都不做）：生效的集合变了就 SetSpecs——关掉的、去掉的、
 // 改了命令或扩展名的服务器停掉；新开的那几个 Restart 一下（重新取登录环境：刚装好的找得到）。再套空闲时长。
 func (h *lspHub) apply(s *workspace.Settings) {
-	specs := lspSpecSet(s.LangServers)
+	specs := h.p.lspSpecSet(s.LangServers)
 	if !reflect.DeepEqual(specs, h.specs) {
 		h.m.SetSpecs(specs)
 		for _, sp := range specs {
@@ -277,8 +272,8 @@ func (a *App) lspSpec(name string) (lsp.Spec, bool) {
 }
 
 // lspBuiltin 是名为 name 的内置服务器（不管开没开，命令是内置的）。
-func lspBuiltin(name string) (lsp.Spec, bool) {
-	for _, sp := range lspSpecs() {
+func (p *Process) lspBuiltin(name string) (lsp.Spec, bool) {
+	for _, sp := range p.LSPSpecs() {
 		if sp.Name == name {
 			return sp, true
 		}
@@ -682,7 +677,7 @@ func (a *App) LSPServers() []LSPServerInfo {
 		sp lsp.Spec // 生效的样子（开着时和集合里的一样）；自定义的填得不对时为零
 	}
 	var list []entry
-	for _, base := range lspSpecs() {
+	for _, base := range a.Proc.LSPSpecs() {
 		e := set[base.Name]
 		sp := base
 		if c := strings.Fields(e.Cmd); len(c) > 0 {
@@ -810,7 +805,7 @@ func (a *App) LSPOn(name string) bool {
 // 关掉的服务器的进程由 SetSpecs 停掉；开了的在打开它管的文件时才起。
 func (a *App) LSPToggle(name string) {
 	s := &a.St.Settings
-	if _, ok := lspBuiltin(name); !ok && !workspace.IsCustomServer(name, s.LangServers[name]) {
+	if _, ok := a.Proc.lspBuiltin(name); !ok && !workspace.IsCustomServer(name, s.LangServers[name]) {
 		return
 	}
 	m := maps.Clone(s.LangServers)
@@ -948,7 +943,7 @@ func (a *App) lspChanged(st lsp.Status) {
 			if st.Err != nil {
 				text = lspStatusErr(st.Err)
 			}
-			if sp, ok := lspBuiltin(st.Name); ok && sp.Install != "" {
+			if sp, ok := a.Proc.lspBuiltin(st.Name); ok && sp.Install != "" {
 				text += "\n" + i18n.Tf("安装：%s", sp.Install)
 			}
 			text += "\n" + i18n.T("装好后在命令面板里运行“重启语言服务器”；在那之前跳到定义、悬停按名字找")
@@ -1156,7 +1151,7 @@ func (a *App) lspDefinition(d *docs.Doc, off int) bool {
 	buf, dgen, cur, root := d.Buf, d.Gen.Count(), d.St.Cursor(), d.Root
 	r := a.RepoFor(root)
 	seq := a.lsps.defSeq.Next()
-	timeout := LSPTimeout
+	timeout := a.Proc.LSPTimeout
 	core.Spawn(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		res, err := srv.Definition(ctx, doc, off)
@@ -1343,7 +1338,7 @@ func (a *App) LSPHover(d *docs.Doc, off int, then func(*Hover)) *Hover {
 	}
 	a.lsps.hoverWait[key] = true
 	srv, up, ws, dgen, name := reg.srv, a.Update, wsScope(a), d.Gen.Count(), reg.name
-	timeout := LSPTimeout
+	timeout := a.Proc.LSPTimeout
 	core.Spawn(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		res, err := srv.Hover(ctx, doc, off)

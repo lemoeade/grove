@@ -53,9 +53,9 @@ func TestOpenBigFile(t *testing.T) {
 
 // 一直在变的大文件：两次重读之间至少隔 bigReloadGap，期间的变化合并成到点的一次，读的是最新的。
 func TestBigReloadThrottle(t *testing.T) {
-	keep := bigReloadGap
-	bigReloadGap = 600 * time.Millisecond
-	t.Cleanup(func() { bigReloadGap = keep })
+	keep := System.BigReloadGap
+	System.BigReloadGap = 600 * time.Millisecond
+	t.Cleanup(func() { System.BigReloadGap = keep })
 	r := testutil.NewRepo(t, "big")
 	text := bigGo(docs.MaxEditBytes + 1<<20)
 	r.Write("big.log", text)
@@ -87,14 +87,14 @@ func TestBigReloadThrottle(t *testing.T) {
 	a.syncDocs(repo)
 	// 重读时缓冲区还在，Loading 不置上：等内容换上
 	wait("重读", func() bool { return strings.HasSuffix(d.Buf.String(), "第二次追加\n") })
-	if !d.Gen.Is(gen+1) || time.Since(start) < bigReloadGap || d.ReloadQueued {
-		t.Errorf("应只重读一次、隔够 %v：gen %d → %d，隔了 %v", bigReloadGap, gen, d.Gen.Count(), time.Since(start))
+	if !d.Gen.Is(gen+1) || time.Since(start) < a.Proc.BigReloadGap || d.ReloadQueued {
+		t.Errorf("应只重读一次、隔够 %v：gen %d → %d，隔了 %v", a.Proc.BigReloadGap, gen, d.Gen.Count(), time.Since(start))
 	}
 	if !strings.HasSuffix(d.Buf.String(), "第一次追加\n第二次追加\n") {
 		t.Error("到点的重读应读最新的")
 	}
 	// 隔够了再变：马上重读
-	time.Sleep(bigReloadGap)
+	time.Sleep(a.Proc.BigReloadGap)
 	appendLine("第三次追加\n")
 	gen = d.Gen.Count()
 	a.syncDocs(repo)

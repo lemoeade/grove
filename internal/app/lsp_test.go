@@ -39,13 +39,13 @@ func useFakeLSP(t *testing.T, cfg lsptest.Config, perRoot bool, names ...string)
 		names = []string{langserver.Gopls}
 	}
 	env := lsptest.Env(t, names...)
-	oldOpt, oldSpecs, oldTO := System.LSPOptions, lspSpecs, LSPTimeout
+	oldOpt, oldSpecs, oldTO := System.LSPOptions, System.LSPSpecs, System.LSPTimeout
 	System.LSPOptions = func() lsp.Options {
 		return lsp.Options{Spawner: sp, Env: env, Clock: clock, Debounce: -1, StopTimeout: 200 * time.Millisecond,
 			InitTimeout: 2 * time.Second}
 	}
 	if perRoot {
-		lspSpecs = func() []lsp.Spec {
+		System.LSPSpecs = func() []lsp.Spec {
 			ss := lsp.Specs()
 			for i := range ss {
 				if ss[i].Name == langserver.Gopls {
@@ -55,7 +55,7 @@ func useFakeLSP(t *testing.T, cfg lsptest.Config, perRoot bool, names ...string)
 			return ss
 		}
 	}
-	t.Cleanup(func() { System.LSPOptions, lspSpecs, LSPTimeout = oldOpt, oldSpecs, oldTO })
+	t.Cleanup(func() { System.LSPOptions, System.LSPSpecs, System.LSPTimeout = oldOpt, oldSpecs, oldTO })
 	return sp, clock
 }
 
@@ -290,7 +290,7 @@ func TestLSPDefinitionFallback(t *testing.T) {
 	})
 	t.Run("slow", func(t *testing.T) {
 		a, wait, d, sp := setup(t, lsptest.Config{Mode: lsptest.Slow, Delay: 3 * time.Second})
-		LSPTimeout = 100 * time.Millisecond
+		a.Proc.LSPTimeout = 100 * time.Millisecond
 		readyIn(t, a, wait, sp, d)
 		start := time.Now()
 		jumped(t, a, wait, d)
@@ -310,7 +310,7 @@ func TestLSPDefinitionStale(t *testing.T) {
 	alpha.Write("main.go", "package main\n\nfunc main() {\n\thelper()\n}\n\nfunc helper() {}\n")
 	sp, _ := useFakeLSP(t, lsptest.Config{Mode: lsptest.Slow, Delay: 300 * time.Millisecond}, false)
 	a, wait := lspApp(t, ws)
-	LSPTimeout = 5 * time.Second
+	a.Proc.LSPTimeout = 5 * time.Second
 	d := openSynced(t, a, wait, a.Repos[0], "main.go")
 	readyIn(t, a, wait, sp, d)
 	off := cursorAt(t, d, "helper()", 1)
@@ -331,7 +331,7 @@ func TestLSPHover(t *testing.T) {
 	alpha.Write("main.go", "package main\n\nfunc main() {\n\thelper()\n}\n\nfunc helper() {}\n")
 	sp, _ := useFakeLSP(t, lsptest.Config{Mode: lsptest.Slow, Delay: 200 * time.Millisecond}, false)
 	a, wait := lspApp(t, ws)
-	LSPTimeout = 5 * time.Second
+	a.Proc.LSPTimeout = 5 * time.Second
 	d := openSynced(t, a, wait, a.Repos[0], "main.go")
 	readyIn(t, a, wait, sp, d)
 	off := cursorAt(t, d, "helper()", 2)

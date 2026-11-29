@@ -145,8 +145,8 @@ seen after reopening:
   full-screen program is open (`History` is empty), the previously written file is kept.
 - The next time the pane starts (`takeHist`), the content is first fed into the new terminal, preceded by a faint separator line;
   the file is deleted after it is read.
-- Each pane keeps at most `TermHistCap` 256 KB (cut at a line start, keeping the end), and the whole folder is capped at
-  `TermHistMax` 20 MB, with the oldest files deleted beyond that; files not referenced by any session are cleaned up by
+- Each pane keeps at most `Process.TermHistCap` 256 KB (cut at a line start, keeping the end), and the whole folder is capped at
+  `Process.TermHistMax` 20 MB, with the oldest files deleted beyond that; files not referenced by any session are cleaned up by
   `gcTermHist`.
 - Panes in termd don't write: their sessions are still around.
 

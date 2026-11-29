@@ -54,7 +54,7 @@ func (a *App) lspFormat(d *docs.Doc, lang string, then func(res formatOutcome, m
 	doc := a.lspDoc(d, reg)
 	d.Formatting = true
 	up, buf := a.Update, d.Buf
-	timeout := FormatTimeout // 包级开关在主线程上读好
+	timeout := a.Proc.FormatTimeout // 包级开关在主线程上读好
 	name := srv.Name()
 	core.Spawn(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), timeout)

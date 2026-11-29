@@ -28,7 +28,7 @@ func TestLSPLeftoverPyright(t *testing.T) {
 	if e, ok := ls["pyright"]; !ok || !e.On || e.Cmd != "pyright-langserver --stdio" || workspace.IsCustomServer("pyright", e) {
 		t.Fatalf("留下的 pyright 读成 %+v（在 %v）", e, ok)
 	}
-	specs := lspSpecSet(ls)
+	specs := System.lspSpecSet(ls)
 	if len(specs) != 1 || specs[0].Name != langserver.Gopls {
 		t.Fatalf("生效的服务器：%+v", specs)
 	}
@@ -36,13 +36,13 @@ func TestLSPLeftoverPyright(t *testing.T) {
 		t.Fatal("ty 关着时 .py 不该归哪个服务器")
 	}
 	ls["ty"] = workspace.LangServer{On: true}
-	specs = lspSpecSet(ls)
+	specs = System.lspSpecSet(ls)
 	if sp, ok := lsp.Resolve(specs, "/x/a.py"); !ok || sp.Name != langserver.TyServer || sp.Cmd[0] != "ty" {
 		t.Fatalf(".py 归 %+v（%v）", sp, ok)
 	}
 	// pyright 现在只是个普通的名字：填了扩展名就是自定义服务器，排在内置的前面
 	ls["pyright"] = workspace.LangServer{On: true, Cmd: "pyright-langserver --stdio", Exts: []string{".py"}}
-	if sp, ok := lsp.Resolve(lspSpecSet(workspace.ClampLangServers(ls)), "/x/a.py"); !ok || sp.Name != "pyright" || !sp.Custom {
+	if sp, ok := lsp.Resolve(System.lspSpecSet(workspace.ClampLangServers(ls)), "/x/a.py"); !ok || sp.Name != "pyright" || !sp.Custom {
 		t.Fatalf("填了扩展名的 pyright：%+v（%v）", sp, ok)
 	}
 }
@@ -66,7 +66,7 @@ func TestLSPLeftoverRuff(t *testing.T) {
 	if len(ls) != 1 || !ls["ruff"].Equal(workspace.LangServer{On: true, Cmd: "ruff server"}) {
 		t.Fatalf("读成 %+v", ls)
 	}
-	specs := lspSpecSet(ls)
+	specs := System.lspSpecSet(ls)
 	if len(specs) != 1 || specs[0].Name != langserver.Ruff || !specs[0].Extra || specs[0].Custom || !slices.Equal(specs[0].Cmd, []string{"ruff", "server"}) {
 		t.Fatalf("生效的服务器：%+v", specs)
 	}

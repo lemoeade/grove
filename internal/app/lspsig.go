@@ -22,9 +22,6 @@ import (
 //     下一次结果回来再开，见 docs/architecture/lsp.md 的降级）。
 // 没开语言服务器、没就绪、它不支持时命令灰着（SignatureWhy），自动的也不触发。
 
-// LSPSignatureTimeout 是等签名帮助的时限（测试改）。
-var LSPSignatureTimeout = LSPTimeout
-
 // SignatureView 是界面画签名帮助下半截的（ui 在 init 里设；nil 时只有签名那一行）。
 var SignatureView func(a *App, d *docs.Doc) func(c *wui.Context)
 
@@ -145,7 +142,7 @@ func (a *App) lspAskSig(d *docs.Doc, reg *lspReg, tr lsp.SignatureTrigger) {
 	doc := a.lspDoc(d, reg)
 	srv, up, ws := reg.srv, a.Update, wsScope(a)
 	buf, dgen, cur := d.Buf, d.Gen.Count(), d.St.Cursor()
-	timeout := LSPSignatureTimeout
+	timeout := a.Proc.LSPSignatureTimeout
 	core.Spawn(func() {
 		tctx, tcancel := context.WithTimeout(ctx, timeout)
 		res, err := srv.SignatureHelp(tctx, doc, cur, tr)

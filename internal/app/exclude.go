@@ -16,9 +16,6 @@ import (
 // 设置"文件树"页的"隐藏的文件"——按 VS Code 的规则从仓库根算起（globs.MatchRoot：不带 **/ 的只从根起，目录合了底下整棵都藏）。
 // LoadFiles 在 Files.Done 之前去掉，增量刷新加进来的也去掉，所以文件树、⌘P、全文搜索、# 都看不到；Git 栏的改动照常列。
 
-// ExcludeDelay 是设置里的"隐藏的文件"停手多久才重读文件树（打字时每个字都重读太费）。
-var ExcludeDelay = 600 * time.Millisecond
-
 // excludeBase 是这个窗口里每个仓库都用的模式：工作区文件的加上设置里的。
 func (a *App) excludeBase() []string {
 	return slices.Concat(a.wsExclude, globs.Split(a.St.Settings.Exclude))
@@ -71,7 +68,7 @@ func (a *App) reloadExclude() {
 	if a.excludeOn == a.St.Settings.Exclude {
 		return
 	}
-	a.excludeWait.kick(a.Update, ExcludeDelay, func() {
+	a.excludeWait.kick(a.Update, a.Proc.ExcludeDelay, func() {
 		if a.excludeOn != a.St.Settings.Exclude {
 			a.excludeOn = a.St.Settings.Exclude
 			a.reloadAllFiles()

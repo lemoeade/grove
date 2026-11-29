@@ -61,9 +61,6 @@ const FormatOff = "-"
 // FormatLSP 是设置里"这种语言让语言服务器格式化"的写法（textDocument/formatting，不跑命令）。
 const FormatLSP = "lsp"
 
-// FormatTimeout 是一次格式化最多等多久；测试里调短。
-var FormatTimeout = 10 * time.Second
-
 // FormatterOf 是语言 lang 现在的格式化命令（设置里改过的，没改是内置默认；{file} 还没换）；"" 为没有或关掉了。
 func (a *App) FormatterOf(lang string) string {
 	cmd := strings.TrimSpace(a.St.Settings.Formatters[lang])
@@ -151,7 +148,7 @@ func (a *App) formatDoc(d *docs.Doc, then func(res formatOutcome, msg string)) {
 		ctx = r.ctx
 	}
 	shell, title := a.shell(), i18n.Tf("格式化 %s", d.Title)
-	timeout := FormatTimeout // 包级开关在主线程上读好（测试会改它，后台 goroutine 不碰）
+	timeout := a.Proc.FormatTimeout // 包级开关在主线程上读好（测试会改它，后台 goroutine 不碰）
 	up := a.Update
 	core.Spawn(func() {
 		out, msg, detail := runFormatter(ctx, shell, dir, cmd, text, timeout)

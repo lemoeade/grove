@@ -100,7 +100,7 @@ func (a *App) lspOutlineTick(d *docs.Doc) {
 	seq := o.seq.Next()
 	doc := a.lspDoc(d, reg)
 	srv, up, ws, buf := reg.srv, a.Update, wsScope(a), d.Buf
-	timeout := LSPTimeout
+	timeout := a.Proc.LSPTimeout
 	core.Spawn(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		res, err := srv.DocumentSymbols(ctx, doc)
@@ -343,7 +343,7 @@ func (a *App) lspAskWsym(q string) {
 	ctx, cancel := context.WithCancel(context.Background())
 	w.cancel = cancel
 	seq, up, ws := w.seq.Count(), a.Update, wsScope(a)
-	timeout := LSPTimeout
+	timeout := a.Proc.LSPTimeout
 	core.Spawn(func() {
 		var all []lsp.WorkspaceSymbol
 		for _, s := range srvs {

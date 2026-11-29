@@ -488,8 +488,8 @@ func cmdFix(t *testing.T) (*App, func(string, func() bool), *lsptest.Server, *do
 	alpha.Write("main.go", "package main\n\nfunc main() { word() }\n")
 	beta.Write("w.go", "package beta\n\nfunc word() {}\n")
 	sp, _ := useFakeLSP(t, lsptest.Config{UTF8: true, SpreadCommand: true}, false)
-	old := lspSpecs
-	lspSpecs = func() []lsp.Spec {
+	old := System.LSPSpecs
+	System.LSPSpecs = func() []lsp.Spec {
 		ss := lsp.Specs()
 		for i := range ss {
 			if ss[i].Name == langserver.Gopls {
@@ -498,7 +498,7 @@ func cmdFix(t *testing.T) (*App, func(string, func() bool), *lsptest.Server, *do
 		}
 		return ss
 	}
-	t.Cleanup(func() { lspSpecs = old })
+	t.Cleanup(func() { System.LSPSpecs = old })
 	a, wait := lspApp(t, ws)
 	d := openSynced(t, a, wait, a.Repos[0], "main.go")
 	readyIn(t, a, wait, sp, d, d.Abs)
@@ -829,15 +829,15 @@ func TestFormatLSP(t *testing.T) {
 		d.Buf.Undo()
 
 		// 超时
-		old := FormatTimeout
-		FormatTimeout = 100 * time.Millisecond
-		t.Cleanup(func() { FormatTimeout = old })
+		old := a.Proc.FormatTimeout
+		a.Proc.FormatTimeout = 100 * time.Millisecond
+		t.Cleanup(func() { a.Proc.FormatTimeout = old })
 		sv.SetSlow(lsp.MethodFormatting, time.Second)
 		run(t, a, wait, d)
 		if a.Toast != "gopls 格式化超时，没有格式化" || d.Buf.String() != src {
 			t.Errorf("超时：%q", a.Toast)
 		}
-		FormatTimeout = old
+		a.Proc.FormatTimeout = old
 		sv.SetSlow(lsp.MethodFormatting, 0)
 
 		// 出错

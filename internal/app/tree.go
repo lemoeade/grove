@@ -257,7 +257,7 @@ func (a *App) LoadFiles(r *Repo) {
 	up := a.Update
 	// 包级开关在主线程上读好，后台 goroutine 只用局部的：测试会换 lsFiles、改 files.MaxEmptyScan，
 	// 上一个测试的 goroutine 可能还在跑
-	ls, maxScan := lsFiles, files.MaxEmptyScan
+	ls, maxScan := a.Proc.LsFiles, files.MaxEmptyScan
 	a.readyAsk(r, readyTree)
 	t0 := time.Now()
 	core.Spawn(func() {

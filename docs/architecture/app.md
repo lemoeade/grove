@@ -40,7 +40,10 @@ running git commands, debounce timers), builds a new `Workspace` with `newApp` i
   not yet handled (`Alert*`), and `Proc`. A new per-window field goes here.
 - `Proc` (`*Process`, `app/process.go`) is the seam to the world outside the process: clipboard (`CopyText`,
   `ReadClipboard`, `CopyFiles`), `FetchImage`, `TermdStart` / `TermdLog`, `LSPOptions`, `LSPSampleMem`,
-  `CleanOrphans` / `OrphanLogf` and `Updates`. `app.System` is the real one (main fills `TermdLog` and `Updates` before
+  `CleanOrphans` / `OrphanLogf` and `Updates`, plus the tunables: timeouts (`LSPTimeout`, `LSPEditTimeout`,
+  `LSPSignatureTimeout`, `LSPActionGrace`, `FormatTimeout`, `LintTimeout`), delays (`LoadingDelay`, `QuickLoad`,
+  `BigReloadGap`, `ExcludeDelay`, `AllOpenWait`, `RestoreGap`), caps (`TermHistCap`, `TermHistMax`, `MaxIndexSymbols`)
+  and the replaceable lookups `LSPSpecs` / `LsFiles`. `app.System` is the real one (main fills `TermdLog` and `Updates` before
   the first window); each window gets a copy when it is created. A test changes its own `a.Proc`, or `app.System` before
   it creates the App (the LSP hub and termd are built from the first window's copy). Both test packages' `TestMain`
   start from `app.System.Offline()`: an in-process clipboard, no-op file copy, no network.
@@ -212,7 +215,7 @@ the `.code-workspace` is not changed); in a window with an empty workspace, the 
     windows that were open at the last quit (`windows`), then `Greet`.
 
 `Restore` opens windows one at a time from a queue: each window allocates several window-sized frame buffers when it starts, and
-opening them all at once would stack up a memory peak. So the next window opens `RestoreGap` (2.5 seconds, adjustable with
+opening them all at once would stack up a memory peak. So the next window opens `Process.RestoreGap` (2.5 seconds, adjustable with
 `WORKBENCH_RESTORE_GAP`) after the previous one has drawn its first frame (`OnReadyToShow` → `Ready`). There is no queue when only
 one window is opened.
 

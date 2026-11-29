@@ -33,15 +33,15 @@ func extraApp(t *testing.T, cfg lsptest.Config, ls map[string]workspace.LangServ
 	cfg.UTF8 = true
 	sp, clock := useFakeLSP(t, cfg, false, langserver.TyServer, langserver.Ruff, langserver.Gopls, "pyls-fake")
 	if tweak != nil {
-		old := lspSpecs
-		lspSpecs = func() []lsp.Spec {
+		old := System.LSPSpecs
+		System.LSPSpecs = func() []lsp.Spec {
 			ss := lsp.Specs()
 			for i := range ss {
 				tweak(&ss[i])
 			}
 			return ss
 		}
-		t.Cleanup(func() { lspSpecs = old })
+		t.Cleanup(func() { System.LSPSpecs = old })
 	}
 	a, wait := lspTestApp(t, ws)
 	a.St.Settings.LangServers = ls
@@ -339,9 +339,9 @@ func TestLSPExtraCodeActions(t *testing.T) {
 	ruffSrv.SetSlow(lsp.MethodExecuteCommand, 0)
 
 	// ty 慢：先回来的 ruff 不等它太久，列表只有 ruff 的（这时不写服务器名）
-	old := lspActionGrace
-	lspActionGrace = 50 * time.Millisecond
-	t.Cleanup(func() { lspActionGrace = old })
+	old := a.Proc.LSPActionGrace
+	a.Proc.LSPActionGrace = 50 * time.Millisecond
+	t.Cleanup(func() { a.Proc.LSPActionGrace = old })
 	tySrv.SetSlow(lsp.MethodCodeAction, 3*time.Second)
 	start := time.Now()
 	ask("BAD", 1)

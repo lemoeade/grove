@@ -316,7 +316,7 @@ func (a *App) readDoc(d *docs.Doc, fresh bool) {
 	d.ReloadAt = time.Now()
 	up := a.Update
 	if d.Loading { // 读得快的不画"读取中…"：过了 loadingDelay 还没读完才画（SlowLoad），在那之前只露编辑区的底
-		time.AfterFunc(loadingDelay, func() {
+		time.AfterFunc(a.Proc.LoadingDelay, func() {
 			up(func() {
 				if d.Gen.Is(gen) && d.Loading {
 					d.SlowLoad = true
@@ -341,7 +341,7 @@ func (a *App) readDoc(d *docs.Doc, fresh bool) {
 	// 新开的标签（Loading）读得快的不空一帧：主线程在下面最多等 quickLoad，后台读完先试着把"放上去"交给等着的主线程
 	// （无缓冲，没人等就走 a.Update，和原来一样）。对比基准照旧在后台接着读，不在主线程等 git。
 	var got chan func()
-	if d.Loading && quickLoad > 0 {
+	if d.Loading && a.Proc.QuickLoad > 0 {
 		got = make(chan func())
 	}
 	hand := func(f func()) {
@@ -412,7 +412,7 @@ func (a *App) readDoc(d *docs.Doc, fresh bool) {
 		})
 	}
 	if got != nil && (d.Kind == docs.File || d.Kind == docs.Version || d.Kind == docs.Compare || d.Kind == docs.Diff) {
-		t := time.NewTimer(quickLoad)
+		t := time.NewTimer(a.Proc.QuickLoad)
 		select {
 		case f := <-got:
 			f()
@@ -866,19 +866,9 @@ func (a *App) syncFile(r *Repo, d *docs.Doc) {
 	})
 }
 
-// loadingDelay 是标签读了多久还没读完才画"读取中…"（Doc.SlowLoad）：读得快的（绝大多数）不闪转圈。
-var loadingDelay = 150 * time.Millisecond
-
-// quickLoad 是新开的文件 / 历史版本 / Diff 标签主线程最多等多久读完、同步放上内容（这样预览换文件时编辑区不空一帧）；
-// 过了这么久还没读完照旧在后台读。0 是不等（测试改它）。
-var quickLoad = 40 * time.Millisecond
-
-// bigReloadGap 是一直在变的大文件（日志）两次重读之间至少隔多久：期间的变化合并，到点读最新的。
-var bigReloadGap = 2 * time.Second
-
 // reloadBig 重读磁盘上变了的大文件：离上次开始重读不到 bigReloadGap 就排一次到点的（已经排了就不再排）。
 func (a *App) reloadBig(d *docs.Doc) {
-	wait := bigReloadGap - time.Since(d.ReloadAt)
+	wait := a.Proc.BigReloadGap - time.Since(d.ReloadAt)
 	if wait <= 0 {
 		a.loadDoc(d)
 		return

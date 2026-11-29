@@ -693,7 +693,7 @@ func TestWindowsRestoreStaggered(t *testing.T) {
 	}
 	h.w.Ready(a)
 	h.w.Ready(a)
-	if len(h.later) != 1 || h.gaps[0] != RestoreGap || len(h.w.Apps) != 1 {
+	if len(h.later) != 1 || h.gaps[0] != a.Proc.RestoreGap || len(h.w.Apps) != 1 {
 		t.Fatalf("甲画完第一帧：later=%d gaps=%v %v", len(h.later), h.gaps, openPaths(h.w))
 	}
 	h.tick()
@@ -885,8 +885,8 @@ func TestWindowsRestoreSingle(t *testing.T) {
 // 还原间隔的默认值是按实测定的：前一个窗口启动时多拿的 drawable 第一帧后 ~2.5 s 才还，
 // 间隔 2 s 两个窗口的启动峰值还是 322，2.5 s 才降到 259。要改先重新量两个窗口的启动峰值（AGENTS 有量法），再改这里。
 func TestRestoreGapDefault(t *testing.T) {
-	if RestoreGap != 2500*time.Millisecond {
-		t.Errorf("RestoreGap = %v，实测定的是 2.5s", RestoreGap)
+	if System.RestoreGap != 2500*time.Millisecond {
+		t.Errorf("System.RestoreGap = %v，实测定的是 2.5s", System.RestoreGap)
 	}
 }
 

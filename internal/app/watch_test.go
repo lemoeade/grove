@@ -157,9 +157,9 @@ func TestTreeIncremental(t *testing.T) {
 	a, wait := newTestApp(t, testutil.Workspace(t, r0.Root))
 	r := a.Repos[0]
 	var calls atomic.Int32
-	old := lsFiles
-	lsFiles = func(ctx context.Context, root string) (git.Listing, error) { calls.Add(1); return old(ctx, root) }
-	t.Cleanup(func() { lsFiles = old })
+	old := a.Proc.LsFiles
+	a.Proc.LsFiles = func(ctx context.Context, root string) (git.Listing, error) { calls.Add(1); return old(ctx, root) }
+	t.Cleanup(func() { a.Proc.LsFiles = old })
 	a.RefreshRepo(r, WhyManual)
 	a.EnsureFiles(r)
 	wait("读文件树", func() bool { return idle(r)() && hasFile(r, "src/a.go") })
@@ -259,7 +259,7 @@ func TestMeasureIncremental(t *testing.T) {
 	}
 	var tr files.Tree
 	full := func() {
-		l, err := lsFiles(ctx, r0.Root)
+		l, err := System.LsFiles(ctx, r0.Root)
 		if err != nil || len(l.Paths) != total || len(l.Links) != 10 || len(l.Others) != 10 {
 			t.Fatalf("ls-files %d 个、链接 %d、未跟踪 %d %v", len(l.Paths), len(l.Links), len(l.Others), err)
 		}
@@ -296,7 +296,7 @@ func TestMeasureIncremental(t *testing.T) {
 	full()
 	measure("整棵读，老读法（ls-files ×2 不带 -s + 建树）", 5, old)
 	measure("整棵读（ls-files ×2 带 -s + 未跟踪的 ReadLinks + 建树）", 5, full)
-	l, _ := lsFiles(ctx, r0.Root)
+	l, _ := System.LsFiles(ctx, r0.Root)
 	cands := slices.Concat(l.Links, l.Others)
 	measure("其中 ReadLinks 一遍（10 个已跟踪的链接、5 个未跟踪的链接、5 个未跟踪的普通文件）", 20, func() { files.ReadLinks(r0.Root, cands) })
 	measure("增量：监听报 d042（没变）", 20, func() {

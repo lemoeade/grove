@@ -34,9 +34,9 @@ func TestTreeLinks(t *testing.T) {
 	a, wait := newTestApp(t, testutil.Workspace(t, r0.Root))
 	r := a.Repos[0]
 	var calls atomic.Int32
-	old := lsFiles
-	lsFiles = func(ctx context.Context, root string) (git.Listing, error) { calls.Add(1); return old(ctx, root) }
-	t.Cleanup(func() { lsFiles = old })
+	old := a.Proc.LsFiles
+	a.Proc.LsFiles = func(ctx context.Context, root string) (git.Listing, error) { calls.Add(1); return old(ctx, root) }
+	t.Cleanup(func() { a.Proc.LsFiles = old })
 	a.RefreshRepo(r, WhyManual)
 	a.EnsureFiles(r)
 	wait("读文件树", func() bool { return idle(r)() && hasFile(r, "src/ul") })

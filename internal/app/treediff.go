@@ -19,8 +19,7 @@ import (
 
 // 可替换的 git 调用（测试数调用次数）。
 var (
-	lsFiles = git.LsFilesModes
-	listed  = git.Listed
+	listed = git.Listed
 )
 
 // fileHints 是下一次刷新文件树要看的地方：监听报的目录（这棵子树里有变化）、保存的文件；full 是说不清

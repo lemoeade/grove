@@ -55,7 +55,7 @@ Excluded files don't appear in the file tree, ⌘P, full-text search or `#`; the
 - The workspace file usually isn't inside any repository and isn't watched, so `checkWsSettings` checks whether it changed when you
   switch back to the window and on ⌘R.
 - A repository's `.vscode/settings.json` is reread with incremental refreshes when it changes.
-- For "Hidden files" in the settings, the file tree is reloaded only after typing stops for `ExcludeDelay` (600 ms).
+- For "Hidden files" in the settings, the file tree is reloaded only after typing stops for `Process.ExcludeDelay` (600 ms).
 
 ### Settings
 

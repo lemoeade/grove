@@ -86,7 +86,7 @@ func (a *App) RenameSymbol(d *docs.Doc) {
 	prep := srv.Features().PrepareRename
 	name := reg.name
 	seq := a.lsps.edit.seq.Next()
-	timeout := LSPTimeout
+	timeout := a.Proc.LSPTimeout
 	core.Spawn(func() {
 		var pr lsp.PrepareRename
 		err := lsp.ErrUnsupported
@@ -185,7 +185,7 @@ func (a *App) acceptRename(ask *renameAsk, name string) {
 	srv, up, ws := reg.srv, a.Update, wsScope(a)
 	seq := a.lsps.edit.seq.Next()
 	title := i18n.Tf("重命名 %s → %s", ask.old, name)
-	timeout := LSPEditTimeout
+	timeout := a.Proc.LSPEditTimeout
 	off := ask.off
 	core.Spawn(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), timeout)

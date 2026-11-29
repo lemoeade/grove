@@ -83,16 +83,16 @@ func TestFormatDoc(t *testing.T) {
 		t.Errorf("失败没记进输出栏：%+v", last)
 	}
 
-	old := FormatTimeout
-	FormatTimeout = time.Second
-	t.Cleanup(func() { FormatTimeout = old })
+	old := a.Proc.FormatTimeout
+	a.Proc.FormatTimeout = time.Second
+	t.Cleanup(func() { a.Proc.FormatTimeout = old })
 	set("sleep 20; cat")
 	start := time.Now()
 	run("超时")
 	if a.Toast != "格式化失败：1 秒还没跑完" || d.Buf.String() != before || time.Since(start) > 5*time.Second {
 		t.Errorf("超时：提示 %q，用了 %v", a.Toast, time.Since(start))
 	}
-	FormatTimeout = old
+	a.Proc.FormatTimeout = old
 
 	set("sleep 0.3; tr a-z A-Z")
 	a.Format(d)

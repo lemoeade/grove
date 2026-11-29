@@ -1,19 +1,22 @@
 package app
 
 import (
+	"context"
 	"errors"
 	"log"
 	"os"
 	"sync"
+	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/transfer"
 
+	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/lsp"
 	"github.com/lemoeade/grove/internal/termd"
 )
 
-// Process 是 app 和这个进程外面打交道的接缝：系统剪贴板、上网取图、起 termd、语言服务器、自动更新。
+// Process 是 app 和这个进程外面打交道的接缝：系统剪贴板、上网取图、起 termd、语言服务器、自动更新，和测试要调的时限、上限。
 // System 是真的那份；每个窗口建的时候拿一份副本（Window.Proc），测试改自己 App 的那份，不动包级变量、不串到别的测试。
 // 整个进程只有一份的东西（语言服务器的 Manager、孤儿清理、termd）按建它的那个窗口（或 Windows 注册表用 System）的选项。
 type Process struct {
@@ -35,6 +38,33 @@ type Process struct {
 	// CleanOrphans 清上次留下的语言服务器进程，OrphanLogf 记清掉了什么（测试换成记录调用的假的，不碰真的进程）。
 	CleanOrphans func(dir string) ([]int, error)
 	OrphanLogf   func(format string, args ...any)
+
+	// 时限和上限（测试调短、调小）。
+	LSPTimeout          time.Duration // 跳到定义、悬停等语言服务器回复的时限：过了走按名字找
+	LSPEditTimeout      time.Duration // 改名、代码操作、resolve 等回复的时限（比悬停的长：gopls 改名要看整个模块）
+	LSPSignatureTimeout time.Duration // 等签名帮助的时限
+	LSPActionGrace      time.Duration // 第一个服务器带回代码操作之后，别的服务器最多再等多久
+	FormatTimeout       time.Duration // 一次格式化最多等多久
+	LintTimeout         time.Duration // 一次检查最多等多久（cargo check、tsc 慢）
+	LoadingDelay        time.Duration // 标签读了多久还没读完才画"读取中…"（Doc.SlowLoad）：读得快的不闪转圈
+	// QuickLoad 是新开的文件 / 历史版本 / Diff 标签主线程最多等多久读完、同步放上内容（预览换文件时编辑区不空一帧）；
+	// 过了这么久还没读完照旧在后台读。0 是不等。
+	QuickLoad       time.Duration
+	BigReloadGap    time.Duration // 一直在变的大文件（日志）两次重读之间至少隔多久：期间的变化合并，到点读最新的
+	ExcludeDelay    time.Duration // 设置里的"隐藏的文件"停手多久才重读文件树（打字时每个字都重读太费）
+	AllOpenWait     time.Duration // 开始搜之后至少等多久才打"全开"那行（shell 起好）
+	TermHistCap     int           // 一格终端最多存多少回滚（从一行的开头截，留最后的）
+	TermHistMax     int64         // 整个 termhist 目录的上限：超过了先删最老的
+	MaxIndexSymbols int           // 符号索引里最多放多少个符号：到了就不再加文件（提示"只建了前 N 个文件"）
+	// RestoreGap 是还原时一个窗口画完第一帧之后隔多久开下一个（调试：WORKBENCH_RESTORE_GAP；Windows 注册表读 System 的）。
+	// 前一个窗口启动时多拿的 drawable 第一帧后约 2.2–2.5 s 才还，比这短两个窗口的启动峰值照样叠在一起：实测间隔 2 s
+	// 两个窗口峰值 322，2.5 s 259，一个窗口 ~217–246。要改先重新量（TestRestoreGapDefault 守着）。
+	RestoreGap time.Duration
+
+	// LSPSpecs 是内置的语言服务器表（测试换成 Folders 为 false 的量"每个根一个进程"）；生效的集合由 lspSpecSet 从它和设置算。
+	LSPSpecs func() []lsp.Spec
+	// LsFiles 列仓库里的文件和模式（测试数调用次数）。
+	LsFiles func(ctx context.Context, root string) (git.Listing, error)
 
 	// Updates 是这个进程的自动更新；测试和 go run 里为 nil（菜单项灰着，设置页写"这个构建没带自动更新"）。
 	Updates *UpdateHooks
@@ -58,8 +88,26 @@ var System = Process{
 		return termd.Spawn(exe, sock, p.TermdLog, nil)
 	},
 	LSPSampleMem: sampleLSPMem,
-	CleanOrphans: lsp.CleanOrphans,
-	OrphanLogf:   log.Printf,
+	LSPSpecs:     lsp.Specs,
+	LsFiles:      git.LsFilesModes,
+
+	LSPTimeout:          1500 * time.Millisecond,
+	LSPEditTimeout:      10 * time.Second,
+	LSPSignatureTimeout: 1500 * time.Millisecond,
+	LSPActionGrace:      1500 * time.Millisecond,
+	FormatTimeout:       10 * time.Second,
+	LintTimeout:         60 * time.Second,
+	LoadingDelay:        150 * time.Millisecond,
+	QuickLoad:           40 * time.Millisecond,
+	BigReloadGap:        2 * time.Second,
+	ExcludeDelay:        600 * time.Millisecond,
+	AllOpenWait:         5 * time.Second,
+	TermHistCap:         256 << 10,
+	TermHistMax:         20 << 20,
+	MaxIndexSymbols:     200_000,
+	RestoreGap:          2500 * time.Millisecond,
+	CleanOrphans:        lsp.CleanOrphans,
+	OrphanLogf:          log.Printf,
 }
 
 // newProcess 是 System 的一份副本（新窗口用）。

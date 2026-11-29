@@ -115,9 +115,9 @@ func TestTermHistGC(t *testing.T) {
 	}
 
 	// 上限：最老的那个（别的工作区的，一小时前）先删
-	old := TermHistMax
-	TermHistMax = 15
-	t.Cleanup(func() { TermHistMax = old })
+	old := a.Proc.TermHistMax
+	a.Proc.TermHistMax = 15
+	t.Cleanup(func() { a.Proc.TermHistMax = old })
 	write(mine, "5-1.vt", 10, time.Minute)
 	a.gcTermHist()
 	if !exists(kept) || exists(theirsKept) {

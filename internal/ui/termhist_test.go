@@ -17,9 +17,9 @@ import (
 // 不开 termd 的回滚：关窗口时这一格的回滚写进 termhist（超过上限从一行的开头截，留最后的），会话里记着文件名；
 // 重开时这一格启动前喂回去，前面一行“上次的输出（时间）”，提示符接在下面；读完文件就删了、会话里也不记了。
 func TestTermHistSaveRestore(t *testing.T) {
-	old := app.TermHistCap
-	app.TermHistCap = 64 << 10 // 终端自己的回滚这里只留一万来行（约 128 KB），上限调小才截得到
-	t.Cleanup(func() { app.TermHistCap = old })
+	old := app.System.TermHistCap
+	app.System.TermHistCap = 64 << 10 // 终端自己的回滚这里只留一万来行（约 128 KB），上限调小才截得到
+	t.Cleanup(func() { app.System.TermHistCap = old })
 	_, ws := testutil.TempRepo(t)
 	state := termState(t, true)
 	a, tt, wait := termUI(t, ws, state)
@@ -50,8 +50,8 @@ func TestTermHistSaveRestore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if fi.Size() > int64(app.TermHistCap) || fi.Size() < int64(app.TermHistCap)-200 || fi.Mode().Perm() != 0o600 {
-		t.Fatalf("回滚文件 %d 字节（上限 %d）、权限 %v", fi.Size(), app.TermHistCap, fi.Mode().Perm())
+	if fi.Size() > int64(a.Proc.TermHistCap) || fi.Size() < int64(a.Proc.TermHistCap)-200 || fi.Mode().Perm() != 0o600 {
+		t.Fatalf("回滚文件 %d 字节（上限 %d）、权限 %v", fi.Size(), a.Proc.TermHistCap, fi.Mode().Perm())
 	}
 	data, _ := os.ReadFile(path)
 	first, _, _ := strings.Cut(string(data), "\n")

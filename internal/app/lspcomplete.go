@@ -419,7 +419,7 @@ func (a *App) ResolveCompletion(d *docs.Doc, it editor.Completion) {
 	}
 	e.resolving = true
 	srv, up, ws, items, key := e.srv, a.Update, wsScope(a), c.items, complKey(it)
-	timeout := LSPTimeout
+	timeout := a.Proc.LSPTimeout
 	core.Spawn(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		res, err := srv.Resolve(ctx, e.it)

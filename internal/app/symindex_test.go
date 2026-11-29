@@ -129,11 +129,9 @@ func TestSymbolIndex(t *testing.T) {
 	}
 
 	// 封顶：符号到了就不再加文件
-	old := maxIndexSymbols
-	maxIndexSymbols = 3 // 这时盘上一共 5 个符号
-	t.Cleanup(func() { maxIndexSymbols = old })
 	a2, wait2 := newTestApp(t, testutil.Workspace(t, one.Root, two.Root))
 	t.Cleanup(a2.Close)
+	a2.Proc.MaxIndexSymbols = 3 // 这时盘上一共 5 个符号
 	a2.OpenPalette("#")
 	wait2("建索引", func() bool {
 		a2.UpdatePalette()

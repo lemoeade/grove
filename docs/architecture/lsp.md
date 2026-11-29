@@ -395,7 +395,7 @@ sent, so a reply always maps onto the text the server actually saw.
 ### Go to Definition
 
 `GoToDefinition` (`app/definition.go`) asks the server first when the document's server is ready (`lspDefinition`), with
-`LSPTimeout` (1.5 s).
+`Process.LSPTimeout` (1.5 s).
 
 - **Staleness.** The reply is used only if the workspace generation, the request sequence (a newer request wins), the tab, its
   buffer and version, the caret, and the repository are all unchanged; otherwise it is dropped silently.
@@ -661,7 +661,7 @@ alert "The refactor didn't finish writing" lists each failed file with its error
 ### Rename Symbol
 
 `RenameSymbol` (`app/lsprename.go`) sends `textDocument/prepareRename` when the server supports it (with the usual
-`LSPTimeout`, 1.5 s). The range it returns must be exactly the identifier under the caret (`identAt`): gopls answers on
+`Process.LSPTimeout`, 1.5 s). The range it returns must be exactly the identifier under the caret (`identAt`): gopls answers on
 some keywords with a placeholder range such as `func()`, which is rejected as "There's no name at the cursor". `null`
 means "This can't be renamed"; `{defaultBehavior: true}` takes the identifier around the caret. Without prepareRename
 support, the identifier under the caret is used. If the tab, its text or the caret changed while waiting, the reply is dropped silently.
@@ -669,7 +669,7 @@ support, the identifier under the caret is used. If the tab, its text or the car
 The new name is asked in the Command Palette's rename mode: a heading "Rename `Shared` · gopls", the old name prefilled and
 selected, and one item "Rename to …". While the name is empty or unchanged the item is greyed out with "The new name is
 empty" / "Same as the current name", and Return does nothing and leaves the palette open. Return sends `textDocument/rename`
-(`LSPEditTimeout`, 10 s); if the buffer changed while the name was being typed, nothing is sent. The result goes through
+(`Process.LSPEditTimeout`, 10 s); if the buffer changed while the name was being typed, nothing is sent. The result goes through
 `applyWorkspaceEdit`, so an edit computed against an older version is refused there.
 
 ### Code Actions
@@ -686,8 +686,8 @@ diagnostics as context. The list is shown in the Command Palette's code-action m
   another ⌘. abandons it.
 
 With several servers on the file (primary plus additional), `CodeAction` asks all ready servers that support code actions
-at once, each with its own `LSPEditTimeout`. Once the first answer with actions is in, the others get at most
-`lspActionGrace` (1.5 s) more; a slow or failing server doesn't hold up or drop the others. The lists are merged with the
+at once, each with its own `Process.LSPEditTimeout`. Once the first answer with actions is in, the others get at most
+`Process.LSPActionGrace` (1.5 s) more; a slow or failing server doesn't hold up or drop the others. The lists are merged with the
 primary's actions first, each row naming its server (" · ruff") when more than one server contributed, and the palette title
 lists the servers asked ("ty, ruff"). Each action remembers its server (`lspAction.srv`), so resolve, `ExecuteCommand`, the
 allow-list and the `workspace/applyEdit` gate all use the server it came from. When every server fails, the toast lists each
@@ -719,7 +719,7 @@ the server gets the real answer (applied, cancelled, or the reason it was refuse
 ### Formatting with `lsp`
 
 Writing `lsp` as a language's formatter (Settings → Formatting, `Settings.Formatters`, `app.FormatLSP`) makes Format
-Document and Format on save ask `textDocument/formatting` with the file's indentation (`lspFormat`, `FormatTimeout`). The
+Document and Format on save ask `textDocument/formatting` with the file's indentation (`lspFormat`, `Process.FormatTimeout`). The
 edits are applied as one undo step only if the buffer is still the same version. The request goes to the first attached
 server that supports formatting, primary first (with ty and ruff on a Python file that is ruff, since ty doesn't format);
 only when none does is the reason "*names* doesn't support formatting" ("ty, ruff doesn't support formatting"). The
