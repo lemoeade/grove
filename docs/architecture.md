@@ -209,6 +209,8 @@ Held at 0 (a new hit is a design error):
   `app` / `ui`: they call `text.Buffer`), `mygo-editor/uses` (any reference from `app` / `ui` to mygo's `ui/editor` package:
   they go through `internal/text` and `ged`), `docs/st-refs`, `env-fallbacks`, `ui/useGedEditor-conds`,
   `ui/resting-calls` (every text tab draws through ged's single-pane editor; no fallback paths).
+- tests: `uitest/app-field-refs` / `uitest/docs-field-refs` (ui tests reading `app` / `repo` / `docs` fields directly
+  instead of through `internal/uitest` accessors or the app facades).
 
 Ratchets that are not at their floor and may only go down (`ui/docs-writes`, ui assigning to fields of `docs` types, is
 now gated at 0: ui changes a tab through named methods such as `RestoreTop`, `SeekLine`, `TakeHunkFocus`):
@@ -222,7 +224,6 @@ now gated at 0: ui changes a tab through named methods such as `RestoreTop`, `Se
 | `docs/payload-files` | 10 | files that touch a per-kind payload: `docs` itself, the module that opens each kind, and ui's rebase wizard |
 | `ui/settings-writes` | 54 | the Settings window's control bindings (one per setting); list edits and value conversions go through named `workspace.Settings` methods (`AddWebHost`, `RemoveTermProfile`, `SetProfileEnv`, `SetFrost`, …) |
 | `pkg-vars-written/app` / `ui` | 1 / 3 | package variables written after init: in `app` only `System` (process-wide state is on `Process`, see [app.md](architecture/app.md#app)); in `ui` only three theme-keyed memo caches (graph lane colors, image checker tiles, Markdown themes). The Settings window's drawing state is a `settingsForm` per open window (on `Process.SettingsViewSlot`), test switches are fields of `winState` |
-| `uitest/app-field-refs` / `uitest/docs-field-refs` | 306 / 77 | ui tests reading fields directly instead of through `uitest`; what is left is mostly fields of records the public facades return (confirm / alert requests, Git and tree rows, palette items, commands), rebase plan steps, the `Host` / `MainHooks` seams and the terminal / editor split trees |
 
 The field counts of `App`, `Window`, `Workspace`, `Repo` (`repo.Repo` behind the alias, 17), `docs.Doc` and the three `ged.Diff` layers, the methods of
 `ged.Diff`, and the package-level

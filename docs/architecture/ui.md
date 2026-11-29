@@ -162,7 +162,11 @@ document text, selections, readiness and module state through accessors instead 
 `TreeSel`, `TermTabs`, `Docs`, …). The accessors are grouped by area: `uitest.go` (the driver, waiting, text and
 selection, window layout, module views), `repos.go` (the workspace's repos, their status, worktrees and op queue),
 `history.go` (a repo's history: commits, selection, the expanded commit), `docs.go` (what a tab is, how far it has
-loaded, its flags and scroll anchors) and `workspace.go` (toast, palette, search, layout, terminals, the renderer). The
-few writes that set up a scene directly (`SetStatus`, `SetExtra`, `SetBuf`, `FakeQueued`, `FakeRenderer`, …) are named
-setters there too. `uitest/app-field-refs` and `uitest/docs-field-refs` count the tests' remaining direct field
-references and may only go down.
+loaded, its flags, scroll anchors, completion / hover popups and the rebase plan), `workspace.go` (toast, palette,
+search, layout, terminals and their split trees, editor splits, the renderer), `rows.go` (fields of the records the
+facades return: Git / tree / history rows, palette items, search rows, output entries, commands, language servers,
+signature help, refactor previews) and `dialogs.go` (confirm / alert requests, dialog fields, the `Host` and `MainHooks`
+seams a test replaces). The few writes that set up a scene directly (`SetStatus`, `SetExtra`, `SetBuf`, `FakeQueued`,
+`FakeRenderer`, `OnShowPath`, `SetLogDir`, …) are named setters there too. `uitest/app-field-refs` and
+`uitest/docs-field-refs` count direct field references from ui tests and are held at 0 (`ARCH_DEBUG=1` lists any new
+hit): add a named accessor in the matching file instead.
