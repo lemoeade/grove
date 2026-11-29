@@ -7,6 +7,7 @@ import (
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/git"
+	"github.com/lemoeade/grove/internal/uitest"
 )
 
 // 状态栏左边是所有仓库的总况：几个仓库、几个有改动 / 要推送、谁在合并，读取失败的单独红字；
@@ -14,14 +15,14 @@ import (
 func TestReposSummary(t *testing.T) {
 	repo := func(name string, st git.Status) *app.Repo {
 		r := &app.Repo{Name: name, Loaded: true}
-		r.Status = st
+		uitest.SetStatus(r, st)
 		return r
 	}
 	clean := repo("docs", git.Status{Branch: "main"})
 	dirty := repo("api", git.Status{Branch: "main", Count: 2, Unstaged: 2})
 	ahead := repo("web", git.Status{Branch: "main", Ahead: 1})
 	merging := repo("infra", git.Status{Branch: "main", Count: 1, Conflicts: 1})
-	merging.Extra.Ongoing = git.Merging
+	uitest.SetExtra(merging, git.Extra{Ongoing: git.Merging})
 	broken := &app.Repo{Name: "old", Err: errors.New("坏了")}
 	plain := &app.Repo{Name: "notes", Plain: true}
 

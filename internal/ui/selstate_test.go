@@ -27,11 +27,11 @@ func TestSelectedRowStates(t *testing.T) {
 	uitest.SetRightBar(a, false)
 	uitest.Settings(a).Look, uitest.Settings(a).Backdrop = "grove", "flat" // 三档淡填充是 Grove 风格的；VS Code 风格照它的颜色（TestVSListSelection）
 	uitest.Settings(a).Accent = "blue"                                     // 量活动选中带不带强调色的色相；默认的黑没有色相（TestSoftFillsNeutral）
-	r := a.Ws.Repos[0]
+	r := uitest.Repos(a)[0]
 	a.Repos().RefreshRepo(r, app.WhyManual)
 	a.Ed().ShowSidebar(workspace.ModeFiles)
 	a.Tree().EnsureFiles(r)
-	wait("文件树", func() bool { return uitest.Idle(r)() && r.Files.Loaded && tt.HasText("zz.txt") })
+	wait("文件树", func() bool { return uitest.Idle(r)() && uitest.Files(r).Loaded && tt.HasText("zz.txt") })
 	d := a.Ed().OpenFile(r, "main.go", true)
 	wait("读好", func() bool { return uitest.Ready(d) })
 	a.Tree().Reveal(r, "main.go")

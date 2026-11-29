@@ -17,7 +17,7 @@ import (
 func TestSearchEditorUI(t *testing.T) {
 	_, ws := testutil.TempRepo(t)
 	a, tt, wait := newUI(t, ws, "")
-	r := a.Ws.Repos[0]
+	r := uitest.Repos(a)[0]
 	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 
@@ -27,12 +27,12 @@ func TestSearchEditorUI(t *testing.T) {
 	tt.Key(wui.Alt, wui.KeyEnter)
 	wait("开成搜索编辑器", func() bool {
 		d := a.Ed().CurrentDoc()
-		return d != nil && d.Kind == docs.SearchDoc && d.Buf != nil && !d.Loading
+		return d != nil && uitest.Kind(d) == docs.SearchDoc && uitest.Ready(d)
 	})
 	tt.Frame()
 	d := a.Ed().CurrentDoc()
-	if d.Title != "搜索: 改过" || !strings.Contains(uitest.Text(d), "demo/a.txt:\n") || !strings.Contains(uitest.Text(d), "20: 第 20 行（改过）") {
-		t.Fatalf("%s：%q", d.Title, uitest.Text(d))
+	if uitest.Title(d) != "搜索: 改过" || !strings.Contains(uitest.Text(d), "demo/a.txt:\n") || !strings.Contains(uitest.Text(d), "20: 第 20 行（改过）") {
+		t.Fatalf("%s：%q", uitest.Title(d), uitest.Text(d))
 	}
 	mustText(t, tt, "双击、回车或 ⌘点一行，打开那个文件到那一行")
 	mustText(t, tt, "上下文 2 行")
@@ -66,16 +66,16 @@ func TestSearchEditorUI(t *testing.T) {
 	tt.Frame()
 	tt.Frame()
 	tt.Key(0, wui.KeyEnter)
-	wait("打开 a.txt", func() bool { f := a.Ed().CurrentDoc(); return f.Kind == docs.File && f.Buf != nil })
+	wait("打开 a.txt", func() bool { f := a.Ed().CurrentDoc(); return uitest.Kind(f) == docs.File && uitest.Buf(f) != nil })
 	tt.Frame()
-	if f := a.Ed().CurrentDoc(); f.Rel != "a.txt" || uitest.Selected(f) != "改过" || f.CaretPos().Line != 19 {
-		t.Fatalf("回车打开了 %s，选中 %q", f.Rel, uitest.Selected(f))
+	if f := a.Ed().CurrentDoc(); uitest.Rel(f) != "a.txt" || uitest.Selected(f) != "改过" || f.CaretPos().Line != 19 {
+		t.Fatalf("回车打开了 %s，选中 %q", uitest.Rel(f), uitest.Selected(f))
 	}
 
 	// 摘要行的图标：开回同一个标签
 	n := len(a.Ed().AllDocs())
 	mustClick(t, tt, "在编辑器里打开")
-	wait("切回搜索编辑器", func() bool { return a.Ed().CurrentDoc() == d && !d.Loading })
+	wait("切回搜索编辑器", func() bool { return a.Ed().CurrentDoc() == d && !uitest.Loading(d) })
 	if len(a.Ed().AllDocs()) != n {
 		t.Errorf("又开了一个标签：%d → %d", n, len(a.Ed().AllDocs()))
 	}

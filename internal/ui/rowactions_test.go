@@ -22,12 +22,12 @@ func TestChangeRowActions(t *testing.T) {
 	alpha, _, _, ws := testutil.ThreeRepos(t)
 	a, tt, wait := newUI(t, ws, "")
 	a.Exec("view.git")
-	for _, r := range a.Ws.Repos {
+	for _, r := range uitest.Repos(a) {
 		a.Repos().RefreshRepo(r, app.WhyManual)
 	}
 	wait("git status", uitest.AllLoaded(a))
 	tt.Frame()
-	ra, rb := a.Ws.Repos[0], a.Ws.Repos[1]
+	ra, rb := uitest.Repos(a)[0], uitest.Repos(a)[1]
 	hover := func(s string) {
 		t.Helper()
 		tt.Frame()
@@ -53,7 +53,7 @@ func TestChangeRowActions(t *testing.T) {
 		}
 	}
 	kindOf := func(r *app.Repo, p string) git.Kind {
-		for _, ch := range r.Status.Changes {
+		for _, ch := range uitest.Status(r).Changes {
 			if ch.Path == p {
 				return ch.Kind
 			}
@@ -200,10 +200,10 @@ func TestScreenshotRowActions(t *testing.T) {
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), stateDir)
 	tt.SetScale(2)
 	tt.SetTitleBar(shotBar)
-	r := a.Ws.Repos[0]
+	r := uitest.Repos(a)[0]
 	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
-	a.W.Lay.SidebarW = 300
+	uitest.Layout(a).SidebarW = 300
 	for _, dark := range []bool{false, true} {
 		tt.SetDark(dark)
 		tt.Frame()

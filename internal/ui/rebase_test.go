@@ -34,29 +34,29 @@ func TestRebaseTab(t *testing.T) {
 	repo.Git("branch", "-q", "-u", "origin/main")
 
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
-	r := a.Ws.Repos[0]
+	r := uitest.Repos(a)[0]
 	a.UseRepo(r)
 	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("状态", uitest.Idle(r))
 	a.Hist().SetHistAll(false)
 	a.Hist().LoadHistory(r, true)
-	h := &r.Hist
-	wait("历史", func() bool { return h.Loaded && !h.Loading && len(h.Commits) == 4 })
+	h := r.History()
+	wait("历史", func() bool { return uitest.HistReady(h) && len(uitest.Commits(h)) == 4 })
 	tt.Frame()
 
 	// 命令面板：右栏历史里选着一个提交时能用
 	cmd := app.Find("git.rebaseInteractive")
-	h.Sel = slices.IndexFunc(app.HistRows(r), func(hr app.HistRow) bool { return hr.CI == 2 && hr.File < 0 })
-	if h.Sel < 0 || !a.CanRun(cmd) {
-		t.Fatalf("选着 c1 时命令不能用（行 %d）", h.Sel)
+	uitest.SetHistSel(h, slices.IndexFunc(app.HistRows(r), func(hr app.HistRow) bool { return hr.CI == 2 && hr.File < 0 }))
+	if uitest.HistSel(h) < 0 || !a.CanRun(cmd) {
+		t.Fatalf("选着 c1 时命令不能用（行 %d）", uitest.HistSel(h))
 	}
 
 	mustRightClickRow(t, tt, "c1", "从这里开始交互式变基…")
 	d := a.Ed().CurrentDoc()
-	if d == nil || d.Kind != docs.Rebase {
+	if d == nil || uitest.Kind(d) != docs.Rebase {
 		t.Fatalf("没开向导：%+v", d)
 	}
-	p := d.Rebase
+	p := uitest.RebasePlan(d)
 	tt.Frame()
 	if !tt.Focused("交互式变基的提交") { // 开的时候给了它
 		t.Fatal("向导的列表没拿到键盘")
@@ -148,15 +148,17 @@ func TestRebaseTab(t *testing.T) {
 
 	// 停在 edit：上面一栏、只剩关闭；放弃以后写结束了
 	a.Hist().LoadHistory(r, true)
-	wait("新的历史", func() bool { return h.Loaded && !h.Loading && len(h.Commits) == 4 && h.Commits[0].Hash == r.Extra.Head })
-	a.Ops().OpenRebase(r, h.Commits[2])
+	wait("新的历史", func() bool {
+		return uitest.HistReady(h) && len(uitest.Commits(h)) == 4 && uitest.Commits(h)[0].Hash == uitest.Extra(r).Head
+	})
+	a.Ops().OpenRebase(r, uitest.Commits(h)[2])
 	d = a.Ed().CurrentDoc()
-	p = d.Rebase
+	p = uitest.RebasePlan(d)
 	a.Ops().SetRebaseAction(p, 0, docs.RebaseEdit)
 	a.Ops().StartRebase(d)
 	a.Win().Accept()
 	a.Win().Cancel()
-	wait("停在 edit", func() bool { return uitest.Idle(r)() && !p.Running && r.Extra.Ongoing == git.Rebasing })
+	wait("停在 edit", func() bool { return uitest.Idle(r)() && !p.Running && uitest.Extra(r).Ongoing == git.Rebasing })
 	tt.Frame()
 	if !slices.ContainsFunc(tt.Texts(), func(s string) bool {
 		return strings.HasPrefix(s, "停在第 1 / 3 步：停在 edit 这一步") && strings.HasSuffix(s, "解决后用 Git 栏的横幅继续")
@@ -170,7 +172,7 @@ func TestRebaseTab(t *testing.T) {
 	a.Ops().AbortOngoing(r)
 	a.Win().Accept()
 	a.Win().Cancel()
-	wait("放弃", func() bool { return uitest.Idle(r)() && r.Extra.Ongoing == git.NoOp && p.Ended })
+	wait("放弃", func() bool { return uitest.Idle(r)() && uitest.Extra(r).Ongoing == git.NoOp && p.Ended })
 	tt.Frame()
 	mustText(t, tt, "这次变基已经结束了，可以关掉这个标签")
 	mustClick(t, tt, "关闭")
