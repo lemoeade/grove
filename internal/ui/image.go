@@ -5,6 +5,7 @@ import (
 	"image"
 	"image/color"
 	"math"
+	"sync"
 
 	wui "github.com/egoist/mygo/ui"
 
@@ -213,28 +214,36 @@ func imageInput(v *imgView, side int, sc *wui.ScrollState, ev wui.InputEvent) bo
 // checkerDIP 是棋盘格一块贴图画多大：128 像素见方、16 像素一格的贴图画成 64 DIP（一格 8 DIP）。
 const checkerDIP = 64
 
-// checkerTiles 是棋盘格的贴图，浅色、深色各一份，用到才做（各 64 KB）。
-var checkerTiles [2]*wui.Bitmap
+// checkerTiles 是棋盘格的贴图，浅色、深色各一份，用到才做（各 64 KB）；做好就不变（sync.OnceValue，不是可写的包级状态）。
+var checkerTiles = [2]func() *wui.Bitmap{
+	sync.OnceValue(func() *wui.Bitmap {
+		return newChecker(color.RGBA{0xff, 0xff, 0xff, 0xff}, color.RGBA{0xe4, 0xe4, 0xe7, 0xff})
+	}),
+	sync.OnceValue(func() *wui.Bitmap {
+		return newChecker(color.RGBA{0x2a, 0x2a, 0x2d, 0xff}, color.RGBA{0x3a, 0x3a, 0x3e, 0xff})
+	}),
+}
 
 func checkerTile(dark bool) *wui.Bitmap {
-	i, a, b := 0, color.RGBA{0xff, 0xff, 0xff, 0xff}, color.RGBA{0xe4, 0xe4, 0xe7, 0xff}
 	if dark {
-		i, a, b = 1, color.RGBA{0x2a, 0x2a, 0x2d, 0xff}, color.RGBA{0x3a, 0x3a, 0x3e, 0xff}
+		return checkerTiles[1]()
 	}
-	if checkerTiles[i] == nil {
-		img := image.NewRGBA(image.Rect(0, 0, 128, 128))
-		for y := range 128 {
-			for x := range 128 {
-				c := a
-				if (x/16+y/16)%2 == 1 {
-					c = b
-				}
-				img.SetRGBA(x, y, c)
+	return checkerTiles[0]()
+}
+
+// newChecker 画一块 128 像素见方、16 像素一格的棋盘格贴图（a、b 两色相间）。
+func newChecker(a, b color.RGBA) *wui.Bitmap {
+	img := image.NewRGBA(image.Rect(0, 0, 128, 128))
+	for y := range 128 {
+		for x := range 128 {
+			c := a
+			if (x/16+y/16)%2 == 1 {
+				c = b
 			}
+			img.SetRGBA(x, y, c)
 		}
-		checkerTiles[i] = wui.NewBitmap(img).Pixelated()
 	}
-	return checkerTiles[i]
+	return wui.NewBitmap(img).Pixelated()
 }
 
 // checker 在图的框 r 里垫棋盘格（透明的地方看得出来），只铺 vis（框里看得见的那块，按框的左上角算）。
