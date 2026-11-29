@@ -3,6 +3,7 @@ package arch
 import (
 	"fmt"
 	"go/ast"
+	"go/token"
 	"go/types"
 	"os"
 	"path/filepath"
@@ -10,28 +11,60 @@ import (
 	"sort"
 )
 
-// AppModule 是 internal/app 里的一个模块：它的文件和它的状态类型（挂在 Workspace 上的结构体，或挂在仓库上的挂件 repo.Ext）。
-// 状态类型的字段只有模块自己的文件碰，别的文件经过方法（测试不算）。新模块加在后面（见 docs/architecture/app.md）。
+// AppModule 是 internal/app 里的一个模块：名字、门面类型（type XMod struct{ a *App }）、它的文件和它的状态类型
+// （挂在 Workspace 上的结构体，或挂在仓库上的挂件 repo.Ext）。
+// 状态类型的字段只有模块自己的文件碰，别的文件经过方法（测试不算）。门面的方法不管在哪个文件都算门面的模块；
+// 别的函数（不挂在门面上的方法、自由函数、命令表里的闭包）算它所在文件的模块，不在任何模块文件里的是拼装层。
+// 新模块加在后面（见 docs/architecture/app.md）。
 type AppModule struct {
-	Name  string
-	Files []string
-	State []string
+	Name   string
+	Facade string
+	Files  []string
+	State  []string
 }
 
 var AppModules = []AppModule{
-	{"terminals", []string{"terminals.go", "termeditor.go", "termjobs.go", "termhist.go", "termd.go", "termtext.go", "agents.go", "termcommands.go"}, []string{"Terminals", "RepoTerms"}},
-	{"lspclient", []string{"lsp.go", "lspaction.go", "lspcomplete.go", "lspcustom.go", "lspedit.go", "lspformat.go", "lspmem.go",
+	{"terminals", "TermMod", []string{"terminals.go", "termeditor.go", "termjobs.go", "termhist.go", "termd.go", "termtext.go", "agents.go", "termcommands.go", "tasks.go"}, []string{"Terminals", "RepoTerms"}},
+	{"lspclient", "LSPMod", []string{"lsp.go", "lspaction.go", "lspcomplete.go", "lspcustom.go", "lspedit.go", "lspformat.go", "lspmem.go",
 		"lsporphan.go", "lsprename.go", "lspsig.go", "lspsym.go", "lspwatch.go", "hover.go", "definition.go", "references.go",
 		"symindex.go", "wordcomplete.go", "snippets.go", "lspcommands.go", "format.go"}, []string{"lspState"}},
-	{"search", []string{"search.go", "searchdoc.go", "searchfollow.go", "replace.go", "replacepreview.go", "replaceundo.go",
+	{"search", "SearchMod", []string{"search.go", "searchdoc.go", "searchfollow.go", "replace.go", "replacepreview.go", "replaceundo.go",
 		"searchcommands.go"}, []string{"SearchState"}},
-	{"history", []string{"history.go", "histfilter.go", "histquery.go", "histref.go", "localhist.go", "compare.go", "blame.go", "histcommands.go"},
+	{"history", "HistMod", []string{"history.go", "histfilter.go", "histquery.go", "histref.go", "localhist.go", "compare.go", "blame.go", "histcommands.go"},
 		[]string{"HistPanel", "History"}},
-	{"problems", []string{"lint.go", "probcommands.go"}, []string{"Problems"}},
-	{"palette", []string{"palette.go", "palettesym.go", "palettecommands.go"}, []string{"PaletteState", "olCache"}},
-	{"filetree", []string{"chosen.go", "dirtip.go", "exclude.go", "filecompare.go", "fileops.go", "fileundo.go", "tree.go", "treeclip.go", "treediff.go", "treedrag.go", "treecommands.go"}, []string{"TreeState"}},
-	{"gitpanel", []string{"changes.go", "gitchosen.go", "untracked.go", "wtstate.go", "stash.go", "commit.go", "gitcommands.go"}, []string{"GitPanel", "RepoPanel"}},
-	{"editors", []string{"tabs.go", "groups.go", "tabswitch.go", "openeditors.go", "mirror.go", "mdside.go", "peek.go", "autosave.go"}, []string{"EditorState"}},
+	{"problems", "ProbMod", []string{"lint.go", "probcommands.go"}, []string{"Problems"}},
+	{"palette", "PaletteMod", []string{"palette.go", "palettesym.go", "palettecommands.go"}, []string{"PaletteState", "olCache"}},
+	{"filetree", "TreeMod", []string{"chosen.go", "dirtip.go", "exclude.go", "filecompare.go", "fileops.go", "fileundo.go", "tree.go", "treeclip.go", "treediff.go", "treedrag.go", "treecommands.go"}, []string{"TreeState"}},
+	{"gitpanel", "GitMod", []string{"changes.go", "gitchosen.go", "untracked.go", "wtstate.go", "stash.go", "commit.go", "gitcommands.go"}, []string{"GitPanel", "RepoPanel"}},
+	{"editors", "EdMod", []string{"tabs.go", "groups.go", "tabswitch.go", "openeditors.go", "mirror.go", "mdside.go", "peek.go", "autosave.go", "edsession.go"}, []string{"EditorState"}},
+	{"repos", "ReposMod", []string{"repos.go", "watch.go", "ready.go", "wtwatch.go", "docstatus.go", "emptylazy.go"}, nil},
+	{"gitops", "OpsMod", []string{"ops.go", "gitrefs.go", "conflicts.go", "queue.go", "rebase.go", "clone.go", "gitdaily.go", "submodules.go",
+		"askpass.go", "gitwhy.go", "ongoing.go", "hunks.go", "lines.go", "diffedit.go", "diffnav.go"}, nil},
+	{"worktrees", "WtMod", []string{"worktrees.go"}, nil},
+	{"workspaces", "SpaceMod", []string{"workspaces.go", "session.go", "openarg.go", "windows.go", "allopen.go", "updates.go"}, nil},
+	{"settings", "PrefsMod", []string{"settingsfile.go", "settings.go", "keybind.go"}, nil},
+	{"markdown", "MDMod", []string{"markdown.go", "mdimages.go", "render.go", "image.go", "links.go"}, nil},
+	{"window", "WinMod", []string{"dialogs.go", "focus.go", "lists.go", "zen.go", "bottommax.go"}, nil},
+}
+
+// moduleOfFacade 是门面类型 name 属于哪个模块（nil 为不是门面）。
+func moduleOfFacade(name string) *AppModule {
+	for i := range AppModules {
+		if AppModules[i].Facade == name {
+			return &AppModules[i]
+		}
+	}
+	return nil
+}
+
+// moduleOfFile 是 app 的文件 base 属于哪个模块（nil 为拼装层：app.go、commands.go、frame.go……）。
+func moduleOfFile(base string) *AppModule {
+	for i := range AppModules {
+		if slices.Contains(AppModules[i].Files, base) {
+			return &AppModules[i]
+		}
+	}
+	return nil
 }
 
 // moduleOfState 是状态类型 name 属于哪个模块（nil 为不是模块的状态）。
@@ -149,37 +182,91 @@ func bigStructs(p *Program) int {
 	return len(out)
 }
 
-// ForeignCalls 是 internal/app 里一个模块门面的方法（接收者是 XMod）调别的模块门面的方法的地方，去重成
-// "调用的门面 → 被调的门面.方法"。App 自己的方法（拼装层）调门面不算。
-func ForeignCalls(p *Program) []string {
-	seen := map[string]bool{}
+// callerModule 是 internal/app 里的函数声明 fd（在文件 base 里）属于哪个模块：门面的方法算门面的模块，
+// App 的方法是拼装层（nil），别的函数（别的类型的方法、自由函数）算所在文件的模块，拼装层的文件为 nil。
+func callerModule(pk *Package, base string, fd *ast.FuncDecl) *AppModule {
+	if fd.Recv != nil && len(fd.Recv.List) > 0 {
+		t := pk.Info.TypeOf(fd.Recv.List[0].Type)
+		if pt, ok := t.(*types.Pointer); ok {
+			t = pt.Elem()
+		}
+		if nt, ok := t.(*types.Named); ok && objPkg(nt.Obj()) == appPath {
+			if m := moduleOfFacade(nt.Obj().Name()); m != nil {
+				return m
+			}
+			if nt.Obj().Name() == "App" {
+				return nil
+			}
+		}
+	}
+	return moduleOfFile(base)
+}
+
+// facadeModule 是 t 作为模块门面属于哪个模块（nil 为 t 不是门面）。
+func facadeModule(t types.Type) *AppModule {
+	if !isFacade(t) {
+		return nil
+	}
+	return moduleOfFacade(t.(*types.Named).Obj().Name())
+}
+
+// eachModuleFunc 对 internal/app 每个非测试文件里属于某个模块的函数声明调 fn（拼装层的跳过）。
+func eachModuleFunc(p *Program, fn func(pk *Package, base string, fd *ast.FuncDecl, m *AppModule)) {
 	eachFile(p, []string{"internal/app"}, func(pk *Package, f *ast.File) {
+		base := filepath.Base(p.Fset.File(f.Pos()).Name())
 		for _, d := range f.Decls {
 			fd, ok := d.(*ast.FuncDecl)
-			if !ok || fd.Recv == nil || fd.Body == nil {
+			if !ok || fd.Body == nil {
 				continue
 			}
-			from := pk.Info.TypeOf(fd.Recv.List[0].Type)
-			if !isFacade(from) {
-				continue
+			if m := callerModule(pk, base, fd); m != nil {
+				fn(pk, base, fd, m)
 			}
-			fromName := from.(*types.Named).Obj().Name()
-			ast.Inspect(fd.Body, func(x ast.Node) bool {
-				se, ok := x.(*ast.SelectorExpr)
-				if !ok {
-					return true
-				}
-				s := pk.Info.Selections[se]
-				if s == nil || s.Kind() != types.MethodVal || !isFacade(s.Recv()) {
-					return true
-				}
-				to := s.Recv().(*types.Named).Obj().Name()
-				if to != fromName {
-					seen[fromName+" → "+to+"."+se.Sel.Name] = true
-				}
-				return true
-			})
 		}
+	})
+}
+
+// eachModuleCode 对 internal/app 里属于某个模块的代码调 fn：函数声明（fd 为它，归属同 eachModuleFunc），
+// 以及模块文件里的包级声明（var、const、type；fd 为 nil），免得把调用挪进包级变量的初始值躲开。
+func eachModuleCode(p *Program, fn func(pk *Package, n ast.Node, fd *ast.FuncDecl, m *AppModule)) {
+	eachFile(p, []string{"internal/app"}, func(pk *Package, f *ast.File) {
+		base := filepath.Base(p.Fset.File(f.Pos()).Name())
+		for _, d := range f.Decls {
+			switch d := d.(type) {
+			case *ast.FuncDecl:
+				if m := callerModule(pk, base, d); m != nil && d.Body != nil {
+					fn(pk, d, d, m)
+				}
+			case *ast.GenDecl:
+				if m := moduleOfFile(base); m != nil && d.Tok != token.IMPORT {
+					fn(pk, d, nil, m)
+				}
+			}
+		}
+	})
+}
+
+// ForeignCalls 是 internal/app 里一个模块的代码直接调别的模块门面（具体的 XMod 类型）的方法的地方，去重成
+// "调用的模块的门面 → 被调的门面.方法"。模块的代码是它门面上的方法，加上它文件里的别的函数（自由函数、
+// 别的类型的方法、命令表的闭包），所以把调用挪进自由函数躲不开它。App 自己的方法和拼装层文件（拼装层）不算。
+// 模块之间该经过调用方声明的消费者接口（见 ConsumerIfaces）。
+func ForeignCalls(p *Program) []string {
+	seen := map[string]bool{}
+	eachModuleCode(p, func(pk *Package, n ast.Node, _ *ast.FuncDecl, from *AppModule) {
+		ast.Inspect(n, func(x ast.Node) bool {
+			se, ok := x.(*ast.SelectorExpr)
+			if !ok {
+				return true
+			}
+			s := pk.Info.Selections[se]
+			if s == nil || (s.Kind() != types.MethodVal && s.Kind() != types.MethodExpr) {
+				return true
+			}
+			if to := facadeModule(s.Recv()); to != nil && to != from {
+				seen[from.Facade+" → "+to.Facade+"."+se.Sel.Name] = true
+			}
+			return true
+		})
 	})
 	var out []string
 	for k := range seen {
@@ -188,6 +275,153 @@ func ForeignCalls(p *Program) []string {
 	sort.Strings(out)
 	return out
 }
+
+// ConsumerIface 是一个模块向另一个模块要的消费者接口：调用方门面上一个不带参数、只有一句
+// return x.a.Y() 的访问器（如 func (em EdMod) term() edTermDeps { return em.a.Term() }）的结果类型。
+type ConsumerIface struct {
+	Name     string     // 接口类型名
+	Caller   *AppModule // 声明访问器的模块
+	Provider *AppModule // 访问器交出去的门面的模块
+	Methods  int        // 方法数（连同嵌入的）
+	File     string     // 接口声明所在的文件
+}
+
+// depsAccessor 说 fd 是不是模块 m 的消费者访问器；是的话返回它交出去的门面调用和接口类型。
+func depsAccessor(pk *Package, fd *ast.FuncDecl, m *AppModule) (*ast.CallExpr, *types.Named) {
+	if fd.Recv == nil || fd.Type.Params.NumFields() != 0 || fd.Type.Results.NumFields() != 1 || len(fd.Body.List) != 1 {
+		return nil, nil
+	}
+	if fm := facadeModule(pk.Info.TypeOf(fd.Recv.List[0].Type)); fm != m {
+		return nil, nil
+	}
+	ret, ok := fd.Body.List[0].(*ast.ReturnStmt)
+	if !ok || len(ret.Results) != 1 {
+		return nil, nil
+	}
+	call, ok := ret.Results[0].(*ast.CallExpr)
+	if !ok {
+		return nil, nil
+	}
+	if to := facadeModule(pk.Info.TypeOf(call)); to == nil || to == m {
+		return nil, nil
+	}
+	nt, ok := pk.Info.TypeOf(fd.Type.Results.List[0].Type).(*types.Named)
+	if !ok || objPkg(nt.Obj()) != appPath {
+		return nil, nil
+	}
+	if _, ok := nt.Underlying().(*types.Interface); !ok {
+		return nil, nil
+	}
+	return call, nt
+}
+
+// ConsumerIfaces 是 internal/app 里全部的消费者接口，按名字排。
+func ConsumerIfaces(p *Program) []ConsumerIface {
+	var out []ConsumerIface
+	seen := map[string]bool{}
+	eachModuleFunc(p, func(pk *Package, _ string, fd *ast.FuncDecl, m *AppModule) {
+		call, nt := depsAccessor(pk, fd, m)
+		if nt == nil {
+			return
+		}
+		key := m.Name + "/" + nt.Obj().Name()
+		if seen[key] {
+			return
+		}
+		seen[key] = true
+		out = append(out, ConsumerIface{
+			Name:     nt.Obj().Name(),
+			Caller:   m,
+			Provider: facadeModule(pk.Info.TypeOf(call)),
+			Methods:  nt.Underlying().(*types.Interface).NumMethods(),
+			File:     filepath.Base(p.Fset.Position(nt.Obj().Pos()).Filename),
+		})
+	})
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out
+}
+
+// MaxConsumerMethods 是一个消费者接口最多几个方法：要得更多就按用途拆，或者把方法挪到拥有数据的模块。
+const MaxConsumerMethods = 8
+
+// BadConsumerSizes 是方法超过 MaxConsumerMethods 的消费者接口，以及没有方法的（那等于 any，用的时候得断言回门面）。
+func BadConsumerSizes(p *Program) []string {
+	var out []string
+	for _, c := range ConsumerIfaces(p) {
+		if c.Methods == 0 || c.Methods > MaxConsumerMethods {
+			out = append(out, fmt.Sprintf("%s (%s → %s) %d", c.Name, c.Caller.Name, c.Provider.Name, c.Methods))
+		}
+	}
+	return out
+}
+
+// MisplacedConsumers 是声明在调用方模块文件以外的消费者接口（别的模块的文件、拼装层），
+// 包括被几个模块共用的那种：接口是调用方要什么，跟着调用方走。
+func MisplacedConsumers(p *Program) []string {
+	var out []string
+	for _, c := range ConsumerIfaces(p) {
+		if !slices.Contains(c.Caller.Files, c.File) {
+			out = append(out, fmt.Sprintf("%s (%s) declared in %s", c.Name, c.Caller.Name, c.File))
+		}
+	}
+	return out
+}
+
+// ForeignHandles 是一个模块的代码拿到别的模块门面的地方：得到别的门面值的调用（x.a.Term()）不是消费者访问器
+// 的那一句 return，以及写出别的门面类型名的地方（变量、参数、转换、断言、类型 switch 的分支、复合字面量）。
+// 这些都是绕过消费者接口的路：拿着具体门面就能调它的全部方法。
+func ForeignHandles(p *Program) []string {
+	var out []string
+	eachModuleCode(p, func(pk *Package, n ast.Node, fd *ast.FuncDecl, m *AppModule) {
+		var allowed *ast.CallExpr
+		if fd != nil {
+			allowed, _ = depsAccessor(pk, fd, m)
+		}
+		check := func(n ast.Node) bool {
+			e, ok := n.(ast.Expr)
+			if !ok {
+				return true
+			}
+			tv, ok := pk.Info.Types[e]
+			if !ok {
+				return true
+			}
+			to := facadeModule(tv.Type)
+			if to == nil || to == m {
+				return true
+			}
+			switch {
+			case tv.IsType():
+				out = append(out, p.Fset.Position(e.Pos()).String()+" "+m.Name+" names "+to.Facade)
+				return false
+			case !tv.IsValue():
+				return true
+			}
+			if call, ok := e.(*ast.CallExpr); ok && call != allowed {
+				out = append(out, p.Fset.Position(e.Pos()).String()+" "+m.Name+" takes "+to.Facade)
+			}
+			return true
+		}
+		ast.Inspect(n, check)
+	})
+	sort.Strings(out)
+	return out
+}
+
+func debugList(name string, out []string) int {
+	if os.Getenv("ARCH_DEBUG") != "" {
+		for _, s := range out {
+			fmt.Println(name+":", s)
+		}
+	}
+	return len(out)
+}
+
+func consumerSizes(p *Program) int { return debugList("consumer iface size", BadConsumerSizes(p)) }
+func misplacedIfaces(p *Program) int {
+	return debugList("misplaced consumer iface", MisplacedConsumers(p))
+}
+func foreignHandles(p *Program) int { return debugList("foreign handle", ForeignHandles(p)) }
 
 func foreignCalls(p *Program) int {
 	out := ForeignCalls(p)
