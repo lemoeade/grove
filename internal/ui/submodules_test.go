@@ -9,6 +9,7 @@ import (
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 )
 
 // 子模块走一遍：文件树里两行（右边灰的"子模块" / "未初始化"），回车初始化了的那行问添加为仓库、确认后加进来跳过去，
@@ -25,7 +26,7 @@ func TestSubmodules(t *testing.T) {
 	a, tt, wait := newUI(t, testutil.Workspace(t, m.Root), "")
 	r := a.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
-	wait("git status", func() bool { return idle(r)() && len(r.Extra.Subs) == 2 })
+	wait("git status", func() bool { return uitest.Idle(r)() && len(r.Extra.Subs) == 2 })
 
 	// 文件树：两行文件，标着子模块的状态
 	a.Reveal(r, "vendor/lib")
@@ -53,7 +54,7 @@ func TestSubmodules(t *testing.T) {
 		t.Fatalf("回车没问添加：%q", tt.Texts())
 	}
 	mustClickRow(t, tt, "添加")
-	wait("加进来", func() bool { return len(a.Repos) == 2 && idle(a.Repos[1])() })
+	wait("加进来", func() bool { return len(a.Repos) == 2 && uitest.Idle(a.Repos[1])() })
 	if cur := a.Current(); cur == nil || !git.SamePath(cur.Root, subRoot) {
 		t.Fatalf("没跳到子模块：%v", cur)
 	}
@@ -89,7 +90,7 @@ func TestSubmodules(t *testing.T) {
 	prev := lib.Git("rev-parse", "HEAD~1")
 	m.In(subRoot).Git("checkout", "-q", "HEAD~1")
 	a.RefreshRepo(r, app.WhyManual)
-	wait("子模块变了", func() bool { return idle(r)() && r.Status.Unstaged == 1 })
+	wait("子模块变了", func() bool { return uitest.Idle(r)() && r.Status.Unstaged == 1 })
 	tt.Frame()
 	ch := r.Status.Changes[0]
 	if ch.Sub != "C.." {
@@ -114,7 +115,7 @@ func TestSubmodules(t *testing.T) {
 		t.Fatalf("丢弃没问：%q", tt.Texts())
 	}
 	mustClickRow(t, tt, "检出")
-	wait("检出回来", func() bool { return idle(r)() && r.Status.Count == 0 })
+	wait("检出回来", func() bool { return uitest.Idle(r)() && r.Status.Count == 0 })
 	if got := m.In(subRoot).Git("rev-parse", "HEAD"); got != head {
 		t.Errorf("子模块的 HEAD 是 %s，要 %s", got, head)
 	}
@@ -129,7 +130,7 @@ func TestSubmodules(t *testing.T) {
 	mustClickRow(t, tt, "初始化并更新")
 	wait("初始化", func() bool {
 		s, _ := r.Submodule("vendor/lib 2")
-		return idle(r)() && s.Inited()
+		return uitest.Idle(r)() && s.Inited()
 	})
 	if _, err := os.Stat(filepath.Join(m.Root, "vendor", "lib 2", "b.txt")); err != nil {
 		t.Errorf("初始化以后没检出文件：%v", err)

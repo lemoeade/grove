@@ -10,6 +10,7 @@ import (
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
@@ -52,7 +53,7 @@ func TestScreenshotAppearance(t *testing.T) {
 		tt.SetTitleBar(shotBar)
 		r := a.Repos[0]
 		a.RefreshRepo(r, app.WhyManual)
-		wait("git status", idle(r))
+		wait("git status", uitest.Idle(r))
 		return a, tt, wait
 	}
 	shots := func(tt *wui.Tester, name string) {
@@ -76,7 +77,7 @@ func TestScreenshotAppearance(t *testing.T) {
 	a.ShowDiffFor(r, "src/main.go")
 	wait("main.go 的 diff", func() bool { d := a.CurrentDoc(); return d != nil && !d.Loading })
 	a.Exec("app.settingsJSON")
-	if !a.St.RightBar {
+	if !uitest.RightBar(a) {
 		a.Exec("view.right")
 	}
 	wait("历史", func() bool { return r.Hist.Loaded && !r.Hist.Loading && len(r.Hist.Commits) == 2 })

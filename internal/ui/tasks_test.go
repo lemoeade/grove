@@ -7,6 +7,7 @@ import (
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/tasks"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 )
 
 // 任务：⇧⌘B（task.run）开面板 "!"，回车在仓库里新开一个叫任务名的终端标签跑（在最后、键盘给它）；
@@ -15,7 +16,7 @@ func TestRunTask(t *testing.T) {
 	_, ws := testutil.TempRepo(t)
 	a, tt, wait := termUI(t, ws, termState(t, true))
 	r := a.Repos[0]
-	wait("git status", idle(r))
+	wait("git status", uitest.Idle(r))
 	readyPane(t, a, tt)
 	r.Tasks = []tasks.Task{
 		{Name: "hello", Cmd: "echo task-$((6*7))", Source: "Makefile"},

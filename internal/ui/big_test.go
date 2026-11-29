@@ -17,6 +17,7 @@ import (
 	"github.com/lemoeade/grove/internal/highlight"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
@@ -55,7 +56,7 @@ func TestBigFileBar(t *testing.T) {
 	a, tt, wait := newUI(t, ws, "")
 	r := a.Repos[0]
 	d := a.OpenFile(r, "big.go", true)
-	wait("读好", func() bool { return d.Buf != nil && !d.Loading })
+	wait("读好", func() bool { return uitest.Ready(d) })
 	tt.Frame()
 	mustText(t, tt, i18n.Tf("大文件（%s），只读：不和 HEAD 对比，没有大纲、冲突检查和 blame", docs.HumanSize(int64(len(text)))))
 	if !d.St.ReadOnly || tt.HasText("转成 UTF-8…") {
@@ -88,7 +89,7 @@ func TestBigFileBar(t *testing.T) {
 	repo.Write("mid.go", mid+"// 改过\n")
 	a2, tt2, wait2 := newUI(t, testutil.Workspace(t, repo.Root), "")
 	m := a2.OpenFile(a2.Repos[0], "mid.go", true)
-	wait2("读好", func() bool { return m.Buf != nil && !m.Loading && !m.BasePending }) // 基准在文字之后补上（#22）
+	wait2("读好", func() bool { return uitest.Ready(m) && !m.BasePending }) // 基准在文字之后补上（#22）
 	tt2.Frame()
 	mustText(t, tt2, "文件较大，不和 HEAD 对比")
 	if m.St.ReadOnly || m.St.DiffBase != nil || tt2.HasText(i18n.Tf("大文件（%s），只读：不和 HEAD 对比，没有大纲、冲突检查和 blame", docs.HumanSize(m.Size))) {
@@ -238,7 +239,7 @@ func TestMeasureBigFile(t *testing.T) {
 	m.until(t, "仓库读完", func() bool { return repo.Loaded && !repo.Loading })
 	// 先开一个小文件，量出一帧的底（整个界面重建、软件画 1440×880）
 	small := a.OpenFile(repo, "small.go", true)
-	m.until(t, "小文件", func() bool { return small.Buf != nil && !small.Loading })
+	m.until(t, "小文件", func() bool { return uitest.Ready(small) })
 	for range 30 {
 		m.ctx.Invalidate()
 		m.once()
@@ -250,7 +251,7 @@ func TestMeasureBigFile(t *testing.T) {
 		m.reset()
 		t0 := time.Now()
 		d := a.OpenFile(repo, name, true)
-		m.until(t, name, func() bool { return d.Buf != nil && !d.Loading })
+		m.until(t, name, func() bool { return uitest.Ready(d) })
 		m.ctx.Invalidate()
 		m.once()
 		return d, time.Since(t0)

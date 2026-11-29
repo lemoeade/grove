@@ -8,6 +8,7 @@ import (
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
@@ -22,13 +23,14 @@ func TestVSListSelection(t *testing.T) {
 	a, tt, wait := newUI(t, testutil.Workspace(t, r0.Root), "")
 	const scale = 2
 	tt.SetScale(scale)
-	a.St.BottomBar, a.St.RightBar = false, false
+	uitest.SetBottomBar(a, false)
+	uitest.SetRightBar(a, false)
 	a.St.Settings.Look = ""
 	r := a.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
 	a.ShowSidebar(workspace.ModeFiles)
 	a.EnsureFiles(r)
-	wait("文件树", func() bool { return idle(r)() && r.Files.Loaded && tt.HasText("zz.txt") })
+	wait("文件树", func() bool { return uitest.Idle(r)() && r.Files.Loaded && tt.HasText("zz.txt") })
 	a.Reveal(r, "main.go")
 	wait("选中 main.go", func() bool { row, ok := a.TreeRowAt(a.FileSel); return ok && row.Path == "main.go" })
 	tt.Move(1000, 400)
@@ -139,13 +141,14 @@ func TestVSTreeHoverGuides(t *testing.T) {
 	a, tt, wait := newUI(t, testutil.Workspace(t, r0.Root), "")
 	const scale = 2
 	tt.SetScale(scale)
-	a.St.BottomBar, a.St.RightBar = false, false
+	uitest.SetBottomBar(a, false)
+	uitest.SetRightBar(a, false)
 	a.St.Settings.Look = ""
 	r := a.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
 	a.ShowSidebar(workspace.ModeFiles)
 	a.EnsureFiles(r)
-	wait("文件树", func() bool { return idle(r)() && r.Files.Loaded && tt.HasText("dir") })
+	wait("文件树", func() bool { return uitest.Idle(r)() && r.Files.Loaded && tt.HasText("dir") })
 	a.Reveal(r, "dir/sub/deep.txt")
 	wait("选中 deep.txt", func() bool {
 		row, ok := a.TreeRowAt(a.FileSel)

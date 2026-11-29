@@ -10,6 +10,7 @@ import (
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
@@ -20,7 +21,7 @@ func TestSearchPage(t *testing.T) {
 	a, tt, wait := newUI(t, ws, "")
 	r := a.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
-	wait("git status", idle(r))
+	wait("git status", uitest.Idle(r))
 	s := &a.Search
 	// expect 等上次之后又搜完了一次、摘要里有 want（敲字后要等 150 ms 才搜，不能只看 Done）
 	seen := 0
@@ -37,8 +38,8 @@ func TestSearchPage(t *testing.T) {
 
 	tt.Key(wui.Cmd|wui.Shift, wui.KeyF)
 	tt.Frame()
-	if a.St.SidebarMode != workspace.ModeSearch || !tt.Focused("搜索文字") {
-		t.Fatalf("⇧⌘F 后 mode=%q，搜索框没有焦点", a.St.SidebarMode)
+	if uitest.SidebarMode(a) != workspace.ModeSearch || !tt.Focused("搜索文字") {
+		t.Fatalf("⇧⌘F 后 mode=%q，搜索框没有焦点", uitest.SidebarMode(a))
 	}
 	mustText(t, tt, "在所有仓库里搜文字")
 	tt.Type("改过")
@@ -53,8 +54,8 @@ func TestSearchPage(t *testing.T) {
 	}
 	wait("读 a.txt", func() bool { return d.Buf != nil })
 	tt.Frame()
-	if p, _ := d.Cursor(); p.Line != 19 || d.St.SelectedText() != "改过" {
-		t.Fatalf("光标 %+v 选中 %q", p, d.St.SelectedText())
+	if p, _ := d.Cursor(); p.Line != 19 || uitest.Selected(d) != "改过" {
+		t.Fatalf("光标 %+v 选中 %q", p, uitest.Selected(d))
 	}
 	if !tt.Focused("结果 demo/a.txt:20:14") {
 		t.Errorf("点结果后焦点应留在结果列表")
@@ -130,7 +131,7 @@ func TestSearchAlsoIgnoredBig(t *testing.T) {
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
 	r := a.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
-	wait("git status", idle(r))
+	wait("git status", uitest.Idle(r))
 	s := &a.Search
 	seen := 0
 	expect := func(want string) {
@@ -198,7 +199,7 @@ func TestSearchMultiLine(t *testing.T) {
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
 	r := a.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
-	wait("git status", idle(r))
+	wait("git status", uitest.Idle(r))
 	s := &a.Search
 	tt.Key(wui.Cmd|wui.Shift, wui.KeyH)
 	tt.Frame()
@@ -232,8 +233,8 @@ func TestSearchMultiLine(t *testing.T) {
 	// 打开 CRLF 的那处：选中整个匹配（缓冲区里没有 \r）
 	mustClickRow(t, tt, "结果 demo/b.txt:1:1")
 	d := a.CurrentDoc()
-	wait("读 b.txt", func() bool { return d != nil && d.Buf != nil && d.St.SelectedText() != "" })
-	if got := d.St.SelectedText(); got != "foo\nbar" {
+	wait("读 b.txt", func() bool { return d != nil && d.Buf != nil && uitest.Selected(d) != "" })
+	if got := uitest.Selected(d); got != "foo\nbar" {
 		t.Errorf("选中 %q", got)
 	}
 
@@ -256,7 +257,7 @@ func TestSearchMultiLine(t *testing.T) {
 	if got := mustRead(t, filepath.Join(repo.Root, "a.txt")); got != "x\ny\n" {
 		t.Errorf("a.txt：%q", got)
 	}
-	if got := d.Buf.String(); got != "x\ny\n" || d.Modified() || mustRead(t, filepath.Join(repo.Root, "b.txt")) != "x\r\ny\r\n" {
+	if got := uitest.Text(d); got != "x\ny\n" || d.Modified() || mustRead(t, filepath.Join(repo.Root, "b.txt")) != "x\r\ny\r\n" {
 		t.Errorf("开着的 b.txt：%q modified=%v 盘上 %q", got, d.Modified(), mustRead(t, filepath.Join(repo.Root, "b.txt")))
 	}
 
@@ -299,7 +300,7 @@ func TestSearchBoxCaret(t *testing.T) {
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
 	r := a.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
-	wait("git status", idle(r))
+	wait("git status", uitest.Idle(r))
 	s := &a.Search
 	tt.Key(wui.Cmd|wui.Shift, wui.KeyF)
 	tt.Frame()

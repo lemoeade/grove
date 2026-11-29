@@ -7,6 +7,7 @@ import (
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 )
 
 // 进行中横幅，临时仓库：合并停在冲突上时横幅写着合并什么、还有几个冲突，继续是灰的、没有跳过，
@@ -17,7 +18,7 @@ func TestOngoingBanner(t *testing.T) {
 	r := a.Repos[0]
 	a.Exec("view.git")
 	a.RefreshRepo(r, app.WhyManual)
-	wait("git status", idle(r))
+	wait("git status", uitest.Idle(r))
 	if r.Extra.Ongoing != git.Merging || r.Status.Conflicts != 1 {
 		t.Fatalf("应在合并、1 个冲突: %v %+v", r.Extra.Ongoing, r.Status)
 	}
@@ -51,14 +52,14 @@ func TestOngoingBanner(t *testing.T) {
 
 	repo.Write("c.txt", "1\n我的\n")
 	a.Stage(r, "c.txt")
-	wait("暂存", func() bool { return idle(r)() && r.Status.Conflicts == 0 })
+	wait("暂存", func() bool { return uitest.Idle(r)() && r.Status.Conflicts == 0 })
 	tt.Frame()
 	mustText(t, tt, "冲突都解决了：点继续，或在提交框里写信息提交")
 	if !a.CanRun(app.Find("git.continue")) {
 		t.Error("冲突解决了 Git 菜单里的继续应能点")
 	}
 	mustClick(t, tt, "继续合并")
-	wait("继续合并", func() bool { return idle(r)() && r.Extra.Ongoing == git.NoOp })
+	wait("继续合并", func() bool { return uitest.Idle(r)() && r.Extra.Ongoing == git.NoOp })
 	tt.Frame()
 	if shows(tt, "合并中：Merge branch 'feature'") || shows(tt, "放弃") {
 		t.Error("合并做完横幅应没了")
@@ -73,7 +74,7 @@ func TestOngoingBanner(t *testing.T) {
 	r = a.Repos[0]
 	a.Exec("view.git")
 	a.RefreshRepo(r, app.WhyManual)
-	wait("git status", idle(r))
+	wait("git status", uitest.Idle(r))
 	mustText(t, tt, "变基中（1 / 2）：topic one")
 	mustText(t, tt, "topic → main")
 	if !a.CanRun(app.Find("git.skip")) {
@@ -94,7 +95,7 @@ func TestOngoingBanner(t *testing.T) {
 		t.Fatal("问的时候就跑了")
 	}
 	mustClick(t, tt, "跳过这个提交")
-	wait("跳过", func() bool { return idle(r)() && r.Extra.Ongoing == git.NoOp })
+	wait("跳过", func() bool { return uitest.Idle(r)() && r.Extra.Ongoing == git.NoOp })
 	tt.Frame()
 	if shows(tt, "变基中（1 / 2）：topic one") {
 		t.Error("变基做完横幅应没了")

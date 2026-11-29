@@ -11,6 +11,7 @@ import (
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
@@ -56,14 +57,16 @@ func TestScreenshotGitPeek(t *testing.T) {
 	showGroups(a)
 	tt.SetScale(2)
 	tt.SetTitleBar(shotBar)
-	a.St.BottomBar = false
+	uitest.SetBottomBar(a, false)
 	for _, r := range a.Repos {
 		a.RefreshRepo(r, app.WhyManual)
 	}
 	r := a.Repos[slices.IndexFunc(a.Repos, func(r *app.Repo) bool { return r.Name == "demo" })]
-	wait("状态", func() bool { return idle(a.Repos[0])() && idle(a.Repos[1])() && len(r.Extra.Stashes) == 1 })
+	wait("状态", func() bool {
+		return uitest.Idle(a.Repos[0])() && uitest.Idle(a.Repos[1])() && len(r.Extra.Stashes) == 1
+	})
 	a.Selected = slices.Index(a.Repos, r)
-	if !a.St.RightBar {
+	if !uitest.RightBar(a) {
 		a.Exec("view.right")
 	}
 	d := a.OpenFile(r, "a.txt", true)

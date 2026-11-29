@@ -11,6 +11,7 @@ import (
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 )
 
 // 打字时不在主线程上每个键都整篇重算（issue #11）：开着粘性滚动、文件有改动块，连敲 N 个键，
@@ -63,8 +64,8 @@ func TestTypingNoFullRecompute(t *testing.T) {
 		tt.Type("x")
 		tt.Frame()
 	}
-	if !strings.Contains(d.Buf.Line(line), strings.Repeat("x", n)) {
-		t.Fatalf("没打进去：%q", d.Buf.Line(line))
+	if !strings.Contains(uitest.Line(d, line), strings.Repeat("x", n)) {
+		t.Fatalf("没打进去：%q", uitest.Line(d, line))
 	}
 	if got := docs.OutlineParses() - parses; got > 1 {
 		t.Errorf("连敲 %d 个键大纲解析了 %d 次，应在停手前不解析（至多 1 次）", n, got)

@@ -7,6 +7,7 @@ import (
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
@@ -35,7 +36,7 @@ func TestScreenshotOpenEditors(t *testing.T) {
 	tt.SetTitleBar(shotBar)
 	r := a.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
-	wait("git status", idle(r))
+	wait("git status", uitest.Idle(r))
 	a.ShowSidebar(workspace.ModeFiles)
 	a.St.Settings.ShowOpenEditors = true
 	a.OpenFile(r, "src/main.go", true)
@@ -43,9 +44,9 @@ func TestScreenshotOpenEditors(t *testing.T) {
 	a.CurrentDoc().Pinned = true
 	a.OpenFile(r, "README.md", false)
 	cart := a.OpenFile(r, "src/cart/cart.go", true)
-	wait("cart.go 打开", func() bool { tt.Frame(); return cart.Buf != nil && !cart.Loading })
+	wait("cart.go 打开", func() bool { tt.Frame(); return uitest.Ready(cart) })
 	mustClick(t, tt, "编辑 cart.go")
-	cart.St.Select(0, 0)
+	uitest.Select(cart, 0, 0)
 	tt.Type("// TODO 优惠券\n")
 	wait("文件树", func() bool { tt.Frame(); return a.TreeRowH > 0 && cart.Modified() })
 	if h, ok := tt.Find("打开的编辑器"); ok { // 鼠标在侧栏上：头上的全部保存、关闭全部露出来

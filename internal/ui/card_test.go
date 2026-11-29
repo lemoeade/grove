@@ -11,6 +11,7 @@ import (
 	wui "github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 )
 
 // pxClass 把 4 倍图里的一行 / 一列像素分成：w 窗口的纯色底、c 卡片底、l 描边（比窗口底亮一截）、? 别的。
@@ -52,7 +53,7 @@ func TestCardGeometry(t *testing.T) {
 	a, tt, wait := termUI(t, ws, termState(t, true))
 	a.St.Settings.Look, a.St.Settings.Backdrop = "grove", "flat" // 卡片的圆角、缝是 Grove 风格的
 	r := a.Repos[0]
-	wait("git status", idle(r))
+	wait("git status", uitest.Idle(r))
 	a.OpenFile(r, "a.txt", true)
 	wait("a.txt", func() bool { d := a.CurrentDoc(); return d != nil && d.Buf != nil })
 	readyPane(t, a, tt)

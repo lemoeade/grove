@@ -11,6 +11,7 @@ import (
 
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 )
 
 // 选中里画出来的空白符号（制表符的箭头）比 mygo 默认的淡，浅色、深色都是。
@@ -19,8 +20,8 @@ func TestWhitespaceFaint(t *testing.T) {
 	os.WriteFile(filepath.Join(root, "tabs.go"), []byte("func a() {\n\tif x {\n\t\treturn\n\t}\n}\n"), 0o644)
 	a, tt, wait := newUI(t, ws, "")
 	d := a.OpenFile(a.Repos[0], "tabs.go", true)
-	wait("读好", func() bool { return d.Buf != nil && !d.Loading })
-	d.St.Select(0, d.Buf.Len())
+	wait("读好", func() bool { return uitest.Ready(d) })
+	uitest.Select(d, 0, d.Buf.Len())
 	var cols []wui.Color
 	for _, dark := range []bool{false, true} {
 		tt.SetDark(dark)
@@ -54,7 +55,7 @@ func TestOccurrenceHighlight(t *testing.T) {
 	os.WriteFile(filepath.Join(root, "occ.go"), []byte(src), 0o644)
 	a, tt, wait := newUI(t, ws, "")
 	d := a.OpenFile(a.Repos[0], "occ.go", true)
-	wait("读好", func() bool { return d.Buf != nil && !d.Loading })
+	wait("读好", func() bool { return uitest.Ready(d) })
 	st := &d.St
 	starts := func() []int {
 		var out []int
@@ -168,7 +169,7 @@ func TestOccurrenceBigFile(t *testing.T) {
 	os.WriteFile(filepath.Join(root, "big.txt"), []byte(strings.Repeat(line, n)), 0o644)
 	a, tt, wait := newUI(t, ws, "")
 	d := a.OpenFile(a.Repos[0], "big.txt", true)
-	wait("读好", func() bool { return d.Buf != nil && !d.Loading })
+	wait("读好", func() bool { return uitest.Ready(d) })
 	st := &d.St
 	st.GoTo(editor.Pos{Line: 0, Col: 1})
 	tt.Frame()

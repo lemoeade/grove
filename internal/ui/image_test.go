@@ -18,6 +18,7 @@ import (
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 )
 
 // writePNG 在 root 下写一张 w×h、一种颜色的 PNG。
@@ -148,7 +149,7 @@ func TestSVGPreviewUI(t *testing.T) {
 	os.WriteFile(filepath.Join(root, "logo.svg"), []byte(src), 0o644)
 	a, tt, wait := newUI(t, ws, termState(t, false))
 	d := a.OpenFile(a.Repos[0], "logo.svg", true)
-	wait("读好", func() bool { return d.Buf != nil && !d.Loading })
+	wait("读好", func() bool { return uitest.Ready(d) })
 	tt.Frame()
 	if _, ok := tt.Find(app.Tip(i18n.T("SVG 预览"), "view.markdownPreview")); !ok {
 		t.Errorf("标签栏没有“SVG 预览”按钮：%q", tt.Texts())
@@ -188,7 +189,7 @@ func TestImageDiffUI(t *testing.T) {
 	a, tt, wait := newUI(t, testutil.Workspace(t, r.Root), termState(t, false))
 	repo := a.Repos[0]
 	a.RefreshAll(app.WhyOpen)
-	wait("读状态", loaded(a))
+	wait("读状态", uitest.AllLoaded(a))
 	a.ShowDiffFor(repo, "logo.png")
 	d := a.CurrentDoc()
 	wait("读 diff", func() bool { return d != nil && !d.Loading && d.ImgDiff != nil })
@@ -226,7 +227,7 @@ func TestHexViewUI(t *testing.T) {
 	a, tt, wait := newUI(t, ws, termState(t, false))
 	r := a.Repos[0]
 	b := a.OpenFile(r, "blob.bin", true)
-	wait("读好", func() bool { return b.Buf != nil && !b.Loading })
+	wait("读好", func() bool { return uitest.Ready(b) })
 	tt.Frame()
 	tt.Frame()
 	mustText(t, tt, i18n.Tf("十六进制 · %s 字节", "40"))
@@ -245,14 +246,14 @@ func TestHexViewUI(t *testing.T) {
 	}
 
 	d := a.OpenFile(r, "README.md", true)
-	wait("读好文本", func() bool { return d.Buf != nil && !d.Loading })
+	wait("读好文本", func() bool { return uitest.Ready(d) })
 	a.Exec("view.hex")
 	wait("十六进制", func() bool { return d.Hex && d.Buf != nil && !d.Loading })
 	tt.Frame()
 	mustText(t, tt, i18n.T("按文本打开"))
 	mustClick(t, tt, i18n.T("按文本打开"))
 	wait("切回文本", func() bool { return !d.Hex && d.Buf != nil && !d.Loading })
-	if d.Buf.String() != "# demo\n\n第一行\n" {
-		t.Errorf("切回来 %q", d.Buf.String())
+	if uitest.Text(d) != "# demo\n\n第一行\n" {
+		t.Errorf("切回来 %q", uitest.Text(d))
 	}
 }

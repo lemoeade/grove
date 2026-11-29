@@ -9,6 +9,7 @@ import (
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
@@ -47,7 +48,7 @@ func TestTabDrag(t *testing.T) {
 	a, tt, wait := newUI(t, ws, state)
 	r := a.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
-	wait("git status", idle(r))
+	wait("git status", uitest.Idle(r))
 	a.OpenFile(r, "README.md", true)
 	a.OpenFile(r, "a.txt", true)
 	u := a.OpenFile(r, "u.txt", false) // 预览标签
@@ -99,7 +100,7 @@ func TestTabDrag(t *testing.T) {
 	mustClick(t, tt, "标签 a.txt")
 	mustClick(t, tt, "编辑 a.txt")
 	ad := a.CurrentDoc()
-	ad.St.Select(0, 0)
+	uitest.Select(ad, 0, 0)
 	tt.Type("y")
 	tt.Frame()
 	if !ad.Modified() {
@@ -137,7 +138,7 @@ func TestTermTabDrag(t *testing.T) {
 	state := termState(t, true)
 	a, tt, wait := termUI(t, ws, state)
 	r := a.Repos[0]
-	wait("git status", idle(r))
+	wait("git status", uitest.Idle(r))
 	a.NewTerminal(r, "")
 	a.NewTerminal(r, "")
 	tt.Frame()

@@ -9,6 +9,7 @@ import (
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 )
 
 // 快速打开 / 命令面板：⌘P 敲名字回车固定打开、焦点给编辑器；:行号 跳行；点标题栏的按钮和列表里的一项；
@@ -18,7 +19,7 @@ func TestPalette(t *testing.T) {
 	a, tt, wait := newUI(t, ws, "")
 	r := a.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
-	wait("git status", idle(r))
+	wait("git status", uitest.Idle(r))
 	p := &a.Palette
 	input := "快速打开或命令"
 
@@ -105,13 +106,13 @@ func TestPalette(t *testing.T) {
 	if len(p.Items) != 5 || p.Items[0].Text != "侧栏" || p.Items[2].Text != "右栏（历史）" || p.Items[4].Kind != app.ItemTerm {
 		t.Fatalf(">栏：%+v", p.Items)
 	}
-	right := a.St.RightBar
+	right := uitest.RightBar(a)
 	tt.Key(0, wui.KeyDown)
 	tt.Key(0, wui.KeyDown)
 	tt.Key(0, wui.KeyEnter)
 	tt.Frame()
-	if p.Open || a.St.RightBar == right {
-		t.Fatalf("回车没执行第三项：open=%v right=%v", p.Open, a.St.RightBar)
+	if p.Open || uitest.RightBar(a) == right {
+		t.Fatalf("回车没执行第三项：open=%v right=%v", p.Open, uitest.RightBar(a))
 	}
 }
 

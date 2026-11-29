@@ -13,6 +13,7 @@ import (
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
@@ -27,12 +28,12 @@ func TestSidebarFits(t *testing.T) {
 	}
 	ws := testutil.Workspace(t, repo.Root)
 	a, tt, wait := newUI(t, ws, "")
-	a.St.BottomBar = false // 不起 shell
+	uitest.SetBottomBar(a, false) // 不起 shell
 	const h = 480
 	tt.SetSize(1000, h)
 	r := a.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
-	wait("git status", idle(r))
+	wait("git status", uitest.Idle(r))
 	status := float32(h - statusHeight) // VS Code 风格（默认）卡片贴着状态栏，Grove 风格中间还隔一道缝
 	fits := func(what, s string) {
 		t.Helper()
@@ -73,10 +74,10 @@ func TestTabStripScroll(t *testing.T) {
 	repo.Commit("初始提交")
 	ws := testutil.Workspace(t, repo.Root)
 	a, tt, wait := newUI(t, ws, "")
-	a.St.BottomBar = false // 不起 shell
+	uitest.SetBottomBar(a, false) // 不起 shell
 	r := a.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
-	wait("git status", idle(r))
+	wait("git status", uitest.Idle(r))
 	for i := range 20 {
 		a.OpenFile(r, fmt.Sprintf("file-%02d.go", i), true)
 	}
@@ -139,10 +140,10 @@ func TestTipsBelowTitleBar(t *testing.T) {
 	repo.Write("new.txt", "没跟踪\n")
 	ws := testutil.Workspace(t, repo.Root)
 	a, tt, wait := newUI(t, ws, "")
-	a.St.BottomBar = false // 不起 shell
+	uitest.SetBottomBar(a, false) // 不起 shell
 	r := a.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
-	wait("git status", idle(r))
+	wait("git status", uitest.Idle(r))
 	d := a.OpenFile(r, "src/deep/a.txt", true)
 	wait("读 a.txt", func() bool { return !d.Loading })
 	a.UseRepo(r)

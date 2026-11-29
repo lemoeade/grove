@@ -8,6 +8,7 @@ import (
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
@@ -35,8 +36,8 @@ func TestHistoryFilter(t *testing.T) {
 	a, tt, wait := newUI(t, ws, stateDir)
 	r := a.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
-	wait("git status", idle(r))
-	if !a.St.RightBar {
+	wait("git status", uitest.Idle(r))
+	if !uitest.RightBar(a) {
 		a.Exec("view.right")
 	}
 	subjects := func() []string {
@@ -153,8 +154,8 @@ func TestHistoryAgentFilter(t *testing.T) {
 	a, tt, wait := newUI(t, ws, "")
 	r := a.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
-	wait("git status", idle(r))
-	if !a.St.RightBar {
+	wait("git status", uitest.Idle(r))
+	if !uitest.RightBar(a) {
 		a.Exec("view.right")
 	}
 	subjects := func() []string {

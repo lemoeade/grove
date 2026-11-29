@@ -12,6 +12,7 @@ import (
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 	"github.com/lemoeade/grove/internal/version"
 	"github.com/lemoeade/grove/internal/workspace"
 )
@@ -37,7 +38,7 @@ func TestOpenArgs(t *testing.T) {
 	stateDir := termState(t, false) // 底栏关着，不起 shell
 	a, tt, wait := newUI(t, ws, stateDir)
 	a.RefreshAll(app.WhyOpen)
-	wait("仓库状态", loaded(a))
+	wait("仓库状态", uitest.AllLoaded(a))
 
 	if got := app.Args([]string{"-psn_0_12345", "", "src", "/tmp/x"}); !slices.Equal(got, []string{"src", "/tmp/x"}) {
 		t.Errorf("Args = %q", got)
@@ -80,7 +81,7 @@ func TestOpenArgs(t *testing.T) {
 	a.OpenArg(other.Root)
 	tt.Frame()
 	mustClick(t, tt, i18n.T("添加"))
-	wait("other 加进来、读完状态", func() bool { return len(a.Repos) == 2 && loaded(a)() })
+	wait("other 加进来、读完状态", func() bool { return len(a.Repos) == 2 && uitest.AllLoaded(a)() })
 	if a.Current().Root != otherRoot || !slices.Contains(a.St.Added, otherRoot) {
 		t.Errorf("加完应该在 other、记进 added：%s %v", a.Current().Root, a.St.Added)
 	}
@@ -107,7 +108,7 @@ func TestOpenArgs(t *testing.T) {
 	if added := i18n.Tf("已添加 %s（不是 Git 仓库）", filepath.Base(plain)); a.Toast != added && !tt.HasText(added) {
 		t.Errorf("加普通文件夹的提示：%q", a.Toast)
 	}
-	wait("普通文件夹读完状态", func() bool { return len(a.Repos) == 3 && loaded(a)() })
+	wait("普通文件夹读完状态", func() bool { return len(a.Repos) == 3 && uitest.AllLoaded(a)() })
 	if r := a.Current(); r.Root != plain || !r.Plain || r.Err != nil {
 		t.Errorf("加完应该在 %s、是普通文件夹：%s plain=%v err=%v", plain, r.Root, r.Plain, r.Err)
 	}

@@ -13,6 +13,7 @@ import (
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 )
 
 // graphRepo 建一个有分支和合并的临时仓库（时间定死，--date-order 读出来顺序一定）：
@@ -85,8 +86,8 @@ func TestHistoryGraph(t *testing.T) {
 	tt.SetScale(s)
 	r := a.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
-	wait("git status", idle(r))
-	if !a.St.RightBar {
+	wait("git status", uitest.Idle(r))
+	if !uitest.RightBar(a) {
 		a.Exec("view.right")
 	}
 	subjects := func() []string {
@@ -240,7 +241,7 @@ func TestHistoryGraph(t *testing.T) {
 	}
 	repo.Write("a.txt", "改\n")
 	a.RefreshRepo(r, app.WhyManual)
-	wait("改动", func() bool { return idle(r)() && r.Status.Count > 0 })
+	wait("改动", func() bool { return uitest.Idle(r)() && r.Status.Count > 0 })
 	tt.Frame()
 	und := find("未提交的改动")
 	if n := count(gx(0)-5, und.Y, gx(0)+5, und.Y+und.H, orange); n == 0 {

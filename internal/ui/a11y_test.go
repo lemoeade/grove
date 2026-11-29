@@ -20,6 +20,7 @@ import (
 	"github.com/lemoeade/grove/internal/lsp"
 	"github.com/lemoeade/grove/internal/lsp/lsptest"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
@@ -266,7 +267,7 @@ func TestAccessLabels(t *testing.T) {
 	sp := uiFakeLSP(t, lsptest.Config{Completions: lspViewCompls, Overloads: true}, lsp.Gopls, lsp.TyServer, lsp.Ruff) // 语言服务器那几样（状态栏、菜单、补全、签名帮助、设置页）用假的 gopls；Python 文件用假的 ty + ruff
 	a, tt, wait := termUI(t, testutil.Workspace(t, work.Root, clean.Root), termState(t, true))
 	showGroups(a) // 贮藏组要画出来才查得到
-	wait("两个仓库的状态", loaded(a))
+	wait("两个仓库的状态", uitest.AllLoaded(a))
 	r := a.Repos[0]
 	a.UseRepo(r)
 	wait("历史", func() bool { return r.Hist.Loaded })
@@ -314,7 +315,7 @@ func TestAccessLabels(t *testing.T) {
 	a.LeaveAnswer(0)
 	a.StopBatch()
 	a.CancelOp(r)
-	wait("取消", idle(r))
+	wait("取消", uitest.Idle(r))
 
 	mustClickRow(t, tt, "A 返回 1") // 提交行装了 Grove 的右键菜单（ctxMenu），点它按坐标
 	wait("展开的提交", func() bool { return r.Hist.Expanded != "" && !r.Hist.FilesLoading })
@@ -383,11 +384,11 @@ func TestAccessLabels(t *testing.T) {
 
 	// 悬停提示：声明、注释、位置那个链接按钮（没存的改动里用到 A）
 	sd := a.OpenFile(r, "src/a.go", true)
-	wait("读 src/a.go", func() bool { return sd.Buf != nil && !sd.Loading })
+	wait("读 src/a.go", func() bool { return uitest.Ready(sd) })
 	sd.Buf.Edit(editor.Edit{Start: sd.Buf.Len(), End: sd.Buf.Len(), Text: "\nvar _ = A()\n"})
 	use := sd.Buf.Len() - 3
 	wait("符号索引", func() bool { return a.HoverAt(sd, use) != nil })
-	sd.St.Select(use, use)
+	uitest.Select(sd, use, use)
 	sd.Run(editor.ShowHover)
 	wait("悬停提示", func() bool { return tt.HasText("work/src/a.go:4") })
 	accessCheck(t, tt, "悬停提示")
@@ -411,7 +412,7 @@ func TestAccessLabels(t *testing.T) {
 	// 语言服务器的补全列表（种类记号、旁边的文档）和签名帮助卡片一起开着；状态栏报进度时的那一项
 	sd.EdTip = nil // 关掉上面的悬停提示
 	sd.Buf.Edit(editor.Edit{Start: sd.Buf.Len(), End: sd.Buf.Len(), Text: sigSrcGed + "\nfunc use() {\n\t\n}\n"})
-	sd.St.Select(sd.Buf.Len()-3, sd.Buf.Len()-3)
+	uitest.Select(sd, sd.Buf.Len()-3, sd.Buf.Len()-3)
 	a.FocusDoc = true
 	wait("键盘给 src/a.go", func() bool { tt.Frame(); return sd.UsingEd() && sd.Ed.Focused() })
 	for _, s := range []string{"add", "(", "1", ",", " "} {
@@ -448,8 +449,8 @@ func TestAccessLabels(t *testing.T) {
 		t.Fatal(err)
 	}
 	srv.Index(lsp.FileURI(usePath), "package clean\n\nvar _ = add\n")
-	at := strings.Index(sd.Buf.String(), "func add") + len("func a")
-	sd.St.Select(at, at)
+	at := strings.Index(uitest.Text(sd), "func add") + len("func a")
+	uitest.Select(sd, at, at)
 	a.Exec("editor.rename")
 	wait("问新名字", func() bool { tt.Frame(); return a.Palette.Open && a.Palette.Mode() == app.PaletteRename })
 	accessCheck(t, tt, "改名的输入框")
@@ -463,12 +464,12 @@ func TestAccessLabels(t *testing.T) {
 	})
 	accessCheck(t, tt, "重构预览")
 	// 开着的文件在预览之后又改了：顶栏换成“不能应用”和原因
-	orig := sd.Buf.String()
+	orig := uitest.Text(sd)
 	sd.Buf.Edit(editor.Edit{Start: 0, End: 0, Text: "// x\n"})
 	wait("不能应用的预览", func() bool { tt.Frame(); return shown(tt, i18n.T("不能应用")) })
 	accessCheck(t, tt, "不能应用的重构预览")
 	a.CancelRefactor(a.CurrentDoc())
-	sd.Buf.Edit(editor.Edit{Start: 0, End: len(sd.Buf.String()), Text: orig})
+	sd.Buf.Edit(editor.Edit{Start: 0, End: len(uitest.Text(sd)), Text: orig})
 	tt.Frame()
 	a.Exec("editor.codeAction")
 	wait("代码操作列表", func() bool {
@@ -485,7 +486,7 @@ func TestAccessLabels(t *testing.T) {
 	}
 	lspOn(t, a, lsp.Gopls, lsp.TyServer, lsp.Ruff)
 	pd := a.OpenFile(r, "src/c.py", true)
-	wait("读好 c.py", func() bool { return pd.Buf != nil && !pd.Loading })
+	wait("读好 c.py", func() bool { return uitest.Ready(pd) })
 	both := lspStatusesLabel([]app.LSPServerInfo{{Name: lsp.TyServer, State: lsp.Ready}, {Name: lsp.Ruff, State: lsp.Ready}})
 	wait("两个语言服务器就绪", func() bool { tt.Frame(); return shown(tt, both) })
 	accessCheck(t, tt, "状态栏的两个语言服务器")

@@ -11,6 +11,7 @@ import (
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 )
 
 // TestScreenshotProblems 是检查与问题面板的截图（WORKBENCH_SHOT=目录 时才跑），临时仓库 shop（Go、shell）和 web（TypeScript）；
@@ -57,7 +58,7 @@ func TestScreenshotProblems(t *testing.T) {
 	cart := a.OpenFile(r1, "src/cart/cart.go", true)
 	wait("读好", func() bool {
 		tt.Frame()
-		return cart.Buf != nil && !cart.Loading && sh.Buf != nil && !sh.Loading && api.Buf != nil && !api.Loading
+		return uitest.Ready(cart) && sh.Buf != nil && !sh.Loading && api.Buf != nil && !api.Loading
 	})
 	for _, d := range []*docs.Doc{sh, api, cart} {
 		a.Lint(d)
@@ -67,7 +68,7 @@ func TestScreenshotProblems(t *testing.T) {
 	if len(list) != 5 {
 		t.Fatalf("问题 %d 条：%+v", len(list), list)
 	}
-	a.St.RightBar = false // 右栏的历史和这版无关，腾地方
+	uitest.SetRightBar(a, false) // 右栏的历史和这版无关，腾地方
 	a.Exec("view.problems")
 	a.ProbSel = 1 // 选中 cart.go:8 那条、开到那一行（固定）
 	a.OpenProblem(list[1], true)

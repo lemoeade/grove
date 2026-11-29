@@ -25,6 +25,7 @@ import (
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/render"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 )
 
 // shotRender 是截图用的渲染后端（WORKBENCH_SHOT_RENDER=目录）：预览要的每一张记进目录里的 requests.jsonl；
@@ -153,7 +154,7 @@ func TestScreenshotMedia(t *testing.T) {
 		tt.SetTitleBar(shotBar)
 		r := a.Repos[0]
 		a.RefreshRepo(r, app.WhyManual)
-		wait("git status", idle(r))
+		wait("git status", uitest.Idle(r))
 		return a, tt, wait
 	}
 	shots := func(tt *wui.Tester, name string) {
@@ -168,7 +169,7 @@ func TestScreenshotMedia(t *testing.T) {
 	open := func(a *app.App, wait func(string, func() bool), rel string) {
 		t.Helper()
 		d := a.OpenFile(a.Repos[0], rel, true)
-		wait(rel+" 打开", func() bool { return d.Buf != nil && !d.Loading })
+		wait(rel+" 打开", func() bool { return uitest.Ready(d) })
 	}
 
 	a, tt, wait := fresh()
@@ -226,7 +227,7 @@ func TestScreenshotMedia(t *testing.T) {
 
 	a, tt, wait = fresh()
 	d = a.OpenFile(a.Repos[0], "src/main.go", true)
-	wait("main.go", func() bool { return d.Buf != nil && !d.Loading })
+	wait("main.go", func() bool { return uitest.Ready(d) })
 	a.FocusDoc = true
 	tt.Frame()
 	tt.Frame()
@@ -259,7 +260,7 @@ func TestScreenshotMedia(t *testing.T) {
 
 	a, tt, wait = fresh()
 	d = a.OpenFile(a.Repos[0], "src/long.go", true)
-	wait("long.go", func() bool { return d.Buf != nil && !d.Loading })
+	wait("long.go", func() bool { return uitest.Ready(d) })
 	a.FocusDoc = true
 	tt.Frame()
 	tt.Frame()

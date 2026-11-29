@@ -12,6 +12,7 @@ import (
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 )
 
 // 行级暂存走一遍：选着行时底下出一栏"选中 N 行"；只暂存选中的那行（同一块里另一行留在未暂存里），
@@ -28,7 +29,7 @@ func TestLineStaging(t *testing.T) {
 	a, tt, wait := newUI(t, ws, "")
 	r := a.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
-	wait("git status", idle(r))
+	wait("git status", uitest.Idle(r))
 	h := git.Change{Kind: git.Unstaged, Code: 'M', Path: "h.txt"}
 	a.OpenDiff(r, h, true)
 	wait("h.txt 的 diff", func() bool { return diffDoc(a, "") != nil })
@@ -60,7 +61,7 @@ func TestLineStaging(t *testing.T) {
 		t.Error("选着行时命令面板里的暂存选中的行应能用")
 	}
 	mustClick(t, tt, "暂存选中的行")
-	wait("暂存 3x", func() bool { return idle(r)() && r.Status.Staged == 1 })
+	wait("暂存 3x", func() bool { return uitest.Idle(r)() && r.Status.Staged == 1 })
 	if got := string(git.Blob(r.Root, "", "h.txt")); got != join("1", "2", "3x", "4", "5", "6", "7", "8", "9", "10") {
 		t.Fatalf("索引里是 %q", got)
 	}
@@ -102,7 +103,7 @@ func TestLineStaging(t *testing.T) {
 	want := join("1", "2", "3x", "4", "5", "6", "7", "9", "10")
 	wait("丢弃 3y", func() bool {
 		data, _ := os.ReadFile(filepath.Join(repo.Root, "h.txt"))
-		return idle(r)() && string(data) == want
+		return uitest.Idle(r)() && string(data) == want
 	})
 
 	// 已暂存的 diff：取消暂存 3x，索引回到 HEAD，工作区不动
@@ -113,7 +114,7 @@ func TestLineStaging(t *testing.T) {
 		t.Errorf("已暂存的 diff 那一栏的按钮不对：%q", tt.Texts())
 	}
 	mustClick(t, tt, "取消暂存选中的行")
-	wait("取消暂存 3x", func() bool { return idle(r)() && r.Status.Staged == 0 })
+	wait("取消暂存 3x", func() bool { return uitest.Idle(r)() && r.Status.Staged == 0 })
 	if out := repo.Git("diff", "--cached"); out != "" {
 		t.Fatalf("取消暂存后暂存区应是空的:\n%s", out)
 	}

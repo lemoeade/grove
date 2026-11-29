@@ -10,6 +10,7 @@ import (
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 )
 
 // Diff 里就地编辑：未暂存的 Diff 标签条上有铅笔开关，点了新的一边可以直接打字（J / K 是字，不再跳改动），
@@ -28,7 +29,7 @@ func TestDiffEditUI(t *testing.T) {
 	a, tt, wait := newUI(t, ws, t.TempDir())
 	r := a.Repos[0]
 	a.RefreshRepo(r, app.WhyOpen)
-	wait("读状态", idle(r))
+	wait("读状态", uitest.Idle(r))
 	const on, off = "就地编辑：直接改工作区那一边，保存写回文件", "退出编辑，只看"
 
 	st, _ := r.ChangeOf("b.txt")
@@ -72,7 +73,7 @@ func TestDiffEditUI(t *testing.T) {
 	tt.Type("jk")
 	tt.Frame()
 	f := d.EditDoc
-	if got := f.Buf.String(); !strings.Contains(got, "jk") || !f.Modified() {
+	if got := uitest.Text(f); !strings.Contains(got, "jk") || !f.Modified() {
 		t.Fatalf("j、k 该打进文件：%q modified=%v", got, f.Modified())
 	}
 	tt.Frame()

@@ -8,6 +8,7 @@ import (
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
@@ -60,7 +61,7 @@ func TestTreeCurrentNotBold(t *testing.T) {
 		a.EnsureFiles(r)
 	}
 	wait("三个仓库的文件", func() bool {
-		return loaded(a)() && tt.HasText("notes.md") && tt.HasText("beta.go") && tt.HasText("gamma.md")
+		return uitest.AllLoaded(a)() && tt.HasText("notes.md") && tt.HasText("beta.go") && tt.HasText("gamma.md")
 	})
 	gamma := a.Repos[2]
 	if d := a.OpenFile(gamma, "gamma.md", true); d == nil {

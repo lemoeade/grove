@@ -11,6 +11,7 @@ import (
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
@@ -22,8 +23,8 @@ func TestZen(t *testing.T) {
 	a, tt, wait := newUI(t, ws, stateDir)
 	r := a.Repos[0]
 	d := a.OpenFile(r, "a.txt", true)
-	wait("读好", func() bool { return d.Buf != nil && !d.Loading })
-	a.St.RightBar = false // 进之前的样子：侧栏、底栏开着，右栏关着
+	wait("读好", func() bool { return uitest.Ready(d) })
+	uitest.SetRightBar(a, false) // 进之前的样子：侧栏、底栏开着，右栏关着
 	tt.Frame()
 	tabX := func() float32 {
 		rc, ok := tt.Find("标签 a.txt")
@@ -37,8 +38,8 @@ func TestZen(t *testing.T) {
 	tt.Key(wui.Ctrl|wui.Cmd, wui.KeyZ)
 	tt.Frame()
 	tt.Frame()
-	if !a.Zen || a.St.Sidebar || a.St.RightBar || a.St.BottomBar {
-		t.Fatalf("进禅模式：zen %v，侧栏 %v 右栏 %v 底栏 %v", a.Zen, a.St.Sidebar, a.St.RightBar, a.St.BottomBar)
+	if !a.Zen || uitest.Sidebar(a) || uitest.RightBar(a) || uitest.BottomBar(a) {
+		t.Fatalf("进禅模式：zen %v，侧栏 %v 右栏 %v 底栏 %v", a.Zen, uitest.Sidebar(a), uitest.RightBar(a), uitest.BottomBar(a))
 	}
 	if x := tabX(); x < (1440-app.ZenWidth)/2-1 {
 		t.Errorf("编辑器组没居中：标签在 x=%v（进之前 %v）", x, before)
@@ -63,8 +64,8 @@ func TestZen(t *testing.T) {
 	// 再按一下出来，恢复原样
 	a.Exec("view.zen")
 	tt.Frame()
-	if a.Zen || !a.St.Sidebar || a.St.RightBar || !a.St.BottomBar {
-		t.Fatalf("出禅模式没恢复：zen %v，侧栏 %v 右栏 %v 底栏 %v", a.Zen, a.St.Sidebar, a.St.RightBar, a.St.BottomBar)
+	if a.Zen || !uitest.Sidebar(a) || uitest.RightBar(a) || !uitest.BottomBar(a) {
+		t.Fatalf("出禅模式没恢复：zen %v，侧栏 %v 右栏 %v 底栏 %v", a.Zen, uitest.Sidebar(a), uitest.RightBar(a), uitest.BottomBar(a))
 	}
 
 	// Esc：编辑器里有选区时第一下是编辑器的（收起选区），不算；之后 1 s 内两下出
@@ -72,7 +73,7 @@ func TestZen(t *testing.T) {
 	a.FocusDoc = true
 	tt.Frame()
 	tt.Frame()
-	d.St.Select(0, 3)
+	uitest.Select(d, 0, 3)
 	tt.Frame()
 	esc := func() {
 		tt.Key(0, wui.KeyEscape)
@@ -80,8 +81,8 @@ func TestZen(t *testing.T) {
 		tt.Frame()
 	}
 	esc()
-	if d.St.SelectedText() != "" || !a.Zen {
-		t.Fatalf("第一下 Esc 应收起选区、不出：选中 %q，zen %v", d.St.SelectedText(), a.Zen)
+	if uitest.Selected(d) != "" || !a.Zen {
+		t.Fatalf("第一下 Esc 应收起选区、不出：选中 %q，zen %v", uitest.Selected(d), a.Zen)
 	}
 	esc()
 	if !a.Zen {
@@ -89,7 +90,7 @@ func TestZen(t *testing.T) {
 	}
 	tt.Advance(300 * time.Millisecond)
 	esc()
-	if a.Zen || !a.St.Sidebar || !a.St.BottomBar {
+	if a.Zen || !uitest.Sidebar(a) || !uitest.BottomBar(a) {
 		t.Fatalf("1 s 内两下 Esc 没出：zen %v", a.Zen)
 	}
 

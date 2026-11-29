@@ -6,6 +6,7 @@ import (
 	wui "github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 )
 
 // 装订线改动块的就地卡：点块里的行号（OnGutterClick）弹卡，头一行“第 1 / 2 处改动”、−1 +1，下面是 HEAD 里的旧行；
@@ -45,7 +46,7 @@ func TestPeekCardUI(t *testing.T) {
 	}
 	tt.Frame()
 	tt.Frame()
-	if got := d.Buf.Line(1); got != "2" || !d.Modified() {
+	if got := uitest.Line(d, 1); got != "2" || !d.Modified() {
 		t.Fatalf("还原后第 2 行 %q，脏 %v", got, d.Modified())
 	}
 	if !shown(tt, "第 1 / 1 处改动") {

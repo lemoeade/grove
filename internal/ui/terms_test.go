@@ -13,6 +13,7 @@ import (
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
@@ -91,7 +92,7 @@ func realPath(t *testing.T, p string) string {
 func TestTermLazyStart(t *testing.T) {
 	alpha, beta, _, ws := testutil.ThreeRepos(t)
 	a, tt, wait := termUI(t, ws, termState(t, false))
-	wait("读完状态", loaded(a))
+	wait("读完状态", uitest.AllLoaded(a))
 	for range 5 {
 		tt.Frame()
 	}
@@ -121,7 +122,7 @@ func TestTermTabs(t *testing.T) {
 	state := termState(t, true)
 	a, tt, wait := termUI(t, ws, state)
 	r := a.Repos[0]
-	wait("git status", idle(r))
+	wait("git status", uitest.Idle(r))
 	p1 := readyPane(t, a, tt)
 	mustText(t, tt, "终端 · demo")
 
@@ -212,7 +213,7 @@ func TestTermTabs(t *testing.T) {
 	setBar(t, state, false)
 	b, tt2, wait2 := termUI(t, ws, state)
 	r2 := b.Repos[0]
-	wait2("git status", idle(r2))
+	wait2("git status", uitest.Idle(r2))
 	tt2.Frame()
 	if got := []string{r2.TermLabel(b.TermTabs(r2)[0]), r2.TermLabel(b.TermTabs(r2)[1])}; !slices.Equal(got, []string{"构建", "终端 2"}) { // 没起名的按重开后的先后编号
 		t.Fatalf("重开后的标签：%q", got)
@@ -220,7 +221,7 @@ func TestTermTabs(t *testing.T) {
 	if n := b.StartedPanes(); n != 0 {
 		t.Fatalf("底栏关着，重开后起了 %d 个 shell", n)
 	}
-	b.St.BottomBar = true
+	uitest.SetBottomBar(b, true)
 	p := readyPane(t, b, tt2)
 	typeLine(t, tt2, p, "pwd -P", "\n"+realPath(t, filepath.Join(root, "docs")))
 	if n := b.StartedPanes(); n != 1 {
@@ -233,7 +234,7 @@ func TestTermCloseConfirm(t *testing.T) {
 	_, ws := testutil.TempRepo(t)
 	a, tt, wait := termUI(t, ws, termState(t, true))
 	r := a.Repos[0]
-	wait("git status", idle(r))
+	wait("git status", uitest.Idle(r))
 	a.OpenFile(r, "README.md", true)
 	wait("README 打开", func() bool { d := a.CurrentDoc(); return d != nil && d.Buf != nil })
 	readyPane(t, a, tt)
@@ -290,7 +291,7 @@ func TestTermSplit(t *testing.T) {
 	}
 	a, tt, wait := termUI(t, ws, termState(t, true))
 	r := a.Repos[0]
-	wait("git status", idle(r))
+	wait("git status", uitest.Idle(r))
 	p1 := readyPane(t, a, tt)
 	wait("认领到 shell 的进程号", func() bool { return p1.Job() == "" })
 	typeLine(t, tt, p1, "cd sub && echo 到了", "\n到了")
@@ -383,13 +384,13 @@ func TestTermOpenHere(t *testing.T) {
 	r := a.Repos[0]
 	a.ShowSidebar(workspace.ModeFiles)
 	a.EnsureFiles(r)
-	wait("树里有 notes", func() bool { return idle(r)() && r.Files.Loaded && tt.HasText("notes") })
+	wait("树里有 notes", func() bool { return uitest.Idle(r)() && r.Files.Loaded && tt.HasText("notes") })
 	if n := a.StartedPanes(); n != 0 {
 		t.Fatalf("底栏关着起了 %d 个 shell", n)
 	}
 	mustRightClickRow(t, tt, "notes", "在此打开终端")
-	if !a.St.BottomBar || len(r.Terms) != 2 || r.TermSel != 1 {
-		t.Fatalf("没开新终端：bar=%v tabs=%d sel=%d", a.St.BottomBar, len(r.Terms), r.TermSel)
+	if !uitest.BottomBar(a) || len(r.Terms) != 2 || r.TermSel != 1 {
+		t.Fatalf("没开新终端：bar=%v tabs=%d sel=%d", uitest.BottomBar(a), len(r.Terms), r.TermSel)
 	}
 	p := readyPane(t, a, tt)
 	typeLine(t, tt, p, "pwd -P", "\n"+realPath(t, filepath.Join(root, "notes")))
@@ -418,7 +419,7 @@ func TestTermOpenHere(t *testing.T) {
 func TestTermClearFindScrollback(t *testing.T) {
 	alpha, beta, _, ws := testutil.ThreeRepos(t)
 	a, tt, wait := termUI(t, ws, termState(t, true))
-	wait("读完状态", loaded(a))
+	wait("读完状态", uitest.AllLoaded(a))
 	p := readyPane(t, a, tt)
 	typeLine(t, tt, p, "for i in $(seq 1 300); do echo 行$i; done", "\n行300")
 
@@ -479,7 +480,7 @@ func TestPaletteRunInTerminal(t *testing.T) {
 	_, ws := testutil.TempRepo(t)
 	a, tt, wait := termUI(t, ws, termState(t, false))
 	r := a.Repos[0]
-	wait("git status", idle(r))
+	wait("git status", uitest.Idle(r))
 	a.OpenPalette(">echo 面板来的")
 	a.UpdatePalette()
 	items := a.Palette.Items
@@ -488,8 +489,8 @@ func TestPaletteRunInTerminal(t *testing.T) {
 	}
 	a.AcceptPalette(len(items) - 1)
 	tt.Frame()
-	if !a.St.BottomBar || a.Palette.Open {
-		t.Fatalf("底栏没开或面板没关：bar=%v", a.St.BottomBar)
+	if !uitest.BottomBar(a) || a.Palette.Open {
+		t.Fatalf("底栏没开或面板没关：bar=%v", uitest.BottomBar(a))
 	}
 	_, _, p := a.ActivePane()
 	wait("命令进了输入行", func() bool { tt.Frame(); return p.Term != nil && strings.Contains(p.Term.Text(), "echo 面板来的") })
@@ -512,7 +513,7 @@ func TestRunCommandToTerminal(t *testing.T) {
 	_, ws := testutil.TempRepo(t)
 	a, tt, wait := termUI(t, ws, termState(t, false))
 	r := a.Repos[0]
-	wait("git status", idle(r))
+	wait("git status", uitest.Idle(r))
 	a.OpenPalette(">git bisect log")
 	a.UpdatePalette()
 	if it := a.Palette.Items; a.Palette.Note != "这条会在终端里跑：要交互" || len(it) == 0 || !strings.HasSuffix(it[0].Detail, "的终端里运行") {
@@ -520,8 +521,8 @@ func TestRunCommandToTerminal(t *testing.T) {
 	}
 	out := len(a.Output)
 	a.AcceptPalette(0)
-	if a.Toast != "git bisect log：要交互，已在终端里运行" || !a.St.BottomBar || a.BottomTab != app.BottomTerminal || len(r.Queue) != 0 {
-		t.Fatalf("toast %q，底栏 %v，队列 %d", a.Toast, a.St.BottomBar, len(r.Queue))
+	if a.Toast != "git bisect log：要交互，已在终端里运行" || !uitest.BottomBar(a) || a.BottomTab != app.BottomTerminal || len(r.Queue) != 0 {
+		t.Fatalf("toast %q，底栏 %v，队列 %d", a.Toast, uitest.BottomBar(a), len(r.Queue))
 	}
 	// 敲的字在输入行里、回了车（后面又出了提示符）
 	ran := func(p *app.TermPane, cmd string) func() bool {

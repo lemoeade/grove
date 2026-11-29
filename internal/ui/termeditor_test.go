@@ -11,6 +11,7 @@ import (
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
@@ -23,7 +24,7 @@ func TestTermInEditor(t *testing.T) {
 	state := termState(t, true)
 	a, tt, wait := termUI(t, ws, state)
 	r := a.Repos[0]
-	wait("git status", idle(r))
+	wait("git status", uitest.Idle(r))
 	readyPane(t, a, tt)
 	termDocs := func() []*docs.Doc {
 		return slices.DeleteFunc(slices.Clone(a.AllDocs()), func(d *docs.Doc) bool { return d.Kind != docs.Term })
@@ -146,7 +147,7 @@ func TestTermInEditor(t *testing.T) {
 	a, tt, wait = termUI(t, ws, state)
 	a.Start() // 放回上次的标签
 	r = a.Repos[0]
-	wait("git status", idle(r))
+	wait("git status", uitest.Idle(r))
 	ds = termDocs()
 	if len(ds) != 1 || len(r.EdTerms) != 1 || len(a.TermTabs(r)) != 1 || a.CurrentDoc() != ds[0] {
 		t.Fatalf("重开后：标签 %d（当前 %v），编辑器区 %d，底栏 %d", len(ds), a.CurrentDoc(), len(r.EdTerms), len(a.TermTabs(r)))

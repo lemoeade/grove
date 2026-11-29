@@ -10,6 +10,7 @@ import (
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 )
 
 // 临时仓库上走一遍文件树里的文件操作：⌘N 新建文件（输入框在树里、回车建、打开、焦点给编辑器）、
@@ -28,7 +29,7 @@ func TestTreeFileOps(t *testing.T) {
 	a.Exec("view.files")
 	a.RefreshRepo(r, app.WhyManual)
 	a.EnsureFiles(r)
-	wait("文件树", func() bool { return idle(r)() && r.Files.Loaded && tt.HasText("a.txt") })
+	wait("文件树", func() bool { return uitest.Idle(r)() && r.Files.Loaded && tt.HasText("a.txt") })
 
 	// ⌘N：树里出来一个输入框，焦点在它上面
 	tt.Key(wui.Cmd, wui.KeyN)

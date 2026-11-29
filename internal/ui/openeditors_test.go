@@ -14,6 +14,7 @@ import (
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
@@ -29,7 +30,7 @@ func TestOpenEditors(t *testing.T) {
 	a, tt, wait := newUI(t, testutil.Workspace(t, r0.Root), "")
 	r := a.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
-	wait("git status", idle(r))
+	wait("git status", uitest.Idle(r))
 	a.ShowSidebar(workspace.ModeFiles)
 	a.OpenFile(r, "a.txt", true)
 	a.OpenFile(r, "sub/b.go", true)
@@ -129,7 +130,7 @@ func TestOpenEditorsCap(t *testing.T) {
 	a, tt, wait := newUI(t, testutil.Workspace(t, r0.Root), "")
 	r := a.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
-	wait("git status", idle(r))
+	wait("git status", uitest.Idle(r))
 	a.ShowSidebar(workspace.ModeFiles)
 	for i := range 12 {
 		a.OpenFile(r, fmt.Sprintf("f%02d.txt", i), true)
@@ -165,7 +166,7 @@ func TestHintsFollowKeys(t *testing.T) {
 		a.LoadKeybindings()
 	})
 	a.RefreshRepo(a.Repos[0], app.WhyManual)
-	wait("git status", idle(a.Repos[0]))
+	wait("git status", uitest.Idle(a.Repos[0]))
 	tt.Frame()
 	if !hasPrefixText(tt, "在侧栏里点一个文件或一项变更，或 ⌘P 按名字找") {
 		t.Fatalf("默认键的提示：%q", tt.Texts())

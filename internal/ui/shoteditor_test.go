@@ -8,6 +8,7 @@ import (
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 )
 
 // TestScreenshotEditorExtras 是编辑器小功能的截图（WORKBENCH_SHOT=目录 时才跑），浅色、深色各一套（-light / -dark），临时仓库 shop、tools：
@@ -38,10 +39,10 @@ func TestScreenshotEditorExtras(t *testing.T) {
 	a, tt, wait := newUI(t, testutil.Workspace(t, shop.Root, tools.Root), t.TempDir())
 	tt.SetScale(2)
 	tt.SetTitleBar(shotBar)
-	a.St.BottomBar = false // 测试里不起 shell，空终端占地方
+	uitest.SetBottomBar(a, false) // 测试里不起 shell，空终端占地方
 	for _, r := range a.Repos {
 		a.RefreshRepo(r, app.WhyManual)
-		wait("git status", idle(r))
+		wait("git status", uitest.Idle(r))
 	}
 	shot := func(name string, dark bool) {
 		t.Helper()
@@ -54,7 +55,7 @@ func TestScreenshotEditorExtras(t *testing.T) {
 		writeShot(t, tt, dir, name+suffix)
 	}
 	d := a.OpenFile(a.Repos[0], "shop.py", true)
-	wait("读 shop.py", func() bool { return d.Buf != nil && !d.Loading })
+	wait("读 shop.py", func() bool { return uitest.Ready(d) })
 	for _, dark := range []bool{false, true} {
 		tt.SetDark(dark)
 		tt.Frame()

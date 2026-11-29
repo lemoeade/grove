@@ -14,6 +14,7 @@ import (
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
@@ -183,7 +184,7 @@ func TestTreeDragDwell(t *testing.T) {
 		t.Fatalf("跨仓库松手没先问复制：%+v", a.Confirm)
 	}
 	mustClickRow(t, tt, "复制")
-	k.wait("复制到 other", func() bool { return idle(or)() && or.Files.Has("u.txt") })
+	k.wait("复制到 other", func() bool { return uitest.Idle(or)() && or.Files.Has("u.txt") })
 	if _, err := os.Stat(filepath.Join(proj.Root, "u.txt")); err != nil {
 		t.Fatal("跨仓库复制把原来的拿走了")
 	}
@@ -211,7 +212,7 @@ func TestTreeStatusColors(t *testing.T) {
 	}
 	k.click(0, "a.txt")
 	a.Exec("file.closeAll")
-	k.wait("状态", func() bool { return idle(k.repo("proj"))() && tt.HasText("M") })
+	k.wait("状态", func() bool { return uitest.Idle(k.repo("proj"))() && tt.HasText("M") })
 	scale := float32(tt.Image().Bounds().Dx()) / 1440
 	count := func(name string, hue func(c color.RGBA) bool) int {
 		t.Helper()

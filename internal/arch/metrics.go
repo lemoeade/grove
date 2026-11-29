@@ -1,0 +1,493 @@
+package arch
+
+import (
+	"go/ast"
+	"go/constant"
+	"go/token"
+	"go/types"
+	"sort"
+	"strings"
+)
+
+const (
+	mygoEditor   = "github.com/egoist/mygo/ui/editor"
+	mygoMarkdown = "github.com/egoist/mygo/ui/markdown"
+	mygoUI       = "github.com/egoist/mygo/ui"
+)
+
+// Checked 是 Measure 要从源码类型检查的包；WithTests 里的连同包内测试一起查。
+var (
+	Checked   = []string{"internal/app", "internal/ui", "internal/docs", "internal/ged", "internal/files"}
+	WithTests = map[string]bool{"internal/ui": true}
+)
+
+// Metric 是一个指标的定义：名字、说明、怎么量。
+type Metric struct {
+	Name string
+	Doc  string
+	Of   func(p *Program) int
+}
+
+// Metrics 是全部指标，顺序就是报告里的顺序。名字一旦进了 baseline.json 就别改。
+var Metrics = []Metric{
+	{"fields/app.App", "App 的字段数（嵌入算一个）", fieldsOf("internal/app", "App")},
+	{"fields/app.Repo", "Repo 的字段数", fieldsOf("internal/app", "Repo")},
+	{"fields/docs.Doc", "docs.Doc 的字段数", fieldsOf("internal/docs", "Doc")},
+	{"fields/ged.Diff", "ged.Diff 的字段数", fieldsOf("internal/ged", "Diff")},
+	{"methods/app.App", "App 上声明的方法数（值和指针接收者）", methodsOf("internal/app", "App")},
+	{"methods/ged.Diff", "ged.Diff 上声明的方法数", methodsOf("internal/ged", "Diff")},
+	{"app/go-stmts", "internal/app 里的 go 语句（不只是 go func）", goStmts},
+	{"app/struct-copy", "整个 App 按值赋值（*a = *n）的次数", appStructCopy},
+	{"gen-fields", "app / docs / files 里手写的代际计数字段（名字以 gen / seq 结尾的整数字段）", genFields},
+	{"pkg-vars/app", "internal/app 的包级 var", pkgVars("internal/app")},
+	{"pkg-vars/ui", "internal/ui 的包级 var", pkgVars("internal/ui")},
+	{"ui/app-param-funcs", "internal/ui 里参数有 *app.App 的函数和方法", uiAppParamFuncs},
+	{"ui/state-writes", "internal/ui 写 app / docs 包里声明的字段（赋值、++/--、取地址；链上任一段都算）", uiStateWrites},
+	{"kind-files", "app / ui 里用到 docs.Kind（类型或常量）的文件数", kindFiles},
+	{"mygo-editor/buf-calls", "app / ui 里调 mygo editor.Buffer 方法的次数", bufCalls},
+	{"mygo-editor/uses", "app / ui 里引用 mygo ui/editor 包里任何东西的次数", mygoEditorUses},
+	{"mygo-widgets", "app / ui / docs 里用 mygo editor.View / DiffView / DiffState / State、markdown.View 的次数", mygoWidgets},
+	{"ui/useGedEditor-conds", "useGedEditor 里 && 连起来的条件个数", useGedEditorConds},
+	{"ui/resting-calls", "restingEditor / restingDiff 的调用点", restingCalls},
+	{"env-fallbacks", "WORKBENCH_GED / WORKBENCH_GMD / WORKBENCH_GED_EDITOR 回退开关的字符串字面量", envFallbacks},
+	{"inversions", "反向依赖：docs→ged/gmd/mygo ui，search→docs，workspace→lsp", inversions},
+	{"uitest/app-field-refs", "ui 测试直接读写 app 包里声明的字段的次数（迁到 uitest 驱动后降）", uiTestFieldRefs(appPath)},
+	{"uitest/docs-field-refs", "ui 测试直接读写 docs 包里声明的字段的次数", uiTestFieldRefs(Module + "/internal/docs")},
+}
+
+const appPath = Module + "/internal/app"
+
+// Measure 量全部指标。
+func Measure(p *Program) map[string]int {
+	m := map[string]int{}
+	for _, x := range Metrics {
+		m[x.Name] = x.Of(p)
+	}
+	return m
+}
+
+// --- 工具 ---
+
+// eachFile 对 pkgs 里每个非测试文件调 fn。
+func eachFile(p *Program, pkgs []string, fn func(pk *Package, f *ast.File)) {
+	for _, path := range pkgs {
+		pk := p.Pkgs[path]
+		for _, f := range pk.Files {
+			if !pk.IsTest(f) {
+				fn(pk, f)
+			}
+		}
+	}
+}
+
+func named(p *Program, pkg, name string) *types.Named {
+	obj := p.Pkgs[pkg].Types.Scope().Lookup(name)
+	if obj == nil {
+		return nil
+	}
+	n, _ := obj.Type().(*types.Named)
+	return n
+}
+
+func fieldsOf(pkg, name string) func(p *Program) int {
+	return func(p *Program) int {
+		n := named(p, pkg, name)
+		if n == nil {
+			return 0
+		}
+		if s, ok := n.Underlying().(*types.Struct); ok {
+			return s.NumFields()
+		}
+		return 0
+	}
+}
+
+func methodsOf(pkg, name string) func(p *Program) int {
+	return func(p *Program) int {
+		if n := named(p, pkg, name); n != nil {
+			return n.NumMethods()
+		}
+		return 0
+	}
+}
+
+func objPkg(o types.Object) string {
+	if o == nil || o.Pkg() == nil {
+		return ""
+	}
+	return o.Pkg().Path()
+}
+
+// --- 指标 ---
+
+func goStmts(p *Program) int {
+	n := 0
+	eachFile(p, []string{"internal/app"}, func(_ *Package, f *ast.File) {
+		ast.Inspect(f, func(x ast.Node) bool {
+			if _, ok := x.(*ast.GoStmt); ok {
+				n++
+			}
+			return true
+		})
+	})
+	return n
+}
+
+func isAppStruct(t types.Type) bool {
+	n, ok := t.(*types.Named)
+	return ok && n.Obj().Name() == "App" && objPkg(n.Obj()) == appPath
+}
+
+func appStructCopy(p *Program) int {
+	n := 0
+	eachFile(p, Checked, func(pk *Package, f *ast.File) {
+		ast.Inspect(f, func(x ast.Node) bool {
+			as, ok := x.(*ast.AssignStmt)
+			if !ok {
+				return true
+			}
+			for _, l := range as.Lhs {
+				if tv, ok := pk.Info.Types[l]; ok && isAppStruct(tv.Type) {
+					n++
+				}
+			}
+			return true
+		})
+	})
+	return n
+}
+
+func genFields(p *Program) int {
+	n := 0
+	eachFile(p, []string{"internal/app", "internal/docs", "internal/files"}, func(pk *Package, f *ast.File) {
+		ast.Inspect(f, func(x ast.Node) bool {
+			st, ok := x.(*ast.StructType)
+			if !ok {
+				return true
+			}
+			for _, fl := range st.Fields.List {
+				for _, id := range fl.Names {
+					low := strings.ToLower(id.Name)
+					if !strings.HasSuffix(low, "gen") && !strings.HasSuffix(low, "seq") {
+						continue
+					}
+					if b, ok := pk.Info.Defs[id].Type().Underlying().(*types.Basic); ok && b.Info()&types.IsInteger != 0 {
+						n++
+					}
+				}
+			}
+			return true
+		})
+	})
+	return n
+}
+
+func pkgVars(pkg string) func(p *Program) int {
+	return func(p *Program) int {
+		n := 0
+		eachFile(p, []string{pkg}, func(_ *Package, f *ast.File) {
+			for _, d := range f.Decls {
+				g, ok := d.(*ast.GenDecl)
+				if !ok || g.Tok != token.VAR {
+					continue
+				}
+				for _, s := range g.Specs {
+					for _, id := range s.(*ast.ValueSpec).Names {
+						if id.Name != "_" {
+							n++
+						}
+					}
+				}
+			}
+		})
+		return n
+	}
+}
+
+func isAppPtr(t types.Type) bool {
+	ptr, ok := t.(*types.Pointer)
+	return ok && isAppStruct(ptr.Elem())
+}
+
+func uiAppParamFuncs(p *Program) int {
+	n := 0
+	eachFile(p, []string{"internal/ui"}, func(pk *Package, f *ast.File) {
+		ast.Inspect(f, func(x ast.Node) bool {
+			var ft *ast.FuncType
+			switch d := x.(type) {
+			case *ast.FuncDecl:
+				ft = d.Type
+			case *ast.FuncLit:
+				ft = d.Type
+			default:
+				return true
+			}
+			for _, fl := range ft.Params.List {
+				if tv, ok := pk.Info.Types[fl.Type]; ok && isAppPtr(tv.Type) {
+					n++
+					break
+				}
+			}
+			return true
+		})
+	})
+	return n
+}
+
+// writesState 说 e（赋值的左边、取地址的对象）是不是落在 app / docs 包声明的字段上。
+func writesState(info *types.Info, e ast.Expr) bool {
+	for {
+		switch x := e.(type) {
+		case *ast.ParenExpr:
+			e = x.X
+		case *ast.IndexExpr:
+			e = x.X
+		case *ast.StarExpr:
+			e = x.X
+		case *ast.SelectorExpr:
+			if s, ok := info.Selections[x]; ok && s.Kind() == types.FieldVal {
+				if pp := objPkg(s.Obj()); pp == appPath || pp == Module+"/internal/docs" {
+					return true
+				}
+			}
+			e = x.X
+		default:
+			return false
+		}
+	}
+}
+
+func uiStateWrites(p *Program) int {
+	n := 0
+	eachFile(p, []string{"internal/ui"}, func(pk *Package, f *ast.File) {
+		ast.Inspect(f, func(x ast.Node) bool {
+			switch s := x.(type) {
+			case *ast.AssignStmt:
+				if s.Tok == token.DEFINE {
+					return true
+				}
+				for _, l := range s.Lhs {
+					if writesState(pk.Info, l) {
+						n++
+					}
+				}
+			case *ast.IncDecStmt:
+				if writesState(pk.Info, s.X) {
+					n++
+				}
+			case *ast.UnaryExpr:
+				if s.Op == token.AND && writesState(pk.Info, s.X) {
+					n++
+				}
+			}
+			return true
+		})
+	})
+	return n
+}
+
+func isKind(t types.Type) bool {
+	n, ok := t.(*types.Named)
+	return ok && n.Obj().Name() == "Kind" && objPkg(n.Obj()) == Module+"/internal/docs"
+}
+
+func kindFiles(p *Program) int {
+	n := 0
+	eachFile(p, []string{"internal/app", "internal/ui"}, func(pk *Package, f *ast.File) {
+		found := false
+		ast.Inspect(f, func(x ast.Node) bool {
+			id, ok := x.(*ast.Ident)
+			if !ok || found {
+				return !found
+			}
+			if o := pk.Info.Uses[id]; o != nil && (isKind(o.Type()) || (o.Name() == "Kind" && objPkg(o) == Module+"/internal/docs")) {
+				found = true
+			}
+			return true
+		})
+		if found {
+			n++
+		}
+	})
+	return n
+}
+
+func bufCalls(p *Program) int {
+	n := 0
+	eachFile(p, []string{"internal/app", "internal/ui"}, func(pk *Package, f *ast.File) {
+		ast.Inspect(f, func(x ast.Node) bool {
+			call, ok := x.(*ast.CallExpr)
+			if !ok {
+				return true
+			}
+			sel, ok := call.Fun.(*ast.SelectorExpr)
+			if !ok {
+				return true
+			}
+			s, ok := pk.Info.Selections[sel]
+			if !ok || s.Kind() != types.MethodVal {
+				return true
+			}
+			recv := s.Recv()
+			if ptr, ok := recv.(*types.Pointer); ok {
+				recv = ptr.Elem()
+			}
+			if nt, ok := recv.(*types.Named); ok && nt.Obj().Name() == "Buffer" && objPkg(nt.Obj()) == mygoEditor {
+				n++
+			}
+			return true
+		})
+	})
+	return n
+}
+
+func usesIn(p *Program, pkgs []string, match func(o types.Object) bool) int {
+	n := 0
+	eachFile(p, pkgs, func(pk *Package, f *ast.File) {
+		ast.Inspect(f, func(x ast.Node) bool {
+			if id, ok := x.(*ast.Ident); ok {
+				if o := pk.Info.Uses[id]; o != nil && match(o) {
+					n++
+				}
+			}
+			return true
+		})
+	})
+	return n
+}
+
+func mygoEditorUses(p *Program) int {
+	return usesIn(p, []string{"internal/app", "internal/ui"}, func(o types.Object) bool { return objPkg(o) == mygoEditor })
+}
+
+func mygoWidgets(p *Program) int {
+	return usesIn(p, []string{"internal/app", "internal/ui", "internal/docs"}, func(o types.Object) bool {
+		if _, ok := o.(*types.PkgName); ok {
+			return false
+		}
+		switch objPkg(o) {
+		case mygoEditor:
+			if o.Parent() != o.Pkg().Scope() {
+				return false // 方法、字段不算，只算包级的类型和函数
+			}
+			switch o.Name() {
+			case "View", "DiffView", "DiffState", "State":
+				return true
+			}
+		case mygoMarkdown:
+			return o.Name() == "View" && o.Parent() == o.Pkg().Scope()
+		}
+		return false
+	})
+}
+
+func funcDecl(p *Program, pkg, name string) *ast.FuncDecl {
+	var found *ast.FuncDecl
+	eachFile(p, []string{pkg}, func(_ *Package, f *ast.File) {
+		for _, d := range f.Decls {
+			if fd, ok := d.(*ast.FuncDecl); ok && fd.Recv == nil && fd.Name.Name == name {
+				found = fd
+			}
+		}
+	})
+	return found
+}
+
+func useGedEditorConds(p *Program) int {
+	fd := funcDecl(p, "internal/ui", "useGedEditor")
+	if fd == nil {
+		return 0
+	}
+	n := 0
+	var count func(e ast.Expr)
+	count = func(e ast.Expr) {
+		if pe, ok := e.(*ast.ParenExpr); ok {
+			e = pe.X
+		}
+		if be, ok := e.(*ast.BinaryExpr); ok && be.Op == token.LAND {
+			count(be.X)
+			count(be.Y)
+			return
+		}
+		n++
+	}
+	ast.Inspect(fd.Body, func(x ast.Node) bool {
+		if r, ok := x.(*ast.ReturnStmt); ok {
+			for _, e := range r.Results {
+				count(e)
+			}
+		}
+		return true
+	})
+	return n
+}
+
+func restingCalls(p *Program) int {
+	return usesIn(p, []string{"internal/ui"}, func(o types.Object) bool {
+		_, fn := o.(*types.Func)
+		return fn && objPkg(o) == Module+"/internal/ui" && (o.Name() == "restingEditor" || o.Name() == "restingDiff")
+	})
+}
+
+func envFallbacks(p *Program) int {
+	n := 0
+	eachFile(p, Checked, func(pk *Package, f *ast.File) {
+		ast.Inspect(f, func(x ast.Node) bool {
+			if bl, ok := x.(*ast.BasicLit); ok && bl.Kind == token.STRING {
+				if tv, ok := pk.Info.Types[bl]; ok && tv.Value != nil {
+					switch constant.StringVal(tv.Value) {
+					case "WORKBENCH_GED", "WORKBENCH_GMD", "WORKBENCH_GED_EDITOR":
+						n++
+					}
+				}
+			}
+			return true
+		})
+	})
+	return n
+}
+
+// InversionEdges 列出现存的反向依赖边（"docs → internal/ged" 这样），给报告用。
+func InversionEdges(p *Program) []string {
+	bad := map[string][]string{
+		"internal/docs":      {Module + "/internal/ged", Module + "/internal/gmd", mygoUI},
+		"internal/search":    {Module + "/internal/docs"},
+		"internal/workspace": {Module + "/internal/lsp"},
+	}
+	var out []string
+	for from, tos := range bad {
+		for _, imp := range p.Imports[from] {
+			for _, to := range tos {
+				// mygo ui 的子包（editor、markdown……）也算
+				if imp == to || (to == mygoUI && strings.HasPrefix(imp, mygoUI+"/")) {
+					out = append(out, from+" → "+imp)
+				}
+			}
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+func inversions(p *Program) int { return len(InversionEdges(p)) }
+
+func uiTestFieldRefs(declPkg string) func(p *Program) int {
+	return func(p *Program) int {
+		pk := p.Pkgs["internal/ui"]
+		n := 0
+		for _, f := range pk.Files {
+			if !pk.IsTest(f) {
+				continue
+			}
+			ast.Inspect(f, func(x ast.Node) bool {
+				if sel, ok := x.(*ast.SelectorExpr); ok {
+					if s, ok := pk.Info.Selections[sel]; ok && s.Kind() == types.FieldVal && objPkg(s.Obj()) == declPkg {
+						n++
+					}
+				}
+				return true
+			})
+		}
+		return n
+	}
+}

@@ -8,6 +8,7 @@ import (
 	"github.com/lemoeade/grove/internal/app"
 	lhist "github.com/lemoeade/grove/internal/history"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 )
 
 // 本地历史比较标签的面包屑是工作区里的那个文件（仓库 › 目录 › 文件），不是状态目录里的内容文件。
@@ -18,7 +19,7 @@ func TestLocalCompareBreadcrumb(t *testing.T) {
 	a, tt, wait := newUI(t, testutil.Workspace(t, r0.Root), "")
 	r := a.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
-	wait("git status", idle(r))
+	wait("git status", uitest.Idle(r))
 	s := a.LocalHist()
 	if s == nil {
 		t.Fatal("没有本地历史")

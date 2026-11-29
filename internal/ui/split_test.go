@@ -8,6 +8,7 @@ import (
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 )
 
 func groupTitles(a *app.App) [][]string {
@@ -27,7 +28,7 @@ func TestEditorSplit(t *testing.T) {
 	a, tt, wait := newUI(t, ws, "")
 	r := a.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
-	wait("git status", idle(r))
+	wait("git status", uitest.Idle(r))
 	readme := a.OpenFile(r, "README.md", true)
 	at := a.OpenFile(r, "a.txt", true)
 	wait("读好", func() bool { return readme.Buf != nil && at.Buf != nil })

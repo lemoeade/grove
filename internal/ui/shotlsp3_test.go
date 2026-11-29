@@ -12,6 +12,7 @@ import (
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/lsp/lsptest"
+	"github.com/lemoeade/grove/internal/uitest"
 )
 
 // TestScreenshotLSPWrite 是第 3 期语言服务器写操作的截图（WORKBENCH_SHOT=目录 时才跑），三个临时仓库 + 进程内的假 gopls：
@@ -58,7 +59,7 @@ func shotLSPWrite(t *testing.T, dir, lang string, dark bool) {
 	at := strings.Index(refMain, "Shared()") + 2
 
 	// F2 的输入框
-	d.St.Select(at, at)
+	uitest.Select(d, at, at)
 	a.Exec("editor.rename")
 	wait("问新名字", func() bool { tt.Frame(); return a.Palette.Open && a.Palette.Mode() == app.PaletteRename })
 	wait("没改的名字灰着", func() bool { tt.Frame(); return shown(tt, i18n.T("和原来的名字一样")) })
@@ -88,17 +89,17 @@ func shotLSPWrite(t *testing.T, dir, lang string, dark bool) {
 		tt.SetSize(1440, 880)
 		tt.Frame()
 
-		orig := d.Buf.String()
+		orig := uitest.Text(d)
 		d.Buf.Edit(editor.Edit{Start: 0, End: 0, Text: "// x\n"})
 		wait("不能应用", func() bool { tt.Frame(); return shown(tt, i18n.T("不能应用")) })
 		writeShot(t, tt, dir, "lsp-preview-refused-"+lang+".png")
 		a.CancelRefactor(prev)
-		d.Buf.Edit(editor.Edit{Start: 0, End: len(d.Buf.String()), Text: orig})
+		d.Buf.Edit(editor.Edit{Start: 0, End: len(uitest.Text(d)), Text: orig})
 		tt.Frame()
 
 		// 再改一次、应用：搜索页的摘要行出现“撤销上次重构”
 		a.OpenFile(a.Repos[0], "main.go", true)
-		d.St.Select(at, at)
+		uitest.Select(d, at, at)
 		a.Exec("editor.rename")
 		wait("问新名字", func() bool { tt.Frame(); return a.Palette.Open && a.Palette.Mode() == app.PaletteRename })
 		a.Palette.Text = "Common"
@@ -113,7 +114,7 @@ func shotLSPWrite(t *testing.T, dir, lang string, dark bool) {
 		a.Exec("view.search")
 		wait("撤销上次重构", func() bool { tt.Frame(); return shown(tt, i18n.T("撤销上次重构")) })
 		cropShot(t, tt, dir+"/lsp-undo-refactor-"+lang+".png", wui.Rect{X: 0, Y: 0, W: 520, H: 160})
-		d.Buf.Edit(editor.Edit{Start: 0, End: len(d.Buf.String()), Text: orig})
+		d.Buf.Edit(editor.Edit{Start: 0, End: len(uitest.Text(d)), Text: orig})
 	} else {
 		a.CancelRefactor(prev)
 	}
@@ -121,8 +122,8 @@ func shotLSPWrite(t *testing.T, dir, lang string, dark bool) {
 
 	// ⌘. 的代码操作列表
 	a.OpenFile(a.Repos[0], "main.go", true)
-	bad := strings.Index(d.Buf.String(), "BAD") + 1
-	d.St.Select(bad, bad)
+	bad := strings.Index(uitest.Text(d), "BAD") + 1
+	uitest.Select(d, bad, bad)
 	a.Exec("editor.codeAction")
 	wait("代码操作列表", func() bool {
 		tt.Frame()

@@ -8,6 +8,7 @@ import (
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 )
 
 // 文件树的鼠标手感（issue #46）：按下（还没松开）那一帧选中就挪过去、行画成"按下"的底色，打开文件等松开；
@@ -266,7 +267,7 @@ func TestTreeClickNoBlank(t *testing.T) {
 		if d == nil || d.Rel != name {
 			t.Fatalf("松开没打开 %s：%+v", name, d)
 		}
-		if d.Loading || d.Buf == nil || d.Buf.String() == "" {
+		if d.Loading || d.Buf == nil || uitest.Text(d) == "" {
 			t.Fatalf("%s 松开后的第一帧还在读（Loading=%v）", name, d.Loading)
 		}
 		tt.Advance(time.Second)

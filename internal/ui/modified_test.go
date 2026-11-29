@@ -11,6 +11,7 @@ import (
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 )
 
 // 改过未存的大文件每帧不再整篇比较（#12）：标签的圆点和状态栏每帧都问 Doc.Modified，
@@ -29,16 +30,16 @@ func TestModifiedCached(t *testing.T) {
 	a, tt, wait := newUI(t, ws, t.TempDir())
 	r := a.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
-	wait("git status", idle(r))
+	wait("git status", uitest.Idle(r))
 	d := a.OpenFile(r, "big.go", true)
-	wait("big.go 读好", func() bool { return d.Buf != nil && !d.Loading })
+	wait("big.go 读好", func() bool { return uitest.Ready(d) })
 	tt.Frame()
 	if d.Modified() || tt.HasText("未保存 · ⌘S") {
 		t.Fatal("刚打开就算改过")
 	}
 
 	mustClick(t, tt, "编辑 big.go")
-	d.St.Select(0, 0)
+	uitest.Select(d, 0, 0)
 	tt.Type("x")
 	tt.Frame()
 	if !d.Modified() || !tt.HasText("未保存 · ⌘S") {
@@ -61,7 +62,7 @@ func TestModifiedCached(t *testing.T) {
 	// 撤回到原样 → 未保存标记消失
 	tt.Key(wui.Cmd, wui.KeyZ)
 	tt.Frame()
-	if d.Buf.String() != orig {
+	if uitest.Text(d) != orig {
 		t.Fatalf("⌘Z 没撤回到原样")
 	}
 	if d.Modified() || tt.HasText("未保存 · ⌘S") {
@@ -69,7 +70,7 @@ func TestModifiedCached(t *testing.T) {
 	}
 
 	// 再改、保存 → 标记消失（保存不动内容版本，靠存盘次数让缓存失效）
-	d.St.Select(0, 0)
+	uitest.Select(d, 0, 0)
 	tt.Type("y")
 	tt.Frame()
 	if !d.Modified() {
@@ -96,12 +97,12 @@ func TestModifiedCached(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Key(wui.Cmd, wui.KeyR)
-	wait("big.go 重读", func() bool { return strings.Contains(d.Buf.String(), "别处改的") })
+	wait("big.go 重读", func() bool { return strings.Contains(uitest.Text(d), "别处改的") })
 	tt.Frame()
 	if d.Modified() || tt.HasText("未保存 · ⌘S") {
 		t.Error("重读后还标着未保存")
 	}
-	d.St.Select(0, 0)
+	uitest.Select(d, 0, 0)
 	tt.Type("z")
 	tt.Frame()
 	if !d.Modified() || !tt.HasText("未保存 · ⌘S") {

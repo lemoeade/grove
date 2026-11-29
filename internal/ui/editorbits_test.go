@@ -14,6 +14,7 @@ import (
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/snippets"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 )
 
 // 底栏标题行：shell 的标题很长时它自己省略，标签（「输出」）整个留着——标题从「输出」的右边以后才开始。
@@ -21,7 +22,7 @@ func TestBottomTitleShrinks(t *testing.T) {
 	_, ws := testutil.TempRepo(t)
 	a, tt, wait := termUI(t, ws, termState(t, true))
 	r := a.Repos[0]
-	wait("git status", idle(r))
+	wait("git status", uitest.Idle(r))
 	p := readyPane(t, a, tt)
 	long := "user@workbench:" + strings.Repeat("/很长的目录", 40)
 	p.Title = long // sh 不设标题，这里放着不会被盖掉
@@ -59,7 +60,7 @@ func TestStickyCursorReveal(t *testing.T) {
 	a, tt, wait := newUI(t, ws, "")
 	r := a.Repos[0]
 	d := a.OpenFile(r, "long.go", true)
-	wait("读好", func() bool { return d.Buf != nil && !d.Loading })
+	wait("读好", func() bool { return uitest.Ready(d) })
 	tt.Frame()
 	tt.Frame()
 	st := &d.St
@@ -86,7 +87,7 @@ func TestStickyCursorReveal(t *testing.T) {
 	}
 
 	p := a.OpenFile(r, "deep.py", true)
-	wait("读好 deep.py", func() bool { return p.Buf != nil && !p.Loading })
+	wait("读好 deep.py", func() bool { return uitest.Ready(p) })
 	tt.Frame()
 	tt.Frame()
 	ps := &p.St
@@ -123,7 +124,7 @@ func TestMirrorTabUI(t *testing.T) {
 	a, tt, wait := newUI(t, ws, termState(t, false))
 	r := a.Repos[0]
 	d := a.OpenFile(r, "README.md", true)
-	wait("读好", func() bool { return d.Buf != nil && !d.Loading })
+	wait("读好", func() bool { return uitest.Ready(d) })
 	tt.Frame()
 	if err := tt.RightClick("标签 README.md"); err != nil {
 		t.Fatal(err)
@@ -158,7 +159,7 @@ func TestSnippetUI(t *testing.T) {
 	os.WriteFile(filepath.Join(root, "x.go"), []byte("package main\n\nfunc main() {\n\t\n}\n"), 0o644)
 	a, tt, wait := newUI(t, ws, termState(t, false))
 	d := a.OpenFile(a.Repos[0], "x.go", true)
-	wait("读好", func() bool { return d.Buf != nil && !d.Loading })
+	wait("读好", func() bool { return uitest.Ready(d) })
 	a.FocusDoc = true
 	tt.Frame()
 	tt.Frame()
@@ -177,17 +178,17 @@ func TestSnippetUI(t *testing.T) {
 	tt.Frame()
 	tt.Frame()
 	if d.Snip == nil || !tt.HasText(i18n.Tf("片段 %d/%d", 1, 2)) || len(d.St.Selections()) != 3 {
-		t.Fatalf("Tab 接了补全没进跳位：%q，%d 处选中", d.Buf.String(), len(d.St.Selections()))
+		t.Fatalf("Tab 接了补全没进跳位：%q，%d 处选中", uitest.Text(d), len(d.St.Selections()))
 	}
 	tt.Type("k")
 	tt.Frame()
-	if !strings.Contains(d.Buf.String(), "for k := 0; k < n; k++ {") {
-		t.Fatalf("三处一起改：%q", d.Buf.String())
+	if !strings.Contains(uitest.Text(d), "for k := 0; k < n; k++ {") {
+		t.Fatalf("三处一起改：%q", uitest.Text(d))
 	}
 	tt.Key(0, wui.KeyTab)
 	tt.Frame()
-	if d.St.SelectedText() != "n" || !tt.HasText(i18n.Tf("片段 %d/%d", 2, 2)) {
-		t.Fatalf("Tab 到 $2：选中 %q", d.St.SelectedText())
+	if uitest.Selected(d) != "n" || !tt.HasText(i18n.Tf("片段 %d/%d", 2, 2)) {
+		t.Fatalf("Tab 到 $2：选中 %q", uitest.Selected(d))
 	}
 	tt.Key(0, wui.KeyTab)
 	tt.Frame()
@@ -196,8 +197,8 @@ func TestSnippetUI(t *testing.T) {
 	}
 	tt.Key(0, wui.KeyTab) // 会话结束了：Tab 照编辑器的，缩进
 	tt.Frame()
-	if !strings.Contains(d.Buf.String(), "\n\t\t\t\n\t}") {
-		t.Fatalf("会话外的 Tab：%q", d.Buf.String())
+	if !strings.Contains(uitest.Text(d), "\n\t\t\t\n\t}") {
+		t.Fatalf("会话外的 Tab：%q", uitest.Text(d))
 	}
 	a.InsertSnippet(d, snippetOf(t, a, "iferr"))
 	tt.Frame()
@@ -245,7 +246,7 @@ func TestCaretMargin(t *testing.T) {
 	a, tt, wait := newUI(t, ws, "")
 	r := a.Repos[0]
 	d := a.OpenFile(r, "margin.txt", true)
-	wait("读好", func() bool { return d.Buf != nil && !d.Loading })
+	wait("读好", func() bool { return uitest.Ready(d) })
 	a.FocusDoc = true
 	tt.Frame()
 	tt.Frame()

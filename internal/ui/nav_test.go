@@ -10,6 +10,7 @@ import (
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 )
 
 // 面包屑和后退 / 前进：仓库段的菜单列出顶层、从子菜单打开文件；目录段"在文件树里显示"；
@@ -46,14 +47,14 @@ func TestBreadcrumbAndNav(t *testing.T) {
 	tt.Frame()
 
 	// 目录段：在文件树里显示 → 侧栏切到文件，选中并展开 docs
-	a.St.Sidebar = false
+	uitest.SetSidebar(a, false)
 	mustClick(t, tt, "位置 demo/docs")
 	if err := tt.ChooseMenuItem("在文件树里显示"); err != nil {
 		t.Fatalf("%v；菜单=%q", err, tt.Menu())
 	}
 	tt.Frame()
-	if row, ok := a.TreeRowAt(a.FileSel); !ok || !row.Dir || row.Path != "docs" || !row.Open || !a.St.Sidebar {
-		t.Fatalf("目录段没在树里显示 docs：%+v sidebar=%v", row, a.St.Sidebar)
+	if row, ok := a.TreeRowAt(a.FileSel); !ok || !row.Dir || row.Path != "docs" || !row.Open || !uitest.Sidebar(a) {
+		t.Fatalf("目录段没在树里显示 docs：%+v sidebar=%v", row, uitest.Sidebar(a))
 	}
 	// 文件段：点了在树里选中这个文件
 	mustClick(t, tt, "位置 demo/docs/guide.md")

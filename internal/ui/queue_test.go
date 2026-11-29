@@ -11,6 +11,7 @@ import (
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 )
 
 // slowOp 在仓库里排一条 30 秒的 git 命令（alias 跑 sleep），等着取消。
@@ -50,14 +51,14 @@ func TestQueueUI(t *testing.T) {
 	rb.Write("b.txt", "b\n")
 	rb.Commit("b")
 	a, tt, wait := newUI(t, testutil.Workspace(t, root, rb.Root), "")
-	a.St.BottomBar = false
+	uitest.SetBottomBar(a, false)
 	for _, r := range a.Repos {
 		a.RefreshRepo(r, app.WhyManual)
 	}
-	wait("两个仓库的状态", loaded(a))
+	wait("两个仓库的状态", uitest.AllLoaded(a))
 	a.Exec("view.git")
 	r := a.Repos[0]
-	allIdle := func() bool { return a.Batch == nil && idle(a.Repos[0])() && idle(a.Repos[1])() }
+	allIdle := func() bool { return a.Batch == nil && uitest.Idle(a.Repos[0])() && uitest.Idle(a.Repos[1])() }
 
 	// 慢命令在跑，暂存全部排在后面
 	slowOp(a, r)
@@ -82,7 +83,7 @@ func TestQueueUI(t *testing.T) {
 	}
 	mustClick(t, tt, "demo 的 git 队列")
 	choose(t, tt, "取消慢命令")
-	wait("取消后重读状态", idle(r))
+	wait("取消后重读状态", uitest.Idle(r))
 	mustText(t, tt, "已取消：慢命令")
 	if _, ok := tt.Find("demo 的 git 队列"); ok {
 		t.Error("队列空了按钮还在")
@@ -140,14 +141,14 @@ func TestRecentWorkspacesUI(t *testing.T) {
 	itemA, itemB := "    "+app.WsLabel(wsA), "    "+app.WsLabel(wsB)
 	a, tt, wait := termUI(t, wsA, termState(t, true))
 	a.Start()
-	wait("甲的状态", func() bool { return idle(a.Repos[0])() })
+	wait("甲的状态", func() bool { return uitest.Idle(a.Repos[0])() })
 	claimed := func() {
 		p := readyPane(t, a, tt)
 		wait("认领到 shell 的进程号", func() bool { return p.Job() == "" }) // 刚起的 shell 算"可能有命令在跑"
 	}
 	claimed()
 	a.OpenWorkspace(wsB)
-	wait("乙的状态", func() bool { return a.WsName() == "乙" && idle(a.Repos[0])() })
+	wait("乙的状态", func() bool { return a.WsName() == "乙" && uitest.Idle(a.Repos[0])() })
 	claimed()
 
 	mustClick(t, tt, "工作区 乙")
@@ -164,7 +165,7 @@ func TestRecentWorkspacesUI(t *testing.T) {
 	if a.WsPath != wsA || a.Leave != nil {
 		t.Fatalf("没换到甲：%s %+v", a.WsPath, a.Leave)
 	}
-	wait("甲的状态", func() bool { return idle(a.Repos[0])() })
+	wait("甲的状态", func() bool { return uitest.Idle(a.Repos[0])() })
 
 	// 终端里有程序在跑：换之前问，取消就不换
 	p := readyPane(t, a, tt)
@@ -185,7 +186,7 @@ func TestRecentWorkspacesUI(t *testing.T) {
 	if a.WsPath != wsB || p.Term != nil {
 		t.Fatalf("结束并切换：%s term=%v", a.WsPath, p.Term)
 	}
-	wait("乙的状态", func() bool { return idle(a.Repos[0])() })
+	wait("乙的状态", func() bool { return uitest.Idle(a.Repos[0])() })
 
 	mustClick(t, tt, "工作区 乙")
 	choose(t, tt, "清除最近工作区")

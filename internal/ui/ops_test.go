@@ -14,6 +14,7 @@ import (
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
@@ -41,7 +42,7 @@ func TestGitOps(t *testing.T) {
 	r := a.Repos[0]
 	a.Exec("view.git")
 	a.RefreshRepo(r, app.WhyManual)
-	wait("git status", idle(r))
+	wait("git status", uitest.Idle(r))
 	if r.Status.Branch != "main" || r.Status.Unstaged != 1 || r.Status.Untracked != 1 || r.Status.Staged != 0 {
 		t.Fatalf("初始状态不对: %+v", r.Status)
 	}
@@ -61,7 +62,7 @@ func TestGitOps(t *testing.T) {
 	if err := chooseMenu(t, tt, "暂存"); err != nil {
 		t.Fatal(err)
 	}
-	wait("暂存完成", func() bool { return idle(r)() && r.Status.Staged == 1 })
+	wait("暂存完成", func() bool { return uitest.Idle(r)() && r.Status.Staged == 1 })
 	if r.Status.Unstaged != 0 {
 		t.Errorf("暂存后还有未暂存: %+v", r.Status)
 	}
@@ -74,7 +75,7 @@ func TestGitOps(t *testing.T) {
 		t.Fatalf("提交信息没进字段: %q", r.CommitMsg)
 	}
 	tt.Key(wui.Cmd, wui.KeyEnter)
-	wait("提交完成", func() bool { return idle(r)() && r.Status.Staged == 0 && r.CommitMsg == "" })
+	wait("提交完成", func() bool { return uitest.Idle(r)() && r.Status.Staged == 0 && r.CommitMsg == "" })
 	if got := testutil.GitOut(t, root, "log", "-1", "--format=%s"); got != "改第 20 行" {
 		t.Errorf("最新提交是 %q", got)
 	}
@@ -125,13 +126,13 @@ func TestGitOps(t *testing.T) {
 		t.Error("默认应是局部 diff")
 	}
 	mustClickRow(t, tt, app.Tip(i18n.T("只看改动附近"), "diff.full")) // 关掉就是全文
-	if !a.St.FullDiff || !d.DiffSt.ExpandUnchanged {
-		t.Errorf("点全文后 full=%v expand=%v", a.St.FullDiff, d.DiffSt.ExpandUnchanged)
+	if !uitest.FullDiff(a) || !d.DiffSt.ExpandUnchanged {
+		t.Errorf("点全文后 full=%v expand=%v", uitest.FullDiff(a), d.DiffSt.ExpandUnchanged)
 	}
 	tt.Key(wui.Cmd|wui.Alt, wui.KeyF)
 	tt.Frame()
-	if a.St.FullDiff || d.DiffSt.ExpandUnchanged {
-		t.Errorf("⌥⌘F 应切回局部: full=%v expand=%v", a.St.FullDiff, d.DiffSt.ExpandUnchanged)
+	if uitest.FullDiff(a) || d.DiffSt.ExpandUnchanged {
+		t.Errorf("⌥⌘F 应切回局部: full=%v expand=%v", uitest.FullDiff(a), d.DiffSt.ExpandUnchanged)
 	}
 
 	// 标题栏的分支胶囊：列出 main（当前）和 feature，切到 feature
@@ -143,7 +144,7 @@ func TestGitOps(t *testing.T) {
 	if err := chooseMenu(t, tt, "feature"); err != nil {
 		t.Fatal(err)
 	}
-	wait("切到 feature", func() bool { return idle(r)() && r.Status.Branch == "feature" })
+	wait("切到 feature", func() bool { return uitest.Idle(r)() && r.Status.Branch == "feature" })
 	if got := testutil.GitOut(t, root, "branch", "--show-current"); got != "feature" {
 		t.Errorf("实际分支是 %q", got)
 	}
@@ -172,7 +173,7 @@ func TestGitOps(t *testing.T) {
 	}
 	tt.Type("topic/x")
 	tt.Key(0, wui.KeyEnter)
-	wait("新分支", func() bool { return idle(r)() && r.Status.Branch == "topic/x" })
+	wait("新分支", func() bool { return uitest.Idle(r)() && r.Status.Branch == "topic/x" })
 	if a.Branch.Open || a.Branch.Name != "" {
 		t.Errorf("对话框应已关闭并清空: %+v", a.Branch)
 	}
@@ -188,7 +189,7 @@ func TestGitOps(t *testing.T) {
 	tt.Frame()
 	mustText(t, tt, "在 demo · topic/x 里运行")
 	tt.Key(0, wui.KeyEnter)
-	wait("命令跑完", func() bool { return idle(r)() && len(a.Output) > n0 })
+	wait("命令跑完", func() bool { return uitest.Idle(r)() && len(a.Output) > n0 })
 	tt.Frame()
 	if a.Palette.Open || a.Palette.Text != "" {
 		t.Errorf("回车后面板应关掉并清空: %+v", a.Palette.Text)
@@ -196,8 +197,8 @@ func TestGitOps(t *testing.T) {
 	if last := a.Output[len(a.Output)-1]; last.Failed || last.Title != "$ git branch --show-current" || last.Text != "topic/x" {
 		t.Errorf("命令输出: %+v", last)
 	}
-	if a.BottomTab != app.BottomOutput || !a.St.BottomBar {
-		t.Errorf("跑完应切到底栏的输出: tab=%d bar=%v", a.BottomTab, a.St.BottomBar)
+	if a.BottomTab != app.BottomOutput || !uitest.BottomBar(a) {
+		t.Errorf("跑完应切到底栏的输出: tab=%d bar=%v", a.BottomTab, uitest.BottomBar(a))
 	}
 	if len(a.Palette.History) != 1 || a.Palette.History[0] != "branch --show-current" {
 		t.Errorf("命令历史不对: %v", a.Palette.History)
@@ -214,7 +215,7 @@ func TestGitOps(t *testing.T) {
 	tt.Key(wui.Cmd, wui.KeyA)
 	tt.Type(">git no-such-subcommand")
 	tt.Key(0, wui.KeyEnter)
-	wait("失败的命令", func() bool { return idle(r)() && a.Output[len(a.Output)-1].Failed })
+	wait("失败的命令", func() bool { return uitest.Idle(r)() && a.Output[len(a.Output)-1].Failed })
 	tt.Frame()
 	n := len(a.Output)
 	if n < 2 || a.Output[n-2].Title != "$ git branch --show-current" || !a.Output[n-1].Failed {
@@ -245,7 +246,7 @@ func TestGitOps(t *testing.T) {
 	}
 	mustRightClickRow(t, tt, "u.txt", "删除文件…")
 	mustClickRow(t, tt, "删除")
-	wait("文件删掉", func() bool { return idle(r)() && r.Status.Count == 0 })
+	wait("文件删掉", func() bool { return uitest.Idle(r)() && r.Status.Count == 0 })
 	if _, err := os.Stat(filepath.Join(root, "u.txt")); !os.IsNotExist(err) {
 		t.Errorf("u.txt 还在: %v", err)
 	}
@@ -262,15 +263,15 @@ func TestGitOps(t *testing.T) {
 	// 区域：⌘J 关底栏，右栏的 × 关右栏，标题栏按钮再开；设置写进 state.json，重开生效
 	tt.Key(wui.Cmd, wui.KeyJ)
 	tt.Frame()
-	if a.St.BottomBar || tt.HasText("终端 · demo") {
+	if uitest.BottomBar(a) || tt.HasText("终端 · demo") {
 		t.Error("⌘J 没关掉底栏")
 	}
 	mustClickRow(t, tt, app.Tip("关闭右栏", "view.right"))
-	if a.St.RightBar || tt.HasText("加 a.txt") {
+	if uitest.RightBar(a) || tt.HasText("加 a.txt") {
 		t.Error("× 没关掉右栏")
 	}
 	mustClickRow(t, tt, app.Tip("右栏（历史）", "view.right"))
-	if !a.St.RightBar || !tt.HasText("加 a.txt") {
+	if !uitest.RightBar(a) || !tt.HasText("加 a.txt") {
 		t.Error("标题栏按钮没打开右栏")
 	}
 	st, err := workspace.LoadState(stateDir)
@@ -281,7 +282,7 @@ func TestGitOps(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if b.St.BottomBar || !b.St.RightBar || b.St.SidebarMode != workspace.ModeGit {
+	if uitest.BottomBar(b) || !uitest.RightBar(b) || uitest.SidebarMode(b) != workspace.ModeGit {
 		t.Errorf("重开后区域 %+v", b.St)
 	}
 }

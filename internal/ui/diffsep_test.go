@@ -13,6 +13,7 @@ import (
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 )
 
 var sepText = regexp.MustCompile(`^(\d+) 行未修改$`)
@@ -49,10 +50,10 @@ func TestDiffSeparatorExpand(t *testing.T) {
 	ws := testutil.Workspace(t, repo.Root)
 
 	a, tt, wait := newUI(t, ws, "")
-	a.St.FullDiff = false
+	uitest.SetFullDiff(a, false)
 	r := a.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
-	wait("git status", idle(r))
+	wait("git status", uitest.Idle(r))
 	a.OpenDiff(r, git.Change{Kind: git.Unstaged, Code: 'M', Path: "p.txt"}, true)
 	wait("p.txt 的 diff", func() bool { return diffDoc(a, "") != nil && len(folded(tt)) == 2 })
 
@@ -98,10 +99,10 @@ func TestOneSidedDiff(t *testing.T) {
 	repo.Write("new.txt", "新\n")
 	repo.Git("add", "-N", "new.txt")
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
-	a.St.Unified = false
+	uitest.SetUnified(a, false)
 	r := a.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
-	wait("git status", idle(r))
+	wait("git status", uitest.Idle(r))
 
 	a.OpenDiff(r, git.Change{Kind: git.Unstaged, Code: 'A', Path: "new.txt"}, true)
 	wait("new.txt 的 diff", func() bool { d := diffDoc(a, ""); return d != nil && d.DiffSt != nil && d.Rel == "new.txt" })

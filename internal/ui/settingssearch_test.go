@@ -11,6 +11,7 @@ import (
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
@@ -123,7 +124,7 @@ func TestSettingsSearch(t *testing.T) {
 func TestZoomKeys(t *testing.T) {
 	_, ws := testutil.TempRepo(t)
 	a, tt, wait := termUI(t, ws, termState(t, true))
-	wait("读完状态", loaded(a))
+	wait("读完状态", uitest.AllLoaded(a))
 	tt.Frame()
 	chip := func(p int) bool { _, ok := tt.Find("界面缩放 " + itoa(p) + "%"); return ok }
 	if a.Zoomed() || chip(100) {
@@ -200,7 +201,7 @@ func TestSettingsDoc(t *testing.T) {
 	if d == nil || d.Kind != docs.SettingsDoc || d.Title != "settings.json" || d.Modified() || !a.FocusDoc && !tt.Focused("settings.json") {
 		t.Fatalf("app.settingsJSON 开的是 %+v", d)
 	}
-	text := d.Buf.String()
+	text := uitest.Text(d)
 	if !strings.Contains(text, "\"editorSize\": 0,") || strings.Count(text, "\n  \"") != len(workspace.SettingsKeys()) {
 		t.Fatalf("设置文档的内容：\n%s", text)
 	}
@@ -208,7 +209,7 @@ func TestSettingsDoc(t *testing.T) {
 	mustText(t, tt, "和现在的设置一样")
 	replace := func(old, new string) {
 		t.Helper()
-		i := strings.Index(d.Buf.String(), old)
+		i := strings.Index(uitest.Text(d), old)
 		if i < 0 {
 			t.Fatalf("设置文档里没有 %q", old)
 		}
@@ -238,7 +239,7 @@ func TestSettingsDoc(t *testing.T) {
 	// Clamp：读不懂的值换回默认，内容也换成规范的
 	replace(`"editorSize": 0`, `"editorSize": 99`)
 	save()
-	if a.St.Settings.EditorSize != 0 || !strings.Contains(d.Buf.String(), `"editorSize": 0,`) || !toasted("设置没变") || d.Modified() {
+	if a.St.Settings.EditorSize != 0 || !strings.Contains(uitest.Text(d), `"editorSize": 0,`) || !toasted("设置没变") || d.Modified() {
 		t.Fatalf("超出范围的字号：%v %q", a.St.Settings.EditorSize, a.Toast)
 	}
 
@@ -267,14 +268,14 @@ func TestSettingsDoc(t *testing.T) {
 		t.Fatalf("改过的恢复没问：%+v", a.Confirm)
 	}
 	mustClick(t, tt, "丢掉改动")
-	if d.Modified() || !strings.Contains(d.Buf.String(), `"scrollback": 0,`) || !toasted("已换回现在的设置") {
+	if d.Modified() || !strings.Contains(uitest.Text(d), `"scrollback": 0,`) || !toasted("已换回现在的设置") {
 		t.Fatalf("恢复后：改过 %v 提示 %q", d.Modified(), a.Toast)
 	}
 
 	// 没改过的跟着 ⌘= 变；⌥⌘S 也是套上
 	tt.Key(wui.Cmd, wui.KeyEqual)
 	wait("缩放", func() bool { return a.St.Settings.Zoom == 110 })
-	if !strings.Contains(d.Buf.String(), `"zoom": 110,`) || d.Modified() {
+	if !strings.Contains(uitest.Text(d), `"zoom": 110,`) || d.Modified() {
 		t.Fatal("没改过的设置文档没跟上 ⌘=")
 	}
 	replace(`"zoom": 110`, `"zoom": 150`)

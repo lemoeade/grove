@@ -17,6 +17,7 @@ import (
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/lsp"
 	"github.com/lemoeade/grove/internal/lsp/lsptest"
+	"github.com/lemoeade/grove/internal/uitest"
 )
 
 // lspShotExt 是假服务器“知道”、工作区里没有的一个文件（像模块缓存里的）：⌘T 和查找引用里有它，
@@ -72,9 +73,9 @@ func shotLSPEditor(t *testing.T, dir, lang string, dark bool) {
 		t.Fatal(err)
 	}
 	srv.Index(lsp.FileURI(ext), lspShotExt)
-	cur := d.St.Cursor()
+	cur := uitest.Cursor(d)
 	d.Buf.Edit(editor.Edit{Start: d.Buf.Len(), End: d.Buf.Len(), Text: sigSrcGed})
-	d.St.Select(cur, cur)
+	uitest.Select(d, cur, cur)
 	tt.Frame()
 
 	// 补全列表 + 文档
@@ -145,8 +146,8 @@ func shotLSPEditor(t *testing.T, dir, lang string, dark bool) {
 	srv.Progress("load", lsp.WorkDoneProgress{Kind: "end"})
 
 	// 查找引用（服务器的）
-	off := strings.Index(d.Buf.String(), "\tfoobar()") + 2
-	d.St.Select(off, off)
+	off := strings.Index(uitest.Text(d), "\tfoobar()") + 2
+	uitest.Select(d, off, off)
 	a.FindReferences(d, off)
 	wait("引用", func() bool { tt.Frame(); return a.Palette.Open && tt.HasText(" · "+lsp.Gopls) })
 	paletteShot(t, tt, dir, "lsp-refs-"+lang+".png")

@@ -9,6 +9,7 @@ import (
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
@@ -22,12 +23,12 @@ func TestStartPage(t *testing.T) {
 	alpha.Write("a.txt", "a2\n")
 	alpha.Write("new.txt", "n\n")
 	a, tt, wait := newUI(t, testutil.Workspace(t, alpha.Root), "")
-	a.St.BottomBar = false
+	uitest.SetBottomBar(a, false)
 	bareStartPage = false
 	t.Cleanup(func() { bareStartPage = true })
 	a.St.Recent = []string{filepath.Join(alpha.Root, "b.txt")}
 	a.RefreshRepo(a.Repos[0], app.WhyManual)
-	wait("仓库的状态", loaded(a))
+	wait("仓库的状态", uitest.AllLoaded(a))
 	tt.Frame()
 	for _, s := range []string{"有改动的文件", "最近打开", "打开文件…"} {
 		if !tt.HasText(s) {
@@ -78,11 +79,11 @@ func TestStartPageClickChange(t *testing.T) {
 	alpha.Commit("初始提交")
 	alpha.Write("a.txt", "a2\n")
 	a, tt, wait := newUI(t, testutil.Workspace(t, alpha.Root), "")
-	a.St.BottomBar = false
+	uitest.SetBottomBar(a, false)
 	bareStartPage = false
 	t.Cleanup(func() { bareStartPage = true })
 	a.RefreshRepo(a.Repos[0], app.WhyManual)
-	wait("仓库的状态", loaded(a))
+	wait("仓库的状态", uitest.AllLoaded(a))
 	tt.Frame()
 	mustClick(t, tt, "alpha/a.txt")
 	tt.Frame()
@@ -99,13 +100,13 @@ func TestStartPageClickChange(t *testing.T) {
 func TestStartPageThreeRepos(t *testing.T) {
 	_, beta, _, ws := testutil.ThreeRepos(t)
 	a, tt, wait := newUI(t, ws, "")
-	a.St.BottomBar = false
+	uitest.SetBottomBar(a, false)
 	bareStartPage = false
 	t.Cleanup(func() { bareStartPage = true })
 	for _, r := range a.Repos {
 		a.RefreshRepo(r, app.WhyManual)
 	}
-	wait("三个仓库的状态", loaded(a))
+	wait("三个仓库的状态", uitest.AllLoaded(a))
 	tt.Frame()
 	if !tt.HasText("有改动的文件") {
 		t.Fatalf("起始页上没有改动：%q", tt.Texts())
@@ -177,7 +178,7 @@ func TestScreenshotStartPage(t *testing.T) {
 	for _, r := range a.Repos {
 		a.RefreshRepo(r, app.WhyManual)
 	}
-	wait("两个仓库的状态和工作树", func() bool { return loaded(a)() && len(a.Repos[0].Worktrees) >= 1 })
+	wait("两个仓库的状态和工作树", func() bool { return uitest.AllLoaded(a)() && len(a.Repos[0].Worktrees) >= 1 })
 	a.ToggleWorktrees(a.Repos[0])
 	wait("工作树的状态", func() bool { return a.Repos[0].WtInfo != nil && !a.Repos[0].WtLoading })
 	writeShot(t, tt, dir, "start-page.png")

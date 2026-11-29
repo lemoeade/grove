@@ -11,6 +11,7 @@ import (
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/askpass"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
@@ -37,7 +38,7 @@ func TestCredDialogUI(t *testing.T) {
 	a, tt, wait := newUI(t, ws, t.TempDir())
 	r := a.Current()
 	a.RefreshRepo(r, app.WhyManual)
-	wait("git status", idle(r))
+	wait("git status", uitest.Idle(r))
 
 	out := filepath.Join(t.TempDir(), "got")
 	script := filepath.Join(t.TempDir(), "ask.sh")
@@ -59,7 +60,7 @@ printf '%s|%s\n' "$u" "$p" > '` + out + "'\n"
 	tt.Key(0, wui.KeyTab)
 	tt.Type("tok-123")
 	tt.Key(0, wui.KeyEnter)
-	wait("推送跑完", idle(r))
+	wait("推送跑完", uitest.Idle(r))
 	if b, err := os.ReadFile(out); err != nil || string(b) != "octo|tok-123\n" {
 		t.Fatalf("git 拿到 %q %v", b, err)
 	}
@@ -123,10 +124,10 @@ func TestScreenshotCredClone(t *testing.T) {
 	a, tt, wait := newUI(t, ws, t.TempDir())
 	tt.SetScale(2)
 	tt.SetTitleBar(shotBar)
-	a.St.BottomBar = false
+	uitest.SetBottomBar(a, false)
 	r := a.Current()
 	a.RefreshRepo(r, app.WhyManual)
-	wait("git status", idle(r))
+	wait("git status", uitest.Idle(r))
 	old := app.ReadClipboard
 	app.ReadClipboard = func() string { return "https://github.com/octo/hello-world.git" }
 	t.Cleanup(func() { app.ReadClipboard = old })

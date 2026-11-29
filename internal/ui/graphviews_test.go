@@ -13,6 +13,7 @@ import (
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 )
 
 // 搜索结果画圆点；"所有仓库"不画提交图，画仓库圆点。
@@ -112,8 +113,8 @@ func TestAllHistGraphRows(t *testing.T) {
 	for _, r := range a.Repos {
 		a.RefreshRepo(r, app.WhyManual)
 	}
-	wait("状态", func() bool { return idle(a.Repos[0])() && idle(a.Repos[1])() })
-	if !a.St.RightBar {
+	wait("状态", func() bool { return uitest.Idle(a.Repos[0])() && uitest.Idle(a.Repos[1])() })
+	if !uitest.RightBar(a) {
 		a.Exec("view.right")
 	}
 	a.SetHistAll(true)
@@ -183,8 +184,8 @@ func TestSearchGraphLinks(t *testing.T) {
 	for _, r := range a.Repos {
 		a.RefreshRepo(r, app.WhyManual)
 	}
-	wait("状态", func() bool { return idle(a.Repos[0])() && idle(a.Repos[1])() })
-	if !a.St.RightBar {
+	wait("状态", func() bool { return uitest.Idle(a.Repos[0])() && uitest.Idle(a.Repos[1])() })
+	if !uitest.RightBar(a) {
 		a.Exec("view.right")
 	}
 	ai := slices.IndexFunc(a.Repos, func(r *app.Repo) bool { return r.Name == "alpha" })

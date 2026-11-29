@@ -14,6 +14,7 @@ import (
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
@@ -48,7 +49,7 @@ func TestTreeMultiSelect(t *testing.T) {
 	}
 	ra, rb, rc := a.Repos[0], a.Repos[1], a.Repos[2]
 	wait("三个仓库的文件", func() bool {
-		return loaded(a)() && ra.Files.Loaded && tt.HasText("notes.md") && tt.HasText("beta.go") && tt.HasText("gamma.md")
+		return uitest.AllLoaded(a)() && ra.Files.Loaded && tt.HasText("notes.md") && tt.HasText("beta.go") && tt.HasText("gamma.md")
 	})
 	a.ToggleDir(ra, "docs")
 	wait("docs 展开", func() bool { return tt.HasText("x.md") })

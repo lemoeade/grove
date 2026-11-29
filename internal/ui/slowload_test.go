@@ -9,6 +9,7 @@ import (
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 )
 
 // 预览标签换成一个读得慢的文件（这里是还没人写的命名管道）："读取中…"只在 SlowLoad（读了约 150 ms 还没读完）时画，
@@ -24,7 +25,7 @@ func TestLoadingOnlyWhenSlow(t *testing.T) {
 	a, tt, wait := newUI(t, testutil.Workspace(t, r.Root), "")
 	repo := a.Repos[0]
 	a.RefreshRepo(repo, app.WhyManual)
-	wait("git status", idle(repo))
+	wait("git status", uitest.Idle(repo))
 	first := a.OpenFile(repo, "a.txt", false)
 	wait("读文件", func() bool { return !first.Loading && first.Buf != nil })
 	tt.Frame()

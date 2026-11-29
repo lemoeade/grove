@@ -17,6 +17,7 @@ import (
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
@@ -35,7 +36,7 @@ func filesUI(t *testing.T, ws string, want string) (*app.App, *wui.Tester, func(
 	a.ShowSidebar(workspace.ModeFiles)
 	a.RefreshRepo(r, app.WhyManual)
 	a.EnsureFiles(r)
-	wait("文件树", func() bool { return idle(r)() && r.Files.Loaded && tt.HasText(want) })
+	wait("文件树", func() bool { return uitest.Idle(r)() && r.Files.Loaded && tt.HasText(want) })
 	return a, tt, wait
 }
 
@@ -85,7 +86,7 @@ func TestTreeDragMove(t *testing.T) {
 	}
 	wait("树里 lib 展开、选中移过去的", func() bool {
 		row, ok := a.TreeRowAt(a.FileSel)
-		return idle(r)() && ok && row.Path == "lib/u.txt" && tt.HasText("x.txt")
+		return uitest.Idle(r)() && ok && row.Path == "lib/u.txt" && tt.HasText("x.txt")
 	})
 
 	// 拖到仓库行：回到仓库根（它已经选中了）
@@ -94,7 +95,7 @@ func TestTreeDragMove(t *testing.T) {
 	if !exists(filepath.Join(root, "u.txt")) {
 		t.Fatal("拖到仓库行没移到仓库根")
 	}
-	wait("树里", func() bool { return idle(r)() && r.Files.Has("u.txt") })
+	wait("树里", func() bool { return uitest.Idle(r)() && r.Files.Has("u.txt") })
 
 	// 目录：先问，点"移动"才移
 	chooseRow(t, a, tt, "docs")
@@ -106,7 +107,7 @@ func TestTreeDragMove(t *testing.T) {
 	if a.ConfirmOpen || !exists(filepath.Join(root, "lib", "docs", "n.md")) {
 		t.Fatal("点了移动没移")
 	}
-	wait("树里", func() bool { return idle(r)() && r.Files.Has("lib/docs/n.md") })
+	wait("树里", func() bool { return uitest.Idle(r)() && r.Files.Has("lib/docs/n.md") })
 
 	// 从访达拖到目录行上：先问，点"复制"才复制
 	out := t.TempDir()
@@ -119,7 +120,7 @@ func TestTreeDragMove(t *testing.T) {
 		t.Fatalf("访达拖来的没先问：%+v", a.Confirm)
 	}
 	mustClickRow(t, tt, "复制")
-	wait("复制进来", func() bool { return idle(r)() && r.Files.Has("lib/z.txt") })
+	wait("复制进来", func() bool { return uitest.Idle(r)() && r.Files.Has("lib/z.txt") })
 	if !exists(filepath.Join(out, "z.txt")) {
 		t.Error("复制把原来的拿走了")
 	}
@@ -298,16 +299,16 @@ func TestOutlinePanel(t *testing.T) {
 
 	// 光标跟随：挪到"小节"下面那段正文里，选中"小节"；收起"第二节"后再挪回来，选中"第二节"
 	end := d.Buf.Len()
-	d.St.Select(end, end)
+	uitest.Select(d, end, end)
 	tt.Frame()
 	tt.Frame()
 	if d.OutlineSel != 3 {
 		t.Fatalf("光标在小节里，选中 %d", d.OutlineSel)
 	}
 	st.Open.Remove(d.OutlineSyms.Flat[2].Key)
-	d.St.Select(0, 0)
+	uitest.Select(d, 0, 0)
 	tt.Frame()
-	d.St.Select(end, end)
+	uitest.Select(d, end, end)
 	tt.Frame()
 	tt.Frame()
 	if d.OutlineSel != 2 || tt.HasText("小节") {
@@ -342,7 +343,7 @@ func TestTidySave(t *testing.T) {
 	d := a.OpenFile(r, "t.txt", true)
 	wait("读好", func() bool { return d.Buf != nil })
 	mustClickRow(t, tt, "编辑 t.txt")
-	d.St.Select(5, 5) // 第二行的 b 后面
+	uitest.Select(d, 5, 5) // 第二行的 b 后面
 	tt.Type("!")
 	tt.Frame()
 	tt.Key(wui.Cmd, wui.KeyS)
@@ -351,5 +352,5 @@ func TestTidySave(t *testing.T) {
 		t.Fatalf("⌘S 整理后：%q", got)
 	}
 	mustText(t, tt, "已保存 t.txt · 整理了 2 行")
-	wait("保存后", idle(r))
+	wait("保存后", uitest.Idle(r))
 }

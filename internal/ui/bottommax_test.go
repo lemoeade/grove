@@ -10,6 +10,7 @@ import (
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 )
 
 // 最大化底栏（⇧⌘J）：底栏占掉编辑区那块（终端在下面是高度、在右边是宽度），主区和拖条不画；
@@ -19,7 +20,7 @@ func TestBottomMaximize(t *testing.T) {
 	a, tt, wait := newUI(t, ws, "")
 	r := a.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
-	wait("git status", idle(r))
+	wait("git status", uitest.Idle(r))
 	a.OpenFile(r, "a.txt", true)
 	wait("a.txt", func() bool { return !a.CurrentDoc().Loading })
 	tt.Frame()
@@ -80,7 +81,7 @@ func TestBottomMaximize(t *testing.T) {
 	tt.Frame()
 	tt.Key(wui.Cmd, wui.KeyJ)
 	tt.Frame()
-	if a.BottomMaxed() || !a.St.BottomBar {
+	if a.BottomMaxed() || !uitest.BottomBar(a) {
 		t.Fatal("关掉再打开底栏应是普通高度")
 	}
 	// 底栏关着时执行：打开并直接最大化
@@ -88,7 +89,7 @@ func TestBottomMaximize(t *testing.T) {
 	tt.Frame()
 	tt.Key(wui.Cmd|wui.Shift, wui.KeyJ)
 	tt.Frame()
-	if !a.St.BottomBar || !a.BottomMaxed() {
+	if !uitest.BottomBar(a) || !a.BottomMaxed() {
 		t.Fatal("底栏关着时 ⇧⌘J 应打开并最大化")
 	}
 	a.Exec("view.maximizeBottom")

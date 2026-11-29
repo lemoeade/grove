@@ -7,6 +7,7 @@ import (
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
@@ -22,16 +23,17 @@ func TestSelectedRowStates(t *testing.T) {
 	a, tt, wait := newUI(t, testutil.Workspace(t, r0.Root), "")
 	const scale = 2
 	tt.SetScale(scale)
-	a.St.BottomBar, a.St.RightBar = false, false
+	uitest.SetBottomBar(a, false)
+	uitest.SetRightBar(a, false)
 	a.St.Settings.Look, a.St.Settings.Backdrop = "grove", "flat" // 三档淡填充是 Grove 风格的；VS Code 风格照它的颜色（TestVSListSelection）
 	a.St.Settings.Accent = "blue"                                // 量活动选中带不带强调色的色相；默认的黑没有色相（TestSoftFillsNeutral）
 	r := a.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
 	a.ShowSidebar(workspace.ModeFiles)
 	a.EnsureFiles(r)
-	wait("文件树", func() bool { return idle(r)() && r.Files.Loaded && tt.HasText("zz.txt") })
+	wait("文件树", func() bool { return uitest.Idle(r)() && r.Files.Loaded && tt.HasText("zz.txt") })
 	d := a.OpenFile(r, "main.go", true)
-	wait("读好", func() bool { return d.Buf != nil && !d.Loading })
+	wait("读好", func() bool { return uitest.Ready(d) })
 	a.Reveal(r, "main.go")
 	wait("选中 main.go", func() bool { row, ok := a.TreeRowAt(a.FileSel); return ok && row.Path == "main.go" })
 

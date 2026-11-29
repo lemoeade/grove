@@ -10,6 +10,7 @@ import (
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
@@ -57,9 +58,10 @@ func TestTerminalLinks(t *testing.T) {
 	_, ws := testutil.TempRepo(t)
 	a, tt, wait := newUI(t, ws, "")
 	r := a.Repos[0]
-	a.St.BottomBar, a.BottomTab = true, app.BottomTerminal
+	uitest.SetBottomBar(a, true)
+	a.BottomTab = app.BottomTerminal
 	a.RefreshRepo(r, app.WhyManual)
-	wait("git status", idle(r))
+	wait("git status", uitest.Idle(r))
 	term := activeTerm(t, a)
 	testutil.WaitTermReady(t, tt, term, 400*time.Millisecond, 15*time.Second)
 	view, ok := tt.Find("Terminal")

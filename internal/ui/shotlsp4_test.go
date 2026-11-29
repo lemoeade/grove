@@ -12,6 +12,7 @@ import (
 	"github.com/lemoeade/grove/internal/lsp"
 	"github.com/lemoeade/grove/internal/lsp/lsptest"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
@@ -96,7 +97,7 @@ func shotLSPSettings(t *testing.T, dir, lang string, dark bool) {
 	a.Toast = ""
 	open := func(r *app.Repo, rel string) {
 		d := a.OpenFile(r, rel, true)
-		wait("读好 "+rel, func() bool { tt.Frame(); return d.Buf != nil && !d.Loading })
+		wait("读好 "+rel, func() bool { tt.Frame(); return uitest.Ready(d) })
 	}
 	for _, r := range a.Repos {
 		open(r, "x.zz")
@@ -170,7 +171,7 @@ func shotLSPFailed(t *testing.T, dir, lang string) {
 	a.St.Settings.LangServers = map[string]workspace.LangServer{lsp.Gopls: {On: true, Cmd: "gopls -rpc.tracee"}}
 	a.SettingsChanged()
 	d := a.OpenFile(a.RepoFor(alpha.Root), "a.go", true)
-	wait("读好 a.go", func() bool { tt.Frame(); return d.Buf != nil && !d.Loading })
+	wait("读好 a.go", func() bool { tt.Frame(); return uitest.Ready(d) })
 	wait("出错", func() bool { tt.Frame(); return lspServerInfo(a, lsp.Gopls).State == lsp.Failed })
 	st := lspShotTester(t, a, 560, false)
 	mustClick(t, st, i18n.Tf("展开 %s", lsp.Gopls))
@@ -194,7 +195,7 @@ func shotLSPRuff(t *testing.T, dir, lang string) {
 	a.St.Settings.LangServers = map[string]workspace.LangServer{lsp.TyServer: {On: true}, lsp.Ruff: {On: true}}
 	a.SettingsChanged()
 	d := a.OpenFile(a.RepoFor(alpha.Root), "a.py", true)
-	wait("读好 a.py", func() bool { tt.Frame(); return d.Buf != nil && !d.Loading })
+	wait("读好 a.py", func() bool { tt.Frame(); return uitest.Ready(d) })
 	wait("两个都就绪、各报一条", func() bool {
 		tt.Frame()
 		st := a.LSPStatuses()

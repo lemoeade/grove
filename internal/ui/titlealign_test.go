@@ -10,6 +10,7 @@ import (
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
@@ -105,7 +106,7 @@ func TestTitleBarAlign(t *testing.T) {
 	a.St.Settings.Look = "grove" // 卡片之间的缝是 Grove 风格的
 	r := a.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
-	wait("git status", idle(r))
+	wait("git status", uitest.Idle(r))
 	a.OpenFile(r, "a.txt", true)
 	wait("a.txt", func() bool { d := a.CurrentDoc(); return d != nil && d.Buf != nil })
 	a.Exec("view.git")
@@ -196,10 +197,11 @@ func TestStatusBarEdges(t *testing.T) {
 	a.St.Settings.Look = "grove" // 卡片之间的缝是 Grove 风格的
 	r := a.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
-	wait("git status", idle(r))
+	wait("git status", uitest.Idle(r))
 	a.OpenFile(r, "a.txt", true)
 	wait("a.txt", func() bool { d := a.CurrentDoc(); return d != nil && d.Buf != nil })
-	a.St.Sidebar, a.St.RightBar = true, true
+	uitest.SetSidebar(a, true)
+	uitest.SetRightBar(a, true)
 	tt.Frame()
 	find := func(s string) wui.Rect {
 		t.Helper()
@@ -228,7 +230,8 @@ func TestStatusBarEdges(t *testing.T) {
 	if graph := find(app.Tip("关闭右栏", "view.right")); right.X+right.W != graph.X+graph.W || graph.X+graph.W != w-statusPadR {
 		t.Errorf("状态栏右边到 %.1f，右栏里的关闭按钮到 %.1f", right.X+right.W, graph.X+graph.W)
 	}
-	a.St.Sidebar, a.St.RightBar = false, false
+	uitest.SetSidebar(a, false)
+	uitest.SetRightBar(a, false)
 	tt.Frame()
 	if l, r := find("所有仓库：未暂存 2"), find("有未提交的改动"); l.X != left.X || r.X+r.W != right.X+right.W {
 		t.Errorf("侧栏、右栏关掉以后状态栏两头跳了：%.1f–%.1f，原来 %.1f–%.1f", l.X, r.X+r.W, left.X, right.X+right.W)

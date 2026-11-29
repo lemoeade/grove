@@ -12,6 +12,7 @@ import (
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 )
 
 // 正文拆成一条条：列表项、段落各一条，折行接回去，末尾的尾注不要。
@@ -75,8 +76,8 @@ func histUI(t *testing.T, repo *testutil.Repo, commits int) (*app.App, *wui.Test
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
 	r := a.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
-	wait("git status", idle(r))
-	if !a.St.RightBar {
+	wait("git status", uitest.Idle(r))
+	if !uitest.RightBar(a) {
 		a.Exec("view.right")
 	}
 	wait("历史", func() bool { return r.Hist.Loaded && !r.Hist.Loading && len(r.Hist.Commits) == commits })

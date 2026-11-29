@@ -11,6 +11,7 @@ import (
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
@@ -24,7 +25,7 @@ func TestChangeRowActions(t *testing.T) {
 	for _, r := range a.Repos {
 		a.RefreshRepo(r, app.WhyManual)
 	}
-	wait("git status", loaded(a))
+	wait("git status", uitest.AllLoaded(a))
 	tt.Frame()
 	ra, rb := a.Repos[0], a.Repos[1]
 	hover := func(s string) {
@@ -78,7 +79,7 @@ func TestChangeRowActions(t *testing.T) {
 	sel := a.GitSel
 	hover("alpha.txt")
 	mustClick(t, tt, "暂存")
-	wait("暂存", func() bool { return idle(ra)() && kindOf(ra, "alpha.txt") == git.Staged })
+	wait("暂存", func() bool { return uitest.Idle(ra)() && kindOf(ra, "alpha.txt") == git.Staged })
 	tt.Frame()
 	if len(a.Docs) != 0 || a.GitSel != sel {
 		t.Errorf("点暂存开了 %d 个标签、选中 %d → %d", len(a.Docs), sel, a.GitSel)
@@ -86,7 +87,7 @@ func TestChangeRowActions(t *testing.T) {
 	hover("alpha.txt")
 	buttons("已暂存的行", []string{"在编辑器中打开", "取消暂存"}, []string{"暂存", "丢弃改动…", "删除文件…"})
 	mustClick(t, tt, "取消暂存")
-	wait("取消暂存", func() bool { return idle(ra)() && kindOf(ra, "alpha.txt") == git.Unstaged })
+	wait("取消暂存", func() bool { return uitest.Idle(ra)() && kindOf(ra, "alpha.txt") == git.Unstaged })
 	if len(a.Docs) != 0 {
 		t.Errorf("点取消暂存开了 %d 个标签", len(a.Docs))
 	}
@@ -96,7 +97,7 @@ func TestChangeRowActions(t *testing.T) {
 	mustClick(t, tt, "丢弃改动…")
 	mustText(t, tt, "丢弃 alpha.txt 的改动？")
 	mustClick(t, tt, "丢弃")
-	wait("丢弃", func() bool { return idle(ra)() && kindOf(ra, "alpha.txt") == git.InCommit })
+	wait("丢弃", func() bool { return uitest.Idle(ra)() && kindOf(ra, "alpha.txt") == git.InCommit })
 	if got := read("alpha.txt"); got != "一\n二\n三\n" {
 		t.Errorf("丢弃后 alpha.txt=%q", got)
 	}
@@ -118,7 +119,7 @@ func TestChangeRowActions(t *testing.T) {
 	buttons("多选里的行", []string{"暂存 2 项", "丢弃 2 项改动…"}, []string{"暂存"})
 	mustClick(t, tt, "暂存 2 项")
 	wait("暂存两项", func() bool {
-		return idle(ra)() && idle(rb)() && kindOf(ra, "notes.md") == git.Staged && kindOf(rb, "beta.go") == git.Staged
+		return uitest.Idle(ra)() && uitest.Idle(rb)() && kindOf(ra, "notes.md") == git.Staged && kindOf(rb, "beta.go") == git.Staged
 	})
 
 	// 键盘：选中一行（列表有键盘），不悬停也出按钮；空格切换暂存
@@ -131,7 +132,7 @@ func TestChangeRowActions(t *testing.T) {
 	tt.Frame()
 	buttons("键盘选中的行", []string{"取消暂存"}, nil)
 	tt.Key(0, wui.KeySpace)
-	wait("空格取消暂存", func() bool { return idle(rb)() && kindOf(rb, "beta.go") == git.Unstaged })
+	wait("空格取消暂存", func() bool { return uitest.Idle(rb)() && kindOf(rb, "beta.go") == git.Unstaged })
 	tt.Frame()
 	if rows := a.GitRows(); a.GitSel < 0 || a.GitSel >= len(rows) {
 		t.Errorf("空格之后没有选中了: %d", a.GitSel)
@@ -142,7 +143,7 @@ func TestChangeRowActions(t *testing.T) {
 	}
 	tt.Frame()
 	tt.Key(0, wui.KeySpace)
-	wait("空格暂存", func() bool { return idle(rb)() && kindOf(rb, "beta.go") == git.Staged })
+	wait("空格暂存", func() bool { return uitest.Idle(rb)() && kindOf(rb, "beta.go") == git.Staged })
 
 	// ⌘⌫：先问（取消不动）
 	tt.Frame()
@@ -151,7 +152,7 @@ func TestChangeRowActions(t *testing.T) {
 	}
 	tt.Frame()
 	tt.Key(0, wui.KeySpace)
-	wait("空格取消暂存", func() bool { return idle(rb)() && kindOf(rb, "beta.go") == git.Unstaged })
+	wait("空格取消暂存", func() bool { return uitest.Idle(rb)() && kindOf(rb, "beta.go") == git.Unstaged })
 	tt.Frame()
 	if err := clickRow(tt, "beta.go"); err != nil {
 		t.Fatal(err)
@@ -201,7 +202,7 @@ func TestScreenshotRowActions(t *testing.T) {
 	tt.SetTitleBar(shotBar)
 	r := a.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
-	wait("git status", idle(r))
+	wait("git status", uitest.Idle(r))
 	a.St.SidebarW = 300
 	for _, dark := range []bool{false, true} {
 		tt.SetDark(dark)

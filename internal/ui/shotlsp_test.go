@@ -14,6 +14,7 @@ import (
 	"github.com/lemoeade/grove/internal/lsp"
 	"github.com/lemoeade/grove/internal/lsp/lsptest"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 )
 
 // TestScreenshotLSP 是语言服务器那几样的截图（WORKBENCH_SHOT=目录 时才跑），用进程内的假服务器：
@@ -64,7 +65,7 @@ func shotLSP(t *testing.T, dir, lang string, cfg lsptest.Config, states ...strin
 	lspOn(t, a, lsp.Gopls, lsp.TSServer)
 	ra := a.RepoFor(alpha.Root)
 	d := a.OpenFile(ra, "a.go", true)
-	wait("读好 a.go", func() bool { return d.Buf != nil && !d.Loading })
+	wait("读好 a.go", func() bool { return uitest.Ready(d) })
 	for _, state := range states {
 		want := map[string]lsp.State{"ready": lsp.Ready, "starting": lsp.Starting, "failed": lsp.Failed}[state]
 		label := lspStatusLabel(app.LSPServerInfo{Name: lsp.Gopls, State: want})
@@ -75,7 +76,7 @@ func shotLSP(t *testing.T, dir, lang string, cfg lsptest.Config, states ...strin
 		return
 	}
 	x := a.OpenFile(ra, "x.ts", true)
-	wait("读好 x.ts", func() bool { return x.Buf != nil && !x.Loading })
+	wait("读好 x.ts", func() bool { return uitest.Ready(x) })
 	missing := lspStatusLabel(app.LSPServerInfo{Name: lsp.TSServer, State: lsp.Missing})
 	wait(missing, func() bool { tt.Frame(); return shown(tt, missing) })
 	statusShot(t, tt, dir, "lsp-status-"+lang+"-missing.png")

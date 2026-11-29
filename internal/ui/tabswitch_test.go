@@ -6,6 +6,7 @@ import (
 	wui "github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 )
 
 // 编辑器标签切换（#19）：三个仓库各开一个文件，⇧⌘] / ⇧⌘[ 和 ⌥⌘→ / ⌥⌘← 按标签条顺序走、到头绕回；
@@ -13,7 +14,7 @@ import (
 func TestEditorTabSwitch(t *testing.T) {
 	alpha, beta, gamma, ws := testutil.ThreeRepos(t)
 	a, tt, wait := termUI(t, ws, termState(t, true))
-	wait("读完状态", loaded(a))
+	wait("读完状态", uitest.AllLoaded(a))
 	for _, f := range []struct {
 		root, rel string
 	}{{alpha.Root, "alpha.txt"}, {beta.Root, "beta.go"}, {gamma.Root, "gamma.md"}} {

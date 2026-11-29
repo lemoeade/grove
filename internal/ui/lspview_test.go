@@ -14,6 +14,7 @@ import (
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/lsp"
 	"github.com/lemoeade/grove/internal/lsp/lsptest"
+	"github.com/lemoeade/grove/internal/uitest"
 )
 
 // lspViewCompls 是这几个测试和截图用的补全表：函数（带文档）、字段、方法、接口、常量、弃用的。
@@ -33,7 +34,7 @@ func rectsMeet(x, y wui.Rect) bool {
 // caretRect 是 d 的光标那个字在窗口里的框。
 func caretRect(t *testing.T, d *docs.Doc) wui.Rect {
 	t.Helper()
-	p := d.Buf.Pos(d.St.Cursor())
+	p := d.Buf.Pos(uitest.Cursor(d))
 	box, ok := d.Ed.CharBox(p.Line, p.Col)
 	if !ok {
 		t.Fatal("光标不在视图里")
@@ -127,9 +128,9 @@ func TestLSPGedCompletionDoc(t *testing.T) {
 // 语言服务器关着时补全列表和以前一样：没有文档那块，记号是 ab / {}。
 func TestGedCompletionPlainWithoutLSP(t *testing.T) {
 	_, tt, d, _, _ := openGedFile(t)
-	at := strings.Index(d.Buf.String(), "\tfoobar()\n") + len("\tfoobar()")
+	at := strings.Index(uitest.Text(d), "\tfoobar()\n") + len("\tfoobar()")
 	d.Buf.Edit(editor.Edit{Start: at, End: at, Text: "\n\t"})
-	d.St.Select(at+2, at+2)
+	uitest.Select(d, at+2, at+2)
 	tt.Frame()
 	tt.Type("f")
 	tt.Type("o")
@@ -152,9 +153,9 @@ const sigSrcGed = "\nfunc add(a, b int) int {\n\treturn a + b\n}\n"
 // 补全列表也开着时两个不重叠。
 func TestLSPGedSignatureCard(t *testing.T) {
 	a, tt, d, wait, _ := gedLSPFile(t, lsptest.Config{Completions: lspViewCompls, Overloads: true})
-	cur := d.St.Cursor()
+	cur := uitest.Cursor(d)
 	d.Buf.Edit(editor.Edit{Start: d.Buf.Len(), End: d.Buf.Len(), Text: sigSrcGed})
-	d.St.Select(cur, cur)
+	uitest.Select(d, cur, cur)
 	tt.Frame()
 	for _, s := range []string{"add", "(", "1", ","} {
 		tt.Type(s)

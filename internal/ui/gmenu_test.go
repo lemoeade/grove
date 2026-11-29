@@ -12,6 +12,7 @@ import (
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
@@ -399,11 +400,11 @@ func TestGroveMenuGivesFocusBack(t *testing.T) {
 func TestCtxMenuByKey(t *testing.T) {
 	_, _, _, ws := testutil.ThreeRepos(t)
 	a, tt, wait := newUI(t, ws, t.TempDir())
-	a.St.BottomBar = false
+	uitest.SetBottomBar(a, false)
 	for _, r := range a.Repos {
 		a.RefreshRepo(r, app.WhyManual)
 	}
-	wait("三个仓库的状态", loaded(a))
+	wait("三个仓库的状态", uitest.AllLoaded(a))
 	wait("alpha 的历史", func() bool { return tt.HasText("alpha 2") })
 
 	for _, key := range []struct {
@@ -451,7 +452,7 @@ func TestGroveMenuShots(t *testing.T) {
 	tt, a := k.tt, k.a
 	r := k.repo("alpha")
 	d := a.OpenFile(r, "dirty.go", true)
-	k.wait("读好", func() bool { return d.Buf != nil && !d.Loading })
+	k.wait("读好", func() bool { return uitest.Ready(d) })
 	a.ShowSidebar(workspace.ModeGit)
 	tt.Frame()
 	tt.Frame()

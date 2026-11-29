@@ -7,6 +7,7 @@ import (
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 )
 
 // Git 栏每个仓库的段头上各有一组拉取 / 推送按钮，只作用于那个仓库（本地 bare 仓库当远端）：
@@ -28,13 +29,13 @@ func TestGitBarSyncButtons(t *testing.T) {
 	brB := rb.Git("branch", "--show-current")
 
 	a, tt, wait := newUI(t, ws, "")
-	a.St.BottomBar = false
+	uitest.SetBottomBar(a, false)
 	alpha, beta, gamma := a.Repos[0], a.Repos[1], a.Repos[2]
 	a.Exec("view.git")
 	for _, r := range a.Repos {
 		a.RefreshRepo(r, app.WhyManual)
 	}
-	wait("三个仓库的状态", loaded(a))
+	wait("三个仓库的状态", uitest.AllLoaded(a))
 	tt.Frame()
 
 	for _, s := range []string{"拉取 alpha", "推送 alpha", "拉取 beta", "推送 beta", "拉取 gamma", "推送 gamma", "↑1"} {
@@ -73,7 +74,7 @@ func TestGitBarSyncButtons(t *testing.T) {
 	if a.Current() != alpha {
 		t.Errorf("点了 alpha 的推送，当前仓库是 %s", a.Current().Name)
 	}
-	wait("推送 alpha", func() bool { return idle(alpha)() && alpha.Status.Ahead == 0 })
+	wait("推送 alpha", func() bool { return uitest.Idle(alpha)() && alpha.Status.Ahead == 0 })
 	if got, head := testutil.GitOut(t, bareA, "rev-parse", brA), ra.Git("rev-parse", "HEAD"); got != head {
 		t.Fatalf("推送后远端 %s，本地 %s", got, head)
 	}
@@ -84,18 +85,18 @@ func TestGitBarSyncButtons(t *testing.T) {
 	// 回退一个提交：落后 1，"↓1"，点拉取追上
 	ra.Git("reset", "-q", "--hard", "HEAD~1")
 	a.RefreshRepo(alpha, app.WhyManual)
-	wait("alpha 落后 1", func() bool { return idle(alpha)() && alpha.Status.Behind == 1 })
+	wait("alpha 落后 1", func() bool { return uitest.Idle(alpha)() && alpha.Status.Behind == 1 })
 	tt.Frame()
 	mustText(t, tt, "↓1")
 	mustClick(t, tt, "拉取 alpha")
-	wait("拉取 alpha", func() bool { return idle(alpha)() && alpha.Status.Behind == 0 })
+	wait("拉取 alpha", func() bool { return uitest.Idle(alpha)() && alpha.Status.Behind == 0 })
 	if got, head := testutil.GitOut(t, bareA, "rev-parse", brA), ra.Git("rev-parse", "HEAD"); got != head {
 		t.Fatalf("拉取后本地 %s，远端 %s", head, got)
 	}
 
 	// 推送 beta：没上游，推到 origin 并设上游
 	mustClick(t, tt, "推送 beta")
-	wait("推送 beta", func() bool { return idle(beta)() && app.Upstream(beta) != "" })
+	wait("推送 beta", func() bool { return uitest.Idle(beta)() && app.Upstream(beta) != "" })
 	if got, head := testutil.GitOut(t, bareB, "rev-parse", brB), rb.Git("rev-parse", "HEAD"); got != head {
 		t.Fatalf("beta 推送后远端 %s，本地 %s", got, head)
 	}

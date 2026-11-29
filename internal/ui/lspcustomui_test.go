@@ -12,6 +12,7 @@ import (
 	"github.com/lemoeade/grove/internal/lsp"
 	"github.com/lemoeade/grove/internal/lsp/lsptest"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 )
 
 // hasSub 是 tt 上有一段字含着 s。
@@ -95,7 +96,7 @@ func TestLSPCustomSettingsPage(t *testing.T) {
 	// 打开两个仓库的 .zz：每个仓库一个进程，各一行
 	for i, rel := range []string{"x.zz", "y.zz"} {
 		d := a.OpenFile(a.Repos[i], rel, true)
-		wait("读好", func() bool { tt.Frame(); return d.Buf != nil && !d.Loading })
+		wait("读好", func() bool { tt.Frame(); return uitest.Ready(d) })
 	}
 	until("两个进程", func() bool { return len(sp.Named("zzls")) == 2 })
 	until("行头写两个进程", func() bool { return st.HasText(i18n.Tn("运行中 · %d 个进程", 2)) })

@@ -16,6 +16,7 @@ import (
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
@@ -29,7 +30,7 @@ func TestWorkbenchView(t *testing.T) {
 	}
 	a, tt, wait := newUI(t, workspace.DefaultPath, "")
 	a.Start()
-	wait("读完所有仓库", loaded(a))
+	wait("读完所有仓库", uitest.AllLoaded(a))
 	if len(a.Repos) != 5 {
 		t.Fatalf("有 %d 个仓库，期望 5 个", len(a.Repos))
 	}
@@ -67,8 +68,8 @@ func TestWorkbenchView(t *testing.T) {
 	// Git 栏里点第一项未暂存的变更 → 预览 Diff 标签
 	tt.Key(wui.Cmd|wui.Shift, wui.KeyG)
 	tt.Frame()
-	if a.St.SidebarMode != workspace.ModeGit {
-		t.Fatalf("⇧⌘G 没切到 Git 栏: %q", a.St.SidebarMode)
+	if uitest.SidebarMode(a) != workspace.ModeGit {
+		t.Fatalf("⇧⌘G 没切到 Git 栏: %q", uitest.SidebarMode(a))
 	}
 	i := slices.IndexFunc(repo.Status.Changes, func(c git.Change) bool { return c.Kind == git.Unstaged })
 	ch := repo.Status.Changes[i]
@@ -91,20 +92,20 @@ func TestWorkbenchView(t *testing.T) {
 	// 在标签条上：图标是现在的样子，点了换；"只看改动附近"是开关
 	scope := app.Tip(i18n.T("只看改动附近"), "diff.full")
 	mustClick(t, tt, app.Tip(i18n.T("并排，点了换成统一"), "diff.unified"))
-	if !a.St.Unified {
+	if !uitest.Unified(a) {
 		t.Errorf("切换统一视图失败")
 	}
 	mustClick(t, tt, app.Tip(i18n.T("统一，点了换成并排"), "diff.unified"))
-	if a.St.Unified {
+	if uitest.Unified(a) {
 		t.Errorf("切回并排失败")
 	}
 	mustClick(t, tt, scope)
-	if !a.St.FullDiff || !d.DiffSt.ExpandUnchanged {
-		t.Errorf("切换全文失败: full=%v expand=%v", a.St.FullDiff, d.DiffSt.ExpandUnchanged)
+	if !uitest.FullDiff(a) || !d.DiffSt.ExpandUnchanged {
+		t.Errorf("切换全文失败: full=%v expand=%v", uitest.FullDiff(a), d.DiffSt.ExpandUnchanged)
 	}
 	mustClick(t, tt, scope)
-	if a.St.FullDiff || d.DiffSt.ExpandUnchanged {
-		t.Errorf("切回局部失败: full=%v expand=%v", a.St.FullDiff, d.DiffSt.ExpandUnchanged)
+	if uitest.FullDiff(a) || d.DiffSt.ExpandUnchanged {
+		t.Errorf("切回局部失败: full=%v expand=%v", uitest.FullDiff(a), d.DiffSt.ExpandUnchanged)
 	}
 
 	// 右栏默认开着，会自己读当前仓库的 git log

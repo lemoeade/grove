@@ -7,6 +7,7 @@ import (
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 )
 
 // 灰着的 Git 操作写明原因：和 origin 一致时"更多 git 操作"菜单里推送灰着、标签后面括着原因，推送按钮的提示也是；
@@ -25,7 +26,7 @@ func TestGitWhyMenus(t *testing.T) {
 	a.UseRepo(r)
 	a.Exec("view.git")
 	a.RefreshRepo(r, app.WhyManual)
-	wait("状态", idle(r))
+	wait("状态", uitest.Idle(r))
 	tt.Frame()
 
 	mustClickRow(t, tt, "Git 操作")
@@ -44,7 +45,7 @@ func TestGitWhyMenus(t *testing.T) {
 	repo.Write("b.txt", "b\n")
 	repo.Commit("ahead")
 	a.RefreshRepo(r, app.WhyManual)
-	wait("领先", func() bool { return idle(r)() && r.Status.Ahead == 1 })
+	wait("领先", func() bool { return uitest.Idle(r)() && r.Status.Ahead == 1 })
 	tt.Frame()
 	mustClickRow(t, tt, "Git 操作")
 	if menu := menuWithWhy(t, tt, a); !slices.Contains(menu, "推送") {
@@ -53,7 +54,7 @@ func TestGitWhyMenus(t *testing.T) {
 	// 菜单开着时别人（另一个 agent）推了：刷新成和 origin 一致
 	repo.Git("push", "-q")
 	a.RefreshRepo(r, app.WhyManual)
-	wait("一致", func() bool { return idle(r)() && r.Status.Ahead == 0 })
+	wait("一致", func() bool { return uitest.Idle(r)() && r.Status.Ahead == 0 })
 	a.Toast = ""
 	// 菜单画在窗口里（SetMenuPresentation），每帧重建：推送跟着状态变灰、标签里写原因，选不了
 	tt.Frame()

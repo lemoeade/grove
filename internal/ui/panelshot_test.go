@@ -7,6 +7,7 @@ import (
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 )
 
 // TestPanelShots 在 WORKBENCH_SHOT=目录 时把 #56 改过的几处截下来（临时仓库，不读真实工作区）：
@@ -29,7 +30,7 @@ func TestPanelShots(t *testing.T) {
 	for _, r := range a.Repos {
 		a.RefreshRepo(r, app.WhyManual)
 	}
-	wait("读状态", func() bool { return loaded(a)() && idle(a.Repos[0])() && idle(a.Repos[1])() })
+	wait("读状态", func() bool { return uitest.AllLoaded(a)() && uitest.Idle(a.Repos[0])() && uitest.Idle(a.Repos[1])() })
 	m, w := a.Repos[0], a.Repos[1]
 	if m.Root != merge.Root {
 		m, w = w, m
@@ -43,14 +44,14 @@ func TestPanelShots(t *testing.T) {
 
 	// 底栏：三个终端标签，输出里有一条
 	a.UseRepo(m)
-	if !a.St.BottomBar {
+	if !uitest.BottomBar(a) {
 		a.Exec("view.bottom")
 	}
 	for range 3 {
 		a.NewTerminal(m, "")
 	}
 	a.StageAll(w)
-	wait("暂存", idle(w))
+	wait("暂存", uitest.Idle(w))
 	a.OpenCommit(m)
 	shot := func(name string) {
 		t.Helper()

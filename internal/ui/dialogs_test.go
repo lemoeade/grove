@@ -11,6 +11,7 @@ import (
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
@@ -113,7 +114,7 @@ func TestGoToHunk(t *testing.T) {
 	repo := a.Repos[0]
 	a.Exec("view.git")
 	a.RefreshRepo(repo, app.WhyManual)
-	wait("git status", idle(repo))
+	wait("git status", uitest.Idle(repo))
 	a.OpenDiff(repo, git.Change{Kind: git.Unstaged, Code: 'M', Path: "a.txt"}, true)
 	wait("a.txt 的 diff", func() bool { return diffDoc(a, "") != nil })
 	d := diffDoc(a, "")
@@ -163,9 +164,9 @@ func TestBranchDialogBackdrop(t *testing.T) {
 	a, tt, wait := newUI(t, testutil.Workspace(t, r.Root), "")
 	repo := a.Repos[0]
 	a.RefreshRepo(repo, app.WhyManual)
-	wait("git status", idle(repo))
+	wait("git status", uitest.Idle(repo))
 	a.ShowSidebar(workspace.ModeGit)
-	if !a.St.RightBar {
+	if !uitest.RightBar(a) {
 		a.Exec("view.right")
 	}
 	for i, at := range [][2]float32{{40, 440}, {1400, 60}, {720, 860}, {20, 440}} {

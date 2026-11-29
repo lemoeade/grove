@@ -16,6 +16,7 @@ import (
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
@@ -176,14 +177,14 @@ func TestEditorDisplayOptions(t *testing.T) {
 	}
 	checked := func() bool { return app.Find("view.softWrap").Checked(a) }
 	d := open("a.txt")
-	text := d.Buf.String()
+	text := uitest.Text(d)
 	if !d.St.SoftWrap || !checked() {
 		t.Fatal("纯文本默认该软换行")
 	}
 
 	tt.Key(wui.Alt, wui.KeyZ)
 	wait("a.txt 关软换行", func() bool { return !d.St.SoftWrap && !checked() })
-	if d.Buf.String() != text {
+	if uitest.Text(d) != text {
 		t.Fatal("⌥Z 往文件里打了字")
 	}
 	if a.St.Settings.Wrap != "" {

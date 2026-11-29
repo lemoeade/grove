@@ -12,6 +12,7 @@ import (
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 )
 
 // blameRepo 是一个文件三段历史：Alice 写了 6 行，Bob 改了第 3、4 行，Alice 又改了第 6 行；工作区里第 5 行改了没提交。
@@ -43,7 +44,7 @@ func TestBlameGutter(t *testing.T) {
 	a, tt, wait := newUI(t, testutil.Workspace(t, r0.Root), "")
 	r := a.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
-	wait("git status", idle(r))
+	wait("git status", uitest.Idle(r))
 	d := a.OpenFile(r, "a.txt", true)
 	wait("读文件", func() bool { return !d.Loading })
 	tt.Key(wui.Ctrl|wui.Cmd, wui.KeyB)
@@ -79,8 +80,8 @@ func TestBlameGutter(t *testing.T) {
 	tt.ClickAt(bob.X+bob.W/2, bob.Y+bob.H/2)
 	tt.Frame()
 	wait("历史里选中", func() bool { return r.Hist.Expanded == h[1] })
-	if !a.St.RightBar || a.St.HistAll {
-		t.Errorf("右栏没切到当前仓库的历史：RightBar=%v HistAll=%v", a.St.RightBar, a.St.HistAll)
+	if !uitest.RightBar(a) || a.St.HistAll {
+		t.Errorf("右栏没切到当前仓库的历史：RightBar=%v HistAll=%v", uitest.RightBar(a), a.St.HistAll)
 	}
 
 	// 右键：打开这次提交里这个文件的 diff（和 Alice 的第一版比）
@@ -124,7 +125,7 @@ func TestBlameGutter(t *testing.T) {
 // editAt 是把第 line 行整行换成 text 的编辑。
 func editAt(d *docs.Doc, line int, text string) editor.Edit {
 	start := d.Buf.Offset(editor.Pos{Line: line})
-	return editor.Edit{Start: start, End: start + len(d.Buf.Line(line)), Text: text}
+	return editor.Edit{Start: start, End: start + len(uitest.Line(d, line)), Text: text}
 }
 
 // 行内 blame（设置 Git 页 / view.inlineBlame）：键盘所在的文件标签光标行行尾一条"作者，多久前 · 摘要"
@@ -139,7 +140,7 @@ func TestInlineBlame(t *testing.T) {
 	a, tt, wait := newUI(t, testutil.Workspace(t, r0.Root), "")
 	r := a.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
-	wait("git status", idle(r))
+	wait("git status", uitest.Idle(r))
 	d := a.OpenFile(r, "a.txt", true)
 	wait("读文件", func() bool { return !d.Loading })
 	tt.Frame()
@@ -148,11 +149,11 @@ func TestInlineBlame(t *testing.T) {
 	}
 	cursor := func(d *docs.Doc, line int) {
 		at := d.Buf.Offset(editor.Pos{Line: line, Col: 1})
-		d.St.Select(at, at)
+		uitest.Select(d, at, at)
 		tt.Frame()
 	}
 	end := func(d *docs.Doc, line int) int {
-		return d.Buf.Offset(editor.Pos{Line: line, Col: len(d.Buf.Line(line))})
+		return d.Buf.Offset(editor.Pos{Line: line, Col: len(uitest.Line(d, line))})
 	}
 	a.Exec("view.inlineBlame")
 	if !a.St.Settings.InlineBlame {

@@ -8,6 +8,7 @@ import (
 
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 )
 
 // 格式化（临时仓库，假命令）：设置"格式化"页一种语言一行，改了记进设置、清空回到内置默认；加一种语言、移除；
@@ -19,7 +20,7 @@ func TestFormatUI(t *testing.T) {
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
 	a.St.Settings.Shell = "/bin/sh"
 	d := a.OpenFile(a.Repos[0], "a.go", true)
-	wait("读好", func() bool { return d.Buf != nil && !d.Loading })
+	wait("读好", func() bool { return uitest.Ready(d) })
 	tt.Frame()
 
 	st := wui.NewTester(SettingsView(a), 600, 1400)
@@ -54,18 +55,18 @@ func TestFormatUI(t *testing.T) {
 	tt.Key(wui.Shift|wui.Alt, wui.KeyF)
 	tt.Type("Ï") // macOS 上 mygo 随后照样送 ⌥ 打出的字，要吞掉
 	tt.Frame()
-	if !d.Formatting || !tt.HasText("正在格式化…") || d.Buf.String() != "package a\n" {
-		t.Fatalf("⇧⌥F：在跑 %v，文字 %q", d.Formatting, d.Buf.String())
+	if !d.Formatting || !tt.HasText("正在格式化…") || uitest.Text(d) != "package a\n" {
+		t.Fatalf("⇧⌥F：在跑 %v，文字 %q", d.Formatting, uitest.Text(d))
 	}
 	wait("格式化完", func() bool { return !d.Formatting })
 	tt.Frame()
-	if d.Buf.String() != "PACKAGE A\n" || tt.HasText("正在格式化…") {
-		t.Fatalf("⇧⌥F 之后 %q", d.Buf.String())
+	if uitest.Text(d) != "PACKAGE A\n" || tt.HasText("正在格式化…") {
+		t.Fatalf("⇧⌥F 之后 %q", uitest.Text(d))
 	}
 	tt.Type("q") // 只吞一段
 	tt.Frame()
-	if !strings.Contains(d.Buf.String(), "q") || !d.Buf.Undo() || d.Buf.String() != "PACKAGE A\n" {
-		t.Fatalf("吞多了：%q", d.Buf.String())
+	if !strings.Contains(uitest.Text(d), "q") || !d.Buf.Undo() || uitest.Text(d) != "PACKAGE A\n" {
+		t.Fatalf("吞多了：%q", uitest.Text(d))
 	}
 
 	a.St.Settings.Formatters["Go"] = "tr A-Z a-z"
@@ -78,5 +79,5 @@ func TestFormatUI(t *testing.T) {
 	if err := chooseMenu(t, tt, "格式化文档"); err != nil {
 		t.Fatalf("右键菜单 %v：%q", err, tt.Menu())
 	}
-	wait("右键格式化完", func() bool { return !d.Formatting && d.Buf.String() == "package a\n" })
+	wait("右键格式化完", func() bool { return !d.Formatting && uitest.Text(d) == "package a\n" })
 }

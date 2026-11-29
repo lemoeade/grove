@@ -13,6 +13,7 @@ import (
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 )
 
 // toasted 是 s 还在 a.Toast 里，或已经被界面拿去显示了。
@@ -35,7 +36,7 @@ func TestStatusBarMenus(t *testing.T) {
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
 	r := a.Repos[0]
 	d := a.OpenFile(r, "a.go", true)
-	wait("读好", func() bool { return d.Buf != nil && !d.Loading })
+	wait("读好", func() bool { return uitest.Ready(d) })
 	tt.Frame()
 
 	// 语言
@@ -73,11 +74,11 @@ func TestStatusBarMenus(t *testing.T) {
 	}
 
 	// 行列：列按字数（Tab 算一个），选区
-	at := strings.Index(d.Buf.String(), "\"中文\"") + len("\"中文")
-	d.St.Select(at, at)
+	at := strings.Index(uitest.Text(d), "\"中文\"") + len("\"中文")
+	uitest.Select(d, at, at)
 	tt.Frame()
 	mustText(t, tt, "行 4，列 10")
-	d.St.Select(at-len("中文"), at)
+	uitest.Select(d, at-len("中文"), at)
 	tt.Frame()
 	mustText(t, tt, "行 4，列 10（选中 2 字）")
 	d.St.SetSelections(editor.Selection{Anchor: 0, Head: 0}, editor.Selection{Anchor: at, Head: at})
@@ -121,23 +122,23 @@ func TestStatusBarMenus(t *testing.T) {
 	if d.Indent != "2" || d.St.Indent != editor.IndentSpaces || d.St.TabSize != 2 {
 		t.Fatalf("选 2 个空格：%q %v %d", d.Indent, d.St.Indent, d.St.TabSize)
 	}
-	before := d.Buf.String()
+	before := uitest.Text(d)
 	mustClick(t, tt, "缩进 空格 2")
 	if err := chooseMenu(t, tt, "把缩进转成空格"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if got := d.Buf.String(); got != strings.ReplaceAll(before, "\t", "  ") || !toasted(a, tt, "2 行的缩进转成了空格") {
+	if got := uitest.Text(d); got != strings.ReplaceAll(before, "\t", "  ") || !toasted(a, tt, "2 行的缩进转成了空格") {
 		t.Fatalf("转成空格：%q，提示 %q", got, a.Toast)
 	}
 	mustClick(t, tt, "缩进 空格 2")
 	chooseMenu(t, tt, "把缩进转成 Tab")
 	tt.Frame()
-	if d.Buf.String() != before || d.Indent != "tab" || !toasted(a, tt, "2 行的缩进转成了 Tab") {
-		t.Fatalf("转回 Tab：%q %q", d.Buf.String(), d.Indent)
+	if uitest.Text(d) != before || d.Indent != "tab" || !toasted(a, tt, "2 行的缩进转成了 Tab") {
+		t.Fatalf("转回 Tab：%q %q", uitest.Text(d), d.Indent)
 	}
-	if !d.Buf.Undo() || d.Buf.String() != strings.ReplaceAll(before, "\t", "  ") {
-		t.Errorf("一步撤销：%q", d.Buf.String())
+	if !d.Buf.Undo() || uitest.Text(d) != strings.ReplaceAll(before, "\t", "  ") {
+		t.Errorf("一步撤销：%q", uitest.Text(d))
 	}
 	tt.Frame()
 	mustClick(t, tt, "缩进 Tab 4") // 转成 Tab 之后宽度跟语言
@@ -158,7 +159,7 @@ func TestLangMenuFilter(t *testing.T) {
 	repo.Commit("base")
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
 	d := a.OpenFile(a.Repos[0], "a.go", true)
-	wait("读好", func() bool { return d.Buf != nil && !d.Loading })
+	wait("读好", func() bool { return uitest.Ready(d) })
 	tt.Frame()
 
 	mustClick(t, tt, "语言 Go")

@@ -13,6 +13,7 @@ import (
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 )
 
 // gedEditor 让这个测试的文件标签用 ged 的单栏编辑器（测完还原）。
@@ -40,7 +41,7 @@ func openGedFile(t *testing.T) (*app.App, *wui.Tester, *docs.Doc, string, func(s
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), t.TempDir())
 	r := a.Repos[0]
 	d := a.OpenFile(r, "demo.go", true)
-	wait("ged 的编辑器", func() bool { tt.Frame(); return d.Buf != nil && !d.Loading && d.UsingEd() && d.Ed.Bounds().H > 0 })
+	wait("ged 的编辑器", func() bool { tt.Frame(); return uitest.Ready(d) && d.UsingEd() && d.Ed.Bounds().H > 0 })
 	a.FocusDoc = true
 	wait("键盘给编辑器", func() bool { tt.Frame(); return d.Ed.Focused() })
 	return a, tt, d, filepath.Join(repo.Root, "demo.go"), wait
@@ -51,23 +52,23 @@ func openGedFile(t *testing.T) (*app.App, *wui.Tester, *docs.Doc, string, func(s
 func TestGedFileEdit(t *testing.T) {
 	a, tt, d, path, _ := openGedFile(t)
 	g := d.Ed
-	line := func(i int) string { return strings.Split(d.Buf.String(), "\n")[i] }
+	line := func(i int) string { return strings.Split(uitest.Text(d), "\n")[i] }
 	box, lh := g.Bounds(), g.RowHeight()
 	tt.ClickAt(g.LineX(1)+1, box.Y+2.5*lh-g.ScrollY)
 	tt.Frame()
 	if l, o, ok := g.Caret(); !ok || l != 2 || o != 0 {
 		t.Fatalf("点了第 3 行行首，ged 的光标在 %d:%d（%v）", l, o, ok)
 	}
-	if want := len("package demo\n\n"); d.St.Cursor() != want {
-		t.Fatalf("St 的光标 %d，应跟到 %d", d.St.Cursor(), want)
+	if want := len("package demo\n\n"); uitest.Cursor(d) != want {
+		t.Fatalf("St 的光标 %d，应跟到 %d", uitest.Cursor(d), want)
 	}
 	tt.Type("x")
 	tt.Frame()
 	if line(2) != "xfunc foobar() int {" {
 		t.Fatalf("打了 x：%q", line(2))
 	}
-	if want := len("package demo\n\nx"); d.St.Cursor() != want {
-		t.Fatalf("打字后 St 的光标 %d，应是 %d", d.St.Cursor(), want)
+	if want := len("package demo\n\nx"); uitest.Cursor(d) != want {
+		t.Fatalf("打字后 St 的光标 %d，应是 %d", uitest.Cursor(d), want)
 	}
 
 	d.St.GoTo(editor.Pos{Line: 6, Col: 1}) // App 挪光标（跳到符号、搜索结果那样）
@@ -113,7 +114,7 @@ func TestGedFileEdit(t *testing.T) {
 func TestGedFileMultiCursor(t *testing.T) {
 	_, tt, d, _, _ := openGedFile(t)
 	g := d.Ed
-	line := func(i int) string { return strings.Split(d.Buf.String(), "\n")[i] }
+	line := func(i int) string { return strings.Split(uitest.Text(d), "\n")[i] }
 	off := func(l, c int) int { return d.Buf.Offset(editor.Pos{Line: l, Col: c}) }
 	d.St.SetSelections(editor.Selection{Anchor: off(4, 2), Head: off(4, 2)}, editor.Selection{Anchor: off(6, 1), Head: off(6, 1)})
 	tt.Frame()
@@ -153,7 +154,7 @@ func TestGedFileMultiCursor(t *testing.T) {
 // 补全：打标识符里的字时开列表（片段和文件里的词），接着打按打的字筛，回车接选中的那项；Esc 关列表。
 func TestGedFileCompletion(t *testing.T) {
 	_, tt, d, _, _ := openGedFile(t)
-	line := func(i int) string { return strings.Split(d.Buf.String(), "\n")[i] }
+	line := func(i int) string { return strings.Split(uitest.Text(d), "\n")[i] }
 	d.St.GoTo(editor.Pos{Line: 12, Col: 0}) // 末尾的空行
 	tt.Frame()
 	tt.Type("f")
@@ -202,7 +203,7 @@ func TestGedFileOff(t *testing.T) {
 	repo.Commit("初始提交")
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), t.TempDir())
 	d := a.OpenFile(a.Repos[0], "demo.go", true)
-	wait("读好", func() bool { tt.Frame(); return d.Buf != nil && !d.Loading })
+	wait("读好", func() bool { tt.Frame(); return uitest.Ready(d) })
 	tt.Frame()
 	if d.UsingEd() || d.Ed != nil {
 		t.Fatal("开关关着也用了 ged 的编辑器")
@@ -214,7 +215,7 @@ func TestGedFileHover(t *testing.T) {
 	a, tt, d, _, wait := openGedFile(t)
 	at := d.Buf.Offset(editor.Pos{Line: 10, Col: len("\tfoo")}) // g 里调 foobar 的那处
 	wait("符号索引", func() bool { tt.Frame(); return a.HoverAt(d, at) != nil })
-	d.St.Select(at, at)
+	uitest.Select(d, at, at)
 	tt.Frame()
 	d.Run(editor.ShowHover)
 	tt.Frame()

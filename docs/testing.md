@@ -62,13 +62,24 @@ packages are unit tested with temporary directories and temporary repos, and run
 - Table tests for the command registry are in `internal/app`: `TestShortcutConflicts` (shortcut conflicts, computed
   per dispatch context), `TestShortcutDoc` (`docs/shortcuts.md` matches the registry; after changing shortcuts, run it
   with `-update` to regenerate) and `TestMenuStructure`.
+- `TestRatchet` in `internal/arch` measures the code's structure with go/types and fails if any metric is higher than
+  `internal/arch/baseline.json` (struct sizes, `go` statements in app, ui writes to app/docs fields, mygo editor uses,
+  layering inversions, ui tests' direct field references…). When a metric goes down, run it with `-update` to lock in
+  the lower value; `-update` never raises one. Raising a value by hand needs a reason in the PR.
 - `TestCatalog` in `internal/i18n` checks that `zh-CN.json` contains every Chinese string in the code, that `en.json`
   is complete, and that placeholders match.
 
 ### UI
 
-`internal/ui` uses `ui.NewTester` to drive the whole window in memory without opening a real window; the queue and
-waiting helpers come from `internal/testutil`.
+`internal/ui` uses `ui.NewTester` to drive the whole window in memory without opening a real window. The App + Tester
+setup, the waiting helpers and the state accessors come from the driver `internal/uitest` (`newUI` / `newDriver` wrap
+`uitest.Start`); the queue comes from `internal/testutil`.
+
+- Read and change state through `uitest` rather than through fields: document text, caret and selection
+  (`uitest.Text` / `Select` / `Cursor` / `Selected`), readiness (`AllLoaded` / `Idle` / `Ready`), settings
+  (`SetSettings`) and window layout (`SetBottomBar` / `SetRightBar` / `SetFullDiff` / `SetUnified` / `SetSidebarMode` …).
+  The refactor moves `App` / `Repo` / `Doc` fields and replaces mygo's `editor.State`; going through the driver keeps
+  those moves out of the test files. If a test needs state the driver doesn't offer yet, add an accessor there.
 
 - UI tests also run under `-race`. For example, renaming changes document fields on the main thread, so a background
   file read has to copy those fields first; only UI tests cover races like this.

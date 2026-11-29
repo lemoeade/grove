@@ -9,6 +9,7 @@ import (
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 )
 
 // 编辑器的查找 / 替换 / 跳行（mygo 的 FindBar、GoToLineBar，中文文案）：编辑器有焦点时它自己接
@@ -21,7 +22,7 @@ func TestFindReplaceGoToLine(t *testing.T) {
 	a, tt, wait := newUI(t, ws, "")
 	r := a.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
-	wait("git status", idle(r))
+	wait("git status", uitest.Idle(r))
 	a.OpenFile(r, "a.txt", true)
 	wait("a.txt", func() bool { d := a.CurrentDoc(); return d != nil && d.Buf != nil })
 	d := a.CurrentDoc()
@@ -74,7 +75,7 @@ func TestFindReplaceGoToLine(t *testing.T) {
 	tt.Type("（替换了）")
 	mustClick(t, tt, "全部替换")
 	tt.Frame()
-	if s := d.Buf.String(); !strings.Contains(s, "第 20 行（替换了）\n") || !d.Modified() {
+	if s := uitest.Text(d); !strings.Contains(s, "第 20 行（替换了）\n") || !d.Modified() {
 		t.Fatalf("全部替换没改到：modified=%v", d.Modified())
 	}
 	d.St.Run(editor.Undo)
@@ -128,10 +129,10 @@ func TestFindReplaceGoToLine(t *testing.T) {
 	// ⌥⌘F 在 Diff 标签里是全文 diff（同一个键按当前标签分派）
 	a.OpenDiff(r, r.Status.Changes[0], false)
 	tt.Frame()
-	full := a.St.FullDiff
+	full := uitest.FullDiff(a)
 	tt.Key(wui.Cmd|wui.Alt, wui.KeyF)
 	tt.Frame()
-	if a.St.FullDiff == full {
+	if uitest.FullDiff(a) == full {
 		t.Fatal("Diff 标签里 ⌥⌘F 没切全文 diff")
 	}
 	if tt.HasText("全部替换") {

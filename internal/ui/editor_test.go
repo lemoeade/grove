@@ -13,6 +13,7 @@ import (
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
@@ -30,12 +31,12 @@ func TestFilesAndEditor(t *testing.T) {
 	stateDir := t.TempDir()
 	a, tt, wait := newUI(t, ws, stateDir)
 	r := a.Repos[0]
-	if a.St.SidebarMode != workspace.ModeFiles {
-		t.Fatalf("侧栏默认应是文件: %q", a.St.SidebarMode)
+	if uitest.SidebarMode(a) != workspace.ModeFiles {
+		t.Fatalf("侧栏默认应是文件: %q", uitest.SidebarMode(a))
 	}
 	a.RefreshRepo(r, app.WhyManual)
 	a.EnsureFiles(r)
-	wait("文件列表", func() bool { return idle(r)() && r.Files.Loaded })
+	wait("文件列表", func() bool { return uitest.Idle(r)() && r.Files.Loaded })
 
 	paths := func() []string {
 		var out []string
@@ -70,7 +71,7 @@ func TestFilesAndEditor(t *testing.T) {
 	// 单击 u.txt → 主区开预览标签；再单击 README.md 顶掉它
 	mustClickRow(t, tt, "u.txt")
 	wait("u.txt 打开", func() bool { d := a.CurrentDoc(); return d != nil && d.Rel == "u.txt" && d.Buf != nil })
-	if a.Docs[0].Pinned || a.Docs[0].Buf.String() != "未跟踪\n" {
+	if a.Docs[0].Pinned || uitest.Text(a.Docs[0]) != "未跟踪\n" {
 		t.Errorf("单击应打开预览标签: pinned=%v", a.Docs[0].Pinned)
 	}
 	if a.Docs[0].Base != nil {
@@ -106,7 +107,7 @@ func TestFilesAndEditor(t *testing.T) {
 
 	// 编辑并 ⌘S
 	mustClickRow(t, tt, "编辑 a.txt")
-	d.St.Select(0, 0)
+	uitest.Select(d, 0, 0)
 	tt.Type("新")
 	tt.Frame()
 	if !d.Modified() || !tt.HasText("未保存 · ⌘S") {
@@ -118,7 +119,7 @@ func TestFilesAndEditor(t *testing.T) {
 	if !strings.HasPrefix(string(data), "新第 1 行\n") || d.Modified() {
 		t.Fatalf("⌘S 没写盘: modified=%v 文件开头 %q", d.Modified(), string(data[:min(20, len(data))]))
 	}
-	wait("保存后重读状态", func() bool { return idle(r)() && r.Status.Unstaged == 1 })
+	wait("保存后重读状态", func() bool { return uitest.Idle(r)() && r.Status.Unstaged == 1 })
 
 	// 别处改了没改过的 README → ⌘R 后重读
 	if err := os.WriteFile(filepath.Join(root, "README.md"), []byte("# demo\n\n别处改的\n"), 0o644); err != nil {
@@ -129,12 +130,12 @@ func TestFilesAndEditor(t *testing.T) {
 		t.Fatalf("第一个标签应是 README: %q", readme.Rel)
 	}
 	tt.Key(wui.Cmd, wui.KeyR)
-	wait("README 重读", func() bool { return strings.Contains(readme.Buf.String(), "别处改的") })
+	wait("README 重读", func() bool { return strings.Contains(uitest.Text(readme), "别处改的") })
 
 	// 这里也改了、磁盘又变了 → 冲突条；"保留我的"后 ⌘S 直接覆盖
 	mustClickRow(t, tt, "标签 README.md")
 	mustClickRow(t, tt, "编辑 README.md")
-	readme.St.Select(0, 0)
+	uitest.Select(readme, 0, 0)
 	tt.Type("本地 ")
 	tt.Frame()
 	if err := os.WriteFile(filepath.Join(root, "README.md"), []byte("# demo\n\n又改了\n"), 0o644); err != nil {
@@ -142,7 +143,7 @@ func TestFilesAndEditor(t *testing.T) {
 	}
 	tt.Key(wui.Cmd, wui.KeyR)
 	wait("冲突条", func() bool { return readme.Conflict })
-	if !tt.HasText("保留我的") || strings.Contains(readme.Buf.String(), "又改了") {
+	if !tt.HasText("保留我的") || strings.Contains(uitest.Text(readme), "又改了") {
 		t.Fatalf("冲突时不该覆盖本地改动: %q", tt.Texts())
 	}
 	mustClickRow(t, tt, "保留我的")
@@ -156,7 +157,7 @@ func TestFilesAndEditor(t *testing.T) {
 	// 脏标签 ⌘W → 确认框，选不保存
 	mustClickRow(t, tt, "标签 a.txt")
 	mustClickRow(t, tt, "编辑 a.txt")
-	d.St.Select(0, 0)
+	uitest.Select(d, 0, 0)
 	tt.Type("y")
 	tt.Key(wui.Cmd, wui.KeyW)
 	tt.Frame()
@@ -181,7 +182,7 @@ func TestFilesAndEditor(t *testing.T) {
 	}
 	v := a.OpenVersion(r, cfiles[0])
 	wait("旧版本", func() bool { return v.Buf != nil || v.Info != "" })
-	if v.Info != "" || !v.St.ReadOnly || strings.Contains(v.Buf.String(), "改过") || !strings.Contains(v.Buf.String(), "第 20 行\n") {
+	if v.Info != "" || !v.St.ReadOnly || strings.Contains(uitest.Text(v), "改过") || !strings.Contains(uitest.Text(v), "第 20 行\n") {
 		t.Errorf("旧版本不对: info=%q readonly=%v", v.Info, v.St.ReadOnly)
 	}
 	tt.Frame()
@@ -193,7 +194,7 @@ func TestFilesAndEditor(t *testing.T) {
 	// ⌘B 关侧栏，记进 state.json
 	tt.Key(wui.Cmd, wui.KeyB)
 	tt.Frame()
-	if a.St.Sidebar || tt.HasText("筛选文件") {
+	if uitest.Sidebar(a) || tt.HasText("筛选文件") {
 		t.Error("⌘B 没关掉侧栏")
 	}
 	st, err := workspace.LoadState(stateDir)

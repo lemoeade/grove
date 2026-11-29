@@ -10,6 +10,7 @@ import (
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
@@ -23,7 +24,7 @@ func TestTermHistSaveRestore(t *testing.T) {
 	state := termState(t, true)
 	a, tt, wait := termUI(t, ws, state)
 	r := a.Repos[0]
-	wait("git status", idle(r))
+	wait("git status", uitest.Idle(r))
 	p := readyPane(t, a, tt)
 	typeLine(t, tt, p, "seq 1 $((60000-1))", "59999")
 	typeLine(t, tt, p, "echo hello-$((6*7))", "hello-42")
@@ -62,7 +63,7 @@ func TestTermHistSaveRestore(t *testing.T) {
 
 	a, tt, wait = termUI(t, ws, state)
 	r = a.Repos[0]
-	wait("git status", idle(r))
+	wait("git status", uitest.Idle(r))
 	start = time.Now()
 	p = readyPane(t, a, tt)
 	t.Logf("重开到出提示符 %v", time.Since(start))

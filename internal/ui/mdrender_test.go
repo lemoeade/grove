@@ -17,6 +17,7 @@ import (
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/render"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 )
 
 // fakeRender 是假的渲染后端：等 gate 关了才画；源码里有 bad 的是源码错；公式里有 vec 的给一张矢量（只有路径，
@@ -99,7 +100,7 @@ func TestRenderHooks(t *testing.T) {
 		}
 	})
 	d := a.OpenFile(a.Repos[0], "m.md", true)
-	wait("读好", func() bool { return d.Buf != nil && !d.Loading })
+	wait("读好", func() bool { return uitest.Ready(d) })
 	a.Exec("view.markdownPreview")
 	tt.Frame()
 	tt.Frame()
@@ -172,7 +173,7 @@ func TestRenderVectorTheme(t *testing.T) {
 		}
 	})
 	d := a.OpenFile(a.Repos[0], "v.md", true)
-	wait("读好", func() bool { return d.Buf != nil && !d.Loading })
+	wait("读好", func() bool { return uitest.Ready(d) })
 	a.Exec("view.markdownPreview")
 	wait("都画好", func() bool {
 		_, block := tt.Find(i18n.T("Mermaid 图"))

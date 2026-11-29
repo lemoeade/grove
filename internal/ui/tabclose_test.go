@@ -6,6 +6,7 @@ import (
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 )
 
 // 标签右边那一格（#17）：有没保存的改动时当前标签也是一个点、没有 ×；鼠标移到标签上变成 ×，点了照旧关（会问）；
@@ -18,7 +19,7 @@ func TestTabDirtyDot(t *testing.T) {
 	a, tt, wait := newUI(t, testutil.Workspace(t, r0.Root), "")
 	r := a.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
-	wait("git status", idle(r))
+	wait("git status", uitest.Idle(r))
 	db := a.OpenFile(r, "b.txt", true)
 	d := a.OpenFile(r, "a.txt", true)
 	wait("两个文件读进来", func() bool { tt.Frame(); return d.Buf != nil && db.Buf != nil })

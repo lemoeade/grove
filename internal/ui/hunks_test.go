@@ -12,6 +12,7 @@ import (
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 )
 
 // 临时仓库上走一遍 Diff 里的块级操作：J / K 跳改动，光标所在那块的"暂存这一块"只暂存它、
@@ -32,7 +33,7 @@ func TestHunkOps(t *testing.T) {
 	r := a.Repos[0]
 	a.Exec("view.git")
 	a.RefreshRepo(r, app.WhyManual)
-	wait("git status", idle(r))
+	wait("git status", uitest.Idle(r))
 	h := git.Change{Kind: git.Unstaged, Code: 'M', Path: "h.txt"}
 	a.OpenDiff(r, h, true)
 	wait("h.txt 的 diff", func() bool { return diffDoc(a, "") != nil })
@@ -67,7 +68,7 @@ func TestHunkOps(t *testing.T) {
 		t.Error("未暂存的 diff 不该有取消暂存这一块")
 	}
 	mustClick(t, tt, "暂存这一块")
-	wait("暂存第 1 块", func() bool { return idle(r)() && r.Status.Staged == 1 })
+	wait("暂存第 1 块", func() bool { return uitest.Idle(r)() && r.Status.Staged == 1 })
 	cached := repo.Git("diff", "--cached", "--", "h.txt")
 	if !strings.Contains(cached, "+第 3 行（改过）") || strings.Contains(cached, "第 30 行（改过）") {
 		t.Fatalf("暂存区里应只有第 1 块:\n%s", cached)
@@ -88,7 +89,7 @@ func TestHunkOps(t *testing.T) {
 		t.Error("已暂存的 diff 不该有暂存 / 丢弃这一块")
 	}
 	mustClick(t, tt, "取消暂存这一块")
-	wait("取消暂存", func() bool { return idle(r)() && r.Status.Staged == 0 })
+	wait("取消暂存", func() bool { return uitest.Idle(r)() && r.Status.Staged == 0 })
 	if out := repo.Git("diff", "--cached"); out != "" {
 		t.Fatalf("取消暂存后暂存区应是空的:\n%s", out)
 	}
@@ -119,7 +120,7 @@ func TestHunkOps(t *testing.T) {
 	mustClick(t, tt, "丢弃")
 	wait("丢弃第 2 块", func() bool {
 		data, _ := os.ReadFile(filepath.Join(repo.Root, "h.txt"))
-		return idle(r)() && !strings.Contains(string(data), "第 30 行（改过）")
+		return uitest.Idle(r)() && !strings.Contains(string(data), "第 30 行（改过）")
 	})
 	data, _ = os.ReadFile(filepath.Join(repo.Root, "h.txt"))
 	if !strings.Contains(string(data), "第 3 行（改过）") {
@@ -178,10 +179,10 @@ func TestDiffFirstHunk(t *testing.T) {
 	ws := testutil.Workspace(t, repo.Root)
 
 	a, tt, wait := newUI(t, ws, "")
-	a.St.FullDiff = true
+	uitest.SetFullDiff(a, true)
 	r := a.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
-	wait("git status", idle(r))
+	wait("git status", uitest.Idle(r))
 	a.OpenDiff(r, git.Change{Kind: git.Unstaged, Code: 'M', Path: "p.txt"}, true)
 	wait("p.txt 的 diff", func() bool { return diffDoc(a, "") != nil })
 	tt.Frame()

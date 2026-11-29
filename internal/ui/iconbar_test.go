@@ -7,6 +7,7 @@ import (
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 )
 
 // 段头只有名字、分支、拉取和推送：改动数只在收起时出现（展开时分组标题上有），没有"全部暂存"。
@@ -17,7 +18,9 @@ func TestRepoHeaderSlim(t *testing.T) {
 	for _, r := range a.Repos {
 		a.RefreshRepo(r, app.WhyManual)
 	}
-	wait("读状态", func() bool { return loaded(a)() && idle(a.Repos[0])() && idle(a.Repos[1])() && idle(a.Repos[2])() })
+	wait("读状态", func() bool {
+		return uitest.AllLoaded(a)() && uitest.Idle(a.Repos[0])() && uitest.Idle(a.Repos[1])() && uitest.Idle(a.Repos[2])()
+	})
 	var r *app.Repo
 	for _, x := range a.Repos {
 		if x.Root == alpha.Root {
@@ -47,7 +50,7 @@ func TestGroupActionsOnHover(t *testing.T) {
 	r := a.Repos[0]
 	a.Exec("view.git")
 	a.RefreshRepo(r, app.WhyManual)
-	wait("读状态", func() bool { return idle(r)() && r.Status.Unstaged == 1 })
+	wait("读状态", func() bool { return uitest.Idle(r)() && r.Status.Unstaged == 1 })
 	tt.Move(1200, 800)
 	tt.Frame()
 	tt.Frame()
@@ -65,9 +68,9 @@ func TestGroupActionsOnHover(t *testing.T) {
 		t.Fatal("指针移开了按钮还在")
 	}
 	mustRightClickRow(t, tt, "收起 改动", stage)
-	wait("暂存", func() bool { return idle(r)() && r.Status.Staged == 1 })
+	wait("暂存", func() bool { return uitest.Idle(r)() && r.Status.Staged == 1 })
 	mustRightClickRow(t, tt, "收起 已暂存", i18n.T("全部取消暂存"))
-	wait("取消暂存", func() bool { return idle(r)() && r.Status.Staged == 0 })
+	wait("取消暂存", func() bool { return uitest.Idle(r)() && r.Status.Staged == 0 })
 }
 
 // 提交框底下的"修改上一次提交"是图标开关：点了开、再点关；有一条提交排着时画灰、点了不切，提示还在。
@@ -81,7 +84,7 @@ func TestAmendToggle(t *testing.T) {
 	r := a.Repos[0]
 	a.Exec("view.git")
 	a.RefreshRepo(r, app.WhyManual)
-	wait("读状态", idle(r))
+	wait("读状态", uitest.Idle(r))
 	a.OpenCommit(r)
 	tt.Frame()
 
@@ -100,7 +103,7 @@ func TestAmendToggle(t *testing.T) {
 	repo.Write("a.txt", "b\n")
 	repo.Git("add", "a.txt")
 	a.RefreshRepo(r, app.WhyManual)
-	wait("暂存", func() bool { return idle(r)() && r.Status.Staged == 1 })
+	wait("暂存", func() bool { return uitest.Idle(r)() && r.Status.Staged == 1 })
 	r.CommitMsg = ""
 	tt.Frame()
 	// Grove 风格没写信息时框里没有提交按钮；VS Code 风格的“✓ 提交”一直在
@@ -123,5 +126,5 @@ func TestAmendToggle(t *testing.T) {
 	tt.Key(0, wui.KeyEscape)
 	tt.Frame()
 	a.CancelOp(r) // 慢命令取消了，排着的提交接着跑完
-	wait("队列跑完", idle(r))
+	wait("队列跑完", uitest.Idle(r))
 }

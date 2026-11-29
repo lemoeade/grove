@@ -11,6 +11,7 @@ import (
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
@@ -28,7 +29,7 @@ func TestSettingsWindow(t *testing.T) {
 	opened := 0
 	a.OpenSettings = func() { opened++ }
 	r := a.Repos[0]
-	a.St.BottomBar = true
+	uitest.SetBottomBar(a, true)
 	d := a.OpenFile(r, "main.go", true)
 	wait("读文件", func() bool { return !d.Loading })
 
@@ -211,9 +212,9 @@ func TestEnglishUI(t *testing.T) {
 	r0.Write("README.md", "# Hello\n\nchanged\n")
 	a, tt, wait := newUI(t, testutil.Workspace(t, r0.Root), "")
 	r := a.Repos[0]
-	a.St.BottomBar = true
+	uitest.SetBottomBar(a, true)
 	a.RefreshRepo(r, app.WhyManual)
-	wait("git status", idle(r))
+	wait("git status", uitest.Idle(r))
 	d := a.OpenFile(r, "src/main.go", true)
 	wait("读文件", func() bool { return !d.Loading })
 
@@ -227,7 +228,7 @@ func TestEnglishUI(t *testing.T) {
 		}
 	}
 	a.EnsureFiles(r)
-	wait("文件树", func() bool { return idle(r)() && r.Files.Loaded && tt.HasText("README.md") })
+	wait("文件树", func() bool { return uitest.Idle(r)() && r.Files.Loaded && tt.HasText("README.md") })
 	check("主窗口", tt.Texts())
 	if !tt.HasText("Filter files") || !tt.HasText("Tab 4") {
 		t.Errorf("主窗口没换成英文：%q", tt.Texts())

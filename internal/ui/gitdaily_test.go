@@ -8,6 +8,7 @@ import (
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 )
 
 // Git 日常操作在界面上的入口（临时仓库 + 临时裸远程）：分支下拉里"合并到当前分支 / 把当前分支变基到"两个子菜单、
@@ -34,7 +35,7 @@ func TestGitDailyMenus(t *testing.T) {
 	a.UseRepo(r)
 	a.Exec("view.git")
 	a.RefreshRepo(r, app.WhyManual)
-	wait("状态", idle(r))
+	wait("状态", uitest.Idle(r))
 	tt.Frame()
 
 	// 分支下拉：两个子菜单在"新建分支…"上面；合并不问
@@ -50,7 +51,7 @@ func TestGitDailyMenus(t *testing.T) {
 	if err := chooseMenu(t, tt, "合并到当前分支", "feature"); err != nil {
 		t.Fatal(err)
 	}
-	wait("合并", func() bool { return idle(r)() && r.Status.Ahead == 3 })
+	wait("合并", func() bool { return uitest.Idle(r)() && r.Status.Ahead == 3 })
 	if a.ConfirmOpen {
 		t.Fatal("合并不该问")
 	}
@@ -79,13 +80,13 @@ func TestGitDailyMenus(t *testing.T) {
 
 	// 推送按钮右键的同步（拉取 ff-only 没东西，再推送）
 	mustRightClickRow(t, tt, "推送（git push），领先 3", "同步（拉取再推送）")
-	wait("同步", func() bool { return idle(r)() && r.Status.Ahead == 0 })
+	wait("同步", func() bool { return uitest.Idle(r)() && r.Status.Ahead == 0 })
 	if got, head := testutil.GitOut(t, bare, "rev-parse", "main"), repo.Git("rev-parse", "HEAD"); got != head {
 		t.Fatalf("同步后远程 %s，本地 %s", got, head)
 	}
 
 	// 历史右键（当前分支）：HEAD 是合并提交，拣选 / 还原灰着带原因；main two 已经在 HEAD 里
-	if !a.St.RightBar {
+	if !uitest.RightBar(a) {
 		a.Exec("view.right")
 	}
 	a.SetHistAll(false)
@@ -123,11 +124,13 @@ func TestGitDailyMenus(t *testing.T) {
 		t.Fatalf("还原的问话: %+v", c)
 	}
 	mustClickRow(t, tt, "还原提交")
-	wait("还原", func() bool { return idle(r)() && len(h.Commits) == 6 && h.Commits[0].Subject == `Revert "main three"` })
+	wait("还原", func() bool {
+		return uitest.Idle(r)() && len(h.Commits) == 6 && h.Commits[0].Subject == `Revert "main three"`
+	})
 
 	// 撤销上次提交（工作区干净时段收着，在段头右键）：没推送，不问；改动回到暂存区、信息回到提交框，框里也有这个按钮
 	mustRightClickRow(t, tt, "daily（仓库）", "撤销上次提交")
-	wait("撤销", func() bool { return idle(r)() && r.Status.Ahead == 0 && r.Status.Staged == 1 })
+	wait("撤销", func() bool { return uitest.Idle(r)() && r.Status.Ahead == 0 && r.Status.Staged == 1 })
 	if a.ConfirmOpen || !strings.HasPrefix(r.CommitMsg, `Revert "main three"`) {
 		t.Fatalf("撤销后问了 %v，框里 %q", a.ConfirmOpen, r.CommitMsg)
 	}
@@ -146,7 +149,7 @@ func TestGitDailyMenus(t *testing.T) {
 		}
 	}
 	mustClickRow(t, tt, "重置并丢弃改动")
-	wait("重置", func() bool { return idle(r)() && r.Status.Behind == 2 && r.Status.Staged == 0 })
+	wait("重置", func() bool { return uitest.Idle(r)() && r.Status.Behind == 2 && r.Status.Staged == 0 })
 	if got := repo.Git("log", "-1", "--format=%s"); got != "main three" {
 		t.Errorf("重置后 HEAD 是 %q", got)
 	}

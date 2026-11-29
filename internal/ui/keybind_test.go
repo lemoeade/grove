@@ -9,6 +9,7 @@ import (
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
@@ -138,7 +139,7 @@ func TestKeysFollowCustom(t *testing.T) {
 	r0.Write("a.txt", "b\n")
 	r0.Git("add", "a.txt")
 	a.RefreshRepo(r, app.WhyManual)
-	wait("git status", func() bool { return idle(r)() && r.Status.Staged == 1 })
+	wait("git status", func() bool { return uitest.Idle(r)() && r.Status.Staged == 1 })
 	a.ShowSidebar(workspace.ModeGit)
 	a.OpenCommit(r)
 	tt.Frame()
@@ -149,12 +150,12 @@ func TestKeysFollowCustom(t *testing.T) {
 	subject := func() string { return strings.TrimSpace(r0.Git("log", "-1", "--format=%s")) }
 	tt.Key(wui.Cmd, wui.KeyEnter)
 	tt.Frame()
-	wait("队列", idle(r))
+	wait("队列", uitest.Idle(r))
 	if s := subject(); s != "初始提交" {
 		t.Fatalf("改了提交键以后 ⌘↩ 不该提交：%q", s)
 	}
 	tt.Key(wui.Alt, wui.KeyEnter)
-	wait("提交", func() bool { tt.Frame(); return idle(r)() && subject() != "初始提交" })
+	wait("提交", func() bool { tt.Frame(); return uitest.Idle(r)() && subject() != "初始提交" })
 	if s := subject(); !strings.HasPrefix(s, "改 a") {
 		t.Errorf("⌥↩ 提交的信息：%q", s)
 	}

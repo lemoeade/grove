@@ -12,6 +12,7 @@ import (
 	lhist "github.com/lemoeade/grove/internal/history" // ui 里已经有 history（右栏）
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
@@ -62,7 +63,7 @@ func TestScreenshotLocalHistory(t *testing.T) {
 	tt.SetTitleBar(shotBar)
 	r := a.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
-	wait("git status", func() bool { return idle(r)() && r.Status.DirFiles["drafts/"] != nil })
+	wait("git status", func() bool { return uitest.Idle(r)() && r.Status.DirFiles["drafts/"] != nil })
 
 	abs := filepath.Join(shop.Root, "src", "cart", "cart.go")
 	s := a.LocalHist()

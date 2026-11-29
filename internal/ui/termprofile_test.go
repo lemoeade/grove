@@ -9,6 +9,7 @@ import (
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
@@ -19,7 +20,7 @@ func TestTermProfileUI(t *testing.T) {
 	state := termState(t, true)
 	a, tt, wait := termUI(t, ws, state)
 	r := a.Repos[0]
-	wait("git status", idle(r))
+	wait("git status", uitest.Idle(r))
 	readyPane(t, a, tt)
 
 	st := wui.NewTester(SettingsView(a), 640, 640)

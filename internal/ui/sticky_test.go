@@ -10,6 +10,7 @@ import (
 	wui "github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 )
 
 // stickyGo 是一个长 Go 文件：Long 从第 3 行（下标 2）到 205 行，后面跟一个 Other。
@@ -32,7 +33,7 @@ func TestStickyOverlay(t *testing.T) {
 	a, tt, wait := newUI(t, ws, "")
 	r := a.Repos[0]
 	d := a.OpenFile(r, "long.go", true)
-	wait("读好", func() bool { return d.Buf != nil && !d.Loading })
+	wait("读好", func() bool { return uitest.Ready(d) })
 	tt.Frame()
 	tt.Frame()
 	st := &d.St
@@ -137,7 +138,7 @@ func TestStickyOverlay(t *testing.T) {
 	}
 	os.WriteFile(filepath.Join(root, "shop.py"), []byte(py.String()), 0o644)
 	p := a.OpenFile(r, "shop.py", true)
-	wait("读好 shop.py", func() bool { return p.Buf != nil && !p.Loading })
+	wait("读好 shop.py", func() bool { return uitest.Ready(p) })
 	tt.Frame()
 	tt.Frame()
 	ps := &p.St

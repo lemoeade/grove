@@ -10,6 +10,7 @@ import (
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
@@ -27,12 +28,12 @@ func TestBackdrop(t *testing.T) {
 	beta.Write("b.txt", "b\n")
 	beta.Commit("初始提交")
 	a, tt, wait := newUI(t, testutil.Workspace(t, alpha.Root, beta.Root), "")
-	a.St.BottomBar = false
+	uitest.SetBottomBar(a, false)
 	a.St.Settings.Look = "grove" // 窗口底只在 Grove 风格里用
 	for _, r := range a.Repos {
 		a.RefreshRepo(r, app.WhyManual)
 	}
-	wait("两个仓库的状态", loaded(a))
+	wait("两个仓库的状态", uitest.AllLoaded(a))
 	a.ShowSidebar(workspace.ModeGit)
 	wait("alpha 的未跟踪文件", func() bool { return tt.HasText("new00.txt") })
 

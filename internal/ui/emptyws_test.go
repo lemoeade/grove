@@ -10,6 +10,7 @@ import (
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
@@ -54,7 +55,7 @@ func TestEmptyWorkspace(t *testing.T) {
 	if a.WsPath != "" || len(a.Repos) != 0 {
 		t.Fatalf("应是空工作区：ws=%q repos=%d", a.WsPath, len(a.Repos))
 	}
-	a.St.RightBar = false
+	uitest.SetRightBar(a, false)
 	tt.Frame()
 	base := count() // 标题栏按钮（标签和文字）、侧栏和主区
 	for _, mode := range []string{workspace.ModeFiles, workspace.ModeSearch, workspace.ModeGit} {
@@ -69,7 +70,7 @@ func TestEmptyWorkspace(t *testing.T) {
 	if _, ok := tt.Find(app.Tip(i18n.T("添加仓库…"), "repo.add")); ok {
 		t.Error("空工作区的侧栏不该有添加仓库的 +")
 	}
-	a.St.RightBar = true
+	uitest.SetRightBar(a, true)
 	tt.Frame()
 	if count() != base+1 {
 		t.Errorf("右栏也应写%q，一共 %d 处", none, count())

@@ -10,6 +10,7 @@ import (
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
@@ -51,7 +52,7 @@ func TestReplaceRow(t *testing.T) {
 	a, tt, wait := newUI(t, ws, "")
 	r := a.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
-	wait("git status", idle(r))
+	wait("git status", uitest.Idle(r))
 	s := &a.Search
 	// 等搜完、结果里有 n 处 q（输入后要等去抖的定时器，Done 可能还是上一次的）
 	searched := func(q string, n int) {
@@ -65,8 +66,8 @@ func TestReplaceRow(t *testing.T) {
 
 	tt.Key(wui.Cmd|wui.Shift, wui.KeyH)
 	tt.Frame()
-	if a.St.SidebarMode != workspace.ModeSearch || !s.Replacing || !tt.Focused("搜索文字") {
-		t.Fatalf("⇧⌘H：mode=%q replacing=%v，搜索框没有焦点", a.St.SidebarMode, s.Replacing)
+	if uitest.SidebarMode(a) != workspace.ModeSearch || !s.Replacing || !tt.Focused("搜索文字") {
+		t.Fatalf("⇧⌘H：mode=%q replacing=%v，搜索框没有焦点", uitest.SidebarMode(a), s.Replacing)
 	}
 	mustText(t, tt, "全部替换（0 处）")
 	tt.Type("foo")
@@ -100,8 +101,8 @@ func TestReplaceRow(t *testing.T) {
 	tt.Frame()
 	tt.Key(wui.Cmd, wui.KeyEnter)
 	tt.Frame()
-	if d.Buf.String() != "bar one\nfoo two\nbar three\n" || d.Modified() || mustRead(t, filepath.Join(repo.Root, "a.txt")) != d.Buf.String() {
-		t.Fatalf("⌘↩：缓冲区 %q modified=%v", d.Buf.String(), d.Modified())
+	if uitest.Text(d) != "bar one\nfoo two\nbar three\n" || d.Modified() || mustRead(t, filepath.Join(repo.Root, "a.txt")) != uitest.Text(d) {
+		t.Fatalf("⌘↩：缓冲区 %q modified=%v", uitest.Text(d), d.Modified())
 	}
 	mustText(t, tt, "全部替换（1 处）")
 
@@ -126,7 +127,7 @@ func TestReplaceRow(t *testing.T) {
 	if mustRead(t, filepath.Join(repo.Root, "a.txt")) != "bar one\nfoo two\nbar three\n" {
 		t.Error("排除的那处也换了")
 	}
-	wait("Git 状态", func() bool { return idle(r)() && r.Status.Unstaged == 2 })
+	wait("Git 状态", func() bool { return uitest.Idle(r)() && r.Status.Unstaged == 2 })
 
 	// 收起替换框：结果里只有排除，没有替换
 	mustClickRow(t, tt, "隐藏替换")
@@ -229,8 +230,8 @@ func TestSearchInMenu(t *testing.T) {
 	wait("搜索", func() bool { return s.Done && !s.Running })
 	tt.Frame()
 	// 胶囊上的字：HasText 是包含，结果行的 Label 里也有 demo/docs，所以用 Find 整段比
-	if _, chip := tt.Find("demo/docs"); a.St.SidebarMode != workspace.ModeSearch || s.Scope == nil || !chip {
-		t.Fatalf("在此搜索：mode=%q scope=%+v", a.St.SidebarMode, s.Scope)
+	if _, chip := tt.Find("demo/docs"); uitest.SidebarMode(a) != workspace.ModeSearch || s.Scope == nil || !chip {
+		t.Fatalf("在此搜索：mode=%q scope=%+v", uitest.SidebarMode(a), s.Scope)
 	}
 	if !tt.HasText("结果文件 demo/docs/b.md") || tt.HasText("结果文件 demo/a.txt") {
 		t.Fatalf("范围外的也搜了；texts=%q", tt.Texts())

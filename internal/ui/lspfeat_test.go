@@ -13,6 +13,7 @@ import (
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/lsp"
 	"github.com/lemoeade/grove/internal/lsp/lsptest"
+	"github.com/lemoeade/grove/internal/uitest"
 )
 
 // gedLSPFile 开 ged 的 demo.go、打开假 gopls 等到就绪，光标放到 g 里新的一行（"\tfoobar()" 下面）。
@@ -23,9 +24,9 @@ func gedLSPFile(t *testing.T, cfg lsptest.Config) (*app.App, *wui.Tester, *docs.
 	lspOn(t, a, lsp.Gopls)
 	ready := lspStatusLabel(app.LSPServerInfo{Name: lsp.Gopls, State: lsp.Ready})
 	wait("就绪", func() bool { tt.Frame(); return shown(tt, ready) })
-	at := strings.Index(d.Buf.String(), "\tfoobar()\n") + len("\tfoobar()")
+	at := strings.Index(uitest.Text(d), "\tfoobar()\n") + len("\tfoobar()")
 	d.Buf.Edit(editor.Edit{Start: at, End: at, Text: "\n\t"})
-	d.St.Select(at+2, at+2)
+	uitest.Select(d, at+2, at+2)
 	tt.Frame()
 	return a, tt, d, wait, sp
 }
@@ -45,7 +46,7 @@ func edLabels(d *docs.Doc) []string {
 // Esc 关了以后迟到的结果不再打开；打 "." 开服务器的列表。
 func TestLSPGedCompletionKeys(t *testing.T) {
 	_, tt, d, wait, sp := gedLSPFile(t, lsptest.Config{Completions: []lsptest.Completion{{Label: "fooServer", Import: "fmt"}, {Label: "Field"}}})
-	base := d.Buf.String()
+	base := uitest.Text(d)
 	tt.Type("f")
 	tt.Type("o")
 	tt.Frame()
@@ -56,12 +57,12 @@ func TestLSPGedCompletionKeys(t *testing.T) {
 	d.EdCompl.Sel = 0
 	tt.Key(0, wui.KeyEnter)
 	tt.Frame()
-	got := d.Buf.String()
+	got := uitest.Text(d)
 	if d.EdCompl != nil || !strings.Contains(got, "\n\tfooServer\n") || !strings.HasPrefix(got, "package demo\nimport \"fmt\"\n") {
 		t.Fatalf("回车接服务器的项：%q", got)
 	}
-	if !d.Buf.Undo() || d.Buf.String() != strings.Replace(base, "\n\t\n}", "\n\tfo\n}", 1) {
-		t.Fatalf("一步撤销：%q", d.Buf.String())
+	if !d.Buf.Undo() || uitest.Text(d) != strings.Replace(base, "\n\t\n}", "\n\tfo\n}", 1) {
+		t.Fatalf("一步撤销：%q", uitest.Text(d))
 	}
 	tt.Frame()
 
@@ -89,8 +90,8 @@ func TestLSPGedCompletionKeys(t *testing.T) {
 	tt.Type(".")
 	tt.Frame()
 	wait("\".\" 后的列表", func() bool { tt.Frame(); return slices.Contains(edLabels(d), "Field") })
-	if d.EdCompl.Start != d.St.Cursor() {
-		t.Errorf("起点应在 \".\" 后面：%d / %d", d.EdCompl.Start, d.St.Cursor())
+	if d.EdCompl.Start != uitest.Cursor(d) {
+		t.Errorf("起点应在 \".\" 后面：%d / %d", d.EdCompl.Start, uitest.Cursor(d))
 	}
 	tt.Key(0, wui.KeyEscape)
 	tt.Frame()
@@ -113,7 +114,7 @@ func TestLSPGedSignatureKeys(t *testing.T) {
 	tt.Type(")")
 	wait("出了调用关", func() bool { tt.Frame(); return d.EdTip == nil })
 
-	d.St.Select(d.St.Cursor()-1, d.St.Cursor()-1)
+	uitest.Select(d, uitest.Cursor(d)-1, uitest.Cursor(d)-1)
 	tt.Frame()
 	tt.Key(wui.Super|wui.Shift, wui.KeySpace)
 	wait("⇧⌘Space 开", func() bool { tt.Frame(); return d.EdTip != nil && d.EdTip.Keyboard })

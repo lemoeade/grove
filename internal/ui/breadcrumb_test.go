@@ -7,6 +7,7 @@ import (
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 )
 
 // 面包屑挤不下时一步步让（crumbFit）：先缩目录段，再把目录全收进"…"，再缩文件名，最后才缩仓库名；
@@ -18,7 +19,7 @@ func TestBreadcrumbKeepsRepoName(t *testing.T) {
 	a, tt, wait := newUI(t, testutil.Workspace(t, r0.Root), "")
 	r := a.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
-	wait("git status", idle(r))
+	wait("git status", uitest.Idle(r))
 	a.OpenFile(r, "projects/reporting-system/services/scheduler/python-components-inventory.csv", true)
 	wait("读文件", func() bool { return a.CurrentDoc() != nil && !a.CurrentDoc().Loading })
 

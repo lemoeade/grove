@@ -10,6 +10,7 @@ import (
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
@@ -19,10 +20,10 @@ func TestLayoutShortcuts(t *testing.T) {
 	a, tt, wait := newUI(t, ws, "")
 	r := a.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
-	wait("git status", idle(r))
+	wait("git status", uitest.Idle(r))
 
 	// 默认：侧栏（文件）、右栏、底栏都开着
-	if !a.St.Sidebar || !a.St.RightBar || !a.St.BottomBar || a.St.SidebarMode != workspace.ModeFiles {
+	if !uitest.Sidebar(a) || !uitest.RightBar(a) || !uitest.BottomBar(a) || uitest.SidebarMode(a) != workspace.ModeFiles {
 		t.Fatalf("默认布局不对: %+v", a.St)
 	}
 	for _, s := range []string{"筛选文件", "历史", "终端 · demo", "输出", "快速打开", "工作区 demo", "分支 main"} {
@@ -41,8 +42,8 @@ func TestLayoutShortcuts(t *testing.T) {
 	} {
 		tt.Key(k.mods, k.key)
 		tt.Frame()
-		if a.St.SidebarMode != k.mode || !tt.HasText(k.text) {
-			t.Errorf("切到 %s 后 mode=%q，界面上没有 %q", k.mode, a.St.SidebarMode, k.text)
+		if uitest.SidebarMode(a) != k.mode || !tt.HasText(k.text) {
+			t.Errorf("切到 %s 后 mode=%q，界面上没有 %q", k.mode, uitest.SidebarMode(a), k.text)
 		}
 	}
 	// ⇧⌘F 不像 ⇧⌘E / ⇧⌘G 那样开关：已经在搜索页也只是把焦点给搜索框
@@ -50,13 +51,13 @@ func TestLayoutShortcuts(t *testing.T) {
 	tt.Frame()
 	tt.Key(wui.Cmd|wui.Shift, wui.KeyF)
 	tt.Frame()
-	if !a.St.Sidebar || a.St.SidebarMode != workspace.ModeSearch || !tt.Focused("搜索文字") {
-		t.Errorf("再按 ⇧⌘F 应留在搜索页并聚焦搜索框: mode=%q", a.St.SidebarMode)
+	if !uitest.Sidebar(a) || uitest.SidebarMode(a) != workspace.ModeSearch || !tt.Focused("搜索文字") {
+		t.Errorf("再按 ⇧⌘F 应留在搜索页并聚焦搜索框: mode=%q", uitest.SidebarMode(a))
 	}
 	// 分段控件也能切
 	mustClick(t, tt, "Git")
-	if a.St.SidebarMode != workspace.ModeGit {
-		t.Errorf("点 Git 分段后 mode=%q", a.St.SidebarMode)
+	if uitest.SidebarMode(a) != workspace.ModeGit {
+		t.Errorf("点 Git 分段后 mode=%q", uitest.SidebarMode(a))
 	}
 
 	for _, k := range []struct {
@@ -66,9 +67,9 @@ func TestLayoutShortcuts(t *testing.T) {
 		on   func() bool
 		gone string // 关掉后界面上不该有的
 	}{
-		{"侧栏", wui.Cmd, wui.KeyB, func() bool { return a.St.Sidebar }, commitPlaceholder()},
-		{"底栏", wui.Cmd, wui.KeyJ, func() bool { return a.St.BottomBar }, "终端 · demo"},
-		{"右栏", wui.Cmd | wui.Alt, wui.KeyB, func() bool { return a.St.RightBar }, app.Tip("关闭右栏", "view.right")},
+		{"侧栏", wui.Cmd, wui.KeyB, func() bool { return uitest.Sidebar(a) }, commitPlaceholder()},
+		{"底栏", wui.Cmd, wui.KeyJ, func() bool { return uitest.BottomBar(a) }, "终端 · demo"},
+		{"右栏", wui.Cmd | wui.Alt, wui.KeyB, func() bool { return uitest.RightBar(a) }, app.Tip("关闭右栏", "view.right")},
 	} {
 		tt.Key(k.mods, k.key)
 		tt.Frame()
@@ -87,9 +88,9 @@ func TestLayoutShortcuts(t *testing.T) {
 		label string
 		on    func() bool
 	}{
-		{app.Tip("侧栏", "view.sidebar"), func() bool { return a.St.Sidebar }},
-		{app.Tip("右栏（历史）", "view.right"), func() bool { return a.St.RightBar }},
-		{app.Tip("底栏（终端 / 输出）", "view.bottom"), func() bool { return a.St.BottomBar }},
+		{app.Tip("侧栏", "view.sidebar"), func() bool { return uitest.Sidebar(a) }},
+		{app.Tip("右栏（历史）", "view.right"), func() bool { return uitest.RightBar(a) }},
+		{app.Tip("底栏（终端 / 输出）", "view.bottom"), func() bool { return uitest.BottomBar(a) }},
 	} {
 		mustClick(t, tt, b.label)
 		if b.on() {
@@ -106,7 +107,7 @@ func TestLayoutShortcuts(t *testing.T) {
 	tt.Frame()
 	tt.Key(wui.Cmd|wui.Shift, wui.KeyE)
 	tt.Frame()
-	if !a.St.Sidebar || a.St.SidebarMode != workspace.ModeFiles {
+	if !uitest.Sidebar(a) || uitest.SidebarMode(a) != workspace.ModeFiles {
 		t.Errorf("侧栏关着时 ⇧⌘E 应打开它并切到文件: %+v", a.St)
 	}
 }
@@ -132,15 +133,15 @@ func TestStateMigrationUI(t *testing.T) {
 			a, tt, wait := newUI(t, ws, dir)
 			r := a.Repos[0]
 			a.RefreshRepo(r, app.WhyManual)
-			wait("git status", idle(r))
-			if !a.St.Sidebar || a.St.SidebarMode != c.mode || a.St.RightBar != c.right || a.St.BottomBar != c.bottom {
+			wait("git status", uitest.Idle(r))
+			if !uitest.Sidebar(a) || uitest.SidebarMode(a) != c.mode || uitest.RightBar(a) != c.right || uitest.BottomBar(a) != c.bottom {
 				t.Fatalf("迁移后 %+v", a.St)
 			}
 			if tt.HasText(commitPlaceholder()) != c.commitShown || tt.HasText(app.Tip("关闭右栏", "view.right")) != c.right ||
 				tt.HasText("终端 · demo") != c.bottom {
 				t.Errorf("界面和迁移后的开关对不上: %q", tt.Texts())
 			}
-			if c.name == "面板表" && !a.St.Unified {
+			if c.name == "面板表" && !uitest.Unified(a) {
 				t.Error("旧的统一视图设置丢了")
 			}
 			a.SaveState()

@@ -14,6 +14,7 @@ import (
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 )
 
 // 临时仓库（推到临时的裸仓库）上走一遍提交框的几样：历史里"未推送"的标记、勾"修改上一次提交"只改信息、
@@ -35,14 +36,14 @@ func TestCommitAmend(t *testing.T) {
 	r := a.Repos[0]
 	a.Exec("view.git")
 	a.RefreshRepo(r, app.WhyManual)
-	wait("git status", idle(r))
+	wait("git status", uitest.Idle(r))
 	head := repo.Git("rev-parse", "HEAD")
 	if !r.Extra.HasRemote || !r.Extra.Unpushed[head] || len(r.Extra.Unpushed) != 1 || r.Extra.HeadPushed() {
 		t.Fatalf("应只有 HEAD 没推送: %+v", r.Extra)
 	}
 
 	// 右栏：没推送的那个提交带标记
-	if !a.St.RightBar {
+	if !uitest.RightBar(a) {
 		a.Exec("view.right")
 	}
 	wait("历史", func() bool { return r.Hist.Loaded && !r.Hist.Loading && len(r.Hist.Commits) == 2 })
@@ -62,7 +63,7 @@ func TestCommitAmend(t *testing.T) {
 	tt.Type("第二次（改过）")
 	tt.Frame()
 	tt.Key(wui.Cmd, wui.KeyEnter)
-	wait("修改完成", func() bool { return idle(r)() && !r.Amend && r.CommitMsg == "" })
+	wait("修改完成", func() bool { return uitest.Idle(r)() && !r.Amend && r.CommitMsg == "" })
 	if got := repo.Git("log", "-1", "--format=%s"); got != "第二次（改过）" {
 		t.Errorf("最新提交是 %q", got)
 	}
@@ -104,7 +105,7 @@ func TestCommitAmend(t *testing.T) {
 	// 推送之后再修改：先问，取消就不动
 	repo.Git("push", "-q", "origin", "main")
 	a.RefreshRepo(r, app.WhyManual)
-	wait("推送后的状态", func() bool { return idle(r)() && r.Extra.HeadPushed() })
+	wait("推送后的状态", func() bool { return uitest.Idle(r)() && r.Extra.HeadPushed() })
 	wait("标记消失", func() bool { return countText(tt, "未推送") == 0 })
 	chooseCommitMenu(t, tt, "修改上一次提交…")
 	wait("上一次的信息", func() bool { return r.CommitMsg == "第二次（改过）" })
@@ -139,7 +140,7 @@ func TestAbortMerge(t *testing.T) {
 	r := a.Repos[0]
 	a.Exec("view.git")
 	a.RefreshRepo(r, app.WhyManual)
-	wait("git status", idle(r))
+	wait("git status", uitest.Idle(r))
 	if r.Extra.Ongoing != git.Merging || r.Status.Conflicts != 1 {
 		t.Fatalf("应在合并、1 个冲突: %v %+v", r.Extra.Ongoing, r.Status)
 	}
@@ -155,7 +156,7 @@ func TestAbortMerge(t *testing.T) {
 	}
 	mustClick(t, tt, "中止合并")
 	mustClick(t, tt, "中止")
-	wait("中止完成", func() bool { return idle(r)() && r.Extra.Ongoing == git.NoOp })
+	wait("中止完成", func() bool { return uitest.Idle(r)() && r.Extra.Ongoing == git.NoOp })
 	if r.Status.Count != 0 || shows(tt, "合并中") || shows(tt, "中止合并") {
 		t.Errorf("中止后应干净: %+v", r.Status)
 	}
@@ -184,7 +185,7 @@ func TestCommitButton(t *testing.T) {
 		}
 		repo.Git("add", "-A")
 		a.RefreshRepo(r, app.WhyManual)
-		wait("git status", func() bool { return idle(r)() && r.Status.Staged == want })
+		wait("git status", func() bool { return uitest.Idle(r)() && r.Status.Staged == want })
 		if !r.CommitShown() {
 			a.OpenCommit(r)
 		}
@@ -251,7 +252,7 @@ func TestCommitButton(t *testing.T) {
 		t.Errorf("灰着的按钮点了又排了一条：%d", len(r.Queue))
 	}
 	a.CancelOp(r) // 慢命令取消了，排着的提交接着跑完
-	wait("提交完", func() bool { return idle(r)() && r.Status.Staged == 0 })
+	wait("提交完", func() bool { return uitest.Idle(r)() && r.Status.Staged == 0 })
 	if got := repo.Git("log", "-1", "--format=%s"); got != "一百二十个" {
 		t.Errorf("最新提交 %q", got)
 	}
@@ -267,7 +268,7 @@ func TestCommitAllButton(t *testing.T) {
 	r := a.Repos[0]
 	a.Exec("view.git")
 	a.RefreshRepo(r, app.WhyManual)
-	wait("读状态", func() bool { return idle(r)() && r.Status.Unstaged == 1 })
+	wait("读状态", func() bool { return uitest.Idle(r)() && r.Status.Unstaged == 1 })
 	a.OpenCommit(r)
 	r.CommitMsg = "一个文件"
 	tt.Frame()
@@ -275,11 +276,11 @@ func TestCommitAllButton(t *testing.T) {
 
 	repo.Write("new.txt", "新\n")
 	a.RefreshRepo(r, app.WhyManual)
-	wait("读到未跟踪的", func() bool { return idle(r)() && r.Status.Untracked == 1 })
+	wait("读到未跟踪的", func() bool { return uitest.Idle(r)() && r.Status.Untracked == 1 })
 	r.CommitMsg = "全部"
 	tt.Frame()
 	mustClick(t, tt, i18n.Tf("提交全部 %s 个文件", "2"))
-	wait("提交完", func() bool { return idle(r)() && r.Status.Count == 0 })
+	wait("提交完", func() bool { return uitest.Idle(r)() && r.Status.Count == 0 })
 	if got := repo.Git("show", "--format=%s", "--name-only", "HEAD"); !strings.Contains(got, "全部") || !strings.Contains(got, "a.txt") || !strings.Contains(got, "new.txt") {
 		t.Errorf("最新提交 %q", got)
 	}
@@ -301,11 +302,11 @@ func TestCommitStagedOnly(t *testing.T) {
 	r := a.Repos[0]
 	a.Exec("view.git")
 	a.RefreshRepo(r, app.WhyManual)
-	wait("读状态", func() bool { return idle(r)() && r.Status.Staged == 1 })
+	wait("读状态", func() bool { return uitest.Idle(r)() && r.Status.Staged == 1 })
 	r.CommitMsg = "只提交 a"
 	tt.Frame()
 	mustClick(t, tt, i18n.Tn("提交 %d 个文件", 1))
-	wait("提交完", func() bool { return idle(r)() && r.Status.Staged == 0 && r.Status.Unstaged == 1 })
+	wait("提交完", func() bool { return uitest.Idle(r)() && r.Status.Staged == 0 && r.Status.Unstaged == 1 })
 	if got := repo.Git("show", "--format=", "--name-only", "HEAD"); got != "a.txt" {
 		t.Errorf("提交里的文件 %q", got)
 	}
@@ -325,7 +326,7 @@ func TestCommitAndPush(t *testing.T) {
 	r := a.Repos[0]
 	a.Exec("view.git")
 	a.RefreshRepo(r, app.WhyManual)
-	wait("读状态", func() bool { return idle(r)() && r.Status.Unstaged == 1 })
+	wait("读状态", func() bool { return uitest.Idle(r)() && r.Status.Unstaged == 1 })
 	tt.Frame()
 
 	openCommitMenu(t, tt)
@@ -340,7 +341,7 @@ func TestCommitAndPush(t *testing.T) {
 	tt.Frame()
 	chooseCommitMenu(t, tt, "提交并推送")
 	wait("推送完", func() bool {
-		return idle(r)() && r.Status.Count == 0 && repo.Git("rev-parse", "HEAD") == repo.Git("rev-parse", "origin/main")
+		return uitest.Idle(r)() && r.Status.Count == 0 && repo.Git("rev-parse", "HEAD") == repo.Git("rev-parse", "origin/main")
 	})
 	if got := repo.Git("log", "-1", "--format=%s", "origin/main"); got != "推上去" {
 		t.Errorf("远程最新提交 %q", got)

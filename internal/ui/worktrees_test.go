@@ -14,6 +14,7 @@ import (
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 )
 
 // TestWorktreeBlock 是 Git 栏里的"工作树"块。临时仓库 proj 旁边两个工作树：wt/feat（提交了一次、
@@ -39,7 +40,7 @@ func TestWorktreeBlock(t *testing.T) {
 	a.Exec("view.git")
 	pr := a.Repos[0]
 	a.RefreshRepo(pr, app.WhyManual)
-	wait("工作树列表", func() bool { return loaded(a)() && len(pr.Worktrees) == 2 })
+	wait("工作树列表", func() bool { return uitest.AllLoaded(a)() && len(pr.Worktrees) == 2 })
 	mustText(t, tt, "工作树")
 	if tt.HasText("wt/feat") || pr.WtInfo != nil {
 		t.Fatalf("块默认收着、不算状态：%q", tt.Texts())
@@ -89,7 +90,7 @@ func TestWorktreeBlock(t *testing.T) {
 	// 右键"在工作区中打开"：多一段，段头有"工作树"标签，状态栏写"· 工作树"，原来那行写"已打开"
 	tt.Advance(time.Second)
 	mustRightClick(t, tt, "wt/feat", i18n.T("在工作区中打开"))
-	wait("打开的工作树", func() bool { return len(a.Repos) == 2 && loaded(a)() })
+	wait("打开的工作树", func() bool { return len(a.Repos) == 2 && uitest.AllLoaded(a)() })
 	fr := a.Repos[1]
 	if !fr.Linked || a.Current() != fr || !git.SamePath(fr.MainRoot, r.Root) {
 		t.Fatalf("打开的工作树：linked=%v main=%q 当前=%s", fr.Linked, fr.MainRoot, a.Current().Name)
@@ -110,7 +111,7 @@ func TestWorktreeBlock(t *testing.T) {
 	mustClick(t, tt, i18n.T("锁定"))
 	wait("锁上", func() bool {
 		_, ok := tt.Find(i18n.Tf("已锁定：%s", "在 U 盘上"))
-		return idle(pr)() && ok
+		return uitest.Idle(pr)() && ok
 	})
 
 	// 新建：分支名跟着改目录，目录已经有了不让建；建好后打开
@@ -130,7 +131,7 @@ func TestWorktreeBlock(t *testing.T) {
 	}
 	accessCheck(t, tt, "新建工作树的对话框")
 	mustClick(t, tt, i18n.T("新建"))
-	wait("新建的工作树", func() bool { return len(a.Repos) == 3 && loaded(a)() && idle(pr)() })
+	wait("新建的工作树", func() bool { return len(a.Repos) == 3 && uitest.AllLoaded(a)() && uitest.Idle(pr)() })
 	if _, err := os.Stat(filepath.Join(newDir, "a.txt")); err != nil || r.Git("branch", "--list", "feat2") == "" {
 		t.Fatalf("工作树没建出来：%v", err)
 	}
@@ -144,7 +145,7 @@ func TestWorktreeBlock(t *testing.T) {
 	mustClick(t, tt, i18n.Tf("同时删除分支 %s", "feat2"))
 	accessCheck(t, tt, "移除工作树的对话框")
 	mustClick(t, tt, i18n.T("移除"))
-	wait("移除", func() bool { return len(a.Repos) == 2 && idle(pr)() && r.Git("branch", "--list", "feat2") == "" })
+	wait("移除", func() bool { return len(a.Repos) == 2 && uitest.Idle(pr)() && r.Git("branch", "--list", "feat2") == "" })
 	if _, err := os.Stat(newDir); !os.IsNotExist(err) {
 		t.Errorf("目录还在：%v", err)
 	}
@@ -175,7 +176,7 @@ func TestWorktreeKeys(t *testing.T) {
 	pa, pr := a.Repos[0], a.Repos[1]
 	a.RefreshRepo(pa, app.WhyManual)
 	a.RefreshRepo(pr, app.WhyManual)
-	wait("状态和工作树", func() bool { return loaded(a)() && pa.Status.Count == 2 && len(pr.Worktrees) == 2 })
+	wait("状态和工作树", func() bool { return uitest.AllLoaded(a)() && pa.Status.Count == 2 && len(pr.Worktrees) == 2 })
 	mustClick(t, tt, "展开 工作树")
 	wait("懒算的状态", func() bool { return pr.WtInfo != nil && !pr.WtLoading })
 	tt.Frame()
@@ -242,7 +243,7 @@ func TestWorktreeKeys(t *testing.T) {
 
 	// 状态重读（行号会变）选中还在这个工作树上
 	a.RefreshRepo(pr, app.WhyManual)
-	wait("重读 proj", idle(pr))
+	wait("重读 proj", uitest.Idle(pr))
 	if cr := selRow(); cr.Kind != app.RowWorktree || cr.Wt.Path != w2.Path {
 		t.Fatalf("重读状态后选中跑到 %v %q", cr.Kind, cr.Wt.Path)
 	}
@@ -260,7 +261,7 @@ func TestWorktreeKeys(t *testing.T) {
 	// 右键在工作区中打开：多一段，段头有"工作树"标签
 	tt.Advance(time.Second)
 	mustRightClick(t, tt, title(w2), i18n.T("在工作区中打开"))
-	wait("打开的工作树", func() bool { return len(a.Repos) == 3 && loaded(a)() })
+	wait("打开的工作树", func() bool { return len(a.Repos) == 3 && uitest.AllLoaded(a)() })
 	if a.WtRepo(w2) == nil || !a.Repos[2].Linked {
 		t.Fatalf("没有在工作区中打开 %s", w2.Path)
 	}

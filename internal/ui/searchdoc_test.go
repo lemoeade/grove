@@ -9,6 +9,7 @@ import (
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 )
 
 // 搜索编辑器：搜索框里 ⌥⏎ 搜完开成只读的纯文本标签，顶上一行是怎么打开、上下文行数、重新搜索；
@@ -18,7 +19,7 @@ func TestSearchEditorUI(t *testing.T) {
 	a, tt, wait := newUI(t, ws, "")
 	r := a.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
-	wait("git status", idle(r))
+	wait("git status", uitest.Idle(r))
 
 	tt.Key(wui.Cmd|wui.Shift, wui.KeyF)
 	tt.Frame()
@@ -30,8 +31,8 @@ func TestSearchEditorUI(t *testing.T) {
 	})
 	tt.Frame()
 	d := a.CurrentDoc()
-	if d.Title != "搜索: 改过" || !strings.Contains(d.Buf.String(), "demo/a.txt:\n") || !strings.Contains(d.Buf.String(), "20: 第 20 行（改过）") {
-		t.Fatalf("%s：%q", d.Title, d.Buf.String())
+	if d.Title != "搜索: 改过" || !strings.Contains(uitest.Text(d), "demo/a.txt:\n") || !strings.Contains(uitest.Text(d), "20: 第 20 行（改过）") {
+		t.Fatalf("%s：%q", d.Title, uitest.Text(d))
 	}
 	mustText(t, tt, "双击、回车或 ⌘点一行，打开那个文件到那一行")
 	mustText(t, tt, "上下文 2 行")
@@ -55,8 +56,8 @@ func TestSearchEditorUI(t *testing.T) {
 	tt.Key(0, wui.KeyEnter)
 	wait("打开 a.txt", func() bool { f := a.CurrentDoc(); return f.Kind == docs.File && f.Buf != nil })
 	tt.Frame()
-	if f := a.CurrentDoc(); f.Rel != "a.txt" || f.St.SelectedText() != "改过" || f.St.CursorPos().Line != 19 {
-		t.Fatalf("回车打开了 %s，选中 %q", f.Rel, f.St.SelectedText())
+	if f := a.CurrentDoc(); f.Rel != "a.txt" || uitest.Selected(f) != "改过" || f.St.CursorPos().Line != 19 {
+		t.Fatalf("回车打开了 %s，选中 %q", f.Rel, uitest.Selected(f))
 	}
 
 	// 摘要行的图标：开回同一个标签

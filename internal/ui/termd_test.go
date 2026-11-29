@@ -16,6 +16,7 @@ import (
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/termd"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
@@ -152,7 +153,7 @@ func TestDaemonPane(t *testing.T) {
 	mustText(t, tt, "启动中…")
 	accessCheck(t, tt, "连 termd")
 	r := a.Repos[0]
-	wait("git status", idle(r))
+	wait("git status", uitest.Idle(r))
 	p := startedPane(t, a, tt, wait)
 	if !p.Daemon() || f.started() != 1 || p.Sid == "" {
 		t.Fatalf("没接到后台进程：daemon=%v 起了 %d 次 sid=%q", p.Daemon(), f.started(), p.Sid)
@@ -179,7 +180,7 @@ func TestDaemonPane(t *testing.T) {
 
 	a, tt, wait = termUI(t, ws, state)
 	r = a.Repos[0]
-	wait("git status", idle(r))
+	wait("git status", uitest.Idle(r))
 	p = startedPane(t, a, tt, wait)
 	testutil.WaitTerm(t, tt, p.Term, "后台42", 10*time.Second)
 	if !p.Daemon() || p.Sid != sid || f.started() != 1 {
@@ -199,7 +200,7 @@ func TestCloseKillsExited(t *testing.T) {
 	state := daemonState(t)
 	sock := termd.SockPath(state)
 	a, tt, wait := termUI(t, ws, state)
-	wait("git status", idle(a.Repos[0]))
+	wait("git status", uitest.Idle(a.Repos[0]))
 	p := startedPane(t, a, tt, wait)
 	sid := p.Sid
 	tt.Type("exit 3")
@@ -235,7 +236,7 @@ func TestCloseKillsExited(t *testing.T) {
 	}
 
 	a, tt, wait = termUI(t, ws, state)
-	wait("git status", idle(a.Repos[0]))
+	wait("git status", uitest.Idle(a.Repos[0]))
 	p = startedPane(t, a, tt, wait)
 	if p.Sid == sid || p.Exited {
 		t.Fatalf("重开应是新的 shell：sid %q（原来 %q）exited=%v", p.Sid, sid, p.Exited)
@@ -252,7 +253,7 @@ func TestDaemonFallback(t *testing.T) {
 	t.Cleanup(func() { app.TermdStart = old })
 	_, ws := testutil.TempRepo(t)
 	a, tt, wait := termUI(t, ws, daemonState(t))
-	wait("git status", idle(a.Repos[0]))
+	wait("git status", uitest.Idle(a.Repos[0]))
 	p := startedPane(t, a, tt, wait)
 	if p.Daemon() {
 		t.Fatal("termd 起不来还接上了")
@@ -269,7 +270,7 @@ func TestDaemonLost(t *testing.T) {
 	state := daemonState(t)
 	sock := termd.SockPath(state)
 	a, tt, wait := termUI(t, ws, state)
-	wait("git status", idle(a.Repos[0]))
+	wait("git status", uitest.Idle(a.Repos[0]))
 	p := startedPane(t, a, tt, wait)
 	old := p.Sid
 	a.SaveState()
@@ -277,7 +278,7 @@ func TestDaemonLost(t *testing.T) {
 	f.stop()
 
 	a, tt, wait = termUI(t, ws, state)
-	wait("git status", idle(a.Repos[0]))
+	wait("git status", uitest.Idle(a.Repos[0]))
 	p = startedPane(t, a, tt, wait)
 	mustText(t, tt, "上次的终端会话不在了，开了新的")
 	if !p.Daemon() || p.Sid == old || p.Sid == "" || f.started() != 2 {
@@ -289,7 +290,7 @@ func TestDaemonLost(t *testing.T) {
 
 	setDaemon(t, state, false)
 	a, tt, wait = termUI(t, ws, state)
-	wait("git status", idle(a.Repos[0]))
+	wait("git status", uitest.Idle(a.Repos[0]))
 	p = startedPane(t, a, tt, wait)
 	mustText(t, tt, "上次的终端会话不在了，开了新的")
 	if p.Daemon() || f.started() != 2 {
@@ -312,7 +313,7 @@ func TestLeaveSkipsTerms(t *testing.T) {
 	state := daemonState(t)
 	sock := termd.SockPath(state)
 	a, tt, wait := termUI(t, wsA, state)
-	wait("甲的状态", idle(a.Repos[0]))
+	wait("甲的状态", uitest.Idle(a.Repos[0]))
 	p := startedPane(t, a, tt, wait)
 	tt.Type("sleep 30")
 	tt.Key(0, wui.KeyEnter)
@@ -338,7 +339,7 @@ func TestTermTextTab(t *testing.T) {
 	state := termState(t, true)
 	a, tt, wait := termUI(t, ws, state)
 	r := a.Repos[0]
-	wait("git status", idle(r))
+	wait("git status", uitest.Idle(r))
 	p := readyPane(t, a, tt)
 	typeLine(t, tt, p, "seq 1 30 | sed 's/^/行/'", "\n行30")
 
@@ -349,7 +350,7 @@ func TestTermTextTab(t *testing.T) {
 	if d == nil || d.Kind != docs.TermText || d.Title != "终端 · demo" || !d.St.ReadOnly {
 		t.Fatalf("⇧⌘C 没开成只读标签：%+v", d)
 	}
-	text := d.Buf.String()
+	text := uitest.Text(d)
 	if !strings.Contains(text, "行1\n行2\n") || !strings.Contains(text, "行30") || strings.HasSuffix(text, "\n") {
 		t.Fatalf("标签内容：%q", text)
 	}
@@ -372,16 +373,16 @@ func TestTermTextTab(t *testing.T) {
 	tt.Frame()
 	typeLine(t, tt, p, "echo 又一行", "\n又一行")
 	tt.Key(wui.Cmd|wui.Shift, wui.KeyC)
-	wait("再按 ⇧⌘C", func() bool { return strings.Contains(d.Buf.String(), "\n又一行") })
-	if len(a.Docs) != n || a.CurrentDoc() != d || !strings.Contains(d.Buf.String(), "\n又一行") {
+	wait("再按 ⇧⌘C", func() bool { return strings.Contains(uitest.Text(d), "\n又一行") })
+	if len(a.Docs) != n || a.CurrentDoc() != d || !strings.Contains(uitest.Text(d), "\n又一行") {
 		t.Fatalf("同一格再按 ⇧⌘C 应刷新原来的标签：%d 个标签", len(a.Docs))
 	}
 	a.FocusTerm = true // ⇧⌘C 把键盘给了标签
 	tt.Frame()
 	typeLine(t, tt, p, "echo 第三次", "\n第三次")
 	mustClick(t, tt, "刷新")
-	if !strings.Contains(d.Buf.String(), "\n第三次") {
-		t.Fatalf("刷新没取到新输出：%q", d.Buf.String())
+	if !strings.Contains(uitest.Text(d), "\n第三次") {
+		t.Fatalf("刷新没取到新输出：%q", uitest.Text(d))
 	}
 
 	// "终端"菜单里的复制全部输出：有键盘的那一格
@@ -411,7 +412,7 @@ func TestTermTextTab(t *testing.T) {
 	a.RefreshTermText(d)
 	tt.Frame()
 	mustText(t, tt, "这个终端已经关了，标签里是关之前的内容")
-	if !strings.Contains(d.Buf.String(), "第三次") {
+	if !strings.Contains(uitest.Text(d), "第三次") {
 		t.Fatal("关了终端标签里的内容没了")
 	}
 
@@ -433,7 +434,7 @@ func TestTermTabMenuText(t *testing.T) {
 	t.Cleanup(func() { app.CopyText = oldCopy })
 	_, ws := testutil.TempRepo(t)
 	a, tt, wait := termUI(t, ws, termState(t, true))
-	wait("git status", idle(a.Repos[0]))
+	wait("git status", uitest.Idle(a.Repos[0]))
 	p := readyPane(t, a, tt)
 	typeLine(t, tt, p, "echo 菜单$((3*3))", "菜单9")
 	mustRightClick(t, tt, "终端 · demo", "复制全部输出")
@@ -441,7 +442,7 @@ func TestTermTabMenuText(t *testing.T) {
 		t.Fatalf("右键复制全部输出：%q", copied)
 	}
 	mustRightClick(t, tt, "终端 · demo", "把终端内容开成标签")
-	if d := a.CurrentDoc(); d == nil || d.Kind != docs.TermText || !strings.Contains(d.Buf.String(), "菜单9") {
+	if d := a.CurrentDoc(); d == nil || d.Kind != docs.TermText || !strings.Contains(uitest.Text(d), "菜单9") {
 		t.Fatalf("右键开成标签：%+v", d)
 	}
 }
@@ -450,7 +451,7 @@ func TestTermTabMenuText(t *testing.T) {
 func TestFindCount(t *testing.T) {
 	_, ws := testutil.TempRepo(t)
 	a, tt, wait := termUI(t, ws, termState(t, true))
-	wait("git status", idle(a.Repos[0]))
+	wait("git status", uitest.Idle(a.Repos[0]))
 	p := readyPane(t, a, tt)
 	typeLine(t, tt, p, "echo 甲乙 甲乙", "\n甲乙 甲乙")
 	tt.Key(wui.Cmd, wui.KeyF)
@@ -468,7 +469,7 @@ func TestFindCount(t *testing.T) {
 func TestTermCmdEnv(t *testing.T) {
 	_, ws := testutil.TempRepo(t)
 	a, _, wait := termUI(t, ws, termState(t, true))
-	wait("git status", idle(a.Repos[0]))
+	wait("git status", uitest.Idle(a.Repos[0]))
 	a.TypeInTerminal("echo 调试$((6*7))")
 	_, _, p := a.ActivePane()
 	wait("终端建好", func() bool { return p != nil && p.Term != nil })
@@ -482,7 +483,7 @@ func TestSettingsTerminalDaemon(t *testing.T) {
 	_, ws := testutil.TempRepo(t)
 	state := termState(t, true)
 	a, tt, wait := termUI(t, ws, state)
-	wait("git status", idle(a.Repos[0]))
+	wait("git status", uitest.Idle(a.Repos[0]))
 	readyPane(t, a, tt)
 	st := wui.NewTester(SettingsView(a), 600, 1000)
 	st.SetLocale(i18n.Locale())

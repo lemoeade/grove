@@ -12,6 +12,7 @@ import (
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 )
 
 // 交互式变基向导：右键历史里的提交开，推送过的有胶囊、底下说要强制推送；列表有键盘时 ↓ 选行、S / D / E 设动作、⌥↓ 挪行，
@@ -36,7 +37,7 @@ func TestRebaseTab(t *testing.T) {
 	r := a.Repos[0]
 	a.UseRepo(r)
 	a.RefreshRepo(r, app.WhyManual)
-	wait("状态", idle(r))
+	wait("状态", uitest.Idle(r))
 	a.SetHistAll(false)
 	a.LoadHistory(r, true)
 	h := &r.Hist
@@ -136,7 +137,7 @@ func TestRebaseTab(t *testing.T) {
 	}
 	a.Confirm.Fn()
 	a.ConfirmOpen = false
-	wait("变基", func() bool { return idle(r)() && !p.Running })
+	wait("变基", func() bool { return uitest.Idle(r)() && !p.Running })
 	tt.Frame()
 	if a.GroupOf(d) != nil || !tt.HasText("变基完成：3 个提交 → 3 个") {
 		t.Fatalf("做完：向导还开着 %v，提示 %q", a.GroupOf(d) != nil, tt.Texts())
@@ -155,7 +156,7 @@ func TestRebaseTab(t *testing.T) {
 	a.StartRebase(d)
 	a.Confirm.Fn()
 	a.ConfirmOpen = false
-	wait("停在 edit", func() bool { return idle(r)() && !p.Running && r.Extra.Ongoing == git.Rebasing })
+	wait("停在 edit", func() bool { return uitest.Idle(r)() && !p.Running && r.Extra.Ongoing == git.Rebasing })
 	tt.Frame()
 	if !slices.ContainsFunc(tt.Texts(), func(s string) bool {
 		return strings.HasPrefix(s, "停在第 1 / 3 步：停在 edit 这一步") && strings.HasSuffix(s, "解决后用 Git 栏的横幅继续")
@@ -169,7 +170,7 @@ func TestRebaseTab(t *testing.T) {
 	a.AbortOngoing(r)
 	a.Confirm.Fn()
 	a.ConfirmOpen = false
-	wait("放弃", func() bool { return idle(r)() && r.Extra.Ongoing == git.NoOp && p.Ended })
+	wait("放弃", func() bool { return uitest.Idle(r)() && r.Extra.Ongoing == git.NoOp && p.Ended })
 	tt.Frame()
 	mustText(t, tt, "这次变基已经结束了，可以关掉这个标签")
 	mustClick(t, tt, "关闭")

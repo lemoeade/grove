@@ -13,6 +13,7 @@ import (
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
@@ -40,7 +41,7 @@ func newTreeKit(t *testing.T, roots ...string) *treeKit {
 				return false
 			}
 		}
-		return loaded(a)()
+		return uitest.AllLoaded(a)()
 	})
 	tt.Frame()
 	return &treeKit{t, a, tt, wait}
@@ -295,7 +296,7 @@ func TestTreeContextMenus(t *testing.T) {
 	// 暂存、取消暂存（和 Git 栏一样的命令）
 	staged := func(kind git.Kind) func() bool {
 		return func() bool {
-			return idle(rp)() && slices.ContainsFunc(rp.Status.Changes, func(ch git.Change) bool { return ch.Path == "a.txt" && ch.Kind == kind })
+			return uitest.Idle(rp)() && slices.ContainsFunc(rp.Status.Changes, func(ch git.Change) bool { return ch.Path == "a.txt" && ch.Kind == kind })
 		}
 	}
 	k.menu("a.txt", "暂存")
@@ -306,9 +307,9 @@ func TestTreeContextMenus(t *testing.T) {
 	// 添加到 .gitignore：文件、目录各一行，写好了刷新（没开"显示被忽略的文件"时它们从树里没了）
 	gi := filepath.Join(rp.Root, ".gitignore")
 	k.menu("new.txt", "更多", "添加到 .gitignore")
-	wait("忽略 new.txt", func() bool { return idle(rp)() && !tt.HasText("new.txt") && tt.HasText(".gitignore") })
+	wait("忽略 new.txt", func() bool { return uitest.Idle(rp)() && !tt.HasText("new.txt") && tt.HasText(".gitignore") })
 	k.menu("build", "更多", "添加到 .gitignore")
-	wait("忽略 build", func() bool { return idle(rp)() && !tt.HasText("build") })
+	wait("忽略 build", func() bool { return uitest.Idle(rp)() && !tt.HasText("build") })
 	if b, _ := os.ReadFile(gi); string(b) != "/new.txt\n/build/\n" {
 		t.Fatalf(".gitignore 是 %q", b)
 	}
@@ -342,12 +343,12 @@ func TestTreeContextMenus(t *testing.T) {
 	}
 	k.click(0, "docs")
 	tt.Key(wui.Cmd, wui.KeyV)
-	wait("粘贴到 docs", func() bool { return idle(rp)() && exists(filepath.Join(rp.Root, "docs/b.txt")) })
+	wait("粘贴到 docs", func() bool { return uitest.Idle(rp)() && exists(filepath.Join(rp.Root, "docs/b.txt")) })
 	tt.Command("paste")
-	wait("再粘贴一份", func() bool { return idle(rp)() && exists(filepath.Join(rp.Root, "docs/b 副本.txt")) })
+	wait("再粘贴一份", func() bool { return uitest.Idle(rp)() && exists(filepath.Join(rp.Root, "docs/b 副本.txt")) })
 	// 跨仓库：仓库行菜单的粘贴放到仓库根
 	k.menu("other（仓库）", "粘贴")
-	wait("粘贴到 other", func() bool { return idle(ro)() && exists(filepath.Join(ro.Root, "b.txt")) })
+	wait("粘贴到 other", func() bool { return uitest.Idle(ro)() && exists(filepath.Join(ro.Root, "b.txt")) })
 
 	// 菜单栏"编辑"：拷贝、全选（窗口里 ⌘C ⌘A 走这条）
 	k.click(0, "a.txt")
@@ -371,7 +372,7 @@ func TestTreeContextMenus(t *testing.T) {
 	if !a.TreeFocused || !a.RunKey(wui.Cmd, wui.KeyD) {
 		t.Fatalf("键盘在树上 %v，⌘D 没分派", a.TreeFocused)
 	}
-	wait("o 副本.txt", func() bool { return idle(ro)() && exists(filepath.Join(ro.Root, "o 副本.txt")) })
+	wait("o 副本.txt", func() bool { return uitest.Idle(ro)() && exists(filepath.Join(ro.Root, "o 副本.txt")) })
 
 	// 仓库菜单：收起其他仓库；展开有改动的目录
 	k.menu("proj（仓库）", "更多", "收起其他仓库")
@@ -381,7 +382,7 @@ func TestTreeContextMenus(t *testing.T) {
 	repo.Write("docs/d.md", "d2\n")
 	a.RefreshRepo(rp, app.WhyManual)
 	wait("d.md 改了", func() bool {
-		return idle(rp)() && slices.ContainsFunc(rp.Status.Changes, func(ch git.Change) bool { return ch.Path == "docs/d.md" })
+		return uitest.Idle(rp)() && slices.ContainsFunc(rp.Status.Changes, func(ch git.Change) bool { return ch.Path == "docs/d.md" })
 	})
 	a.CollapseAll()
 	tt.Frame()
@@ -408,8 +409,8 @@ func TestTreeContextMenus(t *testing.T) {
 	a.ShowSidebar(workspace.ModeGit)
 	a.Exec("tree.expandChangedAll")
 	tt.Frame()
-	if a.St.SidebarMode != workspace.ModeFiles || !rp.Files.Open["docs"] || !ro.Expanded {
-		t.Fatalf("tree.expandChangedAll：侧栏 %s，docs %v，other %v", a.St.SidebarMode, rp.Files.Open["docs"], ro.Expanded)
+	if uitest.SidebarMode(a) != workspace.ModeFiles || !rp.Files.Open["docs"] || !ro.Expanded {
+		t.Fatalf("tree.expandChangedAll：侧栏 %s，docs %v，other %v", uitest.SidebarMode(a), rp.Files.Open["docs"], ro.Expanded)
 	}
 
 	// 撤销文件操作：键盘在树上时菜单栏"编辑"的撤销（窗口里 ⌘Z 走这条）、没有菜单栏时的 ⌘Z；
@@ -417,12 +418,12 @@ func TestTreeContextMenus(t *testing.T) {
 	for _, undo := range []func(){func() { tt.Command("undo") }, func() { tt.Key(wui.Cmd, wui.KeyZ) }} {
 		k.click(0, "a.txt")
 		a.MoveTree(app.TreeDrag{Repo: rp, Paths: []string{"a.txt"}}, rp, "docs")
-		wait("移到 docs", func() bool { return idle(rp)() && exists(filepath.Join(rp.Root, "docs/a.txt")) && a.TreeFocused })
+		wait("移到 docs", func() bool { return uitest.Idle(rp)() && exists(filepath.Join(rp.Root, "docs/a.txt")) && a.TreeFocused })
 		undo()
 		if done := "已撤销：移动 a.txt → docs"; !exists(filepath.Join(rp.Root, "a.txt")) || a.Toast != done && !tt.HasText(done) {
 			t.Fatalf("没撤销：toast %q", a.Toast)
 		}
-		wait("树里回来", func() bool { return idle(rp)() && tt.HasText("a.txt") })
+		wait("树里回来", func() bool { return uitest.Idle(rp)() && tt.HasText("a.txt") })
 	}
 	x, y = k.blank("other（仓库）")
 	tt.RightClickAt(x, y)

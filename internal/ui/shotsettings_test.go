@@ -13,6 +13,7 @@ import (
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 )
 
 // TestScreenshotSettingsSearch 是设置搜索的截图（WORKBENCH_SHOT=目录 时才跑），浅色、深色各一套（-light / -dark），临时仓库 shop：
@@ -42,7 +43,7 @@ func TestScreenshotSettingsSearch(t *testing.T) {
 	tt.SetTitleBar(shotBar)
 	r := a.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
-	wait("git status", idle(r))
+	wait("git status", uitest.Idle(r))
 
 	sv := wui.NewTester(SettingsView(a), 640, 560)
 	sv.SetScale(2)
@@ -69,7 +70,7 @@ func TestScreenshotSettingsSearch(t *testing.T) {
 	a.Exec("app.settingsJSON")
 	d := a.CurrentDoc()
 	old := `"wrap": ""`
-	i := strings.Index(d.Buf.String(), old)
+	i := strings.Index(uitest.Text(d), old)
 	d.Buf.Edit(editor.Edit{Start: i, End: i + len(old), Text: `"wrap": "all"`})
 	for _, dark := range []bool{false, true} {
 		shot("settings-json", dark)

@@ -12,6 +12,7 @@ import (
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
@@ -34,7 +35,7 @@ func TestOpenToSide(t *testing.T) {
 	}
 	a.RefreshRepo(r, app.WhyManual)
 	a.EnsureFiles(r)
-	wait("文件树", func() bool { return loaded(a)() && r.Files.Loaded && tt.HasText("e.txt") })
+	wait("文件树", func() bool { return uitest.AllLoaded(a)() && r.Files.Loaded && tt.HasText("e.txt") })
 	readme := a.OpenFile(r, "README.md", true)
 	wait("README 读好", func() bool { return readme.Buf != nil })
 	tt.Frame()

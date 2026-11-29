@@ -1,0 +1,167 @@
+// Package uitest 是界面测试的驱动层：起一个不开窗口的 App + Tester，并把测试要读写的状态
+// （所有仓库读完没有、仓库闲不闲、文档读好没有、文档的文字、光标和选区、改设置）收成函数。
+//
+// 重构会挪 App / Repo / Doc 的字段、换掉 mygo 的 editor.State；测试经过这里取状态，
+// 挪的时候只改这一个包，不用改 150 个测试文件（见 docs/refactor-plan.md 阶段 0）。
+// internal/arch 的 uitest/*-field-refs 指标数测试里还直接碰字段的地方，只许降不许升。
+package uitest
+
+import (
+	"testing"
+	"time"
+
+	wui "github.com/egoist/mygo/ui"
+
+	"github.com/lemoeade/grove/internal/app"
+	"github.com/lemoeade/grove/internal/docs"
+	"github.com/lemoeade/grove/internal/i18n"
+	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/workspace"
+)
+
+// Timeout 是 Wait 默认等多久。
+const Timeout = 20 * time.Second
+
+// Driver 是一个不开窗口的 App 和画它的 Tester（1440×880）。
+type Driver struct {
+	t  testing.TB
+	A  *app.App
+	T  *wui.Tester
+	ok func(what string, cond func() bool)
+}
+
+// Start 建一个读 ws 的 App（stateDir 为空就用临时目录），用 build(a) 返回的函数画每一帧。
+// 后台回调排进队列，由 Wait 推帧时在测试 goroutine 上跑掉。
+// 测试里不开浏览器、访达、快速查看，也不碰系统剪贴板：要看开了什么的测试自己再换成记下来的。
+// 读不了工作区就 Skip（读真实工作区的只读测试靠这个在没设 WORKBENCH_TEST_WS 时跳过）。
+func Start(t testing.TB, ws, stateDir string, build func(a *app.App) func(*wui.Context)) *Driver {
+	t.Helper()
+	if stateDir == "" {
+		stateDir = t.TempDir()
+	}
+	a, err := app.New(ws, stateDir)
+	if err != nil {
+		t.Skipf("读不了工作区 %s: %v", ws, err)
+	}
+	q := testutil.NewQueue()
+	a.Update = q.Post
+	a.OpenURL = func(string) error { return nil }
+	a.ShowPath = func(string) error { return nil }
+	a.InFinder = func(string) {}
+	a.Preview = func(string) error { return nil }
+	keepCopy := app.CopyFiles // 文件树的 ⌘C 不碰真的系统剪贴板
+	app.CopyFiles = func([]string) {}
+	t.Cleanup(func() { app.CopyFiles = keepCopy })
+	t.Cleanup(a.Close)
+	tt := wui.NewTester(build(a), 1440, 880)
+	tt.SetLocale(i18n.Locale())
+	return &Driver{t: t, A: a, T: tt, ok: testutil.Waiter(t, tt, q, Timeout)}
+}
+
+// Wait 推帧直到 cond 成立，超时就 Fatal（报 what 和界面上的字）。
+func (d *Driver) Wait(what string, cond func() bool) {
+	d.t.Helper()
+	d.ok(what, cond)
+}
+
+// WaitLoaded 等所有仓库读完状态。
+func (d *Driver) WaitLoaded() {
+	d.t.Helper()
+	d.ok("仓库读完", AllLoaded(d.A))
+}
+
+// WaitIdle 等仓库 r 没有在跑的操作、也没有在读状态。
+func (d *Driver) WaitIdle(r *app.Repo) {
+	d.t.Helper()
+	d.ok(r.Name+" 闲下来", Idle(r))
+}
+
+// WaitReady 等文档读好。
+func (d *Driver) WaitReady(doc *docs.Doc) {
+	d.t.Helper()
+	d.ok("读好 "+doc.Title, func() bool { return Ready(doc) })
+}
+
+// SetSettings 改设置，和在设置窗口里改一样走 SettingsChanged。
+func (d *Driver) SetSettings(fn func(s *workspace.Settings)) { SetSettings(d.A, fn) }
+
+// --- 不需要 Driver 的条件和取值：给还拿着 a / tt / wait 三件套的测试用 ---
+
+// AllLoaded 是所有仓库都读完了状态。
+func AllLoaded(a *app.App) func() bool {
+	return func() bool {
+		for _, r := range a.Repos {
+			if !r.Loaded || r.Loading {
+				return false
+			}
+		}
+		return true
+	}
+}
+
+// Idle 是仓库没有在跑的操作、也没有在读状态。
+func Idle(r *app.Repo) func() bool {
+	return func() bool { return r.Busy == "" && len(r.Queue) == 0 && !r.Loading && r.Loaded }
+}
+
+// SetSettings 改设置，和在设置窗口里改一样走 SettingsChanged。
+func SetSettings(a *app.App, fn func(s *workspace.Settings)) {
+	fn(&a.St.Settings)
+	a.SettingsChanged()
+}
+
+// Ready 是文档读好了（有缓冲区、不在读）。
+func Ready(d *docs.Doc) bool { return d.Buf != nil && !d.Loading }
+
+// Text 是文档的全部文字。
+func Text(d *docs.Doc) string { return d.Buf.String() }
+
+// Line 是文档第 i 行（从 0 数，不带换行）。
+func Line(d *docs.Doc, i int) string { return d.Buf.Line(i) }
+
+// Cursor 是光标的字节偏移。
+func Cursor(d *docs.Doc) int { return d.St.Cursor() }
+
+// Select 选中 [start, end)（字节偏移）；start == end 就是把光标放到那里。
+func Select(d *docs.Doc, start, end int) { d.St.Select(start, end) }
+
+// Selected 是选中的文字。
+func Selected(d *docs.Doc) string { return d.St.SelectedText() }
+
+// --- 窗口布局：现在存在 a.St（workspace.State）里，阶段 2 按生命周期拆 St 时只改这里 ---
+
+// BottomBar 是底栏（终端、输出）开着没有。
+func BottomBar(a *app.App) bool { return a.St.BottomBar }
+
+// SetBottomBar 开关底栏（直接改状态，不走命令；要测命令的用 a.Exec）。
+func SetBottomBar(a *app.App, on bool) { a.St.BottomBar = on }
+
+// RightBar 是右栏（历史）开着没有。
+func RightBar(a *app.App) bool { return a.St.RightBar }
+
+// SetRightBar 开关右栏。
+func SetRightBar(a *app.App, on bool) { a.St.RightBar = on }
+
+// Sidebar 是左侧栏开着没有。
+func Sidebar(a *app.App) bool { return a.St.Sidebar }
+
+// SetSidebar 开关左侧栏。
+func SetSidebar(a *app.App, on bool) { a.St.Sidebar = on }
+
+// SidebarMode 是左侧栏现在显示哪一页（workspace.ModeFiles / ModeGit / ……）。
+func SidebarMode(a *app.App) string { return a.St.SidebarMode }
+
+// SetSidebarMode 切左侧栏的页。
+func SetSidebarMode(a *app.App, mode string) { a.St.SidebarMode = mode }
+
+// FullDiff 是 diff 显示全文（Full-File Diff）。
+func FullDiff(a *app.App) bool { return a.St.FullDiff }
+
+// SetFullDiff 切 diff 全文 / 只看改动附近。
+func SetFullDiff(a *app.App, on bool) { a.St.FullDiff = on }
+
+// Unified 是 diff 用统一视图（Unified）而不是左右对照。
+func Unified(a *app.App) bool { return a.St.Unified }
+
+// SetUnified 切 diff 统一视图 / 左右对照。
+func SetUnified(a *app.App, on bool) { a.St.Unified = on }

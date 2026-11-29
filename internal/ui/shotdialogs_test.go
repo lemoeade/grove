@@ -11,6 +11,7 @@ import (
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
@@ -58,11 +59,11 @@ func TestScreenshotDialogs(t *testing.T) {
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), t.TempDir())
 	tt.SetScale(2)
 	tt.SetTitleBar(shotBar)
-	a.St.BottomBar = false // 测试里不起 shell，空终端占地方
+	uitest.SetBottomBar(a, false) // 测试里不起 shell，空终端占地方
 	r := a.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
-	wait("git status", idle(r))
-	if !a.St.RightBar {
+	wait("git status", uitest.Idle(r))
+	if !uitest.RightBar(a) {
 		a.Exec("view.right")
 	}
 	branch := func(name string) git.Branch {
@@ -135,7 +136,7 @@ func TestScreenshotDialogs(t *testing.T) {
 
 		d := a.OpenFile(r, "b.txt", true)
 		wait("b.txt", func() bool { return d.Buf != nil })
-		d.Buf.Set("x" + d.Buf.String())
+		d.Buf.Set("x" + uitest.Text(d))
 		a.Exec("file.close")
 		shot("closetab", dark)
 		a.CloseReq, a.CloseOpen = nil, false

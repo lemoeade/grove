@@ -8,6 +8,7 @@ import (
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 )
 
 // 历史里的提交像 VS Code 那样：点标题展开、再点收起，展开别的不收这个；回车也是切；双击只切一次；
@@ -25,9 +26,9 @@ func TestHistToggle(t *testing.T) {
 	for _, x := range a.Repos {
 		a.RefreshRepo(x, app.WhyManual)
 	}
-	wait("git status", loaded(a))
+	wait("git status", uitest.AllLoaded(a))
 	a.UseRepo(r)
-	if !a.St.RightBar {
+	if !uitest.RightBar(a) {
 		a.Exec("view.right")
 	}
 	wait("历史", func() bool { return r.Hist.Loaded && !r.Hist.Loading && len(r.Hist.Commits) == 3+3 })

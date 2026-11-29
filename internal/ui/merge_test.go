@@ -10,6 +10,7 @@ import (
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 )
 
 // mergeUI 在合并到一半、c.txt 有冲突的临时仓库上开界面，侧栏是 Git 栏，状态读好。
@@ -20,7 +21,7 @@ func mergeUI(t *testing.T, base, ours, theirs string) (*app.App, *app.Repo, *wui
 	r := a.Repos[0]
 	a.Exec("view.git")
 	a.RefreshRepo(r, app.WhyManual)
-	wait("git status", idle(r))
+	wait("git status", uitest.Idle(r))
 	if r.Status.Conflicts != 1 {
 		t.Fatalf("应有 1 个冲突: %+v", r.Status)
 	}
@@ -51,7 +52,7 @@ func TestMergeBar(t *testing.T) {
 
 	mustClick(t, tt, "用我的")
 	mustText(t, tt, "第 1 / 1 处冲突")
-	if got := d.Buf.Line(1); got != "我的二" {
+	if got := uitest.Line(d, 1); got != "我的二" {
 		t.Errorf("用我的之后第 2 行是 %q", got)
 	}
 	mustClick(t, tt, "下一处冲突")
@@ -67,7 +68,7 @@ func TestMergeBar(t *testing.T) {
 	}
 	tt.Key(wui.Ctrl|wui.Alt, wui.Key2)
 	tt.Frame()
-	if got := d.Buf.String(); got != "a\n我的二\n3\n4\n5\n6\n他们的七\nz\n" {
+	if got := uitest.Text(d); got != "a\n我的二\n3\n4\n5\n6\n他们的七\nz\n" {
 		t.Fatalf("⌃⌥2 之后 %q", got)
 	}
 	mustText(t, tt, "冲突标记都处理完了")
@@ -77,7 +78,7 @@ func TestMergeBar(t *testing.T) {
 	accessCheck(t, tt, "冲突标记都处理完了")
 
 	mustClick(t, tt, "标记为已解决")
-	wait("暂存", func() bool { return idle(r)() && r.Status.Conflicts == 0 })
+	wait("暂存", func() bool { return uitest.Idle(r)() && r.Status.Conflicts == 0 })
 	tt.Frame()
 	if d.Modified() || r.Status.Staged != 1 || shows(tt, "冲突标记都处理完了") {
 		t.Errorf("标记后: 没保存 %v，%+v", d.Modified(), r.Status)

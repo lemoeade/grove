@@ -10,6 +10,7 @@ import (
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
@@ -65,7 +66,7 @@ func TestScreenshotTreeCompare(t *testing.T) {
 	r.Expanded = true
 	r.Files.SetOpen("src", true)
 	a.EnsureFiles(r)
-	wait("文件列表", func() bool { return idle(r)() && r.Files.Loaded && r.Excluded == 2 })
+	wait("文件列表", func() bool { return uitest.Idle(r)() && r.Files.Loaded && r.Excluded == 2 })
 	shot := func(name string, dark bool) {
 		t.Helper()
 		tt.Frame()
@@ -88,7 +89,7 @@ func TestScreenshotTreeCompare(t *testing.T) {
 	}
 	for _, dark := range []bool{false, true} {
 		tt.SetDark(dark)
-		a.St.BottomBar = false
+		uitest.SetBottomBar(a, false)
 		tt.Frame()
 
 		hover("shop")
@@ -116,7 +117,7 @@ func TestScreenshotTreeCompare(t *testing.T) {
 		if !dark {
 			a.RunCommand(r, "commit")
 		} else {
-			a.St.BottomBar = true
+			uitest.SetBottomBar(a, true)
 		}
 		_, _, p := a.ActivePane()
 		wait("编辑器开了", func() bool {

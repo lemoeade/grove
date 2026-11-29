@@ -14,6 +14,7 @@ import (
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 )
 
 // scopeFile 是两个长函数的 Go 文件（每个 40 行）；改了的是 First 和 Second 中间各一行，和一行超过 200 列的字符串。
@@ -48,10 +49,11 @@ func scopeRepo(t *testing.T) (*app.App, func(string, func() bool), *app.Repo) {
 	repo.Commit("初始提交")
 	repo.Write("demo.go", scopeFile(true))
 	a, _, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
-	a.St.FullDiff, a.St.Unified = false, false
+	uitest.SetFullDiff(a, false)
+	uitest.SetUnified(a, false)
 	r := a.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
-	wait("git status", idle(r))
+	wait("git status", uitest.Idle(r))
 	return a, wait, r
 }
 
@@ -63,10 +65,11 @@ func TestDiffSepScope(t *testing.T) {
 	repo.Commit("初始提交")
 	repo.Write("demo.go", scopeFile(true))
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
-	a.St.FullDiff, a.St.Unified = false, false
+	uitest.SetFullDiff(a, false)
+	uitest.SetUnified(a, false)
 	r := a.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
-	wait("git status", idle(r))
+	wait("git status", uitest.Idle(r))
 	a.OpenDiff(r, git.Change{Kind: git.Unstaged, Code: 'M', Path: "demo.go"}, true)
 	wait("demo.go 的 diff", func() bool { d := diffDoc(a, ""); return d != nil && !d.Loading && len(folded(tt)) > 0 })
 	tt.Frame()
@@ -137,11 +140,12 @@ func TestScreenshotDiffLook(t *testing.T) {
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), t.TempDir())
 	tt.SetScale(2)
 	tt.SetTitleBar(shotBar)
-	a.St.BottomBar = false
-	a.St.FullDiff, a.St.Unified = false, false
+	uitest.SetBottomBar(a, false)
+	uitest.SetFullDiff(a, false)
+	uitest.SetUnified(a, false)
 	r := a.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
-	wait("git status", idle(r))
+	wait("git status", uitest.Idle(r))
 	a.Exec("view.git")
 	a.OpenDiff(r, git.Change{Kind: git.Unstaged, Code: 'M', Path: "demo.go"}, true)
 	wait("demo.go 的 diff", func() bool { d := diffDoc(a, ""); return d != nil && !d.Loading && len(folded(tt)) > 0 })
@@ -198,10 +202,11 @@ func TestDiffSepScopeChangedLine(t *testing.T) {
 	repo.Write("demo.go", g1)
 	repo.Write("notes.md", m1)
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
-	a.St.FullDiff, a.St.Unified = false, false
+	uitest.SetFullDiff(a, false)
+	uitest.SetUnified(a, false)
 	r := a.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
-	wait("git status", idle(r))
+	wait("git status", uitest.Idle(r))
 
 	a.OpenDiff(r, git.Change{Kind: git.Unstaged, Code: 'M', Path: "demo.go"}, true)
 	wait("demo.go 的 diff", func() bool { d := diffDoc(a, ""); return d != nil && !d.Loading && len(folded(tt)) > 0 })
@@ -232,10 +237,11 @@ func TestDiffTints(t *testing.T) {
 	repo.Commit("初始提交")
 	repo.Write("demo.go", scopeFile(true))
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
-	a.St.FullDiff, a.St.Unified = false, false
+	uitest.SetFullDiff(a, false)
+	uitest.SetUnified(a, false)
 	r := a.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
-	wait("git status", idle(r))
+	wait("git status", uitest.Idle(r))
 	a.OpenDiff(r, git.Change{Kind: git.Unstaged, Code: 'M', Path: "demo.go"}, true)
 	wait("demo.go 的 diff", func() bool { d := diffDoc(a, ""); return d != nil && len(d.DiffSt.Hunks()) > 0 })
 	tt.Frame()
@@ -284,7 +290,7 @@ func TestDiffTints(t *testing.T) {
 	}
 
 	// 统一视图：删掉的那行在加的那行上面，整宽
-	a.St.Unified = true
+	uitest.SetUnified(a, true)
 	tt.Frame()
 	if d.Layout != editor.DiffUnified {
 		t.Fatal("没换成统一视图")

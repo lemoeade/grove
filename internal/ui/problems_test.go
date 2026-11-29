@@ -10,6 +10,7 @@ import (
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 )
 
 // 问题面板（临时仓库，检查命令是 shell 一行）：两个仓库的问题一起列、按 仓库 → 文件 → 行 排；底栏标签和状态栏数
@@ -35,8 +36,8 @@ func TestProblemsPanel(t *testing.T) {
 
 	tt.Key(wui.Shift|wui.Cmd, wui.KeyM)
 	tt.Frame()
-	if !a.St.BottomBar || a.BottomTab != app.BottomProblems {
-		t.Fatalf("⇧⌘M 没开问题页：底栏 %v，页 %d", a.St.BottomBar, a.BottomTab)
+	if !uitest.BottomBar(a) || a.BottomTab != app.BottomProblems {
+		t.Fatalf("⇧⌘M 没开问题页：底栏 %v，页 %d", uitest.BottomBar(a), a.BottomTab)
 	}
 	mustText(t, tt, "没有问题")
 
@@ -84,7 +85,7 @@ func TestProblemsPanel(t *testing.T) {
 	if p := d.St.CursorPos(); p != (editor.Pos{Line: 3, Col: 5}) || d.Pinned {
 		t.Errorf("单击：光标 %+v，固定 %v", p, d.Pinned)
 	}
-	if ds := d.St.Diagnostics(); len(ds) != 1 || d.Buf.String()[ds[0].Start:ds[0].End] != "unused" {
+	if ds := d.St.Diagnostics(); len(ds) != 1 || uitest.Text(d)[ds[0].Start:ds[0].End] != "unused" {
 		t.Errorf("编辑器里的诊断：%+v", ds)
 	}
 	at, ok := tt.Find("declared and not used: unused")
@@ -100,15 +101,15 @@ func TestProblemsPanel(t *testing.T) {
 
 	tt.Key(wui.Shift|wui.Cmd, wui.KeyM)
 	tt.Frame()
-	if a.St.BottomBar {
+	if uitest.BottomBar(a) {
 		t.Fatal("在问题页时 ⇧⌘M 没关底栏")
 	}
 	a.BottomTab = app.BottomOutput
-	a.St.BottomBar = true
+	uitest.SetBottomBar(a, true)
 	tt.Frame()
 	tt.Key(wui.Shift|wui.Cmd, wui.KeyM) // 底栏开在别的页：换到问题页，不关
 	tt.Frame()
-	if !a.St.BottomBar || a.BottomTab != app.BottomProblems {
+	if !uitest.BottomBar(a) || a.BottomTab != app.BottomProblems {
 		t.Fatal("底栏开在输出页时 ⇧⌘M 没换到问题页")
 	}
 
