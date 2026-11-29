@@ -75,14 +75,14 @@ func TestSearchFlow(t *testing.T) {
 		t.Fatalf("没在预览标签里打开 a.go: %+v", d)
 	}
 	wait("读 a.go", func() bool { return d.Buf != nil })
-	if p, _ := d.Cursor(); p.Line != 3 || d.St.SelectedText() != "needle" {
-		t.Fatalf("光标 %+v 选中 %q", p, d.St.SelectedText())
+	if p, _ := d.Cursor(); p.Line != 3 || d.SelectedText() != "needle" {
+		t.Fatalf("光标 %+v 选中 %q", p, d.SelectedText())
 	}
 	// 同一个文件里再跳到第 30 行，‹ 回到第 4 行，› 又到第 30 行
 	s.Sel = 3
 	a.OnSearchRow(true, false)
-	if p, _ := d.Cursor(); p.Line != 29 || d.St.SelectedText() != "Needle" {
-		t.Fatalf("跳到第 30 行后光标 %+v 选中 %q", p, d.St.SelectedText())
+	if p, _ := d.Cursor(); p.Line != 29 || d.SelectedText() != "Needle" {
+		t.Fatalf("跳到第 30 行后光标 %+v 选中 %q", p, d.SelectedText())
 	}
 	if !a.CanBack() {
 		t.Fatal("同一个文件里跳了一次，应该能后退")
@@ -104,8 +104,8 @@ func TestSearchFlow(t *testing.T) {
 		t.Fatalf("没固定打开 two/c.txt: %+v", c)
 	}
 	wait("读 c.txt", func() bool { return c.Buf != nil })
-	if p, _ := c.Cursor(); p.Line != 0 || c.St.SelectedText() != "needle" {
-		t.Fatalf("c.txt 光标 %+v 选中 %q", p, c.St.SelectedText())
+	if p, _ := c.Cursor(); p.Line != 0 || c.SelectedText() != "needle" {
+		t.Fatalf("c.txt 光标 %+v 选中 %q", p, c.SelectedText())
 	}
 	a.Back()
 	if p, _ := d.Cursor(); a.CurrentDoc() != d || p.Line != 29 {
@@ -213,7 +213,7 @@ func TestShowSearchSeedsSelection(t *testing.T) {
 	wait("搜索", func() bool { return a.Ws.Search.Done && !a.Ws.Search.Running })
 	// 选着跨行的文字不拿来搜
 	a.Ws.Search.Query.Text = "keep"
-	d.St.Select(0, d.Buf.Len())
+	d.Select(0, d.Buf.Len())
 	a.Exec("view.search")
 	if a.Ws.Search.Query.Text != "keep" {
 		t.Errorf("跨行的选择也拿来搜了：%q", a.Ws.Search.Query.Text)

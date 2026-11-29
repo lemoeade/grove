@@ -78,7 +78,7 @@ func (a *App) RenameSymbol(d *docs.Doc) {
 		return
 	}
 	doc := a.lspDoc(d, reg)
-	off := d.St.Cursor()
+	off := d.Caret()
 	word, from, _ := identAt(d.Buf, off)
 	srv, ws := reg.srv, wsScope(a)
 	buf, dgen := d.Buf, d.Gen.Count()
@@ -99,7 +99,7 @@ func (a *App) RenameSymbol(d *docs.Doc) {
 		if !ws.Alive() || !a.Ws.lsps.edit.seq.Is(seq) {
 			return
 		}
-		if !d.Gen.Is(dgen) || d.Buf != buf || buf.Version() != doc.Version || d.St.Cursor() != off {
+		if !d.Gen.Is(dgen) || d.Buf != buf || buf.Version() != doc.Version || d.Caret() != off {
 			return // 等的时候改了、换了、光标走了：这次作废
 		}
 		switch {

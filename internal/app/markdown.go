@@ -177,36 +177,34 @@ func (a *App) EditorFont() ui.Font {
 	return f
 }
 
-// EditorOptions 把设置里的字体、软换行（WrapOf）、空白字符和缩进（状态栏里给这个文件选过的优先）套到 d 的编辑器上；
+// EditorOptions 把设置里的软换行（WrapOf）、空白字符和缩进（状态栏里给这个文件选过的优先）套到 d 的编辑器上；
 // 界面每帧画编辑器前调。
 func (a *App) EditorOptions(d *docs.Doc) {
 	s := &a.W.Shared.Settings
-	st, indent := &d.St, d.Indent
-	st.Font = a.EditorFont()
-	st.Bindings = EditorBindings() // 改过键的编辑器命令（keybind.go）
-	st.SoftWrap = a.WrapOf(d)
+	o, indent := docs.EditorOpts{Bindings: EditorBindings(), SoftWrap: a.WrapOf(d)}, d.Indent // 改过键的编辑器命令（keybind.go）
 	switch s.Whitespace {
 	case "all":
-		st.Whitespace = text.WhitespaceAll
+		o.Whitespace = text.WhitespaceAll
 	case "trailing":
-		st.Whitespace = text.WhitespaceTrailing
+		o.Whitespace = text.WhitespaceTrailing
 	case "none":
-		st.Whitespace = text.WhitespaceNone
+		o.Whitespace = text.WhitespaceNone
 	default:
-		st.Whitespace = text.WhitespaceSelection
+		o.Whitespace = text.WhitespaceSelection
 	}
 	if indent == "" {
 		indent = s.Indent
 	}
 	switch indent {
 	case "", docs.IndentAuto:
-		st.TabSize, st.Indent = 0, text.IndentAuto
+		o.TabSize, o.Indent = 0, text.IndentAuto
 	case "tab":
-		st.TabSize, st.Indent = 0, text.IndentTabs
+		o.TabSize, o.Indent = 0, text.IndentTabs
 	default:
-		st.TabSize, _ = strconv.Atoi(indent)
-		st.Indent = text.IndentSpaces
+		o.TabSize, _ = strconv.Atoi(indent)
+		o.Indent = text.IndentSpaces
 	}
+	d.SetEditorOptions(o)
 }
 
 // IndentLabel 是状态栏里 d 的缩进："空格 2"、"Tab 4"。

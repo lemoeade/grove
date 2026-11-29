@@ -82,10 +82,10 @@ func TestProblemsPanel(t *testing.T) {
 	})
 	tt.Frame()
 	d := a.CurrentDoc()
-	if p := d.St.CursorPos(); p != (text.Pos{Line: 3, Col: 5}) || d.Pinned {
+	if p := d.CaretPos(); p != (text.Pos{Line: 3, Col: 5}) || d.Pinned {
 		t.Errorf("单击：光标 %+v，固定 %v", p, d.Pinned)
 	}
-	if ds := d.St.Diagnostics(); len(ds) != 1 || uitest.Text(d)[ds[0].Start:ds[0].End] != "unused" {
+	if ds := d.Diagnostics(); len(ds) != 1 || uitest.Text(d)[ds[0].Start:ds[0].End] != "unused" {
 		t.Errorf("编辑器里的诊断：%+v", ds)
 	}
 	at, ok := tt.Find("declared and not used: unused")
@@ -115,7 +115,7 @@ func TestProblemsPanel(t *testing.T) {
 
 	mustClick(t, tt, "清空")
 	tt.Frame()
-	if a.HasProblems() || !tt.HasText("没有问题") || shows(tt, i18n.Tn("%d 个问题", 2)) || len(a.CurrentDoc().St.Diagnostics()) != 0 {
+	if a.HasProblems() || !tt.HasText("没有问题") || shows(tt, i18n.Tn("%d 个问题", 2)) || len(a.CurrentDoc().Diagnostics()) != 0 {
 		t.Errorf("清空以后：%v %q", a.HasProblems(), tt.Texts())
 	}
 	mustText(t, tt, "问题")

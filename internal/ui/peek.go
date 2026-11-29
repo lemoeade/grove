@@ -41,7 +41,7 @@ func peekSetup(a *app.App, d *docs.Doc) {
 		if line+1 < d.Buf.LineCount() {
 			end = d.Buf.Offset(text.Pos{Line: line + 1})
 		}
-		d.St.Select(start, end)
+		d.Select(start, end)
 	}
 }
 
@@ -158,7 +158,7 @@ func peekBody(c *wui.Context, d *docs.Doc, h text.DiffHunk, lh float32, ct *edit
 				wui.Row(c).Height(lh).Background(bg).AlignItems(wui.Center).Children(func() {
 					wui.Text(c, strconv.Itoa(l+1)).Font(font.Family).FontSize(font.Size).TextColor(ct.LineNumber).SingleLine().
 						Width(numW).TextAlign(wui.End).Shrink(0)
-					wui.Text(c, expandTabs(d.Base.Line(l), d.St.TabSize)).Font(font.Family).FontSize(font.Size).TextColor(ct.Text).
+					wui.Text(c, expandTabs(d.Base.Line(l), d.TabSize())).Font(font.Family).FontSize(font.Size).TextColor(ct.Text).
 						SingleLine().Ellipsis("…").Padding(0, 10).MinWidth(0)
 				})
 			}

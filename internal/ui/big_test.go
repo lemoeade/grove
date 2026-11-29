@@ -59,7 +59,7 @@ func TestBigFileBar(t *testing.T) {
 	wait("读好", func() bool { return uitest.Ready(d) })
 	tt.Frame()
 	mustText(t, tt, i18n.Tf("大文件（%s），只读：不和 HEAD 对比，没有大纲、冲突检查和 blame", docs.HumanSize(int64(len(text)))))
-	if !d.St.ReadOnly || tt.HasText("转成 UTF-8…") {
+	if !d.ReadOnly() || tt.HasText("转成 UTF-8…") {
 		t.Error("大文件应只读、没有转换按钮")
 	}
 	a.ShowSidebar(workspace.ModeOutline)
@@ -92,7 +92,7 @@ func TestBigFileBar(t *testing.T) {
 	wait2("读好", func() bool { return uitest.Ready(m) && !m.BasePending }) // 基准在文字之后补上（#22）
 	tt2.Frame()
 	mustText(t, tt2, "文件较大，不和 HEAD 对比")
-	if m.St.ReadOnly || m.St.DiffBase != nil || tt2.HasText(i18n.Tf("大文件（%s），只读：不和 HEAD 对比，没有大纲、冲突检查和 blame", docs.HumanSize(m.Size))) {
+	if m.ReadOnly() || m.DiffBase() != nil || tt2.HasText(i18n.Tf("大文件（%s），只读：不和 HEAD 对比，没有大纲、冲突检查和 blame", docs.HumanSize(m.Size))) {
 		t.Error("2–8 MB 的应能编辑、不对比、没有大文件说明条")
 	}
 }
@@ -276,7 +276,7 @@ func TestMeasureBigFile(t *testing.T) {
 			}
 			d, first := open(name)
 			t.Logf("%.1f MB 能编辑（%s，base=%v big=%v）：读到第一帧 %s，最长回调 %s，最长一帧 %s",
-				float64(kb)/1024, what, d.St.DiffBase != nil, d.Big, ms(first), ms(m.step), ms(m.frame))
+				float64(kb)/1024, what, d.DiffBase() != nil, d.Big, ms(first), ms(m.step), ms(m.frame))
 			closeDoc(d)
 		}
 	}
@@ -292,7 +292,7 @@ func TestMeasureBigFile(t *testing.T) {
 				// 马上 ⌘↓：一帧一帧推到不再要帧（1800 帧和 30 s 都过了也停：后台高亮在算时帧很便宜，1800 帧不到 0.2 s），
 				// 记下最后一行在屏幕上的位置哪一帧起不再变、后台高亮哪时算完
 				last := d.Buf.LineCount() - 1
-				d.St.GoTo(text.Pos{Line: last})
+				d.GoTo(text.Pos{Line: last})
 				m.reset()
 				m.ctx.Invalidate()
 				settled, prev := 0, -1.0

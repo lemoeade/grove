@@ -11,15 +11,15 @@ func TestCursorInfo(t *testing.T) {
 	d := &Doc{Kind: File, Title: "a.txt", Buf: text.NewBuffer("中文\tab\n第二行\n")}
 	d.St.Buffer = d.Buf
 	at := len("中文\ta")
-	d.St.Select(at, at)
+	d.Select(at, at)
 	if line, col, sels, chars := d.CursorInfo(); line != 1 || col != 5 || sels != 1 || chars != 0 {
 		t.Errorf("光标：%d %d %d %d", line, col, sels, chars)
 	}
-	d.St.Select(len("中"), len("中文\tab\n第"))
+	d.Select(len("中"), len("中文\tab\n第"))
 	if line, col, sels, chars := d.CursorInfo(); line != 2 || col != 2 || sels != 1 || chars != 6 {
 		t.Errorf("跨行选中：%d %d %d %d", line, col, sels, chars)
 	}
-	d.St.SetSelections(text.Selection{Anchor: 0, Head: len("中")}, text.Selection{Anchor: at, Head: at})
+	d.SetSelections(text.Selection{Anchor: 0, Head: len("中")}, text.Selection{Anchor: at, Head: at})
 	if line, col, sels, chars := d.CursorInfo(); line != 1 || col != 5 || sels != 2 || chars != 1 {
 		t.Errorf("两处：%d %d %d %d", line, col, sels, chars)
 	}

@@ -119,8 +119,8 @@ func TestReplaceGB18030(t *testing.T) {
 	s := &a.Ws.Search
 	searchFor(t, a, wait, search.Query{Text: "二行"})
 	a.OpenSearchMatch(matchAt(t, s, "gb.txt", 2, len("第")), true)
-	if p, _ := d.Cursor(); p.Line != 1 || d.St.SelectedText() != "二行" {
-		t.Fatalf("点结果：光标 %+v 选中 %q", p, d.St.SelectedText())
+	if p, _ := d.Cursor(); p.Line != 1 || d.SelectedText() != "二行" {
+		t.Fatalf("点结果：光标 %+v 选中 %q", p, d.SelectedText())
 	}
 
 	searchFor(t, a, wait, search.Query{Text: "foo"})

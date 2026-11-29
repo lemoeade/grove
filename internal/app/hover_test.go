@@ -155,7 +155,7 @@ func TestFindReferences(t *testing.T) {
 	}
 
 	// 不在名字上
-	ts.St.Select(ts.Buf.Len(), ts.Buf.Len())
+	ts.Select(ts.Buf.Len(), ts.Buf.Len())
 	a.FindReferences(ts, ts.Buf.Len())
 	if a.Ws.Toast == "" {
 		t.Error("不在名字上该提示")

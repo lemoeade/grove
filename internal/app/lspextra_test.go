@@ -158,7 +158,7 @@ func TestLSPExtraSync(t *testing.T) {
 	}
 	d := ds[0]
 	a.SyncProblems(d)
-	if n := len(d.St.Diagnostics()); n != 2 {
+	if n := len(d.Diagnostics()); n != 2 {
 		t.Errorf("编辑器里该标两条：%d", n)
 	}
 

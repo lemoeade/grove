@@ -272,37 +272,37 @@ func TestEditorCommands(t *testing.T) {
 	}
 	a.DropFocus(FocusEditor)
 	a.AcceptPalette(0)
-	if p.Open || !a.WantsFocus(FocusEditor) || len(d.St.Folded()) < 2 {
-		t.Fatalf("全部折叠：open=%v focus=%v folded=%v", p.Open, a.WantsFocus(FocusEditor), d.St.Folded())
+	if p.Open || !a.WantsFocus(FocusEditor) || len(d.Folded()) < 2 {
+		t.Fatalf("全部折叠：open=%v focus=%v folded=%v", p.Open, a.WantsFocus(FocusEditor), d.Folded())
 	}
 	a.Exec("editor.unfoldAll")
-	if len(d.St.Folded()) != 0 {
-		t.Fatalf("全部展开后还折着 %v", d.St.Folded())
+	if len(d.Folded()) != 0 {
+		t.Fatalf("全部展开后还折着 %v", d.Folded())
 	}
 	a.Exec("editor.foldImports")
-	if got := d.St.Folded(); !slices.Equal(got, []int{2}) {
+	if got := d.Folded(); !slices.Equal(got, []int{2}) {
 		t.Fatalf("折叠导入：%v", got)
 	}
 	a.Exec("editor.unfoldAll")
 
 	// 多光标：在下一行加光标；选中所有相同的（光标在 fmt 上）
-	d.St.GoTo(text.Pos{Line: 9, Col: 3})
+	d.GoTo(text.Pos{Line: 9, Col: 3})
 	a.Exec("editor.addCursorBelow")
-	if got := len(d.St.Selections()); got != 2 {
+	if got := len(d.Selections()); got != 2 {
 		t.Fatalf("加光标后 %d 个光标", got)
 	}
-	d.St.GoTo(text.Pos{Line: 9, Col: 3})
+	d.GoTo(text.Pos{Line: 9, Col: 3})
 	a.Exec("editor.selectAllMatches")
-	if got := len(d.St.Selections()); got != 2 || d.St.SelectedText() != "fmt\nfmt" {
-		t.Fatalf("选中所有 fmt：%d 处 %q", got, d.St.SelectedText())
+	if got := len(d.Selections()); got != 2 || d.SelectedText() != "fmt\nfmt" {
+		t.Fatalf("选中所有 fmt：%d 处 %q", got, d.SelectedText())
 	}
 	// 改文字的：删除行，撤销回去
-	d.St.GoTo(text.Pos{Line: 14, Col: 0})
+	d.GoTo(text.Pos{Line: 14, Col: 0})
 	a.Exec("editor.deleteLine")
 	if d.Buf.String() == txt || !d.Modified() {
 		t.Fatal("删除行没改文字")
 	}
-	d.St.Run(text.Undo)
+	d.Exec(text.Undo)
 	if d.Buf.String() != txt {
 		t.Fatal("撤销没回去")
 	}
@@ -335,7 +335,7 @@ func TestEditorCommands(t *testing.T) {
 		if a.CanRun(c) {
 			t.Errorf("历史版本上 %s 不该能用", id)
 		}
-		v.St.SetSelections(text.Selection{Anchor: 0, Head: len(vtext)})
+		v.SetSelections(text.Selection{Anchor: 0, Head: len(vtext)})
 		c.Run(a)
 	}
 	if v.Buf.String() != vtext {

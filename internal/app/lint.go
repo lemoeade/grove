@@ -605,13 +605,13 @@ func (a *App) SyncProblems(d *docs.Doc) {
 		return
 	}
 	cur := d.Buf.Version()
-	d.St.SetDiagnostics(cur, nil)
+	d.SetDiagnostics(cur, nil)
 	if len(ps) == 0 {
 		return
 	}
 	if an, ok := p.anchors[d.Buf]; ok {
-		d.St.SetDiagnostics(an.ver, an.ds)
-		if len(d.St.Diagnostics()) > 0 || len(an.ds) == 0 {
+		d.SetDiagnostics(an.ver, an.ds)
+		if len(d.Diagnostics()) > 0 || len(an.ds) == 0 {
 			return
 		}
 	}
@@ -620,7 +620,7 @@ func (a *App) SyncProblems(d *docs.Doc) {
 		p.anchors = map[*text.Buffer]lintAnchor{}
 	}
 	p.anchors[d.Buf] = lintAnchor{cur, ds}
-	d.St.SetDiagnostics(cur, ds)
+	d.SetDiagnostics(cur, ds)
 }
 
 // diagnosticsIn 把 ps 换成文字 text 里的诊断：行列（从 1 起，列按字节）换成偏移，超出的夹到行尾；End 是从 Start 起的

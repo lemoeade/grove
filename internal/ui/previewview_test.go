@@ -46,20 +46,20 @@ func TestPreviewResumesView(t *testing.T) {
 	}
 	away()
 	d = open("long.txt")
-	if got, _ := d.VisibleLines(); got != top || d.St.CursorPos() != (text.Pos{}) {
-		t.Fatalf("第一帧：最上面第 %d 行（原来 %d），光标 %v", got, top, d.St.CursorPos())
+	if got, _ := d.VisibleLines(); got != top || d.CaretPos() != (text.Pos{}) {
+		t.Fatalf("第一帧：最上面第 %d 行（原来 %d），光标 %v", got, top, d.CaretPos())
 	}
 
 	// 光标也回去
-	d.St.GoTo(text.Pos{Line: 700, Col: 1})
+	d.GoTo(text.Pos{Line: 700, Col: 1})
 	tt.Frame()
 	top, _ = d.VisibleLines()
 	away()
 	d = open("long.txt")
 	tt.Frame()
 	tt.Frame()
-	if got, _ := d.VisibleLines(); got != top || d.St.CursorPos() != (text.Pos{Line: 700, Col: 1}) {
-		t.Fatalf("最上面第 %d 行（原来 %d），光标 %v", got, top, d.St.CursorPos())
+	if got, _ := d.VisibleLines(); got != top || d.CaretPos() != (text.Pos{Line: 700, Col: 1}) {
+		t.Fatalf("最上面第 %d 行（原来 %d），光标 %v", got, top, d.CaretPos())
 	}
 
 	// 指明了行的不回原来的地方
@@ -68,7 +68,7 @@ func TestPreviewResumesView(t *testing.T) {
 	wait("读好", func() bool { return !d.Loading })
 	tt.Frame()
 	tt.Frame()
-	if first, last := d.VisibleLines(); d.St.CursorPos().Line != 1500 || first > 1500 || last < 1500 {
-		t.Fatalf("光标 %v，看到第 %d–%d 行", d.St.CursorPos(), first, last)
+	if first, last := d.VisibleLines(); d.CaretPos().Line != 1500 || first > 1500 || last < 1500 {
+		t.Fatalf("光标 %v，看到第 %d–%d 行", d.CaretPos(), first, last)
 	}
 }

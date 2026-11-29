@@ -182,8 +182,8 @@ func TestFilesAndEditor(t *testing.T) {
 	}
 	v := a.OpenVersion(r, cfiles[0])
 	wait("旧版本", func() bool { return v.Buf != nil || v.Info != "" })
-	if v.Info != "" || !v.St.ReadOnly || strings.Contains(uitest.Text(v), "改过") || !strings.Contains(uitest.Text(v), "第 20 行\n") {
-		t.Errorf("旧版本不对: info=%q readonly=%v", v.Info, v.St.ReadOnly)
+	if v.Info != "" || !v.ReadOnly() || strings.Contains(uitest.Text(v), "改过") || !strings.Contains(uitest.Text(v), "第 20 行\n") {
+		t.Errorf("旧版本不对: info=%q readonly=%v", v.Info, v.ReadOnly())
 	}
 	tt.Frame()
 	short := git.Short(commits[ci].Hash)

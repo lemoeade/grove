@@ -1026,7 +1026,7 @@ func docMenu(a *app.App, m menu, d *docs.Doc) {
 			shortcut(it, "editor.findReferences")
 		}
 		if it.Chosen() {
-			a.FindReferences(d, d.St.Cursor())
+			a.FindReferences(d, d.Caret())
 		}
 		lspWriteItems(a, m, d)
 		m.Separator()

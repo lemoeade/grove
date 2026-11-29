@@ -143,7 +143,7 @@ func replaceIn(a *App) {
 		g.OpenReplace()
 		return
 	}
-	a.CurrentDoc().St.Run(text.FindReplace)
+	a.CurrentDoc().Run(text.FindReplace)
 }
 
 // findIn 是查找、查找下一个的 Run：ged（Diff 或单栏编辑器）上开它的查找条（dir 0）或跳到下一处（查找条没开、
@@ -152,7 +152,7 @@ func findIn(cmd text.Command, dir int) func(a *App) {
 	return func(a *App) {
 		g := findGed(a)
 		if g == nil {
-			a.CurrentDoc().St.Run(cmd)
+			a.CurrentDoc().Run(cmd)
 			return
 		}
 		if dir == 0 || !g.Find.Open || g.Find.Text == "" {
@@ -169,7 +169,7 @@ func goToLine(a *App) {
 		a.OpenPalette(":")
 		return
 	}
-	a.CurrentDoc().St.Run(text.GoToLine)
+	a.CurrentDoc().Run(text.GoToLine)
 }
 
 func sidebarIs(mode string) func(a *App) bool {
@@ -467,7 +467,7 @@ func buildCommands() []*Command {
 		// 查找引用（references.go）：光标处的名字在侧栏搜索里整词搜整个工作区
 		&Command{ID: "editor.findReferences", Title: "查找引用", Mods: shift, Key: ui.KeyF12, Context: Editor,
 			Enabled: func(a *App) bool { return CanGoToDefinition(a.CurrentDoc()) },
-			Run:     func(a *App) { d := a.CurrentDoc(); a.FindReferences(d, d.St.Cursor()) }},
+			Run:     func(a *App) { d := a.CurrentDoc(); a.FindReferences(d, d.Caret()) }},
 		// 签名帮助（lspsig.go）：语言服务器开着、就绪时；不然灰着，后面写原因
 		&Command{ID: "editor.signatureHelp", Title: "签名帮助", Mods: shift | cmd, Key: ui.KeySpace, Context: Editor,
 			Enabled: func(a *App) bool { return a.SignatureWhy(a.CurrentDoc()) == "" },
@@ -526,9 +526,9 @@ func buildCommands() []*Command {
 		&Command{ID: "diff.peekHunk", Title: "就地看这处改动", Context: Editor,
 			Enabled: func(a *App) bool {
 				d := a.CurrentDoc()
-				return d != nil && d.Buf != nil && HunkAt(DocHunks(d), d.St.CursorPos().Line, d.Buf.LineCount()) >= 0
+				return d != nil && d.Buf != nil && HunkAt(DocHunks(d), d.CaretPos().Line, d.Buf.LineCount()) >= 0
 			},
-			Run: func(a *App) { d := a.CurrentDoc(); a.TogglePeek(d, d.St.CursorPos().Line) }},
+			Run: func(a *App) { d := a.CurrentDoc(); a.TogglePeek(d, d.CaretPos().Line) }},
 		&Command{ID: "commit", Title: "提交", Mods: cmd, Key: ui.KeyEnter, Context: CommitBox},
 		&Command{ID: "search.replaceOne", Title: "替换选中的一处 / 文件", Mods: cmd, Key: ui.KeyEnter, Context: SearchList},
 		&Command{ID: "search.dismiss", Title: "排除选中的一处 / 文件", Key: ui.KeyBackspace, Context: SearchList},

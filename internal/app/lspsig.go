@@ -120,7 +120,7 @@ func (a *App) SignatureHelp(d *docs.Doc) {
 	if reg == nil {
 		return
 	}
-	cur := d.St.Cursor()
+	cur := d.Caret()
 	open := callOpen(d.Buf, cur)
 	a.lspCloseSig()
 	s := &a.Ws.lsps.sig
@@ -139,7 +139,7 @@ func (a *App) lspAskSig(d *docs.Doc, reg *lspReg, tr lsp.SignatureTrigger) {
 	s.cancel = cancel
 	doc := a.lspDoc(d, reg)
 	srv, ws := reg.srv, wsScope(a)
-	buf, dgen, cur := d.Buf, d.Gen.Count(), d.St.Cursor()
+	buf, dgen, cur := d.Buf, d.Gen.Count(), d.Caret()
 	timeout := a.W.Proc.LSPSignatureTimeout
 	core.Go(ws, func(context.Context) (lsp.SignatureHelp, error) {
 		tctx, tcancel := context.WithTimeout(ctx, timeout)
@@ -152,7 +152,7 @@ func (a *App) lspAskSig(d *docs.Doc, reg *lspReg, tr lsp.SignatureTrigger) {
 		}
 		s.cancel = nil
 		cancel()
-		if d.Buf != buf || !d.Gen.Is(dgen) || buf.Version() != doc.Version || d.St.Cursor() != cur {
+		if d.Buf != buf || !d.Gen.Is(dgen) || buf.Version() != doc.Version || d.Caret() != cur {
 			return
 		}
 		if err != nil || len(res.Signatures) == 0 {
@@ -176,7 +176,7 @@ func (a *App) lspShowSig(d *docs.Doc) {
 	}
 	at := s.open
 	if at < 0 || at >= d.Buf.Len() {
-		at = d.St.Cursor()
+		at = d.Caret()
 	}
 	s.tip = &docs.Tip{Start: at, End: at, Code: info.Label, Body: SigTip{}, Keyboard: true}
 	d.ShowTip(s.tip)
@@ -226,7 +226,7 @@ func (a *App) SignatureInfo(d *docs.Doc) (SignatureInfo, bool) {
 // lspSigTick 是 LSPTick 里签名帮助的那份。
 func (a *App) lspSigTick(d *docs.Doc, changed, typing bool, typed string, prev lspTick) {
 	s := &a.Ws.lsps.sig
-	cur := d.St.Cursor()
+	cur := d.Caret()
 	if s.active && s.d == d {
 		switch {
 		case s.buf != d.Buf:

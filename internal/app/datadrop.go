@@ -47,13 +47,13 @@ func (a *App) DropOnDoc(d *docs.Doc, drop transfer.Drop) {
 		return
 	}
 	text := droppedText(drop.Data)
-	if text == "" || d.Buf == nil || d.St.ReadOnly {
+	if text == "" || d.Buf == nil || d.ReadOnly() {
 		return
 	}
 	if g := a.GroupOf(d); g != nil {
 		a.FocusGroup(g)
 	}
-	d.St.Insert(text)
+	d.Insert(text)
 	a.RequestFocus(FocusEditor)
 }
 

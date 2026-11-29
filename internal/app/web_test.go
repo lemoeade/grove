@@ -33,12 +33,12 @@ func TestWebHostSetting(t *testing.T) {
 
 	d := a.OpenFile(r, "README.md", true)
 	wait("读 README", func() bool { return !d.Loading })
-	d.St.SetSelections(text.Selection{Anchor: d.Buf.Offset(text.Pos{Line: 0}), Head: d.Buf.Offset(text.Pos{Line: 2})})
+	d.SetSelections(text.Selection{Anchor: d.Buf.Offset(text.Pos{Line: 0}), Head: d.Buf.Offset(text.Pos{Line: 2})})
 	u, ok := a.WebLines(d)
 	if !ok || u != "https://git.corp.test/team/sub/demo/-/blob/HEAD/README.md#L1-2" {
 		t.Errorf("这几行：%q %v（选到第 3 行行首，不算第 3 行）", u, ok)
 	}
-	d.St.SetSelections(text.Selection{Anchor: d.Buf.Offset(text.Pos{Line: 2, Col: 1}), Head: d.Buf.Offset(text.Pos{Line: 2, Col: 1})})
+	d.SetSelections(text.Selection{Anchor: d.Buf.Offset(text.Pos{Line: 2, Col: 1}), Head: d.Buf.Offset(text.Pos{Line: 2, Col: 1})})
 	if u, _ := a.WebLines(d); u != "https://git.corp.test/team/sub/demo/-/blob/HEAD/README.md#L3" {
 		t.Errorf("光标那一行：%q", u)
 	}

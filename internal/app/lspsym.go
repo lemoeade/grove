@@ -419,7 +419,7 @@ func (a *App) lspReferences(d *docs.Doc, off int, word string) bool {
 		}
 	}
 	srv, ws := reg.srv, wsScope(a)
-	buf, dgen, cur := d.Buf, d.Gen.Count(), d.St.Cursor()
+	buf, dgen, cur := d.Buf, d.Gen.Count(), d.Caret()
 	seq := a.Ws.lsps.refSeq.Next()
 	timeout := LSPRefTimeout
 	core.Go(ws, func(context.Context) ([]lspRef, error) {
@@ -435,7 +435,7 @@ func (a *App) lspReferences(d *docs.Doc, off int, word string) bool {
 		if !ws.Alive() || !a.Ws.lsps.refSeq.Is(seq) {
 			return
 		}
-		if !d.Gen.Is(dgen) || d.Buf != buf || buf.Version() != doc.Version || d.St.Cursor() != cur {
+		if !d.Gen.Is(dgen) || d.Buf != buf || buf.Version() != doc.Version || d.Caret() != cur {
 			return
 		}
 		if err != nil || len(refs) == 0 {

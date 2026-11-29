@@ -51,7 +51,7 @@ func TestPalette(t *testing.T) {
 	if !d.Modified() {
 		t.Fatal("打开后焦点应在编辑器里（敲的字没进去）")
 	}
-	d.St.Run(text.Undo)
+	d.Exec(text.Undo)
 	tt.Frame()
 
 	// :行号 在当前文件里跳

@@ -36,7 +36,7 @@ func TestTidy(t *testing.T) {
 	}
 
 	a.W.Shared.Settings.TrimTrailing, a.W.Shared.Settings.FinalNewline = true, true
-	d.St.Select(4, 4) // 光标在第二行
+	d.Select(4, 4) // 光标在第二行
 	if err := a.WriteDoc(d, true); err != nil {
 		t.Fatal(err)
 	}
@@ -48,7 +48,7 @@ func TestTidy(t *testing.T) {
 	}
 
 	// Markdown：行尾正好两个空格的是硬换行，留着
-	md.St.Select(md.Buf.Len(), md.Buf.Len())
+	md.Select(md.Buf.Len(), md.Buf.Len())
 	if err := a.WriteDoc(md, true); err != nil || disk("n.md") != "硬换行  \n三个\n" {
 		t.Fatalf("Markdown：%v %q", err, disk("n.md"))
 	}
@@ -63,7 +63,7 @@ func TestTidy(t *testing.T) {
 
 	// 最后一行既去尾空白又补换行：算一行
 	d.Buf.Set("a\nb  ")
-	d.St.Select(0, 0)
+	d.Select(0, 0)
 	if n := a.TidyDoc(d); n != 1 || d.Buf.String() != "a\nb\n" {
 		t.Fatalf("最后一行：%d %q", n, d.Buf.String())
 	}
@@ -71,7 +71,7 @@ func TestTidy(t *testing.T) {
 	// "停手后"的自动保存不整理（打字中间停一下）
 	a.W.Shared.Settings.AutoSave = "delay"
 	d.Buf.Set("x  \ny  \n")
-	d.St.Select(0, 0)
+	d.Select(0, 0)
 	a.AutoSaveTick()
 	a.Ws.autoVer[d] = autoSave{d.Buf.Version(), time.Now().Add(-AutoSaveDelay)}
 	a.AutoSaveTick()
@@ -82,7 +82,7 @@ func TestTidy(t *testing.T) {
 	// "切走时"的整理（光标所在的第一行不动）
 	a.W.Shared.Settings.AutoSave = "blur"
 	d.Buf.Set("x  \ny  \nz")
-	d.St.Select(0, 0)
+	d.Select(0, 0)
 	a.OnBlur()
 	if got := disk("t.txt"); got != "x  \r\ny\r\nz\r\n" {
 		t.Fatalf("切走时的自动保存：%q", got)

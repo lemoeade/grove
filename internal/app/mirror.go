@@ -85,7 +85,7 @@ func (a *App) OpenMirror(d *docs.Doc) *docs.Doc {
 	for _, o := range sibs {
 		m.Copy = max(m.Copy, o.Copy+1)
 	}
-	p := d.St.CursorPos()
+	p := d.CaretPos()
 	m.JumpTo(docs.Jump{Line: p.Line, Col: p.Col})
 	if first, last := d.VisibleLines(); last > 0 {
 		m.Top = first // 编辑器排过一次版后界面滚过去（同会话恢复）

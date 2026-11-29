@@ -231,7 +231,7 @@ func TestScreenshotMedia(t *testing.T) {
 	a.RequestFocus(app.FocusEditor)
 	tt.Frame()
 	tt.Frame()
-	d.St.GoTo(text.Pos{Line: 7, Col: 1})
+	d.GoTo(text.Pos{Line: 7, Col: 1})
 	tt.Frame()
 	tt.Type("f")
 	tt.Type("o")
@@ -266,7 +266,7 @@ func TestScreenshotMedia(t *testing.T) {
 	tt.Frame()
 	d.St.SetScrollY(d.St.LineTop(60))
 	tt.Frame()
-	d.St.GoTo(text.Pos{Line: 60, Col: 2})
+	d.GoTo(text.Pos{Line: 60, Col: 2})
 	tt.Frame()
 	if !strings.Contains(strings.Join(tt.Texts(), "\n"), "func Long() {") {
 		t.Fatalf("没吸 func Long：%q", tt.Texts())

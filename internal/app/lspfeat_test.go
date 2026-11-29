@@ -46,16 +46,16 @@ func featApp(t *testing.T, cfg lsptest.Config, src string) (*App, func(string, f
 // typeIn 在光标处一个字一个字地打 s，每个字之后跑一帧的 LSPTick（界面画编辑器前做的那一步）。
 func typeIn(a *App, d *docs.Doc, s string) {
 	for _, r := range s {
-		cur := d.St.Cursor()
+		cur := d.Caret()
 		d.Buf.Edit(text.Edit{Start: cur, End: cur, Text: string(r)})
-		d.St.Select(cur+len(string(r)), cur+len(string(r)))
+		d.Select(cur+len(string(r)), cur+len(string(r)))
 		a.LSPTick(d)
 	}
 }
 
 // complReq 是光标处、前缀为 prefix 的补全请求（编辑器打字时发的那种）。
 func complReq(d *docs.Doc, prefix string) text.CompletionRequest {
-	return text.CompletionRequest{Offset: d.St.Cursor(), Prefix: prefix, Version: d.Buf.Version()}
+	return text.CompletionRequest{Offset: d.Caret(), Prefix: prefix, Version: d.Buf.Version()}
 }
 
 // pause 等 dur（期间照常处理回到主线程的回调）。
@@ -173,7 +173,7 @@ func TestLSPCompletionAccept(t *testing.T) {
 		if d.Buf.String() != want {
 			t.Fatalf("接了以后：%q", d.Buf.String())
 		}
-		if c := d.St.Cursor(); c != strings.Index(want, "Println")+len("Println") {
+		if c := d.Caret(); c != strings.Index(want, "Println")+len("Println") {
 			t.Errorf("光标 %d", c)
 		}
 		if got, _ := a.LSPCompletions(d); got != nil {
@@ -183,7 +183,7 @@ func TestLSPCompletionAccept(t *testing.T) {
 			t.Fatalf("一步撤销应回到接之前：%q", d.Buf.String())
 		}
 		// 不是服务器的项：交回调用方
-		if a.AcceptCompletion(d, d.St.Cursor(), text.Completion{Label: "Pri", Insert: "Pri"}) {
+		if a.AcceptCompletion(d, d.Caret(), text.Completion{Label: "Pri", Insert: "Pri"}) {
 			t.Error("片段、词不该由 AcceptCompletion 接")
 		}
 
@@ -199,7 +199,7 @@ func TestLSPCompletionAccept(t *testing.T) {
 		if !strings.Contains(d.Buf.String(), "\tErrorf(format, args)\n") || d.Snip == nil {
 			t.Fatalf("片段：%q snip=%v", d.Buf.String(), d.Snip != nil)
 		}
-		sel := d.St.Selections()[0]
+		sel := d.Selections()[0]
 		if d.Buf.Slice(sel.Start(), sel.End()) != "format" {
 			t.Errorf("应选中第一个位置：%q", d.Buf.Slice(sel.Start(), sel.End()))
 		}
@@ -212,13 +212,13 @@ func TestLSPCompletionAccept(t *testing.T) {
 		wait("服务器的补全", func() bool { got, _ := a.LSPCompletions(d); return got != nil })
 		// mygo 自己接：把 Pri 换成 Println
 		d.Buf.Edit(text.Edit{Start: cur - 3, End: cur, Text: "Println"})
-		d.St.Select(cur+4, cur+4)
+		d.Select(cur+4, cur+4)
 		a.LSPTick(d)
 		want := "package main\nimport \"fmt\"\n\nfunc main() {\n\tPrintln\n\tErr\n}\n"
 		if d.Buf.String() != want {
 			t.Fatalf("mygo 接了以后应补上 import：%q", d.Buf.String())
 		}
-		if c := d.St.Cursor(); c != strings.Index(want, "Println")+len("Println") {
+		if c := d.Caret(); c != strings.Index(want, "Println")+len("Println") {
 			t.Errorf("光标 %d", c)
 		}
 		d.Buf.Undo()
@@ -241,7 +241,7 @@ func TestLSPCompletionTrigger(t *testing.T) {
 	a.Complete(d, complReq(d, "")) // 编辑器打了 "." 之后发的（不是 ⌃Space）
 	wait("触发字符后的补全", func() bool { got, _ := a.LSPCompletions(d); return got != nil })
 	got, _ := a.LSPCompletions(d)
-	if !slices.Contains(labels(got), "Name") || a.Ws.lsps.compl.start != d.St.Cursor() {
+	if !slices.Contains(labels(got), "Name") || a.Ws.lsps.compl.start != d.Caret() {
 		t.Fatalf("\".\" 之后：%q 起点 %d", labels(got), a.Ws.lsps.compl.start)
 	}
 	n := srv.Count(lsp.MethodCompletion)
@@ -290,7 +290,7 @@ func TestLSPCompletionStale(t *testing.T) {
 	srv.SetSlow(lsp.MethodCompletion, 150*time.Millisecond)
 	home := cursorAt(t, d, "\tfo\n", 3)
 	ask := func() int {
-		d.St.Select(home, home)
+		d.Select(home, home)
 		a.LSPTick(d)
 		n := srv.Count(lsp.MethodCompletion)
 		a.Complete(d, complReq(d, "fo"))
@@ -307,14 +307,14 @@ func TestLSPCompletionStale(t *testing.T) {
 
 	// 光标离开起点
 	n := ask()
-	d.St.Select(home-3, home-3)
+	d.Select(home-3, home-3)
 	a.LSPTick(d)
 	dropped("光标离开起点", n)
 
 	// 打字以外的改动（LSPTick 看到的）
 	n = ask()
 	d.Buf.Edit(text.Edit{Start: 0, End: 0, Text: "// x\n"})
-	d.St.Select(home+5, home+5)
+	d.Select(home+5, home+5)
 	a.LSPTick(d)
 	dropped("别处改了", n)
 	d.Buf.Undo()
@@ -450,9 +450,9 @@ func TestLSPCompletionKeystrokeCost(t *testing.T) {
 			typeIn(a, d, "\n\t")
 			word = ""
 		}
-		cur := d.St.Cursor()
+		cur := d.Caret()
 		d.Buf.Edit(text.Edit{Start: cur, End: cur, Text: ch})
-		d.St.Select(cur+1, cur+1)
+		d.Select(cur+1, cur+1)
 		word += ch
 		t0 := time.Now()
 		a.LSPTick(d) // 只有语言服务器这边的：同步文本、作废、签名、大纲
@@ -496,8 +496,8 @@ func TestLSPSignatureLifecycle(t *testing.T) {
 	}
 
 	// ⇧⌘Space：光标回到括号里
-	inside := d.St.Cursor() - 1
-	d.St.Select(inside, inside)
+	inside := d.Caret() - 1
+	d.Select(inside, inside)
 	a.LSPTick(d)
 	if sigOn() {
 		t.Fatal("光标挪回去不该自己开")
@@ -518,18 +518,18 @@ func TestLSPSignatureLifecycle(t *testing.T) {
 	a.SignatureHelp(d)
 	wait("又开", sigOn)
 	d.Buf.Edit(text.Edit{Start: 0, End: 0, Text: "// c\n"})
-	d.St.Select(inside+5, inside+5)
+	d.Select(inside+5, inside+5)
 	a.LSPTick(d)
 	if sigOn() {
 		t.Error("打字以外的改动应关")
 	}
 	d.Buf.Undo()
-	d.St.Select(inside, inside)
+	d.Select(inside, inside)
 	a.LSPTick(d)
 	// 光标出了调用
 	a.SignatureHelp(d)
 	wait("又开", sigOn)
-	d.St.Select(0, 0)
+	d.Select(0, 0)
 	a.LSPTick(d)
 	if sigOn() {
 		t.Error("光标出了调用应关")
@@ -537,12 +537,12 @@ func TestLSPSignatureLifecycle(t *testing.T) {
 
 	// 等的时候光标挪了：回复丢掉，下一帧按新光标重新问
 	srv.SetSlow(lsp.MethodSignatureHelp, 150*time.Millisecond)
-	d.St.Select(inside, inside)
+	d.Select(inside, inside)
 	a.LSPTick(d)
 	n := srv.Count(lsp.MethodSignatureHelp)
 	a.SignatureHelp(d)
 	first := strings.Index(d.Buf.String(), "add(1,") + len("add(")
-	d.St.Select(first, first)
+	d.Select(first, first)
 	wait("服务器收到", func() bool { return srv.Count(lsp.MethodSignatureHelp) > n })
 	pause(wait, testutil.Budget(300*time.Millisecond))
 	if sigOn() {
@@ -643,7 +643,7 @@ func TestLSPOutline(t *testing.T) {
 	}
 
 	// 改着：一直是服务器的（旧的那棵），不整篇解析
-	d.St.Select(d.Buf.Len(), d.Buf.Len())
+	d.Select(d.Buf.Len(), d.Buf.Len())
 	parses := docs.OutlineParses()
 	for _, ch := range "\nfunc G() {}" {
 		typeIn(a, d, string(ch))
@@ -762,8 +762,8 @@ func TestLSPWorkspaceSymbols(t *testing.T) {
 	// 仓库外的只读打开
 	a.AcceptPalette(0)
 	wait("开仓库外的", func() bool { c := a.CurrentDoc(); return c != nil && c.Abs == ext && c.Buf != nil && !c.Loading })
-	if o := a.CurrentDoc(); !o.Locked || o.St.CursorPos().Line != 2 {
-		t.Errorf("仓库外的应只读打开到第 3 行：locked=%v line=%d", o.Locked, o.St.CursorPos().Line)
+	if o := a.CurrentDoc(); !o.Locked || o.CaretPos().Line != 2 {
+		t.Errorf("仓库外的应只读打开到第 3 行：locked=%v line=%d", o.Locked, o.CaretPos().Line)
 	}
 
 	// 在等的请求被新的输入顶掉：取消
@@ -833,8 +833,8 @@ func TestLSPReferences(t *testing.T) {
 	}
 	a.AcceptPalette(3)
 	wait("开仓库外的", func() bool { c := a.CurrentDoc(); return c != nil && c.Abs == ext && c.Buf != nil && !c.Loading })
-	if o := a.CurrentDoc(); !o.Locked || o.Editable() || o.St.CursorPos().Line != 2 {
-		t.Errorf("仓库外的应只读打开：locked=%v line=%d", o.Locked, o.St.CursorPos().Line)
+	if o := a.CurrentDoc(); !o.Locked || o.Editable() || o.CaretPos().Line != 2 {
+		t.Errorf("仓库外的应只读打开：locked=%v line=%d", o.Locked, o.CaretPos().Line)
 	}
 
 	// 出错：按名字搜
@@ -982,7 +982,7 @@ func TestLSPSignatureAutoPair(t *testing.T) {
 	a.LSPTick(d)
 	typeIn(a, d, "add")
 	d.Buf.Edit(text.Edit{Start: cur + 3, End: cur + 3, Text: "()"})
-	d.St.Select(cur+4, cur+4)
+	d.Select(cur+4, cur+4)
 	a.LSPTick(d)
 	wait("自动配对后开", func() bool { _, ok := a.SignatureInfo(d); return ok })
 	if !isClosers(")]") || isClosers("x)") || isClosers("") {

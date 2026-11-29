@@ -196,10 +196,10 @@ func (a *App) lspAskCompletion(d *docs.Doc, reg *lspReg, off int, tr lsp.Complet
 // lspComplFresh 是发请求以后只打了字：一个光标，在起点之后、同一行，长度和光标挪得一样多（改动都在光标处），
 // 起点到光标还是一个词、以发请求时的那几个字（pre）开头。别处改的、打字以外的改动 LSPTick 那边作废（lspComplTick）。
 func lspComplFresh(d *docs.Doc, start, cur0, n0 int, pre string) bool {
-	if len(d.St.Selections()) != 1 {
+	if len(d.Selections()) != 1 {
 		return false
 	}
-	cur, n := d.St.Cursor(), d.Buf.Len()
+	cur, n := d.Caret(), d.Buf.Len()
 	if cur < start || start > n || n-n0 != cur-cur0 {
 		return false
 	}
@@ -320,7 +320,7 @@ func (a *App) lspShowCompletions(d *docs.Doc, res lsp.Completion, ents []*lspCom
 	if len(items) == 0 {
 		return
 	}
-	a.Ws.words.offer = &wordOffer{d: d, start: c.start, ver: d.Buf.Version(), cur: d.St.Cursor(), items: items}
+	a.Ws.words.offer = &wordOffer{d: d, start: c.start, ver: d.Buf.Version(), cur: d.Caret(), items: items}
 	d.ShowCompletions(c.start, items)
 }
 
@@ -337,10 +337,10 @@ func (a *App) LSPCompletions(d *docs.Doc) (items []text.Completion, incomplete b
 func (a *App) AcceptCompletion(d *docs.Doc, start int, it text.Completion) bool {
 	c := &a.Ws.lsps.compl
 	e := c.items[complKey(it)]
-	if e == nil || c.d != d || c.buf != d.Buf || !snipEditable(d) || len(d.St.Selections()) != 1 {
+	if e == nil || c.d != d || c.buf != d.Buf || !snipEditable(d) || len(d.Selections()) != 1 {
 		return false
 	}
-	cur, n := d.St.Cursor(), d.Buf.Len()
+	cur, n := d.Caret(), d.Buf.Len()
 	if cur < start || n-c.resN != cur-c.resCur {
 		return false
 	}
@@ -366,7 +366,7 @@ func (a *App) AcceptCompletion(d *docs.Doc, start int, it text.Completion) bool 
 	if e.it.Snippet && len(ex.Stops) > 0 {
 		a.startSnippet(d, at, ex)
 	} else {
-		d.St.Select(at+len(txt), at+len(txt))
+		d.Select(at+len(txt), at+len(txt))
 	}
 	return true
 }
@@ -479,7 +479,7 @@ func (a *App) lspComplTick(d *docs.Doc, changed, typing bool, typed string, prev
 	if !changed {
 		return
 	}
-	cur := d.St.Cursor()
+	cur := d.Caret()
 	if !d.UsingEd() && c.d == d && c.items != nil && c.buf == d.Buf && a.lspMygoAccepted(d, typing, typed, prev) {
 		return
 	}
@@ -510,8 +510,8 @@ func (a *App) lspComplTick(d *docs.Doc, changed, typing bool, typed string, prev
 // 一个字打出来的（打完一个整词和接它分不出来时当作打的，不补别处的改动）。认出来了补上别处的改动、开跳位会话。
 func (a *App) lspMygoAccepted(d *docs.Doc, typing bool, typed string, prev lspTick) bool {
 	c := &a.Ws.lsps.compl
-	cur, n := d.St.Cursor(), d.Buf.Len()
-	if len(d.St.Selections()) != 1 || n-c.resN != cur-c.resCur {
+	cur, n := d.Caret(), d.Buf.Len()
+	if len(d.Selections()) != 1 || n-c.resN != cur-c.resCur {
 		return false
 	}
 	if typing && utf8.RuneCountInString(typed) == 1 && isIdentText(typed) {
@@ -543,7 +543,7 @@ func (a *App) lspMygoAccepted(d *docs.Doc, typing bool, typed string, prev lspTi
 		if e.it.Snippet && len(e.ex.Stops) > 0 {
 			a.startSnippet(d, at, e.ex)
 		} else if shift != 0 {
-			d.St.Select(at+len(e.text), at+len(e.text))
+			d.Select(at+len(e.text), at+len(e.text))
 		}
 		return true
 	}
@@ -561,7 +561,7 @@ func (a *App) LSPTick(d *docs.Doc) {
 		a.Ws.lsps.ticks = map[*docs.Doc]*lspTick{}
 	}
 	t := a.Ws.lsps.ticks[d]
-	ver, cur, n := d.Buf.Version(), d.St.Cursor(), d.Buf.Len()
+	ver, cur, n := d.Buf.Version(), d.Caret(), d.Buf.Len()
 	if t == nil || t.buf != d.Buf {
 		t = &lspTick{buf: d.Buf, ver: ver, cur: cur, n: n}
 		a.Ws.lsps.ticks[d] = t
@@ -569,7 +569,7 @@ func (a *App) LSPTick(d *docs.Doc) {
 	prev := *t
 	changed := ver != t.ver
 	typing, typed := false, ""
-	if changed && len(d.St.Selections()) == 1 && cur != t.cur && abs(n-t.n) <= lspTypeMax {
+	if changed && len(d.Selections()) == 1 && cur != t.cur && abs(n-t.n) <= lspTypeMax {
 		switch extra := (n - t.n) - (cur - t.cur); {
 		case extra == 0:
 			typing = true

@@ -71,7 +71,7 @@ func TestGedFileEdit(t *testing.T) {
 		t.Fatalf("打字后 St 的光标 %d，应是 %d", uitest.Cursor(d), want)
 	}
 
-	d.St.GoTo(text.Pos{Line: 6, Col: 1}) // App 挪光标（跳到符号、搜索结果那样）
+	d.GoTo(text.Pos{Line: 6, Col: 1}) // App 挪光标（跳到符号、搜索结果那样）
 	tt.Frame()
 	if l, o, _ := g.Caret(); l != 6 || o != 1 {
 		t.Fatalf("St.GoTo 后 ged 的光标在 %d:%d", l, o)
@@ -116,7 +116,7 @@ func TestGedFileMultiCursor(t *testing.T) {
 	g := d.Ed
 	line := func(i int) string { return strings.Split(uitest.Text(d), "\n")[i] }
 	off := func(l, c int) int { return d.Buf.Offset(text.Pos{Line: l, Col: c}) }
-	d.St.SetSelections(text.Selection{Anchor: off(4, 2), Head: off(4, 2)}, text.Selection{Anchor: off(6, 1), Head: off(6, 1)})
+	d.SetSelections(text.Selection{Anchor: off(4, 2), Head: off(4, 2)}, text.Selection{Anchor: off(6, 1), Head: off(6, 1)})
 	tt.Frame()
 	tt.Type("z")
 	tt.Frame()
@@ -133,7 +133,7 @@ func TestGedFileMultiCursor(t *testing.T) {
 	}
 	tt.Key(0, wui.KeyEscape)
 	tt.Frame()
-	if n := len(d.St.Selections()); n != 1 {
+	if n := len(d.Selections()); n != 1 {
 		t.Fatalf("Esc 后还有 %d 个光标", n)
 	}
 
@@ -141,7 +141,7 @@ func TestGedFileMultiCursor(t *testing.T) {
 	tt.ClickAt(g.LineX(1)+1, box.Y+0.5*lh-g.ScrollY)
 	tt.ClickAtWith(wui.Alt, g.LineX(1)+1, box.Y+1.5*lh-g.ScrollY)
 	tt.Frame()
-	if n := len(d.St.Selections()); n != 2 {
+	if n := len(d.Selections()); n != 2 {
 		t.Fatalf("⌥点击后 %d 个光标", n)
 	}
 	tt.Type("#")
@@ -155,7 +155,7 @@ func TestGedFileMultiCursor(t *testing.T) {
 func TestGedFileCompletion(t *testing.T) {
 	_, tt, d, _, _ := openGedFile(t)
 	line := func(i int) string { return strings.Split(uitest.Text(d), "\n")[i] }
-	d.St.GoTo(text.Pos{Line: 12, Col: 0}) // 末尾的空行
+	d.GoTo(text.Pos{Line: 12, Col: 0}) // 末尾的空行
 	tt.Frame()
 	tt.Type("f")
 	tt.Frame()
@@ -237,7 +237,7 @@ func TestGedFileHover(t *testing.T) {
 func TestGedFileMarks(t *testing.T) {
 	a, tt, d, _, wait := openGedFile(t)
 	g := d.Ed
-	d.St.GoTo(text.Pos{Line: 4, Col: 2})
+	d.GoTo(text.Pos{Line: 4, Col: 2})
 	tt.Frame()
 	tt.Type("y")
 	tt.Frame()
@@ -262,7 +262,7 @@ func TestGedFileMarks(t *testing.T) {
 	}
 
 	at := d.Buf.Offset(text.Pos{Line: 6, Col: 1})
-	d.St.SetDiagnostics(d.Buf.Version(), []text.Diagnostic{{Start: at, End: at + len("return"), Severity: text.SeverityWarning, Message: "别这样写", Source: "vet"}})
+	d.SetDiagnostics(d.Buf.Version(), []text.Diagnostic{{Start: at, End: at + len("return"), Severity: text.SeverityWarning, Message: "别这样写", Source: "vet"}})
 	tt.Frame()
 	sq := edSquiggles(d, fullCodeTheme(lightTheme()))
 	if len(sq) != 1 || sq[0].AL != 6 || sq[0].AO != 1 || sq[0].BO != 7 {
@@ -280,7 +280,7 @@ func TestGedFileMarks(t *testing.T) {
 func TestGedFileBlame(t *testing.T) {
 	a, tt, d, _, wait := openGedFile(t)
 	a.W.Shared.Settings.InlineBlame = true
-	d.St.GoTo(text.Pos{Line: 2, Col: 0})
+	d.GoTo(text.Pos{Line: 2, Col: 0})
 	wait("行内 blame", func() bool { tt.Frame(); return d.BlameInlay.Text != "" })
 	if p := d.Buf.Pos(d.BlameInlay.Offset); p.Line != 2 {
 		t.Errorf("行内 blame 在第 %d 行", p.Line)

@@ -33,8 +33,8 @@ func TestOpenBigFile(t *testing.T) {
 	wait("仓库读完", idle(repo))
 	d := a.OpenFile(repo, "big.go", true)
 	wait("读大文件", func() bool { return !d.Loading })
-	if d.Info != "" || !d.Big || !d.St.ReadOnly || d.Base != nil || d.St.DiffBase != nil || d.Buf.Len() != len(text) {
-		t.Fatalf("大文件：info=%q big=%v readOnly=%v base=%v", d.Info, d.Big, d.St.ReadOnly, d.Base != nil)
+	if d.Info != "" || !d.Big || !d.ReadOnly() || d.Base != nil || d.DiffBase() != nil || d.Buf.Len() != len(text) {
+		t.Fatalf("大文件：info=%q big=%v readOnly=%v base=%v", d.Info, d.Big, d.ReadOnly(), d.Base != nil)
 	}
 	if a.CanBlame(d) || d.Editable() {
 		t.Error("大文件不该能 blame、保存")
@@ -123,7 +123,7 @@ func TestNoBaseSync(t *testing.T) {
 	wait("读好", func() bool {
 		return !b.Loading && !s.Loading && !b.BasePending && !s.BasePending && b.Buf != nil && s.Buf != nil
 	})
-	if !b.NoBase || b.St.DiffBase != nil || s.NoBase || s.St.DiffBase == nil {
+	if !b.NoBase || b.DiffBase() != nil || s.NoBase || s.DiffBase() == nil {
 		t.Fatalf("打开：big noBase=%v，small noBase=%v", b.NoBase, s.NoBase)
 	}
 	// 只改 HEAD：hash-object + update-index，工作区的文件不动

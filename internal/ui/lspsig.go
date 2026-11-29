@@ -95,7 +95,7 @@ func sigSpans(a *app.App, t *wui.Theme, in app.SignatureInfo) []wui.Span {
 // avoid 是补全列表（和它的文档）盖住的那块（没开为空），都相对编辑器那一行。
 func edSigCard(a *app.App, c *wui.Context, d *docs.Doc, in app.SignatureInfo, open wui.Rect, area wui.Rect, avoid wui.Rect) {
 	t := c.Theme()
-	cp := d.Buf.Pos(d.St.Cursor())
+	cp := d.Buf.Pos(d.Caret())
 	line, ok := d.Ed.CharBox(cp.Line, cp.Col)
 	if !ok {
 		line = open

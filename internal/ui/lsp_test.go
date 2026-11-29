@@ -483,9 +483,9 @@ func TestLSPDefinitionOutsideRepos(t *testing.T) {
 		return c != nil && c.Abs == ext && c.Buf != nil && !c.Loading
 	})
 	o := a.CurrentDoc()
-	wait("跳到行", func() bool { tt.Frame(); return o.St.CursorPos().Line == 2 })
-	if !o.Locked || o.Editable() || !o.St.ReadOnly {
-		t.Fatalf("仓库外的定义应只读打开：locked=%v editable=%v ro=%v", o.Locked, o.Editable(), o.St.ReadOnly)
+	wait("跳到行", func() bool { tt.Frame(); return o.CaretPos().Line == 2 })
+	if !o.Locked || o.Editable() || !o.ReadOnly() {
+		t.Fatalf("仓库外的定义应只读打开：locked=%v editable=%v ro=%v", o.Locked, o.Editable(), o.ReadOnly())
 	}
 	if !tt.HasText(i18n.T("只读 · 不在工作区的仓库里")) {
 		t.Errorf("状态栏没写只读：%q", tt.Texts())
@@ -510,5 +510,5 @@ func TestLSPDefinitionOutsideRepos(t *testing.T) {
 	})
 	j := strings.Index(uitest.Text(o), "deeper()")
 	a.GoToDefinition(o, j+1)
-	wait("接着跳", func() bool { tt.Frame(); return a.CurrentDoc() == o && o.St.CursorPos().Line == 6 })
+	wait("接着跳", func() bool { tt.Frame(); return a.CurrentDoc() == o && o.CaretPos().Line == 6 })
 }

@@ -51,7 +51,7 @@ func HunkRebuilds() int64 { return hunkRebuild.Load() }
 
 // DocHunks 是文件标签 d 和 HEAD（历史版本：父提交）比的改动块；没有对比基准（新文件、仓库外、大文件、NoBase）是 nil。
 func DocHunks(d *docs.Doc) []text.DiffHunk {
-	if d == nil || d.Buf == nil || d.Base == nil || d.St.DiffBase == nil || d.Big {
+	if d == nil || d.Buf == nil || d.Base == nil || d.DiffBase() == nil || d.Big {
 		return nil
 	}
 	var c *peekCache
@@ -109,7 +109,7 @@ func (a *App) TogglePeek(d *docs.Doc, line int) bool {
 		a.ClosePeek()
 		return true
 	}
-	a.Ws.Peek = Peek{Doc: d, Hunk: i, sel: d.St.Selection()}
+	a.Ws.Peek = Peek{Doc: d, Hunk: i, sel: d.Selection()}
 	return true
 }
 
@@ -140,7 +140,7 @@ func (a *App) SyncPeek(d *docs.Doc) {
 		return
 	}
 	a.Ws.Peek.Hunk = min(a.Ws.Peek.Hunk, len(hs)-1)
-	sel := d.St.Selection()
+	sel := d.Selection()
 	if sel == a.Ws.Peek.sel {
 		return
 	}
@@ -166,8 +166,8 @@ func (a *App) PeekStep(dir int) {
 		return
 	}
 	h := DocHunks(d)[i+dir]
-	d.St.GoTo(text.Pos{Line: hunkLine(h, d.Buf.LineCount())})
-	a.Ws.Peek.Hunk, a.Ws.Peek.sel = i+dir, d.St.Selection()
+	d.GoTo(text.Pos{Line: hunkLine(h, d.Buf.LineCount())})
+	a.Ws.Peek.Hunk, a.Ws.Peek.sel = i+dir, d.Selection()
 }
 
 // CanStepPeek 是卡上的 ↑（dir < 0）↓ 能不能点。
@@ -178,7 +178,7 @@ func (a *App) CanStepPeek(dir int) bool {
 
 // PeekEditable 是卡上的“还原”能不能点：可编辑的文件标签。
 func PeekEditable(d *docs.Doc) bool {
-	return d != nil && d.Kind == docs.File && !d.St.ReadOnly
+	return d != nil && d.Kind == docs.File && !d.ReadOnly()
 }
 
 // PeekRevert 把卡上那块换回 HEAD 里的旧行（DiffState.Revert：编辑器里直接改，进撤销，不问）；
@@ -191,7 +191,7 @@ func (a *App) PeekRevert() {
 	}
 	ds := editor.DiffState{Old: d.Base, New: d.Buf}
 	ds.Revert(i)
-	a.Ws.Peek.sel = d.St.Selection()
+	a.Ws.Peek.sel = d.Selection()
 	a.SyncPeek(d)
 }
 

@@ -48,8 +48,8 @@ func TestHexToggle(t *testing.T) {
 	d.Preview = true
 	a.Exec("view.hex")
 	wait("十六进制", func() bool { return d.Hex && d.Buf != nil && !d.Loading })
-	if !strings.HasPrefix(d.Buf.String(), "00000000  23 20 64 65 6d 6f 0a") || !d.St.ReadOnly || d.Editable() || d.Preview || d.CanPreview() || a.CanBlame(d) {
-		t.Fatalf("dump %q，只读 %v、预览 %v", d.Buf.String()[:30], d.St.ReadOnly, d.Preview)
+	if !strings.HasPrefix(d.Buf.String(), "00000000  23 20 64 65 6d 6f 0a") || !d.ReadOnly() || d.Editable() || d.Preview || d.CanPreview() || a.CanBlame(d) {
+		t.Fatalf("dump %q，只读 %v、预览 %v", d.Buf.String()[:30], d.ReadOnly(), d.Preview)
 	}
 	if d.Base != nil || d.Outline() != nil || d.HexOnly() || d.HexTotal != int64(len("# demo\n\n第一行\n")) {
 		t.Errorf("十六进制不该有基准 / 大纲：base %v，共 %d 字节", d.Base != nil, d.HexTotal)

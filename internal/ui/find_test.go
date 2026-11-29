@@ -77,7 +77,7 @@ func TestFindReplaceGoToLine(t *testing.T) {
 	if s := uitest.Text(d); !strings.Contains(s, "第 20 行（替换了）\n") || !d.Modified() {
 		t.Fatalf("全部替换没改到：modified=%v", d.Modified())
 	}
-	d.St.Run(text.Undo)
+	d.Exec(text.Undo)
 	tt.Key(0, wui.KeyEscape)
 	tt.Frame()
 	if d.Modified() {
@@ -85,7 +85,7 @@ func TestFindReplaceGoToLine(t *testing.T) {
 	}
 
 	// ⌃G：跳到行
-	d.St.GoTo(text.Pos{})
+	d.GoTo(text.Pos{})
 	a.RequestFocus(app.FocusEditor)
 	tt.Frame()
 	tt.Key(wui.Ctrl, wui.KeyG)

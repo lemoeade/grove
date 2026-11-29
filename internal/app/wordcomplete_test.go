@@ -46,9 +46,9 @@ func TestWordCompletion(t *testing.T) {
 	wait("读好", func() bool { return d.Buf != nil && !d.Loading })
 	d.Outline() // 界面画第一帧时解析过；补全只看上次解析的，不自己解析
 	off := d.Buf.Offset(text.Pos{Line: 6, Col: 3})
-	d.St.Select(off, off)
+	d.Select(off, off)
 	req := func(prefix string, explicit bool) text.CompletionRequest {
-		return text.CompletionRequest{Offset: d.St.Cursor(), Prefix: prefix, Version: d.Buf.Version(), Explicit: explicit}
+		return text.CompletionRequest{Offset: d.Caret(), Prefix: prefix, Version: d.Buf.Version(), Explicit: explicit}
 	}
 
 	items := a.wordItems(d, req("co", false))
@@ -72,14 +72,14 @@ func TestWordCompletion(t *testing.T) {
 		t.Fatal("Complete 没记下给的词")
 	}
 	d.Buf.Edit(text.Edit{Start: off, End: off, Text: "unter"})
-	d.St.Select(off+5, off+5)
+	d.Select(off+5, off+5)
 	a.CompleteTick(d)
 	if o := a.Ws.words.offer; o == nil || slices.Contains(labels(o.items), "counter") || len(o.items) != 3 {
 		t.Fatalf("打完 counter 应拿掉它：%+v", o)
 	}
 	// 换了行，那批作废
 	d.Buf.Edit(text.Edit{Start: off + 5, End: off + 5, Text: "\n"})
-	d.St.Select(off+6, off+6)
+	d.Select(off+6, off+6)
 	if a.CompleteTick(d); a.Ws.words.offer != nil {
 		t.Error("换了行这批该作废")
 	}
@@ -99,7 +99,7 @@ func TestWordCompletion(t *testing.T) {
 	wait("读好 notes.md", func() bool { return md.Buf != nil && !md.Loading })
 	md.Buf.Edit(text.Edit{Start: md.Buf.Len(), End: md.Buf.Len(), Text: "drafting dr"})
 	end := md.Buf.Len()
-	md.St.Select(end, end)
+	md.Select(end, end)
 	mreq := text.CompletionRequest{Offset: end, Prefix: "dr", Version: md.Buf.Version()}
 	if got := a.wordItems(md, mreq); got != nil {
 		t.Errorf("Markdown 敲字不该给：%q", labels(got))

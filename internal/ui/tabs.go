@@ -519,6 +519,7 @@ func docContent(a *app.App, c *wui.Context, d *docs.Doc, focused bool) {
 		}
 		conflictMarks(c, &d.St, blocks)
 		a.EditorOptions(d)
+		d.St.Font = a.EditorFont()
 		// 选中里的空白符号画淡些；光标在词上停稳后高亮这个词的其他出现
 		codeTheme(&d.St, c.Theme())
 		occurMarks(c, d)
@@ -573,7 +574,7 @@ func docContent(a *app.App, c *wui.Context, d *docs.Doc, focused bool) {
 		if focused && a.TakeFocus(app.FocusEditor) {
 			ed.Focus()
 		}
-		if !d.St.ReadOnly { // 别的应用拖来的文字插在光标处、访达拖来的文件照旧打开（DropOnDoc）；只读的不接，照旧是窗口打开文件
+		if !d.ReadOnly() { // 别的应用拖来的文字插在光标处、访达拖来的文件照旧打开（DropOnDoc）；只读的不接，照旧是窗口打开文件
 			if drop, ok := wui.DropData(ed, app.DataDrop); ok {
 				a.DropOnDoc(d, drop)
 			}
@@ -727,11 +728,11 @@ func searchDocKeys(a *app.App, c *wui.Context, d *docs.Doc, next func(wui.InputE
 	return func(ev wui.InputEvent) bool {
 		switch {
 		case ev.Kind == wui.InputKeyDown && ev.Key == wui.KeyEnter && ev.Mods == 0:
-			a.OpenSearchHit(d, d.St.Cursor())
+			a.OpenSearchHit(d, d.Caret())
 			c.Invalidate()
 			return true
 		case ev.Kind == wui.InputPointerDown && ev.Button == 0 && ev.Clicks == 2 && ev.Mods == 0:
-			a.W.Update(func() { a.OpenSearchHit(d, d.St.Cursor()) })
+			a.W.Update(func() { a.OpenSearchHit(d, d.Caret()) })
 		}
 		return next(ev)
 	}

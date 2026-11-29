@@ -162,7 +162,7 @@ func (a *App) defIndexed() {
 	}
 	a.Ws.defWait = nil
 	d := a.CurrentDoc()
-	if d != w.d || d.Buf == nil || d.Buf.Version() != w.ver || d.St.Cursor() != w.off {
+	if d != w.d || d.Buf == nil || d.Buf.Version() != w.ver || d.Caret() != w.off {
 		return
 	}
 	a.resolveDefinition(d, w.word, w.qual, w.off)
@@ -300,7 +300,7 @@ func (a *App) definitionItems(word string) ([]PaletteItem, string) {
 	d := p.defFrom
 	sites := a.definitions(word)
 	if d != nil && d.Buf != nil {
-		here := d.Buf.Pos(d.St.Cursor()).Line
+		here := d.Buf.Pos(d.Caret()).Line
 		sites = slices.DeleteFunc(sites, func(s defSite) bool { return s.abs == d.Abs && s.line == here })
 		sites = narrowDefs(sites, d, p.defQual)
 	}

@@ -38,12 +38,12 @@ func TestFormatDoc(t *testing.T) {
 
 	set(`sed 's/x  =/x =/'`)
 	at := d.Buf.Offset(text.Pos{Line: 2, Col: 10}) // 改了的那一行的末尾
-	d.St.Select(at, at)
+	d.Select(at, at)
 	run("只改一行")
 	if got := d.Buf.String(); got != "package a\n\nvar x = 1\nvar y = 2\n" || a.Ws.Toast != "" {
 		t.Fatalf("格式化成 %q，提示 %q", got, a.Ws.Toast)
 	}
-	if p := d.St.CursorPos(); p != (text.Pos{Line: 2, Col: 9}) {
+	if p := d.CaretPos(); p != (text.Pos{Line: 2, Col: 9}) {
 		t.Errorf("光标跑到了 %+v", p)
 	}
 	run("再来一次")
@@ -54,12 +54,12 @@ func TestFormatDoc(t *testing.T) {
 	set("tr a-z A-Z")
 	before := d.Buf.String()
 	at = d.Buf.Offset(text.Pos{Line: 2, Col: 9}) // 连着改的两行里上面那行的末尾
-	d.St.Select(at, at)
+	d.Select(at, at)
 	run("全改")
 	if d.Buf.String() != strings.ToUpper(before) {
 		t.Fatalf("tr：%q", d.Buf.String())
 	}
-	if p := d.St.CursorPos(); p != (text.Pos{Line: 2, Col: 9}) {
+	if p := d.CaretPos(); p != (text.Pos{Line: 2, Col: 9}) {
 		t.Errorf("全改：光标跑到了 %+v", p)
 	}
 	if !d.Buf.Undo() || d.Buf.String() != before {

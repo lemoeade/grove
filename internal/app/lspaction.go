@@ -98,7 +98,7 @@ func (a *App) CodeAction(d *docs.Doc) {
 		return
 	}
 	doc := a.lspDoc(d, reg)
-	sel := d.St.Selection()
+	sel := d.Selection()
 	from, to := min(sel.Anchor, sel.Head), max(sel.Anchor, sel.Head)
 	names := make([]string, len(srvs))
 	for i, s := range srvs {

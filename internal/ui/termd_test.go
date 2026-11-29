@@ -347,7 +347,7 @@ func TestTermTextTab(t *testing.T) {
 	tt.Key(wui.Cmd|wui.Shift, wui.KeyC)
 	wait("⇧⌘C", func() bool { return a.CurrentDoc() != nil })
 	d := a.CurrentDoc()
-	if d == nil || d.Kind != docs.TermText || d.Title != "终端 · demo" || !d.St.ReadOnly {
+	if d == nil || d.Kind != docs.TermText || d.Title != "终端 · demo" || !d.ReadOnly() {
 		t.Fatalf("⇧⌘C 没开成只读标签：%+v", d)
 	}
 	text := uitest.Text(d)

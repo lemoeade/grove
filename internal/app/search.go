@@ -101,7 +101,7 @@ func (a *App) ShowSearch() {
 	a.ShowSidebar(workspace.ModeSearch)
 	a.RequestFocus(FocusSearch)
 	if d := a.CurrentDoc(); d != nil && d.Buf != nil {
-		if s := d.St.SelectedText(); s != "" && !strings.ContainsAny(s, "\r\n") && s != a.Ws.Search.Query.Text {
+		if s := d.SelectedText(); s != "" && !strings.ContainsAny(s, "\r\n") && s != a.Ws.Search.Query.Text {
 			a.Ws.Search.Query.Text = s
 			a.SearchNow()
 		}

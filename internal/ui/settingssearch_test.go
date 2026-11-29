@@ -252,7 +252,7 @@ func TestSettingsDoc(t *testing.T) {
 	if a.Alerting() == nil || a.AlertShown().Title != "settings.json 不对" || a.AlertShown().Msg != "第 2 行第 3 列：不认识的键“colour”" {
 		t.Fatalf("不认识的键：%v %q %q", a.Alerting() != nil, a.AlertShown().Title, a.AlertShown().Msg)
 	}
-	if pos := d.St.CursorPos(); pos.Line != 1 || pos.Col != 2 || !d.Modified() || len(workspace.ChangedKeys(before, a.W.Shared.Settings)) != 0 {
+	if pos := d.CaretPos(); pos.Line != 1 || pos.Col != 2 || !d.Modified() || len(workspace.ChangedKeys(before, a.W.Shared.Settings)) != 0 {
 		t.Fatalf("光标 %+v，改过 %v，设置变了 %v", pos, d.Modified(), workspace.ChangedKeys(before, a.W.Shared.Settings))
 	}
 	replace("  \"colour\": 1,\n", "")

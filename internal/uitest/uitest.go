@@ -153,13 +153,13 @@ func Text(d *docs.Doc) string { return d.Buf.String() }
 func Line(d *docs.Doc, i int) string { return d.Buf.Line(i) }
 
 // Cursor 是光标的字节偏移。
-func Cursor(d *docs.Doc) int { return d.St.Cursor() }
+func Cursor(d *docs.Doc) int { return d.Caret() }
 
 // Select 选中 [start, end)（字节偏移）；start == end 就是把光标放到那里。
-func Select(d *docs.Doc, start, end int) { d.St.Select(start, end) }
+func Select(d *docs.Doc, start, end int) { d.Select(start, end) }
 
 // Selected 是选中的文字。
-func Selected(d *docs.Doc) string { return d.St.SelectedText() }
+func Selected(d *docs.Doc) string { return d.SelectedText() }
 
 // --- 窗口布局：在 a.Lay（workspace.Panels，归窗口）里 ---
 

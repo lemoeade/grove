@@ -375,6 +375,13 @@ owns editing, and become a real interface only with D1-B. What is still named fr
 is the widgets (`View`, `State`, `DiffState`, `Theme`, the find / go-to-line bars) and command-ID strings, which 5b
 removes. 5a is closed.
 
+**Phase 5b progress**: the editing seam is in. `docs/editing.go` puts the editing model on `Doc` (caret, selections,
+insert, go to, `Exec` for buffer-level commands, read-only, diagnostics, inlays, folds, diff base, editor options), delegating
+to mygo's `St` for now; `app`, the tests and ui code outside the drawing paths use it instead of `St`, so swapping the
+engine later touches that one file. The arch metric `docs/st-refs` counts what still reaches `Doc.St` from `app` / `ui`
+(31: the mygo widget set-up in `ui/tabs.go`, `sticky.go`, `hover.go`, `peek.go`, and a few tests that read drawing
+state); it reaches 0 when `St` is deleted.
+
 **Phase 3 progress**: frames run in three phases (`BeginFrame` / `EndFrame` / `AfterFrame`). Every modal is one item on the
 window's dialog stack (`Window.dialogs`; `ShowDialog` / `Dismiss` / `Top[T]`), which replaces the per-dialog "open"
 flags. Keyboard hand-offs are one focus request slot (`RequestFocus` / `TakeFocus`) instead of a flag per target. Per-window

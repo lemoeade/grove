@@ -56,7 +56,7 @@ func TestDropOnDoc(t *testing.T) {
 	at := a.OpenFile(r, "a.txt", true)
 	wait("读完", func() bool { return !at.Loading })
 	before := at.Buf.String()
-	at.St.Select(0, 0)
+	at.Select(0, 0)
 
 	a.DropFocus(FocusEditor)
 	a.DropOnDoc(at, transfer.Drop{Data: transfer.TextData("拖来的\r\n"), Operation: transfer.Copy})
@@ -68,12 +68,12 @@ func TestDropOnDoc(t *testing.T) {
 		t.Fatal("撤销不回去")
 	}
 
-	at.St.ReadOnly = true
+	at.SetReadOnly(true)
 	a.DropOnDoc(at, transfer.Drop{Data: transfer.TextData("x")})
 	if at.Buf.String() != before {
 		t.Fatal("只读的也插了")
 	}
-	at.St.ReadOnly = false
+	at.SetReadOnly(false)
 
 	files, err := transfer.FileData(filepath.Join(root, "README.md"))
 	if err != nil {

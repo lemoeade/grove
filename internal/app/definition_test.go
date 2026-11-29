@@ -55,7 +55,7 @@ func TestGoToDefinition(t *testing.T) {
 	}
 	at := func(line, col int) int {
 		off := d.Buf.Offset(text.Pos{Line: line, Col: col})
-		d.St.Select(off, off)
+		d.Select(off, off)
 		return off
 	}
 	back := func() {
@@ -70,12 +70,12 @@ func TestGoToDefinition(t *testing.T) {
 	// 第一次：文件列表都还没读、索引还没建，等好了接着跳（helper 在这个文件里）
 	a.GoToDefinition(d, at(3, 3))
 	idle()
-	if a.CurrentDoc() != d || d.St.CursorPos().Line != 9 {
-		t.Fatalf("helper 应跳到第 10 行，在 %s:%d（%s）", a.CurrentDoc().Rel, d.St.CursorPos().Line, a.Ws.Toast)
+	if a.CurrentDoc() != d || d.CaretPos().Line != 9 {
+		t.Fatalf("helper 应跳到第 10 行，在 %s:%d（%s）", a.CurrentDoc().Rel, d.CaretPos().Line, a.Ws.Toast)
 	}
 	a.Back()
-	if d.St.CursorPos().Line != 3 {
-		t.Errorf("‹ 应回到第 4 行，在 %d", d.St.CursorPos().Line)
+	if d.CaretPos().Line != 3 {
+		t.Errorf("‹ 应回到第 4 行，在 %d", d.CaretPos().Line)
 	}
 
 	// util.Parse：别的仓库也有 Parse，按限定词挑 alpha/util
@@ -84,7 +84,7 @@ func TestGoToDefinition(t *testing.T) {
 	if c := a.CurrentDoc(); c.Root != alpha.Root || c.Rel != "util/parse.go" {
 		t.Fatalf("util.Parse 跳到 %s/%s", c.Root, c.Rel)
 	}
-	wait("跳到行", func() bool { c := a.CurrentDoc(); return c.Buf != nil && c.St.CursorPos().Line == 2 })
+	wait("跳到行", func() bool { c := a.CurrentDoc(); return c.Buf != nil && c.CaretPos().Line == 2 })
 	back()
 
 	// Shared：beta、gamma 各一处，开面板列同名的两处
@@ -123,8 +123,8 @@ func TestGoToDefinition(t *testing.T) {
 	// 没保存的改动也算：在这个文件里新加的函数
 	d.Buf.Edit(text.Edit{Start: d.Buf.Len(), End: d.Buf.Len(), Text: "\nfunc nowhere() {}\n"})
 	a.GoToDefinition(d, at(6, 3))
-	if d.St.CursorPos().Line != 11 {
-		t.Errorf("新加的 nowhere 应跳到第 12 行，在 %d（%s）", d.St.CursorPos().Line, a.Ws.Toast)
+	if d.CaretPos().Line != 11 {
+		t.Errorf("新加的 nowhere 应跳到第 12 行，在 %d（%s）", d.CaretPos().Line, a.Ws.Toast)
 	}
 
 	// 不是文件的标签没有跳到定义

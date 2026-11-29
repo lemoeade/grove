@@ -110,7 +110,7 @@ func cursorAt(t *testing.T, d *docs.Doc, needle string, k int) int {
 	if i < 0 {
 		t.Fatalf("%s 里没有 %q", d.Rel, needle)
 	}
-	d.St.Select(i+k, i+k)
+	d.Select(i+k, i+k)
 	return i + k
 }
 
@@ -192,7 +192,7 @@ func TestLSPDefinitionAcrossRepos(t *testing.T) {
 	// 一处：开 beta/helper.go，跳到第 4 行
 	a.OpenFile(a.Ws.Repos[0], "main.go", true)
 	a.GoToDefinition(d, cursorAt(t, d, "Helper()", 2))
-	wait("跳到 Helper", func() bool { c := a.CurrentDoc(); return c == h && c.St.CursorPos().Line == 3 })
+	wait("跳到 Helper", func() bool { c := a.CurrentDoc(); return c == h && c.CaretPos().Line == 3 })
 	if sp.Servers()[0].Count(lsp.MethodDefinition) == 0 {
 		t.Fatal("应问了语言服务器")
 	}
@@ -206,8 +206,8 @@ func TestLSPDefinitionAcrossRepos(t *testing.T) {
 		t.Fatalf("面板：%q", got)
 	}
 	a.AcceptPalette(1)
-	if c := a.CurrentDoc(); c != g || c.St.CursorPos().Line != 2 {
-		t.Fatalf("选第二个开了 %s:%d", c.Rel, c.St.CursorPos().Line)
+	if c := a.CurrentDoc(); c != g || c.CaretPos().Line != 2 {
+		t.Fatalf("选第二个开了 %s:%d", c.Rel, c.CaretPos().Line)
 	}
 
 	// 仓库外：另一个窗口（共用 Manager）开着仓库外的文件，这个窗口跳过去只读打开
@@ -229,10 +229,10 @@ func TestLSPDefinitionAcrossRepos(t *testing.T) {
 	a.GoToDefinition(d, cursorAt(t, d, "Outside()", 1))
 	wait("开仓库外的", func() bool { c := a.CurrentDoc(); return c.Abs == ext && c.Buf != nil && !c.Loading })
 	o := a.CurrentDoc()
-	if !o.Locked || o.Editable() || !o.St.ReadOnly {
-		t.Errorf("仓库外的定义应只读打开：locked=%v editable=%v ro=%v", o.Locked, o.Editable(), o.St.ReadOnly)
+	if !o.Locked || o.Editable() || !o.ReadOnly() {
+		t.Errorf("仓库外的定义应只读打开：locked=%v editable=%v ro=%v", o.Locked, o.Editable(), o.ReadOnly())
 	}
-	wait("跳到行", func() bool { return o.St.CursorPos().Line == 2 })
+	wait("跳到行", func() bool { return o.CaretPos().Line == 2 })
 	if !strings.Contains(a.Ws.Toast, "outside.go") {
 		t.Errorf("应提示只读打开：%q", a.Ws.Toast)
 	}
@@ -255,7 +255,7 @@ func TestLSPDefinitionFallback(t *testing.T) {
 		t.Helper()
 		a.GoToDefinition(d, cursorAt(t, d, "helper()", 1))
 		wait("按名字跳到 helper", func() bool {
-			return a.CurrentDoc() == d && d.St.CursorPos().Line == 6 && !a.defPending() && a.Ws.defWait == nil
+			return a.CurrentDoc() == d && d.CaretPos().Line == 6 && !a.defPending() && a.Ws.defWait == nil
 		})
 	}
 
@@ -315,12 +315,12 @@ func TestLSPDefinitionStale(t *testing.T) {
 	off := cursorAt(t, d, "helper()", 1)
 	a.GoToDefinition(d, off)
 	d.Buf.Edit(text.Edit{Start: 0, End: 0, Text: "// 改了\n"})
-	d.St.Select(off, off)
+	d.Select(off, off)
 	wait("回复到了", func() bool { return sp.Servers()[0].Count(lsp.MethodDefinition) > 0 })
 	deadline := time.Now().Add(testutil.Budget(time.Second))
 	wait("等一会儿", func() bool { return time.Now().After(deadline) })
-	if d.St.CursorPos().Line != 3 {
-		t.Errorf("改过的不该跳，光标在第 %d 行", d.St.CursorPos().Line+1)
+	if d.CaretPos().Line != 3 {
+		t.Errorf("改过的不该跳，光标在第 %d 行", d.CaretPos().Line+1)
 	}
 }
 
@@ -407,7 +407,7 @@ func TestLSPDiagnostics(t *testing.T) {
 	}
 	// 编辑器里的诊断按范围
 	a.SyncProblems(da)
-	if ds := da.St.Diagnostics(); len(ds) != 1 || da.Buf.String()[ds[0].Start:ds[0].End] != "BAD" {
+	if ds := da.Diagnostics(); len(ds) != 1 || da.Buf.String()[ds[0].Start:ds[0].End] != "BAD" {
 		t.Errorf("编辑器诊断：%+v", ds)
 	}
 

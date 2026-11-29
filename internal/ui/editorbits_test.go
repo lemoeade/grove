@@ -166,7 +166,7 @@ func TestSnippetUI(t *testing.T) {
 	if !d.EditorFocused() {
 		t.Fatal("编辑器没拿到焦点")
 	}
-	d.St.GoTo(text.Pos{Line: 3, Col: 1})
+	d.GoTo(text.Pos{Line: 3, Col: 1})
 	tt.Frame()
 	tt.Type("f")
 	tt.Type("o")
@@ -177,8 +177,8 @@ func TestSnippetUI(t *testing.T) {
 	tt.Key(0, wui.KeyTab)
 	tt.Frame()
 	tt.Frame()
-	if d.Snip == nil || !tt.HasText(i18n.Tf("片段 %d/%d", 1, 2)) || len(d.St.Selections()) != 3 {
-		t.Fatalf("Tab 接了补全没进跳位：%q，%d 处选中", uitest.Text(d), len(d.St.Selections()))
+	if d.Snip == nil || !tt.HasText(i18n.Tf("片段 %d/%d", 1, 2)) || len(d.Selections()) != 3 {
+		t.Fatalf("Tab 接了补全没进跳位：%q，%d 处选中", uitest.Text(d), len(d.Selections()))
 	}
 	tt.Type("k")
 	tt.Frame()
@@ -192,8 +192,8 @@ func TestSnippetUI(t *testing.T) {
 	}
 	tt.Key(0, wui.KeyTab)
 	tt.Frame()
-	if d.Snip != nil || tt.HasText(i18n.Tf("片段 %d/%d", 2, 2)) || d.St.CursorPos() != (text.Pos{Line: 4, Col: 2}) {
-		t.Fatalf("到 $0：会话 %v，光标 %+v", d.Snip != nil, d.St.CursorPos())
+	if d.Snip != nil || tt.HasText(i18n.Tf("片段 %d/%d", 2, 2)) || d.CaretPos() != (text.Pos{Line: 4, Col: 2}) {
+		t.Fatalf("到 $0：会话 %v，光标 %+v", d.Snip != nil, d.CaretPos())
 	}
 	tt.Key(0, wui.KeyTab) // 会话结束了：Tab 照编辑器的，缩进
 	tt.Frame()

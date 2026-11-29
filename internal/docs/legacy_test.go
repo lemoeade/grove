@@ -67,7 +67,7 @@ func TestLegacyEdit(t *testing.T) {
 		} else {
 			openAs(t, d, c.enc)
 		}
-		if d.Enc != c.enc || !d.Editable() || d.Lossy || d.Broken || d.St.ReadOnly || d.Buf.String() != c.text {
+		if d.Enc != c.enc || !d.Editable() || d.Lossy || d.Broken || d.ReadOnly() || d.Buf.String() != c.text {
 			t.Errorf("%s：读成 %q，能编辑 %v，%q", c.enc, d.Enc, d.Editable(), d.Buf.String())
 			continue
 		}
@@ -93,18 +93,18 @@ func TestLegacyReadOnly(t *testing.T) {
 	tw := append(textenc.Encode(zhtText, textenc.Big5), 0x80, '\n')
 	d := write("tw.txt", tw)
 	open(t, d)
-	if d.Editable() || !d.St.ReadOnly {
+	if d.Editable() || !d.ReadOnly() {
 		t.Errorf("Big5 + 0x80 自动认成 %q，能编辑 %v", d.Enc, d.Editable())
 	}
 	openAs(t, d, textenc.Big5)
-	if d.Enc != textenc.Big5 || !d.Broken || d.Editable() || !d.St.ReadOnly || d.Convertible() {
+	if d.Enc != textenc.Big5 || !d.Broken || d.Editable() || !d.ReadOnly() || d.Convertible() {
 		t.Errorf("按 Big5：%q broken %v 能编辑 %v", d.Enc, d.Broken, d.Editable())
 	}
 
 	ja := append(textenc.Encode(jaText, textenc.ShiftJIS), 0x80, '\n')
 	j := write("ja.txt", ja)
 	open(t, j)
-	if j.Enc != textenc.ShiftJIS || !j.Lossy || j.Broken || j.Editable() || !j.St.ReadOnly || !j.Convertible() {
+	if j.Enc != textenc.ShiftJIS || !j.Lossy || j.Broken || j.Editable() || !j.ReadOnly() || !j.Convertible() {
 		t.Errorf("Shift_JIS + 0x80：%q lossy %v broken %v 能编辑 %v", j.Enc, j.Lossy, j.Broken, j.Editable())
 	}
 	if err := j.Write(); err == nil {

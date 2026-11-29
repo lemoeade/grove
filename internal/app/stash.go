@@ -204,7 +204,7 @@ func (a *App) WebLines(d *docs.Doc) (u string, ok bool) {
 	if r == nil || d.Kind != docs.File || d.Rel == "" || !r.Extra.Web.OK() {
 		return "", false
 	}
-	sel := d.St.Selection()
+	sel := d.Selection()
 	from, to := min(sel.Anchor, sel.Head), max(sel.Anchor, sel.Head)
 	l0, l1 := d.Buf.Pos(from).Line, d.Buf.Pos(to).Line
 	if l1 > l0 && d.Buf.Pos(to).Col == 0 {

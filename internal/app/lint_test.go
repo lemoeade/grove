@@ -142,7 +142,7 @@ func TestLintOnSave(t *testing.T) {
 		t.Fatalf("问题：%+v（错误 %d）", list, errs)
 	}
 	a.SyncProblems(d)
-	ds := d.St.Diagnostics()
+	ds := d.Diagnostics()
 	at := d.Buf.Offset(text.Pos{Line: 1, Col: 4})
 	if len(ds) != 1 || ds[0].Start != at || ds[0].End != at+3 || ds[0].Message != "boom" || ds[0].Severity != text.SeverityError {
 		t.Fatalf("诊断：%+v（应从 %d 起三个字）", ds, at)
@@ -151,8 +151,8 @@ func TestLintOnSave(t *testing.T) {
 	set("exit 0")
 	save(d, "退出 0")
 	a.SyncProblems(d)
-	if len(probs()) != 0 || len(d.St.Diagnostics()) != 0 {
-		t.Fatalf("退出 0 没清掉：%q %+v", probs(), d.St.Diagnostics())
+	if len(probs()) != 0 || len(d.Diagnostics()) != 0 {
+		t.Fatalf("退出 0 没清掉：%q %+v", probs(), d.Diagnostics())
 	}
 
 	failed := func() int {
@@ -231,7 +231,7 @@ func TestLintOnSave(t *testing.T) {
 		t.Fatalf("整个仓库一起换：%q", got)
 	}
 	a.SyncProblems(d)
-	ds = d.St.Diagnostics()
+	ds = d.Diagnostics()
 	if len(ds) != 1 || ds[0].Start != at+len("// new\n") {
 		t.Errorf("跑的时候打了字：%+v（应从 %d 起）", ds, at+len("// new\n"))
 	}
@@ -256,7 +256,7 @@ func TestLintOnSave(t *testing.T) {
 	// 清空
 	a.ClearProblems()
 	a.SyncProblems(d)
-	if len(probs()) != 0 || len(d.St.Diagnostics()) != 0 || a.HasProblems() {
-		t.Errorf("清空：%q %+v", probs(), d.St.Diagnostics())
+	if len(probs()) != 0 || len(d.Diagnostics()) != 0 || a.HasProblems() {
+		t.Errorf("清空：%q %+v", probs(), d.Diagnostics())
 	}
 }

@@ -177,12 +177,12 @@ func TestEditorDisplayOptions(t *testing.T) {
 	checked := func() bool { return app.Find("view.softWrap").Checked(a) }
 	d := open("a.txt")
 	txt := uitest.Text(d)
-	if !d.St.SoftWrap || !checked() {
+	if !d.SoftWrap() || !checked() {
 		t.Fatal("纯文本默认该软换行")
 	}
 
 	tt.Key(wui.Alt, wui.KeyZ)
-	wait("a.txt 关软换行", func() bool { return !d.St.SoftWrap && !checked() })
+	wait("a.txt 关软换行", func() bool { return !d.SoftWrap() && !checked() })
 	if uitest.Text(d) != txt {
 		t.Fatal("⌥Z 往文件里打了字")
 	}
@@ -191,27 +191,27 @@ func TestEditorDisplayOptions(t *testing.T) {
 	}
 
 	g := open("main.go")
-	if g.St.SoftWrap || checked() {
+	if g.SoftWrap() || checked() {
 		t.Fatal("代码文件默认不该软换行")
 	}
 	tt.Key(wui.Alt, wui.KeyZ)
-	wait("main.go 软换行", func() bool { return g.St.SoftWrap && checked() })
-	if d.St.SoftWrap {
+	wait("main.go 软换行", func() bool { return g.SoftWrap() && checked() })
+	if d.SoftWrap() {
 		t.Fatal("⌥Z 连别的标签也换了")
 	}
 
 	// 设置改成都不换：按过 ⌥Z 的照它自己的；main.go 再按一次和设置一样了，又跟着设置
 	a.W.Shared.Settings.Wrap = "off"
 	tt.Frame()
-	if !g.St.SoftWrap || d.St.SoftWrap {
-		t.Fatalf("设置关：main.go %v a.txt %v", g.St.SoftWrap, d.St.SoftWrap)
+	if !g.SoftWrap() || d.SoftWrap() {
+		t.Fatalf("设置关：main.go %v a.txt %v", g.SoftWrap(), d.SoftWrap())
 	}
 	tt.Key(wui.Alt, wui.KeyZ)
-	wait("main.go 关软换行", func() bool { return !g.St.SoftWrap })
+	wait("main.go 关软换行", func() bool { return !g.SoftWrap() })
 	a.W.Shared.Settings.Wrap = "all"
 	tt.Frame()
-	if !g.St.SoftWrap || d.St.SoftWrap {
-		t.Fatalf("设置所有文件：main.go %v（该跟着设置）a.txt %v（按过 ⌥Z 关的）", g.St.SoftWrap, d.St.SoftWrap)
+	if !g.SoftWrap() || d.SoftWrap() {
+		t.Fatalf("设置所有文件：main.go %v（该跟着设置）a.txt %v（按过 ⌥Z 关的）", g.SoftWrap(), d.SoftWrap())
 	}
 
 	d = open("a.txt")
@@ -233,8 +233,8 @@ func TestEditorDisplayOptions(t *testing.T) {
 	a.W.Shared.Settings.Indent = "8"
 	tt.Frame()
 	mustText(t, tt, "空格 8")
-	if d.St.TabSize != 8 || d.St.Indent != text.IndentSpaces {
-		t.Fatalf("缩进 %d %v", d.St.TabSize, d.St.Indent)
+	if d.TabSize() != 8 || d.IndentStyle() != text.IndentSpaces {
+		t.Fatalf("缩进 %d %v", d.TabSize(), d.IndentStyle())
 	}
 }
 

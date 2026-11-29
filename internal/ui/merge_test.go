@@ -56,8 +56,8 @@ func TestMergeBar(t *testing.T) {
 		t.Errorf("用我的之后第 2 行是 %q", got)
 	}
 	mustClick(t, tt, "下一处冲突")
-	if left := d.ConflictBlocks(); len(left) != 1 || d.St.CursorPos().Line != left[0].Start {
-		t.Errorf("下一处: 光标在第 %d 行，块 %+v", d.St.CursorPos().Line, left)
+	if left := d.ConflictBlocks(); len(left) != 1 || d.CaretPos().Line != left[0].Start {
+		t.Errorf("下一处: 光标在第 %d 行，块 %+v", d.CaretPos().Line, left)
 	}
 
 	// 键盘在编辑器里：⌃⌥2 用他们的（编辑器的 OnInput 接 ⌃⌥ 的键）

@@ -172,7 +172,7 @@ func (a *App) CompleteTick(d *docs.Doc) {
 	if ver == o.ver {
 		return
 	}
-	cur, n := d.St.Cursor(), d.Buf.Len()
+	cur, n := d.Caret(), d.Buf.Len()
 	if cur < o.start || o.start > n || d.Buf.Pos(cur).Line != d.Buf.Pos(o.start).Line {
 		a.Ws.words.offer = nil
 		return

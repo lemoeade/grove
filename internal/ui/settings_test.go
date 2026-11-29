@@ -116,13 +116,13 @@ func TestSettingsWindow(t *testing.T) {
 	}
 	mustClick(t, st, "编辑器")
 	pick("按语言", "2 个空格")
-	if d.St.SoftWrap {
+	if d.SoftWrap() {
 		t.Fatal("Go 文件默认不该软换行")
 	}
 	pick("Markdown 和纯文本", "所有文件")
 	tt.Frame()
-	if !tt.HasText("空格 2") || d.St.TabSize != 2 || !d.St.SoftWrap {
-		t.Fatalf("编辑器没跟上：TabSize=%d SoftWrap=%v", d.St.TabSize, d.St.SoftWrap)
+	if !tt.HasText("空格 2") || d.TabSize() != 2 || !d.SoftWrap() {
+		t.Fatalf("编辑器没跟上：TabSize=%d SoftWrap=%v", d.TabSize(), d.SoftWrap())
 	}
 
 	// 文件树：三个开关默认开，关掉存成反过来的 treeNo*，再开回去存成空

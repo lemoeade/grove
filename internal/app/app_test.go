@@ -430,7 +430,7 @@ func TestHistoryRows(t *testing.T) {
 	}
 	v := a.OpenVersion(r, d.Change)
 	wait("读历史版本", func() bool { return !v.Loading })
-	if v.Buf == nil || !v.St.ReadOnly || v.Editable() {
+	if v.Buf == nil || !v.ReadOnly() || v.Editable() {
 		t.Fatal("历史版本应只读")
 	}
 }

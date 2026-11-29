@@ -80,8 +80,8 @@ func TestApplyFileBig(t *testing.T) {
 	r.Commit("大文件")
 	d := NewFile(r.Root, "big.go")
 	open(t, d)
-	if d.Info != "" || !d.Big || !d.St.ReadOnly || d.Editable() || d.Base != nil || d.St.DiffBase != nil || d.Buf.Language() == nil {
-		t.Fatalf("大文件标签：info=%q big=%v readOnly=%v editable=%v", d.Info, d.Big, d.St.ReadOnly, d.Editable())
+	if d.Info != "" || !d.Big || !d.ReadOnly() || d.Editable() || d.Base != nil || d.DiffBase() != nil || d.Buf.Language() == nil {
+		t.Fatalf("大文件标签：info=%q big=%v readOnly=%v editable=%v", d.Info, d.Big, d.ReadOnly(), d.Editable())
 	}
 	if d.ConflictBlocks() != nil || d.Outline() != nil {
 		t.Error("大文件不该扫冲突标记、解析大纲")
@@ -94,22 +94,22 @@ func TestApplyFileBig(t *testing.T) {
 	}
 
 	// 光标在中间：重读后还在那行
-	d.St.GoTo(text.Pos{Line: 1000, Col: 3})
+	d.GoTo(text.Pos{Line: 1000, Col: 3})
 	buf := d.Buf
 	open(t, d)
 	if d.Buf == buf || d.St.Buffer != d.Buf {
 		t.Fatal("大文件重读应换上后台建好的缓冲区")
 	}
-	if p := d.St.CursorPos(); p.Line != 1000 || p.Col != 3 {
+	if p := d.CaretPos(); p.Line != 1000 || p.Col != 3 {
 		t.Errorf("重读后光标 %+v，应还在第 1000 行", p)
 	}
 	// 光标在最后一行、文件长了：跟到新的最后一行
-	d.St.GoTo(text.Pos{Line: d.Buf.LineCount() - 1})
+	d.GoTo(text.Pos{Line: d.Buf.LineCount() - 1})
 	if err := os.WriteFile(d.Abs, []byte(txt+"// 追加的\n// 两行\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	open(t, d)
-	if p := d.St.CursorPos(); p.Line != d.Buf.LineCount()-1 || !strings.HasSuffix(d.Buf.String(), "// 两行\n") {
+	if p := d.CaretPos(); p.Line != d.Buf.LineCount()-1 || !strings.HasSuffix(d.Buf.String(), "// 两行\n") {
 		t.Errorf("重读后光标 %+v，应在最后一行 %d", p, d.Buf.LineCount()-1)
 	}
 	if d.Buf.Language() != highlight.For("big.go") {
@@ -138,7 +138,7 @@ func TestReadVersionBig(t *testing.T) {
 	d := NewVersion(r.Root, files[0])
 	gen := d.Start()
 	d.ApplyVersion(gen, ReadVersion(r.Root, files[0], true))
-	if !d.Big || !d.St.ReadOnly || d.Base != nil || d.Buf == nil || d.Size != int64(d.Buf.Len()) {
+	if !d.Big || !d.ReadOnly() || d.Base != nil || d.Buf == nil || d.Size != int64(d.Buf.Len()) {
 		t.Errorf("大的历史版本：big=%v base=%v size=%d", d.Big, d.Base != nil, d.Size)
 	}
 }
@@ -166,20 +166,20 @@ func TestGrowsBig(t *testing.T) {
 	d := NewFile(r.Root, "a.go")
 	open(t, d)
 	buf := d.Buf
-	if d.Big || d.Buf.Language() != text.LanguageFor("a.go") || d.St.ReadOnly {
+	if d.Big || d.Buf.Language() != text.LanguageFor("a.go") || d.ReadOnly() {
 		t.Fatal("小文件应能编辑、照 mygo 的语言")
 	}
 	if err := os.WriteFile(d.Abs, []byte(bigText(MaxEditBytes+1)), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	open(t, d)
-	if !d.Big || d.Buf == buf || d.Buf.Language() != highlight.For("a.go") || !d.St.ReadOnly || d.St.Buffer != d.Buf {
-		t.Fatalf("变大了：big=%v 换了缓冲区=%v readOnly=%v", d.Big, d.Buf != buf, d.St.ReadOnly)
+	if !d.Big || d.Buf == buf || d.Buf.Language() != highlight.For("a.go") || !d.ReadOnly() || d.St.Buffer != d.Buf {
+		t.Fatalf("变大了：big=%v 换了缓冲区=%v readOnly=%v", d.Big, d.Buf != buf, d.ReadOnly())
 	}
 	os.WriteFile(d.Abs, []byte("package a\n"), 0o644)
 	open(t, d)
-	if d.Big || d.Buf.Language() != text.LanguageFor("a.go") || d.St.ReadOnly || d.Buf.String() != "package a\n" {
-		t.Errorf("变回小的：big=%v readOnly=%v", d.Big, d.St.ReadOnly)
+	if d.Big || d.Buf.Language() != text.LanguageFor("a.go") || d.ReadOnly() || d.Buf.String() != "package a\n" {
+		t.Errorf("变回小的：big=%v readOnly=%v", d.Big, d.ReadOnly())
 	}
 	d.Moved("b.go")
 	if d.Buf.Language() != text.LanguageFor("b.go") {
@@ -204,12 +204,12 @@ func TestNoBase(t *testing.T) {
 	}
 	d := NewFile(r.Root, "big.go")
 	open(t, d)
-	if !d.NoBase || d.Base != nil || d.St.DiffBase != nil || d.St.ReadOnly {
-		t.Errorf("2 MB 以上的标签：noBase=%v base=%v readOnly=%v", d.NoBase, d.Base != nil, d.St.ReadOnly)
+	if !d.NoBase || d.Base != nil || d.DiffBase() != nil || d.ReadOnly() {
+		t.Errorf("2 MB 以上的标签：noBase=%v base=%v readOnly=%v", d.NoBase, d.Base != nil, d.ReadOnly())
 	}
 	ok := NewFile(r.Root, "ok.go")
 	open(t, ok)
-	if ok.NoBase || ok.St.DiffBase == nil {
+	if ok.NoBase || ok.DiffBase() == nil {
 		t.Error("2 MB 以内照旧和 HEAD 对比")
 	}
 	nw := NewFile(r.Root, "new.go")
@@ -220,7 +220,7 @@ func TestNoBase(t *testing.T) {
 	// 文件改小了，可 HEAD 里的还大：照旧不对比
 	os.WriteFile(d.Abs, []byte("package big\n"), 0o644)
 	open(t, d)
-	if !d.NoBase || d.St.DiffBase != nil {
+	if !d.NoBase || d.DiffBase() != nil {
 		t.Error("HEAD 里的超过 2 MB 也不对比")
 	}
 

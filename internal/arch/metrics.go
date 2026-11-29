@@ -57,6 +57,7 @@ var Metrics = []Metric{
 	{"mygo-editor/uses", "app / ui 里引用 mygo ui/editor 包里任何东西的次数", mygoEditorUses},
 	{"mygo-editor/text-types", "app / ui / docs 里绕过 internal/text 直接引用 mygo editor 包级名字（text 里有别名的）的次数", mygoTextTypes},
 	{"mygo-widgets", "app / ui / docs 里用 mygo editor.View / DiffView / DiffState / State、markdown.View 的次数", mygoWidgets},
+	{"docs/st-refs", "app / ui 里碰 docs.Doc.St（mygo 的 editor.State）的次数：编辑模型经过 Doc 的方法（docs/editing.go），5b 结束时为 0", stRefs},
 	{"ui/useGedEditor-conds", "useGedEditor 里 && 连起来的条件个数", useGedEditorConds},
 	{"ui/resting-calls", "restingEditor / restingDiff 的调用点", restingCalls},
 	{"env-fallbacks", "WORKBENCH_GED / WORKBENCH_GMD / WORKBENCH_GED_EDITOR 回退开关的字符串字面量", envFallbacks},
@@ -649,4 +650,12 @@ func uiTestFieldRefs(declPkg string) func(p *Program) int {
 		}
 		return n
 	}
+}
+
+// stRefs 数 app / ui 里用 docs.Doc 的 St 字段的地方（ui 连同包内测试）。
+func stRefs(p *Program) int {
+	return usesIn(p, []string{"internal/app", "internal/ui"}, func(o types.Object) bool {
+		v, ok := o.(*types.Var)
+		return ok && v.IsField() && v.Name() == "St" && objPkg(o) == Module+"/internal/docs"
+	})
 }

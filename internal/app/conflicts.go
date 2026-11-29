@@ -41,12 +41,12 @@ func (a *App) repoConflict(r *Repo, rel string) bool {
 
 // CurrentConflict 是 d 的光标所在（或后面第一处）冲突块的序号，没有为 -1。
 func (a *App) CurrentConflict(d *docs.Doc) int {
-	return docs.CurrentConflict(d.ConflictBlocks(), d.St.CursorPos().Line)
+	return docs.CurrentConflict(d.ConflictBlocks(), d.CaretPos().Line)
 }
 
 // ConflictAtCursor 是光标所在的冲突块的序号（含标记行）；光标不在块里为 -1。
 func (a *App) ConflictAtCursor(d *docs.Doc) int {
-	blocks, line := d.ConflictBlocks(), d.St.CursorPos().Line
+	blocks, line := d.ConflictBlocks(), d.CaretPos().Line
 	if i := docs.CurrentConflict(blocks, line); i >= 0 && blocks[i].Contains(line) {
 		return i
 	}
@@ -56,7 +56,7 @@ func (a *App) ConflictAtCursor(d *docs.Doc) int {
 // GoToConflict 把光标放到 d 的下一处（dir 1）或上一处（dir -1）冲突的 <<<<<<< 行，走到头绕回另一头。
 func (a *App) GoToConflict(d *docs.Doc, dir int) {
 	blocks := d.ConflictBlocks()
-	if i := docs.NextConflict(blocks, d.St.CursorPos().Line, dir); i >= 0 {
+	if i := docs.NextConflict(blocks, d.CaretPos().Line, dir); i >= 0 {
 		d.JumpTo(docs.Jump{Line: blocks[i].Start})
 	}
 }

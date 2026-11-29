@@ -13,7 +13,7 @@ There are two editor components that do the drawing:
 - File tabs default to Grove's own single-pane editor (`ged.NewEditor` from `internal/ged`, `ui/gedfile.go`), and diffs always use ged's diff (`ui/gedview.go`); see [Editor component (internal/ged)](#editor-component-internalged) below.
 - Everything else still uses mygo's `editor`: hex view, read-only large files, files that are read-only or whose encoding can't be written back, files with conflict markers, files with the line-by-line blame column open, files over 50,000 lines, and tabs that aren't editable files at all — history versions, settings documents, search editors and terminal output text. With `WORKBENCH_GED_EDITOR=off` file tabs fall back to mygo's editor.
 
-Whichever component draws it, a `docs.Doc` always holds a mygo `editor.State` (`Doc.St`) and a buffer. When ged is in use, `St` is still there, with the caret, selected text and buffer kept in sync with ged, so App code keeps querying `St` as before (see [Keeping the single-pane editor in sync with `St`](#keeping-the-single-pane-editor-in-sync-with-st) below).
+Whichever component draws it, a `docs.Doc` always holds a mygo `editor.State` (`Doc.St`) and a buffer. When ged is in use, `St` is still there, with the caret, selected text and buffer kept in sync with ged, and App code reaches it only through `Doc`'s editing API (`docs/editing.go`: `Caret`, `Selections`, `Select`, `Insert`, `GoTo`, `Exec`, `ReadOnly`, `SetDiagnostics`, `SetEditorOptions`, ...), which delegates to `St` today and is the seam phase 5b swaps out (see [Keeping the single-pane editor in sync with `St`](#keeping-the-single-pane-editor-in-sync-with-st) below).
 
 ### Documents and tabs
 
@@ -275,7 +275,7 @@ ged has no notion of themes; every frame `internal/ui` assembles a `ged.Style` a
 
 When ged is in use, `Doc.Ed` is that `*ged.Diff`, and `Doc.EdOn` means it was what got drawn last frame (`UsingEd()`).
 
-mygo's `editor.State` (`d.St`) is still there and works without a view (`Selections` / `GoTo` / `Insert` / `Run` touch only the buffer), so the buffer, carets and St are kept in sync, and the App code that queries the caret, `St.GoTo` / `St.Select`, snippets, word completion, formatting and dropped-in text all work unchanged. Two rules keep them in sync:
+mygo's `editor.State` (`d.St`) is still there and works without a view (`Selections` / `GoTo` / `Insert` / `Run` touch only the buffer), so the buffer, carets and St are kept in sync, and the App code that queries the caret, `Doc.GoTo` / `Doc.Select`, snippets, word completion, formatting and dropped-in text all work unchanged. Two rules keep them in sync:
 
 - Before drawing each frame, `edPull`: if St's selection differs from the last sync (`Doc.EdSel`), the App has moved the caret; the primary one is passed to ged with `SetSelection` (scrolled into view) and the other carets are drawn as `Style.Extra`.
 - After ged handles an event, `Style.Changed` → `edPush`: if ged's selection changed, `St.SetSelections` (leaving just one).

@@ -88,10 +88,10 @@ func (a *App) SyncInlineBlame(d *docs.Doc, current bool) {
 	}
 	d.BlameInlay = in
 	if in.Text == "" {
-		d.St.SetInlays(nil)
+		d.SetInlays(nil)
 		return
 	}
-	d.St.SetInlays([]text.Inlay{in})
+	d.SetInlays([]text.Inlay{in})
 }
 
 // inlineBlame 是 d 光标所在行行尾的那一条；Text 为空 = 不放。
@@ -100,7 +100,7 @@ func inlineBlame(d *docs.Doc) text.Inlay {
 	if b == nil || d.BlameLoading || BlameStale(d) {
 		return text.Inlay{}
 	}
-	line := d.St.CursorPos().Line
+	line := d.CaretPos().Line
 	if line < 0 || line >= len(b.Lines) {
 		return text.Inlay{}
 	}

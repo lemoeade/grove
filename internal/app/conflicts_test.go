@@ -49,7 +49,7 @@ func TestResolveConflict(t *testing.T) {
 		if got := d.Buf.String(); got != c.want {
 			t.Errorf("how %d: %q, want %q", c.how, got, c.want)
 		}
-		if p := d.St.CursorPos(); p.Line != 1 {
+		if p := d.CaretPos(); p.Line != 1 {
 			t.Errorf("how %d: 光标在第 %d 行，应在换上的第一行", c.how, p.Line)
 		}
 		if n := len(d.ConflictBlocks()); n != 0 {
@@ -77,20 +77,20 @@ func TestResolveConflictBlocks(t *testing.T) {
 
 	d.JumpTo(docs.Jump{Line: 0})
 	a.GoToConflict(d, 1)
-	if d.St.CursorPos().Line != blocks[0].Start || a.CurrentConflict(d) != 0 {
-		t.Errorf("下一处: 第 %d 行", d.St.CursorPos().Line)
+	if d.CaretPos().Line != blocks[0].Start || a.CurrentConflict(d) != 0 {
+		t.Errorf("下一处: 第 %d 行", d.CaretPos().Line)
 	}
 	a.GoToConflict(d, 1)
-	if d.St.CursorPos().Line != blocks[1].Start || a.CurrentConflict(d) != 1 {
-		t.Errorf("再下一处: 第 %d 行", d.St.CursorPos().Line)
+	if d.CaretPos().Line != blocks[1].Start || a.CurrentConflict(d) != 1 {
+		t.Errorf("再下一处: 第 %d 行", d.CaretPos().Line)
 	}
 	a.GoToConflict(d, 1) // 绕回第一块
-	if d.St.CursorPos().Line != blocks[0].Start {
-		t.Errorf("绕回: 第 %d 行", d.St.CursorPos().Line)
+	if d.CaretPos().Line != blocks[0].Start {
+		t.Errorf("绕回: 第 %d 行", d.CaretPos().Line)
 	}
 	a.GoToConflict(d, -1) // 往上绕到最后一块
-	if d.St.CursorPos().Line != blocks[1].Start {
-		t.Errorf("上一处绕回: 第 %d 行", d.St.CursorPos().Line)
+	if d.CaretPos().Line != blocks[1].Start {
+		t.Errorf("上一处绕回: 第 %d 行", d.CaretPos().Line)
 	}
 
 	a.ResolveConflict(d, 0, docs.TakeTheirs)

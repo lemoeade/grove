@@ -17,7 +17,7 @@ import (
 
 // selTexts 是 d 现在的几处选区的文字，主选区在前（mygo 的主选区是最后一个）。
 func selTexts(d *docs.Doc) []string {
-	sels := d.St.Selections()
+	sels := d.Selections()
 	out := make([]string, len(sels))
 	for i, s := range sels {
 		out[len(sels)-1-i] = d.Buf.Slice(s.Start(), s.End())
@@ -39,7 +39,7 @@ func TestSnippetCompletion(t *testing.T) {
 		t.Fatal("Go 文件应能插片段")
 	}
 	off := d.Buf.Offset(text.Pos{Line: 3, Col: 3})
-	d.St.Select(off, off)
+	d.Select(off, off)
 	a.SnippetCompletions(d, text.CompletionRequest{Offset: off, Prefix: "fo", Version: d.Buf.Version()})
 	o := d.SnipOffer
 	if o == nil || o.Start != off-2 || len(o.Items) != 2 {
@@ -53,7 +53,7 @@ func TestSnippetCompletion(t *testing.T) {
 	// 照 mygo 接补全的做法：换掉 "fo"，光标放在末尾
 	d.Buf.Edit(text.Edit{Start: o.Start, End: off, Text: fori.Text})
 	end := o.Start + len(fori.Text)
-	d.St.Select(end, end)
+	d.Select(end, end)
 	a.SnipTick(d)
 	if d.Snip == nil || d.SnipOffer != nil {
 		t.Fatal("接了补全没开跳位")
@@ -61,14 +61,14 @@ func TestSnippetCompletion(t *testing.T) {
 	if got := selTexts(d); !slices.Equal(got, []string{"i", "i", "i"}) || SnippetStatus(d) != i18n.Tf("片段 %d/%d", 1, 2) {
 		t.Fatalf("$1：%q，%s", got, SnippetStatus(d))
 	}
-	a.SnippetCompletions(d, text.CompletionRequest{Offset: d.St.Cursor(), Prefix: "f", Version: d.Buf.Version()})
+	a.SnippetCompletions(d, text.CompletionRequest{Offset: d.Caret(), Prefix: "f", Version: d.Buf.Version()})
 	if d.SnipOffer != nil {
 		t.Error("跳位会话里不该给补全")
 	}
 
 	// 三处一起打 idx（多光标打字）
 	var edits []text.Edit
-	for _, s := range d.St.Selections() {
+	for _, s := range d.Selections() {
 		edits = append(edits, text.Edit{Start: s.Start(), End: s.End(), Text: "idx"})
 	}
 	slices.SortFunc(edits, func(x, y text.Edit) int { return x.Start - y.Start })
@@ -87,7 +87,7 @@ func TestSnippetCompletion(t *testing.T) {
 	if !a.SnipJump(d, 1) || d.Snip != nil {
 		t.Fatal("到 $0 会话该结束")
 	}
-	if p := d.St.CursorPos(); p != (text.Pos{Line: 4, Col: 2}) || !strings.Contains(d.Buf.String(), "\tfor idx := 0; idx < n; idx++ {\n\t\t\n\t}\n}") {
+	if p := d.CaretPos(); p != (text.Pos{Line: 4, Col: 2}) || !strings.Contains(d.Buf.String(), "\tfor idx := 0; idx < n; idx++ {\n\t\t\n\t}\n}") {
 		t.Fatalf("$0 在 %+v：%q", p, d.Buf.String())
 	}
 	if a.SnipJump(d, 1) {
@@ -101,19 +101,19 @@ func TestSnippetCompletion(t *testing.T) {
 			t.Fatal("插入片段没开跳位")
 		}
 	}
-	d.St.Select(0, 0)
+	d.Select(0, 0)
 	fn()
 	d.Buf.Edit(text.Edit{Start: d.Buf.Len(), End: d.Buf.Len(), Text: "// x\n"})
 	if a.SnipTick(d); d.Snip != nil {
 		t.Error("片段外改了会话还在")
 	}
-	d.St.Select(0, 0)
+	d.Select(0, 0)
 	fn()
-	d.St.Select(d.Buf.Len(), d.Buf.Len())
+	d.Select(d.Buf.Len(), d.Buf.Len())
 	if a.SnipTick(d); d.Snip != nil {
 		t.Error("光标跑出片段会话还在")
 	}
-	d.St.Select(0, 0)
+	d.Select(0, 0)
 	fn()
 	a.EndSnippet(d)
 	if d.Snip != nil || SnippetStatus(d) != "" {
@@ -123,17 +123,17 @@ func TestSnippetCompletion(t *testing.T) {
 	// 补全给了没接：光标去了别的行，那批作废；敲字不到一个、不是 ⌃Space 不给；⌃Space 空着给全部
 	at := d.Buf.Len()
 	d.Buf.Edit(text.Edit{Start: at, End: at, Text: "ma"})
-	d.St.Select(at+2, at+2)
+	d.Select(at+2, at+2)
 	a.SnippetCompletions(d, text.CompletionRequest{Offset: at + 2, Prefix: "ma", Version: d.Buf.Version()})
 	if d.SnipOffer == nil || len(d.SnipOffer.Items) != 1 {
 		t.Fatalf("ma：%+v", d.SnipOffer)
 	}
 	d.Buf.Edit(text.Edit{Start: at + 2, End: at + 2, Text: "i"}) // 接着敲：还在那个词里，留着
-	d.St.Select(at+3, at+3)
+	d.Select(at+3, at+3)
 	if a.SnipTick(d); d.SnipOffer == nil || d.Snip != nil {
 		t.Fatal("接着敲词不该作废")
 	}
-	d.St.Select(0, 0)
+	d.Select(0, 0)
 	if a.SnipTick(d); d.SnipOffer != nil {
 		t.Error("光标去了别的行还留着")
 	}
@@ -192,7 +192,7 @@ func TestSnippetPalette(t *testing.T) {
 	r := a.Ws.Repos[0]
 	d := a.OpenFile(r, "y.go", true)
 	wait("读好", func() bool { return d.Buf != nil && !d.Loading })
-	d.St.Select(d.Buf.Len(), d.Buf.Len())
+	d.Select(d.Buf.Len(), d.Buf.Len())
 	a.Exec("edit.insertSnippet")
 	if !a.Ws.Palette.Open || a.Ws.Palette.Text != ">snip " {
 		t.Fatalf("命令该打开 >snip 面板：%q", a.Ws.Palette.Text)

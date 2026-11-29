@@ -47,7 +47,6 @@ func TestPeekRevert(t *testing.T) {
 	a, r, _, wait := peekRepo(t)
 	d := a.OpenFile(r, "a.txt", true)
 	wait("读 a.txt", func() bool { return d.Buf != nil && d.Base != nil })
-	d.St.DiffBase = d.Base // 界面建编辑器时设的（EditorOptions 之前就有）
 	if hs := DocHunks(d); len(hs) != 2 {
 		t.Fatalf("块：%+v", hs)
 	}
@@ -64,15 +63,15 @@ func TestPeekRevert(t *testing.T) {
 	// 上 / 下一处改动：卡跟过去；点了别处：关
 	a.TogglePeek(d, 1)
 	a.PeekStep(1)
-	if _, i, n, ok := a.PeekHunk(d); !ok || i != 1 || n != 2 || d.St.CursorPos().Line != 8 {
-		t.Fatalf("↓：%d/%d 光标 %v", i, n, d.St.CursorPos())
+	if _, i, n, ok := a.PeekHunk(d); !ok || i != 1 || n != 2 || d.CaretPos().Line != 8 {
+		t.Fatalf("↓：%d/%d 光标 %v", i, n, d.CaretPos())
 	}
-	d.St.GoTo(text.Pos{Line: 1}) // 上一处改动（text.PreviousHunk 要建过编辑器才认得 DiffBase）停到块的开头
+	d.GoTo(text.Pos{Line: 1}) // 上一处改动（text.PreviousHunk 要建过编辑器才认得 DiffBase）停到块的开头
 	a.SyncPeek(d)
 	if a.Ws.Peek.Doc != d || a.Ws.Peek.Hunk != 0 {
 		t.Fatalf("上一处改动后卡该跟到第 1 块：%+v", a.Ws.Peek)
 	}
-	d.St.GoTo(text.Pos{Line: 5, Col: 0})
+	d.GoTo(text.Pos{Line: 5, Col: 0})
 	a.SyncPeek(d)
 	if a.Ws.Peek.Doc != nil {
 		t.Fatal("光标挪到块外该关")
@@ -90,7 +89,7 @@ func TestPeekRevert(t *testing.T) {
 	if _, i, n, ok := a.PeekHunk(d); !ok || i != 0 || n != 1 {
 		t.Errorf("还剩一块，卡该在它上面：%v %d/%d", ok, i, n)
 	}
-	d.St.Run(text.Undo)
+	d.Exec(text.Undo)
 	if got := d.Buf.Line(1); got != "二" {
 		t.Errorf("⌘Z 后第 2 行 %q", got)
 	}
@@ -111,16 +110,15 @@ func TestPeekStage(t *testing.T) {
 	a, r, repo, wait := peekRepo(t)
 	d := a.OpenFile(r, "a.txt", true)
 	wait("读 a.txt", func() bool { return d.Buf != nil && d.Base != nil })
-	d.St.DiffBase = d.Base
 	a.TogglePeek(d, 8)
-	d.St.GoTo(text.Pos{Line: 8})
-	a.Ws.Peek.sel = d.St.Selection()
-	d.St.Insert("x")
+	d.GoTo(text.Pos{Line: 8})
+	a.Ws.Peek.sel = d.Selection()
+	d.Insert("x")
 	a.PeekStage()
 	if r.Busy != "" || len(r.Queue) != 0 {
 		t.Fatal("没保存不该暂存")
 	}
-	d.St.Run(text.Undo)
+	d.Exec(text.Undo)
 	if d.Modified() {
 		t.Fatalf("撤回后该是干净的：%q", d.Buf.String())
 	}

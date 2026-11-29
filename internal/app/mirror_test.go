@@ -30,7 +30,7 @@ func TestMirrorTabs(t *testing.T) {
 
 	d := a.OpenFile(r, "a.txt", true)
 	wait("读好", func() bool { return d.Buf != nil && !d.Loading })
-	d.St.GoTo(text.Pos{Line: 5})
+	d.GoTo(text.Pos{Line: 5})
 	if !a.CanMirror(d) {
 		t.Fatal("读好的文本应能再开一份")
 	}
@@ -42,12 +42,12 @@ func TestMirrorTabs(t *testing.T) {
 	if m == d || m.Copy != 1 || d.Copy != 0 || m.Buf != d.Buf || m.St.Buffer != d.Buf || m.Base != d.Base || m.Key() == d.Key() || !m.Pinned {
 		t.Fatalf("镜像：copy %d，共用缓冲区 %v、基准 %v", m.Copy, m.Buf == d.Buf, m.Base == d.Base)
 	}
-	if m.St.CursorPos().Line != 5 || a.GroupOf(m) != a.Ws.Grp || !a.WantsFocus(FocusEditor) {
-		t.Fatalf("镜像的光标 %+v，键盘在镜像那组 %v", m.St.CursorPos(), a.GroupOf(m) == a.Ws.Grp)
+	if m.CaretPos().Line != 5 || a.GroupOf(m) != a.Ws.Grp || !a.WantsFocus(FocusEditor) {
+		t.Fatalf("镜像的光标 %+v，键盘在镜像那组 %v", m.CaretPos(), a.GroupOf(m) == a.Ws.Grp)
 	}
-	m.St.GoTo(text.Pos{Line: 30})
-	if d.St.CursorPos().Line != 5 {
-		t.Errorf("光标该各自的：正本 %+v", d.St.CursorPos())
+	m.GoTo(text.Pos{Line: 30})
+	if d.CaretPos().Line != 5 {
+		t.Errorf("光标该各自的：正本 %+v", d.CaretPos())
 	}
 	// 再按一次（从正本那组）：切到右边已有的那份，不再开第三份
 	a.FocusGroup(a.GroupOf(d))
@@ -145,9 +145,9 @@ func TestMirrorSession(t *testing.T) {
 	r := a.Ws.Repos[0]
 	d := a.OpenFile(r, "a.txt", true)
 	wait("读好", func() bool { return d.Buf != nil && !d.Loading })
-	d.St.GoTo(text.Pos{Line: 3})
+	d.GoTo(text.Pos{Line: 3})
 	m := a.OpenMirror(d)
-	m.St.GoTo(text.Pos{Line: 40})
+	m.GoTo(text.Pos{Line: 40})
 	a.Flush()
 	a.Close()
 
@@ -174,7 +174,7 @@ func TestMirrorSession(t *testing.T) {
 	if bd[0].Copy != 0 || bm[0].Copy != 1 || bd[0].Buf != bm[0].Buf {
 		t.Fatalf("重开的：copy %d / %d，共用 %v", bd[0].Copy, bm[0].Copy, bd[0].Buf == bm[0].Buf)
 	}
-	if bd[0].St.CursorPos().Line != 3 || bm[0].St.CursorPos().Line != 40 {
-		t.Fatalf("光标：%+v / %+v", bd[0].St.CursorPos(), bm[0].St.CursorPos())
+	if bd[0].CaretPos().Line != 3 || bm[0].CaretPos().Line != 40 {
+		t.Fatalf("光标：%+v / %+v", bd[0].CaretPos(), bm[0].CaretPos())
 	}
 }

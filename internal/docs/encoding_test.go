@@ -83,7 +83,7 @@ func TestGB18030Edit(t *testing.T) {
 	os.WriteFile(filepath.Join(root, "gb.txt"), gb(t, txt), 0o644)
 	d := NewFile(root, "gb.txt")
 	open(t, d)
-	if d.Enc != textenc.GB18030 || !d.Editable() || d.St.ReadOnly || d.Lossy || !strings.HasPrefix(d.Buf.String(), "\uFEFF王堃") {
+	if d.Enc != textenc.GB18030 || !d.Editable() || d.ReadOnly() || d.Lossy || !strings.HasPrefix(d.Buf.String(), "\uFEFF王堃") {
 		t.Fatalf("GB18030：%q 能编辑 %v，%q", d.Enc, d.Editable(), d.Buf.String())
 	}
 	d.Buf.Edit(text.Edit{Start: len("\uFEFF"), End: len("\uFEFF"), Text: "改："})
@@ -115,7 +115,7 @@ func TestConvertUTF8(t *testing.T) {
 	os.WriteFile(filepath.Join(root, "gb.txt"), data, 0o644)
 	d := NewFile(root, "gb.txt")
 	open(t, d)
-	if d.Enc != textenc.GB18030 || !d.Lossy || d.Editable() || !d.St.ReadOnly || !d.Convertible() || d.Buf.String() != "中文\n第二行€\n" {
+	if d.Enc != textenc.GB18030 || !d.Lossy || d.Editable() || !d.ReadOnly() || !d.Convertible() || d.Buf.String() != "中文\n第二行€\n" {
 		t.Fatalf("GB18030：%q lossy %v 能编辑 %v，%q", d.Enc, d.Lossy, d.Editable(), d.Buf.String())
 	}
 	if err := d.Write(); err == nil {
@@ -130,7 +130,7 @@ func TestConvertUTF8(t *testing.T) {
 	if got, _ := os.ReadFile(d.Abs); string(got) != "中文\r\n第二行€\r\n" {
 		t.Errorf("转完盘上是 %q", got)
 	}
-	if d.Enc != textenc.UTF8 || d.Lossy || !d.Editable() || d.St.ReadOnly || d.Modified() {
+	if d.Enc != textenc.UTF8 || d.Lossy || !d.Editable() || d.ReadOnly() || d.Modified() {
 		t.Errorf("转完：%q 能编辑 %v 改过 %v", d.Enc, d.Editable(), d.Modified())
 	}
 	open(t, d) // 再读一遍：认成 UTF-8

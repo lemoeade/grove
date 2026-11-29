@@ -36,7 +36,7 @@ const gedEditorMaxLines = 50000
 
 // useGedEditor 是这个文件标签这一帧用不用 ged 的编辑器：开了、能改的普通文件，不是十六进制、大文件、blame、冲突。
 func useGedEditor(a *app.App, d *docs.Doc, conflicts bool) bool {
-	return gedEditorOn && d.Kind == docs.File && d.Buf != nil && !d.Hex && !d.Big && !d.St.ReadOnly && d.Editable() &&
+	return gedEditorOn && d.Kind == docs.File && d.Buf != nil && !d.Hex && !d.Big && !d.ReadOnly() && d.Editable() &&
 		!conflicts && !(d.ShowBlame && a.CanBlame(d)) && d.Buf.LineCount() <= gedEditorMaxLines
 }
 
@@ -55,8 +55,8 @@ func edSel(b *text.Buffer, r ged.Range) text.Selection {
 
 // edPull 把 St 的选择给 ged（App 那边挪过光标时），返回别的光标（多光标时 ged 当 Extra 画）。
 func edPull(d *docs.Doc) []ged.Range {
-	sels := d.St.Selections()
-	prim := d.St.Selection()
+	sels := d.Selections()
+	prim := d.Selection()
 	if !slices.Equal(sels, d.EdSel) {
 		d.Ed.SetSelection(edRange(d.Buf, prim), true)
 		d.EdSel = sels
@@ -81,8 +81,8 @@ func edPush(d *docs.Doc) {
 		return
 	}
 	d.EdRange = r
-	d.St.SetSelections(edSel(d.Buf, r))
-	d.EdSel = d.St.Selections()
+	d.SetSelections(edSel(d.Buf, r))
+	d.EdSel = d.Selections()
 }
 
 // gedFile 建文件标签的 ged 编辑器（返回编辑器本身，好交键盘）：外面套一层 Row，补全列表、悬停提示叠在上面。
@@ -96,7 +96,7 @@ func gedFile(a *app.App, c *wui.Context, d *docs.Doc, keys func(wui.InputEvent) 
 	extra := edPull(d)
 	t := c.Theme()
 	s := gedEditorStyle(a, t)
-	s.Label = d.St.Label // “编辑 a.go”，和 mygo 的编辑器一样
+	s.Label = d.EditLabel() // “编辑 a.go”，和 mygo 的编辑器一样
 	s.Buf = d.Buf
 	s.Extra = extra
 	s.Paste = func() string { return a.W.Proc.ReadClipboard() }
@@ -138,8 +138,8 @@ func gedFile(a *app.App, c *wui.Context, d *docs.Doc, keys func(wui.InputEvent) 
 		if txt == "" {
 			txt = it.Label
 		}
-		d.St.Select(d.EdCompl.Start, d.St.Cursor())
-		d.St.Insert(txt)
+		d.Select(d.EdCompl.Start, d.Caret())
+		d.Insert(txt)
 		d.EdCompl = nil
 	}
 	s.Keys = func(ev wui.InputEvent) bool {
@@ -185,7 +185,7 @@ func gedFile(a *app.App, c *wui.Context, d *docs.Doc, keys func(wui.InputEvent) 
 		if ev.Kind == wui.InputPointerDown && ev.Button == 0 && ev.Mods&wui.Alt != 0 && ev.Mods&(wui.Super|wui.Ctrl|wui.Shift) == 0 {
 			if line, off, ok := g.PointAt(ev.X, ev.Y); ok { // ⌥点击：多加一个光标
 				o := d.Buf.Offset(text.Pos{Line: line, Col: off})
-				d.St.SetSelections(append(d.St.Selections(), text.Selection{Anchor: o, Head: o})...)
+				d.SetSelections(append(d.Selections(), text.Selection{Anchor: o, Head: o})...)
 				g.Focus()
 				return true
 			}
@@ -197,7 +197,7 @@ func gedFile(a *app.App, c *wui.Context, d *docs.Doc, keys func(wui.InputEvent) 
 				d.EdCompl = nil
 			}
 		}
-		if len(d.St.Selections()) < 2 {
+		if len(d.Selections()) < 2 {
 			return false
 		}
 		return edMulti(a, d, ev, s.Keys)
@@ -288,7 +288,7 @@ func bracketColors(t *wui.Theme) []wui.Color {
 func edMulti(a *app.App, d *docs.Doc, ev wui.InputEvent, keys func(wui.InputEvent) bool) bool {
 	switch ev.Kind {
 	case wui.InputText:
-		d.St.Insert(ev.Text)
+		d.Insert(ev.Text)
 		return true
 	case wui.InputCommand:
 		switch ev.Text {
@@ -301,7 +301,7 @@ func edMulti(a *app.App, d *docs.Doc, ev wui.InputEvent, keys func(wui.InputEven
 			return true
 		}
 		if ev.Key == wui.KeyEscape && ev.Mods == 0 {
-			d.St.SetSelections(d.St.Selection())
+			d.SetSelections(d.Selection())
 			return true
 		}
 		cmd, eaten := d.Ed.Lookup(ev)
@@ -321,22 +321,22 @@ func edMulti(a *app.App, d *docs.Doc, ev wui.InputEvent, keys func(wui.InputEven
 func edRunMulti(a *app.App, d *docs.Doc, cmd text.Command) bool {
 	switch cmd {
 	case text.Copy, text.Cut:
-		if txt := d.St.SelectedText(); txt != "" {
+		if txt := d.SelectedText(); txt != "" {
 			a.W.Proc.CopyText(txt)
 			if cmd == text.Cut {
-				d.St.Insert("")
+				d.Insert("")
 			}
 		}
 		return true
 	case text.Paste:
-		d.St.Insert(a.W.Proc.ReadClipboard())
+		d.Insert(a.W.Proc.ReadClipboard())
 		return true
 	case text.Find, text.FindReplace, text.FindNext, text.FindPrevious, text.GoToLine, text.ShowCompletions,
 		text.GoToDefinition, text.ShowHover:
-		d.St.SetSelections(d.St.Selection())
+		d.SetSelections(d.Selection())
 		return d.Ed.Command(cmd)
 	}
-	d.St.Run(cmd)
+	d.Exec(cmd)
 	return true
 }
 
@@ -352,17 +352,17 @@ func edFallback(a *app.App, d *docs.Doc, cmd text.Command) bool {
 		return true
 	case text.GoToDefinition:
 		if app.CanGoToDefinition(d) {
-			a.GoToDefinition(d, d.St.Cursor())
+			a.GoToDefinition(d, d.Caret())
 		}
 		return true
 	case text.ShowHover:
 		if app.CanGoToDefinition(d) {
 			d.EdOut = false
-			edHover(a, d, d.St.Cursor())
+			edHover(a, d, d.Caret())
 		}
 		return true
 	}
-	ok := d.St.Run(cmd)
+	ok := d.Exec(cmd)
 	edPull(d)
 	return ok
 }
@@ -411,7 +411,7 @@ func edShowHover(a *app.App, d *docs.Doc, off int, h *app.Hover) {
 // edDiagnosticsAt 是盖住 off 的诊断（一个点的诊断算到那个词的末尾）。
 func edDiagnosticsAt(d *docs.Doc, off int) []text.Diagnostic {
 	var out []text.Diagnostic
-	for _, g := range d.St.Diagnostics() {
+	for _, g := range d.Diagnostics() {
 		end := g.End
 		if end <= g.Start {
 			end = g.Start + 1
@@ -472,7 +472,7 @@ func edChanges(d *docs.Doc) []ged.Change {
 
 // edSquiggles 是诊断的波浪线（颜色按严重程度）。
 func edSquiggles(d *docs.Doc, ct *editor.Theme) []ged.Squiggle {
-	ds := d.St.Diagnostics()
+	ds := d.Diagnostics()
 	if len(ds) == 0 {
 		return nil
 	}
@@ -524,10 +524,10 @@ func edPeekCard(a *app.App, c *wui.Context, d *docs.Doc, row wui.Element) {
 
 // edComplete 在光标处要补全（敲字时 explicit 是 false，⌃Space 是 true）：词、片段由 App 给（a.Complete → d.ShowCompletions）。
 func edComplete(a *app.App, d *docs.Doc, explicit bool) {
-	if d.Kind != docs.File || !d.Editable() || len(d.St.Selections()) > 1 {
+	if d.Kind != docs.File || !d.Editable() || len(d.Selections()) > 1 {
 		return
 	}
-	cur := d.St.Cursor()
+	cur := d.Caret()
 	p := d.Buf.Pos(cur)
 	line := d.Buf.Line(p.Line)
 	start := p.Col
@@ -562,8 +562,8 @@ func edCompletions(d *docs.Doc) []text.Completion {
 	if cl == nil {
 		return nil
 	}
-	cur, n := d.St.Cursor(), d.Buf.Len()
-	if cur < cl.Start || cl.Start > n || len(d.St.Selections()) > 1 || d.Buf.Pos(cur).Line != d.Buf.Pos(cl.Start).Line {
+	cur, n := d.Caret(), d.Buf.Len()
+	if cur < cl.Start || cl.Start > n || len(d.Selections()) > 1 || d.Buf.Pos(cur).Line != d.Buf.Pos(cl.Start).Line {
 		d.EdCompl = nil
 		return nil
 	}
@@ -796,10 +796,10 @@ func gedFileMenu(a *app.App, m menu, d *docs.Doc) {
 	mergeMenu(a, m, d)
 	if app.CanGoToDefinition(d) {
 		if edKey(m.Item(i18n.T("跳到定义")), text.GoToDefinition).Chosen() {
-			a.GoToDefinition(d, d.St.Cursor())
+			a.GoToDefinition(d, d.Caret())
 		}
 		if key(m.Item(i18n.T("查找引用")), "editor.findReferences").Chosen() {
-			a.FindReferences(d, d.St.Cursor())
+			a.FindReferences(d, d.Caret())
 		}
 		lspWriteItems(a, m, d)
 		m.Separator()

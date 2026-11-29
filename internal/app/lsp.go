@@ -1147,7 +1147,7 @@ func (a *App) lspDefinition(d *docs.Doc, off int) bool {
 	}
 	doc := a.lspDoc(d, reg)
 	srv, ws := reg.srv, wsScope(a)
-	buf, dgen, cur, root := d.Buf, d.Gen.Count(), d.St.Cursor(), d.Root
+	buf, dgen, cur, root := d.Buf, d.Gen.Count(), d.Caret(), d.Root
 	r := a.RepoFor(root)
 	seq := a.Ws.lsps.defSeq.Next()
 	timeout := a.W.Proc.LSPTimeout
@@ -1165,7 +1165,7 @@ func (a *App) lspDefinition(d *docs.Doc, off int) bool {
 		if !ws.Alive() || !a.Ws.lsps.defSeq.Is(seq) {
 			return
 		}
-		if !d.Gen.Is(dgen) || d.Buf != buf || buf.Version() != doc.Version || d.St.Cursor() != cur || root != "" && a.RepoFor(root) != r {
+		if !d.Gen.Is(dgen) || d.Buf != buf || buf.Version() != doc.Version || d.Caret() != cur || root != "" && a.RepoFor(root) != r {
 			return // 等的时候改了、换了、移走了：这次作废
 		}
 		if err != nil || len(ts) == 0 {
@@ -1305,7 +1305,7 @@ func (a *App) openLocked(abs string, j docs.Jump) {
 	}
 	if !slices.Contains(before, d) {
 		d.Locked = true
-		d.St.ReadOnly = true
+		d.SetReadOnly(true)
 		a.Ws.Toast = i18n.Tf("%s 不在工作区的仓库里，只读打开", tildePath(abs))
 	}
 	a.jumpIn(d, j, false)

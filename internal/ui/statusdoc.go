@@ -32,7 +32,7 @@ func docStatus(a *app.App, c *wui.Context, d *docs.Doc) {
 		item(fmt.Sprintf("%d × %d · %s", w, h, zoomLabel(d.Img.Shown)))
 	}
 	if d.Hex && d.Buf != nil { // 十六进制：光标那个字节的偏移，没有语言、缩进、换行、编码
-		off := docs.HexOffset(d.St.CursorPos())
+		off := docs.HexOffset(d.CaretPos())
 		item(i18n.Tf("偏移 0x%X（%s）", off, docs.Grouped(off)))
 	} else if d.Kind != docs.Diff && d.Buf != nil {
 		line, col, sels, chars := d.CursorInfo()

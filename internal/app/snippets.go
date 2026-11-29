@@ -85,7 +85,7 @@ func (a *App) snipIndent(d *docs.Doc, off int) (indent, unit string) {
 
 // snipEditable 是能不能往 d 里插片段：能改的文件（不是只读、十六进制、设置文档）。
 func snipEditable(d *docs.Doc) bool {
-	return d != nil && d.Kind == docs.File && d.Editable() && !d.St.ReadOnly
+	return d != nil && d.Kind == docs.File && d.Editable() && !d.ReadOnly()
 }
 
 // SnippetCompletions 是编辑器要补全时（敲字、⌃Space）只给片段（测试用；编辑器接的是 Complete，片段和词一起给）。
@@ -129,7 +129,7 @@ func (a *App) SnipTick(d *docs.Doc) {
 		return
 	}
 	if o := d.SnipOffer; o != nil {
-		cur, n := d.St.Cursor(), d.Buf.Len()
+		cur, n := d.Caret(), d.Buf.Len()
 		if d.Buf.Version() != o.Ver {
 			for _, e := range o.Items {
 				if end := o.Start + len(e.Text); cur == end && end <= n && d.Buf.Slice(o.Start, end) == e.Text {
@@ -144,7 +144,7 @@ func (a *App) SnipTick(d *docs.Doc) {
 		}
 	}
 	if s := d.Snip; s != nil {
-		cur := d.St.Selection()
+		cur := d.Selection()
 		if !s.Sync(d.Buf.Version(), d.Buf.Len(), d.Buf.Slice) || cur.Start() < s.Start || cur.End() > s.End {
 			d.Snip = nil
 		}
@@ -159,7 +159,7 @@ func (a *App) startSnippet(d *docs.Doc, at int, e snippets.Expansion) {
 		return
 	}
 	r := e.Stops[len(e.Stops)-1].Ranges[0]
-	d.St.Select(at+r[0], at+r[1])
+	d.Select(at+r[0], at+r[1])
 }
 
 // selectRanges 把几处都选上，第一处是主选区（最后一个是 mygo 的主选区）。
@@ -168,7 +168,7 @@ func selectRanges(d *docs.Doc, rs [][2]int) {
 	for i, r := range rs {
 		sels[len(rs)-1-i] = text.Selection{Anchor: r[0], Head: r[1]}
 	}
-	d.St.SetSelections(sels...)
+	d.SetSelections(sels...)
 }
 
 // SnipJump 是跳位会话里的 Tab（dir 1）/ ⇧Tab（-1）：选中下一个 / 上一个跳位；走到 $0 时光标放过去（有默认值的选中），会话结束。
@@ -210,7 +210,7 @@ func (a *App) InsertSnippet(d *docs.Doc, sn snippets.Snippet) {
 	if !snipEditable(d) {
 		return
 	}
-	sel := d.St.Selection()
+	sel := d.Selection()
 	indent, unit := a.snipIndent(d, sel.Start())
 	e := snippets.Expand(sn.Body, indent, unit)
 	d.SnipOffer = nil

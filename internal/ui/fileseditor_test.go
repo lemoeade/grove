@@ -196,23 +196,23 @@ func TestEncodingBar(t *testing.T) {
 	g := a.OpenFile(r, "gb.txt", true)
 	wait("读好", func() bool { return g.Buf != nil })
 	tt.Frame()
-	if _, ok := tt.Find("编码 GB18030"); !ok || g.St.ReadOnly || !g.Editable() || tt.HasText("换编码…") {
-		t.Fatalf("GB18030 应能编辑、没有条：只读 %v", g.St.ReadOnly)
+	if _, ok := tt.Find("编码 GB18030"); !ok || g.ReadOnly() || !g.Editable() || tt.HasText("换编码…") {
+		t.Fatalf("GB18030 应能编辑、没有条：只读 %v", g.ReadOnly())
 	}
 
 	d := a.OpenFile(r, "lossy.txt", true)
 	wait("读好", func() bool { return d.Buf != nil })
 	tt.Frame()
 	mustText(t, tt, "按 GB18030 解码显示，有编回去和原来不一样的字节，只读")
-	if !d.St.ReadOnly || !d.Lossy {
-		t.Fatalf("编不回原样的应只读：%v %v", d.St.ReadOnly, d.Lossy)
+	if !d.ReadOnly() || !d.Lossy {
+		t.Fatalf("编不回原样的应只读：%v %v", d.ReadOnly(), d.Lossy)
 	}
 	mustClickRow(t, tt, "转成 UTF-8…")
 	if a.Confirming() == nil || a.Confirming().Title != "把 lossy.txt 转成 UTF-8 保存？" || !strings.Contains(a.Confirming().Message, "0x80") {
 		t.Fatalf("没先问，或没提醒字节会变：%+v", a.Confirming())
 	}
 	mustClickRow(t, tt, "转换")
-	if got, _ := os.ReadFile(filepath.Join(root, "lossy.txt")); string(got) != "中文€\n" || d.Enc != textenc.UTF8 || d.St.ReadOnly {
+	if got, _ := os.ReadFile(filepath.Join(root, "lossy.txt")); string(got) != "中文€\n" || d.Enc != textenc.UTF8 || d.ReadOnly() {
 		t.Fatalf("转完：%q %q", got, d.Enc)
 	}
 	tt.Frame()
@@ -226,8 +226,8 @@ func TestEncodingBar(t *testing.T) {
 	w := a.OpenFile(r, "tw.txt", true)
 	wait("读好", func() bool { return w.Buf != nil })
 	tt.Frame()
-	if tt.HasText("换编码…") || w.St.ReadOnly || !w.Editable() { // 编得回原样的 Big5 能编辑，没有只读条
-		t.Fatalf("Big5 应能编辑、没有条：只读 %v", w.St.ReadOnly)
+	if tt.HasText("换编码…") || w.ReadOnly() || !w.Editable() { // 编得回原样的 Big5 能编辑，没有只读条
+		t.Fatalf("Big5 应能编辑、没有条：只读 %v", w.ReadOnly())
 	}
 	mustClickRow(t, tt, "编码 Big5")
 	if m := shownMenu(t, tt); !slices.Contains(m, "用别的编码重新打开") || !slices.Contains(m, "Shift_JIS") || !slices.Contains(m, "转成 UTF-8…") || slices.Contains(m, "自动识别编码重新打开") {
@@ -239,7 +239,7 @@ func TestEncodingBar(t *testing.T) {
 	wait("按 UTF-8 重开", func() bool {
 		return w.Enc == textenc.UTF8 && tt.HasText("按 UTF-8 解码有解不出来的字节，只读")
 	})
-	if !w.St.ReadOnly || w.Convertible() || tt.HasText("转成 UTF-8…") {
+	if !w.ReadOnly() || w.Convertible() || tt.HasText("转成 UTF-8…") {
 		t.Error("解不通的应只读、不能转")
 	}
 	mustClickRow(t, tt, "换编码…")
@@ -249,15 +249,15 @@ func TestEncodingBar(t *testing.T) {
 	wait("按 GB18030 重开", func() bool {
 		return w.Enc == textenc.GB18030 && tt.HasText("按 GB18030 解码有解不出来的字节，只读")
 	})
-	if !w.St.ReadOnly || w.ForcedEnc != textenc.GB18030 {
-		t.Errorf("Big5 的“，”（A1 41）这些落在 GB18030 的用户区，应只读：只读 %v，%q", w.St.ReadOnly, w.ForcedEnc)
+	if !w.ReadOnly() || w.ForcedEnc != textenc.GB18030 {
+		t.Errorf("Big5 的“，”（A1 41）这些落在 GB18030 的用户区，应只读：只读 %v，%q", w.ReadOnly(), w.ForcedEnc)
 	}
 	mustClickRow(t, tt, "编码 GB18030")
 	if err := chooseMenu(t, tt, "自动识别编码重新打开"); err != nil {
 		t.Fatal(err)
 	}
 	wait("自动识别", func() bool {
-		return w.Enc == textenc.Big5 && w.ForcedEnc == "" && !w.St.ReadOnly && !tt.HasText("换编码…")
+		return w.Enc == textenc.Big5 && w.ForcedEnc == "" && !w.ReadOnly() && !tt.HasText("换编码…")
 	})
 	if got, _ := os.ReadFile(filepath.Join(root, "tw.txt")); !bytes.Equal(got, enc(traditionalchinese.Big5, "設定檔讀取失敗時，程式會回傳錯誤並記錄日誌。\n")) {
 		t.Error("换编码把文件改了")
@@ -265,7 +265,7 @@ func TestEncodingBar(t *testing.T) {
 
 	b := a.OpenFile(r, "bad.txt", true)
 	wait("读好", func() bool { return b.Buf != nil && tt.HasText("编码不明") })
-	if tt.HasText("转成 UTF-8…") || !b.St.ReadOnly {
+	if tt.HasText("转成 UTF-8…") || !b.ReadOnly() {
 		t.Error("认不出的文件不该能转、应只读")
 	}
 }
@@ -293,7 +293,7 @@ func TestOutlinePanel(t *testing.T) {
 	}
 
 	mustClickRow(t, tt, "第二节")
-	if p := d.St.CursorPos(); p.Line != 6 || d.OutlineSel != 2 {
+	if p := d.CaretPos(); p.Line != 6 || d.OutlineSel != 2 {
 		t.Fatalf("单击没跳过去：行 %d，选中 %d", p.Line+1, d.OutlineSel)
 	}
 
@@ -325,7 +325,7 @@ func TestOutlinePanel(t *testing.T) {
 	}
 	tt.Key(0, wui.KeyEnter)
 	tt.Frame()
-	if p := d.St.CursorPos(); a.Ws.Palette.Open || p.Line != 2 {
+	if p := d.CaretPos(); a.Ws.Palette.Open || p.Line != 2 {
 		t.Fatalf("@ 回车没跳过去：行 %d", p.Line+1)
 	}
 

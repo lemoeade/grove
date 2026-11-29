@@ -144,7 +144,7 @@ func TestSearchEditor(t *testing.T) {
 	}
 	wait("生成", func() bool { return d.Buf != nil && !d.Loading })
 	want := "# 2 处，1 个文件（排除了 1 处） · “foo”\n\nse/a.txt:\n  1  one\n  2: two foo\n  3  three\n  4  four\n  5  five\n  6  six\n  7: seven foo"
-	if got := d.Buf.String(); got != want || !d.St.ReadOnly || d.SearchLines != 2 {
+	if got := d.Buf.String(); got != want || !d.ReadOnly() || d.SearchLines != 2 {
 		t.Fatalf("文字：\n%q\n该是\n%q", got, want)
 	}
 
@@ -153,13 +153,13 @@ func TestSearchEditor(t *testing.T) {
 	a.OpenSearchHit(d, off)
 	f := a.CurrentDoc()
 	wait("打开", func() bool { return f.Buf != nil && !f.Loading })
-	if f.Kind != docs.File || f.Rel != "a.txt" || f.St.SelectedText() != "foo" || f.St.CursorPos().Line != 6 || f.Pinned {
-		t.Fatalf("打开了 %s，选中 %q，光标 %+v", f.Rel, f.St.SelectedText(), f.St.CursorPos())
+	if f.Kind != docs.File || f.Rel != "a.txt" || f.SelectedText() != "foo" || f.CaretPos().Line != 6 || f.Pinned {
+		t.Fatalf("打开了 %s，选中 %q，光标 %+v", f.Rel, f.SelectedText(), f.CaretPos())
 	}
 	a.reuse(d.Key(), true)
 	a.OpenSearchHit(d, strings.Index(d.Buf.String(), "four"))
-	if f := a.CurrentDoc(); f.Rel != "a.txt" || f.St.SelectedText() != "" || f.St.CursorPos().Line != 3 {
-		t.Errorf("上下文行：%s 选中 %q 光标 %+v", f.Rel, f.St.SelectedText(), f.St.CursorPos())
+	if f := a.CurrentDoc(); f.Rel != "a.txt" || f.SelectedText() != "" || f.CaretPos().Line != 3 {
+		t.Errorf("上下文行：%s 选中 %q 光标 %+v", f.Rel, f.SelectedText(), f.CaretPos())
 	}
 	a.reuse(d.Key(), true)
 	a.OpenSearchHit(d, 0) // 表头不指向文件

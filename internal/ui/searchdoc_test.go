@@ -56,7 +56,7 @@ func TestSearchEditorUI(t *testing.T) {
 	tt.Key(0, wui.KeyEnter)
 	wait("打开 a.txt", func() bool { f := a.CurrentDoc(); return f.Kind == docs.File && f.Buf != nil })
 	tt.Frame()
-	if f := a.CurrentDoc(); f.Rel != "a.txt" || uitest.Selected(f) != "改过" || f.St.CursorPos().Line != 19 {
+	if f := a.CurrentDoc(); f.Rel != "a.txt" || uitest.Selected(f) != "改过" || f.CaretPos().Line != 19 {
 		t.Fatalf("回车打开了 %s，选中 %q", f.Rel, uitest.Selected(f))
 	}
 

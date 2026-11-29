@@ -61,7 +61,7 @@ func TestPeekCardUI(t *testing.T) {
 		t.Fatalf("Esc 该关：%+v", a.Ws.Peek)
 	}
 	d.St.OnGutterClick(4)
-	if s := d.St.Selection(); d.Buf.Slice(min(s.Anchor, s.Head), max(s.Anchor, s.Head)) != "5\n" {
+	if s := d.Selection(); d.Buf.Slice(min(s.Anchor, s.Head), max(s.Anchor, s.Head)) != "5\n" {
 		t.Errorf("块外的行号该选中那一行：%+v", s)
 	}
 }

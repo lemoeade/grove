@@ -39,8 +39,8 @@ func TestFileDoc(t *testing.T) {
 	if !strings.Contains(d.Buf.String(), "第 20 行（改过）") || d.Base == nil || !strings.Contains(d.Base.String(), "第 20 行\n") {
 		t.Error("内容或 HEAD 基准不对")
 	}
-	if d.St.Label != "编辑 a.txt" || d.St.DiffBase != d.Base || d.Buf.Language() != nil {
-		t.Errorf("编辑器状态 label=%q", d.St.Label)
+	if d.EditLabel() != "编辑 a.txt" || d.DiffBase() != d.Base || d.Buf.Language() != nil {
+		t.Errorf("编辑器状态 label=%q", d.EditLabel())
 	}
 	if d.Modified() || !d.Editable() || d.Where() != "a.txt" {
 		t.Error("刚读完不该是改过的")
@@ -152,8 +152,8 @@ func TestVersionAndDiff(t *testing.T) {
 	}
 	gen := d.Start()
 	d.ApplyVersion(gen, ReadVersion(root, files[0], true))
-	if !d.St.ReadOnly || d.Base != nil || !strings.HasPrefix(d.Buf.String(), "第 1 行") || d.Modified() || d.Editable() {
-		t.Errorf("版本 readOnly=%v base=%v", d.St.ReadOnly, d.Base)
+	if !d.ReadOnly() || d.Base != nil || !strings.HasPrefix(d.Buf.String(), "第 1 行") || d.Modified() || d.Editable() {
+		t.Errorf("版本 readOnly=%v base=%v", d.ReadOnly(), d.Base)
 	}
 	st, _ := git.ReadStatus(context.Background(), root)
 	ch := st.Changes[0] // 未暂存的 a.txt
