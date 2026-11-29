@@ -38,16 +38,16 @@ func TestTreeMultiSelect(t *testing.T) {
 	a.W.Proc.CopyText = func(s string) { copied = s }
 
 	a.Ed().ShowSidebar(workspace.ModeFiles)
-	for _, r := range a.Ws.Repos {
-		if !r.Expanded {
+	for _, r := range uitest.Repos(a) {
+		if !uitest.RepoExpanded(r) {
 			a.Tree().ToggleRepo(r)
 		}
 		a.Repos().RefreshRepo(r, app.WhyManual)
 		a.Tree().EnsureFiles(r)
 	}
-	ra, rb, rc := a.Ws.Repos[0], a.Ws.Repos[1], a.Ws.Repos[2]
+	ra, rb, rc := uitest.Repos(a)[0], uitest.Repos(a)[1], uitest.Repos(a)[2]
 	wait("三个仓库的文件", func() bool {
-		return uitest.AllLoaded(a)() && ra.Files.Loaded && tt.HasText("notes.md") && tt.HasText("beta.go") && tt.HasText("gamma.md")
+		return uitest.AllLoaded(a)() && uitest.Files(ra).Loaded && tt.HasText("notes.md") && tt.HasText("beta.go") && tt.HasText("gamma.md")
 	})
 	a.Tree().ToggleDir(ra, "docs")
 	wait("docs 展开", func() bool { return tt.HasText("x.md") })
@@ -55,7 +55,7 @@ func TestTreeMultiSelect(t *testing.T) {
 	chosen := func() []string {
 		var out []string
 		for _, row := range a.Tree().ChosenRows() {
-			out = append(out, row.Repo.Name+":"+row.Path)
+			out = append(out, uitest.RepoName(row.Repo)+":"+row.Path)
 		}
 		return out
 	}
@@ -90,7 +90,7 @@ func TestTreeMultiSelect(t *testing.T) {
 	}
 	fileDoc := func(rel string) *docs.Doc {
 		for _, d := range uitest.Docs(a) {
-			if d.Kind == docs.File && d.Rel == rel {
+			if uitest.Kind(d) == docs.File && uitest.Rel(d) == rel {
 				return d
 			}
 		}
@@ -100,7 +100,7 @@ func TestTreeMultiSelect(t *testing.T) {
 	// 点一行：只选它、预览
 	click(0, "alpha.txt")
 	expect("点 alpha.txt", "alpha:alpha.txt")
-	if d := a.Ed().CurrentDoc(); d == nil || d.Rel != "alpha.txt" || d.Pinned {
+	if d := a.Ed().CurrentDoc(); d == nil || uitest.Rel(d) != "alpha.txt" || uitest.Pinned(d) {
 		t.Fatalf("点一下应该预览 alpha.txt：%+v", d)
 	}
 	// ⌘点加上别的仓库的行，再 ⌘点取消一行：都不预览
@@ -119,17 +119,17 @@ func TestTreeMultiSelect(t *testing.T) {
 		t.Fatalf("复制仓库内路径 %q", copied)
 	}
 	menu("gamma.md", "复制 2 个路径")
-	if want := filepath.Join(ra.Root, "alpha.txt") + "\n" + filepath.Join(rc.Root, "gamma.md"); copied != want {
+	if want := filepath.Join(uitest.RepoRoot(ra), "alpha.txt") + "\n" + filepath.Join(uitest.RepoRoot(rc), "gamma.md"); copied != want {
 		t.Fatalf("复制路径 %q，想要 %q", copied, want)
 	}
 	menu("gamma.md", "在 Finder 中显示")
-	if want := []string{filepath.Join(ra.Root, "alpha.txt"), filepath.Join(rc.Root, "gamma.md")}; !slices.Equal(revealed, want) {
+	if want := []string{filepath.Join(uitest.RepoRoot(ra), "alpha.txt"), filepath.Join(uitest.RepoRoot(rc), "gamma.md")}; !slices.Equal(revealed, want) {
 		t.Fatalf("在 Finder 中显示了 %q", revealed)
 	}
 	menu("gamma.md", "查看 1 个文件的 diff") // gamma.md 没改过
 	wait("alpha.txt 的 diff", func() bool {
 		d := a.Ed().CurrentDoc()
-		return len(uitest.Docs(a)) == 1 && d != nil && d.Kind == docs.Diff && d.Rel == "alpha.txt"
+		return len(uitest.Docs(a)) == 1 && d != nil && uitest.Kind(d) == docs.Diff && uitest.Rel(d) == "alpha.txt"
 	})
 	// 右键没选中的一行：菜单只对它，原来的多选留着（VS Code 也这样）
 	before := chosen()
@@ -144,7 +144,7 @@ func TestTreeMultiSelect(t *testing.T) {
 	var shown []string
 	uitest.Host(a).ShowPath = func(p string) error { shown = append(shown, p); return nil }
 	menu("notes.md", "更多", "用默认应用打开")
-	if want := []string{filepath.Join(ra.Root, "notes.md")}; !slices.Equal(shown, want) {
+	if want := []string{filepath.Join(uitest.RepoRoot(ra), "notes.md")}; !slices.Equal(shown, want) {
 		t.Fatalf("用默认应用打开了 %q", shown)
 	}
 	uitest.Host(a).ShowPath = func(string) error { return errors.New("没有能打开它的应用") }
@@ -164,7 +164,7 @@ func TestTreeMultiSelect(t *testing.T) {
 	treeKey(0, wui.KeyEnter)
 	wait("两个都固定打开", func() bool {
 		d1, d2 := fileDoc("alpha.txt"), fileDoc("gamma.md")
-		return d1 != nil && d2 != nil && d1.Pinned && d2.Pinned
+		return d1 != nil && d2 != nil && uitest.Pinned(d1) && uitest.Pinned(d2)
 	})
 	treeKey(0, wui.KeyF2)
 	if uitest.TreeEdit(a) != nil {
@@ -193,7 +193,7 @@ func TestTreeMultiSelect(t *testing.T) {
 	// ⌘⌫：只问一次；docs 和它里面的 x.md、y.md 只移 docs。
 	// 取消新建之后选着的是 docs：单击它是它自己接的（列表不知道），收起它；列表的锚点还在 x.md 上、收起之后没了，
 	// ⇧点要从 docs 选起（TreeListChanged）
-	if !uitest.TreeChosen(a).Has(app.FileKey{Root: ra.Root, Path: "docs"}) {
+	if !uitest.TreeChosen(a).Has(app.FileKey{Root: uitest.RepoRoot(ra), Path: "docs"}) {
 		t.Fatalf("取消新建之后该选着 docs：%q", chosen())
 	}
 	click(0, "docs")
@@ -215,7 +215,7 @@ func TestTreeMultiSelect(t *testing.T) {
 	wait("挪走", func() bool {
 		return len(trashed) == 3 && !hasFile(ra, "alpha.txt") && !hasFile(ra, "docs/x.md") && !hasFile(rc, "gamma.md")
 	})
-	if want := []string{filepath.Join(ra.Root, "docs"), filepath.Join(ra.Root, "alpha.txt"), filepath.Join(rc.Root, "gamma.md")}; !slices.Equal(trashed, want) {
+	if want := []string{filepath.Join(uitest.RepoRoot(ra), "docs"), filepath.Join(uitest.RepoRoot(ra), "alpha.txt"), filepath.Join(uitest.RepoRoot(rc), "gamma.md")}; !slices.Equal(trashed, want) {
 		t.Fatalf("挪的是 %q，想要 %q", trashed, want)
 	}
 	if fileDoc("alpha.txt") != nil || fileDoc("gamma.md") != nil {

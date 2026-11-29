@@ -47,7 +47,7 @@ func scopeRepo(t *testing.T) (*app.App, func(string, func() bool), *app.Repo) {
 	a, _, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
 	uitest.SetFullDiff(a, false)
 	uitest.SetUnified(a, false)
-	r := a.Ws.Repos[0]
+	r := uitest.Repos(a)[0]
 	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	return a, wait, r
@@ -63,11 +63,11 @@ func TestDiffSepScope(t *testing.T) {
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
 	uitest.SetFullDiff(a, false)
 	uitest.SetUnified(a, false)
-	r := a.Ws.Repos[0]
+	r := uitest.Repos(a)[0]
 	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	a.Ed().OpenDiff(r, git.Change{Kind: git.Unstaged, Code: 'M', Path: "demo.go"}, true)
-	wait("demo.go 的 diff", func() bool { d := diffDoc(a, ""); return d != nil && !d.Loading && len(foldScopes(d)) > 0 })
+	wait("demo.go 的 diff", func() bool { d := diffDoc(a, ""); return d != nil && !uitest.Loading(d) && len(foldScopes(d)) > 0 })
 	tt.Frame()
 	got := foldScopes(diffDoc(a, ""))
 	want := []string{"func First(n int) (int, error)", "func Second(n int) (int, error)", "func Second(n int) (int, error)"}
@@ -89,7 +89,7 @@ func TestDiffSepScope(t *testing.T) {
 func TestDiffSoftWrap(t *testing.T) {
 	a, wait, r := scopeRepo(t)
 	a.Ed().OpenDiff(r, git.Change{Kind: git.Unstaged, Code: 'M', Path: "demo.go"}, true)
-	wait("demo.go 的 diff", func() bool { d := diffDoc(a, ""); return d != nil && !d.Loading && d.DiffModel != nil })
+	wait("demo.go 的 diff", func() bool { d := diffDoc(a, ""); return d != nil && !uitest.Loading(d) && uitest.DiffModel(d) != nil })
 	d := diffDoc(a, "")
 	if a.MD().WrapOf(d) {
 		t.Fatal("Go 文件的 Diff 默认不该软换行")
@@ -123,12 +123,12 @@ func TestScreenshotDiffLook(t *testing.T) {
 	uitest.SetBottomBar(a, false)
 	uitest.SetFullDiff(a, false)
 	uitest.SetUnified(a, false)
-	r := a.Ws.Repos[0]
+	r := uitest.Repos(a)[0]
 	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	a.Exec("view.git")
 	a.Ed().OpenDiff(r, git.Change{Kind: git.Unstaged, Code: 'M', Path: "demo.go"}, true)
-	wait("demo.go 的 diff", func() bool { d := diffDoc(a, ""); return d != nil && !d.Loading && len(foldScopes(d)) > 0 })
+	wait("demo.go 的 diff", func() bool { d := diffDoc(a, ""); return d != nil && !uitest.Loading(d) && len(foldScopes(d)) > 0 })
 	writeShot(t, tt, dir, "diff-scope.png")
 
 	a.Exec("diff.unified")
@@ -183,12 +183,12 @@ func TestDiffSepScopeChangedLine(t *testing.T) {
 	a, _, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
 	uitest.SetFullDiff(a, false)
 	uitest.SetUnified(a, false)
-	r := a.Ws.Repos[0]
+	r := uitest.Repos(a)[0]
 	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 
 	a.Ed().OpenDiff(r, git.Change{Kind: git.Unstaged, Code: 'M', Path: "demo.go"}, true)
-	wait("demo.go 的 diff", func() bool { d := diffDoc(a, ""); return d != nil && !d.Loading && len(foldScopes(d)) > 0 })
+	wait("demo.go 的 diff", func() bool { d := diffDoc(a, ""); return d != nil && !uitest.Loading(d) && len(foldScopes(d)) > 0 })
 	if got := foldScopes(diffDoc(a, "")); slices.ContainsFunc(got, func(s string) bool { return strings.HasPrefix(s, "func ") }) {
 		t.Errorf("改动在两个函数之间，折叠条不该写函数：%q", got)
 	}
@@ -196,7 +196,7 @@ func TestDiffSepScopeChangedLine(t *testing.T) {
 	a.Ed().OpenDiff(r, git.Change{Kind: git.Unstaged, Code: 'M', Path: "notes.md"}, true)
 	wait("notes.md 的 diff", func() bool {
 		d := diffDoc(a, "")
-		return d != nil && !d.Loading && strings.HasSuffix(d.Title, "notes.md") && len(foldScopes(d)) > 0
+		return d != nil && !uitest.Loading(d) && strings.HasSuffix(uitest.Title(d), "notes.md") && len(foldScopes(d)) > 0
 	})
 	got := foldScopes(diffDoc(a, ""))
 	if !slices.Contains(got, "## Beta 一节") {
