@@ -53,38 +53,39 @@ func (a *App) lspFormat(d *docs.Doc, lang string, then func(res formatOutcome, m
 	size, tabs := a.IndentOf(d)
 	doc := a.lspDoc(d, reg)
 	d.Formatting = true
-	up, buf := a.Update, d.Buf
+	buf := d.Buf
 	timeout := a.Proc.FormatTimeout // 包级开关在主线程上读好
 	name := srv.Name()
-	core.Spawn(func() {
+	// 不挂会取消的 scope：apply 总要跑（清 Formatting、调 then；标签没了它自己认出来走 formatGone），和原来一样
+	core.Go(keepScope(a), func(context.Context) (lsp.Formatting, error) {
 		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		res, err := srv.Formatting(ctx, doc, lsp.FormatOptions{TabSize: size, InsertSpaces: !tabs})
 		cancel()
-		up(func() {
-			d.Formatting = false
-			switch {
-			case a.GroupOf(d) == nil:
-				then(formatGone, "")
-			case errors.Is(err, context.DeadlineExceeded):
-				then(formatFailed, i18n.Tf("%s 格式化超时，没有格式化", name))
-			case err != nil:
+		return res, err
+	}, func(res lsp.Formatting, err error) {
+		d.Formatting = false
+		switch {
+		case a.GroupOf(d) == nil:
+			then(formatGone, "")
+		case errors.Is(err, context.DeadlineExceeded):
+			then(formatFailed, i18n.Tf("%s 格式化超时，没有格式化", name))
+		case err != nil:
+			then(formatFailed, i18n.Tf("%s 格式化失败：%v", name, err))
+		case d.Buf != buf || buf.Version() != doc.Version || res.Holder != any(buf) || res.Version != doc.Version:
+			then(formatStale, i18n.T("文件改了，没套用格式化"))
+		case len(res.Edits) == 0:
+			then(formatSame, i18n.T("已经是格式好的"))
+		default:
+			if err := checkEdits(res.Edits, buf.Len()); err != nil {
 				then(formatFailed, i18n.Tf("%s 格式化失败：%v", name, err))
-			case d.Buf != buf || buf.Version() != doc.Version || res.Holder != any(buf) || res.Version != doc.Version:
-				then(formatStale, i18n.T("文件改了，没套用格式化"))
-			case len(res.Edits) == 0:
-				then(formatSame, i18n.T("已经是格式好的"))
-			default:
-				if err := checkEdits(res.Edits, buf.Len()); err != nil {
-					then(formatFailed, i18n.Tf("%s 格式化失败：%v", name, err))
-					return
-				}
-				es := make([]editor.Edit, len(res.Edits))
-				for i, e := range res.Edits {
-					es[i] = editor.Edit{Start: e.Start, End: e.End, Text: e.NewText}
-				}
-				buf.Edit(es...)
-				then(formatApplied, "")
+				return
 			}
-		})
+			es := make([]editor.Edit, len(res.Edits))
+			for i, e := range res.Edits {
+				es[i] = editor.Edit{Start: e.Start, End: e.End, Text: e.NewText}
+			}
+			buf.Edit(es...)
+			then(formatApplied, "")
+		}
 	})
 }

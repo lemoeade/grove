@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -379,40 +380,39 @@ type trashItem struct {
 // 没改过的标签跟着关掉，最后每个碰过的仓库重读一次文件列表和状态。
 func (a *App) trashAll(items []trashItem) {
 	trash := a.Trash
-	up := a.Update
-	core.Spawn(func() {
+	// 写操作：换了工作区、关了窗口也照样记日志、报错，所以不挂会取消的 scope
+	core.Go(keepScope(a), func(context.Context) (int, error) {
 		n := 0
-		var err error
 		for ; n < len(items); n++ {
 			it := items[n]
-			if err = trash(filepath.Join(it.repo.Root, filepath.FromSlash(it.path))); err != nil {
-				break
+			if err := trash(filepath.Join(it.repo.Root, filepath.FromSlash(it.path))); err != nil {
+				return n, err
 			}
 		}
-		up(func() {
-			var repos []*Repo
-			for _, it := range items[:n] {
-				r, p := it.repo, it.path
-				a.Log(r, i18n.Tf("移到废纸篓 %s", p), "", false)
-				for _, d := range slices.Clone(a.AllDocs()) {
-					if d.Kind == docs.File && d.Root == r.Root && files.Under(d.Rel, p) && !d.Modified() {
-						a.RemoveDoc(d)
-					}
-				}
-				r.Files.Removed(p)
-				if !slices.Contains(repos, r) {
-					repos = append(repos, r)
+		return n, nil
+	}, func(n int, err error) {
+		var repos []*Repo
+		for _, it := range items[:n] {
+			r, p := it.repo, it.path
+			a.Log(r, i18n.Tf("移到废纸篓 %s", p), "", false)
+			for _, d := range slices.Clone(a.AllDocs()) {
+				if d.Kind == docs.File && d.Root == r.Root && files.Under(d.Rel, p) && !d.Modified() {
+					a.RemoveDoc(d)
 				}
 			}
-			if err != nil {
-				it := items[n]
-				a.Log(it.repo, i18n.Tf("移到废纸篓 %s", it.path), err.Error(), true)
-				a.Fail(i18n.T("没能移到废纸篓"), err)
+			r.Files.Removed(p)
+			if !slices.Contains(repos, r) {
+				repos = append(repos, r)
 			}
-			for _, r := range repos {
-				a.LoadFiles(r)
-				a.RefreshRepo(r, WhyFileOp)
-			}
-		})
+		}
+		if err != nil {
+			it := items[n]
+			a.Log(it.repo, i18n.Tf("移到废纸篓 %s", it.path), err.Error(), true)
+			a.Fail(i18n.T("没能移到废纸篓"), err)
+		}
+		for _, r := range repos {
+			a.LoadFiles(r)
+			a.RefreshRepo(r, WhyFileOp)
+		}
 	})
 }

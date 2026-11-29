@@ -105,19 +105,19 @@ func (a *App) CodeAction(d *docs.Doc) {
 	for i, s := range srvs {
 		names[i] = s.Name()
 	}
-	up, ws := a.Update, wsScope(a)
+	ws := wsScope(a)
 	buf, dgen := d.Buf, d.Gen.Count()
 	seq := a.lsps.edit.seq.Next()
 	timeout, grace := a.Proc.LSPEditTimeout, a.Proc.LSPActionGrace // 包级开关在主线程上读好
-	core.Spawn(func() {
-		type answer struct {
-			i   int
-			res lsp.CodeActions
-			err error
-		}
+	type answer struct {
+		i   int
+		res lsp.CodeActions
+		err error
+	}
+	core.Go(ws, func(context.Context) ([]*answer, error) {
 		ch := make(chan answer, len(srvs))
 		for i, s := range srvs {
-			core.Spawn(func() {
+			core.Spawn(func() { // 各服务器一个，答案交给上面这个 goroutine 汇总，不回主线程
 				ctx, cancel := context.WithTimeout(context.Background(), timeout)
 				res, err := s.CodeActions(ctx, doc, from, to, lsp.CodeActionOptions{})
 				cancel()
@@ -138,43 +138,43 @@ func (a *App) CodeAction(d *docs.Doc) {
 				break wait // 别的还没回：不等了
 			}
 		}
-		up(func() {
-			if !ws.Alive() || !a.lsps.edit.seq.Is(seq) {
-				return
-			}
-			if !d.Gen.Is(dgen) || d.Buf != buf || buf.Version() != doc.Version {
-				return // 等的时候改了、换了：这次作废
-			}
-			var list []lspAction
-			var errs []string
-			from := 0
-			for i, an := range got {
-				switch {
-				case an == nil:
-				case an.err != nil:
-					errs = append(errs, names[i]+i18n.Colon()+lspErrText(an.err))
-				default:
-					part := lspActionList(an.res.Actions)
-					for j := range part {
-						part[j].srv = srvs[i]
-					}
-					if len(part) > 0 {
-						from++
-					}
-					list = append(list, part...)
+		return got, nil
+	}, func(got []*answer, _ error) {
+		if !ws.Alive() || !a.lsps.edit.seq.Is(seq) {
+			return
+		}
+		if !d.Gen.Is(dgen) || d.Buf != buf || buf.Version() != doc.Version {
+			return // 等的时候改了、换了：这次作废
+		}
+		var list []lspAction
+		var errs []string
+		from := 0
+		for i, an := range got {
+			switch {
+			case an == nil:
+			case an.err != nil:
+				errs = append(errs, names[i]+i18n.Colon()+lspErrText(an.err))
+			default:
+				part := lspActionList(an.res.Actions)
+				for j := range part {
+					part[j].srv = srvs[i]
 				}
-			}
-			if len(list) == 0 {
-				if len(errs) > 0 {
-					a.Toast = i18n.Tf("代码操作失败：%v", strings.Join(errs, i18n.Comma()))
-				} else {
-					a.Toast = i18n.T("这里没有代码操作")
+				if len(part) > 0 {
+					from++
 				}
-				return
+				list = append(list, part...)
 			}
-			a.OpenPalette("")
-			a.Palette.actions = &actionAsk{d: d, buf: buf, gen: dgen, ver: doc.Version, name: strings.Join(names, ", "), many: from > 1, list: list}
-		})
+		}
+		if len(list) == 0 {
+			if len(errs) > 0 {
+				a.Toast = i18n.Tf("代码操作失败：%v", strings.Join(errs, i18n.Comma()))
+			} else {
+				a.Toast = i18n.T("这里没有代码操作")
+			}
+			return
+		}
+		a.OpenPalette("")
+		a.Palette.actions = &actionAsk{d: d, buf: buf, gen: dgen, ver: doc.Version, name: strings.Join(names, ", "), many: from > 1, list: list}
 	})
 }
 
@@ -283,26 +283,26 @@ func (a *App) acceptAction(ask *actionAsk, i int) {
 		return
 	}
 	ask.busy, ask.at = true, i
-	srv, up, ws := it.srv, a.Update, wsScope(a)
+	srv, ws := it.srv, wsScope(a)
 	seq := a.lsps.edit.seq.Next()
 	ca := it.a
 	timeout := a.Proc.LSPEditTimeout
-	core.Spawn(func() {
+	core.Go(ws, func(context.Context) (lsp.CodeAction, error) {
 		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		res, err := srv.ResolveCodeAction(ctx, ca)
 		cancel()
-		up(func() {
-			ask.busy = false
-			if !ws.Alive() || !a.lsps.edit.seq.Is(seq) || a.Palette.actions != ask {
-				return // 等的时候面板关了、换了、又发了别的请求：这次不做
-			}
-			a.ClosePalette()
-			if err != nil {
-				a.Toast = i18n.Tf("代码操作失败：%v", lspErrText(err))
-				return
-			}
-			a.runAction(srv, res) // 版本不对的（等的时候改了）在核对里拒绝
-		})
+		return res, err
+	}, func(res lsp.CodeAction, err error) {
+		ask.busy = false
+		if !ws.Alive() || !a.lsps.edit.seq.Is(seq) || a.Palette.actions != ask {
+			return // 等的时候面板关了、换了、又发了别的请求：这次不做
+		}
+		a.ClosePalette()
+		if err != nil {
+			a.Toast = i18n.Tf("代码操作失败：%v", lspErrText(err))
+			return
+		}
+		a.runAction(srv, res) // 版本不对的（等的时候改了）在核对里拒绝
 	})
 }
 
@@ -346,25 +346,25 @@ func (a *App) lspExecute(srv *lsp.Server, ca lsp.CodeAction) {
 		e.cmdBy = map[string]int{}
 	}
 	e.cmdBy[name]++
-	up, ws := a.Update, wsScope(a)
+	ws := wsScope(a)
 	timeout := lspExecuteTimeout
-	core.Spawn(func() {
+	core.Go(ws, func(context.Context) (struct{}, error) {
 		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		err := srv.ExecuteCommand(ctx, ca)
 		cancel()
-		up(func() {
-			if !ws.Alive() {
-				return
-			}
-			e.cmdWait = max(0, e.cmdWait-1)
-			if e.cmdBy[name] > 1 {
-				e.cmdBy[name]--
-			} else {
-				delete(e.cmdBy, name)
-			}
-			if err != nil {
-				a.Toast = i18n.Tf("“%s”执行失败：%v", ca.Title, lspErrText(err))
-			}
-		})
+		return struct{}{}, err
+	}, func(_ struct{}, err error) {
+		if !ws.Alive() {
+			return
+		}
+		e.cmdWait = max(0, e.cmdWait-1)
+		if e.cmdBy[name] > 1 {
+			e.cmdBy[name]--
+		} else {
+			delete(e.cmdBy, name)
+		}
+		if err != nil {
+			a.Toast = i18n.Tf("“%s”执行失败：%v", ca.Title, lspErrText(err))
+		}
 	})
 }

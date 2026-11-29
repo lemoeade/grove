@@ -192,6 +192,7 @@ func (a *App) search(limit int, more bool) {
 	ctx, cancel := context.WithCancel(context.Background())
 	s.cancel, s.Running = cancel, true
 	up, ws := a.Update, wsScope(a)
+	// 不用 core.Go：回主线程之后还要在这个 goroutine 里收一次内存（FreeOSMemory 不能在主线程上跑）
 	core.Spawn(func() {
 		res := search.Search(ctx, roots, q)
 		up(func() {

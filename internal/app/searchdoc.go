@@ -158,14 +158,17 @@ func (a *App) fillSearchDoc(d *docs.Doc) {
 	if src.scope != nil {
 		scope = src.scope.Label()
 	}
-	up := a.Update
-	core.Spawn(func() {
+	type docText struct {
+		text string
+		hits []docs.SearchHit
+	}
+	core.Go(wsScope(a), func(context.Context) (docText, error) {
 		text, hits := SearchEditorText(res, q, scope, dismissed, n, diskLines(q))
-		up(func() {
-			if d.Gen.Is(gen) {
-				d.SetSearchText(text, hits)
-			}
-		})
+		return docText{text, hits}, nil
+	}, func(t docText, err error) {
+		if err == nil && d.Gen.Is(gen) { // 换工作区时 d.Gen 也作废了，err 只是提前认出来
+			d.SetSearchText(t.text, t.hits)
+		}
 	})
 }
 
@@ -208,6 +211,7 @@ func (a *App) ResearchSearchDoc(d *docs.Doc) {
 		scope = src.scope.Label()
 	}
 	up := a.Update
+	// 不用 core.Go：回主线程之后还要在这个 goroutine 里收一次内存（FreeOSMemory 不能在主线程上跑）
 	core.Spawn(func() {
 		res := search.Search(ctx, roots, q)
 		var text string

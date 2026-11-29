@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"errors"
 	"log"
 	"os"
@@ -117,38 +118,36 @@ func (a *App) dialPane(r *Repo, p *TermPane, gen int, dir, sock string) {
 	req := a.termdReq(r, p, dir)
 	proc := a.Proc
 	sid, spawn, start := p.Sid, a.St.Settings.TermDaemon, func(sock string) error { return proc.TermdStart(proc, sock) }
-	up := a.Update
-	core.Spawn(func() {
-		res := dialSession(sock, sid, req, spawn, start)
-		up(func() {
-			if p.dial != d || !p.gen.Is(gen) { // 连上之前关掉 / 重新启动了
-				if c := res.conn; c != nil {
-					if d.drop == dropDetach && !res.fresh {
-						c.Detach()
-					} else {
-						c.Kill()
-					}
+	core.Go(keepScope(a), func(context.Context) (dialResult, error) { // 不挂工作区：过期的连接要在主线程上断开 / 关掉
+		return dialSession(sock, sid, req, spawn, start), nil
+	}, func(res dialResult, _ error) {
+		if p.dial != d || !p.gen.Is(gen) { // 连上之前关掉 / 重新启动了
+			if c := res.conn; c != nil {
+				if d.drop == dropDetach && !res.fresh {
+					c.Detach()
+				} else {
+					c.Kill()
 				}
-				return
 			}
-			p.dial = nil
-			switch {
-			case res.err != nil:
-				log.Printf("终端后台进程：%v", res.err)
-				a.Toast = i18n.T("终端后台进程没起来，这次用普通终端")
-				p.Sid = ""
-				a.startLocal(r, p, gen, dir)
-			case res.conn == nil:
-				p.Sid = ""
-				a.startLocal(r, p, gen, dir)
-			default:
-				a.attachPane(r, p, gen, dir, res)
-			}
-			if res.lost && res.err == nil {
-				a.Toast = i18n.T("上次的终端会话不在了，开了新的")
-			}
-			a.runReady(p)
-		})
+			return
+		}
+		p.dial = nil
+		switch {
+		case res.err != nil:
+			log.Printf("终端后台进程：%v", res.err)
+			a.Toast = i18n.T("终端后台进程没起来，这次用普通终端")
+			p.Sid = ""
+			a.startLocal(r, p, gen, dir)
+		case res.conn == nil:
+			p.Sid = ""
+			a.startLocal(r, p, gen, dir)
+		default:
+			a.attachPane(r, p, gen, dir, res)
+		}
+		if res.lost && res.err == nil {
+			a.Toast = i18n.T("上次的终端会话不在了，开了新的")
+		}
+		a.runReady(p)
 	})
 }
 
@@ -245,7 +244,7 @@ func (a *App) killSaved(sid string) {
 	if sid == "" || sock == "" {
 		return
 	}
-	core.Spawn(func() {
+	core.Spawn(func() { // 只管关掉，不回主线程
 		if termd.Ping(sock) != nil {
 			return
 		}
@@ -291,7 +290,7 @@ func (a *App) TermdStatus(redraw func()) TermdState {
 	}
 	if time.Since(m.at) > 2*time.Second && !m.asking && redraw != nil {
 		m.asking = true
-		core.Spawn(func() {
+		core.Spawn(func() { // 结果记在包级的 termdSeen 里，变了才调 redraw（可能是设置窗口的），不一定回这个窗口的主线程
 			st := askTermd(sock)
 			m.Lock()
 			changed := st != m.st
@@ -341,20 +340,20 @@ func (a *App) StopTermDaemon() {
 		a.Toast = i18n.T("终端后台进程里没有会话")
 		return
 	}
-	up := a.Update
 	a.Ask(i18n.T("停止终端后台进程？"),
 		i18n.Tn("后台里的 %d 个 shell（%d 个还在跑命令）会被挂断（SIGHUP），开着的终端格会显示已退出。", st.Total, st.Busy),
 		i18n.T("停止"), func() {
-			core.Spawn(func() {
+			// 用户确认过的操作：换了工作区也照样报结果
+			core.Go(keepScope(a), func(context.Context) (int, error) {
 				n, err := termd.Killall(sock)
 				forgetTermd()
-				up(func() {
-					if err != nil {
-						a.Toast = i18n.Tf("停止失败：%v", err)
-						return
-					}
-					a.Toast = i18n.Tn("挂断了 %d 个 shell", n)
-				})
+				return n, err
+			}, func(n int, err error) {
+				if err != nil {
+					a.Toast = i18n.Tf("停止失败：%v", err)
+					return
+				}
+				a.Toast = i18n.Tn("挂断了 %d 个 shell", n)
 			})
 		})
 }

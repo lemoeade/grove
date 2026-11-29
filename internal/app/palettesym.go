@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"os"
 	"slices"
 	"strings"
@@ -191,16 +192,17 @@ func (a *App) outlineOf(r *Repo, rel string) (tree *outline.Tree, loading bool) 
 		c.pending = map[olKey]bool{}
 	}
 	c.pending[k] = true
-	up := a.Update
-	core.Spawn(func() {
-		t := parseOutline(abs, rel)
-		up(func() {
-			delete(c.pending, k)
-			c.put(k, t)
-			if a.Palette.Open {
-				a.Palette.sig = "\x00" // 下一帧重算
-			}
-		})
+	core.Go(wsScope(a), func(context.Context) (*outline.Tree, error) {
+		return parseOutline(abs, rel), nil
+	}, func(t *outline.Tree, err error) {
+		delete(c.pending, k)
+		if err != nil { // 换了工作区、关了窗口：c 是原来那个工作区的，不用再放
+			return
+		}
+		c.put(k, t)
+		if a.Palette.Open {
+			a.Palette.sig = "\x00" // 下一帧重算
+		}
 	})
 	return nil, true
 }

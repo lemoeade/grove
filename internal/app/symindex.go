@@ -207,13 +207,14 @@ func (a *App) refreshSymbols() {
 	stop := new(atomic.Bool)
 	ix.building, ix.stop, ix.done, ix.total = true, stop, 0, len(jobs)
 	up := a.Update
+	// 不用 core.Go：读到一批就回主线程并进去一批，回好几次
 	core.Spawn(func() {
 		out := make(chan symResult, 64)
 		var next atomic.Int64
 		var wg sync.WaitGroup
 		for range min(symWorkers(), len(jobs)) {
 			wg.Add(1)
-			core.Spawn(func() {
+			core.Spawn(func() { // 干活的，结果交给上面汇总，不回主线程
 				defer wg.Done()
 				for !stop.Load() {
 					i := int(next.Add(1)) - 1

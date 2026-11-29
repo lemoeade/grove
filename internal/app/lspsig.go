@@ -140,32 +140,32 @@ func (a *App) lspAskSig(d *docs.Doc, reg *lspReg, tr lsp.SignatureTrigger) {
 	ctx, cancel := context.WithCancel(context.Background())
 	s.cancel = cancel
 	doc := a.lspDoc(d, reg)
-	srv, up, ws := reg.srv, a.Update, wsScope(a)
+	srv, ws := reg.srv, wsScope(a)
 	buf, dgen, cur := d.Buf, d.Gen.Count(), d.St.Cursor()
 	timeout := a.Proc.LSPSignatureTimeout
-	core.Spawn(func() {
+	core.Go(ws, func(context.Context) (lsp.SignatureHelp, error) {
 		tctx, tcancel := context.WithTimeout(ctx, timeout)
 		res, err := srv.SignatureHelp(tctx, doc, cur, tr)
 		tcancel()
-		up(func() {
-			if !ws.Alive() || !s.seq.Is(seq) {
-				return
+		return res, err
+	}, func(res lsp.SignatureHelp, err error) {
+		if !ws.Alive() || !s.seq.Is(seq) {
+			return
+		}
+		s.cancel = nil
+		cancel()
+		if d.Buf != buf || !d.Gen.Is(dgen) || buf.Version() != doc.Version || d.St.Cursor() != cur {
+			return
+		}
+		if err != nil || len(res.Signatures) == 0 {
+			if s.explicit && !s.has && err == nil {
+				a.Toast = i18n.T("这里没有签名信息")
 			}
-			s.cancel = nil
-			cancel()
-			if d.Buf != buf || !d.Gen.Is(dgen) || buf.Version() != doc.Version || d.St.Cursor() != cur {
-				return
-			}
-			if err != nil || len(res.Signatures) == 0 {
-				if s.explicit && !s.has && err == nil {
-					a.Toast = i18n.T("这里没有签名信息")
-				}
-				a.lspCloseSig()
-				return
-			}
-			s.res, s.has, s.srv = res, true, srv.Name()
-			a.lspShowSig(d)
-		})
+			a.lspCloseSig()
+			return
+		}
+		s.res, s.has, s.srv = res, true, srv.Name()
+		a.lspShowSig(d)
 	})
 }
 

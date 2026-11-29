@@ -1,6 +1,8 @@
 package app
 
 import (
+	"context"
+
 	"github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/core"
@@ -38,20 +40,19 @@ func (a *App) CompareCommits(r *Repo, from, to git.Commit) {
 	cp := &Compare{From: from, To: to, Loading: true, Open: true}
 	keepHistSel(r, func() { h.Compare = cp })
 	a.HistList.ScrollTo(1, ui.Start)
-	up := a.Update
-	core.Spawn(func() {
-		fs, err := git.DiffFiles(r.ctx, r.Root, from.Hash, to.Hash)
-		up(func() {
-			if h.Compare != cp || r.gone() { // 读的时候清掉了、又比了别的
-				return
-			}
-			if err != nil {
-				keepHistSel(r, func() { h.Compare = nil })
-				a.Fail(i18n.T("比较提交失败"), err)
-				return
-			}
-			keepHistSel(r, func() { cp.Files, cp.Loading = fs, false })
-		})
+	root := r.Root
+	core.Go(repoScope(a, r), func(ctx context.Context) ([]git.Change, error) {
+		return git.DiffFiles(ctx, root, from.Hash, to.Hash)
+	}, func(fs []git.Change, err error) {
+		if h.Compare != cp || r.gone() { // 读的时候清掉了、又比了别的
+			return
+		}
+		if err != nil {
+			keepHistSel(r, func() { h.Compare = nil })
+			a.Fail(i18n.T("比较提交失败"), err)
+			return
+		}
+		keepHistSel(r, func() { cp.Files, cp.Loading = fs, false })
 	})
 }
 

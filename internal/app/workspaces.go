@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"slices"
@@ -179,19 +180,18 @@ func (a *App) chooseWorkspace(opts mygo.OpenDialogOptions, newWin bool) {
 	if a.WsPath == "" {
 		opts.DefaultPath, _ = os.UserHomeDir()
 	}
-	up, open := a.Update, a.OpenDialog
-	core.Spawn(func() {
-		paths, err := open(opts)
+	open := a.OpenDialog
+	core.Go(wsScope(a), func(context.Context) ([]string, error) {
+		return open(opts)
+	}, func(paths []string, err error) {
 		if err != nil || len(paths) == 0 {
 			return
 		}
-		up(func() {
-			if newWin {
-				a.openNewWindow(paths[0])
-			} else {
-				a.OpenWorkspace(paths[0])
-			}
-		})
+		if newWin {
+			a.openNewWindow(paths[0])
+		} else {
+			a.OpenWorkspace(paths[0])
+		}
 	})
 }
 

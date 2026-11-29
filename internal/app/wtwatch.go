@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"slices"
 
 	"github.com/lemoeade/grove/internal/core"
@@ -53,8 +54,9 @@ func (a *App) syncWtWatch(r *Repo) {
 		}
 		e := &wtWatcher{}
 		r.wtWatch[p] = e
-		up := a.Update
-		core.Spawn(func() {
+		up := a.Update // 监听的回调也用它
+		// 不挂仓库的 scope：开好了却已经停掉的监听要在主线程上认出来、关掉
+		core.Go(keepScope(a), func(context.Context) (*watch.Watcher, error) {
 			onChange := func(watch.Change) {
 				up(func() {
 					if !e.stop {
@@ -69,19 +71,18 @@ func (a *App) syncWtWatch(r *Repo) {
 					}
 				})
 			}
-			w, err := watch.StartTree(p, onChange, onStop)
-			up(func() {
-				switch {
-				case err != nil:
-					if !e.stop {
-						a.Log(r, i18n.T("工作树的监听停了"), p+"\n"+err.Error(), false)
-					}
-				case e.stop:
-					core.Spawn(func() { w.Close() })
-				default:
-					e.w = w
+			return watch.StartTree(p, onChange, onStop)
+		}, func(w *watch.Watcher, err error) {
+			switch {
+			case err != nil:
+				if !e.stop {
+					a.Log(r, i18n.T("工作树的监听停了"), p+"\n"+err.Error(), false)
 				}
-			})
+			case e.stop:
+				core.Spawn(func() { w.Close() }) // 只管关掉：Close 要等监听的 goroutine 退出
+			default:
+				e.w = w
+			}
 		})
 	}
 }
@@ -98,7 +99,7 @@ func (e *wtWatcher) close() {
 	e.stop = true
 	if e.w != nil {
 		w := e.w
-		core.Spawn(func() { w.Close() })
+		core.Spawn(func() { w.Close() }) // 只管关掉，不回主线程
 		e.w = nil
 	}
 }
@@ -133,14 +134,13 @@ func (a *App) reloadWtInfo(r *Repo, path string) {
 		a.loadWtInfo(r)
 		return
 	}
-	w, gen, base, ctx, up := r.Worktrees[i], r.wtGen.Count(), wtBase(r), r.ctx, a.Update
-	core.Spawn(func() {
-		info := wtInfo(ctx, r.Root, base, w.Worktree)
-		up(func() {
-			if r.wtGen.Is(gen) && !r.gone() && r.WtInfo != nil {
-				r.WtInfo[w.Path] = info
-			}
-		})
+	w, gen, base, root := r.Worktrees[i], r.wtGen.Count(), wtBase(r), r.Root
+	core.Go(repoScope(a, r), func(ctx context.Context) (*WtInfo, error) {
+		return wtInfo(ctx, root, base, w.Worktree), nil
+	}, func(info *WtInfo, err error) {
+		if err == nil && r.wtGen.Is(gen) && !r.gone() && r.WtInfo != nil { // err 只会是仓库移除了（scope 取消）
+			r.WtInfo[w.Path] = info
+		}
 	})
 }
 

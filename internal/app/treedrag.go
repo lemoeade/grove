@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -371,8 +372,12 @@ func (a *App) DropFiles(paths []string, r *Repo, dir string) {
 // （dup 时换个名字：粘贴、创建副本，见 freeName）；第一个失败就停下报错。复制好的记进 Files.Extra（ls-files 列出来之前也看得见）。
 func (a *App) copyAll(r *Repo, srcs []string, dir string, dup bool) {
 	root := r.Root
-	up := a.Update
-	core.Spawn(func() {
+	type copied struct {
+		done  []string
+		isDir []bool
+	}
+	// 写操作：不随仓库、工作区取消，复制了的照样记日志、记撤销
+	core.Go(keepScope(a), func(context.Context) (copied, error) {
 		var done []string
 		var isDir []bool
 		var err error
@@ -389,21 +394,22 @@ func (a *App) copyAll(r *Repo, srcs []string, dir string, dup bool) {
 			}
 			done, isDir = append(done, rel), append(isDir, d)
 		}
-		up(func() {
-			if r.Files.Extra == nil {
-				r.Files.Extra = map[string]bool{}
-			}
-			for i, rel := range done {
-				a.Log(r, i18n.Tf("复制 %s → %s", srcs[i], rel), "", false)
-				r.Files.Extra[rel] = isDir[i]
-			}
-			if err != nil {
-				a.Log(r, i18n.Tf("复制 %s → %s", srcs[len(done)], placeName(dir)), err.Error(), true)
-				a.Fail(i18n.T("没能复制"), err)
-			}
-			a.pushUndo(FileOp{Repo: r, Kind: OpCreate, To: done, Label: copyLabel(srcs[:len(done)], dir)})
-			a.landed(r, dir, done)
-		})
+		return copied{done, isDir}, err
+	}, func(c copied, err error) {
+		done, isDir := c.done, c.isDir
+		if r.Files.Extra == nil {
+			r.Files.Extra = map[string]bool{}
+		}
+		for i, rel := range done {
+			a.Log(r, i18n.Tf("复制 %s → %s", srcs[i], rel), "", false)
+			r.Files.Extra[rel] = isDir[i]
+		}
+		if err != nil {
+			a.Log(r, i18n.Tf("复制 %s → %s", srcs[len(done)], placeName(dir)), err.Error(), true)
+			a.Fail(i18n.T("没能复制"), err)
+		}
+		a.pushUndo(FileOp{Repo: r, Kind: OpCreate, To: done, Label: copyLabel(srcs[:len(done)], dir)})
+		a.landed(r, dir, done)
 	})
 }
 

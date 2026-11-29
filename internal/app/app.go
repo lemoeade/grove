@@ -452,6 +452,10 @@ func wsScope(a *App) core.Scope { return core.Scope{Ctx: a.ctx, Up: a.Update} }
 // repoScope 是挂在仓库 r 上的后台活儿：r 移除、换工作区、关窗口之后作废。在主线程上取。
 func repoScope(a *App, r *Repo) core.Scope { return core.Scope{Ctx: r.ctx, Up: a.Update} }
 
+// keepScope 是不作废的后台活儿：只回主线程，不随仓库、工作区取消（写操作做完照样要记日志、报错，
+// 结果里有要收拾的连接，或者 apply 自己会认出过期）。要取消 work 的在 work 里用自己的 ctx。在主线程上取。
+func keepScope(a *App) core.Scope { return core.Scope{Up: a.Update} }
+
 // newApp 是窗口 w 里工作区 wsPath（仓库 roots）刚打开的样子：仓库列表、上次的当前仓库和展开状态、布局。
 // 加进来和移除的仓库按工作区记在会话里；会话里没有的（老版本的 state.json）用 st 顶层的。
 // wsPath 为空是空工作区：没有仓库，也没有会话。

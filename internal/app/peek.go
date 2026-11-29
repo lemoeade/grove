@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"errors"
 	"os"
 	"sync/atomic"
@@ -203,23 +204,24 @@ func (a *App) PeekStage() {
 		return
 	}
 	label := i18n.T("暂存这一块")
-	up := a.Update
-	core.Spawn(func() {
+	// 不挂仓库的 scope：读不到要照样报错；仓库移除了的话 runOp 自己不排（enqueue 认 gone），和原来一样
+	core.Go(keepScope(a), func(context.Context) ([2][]byte, error) {
 		head := git.Blob(r.Root, "HEAD", d.Rel)
 		disk, err := os.ReadFile(d.Abs)
-		up(func() {
-			if err != nil {
-				a.Fail(label, err)
-				return
-			}
-			to, ok := git.ReplaceLines(head, h.OldStart, h.OldEnd, disk, h.NewStart, h.NewEnd)
-			patch := git.HunkPatch(d.Rel, head, to)
-			if !ok || patch == "" {
-				a.Fail(label, errors.New(i18n.T("这一块已经和磁盘上的对不上了，等 diff 重读后再试")))
-				return
-			}
-			a.runOp(r, label, patch, i18n.Tf("（%s 第 %d 行起的一块）", d.Rel, h.NewStart+1), nil, "apply", "--cached", "-")
-		})
+		return [2][]byte{head, disk}, err
+	}, func(got [2][]byte, err error) {
+		head, disk := got[0], got[1]
+		if err != nil {
+			a.Fail(label, err)
+			return
+		}
+		to, ok := git.ReplaceLines(head, h.OldStart, h.OldEnd, disk, h.NewStart, h.NewEnd)
+		patch := git.HunkPatch(d.Rel, head, to)
+		if !ok || patch == "" {
+			a.Fail(label, errors.New(i18n.T("这一块已经和磁盘上的对不上了，等 diff 重读后再试")))
+			return
+		}
+		a.runOp(r, label, patch, i18n.Tf("（%s 第 %d 行起的一块）", d.Rel, h.NewStart+1), nil, "apply", "--cached", "-")
 	})
 }
 

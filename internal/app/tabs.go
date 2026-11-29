@@ -351,6 +351,7 @@ func (a *App) readDoc(d *docs.Doc, fresh bool) {
 			up(f)
 		}
 	}
+	// 下面几个不用 core.Go：结果要先试着交给在等的主线程（hand），文件、版本放上之后还要接着读对比基准再回一次
 	switch d.Kind {
 	case docs.File:
 		core.Spawn(func() {
@@ -740,23 +741,22 @@ func (a *App) ChooseFiles() {
 	if r := a.Current(); r != nil {
 		dir = r.Root
 	}
-	up, win, open := a.Update, a.Win, a.OpenDialog
-	core.Spawn(func() {
-		paths, err := open(mygo.OpenDialogOptions{
+	win, open := a.Win, a.OpenDialog
+	core.Go(wsScope(a), func(context.Context) ([]string, error) {
+		return open(mygo.OpenDialogOptions{
 			Parent:      win,
 			Title:       i18n.T("打开文件"),
 			ButtonLabel: i18n.T("打开"),
 			DefaultPath: dir,
 			Multiple:    true,
 		})
+	}, func(paths []string, err error) {
 		if err != nil || len(paths) == 0 {
 			return
 		}
-		up(func() {
-			for _, p := range paths {
-				a.OpenPath(p)
-			}
-		})
+		for _, p := range paths {
+			a.OpenPath(p)
+		}
 	})
 }
 
@@ -826,6 +826,7 @@ func (a *App) syncFile(r *Repo, d *docs.Doc) {
 	mtime, size0, sum, big, enc := d.Mtime, d.Size, d.BaseSum, d.Big, d.Enc
 	noBase := big || d.Hex // 十六进制的不和 HEAD 对比
 	up := a.Update
+	// 不用 core.Go：都没变时不回主线程（每次刷新每个标签都跑，core.Go 总要回一次、多画一帧）
 	core.Spawn(func() {
 		mt, size, err := docs.Stat(abs)
 		if err != nil {

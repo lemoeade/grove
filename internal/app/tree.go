@@ -260,6 +260,7 @@ func (a *App) LoadFiles(r *Repo) {
 	ls, maxScan := a.Proc.LsFiles, files.MaxEmptyScan
 	a.readyAsk(r, readyTree)
 	t0 := time.Now()
+	// 不用 core.Go：回主线程两次（先贴文件列表，再补空目录）
 	core.Spawn(func() {
 		var paths, dirs, ignored, cands []string
 		var err error

@@ -343,14 +343,17 @@ func (a *App) lintFrom(sn lintSnap, manual bool) {
 	run := strings.ReplaceAll(cmd, "{file}", ShellQuote(d.Abs))
 	run = strings.ReplaceAll(run, "{dir}", ShellQuote(dir))
 	r := a.RepoOf(d)
-	ctx := context.Background()
+	s := keepScope(a) // 仓库外的文件：没有会取消的 ctx
 	if r != nil {
-		ctx = r.ctx
+		s = repoScope(a, r)
 	}
 	shell, title, root := a.shell(), i18n.Tf("检查 %s", d.Title)+" · $ "+run, d.Root
 	timeout := a.Proc.LintTimeout // 包级开关在主线程上读好（测试会改它，后台 goroutine 不碰）
-	up := a.Update
-	core.Spawn(func() {
+	type lintRun struct {
+		res toolRun
+		ps  []Problem
+	}
+	core.Go(s, func(ctx context.Context) (lintRun, error) {
 		res := runTool(ctx, shell, base, run, "", timeout)
 		ps := ParseProblems(res.stdout+"\n"+res.stderr, base)
 		ps = slices.DeleteFunc(ps, func(q Problem) bool { // 认错了的行（“zsh:1: …”这种）：文件不在就不算
@@ -363,32 +366,34 @@ func (a *App) lintFrom(sn lintSnap, manual bool) {
 				ps[i].Root, ps[i].Rel = "", filepath.ToSlash(ps[i].Abs())
 			}
 		}
-		up(func() {
-			delete(p.jobs, k)
-			if res.canceled || k.root != "" && a.RepoFor(k.root) == nil { // 跑的时候仓库移出了列表、换了工作区
-				return
-			}
-			if msg := lintFailure(res, ps, timeout); msg != "" {
-				if manual || !p.warned[lang] {
-					if p.warned == nil {
-						p.warned = map[string]bool{}
-					}
-					p.warned[lang] = true
-					detail := res.stderr
-					if detail == "" {
-						detail = strings.TrimSpace(res.stdout)
-					}
-					a.Log(r, title, detail, true)
-					a.Toast = msg
+		return lintRun{res, ps}, nil
+	}, func(lr lintRun, err error) {
+		res, ps := lr.res, lr.ps
+		delete(p.jobs, k)
+		// err 是跑的时候仓库移除了（scope 取消）
+		if err != nil || res.canceled || k.root != "" && a.RepoFor(k.root) == nil { // 跑的时候仓库移出了列表、换了工作区
+			return
+		}
+		if msg := lintFailure(res, ps, timeout); msg != "" {
+			if manual || !p.warned[lang] {
+				if p.warned == nil {
+					p.warned = map[string]bool{}
 				}
-			} else {
-				delete(p.warned, lang)
-				a.setProblems(k, ps, sn)
+				p.warned[lang] = true
+				detail := res.stderr
+				if detail == "" {
+					detail = strings.TrimSpace(res.stdout)
+				}
+				a.Log(r, title, detail, true)
+				a.Toast = msg
 			}
-			if j := job.again; j != nil && CanLint(j.d) {
-				a.lintFrom(*j, false)
-			}
-		})
+		} else {
+			delete(p.warned, lang)
+			a.setProblems(k, ps, sn)
+		}
+		if j := job.again; j != nil && CanLint(j.d) {
+			a.lintFrom(*j, false)
+		}
 	})
 }
 

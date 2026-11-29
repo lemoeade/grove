@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"slices"
 	"strings"
 
@@ -100,36 +101,37 @@ func (a *App) DeleteBranch(r *Repo, b git.Branch) {
 	if b.Remote || a.Blocked(DeleteBranchWhy(r, b)) {
 		return
 	}
-	ctx, root, up := r.ctx, r.Root, a.Update
+	root := r.Root
 	ref := "refs/heads/" + b.Name
-	core.Spawn(func() {
+	core.Go(repoScope(a, r), func(ctx context.Context) (revCounts, error) {
 		n, err := git.Count(ctx, root, ref, "--not", "HEAD")
 		local := 0
 		if err == nil {
 			local, err = git.Count(ctx, root, ref, "--not", "HEAD", "--remotes")
 		}
-		up(func() {
-			if r.gone() {
-				return
-			}
-			if err != nil {
-				a.Fail(i18n.T("数提交失败"), err)
-				return
-			}
-			var msg string
-			switch {
-			case n == 0:
-				msg = i18n.Tf("%s 上的提交都已经在当前分支里了。", b.Name)
-			case local == 0:
-				msg = i18n.Tn("%s 上有 %d 个提交不在当前分支里，都已经推送过。", b.Name, n)
-			default:
-				msg = i18n.Tn("%s 上有 %d 个提交不在当前分支里，其中 %d 个没推送过，删掉后只能从 reflog 找回。", b.Name, n, local)
-			}
-			if b.Upstream != "" {
-				msg += i18n.Tf("远程上的 %s 不会删。", b.Upstream)
-			}
-			a.AskDanger(a.inRepo(r, i18n.Tf("删除分支 %s？", b.Name)), msg, i18n.T("删除分支"), func() { a.deleteBranch(r, b.Name, false) })
-		})
+		return revCounts{n: n, local: local}, err
+	}, func(c revCounts, err error) {
+		n, local := c.n, c.local
+		if r.gone() {
+			return
+		}
+		if err != nil {
+			a.Fail(i18n.T("数提交失败"), err)
+			return
+		}
+		var msg string
+		switch {
+		case n == 0:
+			msg = i18n.Tf("%s 上的提交都已经在当前分支里了。", b.Name)
+		case local == 0:
+			msg = i18n.Tn("%s 上有 %d 个提交不在当前分支里，都已经推送过。", b.Name, n)
+		default:
+			msg = i18n.Tn("%s 上有 %d 个提交不在当前分支里，其中 %d 个没推送过，删掉后只能从 reflog 找回。", b.Name, n, local)
+		}
+		if b.Upstream != "" {
+			msg += i18n.Tf("远程上的 %s 不会删。", b.Upstream)
+		}
+		a.AskDanger(a.inRepo(r, i18n.Tf("删除分支 %s？", b.Name)), msg, i18n.T("删除分支"), func() { a.deleteBranch(r, b.Name, false) })
 	})
 }
 
@@ -139,27 +141,26 @@ func (a *App) DeleteRemoteBranch(r *Repo, b git.Branch) {
 		return
 	}
 	remote, branch := splitRemote(r, b.Name)
-	ctx, root, up := r.ctx, r.Root, a.Update
-	core.Spawn(func() {
-		n, err := git.Count(ctx, root, "refs/remotes/"+b.Name, "--not", "HEAD")
-		up(func() {
-			if r.gone() {
-				return
-			}
-			if err != nil {
-				a.Fail(i18n.T("数提交失败"), err)
-				return
-			}
-			msg := i18n.Tf("会在 %s 上删掉分支 %s，别人抓取后也就没了。", remote, branch)
-			if n > 0 {
-				msg += i18n.Tn("上面有 %d 个提交不在当前分支里。", n)
-			}
-			if i := slices.IndexFunc(r.Branches, func(x git.Branch) bool { return !x.Remote && x.Upstream == b.Name }); i >= 0 {
-				msg += i18n.Tf("本地分支 %s 留着，只是没了上游。", r.Branches[i].Name)
-			}
-			a.AskDanger(a.inRepo(r, i18n.Tf("删除远程分支 %s？", b.Name)), msg, i18n.T("删除远程分支"), func() {
-				a.RunOp(r, i18n.Tf("删除远程分支 %s", b.Name), "push", remote, "--delete", "refs/heads/"+branch)
-			})
+	root := r.Root
+	core.Go(repoScope(a, r), func(ctx context.Context) (int, error) {
+		return git.Count(ctx, root, "refs/remotes/"+b.Name, "--not", "HEAD")
+	}, func(n int, err error) {
+		if r.gone() {
+			return
+		}
+		if err != nil {
+			a.Fail(i18n.T("数提交失败"), err)
+			return
+		}
+		msg := i18n.Tf("会在 %s 上删掉分支 %s，别人抓取后也就没了。", remote, branch)
+		if n > 0 {
+			msg += i18n.Tn("上面有 %d 个提交不在当前分支里。", n)
+		}
+		if i := slices.IndexFunc(r.Branches, func(x git.Branch) bool { return !x.Remote && x.Upstream == b.Name }); i >= 0 {
+			msg += i18n.Tf("本地分支 %s 留着，只是没了上游。", r.Branches[i].Name)
+		}
+		a.AskDanger(a.inRepo(r, i18n.Tf("删除远程分支 %s？", b.Name)), msg, i18n.T("删除远程分支"), func() {
+			a.RunOp(r, i18n.Tf("删除远程分支 %s", b.Name), "push", remote, "--delete", "refs/heads/"+branch)
 		})
 	})
 }

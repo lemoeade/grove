@@ -171,6 +171,7 @@ func (a *App) loadWtInfo(r *Repo) {
 	r.WtLoading = true
 	up := a.Update
 	ctx := r.ctx
+	// 不用 core.Go：回主线程之后还要在这个 goroutine 里收一次内存（FreeOSMemory 不能在主线程上跑）
 	core.Spawn(func() {
 		res := make(map[string]*WtInfo, len(wts))
 		var mu sync.Mutex
@@ -179,7 +180,7 @@ func (a *App) loadWtInfo(r *Repo) {
 		for _, w := range wts {
 			wg.Add(1)
 			sem <- struct{}{}
-			core.Spawn(func() {
+			core.Spawn(func() { // 干活的，结果交给上面汇总，不回主线程
 				defer func() { <-sem; wg.Done() }()
 				info := wtInfo(ctx, r.Root, base, w.Worktree)
 				mu.Lock()
@@ -705,23 +706,22 @@ func (a *App) PruneWorktrees(r *Repo) {
 	if r == nil || r.Plain {
 		return
 	}
-	up := a.Update
-	core.Spawn(func() {
-		list, err := git.PruneList(r.ctx, r.Root)
-		up(func() {
-			if r.gone() {
-				return
-			}
-			if err != nil {
-				a.Fail(i18n.T("清理工作树失败"), err)
-				return
-			}
-			if len(list) == 0 {
-				a.Toast = i18n.T("没有失效的工作树")
-				return
-			}
-			a.Ask(i18n.Tn("清理 %d 个失效的工作树？", len(list)), i18n.Tf("它们的目录已经不在了，清掉的只是 .git/worktrees 里的记录：\n\n%s", strings.Join(list, "\n")),
-				i18n.T("清理"), func() { a.RunOp(r, i18n.T("清理工作树"), "worktree", "prune", "-v") })
-		})
+	root := r.Root
+	core.Go(repoScope(a, r), func(ctx context.Context) ([]string, error) {
+		return git.PruneList(ctx, root)
+	}, func(list []string, err error) {
+		if r.gone() {
+			return
+		}
+		if err != nil {
+			a.Fail(i18n.T("清理工作树失败"), err)
+			return
+		}
+		if len(list) == 0 {
+			a.Toast = i18n.T("没有失效的工作树")
+			return
+		}
+		a.Ask(i18n.Tn("清理 %d 个失效的工作树？", len(list)), i18n.Tf("它们的目录已经不在了，清掉的只是 .git/worktrees 里的记录：\n\n%s", strings.Join(list, "\n")),
+			i18n.T("清理"), func() { a.RunOp(r, i18n.T("清理工作树"), "worktree", "prune", "-v") })
 	})
 }

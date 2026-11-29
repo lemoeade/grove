@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"errors"
 	"slices"
 	"strings"
@@ -164,21 +165,19 @@ func (a *App) EnsureBlame(d *docs.Doc) {
 		return
 	}
 	d.BlameLoading = true
-	root, commit, rel, ctx := r.Root, d.Commit, d.Rel, r.ctx
-	up := a.Update
-	core.Spawn(func() {
-		b, err := git.ReadBlame(ctx, root, commit, rel)
-		up(func() {
-			d.BlameLoading = false
-			if r.gone() || !a.wantBlame(d) || errors.Is(err, git.ErrCanceled) {
-				return
-			}
-			if err != nil {
-				d.Blame, d.BlameErr = nil, blameErrText(err)
-				return
-			}
-			d.Blame, d.BlameErr = b, ""
-		})
+	root, commit, rel := r.Root, d.Commit, d.Rel
+	core.Go(repoScope(a, r), func(ctx context.Context) (*git.Blame, error) {
+		return git.ReadBlame(ctx, root, commit, rel)
+	}, func(b *git.Blame, err error) {
+		d.BlameLoading = false
+		if r.gone() || !a.wantBlame(d) || errors.Is(err, git.ErrCanceled) {
+			return
+		}
+		if err != nil {
+			d.Blame, d.BlameErr = nil, blameErrText(err)
+			return
+		}
+		d.Blame, d.BlameErr = b, ""
 	})
 }
 

@@ -66,17 +66,22 @@ func (a *App) nextOp(r *Repo) {
 	up := a.Update
 	o.ask = a.askRegister(r, r.Name, up)
 	env := append(askEnv(o.ask), o.env...) // 交互式变基的 GIT_SEQUENCE_EDITOR 之类接在后面
-	core.Spawn(func() {
+	type opRun struct {
+		out   string
+		locks []string
+	}
+	// 不挂仓库的 scope：命令按自己的 ctx（r.ctx 底下的）取消，跑完 opDone 总要跑（仓库没了也在输出栏记一笔、接着收拾）
+	core.Go(keepScope(a), func(context.Context) (opRun, error) {
 		out, err := git.RunOpKeep(ctx, r.Root, o.input, env, o.ask.keep, o.args...)
 		cancel()
 		var locks []string
 		if errors.Is(err, git.ErrCanceled) {
 			locks = git.StaleLocks(r.Root)
 		}
-		up(func() {
-			a.askDone(o.ask)
-			a.opDone(r, o, out, err, locks)
-		})
+		return opRun{out, locks}, err
+	}, func(res opRun, err error) {
+		a.askDone(o.ask)
+		a.opDone(r, o, res.out, err, res.locks)
 	})
 }
 

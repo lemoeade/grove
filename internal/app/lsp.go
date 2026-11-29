@@ -1147,12 +1147,12 @@ func (a *App) lspDefinition(d *docs.Doc, off int) bool {
 		return false
 	}
 	doc := a.lspDoc(d, reg)
-	srv, up, ws := reg.srv, a.Update, wsScope(a)
+	srv, ws := reg.srv, wsScope(a)
 	buf, dgen, cur, root := d.Buf, d.Gen.Count(), d.St.Cursor(), d.Root
 	r := a.RepoFor(root)
 	seq := a.lsps.defSeq.Next()
 	timeout := a.Proc.LSPTimeout
-	core.Spawn(func() {
+	core.Go(ws, func(context.Context) (lspDef, error) {
 		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		res, err := srv.Definition(ctx, doc, off)
 		cancel()
@@ -1160,21 +1160,28 @@ func (a *App) lspDefinition(d *docs.Doc, off int) bool {
 		if err == nil {
 			ts = lspTargets(res)
 		}
-		up(func() {
-			if !ws.Alive() || !a.lsps.defSeq.Is(seq) {
-				return
-			}
-			if !d.Gen.Is(dgen) || d.Buf != buf || buf.Version() != doc.Version || d.St.Cursor() != cur || root != "" && a.RepoFor(root) != r {
-				return // 等的时候改了、换了、移走了：这次作废
-			}
-			if err != nil || len(ts) == 0 {
-				a.goToDefinitionByName(d, off)
-				return
-			}
-			a.lspJump(d, off, ts, res.Encoding)
-		})
+		return lspDef{res, ts}, err
+	}, func(got lspDef, err error) {
+		res, ts := got.res, got.ts
+		if !ws.Alive() || !a.lsps.defSeq.Is(seq) {
+			return
+		}
+		if !d.Gen.Is(dgen) || d.Buf != buf || buf.Version() != doc.Version || d.St.Cursor() != cur || root != "" && a.RepoFor(root) != r {
+			return // 等的时候改了、换了、移走了：这次作废
+		}
+		if err != nil || len(ts) == 0 {
+			a.goToDefinitionByName(d, off)
+			return
+		}
+		a.lspJump(d, off, ts, res.Encoding)
 	})
 	return true
+}
+
+// lspDef 是后台问到的定义和读成行列的位置。
+type lspDef struct {
+	res lsp.Definition
+	ts  []lspTarget
 }
 
 // lspTargets 把定义的位置读成行列（后台）：同一个文件只读一次，超过 lspMaxBytes 的不读（列按字符数近似）；去重，最多 lspMaxTargets 处。
@@ -1337,9 +1344,9 @@ func (a *App) LSPHover(d *docs.Doc, off int, then func(*Hover)) *Hover {
 		a.lsps.hoverWait = map[lspHoverKey]bool{}
 	}
 	a.lsps.hoverWait[key] = true
-	srv, up, ws, dgen, name := reg.srv, a.Update, wsScope(a), d.Gen.Count(), reg.name
+	srv, ws, dgen, name := reg.srv, wsScope(a), d.Gen.Count(), reg.name
 	timeout := a.Proc.LSPTimeout
-	core.Spawn(func() {
+	core.Go(ws, func(context.Context) (*Hover, error) {
 		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		res, err := srv.Hover(ctx, doc, off)
 		cancel()
@@ -1352,23 +1359,23 @@ func (a *App) LSPHover(d *docs.Doc, off int, then func(*Hover)) *Hover {
 				}
 			}
 		}
-		up(func() {
-			if !ws.Alive() {
-				return
-			}
-			delete(a.lsps.hoverWait, key)
-			if err != nil && !errors.Is(err, lsp.ErrUnsupported) {
-				return // 超时、没就绪：不记，下次再问
-			}
-			a.lsps.hovers = append(a.lsps.hovers, lspHoverHit{key, h})
-			if n := len(a.lsps.hovers); n > lspHoverCache {
-				a.lsps.hovers = slices.Delete(a.lsps.hovers, 0, n-lspHoverCache)
-			}
-			if then == nil || h == nil || a.lsps.hoverWant != key || !d.Gen.Is(dgen) || d.Buf != key.buf || d.Buf.Version() != key.ver {
-				return
-			}
-			then(h)
-		})
+		return h, err
+	}, func(h *Hover, err error) {
+		if !ws.Alive() {
+			return
+		}
+		delete(a.lsps.hoverWait, key)
+		if err != nil && !errors.Is(err, lsp.ErrUnsupported) {
+			return // 超时、没就绪：不记，下次再问
+		}
+		a.lsps.hovers = append(a.lsps.hovers, lspHoverHit{key, h})
+		if n := len(a.lsps.hovers); n > lspHoverCache {
+			a.lsps.hovers = slices.Delete(a.lsps.hovers, 0, n-lspHoverCache)
+		}
+		if then == nil || h == nil || a.lsps.hoverWant != key || !d.Gen.Is(dgen) || d.Buf != key.buf || d.Buf.Version() != key.ver {
+			return
+		}
+		then(h)
 	})
 	return nil
 }

@@ -149,28 +149,32 @@ func (a *App) formatDoc(d *docs.Doc, then func(res formatOutcome, msg string)) {
 	}
 	shell, title := a.shell(), i18n.Tf("格式化 %s", d.Title)
 	timeout := a.Proc.FormatTimeout // 包级开关在主线程上读好（测试会改它，后台 goroutine 不碰）
-	up := a.Update
-	core.Spawn(func() {
+	// 不挂仓库的 scope：apply 总要跑（清 Formatting、调 then），仓库移除了 runFormatter 自己按 ctx 停下报出来，和原来一样
+	core.Go(keepScope(a), func(context.Context) (formatRun, error) {
 		out, msg, detail := runFormatter(ctx, shell, dir, cmd, text, timeout)
-		up(func() {
-			d.Formatting = false
-			switch {
-			case a.GroupOf(d) == nil:
-				then(formatGone, "")
-			case msg != "":
-				a.Log(r, title+" · $ "+cmd, detail, true)
-				then(formatFailed, msg)
-			case d.Buf != buf || buf.Version() != ver:
-				then(formatStale, i18n.T("文件改了，没套用格式化"))
-			case out == text:
-				then(formatSame, i18n.T("已经是格式好的"))
-			default:
-				buf.Edit(docs.LineEdits(text, out)...)
-				then(formatApplied, "")
-			}
-		})
+		return formatRun{out, msg, detail}, nil
+	}, func(res formatRun, _ error) {
+		out, msg, detail := res.out, res.msg, res.detail
+		d.Formatting = false
+		switch {
+		case a.GroupOf(d) == nil:
+			then(formatGone, "")
+		case msg != "":
+			a.Log(r, title+" · $ "+cmd, detail, true)
+			then(formatFailed, msg)
+		case d.Buf != buf || buf.Version() != ver:
+			then(formatStale, i18n.T("文件改了，没套用格式化"))
+		case out == text:
+			then(formatSame, i18n.T("已经是格式好的"))
+		default:
+			buf.Edit(docs.LineEdits(text, out)...)
+			then(formatApplied, "")
+		}
 	})
 }
+
+// formatRun 是后台跑完格式化命令的结果（runFormatter 的三个返回值）。
+type formatRun struct{ out, msg, detail string }
 
 // shell 是跑格式化命令的 shell：设置里的 Shell，没设是 $SHELL。
 func (a *App) shell() string {

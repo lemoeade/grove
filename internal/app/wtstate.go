@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"slices"
 	"time"
 
@@ -167,18 +168,23 @@ func (a *App) ExpandWorktree(r *Repo, w Worktree) {
 		return
 	}
 	x.Loading = true
-	ctx, root, up := r.ctx, r.Root, a.Update
-	core.Spawn(func() {
+	root := r.Root
+	type branchFiles struct {
+		fs []git.Change
+		n  int
+	}
+	core.Go(repoScope(a, r), func(ctx context.Context) (branchFiles, error) {
 		_, fs, n, err := git.BranchFiles(ctx, root, base, w.Head)
-		up(func() {
-			if a.WtExp != x || r.gone() {
-				return
-			}
-			x.Files, x.Commits, x.Err, x.Loading = fs, n, err, false
-			if x.review && err == nil && len(fs) > 0 {
-				a.OpenDiff(r, fs[0], false)
-			}
-		})
+		return branchFiles{fs, n}, err
+	}, func(b branchFiles, err error) {
+		if a.WtExp != x || r.gone() { // scope 取消（仓库移除了）也在这里返回
+			return
+		}
+		fs, n := b.fs, b.n
+		x.Files, x.Commits, x.Err, x.Loading = fs, n, err, false
+		if x.review && err == nil && len(fs) > 0 {
+			a.OpenDiff(r, fs[0], false)
+		}
 	})
 }
 

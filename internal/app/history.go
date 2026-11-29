@@ -2,6 +2,7 @@ package app
 
 import (
 	"cmp"
+	"context"
 	"slices"
 	"strings"
 	"time"
@@ -253,78 +254,86 @@ func (a *App) LoadHistory(r *Repo, reset bool) {
 	}
 	q, hq := a.logQuery(r)
 	raw := strings.TrimSpace(a.HistQuery)
-	up := a.Update
 	a.readyAsk(r, readyHist)
 	t0 := time.Now()
-	core.Spawn(func() {
+	core.Go(repoScope(a, r), func(ctx context.Context) (histPage, error) {
 		var head string // 开着"所有分支"时提交图把泳道 0 留给它（看工作树的历史时是那个工作树的 HEAD）
 		if reset && q.All {
-			head = git.RevHash(r.ctx, r.Root, cmp.Or(q.Rev, "HEAD"))
+			head = git.RevHash(ctx, r.Root, cmp.Or(q.Rev, "HEAD"))
 		}
-		bad := hq.resolveDates(r.ctx, r.Root, &q)
-		cs, err := git.Log(r.ctx, r.Root, skip, git.LogPage, q)
+		bad := hq.resolveDates(ctx, r.Root, &q)
+		cs, err := git.Log(ctx, r.Root, skip, git.LogPage, q)
 		took := time.Since(t0)
-		up(func() {
-			if !h.gen.Is(gen) || r.gone() {
-				return
+		return histPage{head, bad, cs, took}, err
+	}, func(p histPage, err error) {
+		head, bad, cs, took := p.head, p.bad, p.cs, p.took
+		if !h.gen.Is(gen) || r.gone() {
+			return
+		}
+		a.readyStep(r, readyHist, took)
+		h.Loading, h.Loaded, h.Err = false, true, err
+		h.query, h.path, h.all, h.ref, h.BadDates, h.agent = raw, q.Path, q.All, q.Rev, bad, agent
+		if err != nil {
+			h.want = ""
+			return
+		}
+		n := len(cs)
+		if agent { // 只看 agent 写的：读一页再筛，提交不连续，和搜索一样不算提交图
+			cs = slices.DeleteFunc(cs, func(c git.Commit) bool { return c.Agent == "" })
+		}
+		if reset {
+			h.read = n
+			h.Commits = cs
+			h.Graph, h.GraphW, h.lanes = nil, 0, graph.Lanes{}
+			h.lanes.Reserve(head)
+			a.readLocal(r)
+		} else {
+			h.read += n
+			h.Commits = append(h.Commits, cs...)
+		}
+		if !agent && !q.Narrowed() && q.Path == "" && len(h.Graph) == len(h.Commits)-len(cs) {
+			// 上一页的 Lanes 接着算；汇入时会改上一页最后一行的 Edges（Graph 里存的就是那一份）
+			for _, c := range cs {
+				row := h.lanes.Next(c.Hash, c.Parents)
+				h.Graph = append(h.Graph, row)
+				h.GraphW = max(h.GraphW, row.Width())
 			}
-			a.readyStep(r, readyHist, took)
-			h.Loading, h.Loaded, h.Err = false, true, err
-			h.query, h.path, h.all, h.ref, h.BadDates, h.agent = raw, q.Path, q.All, q.Rev, bad, agent
-			if err != nil {
-				h.want = ""
-				return
-			}
-			n := len(cs)
-			if agent { // 只看 agent 写的：读一页再筛，提交不连续，和搜索一样不算提交图
-				cs = slices.DeleteFunc(cs, func(c git.Commit) bool { return c.Agent == "" })
-			}
-			if reset {
-				h.read = n
-				h.Commits = cs
-				h.Graph, h.GraphW, h.lanes = nil, 0, graph.Lanes{}
-				h.lanes.Reserve(head)
-				a.readLocal(r)
-			} else {
-				h.read += n
-				h.Commits = append(h.Commits, cs...)
-			}
-			if !agent && !q.Narrowed() && q.Path == "" && len(h.Graph) == len(h.Commits)-len(cs) {
-				// 上一页的 Lanes 接着算；汇入时会改上一页最后一行的 Edges（Graph 里存的就是那一份）
-				for _, c := range cs {
-					row := h.lanes.Next(c.Hash, c.Parents)
-					h.Graph = append(h.Graph, row)
-					h.GraphW = max(h.GraphW, row.Width())
+		}
+		h.Done = n < git.LogPage
+		// 展开着的提交不在新读的里面了（换了筛选、改写了历史）就收起；还在的不用重读文件（提交不会变）
+		if reset {
+			for hash := range h.Open {
+				if !slices.ContainsFunc(h.Commits, func(c git.Commit) bool { return c.Hash == hash }) {
+					delete(h.Open, hash)
 				}
 			}
-			h.Done = n < git.LogPage
-			// 展开着的提交不在新读的里面了（换了筛选、改写了历史）就收起；还在的不用重读文件（提交不会变）
-			if reset {
-				for hash := range h.Open {
-					if !slices.ContainsFunc(h.Commits, func(c git.Commit) bool { return c.Hash == hash }) {
-						delete(h.Open, hash)
-					}
-				}
-				if !h.Open[h.Expanded] {
-					h.Expanded = ""
-				}
-				h.syncCur()
+			if !h.Open[h.Expanded] {
+				h.Expanded = ""
 			}
-			// 选中的提交 / 文件还在就还选着它
-			if reset && selHash != "" {
-				ci := slices.IndexFunc(h.Commits, func(c git.Commit) bool { return c.Hash == selHash })
-				file := -1
-				if fs, ok := h.ShownFiles(selHash); ok && selPath != "" {
-					file = slices.IndexFunc(fs, func(c git.Change) bool { return c.Path == selPath })
-				}
-				setHistSel(r, ci, file)
+			h.syncCur()
+		}
+		// 选中的提交 / 文件还在就还选着它
+		if reset && selHash != "" {
+			ci := slices.IndexFunc(h.Commits, func(c git.Commit) bool { return c.Hash == selHash })
+			file := -1
+			if fs, ok := h.ShownFiles(selHash); ok && selPath != "" {
+				file = slices.IndexFunc(fs, func(c git.Change) bool { return c.Path == selPath })
 			}
-			if reset && selLocal != 0 {
-				setHistSel(r, LocalRow, slices.IndexFunc(h.Local, func(e history.Entry) bool { return e.T == selLocal }))
-			}
-			a.findWanted(r)
-		})
+			setHistSel(r, ci, file)
+		}
+		if reset && selLocal != 0 {
+			setHistSel(r, LocalRow, slices.IndexFunc(h.Local, func(e history.Entry) bool { return e.T == selLocal }))
+		}
+		a.findWanted(r)
 	})
+}
+
+// histPage 是后台读到的一页历史：提交图泳道 0 留给的 HEAD、认不出的日期、提交、读了多久。
+type histPage struct {
+	head string
+	bad  []string
+	cs   []git.Commit
+	took time.Duration
 }
 
 // FilesOf 是读过的提交 hash 改的文件。
@@ -425,38 +434,36 @@ func (a *App) loadCommitFiles(r *Repo, c git.Commit) {
 		h.loading = map[string]time.Time{}
 	}
 	h.loading[c.Hash] = time.Now()
-	up := a.Update
-	core.Spawn(func() {
-		fs, err := git.CommitFiles(r.ctx, r.Root, c)
-		up(func() {
-			if r.gone() {
-				return
+	core.Go(repoScope(a, r), func(ctx context.Context) ([]git.Change, error) {
+		return git.CommitFiles(ctx, r.Root, c)
+	}, func(fs []git.Change, err error) {
+		if r.gone() {
+			return
+		}
+		ci, file := histKey(r)
+		delete(h.loading, c.Hash)
+		defer h.syncCur()
+		if err != nil {
+			if h.Open[c.Hash] {
+				a.Fail(i18n.T("读提交的文件失败"), err)
 			}
-			ci, file := histKey(r)
-			delete(h.loading, c.Hash)
-			defer h.syncCur()
-			if err != nil {
-				if h.Open[c.Hash] {
-					a.Fail(i18n.T("读提交的文件失败"), err)
-				}
-				return
-			}
-			if len(h.files) >= filesCacheMax {
-				for k := range h.files {
-					if !h.Open[k] {
-						delete(h.files, k)
-					}
+			return
+		}
+		if len(h.files) >= filesCacheMax {
+			for k := range h.files {
+				if !h.Open[k] {
+					delete(h.files, k)
 				}
 			}
-			if h.files == nil {
-				h.files = map[string][]git.Change{}
-			}
-			h.files[c.Hash] = fs
-			h.syncCur()
-			if ci >= 0 {
-				setHistSel(r, ci, file)
-			}
-		})
+		}
+		if h.files == nil {
+			h.files = map[string][]git.Change{}
+		}
+		h.files[c.Hash] = fs
+		h.syncCur()
+		if ci >= 0 {
+			setHistSel(r, ci, file)
+		}
 	})
 }
 

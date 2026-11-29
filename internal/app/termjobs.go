@@ -38,6 +38,7 @@ func (a *App) pollPids() {
 	a.pidPolling = true
 	var done atomic.Bool
 	up := a.Update
+	// 不用 core.Go：轮询，每找一次回一次主线程
 	core.Spawn(func() {
 		for i := 0; i < 20 && !done.Load(); i++ {
 			time.Sleep(150 * time.Millisecond)

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -194,23 +195,23 @@ func (a *App) ExportSettings(parent *mygo.Window) {
 		def = filepath.Join(home, "Downloads", def)
 	}
 	data := SettingsExport(a.St.Settings, time.Now())
-	up, save := a.Update, a.SaveDialog
-	core.Spawn(func() {
-		path, err := save(mygo.SaveDialogOptions{Parent: parent, Title: i18n.T("导出设置"), DefaultPath: def, ButtonLabel: i18n.T("导出"),
+	save := a.SaveDialog
+	// 不挂工作区：面板可能挂在设置窗口上，换了工作区用户选好的文件也照样写
+	core.Go(keepScope(a), func(context.Context) (string, error) {
+		return save(mygo.SaveDialogOptions{Parent: parent, Title: i18n.T("导出设置"), DefaultPath: def, ButtonLabel: i18n.T("导出"),
 			Filters: []mygo.FileFilter{{Name: "JSON", Extensions: []string{"json"}}}, CreateDirectories: true})
-		up(func() {
-			switch {
-			case err != nil:
+	}, func(path string, err error) {
+		switch {
+		case err != nil:
+			a.Fail(i18n.T("没能导出设置"), err)
+		case path == "": // 取消了
+		default:
+			if err := os.WriteFile(path, data, 0o644); err != nil {
 				a.Fail(i18n.T("没能导出设置"), err)
-			case path == "": // 取消了
-			default:
-				if err := os.WriteFile(path, data, 0o644); err != nil {
-					a.Fail(i18n.T("没能导出设置"), err)
-					return
-				}
-				a.Toast = i18n.Tf("已导出到 %s", tildePath(path))
+				return
 			}
-		})
+			a.Toast = i18n.Tf("已导出到 %s", tildePath(path))
+		}
 	})
 }
 
@@ -218,26 +219,31 @@ func (a *App) ExportSettings(parent *mygo.Window) {
 // 不然整个对象当设置），宽松地读（不认识的键、类型不对的跳过、数出来），Clamp，和现在一样就只提示；不一样先问
 // （列出会改的几项、跳过了几个键），确认了整份换成它。问的卡在工作台窗口里，从设置窗口点的先把工作台窗口叫到前面。
 func (a *App) ImportSettings(parent *mygo.Window) {
-	up, open := a.Update, a.OpenDialog
-	core.Spawn(func() {
+	open := a.OpenDialog
+	type picked struct {
+		paths []string
+		data  []byte
+	}
+	// 不挂工作区：设置是全局的，面板可能挂在设置窗口上
+	core.Go(keepScope(a), func(context.Context) (picked, error) {
 		paths, err := open(mygo.OpenDialogOptions{Parent: parent, Title: i18n.T("导入设置"), ButtonLabel: i18n.T("导入"),
 			Filters: []mygo.FileFilter{{Name: "JSON", Extensions: []string{"json"}}}})
 		var data []byte
 		if err == nil && len(paths) > 0 {
 			data, err = os.ReadFile(paths[0])
 		}
-		up(func() {
-			switch {
-			case err != nil:
-				a.Fail(i18n.T("没能导入设置"), err)
-			case len(paths) == 0: // 取消了
-			default:
-				if parent != nil && a.Win != nil && parent != a.Win {
-					a.Win.Focus()
-				}
-				a.importSettings(data)
+		return picked{paths, data}, err
+	}, func(p picked, err error) {
+		switch {
+		case err != nil:
+			a.Fail(i18n.T("没能导入设置"), err)
+		case len(p.paths) == 0: // 取消了
+		default:
+			if parent != nil && a.Win != nil && parent != a.Win {
+				a.Win.Focus()
 			}
-		})
+			a.importSettings(p.data)
+		}
 	})
 }
 

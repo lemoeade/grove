@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"time"
@@ -76,8 +77,9 @@ func (a *App) countDir(r *Repo, p string, n *files.Node, old *dirInfo) {
 	a.dirInfos[k] = c
 	var rels []string
 	partial := !collectFiles(n, &rels, dirInfoCap)
-	root, up := r.Root, a.Update
-	core.Spawn(func() {
+	root := r.Root
+	// 换了工作区 a.dirInfos 是新的那张表，原来也对不上 c：scope 取消时不填和原来一样
+	core.Go(wsScope(a), func(context.Context) (DirInfo, error) {
 		info := DirInfo{Files: len(rels), Partial: partial}
 		for _, rel := range rels {
 			fi, err := os.Lstat(filepath.Join(root, filepath.FromSlash(rel)))
@@ -91,11 +93,11 @@ func (a *App) countDir(r *Repo, p string, n *files.Node, old *dirInfo) {
 				info.Mod = fi.ModTime()
 			}
 		}
-		up(func() {
-			if a.dirInfos[k] == c {
-				c.info, c.ok, c.busy = info, true, false
-			}
-		})
+		return info, nil
+	}, func(info DirInfo, err error) {
+		if err == nil && a.dirInfos[k] == c {
+			c.info, c.ok, c.busy = info, true, false
+		}
 	})
 }
 

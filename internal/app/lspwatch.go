@@ -54,7 +54,7 @@ func (a *App) lspFilesChanged(r *Repo, c watch.Change) {
 	m, root := a.lsp(), r.Root
 	dirs, full := slices.Clone(c.Dirs), c.Full || len(c.Dirs) == 0
 	since := time.Now().Add(-lspRecentScan)
-	core.Spawn(func() {
+	core.Spawn(func() { // 扫完直接交给语言服务器，不回主线程
 		changes, over := lspScanChanges(root, dirs, full, old, since)
 		if over {
 			m.ReloadRoot(root)

@@ -258,7 +258,7 @@ func (a *App) syncAgents() {
 		jobsOf = foregroundJobs
 	}
 	up, note := a.Update, a.noteAgents
-	core.Spawn(func() { ap.poll(up, jobsOf, note) })
+	core.Spawn(func() { ap.poll(up, jobsOf, note) }) // 长期轮询，回主线程好几次：不是一来一回的 core.Go
 }
 
 // stopAgents 停掉后台轮询（窗口关了）。

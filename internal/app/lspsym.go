@@ -99,9 +99,9 @@ func (a *App) lspOutlineTick(d *docs.Doc) {
 	o.inflight = true
 	seq := o.seq.Next()
 	doc := a.lspDoc(d, reg)
-	srv, up, ws, buf := reg.srv, a.Update, wsScope(a), d.Buf
+	srv, ws, buf := reg.srv, wsScope(a), d.Buf
 	timeout := a.Proc.LSPTimeout
-	core.Spawn(func() {
+	core.Go(ws, func(context.Context) (*outline.Tree, error) {
 		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		res, err := srv.DocumentSymbols(ctx, doc)
 		cancel()
@@ -109,20 +109,20 @@ func (a *App) lspOutlineTick(d *docs.Doc) {
 		if err == nil {
 			tree = outline.Build(outline.Cap(lspOutlineSymbols(res.Symbols, doc.Text)))
 		}
-		up(func() {
-			if !ws.Alive() || a.lsps.outline[buf] != o || !o.seq.Is(seq) {
-				return
-			}
-			o.inflight = false
-			if err != nil {
-				// 超时、出错、不支持：换回解析的大纲（旧的那棵对不上现在的行了），这一版不再要，改了再要
-				a.lspSetOutline(buf, nil, 0)
-				o.failed, o.hasFail = doc.Version, true
-				return
-			}
-			o.got, o.hasFail = doc.Version, false
-			a.lspSetOutline(buf, tree, doc.Version)
-		})
+		return tree, err
+	}, func(tree *outline.Tree, err error) {
+		if !ws.Alive() || a.lsps.outline[buf] != o || !o.seq.Is(seq) {
+			return
+		}
+		o.inflight = false
+		if err != nil {
+			// 超时、出错、不支持：换回解析的大纲（旧的那棵对不上现在的行了），这一版不再要，改了再要
+			a.lspSetOutline(buf, nil, 0)
+			o.failed, o.hasFail = doc.Version, true
+			return
+		}
+		o.got, o.hasFail = doc.Version, false
+		a.lspSetOutline(buf, tree, doc.Version)
 	})
 }
 
@@ -342,9 +342,9 @@ func (a *App) lspAskWsym(q string) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	w.cancel = cancel
-	seq, up, ws := w.seq.Count(), a.Update, wsScope(a)
+	seq, ws := w.seq.Count(), wsScope(a)
 	timeout := a.Proc.LSPTimeout
-	core.Spawn(func() {
+	core.Go(ws, func(context.Context) ([]lsp.WorkspaceSymbol, error) {
 		var all []lsp.WorkspaceSymbol
 		for _, s := range srvs {
 			tctx, tcancel := context.WithTimeout(ctx, timeout)
@@ -354,15 +354,15 @@ func (a *App) lspAskWsym(q string) {
 				all = append(all, res.Symbols...)
 			}
 		}
-		up(func() {
-			if !ws.Alive() || !w.seq.Is(seq) {
-				return
-			}
-			w.cancel = nil
-			cancel()
-			w.items, w.done = a.lspWsymItems(all), true
-			w.ver++
-		})
+		return all, nil
+	}, func(all []lsp.WorkspaceSymbol, _ error) {
+		if !ws.Alive() || !w.seq.Is(seq) {
+			return
+		}
+		w.cancel = nil
+		cancel()
+		w.items, w.done = a.lspWsymItems(all), true
+		w.ver++
 	})
 }
 
@@ -419,11 +419,11 @@ func (a *App) lspReferences(d *docs.Doc, off int, word string) bool {
 			}
 		}
 	}
-	srv, up, ws := reg.srv, a.Update, wsScope(a)
+	srv, ws := reg.srv, wsScope(a)
 	buf, dgen, cur := d.Buf, d.Gen.Count(), d.St.Cursor()
 	seq := a.lsps.refSeq.Next()
 	timeout := LSPRefTimeout
-	core.Spawn(func() {
+	core.Go(ws, func(context.Context) ([]lspRef, error) {
 		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		res, err := srv.References(ctx, doc, off, true)
 		cancel()
@@ -431,20 +431,20 @@ func (a *App) lspReferences(d *docs.Doc, off int, word string) bool {
 		if err == nil {
 			refs = lspRefs(res, open)
 		}
-		up(func() {
-			if !ws.Alive() || !a.lsps.refSeq.Is(seq) {
-				return
-			}
-			if !d.Gen.Is(dgen) || d.Buf != buf || buf.Version() != doc.Version || d.St.Cursor() != cur {
-				return
-			}
-			if err != nil || len(refs) == 0 {
-				a.findReferencesByName(d, word)
-				a.Toast = i18n.Tf("%s 没给出引用，改为按名字搜（文本匹配）", srv.Name()) // 说清楚下面的不是服务器的结果
-				return
-			}
-			a.lspShowRefs(d, word, refs, srv.Name())
-		})
+		return refs, err
+	}, func(refs []lspRef, err error) {
+		if !ws.Alive() || !a.lsps.refSeq.Is(seq) {
+			return
+		}
+		if !d.Gen.Is(dgen) || d.Buf != buf || buf.Version() != doc.Version || d.St.Cursor() != cur {
+			return
+		}
+		if err != nil || len(refs) == 0 {
+			a.findReferencesByName(d, word)
+			a.Toast = i18n.Tf("%s 没给出引用，改为按名字搜（文本匹配）", srv.Name()) // 说清楚下面的不是服务器的结果
+			return
+		}
+		a.lspShowRefs(d, word, refs, srv.Name())
 	})
 	return true
 }

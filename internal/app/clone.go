@@ -139,10 +139,10 @@ func (a *App) cloneParent() string {
 
 // ChooseCloneParent 弹系统的选目录对话框选"放到"（对话框里的"选择…"）；对话框会阻塞，所以在 goroutine 里开。
 func (a *App) ChooseCloneParent() {
-	up, win, open := a.Update, a.Win, a.OpenDialog
+	win, open := a.Win, a.OpenDialog
 	def := typedPath(strings.TrimSpace(a.CloneDlg.Parent))
-	core.Spawn(func() {
-		paths, err := open(mygo.OpenDialogOptions{
+	core.Go(wsScope(a), func(context.Context) ([]string, error) {
+		return open(mygo.OpenDialogOptions{
 			Parent:      win,
 			Title:       i18n.T("克隆到"),
 			Message:     i18n.T("选克隆下来的仓库放在哪个目录里"),
@@ -150,14 +150,13 @@ func (a *App) ChooseCloneParent() {
 			DefaultPath: def,
 			Directory:   true,
 		})
+	}, func(paths []string, err error) {
 		if err != nil || len(paths) == 0 {
 			return
 		}
-		up(func() {
-			if a.CloneDlg.Open {
-				a.CloneDlg.Parent = tildePath(paths[0])
-			}
-		})
+		if a.CloneDlg.Open {
+			a.CloneDlg.Parent = tildePath(paths[0])
+		}
 	})
 }
 
@@ -246,7 +245,7 @@ func (a *App) StartClone() {
 	cl.ask = a.askRegister(nil, cl.Name, up)
 	env := askEnv(cl.ask)
 	a.Clones = append(a.Clones, cl)
-	core.Spawn(func() {
+	core.Spawn(func() { // 不用 core.Go：一路推进度要回主线程好几次
 		var last time.Time
 		out, err := git.RunStream(ctx, cl.Parent, env, cl.ask.keep, func(s string) {
 			text, pct, ok := CloneProgress(s)

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"errors"
 	"strings"
 
@@ -64,41 +65,42 @@ func (a *App) RebaseOnto(r *Repo, b git.Branch) {
 	if a.Blocked(RebaseOntoWhy(r, b)) || !ok {
 		return
 	}
-	ctx, root, up := r.ctx, r.Root, a.Update
-	core.Spawn(func() {
+	root := r.Root
+	core.Go(repoScope(a, r), func(ctx context.Context) (revCounts, error) {
 		n, pushed, err := git.RangeCount(ctx, root, b.Name)
 		behind := 0
 		if err == nil {
 			behind, err = git.Count(ctx, root, "HEAD.."+b.Name)
 		}
-		up(func() {
-			if r.gone() {
-				return
+		return revCounts{n: n, pushed: pushed, behind: behind}, err
+	}, func(c revCounts, err error) {
+		n, pushed, behind := c.n, c.pushed, c.behind
+		if r.gone() {
+			return
+		}
+		if err != nil {
+			a.Fail(i18n.T("数提交失败"), err)
+			return
+		}
+		if behind == 0 { // 目标已经在当前分支里了：git 什么也不会做，不问
+			a.Toast = i18n.Tf("%s 已经在 %s 上面了，不用变基", cur.Name, b.Name)
+			return
+		}
+		var msg string
+		ask := a.Ask
+		if n == 0 {
+			msg = i18n.Tf("当前分支没有 %s 上没有的提交，会直接快进过去。", b.Name)
+		} else {
+			msg = i18n.Tn("当前分支的 %d 个提交会重写。", n)
+			if pushed > 0 { // 改写推送过的提交：红的确认
+				msg += i18n.Tn("其中 %d 个已经推送过，做完要强制推送（Git 菜单 → 强制推送）。", pushed)
+				ask = a.AskDanger
 			}
-			if err != nil {
-				a.Fail(i18n.T("数提交失败"), err)
-				return
-			}
-			if behind == 0 { // 目标已经在当前分支里了：git 什么也不会做，不问
-				a.Toast = i18n.Tf("%s 已经在 %s 上面了，不用变基", cur.Name, b.Name)
-				return
-			}
-			var msg string
-			ask := a.Ask
-			if n == 0 {
-				msg = i18n.Tf("当前分支没有 %s 上没有的提交，会直接快进过去。", b.Name)
-			} else {
-				msg = i18n.Tn("当前分支的 %d 个提交会重写。", n)
-				if pushed > 0 { // 改写推送过的提交：红的确认
-					msg += i18n.Tn("其中 %d 个已经推送过，做完要强制推送（Git 菜单 → 强制推送）。", pushed)
-					ask = a.AskDanger
-				}
-			}
-			msg += i18n.T("有未提交的改动会先自动贮藏、做完再放回（--autostash）。")
-			label := i18n.Tf("变基到 %s", b.Name)
-			ask(a.inRepo(r, i18n.Tf("把 %s 变基到 %s？", cur.Name, b.Name)), msg, i18n.T("开始变基"), func() {
-				a.stopOp(r, label, "rebase", "--autostash", b.Name)
-			})
+		}
+		msg += i18n.T("有未提交的改动会先自动贮藏、做完再放回（--autostash）。")
+		label := i18n.Tf("变基到 %s", b.Name)
+		ask(a.inRepo(r, i18n.Tf("把 %s 变基到 %s？", cur.Name, b.Name)), msg, i18n.T("开始变基"), func() {
+			a.stopOp(r, label, "rebase", "--autostash", b.Name)
 		})
 	})
 }
@@ -148,48 +150,52 @@ func (a *App) ResetTo(r *Repo, cm git.Commit, mode ResetMode) {
 	if a.Blocked(ResetWhy(r, cm)) {
 		return
 	}
-	ctx, root, up := r.ctx, r.Root, a.Update
-	core.Spawn(func() {
+	root := r.Root
+	core.Go(repoScope(a, r), func(ctx context.Context) (revCounts, error) {
 		n, pushed, err := git.RangeCount(ctx, root, cm.Hash)
-		up(func() {
-			if r.gone() {
-				return
+		return revCounts{n: n, pushed: pushed}, err
+	}, func(c revCounts, err error) {
+		n, pushed := c.n, c.pushed
+		if r.gone() {
+			return
+		}
+		if err != nil {
+			a.Fail(i18n.T("数提交失败"), err)
+			return
+		}
+		b, onBranch := CurrentBranch(r)
+		var msg string
+		switch {
+		case n == 0:
+			msg = i18n.Tf("HEAD 会移到 %s，不会有提交离开。", cm.Short)
+		case onBranch:
+			msg = i18n.Tn("HEAD 和分支 %s 会退到 %s，中间的 %d 个提交只能从 reflog 找回。", b.Name, cm.Short, n)
+		default:
+			msg = i18n.Tn("HEAD 会退到 %s，中间的 %d 个提交只能从 reflog 找回。", cm.Short, n)
+		}
+		if pushed > 0 {
+			msg += i18n.Tn("其中 %d 个已经推送过，做完要强制推送（Git 菜单 → 强制推送）。", pushed)
+		}
+		button := i18n.T("重置")
+		if mode == ResetHard {
+			if k := r.Status.Count - r.Status.Untracked; k > 0 {
+				msg += i18n.Tn("工作区里 %d 处未提交的改动也会丢，不能撤销。", k)
 			}
-			if err != nil {
-				a.Fail(i18n.T("数提交失败"), err)
-				return
-			}
-			b, onBranch := CurrentBranch(r)
-			var msg string
-			switch {
-			case n == 0:
-				msg = i18n.Tf("HEAD 会移到 %s，不会有提交离开。", cm.Short)
-			case onBranch:
-				msg = i18n.Tn("HEAD 和分支 %s 会退到 %s，中间的 %d 个提交只能从 reflog 找回。", b.Name, cm.Short, n)
-			default:
-				msg = i18n.Tn("HEAD 会退到 %s，中间的 %d 个提交只能从 reflog 找回。", cm.Short, n)
-			}
-			if pushed > 0 {
-				msg += i18n.Tn("其中 %d 个已经推送过，做完要强制推送（Git 菜单 → 强制推送）。", pushed)
-			}
-			button := i18n.T("重置")
-			if mode == ResetHard {
-				if k := r.Status.Count - r.Status.Untracked; k > 0 {
-					msg += i18n.Tn("工作区里 %d 处未提交的改动也会丢，不能撤销。", k)
-				}
-				button = i18n.T("重置并丢弃改动")
-			}
-			label := i18n.Tf("重置到 %s", cm.Short)
-			ask := a.Ask
-			if mode == ResetHard {
-				ask = a.AskDanger
-			}
-			ask(a.inRepo(r, mode.ask(cm.Short)), msg, button, func() {
-				a.RunOp(r, label, "reset", "-q", mode.Flag(), cm.Hash)
-			})
+			button = i18n.T("重置并丢弃改动")
+		}
+		label := i18n.Tf("重置到 %s", cm.Short)
+		ask := a.Ask
+		if mode == ResetHard {
+			ask = a.AskDanger
+		}
+		ask(a.inRepo(r, mode.ask(cm.Short)), msg, button, func() {
+			a.RunOp(r, label, "reset", "-q", mode.Flag(), cm.Hash)
 		})
 	})
 }
+
+// revCounts 是先数再问的那几处（变基、重置、删分支）在后台数出来的提交数。
+type revCounts struct{ n, pushed, behind, local int }
 
 // UndoCommit 撤销上一次提交（git reset --soft HEAD~1）：改动留在暂存区，提交信息回到提交框——框里已经有字的
 // 不覆盖，放进提交信息历史（空框里按 ↑ 取）。只在这个提交已经推送过时先问。
@@ -198,15 +204,15 @@ func (a *App) UndoCommit(r *Repo) {
 		return
 	}
 	run := func() {
-		root, up := r.Root, a.Update
-		core.Spawn(func() {
+		root := r.Root
+		core.Go(repoScope(a, r), func(context.Context) (string, error) {
 			msg := git.LastMessage(root)
-			up(func() {
-				if r.gone() {
-					return
-				}
-				a.RunOpThen(r, i18n.T("撤销上次提交"), func(string) { a.refillCommit(r, msg) }, "reset", "-q", "--soft", "HEAD~1")
-			})
+			return msg, nil
+		}, func(msg string, _ error) {
+			if r.gone() {
+				return
+			}
+			a.RunOpThen(r, i18n.T("撤销上次提交"), func(string) { a.refillCommit(r, msg) }, "reset", "-q", "--soft", "HEAD~1")
 		})
 	}
 	if r.Extra.HeadPushed() {

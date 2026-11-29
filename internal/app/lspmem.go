@@ -116,7 +116,7 @@ func (a *App) LSPMemory(redraw func()) map[string]LSPMem {
 	if len(all) > 0 && time.Since(m.at) >= LSPMemEvery && !m.asking {
 		m.asking = true
 		sample := a.Proc.LSPSampleMem
-		core.Spawn(func() {
+		core.Spawn(func() { // 不回主线程：结果放进包级的 lspMemSeen，重画交给 redraw
 			by := sample(all)
 			m.Lock()
 			m.by, m.at, m.asking = by, time.Now(), false

@@ -81,13 +81,13 @@ func (a *App) RenameSymbol(d *docs.Doc) {
 	doc := a.lspDoc(d, reg)
 	off := d.St.Cursor()
 	word, from, _ := identAt(d.Buf, off)
-	srv, up, ws := reg.srv, a.Update, wsScope(a)
+	srv, ws := reg.srv, wsScope(a)
 	buf, dgen := d.Buf, d.Gen.Count()
 	prep := srv.Features().PrepareRename
 	name := reg.name
 	seq := a.lsps.edit.seq.Next()
 	timeout := a.Proc.LSPTimeout
-	core.Spawn(func() {
+	core.Go(ws, func(context.Context) (lsp.PrepareRename, error) {
 		var pr lsp.PrepareRename
 		err := lsp.ErrUnsupported
 		if prep {
@@ -95,31 +95,31 @@ func (a *App) RenameSymbol(d *docs.Doc) {
 			pr, err = srv.PrepareRename(ctx, doc, off)
 			cancel()
 		}
-		up(func() {
-			if !ws.Alive() || !a.lsps.edit.seq.Is(seq) {
-				return
-			}
-			if !d.Gen.Is(dgen) || d.Buf != buf || buf.Version() != doc.Version || d.St.Cursor() != off {
-				return // 等的时候改了、换了、光标走了：这次作废
-			}
-			switch {
-			case errors.Is(err, lsp.ErrUnsupported):
-				if word == "" {
-					a.Toast = i18n.T("光标处不是一个名字")
-					return
-				}
-			case err != nil:
-				a.Toast = i18n.Tf("重命名失败：%v", lspErrText(err))
-				return
-			case !pr.OK:
-				a.Toast = i18n.T("这里不能重命名")
-				return
-			case word == "" || pr.Start != from || pr.End != from+len(word):
+		return pr, err
+	}, func(pr lsp.PrepareRename, err error) {
+		if !ws.Alive() || !a.lsps.edit.seq.Is(seq) {
+			return
+		}
+		if !d.Gen.Is(dgen) || d.Buf != buf || buf.Version() != doc.Version || d.St.Cursor() != off {
+			return // 等的时候改了、换了、光标走了：这次作废
+		}
+		switch {
+		case errors.Is(err, lsp.ErrUnsupported):
+			if word == "" {
 				a.Toast = i18n.T("光标处不是一个名字")
 				return
 			}
-			a.askRename(&renameAsk{d: d, buf: buf, gen: dgen, ver: doc.Version, off: off, old: word, srv: name})
-		})
+		case err != nil:
+			a.Toast = i18n.Tf("重命名失败：%v", lspErrText(err))
+			return
+		case !pr.OK:
+			a.Toast = i18n.T("这里不能重命名")
+			return
+		case word == "" || pr.Start != from || pr.End != from+len(word):
+			a.Toast = i18n.T("光标处不是一个名字")
+			return
+		}
+		a.askRename(&renameAsk{d: d, buf: buf, gen: dgen, ver: doc.Version, off: off, old: word, srv: name})
 	})
 }
 
@@ -182,24 +182,24 @@ func (a *App) acceptRename(ask *renameAsk, name string) {
 		return
 	}
 	doc := a.lspDoc(d, reg)
-	srv, up, ws := reg.srv, a.Update, wsScope(a)
+	srv, ws := reg.srv, wsScope(a)
 	seq := a.lsps.edit.seq.Next()
 	title := i18n.Tf("重命名 %s → %s", ask.old, name)
 	timeout := a.Proc.LSPEditTimeout
 	off := ask.off
-	core.Spawn(func() {
+	core.Go(ws, func(context.Context) (lsp.WorkspaceEdit, error) {
 		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		we, err := srv.Rename(ctx, doc, off, name)
 		cancel()
-		up(func() {
-			if !ws.Alive() || !a.lsps.edit.seq.Is(seq) {
-				return
-			}
-			if err != nil {
-				a.Toast = i18n.Tf("重命名失败：%v", lspErrText(err))
-				return
-			}
-			a.applyWorkspaceEdit(we, editOpts{title: title}) // 版本不对的（等的时候改了）在核对里拒绝
-		})
+		return we, err
+	}, func(we lsp.WorkspaceEdit, err error) {
+		if !ws.Alive() || !a.lsps.edit.seq.Is(seq) {
+			return
+		}
+		if err != nil {
+			a.Toast = i18n.Tf("重命名失败：%v", lspErrText(err))
+			return
+		}
+		a.applyWorkspaceEdit(we, editOpts{title: title}) // 版本不对的（等的时候改了）在核对里拒绝
 	})
 }

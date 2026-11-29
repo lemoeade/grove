@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"errors"
 	"log"
 	"slices"
@@ -52,16 +53,15 @@ func waitDirs(dirs chan dirLists) (dl dirLists, late chan dirLists) {
 
 // lateDirs 是这次贴上去的状态里的未跟踪目录还没列完：列完了、状态还是这一次的（LoadedAt 没变）就补上。
 func (a *App) lateDirs(r *Repo, late chan dirLists) {
-	at, up := r.LoadedAt, a.Update
-	core.Spawn(func() {
-		dl := <-late
-		up(func() {
-			if r.gone() || r.LoadedAt != at || dl.err != nil {
-				return
-			}
-			r.Status.DirFiles, r.Status.DirMore = dl.files, dl.more
-			a.syncChangeSel()
-		})
+	at := r.LoadedAt
+	core.Go(repoScope(a, r), func(context.Context) (dirLists, error) {
+		return <-late, nil
+	}, func(dl dirLists, err error) {
+		if err != nil || r.gone() || r.LoadedAt != at || dl.err != nil { // err 只会是仓库移除了（scope 取消）
+			return
+		}
+		r.Status.DirFiles, r.Status.DirMore = dl.files, dl.more
+		a.syncChangeSel()
 	})
 }
 

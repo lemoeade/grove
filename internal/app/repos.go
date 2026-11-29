@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -245,9 +246,9 @@ func (a *App) MoveRepo(r *Repo, to int) {
 // ChooseRepoDir 弹系统的选目录对话框，把选中的目录加进列表
 // （⇧⌘O、"仓库"菜单、侧栏的 + 按钮）。对话框会阻塞，所以在 goroutine 里开。
 func (a *App) ChooseRepoDir() {
-	up, win, open := a.Update, a.Win, a.OpenDialog
-	core.Spawn(func() {
-		paths, err := open(mygo.OpenDialogOptions{
+	win, open := a.Win, a.OpenDialog
+	core.Go(wsScope(a), func(context.Context) ([]string, error) {
+		return open(mygo.OpenDialogOptions{
 			Parent:      win,
 			Title:       i18n.T("添加仓库"),
 			Message:     i18n.T("选 Git 仓库的根目录（选了子目录也会用它所在的仓库），或任意文件夹"),
@@ -255,20 +256,19 @@ func (a *App) ChooseRepoDir() {
 			Directory:   true,
 			Multiple:    true,
 		})
+	}, func(paths []string, err error) {
 		if err != nil || len(paths) == 0 {
 			return
 		}
-		up(func() {
-			var errs []string
-			for _, p := range paths {
-				if err := a.AddRepoDir(p); err != nil {
-					errs = append(errs, err.Error())
-				}
+		var errs []string
+		for _, p := range paths {
+			if err := a.AddRepoDir(p); err != nil {
+				errs = append(errs, err.Error())
 			}
-			if len(errs) > 0 {
-				a.Fail(i18n.T("有目录没加进来"), humanErr(strings.Join(errs, "\n")))
-			}
-		})
+		}
+		if len(errs) > 0 {
+			a.Fail(i18n.T("有目录没加进来"), humanErr(strings.Join(errs, "\n")))
+		}
 	})
 }
 

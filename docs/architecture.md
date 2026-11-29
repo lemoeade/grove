@@ -83,8 +83,12 @@ Besides `app` / `ui`, it uses directly:
 
 - `app.App` holds all the state of one window: `*Window` (survives a workspace switch) and `*Workspace` (replaced by one). The UI reads that state every frame and changes it only through commands
   (`a.Exec(id)`) or `App` methods.
-- Background work starts through `internal/core` (`core.Go` / `core.Do` / `core.GoLatest` for work that reports back,
-  `core.Spawn` for long-lived loops); `app` has no bare `go` statement (`TestRatchet` counts them).
+- Background work starts through `internal/core` (`core.Go` / `core.Do` / `core.GoLatest` for work that reports back
+  once, `core.Spawn` for loops, work that reports back several times, fire-and-forget helpers and workers feeding a
+  parent goroutine; each remaining `Spawn` that reports back says why next to it); `app` has no bare `go` statement
+  (`TestRatchet` counts them). The scope says what the result belongs to: `repoScope(a, r)` (dropped once the
+  repository is removed), `wsScope(a)` (dropped after a workspace switch or window close) or `keepScope(a)` (never
+  dropped: confirmed write operations and their logs, connections a stale result must still close, process-wide caches).
 - Background goroutines never touch `App`; they hand results to `a.Update(func())`, which applies them on the main thread.
   Grab `up := a.Update` before starting: switching workspaces (`switchTo`) swaps `a.Workspace`, so on the way back you must also
   check that the original repository and document still exist: capture `wsScope(a)` / `repoScope(a, r)` and check `Alive()`

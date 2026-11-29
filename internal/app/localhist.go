@@ -2,6 +2,7 @@ package app
 
 import (
 	"cmp"
+	"context"
 	"log"
 	"os"
 	"path/filepath"
@@ -500,10 +501,15 @@ func (a *App) LocalUsage() (bytes int64, files int, ok bool) {
 	u := &a.localUsage
 	if s := a.LocalHist(); s != nil && !u.running && time.Since(u.at) > 10*time.Second {
 		u.running = true
-		up := a.Update
-		core.Spawn(func() {
+		// 换了工作区：新的那份自己再算，这次的不往里写
+		core.Go(wsScope(a), func(context.Context) (localUsage, error) {
 			b, n := s.Usage()
-			up(func() { a.localUsage = localUsage{bytes: b, files: n, at: time.Now()} })
+			return localUsage{bytes: b, files: n}, nil
+		}, func(got localUsage, err error) {
+			if err == nil {
+				got.at = time.Now()
+				a.localUsage = got
+			}
 		})
 	}
 	return u.bytes, u.files, !u.at.IsZero()

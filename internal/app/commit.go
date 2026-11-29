@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"errors"
 	"slices"
 	"strings"
@@ -31,15 +32,14 @@ func (a *App) SetAmend(r *Repo, on bool) {
 		return
 	}
 	r.amendKeep, r.CommitOpen = r.CommitMsg, true
-	up := a.Update
-	core.Spawn(func() {
-		msg := git.LastMessage(r.Root)
-		up(func() {
-			if !r.Amend || r.CommitMsg != r.amendKeep {
-				return
-			}
-			r.amendMsg, r.CommitMsg = msg, msg
-		})
+	root := r.Root
+	core.Go(repoScope(a, r), func(context.Context) (string, error) {
+		return git.LastMessage(root), nil
+	}, func(msg string, err error) {
+		if err != nil || !r.Amend || r.CommitMsg != r.amendKeep { // err 只会是仓库移除了（scope 取消）
+			return
+		}
+		r.amendMsg, r.CommitMsg = msg, msg
 	})
 }
 

@@ -82,6 +82,7 @@ func (a *App) followSearch(gen int) {
 	}
 	m, limit, ver, up, ws := s.matcher, s.resQ.MaxSize(), s.ver, a.Update, wsScope(a)
 	s.following = true
+	// 不用 core.Go：回主线程之后还要在这个 goroutine 里收一次内存（FreeOSMemory 不能在主线程上跑）
 	core.Spawn(func() {
 		fresh := make(map[fileKey][]search.Match, len(keys))
 		var buf []byte

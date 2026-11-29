@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"errors"
 	"slices"
 	"strings"
@@ -43,17 +44,16 @@ func (a *App) StashPopRef(r *Repo, s git.Stash) {
 // StashDrop 丢掉一条贮藏；先问。问完再核对一次 stash@{n} 还指着它（中间别处贮藏 / 弹出过，序号会挪）。
 func (a *App) StashDrop(r *Repo, s git.Stash) {
 	a.AskDanger(a.inRepo(r, i18n.Tf("丢弃贮藏 %s？", s.Ref)), i18n.Tf("“%s”里的改动会丢掉，不能撤销。", s.Message), i18n.T("丢弃"), func() {
-		up := a.Update
-		core.Spawn(func() {
-			out, err := git.Run(r.Root, "rev-parse", "-q", "--verify", s.Ref)
-			up(func() {
-				if err != nil || strings.TrimSpace(string(out)) != s.Hash {
-					a.Fail(i18n.T("丢弃贮藏"), errors.New(i18n.T("贮藏列表刚变过，看一眼再丢")))
-					a.RefreshRepo(r, WhyOp)
-					return
-				}
-				a.RunOp(r, i18n.T("丢弃贮藏"), "stash", "drop", "-q", s.Ref)
-			})
+		// 用户确认过的写操作：不随仓库取消，核对完照原样交给 RunOp
+		core.Go(keepScope(a), func(context.Context) ([]byte, error) {
+			return git.Run(r.Root, "rev-parse", "-q", "--verify", s.Ref)
+		}, func(out []byte, err error) {
+			if err != nil || strings.TrimSpace(string(out)) != s.Hash {
+				a.Fail(i18n.T("丢弃贮藏"), errors.New(i18n.T("贮藏列表刚变过，看一眼再丢")))
+				a.RefreshRepo(r, WhyOp)
+				return
+			}
+			a.RunOp(r, i18n.T("丢弃贮藏"), "stash", "drop", "-q", s.Ref)
 		})
 	})
 }
@@ -127,25 +127,24 @@ func (a *App) ToggleStash(r *Repo, s git.Stash) {
 	if _, ok := r.StashFiles[s.Hash]; ok {
 		return
 	}
-	up := a.Update
-	core.Spawn(func() {
-		fs, err := git.StashFiles(r.ctx, r.Root, s)
-		up(func() {
-			if !r.StashOpen[s.Hash] || r.gone() { // 读的时候收起了、移除了仓库
-				return
-			}
-			if err != nil {
-				delete(r.StashOpen, s.Hash)
-				a.syncChangeSel()
-				a.Fail(i18n.T("读贮藏的文件失败"), err)
-				return
-			}
-			if r.StashFiles == nil {
-				r.StashFiles = map[string][]git.Change{}
-			}
-			r.StashFiles[s.Hash] = fs
+	root := r.Root
+	core.Go(repoScope(a, r), func(ctx context.Context) ([]git.Change, error) {
+		return git.StashFiles(ctx, root, s)
+	}, func(fs []git.Change, err error) {
+		if !r.StashOpen[s.Hash] || r.gone() { // 读的时候收起了、移除了仓库
+			return
+		}
+		if err != nil {
+			delete(r.StashOpen, s.Hash)
 			a.syncChangeSel()
-		})
+			a.Fail(i18n.T("读贮藏的文件失败"), err)
+			return
+		}
+		if r.StashFiles == nil {
+			r.StashFiles = map[string][]git.Change{}
+		}
+		r.StashFiles[s.Hash] = fs
+		a.syncChangeSel()
 	})
 }
 

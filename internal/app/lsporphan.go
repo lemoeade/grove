@@ -34,7 +34,7 @@ func lspOrphans(p *Process, dir string, sp lsp.Spawner) lsp.Spawner {
 		done := make(chan struct{})
 		lspOrphan.dir, lspOrphan.done = dir, done
 		clean, orphanLogf := p.CleanOrphans, p.OrphanLogf
-		core.Spawn(func() {
+		core.Spawn(func() { // 只在后台清、记日志，不回主线程：起进程的等 done
 			defer close(done)
 			killed, err := clean(dir)
 			if len(killed) > 0 {

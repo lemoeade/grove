@@ -156,12 +156,16 @@ func (a *App) lspAskCompletion(d *docs.Doc, reg *lspReg, off int, tr lsp.Complet
 	c.cancel = cancel
 	doc := a.lspDoc(d, reg)
 	c.reqVer = doc.Version
-	srv, up, ws := reg.srv, a.Update, wsScope(a)
+	srv, ws := reg.srv, wsScope(a)
 	buf, dgen, start, n0 := d.Buf, d.Gen.Count(), c.start, d.Buf.Len()
 	pre := d.Buf.Slice(min(start, off), off)
 	indent, unit := a.snipIndent(d, start)
 	timeout := LSPCompleteTimeout
-	core.Spawn(func() {
+	type complGot struct {
+		res  lsp.Completion
+		ents []*lspComplEntry
+	}
+	core.Go(ws, func(context.Context) (complGot, error) {
 		tctx, tcancel := context.WithTimeout(ctx, timeout)
 		res, err := srv.Completion(tctx, doc, off, tr)
 		tcancel()
@@ -169,23 +173,24 @@ func (a *App) lspAskCompletion(d *docs.Doc, reg *lspReg, off int, tr lsp.Complet
 		if err == nil {
 			ents = lspComplEntries(res.Items, srv, indent, unit)
 		}
-		up(func() {
-			if !ws.Alive() || !c.seq.Is(seq) {
-				return
-			}
-			c.cancel = nil
-			cancel()
-			if err != nil || d.Buf != buf || !d.Gen.Is(dgen) {
-				return // 出错、超时：片段和词已经在列表里了
-			}
-			if !lspComplFresh(d, start, off, n0, pre) {
-				return
-			}
-			if d.UsingEd() && (shown && d.EdCompl == nil || d.EdCompl != nil && d.EdCompl.Start != start) {
-				return // 列表关了（Esc、打了别的字）、换了起点
-			}
-			a.lspShowCompletions(d, res, ents, off, n0, pre)
-		})
+		return complGot{res, ents}, err
+	}, func(got complGot, err error) {
+		res, ents := got.res, got.ents
+		if !ws.Alive() || !c.seq.Is(seq) {
+			return
+		}
+		c.cancel = nil
+		cancel()
+		if err != nil || d.Buf != buf || !d.Gen.Is(dgen) {
+			return // 出错、超时：片段和词已经在列表里了
+		}
+		if !lspComplFresh(d, start, off, n0, pre) {
+			return
+		}
+		if d.UsingEd() && (shown && d.EdCompl == nil || d.EdCompl != nil && d.EdCompl.Start != start) {
+			return // 列表关了（Esc、打了别的字）、换了起点
+		}
+		a.lspShowCompletions(d, res, ents, off, n0, pre)
 	})
 }
 
@@ -418,38 +423,38 @@ func (a *App) ResolveCompletion(d *docs.Doc, it editor.Completion) {
 		return
 	}
 	e.resolving = true
-	srv, up, ws, items, key := e.srv, a.Update, wsScope(a), c.items, complKey(it)
+	srv, ws, items, key := e.srv, wsScope(a), c.items, complKey(it)
 	timeout := a.Proc.LSPTimeout
-	core.Spawn(func() {
+	core.Go(ws, func(context.Context) (lsp.CompletionItem, error) {
 		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		res, err := srv.Resolve(ctx, e.it)
 		cancel()
-		up(func() {
-			if !ws.Alive() {
-				return
-			}
-			e.resolving = false
-			if err != nil {
-				e.resolved = errors.Is(err, lsp.ErrUnsupported) // 超时的下次选中再问
-				return
-			}
-			e.resolved = true
-			e.it.Documentation, e.it.AdditionalEdits = res.Documentation, res.AdditionalEdits
-			if res.Detail != "" {
-				e.it.Detail = res.Detail
-			}
-			e.doc = complDoc(res.Documentation)
-			if c.items == nil || c.d != d || !sameMap(c.items, items) {
-				return
-			}
-			if cl := d.EdCompl; cl != nil {
-				for i := range cl.Items {
-					if complKey(cl.Items[i]) == key {
-						cl.Items[i].Documentation = e.doc
-					}
+		return res, err
+	}, func(res lsp.CompletionItem, err error) {
+		if !ws.Alive() {
+			return
+		}
+		e.resolving = false
+		if err != nil {
+			e.resolved = errors.Is(err, lsp.ErrUnsupported) // 超时的下次选中再问
+			return
+		}
+		e.resolved = true
+		e.it.Documentation, e.it.AdditionalEdits = res.Documentation, res.AdditionalEdits
+		if res.Detail != "" {
+			e.it.Detail = res.Detail
+		}
+		e.doc = complDoc(res.Documentation)
+		if c.items == nil || c.d != d || !sameMap(c.items, items) {
+			return
+		}
+		if cl := d.EdCompl; cl != nil {
+			for i := range cl.Items {
+				if complKey(cl.Items[i]) == key {
+					cl.Items[i].Documentation = e.doc
 				}
 			}
-		})
+		}
 	})
 }
 

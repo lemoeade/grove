@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"log"
 	"os"
 	"path/filepath"
@@ -968,22 +969,20 @@ func (r *Repo) hasDir(d string) bool {
 
 // typeLater 等终端 t 出了提示符（屏幕上有字，最多 5 秒）再把 line 放进输入行，enter 为真时再回车。
 func (a *App) typeLater(p *TermPane, t *terminal.Terminal, line string, enter bool) {
-	up := a.Update
-	core.Spawn(func() {
+	core.Do(keepScope(a), func(context.Context) { // 过期只认 p.Term == t，和原来一样
 		for range 100 {
 			if strings.TrimSpace(t.Text()) != "" {
 				break
 			}
 			time.Sleep(50 * time.Millisecond)
 		}
-		up(func() {
-			if p.Term == t {
-				t.Paste(line)
-				if enter {
-					t.Send([]byte("\r"))
-				}
+	}, func() {
+		if p.Term == t {
+			t.Paste(line)
+			if enter {
+				t.Send([]byte("\r"))
 			}
-		})
+		}
 	})
 }
 
@@ -1127,23 +1126,25 @@ func (a *App) noteTermDirsLater() {
 	if len(jobs) == 0 || a.Update == nil {
 		return
 	}
-	up := a.Update
-	core.Spawn(func() {
+	core.Go(wsScope(a), func(context.Context) ([]string, error) { // 换工作区前 switchTo 已经同步记过目录：旧的格不用再填
 		dirs := make([]string, len(jobs))
 		for i, j := range jobs {
 			dirs[i] = procCwd(j.pid)
 		}
-		up(func() {
-			changed := false
-			for i, j := range jobs {
-				if d := dirs[i]; d != "" && j.p.pid == j.pid && j.p.cwd != d {
-					j.p.cwd, changed = d, true
-				}
+		return dirs, nil
+	}, func(dirs []string, err error) {
+		if err != nil {
+			return
+		}
+		changed := false
+		for i, j := range jobs {
+			if d := dirs[i]; d != "" && j.p.pid == j.pid && j.p.cwd != d {
+				j.p.cwd, changed = d, true
 			}
-			if changed {
-				a.MarkDirty()
-			}
-		})
+		}
+		if changed {
+			a.MarkDirty()
+		}
 	})
 }
 

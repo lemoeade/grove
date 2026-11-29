@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"log"
 	"slices"
 	"time"
@@ -54,6 +55,20 @@ func (a *App) RefreshOnFocus() {
 	}
 }
 
+// repoRead 是 RefreshRepo 在后台读到的一次（状态读失败的错误另外交回去）。
+type repoRead struct {
+	plain bool
+	st    git.Status
+	bs    []git.Branch
+	tags  []git.Tag
+	x     git.Extra
+	wts   wtList
+	stamp string
+	tks   []tasks.Task
+	dl    dirLists
+	late  chan dirLists // 未跟踪目录还没列完，贴上去之后接着等（lateDirs）
+}
+
 // RefreshRepo 在后台重读仓库的状态和分支；文件树和（不是只有文件变了时）历史已经读过的也重读；
 // 跟着更新这个仓库的文件标签和 Diff 标签。正在读的时候又来一次，就等这次读完再读一遍，变化不会丢。
 // 文件树：只有监听报的工作区变化和保存时按 r.hints 只看变了的地方（treediff.go），别的原因整棵读。
@@ -76,12 +91,11 @@ func (a *App) RefreshRepo(r *Repo, why string) {
 		inc = a.startTreeDiff(r, r.hints)
 	}
 	r.hints = fileHints{}
-	up := a.Update
 	oldStamp := r.taskStamp
 	t0 := time.Now()
-	core.Spawn(func() {
+	core.Go(repoScope(a, r), func(context.Context) (repoRead, error) {
 		done := make(chan struct{})
-		if inc != nil {
+		if inc != nil { // 和下面读状态一起跑，读完由 done 交回来，不单独回主线程
 			core.Spawn(func() { inc.run(r.ctx, r.Root); close(done) })
 		} else {
 			close(done)
@@ -100,7 +114,7 @@ func (a *App) RefreshRepo(r *Repo, why string) {
 		if err == nil && !plain && st.HasDirs() {
 			dirs = make(chan dirLists, 1)
 			st := st
-			core.Spawn(func() { dirs <- listDirs(r, st) })
+			core.Spawn(func() { dirs <- listDirs(r, st) }) // 结果从 dirs 交回来（waitDirs / lateDirs）
 		}
 		var bs []git.Branch
 		var tags []git.Tag
@@ -124,68 +138,70 @@ func (a *App) RefreshRepo(r *Repo, why string) {
 		}
 		<-done
 		dl, late := waitDirs(dirs)
-		up(func() {
-			if r.gone() { // 读的时候移除了仓库、切了工作区
-				r.Loading = false
-				return
-			}
-			if stamp != oldStamp {
-				r.Tasks, r.taskStamp = tks, stamp
-				a.taskVer++
-			}
-			if err != nil && (r.Err == nil || r.Err.Error() != err.Error()) {
-				log.Printf("读 %s 的状态: %v", r.Root, err) // 同一个错只记一次
-			}
-			first, dirtyRow := !r.Loaded, uncommittedRow(r)
-			took := time.Since(t0)
-			r.Loading, r.Loaded, r.LoadedAt = false, true, time.Now()
-			if late != nil {
-				st.DirFiles, st.DirMore = keepDirs(r.Status, st)
-				a.lateDirs(r, late)
-			} else {
-				st.DirFiles, st.DirMore = dl.files, dl.more
-			}
-			moved := !first && err == nil && r.Err == nil && !plain && r.Status.Branch != st.Branch // 切了分支：语言服务器整个重读
-			r.Status, r.Err, r.Branches, r.Tags = st, err, bs, tags
-			if moved {
-				a.lspReloadRoot(r.Root)
-			}
-			if extra || err != nil || plain {
-				r.Extra = x
-				r.syncStashOpen()
-				r.Files.SetSubs(subStates(x.Subs))
-			}
-			if extra && err == nil {
-				a.followRebase(r)
-			}
-			if err != nil {
-				r.Status = git.Status{}
-			}
-			keepRowSel(r, dirtyRow)
-			if plain != r.Plain {
-				a.setPlain(r, plain, first)
-			}
-			switch {
-			case err != nil || plain:
-				a.clearWorktrees(r)
-			case extra:
-				a.setWorktrees(r, x, wts)
-			}
-			a.syncTagHistory(r)
-			if inc != nil {
-				a.applyTreeDiff(r, inc)
-			}
-			r.Files.Version++ // 文件树上的改动标记跟着状态变
-			a.syncDocs(r)
-			a.syncChangeSel()
-			if again := r.again; again != "" {
-				r.again = ""
-				a.RefreshRepo(r, again)
-			}
-			if first {
-				a.readyStatus(r, took)
-			}
-		})
+		return repoRead{plain, st, bs, tags, x, wts, stamp, tks, dl, late}, err
+	}, func(rr repoRead, err error) {
+		if r.gone() { // 读的时候移除了仓库、切了工作区（scope 取消也在这里返回）
+			r.Loading = false
+			return
+		}
+		plain, st, bs, tags, x, wts := rr.plain, rr.st, rr.bs, rr.tags, rr.x, rr.wts
+		stamp, tks, dl, late := rr.stamp, rr.tks, rr.dl, rr.late
+		if stamp != oldStamp {
+			r.Tasks, r.taskStamp = tks, stamp
+			a.taskVer++
+		}
+		if err != nil && (r.Err == nil || r.Err.Error() != err.Error()) {
+			log.Printf("读 %s 的状态: %v", r.Root, err) // 同一个错只记一次
+		}
+		first, dirtyRow := !r.Loaded, uncommittedRow(r)
+		took := time.Since(t0)
+		r.Loading, r.Loaded, r.LoadedAt = false, true, time.Now()
+		if late != nil {
+			st.DirFiles, st.DirMore = keepDirs(r.Status, st)
+			a.lateDirs(r, late)
+		} else {
+			st.DirFiles, st.DirMore = dl.files, dl.more
+		}
+		moved := !first && err == nil && r.Err == nil && !plain && r.Status.Branch != st.Branch // 切了分支：语言服务器整个重读
+		r.Status, r.Err, r.Branches, r.Tags = st, err, bs, tags
+		if moved {
+			a.lspReloadRoot(r.Root)
+		}
+		if extra || err != nil || plain {
+			r.Extra = x
+			r.syncStashOpen()
+			r.Files.SetSubs(subStates(x.Subs))
+		}
+		if extra && err == nil {
+			a.followRebase(r)
+		}
+		if err != nil {
+			r.Status = git.Status{}
+		}
+		keepRowSel(r, dirtyRow)
+		if plain != r.Plain {
+			a.setPlain(r, plain, first)
+		}
+		switch {
+		case err != nil || plain:
+			a.clearWorktrees(r)
+		case extra:
+			a.setWorktrees(r, x, wts)
+		}
+		a.syncTagHistory(r)
+		if inc != nil {
+			a.applyTreeDiff(r, inc)
+		}
+		r.Files.Version++ // 文件树上的改动标记跟着状态变
+		a.syncDocs(r)
+		a.syncChangeSel()
+		if again := r.again; again != "" {
+			r.again = ""
+			a.RefreshRepo(r, again)
+		}
+		if first {
+			a.readyStatus(r, took)
+		}
 	})
 	if !filesOnly(why) && (r.Hist.Loaded || r.Hist.Loading) {
 		a.LoadHistory(r, true)
@@ -246,8 +262,9 @@ func (a *App) watchRepo(r *Repo) {
 		return
 	}
 	r.watching, r.WatchErr = true, nil
-	up := a.Update
-	core.Spawn(func() {
+	up := a.Update // 监听的回调也用它
+	// 不挂仓库的 scope：开好了却过期的监听要在主线程上关掉
+	core.Go(keepScope(a), func(context.Context) (*watch.Watcher, error) {
 		onChange := func(c watch.Change) {
 			up(func() {
 				if r.watcher != nil {
@@ -262,16 +279,16 @@ func (a *App) watchRepo(r *Repo) {
 		if err != nil && git.NotRepo(r.Root) {
 			w, err = watch.StartPlain(r.Root, onChange, onStop)
 		}
-		up(func() {
-			switch {
-			case err != nil:
-				a.watchStopped(r, err)
-			case !a.watching || !r.watching || !slices.Contains(a.Repos, r): // 等的时候关了窗口或移除了仓库
-				w.Close()
-			default:
-				r.watcher = w
-			}
-		})
+		return w, err
+	}, func(w *watch.Watcher, err error) {
+		switch {
+		case err != nil:
+			a.watchStopped(r, err)
+		case !a.watching || !r.watching || !slices.Contains(a.Repos, r): // 等的时候关了窗口或移除了仓库
+			w.Close()
+		default:
+			r.watcher = w
+		}
 	})
 }
 

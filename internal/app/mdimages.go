@@ -101,9 +101,10 @@ func (a *App) PreviewImage(d *docs.Doc, u string) (*MDImage, bool) {
 	images.m[key] = images.lru.PushFront(en)
 	images.mu.Unlock()
 
-	up, fetch := a.Update, a.Proc.FetchImage // 后台 goroutine 别读 a
+	fetch := a.Proc.FetchImage // 后台 goroutine 别读 a
 	dir := d.Dir()
-	core.Spawn(func() {
+	// 读好的图放进包级的缓存，回主线程只是让它重画一帧：缓存不跟着工作区走，所以不挂会取消的 scope
+	core.Do(keepScope(a), func(context.Context) {
 		img := loadImage(fetch, dir, u, rend, scale)
 		images.mu.Lock()
 		en.done, en.img = true, img
@@ -123,8 +124,7 @@ func (a *App) PreviewImage(d *docs.Doc, u string) (*MDImage, bool) {
 			images.trim()
 		}
 		images.mu.Unlock()
-		up(func() {})
-	})
+	}, func() {})
 	return nil, false
 }
 
