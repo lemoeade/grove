@@ -172,7 +172,7 @@ func symbolsOf(flat []outline.Flat, q string) []PaletteItem {
 // 没有就在后台读盘、解析（loading 为真，读完让面板重算）。超过 outline.MaxBytes、大文件、读不了的为 nil。
 func (pa PaletteMod) outlineOf(r *Repo, rel string) (tree *outline.Tree, loading bool) {
 	for _, d := range pa.a.Ed().AllDocs() {
-		if d.Kind == docs.File && d.Root == r.Root && d.Rel == rel && d.Buf != nil {
+		if d.IsFile() && d.Root == r.Root && d.Rel == rel && d.Buf != nil {
 			return d.Outline(), false
 		}
 	}

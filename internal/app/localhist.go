@@ -70,7 +70,7 @@ func (hm HistMod) keepsHistory(abs string) bool {
 // diskWrite 是文件标签写盘的唯一的口：write 之前磁盘上的那份还没记过就先记一条"保存前磁盘上的"（第一次保存、
 // 别的程序改过的那份），write 成功后记写进去的那份（10 s 内连着存的合成一条）。d 是 keybindings.json 时重读快捷键。
 func (hm HistMod) diskWrite(d *docs.Doc, write func() error) error {
-	keep := d.Kind == docs.File && d.Enc != textenc.Binary && hm.keepsHistory(d.Abs)
+	keep := d.IsFile() && d.Enc != textenc.Binary && hm.keepsHistory(d.Abs)
 	if keep {
 		if _, err := hm.LocalHist().BeforeWrite(d.Abs); err != nil {
 			log.Printf("本地历史：记 %s 保存前的那份：%v", d.Abs, err)
@@ -251,7 +251,7 @@ func hasLocalHist(a *App) bool { return a.Hist().LocalHist() != nil }
 // CanShowLocalHistory 是当前标签是磁盘上的文件（命令 file.localHistory）。
 func (hm HistMod) CanShowLocalHistory() bool {
 	d := hm.a.Ed().CurrentDoc()
-	return hm.LocalHist() != nil && d != nil && d.Kind == docs.File && d.Abs != "" && d.Snapshot == 0
+	return hm.LocalHist() != nil && d != nil && d.IsFile() && d.Abs != "" && d.Snapshot == 0
 }
 
 // OpenLocalCompare 打开 abs 的本地历史 e ↔ 工作区里的 abs 的只读比较标签（同一条再点切过去）；pin 为 false 是预览标签。
@@ -272,10 +272,13 @@ func (hm HistMod) OpenLocalCompare(abs string, e history.Entry, pin bool) *docs.
 	return hm.a.Tree().openCompareAs(d, pin)
 }
 
+// IsLocalCompare 是本地历史的一条和工作区里的文件比较的标签。
+func IsLocalCompare(d *docs.Doc) bool { return IsCompare(d) && d.Snapshot != 0 }
+
 // LocalCompareFile 是本地历史比较标签比的那个工作区文件（d.Right）所在的仓库和路径，面包屑用；
 // 不是这种标签、或文件在仓库外时 r 为 nil。
 func (hm HistMod) LocalCompareFile(d *docs.Doc) (r *Repo, rel string) {
-	if d.Kind != docs.Compare || d.Snapshot == 0 {
+	if !IsLocalCompare(d) {
 		return nil, ""
 	}
 	return hm.a.Palette().repoOfPath(d.Compare.Right)
@@ -350,7 +353,7 @@ func (hm HistMod) RestoreLocal(abs string, e history.Entry) {
 		hm.afterLocalWrite(abs)
 		hm.a.Ws.Toast = i18n.Tf("已恢复到 %s 的那一份（恢复前的留在本地历史里）", LocalStamp(e.Time()))
 	}
-	if slices.ContainsFunc(hm.a.Ed().AllDocs(), func(d *docs.Doc) bool { return d.Kind == docs.File && d.Abs == abs && d.Modified() }) {
+	if slices.ContainsFunc(hm.a.Ed().AllDocs(), func(d *docs.Doc) bool { return d.IsFile() && d.Abs == abs && d.Modified() }) {
 		hm.a.AskDanger(i18n.Tf("%s 有没保存的改动，恢复会丢掉它们", filepath.Base(abs)), i18n.T("磁盘上现在的那份会留在本地历史里。"), i18n.T("恢复"), run)
 		return
 	}
@@ -360,7 +363,7 @@ func (hm HistMod) RestoreLocal(abs string, e history.Entry) {
 // afterLocalWrite 是从本地历史写回 abs 之后：开着的标签重读，所在仓库重读状态，右栏的条目刷新。
 func (hm HistMod) afterLocalWrite(abs string) {
 	for _, d := range hm.a.Ed().AllDocs() {
-		if d.Kind == docs.File && d.Abs == abs || d.Kind == docs.Compare && (d.Abs == abs || d.Compare.Right == abs) {
+		if d.IsFile() && d.Abs == abs || IsCompare(d) && (d.Abs == abs || d.Compare.Right == abs) {
 			hm.a.Ed().Reload(d)
 		}
 	}
@@ -378,7 +381,7 @@ func (hm HistMod) DeleteLocal(abs string, e history.Entry) {
 			hm.a.Fail(i18n.T("没能删掉"), err)
 		}
 		for _, d := range slices.Clone(hm.a.Ed().AllDocs()) { // CloseDoc 改 Editor.Docs
-			if d.Snapshot == e.T && (d.Compare.Right == abs || d.Kind == docs.File) {
+			if d.Snapshot == e.T && (d.Compare.Right == abs || d.IsFile()) {
 				hm.a.Ed().CloseDoc(d)
 			}
 		}

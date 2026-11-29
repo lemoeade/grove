@@ -88,7 +88,7 @@ func (md MDMod) MarkdownLink(d *docs.Doc, u string) {
 			md.a.Ws.Toast = i18n.Tf("找不到 %s", p)
 			return
 		}
-		if nd := md.a.Ed().CurrentDoc(); nd != nil && nd != d && nd.Kind != docs.Diff && docs.IsMarkdown(nd.Name()) {
+		if nd := md.a.Ed().CurrentDoc(); nd != nil && nd != d && !nd.IsChangeDiff() && docs.IsMarkdown(nd.Name()) {
 			nd.Preview, nd.Anchor = true, anchorName(frag)
 			md.a.Win().DropFocus(FocusEditor)
 		}

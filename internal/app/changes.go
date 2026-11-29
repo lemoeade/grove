@@ -605,16 +605,16 @@ func (gm GitMod) docChangeRow(rows []ChangeRow) int {
 	}
 	switch {
 	case d == nil:
-	case d.Kind == docs.Diff && d.Change.Kind != git.InCommit:
+	case d.IsChangeDiff() && d.Change.Kind != git.InCommit:
 		return slices.IndexFunc(rows, func(cr ChangeRow) bool {
 			return cr.Kind == RowChange && cr.Repo.Root == d.Root && cr.Change.Kind == d.Change.Kind && cr.Change.Path == d.Change.Path
 		})
-	case d.Kind == docs.Diff:
+	case d.IsChangeDiff():
 		return slices.IndexFunc(rows, func(cr ChangeRow) bool {
 			return (cr.Kind == RowStashFile || cr.Kind == RowWtFile) && cr.Repo.Root == d.Root &&
 				cr.Change.Commit == d.Change.Commit && cr.Change.Parent == d.Change.Parent && cr.Change.Path == d.Change.Path
 		})
-	case d.Kind == docs.File && d.Rel != "":
+	case d.IsFile() && d.Rel != "":
 		return slices.IndexFunc(rows, func(cr ChangeRow) bool {
 			return cr.Kind == RowChange && cr.Repo.Root == d.Root && cr.Change.Kind == git.Conflict && cr.Change.Path == d.Rel
 		})

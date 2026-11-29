@@ -201,7 +201,7 @@ func (gm GitMod) WebOf(r *Repo) git.Web {
 // 文件没保存、工作区里有改动、没跟踪时行号对不上网页，ok 为 false（菜单项灰）；没有网页时 u 也是空的。
 func (gm GitMod) WebLines(d *docs.Doc) (u string, ok bool) {
 	r := gm.a.Ed().RepoOf(d)
-	if r == nil || d.Kind != docs.File || d.Rel == "" || !r.Extra.Web.OK() {
+	if r == nil || !d.IsFile() || d.Rel == "" || !r.Extra.Web.OK() {
 		return "", false
 	}
 	sel := d.Selection()

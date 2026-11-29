@@ -66,7 +66,7 @@ func (pm ProbMod) ExtraLinterLangs() []string {
 
 // CanLint 是 d 能不能检查：读完了的磁盘文件（检查读的是磁盘上的，改了没存的也能查，查的是存过的那份）。
 func CanLint(d *docs.Doc) bool {
-	return d != nil && d.Kind == docs.File && d.Buf != nil && !d.Loading && d.Abs != ""
+	return d != nil && d.IsFile() && d.Buf != nil && !d.Loading && d.Abs != ""
 }
 
 // Problem 是检查命令报的一条问题。
@@ -554,7 +554,7 @@ func (pm ProbMod) touchProblems(abs map[string]bool) {
 // bufAbs 是开着缓冲区 b 的那个文件标签的路径；没有为空。
 func (pm ProbMod) bufAbs(b *text.Buffer) string {
 	for _, d := range pm.a.Ed().AllDocs() {
-		if d.Buf == b && d.Kind == docs.File {
+		if d.Buf == b && d.IsFile() {
 			return d.Abs
 		}
 	}
@@ -648,7 +648,7 @@ func (pm ProbMod) dropProblems(root string) {
 // SyncProblems 把 d 的问题交给编辑器（每帧，在编辑器画之前）：这个文件的问题变了、或换了缓冲区（开晚了、重读了）才重设。
 // 有记下的那份（跑那一刻的文字、版本）就照它让编辑器沿编辑挪；缓冲区没留那段历史、或没记的，按现在的文字算。
 func (pm ProbMod) SyncProblems(d *docs.Doc) {
-	if d.Kind != docs.File || d.Buf == nil || d.Loading {
+	if !d.IsFile() || d.Buf == nil || d.Loading {
 		return
 	}
 	p := &pm.a.Ws.Probs

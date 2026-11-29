@@ -62,9 +62,12 @@ func (tm TermMod) MoveTermToBottom(d *docs.Doc) {
 	tm.a.MarkDirty()
 }
 
+// isEdTerm 是 d 是开在编辑器区的终端标签。
+func isEdTerm(d *docs.Doc) bool { return d.Kind == docs.Term }
+
 // TermTabOf 是编辑器区终端标签 d 的仓库和终端标签；d 不是终端标签、对不上（仓库移除了、终端关了）为 nil。
 func (tm TermMod) TermTabOf(d *docs.Doc) (*Repo, *TermTab) {
-	if d == nil || d.Kind != docs.Term {
+	if d == nil || !isEdTerm(d) {
 		return nil, nil
 	}
 	r := tm.a.RepoFor(d.Root)
@@ -85,7 +88,7 @@ func (tm TermMod) TermTabOf(d *docs.Doc) (*Repo, *TermTab) {
 // termDocOf 是编辑器区终端标签 tab 的标签；没有为 nil。
 func (tm TermMod) termDocOf(r *Repo, tab *TermTab) *docs.Doc {
 	for _, d := range tm.a.Ed().AllDocs() {
-		if d.Kind == docs.Term && d.Root == r.Root && d.TermNum == tab.Num {
+		if isEdTerm(d) && d.Root == r.Root && d.TermNum == tab.Num {
 			return d
 		}
 	}

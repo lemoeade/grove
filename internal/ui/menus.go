@@ -1076,12 +1076,12 @@ func tabMenu(a *app.App, m menu, d *docs.Doc) {
 	if m.Item(i18n.T("固定标签")).Disabled(d.Pinned).Chosen() {
 		a.Ed().PinTab(d)
 	}
-	if d.Kind == docs.File && a.Ed().RepoOf(d) != nil {
+	if d.IsFile() && a.Ed().RepoOf(d) != nil {
 		if m.Item(i18n.T("在文件树里显示")).Chosen() {
 			a.AfterFrame(func() { a.RevealDoc(d) })
 		}
 	}
-	if d.Kind == docs.File && d.Snapshot == 0 {
+	if d.IsFile() && d.Snapshot == 0 {
 		localHistItem(a.Hist().LocalHist, a.Hist().ShowLocalHistory, m, d.Abs)
 	}
 	pathItems(a.W.Proc, a.W.Hooks(), a.Git(), a.Ed(), m, d)
@@ -1133,7 +1133,7 @@ func lspWriteItems(actLSP lspWriteItemsLSPActs, actEd lspWriteItemsEdActs, m men
 
 // formatItem 是“格式化文档”（能改的文件才有；这种语言没有命令时照样能点，提示里说为什么）。
 func formatItem(currentDoc func() *docs.Doc, format func(d *docs.Doc), m menu, d *docs.Doc) {
-	if d.Kind != docs.File || !d.Editable() {
+	if !d.IsFile() || !d.Editable() {
 		return
 	}
 	it := m.Item(i18n.T("格式化文档")).Disabled(!app.CanFormat(d) || app.FormatOf(d).Running)
@@ -1174,7 +1174,7 @@ func splitItems(act splitItemsActs, m menu, d *docs.Doc) {
 		item(i18n.T("向左拆分"), app.SideLeft, "")
 		item(i18n.T("向上拆分"), app.SideTop, "")
 	}).Disabled(!act.CanSplit(d, app.SideRight) && !act.CanSplit(d, app.SideBottom))
-	if d.Kind == docs.File { // 镜像：同一个文件在另一组里再开一份
+	if d.IsFile() { // 镜像：同一个文件在另一组里再开一份
 		it := m.Item(i18n.T("在另一组里再开一份")).Disabled(!act.CanMirror(d))
 		if cur {
 			shortcut(it, "view.openInOtherGroup")

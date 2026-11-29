@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/lemoeade/grove/internal/core"
-	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
 )
@@ -540,7 +539,7 @@ func (wm WtMod) dropWorktreeRepo(w Worktree) {
 		return
 	}
 	for _, d := range slices.Clone(wm.a.Ed().AllDocs()) {
-		if d.Kind == docs.File && d.Root == wr.Root && !d.Modified() {
+		if d.IsFile() && d.Root == wr.Root && !d.Modified() {
 			wm.a.Ed().RemoveDoc(d)
 		}
 	}

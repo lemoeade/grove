@@ -48,7 +48,7 @@ type autoSave struct {
 
 // canAutoSave：改过的、能写的文件标签，磁盘上没被别处改过（那要用户自己决定覆不覆盖）。
 func canAutoSave(d *docs.Doc) bool {
-	return d.Kind == docs.File && d.Editable() && d.Modified() && !d.NeedsOverwrite()
+	return d.IsFile() && d.Editable() && d.Modified() && !d.NeedsOverwrite()
 }
 
 // autoWrite 自动保存一个文件：不弹"已保存"，出错照样提示。tidy 时先整理（切走时；停手后的不整理）。

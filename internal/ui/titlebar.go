@@ -121,7 +121,7 @@ func breadcrumb(set *workspace.Settings, actEd breadcrumbEdActs, actTree breadcr
 		tip = d.Where()
 	}
 	r, rel := actEd.RepoOf(d), d.Rel
-	if d.Kind == docs.Compare && d.Snapshot != 0 { // 本地历史比较：左边是历史里的内容文件，面包屑给工作区里的那个
+	if app.IsLocalCompare(d) { // 本地历史比较：左边是历史里的内容文件，面包屑给工作区里的那个
 		tip = app.CompareRight(d)
 		r, rel = actHist.LocalCompareFile(d)
 	}
@@ -137,26 +137,9 @@ func breadcrumb(set *workspace.Settings, actEd breadcrumbEdActs, actTree breadcr
 	row.Children(func() {
 		// 标签的类型（文件、Diff、历史版本）的图标挨着最后的文件名那段
 		// 文件按类型上色（fileGlyph）
-		ic := iconFile
-		switch d.Kind {
-		case docs.Diff:
-			ic = iconDiff
-		case docs.Version:
-			ic = iconHistory
-		case docs.TermText, docs.Term:
-			ic = iconTerminal
-		case docs.ReplacePreview, docs.RefactorPreview:
-			ic = iconReplace
-		case docs.Compare:
-			ic = iconDiff
-		case docs.SearchDoc:
-			ic = iconSearchDoc
-		case docs.SettingsDoc:
-			ic = iconSettings
-		case docs.Rebase:
-			ic = iconRebase
-		case docs.MDPreview:
-			ic = iconEye
+		ic := docKindIcon(d)
+		if ic == nil {
+			ic = iconFile
 		}
 		kind := func() { // 墨迹（彩色底块是块的边）离文件名 3.5
 			if ic == iconFile {

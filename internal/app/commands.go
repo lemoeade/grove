@@ -106,7 +106,7 @@ func hasGitRepo(a *App) bool {
 // hasEditor 是当前标签是读好了的文件或历史版本（有编辑器，Diff 标签没有）。
 func hasEditor(a *App) bool {
 	d := a.Ed().CurrentDoc()
-	return d != nil && d.Kind != docs.Diff && d.Buf != nil
+	return d != nil && !d.IsChangeDiff() && d.Buf != nil
 }
 
 // gedFind 是当前标签的查找条是 ged 的：ged 画的 Diff，或 ged 的单栏编辑器画的文件。
@@ -118,9 +118,9 @@ func findGed(a *App) docs.Finder {
 	switch {
 	case d == nil:
 		return nil
-	case d.Kind == docs.Diff && d.UsingGed():
+	case d.IsChangeDiff() && d.UsingGed():
 		return d.DiffModel.View
-	case d.Kind != docs.Diff && d.UsingEd():
+	case !d.IsChangeDiff() && d.UsingEd():
 		return d.EditorView()
 	}
 	return nil
@@ -130,7 +130,7 @@ func canFind(a *App) bool { return hasEditor(a) || gedFind(a) }
 
 // canReplace 是替换能按：文件编辑器，或就地编辑着的 ged 的 Diff（查找条下面开替换）。
 func canReplace(a *App) bool {
-	if g := findGed(a); g != nil && a.Ed().CurrentDoc().Kind == docs.Diff {
+	if g := findGed(a); g != nil && a.Ed().CurrentDoc().IsChangeDiff() {
 		return g.CanEdit()
 	}
 	return hasEditor(a)

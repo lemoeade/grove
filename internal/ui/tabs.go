@@ -163,7 +163,7 @@ func groupContent(a *app.App, c *wui.Context, d *docs.Doc, focused bool) {
 		message(c, iconLayers, i18n.T("没有仓库"), app.KeyHint("repo.add", "用侧栏的 + 或 %s 添加一个 Git 仓库", "用侧栏的 + 添加一个 Git 仓库"), t.TextMuted)
 	case d == nil:
 		startPage(a, c)
-	case d.Kind == docs.Diff:
+	case d.IsChangeDiff():
 		diffContent(a, c, d)
 	case d.Kind == docs.ReplacePreview:
 		replaceContent(a, c, d)
@@ -250,7 +250,7 @@ func tabBar(a *app.App, c *wui.Context, g *app.Group, d *docs.Doc, rows bool) {
 			return
 		}
 		r := a.Ed().RepoOf(d)
-		if d.Kind == docs.File && !d.Preview && d.CanPreview() && docs.IsMarkdown(d.Name()) { // VS Code 标题栏的“在旁边打开预览”
+		if d.IsFile() && !d.Preview && d.CanPreview() && docs.IsMarkdown(d.Name()) { // VS Code 标题栏的“在旁边打开预览”
 			tip := i18n.T("在旁边打开预览（左右并排，跟着编辑器滚）")
 			if a.Ed().SidePreviewOf(d) != nil {
 				tip = i18n.T("关掉旁边的预览")
@@ -287,11 +287,11 @@ func tabBar(a *app.App, c *wui.Context, g *app.Group, d *docs.Doc, rows bool) {
 			diffTools(a.W.Layout(), a.Ops(), a.Ed(), c, d, in, true)
 		}
 		switch {
-		case d.Kind == docs.File && r != nil && app.ChangedIn(r, d.Rel) != 0:
+		case d.IsFile() && r != nil && app.ChangedIn(r, d.Rel) != 0:
 			iconButton(c, iconDiff, i18n.T("查看它的 diff"), in(func() { a.Ed().ShowDiffFor(r, d.Rel) }))
-		case d.Kind == docs.Diff && r != nil && d.Change.Kind == git.InCommit && d.Change.Code != 'D':
+		case d.IsChangeDiff() && r != nil && d.Change.Kind == git.InCommit && d.Change.Code != 'D':
 			iconButton(c, iconFile, i18n.T("在编辑器里查看此版本"), in(func() { a.Ed().OpenVersion(r, d.Change) }))
-		case d.Kind == docs.Diff && r != nil && d.Change.Code != 'D', d.Kind == docs.ReplacePreview && r != nil:
+		case d.IsChangeDiff() && r != nil && d.Change.Code != 'D', d.Kind == docs.ReplacePreview && r != nil:
 			iconButton(c, iconFile, i18n.T("在编辑器中打开"), in(func() { a.Ed().OpenFile(r, d.Rel, true) }))
 		case d.Kind == docs.Compare && d.Snapshot != 0: // 本地历史 ↔ 工作区
 			iconButton(c, iconUndo, i18n.T("恢复到这一份"), in(func() { a.Hist().RestoreSnapshot(d) }))
@@ -401,25 +401,8 @@ func tab(a *app.App, c *wui.Context, g *app.Group, i int, d *docs.Doc, active bo
 // docGlyph 是标签前面的图标：文件按名字（fileGlyph），Diff、历史版本、终端、搜索、设置、替换预览、比较、变基各有一个；
 // 打开的编辑器那一行用同一个。on 为画在实心的强调色底上。
 func docGlyph(set *workspace.Settings, tabAgent func(tab *app.TermTab) app.AgentKind, termTabOf func(d *docs.Doc) (*app.Repo, *app.TermTab), c *wui.Context, d *docs.Doc, on bool) {
-	var ic *wui.SVG
-	switch d.Kind {
-	case docs.Diff, docs.Compare:
-		ic = iconDiff
-	case docs.Version:
-		ic = iconHistory
-	case docs.TermText, docs.Term:
-		ic = iconTerminal
-	case docs.SearchDoc:
-		ic = iconSearchDoc
-	case docs.SettingsDoc:
-		ic = iconSettings
-	case docs.ReplacePreview, docs.RefactorPreview:
-		ic = iconReplace
-	case docs.Rebase:
-		ic = iconRebase
-	case docs.MDPreview:
-		ic = iconEye
-	default:
+	ic := docKindIcon(d)
+	if ic == nil {
 		fileGlyph(set, c, d.Title, on)
 		return
 	}
@@ -433,6 +416,75 @@ func docGlyph(set *workspace.Settings, tabAgent func(tab *app.TermTab) app.Agent
 			agentMark(c, tabAgent(tab))
 		}
 	}
+}
+
+// docKindIcon 是标签种类的图标：Diff、比较、历史版本、终端、搜索、设置、替换 / 重构预览、变基、Markdown 预览各有一个；
+// 文件为 nil（按名字上色，fileGlyph）。标签、打开的编辑器那一行和标题栏的面包屑用同一个。
+func docKindIcon(d *docs.Doc) *wui.SVG {
+	switch d.Kind {
+	case docs.Diff, docs.Compare:
+		return iconDiff
+	case docs.Version:
+		return iconHistory
+	case docs.TermText, docs.Term:
+		return iconTerminal
+	case docs.SearchDoc:
+		return iconSearchDoc
+	case docs.SettingsDoc:
+		return iconSettings
+	case docs.ReplacePreview, docs.RefactorPreview:
+		return iconReplace
+	case docs.Rebase:
+		return iconRebase
+	case docs.MDPreview:
+		return iconEye
+	}
+	return nil
+}
+
+// kindStatus 是状态栏右边按标签种类写的那一条状态（只读 · 终端输出、跟着源文件、和现在的设置一样…）；
+// 文件和 Diff 没有专门的一条（照改没改、就地编辑写），返回 false。
+func kindStatus(termTabOf func(d *docs.Doc) (*app.Repo, *app.TermTab), item func(s string) wui.Element, t *wui.Theme, d *docs.Doc) bool {
+	switch d.Kind {
+	case docs.Version:
+		item(i18n.Tf("只读 · 提交 %s", git.Short(d.Commit)))
+	case docs.TermText:
+		item(i18n.T("只读 · 终端输出"))
+	case docs.SearchDoc:
+		item(i18n.T("只读 · 搜索结果"))
+	case docs.ReplacePreview:
+		item(i18n.T("只读 · 替换预览，没有写盘"))
+	case docs.RefactorPreview:
+		item(i18n.T("只读 · 重构预览，按“应用改动”之前什么都没改"))
+	case docs.Compare:
+		if d.Snapshot != 0 {
+			item(i18n.T("只读 · 本地历史"))
+		} else {
+			item(i18n.T("只读 · 比较"))
+		}
+	case docs.MDPreview:
+		item(app.KeyHint("view.markdownSidePreview", "跟着源文件 · %s 关掉", "跟着源文件"))
+	case docs.Term:
+		if _, tab := termTabOf(d); tab != nil {
+			if p := tab.Current(); p.Exited {
+				item(i18n.Tf("已退出 %d", p.ExitCode))
+			} else if p.Title != "" {
+				item(p.Title)
+			}
+		}
+		item(i18n.T("终端"))
+	case docs.Rebase:
+		item(i18n.Tf("交互式变基 · %s", app.RebaseSummary(d)))
+	case docs.SettingsDoc:
+		if d.Modified() {
+			item(app.KeyHint("file.save", "没应用 · %s", "没应用")).FontWeight(600).TextColor(t.Warning)
+		} else {
+			item(i18n.T("和现在的设置一样"))
+		}
+	default:
+		return false
+	}
+	return true
 }
 
 // dropMark 是拖着的标签放下去的位置：标签左边（left）或右边一条 2 pt 的强调色竖线。
@@ -572,7 +624,7 @@ func conflictBar(keepMine func(d *docs.Doc), reload func(d *docs.Doc), c *wui.Co
 
 // encodingReadOnly 是文件标签因为编码只读（要在上面放 encodingBar）：编码不能写回，或老编码编不回原样、选的编码解不通。
 func encodingReadOnly(d *docs.Doc) bool {
-	return d.Kind == docs.File && !d.Hex && (!d.Enc.Writable() || d.Lossy || d.Broken)
+	return d.IsFile() && !d.Hex && (!d.Enc.Writable() || d.Lossy || d.Broken)
 }
 
 // encodingBar 在编码只读的文件标签上面：说清楚为什么只读，"换编码…"按别的编码重新打开，解得通的可以转成 UTF-8（先问）。

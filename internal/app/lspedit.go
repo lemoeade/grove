@@ -227,7 +227,7 @@ func (lm LSPMod) planOpen(f *refactorFile, fe lsp.FileEdit) error {
 	b, _ := fe.Holder.(*text.Buffer)
 	var d *docs.Doc
 	for _, x := range lm.a.Ed().AllDocs() {
-		if x.Kind == docs.File && x.Buf != nil && x.Buf == b {
+		if x.IsFile() && x.Buf != nil && x.Buf == b {
 			d = x
 			break
 		}
@@ -359,7 +359,7 @@ func (lm LSPMod) modifiedElsewhere(abs string) bool {
 			continue
 		}
 		for _, d := range o.Ed().AllDocs() {
-			if d.Kind == docs.File && d.Buf != nil && filepath.Clean(d.Abs) == abs && d.Modified() {
+			if d.IsFile() && d.Buf != nil && filepath.Clean(d.Abs) == abs && d.Modified() {
 				return true
 			}
 		}

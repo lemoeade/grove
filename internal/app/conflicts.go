@@ -17,7 +17,7 @@ import (
 // Conflicted 是文件标签 d 要不要显示冲突条：blocks 是缓冲区里的冲突块，flagged 是所属仓库的状态把它列成冲突
 // （仓库外的文件没有这一项，只看标记）。两样都没有就不显示。
 func (om OpsMod) Conflicted(d *docs.Doc) (blocks []docs.ConflictBlock, flagged bool) {
-	if d.Kind != docs.File || d.Buf == nil {
+	if !d.IsFile() || d.Buf == nil {
 		return nil, false
 	}
 	return d.ConflictBlocks(), om.repoConflict(om.a.Ed().RepoOf(d), d.Rel)
@@ -110,7 +110,7 @@ func (om OpsMod) resolveAll(d *docs.Doc, how docs.Take) {
 // 缓冲区里还有冲突标记就先问一声，标记会原样进提交。
 func (om OpsMod) MarkResolved(d *docs.Doc) {
 	r := om.a.Ed().RepoOf(d)
-	if r == nil || d.Rel == "" || d.Kind != docs.File || d.Buf == nil {
+	if r == nil || d.Rel == "" || !d.IsFile() || d.Buf == nil {
 		return
 	}
 	if d.NeedsOverwrite() {
@@ -134,7 +134,7 @@ func (om OpsMod) MarkResolved(d *docs.Doc) {
 // 没开着就看磁盘上的文件还有没有冲突标记，有就先问。
 func (om OpsMod) MarkResolvedPath(r *Repo, rel string) {
 	for _, d := range om.a.Ed().AllDocs() {
-		if d.Kind == docs.File && d.Root == r.Root && d.Rel == rel && d.Buf != nil {
+		if d.IsFile() && d.Root == r.Root && d.Rel == rel && d.Buf != nil {
 			om.MarkResolved(d)
 			return
 		}

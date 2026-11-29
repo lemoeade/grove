@@ -7,7 +7,6 @@ import (
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/ged"
-	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/outline"
 	"github.com/lemoeade/grove/internal/text"
@@ -225,7 +224,7 @@ func gedMenu(a *app.App, m menu, d *docs.Doc) {
 	if key(m.Item(i18n.T("上一处改动")), "diff.prevHunk").Disabled(!app.CanGoToHunk(d, -1)).Chosen() {
 		a.Ops().GoToHunk(d, -1)
 	}
-	if r := a.Ed().RepoOf(d); r != nil && (d.Kind == docs.Diff && d.Change.Code != 'D' && d.Change.Kind != git.InCommit || d.Kind == docs.ReplacePreview) {
+	if r := a.Ed().RepoOf(d); r != nil && d.OpensInWorkTree() {
 		if m.Item(i18n.T("在编辑器中打开这一行")).Chosen() {
 			a.Ed().OpenAt(r, d.Rel, docs.Jump{Line: sp.New}, true)
 		}

@@ -14,7 +14,7 @@ import (
 
 // CanEditDiff 是这个 Diff 标签能不能就地编辑：比的是工作区里的文件（未暂存、未跟踪），文本 diff，文件还在。
 func (om OpsMod) CanEditDiff(d *docs.Doc) bool {
-	if d == nil || d.Kind != docs.Diff || d.DiffModel == nil || d.Change.Code == 'D' || d.Change.Dir || d.Change.Sub != "" {
+	if d == nil || !d.IsChangeDiff() || d.DiffModel == nil || d.Change.Code == 'D' || d.Change.Dir || d.Change.Sub != "" {
 		return false
 	}
 	if d.Change.Kind != git.Unstaged && d.Change.Kind != git.Untracked {

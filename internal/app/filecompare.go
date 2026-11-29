@@ -53,7 +53,7 @@ func (tr TreeMod) CompareWithSel(r *Repo, rel string) *docs.Doc {
 // CanCompareCurrent 是当前标签是磁盘上的文件、能和已选的比较（命令 diff.compareWithSel）。
 func (tr TreeMod) CanCompareCurrent() bool {
 	d := tr.a.Ed().CurrentDoc()
-	return tr.a.Ws.Tree.CompareSel != nil && d != nil && d.Kind == docs.File && d.Abs != "" && d.Abs != tr.a.Ws.Tree.CompareSel.Abs
+	return tr.a.Ws.Tree.CompareSel != nil && d != nil && d.IsFile() && d.Abs != "" && d.Abs != tr.a.Ws.Tree.CompareSel.Abs
 }
 
 // CompareCurrentWithSel 打开已选的（左）和当前文件（右）的比较，清掉已选的。
@@ -156,9 +156,12 @@ func compareReader(d *docs.Doc, left string) func() (git.DiffContent, error) {
 	}
 }
 
+// IsCompare 是比较两个文件的标签（文件 ↔ 文件、文件 ↔ 剪贴板、本地历史 ↔ 工作区）。
+func IsCompare(d *docs.Doc) bool { return d.Kind == docs.Compare }
+
 // CompareRight 是比较标签右边的文件（绝对路径）；和剪贴板比、不是比较标签为空。
 func CompareRight(d *docs.Doc) string {
-	if d.Kind != docs.Compare {
+	if !IsCompare(d) {
 		return ""
 	}
 	return d.Compare.Right

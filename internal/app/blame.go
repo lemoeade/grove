@@ -25,7 +25,7 @@ func (hm HistMod) CanBlame(d *docs.Doc) bool {
 	if d == nil || d.Root == "" || d.Rel == "" || d.Buf == nil || d.Image != nil || d.Info != "" || d.Big || d.Hex {
 		return false
 	}
-	if d.Kind != docs.File && d.Kind != docs.Version {
+	if !d.WholeFile() {
 		return false
 	}
 	r := hm.a.Ed().RepoOf(d)
@@ -49,7 +49,7 @@ func (hm HistMod) ToggleDocBlame(d *docs.Doc) {
 
 // wantBlame 是 d 要读 blame：开着装订线，或开着行内 blame 的文件标签。
 func (hm HistMod) wantBlame(d *docs.Doc) bool {
-	return BlameOf(d).Show || hm.a.W.Shared.Settings.InlineBlame && d.Kind == docs.File
+	return BlameOf(d).Show || hm.a.W.Shared.Settings.InlineBlame && d.IsFile()
 }
 
 func dropBlame(d *docs.Doc) {
@@ -81,7 +81,7 @@ const inlineBlameMax = 60
 // 界面（ui/gedfile.go）照 d.BlameInlay 画。
 func (hm HistMod) SyncInlineBlame(d *docs.Doc, current bool) {
 	var in text.Inlay
-	if current && hm.a.W.Shared.Settings.InlineBlame && d.Kind == docs.File && hm.CanBlame(d) {
+	if current && hm.a.W.Shared.Settings.InlineBlame && d.IsFile() && hm.CanBlame(d) {
 		hm.EnsureBlame(d)
 		in = inlineBlame(d)
 	}
@@ -124,7 +124,7 @@ func inlineBlame(d *docs.Doc) text.Inlay {
 // blameKey 是这个标签现在的内容算 blame 该用的那一版：重读、保存（缓冲区版本变了）、提交或切分支（HEAD 变了）都不一样。
 func blameKeyOf(r *Repo, d *docs.Doc) BlameKey {
 	k := BlameKey{Gen: d.Gen.Count(), Ver: d.Buf.Version()}
-	if d.Kind == docs.File {
+	if d.IsFile() {
 		k.Head = r.Extra.Head
 	}
 	return k

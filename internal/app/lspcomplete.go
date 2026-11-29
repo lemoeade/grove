@@ -554,7 +554,7 @@ func (lm LSPMod) lspMygoAccepted(d *docs.Doc, typing bool, typed string, prev ls
 // 接受（lspComplTick），签名帮助的触发、跟着打字重新问和关（lspSigTick），大纲换成服务器的（lspOutlineTick）。
 // 没开语言服务器时什么都不做。
 func (lm LSPMod) LSPTick(d *docs.Doc) {
-	if !lm.a.Ws.lsps.subbed || d == nil || d.Buf == nil || d.Kind != docs.File {
+	if !lm.a.Ws.lsps.subbed || d == nil || d.Buf == nil || !d.IsFile() {
 		return
 	}
 	if lm.a.Ws.lsps.ticks == nil {

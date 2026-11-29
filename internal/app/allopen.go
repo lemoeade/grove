@@ -4,7 +4,6 @@ import (
 	"log"
 	"time"
 
-	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
@@ -58,7 +57,7 @@ func (sp SpaceMod) AllOpen(q string) {
 			}
 			tabs, diffs := sp.a.Ed().AllDocs(), 0
 			for _, d := range tabs {
-				if d.Kind == docs.Diff {
+				if d.IsChangeDiff() {
 					diffs++
 				}
 			}

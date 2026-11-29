@@ -270,7 +270,7 @@ func (sm SearchMod) replaceIn(root, rel string, ms []search.Match) replaced {
 // openDocAt 是所有组里开着的、读好了的这个文件的标签。
 func (sm SearchMod) openDocAt(root, rel string) *docs.Doc {
 	for _, d := range sm.a.Ed().AllDocs() {
-		if d.Kind == docs.File && d.Root == root && d.Rel == rel && d.Buf != nil {
+		if d.IsFile() && d.Root == root && d.Rel == rel && d.Buf != nil {
 			return d
 		}
 	}

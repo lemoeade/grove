@@ -93,7 +93,7 @@ func callOpen(b *text.Buffer, cur int) int {
 
 // SignatureWhy 是 d 现在不能问签名帮助的原因（空 = 能问）：命令灰着时写在后面。
 func (lm LSPMod) SignatureWhy(d *docs.Doc) string {
-	if d == nil || d.Kind != docs.File || d.Buf == nil || !CanGoToDefinition(d) {
+	if d == nil || !d.IsFile() || d.Buf == nil || !CanGoToDefinition(d) {
 		return i18n.T("不是代码文件")
 	}
 	sp, ok := lm.lspSpecOf(d)

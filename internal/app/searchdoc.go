@@ -45,9 +45,12 @@ func (src *searchSrc) stop() {
 	src.running = false
 }
 
+// IsSearchDoc 是 d 是搜索编辑器标签（搜索结果开成的纯文本）。
+func IsSearchDoc(d *docs.Doc) bool { return d != nil && d.Kind == docs.SearchDoc }
+
 // searchSrcOf 是搜索编辑器标签记着的条件；不是搜索编辑器的为 nil。
 func searchSrcOf(d *docs.Doc) *searchSrc {
-	if d == nil || d.Kind != docs.SearchDoc {
+	if !IsSearchDoc(d) {
 		return nil
 	}
 	src, _ := d.Search.Src.(*searchSrc)

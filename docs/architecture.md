@@ -206,7 +206,8 @@ Held at 0 (a new hit is a design error):
 - editor: `mygo-widgets`, `mygo-editor/text-types`, `docs/st-refs`, `env-fallbacks`, `ui/useGedEditor-conds`,
   `ui/resting-calls` (every text tab draws through ged's single-pane editor; no fallback paths).
 
-Ratchets that are not at their floor and may only go down:
+Ratchets that are not at their floor and may only go down (`ui/docs-writes`, ui assigning to fields of `docs` types, is
+now gated at 0: ui changes a tab through named methods such as `RestoreTop`, `SeekLine`, `TakeHunkFocus`):
 
 | Metric | Value | What it is |
 |---|---|---|
@@ -214,9 +215,9 @@ Ratchets that are not at their floor and may only go down:
 | `modules/foreign-calls` | 336 | distinct (calling facade, other facade's method) pairs inside `app`: the coupling between modules |
 | `ui/app-param-funcs` | 96 | ui functions taking `*app.App`, all composition (see [ui.md](architecture/ui.md)) |
 | `mygo-editor/buf-calls` | 159 | calls on `text.Buffer` (mygo's buffer behind the `internal/text` aliases) from `app` / `ui` |
-| `kind-files` | 55 | files that switch on `docs.Kind` |
-| `docs/payload-files` | 20 | files that touch a per-kind payload: the modules that open them, tab load / close dispatch, drawing |
-| `ui/settings-writes` / `ui/docs-writes` | 70 / 27 | the Settings window's bindings; ui's per-tab view attachments |
+| `kind-files` | 7 | files that use `docs.Kind`: one dispatch file per package (`app/tabs.go`, `ui/tabs.go`) and the modules that own a kind (`filecompare`, `mdside`, `searchdoc`, `settingsfile`, `termeditor`); everything else asks `Doc` or the owner (see [editor.md](architecture/editor.md#documents-and-tabs)) |
+| `docs/payload-files` | 11 | files that touch a per-kind payload: `docs` itself, the module that opens each kind, and ui's rebase wizard |
+| `ui/settings-writes` | 70 | the Settings window's bindings |
 | `uitest/app-field-refs` / `uitest/docs-field-refs` | 2175 / 615 | ui tests reading fields directly instead of through `uitest` |
 
 The field counts of `App`, `Window`, `Workspace`, `Repo`, `docs.Doc` and the three `ged.Diff` layers, the methods of
