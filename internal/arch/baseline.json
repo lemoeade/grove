@@ -34,7 +34,7 @@
   "ui/docs-writes": 0,
   "ui/narrowable-app-funcs": 0,
   "ui/resting-calls": 0,
-  "ui/settings-writes": 54,
+  "ui/settings-writes": 0,
   "ui/state-writes": 0,
   "ui/useGedEditor-conds": 0,
   "uitest/app-field-refs": 306,

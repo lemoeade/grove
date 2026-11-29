@@ -61,7 +61,7 @@ Excluded files don't appear in the file tree, ⌘P, full-text search or `#`; the
 ### Settings
 
 `workspace.Settings` holds the options from the settings window. It is part of `workspace.Shared`, so every window reads the
-same copy (`a.W.Shared.Settings`; drawing code gets it as `a.W.Settings()`, and the settings window binds to it through
+same copy (`a.W.Shared.Settings`; drawing code gets it as `a.W.Settings()`, and the settings window changes it through the settings schema and named methods on what it gets from
 `SettingsInput`). After a change, `SettingsChanged` brings every window up to date (`app/settings.go` applies fonts, theme,
 material, zoom, terminal options, language servers and so on, and reloads what depends on them) and calls `MarkDirty`.
 

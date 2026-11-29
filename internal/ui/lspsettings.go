@@ -100,12 +100,12 @@ func (sf *settingsForm) lspSettingRows(win *app.Window, actApp lspSettingRowsApp
 	rows = append(rows, customs...)
 	rows = append(rows, settingRow{lspPage, lspAddLabel, lspAddDesc, func(c *wui.Context, l, d string) { sf.lspAddField(win.Settings(), actLSP.LSPAddCustom, c, l, d) }})
 	rows = append(rows, settingRow{lspPage, lspIdleLabel, "一个仓库里这种语言的文件都关了，过这么久停掉它的语言服务器；再打开时重新启动", func(c *wui.Context, l, d string) {
-		v := float32(s.LSPIdle)
+		v := float64(s.LSPIdle)
 		if v == 0 {
-			v = float32(lsp.DefaultIdle / time.Minute)
+			v = float64(lsp.DefaultIdle / time.Minute)
 		}
-		sf.number(c, l, d, &v, float64(lsp.DefaultIdle/time.Minute), 1, workspace.MaxLSPIdle, 1, func() {
-			s.SetLSPIdle(int(v))
+		sf.numberField(c, l, d, v, 1, workspace.MaxLSPIdle, 1, func(x float64) {
+			s.SetLSPIdle(int(x))
 			done()
 		})
 	}})

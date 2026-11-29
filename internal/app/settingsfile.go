@@ -29,11 +29,7 @@ func (ps PrefsMod) ZoomFactor() float32 { return float32(ps.a.W.Shared.Settings.
 // SetZoom 把界面缩放换成 p%（夹到 50–300），所有窗口一起，存进设置；提示一行 "125%"。
 // 不走 Clamp：设置窗口里正在填的终端配置不能被它丢掉。
 func (ps PrefsMod) SetZoom(p int) {
-	p = min(max(p, workspace.ZoomSteps[0]), workspace.ZoomSteps[len(workspace.ZoomSteps)-1])
-	if p == 100 {
-		p = 0
-	}
-	ps.a.W.Shared.Settings.Zoom = p
+	ps.a.W.Shared.Settings.SetZoom(p)
 	ps.SettingsChanged()
 	ps.a.Ws.Toast = fmt.Sprintf("%d%%", ps.a.W.Shared.Settings.ZoomPercent())
 }
