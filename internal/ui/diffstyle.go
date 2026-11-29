@@ -1,10 +1,10 @@
 package ui
 
 import (
+	"github.com/lemoeade/grove/internal/ged"
 	"strings"
 
 	wui "github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/editor"
 
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/outline"
@@ -22,13 +22,13 @@ func diffBase(t *wui.Theme) wui.Color {
 	if vscode() {
 		return vsEditor(t)
 	}
-	return editor.DefaultTheme(t).Background
+	return ged.DefaultTheme(t).Background
 }
 
 // diffTint 是 Diff 改了的那几行的行号和行里改了的词的颜色。照 VS Code：改了的词是 insertedTextBackground #9ccc2c /
 // removedTextBackground #ff0000 的两三成，叠在行底上。浅色里 #9ccc2c 的行号叠在浅绿的行底上看不清（对比度 1.6），
 // 换成深一点的绿（约 3.3）。
-func diffTint(ct *editor.Theme, t *wui.Theme) {
+func diffTint(ct *ged.Theme, t *wui.Theme) {
 	add := wui.Hex("#9ccc2c")
 	if !t.Dark {
 		add = wui.Hex("#4f8a12")

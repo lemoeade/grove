@@ -2,11 +2,10 @@ package ged
 
 import (
 	"fmt"
+	"github.com/lemoeade/grove/internal/text"
 	"slices"
 	"strings"
 	"testing"
-
-	"github.com/egoist/mygo/ui/editor"
 )
 
 func init() { verifySplice = true } // ged 的测试里每次拼行都和缓冲区比一遍
@@ -39,8 +38,8 @@ func TestSpliceLines(t *testing.T) {
 // TestSetBufferTyping：打字以后 key 跟上缓冲区的版本，下一帧 SetBuffer 不再重取；别处改了缓冲区才重取。
 // CRLF 的文件拼出来的也和缓冲区一样（verifySplice）。
 func TestSetBufferTyping(t *testing.T) {
-	for _, text := range []string{"one\ntwo\nthree", "one\r\ntwo\r\nthree"} {
-		buf := editor.NewBuffer(text)
+	for _, src := range []string{"one\ntwo\nthree", "one\r\ntwo\r\nthree"} {
+		buf := text.NewBuffer(src)
 		d := NewEditor()
 		if !d.SetBuffer(buf, nil) {
 			t.Fatal("first SetBuffer did not load")
@@ -55,7 +54,7 @@ func TestSetBufferTyping(t *testing.T) {
 		if d.SetBuffer(buf, nil) {
 			t.Fatal("SetBuffer reloaded after ged's own edit")
 		}
-		buf.Edit(editor.Edit{Start: 0, End: 3, Text: "ONE"})
+		buf.Edit(text.Edit{Start: 0, End: 3, Text: "ONE"})
 		if !d.SetBuffer(buf, nil) || d.Lines()[0] != "ONE" {
 			t.Fatalf("SetBuffer missed an outside edit: %q", d.Lines())
 		}
@@ -69,14 +68,14 @@ func TestLinesOf(t *testing.T) {
 	for i := range 3000 {
 		fmt.Fprintf(&many, "line %d %s\n", i, strings.Repeat("y", i%37))
 	}
-	for _, text := range []string{"", "a", "a\n", "\n\n", "a\r\nb\r\n", long, long + "\n" + long, many.String(), many.String() + "tail"} {
-		b := editor.NewBuffer(text)
+	for _, src := range []string{"", "a", "a\n", "\n\n", "a\r\nb\r\n", long, long + "\n" + long, many.String(), many.String() + "tail"} {
+		b := text.NewBuffer(src)
 		want := make([]string, b.LineCount())
 		for i := range want {
 			want[i] = b.Line(i)
 		}
 		if got := linesOf(b); !slices.Equal(got, want) {
-			t.Errorf("linesOf(%d 字节)：%d 行，要 %d 行", len(text), len(got), len(want))
+			t.Errorf("linesOf(%d 字节)：%d 行，要 %d 行", len(src), len(got), len(want))
 		}
 	}
 }

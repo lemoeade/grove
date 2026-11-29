@@ -6,7 +6,6 @@ import (
 	"time"
 
 	wui "github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/editor"
 )
 
 // 鼠标滚轮一格在 150 ms 里缓出地滑过去（和 mygo 自己的滚动容器一样），连着几格接在一起；触控板一点点地来，照旧立刻跟手；
@@ -18,7 +17,7 @@ func TestEditorWheelGlides(t *testing.T) {
 	}
 	d := plainEd(t, lines)
 	lt := wui.LightTheme()
-	th := editor.DefaultTheme(lt)
+	th := DefaultTheme(lt)
 	view := func(c *wui.Context) {
 		wui.Column(c).Width(600).Height(400).Children(func() {
 			View(c, "ed", d, Style{Code: th, Font: wui.Font{Size: 13}})

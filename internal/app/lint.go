@@ -269,8 +269,8 @@ func (pm ProbMod) Linting(d *docs.Doc) bool {
 
 // langName 是 d 的语言名（设置里的 key）；没有语言是“纯文本”。
 func langName(d *docs.Doc) string {
-	if l := d.Buf.Language(); l != nil {
-		return l.Name
+	if n := d.Buf.LanguageName(); n != "" {
+		return n
 	}
 	return i18n.T("纯文本")
 }

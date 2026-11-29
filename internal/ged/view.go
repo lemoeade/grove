@@ -1,6 +1,7 @@
 package ged
 
 import (
+	"github.com/lemoeade/grove/internal/text"
 	"math"
 	"slices"
 	"sort"
@@ -19,9 +20,9 @@ import (
 
 // Style 是 View 的样子，由界面那边按主题给（ged 不认 Grove 的主题）。
 type Style struct {
-	Code       *editor.Theme // 代码颜色、行号色、底色
-	Font       wui.Font      // 等宽字体（Family、Size）
-	LineHeight float32       // 行高是字号的几倍，0 为 1.5
+	Code       *Theme   // 代码颜色、行号色、底色
+	Font       wui.Font // 等宽字体（Family、Size）
+	LineHeight float32  // 行高是字号的几倍，0 为 1.5
 
 	AddedLine, DeletedLine wui.Color // 改了的整行的底
 	AddedWord, DeletedWord wui.Color // 行里改了的字的底，叠在整行的底上
@@ -58,7 +59,7 @@ type Style struct {
 	LineMark wui.Color // 选中的行左边的竖条
 	// Buf 是就地编辑时新的一边的缓冲区（nil 只看）：新的一边能放光标、打字、删、粘贴、撤销，改的直接是它（见 edit.go）。
 	// 给了 Buf 时新的一边的内容也要从它来。
-	Buf *editor.Buffer
+	Buf *text.Buffer
 	// ReadOnly 是 Buf 只看不改（只读的文件、历史版本）：光标照样放、挪、选，查找、复制照样，打字、删、粘贴、撤销都不接。
 	ReadOnly bool
 	// Paste 接编辑菜单的“粘贴”：剪贴板里的字；nil 不接。
@@ -71,8 +72,8 @@ type Style struct {
 	// Menu 接右键（或 ⌃点）：按下、按着拖、松开都先给它（调用方开自己的菜单，按住拖到项上松开选它）。按下时视图先记好
 	// 按在哪（MenuSpot），按在选中的字外面时选择挪到那里（就地编辑时是放光标），指针下那处改动成了当前那处。nil 不接。
 	Menu func(ev wui.InputEvent) bool
-	// Bindings 是就地编辑时改过的键（叠在 editor.DefaultBindings 上，先查它；绑到 NoCommand 的键算拿走）。
-	Bindings []editor.Binding
+	// Bindings 是就地编辑时改过的键（叠在 text.DefaultBindings 上，先查它；绑到 NoCommand 的键算拿走）。
+	Bindings []text.Binding
 	// Indent 是缩进一级打什么："tab"、空格数（"2"、"4"…），空为看文件里用的（见 keys.go 的 indentUnit）。
 	Indent string
 	// Whitespace 是画不画空白（空格画点、Tab 画箭头）：""（选中的字里）、"all"、"trailing"（行尾的）、"none"。
@@ -209,7 +210,7 @@ type viewCore struct {
 	want        int // 下一帧要滚到的那行（rows 的下标），-1 没有
 	layouts     map[lineKey]*lineLayout
 	font        wui.Font // layouts 是按这个字体、这套颜色排的
-	theme       editor.Theme
+	theme       Theme
 	brackColors []wui.Color
 	ScrollY     float32
 	glide       glide // 滚轮还在路上的那几格（glide.go）
@@ -270,10 +271,10 @@ type editLayer struct {
 	anchor    int  // 选行的起点（⇧ 点、拖动从这算），-1 没有
 	lsel      lineSel
 	// 就地编辑（edit.go）
-	editable     bool           // 这一帧给了 Style.Buf、没有 ReadOnly（能改）
-	buf          *editor.Buffer // 就是那个 Style.Buf（查找条上的替换用）
-	focused      bool           // 这一帧视图有键盘焦点（没有时不画光标）
-	brk          [2]pos         // 光标挨着的括号和配对的那个（新的一边），brkOK 时画框
+	editable     bool         // 这一帧给了 Style.Buf、没有 ReadOnly（能改）
+	buf          *text.Buffer // 就是那个 Style.Buf（查找条上的替换用）
+	focused      bool         // 这一帧视图有键盘焦点（没有时不画光标）
+	brk          [2]pos       // 光标挨着的括号和配对的那个（新的一边），brkOK 时画框
 	brkOK        bool
 	compose      string   // 输入法正拼着的字（还没进缓冲区，画在光标处）
 	composeCaret int      // 拼着的字里光标在第几个字（rune）
@@ -287,7 +288,7 @@ type editLayer struct {
 	undoGroups   []int  // 我们最近的几步撤销各是几次 Buffer.Edit（连着打的字合成一步）
 	redoGroups   []int
 	// 单栏编辑器（editor.go）
-	chord   editor.Binding // 按了和弦的第一个键（chordOn 时）
+	chord   text.Binding // 按了和弦的第一个键（chordOn 时）
 	chordOn bool
 }
 

@@ -3,6 +3,7 @@ package app
 import (
 	"cmp"
 	"context"
+	"github.com/lemoeade/grove/internal/text"
 	"log"
 	"os"
 	"path/filepath"
@@ -312,7 +313,7 @@ func (hm HistMod) OpenLocalFile(abs string, e history.Entry) *docs.Doc {
 	d.Snapshot = e.T
 	d.Title = filepath.Base(abs) + " · " + LocalStamp(e.Time())
 	if l := highlight.LanguageFor(abs); l != nil { // 内容文件没有扩展名，语言按原来的文件认
-		d.Lang = l.Name
+		d.Lang = text.LanguageName(l)
 	}
 	hm.a.Ed().addDoc(d, true)
 	hm.a.Ed().loadDoc(d)

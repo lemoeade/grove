@@ -13,7 +13,7 @@ Every tab that shows text is drawn by Grove's own editor component, `internal/ge
 - Text tabs use its single-pane editor (`ged.NewEditor`, `gedFile` in `ui/gedfile.go`): files of any length (read-only ones, read-only large files included, through `Style.ReadOnly`), history versions, the settings document, search editors (each match is painted through `Style.LineMarks`; ⌘-click goes through `Style.Definition`, Return and double-click through the tab's key handler), terminal output text, and files with the line-by-line blame column open (the column is laid over a left margin of the view and lines up through `Diff.LineTop`).
 - Diff tabs, compare tabs and the replace preview use its Diff (`ged.NewDiff`, `gedDiff` in `ui/gedview.go`); see [staging.md](staging.md#the-diff-view).
 
-A `docs.Doc` holds a buffer and Grove's own edit model (`docs/model.go`), and App code reaches it through `Doc`'s editing API (`docs/editing.go`: `Caret`, `Selections`, `Select`, `Insert`, `GoTo`, `Exec`, `ReadOnly`, `SetDiagnostics`, `SetEditorOptions`, ...). From mygo's editor package Grove uses only data types (buffer, selection, position, language and tokenizer, keymap, command IDs); `app`, `ui` and `docs` reach them through the alias package `internal/text`, and none of mygo's editor widgets are used. See [Keeping the single-pane editor in sync with the edit model](#keeping-the-single-pane-editor-in-sync-with-the-edit-model) below.
+A `docs.Doc` holds a buffer and Grove's own edit model (`docs/model.go`), and App code reaches it through `Doc`'s editing API (`docs/editing.go`: `Caret`, `Selections`, `Select`, `Insert`, `GoTo`, `Exec`, `ReadOnly`, `SetDiagnostics`, `SetEditorOptions`, ...). From mygo's editor package Grove uses only the text model underneath (buffer, language and tokenizer, keymap, command IDs), never its widgets, and `app`, `ui` and `docs` reach it only through `internal/text` (see [The text seam](#the-text-seam) below). See [Keeping the single-pane editor in sync with the edit model](#keeping-the-single-pane-editor-in-sync-with-the-edit-model) below.
 
 ### Documents and tabs
 
@@ -226,13 +226,38 @@ With a ready language server, F2 (`editor.rename`) renames the symbol under the 
 - Images: preview, and image diff against HEAD. Markdown and SVG toggle between source and preview with ⇧⌘V (`TogglePreview`); `ToggleHex` in `app/image.go` toggles the hex view, and files can also be opened in the default app.
 - Diffs come Side by side or Unified, and as a Full-File Diff or showing only the lines around changes (`unified` / `fullDiff` in the window layout); they can also Ignore Leading/Trailing Whitespace (`diffTrim`).
 - Comparing two files on disk, or a file with the clipboard: `app/filecompare.go` (first "Select for Compare", then "Compare with <file>").
-- Code colors (`fullCodeTheme` / `softTokens` in `ui/codetheme.go`, handed to ged through its `Style`): the VS Code style swaps in `fullCodeTheme` wholesale; the Grove style changes only two things and otherwise follows mygo's default colors — whitespace symbols drawn inside selections (dots, arrows) use `TextMuted` at 0.22 (mygo's default is 0.45), and operators and punctuation use `TextMuted` (`softTokens`).
+- Code colors (`fullCodeTheme` / `softTokens` in `ui/codetheme.go`, a `ged.Theme` handed to ged through its `Style`): the VS Code style swaps in `fullCodeTheme` wholesale; the Grove style changes only two things and otherwise follows mygo's default colors — whitespace symbols drawn inside selections (dots, arrows) use `TextMuted` at 0.22 (mygo's default is 0.45), and operators and punctuation use `TextMuted` (`softTokens`).
 
 #### Caret
 
 - After the caret moves via the keyboard, ged keeps min(5 lines, 1/5 of the view height) above and below it (`revealCaret`, like VS Code's `cursorSurroundingLines`); clicks, the scroll wheel and a caret placed from outside scroll only as far as needed.
 - When the caret rests on an identifier (no selection, a single caret, no other carets) for `ged.OccurRest` (250 ms), other occurrences of the same name (whole word, case-sensitive) get the `Occurrence` background (`occTick` / `identAt` in `ged/find.go`); typing or moving to another word clears them at once, moving to another occurrence of the same word keeps them. Only painted lines are searched, so large files cost nothing extra. Search editors and the hex view set `Style.NoWordOccur`. With a selection, other occurrences of the selected text are marked instead (`occurText`).
 - The caret doesn't blink. A blinking caret schedules a frame every 500 ms while the editor has the keyboard, and mygo only releases the window-sized frame memory after 2 seconds without a new frame, so blinking would cost an extra one or two hundred MB and steady CPU.
+
+### The text seam
+
+`internal/text` is the only way `app`, `ui` and `docs` reach the text model; `internal/arch` holds `mygo-editor/uses` (any
+reference from `app` / `ui` to mygo's `ui/editor` package), `mygo-editor/buf-calls` and `mygo-editor/text-types` at 0.
+Underneath it is still mygo's buffer; replacing that should only touch `internal/text` (and `ged`, which may use mygo
+directly).
+
+- `text.Buffer` / `text.Snapshot` (`buffer.go`): a pointer to mygo's `editor.Buffer` / a copy of its `Snapshot`, with
+  every method forwarded. They hold nothing else and copy no text; a nil `*Buffer` reads as empty, as mygo's does.
+  Language helpers (`Buffer.LanguageName`, `text.LanguageName`, `text.LanguageIndent`) save callers from reading
+  `Language` fields.
+- Value types whose fields callers read (`types.go`: `Pos`, `Selection`, `Edit`, `DiffHunk`, `DiffLineRange`,
+  `Diagnostic`, `CompletionRequest`, `Completion`, `HoverRequest`, `Inlay`, `Binding`) are declared in `text` with the
+  same layout as mygo's. A compile-time conversion check fails the build if mygo's layout drifts, and the forwarding
+  converts single values directly and slices (`[]Edit` on every keystroke) by reinterpreting them, so nothing is copied.
+  `text.DefaultBindings()` converts mygo's default keymap once and shares the result (callers only read it).
+- Everything else stays an alias (`alias.go`, generated by `gen.go`: `go generate ./internal/text`): the integer kinds
+  (`Command`, `Severity`, `TokenKind`, `DiffSide`, `CompletionKind`, `IndentStyle`, `Whitespace`) with their constants,
+  the interfaces (`Tokenizer`, `Highlighter`), and the types callers pass around without reading inside (`Language`,
+  `Snippet`, `Token`, `Change`, `Range`, `FilePatch` …). `text.CommandName` names a command.
+- Code colors are `ged.Theme` / `ged.TokenStyle` (`ged/theme.go`), ged's own: `ged.DefaultTheme(t)` copies mygo's
+  default colors for window theme `t`, keeps the converted copy keyed on the theme value, and returns a fresh copy the
+  caller may change (one allocation per call, as before). `TestThemeMatchesMygo` keeps its fields and defaults equal to
+  mygo's.
 
 ## Editor component (internal/ged)
 
@@ -241,7 +266,7 @@ With a ready language server, F2 (`editor.rename`) renames the symbol under the 
 - **Diff** (`ged.NewDiff`): side by side, unified, and in-place editing of the new side. Diff tabs, replace previews and file compares use it (`gedDiff` in `ui/gedview.go`).
 - **Single-pane editor** (`ged.NewEditor`): `plain` mode, where every row is "unchanged" and old and new are the same text, so only one pane is drawn. Every text tab uses it (`gedFile` in `ui/gedfile.go`).
 
-It uses only mygo's public text shaping, painting and input APIs (`ui.ShapeRichText`, `Painter`, `HandleInput`). Its imports are `mygo/ui`, the data types of mygo's `ui/editor` package (buffer, selection, language tokenizers, keymaps, command IDs; no widgets), `internal/linediff` and `internal/text`. It knows nothing about Grove's theme and doesn't touch `internal/ui`: colors, fonts, keymaps and any extra things to draw are supplied by the caller through `ged.Style`. The diff internals (alignment, folding, word-level highlighting, hunks, line selection, unified view, in-place editing, wrapping, find) are covered in [staging.md](staging.md); this section covers the single-pane editor and the parts shared by both. Known pitfalls are in the "Editor" section of [../mygo-pitfalls.md](../mygo-pitfalls.md).
+It uses only mygo's public text shaping, painting and input APIs (`ui.ShapeRichText`, `Painter`, `HandleInput`). Its imports are `mygo/ui`, mygo's `ui/editor` package for command IDs, languages, tokens and its default colors (no widgets), `internal/linediff` and `internal/text` (buffers, positions, edits, key bindings). It knows nothing about Grove's theme and doesn't touch `internal/ui`: colors, fonts, keymaps and any extra things to draw are supplied by the caller through `ged.Style`. The diff internals (alignment, folding, word-level highlighting, hunks, line selection, unified view, in-place editing, wrapping, find) are covered in [staging.md](staging.md); this section covers the single-pane editor and the parts shared by both. Known pitfalls are in the "Editor" section of [../mygo-pitfalls.md](../mygo-pitfalls.md).
 
 ### Files
 
@@ -262,6 +287,7 @@ It uses only mygo's public text shaping, painting and input APIs (`ui.ShapeRichT
 | `guides.go` | Indent guides |
 | `marks.go` | Gutter change bars, squiggles, end-of-line notes (inline blame) |
 | `glide.go` | Smooth scrolling for the mouse wheel |
+| `theme.go` | `Theme` / `TokenStyle` (code colors) and `DefaultTheme` |
 | `menu.go` | Positions and actions the context menu needs: `Spot` / `MenuSpot` / `KeySpot`, `Run`, `CanEdit`, `HasSelection` |
 
 ### How the UI configures it

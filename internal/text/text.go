@@ -10,13 +10,7 @@ package text
 
 import "github.com/egoist/mygo/ui/editor"
 
-// NewBuffer 建一个内容是 s 的缓冲区。
-func NewBuffer(s string) *Buffer { return editor.NewBuffer(s) }
-
-// DefaultBindings 是编辑器默认的快捷键。
-func DefaultBindings() []Binding { return editor.DefaultBindings() }
-
-// CommandNamed 按名字找编辑命令（"editor.undo" 这类）。
+// CommandNamed 按英文名找编辑命令（"toggleComment" 这类，CommandName 给的）。
 func CommandNamed(name string) (Command, bool) { return editor.CommandNamed(name) }
 
 // LanguageFor 按文件名找语言，找不到是 nil。
@@ -33,7 +27,7 @@ func Languages() []*Language { return editor.Languages() }
 
 // NewTokenHighlighter 用分词器给一份快照做高亮。
 func NewTokenHighlighter(t Tokenizer, s Snapshot) Highlighter {
-	return editor.NewTokenHighlighter(t, s)
+	return editor.NewTokenHighlighter(t, s.s)
 }
 
 // ParseSnippet 解析 LSP 片段语法。

@@ -1,10 +1,10 @@
 package ui
 
 import (
+	"github.com/lemoeade/grove/internal/ged"
 	"strconv"
 
 	wui "github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/editor"
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/docs"
@@ -102,7 +102,7 @@ func peekHead(act peekHeadActs, c *wui.Context, d *docs.Doc, h text.DiffHunk, i,
 }
 
 // peekBody 是这一块在 HEAD 里的旧行：删除底色、等宽、行号用旧行号；纯新增的块只写一句。
-func peekBody(c *wui.Context, d *docs.Doc, h text.DiffHunk, lh float32, ct *editor.Theme, font wui.Font) {
+func peekBody(c *wui.Context, d *docs.Doc, h text.DiffHunk, lh float32, ct *ged.Theme, font wui.Font) {
 	t := c.Theme()
 	if h.OldEnd <= h.OldStart {
 		wui.Text(c, i18n.Tn("新增 %d 行，HEAD 里没有", h.NewEnd-h.NewStart)).FontSize(11.5).TextColor(t.TextMuted).Padding(6, 10).Shrink(0)

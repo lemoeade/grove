@@ -1,19 +1,19 @@
 package ged
 
 import (
+	"github.com/lemoeade/grove/internal/text"
 	"testing"
 	"time"
 
 	wui "github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/editor"
 )
 
 // 光标停在一个词上 OccurRest 以后涂这个词的别处（整词、分大小写，光标下那处自己不涂）；改了字、不在词上、多光标不涂。
 func TestWordOccurrences(t *testing.T) {
 	d := NewEditor()
-	b := editor.NewBuffer("foo := bar(foo)\nfoox foo_ foo\n")
+	b := text.NewBuffer("foo := bar(foo)\nfoox foo_ foo\n")
 	lt := wui.LightTheme()
-	th := editor.DefaultTheme(lt)
+	th := DefaultTheme(lt)
 	view := func(c *wui.Context) {
 		d.SetBuffer(b, nil)
 		wui.Column(c).Width(600).Height(400).Children(func() {
@@ -45,7 +45,7 @@ func TestWordOccurrences(t *testing.T) {
 	if got := d.Occurrences(1, 0); len(got) != 2 {
 		t.Errorf("换到第二行以后第一行两处都涂：%v", got)
 	}
-	b.Edit(editor.Edit{Start: 0, End: 0, Text: "x"}) // 改了字：先不涂
+	b.Edit(text.Edit{Start: 0, End: 0, Text: "x"}) // 改了字：先不涂
 	tt.Frame()
 	if d.occ != "" {
 		t.Fatal("改了字还在涂")

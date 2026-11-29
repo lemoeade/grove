@@ -7,7 +7,6 @@ import (
 	"unicode/utf8"
 
 	wui "github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/editor"
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/docs"
@@ -409,7 +408,7 @@ func diagnosticRows(c *wui.Context, ds []text.Diagnostic) {
 	}
 }
 
-func severityColor(ct *editor.Theme, s text.Severity) wui.Color {
+func severityColor(ct *ged.Theme, s text.Severity) wui.Color {
 	switch s {
 	case text.SeverityError:
 		return ct.Error
@@ -441,7 +440,7 @@ func edChanges(hs []text.DiffHunk, d *docs.Doc) []ged.Change {
 }
 
 // edSquiggles 是诊断的波浪线（颜色按严重程度）。
-func edSquiggles(d *docs.Doc, ct *editor.Theme) []ged.Squiggle {
+func edSquiggles(d *docs.Doc, ct *ged.Theme) []ged.Squiggle {
 	ds := d.Diagnostics()
 	if len(ds) == 0 {
 		return nil

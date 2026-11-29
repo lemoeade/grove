@@ -1,6 +1,7 @@
 package ged
 
 import (
+	"github.com/lemoeade/grove/internal/text"
 	"strings"
 	"testing"
 
@@ -9,12 +10,12 @@ import (
 )
 
 // editState 拿一段字造一个就地编辑着的 Diff：“|” 是光标，“^” 是选中的字的起点（没有就是没选）。
-func editState(t *testing.T, text, file string) (*Diff, *Style) {
+func editState(t *testing.T, src, file string) (*Diff, *Style) {
 	t.Helper()
 	var a, b pos
 	hasA := false
 	var lines []string
-	for i, l := range strings.Split(text, "\n") {
+	for i, l := range strings.Split(src, "\n") {
 		for {
 			ka, kb := strings.IndexByte(l, '^'), strings.IndexByte(l, '|')
 			switch {
@@ -34,7 +35,7 @@ func editState(t *testing.T, text, file string) (*Diff, *Style) {
 	if !hasA {
 		a = b
 	}
-	buf := editor.NewBuffer(strings.Join(lines, "\n"))
+	buf := text.NewBuffer(strings.Join(lines, "\n"))
 	s := &Style{Buf: buf}
 	d := NewDiff()
 	if file != "" {
@@ -179,7 +180,7 @@ func TestCommandLookup(t *testing.T) {
 	if got := command(wui.InputEvent{Key: wui.KeySlash, Mods: wui.Super}, s); got != editor.ToggleComment {
 		t.Errorf("⌘/ = %v，应为注释", got)
 	}
-	s.Bindings = []editor.Binding{
+	s.Bindings = []text.Binding{
 		{Mods: wui.Alt, Key: wui.KeyDown},                                       // 拿走
 		{Mods: wui.Ctrl | wui.Shift, Key: wui.KeyD, Command: editor.DeleteLine}, // 换了键
 	}

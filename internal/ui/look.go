@@ -1,10 +1,10 @@
 package ui
 
 import (
+	"github.com/lemoeade/grove/internal/ged"
 	"sync/atomic"
 
 	wui "github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/editor"
 
 	"github.com/lemoeade/grove/internal/highlight"
 	"github.com/lemoeade/grove/internal/text"
@@ -131,7 +131,7 @@ func vsLineNumber(t *wui.Theme) wui.Color { return pick(t, wui.Hex("#606060"), w
 // 底色是编辑器的底，行号 #606060（深色 #858889），光标所在行的行号、光标和正文一色；选中、查找的命中、同名高亮、配对括号
 // 不写死它的蓝，跟着强调色（vsSelection：浅色照它的透明度 25% / 10% / 15%，深色淡底配浅字，透明度提一档；默认的黑就是灰的），
 // 缩进参考线、空白符号是它的值。粗体、斜体照 mygo 的（Markdown 的标题、强调）。
-func vsCodeTheme(ct *editor.Theme, t *wui.Theme) {
+func vsCodeTheme(ct *ged.Theme, t *wui.Theme) {
 	tok := func(k text.TokenKind, hex string) { ct.Tokens[k].Color = wui.Hex(hex) }
 	ct.Background = vsEditor(t)
 	ct.Text, ct.LineNumber = vsCodeText(t), vsLineNumber(t)

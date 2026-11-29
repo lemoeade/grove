@@ -2,6 +2,7 @@ package ged
 
 import (
 	"fmt"
+	"github.com/lemoeade/grove/internal/text"
 	"slices"
 	"strings"
 
@@ -18,13 +19,13 @@ import (
 
 // bufKey 是 SetBuffer 的 key：缓冲区和版本。
 type bufKey struct {
-	buf *editor.Buffer
+	buf *text.Buffer
 	ver uint64
 }
 
 // bufsKey 是 SetBuffers 的 key：两边的缓冲区和版本。
 type bufsKey struct {
-	old, new       *editor.Buffer
+	old, new       *text.Buffer
 	oldVer, newVer uint64
 }
 
@@ -32,19 +33,19 @@ type bufsKey struct {
 var verifySplice bool
 
 // SetBuffer 换上缓冲区 b 的内容（单栏编辑器用）：版本号和上次一样就什么都不做，返回内容变了没有。
-func (d *Diff) SetBuffer(b *editor.Buffer, lang *editor.Language) bool {
+func (d *Diff) SetBuffer(b *text.Buffer, lang *editor.Language) bool {
 	return d.SetText(bufKey{b, b.Version()}, func() []string { return linesOf(b) }, lang)
 }
 
 // SetBuffers 换上两边缓冲区的内容（Diff 用）：两边的版本号都和上次一样就什么都不做，返回重新对齐了没有。
-func (d *Diff) SetBuffers(old, new *editor.Buffer, lang *editor.Language) bool {
+func (d *Diff) SetBuffers(old, new *text.Buffer, lang *editor.Language) bool {
 	return d.Set(bufsKey{old, new, old.Version(), new.Version()}, func() (o, n []string) {
 		return linesOf(old), linesOf(new)
 	}, lang)
 }
 
 // synced 说新的一边的行是不是缓冲区 b 的第 ver 版（key 记着的就是它）。
-func (d *viewCore) synced(b *editor.Buffer, ver uint64) bool {
+func (d *viewCore) synced(b *text.Buffer, ver uint64) bool {
 	switch k := d.key.(type) {
 	case bufKey:
 		return k.buf == b && k.ver == ver
@@ -55,7 +56,7 @@ func (d *viewCore) synced(b *editor.Buffer, ver uint64) bool {
 }
 
 // keyTo 在新的一边的行已经和缓冲区 b 现在的样子一样以后，把 key 记的版本跟上（下一帧 SetBuffer 就不再重取）。
-func (d *viewCore) keyTo(b *editor.Buffer) {
+func (d *viewCore) keyTo(b *text.Buffer) {
 	switch k := d.key.(type) {
 	case bufKey:
 		if k.buf == b {

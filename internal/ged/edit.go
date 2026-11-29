@@ -7,7 +7,6 @@ import (
 	"unicode/utf8"
 
 	wui "github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/editor"
 
 	"github.com/lemoeade/grove/internal/linediff"
 	"github.com/lemoeade/grove/internal/text"
@@ -54,7 +53,7 @@ func (d *Diff) PlaceCaret(line, off int) {
 }
 
 // linesOf 是缓冲区的每一行（不带换行），见 text.Lines。
-func linesOf(b *editor.Buffer) []string { return text.Lines(b) }
+func linesOf(b *text.Buffer) []string { return text.Lines(b) }
 
 func (d *diffLayer) clampPos(p pos) pos {
 	lines := d.lines[1]
@@ -195,22 +194,22 @@ func (d *Diff) typeText(s *Style, text string, kind editKind) {
 	d.replace(s, a, b, text, kind)
 }
 
-// replace 把新的一边 [a, b) 换成 text，光标放到换进去的字后面。改的是 Style.Buf，改完马上重新对齐
+// replace 把新的一边 [a, b) 换成 ins，光标放到换进去的字后面。改的是 Style.Buf，改完马上重新对齐
 // （一帧里可能连着来好几个键）。
-func (d *Diff) replace(s *Style, a, b pos, text string, kind editKind) {
+func (d *Diff) replace(s *Style, a, b pos, ins string, kind editKind) {
 	if s.ReadOnly {
 		return
 	}
-	text = strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n")
+	ins = strings.ReplaceAll(strings.ReplaceAll(ins, "\r\n", "\n"), "\r", "\n")
 	a, b = d.clampPos(a), d.clampPos(b)
 	if b.less(a) {
 		a, b = b, a
 	}
-	if a == b && text == "" {
+	if a == b && ins == "" {
 		return
 	}
-	off := func(p pos) int { return s.Buf.Offset(editor.Pos{Line: p.line, Col: p.off}) }
-	if kind == editTyping && strings.Contains(text, "\n") {
+	off := func(p pos) int { return s.Buf.Offset(text.Pos{Line: p.line, Col: p.off}) }
+	if kind == editTyping && strings.Contains(ins, "\n") {
 		kind = editOther
 	}
 	now := time.Now()
@@ -219,7 +218,7 @@ func (d *Diff) replace(s *Style, a, b pos, text string, kind editKind) {
 		d.undoGroups = nil
 	}
 	pre := s.Buf.Version()
-	s.Buf.Edit(editor.Edit{Start: off(a), End: off(b), Text: text})
+	s.Buf.Edit(text.Edit{Start: off(a), End: off(b), Text: ins})
 	if merge && len(d.undoGroups) > 0 {
 		d.undoGroups[len(d.undoGroups)-1]++
 	} else {
@@ -227,11 +226,11 @@ func (d *Diff) replace(s *Style, a, b pos, text string, kind editKind) {
 	}
 	d.redoGroups = nil
 	d.lastKind, d.lastEdit, d.ver = kind, now, s.Buf.Version()
-	c := after(a, text)
+	c := after(a, ins)
 	if d.recOn {
 		d.recs = append(d.recs, change{a, b, c})
 	}
-	d.edited(s, pre, a, b, text)
+	d.edited(s, pre, a, b, ins)
 	d.sel = selection{side: 1, a: c, b: c}
 	d.side, d.goalX, d.reveal = 1, -1, true
 }

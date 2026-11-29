@@ -320,7 +320,7 @@ Details are in [docs/architecture.md](docs/architecture.md) (overview and packag
 - Logic that doesn't touch the UI: `internal/git`, `files`, `docs`, `search`, `globs`, `fuzzy`, `watch`, `workspace`,
   `graph`, `linediff` (line diff), `outline`, `highlight`, `history` (local history), `termd` (terminal background process), `askpass`, `tasks`,
   `snippets`, `render` (Mermaid and math), the leaf packages `core` (async primitives: `core.Go` / `Do` / `Spawn` /
-  `Latest`; no bare `go` in `app`), `textenc` (encoding detection), `text` (aliases of mygo's editor data types: the one seam to mygo's editor) and `langserver` (language server catalog). Logic
+  `Latest`; no bare `go` in `app`), `textenc` (encoding detection), `text` (the text model over mygo's editor data types: its own `Buffer` / `Snapshot`, value types and aliases; the one seam to mygo's editor) and `langserver` (language server catalog). Logic
   packages may depend on the `i18n` leaf, never on `app` / `ui`
 - `internal/ged`: Grove's own editor widgets (diffs: side by side, unified, edit in place; and the single-pane editor
   that every text tab uses). It only uses

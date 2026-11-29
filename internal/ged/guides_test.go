@@ -1,11 +1,11 @@
 package ged
 
 import (
+	"github.com/lemoeade/grove/internal/text"
 	"strings"
 	"testing"
 
 	wui "github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/editor"
 )
 
 // 缩进参考线：每行画到第几格；空行接着上下的（块里的空行不断，块后面的不多画）；光标那一块的线。
@@ -33,9 +33,9 @@ func TestGuides(t *testing.T) {
 		}
 	}
 	// 就地编辑时光标在 a() 那一行：那一块是第 2–4 行、第 4 格那道线
-	d.editable, d.focused, d.buf = true, true, editor.NewBuffer(strings.Join(lines, "\n"))
+	d.editable, d.focused, d.buf = true, true, text.NewBuffer(strings.Join(lines, "\n"))
 	d.sel = selection{side: 1, a: pos{2, 0}, b: pos{2, 0}}
-	s := &Style{Guides: true, Indent: "4", Code: editor.DefaultTheme(wui.LightTheme())}
+	s := &Style{Guides: true, Indent: "4", Code: DefaultTheme(wui.LightTheme())}
 	d.prepGuides(s)
 	if !d.guide.act || d.guide.actCol != 4 || d.guide.actLines != [2]int{2, 4} {
 		t.Errorf("光标那一块：%+v", d.guide)
