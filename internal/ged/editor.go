@@ -54,6 +54,9 @@ func (d *diffLayer) plainRows() []Row {
 
 // foldEnd 是第 line 行能折到第几行（含），不能折 ok 为 false。
 func (d *Diff) foldEnd(line int) (int, bool) {
+	if d.bare {
+		return 0, false
+	}
 	lines := d.lines[1]
 	n := len(lines)
 	if line < 0 || line >= n-1 {
@@ -91,6 +94,9 @@ func (d *Diff) foldEnd(line int) (int, bool) {
 
 // foldable 是第 line 行能不能折（画行号右边的箭头用，只看下一行非空行缩进深不深、行尾是不是开括号，便宜）。
 func (d *Diff) foldable(line int) bool {
+	if d.bare {
+		return false
+	}
 	lines := d.lines[1]
 	if line < 0 || line >= len(lines)-1 || strings.TrimSpace(lines[line]) == "" {
 		return false
@@ -408,7 +414,7 @@ const foldGutterW = 16
 
 // inFoldGutter 是 x（本地坐标）在折叠箭头那一格里。
 func (d *diffLayer) inFoldGutter(x float32, g geom) bool {
-	return d.plain && x >= g.numR+4 && x < g.numR+4+foldGutterW
+	return d.plain && !d.bare && x >= g.numR+4 && x < g.numR+4+foldGutterW
 }
 
 // paintFoldMark 画第 line 行行号右边的折叠箭头：折着的一直画（›），能折的指针在行号那块上时才画（⌄），像 VS Code。

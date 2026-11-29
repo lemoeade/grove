@@ -82,6 +82,8 @@ type Style struct {
 	Minimap bool
 	// Guides 是画缩进参考线（颜色是 Code.IndentGuide，就地编辑时光标那一块的是 ActiveIndentGuide，见 guides.go）。
 	Guides bool
+	// NoGutter 是单栏编辑器不要行号、折叠箭头那一列，也不能折（十六进制：偏移写在每行开头的字里）。
+	NoGutter bool
 
 	// 下面这些是单栏编辑器（editor.go）给界面那边留的口子。
 	// Intercept 先拿到视图的每个输入（界面那边接多光标、补全列表这些），接了返回 true，视图就不管了。
@@ -170,6 +172,7 @@ type Diff struct {
 // diffLayer 是 Diff 比的内容：两边的行和由它们算出来的行、改动块、折叠、分词。
 type diffLayer struct {
 	plain   bool        // 单栏的文件编辑器（editor.go）：没有旧的一边
+	bare    bool        // 单栏、这一帧给了 Style.NoGutter：没有行号那一列，不能折
 	folded  map[int]int // 单栏编辑器折起来的：头一行 → 藏到第几行（含）
 	lines   [2][]string
 	lang    *editor.Language
@@ -275,6 +278,7 @@ type editLayer struct {
 	composeCaret int      // 拼着的字里光标在第几个字（rune）
 	goalX        float32  // 上下挪光标时横着想停在哪（正文里的 x），-1 没有
 	reveal       bool     // 下一帧把光标滚进视图
+	keyed        bool     // 上一个输入是键盘（键、字、命令），不是指针、滚轮：光标因它滚进视图时上下多留几行余量（revealCaret）
 	caretBox     wui.Rect // 上一帧光标画在哪（本地坐标），输入法的候选框跟着
 	lastKind     editKind // 上一次改字是哪种（连着打字、连着删合成一步撤销）
 	lastEdit     time.Time
@@ -1027,7 +1031,9 @@ func (d *Diff) geom(s *Style, w, h, scale float32) geom {
 	}
 	g.markX = g.numR2 + 8
 	g.textX = g.markX + cw + 8
-	if d.plain { // 一列行号，后面是折叠箭头那一格
+	if d.bare { // 没有行号那一列：字前面留一点空
+		g.numR, g.numR2, g.markX, g.textX = 0, 0, 0, 8
+	} else if d.plain { // 一列行号，后面是折叠箭头那一格
 		g.numR = plainNumbersW(len(d.lines[1]), cw)
 		g.numR2, g.markX = g.numR, g.numR
 		g.textX = g.numR + 4 + foldGutterW + 6
@@ -1118,6 +1124,9 @@ func View(c *wui.Context, key any, d *Diff, s Style) wui.Element {
 	d.style = &s
 	d.setWrap(s.Wrap)
 	d.editable, d.buf = s.Buf != nil && !s.ReadOnly, s.Buf
+	if d.bare = d.plain && s.NoGutter; d.bare {
+		d.UnfoldAll()
+	}
 	if !d.editable {
 		d.compose = ""
 	}
@@ -1284,6 +1293,12 @@ func (d *Diff) input(ev wui.InputEvent, s *Style) bool {
 	}
 	if ev.Kind == wui.InputKeyDown || ev.Kind == wui.InputPointerDown || ev.Kind == wui.InputScroll {
 		d.endHover(s)
+	}
+	switch ev.Kind {
+	case wui.InputKeyDown, wui.InputText, wui.InputCommand:
+		d.keyed = true
+	case wui.InputPointerDown, wui.InputScroll:
+		d.keyed = false
 	}
 	g := d.geomNow(s)
 	inBar := ev.X >= g.ruler.X && g.content+d.tail(g) > g.h
@@ -1822,8 +1837,10 @@ func (d *Diff) paintCell(p *wui.Painter, r wui.Rect, g geom, s *Style, side int,
 		}
 	}
 	if d.plain {
-		number(row.New, g.numR)
-		d.paintFoldMark(p, x0, y, line, g, s)
+		if !d.bare {
+			number(row.New, g.numR)
+			d.paintFoldMark(p, x0, y, line, g, s)
+		}
 		d.paintChange(p, x0, y, h, line, g, s)
 	} else if d.unified { // 两列：旧的行号、新的行号（删掉的行只有旧的，加的只有新的）
 		number(row.Old, g.numR)

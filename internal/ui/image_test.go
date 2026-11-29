@@ -232,6 +232,9 @@ func TestHexViewUI(t *testing.T) {
 	tt.Frame()
 	mustText(t, tt, i18n.Tf("十六进制 · %s 字节", "40"))
 	mustText(t, tt, i18n.Tf("偏移 0x%X（%s）", 0, "0"))
+	if !b.UsingEd() {
+		t.Error("十六进制没用 ged 的编辑器")
+	}
 	if tt.HasText(i18n.T("按文本打开")) || tt.HasText("UTF-8") {
 		t.Errorf("二进制不该有“按文本打开”、编码：%q", tt.Texts())
 	}

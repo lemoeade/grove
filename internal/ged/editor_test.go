@@ -2,6 +2,7 @@ package ged
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -323,5 +324,79 @@ func TestEditorLineTop(t *testing.T) {
 		if got := d.LineTop(c.line); got != c.want {
 			t.Errorf("LineTop(%d) = %v，应 %v", c.line, got, c.want)
 		}
+	}
+}
+
+// NoGutter（十六进制）：没有行号那一列，字从左边一点点起；不能折，折着的也放开。
+func TestEditorNoGutter(t *testing.T) {
+	d := plainEd(t, goSrc)
+	if !d.Fold(7) {
+		t.Fatal("折不起 func main")
+	}
+	d.bare = true
+	d.UnfoldAll()
+	if g := d.geom(&Style{}, 400, 300, 1); g.textX != 8 || g.numR != 0 {
+		t.Errorf("没有行号列时字从 %v 起、行号右边在 %v", g.textX, g.numR)
+	}
+	if d.Fold(7) || d.foldable(7) || len(d.Folded()) != 0 || d.inFoldGutter(10, d.geom(&Style{}, 400, 300, 1)) {
+		t.Error("没有行号列时还能折")
+	}
+}
+
+// 键盘挪的光标滚进视图时上下各留 min(5 行, 视图高的 1/5)，点的、外面放的不留；上边让开吸着的行（不盖住光标那行）。
+func TestEditorCaretMargin(t *testing.T) {
+	lines := []string{"func f() {"}
+	for i := range 200 {
+		lines = append(lines, "\tx := "+strconv.Itoa(i))
+	}
+	lines = append(lines, "}")
+	d := plainEd(t, lines)
+	sticky := false
+	s := Style{Code: editor.DefaultTheme(wui.LightTheme()), Font: wui.Font{Family: "monospace", Size: 13},
+		Buf: editor.NewBuffer(strings.Join(lines, "\n")),
+		Sticky: func(_ int, rowLine func(k int) int, _ int) []int {
+			if sticky && rowLine(1) > 0 {
+				return []int{0}
+			}
+			return nil
+		}}
+	const w, h = 600, 400
+	tt := wui.NewTester(func(c *wui.Context) {
+		wui.Column(c).Width(w).Height(h).Children(func() { View(c, "ed", d, s) })
+	}, w, h)
+	tt.Frame()
+	lh := d.RowHeight()
+	if lh <= 0 {
+		t.Fatal("没画出来")
+	}
+	margin := min(5*lh, d.h/5)
+	near := func(a, b float32) bool { return a-b < 0.5 && b-a < 0.5 }
+
+	d.keyed = true
+	d.PlaceCaret(100, 0)
+	tt.Frame()
+	if got := d.h - (d.LineTop(100) + lh); !near(got, margin) {
+		t.Errorf("键盘往下挪：光标下面留了 %v，应是 %v", got, margin)
+	}
+	d.keyed = true
+	d.PlaceCaret(40, 0)
+	tt.Frame()
+	if got := d.LineTop(40); !near(got, margin) {
+		t.Errorf("键盘往上挪：光标上面留了 %v，应是 %v", got, margin)
+	}
+	d.PlaceCaret(150, 0)
+	tt.Frame()
+	if got := d.h - (d.LineTop(150) + lh); !near(got, 0) {
+		t.Errorf("外面放的光标：下面留了 %v，应贴着底", got)
+	}
+
+	sticky = true
+	d.PlaceCaret(60, 0)
+	tt.Frame()
+	if got := d.LineTop(60); !near(got, lh) {
+		t.Errorf("吸着一行时光标那行在 %v，应在吸着的那行下面（%v）", got, lh)
+	}
+	if st := d.Stuck(1); len(st) != 1 {
+		t.Errorf("吸着 %v，应是 func f 那一行", st)
 	}
 }

@@ -35,9 +35,9 @@ var gedEditorOn = os.Getenv("WORKBENCH_GED_EDITOR") != "off"
 const gedEditorMaxLines = 50000
 
 // useGedEditor 是这个标签这一帧用不用 ged 的编辑器：开了、有文字（文件、历史版本、设置的 JSON、搜索编辑器、终端快照；
-// 只读的照样，Style.ReadOnly），不是十六进制、大文件（blame 装订线、冲突块的底色在 gedFile 里）。
+// 只读的照样，Style.ReadOnly），不是大文件（blame 装订线、冲突块的底色、十六进制没有行号列在 gedFile 里）。
 func useGedEditor(d *docs.Doc) bool {
-	return gedEditorOn && d.Buf != nil && !d.Hex && !d.Big && d.Buf.LineCount() <= gedEditorMaxLines
+	return gedEditorOn && d.Buf != nil && !d.Big && d.Buf.LineCount() <= gedEditorMaxLines
 }
 
 // edWritable 是这个标签能改：编辑器没设只读（历史版本、锁着的、大文件），内容也写得回（编码、本地历史那一份）。
@@ -110,6 +110,9 @@ func gedFile(a *app.App, c *wui.Context, d *docs.Doc, keys func(wui.InputEvent) 
 	s.Whitespace = a.W.Shared.Settings.Whitespace
 	s.Guides = true
 	s.Wrap = a.WrapOf(d)
+	if d.Hex { // 一行 16 字节对齐着看：偏移就是行号，不要行号列、折叠、小地图和缩进线（折行 WrapOf 已经关了）
+		s.NoGutter, s.Minimap, s.Guides = true, false, false
+	}
 	if stickyOn(a, d) {
 		s.Sticky = func(_ int, rowLine func(k int) int, n int) []int {
 			tree, wait := d.StickyOutline(c.Now())

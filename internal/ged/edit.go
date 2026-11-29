@@ -399,10 +399,22 @@ func (d *Diff) revealCaret(g geom, s *Style) {
 	l := d.layout(1, c.line, s)
 	g.content = float32(d.top(len(d.rows))) * g.lh
 	y := float32(d.top(i)+l.caretRow(c.off)) * g.lh
-	if y < d.ScrollY {
-		d.ScrollY = y
-	} else if y+g.lh > d.ScrollY+g.h {
-		d.ScrollY = y + g.lh - g.h
+	// 键盘挪的光标上下各留 min(5 行, 视图高的 1/5) 的余量（像 VS Code 的 cursorSurroundingLines、Vim 的 scrolloff）；
+	// 点的、外面放的不留。上边还要让开吸着的行：吸几行跟着滚到哪变，算几遍到不再变。
+	var margin float32
+	if d.keyed {
+		margin = min(5*g.lh, g.h/5, max(0, (g.h-g.lh)/2))
+	}
+	d.keyed = false
+	if y+g.lh+margin > d.ScrollY+g.h {
+		d.ScrollY = y + g.lh + margin - g.h
+	}
+	for range stickyMax + 1 {
+		stuck := float32(len(d.stickyRows(1, g, s))) * g.lh
+		if y-margin >= d.ScrollY+stuck {
+			break
+		}
+		d.ScrollY = max(0, y-margin-stuck)
 	}
 	if d.unified {
 		d.side = 1

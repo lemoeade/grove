@@ -14,7 +14,6 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 	"testing"
 
@@ -264,12 +263,13 @@ func TestScreenshotMedia(t *testing.T) {
 	a.RequestFocus(app.FocusEditor)
 	tt.Frame()
 	tt.Frame()
-	d.St.SetScrollY(d.St.LineTop(60))
+	d.Ed.ScrollToLine(60)
 	tt.Frame()
 	d.GoTo(text.Pos{Line: 60, Col: 2})
 	tt.Frame()
-	if !strings.Contains(strings.Join(tt.Texts(), "\n"), "func Long() {") {
-		t.Fatalf("没吸 func Long：%q", tt.Texts())
+	tt.Frame()
+	if len(d.Ed.Stuck(1)) == 0 {
+		t.Fatal("没吸 func Long")
 	}
 	shots(tt, "sticky-cursor")
 }
