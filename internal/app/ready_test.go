@@ -45,7 +45,7 @@ func TestReadyLog(t *testing.T) {
 	a, wait := newTestApp(t, ws)
 	defer a.Close()
 	a.Start()
-	a.EnsureHistory(a.Repos[1]) // 右栏开着 beta 的历史
+	a.EnsureHistory(a.Ws.Repos[1]) // 右栏开着 beta 的历史
 	wait("就绪行", func() bool { return len(lines()) >= 4 })
 	got := lines()
 	ms := `\d+ ms`
@@ -63,7 +63,7 @@ func TestReadyLog(t *testing.T) {
 			t.Errorf("第 %d 行 %q 不是 %s", i+1, got[i], w)
 		}
 	}
-	if a.ready != nil || !a.Repos[0].Files.Loaded || a.Repos[0].Files.Dir("empty") == nil {
+	if a.Ws.ready != nil || !a.Ws.Repos[0].Files.Loaded || a.Ws.Repos[0].Files.Dir("empty") == nil {
 		t.Error("打完还在等，或者树 / 空目录没读完就打了")
 	}
 
@@ -71,8 +71,8 @@ func TestReadyLog(t *testing.T) {
 	b, wait2 := newTestApp(t, ws)
 	defer b.Close()
 	b.Start()
-	wait2("第二个读完", func() bool { return b.Repos[0].Files.Loaded && idle(b.Repos[2])() })
-	if n := len(lines()); n != 4 || b.ready != nil {
+	wait2("第二个读完", func() bool { return b.Ws.Repos[0].Files.Loaded && idle(b.Ws.Repos[2])() })
+	if n := len(lines()); n != 4 || b.Ws.ready != nil {
 		t.Errorf("第二个窗口也打了：%d 行", n)
 	}
 }
@@ -88,7 +88,7 @@ func TestAllOpenTiming(t *testing.T) {
 
 	a, wait := newTestApp(t, ws)
 	defer a.Close()
-	a.Shared.Settings.Shell = "/bin/sh"
+	a.W.Shared.Settings.Shell = "/bin/sh"
 	a.Start()
 	a.AllOpen("二")
 	wait("全开那行", func() bool { return len(lines()) > 0 })
@@ -97,7 +97,7 @@ func TestAllOpenTiming(t *testing.T) {
 	if m == nil {
 		t.Fatalf("全开那行：%q", lines()[0])
 	}
-	if m[1] != fmt.Sprint(len(a.Search.Res.Matches)) || m[2] != fmt.Sprint(a.Search.Res.Searched) || m[1] == "0" {
-		t.Errorf("处数 / 文件数对不上：%q，结果 %d 处、%d 个文件", lines()[0], len(a.Search.Res.Matches), a.Search.Res.Searched)
+	if m[1] != fmt.Sprint(len(a.Ws.Search.Res.Matches)) || m[2] != fmt.Sprint(a.Ws.Search.Res.Searched) || m[1] == "0" {
+		t.Errorf("处数 / 文件数对不上：%q，结果 %d 处、%d 个文件", lines()[0], len(a.Ws.Search.Res.Matches), a.Ws.Search.Res.Searched)
 	}
 }

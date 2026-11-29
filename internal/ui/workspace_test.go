@@ -31,10 +31,10 @@ func TestWorkbenchView(t *testing.T) {
 	a, tt, wait := newUI(t, workspace.DefaultPath, "")
 	a.Start()
 	wait("读完所有仓库", uitest.AllLoaded(a))
-	if len(a.Repos) != 5 {
-		t.Fatalf("有 %d 个仓库，期望 5 个", len(a.Repos))
+	if len(a.Ws.Repos) != 5 {
+		t.Fatalf("有 %d 个仓库，期望 5 个", len(a.Ws.Repos))
 	}
-	for _, r := range a.Repos {
+	for _, r := range a.Ws.Repos {
 		mustText(t, tt, r.Name)
 		if _, ok := tt.Find(r.Name + "（仓库）"); !ok {
 			t.Errorf("文件树里没有仓库根 %s", r.Name)
@@ -50,7 +50,7 @@ func TestWorkbenchView(t *testing.T) {
 
 	// 找一个有未暂存改动的仓库，在文件树里点它
 	var repo *app.Repo
-	for _, r := range a.Repos {
+	for _, r := range a.Ws.Repos {
 		if r.Status.Unstaged > 0 && r != a.Current() {
 			repo = r
 			break
@@ -134,12 +134,12 @@ func TestRepoMenuAddRemove(t *testing.T) {
 	}
 	stateDir := t.TempDir()
 	a, tt, _ := newUI(t, workspace.DefaultPath, stateDir)
-	n := len(a.Repos)
+	n := len(a.Ws.Repos)
 	if n < 2 {
 		t.Skipf("只有 %d 个仓库", n)
 	}
 	tt.Frame()
-	victim := a.Repos[1]
+	victim := a.Ws.Repos[1]
 
 	if err := tt.RightClick(victim.Name + "（仓库）"); err != nil {
 		t.Fatal(err)
@@ -155,17 +155,17 @@ func TestRepoMenuAddRemove(t *testing.T) {
 	}
 	tt.Frame()
 	tt.Frame()
-	if len(a.Repos) != n-1 || a.RepoFor(victim.Root) != nil {
-		t.Fatalf("移除后还有 %d 个仓库，%s 还在", len(a.Repos), victim.Name)
+	if len(a.Ws.Repos) != n-1 || a.RepoFor(victim.Root) != nil {
+		t.Fatalf("移除后还有 %d 个仓库，%s 还在", len(a.Ws.Repos), victim.Name)
 	}
-	if !slices.Contains(a.Hidden, victim.Root) {
-		t.Errorf("工作区仓库移除后应记为隐藏: %v", a.Hidden)
+	if !slices.Contains(a.Ws.Hidden, victim.Root) {
+		t.Errorf("工作区仓库移除后应记为隐藏: %v", a.Ws.Hidden)
 	}
 	data, _ := os.ReadFile(filepath.Join(stateDir, workspace.StateFile))
 	if !strings.Contains(string(data), victim.Root) {
 		t.Errorf("state.json 没记下隐藏的仓库:\n%s", data)
 	}
-	if b, err := app.New(workspace.DefaultPath, stateDir); err != nil || len(b.Repos) != n-1 {
+	if b, err := app.New(workspace.DefaultPath, stateDir); err != nil || len(b.Ws.Repos) != n-1 {
 		t.Errorf("重开后应该还是 %d 个仓库: err=%v", n-1, err)
 	}
 
@@ -177,11 +177,11 @@ func TestRepoMenuAddRemove(t *testing.T) {
 		t.Fatalf("%v；菜单=%q", err, tt.Menu())
 	}
 	tt.Frame()
-	if len(a.Repos) != n || a.Repos[1].Root != victim.Root {
-		t.Fatalf("恢复后应回到原来的位置: %d 个仓库，第二个是 %s", len(a.Repos), a.Repos[1].Name)
+	if len(a.Ws.Repos) != n || a.Ws.Repos[1].Root != victim.Root {
+		t.Fatalf("恢复后应回到原来的位置: %d 个仓库，第二个是 %s", len(a.Ws.Repos), a.Ws.Repos[1].Name)
 	}
-	if len(a.Hidden) != 0 {
-		t.Errorf("恢复后 hidden 应为空: %v", a.Hidden)
+	if len(a.Ws.Hidden) != 0 {
+		t.Errorf("恢复后 hidden 应为空: %v", a.Ws.Hidden)
 	}
 
 	// 子目录归到仓库根，已在列表里的只选中（只跑 git rev-parse）。
@@ -197,24 +197,24 @@ func TestRepoMenuAddRemove(t *testing.T) {
 	if err := a.AddRepoDir(sub); err != nil {
 		t.Fatal(err)
 	}
-	if len(a.Repos) != n || a.Selected != 1 {
-		t.Errorf("添加 %s 应只选中第二个仓库: repos=%d selected=%d", sub, len(a.Repos), a.Selected)
+	if len(a.Ws.Repos) != n || a.Ws.Selected != 1 {
+		t.Errorf("添加 %s 应只选中第二个仓库: repos=%d selected=%d", sub, len(a.Ws.Repos), a.Ws.Selected)
 	}
 	if err := a.AddRepoDir(filepath.Join(t.TempDir(), "没有")); err == nil {
 		t.Error("不存在的目录应该报错")
 	}
-	if len(a.Repos) != n || len(a.Added) != 0 {
-		t.Errorf("失败的添加不该改列表: repos=%d added=%v", len(a.Repos), a.Added)
+	if len(a.Ws.Repos) != n || len(a.Ws.Added) != 0 {
+		t.Errorf("失败的添加不该改列表: repos=%d added=%v", len(a.Ws.Repos), a.Ws.Added)
 	}
 	// 不是 Git 仓库的目录：当普通文件夹加进来，移除后从 added 里删掉
 	plain := t.TempDir()
-	if err := a.AddRepoDir(plain); err != nil || len(a.Repos) != n+1 || !slices.Contains(a.Added, plain) ||
-		a.Toast != i18n.Tf("已添加 %s（不是 Git 仓库）", filepath.Base(plain)) {
-		t.Fatalf("加普通文件夹：err=%v repos=%d added=%v toast=%q", err, len(a.Repos), a.Added, a.Toast)
+	if err := a.AddRepoDir(plain); err != nil || len(a.Ws.Repos) != n+1 || !slices.Contains(a.Ws.Added, plain) ||
+		a.Ws.Toast != i18n.Tf("已添加 %s（不是 Git 仓库）", filepath.Base(plain)) {
+		t.Fatalf("加普通文件夹：err=%v repos=%d added=%v toast=%q", err, len(a.Ws.Repos), a.Ws.Added, a.Ws.Toast)
 	}
-	a.RemoveRepo(a.Repos[n])
-	if len(a.Repos) != n || len(a.Added) != 0 {
-		t.Errorf("移除普通文件夹后: repos=%d added=%v", len(a.Repos), a.Added)
+	a.RemoveRepo(a.Ws.Repos[n])
+	if len(a.Ws.Repos) != n || len(a.Ws.Added) != 0 {
+		t.Errorf("移除普通文件夹后: repos=%d added=%v", len(a.Ws.Repos), a.Ws.Added)
 	}
 	tt.Frame()
 	mustText(t, tt, victim.Name)

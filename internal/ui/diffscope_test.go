@@ -47,7 +47,7 @@ func scopeRepo(t *testing.T) (*app.App, func(string, func() bool), *app.Repo) {
 	a, _, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
 	uitest.SetFullDiff(a, false)
 	uitest.SetUnified(a, false)
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	return a, wait, r
@@ -63,7 +63,7 @@ func TestDiffSepScope(t *testing.T) {
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
 	uitest.SetFullDiff(a, false)
 	uitest.SetUnified(a, false)
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	a.OpenDiff(r, git.Change{Kind: git.Unstaged, Code: 'M', Path: "demo.go"}, true)
@@ -123,7 +123,7 @@ func TestScreenshotDiffLook(t *testing.T) {
 	uitest.SetBottomBar(a, false)
 	uitest.SetFullDiff(a, false)
 	uitest.SetUnified(a, false)
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	a.Exec("view.git")
@@ -183,7 +183,7 @@ func TestDiffSepScopeChangedLine(t *testing.T) {
 	a, _, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
 	uitest.SetFullDiff(a, false)
 	uitest.SetUnified(a, false)
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 

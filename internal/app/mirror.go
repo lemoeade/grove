@@ -69,7 +69,7 @@ func (a *App) OpenMirror(d *docs.Doc) *docs.Doc {
 	from := a.GroupOf(d)
 	to := a.otherGroup(from)
 	if to == nil && !from.roomFor(true) {
-		a.Toast = i18n.T("这一组太小，分不开了")
+		a.Ws.Toast = i18n.T("这一组太小，分不开了")
 		return nil
 	}
 	sibs := a.siblings(d)
@@ -136,7 +136,7 @@ func (a *App) mirrorOf(d *docs.Doc) *docs.Doc {
 	for _, o := range a.siblings(d) {
 		m.Copy = max(m.Copy, o.Copy+1)
 	}
-	a.Docs = append(a.Docs, m)
+	a.Ws.Docs = append(a.Ws.Docs, m)
 	return m
 }
 

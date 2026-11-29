@@ -129,7 +129,7 @@ func NewRepo(root string) *Repo {
 // newRepo 是这个窗口里一个还没读状态的仓库：NewRepo，再接上窗口的设置（ShowWts / ShowStashes 读它）。
 func (a *App) newRepo(root string) *Repo {
 	r := NewRepo(root)
-	r.set = &a.Shared.Settings
+	r.set = &a.W.Shared.Settings
 	return r
 }
 
@@ -158,7 +158,7 @@ type BranchDialog struct {
 // OpenNewBranch 开"新建分支"对话框：建在 r 里（nil = 当前仓库），从 from 起（空 = 那个仓库的 HEAD）。
 // 菜单栏、各仓库的分支 / Git 菜单、历史里"从这里新建分支"都走这里，哪个仓库的菜单就建在哪个仓库。
 func (a *App) OpenNewBranch(r *Repo, from string) {
-	a.Branch = BranchDialog{Open: true, From: from, Repo: r}
+	a.Ws.Branch = BranchDialog{Open: true, From: from, Repo: r}
 }
 
 // 底栏的标签。
@@ -213,11 +213,11 @@ type Window struct {
 	lastPane     int              // 最后发出去的终端格号（TermPane.ID）：整个窗口唯一，换工作区也接着数，输出标签按它找格
 }
 
-// App 是一个窗口的状态：跟着窗口走的（Window）和这个窗口开着的工作区（Workspace）。字段靠嵌入提升，
-// a.Repos 就是 a.Workspace.Repos；换工作区（switchTo）只换 Workspace 指针，Window 留着。
+// App 是一个窗口的状态：跟着窗口走的（W）和这个窗口开着的工作区（Ws）。用的时候写明是哪一份（a.Ws.Repos、
+// a.W.Update），看得出东西活多久；换工作区（switchTo）只换 Ws 指针，W 留着。
 type App struct {
-	*Window
-	*Workspace
+	W  *Window    // 跟着窗口走的：窗口、输出栏、对话框、设置、布局……；换工作区时留着
+	Ws *Workspace // 跟着工作区走的：仓库、标签、搜索、语言服务器……；换工作区时整个换掉
 }
 
 // Workspace 是一个打开的工作区的状态：仓库、标签、各面板的选中和缓存。换工作区时整个换新的。
@@ -415,20 +415,20 @@ func New(wsPath, stateDir string) (*App, error) {
 		}
 	}
 	a := newApp(wsPath, roots, st, newWindow())
-	a.StateDir = stateDir
+	a.W.StateDir = stateDir
 	a.defaults()
 	if failed {
-		a.Toast = i18n.T("最近的工作区都打不开了")
+		a.Ws.Toast = i18n.T("最近的工作区都打不开了")
 	}
 	return a, nil
 }
 
 // defaults 是窗口建好之前的 Update（直接跑）和系统的废纸篓、浏览器、访达、打开 / 存储面板。
 func (a *App) defaults() {
-	a.Update = func(fn func()) { fn() }
-	a.Trash, a.OpenURL, a.ShowPath, a.InFinder = mygo.Shell.TrashItem, mygo.Shell.OpenExternal, mygo.Shell.OpenPath, mygo.Shell.ShowItemInFolder
-	a.Preview = mygo.Shell.PreviewItem
-	a.OpenDialog, a.SaveDialog = mygo.Dialog.Open, mygo.Dialog.Save
+	a.W.Update = func(fn func()) { fn() }
+	a.W.Trash, a.W.OpenURL, a.W.ShowPath, a.W.InFinder = mygo.Shell.TrashItem, mygo.Shell.OpenExternal, mygo.Shell.OpenPath, mygo.Shell.ShowItemInFolder
+	a.W.Preview = mygo.Shell.PreviewItem
+	a.W.OpenDialog, a.W.SaveDialog = mygo.Dialog.Open, mygo.Dialog.Save
 }
 
 // newWindow 是一个还没接上 mygo 窗口的 Window：输出栏跟着最新一条。
@@ -440,8 +440,8 @@ func newWindow() *Window {
 
 // Blank 是没有工作区、没有窗口的 App，字段都是零值（Shared 是空的一份；只要设置、命令表、主题的测试用）。
 func Blank() *App {
-	a := &App{Window: newWindow(), Workspace: newWorkspace()}
-	a.Shared = &workspace.Shared{}
+	a := &App{W: newWindow(), Ws: newWorkspace()}
+	a.W.Shared = &workspace.Shared{}
 	return a
 }
 
@@ -453,54 +453,54 @@ func newWorkspace() *Workspace {
 }
 
 // wsScope 是挂在 a 现在的工作区上的后台活儿：换工作区、关窗口（Close）之后作废。在主线程上取。
-func wsScope(a *App) core.Scope { return core.Scope{Ctx: a.ctx, Up: a.Update} }
+func wsScope(a *App) core.Scope { return core.Scope{Ctx: a.Ws.ctx, Up: a.W.Update} }
 
 // repoScope 是挂在仓库 r 上的后台活儿：r 移除、换工作区、关窗口之后作废。在主线程上取。
-func repoScope(a *App, r *Repo) core.Scope { return core.Scope{Ctx: r.ctx, Up: a.Update} }
+func repoScope(a *App, r *Repo) core.Scope { return core.Scope{Ctx: r.ctx, Up: a.W.Update} }
 
 // keepScope 是不作废的后台活儿：只回主线程，不随仓库、工作区取消（写操作做完照样要记日志、报错，
 // 结果里有要收拾的连接，或者 apply 自己会认出过期）。要取消 work 的在 work 里用自己的 ctx。在主线程上取。
-func keepScope(a *App) core.Scope { return core.Scope{Up: a.Update} }
+func keepScope(a *App) core.Scope { return core.Scope{Up: a.W.Update} }
 
 // newApp 是窗口 w 里工作区 wsPath（仓库 roots）刚打开的样子：仓库列表、上次的当前仓库和展开状态、布局。
 // 加进来和移除的仓库按工作区记在会话里；会话里没有的（老版本的 state.json）用 st 顶层的。
 // wsPath 为空是空工作区：没有仓库，也没有会话。
 func newApp(wsPath string, roots []string, st workspace.State, w *Window) *App {
-	a := &App{Window: w, Workspace: newWorkspace()}
-	a.WsPath, a.WsRoots = wsPath, roots
-	a.Shared, a.Lay = st.Shared, st.Panels
+	a := &App{W: w, Ws: newWorkspace()}
+	a.Ws.WsPath, a.Ws.WsRoots = wsPath, roots
+	a.W.Shared, a.W.Lay = st.Shared, st.Panels
 	if w.Windows == nil && w.ownStore == nil {
 		w.ownStore = workspace.NewStore("", st) // 没有注册表（测试）：别的工作区的会话从这份接着存
 	}
-	a.Added, a.Hidden = slices.Clone(st.Added), slices.Clone(st.Hidden) // 老版本顶层的（那时不分工作区）
-	a.DocSel, a.FileSel, a.FileHover, a.GitSel, a.gitPrev, a.GitHover, a.HistAllSel, a.LocalSel, a.ProbSel = -1, -1, -1, -1, -1, -1, -1, -1, -1
-	a.Search.Sel, a.Search.Hover, a.Search.EditorLines = -1, -1, 2
+	a.Ws.Added, a.Ws.Hidden = slices.Clone(st.Added), slices.Clone(st.Hidden) // 老版本顶层的（那时不分工作区）
+	a.Ws.DocSel, a.Ws.FileSel, a.Ws.FileHover, a.Ws.GitSel, a.Ws.gitPrev, a.Ws.GitHover, a.Ws.HistAllSel, a.Ws.LocalSel, a.Ws.ProbSel = -1, -1, -1, -1, -1, -1, -1, -1, -1
+	a.Ws.Search.Sel, a.Ws.Search.Hover, a.Ws.Search.EditorLines = -1, -1, 2
 	a.Editors()
-	a.excludeOn = st.Settings.Exclude
-	a.wtShowOn, a.stashShowOn = st.Settings.ShowWorktrees, st.Settings.ShowStashes
+	a.Ws.excludeOn = st.Settings.Exclude
+	a.Ws.wtShowOn, a.Ws.stashShowOn = st.Settings.ShowWorktrees, st.Settings.ShowStashes
 	if wsPath == "" {
 		return a
 	}
 	a.loadWsSettings()
-	a.saved = st.Sessions[a.sessionKey()]
-	if s := a.saved; s != nil && (s.Added != nil || s.Hidden != nil) {
-		a.Added, a.Hidden = slices.Clone(s.Added), slices.Clone(s.Hidden)
+	a.Ws.saved = st.Sessions[a.sessionKey()]
+	if s := a.Ws.saved; s != nil && (s.Added != nil || s.Hidden != nil) {
+		a.Ws.Added, a.Ws.Hidden = slices.Clone(s.Added), slices.Clone(s.Hidden)
 	}
-	if s := a.saved; s != nil && s.Panels != nil {
-		a.Lay = *s.Panels // 这个工作区自己的布局；没记过的沿用 st 顶层的（最近一次的）
-		a.Lay.Clamp()
+	if s := a.Ws.saved; s != nil && s.Panels != nil {
+		a.W.Lay = *s.Panels // 这个工作区自己的布局；没记过的沿用 st 顶层的（最近一次的）
+		a.W.Lay.Clamp()
 	}
 	for _, root := range roots {
-		if !slices.Contains(a.Hidden, root) {
-			a.Repos = append(a.Repos, a.newRepo(root))
+		if !slices.Contains(a.Ws.Hidden, root) {
+			a.Ws.Repos = append(a.Ws.Repos, a.newRepo(root))
 		}
 	}
-	for _, root := range a.Added {
+	for _, root := range a.Ws.Added {
 		if a.RepoFor(root) == nil {
-			a.Repos = append(a.Repos, a.newRepo(root))
+			a.Ws.Repos = append(a.Ws.Repos, a.newRepo(root))
 		}
 	}
-	if s := a.saved; s != nil {
+	if s := a.Ws.saved; s != nil {
 		a.restoreTree(s)
 	} else if r := a.Current(); r != nil {
 		r.Expanded = true
@@ -515,7 +515,7 @@ func (a *App) Start() {
 	a.restoreTabs()
 	a.RefreshAll(WhyOpen)
 	a.StartWatching()
-	for _, r := range a.Repos {
+	for _, r := range a.Ws.Repos {
 		if r.Expanded {
 			a.EnsureFiles(r)
 		}
@@ -526,43 +526,43 @@ func (a *App) Start() {
 
 // Close 关掉所有终端和文件监听、取消还在跑的 git 命令、停掉还没搜完的搜索（窗口关了之后）。
 func (a *App) Close() {
-	if a.stop != nil {
-		a.stop()
+	if a.Ws.stop != nil {
+		a.Ws.stop()
 	}
 	a.lspDetach()
 	a.stopAgents()
 	a.stopWatching()
-	a.Search.stop()
-	a.Search.typing.stop()
-	a.histTyping.stop()
-	a.excludeWait.stop()
-	for _, r := range a.Repos {
+	a.Ws.Search.stop()
+	a.Ws.Search.typing.stop()
+	a.Ws.histTyping.stop()
+	a.Ws.excludeWait.stop()
+	for _, r := range a.Ws.Repos {
 		r.close()
 	}
-	if a.home != nil {
-		a.home.close()
+	if a.Ws.home != nil {
+		a.Ws.home.close()
 	}
-	for _, cl := range a.Clones {
+	for _, cl := range a.Ws.Clones {
 		cl.cancel()
 	}
 }
 
 // WsName 是工作区的名字：工作区文件去掉 .code-workspace，目录就是目录名。
-func (a *App) WsName() string { return wsName(a.WsPath) }
+func (a *App) WsName() string { return wsName(a.Ws.WsPath) }
 
 // MarkDirty 记下 state.json 要重写：同一帧里改多少次只存一次（排进 a.Update，主线程下一轮跑到时 Flush）。
 // 关窗口、退出、换工作区和要读 state.json 的测试直接调 Flush。
 func (a *App) MarkDirty() {
-	if a.StateDir == "" || a.saveQueued {
+	if a.W.StateDir == "" || a.W.saveQueued {
 		return
 	}
-	if a.Update == nil {
+	if a.W.Update == nil {
 		a.Flush()
 		return
 	}
-	a.saveQueued = true
-	a.Update(func() {
-		if a.saveQueued {
+	a.W.saveQueued = true
+	a.W.Update(func() {
+		if a.W.saveQueued {
 			a.Flush()
 		}
 	})
@@ -574,22 +574,22 @@ func (a *App) MarkDirty() {
 // 在 Shared 里，各窗口指着同一份，谁存都是最新的。布局（三栏开关和大小、diff 视图……）
 // 也记进会话（按工作区），顶层的照写，是最近存的那个窗口的。
 func (a *App) Flush() {
-	a.saveQueued = false
-	if a.StateDir == "" {
+	a.W.saveQueued = false
+	if a.W.StateDir == "" {
 		return
 	}
 	_, err := a.store().Save(func(st *workspace.State) {
 		n := a.state()
 		n.Sessions, n.Windows = st.Sessions, st.Windows
-		if a.WsPath != "" {
+		if a.Ws.WsPath != "" {
 			if n.Sessions == nil {
 				n.Sessions = map[string]*workspace.Session{}
 			}
 			n.Sessions[a.sessionKey()] = a.session()
 			n.Added, n.Hidden = nil, nil // 记在会话里了（空工作区没有会话，老版本顶层的留着）
 		}
-		if a.Windows != nil {
-			n.Windows = a.Windows.list(n.RecentWs)
+		if a.W.Windows != nil {
+			n.Windows = a.W.Windows.list(n.RecentWs)
 		}
 		*st = n
 	})
@@ -601,7 +601,7 @@ func (a *App) Flush() {
 // state 是这个窗口现在要存的那份 state.json（不含会话和窗口表）：Shared 的拷贝、布局（禅模式记进之前的三个面板）、
 // 老版本顶层的仓库增删。
 func (a *App) state() workspace.State {
-	st := workspace.State{Shared: a.Shared, Panels: a.keptPanels(), Added: a.Added, Hidden: a.Hidden}
+	st := workspace.State{Shared: a.W.Shared, Panels: a.keptPanels(), Added: a.Ws.Added, Hidden: a.Ws.Hidden}
 	if st.Shared == nil {
 		st.Shared = &workspace.Shared{}
 	}
@@ -610,9 +610,9 @@ func (a *App) state() workspace.State {
 
 // keptPanels 是要记下的布局：禅模式不持久，记的是进之前的三个面板。
 func (a *App) keptPanels() workspace.Panels {
-	p := a.Lay
-	if a.Zen {
-		p.Sidebar, p.RightBar, p.BottomBar = a.zenWas[0], a.zenWas[1], a.zenWas[2]
+	p := a.W.Lay
+	if a.Ws.Zen {
+		p.Sidebar, p.RightBar, p.BottomBar = a.Ws.zenWas[0], a.Ws.zenWas[1], a.Ws.zenWas[2]
 	}
 	return p
 }
@@ -620,29 +620,29 @@ func (a *App) keptPanels() workspace.Panels {
 // store 是存 state.json 的 Store：几个窗口共用注册表的；没有注册表（测试）时是自己的，newApp 用读到的那份建，
 // 换了目录时带着已有的会话重建。
 func (a *App) store() *workspace.Store {
-	if a.Windows != nil {
-		return a.Windows.store
+	if a.W.Windows != nil {
+		return a.W.Windows.store
 	}
-	if a.ownStore == nil || a.ownStore.Dir() != a.StateDir {
+	if a.W.ownStore == nil || a.W.ownStore.Dir() != a.W.StateDir {
 		seed := a.state()
-		if a.ownStore != nil {
-			prev := a.ownStore.State()
+		if a.W.ownStore != nil {
+			prev := a.W.ownStore.State()
 			seed.Sessions, seed.Windows = prev.Sessions, prev.Windows
 		}
-		a.ownStore = workspace.NewStore(a.StateDir, seed)
+		a.W.ownStore = workspace.NewStore(a.W.StateDir, seed)
 	}
-	return a.ownStore
+	return a.W.ownStore
 }
 
 // Current 是当前仓库；列表空的时候是 nil。
 func (a *App) Current() *Repo {
-	if len(a.Repos) == 0 {
+	if len(a.Ws.Repos) == 0 {
 		return nil
 	}
-	if a.Selected < 0 || a.Selected >= len(a.Repos) {
-		return a.Repos[0]
+	if a.Ws.Selected < 0 || a.Ws.Selected >= len(a.Ws.Repos) {
+		return a.Ws.Repos[0]
 	}
-	return a.Repos[a.Selected]
+	return a.Ws.Repos[a.Ws.Selected]
 }
 
 // RepoFor 是根目录为 root 的仓库，没有为 nil。
@@ -650,7 +650,7 @@ func (a *App) RepoFor(root string) *Repo {
 	if root == "" {
 		return nil
 	}
-	for _, r := range a.Repos {
+	for _, r := range a.Ws.Repos {
 		if r.Root == root {
 			return r
 		}
@@ -661,61 +661,61 @@ func (a *App) RepoFor(root string) *Repo {
 // UseRepo 把当前仓库切到 r（终端、历史、标题栏的分支胶囊跟着它）：在 Git 栏、文件树、历史的
 // "所有仓库"里点到一个仓库的东西时调。好久没读的仓库顺手重读；右栏开着就读它的历史。
 func (a *App) UseRepo(r *Repo) {
-	i := slices.Index(a.Repos, r)
-	if i < 0 || i == a.Selected && a.Current() == r {
+	i := slices.Index(a.Ws.Repos, r)
+	if i < 0 || i == a.Ws.Selected && a.Current() == r {
 		return
 	}
-	a.Selected = i
+	a.Ws.Selected = i
 	a.ClearLocalPath() // 本地历史的路径模式：切仓库就退出
 	if !r.Loading && (!r.Loaded || r.watcher == nil && time.Since(r.LoadedAt) > StaleAfter) {
 		a.RefreshRepo(r, WhyOpen)
 	}
-	if a.Lay.RightBar {
+	if a.W.Lay.RightBar {
 		a.EnsureHistory(r)
 	}
 }
 
 // SelectRepo 切到第 i 个仓库并在文件树里展开它（"仓库"菜单、文件树的仓库行、添加仓库之后）。
 func (a *App) SelectRepo(i int) {
-	if i < 0 || i >= len(a.Repos) {
+	if i < 0 || i >= len(a.Ws.Repos) {
 		return
 	}
-	r := a.Repos[i]
+	r := a.Ws.Repos[i]
 	a.UseRepo(r)
 	if !r.Expanded {
 		r.Expanded = true
-		a.tree.ver++
+		a.Ws.tree.ver++
 		a.EnsureFiles(r)
 	}
 }
 
 // JumpRepo 是 ⌘1–9：跳到第 i 个仓库，在文件树和 Git 栏里都展开它、滚到它那一段的开头。
 func (a *App) JumpRepo(i int) {
-	if i < 0 || i >= len(a.Repos) {
+	if i < 0 || i >= len(a.Ws.Repos) {
 		return
 	}
-	r := a.Repos[i]
+	r := a.Ws.Repos[i]
 	a.SelectRepo(i)
 	if !r.GitOpen() {
 		r.GitFold = FoldOpen
 	}
 	if row := a.GitRowOf(r); row >= 0 {
-		a.ChangeList.ScrollTo(row, ui.Start)
+		a.Ws.ChangeList.ScrollTo(row, ui.Start)
 	}
 	if row := slices.IndexFunc(a.TreeRows(), func(tr TreeRow) bool { return tr.Root && tr.Repo == r }); row >= 0 {
-		a.FileList.ScrollTo(row, ui.Start)
+		a.Ws.FileList.ScrollTo(row, ui.Start)
 	}
 }
 
 // AnyLoading 是有没有仓库正在读状态。
 func (a *App) AnyLoading() bool {
-	return slices.ContainsFunc(a.Repos, func(r *Repo) bool { return r.Loading })
+	return slices.ContainsFunc(a.Ws.Repos, func(r *Repo) bool { return r.Loading })
 }
 
 // TotalChanges 是所有仓库的变更数。
 func (a *App) TotalChanges() int {
 	n := 0
-	for _, r := range a.Repos {
+	for _, r := range a.Ws.Repos {
 		n += r.Status.Count
 	}
 	return n
@@ -723,21 +723,21 @@ func (a *App) TotalChanges() int {
 
 // Ask 让用户确认一步会改仓库或丢东西的操作；点了 button 才跑 fn。
 func (a *App) Ask(title, message, button string, fn func()) {
-	a.Confirm = &ConfirmReq{Title: title, Message: message, Button: button, Fn: fn}
-	a.ConfirmOpen = true
+	a.Ws.Confirm = &ConfirmReq{Title: title, Message: message, Button: button, Fn: fn}
+	a.Ws.ConfirmOpen = true
 }
 
 // AskDanger 是 Ask 的危险版：删分支 / 标签 / 远程、丢弃改动、重置 --hard、强制推送、移除工作树、中止变基 / 合并、丢弃贮藏这一类，
 // 对话框是红的警告和红按钮；保存时盖掉磁盘上别人的改动、换编码丢掉没保存的、撤销 / 修改推送过的提交也是。
 func (a *App) AskDanger(title, message, button string, fn func()) {
 	a.Ask(title, message, button, fn)
-	a.Confirm.Danger = true
+	a.Ws.Confirm.Danger = true
 }
 
 // inRepo 给整个仓库范围的确认（丢弃全部、强制推送、重置、删分支……）的标题前加上“仓库名：”，工作区里只有一个仓库时不加。
 // 菜单栏、命令面板里的 Git 命令作用于当前仓库（它跟着上一次点的仓库走），确认框得说清是哪一个（第一原则）。
 func (a *App) inRepo(r *Repo, title string) string {
-	if r == nil || len(a.Repos) < 2 {
+	if r == nil || len(a.Ws.Repos) < 2 {
 		return title
 	}
 	return r.Name + i18n.Colon() + title
@@ -745,13 +745,13 @@ func (a *App) inRepo(r *Repo, title string) string {
 
 // Fail 在窗口里弹一个错误提示。
 func (a *App) Fail(title string, err error) {
-	a.AlertTitle, a.AlertMsg, a.AlertDetail, a.AlertOpen = title, i18n.T(err.Error()), "", true // 包里的固定错误（如 search.ErrEmpty）在表里
+	a.W.AlertTitle, a.W.AlertMsg, a.W.AlertDetail, a.W.AlertOpen = title, i18n.T(err.Error()), "", true // 包里的固定错误（如 search.ErrEmpty）在表里
 	// 认出了 git / ssh 的原话：先一句人话，原话的最后几行放下面；我们自己写的话（humanErr）不认
 	var said humanErr
 	if why := git.Explain(err.Error()); why != "" && !errors.As(err, &said) {
-		a.AlertMsg, a.AlertDetail = why, tailLines(err.Error(), alertTail)
+		a.W.AlertMsg, a.W.AlertDetail = why, tailLines(err.Error(), alertTail)
 	}
-	a.AlertErr = true
+	a.W.AlertErr = true
 }
 
 // humanErr 是已经写给人看的错误（如取消后留下锁文件的那句），Fail 照原样显示、不拿 git.Explain 认。
@@ -798,8 +798,8 @@ func (a *App) Log(r *Repo, title, text string, failed bool) {
 		first, _, _ := strings.Cut(strings.TrimSpace(text), "\n")
 		log.Printf("%s %s: %s", e.Repo, title, first)
 	}
-	a.Output = append(a.Output, e)
-	if len(a.Output) > maxLog {
-		a.Output = slices.Delete(a.Output, 0, len(a.Output)-maxLog)
+	a.W.Output = append(a.W.Output, e)
+	if len(a.W.Output) > maxLog {
+		a.W.Output = slices.Delete(a.W.Output, 0, len(a.W.Output)-maxLog)
 	}
 }

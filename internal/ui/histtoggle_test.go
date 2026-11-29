@@ -22,8 +22,8 @@ func TestHistToggle(t *testing.T) {
 	}
 	a, tt, wait := newUI(t, ws, "")
 	tt.SetSize(1100, 700)
-	r := a.Repos[0]
-	for _, x := range a.Repos {
+	r := a.Ws.Repos[0]
+	for _, x := range a.Ws.Repos {
 		a.RefreshRepo(x, app.WhyManual)
 	}
 	wait("git status", uitest.AllLoaded(a))
@@ -102,7 +102,7 @@ func TestHistToggle(t *testing.T) {
 	}
 
 	// 所有仓库：两个仓库的提交可以同时开着，再点收起
-	beta := a.Repos[1]
+	beta := a.Ws.Repos[1]
 	a.SetHistAll(true)
 	wait("所有仓库的历史", func() bool { return !a.AllHistLoading() && a.AllHistDone() })
 	tt.Frame()

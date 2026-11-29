@@ -48,8 +48,8 @@ func rebaseContent(a *app.App, c *wui.Context, d *docs.Doc, focused bool) {
 			p.List.OnShortcut(c, 0, k.key, func() { a.SetRebaseAction(p, p.Sel, k.x) })
 		}
 	}
-	if focused && a.FocusDoc {
-		a.FocusDoc = false
+	if focused && a.Ws.FocusDoc {
+		a.Ws.FocusDoc = false
 		p.List.Focus(c)
 	}
 	rebaseFooter(a, c, d)

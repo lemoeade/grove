@@ -13,8 +13,8 @@ func TestDocLookSession(t *testing.T) {
 	_, ws := testutil.TempRepo(t)
 	stateDir := t.TempDir()
 	a, wait := newTestAppIn(t, ws, stateDir)
-	a.Shared.Settings.Indent = "4"
-	d := a.OpenFile(a.Repos[0], "a.txt", true)
+	a.W.Shared.Settings.Indent = "4"
+	d := a.OpenFile(a.Ws.Repos[0], "a.txt", true)
 	wait("读好", func() bool { return d.Buf != nil && !d.Loading })
 	a.SetDocLang(d, "Python")
 	a.SetDocIndent(d, "4")
@@ -42,7 +42,7 @@ func TestDocLookSession(t *testing.T) {
 	b, wait := newTestAppIn(t, ws, stateDir)
 	b.restoreTabs()
 	t.Cleanup(b.Close)
-	bd := b.Docs[0]
+	bd := b.Ws.Docs[0]
 	wait("重开读完", func() bool { return bd.Buf != nil && !bd.Loading })
 	if l := bd.Buf.Language(); l == nil || l.Name != "Python" || bd.Indent != "2" || b.IndentLabel(bd) != "空格 2" {
 		t.Fatalf("重开：%v %q %q", l, bd.Indent, b.IndentLabel(bd))

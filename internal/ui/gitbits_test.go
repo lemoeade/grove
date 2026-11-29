@@ -27,7 +27,7 @@ func TestHistNumstat(t *testing.T) {
 	repo.Write("logo.bin", "\x00\x02")
 	repo.Commit("改三个文件")
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	if !uitest.RightBar(a) {
@@ -60,7 +60,7 @@ func TestStashFileRows(t *testing.T) {
 	repo.Git("stash", "push", "-q", "-u", "-m", "改了两个")
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
 	showGroups(a)
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	a.Exec("view.git")
 	a.RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
@@ -78,8 +78,8 @@ func TestStashFileRows(t *testing.T) {
 		}
 	}
 	rows := a.GitRows()
-	if a.GitSel < 0 || rows[a.GitSel].Kind != app.RowStash {
-		t.Errorf("点贮藏应选中它: %d", a.GitSel)
+	if a.Ws.GitSel < 0 || rows[a.Ws.GitSel].Kind != app.RowStash {
+		t.Errorf("点贮藏应选中它: %d", a.Ws.GitSel)
 	}
 	accessCheck(t, tt, "展开的贮藏")
 
@@ -89,8 +89,8 @@ func TestStashFileRows(t *testing.T) {
 	if d == nil || d.Kind != docs.Diff || d.Change.Kind != git.InCommit || d.Change.Path != "新文件.txt" {
 		t.Fatalf("点贮藏里的文件应看它的 Diff: %+v", d)
 	}
-	if rows := a.GitRows(); a.GitSel < 0 || rows[a.GitSel].Kind != app.RowStashFile || rows[a.GitSel].Change.Path != "新文件.txt" {
-		t.Errorf("选中应在贮藏里的文件上: %d", a.GitSel)
+	if rows := a.GitRows(); a.Ws.GitSel < 0 || rows[a.Ws.GitSel].Kind != app.RowStashFile || rows[a.Ws.GitSel].Change.Path != "新文件.txt" {
+		t.Errorf("选中应在贮藏里的文件上: %d", a.Ws.GitSel)
 	}
 	wait("读 Diff", func() bool { return !d.Loading })
 	if string(d.Raw[1]) != "n\n" {
@@ -102,8 +102,8 @@ func TestStashFileRows(t *testing.T) {
 	if len(r.StashOpen) != 0 || shows(tt, "新文件.txt") {
 		t.Fatalf("再点应收起: %v", r.StashOpen)
 	}
-	if rows := a.GitRows(); a.GitSel < 0 || rows[a.GitSel].Kind != app.RowStash {
-		t.Errorf("收起后选中应在贮藏上: %d", a.GitSel)
+	if rows := a.GitRows(); a.Ws.GitSel < 0 || rows[a.Ws.GitSel].Kind != app.RowStash {
+		t.Errorf("收起后选中应在贮藏上: %d", a.Ws.GitSel)
 	}
 	mustClickRow(t, tt, "改了两个")
 	wait("读贮藏的文件", func() bool { return len(r.StashFiles) > 0 })
@@ -141,7 +141,7 @@ func TestCompareRows(t *testing.T) {
 	repo.Git("rm", "-q", "b.txt")
 	repo.CommitAt("提交丙", t0.Add(2*time.Hour)) // 起点标在晚的上，比较时早的在前
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	if !uitest.RightBar(a) {
@@ -199,7 +199,7 @@ func TestCompareRows(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if tt.Menu() != nil || !a.Menu.IsOpen() {
+	if tt.Menu() != nil || !a.Ws.Menu.IsOpen() {
 		t.Fatalf("比较行的右键该是 Grove 菜单：系统菜单 %q", tt.Menu())
 	}
 	if err := chooseMenu(t, tt, "收起"); err != nil {
@@ -229,14 +229,14 @@ func TestGitMultiSelect(t *testing.T) {
 	_, _, _, ws := testutil.ThreeRepos(t)
 	a, tt, wait := newUI(t, ws, "")
 	var copied string
-	a.Proc.CopyText = func(s string) { copied = s }
+	a.W.Proc.CopyText = func(s string) { copied = s }
 	a.Exec("view.git")
-	for _, r := range a.Repos {
+	for _, r := range a.Ws.Repos {
 		a.RefreshRepo(r, app.WhyManual)
 	}
 	wait("git status", uitest.AllLoaded(a))
 	tt.Frame()
-	alpha, beta := a.Repos[0], a.Repos[1]
+	alpha, beta := a.Ws.Repos[0], a.Ws.Repos[1]
 	chosen := func() []string {
 		var out []string
 		for _, cr := range a.ChosenChanges() {
@@ -258,11 +258,11 @@ func TestGitMultiSelect(t *testing.T) {
 	}
 	click(wui.Cmd, "beta.go")
 	click(wui.Cmd, "alpha.txt")
-	if got := chosen(); !slices.Equal(got, []string{"alpha.txt", "notes.md", "beta.go"}) || len(a.Docs) != 1 || a.CurrentDoc().Change.Path != "notes.md" {
-		t.Fatalf("⌘点两行后选中 %q、%d 个标签", got, len(a.Docs))
+	if got := chosen(); !slices.Equal(got, []string{"alpha.txt", "notes.md", "beta.go"}) || len(a.Ws.Docs) != 1 || a.CurrentDoc().Change.Path != "notes.md" {
+		t.Fatalf("⌘点两行后选中 %q、%d 个标签", got, len(a.Ws.Docs))
 	}
 	click(wui.Cmd, "beta.go")
-	if got := chosen(); !slices.Equal(got, []string{"alpha.txt", "notes.md"}) || len(a.Docs) != 1 {
+	if got := chosen(); !slices.Equal(got, []string{"alpha.txt", "notes.md"}) || len(a.Ws.Docs) != 1 {
 		t.Fatalf("⌘点取消后选中 %q", got)
 	}
 	accessCheck(t, tt, "Git 栏多选")
@@ -289,7 +289,7 @@ func TestGitMultiSelect(t *testing.T) {
 	tt.Key(0, wui.KeyEnter)
 	tt.Frame()
 	pinned := 0
-	for _, d := range a.Docs {
+	for _, d := range a.Ws.Docs {
 		if d.Kind == docs.Diff && d.Pinned {
 			pinned++
 		}
@@ -309,13 +309,13 @@ func TestGitMultiSelect(t *testing.T) {
 	tt.Frame()
 	click(0, "beta.go")
 	click(wui.Cmd, "notes.md")
-	if a.GitChosen.Len() != 2 {
-		t.Fatalf("再选两行: %d", a.GitChosen.Len())
+	if a.Ws.GitChosen.Len() != 2 {
+		t.Fatalf("再选两行: %d", a.Ws.GitChosen.Len())
 	}
 	tt.Key(0, wui.KeyEscape)
 	tt.Frame()
-	if rows := a.GitRows(); a.GitChosen.Len() != 1 || a.GitSel < 0 || rows[a.GitSel].Change.Path != "beta.go" {
-		t.Errorf("Esc 后选着 %d 行（sel %d）", a.GitChosen.Len(), a.GitSel)
+	if rows := a.GitRows(); a.Ws.GitChosen.Len() != 1 || a.Ws.GitSel < 0 || rows[a.Ws.GitSel].Change.Path != "beta.go" {
+		t.Errorf("Esc 后选着 %d 行（sel %d）", a.Ws.GitChosen.Len(), a.Ws.GitSel)
 	}
 }
 
@@ -329,7 +329,7 @@ func TestTagsMenu(t *testing.T) {
 	repo.Write("a.txt", "2\n")
 	repo.Commit("后来的提交")
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	h := &r.Hist
@@ -387,7 +387,7 @@ func TestRemotesMenu(t *testing.T) {
 	app.System.CopyText = func(s string) { copied = s }
 	t.Cleanup(func() { app.System.CopyText = keep })
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
 	wait("git status", func() bool { return uitest.Idle(r)() && len(r.Extra.Remotes) == 1 })
 	tt.Frame()
@@ -406,8 +406,8 @@ func TestRemotesMenu(t *testing.T) {
 	if err := chooseMenu(t, tt, "更多", "远程", "origin  "+up.Root); err != nil {
 		t.Fatal(err)
 	}
-	if copied != up.Root || a.Toast != "已复制 origin 的地址" && !tt.HasText("已复制 origin 的地址") {
-		t.Errorf("复制地址：%q，提示 %q", copied, a.Toast)
+	if copied != up.Root || a.Ws.Toast != "已复制 origin 的地址" && !tt.HasText("已复制 origin 的地址") {
+		t.Errorf("复制地址：%q，提示 %q", copied, a.Ws.Toast)
 	}
 	open()
 	if err := chooseMenu(t, tt, "更多", "远程", "推送："+up.Root); err == nil || !strings.Contains(err.Error(), "no item") {
@@ -421,8 +421,8 @@ func TestRemotesMenu(t *testing.T) {
 	wait("抓取", func() bool {
 		return uitest.Idle(r)() && slices.ContainsFunc(r.Branches, func(b git.Branch) bool { return b.Remote && b.Name == "origin/main" })
 	})
-	if !slices.ContainsFunc(a.Output, func(o app.LogEntry) bool { return o.Title == "$ git fetch --prune origin" && !o.Failed }) {
-		t.Errorf("输出栏：%+v", a.Output)
+	if !slices.ContainsFunc(a.W.Output, func(o app.LogEntry) bool { return o.Title == "$ git fetch --prune origin" && !o.Failed }) {
+		t.Errorf("输出栏：%+v", a.W.Output)
 	}
 
 	push := t.TempDir()
@@ -458,7 +458,7 @@ func TestUnstagedGroupWithUntracked(t *testing.T) {
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
 	showGroups(a)
 	uitest.SetBottomBar(a, false)
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	a.Exec("view.git")
@@ -517,7 +517,7 @@ func TestGitRowsGroveMenu(t *testing.T) {
 	repo.Write("dir/y.txt", "y\n")
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
 	showGroups(a)
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	a.Exec("view.git")
 	a.RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
@@ -533,7 +533,7 @@ func TestGitRowsGroveMenu(t *testing.T) {
 		if tt.Menu() != nil {
 			t.Fatalf("%s：开的是系统菜单 %q", what, tt.Menu())
 		}
-		if !a.Menu.IsOpen() {
+		if !a.Ws.Menu.IsOpen() {
 			t.Fatalf("%s：没开 Grove 菜单", what)
 		}
 		m := shownMenu(t, tt)
@@ -557,7 +557,7 @@ func TestGitRowsGroveMenu(t *testing.T) {
 	// 已暂存、未暂存的 s.txt 各是一份：右键前面那行，收起它那一组再右键剩下的那行
 	tt.RightClickAt(at("s.txt"))
 	tt.Frame()
-	first, firstMenu := a.Menu.Owner, shownMenu(t, tt)
+	first, firstMenu := a.Ws.Menu.Owner, shownMenu(t, tt)
 	grove("前面那行 s.txt")
 	group := "收起 已暂存"
 	if slices.Contains(firstMenu, "暂存") {
@@ -566,7 +566,7 @@ func TestGitRowsGroveMenu(t *testing.T) {
 	mustClickRow(t, tt, group)
 	tt.RightClickAt(at("s.txt"))
 	tt.Frame()
-	if a.Menu.Owner == first || slices.Equal(shownMenu(t, tt), firstMenu) {
+	if a.Ws.Menu.Owner == first || slices.Equal(shownMenu(t, tt), firstMenu) {
 		t.Errorf("已暂存、未暂存的 s.txt 是同一份菜单：%v %q", first, firstMenu)
 	}
 	grove("后面那行 s.txt")
@@ -625,9 +625,9 @@ func TestGitRowsGroveMenu(t *testing.T) {
 	grove("贮藏里的文件", "只应用这个文件")
 
 	// 历史的标题行：提交图开关
-	graph := !a.Lay.HistNoGraph
+	graph := !a.W.Lay.HistNoGraph
 	mustRightClickRow(t, tt, "历史", "提交图")
-	if !a.Lay.HistNoGraph != !graph {
+	if !a.W.Lay.HistNoGraph != !graph {
 		t.Fatal("右键历史标题行的提交图没切换")
 	}
 	a.ToggleHistGraph()
@@ -645,14 +645,14 @@ func TestChangeNameFirst(t *testing.T) {
 	repo.Write(deep, "b\n")
 	repo.Write("lib/"+long, "b\n")
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	a.Exec("view.git")
 	a.RefreshRepo(r, app.WhyManual)
 	wait("读状态", func() bool { return uitest.Idle(r)() && r.Status.Unstaged == 2 })
 
 	width := func(side float32) wui.Rect {
 		t.Helper()
-		a.Lay.SidebarW = side
+		a.W.Lay.SidebarW = side
 		tt.Frame()
 		tt.Frame()
 		b, ok := tt.Find("AdminConfig.vue")
@@ -688,7 +688,7 @@ func TestChangeLetterAtEnd(t *testing.T) {
 	repo.Commit("加一行")
 	repo.Write("src/a.txt", "1\n2\n3\n")
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	a.Exec("view.git")
 	a.RefreshRepo(r, app.WhyManual)
 	wait("读状态", func() bool { return uitest.Idle(r)() && r.Status.Unstaged == 1 })

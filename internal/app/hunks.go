@@ -108,7 +108,7 @@ func (a *App) diffFiles(d *docs.Doc) (r []*Repo, chs []git.Change, at int) {
 		}
 		r, chs = append(r, x), append(chs, ch)
 	}
-	for _, x := range a.Repos {
+	for _, x := range a.Ws.Repos {
 		for _, ch := range x.Status.Changes {
 			fs, ok := x.Status.DirFiles[ch.Path]
 			if !ch.Dir || !ok {
@@ -142,9 +142,9 @@ func (a *App) StepFile(dir int) bool {
 		}
 	}
 	if next < 0 || next >= len(chs) {
-		a.Toast = i18n.T("已经是最后一个文件")
+		a.Ws.Toast = i18n.T("已经是最后一个文件")
 		if dir < 0 {
-			a.Toast = i18n.T("已经是第一个文件")
+			a.Ws.Toast = i18n.T("已经是第一个文件")
 		}
 		return false
 	}

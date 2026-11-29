@@ -178,8 +178,8 @@ func main() {
 			}
 			mygo.Theme.SetSource(src)
 			for _, o := range wins.Apps {
-				if o.Win != nil && !o.Win.IsDestroyed() && !plain {
-					o.Win.SetVibrancy(vibrancy(s))
+				if o.W.Win != nil && !o.W.Win.IsDestroyed() && !plain {
+					o.W.Win.SetVibrancy(vibrancy(s))
 				}
 			}
 			mygo.App.SetLanguages(i18n.Locale())
@@ -215,8 +215,8 @@ func main() {
 				Hidden:          true, // 挪到打开它的工作台窗口正中再显示（showOver）
 				Content:         wui.View(ui.SettingsView(a)),
 			})
-			a.SettingsWin = settingsWin
-			showOver(settingsWin, a.Win)
+			a.W.SettingsWin = settingsWin
+			showOver(settingsWin, a.W.Win)
 		}
 		openAbout := func(a *app.App) {
 			if aboutWin != nil && !aboutWin.IsDestroyed() {
@@ -242,12 +242,12 @@ func main() {
 				Hidden:          true,
 				Content:         wui.View(ui.AboutView(a, licenses)),
 			})
-			showOver(aboutWin, a.Win)
+			showOver(aboutWin, a.W.Win)
 		}
 		closeAux := func(a *app.App) { // a 为 nil：都关
 			if settingsWin != nil && (a == nil || settingsApp == a) {
 				settingsWin.Destroy()
-				settingsApp.SettingsWin = nil
+				settingsApp.W.SettingsWin = nil
 				settingsWin, settingsApp = nil, nil
 			}
 			if aboutWin != nil && (a == nil || aboutApp == a) {
@@ -264,11 +264,11 @@ func main() {
 
 		// 每个新的 App：跟着进程走的回调和日志目录。
 		wins.Setup = func(a *app.App) {
-			a.HasMenu = true
-			a.LogDir, a.LastCrash = logDir, lastCrash
-			a.OnSettings = onSettings
-			a.OpenSettings = func() { openSettings(a) }
-			a.OpenAbout = func() { openAbout(a) }
+			a.W.HasMenu = true
+			a.W.LogDir, a.W.LastCrash = logDir, lastCrash
+			a.W.OnSettings = onSettings
+			a.W.OpenSettings = func() { openSettings(a) }
+			a.W.OpenAbout = func() { openAbout(a) }
 		}
 		// 每个工作台窗口：位置按槽位记（StateKey）；新开的（不是启动时开回来的）错开 from 24 pt、一样大。
 		wins.NewWindow = func(a, from *app.App) {
@@ -283,7 +283,7 @@ func main() {
 				// 紧凑的 38 pt 标题栏：红绿灯挪到和标题栏的图标一条中线上（不用 HiddenInset 那 66 pt 高的）
 				TitleBarStyle:        mygo.TitleBarHidden,
 				TrafficLightPosition: &ui.TrafficLights,
-				Vibrancy:             vibrancy(&a.Shared.Settings),
+				Vibrancy:             vibrancy(&a.W.Shared.Settings),
 				Content:              wui.View(ui.View(a)),
 			}
 			// 调试：WORKBENCH_PLAIN=1 用普通标题栏、不要毛玻璃（窗口底选了通透也不透），用来对比内存。
@@ -291,11 +291,11 @@ func main() {
 				opts.TitleBarStyle, opts.Vibrancy = mygo.TitleBarDefault, mygo.VibrancyNone
 			}
 			win := mygo.NewWindow(opts)
-			a.Win, a.Update = win, win.Update
+			a.W.Win, a.W.Update = win, win.Update
 			win.OnReadyToShow(func() { wins.Ready(a) }) // 画完第一帧：还原时隔一会儿开下一个窗口（只来一次）
 			if from != nil {
-				if from.Win != nil && !from.Win.IsDestroyed() {
-					win.SetBounds(cascade(from.Win.Bounds()))
+				if from.W.Win != nil && !from.W.Win.IsDestroyed() {
+					win.SetBounds(cascade(from.W.Win.Bounds()))
 				}
 				win.Show()
 			}
@@ -312,15 +312,15 @@ func main() {
 			// 到前台：菜单栏换成它的；文件监听停了的仓库顺手刷新一次（兜底；在监听的仓库不用）。
 			win.OnFocus(func() {
 				wins.Focus(a)
-				a.Update(a.RefreshOnFocus)
+				a.W.Update(a.RefreshOnFocus)
 			})
 			// 切走时存一下标签和展开状态，崩了也不至于全丢；自动保存是"切走时"的话保存改过的文件。
-			win.OnBlur(func() { a.Update(a.OnBlur) })
+			win.OnBlur(func() { a.W.Update(a.OnBlur) })
 			// 从访达拖进窗口、没落在文件树目录行上的（那儿是复制进去，见 ui.treeDropTarget）：照命令行参数的规矩开，
 			// 文件开标签，目录跳到它的仓库或问要不要加进来。
 			win.OnFileDrop(func(e *mygo.FileDropEvent) {
 				paths := e.Paths
-				a.Update(func() { a.OpenArgs(paths, "") })
+				a.W.Update(func() { a.OpenArgs(paths, "") })
 			})
 		}
 		wins.Quit = func() {
@@ -356,14 +356,14 @@ func main() {
 			log.Fatal(err)
 		}
 		a := wins.Apps[0] // 调试开关和启动提示只管第一个窗口
-		win := a.Win
-		a.Update(func() { a.Greet(version.App) }) // 状态栏：换了版本报版本号，上次崩了说一声
+		win := a.W.Win
+		a.W.Update(func() { a.Greet(version.App) }) // 状态栏：换了版本报版本号，上次崩了说一声
 		// 调试（量内存）：WORKBENCH_SECOND=<工作区> 启动时再开一个窗口；WORKBENCH_SECOND_CLOSE=<时长> 过这么久把它关掉
 		// （看关掉的窗口占的内存还不还回来）。
 		if p := os.Getenv("WORKBENCH_SECOND"); p != "" {
 			if b := wins.Open(p, nil); b != nil && b != a {
 				if d, err := time.ParseDuration(os.Getenv("WORKBENCH_SECOND_CLOSE")); err == nil {
-					bw := b.Win
+					bw := b.W.Win
 					time.AfterFunc(d, func() { bw.Update(bw.Close) })
 				}
 			}
@@ -384,9 +384,9 @@ func main() {
 		// 让编辑器光标一直闪（最早的样子），用来前后对比。
 		switch os.Getenv("WORKBENCH_FOCUS") {
 		case "editor":
-			a.Update(func() { a.FocusDoc = true })
+			a.W.Update(func() { a.Ws.FocusDoc = true })
 		case "terminal":
-			a.Update(func() { a.FocusTerm = true })
+			a.W.Update(func() { a.Ws.FocusTerm = true })
 		}
 		if os.Getenv("WORKBENCH_CARET_REST") == "off" {
 			ui.CaretRest = 0
@@ -394,17 +394,17 @@ func main() {
 		// 调试（量内存）：WORKBENCH_TERMS=all 启动时就开所有仓库所有终端标签的 shell（不等第一次显示），
 		// 用来量"几个仓库各开几个终端"的空闲内存；最早就是启动时每个仓库开一个。
 		if os.Getenv("WORKBENCH_TERMS") == "all" {
-			a.Update(a.StartAllTerms)
+			a.W.Update(a.StartAllTerms)
 		}
 		// 调试：WORKBENCH_TERM_CMD=命令 在第一个仓库的第一个终端里等出了提示符敲这一行再回车
 		// （量终端后台进程跑着命令时的内存、手测关窗口后命令还在跑）。
 		if line := os.Getenv("WORKBENCH_TERM_CMD"); line != "" {
-			a.Update(func() { a.TypeInTerminal(line) })
+			a.W.Update(func() { a.TypeInTerminal(line) })
 		}
 		// 调试（量内存）：WORKBENCH_ALLOPEN=搜索词 是量内存用的"全开"（app.AllOpen）：仓库都读完后再开两个 Diff 标签，
 		// 侧栏搜这个词，当前仓库的终端标签都起 shell；搜完日志里一行"全开：…（用时 … ms…）"。
 		if q := os.Getenv("WORKBENCH_ALLOPEN"); q != "" {
-			a.Update(func() { a.AllOpen(q) })
+			a.W.Update(func() { a.AllOpen(q) })
 		}
 
 		// 调试：WORKBENCH_CAPTURE=文件.png 时，启动 5 秒（或 WORKBENCH_CAPTURE_AFTER，如 2s）后把窗口内容

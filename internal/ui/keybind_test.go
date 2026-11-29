@@ -135,7 +135,7 @@ func TestKeysFollowCustom(t *testing.T) {
 		os.Remove(p)
 		a.LoadKeybindings()
 	})
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	r0.Write("a.txt", "b\n")
 	r0.Git("add", "a.txt")
 	a.RefreshRepo(r, app.WhyManual)

@@ -32,12 +32,12 @@ var (
 
 // pollPids 在后台找排队的格的 shell 的进程号，最多找 3 秒。
 func (a *App) pollPids() {
-	if a.pidPolling || a.Update == nil {
+	if a.Ws.pidPolling || a.W.Update == nil {
 		return
 	}
-	a.pidPolling = true
+	a.Ws.pidPolling = true
 	var done atomic.Bool
-	up := a.Update
+	up := a.W.Update
 	// 不用 core.Go：轮询，每找一次回一次主线程
 	core.Spawn(func() {
 		for i := 0; i < 20 && !done.Load(); i++ {
@@ -47,7 +47,7 @@ func (a *App) pollPids() {
 			up(func() {
 				if a.claimPids(kids) || last {
 					done.Store(true)
-					a.pidPolling = false
+					a.Ws.pidPolling = false
 				}
 			})
 		}
@@ -56,21 +56,21 @@ func (a *App) pollPids() {
 
 // claimPids 把 kids 里没认领过的分给排队的格，返回还有没有格在等。
 func (a *App) claimPids(kids []int) bool {
-	a.pidWait = slices.DeleteFunc(a.pidWait, func(p *TermPane) bool { return p.Term == nil || p.pid != 0 })
+	a.Ws.pidWait = slices.DeleteFunc(a.Ws.pidWait, func(p *TermPane) bool { return p.Term == nil || p.pid != 0 })
 	claimMu.Lock()
 	for _, k := range kids {
-		if len(a.pidWait) == 0 {
+		if len(a.Ws.pidWait) == 0 {
 			break
 		}
 		if !claimed[k] {
 			claimed[k] = true
-			a.pidWait[0].pid = k
-			a.pidWait = a.pidWait[1:]
+			a.Ws.pidWait[0].pid = k
+			a.Ws.pidWait = a.Ws.pidWait[1:]
 		}
 	}
 	claimMu.Unlock()
 	a.syncAgents()
-	return len(a.pidWait) == 0
+	return len(a.Ws.pidWait) == 0
 }
 
 // ttyChildren 是应用有终端（tty）的子进程，按进程号排好。

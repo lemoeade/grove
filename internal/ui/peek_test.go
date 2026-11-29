@@ -17,7 +17,7 @@ func TestPeekCardUI(t *testing.T) {
 	repo.Commit("base")
 	repo.Write("a.txt", "1\n二\n3\n4\n5\n6\n7\n8\n八点五\n9\n")
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	d := a.OpenFile(r, "a.txt", true)
 	wait("读好", func() bool { return d.Buf != nil && d.Base != nil && !d.Loading })
 	tt.Frame()
@@ -57,8 +57,8 @@ func TestPeekCardUI(t *testing.T) {
 	}
 	tt.Key(0, wui.KeyEscape)
 	tt.Frame()
-	if a.Peek.Doc != nil || shown(tt, "第 1 / 1 处改动") {
-		t.Fatalf("Esc 该关：%+v", a.Peek)
+	if a.Ws.Peek.Doc != nil || shown(tt, "第 1 / 1 处改动") {
+		t.Fatalf("Esc 该关：%+v", a.Ws.Peek)
 	}
 	d.St.OnGutterClick(4)
 	if s := d.St.Selection(); d.Buf.Slice(min(s.Anchor, s.Head), max(s.Anchor, s.Head)) != "5\n" {

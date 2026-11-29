@@ -21,7 +21,7 @@ import (
 
 // CopyChosen 是文件树里的 ⌘C：复制选中的文件 / 目录（CopyRows）。
 func (a *App) CopyChosen() {
-	if a.Edit == nil {
+	if a.Ws.Edit == nil {
 		a.CopyRows(a.ChosenRows())
 	}
 }
@@ -37,16 +37,16 @@ func (a *App) CopyRows(rows []TreeRow) {
 	if len(paths) == 0 {
 		return
 	}
-	a.TreeClip = paths
-	a.Proc.CopyFiles(paths)
+	a.Ws.TreeClip = paths
+	a.W.Proc.CopyFiles(paths)
 }
 
 // PasteChosen 是文件树里的 ⌘V：粘贴到光标那行（PasteDir），没有光标时粘贴到当前仓库的根。
 func (a *App) PasteChosen() {
-	if a.Edit != nil {
+	if a.Ws.Edit != nil {
 		return
 	}
-	if row, ok := a.TreeRowAt(a.FileSel); ok && row.Note == "" && !row.Edit {
+	if row, ok := a.TreeRowAt(a.Ws.FileSel); ok && row.Note == "" && !row.Edit {
 		a.PasteInto(row.Repo, PasteDir(row))
 	} else if r := a.Current(); r != nil {
 		a.PasteInto(r, "")
@@ -67,14 +67,14 @@ func PasteDir(row TreeRow) string {
 
 // PasteInto 把 ⌘C 记下的复制到 r 的 dir 下，重名的换成" 副本"（freeName）。
 func (a *App) PasteInto(r *Repo, dir string) {
-	if len(a.TreeClip) > 0 && r != nil {
-		a.copyAll(r, slices.Clone(a.TreeClip), dir, true)
+	if len(a.Ws.TreeClip) > 0 && r != nil {
+		a.copyAll(r, slices.Clone(a.Ws.TreeClip), dir, true)
 	}
 }
 
 // DuplicateChosen 是文件树里的 ⌘D：选中的各自在旁边复制一份（DuplicateRows）。
 func (a *App) DuplicateChosen() {
-	if a.Edit == nil {
+	if a.Ws.Edit == nil {
 		a.DuplicateRows(a.ChosenRows())
 	}
 }
@@ -220,10 +220,10 @@ func appendIgnore(root string, lines []string) error {
 
 // CollapseOtherRepos 是仓库菜单的"收起其他仓库"：别的仓库都收起（它们里面展开的目录记着），r 展开。
 func (a *App) CollapseOtherRepos(r *Repo) {
-	for _, o := range a.Repos {
+	for _, o := range a.Ws.Repos {
 		o.Expanded = o == r
 	}
-	a.tree.ver++
+	a.Ws.tree.ver++
 	a.EnsureFiles(r)
 }
 
@@ -238,12 +238,12 @@ func (a *App) ExpandChanged(r *Repo) {
 			r.Files.Reveal(strings.TrimSuffix(ch.Path, "/"))
 		}
 	}
-	a.tree.ver++
+	a.Ws.tree.ver++
 }
 
 // ExpandAllChanged 是文件树空白处的"展开所有仓库有改动的目录"：有改动的仓库都 ExpandChanged，没改动的不动。
 func (a *App) ExpandAllChanged() {
-	for _, r := range a.Repos {
+	for _, r := range a.Ws.Repos {
 		if HasChanges(r) {
 			a.ExpandChanged(r)
 		}
@@ -280,14 +280,14 @@ func (a *App) RowTip(row TreeRow) string {
 			return a.dirTip(r, row.Path, n) // 自己有缓存：算好了要换掉"正在算…"
 		}
 	}
-	if t, ok := a.rowTips[k]; ok && t.at.Equal(r.LoadedAt) && t.ver == r.Files.Version {
+	if t, ok := a.Ws.rowTips[k]; ok && t.at.Equal(r.LoadedAt) && t.ver == r.Files.Version {
 		return t.text
 	}
-	if a.rowTips == nil || len(a.rowTips) > 500 {
-		a.rowTips = map[FileKey]rowTip{}
+	if a.Ws.rowTips == nil || len(a.Ws.rowTips) > 500 {
+		a.Ws.rowTips = map[FileKey]rowTip{}
 	}
 	text := rowTipText(r, row)
-	a.rowTips[k] = rowTip{r.LoadedAt, r.Files.Version, text}
+	a.Ws.rowTips[k] = rowTip{r.LoadedAt, r.Files.Version, text}
 	return text
 }
 
@@ -385,7 +385,7 @@ func codeWord(code byte) string {
 func (a *App) ChooseAllTree() {
 	for _, row := range a.TreeRows() {
 		if row.Note == "" && !row.Edit {
-			a.FileChosen.Add(row.Key())
+			a.Ws.FileChosen.Add(row.Key())
 		}
 	}
 }

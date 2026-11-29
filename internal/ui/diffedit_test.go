@@ -26,7 +26,7 @@ func TestDiffEditUI(t *testing.T) {
 	ws := filepath.Join(t.TempDir(), "d.code-workspace")
 	os.WriteFile(ws, []byte(`{"folders":[{"path":"`+m.Root+`"}]}`), 0o644)
 	a, tt, wait := newUI(t, ws, t.TempDir())
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	a.RefreshRepo(r, app.WhyOpen)
 	wait("读状态", uitest.Idle(r))
 	const on, off = "就地编辑：直接改工作区那一边，保存写回文件", "退出编辑，只看"

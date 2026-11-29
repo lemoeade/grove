@@ -56,8 +56,8 @@ const (
 
 // now 是现在（测试换成可拨的钟）。
 func (a *App) now() time.Time {
-	if a.clock != nil {
-		return a.clock()
+	if a.W.clock != nil {
+		return a.W.clock()
 	}
 	return time.Now()
 }
@@ -65,7 +65,7 @@ func (a *App) now() time.Time {
 // agentNames 是认作 agent 的命令名：默认的加设置里的（逗号或空格分开）。
 func (a *App) agentNames() []string {
 	names := slices.Clone(DefaultAgents)
-	for _, f := range strings.FieldsFunc(a.Shared.Settings.AgentNames, func(r rune) bool { return r == ',' || r == ' ' || r == '，' }) {
+	for _, f := range strings.FieldsFunc(a.W.Shared.Settings.AgentNames, func(r rune) bool { return r == ',' || r == ' ' || r == '，' }) {
 		if f = strings.TrimSpace(f); f != "" && !slices.Contains(names, f) {
 			names = append(names, f)
 		}
@@ -78,7 +78,7 @@ func (a *App) isAgent(job string) bool { return matchAgent(a.agentNames(), job) 
 
 // paneLooked 是用户正看着这一格：键盘在它上面。
 func (a *App) paneLooked(p *TermPane) bool {
-	if !a.TermFocused {
+	if !a.Ws.TermFocused {
 		return false
 	}
 	_, _, cur := a.ActivePane()
@@ -196,13 +196,13 @@ func (a *App) GoToPane(r *Repo, tab *TermTab, p *TermPane) {
 				a.SelectIn(g, i)
 			}
 		}
-		a.edTab, a.edRepo = tab, r
+		a.Ws.edTab, a.Ws.edRepo = tab, r
 		a.FocusTermTab(tab)
 		return
 	}
 	if i := slices.Index(r.Terms, tab); i >= 0 {
 		a.UseRepo(r)
-		a.Lay.BottomBar = true
+		a.W.Lay.BottomBar = true
 		a.SelectTermTab(r, i)
 		a.FocusTermTab(tab)
 	}
@@ -239,31 +239,31 @@ func (a *App) syncAgents() {
 			jobs = append(jobs, j)
 		}
 	})
-	if a.agents == nil {
+	if a.Ws.agents == nil {
 		if len(jobs) == 0 {
 			return
 		}
-		a.agents = &agentPoller{}
+		a.Ws.agents = &agentPoller{}
 	}
-	ap := a.agents
+	ap := a.Ws.agents
 	ap.mu.Lock()
 	defer ap.mu.Unlock()
 	ap.panes, ap.names = jobs, a.agentNames()
-	if ap.running || ap.quit || len(jobs) == 0 || a.Update == nil {
+	if ap.running || ap.quit || len(jobs) == 0 || a.W.Update == nil {
 		return
 	}
 	ap.running = true
-	jobsOf := a.fgJobs
+	jobsOf := a.W.fgJobs
 	if jobsOf == nil {
 		jobsOf = foregroundJobs
 	}
-	up, note := a.Update, a.noteAgents
+	up, note := a.W.Update, a.noteAgents
 	core.Spawn(func() { ap.poll(up, jobsOf, note) }) // 长期轮询，回主线程好几次：不是一来一回的 core.Go
 }
 
 // stopAgents 停掉后台轮询（窗口关了）。
 func (a *App) stopAgents() {
-	if ap := a.agents; ap != nil {
+	if ap := a.Ws.agents; ap != nil {
 		ap.mu.Lock()
 		ap.quit = true
 		ap.mu.Unlock()

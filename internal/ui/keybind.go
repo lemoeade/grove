@@ -83,13 +83,13 @@ func shortcutsPage(a *app.App, c *wui.Context, k *keysView, toMain func()) {
 			})
 			iconButton(c, iconMore, i18n.T("更多"), func() {}).Menu(func(m *wui.Menu) {
 				if m.Item(i18n.T("打开 keybindings.json")).Disabled(a.KeybindingsPath() == "").Chosen() {
-					a.Update(a.OpenKeybindings)
+					a.W.Update(a.OpenKeybindings)
 					toMain()
 				}
 				m.Separator()
 				if m.Item(i18n.T("重置全部快捷键…")).Disabled(!app.KeysCustomized()).Chosen() {
 					toMain()
-					a.Update(a.ResetAllKeybindings)
+					a.W.Update(a.ResetAllKeybindings)
 				}
 			})
 		})
@@ -146,7 +146,7 @@ func keyErrorsBox(a *app.App, c *wui.Context, errs []string, toMain func()) {
 			}
 		})
 		if a.KeybindingsPath() != "" && linkButton(c, i18n.T("打开"), i18n.T("在编辑器里打开 keybindings.json")).Clicked() {
-			a.Update(a.OpenKeybindings)
+			a.W.Update(a.OpenKeybindings)
 			toMain()
 		}
 	})

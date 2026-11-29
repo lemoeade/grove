@@ -50,19 +50,19 @@ func mdLinkMenu(a *app.App, d *docs.Doc, m *wui.Menu, u string) {
 		a.MarkdownLink(d, u)
 	}
 	if m.Item(i18n.T("复制链接")).Chosen() {
-		a.Proc.CopyText(u)
+		a.W.Proc.CopyText(u)
 	}
 	if p, ok := mdLinkPath(d, u); ok {
 		_, err := os.Stat(p)
 		if it := m.Item(i18n.T("复制路径")); it.Chosen() {
-			a.Proc.CopyText(p)
+			a.W.Proc.CopyText(p)
 		}
 		it := m.Item(i18n.T("在访达中显示"))
 		if err != nil {
 			it.Disabled(true)
 		}
 		if it.Chosen() {
-			if err := a.ShowPath(p); err != nil {
+			if err := a.W.ShowPath(p); err != nil {
 				a.Fail(i18n.T("在访达中显示失败"), err)
 			}
 		}

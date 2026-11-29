@@ -24,7 +24,7 @@ func TestProblemsPanel(t *testing.T) {
 	r2.Write("util.go", "package lib\n")
 	r2.Commit("base")
 	a, tt, wait := newUI(t, testutil.Workspace(t, r1.Root, r2.Root), "")
-	s := &a.Shared.Settings
+	s := &a.W.Shared.Settings
 	s.Shell = "/bin/sh"
 	// 每个仓库根下跑：不在这个仓库里的文件（stat 不到）自己丢掉
 	s.Linters = map[string]string{"Go": "printf 'cart.go:4:6: declared and not used: unused\\nmain.go:2:5: warning: shadow\\nutil.go:1:1: note: just a note\\n'; exit 1"}
@@ -36,8 +36,8 @@ func TestProblemsPanel(t *testing.T) {
 
 	tt.Key(wui.Shift|wui.Cmd, wui.KeyM)
 	tt.Frame()
-	if !uitest.BottomBar(a) || a.BottomTab != app.BottomProblems {
-		t.Fatalf("⇧⌘M 没开问题页：底栏 %v，页 %d", uitest.BottomBar(a), a.BottomTab)
+	if !uitest.BottomBar(a) || a.W.BottomTab != app.BottomProblems {
+		t.Fatalf("⇧⌘M 没开问题页：底栏 %v，页 %d", uitest.BottomBar(a), a.W.BottomTab)
 	}
 	mustText(t, tt, "没有问题")
 
@@ -104,12 +104,12 @@ func TestProblemsPanel(t *testing.T) {
 	if uitest.BottomBar(a) {
 		t.Fatal("在问题页时 ⇧⌘M 没关底栏")
 	}
-	a.BottomTab = app.BottomOutput
+	a.W.BottomTab = app.BottomOutput
 	uitest.SetBottomBar(a, true)
 	tt.Frame()
 	tt.Key(wui.Shift|wui.Cmd, wui.KeyM) // 底栏开在别的页：换到问题页，不关
 	tt.Frame()
-	if !uitest.BottomBar(a) || a.BottomTab != app.BottomProblems {
+	if !uitest.BottomBar(a) || a.W.BottomTab != app.BottomProblems {
 		t.Fatal("底栏开在输出页时 ⇧⌘M 没换到问题页")
 	}
 

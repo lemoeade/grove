@@ -51,7 +51,7 @@ func TestScreenshotTasksProfiles(t *testing.T) {
 	a, tt, wait := termUI(t, ws, stateDir)
 	tt.SetScale(2)
 	tt.SetTitleBar(shotBar)
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	wait("读完状态和任务", func() bool { return uitest.Idle(r)() && len(r.Tasks) > 0 })
 	p := readyPane(t, a, tt)
 	typeLine(t, tt, p, "echo build-$((6*7))", "build-42")
@@ -118,9 +118,9 @@ func TestScreenshotTasksProfiles(t *testing.T) {
 	a.Start()
 	tt.SetScale(2)
 	tt.SetTitleBar(shotBar)
-	r = a.Repos[0]
+	r = a.Ws.Repos[0]
 	wait("git status", uitest.Idle(r))
-	a.SelectIn(a.Grp, 0) // 编辑器区先看 main.go（终端标签的那一格不抢键盘）
+	a.SelectIn(a.Ws.Grp, 0) // 编辑器区先看 main.go（终端标签的那一格不抢键盘）
 	p = readyPane(t, a, tt)
 	if !strings.Contains(p.Term.Text(), "上次的输出（") {
 		t.Fatal("重开后没喂回上次的输出")

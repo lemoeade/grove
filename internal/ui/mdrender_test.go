@@ -93,13 +93,13 @@ func TestRenderHooks(t *testing.T) {
 	tt.SetScale(2) // Retina：跟没画过时猜的一样，不重画
 	f := &fakeRender{gate: make(chan struct{}), kinds: map[string]int{}}
 	opened := 0
-	a.RenderOpen = func() (render.Backend, error) { opened++; return f, nil }
+	a.W.RenderOpen = func() (render.Backend, error) { opened++; return f, nil }
 	t.Cleanup(func() {
-		if a.Rend != nil {
-			a.Rend.Close()
+		if a.W.Rend != nil {
+			a.W.Rend.Close()
 		}
 	})
-	d := a.OpenFile(a.Repos[0], "m.md", true)
+	d := a.OpenFile(a.Ws.Repos[0], "m.md", true)
 	wait("读好", func() bool { return uitest.Ready(d) })
 	a.Exec("view.markdownPreview")
 	tt.Frame()
@@ -146,10 +146,10 @@ func TestRenderHooks(t *testing.T) {
 	})
 
 	// 设置里关了
-	a.Shared.Settings.NoDiagrams = true
+	a.W.Shared.Settings.NoDiagrams = true
 	tt.Frame()
 	tt.Frame()
-	if a.Rend != nil || f.closed != 1 {
+	if a.W.Rend != nil || f.closed != 1 {
 		t.Fatalf("关了渲染器还在（关了 %d 次后端）", f.closed)
 	}
 	if !tt.HasText(`$e^{i\pi}+1=0$`) || !tt.HasText("graph TD; A-->B") || tt.HasText("渲染中…") || magenta(tt.Image()) != 0 {
@@ -166,13 +166,13 @@ func TestRenderVectorTheme(t *testing.T) {
 	tt.SetDark(false)
 	f := &fakeRender{gate: make(chan struct{}), kinds: map[string]int{}}
 	close(f.gate)
-	a.RenderOpen = func() (render.Backend, error) { return f, nil }
+	a.W.RenderOpen = func() (render.Backend, error) { return f, nil }
 	t.Cleanup(func() {
-		if a.Rend != nil {
-			a.Rend.Close()
+		if a.W.Rend != nil {
+			a.W.Rend.Close()
 		}
 	})
-	d := a.OpenFile(a.Repos[0], "v.md", true)
+	d := a.OpenFile(a.Ws.Repos[0], "v.md", true)
 	wait("读好", func() bool { return uitest.Ready(d) })
 	a.Exec("view.markdownPreview")
 	wait("都画好", func() bool {

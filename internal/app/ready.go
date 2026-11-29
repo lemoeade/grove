@@ -41,21 +41,21 @@ const (
 
 // startReadyLog 在第一个窗口的 Start 里调：进程记了启动时刻、还没打过时开始等。
 func (a *App) startReadyLog() {
-	if Launched.IsZero() || launchLogged || len(a.Repos) == 0 {
+	if Launched.IsZero() || launchLogged || len(a.Ws.Repos) == 0 {
 		return
 	}
 	launchLogged = true
-	a.ready = &readyLog{win: time.Since(Launched), repos: map[*Repo]*repoReady{}}
+	a.Ws.ready = &readyLog{win: time.Since(Launched), repos: map[*Repo]*repoReady{}}
 }
 
 func (a *App) readyOf(r *Repo) *repoReady {
-	if a.ready == nil {
+	if a.Ws.ready == nil {
 		return nil
 	}
-	rr := a.ready.repos[r]
+	rr := a.Ws.ready.repos[r]
 	if rr == nil {
 		rr = &repoReady{}
-		a.ready.repos[r] = rr
+		a.Ws.ready.repos[r] = rr
 	}
 	return rr
 }
@@ -107,18 +107,18 @@ func (a *App) readyStep(r *Repo, step int, d time.Duration) {
 
 // readyCheck 是都读完了没有：每个仓库的状态、开始读了的树 / 空目录 / 历史。读完了打出来，不再等。
 func (a *App) readyCheck() {
-	rl := a.ready
+	rl := a.Ws.ready
 	if rl == nil {
 		return
 	}
-	for _, r := range a.Repos {
+	for _, r := range a.Ws.Repos {
 		rr := rl.repos[r]
 		if rr == nil || !rr.statusDone || rr.asked&^rr.done != 0 {
 			return
 		}
 	}
-	a.ready = nil
-	for _, r := range a.Repos {
+	a.Ws.ready = nil
+	for _, r := range a.Ws.Repos {
 		readyLogf("%s", readyLine(r.Name, rl.repos[r]))
 	}
 	readyLogf("全部就绪 %d ms（窗口 %d ms）", time.Since(Launched).Milliseconds(), rl.win.Milliseconds())

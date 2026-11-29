@@ -54,7 +54,7 @@ func (a *App) DropOnDoc(d *docs.Doc, drop transfer.Drop) {
 		a.FocusGroup(g)
 	}
 	d.St.Insert(text)
-	a.FocusDoc = true
+	a.Ws.FocusDoc = true
 }
 
 // DropOnTerm 是别的应用拖到终端的一格 p 上松手，都不回车，键盘给这一格：带文件的贴引号过的绝对路径（ShellFiles，

@@ -70,7 +70,7 @@ func (a *App) OpenRenameBranch(r *Repo) {
 		return
 	}
 	b, _ := CurrentBranch(r)
-	a.RefDlg = RefDialog{Open: true, Kind: DlgRenameBranch, Repo: r, Old: b.Name, Name: b.Name}
+	a.Ws.RefDlg = RefDialog{Open: true, Kind: DlgRenameBranch, Repo: r, Old: b.Name, Name: b.Name}
 }
 
 // RenameBranch 把分支 old 改名为 name（git branch -m）。有上游时上游跟着取消：远程上的分支名没变，
@@ -90,7 +90,7 @@ func (a *App) RenameBranch(r *Repo, old, name string) {
 		}
 		rm, _ := splitRemote(r, up)
 		a.RunOpThen(r, i18n.Tf("取消 %s 的上游", name), func(string) {
-			a.Toast = i18n.Tf("远程分支名没变，推送时会新建 %s", rm+"/"+name)
+			a.Ws.Toast = i18n.Tf("远程分支名没变，推送时会新建 %s", rm+"/"+name)
 		}, "branch", "--unset-upstream", name)
 	}, "branch", "-m", old, name)
 }
@@ -172,7 +172,7 @@ func HasRemote(r *Repo, name string) bool {
 
 // OpenNewTag 打开"新建标签…"；from 空打在 HEAD，否则是那个提交的短哈希。
 func (a *App) OpenNewTag(r *Repo, from string) {
-	a.RefDlg = RefDialog{Open: true, Kind: DlgNewTag, Repo: r, From: from}
+	a.Ws.RefDlg = RefDialog{Open: true, Kind: DlgNewTag, Repo: r, From: from}
 }
 
 // NewTag 打标签：有信息是附注标签（tag -a -m），没有是轻量的。
@@ -206,7 +206,7 @@ func (a *App) PushTag(r *Repo, name string) {
 
 // OpenDeleteTag 打开删标签的问话（带"同时删除远程上的"勾选，所以不是 Ask）。
 func (a *App) OpenDeleteTag(r *Repo, t git.Tag) {
-	a.RefDlg = RefDialog{Open: true, Kind: DlgDeleteTag, Repo: r, Old: t.Name}
+	a.Ws.RefDlg = RefDialog{Open: true, Kind: DlgDeleteTag, Repo: r, Old: t.Name}
 }
 
 // DeleteTag 删本地标签（tag -d）；remote 为真时成功后再排一条 push 远程 --delete。
@@ -221,7 +221,7 @@ func (a *App) DeleteTag(r *Repo, name string, remote bool) {
 
 // OpenRenameRemote 打开远程"改名…"。
 func (a *App) OpenRenameRemote(r *Repo, name string) {
-	a.RefDlg = RefDialog{Open: true, Kind: DlgRenameRemote, Repo: r, Old: name, Name: name}
+	a.Ws.RefDlg = RefDialog{Open: true, Kind: DlgRenameRemote, Repo: r, Old: name, Name: name}
 }
 
 // RenameRemote 远程改名（git remote rename）：远程分支的本地引用和上游设置 git 一起改。
@@ -265,7 +265,7 @@ func (a *App) OpenAddRemote(r *Repo) {
 	if !HasRemote(r, "origin") {
 		d.Name, d.Prefilled = "origin", true
 	}
-	a.RefDlg = d
+	a.Ws.RefDlg = d
 }
 
 // AddRemote 添加远程（git remote add），成功后接着抓取它（fetch --prune 名字）。

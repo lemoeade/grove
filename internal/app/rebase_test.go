@@ -16,7 +16,7 @@ import (
 func rebaseApp(t *testing.T, repo *testutil.Repo) (*App, *Repo, func(string, func() bool)) {
 	t.Helper()
 	a, wait := newTestApp(t, testutil.Workspace(t, repo.Root))
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	a.UseRepo(r)
 	a.RefreshRepo(r, WhyManual)
 	wait("读状态", idle(r))
@@ -53,7 +53,7 @@ func TestRebasePlan(t *testing.T) {
 	}
 	a.OpenRebase(r, c1)
 	d := a.CurrentDoc()
-	if d == nil || d.Kind != docs.Rebase || d.Title != "交互式变基 · plan · 3 个提交" || !a.FocusDoc {
+	if d == nil || d.Kind != docs.Rebase || d.Title != "交互式变基 · plan · 3 个提交" || !a.Ws.FocusDoc {
 		t.Fatalf("向导标签 %+v", d)
 	}
 	p := d.Rebase
@@ -65,8 +65,8 @@ func TestRebasePlan(t *testing.T) {
 	}
 
 	a.SetRebaseAction(p, 0, docs.RebaseSquash)
-	if p.Steps[0].Action != docs.RebasePick || a.Toast != "前面没有能并入的提交" {
-		t.Errorf("第一条 squash：%v，toast %q", p.Steps[0].Action, a.Toast)
+	if p.Steps[0].Action != docs.RebasePick || a.Ws.Toast != "前面没有能并入的提交" {
+		t.Errorf("第一条 squash：%v，toast %q", p.Steps[0].Action, a.Ws.Toast)
 	}
 	a.SetRebaseAction(p, 1, docs.RebaseSquash)
 	if got := p.Steps[1].Msg; got != "c1\n\nc2" {
@@ -114,8 +114,8 @@ func TestRebasePlan(t *testing.T) {
 	}
 	d.Rebase.Stopped = true
 	a.OpenRebase(r, c2)
-	if len(d.Rebase.Steps) != 4 || a.Toast != "这个仓库的变基还没结束" {
-		t.Errorf("停着的不换：%d 步，toast %q", len(d.Rebase.Steps), a.Toast)
+	if len(d.Rebase.Steps) != 4 || a.Ws.Toast != "这个仓库的变基还没结束" {
+		t.Errorf("停着的不换：%d 步，toast %q", len(d.Rebase.Steps), a.Ws.Toast)
 	}
 	d.Rebase.Stopped = false
 
@@ -236,18 +236,18 @@ func TestRebaseRun(t *testing.T) {
 	}
 
 	a.StartRebase(d)
-	if a.Confirm == nil || a.Confirm.Title != "改写 run 的 6 个提交？" || a.Confirm.Button != "开始变基" ||
-		!strings.Contains(a.Confirm.Message, "没提交的改动先自动贮藏") || r.Busy != "" {
-		t.Fatalf("先问：%+v，busy %q", a.Confirm, r.Busy)
+	if a.Ws.Confirm == nil || a.Ws.Confirm.Title != "改写 run 的 6 个提交？" || a.Ws.Confirm.Button != "开始变基" ||
+		!strings.Contains(a.Ws.Confirm.Message, "没提交的改动先自动贮藏") || r.Busy != "" {
+		t.Fatalf("先问：%+v，busy %q", a.Ws.Confirm, r.Busy)
 	}
-	a.Confirm.Fn()
+	a.Ws.Confirm.Fn()
 	if r.Busy != "交互式变基" || !p.Running || len(p.Files) != 3 || RebaseProblem(p) == "" {
 		t.Fatalf("跑起来：busy %q running %v，%d 个临时文件", r.Busy, p.Running, len(p.Files))
 	}
 	files := p.Files
 	wait("变基", func() bool { return idle(r)() && !p.Running })
-	if a.Toast != "变基完成：6 个提交 → 3 个" || a.AlertOpen {
-		t.Fatalf("toast %q，alert %q %q\n%s", a.Toast, a.AlertTitle, a.AlertMsg, a.Output[len(a.Output)-1].Text)
+	if a.Ws.Toast != "变基完成：6 个提交 → 3 个" || a.W.AlertOpen {
+		t.Fatalf("toast %q，alert %q %q\n%s", a.Ws.Toast, a.W.AlertTitle, a.W.AlertMsg, a.W.Output[len(a.W.Output)-1].Text)
 	}
 	if a.GroupOf(d) != nil || r.rebase != nil || len(p.Files) != 0 {
 		t.Error("做完向导还开着 / 计划还挂着")
@@ -269,7 +269,7 @@ func TestRebaseRun(t *testing.T) {
 	if b, _ := os.ReadFile(filepath.Join(repo.Root, "f.txt")); string(b) != "1\n2\n3\n脏\n" || repo.Git("stash", "list") != "" {
 		t.Errorf("自动贮藏没恢复：f.txt %q，stash %q", b, repo.Git("stash", "list"))
 	}
-	last := a.Output[len(a.Output)-1]
+	last := a.W.Output[len(a.W.Output)-1]
 	if want := fmt.Sprintf("$ git rebase -i %s（6 个提交：pick 2、reword 1、squash 1、fixup 1、drop 1）", git.Short(base.Hash)); last.Title != want {
 		t.Errorf("输出栏 %q，要 %q", last.Title, want)
 	}
@@ -286,10 +286,10 @@ func TestRebaseEditStops(t *testing.T) {
 	a.SetRebaseAction(p, 2, docs.RebaseReword)
 	p.Steps[2].Msg = "三！"
 	a.StartRebase(d)
-	a.Confirm.Fn()
+	a.Ws.Confirm.Fn()
 	wait("停在 edit", func() bool { return idle(r)() && !p.Running && r.Extra.Ongoing == git.Rebasing })
-	if !p.Stopped || p.Ended || p.Reason != "停在 edit 这一步" || a.AlertOpen || a.Toast != "变基停下了：停在 edit 这一步" {
-		t.Fatalf("停下：stopped %v reason %q alert %v toast %q", p.Stopped, p.Reason, a.AlertOpen, a.Toast)
+	if !p.Stopped || p.Ended || p.Reason != "停在 edit 这一步" || a.W.AlertOpen || a.Ws.Toast != "变基停下了：停在 edit 这一步" {
+		t.Fatalf("停下：stopped %v reason %q alert %v toast %q", p.Stopped, p.Reason, a.W.AlertOpen, a.Ws.Toast)
 	}
 	if a.GroupOf(d) == nil || r.rebase != p || len(p.Files) != 2 || RebaseProblem(p) != "这次变基已经开始了" {
 		t.Fatalf("停下后向导 / 计划：%d 个文件", len(p.Files))
@@ -331,10 +331,10 @@ func TestRebaseConflictStops(t *testing.T) {
 	p := d.Rebase
 	a.MoveRebaseStep(p, 1, -1)
 	a.StartRebase(d)
-	a.Confirm.Fn()
+	a.Ws.Confirm.Fn()
 	wait("冲突", func() bool { return idle(r)() && !p.Running && r.Extra.Ongoing == git.Rebasing })
-	if !p.Stopped || p.Reason != "有冲突" || a.AlertOpen || r.Status.Conflicts == 0 {
-		t.Fatalf("冲突停下：stopped %v reason %q alert %v conflicts %d", p.Stopped, p.Reason, a.AlertOpen, r.Status.Conflicts)
+	if !p.Stopped || p.Reason != "有冲突" || a.W.AlertOpen || r.Status.Conflicts == 0 {
+		t.Fatalf("冲突停下：stopped %v reason %q alert %v conflicts %d", p.Stopped, p.Reason, a.W.AlertOpen, r.Status.Conflicts)
 	}
 	files := p.Files
 	a.CloseDoc(d)
@@ -345,7 +345,7 @@ func TestRebaseConflictStops(t *testing.T) {
 		t.Fatalf("关了向导临时文件就没了：%v", err)
 	}
 	a.AbortOngoing(r)
-	a.Confirm.Fn()
+	a.Ws.Confirm.Fn()
 	wait("放弃变基", func() bool { return idle(r)() && r.Extra.Ongoing == git.NoOp })
 	if !p.Ended || r.rebase != nil {
 		t.Errorf("放弃以后 ended %v", p.Ended)

@@ -22,7 +22,7 @@ func TestTreeStickyShadow(t *testing.T) {
 	r.Commit("init")
 	a, tt, wait := newUI(t, testutil.Workspace(t, r.Root), "")
 	a.ShowSidebar(workspace.ModeFiles)
-	repo := a.Repos[0]
+	repo := a.Ws.Repos[0]
 	if !repo.Expanded {
 		a.ToggleRepo(repo)
 	}
@@ -30,7 +30,7 @@ func TestTreeStickyShadow(t *testing.T) {
 	wait("文件列表", func() bool { return repo.Files.Loaded })
 	repo.Files.Reveal("internal/ui/f00_test.go")
 	tt.Frame()
-	a.FileSel = -1
+	a.Ws.FileSel = -1
 	rows := a.TreeRows()
 	target := -1
 	for i, row := range rows {
@@ -41,11 +41,11 @@ func TestTreeStickyShadow(t *testing.T) {
 	if target < 0 {
 		t.Fatal("树里没有 internal/ui/f30_test.go")
 	}
-	a.FileList.ScrollTo(target, wui.Start)
+	a.Ws.FileList.ScrollTo(target, wui.Start)
 	for range 4 {
 		tt.Frame()
 	}
-	if b, ok := a.TreeSpans[target]; ok { // 再滚半行：栈底下那行被顶住一半
+	if b, ok := a.Ws.TreeSpans[target]; ok { // 再滚半行：栈底下那行被顶住一半
 		tt.Wheel(b.X+b.W/2, b.Y+b.H/2, 0, b.H/2)
 	}
 	tt.Move(1000, 400) // 指针挪开：底下那行悬停的底会盖过阴影

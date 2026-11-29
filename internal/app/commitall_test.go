@@ -27,8 +27,8 @@ func TestCommitAll(t *testing.T) {
 	}
 	a.Commit(r)
 	wait("提交完", func() bool { return idle(r)() && r.Status.Count == 0 })
-	if a.AlertOpen {
-		t.Fatalf("提交全部报错：%q", a.AlertMsg)
+	if a.W.AlertOpen {
+		t.Fatalf("提交全部报错：%q", a.W.AlertMsg)
 	}
 	if r.CommitMsg != "" {
 		t.Errorf("提交后框里还有 %q", r.CommitMsg)
@@ -52,7 +52,7 @@ func TestCommitAllStageFails(t *testing.T) {
 	}
 	r.CommitMsg = "不该提交"
 	a.Commit(r)
-	wait("暂存失败", func() bool { return r.Busy == "" && len(r.Queue) == 0 && a.AlertOpen })
+	wait("暂存失败", func() bool { return r.Busy == "" && len(r.Queue) == 0 && a.W.AlertOpen })
 	os.Remove(lock)
 	wait("读完状态", idle(r))
 	if got := testutil.GitOut(t, root, "rev-parse", "HEAD"); got != head {
@@ -75,8 +75,8 @@ func TestCommitAllBlocked(t *testing.T) {
 	r.Loading = true
 	a.Commit(r)
 	r.Loading = false
-	if a.Toast != i18n.T("正在读状态，稍后再提交") {
-		t.Errorf("读状态时的提示：%q", a.Toast)
+	if a.Ws.Toast != i18n.T("正在读状态，稍后再提交") {
+		t.Errorf("读状态时的提示：%q", a.Ws.Toast)
 	}
 	r.running = &Op{Label: "别的命令"}
 	if why := CommitWhy(r); why != i18n.T("有 git 命令在跑") {
@@ -84,8 +84,8 @@ func TestCommitAllBlocked(t *testing.T) {
 	}
 	a.Commit(r)
 	r.running = nil
-	if a.Toast != i18n.T("有 git 命令在跑") {
-		t.Errorf("跑命令时的提示：%q", a.Toast)
+	if a.Ws.Toast != i18n.T("有 git 命令在跑") {
+		t.Errorf("跑命令时的提示：%q", a.Ws.Toast)
 	}
 	if got := testutil.GitOut(t, root, "rev-parse", "HEAD"); got != head || len(r.Queue) != 0 {
 		t.Errorf("被拦的提交跑了：%s 队列 %d", got, len(r.Queue))
@@ -130,7 +130,7 @@ func TestCommitPush(t *testing.T) {
 	repo.Git("push", "-q", "-u", "origin", "main")
 	repo.Write("a.txt", "b\n")
 	a, wait := newTestApp(t, testutil.Workspace(t, repo.Root))
-	a.Shared.Settings.AutoPush = false
+	a.W.Shared.Settings.AutoPush = false
 	r := a.Current()
 	a.RefreshRepo(r, WhyManual)
 	wait("读状态", idle(r))

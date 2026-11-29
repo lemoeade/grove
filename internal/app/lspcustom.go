@@ -36,14 +36,14 @@ func (a *App) LSPAddCustom(c langserver.Custom, on bool) error {
 	if err := a.lspPutCustom("", name, e); err != nil {
 		return err
 	}
-	a.Toast = i18n.Tf("已添加语言服务器 %s", name)
+	a.Ws.Toast = i18n.Tf("已添加语言服务器 %s", name)
 	return nil
 }
 
 // LSPEditCustom 把名为 name 的自定义服务器改成 c（可以改名；开关不变）。改了的服务器的进程停掉，下次按新的样子起。
 // c 不对、name 不是自定义服务器时返回错误，什么都不改。
 func (a *App) LSPEditCustom(name string, c langserver.Custom) error {
-	old, ok := a.Shared.Settings.LangServers[name]
+	old, ok := a.W.Shared.Settings.LangServers[name]
 	if !ok || !workspace.IsCustomServer(name, old) {
 		return &langserver.CustomError{Err: ErrLSPNoCustom, Value: name}
 	}
@@ -58,13 +58,13 @@ func (a *App) LSPEditCustom(name string, c langserver.Custom) error {
 	if err := a.lspPutCustom(name, to, e); err != nil {
 		return err
 	}
-	a.Toast = i18n.Tf("已保存语言服务器 %s", to)
+	a.Ws.Toast = i18n.Tf("已保存语言服务器 %s", to)
 	return nil
 }
 
 // LSPRemoveCustom 去掉名为 name 的自定义服务器（它的进程停掉、问题清掉）。name 不是自定义服务器时返回错误。
 func (a *App) LSPRemoveCustom(name string) error {
-	s := &a.Shared.Settings
+	s := &a.W.Shared.Settings
 	if !workspace.IsCustomServer(name, s.LangServers[name]) {
 		return &langserver.CustomError{Err: ErrLSPNoCustom, Value: name}
 	}
@@ -75,7 +75,7 @@ func (a *App) LSPRemoveCustom(name string) error {
 	}
 	s.LangServers = m
 	a.SettingsChanged()
-	a.Toast = i18n.Tf("已移除语言服务器 %s", name)
+	a.Ws.Toast = i18n.Tf("已移除语言服务器 %s", name)
 	return nil
 }
 
@@ -90,7 +90,7 @@ func (a *App) lspCheckCustom(c langserver.Custom, old string) (string, workspace
 	if len(e.Cmd) > workspace.MaxLangServerCmd || strings.ContainsAny(e.Cmd, "\x00\r\n") {
 		return "", e, &langserver.CustomError{Err: ErrLSPCommandLong}
 	}
-	set := a.Shared.Settings.LangServers
+	set := a.W.Shared.Settings.LangServers
 	for k, v := range set {
 		if k != old && strings.EqualFold(k, name) && workspace.IsCustomServer(k, v) {
 			return "", e, &langserver.CustomError{Err: langserver.ErrCustomNameDup, Value: name}
@@ -104,7 +104,7 @@ func (a *App) lspCheckCustom(c langserver.Custom, old string) (string, workspace
 
 // lspPutCustom 把 old（为空是新加的）换成 name → e，换一张新表、过一遍 Clamp，让所有窗口跟着。
 func (a *App) lspPutCustom(old, name string, e workspace.LangServer) error {
-	s := &a.Shared.Settings
+	s := &a.W.Shared.Settings
 	m := maps.Clone(s.LangServers)
 	if m == nil {
 		m = map[string]workspace.LangServer{}

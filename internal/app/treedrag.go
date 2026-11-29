@@ -80,7 +80,7 @@ func (a *App) OpenDropped(d TreeDrag, g *Group) {
 		}
 	}
 	a.UseRepo(rows[len(rows)-1].Repo)
-	a.FocusDoc = true
+	a.Ws.FocusDoc = true
 }
 
 // ShellText 是拖到终端上贴进去的：每一行的绝对路径（ShellQuote 过）用空格连起来，末尾一个空格，好接着敲。
@@ -141,11 +141,11 @@ func (a *App) MoveTree(d TreeDrag, r *Repo, dir string) {
 		return
 	}
 	if d.Repo != r {
-		a.Toast = i18n.T("只能在同一个仓库里移动")
+		a.Ws.Toast = i18n.T("只能在同一个仓库里移动")
 		return
 	}
 	if d.Linked() {
-		a.Toast = i18n.T("链接目录里面的不能移动，按着 ⌥ 拖是复制")
+		a.Ws.Toast = i18n.T("链接目录里面的不能移动，按着 ⌥ 拖是复制")
 		return
 	}
 	var items []string
@@ -188,7 +188,7 @@ func (a *App) DropTree(d TreeDrag, r *Repo, dir string, alt bool) {
 	switch {
 	case len(d.Paths) == 0 || r == nil:
 	case d.Repo == nil:
-		a.Toast = i18n.T("选中的在好几个仓库里，不能一起拖")
+		a.Ws.Toast = i18n.T("选中的在好几个仓库里，不能一起拖")
 	case DropCopies(d, r, alt):
 		a.CopyTree(d, r, dir)
 	default:
@@ -270,7 +270,7 @@ func (a *App) DwellTree(row TreeRow, now time.Time) time.Duration {
 	if row.Root {
 		p, open = "", row.Repo.Expanded
 	}
-	w := &a.dwell
+	w := &a.Ws.dwell
 	if w.repo != row.Repo || w.path != p {
 		*w = treeDwell{repo: row.Repo, path: p, chain: row.Chain, since: now}
 	}
@@ -286,7 +286,7 @@ func (a *App) DwellTree(row TreeRow, now time.Time) time.Duration {
 // EndTreeDrop 在文件树的行都画完之后：停够了的那行展开（返回 true：要再画一帧）；这一帧没停在哪一行上就忘掉停在哪儿；
 // 松手会不会复制、是不是放不下留给下一帧画光标。
 func (a *App) EndTreeDrop() bool {
-	w := &a.dwell
+	w := &a.Ws.dwell
 	opened := w.seen && w.due
 	switch {
 	case !w.seen:
@@ -302,8 +302,8 @@ func (a *App) EndTreeDrop() bool {
 		w.repo.Files.SetOpen(w.path, true)
 	}
 	w.seen, w.due = false, false
-	a.TreeCopying, a.TreeDropCopy = a.TreeDropCopy, false
-	a.TreeNoDrop, a.TreeDropNone = a.TreeDropNone, false
+	a.Ws.TreeCopying, a.Ws.TreeDropCopy = a.Ws.TreeDropCopy, false
+	a.Ws.TreeNoDrop, a.Ws.TreeDropNone = a.Ws.TreeDropNone, false
 	return opened
 }
 
@@ -333,8 +333,8 @@ func (a *App) landed(r *Repo, dir string, rels []string) {
 	if dir != "" {
 		r.Files.SetOpen(dir, true)
 	}
-	a.tree.ver++
-	a.revealLater = &revealReq{repo: r, rel: rels[0]}
+	a.Ws.tree.ver++
+	a.Ws.revealLater = &revealReq{repo: r, rel: rels[0]}
 	a.LoadFiles(r)
 	a.RefreshRepo(r, WhyFileOp)
 }
@@ -531,25 +531,25 @@ func (a *App) PressTreeRow(i int, alt bool, now time.Time) {
 	if !ok || row.Note != "" || row.Edit {
 		return
 	}
-	a.FocusTree = true
+	a.Ws.FocusTree = true
 	a.chooseOnly(i)
-	a.FileSel = i
-	tc := &a.treeClick
+	a.Ws.FileSel = i
+	tc := &a.Ws.treeClick
 	tc.anchor, tc.own = row.Key(), true
 	tc.press, tc.pressRow, tc.pressAlt, tc.pressing, tc.dragged = row.Key(), i, alt, true, false
 	tc.key, tc.at = row.Key(), now // 第二下按在它上面时（那时它已经选中、归它自己）认成双击
-	a.TreeTip.Dismiss()
+	a.Ws.TreeTip.Dismiss()
 }
 
 // TreePressed 是按下还没松开、也没拖走的那行（PressTreeRow 记的），没有时第二个值为假。界面拿它让那一行接着收移动和松开（不画“按下”的底色）。
 func (a *App) TreePressed() (FileKey, bool) {
-	tc := &a.treeClick
+	tc := &a.Ws.treeClick
 	return tc.press, tc.pressing && !tc.dragged
 }
 
 // DragTreePress 是按着拖到了第 j 行（-1 是不在任何一行上）：拖到别的行就是拖着选，选中从按下的那行到 j。
 func (a *App) DragTreePress(j int) {
-	tc := &a.treeClick
+	tc := &a.Ws.treeClick
 	if !tc.pressing || j < 0 || j == tc.pressRow && !tc.dragged {
 		return
 	}
@@ -559,17 +559,17 @@ func (a *App) DragTreePress(j int) {
 
 // ReleaseTreePress 是按下的那次松开了：没拖走就照单击做按下的那行（文件预览 / 切到它的标签，⌥ 在侧边打开，目录展开 / 收起）。
 func (a *App) ReleaseTreePress() {
-	tc := &a.treeClick
+	tc := &a.Ws.treeClick
 	if !tc.pressing {
 		return
 	}
 	tc.pressing = false
-	row, ok := a.TreeRowAt(a.FileSel)
+	row, ok := a.TreeRowAt(a.Ws.FileSel)
 	if tc.dragged || !ok || row.Key() != tc.press {
 		return
 	}
 	tc.eat = row.Key()
-	a.FileHover = a.FileSel // 松开时指针在它上面（ClickTreeRow 拿这个分点击和按键）
+	a.Ws.FileHover = a.Ws.FileSel // 松开时指针在它上面（ClickTreeRow 拿这个分点击和按键）
 	a.ClickTreeRow(false, tc.pressAlt)
 }
 
@@ -577,7 +577,7 @@ func (a *App) ReleaseTreePress() {
 // （el.Clicked），double 是它自己数到的双击（第二下按下时报，el.DoubleClicked），now 是这一帧的时间。
 // 目录 / 仓库行不认双击：只看松开的那次，按下时报的双击不算（不然第二下切两次）。
 func (a *App) TreeRowClicked(i int, mods ui.Modifiers, clicked, double bool, now time.Time) {
-	tc := &a.treeClick
+	tc := &a.Ws.treeClick
 	row, ok := a.TreeRowAt(i)
 	if ok && row.Dir {
 		if !clicked {
@@ -596,18 +596,18 @@ func (a *App) TreeRowClicked(i int, mods ui.Modifiers, clicked, double bool, now
 // NoteTreeClick 记下列表接的一次单击（第 i 行，没按 ⌘ ⇧），后面一下点在它自己上时认成双击。
 func (a *App) NoteTreeClick(i int, now time.Time) {
 	if row, ok := a.TreeRowAt(i); ok {
-		a.treeClick.key, a.treeClick.at = row.Key(), now
+		a.Ws.treeClick.key, a.Ws.treeClick.at = row.Key(), now
 	}
 }
 
 // TreeListChanged 是列表自己改了选中（点击、按键、拖着选），mods 是按着的键：没按 ⇧ 的，列表的锚点又对了；
 // 按着 ⇧、锚点是这里记的，就按这里的锚点重选（列表是从它自己那个旧锚点选的）。
 func (a *App) TreeListChanged(mods ui.Modifiers) {
-	switch tc := &a.treeClick; {
+	switch tc := &a.Ws.treeClick; {
 	case mods&ui.Shift == 0:
 		tc.own = false
 	case tc.own:
-		a.extendFrom(a.FileSel)
+		a.extendFrom(a.Ws.FileSel)
 	}
 }
 
@@ -618,17 +618,17 @@ func (a *App) extendFrom(i int) {
 	if i < 0 || i >= len(rows) {
 		return
 	}
-	j := slices.IndexFunc(rows, func(row TreeRow) bool { return row.Key() == a.treeClick.anchor })
+	j := slices.IndexFunc(rows, func(row TreeRow) bool { return row.Key() == a.Ws.treeClick.anchor })
 	if j < 0 {
 		j = i
 	}
-	a.FileChosen.Clear()
+	a.Ws.FileChosen.Clear()
 	for _, row := range rows[min(i, j) : max(i, j)+1] {
 		if row.Note == "" && !row.Edit {
-			a.FileChosen.Add(row.Key())
+			a.Ws.FileChosen.Add(row.Key())
 		}
 	}
-	a.FileSel = i
+	a.Ws.FileSel = i
 }
 
 // ApplyTreeClick 在列表建好之后照列表的规矩做记下的点击：⇧点从锚点选到它，⌘点把它从选中里去掉，
@@ -636,7 +636,7 @@ func (a *App) extendFrom(i int) {
 // 双击文件固定打开（同列表的 Submitted）；目录 / 仓库行不认双击，每一下单击都展开 / 收起。
 // 每帧在文件树的行画完之后调：顺带清掉 ReleaseTreePress 记的 eat（只管松开后紧接着的那一帧）。
 func (a *App) ApplyTreeClick() {
-	tc := &a.treeClick
+	tc := &a.Ws.treeClick
 	tc.eat = FileKey{}
 	if !tc.pending {
 		return
@@ -646,17 +646,17 @@ func (a *App) ApplyTreeClick() {
 	if !ok || row.Note != "" || row.Edit {
 		return
 	}
-	a.FocusTree = true
+	a.Ws.FocusTree = true
 	switch {
 	case tc.mods&ui.Shift != 0 && tc.own:
 		a.extendFrom(tc.row)
 		return
 	case tc.mods&ui.Shift != 0:
-		a.FileList.ExtendTo(tc.row)
+		a.Ws.FileList.ExtendTo(tc.row)
 		return
 	case tc.mods&ui.Cmd != 0:
-		a.FileChosen.Remove(row.Key())
-		a.FileSel = tc.row
+		a.Ws.FileChosen.Remove(row.Key())
+		a.Ws.FileSel = tc.row
 		tc.anchor, tc.own = row.Key(), true
 		return
 	}
@@ -673,11 +673,11 @@ func (a *App) ApplyTreeClick() {
 	default:
 		tc.key, tc.at = row.Key(), tc.now
 	}
-	collapse := a.FileChosen.Len() > 1
+	collapse := a.Ws.FileChosen.Len() > 1
 	if collapse {
 		a.chooseOnly(tc.row)
 	}
-	a.FileSel = tc.row
+	a.Ws.FileSel = tc.row
 	tc.anchor, tc.own = row.Key(), true
 	if double {
 		a.ClickTreeRow(true, false)

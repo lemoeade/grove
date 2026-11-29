@@ -63,7 +63,7 @@ const FormatLSP = "lsp"
 
 // FormatterOf 是语言 lang 现在的格式化命令（设置里改过的，没改是内置默认；{file} 还没换）；"" 为没有或关掉了。
 func (a *App) FormatterOf(lang string) string {
-	cmd := strings.TrimSpace(a.Shared.Settings.Formatters[lang])
+	cmd := strings.TrimSpace(a.W.Shared.Settings.Formatters[lang])
 	if cmd == "" {
 		cmd = DefaultFormatters[lang]
 	}
@@ -76,7 +76,7 @@ func (a *App) FormatterOf(lang string) string {
 // ExtraFormatterLangs 是设置里另加了一行的语言（不在 FormatterLangs 里），按名字排。
 func (a *App) ExtraFormatterLangs() []string {
 	var out []string
-	for l := range a.Shared.Settings.Formatters {
+	for l := range a.W.Shared.Settings.Formatters {
 		if !slices.Contains(FormatterLangs, l) {
 			out = append(out, l)
 		}
@@ -93,7 +93,7 @@ func CanFormat(d *docs.Doc) bool {
 // formatCommand 是给 d 跑的命令（{file} 已换好）；没有时 cmd 为空、why 是为什么。
 func (a *App) formatCommand(d *docs.Doc) (cmd, why string) {
 	name := formatLang(d)
-	switch strings.TrimSpace(a.Shared.Settings.Formatters[name]) {
+	switch strings.TrimSpace(a.W.Shared.Settings.Formatters[name]) {
 	case FormatLSP: // 不当命令跑（formatDoc 先分走了，这里兜底）
 		return "", i18n.Tf("%s 设成了用语言服务器格式化", name)
 	case FormatOff:
@@ -127,7 +127,7 @@ const (
 
 // formatDoc 在后台格式化 d，回到主线程时文字没再改就套上，然后 then(结果, 给人看的话)（主线程上调）。
 func (a *App) formatDoc(d *docs.Doc, then func(res formatOutcome, msg string)) {
-	if name := formatLang(d); strings.TrimSpace(a.Shared.Settings.Formatters[name]) == FormatLSP {
+	if name := formatLang(d); strings.TrimSpace(a.W.Shared.Settings.Formatters[name]) == FormatLSP {
 		a.lspFormat(d, name, then)
 		return
 	}
@@ -148,7 +148,7 @@ func (a *App) formatDoc(d *docs.Doc, then func(res formatOutcome, msg string)) {
 		ctx = r.ctx
 	}
 	shell, title := a.shell(), i18n.Tf("格式化 %s", d.Title)
-	timeout := a.Proc.FormatTimeout // 包级开关在主线程上读好（测试会改它，后台 goroutine 不碰）
+	timeout := a.W.Proc.FormatTimeout // 包级开关在主线程上读好（测试会改它，后台 goroutine 不碰）
 	// 不挂仓库的 scope：apply 总要跑（清 Formatting、调 then），仓库移除了 runFormatter 自己按 ctx 停下报出来，和原来一样
 	core.Go(keepScope(a), func(context.Context) (formatRun, error) {
 		out, msg, detail := runFormatter(ctx, shell, dir, cmd, text, timeout)
@@ -178,7 +178,7 @@ type formatRun struct{ out, msg, detail string }
 
 // shell 是跑格式化命令的 shell：设置里的 Shell，没设是 $SHELL。
 func (a *App) shell() string {
-	if s := a.Shared.Settings.Shell; s != "" {
+	if s := a.W.Shared.Settings.Shell; s != "" {
 		return s
 	}
 	if s := os.Getenv("SHELL"); s != "" {
@@ -284,7 +284,7 @@ func (a *App) Format(d *docs.Doc) {
 			d.FormatWarned = false
 		}
 		if msg != "" {
-			a.Toast = msg
+			a.Ws.Toast = msg
 		}
 	})
 }
@@ -296,13 +296,13 @@ func (a *App) saveFormatted(d *docs.Doc, done func(error)) {
 	finish := func(note string) {
 		err := a.WriteDoc(d, true)
 		if err == nil && note != "" {
-			a.Toast = i18n.Tf("已保存 %s · %s", d.Title, note)
+			a.Ws.Toast = i18n.Tf("已保存 %s · %s", d.Title, note)
 		}
 		if done != nil {
 			done(err)
 		}
 	}
-	if !a.Shared.Settings.FormatOnSave || !CanFormat(d) {
+	if !a.W.Shared.Settings.FormatOnSave || !CanFormat(d) {
 		finish("")
 		return
 	}

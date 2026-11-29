@@ -158,7 +158,7 @@ func (w *Windows) next() {
 		}
 		a := w.open(r.ws, r.roots, from)
 		if r.gone {
-			a.Toast = i18n.T("最近的工作区都打不开了")
+			a.Ws.Toast = i18n.T("最近的工作区都打不开了")
 		}
 		if len(w.queue) > 0 && w.Later != nil {
 			w.waiting = a
@@ -205,14 +205,14 @@ func (w *Windows) Open(ws string, from *App) *App {
 	ws = absPath(ws)
 	if o := w.Find(ws); o != nil {
 		w.Show(o)
-		o.Toast = i18n.Tf("已经开着工作区 %s", o.WsName())
-		o.Update(func() {})
+		o.Ws.Toast = i18n.Tf("已经开着工作区 %s", o.WsName())
+		o.W.Update(func() {})
 		return o
 	}
 	roots, err := workspaceRoots(ws)
 	if err != nil {
 		if from != nil {
-			from.Shared.RecentWs = slices.DeleteFunc(from.Shared.RecentWs, func(s string) bool { return s == ws })
+			from.W.Shared.RecentWs = slices.DeleteFunc(from.W.Shared.RecentWs, func(s string) bool { return s == ws })
 			from.Fail(i18n.T("打不开工作区"), err)
 		}
 		return nil
@@ -225,16 +225,16 @@ func (w *Windows) open(ws string, roots []string, from *App) *App {
 	win := newWindow()
 	win.Windows = w
 	a := newApp(ws, roots, w.state(), win)
-	a.StateDir = w.store.Dir()
+	a.W.StateDir = w.store.Dir()
 	a.defaults()
 	if w.Setup != nil {
 		w.Setup(a)
 	}
-	a.Slot = 1
-	for w.slotUsed(a.Slot) {
-		a.Slot++
+	a.W.Slot = 1
+	for w.slotUsed(a.W.Slot) {
+		a.W.Slot++
 	}
-	i, _ := slices.BinarySearchFunc(w.Apps, a.Slot, func(o *App, s int) int { return o.Slot - s })
+	i, _ := slices.BinarySearchFunc(w.Apps, a.W.Slot, func(o *App, s int) int { return o.W.Slot - s })
 	w.Apps = slices.Insert(w.Apps, i, a)
 	if w.NewWindow != nil {
 		w.NewWindow(a, from)
@@ -245,20 +245,20 @@ func (w *Windows) open(ws string, roots []string, from *App) *App {
 }
 
 func (w *Windows) slotUsed(slot int) bool {
-	return slices.ContainsFunc(w.Apps, func(a *App) bool { return a.Slot == slot })
+	return slices.ContainsFunc(w.Apps, func(a *App) bool { return a.W.Slot == slot })
 }
 
 // StateKey 是窗口记位置和大小用的键：第一个槽位是 main（和单窗口时一样），往后是 main-2、main-3……
 func (a *App) StateKey() string {
-	if a.Slot <= 1 {
+	if a.W.Slot <= 1 {
 		return "main"
 	}
-	return "main-" + strconv.Itoa(a.Slot)
+	return "main-" + strconv.Itoa(a.W.Slot)
 }
 
 // Title 是窗口的标题（窗口菜单、调度中心里看得到）：工作区名 — Grove，空工作区就是 Grove。
 func (a *App) Title() string {
-	if a.WsPath == "" {
+	if a.Ws.WsPath == "" {
 		return "Grove"
 	}
 	return a.WsName() + " — Grove"
@@ -267,7 +267,7 @@ func (a *App) Title() string {
 // Find 是开着工作区 ws（绝对路径）的窗口，没有为 nil。
 func (w *Windows) Find(ws string) *App {
 	for _, a := range w.Apps {
-		if a.WsPath != "" && a.WsPath == ws {
+		if a.Ws.WsPath != "" && a.Ws.WsPath == ws {
 			return a
 		}
 	}
@@ -288,7 +288,7 @@ func (w *Windows) Focused() *App {
 // For 是窗口 win 的 App（菜单项的 Click 带着前台窗口）；win 不是工作台窗口（设置、关于在前面）或为 nil 时是前台的工作台窗口。
 func (w *Windows) For(win *mygo.Window) *App {
 	for _, a := range w.Apps {
-		if win != nil && a.Win == win {
+		if win != nil && a.W.Win == win {
 			return a
 		}
 	}
@@ -319,7 +319,7 @@ func (w *Windows) Route(paths []string) {
 	}
 	if t := w.Focused(); t != nil {
 		w.Show(t)
-		t.Update(func() { t.OpenArgs(rest, "") })
+		t.W.Update(func() { t.OpenArgs(rest, "") })
 	}
 }
 
@@ -342,14 +342,14 @@ func (w *Windows) routeDir(p string) {
 		for _, root := range roots {
 			if r, rel := a.linkRepo(root); r != nil && rel == "" {
 				w.Show(a)
-				a.Update(func() { a.JumpRepo(slices.Index(a.Repos, r)) })
+				a.W.Update(func() { a.JumpRepo(slices.Index(a.Ws.Repos, r)) })
 				return
 			}
 		}
 	}
-	if t := w.Focused(); t != nil && t.WsPath == "" {
+	if t := w.Focused(); t != nil && t.Ws.WsPath == "" {
 		w.Show(t)
-		t.Update(func() { t.OpenWorkspace(p) })
+		t.W.Update(func() { t.OpenWorkspace(p) })
 		return
 	}
 	w.Open(p, nil)
@@ -358,17 +358,17 @@ func (w *Windows) routeDir(p string) {
 // Focus 在窗口 a 到前台时调（OnFocus）：菜单栏换成它的。
 func (w *Windows) Focus(a *App) {
 	w.focused = a
-	a.menuSig = ""
+	a.Ws.menuSig = ""
 }
 
 // Show 把窗口 a 叫到前面。
 func (w *Windows) Show(a *App) {
 	w.focused = a
-	a.menuSig = ""
-	if a.Win != nil && !a.Win.IsDestroyed() {
+	a.Ws.menuSig = ""
+	if a.W.Win != nil && !a.W.Win.IsDestroyed() {
 		mygo.App.Focus()
-		a.Win.Show()
-		a.Win.Focus()
+		a.W.Win.Show()
+		a.W.Win.Focus()
 	}
 }
 
@@ -389,7 +389,7 @@ func (w *Windows) list(recent []string) []string {
 func (w *Windows) paths() []string {
 	l := make([]string, 0, len(w.Apps)+len(w.queue))
 	for _, a := range w.Apps {
-		l = append(l, a.WsPath)
+		l = append(l, a.Ws.WsPath)
 	}
 	for _, r := range w.queue {
 		if r.ws == "" || !slices.Contains(l, r.ws) {
@@ -425,9 +425,9 @@ func (w *Windows) Closed(a *App) {
 	a.NoteTermDirs() // shell 不报告目录时用 lsof 读，会话里记下每个终端标签在哪
 	a.Flush()
 	a.Close()
-	if a.Rend != nil { // 渲染器跟着窗口走（换工作区的 Close 不关它）
-		a.Rend.Close()
-		a.Rend = nil
+	if a.W.Rend != nil { // 渲染器跟着窗口走（换工作区的 Close 不关它）
+		a.W.Rend.Close()
+		a.W.Rend = nil
 	}
 	debug.FreeOSMemory()
 	if w.waiting == a { // 没画完第一帧就关了：不等它
@@ -453,13 +453,13 @@ func (w *Windows) Closed(a *App) {
 // CanClose 在窗口 a 要关时调（OnClose）：没什么要问的、或已经问完了就让它关；否则拦下来先问（RequestLeave("")）。
 // 退出时关到它才发现有要问的（刚改的），就接着一个个问。
 func (w *Windows) CanClose(a *App) bool {
-	if a.ForceClose || !a.mustAsk() {
+	if a.Ws.ForceClose || !a.mustAsk() {
 		return true
 	}
 	if w.ending {
 		w.ending, w.quitting = false, a
 	}
-	a.Update(func() { a.RequestLeave("") })
+	a.W.Update(func() { a.RequestLeave("") })
 	return false
 }
 
@@ -486,7 +486,7 @@ func (w *Windows) ask() bool {
 		if a.mustAsk() {
 			w.quitting = a
 			w.Show(a)
-			a.Update(func() { a.RequestLeave("") })
+			a.W.Update(func() { a.RequestLeave("") })
 			return true
 		}
 	}
@@ -497,7 +497,7 @@ func (w *Windows) ask() bool {
 // 已经关掉的窗口不再开回来，state.json 的 windows 按还开着的记。还原到一半时取消退出就当没按过 ⌘Q：
 // 还没开的接着开（不然它们只在 windows 里、下次启动才回来，这次要自己一个个再开）。
 func (a *App) leaveDropped() {
-	if w := a.Windows; w != nil && w.quitting == a {
+	if w := a.W.Windows; w != nil && w.quitting == a {
 		w.quitting, w.keep = nil, nil
 		a.Flush()
 		if w.waiting == nil {
@@ -511,32 +511,32 @@ func (a *App) mustAsk() bool { return a.DirtyDocs() > 0 || len(a.WritesRunning()
 
 // peers 是所有开着的窗口（没有注册表时只有自己）。
 func (a *App) peers() []*App {
-	if a.Windows == nil {
+	if a.W.Windows == nil {
 		return []*App{a}
 	}
-	return a.Windows.Apps
+	return a.W.Windows.Apps
 }
 
 // target 是菜单项该交给的 App：Click 带来的窗口是哪个工作台窗口就是哪个，否则是前台的工作台窗口（a 建的菜单）。
 func (a *App) target(win *mygo.Window) *App {
-	if a.Windows == nil {
+	if a.W.Windows == nil {
 		return a
 	}
-	return cmp.Or(a.Windows.For(win), a)
+	return cmp.Or(a.W.Windows.For(win), a)
 }
 
 // NewWindow 开一个空工作区的新窗口（⌥⌘N）。
 func (a *App) NewWindow() {
-	if a.Windows != nil {
-		a.Windows.Open("", a)
+	if a.W.Windows != nil {
+		a.W.Windows.Open("", a)
 	}
 }
 
 // openNewWindow 在新窗口里打开工作区 p（已经开着就叫到前面）；没有注册表（测试）时在这个窗口里换。
 func (a *App) openNewWindow(p string) {
-	if a.Windows == nil {
+	if a.W.Windows == nil {
 		a.OpenWorkspace(p)
 		return
 	}
-	a.Windows.Open(p, a)
+	a.W.Windows.Open(p, a)
 }

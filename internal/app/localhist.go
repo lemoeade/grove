@@ -37,10 +37,10 @@ var (
 
 // LocalHist 是这个窗口的本地历史；没有状态目录（测试里的 New(ws, "")）是 nil。
 func (a *App) LocalHist() *history.Store {
-	if a.StateDir == "" {
+	if a.W.StateDir == "" {
 		return nil
 	}
-	dir := filepath.Join(a.StateDir, "history")
+	dir := filepath.Join(a.W.StateDir, "history")
 	histMu.Lock()
 	defer histMu.Unlock()
 	s := histStores[dir]
@@ -54,11 +54,11 @@ func (a *App) LocalHist() *history.Store {
 // keepsHistory 是 abs 记不记本地历史：开着、有状态目录；状态目录里的、.git 下面的、图片、files.exclude 藏掉的不记
 // （二进制和太大的由调用方和 Record 挡）。
 func (a *App) keepsHistory(abs string) bool {
-	if abs == "" || a.Shared.Settings.NoLocalHistory || a.LocalHist() == nil || docs.IsImage(abs) {
+	if abs == "" || a.W.Shared.Settings.NoLocalHistory || a.LocalHist() == nil || docs.IsImage(abs) {
 		return false
 	}
 	sep := string(filepath.Separator)
-	if strings.HasPrefix(abs, filepath.Clean(a.StateDir)+sep) || strings.Contains(abs, sep+".git"+sep) {
+	if strings.HasPrefix(abs, filepath.Clean(a.W.StateDir)+sep) || strings.Contains(abs, sep+".git"+sep) {
 		return false
 	}
 	if r, rel := a.repoOfPath(abs); r != nil && r.exclude.MatchRoot(rel) {
@@ -111,8 +111,8 @@ func (a *App) localMoved(oldAbs, newAbs string, dir bool) {
 	if n, err := s.Move(oldAbs, newAbs, dir); err != nil {
 		log.Printf("本地历史：%s 改名成 %s（挪了 %d 个文件的）：%v", oldAbs, newAbs, n, err)
 	}
-	if a.LocalHistPath == oldAbs {
-		a.LocalHistPath = newAbs
+	if a.Ws.LocalHistPath == oldAbs {
+		a.Ws.LocalHistPath = newAbs
 	}
 	a.localChanged(newAbs)
 }
@@ -130,7 +130,7 @@ func (a *App) startLocalHistory() {
 	if done {
 		return
 	}
-	days := a.Shared.Settings.LocalHistoryDays()
+	days := a.W.Shared.Settings.LocalHistoryDays()
 	time.AfterFunc(PruneDelay, func() {
 		if n, err := s.Prune(days); n > 0 || err != nil {
 			log.Printf("本地历史：清理了 %d 条（留 %d 天）%v", n, days, cmp.Or[any](err, ""))
@@ -172,13 +172,13 @@ func LocalMeta(e history.Entry) string {
 
 // localChanged 是 abs 的本地历史变了：右栏正看着它的（文件历史、路径模式）重读条目。
 func (a *App) localChanged(abs string) {
-	for _, r := range a.Repos {
+	for _, r := range a.Ws.Repos {
 		if h := &r.Hist; h.localFor == abs {
 			a.loadLocal(r)
 		}
 	}
-	if a.LocalHistPath == abs {
-		a.LocalRows = a.LocalHist().Load(abs).Entries
+	if a.Ws.LocalHistPath == abs {
+		a.Ws.LocalRows = a.LocalHist().Load(abs).Entries
 	}
 }
 
@@ -211,8 +211,8 @@ func (a *App) readLocal(r *Repo) {
 
 // LocalAbs 是右栏现在看的本地历史是哪个文件：路径模式的，或文件历史的；都不是为空。
 func (a *App) LocalAbs(r *Repo) string {
-	if a.LocalHistPath != "" {
-		return a.LocalHistPath
+	if a.Ws.LocalHistPath != "" {
+		return a.Ws.LocalHistPath
 	}
 	if r != nil {
 		return r.Hist.localFor
@@ -228,21 +228,21 @@ func (a *App) ShowLocalHistory(abs string) {
 	}
 	abs = filepath.Clean(abs)
 	if r, rel := a.repoOfPath(abs); r != nil && !r.Plain && ChangedIn(r, rel) != '?' {
-		a.LocalHistPath = ""
+		a.Ws.LocalHistPath = ""
 		a.ShowFileHistory(r, rel, false)
 		return
 	}
-	a.LocalHistPath, a.LocalSel = abs, -1
-	a.LocalRows = nil
+	a.Ws.LocalHistPath, a.Ws.LocalSel = abs, -1
+	a.Ws.LocalRows = nil
 	if s := a.LocalHist(); s != nil {
-		a.LocalRows = s.Load(abs).Entries
+		a.Ws.LocalRows = s.Load(abs).Entries
 	}
-	a.Lay.RightBar = true
+	a.W.Lay.RightBar = true
 	a.MarkDirty()
 }
 
 // ClearLocalPath 退出右栏的路径模式（胶囊上的 ×、切仓库）。
-func (a *App) ClearLocalPath() { a.LocalHistPath, a.LocalRows, a.LocalSel = "", nil, -1 }
+func (a *App) ClearLocalPath() { a.Ws.LocalHistPath, a.Ws.LocalRows, a.Ws.LocalSel = "", nil, -1 }
 
 func hasLocalHist(a *App) bool { return a.LocalHist() != nil }
 
@@ -291,7 +291,7 @@ func (a *App) RestoreSnapshot(d *docs.Doc) {
 			return
 		}
 	}
-	a.Toast = i18n.T("这一条本地历史已经没有了")
+	a.Ws.Toast = i18n.T("这一条本地历史已经没有了")
 }
 
 // OpenLocalFile 只读地打开 abs 的本地历史 e（右键"在编辑器中打开"）：标题 "a.go · 14:32"，不进会话、最近打开。
@@ -346,7 +346,7 @@ func (a *App) RestoreLocal(abs string, e history.Entry) {
 			return
 		}
 		a.afterLocalWrite(abs)
-		a.Toast = i18n.Tf("已恢复到 %s 的那一份（恢复前的留在本地历史里）", LocalStamp(e.Time()))
+		a.Ws.Toast = i18n.Tf("已恢复到 %s 的那一份（恢复前的留在本地历史里）", LocalStamp(e.Time()))
 	}
 	if slices.ContainsFunc(a.AllDocs(), func(d *docs.Doc) bool { return d.Kind == docs.File && d.Abs == abs && d.Modified() }) {
 		a.AskDanger(i18n.Tf("%s 有没保存的改动，恢复会丢掉它们", filepath.Base(abs)), i18n.T("磁盘上现在的那份会留在本地历史里。"), i18n.T("恢复"), run)
@@ -407,23 +407,23 @@ func (a *App) ClearAllLocalHistory() {
 	}
 	size, n := s.Usage()
 	if n == 0 {
-		a.Toast = i18n.T("还没有本地历史")
+		a.Ws.Toast = i18n.T("还没有本地历史")
 		return
 	}
 	a.AskDanger(i18n.Tn("删掉全部 %d 个文件的本地历史（%s）？", n, docs.HumanSize(size)), i18n.T("比较、恢复都用不了了，不能撤销。"), i18n.T("全部删掉"), func() {
 		if err := s.ClearAll(); err != nil {
 			a.Fail(i18n.T("没能清除"), err)
 		}
-		a.localUsage = localUsage{}
-		for _, r := range a.Repos {
+		a.Ws.localUsage = localUsage{}
+		for _, r := range a.Ws.Repos {
 			if r.Hist.localFor != "" {
 				a.loadLocal(r)
 			}
 		}
-		if a.LocalHistPath != "" {
-			a.LocalRows = nil
+		if a.Ws.LocalHistPath != "" {
+			a.Ws.LocalRows = nil
 		}
-		a.Toast = i18n.T("已清除本地历史")
+		a.Ws.Toast = i18n.T("已清除本地历史")
 	})
 }
 
@@ -459,7 +459,7 @@ func (a *App) RestoreDeleted(abs string) {
 	}
 	e, ok := s.Load(abs).Latest()
 	if !ok {
-		a.Toast = i18n.Tf("本地历史里没有 %s", filepath.Base(abs))
+		a.Ws.Toast = i18n.Tf("本地历史里没有 %s", filepath.Base(abs))
 		return
 	}
 	run := func() {
@@ -479,7 +479,7 @@ func (a *App) RestoreDeleted(abs string) {
 		}
 		a.afterLocalWrite(abs)
 		a.OpenPath(abs)
-		a.Toast = i18n.Tf("已恢复 %s（%s 的那一份）", filepath.Base(abs), LocalStamp(e.Time()))
+		a.Ws.Toast = i18n.Tf("已恢复 %s（%s 的那一份）", filepath.Base(abs), LocalStamp(e.Time()))
 	}
 	if _, err := os.Lstat(abs); err == nil {
 		a.AskDanger(i18n.Tf("%s 又有了，覆盖它？", filepath.Base(abs)), i18n.T("磁盘上现在的那份会留在本地历史里。"), i18n.T("覆盖"), run)
@@ -498,7 +498,7 @@ type localUsage struct {
 
 // LocalUsage 是本地历史占了多少、记了几个文件（设置页那行）；ok 为假是还没算出来（在后台算着）。
 func (a *App) LocalUsage() (bytes int64, files int, ok bool) {
-	u := &a.localUsage
+	u := &a.Ws.localUsage
 	if s := a.LocalHist(); s != nil && !u.running && time.Since(u.at) > 10*time.Second {
 		u.running = true
 		// 换了工作区：新的那份自己再算，这次的不往里写
@@ -508,7 +508,7 @@ func (a *App) LocalUsage() (bytes int64, files int, ok bool) {
 		}, func(got localUsage, err error) {
 			if err == nil {
 				got.at = time.Now()
-				a.localUsage = got
+				a.Ws.localUsage = got
 			}
 		})
 	}

@@ -34,21 +34,21 @@ func filesOnly(why string) bool { return why == WhyWatchFiles || why == WhySave 
 
 // RefreshAll 在后台重新读所有仓库的状态（⌘R、启动）。
 func (a *App) RefreshAll(why string) {
-	a.LastRefresh = time.Now()
+	a.Ws.LastRefresh = time.Now()
 	a.checkWsSettings()
-	for _, r := range a.Repos {
+	for _, r := range a.Ws.Repos {
 		a.RefreshRepo(r, why)
 	}
 }
 
 // RefreshOnFocus 是切回窗口：监听停了（或没开）的仓库重读一次，在监听的不用。
 func (a *App) RefreshOnFocus() {
-	if time.Since(a.LastRefresh) < 3*time.Second {
+	if time.Since(a.Ws.LastRefresh) < 3*time.Second {
 		return
 	}
-	a.LastRefresh = time.Now()
+	a.Ws.LastRefresh = time.Now()
 	a.checkWsSettings()
-	for _, r := range a.Repos {
+	for _, r := range a.Ws.Repos {
 		if r.watcher == nil {
 			a.RefreshRepo(r, WhyFocus)
 		}
@@ -148,7 +148,7 @@ func (a *App) RefreshRepo(r *Repo, why string) {
 		stamp, tks, dl, late := rr.stamp, rr.tks, rr.dl, rr.late
 		if stamp != oldStamp {
 			r.Tasks, r.taskStamp = tks, stamp
-			a.taskVer++
+			a.Ws.taskVer++
 		}
 		if err != nil && (r.Err == nil || r.Err.Error() != err.Error()) {
 			log.Printf("读 %s 的状态: %v", r.Root, err) // 同一个错只记一次
@@ -229,7 +229,7 @@ func (a *App) refreshSaved(d *docs.Doc) {
 // 历史清掉（重新要的时候再读）、监听按新的样子重开。
 func (a *App) setPlain(r *Repo, plain, first bool) {
 	r.Plain = plain
-	a.tree.ver++
+	a.Ws.tree.ver++
 	if first {
 		return
 	}
@@ -246,8 +246,8 @@ func (a *App) setPlain(r *Repo, plain, first bool) {
 
 // StartWatching 给每个仓库开文件监听，之后加进来的仓库也开（Start 里调；测试按需调）。
 func (a *App) StartWatching() {
-	a.watching = true
-	for _, r := range a.Repos {
+	a.Ws.watching = true
+	for _, r := range a.Ws.Repos {
 		a.watchRepo(r)
 		a.syncWtWatch(r)
 	}
@@ -258,11 +258,11 @@ func (r *Repo) Watching() bool { return r.watcher != nil }
 
 // watchRepo 在后台给仓库开监听（rev-parse、读忽略的目录要几十毫秒，不卡界面）。
 func (a *App) watchRepo(r *Repo) {
-	if !a.watching || r.watching {
+	if !a.Ws.watching || r.watching {
 		return
 	}
 	r.watching, r.WatchErr = true, nil
-	up := a.Update // 监听的回调也用它
+	up := a.W.Update // 监听的回调也用它
 	// 不挂仓库的 scope：开好了却过期的监听要在主线程上关掉
 	core.Go(keepScope(a), func(context.Context) (*watch.Watcher, error) {
 		onChange := func(c watch.Change) {
@@ -284,7 +284,7 @@ func (a *App) watchRepo(r *Repo) {
 		switch {
 		case err != nil:
 			a.watchStopped(r, err)
-		case !a.watching || !r.watching || !slices.Contains(a.Repos, r): // 等的时候关了窗口或移除了仓库
+		case !a.Ws.watching || !r.watching || !slices.Contains(a.Ws.Repos, r): // 等的时候关了窗口或移除了仓库
 			w.Close()
 		default:
 			r.watcher = w
@@ -317,7 +317,7 @@ func (a *App) watchStopped(r *Repo, err error) {
 		core.Spawn(func() { w.Close() }) // 等它的 goroutine 退出，别在主线程上等
 	}
 	r.watcher, r.watching, r.WatchErr = nil, false, err
-	if slices.Contains(a.Repos, r) {
+	if slices.Contains(a.Ws.Repos, r) {
 		a.Log(r, i18n.T("文件监听停了"), KeyHint("git.refresh", "%s\n之后切回窗口或按 %s 刷新。", "%s\n之后切回窗口或运行“刷新 Git 状态”。", err.Error()), true)
 	}
 }
@@ -333,8 +333,8 @@ func (a *App) unwatch(r *Repo) {
 
 // stopWatching 停掉所有监听（关窗口）。
 func (a *App) stopWatching() {
-	a.watching = false
-	for _, r := range a.Repos {
+	a.Ws.watching = false
+	for _, r := range a.Ws.Repos {
 		a.unwatch(r)
 	}
 }

@@ -18,14 +18,14 @@ import (
 // LSPSetCommand 把名为 name 的语言服务器的命令换成 cmd（空是用内置的）：换一份新的 map（设置在窗口间共用，不能就地改），
 // 存进 state.json，各窗口按新命令重新登记。设置页在回车或失焦时才调，打字中间不调（不然半截命令也会被当成服务器起）。
 func (a *App) LSPSetCommand(name, cmd string) {
-	if _, ok := a.Proc.lspBuiltin(name); !ok {
+	if _, ok := a.W.Proc.lspBuiltin(name); !ok {
 		return // 自定义的命令用 LSPEditCustom 改
 	}
 	cmd = strings.TrimSpace(cmd)
 	if len(cmd) > workspace.MaxLangServerCmd {
 		cmd = cmd[:workspace.MaxLangServerCmd]
 	}
-	s := &a.Shared.Settings
+	s := &a.W.Shared.Settings
 	if s.LangServers[name].Cmd == cmd {
 		return
 	}
@@ -46,9 +46,9 @@ func (a *App) LSPSetCommand(name, cmd string) {
 	s.LangServers = m
 	a.SettingsChanged()
 	if cmd == "" {
-		a.Toast = i18n.Tf("%s 改回内置的命令", name)
+		a.Ws.Toast = i18n.Tf("%s 改回内置的命令", name)
 	} else {
-		a.Toast = i18n.Tf("%s 的命令改成了 %s", name, cmd)
+		a.Ws.Toast = i18n.Tf("%s 的命令改成了 %s", name, cmd)
 	}
 }
 
@@ -115,7 +115,7 @@ func (a *App) LSPMemory(redraw func()) map[string]LSPMem {
 	defer m.Unlock()
 	if len(all) > 0 && time.Since(m.at) >= LSPMemEvery && !m.asking {
 		m.asking = true
-		sample := a.Proc.LSPSampleMem
+		sample := a.W.Proc.LSPSampleMem
 		core.Spawn(func() { // 不回主线程：结果放进包级的 lspMemSeen，重画交给 redraw
 			by := sample(all)
 			m.Lock()

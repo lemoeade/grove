@@ -107,15 +107,15 @@ func TestLintOnSave(t *testing.T) {
 	repo.Commit("base")
 	a, wait := newTestApp(t, testutil.Workspace(t, repo.Root))
 	t.Cleanup(a.Close)
-	s := &a.Shared.Settings
+	s := &a.W.Shared.Settings
 	s.Shell, s.LintOnSave = "/bin/sh", true
 	set := func(cmd string) { s.Linters = map[string]string{"Go": cmd} }
 	open := func(name string) *docs.Doc {
-		d := a.OpenFile(a.Repos[0], name, true)
+		d := a.OpenFile(a.Ws.Repos[0], name, true)
 		wait("读好 "+name, func() bool { return d.Buf != nil && !d.Loading })
 		return d
 	}
-	idle := func() bool { return len(a.Probs.jobs) == 0 }
+	idle := func() bool { return len(a.Ws.Probs.jobs) == 0 }
 	save := func(d *docs.Doc, what string) {
 		t.Helper()
 		d.Buf.Edit(text.Edit{Start: d.Buf.Len(), End: d.Buf.Len(), Text: "\n"})
@@ -157,7 +157,7 @@ func TestLintOnSave(t *testing.T) {
 
 	failed := func() int {
 		n := 0
-		for _, o := range a.Output {
+		for _, o := range a.W.Output {
 			if o.Failed && strings.Contains(o.Title, "检查 a.go") {
 				n++
 			}
@@ -166,26 +166,26 @@ func TestLintOnSave(t *testing.T) {
 	}
 	set("echo 'command not found: lintx' >&2; exit 127")
 	save(d, "没装")
-	if !strings.Contains(a.Toast, "没找到 lintx") || len(probs()) != 0 || failed() != 1 {
-		t.Fatalf("没装：提示 %q，问题 %q，输出栏 %d 条", a.Toast, probs(), failed())
+	if !strings.Contains(a.Ws.Toast, "没找到 lintx") || len(probs()) != 0 || failed() != 1 {
+		t.Fatalf("没装：提示 %q，问题 %q，输出栏 %d 条", a.Ws.Toast, probs(), failed())
 	}
-	a.Toast = ""
+	a.Ws.Toast = ""
 	save(d, "又没装")
-	if a.Toast != "已保存 a.go" || failed() != 1 {
-		t.Errorf("保存时同一种语言失败第二次还提示：%q（输出栏 %d 条）", a.Toast, failed())
+	if a.Ws.Toast != "已保存 a.go" || failed() != 1 {
+		t.Errorf("保存时同一种语言失败第二次还提示：%q（输出栏 %d 条）", a.Ws.Toast, failed())
 	}
 
-	old := a.Proc.LintTimeout
-	a.Proc.LintTimeout = 200 * time.Millisecond
-	t.Cleanup(func() { a.Proc.LintTimeout = old })
+	old := a.W.Proc.LintTimeout
+	a.W.Proc.LintTimeout = 200 * time.Millisecond
+	t.Cleanup(func() { a.W.Proc.LintTimeout = old })
 	set("sleep 5")
 	start := time.Now()
 	a.Lint(d) // 手动的：失败都提示
 	wait("超时", idle)
-	if !strings.Contains(a.Toast, "没跑完") || failed() != 2 || time.Since(start) > 4*time.Second {
-		t.Fatalf("超时：提示 %q，输出栏 %d 条，用了 %v", a.Toast, failed(), time.Since(start))
+	if !strings.Contains(a.Ws.Toast, "没跑完") || failed() != 2 || time.Since(start) > 4*time.Second {
+		t.Fatalf("超时：提示 %q，输出栏 %d 条，用了 %v", a.Ws.Toast, failed(), time.Since(start))
 	}
-	a.Proc.LintTimeout = old
+	a.W.Proc.LintTimeout = old
 
 	// {file}：每个文件只换自己的
 	b := open("b.go")
@@ -245,8 +245,8 @@ func TestLintOnSave(t *testing.T) {
 	}
 	set(FormatOff)
 	a.Lint(d)
-	if !idle() || a.Toast != "Go 的检查在设置里关掉了" {
-		t.Errorf("关掉了：%q", a.Toast)
+	if !idle() || a.Ws.Toast != "Go 的检查在设置里关掉了" {
+		t.Errorf("关掉了：%q", a.Ws.Toast)
 	}
 	s.Linters = nil
 	if a.LinterOf("Go") != "go vet ./{dir}" || a.LinterOf("Kotlin") != "" {

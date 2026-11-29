@@ -23,7 +23,7 @@ const RebaseLimit = 100
 // 不是"所有仓库"视图。交互式变基只从这里开（别的视图里右键菜单没有那一项）。
 func (a *App) RebaseView(r *Repo) bool {
 	h := &r.Hist
-	return !a.Lay.HistAll && h.RefKind == RefNone && h.Ref == "" && h.ref == "" && !h.all && h.Path == "" && h.path == "" && h.query == ""
+	return !a.W.Lay.HistAll && h.RefKind == RefNone && h.Ref == "" && h.ref == "" && !h.all && h.Path == "" && h.path == "" && h.query == ""
 }
 
 // RebaseRange 是从 HEAD 到 cm（含）的提交，最新的在前（历史列表里的顺序）；why 不空时不能从这里开始
@@ -70,7 +70,7 @@ func RebaseTitle(r *Repo, n int) string {
 func (a *App) OpenRebase(r *Repo, cm git.Commit) {
 	commits, why := a.RebaseRange(r, cm)
 	if why != "" {
-		a.Toast = why
+		a.Ws.Toast = why
 		return
 	}
 	plan := &docs.RebasePlan{Head: r.Extra.Head}
@@ -84,8 +84,8 @@ func (a *App) OpenRebase(r *Repo, cm git.Commit) {
 	d := docs.NewRebase(r.Root, RebaseTitle(r, len(commits)), plan)
 	if old := a.reuse(d.Key(), true); old != nil {
 		if p := old.Rebase; p.Running || p.Stopped && !p.Ended {
-			a.Toast = i18n.T("这个仓库的变基还没结束")
-			a.FocusDoc = true
+			a.Ws.Toast = i18n.T("这个仓库的变基还没结束")
+			a.Ws.FocusDoc = true
 			return
 		}
 		a.dropRebaseFiles(old.Rebase)
@@ -95,13 +95,13 @@ func (a *App) OpenRebase(r *Repo, cm git.Commit) {
 		a.addDoc(d, true)
 	}
 	plan.Defaults()
-	a.FocusDoc = true
+	a.Ws.FocusDoc = true
 }
 
 // RebaseCommit 是命令"交互式变基…"用的提交：当前仓库右栏历史里选中的那条。
 func (a *App) RebaseCommit() (*Repo, git.Commit, bool) {
 	r := a.Current()
-	if r == nil || a.Lay.HistAll {
+	if r == nil || a.W.Lay.HistAll {
 		return nil, git.Commit{}, false
 	}
 	rows := HistRows(r)
@@ -130,7 +130,7 @@ func (a *App) RebaseHere() {
 		a.OpenRebase(r, cm)
 		return
 	}
-	a.Toast = i18n.T("先在右栏的历史里选一个提交")
+	a.Ws.Toast = i18n.T("先在右栏的历史里选一个提交")
 }
 
 // RebaseResult 是做完以后剩几个提交（drop、squash、fixup 都不算）。
@@ -207,7 +207,7 @@ func (a *App) SetRebaseAction(p *docs.RebasePlan, i int, x docs.RebaseAction) {
 		return
 	}
 	if x.Melds() && !CanMeld(p, i) {
-		a.Toast = i18n.T("前面没有能并入的提交")
+		a.Ws.Toast = i18n.T("前面没有能并入的提交")
 		return
 	}
 	s := &p.Steps[i]
@@ -344,15 +344,15 @@ func (a *App) StartRebase(d *docs.Doc) {
 	}
 	p.Defaults()
 	if why := RebaseProblem(p); why != "" {
-		a.Toast = why
+		a.Ws.Toast = why
 		return
 	}
 	switch {
 	case r.Extra.Ongoing != git.NoOp:
-		a.Toast = i18n.T("有进行中的操作")
+		a.Ws.Toast = i18n.T("有进行中的操作")
 		return
 	case r.Extra.Head != p.Head:
-		a.Toast = i18n.T("仓库的 HEAD 变了，从历史里重新开一次向导")
+		a.Ws.Toast = i18n.T("仓库的 HEAD 变了，从历史里重新开一次向导")
 		return
 	}
 	n := len(p.Steps)
@@ -400,10 +400,10 @@ func (a *App) runRebase(r *Repo, d *docs.Doc) {
 		case stopped: // 冲突、edit、exec 失败：横幅接手，临时文件留到变基结束（后面的 exec 还要读）
 			a.Log(r, o.Cmd, logText(out, nil), false)
 			p.Stopped, p.Reason = true, rebaseReason(out)
-			a.Toast = i18n.Tf("变基停下了：%s", p.Reason)
+			a.Ws.Toast = i18n.Tf("变基停下了：%s", p.Reason)
 		case errors.Is(err, git.ErrCanceled):
 			a.Log(r, o.Cmd, canceledText(out, label, nil), true)
-			a.Toast = i18n.Tf("已取消：%s", label)
+			a.Ws.Toast = i18n.Tf("已取消：%s", label)
 			a.dropRebaseFiles(p)
 		case err != nil:
 			a.Log(r, o.Cmd, logText(out, err), true)
@@ -412,7 +412,7 @@ func (a *App) runRebase(r *Repo, d *docs.Doc) {
 		default:
 			a.Log(r, o.Cmd, logText(out, nil), false)
 			a.dropRebaseFiles(p)
-			a.Toast = i18n.Tn("变基完成：%d 个提交 → %d 个", n, m)
+			a.Ws.Toast = i18n.Tn("变基完成：%d 个提交 → %d 个", n, m)
 			if a.GroupOf(d) != nil {
 				a.RemoveDoc(d)
 			}

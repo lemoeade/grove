@@ -21,7 +21,7 @@ import (
 func TestBottomTitleShrinks(t *testing.T) {
 	_, ws := testutil.TempRepo(t)
 	a, tt, wait := termUI(t, ws, termState(t, true))
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	wait("git status", uitest.Idle(r))
 	p := readyPane(t, a, tt)
 	long := "user@workbench:" + strings.Repeat("/很长的目录", 40)
@@ -58,7 +58,7 @@ func TestStickyCursorReveal(t *testing.T) {
 	}
 	os.WriteFile(filepath.Join(root, "deep.py"), []byte(py.String()), 0o644)
 	a, tt, wait := newUI(t, ws, "")
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	d := a.OpenFile(r, "long.go", true)
 	wait("读好", func() bool { return uitest.Ready(d) })
 	tt.Frame()
@@ -104,7 +104,7 @@ func TestStickyCursorReveal(t *testing.T) {
 		t.Errorf("五层：滚动 %v，应把第 63 行滚到五行吸顶下面（%v）", y, want)
 	}
 	// 方向键往上一行，进了叠层：再往上滚一行
-	a.FocusDoc = true
+	a.Ws.FocusDoc = true
 	tt.Frame()
 	tt.Key(0, wui.KeyUp)
 	tt.Frame()
@@ -122,7 +122,7 @@ func TestStickyCursorReveal(t *testing.T) {
 func TestMirrorTabUI(t *testing.T) {
 	_, ws := testutil.TempRepo(t)
 	a, tt, wait := newUI(t, ws, termState(t, false))
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	d := a.OpenFile(r, "README.md", true)
 	wait("读好", func() bool { return uitest.Ready(d) })
 	tt.Frame()
@@ -158,9 +158,9 @@ func TestSnippetUI(t *testing.T) {
 	root, ws := testutil.TempRepo(t)
 	os.WriteFile(filepath.Join(root, "x.go"), []byte("package main\n\nfunc main() {\n\t\n}\n"), 0o644)
 	a, tt, wait := newUI(t, ws, termState(t, false))
-	d := a.OpenFile(a.Repos[0], "x.go", true)
+	d := a.OpenFile(a.Ws.Repos[0], "x.go", true)
 	wait("读好", func() bool { return uitest.Ready(d) })
-	a.FocusDoc = true
+	a.Ws.FocusDoc = true
 	tt.Frame()
 	tt.Frame()
 	if !d.EditorFocused() {
@@ -244,10 +244,10 @@ func TestCaretMargin(t *testing.T) {
 	}
 	os.WriteFile(filepath.Join(root, "margin.txt"), []byte(b.String()), 0o644)
 	a, tt, wait := newUI(t, ws, "")
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	d := a.OpenFile(r, "margin.txt", true)
 	wait("读好", func() bool { return uitest.Ready(d) })
-	a.FocusDoc = true
+	a.Ws.FocusDoc = true
 	tt.Frame()
 	tt.Frame()
 	st := &d.St

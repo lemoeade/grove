@@ -22,9 +22,9 @@ import (
 // 搜索框空着时下面是最近搜索。
 func searchView(a *app.App, c *wui.Context) {
 	t := c.Theme()
-	s := &a.Search
+	s := &a.Ws.Search
 	wui.Column(c).Grow(1).MinWidth(0).MinHeight(0).Children(func() {
-		if len(a.Repos) == 0 {
+		if len(a.Ws.Repos) == 0 {
 			noRepos(a, c)
 			return
 		}
@@ -73,7 +73,7 @@ func searchView(a *app.App, c *wui.Context) {
 			})
 		}
 		switch {
-		case !s.Done && !s.Running && s.Query.Text == "" && len(a.Shared.SearchHistory) > 0:
+		case !s.Done && !s.Running && s.Query.Text == "" && len(a.W.Shared.SearchHistory) > 0:
 			recentSearches(a, c)
 		case !s.Done && !s.Running:
 			message(c, iconSearch, i18n.T("在所有仓库里搜文字"), i18n.T("敲字就搜，回车立刻搜"), t.TextMuted)
@@ -95,7 +95,7 @@ func searchView(a *app.App, c *wui.Context) {
 
 // searchInputs 是搜索页顶上的搜索框（左边是展开替换的箭头）、替换框、范围胶囊、开关和包含 / 排除。
 func searchInputs(a *app.App, c *wui.Context) {
-	s := &a.Search
+	s := &a.Ws.Search
 	wui.Column(c).Padding(2, 8, 6, 4).Gap(5).Shrink(0).Children(func() {
 		wui.Row(c).Gap(2).AlignItems(wui.Stretch).Children(func() {
 			replaceToggle(a, c)
@@ -160,7 +160,7 @@ func summaryLink(c *wui.Context, text, tip string) wui.Element {
 
 // replaceToggle 是搜索框左边的箭头：展开 / 收起替换框，和搜索框（展开时连同替换框）一样高。
 func replaceToggle(a *app.App, c *wui.Context) {
-	s := &a.Search
+	s := &a.Ws.Search
 	label := i18n.T("显示替换")
 	if s.Replacing {
 		label = i18n.T("隐藏替换")
@@ -188,7 +188,7 @@ func replaceToggle(a *app.App, c *wui.Context) {
 // 单行的是 TextInput 加上叠在上面的放大镜和清空按钮（searchBox），不用 mygo 的 SearchField：它里面的输入框拿不到，
 // ⇧⏎ 只能从 Submitted 加上"这一帧按着的键"猜，真窗口里 ⇧ 在建帧之前就松开了，成了搜索。
 func queryField(a *app.App, c *wui.Context) {
-	s := &a.Search
+	s := &a.Ws.Search
 	tip := app.Tip(i18n.T("在所有仓库的文件里搜文字，回车立刻搜，⇧回车换行，⌥回车开成搜索编辑器"), "view.search")
 	if multiLine(c, &s.MultiQ, &s.Focus, s.Query.Text, &s.Field) {
 		f := wui.TextArea(c.Key("qm"), &s.Query.Text).Lines(1, 4).MinHeight(0).Label(i18n.T("搜索文字")).Tooltip(tip).
@@ -199,7 +199,7 @@ func queryField(a *app.App, c *wui.Context) {
 				return false // ⇧⏎ 换行
 			}
 			text, alt := k.Text(), k.Mods == wui.Alt
-			a.Update(func() {
+			a.W.Update(func() {
 				s.Query.Text = text
 				if alt {
 					a.SearchToEditor()
@@ -223,7 +223,7 @@ func queryField(a *app.App, c *wui.Context) {
 		s.List.Focus(c)
 		a.OpenSearchMatch(s.Rows[1].Match, false)
 	})
-	if len(a.Shared.SearchHistory) > 0 {
+	if len(a.W.Shared.SearchHistory) > 0 {
 		s.Field.OnShortcut(c, 0, wui.KeyUp, func() { a.StepSearch(1) })
 	}
 	shiftEnter(a, f, s.Query.Text, func(text string, caret int) {
@@ -243,7 +243,7 @@ func queryField(a *app.App, c *wui.Context) {
 
 // searchBox 是侧栏搜索页的搜索框（filterBox），清空时重新搜。
 func searchBox(a *app.App, c *wui.Context) wui.Element {
-	s := &a.Search
+	s := &a.Ws.Search
 	tip := app.Tip(i18n.T("在所有仓库的文件里搜文字，回车立刻搜，⇧回车换行，⌥回车开成搜索编辑器"), "view.search")
 	return filterBox(c, &s.Query.Text, &s.Field, i18n.T("搜索文字"), i18n.T("搜索"), a.SearchEdited).Tooltip(tip)
 }
@@ -297,7 +297,7 @@ func filterBox(c *wui.Context, text *string, h *wui.Handle, label, placeholder s
 
 // replaceField 是替换框和"全部替换（N 处）"：框里回车也是全部替换（都先问）；⇧⏎ 换行，和搜索框一样换成多行的框。
 func replaceField(a *app.App, c *wui.Context) {
-	s := &a.Search
+	s := &a.Ws.Search
 	n, _ := s.Count()
 	wui.Row(c).Gap(4).AlignItems(wui.Center).Children(func() {
 		tip := i18n.T("空着就是删掉；⇧回车换行；开着的文件改编辑器里的，没开的直接写盘")
@@ -310,7 +310,7 @@ func replaceField(a *app.App, c *wui.Context) {
 					return false
 				}
 				text := k.Text()
-				a.Update(func() {
+				a.W.Update(func() {
 					s.Replace = text
 					if n, _ := s.Count(); n > 0 && s.CanReplace() {
 						a.ReplaceAll()
@@ -372,7 +372,7 @@ func shiftEnter(a *app.App, f wui.Element, built string, set func(text string, c
 	f.OnTextKey(func(k wui.TextKey) bool {
 		if alt != nil && k.Key == wui.KeyEnter && k.Mods == wui.Alt {
 			text := k.Text()
-			a.Update(func() { alt(text) })
+			a.W.Update(func() { alt(text) })
 			return true
 		}
 		if k.Key != wui.KeyEnter || k.Mods != wui.Shift {
@@ -385,7 +385,7 @@ func shiftEnter(a *app.App, f wui.Element, built string, set func(text string, c
 			st, en = len(r), len(r)
 		}
 		text := string(r[:st]) + "\n" + string(r[en:])
-		a.Update(func() { set(text, st+1) })
+		a.W.Update(func() { set(text, st+1) })
 		return true
 	})
 }
@@ -403,7 +403,7 @@ func placeCaret(f wui.Element, caret *int) bool {
 
 // searchToggles 是三个开关和"包含 / 排除"的展开按钮。
 func searchToggles(a *app.App, c *wui.Context) {
-	s := &a.Search
+	s := &a.Ws.Search
 	wui.Row(c).Gap(4).AlignItems(wui.Center).Children(func() {
 		for _, o := range []struct {
 			on          *bool
@@ -464,7 +464,7 @@ func recentSearches(a *app.App, c *wui.Context) {
 		}
 	})
 	wui.Scroll(c.Key("recent")).Grow(1).MinHeight(0).Padding(0, 4, 4, 4).Children(func() {
-		for i, e := range a.Shared.SearchHistory {
+		for i, e := range a.W.Shared.SearchHistory {
 			q, tail := strings.ReplaceAll(e.Text, "\n", "⏎"), searchTail(e)
 			label := q
 			if tail != "" {
@@ -496,7 +496,7 @@ func recentSearches(a *app.App, c *wui.Context) {
 
 // searchResults 是按文件分组的结果列表。键盘在列表上时 ⌘↩ 替换选中的一处 / 文件（替换框开着时），⌫ 排除它。
 func searchResults(a *app.App, c *wui.Context) {
-	s := &a.Search
+	s := &a.Ws.Search
 	s.List.Selected = &s.Sel
 	s.List.Key = func(i int) any {
 		if i >= len(s.Rows) {
@@ -567,7 +567,7 @@ func dismissRow(a *app.App, sr app.SearchRow) {
 func searchRow(a *app.App, row wui.ListRow, sr app.SearchRow, do func(func())) {
 	c := row.Context
 	t := c.Theme()
-	s := &a.Search
+	s := &a.Ws.Search
 	m := s.Res.Matches[sr.Match]
 	sel := onAccent(a, row.Selected())
 	muted, hl := t.TextMuted, t.Warning.Alpha(0.3)
@@ -667,7 +667,7 @@ func searchRowLive(s *app.SearchState, sr app.SearchRow, want search.Match, file
 
 // searchMatchMenu 是结果里一处的右键菜单；改结果的动作经 do 等列表建完再做（Grove 菜单传 menuDo）。
 func searchMatchMenu(a *app.App, m menu, sr app.SearchRow, do func(func())) {
-	s := &a.Search
+	s := &a.Ws.Search
 	mt := s.Res.Matches[sr.Match]
 	if s.Replacing {
 		if shortcut(m.Item(i18n.T("替换这一处")), "search.replaceOne").Disabled(!s.CanReplace()).Chosen() {
@@ -691,13 +691,13 @@ func searchMatchMenu(a *app.App, m menu, sr app.SearchRow, do func(func())) {
 		a.OpenSearchMatchSide(sr.Match)
 	}
 	if m.Item(i18n.T("复制路径")).Chosen() {
-		a.Proc.CopyText(filepath.Join(mt.Root, filepath.FromSlash(mt.Path)))
+		a.W.Proc.CopyText(filepath.Join(mt.Root, filepath.FromSlash(mt.Path)))
 	}
 }
 
 // searchFileMenu 是结果里文件行的右键菜单；改结果的动作经 do 等列表建完再做（Grove 菜单传 menuDo）。
 func searchFileMenu(a *app.App, m menu, sr app.SearchRow, do func(func())) {
-	s := &a.Search
+	s := &a.Ws.Search
 	mt := s.Res.Matches[sr.Match]
 	if s.Replacing {
 		if shortcut(m.Item(i18n.Tn("替换这个文件里的 %d 处", sr.Count)), "search.replaceOne").Disabled(!s.CanReplace()).Chosen() {
@@ -720,7 +720,7 @@ func searchFileMenu(a *app.App, m menu, sr app.SearchRow, do func(func())) {
 		do(func() { a.SearchIn(r, dir) })
 	}
 	if m.Item(i18n.T("复制路径")).Chosen() {
-		a.Proc.CopyText(filepath.Join(mt.Root, filepath.FromSlash(mt.Path)))
+		a.W.Proc.CopyText(filepath.Join(mt.Root, filepath.FromSlash(mt.Path)))
 	}
 }
 

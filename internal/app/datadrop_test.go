@@ -58,9 +58,9 @@ func TestDropOnDoc(t *testing.T) {
 	before := at.Buf.String()
 	at.St.Select(0, 0)
 
-	a.FocusDoc = false
+	a.Ws.FocusDoc = false
 	a.DropOnDoc(at, transfer.Drop{Data: transfer.TextData("拖来的\r\n"), Operation: transfer.Copy})
-	if got := at.Buf.String(); got != "拖来的\n"+before || !at.Modified() || !a.FocusDoc {
+	if got := at.Buf.String(); got != "拖来的\n"+before || !at.Modified() || !a.Ws.FocusDoc {
 		t.Fatalf("插在光标处（换行收成 \\n）、标签改过、键盘给它：%q…", firstLine(got))
 	}
 	at.Buf.Undo()
@@ -98,7 +98,7 @@ func TestDropOnTermIdle(t *testing.T) {
 	a.DropOnTerm(r, p, transfer.Drop{Data: transfer.TextData("echo hi")})
 	p.Exited = true
 	a.DropOnTerm(r, p, transfer.Drop{Data: transfer.TextData("echo hi")})
-	if a.FocusTerm || a.TermFocused || a.CurrentDoc() != nil {
+	if a.Ws.FocusTerm || a.Ws.TermFocused || a.CurrentDoc() != nil {
 		t.Fatal("shell 没起来 / 退出了的格子不接文字")
 	}
 	// 退出了的格子：访达拖来的文件照窗口的规矩打开
@@ -108,7 +108,7 @@ func TestDropOnTermIdle(t *testing.T) {
 	}
 	a.DropOnTerm(r, p, transfer.Drop{Data: files, Operation: transfer.Copy})
 	wait("开了", func() bool { d := a.CurrentDoc(); return d != nil && d.Rel == "README.md" })
-	if a.FocusTerm {
+	if a.Ws.FocusTerm {
 		t.Fatal("键盘不该给退出了的格子")
 	}
 }

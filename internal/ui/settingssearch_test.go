@@ -102,7 +102,7 @@ func TestSettingsSearch(t *testing.T) {
 	sv.Key(wui.Cmd, wui.KeyF)
 
 	// 英文界面里搜中文、英文都行
-	a.Shared.Settings.Lang = "en"
+	a.W.Shared.Settings.Lang = "en"
 	a.SettingsChanged()
 	sv.SetLocale(i18n.Locale())
 	sv.Frame()
@@ -133,10 +133,10 @@ func TestZoomKeys(t *testing.T) {
 	key := func(mods wui.Modifiers, k wui.Key, want int) {
 		t.Helper()
 		tt.Key(mods, k)
-		wait("缩放", func() bool { return a.Shared.Settings.ZoomPercent() == want })
+		wait("缩放", func() bool { return a.W.Shared.Settings.ZoomPercent() == want })
 		tt.Frame()
 		tt.Frame()
-		if got := a.Shared.Settings.ZoomPercent(); got != want || (want != 100) != chip(want) {
+		if got := a.W.Shared.Settings.ZoomPercent(); got != want || (want != 100) != chip(want) {
 			t.Fatalf("按键后 %d%%（状态栏那格 %v），要 %d%%", got, chip(want), want)
 		}
 	}
@@ -150,7 +150,7 @@ func TestZoomKeys(t *testing.T) {
 	key(wui.Cmd, wui.KeyEqual, 110)
 	key(wui.Cmd|wui.Shift, wui.KeyEqual, 125)
 	key(wui.Cmd, wui.KeyMinus, 110)
-	if !a.TermFocused {
+	if !a.Ws.TermFocused {
 		t.Fatal("缩放把键盘从终端拿走了")
 	}
 	typeLine(t, tt, p, "echo zoom-$((5*5))", "zoom-25")
@@ -162,15 +162,15 @@ func TestZoomKeys(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if !a.Menu.IsOpen() {
+	if !a.Ws.Menu.IsOpen() {
 		t.Fatal("缩放那格该开 Grove 菜单")
 	}
 	if err := chooseMenu(t, tt, "150%"); err != nil {
 		t.Fatalf("缩放菜单：%v %q", err, shownMenu(t, tt))
 	}
 	tt.Frame()
-	if a.Shared.Settings.Zoom != 150 || !chip(150) {
-		t.Fatalf("菜单选 150%% 后 %d", a.Shared.Settings.Zoom)
+	if a.W.Shared.Settings.Zoom != 150 || !chip(150) {
+		t.Fatalf("菜单选 150%% 后 %d", a.W.Shared.Settings.Zoom)
 	}
 
 	// 设置窗口、关于窗口每帧自己设一次（mygo 的缩放按窗口）：布局用的宽是窗口的 1/1.5
@@ -198,7 +198,7 @@ func TestSettingsDoc(t *testing.T) {
 	a.Exec("app.settingsJSON")
 	tt.Frame()
 	d := a.CurrentDoc()
-	if d == nil || d.Kind != docs.SettingsDoc || d.Title != "settings.json" || d.Modified() || !a.FocusDoc && !tt.Focused("settings.json") {
+	if d == nil || d.Kind != docs.SettingsDoc || d.Title != "settings.json" || d.Modified() || !a.Ws.FocusDoc && !tt.Focused("settings.json") {
 		t.Fatalf("app.settingsJSON 开的是 %+v", d)
 	}
 	txt := uitest.Text(d)
@@ -216,10 +216,10 @@ func TestSettingsDoc(t *testing.T) {
 		d.Buf.Edit(text.Edit{Start: i, End: i + len(old), Text: new})
 		tt.Frame()
 	}
-	toasted := func(s string) bool { return a.Toast == s || tt.HasText(s) } // 画一帧提示就交给窗口了
+	toasted := func(s string) bool { return a.Ws.Toast == s || tt.HasText(s) } // 画一帧提示就交给窗口了
 	save := func() {
 		t.Helper()
-		a.Toast, a.AlertOpen = "", false
+		a.Ws.Toast, a.W.AlertOpen = "", false
 		tt.Frame() // 上一次的出错框关掉（开着时它接走 ⌘S）
 		tt.Key(wui.Cmd, wui.KeyS)
 		tt.Frame()
@@ -230,8 +230,8 @@ func TestSettingsDoc(t *testing.T) {
 	replace(`"wrap": ""`, `"wrap": "all"`)
 	mustText(t, tt, "没应用 · ⌘S")
 	save()
-	if s := a.Shared.Settings; s.Theme != "dark" || s.Wrap != "all" || d.Modified() || !toasted("已应用 2 项设置") {
-		t.Fatalf("⌘S 后：主题 %q 软换行 %q 改过 %v 提示 %q", s.Theme, s.Wrap, d.Modified(), a.Toast)
+	if s := a.W.Shared.Settings; s.Theme != "dark" || s.Wrap != "all" || d.Modified() || !toasted("已应用 2 项设置") {
+		t.Fatalf("⌘S 后：主题 %q 软换行 %q 改过 %v 提示 %q", s.Theme, s.Wrap, d.Modified(), a.Ws.Toast)
 	}
 	if st, _ := uitest.LoadState(stateDir); st.Settings.Theme != "dark" {
 		t.Fatal("套上的设置没存进 state.json")
@@ -239,51 +239,51 @@ func TestSettingsDoc(t *testing.T) {
 	// Clamp：读不懂的值换回默认，内容也换成规范的
 	replace(`"editorSize": 0`, `"editorSize": 99`)
 	save()
-	if a.Shared.Settings.EditorSize != 0 || !strings.Contains(uitest.Text(d), `"editorSize": 0,`) || !toasted("设置没变") || d.Modified() {
-		t.Fatalf("超出范围的字号：%v %q", a.Shared.Settings.EditorSize, a.Toast)
+	if a.W.Shared.Settings.EditorSize != 0 || !strings.Contains(uitest.Text(d), `"editorSize": 0,`) || !toasted("设置没变") || d.Modified() {
+		t.Fatalf("超出范围的字号：%v %q", a.W.Shared.Settings.EditorSize, a.Ws.Toast)
 	}
 
 	// 写错了：不认识的键、类型不对、语法错，报行列、光标跳过去、设置不动
-	before := a.Shared.Settings
+	before := a.W.Shared.Settings
 	replace("{\n", "{\n  \"colour\": 1,\n")
 	save()
-	if !a.AlertOpen || a.AlertTitle != "settings.json 不对" || a.AlertMsg != "第 2 行第 3 列：不认识的键“colour”" {
-		t.Fatalf("不认识的键：%v %q %q", a.AlertOpen, a.AlertTitle, a.AlertMsg)
+	if !a.W.AlertOpen || a.W.AlertTitle != "settings.json 不对" || a.W.AlertMsg != "第 2 行第 3 列：不认识的键“colour”" {
+		t.Fatalf("不认识的键：%v %q %q", a.W.AlertOpen, a.W.AlertTitle, a.W.AlertMsg)
 	}
-	if pos := d.St.CursorPos(); pos.Line != 1 || pos.Col != 2 || !d.Modified() || len(workspace.ChangedKeys(before, a.Shared.Settings)) != 0 {
-		t.Fatalf("光标 %+v，改过 %v，设置变了 %v", pos, d.Modified(), workspace.ChangedKeys(before, a.Shared.Settings))
+	if pos := d.St.CursorPos(); pos.Line != 1 || pos.Col != 2 || !d.Modified() || len(workspace.ChangedKeys(before, a.W.Shared.Settings)) != 0 {
+		t.Fatalf("光标 %+v，改过 %v，设置变了 %v", pos, d.Modified(), workspace.ChangedKeys(before, a.W.Shared.Settings))
 	}
 	replace("  \"colour\": 1,\n", "")
 	replace(`"scrollback": 0`, `"scrollback": "很多"`)
 	save()
-	if !a.AlertOpen || !strings.HasSuffix(a.AlertMsg, "“scrollback”要的是数字，写的是字符串") {
-		t.Fatalf("类型不对：%q", a.AlertMsg)
+	if !a.W.AlertOpen || !strings.HasSuffix(a.W.AlertMsg, "“scrollback”要的是数字，写的是字符串") {
+		t.Fatalf("类型不对：%q", a.W.AlertMsg)
 	}
 
 	// 改过的“恢复成现在的设置”先问（红的），确认了换回
-	a.AlertOpen = false
+	a.W.AlertOpen = false
 	tt.Frame()
 	mustClick(t, tt, "恢复成现在的设置")
-	if a.Confirm == nil || !a.Confirm.Danger || a.Confirm.Title != "丢掉设置文档里的改动？" {
-		t.Fatalf("改过的恢复没问：%+v", a.Confirm)
+	if a.Ws.Confirm == nil || !a.Ws.Confirm.Danger || a.Ws.Confirm.Title != "丢掉设置文档里的改动？" {
+		t.Fatalf("改过的恢复没问：%+v", a.Ws.Confirm)
 	}
 	mustClick(t, tt, "丢掉改动")
 	if d.Modified() || !strings.Contains(uitest.Text(d), `"scrollback": 0,`) || !toasted("已换回现在的设置") {
-		t.Fatalf("恢复后：改过 %v 提示 %q", d.Modified(), a.Toast)
+		t.Fatalf("恢复后：改过 %v 提示 %q", d.Modified(), a.Ws.Toast)
 	}
 
 	// 没改过的跟着 ⌘= 变；⌥⌘S 也是套上
 	tt.Key(wui.Cmd, wui.KeyEqual)
-	wait("缩放", func() bool { return a.Shared.Settings.Zoom == 110 })
+	wait("缩放", func() bool { return a.W.Shared.Settings.Zoom == 110 })
 	if !strings.Contains(uitest.Text(d), `"zoom": 110,`) || d.Modified() {
 		t.Fatal("没改过的设置文档没跟上 ⌘=")
 	}
 	replace(`"zoom": 110`, `"zoom": 150`)
-	a.Toast = ""
+	a.Ws.Toast = ""
 	tt.Key(wui.Alt|wui.Cmd, wui.KeyS)
 	tt.Frame()
-	if a.Shared.Settings.Zoom != 150 || d.Modified() {
-		t.Fatalf("⌥⌘S 没套上：%d %v", a.Shared.Settings.Zoom, d.Modified())
+	if a.W.Shared.Settings.Zoom != 150 || d.Modified() {
+		t.Fatalf("⌥⌘S 没套上：%d %v", a.W.Shared.Settings.Zoom, d.Modified())
 	}
 
 	// 再开一次是同一个；关掉不进 ⇧⌘T

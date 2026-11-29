@@ -19,13 +19,13 @@ func TestFindReplaceGoToLine(t *testing.T) {
 	gedEditor(t, false) // 测的是 mygo 编辑器自己的东西（FindBar、LineTop / ScrollY、TextBackgrounds、它画的粘性滚动）
 	_, ws := testutil.TempRepo(t)
 	a, tt, wait := newUI(t, ws, "")
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	a.OpenFile(r, "a.txt", true)
 	wait("a.txt", func() bool { d := a.CurrentDoc(); return d != nil && d.Buf != nil })
 	d := a.CurrentDoc()
-	a.FocusDoc = true
+	a.Ws.FocusDoc = true
 	tt.Frame()
 	tt.Frame()
 	if !d.EditorFocused() {
@@ -86,7 +86,7 @@ func TestFindReplaceGoToLine(t *testing.T) {
 
 	// ⌃G：跳到行
 	d.St.GoTo(text.Pos{})
-	a.FocusDoc = true
+	a.Ws.FocusDoc = true
 	tt.Frame()
 	tt.Key(wui.Ctrl, wui.KeyG)
 	tt.Frame()
@@ -119,8 +119,8 @@ func TestFindReplaceGoToLine(t *testing.T) {
 	tt.Key(0, wui.KeyEnter)
 	tt.Frame()
 	tt.Frame()
-	if a.Palette.Open || !tt.Focused("转到行") {
-		t.Fatalf("面板里的跳到行没打开跳行条：open=%v", a.Palette.Open)
+	if a.Ws.Palette.Open || !tt.Focused("转到行") {
+		t.Fatalf("面板里的跳到行没打开跳行条：open=%v", a.Ws.Palette.Open)
 	}
 	tt.Key(0, wui.KeyEscape)
 	tt.Frame()

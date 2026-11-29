@@ -14,10 +14,10 @@ import (
 // refDialog 是分支改名、新建 / 删除标签、远程改名 / 添加共用的对话框（app.RefDlg，照"新建分支"做，dialogFrame）：
 // 标题、一句说明、一两个输入框（删标签是"同时删除远程上的"勾选和红按钮）、底下是会跑的命令。
 func refDialog(a *app.App, c *wui.Context) {
-	d := &a.RefDlg
+	d := &a.Ws.RefDlg
 	r := d.Repo
 	if r == nil || a.RepoFor(r.Root) != r {
-		a.RefDlg = app.RefDialog{}
+		a.Ws.RefDlg = app.RefDialog{}
 		return
 	}
 	name := strings.TrimSpace(d.Name)
@@ -81,7 +81,7 @@ func refDialog(a *app.App, c *wui.Context) {
 		}
 	}
 	o := dialogOpts{Title: title, Note: note, Hint: button}
-	if len(a.Repos) > 1 && d.Kind != app.DlgAddRemote { // 添加远程的说明里有仓库名
+	if len(a.Ws.Repos) > 1 && d.Kind != app.DlgAddRemote { // 添加远程的说明里有仓库名
 		o.Repo = r.Name
 	}
 	kind := btnPrimary
@@ -142,8 +142,8 @@ func refDialog(a *app.App, c *wui.Context) {
 			submit()
 		}
 	})
-	if !a.RefDlg.Open {
-		a.RefDlg = app.RefDialog{}
+	if !a.Ws.RefDlg.Open {
+		a.Ws.RefDlg = app.RefDialog{}
 	}
 }
 

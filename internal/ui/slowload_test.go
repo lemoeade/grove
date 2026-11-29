@@ -23,7 +23,7 @@ func TestLoadingOnlyWhenSlow(t *testing.T) {
 		t.Skip("建不了命名管道：", err)
 	}
 	a, tt, wait := newUI(t, testutil.Workspace(t, r.Root), "")
-	repo := a.Repos[0]
+	repo := a.Ws.Repos[0]
 	a.RefreshRepo(repo, app.WhyManual)
 	wait("git status", uitest.Idle(repo))
 	first := a.OpenFile(repo, "a.txt", false)

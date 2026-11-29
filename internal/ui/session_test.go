@@ -39,8 +39,8 @@ func TestRestoreTabs(t *testing.T) {
 	if p, _ := d.Cursor(); p.Line != 25 {
 		t.Fatalf("光标在第 %d 行", p.Line+1)
 	}
-	if !a.Repos[0].Expanded {
+	if !a.Ws.Repos[0].Expanded {
 		t.Fatal("仓库没展开")
 	}
-	wait("文件树", func() bool { return a.Repos[0].Files.Loaded && tt.HasText("u.txt") })
+	wait("文件树", func() bool { return a.Ws.Repos[0].Files.Loaded && tt.HasText("u.txt") })
 }

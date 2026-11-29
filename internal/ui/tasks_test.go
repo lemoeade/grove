@@ -15,7 +15,7 @@ import (
 func TestRunTask(t *testing.T) {
 	_, ws := testutil.TempRepo(t)
 	a, tt, wait := termUI(t, ws, termState(t, true))
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	wait("git status", uitest.Idle(r))
 	readyPane(t, a, tt)
 	r.Tasks = []tasks.Task{
@@ -38,20 +38,20 @@ func TestRunTask(t *testing.T) {
 
 	a.Exec("task.run")
 	a.UpdatePalette()
-	if !a.Palette.Open || a.Palette.Text != "!" || len(a.Palette.Items) != 2 || a.Palette.Items[0].Text != "demo · echo task-$((6*7))" {
-		t.Fatalf("⇧⌘B：%v %q %+v", a.Palette.Open, a.Palette.Text, a.Palette.Items)
+	if !a.Ws.Palette.Open || a.Ws.Palette.Text != "!" || len(a.Ws.Palette.Items) != 2 || a.Ws.Palette.Items[0].Text != "demo · echo task-$((6*7))" {
+		t.Fatalf("⇧⌘B：%v %q %+v", a.Ws.Palette.Open, a.Ws.Palette.Text, a.Ws.Palette.Items)
 	}
 	tt.Frame()
 	mustText(t, tt, "Makefile")
 	a.AcceptPalette(0)
 	tt.Frame()
 	_, tab, p := a.ActivePane()
-	if a.Palette.Open || tab.Name != "hello" || r.TermSel != 1 || len(a.TermTabs(r)) != 2 {
-		t.Fatalf("回车后：面板 %v，标签 %q，选中 %d", a.Palette.Open, labels(), r.TermSel)
+	if a.Ws.Palette.Open || tab.Name != "hello" || r.TermSel != 1 || len(a.TermTabs(r)) != 2 {
+		t.Fatalf("回车后：面板 %v，标签 %q，选中 %d", a.Ws.Palette.Open, labels(), r.TermSel)
 	}
 	wait("任务跑了", ran(p, "\ntask-42", 1))
-	if len(a.Shared.TaskHistory) != 1 || a.Shared.TaskHistory[0].Cmd != "echo task-$((6*7))" {
-		t.Fatalf("任务历史：%+v", a.Shared.TaskHistory)
+	if len(a.W.Shared.TaskHistory) != 1 || a.W.Shared.TaskHistory[0].Cmd != "echo task-$((6*7))" {
+		t.Fatalf("任务历史：%+v", a.W.Shared.TaskHistory)
 	}
 
 	// 切回第一个标签再跑：用回 hello 那个标签

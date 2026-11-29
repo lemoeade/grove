@@ -98,11 +98,11 @@ func gedFile(a *app.App, c *wui.Context, d *docs.Doc, keys func(wui.InputEvent) 
 	s.Label = d.St.Label // “编辑 a.go”，和 mygo 的编辑器一样
 	s.Buf = d.Buf
 	s.Extra = extra
-	s.Paste = func() string { return a.Proc.ReadClipboard() }
-	s.Copy = func(txt string) { a.Proc.CopyText(txt) }
+	s.Paste = func() string { return a.W.Proc.ReadClipboard() }
+	s.Copy = func(txt string) { a.W.Proc.CopyText(txt) }
 	s.Bindings = app.EditorBindings()
 	s.Indent = a.DocIndent(d)
-	s.Whitespace = a.Shared.Settings.Whitespace
+	s.Whitespace = a.W.Shared.Settings.Whitespace
 	s.Guides = true
 	s.Wrap = a.WrapOf(d)
 	if stickyOn(a, d) {
@@ -255,7 +255,7 @@ func gedFile(a *app.App, c *wui.Context, d *docs.Doc, keys func(wui.InputEvent) 
 	if el.FocusWithin() {
 		sp, x, y := g.KeySpot()
 		b := g.Bounds()
-		a.MenuKeyAt = &app.MenuKeyTarget{Owner: owner, X: b.X + x, Y: b.Y + y,
+		a.Ws.MenuKeyAt = &app.MenuKeyTarget{Owner: owner, X: b.X + x, Y: b.Y + y,
 			Build: func(m app.MenuSink) { g.SetSpot(sp); gedFileMenu(a, m, d) }}
 	}
 	return el
@@ -322,14 +322,14 @@ func edRunMulti(a *app.App, d *docs.Doc, cmd text.Command) bool {
 	switch cmd {
 	case text.Copy, text.Cut:
 		if txt := d.St.SelectedText(); txt != "" {
-			a.Proc.CopyText(txt)
+			a.W.Proc.CopyText(txt)
 			if cmd == text.Cut {
 				d.St.Insert("")
 			}
 		}
 		return true
 	case text.Paste:
-		d.St.Insert(a.Proc.ReadClipboard())
+		d.St.Insert(a.W.Proc.ReadClipboard())
 		return true
 	case text.Find, text.FindReplace, text.FindNext, text.FindPrevious, text.GoToLine, text.ShowCompletions,
 		text.GoToDefinition, text.ShowHover:
@@ -374,7 +374,7 @@ func edHover(a *app.App, d *docs.Doc, off int) {
 		return // 签名帮助开着：悬停不换掉它
 	}
 	var h *app.Hover
-	if !a.Shared.Settings.NoHoverDef && app.CanGoToDefinition(d) {
+	if !a.W.Shared.Settings.NoHoverDef && app.CanGoToDefinition(d) {
 		h = a.HoverAt(d, off)
 		var tip *docs.Tip
 		if lh := a.LSPHover(d, off, func(lh *app.Hover) {

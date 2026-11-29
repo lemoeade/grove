@@ -18,13 +18,13 @@ import (
 func TestLayoutShortcuts(t *testing.T) {
 	_, ws := testutil.TempRepo(t)
 	a, tt, wait := newUI(t, ws, "")
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 
 	// 默认：侧栏（文件）、右栏、底栏都开着
 	if !uitest.Sidebar(a) || !uitest.RightBar(a) || !uitest.BottomBar(a) || uitest.SidebarMode(a) != workspace.ModeFiles {
-		t.Fatalf("默认布局不对: %+v", a.Lay)
+		t.Fatalf("默认布局不对: %+v", a.W.Lay)
 	}
 	for _, s := range []string{"筛选文件", "历史", "终端 · demo", "输出", "快速打开", "工作区 demo", "分支 main"} {
 		mustText(t, tt, s)
@@ -108,7 +108,7 @@ func TestLayoutShortcuts(t *testing.T) {
 	tt.Key(wui.Cmd|wui.Shift, wui.KeyE)
 	tt.Frame()
 	if !uitest.Sidebar(a) || uitest.SidebarMode(a) != workspace.ModeFiles {
-		t.Errorf("侧栏关着时 ⇧⌘E 应打开它并切到文件: %+v", a.Lay)
+		t.Errorf("侧栏关着时 ⇧⌘E 应打开它并切到文件: %+v", a.W.Lay)
 	}
 }
 
@@ -131,11 +131,11 @@ func TestStateMigrationUI(t *testing.T) {
 				t.Fatal(err)
 			}
 			a, tt, wait := newUI(t, ws, dir)
-			r := a.Repos[0]
+			r := a.Ws.Repos[0]
 			a.RefreshRepo(r, app.WhyManual)
 			wait("git status", uitest.Idle(r))
 			if !uitest.Sidebar(a) || uitest.SidebarMode(a) != c.mode || uitest.RightBar(a) != c.right || uitest.BottomBar(a) != c.bottom {
-				t.Fatalf("迁移后 %+v", a.Lay)
+				t.Fatalf("迁移后 %+v", a.W.Lay)
 			}
 			if tt.HasText(commitPlaceholder()) != c.commitShown || tt.HasText(app.Tip("关闭右栏", "view.right")) != c.right ||
 				tt.HasText("终端 · demo") != c.bottom {

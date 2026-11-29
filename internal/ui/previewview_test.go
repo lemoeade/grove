@@ -17,7 +17,7 @@ func TestPreviewResumesView(t *testing.T) {
 	r.Write("b.txt", "b\n")
 	r.Commit("init")
 	a, tt, wait := newUI(t, testutil.Workspace(t, r.Root), t.TempDir())
-	repo := a.Repos[0]
+	repo := a.Ws.Repos[0]
 	a.RefreshRepo(repo, app.WhyManual)
 	wait("读状态", func() bool { return repo.Loaded && !repo.Loading })
 	open := func(rel string) *docs.Doc {
@@ -30,8 +30,8 @@ func TestPreviewResumesView(t *testing.T) {
 		t.Helper()
 		open("b.txt")
 		tt.Frame()
-		if len(a.Docs) != 1 {
-			t.Fatalf("预览没有顶掉上一个：%d 个标签", len(a.Docs))
+		if len(a.Ws.Docs) != 1 {
+			t.Fatalf("预览没有顶掉上一个：%d 个标签", len(a.Ws.Docs))
 		}
 	}
 

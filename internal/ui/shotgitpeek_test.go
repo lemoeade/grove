@@ -58,14 +58,14 @@ func TestScreenshotGitPeek(t *testing.T) {
 	tt.SetScale(2)
 	tt.SetTitleBar(shotBar)
 	uitest.SetBottomBar(a, false)
-	for _, r := range a.Repos {
+	for _, r := range a.Ws.Repos {
 		a.RefreshRepo(r, app.WhyManual)
 	}
-	r := a.Repos[slices.IndexFunc(a.Repos, func(r *app.Repo) bool { return r.Name == "demo" })]
+	r := a.Ws.Repos[slices.IndexFunc(a.Ws.Repos, func(r *app.Repo) bool { return r.Name == "demo" })]
 	wait("状态", func() bool {
-		return uitest.Idle(a.Repos[0])() && uitest.Idle(a.Repos[1])() && len(r.Extra.Stashes) == 1
+		return uitest.Idle(a.Ws.Repos[0])() && uitest.Idle(a.Ws.Repos[1])() && len(r.Extra.Stashes) == 1
 	})
-	a.Selected = slices.Index(a.Repos, r)
+	a.Ws.Selected = slices.Index(a.Ws.Repos, r)
 	if !uitest.RightBar(a) {
 		a.Exec("view.right")
 	}
@@ -80,7 +80,7 @@ func TestScreenshotGitPeek(t *testing.T) {
 	}
 	search := func(s string, want ...string) {
 		t.Helper()
-		a.HistQuery = s
+		a.Ws.HistQuery = s
 		a.HistQueryChanged()
 		wait("搜 "+s, func() bool {
 			tt.Frame()
@@ -129,7 +129,7 @@ func TestScreenshotGitPeek(t *testing.T) {
 		shot(tt, "all-graph", dark)
 		a.SetHistAll(false)
 
-		a.Shared.Settings.WebHosts = []workspace.WebHost{{Host: "git.example.com", Kind: "gitlab"}}
+		a.W.Shared.Settings.WebHosts = []workspace.WebHost{{Host: "git.example.com", Kind: "gitlab"}}
 		st := wui.NewTester(SettingsView(a), 640, 520)
 		st.SetLocale(i18n.Locale())
 		st.SetScale(2)

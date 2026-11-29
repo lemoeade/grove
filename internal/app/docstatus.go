@@ -29,7 +29,7 @@ func restoreLook(d *docs.Doc, lang, indent string) {
 func (a *App) DocIndent(d *docs.Doc) string {
 	switch d.Indent {
 	case "":
-		return a.Shared.Settings.Indent
+		return a.W.Shared.Settings.Indent
 	case docs.IndentAuto:
 		return ""
 	}
@@ -48,7 +48,7 @@ func (a *App) SetDocLang(d *docs.Doc, name string) {
 // SetDocIndent 是状态栏缩进菜单里选的这个文件的缩进（写法同设置里的，"" 为按语言）：和设置一样的不另记。
 func (a *App) SetDocIndent(d *docs.Doc, indent string) {
 	switch {
-	case indent == a.Shared.Settings.Indent:
+	case indent == a.W.Shared.Settings.Indent:
 		d.Indent = ""
 	case indent == "":
 		d.Indent = docs.IndentAuto
@@ -73,10 +73,10 @@ func (a *App) ConvertIndent(d *docs.Doc, toTabs bool) {
 	}
 	switch {
 	case n == 0:
-		a.Toast = i18n.T("没有要转的缩进")
+		a.Ws.Toast = i18n.T("没有要转的缩进")
 	case toTabs:
-		a.Toast = i18n.Tn("%d 行的缩进转成了 Tab", n)
+		a.Ws.Toast = i18n.Tn("%d 行的缩进转成了 Tab", n)
 	default:
-		a.Toast = i18n.Tn("%d 行的缩进转成了空格", n)
+		a.Ws.Toast = i18n.Tn("%d 行的缩进转成了空格", n)
 	}
 }

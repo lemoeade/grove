@@ -33,7 +33,7 @@ func TestFilterFuzzy(t *testing.T) {
 	beta.Commit("init")
 	a, wait := newTestApp(t, testutil.Workspace(t, alpha.Root, beta.Root))
 	a.SetFilter("docs")
-	wait("读两个仓库的文件", func() bool { return a.Repos[0].Files.Loaded && a.Repos[1].Files.Loaded })
+	wait("读两个仓库的文件", func() bool { return a.Ws.Repos[0].Files.Loaded && a.Ws.Repos[1].Files.Loaded })
 	a.SetFilter("docs") // 读完重算（SetFilter 让缓存作废）
 
 	rows := a.TreeRows()
@@ -65,7 +65,7 @@ func TestFilterFuzzy(t *testing.T) {
 	if last := rows[len(rows)-3]; last.Path != "w/d/o/c/s496.txt" {
 		t.Errorf("alpha 组最后一个 %q，要 w/d/o/c/s496.txt", last.Path)
 	}
-	if b := rows[len(rows)-1]; b.Repo != a.Repos[1] || b.Path != "docs.md" || !reflect.DeepEqual(b.Hits, []int{0, 1, 2, 3}) {
+	if b := rows[len(rows)-1]; b.Repo != a.Ws.Repos[1] || b.Path != "docs.md" || !reflect.DeepEqual(b.Hits, []int{0, 1, 2, 3}) {
 		t.Errorf("beta 的 docs.md 被挤掉了或命中不对：%+v", b)
 	}
 	if !reflect.DeepEqual(rows[1].Hits, []int{6, 7, 8, 9}) {
@@ -123,7 +123,7 @@ func TestMeasureFilter(t *testing.T) {
 	}
 	a := bigFilterApp(paths)
 	// 第一个字要先算一遍路径缓存（筛选每个目录第一次用时拼完整路径），单独量
-	a.Filter, a.tree.ver = "t", a.tree.ver+1
+	a.Ws.Filter, a.Ws.tree.ver = "t", a.Ws.tree.ver+1
 	start := time.Now()
 	a.TreeRows()
 	t.Logf("第一个字（连路径缓存）：%v", time.Since(start).Round(100*time.Microsecond))
@@ -133,7 +133,7 @@ func TestMeasureFilter(t *testing.T) {
 		var ds []time.Duration
 		var rows []TreeRow
 		for range 7 {
-			a.Filter, a.tree.ver = q, a.tree.ver+1
+			a.Ws.Filter, a.Ws.tree.ver = q, a.Ws.tree.ver+1
 			start := time.Now()
 			rows = a.TreeRows()
 			ds = append(ds, time.Since(start))
@@ -151,6 +151,6 @@ func bigFilterApp(paths []string) *App {
 	r := &Repo{Name: "big"}
 	r.Files.Done(r.Files.Start(), paths, nil, nil)
 	a := Blank()
-	a.Repos = []*Repo{r}
+	a.Ws.Repos = []*Repo{r}
 	return a
 }

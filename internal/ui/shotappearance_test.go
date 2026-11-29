@@ -51,7 +51,7 @@ func TestScreenshotAppearance(t *testing.T) {
 		a, tt, wait := newUI(t, ws, termState(t, false)) // 底栏关着、shell 是 /bin/sh
 		tt.SetScale(2)
 		tt.SetTitleBar(shotBar)
-		r := a.Repos[0]
+		r := a.Ws.Repos[0]
 		a.RefreshRepo(r, app.WhyManual)
 		wait("git status", uitest.Idle(r))
 		return a, tt, wait
@@ -67,10 +67,10 @@ func TestScreenshotAppearance(t *testing.T) {
 	}
 
 	a, tt, wait := fresh()
-	if a.Shared.Settings.Accent != "" || workspace.DefaultAccent != "black" {
-		t.Fatalf("强调色 %q / 默认 %q，该是默认的黑", a.Shared.Settings.Accent, workspace.DefaultAccent)
+	if a.W.Shared.Settings.Accent != "" || workspace.DefaultAccent != "black" {
+		t.Fatalf("强调色 %q / 默认 %q，该是默认的黑", a.W.Shared.Settings.Accent, workspace.DefaultAccent)
 	}
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	a.ExpandChanged(r)
 	a.OpenFile(r, "src/cart/cart.go", true)
 	wait("cart.go 打开", func() bool { d := a.CurrentDoc(); return d != nil && d.Buf != nil && !d.Loading })
@@ -87,7 +87,7 @@ func TestScreenshotAppearance(t *testing.T) {
 	shots(tt, "git")
 
 	a, tt, wait = fresh()
-	d := a.OpenFile(a.Repos[0], "assets/photo.png", true)
+	d := a.OpenFile(a.Ws.Repos[0], "assets/photo.png", true)
 	wait("photo.png", func() bool { return d.Bitmap != nil && !d.Loading })
 	shots(tt, "image")
 

@@ -56,7 +56,7 @@ func TestHoverAt(t *testing.T) {
 	gamma.Commit("go")
 	a, wait := newTestApp(t, ws)
 	t.Cleanup(a.Close)
-	d := a.OpenFile(a.Repos[0], "main.go", true)
+	d := a.OpenFile(a.Ws.Repos[0], "main.go", true)
 	wait("读好", func() bool { return d.Buf != nil && !d.Loading })
 	at := func(line, col int) int { return d.Buf.Offset(text.Pos{Line: line, Col: col}) }
 
@@ -96,7 +96,7 @@ func TestHoverAt(t *testing.T) {
 	if c := a.CurrentDoc(); c.Root != beta.Root || c.Rel != "combine.go" {
 		t.Fatalf("打开了 %s/%s", c.Root, c.Rel)
 	}
-	if a.OpenFile(a.Repos[0], "main.go", true) != d {
+	if a.OpenFile(a.Ws.Repos[0], "main.go", true) != d {
 		t.Fatal("回 main.go 开了新标签")
 	}
 
@@ -106,7 +106,7 @@ func TestHoverAt(t *testing.T) {
 		t.Errorf("没存的 nowhere：%+v", h)
 	}
 
-	a.Shared.Settings.NoHoverDef = true
+	a.W.Shared.Settings.NoHoverDef = true
 	if h := a.HoverAt(d, at(5, 3)); h != nil {
 		t.Errorf("设置关了还给：%+v", h)
 	}
@@ -125,17 +125,17 @@ func TestFindReferences(t *testing.T) {
 	gamma.Commit("ts")
 	a, wait := newTestApp(t, ws)
 	t.Cleanup(a.Close)
-	d := a.OpenFile(a.Repos[0], "main.go", true)
+	d := a.OpenFile(a.Ws.Repos[0], "main.go", true)
 	wait("读好", func() bool { return d.Buf != nil && !d.Loading })
 
 	a.FindReferences(d, d.Buf.Offset(text.Pos{Line: 3, Col: 2}))
-	q := a.Search.Query
-	if q.Text != "helper" || !q.WholeWord || !q.CaseSensitive || q.Include != "*.go" || a.Lay.SidebarMode != "search" {
-		t.Fatalf("查询：%+v，侧栏 %q", q, a.Lay.SidebarMode)
+	q := a.Ws.Search.Query
+	if q.Text != "helper" || !q.WholeWord || !q.CaseSensitive || q.Include != "*.go" || a.W.Lay.SidebarMode != "search" {
+		t.Fatalf("查询：%+v，侧栏 %q", q, a.W.Lay.SidebarMode)
 	}
-	wait("搜索", func() bool { return a.Search.Done && !a.Search.Running })
+	wait("搜索", func() bool { return a.Ws.Search.Done && !a.Ws.Search.Running })
 	var got []string
-	for _, m := range a.Search.Res.Matches {
+	for _, m := range a.Ws.Search.Res.Matches {
 		got = append(got, m.Repo+"/"+m.Path)
 	}
 	if !slices.Equal(got, []string{"alpha/main.go", "alpha/main.go", "beta/use.go"}) {
@@ -146,18 +146,18 @@ func TestFindReferences(t *testing.T) {
 	ts := a.OpenFile(a.RepoFor(gamma.Root), "web/app.ts", true)
 	wait("读好 app.ts", func() bool { return ts.Buf != nil && !ts.Loading })
 	a.Exec("editor.findReferences")
-	if !strings.Contains(a.Search.Query.Include, "*.tsx") {
-		t.Errorf("ts 的包含：%q", a.Search.Query.Include)
+	if !strings.Contains(a.Ws.Search.Query.Include, "*.tsx") {
+		t.Errorf("ts 的包含：%q", a.Ws.Search.Query.Include)
 	}
-	wait("搜索", func() bool { return a.Search.Done && !a.Search.Running })
-	if n := len(a.Search.Res.Matches); n != 2 {
+	wait("搜索", func() bool { return a.Ws.Search.Done && !a.Ws.Search.Running })
+	if n := len(a.Ws.Search.Res.Matches); n != 2 {
 		t.Errorf("ts 应找到 2 处，%d", n)
 	}
 
 	// 不在名字上
 	ts.St.Select(ts.Buf.Len(), ts.Buf.Len())
 	a.FindReferences(ts, ts.Buf.Len())
-	if a.Toast == "" {
+	if a.Ws.Toast == "" {
 		t.Error("不在名字上该提示")
 	}
 	if referenceGlobs("Makefile") != "" || referenceGlobs("a.rs") != "*.rs" {

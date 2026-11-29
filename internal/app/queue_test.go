@@ -56,7 +56,7 @@ func remoteRepos(t *testing.T) (ok, bad, none *testutil.Repo, ws, remoteHead str
 // outputsFor 是输出栏里仓库 name 的条目标题。
 func outputsFor(a *App, name string) []string {
 	var titles []string
-	for _, e := range a.Output {
+	for _, e := range a.W.Output {
 		if e.Repo == name {
 			titles = append(titles, e.Title)
 		}
@@ -67,52 +67,52 @@ func outputsFor(a *App, name string) []string {
 func TestFetchAllPullAll(t *testing.T) {
 	ok, _, _, ws, remoteHead := remoteRepos(t)
 	a, wait := newTestApp(t, ws)
-	if len(a.Repos) != 3 {
-		t.Fatalf("有 %d 个仓库", len(a.Repos))
+	if len(a.Ws.Repos) != 3 {
+		t.Fatalf("有 %d 个仓库", len(a.Ws.Repos))
 	}
 	allIdle := func() bool {
-		for _, r := range a.Repos {
+		for _, r := range a.Ws.Repos {
 			if !idle(r)() {
 				return false
 			}
 		}
-		return a.Batch == nil
+		return a.Ws.Batch == nil
 	}
 	a.RefreshAll(WhyManual)
 	wait("三个仓库的状态", allIdle)
 
 	// 全部抓取：按 Git 栏的顺序一个跑完再下一个；bad 失败不挡后面的
 	a.Exec("git.fetchAll")
-	b := a.Batch
-	if b == nil || b.Total != 3 || b.Cur != a.Repos[0] || a.Repos[0].Busy != "抓取" || a.Repos[1].Busy != "" {
+	b := a.Ws.Batch
+	if b == nil || b.Total != 3 || b.Cur != a.Ws.Repos[0] || a.Ws.Repos[0].Busy != "抓取" || a.Ws.Repos[1].Busy != "" {
 		t.Fatalf("应从第一个仓库开始：%+v", b)
 	}
 	a.Exec("git.fetchAll") // 跑着时再按：提示，不排第二遍
-	if a.Toast != "正在全部抓取（1/3）" {
-		t.Errorf("再按：toast=%q", a.Toast)
+	if a.Ws.Toast != "正在全部抓取（1/3）" {
+		t.Errorf("再按：toast=%q", a.Ws.Toast)
 	}
 	wait("全部抓取", allIdle)
-	if a.Toast != "全部抓取完成：成功 2 个，失败 1 个（bad）" {
-		t.Errorf("汇总：%q", a.Toast)
+	if a.Ws.Toast != "全部抓取完成：成功 2 个，失败 1 个（bad）" {
+		t.Errorf("汇总：%q", a.Ws.Toast)
 	}
 	for _, name := range []string{"ok", "bad", "none"} {
 		if got := outputsFor(a, name); len(got) != 1 || got[0] != "$ git fetch --prune" {
 			t.Errorf("%s 的输出：%v", name, got)
 		}
 	}
-	if r := a.Repos[0]; r.Status.Behind != 1 {
+	if r := a.Ws.Repos[0]; r.Status.Behind != 1 {
 		t.Errorf("抓取后 ok 应落后 1：%+v", r.Status)
 	}
-	if a.AlertOpen {
-		t.Errorf("全部抓取不弹失败窗口：%q", a.AlertMsg)
+	if a.W.AlertOpen {
+		t.Errorf("全部抓取不弹失败窗口：%q", a.W.AlertMsg)
 	}
 
 	// 全部拉取：ok 快进，bad 失败，none 没有上游跳过
-	a.Output = nil
+	a.W.Output = nil
 	a.Exec("git.pullAll")
 	wait("全部拉取", allIdle)
-	if a.Toast != "全部拉取完成：成功 1 个，失败 1 个（bad），跳过 1 个" {
-		t.Errorf("汇总：%q", a.Toast)
+	if a.Ws.Toast != "全部拉取完成：成功 1 个，失败 1 个（bad），跳过 1 个" {
+		t.Errorf("汇总：%q", a.Ws.Toast)
 	}
 	if got := ok.Git("rev-parse", "HEAD"); got != remoteHead {
 		t.Errorf("ok 没快进到远程：%s ≠ %s", got, remoteHead)
@@ -120,7 +120,7 @@ func TestFetchAllPullAll(t *testing.T) {
 	if got := outputsFor(a, "ok"); len(got) != 1 || got[0] != "$ git pull --ff-only" {
 		t.Errorf("ok 的输出：%v", got)
 	}
-	if got := outputsFor(a, "none"); len(got) != 1 || got[0] != "全部拉取" || !strings.Contains(a.Output[len(a.Output)-1].Text, "没有上游") {
+	if got := outputsFor(a, "none"); len(got) != 1 || got[0] != "全部拉取" || !strings.Contains(a.W.Output[len(a.W.Output)-1].Text, "没有上游") {
 		t.Errorf("none 的输出：%v", got)
 	}
 }
@@ -145,11 +145,11 @@ func TestQueueCancel(t *testing.T) {
 	}
 	a.Exec("git.cancel")
 	wait("取消后跑排着的", func() bool { return idle(r)() && r.Status.Staged == 2 })
-	if len(a.Output) != 2 || !a.Output[0].Failed || !strings.HasSuffix(a.Output[0].Text, "已取消：慢命令") || a.Output[1].Title != "$ git add -A" {
-		t.Fatalf("输出：%+v", a.Output)
+	if len(a.W.Output) != 2 || !a.W.Output[0].Failed || !strings.HasSuffix(a.W.Output[0].Text, "已取消：慢命令") || a.W.Output[1].Title != "$ git add -A" {
+		t.Fatalf("输出：%+v", a.W.Output)
 	}
-	if a.AlertOpen {
-		t.Errorf("没留下锁文件不该弹窗：%q", a.AlertMsg)
+	if a.W.AlertOpen {
+		t.Errorf("没留下锁文件不该弹窗：%q", a.W.AlertMsg)
 	}
 
 	// 取消时仓库里有 index.lock：提醒，不删
@@ -159,36 +159,36 @@ func TestQueueCancel(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.CancelOp(r)
-	wait("取消", func() bool { return r.Running() == nil && a.AlertOpen })
-	if a.AlertTitle != "取消后留下了锁文件" || !strings.Contains(a.AlertMsg, "index.lock") {
-		t.Errorf("锁文件提醒：%q %q", a.AlertTitle, a.AlertMsg)
+	wait("取消", func() bool { return r.Running() == nil && a.W.AlertOpen })
+	if a.W.AlertTitle != "取消后留下了锁文件" || !strings.Contains(a.W.AlertMsg, "index.lock") {
+		t.Errorf("锁文件提醒：%q %q", a.W.AlertTitle, a.W.AlertMsg)
 	}
 	if _, err := os.Stat(lock); err != nil {
 		t.Errorf("不该删锁文件：%v", err)
 	}
 	os.Remove(lock)
-	a.AlertOpen = false
+	a.W.AlertOpen = false
 
 	// 全部抓取排在别的命令后面时停止：它移出队列，后面的仓库不跑
 	wait("读状态", idle(r))
 	slowOp(a, r)
 	a.FetchAll()
-	if len(r.Queue) != 1 || a.Batch == nil {
+	if len(r.Queue) != 1 || a.Ws.Batch == nil {
 		t.Fatalf("抓取应排在慢命令后面：%d", len(r.Queue))
 	}
 	a.Exec("git.stopAll")
-	if a.Batch != nil || len(r.Queue) != 0 || a.Toast != "全部抓取已停止：成功 0 个，跳过 1 个" {
-		t.Errorf("停止：batch=%v queue=%d toast=%q", a.Batch, len(r.Queue), a.Toast)
+	if a.Ws.Batch != nil || len(r.Queue) != 0 || a.Ws.Toast != "全部抓取已停止：成功 0 个，跳过 1 个" {
+		t.Errorf("停止：batch=%v queue=%d toast=%q", a.Ws.Batch, len(r.Queue), a.Ws.Toast)
 	}
 	if w := a.WritesRunning(); len(w) != 1 || w[0] != "demo：慢命令" {
 		t.Errorf("还在跑的：%v", w)
 	}
 
 	// 关掉（切工作区、退出）：在跑的取消，回调只记输出
-	n := len(a.Output)
+	n := len(a.W.Output)
 	a.Close()
 	wait("关掉后取消", func() bool { return r.Running() == nil })
-	if last := a.Output[len(a.Output)-1]; len(a.Output) != n+1 || !strings.Contains(last.Text, "已取消：慢命令") {
+	if last := a.W.Output[len(a.W.Output)-1]; len(a.W.Output) != n+1 || !strings.Contains(last.Text, "已取消：慢命令") {
 		t.Errorf("关掉后的输出：%+v", last)
 	}
 }

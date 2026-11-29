@@ -32,8 +32,8 @@ func TestCommitAmend(t *testing.T) {
 	ws := testutil.Workspace(t, repo.Root)
 
 	a, tt, wait := newUI(t, ws, "")
-	a.Shared.CommitMsgs = []string{"甲", "乙"}
-	r := a.Repos[0]
+	a.W.Shared.CommitMsgs = []string{"甲", "乙"}
+	r := a.Ws.Repos[0]
 	a.Exec("view.git")
 	a.RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
@@ -70,8 +70,8 @@ func TestCommitAmend(t *testing.T) {
 	if n := repo.Git("rev-list", "--count", "HEAD"); n != "2" {
 		t.Errorf("修改后应还是 2 个提交，有 %s 个", n)
 	}
-	if want := []string{"第二次（改过）", "甲", "乙"}; !slices.Equal(a.Shared.CommitMsgs, want) {
-		t.Errorf("提交信息历史 %q，应为 %q", a.Shared.CommitMsgs, want)
+	if want := []string{"第二次（改过）", "甲", "乙"}; !slices.Equal(a.W.Shared.CommitMsgs, want) {
+		t.Errorf("提交信息历史 %q，应为 %q", a.W.Shared.CommitMsgs, want)
 	}
 	if !slices.Contains(outputTitles(a), "$ git commit -q -m 第二次（改过） --amend") {
 		t.Errorf("输出栏没记这条命令: %q", outputTitles(a))
@@ -137,7 +137,7 @@ func TestAbortMerge(t *testing.T) {
 	ws := testutil.Workspace(t, repo.Root)
 
 	a, tt, wait := newUI(t, ws, "")
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	a.Exec("view.git")
 	a.RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
@@ -176,7 +176,7 @@ func TestCommitButton(t *testing.T) {
 	repo.Commit("初始提交")
 	ws := testutil.Workspace(t, repo.Root)
 	a, tt, wait := newUI(t, ws, "")
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	a.Exec("view.git")
 	n := 0
 	for _, want := range []int{12, 120} {
@@ -265,7 +265,7 @@ func TestCommitAllButton(t *testing.T) {
 	repo.Commit("初始提交")
 	repo.Write("a.txt", "b\n")
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	a.Exec("view.git")
 	a.RefreshRepo(r, app.WhyManual)
 	wait("读状态", func() bool { return uitest.Idle(r)() && r.Status.Unstaged == 1 })
@@ -299,7 +299,7 @@ func TestCommitStagedOnly(t *testing.T) {
 	repo.Write("b.txt", "b2\n")
 	repo.Git("add", "a.txt")
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	a.Exec("view.git")
 	a.RefreshRepo(r, app.WhyManual)
 	wait("读状态", func() bool { return uitest.Idle(r)() && r.Status.Staged == 1 })
@@ -323,7 +323,7 @@ func TestCommitAndPush(t *testing.T) {
 	repo.Git("push", "-q", "-u", "origin", "main")
 	repo.Write("a.txt", "b\n")
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	a.Exec("view.git")
 	a.RefreshRepo(r, app.WhyManual)
 	wait("读状态", func() bool { return uitest.Idle(r)() && r.Status.Unstaged == 1 })
@@ -413,7 +413,7 @@ func countText(tt *wui.Tester, s string) int {
 // outputTitles 是输出栏里每条命令的标题。
 func outputTitles(a *app.App) []string {
 	var out []string
-	for _, o := range a.Output {
+	for _, o := range a.W.Output {
 		out = append(out, o.Title)
 	}
 	return out

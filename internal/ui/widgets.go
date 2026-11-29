@@ -479,7 +479,7 @@ func windowBg(t *wui.Theme) wui.Color {
 
 // softBackdrop 是这一帧窗口底要不要画柔和底的色斑：设置里是柔和（默认）、窗口没有材质。
 func softBackdrop(a *app.App, c *wui.Context) bool {
-	return !c.Vibrancy() && a.Shared.Settings.Backdrop == "" && !vscode()
+	return !c.Vibrancy() && a.W.Shared.Settings.Backdrop == "" && !vscode()
 }
 
 // blob 是柔和底上的一团颜色：中心在窗口宽高的比例 (x, y)，大小 w×h pt 固定，颜色带着浓淡。
@@ -575,13 +575,13 @@ func sideList(a *app.App, c *wui.Context, st *wui.ListState, n int, rows func(wu
 
 // sideScroll 是列表 st 的滚动状态（没有就建一份）。
 func sideScroll(a *app.App, st *wui.ListState) *app.SideScroll {
-	if a.SideScrolls == nil {
-		a.SideScrolls = map[*wui.ListState]*app.SideScroll{}
+	if a.Ws.SideScrolls == nil {
+		a.Ws.SideScrolls = map[*wui.ListState]*app.SideScroll{}
 	}
-	s := a.SideScrolls[st]
+	s := a.Ws.SideScrolls[st]
 	if s == nil {
 		s = &app.SideScroll{}
-		a.SideScrolls[st] = s
+		a.Ws.SideScrolls[st] = s
 	}
 	return s
 }
@@ -594,7 +594,7 @@ func sideWheel(a *app.App, c *wui.Context, st *wui.ListState, ev wui.InputEvent)
 		return false
 	}
 	s := sideScroll(a, st)
-	rowH := a.TreeRowH
+	rowH := a.Ws.TreeRowH
 	if rowH <= 0 {
 		rowH = treeRowH()
 	}

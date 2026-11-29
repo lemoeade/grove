@@ -110,7 +110,7 @@ func TestWtExpandAndNeedsYou(t *testing.T) {
 
 	a, wait := newTestApp(t, wsFile(t, "需要你", m.Root))
 	showGroups(a)
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	a.RefreshRepo(r, WhyOpen)
 	wait("读状态", idle(r))
 	if len(a.NeedsYou()) != 0 {
@@ -149,12 +149,12 @@ func TestWtExpandAndNeedsYou(t *testing.T) {
 		t.Fatalf("下一个后应展开 %s", first.Branch)
 	}
 	rows := a.GitRows()
-	if a.GitSel < 0 || rows[a.GitSel].Kind != RowWorktree || rows[a.GitSel].Wt.Path != first.Path {
-		t.Fatalf("下一个后应选中 %s：%d", first.Branch, a.GitSel)
+	if a.Ws.GitSel < 0 || rows[a.Ws.GitSel].Kind != RowWorktree || rows[a.Ws.GitSel].Wt.Path != first.Path {
+		t.Fatalf("下一个后应选中 %s：%d", first.Branch, a.Ws.GitSel)
 	}
-	wait("读 main...分支", func() bool { return !a.WtExp.Loading })
+	wait("读 main...分支", func() bool { return !a.Ws.WtExp.Loading })
 	want := map[string]string{"feat": "feat.txt", "fix": "fix.txt"}[first.Branch]
-	if x := a.WtExp; x.Err != nil || x.Commits != 1 || len(x.Files) != 1 || x.Files[0].Path != want {
+	if x := a.Ws.WtExp; x.Err != nil || x.Commits != 1 || len(x.Files) != 1 || x.Files[0].Path != want {
 		t.Fatalf("main...%s 应只有 %s：%+v", first.Branch, want, x)
 	}
 	rows = a.GitRows()
@@ -186,10 +186,10 @@ func TestWtExpandAndNeedsYou(t *testing.T) {
 		t.Fatalf("feat 应能合并：%s", why)
 	}
 	a.MergeWorktree(r, feat)
-	if a.Confirm == nil || !a.ConfirmOpen {
+	if a.Ws.Confirm == nil || !a.Ws.ConfirmOpen {
 		t.Fatal("合并前应先问")
 	}
-	a.Confirm.Fn()
+	a.Ws.Confirm.Fn()
 	wait("合并完", func() bool {
 		info := r.WtInfo[feat.Path]
 		return idle(r)() && r.Running() == nil && info != nil && info.Ahead == 0 && !r.WtLoading

@@ -24,7 +24,7 @@ func TestContinueSearch(t *testing.T) {
 	r.Commit("初始")
 	a, wait := newTestApp(t, testutil.Workspace(t, r.Root))
 	t.Cleanup(a.Close)
-	s := &a.Search
+	s := &a.Ws.Search
 	done := func() bool { return s.Done && !s.Running }
 	s.Query.Text = "hit"
 	a.SearchNow()
@@ -104,7 +104,7 @@ func TestSearchFollowsDisk(t *testing.T) {
 	wait("读状态", idle(repo))
 	a.StartWatching()
 	wait("监听开了", repo.Watching)
-	s := &a.Search
+	s := &a.Ws.Search
 	s.Query.Text = "foo"
 	a.SearchNow()
 	wait("搜", func() bool { return s.Done && !s.Running })
@@ -190,7 +190,7 @@ func TestSearchFollowsSave(t *testing.T) {
 	a, wait := newTestApp(t, testutil.Workspace(t, r.Root))
 	t.Cleanup(a.Close)
 	repo := a.Current()
-	s := &a.Search
+	s := &a.Ws.Search
 	s.Query.Text = "foo"
 	a.SearchNow()
 	wait("搜", func() bool { return s.Done && !s.Running })
@@ -206,7 +206,7 @@ func TestSearchFollowsSave(t *testing.T) {
 	a.Save(d)
 	wait("⌘S 之后", func() bool { return where(s) == "a.txt:0:0 b.txt:0:0 b.txt:1:0 b.txt:1:4" && followIdle(s) })
 
-	a.Shared.Settings.AutoSave = "blur"
+	a.W.Shared.Settings.AutoSave = "blur"
 	d.Buf.Set("bar\nfoo\n")
 	a.OnBlur()
 	wait("自动保存之后", func() bool { return where(s) == "a.txt:0:0 b.txt:1:0" && followIdle(s) })
@@ -217,9 +217,9 @@ func TestSearchFollowsSave(t *testing.T) {
 
 // lastLog 是输出栏里最后一条标题是 title 的。
 func lastLog(a *App, title string) (LogEntry, bool) {
-	for i := len(a.Output) - 1; i >= 0; i-- {
-		if a.Output[i].Title == title {
-			return a.Output[i], true
+	for i := len(a.W.Output) - 1; i >= 0; i-- {
+		if a.W.Output[i].Title == title {
+			return a.W.Output[i], true
 		}
 	}
 	return LogEntry{}, false
@@ -235,7 +235,7 @@ func TestUndoReplaceOnDisk(t *testing.T) {
 	}
 	a, wait := newTestApp(t, ws)
 	t.Cleanup(a.Close)
-	s := &a.Search
+	s := &a.Ws.Search
 	dirty, clean := openReplaceDocs(t, a, wait, one)
 	searchFor(t, a, wait, search.Query{Text: "foo"})
 	before := where(s)
@@ -268,10 +268,10 @@ func TestUndoReplaceOnDisk(t *testing.T) {
 	// 换了搜索词也还在
 	searchFor(t, a, wait, search.Query{Text: "x"})
 	a.UndoReplace()
-	if a.Confirm.Message != "把 3 个文件写回替换前的内容（开着的 2 个文件请在编辑器里 ⌘Z）。替换之后又改过的文件不动。" || a.Confirm.Button != "撤销" {
-		t.Fatalf("问话 %+v", a.Confirm)
+	if a.Ws.Confirm.Message != "把 3 个文件写回替换前的内容（开着的 2 个文件请在编辑器里 ⌘Z）。替换之后又改过的文件不动。" || a.Ws.Confirm.Button != "撤销" {
+		t.Fatalf("问话 %+v", a.Ws.Confirm)
 	}
-	a.ConfirmOpen = false
+	a.Ws.ConfirmOpen = false
 	searchFor(t, a, wait, search.Query{Text: "foo"})
 	if got := where(s); got != "dirty.go:0:0 dirty.go:1:0" { // 磁盘上的 dirty.go 还是没存的
 		t.Fatalf("再搜 %s", got)
@@ -293,8 +293,8 @@ func TestUndoReplaceOnDisk(t *testing.T) {
 	if got := where(s); got != "dirty.go:0:0 dirty.go:1:0 disk.txt:0:2 disk.txt:1:2 ja.txt:0:10 t.txt:0:0" {
 		t.Errorf("撤销后的结果 %s", got)
 	}
-	if s.CanUndoReplace() || a.Toast != "撤销了替换，写回 3 个文件" {
-		t.Errorf("撤销后：能撤销 %v，提示 %q", s.CanUndoReplace(), a.Toast)
+	if s.CanUndoReplace() || a.Ws.Toast != "撤销了替换，写回 3 个文件" {
+		t.Errorf("撤销后：能撤销 %v，提示 %q", s.CanUndoReplace(), a.Ws.Toast)
 	}
 	if clean.Buf.String() != "bar bar\n" || dirty.Buf.String() != "bar 1\nbar 2\nfoo 3\n" {
 		t.Errorf("开着的也动了：%q %q", clean.Buf.String(), dirty.Buf.String())
@@ -317,7 +317,7 @@ func TestUndoReplaceSkipsChanged(t *testing.T) {
 	a, wait := newTestApp(t, testutil.Workspace(t, r.Root))
 	t.Cleanup(a.Close)
 	repo := a.Current()
-	s := &a.Search
+	s := &a.Ws.Search
 	read := func(rel string) string { b, _ := os.ReadFile(filepath.Join(r.Root, rel)); return string(b) }
 	searchFor(t, a, wait, search.Query{Text: "foo", Exclude: "d.txt"})
 	s.Replace = "bar"
@@ -332,8 +332,8 @@ func TestUndoReplaceSkipsChanged(t *testing.T) {
 	if read("a.txt") != "foo\n" || read("b.txt") != "bar!\n" || read("c.txt") != "bar\n" || c.Buf.String() != "bar?\n" {
 		t.Errorf("a %q b %q c %q / %q", read("a.txt"), read("b.txt"), read("c.txt"), c.Buf.String())
 	}
-	if a.Toast != "撤销了替换，写回 1 个文件；2 个文件替换之后改过了，没动（见输出栏）" {
-		t.Errorf("提示 %q", a.Toast)
+	if a.Ws.Toast != "撤销了替换，写回 1 个文件；2 个文件替换之后改过了，没动（见输出栏）" {
+		t.Errorf("提示 %q", a.Ws.Toast)
 	}
 	if e, ok := lastLog(a, "撤销替换：写回 1 个文件"); !ok || e.Text != "a.txt：写回了\nb.txt：替换之后改过了，没动\nc.txt：在编辑器里改了还没保存，没动" {
 		t.Errorf("输出栏 %q", e.Text)
@@ -349,22 +349,22 @@ func TestUndoReplaceSkipsChanged(t *testing.T) {
 	r.Write("a.txt", "改了\n")
 	a.UndoReplace()
 	confirm(t, a, wait, "撤销上次替换？")
-	if a.Toast != "这 1 个文件替换之后都改过了，没动（见输出栏）" || read("a.txt") != "改了\n" {
-		t.Errorf("全改过了：%q %q", a.Toast, read("a.txt"))
+	if a.Ws.Toast != "这 1 个文件替换之后都改过了，没动（见输出栏）" || read("a.txt") != "改了\n" {
+		t.Errorf("全改过了：%q %q", a.Ws.Toast, read("a.txt"))
 	}
 
 	// 问着的时候又替换了一次：不撤销
 	searchFor(t, a, wait, search.Query{Text: "foo"})
 	a.ReplaceFile(matchAt(t, s, "d.txt", 1, 0))
 	a.UndoReplace()
-	fn := a.Confirm.Fn
-	a.ConfirmOpen = false
+	fn := a.Ws.Confirm.Fn
+	a.Ws.ConfirmOpen = false
 	r.Write("e.txt", "foo\n")
 	searchFor(t, a, wait, search.Query{Text: "foo"})
 	a.ReplaceFile(0)
 	fn()
-	if a.Toast != "问的时候又替换或重构了一次，没有撤销" || read("d.txt") != "bar\n" {
-		t.Errorf("又替换了一次：%q d %q", a.Toast, read("d.txt"))
+	if a.Ws.Toast != "问的时候又替换或重构了一次，没有撤销" || read("d.txt") != "bar\n" {
+		t.Errorf("又替换了一次：%q d %q", a.Ws.Toast, read("d.txt"))
 	}
 
 	// 只改了缓冲区：清掉，不能撤销上一次的
@@ -388,15 +388,15 @@ func TestUndoReplaceSkipsChanged(t *testing.T) {
 	searchFor(t, a, wait, search.Query{Text: "foo", Include: "h.txt"})
 	r.Write("h.txt", "xx foo\n")
 	a.ReplaceFile(0)
-	if !s.CanUndoReplace() || !strings.Contains(a.Toast, "变了") {
-		t.Errorf("没换成也清了：%v %q", s.CanUndoReplace(), a.Toast)
+	if !s.CanUndoReplace() || !strings.Contains(a.Ws.Toast, "变了") {
+		t.Errorf("没换成也清了：%v %q", s.CanUndoReplace(), a.Ws.Toast)
 	}
 
 	// 原文件合计超过 20 MB：不记，报告里说
 	r.Write("big.txt", strings.Repeat("0123456789\n", 21<<20/11)+"foo\n")
 	searchFor(t, a, wait, search.Query{Text: "foo", Include: "big.txt", Big: true})
 	a.ReplaceFile(0)
-	if s.CanUndoReplace() || !strings.HasSuffix(a.Toast, "；这次太大（原文件合计超过 20 MB），不能撤销") {
-		t.Errorf("太大：%v %q", s.CanUndoReplace(), a.Toast)
+	if s.CanUndoReplace() || !strings.HasSuffix(a.Ws.Toast, "；这次太大（原文件合计超过 20 MB），不能撤销") {
+		t.Errorf("太大：%v %q", s.CanUndoReplace(), a.Ws.Toast)
 	}
 }

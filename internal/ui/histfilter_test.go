@@ -34,7 +34,7 @@ func TestHistoryFilter(t *testing.T) {
 
 	stateDir := t.TempDir()
 	a, tt, wait := newUI(t, ws, stateDir)
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	if !uitest.RightBar(a) {
@@ -84,14 +84,14 @@ func TestHistoryFilter(t *testing.T) {
 	// 所有分支：多出分支上的提交，记进 state.json
 	pickHistFilter(t, tt, "所有分支")
 	waitHist("所有分支", append([]string{"分支上的提交"}, all...)...)
-	if !a.Lay.HistBranches {
+	if !a.W.Lay.HistBranches {
 		t.Fatal("所有分支没记下来")
 	}
 	b, err := app.New(ws, stateDir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !b.Lay.HistBranches {
+	if !b.W.Lay.HistBranches {
 		t.Error("state.json 里没有所有分支")
 	}
 	b.Close()
@@ -152,7 +152,7 @@ func TestHistoryAgentFilter(t *testing.T) {
 	repo.Commit("改样式\n\nco-authored-by: Codex <codex@openai.com>")
 	ws := testutil.Workspace(t, repo.Root)
 	a, tt, wait := newUI(t, ws, "")
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	if !uitest.RightBar(a) {
@@ -192,8 +192,8 @@ func TestHistoryAgentFilter(t *testing.T) {
 	tt.Key(0, wui.KeyEscape)
 	tt.Frame()
 	waitHist("收起搜索", "改样式", "修登录")
-	if a.HistFind || a.HistQuery != "" {
-		t.Errorf("Esc 没收起搜索框：find=%v q=%q", a.HistFind, a.HistQuery)
+	if a.Ws.HistFind || a.Ws.HistQuery != "" {
+		t.Errorf("Esc 没收起搜索框：find=%v q=%q", a.Ws.HistFind, a.Ws.HistQuery)
 	}
 
 	// 所有仓库里也只看 agent 的

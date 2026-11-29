@@ -30,7 +30,7 @@ func startPage(a *app.App, c *wui.Context) {
 			wui.Column(c).Gap(22).MaxWidth(620).Grow(1).MinWidth(0).Children(func() {
 				wui.Column(c).Gap(4).Children(func() {
 					wui.Text(c, a.WsName()).FontSize(20).FontWeight(650).TextColor(t.Text).SingleLine()
-					text, bad, _ := reposSummary(a.Repos)
+					text, bad, _ := reposSummary(a.Ws.Repos)
 					wui.Text(c, joinNonEmpty(" · ", text, bad)).FontSize(noteFont).TextColor(t.TextMuted).SingleLine()
 				})
 				startChanges(a, c)
@@ -50,8 +50,8 @@ func startPage(a *app.App, c *wui.Context) {
 	n := startRows
 	step := func(d int) func() {
 		return func() {
-			cur := wui.FocusedValue(c, &a.StartFocus)
-			a.StartFocus = min(max(cur+d, 1), n)
+			cur := wui.FocusedValue(c, &a.Ws.StartFocus)
+			a.Ws.StartFocus = min(max(cur+d, 1), n)
 		}
 	}
 	page.OnShortcut(0, wui.KeyDown, step(1)).OnShortcut(0, wui.KeyUp, step(-1))
@@ -79,7 +79,7 @@ func startRow(a *app.App, c *wui.Context, label string, fn func(), body func()) 
 	t := c.Theme()
 	startRows++
 	b := wui.ButtonBase(c).Height(28).Padding(0, 8).Gap(8).Radius(6).AlignItems(wui.Center).Cursor(wui.CursorPointer).Label(label).
-		FocusBind(&a.StartFocus, startRows)
+		FocusBind(&a.Ws.StartFocus, startRows)
 	switch {
 	case b.Focused():
 		b.Background(toolFill(t, 0.1))
@@ -95,7 +95,7 @@ func startRow(a *app.App, c *wui.Context, label string, fn func(), body func()) 
 func startChanges(a *app.App, c *wui.Context) {
 	t := c.Theme()
 	var dirty []*app.Repo
-	for _, r := range a.Repos {
+	for _, r := range a.Ws.Repos {
 		if r.Loaded && r.Err == nil && r.Status.Count > 0 {
 			dirty = append(dirty, r)
 		}
@@ -154,7 +154,7 @@ func startRecent(a *app.App, c *wui.Context) {
 		rel string
 	}
 	var items []item
-	for _, abs := range a.Shared.Recent {
+	for _, abs := range a.W.Shared.Recent {
 		if r, rel := a.RepoOfPath(abs); r != nil {
 			items = append(items, item{r, rel})
 			if len(items) == 6 {
@@ -182,7 +182,7 @@ func startWorktrees(a *app.App, c *wui.Context) {
 		w app.Worktree
 	}
 	var items []item
-	for _, r := range a.Repos {
+	for _, r := range a.Ws.Repos {
 		for _, w := range r.Worktrees {
 			if !w.Main && !w.Bare && !w.Prunable {
 				items = append(items, item{r, w})

@@ -14,30 +14,30 @@ const (
 
 // ToggleZen 进 / 出禅模式。
 func (a *App) ToggleZen() {
-	if a.Zen {
-		a.Zen = false
-		a.Lay.Sidebar, a.Lay.RightBar, a.Lay.BottomBar = a.zenWas[0], a.zenWas[1], a.zenWas[2]
+	if a.Ws.Zen {
+		a.Ws.Zen = false
+		a.W.Lay.Sidebar, a.W.Lay.RightBar, a.W.Lay.BottomBar = a.Ws.zenWas[0], a.Ws.zenWas[1], a.Ws.zenWas[2]
 	} else {
-		a.Zen = true
-		a.BottomMax = false
-		a.zenWas = [3]bool{a.Lay.Sidebar, a.Lay.RightBar, a.Lay.BottomBar}
-		a.Lay.Sidebar, a.Lay.RightBar, a.Lay.BottomBar = false, false, false
-		a.FocusDoc = true
+		a.Ws.Zen = true
+		a.Ws.BottomMax = false
+		a.Ws.zenWas = [3]bool{a.W.Lay.Sidebar, a.W.Lay.RightBar, a.W.Lay.BottomBar}
+		a.W.Lay.Sidebar, a.W.Lay.RightBar, a.W.Lay.BottomBar = false, false, false
+		a.Ws.FocusDoc = true
 	}
-	a.zenEsc = time.Time{}
+	a.Ws.zenEsc = time.Time{}
 	a.MarkDirty()
 }
 
 // ZenEsc 是禅模式里一下没人接的 Esc（编辑器没东西可取消、没有对话框）：和上一下隔不到 1 s 就退出禅模式，
 // 退了返回 true。
 func (a *App) ZenEsc(now time.Time) bool {
-	if !a.Zen {
+	if !a.Ws.Zen {
 		return false
 	}
-	if !a.zenEsc.IsZero() && now.Sub(a.zenEsc) <= zenEscGap {
+	if !a.Ws.zenEsc.IsZero() && now.Sub(a.Ws.zenEsc) <= zenEscGap {
 		a.ToggleZen()
 		return true
 	}
-	a.zenEsc = now
+	a.Ws.zenEsc = now
 	return false
 }

@@ -48,7 +48,7 @@ func (a *App) ToggleDocBlame(d *docs.Doc) {
 
 // wantBlame 是 d 要读 blame：开着装订线，或开着行内 blame 的文件标签。
 func (a *App) wantBlame(d *docs.Doc) bool {
-	return d.ShowBlame || a.Shared.Settings.InlineBlame && d.Kind == docs.File
+	return d.ShowBlame || a.W.Shared.Settings.InlineBlame && d.Kind == docs.File
 }
 
 func dropBlame(d *docs.Doc) {
@@ -57,7 +57,7 @@ func dropBlame(d *docs.Doc) {
 
 // ToggleInlineBlame 开关行内 blame（命令面板、视图菜单、编辑器右键；和设置 Git 页那一项是同一个，所有窗口一起）。
 func (a *App) ToggleInlineBlame() {
-	a.Shared.Settings.InlineBlame = !a.Shared.Settings.InlineBlame
+	a.W.Shared.Settings.InlineBlame = !a.W.Shared.Settings.InlineBlame
 	a.SettingsChanged()
 }
 
@@ -79,7 +79,7 @@ const inlineBlameMax = 60
 // 和上一帧一样就不再交给编辑器（SetInlays 每次都重排那一行）。
 func (a *App) SyncInlineBlame(d *docs.Doc, current bool) {
 	var in text.Inlay
-	if current && a.Shared.Settings.InlineBlame && d.Kind == docs.File && a.CanBlame(d) {
+	if current && a.W.Shared.Settings.InlineBlame && d.Kind == docs.File && a.CanBlame(d) {
 		a.EnsureBlame(d)
 		in = inlineBlame(d)
 	}
@@ -208,8 +208,8 @@ func BlameCommits(b *git.Blame) int {
 // （最多 blameMaxHistPages 页），还没有就说一声。
 func (a *App) ShowInHistory(r *Repo, hash string) {
 	a.UseRepo(r)
-	if a.Lay.HistAll || !a.Lay.RightBar {
-		a.Lay.HistAll, a.Lay.RightBar = false, true
+	if a.W.Lay.HistAll || !a.W.Lay.RightBar {
+		a.W.Lay.HistAll, a.W.Lay.RightBar = false, true
 		a.MarkDirty()
 	}
 	h := &r.Hist
@@ -231,13 +231,13 @@ func (a *App) findWanted(r *Repo) {
 		h.want = ""
 		setHistSel(r, i, -1)
 		a.ExpandCommit(r, i)
-		a.HistList.ScrollIntoView(h.Sel)
+		a.Ws.HistList.ScrollIntoView(h.Sel)
 		return
 	}
 	if h.Err != nil || h.Done || h.wantLeft <= 0 {
 		h.want = ""
 		if h.Err == nil {
-			a.Toast = i18n.T("这次提交太早，历史里没读到")
+			a.Ws.Toast = i18n.T("这次提交太早，历史里没读到")
 		}
 		return
 	}
@@ -284,6 +284,6 @@ func (a *App) BlamePrevious(d *docs.Doc, c *git.BlameCommit) {
 
 // CopyBlameHash 把这次提交的完整哈希复制到剪贴板。
 func (a *App) CopyBlameHash(c *git.BlameCommit) {
-	a.Proc.CopyText(c.Hash)
-	a.Toast = i18n.Tf("已复制 %s", c.Short)
+	a.W.Proc.CopyText(c.Hash)
+	a.Ws.Toast = i18n.Tf("已复制 %s", c.Short)
 }

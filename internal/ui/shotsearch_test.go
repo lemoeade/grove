@@ -46,7 +46,7 @@ func TestScreenshotSearchExtras(t *testing.T) {
 	tt.SetScale(2)
 	tt.SetTitleBar(shotBar)
 	uitest.SetBottomBar(a, false) // 测试里不起 shell，空终端占地方
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	shot := func(name string, dark bool) {
@@ -60,9 +60,9 @@ func TestScreenshotSearchExtras(t *testing.T) {
 	}
 	search := func(text string, re bool) {
 		t.Helper()
-		a.Search.Query.Text, a.Search.Query.Regexp = text, re
+		a.Ws.Search.Query.Text, a.Ws.Search.Query.Regexp = text, re
 		a.SearchNow()
-		wait("搜索", func() bool { return a.Search.Done && !a.Search.Running })
+		wait("搜索", func() bool { return a.Ws.Search.Done && !a.Ws.Search.Running })
 	}
 	closeAll := func() {
 		for _, d := range a.AllDocs() {
@@ -74,16 +74,16 @@ func TestScreenshotSearchExtras(t *testing.T) {
 		closeAll()
 		a.ShowReplace()
 		search("needle", false)
-		a.Search.Replace = "pin"
+		a.Ws.Search.Replace = "pin"
 		a.PreviewReplaceFirst()
 		wait("替换预览", func() bool { d := a.CurrentDoc(); return d != nil && d.Kind == docs.ReplacePreview && d.DiffSt != nil })
 		shot("preview", dark)
-		a.Search.Replace = "pins"
+		a.Ws.Search.Replace = "pins"
 		shot("stale", dark)
-		a.Search.Replace = "pin"
+		a.Ws.Search.Replace = "pin"
 
 		closeAll()
-		a.Search.Replacing = false
+		a.Ws.Search.Replacing = false
 		a.OpenSearchEditor()
 		wait("搜索编辑器", func() bool {
 			d := a.CurrentDoc()
@@ -94,24 +94,24 @@ func TestScreenshotSearchExtras(t *testing.T) {
 		closeAll()
 		search(`\b(\w+) \1\b`, true)
 		shot("advanced", dark)
-		a.Search.Query.Regexp = false
+		a.Ws.Search.Query.Regexp = false
 
 		a.ShowSidebar(workspace.ModeGit)
 		a.OpenDeleteTag(r, git.Tag{Name: "v1"})
 		shot("deltag", dark)
-		a.RefDlg = app.RefDialog{}
+		a.Ws.RefDlg = app.RefDialog{}
 
 		a.Fail("推送失败", errors.New("To https://github.com/owner/demo.git\n ! [rejected]        main -> main (fetch first)\nerror: failed to push some refs to 'https://github.com/owner/demo.git'\nhint: Updates were rejected because the remote contains work that you do not\nhint: have locally. This is usually caused by another repository pushing to\nhint: the same ref. If you want to integrate the remote changes, use\nhint: 'git pull' before pushing again.\nhint: See the 'Note about fast-forwards' in 'git push --help' for details.")) // 真的 git 原话，说明是 git.Explain 的
 		shot("error", dark)
-		a.AlertOpen = false
+		a.W.AlertOpen = false
 
 		d := a.OpenFile(r, "b.txt", true)
 		wait("b.txt", func() bool { return d.Buf != nil })
 		d.Buf.Set("x" + uitest.Text(d))
 		a.ReopenWithEncoding(d, textenc.GB18030)
-		wait("重新打开的问话", func() bool { return a.ConfirmOpen })
+		wait("重新打开的问话", func() bool { return a.Ws.ConfirmOpen })
 		shot("reopen", dark)
-		a.Confirm, a.ConfirmOpen = nil, false
+		a.Ws.Confirm, a.Ws.ConfirmOpen = nil, false
 		d.Buf.Undo()
 	}
 }

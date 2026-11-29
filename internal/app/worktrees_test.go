@@ -61,7 +61,7 @@ func TestRepoWorktrees(t *testing.T) {
 	a, wait := newTestAppIn(t, ws, stateDir)
 	showGroups(a)
 	a.RefreshAll(WhyOpen)
-	mr, or, lr := a.Repos[0], a.Repos[1], a.Repos[2]
+	mr, or, lr := a.Ws.Repos[0], a.Ws.Repos[1], a.Ws.Repos[2]
 	wait("三个读完", func() bool { return idle(mr)() && idle(or)() && idle(lr)() })
 
 	// 主仓库：三个，不含自己，最新提交的在前
@@ -137,7 +137,7 @@ func TestRepoWorktrees(t *testing.T) {
 	}
 	rows = a.GitRows()
 	pickGit(a, slices.IndexFunc(rows, func(cr ChangeRow) bool { return cr.Kind == RowChange && cr.Repo == mr }))
-	a.GitHover = -1
+	a.Ws.GitHover = -1
 	a.OnChangeSelected(false)
 	wait("回到自己的历史", func() bool { return mr.Hist.Loaded && !mr.Hist.Loading })
 	if h.RefPath != "" || len(h.Commits) != 1 || h.Commits[0].Subject != "初始" {
@@ -158,11 +158,11 @@ func TestRepoWorktrees(t *testing.T) {
 	a.Flush()
 	b, wait2 := newTestAppIn(t, ws, stateDir)
 	showGroups(b)
-	if !b.Repos[0].WtOpen || b.Repos[1].WtOpen || b.Repos[2].WtOpen {
-		t.Errorf("重开后 wtOpen：%v %v %v", b.Repos[0].WtOpen, b.Repos[1].WtOpen, b.Repos[2].WtOpen)
+	if !b.Ws.Repos[0].WtOpen || b.Ws.Repos[1].WtOpen || b.Ws.Repos[2].WtOpen {
+		t.Errorf("重开后 wtOpen：%v %v %v", b.Ws.Repos[0].WtOpen, b.Ws.Repos[1].WtOpen, b.Ws.Repos[2].WtOpen)
 	}
 	b.RefreshAll(WhyOpen)
-	wait2("重开后懒算", func() bool { return idle(b.Repos[0])() && b.Repos[0].WtInfo != nil })
+	wait2("重开后懒算", func() bool { return idle(b.Ws.Repos[0])() && b.Ws.Repos[0].WtInfo != nil })
 }
 
 // wtAt 是仓库工作树列表里目录为 dir 的那条。
@@ -187,13 +187,13 @@ func TestWorktreeOps(t *testing.T) {
 	side := filepath.Dir(m.Root)
 	a, wait := newTestApp(t, wsFile(t, "写", m.Root))
 	showGroups(a)
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	a.RefreshRepo(r, WhyOpen)
 	wait("读状态", idle(r))
 
 	// 对话框：默认建新分支，目录跟着分支名走；目录已经有了不让建
 	a.Exec("git.newWorktree")
-	d := &a.WtDialog
+	d := &a.Ws.WtDialog
 	if !d.Open || d.Kind != WtNew || !d.NewBranch || !d.OpenAfter || d.Repo != r {
 		t.Fatalf("对话框：%+v", d)
 	}
@@ -215,8 +215,10 @@ func TestWorktreeOps(t *testing.T) {
 	}
 
 	a.CreateWorktree()
-	wait("新建并打开", func() bool { return idle(r)() && len(a.Repos) == 2 && idle(a.Repos[1])() && len(r.Worktrees) == 1 })
-	wr := a.Repos[1]
+	wait("新建并打开", func() bool {
+		return idle(r)() && len(a.Ws.Repos) == 2 && idle(a.Ws.Repos[1])() && len(r.Worktrees) == 1
+	})
+	wr := a.Ws.Repos[1]
 	if fi, err := os.Stat(dir); err != nil || !fi.IsDir() || !wr.Linked || a.Current() != wr || a.WtRepo(r.Worktrees[0]) != wr {
 		t.Fatalf("新建的工作树：%v linked=%v cur=%v", err, wr.Linked, a.Current().Name)
 	}
@@ -226,7 +228,7 @@ func TestWorktreeOps(t *testing.T) {
 
 	// 锁定（带原因）
 	a.LockWorktree(r, r.Worktrees[0])
-	a.WtDialog.Reason = " 在 U 盘上 "
+	a.Ws.WtDialog.Reason = " 在 U 盘上 "
 	a.DoLockWorktree()
 	wait("锁定", func() bool { return idle(r)() && len(r.Worktrees) == 1 && r.Worktrees[0].Locked })
 	if w := r.Worktrees[0]; w.LockReason != "在 U 盘上" {
@@ -238,29 +240,29 @@ func TestWorktreeOps(t *testing.T) {
 	m.In(dir).Commit("工作树的提交")
 	m.In(dir).Write("scratch.txt", "没提交\n")
 	a.RemoveWorktree(r, r.Worktrees[0])
-	if !a.WtDialog.Open || a.WtDialog.Kind != WtRemove || a.WtDialog.DeleteBranch {
-		t.Fatalf("移除对话框：%+v", a.WtDialog)
+	if !a.Ws.WtDialog.Open || a.Ws.WtDialog.Kind != WtRemove || a.Ws.WtDialog.DeleteBranch {
+		t.Fatalf("移除对话框：%+v", a.Ws.WtDialog)
 	}
-	a.WtDialog.DeleteBranch = true
+	a.Ws.WtDialog.DeleteBranch = true
 	a.DoRemoveWorktree()
-	wait("被拒", func() bool { return idle(r)() && a.ConfirmOpen })
-	if a.Confirm.Button != "强制移除" {
-		t.Fatalf("没问强制：%+v", a.Confirm)
+	wait("被拒", func() bool { return idle(r)() && a.Ws.ConfirmOpen })
+	if a.Ws.Confirm.Button != "强制移除" {
+		t.Fatalf("没问强制：%+v", a.Ws.Confirm)
 	}
 	if _, err := os.Stat(dir); err != nil {
 		t.Fatal("还没确认就删了")
 	}
-	a.ConfirmOpen = false
-	a.Confirm.Fn()
-	wait("强制移除、问删分支", func() bool { return idle(r)() && a.ConfirmOpen })
-	if _, err := os.Stat(dir); !os.IsNotExist(err) || len(a.Repos) != 1 || len(r.Worktrees) != 0 {
-		t.Fatalf("强制移除后：%v 段数 %d %+v", err, len(a.Repos), r.Worktrees)
+	a.Ws.ConfirmOpen = false
+	a.Ws.Confirm.Fn()
+	wait("强制移除、问删分支", func() bool { return idle(r)() && a.Ws.ConfirmOpen })
+	if _, err := os.Stat(dir); !os.IsNotExist(err) || len(a.Ws.Repos) != 1 || len(r.Worktrees) != 0 {
+		t.Fatalf("强制移除后：%v 段数 %d %+v", err, len(a.Ws.Repos), r.Worktrees)
 	}
-	if a.Confirm.Button != "强制删除" || !strings.Contains(testutil.GitOut(t, m.Root, "branch", "--list", "wt/fix-io"), "wt/fix-io") {
-		t.Fatalf("没合并的分支应先问：%+v", a.Confirm)
+	if a.Ws.Confirm.Button != "强制删除" || !strings.Contains(testutil.GitOut(t, m.Root, "branch", "--list", "wt/fix-io"), "wt/fix-io") {
+		t.Fatalf("没合并的分支应先问：%+v", a.Ws.Confirm)
 	}
-	a.ConfirmOpen = false
-	a.Confirm.Fn()
+	a.Ws.ConfirmOpen = false
+	a.Ws.Confirm.Fn()
 	wait("删分支", idle(r))
 	if got := testutil.GitOut(t, m.Root, "branch", "--list", "wt/fix-io"); got != "" {
 		t.Errorf("分支还在：%q", got)
@@ -268,33 +270,33 @@ func TestWorktreeOps(t *testing.T) {
 
 	// 检出已有的分支，不打开
 	a.NewWorktree(r)
-	a.WtDialog.NewBranch, a.WtDialog.Existing, a.WtDialog.OpenAfter = false, "free", false
+	a.Ws.WtDialog.NewBranch, a.Ws.WtDialog.Existing, a.Ws.WtDialog.OpenAfter = false, "free", false
 	a.WtDirFollow()
 	freeDir := filepath.Join(side, "proj-free")
-	if a.WtDialog.Dir != freeDir {
-		t.Fatalf("已有分支的默认目录 %q", a.WtDialog.Dir)
+	if a.Ws.WtDialog.Dir != freeDir {
+		t.Fatalf("已有分支的默认目录 %q", a.Ws.WtDialog.Dir)
 	}
 	a.CreateWorktree()
 	wait("检出已有分支", func() bool { return idle(r)() && len(r.Worktrees) == 1 })
-	if w := r.Worktrees[0]; w.Branch != "free" || len(a.Repos) != 1 {
-		t.Fatalf("%+v 段数 %d", w, len(a.Repos))
+	if w := r.Worktrees[0]; w.Branch != "free" || len(a.Ws.Repos) != 1 {
+		t.Fatalf("%+v 段数 %d", w, len(a.Ws.Repos))
 	}
 
 	// 没有失效的：不问；删掉目录后清理（先列出来、问过再清）
 	a.PruneWorktrees(r)
-	wait("没有失效的", func() bool { return a.Toast == "没有失效的工作树" })
+	wait("没有失效的", func() bool { return a.Ws.Toast == "没有失效的工作树" })
 	if err := os.RemoveAll(freeDir); err != nil {
 		t.Fatal(err)
 	}
 	a.RefreshRepo(r, WhyManual)
 	wait("可清理", func() bool { return idle(r)() && len(r.Worktrees) == 1 && r.Worktrees[0].Prunable })
 	a.Exec("git.pruneWorktrees")
-	wait("清理前问", func() bool { return a.ConfirmOpen })
-	if !strings.Contains(a.Confirm.Message, "proj-free") || a.Confirm.Button != "清理" {
-		t.Fatalf("清理的确认：%+v", a.Confirm)
+	wait("清理前问", func() bool { return a.Ws.ConfirmOpen })
+	if !strings.Contains(a.Ws.Confirm.Message, "proj-free") || a.Ws.Confirm.Button != "清理" {
+		t.Fatalf("清理的确认：%+v", a.Ws.Confirm)
 	}
-	a.ConfirmOpen = false
-	a.Confirm.Fn()
+	a.Ws.ConfirmOpen = false
+	a.Ws.Confirm.Fn()
 	wait("清理", func() bool { return idle(r)() && len(r.Worktrees) == 0 })
 	if r.HasWorktrees() || slices.ContainsFunc(a.GitRows(), func(cr ChangeRow) bool { return cr.Kind == RowWorktrees }) {
 		t.Error("清理后还有工作树块")
@@ -309,7 +311,7 @@ func TestSwitchRefusedElsewhere(t *testing.T) {
 	m.Git("worktree", "add", "-q", "-b", "feat", filepath.Join(filepath.Dir(m.Root), "proj-feat"))
 	a, wait := newTestApp(t, wsFile(t, "切", m.Root))
 	showGroups(a)
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	a.RefreshRepo(r, WhyOpen)
 	wait("读状态", idle(r))
 	i := slices.IndexFunc(r.Branches, func(b git.Branch) bool { return b.Name == "feat" })
@@ -317,8 +319,8 @@ func TestSwitchRefusedElsewhere(t *testing.T) {
 		t.Fatalf("分支：%+v", r.Branches)
 	}
 	a.SwitchBranch(r, r.Branches[i])
-	if a.Toast != "feat 已在 proj-feat 检出" || r.Busy != "" || len(r.Queue) != 0 || a.ConfirmOpen {
-		t.Errorf("toast %q busy %q", a.Toast, r.Busy)
+	if a.Ws.Toast != "feat 已在 proj-feat 检出" || r.Busy != "" || len(r.Queue) != 0 || a.Ws.ConfirmOpen {
+		t.Errorf("toast %q busy %q", a.Ws.Toast, r.Busy)
 	}
 	if got := testutil.GitOut(t, m.Root, "branch", "--show-current"); got != "main" {
 		t.Errorf("当前分支 %q", got)

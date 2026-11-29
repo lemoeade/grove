@@ -20,30 +20,30 @@ const snipCheckEvery = time.Second
 
 // SnippetDir 是片段目录：<状态目录>/snippets；没有状态目录（测试、不保存）时为空，只有内置的。
 func (a *App) SnippetDir() string {
-	if a.StateDir == "" {
+	if a.W.StateDir == "" {
 		return ""
 	}
-	return filepath.Join(a.StateDir, "snippets")
+	return filepath.Join(a.W.StateDir, "snippets")
 }
 
 // Snippets 是读好的片段（内置的和片段目录里的）：第一次用时读，之后用到时最多一秒看一次目录，文件变了重读。
 func (a *App) Snippets() *snippets.Set {
 	dir := a.SnippetDir()
 	switch {
-	case a.snips == nil || a.snips.Dir != dir:
+	case a.Ws.snips == nil || a.Ws.snips.Dir != dir:
 		a.ReloadSnippets()
-	case time.Since(a.snipCheck) >= snipCheckEvery:
-		a.snipCheck = time.Now()
-		if a.snips.Stale() {
+	case time.Since(a.Ws.snipCheck) >= snipCheckEvery:
+		a.Ws.snipCheck = time.Now()
+		if a.Ws.snips.Stale() {
 			a.ReloadSnippets()
 		}
 	}
-	return a.snips
+	return a.Ws.snips
 }
 
 // ReloadSnippets 重读片段目录（设置页的"重新加载"）。
 func (a *App) ReloadSnippets() {
-	a.snips, a.snipCheck = snippets.Load(a.SnippetDir()), time.Now()
+	a.Ws.snips, a.Ws.snipCheck = snippets.Load(a.SnippetDir()), time.Now()
 }
 
 // OpenSnippetDir 在访达里打开片段目录（设置页的按钮）：没有就建，里面一个 .json 都没有时先复制一份内置的当样板。
@@ -54,13 +54,13 @@ func (a *App) OpenSnippetDir() {
 	}
 	if names, _ := filepath.Glob(filepath.Join(dir, "*.json")); len(names) == 0 {
 		if _, err := snippets.WriteBuiltins(dir); err != nil {
-			a.Toast = i18n.Tf("建不了片段目录：%s", err.Error())
+			a.Ws.Toast = i18n.Tf("建不了片段目录：%s", err.Error())
 			return
 		}
 		a.ReloadSnippets()
 	}
-	if err := a.ShowPath(dir); err != nil {
-		a.Toast = i18n.Tf("打不开 %s：%s", dir, err.Error())
+	if err := a.W.ShowPath(dir); err != nil {
+		a.Ws.Toast = i18n.Tf("打不开 %s：%s", dir, err.Error())
 	}
 }
 

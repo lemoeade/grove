@@ -60,10 +60,10 @@ func (a *App) StashDrop(r *Repo, s git.Stash) {
 
 // StashFileRows 是右键贮藏里的文件 cr 时“应用”管哪些文件（见 actOn）：它在两行以上的选中里，就是选中的、同一条贮藏里的文件；不然只有它。
 func (a *App) StashFileRows(cr ChangeRow) []git.Change {
-	return actOn(cr.Change, a.GitChosen.Has(cr.Key()), func() []git.Change {
+	return actOn(cr.Change, a.Ws.GitChosen.Has(cr.Key()), func() []git.Change {
 		var out []git.Change
 		for _, o := range a.GitRows() {
-			if o.Kind == RowStashFile && o.Repo == cr.Repo && o.Stash.Hash == cr.Stash.Hash && a.GitChosen.Has(o.Key()) {
+			if o.Kind == RowStashFile && o.Repo == cr.Repo && o.Stash.Hash == cr.Stash.Hash && a.Ws.GitChosen.Has(o.Key()) {
 				out = append(out, o.Change)
 			}
 		}
@@ -98,7 +98,7 @@ func (a *App) ApplyStashFiles(r *Repo, files []git.Change) {
 		for i, c := range order {
 			var then func(string)
 			if i == len(order)-1 {
-				then = func(string) { a.Toast = i18n.Tn("已应用 %d 个文件", n) }
+				then = func(string) { a.Ws.Toast = i18n.Tn("已应用 %d 个文件", n) }
 			}
 			a.RunOpThen(r, i18n.T("应用贮藏里的文件"), then, append([]string{"restore", "--source=" + c, "--worktree", "--"}, groups[c]...)...)
 		}
@@ -113,7 +113,7 @@ func (a *App) ApplyStashFiles(r *Repo, files []git.Change) {
 // ToggleStash 展开 / 收起 Git 栏里的一条贮藏（点它、回车、点箭头、右键）：展开时在后台读它改了哪些文件（只读，读过的不再读），
 // 下面一行一个；一个仓库可以同时展开好几条。Git 栏的选中停到这条贮藏上（点它的时候列表也在选它，别抢回去）。
 func (a *App) ToggleStash(r *Repo, s git.Stash) {
-	a.gitWt, a.gitStash, a.gitStashDoc = "", s.Hash, a.CurrentDoc()
+	a.Ws.gitWt, a.Ws.gitStash, a.Ws.gitStashDoc = "", s.Hash, a.CurrentDoc()
 	if r.StashOpen[s.Hash] {
 		delete(r.StashOpen, s.Hash)
 		a.syncChangeSel()
@@ -186,7 +186,7 @@ func (r *Repo) InStash(ch git.Change) bool {
 
 // OpenWeb 用浏览器打开仓库在托管网站上的一个网页。
 func (a *App) OpenWeb(u string) {
-	if err := a.OpenURL(u); err != nil {
+	if err := a.W.OpenURL(u); err != nil {
 		a.Fail(i18n.T("打开网页失败"), err)
 	}
 }
@@ -194,7 +194,7 @@ func (a *App) OpenWeb(u string) {
 // WebOf 是这个仓库的网页：从远程地址认出来的风格，设置 → Git 的"网页风格"表里给这台主机指定了就按那个。
 func (a *App) WebOf(r *Repo) git.Web {
 	w := r.Extra.Web
-	return w.With(git.WebKind(a.Shared.Settings.WebKindFor(w.Host)))
+	return w.With(git.WebKind(a.W.Shared.Settings.WebKindFor(w.Host)))
 }
 
 // WebLines 是编辑器右键"在 … 打开这几行"的网页：选区（没选就是光标那行）在网页上的那几行，钉在 WebRef。

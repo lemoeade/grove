@@ -53,7 +53,7 @@ func (a *App) ShowCommit(r *Repo) {
 	}
 	r.CommitOpen, r.FocusCommit = true, true
 	if row := slices.IndexFunc(a.GitRows(), func(cr ChangeRow) bool { return cr.Kind == RowRepo && cr.Repo == r }); row >= 0 {
-		a.ChangeList.ScrollTo(row, ui.Start)
+		a.Ws.ChangeList.ScrollTo(row, ui.Start)
 	}
 }
 
@@ -81,7 +81,7 @@ func (r *Repo) CommitsAll() bool {
 
 // Commit 提交这个仓库已暂存的改动（git commit -m），勾着"修改上一次提交"时加 --amend；什么都没暂存时
 // 先暂存全部（CommitsAll）。上一次提交已经推送过的先问一声。成功后信息记进提交信息历史；开着自动推送时接着推送。
-func (a *App) Commit(r *Repo) { a.commit(r, a.Shared.Settings.AutoPush) }
+func (a *App) Commit(r *Repo) { a.commit(r, a.W.Shared.Settings.AutoPush) }
 
 // CommitPush 是提交框 ▾ 菜单里的"提交并推送"：不看自动推送的设置，提交成功后推送。
 func (a *App) CommitPush(r *Repo) {
@@ -99,7 +99,7 @@ func (a *App) commit(r *Repo, push bool) {
 	}
 	switch {
 	case r.Committing():
-		a.Toast = i18n.Tf("%s已经在队列里", label)
+		a.Ws.Toast = i18n.Tf("%s已经在队列里", label)
 		return
 	case msg == "":
 		a.Fail(label, errors.New(i18n.T("先写一句提交信息")))
@@ -114,10 +114,10 @@ func (a *App) commit(r *Repo, push bool) {
 	all := r.CommitsAll()
 	switch { // 前面排着的可能是暂存，刚跑完的暂存状态也还没读回来：等一下，不然把别的文件一起提交了
 	case all && (r.Running() != nil || len(r.Queue) > 0):
-		a.Toast = i18n.T("有 git 命令在跑")
+		a.Ws.Toast = i18n.T("有 git 命令在跑")
 		return
 	case all && r.Loading:
-		a.Toast = i18n.T("正在读状态，稍后再提交")
+		a.Ws.Toast = i18n.T("正在读状态，稍后再提交")
 		return
 	}
 	args := a.commitArgs(msg)
@@ -152,8 +152,8 @@ func (a *App) commit(r *Repo, push bool) {
 
 // noteCommitMsg 把刚提交成功的信息记到提交信息历史最前面（去重，最多 MaxCommitMsgs 条）。
 func (a *App) noteCommitMsg(msg string) {
-	msgs := slices.DeleteFunc(slices.Clone(a.Shared.CommitMsgs), func(m string) bool { return m == msg })
-	a.Shared.CommitMsgs = append([]string{msg}, msgs[:min(len(msgs), MaxCommitMsgs-1)]...)
+	msgs := slices.DeleteFunc(slices.Clone(a.W.Shared.CommitMsgs), func(m string) bool { return m == msg })
+	a.W.Shared.CommitMsgs = append([]string{msg}, msgs[:min(len(msgs), MaxCommitMsgs-1)]...)
 	a.MarkDirty()
 }
 
@@ -161,7 +161,7 @@ func (a *App) noteCommitMsg(msg string) {
 // 上次翻到的那条时才翻（写了别的就不动，↑ ↓ 照常移光标）。翻过最近那条再按 ↓ 回到空。
 // text 是框里现在的字；ok 为假时不翻。
 func (a *App) StepCommitMsg(r *Repo, text string, dir int) (msg string, ok bool) {
-	hist := a.Shared.CommitMsgs
+	hist := a.W.Shared.CommitMsgs
 	browsing := r.msgPos > 0 && r.msgPos <= len(hist) && text == hist[r.msgPos-1]
 	if !browsing && (text != "" || dir < 0) {
 		return "", false

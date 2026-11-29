@@ -98,10 +98,10 @@ func TestAllHistGraphRows(t *testing.T) {
 	alpha.Write("f.txt", "改\n") // 有一段"未提交的改动"，下面才有"提交"段头
 	a, tt, wait := newUI(t, ws, "")
 	tt.SetScale(graphScale)
-	for _, r := range a.Repos {
+	for _, r := range a.Ws.Repos {
 		a.RefreshRepo(r, app.WhyManual)
 	}
-	wait("状态", func() bool { return uitest.Idle(a.Repos[0])() && uitest.Idle(a.Repos[1])() })
+	wait("状态", func() bool { return uitest.Idle(a.Ws.Repos[0])() && uitest.Idle(a.Ws.Repos[1])() })
 	if !uitest.RightBar(a) {
 		a.Exec("view.right")
 	}
@@ -112,7 +112,7 @@ func TestAllHistGraphRows(t *testing.T) {
 		return a.AllHistDone() && !a.AllHistLoading() && slices.Equal(allCommits(a), order)
 	})
 	tt.Frame()
-	for _, r := range a.Repos {
+	for _, r := range a.Ws.Repos {
 		if !a.HistGraph(r) {
 			t.Fatalf("%s 没有提交图", r.Name)
 		}
@@ -140,7 +140,7 @@ func TestAllHistGraphRows(t *testing.T) {
 
 	// 没有提交图：每行左边一个仓库圆点，颜色按仓库顺序轮换（alpha 第一个、beta 第二个）
 	g := graphPixels{t, tt}
-	if a.HistGraph(a.Repos[0]) && histGraphW(a, a.Repos[0]) == 0 {
+	if a.HistGraph(a.Ws.Repos[0]) && histGraphW(a, a.Ws.Repos[0]) == 0 {
 		t.Fatal("当前仓库视图应有提交图")
 	}
 	th := lightTheme()
@@ -149,7 +149,7 @@ func TestAllHistGraphRows(t *testing.T) {
 		if strings.HasPrefix(subject, "乙") {
 			name = "beta"
 		}
-		return a.Repos[slices.IndexFunc(a.Repos, func(r *app.Repo) bool { return r.Name == name })]
+		return a.Ws.Repos[slices.IndexFunc(a.Ws.Repos, func(r *app.Repo) bool { return r.Name == name })]
 	}
 	for _, s := range order {
 		rc := g.find(repoOf(s).Name + " " + s)
@@ -169,16 +169,16 @@ func TestSearchGraphLinks(t *testing.T) {
 	_, _, ws := twoRepos(t)
 	a, tt, wait := newUI(t, ws, "")
 	tt.SetScale(graphScale)
-	for _, r := range a.Repos {
+	for _, r := range a.Ws.Repos {
 		a.RefreshRepo(r, app.WhyManual)
 	}
-	wait("状态", func() bool { return uitest.Idle(a.Repos[0])() && uitest.Idle(a.Repos[1])() })
+	wait("状态", func() bool { return uitest.Idle(a.Ws.Repos[0])() && uitest.Idle(a.Ws.Repos[1])() })
 	if !uitest.RightBar(a) {
 		a.Exec("view.right")
 	}
-	ai := slices.IndexFunc(a.Repos, func(r *app.Repo) bool { return r.Name == "alpha" })
-	a.Selected = ai
-	r := a.Repos[ai]
+	ai := slices.IndexFunc(a.Ws.Repos, func(r *app.Repo) bool { return r.Name == "alpha" })
+	a.Ws.Selected = ai
+	r := a.Ws.Repos[ai]
 	subjects := func() []string {
 		var out []string
 		for _, c := range r.Hist.Commits {

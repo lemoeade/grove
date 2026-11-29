@@ -34,14 +34,14 @@ type Hover struct {
 
 // HoverAt 是 d 里 off 处那个名字的悬停提示，没有为 nil。
 func (a *App) HoverAt(d *docs.Doc, off int) *Hover {
-	if a.Shared.Settings.NoHoverDef || !CanGoToDefinition(d) {
+	if a.W.Shared.Settings.NoHoverDef || !CanGoToDefinition(d) {
 		return nil
 	}
 	word, from, qual := identAt(d.Buf, off)
 	if word == "" {
 		return nil
 	}
-	for _, r := range a.Repos { // 索引按需建（都读过、建过就什么都不做）；建着时先用已经有的
+	for _, r := range a.Ws.Repos { // 索引按需建（都读过、建过就什么都不做）；建着时先用已经有的
 		a.EnsureFiles(r)
 	}
 	a.refreshSymbols()
@@ -75,7 +75,7 @@ func (a *App) OpenHoverSite(h *Hover) {
 		return
 	}
 	a.OpenAt(s.r, s.rel, docs.Jump{Line: s.line}, true)
-	a.FocusDoc = true
+	a.Ws.FocusDoc = true
 }
 
 // siteLines 是那处声明所在文件的行和声明在其中第几行：开着的读缓冲区（没存的改动也算，只取声明上下一段），

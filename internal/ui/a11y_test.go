@@ -269,7 +269,7 @@ func TestAccessLabels(t *testing.T) {
 	a, tt, wait := termUI(t, testutil.Workspace(t, work.Root, clean.Root), termState(t, true))
 	showGroups(a) // 贮藏组要画出来才查得到
 	wait("两个仓库的状态", uitest.AllLoaded(a))
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	a.UseRepo(r)
 	wait("历史", func() bool { return r.Hist.Loaded })
 	accessCheck(t, tt, "刚打开（主区没有标签）")
@@ -298,7 +298,7 @@ func TestAccessLabels(t *testing.T) {
 	typeLine(t, tt, p, "exit 3", "")
 	wait("退出条", func() bool { return tt.HasText("重新启动") })
 	accessCheck(t, tt, "终端退出条")
-	a.BottomTab = app.BottomOutput
+	a.W.BottomTab = app.BottomOutput
 	a.Log(r, "$ git fetch", "完成", false)
 	accessCheck(t, tt, "输出")
 
@@ -335,9 +335,9 @@ func TestAccessLabels(t *testing.T) {
 	accessCheck(t, tt, "所有仓库的历史")
 
 	a.Exec("view.search")
-	a.Search.Query.Text = "TODO"
+	a.Ws.Search.Query.Text = "TODO"
 	a.SearchNow()
-	wait("搜索结果", func() bool { txt, _ := a.SearchSummary(); return !a.Search.Running && strings.Contains(txt, "1") })
+	wait("搜索结果", func() bool { txt, _ := a.SearchSummary(); return !a.Ws.Search.Running && strings.Contains(txt, "1") })
 	accessCheck(t, tt, "搜索结果")
 
 	a.OpenPalette("")
@@ -350,10 +350,10 @@ func TestAccessLabels(t *testing.T) {
 
 	a.Ask("丢弃改动？", "README.md 的改动会丢掉。", "丢弃", func() {})
 	accessCheck(t, tt, "确认框")
-	a.ConfirmOpen = false
+	a.Ws.ConfirmOpen = false
 	a.Exec("git.newBranch")
 	accessCheck(t, tt, "新建分支框")
-	a.Branch = app.BranchDialog{}
+	a.Ws.Branch = app.BranchDialog{}
 
 	// 侧栏的大纲、编不回原样的 GB18030 文件的只读条（Big5 能编辑，没有条了）
 	a.UseRepo(r)
@@ -403,18 +403,18 @@ func TestAccessLabels(t *testing.T) {
 	wait("语言服务器就绪", func() bool { tt.Frame(); return shown(tt, ready) })
 	accessCheck(t, tt, "状态栏的语言服务器")
 	mustClick(t, tt, ready)
-	if !a.Menu.IsOpen() {
+	if !a.Ws.Menu.IsOpen() {
 		t.Fatal("语言服务器那一项没开菜单")
 	}
 	accessCheck(t, tt, "语言服务器菜单")
-	a.Menu.Close()
+	a.Ws.Menu.Close()
 	tt.Frame()
 
 	// 语言服务器的补全列表（种类记号、旁边的文档）和签名帮助卡片一起开着；状态栏报进度时的那一项
 	sd.EdTip = nil // 关掉上面的悬停提示
 	sd.Buf.Edit(text.Edit{Start: sd.Buf.Len(), End: sd.Buf.Len(), Text: sigSrcGed + "\nfunc use() {\n\t\n}\n"})
 	uitest.Select(sd, sd.Buf.Len()-3, sd.Buf.Len()-3)
-	a.FocusDoc = true
+	a.Ws.FocusDoc = true
 	wait("键盘给 src/a.go", func() bool { tt.Frame(); return sd.UsingEd() && sd.Ed.Focused() })
 	for _, s := range []string{"add", "(", "1", ",", " "} {
 		tt.Type(s)
@@ -453,9 +453,9 @@ func TestAccessLabels(t *testing.T) {
 	at := strings.Index(uitest.Text(sd), "func add") + len("func a")
 	uitest.Select(sd, at, at)
 	a.Exec("editor.rename")
-	wait("问新名字", func() bool { tt.Frame(); return a.Palette.Open && a.Palette.Mode() == app.PaletteRename })
+	wait("问新名字", func() bool { tt.Frame(); return a.Ws.Palette.Open && a.Ws.Palette.Mode() == app.PaletteRename })
 	accessCheck(t, tt, "改名的输入框")
-	a.Palette.Text = "plus"
+	a.Ws.Palette.Text = "plus"
 	a.UpdatePalette()
 	a.AcceptPalette(0)
 	wait("重构预览", func() bool {
@@ -475,7 +475,7 @@ func TestAccessLabels(t *testing.T) {
 	a.Exec("editor.codeAction")
 	wait("代码操作列表", func() bool {
 		tt.Frame()
-		return a.Palette.Open && a.Palette.Mode() == app.PaletteCodeAction && shown(tt, lsptest.DisabledReason)
+		return a.Ws.Palette.Open && a.Ws.Palette.Mode() == app.PaletteCodeAction && shown(tt, lsptest.DisabledReason)
 	})
 	accessCheck(t, tt, "代码操作列表")
 	a.ClosePalette()
@@ -492,11 +492,11 @@ func TestAccessLabels(t *testing.T) {
 	wait("两个语言服务器就绪", func() bool { tt.Frame(); return shown(tt, both) })
 	accessCheck(t, tt, "状态栏的两个语言服务器")
 	mustClick(t, tt, both)
-	if !a.Menu.IsOpen() || !slices.Contains(shownMenu(t, tt), i18n.Tf("停止 %s", "ty, ruff")) {
+	if !a.Ws.Menu.IsOpen() || !slices.Contains(shownMenu(t, tt), i18n.Tf("停止 %s", "ty, ruff")) {
 		t.Fatal("两个语言服务器那一项的菜单")
 	}
 	accessCheck(t, tt, "两个语言服务器的菜单")
-	a.Menu.Close()
+	a.Ws.Menu.Close()
 	a.OpenFile(r, "src/a.go", true)
 	tt.Frame()
 
@@ -506,7 +506,7 @@ func TestAccessLabels(t *testing.T) {
 	if err := a.AddRepoDir(plain); err != nil {
 		t.Fatal(err)
 	}
-	pr := a.Repos[len(a.Repos)-1]
+	pr := a.Ws.Repos[len(a.Ws.Repos)-1]
 	wait("普通文件夹", func() bool { return pr.Loaded && pr.Plain && !pr.Loading })
 	a.UseRepo(pr)
 	a.SetHistAll(false)

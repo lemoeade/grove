@@ -133,13 +133,13 @@ func TestSearchEditor(t *testing.T) {
 	r.Commit("初始")
 	a, wait := newTestApp(t, testutil.Workspace(t, r.Root))
 	searchFor(t, a, wait, search.Query{Text: "foo"})
-	a.DismissFile(matchAt(t, &a.Search, "b.txt", 1, 0))
-	if !a.Search.CanOpenSearchEditor() {
+	a.DismissFile(matchAt(t, &a.Ws.Search, "b.txt", 1, 0))
+	if !a.Ws.Search.CanOpenSearchEditor() {
 		t.Fatal("开不了")
 	}
 	a.OpenSearchEditor()
 	d := a.CurrentDoc()
-	if d == nil || d.Kind != docs.SearchDoc || d.Title != "搜索: foo" || !d.Pinned || !a.FocusDoc {
+	if d == nil || d.Kind != docs.SearchDoc || d.Title != "搜索: foo" || !d.Pinned || !a.Ws.FocusDoc {
 		t.Fatalf("标签 %+v", d)
 	}
 	wait("生成", func() bool { return d.Buf != nil && !d.Loading })
@@ -170,7 +170,7 @@ func TestSearchEditor(t *testing.T) {
 	// 上下文 0 行：重写，记在窗口上
 	a.SetSearchLines(d, 0)
 	wait("重写", func() bool { return strings.Count(d.Buf.String(), "\n") == 5 })
-	if a.Search.EditorLines != 0 || !strings.HasSuffix(d.Buf.String(), "  2: two foo\n  ⋯\n  7: seven foo") {
+	if a.Ws.Search.EditorLines != 0 || !strings.HasSuffix(d.Buf.String(), "  2: two foo\n  ⋯\n  7: seven foo") {
 		t.Errorf("0 行：%q", d.Buf.String())
 	}
 
@@ -194,9 +194,9 @@ func TestSearchEditor(t *testing.T) {
 	}
 
 	// 关了不进 ⇧⌘T
-	closed := len(a.closed)
+	closed := len(a.Ws.closed)
 	a.RemoveDoc(d)
-	if len(a.closed) != closed {
+	if len(a.Ws.closed) != closed {
 		t.Error("搜索编辑器进了最近关闭")
 	}
 	if _, ok := sessionTab(d); ok {
@@ -210,20 +210,22 @@ func TestSearchToEditor(t *testing.T) {
 	r.Write("a.txt", "alpha\nbeta\n")
 	r.Commit("初始")
 	a, wait := newTestApp(t, testutil.Workspace(t, r.Root))
-	a.Search.Query.Text = "beta"
+	a.Ws.Search.Query.Text = "beta"
 	a.SearchEdited()
 	a.SearchToEditor()
 	wait("开", func() bool { d := a.CurrentDoc(); return d != nil && d.Kind == docs.SearchDoc && d.Buf != nil })
 	if d := a.CurrentDoc(); d.Title != "搜索: beta" || !strings.Contains(d.Buf.String(), "  2: beta") {
 		t.Fatalf("%s：%q", d.Title, d.Buf.String())
 	}
-	if len(a.Shared.SearchHistory) == 0 || a.Shared.SearchHistory[0].Text != "beta" {
+	if len(a.W.Shared.SearchHistory) == 0 || a.W.Shared.SearchHistory[0].Text != "beta" {
 		t.Error("没记进最近搜索")
 	}
-	a.Search.Query.Text, a.Toast = "nothing-here", ""
+	a.Ws.Search.Query.Text, a.Ws.Toast = "nothing-here", ""
 	a.SearchToEditor()
-	wait("搜完", func() bool { return a.Search.Done && !a.Search.Running && a.Search.resQ.Text == "nothing-here" })
-	if a.Toast == "" || a.CurrentDoc().Title != "搜索: beta" {
-		t.Errorf("没有结果还开了：%q %s", a.Toast, a.CurrentDoc().Title)
+	wait("搜完", func() bool {
+		return a.Ws.Search.Done && !a.Ws.Search.Running && a.Ws.Search.resQ.Text == "nothing-here"
+	})
+	if a.Ws.Toast == "" || a.CurrentDoc().Title != "搜索: beta" {
+		t.Errorf("没有结果还开了：%q %s", a.Ws.Toast, a.CurrentDoc().Title)
 	}
 }

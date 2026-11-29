@@ -34,29 +34,29 @@ func wsMenu(a *app.App, m menu) {
 			a.OpenWorkspace(p)
 		}
 	}
-	if m.Item(i18n.T("清除最近工作区")).Disabled(len(a.Shared.RecentWs) == 0).Chosen() {
+	if m.Item(i18n.T("清除最近工作区")).Disabled(len(a.W.Shared.RecentWs) == 0).Chosen() {
 		a.ClearRecentWs()
 	}
 	m.Separator()
-	none := a.WsPath == "" // 空工作区
+	none := a.Ws.WsPath == "" // 空工作区
 	if shortcut(m.Item(i18n.T("添加仓库…")), "repo.add").Disabled(none).Chosen() {
 		a.ChooseRepoDir()
 	}
 	if m.Item(i18n.T("克隆仓库…")).Chosen() { // 空工作区也能：克隆完当工作区打开
 		a.OpenClone()
 	}
-	if m.Item(i18n.T("显示移除的工作区仓库")).Disabled(none || len(a.Hidden) == 0).Chosen() {
+	if m.Item(i18n.T("显示移除的工作区仓库")).Disabled(none || len(a.Ws.Hidden) == 0).Chosen() {
 		a.ShowAllRepos()
 	}
-	if m.Item(i18n.T("刷新所有仓库")).Disabled(len(a.Repos) == 0).Chosen() {
+	if m.Item(i18n.T("刷新所有仓库")).Disabled(len(a.Ws.Repos) == 0).Chosen() {
 		a.Exec("git.refresh")
 	}
 	m.Separator()
 	if m.Item(i18n.T("在 Finder 中显示工作区文件")).Disabled(none).Chosen() {
-		a.InFinder(a.WsPath)
+		a.W.InFinder(a.Ws.WsPath)
 	}
 	if m.Item(i18n.T("复制工作区文件路径")).Disabled(none).Chosen() {
-		a.Proc.CopyText(a.WsPath)
+		a.W.Proc.CopyText(a.Ws.WsPath)
 	}
 }
 
@@ -350,8 +350,8 @@ func remoteItems(a *app.App, m menu, r *app.Repo) {
 			m.Separator()
 		}
 		if m.Item(rm.Name + "  " + rm.URL).Chosen() {
-			a.Proc.CopyText(rm.URL)
-			a.Toast = i18n.Tf("已复制 %s 的地址", rm.Name)
+			a.W.Proc.CopyText(rm.URL)
+			a.Ws.Toast = i18n.Tf("已复制 %s 的地址", rm.Name)
 		}
 		if m.Item(i18n.Tf("抓取 %s", rm.Name)).Chosen() {
 			a.FetchRemote(r, rm.Name)
@@ -385,10 +385,10 @@ func repoMenu(a *app.App, m menu, r *app.Repo, tree bool) {
 		a.SearchIn(r, "")
 	}
 	if m.Item(i18n.T("在 Finder 中显示")).Chosen() {
-		a.InFinder(r.Root)
+		a.W.InFinder(r.Root)
 	}
 	if m.Item(i18n.T("复制路径")).Chosen() {
-		a.Proc.CopyText(r.Root)
+		a.W.Proc.CopyText(r.Root)
 	}
 	if !r.Plain {
 		m.Separator()
@@ -415,14 +415,14 @@ func repoMenu(a *app.App, m menu, r *app.Repo, tree bool) {
 			a.NewWorktree(r)
 		}
 	}
-	if tree && shortcut(m.Item(i18n.T("粘贴")), "tree.paste").Disabled(len(a.TreeClip) == 0).Chosen() {
+	if tree && shortcut(m.Item(i18n.T("粘贴")), "tree.paste").Disabled(len(a.Ws.TreeClip) == 0).Chosen() {
 		a.PasteInto(r, "")
 	}
 	m.Separator()
 	m.Submenu(i18n.T("更多"), func(m menu) { repoMoreItems(a, m, r, tree) })
 	m.Separator()
 	if m.Item(i18n.T("从列表移除")).Danger().Chosen() {
-		a.RemoveReq = r
+		a.Ws.RemoveReq = r
 	}
 }
 
@@ -442,25 +442,25 @@ func repoMoreItems(a *app.App, m menu, r *app.Repo, tree bool) {
 		if m.Item(i18n.T("展开有改动的目录")).Disabled(!app.HasChanges(r)).Chosen() {
 			a.ExpandChanged(r)
 		}
-		if m.Item(i18n.T("收起其他仓库")).Disabled(len(a.Repos) < 2).Chosen() {
+		if m.Item(i18n.T("收起其他仓库")).Disabled(len(a.Ws.Repos) < 2).Chosen() {
 			a.CollapseOtherRepos(r)
 		}
 	}
 	// 和拖仓库行一样（MoveRepo）：只在同一组里挪，到头了灰着。键盘走法：文件树里光标停在仓库行上按 ⇧F10 / 菜单键，
 	// 在那一行下面打开 Grove 画的这份菜单（第一项高亮），↑↓ 挪到"更多"、→ 进去，再挪到上移 / 下移、回车
 	m.Separator()
-	i := slices.Index(a.Repos, r)
+	i := slices.Index(a.Ws.Repos, r)
 	if m.Item(i18n.T("上移")).Disabled(!a.CanMoveRepo(r, i-1)).Chosen() {
-		a.MoveReq = &app.RepoMove{Repo: r, To: i - 1}
+		a.Ws.MoveReq = &app.RepoMove{Repo: r, To: i - 1}
 	}
 	if m.Item(i18n.T("下移")).Disabled(!a.CanMoveRepo(r, i+1)).Chosen() {
-		a.MoveReq = &app.RepoMove{Repo: r, To: i + 1}
+		a.Ws.MoveReq = &app.RepoMove{Repo: r, To: i + 1}
 	}
 	if !r.Plain {
 		m.Separator()
 		m.Submenu(i18n.T("远程"), func(m menu) { remoteItems(a, m, r) })
 		m.Submenu(i18n.T("子模块"), func(m menu) { submoduleItems(a, m, r) })
-		if m.Item(i18n.T("显示被忽略的文件")).Checked(a.Shared.Settings.ShowIgnored).Chosen() {
+		if m.Item(i18n.T("显示被忽略的文件")).Checked(a.W.Shared.Settings.ShowIgnored).Chosen() {
 			a.ToggleShowIgnored()
 		}
 		if r.Linked && m.Item(i18n.T("打开主仓库")).Disabled(r.MainRoot == "").Chosen() {
@@ -544,13 +544,13 @@ func fileMenu(a *app.App, m menu, r *app.Repo, row files.Row) {
 	}
 	m.Separator()
 	if m.Item(i18n.T("在 Finder 中显示")).Chosen() {
-		a.InFinder(full)
+		a.W.InFinder(full)
 	}
 	if m.Item(i18n.T("复制路径")).Chosen() {
-		a.Proc.CopyText(full)
+		a.W.Proc.CopyText(full)
 	}
 	if m.Item(i18n.T("复制仓库内路径")).Chosen() {
-		a.Proc.CopyText(row.Path)
+		a.W.Proc.CopyText(row.Path)
 	}
 	m.Separator()
 	clipItems(a, m, tr, []app.TreeRow{tr})
@@ -636,10 +636,10 @@ func linkedMenu(a *app.App, m menu, r *app.Repo, row files.Row) {
 	}
 	m.Separator()
 	if m.Item(i18n.T("在 Finder 中显示")).Chosen() {
-		a.InFinder(full)
+		a.W.InFinder(full)
 	}
 	if m.Item(i18n.T("复制路径")).Chosen() {
-		a.Proc.CopyText(full)
+		a.W.Proc.CopyText(full)
 	}
 }
 
@@ -652,7 +652,7 @@ func clipItems(a *app.App, m menu, at app.TreeRow, rows []app.TreeRow) {
 	if shortcut(m.Item(copyLabel), "tree.copy").Chosen() {
 		a.CopyRows(rows)
 	}
-	if shortcut(m.Item(i18n.T("粘贴")), "tree.paste").Disabled(len(a.TreeClip) == 0).Chosen() {
+	if shortcut(m.Item(i18n.T("粘贴")), "tree.paste").Disabled(len(a.Ws.TreeClip) == 0).Chosen() {
 		a.PasteInto(at.Repo, app.PasteDir(at))
 	}
 	if shortcut(m.Item(dupLabel), "tree.duplicate").Chosen() {
@@ -702,7 +702,7 @@ func chosenMenu(a *app.App, m menu, at app.TreeRow, rows []app.TreeRow) {
 			a.RevealRows(rows)
 		}
 		if m.Item(i18n.Tn("复制 %d 个路径", n)).Chosen() {
-			a.Proc.CopyText(app.RowPaths(rows, false))
+			a.W.Proc.CopyText(app.RowPaths(rows, false))
 		}
 		return
 	}
@@ -719,10 +719,10 @@ func chosenMenu(a *app.App, m menu, at app.TreeRow, rows []app.TreeRow) {
 		a.RevealRows(rows)
 	}
 	if m.Item(i18n.Tn("复制 %d 个路径", n)).Chosen() {
-		a.Proc.CopyText(app.RowPaths(rows, false))
+		a.W.Proc.CopyText(app.RowPaths(rows, false))
 	}
 	if m.Item(i18n.Tn("复制 %d 个仓库内路径", n)).Chosen() {
-		a.Proc.CopyText(app.RowPaths(rows, true))
+		a.W.Proc.CopyText(app.RowPaths(rows, true))
 	}
 	m.Separator()
 	clipItems(a, m, at, rows)
@@ -755,10 +755,10 @@ func chosenChangeMenu(a *app.App, m menu, rows []app.ChangeRow) {
 		a.RevealChanges(rows)
 	}
 	if m.Item(i18n.Tn("复制 %d 个路径", n)).Chosen() {
-		a.Proc.CopyText(app.ChangePaths(rows, false))
+		a.W.Proc.CopyText(app.ChangePaths(rows, false))
 	}
 	if m.Item(i18n.Tn("复制 %d 个仓库内路径", n)).Chosen() {
-		a.Proc.CopyText(app.ChangePaths(rows, true))
+		a.W.Proc.CopyText(app.ChangePaths(rows, true))
 	}
 }
 
@@ -823,13 +823,13 @@ func changeMenu(a *app.App, m menu, r *app.Repo, ch git.Change) {
 		m.Separator()
 	}
 	if m.Item(i18n.T("在 Finder 中显示")).Chosen() {
-		a.InFinder(full)
+		a.W.InFinder(full)
 	}
 	if m.Item(i18n.T("复制路径")).Chosen() {
-		a.Proc.CopyText(full)
+		a.W.Proc.CopyText(full)
 	}
 	if m.Item(i18n.T("复制仓库内路径")).Chosen() {
-		a.Proc.CopyText(ch.Path)
+		a.W.Proc.CopyText(ch.Path)
 	}
 	m.Separator()
 	if m.Item(i18n.T("用默认应用打开")).Disabled(ch.Code == 'D').Chosen() {
@@ -861,10 +861,10 @@ func commitMenu(a *app.App, m menu, r *app.Repo, cm git.Commit) {
 		return true
 	}
 	if chosen(m.Item(i18n.T("复制提交哈希"))) {
-		a.Proc.CopyText(cm.Hash)
+		a.W.Proc.CopyText(cm.Hash)
 	}
 	if chosen(m.Item(i18n.Tf("复制短哈希 %s", cm.Short))) {
-		a.Proc.CopyText(cm.Short)
+		a.W.Proc.CopyText(cm.Short)
 	}
 	if w := a.WebOf(r); w.OK() && chosen(m.Item(i18n.Tf("在 %s 打开", w.Site())).Disabled(!r.Extra.Pushed(cm.Hash))) {
 		a.OpenWeb(w.Commit(cm.Hash))
@@ -874,7 +874,7 @@ func commitMenu(a *app.App, m menu, r *app.Repo, cm git.Commit) {
 		if cm.Body != "" {
 			msg += "\n\n" + cm.Body
 		}
-		a.Proc.CopyText(msg)
+		a.W.Proc.CopyText(msg)
 	}
 	m.Separator()
 	if chosen(m.Item(i18n.T("从这里新建分支…"))) {
@@ -947,7 +947,7 @@ func stashMenu(a *app.App, m menu, r *app.Repo, s git.Stash) {
 	}
 	m.Separator()
 	if m.Item(i18n.Tf("复制名字 %s", s.Ref)).Chosen() {
-		a.Proc.CopyText(s.Ref)
+		a.W.Proc.CopyText(s.Ref)
 	}
 }
 
@@ -1000,7 +1000,7 @@ func tabMenu(a *app.App, m menu, d *docs.Doc) {
 	}
 	if d.Kind == docs.File && a.RepoOf(d) != nil {
 		if m.Item(i18n.T("在文件树里显示")).Chosen() {
-			a.RevealReq = d
+			a.Ws.RevealReq = d
 		}
 	}
 	if d.Kind == docs.File && d.Snapshot == 0 {
@@ -1082,7 +1082,7 @@ func docFileItems(a *app.App, m menu, d *docs.Doc) {
 		if it.Chosen() {
 			a.ToggleDocBlame(d)
 		}
-		if d.Kind == docs.File && m.Item(i18n.T("显示行内 blame")).Checked(a.Shared.Settings.InlineBlame).Chosen() {
+		if d.Kind == docs.File && m.Item(i18n.T("显示行内 blame")).Checked(a.W.Shared.Settings.InlineBlame).Chosen() {
 			a.ToggleInlineBlame()
 		}
 	}
@@ -1144,19 +1144,19 @@ func pathItems(a *app.App, m menu, d *docs.Doc) {
 	}
 	m.Separator()
 	if m.Item(i18n.T("在 Finder 中显示")).Chosen() {
-		a.InFinder(d.Abs)
+		a.W.InFinder(d.Abs)
 	}
 	if u, ok := a.WebLines(d); u != "" && m.Item(i18n.Tf("在 %s 打开这几行", a.WebOf(a.RepoOf(d)).Site())).Disabled(!ok).Chosen() {
 		a.OpenWeb(u)
 	}
 	if m.Item(i18n.T("复制路径")).Chosen() {
-		a.Proc.CopyText(d.Abs)
+		a.W.Proc.CopyText(d.Abs)
 	}
 }
 
 // openWithDefault 用默认应用打开 path：经 a.ShowPath（测试里换掉），打不开的弹应用自己的提示。
 func openWithDefault(a *app.App, path string) {
-	if err := a.ShowPath(path); err != nil {
+	if err := a.W.ShowPath(path); err != nil {
 		a.Fail(i18n.T("打不开文件"), err)
 	}
 }

@@ -11,7 +11,7 @@ About windows, versions and auto-update.
 
 `app.App` holds all the state of one window. The UI reads that state every frame and changes it only through commands
 (`a.Exec(id)`) or `App` methods. Background goroutines never access `App` directly; they hand their results to
-`a.Update(func())` and the main thread applies them.
+`a.W.Update(func())` and the main thread applies them.
 
 #### Focus requests
 
@@ -29,8 +29,8 @@ focus". If two are set in the same frame, the widget drawn later gets the keyboa
 
 #### Switching workspaces
 
-`App` is two embedded parts, `type App struct{ *Window; *Workspace }`, and their fields are promoted (`a.Repos` is
-`a.Workspace.Repos`). Switching workspaces (`switchTo`, `app/workspaces.go`) closes the old workspace (terminals, watchers,
+`App` is two parts, `type App struct{ W *Window; Ws *Workspace }`, and every use names the part it reads (`a.Ws.Repos`,
+`a.W.Update`), so a field's lifetime shows at the call site (nothing is promoted; the arch metric `app/embeds` is 0). Switching workspaces (`switchTo`, `app/workspaces.go`) closes the old workspace (terminals, watchers,
 running git commands, debounce timers), builds a new `Workspace` with `newApp` in the same `Window` and swaps the pointer.
 
 - `Window` holds what belongs to the window and survives the switch: the window itself (`Win`, `Update`, `HasMenu`,
@@ -44,13 +44,13 @@ running git commands, debounce timers), builds a new `Workspace` with `newApp` i
   `LSPSignatureTimeout`, `LSPActionGrace`, `FormatTimeout`, `LintTimeout`), delays (`LoadingDelay`, `QuickLoad`,
   `BigReloadGap`, `ExcludeDelay`, `AllOpenWait`, `RestoreGap`), caps (`TermHistCap`, `TermHistMax`, `MaxIndexSymbols`)
   and the replaceable lookups `LSPSpecs` / `LsFiles`. `app.System` is the real one (main fills `TermdLog` and `Updates` before
-  the first window); each window gets a copy when it is created. A test changes its own `a.Proc`, or `app.System` before
+  the first window); each window gets a copy when it is created. A test changes its own `a.W.Proc`, or `app.System` before
   it creates the App (the LSP hub and termd are built from the first window's copy). Both test packages' `TestMain`
   start from `app.System.Offline()`: an in-process clipboard, no-op file copy, no network.
 - Everything else is in `Workspace` and starts fresh. `switchTo` still carries the command palette history
   (`Palette.History`) and the process-wide language server hub (`lsps.own`). `Close` cancels the old `Workspace`'s ctx.
 - A background task saves `up := a.Update` before it starts, applies its result through `up`, and checks that what it
-  belongs to is still alive: `wsScope(a)` / `repoScope(a, r)` (a `core.Scope`: workspace or repository ctx plus `a.Update`; `keepScope(a)` has no ctx)
+  belongs to is still alive: `wsScope(a)` / `repoScope(a, r)` (a `core.Scope`: workspace or repository ctx plus `a.W.Update`; `keepScope(a)` has no ctx)
   and `Alive()`, or `core.Go` / `core.GoLatest`, which drop the result themselves. For documents check `d.Gen.Is(gen)`
   (`docs.Doc.Gen` is a `core.Latest`; `switchTo` cancels it on every open document). Pane IDs (`lastPane`) live in `Window`
   so they stay unique across switches.

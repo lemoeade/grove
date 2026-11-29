@@ -58,7 +58,7 @@ func lspShotTester(t *testing.T, a *app.App, h int, dark bool) *wui.Tester {
 // lspShotLang 按 lang 设界面语言（写进设置：SettingsChanged 按设置重设语言）。
 func lspShotLang(a *app.App, tt *wui.Tester, lang string) {
 	if lang == "en" {
-		a.Shared.Settings.Lang = "en"
+		a.W.Shared.Settings.Lang = "en"
 	}
 	i18n.Set(lang)
 	a.ApplySettings()
@@ -90,17 +90,17 @@ func shotLSPSettings(t *testing.T, dir, lang string, dark bool) {
 	lspShotLang(a, tt, lang)
 	lspLoaded(a, wait)
 	t.Cleanup(func() { a.LSPManager().StopAll(time.Second) })
-	a.Shared.Settings.LangServers = map[string]workspace.LangServer{langserver.Gopls: {On: true}, langserver.TSServer: {On: true}}
+	a.W.Shared.Settings.LangServers = map[string]workspace.LangServer{langserver.Gopls: {On: true}, langserver.TSServer: {On: true}}
 	a.SettingsChanged()
 	if err := a.LSPAddCustom(langserver.Custom{Name: "zz", Command: "zzls --stdio", Exts: []string{".zz", ".h"}}, true); err != nil {
 		t.Fatal(err)
 	}
-	a.Toast = ""
+	a.Ws.Toast = ""
 	open := func(r *app.Repo, rel string) {
 		d := a.OpenFile(r, rel, true)
 		wait("读好 "+rel, func() bool { tt.Frame(); return uitest.Ready(d) })
 	}
-	for _, r := range a.Repos {
+	for _, r := range a.Ws.Repos {
 		open(r, "x.zz")
 	}
 	ra := a.RepoFor(alpha.Root)
@@ -169,7 +169,7 @@ func shotLSPFailed(t *testing.T, dir, lang string) {
 	lspShotLang(a, tt, lang)
 	lspLoaded(a, wait)
 	t.Cleanup(func() { a.LSPManager().StopAll(time.Second) })
-	a.Shared.Settings.LangServers = map[string]workspace.LangServer{langserver.Gopls: {On: true, Cmd: "gopls -rpc.tracee"}}
+	a.W.Shared.Settings.LangServers = map[string]workspace.LangServer{langserver.Gopls: {On: true, Cmd: "gopls -rpc.tracee"}}
 	a.SettingsChanged()
 	d := a.OpenFile(a.RepoFor(alpha.Root), "a.go", true)
 	wait("读好 a.go", func() bool { tt.Frame(); return uitest.Ready(d) })
@@ -193,7 +193,7 @@ func shotLSPRuff(t *testing.T, dir, lang string) {
 	lspShotLang(a, tt, lang)
 	lspLoaded(a, wait)
 	t.Cleanup(func() { a.LSPManager().StopAll(time.Second) })
-	a.Shared.Settings.LangServers = map[string]workspace.LangServer{langserver.TyServer: {On: true}, langserver.Ruff: {On: true}}
+	a.W.Shared.Settings.LangServers = map[string]workspace.LangServer{langserver.TyServer: {On: true}, langserver.Ruff: {On: true}}
 	a.SettingsChanged()
 	d := a.OpenFile(a.RepoFor(alpha.Root), "a.py", true)
 	wait("读好 a.py", func() bool { tt.Frame(); return uitest.Ready(d) })

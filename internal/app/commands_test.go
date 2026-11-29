@@ -123,8 +123,8 @@ func TestShortcutDoc(t *testing.T) {
 // TestMenuStructure：菜单栏按 应用 / 文件 / 编辑 / 视图 / Git / 仓库 / 窗口 排；仓库菜单显示仓库名。
 func TestMenuStructure(t *testing.T) {
 	a := Blank()
-	a.Repos = []*Repo{NewRepo("/x/alpha"), NewRepo("/x/beta")}
-	a.Lay.Sidebar = true
+	a.Ws.Repos = []*Repo{NewRepo("/x/alpha"), NewRepo("/x/beta")}
+	a.W.Lay.Sidebar = true
 	items := a.BuildMenu().Items()
 	var labels []string
 	for i, it := range items {
@@ -166,7 +166,7 @@ func TestMenuStructure(t *testing.T) {
 		t.Errorf("仓库菜单 = %q", repo)
 	}
 	sig := a.menuSignature()
-	a.Lay.Sidebar = false
+	a.W.Lay.Sidebar = false
 	if a.menuSignature() == sig {
 		t.Error("侧栏开关变了，菜单签名没变")
 	}
@@ -180,15 +180,15 @@ func TestRunKey(t *testing.T) {
 	if a.RunKey(full.Mods, full.Key) {
 		t.Error("没有标签时 ⌥⌘F 不该执行任何命令")
 	}
-	a.Docs = []*docs.Doc{{Kind: docs.Diff}}
+	a.Ws.Docs = []*docs.Doc{{Kind: docs.Diff}}
 	a.menuRun(full)
-	if !a.Lay.FullDiff {
+	if !a.W.Lay.FullDiff {
 		t.Error("Diff 标签上的菜单项没切全文 diff")
 	}
 	// 文件标签（还没读好，没有编辑器）：两个命令都不能用
-	a.Docs = []*docs.Doc{{Kind: docs.File}}
+	a.Ws.Docs = []*docs.Doc{{Kind: docs.File}}
 	a.menuRun(full)
-	if !a.Lay.FullDiff || a.CanRun(Find("edit.replace")) {
+	if !a.W.Lay.FullDiff || a.CanRun(Find("edit.replace")) {
 		t.Error("文件标签上 ⌥⌘F 不该切全文 diff；没读好的文件不能替换")
 	}
 }
@@ -204,7 +204,7 @@ func TestEditorCommands(t *testing.T) {
 	r.Write("big.txt", strings.Repeat("{\n}\n", MaxWholeTextBytes/4+1))
 	a, wait := newTestApp(t, testutil.Workspace(t, r.Root))
 	t.Cleanup(a.Close)
-	repo := a.Repos[0]
+	repo := a.Ws.Repos[0]
 
 	// 注册表：mygo 改名会被抓到；每条都有分组；Key 留 0
 	n := 0
@@ -264,16 +264,16 @@ func TestEditorCommands(t *testing.T) {
 	txt := d.Buf.String()
 
 	// 英文名搜得到，标题上不标字；分组写"编辑器 · 折叠"；从面板跑完键盘回到编辑器
-	p := &a.Palette
+	p := &a.Ws.Palette
 	a.OpenPalette(">foldAll")
 	a.UpdatePalette()
 	if len(p.Items) == 0 || p.Items[0].cmd != Find("editor.foldAll") || p.Items[0].Hits != nil || p.Items[0].Detail != "编辑器 · 折叠" {
 		t.Fatalf(">foldAll：%+v", p.Items)
 	}
-	a.FocusDoc = false
+	a.Ws.FocusDoc = false
 	a.AcceptPalette(0)
-	if p.Open || !a.FocusDoc || len(d.St.Folded()) < 2 {
-		t.Fatalf("全部折叠：open=%v focus=%v folded=%v", p.Open, a.FocusDoc, d.St.Folded())
+	if p.Open || !a.Ws.FocusDoc || len(d.St.Folded()) < 2 {
+		t.Fatalf("全部折叠：open=%v focus=%v folded=%v", p.Open, a.Ws.FocusDoc, d.St.Folded())
 	}
 	a.Exec("editor.unfoldAll")
 	if len(d.St.Folded()) != 0 {

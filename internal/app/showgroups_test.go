@@ -31,7 +31,7 @@ func TestGitBarGroupsSetting(t *testing.T) {
 	m.Git("stash", "-q") // 主仓库干净、有一条贮藏
 
 	a, wait := newTestApp(t, wsFile(t, "开关", m.Root))
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	a.RefreshAll(WhyOpen)
 	wait("读完", func() bool { return idle(r)() && len(r.Worktrees) > 0 && len(r.Extra.Stashes) == 1 })
 	a.StartWatching()
@@ -57,8 +57,8 @@ func TestGitBarGroupsSetting(t *testing.T) {
 	}
 	r.GitFold = FoldAuto
 	a.GoToWorktree(r, r.Worktrees[0])
-	if a.WtExp != nil || r.GitFold != FoldAuto || a.GitSel != -1 {
-		t.Errorf("关着时 GoToWorktree 不该留下状态：exp=%v fold=%v sel=%d", a.WtExp, r.GitFold, a.GitSel)
+	if a.Ws.WtExp != nil || r.GitFold != FoldAuto || a.Ws.GitSel != -1 {
+		t.Errorf("关着时 GoToWorktree 不该留下状态：exp=%v fold=%v sel=%d", a.Ws.WtExp, r.GitFold, a.Ws.GitSel)
 	}
 
 	showGroups(a)
@@ -72,12 +72,12 @@ func TestGitBarGroupsSetting(t *testing.T) {
 		t.Errorf("打开后领先的工作树该在\"需要你\"里：%+v", ns)
 	}
 	a.GoToWorktree(r, wtAt(t, r, feat))
-	if !a.WtExpanded(r, wtAt(t, r, feat)) || a.GitSel < 0 {
-		t.Fatalf("打开后 GoToWorktree 该展开、选中：exp=%v sel=%d", a.WtExp, a.GitSel)
+	if !a.WtExpanded(r, wtAt(t, r, feat)) || a.Ws.GitSel < 0 {
+		t.Fatalf("打开后 GoToWorktree 该展开、选中：exp=%v sel=%d", a.Ws.WtExp, a.Ws.GitSel)
 	}
 
 	// 关掉：收起展开着的工作树、停掉监听、扔掉状态；WtOpen 不清
-	a.Shared.Settings.ShowWorktrees = false
+	a.W.Shared.Settings.ShowWorktrees = false
 	a.SettingsChanged()
 	if r.GitOpen() {
 		t.Error("关掉后干净的仓库该收回去（自动展开不再算工作树）")
@@ -86,14 +86,14 @@ func TestGitBarGroupsSetting(t *testing.T) {
 	switch rows := a.GitRows(); {
 	case len(r.wtWatch) != 0 || r.WtInfo != nil:
 		t.Errorf("关掉后还在盯 / 留着状态：%v %v", r.wtWatch, r.WtInfo)
-	case a.WtExp != nil:
+	case a.Ws.WtExp != nil:
 		t.Error("关掉后展开着的工作树该收起")
 	case !r.WtOpen:
 		t.Error("关掉不该清会话里的 WtOpen")
 	case hasRow(rows, r, RowWorktrees) || !hasRow(rows, r, RowStashes):
 		t.Errorf("关掉工作树后只剩贮藏组：%+v", rows)
-	case a.GitSel >= 0 && a.GitSel < len(rows) && rows[a.GitSel].Kind == RowWorktree:
-		t.Errorf("选中还落在工作树行上：%d", a.GitSel)
+	case a.Ws.GitSel >= 0 && a.Ws.GitSel < len(rows) && rows[a.Ws.GitSel].Kind == RowWorktree:
+		t.Errorf("选中还落在工作树行上：%d", a.Ws.GitSel)
 	}
 }
 

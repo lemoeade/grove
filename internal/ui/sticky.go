@@ -30,7 +30,7 @@ const stickyScrollbar = 10
 
 // stickyOn：d 的编辑器要不要粘性滚动——设置开着、是文件标签、读好了、不是大文件和十六进制（Outline 再看语言和大小）。
 func stickyOn(a *app.App, d *docs.Doc) bool {
-	return !a.Shared.Settings.NoStickyScroll && d.Kind == docs.File && d.Buf != nil && !d.Big && !d.Hex
+	return !a.W.Shared.Settings.NoStickyScroll && d.Kind == docs.File && d.Buf != nil && !d.Big && !d.Hex
 }
 
 // stickyEditor 建带粘性滚动的编辑器（返回编辑器本身，好交键盘）：外面套一层 Row，编辑器撑满，叠层画在它上面。

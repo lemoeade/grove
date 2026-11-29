@@ -19,7 +19,7 @@ func TestPaletteWorkspaceSymbols(t *testing.T) {
 	two.Write("tool.py", "import os\n\ndef main(argv):\n    pass\n")
 	two.Commit("初始")
 	a, tt, wait := newUI(t, testutil.Workspace(t, one.Root, two.Root), "")
-	p := &a.Palette
+	p := &a.Ws.Palette
 
 	tt.Key(wui.Cmd, wui.KeyT)
 	tt.Frame()

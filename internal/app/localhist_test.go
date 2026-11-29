@@ -79,19 +79,19 @@ func TestLocalHistorySave(t *testing.T) {
 	check("全部保存", []string{"disk", "save", "disk", "save"}, []string{"原来的\n", "二\n", "外面改的\n", "三\n"})
 
 	tick(time.Minute)
-	a.Shared.Settings.AutoSave = "delay"
+	a.W.Shared.Settings.AutoSave = "delay"
 	d.Buf.Set("四\n")
 	a.AutoSaveTick()
-	a.autoVer[d] = autoSave{d.Buf.Version(), time.Now().Add(-AutoSaveDelay)}
+	a.Ws.autoVer[d] = autoSave{d.Buf.Version(), time.Now().Add(-AutoSaveDelay)}
 	a.AutoSaveTick()
 	if d.Modified() {
 		t.Fatal("自动保存没存")
 	}
 	check("自动保存", []string{"disk", "save", "disk", "save", "save"}, []string{"原来的\n", "二\n", "外面改的\n", "三\n", "四\n"})
-	a.Shared.Settings.AutoSave = ""
+	a.W.Shared.Settings.AutoSave = ""
 
 	// 格式化后保存：记的是格式化过的
-	s := &a.Shared.Settings
+	s := &a.W.Shared.Settings
 	s.FormatOnSave, s.Formatters = true, map[string]string{"Go": "tr a-z A-Z"}
 	g := a.OpenFile(r, "a.go", true)
 	wait("读 a.go", func() bool { return !g.Loading })
@@ -166,21 +166,21 @@ func TestLocalHistoryRows(t *testing.T) {
 
 	// 跟踪的文件走文件历史；未跟踪的、仓库外的是路径模式
 	a.ShowLocalHistory(abs)
-	if a.LocalHistPath != "" || r.Hist.Path != "f.txt" {
-		t.Errorf("跟踪的文件：%q %q", a.LocalHistPath, r.Hist.Path)
+	if a.Ws.LocalHistPath != "" || r.Hist.Path != "f.txt" {
+		t.Errorf("跟踪的文件：%q %q", a.Ws.LocalHistPath, r.Hist.Path)
 	}
 	a.RefreshRepo(r, WhyManual)
 	wait("读状态", func() bool { return idle(r)() && ChangedIn(r, "u.txt") == '?' })
 	u := filepath.Join(r0.Root, "u.txt")
 	s.Record(u, []byte("未跟踪\n"), history.WhyDisk)
 	a.ShowLocalHistory(u)
-	if a.LocalHistPath != u || len(a.LocalRows) != 1 || !a.Lay.RightBar {
-		t.Errorf("未跟踪的：%q %d", a.LocalHistPath, len(a.LocalRows))
+	if a.Ws.LocalHistPath != u || len(a.Ws.LocalRows) != 1 || !a.W.Lay.RightBar {
+		t.Errorf("未跟踪的：%q %d", a.Ws.LocalHistPath, len(a.Ws.LocalRows))
 	}
 	out := filepath.Join(t.TempDir(), "out.txt")
 	a.ShowLocalHistory(out)
-	if a.LocalHistPath != out || len(a.LocalRows) != 0 {
-		t.Errorf("仓库外的：%q %d", a.LocalHistPath, len(a.LocalRows))
+	if a.Ws.LocalHistPath != out || len(a.Ws.LocalRows) != 0 {
+		t.Errorf("仓库外的：%q %d", a.Ws.LocalHistPath, len(a.Ws.LocalRows))
 	}
 
 	// 改名跟着挪（路径模式开着的也换过去）
@@ -190,14 +190,14 @@ func TestLocalHistoryRows(t *testing.T) {
 	}
 	v := filepath.Join(r0.Root, "v.txt")
 	es := s.Load(v).Entries
-	if len(s.Load(u).Entries) != 0 || len(es) != 2 || es[1].Why != history.WhyRename || es[1].From != u || a.LocalHistPath != v {
-		t.Fatalf("改名后 %+v，路径模式 %q", es, a.LocalHistPath)
+	if len(s.Load(u).Entries) != 0 || len(es) != 2 || es[1].Why != history.WhyRename || es[1].From != u || a.Ws.LocalHistPath != v {
+		t.Fatalf("改名后 %+v，路径模式 %q", es, a.Ws.LocalHistPath)
 	}
 	if LocalTitle(es[1]) != "改名自 u.txt" {
 		t.Errorf("改名条的标题 %q", LocalTitle(es[1]))
 	}
 	a.ShowFileHistory(r, "f.txt", false)
-	if a.LocalHistPath != "" {
+	if a.Ws.LocalHistPath != "" {
 		t.Error("看文件历史时路径模式没退出")
 	}
 	wait("空闲", func() bool { return idle(r)() && !r.Hist.Loading })
@@ -230,8 +230,8 @@ func TestLocalHistoryRestore(t *testing.T) {
 	if fi, _ := os.Stat(abs); fi.Mode().Perm() != 0o600 {
 		t.Errorf("权限变成了 %v", fi.Mode().Perm())
 	}
-	if a.Toast != "已恢复到 "+stamp+" 的那一份（恢复前的留在本地历史里）" {
-		t.Errorf("toast %q", a.Toast)
+	if a.Ws.Toast != "已恢复到 "+stamp+" 的那一份（恢复前的留在本地历史里）" {
+		t.Errorf("toast %q", a.Ws.Toast)
 	}
 	wait("标签重读", func() bool { return !d.Loading && d.Buf.String() == "v1\n" })
 	whys, texts := localWhys(t, a, abs)
@@ -242,14 +242,14 @@ func TestLocalHistoryRestore(t *testing.T) {
 	// 有没保存的改动：先问，点了才恢复（磁盘上那份照样记）
 	d.Buf.Set("没存的\n")
 	a.RestoreLocal(abs, es[1])
-	if !a.ConfirmOpen || a.Confirm.Button != "恢复" || !strings.Contains(a.Confirm.Title, "r.txt 有没保存的改动") {
-		t.Fatalf("没先问：%+v", a.Confirm)
+	if !a.Ws.ConfirmOpen || a.Ws.Confirm.Button != "恢复" || !strings.Contains(a.Ws.Confirm.Title, "r.txt 有没保存的改动") {
+		t.Fatalf("没先问：%+v", a.Ws.Confirm)
 	}
 	if mustRead(t, abs) != "v1\n" {
 		t.Fatal("还没确认就恢复了")
 	}
-	a.ConfirmOpen = false
-	a.Confirm.Fn()
+	a.Ws.ConfirmOpen = false
+	a.Ws.Confirm.Fn()
 	wait("标签重读", func() bool { return !d.Loading && d.Buf.String() == "v2\n" && !d.Modified() })
 
 	// 比较标签：恢复到这一份；这一条删掉了的提示
@@ -273,8 +273,8 @@ func TestLocalHistoryRestore(t *testing.T) {
 	}
 	c.Snapshot = es[0].T
 	a.RestoreSnapshot(c)
-	if a.Toast != "这一条本地历史已经没有了" {
-		t.Errorf("删掉的那条：%q", a.Toast)
+	if a.Ws.Toast != "这一条本地历史已经没有了" {
+		t.Errorf("删掉的那条：%q", a.Ws.Toast)
 	}
 	wait("空闲", idle(r))
 }
@@ -314,24 +314,24 @@ func TestRestoreDeleted(t *testing.T) {
 
 	a.OpenPalette(">restore gone")
 	a.UpdatePalette()
-	if len(a.Palette.Items) != 1 {
-		t.Fatalf("面板里 %v", itemTexts(a.Palette.Items))
+	if len(a.Ws.Palette.Items) != 1 {
+		t.Fatalf("面板里 %v", itemTexts(a.Ws.Palette.Items))
 	}
-	a.AcceptPalette(a.Palette.Sel)
+	a.AcceptPalette(a.Ws.Palette.Sel)
 	if got := mustRead(t, gone); got != "新的\n" {
 		t.Fatalf("恢复后 %q", got)
 	}
-	if c := a.CurrentDoc(); c == nil || c.Abs != gone || a.Toast != "已恢复 gone.txt（"+LocalStamp(at)+" 的那一份）" {
-		t.Fatalf("没打开 / toast %q", a.Toast)
+	if c := a.CurrentDoc(); c == nil || c.Abs != gone || a.Ws.Toast != "已恢复 gone.txt（"+LocalStamp(at)+" 的那一份）" {
+		t.Fatalf("没打开 / toast %q", a.Ws.Toast)
 	}
 
 	// 原处又有了：先问
 	os.WriteFile(gone, []byte("又写了\n"), 0o644)
 	a.RestoreDeleted(gone)
-	if !a.ConfirmOpen || a.Confirm.Button != "覆盖" || mustRead(t, gone) != "又写了\n" {
-		t.Fatalf("没先问：%+v", a.Confirm)
+	if !a.Ws.ConfirmOpen || a.Ws.Confirm.Button != "覆盖" || mustRead(t, gone) != "又写了\n" {
+		t.Fatalf("没先问：%+v", a.Ws.Confirm)
 	}
-	a.ConfirmOpen = false
+	a.Ws.ConfirmOpen = false
 	wait("空闲", idle(r))
 }
 
@@ -349,7 +349,7 @@ func TestLocalHistoryExclude(t *testing.T) {
 	at := func(p string) string { return filepath.Join(r0.Root, p) }
 	for p, want := range map[string]bool{
 		at("a.txt"): true, at("x.log"): false, at("sub/y.log"): true, at(".git/config"): false, at("p.png"): false,
-		filepath.Join(a.StateDir, "state.json"): false, filepath.Join(t.TempDir(), "外面.txt"): true,
+		filepath.Join(a.W.StateDir, "state.json"): false, filepath.Join(t.TempDir(), "外面.txt"): true,
 	} {
 		if got := a.keepsHistory(p); got != want {
 			t.Errorf("keepsHistory(%s) = %v，要 %v", p, got, want)
@@ -366,7 +366,7 @@ func TestLocalHistoryExclude(t *testing.T) {
 		t.Errorf("太大的记了 %d 条", n)
 	}
 
-	a.Shared.Settings.NoLocalHistory = true
+	a.W.Shared.Settings.NoLocalHistory = true
 	d := a.OpenFile(r, "a.txt", true)
 	wait("读文件", func() bool { return !d.Loading })
 	d.Buf.Set("b\n")

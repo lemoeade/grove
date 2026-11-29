@@ -28,7 +28,7 @@ func TestModifiedCached(t *testing.T) {
 		t.Fatal(err)
 	}
 	a, tt, wait := newUI(t, ws, t.TempDir())
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	d := a.OpenFile(r, "big.go", true)

@@ -16,10 +16,10 @@ type credDlgKey struct{ q *app.CredReq }
 // credDialog 是 git / ssh 要凭据时的框（a.Cred[0]，app/askpass.go）：HTTPS 用户名 + 密码 / 令牌、只要密码、
 // SSH 密钥口令、确认主机指纹、认不出的提示各一种脸。都是提问的图标，右上角是发起命令的仓库；Esc / 取消 = 回不 ok。
 func credDialog(a *app.App, c *wui.Context) {
-	if len(a.Cred) == 0 {
+	if len(a.Ws.Cred) == 0 {
 		return
 	}
-	q := a.Cred[0]
+	q := a.Ws.Cred[0]
 	c = c.Key(credDlgKey{q})
 	t := c.Theme()
 	ready := app.CredReady(q)
@@ -107,7 +107,7 @@ func credDialog(a *app.App, c *wui.Context) {
 			submit()
 		}
 	})
-	if !open && len(a.Cred) > 0 && a.Cred[0] == q {
+	if !open && len(a.Ws.Cred) > 0 && a.Ws.Cred[0] == q {
 		a.AnswerCred(false)
 	}
 }

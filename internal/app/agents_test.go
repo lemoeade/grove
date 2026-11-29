@@ -42,12 +42,12 @@ func fakeTerm(t *testing.T, a *App, r *Repo, p *TermPane, pid int) {
 func TestWtAgent(t *testing.T) {
 	_, ws := testutil.TempRepo(t)
 	a, wait := newTestApp(t, ws)
-	a.agents = &agentPoller{quit: true} // 后台轮询不起：前台命令由测试给
-	r := a.Repos[0]
+	a.Ws.agents = &agentPoller{quit: true} // 后台轮询不起：前台命令由测试给
+	r := a.Ws.Repos[0]
 	a.RefreshRepo(r, WhyManual)
 	wait("读完状态", idle(r))
 	clock := time.Date(2026, 11, 4, 12, 0, 0, 0, time.UTC)
-	a.clock = func() time.Time { return clock }
+	a.W.clock = func() time.Time { return clock }
 
 	wtB := t.TempDir()
 	main := Worktree{Worktree: git.Worktree{Path: r.Root, Main: true}}
@@ -61,7 +61,7 @@ func TestWtAgent(t *testing.T) {
 	}
 	fakeTerm(t, a, r, p1, 900001)
 	fakeTerm(t, a, r, p2, 900002)
-	a.TermFocused = true // 键盘在第二个标签（p2）
+	a.Ws.TermFocused = true // 键盘在第二个标签（p2）
 
 	feed := func(p *TermPane, s string) {
 		p.Term.Feed([]byte(s))
@@ -134,7 +134,7 @@ func TestWtAgent(t *testing.T) {
 	if a.WtAgent(r, b).State != AgentNone {
 		t.Fatal("goose 不在名单里")
 	}
-	a.Shared.Settings.AgentNames = "amp, goose"
+	a.W.Shared.Settings.AgentNames = "amp, goose"
 	if a.WtAgent(r, b).State != AgentIdle {
 		t.Fatal("设置里加了 goose")
 	}
@@ -145,7 +145,7 @@ func TestWtAgent(t *testing.T) {
 	if s := a.WtAgent(r, b); s.State != AgentRunning || s.Pane != p2 {
 		t.Fatalf("运行中该压过空闲：%+v", s)
 	}
-	a.TermFocused = false
+	a.Ws.TermFocused = false
 	feed(p1, "\a")
 	if s := a.WtAgent(r, b); s.State != AgentWaiting || s.Pane != p1 {
 		t.Fatalf("等你该压过运行中：%+v", s)

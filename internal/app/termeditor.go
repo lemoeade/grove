@@ -34,8 +34,8 @@ func (a *App) MoveTermToEditor(r *Repo, tab *TermTab) {
 	if r.TermSel > i || r.TermSel >= len(r.Terms) {
 		r.TermSel = max(r.TermSel-1, 0)
 	}
-	if a.Rename.Tab == tab {
-		a.Rename = TermRename{}
+	if a.Ws.Rename.Tab == tab {
+		a.Ws.Rename = TermRename{}
 	}
 	tab.InEditor = true
 	r.EdTerms = append(r.EdTerms, tab)
@@ -52,8 +52,8 @@ func (a *App) MoveTermToBottom(d *docs.Doc) {
 	}
 	r.EdTerms = slices.DeleteFunc(r.EdTerms, func(t *TermTab) bool { return t == tab })
 	tab.InEditor = false
-	if a.Rename.Tab == tab {
-		a.Rename = TermRename{}
+	if a.Ws.Rename.Tab == tab {
+		a.Ws.Rename = TermRename{}
 	}
 	a.RemoveDoc(d) // 已经不在 EdTerms 里了：只关标签
 	r.Terms = append(r.Terms, tab)
@@ -68,8 +68,8 @@ func (a *App) TermTabOf(d *docs.Doc) (*Repo, *TermTab) {
 		return nil, nil
 	}
 	r := a.RepoFor(d.Root)
-	if r == nil && a.home != nil && a.home.Root == d.Root { // 空工作区时开的（家目录的终端不记进会话）
-		r = a.home
+	if r == nil && a.Ws.home != nil && a.Ws.home.Root == d.Root { // 空工作区时开的（家目录的终端不记进会话）
+		r = a.Ws.home
 	}
 	if r == nil {
 		return nil, nil
@@ -121,14 +121,14 @@ func (a *App) killEdTab(r *Repo, tab *TermTab) {
 	for _, p := range tab.Panes() {
 		a.killPane(p)
 	}
-	if a.Rename.Tab == tab {
-		a.Rename = TermRename{}
+	if a.Ws.Rename.Tab == tab {
+		a.Ws.Rename = TermRename{}
 	}
-	if a.edTab == tab {
-		a.edTab, a.edRepo = nil, nil
+	if a.Ws.edTab == tab {
+		a.Ws.edTab, a.Ws.edRepo = nil, nil
 	}
-	if a.FocusTab == tab {
-		a.FocusTerm, a.FocusTab = false, nil
+	if a.Ws.FocusTab == tab {
+		a.Ws.FocusTerm, a.Ws.FocusTab = false, nil
 	}
 	a.MarkDirty()
 }
@@ -175,7 +175,7 @@ func (a *App) restoreTermDoc(t workspace.Tab) *docs.Doc {
 // settleEdTerms 在重开标签之后把会话里记着、却没对上标签的编辑器区终端标签放回底栏（标签超了上限、布局丢了）：
 // 不然它的 shell 没地方画。
 func (a *App) settleEdTerms() {
-	for _, r := range a.Repos {
+	for _, r := range a.Ws.Repos {
 		if s := r.savedTerms; s != nil && slices.ContainsFunc(s.Tabs, func(t workspace.TermTab) bool { return t.InEditor }) {
 			a.initTerms(r)
 		}

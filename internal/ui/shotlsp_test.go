@@ -58,7 +58,7 @@ func shotLSP(t *testing.T, dir, lang string, cfg lsptest.Config, states ...strin
 	uiFakeLSP(t, cfg, langserver.Gopls)
 	a, tt, wait := newUI(t, ws, termState(t, false))
 	if lang == "en" {
-		a.Shared.Settings.Lang = "en"
+		a.W.Shared.Settings.Lang = "en"
 	}
 	tt.SetLocale(i18n.Locale())
 	tt.SetScale(2)

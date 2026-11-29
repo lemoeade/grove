@@ -24,10 +24,10 @@ import (
 
 // termHistRoot 是 <StateDir>/termhist；没有状态目录为空。
 func (a *App) termHistRoot() string {
-	if a.StateDir == "" {
+	if a.W.StateDir == "" {
 		return ""
 	}
-	return filepath.Join(a.StateDir, "termhist")
+	return filepath.Join(a.W.StateDir, "termhist")
 }
 
 // termHistDir 是这个工作区的回滚目录；空工作区（终端不记进会话）为空。
@@ -65,13 +65,13 @@ func (a *App) saveTermHist() {
 		return
 	}
 	start, n, size := time.Now(), 0, 0
-	for _, r := range a.Repos {
+	for _, r := range a.Ws.Repos {
 		for _, t := range r.allTerms() {
 			for _, p := range t.Panes() {
 				if p.Term == nil || p.conn != nil {
 					continue
 				}
-				h := trimHist(p.Term.History(), a.Proc.TermHistCap)
+				h := trimHist(p.Term.History(), a.W.Proc.TermHistCap)
 				if len(bytes.TrimSpace(h)) == 0 {
 					continue // 空的、全屏程序开着：留着上一次的（没有就不记）
 				}
@@ -109,7 +109,7 @@ func (a *App) takeHist(p *TermPane) []byte {
 	path := filepath.Join(dir, name)
 	defer os.Remove(path)
 	fi, err := os.Stat(path)
-	if err != nil || !fi.Mode().IsRegular() || fi.Size() > int64(a.Proc.TermHistCap)+4096 {
+	if err != nil || !fi.Mode().IsRegular() || fi.Size() > int64(a.W.Proc.TermHistCap)+4096 {
 		return nil
 	}
 	h, err := os.ReadFile(path)
@@ -159,7 +159,7 @@ func (a *App) gcTermHist() {
 	mine := a.sessionKey()
 	if mine != "" {
 		d := termHistKey(mine)
-		for _, r := range a.Repos {
+		for _, r := range a.Ws.Repos {
 			for _, t := range r.allTerms() {
 				for _, p := range t.Panes() {
 					if p.hist != "" {
@@ -172,9 +172,9 @@ func (a *App) gcTermHist() {
 			}
 		}
 	}
-	if a.Windows != nil { // 别的窗口排着没存的会话先存上，不然它刚开的终端的回滚文件会被当成没人要
-		for _, o := range a.Windows.Apps {
-			if o.saveQueued {
+	if a.W.Windows != nil { // 别的窗口排着没存的会话先存上，不然它刚开的终端的回滚文件会被当成没人要
+		for _, o := range a.W.Windows.Apps {
+			if o.W.saveQueued {
 				o.Flush()
 			}
 		}
@@ -221,12 +221,12 @@ func (a *App) gcTermHist() {
 			os.Remove(sub)
 		}
 	}
-	if total <= a.Proc.TermHistMax {
+	if total <= a.W.Proc.TermHistMax {
 		return
 	}
 	slices.SortFunc(files, func(x, y file) int { return x.mod.Compare(y.mod) })
 	for _, f := range files {
-		if total <= a.Proc.TermHistMax {
+		if total <= a.W.Proc.TermHistMax {
 			break
 		}
 		if err := os.Remove(f.path); err == nil || errors.Is(err, fs.ErrNotExist) {

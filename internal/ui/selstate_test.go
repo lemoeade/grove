@@ -25,9 +25,9 @@ func TestSelectedRowStates(t *testing.T) {
 	tt.SetScale(scale)
 	uitest.SetBottomBar(a, false)
 	uitest.SetRightBar(a, false)
-	a.Shared.Settings.Look, a.Shared.Settings.Backdrop = "grove", "flat" // 三档淡填充是 Grove 风格的；VS Code 风格照它的颜色（TestVSListSelection）
-	a.Shared.Settings.Accent = "blue"                                    // 量活动选中带不带强调色的色相；默认的黑没有色相（TestSoftFillsNeutral）
-	r := a.Repos[0]
+	a.W.Shared.Settings.Look, a.W.Shared.Settings.Backdrop = "grove", "flat" // 三档淡填充是 Grove 风格的；VS Code 风格照它的颜色（TestVSListSelection）
+	a.W.Shared.Settings.Accent = "blue"                                      // 量活动选中带不带强调色的色相；默认的黑没有色相（TestSoftFillsNeutral）
+	r := a.Ws.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
 	a.ShowSidebar(workspace.ModeFiles)
 	a.EnsureFiles(r)
@@ -35,7 +35,7 @@ func TestSelectedRowStates(t *testing.T) {
 	d := a.OpenFile(r, "main.go", true)
 	wait("读好", func() bool { return uitest.Ready(d) })
 	a.Reveal(r, "main.go")
-	wait("选中 main.go", func() bool { row, ok := a.TreeRowAt(a.FileSel); return ok && row.Path == "main.go" })
+	wait("选中 main.go", func() bool { row, ok := a.TreeRowAt(a.Ws.FileSel); return ok && row.Path == "main.go" })
 
 	// 行底色取行右边往里 20 pt：选中的 main.go、悬停的 util.go、什么都不是的 zz.txt
 	type px struct{ sel, hov, bg color.RGBA }
@@ -68,13 +68,13 @@ func TestSelectedRowStates(t *testing.T) {
 		b, _ := tt.Find("util.go")
 		tt.Move(b.X+b.W-20, b.Y+b.H/2)
 
-		a.FocusDoc = true // 点了编辑器
+		a.Ws.FocusDoc = true // 点了编辑器
 		tt.Frame()
 		in := sample()
 		if dir != "" {
 			writeShot(t, tt, dir, "tree-selection-inactive-"+theme+".png")
 		}
-		a.FocusTree = true // 点回树
+		a.Ws.FocusTree = true // 点回树
 		tt.Frame()
 		act := sample()
 		if dir != "" {

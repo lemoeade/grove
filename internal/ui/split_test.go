@@ -26,7 +26,7 @@ func groupTitles(a *app.App) [][]string {
 func TestEditorSplit(t *testing.T) {
 	_, ws := testutil.TempRepo(t)
 	a, tt, wait := newUI(t, ws, "")
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	readme := a.OpenFile(r, "README.md", true)
@@ -66,7 +66,7 @@ func TestEditorSplit(t *testing.T) {
 
 	// 拖回左边那组中间：一组
 	dragTo(t, tt, "标签 a.txt", "编辑 README.md", 0.5)
-	if a.Split() || !slices.Equal(titles(a.Docs), []string{"README.md", "a.txt"}) || a.CurrentDoc() != at {
+	if a.Split() || !slices.Equal(titles(a.Ws.Docs), []string{"README.md", "a.txt"}) || a.CurrentDoc() != at {
 		t.Fatalf("拖回中间：%q", groupTitles(a))
 	}
 
@@ -103,7 +103,7 @@ func TestEditorSplit(t *testing.T) {
 	tt.Key(wui.Cmd|wui.Alt, wui.KeyBackslash)
 	tt.Frame()
 	tt.Frame()
-	if got := groupTitles(a); len(got) != 3 || !slices.Equal(got[1], []string{"u.txt"}) || a.Ed.A.G != nil || a.Ed.A.Row {
+	if got := groupTitles(a); len(got) != 3 || !slices.Equal(got[1], []string{"u.txt"}) || a.Ws.Ed.A.G != nil || a.Ws.Ed.A.Row {
 		t.Fatalf("⌥⌘\\：%q", got)
 	}
 	top, _ := tt.Find("编辑 README.md")

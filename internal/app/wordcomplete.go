@@ -55,21 +55,21 @@ func (a *App) Complete(d *docs.Doc, req text.CompletionRequest) {
 	d.SnipOffer = offer
 	words := a.wordItems(d, req)
 	items := append(snips, words...)
-	a.words.offer = nil
+	a.Ws.words.offer = nil
 	defer a.lspComplete(d, req, items, len(snips)) // 语言服务器开着时再问它，回来合并（lspcomplete.go）
 	if len(items) == 0 {
 		return
 	}
 	start := req.Offset - len(req.Prefix)
 	if len(words) > 0 {
-		a.words.offer = &wordOffer{d: d, start: start, ver: d.Buf.Version(), cur: req.Offset, items: items}
+		a.Ws.words.offer = &wordOffer{d: d, start: start, ver: d.Buf.Version(), cur: req.Offset, items: items}
 	}
 	d.ShowCompletions(start, items)
 }
 
 // autoWords 是 d 敲字时就给词：设置开着、能改的代码文件（Markdown、纯文本这些只在 ⌃Space 时给）。
 func (a *App) autoWords(d *docs.Doc) bool {
-	if a.Shared.Settings.NoWordComplete || d.Buf.Language() == nil {
+	if a.W.Shared.Settings.NoWordComplete || d.Buf.Language() == nil {
 		return false
 	}
 	return !docs.IsProse(d.Name())
@@ -142,7 +142,7 @@ func (a *App) wordItems(d *docs.Doc, req text.CompletionRequest) []text.Completi
 
 	// 符号索引里同一仓库的（建过才用，不为补全去建）
 	if r, _ := a.repoOfPath(d.Abs); r != nil && fam != "" {
-		for abs, f := range a.syms.files {
+		for abs, f := range a.Ws.syms.files {
 			if f.r != r || open[abs] || langFamily(f.rel) != fam {
 				continue
 			}
@@ -160,12 +160,12 @@ func (a *App) wordItems(d *docs.Doc, req text.CompletionRequest) []text.Completi
 // CompleteTick 每帧（画编辑器前）跟上 d：给过词、光标往后打了字，打出来的正好是列表里的一个词时把它拿掉重给一遍
 // （回车就是换行，不是"接"一个一模一样的词）；拿完了列表就关。光标跑出那个词、换了行，这批作废。
 func (a *App) CompleteTick(d *docs.Doc) {
-	o := a.words.offer
+	o := a.Ws.words.offer
 	if o == nil || o.d != d {
 		return
 	}
 	if d.Buf == nil {
-		a.words.offer = nil
+		a.Ws.words.offer = nil
 		return
 	}
 	ver := d.Buf.Version()
@@ -174,12 +174,12 @@ func (a *App) CompleteTick(d *docs.Doc) {
 	}
 	cur, n := d.St.Cursor(), d.Buf.Len()
 	if cur < o.start || o.start > n || d.Buf.Pos(cur).Line != d.Buf.Pos(o.start).Line {
-		a.words.offer = nil
+		a.Ws.words.offer = nil
 		return
 	}
 	typed := d.Buf.Slice(o.start, cur)
 	if !isIdentText(typed) {
-		a.words.offer = nil
+		a.Ws.words.offer = nil
 		return
 	}
 	forward := cur > o.cur
@@ -224,7 +224,7 @@ func nearWords(b *text.Buffer, off, skip int) []string {
 // docWords 是别的开着的文件 d 里的词（不重复，按出现的先后），按内容版本记着；太大的不扫。
 func (a *App) docWords(d *docs.Doc) []string {
 	ver := d.Buf.Version()
-	if l, ok := a.words.docs[d]; ok && l.ver == ver {
+	if l, ok := a.Ws.words.docs[d]; ok && l.ver == ver {
 		return l.words
 	}
 	var words []string
@@ -237,22 +237,22 @@ func (a *App) docWords(d *docs.Doc) []string {
 			}
 		})
 	}
-	if a.words.docs == nil {
-		a.words.docs = map[*docs.Doc]wordList{}
+	if a.Ws.words.docs == nil {
+		a.Ws.words.docs = map[*docs.Doc]wordList{}
 	}
-	a.words.docs[d] = wordList{ver: ver, words: words}
+	a.Ws.words.docs[d] = wordList{ver: ver, words: words}
 	return words
 }
 
 // pruneWords 丢掉已经关了的标签记着的词。
 func (a *App) pruneWords(all []*docs.Doc) {
-	for d := range a.words.docs {
+	for d := range a.Ws.words.docs {
 		if !slices.Contains(all, d) {
-			delete(a.words.docs, d)
+			delete(a.Ws.words.docs, d)
 		}
 	}
-	if o := a.words.offer; o != nil && !slices.Contains(all, o.d) {
-		a.words.offer = nil
+	if o := a.Ws.words.offer; o != nil && !slices.Contains(all, o.d) {
+		a.Ws.words.offer = nil
 	}
 }
 

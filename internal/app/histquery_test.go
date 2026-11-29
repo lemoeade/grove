@@ -57,7 +57,7 @@ func TestHistSearchFields(t *testing.T) {
 	r := a.Current()
 	subjects := func(q string) []string {
 		t.Helper()
-		a.HistQuery = q
+		a.Ws.HistQuery = q
 		a.ReloadHistories()
 		if !r.Hist.Loading {
 			a.LoadHistory(r, true)
@@ -94,7 +94,7 @@ func TestHistSearchFields(t *testing.T) {
 	if got := subjects("after:2026-13-01 author:ada"); !slices.Equal(got, []string{"加 app"}) || !strings.Contains(a.HistQueryErr(), "2026-13-01") {
 		t.Errorf("写错的日期：%q，小字 %q", got, a.HistQueryErr())
 	}
-	a.HistQuery = "before:zzz"
+	a.Ws.HistQuery = "before:zzz"
 	if a.HistQueryErr() != "" {
 		t.Errorf("git 认之前就说了：%q", a.HistQueryErr())
 	}

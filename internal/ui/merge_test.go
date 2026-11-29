@@ -18,7 +18,7 @@ func mergeUI(t *testing.T, base, ours, theirs string) (*app.App, *app.Repo, *wui
 	t.Helper()
 	repo := testutil.ConflictRepo(t, "merge", "c.txt", base, ours, theirs)
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	a.Exec("view.git")
 	a.RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
@@ -102,8 +102,8 @@ func TestConflictRowOpensEditor(t *testing.T) {
 		t.Fatalf("单击冲突行应开文件，开的是 %v %q", d.Kind, d.Title)
 	}
 	mustText(t, tt, "第 1 / 1 处冲突")
-	if a.GitSel < 0 || a.GitRows()[a.GitSel].Change.Kind != git.Conflict {
-		t.Errorf("Git 栏的冲突行应还选着: %d", a.GitSel)
+	if a.Ws.GitSel < 0 || a.GitRows()[a.Ws.GitSel].Change.Kind != git.Conflict {
+		t.Errorf("Git 栏的冲突行应还选着: %d", a.Ws.GitSel)
 	}
 
 	tt.RightClickAt(x, y)

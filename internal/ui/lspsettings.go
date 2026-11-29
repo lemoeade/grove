@@ -241,7 +241,7 @@ func lspCaption(c *wui.Context, title, hint string) {
 func lspCommandInput(a *app.App, c *wui.Context, name string) {
 	def := lspDefaultCmd(name)
 	col := wui.Column(c.Key("cmd")).Gap(4)
-	buf := wui.Local(col, "cmd", func() string { return a.Shared.Settings.LangServers[name].Cmd })
+	buf := wui.Local(col, "cmd", func() string { return a.W.Shared.Settings.LangServers[name].Cmd })
 	focused := wui.Local(col, "focused", func() bool { return false })
 	col.Children(func() {
 		lspCaption(c, i18n.T("命令"), i18n.T("空着用内置的；回车生效"))
@@ -251,9 +251,9 @@ func lspCommandInput(a *app.App, c *wui.Context, name string) {
 		switch {
 		case x.Submitted(), *focused && !now:
 			a.LSPSetCommand(name, *buf)
-			*buf = a.Shared.Settings.LangServers[name].Cmd
+			*buf = a.W.Shared.Settings.LangServers[name].Cmd
 		case !now:
-			*buf = a.Shared.Settings.LangServers[name].Cmd // 别处改了（JSON、导入）跟着变
+			*buf = a.W.Shared.Settings.LangServers[name].Cmd // 别处改了（JSON、导入）跟着变
 		}
 		*focused = now
 	})
@@ -295,8 +295,8 @@ func lspStatusRow(a *app.App, c *wui.Context, in app.LSPServerInfo) {
 			wui.Row(c).Gap(6).AlignItems(wui.Center).MinWidth(0).Children(func() {
 				wui.Text(c, in.Install).Font(mono()).FontSize(11.5).TextColor(t.Text).Selectable().MinWidth(0)
 				if linkButton(c, i18n.T("复制"), i18n.T("复制安装命令，到终端里自己跑")).Label(i18n.Tf("复制 %s 的安装命令", name)).Clicked() {
-					a.Proc.CopyText(in.Install)
-					a.Toast = i18n.T("已复制安装命令")
+					a.W.Proc.CopyText(in.Install)
+					a.Ws.Toast = i18n.T("已复制安装命令")
 				}
 			})
 		}
@@ -458,7 +458,7 @@ var lspForms = map[string]*lspForm{}
 func lspFormOf(a *app.App, name string) *lspForm {
 	var cur langserver.Custom
 	if name != "" {
-		cur = a.Shared.Settings.LangServers[name].Custom(name)
+		cur = a.W.Shared.Settings.LangServers[name].Custom(name)
 	}
 	f := lspForms[name]
 	if f == nil {

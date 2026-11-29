@@ -81,7 +81,7 @@ func (v *mdView) sync(a *app.App, c *wui.Context, d *docs.Doc, el wui.Element) {
 		return
 	}
 	now := c.Now()
-	if v.pvSeen && abs64(L-v.pvTop) > 1e-3 && now.After(v.pvQuiet) && el.Hovered() && d.AnchorLine == 0 && !a.Shared.Settings.NoEditorSync {
+	if v.pvSeen && abs64(L-v.pvTop) > 1e-3 && now.After(v.pvQuiet) && el.Hovered() && d.AnchorLine == 0 && !a.W.Shared.Settings.NoEditorSync {
 		d.MDSource.ScrollToFrac(L)
 		v.srcTop = L
 		v.edQuiet = now.Add(mdSyncQuiet)
@@ -198,8 +198,8 @@ func (e *mdEnv) headingLink(c *wui.Context, doc *parser.Document, i int, r wui.R
 	}
 	gutter.Children(func() {
 		rowButton(c, iconLink, i18n.T("复制标题链接"), i18n.T("复制这个标题的链接，并滚到它"), func() {
-			a.Proc.CopyText(mdHeadingLink(d, slug))
-			a.Toast = i18n.T("已复制标题链接")
+			a.W.Proc.CopyText(mdHeadingLink(d, slug))
+			a.Ws.Toast = i18n.T("已复制标题链接")
 			d.Anchor = slug
 		})
 	})

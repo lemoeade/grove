@@ -18,8 +18,8 @@ func TestFormatUI(t *testing.T) {
 	repo.Write("a.go", "package a\n")
 	repo.Commit("base")
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
-	a.Shared.Settings.Shell = "/bin/sh"
-	d := a.OpenFile(a.Repos[0], "a.go", true)
+	a.W.Shared.Settings.Shell = "/bin/sh"
+	d := a.OpenFile(a.Ws.Repos[0], "a.go", true)
 	wait("读好", func() bool { return uitest.Ready(d) })
 	tt.Frame()
 
@@ -31,22 +31,22 @@ func TestFormatUI(t *testing.T) {
 	mustClick(t, st, "Go 的格式化命令")
 	st.Type("sleep 0.3; tr a-z A-Z")
 	st.Frame()
-	if got := a.Shared.Settings.Formatters["Go"]; got != "sleep 0.3; tr a-z A-Z" {
+	if got := a.W.Shared.Settings.Formatters["Go"]; got != "sleep 0.3; tr a-z A-Z" {
 		t.Fatalf("Go 的命令记成 %q", got)
 	}
 	mustClick(t, st, "选一种语言…")
 	mustClick(t, st, "Kotlin")
 	st.Frame()
-	if v, ok := a.Shared.Settings.Formatters["Kotlin"]; !ok || v != "" || !st.HasText("移除") {
+	if v, ok := a.W.Shared.Settings.Formatters["Kotlin"]; !ok || v != "" || !st.HasText("移除") {
 		t.Fatalf("加 Kotlin：%q %v", v, ok)
 	}
 	mustClick(t, st, "移除")
 	st.Frame()
-	if _, ok := a.Shared.Settings.Formatters["Kotlin"]; ok || st.HasText("移除") {
+	if _, ok := a.W.Shared.Settings.Formatters["Kotlin"]; ok || st.HasText("移除") {
 		t.Fatal("移除 Kotlin 没拿掉")
 	}
 
-	a.FocusDoc = true
+	a.Ws.FocusDoc = true
 	tt.Frame()
 	tt.Frame()
 	if !d.EditorFocused() {
@@ -69,7 +69,7 @@ func TestFormatUI(t *testing.T) {
 		t.Fatalf("吞多了：%q", uitest.Text(d))
 	}
 
-	a.Shared.Settings.Formatters["Go"] = "tr A-Z a-z"
+	a.W.Shared.Settings.Formatters["Go"] = "tr A-Z a-z"
 	lang, ok := tt.Find("语言 Go")
 	if !ok {
 		t.Fatal("状态栏没有语言")

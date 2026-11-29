@@ -20,7 +20,7 @@ func TestWhitespaceFaint(t *testing.T) {
 	root, ws := testutil.TempRepo(t)
 	os.WriteFile(filepath.Join(root, "tabs.go"), []byte("func a() {\n\tif x {\n\t\treturn\n\t}\n}\n"), 0o644)
 	a, tt, wait := newUI(t, ws, "")
-	d := a.OpenFile(a.Repos[0], "tabs.go", true)
+	d := a.OpenFile(a.Ws.Repos[0], "tabs.go", true)
 	wait("读好", func() bool { return uitest.Ready(d) })
 	uitest.Select(d, 0, d.Buf.Len())
 	var cols []wui.Color
@@ -55,7 +55,7 @@ func TestOccurrenceHighlight(t *testing.T) {
 	src := "foo := 1\nbar(foo)\nfoofoo foo_x Foo\nfoo\n"
 	os.WriteFile(filepath.Join(root, "occ.go"), []byte(src), 0o644)
 	a, tt, wait := newUI(t, ws, "")
-	d := a.OpenFile(a.Repos[0], "occ.go", true)
+	d := a.OpenFile(a.Ws.Repos[0], "occ.go", true)
 	wait("读好", func() bool { return uitest.Ready(d) })
 	st := &d.St
 	starts := func() []int {
@@ -169,7 +169,7 @@ func TestOccurrenceBigFile(t *testing.T) {
 	n := docs.StickyQuick/len(line) + 100
 	os.WriteFile(filepath.Join(root, "big.txt"), []byte(strings.Repeat(line, n)), 0o644)
 	a, tt, wait := newUI(t, ws, "")
-	d := a.OpenFile(a.Repos[0], "big.txt", true)
+	d := a.OpenFile(a.Ws.Repos[0], "big.txt", true)
 	wait("读好", func() bool { return uitest.Ready(d) })
 	st := &d.St
 	st.GoTo(text.Pos{Line: 0, Col: 1})

@@ -59,7 +59,7 @@ func (a *App) ContinueOngoing(r *Repo) {
 		return
 	}
 	if n := r.Status.Conflicts; n > 0 {
-		a.Toast = i18n.Tn("还有 %d 个文件有冲突", n)
+		a.Ws.Toast = i18n.Tn("还有 %d 个文件有冲突", n)
 		return
 	}
 	a.runStep(r, op.ContinueLabel(), op.ContinueArgs())
@@ -103,18 +103,18 @@ func (a *App) runStep(r *Repo, label string, args []string) {
 		switch {
 		case errors.Is(err, git.ErrCanceled):
 			a.Log(r, o.Cmd, canceledText(out, label, nil), true)
-			a.Toast = i18n.Tf("已取消：%s", label)
+			a.Ws.Toast = i18n.Tf("已取消：%s", label)
 		case err != nil && strings.Contains(out, "CONFLICT ("):
 			a.Log(r, o.Cmd, logText(out, nil), false)
-			a.Toast = i18n.T("继续了，又停在下一处冲突")
+			a.Ws.Toast = i18n.T("继续了，又停在下一处冲突")
 		case err != nil:
 			a.Log(r, o.Cmd, logText(out, err), true)
 			a.Fail(i18n.Tf("%s失败", label), skipHint(args, err))
 		default:
 			a.Log(r, o.Cmd, logText(out, nil), false)
-			a.Toast = i18n.Tf("%s完成", label)
+			a.Ws.Toast = i18n.Tf("%s完成", label)
 			if gitDir != "" && git.ReadOngoing(gitDir) != git.NoOp { // 停在了不是冲突的地方（edit、exec）；只看几个文件在不在
-				a.Toast = i18n.T("继续了，又停在下一处")
+				a.Ws.Toast = i18n.T("继续了，又停在下一处")
 			}
 		}
 	}

@@ -12,7 +12,7 @@ import (
 // 拆分了每组前面一个“第 N 组”。最多露 app.OpenEditorsMax 行，再多在这一段里滚。不拿键盘、不拖。
 func openEditors(a *app.App, c *wui.Context, tools bool) {
 	t := c.Theme()
-	open := !a.Lay.OpenEditorsFolded
+	open := !a.W.Lay.OpenEditorsFolded
 	rows := a.OpenEditorRows()
 	name := i18n.T("打开的编辑器")
 	wui.Row(c.Key("head")).Padding(0, 8, 2, 2).Gap(2).AlignItems(wui.Center).Shrink(0).Children(func() {
@@ -44,7 +44,7 @@ func openEditors(a *app.App, c *wui.Context, tools bool) {
 	if !open || len(rows) == 0 {
 		return
 	}
-	rowH := a.TreeRowH // 和文件树的行一样高（树还没画过的第一帧用估计的）
+	rowH := a.Ws.TreeRowH // 和文件树的行一样高（树还没画过的第一帧用估计的）
 	if rowH <= 0 {
 		rowH = treeRowH()
 	}

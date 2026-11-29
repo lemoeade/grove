@@ -21,7 +21,7 @@ func TestTermSplitRoundTrip(t *testing.T) {
 	}
 	state := t.TempDir()
 	a, wait := newTestAppIn(t, ws, state)
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	a.RefreshRepo(r, WhyManual)
 	wait("读完状态", idle(r))
 	a.SplitTerm(r, true)
@@ -48,7 +48,7 @@ func TestTermSplitRoundTrip(t *testing.T) {
 	}
 
 	b, wait2 := newTestAppIn(t, ws, state)
-	r2 := b.Repos[0]
+	r2 := b.Ws.Repos[0]
 	b.RefreshRepo(r2, WhyManual)
 	wait2("读完状态", idle(r2))
 	tabs := b.TermTabs(r2)
@@ -82,7 +82,7 @@ func TestTermHistGC(t *testing.T) {
 		t.Fatal(err)
 	}
 	a, wait := newTestAppIn(t, ws, state)
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	a.RefreshRepo(r, WhyManual)
 	wait("读完状态", idle(r))
 	hroot := filepath.Join(state, "termhist")
@@ -115,9 +115,9 @@ func TestTermHistGC(t *testing.T) {
 	}
 
 	// 上限：最老的那个（别的工作区的，一小时前）先删
-	old := a.Proc.TermHistMax
-	a.Proc.TermHistMax = 15
-	t.Cleanup(func() { a.Proc.TermHistMax = old })
+	old := a.W.Proc.TermHistMax
+	a.W.Proc.TermHistMax = 15
+	t.Cleanup(func() { a.W.Proc.TermHistMax = old })
 	write(mine, "5-1.vt", 10, time.Minute)
 	a.gcTermHist()
 	if !exists(kept) || exists(theirsKept) {

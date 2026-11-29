@@ -58,7 +58,7 @@ func queueMenu(a *app.App, m menu, r *app.Repo) {
 			}
 		}
 	}
-	if b := a.Batch; b != nil {
+	if b := a.Ws.Batch; b != nil {
 		m.Separator()
 		if m.Item(i18n.Tf("停止全部%s", b.Label)).Chosen() {
 			a.StopBatch()

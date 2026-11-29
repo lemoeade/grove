@@ -43,7 +43,7 @@ func TestTreeRowTip(t *testing.T) {
 	box := func(path string) wui.Rect {
 		t.Helper()
 		key := rowOf(path).Key()
-		for i, b := range a.TreeSpans {
+		for i, b := range a.Ws.TreeSpans {
 			if row, ok := a.TreeRowAt(i); ok && row.Key() == key {
 				return b
 			}
@@ -117,12 +117,12 @@ func TestTreeRowTip(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if a.FileChosen.Len() != 2 {
-		t.Errorf("b.txt 的提示盖着 c.txt 时 ⌘点 c.txt，没加选上：选中 %d 项", a.FileChosen.Len())
+	if a.Ws.FileChosen.Len() != 2 {
+		t.Errorf("b.txt 的提示盖着 c.txt 时 ⌘点 c.txt，没加选上：选中 %d 项", a.Ws.FileChosen.Len())
 	}
 
 	// 截断的名字：提示第一行是全名（名字本身也叫这个，所以比出提示前后多了几处）
-	a.Lay.SidebarW = 200
+	a.W.Lay.SidebarW = 200
 	tt.Frame()
 	tt.Frame()
 	hover(long)

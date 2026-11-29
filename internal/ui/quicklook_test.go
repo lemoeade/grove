@@ -23,11 +23,11 @@ func TestTreeQuickLook(t *testing.T) {
 	a, tt := k.a, k.tt
 	var seen []string
 	var fail error
-	a.Preview = func(p string) error {
+	a.W.Preview = func(p string) error {
 		seen = append(seen, p)
 		return fail
 	}
-	full := func(rel string) string { return filepath.Join(a.Repos[0].Root, filepath.FromSlash(rel)) }
+	full := func(rel string) string { return filepath.Join(a.Ws.Repos[0].Root, filepath.FromSlash(rel)) }
 	expect := func(what string, want ...string) {
 		t.Helper()
 		if !slices.Equal(seen, want) {
@@ -69,7 +69,7 @@ func TestTreeQuickLook(t *testing.T) {
 	space()
 	expect("输入名字时")
 	tt.Key(0, wui.KeyEscape)
-	k.wait("输入框收起", func() bool { return a.Edit == nil })
+	k.wait("输入框收起", func() bool { return a.Ws.Edit == nil })
 
 	// 右键 → 更多 → 快速查看
 	k.menu("b.txt", "更多", "快速查看")
@@ -80,7 +80,7 @@ func TestTreeQuickLook(t *testing.T) {
 	k.click(0, "a.txt")
 	space()
 	expect("打不开时", full("a.txt"))
-	if !a.AlertOpen || a.AlertTitle != "没法快速查看" {
-		t.Fatalf("打不开：alert=%v %q", a.AlertOpen, a.AlertTitle)
+	if !a.W.AlertOpen || a.W.AlertTitle != "没法快速查看" {
+		t.Fatalf("打不开：alert=%v %q", a.W.AlertOpen, a.W.AlertTitle)
 	}
 }

@@ -19,7 +19,7 @@ const (
 // palette 是快速打开 / 命令面板（⌘P、⇧⌘P、⌘K）：窗口上方居中的浮层，输入框加列表。
 // ↑ ↓ 选，回车或点一项执行，Esc 或点外面关掉。按输入的开头分哪几种模式、每项做什么见 app/palette.go。
 func palette(a *app.App, c *wui.Context) {
-	p := &a.Palette
+	p := &a.Ws.Palette
 	if !p.Open {
 		return
 	}
@@ -116,7 +116,7 @@ func paletteHeading(c *wui.Context, p *app.PaletteState) {
 // 不然键盘移走选中以后指针下面还剩一块灰，像选中了两行。指针位置拿 panel 的（不随列表滚），
 // 面板开在不动的指针下面、上下键、滚轮都不会把选中拽到指针那行。
 func paletteList(a *app.App, c *wui.Context, panel wui.Element) {
-	p := &a.Palette
+	p := &a.Ws.Palette
 	p.List.Selected = &p.Sel
 	p.List.Label = func(i int) string {
 		it := p.Items[i]
@@ -297,7 +297,7 @@ func actionRow(a *app.App, c *wui.Context, it app.PaletteItem, sel bool, text, m
 		pill(c, i18n.T("推荐"), t.Text, sel).Shrink(0) // 强调色可能是灰的（深色里看不清）：用正文色
 	}
 	wui.Spacer(c).Grow(1)
-	if a.Palette.Resolving(it) {
+	if a.Ws.Palette.Resolving(it) {
 		wui.Spinner(c)
 		return
 	}

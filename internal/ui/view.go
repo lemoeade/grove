@@ -34,8 +34,8 @@ func root(a *app.App, c *wui.Context) {
 	a.BindShortcuts(c)
 	a.SyncMenu()
 	a.AutoSaveTick()
-	a.TreeFocused = false // 文件树画出来时再写
-	a.TermFocused = false // 终端那一格画出来时再写（bottom.go 的 termPane，底栏和编辑器区的）
+	a.Ws.TreeFocused = false // 文件树画出来时再写
+	a.Ws.TermFocused = false // 终端那一格画出来时再写（bottom.go 的 termPane，底栏和编辑器区的）
 	wui.Column(c).Fill().Children(func() {
 		titleBar(a, c.Key("title"))
 		mid := wui.Row(c).Grow(1).MinHeight(0).AlignItems(wui.Stretch)
@@ -44,12 +44,12 @@ func root(a *app.App, c *wui.Context) {
 			mid.Draw(func(p *wui.Painter, r wui.Rect) { p.Fill(wui.Rect{X: r.X, Y: r.Y, W: r.W, H: 1}, line, 0) })
 		}
 		mid.Children(func() {
-			if a.Lay.Sidebar {
-				if a.Lay.SidebarW == 0 {
-					a.Lay.SidebarW = defaultSidebarW
+			if a.W.Lay.Sidebar {
+				if a.W.Lay.SidebarW == 0 {
+					a.W.Lay.SidebarW = defaultSidebarW
 				}
 				sidebar(a, c.Key("sidebar"))
-				resizer(c.Key("sideResize"), i18n.T("调整侧栏宽度"), true, true, &a.Lay.SidebarW, 160, 800, a.MarkDirty)
+				resizer(c.Key("sideResize"), i18n.T("调整侧栏宽度"), true, true, &a.W.Lay.SidebarW, 160, 800, a.MarkDirty)
 			}
 			center(a, c.Key("center"))
 		})
@@ -58,9 +58,9 @@ func root(a *app.App, c *wui.Context) {
 	gmenuView(a, c, chose) // Grove 画的菜单（右键、按钮的）
 	dialogs(a, c)
 	pending(a, c)
-	if a.Toast != "" {
-		c.Toast(a.Toast)
-		a.Toast = ""
+	if a.Ws.Toast != "" {
+		c.Toast(a.Ws.Toast)
+		a.Ws.Toast = ""
 	}
 	// 标题栏、侧栏、状态栏直接画在窗口底上，编辑器组、底栏、右栏是放在上面的卡片。窗口底默认是柔和底（底色上几团
 	// 淡淡的颜色），可以是纯色，或者通透（整个窗口是一块材质，Vibrancy；系统不给材质时是纯色）。
@@ -88,24 +88,24 @@ func center(a *app.App, c *wui.Context) {
 	if vscode() { // VS Code 风格：卡片贴着标题栏、窗口右边，不留缝
 		gap = 0
 	}
-	if !a.Lay.Sidebar {
+	if !a.W.Lay.Sidebar {
 		left = gap
 	}
 	row := wui.Row(c).Grow(1).MinWidth(0).AlignItems(wui.Stretch).Padding(gap, gap, 0, left)
 	// 禅模式：窗口够宽时编辑器组最宽 ZenWidth、放在中间，两边露出窗口底；面板都关着时，连按两下没人接的 Esc 退出
 	// （登记在叠层上：编辑器的取消、查找条、对话框先拿 Esc，见 app.ZenEsc）
-	zen := a.Zen && c.Root().Bounds().W >= app.ZenWidth+2*app.ZenMargin
+	zen := a.Ws.Zen && c.Root().Bounds().W >= app.ZenWidth+2*app.ZenMargin
 	if zen {
 		row.Justify(wui.Center)
 	}
-	if a.Zen && !a.Lay.Sidebar && !a.Lay.RightBar && !a.Lay.BottomBar && row.OverlayShortcut(0, wui.KeyEscape) {
+	if a.Ws.Zen && !a.W.Lay.Sidebar && !a.W.Lay.RightBar && !a.W.Lay.BottomBar && row.OverlayShortcut(0, wui.KeyEscape) {
 		a.ZenEsc(c.Now())
 	}
-	if !a.Lay.BottomBar {
-		a.BottomMax = false // 底栏不管怎么关的（换工作区之类），下次打开都是普通高度
+	if !a.W.Lay.BottomBar {
+		a.Ws.BottomMax = false // 底栏不管怎么关的（换工作区之类），下次打开都是普通高度
 	}
 	row.Children(func() {
-		right := a.Shared.Settings.TermDock == "right"
+		right := a.W.Shared.Settings.TermDock == "right"
 		maxed := a.BottomMaxed() // 底栏最大化：不画主区和它旁边的拖条，底栏占掉那块地方
 		if !(maxed && right) {
 			col := wui.Column(c).Grow(1).MinWidth(0).MinHeight(0).AlignItems(wui.Stretch)
@@ -116,31 +116,31 @@ func center(a *app.App, c *wui.Context) {
 				if !maxed {
 					mainArea(a, c.Key("main"))
 				}
-				if a.Lay.BottomBar && !right {
-					if a.Lay.BottomH == 0 {
-						a.Lay.BottomH = defaultBottomH
+				if a.W.Lay.BottomBar && !right {
+					if a.W.Lay.BottomH == 0 {
+						a.W.Lay.BottomH = defaultBottomH
 					}
 					if !maxed {
-						resizer(c.Key("bottomResize"), i18n.T("调整底栏高度"), false, false, &a.Lay.BottomH, 80, 1200, a.MarkDirty)
+						resizer(c.Key("bottomResize"), i18n.T("调整底栏高度"), false, false, &a.W.Lay.BottomH, 80, 1200, a.MarkDirty)
 					}
 					bottomBar(a, c.Key("bottom"))
 				}
 			})
 		}
-		if a.Lay.BottomBar && right { // 设置里把终端放在右边：底栏整个挪到主区右边
-			if a.Lay.TermW == 0 {
-				a.Lay.TermW = defaultTermW
+		if a.W.Lay.BottomBar && right { // 设置里把终端放在右边：底栏整个挪到主区右边
+			if a.W.Lay.TermW == 0 {
+				a.W.Lay.TermW = defaultTermW
 			}
 			if !maxed {
-				resizer(c.Key("termResize"), i18n.T("调整终端宽度"), true, false, &a.Lay.TermW, 240, 1200, a.MarkDirty)
+				resizer(c.Key("termResize"), i18n.T("调整终端宽度"), true, false, &a.W.Lay.TermW, 240, 1200, a.MarkDirty)
 			}
 			bottomBar(a, c.Key("bottom"))
 		}
-		if a.Lay.RightBar {
-			if a.Lay.RightW == 0 {
-				a.Lay.RightW = defaultRightW
+		if a.W.Lay.RightBar {
+			if a.W.Lay.RightW == 0 {
+				a.W.Lay.RightW = defaultRightW
 			}
-			resizer(c.Key("rightResize"), i18n.T("调整右栏宽度"), true, false, &a.Lay.RightW, 200, 900, a.MarkDirty)
+			resizer(c.Key("rightResize"), i18n.T("调整右栏宽度"), true, false, &a.W.Lay.RightW, 200, 900, a.MarkDirty)
 			rightBar(a, c.Key("right"))
 		}
 	})
@@ -148,20 +148,20 @@ func center(a *app.App, c *wui.Context) {
 
 // pending 处理菜单里选的、要等列表画完才能做的事（免得在列表的行循环里改列表）。
 func pending(a *app.App, c *wui.Context) {
-	if r := a.RemoveReq; r != nil {
-		a.RemoveReq = nil
+	if r := a.Ws.RemoveReq; r != nil {
+		a.Ws.RemoveReq = nil
 		a.RemoveRepo(r)
 		c.Invalidate()
 	}
-	if m := a.MoveReq; m != nil {
-		a.MoveReq = nil
+	if m := a.Ws.MoveReq; m != nil {
+		a.Ws.MoveReq = nil
 		a.MoveRepo(m.Repo, m.To)
 		c.Invalidate()
 	}
-	if d := a.RevealReq; d != nil {
-		a.RevealReq = nil
+	if d := a.Ws.RevealReq; d != nil {
+		a.Ws.RevealReq = nil
 		if r := a.RepoOf(d); r != nil {
-			for i, x := range a.Repos {
+			for i, x := range a.Ws.Repos {
 				if x == r {
 					a.SelectRepo(i)
 				}

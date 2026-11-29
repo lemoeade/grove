@@ -24,7 +24,7 @@ func TestBreadcrumbAndNav(t *testing.T) {
 		t.Fatal(err)
 	}
 	a, tt, wait := newUI(t, ws, "")
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	a.OpenFile(r, "README.md", true)
 	wait("README 打开", func() bool { d := a.CurrentDoc(); return d != nil && d.Buf != nil })
 	a.EnsureFiles(r)
@@ -53,12 +53,12 @@ func TestBreadcrumbAndNav(t *testing.T) {
 		t.Fatalf("%v；菜单=%q", err, tt.Menu())
 	}
 	tt.Frame()
-	if row, ok := a.TreeRowAt(a.FileSel); !ok || !row.Dir || row.Path != "docs" || !row.Open || !uitest.Sidebar(a) {
+	if row, ok := a.TreeRowAt(a.Ws.FileSel); !ok || !row.Dir || row.Path != "docs" || !row.Open || !uitest.Sidebar(a) {
 		t.Fatalf("目录段没在树里显示 docs：%+v sidebar=%v", row, uitest.Sidebar(a))
 	}
 	// 文件段：点了在树里选中这个文件
 	mustClick(t, tt, "位置 demo/docs/guide.md")
-	if row, _ := a.TreeRowAt(a.FileSel); row.Path != "docs/guide.md" || row.Dir {
+	if row, _ := a.TreeRowAt(a.Ws.FileSel); row.Path != "docs/guide.md" || row.Dir {
 		t.Fatalf("文件段没在树里选中它：%+v", row)
 	}
 
@@ -99,8 +99,8 @@ func TestBreadcrumbAndNav(t *testing.T) {
 	if hasLabel(tt, "位置 demo/x/y") || hasLabel(tt, "位置 demo/x/y/z") {
 		t.Fatalf("中间的目录没收起来：%q", tt.Texts())
 	}
-	a.LoadFiles(a.Repos[0])
-	wait("文件列表", func() bool { return a.Repos[0].Files.Dir("x/y/z") != nil })
+	a.LoadFiles(a.Ws.Repos[0])
+	wait("文件列表", func() bool { return a.Ws.Repos[0].Files.Dir("x/y/z") != nil })
 	mustClick(t, tt, "位置 省略的目录")
 	if menu := tt.Menu(); !slices.Equal(menu, []string{"y", "z"}) {
 		t.Fatalf("… 的菜单 %q", menu)
@@ -109,7 +109,7 @@ func TestBreadcrumbAndNav(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if row, _ := a.TreeRowAt(a.FileSel); !row.Holds("x/y/z") || !row.Dir { // x/y/z/w 合并成一行，选中那一行
+	if row, _ := a.TreeRowAt(a.Ws.FileSel); !row.Holds("x/y/z") || !row.Dir { // x/y/z/w 合并成一行，选中那一行
 		t.Fatalf("… → z → 在文件树里显示 选中的是 %+v", row)
 	}
 }

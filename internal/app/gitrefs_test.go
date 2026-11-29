@@ -53,11 +53,11 @@ func TestRenameBranch(t *testing.T) {
 	repo, bare := refsRepo(t)
 	a, r, wait := dailyApp(t, repo)
 	a.OpenRenameBranch(r)
-	if d := a.RefDlg; !d.Open || d.Kind != DlgRenameBranch || d.Old != "main" || d.Name != "main" {
+	if d := a.Ws.RefDlg; !d.Open || d.Kind != DlgRenameBranch || d.Old != "main" || d.Name != "main" {
 		t.Fatalf("改名对话框: %+v", d)
 	}
 	a.RenameBranch(r, "main", " trunk ")
-	wait("改名", func() bool { return idle(r)() && strings.Contains(a.Toast, "推送时会新建 origin/trunk") })
+	wait("改名", func() bool { return idle(r)() && strings.Contains(a.Ws.Toast, "推送时会新建 origin/trunk") })
 	b, ok := CurrentBranch(r)
 	if !ok || b.Name != "trunk" || b.Upstream != "" {
 		t.Fatalf("改名后当前分支 %+v", b)
@@ -68,13 +68,13 @@ func TestRenameBranch(t *testing.T) {
 		t.Errorf("远程分支 %q", got)
 	}
 	// 没上游的分支改名不多跑一步
-	a.Toast = ""
+	a.Ws.Toast = ""
 	a.RenameBranch(r, "feature", "feat")
 	wait("改名 feature", func() bool {
 		return idle(r)() && slices.ContainsFunc(r.Branches, func(b git.Branch) bool { return b.Name == "feat" })
 	})
-	if strings.Contains(a.Toast, "推送时会新建") {
-		t.Errorf("没上游也提示了: %q", a.Toast)
+	if strings.Contains(a.Ws.Toast, "推送时会新建") {
+		t.Errorf("没上游也提示了: %q", a.Ws.Toast)
 	}
 }
 
@@ -117,7 +117,7 @@ func TestDeleteBranch(t *testing.T) {
 	wait("删 pushed", func() bool {
 		return idle(r)() && !slices.ContainsFunc(r.Branches, func(b git.Branch) bool { return b.Name == "pushed" })
 	})
-	if a.ConfirmOpen {
+	if a.Ws.ConfirmOpen {
 		t.Fatal("推送过的不该再问强制删除")
 	}
 
@@ -163,7 +163,7 @@ func TestTags(t *testing.T) {
 	}
 
 	a.OpenNewTag(r, base.Short)
-	if d := a.RefDlg; d.Kind != DlgNewTag || d.From != base.Short {
+	if d := a.Ws.RefDlg; d.Kind != DlgNewTag || d.From != base.Short {
 		t.Fatalf("新建标签对话框: %+v", d)
 	}
 	a.NewTag(r, "v1", "  ", "")
@@ -206,7 +206,7 @@ func TestRemotes(t *testing.T) {
 	repo.Git("push", "-q", other, "feature:x")
 	a, r, wait := dailyApp(t, repo)
 	a.OpenAddRemote(r)
-	if d := a.RefDlg; d.Kind != DlgAddRemote || d.Name != "" || d.Prefilled {
+	if d := a.Ws.RefDlg; d.Kind != DlgAddRemote || d.Name != "" || d.Prefilled {
 		t.Fatalf("有 origin 时添加远程: %+v", d)
 	}
 
@@ -236,7 +236,7 @@ func TestRemotes(t *testing.T) {
 	}
 	wait("删 origin", func() bool { return idle(r)() && len(r.Extra.Remotes) == 0 })
 	a.OpenAddRemote(r)
-	if d := a.RefDlg; d.Name != "origin" || !d.Prefilled {
+	if d := a.Ws.RefDlg; d.Name != "origin" || !d.Prefilled {
 		t.Errorf("没有 origin 时添加远程: %+v", d)
 	}
 }

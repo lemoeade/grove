@@ -68,12 +68,12 @@ func (s *SearchState) CanOpenSearchEditor() bool {
 // OpenSearchEditor 把搜索页现在显示的结果（没排除的几处）开成搜索编辑器（摘要行的图标、表头右键、search.openInEditor）：
 // 同一个查询的标签已经开着就重写它。还没有结果、正在搜就等搜完再开。
 func (a *App) OpenSearchEditor() {
-	s := &a.Search
+	s := &a.Ws.Search
 	switch {
 	case s.Running && !s.Done:
 		s.toEditor = s.gen.Count()
 	case !s.CanOpenSearchEditor():
-		a.Toast = i18n.T("没有能打开的搜索结果")
+		a.Ws.Toast = i18n.T("没有能打开的搜索结果")
 	default:
 		a.openSearchEditor()
 	}
@@ -81,7 +81,7 @@ func (a *App) OpenSearchEditor() {
 
 // SearchToEditor 是搜索框里的 ⌥⏎：按框里的条件搜（框里的就是显示着的结果就不重搜），搜完开成搜索编辑器。
 func (a *App) SearchToEditor() {
-	s := &a.Search
+	s := &a.Ws.Search
 	switch {
 	case s.Query.Text == "":
 		return
@@ -98,9 +98,9 @@ func (a *App) SearchToEditor() {
 
 // openSearchEditor 照搜索页的结果开（或重写）搜索编辑器标签，键盘给它。
 func (a *App) openSearchEditor() {
-	s := &a.Search
+	s := &a.Ws.Search
 	if s.Res.Err != nil || len(s.Rows) == 0 {
-		a.Toast = i18n.T("没有能打开的搜索结果")
+		a.Ws.Toast = i18n.T("没有能打开的搜索结果")
 		return
 	}
 	res := s.Res
@@ -124,9 +124,9 @@ func (a *App) openSearchEditor() {
 	} else {
 		a.addDoc(d, true)
 	}
-	d.SearchSrc, d.SearchLines = src, a.Search.EditorLines
+	d.SearchSrc, d.SearchLines = src, a.Ws.Search.EditorLines
 	a.fillSearchDoc(d)
-	a.FocusDoc = true
+	a.Ws.FocusDoc = true
 }
 
 // searchDocTitle 是搜索编辑器标签的名字：搜索: foo（换行画成 ⏎，太长截到 40 个字）。
@@ -199,7 +199,7 @@ func (a *App) ResearchSearchDoc(d *docs.Doc) {
 	}
 	roots, gone := a.rootsIn(src.scope)
 	if gone {
-		a.Toast = i18n.Tf("%s 已经不在列表里了，改成搜全部", src.scope.Repo)
+		a.Ws.Toast = i18n.Tf("%s 已经不在列表里了，改成搜全部", src.scope.Repo)
 		src.scope = nil
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -210,7 +210,7 @@ func (a *App) ResearchSearchDoc(d *docs.Doc) {
 	if src.scope != nil {
 		scope = src.scope.Label()
 	}
-	up := a.Update
+	up := a.W.Update
 	// 不用 core.Go：回主线程之后还要在这个 goroutine 里收一次内存（FreeOSMemory 不能在主线程上跑）
 	core.Spawn(func() {
 		res := search.Search(ctx, roots, q)
@@ -235,7 +235,7 @@ func (a *App) ResearchSearchDoc(d *docs.Doc) {
 
 // SetSearchLines 是顶栏"上下文 N 行"菜单：记在窗口上（之后开的搜索编辑器也用它，不存设置），重写这个标签。
 func (a *App) SetSearchLines(d *docs.Doc, n int) {
-	a.Search.EditorLines = n
+	a.Ws.Search.EditorLines = n
 	if d.SearchLines == n {
 		return
 	}
@@ -251,7 +251,7 @@ func (a *App) OpenSearchHit(d *docs.Doc, offset int) {
 	}
 	r := a.RepoFor(h.Root)
 	if r == nil {
-		a.Toast = i18n.Tf("%s 已经不在列表里了", filepath.Base(h.Root))
+		a.Ws.Toast = i18n.Tf("%s 已经不在列表里了", filepath.Base(h.Root))
 		return
 	}
 	j := docs.Jump{Line: h.Line}

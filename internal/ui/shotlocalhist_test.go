@@ -61,7 +61,7 @@ func TestScreenshotLocalHistory(t *testing.T) {
 	a, tt, wait := newUI(t, ws, termState(t, false)) // 底栏关着、shell 是 /bin/sh
 	tt.SetScale(2)
 	tt.SetTitleBar(shotBar)
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
 	wait("git status", func() bool { return uitest.Idle(r)() && r.Status.DirFiles["drafts/"] != nil })
 

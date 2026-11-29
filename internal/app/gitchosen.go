@@ -25,9 +25,9 @@ func rowKey(rows []ChangeRow, i int) ChangeKey {
 
 // chooseGit 把选中换成第 i 行（应用自己选的：跟着当前标签、键盘跳过分组标题之后）；-1 清掉。
 func (a *App) chooseGit(rows []ChangeRow, i int) {
-	a.GitChosen.Clear()
+	a.Ws.GitChosen.Clear()
 	if i >= 0 && i < len(rows) {
-		a.GitChosen.Add(rows[i].Key())
+		a.Ws.GitChosen.Add(rows[i].Key())
 	}
 }
 
@@ -35,7 +35,7 @@ func (a *App) chooseGit(rows []ChangeRow, i int) {
 func (a *App) shownChosen(rows []ChangeRow) int {
 	n := 0
 	for _, cr := range rows {
-		if a.GitChosen.Has(cr.Key()) {
+		if a.Ws.GitChosen.Has(cr.Key()) {
 			n++
 		}
 	}
@@ -45,11 +45,11 @@ func (a *App) shownChosen(rows []ChangeRow) int {
 // ChosenChanges 是 Git 栏里选中的变更行（RowChange），按显示的顺序；收起的组里、已经不在了的不算。
 func (a *App) ChosenChanges() []ChangeRow {
 	var out []ChangeRow
-	if a.GitChosen.Len() == 0 {
+	if a.Ws.GitChosen.Len() == 0 {
 		return out
 	}
 	for _, cr := range a.GitRows() {
-		if cr.Kind == RowChange && a.GitChosen.Has(cr.Key()) {
+		if cr.Kind == RowChange && a.Ws.GitChosen.Has(cr.Key()) {
 			out = append(out, cr)
 		}
 	}
@@ -59,12 +59,12 @@ func (a *App) ChosenChanges() []ChangeRow {
 // MenuChanges 是变更行 cr 的右键菜单、行内的暂存 / 取消暂存 / 丢弃按钮作用于哪些行，见 actOn：
 // 它在两行以上的选中里就是选中的全部，不然只有它。
 func (a *App) MenuChanges(cr ChangeRow) []ChangeRow {
-	return actOn(cr, a.GitChosen.Has(cr.Key()), a.ChosenChanges)
+	return actOn(cr, a.Ws.GitChosen.Has(cr.Key()), a.ChosenChanges)
 }
 
 // ClearGitChosen 是 Git 栏里的 Esc：不再多选，选中回到当前标签那一行。
 func (a *App) ClearGitChosen() {
-	a.gitMulti = false
+	a.Ws.gitMulti = false
 	a.syncChangeSel()
 }
 
@@ -76,7 +76,7 @@ func (a *App) OpenDiffs(rows []ChangeRow) {
 		return
 	}
 	open := func() {
-		keys, cur := slices.Collect(a.GitChosen.All()), a.GitSel
+		keys, cur := slices.Collect(a.Ws.GitChosen.All()), a.Ws.GitSel
 		for _, cr := range rows {
 			if cr.Change.Kind == git.Conflict {
 				a.OpenConflict(cr.Repo, cr.Change, true)
@@ -86,12 +86,12 @@ func (a *App) OpenDiffs(rows []ChangeRow) {
 		}
 		a.UseRepo(rows[len(rows)-1].Repo)
 		if len(keys) > 1 { // 开标签时选中跟着当前标签收成了一行：放回去
-			a.GitChosen.Clear()
+			a.Ws.GitChosen.Clear()
 			for _, k := range keys {
-				a.GitChosen.Add(k)
+				a.Ws.GitChosen.Add(k)
 			}
-			a.GitSel, a.gitPrev = cur, cur
-			a.gitMulti, a.gitMultiDoc = true, a.CurrentDoc()
+			a.Ws.GitSel, a.Ws.gitPrev = cur, cur
+			a.Ws.gitMulti, a.Ws.gitMultiDoc = true, a.CurrentDoc()
 		}
 	}
 	if len(rows) > OpenAsk {
@@ -162,21 +162,21 @@ type gitAfter struct {
 // markGitAfter 在改动 r 里的 paths 之前记下 gitAfter；选中的行不是其中之一时不记。
 func (a *App) markGitAfter(r *Repo, paths []string) {
 	rows := a.GitRows()
-	sel := a.GitSel
+	sel := a.Ws.GitSel
 	if sel < 0 || sel >= len(rows) || rows[sel].Kind != RowChange || rows[sel].Repo != r || !slices.Contains(paths, rows[sel].Change.Path) {
 		return
 	}
 	after := gitAfter{set: true, at: sel}
 	near := func(d int) ChangeKey {
 		for i := nextStop(rows, sel, d); i >= 0; i = nextStop(rows, i, d) {
-			if k := rows[i].Key(); !a.GitChosen.Has(k) {
+			if k := rows[i].Key(); !a.Ws.GitChosen.Has(k) {
 				return k
 			}
 		}
 		return ChangeKey{}
 	}
 	after.next, after.prev = near(1), near(-1)
-	a.gitAfter = after
+	a.Ws.gitAfter = after
 }
 
 // pick 是状态重读后选中落到的行，没有为 -1。
@@ -209,8 +209,8 @@ func (a *App) KeyChanges() []ChangeRow {
 		return rows
 	}
 	rows := a.GitRows()
-	if a.GitSel >= 0 && a.GitSel < len(rows) && rows[a.GitSel].Kind == RowChange {
-		return rows[a.GitSel : a.GitSel+1 : a.GitSel+1]
+	if a.Ws.GitSel >= 0 && a.Ws.GitSel < len(rows) && rows[a.Ws.GitSel].Kind == RowChange {
+		return rows[a.Ws.GitSel : a.Ws.GitSel+1 : a.Ws.GitSel+1]
 	}
 	return nil
 }
@@ -261,7 +261,7 @@ func (a *App) DiscardChanges(rows []ChangeRow) {
 	switch {
 	case nu == 0 && nn == 0:
 		if ni > 0 {
-			a.Toast = inner
+			a.Ws.Toast = inner
 		}
 		return
 	case nn == 0:
@@ -293,7 +293,7 @@ func (a *App) DiscardChanges(rows []ChangeRow) {
 		_, restore := byRepo(rows, func(ch git.Change) bool { return ch.Kind == git.Unstaged && ch.Sub == "" })
 		_, subs := byRepo(rows, isSubMoved)
 		_, clean := byRepo(rows, isUntracked)
-		for _, r := range a.Repos { // 仓库按列表的顺序；问的时候移除了的跳过
+		for _, r := range a.Ws.Repos { // 仓库按列表的顺序；问的时候移除了的跳过
 			a.markGitAfter(r, slices.Concat(restore[r], subs[r], clean[r]))
 			if ps := restore[r]; len(ps) > 0 {
 				a.RunOp(r, i18n.T("丢弃改动"), append([]string{"restore", "--"}, ps...)...)
@@ -320,7 +320,7 @@ func (a *App) RevealChanges(rows []ChangeRow) {
 		p := cr.fullPath()
 		if dir := filepath.Dir(p); !seen[dir] {
 			seen[dir] = true
-			a.InFinder(p)
+			a.W.InFinder(p)
 		}
 	}
 }

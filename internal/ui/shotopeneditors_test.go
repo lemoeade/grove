@@ -34,11 +34,11 @@ func TestScreenshotOpenEditors(t *testing.T) {
 	a, tt, wait := newUI(t, ws, termState(t, false)) // 底栏关着、shell 是 /bin/sh
 	tt.SetScale(2)
 	tt.SetTitleBar(shotBar)
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	a.ShowSidebar(workspace.ModeFiles)
-	a.Shared.Settings.ShowOpenEditors = true
+	a.W.Shared.Settings.ShowOpenEditors = true
 	a.OpenFile(r, "src/main.go", true)
 	a.ShowDiffFor(r, "src/cart/cart.go")
 	a.CurrentDoc().Pinned = true
@@ -48,7 +48,7 @@ func TestScreenshotOpenEditors(t *testing.T) {
 	mustClick(t, tt, "编辑 cart.go")
 	uitest.Select(cart, 0, 0)
 	tt.Type("// TODO 优惠券\n")
-	wait("文件树", func() bool { tt.Frame(); return a.TreeRowH > 0 && cart.Modified() })
+	wait("文件树", func() bool { tt.Frame(); return a.Ws.TreeRowH > 0 && cart.Modified() })
 	if h, ok := tt.Find("打开的编辑器"); ok { // 鼠标在侧栏上：头上的全部保存、关闭全部露出来
 		tt.Move(h.X+h.W+40, h.Y+h.H/2)
 	}

@@ -80,7 +80,7 @@ func complKey(c text.Completion) string {
 
 // lspCancelCompl 作废在等的补全请求和合并的结果。
 func (a *App) lspCancelCompl() {
-	c := &a.lsps.compl
+	c := &a.Ws.lsps.compl
 	if c.cancel != nil {
 		c.cancel()
 	}
@@ -90,14 +90,14 @@ func (a *App) lspCancelCompl() {
 
 // CancelCompletion 是用户关了补全列表（ged 上按 Esc）：在等的服务器结果不再打开它。
 func (a *App) CancelCompletion(d *docs.Doc) {
-	if c := &a.lsps.compl; c.d == d && (c.cancel != nil || c.items != nil) {
+	if c := &a.Ws.lsps.compl; c.d == d && (c.cancel != nil || c.items != nil) {
 		a.lspCancelCompl()
 	}
 }
 
 // lspComplReady 是 d 能问服务器补全时它的登记和能力；不能为 nil。不新建 Manager（没开语言服务器时什么都不做）。
 func (a *App) lspComplReady(d *docs.Doc) (*lspReg, lsp.Features) {
-	if !a.lsps.subbed || d == nil || d.Buf == nil || d.Snip != nil || !snipEditable(d) {
+	if !a.Ws.lsps.subbed || d == nil || d.Buf == nil || d.Snip != nil || !snipEditable(d) {
 		return nil, lsp.Features{}
 	}
 	reg := a.lspReady(d)
@@ -113,10 +113,10 @@ func (a *App) lspComplReady(d *docs.Doc) (*lspReg, lsp.Features) {
 
 // CompletionTrigger 是 text（刚打的一个字）是不是 d 的服务器的补全触发字符（ged 打了它要开补全）。
 func (a *App) CompletionTrigger(d *docs.Doc, text string) bool {
-	if !a.lsps.subbed || d == nil || d.Buf == nil || text == "" || a.Shared.Settings.NoWordComplete {
+	if !a.Ws.lsps.subbed || d == nil || d.Buf == nil || text == "" || a.W.Shared.Settings.NoWordComplete {
 		return false
 	}
-	reg := a.lsps.docs[d.Buf]
+	reg := a.Ws.lsps.docs[d.Buf]
 	if reg == nil || reg.srv == nil {
 		return false
 	}
@@ -128,7 +128,7 @@ func (a *App) CompletionTrigger(d *docs.Doc, text string) bool {
 func (a *App) lspComplete(d *docs.Doc, req text.CompletionRequest, local []text.Completion, nsnip int) {
 	a.lspCancelCompl()
 	reg, f := a.lspComplReady(d)
-	if reg == nil || !req.Explicit && a.Shared.Settings.NoWordComplete {
+	if reg == nil || !req.Explicit && a.W.Shared.Settings.NoWordComplete {
 		return
 	}
 	tr := lsp.CompletionTrigger{}
@@ -139,14 +139,14 @@ func (a *App) lspComplete(d *docs.Doc, req text.CompletionRequest, local []text.
 		}
 		tr.Character = string(r)
 	}
-	c := &a.lsps.compl
+	c := &a.Ws.lsps.compl
 	c.d, c.buf, c.start, c.local, c.nsnip = d, d.Buf, req.Offset-len(req.Prefix), local, nsnip
 	a.lspAskCompletion(d, reg, req.Offset, tr, len(local) > 0)
 }
 
 // lspAskCompletion 发一次补全请求（off 是光标）；shown 是发的时候列表里已经有片段或词。
 func (a *App) lspAskCompletion(d *docs.Doc, reg *lspReg, off int, tr lsp.CompletionTrigger, shown bool) {
-	c := &a.lsps.compl
+	c := &a.Ws.lsps.compl
 	if c.cancel != nil {
 		c.cancel()
 	}
@@ -314,19 +314,19 @@ func mergeCompletions(ents []*lspComplEntry, snips, words []text.Completion) ([]
 
 // lspShowCompletions 把服务器的结果合并进列表（主线程，已经认过新鲜）。
 func (a *App) lspShowCompletions(d *docs.Doc, res lsp.Completion, ents []*lspComplEntry, cur0, n0 int, pre string) {
-	c := &a.lsps.compl
+	c := &a.Ws.lsps.compl
 	items, byKey := mergeCompletions(ents, c.local[:c.nsnip], c.local[c.nsnip:])
 	c.items, c.shown, c.incomplete, c.resCur, c.resN, c.resPre, c.resVer = byKey, items, res.Incomplete, cur0, n0, pre, d.Buf.Version()
 	if len(items) == 0 {
 		return
 	}
-	a.words.offer = &wordOffer{d: d, start: c.start, ver: d.Buf.Version(), cur: d.St.Cursor(), items: items}
+	a.Ws.words.offer = &wordOffer{d: d, start: c.start, ver: d.Buf.Version(), cur: d.St.Cursor(), items: items}
 	d.ShowCompletions(c.start, items)
 }
 
 // LSPCompletions 是最后一次合并进列表的项（测试、界面调试用；没有服务器的结果为 nil）和服务器说的列表不全。
 func (a *App) LSPCompletions(d *docs.Doc) (items []text.Completion, incomplete bool) {
-	if c := &a.lsps.compl; c.d == d && c.items != nil {
+	if c := &a.Ws.lsps.compl; c.d == d && c.items != nil {
 		return c.shown, c.incomplete
 	}
 	return nil, false
@@ -335,7 +335,7 @@ func (a *App) LSPCompletions(d *docs.Doc) (items []text.Completion, incomplete b
 // AcceptCompletion 是 ged 上接列表里的一项（回车、Tab、点）：服务器给的那项按它的改动做（主改动加 additionalTextEdits，
 // 一次 Buf.Edit、一步撤销），片段开跳位会话，返回 true。不是服务器的项（片段、词）、对不上了返回 false，调用方照旧插 Insert。
 func (a *App) AcceptCompletion(d *docs.Doc, start int, it text.Completion) bool {
-	c := &a.lsps.compl
+	c := &a.Ws.lsps.compl
 	e := c.items[complKey(it)]
 	if e == nil || c.d != d || c.buf != d.Buf || !snipEditable(d) || len(d.St.Selections()) != 1 {
 		return false
@@ -360,7 +360,7 @@ func (a *App) AcceptCompletion(d *docs.Doc, start int, it text.Completion) bool 
 	edits, shift := lspExtraEdits(e.it.AdditionalEdits, st, c.resCur, cur)
 	edits = append(edits, text.Edit{Start: st, End: min(en, n), Text: txt})
 	a.lspCancelCompl()
-	d.SnipOffer, a.words.offer = nil, nil
+	d.SnipOffer, a.Ws.words.offer = nil, nil
 	d.Buf.Edit(edits...)
 	at := st + shift
 	if e.it.Snippet && len(ex.Stops) > 0 {
@@ -400,7 +400,7 @@ type CompletionInfo struct {
 
 // CompletionInfo 是 d 的补全列表里 it 那项的说明。
 func (a *App) CompletionInfo(d *docs.Doc, it text.Completion) (CompletionInfo, bool) {
-	c := &a.lsps.compl
+	c := &a.Ws.lsps.compl
 	e := c.items[complKey(it)]
 	if e == nil || c.d != d {
 		return CompletionInfo{}, false
@@ -412,7 +412,7 @@ func (a *App) CompletionInfo(d *docs.Doc, it text.Completion) (CompletionInfo, b
 // ResolveCompletion 是 ged 的列表选中了 it（每帧调，便宜）：服务器给的、还没有文档、服务器支持 resolve 时问一次，
 // 回来把文档放进列表那一项（d.EdCompl）。
 func (a *App) ResolveCompletion(d *docs.Doc, it text.Completion) {
-	c := &a.lsps.compl
+	c := &a.Ws.lsps.compl
 	e := c.items[complKey(it)]
 	if e == nil || c.d != d || e.resolving || e.resolved {
 		return
@@ -423,7 +423,7 @@ func (a *App) ResolveCompletion(d *docs.Doc, it text.Completion) {
 	}
 	e.resolving = true
 	srv, ws, items, key := e.srv, wsScope(a), c.items, complKey(it)
-	timeout := a.Proc.LSPTimeout
+	timeout := a.W.Proc.LSPTimeout
 	core.Go(ws, func(context.Context) (lsp.CompletionItem, error) {
 		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		res, err := srv.Resolve(ctx, e.it)
@@ -475,7 +475,7 @@ func sameMap(x, y map[string]*lspComplEntry) bool {
 //   - mygo 的编辑器：打了服务器的触发字符而它自己不认（它只认 . : >）时替它要补全；接了服务器给的一项时事后补上
 //     additionalTextEdits（第二步撤销）、开跳位会话。
 func (a *App) lspComplTick(d *docs.Doc, changed, typing bool, typed string, prev lspTick) {
-	c := &a.lsps.compl
+	c := &a.Ws.lsps.compl
 	if !changed {
 		return
 	}
@@ -509,7 +509,7 @@ func (a *App) lspComplTick(d *docs.Doc, changed, typing bool, typed string, prev
 // lspMygoAccepted 认 mygo 的编辑器接了服务器给的一项：起点到光标正好是那项插的字、之间只在光标处改过，而且不是一个字
 // 一个字打出来的（打完一个整词和接它分不出来时当作打的，不补别处的改动）。认出来了补上别处的改动、开跳位会话。
 func (a *App) lspMygoAccepted(d *docs.Doc, typing bool, typed string, prev lspTick) bool {
-	c := &a.lsps.compl
+	c := &a.Ws.lsps.compl
 	cur, n := d.St.Cursor(), d.Buf.Len()
 	if len(d.St.Selections()) != 1 || n-c.resN != cur-c.resCur {
 		return false
@@ -535,7 +535,7 @@ func (a *App) lspMygoAccepted(d *docs.Doc, typing bool, typed string, prev lspTi
 			}
 		}
 		a.lspCancelCompl()
-		d.SnipOffer, a.words.offer = nil, nil
+		d.SnipOffer, a.Ws.words.offer = nil, nil
 		if len(edits) > 0 {
 			d.Buf.Edit(edits...)
 		}
@@ -554,17 +554,17 @@ func (a *App) lspMygoAccepted(d *docs.Doc, typing bool, typed string, prev lspTi
 // 接受（lspComplTick），签名帮助的触发、跟着打字重新问和关（lspSigTick），大纲换成服务器的（lspOutlineTick）。
 // 没开语言服务器时什么都不做。
 func (a *App) LSPTick(d *docs.Doc) {
-	if !a.lsps.subbed || d == nil || d.Buf == nil || d.Kind != docs.File {
+	if !a.Ws.lsps.subbed || d == nil || d.Buf == nil || d.Kind != docs.File {
 		return
 	}
-	if a.lsps.ticks == nil {
-		a.lsps.ticks = map[*docs.Doc]*lspTick{}
+	if a.Ws.lsps.ticks == nil {
+		a.Ws.lsps.ticks = map[*docs.Doc]*lspTick{}
 	}
-	t := a.lsps.ticks[d]
+	t := a.Ws.lsps.ticks[d]
 	ver, cur, n := d.Buf.Version(), d.St.Cursor(), d.Buf.Len()
 	if t == nil || t.buf != d.Buf {
 		t = &lspTick{buf: d.Buf, ver: ver, cur: cur, n: n}
-		a.lsps.ticks[d] = t
+		a.Ws.lsps.ticks[d] = t
 	}
 	prev := *t
 	changed := ver != t.ver
@@ -603,20 +603,20 @@ func abs(x int) int {
 
 // lspSweepTicks 丢掉已经关了的标签的 LSPTick 记录和大纲请求（lspSweep 里，live 是还有标签拿着的缓冲区）。
 func (a *App) lspSweepTicks(live map[*text.Buffer]bool) {
-	for d, t := range a.lsps.ticks {
+	for d, t := range a.Ws.lsps.ticks {
 		if !live[t.buf] || d.Buf != t.buf {
-			delete(a.lsps.ticks, d)
+			delete(a.Ws.lsps.ticks, d)
 		}
 	}
-	for b := range a.lsps.outline {
+	for b := range a.Ws.lsps.outline {
 		if !live[b] {
-			delete(a.lsps.outline, b)
+			delete(a.Ws.lsps.outline, b)
 		}
 	}
-	if c := &a.lsps.compl; c.buf != nil && !live[c.buf] {
+	if c := &a.Ws.lsps.compl; c.buf != nil && !live[c.buf] {
 		a.lspCancelCompl()
 	}
-	if s := &a.lsps.sig; s.buf != nil && !live[s.buf] {
+	if s := &a.Ws.lsps.sig; s.buf != nil && !live[s.buf] {
 		a.lspCloseSig()
 	}
 }

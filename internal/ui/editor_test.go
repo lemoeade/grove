@@ -30,7 +30,7 @@ func TestFilesAndEditor(t *testing.T) {
 	}
 	stateDir := t.TempDir()
 	a, tt, wait := newUI(t, ws, stateDir)
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	if uitest.SidebarMode(a) != workspace.ModeFiles {
 		t.Fatalf("侧栏默认应是文件: %q", uitest.SidebarMode(a))
 	}
@@ -71,16 +71,16 @@ func TestFilesAndEditor(t *testing.T) {
 	// 单击 u.txt → 主区开预览标签；再单击 README.md 顶掉它
 	mustClickRow(t, tt, "u.txt")
 	wait("u.txt 打开", func() bool { d := a.CurrentDoc(); return d != nil && d.Rel == "u.txt" && d.Buf != nil })
-	if a.Docs[0].Pinned || uitest.Text(a.Docs[0]) != "未跟踪\n" {
-		t.Errorf("单击应打开预览标签: pinned=%v", a.Docs[0].Pinned)
+	if a.Ws.Docs[0].Pinned || uitest.Text(a.Ws.Docs[0]) != "未跟踪\n" {
+		t.Errorf("单击应打开预览标签: pinned=%v", a.Ws.Docs[0].Pinned)
 	}
-	if a.Docs[0].Base != nil {
+	if a.Ws.Docs[0].Base != nil {
 		t.Error("未跟踪文件不该有 HEAD 版本")
 	}
 	mustClickRow(t, tt, "README.md")
 	wait("README 打开", func() bool { d := a.CurrentDoc(); return d != nil && d.Rel == "README.md" && d.Buf != nil })
-	if len(a.Docs) != 1 {
-		t.Errorf("预览标签应被顶掉，现在有 %d 个", len(a.Docs))
+	if len(a.Ws.Docs) != 1 {
+		t.Errorf("预览标签应被顶掉，现在有 %d 个", len(a.Ws.Docs))
 	}
 	mustText(t, tt, "Markdown")          // 状态栏的语言
 	mustText(t, tt, "位置 demo/README.md") // 面包屑
@@ -98,8 +98,8 @@ func TestFilesAndEditor(t *testing.T) {
 		return d != nil && d.Rel == "a.txt" && d.Buf != nil && !d.BasePending
 	})
 	d := a.CurrentDoc()
-	if !d.Pinned || len(a.Docs) != 2 {
-		t.Errorf("回车应固定打开: pinned=%v docs=%d", d.Pinned, len(a.Docs))
+	if !d.Pinned || len(a.Ws.Docs) != 2 {
+		t.Errorf("回车应固定打开: pinned=%v docs=%d", d.Pinned, len(a.Ws.Docs))
 	}
 	if d.Base == nil || !strings.Contains(d.Base.String(), "第 20 行\n") {
 		t.Error("应读到 HEAD 里的版本做对比基准")
@@ -125,7 +125,7 @@ func TestFilesAndEditor(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "README.md"), []byte("# demo\n\n别处改的\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	readme := a.Docs[0]
+	readme := a.Ws.Docs[0]
 	if readme.Rel != "README.md" {
 		t.Fatalf("第一个标签应是 README: %q", readme.Rel)
 	}
@@ -150,8 +150,8 @@ func TestFilesAndEditor(t *testing.T) {
 	tt.Key(wui.Cmd, wui.KeyS)
 	tt.Frame()
 	data, _ = os.ReadFile(filepath.Join(root, "README.md"))
-	if string(data) != "本地 # demo\n\n别处改的\n" || readme.Conflict || a.ConfirmOpen {
-		t.Errorf("保留我的之后 ⌘S 应直接覆盖: %q confirm=%v", data, a.ConfirmOpen)
+	if string(data) != "本地 # demo\n\n别处改的\n" || readme.Conflict || a.Ws.ConfirmOpen {
+		t.Errorf("保留我的之后 ⌘S 应直接覆盖: %q confirm=%v", data, a.Ws.ConfirmOpen)
 	}
 
 	// 脏标签 ⌘W → 确认框，选不保存
@@ -161,13 +161,13 @@ func TestFilesAndEditor(t *testing.T) {
 	tt.Type("y")
 	tt.Key(wui.Cmd, wui.KeyW)
 	tt.Frame()
-	if !a.CloseOpen || !tt.HasText("保存对 a.txt 的修改？") {
+	if !a.Ws.CloseOpen || !tt.HasText("保存对 a.txt 的修改？") {
 		t.Fatalf("关脏标签应先问: %q", tt.Texts())
 	}
 	mustClickRow(t, tt, "不保存")
 	data, _ = os.ReadFile(filepath.Join(root, "a.txt"))
-	if len(a.Docs) != 1 || a.Docs[0] != readme || strings.HasPrefix(string(data), "y") {
-		t.Errorf("不保存应关掉标签且不写盘: docs=%d", len(a.Docs))
+	if len(a.Ws.Docs) != 1 || a.Ws.Docs[0] != readme || strings.HasPrefix(string(data), "y") {
+		t.Errorf("不保存应关掉标签且不写盘: docs=%d", len(a.Ws.Docs))
 	}
 
 	// 历史里的版本只读

@@ -21,22 +21,22 @@ type CompareItem struct {
 
 // SelectForCompare 记下 r 里的 rel，等下一次"与已选项目比较"。
 func (a *App) SelectForCompare(r *Repo, rel string) {
-	a.CompareSel = &CompareItem{Repo: r, Rel: rel, Abs: filepath.Join(r.Root, filepath.FromSlash(rel))}
-	a.Toast = i18n.Tf("已选择 %s，在另一个文件上右键“与 %s 比较”", filepath.Base(rel), filepath.Base(rel))
+	a.Ws.CompareSel = &CompareItem{Repo: r, Rel: rel, Abs: filepath.Join(r.Root, filepath.FromSlash(rel))}
+	a.Ws.Toast = i18n.Tf("已选择 %s，在另一个文件上右键“与 %s 比较”", filepath.Base(rel), filepath.Base(rel))
 }
 
 // CanCompareWithSel 是 r 里的 rel 能和已选的比较：选过、不是同一个文件。
 func (a *App) CanCompareWithSel(r *Repo, rel string) bool {
-	s := a.CompareSel
+	s := a.Ws.CompareSel
 	return s != nil && s.Abs != filepath.Join(r.Root, filepath.FromSlash(rel))
 }
 
 // CompareSelName 是已选的文件名（菜单的"与 a.go 比较"），没选为空。
 func (a *App) CompareSelName() string {
-	if a.CompareSel == nil {
+	if a.Ws.CompareSel == nil {
 		return ""
 	}
-	return filepath.Base(a.CompareSel.Abs)
+	return filepath.Base(a.Ws.CompareSel.Abs)
 }
 
 // CompareWithSel 打开已选的（左）和 r 里的 rel（右）的比较，清掉已选的。
@@ -44,15 +44,15 @@ func (a *App) CompareWithSel(r *Repo, rel string) *docs.Doc {
 	if !a.CanCompareWithSel(r, rel) {
 		return nil
 	}
-	left := a.CompareSel.Abs
-	a.CompareSel = nil
+	left := a.Ws.CompareSel.Abs
+	a.Ws.CompareSel = nil
 	return a.CompareFiles(left, filepath.Join(r.Root, filepath.FromSlash(rel)))
 }
 
 // CanCompareCurrent 是当前标签是磁盘上的文件、能和已选的比较（命令 diff.compareWithSel）。
 func (a *App) CanCompareCurrent() bool {
 	d := a.CurrentDoc()
-	return a.CompareSel != nil && d != nil && d.Kind == docs.File && d.Abs != "" && d.Abs != a.CompareSel.Abs
+	return a.Ws.CompareSel != nil && d != nil && d.Kind == docs.File && d.Abs != "" && d.Abs != a.Ws.CompareSel.Abs
 }
 
 // CompareCurrentWithSel 打开已选的（左）和当前文件（右）的比较，清掉已选的。
@@ -60,8 +60,8 @@ func (a *App) CompareCurrentWithSel() {
 	if !a.CanCompareCurrent() {
 		return
 	}
-	left := a.CompareSel.Abs
-	a.CompareSel = nil
+	left := a.Ws.CompareSel.Abs
+	a.Ws.CompareSel = nil
 	a.CompareFiles(left, a.CurrentDoc().Abs)
 }
 
@@ -89,9 +89,9 @@ func (a *App) CompareFiles(left, right string) *docs.Doc {
 // CompareClipboard 打开 r 里的 rel ↔ 剪贴板的文字的比较；剪贴板是空的就只提示。
 // 已经开着的同一个文件的剪贴板比较换成这次的文字重读。
 func (a *App) CompareClipboard(r *Repo, rel string) *docs.Doc {
-	clip := a.Proc.ReadClipboard()
+	clip := a.W.Proc.ReadClipboard()
 	if clip == "" {
-		a.Toast = i18n.T("剪贴板是空的")
+		a.Ws.Toast = i18n.T("剪贴板是空的")
 		return nil
 	}
 	d := docs.NewCompare(filepath.Join(r.Root, filepath.FromSlash(rel)), "", []byte(clip))

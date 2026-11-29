@@ -25,13 +25,13 @@ func TestGroveMenuNoFlash(t *testing.T) {
 
 	// 右键按下（还没到下一帧）：菜单已经按真的窗口排好
 	tt.PressButton(1, x, y)
-	if !a.Menu.IsOpen() || len(a.Menu.Levels()) != 1 {
-		t.Fatalf("右键按下没开菜单：开着 %v，%d 层", a.Menu.IsOpen(), len(a.Menu.Levels()))
+	if !a.Ws.Menu.IsOpen() || len(a.Ws.Menu.Levels()) != 1 {
+		t.Fatalf("右键按下没开菜单：开着 %v，%d 层", a.Ws.Menu.IsOpen(), len(a.Ws.Menu.Levels()))
 	}
-	at := a.Menu.Levels()[0].Rect
+	at := a.Ws.Menu.Levels()[0].Rect
 	tt.Frame()
 	tt.Frame()
-	if now := a.Menu.Levels()[0].Rect; now != at {
+	if now := a.Ws.Menu.Levels()[0].Rect; now != at {
 		t.Fatalf("按下那一刻排的菜单 %+v 和下一帧的 %+v 不一样（事件里窗口大小不对）", at, now)
 	}
 	if at.H < 200 || at.Y < y {
@@ -40,36 +40,36 @@ func TestGroveMenuNoFlash(t *testing.T) {
 	// 0 的滚动：留着
 	tt.Scroll(x, y, 0, 0)
 	tt.Frame()
-	if !a.Menu.IsOpen() {
+	if !a.Ws.Menu.IsOpen() {
 		t.Fatal("dy=0 的滚动把菜单关了")
 	}
 	// 按住不动松开：留着，什么也没选
 	tt.ReleaseButton(1, x, y)
 	tt.Frame()
 	tt.Frame()
-	if !a.Menu.IsOpen() || a.Menu.Chosen() {
-		t.Fatalf("松开右键：开着 %v，选了 %v", a.Menu.IsOpen(), a.Menu.Chosen())
+	if !a.Ws.Menu.IsOpen() || a.Ws.Menu.Chosen() {
+		t.Fatalf("松开右键：开着 %v，选了 %v", a.Ws.Menu.IsOpen(), a.Ws.Menu.Chosen())
 	}
 	// 窗口里别的元素拿键盘：留着
-	a.FocusTree = true
+	a.Ws.FocusTree = true
 	tt.Frame()
 	tt.Frame()
 	tt.Frame()
-	if !a.Menu.IsOpen() {
+	if !a.Ws.Menu.IsOpen() {
 		t.Fatal("窗口里别的元素拿了键盘，菜单不该关")
 	}
 	// 键盘离开窗口、窗口还是活跃的（系统的浮层拿了键盘）：留着
 	tt.SetFocused(false)
 	tt.Frame()
 	tt.Frame()
-	if !a.Menu.IsOpen() {
+	if !a.Ws.Menu.IsOpen() {
 		t.Fatal("窗口还活跃，菜单不该关")
 	}
 	// 窗口不活跃了（切到别的窗口 / 应用）：关
 	tt.SetWindowActive(false)
 	tt.Frame()
 	tt.Frame()
-	if a.Menu.IsOpen() {
+	if a.Ws.Menu.IsOpen() {
 		t.Fatal("窗口不活跃了该关")
 	}
 	tt.SetWindowActive(true)
@@ -80,13 +80,13 @@ func TestGroveMenuNoFlash(t *testing.T) {
 	mustClickRow(t, tt, "menu.txt")
 	tt.Frame()
 	tt.Key(wui.Shift, wui.KeyF10)
-	if !a.Menu.IsOpen() {
+	if !a.Ws.Menu.IsOpen() {
 		t.Fatal("⇧F10 没开菜单")
 	}
-	at = a.Menu.Levels()[0].Rect
+	at = a.Ws.Menu.Levels()[0].Rect
 	tt.Frame()
 	tt.Frame()
-	if now := a.Menu.Levels()[0].Rect; now != at {
+	if now := a.Ws.Menu.Levels()[0].Rect; now != at {
 		t.Fatalf("⇧F10 那一刻排的菜单 %+v 和下一帧的 %+v 不一样", at, now)
 	}
 	closeMenu(t, tt)

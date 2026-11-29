@@ -17,7 +17,7 @@ func TestBreadcrumbKeepsRepoName(t *testing.T) {
 	r0.Write("projects/reporting-system/services/scheduler/python-components-inventory.csv", "a,b\n")
 	r0.Commit("初始提交")
 	a, tt, wait := newUI(t, testutil.Workspace(t, r0.Root), "")
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	a.OpenFile(r, "projects/reporting-system/services/scheduler/python-components-inventory.csv", true)

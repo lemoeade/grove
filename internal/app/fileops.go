@@ -82,8 +82,8 @@ func (e *TreeEdit) Stem() int {
 // 仓库行是仓库根；见 PasteDir），否则是当前标签的文件所在的目录，再不然是当前仓库的根。不往指向目录的链接里放
 // （files.Tree.OutsideLinks）。
 func (a *App) FileOpTarget() (*Repo, string) {
-	if a.TreeFocused {
-		if row, ok := a.TreeRowAt(a.FileSel); ok && row.Note == "" && !row.Edit {
+	if a.Ws.TreeFocused {
+		if row, ok := a.TreeRowAt(a.Ws.FileSel); ok && row.Note == "" && !row.Edit {
 			return row.Repo, PasteDir(row)
 		}
 	}
@@ -96,7 +96,7 @@ func (a *App) FileOpTarget() (*Repo, string) {
 }
 
 func (a *App) repoByRoot(root string) *Repo {
-	for _, r := range a.Repos {
+	for _, r := range a.Ws.Repos {
 		if r.Root == root {
 			return r
 		}
@@ -132,8 +132,8 @@ func (a *App) StartRename(r *Repo, p string, isDir bool) {
 
 func (a *App) startEdit(e *TreeEdit) {
 	r := e.Repo
-	a.Edit = e
-	if a.Filter != "" {
+	a.Ws.Edit = e
+	if a.Ws.Filter != "" {
 		a.SetFilter("")
 	}
 	if !r.Expanded {
@@ -148,7 +148,7 @@ func (a *App) startEdit(e *TreeEdit) {
 		r.Files.Reveal(target)
 		r.Files.SetOpen(target, true)
 	}
-	a.tree.ver++
+	a.Ws.tree.ver++
 	a.selectEditRow()
 	a.ShowSidebar(workspace.ModeFiles)
 }
@@ -157,19 +157,19 @@ func (a *App) startEdit(e *TreeEdit) {
 func (a *App) selectEditRow() {
 	if i := slices.IndexFunc(a.TreeRows(), func(row TreeRow) bool { return row.Edit }); i >= 0 {
 		a.setTreeSel(i)
-		a.FileList.ScrollIntoView(i)
+		a.Ws.FileList.ScrollIntoView(i)
 	}
 }
 
 // CancelEdit 收起输入框，什么都不改；选中回到原来那行（新建时是目标目录）。焦点不动（失焦取消时
 // 焦点已经去了别处）；按 Esc 取消的由界面把焦点还给文件树。
 func (a *App) CancelEdit() {
-	e := a.Edit
+	e := a.Ws.Edit
 	if e == nil {
 		return
 	}
-	a.Edit = nil
-	a.tree.ver++
+	a.Ws.Edit = nil
+	a.Ws.tree.ver++
 	sel, dir := e.Path, e.IsDir
 	if e.Kind != EditRename {
 		sel, dir = e.Dir, true
@@ -180,7 +180,7 @@ func (a *App) CancelEdit() {
 // CommitEdit 是在输入框里按回车：名字不行就在输入框下面说为什么、输入框留着；行就新建或重命名。
 // 返回做没做成。
 func (a *App) CommitEdit() bool {
-	e := a.Edit
+	e := a.Ws.Edit
 	if e == nil {
 		return false
 	}
@@ -218,16 +218,16 @@ func (a *App) CommitEdit() bool {
 		return false
 	}
 	a.pushUndo(op)
-	a.Edit = nil
-	a.tree.ver++
-	a.revealLater = &revealReq{repo: r, rel: rel} // 文件列表重读好了再选中
+	a.Ws.Edit = nil
+	a.Ws.tree.ver++
+	a.Ws.revealLater = &revealReq{repo: r, rel: rel} // 文件列表重读好了再选中
 	a.LoadFiles(r)
 	a.RefreshRepo(r, WhyFileOp)
 	if e.Kind == EditNewFile {
 		a.OpenFile(r, rel, true)
-		a.FocusDoc = true // 新文件打开就能写
+		a.Ws.FocusDoc = true // 新文件打开就能写
 	} else {
-		a.FocusTree = true
+		a.Ws.FocusTree = true
 	}
 	return true
 }
@@ -379,7 +379,7 @@ type trashItem struct {
 // trashAll 在后台依次把 items 移到废纸篓，遇到移不动的就停下（前面的已经移了）。每项记一条日志，
 // 没改过的标签跟着关掉，最后每个碰过的仓库重读一次文件列表和状态。
 func (a *App) trashAll(items []trashItem) {
-	trash := a.Trash
+	trash := a.W.Trash
 	// 写操作：换了工作区、关了窗口也照样记日志、报错，所以不挂会取消的 scope
 	core.Go(keepScope(a), func(context.Context) (int, error) {
 		n := 0

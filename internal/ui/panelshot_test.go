@@ -27,11 +27,13 @@ func TestPanelShots(t *testing.T) {
 	two.Write("main.go", "package two\n\nfunc main() {}\n")
 	a, tt, wait := newUI(t, testutil.Workspace(t, merge.Root, two.Root), "")
 	a.Exec("view.git")
-	for _, r := range a.Repos {
+	for _, r := range a.Ws.Repos {
 		a.RefreshRepo(r, app.WhyManual)
 	}
-	wait("读状态", func() bool { return uitest.AllLoaded(a)() && uitest.Idle(a.Repos[0])() && uitest.Idle(a.Repos[1])() })
-	m, w := a.Repos[0], a.Repos[1]
+	wait("读状态", func() bool {
+		return uitest.AllLoaded(a)() && uitest.Idle(a.Ws.Repos[0])() && uitest.Idle(a.Ws.Repos[1])()
+	})
+	m, w := a.Ws.Repos[0], a.Ws.Repos[1]
 	if m.Root != merge.Root {
 		m, w = w, m
 	}
@@ -60,11 +62,11 @@ func TestPanelShots(t *testing.T) {
 		savePNG(t, filepath.Join(dir, name), tt.Image())
 	}
 	shot("panels-term.png")
-	a.BottomTab = app.BottomOutput
+	a.W.BottomTab = app.BottomOutput
 	shot("panels-output.png")
-	a.BottomTab = app.BottomProblems
+	a.W.BottomTab = app.BottomProblems
 	shot("panels-problems.png")
-	a.BottomTab = app.BottomTerminal
+	a.W.BottomTab = app.BottomTerminal
 	if m.Extra.Head != "" {
 		a.SetAmend(m, true)
 		shot("panels-amend-on.png")

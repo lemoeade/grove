@@ -101,24 +101,24 @@ func localMenu(a *app.App, m menu, abs string, e lhist.Entry) {
 // localPathView 是右栏的本地历史路径模式：胶囊"本地历史 · a.go ×"，下面只有本地行（新的在前）。
 func localPathView(a *app.App, c *wui.Context) {
 	t := c.Theme()
-	abs := a.LocalHistPath
+	abs := a.Ws.LocalHistPath
 	wui.Row(c).Padding(6, 8, 2, 8).Gap(6).Shrink(0).Children(func() {
 		filterPill(c, iconClock, i18n.Tf("本地历史 · %s", filepath.Base(abs)), abs, i18n.T("不再看本地历史"), a.ClearLocalPath)
 	})
-	es := a.LocalRows
+	es := a.Ws.LocalRows
 	n := len(es)
 	if n == 0 {
 		message(c, iconClock, i18n.T("还没有本地历史"), i18n.T("保存过的文件每次保存都会留一份"), t.TextMuted)
 		return
 	}
 	at := func(i int) lhist.Entry { return es[n-1-i] }
-	a.LocalList.Key = func(i int) any { return at(i).T }
-	a.LocalList.Label = func(i int) string { return app.LocalTitle(at(i)) + " · " + app.LocalMeta(at(i)) }
-	a.LocalList.Selected = &a.LocalSel
+	a.Ws.LocalList.Key = func(i int) any { return at(i).T }
+	a.Ws.LocalList.Label = func(i int) string { return app.LocalTitle(at(i)) + " · " + app.LocalMeta(at(i)) }
+	a.Ws.LocalList.Selected = &a.Ws.LocalSel
 	l := newListLook(a, c, 0)
 	var list wui.Element
 	l.build(c, func() {
-		list = wui.List(c.Key("local"), &a.LocalList, n).Grow(1).MinHeight(0).PaddingX(6).PaddingY(2).
+		list = wui.List(c.Key("local"), &a.Ws.LocalList, n).Grow(1).MinHeight(0).PaddingX(6).PaddingY(2).
 			Rows(l.rows(func(row wui.ListRow) {
 				c := row.Context
 				e := at(row.Index)
@@ -135,9 +135,9 @@ func localPathView(a *app.App, c *wui.Context) {
 				el.Children(func() { localBody(c, e, sel, muted, true) })
 			}))
 	})
-	if i := a.LocalSel; i >= 0 && i < n && (list.Changed() || list.Submitted()) {
+	if i := a.Ws.LocalSel; i >= 0 && i < n && (list.Changed() || list.Submitted()) {
 		a.OpenLocalCompare(abs, at(i), list.Submitted())
 	}
-	wui.Text(c, i18n.Tn("%d 条，留 %s 天", n, strconv.Itoa(a.Shared.Settings.LocalHistoryDays()))).FontSize(11).TextColor(t.TextMuted).
+	wui.Text(c, i18n.Tn("%d 条，留 %s 天", n, strconv.Itoa(a.W.Shared.Settings.LocalHistoryDays()))).FontSize(11).TextColor(t.TextMuted).
 		Padding(6, 14).Shrink(0)
 }

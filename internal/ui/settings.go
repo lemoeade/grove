@@ -107,7 +107,7 @@ func SettingsView(a *app.App) func(c *wui.Context) {
 		applyAccent(a, t)
 		c.SetZoom(a.ZoomFactor())
 		c.Root().Background(t.Background)
-		s := &a.Shared.Settings
+		s := &a.W.Shared.Settings
 		done := a.SettingsChanged
 		mono := func() []string {
 			if families == nil {
@@ -140,8 +140,8 @@ func SettingsView(a *app.App) func(c *wui.Context) {
 		}
 		// 回到工作台窗口（编辑 JSON、恢复默认的确认都在那里）
 		toMain := func() {
-			if a.Win != nil {
-				a.Win.Focus()
+			if a.W.Win != nil {
+				a.W.Win.Focus()
 			}
 		}
 		pages := make([]string, len(settingsPages))
@@ -398,10 +398,10 @@ func SettingsView(a *app.App) func(c *wui.Context) {
 			{6, "片段目录", snippetDirDesc, func(c *wui.Context, l, d string) { snippetDirField(a, c, l, d) }},
 			{7, "界面语言", "", func(c *wui.Context, l, d string) { langField(c, l, d, s, done) }},
 			{9, "自动检查更新", "每天在后台看一次 GitHub 上有没有新版本，有就弹窗说改了什么，装不装由你", func(c *wui.Context, l, d string) {
-				updateToggle(a.Proc.Updates, c, l, d, func(u *app.UpdateHooks) func() bool { return u.AutoCheck }, func(u *app.UpdateHooks) func(bool) { return u.SetAutoCheck }, nil)
+				updateToggle(a.W.Proc.Updates, c, l, d, func(u *app.UpdateHooks) func() bool { return u.AutoCheck }, func(u *app.UpdateHooks) func(bool) { return u.SetAutoCheck }, nil)
 			}},
 			{9, "自动下载并安装更新", "有新版本不问就下载、验签、装好，下次启动时生效", func(c *wui.Context, l, d string) {
-				updateToggle(a.Proc.Updates, c, l, d, func(u *app.UpdateHooks) func() bool { return u.AutoDownload }, func(u *app.UpdateHooks) func(bool) { return u.SetAutoDownload },
+				updateToggle(a.W.Proc.Updates, c, l, d, func(u *app.UpdateHooks) func() bool { return u.AutoDownload }, func(u *app.UpdateHooks) func(bool) { return u.SetAutoDownload },
 					func(u *app.UpdateHooks) bool { return u.AutoCheck != nil && u.AutoCheck() })
 			}},
 			{9, "版本", "", func(c *wui.Context, l, _ string) { updateStatusField(a, c, l) }},
@@ -417,20 +417,20 @@ func SettingsView(a *app.App) func(c *wui.Context) {
 					filterBox(c, &query, &box, i18n.T("搜索设置"), i18n.T("搜索设置"), nil).Tooltip(i18n.T("在所有分组里找设置，名字、说明都算，中英文都行（⌘F）"))
 					iconButton(c, iconMore, i18n.T("更多"), func() {}).Menu(func(m *wui.Menu) {
 						if m.Item(i18n.T("编辑 JSON…")).Chosen() {
-							a.Update(a.OpenSettingsDoc)
+							a.W.Update(a.OpenSettingsDoc)
 							toMain()
 						}
 						m.Separator()
 						if m.Item(i18n.T("导出…")).Chosen() {
-							a.ExportSettings(a.SettingsWin)
+							a.ExportSettings(a.W.SettingsWin)
 						}
 						if m.Item(i18n.T("导入…")).Chosen() {
-							a.ImportSettings(a.SettingsWin)
+							a.ImportSettings(a.W.SettingsWin)
 						}
 						m.Separator()
 						if m.Item(i18n.T("恢复默认…")).Chosen() {
 							toMain()
-							a.Update(a.ResetSettings)
+							a.W.Update(a.ResetSettings)
 						}
 					})
 				})
@@ -651,10 +651,10 @@ func termdField(a *app.App, c *wui.Context, label string) {
 		wui.Row(c).Gap(10).AlignItems(wui.Center).Children(func() {
 			wui.Text(c, msg).FontSize(bodyFont).TextColor(t.TextMuted)
 			if wui.Button(c, i18n.T("停止…")).Disabled(!st.Running || st.Total == 0).Tooltip(i18n.T("停止终端后台进程…")).Clicked() {
-				if a.Win != nil {
-					a.Win.Focus()
+				if a.W.Win != nil {
+					a.W.Win.Focus()
 				}
-				a.Update(a.StopTermDaemon)
+				a.W.Update(a.StopTermDaemon)
 			}
 		})
 	})
@@ -676,7 +676,7 @@ func localUsageLine(a *app.App, c *wui.Context) {
 		wui.Text(c, msg).FontSize(11.5).TextColor(c.Theme().TextMuted)
 		if linkButton(c, i18n.T("在访达中显示"), i18n.T("本地历史的目录")).Clicked() {
 			if d := a.LocalHistDir(); d != "" {
-				a.InFinder(d)
+				a.W.InFinder(d)
 			}
 		}
 	})
@@ -1205,7 +1205,7 @@ func updateToggle(u *app.UpdateHooks, c *wui.Context, label, desc string, get fu
 // 最新、出错、这个构建不能自己更新都在窗口里说）。
 func updateStatusField(a *app.App, c *wui.Context, label string) {
 	t := c.Theme()
-	u := a.Proc.Updates
+	u := a.W.Proc.Updates
 	msg := version.App
 	switch {
 	case u == nil || u.Enabled == nil || !u.Enabled():
@@ -1219,7 +1219,7 @@ func updateStatusField(a *app.App, c *wui.Context, label string) {
 		wui.Row(c).Gap(10).AlignItems(wui.Center).Children(func() {
 			wui.Text(c, msg).FontSize(bodyFont).TextColor(t.TextMuted)
 			if wui.Button(c, i18n.T("检查更新…")).Disabled(u == nil).Tooltip(i18n.T("现在就去 GitHub 看有没有新版本")).Clicked() {
-				a.Update(a.CheckUpdates)
+				a.W.Update(a.CheckUpdates)
 			}
 		})
 	})

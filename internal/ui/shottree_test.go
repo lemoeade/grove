@@ -61,7 +61,7 @@ func TestScreenshotTreeCompare(t *testing.T) {
 	a, tt, wait := newUI(t, testutil.Workspace(t, shop.Root), stateDir)
 	tt.SetScale(2)
 	tt.SetTitleBar(shotBar)
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
 	r.Expanded = true
 	r.Files.SetOpen("src", true)
@@ -113,7 +113,7 @@ func TestScreenshotTreeCompare(t *testing.T) {
 		wait("读剪贴板比较", func() bool { return clipDoc != nil && !clipDoc.Loading })
 		shot("compare-clip", dark)
 
-		a.Lay.BottomH = 400
+		a.W.Lay.BottomH = 400
 		if !dark {
 			a.RunCommand(r, "commit")
 		} else {

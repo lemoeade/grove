@@ -21,7 +21,7 @@ func TestWebHostSetting(t *testing.T) {
 	if w := a.WebOf(r); w.Kind != git.WebGeneric || w.Site() != "git.corp.test" || w.Commit("abc") != "https://git.corp.test/team/sub/demo/commit/abc" {
 		t.Fatalf("自动认：%+v %s", w, w.Commit("abc"))
 	}
-	a.Shared.Settings.WebHosts = []workspace.WebHost{{Host: "GIT.corp.test", Kind: "gitlab"}}
+	a.W.Shared.Settings.WebHosts = []workspace.WebHost{{Host: "GIT.corp.test", Kind: "gitlab"}}
 	w := a.WebOf(r)
 	if w.Kind != git.WebGitLab || w.Site() != "GitLab" || w.Commit("abc") != "https://git.corp.test/team/sub/demo/-/commit/abc" ||
 		w.File("main", "a.txt", false) != "https://git.corp.test/team/sub/demo/-/blob/main/a.txt" {

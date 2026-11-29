@@ -25,14 +25,14 @@ func TestVSListSelection(t *testing.T) {
 	tt.SetScale(scale)
 	uitest.SetBottomBar(a, false)
 	uitest.SetRightBar(a, false)
-	a.Shared.Settings.Look = ""
-	r := a.Repos[0]
+	a.W.Shared.Settings.Look = ""
+	r := a.Ws.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
 	a.ShowSidebar(workspace.ModeFiles)
 	a.EnsureFiles(r)
 	wait("文件树", func() bool { return uitest.Idle(r)() && r.Files.Loaded && tt.HasText("zz.txt") })
 	a.Reveal(r, "main.go")
-	wait("选中 main.go", func() bool { row, ok := a.TreeRowAt(a.FileSel); return ok && row.Path == "main.go" })
+	wait("选中 main.go", func() bool { row, ok := a.TreeRowAt(a.Ws.FileSel); return ok && row.Path == "main.go" })
 	tt.Move(1000, 400)
 
 	near := func(c color.RGBA, w wui.Color, tol int) bool {
@@ -51,7 +51,7 @@ func TestVSListSelection(t *testing.T) {
 		return func(x, y float32) color.RGBA { return img.RGBAAt(int(x*scale), int(y*scale)) }, row
 	}
 
-	a.FocusTree = false
+	a.Ws.FocusTree = false
 	px, row := shot()
 	inactive := vsSideLight.Mix(wui.Hex("#dadada"), 0x99/255.0)
 	mid := row.Y + row.H/2
@@ -65,7 +65,7 @@ func TestVSListSelection(t *testing.T) {
 		}
 	}
 
-	a.FocusTree = true
+	a.Ws.FocusTree = true
 	px, row = shot()
 	act := vsSideLight.Mix(wui.RGBA(0, 0, 0, 1), 0x25/255.0)
 	for _, p := range []struct {
@@ -85,7 +85,7 @@ func TestVSHitText(t *testing.T) {
 	repo.Write("main.go", "package main\n")
 	repo.Commit("init")
 	a, tt, wait := filesUI(t, testutil.Workspace(t, repo.Root), "main.go")
-	a.Shared.Settings.Look = ""
+	a.W.Shared.Settings.Look = ""
 	tt.Move(1000, 400)
 	const scale = 2
 	tt.SetScale(scale)
@@ -119,7 +119,7 @@ func TestVSHitText(t *testing.T) {
 	}
 	a.SetFilter("")
 	wait("不筛选", func() bool { return tt.HasText("main.go") })
-	a.Reveal(a.Repos[0], "notes/docs.txt")
+	a.Reveal(a.Ws.Repos[0], "notes/docs.txt")
 	tt.Frame()
 	tt.Frame()
 	if row, ok = tt.Find("docs.txt"); !ok {
@@ -143,18 +143,18 @@ func TestVSTreeHoverGuides(t *testing.T) {
 	tt.SetScale(scale)
 	uitest.SetBottomBar(a, false)
 	uitest.SetRightBar(a, false)
-	a.Shared.Settings.Look = ""
-	r := a.Repos[0]
+	a.W.Shared.Settings.Look = ""
+	r := a.Ws.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
 	a.ShowSidebar(workspace.ModeFiles)
 	a.EnsureFiles(r)
 	wait("文件树", func() bool { return uitest.Idle(r)() && r.Files.Loaded && tt.HasText("dir") })
 	a.Reveal(r, "dir/sub/deep.txt")
 	wait("选中 deep.txt", func() bool {
-		row, ok := a.TreeRowAt(a.FileSel)
+		row, ok := a.TreeRowAt(a.Ws.FileSel)
 		return ok && row.Path == "dir/sub/deep.txt" && tt.HasText("third.txt")
 	})
-	a.FocusTree = true
+	a.Ws.FocusTree = true
 	find := func(name string) wui.Rect {
 		t.Helper()
 		b, ok := tt.Find(name)

@@ -31,7 +31,7 @@ func TestStickyOverlay(t *testing.T) {
 	root, ws := testutil.TempRepo(t)
 	os.WriteFile(filepath.Join(root, "long.go"), []byte(stickyGo()), 0o644)
 	a, tt, wait := newUI(t, ws, "")
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	d := a.OpenFile(r, "long.go", true)
 	wait("读好", func() bool { return uitest.Ready(d) })
 	tt.Frame()
@@ -63,7 +63,7 @@ func TestStickyOverlay(t *testing.T) {
 	accessCheck(t, tt, "粘性滚动")
 
 	// 查找条：开着时叠层停在它左边，点得到它的关闭按钮
-	a.FocusDoc = true
+	a.Ws.FocusDoc = true
 	tt.Frame()
 	tt.Key(wui.Cmd, wui.KeyF)
 	tt.Frame()
@@ -122,7 +122,7 @@ func TestStickyOverlay(t *testing.T) {
 	if head() != 0 {
 		t.Errorf("关了还吸着：%q", tt.Texts())
 	}
-	if a.Exec("view.stickyScroll"); a.Shared.Settings.NoStickyScroll {
+	if a.Exec("view.stickyScroll"); a.W.Shared.Settings.NoStickyScroll {
 		t.Error("命令没把它开回来")
 	}
 

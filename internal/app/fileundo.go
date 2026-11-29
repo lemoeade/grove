@@ -37,26 +37,26 @@ func (a *App) pushUndo(op FileOp) {
 	if len(op.To) == 0 {
 		return
 	}
-	a.FileUndo = append(a.FileUndo, op)
-	if n := len(a.FileUndo) - undoCap; n > 0 {
-		a.FileUndo = slices.Delete(a.FileUndo, 0, n)
+	a.Ws.FileUndo = append(a.Ws.FileUndo, op)
+	if n := len(a.Ws.FileUndo) - undoCap; n > 0 {
+		a.Ws.FileUndo = slices.Delete(a.Ws.FileUndo, 0, n)
 	}
 }
 
 // dropUndo 丢掉仓库 r 的条目（移除仓库时）。
 func (a *App) dropUndo(r *Repo) {
-	a.FileUndo = slices.DeleteFunc(a.FileUndo, func(op FileOp) bool { return op.Repo == r })
+	a.Ws.FileUndo = slices.DeleteFunc(a.Ws.FileUndo, func(op FileOp) bool { return op.Repo == r })
 }
 
 // CanUndoFile 是有能撤销的、也没在输入名字（输入名字时 ⌘Z 归输入框）。
-func (a *App) CanUndoFile() bool { return a.Edit == nil && len(a.FileUndo) > 0 }
+func (a *App) CanUndoFile() bool { return a.Ws.Edit == nil && len(a.Ws.FileUndo) > 0 }
 
 // FileUndoLabel 是下一次撤销要撤的（命令面板的灰字、右键菜单），没有为空。
 func (a *App) FileUndoLabel() string {
-	if len(a.FileUndo) == 0 {
+	if len(a.Ws.FileUndo) == 0 {
 		return ""
 	}
-	return a.FileUndo[len(a.FileUndo)-1].Label
+	return a.Ws.FileUndo[len(a.Ws.FileUndo)-1].Label
 }
 
 // UndoFile 撤销最近一次文件操作。先看磁盘还是不是做完时的样子，不是就说一声、这条丢掉；
@@ -65,11 +65,11 @@ func (a *App) UndoFile() {
 	if !a.CanUndoFile() {
 		return
 	}
-	op := a.FileUndo[len(a.FileUndo)-1]
-	pop := func() { a.FileUndo = a.FileUndo[:len(a.FileUndo)-1] }
+	op := a.Ws.FileUndo[len(a.Ws.FileUndo)-1]
+	pop := func() { a.Ws.FileUndo = a.Ws.FileUndo[:len(a.Ws.FileUndo)-1] }
 	if p := a.undoStale(op); p != "" {
 		pop()
-		a.Toast = i18n.Tf("%s 已经变了，不能撤销", path.Base(p))
+		a.Ws.Toast = i18n.Tf("%s 已经变了，不能撤销", path.Base(p))
 		return
 	}
 	r := op.Repo
@@ -87,7 +87,7 @@ func (a *App) UndoFile() {
 		}
 		slices.Reverse(back)
 		if len(back) == len(op.To) {
-			a.Toast = i18n.Tf("已撤销：%s", op.Label)
+			a.Ws.Toast = i18n.Tf("已撤销：%s", op.Label)
 		}
 		if len(back) > 0 {
 			a.landed(r, files.DirOf(back[0]), back)
@@ -102,7 +102,7 @@ func (a *App) UndoFile() {
 		run := func() {
 			pop()
 			a.trashAll(items)
-			a.Toast = i18n.Tf("已撤销：%s", op.Label)
+			a.Ws.Toast = i18n.Tf("已撤销：%s", op.Label)
 		}
 		if empty {
 			run()

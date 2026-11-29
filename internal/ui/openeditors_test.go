@@ -28,7 +28,7 @@ func TestOpenEditors(t *testing.T) {
 	r0.Write("c.md", "# c\n")
 	r0.Commit("初始提交")
 	a, tt, wait := newUI(t, testutil.Workspace(t, r0.Root), "")
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	a.ShowSidebar(workspace.ModeFiles)
@@ -49,7 +49,7 @@ func TestOpenEditors(t *testing.T) {
 	a.Exec("view.openEditors")
 	tt.Frame()
 	tt.Frame()
-	if !a.Shared.Settings.ShowOpenEditors || !shows(tt, "打开的编辑器") {
+	if !a.W.Shared.Settings.ShowOpenEditors || !shows(tt, "打开的编辑器") {
 		t.Fatalf("视图菜单打开以后该有：%q", tt.Texts())
 	}
 	for _, s := range []string{"第 1 组", "第 2 组", row("a.txt"), row("b.go"), row("c.md"), r.Name + "/sub"} {
@@ -64,11 +64,11 @@ func TestOpenEditors(t *testing.T) {
 
 	// 键盘在第二组（c.md）；点 a.txt 那一行回到第一组的 a.txt，键盘给编辑器
 	gs := a.Groups()
-	if a.Grp != gs[1] {
+	if a.Ws.Grp != gs[1] {
 		t.Fatal("在侧边打开以后键盘该在第二组")
 	}
 	mustClick(t, tt, row("a.txt"))
-	if a.Grp != gs[0] || a.CurrentDoc() == nil || a.CurrentDoc().Rel != "a.txt" {
+	if a.Ws.Grp != gs[0] || a.CurrentDoc() == nil || a.CurrentDoc().Rel != "a.txt" {
 		t.Fatalf("点行没换到第一组的 a.txt：%v", a.CurrentDoc())
 	}
 	tt.Frame()
@@ -94,7 +94,7 @@ func TestOpenEditors(t *testing.T) {
 	}
 
 	mustClick(t, tt, i18n.Tf("收起 %s", "打开的编辑器"))
-	if !a.Lay.OpenEditorsFolded || shows(tt, row("a.txt")) {
+	if !a.W.Lay.OpenEditorsFolded || shows(tt, row("a.txt")) {
 		t.Fatal("收起以后行还在")
 	}
 	mustClick(t, tt, i18n.Tf("展开 %s", "打开的编辑器"))
@@ -112,7 +112,7 @@ func TestOpenEditors(t *testing.T) {
 
 	a.Exec("view.openEditors")
 	tt.Frame()
-	if a.Shared.Settings.ShowOpenEditors || shows(tt, "打开的编辑器") {
+	if a.W.Shared.Settings.ShowOpenEditors || shows(tt, "打开的编辑器") {
 		t.Error("再关掉开关以后还在")
 	}
 }
@@ -125,26 +125,26 @@ func TestOpenEditorsCap(t *testing.T) {
 	}
 	r0.Commit("初始提交")
 	a, tt, wait := newUI(t, testutil.Workspace(t, r0.Root), "")
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	a.ShowSidebar(workspace.ModeFiles)
 	for i := range 12 {
 		a.OpenFile(r, fmt.Sprintf("f%02d.txt", i), true)
 	}
-	a.Shared.Settings.ShowOpenEditors = true
-	wait("文件树画出行", func() bool { tt.Frame(); return a.TreeRowH > 0 })
+	a.W.Shared.Settings.ShowOpenEditors = true
+	wait("文件树画出行", func() bool { tt.Frame(); return a.Ws.TreeRowH > 0 })
 	tt.Frame()
 	first, ok1 := tt.Find(i18n.Tf("打开的编辑器 %s", "f00.txt"))
 	head, ok2 := tt.Find("仓库")
-	if !ok1 || !ok2 || a.TreeRowH <= 0 {
-		t.Fatalf("没找到第一行或仓库头（行高 %v）：%q", a.TreeRowH, tt.Texts())
+	if !ok1 || !ok2 || a.Ws.TreeRowH <= 0 {
+		t.Fatalf("没找到第一行或仓库头（行高 %v）：%q", a.Ws.TreeRowH, tt.Texts())
 	}
-	if h := head.Y - first.Y; h > a.TreeRowH*app.OpenEditorsMax+16 {
-		t.Errorf("12 个标签把这一段撑到了 %.0f（行高 %.0f，最多 9 行）", h, a.TreeRowH)
+	if h := head.Y - first.Y; h > a.Ws.TreeRowH*app.OpenEditorsMax+16 {
+		t.Errorf("12 个标签把这一段撑到了 %.0f（行高 %.0f，最多 9 行）", h, a.Ws.TreeRowH)
 	}
-	if h := head.Y - first.Y; h < a.TreeRowH*(app.OpenEditorsMax-1) {
-		t.Errorf("这一段只有 %.0f 高，不到 9 行（行高 %.0f）", h, a.TreeRowH)
+	if h := head.Y - first.Y; h < a.Ws.TreeRowH*(app.OpenEditorsMax-1) {
+		t.Errorf("这一段只有 %.0f 高，不到 9 行（行高 %.0f）", h, a.Ws.TreeRowH)
 	}
 }
 
@@ -162,8 +162,8 @@ func TestHintsFollowKeys(t *testing.T) {
 		os.Remove(p)
 		a.LoadKeybindings()
 	})
-	a.RefreshRepo(a.Repos[0], app.WhyManual)
-	wait("git status", uitest.Idle(a.Repos[0]))
+	a.RefreshRepo(a.Ws.Repos[0], app.WhyManual)
+	wait("git status", uitest.Idle(a.Ws.Repos[0]))
 	tt.Frame()
 	if !hasPrefixText(tt, "在侧栏里点一个文件或一项变更，或 ⌘P 按名字找") {
 		t.Fatalf("默认键的提示：%q", tt.Texts())
@@ -185,7 +185,7 @@ func TestHintsFollowKeys(t *testing.T) {
 	}
 
 	a.SetKeybinding(app.Find("file.save"), wui.Ctrl, wui.KeyS)
-	d := a.OpenFile(a.Repos[0], "a.txt", true)
+	d := a.OpenFile(a.Ws.Repos[0], "a.txt", true)
 	wait("a.txt 读进来", func() bool { tt.Frame(); return d.Buf != nil })
 	mustClick(t, tt, "编辑 a.txt")
 	tt.Type("新")

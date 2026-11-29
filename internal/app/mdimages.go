@@ -101,7 +101,7 @@ func (a *App) PreviewImage(d *docs.Doc, u string) (*MDImage, bool) {
 	images.m[key] = images.lru.PushFront(en)
 	images.mu.Unlock()
 
-	fetch := a.Proc.FetchImage // 后台 goroutine 别读 a
+	fetch := a.W.Proc.FetchImage // 后台 goroutine 别读 a
 	dir := d.Dir()
 	// 读好的图放进包级的缓存，回主线程只是让它重画一帧：缓存不跟着工作区走，所以不挂会取消的 scope
 	core.Do(keepScope(a), func(context.Context) {
@@ -130,8 +130,8 @@ func (a *App) PreviewImage(d *docs.Doc, u string) (*MDImage, bool) {
 
 // ImageLoader 是给预览的 gmd.Options.LoadImage（预览里自己没接手的图片走它）：在后台 goroutine 里同步读。
 func (a *App) ImageLoader(d *docs.Doc) func(string) (ui.ImageSource, error) {
-	dir, fetch := d.Dir(), a.Proc.FetchImage
-	off := a.Shared.Settings.NoRemoteImages
+	dir, fetch := d.Dir(), a.W.Proc.FetchImage
+	off := a.W.Shared.Settings.NoRemoteImages
 	return func(u string) (ui.ImageSource, error) {
 		if off && isRemote(u) {
 			return nil, errRemoteOff
@@ -147,7 +147,7 @@ func (a *App) imageKey(dir, u string) (key string, remote bool, err error) {
 	case strings.HasPrefix(u, "data:"):
 		return u, false, nil
 	case isRemote(u):
-		if a.Shared.Settings.NoRemoteImages {
+		if a.W.Shared.Settings.NoRemoteImages {
 			return "", true, errRemoteOff
 		}
 		if strings.HasPrefix(strings.ToLower(u), "http:") {

@@ -25,7 +25,7 @@ func TestHistScrollKeepsWindowBg(t *testing.T) {
 		}
 	}
 	a, tt, _, r := histUI(t, repo, 64)
-	a.Shared.Settings.Look, a.Shared.Settings.Backdrop = "grove", "flat" // Grove 风格的纯色窗口底：右栏卡片右边那道缝里就是 windowBg（VS Code 风格没有缝，贴边的是滚动条）
+	a.W.Shared.Settings.Look, a.W.Shared.Settings.Backdrop = "grove", "flat" // Grove 风格的纯色窗口底：右栏卡片右边那道缝里就是 windowBg（VS Code 风格没有缝，贴边的是滚动条）
 	tt.SetSize(1100, 500)
 	tt.Frame()
 
@@ -53,7 +53,7 @@ func TestHistScrollKeepsWindowBg(t *testing.T) {
 			th = wui.DarkTheme()
 		}
 		rows := app.HistRows(r)
-		a.HistList.ScrollTo(len(rows)-1, wui.End)
+		a.Ws.HistList.ScrollTo(len(rows)-1, wui.End)
 		tt.Frame()
 		tt.Frame()
 		last, ok := tt.Find("第 0 天 0")

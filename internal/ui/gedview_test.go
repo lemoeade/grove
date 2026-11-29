@@ -61,7 +61,7 @@ func TestGedDiff(t *testing.T) {
 	uitest.SetBottomBar(a, false)
 	uitest.SetFullDiff(a, false)
 	uitest.SetUnified(a, false)
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	a.Exec("view.git")
@@ -132,7 +132,7 @@ func TestGedHunks(t *testing.T) {
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), t.TempDir())
 	uitest.SetFullDiff(a, false)
 	uitest.SetUnified(a, false)
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	a.Exec("view.git")
@@ -197,7 +197,7 @@ func TestGedSelect(t *testing.T) {
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), t.TempDir())
 	uitest.SetFullDiff(a, true)
 	uitest.SetUnified(a, false)
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	a.OpenDiff(r, git.Change{Kind: git.Unstaged, Code: 'M', Path: "demo.go"}, true)
@@ -273,7 +273,7 @@ func TestGedLines(t *testing.T) {
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), t.TempDir())
 	uitest.SetFullDiff(a, false)
 	uitest.SetUnified(a, false)
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	a.OpenDiff(r, git.Change{Kind: git.Unstaged, Code: 'M', Path: "demo.go"}, true)
@@ -372,7 +372,7 @@ func TestGedUnified(t *testing.T) {
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), t.TempDir())
 	uitest.SetFullDiff(a, false)
 	uitest.SetUnified(a, true)
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	a.Exec("view.git")
@@ -463,7 +463,7 @@ func TestGedEdit(t *testing.T) {
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), t.TempDir())
 	uitest.SetFullDiff(a, true)
 	uitest.SetUnified(a, false)
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	a.OpenDiff(r, git.Change{Kind: git.Unstaged, Code: 'M', Path: "demo.go"}, true)
@@ -588,7 +588,7 @@ func TestGedFoldScope(t *testing.T) {
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), t.TempDir())
 	uitest.SetFullDiff(a, false)
 	uitest.SetUnified(a, false)
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	a.OpenDiff(r, git.Change{Kind: git.Unstaged, Code: 'M', Path: "demo.go"}, true)
@@ -629,8 +629,8 @@ func TestGedWrap(t *testing.T) {
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), t.TempDir())
 	uitest.SetFullDiff(a, true)
 	uitest.SetUnified(a, false)
-	a.Shared.Settings.Wrap = "off"
-	r := a.Repos[0]
+	a.W.Shared.Settings.Wrap = "off"
+	r := a.Ws.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	a.OpenDiff(r, git.Change{Kind: git.Unstaged, Code: 'M', Path: "demo.go"}, true)
@@ -709,7 +709,7 @@ func TestGedFind(t *testing.T) {
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), t.TempDir())
 	uitest.SetFullDiff(a, false)
 	uitest.SetUnified(a, false)
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	a.OpenDiff(r, git.Change{Kind: git.Unstaged, Code: 'M', Path: "demo.go"}, true)
@@ -772,7 +772,7 @@ func TestGedMenu(t *testing.T) {
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), t.TempDir())
 	uitest.SetFullDiff(a, true)
 	uitest.SetUnified(a, false)
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	a.OpenDiff(r, git.Change{Kind: git.Unstaged, Code: 'M', Path: "demo.go"}, true)
@@ -800,8 +800,8 @@ func TestGedMenu(t *testing.T) {
 
 	tt.RightClickAt(g.LineX(1)+30, y)
 	tt.Frame()
-	if o, ok := a.Menu.Owner.(menuOwner); !a.Menu.IsOpen() || !ok || o.Kind != "ged" {
-		t.Fatalf("右键 ged 的 Diff 该开它的菜单：open=%v owner=%+v", a.Menu.IsOpen(), a.Menu.Owner)
+	if o, ok := a.Ws.Menu.Owner.(menuOwner); !a.Ws.Menu.IsOpen() || !ok || o.Kind != "ged" {
+		t.Fatalf("右键 ged 的 Diff 该开它的菜单：open=%v owner=%+v", a.Ws.Menu.IsOpen(), a.Ws.Menu.Owner)
 	}
 	if sp := g.MenuSpot(); sp.Side != 1 || sp.Line != h.NewStart || sp.Hunk != 0 || sp.New != h.NewStart {
 		t.Fatalf("右键记下的位置 %+v，该是新的一边第 %d 行、第 0 处", sp, h.NewStart)
@@ -865,8 +865,8 @@ func TestGedMenu(t *testing.T) {
 	tt.Frame()
 	tt.Key(wui.Shift, wui.KeyF10)
 	tt.Frame()
-	if o, ok := a.Menu.Owner.(menuOwner); !a.Menu.IsOpen() || !ok || o.Kind != "ged" {
-		t.Fatalf("⇧F10 该开 ged 的菜单：open=%v owner=%+v", a.Menu.IsOpen(), a.Menu.Owner)
+	if o, ok := a.Ws.Menu.Owner.(menuOwner); !a.Ws.Menu.IsOpen() || !ok || o.Kind != "ged" {
+		t.Fatalf("⇧F10 该开 ged 的菜单：open=%v owner=%+v", a.Ws.Menu.IsOpen(), a.Ws.Menu.Owner)
 	}
 	if err := chooseMenu(t, tt, "查找…"); err != nil {
 		t.Fatal(err)
@@ -892,7 +892,7 @@ func TestGedFoldExpand(t *testing.T) {
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), t.TempDir())
 	uitest.SetFullDiff(a, false)
 	uitest.SetUnified(a, false)
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	a.OpenDiff(r, git.Change{Kind: git.Unstaged, Code: 'M', Path: "a.txt"}, true)
@@ -993,8 +993,8 @@ func TestGedTrim(t *testing.T) {
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), t.TempDir())
 	uitest.SetFullDiff(a, true)
 	uitest.SetUnified(a, false)
-	a.Lay.DiffTrim = false
-	r := a.Repos[0]
+	a.W.Lay.DiffTrim = false
+	r := a.Ws.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	a.OpenDiff(r, git.Change{Kind: git.Unstaged, Code: 'M', Path: "demo.go"}, true)
@@ -1011,7 +1011,7 @@ func TestGedTrim(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if !a.Lay.DiffTrim || !g.IgnoreTrim() {
+	if !a.W.Lay.DiffTrim || !g.IgnoreTrim() {
 		t.Fatal("菜单没打开忽略空白")
 	}
 	h := g.Hunks()
@@ -1052,7 +1052,7 @@ func TestGedGoToLine(t *testing.T) {
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), t.TempDir())
 	uitest.SetFullDiff(a, false)
 	uitest.SetUnified(a, false)
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	a.OpenDiff(r, git.Change{Kind: git.Unstaged, Code: 'M', Path: "a.txt"}, true)
@@ -1060,13 +1060,13 @@ func TestGedGoToLine(t *testing.T) {
 	tt.Frame()
 	g := diffDoc(a, "").Ged
 	a.Exec("edit.goToLine")
-	if !a.Palette.Open || a.Palette.Text != ":" {
-		t.Fatalf("⌃G 该开 \":\" 面板：open=%v text=%q", a.Palette.Open, a.Palette.Text)
+	if !a.Ws.Palette.Open || a.Ws.Palette.Text != ":" {
+		t.Fatalf("⌃G 该开 \":\" 面板：open=%v text=%q", a.Ws.Palette.Open, a.Ws.Palette.Text)
 	}
-	a.Palette.Text = ":150"
+	a.Ws.Palette.Text = ":150"
 	a.UpdatePalette()
-	if len(a.Palette.Items) != 1 || !strings.Contains(a.Palette.Items[0].Detail, "共 201 行") {
-		t.Fatalf("跳行的那一项：%+v %q", a.Palette.Items, a.Palette.Note)
+	if len(a.Ws.Palette.Items) != 1 || !strings.Contains(a.Ws.Palette.Items[0].Detail, "共 201 行") {
+		t.Fatalf("跳行的那一项：%+v %q", a.Ws.Palette.Items, a.Ws.Palette.Note)
 	}
 	a.AcceptPalette(0)
 	tt.Frame()
@@ -1098,7 +1098,7 @@ func TestGedOccurrences(t *testing.T) {
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), t.TempDir())
 	uitest.SetFullDiff(a, true)
 	uitest.SetUnified(a, false)
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	a.OpenDiff(r, git.Change{Kind: git.Unstaged, Code: 'M', Path: "a.go"}, true)
@@ -1130,7 +1130,7 @@ func TestGedSplit(t *testing.T) {
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), t.TempDir())
 	uitest.SetFullDiff(a, true)
 	uitest.SetUnified(a, false)
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	a.OpenDiff(r, git.Change{Kind: git.Unstaged, Code: 'M', Path: "demo.go"}, true)
@@ -1188,8 +1188,8 @@ func TestGedEditKeys(t *testing.T) {
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), t.TempDir())
 	uitest.SetFullDiff(a, true)
 	uitest.SetUnified(a, false)
-	a.Shared.Settings.Whitespace = "all"
-	r := a.Repos[0]
+	a.W.Shared.Settings.Whitespace = "all"
+	r := a.Ws.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	a.OpenDiff(r, git.Change{Kind: git.Unstaged, Code: 'M', Path: "demo.go"}, true)
@@ -1303,7 +1303,7 @@ func TestGedSticky(t *testing.T) {
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), t.TempDir())
 	uitest.SetFullDiff(a, true)
 	uitest.SetUnified(a, false)
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	a.OpenDiff(r, git.Change{Kind: git.Unstaged, Code: 'M', Path: "demo.go"}, true)
@@ -1334,7 +1334,7 @@ func TestGedSticky(t *testing.T) {
 		tt.Frame()
 		writeShot(t, tt, dir, "ged-sticky.png")
 	}
-	a.Shared.Settings.NoStickyScroll = true
+	a.W.Shared.Settings.NoStickyScroll = true
 	g.ScrollY = 30 * lh
 	tt.Frame()
 	if st := g.Stuck(1); len(st) != 0 {
@@ -1355,7 +1355,7 @@ func TestGedFirstHunk(t *testing.T) {
 	repo.Write("p.txt", strings.Join(lines, "\n")+"\n")
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
 	uitest.SetFullDiff(a, true)
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	a.OpenDiff(r, git.Change{Kind: git.Unstaged, Code: 'M', Path: "p.txt"}, true)

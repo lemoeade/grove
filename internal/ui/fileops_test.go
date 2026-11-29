@@ -21,11 +21,11 @@ func TestTreeFileOps(t *testing.T) {
 	a, tt, wait := newUI(t, ws, "")
 	trashDir := t.TempDir()
 	var trashed []string
-	a.Trash = func(p string) error {
+	a.W.Trash = func(p string) error {
 		trashed = append(trashed, p)
 		return os.Rename(p, filepath.Join(trashDir, filepath.Base(p)))
 	}
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	a.Exec("view.files")
 	a.RefreshRepo(r, app.WhyManual)
 	a.EnsureFiles(r)
@@ -34,8 +34,8 @@ func TestTreeFileOps(t *testing.T) {
 	// ⌘N：树里出来一个输入框，焦点在它上面
 	tt.Key(wui.Cmd, wui.KeyN)
 	wait("输入框", func() bool { return tt.Focused("新文件名") })
-	if a.Edit == nil || a.Edit.Dir != "" {
-		t.Fatalf("新建的位置 %+v", a.Edit)
+	if a.Ws.Edit == nil || a.Ws.Edit.Dir != "" {
+		t.Fatalf("新建的位置 %+v", a.Ws.Edit)
 	}
 	tt.Type("a.txt")
 	tt.Key(0, wui.KeyEnter)
@@ -44,7 +44,7 @@ func TestTreeFileOps(t *testing.T) {
 		t.Fatal("名字不行时输入框不该丢焦点")
 	}
 	tt.Key(0, wui.KeyEscape)
-	wait("Esc 取消", func() bool { return a.Edit == nil && !tt.HasText("已经有 a.txt 了") })
+	wait("Esc 取消", func() bool { return a.Ws.Edit == nil && !tt.HasText("已经有 a.txt 了") })
 	if _, ok := tt.Find("新文件名"); ok {
 		t.Fatal("取消后输入框还在")
 	}
@@ -68,7 +68,7 @@ func TestTreeFileOps(t *testing.T) {
 	tt.Type("drafts")
 	tt.Key(0, wui.KeyEnter)
 	wait("文件夹建好、在树里选中", func() bool {
-		row, ok := a.TreeRowAt(a.FileSel)
+		row, ok := a.TreeRowAt(a.Ws.FileSel)
 		return ok && row.Path == "notes/drafts" && tt.HasText("drafts")
 	})
 	if fi, err := os.Stat(filepath.Join(root, "notes", "drafts")); err != nil || !fi.IsDir() {
@@ -77,18 +77,18 @@ func TestTreeFileOps(t *testing.T) {
 
 	// 选中 u.txt，F2：输入框里先选中 "u"，打字换掉它
 	mustClickRow(t, tt, "u.txt")
-	wait("选中 u.txt", func() bool { row, ok := a.TreeRowAt(a.FileSel); return ok && row.Path == "u.txt" })
+	wait("选中 u.txt", func() bool { row, ok := a.TreeRowAt(a.Ws.FileSel); return ok && row.Path == "u.txt" })
 	tt.Key(0, wui.KeyF2)
 	wait("重命名输入框", func() bool { return tt.Focused("新名字") })
 	tt.Type("v")
 	tt.Key(0, wui.KeyEnter)
-	wait("改名", func() bool { return a.Edit == nil && hasFile(r, "v.txt") && !hasFile(r, "u.txt") })
+	wait("改名", func() bool { return a.Ws.Edit == nil && hasFile(r, "v.txt") && !hasFile(r, "u.txt") })
 	if _, err := os.Stat(filepath.Join(root, "v.txt")); err != nil {
 		t.Fatal(err)
 	}
 	wait("树里选中 v.txt、焦点回到树", func() bool {
-		row, ok := a.TreeRowAt(a.FileSel)
-		return ok && row.Path == "v.txt" && a.TreeFocused
+		row, ok := a.TreeRowAt(a.Ws.FileSel)
+		return ok && row.Path == "v.txt" && a.Ws.TreeFocused
 	})
 
 	// ⌘⌫：先确认，点了"移到废纸篓"才挪

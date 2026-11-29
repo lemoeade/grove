@@ -52,11 +52,11 @@ func newRenameFix(t *testing.T, cfg lsptest.Config) *renameFix {
 	sp, _ := useFakeLSP(t, cfg, false)
 	a, wait := lspApp(t, ws)
 	f := &renameFix{a: a, wait: wait, sp: sp, alpha: alpha, beta: beta, gamma: gamma}
-	f.main = openSynced(t, a, wait, a.Repos[0], "main.go")
-	f.use = openSynced(t, a, wait, a.Repos[1], "use.go")
+	f.main = openSynced(t, a, wait, a.Ws.Repos[0], "main.go")
+	f.use = openSynced(t, a, wait, a.Ws.Repos[1], "use.go")
 	readyIn(t, a, wait, sp, f.main, f.main.Abs, f.use.Abs)
-	f.otherAbs = filepath.Join(a.Repos[0].Root, "other.go")
-	f.defAbs = filepath.Join(a.Repos[2].Root, "def.go")
+	f.otherAbs = filepath.Join(a.Ws.Repos[0].Root, "other.go")
+	f.defAbs = filepath.Join(a.Ws.Repos[2].Root, "def.go")
 	sv := sp.Servers()[0]
 	sv.Index(lsp.FileURI(f.otherAbs), fixOther)
 	sv.Index(lsp.FileURI(f.defAbs), fixDef)
@@ -89,23 +89,23 @@ func (f *renameFix) untouched(t *testing.T, what string) {
 func (f *renameFix) rename(t *testing.T, name string) *docs.Doc {
 	t.Helper()
 	a := f.a
-	a.OpenFile(a.Repos[0], "main.go", true)
+	a.OpenFile(a.Ws.Repos[0], "main.go", true)
 	a.SyncLSP(f.main)
 	a.SyncLSP(f.use)
 	cursorAt(t, f.main, "Shared()", 2)
 	a.RenameSymbol(f.main)
-	f.wait("问新名字", func() bool { return a.Palette.rename != nil })
-	if a.Palette.Text != "Shared" || a.Palette.Mode() != PaletteRename {
-		t.Fatalf("输入框 %q，模式 %v", a.Palette.Text, a.Palette.Mode())
+	f.wait("问新名字", func() bool { return a.Ws.Palette.rename != nil })
+	if a.Ws.Palette.Text != "Shared" || a.Ws.Palette.Mode() != PaletteRename {
+		t.Fatalf("输入框 %q，模式 %v", a.Ws.Palette.Text, a.Ws.Palette.Mode())
 	}
-	a.Palette.Text = name
+	a.Ws.Palette.Text = name
 	a.UpdatePalette()
-	if len(a.Palette.Items) != 1 || a.Palette.Items[0].Kind != ItemRename {
-		t.Fatalf("改名的列表 %+v", a.Palette.Items)
+	if len(a.Ws.Palette.Items) != 1 || a.Ws.Palette.Items[0].Kind != ItemRename {
+		t.Fatalf("改名的列表 %+v", a.Ws.Palette.Items)
 	}
 	a.AcceptPalette(0)
-	f.wait("预览", func() bool { return a.lsps.edit.plan != nil })
-	return a.lsps.edit.plan.doc
+	f.wait("预览", func() bool { return a.Ws.lsps.edit.plan != nil })
+	return a.Ws.lsps.edit.plan.doc
 }
 
 // 改名跨三个仓库：先开预览（每个仓库一组），应用之前什么都没写；应用后开着的改缓冲区（不存、一步撤销），没开着的写盘
@@ -114,8 +114,8 @@ func TestRefactorRenameThreeRepos(t *testing.T) {
 	f := newRenameFix(t, lsptest.Config{})
 	a, wait := f.a, f.wait
 	prev := f.rename(t, "Common")
-	if prev.Kind != docs.RefactorPreview || a.CurrentDoc() != prev || !strings.Contains(a.Toast, "先看预览") {
-		t.Fatalf("预览标签 %v，现在的 %v，提示 %q", prev.Kind, a.CurrentDoc().Kind, a.Toast)
+	if prev.Kind != docs.RefactorPreview || a.CurrentDoc() != prev || !strings.Contains(a.Ws.Toast, "先看预览") {
+		t.Fatalf("预览标签 %v，现在的 %v，提示 %q", prev.Kind, a.CurrentDoc().Kind, a.Ws.Toast)
 	}
 	f.untouched(t, "预览时")
 	var got []string
@@ -124,7 +124,7 @@ func TestRefactorRenameThreeRepos(t *testing.T) {
 			got = append(got, g.Repo+"/"+x.Rel+map[bool]string{true: "*", false: ""}[x.Open]+"="+string(rune('0'+x.N)))
 		}
 	}
-	want := []string{a.Repos[0].Name + "/main.go*=1", a.Repos[0].Name + "/other.go=1", a.Repos[1].Name + "/use.go*=1", a.Repos[2].Name + "/def.go=2"}
+	want := []string{a.Ws.Repos[0].Name + "/main.go*=1", a.Ws.Repos[0].Name + "/other.go=1", a.Ws.Repos[1].Name + "/use.go*=1", a.Ws.Repos[2].Name + "/def.go=2"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("预览的文件 %q，要 %q", got, want)
 	}
@@ -153,11 +153,11 @@ func TestRefactorRenameThreeRepos(t *testing.T) {
 	if diskOf(t, f.otherAbs) != newOther || diskOf(t, f.defAbs) != newDef {
 		t.Fatalf("没开着的：%q %q", diskOf(t, f.otherAbs), diskOf(t, f.defAbs))
 	}
-	if a.GroupOf(prev) != nil || a.lsps.edit.plan != nil || a.RefactorWhy(prev) == "" {
+	if a.GroupOf(prev) != nil || a.Ws.lsps.edit.plan != nil || a.RefactorWhy(prev) == "" {
 		t.Fatal("应用之后预览该关掉")
 	}
-	if !strings.Contains(a.Toast, "改了 4 个文件") || !strings.Contains(a.Toast, "撤销上次替换或重构") {
-		t.Errorf("提示 %q", a.Toast)
+	if !strings.Contains(a.Ws.Toast, "改了 4 个文件") || !strings.Contains(a.Ws.Toast, "撤销上次替换或重构") {
+		t.Errorf("提示 %q", a.Ws.Toast)
 	}
 	for _, d := range []*docs.Doc{f.main, f.use} {
 		orig := map[*docs.Doc]string{f.main: fixMain, f.use: fixUse}[d]
@@ -176,11 +176,11 @@ func TestRefactorRenameThreeRepos(t *testing.T) {
 			t.Errorf("%s 的本地历史 %q", filepath.Base(abs), whys)
 		}
 	}
-	if len(a.Output) < 3 {
-		t.Errorf("输出栏该每个仓库一条：%d", len(a.Output))
+	if len(a.W.Output) < 3 {
+		t.Errorf("输出栏该每个仓库一条：%d", len(a.W.Output))
 	}
 
-	if !a.Search.CanUndoReplace() || !a.Search.UndoIsRefactor() {
+	if !a.Ws.Search.CanUndoReplace() || !a.Ws.Search.UndoIsRefactor() {
 		t.Fatal("该能撤销上次重构")
 	}
 	a.UndoReplace()
@@ -198,18 +198,18 @@ func TestRefactorCancelAndStale(t *testing.T) {
 
 	prev := f.rename(t, "Common")
 	a.CancelRefactor(prev)
-	if a.GroupOf(prev) != nil || a.lsps.edit.plan != nil {
+	if a.GroupOf(prev) != nil || a.Ws.lsps.edit.plan != nil {
 		t.Fatal("取消没关预览")
 	}
 	f.untouched(t, "取消后")
-	if a.Search.CanUndoReplace() {
+	if a.Ws.Search.CanUndoReplace() {
 		t.Fatal("取消了不该能撤销")
 	}
 
 	// 关掉标签也是取消
 	prev = f.rename(t, "Common")
 	a.RemoveDoc(prev)
-	if a.lsps.edit.plan != nil {
+	if a.Ws.lsps.edit.plan != nil {
 		t.Fatal("关标签没取消")
 	}
 	f.untouched(t, "关标签后")
@@ -221,8 +221,8 @@ func TestRefactorCancelAndStale(t *testing.T) {
 		t.Fatalf("顶栏的原因 %q", why)
 	}
 	a.ApplyRefactor(prev)
-	if !strings.Contains(a.Toast, "没有应用") || !strings.Contains(a.Toast, "在预览之后改了") {
-		t.Fatalf("提示 %q", a.Toast)
+	if !strings.Contains(a.Ws.Toast, "没有应用") || !strings.Contains(a.Ws.Toast, "在预览之后改了") {
+		t.Fatalf("提示 %q", a.Ws.Toast)
 	}
 	if a.GroupOf(prev) == nil {
 		t.Fatal("核对没过的预览该留着")
@@ -266,9 +266,9 @@ func TestRefactorRefusals(t *testing.T) {
 
 	a, wait := newTestApp(t, ws)
 	t.Cleanup(a.Close)
-	root := a.Repos[0].Root
+	root := a.Ws.Repos[0].Root
 	at := func(rel string) string { return filepath.Join(root, rel) }
-	od := a.OpenFile(a.Repos[0], "open.txt", true)
+	od := a.OpenFile(a.Ws.Repos[0], "open.txt", true)
 	wait("读好", func() bool { return od.Buf != nil && !od.Loading })
 
 	pos := func(abs string, l, c0, c1 int, txt string) lsp.FileEdit {
@@ -313,13 +313,13 @@ func TestRefactorRefusals(t *testing.T) {
 		{"版本不对", lsp.WorkspaceEdit{Files: []lsp.FileEdit{good, stale}}, "语言服务器算完之后又改了"},
 		{"标签关了", lsp.WorkspaceEdit{Files: []lsp.FileEdit{good, gone}}, "在别的窗口里开着，或者标签已经关了"},
 	} {
-		a.Toast = ""
+		a.Ws.Toast = ""
 		c.we.Encoding = lsp.UTF8
 		a.applyWorkspaceEdit(c.we, editOpts{title: "T"})
-		if !strings.Contains(a.Toast, "没有应用“T”") || !strings.Contains(a.Toast, c.want) {
-			t.Errorf("%s：提示 %q，要有 %q", c.name, a.Toast, c.want)
+		if !strings.Contains(a.Ws.Toast, "没有应用“T”") || !strings.Contains(a.Ws.Toast, c.want) {
+			t.Errorf("%s：提示 %q，要有 %q", c.name, a.Ws.Toast, c.want)
 		}
-		if a.lsps.edit.plan != nil {
+		if a.Ws.lsps.edit.plan != nil {
 			t.Fatalf("%s：开了预览", c.name)
 		}
 		if got := snap(); !maps.Equal(got, before) {
@@ -330,27 +330,27 @@ func TestRefactorRefusals(t *testing.T) {
 	// 开着、改了没存的文件，服务器按磁盘算的：拒绝
 	od.Buf.Edit(text.Edit{Start: 0, End: 0, Text: "// "})
 	a.applyWorkspaceEdit(lsp.WorkspaceEdit{Encoding: lsp.UTF8, Files: []lsp.FileEdit{pos(od.Abs, 0, 0, 1, "O")}}, editOpts{title: "T"})
-	if !strings.Contains(a.Toast, "在编辑器里改了还没保存") || od.Buf.String() != "// open\n" {
-		t.Fatalf("改了没存的：%q %q", a.Toast, od.Buf.String())
+	if !strings.Contains(a.Ws.Toast, "在编辑器里改了还没保存") || od.Buf.String() != "// open\n" {
+		t.Fatalf("改了没存的：%q %q", a.Ws.Toast, od.Buf.String())
 	}
 	od.Buf.Undo()
 
 	// 对照：只改一个开着的（服务器没打开、按磁盘算的）直接改、一步撤销；改到没开着的开预览
 	a.applyWorkspaceEdit(lsp.WorkspaceEdit{Encoding: lsp.UTF8, Files: []lsp.FileEdit{pos(od.Abs, 0, 0, 1, "O")}}, editOpts{title: "T"})
-	if od.Buf.String() != "Open\n" || a.lsps.edit.plan != nil || !strings.Contains(a.Toast, "改了 1 处") || diskOf(t, od.Abs) != "open\n" {
-		t.Fatalf("单个缓冲区：%q %q", od.Buf.String(), a.Toast)
+	if od.Buf.String() != "Open\n" || a.Ws.lsps.edit.plan != nil || !strings.Contains(a.Ws.Toast, "改了 1 处") || diskOf(t, od.Abs) != "open\n" {
+		t.Fatalf("单个缓冲区：%q %q", od.Buf.String(), a.Ws.Toast)
 	}
 	if !od.Buf.Undo() || od.Buf.String() != "open\n" {
 		t.Fatal("单个缓冲区一步撤销")
 	}
 	a.applyWorkspaceEdit(lsp.WorkspaceEdit{Encoding: lsp.UTF8, Files: []lsp.FileEdit{good}}, editOpts{title: "T"})
-	if a.lsps.edit.plan == nil || diskOf(t, at("ok.txt")) != "ok\n" {
+	if a.Ws.lsps.edit.plan == nil || diskOf(t, at("ok.txt")) != "ok\n" {
 		t.Fatal("没开着的该开预览、不写")
 	}
-	a.CancelRefactor(a.lsps.edit.plan.doc)
+	a.CancelRefactor(a.Ws.lsps.edit.plan.doc)
 	a.applyWorkspaceEdit(lsp.WorkspaceEdit{Encoding: lsp.UTF8}, editOpts{title: "T"})
-	if a.Toast != "T：没有要改的地方" {
-		t.Errorf("空编辑：%q", a.Toast)
+	if a.Ws.Toast != "T：没有要改的地方" {
+		t.Errorf("空编辑：%q", a.Ws.Toast)
 	}
 }
 
@@ -362,7 +362,7 @@ func TestCodeActionSingleBuffer(t *testing.T) {
 	alpha.Write("main.go", src)
 	sp, _ := useFakeLSP(t, lsptest.Config{UTF8: true}, false)
 	a, wait := lspApp(t, ws)
-	d := openSynced(t, a, wait, a.Repos[0], "main.go")
+	d := openSynced(t, a, wait, a.Ws.Repos[0], "main.go")
 	readyIn(t, a, wait, sp, d, d.Abs)
 	wait("诊断", func() bool { return len(lspProbs(a)) == 1 })
 	sv := sp.Servers()[0]
@@ -371,43 +371,43 @@ func TestCodeActionSingleBuffer(t *testing.T) {
 		a.SyncLSP(d)
 		cursorAt(t, d, needle, 1)
 		a.CodeAction(d)
-		wait("列代码操作", func() bool { return a.Palette.actions != nil })
+		wait("列代码操作", func() bool { return a.Ws.Palette.actions != nil })
 		a.UpdatePalette()
 	}
 	titles := func() []string {
 		var out []string
-		for _, it := range a.Palette.Items {
+		for _, it := range a.Ws.Palette.Items {
 			out = append(out, it.Text)
 		}
 		return out
 	}
 	index := func(title string) int {
-		return slices.IndexFunc(a.Palette.Items, func(it PaletteItem) bool { return it.Text == title })
+		return slices.IndexFunc(a.Ws.Palette.Items, func(it PaletteItem) bool { return it.Text == title })
 	}
 
 	ask("BAD")
 	if got := titles(); !slices.Equal(got, []string{lsptest.TitleFixBad, lsptest.TitleUpper, lsptest.TitleInline, lsptest.TitleDisabled}) {
 		t.Fatalf("列表 %q", got)
 	}
-	if a.Palette.Mode() != PaletteCodeAction || a.Palette.Items[0].Detail != "快速修复" || !a.Palette.Items[0].Preferred || a.Palette.Items[1].Detail != "重构" || a.Palette.Items[1].Preferred {
-		t.Errorf("分组 %q %q", a.Palette.Items[0].Detail, a.Palette.Items[1].Detail)
+	if a.Ws.Palette.Mode() != PaletteCodeAction || a.Ws.Palette.Items[0].Detail != "快速修复" || !a.Ws.Palette.Items[0].Preferred || a.Ws.Palette.Items[1].Detail != "重构" || a.Ws.Palette.Items[1].Preferred {
+		t.Errorf("分组 %q %q", a.Ws.Palette.Items[0].Detail, a.Ws.Palette.Items[1].Detail)
 	}
-	if dis := a.Palette.Items[3]; !dis.Off || dis.Detail != lsptest.DisabledReason {
+	if dis := a.Ws.Palette.Items[3]; !dis.Off || dis.Detail != lsptest.DisabledReason {
 		t.Errorf("禁用的 %+v", dis)
 	}
 	if ctx := sv.CodeActionContexts(); len(ctx) == 0 || !strings.Contains(string(ctx[len(ctx)-1]), "bad line") {
 		t.Errorf("没带上诊断：%s", ctx)
 	}
 	a.AcceptPalette(3)
-	if !a.Palette.Open || !strings.Contains(a.Toast, "现在不能用：not here") || d.Buf.String() != src {
-		t.Fatalf("选了禁用的：开着 %v，提示 %q", a.Palette.Open, a.Toast)
+	if !a.Ws.Palette.Open || !strings.Contains(a.Ws.Toast, "现在不能用：not here") || d.Buf.String() != src {
+		t.Fatalf("选了禁用的：开着 %v，提示 %q", a.Ws.Palette.Open, a.Ws.Toast)
 	}
 	a.AcceptPalette(0)
-	if got := d.Buf.String(); got != strings.Replace(src, "BAD", "GOOD", 1) || !d.Modified() || a.lsps.edit.plan != nil {
+	if got := d.Buf.String(); got != strings.Replace(src, "BAD", "GOOD", 1) || !d.Modified() || a.Ws.lsps.edit.plan != nil {
 		t.Fatalf("快速修复：%q", got)
 	}
-	if a.Toast != "Fix BAD：改了 1 处（没保存，⌘Z 撤销）" || diskOf(t, d.Abs) != src {
-		t.Errorf("提示 %q", a.Toast)
+	if a.Ws.Toast != "Fix BAD：改了 1 处（没保存，⌘Z 撤销）" || diskOf(t, d.Abs) != src {
+		t.Errorf("提示 %q", a.Ws.Toast)
 	}
 	if !d.Buf.Undo() || d.Buf.String() != src {
 		t.Fatal("一步撤销")
@@ -415,7 +415,7 @@ func TestCodeActionSingleBuffer(t *testing.T) {
 
 	// 筛选，再选
 	ask("word")
-	a.Palette.Text = "upper"
+	a.Ws.Palette.Text = "upper"
 	a.UpdatePalette()
 	if got := titles(); !slices.Equal(got, []string{lsptest.TitleUpper}) {
 		t.Fatalf("筛选 %q", got)
@@ -440,19 +440,19 @@ func TestCodeActionSingleBuffer(t *testing.T) {
 	ask("word")
 	d.Buf.Edit(text.Edit{Start: 0, End: 0, Text: "// \n"})
 	a.AcceptPalette(index(lsptest.TitleUpper))
-	if a.Toast != "文件在选的时候改了，代码操作作废了" || strings.Contains(d.Buf.String(), "WORD") {
-		t.Fatalf("选的时候改了：%q", a.Toast)
+	if a.Ws.Toast != "文件在选的时候改了，代码操作作废了" || strings.Contains(d.Buf.String(), "WORD") {
+		t.Fatalf("选的时候改了：%q", a.Ws.Toast)
 	}
 	d.Buf.Undo()
 
 	// 服务器出错
 	sv.SetFail(lsp.MethodCodeAction, true)
 	a.SyncLSP(d)
-	a.Toast = ""
+	a.Ws.Toast = ""
 	a.CodeAction(d)
-	wait("出错的提示", func() bool { return a.Toast != "" })
-	if !strings.HasPrefix(a.Toast, "代码操作失败：") || a.Palette.Open {
-		t.Errorf("出错：%q", a.Toast)
+	wait("出错的提示", func() bool { return a.Ws.Toast != "" })
+	if !strings.HasPrefix(a.Ws.Toast, "代码操作失败：") || a.Ws.Palette.Open {
+		t.Errorf("出错：%q", a.Ws.Toast)
 	}
 }
 
@@ -499,23 +499,23 @@ func cmdFix(t *testing.T) (*App, func(string, func() bool), *lsptest.Server, *do
 	}
 	t.Cleanup(func() { System.LSPSpecs = old })
 	a, wait := lspApp(t, ws)
-	d := openSynced(t, a, wait, a.Repos[0], "main.go")
+	d := openSynced(t, a, wait, a.Ws.Repos[0], "main.go")
 	readyIn(t, a, wait, sp, d, d.Abs)
-	wAbs := filepath.Join(a.Repos[1].Root, "w.go")
+	wAbs := filepath.Join(a.Ws.Repos[1].Root, "w.go")
 	sv := sp.Servers()[0]
 	sv.Index(lsp.FileURI(wAbs), "package beta\n\nfunc word() {}\n")
 	cursorAt(t, d, "word", 1)
 	a.CodeAction(d)
-	wait("列代码操作", func() bool { return a.Palette.actions != nil })
+	wait("列代码操作", func() bool { return a.Ws.Palette.actions != nil })
 	a.UpdatePalette()
-	i := slices.IndexFunc(a.Palette.Items, func(it PaletteItem) bool { return it.Text == lsptest.TitleExtract })
+	i := slices.IndexFunc(a.Ws.Palette.Items, func(it PaletteItem) bool { return it.Text == lsptest.TitleExtract })
 	if i < 0 {
-		t.Fatalf("白名单里的命令该列出来：%+v", a.Palette.Items)
+		t.Fatalf("白名单里的命令该列出来：%+v", a.Ws.Palette.Items)
 	}
 	a.AcceptPalette(i)
-	wait("命令引出的预览", func() bool { return a.lsps.edit.plan != nil && a.lsps.edit.plan.req != nil })
-	if a.lsps.edit.cmdWait != 1 {
-		t.Fatalf("等命令的个数 %d", a.lsps.edit.cmdWait)
+	wait("命令引出的预览", func() bool { return a.Ws.lsps.edit.plan != nil && a.Ws.lsps.edit.plan.req != nil })
+	if a.Ws.lsps.edit.cmdWait != 1 {
+		t.Fatalf("等命令的个数 %d", a.Ws.lsps.edit.cmdWait)
 	}
 	return a, wait, sv, d, wAbs
 }
@@ -552,13 +552,13 @@ func TestCodeActionCommandApplied(t *testing.T) {
 	if diskOf(t, wAbs) != "package beta\n\nfunc word() {}\n" || strings.Contains(d.Buf.String(), "WORD") {
 		t.Fatal("预览时就改了")
 	}
-	prev := a.lsps.edit.plan.doc
+	prev := a.Ws.lsps.edit.plan.doc
 	if g := a.RefactorGroups(prev); len(g) != 2 {
 		t.Fatalf("两个仓库：%+v", g)
 	}
 	// 预览开着时服务器再主动发：拒绝，预览照旧
 	unsolicited(t, wait, sv, wAbs)
-	if a.lsps.edit.plan == nil || a.lsps.edit.plan.doc != prev {
+	if a.Ws.lsps.edit.plan == nil || a.Ws.lsps.edit.plan.doc != prev {
 		t.Fatal("主动的 applyEdit 动了预览")
 	}
 	a.ApplyRefactor(prev)
@@ -569,7 +569,7 @@ func TestCodeActionCommandApplied(t *testing.T) {
 	if !strings.Contains(d.Buf.String(), "WORD()") || diskOf(t, wAbs) != "package beta\n\nfunc WORD() {}\n" {
 		t.Fatalf("应用后 %q %q", d.Buf.String(), diskOf(t, wAbs))
 	}
-	wait("命令回复了", func() bool { return a.lsps.edit.cmdWait == 0 })
+	wait("命令回复了", func() bool { return a.Ws.lsps.edit.cmdWait == 0 })
 	if ex := sv.Executed(); !slices.Equal(ex, []string{lsptest.CmdApplyEdit}) {
 		t.Fatalf("执行的命令 %q", ex)
 	}
@@ -580,7 +580,7 @@ func TestCodeActionCommandApplied(t *testing.T) {
 // 白名单里的命令，预览取消了：回 false，什么都不写。
 func TestCodeActionCommandCancelled(t *testing.T) {
 	a, wait, sv, d, wAbs := cmdFix(t)
-	a.CancelRefactor(a.lsps.edit.plan.doc)
+	a.CancelRefactor(a.Ws.lsps.edit.plan.doc)
 	wait("回复服务器", func() bool { return len(sv.ApplyReplies()) == 1 })
 	if r := string(sv.ApplyReplies()[0]); !strings.Contains(r, `"applied":false`) {
 		t.Fatalf("回复 %s", r)
@@ -588,7 +588,7 @@ func TestCodeActionCommandCancelled(t *testing.T) {
 	if strings.Contains(d.Buf.String(), "WORD") || diskOf(t, wAbs) != "package beta\n\nfunc word() {}\n" {
 		t.Fatal("取消了还改了")
 	}
-	wait("命令回复了", func() bool { return a.lsps.edit.cmdWait == 0 })
+	wait("命令回复了", func() bool { return a.Ws.lsps.edit.cmdWait == 0 })
 	unsolicited(t, wait, sv, wAbs)
 }
 
@@ -604,14 +604,14 @@ func TestUnsolicitedApplyEdit(t *testing.T) {
 	}
 	prev := f.rename(t, "Common")
 	unsolicited(t, wait, sv, f.defAbs)
-	if a.lsps.edit.plan == nil || a.lsps.edit.plan.doc != prev {
+	if a.Ws.lsps.edit.plan == nil || a.Ws.lsps.edit.plan.doc != prev {
 		t.Fatal("动了预览")
 	}
 	a.CancelRefactor(prev)
-	a.OpenFile(a.Repos[0], "main.go", true)
+	a.OpenFile(a.Ws.Repos[0], "main.go", true)
 	cursorAt(t, f.main, "Shared", 1)
 	a.CodeAction(f.main)
-	wait("列代码操作", func() bool { return a.Palette.actions != nil })
+	wait("列代码操作", func() bool { return a.Ws.Palette.actions != nil })
 	unsolicited(t, wait, sv, f.otherAbs)
 	a.ClosePalette()
 	f.untouched(t, "主动的 applyEdit 之后")
@@ -621,47 +621,47 @@ func TestUnsolicitedApplyEdit(t *testing.T) {
 func TestRenameSymbolEdges(t *testing.T) {
 	f := newRenameFix(t, lsptest.Config{})
 	a, wait := f.a, f.wait
-	a.OpenFile(a.Repos[0], "main.go", true)
+	a.OpenFile(a.Ws.Repos[0], "main.go", true)
 
 	// 光标在关键字之间的空白上：假服务器 prepare 回 null
 	cursorAt(t, f.main, "\n\nfunc", 1)
-	a.Toast = ""
+	a.Ws.Toast = ""
 	a.RenameSymbol(f.main)
-	wait("不能改名的提示", func() bool { return a.Toast != "" })
-	if a.Toast != "这里不能重命名" || a.Palette.Open {
-		t.Errorf("空白上：%q", a.Toast)
+	wait("不能改名的提示", func() bool { return a.Ws.Toast != "" })
+	if a.Ws.Toast != "这里不能重命名" || a.Ws.Palette.Open {
+		t.Errorf("空白上：%q", a.Ws.Toast)
 	}
 
 	// 空的、一样的：只有一项灰着的、写着原因，回车不做
 	cursorAt(t, f.main, "Shared", 1)
 	a.RenameSymbol(f.main)
-	wait("问新名字", func() bool { return a.Palette.rename != nil })
+	wait("问新名字", func() bool { return a.Ws.Palette.rename != nil })
 	for _, s := range []string{"", "  ", "Shared"} {
-		a.Palette.Text = s
+		a.Ws.Palette.Text = s
 		a.UpdatePalette()
-		if len(a.Palette.Items) != 1 || !a.Palette.Items[0].Off || a.Palette.Items[0].Detail == "" || a.Palette.Note == "" {
-			t.Errorf("输入 %q：%+v", s, a.Palette.Items)
+		if len(a.Ws.Palette.Items) != 1 || !a.Ws.Palette.Items[0].Off || a.Ws.Palette.Items[0].Detail == "" || a.Ws.Palette.Note == "" {
+			t.Errorf("输入 %q：%+v", s, a.Ws.Palette.Items)
 		}
 	}
-	a.Palette.Text = "Shared"
+	a.Ws.Palette.Text = "Shared"
 	a.UpdatePalette()
 	a.AcceptPalette(0)
-	if !a.Palette.Open || a.lsps.edit.plan != nil {
+	if !a.Ws.Palette.Open || a.Ws.lsps.edit.plan != nil {
 		t.Fatal("一样的名字回车不该关面板、不该改")
 	}
-	a.acceptRename(a.Palette.rename, "Shared")
-	if a.Palette.Open || a.lsps.edit.plan != nil {
+	a.acceptRename(a.Ws.Palette.rename, "Shared")
+	if a.Ws.Palette.Open || a.Ws.lsps.edit.plan != nil {
 		t.Fatal("一样的名字不该改")
 	}
 
 	// 问名字的时候改了
 	a.RenameSymbol(f.main)
-	wait("问新名字", func() bool { return a.Palette.rename != nil })
-	ask := a.Palette.rename
+	wait("问新名字", func() bool { return a.Ws.Palette.rename != nil })
+	ask := a.Ws.Palette.rename
 	f.main.Buf.Edit(text.Edit{Start: 0, End: 0, Text: "// \n"})
 	a.acceptRename(ask, "Common")
-	if a.Toast != "文件在问名字的时候改了，没有重命名" || a.lsps.edit.plan != nil {
-		t.Fatalf("问的时候改了：%q", a.Toast)
+	if a.Ws.Toast != "文件在问名字的时候改了，没有重命名" || a.Ws.lsps.edit.plan != nil {
+		t.Fatalf("问的时候改了：%q", a.Ws.Toast)
 	}
 	f.main.Buf.Undo()
 
@@ -670,12 +670,12 @@ func TestRenameSymbolEdges(t *testing.T) {
 	a.SyncLSP(f.main)
 	cursorAt(t, f.main, "Shared", 1)
 	a.RenameSymbol(f.main)
-	wait("问新名字", func() bool { return a.Palette.rename != nil })
-	a.Toast = ""
-	a.acceptRename(a.Palette.rename, "Common")
-	wait("出错的提示", func() bool { return a.Toast != "" })
-	if !strings.HasPrefix(a.Toast, "重命名失败：") {
-		t.Errorf("出错：%q", a.Toast)
+	wait("问新名字", func() bool { return a.Ws.Palette.rename != nil })
+	a.Ws.Toast = ""
+	a.acceptRename(a.Ws.Palette.rename, "Common")
+	wait("出错的提示", func() bool { return a.Ws.Toast != "" })
+	if !strings.HasPrefix(a.Ws.Toast, "重命名失败：") {
+		t.Errorf("出错：%q", a.Ws.Toast)
 	}
 	f.untouched(t, "边角之后")
 }
@@ -702,26 +702,26 @@ func TestLSPWriteCommandsDisabled(t *testing.T) {
 	t.Run("没开", func(t *testing.T) {
 		a, wait := newTestApp(t, ws)
 		t.Cleanup(a.Close)
-		d := a.OpenFile(a.Repos[0], "main.go", true)
+		d := a.OpenFile(a.Ws.Repos[0], "main.go", true)
 		wait("读好", func() bool { return d.Buf != nil && !d.Loading })
 		if a.CanRun(ren) || a.WhyNot(ren) != "这种文件没有开着的语言服务器" || a.CanRun(act) {
 			t.Errorf("没开：%v %q", a.CanRun(ren), a.WhyNot(ren))
 		}
-		txt := a.OpenFile(a.Repos[0], "alpha.txt", true)
+		txt := a.OpenFile(a.Ws.Repos[0], "alpha.txt", true)
 		wait("读好", func() bool { return txt.Buf != nil && !txt.Loading })
 		if a.WhyNot(act) != "这种文件没有开着的语言服务器" {
 			t.Errorf("文本文件：%q", a.WhyNot(act))
 		}
 		a.RenameSymbol(txt)
-		if a.Toast != "这种文件没有开着的语言服务器" || a.Palette.Open {
-			t.Errorf("灰着还按：%q", a.Toast)
+		if a.Ws.Toast != "这种文件没有开着的语言服务器" || a.Ws.Palette.Open {
+			t.Errorf("灰着还按：%q", a.Ws.Toast)
 		}
 	})
 
 	t.Run("不支持", func(t *testing.T) {
 		sp, _ := useFakeLSP(t, lsptest.Config{Without: []string{"renameProvider", "codeActionProvider"}}, false)
 		a, wait := lspApp(t, ws)
-		d := openSynced(t, a, wait, a.Repos[0], "main.go")
+		d := openSynced(t, a, wait, a.Ws.Repos[0], "main.go")
 		readyIn(t, a, wait, sp, d, d.Abs)
 		if a.WhyNot(ren) != "gopls 不支持重命名" || a.WhyNot(act) != "gopls 不支持代码操作" {
 			t.Errorf("不支持：%q %q", a.WhyNot(ren), a.WhyNot(act))
@@ -731,7 +731,7 @@ func TestLSPWriteCommandsDisabled(t *testing.T) {
 	t.Run("没就绪", func(t *testing.T) {
 		sp, _ := useFakeLSP(t, lsptest.Config{Slow: map[string]time.Duration{lsp.MethodInitialize: 1500 * time.Millisecond}}, false)
 		a, wait := lspApp(t, ws)
-		d := openSynced(t, a, wait, a.Repos[0], "main.go")
+		d := openSynced(t, a, wait, a.Ws.Repos[0], "main.go")
 		if a.WhyNot(ren) != "gopls 还没就绪" {
 			t.Errorf("没就绪：%q", a.WhyNot(ren))
 		}
@@ -753,16 +753,16 @@ func TestFormatLSP(t *testing.T) {
 		cfg.UTF8 = true
 		sp, _ := useFakeLSP(t, cfg, false)
 		a, wait := lspApp(t, ws)
-		a.Shared.Settings.Formatters = map[string]string{"Go": FormatLSP}
+		a.W.Shared.Settings.Formatters = map[string]string{"Go": FormatLSP}
 		if !on {
-			a.Shared.Settings.LangServers = map[string]workspace.LangServer{}
+			a.W.Shared.Settings.LangServers = map[string]workspace.LangServer{}
 		}
-		d := openSynced(t, a, wait, a.Repos[0], "f.go")
+		d := openSynced(t, a, wait, a.Ws.Repos[0], "f.go")
 		return a, wait, d, sp
 	}
 	run := func(t *testing.T, a *App, wait func(string, func() bool), d *docs.Doc) {
 		t.Helper()
-		a.Toast = ""
+		a.Ws.Toast = ""
 		a.Format(d)
 		wait("格式化完", func() bool { return !d.Formatting })
 	}
@@ -770,16 +770,16 @@ func TestFormatLSP(t *testing.T) {
 	t.Run("没开", func(t *testing.T) {
 		a, wait, d, sp := setup(t, lsptest.Config{}, false)
 		run(t, a, wait, d)
-		if a.Toast != "Go 设成用语言服务器格式化，但没有开着的语言服务器" || d.Buf.String() != src || len(sp.Servers()) != 0 {
-			t.Errorf("没开：%q", a.Toast)
+		if a.Ws.Toast != "Go 设成用语言服务器格式化，但没有开着的语言服务器" || d.Buf.String() != src || len(sp.Servers()) != 0 {
+			t.Errorf("没开：%q", a.Ws.Toast)
 		}
 	})
 
 	t.Run("没就绪", func(t *testing.T) {
 		a, wait, d, sp := setup(t, lsptest.Config{Slow: map[string]time.Duration{lsp.MethodInitialize: 1500 * time.Millisecond}}, true)
 		run(t, a, wait, d)
-		if a.Toast != "gopls 还没就绪，没有格式化" || d.Buf.String() != src {
-			t.Errorf("没就绪：%q", a.Toast)
+		if a.Ws.Toast != "gopls 还没就绪，没有格式化" || d.Buf.String() != src {
+			t.Errorf("没就绪：%q", a.Ws.Toast)
 		}
 		readyIn(t, a, wait, sp, d, d.Abs)
 	})
@@ -788,8 +788,8 @@ func TestFormatLSP(t *testing.T) {
 		a, wait, d, sp := setup(t, lsptest.Config{Without: []string{"documentFormattingProvider"}}, true)
 		readyIn(t, a, wait, sp, d, d.Abs)
 		run(t, a, wait, d)
-		if a.Toast != "gopls 不支持格式化" || d.Buf.String() != src {
-			t.Errorf("不支持：%q", a.Toast)
+		if a.Ws.Toast != "gopls 不支持格式化" || d.Buf.String() != src {
+			t.Errorf("不支持：%q", a.Ws.Toast)
 		}
 	})
 
@@ -798,8 +798,8 @@ func TestFormatLSP(t *testing.T) {
 		readyIn(t, a, wait, sp, d, d.Abs)
 		sv := sp.Servers()[0]
 		run(t, a, wait, d)
-		if d.Buf.String() != clean || a.Toast != "" {
-			t.Fatalf("格式化成 %q，提示 %q", d.Buf.String(), a.Toast)
+		if d.Buf.String() != clean || a.Ws.Toast != "" {
+			t.Fatalf("格式化成 %q，提示 %q", d.Buf.String(), a.Ws.Toast)
 		}
 		size, tabs := a.IndentOf(d)
 		opts := sv.FormatOptions()
@@ -812,8 +812,8 @@ func TestFormatLSP(t *testing.T) {
 		}
 		run(t, a, wait, d)
 		run(t, a, wait, d)
-		if a.Toast != "已经是格式好的" {
-			t.Errorf("再格式化：%q", a.Toast)
+		if a.Ws.Toast != "已经是格式好的" {
+			t.Errorf("再格式化：%q", a.Ws.Toast)
 		}
 
 		// 等的时候改了
@@ -822,33 +822,33 @@ func TestFormatLSP(t *testing.T) {
 		a.Format(d)
 		d.Buf.Edit(text.Edit{Start: 0, End: 0, Text: "// 新\n"})
 		wait("格式化完", func() bool { return !d.Formatting })
-		if a.Toast != "文件改了，没套用格式化" || d.Buf.String() != "// 新\n"+src {
-			t.Errorf("等的时候改了：%q %q", a.Toast, d.Buf.String())
+		if a.Ws.Toast != "文件改了，没套用格式化" || d.Buf.String() != "// 新\n"+src {
+			t.Errorf("等的时候改了：%q %q", a.Ws.Toast, d.Buf.String())
 		}
 		d.Buf.Undo()
 
 		// 超时
-		old := a.Proc.FormatTimeout
-		a.Proc.FormatTimeout = 100 * time.Millisecond
-		t.Cleanup(func() { a.Proc.FormatTimeout = old })
+		old := a.W.Proc.FormatTimeout
+		a.W.Proc.FormatTimeout = 100 * time.Millisecond
+		t.Cleanup(func() { a.W.Proc.FormatTimeout = old })
 		sv.SetSlow(lsp.MethodFormatting, time.Second)
 		run(t, a, wait, d)
-		if a.Toast != "gopls 格式化超时，没有格式化" || d.Buf.String() != src {
-			t.Errorf("超时：%q", a.Toast)
+		if a.Ws.Toast != "gopls 格式化超时，没有格式化" || d.Buf.String() != src {
+			t.Errorf("超时：%q", a.Ws.Toast)
 		}
-		a.Proc.FormatTimeout = old
+		a.W.Proc.FormatTimeout = old
 		sv.SetSlow(lsp.MethodFormatting, 0)
 
 		// 出错
 		sv.SetFail(lsp.MethodFormatting, true)
 		run(t, a, wait, d)
-		if !strings.HasPrefix(a.Toast, "gopls 格式化失败：") || d.Buf.String() != src {
-			t.Errorf("出错：%q", a.Toast)
+		if !strings.HasPrefix(a.Ws.Toast, "gopls 格式化失败：") || d.Buf.String() != src {
+			t.Errorf("出错：%q", a.Ws.Toast)
 		}
 		sv.SetFail(lsp.MethodFormatting, false)
 
 		// 保存时格式化
-		a.Shared.Settings.FormatOnSave = true
+		a.W.Shared.Settings.FormatOnSave = true
 		d.Buf.Edit(text.Edit{Start: d.Buf.Len(), End: d.Buf.Len(), Text: "var z = 3  \n"})
 		a.Save(d)
 		wait("格式化后存", func() bool { return !d.Formatting && !d.Modified() })

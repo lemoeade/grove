@@ -264,7 +264,7 @@ func fileGlyph(a *app.App, c *wui.Context, name string, on bool) wui.Element {
 // 按设置画彩色底块，或线形（TreeIconsPlain）。
 func fileGlyphSize(a *app.App, c *wui.Context, name string, on, dim bool, size float32) wui.Element {
 	t := c.Theme()
-	if a.Shared.Settings.TreeIconsPlain {
+	if a.W.Shared.Settings.TreeIconsPlain {
 		color := fileColor(t, name, on)
 		if dim {
 			color = t.TextMuted
@@ -421,7 +421,7 @@ func folderColor(t *wui.Theme, dirs []string, ignored, on bool) wui.Color {
 // 线形是灰的线框夹（被忽略的更淡）。dirs 是合并行的每一段（不合并就是它自己），open 为展开着，on 为画在实心选中块上。
 func folderGlyph(a *app.App, c *wui.Context, dirs []string, open, ignored, on bool) wui.Element {
 	t := c.Theme()
-	if a.Shared.Settings.TreeIconsPlain {
+	if a.W.Shared.Settings.TreeIconsPlain {
 		ic, col := iconFolder, t.TextMuted
 		if open {
 			ic = iconFolderOpen

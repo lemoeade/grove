@@ -27,7 +27,7 @@ func treeTip(a *app.App, c *wui.Context, el wui.Element, key app.FileKey, full, 
 		return
 	}
 	el.Description(desc)
-	wait := a.TreeTip.Hover(key, c.Now())
+	wait := a.Ws.TreeTip.Hover(key, c.Now())
 	if skip {
 		return
 	}

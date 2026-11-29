@@ -34,7 +34,7 @@ func statusBar(a *app.App, c *wui.Context) {
 	bar.Children(func() {
 		r := a.Current()
 		wui.Row(c).Gap(12).AlignItems(wui.Center).Grow(1).MinWidth(0).Children(func() {
-			if b := a.Batch; b != nil {
+			if b := a.Ws.Batch; b != nil {
 				batchStatus(a, c, b)
 			}
 			if r == nil {
@@ -42,7 +42,7 @@ func statusBar(a *app.App, c *wui.Context) {
 				return
 			}
 			// 所有仓库的总况（当前仓库和分支在标题栏、右栏头上已经有了）：点了打开 Git 栏
-			if text, bad, tip := reposSummary(a.Repos); text != "" || bad != "" {
+			if text, bad, tip := reposSummary(a.Ws.Repos); text != "" || bad != "" {
 				x := wui.Row(c).Gap(6).AlignItems(wui.Center).MinWidth(0).Shrink(1).Cursor(wui.CursorPointer).
 					Label(i18n.Tf("所有仓库：%s", joinNonEmpty(" · ", text, bad))).Tooltip(tip)
 				fg := muted
@@ -107,14 +107,14 @@ func zoomTip() string {
 // zoomStatus 是状态栏最右边的界面缩放（不是 100% 时才有）：点开是缩放的几档和“实际大小”。
 func zoomStatus(a *app.App, c *wui.Context) {
 	t := c.Theme()
-	z := a.Shared.Settings.ZoomPercent()
+	z := a.W.Shared.Settings.ZoomPercent()
 	x := wui.Text(c, fmt.Sprintf("%d%%", z)).FontSize(10.5).FontWeight(500).TextColor(t.TextMuted).SingleLine().Shrink(0).
 		Label(i18n.Tf("界面缩放 %d%%", z)).Tooltip(zoomTip())
 	if x.Hovered() {
 		x.TextColor(t.Text)
 	}
 	menuButton(a, c, x, menuOwner{"zoom", ""}, func(m menu) {
-		z := a.Shared.Settings.ZoomPercent() // 每帧重建：按现在的
+		z := a.W.Shared.Settings.ZoomPercent() // 每帧重建：按现在的
 		for _, s := range workspace.ZoomSteps {
 			if m.Item(fmt.Sprintf("%d%%", s)).Checked(s == z).Chosen() {
 				a.SetZoom(s)

@@ -19,7 +19,7 @@ import (
 // "在 Git 栏显示贮藏"才有，默认收着）；每组点标题收起。点一项在主区的预览 Diff 标签里看（当前仓库切到它），双击 / 回车固定。
 func gitView(a *app.App, c *wui.Context) {
 	t := c.Theme()
-	if len(a.Repos) == 0 {
+	if len(a.Ws.Repos) == 0 {
 		noRepos(a, c)
 		return
 	}
@@ -35,7 +35,7 @@ func gitView(a *app.App, c *wui.Context) {
 			} else {
 				iconButton(c, iconExpandAll, i18n.T("展开所有仓库"), func() { a.SetAllGitOpen(true) })
 			}
-			pull := strings.Join(app.PullArgs(a.Shared.Settings.PullMode), " ")
+			pull := strings.Join(app.PullArgs(a.W.Shared.Settings.PullMode), " ")
 			squareButton(c, iconFetch, i18n.T("全部抓取"), app.Tip(i18n.T("全部抓取：每个仓库 git fetch --prune，一个跑完再下一个"), "git.fetchAll"),
 				toolSize, iconTool, false, func() { a.Exec("git.fetchAll") })
 			squareButton(c, iconPull, i18n.T("全部拉取"), app.Tip(i18n.Tf("全部拉取：每个有上游的仓库 git %s，一个跑完再下一个", pull), "git.pullAll"),
@@ -49,9 +49,9 @@ func gitView(a *app.App, c *wui.Context) {
 		a.SyncWtAuto()
 		needYouBar(a, c)
 		rows := a.GitRows()
-		a.ChangeList.Key = func(i int) any { return rows[i].Key() }
-		a.ChangeList.Header = func(i int) bool { return rows[i].Kind == app.RowRepo }
-		a.ChangeList.Label = func(i int) string {
+		a.Ws.ChangeList.Key = func(i int) any { return rows[i].Key() }
+		a.Ws.ChangeList.Header = func(i int) bool { return rows[i].Kind == app.RowRepo }
+		a.Ws.ChangeList.Label = func(i int) string {
 			cr := rows[i]
 			switch cr.Kind {
 			case app.RowRepo:
@@ -75,16 +75,16 @@ func gitView(a *app.App, c *wui.Context) {
 			}
 			return cr.Title
 		}
-		a.ChangeList.Selected = &a.GitSel
-		a.ChangeList.Selection = &a.GitChosen // ⌘点、⇧点、⌘A、拖着选多行
-		a.ChangeList.DragSelect = true
+		a.Ws.ChangeList.Selected = &a.Ws.GitSel
+		a.Ws.ChangeList.Selection = &a.Ws.GitChosen // ⌘点、⇧点、⌘A、拖着选多行
+		a.Ws.ChangeList.DragSelect = true
 		// 右键不改选中：列表替我们选中时和点击分不开，会把那一项预览出来。没选中的那行的菜单只对它（MenuChanges）
-		a.ChangeList.MenuKeepsSelection = true
-		a.GitHover = -1
+		a.Ws.ChangeList.MenuKeepsSelection = true
+		a.Ws.GitHover = -1
 		// 行内按钮的动作等列表建完再做（开文件会换当前标签、挪选中）
 		var later func()
 		g := gitFrame{do: func(fn func()) { later = fn }}
-		list := sideList(a, c, &a.ChangeList, len(rows), func(row wui.ListRow) { gitRow(a, row, rows[row.Index], &g) })
+		list := sideList(a, c, &a.Ws.ChangeList, len(rows), func(row wui.ListRow) { gitRow(a, row, rows[row.Index], &g) })
 		if later != nil {
 			later()
 		}
@@ -98,15 +98,15 @@ func gitView(a *app.App, c *wui.Context) {
 			a.OnChangeSelected(true)
 		}
 		// Esc 只在列表自己有焦点、选了好几行时收回多选：焦点在行里的提交框上时 Esc 归提交框（收起空的提交框）
-		if a.GitChosen.Len() > 1 && a.ChangeList.Focused(c) {
-			a.ChangeList.OnShortcut(c, 0, wui.KeyEscape, a.ClearGitChosen)
+		if a.Ws.GitChosen.Len() > 1 && a.Ws.ChangeList.Focused(c) {
+			a.Ws.ChangeList.OnShortcut(c, 0, wui.KeyEscape, a.ClearGitChosen)
 		}
-		if a.ChangeList.Focused(c) { // ← → 收起 / 展开未跟踪目录；焦点在提交框上时归提交框
-			a.ChangeList.OnShortcut(c, 0, wui.KeyLeft, func() { a.FoldGitDir(false) })
-			a.ChangeList.OnShortcut(c, 0, wui.KeyRight, func() { a.FoldGitDir(true) })
+		if a.Ws.ChangeList.Focused(c) { // ← → 收起 / 展开未跟踪目录；焦点在提交框上时归提交框
+			a.Ws.ChangeList.OnShortcut(c, 0, wui.KeyLeft, func() { a.FoldGitDir(false) })
+			a.Ws.ChangeList.OnShortcut(c, 0, wui.KeyRight, func() { a.FoldGitDir(true) })
 			// 空格暂存 / 取消暂存、⌘⌫ 丢弃：作用于选中的变更（多选是全部），和行内按钮一样
-			onKey(c, &a.ChangeList.Handle, "changes.toggleStage", func() { a.Exec("changes.toggleStage") })
-			onKey(c, &a.ChangeList.Handle, "changes.discard", func() { a.Exec("changes.discard") })
+			onKey(c, &a.Ws.ChangeList.Handle, "changes.toggleStage", func() { a.Exec("changes.toggleStage") })
+			onKey(c, &a.Ws.ChangeList.Handle, "changes.discard", func() { a.Exec("changes.discard") })
 		}
 	})
 }
@@ -121,7 +121,7 @@ type gitFrame struct {
 // showActions 是这一行出不出行内按钮：指针在上面，或列表有键盘、它是选中的（键盘用户也看得到能做什么）。
 // 列表的焦点要在建行时读（列表建完之前读不到这一帧的）。
 func showActions(a *app.App, row wui.ListRow, hover bool) bool {
-	return hover || row.Selected() && a.ChangeList.Focused(row.Context)
+	return hover || row.Selected() && a.Ws.ChangeList.Focused(row.Context)
 }
 
 // gitRow 画 Git 栏的一行。
@@ -414,7 +414,7 @@ func foldHeader(a *app.App, row wui.ListRow, h float32, title string, iconOnly b
 	}
 	hover := el.Hovered()
 	if hover {
-		a.GitHover = row.Index
+		a.Ws.GitHover = row.Index
 	}
 	if el.Clicked() {
 		toggle()
@@ -452,7 +452,7 @@ func stashRow(a *app.App, row wui.ListRow, r *app.Repo, s git.Stash) {
 	ctxMenuRow(a, c, row, el, menuOwner{"stash", r.Root + "\x00" + s.Hash}, func(m menu) { stashMenu(a, m, r, s) })
 	hover := el.Hovered()
 	if hover {
-		a.GitHover = row.Index
+		a.Ws.GitHover = row.Index
 	}
 	if el.Clicked() {
 		toggle()
@@ -496,7 +496,7 @@ func stashFileRow(a *app.App, row wui.ListRow, cr app.ChangeRow) {
 		changeMenu(a, m, r, ch)
 	})
 	if el.Hovered() {
-		a.GitHover = row.Index
+		a.Ws.GitHover = row.Index
 	}
 	if el.RowDoubleClicked() {
 		a.OnChangeSelected(true)
@@ -545,7 +545,7 @@ func changeRow(a *app.App, row wui.ListRow, cr app.ChangeRow, g *gitFrame) {
 	})
 	hover := el.Hovered()
 	if hover {
-		a.GitHover = row.Index
+		a.Ws.GitHover = row.Index
 	}
 	if el.RowDoubleClicked() {
 		a.OnChangeSelected(true)
@@ -643,7 +643,7 @@ func dirRow(a *app.App, row wui.ListRow, cr app.ChangeRow, g *gitFrame) {
 	})
 	hover := el.Hovered()
 	if hover {
-		a.GitHover = row.Index
+		a.Ws.GitHover = row.Index
 	}
 	if el.Clicked() {
 		toggle()
@@ -699,7 +699,7 @@ func noteRow(a *app.App, row wui.ListRow, cr app.ChangeRow) {
 	}
 	el := wui.Row(c).Padding(4, 8, 6, left)
 	if el.Hovered() {
-		a.GitHover = row.Index
+		a.Ws.GitHover = row.Index
 	}
 	el.Children(func() {
 		wui.Text(c, cr.Title).FontSize(sideSub).TextColor(color).MinWidth(0)
@@ -716,7 +716,7 @@ func ongoingRow(a *app.App, row wui.ListRow, cr app.ChangeRow) {
 	indent := float32(iconRow + 6)
 	el := wui.Column(c).Padding(6, 10).Gap(4).Background(t.Warning.Alpha(0.12)).BorderWidth(1, 0, 1, 0).BorderColor(t.Border)
 	if el.Hovered() {
-		a.GitHover = row.Index
+		a.Ws.GitHover = row.Index
 	}
 	el.Children(func() {
 		wui.Row(c).Gap(6).AlignItems(wui.Center).Children(func() {
@@ -928,7 +928,7 @@ func commitRow(a *app.App, row wui.ListRow, r *app.Repo) {
 	foot := r.CommitMsg != "" || r.Amend       // 改上一次提交时没有信息也留着按钮：▾ 里才能退出来
 	wrap := wui.Column(c).Padding(2, 8, 6, 22) // 左边对着下面分组标题的箭头
 	if wrap.Hovered() {
-		a.GitHover = row.Index
+		a.Ws.GitHover = row.Index
 	}
 	wrap.Children(func() {
 		// 平时贴着背景，半透明的底、淡边。指针在这一行时列表铺了悬停底色，半透明会透出来发灰，换实底；有键盘时也是实底
@@ -974,7 +974,7 @@ func vsCommitRow(a *app.App, row wui.ListRow, r *app.Repo) {
 	t := c.Theme()
 	wrap := wui.Column(c).Padding(2, 8, 6, 22).Gap(6)
 	if wrap.Hovered() {
-		a.GitHover = row.Index
+		a.Ws.GitHover = row.Index
 	}
 	wrap.Children(func() {
 		box := wui.Column(c.Key("box")).Radius(ctlRadius).Background(pick(t, wui.Hex("#ffffff"), wui.Hex("#191a1b"))).
@@ -1079,13 +1079,13 @@ func commitInput(a *app.App, c *wui.Context, r *app.Repo) {
 			return false
 		case keyIs(wui.InputEvent{Mods: k.Mods, Key: k.Key}, app.Find("commit")):
 			msg := k.Text()
-			a.Update(func() {
+			a.W.Update(func() {
 				r.CommitMsg = msg
 				a.Commit(r)
 			})
 			return true
 		case k.Key == wui.KeyEscape && k.Mods == 0 && k.Text() == "":
-			a.Update(func() { r.CommitOpen = false })
+			a.W.Update(func() { r.CommitOpen = false })
 			return true
 		}
 		return false

@@ -475,10 +475,10 @@ func KeysCustomized() bool { return len(keyFile) > 0 }
 
 // KeybindingsPath 是 keybindings.json 的位置；没有状态目录（测试）为空。
 func (a *App) KeybindingsPath() string {
-	if a.StateDir == "" {
+	if a.W.StateDir == "" {
 		return ""
 	}
-	return filepath.Join(a.StateDir, "keybindings.json")
+	return filepath.Join(a.W.StateDir, "keybindings.json")
 }
 
 // LoadKeybindings 读 keybindings.json 再 apply（启动时、在编辑器里保存了它时）；没有这个文件就是全默认。
@@ -509,7 +509,7 @@ func (a *App) startKeybindings() {
 	a.LoadKeybindings()
 	if n := len(keyErrors); n > 0 && !keyToasted {
 		keyToasted = true
-		a.Toast = keyErrorsToast(n)
+		a.Ws.Toast = keyErrorsToast(n)
 	}
 }
 
@@ -527,7 +527,7 @@ func (a *App) keybindingsSaved(d *docs.Doc) {
 	}
 	a.LoadKeybindings()
 	if n := len(keyErrors); n > 0 {
-		a.Toast = keyErrorsToast(n)
+		a.Ws.Toast = keyErrorsToast(n)
 	}
 }
 

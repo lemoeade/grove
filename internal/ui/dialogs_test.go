@@ -111,7 +111,7 @@ func TestGoToHunk(t *testing.T) {
 	}
 	r.Write("a.txt", strings.Join(lines, "\n")+"\n")
 	a, tt, wait := newUI(t, testutil.Workspace(t, r.Root), "")
-	repo := a.Repos[0]
+	repo := a.Ws.Repos[0]
 	a.Exec("view.git")
 	a.RefreshRepo(repo, app.WhyManual)
 	wait("git status", uitest.Idle(repo))
@@ -162,7 +162,7 @@ func TestBranchDialogBackdrop(t *testing.T) {
 	r.Write("a.txt", "a\n")
 	r.Commit("初始")
 	a, tt, wait := newUI(t, testutil.Workspace(t, r.Root), "")
-	repo := a.Repos[0]
+	repo := a.Ws.Repos[0]
 	a.RefreshRepo(repo, app.WhyManual)
 	wait("git status", uitest.Idle(repo))
 	a.ShowSidebar(workspace.ModeGit)
@@ -177,7 +177,7 @@ func TestBranchDialogBackdrop(t *testing.T) {
 		}
 		tt.Frame()
 		tt.Frame()
-		if !a.Branch.Open {
+		if !a.Ws.Branch.Open {
 			t.Fatalf("第 %d 次没开", i)
 		}
 		mustText(t, tt, i18n.Tf("在 %s 里从 %s 新建并切换过去", repo.Name, repo.Status.Branch))
@@ -185,8 +185,8 @@ func TestBranchDialogBackdrop(t *testing.T) {
 		tt.Frame()
 		tt.ClickAt(at[0], at[1])
 		tt.Frame()
-		if a.Branch.Open || a.Branch.Name != "" || tt.HasText(i18n.T("分支名")) {
-			t.Errorf("点遮罩 %v 没关：open=%v name=%q", at, a.Branch.Open, a.Branch.Name)
+		if a.Ws.Branch.Open || a.Ws.Branch.Name != "" || tt.HasText(i18n.T("分支名")) {
+			t.Errorf("点遮罩 %v 没关：open=%v name=%q", at, a.Ws.Branch.Open, a.Ws.Branch.Name)
 		}
 	}
 }

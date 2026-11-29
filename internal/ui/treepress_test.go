@@ -91,7 +91,7 @@ func TestTreePressFeel(t *testing.T) {
 	if a.CurrentDoc() != nil {
 		t.Fatalf("拖着选了几行，松开打开了 %q", a.CurrentDoc().Rel)
 	}
-	if n := a.FileChosen.Len(); n != 2 {
+	if n := a.Ws.FileChosen.Len(); n != 2 {
 		t.Fatalf("拖着选应该选中 2 行：%d", n)
 	}
 
@@ -108,11 +108,11 @@ func TestTreePressFeel(t *testing.T) {
 	if len(shownMenu(t, tt)) == 0 {
 		t.Fatal("右键没出菜单")
 	}
-	if n := a.FileChosen.Len(); n != 2 || a.FileChosen.Has(rowKey(t, k, "a.txt")) {
+	if n := a.Ws.FileChosen.Len(); n != 2 || a.Ws.FileChosen.Has(rowKey(t, k, "a.txt")) {
 		t.Fatalf("右键没选中的行改了选中：%d 行", n)
 	}
 	// 描边画在行的上边上：开着菜单时那一点和右键前、菜单关了以后都不一样
-	r := a.TreeSpans[rowIndex(t, k, "a.txt")]
+	r := a.Ws.TreeSpans[rowIndex(t, k, "a.txt")]
 	px, py := int(r.X+r.W/2), int(r.Y)
 	open := tt.Image().At(px, py)
 	if open == before.At(px, py) {

@@ -53,30 +53,30 @@ func (a *App) openArg(p string) string {
 	info, err := os.Stat(p)
 	switch {
 	case err != nil:
-		a.Toast = i18n.Tf("找不到 %s", p)
+		a.Ws.Toast = i18n.Tf("找不到 %s", p)
 	case !info.IsDir() && filepath.Ext(p) == ".code-workspace":
-		if p != a.WsPath {
+		if p != a.Ws.WsPath {
 			a.OpenWorkspace(p)
 		}
 	case !info.IsDir():
 		a.OpenPath(p)
-	case a.WsPath == "": // 空工作区没有可加进去的：目录直接当工作区打开
+	case a.Ws.WsPath == "": // 空工作区没有可加进去的：目录直接当工作区打开
 		a.OpenWorkspace(p)
 	default:
 		root, err := git.Toplevel(p)
 		if err != nil && !git.NotRepo(p) {
-			a.Toast = err.Error()
+			a.Ws.Toast = err.Error()
 			return ""
 		}
 		if err != nil { // 普通文件夹；列表里普通文件夹的子目录就是跳到那个文件夹
 			if r, _ := a.linkRepo(p); r != nil && r.Plain {
-				a.JumpRepo(slices.Index(a.Repos, r))
+				a.JumpRepo(slices.Index(a.Ws.Repos, r))
 				return ""
 			}
 			root = p
 		}
 		if r, rel := a.linkRepo(root); r != nil && rel == "" { // git 报的根是解开符号链接的（/var → /private/var）
-			a.JumpRepo(slices.Index(a.Repos, r))
+			a.JumpRepo(slices.Index(a.Ws.Repos, r))
 			return ""
 		}
 		return root
@@ -110,16 +110,16 @@ func (a *App) askAdd(roots []string) {
 // Greet 是启动时状态栏的提示：上次崩了说一声（关于窗口里能打开崩溃日志）；否则换了版本（含第一次用）报一下版本号。
 func (a *App) Greet(version string) {
 	switch {
-	case a.LastCrash != "":
-		a.Toast = i18n.Tf("上次异常退出了，崩溃日志 %s 在\"关于 Grove\"里能打开", filepath.Base(a.LastCrash))
-	case a.Toast != "": // 启动时已经有要说的（最近的工作区都打不开了）
-	case a.Shared.AppVersion == "":
-		a.Toast = i18n.Tf("欢迎使用 Grove %s", version)
-	case a.Shared.AppVersion != version:
-		a.Toast = i18n.Tf("已更新到 Grove %s", version)
+	case a.W.LastCrash != "":
+		a.Ws.Toast = i18n.Tf("上次异常退出了，崩溃日志 %s 在\"关于 Grove\"里能打开", filepath.Base(a.W.LastCrash))
+	case a.Ws.Toast != "": // 启动时已经有要说的（最近的工作区都打不开了）
+	case a.W.Shared.AppVersion == "":
+		a.Ws.Toast = i18n.Tf("欢迎使用 Grove %s", version)
+	case a.W.Shared.AppVersion != version:
+		a.Ws.Toast = i18n.Tf("已更新到 Grove %s", version)
 	}
-	if a.Shared.AppVersion != version {
-		a.Shared.AppVersion = version
+	if a.W.Shared.AppVersion != version {
+		a.W.Shared.AppVersion = version
 		a.MarkDirty()
 	}
 }

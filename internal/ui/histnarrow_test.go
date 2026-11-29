@@ -39,19 +39,19 @@ func TestHistNarrow(t *testing.T) {
 	// 头部的分支名：右栏里、列表上面那一条（标题栏的分支胶囊也写着 main，在右栏左边之外或更上面）
 	headBranch := func() bool {
 		for _, n := range accessTree(t, tt) {
-			if n.Label == "main" && n.X > float64(winW-a.Lay.RightW) && n.Y > 40 && n.Y < 40+histHeadH {
+			if n.Label == "main" && n.X > float64(winW-a.W.Lay.RightW) && n.Y > 40 && n.Y < 40+histHeadH {
 				return true
 			}
 		}
 		return false
 	}
-	a.Lay.RightW = 600
+	a.W.Lay.RightW = 600
 	frames()
 	if !headBranch() {
 		t.Fatalf("宽右栏头部没写分支名；texts=%q", tt.Texts())
 	}
 
-	a.Lay.RightW = histNarrow
+	a.W.Lay.RightW = histNarrow
 	frames()
 	if headBranch() {
 		t.Error("窄右栏仓库名都写不全，头部还写着分支名")

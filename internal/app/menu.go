@@ -24,22 +24,22 @@ func (a *App) menuSignature() string {
 			b.WriteByte(';')
 		}
 	}
-	for _, r := range a.Repos {
+	for _, r := range a.Ws.Repos {
 		b.WriteString(r.Root)
 		b.WriteByte(';')
 	}
 	b.WriteByte('|')
-	for _, p := range a.Shared.RecentWs {
+	for _, p := range a.W.Shared.RecentWs {
 		b.WriteString(p)
 		b.WriteByte(';')
 	}
 	b.WriteByte('|')
 	for _, o := range a.peers() { // 开着的工作区不进程序坞菜单
-		b.WriteString(o.WsPath)
+		b.WriteString(o.Ws.WsPath)
 		b.WriteByte(';')
 	}
 	b.WriteByte('|')
-	for _, p := range a.Shared.Settings.Profiles() {
+	for _, p := range a.W.Shared.Settings.Profiles() {
 		b.WriteString(p.Name)
 		b.WriteByte(';')
 	}
@@ -50,11 +50,11 @@ func (a *App) menuSignature() string {
 
 // SyncMenu 在菜单需要变的时候重建它；每帧在 View 里调。没有菜单栏（测试）或不是前台窗口时什么都不做。
 func (a *App) SyncMenu() {
-	if !a.HasMenu || a.Windows != nil && a.Windows.Focused() != a {
+	if !a.W.HasMenu || a.W.Windows != nil && a.W.Windows.Focused() != a {
 		return
 	}
-	if sig := a.menuSignature(); sig != a.menuSig {
-		a.menuSig = sig
+	if sig := a.menuSignature(); sig != a.Ws.menuSig {
+		a.Ws.menuSig = sig
 		mygo.App.SetMenu(a.BuildMenu())
 		mygo.App.Dock.SetMenu(a.DockMenu())
 	}
@@ -88,9 +88,9 @@ func (a *App) BuildMenu() *mygo.Menu {
 				items = append(items, a.recentMenu())
 			}
 			if c.ID == "repo.9" { // 第 10 个起的仓库没有快捷键
-				for i := 9; i < len(a.Repos); i++ {
-					items = append(items, &mygo.MenuItem{Label: a.Repos[i].Name, ToolTip: a.Repos[i].Root,
-						Click: func(_ *mygo.MenuItem, win *mygo.Window) { t := a.target(win); t.Update(func() { t.JumpRepo(i) }) }})
+				for i := 9; i < len(a.Ws.Repos); i++ {
+					items = append(items, &mygo.MenuItem{Label: a.Ws.Repos[i].Name, ToolTip: a.Ws.Repos[i].Root,
+						Click: func(_ *mygo.MenuItem, win *mygo.Window) { t := a.target(win); t.W.Update(func() { t.JumpRepo(i) }) }})
 				}
 			}
 		}
@@ -107,7 +107,10 @@ func (a *App) recentMenu() *mygo.MenuItem {
 	var items []*mygo.MenuItem
 	for _, p := range a.RecentWorkspaces() {
 		items = append(items, &mygo.MenuItem{Label: WsLabel(p), ToolTip: p,
-			Click: func(_ *mygo.MenuItem, win *mygo.Window) { t := a.target(win); t.Update(func() { t.OpenWorkspace(p) }) }})
+			Click: func(_ *mygo.MenuItem, win *mygo.Window) {
+				t := a.target(win)
+				t.W.Update(func() { t.OpenWorkspace(p) })
+			}})
 	}
 	if len(items) > 0 {
 		items = append(items, mygo.Separator())
@@ -121,11 +124,11 @@ func (a *App) recentMenu() *mygo.MenuItem {
 func (a *App) DockMenu() *mygo.Menu {
 	var items []*mygo.MenuItem
 	for _, p := range a.RecentWorkspaces() {
-		if slices.ContainsFunc(a.peers(), func(o *App) bool { return o.WsPath == p }) {
+		if slices.ContainsFunc(a.peers(), func(o *App) bool { return o.Ws.WsPath == p }) {
 			continue
 		}
 		items = append(items, &mygo.MenuItem{Label: WsLabel(p), ToolTip: p,
-			Click: func(_ *mygo.MenuItem, win *mygo.Window) { t := a.target(win); t.Update(func() { t.openFromDock(p) }) }})
+			Click: func(_ *mygo.MenuItem, win *mygo.Window) { t := a.target(win); t.W.Update(func() { t.openFromDock(p) }) }})
 	}
 	if len(items) > 0 {
 		items = append([]*mygo.MenuItem{{Label: i18n.T("最近的工作区"), Disabled: true}}, items...)
@@ -138,24 +141,24 @@ func (a *App) DockMenu() *mygo.Menu {
 // openFromDock 打开程序坞菜单里点的工作区 p：有窗口注册表时和外面交进来的一样（Route：开新窗口，
 // 前台是空工作区就在它里面开）；没有（测试）时在这个窗口里换。
 func (a *App) openFromDock(p string) {
-	if a.Windows == nil {
+	if a.W.Windows == nil {
 		a.OpenWorkspace(p)
 		return
 	}
-	a.Windows.Route([]string{p})
+	a.W.Windows.Route([]string{p})
 }
 
 // profileMenu 是终端菜单里的"用配置新建终端"：默认的 shell，再是设置里的每个终端配置，点了在当前仓库开一个；
 // 一个配置都没有为 nil。
 func (a *App) profileMenu() *mygo.MenuItem {
-	profs := a.Shared.Settings.Profiles()
+	profs := a.W.Shared.Settings.Profiles()
 	if len(profs) == 0 {
 		return nil
 	}
 	open := func(name string) func(*mygo.MenuItem, *mygo.Window) {
 		return func(_ *mygo.MenuItem, win *mygo.Window) {
 			t := a.target(win)
-			t.Update(func() { t.NewTerminalProfile(t.TermRepo(), "", name) })
+			t.W.Update(func() { t.NewTerminalProfile(t.TermRepo(), "", name) })
 		}
 	}
 	items := []*mygo.MenuItem{{Label: i18n.T("默认"), Click: open("")}, mygo.Separator()}
@@ -189,16 +192,16 @@ func (a *App) menuItem(c *Command) *mygo.MenuItem {
 		accel = ""
 	}
 	item := &mygo.MenuItem{ID: c.ID, Label: c.Label(), Accelerator: accel,
-		Click: func(_ *mygo.MenuItem, win *mygo.Window) { t := a.target(win); t.Update(func() { t.menuRun(c) }) }}
+		Click: func(_ *mygo.MenuItem, win *mygo.Window) { t := a.target(win); t.W.Update(func() { t.menuRun(c) }) }}
 	if c.Checked != nil {
 		item.Type, item.Checked = mygo.MenuItemCheckbox, c.Checked(a)
 	}
 	if n, _ := strings.CutPrefix(c.ID, "repo."); len(n) == 1 && n[0] >= '1' && n[0] <= '9' {
 		i := int(n[0] - '1')
-		if i >= len(a.Repos) {
+		if i >= len(a.Ws.Repos) {
 			return nil
 		}
-		item.Label, item.ToolTip = a.Repos[i].Name, a.Repos[i].Root
+		item.Label, item.ToolTip = a.Ws.Repos[i].Name, a.Ws.Repos[i].Root
 	}
 	return item
 }

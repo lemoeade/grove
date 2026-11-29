@@ -31,11 +31,11 @@ func TestWordCompletion(t *testing.T) {
 	beta.Commit("go")
 	a, wait := newTestApp(t, ws)
 	t.Cleanup(a.Close)
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	a.OpenPalette("#")
 	wait("建索引", func() bool {
 		a.UpdatePalette()
-		return a.Repos[1].Files.Loaded && a.syms.files != nil && !a.defPending() && len(a.syms.files) >= 4
+		return a.Ws.Repos[1].Files.Loaded && a.Ws.syms.files != nil && !a.defPending() && len(a.Ws.syms.files) >= 4
 	})
 	a.ClosePalette()
 	for _, rel := range []string{"other.go", "tool.py"} {
@@ -68,31 +68,31 @@ func TestWordCompletion(t *testing.T) {
 
 	// 打完 counter：列表里拿掉它
 	a.Complete(d, req("co", false))
-	if a.words.offer == nil || !slices.Contains(labels(a.words.offer.items), "counter") {
+	if a.Ws.words.offer == nil || !slices.Contains(labels(a.Ws.words.offer.items), "counter") {
 		t.Fatal("Complete 没记下给的词")
 	}
 	d.Buf.Edit(text.Edit{Start: off, End: off, Text: "unter"})
 	d.St.Select(off+5, off+5)
 	a.CompleteTick(d)
-	if o := a.words.offer; o == nil || slices.Contains(labels(o.items), "counter") || len(o.items) != 3 {
+	if o := a.Ws.words.offer; o == nil || slices.Contains(labels(o.items), "counter") || len(o.items) != 3 {
 		t.Fatalf("打完 counter 应拿掉它：%+v", o)
 	}
 	// 换了行，那批作废
 	d.Buf.Edit(text.Edit{Start: off + 5, End: off + 5, Text: "\n"})
 	d.St.Select(off+6, off+6)
-	if a.CompleteTick(d); a.words.offer != nil {
+	if a.CompleteTick(d); a.Ws.words.offer != nil {
 		t.Error("换了行这批该作废")
 	}
 
 	// 设置关了：敲字不给，⌃Space 照样给
-	a.Shared.Settings.NoWordComplete = true
+	a.W.Shared.Settings.NoWordComplete = true
 	if got := a.wordItems(d, req("co", false)); got != nil {
 		t.Errorf("关了还给：%q", labels(got))
 	}
 	if got := a.wordItems(d, req("co", true)); len(got) == 0 {
 		t.Error("⌃Space 该照样给")
 	}
-	a.Shared.Settings.NoWordComplete = false
+	a.W.Shared.Settings.NoWordComplete = false
 
 	// Markdown：敲字不给，⌃Space 给
 	md := a.OpenFile(r, "notes.md", true)

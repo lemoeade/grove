@@ -15,14 +15,14 @@ func TestRepoHeaderSlim(t *testing.T) {
 	alpha, _, _, ws := testutil.ThreeRepos(t)
 	a, tt, wait := newUI(t, ws, "")
 	a.Exec("view.git")
-	for _, r := range a.Repos {
+	for _, r := range a.Ws.Repos {
 		a.RefreshRepo(r, app.WhyManual)
 	}
 	wait("读状态", func() bool {
-		return uitest.AllLoaded(a)() && uitest.Idle(a.Repos[0])() && uitest.Idle(a.Repos[1])() && uitest.Idle(a.Repos[2])()
+		return uitest.AllLoaded(a)() && uitest.Idle(a.Ws.Repos[0])() && uitest.Idle(a.Ws.Repos[1])() && uitest.Idle(a.Ws.Repos[2])()
 	})
 	var r *app.Repo
-	for _, x := range a.Repos {
+	for _, x := range a.Ws.Repos {
 		if x.Root == alpha.Root {
 			r = x
 		}
@@ -47,7 +47,7 @@ func TestGroupActionsOnHover(t *testing.T) {
 	repo.Commit("初始提交")
 	repo.Write("a.txt", "b\n")
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	a.Exec("view.git")
 	a.RefreshRepo(r, app.WhyManual)
 	wait("读状态", func() bool { return uitest.Idle(r)() && r.Status.Unstaged == 1 })
@@ -81,7 +81,7 @@ func TestAmendToggle(t *testing.T) {
 	repo.Commit("初始提交")
 	ws := testutil.Workspace(t, repo.Root)
 	a, tt, wait := newUI(t, ws, "")
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	a.Exec("view.git")
 	a.RefreshRepo(r, app.WhyManual)
 	wait("读状态", uitest.Idle(r))

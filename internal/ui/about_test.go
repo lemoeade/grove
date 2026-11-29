@@ -58,31 +58,31 @@ func TestOpenArgs(t *testing.T) {
 	// 列表里的仓库（子目录也算）：跳过去，不问
 	a.SelectRepo(-1)
 	a.OpenArgs([]string{filepath.Join(work.Root, "src")}, "")
-	if a.Current() == nil || a.Current().Root != work.Root || a.ConfirmOpen {
-		t.Fatalf("work/src 应该跳到 work、不问：current=%v confirm=%v", a.Current(), a.ConfirmOpen)
+	if a.Current() == nil || a.Current().Root != work.Root || a.Ws.ConfirmOpen {
+		t.Fatalf("work/src 应该跳到 work、不问：current=%v confirm=%v", a.Current(), a.Ws.ConfirmOpen)
 	}
 
 	// 不在列表里的仓库：先问；取消就不加
 	a.OpenArg(other.Root)
 	tt.Frame()
-	if !a.ConfirmOpen || a.Confirm == nil || !strings.Contains(a.Confirm.Message, otherRoot) || !tt.HasText(i18n.T("添加仓库")) {
-		t.Fatalf("应该问要不要加 other：%+v", a.Confirm)
+	if !a.Ws.ConfirmOpen || a.Ws.Confirm == nil || !strings.Contains(a.Ws.Confirm.Message, otherRoot) || !tt.HasText(i18n.T("添加仓库")) {
+		t.Fatalf("应该问要不要加 other：%+v", a.Ws.Confirm)
 	}
 	mustClick(t, tt, i18n.T("取消"))
-	if len(a.Repos) != 1 || len(a.Added) != 0 {
-		t.Fatalf("取消了还是加了：%d %v", len(a.Repos), a.Added)
+	if len(a.Ws.Repos) != 1 || len(a.Ws.Added) != 0 {
+		t.Fatalf("取消了还是加了：%d %v", len(a.Ws.Repos), a.Ws.Added)
 	}
 	a.OpenArg(filepath.Join(other.Root, "x.txt")) // 文件：直接按外部文件开，不问
 	tt.Frame()
-	if a.ConfirmOpen || a.CurrentDoc() == nil || a.CurrentDoc().Abs != filepath.Join(other.Root, "x.txt") {
-		t.Fatalf("other/x.txt：confirm=%v doc=%+v", a.ConfirmOpen, a.CurrentDoc())
+	if a.Ws.ConfirmOpen || a.CurrentDoc() == nil || a.CurrentDoc().Abs != filepath.Join(other.Root, "x.txt") {
+		t.Fatalf("other/x.txt：confirm=%v doc=%+v", a.Ws.ConfirmOpen, a.CurrentDoc())
 	}
 	a.OpenArg(other.Root)
 	tt.Frame()
 	mustClick(t, tt, i18n.T("添加"))
-	wait("other 加进来、读完状态", func() bool { return len(a.Repos) == 2 && uitest.AllLoaded(a)() })
-	if a.Current().Root != otherRoot || !slices.Contains(a.Added, otherRoot) {
-		t.Errorf("加完应该在 other、记进 added：%s %v", a.Current().Root, a.Added)
+	wait("other 加进来、读完状态", func() bool { return len(a.Ws.Repos) == 2 && uitest.AllLoaded(a)() })
+	if a.Current().Root != otherRoot || !slices.Contains(a.Ws.Added, otherRoot) {
+		t.Errorf("加完应该在 other、记进 added：%s %v", a.Current().Root, a.Ws.Added)
 	}
 	st, err := uitest.LoadState(stateDir)
 	if s := st.Sessions[ws]; err != nil || s == nil || !slices.Contains(s.Added, otherRoot) {
@@ -92,7 +92,7 @@ func TestOpenArgs(t *testing.T) {
 		t.Errorf("工作区文件被改了：%s", after)
 	}
 	a.OpenArg(other.Root) // 再来一次：已经在列表里，不问
-	if a.ConfirmOpen {
+	if a.Ws.ConfirmOpen {
 		t.Error("已经在列表里的仓库又问了一遍")
 	}
 
@@ -100,21 +100,21 @@ func TestOpenArgs(t *testing.T) {
 	os.MkdirAll(filepath.Join(plain, "sub"), 0o755)
 	a.OpenArg(plain)
 	tt.Frame()
-	if !a.ConfirmOpen || a.Confirm == nil || !strings.Contains(a.Confirm.Message, plain) {
-		t.Fatalf("应该问要不要加 %s：%+v", plain, a.Confirm)
+	if !a.Ws.ConfirmOpen || a.Ws.Confirm == nil || !strings.Contains(a.Ws.Confirm.Message, plain) {
+		t.Fatalf("应该问要不要加 %s：%+v", plain, a.Ws.Confirm)
 	}
 	mustClick(t, tt, i18n.T("添加"))
-	if added := i18n.Tf("已添加 %s（不是 Git 仓库）", filepath.Base(plain)); a.Toast != added && !tt.HasText(added) {
-		t.Errorf("加普通文件夹的提示：%q", a.Toast)
+	if added := i18n.Tf("已添加 %s（不是 Git 仓库）", filepath.Base(plain)); a.Ws.Toast != added && !tt.HasText(added) {
+		t.Errorf("加普通文件夹的提示：%q", a.Ws.Toast)
 	}
-	wait("普通文件夹读完状态", func() bool { return len(a.Repos) == 3 && uitest.AllLoaded(a)() })
+	wait("普通文件夹读完状态", func() bool { return len(a.Ws.Repos) == 3 && uitest.AllLoaded(a)() })
 	if r := a.Current(); r.Root != plain || !r.Plain || r.Err != nil {
 		t.Errorf("加完应该在 %s、是普通文件夹：%s plain=%v err=%v", plain, r.Root, r.Plain, r.Err)
 	}
 	a.SelectRepo(0)
 	a.OpenArg(filepath.Join(plain, "sub"))
-	if a.ConfirmOpen || a.Current().Root != plain {
-		t.Errorf("普通文件夹的子目录应该跳过去、不问：confirm=%v current=%s", a.ConfirmOpen, a.Current().Root)
+	if a.Ws.ConfirmOpen || a.Current().Root != plain {
+		t.Errorf("普通文件夹的子目录应该跳过去、不问：confirm=%v current=%s", a.Ws.ConfirmOpen, a.Current().Root)
 	}
 
 	// 只给提示的
@@ -122,18 +122,18 @@ func TestOpenArgs(t *testing.T) {
 		{filepath.Join(plain, "没有这个"), i18n.Tf("找不到 %s", filepath.Join(plain, "没有这个"))},
 		{ws, ""}, // 就是开着的这个工作区：什么都不说
 	} {
-		a.Toast = ""
+		a.Ws.Toast = ""
 		a.OpenArg(c.path)
-		if a.Toast != c.want || a.ConfirmOpen {
-			t.Errorf("%s：toast %q，要 %q（confirm=%v）", c.path, a.Toast, c.want, a.ConfirmOpen)
+		if a.Ws.Toast != c.want || a.Ws.ConfirmOpen {
+			t.Errorf("%s：toast %q，要 %q（confirm=%v）", c.path, a.Ws.Toast, c.want, a.Ws.ConfirmOpen)
 		}
 	}
 	otherWs := filepath.Join(plain, "别的.code-workspace")
 	os.WriteFile(otherWs, []byte(`{"folders":[]}`), 0o644)
 	a.OpenArg(otherWs) // 别的工作区文件：换过去；打不开（没有 folders）就报错，还在这个工作区
 	tt.Frame()
-	if !a.AlertOpen || !strings.Contains(a.AlertMsg, "没有 folders") || a.WsPath != ws || len(a.Docs) != 3 || !tt.HasText(i18n.T("打不开工作区")) {
-		t.Errorf("打不开的工作区文件：%v %q，%d 个标签", a.AlertOpen, a.AlertMsg, len(a.Docs))
+	if !a.W.AlertOpen || !strings.Contains(a.W.AlertMsg, "没有 folders") || a.Ws.WsPath != ws || len(a.Ws.Docs) != 3 || !tt.HasText(i18n.T("打不开工作区")) {
+		t.Errorf("打不开的工作区文件：%v %q，%d 个标签", a.W.AlertOpen, a.W.AlertMsg, len(a.Ws.Docs))
 	}
 }
 
@@ -144,29 +144,29 @@ func TestGreet(t *testing.T) {
 	a, tt, _ := newUI(t, ws, stateDir)
 	a.Greet("0.1.0")
 	welcome := i18n.Tf("欢迎使用 Grove %s", "0.1.0")
-	if a.Toast != welcome {
-		t.Errorf("第一次：%q", a.Toast)
+	if a.Ws.Toast != welcome {
+		t.Errorf("第一次：%q", a.Ws.Toast)
 	}
 	tt.Frame() // 下一帧交给 mygo 的提示条（窗口底部，亮 4 秒）
-	if a.Toast != "" || !tt.HasText(welcome) {
+	if a.Ws.Toast != "" || !tt.HasText(welcome) {
 		t.Errorf("提示条上没有 %q：%q", welcome, tt.Texts())
 	}
 	if st, _ := uitest.LoadState(stateDir); st.AppVersion != "0.1.0" {
 		t.Errorf("state.json 的 appVersion = %q", st.AppVersion)
 	}
-	a.Toast = ""
+	a.Ws.Toast = ""
 	a.Greet("0.1.0")
-	if a.Toast != "" {
-		t.Errorf("同一版本也说了：%q", a.Toast)
+	if a.Ws.Toast != "" {
+		t.Errorf("同一版本也说了：%q", a.Ws.Toast)
 	}
 	a.Greet("0.2.0")
-	if a.Toast != i18n.Tf("已更新到 Grove %s", "0.2.0") {
-		t.Errorf("换版本：%q", a.Toast)
+	if a.Ws.Toast != i18n.Tf("已更新到 Grove %s", "0.2.0") {
+		t.Errorf("换版本：%q", a.Ws.Toast)
 	}
-	a.LastCrash = "/x/crash-20261029-120000.log"
+	a.W.LastCrash = "/x/crash-20261029-120000.log"
 	a.Greet("0.2.0")
-	if !strings.Contains(a.Toast, "crash-20261029-120000.log") {
-		t.Errorf("上次崩了：%q", a.Toast)
+	if !strings.Contains(a.Ws.Toast, "crash-20261029-120000.log") {
+		t.Errorf("上次崩了：%q", a.Ws.Toast)
 	}
 }
 
@@ -180,14 +180,14 @@ func TestAboutView(t *testing.T) {
 	}
 	t.Cleanup(a.Close)
 	var shown []string
-	a.ShowPath = func(p string) error { shown = append(shown, p); return nil }
-	a.LogDir = t.TempDir()
-	a.LastCrash = filepath.Join(a.LogDir, "crash-20261029-120000.log")
+	a.W.ShowPath = func(p string) error { shown = append(shown, p); return nil }
+	a.W.LogDir = t.TempDir()
+	a.W.LastCrash = filepath.Join(a.W.LogDir, "crash-20261029-120000.log")
 	licenses, _ := filepath.Abs("../../resources/licenses")
 
 	tt := wui.NewTester(AboutView(a, licenses), 460, 640)
 	tt.SetLocale(i18n.Locale())
-	for _, s := range []string{"Grove", i18n.Tf("版本 %s", version.App), version.Mygo(), a.LogDir, "mygo", "purego", "SIL OFL 1.1"} {
+	for _, s := range []string{"Grove", i18n.Tf("版本 %s", version.App), version.Mygo(), a.W.LogDir, "mygo", "purego", "SIL OFL 1.1"} {
 		if !tt.HasText(s) {
 			t.Errorf("关于窗口里没有 %q：%q", s, tt.Texts())
 		}
@@ -196,7 +196,7 @@ func TestAboutView(t *testing.T) {
 	mustClick(t, tt, i18n.T("打开日志目录"))
 	mustClick(t, tt, i18n.T("上次的崩溃日志"))
 	mustClick(t, tt, i18n.T("查看许可证全文"))
-	if !slices.Equal(shown, []string{a.LogDir, a.LastCrash, licenses}) {
+	if !slices.Equal(shown, []string{a.W.LogDir, a.W.LastCrash, licenses}) {
 		t.Errorf("打开的是 %q", shown)
 	}
 	for _, f := range []string{"README.txt", "phosphor.txt", "simple-icons.txt", "mygo.txt", "ghostty.txt", "go.txt", "go-text-typesetting.txt", "purego.txt", "regexp2.txt", "mermaid.txt", "mathjax.txt", "jetbrains-mono-nerd-font.txt"} {
@@ -206,7 +206,7 @@ func TestAboutView(t *testing.T) {
 	}
 
 	// 测试里（go run 也一样）没有日志目录和许可目录：按钮灰掉，点了不开
-	a.LogDir, a.LastCrash, shown = "", "", nil
+	a.W.LogDir, a.W.LastCrash, shown = "", "", nil
 	tt2 := wui.NewTester(AboutView(a, ""), 460, 600)
 	tt2.SetLocale(i18n.Locale())
 	tt2.Click(i18n.T("打开日志目录"))
@@ -217,7 +217,7 @@ func TestAboutView(t *testing.T) {
 	}
 
 	if dir := os.Getenv("WORKBENCH_SHOT"); dir != "" {
-		a.LogDir = "/Users/me/Library/Logs/Grove"
+		a.W.LogDir = "/Users/me/Library/Logs/Grove"
 		tt.SetScale(2)
 		writeShot(t, tt, dir, "about.png")
 	}

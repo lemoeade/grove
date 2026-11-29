@@ -109,8 +109,8 @@ func absPath(p string) string {
 // RecentWorkspaces 是最近打开过的别的工作区，最近的在前；磁盘上已经没有的不列。
 func (a *App) RecentWorkspaces() []string {
 	var out []string
-	for _, p := range a.Shared.RecentWs {
-		if p == a.WsPath {
+	for _, p := range a.W.Shared.RecentWs {
+		if p == a.Ws.WsPath {
 			continue
 		}
 		if _, err := os.Stat(p); err == nil {
@@ -122,10 +122,10 @@ func (a *App) RecentWorkspaces() []string {
 
 // noteWs 把现在的工作区记成最近打开的（放到最前；文件菜单和程序坞菜单里列）。
 func (a *App) noteWs() {
-	if p := a.WsPath; p != "" { // 空工作区不记
-		a.Shared.RecentWs = slices.Insert(slices.DeleteFunc(a.Shared.RecentWs, func(s string) bool { return s == p }), 0, p)
-		if len(a.Shared.RecentWs) > workspace.MaxRecentWs {
-			a.Shared.RecentWs = a.Shared.RecentWs[:workspace.MaxRecentWs]
+	if p := a.Ws.WsPath; p != "" { // 空工作区不记
+		a.W.Shared.RecentWs = slices.Insert(slices.DeleteFunc(a.W.Shared.RecentWs, func(s string) bool { return s == p }), 0, p)
+		if len(a.W.Shared.RecentWs) > workspace.MaxRecentWs {
+			a.W.Shared.RecentWs = a.W.Shared.RecentWs[:workspace.MaxRecentWs]
 		}
 	}
 	a.MarkDirty()
@@ -133,9 +133,9 @@ func (a *App) noteWs() {
 
 // ClearRecentWs 清空最近的工作区（菜单里的"清除最近工作区"）。
 func (a *App) ClearRecentWs() {
-	a.Shared.RecentWs = nil
+	a.W.Shared.RecentWs = nil
 	a.MarkDirty()
-	a.Toast = i18n.T("已清除最近工作区")
+	a.Ws.Toast = i18n.T("已清除最近工作区")
 }
 
 // ChooseFolder 用系统的打开面板选一个文件夹当工作区（⌘O）。
@@ -176,11 +176,11 @@ func (a *App) ChooseWsFileNewWindow() {
 
 // chooseWorkspace 弹打开面板，选好了换到那个工作区（newWin 时在新窗口里开）。
 func (a *App) chooseWorkspace(opts mygo.OpenDialogOptions, newWin bool) {
-	opts.Parent, opts.ButtonLabel, opts.DefaultPath = a.Win, i18n.T("打开"), filepath.Dir(a.WsPath)
-	if a.WsPath == "" {
+	opts.Parent, opts.ButtonLabel, opts.DefaultPath = a.W.Win, i18n.T("打开"), filepath.Dir(a.Ws.WsPath)
+	if a.Ws.WsPath == "" {
 		opts.DefaultPath, _ = os.UserHomeDir()
 	}
-	open := a.OpenDialog
+	open := a.W.OpenDialog
 	core.Go(wsScope(a), func(context.Context) ([]string, error) {
 		return open(opts)
 	}, func(paths []string, err error) {
@@ -199,12 +199,12 @@ func (a *App) chooseWorkspace(opts mygo.OpenDialogOptions, newWin bool) {
 // p 已经开在别的窗口里就把那个窗口叫到前面，这个窗口不换。
 func (a *App) OpenWorkspace(p string) {
 	p = absPath(p)
-	if p == a.WsPath {
-		a.Toast = i18n.Tf("已经开着工作区 %s", a.WsName())
+	if p == a.Ws.WsPath {
+		a.Ws.Toast = i18n.Tf("已经开着工作区 %s", a.WsName())
 		return
 	}
-	if a.Windows != nil && a.Windows.Find(p) != nil {
-		a.Windows.Open(p, a)
+	if a.W.Windows != nil && a.W.Windows.Find(p) != nil {
+		a.W.Windows.Open(p, a)
 		return
 	}
 	a.RequestLeave(p)
@@ -232,38 +232,38 @@ const (
 // RequestLeave 开始退出（to 为空）或换到工作区 to：问完了才真的关窗口或换工作区。
 // 工作区打不开就报错，现在的工作区不动。
 func (a *App) RequestLeave(to string) {
-	if l := a.Leave; l != nil && l.Waiting {
-		a.Toast = i18n.T("正在中断 git 命令…")
+	if l := a.Ws.Leave; l != nil && l.Waiting {
+		a.Ws.Toast = i18n.T("正在中断 git 命令…")
 		return
 	}
 	l := &Leave{To: to}
 	if to != "" {
 		roots, err := workspaceRoots(to)
 		if err != nil {
-			a.Shared.RecentWs = slices.DeleteFunc(a.Shared.RecentWs, func(s string) bool { return s == to })
+			a.W.Shared.RecentWs = slices.DeleteFunc(a.W.Shared.RecentWs, func(s string) bool { return s == to })
 			a.Fail(i18n.T("打不开工作区"), err)
 			return
 		}
 		l.roots = roots
 	}
-	a.Leave = l
+	a.Ws.Leave = l
 	a.leaveNext()
 }
 
 // leaveNext 从现在这一步往下找要问的；都问完了就退出或换工作区。
 func (a *App) leaveNext() {
-	l := a.Leave
+	l := a.Ws.Leave
 	for ; l.Step < leaveDone; l.Step++ {
 		if a.leaveNeeds(l) {
 			l.Open = true
 			return
 		}
 	}
-	a.Leave = nil
+	a.Ws.Leave = nil
 	if l.To == "" {
-		a.ForceClose = true
-		if a.Win != nil {
-			a.Win.Close()
+		a.Ws.ForceClose = true
+		if a.W.Win != nil {
+			a.W.Win.Close()
 		}
 		return
 	}
@@ -296,7 +296,7 @@ func (a *App) leaveNeeds(l *Leave) bool {
 
 // LeaveQuestion 是这一步对话框的标题、正文和按钮（第一个是取消，最后一个是默认）。
 func (a *App) LeaveQuestion() (title, msg string, buttons []string) {
-	l := a.Leave
+	l := a.Ws.Leave
 	if l == nil {
 		return "", "", nil
 	}
@@ -345,13 +345,13 @@ func (a *App) LeaveQuestion() (title, msg string, buttons []string) {
 
 // LeaveAnswer 是这一步对话框选了第 i 个按钮（0 和 Esc 是取消）。
 func (a *App) LeaveAnswer(i int) {
-	l := a.Leave
+	l := a.Ws.Leave
 	if l == nil {
 		return
 	}
 	l.Open = false
 	if i <= 0 {
-		a.Leave = nil
+		a.Ws.Leave = nil
 		a.leaveDropped()
 		return
 	}
@@ -360,7 +360,7 @@ func (a *App) LeaveAnswer(i int) {
 		if i == 2 {
 			a.SaveAll()
 			if a.DirtyDocs() > 0 { // 有没存上的：WriteDoc 已经报了错，留下来
-				a.Leave = nil
+				a.Ws.Leave = nil
 				a.leaveDropped()
 				return
 			}
@@ -369,7 +369,7 @@ func (a *App) LeaveAnswer(i int) {
 		a.stopWrites()
 		if len(a.WritesRunning()) > 0 {
 			l.Waiting = true
-			a.Toast = i18n.T("正在中断 git 命令…")
+			a.Ws.Toast = i18n.T("正在中断 git 命令…")
 			return // writesStopped 接着走
 		}
 	}
@@ -380,10 +380,10 @@ func (a *App) LeaveAnswer(i int) {
 // stopWrites 停掉全部抓取 / 拉取，清空每个仓库的队列，取消正在跑的写命令和克隆。
 func (a *App) stopWrites() {
 	a.StopBatch()
-	for _, cl := range a.Clones {
+	for _, cl := range a.Ws.Clones {
 		a.CancelClone(cl)
 	}
-	for _, r := range a.Repos {
+	for _, r := range a.Ws.Repos {
 		for len(r.Queue) > 0 {
 			a.Dequeue(r, 0)
 		}
@@ -394,13 +394,13 @@ func (a *App) stopWrites() {
 // writesStopped 在一条写命令跑完后调（opDone）：在等中断的退出 / 换工作区，命令都结束了就接着走。
 // 中断后留下了锁文件（opDone 弹了提示）就不走了，先让人看到提示。
 func (a *App) writesStopped() {
-	l := a.Leave
+	l := a.Ws.Leave
 	if l == nil || !l.Waiting || len(a.WritesRunning()) > 0 {
 		return
 	}
 	l.Waiting = false
-	if a.AlertOpen {
-		a.Leave = nil
+	if a.W.AlertOpen {
+		a.Ws.Leave = nil
 		a.leaveDropped()
 		return
 	}
@@ -419,19 +419,19 @@ func (a *App) switchTo(p string, roots []string) {
 	}
 	// 新的应用不在禅模式：没记过布局的工作区接着用进禅模式之前的三个面板（keptPanels）
 	st := a.state()
-	st.Shared = a.Shared                     // 还是同一份，不要拷贝
+	st.Shared = a.W.Shared                   // 还是同一份，不要拷贝
 	st.Sessions = a.store().State().Sessions // 别的窗口存过的会话也在里面
-	if a.WsPath != "" {
+	if a.Ws.WsPath != "" {
 		st.Added, st.Hidden = nil, nil // 现在这个工作区的已经存进它的会话（空工作区没有会话，老版本顶层的归给下一个）
 	}
-	n := newApp(p, roots, st, a.Window)
-	n.Palette.History = a.Palette.History
+	n := newApp(p, roots, st, a.W)
+	n.Ws.Palette.History = a.Ws.Palette.History
 	// 旧的后台回调经 a 读这两个计数认出自己过期了（停手计时器在 Close 里停了，回调读的是旧 Workspace 里的 tick）
-	n.lsps.own = a.lsps.own   // Manager 留着（Close 里已经退订）；旧的语言服务器回调认出旧 Workspace 的 ctx 取消了
-	a.Workspace = n.Workspace // Window（窗口、设置窗口、系统接口、输出栏、取消后留下锁文件的提示）留着
-	if a.Win != nil {
-		a.Win.SetTitle(a.Title())
+	n.Ws.lsps.own = a.Ws.lsps.own // Manager 留着（Close 里已经退订）；旧的语言服务器回调认出旧 Workspace 的 ctx 取消了
+	a.Ws = n.Ws                   // Window（窗口、设置窗口、系统接口、输出栏、取消后留下锁文件的提示）留着
+	if a.W.Win != nil {
+		a.W.Win.SetTitle(a.Title())
 	}
 	a.Start()
-	a.Toast = i18n.Tf("已打开工作区 %s", a.WsName())
+	a.Ws.Toast = i18n.Tf("已打开工作区 %s", a.WsName())
 }

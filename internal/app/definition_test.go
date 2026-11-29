@@ -48,7 +48,7 @@ func TestGoToDefinition(t *testing.T) {
 	gamma.Commit("go")
 	a, wait := newTestApp(t, ws)
 	t.Cleanup(a.Close)
-	d := a.OpenFile(a.Repos[0], "main.go", true)
+	d := a.OpenFile(a.Ws.Repos[0], "main.go", true)
 	wait("读好", func() bool { return d.Buf != nil && !d.Loading })
 	if !CanGoToDefinition(d) {
 		t.Fatal("Go 文件应能跳到定义")
@@ -59,19 +59,19 @@ func TestGoToDefinition(t *testing.T) {
 		return off
 	}
 	back := func() {
-		if a.OpenFile(a.Repos[0], "main.go", true) != d {
+		if a.OpenFile(a.Ws.Repos[0], "main.go", true) != d {
 			t.Fatal("回 main.go 开了新标签")
 		}
 	}
 	idle := func() {
-		wait("索引", func() bool { return a.syms.files != nil && !a.defPending() && a.defWait == nil })
+		wait("索引", func() bool { return a.Ws.syms.files != nil && !a.defPending() && a.Ws.defWait == nil })
 	}
 
 	// 第一次：文件列表都还没读、索引还没建，等好了接着跳（helper 在这个文件里）
 	a.GoToDefinition(d, at(3, 3))
 	idle()
 	if a.CurrentDoc() != d || d.St.CursorPos().Line != 9 {
-		t.Fatalf("helper 应跳到第 10 行，在 %s:%d（%s）", a.CurrentDoc().Rel, d.St.CursorPos().Line, a.Toast)
+		t.Fatalf("helper 应跳到第 10 行，在 %s:%d（%s）", a.CurrentDoc().Rel, d.St.CursorPos().Line, a.Ws.Toast)
 	}
 	a.Back()
 	if d.St.CursorPos().Line != 3 {
@@ -90,12 +90,12 @@ func TestGoToDefinition(t *testing.T) {
 	// Shared：beta、gamma 各一处，开面板列同名的两处
 	a.GoToDefinition(d, at(5, 2))
 	idle()
-	if !a.Palette.Open || a.Palette.Text != "#Shared" {
-		t.Fatalf("Shared 有两处应开面板：%v %q", a.Palette.Open, a.Palette.Text)
+	if !a.Ws.Palette.Open || a.Ws.Palette.Text != "#Shared" {
+		t.Fatalf("Shared 有两处应开面板：%v %q", a.Ws.Palette.Open, a.Ws.Palette.Text)
 	}
 	a.UpdatePalette()
-	if got := symLocs(a.Palette.Items); !slices.Equal(got, []string{"Shared beta/shared.go:3", "Shared gamma/shared.go:3"}) {
-		t.Fatalf("面板：%q（%s）", got, a.Palette.Note)
+	if got := symLocs(a.Ws.Palette.Items); !slices.Equal(got, []string{"Shared beta/shared.go:3", "Shared gamma/shared.go:3"}) {
+		t.Fatalf("面板：%q（%s）", got, a.Ws.Palette.Note)
 	}
 	a.AcceptPalette(1)
 	if c := a.CurrentDoc(); c.Root != gamma.Root || c.Rel != "shared.go" {
@@ -105,26 +105,26 @@ func TestGoToDefinition(t *testing.T) {
 	// 改了输入就是普通的按名字找
 	a.OpenPalette("#Shared")
 	a.UpdatePalette()
-	if a.Palette.defs != "" {
+	if a.Ws.Palette.defs != "" {
 		t.Error("自己开的面板不该带着跳到定义的列表")
 	}
 	a.ClosePalette()
 
 	// 本身就是定义、哪里都没有
 	a.GoToDefinition(d, at(9, 7))
-	if a.Toast != i18n.Tf("这里就是 %s 的定义", "helper") {
-		t.Errorf("在定义上：%q", a.Toast)
+	if a.Ws.Toast != i18n.Tf("这里就是 %s 的定义", "helper") {
+		t.Errorf("在定义上：%q", a.Ws.Toast)
 	}
 	a.GoToDefinition(d, at(6, 3))
-	if a.Toast != i18n.Tf("没找到 %s 的定义", "nowhere") || a.CurrentDoc() != d {
-		t.Errorf("没有定义：%q", a.Toast)
+	if a.Ws.Toast != i18n.Tf("没找到 %s 的定义", "nowhere") || a.CurrentDoc() != d {
+		t.Errorf("没有定义：%q", a.Ws.Toast)
 	}
 
 	// 没保存的改动也算：在这个文件里新加的函数
 	d.Buf.Edit(text.Edit{Start: d.Buf.Len(), End: d.Buf.Len(), Text: "\nfunc nowhere() {}\n"})
 	a.GoToDefinition(d, at(6, 3))
 	if d.St.CursorPos().Line != 11 {
-		t.Errorf("新加的 nowhere 应跳到第 12 行，在 %d（%s）", d.St.CursorPos().Line, a.Toast)
+		t.Errorf("新加的 nowhere 应跳到第 12 行，在 %d（%s）", d.St.CursorPos().Line, a.Ws.Toast)
 	}
 
 	// 不是文件的标签没有跳到定义

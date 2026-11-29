@@ -50,10 +50,10 @@ func hoverOn(t *testing.T, tt *wui.Tester, label string) {
 func TestReplaceRow(t *testing.T) {
 	repo, ws := replaceRepo(t)
 	a, tt, wait := newUI(t, ws, "")
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
-	s := &a.Search
+	s := &a.Ws.Search
 	// 等搜完、结果里有 n 处 q（输入后要等去抖的定时器，Done 可能还是上一次的）
 	searched := func(q string, n int) {
 		t.Helper()
@@ -108,7 +108,7 @@ func TestReplaceRow(t *testing.T) {
 
 	// 全部替换：先问，取消不换；点了换完、Git 栏有 M
 	mustClickRow(t, tt, "全部替换（1 处）")
-	if !a.ConfirmOpen || !tt.HasText("把 1 处换成 “bar”？") {
+	if !a.Ws.ConfirmOpen || !tt.HasText("把 1 处换成 “bar”？") {
 		t.Fatalf("没先问；texts=%q", tt.Texts())
 	}
 	mustClickRow(t, tt, "取消")
@@ -160,7 +160,7 @@ func TestReplaceRow(t *testing.T) {
 func TestRecentList(t *testing.T) {
 	_, ws := replaceRepo(t)
 	a, tt, wait := newUI(t, ws, "")
-	s := &a.Search
+	s := &a.Ws.Search
 	tt.Key(wui.Cmd|wui.Shift, wui.KeyF)
 	tt.Frame()
 	mustText(t, tt, "在所有仓库里搜文字") // 没有最近搜索：原来的说明
@@ -196,20 +196,20 @@ func TestRecentList(t *testing.T) {
 
 	mustClickRow(t, tt, "最近搜索 one")
 	wait("搜 one", func() bool { return s.Done && !s.Running && s.Query.Text == "one" })
-	if a.Shared.SearchHistory[0].Text != "one" || !tt.Focused("搜索文字") {
-		t.Fatalf("点了一条：%+v", a.Shared.SearchHistory)
+	if a.W.Shared.SearchHistory[0].Text != "one" || !tt.Focused("搜索文字") {
+		t.Fatalf("点了一条：%+v", a.W.Shared.SearchHistory)
 	}
 	tt.Key(wui.Cmd, wui.KeyA)
 	tt.Key(0, wui.KeyBackspace)
 	tt.Frame()
 	hoverOn(t, tt, "最近搜索 foo")
 	mustClickRow(t, tt, "从最近搜索里去掉 foo")
-	if tt.HasText("最近搜索 foo") || len(a.Shared.SearchHistory) != 2 {
-		t.Fatalf("去掉一条：%+v", a.Shared.SearchHistory)
+	if tt.HasText("最近搜索 foo") || len(a.W.Shared.SearchHistory) != 2 {
+		t.Fatalf("去掉一条：%+v", a.W.Shared.SearchHistory)
 	}
 	mustClickRow(t, tt, "清除最近搜索")
-	if len(a.Shared.SearchHistory) != 0 {
-		t.Fatalf("清除：%+v", a.Shared.SearchHistory)
+	if len(a.W.Shared.SearchHistory) != 0 {
+		t.Fatalf("清除：%+v", a.W.Shared.SearchHistory)
 	}
 	mustText(t, tt, "在所有仓库里搜文字")
 }
@@ -218,8 +218,8 @@ func TestRecentList(t *testing.T) {
 func TestSearchInMenu(t *testing.T) {
 	_, ws := replaceRepo(t)
 	a, tt, wait := newUI(t, ws, "")
-	r := a.Repos[0]
-	s := &a.Search
+	r := a.Ws.Repos[0]
+	s := &a.Ws.Search
 	a.ShowSidebar(workspace.ModeFiles)
 	a.RefreshRepo(r, app.WhyManual)
 	a.EnsureFiles(r)
@@ -266,7 +266,7 @@ func TestSearchInMenu(t *testing.T) {
 func TestSearchMenuStale(t *testing.T) {
 	_, ws := replaceRepo(t)
 	a, tt, wait := newUI(t, ws, "")
-	s := &a.Search
+	s := &a.Ws.Search
 	a.ShowSidebar(workspace.ModeSearch)
 	s.Query.Text = "foo"
 	a.SearchNow()
@@ -278,7 +278,7 @@ func TestSearchMenuStale(t *testing.T) {
 			t.Fatalf("右键 %q: %v；texts=%q", row, err, tt.Texts())
 		}
 		tt.Frame()
-		if !a.Menu.IsOpen() {
+		if !a.Ws.Menu.IsOpen() {
 			t.Fatalf("右键 %q 没开菜单", row)
 		}
 		s.Query.Text = "foo one" // 只剩 a.txt 的一处：b.md 那一行的下标越界
@@ -286,7 +286,7 @@ func TestSearchMenuStale(t *testing.T) {
 		wait("重搜", func() bool { return s.Done && !s.Running && len(s.Res.Matches) == 1 })
 		tt.Frame()
 		tt.Frame()
-		if a.Menu.IsOpen() {
+		if a.Ws.Menu.IsOpen() {
 			t.Fatalf("%q 的结果没了，菜单还开着", row)
 		}
 		s.Query.Text = "foo"
@@ -304,7 +304,7 @@ func TestSearchMenuStale(t *testing.T) {
 	a.SearchNow()
 	wait("重搜", func() bool { return s.Done && !s.Running && len(s.Res.Matches) > 4 })
 	tt.Frame()
-	if a.Menu.IsOpen() {
+	if a.Ws.Menu.IsOpen() {
 		t.Fatal("下标指到了别的一处，菜单还开着")
 	}
 }

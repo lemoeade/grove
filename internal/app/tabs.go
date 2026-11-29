@@ -40,10 +40,10 @@ const maxNav = 100
 
 // CurrentDoc 是当前标签；没有为 nil。
 func (a *App) CurrentDoc() *docs.Doc {
-	if a.DocSel < 0 || a.DocSel >= len(a.Docs) {
+	if a.Ws.DocSel < 0 || a.Ws.DocSel >= len(a.Ws.Docs) {
 		return nil
 	}
-	return a.Docs[a.DocSel]
+	return a.Ws.Docs[a.Ws.DocSel]
 }
 
 // RepoOf 是标签所属的仓库；仓库外的文件、仓库已移出列表为 nil。
@@ -51,14 +51,14 @@ func (a *App) RepoOf(d *docs.Doc) *Repo { return a.RepoFor(d.Root) }
 
 // SelectDoc 切到第 i 个标签。
 func (a *App) SelectDoc(i int) {
-	if i < 0 || i >= len(a.Docs) {
+	if i < 0 || i >= len(a.Ws.Docs) {
 		return
 	}
 	a.markNav()
 	a.showEditor()
-	a.DocSel = i
-	a.visit(a.Docs[i].Key())
-	a.noteRecent(a.Docs[i])
+	a.Ws.DocSel = i
+	a.visit(a.Ws.Docs[i].Key())
+	a.noteRecent(a.Ws.Docs[i])
 	a.syncChangeSel()
 }
 
@@ -72,32 +72,32 @@ type navPoint struct {
 // markNav 在离开当前这一步之前记下光标在哪，回来时放回去。
 func (a *App) markNav() {
 	d := a.CurrentDoc()
-	if d == nil || a.navPos >= len(a.nav) || a.nav[a.navPos].key != d.Key() {
+	if d == nil || a.Ws.navPos >= len(a.Ws.nav) || a.Ws.nav[a.Ws.navPos].key != d.Key() {
 		return
 	}
 	if p, ok := d.Cursor(); ok {
-		a.nav[a.navPos].pos, a.nav[a.navPos].at = p, true
+		a.Ws.nav[a.Ws.navPos].pos, a.Ws.nav[a.Ws.navPos].at = p, true
 	}
 }
 
 // visit 把切到的标签记进 ‹ › 的历史；在历史中间切到新标签就丢掉"前进"的那些。
 func (a *App) visit(k docs.Key) {
 	a.noteTabUse(k)
-	if a.navPos < len(a.nav) && a.nav[a.navPos].key == k {
+	if a.Ws.navPos < len(a.Ws.nav) && a.Ws.nav[a.Ws.navPos].key == k {
 		return
 	}
 	a.push(navPoint{key: k})
 }
 
 func (a *App) push(p navPoint) {
-	if len(a.nav) > 0 {
-		a.nav = a.nav[:a.navPos+1]
+	if len(a.Ws.nav) > 0 {
+		a.Ws.nav = a.Ws.nav[:a.Ws.navPos+1]
 	}
-	a.nav = append(a.nav, p)
-	if len(a.nav) > maxNav {
-		a.nav = slices.Delete(a.nav, 0, len(a.nav)-maxNav)
+	a.Ws.nav = append(a.Ws.nav, p)
+	if len(a.Ws.nav) > maxNav {
+		a.Ws.nav = slices.Delete(a.Ws.nav, 0, len(a.Ws.nav)-maxNav)
 	}
-	a.navPos = len(a.nav) - 1
+	a.Ws.navPos = len(a.Ws.nav) - 1
 }
 
 // CanBack / CanForward 是 ‹ › 能不能走（关掉的标签跳过）。
@@ -105,8 +105,8 @@ func (a *App) CanBack() bool    { return a.navTarget(-1) >= 0 }
 func (a *App) CanForward() bool { return a.navTarget(1) >= 0 }
 
 func (a *App) navTarget(step int) int {
-	for p := a.navPos + step; p >= 0 && p < len(a.nav); p += step {
-		if g, _ := a.locate(a.nav[p].key); g != nil {
+	for p := a.Ws.navPos + step; p >= 0 && p < len(a.Ws.nav); p += step {
+		if g, _ := a.locate(a.Ws.nav[p].key); g != nil {
 			return p
 		}
 	}
@@ -125,12 +125,12 @@ func (a *App) navGo(step int) {
 		return
 	}
 	a.markNav()
-	a.navPos = p
-	g, i := a.locate(a.nav[p].key)
+	a.Ws.navPos = p
+	g, i := a.locate(a.Ws.nav[p].key)
 	a.toGroup(g)
-	a.DocSel = i
-	if np := a.nav[p]; np.at {
-		a.Docs[a.DocSel].JumpTo(docs.Jump{Line: np.pos.Line, Col: np.pos.Col})
+	a.Ws.DocSel = i
+	if np := a.Ws.nav[p]; np.at {
+		a.Ws.Docs[a.Ws.DocSel].JumpTo(docs.Jump{Line: np.pos.Line, Col: np.pos.Col})
 	}
 	a.syncChangeSel()
 }
@@ -168,15 +168,15 @@ func (a *App) jumpIn(d *docs.Doc, j docs.Jump, same bool) {
 	d.JumpTo(j)
 	d.Top = 0 // 跳到哪看哪，不回 resumeView 记下的那一行
 	to := navPoint{key: d.Key(), pos: text.Pos{Line: j.Line, Col: j.Col}, at: true}
-	if a.navPos >= len(a.nav) || a.nav[a.navPos].key != to.key {
+	if a.Ws.navPos >= len(a.Ws.nav) || a.Ws.nav[a.Ws.navPos].key != to.key {
 		a.push(to)
 		return
 	}
-	if cur := a.nav[a.navPos]; same && cur.at && cur.pos.Line != j.Line {
+	if cur := a.Ws.nav[a.Ws.navPos]; same && cur.at && cur.pos.Line != j.Line {
 		a.push(to)
 		return
 	}
-	a.nav[a.navPos] = to
+	a.Ws.nav[a.Ws.navPos] = to
 }
 
 // addDoc 把标签加进去并切过去：不固定时顶掉一个没固定、没改过的预览标签。
@@ -184,18 +184,18 @@ func (a *App) addDoc(d *docs.Doc, pin bool) {
 	d.Pinned = pin
 	a.resumeView(d)
 	if !pin {
-		for i, old := range a.Docs {
+		for i, old := range a.Ws.Docs {
 			if !old.Pinned && !old.Modified() {
 				old.Gen.Cancel() // 还在读的话作废
 				a.noteView(old)
-				a.Docs[i] = d
+				a.Ws.Docs[i] = d
 				a.SelectDoc(i)
 				return
 			}
 		}
 	}
-	a.Docs = append(a.Docs, d)
-	a.SelectDoc(len(a.Docs) - 1)
+	a.Ws.Docs = append(a.Ws.Docs, d)
+	a.SelectDoc(len(a.Ws.Docs) - 1)
 }
 
 // viewMark 是预览标签被顶掉时文件看到的地方：光标和最上面那一行。
@@ -212,17 +212,17 @@ func (a *App) noteView(d *docs.Doc) {
 	if d.Kind != docs.File || d.Hex || !ok || last == 0 || p == (text.Pos{}) && first == 0 {
 		return
 	}
-	if a.views == nil {
-		a.views = map[docs.Key]viewMark{}
+	if a.Ws.views == nil {
+		a.Ws.views = map[docs.Key]viewMark{}
 	}
-	a.views[d.Key()] = viewMark{p, first}
+	a.Ws.views[d.Key()] = viewMark{p, first}
 }
 
 // resumeView 让新开的标签回到 noteView 记下的地方；要跳去别处的（jumpIn）跳的时候不用它。
 func (a *App) resumeView(d *docs.Doc) {
 	k := d.Key()
-	if m, ok := a.views[k]; ok {
-		delete(a.views, k)
+	if m, ok := a.Ws.views[k]; ok {
+		delete(a.Ws.views, k)
 		if m.pos != (text.Pos{}) { // 光标本来就在开头：不跳，跳了第一帧会把开头露出来
 			d.JumpTo(docs.Jump{Line: m.pos.Line, Col: m.pos.Col})
 		}
@@ -238,7 +238,7 @@ func (a *App) reuse(k docs.Key, pin bool) *docs.Doc {
 	}
 	a.markNav()
 	a.toGroup(g)
-	d := a.Docs[i]
+	d := a.Ws.Docs[i]
 	d.Pinned = d.Pinned || pin
 	a.SelectDoc(i)
 	return d
@@ -258,7 +258,7 @@ func (a *App) OpenFile(r *Repo, rel string, pin bool) *docs.Doc {
 // OpenPath 打开一个磁盘路径（"打开文件…"对话框）：在列表里某个仓库下的算那个仓库的文件。
 func (a *App) OpenPath(abs string) *docs.Doc {
 	abs = filepath.Clean(abs)
-	for _, r := range a.Repos {
+	for _, r := range a.Ws.Repos {
 		if rel, err := filepath.Rel(r.Root, abs); err == nil && rel != "." && !strings.HasPrefix(rel, "..") {
 			return a.OpenFile(r, filepath.ToSlash(rel), true)
 		}
@@ -298,7 +298,7 @@ func (a *App) OpenDiff(r *Repo, ch git.Change, pin bool) *docs.Doc {
 func (a *App) ShowDiffFor(r *Repo, rel string) {
 	ch, ok := r.ChangeOf(rel)
 	if !ok {
-		a.Toast = i18n.Tf("%s 没有未提交的改动", rel)
+		a.Ws.Toast = i18n.Tf("%s 没有未提交的改动", rel)
 		return
 	}
 	a.OpenDiff(r, ch, true)
@@ -314,9 +314,9 @@ func (a *App) readDoc(d *docs.Doc, fresh bool) {
 	gen := d.Start()
 	abs, root, rel, ch, enc, hex := d.Abs, d.Root, d.Rel, d.Change, d.ForcedEnc, d.Hex // 后台只读拷贝：标签可能同时在主线程上改名（Moved）
 	d.ReloadAt = time.Now()
-	up := a.Update
+	up := a.W.Update
 	if d.Loading { // 读得快的不画"读取中…"：过了 loadingDelay 还没读完才画（SlowLoad），在那之前只露编辑区的底
-		time.AfterFunc(a.Proc.LoadingDelay, func() {
+		time.AfterFunc(a.W.Proc.LoadingDelay, func() {
 			up(func() {
 				if d.Gen.Is(gen) && d.Loading {
 					d.SlowLoad = true
@@ -341,7 +341,7 @@ func (a *App) readDoc(d *docs.Doc, fresh bool) {
 	// 新开的标签（Loading）读得快的不空一帧：主线程在下面最多等 quickLoad，后台读完先试着把"放上去"交给等着的主线程
 	// （无缓冲，没人等就走 a.Update，和原来一样）。对比基准照旧在后台接着读，不在主线程等 git。
 	var got chan func()
-	if d.Loading && a.Proc.QuickLoad > 0 {
+	if d.Loading && a.W.Proc.QuickLoad > 0 {
 		got = make(chan func())
 	}
 	hand := func(f func()) {
@@ -386,7 +386,7 @@ func (a *App) readDoc(d *docs.Doc, fresh bool) {
 			if snap {
 				dc.OldName = right // 本地历史的内容文件没有扩展名：语言按工作区的文件认
 			}
-			hand(func() { d.ApplyDiff(gen, dc, err, a.Lay.FullDiff) })
+			hand(func() { d.ApplyDiff(gen, dc, err, a.W.Lay.FullDiff) })
 		})
 	case docs.Diff:
 		ctx := context.Background()
@@ -406,14 +406,14 @@ func (a *App) readDoc(d *docs.Doc, fresh bool) {
 				}
 			}
 			hand(func() {
-				if d.ApplyDiff(gen, dc, err, a.Lay.FullDiff) {
+				if d.ApplyDiff(gen, dc, err, a.W.Lay.FullDiff) {
 					d.Gone = gone != ""
 				}
 			})
 		})
 	}
 	if got != nil && (d.Kind == docs.File || d.Kind == docs.Version || d.Kind == docs.Compare || d.Kind == docs.Diff) {
-		t := time.NewTimer(a.Proc.QuickLoad)
+		t := time.NewTimer(a.W.Proc.QuickLoad)
 		select {
 		case f := <-got:
 			f()
@@ -477,9 +477,9 @@ func (a *App) WriteDoc(d *docs.Doc, tidy bool) error {
 		a.Fail(i18n.T("保存失败"), err)
 		return err
 	}
-	a.Toast = i18n.Tf("已保存 %s", d.Title)
+	a.Ws.Toast = i18n.Tf("已保存 %s", d.Title)
 	if n > 0 {
-		a.Toast = i18n.Tn("已保存 %s · 整理了 %d 行", d.Title, n)
+		a.Ws.Toast = i18n.Tn("已保存 %s · 整理了 %d 行", d.Title, n)
 	}
 	a.refreshSaved(d)
 	return nil
@@ -494,7 +494,7 @@ func (a *App) askUTF8(d *docs.Doc, ue *docs.UnencodableError) {
 				a.Fail(i18n.T("保存失败"), err)
 				return
 			}
-			a.Toast = i18n.Tf("已按 UTF-8 保存 %s", d.Title)
+			a.Ws.Toast = i18n.Tf("已按 UTF-8 保存 %s", d.Title)
 			a.refreshSaved(d)
 		})
 }
@@ -513,7 +513,7 @@ func (a *App) ConvertUTF8(d *docs.Doc) {
 			a.Fail(i18n.T("没能转成 UTF-8"), err)
 			return
 		}
-		a.Toast = i18n.Tf("%s 已转成 UTF-8", d.Title)
+		a.Ws.Toast = i18n.Tf("%s 已转成 UTF-8", d.Title)
 		a.refreshSaved(d)
 	})
 }
@@ -551,7 +551,7 @@ func (a *App) reopenAs(d *docs.Doc, enc textenc.Encoding) {
 
 // TidyDoc 按设置（保存时去掉行尾空白 / 补上末尾换行）整理要保存的 d，光标所在的行不动；返回动了几行。
 func (a *App) TidyDoc(d *docs.Doc) int {
-	s := &a.Shared.Settings
+	s := &a.W.Shared.Settings
 	if !s.TrimTrailing && !s.FinalNewline {
 		return 0
 	}
@@ -588,7 +588,7 @@ func (a *App) CloseDoc(d *docs.Doc) {
 		return
 	}
 	if d.Modified() && !a.hasCopy(d) {
-		a.CloseReq, a.CloseOpen = d, true
+		a.Ws.CloseReq, a.Ws.CloseOpen = d, true
 		return
 	}
 	a.RemoveDoc(d)
@@ -606,7 +606,7 @@ func (a *App) RemoveDoc(d *docs.Doc) {
 	if copies {
 		a.promoteCopy(d)
 	}
-	if a.Peek.Doc == d {
+	if a.Ws.Peek.Doc == d {
 		a.ClosePeek()
 	}
 	if p := d.Rebase; p != nil && !p.Running && (!p.Stopped || p.Ended) { // 变基还停着的，临时文件留到结束（后面的 exec 还要读）
@@ -621,10 +621,10 @@ func (a *App) RemoveDoc(d *docs.Doc) {
 	a.lspRelease(d)
 	a.refactorClosed(d)
 	if !copies && d.Snapshot == 0 && d.Kind.Reopenable() { // 只在内存里的、编辑器区的终端关了就没了（docs.Kind 的分类）
-		a.closed = append(a.closed, closedDoc{kind: d.Kind, root: d.Root, rel: d.Rel, abs: d.Abs, ch: d.Change, enc: d.ForcedEnc,
+		a.Ws.closed = append(a.Ws.closed, closedDoc{kind: d.Kind, root: d.Root, rel: d.Rel, abs: d.Abs, ch: d.Change, enc: d.ForcedEnc,
 			lang: d.Lang, ind: d.Indent})
-		if len(a.closed) > 20 {
-			a.closed = a.closed[1:]
+		if len(a.Ws.closed) > 20 {
+			a.Ws.closed = a.Ws.closed[1:]
 		}
 	}
 	a.takeOut(g, d)
@@ -642,15 +642,15 @@ func (a *App) RemoveDoc(d *docs.Doc) {
 func (a *App) CloseCurrent() {
 	if d := a.CurrentDoc(); d != nil {
 		a.CloseDoc(d)
-	} else if a.Win != nil {
-		a.Win.Close()
+	} else if a.W.Win != nil {
+		a.W.Win.Close()
 	}
 }
 
 // CloseOthers 关掉有键盘的这组里除 keep 之外没改过的标签；改过的、有命令在跑的终端留着并提示。keep 为 nil 就是关全部（⇧⌘W）。
 func (a *App) CloseOthers(keep *docs.Doc) {
 	left, busy := 0, 0
-	for _, d := range slices.Clone(a.Docs) {
+	for _, d := range slices.Clone(a.Ws.Docs) {
 		switch {
 		case d == keep:
 		case d.Modified():
@@ -666,14 +666,14 @@ func (a *App) CloseOthers(keep *docs.Doc) {
 		msg = i18n.Tn("%d 个没保存的标签留着了", left)
 	}
 	if msg = busyToast(msg, busy); msg != "" {
-		a.Toast = msg
+		a.Ws.Toast = msg
 	}
 }
 
 // CloseSaved 关掉有键盘的这组里没改过的标签（包括预览标签），改过的留着（"关闭已保存的标签"，⌥⌘W）。
 func (a *App) CloseSaved() {
 	n, left, busy := 0, 0, 0
-	for _, d := range slices.Clone(a.Docs) { // 关完这组可能收起、a.Docs 换成兄弟的：按拷贝数
+	for _, d := range slices.Clone(a.Ws.Docs) { // 关完这组可能收起、a.Docs 换成兄弟的：按拷贝数
 		switch {
 		case d.Modified():
 			left++
@@ -690,30 +690,30 @@ func (a *App) CloseSaved() {
 		msg = i18n.Tn("关了 %d 个已保存的标签，%d 个没保存的留着", n, left)
 	}
 	if msg = busyToast(msg, busy); msg != "" {
-		a.Toast = msg
+		a.Ws.Toast = msg
 	}
 }
 
 // MoveDoc 把标签从 from 挪到 to（拖标签）；当前标签不变。顺序按工作区记进会话。
 func (a *App) MoveDoc(from, to int) {
-	if from == to || from < 0 || to < 0 || from >= len(a.Docs) || to >= len(a.Docs) {
+	if from == to || from < 0 || to < 0 || from >= len(a.Ws.Docs) || to >= len(a.Ws.Docs) {
 		return
 	}
 	cur := a.CurrentDoc()
-	d := a.Docs[from]
-	a.Docs = slices.Insert(slices.Delete(a.Docs, from, from+1), to, d)
-	a.DocSel = slices.Index(a.Docs, cur)
+	d := a.Ws.Docs[from]
+	a.Ws.Docs = slices.Insert(slices.Delete(a.Ws.Docs, from, from+1), to, d)
+	a.Ws.DocSel = slices.Index(a.Ws.Docs, cur)
 	a.MarkDirty()
 }
 
 // CanReopen 是有没有关掉的标签可以重新打开。
-func (a *App) CanReopen() bool { return len(a.closed) > 0 }
+func (a *App) CanReopen() bool { return len(a.Ws.closed) > 0 }
 
 // ReopenClosed 重新打开最近关掉的标签（⇧⌘T）；所属仓库不在列表里了就跳过它。
 func (a *App) ReopenClosed() {
-	for len(a.closed) > 0 {
-		c := a.closed[len(a.closed)-1]
-		a.closed = a.closed[:len(a.closed)-1]
+	for len(a.Ws.closed) > 0 {
+		c := a.Ws.closed[len(a.Ws.closed)-1]
+		a.Ws.closed = a.Ws.closed[:len(a.Ws.closed)-1]
 		r := a.RepoFor(c.root)
 		var d *docs.Doc
 		switch {
@@ -741,7 +741,7 @@ func (a *App) ChooseFiles() {
 	if r := a.Current(); r != nil {
 		dir = r.Root
 	}
-	win, open := a.Win, a.OpenDialog
+	win, open := a.W.Win, a.W.OpenDialog
 	core.Go(wsScope(a), func(context.Context) ([]string, error) {
 		return open(mygo.OpenDialogOptions{
 			Parent:      win,
@@ -762,25 +762,25 @@ func (a *App) ChooseFiles() {
 
 // ToggleLayout 在并排和统一 diff 之间切换（⌥⌘L），所有 Diff 标签都跟着。
 func (a *App) ToggleLayout() {
-	a.Lay.Unified = !a.Lay.Unified
+	a.W.Lay.Unified = !a.W.Lay.Unified
 	a.MarkDirty()
 }
 
 // ToggleDiffTrim 开、关 diff 的“忽略行首行尾空白”（只改了缩进、行尾空格的行不算改动），所有 Diff 标签都跟着。
 // 只有 Grove 自己画的 Diff（ged）认；暂存、丢弃按看到的改动走，藏起来的空白改动留在工作区里。
 func (a *App) ToggleDiffTrim() {
-	a.Lay.DiffTrim = !a.Lay.DiffTrim
+	a.W.Lay.DiffTrim = !a.W.Lay.DiffTrim
 	a.MarkDirty()
 }
 
 // ToggleScope 在"只看改动附近"和"全文"之间切换（⌥⌘F），所有 Diff 标签都跟着，光标所在那块改动留在视图里。
 func (a *App) ToggleScope() {
-	a.Lay.FullDiff = !a.Lay.FullDiff
+	a.W.Lay.FullDiff = !a.W.Lay.FullDiff
 	for _, d := range a.AllDocs() {
 		if d.DiffSt == nil {
 			continue
 		}
-		if a.Lay.FullDiff {
+		if a.W.Lay.FullDiff {
 			d.DiffSt.ExpandAll()
 		} else {
 			d.DiffSt.CollapseAll()
@@ -825,7 +825,7 @@ func (a *App) syncFile(r *Repo, d *docs.Doc) {
 	gen, abs, rel, root := d.Gen.Count(), d.Abs, d.Rel, r.Root // 后台只读这几个拷贝：标签可能同时在主线程上改名（Moved）
 	mtime, size0, sum, big, enc := d.Mtime, d.Size, d.BaseSum, d.Big, d.Enc
 	noBase := big || d.Hex // 十六进制的不和 HEAD 对比
-	up := a.Update
+	up := a.W.Update
 	// 不用 core.Go：都没变时不回主线程（每次刷新每个标签都跑，core.Go 总要回一次、多画一帧）
 	core.Spawn(func() {
 		mt, size, err := docs.Stat(abs)
@@ -869,7 +869,7 @@ func (a *App) syncFile(r *Repo, d *docs.Doc) {
 
 // reloadBig 重读磁盘上变了的大文件：离上次开始重读不到 bigReloadGap 就排一次到点的（已经排了就不再排）。
 func (a *App) reloadBig(d *docs.Doc) {
-	wait := a.Proc.BigReloadGap - time.Since(d.ReloadAt)
+	wait := a.W.Proc.BigReloadGap - time.Since(d.ReloadAt)
 	if wait <= 0 {
 		a.loadDoc(d)
 		return
@@ -878,7 +878,7 @@ func (a *App) reloadBig(d *docs.Doc) {
 		return
 	}
 	d.ReloadQueued = true
-	up := a.Update
+	up := a.W.Update
 	time.AfterFunc(wait, func() {
 		up(func() {
 			d.ReloadQueued = false
@@ -891,17 +891,17 @@ func (a *App) reloadBig(d *docs.Doc) {
 
 // ShowSidebar 打开侧栏并切到 mode（文件 / 搜索 / Git / 大纲）。
 func (a *App) ShowSidebar(mode string) {
-	if a.Lay.Sidebar && a.Lay.SidebarMode == mode {
+	if a.W.Lay.Sidebar && a.W.Lay.SidebarMode == mode {
 		return
 	}
-	a.Lay.Sidebar, a.Lay.SidebarMode = true, mode
+	a.W.Lay.Sidebar, a.W.Lay.SidebarMode = true, mode
 	a.MarkDirty()
 }
 
 // ToggleSidebarMode 是 ⇧⌘E / ⇧⌘G：侧栏已经开在这个模式就关上，否则打开并切过去（⇧⌘F 总是打开搜索页、焦点给搜索框）。
 func (a *App) ToggleSidebarMode(mode string) {
-	if a.Lay.Sidebar && a.Lay.SidebarMode == mode {
-		a.Lay.Sidebar = false
+	if a.W.Lay.Sidebar && a.W.Lay.SidebarMode == mode {
+		a.W.Lay.Sidebar = false
 		a.MarkDirty()
 		return
 	}
@@ -911,10 +911,10 @@ func (a *App) ToggleSidebarMode(mode string) {
 // ToggleArea 开关侧栏 / 右栏 / 底栏（⌘B / ⌥⌘B / ⌘J、标题栏按钮）。
 func (a *App) ToggleArea(area *bool) {
 	*area = !*area
-	if area == &a.Lay.BottomBar && !*area {
-		a.BottomMax = false // 关了底栏，下次打开是普通高度
+	if area == &a.W.Lay.BottomBar && !*area {
+		a.Ws.BottomMax = false // 关了底栏，下次打开是普通高度
 	}
-	if area == &a.Lay.RightBar && *area {
+	if area == &a.W.Lay.RightBar && *area {
 		if r := a.Current(); r != nil {
 			a.EnsureHistory(r)
 		}

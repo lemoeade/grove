@@ -46,7 +46,7 @@ func (a *App) OpenEditorRows() []OpenEditorRow {
 
 // OpenEditorCurrent 是不是有键盘那组的当前标签（这一行画成选中的）；别的组的当前标签不另标。
 func (a *App) OpenEditorCurrent(r OpenEditorRow) bool {
-	return r.Doc != nil && r.G == a.Grp && r.I == a.DocSel
+	return r.Doc != nil && r.G == a.Ws.Grp && r.I == a.Ws.DocSel
 }
 
 // PickOpenEditor 是点了打开的编辑器的一行：换到那组、那个标签，键盘给编辑器（这一段不拿键盘）。
@@ -59,7 +59,7 @@ func (a *App) PickOpenEditor(r OpenEditorRow) {
 		return // 这一帧里组变了（关掉、拖走），行是旧的
 	}
 	a.SelectIn(r.G, r.I)
-	a.FocusDoc = true
+	a.Ws.FocusDoc = true
 }
 
 // OpenEditorDetail 是一行右边的灰字：仓库名 / 所在目录（仓库根下的只有仓库名；提交里的带上短哈希），
@@ -110,14 +110,14 @@ func (a *App) CloseAllEditors() {
 		msg = i18n.Tn("%d 个没保存的标签留着了", left)
 	}
 	if msg = busyToast(msg, busy); msg != "" {
-		a.Toast = msg
+		a.Ws.Toast = msg
 	}
 }
 
 // ToggleOpenEditors 开关打开的编辑器（视图菜单、设置 → 文件树）；打开时侧栏切到文件，看得见它。
 func (a *App) ToggleOpenEditors() {
-	a.Shared.Settings.ShowOpenEditors = !a.Shared.Settings.ShowOpenEditors
-	if a.Shared.Settings.ShowOpenEditors {
+	a.W.Shared.Settings.ShowOpenEditors = !a.W.Shared.Settings.ShowOpenEditors
+	if a.W.Shared.Settings.ShowOpenEditors {
 		a.ShowSidebar(workspace.ModeFiles)
 	}
 	a.SettingsChanged()
@@ -125,6 +125,6 @@ func (a *App) ToggleOpenEditors() {
 
 // ToggleOpenEditorsFolded 收起 / 展开这一段（头一行的三角），按工作区记。
 func (a *App) ToggleOpenEditorsFolded() {
-	a.Lay.OpenEditorsFolded = !a.Lay.OpenEditorsFolded
+	a.W.Lay.OpenEditorsFolded = !a.W.Lay.OpenEditorsFolded
 	a.MarkDirty()
 }

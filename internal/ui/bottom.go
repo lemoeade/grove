@@ -21,12 +21,12 @@ func bottomBar(a *app.App, c *wui.Context) {
 	panel := wui.Column(c).Shrink(0)
 	if a.BottomMaxed() { // 最大化：占掉编辑区那块（ui/view.go 的 center 不画主区和拖条）
 		panel.Grow(1).MinWidth(0).MinHeight(0)
-	} else if a.Shared.Settings.TermDock == "right" {
-		panel.Width(a.Lay.TermW)
+	} else if a.W.Shared.Settings.TermDock == "right" {
+		panel.Width(a.W.Lay.TermW)
 	} else {
-		panel.Height(a.Lay.BottomH)
+		panel.Height(a.W.Lay.BottomH)
 	}
-	onTerm := a.BottomTab == app.BottomTerminal && r != nil
+	onTerm := a.W.BottomTab == app.BottomTerminal && r != nil
 	var tab *app.TermTab
 	var pane *app.TermPane
 	if r != nil {
@@ -48,10 +48,10 @@ func bottomBar(a *app.App, c *wui.Context) {
 				newTermButton(a, c, r)
 			}
 			out := i18n.T("输出")
-			if n := len(a.Output); n > 0 {
+			if n := len(a.W.Output); n > 0 {
 				out += " " + strconv.Itoa(n)
 			}
-			bottomTab(a, c, app.BottomOutput, iconOutput, out, len(a.Output), r != nil)
+			bottomTab(a, c, app.BottomOutput, iconOutput, out, len(a.W.Output), r != nil)
 			_, errs, warns := a.ProblemList()
 			bottomTab(a, c, app.BottomProblems, iconAlert, problemsTabLabel(a), errs+warns, false)
 			// shell 的标题只拿标签和按钮剩下的地方（Basis 0）：长标题（user@host:很长的路径）先省略，标签不让
@@ -66,10 +66,10 @@ func bottomBar(a *app.App, c *wui.Context) {
 				a.Exec("view.maximizeBottom")
 			}
 			switch {
-			case a.BottomTab == app.BottomProblems:
+			case a.W.BottomTab == app.BottomProblems:
 				problemsHeader(a, c)
-			case a.BottomTab == app.BottomOutput:
-				if len(a.Output) > 0 {
+			case a.W.BottomTab == app.BottomOutput:
+				if len(a.W.Output) > 0 {
 					iconButton(c, iconTrash, i18n.T("清空输出"), a.ClearOutput)
 				}
 			case !onTerm || pane == nil:
@@ -103,7 +103,7 @@ func bottomBar(a *app.App, c *wui.Context) {
 		}
 		wui.Box(c).Grow(1).MinHeight(0).Children(func() {
 			switch {
-			case a.BottomTab == app.BottomProblems:
+			case a.W.BottomTab == app.BottomProblems:
 				problems(a, c)
 			case !onTerm:
 				output(a, c)
@@ -132,7 +132,7 @@ type paneKey struct {
 // 分了屏的标签名字后面写格数。
 func termTab(a *app.App, c *wui.Context, r *app.Repo, tt *app.TermTab, active bool) {
 	t := c.Theme()
-	if a.Rename.Tab == tt {
+	if a.Ws.Rename.Tab == tt {
 		renameTab(a, c, r, tt)
 		return
 	}
@@ -196,7 +196,7 @@ func termTab(a *app.App, c *wui.Context, r *app.Repo, tt *app.TermTab, active bo
 // renameTab 是改名中的终端标签：回车或点到别处算数，Esc 不改。
 func renameTab(a *app.App, c *wui.Context, r *app.Repo, tt *app.TermTab) {
 	t := c.Theme()
-	e := &a.Rename
+	e := &a.Ws.Rename
 	panelTitle(c, true).Padding(0, 6).Children(func() {
 		wui.Icon(c, iconTerminal).FontSize(iconRow).TextColor(t.Text)
 		in := wui.TextInput(c.Key("name"), &e.Text).Label(i18n.T("终端标签的名字")).Placeholder(r.TermLabel(&app.TermTab{Num: tt.Num})).
@@ -366,8 +366,8 @@ func termPane(a *app.App, c *wui.Context, r *app.Repo, tab *app.TermTab, p *app.
 			})
 		case p.Term != nil:
 			tv := terminal.View(c.Key(paneKey{p.ID, p.Gen()}), p.Term).Fill().Bind(&p.View)
-			if a.FocusTerm && tab.Active == p && !p.Find.Open && a.Rename.Tab == nil && (a.FocusTab == tab || a.FocusTab == nil && !tab.InEditor) {
-				a.FocusTerm, a.FocusTab = false, nil
+			if a.Ws.FocusTerm && tab.Active == p && !p.Find.Open && a.Ws.Rename.Tab == nil && (a.Ws.FocusTab == tab || a.Ws.FocusTab == nil && !tab.InEditor) {
+				a.Ws.FocusTerm, a.Ws.FocusTab = false, nil
 				tv.Focus()
 			}
 			if p.Exited {
@@ -476,7 +476,7 @@ func termFind(a *app.App, c *wui.Context, p *app.TermPane) {
 // bottomTab 是底栏标题行里的一个只有图标的紧凑标签（输出、问题）：有条数时图标后面跟着数字。读屏名和提示是
 // "输出 3" / "问题 2" 这样的全名。left：前面是「+」，左边也画一条分隔线。
 func bottomTab(a *app.App, c *wui.Context, which int, ic *wui.SVG, label string, n int, left bool) {
-	active := a.BottomTab == which
+	active := a.W.BottomTab == which
 	b := panelTitle(c, active).Padding(0, 10).Gap(4).Label(label)
 	if left && !vscode() {
 		b.BorderWidth(0, 1, 0, 1)
@@ -490,20 +490,20 @@ func bottomTab(a *app.App, c *wui.Context, which int, ic *wui.SVG, label string,
 		}
 	})
 	if b.Clicked() {
-		a.BottomTab = which
+		a.W.BottomTab = which
 	}
 }
 
 // output 是输出栏：每条一个时间、仓库、命令（或操作）和它的输出，最新的在最下面。
 func output(a *app.App, c *wui.Context) {
 	t := c.Theme()
-	if len(a.Output) == 0 {
+	if len(a.W.Output) == 0 {
 		message(c, iconOutput, i18n.T("还没有输出"), app.KeyHint("git.command", "git 操作和 %s 命令的输出会记在这里", "git 操作和 git 命令的输出会记在这里"), t.TextMuted)
 		return
 	}
-	a.OutList.Label = func(i int) string { return a.Output[i].Title }
-	wui.List(c, &a.OutList, len(a.Output)).Fill().PaddingX(4).PaddingY(4).Rows(func(row wui.ListRow) {
-		e := a.Output[row.Index]
+	a.W.OutList.Label = func(i int) string { return a.W.Output[i].Title }
+	wui.List(c, &a.W.OutList, len(a.W.Output)).Fill().PaddingX(4).PaddingY(4).Rows(func(row wui.ListRow) {
+		e := a.W.Output[row.Index]
 		c := row.Context
 		wui.Column(c).Padding(4, 8).Gap(2).Selectable().Children(func() {
 			wui.Row(c).Gap(8).AlignItems(wui.Center).Children(func() {
@@ -532,7 +532,7 @@ func output(a *app.App, c *wui.Context) {
 // ⌥点开命令面板的 ">term "（自己的元素弹不了原生菜单）。
 func newTermButton(a *app.App, c *wui.Context, r *app.Repo) {
 	label := app.Tip(i18n.T("新建终端"), "term.new")
-	tip, profs := label, a.Shared.Settings.Profiles()
+	tip, profs := label, a.W.Shared.Settings.Profiles()
 	if len(profs) > 0 {
 		tip += "\n" + i18n.T("右键或 ⌥点：用配置新建")
 	}
@@ -552,7 +552,7 @@ func profileItems(a *app.App, m menu, r *app.Repo) {
 	if m.Item(i18n.T("默认")).Chosen() {
 		a.NewTerminal(r, "")
 	}
-	profs := a.Shared.Settings.Profiles()
+	profs := a.W.Shared.Settings.Profiles()
 	m.Separator()
 	for _, p := range profs {
 		if m.Item(p.Name).Chosen() {

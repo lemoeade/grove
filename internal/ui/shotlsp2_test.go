@@ -55,7 +55,7 @@ func TestScreenshotLSPEditor(t *testing.T) {
 func shotLSPEditor(t *testing.T, dir, lang string, dark bool) {
 	a, tt, d, wait, sp := gedLSPFile(t, lsptest.Config{Completions: lspViewCompls, Overloads: true})
 	if lang == "en" {
-		a.Shared.Settings.Lang = "en"
+		a.W.Shared.Settings.Lang = "en"
 	}
 	a.ApplySettings()
 	tt.SetLocale(i18n.Locale())
@@ -150,7 +150,7 @@ func shotLSPEditor(t *testing.T, dir, lang string, dark bool) {
 	off := strings.Index(uitest.Text(d), "\tfoobar()") + 2
 	uitest.Select(d, off, off)
 	a.FindReferences(d, off)
-	wait("引用", func() bool { tt.Frame(); return a.Palette.Open && tt.HasText(" · "+langserver.Gopls) })
+	wait("引用", func() bool { tt.Frame(); return a.Ws.Palette.Open && tt.HasText(" · "+langserver.Gopls) })
 	paletteShot(t, tt, dir, "lsp-refs-"+lang+".png")
 	a.ClosePalette()
 	tt.Frame()

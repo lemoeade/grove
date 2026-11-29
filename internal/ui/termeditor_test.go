@@ -23,7 +23,7 @@ func TestTermInEditor(t *testing.T) {
 	_, ws := testutil.TempRepo(t)
 	state := termState(t, true)
 	a, tt, wait := termUI(t, ws, state)
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	wait("git status", uitest.Idle(r))
 	readyPane(t, a, tt)
 	termDocs := func() []*docs.Doc {
@@ -50,8 +50,8 @@ func TestTermInEditor(t *testing.T) {
 	}
 	d, tab := ds[0], r.EdTerms[0]
 	p := ready(tab)
-	if _, at, ap := a.ActivePane(); at != tab || ap != p || !a.TermFocused {
-		t.Fatalf("键盘不在编辑器区的终端里：%v %v", at == tab, a.TermFocused)
+	if _, at, ap := a.ActivePane(); at != tab || ap != p || !a.Ws.TermFocused {
+		t.Fatalf("键盘不在编辑器区的终端里：%v %v", at == tab, a.Ws.TermFocused)
 	}
 	typeLine(t, tt, p, "echo ed-$((6*7))", "ed-42")
 	mustText(t, tt, "挪回底栏")
@@ -83,21 +83,21 @@ func TestTermInEditor(t *testing.T) {
 	typeLine(t, tt, p, "sleep 30", "sleep 30")
 	wait("sleep 在前台", func() bool { return p.Job() == "sleep" })
 	a.CloseOthers(nil)
-	if len(termDocs()) != 1 || !strings.Contains(a.Toast, "1 个终端标签有命令在运行，留着了") {
-		t.Fatalf("关闭全部：标签 %d，提示 %q", len(termDocs()), a.Toast)
+	if len(termDocs()) != 1 || !strings.Contains(a.Ws.Toast, "1 个终端标签有命令在运行，留着了") {
+		t.Fatalf("关闭全部：标签 %d，提示 %q", len(termDocs()), a.Ws.Toast)
 	}
-	a.Toast = ""
+	a.Ws.Toast = ""
 	a.CloseDoc(d)
 	tt.Frame()
-	if a.Confirm == nil || !tt.HasText("关闭终端标签？") || !tt.HasText("“sleep”还在运行，关掉终端会结束它。") {
-		t.Fatalf("有命令在跑没问：%+v", a.Confirm)
+	if a.Ws.Confirm == nil || !tt.HasText("关闭终端标签？") || !tt.HasText("“sleep”还在运行，关掉终端会结束它。") {
+		t.Fatalf("有命令在跑没问：%+v", a.Ws.Confirm)
 	}
 	mustClick(t, tt, "取消")
 	if len(termDocs()) != 1 || p.Term == nil {
 		t.Fatal("取消了还是关了")
 	}
 	mustClick(t, tt, "关闭 终端 2")
-	if a.Confirm == nil {
+	if a.Ws.Confirm == nil {
 		t.Fatal("点 × 没问")
 	}
 	mustClick(t, tt, "关闭")
@@ -115,8 +115,8 @@ func TestTermInEditor(t *testing.T) {
 	wait("认领到 shell 的进程号", func() bool { return p.Job() == "" })
 	tt.Key(wui.Cmd, wui.KeyW)
 	tt.Frame()
-	if a.Confirm != nil || len(termDocs()) != 0 || len(r.EdTerms) != 0 {
-		t.Fatalf("没命令的 ⌘W：confirm=%v，标签 %d", a.Confirm, len(termDocs()))
+	if a.Ws.Confirm != nil || len(termDocs()) != 0 || len(r.EdTerms) != 0 {
+		t.Fatalf("没命令的 ⌘W：confirm=%v，标签 %d", a.Ws.Confirm, len(termDocs()))
 	}
 	if cur := a.CurrentDoc(); cur == nil || cur.Rel != "README.md" {
 		t.Fatalf("关了终端标签之后当前标签 %v", cur)
@@ -133,7 +133,7 @@ func TestTermInEditor(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := st.Sessions[a.WsPath]
+	s := st.Sessions[a.Ws.WsPath]
 	i := slices.IndexFunc(s.Tabs, func(t workspace.Tab) bool { return t.Kind == workspace.TabTerm })
 	if i < 0 || s.Tabs[i].TermNum != tab.Num || i != s.Active || s.Terms[r.Root] == nil {
 		t.Fatalf("会话里没记编辑器区的终端：%+v", s.Tabs)
@@ -146,7 +146,7 @@ func TestTermInEditor(t *testing.T) {
 
 	a, tt, wait = termUI(t, ws, state)
 	a.Start() // 放回上次的标签
-	r = a.Repos[0]
+	r = a.Ws.Repos[0]
 	wait("git status", uitest.Idle(r))
 	ds = termDocs()
 	if len(ds) != 1 || len(r.EdTerms) != 1 || len(a.TermTabs(r)) != 1 || a.CurrentDoc() != ds[0] {
@@ -155,7 +155,7 @@ func TestTermInEditor(t *testing.T) {
 	if _, rt := a.TermTabOf(ds[0]); rt != r.EdTerms[0] || !slices.ContainsFunc(a.AllDocs(), func(d *docs.Doc) bool { return d.Rel == "README.md" }) {
 		t.Fatal("重开后标签对不上编辑器区的终端，或别的标签丢了")
 	}
-	a.FocusDoc = true
+	a.Ws.FocusDoc = true
 	p = ready(r.EdTerms[0])
 	if text := p.Term.Text(); !strings.Contains(text, "上次的输出（") || !strings.Contains(text, "keep-9") {
 		t.Fatalf("重开后没喂回上次的输出：\n%s", text[max(0, len(text)-500):])

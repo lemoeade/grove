@@ -42,7 +42,7 @@ server off Grove behaves exactly as without this support. A server's edits chang
 There is one `lsp.Manager` per Grove process, held by `app.Windows` and shared by every window (an `App` without a registry,
 as in tests, makes its own). Each window is a subscriber (`Manager.Subscribe`, owner = `*App`): it registers the documents it
 has open and gets diagnostics and state changes back through callbacks, which it forwards to its main thread with the
-`a.Update` captured at subscription time. Results that come back after the window switched workspaces are dropped
+`a.W.Update` captured at subscription time. Results that come back after the window switched workspaces are dropped
 (each request captures `wsScope(a)`, and the old `Workspace`'s ctx is cancelled on every switch).
 
 Servers are shared by key (spec name, command, extra environment). `gopls`, `typescript-language-server`, `rust-analyzer`

@@ -19,7 +19,7 @@ func TestSettingsUpdates(t *testing.T) {
 	r0.Commit("初始提交")
 	a, _, wait := newUI(t, testutil.Workspace(t, r0.Root), t.TempDir())
 
-	a.Proc.Updates = nil
+	a.W.Proc.Updates = nil
 	if a.CanRun(app.Find("app.checkUpdates")) {
 		t.Fatal("没接 updater 时“检查更新…”该灰着")
 	}
@@ -32,7 +32,7 @@ func TestSettingsUpdates(t *testing.T) {
 	}
 
 	autoCheck, autoDL, checks := false, false, 0
-	a.Proc.Updates = &app.UpdateHooks{
+	a.W.Proc.Updates = &app.UpdateHooks{
 		Enabled:         func() bool { return true },
 		Check:           func() { checks++ },
 		AutoCheck:       func() bool { return autoCheck },
@@ -66,7 +66,7 @@ func TestSettingsUpdates(t *testing.T) {
 	if checks != 2 {
 		t.Fatalf("命令没走 Updates.Check：%d 次", checks)
 	}
-	a.Proc.Updates.Available = func() string { return "0.3.0" }
+	a.W.Proc.Updates.Available = func() string { return "0.3.0" }
 	st.Frame()
 	if !st.HasText(i18n.Tf("%s 可以更新", "0.3.0")) {
 		t.Fatalf("找到新版本该写出来：%q", st.Texts())

@@ -23,7 +23,7 @@ func TestTreeCompactGuides(t *testing.T) {
 	repo.Commit("init")
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
 	var copied string
-	a.Proc.CopyText = func(s string) { copied = s }
+	a.W.Proc.CopyText = func(s string) { copied = s }
 	a.ShowSidebar(workspace.ModeFiles)
 	r := a.Current()
 	a.EnsureFiles(r)
@@ -88,7 +88,7 @@ func TestTreeCompactGuides(t *testing.T) {
 			t.Errorf("%s 正下方 view.go 那行没有参考线：%v / 旁边 %v", chev, px(x, y), px(x+4, y))
 		}
 	}
-	a.Shared.Settings.TreeNoGuides = true
+	a.W.Shared.Settings.TreeNoGuides = true
 	a.SettingsChanged()
 	tt.Frame()
 	tt.Frame()
@@ -122,13 +122,13 @@ func TestTreeStickyStack(t *testing.T) {
 	deep.Commit("init")
 	a, tt, wait := newUI(t, testutil.Workspace(t, small.Root, big.Root, deep.Root), "")
 	a.ShowSidebar(workspace.ModeFiles)
-	for _, r := range a.Repos {
+	for _, r := range a.Ws.Repos {
 		if !r.Expanded {
 			a.ToggleRepo(r)
 		}
 		a.EnsureFiles(r)
 	}
-	rb, rd := a.Repos[1], a.Repos[2]
+	rb, rd := a.Ws.Repos[1], a.Ws.Repos[2]
 	wait("三个仓库的文件", func() bool { return rb.Files.Loaded && rd.Files.Loaded && tt.HasText("a.txt") })
 	rd.Files.Reveal("src/main/java/App.java")
 	rd.Files.Reveal("d1/d2/d3/d4/g00.txt")
@@ -151,7 +151,7 @@ func TestTreeStickyStack(t *testing.T) {
 	}
 	pinned := "big（仓库，钉在顶上）"
 	scroll := func(i int) {
-		a.FileList.ScrollTo(i, wui.Start)
+		a.Ws.FileList.ScrollTo(i, wui.Start)
 		for range 4 {
 			tt.Frame()
 		}
@@ -177,14 +177,14 @@ func TestTreeStickyStack(t *testing.T) {
 		t.Fatalf("big 滚到中间，钉着的是 %q，应该只有它的仓库行", got)
 	}
 	// 光标那行在钉着的仓库行底下（↑ 走到顶时滚成这样）：不钉，先让它看得见；光标往下挪开又钉上
-	a.FileSel = root + 40
+	a.Ws.FileSel = root + 40
 	for range 3 {
 		tt.Frame()
 	}
 	if _, ok := tt.Find(pinned); ok {
 		t.Fatal("光标那行被钉着的仓库行盖住了")
 	}
-	a.FileSel = root + 45
+	a.Ws.FileSel = root + 45
 	for range 3 {
 		tt.Frame()
 	}
@@ -218,7 +218,7 @@ func TestTreeStickyStack(t *testing.T) {
 	}
 
 	// 合并行的文件深处：[deep, src / main / java]
-	a.FileSel = -1
+	a.Ws.FileSel = -1
 	scroll(at(rd, "src/main/java/F20.java"))
 	if got := pins(); !slices.Equal(got, []string{"deep（仓库，钉在顶上）", "src / main / java（钉在顶上）"}) {
 		t.Errorf("滚到 src/main/java 的文件深处，钉着的是 %q", got)
@@ -239,7 +239,7 @@ func TestTreeStickyStack(t *testing.T) {
 	if slices.Contains(got, "d4（钉在顶上）") {
 		t.Fatalf("点了 d4 那层还钉着它：%q", got)
 	}
-	d4, ok := a.TreeSpans[at(rd, "d1/d2/d3/d4")]
+	d4, ok := a.Ws.TreeSpans[at(rd, "d1/d2/d3/d4")]
 	if !ok || len(got) == 0 {
 		t.Fatalf("点了 d4 那层，真的 d4 那行没画出来（%v）或栈空了：%q", d4, got)
 	}

@@ -23,8 +23,8 @@ func TestRefactorPartialWrite(t *testing.T) {
 	t.Cleanup(func() { syscall.Chflags(f.defAbs, 0) }) // 不然 TempDir 删不掉
 
 	a.ApplyRefactor(prev)
-	if !a.AlertOpen || a.AlertTitle != "重构没写完" || !strings.Contains(a.AlertMsg, "def.go") {
-		t.Fatalf("弹框 %v %q %q", a.AlertOpen, a.AlertTitle, a.AlertMsg)
+	if !a.W.AlertOpen || a.W.AlertTitle != "重构没写完" || !strings.Contains(a.W.AlertMsg, "def.go") {
+		t.Fatalf("弹框 %v %q %q", a.W.AlertOpen, a.W.AlertTitle, a.W.AlertMsg)
 	}
 	if got := diskOf(t, f.defAbs); got != fixDef {
 		t.Fatalf("写失败的 def.go 变成了 %q", got)
@@ -35,16 +35,16 @@ func TestRefactorPartialWrite(t *testing.T) {
 	if !strings.Contains(f.main.Buf.String(), "Common") || !strings.Contains(f.use.Buf.String(), "Common") {
 		t.Fatal("开着的缓冲区该改了")
 	}
-	if a.GroupOf(prev) != nil || a.lsps.edit.plan != nil {
+	if a.GroupOf(prev) != nil || a.Ws.lsps.edit.plan != nil {
 		t.Fatal("写了一部分之后预览该关掉（不能再应用一次）")
 	}
-	if !strings.Contains(a.Toast, "改了 3 个文件") {
-		t.Errorf("提示 %q", a.Toast)
+	if !strings.Contains(a.Ws.Toast, "改了 3 个文件") {
+		t.Errorf("提示 %q", a.Ws.Toast)
 	}
-	if u := a.Search.lastReplace; u == nil || !u.refactor || len(u.files) != 1 || u.files[0].rel != "other.go" {
+	if u := a.Ws.Search.lastReplace; u == nil || !u.refactor || len(u.files) != 1 || u.files[0].rel != "other.go" {
 		t.Fatalf("撤销该只记 other.go：%+v", u)
 	}
-	a.AlertOpen = false
+	a.W.AlertOpen = false
 	a.UndoReplace()
 	confirm(t, a, wait, "撤销上次重构？")
 	if diskOf(t, f.otherAbs) != fixOther || diskOf(t, f.defAbs) != fixDef {

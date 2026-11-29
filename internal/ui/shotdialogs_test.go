@@ -60,7 +60,7 @@ func TestScreenshotDialogs(t *testing.T) {
 	tt.SetScale(2)
 	tt.SetTitleBar(shotBar)
 	uitest.SetBottomBar(a, false) // 测试里不起 shell，空终端占地方
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	if !uitest.RightBar(a) {
@@ -99,53 +99,53 @@ func TestScreenshotDialogs(t *testing.T) {
 		shot("diff", dark)
 
 		a.DeleteBranch(r, branch("feature"))
-		wait("删分支的问话", func() bool { return a.ConfirmOpen })
+		wait("删分支的问话", func() bool { return a.Ws.ConfirmOpen })
 		shot("danger", dark)
-		a.Confirm, a.ConfirmOpen = nil, false
+		a.Ws.Confirm, a.Ws.ConfirmOpen = nil, false
 
 		a.ResetTo(r, cs[1], app.ResetSoft)
-		wait("软重置的问话", func() bool { return a.ConfirmOpen })
+		wait("软重置的问话", func() bool { return a.Ws.ConfirmOpen })
 		shot("reset", dark)
-		a.Confirm, a.ConfirmOpen = nil, false
+		a.Ws.Confirm, a.Ws.ConfirmOpen = nil, false
 
 		a.Fail("推送失败", errors.New("! [rejected] main -> main (fetch first)\n远程有本地没有的提交，先拉取再推送。"))
 		shot("error", dark)
-		a.AlertOpen = false
+		a.W.AlertOpen = false
 
 		a.Exec("git.newBranch")
 		tt.Frame()
 		tt.Type("fix-dialog")
 		shot("branch", dark)
-		a.Branch = app.BranchDialog{}
+		a.Ws.Branch = app.BranchDialog{}
 
 		a.OpenNewTag(r, "")
 		tt.Frame()
 		tt.Type("v2")
 		shot("tag", dark)
-		a.RefDlg = app.RefDialog{}
+		a.Ws.RefDlg = app.RefDialog{}
 
 		a.OpenDeleteTag(r, git.Tag{Name: "v1"})
 		shot("deltag", dark)
-		a.RefDlg = app.RefDialog{}
+		a.Ws.RefDlg = app.RefDialog{}
 
 		a.NewWorktree(r)
 		tt.Frame()
 		tt.Type("try-it")
 		shot("worktree", dark)
-		a.WtDialog = app.WorktreeDialog{}
+		a.Ws.WtDialog = app.WorktreeDialog{}
 
 		d := a.OpenFile(r, "b.txt", true)
 		wait("b.txt", func() bool { return d.Buf != nil })
 		d.Buf.Set("x" + uitest.Text(d))
 		a.Exec("file.close")
 		shot("closetab", dark)
-		a.CloseReq, a.CloseOpen = nil, false
+		a.Ws.CloseReq, a.Ws.CloseOpen = nil, false
 		d.Buf.Undo()
 
 		a.ShowSidebar(workspace.ModeSearch)
-		a.Search.Query.Text = "改了"
+		a.Ws.Search.Query.Text = "改了"
 		a.SearchNow()
-		wait("搜索", func() bool { return a.Search.Done && !a.Search.Running })
+		wait("搜索", func() bool { return a.Ws.Search.Done && !a.Ws.Search.Running })
 		shot("toggles", dark)
 
 		l := a.OpenFile(r, "lossy.txt", true)

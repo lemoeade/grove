@@ -114,7 +114,7 @@ func (a *App) MarkResolved(d *docs.Doc) {
 		return
 	}
 	if d.NeedsOverwrite() {
-		a.Toast = i18n.T("这个文件在磁盘上被改过了：先在上面那条里选重新读取或保留我的")
+		a.Ws.Toast = i18n.T("这个文件在磁盘上被改过了：先在上面那条里选重新读取或保留我的")
 		return
 	}
 	mark := func() {

@@ -22,7 +22,7 @@ func TestEmptyWorkspace(t *testing.T) {
 	r := testutil.NewRepo(t, "solo")
 	r.Write("hello.txt", "hi\n")
 	calls, replies := make(chan mygo.OpenDialogOptions, 1), make(chan []string, 1)
-	a.OpenDialog = func(o mygo.OpenDialogOptions) ([]string, error) {
+	a.W.OpenDialog = func(o mygo.OpenDialogOptions) ([]string, error) {
 		calls <- o
 		return <-replies, nil
 	}
@@ -52,8 +52,8 @@ func TestEmptyWorkspace(t *testing.T) {
 	}
 
 	a.Start()
-	if a.WsPath != "" || len(a.Repos) != 0 {
-		t.Fatalf("应是空工作区：ws=%q repos=%d", a.WsPath, len(a.Repos))
+	if a.Ws.WsPath != "" || len(a.Ws.Repos) != 0 {
+		t.Fatalf("应是空工作区：ws=%q repos=%d", a.Ws.WsPath, len(a.Ws.Repos))
 	}
 	uitest.SetRightBar(a, false)
 	tt.Frame()
@@ -84,14 +84,14 @@ func TestEmptyWorkspace(t *testing.T) {
 		t.Errorf("打开工作区文件的面板：%+v", o)
 	}
 	tt.Frame()
-	if a.WsPath != "" || len(a.Repos) != 0 {
-		t.Fatalf("取消了还换了工作区：%q", a.WsPath)
+	if a.Ws.WsPath != "" || len(a.Ws.Repos) != 0 {
+		t.Fatalf("取消了还换了工作区：%q", a.Ws.WsPath)
 	}
 
 	if o := dialog(i18n.T("打开文件夹…"), []string{r.Root}); !o.Directory || o.DefaultPath != home {
 		t.Errorf("打开文件夹的面板：%+v", o)
 	}
-	wait("换到 solo", func() bool { return a.WsPath == r.Root && len(a.Repos) == 1 && a.Repos[0].Loaded })
+	wait("换到 solo", func() bool { return a.Ws.WsPath == r.Root && len(a.Ws.Repos) == 1 && a.Ws.Repos[0].Loaded })
 	wait("文件树里有 hello.txt", func() bool { return tt.HasText("hello.txt") })
 	if count() != 0 {
 		t.Errorf("换过去以后还写着%q", none)

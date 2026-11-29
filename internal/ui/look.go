@@ -25,9 +25,9 @@ var vsLook atomic.Bool
 // setLook 照设置记下这一帧是不是 VS Code 风格。
 // 浮层的不透明度（frost.go）也在这里记。
 func setLook(a *app.App) {
-	vsLook.Store(a.Shared.Settings.Look == "")
-	frostPct.Store(int32(a.Shared.Settings.FrostPercent()))
-	highlight.SetDocComments(a.Shared.Settings.Look != "") // VS Code 风格的 docstring 是字符串色，Grove 风格是注释色
+	vsLook.Store(a.W.Shared.Settings.Look == "")
+	frostPct.Store(int32(a.W.Shared.Settings.FrostPercent()))
+	highlight.SetDocComments(a.W.Shared.Settings.Look != "") // VS Code 风格的 docstring 是字符串色，Grove 风格是注释色
 }
 
 // vscode 是 VS Code 风格。

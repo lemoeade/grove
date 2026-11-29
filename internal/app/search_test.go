@@ -32,7 +32,7 @@ func TestSearchFlow(t *testing.T) {
 	one, two, ws := searchRepos(t)
 	a, wait := newTestApp(t, ws)
 	t.Cleanup(a.Close)
-	s := &a.Search
+	s := &a.Ws.Search
 
 	// 敲字：停 150 ms 才搜，中间再敲只搜最后一次
 	s.Query.Text = "nee"
@@ -167,10 +167,10 @@ func TestSearchFlow(t *testing.T) {
 	s.Query = search.Query{Text: "needle"}
 	a.SearchNow()
 	wait("再搜", func() bool { return s.Done && !s.Running })
-	a.Repos = a.Repos[:1]
+	a.Ws.Repos = a.Ws.Repos[:1]
 	a.OpenSearchMatch(len(s.Res.Matches)-1, false)
-	if !strings.Contains(a.Toast, "two 已经不在列表里了") {
-		t.Errorf("toast %q", a.Toast)
+	if !strings.Contains(a.Ws.Toast, "two 已经不在列表里了") {
+		t.Errorf("toast %q", a.Ws.Toast)
 	}
 	_ = one
 }
@@ -182,7 +182,7 @@ func TestSearchCancelsPrevious(t *testing.T) {
 	_, _, ws := searchRepos(t)
 	a, wait := newTestApp(t, ws)
 	t.Cleanup(a.Close)
-	s := &a.Search
+	s := &a.Ws.Search
 	s.Query.Text = "filler"
 	a.SearchNow()
 	first := s.cancel
@@ -207,15 +207,15 @@ func TestShowSearchSeedsSelection(t *testing.T) {
 	d := a.OpenAt(r, "a.go", docs.Jump{Line: 1, Col: 5, Len: 6}, true)
 	wait("读 a.go", func() bool { return d.Buf != nil })
 	a.Exec("view.search")
-	if a.Lay.SidebarMode != "search" || !a.Search.Focus || a.Search.Query.Text != "needle" || !a.Search.Running {
-		t.Fatalf("⇧⌘F：mode=%q focus=%v 查询 %q running=%v", a.Lay.SidebarMode, a.Search.Focus, a.Search.Query.Text, a.Search.Running)
+	if a.W.Lay.SidebarMode != "search" || !a.Ws.Search.Focus || a.Ws.Search.Query.Text != "needle" || !a.Ws.Search.Running {
+		t.Fatalf("⇧⌘F：mode=%q focus=%v 查询 %q running=%v", a.W.Lay.SidebarMode, a.Ws.Search.Focus, a.Ws.Search.Query.Text, a.Ws.Search.Running)
 	}
-	wait("搜索", func() bool { return a.Search.Done && !a.Search.Running })
+	wait("搜索", func() bool { return a.Ws.Search.Done && !a.Ws.Search.Running })
 	// 选着跨行的文字不拿来搜
-	a.Search.Query.Text = "keep"
+	a.Ws.Search.Query.Text = "keep"
 	d.St.Select(0, d.Buf.Len())
 	a.Exec("view.search")
-	if a.Search.Query.Text != "keep" {
-		t.Errorf("跨行的选择也拿来搜了：%q", a.Search.Query.Text)
+	if a.Ws.Search.Query.Text != "keep" {
+		t.Errorf("跨行的选择也拿来搜了：%q", a.Ws.Search.Query.Text)
 	}
 }

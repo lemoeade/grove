@@ -53,14 +53,14 @@ func lspOn(t *testing.T, a *app.App, names ...string) {
 	for _, n := range names {
 		m[n] = workspace.LangServer{On: true}
 	}
-	a.Shared.Settings.LangServers = m
+	a.W.Shared.Settings.LangServers = m
 	a.SettingsChanged()
 	t.Cleanup(func() { a.LSPManager().StopAll(time.Second) })
 }
 
 // lspLoaded 读好所有仓库的状态（收着的仓库不自己读）。
 func lspLoaded(a *app.App, wait func(string, func() bool)) {
-	for _, r := range a.Repos {
+	for _, r := range a.Ws.Repos {
 		a.RefreshRepo(r, app.WhyManual)
 	}
 	wait("三个仓库的状态", uitest.AllLoaded(a))
@@ -116,7 +116,7 @@ func TestLSPStatusItem(t *testing.T) {
 			t.Fatalf("状态栏没有语言服务器那一项：%q", tt.Texts())
 		}
 		mustClick(t, tt, l)
-		if !a.Menu.IsOpen() {
+		if !a.Ws.Menu.IsOpen() {
 			t.Fatal("语言服务器那一项该开 Grove 菜单")
 		}
 		want := []string{i18n.Tf("重启 %s", langserver.Gopls), i18n.Tf("停止 %s", langserver.Gopls), i18n.T("显示语言服务器日志"), i18n.T("语言服务器设置…")}
@@ -141,12 +141,12 @@ func TestLSPStatusItem(t *testing.T) {
 	wait("重启后就绪", func() bool { tt.Frame(); return shown(tt, ready) })
 	// 日志：打开底栏的输出页
 	open(i18n.T("显示语言服务器日志"))
-	if a.BottomTab != app.BottomOutput || !uitest.BottomBar(a) {
-		t.Errorf("显示日志后底栏 %v、页 %v", uitest.BottomBar(a), a.BottomTab)
+	if a.W.BottomTab != app.BottomOutput || !uitest.BottomBar(a) {
+		t.Errorf("显示日志后底栏 %v、页 %v", uitest.BottomBar(a), a.W.BottomTab)
 	}
 	// 设置：开设置窗口，翻到"语言服务器"页
 	opened := 0
-	a.OpenSettings = func() { opened++ }
+	a.W.OpenSettings = func() { opened++ }
 	t.Cleanup(func() { settingsWant = "" })
 	open(i18n.T("语言服务器设置…"))
 	if opened != 1 || settingsWant != lspPageName {
@@ -355,12 +355,12 @@ func TestLSPSettingsPage(t *testing.T) {
 	mustClick(t, st, i18n.Tf("%s 的命令", langserver.Gopls))
 	st.Type("gopls -rpc.trace")
 	st.Frame()
-	if c := a.Shared.Settings.LangServers[langserver.Gopls].Cmd; c != "" {
+	if c := a.W.Shared.Settings.LangServers[langserver.Gopls].Cmd; c != "" {
 		t.Fatalf("打字中间就存了命令 %q", c)
 	}
 	st.Key(0, wui.KeyEnter)
 	st.Frame()
-	if c := a.Shared.Settings.LangServers[langserver.Gopls]; c.Cmd != "gopls -rpc.trace" || !c.On {
+	if c := a.W.Shared.Settings.LangServers[langserver.Gopls]; c.Cmd != "gopls -rpc.trace" || !c.On {
 		t.Fatalf("回车后的设置 %+v", c)
 	}
 	a.OpenFile(ra, "a.go", true) // 看得见的标签按新命令重新登记
@@ -384,7 +384,7 @@ func TestLSPSettingsPage(t *testing.T) {
 	// 空闲时长（先收起 TypeScript：它的说明长，展开着会把这一项挤出窗口）
 	mustClick(t, st, i18n.Tf("收起 %s", langserver.TSServer))
 	mustClick(t, st, i18n.Tf("%s 加大", i18n.T(lspIdleLabel)))
-	if n := a.Shared.Settings.LSPIdle; n != 11 {
+	if n := a.W.Shared.Settings.LSPIdle; n != 11 {
 		t.Errorf("默认 10 分钟加一档是 %d", n)
 	}
 
@@ -494,7 +494,7 @@ func TestLSPDefinitionOutsideRepos(t *testing.T) {
 		t.Errorf("应提示只读打开：%q", tt.Texts())
 	}
 	// 打不了字
-	a.FocusDoc = true
+	a.Ws.FocusDoc = true
 	tt.Frame()
 	before := uitest.Text(o)
 	tt.Type("zzz")

@@ -25,8 +25,8 @@ import (
 // 和图标的中心都在 barHeight/2；字的墨迹比图标低半点，标题栏上的字都加 textNudge 往上挪回来。
 func titleBar(a *app.App, c *wui.Context) {
 	bar := c.TitleBar()
-	if bar != a.LastBar { // 红绿灯占的位置变了（启动、全屏）记一笔，对齐用；按窗口记
-		a.LastBar = bar
+	if bar != a.W.LastBar { // 红绿灯占的位置变了（启动、全屏）记一笔，对齐用；按窗口记
+		a.W.LastBar = bar
 		log.Printf("标题栏：窗口按钮 %+v，行高 %v，红绿灯放在 %+v", bar, barHeight, TrafficLights)
 	}
 	r := a.Current()
@@ -34,7 +34,7 @@ func titleBar(a *app.App, c *wui.Context) {
 		AlignItems(wui.Center).Shrink(0).DragWindow()
 	tb.Children(func() {
 		wui.Row(c).Grow(1).MinWidth(0).Gap(8).AlignItems(wui.Center).Children(func() {
-			toggleButton(c, iconSidebar, app.Tip(i18n.T("侧栏"), "view.sidebar"), a.Lay.Sidebar, func() { a.Exec("view.sidebar") })
+			toggleButton(c, iconSidebar, app.Tip(i18n.T("侧栏"), "view.sidebar"), a.W.Lay.Sidebar, func() { a.Exec("view.sidebar") })
 			wsButton(a, c)
 			// ‹ › 挨着，看着是一对
 			wui.Row(c).AlignItems(wui.Center).Shrink(0).Children(func() {
@@ -50,8 +50,8 @@ func titleBar(a *app.App, c *wui.Context) {
 				repoControls(a, c, r)
 				divider(c)
 			}
-			toggleButton(c, iconRightbar, app.Tip(i18n.T("右栏（历史）"), "view.right"), a.Lay.RightBar, func() { a.Exec("view.right") })
-			toggleButton(c, iconBottombar, app.Tip(i18n.T("底栏（终端 / 输出）"), "view.bottom"), a.Lay.BottomBar, func() { a.Exec("view.bottom") })
+			toggleButton(c, iconRightbar, app.Tip(i18n.T("右栏（历史）"), "view.right"), a.W.Lay.RightBar, func() { a.Exec("view.right") })
+			toggleButton(c, iconBottombar, app.Tip(i18n.T("底栏（终端 / 输出）"), "view.bottom"), a.W.Lay.BottomBar, func() { a.Exec("view.bottom") })
 		})
 	})
 }
@@ -60,12 +60,12 @@ func titleBar(a *app.App, c *wui.Context) {
 func wsButton(a *app.App, c *wui.Context) {
 	t := c.Theme()
 	name, label := a.WsName(), i18n.Tf("工作区 %s", a.WsName())
-	if a.WsPath == "" {
+	if a.Ws.WsPath == "" {
 		name = i18n.T("没有打开的工作区")
 		label = name
 	}
 	b := wui.ButtonBase(c).Label(label).Gap(4).AlignItems(wui.Center).Padding(3, 6).Radius(6).
-		Cursor(wui.CursorPointer).Tooltip(a.WsPath).MinWidth(0).MaxWidth(200).Shrink(0) // 面包屑先缩
+		Cursor(wui.CursorPointer).Tooltip(a.Ws.WsPath).MinWidth(0).MaxWidth(200).Shrink(0) // 面包屑先缩
 	if b.Hovered() {
 		b.Background(toolFill(t, 0.06))
 	}
@@ -132,7 +132,7 @@ func breadcrumb(a *app.App, c *wui.Context, tb wui.Element) {
 		kind := func() { // 墨迹（彩色底块是块的边）离文件名 3.5
 			if ic == iconFile {
 				gap := float32(-2)
-				if a.Shared.Settings.TreeIconsPlain {
+				if a.W.Shared.Settings.TreeIconsPlain {
 					gap = -3.5
 				}
 				fileGlyph(a, c, d.Abs, false).Shrink(0).Margin(0, gap, 0, 2)
@@ -327,7 +327,7 @@ func dirMenu(a *app.App, m *wui.Menu, r *app.Repo, dir string, depth int) {
 		k++
 		if m.Item(name).Chosen() {
 			a.OpenFile(r, files.JoinPath(dir, name), true)
-			a.FocusDoc = true
+			a.Ws.FocusDoc = true
 		}
 	}
 	if rest := len(n.Dirs) + len(n.Files) - k; rest > 0 {
@@ -414,7 +414,7 @@ type syncState struct {
 
 func syncOf(a *app.App, r *app.Repo) syncState {
 	s := syncState{
-		pullTip:    i18n.Tf("拉取（git %s）", strings.Join(app.PullArgs(a.Shared.Settings.PullMode), " ")),
+		pullTip:    i18n.Tf("拉取（git %s）", strings.Join(app.PullArgs(a.W.Shared.Settings.PullMode), " ")),
 		pushTip:    i18n.T("推送（git push）"),
 		noUpstream: app.Upstream(r) == "",
 		ahead:      r.Status.Ahead,

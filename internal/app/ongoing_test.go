@@ -13,7 +13,7 @@ import (
 func ongoingApp(t *testing.T, repo *testutil.Repo, op git.Ongoing) (*App, *Repo, func(string, func() bool)) {
 	t.Helper()
 	a, wait := newTestApp(t, testutil.Workspace(t, repo.Root))
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	a.RefreshRepo(r, WhyManual)
 	wait("读状态", idle(r))
 	if r.Extra.Ongoing != op {
@@ -34,8 +34,8 @@ func TestContinueRebase(t *testing.T) {
 	}
 
 	a.ContinueOngoing(r)
-	if a.Toast != "还有 1 个文件有冲突" || r.Busy != "" || len(r.Queue) != 0 {
-		t.Fatalf("有冲突时不该跑: toast %q busy %q queue %d", a.Toast, r.Busy, len(r.Queue))
+	if a.Ws.Toast != "还有 1 个文件有冲突" || r.Busy != "" || len(r.Queue) != 0 {
+		t.Fatalf("有冲突时不该跑: toast %q busy %q queue %d", a.Ws.Toast, r.Busy, len(r.Queue))
 	}
 
 	repo.Write("f.txt", "1\nTM\n3\n")
@@ -51,8 +51,8 @@ func TestContinueRebase(t *testing.T) {
 		t.Fatalf("Busy = %q", r.Busy)
 	}
 	wait("继续变基", func() bool { return idle(r)() && r.Extra.Ongoing == git.NoOp })
-	if a.Toast != "继续变基完成" {
-		t.Errorf("toast %q", a.Toast)
+	if a.Ws.Toast != "继续变基完成" {
+		t.Errorf("toast %q", a.Ws.Toast)
 	}
 	if log := repo.Git("log", "--format=%s"); log != "topic two\ntopic one\nmain change\nbase" {
 		t.Errorf("变基后的历史:\n%s", log)
@@ -85,8 +85,8 @@ func TestContinueStopsAgain(t *testing.T) {
 	wait("暂存", func() bool { return idle(r)() && r.Status.Conflicts == 0 })
 	a.ContinueOngoing(r)
 	wait("继续变基", func() bool { return idle(r)() && r.Status.Conflicts == 1 })
-	if a.Toast != "继续了，又停在下一处冲突" || r.Extra.Ongoing != git.Rebasing {
-		t.Errorf("toast %q，%v", a.Toast, r.Extra.Ongoing)
+	if a.Ws.Toast != "继续了，又停在下一处冲突" || r.Extra.Ongoing != git.Rebasing {
+		t.Errorf("toast %q，%v", a.Ws.Toast, r.Extra.Ongoing)
 	}
 	if got := OngoingTitle(r); got != "变基中（2 / 2）：topic two" {
 		t.Errorf("标题 %q", got)
@@ -99,17 +99,17 @@ func TestSkipRebase(t *testing.T) {
 	a, r, wait := ongoingApp(t, repo, git.Rebasing)
 
 	a.SkipOngoing(r)
-	if !a.ConfirmOpen || a.Confirm == nil || !strings.Contains(a.Confirm.Title, "跳过") ||
-		!strings.Contains(a.Confirm.Message, "topic one") || a.Confirm.Button != "跳过这个提交" {
-		t.Fatalf("跳过应先问: %+v", a.Confirm)
+	if !a.Ws.ConfirmOpen || a.Ws.Confirm == nil || !strings.Contains(a.Ws.Confirm.Title, "跳过") ||
+		!strings.Contains(a.Ws.Confirm.Message, "topic one") || a.Ws.Confirm.Button != "跳过这个提交" {
+		t.Fatalf("跳过应先问: %+v", a.Ws.Confirm)
 	}
 	if r.Busy != "" || len(r.Queue) != 0 {
 		t.Fatal("问的时候就跑了")
 	}
-	a.Confirm.Fn()
+	a.Ws.Confirm.Fn()
 	wait("跳过", func() bool { return idle(r)() && r.Extra.Ongoing == git.NoOp })
-	if a.Toast != "跳过这个提交完成" {
-		t.Errorf("toast %q", a.Toast)
+	if a.Ws.Toast != "跳过这个提交完成" {
+		t.Errorf("toast %q", a.Ws.Toast)
 	}
 	if log := repo.Git("log", "--format=%s"); log != "topic two\nmain change\nbase" {
 		t.Errorf("跳过后的历史:\n%s", log)
@@ -127,7 +127,7 @@ func TestContinueMerge(t *testing.T) {
 		t.Errorf("标题 %q", got)
 	}
 	a.SkipOngoing(r)
-	if a.ConfirmOpen {
+	if a.Ws.ConfirmOpen {
 		t.Fatal("合并不该有跳过")
 	}
 

@@ -17,7 +17,7 @@ import (
 func TestSearchEditorUI(t *testing.T) {
 	_, ws := testutil.TempRepo(t)
 	a, tt, wait := newUI(t, ws, "")
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 
@@ -50,7 +50,7 @@ func TestSearchEditorUI(t *testing.T) {
 		}
 	}
 	d.JumpTo(docs.Jump{Line: line})
-	a.FocusDoc = true
+	a.Ws.FocusDoc = true
 	tt.Frame()
 	tt.Frame()
 	tt.Key(0, wui.KeyEnter)

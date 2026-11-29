@@ -41,12 +41,12 @@ func TestNewFileAndFolder(t *testing.T) {
 
 	// 名字不行：输入框留着，下面说为什么，什么都没建
 	a.StartNew(r, "", false)
-	if a.Edit == nil || a.Edit.Kind != EditNewFile {
-		t.Fatalf("没开输入框：%+v", a.Edit)
+	if a.Ws.Edit == nil || a.Ws.Edit.Kind != EditNewFile {
+		t.Fatalf("没开输入框：%+v", a.Ws.Edit)
 	}
 	rows := a.TreeRows()
-	if a.FileSel < 0 || !rows[a.FileSel].Edit || rows[a.FileSel-1].Repo != r || !rows[a.FileSel-1].Root {
-		t.Fatalf("输入框不在仓库行下面：sel=%d", a.FileSel)
+	if a.Ws.FileSel < 0 || !rows[a.Ws.FileSel].Edit || rows[a.Ws.FileSel-1].Repo != r || !rows[a.Ws.FileSel-1].Root {
+		t.Fatalf("输入框不在仓库行下面：sel=%d", a.Ws.FileSel)
 	}
 	for name, want := range map[string]string{
 		"":          "要有名字",
@@ -58,58 +58,58 @@ func TestNewFileAndFolder(t *testing.T) {
 		"README.md": "已经有 README.md 了",
 		`a\b`:       `名字里不能有 \ 或 NUL`,
 	} {
-		a.Edit.Name, a.Edit.Err = name, ""
-		if a.CommitEdit() || a.Edit == nil || a.Edit.Err != want {
-			t.Errorf("名字 %q：Err = %q，应为 %q", name, a.Edit.Err, want)
+		a.Ws.Edit.Name, a.Ws.Edit.Err = name, ""
+		if a.CommitEdit() || a.Ws.Edit == nil || a.Ws.Edit.Err != want {
+			t.Errorf("名字 %q：Err = %q，应为 %q", name, a.Ws.Edit.Err, want)
 		}
 	}
 	a.CancelEdit()
-	if a.Edit != nil || slicesHasEdit(a.TreeRows()) {
+	if a.Ws.Edit != nil || slicesHasEdit(a.TreeRows()) {
 		t.Fatal("取消后输入框还在")
 	}
-	if a.FileSel < 0 || !a.TreeRows()[a.FileSel].Root {
-		t.Fatalf("取消后没选回仓库行：%d", a.FileSel)
+	if a.Ws.FileSel < 0 || !a.TreeRows()[a.Ws.FileSel].Root {
+		t.Fatalf("取消后没选回仓库行：%d", a.Ws.FileSel)
 	}
 
 	// 新建文件，带子目录：上级目录一起建，文件打开在标签里，树里选中它
 	a.StartNew(r, "", false)
-	a.Edit.Name = "notes/todo.md"
+	a.Ws.Edit.Name = "notes/todo.md"
 	if !a.CommitEdit() {
-		t.Fatalf("没建成：%q", a.Edit.Err)
+		t.Fatalf("没建成：%q", a.Ws.Edit.Err)
 	}
 	if b, err := os.ReadFile(filepath.Join(root, "notes", "todo.md")); err != nil || len(b) != 0 {
 		t.Fatalf("新文件 %q %v", b, err)
 	}
 	d := a.CurrentDoc()
-	if d == nil || d.Rel != "notes/todo.md" || !d.Pinned || !a.FocusDoc {
+	if d == nil || d.Rel != "notes/todo.md" || !d.Pinned || !a.Ws.FocusDoc {
 		t.Fatalf("新文件没打开：%+v", d)
 	}
 	wait("树里有新文件并选中", func() bool {
-		row, ok := a.TreeRowAt(a.FileSel)
+		row, ok := a.TreeRowAt(a.Ws.FileSel)
 		return idle(r)() && hasFile(r, "notes/todo.md") && ok && row.Path == "notes/todo.md"
 	})
 	if r.Status.Untracked != 2 {
 		t.Fatalf("未跟踪 %d", r.Status.Untracked)
 	}
-	if e := a.Output[len(a.Output)-1]; e.Title != "新建文件 notes/todo.md" || e.Failed {
+	if e := a.W.Output[len(a.W.Output)-1]; e.Title != "新建文件 notes/todo.md" || e.Failed {
 		t.Fatalf("输出栏 %+v", e)
 	}
 
 	// 新建文件夹（空的，git ls-files 列不出来）：在选中的目录下面建，树里看得到、展开着
 	a.StartNew(r, "notes", true)
 	rows = a.TreeRows()
-	if !rows[a.FileSel].Edit || rows[a.FileSel-1].Path != "notes" || rows[a.FileSel].Depth != rows[a.FileSel-1].Depth+1 {
-		t.Fatalf("输入框不在 notes 下面：%+v", rows[a.FileSel])
+	if !rows[a.Ws.FileSel].Edit || rows[a.Ws.FileSel-1].Path != "notes" || rows[a.Ws.FileSel].Depth != rows[a.Ws.FileSel-1].Depth+1 {
+		t.Fatalf("输入框不在 notes 下面：%+v", rows[a.Ws.FileSel])
 	}
-	a.Edit.Name = "drafts"
+	a.Ws.Edit.Name = "drafts"
 	if !a.CommitEdit() {
-		t.Fatalf("没建成：%q", a.Edit.Err)
+		t.Fatalf("没建成：%q", a.Ws.Edit.Err)
 	}
 	if fi, err := os.Stat(filepath.Join(root, "notes", "drafts")); err != nil || !fi.IsDir() {
 		t.Fatalf("文件夹 %v", err)
 	}
 	wait("树里有空文件夹", func() bool {
-		row, ok := a.TreeRowAt(a.FileSel)
+		row, ok := a.TreeRowAt(a.Ws.FileSel)
 		return !r.Files.Loading && r.Files.Dir("notes/drafts") != nil && ok && row.Dir && row.Path == "notes/drafts"
 	})
 	// 外面删了它，再读一遍就不在树里了
@@ -137,7 +137,7 @@ func TestFileOpTarget(t *testing.T) {
 	r := a.Current()
 	a.EnsureFiles(r)
 	r.Expanded = true
-	a.tree.ver++
+	a.Ws.tree.ver++
 	wait("读文件列表", func() bool { return hasFile(r, "a.txt") })
 	if got, dir := a.FileOpTarget(); got != r || dir != "" {
 		t.Fatalf("什么都没选：%v %q", got, dir)
@@ -151,11 +151,11 @@ func TestFileOpTarget(t *testing.T) {
 		t.Fatalf("当前标签的目录：%q", dir)
 	}
 	a.Reveal(r, "src")
-	a.TreeFocused = true
+	a.Ws.TreeFocused = true
 	if _, dir := a.FileOpTarget(); dir != "src/x" {
 		t.Fatalf("树里选中的合并行 src / x（键盘按最深那段）：%q", dir)
 	}
-	a.Shared.Settings.TreeNoCompact = true
+	a.W.Shared.Settings.TreeNoCompact = true
 	a.SettingsChanged()
 	a.Reveal(r, "src")
 	if _, dir := a.FileOpTarget(); dir != "src" {
@@ -165,7 +165,7 @@ func TestFileOpTarget(t *testing.T) {
 	if _, dir := a.FileOpTarget(); dir != "" {
 		t.Fatalf("树里选中的顶层文件：%q", dir)
 	}
-	a.TreeFocused = false
+	a.Ws.TreeFocused = false
 	if _, dir := a.FileOpTarget(); dir != "src/x" {
 		t.Fatalf("树没焦点时用当前标签：%q", dir)
 	}
@@ -188,24 +188,24 @@ func TestRename(t *testing.T) {
 
 	// 文件：一开始选中扩展名之前那段；改了名，打开着的标签跟着换，没保存的改动留着
 	a.StartRename(r, "a.txt", false)
-	if a.Edit.Name != "a.txt" || a.Edit.Stem() != 1 {
-		t.Fatalf("输入框 %q stem=%d", a.Edit.Name, a.Edit.Stem())
+	if a.Ws.Edit.Name != "a.txt" || a.Ws.Edit.Stem() != 1 {
+		t.Fatalf("输入框 %q stem=%d", a.Ws.Edit.Name, a.Ws.Edit.Stem())
 	}
 	rows := a.TreeRows()
-	if row := rows[a.FileSel]; !row.Edit || row.Path != "a.txt" {
+	if row := rows[a.Ws.FileSel]; !row.Edit || row.Path != "a.txt" {
 		t.Fatalf("重命名的行 %+v", row)
 	}
-	a.Edit.Name = "README.md"
-	if a.CommitEdit() || a.Edit.Err != "已经有 README.md 了" {
-		t.Fatalf("改成已有的名字：%q", a.Edit.Err)
+	a.Ws.Edit.Name = "README.md"
+	if a.CommitEdit() || a.Ws.Edit.Err != "已经有 README.md 了" {
+		t.Fatalf("改成已有的名字：%q", a.Ws.Edit.Err)
 	}
-	a.Edit.Name = "sub/b.txt"
-	if a.CommitEdit() || a.Edit.Err != "名字里不能有 /" {
-		t.Fatalf("名字里带 /：%q", a.Edit.Err)
+	a.Ws.Edit.Name = "sub/b.txt"
+	if a.CommitEdit() || a.Ws.Edit.Err != "名字里不能有 /" {
+		t.Fatalf("名字里带 /：%q", a.Ws.Edit.Err)
 	}
-	a.Edit.Name = "b.md"
+	a.Ws.Edit.Name = "b.md"
 	if !a.CommitEdit() {
-		t.Fatalf("没改成：%q", a.Edit.Err)
+		t.Fatalf("没改成：%q", a.Ws.Edit.Err)
 	}
 	if _, err := os.Stat(filepath.Join(root, "a.txt")); !os.IsNotExist(err) {
 		t.Fatal("旧文件还在")
@@ -220,30 +220,30 @@ func TestRename(t *testing.T) {
 
 	// 只改大小写（同一个文件）可以
 	a.StartRename(r, "b.md", false)
-	a.Edit.Name = "B.md"
+	a.Ws.Edit.Name = "B.md"
 	if !a.CommitEdit() {
-		t.Fatalf("只改大小写：%q", a.Edit.Err)
+		t.Fatalf("只改大小写：%q", a.Ws.Edit.Err)
 	}
 	// 没改名字就是取消
 	a.StartRename(r, "B.md", false)
-	if a.CommitEdit() || a.Edit != nil {
+	if a.CommitEdit() || a.Ws.Edit != nil {
 		t.Fatal("没改名字也做了")
 	}
 
 	// 目录：里面打开着的标签和展开状态都跟着换
 	a.StartRename(r, "src", true)
-	if a.Edit.Stem() != 3 {
-		t.Fatalf("目录一开始全选：%d", a.Edit.Stem())
+	if a.Ws.Edit.Stem() != 3 {
+		t.Fatalf("目录一开始全选：%d", a.Ws.Edit.Stem())
 	}
-	a.Edit.Name = "lib"
+	a.Ws.Edit.Name = "lib"
 	if !a.CommitEdit() {
-		t.Fatalf("目录没改成：%q", a.Edit.Err)
+		t.Fatalf("目录没改成：%q", a.Ws.Edit.Err)
 	}
 	if m.Rel != "lib/m.go" || m.Abs != filepath.Join(root, "lib", "m.go") || !r.Files.Open["lib"] || r.Files.Open["src"] {
 		t.Fatalf("目录改名后：%q open=%v", m.Rel, r.Files.Open)
 	}
 	wait("树里换成 lib", func() bool {
-		row, ok := a.TreeRowAt(a.FileSel)
+		row, ok := a.TreeRowAt(a.Ws.FileSel)
 		return idle(r)() && hasFile(r, "lib/m.go") && ok && row.Dir && row.Path == "lib"
 	})
 }
@@ -252,7 +252,7 @@ func TestTrashAsksFirst(t *testing.T) {
 	root, ws := testutil.TempRepo(t)
 	a, wait := newTestApp(t, ws)
 	trash, moved := fakeTrash(t)
-	a.Trash = trash
+	a.W.Trash = trash
 	r := a.Current()
 	a.RefreshRepo(r, WhyManual)
 	a.EnsureFiles(r)
@@ -270,41 +270,41 @@ func TestTrashAsksFirst(t *testing.T) {
 
 	// 先问；取消就什么都不做
 	a.TrashPath(r, "u.txt", false)
-	if !a.ConfirmOpen || a.Confirm.Title != "把文件“u.txt”移到废纸篓？" || a.Confirm.Button != "移到废纸篓" {
-		t.Fatalf("没先确认：%+v", a.Confirm)
+	if !a.Ws.ConfirmOpen || a.Ws.Confirm.Title != "把文件“u.txt”移到废纸篓？" || a.Ws.Confirm.Button != "移到废纸篓" {
+		t.Fatalf("没先确认：%+v", a.Ws.Confirm)
 	}
-	a.ConfirmOpen, a.Confirm = false, nil
+	a.Ws.ConfirmOpen, a.Ws.Confirm = false, nil
 	if len(moved()) != 0 {
 		t.Fatal("没确认就挪了")
 	}
 
 	a.TrashPath(r, "u.txt", false)
-	a.Confirm.Fn()
+	a.Ws.Confirm.Fn()
 	wait("挪走 u.txt", func() bool { return idle(r)() && !hasFile(r, "u.txt") && len(moved()) == 1 })
-	if got := moved(); got[0] != filepath.Join(root, "u.txt") || slices.Contains(a.Docs, u) {
-		t.Fatalf("废纸篓 %v，标签还在=%v", got, slices.Contains(a.Docs, u))
+	if got := moved(); got[0] != filepath.Join(root, "u.txt") || slices.Contains(a.Ws.Docs, u) {
+		t.Fatalf("废纸篓 %v，标签还在=%v", got, slices.Contains(a.Ws.Docs, u))
 	}
 
 	// 目录：说明里提到没保存的标签；没改过的关掉，改了的留着
 	a.TrashPath(r, "docs", true)
-	if !strings.Contains(a.Confirm.Message, "有 1 个打开的标签改了没保存") || a.Confirm.Title != "把文件夹“docs”移到废纸篓？" {
-		t.Fatalf("目录的确认：%+v", a.Confirm)
+	if !strings.Contains(a.Ws.Confirm.Message, "有 1 个打开的标签改了没保存") || a.Ws.Confirm.Title != "把文件夹“docs”移到废纸篓？" {
+		t.Fatalf("目录的确认：%+v", a.Ws.Confirm)
 	}
-	a.Confirm.Fn()
+	a.Ws.Confirm.Fn()
 	wait("挪走 docs", func() bool { return idle(r)() && !hasFile(r, "docs/x.md") && len(moved()) == 2 })
-	if slices.Contains(a.Docs, x) || !slices.Contains(a.Docs, y) {
-		t.Fatalf("标签：x 在=%v y 在=%v", slices.Contains(a.Docs, x), slices.Contains(a.Docs, y))
+	if slices.Contains(a.Ws.Docs, x) || !slices.Contains(a.Ws.Docs, y) {
+		t.Fatalf("标签：x 在=%v y 在=%v", slices.Contains(a.Ws.Docs, x), slices.Contains(a.Ws.Docs, y))
 	}
 	if r.Status.Untracked != 0 {
 		t.Fatalf("未跟踪 %d", r.Status.Untracked)
 	}
 
 	// 挪不动：弹错误、输出栏记一条失败
-	a.Trash = func(string) error { return os.ErrPermission }
+	a.W.Trash = func(string) error { return os.ErrPermission }
 	a.TrashPath(r, "README.md", false)
-	a.Confirm.Fn()
-	wait("失败提示", func() bool { return a.AlertOpen })
-	if e := a.Output[len(a.Output)-1]; !e.Failed || e.Title != "移到废纸篓 README.md" {
+	a.Ws.Confirm.Fn()
+	wait("失败提示", func() bool { return a.W.AlertOpen })
+	if e := a.W.Output[len(a.W.Output)-1]; !e.Failed || e.Title != "移到废纸篓 README.md" {
 		t.Fatalf("输出栏 %+v", e)
 	}
 }

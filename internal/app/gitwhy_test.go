@@ -164,16 +164,16 @@ func TestBlockedAtClick(t *testing.T) {
 	if len(r.Queue) > 0 || r.Running() != nil {
 		t.Fatal("和 origin 一致时推送不该排进队列")
 	}
-	if a.Toast != "和 origin 一致" {
-		t.Errorf("提示：%q", a.Toast)
+	if a.Ws.Toast != "和 origin 一致" {
+		t.Errorf("提示：%q", a.Ws.Toast)
 	}
 	c := Find("git.push")
 	if a.CanRun(c) || a.WhyNot(c) != "和 origin 一致" {
 		t.Errorf("命令 git.push：能用 %v，原因 %q", a.CanRun(c), a.WhyNot(c))
 	}
-	a.Toast = ""
+	a.Ws.Toast = ""
 	a.run(c)
-	if a.Toast != "和 origin 一致" {
-		t.Errorf("菜单栏点了不能做的命令应提示原因：%q", a.Toast)
+	if a.Ws.Toast != "和 origin 一致" {
+		t.Errorf("菜单栏点了不能做的命令应提示原因：%q", a.Ws.Toast)
 	}
 }

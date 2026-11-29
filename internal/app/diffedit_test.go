@@ -21,7 +21,7 @@ func TestDiffEditInPlace(t *testing.T) {
 	m.Commit("初始")
 	m.Write("a.txt", "一\n二改\n三\n")
 	a, wait := newTestApp(t, wsFile(t, "diff", m.Root))
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	a.RefreshRepo(r, WhyOpen)
 	wait("读状态", idle(r))
 	ch, ok := r.ChangeOf("a.txt")

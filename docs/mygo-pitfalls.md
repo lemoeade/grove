@@ -32,7 +32,7 @@ Add new problems to the matching section. If a similar entry already exists, upd
   - The default selection style is a faint background with the text color unchanged; only with solid selection (`SolidSelection`) turned on in the settings is it an accent-colored background. To decide whether something is "on the accent color"
     (text and icons switch to `AccentText`), always use `onAccent(a, row.Selected())`, never `row.Selected()` directly.
     Accent-colored text buttons in a row use `textButtonOn(…, onAccent(a, sel), …)`, otherwise with solid selection the text is the same color as the background.
-  - Tests that check "selected turns `AccentText`" must set `a.Shared.Settings.SolidSelection = true` first.
+  - Tests that check "selected turns `AccentText`" must set `a.W.Shared.Settings.SolidSelection = true` first.
 - The corner radius of a selected `List` row comes from the theme's `Radius`; there is no separate parameter. Sidebar lists (radius 5) are built under a copy of the theme with a modified `Radius` (`sideList`).
 - `c.SetTheme` resets the root node's background color and text style. Switching to a theme copy with `withTheme` inside a card resets the root's background. Therefore:
   - `root()` sets the root background from `c.Vibrancy()` (transparent / `windowBg`) only at the very end.
@@ -287,7 +287,7 @@ Add new problems to the matching section. If a similar entry already exists, upd
 - Saving the settings document doesn't write to disk: `docs.SettingsDoc` is an editable in-memory document, and `Save` / `WriteDoc` hand it to `applySettingsDoc`. When adding a save entry point, keep it out of the file write path (it has no `Abs`).
   When settings change elsewhere (the settings window, ⌘=, import), `syncSettingsDocs` in `SettingsChanged` replaces settings documents that haven't been edited and leaves edited ones alone.
 - The `editor.State` under ged's file editor has no view: `Selections` / `GoTo` / `Select` / `Insert` / `Run` still work (they touch only the buffer, and undo is the buffer's too),
-  but layout-based values like `ScrollY` / `LineTop` / `VisibleLines` are meaningless, and `Run(Copy / Cut / Paste)` can't reach the window's clipboard (go through `a.Proc.CopyText` / `ReadClipboard`).
+  but layout-based values like `ScrollY` / `LineTop` / `VisibleLines` are meaningless, and `Run(Copy / Cut / Paste)` can't reach the window's clipboard (go through `a.W.Proc.CopyText` / `ReadClipboard`).
   To know which lines are visible or to scroll, use `Doc.VisibleLines` / `ScrollTo` (`docs/edit.go`) rather than asking St; before adding new code that touches St's view, check `Doc.UsingEd`.
 - When testing ged's file editor the keyboard doesn't land on the editor by itself: after `OpenFile` set `a.FocusDoc = true` and wait for `d.Ed.Focused()` before typing (`openGedFile`).
 
@@ -323,17 +323,17 @@ Add new problems to the matching section. If a similar entry already exists, upd
 - Document fields a background goroutine needs (`Abs`, `Rel`, `Root`, `Change`…) are copied to local variables before `go func`: a rename (`Doc.Moved`) changes them on the main thread,
   and reading `d.Abs` directly in the goroutine triggers a `-race` data race report.
 - A `Run` in the `Commands` registry that references a function which uses `Commands` causes an initialization cycle; fill those in `init()`.
-- Switching workspaces swaps `a.Workspace` (`switchTo`); `a.Window` stays:
-  - Background goroutines, `time.AfterFunc` and terminal callbacks (`OnTitle` / `OnExit`…) still don't read `App`: take `up := a.Update` / `up, win := a.Update, a.Win`
+- Switching workspaces swaps `a.Ws` (`switchTo`); `a.W` stays:
+  - Background goroutines, `time.AfterFunc` and terminal callbacks (`OnTitle` / `OnExit`…) still don't read `App`: take `up := a.W.Update` / `up, win := a.W.Update, a.W.Win`
     on the main thread and pass them in, then `core.Spawn(func() { …; up(func() { … }) })` (or `core.Go`). Timers in `cmd/workbench` use `win.Update`. Menu Clicks and key callbacks already run on the main thread.
   - New per-window fields go into `Window`; fields in `Workspace` start fresh. A timer or callback that holds a pointer into the old `Workspace` (a `debounce`) keeps seeing the old one,
     so stop it in `Close`; one that reads through `a` sees the new one, so it needs a liveness check: capture `ws := wsScope(a)` and check `ws.Alive()` (the old `Workspace`'s ctx is cancelled in `Close`), plus `Doc.Gen.Is(gen)` for a document.
 - Always save through `a.store()` (the registry's `Store`), never `workspace.SaveState` directly, or you overwrite other windows' sessions.
-- Don't keep UI state in package-level variables: several windows draw on the main thread, so package-level variables get changed by each in turn (e.g. with one window full screen and one not, a log line every frame). Put it on `App` (`a.LastBar`);
+- Don't keep UI state in package-level variables: several windows draw on the main thread, so package-level variables get changed by each in turn (e.g. with one window full screen and one not, a log line every frame). Put it on the window (`a.W.LastBar`);
   only process-wide things (settings, language, theme) are global.
-- The loop that draws the tab strip may see things that modify the slice, such as `Drop` or the context menu's "Close": iterate over `slices.Clone(a.Docs)` / `slices.Clone(a.TermTabs(r))`,
+- The loop that draws the tab strip may see things that modify the slice, such as `Drop` or the context menu's "Close": iterate over `slices.Clone(a.Ws.Docs)` / `slices.Clone(a.TermTabs(r))`,
   not `range` over the original slice (modifying while iterating shifts items and duplicates Keys).
-- With split editor groups, `a.Docs` holds only the tabs of the currently focused group; other groups' tabs are in `Group.docs`, and `swapTo` exchanges them when switching groups. Code that changes "the current tab" keeps using `a.Docs` / `a.DocSel`;
+- With split editor groups, `a.Ws.Docs` holds only the tabs of the currently focused group; other groups' tabs are in `Group.docs`, and `swapTo` exchanges them when switching groups. Code that changes "the current tab" keeps using `a.Ws.Docs` / `a.Ws.DocSel`;
   anything that needs all tabs (sessions, asking about unsaved changes before closing a window, finding an already open file, updating Diff tabs when Git status changes) uses `a.AllDocs()`, with `GroupOf` / `locate` to find which group.
   Tests inspect groups with `a.Groups()` + `a.GroupDocs(g)`.
 - Which group has the keyboard with split groups: call `FocusGroup` in the frame where `groupCard`'s `FocusWithin` goes from false to true; don't set the current group from `FocusWithin` every frame (in the frame right after the program switched groups, before the keyboard has moved, it would switch back).
@@ -437,7 +437,7 @@ Add new problems to the matching section. If a similar entry already exists, upd
   - The background job touches nothing owned by the main thread: the snapshot's `Links` is a `maps.Clone` copy (`Apply` modifies `t.Links` on the main thread), and `Diff` must not call `filePaths()` (it writes each directory's path cache on the main thread).
   - `Tree.Paths` may only be replaced wholesale with a new slice; ⌘P / search may be holding the old one.
   - Deleting the last file in a directory makes `Tree.Apply` remove the directory too. To keep the now-empty directory, record it in `Extra` with `AddEmpty` before `Apply`.
-  - To count `git ls-files` calls in tests, swap `a.Proc.LsFiles`. When a test replaces a file with a link, `os.Remove` it first: `os.WriteFile` onto a link writes to the file it points to.
+  - To count `git ls-files` calls in tests, swap `a.W.Proc.LsFiles`. When a test replaces a file with a link, `os.Remove` it first: `os.WriteFile` onto a link writes to the file it points to.
 - Ignored directory rows sort after regular directories and before files; follow this when writing expected orders in tests.
 - Finding empty directories (`files.FindEmpty`): `find -empty` descends into submodules and nested repositories, and `-name .git -prune` alone isn't enough; empty directories inside nested repositories must be filtered out by repository path (`dropNested`),
   or they show up in the outer repository's file tree. Only leaf empty directories are listed (a parent with an empty subdirectory isn't empty); a directory containing only `.DS_Store` doesn't count as empty. Repositories above `files.MaxEmptyScan` (20,000 files) aren't scanned.
@@ -556,16 +556,16 @@ How testing is divided up and how to measure is in [testing.md](testing.md). Thi
 Driving and frames:
 
 - `ui.NewTester` draws the first frame as soon as it's created, using the values already in state.json (or `Default`, with all three areas open, if there are none). For a test to start from a state like "bottom bar closed",
-  write state.json before `newUI` (`termState` / `setBar` in `terms_test.go`); changing `a.St` after creation is too late, since the first frame has already started the terminal.
-- The Tester advances frame by frame: `tt.Advance(time.Second/60)` draws at most one frame, and `settle` (`Frame()`) draws up to 20 frames in a row. Results returned from the background through `a.Update` need `c.Invalidate()` on a retained `*wui.Context`
+  write state.json before `newUI` (`termState` / `setBar` in `terms_test.go`); changing `a.W.Shared` / `a.W.Lay` after creation is too late, since the first frame has already started the terminal.
+- The Tester advances frame by frame: `tt.Advance(time.Second/60)` draws at most one frame, and `settle` (`Frame()`) draws up to 20 frames in a row. Results returned from the background through `a.W.Update` need `c.Invalidate()` on a retained `*wui.Context`
   to schedule the next frame (`measureUI` in `TestMeasureBigFile`).
-- `OnTextKey` callbacks run between frames: state changes inside them go through `a.Update`, so tests must `wait` for the queue to drain before they can see them; calling `tt.Frame()` alone isn't enough.
+- `OnTextKey` callbacks run between frames: state changes inside them go through `a.W.Update`, so tests must `wait` for the queue to drain before they can see them; calling `tt.Frame()` alone isn't enough.
 - An `Element` is only valid in the frame that built it; calling `.Bounds()` on it in the next frame panics ("element from pass N used in pass N") and aborts the whole package's tests.
   To measure positions across frames use `wui.Handle`: `.Bind(&h)`, then outside the frame `h.Bounds(c)` (`c` is the `Context` the frame was built with).
 - Between two clicks on the same row, `tt.Advance(time.Second)`, or they're recognized as a double-click.
 - After `a.Ask`, call `tt.Frame()` before looking for the confirmation text: `Confirm` is an overlay drawn on the next frame.
 - An open dialog blocks the Tester's keys: while `AlertOpen` / a confirmation card is open, `tt.Key` doesn't reach what's underneath. After closing it (`a.AlertOpen = false` or clicking a button), `tt.Frame()` once before sending keys.
-- Toasts are cleared by the next frame (`a.Toast` is emptied): UI tests check notices with `tt.HasText`; only tests in the app package compare `a.Toast` directly.
+- Toasts are cleared by the next frame (`a.Ws.Toast` is emptied): UI tests check notices with `tt.HasText`; only tests in the app package compare `a.Ws.Toast` directly.
 - `app.New` only reads state and doesn't reopen the last tabs; in a real window `Start` is called by `Windows.Open` (`app/windows.go`). When testing session round-trips, call `a.Start()` yourself after recreating the App,
   or the tab list is empty and looks like an unsaved session.
 - The settings window is a second `mygo.Window` sharing one `App` with the main window; tests use a second `wui.NewTester(SettingsView(a), …)`, and after changing settings the main window's Tester needs one `Frame()` to see it.
@@ -591,7 +591,7 @@ Pixel measurement:
 
 - The soft background is a gradient, so two pixels a few pt apart naturally differ by 1 or 2. All color comparisons (guide lines, hover fills, text ink) use `inkDist` with a tolerance, never `==`.
 - Colored fills don't count as ink: a fill differs from the background by only 30–80, so `inkRuns` (threshold 90) only picks up the letters / icons on top. To measure fills, use `inkRunsOver(…, 20)` and scan only the stretch before the name (with too low a threshold, indent guides also register as fills).
-  To measure the file tree's colored badges, first set `a.Shared.Settings.TreeIconsPlain = true` + `SettingsChanged()` + `Frame()` twice.
+  To measure the file tree's colored badges, first set `a.W.Shared.Settings.TreeIconsPlain = true` + `SettingsChanged()` + `Frame()` twice.
 - Pixel-measuring tests (`TestCardGeometry`) need `Backdrop: "flat"` and dark mode (solid background, no shadows) to be clean; the soft color blobs bleed into gaps. The Tester isn't translucent by default, so the root is the window background color, and the default soft backdrop is drawn in every UI test.
 - With Tester `SetVibrancy(true)`, the material area is transparent pixels (same as `WORKBENCH_CAPTURE`). Screenshot tests use `writeMaterialShot` to lay down a synthetic frosted glass, which is only an approximation; how a real window looks through it must be tested by hand.
 - Native menus (context menus, a button's `Menu`) aren't in `tt.Image()` / `WORKBENCH_CAPTURE`; tests use `tt.Menu()`, `tt.ChooseMenuItem(…)`, `tt.CloseMenu()`.

@@ -20,7 +20,7 @@ func (a *App) lspFormat(d *docs.Doc, lang string, then func(res formatOutcome, m
 	var reg *lspReg
 	if d != nil && d.Buf != nil {
 		a.SyncLSP(d)
-		reg = a.lsps.docs[d.Buf]
+		reg = a.Ws.lsps.docs[d.Buf]
 	}
 	if reg == nil || !reg.attached() {
 		then(formatFailed, i18n.Tf("%s 设成用语言服务器格式化，但没有开着的语言服务器", lang))
@@ -53,7 +53,7 @@ func (a *App) lspFormat(d *docs.Doc, lang string, then func(res formatOutcome, m
 	doc := a.lspDoc(d, reg)
 	d.Formatting = true
 	buf := d.Buf
-	timeout := a.Proc.FormatTimeout // 包级开关在主线程上读好
+	timeout := a.W.Proc.FormatTimeout // 包级开关在主线程上读好
 	name := srv.Name()
 	// 不挂会取消的 scope：apply 总要跑（清 Formatting、调 then；标签没了它自己认出来走 formatGone），和原来一样
 	core.Go(keepScope(a), func(context.Context) (lsp.Formatting, error) {

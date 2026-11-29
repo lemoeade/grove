@@ -116,10 +116,10 @@ func TestWatchStoppedFallsBackToFocus(t *testing.T) {
 	}
 	defer os.Rename(moved, root)
 	wait("监听停了", func() bool { return !r.Watching() && r.WatchErr != nil })
-	if n := len(a.Output); n == 0 || a.Output[n-1].Title != "文件监听停了" {
-		t.Fatalf("输出栏 %+v", a.Output)
+	if n := len(a.W.Output); n == 0 || a.W.Output[n-1].Title != "文件监听停了" {
+		t.Fatalf("输出栏 %+v", a.W.Output)
 	}
-	a.LastRefresh = time.Time{}
+	a.Ws.LastRefresh = time.Time{}
 	a.RefreshOnFocus()
 	if !r.Loading || r.LastWhy != WhyFocus {
 		t.Fatalf("监听停了切回窗口没重读：loading=%v why=%q", r.Loading, r.LastWhy)
@@ -155,11 +155,11 @@ func TestTreeIncremental(t *testing.T) {
 	r0.Commit("feature")
 	r0.Git("switch", "-q", "main")
 	a, wait := newTestApp(t, testutil.Workspace(t, r0.Root))
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	var calls atomic.Int32
-	old := a.Proc.LsFiles
-	a.Proc.LsFiles = func(ctx context.Context, root string) (git.Listing, error) { calls.Add(1); return old(ctx, root) }
-	t.Cleanup(func() { a.Proc.LsFiles = old })
+	old := a.W.Proc.LsFiles
+	a.W.Proc.LsFiles = func(ctx context.Context, root string) (git.Listing, error) { calls.Add(1); return old(ctx, root) }
+	t.Cleanup(func() { a.W.Proc.LsFiles = old })
 	a.RefreshRepo(r, WhyManual)
 	a.EnsureFiles(r)
 	wait("读文件树", func() bool { return idle(r)() && hasFile(r, "src/a.go") })

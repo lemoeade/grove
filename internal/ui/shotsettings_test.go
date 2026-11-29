@@ -41,7 +41,7 @@ func TestScreenshotSettingsSearch(t *testing.T) {
 	a, tt, wait := newUI(t, testutil.Workspace(t, shop.Root), termState(t, false)) // 底栏关着、shell 是 /bin/sh
 	tt.SetScale(2)
 	tt.SetTitleBar(shotBar)
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 
@@ -79,20 +79,20 @@ func TestScreenshotSettingsSearch(t *testing.T) {
 	a.Save(d) // 套上（软换行），关的时候不问
 	a.CloseDoc(d)
 	a.SetZoom(150)
-	a.Toast = ""
+	a.Ws.Toast = ""
 	for _, dark := range []bool{false, true} {
 		shot("zoom-150", dark)
 	}
 	a.SetZoom(100)
-	a.Toast = ""
+	a.Ws.Toast = ""
 
 	pick := filepath.Join(t.TempDir(), "workbench-settings.json")
 	if err := os.WriteFile(pick, []byte(`{"workbench": "0.18.1", "settings": {"theme": "dark", "editorSize": 14, "accent": "teal", "termDock": "right", "pullMode": "rebase", "autoPush": true, "inlineBlame": true, "colour": "red"}}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	a.OpenDialog = func(mygo.OpenDialogOptions) ([]string, error) { return []string{pick}, nil }
+	a.W.OpenDialog = func(mygo.OpenDialogOptions) ([]string, error) { return []string{pick}, nil }
 	a.Exec("app.settingsImport")
-	wait("导入的确认", func() bool { return a.Confirm != nil })
+	wait("导入的确认", func() bool { return a.Ws.Confirm != nil })
 	for _, dark := range []bool{false, true} {
 		shot("import-confirm", dark)
 	}

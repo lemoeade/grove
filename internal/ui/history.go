@@ -32,7 +32,7 @@ const (
 )
 
 // histTight 是右栏窄（histRoomy 以下）：行尾时间和分支胶囊收紧。
-func histTight(a *app.App) bool { return a.Lay.RightW < histRoomy }
+func histTight(a *app.App) bool { return a.W.Lay.RightW < histRoomy }
 
 // rightBar 是右栏：提交历史。头部一行是仓库名和分支（"所有仓库"时是层叠图标和"全部仓库"），右边是图标开关：
 // 搜索（点开在下面展开搜索框）、所有分支、只看 agent 写的、所有仓库（记进 state.json），竖线后是关闭；
@@ -41,25 +41,25 @@ func histTight(a *app.App) bool { return a.Lay.RightW < histRoomy }
 // 选中的提交展开成一张卡片：标题读全、作者 / agent / 时间、分支、正文、短哈希、几个按钮，和它改的文件（点文件在主区开 Diff 标签）。
 func rightBar(a *app.App, c *wui.Context) {
 	r := a.Current()
-	panelCard(c, wui.Column(c).Width(a.Lay.RightW).Shrink(0), func() {
+	panelCard(c, wui.Column(c).Width(a.W.Lay.RightW).Shrink(0), func() {
 		t := c.Theme()
 		histHeader(a, c, r)
-		if a.LocalHistPath == "" {
+		if a.Ws.LocalHistPath == "" {
 			histSearch(a, c)
-			if r != nil && !a.Lay.HistAll {
+			if r != nil && !a.W.Lay.HistAll {
 				histPills(a, c, r)
 			}
 		}
 		switch {
-		case a.LocalHistPath != "": // 本地历史的路径模式盖过下面几条提示
+		case a.Ws.LocalHistPath != "": // 本地历史的路径模式盖过下面几条提示
 			localPathView(a, c)
-		case r == nil && a.WsPath == "":
+		case r == nil && a.Ws.WsPath == "":
 			message(c, iconHistory, i18n.T("没有打开的工作区"), "", t.TextMuted)
 		case r == nil:
 			message(c, iconHistory, i18n.T("没有仓库"), "", t.TextMuted)
-		case r.Plain && !a.Lay.HistAll:
+		case r.Plain && !a.W.Lay.HistAll:
 			message(c, iconFolder, i18n.T("这个文件夹不是 Git 仓库"), "", t.TextMuted)
-		case a.Lay.HistAll:
+		case a.W.Lay.HistAll:
 			allHistory(a, c.Key("all"))
 		default:
 			history(a, c.Key("one"), r)
@@ -77,7 +77,7 @@ func histHeader(a *app.App, c *wui.Context, r *app.Repo) {
 			p.Fill(wui.Rect{X: rc.X, Y: rc.Y + rc.H - 1, W: rc.W, H: 1}, line, 0)
 		})
 	ctxMenu(a, c, head, menuOwner{"histHeader", ""}, func(m menu) {
-		if m.Item(i18n.T("提交图")).Checked(!a.Lay.HistNoGraph).Chosen() {
+		if m.Item(i18n.T("提交图")).Checked(!a.W.Lay.HistNoGraph).Chosen() {
 			a.ToggleHistGraph()
 		}
 	})
@@ -90,20 +90,20 @@ func histHeader(a *app.App, c *wui.Context, r *app.Repo) {
 		avail := tb.W
 		title.Children(func() { histTitle(a, c, r, avail) })
 		// 只管读历史：展开一个提交时读它的文件很快，在这转一下圈会挤动标题（窄时分支名一隐一现）
-		if a.Lay.HistAll && a.AllLogLoading() || !a.Lay.HistAll && r != nil && r.Hist.Loading {
+		if a.W.Lay.HistAll && a.AllLogLoading() || !a.W.Lay.HistAll && r != nil && r.Hist.Loading {
 			wui.Spinner(c)
 		}
-		find := a.HistFind || a.HistQuery != ""
+		find := a.Ws.HistFind || a.Ws.HistQuery != ""
 		if histToggle(c, "find", iconSearch, i18n.T("搜索历史"), i18n.T("在历史里找提交信息、作者或哈希"), find) {
 			if find {
 				closeHistSearch(a)
 			} else {
-				a.HistFind, a.FocusHist = true, true
+				a.Ws.HistFind, a.Ws.FocusHist = true, true
 			}
 		}
 		histFilter(a, c)
-		if histToggle(c, "all", iconLayers, i18n.T("所有仓库"), i18n.T("所有仓库：各仓库的提交按时间合并（否则只看当前仓库）"), a.Lay.HistAll) {
-			a.SetHistAll(!a.Lay.HistAll)
+		if histToggle(c, "all", iconLayers, i18n.T("所有仓库"), i18n.T("所有仓库：各仓库的提交按时间合并（否则只看当前仓库）"), a.W.Lay.HistAll) {
+			a.SetHistAll(!a.W.Lay.HistAll)
 		}
 		wui.Box(c).Size(1, 16).Margin(0, 4).Background(line).Shrink(0)
 		closeTip := app.Tip(i18n.T("关闭右栏"), "view.right")
@@ -130,10 +130,10 @@ func histTitle(a *app.App, c *wui.Context, r *app.Repo, avail float32) {
 		wui.Text(c, s).FontSize(sideSub).TextColor(t.TextMuted).SingleLine().Ellipsis("…").MinWidth(0).Shrink(2).Tooltip(tip)
 	}
 	switch {
-	case a.Lay.HistAll && a.LocalHistPath == "":
+	case a.W.Lay.HistAll && a.Ws.LocalHistPath == "":
 		wui.Icon(c, iconLayers).FontSize(iconRow).TextColor(t.TextMuted).Shrink(0)
 		name(i18n.T("全部仓库"))
-	case r == nil || a.LocalHistPath != "":
+	case r == nil || a.Ws.LocalHistPath != "":
 		name(i18n.T("历史"))
 	default:
 		name(r.Name)
@@ -166,8 +166,8 @@ func histFilter(a *app.App, c *wui.Context) {
 		on  bool
 		tip string
 	}{
-		{a.Lay.HistBranches, i18n.T("所有分支：也列出其他本地分支、远程分支和标签上的提交（否则只当前分支）")},
-		{a.HistAgent, i18n.T("只看 agent 写的：正文里有编码 agent（Claude、Codex、Copilot、Gemini……）的 Co-Authored-By 的提交")},
+		{a.W.Lay.HistBranches, i18n.T("所有分支：也列出其他本地分支、远程分支和标签上的提交（否则只当前分支）")},
+		{a.Ws.HistAgent, i18n.T("只看 agent 写的：正文里有编码 agent（Claude、Codex、Copilot、Gemini……）的 Co-Authored-By 的提交")},
 	} {
 		mark := "    "
 		if f.on {
@@ -175,16 +175,16 @@ func histFilter(a *app.App, c *wui.Context) {
 		}
 		tip = append(tip, mark+f.tip)
 	}
-	on := a.Lay.HistBranches || a.HistAgent
+	on := a.W.Lay.HistBranches || a.Ws.HistAgent
 	b := wui.Box(c.Key("filter")).Size(headToolSize, headToolSize).Label(i18n.T("筛选历史"))
 	tooltip(c, b, strings.Join(tip, "\n"))
 	fg := toolStyle(c, b, on, false)
 	b.Children(func() { wui.Icon(c, iconFilter).FontSize(iconRow).TextColor(fg) })
 	menuButton(a, c, b, menuOwner{"histFilter", ""}, func(m menu) {
-		if m.Item(i18n.T("所有分支")).Checked(a.Lay.HistBranches).Chosen() {
+		if m.Item(i18n.T("所有分支")).Checked(a.W.Lay.HistBranches).Chosen() {
 			a.ToggleHistBranches()
 		}
-		if m.Item(i18n.T("只看 agent 写的")).Checked(a.HistAgent).Chosen() {
+		if m.Item(i18n.T("只看 agent 写的")).Checked(a.Ws.HistAgent).Chosen() {
 			a.ToggleHistAgent()
 		}
 	})
@@ -192,21 +192,21 @@ func histFilter(a *app.App, c *wui.Context) {
 
 // closeHistSearch 收起历史的搜索框；里面有字就清掉、按不筛重读。
 func closeHistSearch(a *app.App) {
-	a.HistFind = false
-	if a.HistQuery != "" {
-		a.HistQuery = ""
+	a.Ws.HistFind = false
+	if a.Ws.HistQuery != "" {
+		a.Ws.HistQuery = ""
 		a.ReloadHistories()
 	}
 }
 
 // histSearch 是头部下面展开的搜索框（点放大镜才有，有字时一直在）：Esc 收起，右边的 ? 是查询语法。
 func histSearch(a *app.App, c *wui.Context) {
-	if !a.HistFind && a.HistQuery == "" {
+	if !a.Ws.HistFind && a.Ws.HistQuery == "" {
 		return
 	}
 	wui.Row(c).Padding(6, 8, 2, 8).Gap(6).AlignItems(wui.Center).Shrink(0).Children(func() {
-		f := wui.SearchField(c.Key("histq"), &a.HistQuery).Label(i18n.T("搜索提交")).Placeholder(i18n.T("提交信息、作者或哈希")).
-			Tooltip(i18n.T("在历史里找提交信息或作者里有这些字的提交，或哈希以它开头的提交")).FontSize(sideSub).Grow(1).MinWidth(0).Bind(&a.HistField)
+		f := wui.SearchField(c.Key("histq"), &a.Ws.HistQuery).Label(i18n.T("搜索提交")).Placeholder(i18n.T("提交信息、作者或哈希")).
+			Tooltip(i18n.T("在历史里找提交信息或作者里有这些字的提交，或哈希以它开头的提交")).FontSize(sideSub).Grow(1).MinWidth(0).Bind(&a.Ws.HistField)
 		if f.Changed() {
 			a.HistQueryChanged()
 		}
@@ -215,10 +215,10 @@ func histSearch(a *app.App, c *wui.Context) {
 		}
 		wui.Icon(c, iconQuestion).FontSize(iconRow).TextColor(c.Theme().TextMuted).Shrink(0).Tooltip(histSyntaxTip())
 	})
-	a.HistField.OnShortcut(c, 0, wui.KeyEscape, func() { closeHistSearch(a) })
-	if a.FocusHist {
-		a.FocusHist = false
-		a.HistField.Focus(c)
+	a.Ws.HistField.OnShortcut(c, 0, wui.KeyEscape, func() { closeHistSearch(a) })
+	if a.Ws.FocusHist {
+		a.Ws.FocusHist = false
+		a.Ws.HistField.Focus(c)
 	}
 	if msg := a.HistQueryErr(); msg != "" {
 		wui.Text(c, msg).FontSize(11).TextColor(c.Theme().Danger).Padding(0, 10, 2, 10).Shrink(0).SingleLine().Ellipsis("…").Tooltip(msg)
@@ -318,7 +318,7 @@ func history(a *app.App, c *wui.Context, r *app.Repo) {
 		return
 	}
 	rows, cp := app.HistRows(r), h.Compare // 列表在帧之间也可能调 Key：用这一帧的比较段，别读 h.Compare
-	a.HistList.Key = func(i int) any {
+	a.Ws.HistList.Key = func(i int) any {
 		row := rows[i]
 		switch {
 		case row.CI == app.CompareRow && row.File < 0:
@@ -336,7 +336,7 @@ func history(a *app.App, c *wui.Context, r *app.Repo) {
 		}
 		return h.Commits[row.CI].Hash + ":" + h.FileAt(row.CI, row.File).Path
 	}
-	a.HistList.Label = func(i int) string {
+	a.Ws.HistList.Label = func(i int) string {
 		row := rows[i]
 		switch {
 		case row.CI == app.CompareRow && row.File < 0:
@@ -354,15 +354,15 @@ func history(a *app.App, c *wui.Context, r *app.Repo) {
 		}
 		return h.FileAt(row.CI, row.File).Path
 	}
-	a.HistList.Header = func(i int) bool { return rows[i].CI == app.DayRow }
-	a.HistList.Selected = &h.Sel
+	a.Ws.HistList.Header = func(i int) bool { return rows[i].CI == app.DayRow }
+	a.Ws.HistList.Selected = &h.Sel
 	titleHover := false // 鼠标在比较段的标题上：回车 / 双击带来的 Submitted 不再切（点它时已经切过了）
 	toggle := -1        // 这一帧点了哪个提交的标题（ci）：列表建完再展开 / 收起，别在建行时改行数
 	dbl := false        // 这一帧双击了提交的标题：第一下已经切过，双击带来的 Submitted 不再切
 	l := newListLook(a, c, 0)
 	var list wui.Element
 	l.build(c, func() {
-		list = wui.List(c, &a.HistList, len(rows)).Grow(1).MinHeight(0).PaddingX(6).PaddingY(2).
+		list = wui.List(c, &a.Ws.HistList, len(rows)).Grow(1).MinHeight(0).PaddingX(6).PaddingY(2).
 			Rows(func(row wui.ListRow) {
 				switch hr := rows[row.Index]; {
 				case hr.CI == app.CompareRow:
@@ -603,7 +603,7 @@ func histCommitRow(a *app.App, l *listLook, row wui.ListRow, r *app.Repo, ci int
 				commitTitle(c, cm, left)
 				return
 			}
-			commitLine(a, c, r, cm, commitLook{sel: sel, hover: hover, left: left, lane: lane, tight: histTight(a), minSubject: a.Lay.RightW * histSubjectMin})
+			commitLine(a, c, r, cm, commitLook{sel: sel, hover: hover, left: left, lane: lane, tight: histTight(a), minSubject: a.W.Lay.RightW * histSubjectMin})
 		})
 	}, tail)
 	return click
@@ -806,8 +806,8 @@ func commitCard(a *app.App, c *wui.Context, r *app.Repo, cm git.Commit, left flo
 				Cursor(wui.CursorPointer).Label(i18n.T("复制提交哈希")).Tooltip(i18n.T("复制提交哈希") + "\n" + cm.Hash)
 			hash.Children(func() { wui.Text(c, cm.Short).Font(mono()).FontSize(11).TextColor(muted).SingleLine() })
 			if hash.Clicked() {
-				a.Proc.CopyText(cm.Hash)
-				a.Toast = i18n.T("已复制提交哈希")
+				a.W.Proc.CopyText(cm.Hash)
+				a.Ws.Toast = i18n.T("已复制提交哈希")
 			}
 			if files {
 				add, del := lineTotals(fs)
@@ -821,7 +821,7 @@ func commitCard(a *app.App, c *wui.Context, r *app.Repo, cm git.Commit, left flo
 			}
 			wui.Spacer(c).Grow(1)
 			wui.Row(c).AlignItems(wui.Center).Shrink(0).Children(func() {
-				if a.Lay.RightW >= histNarrow { // 窄了放不下，它们都在"更多"里
+				if a.W.Lay.RightW >= histNarrow { // 窄了放不下，它们都在"更多"里
 					headCm, ok := histHeadCommit(r)
 					same := ok && headCm.Hash == cm.Hash
 					squareButton(c, iconDiff, i18n.T("和 HEAD 比较"), i18n.T("和 HEAD 比较：在历史上面一段列出这个提交到 HEAD 改了的文件"),
@@ -944,7 +944,7 @@ func commitBody(a *app.App, c *wui.Context, r *app.Repo, cm git.Commit) {
 	t := c.Theme()
 	muted := t.TextMuted
 	open := r.Hist.BodyOpen == cm.Hash
-	fits := bodyFits(items, a.Lay.RightW)
+	fits := bodyFits(items, a.W.Lay.RightW)
 	shown, lines := items, 1
 	if !open {
 		shown = items[:min(len(items), 3)]
@@ -994,8 +994,8 @@ func histHeadCommit(r *app.Repo) (git.Commit, bool) {
 func commitMoreMenu(a *app.App, m menu, r *app.Repo, cm git.Commit) {
 	copyItem := func(label, text string) {
 		if m.Item(label).Chosen() {
-			a.Proc.CopyText(text)
-			a.Toast = i18n.T("已复制")
+			a.W.Proc.CopyText(text)
+			a.Ws.Toast = i18n.T("已复制")
 		}
 	}
 	copyItem(cm.Hash, cm.Hash)
@@ -1101,7 +1101,7 @@ func uncommittedRow(a *app.App, row wui.ListRow, r *app.Repo) {
 func repoColor(a *app.App, t *wui.Theme, r *app.Repo) wui.Color {
 	light := [...]string{"#6f86a0", "#7fa393", "#b79a73", "#9286a8", "#a7808f", "#6f9aa0"}
 	dark := [...]string{"#8fa4bc", "#86b09d", "#c9ab82", "#a79cc0", "#c59aab", "#86b3b8"}
-	i := max(0, slices.Index(a.Repos, r)) % len(light)
+	i := max(0, slices.Index(a.Ws.Repos, r)) % len(light)
 	if t.Dark {
 		return wui.Hex(dark[i])
 	}
@@ -1131,16 +1131,16 @@ func allHistory(a *app.App, c *wui.Context) {
 		switch {
 		case a.AllHistLoading() || a.AnyLoading():
 			wui.Spacer(c).Grow(1)
-		case strings.TrimSpace(a.HistQuery) != "" || a.HistAgent:
+		case strings.TrimSpace(a.Ws.HistQuery) != "" || a.Ws.HistAgent:
 			message(c, iconHistory, i18n.T("没有对得上的提交"), "", t.TextMuted)
 		default:
 			message(c, iconHistory, i18n.T("还没有提交"), "", t.TextMuted)
 		}
 		return
 	}
-	a.AllHist.Key = func(i int) any { return rows[i].Key() }
-	a.AllHist.Header = func(i int) bool { return rows[i].Kind == app.AllHeader || rows[i].Kind == app.AllDay }
-	a.AllHist.Label = func(i int) string {
+	a.Ws.AllHist.Key = func(i int) any { return rows[i].Key() }
+	a.Ws.AllHist.Header = func(i int) bool { return rows[i].Kind == app.AllHeader || rows[i].Kind == app.AllDay }
+	a.Ws.AllHist.Label = func(i int) string {
 		row := rows[i]
 		switch row.Kind {
 		case app.AllDirty:
@@ -1154,12 +1154,12 @@ func allHistory(a *app.App, c *wui.Context) {
 		}
 		return row.Title
 	}
-	a.AllHist.Selected = &a.HistAllSel
+	a.Ws.AllHist.Selected = &a.Ws.HistAllSel
 	l := newListLook(a, c, 0)
 	var list wui.Element
 	toggle, dbl := -1, false // 同"当前仓库"视图：点了哪一行（rows 下标）的提交标题、有没有双击
 	l.build(c, func() {
-		list = wui.List(c, &a.AllHist, len(rows)).Grow(1).MinHeight(0).PaddingX(6).PaddingY(2).
+		list = wui.List(c, &a.Ws.AllHist, len(rows)).Grow(1).MinHeight(0).PaddingX(6).PaddingY(2).
 			Rows(func(row wui.ListRow) {
 				switch allHistRow(a, l, row, rows) {
 				case rowClick:
@@ -1176,8 +1176,8 @@ func allHistory(a *app.App, c *wui.Context) {
 		a.ToggleAllCommit(rows[toggle])
 	}
 	if list.Submitted() {
-		if rows := a.AllHistRows(); a.HistAllSel >= 0 && a.HistAllSel < len(rows) {
-			switch row := rows[a.HistAllSel]; row.Kind {
+		if rows := a.AllHistRows(); a.Ws.HistAllSel >= 0 && a.Ws.HistAllSel < len(rows) {
+			switch row := rows[a.Ws.HistAllSel]; row.Kind {
 			case app.AllFile:
 				a.OpenDiff(row.Repo, row.Repo.Hist.FileAt(row.CI, row.File), true)
 			case app.AllCommit:
@@ -1257,7 +1257,7 @@ func allHistRow(a *app.App, l *listLook, row wui.ListRow, rows []app.AllHistRow)
 					return
 				}
 				commitLine(a, c, r, cm, commitLook{sel: sel, hover: hover, all: true, repoName: prev < 0 || rows[prev].Repo != r, left: 8, lane: -1,
-					tight: histTight(a), minSubject: a.Lay.RightW * histSubjectMin})
+					tight: histTight(a), minSubject: a.W.Lay.RightW * histSubjectMin})
 			})
 		}, tail)
 	}

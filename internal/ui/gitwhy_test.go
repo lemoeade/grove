@@ -22,7 +22,7 @@ func TestGitWhyMenus(t *testing.T) {
 	repo.Git("push", "-q", "-u", "origin", "main")
 
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	a.UseRepo(r)
 	a.Exec("view.git")
 	a.RefreshRepo(r, app.WhyManual)
@@ -55,7 +55,7 @@ func TestGitWhyMenus(t *testing.T) {
 	repo.Git("push", "-q")
 	a.RefreshRepo(r, app.WhyManual)
 	wait("一致", func() bool { return uitest.Idle(r)() && r.Status.Ahead == 0 })
-	a.Toast = ""
+	a.Ws.Toast = ""
 	// 菜单画在窗口里（SetMenuPresentation），每帧重建：推送跟着状态变灰、标签里写原因，选不了
 	tt.Frame()
 	if m := menuWithWhy(t, tt, a); !slices.Contains(m, "推送（和 origin 一致）") {

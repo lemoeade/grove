@@ -83,7 +83,7 @@ func (a *App) RebaseOnto(r *Repo, b git.Branch) {
 			return
 		}
 		if behind == 0 { // 目标已经在当前分支里了：git 什么也不会做，不问
-			a.Toast = i18n.Tf("%s 已经在 %s 上面了，不用变基", cur.Name, b.Name)
+			a.Ws.Toast = i18n.Tf("%s 已经在 %s 上面了，不用变基", cur.Name, b.Name)
 			return
 		}
 		var msg string
@@ -237,7 +237,7 @@ func (a *App) refillCommit(r *Repo, msg string) {
 		return
 	}
 	a.noteCommitMsg(msg)
-	a.Toast = i18n.T("信息已复制到提交信息历史（↑）")
+	a.Ws.Toast = i18n.T("信息已复制到提交信息历史（↑）")
 }
 
 // PushForce 强制推送当前分支（git push --force-with-lease），先问：远程分支自从上次抓取后被别人推过就会被拒绝。
@@ -260,7 +260,7 @@ func (a *App) Sync(r *Repo) {
 	case Upstream(r) == "":
 		a.pushNow(r)
 	default:
-		a.RunOpThen(r, i18n.T("拉取"), func(string) { a.pushNow(r) }, PullArgs(a.Shared.Settings.PullMode)...)
+		a.RunOpThen(r, i18n.T("拉取"), func(string) { a.pushNow(r) }, PullArgs(a.W.Shared.Settings.PullMode)...)
 	}
 }
 
@@ -273,19 +273,19 @@ func (a *App) stopOp(r *Repo, label string, args ...string) {
 		switch {
 		case errors.Is(err, git.ErrCanceled):
 			a.Log(r, o.Cmd, canceledText(out, label, nil), true)
-			a.Toast = i18n.Tf("已取消：%s", label)
+			a.Ws.Toast = i18n.Tf("已取消：%s", label)
 		case err != nil && strings.Contains(out, "CONFLICT ("):
 			a.Log(r, o.Cmd, logText(out, nil), false)
-			a.Toast = i18n.Tf("%s停在了冲突上：在 Git 栏的横幅里解决后继续，或中止", label)
+			a.Ws.Toast = i18n.Tf("%s停在了冲突上：在 Git 栏的横幅里解决后继续，或中止", label)
 		case err != nil && gitDir != "" && git.ReadOngoing(gitDir) != git.NoOp:
 			a.Log(r, o.Cmd, logText(out, nil), false)
-			a.Toast = i18n.Tf("%s停下了：输出栏里有原因，在 Git 栏的横幅里继续、跳过或中止", label)
+			a.Ws.Toast = i18n.Tf("%s停下了：输出栏里有原因，在 Git 栏的横幅里继续、跳过或中止", label)
 		case err != nil:
 			a.Log(r, o.Cmd, logText(out, err), true)
 			a.Fail(i18n.Tf("%s失败", label), err)
 		default:
 			a.Log(r, o.Cmd, logText(out, nil), false)
-			a.Toast = i18n.Tf("%s完成", label)
+			a.Ws.Toast = i18n.Tf("%s完成", label)
 		}
 	}
 	a.enqueue(r, o)

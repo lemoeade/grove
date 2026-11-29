@@ -19,7 +19,7 @@ func TestTermProfileUI(t *testing.T) {
 	_, ws := testutil.TempRepo(t)
 	state := termState(t, true)
 	a, tt, wait := termUI(t, ws, state)
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	wait("git status", uitest.Idle(r))
 	readyPane(t, a, tt)
 
@@ -29,8 +29,8 @@ func TestTermProfileUI(t *testing.T) {
 	mustClick(t, st, "终端")
 	mustText(t, st, "其他配置")
 	mustClick(t, st, "添加配置")
-	if len(a.Shared.Settings.TermProfiles) != 1 {
-		t.Fatalf("添加配置后 %d 行", len(a.Shared.Settings.TermProfiles))
+	if len(a.W.Shared.Settings.TermProfiles) != 1 {
+		t.Fatalf("添加配置后 %d 行", len(a.W.Shared.Settings.TermProfiles))
 	}
 	mustText(t, st, "名字和命令都填了才用")
 	for _, f := range [][2]string{{"配置的名字", "sh-i"}, {"命令", "sh"}, {"参数", "-i"}, {"环境变量", "PROF_X=hi"}} {
@@ -39,7 +39,7 @@ func TestTermProfileUI(t *testing.T) {
 		st.Frame()
 	}
 	want := workspace.TermProfile{Name: "sh-i", Shell: "sh", Args: []string{"-i"}, Env: []string{"PROF_X=hi"}}
-	got := a.Shared.Settings.TermProfiles[0]
+	got := a.W.Shared.Settings.TermProfiles[0]
 	if got.Name != want.Name || got.Shell != want.Shell || !slices.Equal(got.Args, want.Args) || !slices.Equal(got.Env, want.Env) {
 		t.Fatalf("填好的配置 %+v", got)
 	}
@@ -68,8 +68,8 @@ func TestTermProfileUI(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if !a.Palette.Open || a.Palette.Text != ">term " {
-		t.Fatalf("⌥点「+」：面板 %v %q", a.Palette.Open, a.Palette.Text)
+	if !a.Ws.Palette.Open || a.Ws.Palette.Text != ">term " {
+		t.Fatalf("⌥点「+」：面板 %v %q", a.Ws.Palette.Open, a.Ws.Palette.Text)
 	}
 	mustText(t, tt, "默认")
 	a.ClosePalette()

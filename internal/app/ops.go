@@ -111,7 +111,7 @@ func (a *App) Discard(r *Repo, ch git.Change) {
 // 父仓库记录的那次提交；子模块里没提交的改动和未跟踪的文件不动（要丢它们得在子模块自己里，把它添加为仓库）。先问。
 func (a *App) discardSub(r *Repo, ch git.Change) {
 	if !strings.Contains(ch.Sub, "C") {
-		a.Toast = i18n.Tf("子模块 %s 检出的还是记录的提交；里面的改动要在子模块自己里丢弃（把它添加为仓库）", ch.Path)
+		a.Ws.Toast = i18n.Tf("子模块 %s 检出的还是记录的提交；里面的改动要在子模块自己里丢弃（把它添加为仓库）", ch.Path)
 		return
 	}
 	s, _ := r.Submodule(ch.Path)
@@ -147,7 +147,7 @@ func (a *App) SwitchBranch(r *Repo, b git.Branch) {
 		}
 	}
 	if b.CheckedOutElsewhere(r.Root) { // git 会拒绝：一个分支只能在一个工作树里检出（SwitchWhy 的第二条，这里说全一点）
-		a.Toast = i18n.Tf("%s 已在 %s 检出", b.Name, filepath.Base(b.Worktree))
+		a.Ws.Toast = i18n.Tf("%s 已在 %s 检出", b.Name, filepath.Base(b.Worktree))
 		return
 	}
 	if a.Blocked(SwitchWhy(r, b)) {
@@ -200,7 +200,7 @@ func (a *App) Pull(r *Repo) {
 	if a.Blocked(PullWhy(r)) {
 		return
 	}
-	a.RunOp(r, i18n.T("拉取"), PullArgs(a.Shared.Settings.PullMode)...)
+	a.RunOp(r, i18n.T("拉取"), PullArgs(a.W.Shared.Settings.PullMode)...)
 }
 
 // Push 推送当前分支；没有上游时推到 origin 并设置上游。

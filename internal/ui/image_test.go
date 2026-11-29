@@ -49,9 +49,9 @@ func TestImageZoom(t *testing.T) {
 	writePNG(t, root, "big.png", 2000, 1000, color.RGBA{0, 128, 255, 200})
 	writePNG(t, root, "small.png", 20, 10, color.RGBA{255, 0, 0, 255})
 	a, tt, wait := newUI(t, ws, termState(t, false))
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	d := a.OpenFile(r, "big.png", true)
-	a.FocusDoc = true // 像在文件树里点开的
+	a.Ws.FocusDoc = true // 像在文件树里点开的
 	wait("读好", func() bool { return d.Bitmap != nil && !d.Loading })
 	tt.Frame()
 	tt.Frame()
@@ -148,7 +148,7 @@ func TestSVGPreviewUI(t *testing.T) {
 	src := `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100"><rect width="200" height="100" fill="#3b82f6"/><circle cx="50" cy="50" r="30" fill="none" stroke="white" stroke-width="6"/><text x="100" y="60">Hi</text></svg>`
 	os.WriteFile(filepath.Join(root, "logo.svg"), []byte(src), 0o644)
 	a, tt, wait := newUI(t, ws, termState(t, false))
-	d := a.OpenFile(a.Repos[0], "logo.svg", true)
+	d := a.OpenFile(a.Ws.Repos[0], "logo.svg", true)
 	wait("读好", func() bool { return uitest.Ready(d) })
 	tt.Frame()
 	if _, ok := tt.Find(app.Tip(i18n.T("SVG 预览"), "view.markdownPreview")); !ok {
@@ -187,7 +187,7 @@ func TestImageDiffUI(t *testing.T) {
 	writePNG(t, r.Root, "logo.png", 80, 60, color.RGBA{0, 200, 0, 160})
 	writePNG(t, r.Root, "new.png", 16, 16, color.RGBA{255, 200, 0, 255})
 	a, tt, wait := newUI(t, testutil.Workspace(t, r.Root), termState(t, false))
-	repo := a.Repos[0]
+	repo := a.Ws.Repos[0]
 	a.RefreshAll(app.WhyOpen)
 	wait("读状态", uitest.AllLoaded(a))
 	a.ShowDiffFor(repo, "logo.png")
@@ -225,7 +225,7 @@ func TestHexViewUI(t *testing.T) {
 	}
 	os.WriteFile(filepath.Join(root, "blob.bin"), data, 0o644)
 	a, tt, wait := newUI(t, ws, termState(t, false))
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	b := a.OpenFile(r, "blob.bin", true)
 	wait("读好", func() bool { return uitest.Ready(b) })
 	tt.Frame()
@@ -239,7 +239,7 @@ func TestHexViewUI(t *testing.T) {
 	tt.Frame()
 	mustText(t, tt, i18n.Tf("偏移 0x%X（%s）", 17, "17"))
 	var shown []string
-	a.ShowPath = func(p string) error { shown = append(shown, p); return nil }
+	a.W.ShowPath = func(p string) error { shown = append(shown, p); return nil }
 	mustClick(t, tt, i18n.T("用默认应用打开"))
 	if len(shown) != 1 || filepath.Base(shown[0]) != "blob.bin" {
 		t.Errorf("用默认应用打开：%q", shown)

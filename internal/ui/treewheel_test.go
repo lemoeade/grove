@@ -21,7 +21,7 @@ func TestTreeWheel(t *testing.T) {
 	r.Commit("init")
 	a, tt, wait := newUI(t, testutil.Workspace(t, r.Root), "")
 	a.ShowSidebar(workspace.ModeFiles)
-	repo := a.Repos[0]
+	repo := a.Ws.Repos[0]
 	if !repo.Expanded {
 		a.ToggleRepo(repo)
 	}
@@ -29,16 +29,16 @@ func TestTreeWheel(t *testing.T) {
 	wait("文件列表", func() bool { return repo.Files.Loaded })
 	repo.Files.Reveal("internal/ui/f000.go")
 	tt.Frame()
-	a.FileSel = -1
+	a.Ws.FileSel = -1
 	tt.Frame()
-	s := a.SideScrolls[&a.FileList]
+	s := a.Ws.SideScrolls[&a.Ws.FileList]
 	if s == nil {
 		t.Fatal("文件树没有 SideScroll")
 	}
 	if s.S.MaxY <= 0 {
 		t.Fatal("文件树滚不动")
 	}
-	rowH := a.TreeRowH
+	rowH := a.Ws.TreeRowH
 	lb, ok := tt.Find("f010.go")
 	if !ok {
 		t.Fatalf("找不到 f010.go：%q", tt.Texts())
@@ -90,7 +90,7 @@ func TestTreeWheel(t *testing.T) {
 	for range 10 {
 		tt.Advance(tick)
 		rows := a.TreeRows()
-		for i, b := range a.TreeSpans {
+		for i, b := range a.Ws.TreeSpans {
 			if rows[i].Root || i%7 != 0 || b.Y < lb.Y+4*rowH {
 				continue
 			}
@@ -110,7 +110,7 @@ func TestTreeWheel(t *testing.T) {
 
 	// ListState 的 ScrollTo 在 TrackScroll 下照常（定位当前文件、吸顶栈点击跳转都走 ListState）；
 	// 到底了再往下滚不动，反过来一格，下一帧就往上走
-	a.FileList.ScrollTo(len(a.TreeRows())-1, wui.End)
+	a.Ws.FileList.ScrollTo(len(a.TreeRows())-1, wui.End)
 	for range 4 {
 		tt.Frame()
 	}
@@ -151,21 +151,21 @@ func wheelTree(t *testing.T) (*app.App, *wui.Tester, *app.SideScroll, float32, f
 	}
 	a, tt, wait := newUI(t, testutil.Workspace(t, roots...), "")
 	a.ShowSidebar(workspace.ModeFiles)
-	for _, r := range a.Repos {
+	for _, r := range a.Ws.Repos {
 		if !r.Expanded {
 			a.ToggleRepo(r)
 		}
 		a.EnsureFiles(r)
 	}
 	wait("文件列表", func() bool {
-		for _, r := range a.Repos {
+		for _, r := range a.Ws.Repos {
 			if !r.Files.Loaded {
 				return false
 			}
 		}
 		return true
 	})
-	for _, r := range a.Repos {
+	for _, r := range a.Ws.Repos {
 		for d := range 3 {
 			r.Files.Reveal(fmt.Sprintf("d%d/f%03d.go", d, d))
 		}
@@ -176,18 +176,18 @@ func wheelTree(t *testing.T) (*app.App, *wui.Tester, *app.SideScroll, float32, f
 	if !ok {
 		t.Fatalf("找不到第 6 行：%q", tt.Texts())
 	}
-	return a, tt, a.SideScrolls[&a.FileList], lb.X + lb.W/2, lb.Y + lb.H/2
+	return a, tt, a.Ws.SideScrolls[&a.Ws.FileList], lb.X + lb.W/2, lb.Y + lb.H/2
 }
 
 // 到底后往上滚：滚轮事件之后的第一帧来得多早都走得动（第一帧走不到 0.5 DIP 时列表把它拉回底上，这一格原来就丢了）。
 func TestTreeWheelLeavesEnd(t *testing.T) {
 	a, tt, s, x, y := wheelTree(t)
-	a.FileList.ScrollTo(len(a.TreeRows())-1, wui.End)
+	a.Ws.FileList.ScrollTo(len(a.TreeRows())-1, wui.End)
 	for range 4 {
 		tt.Frame()
 	}
 	for _, first := range []time.Duration{0, 200 * time.Microsecond, time.Millisecond, 3 * time.Millisecond} {
-		a.FileList.ScrollToEnd()
+		a.Ws.FileList.ScrollToEnd()
 		for range 4 {
 			tt.Frame()
 		}
@@ -199,8 +199,8 @@ func TestTreeWheelLeavesEnd(t *testing.T) {
 		tt.Advance(first)
 		tt.Frame()
 		tt.Advance(time.Second)
-		if got := end - s.S.Y; abs32(got-a.TreeRowH) > 1 {
-			t.Errorf("第一帧隔 %v：到底后往上一格走了 %.2f，要一行 %.0f", first, got, a.TreeRowH)
+		if got := end - s.S.Y; abs32(got-a.Ws.TreeRowH) > 1 {
+			t.Errorf("第一帧隔 %v：到底后往上一格走了 %.2f，要一行 %.0f", first, got, a.Ws.TreeRowH)
 		}
 	}
 }
@@ -208,7 +208,7 @@ func TestTreeWheelLeavesEnd(t *testing.T) {
 // 跳到底（上面的行还没量过）往上滚：列表量到新行时修正偏移，滑动不断，一格走满一行。
 func TestTreeWheelFullRowWhileMeasuring(t *testing.T) {
 	a, tt, s, x, y := wheelTree(t)
-	a.FileList.ScrollTo(len(a.TreeRows())-1, wui.End)
+	a.Ws.FileList.ScrollTo(len(a.TreeRows())-1, wui.End)
 	for range 4 {
 		tt.Frame()
 	}
@@ -223,11 +223,11 @@ func TestTreeWheelFullRowWhileMeasuring(t *testing.T) {
 			tt.Advance(tick)
 		}
 		// 量到仓库行时偏移还会修正几 DIP，看的是没有哪格只走了一点点
-		if got := before - s.S.Y; got < a.TreeRowH/2 {
+		if got := before - s.S.Y; got < a.Ws.TreeRowH/2 {
 			t.Fatalf("第 %d 格只走了 %.2f（%.1f -> %.1f）", i, got, before, s.S.Y)
 		}
 	}
-	if s.S.Y >= start-90*a.TreeRowH {
+	if s.S.Y >= start-90*a.Ws.TreeRowH {
 		t.Fatalf("100 格只走了 %.1f", start-s.S.Y)
 	}
 }
@@ -240,9 +240,9 @@ func TestTreeWheelYieldsToScrollTo(t *testing.T) {
 	if !s.Gliding() {
 		t.Fatal("应该在滑")
 	}
-	a.FileList.ScrollTo(100, wui.Start)
+	a.Ws.FileList.ScrollTo(100, wui.Start)
 	tt.Advance(time.Second)
-	if first, _ := a.FileList.Visible(); first < 99 || first > 101 {
+	if first, _ := a.Ws.FileList.Visible(); first < 99 || first > 101 {
 		t.Fatalf("滚到第 100 行后最上面是第 %d 行", first)
 	}
 }

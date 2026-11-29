@@ -29,23 +29,23 @@ func TestTreeMultiSelect(t *testing.T) {
 	a, tt, wait := newUI(t, ws, "")
 	trashDir := t.TempDir()
 	var trashed, revealed []string
-	a.Trash = func(p string) error {
+	a.W.Trash = func(p string) error {
 		trashed = append(trashed, p)
 		return os.Rename(p, filepath.Join(trashDir, strconv.Itoa(len(trashed))+"-"+filepath.Base(p)))
 	}
-	a.InFinder = func(p string) { revealed = append(revealed, p) }
+	a.W.InFinder = func(p string) { revealed = append(revealed, p) }
 	var copied string
-	a.Proc.CopyText = func(s string) { copied = s }
+	a.W.Proc.CopyText = func(s string) { copied = s }
 
 	a.ShowSidebar(workspace.ModeFiles)
-	for _, r := range a.Repos {
+	for _, r := range a.Ws.Repos {
 		if !r.Expanded {
 			a.ToggleRepo(r)
 		}
 		a.RefreshRepo(r, app.WhyManual)
 		a.EnsureFiles(r)
 	}
-	ra, rb, rc := a.Repos[0], a.Repos[1], a.Repos[2]
+	ra, rb, rc := a.Ws.Repos[0], a.Ws.Repos[1], a.Ws.Repos[2]
 	wait("三个仓库的文件", func() bool {
 		return uitest.AllLoaded(a)() && ra.Files.Loaded && tt.HasText("notes.md") && tt.HasText("beta.go") && tt.HasText("gamma.md")
 	})
@@ -83,13 +83,13 @@ func TestTreeMultiSelect(t *testing.T) {
 		mustRightClickRow(t, tt, name, item...)
 	}
 	treeKey := func(mods wui.Modifiers, key wui.Key) {
-		a.FocusTree = true
+		a.Ws.FocusTree = true
 		tt.Frame()
 		tt.Key(mods, key)
 		tt.Frame()
 	}
 	fileDoc := func(rel string) *docs.Doc {
-		for _, d := range a.Docs {
+		for _, d := range a.Ws.Docs {
 			if d.Kind == docs.File && d.Rel == rel {
 				return d
 			}
@@ -109,8 +109,8 @@ func TestTreeMultiSelect(t *testing.T) {
 	expect("⌘点加两行", "alpha:alpha.txt", "beta:beta.go", "gamma:gamma.md")
 	click(wui.Cmd, "beta.go")
 	expect("⌘点取消", "alpha:alpha.txt", "gamma:gamma.md")
-	if len(a.Docs) != 0 {
-		t.Fatalf("⌘点不该打开文件：%d 个标签", len(a.Docs))
+	if len(a.Ws.Docs) != 0 {
+		t.Fatalf("⌘点不该打开文件：%d 个标签", len(a.Ws.Docs))
 	}
 
 	// 右键选中的一行：菜单作用于选中的两行
@@ -129,7 +129,7 @@ func TestTreeMultiSelect(t *testing.T) {
 	menu("gamma.md", "查看 1 个文件的 diff") // gamma.md 没改过
 	wait("alpha.txt 的 diff", func() bool {
 		d := a.CurrentDoc()
-		return len(a.Docs) == 1 && d != nil && d.Kind == docs.Diff && d.Rel == "alpha.txt"
+		return len(a.Ws.Docs) == 1 && d != nil && d.Kind == docs.Diff && d.Rel == "alpha.txt"
 	})
 	// 右键没选中的一行：菜单只对它，原来的多选留着（VS Code 也这样）
 	before := chosen()
@@ -142,18 +142,18 @@ func TestTreeMultiSelect(t *testing.T) {
 	}
 	// 用默认应用打开：经 a.ShowPath（不真的打开），打不开的是应用自己的提示
 	var shown []string
-	a.ShowPath = func(p string) error { shown = append(shown, p); return nil }
+	a.W.ShowPath = func(p string) error { shown = append(shown, p); return nil }
 	menu("notes.md", "更多", "用默认应用打开")
 	if want := []string{filepath.Join(ra.Root, "notes.md")}; !slices.Equal(shown, want) {
 		t.Fatalf("用默认应用打开了 %q", shown)
 	}
-	a.ShowPath = func(string) error { return errors.New("没有能打开它的应用") }
+	a.W.ShowPath = func(string) error { return errors.New("没有能打开它的应用") }
 	menu("notes.md", "更多", "用默认应用打开")
-	if !a.AlertOpen || a.AlertTitle != "打不开文件" {
-		t.Fatalf("打不开：alert=%v %q", a.AlertOpen, a.AlertTitle)
+	if !a.W.AlertOpen || a.W.AlertTitle != "打不开文件" {
+		t.Fatalf("打不开：alert=%v %q", a.W.AlertOpen, a.W.AlertTitle)
 	}
-	a.AlertOpen = false
-	if len(a.Docs) != 0 {
+	a.W.AlertOpen = false
+	if len(a.Ws.Docs) != 0 {
 		t.Fatal("右键不该预览")
 	}
 
@@ -167,7 +167,7 @@ func TestTreeMultiSelect(t *testing.T) {
 		return d1 != nil && d2 != nil && d1.Pinned && d2.Pinned
 	})
 	treeKey(0, wui.KeyF2)
-	if a.Edit != nil {
+	if a.Ws.Edit != nil {
 		t.Fatal("选了两项时 F2 不该重命名")
 	}
 
@@ -176,8 +176,8 @@ func TestTreeMultiSelect(t *testing.T) {
 	click(wui.Shift, "beta.go")
 	expect("⇧点一段", "alpha:notes.md", "beta:", "beta:beta.go")
 	treeKey(wui.Cmd, wui.KeyBackspace)
-	if a.Confirm != nil {
-		t.Fatalf("选中有仓库行时不该问：%q", a.Confirm.Title)
+	if a.Ws.Confirm != nil {
+		t.Fatalf("选中有仓库行时不该问：%q", a.Ws.Confirm.Title)
 	}
 
 	// 新建文件放在光标那行（最后点的）的目录
@@ -185,7 +185,7 @@ func TestTreeMultiSelect(t *testing.T) {
 	click(wui.Cmd, "x.md")
 	expect("beta.go 加 x.md", "alpha:docs/x.md", "beta:beta.go")
 	treeKey(wui.Cmd, wui.KeyN)
-	if e := a.Edit; e == nil || e.Repo != ra || e.Dir != "docs" {
+	if e := a.Ws.Edit; e == nil || e.Repo != ra || e.Dir != "docs" {
 		t.Fatalf("⌘N 应该建在 alpha 的 docs 里：%+v", e)
 	}
 	a.CancelEdit()
@@ -193,7 +193,7 @@ func TestTreeMultiSelect(t *testing.T) {
 	// ⌘⌫：只问一次；docs 和它里面的 x.md、y.md 只移 docs。
 	// 取消新建之后选着的是 docs：单击它是它自己接的（列表不知道），收起它；列表的锚点还在 x.md 上、收起之后没了，
 	// ⇧点要从 docs 选起（TreeListChanged）
-	if !a.FileChosen.Has(app.FileKey{Root: ra.Root, Path: "docs"}) {
+	if !a.Ws.FileChosen.Has(app.FileKey{Root: ra.Root, Path: "docs"}) {
 		t.Fatalf("取消新建之后该选着 docs：%q", chosen())
 	}
 	click(0, "docs")
@@ -244,7 +244,7 @@ func TestTreeMultiSelect(t *testing.T) {
 
 	// 移除仓库：选中清掉
 	a.RemoveRepo(rb)
-	if a.FileChosen.Len() != 0 {
-		t.Fatalf("移除仓库后还选着 %d 行", a.FileChosen.Len())
+	if a.Ws.FileChosen.Len() != 0 {
+		t.Fatalf("移除仓库后还选着 %d 行", a.Ws.FileChosen.Len())
 	}
 }

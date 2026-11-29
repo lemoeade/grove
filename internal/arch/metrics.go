@@ -5,6 +5,7 @@ import (
 	"go/constant"
 	"go/token"
 	"go/types"
+	"os"
 	"sort"
 	"strings"
 )
@@ -46,6 +47,8 @@ var Metrics = []Metric{
 	{"gen-fields", "app / docs / files 里手写的代际计数字段（名字以 gen / seq 结尾、有地方 ++ / += 的整数字段；只存一份副本的不算）", genFields},
 	{"pkg-vars/app", "internal/app 的包级 var", pkgVars("internal/app")},
 	{"pkg-vars/ui", "internal/ui 的包级 var", pkgVars("internal/ui")},
+	{"pkg-vars-written/app", "app 里在 init 以外被写的包级变量（可变全局，阶段 2 的退出条件看它）", pkgVarsWritten("internal/app")},
+	{"pkg-vars-written/ui", "ui 里（连同包内测试）在 init 以外被写的包级变量", pkgVarsWritten("internal/ui")},
 	{"ui/app-param-funcs", "internal/ui 里参数有 *app.App 的函数和方法", uiAppParamFuncs},
 	{"ui/state-writes", "internal/ui 写 app / docs 包里声明的字段（赋值、++/--、取地址；链上任一段都算）", uiStateWrites},
 	{"kind-files", "app / ui 里用到 docs.Kind（类型或常量）的文件数", kindFiles},
@@ -57,6 +60,7 @@ var Metrics = []Metric{
 	{"ui/resting-calls", "restingEditor / restingDiff 的调用点", restingCalls},
 	{"env-fallbacks", "WORKBENCH_GED / WORKBENCH_GMD / WORKBENCH_GED_EDITOR 回退开关的字符串字面量", envFallbacks},
 	{"inversions", "反向依赖：docs→ged/gmd/mygo ui，search→docs，workspace→lsp", inversions},
+	{"app/embeds", "App 的嵌入字段数（靠提升用 Window / Workspace 的字段；拆掉后为 0）", appEmbeds},
 	{"uitest/app-field-refs", "ui 测试直接读写 app 包里声明的字段的次数（迁到 uitest 驱动后降）", uiTestFieldRefs(appPath)},
 	{"uitest/docs-field-refs", "ui 测试直接读写 docs 包里声明的字段的次数", uiTestFieldRefs(Module + "/internal/docs")},
 }
@@ -232,6 +236,70 @@ func pkgVars(pkg string) func(p *Program) int {
 			}
 		})
 		return n
+	}
+}
+
+// pkgVarsWritten 是 pkg 里在 init 以外被写的包级变量（赋值、++/--、取地址）：真正的可变全局。只读的表、正则、
+// 一次算好的默认值不算。写在包内测试里的（换掉接缝）也算，测试要是装进来了的话。ARCH_DEBUG=1 时列出是哪些。
+func pkgVarsWritten(pkg string) func(p *Program) int {
+	return func(p *Program) int {
+		pk := p.Pkgs[pkg]
+		scope := pk.Types.Scope()
+		written := map[types.Object]bool{}
+		mark := func(e ast.Expr) {
+			for {
+				switch x := e.(type) {
+				case *ast.ParenExpr:
+					e = x.X
+					continue
+				case *ast.IndexExpr:
+					e = x.X
+					continue
+				case *ast.SelectorExpr:
+					if _, ok := pk.Info.Selections[x]; ok {
+						e = x.X
+						continue
+					}
+				case *ast.StarExpr:
+					e = x.X
+					continue
+				case *ast.Ident:
+					if o, ok := pk.Info.Uses[x].(*types.Var); ok && o.Parent() == scope {
+						written[o] = true
+					}
+				}
+				return
+			}
+		}
+		for _, f := range pk.Files {
+			for _, d := range f.Decls {
+				fd, ok := d.(*ast.FuncDecl)
+				if !ok || fd.Body == nil || fd.Recv == nil && fd.Name.Name == "init" {
+					continue
+				}
+				ast.Inspect(fd.Body, func(x ast.Node) bool {
+					switch s := x.(type) {
+					case *ast.AssignStmt:
+						for _, l := range s.Lhs {
+							mark(l)
+						}
+					case *ast.IncDecStmt:
+						mark(s.X)
+					case *ast.UnaryExpr:
+						if s.Op == token.AND {
+							mark(s.X)
+						}
+					}
+					return true
+				})
+			}
+		}
+		if os.Getenv("ARCH_DEBUG") != "" {
+			for o := range written {
+				println(pkg, o.Name(), p.Fset.Position(o.Pos()).String())
+			}
+		}
+		return len(written)
 	}
 }
 
@@ -529,6 +597,29 @@ func seam(s *types.Selection) bool {
 	return isProc(s.Recv()) || isProc(s.Obj().Type())
 }
 
+// appPart 说 s 是不是 App 的 W / Ws：那只是写明走哪一份（窗口的还是工作区的），不算读写字段，
+// 算的是后面那一跳。
+func appPart(s *types.Selection) bool {
+	t := s.Recv()
+	if pt, ok := t.(*types.Pointer); ok {
+		t = pt.Elem()
+	}
+	n, ok := t.(*types.Named)
+	return ok && n.Obj().Name() == "App" && objPkg(n.Obj()) == appPath && (s.Obj().Name() == "W" || s.Obj().Name() == "Ws")
+}
+
+// appEmbeds 是 App 的嵌入字段数：阶段 2 的嵌入（字段靠提升）拆掉以后为 0，用的地方写明 a.W / a.Ws。
+func appEmbeds(p *Program) int {
+	st := named(p, "internal/app", "App").Underlying().(*types.Struct)
+	n := 0
+	for i := range st.NumFields() {
+		if st.Field(i).Embedded() {
+			n++
+		}
+	}
+	return n
+}
+
 func uiTestFieldRefs(declPkg string) func(p *Program) int {
 	return func(p *Program) int {
 		pk := p.Pkgs["internal/ui"]
@@ -539,7 +630,7 @@ func uiTestFieldRefs(declPkg string) func(p *Program) int {
 			}
 			ast.Inspect(f, func(x ast.Node) bool {
 				if sel, ok := x.(*ast.SelectorExpr); ok {
-					if s, ok := pk.Info.Selections[sel]; ok && s.Kind() == types.FieldVal && objPkg(s.Obj()) == declPkg && !seam(s) {
+					if s, ok := pk.Info.Selections[sel]; ok && s.Kind() == types.FieldVal && objPkg(s.Obj()) == declPkg && !seam(s) && !appPart(s) {
 						n++
 					}
 				}

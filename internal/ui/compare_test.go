@@ -25,9 +25,9 @@ func TestCompareMenu(t *testing.T) {
 	r0.Commit("初始")
 	a, tt, wait := newUI(t, testutil.Workspace(t, r0.Root), "")
 	clip := ""
-	a.Proc.ReadClipboard = func() string { return clip }
+	a.W.Proc.ReadClipboard = func() string { return clip }
 	a.ShowSidebar(workspace.ModeFiles)
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	if !r.Expanded {
 		a.ToggleRepo(r)
 	}
@@ -55,8 +55,8 @@ func TestCompareMenu(t *testing.T) {
 		t.Fatalf("没选过时的菜单 %q", m)
 	}
 	mustRightClickRow(t, tt, "a.go", "更多", "与剪贴板比较")
-	if !tt.HasText("剪贴板是空的") || len(a.Docs) != 0 {
-		t.Errorf("剪贴板空着：toast %q，标签 %d", a.Toast, len(a.Docs))
+	if !tt.HasText("剪贴板是空的") || len(a.Ws.Docs) != 0 {
+		t.Errorf("剪贴板空着：toast %q，标签 %d", a.Ws.Toast, len(a.Ws.Docs))
 	}
 	mustRightClickRow(t, tt, "a.go", "更多", "选择以进行比较")
 	if a.CompareSelName() != "a.go" {

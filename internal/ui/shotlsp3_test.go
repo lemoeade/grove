@@ -46,7 +46,7 @@ func TestScreenshotLSPWrite(t *testing.T) {
 func shotLSPWrite(t *testing.T, dir, lang string, dark bool) {
 	a, tt, wait, d, _, _ := refactorUI(t)
 	if lang == "en" {
-		a.Shared.Settings.Lang = "en"
+		a.W.Shared.Settings.Lang = "en"
 	}
 	a.ApplySettings()
 	tt.SetLocale(i18n.Locale())
@@ -61,12 +61,12 @@ func shotLSPWrite(t *testing.T, dir, lang string, dark bool) {
 	// F2 的输入框
 	uitest.Select(d, at, at)
 	a.Exec("editor.rename")
-	wait("问新名字", func() bool { tt.Frame(); return a.Palette.Open && a.Palette.Mode() == app.PaletteRename })
+	wait("问新名字", func() bool { tt.Frame(); return a.Ws.Palette.Open && a.Ws.Palette.Mode() == app.PaletteRename })
 	wait("没改的名字灰着", func() bool { tt.Frame(); return shown(tt, i18n.T("和原来的名字一样")) })
 	paletteShot(t, tt, dir, "lsp-rename-"+lang+"-"+theme+".png")
 
 	// 预览
-	a.Palette.Text = "Common"
+	a.Ws.Palette.Text = "Common"
 	a.UpdatePalette()
 	a.AcceptPalette(0)
 	wait("预览", func() bool {
@@ -98,11 +98,11 @@ func shotLSPWrite(t *testing.T, dir, lang string, dark bool) {
 		tt.Frame()
 
 		// 再改一次、应用：搜索页的摘要行出现“撤销上次重构”
-		a.OpenFile(a.Repos[0], "main.go", true)
+		a.OpenFile(a.Ws.Repos[0], "main.go", true)
 		uitest.Select(d, at, at)
 		a.Exec("editor.rename")
-		wait("问新名字", func() bool { tt.Frame(); return a.Palette.Open && a.Palette.Mode() == app.PaletteRename })
-		a.Palette.Text = "Common"
+		wait("问新名字", func() bool { tt.Frame(); return a.Ws.Palette.Open && a.Ws.Palette.Mode() == app.PaletteRename })
+		a.Ws.Palette.Text = "Common"
 		a.UpdatePalette()
 		a.AcceptPalette(0)
 		wait("预览", func() bool {
@@ -121,13 +121,13 @@ func shotLSPWrite(t *testing.T, dir, lang string, dark bool) {
 	tt.Frame()
 
 	// ⌘. 的代码操作列表
-	a.OpenFile(a.Repos[0], "main.go", true)
+	a.OpenFile(a.Ws.Repos[0], "main.go", true)
 	bad := strings.Index(uitest.Text(d), "BAD") + 1
 	uitest.Select(d, bad, bad)
 	a.Exec("editor.codeAction")
 	wait("代码操作列表", func() bool {
 		tt.Frame()
-		return a.Palette.Open && a.Palette.Mode() == app.PaletteCodeAction && shown(tt, lsptest.DisabledReason)
+		return a.Ws.Palette.Open && a.Ws.Palette.Mode() == app.PaletteCodeAction && shown(tt, lsptest.DisabledReason)
 	})
 	paletteShot(t, tt, dir, "lsp-actions-"+lang+"-"+theme+".png")
 	a.ClosePalette()

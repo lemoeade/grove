@@ -63,10 +63,10 @@ func TestMarkdownPreview(t *testing.T) {
 	stateDir := t.TempDir()
 	a, tt, wait := newUI(t, ws, stateDir)
 	var opened []string
-	a.OpenURL = func(u string) error { opened = append(opened, u); return nil }
-	r := a.Repos[0]
+	a.W.OpenURL = func(u string) error { opened = append(opened, u); return nil }
+	r := a.Ws.Repos[0]
 	a.OpenFile(r, "docs/guide.md", true)
-	a.FocusDoc = true
+	a.Ws.FocusDoc = true
 	wait("打开 guide.md", func() bool { return tt.Focused("编辑 guide.md") })
 	guide := a.CurrentDoc()
 	mustText(t, tt, "空格 2") // 状态栏里的缩进（按语言：Markdown 是 2 个空格）
@@ -106,8 +106,8 @@ func TestMarkdownPreview(t *testing.T) {
 	wait("找不到的提示", func() bool { return tt.HasText("找不到 nope.md") })
 	mustClick(t, tt, "奇怪的")
 	wait("协议的提示", func() bool { return tt.HasText("不打开 vscode: 链接") })
-	if len(opened) != 1 || len(a.Docs) != 1 {
-		t.Fatalf("不该开：网址 %q，标签 %d", opened, len(a.Docs))
+	if len(opened) != 1 || len(a.Ws.Docs) != 1 {
+		t.Fatalf("不该开：网址 %q，标签 %d", opened, len(a.Ws.Docs))
 	}
 
 	// 相对路径的 Markdown：开成预览，滚到 #第二节
@@ -118,7 +118,7 @@ func TestMarkdownPreview(t *testing.T) {
 	})
 
 	// 带行号的文件：编辑器里跳过去
-	a.SelectDoc(slices.Index(a.Docs, guide))
+	a.SelectDoc(slices.Index(a.Ws.Docs, guide))
 	wait("回到 guide 的预览", func() bool { return tt.HasText("单元格二") })
 	toTop(tt, wait, "代码")
 	mustClick(t, tt, "代码")
@@ -143,14 +143,14 @@ func TestMarkdownPreview(t *testing.T) {
 	if !slices.Equal(previews, []string{"guide.md", "other.md"}) {
 		t.Fatalf("存下来的预览 %q", previews)
 	}
-	a.SelectDoc(slices.Index(a.Docs, guide))
+	a.SelectDoc(slices.Index(a.Ws.Docs, guide))
 	wait("guide 的预览", func() bool { return tt.HasText("单元格二") })
 	tt.Key(wui.Shift|wui.Cmd, wui.KeyV)
 	wait("回到源码", func() bool { return !guide.Preview && tt.Focused("编辑 guide.md") })
 	if a.Exec("view.markdownPreview"); !guide.Preview {
 		t.Fatal("命令没切")
 	}
-	a.SelectDoc(slices.IndexFunc(a.Docs, func(d *docs.Doc) bool { return d.Rel == "a.txt" }))
+	a.SelectDoc(slices.IndexFunc(a.Ws.Docs, func(d *docs.Doc) bool { return d.Rel == "a.txt" }))
 	tt.Frame()
 	if a.CanRun(app.Find("view.markdownPreview")) {
 		t.Fatal("不是 Markdown 也能预览")
@@ -166,11 +166,11 @@ func TestEditorDisplayOptions(t *testing.T) {
 	}
 	stateDir := t.TempDir()
 	a, tt, wait := newUI(t, ws, stateDir)
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	open := func(name string) *docs.Doc {
 		t.Helper()
 		a.OpenFile(r, name, true)
-		a.FocusDoc = true
+		a.Ws.FocusDoc = true
 		wait("打开 "+name, func() bool { return tt.Focused("编辑 " + name) })
 		return a.CurrentDoc()
 	}
@@ -186,8 +186,8 @@ func TestEditorDisplayOptions(t *testing.T) {
 	if uitest.Text(d) != txt {
 		t.Fatal("⌥Z 往文件里打了字")
 	}
-	if a.Shared.Settings.Wrap != "" {
-		t.Fatalf("⌥Z 改了设置：%q", a.Shared.Settings.Wrap)
+	if a.W.Shared.Settings.Wrap != "" {
+		t.Fatalf("⌥Z 改了设置：%q", a.W.Shared.Settings.Wrap)
 	}
 
 	g := open("main.go")
@@ -201,14 +201,14 @@ func TestEditorDisplayOptions(t *testing.T) {
 	}
 
 	// 设置改成都不换：按过 ⌥Z 的照它自己的；main.go 再按一次和设置一样了，又跟着设置
-	a.Shared.Settings.Wrap = "off"
+	a.W.Shared.Settings.Wrap = "off"
 	tt.Frame()
 	if !g.St.SoftWrap || d.St.SoftWrap {
 		t.Fatalf("设置关：main.go %v a.txt %v", g.St.SoftWrap, d.St.SoftWrap)
 	}
 	tt.Key(wui.Alt, wui.KeyZ)
 	wait("main.go 关软换行", func() bool { return !g.St.SoftWrap })
-	a.Shared.Settings.Wrap = "all"
+	a.W.Shared.Settings.Wrap = "all"
 	tt.Frame()
 	if !g.St.SoftWrap || d.St.SoftWrap {
 		t.Fatalf("设置所有文件：main.go %v（该跟着设置）a.txt %v（按过 ⌥Z 关的）", g.St.SoftWrap, d.St.SoftWrap)
@@ -230,7 +230,7 @@ func TestEditorDisplayOptions(t *testing.T) {
 
 	// 缩进：纯文本按语言是 4 个空格；设置里改成 8 个空格，状态栏和编辑器马上跟上
 	mustText(t, tt, "空格 4")
-	a.Shared.Settings.Indent = "8"
+	a.W.Shared.Settings.Indent = "8"
 	tt.Frame()
 	mustText(t, tt, "空格 8")
 	if d.St.TabSize != 8 || d.St.Indent != text.IndentSpaces {

@@ -42,8 +42,8 @@ func TestFilesExclude(t *testing.T) {
 	ws := filepath.Join(t.TempDir(), "ex.code-workspace")
 	excludeWs(t, ws, r0.Root, map[string]any{"**/node_modules": true, "build": true, "src": false, "**/*.go": map[string]string{"when": "$(basename).ts"}})
 	a, wait := newTestApp(t, ws)
-	a.Shared.Settings.Exclude, a.excludeOn = "**/tmp, ", "**/tmp, "
-	r := a.Repos[0]
+	a.W.Shared.Settings.Exclude, a.Ws.excludeOn = "**/tmp, ", "**/tmp, "
+	r := a.Ws.Repos[0]
 	want := []string{".gitignore", ".vscode/settings.json", "logs/y.log", "src/a.go", "web/build/k.go"}
 	found := func(q search.Query) []string {
 		t.Helper()
@@ -82,10 +82,10 @@ func TestFilesExclude(t *testing.T) {
 		t.Errorf("连被忽略的一起搜到 %q", got)
 	}
 
-	old := a.Proc.ExcludeDelay
-	a.Proc.ExcludeDelay = 0
-	t.Cleanup(func() { a.Proc.ExcludeDelay = old })
-	a.Shared.Settings.Exclude = ""
+	old := a.W.Proc.ExcludeDelay
+	a.W.Proc.ExcludeDelay = 0
+	t.Cleanup(func() { a.W.Proc.ExcludeDelay = old })
+	a.W.Shared.Settings.Exclude = ""
 	a.SettingsChanged()
 	wait("设置改了重读", func() bool { return hasFile(r, "src/tmp/t.go") })
 
@@ -111,11 +111,11 @@ func TestExcludeIncremental(t *testing.T) {
 	ws := filepath.Join(t.TempDir(), "exinc.code-workspace")
 	excludeWs(t, ws, r0.Root, map[string]any{"**/node_modules": true})
 	a, wait := newTestApp(t, ws)
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	var calls atomic.Int32
-	old := a.Proc.LsFiles
-	a.Proc.LsFiles = func(ctx context.Context, root string) (git.Listing, error) { calls.Add(1); return old(ctx, root) }
-	t.Cleanup(func() { a.Proc.LsFiles = old })
+	old := a.W.Proc.LsFiles
+	a.W.Proc.LsFiles = func(ctx context.Context, root string) (git.Listing, error) { calls.Add(1); return old(ctx, root) }
+	t.Cleanup(func() { a.W.Proc.LsFiles = old })
 	a.RefreshRepo(r, WhyManual)
 	a.EnsureFiles(r)
 	wait("读文件树", func() bool { return idle(r)() && hasFile(r, "src/a.go") })

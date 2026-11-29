@@ -29,7 +29,7 @@ func TestPlainFolder(t *testing.T) {
 	a, wait := newTestApp(t, ws)
 	defer a.Close()
 	a.Start()
-	gr, r := a.Repos[0], a.Repos[1]
+	gr, r := a.Ws.Repos[0], a.Ws.Repos[1]
 	wait("两个都读完", func() bool { return idle(gr)() && idle(r)() && r.Watching() && gr.Watching() })
 	if !r.Plain || r.Err != nil || gr.Plain || r.Status.Count != 0 || r.Branches != nil {
 		t.Fatalf("plain=%v err=%v 仓库 plain=%v status=%+v", r.Plain, r.Err, gr.Plain, r.Status)
@@ -77,8 +77,8 @@ func TestPlainFolder(t *testing.T) {
 		}
 	}
 	a.RunCommand(r, "git status")
-	if a.Toast != "当前文件夹不是 Git 仓库" || r.Running() != nil || len(r.Queue) != 0 {
-		t.Errorf("git status：toast %q", a.Toast)
+	if a.Ws.Toast != "当前文件夹不是 Git 仓库" || r.Running() != nil || len(r.Queue) != 0 {
+		t.Errorf("git status：toast %q", a.Ws.Toast)
 	}
 	a.UseRepo(gr)
 	if !a.CanRun(Find("git.newBranch")) { // 抓取要有远程（FetchWhy），这里看新建分支
@@ -86,17 +86,17 @@ func TestPlainFolder(t *testing.T) {
 	}
 
 	// 搜索：普通文件夹也搜（列目录）
-	a.Search.Query.Text = "needle"
+	a.Ws.Search.Query.Text = "needle"
 	a.SearchNow()
-	wait("搜完", func() bool { return !a.Search.Running })
+	wait("搜完", func() bool { return !a.Ws.Search.Running })
 	var hits []string
-	for _, m := range a.Search.Res.Matches {
+	for _, m := range a.Ws.Search.Res.Matches {
 		if m.Root == r.Root {
 			hits = append(hits, m.Path)
 		}
 	}
-	if a.Search.Res.Err != nil || !slices.Equal(hits, []string{"a.txt", "sub/b.go"}) {
-		t.Errorf("搜到 %v（%v）", hits, a.Search.Res.Err)
+	if a.Ws.Search.Res.Err != nil || !slices.Equal(hits, []string{"a.txt", "sub/b.go"}) {
+		t.Errorf("搜到 %v（%v）", hits, a.Ws.Search.Res.Err)
 	}
 
 	// 监听：新建的文件进文件树
@@ -137,7 +137,7 @@ func TestPlainDotDirs(t *testing.T) {
 	a, wait := newTestApp(t, ws)
 	defer a.Close()
 	a.Start()
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	wait("读完", func() bool { return idle(r)() && r.Watching() })
 	if !r.Plain {
 		t.Fatal("不是普通文件夹")
@@ -178,7 +178,7 @@ func TestPlainDotDirs(t *testing.T) {
 	}
 
 	// ⌘P：搜不到 .venv 里的
-	p := &a.Palette
+	p := &a.Ws.Palette
 	a.OpenPalette("pyvenv")
 	a.UpdatePalette()
 	if got := itemTexts(p.Items); slices.ContainsFunc(got, func(s string) bool { return strings.Contains(s, "pyvenv") }) {

@@ -120,7 +120,7 @@ func (r *Repo) WtTracked() bool { return r.ShowWts() && (r.WtOpen || r.wtAuto) }
 // SyncWtAuto 每帧画 Git 栏前对一次各仓库的 wtAuto：有工作树在等你、在跑或可合并就接着算状态（组不展开）；
 // 刚开始算时懒算各工作树的状态、盯着它们的目录（和点开一样），不用再算了就停掉监听。
 func (a *App) SyncWtAuto() {
-	for _, r := range a.Repos {
+	for _, r := range a.Ws.Repos {
 		was := r.WtTracked()
 		if len(r.Worktrees) == 0 || !r.ShowWts() {
 			r.wtAuto = false
@@ -152,18 +152,18 @@ type WtExpand struct {
 
 // WtExpanded 是 Git 栏里展开着的是仓库 r 的工作树 w。
 func (a *App) WtExpanded(r *Repo, w Worktree) bool {
-	return a.WtExp != nil && a.WtExp.Repo == r && a.WtExp.Path == w.Path
+	return a.Ws.WtExp != nil && a.Ws.WtExp.Repo == r && a.Ws.WtExp.Path == w.Path
 }
 
 // ExpandWorktree 展开 Git 栏里的工作树 w（收起别的），在后台读它比主分支多出的改动（main...分支，只读）。
 // 主工作树、bare、目录没了的、没有 HEAD 的只展开不读。
 func (a *App) ExpandWorktree(r *Repo, w Worktree) {
 	base := wtBase(r)
-	if a.WtExpanded(r, w) && a.WtExp.Head == w.Head && a.WtExp.Base == base {
+	if a.WtExpanded(r, w) && a.Ws.WtExp.Head == w.Head && a.Ws.WtExp.Base == base {
 		return
 	}
 	x := &WtExpand{Repo: r, Path: w.Path, Head: w.Head, Base: base}
-	a.WtExp = x
+	a.Ws.WtExp = x
 	if w.Main || w.Bare || w.Prunable || w.Head == "" || base == "" {
 		return
 	}
@@ -177,7 +177,7 @@ func (a *App) ExpandWorktree(r *Repo, w Worktree) {
 		_, fs, n, err := git.BranchFiles(ctx, root, base, w.Head)
 		return branchFiles{fs, n}, err
 	}, func(b branchFiles, err error) {
-		if a.WtExp != x || r.gone() { // scope 取消（仓库移除了）也在这里返回
+		if a.Ws.WtExp != x || r.gone() { // scope 取消（仓库移除了）也在这里返回
 			return
 		}
 		fs, n := b.fs, b.n
@@ -191,7 +191,7 @@ func (a *App) ExpandWorktree(r *Repo, w Worktree) {
 // ToggleWorktree 展开 / 收起工作树 w（回车、点已经展开的那行）。
 func (a *App) ToggleWorktree(r *Repo, w Worktree) {
 	if a.WtExpanded(r, w) {
-		a.WtExp = nil
+		a.Ws.WtExp = nil
 		return
 	}
 	a.ExpandWorktree(r, w)
@@ -200,7 +200,7 @@ func (a *App) ToggleWorktree(r *Repo, w Worktree) {
 // ReviewWorktree 是"审查"：展开工作树 w，在主区开它比主分支多出的第一个文件的 Diff（main...分支）；还在读就读完再开。
 func (a *App) ReviewWorktree(r *Repo, w Worktree) {
 	a.ExpandWorktree(r, w)
-	x := a.WtExp
+	x := a.Ws.WtExp
 	if x.Loading {
 		x.review = true
 		return
@@ -255,11 +255,11 @@ type NeedYou struct {
 // 可合并要知道领先几个，只有算过状态的（组展开过，或收着但 WtTracked）才认得出。
 // 设置里没开"在 Git 栏显示工作树"时是空的（条不出现）。
 func (a *App) NeedsYou() []NeedYou {
-	if !a.Shared.Settings.ShowWorktrees {
+	if !a.W.Shared.Settings.ShowWorktrees {
 		return nil
 	}
 	var wait, merge []NeedYou
-	for _, r := range a.Repos {
+	for _, r := range a.Ws.Repos {
 		for _, w := range a.SortedWorktrees(r) {
 			switch s := a.WtState(r, w); s {
 			case WtWaiting:
@@ -278,7 +278,9 @@ func (a *App) StepNeedsYou(d int) {
 	if len(ns) == 0 {
 		return
 	}
-	i := slices.IndexFunc(ns, func(n NeedYou) bool { return a.WtExp != nil && a.WtExp.Repo == n.Repo && a.WtExp.Path == n.Wt.Path })
+	i := slices.IndexFunc(ns, func(n NeedYou) bool {
+		return a.Ws.WtExp != nil && a.Ws.WtExp.Repo == n.Repo && a.Ws.WtExp.Path == n.Wt.Path
+	})
 	switch {
 	case i < 0 && d < 0:
 		i = len(ns) - 1
@@ -308,10 +310,10 @@ func (a *App) GoToWorktree(r *Repo, w Worktree) {
 	if i < 0 {
 		return
 	}
-	a.GitSel, a.gitPrev = i, i
+	a.Ws.GitSel, a.Ws.gitPrev = i, i
 	a.chooseGit(rows, i)
-	a.gitWt, a.gitWtDoc = w.Path, a.CurrentDoc()
-	a.ChangeList.ScrollTo(i, ui.Center)
+	a.Ws.gitWt, a.Ws.gitWtDoc = w.Path, a.CurrentDoc()
+	a.Ws.ChangeList.ScrollTo(i, ui.Center)
 	a.UseRepo(r)
 }
 
@@ -336,15 +338,15 @@ func (a *App) Now() time.Time { return a.now() }
 // 关掉工作树时收起展开着的工作树、右栏不再看工作树的历史、扔掉算好的状态、停掉各工作树目录的监听；
 // 打开时按会话里的 WtOpen 恢复各仓库的展开，展开着的重算状态、接上监听。选中落在没了的行上的跟着清掉（syncChangeSel）。
 func (a *App) syncShownGroups() {
-	s := &a.Shared.Settings
-	wt, st := s.ShowWorktrees != a.wtShowOn, s.ShowStashes != a.stashShowOn
-	a.wtShowOn, a.stashShowOn = s.ShowWorktrees, s.ShowStashes
+	s := &a.W.Shared.Settings
+	wt, st := s.ShowWorktrees != a.Ws.wtShowOn, s.ShowStashes != a.Ws.stashShowOn
+	a.Ws.wtShowOn, a.Ws.stashShowOn = s.ShowWorktrees, s.ShowStashes
 	if wt {
 		if !s.ShowWorktrees {
-			a.WtExp = nil
+			a.Ws.WtExp = nil
 			a.clearRefHistories(nil)
 		}
-		for _, r := range a.Repos {
+		for _, r := range a.Ws.Repos {
 			switch {
 			case !s.ShowWorktrees:
 				r.wtAuto, r.WtInfo, r.WtLoading = false, nil, false

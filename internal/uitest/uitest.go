@@ -55,11 +55,11 @@ func Start(t testing.TB, ws, stateDir string, build func(a *app.App) func(*wui.C
 		live.Unlock()
 	})
 	q := testutil.NewQueue()
-	a.Update = q.Post
-	a.OpenURL = func(string) error { return nil }
-	a.ShowPath = func(string) error { return nil }
-	a.InFinder = func(string) {}
-	a.Preview = func(string) error { return nil }
+	a.W.Update = q.Post
+	a.W.OpenURL = func(string) error { return nil }
+	a.W.ShowPath = func(string) error { return nil }
+	a.W.InFinder = func(string) {}
+	a.W.Preview = func(string) error { return nil }
 	t.Cleanup(a.Close)
 	tt := wui.NewTester(build(a), 1440, 880)
 	tt.SetLocale(i18n.Locale())
@@ -79,7 +79,7 @@ func FlushDir(dir string) {
 	l := slices.Clone(live.l)
 	live.Unlock()
 	for _, a := range l {
-		if a.StateDir == dir {
+		if a.W.StateDir == dir {
 			a.Flush()
 		}
 	}
@@ -123,7 +123,7 @@ func (d *Driver) SetSettings(fn func(s *workspace.Settings)) { SetSettings(d.A, 
 // AllLoaded 是所有仓库都读完了状态。
 func AllLoaded(a *app.App) func() bool {
 	return func() bool {
-		for _, r := range a.Repos {
+		for _, r := range a.Ws.Repos {
 			if !r.Loaded || r.Loading {
 				return false
 			}
@@ -139,7 +139,7 @@ func Idle(r *app.Repo) func() bool {
 
 // SetSettings 改设置，和在设置窗口里改一样走 SettingsChanged。
 func SetSettings(a *app.App, fn func(s *workspace.Settings)) {
-	fn(&a.Shared.Settings)
+	fn(&a.W.Shared.Settings)
 	a.SettingsChanged()
 }
 
@@ -164,37 +164,37 @@ func Selected(d *docs.Doc) string { return d.St.SelectedText() }
 // --- 窗口布局：在 a.Lay（workspace.Panels，归窗口）里 ---
 
 // BottomBar 是底栏（终端、输出）开着没有。
-func BottomBar(a *app.App) bool { return a.Lay.BottomBar }
+func BottomBar(a *app.App) bool { return a.W.Lay.BottomBar }
 
 // SetBottomBar 开关底栏（直接改状态，不走命令；要测命令的用 a.Exec）。
-func SetBottomBar(a *app.App, on bool) { a.Lay.BottomBar = on }
+func SetBottomBar(a *app.App, on bool) { a.W.Lay.BottomBar = on }
 
 // RightBar 是右栏（历史）开着没有。
-func RightBar(a *app.App) bool { return a.Lay.RightBar }
+func RightBar(a *app.App) bool { return a.W.Lay.RightBar }
 
 // SetRightBar 开关右栏。
-func SetRightBar(a *app.App, on bool) { a.Lay.RightBar = on }
+func SetRightBar(a *app.App, on bool) { a.W.Lay.RightBar = on }
 
 // Sidebar 是左侧栏开着没有。
-func Sidebar(a *app.App) bool { return a.Lay.Sidebar }
+func Sidebar(a *app.App) bool { return a.W.Lay.Sidebar }
 
 // SetSidebar 开关左侧栏。
-func SetSidebar(a *app.App, on bool) { a.Lay.Sidebar = on }
+func SetSidebar(a *app.App, on bool) { a.W.Lay.Sidebar = on }
 
 // SidebarMode 是左侧栏现在显示哪一页（workspace.ModeFiles / ModeGit / ……）。
-func SidebarMode(a *app.App) string { return a.Lay.SidebarMode }
+func SidebarMode(a *app.App) string { return a.W.Lay.SidebarMode }
 
 // SetSidebarMode 切左侧栏的页。
-func SetSidebarMode(a *app.App, mode string) { a.Lay.SidebarMode = mode }
+func SetSidebarMode(a *app.App, mode string) { a.W.Lay.SidebarMode = mode }
 
 // FullDiff 是 diff 显示全文（Full-File Diff）。
-func FullDiff(a *app.App) bool { return a.Lay.FullDiff }
+func FullDiff(a *app.App) bool { return a.W.Lay.FullDiff }
 
 // SetFullDiff 切 diff 全文 / 只看改动附近。
-func SetFullDiff(a *app.App, on bool) { a.Lay.FullDiff = on }
+func SetFullDiff(a *app.App, on bool) { a.W.Lay.FullDiff = on }
 
 // Unified 是 diff 用统一视图（Unified）而不是左右对照。
-func Unified(a *app.App) bool { return a.Lay.Unified }
+func Unified(a *app.App) bool { return a.W.Lay.Unified }
 
 // SetUnified 切 diff 统一视图 / 左右对照。
-func SetUnified(a *app.App, on bool) { a.Lay.Unified = on }
+func SetUnified(a *app.App, on bool) { a.W.Lay.Unified = on }

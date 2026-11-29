@@ -24,7 +24,7 @@ import (
 // ShowReplace 打开搜索页并显示替换那一行（⇧⌘H）：搜索框里有字就把焦点给替换框。
 func (a *App) ShowReplace() {
 	a.ShowSearch()
-	s := &a.Search
+	s := &a.Ws.Search
 	s.Replacing = true
 	if s.Query.Text != "" {
 		s.Focus, s.FocusRepl = false, true
@@ -50,7 +50,7 @@ func (a *App) ReplaceOne(i int) { a.ReplaceMatches([]int{i}) }
 
 // ReplaceFile 换掉第 i 处所在的文件里没排除的全部，不问。
 func (a *App) ReplaceFile(i int) {
-	s := &a.Search
+	s := &a.Ws.Search
 	if i < 0 || i >= len(s.Res.Matches) {
 		return
 	}
@@ -79,7 +79,7 @@ func (s *SearchState) kept(lo, hi int) []int {
 
 // ReplaceAll 把没排除的全部换掉（"全部替换"按钮、替换框里回车）：先问，说清几处、几个文件、几个仓库，没开着的直接写盘。
 func (a *App) ReplaceAll() {
-	s := &a.Search
+	s := &a.Ws.Search
 	if !s.CanReplace() {
 		return
 	}
@@ -99,8 +99,8 @@ func (a *App) ReplaceAll() {
 	ver := s.ver
 	a.Ask(title, i18n.Tn("%d 个文件，%d 个仓库。没开着的文件直接写进磁盘：换完可以点摘要行的“撤销上次替换”写回，或用 Git 栏的 diff 看、不要了就丢弃。", len(files), len(repos)),
 		i18n.T("全部替换"), func() {
-			if a.Search.ver != ver {
-				a.Toast = i18n.T("搜索结果变了，没有替换；再看一眼再换")
+			if a.Ws.Search.ver != ver {
+				a.Ws.Toast = i18n.T("搜索结果变了，没有替换；再看一眼再换")
 				return
 			}
 			a.ReplaceMatches(idx)
@@ -126,7 +126,7 @@ type replaced struct {
 
 // ReplaceMatches 把 Res.Matches 里下标为 idx 的几处（排除了的跳过）换成 Replace，按文件一个个来，一个出错接着换别的。
 func (a *App) ReplaceMatches(idx []int) {
-	s := &a.Search
+	s := &a.Ws.Search
 	if !s.CanReplace() {
 		return
 	}
@@ -166,13 +166,13 @@ func (a *App) ReplaceMatches(idx []int) {
 	big := s.noteUndo(results)
 	a.reportReplace(results)
 	if big {
-		a.Toast += i18n.Tf("；这次太大（原文件合计超过 %d MB），不能撤销", MaxUndoReplace>>20)
+		a.Ws.Toast += i18n.Tf("；这次太大（原文件合计超过 %d MB），不能撤销", MaxUndoReplace>>20)
 	}
 }
 
 // replaceIn 换掉一个文件里的 ms：开着、能编辑的改缓冲区，否则读盘、换好写回；换完在内存里重搜这个文件。
 func (a *App) replaceIn(root, rel string, ms []search.Match) replaced {
-	s := &a.Search
+	s := &a.Ws.Search
 	res := replaced{repo: a.RepoFor(root), path: rel}
 	if res.repo == nil {
 		res.keep, res.err = true, errors.New(i18n.Tf("%s 已经不在列表里了", ms[0].Repo))
@@ -329,7 +329,7 @@ func (s *SearchState) splice(fresh map[fileKey][]search.Match) {
 
 // reportReplace 说换了多少（提示），记进输出栏（每个仓库一条），刷新写过盘的仓库的 Git 状态；有出错的弹出来。
 func (a *App) reportReplace(results []replaced) {
-	s := &a.Search
+	s := &a.Ws.Search
 	var done, files, stale, dirty, readonly int
 	var fails, encs []string // encs：因为编码只读的文件各是哪种（去重，按出现的顺序）
 	encRO := 0
@@ -390,30 +390,30 @@ func (a *App) reportReplace(results []replaced) {
 	}
 	switch {
 	case done > 0:
-		a.Toast = i18n.Tn("替换了 %d 处，%d 个文件", done, files)
+		a.Ws.Toast = i18n.Tn("替换了 %d 处，%d 个文件", done, files)
 	case stale > 0:
-		a.Toast = i18n.Tn("这 %d 处在搜完后变了，没动", stale)
+		a.Ws.Toast = i18n.Tn("这 %d 处在搜完后变了，没动", stale)
 		stale = 0
 	case encRO > 0:
-		a.Toast = i18n.Tn("%d 个文件因为编码只读（%s），没换", encRO, i18n.List(encs))
+		a.Ws.Toast = i18n.Tn("%d 个文件因为编码只读（%s），没换", encRO, i18n.List(encs))
 		encRO = 0
 	case readonly > 0:
-		a.Toast = i18n.T("只读的文件没动")
+		a.Ws.Toast = i18n.T("只读的文件没动")
 		readonly = 0
 	default:
-		a.Toast = ""
+		a.Ws.Toast = ""
 	}
 	if stale > 0 {
-		a.Toast += i18n.Tn("；%d 处在搜完后变了，没动", stale)
+		a.Ws.Toast += i18n.Tn("；%d 处在搜完后变了，没动", stale)
 	}
 	if encRO > 0 {
-		a.Toast += i18n.Tn("；%d 个文件因为编码只读（%s），没换", encRO, i18n.List(encs))
+		a.Ws.Toast += i18n.Tn("；%d 个文件因为编码只读（%s），没换", encRO, i18n.List(encs))
 	}
 	if readonly > 0 {
-		a.Toast += i18n.Tn("；%d 个文件只读，没动", readonly)
+		a.Ws.Toast += i18n.Tn("；%d 个文件只读，没动", readonly)
 	}
 	if dirty > 0 {
-		a.Toast += i18n.Tn("；%d 个文件在编辑器里改了，还没保存", dirty)
+		a.Ws.Toast += i18n.Tn("；%d 个文件在编辑器里改了，还没保存", dirty)
 	}
 	if len(fails) > 0 {
 		slices.Sort(fails)

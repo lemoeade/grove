@@ -101,7 +101,7 @@ func CanGoToDefinition(d *docs.Doc) bool {
 
 // GoToDefinition 跳到 d 里 off 处那个名字的定义（编辑器的 OnDefinition）。
 func (a *App) GoToDefinition(d *docs.Doc, off int) {
-	a.defWait = nil
+	a.Ws.defWait = nil
 	if !CanGoToDefinition(d) {
 		return
 	}
@@ -113,7 +113,7 @@ func (a *App) GoToDefinition(d *docs.Doc, off int) {
 
 // goToDefinitionByName 按名字找定义（没有语言服务器、或它没给出结果时）。
 func (a *App) goToDefinitionByName(d *docs.Doc, off int) {
-	a.defWait = nil
+	a.Ws.defWait = nil
 	if !CanGoToDefinition(d) {
 		return
 	}
@@ -121,13 +121,13 @@ func (a *App) goToDefinitionByName(d *docs.Doc, off int) {
 	if word == "" {
 		return
 	}
-	for _, r := range a.Repos {
+	for _, r := range a.Ws.Repos {
 		a.EnsureFiles(r)
 	}
 	a.refreshSymbols()
 	if a.defPending() {
-		a.defWait = &defWait{d: d, word: word, qual: qual, ver: d.Buf.Version(), off: off}
-		a.Toast = i18n.Tf("正在建符号索引，建好了跳到 %s 的定义…", word)
+		a.Ws.defWait = &defWait{d: d, word: word, qual: qual, ver: d.Buf.Version(), off: off}
+		a.Ws.Toast = i18n.Tf("正在建符号索引，建好了跳到 %s 的定义…", word)
 		return
 	}
 	a.resolveDefinition(d, word, qual, off)
@@ -135,10 +135,10 @@ func (a *App) goToDefinitionByName(d *docs.Doc, off int) {
 
 // defPending 是索引还不全：还在建，或者有仓库的文件列表还在读（读完了才能往索引里加）。
 func (a *App) defPending() bool {
-	if a.syms.building {
+	if a.Ws.syms.building {
 		return true
 	}
-	for _, r := range a.Repos {
+	for _, r := range a.Ws.Repos {
 		if !r.Files.Loaded && r.Files.Loading {
 			return true
 		}
@@ -148,7 +148,7 @@ func (a *App) defPending() bool {
 
 // defFilesLoaded 是一个仓库的文件列表读到了（LoadFiles）：有等着的跳转就把它加进索引。
 func (a *App) defFilesLoaded() {
-	if a.defWait != nil {
+	if a.Ws.defWait != nil {
 		a.refreshSymbols()
 		a.defIndexed()
 	}
@@ -156,11 +156,11 @@ func (a *App) defFilesLoaded() {
 
 // defIndexed 是索引建完一批、或文件列表读到时调：有等着的跳转、索引全了、而且标签和光标都没动，就接着找。
 func (a *App) defIndexed() {
-	w := a.defWait
+	w := a.Ws.defWait
 	if w == nil || a.defPending() {
 		return
 	}
-	a.defWait = nil
+	a.Ws.defWait = nil
 	d := a.CurrentDoc()
 	if d != w.d || d.Buf == nil || d.Buf.Version() != w.ver || d.St.Cursor() != w.off {
 		return
@@ -182,9 +182,9 @@ func (a *App) resolveDefinition(d *docs.Doc, word, qual string, off int) {
 	})
 	if len(sites) == 0 {
 		if self {
-			a.Toast = i18n.Tf("这里就是 %s 的定义", word)
+			a.Ws.Toast = i18n.Tf("这里就是 %s 的定义", word)
 		} else {
-			a.Toast = i18n.Tf("没找到 %s 的定义", word)
+			a.Ws.Toast = i18n.Tf("没找到 %s 的定义", word)
 		}
 		return
 	}
@@ -195,13 +195,13 @@ func (a *App) resolveDefinition(d *docs.Doc, word, qual string, off int) {
 			return
 		}
 		a.OpenAt(s.r, s.rel, docs.Jump{Line: s.line}, true)
-		a.FocusDoc = true
+		a.Ws.FocusDoc = true
 		return
 	}
 	a.OpenPalette("#" + word)
-	a.Palette.defs = word
-	a.Palette.defFrom = d
-	a.Palette.defQual = qual
+	a.Ws.Palette.defs = word
+	a.Ws.Palette.defFrom = d
+	a.Ws.Palette.defQual = qual
 }
 
 // definitions 是所有仓库里名字正好是 word 的声明：开着的文件按标签的大纲，别的按索引。
@@ -228,10 +228,10 @@ func (a *App) definitions(word string) []defSite {
 		}
 	}
 	live := map[*Repo]bool{}
-	for _, r := range a.Repos {
+	for _, r := range a.Ws.Repos {
 		live[r] = true
 	}
-	for abs, f := range a.syms.files {
+	for abs, f := range a.Ws.syms.files {
 		if open[abs] || !live[f.r] {
 			continue
 		}
@@ -296,7 +296,7 @@ func defDistance(s defSite, d *docs.Doc) int {
 
 // definitionItems 是面板里 "#名字" 在跳到定义之后（Palette.defs）的列表：只列名字正好是它的，离来的文件近的在前。
 func (a *App) definitionItems(word string) ([]PaletteItem, string) {
-	p := &a.Palette
+	p := &a.Ws.Palette
 	d := p.defFrom
 	sites := a.definitions(word)
 	if d != nil && d.Buf != nil {
@@ -314,8 +314,8 @@ func (a *App) definitionItems(word string) ([]PaletteItem, string) {
 			Loc: s.r.Name + "/" + s.rel + ":" + strconv.Itoa(s.line+1), repo: s.r, path: s.rel, jump: docs.Jump{Line: s.line}, at: true})
 	}
 	note := i18n.Tn("%s 有 %d 处定义；改了输入就是按名字模糊找", word, len(items))
-	if a.syms.building {
-		note = i18n.Tf("正在建索引 %d / %d…", a.syms.done, a.syms.total)
+	if a.Ws.syms.building {
+		note = i18n.Tf("正在建索引 %d / %d…", a.Ws.syms.done, a.Ws.syms.total)
 	}
 	return items, note
 }

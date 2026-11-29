@@ -21,17 +21,17 @@ func TestEditorTabSwitch(t *testing.T) {
 		a.OpenFile(a.RepoFor(f.root), f.rel, true)
 		wait("读文件 "+f.rel, func() bool { d := a.CurrentDoc(); return d != nil && d.Rel == f.rel && !d.Loading })
 	}
-	if len(a.Docs) != 3 || a.DocSel != 2 {
-		t.Fatalf("开了 %d 个标签、当前第 %d 个，应为 3 个、第 2 个", len(a.Docs), a.DocSel)
+	if len(a.Ws.Docs) != 3 || a.Ws.DocSel != 2 {
+		t.Fatalf("开了 %d 个标签、当前第 %d 个，应为 3 个、第 2 个", len(a.Ws.Docs), a.Ws.DocSel)
 	}
-	a.TermFocused = false
+	a.Ws.TermFocused = false
 	tt.Frame()
 	press := func(mods wui.Modifiers, key wui.Key, want int, what string) {
 		t.Helper()
 		tt.Key(mods, key)
 		tt.Frame()
-		if a.DocSel != want {
-			t.Fatalf("%s 之后当前是第 %d 个标签（%s），应为第 %d 个", what, a.DocSel, a.CurrentDoc().Rel, want)
+		if a.Ws.DocSel != want {
+			t.Fatalf("%s 之后当前是第 %d 个标签（%s），应为第 %d 个", what, a.Ws.DocSel, a.CurrentDoc().Rel, want)
 		}
 	}
 	press(wui.Cmd|wui.Shift, wui.KeyBracketRight, 0, "⇧⌘]（绕回）")
@@ -59,13 +59,13 @@ func TestEditorTabSwitch(t *testing.T) {
 		t.Fatalf("⌃⇧` 之后 %d 个终端标签、当前第 %d 个", len(r.Terms), r.TermSel)
 	}
 	readyPane(t, a, tt)
-	before := a.DocSel
+	before := a.Ws.DocSel
 	tt.Key(wui.Cmd|wui.Shift, wui.KeyBracketRight)
 	wait("⇧⌘] 切终端标签", func() bool { return r.TermSel == 0 })
 	readyPane(t, a, tt)
 	tt.Key(wui.Cmd|wui.Alt, wui.KeyRight)
 	wait("⌥⌘→ 切终端标签", func() bool { return r.TermSel == 1 })
-	if a.DocSel != before {
-		t.Fatalf("键盘在终端里时编辑器标签从第 %d 个变成了第 %d 个", before, a.DocSel)
+	if a.Ws.DocSel != before {
+		t.Fatalf("键盘在终端里时编辑器标签从第 %d 个变成了第 %d 个", before, a.Ws.DocSel)
 	}
 }

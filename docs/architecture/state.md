@@ -274,7 +274,7 @@ is still flat at the top level, and in memory all windows point at one copy (`Wi
 
 #### When it is written
 
-Changes call `a.MarkDirty()`, which queues one `Flush` through `a.Update`: however many changes a frame makes, state.json is
+Changes call `a.MarkDirty()`, which queues one `Flush` through `a.W.Update`: however many changes a frame makes, state.json is
 written once, on the main thread, before the next frame. `Flush` writes immediately and is called where the state must be on
 disk now: closing a window (`Windows.Closed`), switching workspaces (`switchTo`, before the old session's key goes away), a
 quit that was given up (`leaveDropped`), and before the terminal history cleanup reads other windows' sessions. Tests that

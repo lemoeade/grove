@@ -63,7 +63,7 @@ func (a *App) nextOp(r *Repo) {
 	r.Queue = slices.Delete(r.Queue, 0, 1)
 	ctx, cancel := context.WithCancel(r.ctx)
 	r.running, r.Busy, o.cancel = o, o.Label, cancel
-	up := a.Update
+	up := a.W.Update
 	o.ask = a.askRegister(r, r.Name, up)
 	env := append(askEnv(o.ask), o.env...) // 交互式变基的 GIT_SEQUENCE_EDITOR 之类接在后面
 	type opRun struct {
@@ -113,14 +113,14 @@ func (a *App) opDone(r *Repo, o *Op, out string, err error, locks []string) {
 		if len(locks) > 0 {
 			a.Fail(i18n.T("取消后留下了锁文件"), humanErr(locksText(locks)))
 		} else {
-			a.Toast = i18n.Tf("已取消：%s", o.Label)
+			a.Ws.Toast = i18n.Tf("已取消：%s", o.Label)
 		}
 	case err != nil:
 		a.Log(r, o.Cmd, logText(out, err), true)
 		a.Fail(i18n.Tf("%s失败", o.Label), err)
 	default:
 		a.Log(r, o.Cmd, logText(out, nil), false)
-		a.Toast = i18n.Tf("%s完成", o.Label)
+		a.Ws.Toast = i18n.Tf("%s完成", o.Label)
 		if o.then != nil {
 			o.then(out)
 		}
@@ -173,7 +173,7 @@ func (a *App) Dequeue(r *Repo, i int) {
 // WritesRunning 是还在跑或在排队的写命令，"仓库：名字"（克隆是"克隆 目录名"），退出和切工作区前问用。
 func (a *App) WritesRunning() []string {
 	var ops []string
-	for _, r := range a.Repos {
+	for _, r := range a.Ws.Repos {
 		if o := r.running; o != nil {
 			ops = append(ops, r.Name+i18n.Colon()+o.Label)
 		}
@@ -181,7 +181,7 @@ func (a *App) WritesRunning() []string {
 			ops = append(ops, r.Name+i18n.Colon()+o.Label)
 		}
 	}
-	for _, cl := range a.Clones {
+	for _, cl := range a.Ws.Clones {
 		ops = append(ops, i18n.Tf("克隆 %s", cl.Name))
 	}
 	return ops
@@ -231,21 +231,21 @@ func (a *App) PullAll() {
 		if Upstream(r) == "" {
 			return nil, i18n.T("没有上游分支，跳过")
 		}
-		return PullArgs(a.Shared.Settings.PullMode), ""
+		return PullArgs(a.W.Shared.Settings.PullMode), ""
 	})
 }
 
 func (a *App) runAll(label string, args func(r *Repo) ([]string, string)) {
-	if a.Batch != nil {
-		a.Toast = i18n.Tf("正在全部%s（%d/%d）", a.Batch.Label, a.Batch.Done+1, a.Batch.Total)
+	if a.Ws.Batch != nil {
+		a.Ws.Toast = i18n.Tf("正在全部%s（%d/%d）", a.Ws.Batch.Label, a.Ws.Batch.Done+1, a.Ws.Batch.Total)
 		return
 	}
-	repos := slices.DeleteFunc(slices.Clone(a.Repos), func(r *Repo) bool { return r.Plain }) // 普通文件夹没有远程
+	repos := slices.DeleteFunc(slices.Clone(a.Ws.Repos), func(r *Repo) bool { return r.Plain }) // 普通文件夹没有远程
 	if len(repos) == 0 {
 		return
 	}
 	b := &Batch{Label: label, Total: len(repos), repos: repos, args: args}
-	a.Batch = b
+	a.Ws.Batch = b
 	a.batchNext(b)
 }
 
@@ -259,7 +259,7 @@ func (a *App) batchNext(b *Batch) {
 		case b.Stopped:
 			a.batchEnd(b)
 			return
-		case r.gone() || !slices.Contains(a.Repos, r):
+		case r.gone() || !slices.Contains(a.Ws.Repos, r):
 			skip = i18n.T("已经不在列表里，跳过")
 		default:
 			args, skip = b.args(r)
@@ -296,8 +296,8 @@ func (a *App) batchNext(b *Batch) {
 }
 
 func (a *App) batchEnd(b *Batch) {
-	if a.Batch == b {
-		a.Batch = nil
+	if a.Ws.Batch == b {
+		a.Ws.Batch = nil
 	}
 	head := i18n.Tf("全部%s完成", b.Label)
 	if b.Stopped {
@@ -313,12 +313,12 @@ func (a *App) batchEnd(b *Batch) {
 	if rest := b.Total - b.Done; rest > 0 {
 		msg += i18n.Tf("，没跑 %d 个", rest)
 	}
-	a.Toast = msg
+	a.Ws.Toast = msg
 }
 
 // StopBatch 停止全部抓取 / 全部拉取：正在跑的那个仓库取消，后面的不跑了。
 func (a *App) StopBatch() {
-	b := a.Batch
+	b := a.Ws.Batch
 	if b == nil {
 		return
 	}

@@ -19,7 +19,7 @@ const MaxTreeTasks = 30
 // taskItems 是 "!"：所有仓库的任务（"仓库 · 命令"）模糊匹配 q，最近跑过的靠前（空查询时按跑的先后排在最前）。
 func (a *App) taskItems(q string) ([]PaletteItem, string) {
 	hint := i18n.T("找 package.json 的 scripts、Makefile / justfile 的目标、cargo / go 的常用命令")
-	hist := a.Shared.TaskHistory
+	hist := a.W.Shared.TaskHistory
 	rank := func(r *Repo, t tasks.Task) int {
 		return slices.IndexFunc(hist, func(h workspace.TaskRun) bool { return h.Repo == r.Root && h.Cmd == t.Cmd })
 	}
@@ -31,7 +31,7 @@ func (a *App) taskItems(q string) ([]PaletteItem, string) {
 	}
 	var hs []hit
 	total := 0
-	for _, r := range a.Repos {
+	for _, r := range a.Ws.Repos {
 		for _, t := range r.Tasks {
 			total++
 			text := r.Name + " · " + t.Cmd
@@ -108,8 +108,8 @@ func (a *App) RunTask(r *Repo, t tasks.Task) {
 // noteTask 把跑过的任务记到最前面（去重，最多 workspace.MaxTaskHistory 条）。
 func (a *App) noteTask(r *Repo, t tasks.Task) {
 	run := workspace.TaskRun{Repo: r.Root, Cmd: t.Cmd}
-	rest := slices.DeleteFunc(slices.Clone(a.Shared.TaskHistory), func(h workspace.TaskRun) bool { return h == run })
-	a.Shared.TaskHistory = append([]workspace.TaskRun{run}, rest[:min(len(rest), workspace.MaxTaskHistory-1)]...)
+	rest := slices.DeleteFunc(slices.Clone(a.W.Shared.TaskHistory), func(h workspace.TaskRun) bool { return h == run })
+	a.W.Shared.TaskHistory = append([]workspace.TaskRun{run}, rest[:min(len(rest), workspace.MaxTaskHistory-1)]...)
 }
 
 // TasksOf 是仓库 r 里从文件 rel（仓库内路径）认出来的任务，最多 MaxTreeTasks 个（文件树右键 "运行 ▸"）；

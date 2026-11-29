@@ -39,10 +39,10 @@ func openGedFile(t *testing.T) (*app.App, *wui.Tester, *docs.Doc, string, func(s
 	repo.Write("demo.go", gedFileSrc)
 	repo.Commit("初始提交")
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), t.TempDir())
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	d := a.OpenFile(r, "demo.go", true)
 	wait("ged 的编辑器", func() bool { tt.Frame(); return uitest.Ready(d) && d.UsingEd() && d.Ed.Bounds().H > 0 })
-	a.FocusDoc = true
+	a.Ws.FocusDoc = true
 	wait("键盘给编辑器", func() bool { tt.Frame(); return d.Ed.Focused() })
 	return a, tt, d, filepath.Join(repo.Root, "demo.go"), wait
 }
@@ -202,7 +202,7 @@ func TestGedFileOff(t *testing.T) {
 	repo.Write("demo.go", gedFileSrc)
 	repo.Commit("初始提交")
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), t.TempDir())
-	d := a.OpenFile(a.Repos[0], "demo.go", true)
+	d := a.OpenFile(a.Ws.Repos[0], "demo.go", true)
 	wait("读好", func() bool { tt.Frame(); return uitest.Ready(d) })
 	tt.Frame()
 	if d.UsingEd() || d.Ed != nil {
@@ -249,7 +249,7 @@ func TestGedFileMarks(t *testing.T) {
 	box, lh := g.Bounds(), g.RowHeight()
 	tt.ClickAt(box.X+6, box.Y+4.5*lh-g.ScrollY)
 	tt.Frame()
-	if a.Peek.Doc != d {
+	if a.Ws.Peek.Doc != d {
 		t.Fatal("点改了的那行的行号没开卡")
 	}
 	if !tt.HasText(i18n.Tf("第 %d / %d 处改动", 1, 1)) {
@@ -257,7 +257,7 @@ func TestGedFileMarks(t *testing.T) {
 	}
 	tt.ClickAt(box.X+6, box.Y+4.5*lh-g.ScrollY)
 	tt.Frame()
-	if a.Peek.Doc != nil {
+	if a.Ws.Peek.Doc != nil {
 		t.Error("再点没关卡")
 	}
 
@@ -279,7 +279,7 @@ func TestGedFileMarks(t *testing.T) {
 // ⌘K 开头的那几个被菜单的“运行 git 命令…”先拿走，和 mygo 的编辑器一样。
 func TestGedFileBlame(t *testing.T) {
 	a, tt, d, _, wait := openGedFile(t)
-	a.Shared.Settings.InlineBlame = true
+	a.W.Shared.Settings.InlineBlame = true
 	d.St.GoTo(text.Pos{Line: 2, Col: 0})
 	wait("行内 blame", func() bool { tt.Frame(); return d.BlameInlay.Text != "" })
 	if p := d.Buf.Pos(d.BlameInlay.Offset); p.Line != 2 {

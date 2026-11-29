@@ -31,17 +31,17 @@ func TestTidy(t *testing.T) {
 	disk := func(name string) string { return mustRead(t, filepath.Join(root, name)) }
 
 	// 默认两个都关着：原样保存
-	if err := a.WriteDoc(d, true); err != nil || disk("t.txt") != "a  \r\nb\t\r\nc" || a.Toast != "已保存 t.txt" {
-		t.Fatalf("默认不该整理：%v %q %q", err, disk("t.txt"), a.Toast)
+	if err := a.WriteDoc(d, true); err != nil || disk("t.txt") != "a  \r\nb\t\r\nc" || a.Ws.Toast != "已保存 t.txt" {
+		t.Fatalf("默认不该整理：%v %q %q", err, disk("t.txt"), a.Ws.Toast)
 	}
 
-	a.Shared.Settings.TrimTrailing, a.Shared.Settings.FinalNewline = true, true
+	a.W.Shared.Settings.TrimTrailing, a.W.Shared.Settings.FinalNewline = true, true
 	d.St.Select(4, 4) // 光标在第二行
 	if err := a.WriteDoc(d, true); err != nil {
 		t.Fatal(err)
 	}
-	if got := disk("t.txt"); got != "a\r\nb\t\r\nc\r\n" || a.Toast != "已保存 t.txt · 整理了 2 行" {
-		t.Fatalf("整理后：%q %q", got, a.Toast)
+	if got := disk("t.txt"); got != "a\r\nb\t\r\nc\r\n" || a.Ws.Toast != "已保存 t.txt · 整理了 2 行" {
+		t.Fatalf("整理后：%q %q", got, a.Ws.Toast)
 	}
 	if !d.Buf.Undo() || d.Buf.String() != "a  \nb\t\nc" || !d.Modified() {
 		t.Fatalf("一步撤销回不去：%q", d.Buf.String())
@@ -69,18 +69,18 @@ func TestTidy(t *testing.T) {
 	}
 
 	// "停手后"的自动保存不整理（打字中间停一下）
-	a.Shared.Settings.AutoSave = "delay"
+	a.W.Shared.Settings.AutoSave = "delay"
 	d.Buf.Set("x  \ny  \n")
 	d.St.Select(0, 0)
 	a.AutoSaveTick()
-	a.autoVer[d] = autoSave{d.Buf.Version(), time.Now().Add(-AutoSaveDelay)}
+	a.Ws.autoVer[d] = autoSave{d.Buf.Version(), time.Now().Add(-AutoSaveDelay)}
 	a.AutoSaveTick()
 	if got := disk("t.txt"); got != "x  \r\ny  \r\n" || d.Modified() {
 		t.Fatalf("停手后的自动保存：%q", got)
 	}
 
 	// "切走时"的整理（光标所在的第一行不动）
-	a.Shared.Settings.AutoSave = "blur"
+	a.W.Shared.Settings.AutoSave = "blur"
 	d.Buf.Set("x  \ny  \nz")
 	d.St.Select(0, 0)
 	a.OnBlur()

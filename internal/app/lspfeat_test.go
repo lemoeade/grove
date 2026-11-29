@@ -38,7 +38,7 @@ func featApp(t *testing.T, cfg lsptest.Config, src string) (*App, func(string, f
 	alpha.Write("main.go", src)
 	sp, _ := useFakeLSP(t, cfg, false)
 	a, wait := lspApp(t, ws)
-	d := openSynced(t, a, wait, a.Repos[0], "main.go")
+	d := openSynced(t, a, wait, a.Ws.Repos[0], "main.go")
 	readyIn(t, a, wait, sp, d, d.Abs)
 	return a, wait, d, sp.Live()[0]
 }
@@ -89,7 +89,7 @@ func TestLSPCompletionMerge(t *testing.T) {
 	cursorAt(t, d, "\tfo\n", 3)
 	a.LSPTick(d)
 	a.Complete(d, complReq(d, "fo"))
-	if a.words.offer == nil || !slices.Contains(labels(a.words.offer.items), "formatValue") {
+	if a.Ws.words.offer == nil || !slices.Contains(labels(a.Ws.words.offer.items), "formatValue") {
 		t.Fatal("片段和词应马上给（不等服务器）")
 	}
 	wait("服务器的补全", func() bool { got, _ := a.LSPCompletions(d); return got != nil })
@@ -241,13 +241,13 @@ func TestLSPCompletionTrigger(t *testing.T) {
 	a.Complete(d, complReq(d, "")) // 编辑器打了 "." 之后发的（不是 ⌃Space）
 	wait("触发字符后的补全", func() bool { got, _ := a.LSPCompletions(d); return got != nil })
 	got, _ := a.LSPCompletions(d)
-	if !slices.Contains(labels(got), "Name") || a.lsps.compl.start != d.St.Cursor() {
-		t.Fatalf("\".\" 之后：%q 起点 %d", labels(got), a.lsps.compl.start)
+	if !slices.Contains(labels(got), "Name") || a.Ws.lsps.compl.start != d.St.Cursor() {
+		t.Fatalf("\".\" 之后：%q 起点 %d", labels(got), a.Ws.lsps.compl.start)
 	}
 	n := srv.Count(lsp.MethodCompletion)
 	typeIn(a, d, " ")
 	a.Complete(d, complReq(d, ""))
-	if a.lsps.compl.cancel != nil {
+	if a.Ws.lsps.compl.cancel != nil {
 		t.Error("空格后面不该问")
 	}
 	pause(wait, 30*time.Millisecond)
@@ -255,7 +255,7 @@ func TestLSPCompletionTrigger(t *testing.T) {
 		t.Error("空格后面问了服务器")
 	}
 	// 设置关了敲字补全：触发字符也不算
-	a.Shared.Settings.NoWordComplete = true
+	a.W.Shared.Settings.NoWordComplete = true
 	if a.CompletionTrigger(d, ".") {
 		t.Error("关了敲字补全，\".\" 不该开列表")
 	}
@@ -358,11 +358,11 @@ func TestLSPCompletionFallback(t *testing.T) {
 		sp, _ := useFakeLSP(t, lsptest.Config{Completions: complTable}, false)
 		a, wait := newTestApp(t, ws)
 		t.Cleanup(a.Close)
-		d := openSynced(t, a, wait, a.Repos[0], "main.go")
+		d := openSynced(t, a, wait, a.Ws.Repos[0], "main.go")
 		cursorAt(t, d, "\tfo\n", 3)
 		a.LSPTick(d)
 		a.Complete(d, complReq(d, "fo"))
-		if a.words.offer == nil || !slices.Contains(labels(a.words.offer.items), "formatValue") || a.lsps.compl.cancel != nil {
+		if a.Ws.words.offer == nil || !slices.Contains(labels(a.Ws.words.offer.items), "formatValue") || a.Ws.lsps.compl.cancel != nil {
 			t.Fatal("没开语言服务器：照旧给片段和词，不问")
 		}
 		if a.CompletionTrigger(d, ".") || len(sp.Servers()) != 0 {
@@ -377,12 +377,12 @@ func TestLSPCompletionFallback(t *testing.T) {
 		a.LSPTick(d)
 		start := time.Now()
 		a.Complete(d, complReq(d, "fo"))
-		words := a.words.offer
-		wait("超时", func() bool { return a.lsps.compl.cancel == nil })
+		words := a.Ws.words.offer
+		wait("超时", func() bool { return a.Ws.lsps.compl.cancel == nil })
 		if el := time.Since(start); el > testutil.Budget(time.Second) {
 			t.Errorf("超时用了 %v", el)
 		}
-		if got, _ := a.LSPCompletions(d); got != nil || a.words.offer != words || words == nil {
+		if got, _ := a.LSPCompletions(d); got != nil || a.Ws.words.offer != words || words == nil {
 			t.Error("超时后只有片段和词")
 		}
 		wait("取消请求", func() bool { return len(srv.Cancelled()) > 0 })
@@ -393,8 +393,8 @@ func TestLSPCompletionFallback(t *testing.T) {
 		cursorAt(t, d, "\tfo\n", 3)
 		a.LSPTick(d)
 		a.Complete(d, complReq(d, "fo"))
-		wait("出错回来", func() bool { return a.lsps.compl.cancel == nil && srv.Count(lsp.MethodCompletion) > 0 })
-		if got, _ := a.LSPCompletions(d); got != nil || a.words.offer == nil {
+		wait("出错回来", func() bool { return a.Ws.lsps.compl.cancel == nil && srv.Count(lsp.MethodCompletion) > 0 })
+		if got, _ := a.LSPCompletions(d); got != nil || a.Ws.words.offer == nil {
 			t.Error("出错时只有片段和词")
 		}
 	})
@@ -491,7 +491,7 @@ func TestLSPSignatureLifecycle(t *testing.T) {
 	typeIn(a, d, "1,")
 	wait("跟到第二个参数", func() bool { in, ok := a.SignatureInfo(d); return ok && in.Param == "b int" })
 	typeIn(a, d, " 2)")
-	if sigOn() || a.lsps.sig.active {
+	if sigOn() || a.Ws.lsps.sig.active {
 		t.Fatal("打了 ) 出了调用应关")
 	}
 
@@ -567,7 +567,7 @@ func TestLSPSignatureLifecycle(t *testing.T) {
 	wait("ged 上又开", func() bool { return d.EdTip != nil })
 	d.EdTip = &docs.Tip{Code: "悬停"}
 	a.LSPTick(d)
-	if a.lsps.sig.active || d.EdTip.Code != "悬停" {
+	if a.Ws.lsps.sig.active || d.EdTip.Code != "悬停" {
 		t.Error("被悬停换掉应关、不动悬停")
 	}
 }
@@ -581,14 +581,14 @@ func TestLSPSignatureDisabled(t *testing.T) {
 		useFakeLSP(t, lsptest.Config{}, false)
 		a, wait := newTestApp(t, ws)
 		t.Cleanup(a.Close)
-		md := openSynced(t, a, wait, a.Repos[0], "notes.md")
+		md := openSynced(t, a, wait, a.Ws.Repos[0], "notes.md")
 		if why := a.SignatureWhy(md); why != i18n.T("这种文件没有开着的语言服务器") {
 			t.Errorf("Markdown：%q", why)
 		}
 		if why := a.SignatureWhy(nil); why != i18n.T("不是代码文件") {
 			t.Errorf("没有文件：%q", why)
 		}
-		d := openSynced(t, a, wait, a.Repos[0], "main.go")
+		d := openSynced(t, a, wait, a.Ws.Repos[0], "main.go")
 		c := Find("editor.signatureHelp")
 		if c == nil || c.Enabled(a) || c.Why(a) != i18n.T("这种文件没有开着的语言服务器") {
 			t.Fatalf("没开时命令应灰着：%v", c != nil && c.Enabled(a))
@@ -597,7 +597,7 @@ func TestLSPSignatureDisabled(t *testing.T) {
 		a.LSPTick(d)
 		typeIn(a, d, "add(")
 		a.Exec("editor.signatureHelp")
-		if a.lsps.sig.active {
+		if a.Ws.lsps.sig.active {
 			t.Error("没开不该触发")
 		}
 	})
@@ -609,7 +609,7 @@ func TestLSPSignatureDisabled(t *testing.T) {
 		cursorAt(t, d, "{\n\t\n}", 3)
 		a.LSPTick(d)
 		typeIn(a, d, "add(")
-		if a.lsps.sig.active || srv.Count(lsp.MethodSignatureHelp) != 0 {
+		if a.Ws.lsps.sig.active || srv.Count(lsp.MethodSignatureHelp) != 0 {
 			t.Error("不支持不该触发")
 		}
 	})
@@ -650,7 +650,7 @@ func TestLSPOutline(t *testing.T) {
 		if cur := d.Outline(); cur == nil || cur != func() *outline.Tree { t, _ := d.ServerOutline(); return t }() {
 			t.Fatal("改着的时候大纲闪回了解析的")
 		}
-		a.Update(func() {}) // 不处理回调也行：下一帧照样是旧的
+		a.W.Update(func() {}) // 不处理回调也行：下一帧照样是旧的
 	}
 	if docs.OutlineParses() != parses {
 		t.Errorf("有服务器的大纲时打字不该整篇解析（%d 次）", docs.OutlineParses()-parses)
@@ -715,7 +715,7 @@ func TestLSPWorkspaceSymbols(t *testing.T) {
 	setFor(t, &LSPSymbolDelay, 80*time.Millisecond)
 	sp, _ := useFakeLSP(t, lsptest.Config{}, false)
 	a, wait := lspApp(t, ws)
-	d := openSynced(t, a, wait, a.Repos[0], "main.go")
+	d := openSynced(t, a, wait, a.Ws.Repos[0], "main.go")
 	readyIn(t, a, wait, sp, d, d.Abs)
 	srv := sp.Live()[0]
 	gen := filepath.Join(beta.Root, "gen.go") // 服务器知道、磁盘上没有（生成的）
@@ -725,12 +725,12 @@ func TestLSPWorkspaceSymbols(t *testing.T) {
 	a.OpenPalette("#")
 	wait("建索引", func() bool {
 		a.UpdatePalette()
-		return a.Repos[1].Files.Loaded && a.syms.files != nil && !a.syms.building && len(a.syms.files) >= 2
+		return a.Ws.Repos[1].Files.Loaded && a.Ws.syms.files != nil && !a.Ws.syms.building && len(a.Ws.syms.files) >= 2
 	})
 	query := func(q string) []string {
-		a.Palette.Text = "#" + q
+		a.Ws.Palette.Text = "#" + q
 		a.UpdatePalette()
-		return symLocs(a.Palette.Items)
+		return symLocs(a.Ws.Palette.Items)
 	}
 	if got := query("Helper"); !slices.Equal(got, []string{"Helper beta/helper.go:3"}) || srv.Count(lsp.MethodWorkspaceSymbol) != 0 {
 		t.Fatalf("按名字的先出、还没问服务器：%q", got)
@@ -740,7 +740,7 @@ func TestLSPWorkspaceSymbols(t *testing.T) {
 	if got[0] != "Helper beta/helper.go:3" || !slices.Contains(got, "HelperGen beta/gen.go:3") || !slices.Contains(got, "HelperExt "+tildePath(ext)+":3") {
 		t.Fatalf("合并：%q", got)
 	}
-	for _, it := range a.Palette.Items[1:] {
+	for _, it := range a.Ws.Palette.Items[1:] {
 		if it.Text == "HelperGen" && (it.repo == nil || it.repo.Root != beta.Root || it.Detail != "beta") {
 			t.Errorf("仓库里的应写上仓库：%+v", it)
 		}
@@ -800,8 +800,8 @@ func TestLSPReferences(t *testing.T) {
 	os.WriteFile(ext, []byte(extSrc), 0o644)
 	sp, _ := useFakeLSP(t, lsptest.Config{}, false)
 	a, wait := lspApp(t, ws)
-	d := openSynced(t, a, wait, a.Repos[0], "main.go")
-	g := openSynced(t, a, wait, a.Repos[2], "use.go")
+	d := openSynced(t, a, wait, a.Ws.Repos[0], "main.go")
+	g := openSynced(t, a, wait, a.Ws.Repos[2], "use.go")
 	readyIn(t, a, wait, sp, d, d.Abs, g.Abs)
 	srv := sp.Live()[0]
 	srv.Index(lsp.FileURI(filepath.Join(beta.Root, "helper.go")), "package beta\n\nfunc Helper() {}\n")
@@ -811,24 +811,24 @@ func TestLSPReferences(t *testing.T) {
 	g.Buf.Edit(text.Edit{Start: i + len("Helper"), End: i + len("Helper"), Text: " // 改了"})
 	a.SyncLSP(g)
 
-	a.OpenFile(a.Repos[0], "main.go", true)
+	a.OpenFile(a.Ws.Repos[0], "main.go", true)
 	a.FindReferences(d, cursorAt(t, d, "Helper()", 2))
-	wait("面板", func() bool { return a.Palette.Open && len(a.Palette.lspDefs) > 0 })
+	wait("面板", func() bool { return a.Ws.Palette.Open && len(a.Ws.Palette.lspDefs) > 0 })
 	a.UpdatePalette()
 	want := []string{"Helper alpha/main.go:4", "Helper beta/helper.go:3", "Helper gamma/use.go:3", "Helper " + tildePath(ext) + ":3"}
-	if got := symLocs(a.Palette.Items); !slices.Equal(got, want) {
+	if got := symLocs(a.Ws.Palette.Items); !slices.Equal(got, want) {
 		t.Fatalf("引用：%q", got)
 	}
-	if it := a.Palette.Items[2]; it.Detail != "var _ = Helper // 改了" {
+	if it := a.Ws.Palette.Items[2]; it.Detail != "var _ = Helper // 改了" {
 		t.Errorf("开着的文件预览按缓冲区：%q", it.Detail)
 	}
-	if it := a.Palette.Items[1]; it.Detail != "func Helper() {}" {
+	if it := a.Ws.Palette.Items[1]; it.Detail != "func Helper() {}" {
 		t.Errorf("没开的读磁盘：%q", it.Detail)
 	}
-	if a.Palette.Note != i18n.Tn("%d 处引用", 4)+" · "+langserver.Gopls {
-		t.Errorf("提示：%q", a.Palette.Note)
+	if a.Ws.Palette.Note != i18n.Tn("%d 处引用", 4)+" · "+langserver.Gopls {
+		t.Errorf("提示：%q", a.Ws.Palette.Note)
 	}
-	if a.Search.Query.Text != "" {
+	if a.Ws.Search.Query.Text != "" {
 		t.Error("服务器给了就不该按名字搜")
 	}
 	a.AcceptPalette(3)
@@ -839,21 +839,21 @@ func TestLSPReferences(t *testing.T) {
 
 	// 出错：按名字搜
 	srv.SetFail(lsp.MethodReferences, true)
-	a.OpenFile(a.Repos[0], "main.go", true)
+	a.OpenFile(a.Ws.Repos[0], "main.go", true)
 	a.FindReferences(d, cursorAt(t, d, "Helper()", 2))
-	wait("按名字搜", func() bool { return a.Search.Query.Text == "Helper" && a.Lay.SidebarMode == "search" })
-	if !strings.Contains(a.Toast, langserver.Gopls) {
-		t.Errorf("退回按名字搜应提示：%q", a.Toast)
+	wait("按名字搜", func() bool { return a.Ws.Search.Query.Text == "Helper" && a.W.Lay.SidebarMode == "search" })
+	if !strings.Contains(a.Ws.Toast, langserver.Gopls) {
+		t.Errorf("退回按名字搜应提示：%q", a.Ws.Toast)
 	}
 	srv.SetFail(lsp.MethodReferences, false)
 
 	// 太慢：按名字搜
-	a.Search.Query.Text = ""
+	a.Ws.Search.Query.Text = ""
 	setFor(t, &LSPRefTimeout, 100*time.Millisecond)
 	srv.SetSlow(lsp.MethodReferences, 3*time.Second)
 	start := time.Now()
 	a.FindReferences(d, cursorAt(t, d, "Helper()", 2))
-	wait("超时后按名字搜", func() bool { return a.Search.Query.Text == "Helper" })
+	wait("超时后按名字搜", func() bool { return a.Ws.Search.Query.Text == "Helper" })
 	if el := time.Since(start); el > testutil.Budget(time.Second) {
 		t.Errorf("超时用了 %v", el)
 	}
@@ -867,7 +867,7 @@ func TestLSPWatchedFiles(t *testing.T) {
 	alpha.Commit("go")
 	sp, _ := useFakeLSP(t, lsptest.Config{Watch: []any{"**/*.go"}}, false)
 	a, wait := lspApp(t, ws)
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	d := openSynced(t, a, wait, r, "a.go")
 	readyIn(t, a, wait, sp, d, d.Abs)
 	srv := sp.Live()[0]
@@ -929,7 +929,7 @@ func TestLSPWatchedFiles(t *testing.T) {
 	}
 
 	// 别的仓库：服务器没在那里注册（没有 folder），不看
-	if a.lspWatching(a.Repos[1].Root) {
+	if a.lspWatching(a.Ws.Repos[1].Root) {
 		t.Error("没有服务器的仓库不该看")
 	}
 }
@@ -940,7 +940,7 @@ func TestLSPWatchedFilesOff(t *testing.T) {
 	alpha.Write("a.go", "package a\n")
 	sp, _ := useFakeLSP(t, lsptest.Config{}, false)
 	a, wait := lspApp(t, ws)
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	if a.lspWatching(r.Root) {
 		t.Fatal("还没登记就看")
 	}
@@ -958,7 +958,7 @@ func TestLSPWatchedFilesOff(t *testing.T) {
 
 	b, _ := newTestApp(t, ws)
 	t.Cleanup(b.Close)
-	if b.lspWatching(b.Repos[0].Root) || b.lsps.subbed {
+	if b.lspWatching(b.Ws.Repos[0].Root) || b.Ws.lsps.subbed {
 		t.Error("没开语言服务器什么都不做")
 	}
 }

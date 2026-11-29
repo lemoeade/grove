@@ -19,7 +19,7 @@ func (a *App) Blocked(why string) bool {
 	if why == "" {
 		return false
 	}
-	a.Toast = why
+	a.Ws.Toast = why
 	return true
 }
 

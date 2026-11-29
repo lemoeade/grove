@@ -118,18 +118,18 @@ func (a *App) setDirOpen(r *Repo, dir string, open bool) {
 
 // stopOnDir 让 Git 栏的选中停在仓库 r 的未跟踪目录 dir 那一行；换了标签就跟着标签走（同停在贮藏上）。
 func (a *App) stopOnDir(r *Repo, dir string) {
-	a.gitWt, a.gitStash, a.gitMulti = "", "", false
-	a.gitDir, a.gitDirDoc = ChangeKey{r.Root, RowChange, git.Untracked, dir}, a.CurrentDoc()
+	a.Ws.gitWt, a.Ws.gitStash, a.Ws.gitMulti = "", "", false
+	a.Ws.gitDir, a.Ws.gitDirDoc = ChangeKey{r.Root, RowChange, git.Untracked, dir}, a.CurrentDoc()
 	a.syncChangeSel()
 }
 
 // FoldGitDir 是 Git 栏里的 ← →：选中停在未跟踪目录上时收起 / 展开它；停在展开的目录里的文件上时 ← 回到目录那行。
 func (a *App) FoldGitDir(open bool) {
 	rows := a.GitRows()
-	if a.GitSel < 0 || a.GitSel >= len(rows) {
+	if a.Ws.GitSel < 0 || a.Ws.GitSel >= len(rows) {
 		return
 	}
-	switch cr := rows[a.GitSel]; {
+	switch cr := rows[a.Ws.GitSel]; {
 	case cr.Kind == RowChange && cr.Change.Dir:
 		a.setDirOpen(cr.Repo, cr.Change.Path, open)
 	case cr.InDir != "" && !open:

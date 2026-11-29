@@ -45,14 +45,14 @@ func TestScreenshotProblems(t *testing.T) {
 	a, tt, wait := newUI(t, testutil.Workspace(t, shop.Root, web.Root), termState(t, false))
 	tt.SetScale(2)
 	tt.SetTitleBar(shotBar)
-	s := &a.Shared.Settings
+	s := &a.W.Shared.Settings
 	s.Linters = map[string]string{
 		"Go": fake("go", "# shop/src/cart\nvet: src/cart/cart.go:8:2: declared and not used: total\nsrc/cart/cart.go:13:2: result of fmt.Sprintf call not used\n") + " vet ./{dir}",
 		"TypeScript": fake("tsc", "src/api.ts(3,3): error TS2322: Type 'string' is not assignable to type 'number'.\n"+
 			"src/util.ts(1,8): error TS6133: 'path' is declared but its value is never read.\n") + " --noEmit --pretty false",
 		"Shell": fake("shellcheck", "deploy.sh:4:15: note: Double quote to prevent globbing and word splitting. [SC2086]\n") + " -f gcc {file}",
 	}
-	r1, r2 := a.Repos[0], a.Repos[1]
+	r1, r2 := a.Ws.Repos[0], a.Ws.Repos[1]
 	sh := a.OpenFile(r1, "deploy.sh", true)
 	api := a.OpenFile(r2, "src/api.ts", true)
 	cart := a.OpenFile(r1, "src/cart/cart.go", true)
@@ -70,7 +70,7 @@ func TestScreenshotProblems(t *testing.T) {
 	}
 	uitest.SetRightBar(a, false) // 右栏的历史和这版无关，腾地方
 	a.Exec("view.problems")
-	a.ProbSel = 1 // 选中 cart.go:8 那条、开到那一行（固定）
+	a.Ws.ProbSel = 1 // 选中 cart.go:8 那条、开到那一行（固定）
 	a.OpenProblem(list[1], true)
 	tt.Move(1, 1)
 	for _, dark := range []bool{false, true} {

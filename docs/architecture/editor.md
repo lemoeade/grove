@@ -43,9 +43,9 @@ Tab rules (`app/tabs.go`):
 
 Files are read in the background (`docs.Loaded`) and swapped in with `setText` once ready.
 
-- Reading happens in two steps on the same background goroutine: first `ReadFileText` / `ReadVersionText` reads the text and `a.Update` puts it in place (at this point `Doc.BasePending` is set), then `Loaded.LoadBase` reads the HEAD copy (for history versions: the parent commit's) and `ApplyBase` puts it in place.
+- Reading happens in two steps on the same background goroutine: first `ReadFileText` / `ReadVersionText` reads the text and `a.W.Update` puts it in place (at this point `Doc.BasePending` is set), then `Loaded.LoadBase` reads the HEAD copy (for history versions: the parent commit's) and `ApplyBase` puts it in place.
 - `Gen` tells whether a result still belongs to the current version: if `Gen` has changed (the file was reloaded), the result and base are discarded, and during a reload the slot keeps the old base in the meantime. The `fresh` parameter of `readDoc` is a separate matter: when true, a new buffer is built in the background instead of `Reset`-ing the old one on the main thread.
-- For newly opened file / history version / diff tabs (`Loading`), the main thread waits in `readDoc` for up to `Process.QuickLoad` (40 ms): when the background read finishes, it first tries to hand the "put in place" step over an unbuffered channel to the waiting main thread and apply it synchronously (so the editor area doesn't go blank for a frame when the preview tab switches files, issue #50); if nobody is waiting any more (timed out), it goes through `a.Update` as usual.
+- For newly opened file / history version / diff tabs (`Loading`), the main thread waits in `readDoc` for up to `Process.QuickLoad` (40 ms): when the background read finishes, it first tries to hand the "put in place" step over an unbuffered channel to the waiting main thread and apply it synchronously (so the editor area doesn't go blank for a frame when the preview tab switches files, issue #50); if nobody is waiting any more (timed out), it goes through `a.W.Update` as usual.
 - The base is not waited for in this step; it keeps loading in the background. Until it arrives — and for files with no base in the repository (untracked) — the text itself serves as `St.DiffBase`, reserving the change-bar strip in the gutter (`holdGutter`) so the code doesn't shift sideways when the base arrives.
 - `Doc.SlowLoad` is set and "Loading…" drawn only if a tab is still loading after `Process.LoadingDelay` (150 ms); before that, only the editor background shows.
 - When a read-only large file changes on disk, it is reloaded (`reloadBig`) after 2 seconds (`Process.BigReloadGap`), to avoid constant reloads while a log file is being written.
@@ -139,7 +139,7 @@ The workspace symbol index is built on first use: a few background workers read 
 
 #### The current group and other groups
 
-The tabs of the focused group live in `a.Docs` / `a.DocSel`, so code dealing with "the current tab" doesn't need to care about groups. Other groups keep their tabs to themselves, and switching groups swaps the two (`swapTo`). Use `AllDocs()` to iterate over every tab.
+The tabs of the focused group live in `a.Ws.Docs` / `a.Ws.DocSel`, so code dealing with "the current tab" doesn't need to care about groups. Other groups keep their tabs to themselves, and switching groups swaps the two (`swapTo`). Use `AllDocs()` to iterate over every tab.
 
 #### Splitting and dragging
 

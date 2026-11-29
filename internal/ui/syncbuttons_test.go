@@ -30,9 +30,9 @@ func TestGitBarSyncButtons(t *testing.T) {
 
 	a, tt, wait := newUI(t, ws, "")
 	uitest.SetBottomBar(a, false)
-	alpha, beta, gamma := a.Repos[0], a.Repos[1], a.Repos[2]
+	alpha, beta, gamma := a.Ws.Repos[0], a.Ws.Repos[1], a.Ws.Repos[2]
 	a.Exec("view.git")
-	for _, r := range a.Repos {
+	for _, r := range a.Ws.Repos {
 		a.RefreshRepo(r, app.WhyManual)
 	}
 	wait("三个仓库的状态", uitest.AllLoaded(a))

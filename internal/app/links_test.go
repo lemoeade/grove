@@ -27,7 +27,7 @@ func TestOpenLink(t *testing.T) {
 		t.Fatal(err)
 	}
 	a, wait := newTestApp(t, ws)
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	loaded := func(d *docs.Doc) func() bool { return func() bool { return !d.Loading && d.Buf != nil } }
 	line := func(d *docs.Doc) int { p, _ := d.Cursor(); return p.Line }
 
@@ -36,11 +36,11 @@ func TestOpenLink(t *testing.T) {
 			t.Errorf("%q 不该由应用打开", link)
 		}
 	}
-	if len(a.Docs) != 0 {
-		t.Fatalf("没打开东西却多了标签：%d", len(a.Docs))
+	if len(a.Ws.Docs) != 0 {
+		t.Fatalf("没打开东西却多了标签：%d", len(a.Ws.Docs))
 	}
 
-	if !a.OpenLink(root, "a.txt:20") || !a.FocusDoc {
+	if !a.OpenLink(root, "a.txt:20") || !a.Ws.FocusDoc {
 		t.Fatal("a.txt:20 没打开")
 	}
 	d := a.CurrentDoc()
@@ -80,16 +80,16 @@ func TestOpenLink(t *testing.T) {
 	}
 
 	// 仓库里的目录：在文件树里显示；仓库外的目录交回给终端
-	n := len(a.Docs)
-	a.Lay.Sidebar = false
-	if !a.OpenLink(root, "./docs") || !a.Lay.Sidebar || a.Lay.SidebarMode != workspace.ModeFiles {
+	n := len(a.Ws.Docs)
+	a.W.Lay.Sidebar = false
+	if !a.OpenLink(root, "./docs") || !a.W.Lay.Sidebar || a.W.Lay.SidebarMode != workspace.ModeFiles {
 		t.Fatal("./docs 没在文件树里显示")
 	}
-	wait("文件列表", func() bool { return r.Files.Loaded && a.FileSel >= 0 })
-	if row := a.TreeRows()[a.FileSel]; !row.Dir || row.Path != "docs" {
+	wait("文件列表", func() bool { return r.Files.Loaded && a.Ws.FileSel >= 0 })
+	if row := a.TreeRows()[a.Ws.FileSel]; !row.Dir || row.Path != "docs" {
 		t.Fatalf("选中的是 %+v", row)
 	}
-	if a.OpenLink(root, home) || len(a.Docs) != n {
+	if a.OpenLink(root, home) || len(a.Ws.Docs) != n {
 		t.Fatal("仓库外的目录不该由应用打开")
 	}
 }

@@ -15,7 +15,7 @@ import (
 func TestOngoingBanner(t *testing.T) {
 	repo := testutil.ConflictRepo(t, "merge", "c.txt", "1\n2\n", "1\n我的\n", "1\n他们的\n")
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	a.Exec("view.git")
 	a.RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
@@ -40,8 +40,8 @@ func TestOngoingBanner(t *testing.T) {
 	}
 	closeMenu(t, tt)
 	mustClick(t, tt, "继续合并") // 灰的：点了什么都不做
-	if r.Busy != "" || len(r.Queue) != 0 || a.Toast != "" {
-		t.Fatalf("灰的继续被点了: busy %q toast %q", r.Busy, a.Toast)
+	if r.Busy != "" || len(r.Queue) != 0 || a.Ws.Toast != "" {
+		t.Fatalf("灰的继续被点了: busy %q toast %q", r.Busy, a.Ws.Toast)
 	}
 	mustClick(t, tt, "放弃")
 	mustText(t, tt, "中止 merge 里进行到一半的合并？")
@@ -71,7 +71,7 @@ func TestOngoingBanner(t *testing.T) {
 	// 变基停在第 1 / 2 步
 	rb := testutil.RebaseRepo(t, "rebase")
 	a, tt, wait = newUI(t, testutil.Workspace(t, rb.Root), "")
-	r = a.Repos[0]
+	r = a.Ws.Repos[0]
 	a.Exec("view.git")
 	a.RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))

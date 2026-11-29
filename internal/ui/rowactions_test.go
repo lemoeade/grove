@@ -22,12 +22,12 @@ func TestChangeRowActions(t *testing.T) {
 	alpha, _, _, ws := testutil.ThreeRepos(t)
 	a, tt, wait := newUI(t, ws, "")
 	a.Exec("view.git")
-	for _, r := range a.Repos {
+	for _, r := range a.Ws.Repos {
 		a.RefreshRepo(r, app.WhyManual)
 	}
 	wait("git status", uitest.AllLoaded(a))
 	tt.Frame()
-	ra, rb := a.Repos[0], a.Repos[1]
+	ra, rb := a.Ws.Repos[0], a.Ws.Repos[1]
 	hover := func(s string) {
 		t.Helper()
 		tt.Frame()
@@ -71,25 +71,25 @@ func TestChangeRowActions(t *testing.T) {
 	tt.Move(1200, 800) // 指针移开、列表没有键盘：哪一行都不出按钮
 	tt.Frame()
 	buttons("不悬停", nil, all)
-	if n := len(a.Docs); n != 0 {
+	if n := len(a.Ws.Docs); n != 0 {
 		t.Fatalf("开始时应没有标签: %d", n)
 	}
 
 	// 暂存 → 已暂存组；点按钮不开 Diff、不改选中
-	sel := a.GitSel
+	sel := a.Ws.GitSel
 	hover("alpha.txt")
 	mustClick(t, tt, "暂存")
 	wait("暂存", func() bool { return uitest.Idle(ra)() && kindOf(ra, "alpha.txt") == git.Staged })
 	tt.Frame()
-	if len(a.Docs) != 0 || a.GitSel != sel {
-		t.Errorf("点暂存开了 %d 个标签、选中 %d → %d", len(a.Docs), sel, a.GitSel)
+	if len(a.Ws.Docs) != 0 || a.Ws.GitSel != sel {
+		t.Errorf("点暂存开了 %d 个标签、选中 %d → %d", len(a.Ws.Docs), sel, a.Ws.GitSel)
 	}
 	hover("alpha.txt")
 	buttons("已暂存的行", []string{"在编辑器中打开", "取消暂存"}, []string{"暂存", "丢弃改动…", "删除文件…"})
 	mustClick(t, tt, "取消暂存")
 	wait("取消暂存", func() bool { return uitest.Idle(ra)() && kindOf(ra, "alpha.txt") == git.Unstaged })
-	if len(a.Docs) != 0 {
-		t.Errorf("点取消暂存开了 %d 个标签", len(a.Docs))
+	if len(a.Ws.Docs) != 0 {
+		t.Errorf("点取消暂存开了 %d 个标签", len(a.Ws.Docs))
 	}
 
 	// 丢弃：先问，确认后改动没了
@@ -134,10 +134,10 @@ func TestChangeRowActions(t *testing.T) {
 	tt.Key(0, wui.KeySpace)
 	wait("空格取消暂存", func() bool { return uitest.Idle(rb)() && kindOf(rb, "beta.go") == git.Unstaged })
 	tt.Frame()
-	if rows := a.GitRows(); a.GitSel < 0 || a.GitSel >= len(rows) {
-		t.Errorf("空格之后没有选中了: %d", a.GitSel)
+	if rows := a.GitRows(); a.Ws.GitSel < 0 || a.Ws.GitSel >= len(rows) {
+		t.Errorf("空格之后没有选中了: %d", a.Ws.GitSel)
 	}
-	t.Logf("空格之后选中 %d", a.GitSel)
+	t.Logf("空格之后选中 %d", a.Ws.GitSel)
 	if err := clickRow(tt, "beta.go"); err != nil {
 		t.Fatal(err)
 	}
@@ -200,10 +200,10 @@ func TestScreenshotRowActions(t *testing.T) {
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), stateDir)
 	tt.SetScale(2)
 	tt.SetTitleBar(shotBar)
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
-	a.Lay.SidebarW = 300
+	a.W.Lay.SidebarW = 300
 	for _, dark := range []bool{false, true} {
 		tt.SetDark(dark)
 		tt.Frame()

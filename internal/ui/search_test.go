@@ -19,10 +19,10 @@ import (
 func TestSearchPage(t *testing.T) {
 	_, ws := testutil.TempRepo(t)
 	a, tt, wait := newUI(t, ws, "")
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
-	s := &a.Search
+	s := &a.Ws.Search
 	// expect 等上次之后又搜完了一次、摘要里有 want（敲字后要等 150 ms 才搜，不能只看 Done）
 	seen := 0
 	expect := func(want string) {
@@ -129,10 +129,10 @@ func TestSearchAlsoIgnoredBig(t *testing.T) {
 	repo.Write("out/x.log", "第二\n")
 	repo.Write("big.txt", strings.Repeat("0123456789\n", 3<<20/11)+"第三\n")
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
-	s := &a.Search
+	s := &a.Ws.Search
 	seen := 0
 	expect := func(want string) {
 		t.Helper()
@@ -197,10 +197,10 @@ func TestSearchMultiLine(t *testing.T) {
 	repo.Write("c.txt", "foo bar\n")
 	repo.Commit("初始")
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
-	s := &a.Search
+	s := &a.Ws.Search
 	tt.Key(wui.Cmd|wui.Shift, wui.KeyH)
 	tt.Frame()
 	one, _ := tt.Find("搜索文字")
@@ -250,7 +250,7 @@ func TestSearchMultiLine(t *testing.T) {
 		t.Fatalf("替换框：%q 预览 %q", s.Replace, s.Preview(0))
 	}
 	tt.Key(0, wui.KeyEnter)
-	wait("问全部替换", func() bool { return a.ConfirmOpen })
+	wait("问全部替换", func() bool { return a.Ws.ConfirmOpen })
 	tt.Frame()
 	mustText(t, tt, "把 2 处换成 “x⏎y”？")
 	mustClick(t, tt, "全部替换")
@@ -264,8 +264,8 @@ func TestSearchMultiLine(t *testing.T) {
 	// 回车搜索记进最近搜索（⏎ 画出来），清空回到一行、焦点还在
 	mustClick(t, tt, "搜索文字")
 	tt.Key(0, wui.KeyEnter)
-	wait("记进最近搜索", func() bool { return len(a.Shared.SearchHistory) > 0 })
-	if got := a.Shared.SearchHistory[0].Text; got != "foo\nbar" {
+	wait("记进最近搜索", func() bool { return len(a.W.Shared.SearchHistory) > 0 })
+	if got := a.W.Shared.SearchHistory[0].Text; got != "foo\nbar" {
 		t.Errorf("最近搜索 %q", got)
 	}
 	tt.Key(wui.Cmd, wui.KeyA)
@@ -282,8 +282,8 @@ func TestSearchMultiLine(t *testing.T) {
 
 	// 撤销上次替换：清空了搜索框也在；写盘的 a.txt 写回去，开着的 b.txt 留给 ⌘Z
 	mustClick(t, tt, "撤销上次替换")
-	if !a.ConfirmOpen || a.Confirm.Title != "撤销上次替换？" || !strings.Contains(a.Confirm.Message, "把 1 个文件写回替换前的内容（开着的 1 个文件请在编辑器里 ⌘Z）") {
-		t.Fatalf("问话 %+v", a.Confirm)
+	if !a.Ws.ConfirmOpen || a.Ws.Confirm.Title != "撤销上次替换？" || !strings.Contains(a.Ws.Confirm.Message, "把 1 个文件写回替换前的内容（开着的 1 个文件请在编辑器里 ⌘Z）") {
+		t.Fatalf("问话 %+v", a.Ws.Confirm)
 	}
 	mustClick(t, tt, "撤销")
 	tt.Frame()
@@ -298,10 +298,10 @@ func TestSearchBoxCaret(t *testing.T) {
 	repo.Write("a.txt", "foo\nbar\n")
 	repo.Commit("初始")
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
-	s := &a.Search
+	s := &a.Ws.Search
 	tt.Key(wui.Cmd|wui.Shift, wui.KeyF)
 	tt.Frame()
 	tt.Type("abc")

@@ -177,7 +177,7 @@ func TestKeybindingsFile(t *testing.T) {
 	resetKeys(t)
 	a, _ := newTestApp(t, t.TempDir())
 	p := a.KeybindingsPath()
-	if p != filepath.Join(a.StateDir, "keybindings.json") {
+	if p != filepath.Join(a.W.StateDir, "keybindings.json") {
 		t.Fatalf("KeybindingsPath = %q", p)
 	}
 	read := func() string {
@@ -236,19 +236,19 @@ func TestKeybindingsFile(t *testing.T) {
 
 	// 重置全部：先问，确定了写成空数组
 	a.ResetAllKeybindings()
-	if a.Confirm == nil || !a.ConfirmOpen {
+	if a.Ws.Confirm == nil || !a.Ws.ConfirmOpen {
 		t.Fatal("重置全部该先问")
 	}
 	if strings.Contains(read(), "[]") {
 		t.Fatal("没确定就写了")
 	}
-	a.Confirm.Fn()
+	a.Ws.Confirm.Fn()
 	if got := read(); got != "[]\n" || KeysCustomized() || len(KeyErrors()) != 0 {
 		t.Errorf("重置全部以后：%q", got)
 	}
-	a.Confirm, a.ConfirmOpen = nil, false
+	a.Ws.Confirm, a.Ws.ConfirmOpen = nil, false
 	a.ResetAllKeybindings()
-	if a.Confirm != nil {
+	if a.Ws.Confirm != nil {
 		t.Error("没有自定义时重置全部不该问")
 	}
 
@@ -259,24 +259,24 @@ func TestKeybindingsFile(t *testing.T) {
 		t.Fatalf("读不了的文件：broken=%v %q", keyBroken, KeyErrors())
 	}
 	a.SetKeybinding(push, ui.Super|ui.Shift, ui.KeyF5)
-	if got := read(); got != "{\"command\": " || !a.AlertOpen || push.Key == ui.KeyF5 {
-		t.Errorf("读不了的文件不该写：%q alert=%v", got, a.AlertOpen)
+	if got := read(); got != "{\"command\": " || !a.W.AlertOpen || push.Key == ui.KeyF5 {
+		t.Errorf("读不了的文件不该写：%q alert=%v", got, a.W.AlertOpen)
 	}
-	a.AlertOpen = false
+	a.W.AlertOpen = false
 
 	// 在编辑器里保存了它：重读，有看不懂的说一声；别的文件不管
 	write("[{\"command\": \"git.push\", \"key\": \"cmd+shift+f4\"}, {\"command\": \"x\", \"key\": \"y\"}]")
-	a.Toast = ""
-	a.keybindingsSaved(&docs.Doc{Abs: filepath.Join(a.StateDir, "other.json")})
+	a.Ws.Toast = ""
+	a.keybindingsSaved(&docs.Doc{Abs: filepath.Join(a.W.StateDir, "other.json")})
 	if push.Key == ui.KeyF4 {
 		t.Fatal("别的文件保存了不该重读")
 	}
 	a.keybindingsSaved(&docs.Doc{Abs: p})
-	if push.Key != ui.KeyF4 || keyBroken || a.Toast == "" {
-		t.Errorf("保存了 keybindings.json 该重读：%v toast=%q", push.Key, a.Toast)
+	if push.Key != ui.KeyF4 || keyBroken || a.Ws.Toast == "" {
+		t.Errorf("保存了 keybindings.json 该重读：%v toast=%q", push.Key, a.Ws.Toast)
 	}
 
-	es, _ := os.ReadDir(a.StateDir)
+	es, _ := os.ReadDir(a.W.StateDir)
 	for _, e := range es {
 		if strings.HasPrefix(e.Name(), ".keybindings.json.") {
 			t.Errorf("留下了临时文件 %s", e.Name())
@@ -384,7 +384,7 @@ func TestMenuFollowsKeys(t *testing.T) {
 	t.Cleanup(func() { KeyRecording = false })
 	applyKeybindings(nil)
 	a := Blank()
-	a.Repos = []*Repo{NewRepo("/x/alpha")}
+	a.Ws.Repos = []*Repo{NewRepo("/x/alpha")}
 	var find func(items []*mygo.MenuItem, id string) *mygo.MenuItem
 	find = func(items []*mygo.MenuItem, id string) *mygo.MenuItem {
 		for _, it := range items {

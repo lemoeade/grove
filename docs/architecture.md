@@ -89,8 +89,8 @@ Besides `app` / `ui`, it uses directly:
   (`TestRatchet` counts them). The scope says what the result belongs to: `repoScope(a, r)` (dropped once the
   repository is removed), `wsScope(a)` (dropped after a workspace switch or window close) or `keepScope(a)` (never
   dropped: confirmed write operations and their logs, connections a stale result must still close, process-wide caches).
-- Background goroutines never touch `App`; they hand results to `a.Update(func())`, which applies them on the main thread.
-  Grab `up := a.Update` before starting: switching workspaces (`switchTo`) swaps `a.Workspace`, so on the way back you must also
+- Background goroutines never touch `App`; they hand results to `a.W.Update(func())`, which applies them on the main thread.
+  Grab `up := a.W.Update` before starting: switching workspaces (`switchTo`) swaps `a.Ws`, so on the way back you must also
   check that the original repository and document still exist: capture `wsScope(a)` / `repoScope(a, r)` and check `Alive()`
   (or let `core.Go` drop the result), and for documents check `d.Gen.Is(gen)`. "Only the last request counts" is a
   `core.Latest` field, never a hand-rolled `int` counter (`gen-fields` in `TestRatchet`).
@@ -169,7 +169,7 @@ Other documents: [testing](testing.md), [releasing](release.md), [shortcut table
 New code must follow these conventions:
 
 - The UI only reads state; state changes go through commands (`a.Exec(id)`) or `App` methods. Background goroutines return to
-  the main thread only through `a.Update`; grab `up := a.Update` before starting (`switchTo` swaps `a.Workspace`).
+  the main thread only through `a.W.Update`; grab `up := a.W.Update` before starting (`switchTo` swaps `a.Ws`).
 - Register new actions in `app/commands.go` first; menus, shortcuts, the palette, tooltips and the shortcut docs all come from
   there. After changing keys, run `TestShortcutDoc -update`.
 - Git read commands run with `GIT_OPTIONAL_LOCKS=0 LC_ALL=C`; write commands are non-interactive, have timeouts and go through the

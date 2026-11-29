@@ -16,7 +16,7 @@ const cloneWidth = 460
 // cloneDialog 是"克隆仓库"（a.CloneDlg，app/clone.go）：地址、放到（+ 选择…）、目录名（跟着地址推，改过就不跟）、
 // 含子模块；说明行是会克隆到哪，下面是会跑的命令。⏎ = 克隆。
 func cloneDialog(a *app.App, c *wui.Context) {
-	d := &a.CloneDlg
+	d := &a.Ws.CloneDlg
 	d.Sync()
 	parentErr, nameErr := a.CloneErrs()
 	ok := a.CloneReady()
@@ -63,24 +63,24 @@ func cloneDialog(a *app.App, c *wui.Context) {
 			submit()
 		}
 	})
-	if !a.CloneDlg.Open {
-		a.CloneDlg = app.CloneDialog{}
+	if !a.Ws.CloneDlg.Open {
+		a.Ws.CloneDlg = app.CloneDialog{}
 	}
 }
 
 // cloneRows 是侧栏文件页顶上正在跑的克隆，一个一行（长得像仓库行）：转圈、目录名、进度字、✕；底下一条 2 高的进度条（有百分比时）。
 // 右键是"取消克隆"。不进文件树的虚拟列表（占位不是仓库，键盘、拖动、菜单都不该落到它上面）。
 func cloneRows(a *app.App, c *wui.Context) {
-	if len(a.Clones) == 0 {
+	if len(a.Ws.Clones) == 0 {
 		return
 	}
 	t := c.Theme()
 	wui.Column(c).Shrink(0).Padding(0, 4, 2, 4).Children(func() {
-		for _, cl := range a.Clones {
+		for _, cl := range a.Ws.Clones {
 			kc := c.Key(cl)
 			box := wui.Column(kc).Radius(ctlRadius).Clip().Background(t.Text.Alpha(0.04)).Tooltip(cl.URL)
 			ctxMenu(a, kc, box, menuOwner{"clone", fmt.Sprintf("%p", cl)}, func(m menu) {
-				if !slices.Contains(a.Clones, cl) { // 菜单开着时克隆完了 / 取消了：关掉
+				if !slices.Contains(a.Ws.Clones, cl) { // 菜单开着时克隆完了 / 取消了：关掉
 					return
 				}
 				if m.Item(i18n.T("取消克隆")).Chosen() {

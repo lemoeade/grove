@@ -188,7 +188,7 @@ Methods that need more than one layer stay on `Diff`. `internal/arch` counts eac
 ### Selecting text and lines
 
 - A text selection is a pair of (side, line, byte) positions; `HandleInput` handles drag selection, double-click to select
-  a word (`tokens`), triple-click to select a line and ⇧-click; `InputCommand`'s copy / selectAll go through `Style.Copy` (`a.Proc.CopyText`).
+  a word (`tokens`), triple-click to select a line and ⇧-click; `InputCommand`'s copy / selectAll go through `Style.Copy` (`a.W.Proc.CopyText`).
 - The element is `Focusable` and takes focus on press; arrow keys, Page Up / Down, Space and Home / End scroll, Esc clears the selection.
 - Pressing on the line numbers or + − (`inGutter`, left of the text) selects lines: what `Style.Lines` / `SetLines` read
   and write is `DiffState.SelectedLines` itself, so `linesBar` and `StageLines` /
@@ -218,7 +218,7 @@ over the line; `geom` splits the two sides by it, and the wrap width follows. It
 ### Editing in place in ged (`ged/edit.go`)
 
 - When `DiffState.Editable`, `gedStyle` sets `Style.Buf` to `DiffState.New` (which is the file tab's buffer, connected
-  by `BindDiffEdit`), `Style.Paste` reads the clipboard (`a.Proc.ReadClipboard`), `Style.Bindings` is
+  by `BindDiffEdit`), `Style.Paste` reads the clipboard (`a.W.Proc.ReadClipboard`), `Style.Bindings` is
   `app.DiffEditBindings()`, and `Style.Indent` is `a.DocIndent(d)`.
 - The caret is the b end of the new side's text selection (`caret`; a point when a == b); click, drag, ⇧-click and
   double-click work as before, and typing replaces the selected text. With no text selected, the caret line gets

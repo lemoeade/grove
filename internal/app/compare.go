@@ -25,7 +25,7 @@ type Compare struct {
 // MarkCompareFrom 把 cm 标成比较起点（提交右键"标记为比较起点"）。
 func (a *App) MarkCompareFrom(r *Repo, cm git.Commit) {
 	r.Hist.CompareFrom = &cm
-	a.Toast = i18n.Tf("起点：%s，再在另一个提交上右键“与 %s 比较”", cm.Short, cm.Short)
+	a.Ws.Toast = i18n.Tf("起点：%s，再在另一个提交上右键“与 %s 比较”", cm.Short, cm.Short)
 }
 
 // CompareCommits 比较同一个仓库的两个提交：时间早的当起点（同一时间的保持点的顺序），在后台读它们之间改了的文件。
@@ -39,7 +39,7 @@ func (a *App) CompareCommits(r *Repo, from, to git.Commit) {
 	h := &r.Hist
 	cp := &Compare{From: from, To: to, Loading: true, Open: true}
 	keepHistSel(r, func() { h.Compare = cp })
-	a.HistList.ScrollTo(1, ui.Start)
+	a.Ws.HistList.ScrollTo(1, ui.Start)
 	root := r.Root
 	core.Go(repoScope(a, r), func(ctx context.Context) ([]git.Change, error) {
 		return git.DiffFiles(ctx, root, from.Hash, to.Hash)

@@ -36,10 +36,10 @@ func TestGitOps(t *testing.T) {
 	root, ws := testutil.TempRepo(t)
 	stateDir := t.TempDir()
 	a, tt, wait := newUI(t, ws, stateDir)
-	if len(a.Repos) != 1 {
-		t.Fatalf("有 %d 个仓库", len(a.Repos))
+	if len(a.Ws.Repos) != 1 {
+		t.Fatalf("有 %d 个仓库", len(a.Ws.Repos))
 	}
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	a.Exec("view.git")
 	a.RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
@@ -116,8 +116,8 @@ func TestGitOps(t *testing.T) {
 	mustClickRow(t, tt, "a.txt")
 	wait("最新提交的 diff", func() bool { return diffDoc(a, first) != nil })
 	d = diffDoc(a, first)
-	if len(a.Docs) != 1 {
-		t.Errorf("预览 Diff 标签应被顶掉，现在有 %d 个标签", len(a.Docs))
+	if len(a.Ws.Docs) != 1 {
+		t.Errorf("预览 Diff 标签应被顶掉，现在有 %d 个标签", len(a.Ws.Docs))
 	}
 	if added, deleted := d.DiffSt.Stats(); added != 1 || deleted != 1 {
 		t.Errorf("改一行的 diff 应是 +1 −1，得到 +%d −%d", added, deleted)
@@ -168,40 +168,40 @@ func TestGitOps(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if !a.Branch.Open || !tt.HasText("在 demo 里从 feature 新建并切换过去") {
-		t.Fatalf("新建分支对话框没开: open=%v texts=%q", a.Branch.Open, tt.Texts())
+	if !a.Ws.Branch.Open || !tt.HasText("在 demo 里从 feature 新建并切换过去") {
+		t.Fatalf("新建分支对话框没开: open=%v texts=%q", a.Ws.Branch.Open, tt.Texts())
 	}
 	tt.Type("topic/x")
 	tt.Key(0, wui.KeyEnter)
 	wait("新分支", func() bool { return uitest.Idle(r)() && r.Status.Branch == "topic/x" })
-	if a.Branch.Open || a.Branch.Name != "" {
-		t.Errorf("对话框应已关闭并清空: %+v", a.Branch)
+	if a.Ws.Branch.Open || a.Ws.Branch.Name != "" {
+		t.Errorf("对话框应已关闭并清空: %+v", a.Ws.Branch)
 	}
 
 	// ⌘K 打开命令面板并带着 ">git "：回车在当前仓库跑，面板关掉，输出记进底栏的"输出"并切过去
-	n0 := len(a.Output)
+	n0 := len(a.W.Output)
 	tt.Key(wui.Cmd, wui.KeyK)
 	tt.Frame()
-	if !a.Palette.Open || a.Palette.Text != ">git " || !tt.Focused("快速打开或命令") {
-		t.Fatalf("⌘K 没带着 >git 打开面板: open=%v text=%q", a.Palette.Open, a.Palette.Text)
+	if !a.Ws.Palette.Open || a.Ws.Palette.Text != ">git " || !tt.Focused("快速打开或命令") {
+		t.Fatalf("⌘K 没带着 >git 打开面板: open=%v text=%q", a.Ws.Palette.Open, a.Ws.Palette.Text)
 	}
 	tt.Type("branch --show-current")
 	tt.Frame()
 	mustText(t, tt, "在 demo · topic/x 里运行")
 	tt.Key(0, wui.KeyEnter)
-	wait("命令跑完", func() bool { return uitest.Idle(r)() && len(a.Output) > n0 })
+	wait("命令跑完", func() bool { return uitest.Idle(r)() && len(a.W.Output) > n0 })
 	tt.Frame()
-	if a.Palette.Open || a.Palette.Text != "" {
-		t.Errorf("回车后面板应关掉并清空: %+v", a.Palette.Text)
+	if a.Ws.Palette.Open || a.Ws.Palette.Text != "" {
+		t.Errorf("回车后面板应关掉并清空: %+v", a.Ws.Palette.Text)
 	}
-	if last := a.Output[len(a.Output)-1]; last.Failed || last.Title != "$ git branch --show-current" || last.Text != "topic/x" {
+	if last := a.W.Output[len(a.W.Output)-1]; last.Failed || last.Title != "$ git branch --show-current" || last.Text != "topic/x" {
 		t.Errorf("命令输出: %+v", last)
 	}
-	if a.BottomTab != app.BottomOutput || !uitest.BottomBar(a) {
-		t.Errorf("跑完应切到底栏的输出: tab=%d bar=%v", a.BottomTab, uitest.BottomBar(a))
+	if a.W.BottomTab != app.BottomOutput || !uitest.BottomBar(a) {
+		t.Errorf("跑完应切到底栏的输出: tab=%d bar=%v", a.W.BottomTab, uitest.BottomBar(a))
 	}
-	if len(a.Palette.History) != 1 || a.Palette.History[0] != "branch --show-current" {
-		t.Errorf("命令历史不对: %v", a.Palette.History)
+	if len(a.Ws.Palette.History) != 1 || a.Ws.Palette.History[0] != "branch --show-current" {
+		t.Errorf("命令历史不对: %v", a.Ws.Palette.History)
 	}
 	// 再开：跑过的列在下面，回车把它填回输入框（不直接跑）；改成一条会失败的命令
 	tt.Key(wui.Cmd, wui.KeyK)
@@ -209,21 +209,21 @@ func TestGitOps(t *testing.T) {
 	mustText(t, tt, "git branch --show-current")
 	tt.Key(0, wui.KeyEnter)
 	tt.Frame()
-	if !a.Palette.Open || a.Palette.Text != ">git branch --show-current" {
-		t.Fatalf("选跑过的命令应填回输入框: open=%v text=%q", a.Palette.Open, a.Palette.Text)
+	if !a.Ws.Palette.Open || a.Ws.Palette.Text != ">git branch --show-current" {
+		t.Fatalf("选跑过的命令应填回输入框: open=%v text=%q", a.Ws.Palette.Open, a.Ws.Palette.Text)
 	}
 	tt.Key(wui.Cmd, wui.KeyA)
 	tt.Type(">git no-such-subcommand")
 	tt.Key(0, wui.KeyEnter)
-	wait("失败的命令", func() bool { return uitest.Idle(r)() && a.Output[len(a.Output)-1].Failed })
+	wait("失败的命令", func() bool { return uitest.Idle(r)() && a.W.Output[len(a.W.Output)-1].Failed })
 	tt.Frame()
-	n := len(a.Output)
-	if n < 2 || a.Output[n-2].Title != "$ git branch --show-current" || !a.Output[n-1].Failed {
-		t.Errorf("输出里没记下两条命令: %+v", a.Output)
+	n := len(a.W.Output)
+	if n < 2 || a.W.Output[n-2].Title != "$ git branch --show-current" || !a.W.Output[n-1].Failed {
+		t.Errorf("输出里没记下两条命令: %+v", a.W.Output)
 	}
 	mustClickRow(t, tt, "输出 "+itoa(n))
-	if a.BottomTab != app.BottomOutput || !tt.HasText("$ git no-such-subcommand") {
-		t.Errorf("底栏的输出标签没显示命令: tab=%d", a.BottomTab)
+	if a.W.BottomTab != app.BottomOutput || !tt.HasText("$ git no-such-subcommand") {
+		t.Errorf("底栏的输出标签没显示命令: tab=%d", a.W.BottomTab)
 	}
 
 	// Git 栏右键 u.txt → 删除文件… → 先取消，再确认
@@ -234,11 +234,11 @@ func TestGitOps(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if a.Confirm == nil || !tt.HasText("删除未跟踪的 u.txt？") {
-		t.Fatalf("没弹确认: confirm=%v texts=%q", a.Confirm, tt.Texts())
+	if a.Ws.Confirm == nil || !tt.HasText("删除未跟踪的 u.txt？") {
+		t.Fatalf("没弹确认: confirm=%v texts=%q", a.Ws.Confirm, tt.Texts())
 	}
 	mustClickRow(t, tt, "取消")
-	if a.Confirm != nil || a.ConfirmOpen {
+	if a.Ws.Confirm != nil || a.Ws.ConfirmOpen {
 		t.Error("取消后确认框还在")
 	}
 	if _, err := os.Stat(filepath.Join(root, "u.txt")); err != nil {
@@ -255,7 +255,7 @@ func TestGitOps(t *testing.T) {
 	// 没有上游时拉取按钮灰着；直接调（点时再查）也不跑，提示原因
 	a.Pull(r)
 	tt.Frame()
-	if r.Running() != nil || len(r.Queue) > 0 || a.AlertOpen {
+	if r.Running() != nil || len(r.Queue) > 0 || a.W.AlertOpen {
 		t.Error("没有上游时拉取不该跑")
 	}
 	mustText(t, tt, "没有上游")
@@ -283,7 +283,7 @@ func TestGitOps(t *testing.T) {
 		t.Fatal(err)
 	}
 	if uitest.BottomBar(b) || !uitest.RightBar(b) || uitest.SidebarMode(b) != workspace.ModeGit {
-		t.Errorf("重开后区域 %+v", b.Lay)
+		t.Errorf("重开后区域 %+v", b.W.Lay)
 	}
 }
 
@@ -297,7 +297,7 @@ func TestHistoryPaging(t *testing.T) {
 		t.Fatalf("造提交: %v\n%s", err, out)
 	}
 	a, tt, wait := newUI(t, ws, "")
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
 	h := &r.Hist
 	wait("历史第一页", func() bool { return h.Loaded && !h.Loading })

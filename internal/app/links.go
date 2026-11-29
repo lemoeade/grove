@@ -50,7 +50,7 @@ func (a *App) OpenLink(dir, link string) bool {
 			a.jumpIn(d, j, false)
 		}
 	}
-	a.FocusDoc = true
+	a.Ws.FocusDoc = true
 	return true
 }
 
@@ -67,7 +67,7 @@ func (a *App) linkRepo(p string) (*Repo, string) {
 		}
 		return filepath.ToSlash(rel), true
 	}
-	for _, r := range a.Repos {
+	for _, r := range a.Ws.Repos {
 		if rel, ok := in(r.Root, p); ok {
 			return r, rel
 		}
@@ -76,7 +76,7 @@ func (a *App) linkRepo(p string) (*Repo, string) {
 	if err != nil {
 		return nil, ""
 	}
-	for _, r := range a.Repos {
+	for _, r := range a.Ws.Repos {
 		if root, err := filepath.EvalSymlinks(r.Root); err == nil {
 			if rel, ok := in(root, real); ok {
 				return r, rel

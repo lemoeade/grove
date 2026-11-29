@@ -32,7 +32,7 @@ func TestSnippetCompletion(t *testing.T) {
 	root, ws := testutil.TempRepo(t)
 	os.WriteFile(filepath.Join(root, "x.go"), []byte("package main\n\nfunc main() {\n\tfo\n}\n"), 0o644)
 	a, wait := newTestAppIn(t, ws, t.TempDir())
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	d := a.OpenFile(r, "x.go", true)
 	wait("读好", func() bool { return d.Buf != nil && !d.Loading })
 	if !a.CanRun(Find("edit.insertSnippet")) {
@@ -175,7 +175,7 @@ func TestSnippetPalette(t *testing.T) {
 		t.Errorf("没有标签时的提示：%q", note)
 	}
 	var shown string
-	a.ShowPath = func(p string) error { shown = p; return nil }
+	a.W.ShowPath = func(p string) error { shown = p; return nil }
 	a.OpenSnippetDir()
 	if names, _ := filepath.Glob(filepath.Join(dir, "*.json")); len(names) != 5 || shown != dir {
 		t.Fatalf("打开片段目录：%d 个文件，打开了 %q", len(names), shown)
@@ -183,32 +183,32 @@ func TestSnippetPalette(t *testing.T) {
 
 	os.WriteFile(filepath.Join(dir, "go.json"), []byte(`{"hello": {"prefix": "hel", "body": "fmt.Println(\"${1:hi}\")$0", "description": "打招呼"}}`), 0o644)
 	os.WriteFile(filepath.Join(dir, "rust.json"), []byte(`{`), 0o644)
-	a.snipCheck = time.Time{} // 不等那一秒
+	a.Ws.snipCheck = time.Time{} // 不等那一秒
 	set := a.Snippets()
 	if !slices.ContainsFunc(set.For("go"), func(sn snippets.Snippet) bool { return sn.Prefix == "hel" && sn.File }) || len(set.Errs) != 1 {
 		t.Fatalf("改了文件没重读：%q", set.Errs)
 	}
 
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	d := a.OpenFile(r, "y.go", true)
 	wait("读好", func() bool { return d.Buf != nil && !d.Loading })
 	d.St.Select(d.Buf.Len(), d.Buf.Len())
 	a.Exec("edit.insertSnippet")
-	if !a.Palette.Open || a.Palette.Text != ">snip " {
-		t.Fatalf("命令该打开 >snip 面板：%q", a.Palette.Text)
+	if !a.Ws.Palette.Open || a.Ws.Palette.Text != ">snip " {
+		t.Fatalf("命令该打开 >snip 面板：%q", a.Ws.Palette.Text)
 	}
-	a.Palette.Text = ">snip hel"
+	a.Ws.Palette.Text = ">snip hel"
 	a.UpdatePalette()
-	if len(a.Palette.Items) == 0 || a.Palette.Items[0].Kind != ItemSnippet || a.Palette.Items[0].Text != "hel" || a.Palette.Items[0].Detail != "打招呼" {
-		t.Fatalf("面板：%+v", a.Palette.Items)
+	if len(a.Ws.Palette.Items) == 0 || a.Ws.Palette.Items[0].Kind != ItemSnippet || a.Ws.Palette.Items[0].Text != "hel" || a.Ws.Palette.Items[0].Detail != "打招呼" {
+		t.Fatalf("面板：%+v", a.Ws.Palette.Items)
 	}
-	a.FocusDoc = false
+	a.Ws.FocusDoc = false
 	a.AcceptPalette(0)
-	if a.Palette.Open || !a.FocusDoc || d.Buf.String() != "package main\n\nfmt.Println(\"hi\")" || d.Snip == nil || !slices.Equal(selTexts(d), []string{"hi"}) {
+	if a.Ws.Palette.Open || !a.Ws.FocusDoc || d.Buf.String() != "package main\n\nfmt.Println(\"hi\")" || d.Snip == nil || !slices.Equal(selTexts(d), []string{"hi"}) {
 		t.Fatalf("插入：%q，会话 %v，选中 %q", d.Buf.String(), d.Snip != nil, selTexts(d))
 	}
 	a.ReloadSnippets()
-	if a.snips == nil || len(a.snips.Errs) != 1 {
+	if a.Ws.snips == nil || len(a.Ws.snips.Errs) != 1 {
 		t.Error("重新加载")
 	}
 }

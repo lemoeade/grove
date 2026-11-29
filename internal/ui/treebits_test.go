@@ -49,8 +49,8 @@ func TestTreeTypeToFind(t *testing.T) {
 		tt.Advance(2 * time.Second) // 下一次重新打
 	}
 	typed("打 b b（一秒内）", "bravo.md", wui.KeyB, wui.KeyB)
-	if a.CurrentDoc() != nil || a.FileChosen.Len() != 1 {
-		t.Fatalf("找字只选中、不预览：标签 %v，选中 %d 项", a.CurrentDoc(), a.FileChosen.Len())
+	if a.CurrentDoc() != nil || a.Ws.FileChosen.Len() != 1 {
+		t.Fatalf("找字只选中、不预览：标签 %v，选中 %d 项", a.CurrentDoc(), a.Ws.FileChosen.Len())
 	}
 	typed("过了一秒再打 b（从光标往下，绕回来）", "beta.txt", wui.KeyB)
 	typed("打 br", "bravo.md", wui.KeyB, wui.KeyR)
@@ -68,12 +68,12 @@ func TestTreeTypeToFind(t *testing.T) {
 
 	// 仓库行：打 o 到 other 仓库、打 p 回 proj 仓库（行不展开也不收起）
 	typed("打 o", "仓库", wui.KeyO)
-	if row, _ := a.TreeRowAt(a.FileSel); row.Repo.Name != "other" || !row.Repo.Expanded {
+	if row, _ := a.TreeRowAt(a.Ws.FileSel); row.Repo.Name != "other" || !row.Repo.Expanded {
 		t.Fatalf("打 o 该到 other 仓库行（还展开着）：%+v", row)
 	}
 	typed("打 om", "omega.txt", wui.KeyO, wui.KeyM)
 	typed("打 p", "仓库", wui.KeyP)
-	if row, _ := a.TreeRowAt(a.FileSel); row.Repo.Name != "proj" {
+	if row, _ := a.TreeRowAt(a.Ws.FileSel); row.Repo.Name != "proj" {
 		t.Fatalf("打 p 该到 proj 仓库行：%+v", row)
 	}
 
@@ -91,8 +91,8 @@ func TestTreeTypeToFind(t *testing.T) {
 	mustClickRow(t, tt, "筛选文件")
 	tt.Type("bra")
 	tt.Frame()
-	if a.Filter != "bra" {
-		t.Fatalf("筛选框里打字：筛选 %q", a.Filter)
+	if a.Ws.Filter != "bra" {
+		t.Fatalf("筛选框里打字：筛选 %q", a.Ws.Filter)
 	}
 }
 
@@ -180,15 +180,15 @@ func TestTreeDragDwell(t *testing.T) {
 	}
 	tt.Release(x, y)
 	tt.Frame()
-	if !a.ConfirmOpen || a.Confirm.Title != "把 u.txt 复制到 other？" || !strings.Contains(a.Confirm.Message, "proj 里原来的不动") {
-		t.Fatalf("跨仓库松手没先问复制：%+v", a.Confirm)
+	if !a.Ws.ConfirmOpen || a.Ws.Confirm.Title != "把 u.txt 复制到 other？" || !strings.Contains(a.Ws.Confirm.Message, "proj 里原来的不动") {
+		t.Fatalf("跨仓库松手没先问复制：%+v", a.Ws.Confirm)
 	}
 	mustClickRow(t, tt, "复制")
 	k.wait("复制到 other", func() bool { return uitest.Idle(or)() && or.Files.Has("u.txt") })
 	if _, err := os.Stat(filepath.Join(proj.Root, "u.txt")); err != nil {
 		t.Fatal("跨仓库复制把原来的拿走了")
 	}
-	if row, ok := a.TreeRowAt(a.FileSel); !ok || row.Repo != or || row.Path != "u.txt" {
+	if row, ok := a.TreeRowAt(a.Ws.FileSel); !ok || row.Repo != or || row.Path != "u.txt" {
 		t.Errorf("没选中复制过去的：%+v", row)
 	}
 }
@@ -207,7 +207,7 @@ func TestTreeStatusColors(t *testing.T) {
 	proj.Write("src/s.txt", "changed\n")
 	k := newTreeKit(t, proj.Root)
 	a, tt := k.a, k.tt
-	if a.Shared.Settings.TreeNoStatusColors {
+	if a.W.Shared.Settings.TreeNoStatusColors {
 		t.Fatal("着色默认该开着")
 	}
 	k.click(0, "a.txt")
@@ -234,7 +234,7 @@ func TestTreeStatusColors(t *testing.T) {
 	yellow := func(c color.RGBA) bool { return int(c.R) > int(c.B)+70 && int(c.G) > int(c.B)+40 }
 	green := func(c color.RGBA) bool { return int(c.G) > int(c.R)+40 && int(c.G) > int(c.B)+20 }
 	m1, n1, s1, d1 := count("m.txt", yellow), count("n.txt", green), count("src", yellow), count("doc", yellow)
-	a.Shared.Settings.TreeNoStatusColors = true
+	a.W.Shared.Settings.TreeNoStatusColors = true
 	m0, n0, s0 := count("m.txt", yellow), count("n.txt", green), count("src", yellow)
 	t.Logf("偏黄 %d → %d，偏绿 %d → %d，目录 src 偏黄 %d → %d（doc %d）", m0, m1, n0, n1, s0, s1, d1)
 	if m1 < m0+15 || n1 < n0+15 {
@@ -243,7 +243,7 @@ func TestTreeStatusColors(t *testing.T) {
 	if s1 < s0+10 || d1 > s0 {
 		t.Errorf("有改动的目录 src 名字没变黄（%d，关着时 %d），没改动的 doc %d", s1, s0, d1)
 	}
-	a.Shared.Settings.TreeNoStatusColors = false
+	a.W.Shared.Settings.TreeNoStatusColors = false
 	if m2 := count("m.txt", yellow); m2 != m1 {
 		t.Errorf("再开回来不一样：%d（原来 %d）", m2, m1)
 	}
@@ -263,13 +263,13 @@ func TestTreeRepoReorder(t *testing.T) {
 	a, tt := k.a, k.tt
 	names := func() string {
 		var s []string
-		for _, r := range a.Repos {
+		for _, r := range a.Ws.Repos {
 			s = append(s, r.Name)
 		}
 		return strings.Join(s, " ")
 	}
 	saved := func() string {
-		got, err := workspace.Load(a.WsPath)
+		got, err := workspace.Load(a.Ws.WsPath)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -352,7 +352,7 @@ func TestTreeRepoReorder(t *testing.T) {
 	if names() != "third proj other" || saved() != "third proj other" {
 		t.Fatalf("third 拖到 proj 上面：Repos %s，工作区文件 %s", names(), saved())
 	}
-	if row, _ := a.TreeRowAt(a.FileSel); !row.Root || row.Repo.Name != "third" {
+	if row, _ := a.TreeRowAt(a.Ws.FileSel); !row.Root || row.Repo.Name != "third" {
 		t.Errorf("光标没跟着 third：%+v", row)
 	}
 

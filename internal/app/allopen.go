@@ -18,17 +18,17 @@ var allOpenLogf = log.Printf
 // 全开：N 个标签（M 个 Diff），搜 "q" k 处（用时 t ms，搜了 f 个文件、跳过 s 个[、到上限]），n 个 shell。
 // 标签和 Diff 数的是所有组里的（会话里恢复的 Diff 也算：仓库没有未提交的改动时量的种子自己带两个提交的 Diff）。
 func (a *App) AllOpen(q string) {
-	up := a.Update
+	up := a.W.Update
 	var try func()
 	try = func() {
-		for _, r := range a.Repos {
+		for _, r := range a.Ws.Repos {
 			if !r.Loaded {
 				time.AfterFunc(200*time.Millisecond, func() { up(try) }) // 计时器上别读 a 的字段
 				return
 			}
 		}
 		cur, n := a.CurrentDoc(), 0
-		for _, r := range a.Repos {
+		for _, r := range a.Ws.Repos {
 			for _, ch := range r.Status.Changes {
 				if n < 2 {
 					a.OpenDiff(r, ch, true)
@@ -36,7 +36,7 @@ func (a *App) AllOpen(q string) {
 				}
 			}
 		}
-		if i := slices.Index(a.Docs, cur); i >= 0 {
+		if i := slices.Index(a.Ws.Docs, cur); i >= 0 {
 			a.SelectDoc(i)
 		}
 		if r := a.Current(); r != nil {
@@ -47,13 +47,13 @@ func (a *App) AllOpen(q string) {
 			}
 		}
 		a.ShowSidebar(workspace.ModeSearch)
-		a.Search.Query.Text = q
+		a.Ws.Search.Query.Text = q
 		a.SearchNow()
 		started := time.Now()
 		var report func()
 		report = func() {
-			s := &a.Search
-			if s.Running || !s.Done || time.Since(started) < a.Proc.AllOpenWait {
+			s := &a.Ws.Search
+			if s.Running || !s.Done || time.Since(started) < a.W.Proc.AllOpenWait {
 				time.AfterFunc(100*time.Millisecond, func() { up(report) })
 				return
 			}

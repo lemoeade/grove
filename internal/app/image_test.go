@@ -38,7 +38,7 @@ func TestHexToggle(t *testing.T) {
 	os.WriteFile(filepath.Join(root, "pic.png"), pic, 0o644)
 	stateDir := t.TempDir()
 	a, wait := newTestAppIn(t, ws, stateDir)
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 
 	d := a.OpenFile(r, "README.md", true)
 	wait("读好", func() bool { return d.Buf != nil && !d.Loading })
@@ -74,15 +74,15 @@ func TestHexToggle(t *testing.T) {
 		t.Fatalf("二进制：hex %v only %v info %q", b.Hex, b.HexOnly(), b.Info)
 	}
 	var shown []string
-	a.ShowPath = func(p string) error { shown = append(shown, p); return nil }
+	a.W.ShowPath = func(p string) error { shown = append(shown, p); return nil }
 	a.OpenDefault(b)
 	if len(shown) != 1 || shown[0] != filepath.Join(root, "bin.dat") {
 		t.Errorf("用默认应用打开：%q", shown)
 	}
-	a.ShowPath = func(string) error { return errors.New("没有能打开它的应用") }
+	a.W.ShowPath = func(string) error { return errors.New("没有能打开它的应用") }
 	a.OpenDefault(b)
-	if a.Toast != "打不开 bin.dat：没有能打开它的应用" {
-		t.Errorf("打不开的提示 %q", a.Toast)
+	if a.Ws.Toast != "打不开 bin.dat：没有能打开它的应用" {
+		t.Errorf("打不开的提示 %q", a.Ws.Toast)
 	}
 
 	p := a.OpenFile(r, "pic.png", true)
@@ -110,7 +110,7 @@ func TestHexToggle(t *testing.T) {
 	n.restoreTabs()
 	t.Cleanup(n.Close)
 	var np *docs.Doc
-	for _, x := range n.Docs {
+	for _, x := range n.Ws.Docs {
 		if x.Name() == "pic.png" {
 			np = x
 		}
@@ -138,7 +138,7 @@ func TestImageDiff(t *testing.T) {
 	os.WriteFile(filepath.Join(r.Root, "logo.png"), pngBytes(8, 6, color.RGBA{0, 255, 0, 128}), 0o644)
 	os.WriteFile(filepath.Join(r.Root, "new.png"), pngBytes(2, 2, color.RGBA{255, 255, 0, 255}), 0o644)
 	a, wait := newTestApp(t, testutil.Workspace(t, r.Root))
-	repo := a.Repos[0]
+	repo := a.Ws.Repos[0]
 	a.RefreshRepo(repo, WhyManual)
 	wait("读状态", idle(repo))
 

@@ -111,7 +111,7 @@ func (a *App) askDone(o *askOwner) {
 	asks.mu.Lock()
 	delete(asks.owners, o.id)
 	asks.mu.Unlock()
-	a.Cred = slices.DeleteFunc(a.Cred, func(q *CredReq) bool {
+	a.Ws.Cred = slices.DeleteFunc(a.Ws.Cred, func(q *CredReq) bool {
 		if q.owner == o {
 			q.reply(askpass.Reply{})
 			return true
@@ -174,24 +174,24 @@ func (a *App) credAsk(o *askOwner, text string, reply func(askpass.Reply)) {
 	a.Log(o.repo, i18n.T("凭据提示"), what, false)
 	if p.Kind == askpass.Password {
 		k := credKey(p.Host, p.User)
-		if c, ok := a.credCache[k]; ok {
-			delete(a.credCache, k)
+		if c, ok := a.Ws.credCache[k]; ok {
+			delete(a.Ws.credCache, k)
 			if time.Now().Before(c.until) {
 				reply(askpass.Reply{OK: true, Text: c.pass})
 				return
 			}
 		}
 	}
-	a.Cred = append(a.Cred, &CredReq{Prompt: p, Repo: o.name, User: p.User, owner: o, reply: reply})
+	a.Ws.Cred = append(a.Ws.Cred, &CredReq{Prompt: p, Repo: o.name, User: p.User, owner: o, reply: reply})
 }
 
 // AnswerCred 回答最前面的凭据框：ok 为 false 是取消（这条命令失败，只 toast"已取消"）。
 func (a *App) AnswerCred(ok bool) {
-	if len(a.Cred) == 0 {
+	if len(a.Ws.Cred) == 0 {
 		return
 	}
-	q := a.Cred[0]
-	a.Cred = slices.Delete(a.Cred, 0, 1)
+	q := a.Ws.Cred[0]
+	a.Ws.Cred = slices.Delete(a.Ws.Cred, 0, 1)
 	if !ok {
 		q.owner.canceled = true
 		q.reply(askpass.Reply{})
@@ -202,10 +202,10 @@ func (a *App) AnswerCred(ok bool) {
 	case askpass.Username:
 		text = strings.TrimSpace(q.User)
 		if q.Pass != "" {
-			if a.credCache == nil {
-				a.credCache = map[string]credPass{}
+			if a.Ws.credCache == nil {
+				a.Ws.credCache = map[string]credPass{}
 			}
-			a.credCache[credKey(q.Host, text)] = credPass{q.Pass, time.Now().Add(credKeep)}
+			a.Ws.credCache[credKey(q.Host, text)] = credPass{q.Pass, time.Now().Add(credKeep)}
 		}
 	case askpass.HostKey:
 		text = "yes"

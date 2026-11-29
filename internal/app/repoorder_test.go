@@ -26,7 +26,7 @@ func TestMoveRepo(t *testing.T) {
 	a, wait := newTestAppIn(t, ws, stateDir)
 	repo := func(root string) *Repo { return a.RepoFor(root) }
 	near := func(r, target *Repo, after bool) { a.MoveRepo(r, a.RepoNear(r, target, after)) } // 拖到 target 的上半 / 下半松手
-	by := func(r *Repo, n int) { a.MoveRepo(r, slices.Index(a.Repos, r)+n) }                  // 菜单的上移 / 下移
+	by := func(r *Repo, n int) { a.MoveRepo(r, slices.Index(a.Ws.Repos, r)+n) }               // 菜单的上移 / 下移
 	order := func(what string, want ...string) {
 		t.Helper()
 		if got := repoRoots(a); !slices.Equal(got, want) {
@@ -106,8 +106,8 @@ func TestMoveRepo(t *testing.T) {
 	t.Cleanup(func() { os.Chmod(filepath.Dir(ws), 0o755) })
 	by(repo(ra), -1)
 	order("写不了", rb, rc, ra, ry, rx)
-	if !a.AlertOpen || a.AlertTitle != "没能写工作区文件" {
-		t.Errorf("写不了没报错：%q %v", a.AlertTitle, a.AlertOpen)
+	if !a.W.AlertOpen || a.W.AlertTitle != "没能写工作区文件" {
+		t.Errorf("写不了没报错：%q %v", a.W.AlertTitle, a.W.AlertOpen)
 	}
 	os.Chmod(filepath.Dir(ws), 0o755)
 	wait("状态", func() bool { return idle(repo(rc))() })
@@ -127,9 +127,9 @@ func TestMoveRepo(t *testing.T) {
 	}
 	was := entries()
 	b, _ := newTestAppIn(t, dir, t.TempDir())
-	p, q := b.Repos[0], b.Repos[1]
+	p, q := b.Ws.Repos[0], b.Ws.Repos[1]
 	b.MoveRepo(p, 1)
-	if !slices.Equal(b.Repos, []*Repo{q, p}) || b.AlertOpen || !slices.Equal(entries(), was) {
-		t.Errorf("文件夹工作区：%v alert=%q 目录 %v", repoRoots(b), b.AlertMsg, entries())
+	if !slices.Equal(b.Ws.Repos, []*Repo{q, p}) || b.W.AlertOpen || !slices.Equal(entries(), was) {
+		t.Errorf("文件夹工作区：%v alert=%q 目录 %v", repoRoots(b), b.W.AlertMsg, entries())
 	}
 }

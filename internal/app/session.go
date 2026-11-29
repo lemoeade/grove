@@ -20,18 +20,18 @@ import (
 // sessionKey 是这个工作区在 state.json 里的键：工作区文件的绝对路径；空工作区没有会话，是 ""
 // （filepath.Abs("") 是当前目录，会撞上把它当工作区打开过的会话）。
 func (a *App) sessionKey() string {
-	if a.WsPath == "" {
+	if a.Ws.WsPath == "" {
 		return ""
 	}
-	if abs, err := filepath.Abs(a.WsPath); err == nil {
+	if abs, err := filepath.Abs(a.Ws.WsPath); err == nil {
 		return abs
 	}
-	return filepath.Clean(a.WsPath)
+	return filepath.Clean(a.Ws.WsPath)
 }
 
 // session 是现在的样子。
 func (a *App) session() *workspace.Session {
-	s := &workspace.Session{Active: -1, Added: slices.Clone(a.Added), Hidden: slices.Clone(a.Hidden)}
+	s := &workspace.Session{Active: -1, Added: slices.Clone(a.Ws.Added), Hidden: slices.Clone(a.Ws.Hidden)}
 	cur := a.CurrentDoc()
 	idx := map[*docs.Doc]int{}
 	for _, d := range a.AllDocs() {
@@ -51,7 +51,7 @@ func (a *App) session() *workspace.Session {
 	if r := a.Current(); r != nil {
 		s.Repo = r.Root
 	}
-	for _, r := range a.Repos {
+	for _, r := range a.Ws.Repos {
 		if r.Expanded {
 			s.Open = append(s.Open, r.Root)
 		}
@@ -181,10 +181,10 @@ var foldNames = map[int]string{FoldOpen: "open", FoldClosed: "closed"}
 
 // restoreTree 放回当前仓库和文件树的展开状态（New 里，仓库列表建好之后）。
 func (a *App) restoreTree(s *workspace.Session) {
-	if i := slices.IndexFunc(a.Repos, func(r *Repo) bool { return r.Root == s.Repo }); i >= 0 {
-		a.Selected = i
+	if i := slices.IndexFunc(a.Ws.Repos, func(r *Repo) bool { return r.Root == s.Repo }); i >= 0 {
+		a.Ws.Selected = i
 	}
-	for _, r := range a.Repos {
+	for _, r := range a.Ws.Repos {
 		r.Expanded = slices.Contains(s.Open, r.Root)
 		for _, d := range s.Dirs[r.Root] {
 			r.Files.SetOpen(d, true)
@@ -214,11 +214,11 @@ func (a *App) restoreTree(s *workspace.Session) {
 // "最近打开"的顺序不因为这次重开而变。编辑器区的终端按号对上仓库的 Terms，对不上的标签丢掉、对不上的终端放回底栏。
 func (a *App) restoreTabs() {
 	defer a.settleEdTerms()
-	s := a.saved
+	s := a.Ws.saved
 	if s == nil || len(s.Tabs) == 0 {
 		return
 	}
-	recent := slices.Clone(a.Shared.Recent)
+	recent := slices.Clone(a.W.Shared.Recent)
 	var active *docs.Doc
 	opened := make([]*docs.Doc, len(s.Tabs))
 	seen := map[string]*docs.Doc{} // 文件标签的路径 → 第一次开的那份：再出现就是它的镜像
@@ -267,11 +267,11 @@ func (a *App) restoreTabs() {
 			active = d
 		}
 	}
-	a.Shared.Recent = recent
+	a.W.Shared.Recent = recent
 	a.restoreLayout(s.Layout, opened)
-	a.nav, a.navPos = nil, 0
-	if i := slices.Index(a.Docs, active); i >= 0 {
-		a.DocSel = i
+	a.Ws.nav, a.Ws.navPos = nil, 0
+	if i := slices.Index(a.Ws.Docs, active); i >= 0 {
+		a.Ws.DocSel = i
 	}
 	if d := a.CurrentDoc(); d != nil {
 		a.visit(d.Key())

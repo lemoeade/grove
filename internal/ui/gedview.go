@@ -27,8 +27,8 @@ func gedDiff(a *app.App, c *wui.Context, d *docs.Doc) wui.Element {
 	}
 	g := d.Ged
 	g.SetBuffers(st.Old, st.New, lang)
-	g.SetFull(a.Lay.FullDiff)
-	g.SetIgnoreTrim(a.Lay.DiffTrim)
+	g.SetFull(a.W.Lay.FullDiff)
+	g.SetIgnoreTrim(a.W.Lay.DiffTrim)
 	g.SetUnified(st.Layout == editor.DiffUnified) // diffLook 定的：设置里的统一，或者一边是空的（新文件、删掉的文件）
 	switch f := d.GedFocus; {
 	case f > 0:
@@ -64,17 +64,17 @@ func gedDiff(a *app.App, c *wui.Context, d *docs.Doc) wui.Element {
 		}
 		return mark, txt
 	}
-	s.Copy = func(txt string) { a.Proc.CopyText(txt) }
+	s.Copy = func(txt string) { a.W.Proc.CopyText(txt) }
 	if st.Editable { // 就地编辑：新的一边就是文件标签的缓冲区（BindDiffEdit 接的），打字、撤销都在它上面
 		s.Buf = st.New
-		s.Paste = func() string { return a.Proc.ReadClipboard() }
+		s.Paste = func() string { return a.W.Proc.ReadClipboard() }
 		s.Bindings = app.DiffEditBindings() // 和文件标签的编辑器一张键位表（改过的键一起变）
 		s.Indent = a.DocIndent(d)
 	}
-	s.Whitespace = a.Shared.Settings.Whitespace
+	s.Whitespace = a.W.Shared.Settings.Whitespace
 	s.Guides = true // 和编辑器一样画缩进参考线
 
-	if !a.Shared.Settings.NoStickyScroll { // 粘性滚动：两边各按各的大纲吸（和编辑器的一样，outline.Tree.Sticky 定吸哪几个）
+	if !a.W.Shared.Settings.NoStickyScroll { // 粘性滚动：两边各按各的大纲吸（和编辑器的一样，outline.Tree.Sticky 定吸哪几个）
 		s.Sticky = func(side int, rowLine func(k int) int, n int) []int {
 			tree := d.DiffOutlineOf(side)
 			if tree == nil {
@@ -98,7 +98,7 @@ func gedDiff(a *app.App, c *wui.Context, d *docs.Doc) wui.Element {
 	if el.FocusWithin() { // ⇧F10 / 菜单键：在光标（或当前那处改动）那一行下面开
 		sp, x, y := g.KeySpot()
 		b := g.Bounds()
-		a.MenuKeyAt = &app.MenuKeyTarget{Owner: owner, X: b.X + x, Y: b.Y + y,
+		a.Ws.MenuKeyAt = &app.MenuKeyTarget{Owner: owner, X: b.X + x, Y: b.Y + y,
 			Build: func(m app.MenuSink) { g.SetSpot(sp); gedMenu(a, m, d) }}
 	}
 	return el
@@ -188,7 +188,7 @@ func gedMenu(a *app.App, m menu, d *docs.Doc) {
 			label = i18n.T("复制旧版本的这一行")
 		}
 		if m.Item(label).Chosen() {
-			a.Proc.CopyText(t)
+			a.W.Proc.CopyText(t)
 		}
 	}
 	if key(m.Item(i18n.T("查找…")), "edit.find").Chosen() {
@@ -206,13 +206,13 @@ func gedMenu(a *app.App, m menu, d *docs.Doc) {
 		}
 	}
 	m.Separator()
-	if key(m.Item(i18n.T("统一 diff")), "diff.unified").Checked(a.Lay.Unified).Disabled(oneSided(st)).Chosen() {
+	if key(m.Item(i18n.T("统一 diff")), "diff.unified").Checked(a.W.Lay.Unified).Disabled(oneSided(st)).Chosen() {
 		a.ToggleLayout()
 	}
-	if key(m.Item(i18n.T("全文 diff")), "diff.full").Checked(a.Lay.FullDiff).Chosen() {
+	if key(m.Item(i18n.T("全文 diff")), "diff.full").Checked(a.W.Lay.FullDiff).Chosen() {
 		a.ToggleScope()
 	}
-	if key(m.Item(i18n.T("忽略行首行尾空白")), "diff.ignoreTrim").Checked(a.Lay.DiffTrim).Chosen() {
+	if key(m.Item(i18n.T("忽略行首行尾空白")), "diff.ignoreTrim").Checked(a.W.Lay.DiffTrim).Chosen() {
 		a.ToggleDiffTrim()
 	}
 	if key(m.Item(i18n.T("软换行")), "view.softWrap").Checked(a.WrapOf(d)).Chosen() {

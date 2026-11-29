@@ -60,7 +60,7 @@ func TestOpenFileTextBeforeBase(t *testing.T) {
 	r.Commit("一")
 	r.Write("a.go", "package a\n\nfunc A() { println() }\n")
 	a, wait := newTestApp(t, testutil.Workspace(t, r.Root))
-	repo := a.Repos[0]
+	repo := a.Ws.Repos[0]
 	a.RefreshRepo(repo, WhyManual)
 	wait("仓库读完", idle(repo))
 	g := gateBlobs(t)
@@ -123,7 +123,7 @@ func TestOpenVersionTextBeforeBase(t *testing.T) {
 	r.Write("a.txt", "one\ntwo\n")
 	r.Commit("二")
 	a, wait := newTestApp(t, testutil.Workspace(t, r.Root))
-	repo := a.Repos[0]
+	repo := a.Ws.Repos[0]
 	a.RefreshRepo(repo, WhyManual)
 	wait("仓库读完", idle(repo))
 	cs, err := git.Log(context.Background(), r.Root, 0, 1, git.LogQuery{})
@@ -161,7 +161,7 @@ func TestSlowLoadAfterDelay(t *testing.T) {
 	start := time.Now()
 	d := a.OpenPath(fifo)
 	// 主线程最多等 quickLoad 就回来（issue #50：读得快的同步放上，读得慢的照旧在后台读），不卡死
-	if took := time.Since(start); took > a.Proc.QuickLoad+testutil.Budget(500*time.Millisecond) {
+	if took := time.Since(start); took > a.W.Proc.QuickLoad+testutil.Budget(500*time.Millisecond) {
 		t.Fatalf("打开读不完的文件在主线程上等了 %v", took)
 	}
 	if !d.Loading || d.SlowLoad {
@@ -191,7 +191,7 @@ func TestGutterHeldWithoutBase(t *testing.T) {
 		t.Fatal(err)
 	}
 	a, wait := newTestApp(t, testutil.Workspace(t, r.Root))
-	repo := a.Repos[0]
+	repo := a.Ws.Repos[0]
 	a.RefreshRepo(repo, WhyManual)
 	wait("仓库读完", idle(repo))
 
@@ -217,7 +217,7 @@ func TestDiffQuickLoad(t *testing.T) {
 	r.Commit("一")
 	r.Write("a.go", "package a\n\nvar A = 1\n")
 	a, wait := newTestApp(t, testutil.Workspace(t, r.Root))
-	repo := a.Repos[0]
+	repo := a.Ws.Repos[0]
 	a.RefreshRepo(repo, WhyManual)
 	wait("仓库读完", idle(repo))
 

@@ -31,9 +31,9 @@ func replaceRepos(t *testing.T) (one, two *testutil.Repo, ws string) {
 // searchFor 按 q 搜，等搜完。
 func searchFor(t *testing.T, a *App, wait func(string, func() bool), q search.Query) {
 	t.Helper()
-	a.Search.Query = q
+	a.Ws.Search.Query = q
 	a.SearchNow()
-	wait("搜索", func() bool { return a.Search.Done && !a.Search.Running })
+	wait("搜索", func() bool { return a.Ws.Search.Done && !a.Ws.Search.Running })
 }
 
 // matchAt 是结果里 rel 第 line 行（从 1 起）第 col 列（从 0 起）那一处的下标。
@@ -77,7 +77,7 @@ func TestReplaceOne(t *testing.T) {
 	one, _, ws := replaceRepos(t)
 	a, wait := newTestApp(t, ws)
 	t.Cleanup(a.Close)
-	s := &a.Search
+	s := &a.Ws.Search
 	dirty, clean := openReplaceDocs(t, a, wait, one)
 	searchFor(t, a, wait, search.Query{Text: "foo"})
 	s.Replace = "bar"
@@ -97,10 +97,10 @@ func TestReplaceOne(t *testing.T) {
 	if want := "clean.go×1 1:0 dirty.go×2 1:0 2:0 disk.txt×2 1:2 2:2 t.txt×1 1:0"; rowsOf(s) != want || s.Sel != 2 {
 		t.Fatalf("替换后结果 %q sel=%d", rowsOf(s), s.Sel)
 	}
-	if a.Toast != "替换了 1 处，1 个文件" {
-		t.Errorf("提示 %q", a.Toast)
+	if a.Ws.Toast != "替换了 1 处，1 个文件" {
+		t.Errorf("提示 %q", a.Ws.Toast)
 	}
-	if e := a.Output[len(a.Output)-1]; e.Title != "替换 “foo” → “bar”：1 处 / 1 个文件" || e.Text != "clean.go：1 处" || e.Failed {
+	if e := a.W.Output[len(a.W.Output)-1]; e.Title != "替换 “foo” → “bar”：1 处 / 1 个文件" || e.Text != "clean.go：1 处" || e.Failed {
 		t.Errorf("输出栏：%+v", e)
 	}
 
@@ -115,8 +115,8 @@ func TestReplaceOne(t *testing.T) {
 	if dirty.Buf.String() != "bar 1\nfoo 2\nfoo 3\n" || !dirty.Modified() || mustRead(t, filepath.Join(one.Root, "dirty.go")) != "foo 1\nfoo 2\n" {
 		t.Fatalf("dirty.go：%q modified=%v", dirty.Buf.String(), dirty.Modified())
 	}
-	if a.Toast != "替换了 1 处，1 个文件；1 个文件在编辑器里改了，还没保存" {
-		t.Errorf("提示 %q", a.Toast)
+	if a.Ws.Toast != "替换了 1 处，1 个文件；1 个文件在编辑器里改了，还没保存" {
+		t.Errorf("提示 %q", a.Ws.Toast)
 	}
 	// 重搜的是缓冲区：多出来的第 3 行也在结果里了
 	if want := "clean.go×1 1:0 dirty.go×2 2:0 3:0 disk.txt×1 1:2 t.txt×1 1:0"; rowsOf(s) != want {
@@ -126,8 +126,8 @@ func TestReplaceOne(t *testing.T) {
 	// 搜完之后改过的：不动，结果跟着现在的内容
 	os.WriteFile(filepath.Join(one.Root, "disk.txt"), []byte("x fox\r\ny bar\r\n"), 0o644)
 	a.ReplaceOne(matchAt(t, s, "disk.txt", 1, 2))
-	if got := mustRead(t, filepath.Join(one.Root, "disk.txt")); got != "x fox\r\ny bar\r\n" || a.Toast != "这 1 处在搜完后变了，没动" {
-		t.Fatalf("变了的也换了：%q %q", got, a.Toast)
+	if got := mustRead(t, filepath.Join(one.Root, "disk.txt")); got != "x fox\r\ny bar\r\n" || a.Ws.Toast != "这 1 处在搜完后变了，没动" {
+		t.Fatalf("变了的也换了：%q %q", got, a.Ws.Toast)
 	}
 	if strings.Contains(rowsOf(s), "disk.txt") {
 		t.Errorf("没有了的文件还在结果里：%q", rowsOf(s))
@@ -139,7 +139,7 @@ func TestReplaceFile(t *testing.T) {
 	one, _, ws := replaceRepos(t)
 	a, wait := newTestApp(t, ws)
 	t.Cleanup(a.Close)
-	s := &a.Search
+	s := &a.Ws.Search
 	dirty, clean := openReplaceDocs(t, a, wait, one)
 	searchFor(t, a, wait, search.Query{Text: "foo"})
 	s.Replace = "quux"
@@ -173,7 +173,7 @@ func TestReplaceUndo(t *testing.T) {
 	one, _, ws := replaceRepos(t)
 	a, wait := newTestApp(t, ws)
 	t.Cleanup(a.Close)
-	s := &a.Search
+	s := &a.Ws.Search
 	_, clean := openReplaceDocs(t, a, wait, one)
 	searchFor(t, a, wait, search.Query{Text: "foo", Include: "clean.go"})
 	s.Replace = "bar"
@@ -194,36 +194,36 @@ func TestReplaceAllAsks(t *testing.T) {
 	one, two, ws := replaceRepos(t)
 	a, wait := newTestApp(t, ws)
 	t.Cleanup(a.Close)
-	s := &a.Search
+	s := &a.Ws.Search
 	dirty, _ := openReplaceDocs(t, a, wait, one)
 	searchFor(t, a, wait, search.Query{Text: "foo"})
 	s.Replace = "bar"
 
 	a.ReplaceAll()
-	if !a.ConfirmOpen || a.Confirm.Title != "把 7 处换成 “bar”？" || a.Confirm.Button != "全部替换" ||
-		!strings.HasPrefix(a.Confirm.Message, "4 个文件，2 个仓库。") {
-		t.Fatalf("没先问：%+v", a.Confirm)
+	if !a.Ws.ConfirmOpen || a.Ws.Confirm.Title != "把 7 处换成 “bar”？" || a.Ws.Confirm.Button != "全部替换" ||
+		!strings.HasPrefix(a.Ws.Confirm.Message, "4 个文件，2 个仓库。") {
+		t.Fatalf("没先问：%+v", a.Ws.Confirm)
 	}
 	if mustRead(t, filepath.Join(two.Root, "t.txt")) != "foo two\n" {
 		t.Fatal("问之前就换了")
 	}
 	// 问着的时候排除了一处：点了也不换
-	fn := a.Confirm.Fn
-	a.ConfirmOpen = false
+	fn := a.Ws.Confirm.Fn
+	a.Ws.ConfirmOpen = false
 	a.DismissMatch(matchAt(t, s, "t.txt", 1, 0))
 	fn()
-	if a.Toast != "搜索结果变了，没有替换；再看一眼再换" || mustRead(t, filepath.Join(one.Root, "disk.txt")) != "x foo\r\ny foo\r\n" {
-		t.Fatalf("结果变了还换了：%q", a.Toast)
+	if a.Ws.Toast != "搜索结果变了，没有替换；再看一眼再换" || mustRead(t, filepath.Join(one.Root, "disk.txt")) != "x foo\r\ny foo\r\n" {
+		t.Fatalf("结果变了还换了：%q", a.Ws.Toast)
 	}
 
 	a.ReplaceAll()
-	if a.Confirm.Title != "把 6 处换成 “bar”？" || !strings.HasPrefix(a.Confirm.Message, "3 个文件，1 个仓库。") {
-		t.Fatalf("排除之后：%+v", a.Confirm)
+	if a.Ws.Confirm.Title != "把 6 处换成 “bar”？" || !strings.HasPrefix(a.Ws.Confirm.Message, "3 个文件，1 个仓库。") {
+		t.Fatalf("排除之后：%+v", a.Ws.Confirm)
 	}
-	a.Confirm.Fn()
-	a.ConfirmOpen = false
-	if a.Toast != "替换了 6 处，3 个文件；1 个文件在编辑器里改了，还没保存" {
-		t.Errorf("提示 %q", a.Toast)
+	a.Ws.Confirm.Fn()
+	a.Ws.ConfirmOpen = false
+	if a.Ws.Toast != "替换了 6 处，3 个文件；1 个文件在编辑器里改了，还没保存" {
+		t.Errorf("提示 %q", a.Ws.Toast)
 	}
 	for p, want := range map[string]string{"clean.go": "bar bar\n", "disk.txt": "x bar\r\ny bar\r\n", "dirty.go": "foo 1\nfoo 2\n"} {
 		if got := mustRead(t, filepath.Join(one.Root, p)); got != want {
@@ -240,11 +240,11 @@ func TestReplaceAllAsks(t *testing.T) {
 	searchFor(t, a, wait, search.Query{Text: "two"})
 	s.Replace = ""
 	a.ReplaceAll()
-	if a.Confirm.Title != "删掉这 1 处？" {
-		t.Fatalf("删掉：%+v", a.Confirm)
+	if a.Ws.Confirm.Title != "删掉这 1 处？" {
+		t.Fatalf("删掉：%+v", a.Ws.Confirm)
 	}
-	a.Confirm.Fn()
-	a.ConfirmOpen = false
+	a.Ws.Confirm.Fn()
+	a.Ws.ConfirmOpen = false
 	if got := mustRead(t, filepath.Join(two.Root, "t.txt")); got != "foo \n" {
 		t.Errorf("删掉后 %q", got)
 	}
@@ -261,7 +261,7 @@ func TestDismiss(t *testing.T) {
 	one.Write("three.txt", "foo foo foo\n")
 	a, wait := newTestApp(t, ws)
 	t.Cleanup(a.Close)
-	s := &a.Search
+	s := &a.Ws.Search
 	searchFor(t, a, wait, search.Query{Text: "foo"})
 	s.Replace = "bazz"
 
@@ -285,8 +285,8 @@ func TestDismiss(t *testing.T) {
 		t.Fatalf("挪过的排除：%q %d", rowsOf(s), s.Dismissed())
 	}
 	a.ReplaceAll()
-	a.Confirm.Fn()
-	a.ConfirmOpen = false
+	a.Ws.Confirm.Fn()
+	a.Ws.ConfirmOpen = false
 	if mustRead(t, filepath.Join(one.Root, "clean.go")) != "foo foo\n" {
 		t.Error("排除的文件也换了")
 	}
@@ -303,10 +303,10 @@ func TestRecentSearches(t *testing.T) {
 	_, _, ws := replaceRepos(t)
 	a, wait := newTestApp(t, ws)
 	t.Cleanup(a.Close)
-	s := &a.Search
+	s := &a.Ws.Search
 	texts := func() []string {
 		var out []string
-		for _, e := range a.Shared.SearchHistory {
+		for _, e := range a.W.Shared.SearchHistory {
 			out = append(out, e.Text)
 		}
 		return out
@@ -321,8 +321,8 @@ func TestRecentSearches(t *testing.T) {
 	}
 	s.Query = search.Query{Text: "foo", CaseSensitive: true} // 字一样、开关不一样：另记一条
 	a.SearchSubmitted()
-	if !slices.Equal(texts(), []string{"foo", "foo", "two"}) || !a.Shared.SearchHistory[0].Case || a.Shared.SearchHistory[1].Case {
-		t.Fatalf("开关不一样：%+v", a.Shared.SearchHistory)
+	if !slices.Equal(texts(), []string{"foo", "foo", "two"}) || !a.W.Shared.SearchHistory[0].Case || a.W.Shared.SearchHistory[1].Case {
+		t.Fatalf("开关不一样：%+v", a.W.Shared.SearchHistory)
 	}
 	a.ForgetSearch(0)
 	s.Query = search.Query{Text: "x"}
@@ -332,13 +332,13 @@ func TestRecentSearches(t *testing.T) {
 	for i := range MaxSearches + 5 {
 		a.noteSearch(search.Query{Text: "q" + strconv.Itoa(i)})
 	}
-	if len(a.Shared.SearchHistory) != MaxSearches || a.Shared.SearchHistory[0].Text != "q24" {
-		t.Fatalf("上限：%d %q", len(a.Shared.SearchHistory), texts()[0])
+	if len(a.W.Shared.SearchHistory) != MaxSearches || a.W.Shared.SearchHistory[0].Text != "q24" {
+		t.Fatalf("上限：%d %q", len(a.W.Shared.SearchHistory), texts()[0])
 	}
 
 	// ↑ ↓：开关、包含 / 排除跟着换
 	glob := workspace.SearchEntry{Text: "two", Word: true, Include: "*.go", Ignored: true}
-	a.Shared.SearchHistory = []workspace.SearchEntry{{Text: "foo"}, glob, {Text: "x", Regexp: true}}
+	a.W.Shared.SearchHistory = []workspace.SearchEntry{{Text: "foo"}, glob, {Text: "x", Regexp: true}}
 	s.Query = search.Query{Text: "draft", CaseSensitive: true}
 	s.Globs = false
 	a.SearchEdited()
@@ -390,15 +390,15 @@ func TestRecentSearches(t *testing.T) {
 	// 点一条（开关跟着换）、去掉一条、全清
 	s.Globs = false
 	a.UseSearch(1)
-	if EntryOf(s.Query) != glob || !s.Globs || a.Shared.SearchHistory[0] != glob || !s.Focus {
-		t.Fatalf("点了一条：%+v globs=%v %+v", s.Query, s.Globs, a.Shared.SearchHistory)
+	if EntryOf(s.Query) != glob || !s.Globs || a.W.Shared.SearchHistory[0] != glob || !s.Focus {
+		t.Fatalf("点了一条：%+v globs=%v %+v", s.Query, s.Globs, a.W.Shared.SearchHistory)
 	}
 	a.ForgetSearch(0)
 	if !slices.Equal(texts(), []string{"foo", "x"}) {
 		t.Fatalf("去掉一条：%q", texts())
 	}
 	a.ClearSearches()
-	if len(a.Shared.SearchHistory) != 0 {
+	if len(a.W.Shared.SearchHistory) != 0 {
 		t.Fatalf("全清：%q", texts())
 	}
 	wait("搜索", func() bool { return s.Done && !s.Running })
@@ -412,12 +412,12 @@ func TestSearchScope(t *testing.T) {
 	one.Write("subway.txt", "foo\n")
 	a, wait := newTestApp(t, ws)
 	t.Cleanup(a.Close)
-	s := &a.Search
+	s := &a.Ws.Search
 	r := a.RepoFor(one.Root)
 	s.Query.Text = "foo"
 	a.SearchIn(r, "sub")
-	if a.Lay.SidebarMode != "search" || !s.Focus || s.Scope == nil || s.Scope.Label() != "one/sub" {
-		t.Fatalf("在此搜索：mode=%q scope=%+v", a.Lay.SidebarMode, s.Scope)
+	if a.W.Lay.SidebarMode != "search" || !s.Focus || s.Scope == nil || s.Scope.Label() != "one/sub" {
+		t.Fatalf("在此搜索：mode=%q scope=%+v", a.W.Lay.SidebarMode, s.Scope)
 	}
 	wait("搜索", func() bool { return s.Done && !s.Running })
 	if want := "sub/a.txt×1 1:0 sub/deep/b.txt×1 1:0"; rowsOf(s) != want {
@@ -442,10 +442,10 @@ func TestSearchScope(t *testing.T) {
 	// 范围的仓库不在列表里了
 	a.SearchIn(r, "sub")
 	wait("搜索", func() bool { return s.Done && !s.Running })
-	a.Repos = a.Repos[1:]
+	a.Ws.Repos = a.Ws.Repos[1:]
 	a.SearchNow()
-	if s.Scope != nil || a.Toast != "one 已经不在列表里了，改成搜全部" {
-		t.Fatalf("仓库没了：%+v %q", s.Scope, a.Toast)
+	if s.Scope != nil || a.Ws.Toast != "one 已经不在列表里了，改成搜全部" {
+		t.Fatalf("仓库没了：%+v %q", s.Scope, a.Ws.Toast)
 	}
 	wait("搜索", func() bool { return s.Done && !s.Running })
 }

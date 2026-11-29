@@ -28,7 +28,7 @@ const (
 
 // lspWatching 是有语言服务器在 root 上注册了要看的文件。
 func (a *App) lspWatching(root string) bool {
-	if !a.lsps.subbed {
+	if !a.Ws.lsps.subbed {
 		return false
 	}
 	for _, st := range a.lsp().Status() {
@@ -136,7 +136,7 @@ func lspUnder(p string, dirs []string) bool {
 
 // lspReloadRoot 让在 root 上的语言服务器整个重读（切了分支）。没开语言服务器时什么都不做。
 func (a *App) lspReloadRoot(root string) {
-	if a.lsps.subbed {
+	if a.Ws.lsps.subbed {
 		a.lsp().ReloadRoot(root)
 	}
 }

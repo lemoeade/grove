@@ -104,7 +104,7 @@ func TestFileGlyph(t *testing.T) {
 			t.Errorf("%s 的图标 %.1f × %.1f：文件树里不该有 16 见方的底块", name, w, h)
 		}
 	}
-	a.Shared.Settings.TreeIconsPlain = true
+	a.W.Shared.Settings.TreeIconsPlain = true
 	a.SettingsChanged()
 	tt.Frame()
 	tt.Frame()
@@ -181,7 +181,7 @@ func TestFolderTint(t *testing.T) {
 			if row.Repo != r || row.Root || row.Path != dir {
 				continue
 			}
-			sp, ok := a.TreeSpans[i]
+			sp, ok := a.Ws.TreeSpans[i]
 			if !ok {
 				t.Fatalf("%s 那行没画出来", dir)
 			}
@@ -212,7 +212,7 @@ func TestFolderTint(t *testing.T) {
 	if inkDist(foo, nm) > 12 || inkDist(foo, src) < 60 {
 		t.Errorf("不在表里的 foo（%v）和 node_modules（%v）应该一样灰，和 src（%v）不一样", foo, nm, src)
 	}
-	a.Shared.Settings.TreeIconsPlain = true
+	a.W.Shared.Settings.TreeIconsPlain = true
 	a.SettingsChanged()
 	if px, bg := fill("src"); inkDist(px, bg) > 25 {
 		t.Errorf("线形的目录里面是 %v，底色 %v：应该是空心的", px, bg)

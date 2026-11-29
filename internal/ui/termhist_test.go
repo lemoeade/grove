@@ -22,7 +22,7 @@ func TestTermHistSaveRestore(t *testing.T) {
 	_, ws := testutil.TempRepo(t)
 	state := termState(t, true)
 	a, tt, wait := termUI(t, ws, state)
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	wait("git status", uitest.Idle(r))
 	p := readyPane(t, a, tt)
 	typeLine(t, tt, p, "seq 1 $((60000-1))", "59999")
@@ -35,7 +35,7 @@ func TestTermHistSaveRestore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := st.Sessions[a.WsPath]
+	s := st.Sessions[a.Ws.WsPath]
 	if s == nil || s.Terms[r.Root] == nil || s.Terms[r.Root].Tabs[0].Split == nil {
 		t.Fatalf("会话里没记回滚：%+v", s)
 	}
@@ -49,8 +49,8 @@ func TestTermHistSaveRestore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if fi.Size() > int64(a.Proc.TermHistCap) || fi.Size() < int64(a.Proc.TermHistCap)-200 || fi.Mode().Perm() != 0o600 {
-		t.Fatalf("回滚文件 %d 字节（上限 %d）、权限 %v", fi.Size(), a.Proc.TermHistCap, fi.Mode().Perm())
+	if fi.Size() > int64(a.W.Proc.TermHistCap) || fi.Size() < int64(a.W.Proc.TermHistCap)-200 || fi.Mode().Perm() != 0o600 {
+		t.Fatalf("回滚文件 %d 字节（上限 %d）、权限 %v", fi.Size(), a.W.Proc.TermHistCap, fi.Mode().Perm())
 	}
 	data, _ := os.ReadFile(path)
 	first, _, _ := strings.Cut(string(data), "\n")
@@ -61,7 +61,7 @@ func TestTermHistSaveRestore(t *testing.T) {
 	a.Close()
 
 	a, tt, wait = termUI(t, ws, state)
-	r = a.Repos[0]
+	r = a.Ws.Repos[0]
 	wait("git status", uitest.Idle(r))
 	start = time.Now()
 	p = readyPane(t, a, tt)
@@ -76,7 +76,7 @@ func TestTermHistSaveRestore(t *testing.T) {
 	typeLine(t, tt, p, "echo again-$((1+2))", "again-3")
 	a.Flush()
 	st, _ = uitest.LoadState(state)
-	if ts := st.Sessions[a.WsPath].Terms[r.Root]; ts != nil && ts.Tabs[0].Split != nil && ts.Tabs[0].Split.Hist != "" {
+	if ts := st.Sessions[a.Ws.WsPath].Terms[r.Root]; ts != nil && ts.Tabs[0].Split != nil && ts.Tabs[0].Split.Hist != "" {
 		t.Fatalf("读回去之后会话里还记着回滚：%+v", ts.Tabs[0].Split)
 	}
 }

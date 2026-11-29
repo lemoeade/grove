@@ -74,7 +74,7 @@ func TestFoldRefs(t *testing.T) {
 func histUI(t *testing.T, repo *testutil.Repo, commits int) (*app.App, *wui.Tester, func(string, func() bool), *app.Repo) {
 	t.Helper()
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	if !uitest.RightBar(a) {
@@ -115,7 +115,7 @@ func TestHistDayHeader(t *testing.T) {
 	// 滚到第二天中间：它的段头钉在顶上，盖不住滚上来的那行
 	ci := slices.IndexFunc(h.Commits, func(c git.Commit) bool { return c.Subject == "第 1 天 5" })
 	i := slices.Index(rows, app.HistRow{CI: ci, File: -1})
-	a.HistList.ScrollTo(i, wui.Start)
+	a.Ws.HistList.ScrollTo(i, wui.Start)
 	tt.Frame()
 	tt.Frame()
 	head, ok := tt.Find(groupLabel(h.Commits[ci].Date, time.Now()))
@@ -139,7 +139,7 @@ func TestHistDayHeader(t *testing.T) {
 	}
 
 	// 一天最后一个提交的文件行往下：跳过下一天的段头，落在提交上
-	a.HistList.ScrollTo(0, wui.Start)
+	a.Ws.HistList.ScrollTo(0, wui.Start)
 	tt.Frame()
 	tt.Frame()
 	mustClickRow(t, tt, "第 2 天 0")
@@ -183,7 +183,7 @@ func TestHistCard(t *testing.T) {
 	}
 
 	mustText(t, tt, "和 HEAD 比较")
-	a.Lay.RightW = histNarrow - 1
+	a.W.Lay.RightW = histNarrow - 1
 	tt.Frame()
 	tt.Frame()
 	if tt.HasText("和 HEAD 比较") {

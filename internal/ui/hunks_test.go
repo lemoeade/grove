@@ -32,7 +32,7 @@ func TestHunkOps(t *testing.T) {
 	ws := testutil.Workspace(t, repo.Root)
 
 	a, tt, wait := newUI(t, ws, "")
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	a.Exec("view.git")
 	a.RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
@@ -75,8 +75,8 @@ func TestHunkOps(t *testing.T) {
 	if !strings.Contains(cached, "+第 3 行（改过）") || strings.Contains(cached, "第 30 行（改过）") {
 		t.Fatalf("暂存区里应只有第 1 块:\n%s", cached)
 	}
-	if !strings.Contains(a.Output[len(a.Output)-1].Title, "git apply --cached -") {
-		t.Errorf("输出栏没记这条命令: %q", a.Output[len(a.Output)-1].Title)
+	if !strings.Contains(a.W.Output[len(a.W.Output)-1].Title, "git apply --cached -") {
+		t.Errorf("输出栏没记这条命令: %q", a.W.Output[len(a.W.Output)-1].Title)
 	}
 	wait("未暂存的 diff 重读", func() bool { d := diffDoc(a, ""); return d != nil && len(d.DiffSt.Hunks()) == 1 })
 
@@ -107,7 +107,7 @@ func TestHunkOps(t *testing.T) {
 	d.Ged.GoToHunk(1)
 	tt.Frame()
 	mustClick(t, tt, "丢弃这一块")
-	if a.Confirm == nil || !tt.HasText("丢弃 h.txt 里的这一块改动？") {
+	if a.Ws.Confirm == nil || !tt.HasText("丢弃 h.txt 里的这一块改动？") {
 		t.Fatalf("没弹确认: texts=%q", tt.Texts())
 	}
 	mustClick(t, tt, "取消")
@@ -131,7 +131,7 @@ func TestHunkOps(t *testing.T) {
 
 	// ⌥J / ⌥K：下一个 / 上一个改动的文件（预览标签，不堆标签）
 	wait("h.txt 的 diff", func() bool { d := diffDoc(a, ""); return d != nil && d.Rel == "h.txt" })
-	tabs := len(a.Docs)
+	tabs := len(a.Ws.Docs)
 	tt.Key(wui.Alt, wui.KeyJ)
 	wait("z.txt 的 diff", func() bool { d := diffDoc(a, ""); return d != nil && d.Rel == "z.txt" })
 	tt.Key(wui.Alt, wui.KeyJ)
@@ -141,8 +141,8 @@ func TestHunkOps(t *testing.T) {
 	}
 	tt.Key(wui.Alt, wui.KeyK)
 	wait("回到 h.txt", func() bool { d := a.CurrentDoc(); return d != nil && d.Rel == "h.txt" })
-	if len(a.Docs) > tabs+1 {
-		t.Errorf("一路 ⌥J / ⌥K 开了 %d 个标签", len(a.Docs)-tabs)
+	if len(a.Ws.Docs) > tabs+1 {
+		t.Errorf("一路 ⌥J / ⌥K 开了 %d 个标签", len(a.Ws.Docs)-tabs)
 	}
 }
 
@@ -186,7 +186,7 @@ func TestDiffFirstHunk(t *testing.T) {
 
 	a, tt, wait := newUI(t, ws, "")
 	uitest.SetFullDiff(a, true)
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	a.OpenDiff(r, git.Change{Kind: git.Unstaged, Code: 'M', Path: "p.txt"}, true)

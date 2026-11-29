@@ -21,7 +21,7 @@ func TestMarkdownImageTable(t *testing.T) {
 		t.Fatal(err)
 	}
 	a, tt, wait := newUI(t, ws, "")
-	a.OpenFile(a.Repos[0], "pics.md", true)
+	a.OpenFile(a.Ws.Repos[0], "pics.md", true)
 	d := a.CurrentDoc()
 	d.Preview = true
 	wait("图片读好", func() bool {

@@ -14,7 +14,7 @@ import (
 
 // pickGit 像列表那样把 Git 栏的选中换成第 i 行（单击、方向键）：光标和选中都是它。
 func pickGit(a *App, i int) {
-	a.GitSel = i
+	a.Ws.GitSel = i
 	a.chooseGit(a.GitRows(), i)
 }
 
@@ -38,7 +38,7 @@ func TestStashExpand(t *testing.T) {
 	repo.Git("stash", "push", "-q", "-m", "空的")
 	a, wait := newTestApp(t, testutil.Workspace(t, repo.Root))
 	showGroups(a)
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	a.RefreshRepo(r, WhyManual)
 	wait("读状态", idle(r))
 	if len(r.Extra.Stashes) != 2 {
@@ -57,14 +57,14 @@ func TestStashExpand(t *testing.T) {
 
 	// 键盘走上来：只停住、不展开
 	pickGit(a, i)
-	a.GitHover = -1
+	a.Ws.GitHover = -1
 	a.OnChangeSelected(false)
-	if len(r.StashOpen) != 0 || a.GitSel != i {
-		t.Fatalf("键盘走到贮藏上不该展开: open %v sel %d", r.StashOpen, a.GitSel)
+	if len(r.StashOpen) != 0 || a.Ws.GitSel != i {
+		t.Fatalf("键盘走到贮藏上不该展开: open %v sel %d", r.StashOpen, a.Ws.GitSel)
 	}
 	a.syncChangeSel()
-	if a.GitSel != i {
-		t.Errorf("选中应停在贮藏上: %d", a.GitSel)
+	if a.Ws.GitSel != i {
+		t.Errorf("选中应停在贮藏上: %d", a.Ws.GitSel)
 	}
 	// 回车展开：先是"读取中…"
 	a.OnChangeSelected(true)
@@ -86,21 +86,21 @@ func TestStashExpand(t *testing.T) {
 	if !slices.Equal(paths, []string{"a.txt", "new.txt"}) {
 		t.Fatalf("贮藏下面的文件: %q", paths)
 	}
-	if a.GitSel != i {
-		t.Errorf("展开后选中还应在贮藏上: %d", a.GitSel)
+	if a.Ws.GitSel != i {
+		t.Errorf("展开后选中还应在贮藏上: %d", a.Ws.GitSel)
 	}
 
 	// 单击贮藏里的文件：预览 Diff（InCommit，和贮藏时的 HEAD 比），选中跟着它
 	pickGit(a, i+2)
-	a.GitHover = i + 2
+	a.Ws.GitHover = i + 2
 	a.OnChangeSelected(false)
 	d := a.CurrentDoc()
 	if d == nil || d.Kind != docs.Diff || d.Change.Kind != git.InCommit || d.Change.Path != "new.txt" || d.Pinned {
 		t.Fatalf("应在预览里看 new.txt: %+v", d)
 	}
 	a.syncChangeSel()
-	if a.GitSel != i+2 {
-		t.Errorf("选中应跟着贮藏里的文件: %d", a.GitSel)
+	if a.Ws.GitSel != i+2 {
+		t.Errorf("选中应跟着贮藏里的文件: %d", a.Ws.GitSel)
 	}
 
 	// 空的贮藏：再展开另一条（先开的那条还开着），写一句
@@ -168,7 +168,7 @@ func TestCompareCommits(t *testing.T) {
 	repo.Git("rm", "-q", "b.txt")
 	repo.CommitAt("C", t0.Add(time.Hour)) // 和 B 同一时间
 	a, wait := newTestApp(t, testutil.Workspace(t, repo.Root))
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	a.RefreshRepo(r, WhyManual)
 	wait("读状态", idle(r))
 	a.SetHistAll(true)
@@ -181,12 +181,12 @@ func TestCompareCommits(t *testing.T) {
 	cC, cB, cA := h.Commits[0], h.Commits[1], h.Commits[2]
 
 	a.MarkCompareFrom(r, cC)
-	if h.CompareFrom == nil || h.CompareFrom.Hash != cC.Hash || !strings.Contains(a.Toast, cC.Short) {
-		t.Fatalf("起点 %+v toast %q", h.CompareFrom, a.Toast)
+	if h.CompareFrom == nil || h.CompareFrom.Hash != cC.Hash || !strings.Contains(a.Ws.Toast, cC.Short) {
+		t.Fatalf("起点 %+v toast %q", h.CompareFrom, a.Ws.Toast)
 	}
 	h.Sel = 1 // 选着 C
 	a.CompareCommits(r, cC, cA)
-	if a.Lay.HistAll {
+	if a.W.Lay.HistAll {
 		t.Error("比较时应换到当前仓库视图")
 	}
 	cp := h.Compare
@@ -272,9 +272,9 @@ func TestCompareCommits(t *testing.T) {
 
 	// 读不了：弹错、不留比较段
 	a.CompareCommits(r, git.Commit{Hash: strings.Repeat("0", 40), Short: "0000000"}, cC)
-	wait("比较失败", func() bool { return a.AlertOpen })
-	if h.Compare != nil || !strings.Contains(a.AlertTitle, "比较提交失败") {
-		t.Errorf("失败后 compare %v alert %q", h.Compare, a.AlertTitle)
+	wait("比较失败", func() bool { return a.W.AlertOpen })
+	if h.Compare != nil || !strings.Contains(a.W.AlertTitle, "比较提交失败") {
+		t.Errorf("失败后 compare %v alert %q", h.Compare, a.W.AlertTitle)
 	}
 }
 
@@ -282,11 +282,11 @@ func TestCompareCommits(t *testing.T) {
 func chooseGitRows(t *testing.T, a *App, paths ...string) {
 	t.Helper()
 	rows := a.GitRows()
-	a.GitChosen.Clear()
+	a.Ws.GitChosen.Clear()
 	for _, p := range paths {
 		i := rowIndex(t, rows, p)
-		a.GitChosen.Add(rows[i].Key())
-		a.GitSel = i
+		a.Ws.GitChosen.Add(rows[i].Key())
+		a.Ws.GitSel = i
 	}
 }
 
@@ -305,20 +305,20 @@ func TestChosenChanges(t *testing.T) {
 	rows := a.GitRows()
 	note := rowIndex(t, rows, "notes.md")
 	a.OnChangeSelected(false) // 先单击 notes.md：预览，选中就是它
-	a.GitSel = note
+	a.Ws.GitSel = note
 	a.chooseGit(rows, note)
 	a.OnChangeSelected(false)
-	if len(a.Docs) != 1 || a.GitChosen.Len() != 1 || !a.GitChosen.Has(rows[note].Key()) {
-		t.Fatalf("单击后 docs %d chosen %d", len(a.Docs), a.GitChosen.Len())
+	if len(a.Ws.Docs) != 1 || a.Ws.GitChosen.Len() != 1 || !a.Ws.GitChosen.Has(rows[note].Key()) {
+		t.Fatalf("单击后 docs %d chosen %d", len(a.Ws.Docs), a.Ws.GitChosen.Len())
 	}
 	preview := a.CurrentDoc()
 
 	chooseGitRows(t, a, "beta.go", "alpha.txt", "notes.md")
 	group := slices.IndexFunc(rows, func(cr ChangeRow) bool { return cr.Kind == RowGroup })
-	a.GitChosen.Add(rows[group].Key()) // ⇧点一段会把分组标题也选上
+	a.Ws.GitChosen.Add(rows[group].Key()) // ⇧点一段会把分组标题也选上
 	a.OnChangeSelected(false)
-	if len(a.Docs) != 1 || a.CurrentDoc() != preview {
-		t.Fatalf("多选时点击预览了: %d 个标签", len(a.Docs))
+	if len(a.Ws.Docs) != 1 || a.CurrentDoc() != preview {
+		t.Fatalf("多选时点击预览了: %d 个标签", len(a.Ws.Docs))
 	}
 	if got := changePaths(a.ChosenChanges()); !slices.Equal(got, []string{"alpha:alpha.txt", "alpha:notes.md", "beta:beta.go"}) {
 		t.Fatalf("ChosenChanges %v", got)
@@ -329,19 +329,19 @@ func TestChosenChanges(t *testing.T) {
 	a.RefreshRepo(alpha, WhyManual)
 	a.RefreshRepo(beta, WhyManual)
 	wait("重读", func() bool { return idle(alpha)() && idle(beta)() })
-	if a.GitChosen.Len() != 4 || len(a.ChosenChanges()) != 3 {
-		t.Fatalf("重读状态后多选只剩 %d", a.GitChosen.Len())
+	if a.Ws.GitChosen.Len() != 4 || len(a.ChosenChanges()) != 3 {
+		t.Fatalf("重读状态后多选只剩 %d", a.Ws.GitChosen.Len())
 	}
 	a.ClearGitChosen()
-	if a.GitChosen.Len() != 1 || !a.GitChosen.Has(rows[note].Key()) || a.GitSel != note {
-		t.Fatalf("Esc 后 chosen %d sel %d（应回到 %d）", a.GitChosen.Len(), a.GitSel, note)
+	if a.Ws.GitChosen.Len() != 1 || !a.Ws.GitChosen.Has(rows[note].Key()) || a.Ws.GitSel != note {
+		t.Fatalf("Esc 后 chosen %d sel %d（应回到 %d）", a.Ws.GitChosen.Len(), a.Ws.GitSel, note)
 	}
 
 	// ⌘点把光标那行取消了：不预览
 	chooseGitRows(t, a, "alpha.txt")
-	a.GitSel = rowIndex(t, rows, "beta.go")
+	a.Ws.GitSel = rowIndex(t, rows, "beta.go")
 	a.OnChangeSelected(false)
-	if a.CurrentDoc() != preview || !a.gitMulti {
+	if a.CurrentDoc() != preview || !a.Ws.gitMulti {
 		t.Errorf("取消光标那行后预览了")
 	}
 	if got := a.MenuChanges(rows[rowIndex(t, rows, "alpha.txt")]); len(got) != 1 {
@@ -352,17 +352,17 @@ func TestChosenChanges(t *testing.T) {
 	a.OnChangeSelected(false)
 	a.OpenFile(alpha, "alpha.txt", true)
 	wait("文件", func() bool { return !a.CurrentDoc().Loading })
-	if a.GitChosen.Len() != 0 || a.GitSel != -1 {
-		t.Errorf("换了标签后还选着 %d 行（sel %d）", a.GitChosen.Len(), a.GitSel)
+	if a.Ws.GitChosen.Len() != 0 || a.Ws.GitSel != -1 {
+		t.Errorf("换了标签后还选着 %d 行（sel %d）", a.Ws.GitChosen.Len(), a.Ws.GitSel)
 	}
 
 	// 键盘走到分组标题上跳到下一项：选中跟过去
 	g := slices.IndexFunc(rows, func(cr ChangeRow) bool { return cr.Kind == RowGroup && cr.Repo == beta })
-	a.gitPrev, a.GitSel = note, g
+	a.Ws.gitPrev, a.Ws.GitSel = note, g
 	a.chooseGit(rows, g)
 	a.OnChangeSelected(false)
-	if b := rowIndex(t, rows, "beta.go"); a.GitSel != b || !a.GitChosen.Has(rows[b].Key()) || a.GitChosen.Len() != 1 {
-		t.Errorf("键盘跳过分组标题后 sel %d chosen %d", a.GitSel, a.GitChosen.Len())
+	if b := rowIndex(t, rows, "beta.go"); a.Ws.GitSel != b || !a.Ws.GitChosen.Has(rows[b].Key()) || a.Ws.GitChosen.Len() != 1 {
+		t.Errorf("键盘跳过分组标题后 sel %d chosen %d", a.Ws.GitSel, a.Ws.GitChosen.Len())
 	}
 }
 
@@ -409,18 +409,18 @@ func TestDiscardChosen(t *testing.T) {
 	wait("重读", idle(beta))
 	chooseGitRows(t, a, "alpha.txt", "notes.md", "beta.go", "staged.go")
 	a.DiscardChanges(a.ChosenChanges())
-	if !a.ConfirmOpen || a.Confirm.Title != "丢弃 2 项未暂存的改动、删除 1 个未跟踪的文件？" {
-		t.Fatalf("问 %+v", a.Confirm)
+	if !a.Ws.ConfirmOpen || a.Ws.Confirm.Title != "丢弃 2 项未暂存的改动、删除 1 个未跟踪的文件？" {
+		t.Fatalf("问 %+v", a.Ws.Confirm)
 	}
-	if want := "  alpha.txt\n  notes.md\n  beta.go\n"; !strings.HasPrefix(a.Confirm.Message, want) {
-		t.Errorf("问的内容 %q", a.Confirm.Message)
+	if want := "  alpha.txt\n  notes.md\n  beta.go\n"; !strings.HasPrefix(a.Ws.Confirm.Message, want) {
+		t.Errorf("问的内容 %q", a.Ws.Confirm.Message)
 	}
-	ask := a.Confirm
-	a.ConfirmOpen = false
+	ask := a.Ws.Confirm
+	a.Ws.ConfirmOpen = false
 	ask.Fn()
 	wait("丢弃", func() bool { return idle(alpha)() && idle(beta)() })
-	if a.Confirm != ask {
-		t.Errorf("又问了一次: %+v", a.Confirm)
+	if a.Ws.Confirm != ask {
+		t.Errorf("又问了一次: %+v", a.Ws.Confirm)
 	}
 	if alpha.Status.Count != 0 || beta.Status.Count != 1 || beta.Status.Staged != 1 {
 		t.Fatalf("丢弃后 alpha %+v beta %+v", alpha.Status, beta.Status)
@@ -438,18 +438,18 @@ func TestOpenDiffsChosen(t *testing.T) {
 	a, wait, alpha, _, _, roots := threeApp(t)
 	chooseGitRows(t, a, "alpha.txt", "notes.md", "beta.go")
 	a.OnChangeSelected(true)
-	if len(a.Docs) != 3 || slices.ContainsFunc(a.Docs, func(d *docs.Doc) bool { return d.Kind != docs.Diff || !d.Pinned }) {
-		t.Fatalf("回车后的标签 %v", titlesOf(a.Docs))
+	if len(a.Ws.Docs) != 3 || slices.ContainsFunc(a.Ws.Docs, func(d *docs.Doc) bool { return d.Kind != docs.Diff || !d.Pinned }) {
+		t.Fatalf("回车后的标签 %v", titlesOf(a.Ws.Docs))
 	}
 	if a.CurrentDoc().Change.Path != "beta.go" || a.Current().Name != "beta" {
 		t.Errorf("当前标签 %s，当前仓库 %s", a.CurrentDoc().Change.Path, a.Current().Name)
 	}
-	if a.GitChosen.Len() != 3 || !a.gitMulti {
-		t.Errorf("开完后多选只剩 %d", a.GitChosen.Len())
+	if a.Ws.GitChosen.Len() != 3 || !a.Ws.gitMulti {
+		t.Errorf("开完后多选只剩 %d", a.Ws.GitChosen.Len())
 	}
 	a.syncChangeSel()
-	if a.GitChosen.Len() != 3 {
-		t.Errorf("再对一次后多选只剩 %d", a.GitChosen.Len())
+	if a.Ws.GitChosen.Len() != 3 {
+		t.Errorf("再对一次后多选只剩 %d", a.Ws.GitChosen.Len())
 	}
 
 	for i := range OpenAsk + 1 { // 放在仓库根上：未跟踪的目录在 git status 里只是一行
@@ -457,15 +457,15 @@ func TestOpenDiffsChosen(t *testing.T) {
 	}
 	a.RefreshRepo(alpha, WhyManual)
 	wait("重读", idle(alpha))
-	a.GitChosen.Clear()
+	a.Ws.GitChosen.Clear()
 	for _, cr := range a.GitRows() {
 		if cr.Kind == RowChange && cr.Repo == alpha {
-			a.GitChosen.Add(cr.Key())
+			a.Ws.GitChosen.Add(cr.Key())
 		}
 	}
 	a.OnChangeSelected(true)
-	if !a.ConfirmOpen || a.Confirm.Title != "打开 23 个 Diff？" {
-		t.Fatalf("多于 %d 个时问 %+v", OpenAsk, a.Confirm)
+	if !a.Ws.ConfirmOpen || a.Ws.Confirm.Title != "打开 23 个 Diff？" {
+		t.Fatalf("多于 %d 个时问 %+v", OpenAsk, a.Ws.Confirm)
 	}
 }
 
@@ -483,19 +483,19 @@ func TestRefHistoryTag(t *testing.T) {
 	c2 := repo.Git("rev-parse", "HEAD")
 	repo.Write("a.txt", "3\n")
 	a, wait := newTestApp(t, testutil.Workspace(t, repo.Root))
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	a.RefreshRepo(r, WhyManual)
 	wait("读状态", idle(r))
 	if len(r.Tags) != 1 || r.Tags[0].Name != "v1" {
 		t.Fatalf("标签 %+v", r.Tags)
 	}
-	a.Lay.HistAll, a.Lay.RightBar = true, false
+	a.W.Lay.HistAll, a.W.Lay.RightBar = true, false
 	h := &r.Hist
 	loaded := func() bool { return h.Loaded && !h.Loading }
 
 	a.ShowTagHistory(r, r.Tags[0])
-	if a.Lay.HistAll || !a.Lay.RightBar || h.RefKind != RefTag || h.RefName != "v1" || h.Ref != c1 || h.RefPath != "" {
-		t.Fatalf("选标签后：all=%v right=%v %v %q %q %q", a.Lay.HistAll, a.Lay.RightBar, h.RefKind, h.RefName, h.Ref, h.RefPath)
+	if a.W.Lay.HistAll || !a.W.Lay.RightBar || h.RefKind != RefTag || h.RefName != "v1" || h.Ref != c1 || h.RefPath != "" {
+		t.Fatalf("选标签后：all=%v right=%v %v %q %q %q", a.W.Lay.HistAll, a.W.Lay.RightBar, h.RefKind, h.RefName, h.Ref, h.RefPath)
 	}
 	wait("标签的历史", loaded)
 	if len(h.Commits) != 1 || h.Commits[0].Subject != "c1" || !h.HasGraph() || r.RefHead() != c1 || r.RefDirty() != -1 || !r.ViewingTag("v1") {
@@ -503,7 +503,7 @@ func TestRefHistoryTag(t *testing.T) {
 	}
 
 	pickGit(a, gitRow(a, func(cr ChangeRow) bool { return cr.Kind == RowChange }))
-	a.GitHover = -1
+	a.Ws.GitHover = -1
 	a.OnChangeSelected(false)
 	if h.RefKind != RefTag {
 		t.Errorf("点一项改动不该回到自己的历史：%v", h.RefKind)
@@ -555,21 +555,21 @@ func TestDiscardChosenSubs(t *testing.T) {
 	m.Write("README.md", "改了\n")
 	a, wait := newTestApp(t, testutil.Workspace(t, m.Root))
 	t.Cleanup(a.Close)
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	a.RefreshRepo(r, WhyManual)
 	wait("git status", idle(r))
 
 	inner := "其中 2 个子模块只有里面的改动，这里不动（到子模块自己的仓库里丢弃）"
 	chooseGitRows(t, a, "README.md", "s/c", "s/m", "s/u")
 	a.DiscardChanges(a.ChosenChanges())
-	if !a.ConfirmOpen || a.Confirm.Title != "丢弃 2 项未暂存的改动？" {
-		t.Fatalf("问 %+v", a.Confirm)
+	if !a.Ws.ConfirmOpen || a.Ws.Confirm.Title != "丢弃 2 项未暂存的改动？" {
+		t.Fatalf("问 %+v", a.Ws.Confirm)
 	}
-	if msg := a.Confirm.Message; !strings.HasPrefix(msg, "  README.md\n  c\n") || !strings.Contains(msg, "其中 1 个是子模块") || !strings.HasSuffix(msg, "\n"+inner) {
+	if msg := a.Ws.Confirm.Message; !strings.HasPrefix(msg, "  README.md\n  c\n") || !strings.Contains(msg, "其中 1 个是子模块") || !strings.HasSuffix(msg, "\n"+inner) {
 		t.Errorf("问的内容 %q", msg)
 	}
-	ask := a.Confirm
-	a.ConfirmOpen = false
+	ask := a.Ws.Confirm
+	a.Ws.ConfirmOpen = false
 	ask.Fn()
 	wait("丢弃", func() bool { return idle(r)() && len(outputsFor(a, "main")) == 2 })
 	if got := outputsFor(a, "main"); !slices.Equal(got, []string{"$ git restore -- README.md", "$ git submodule update -- s/c"}) {
@@ -585,11 +585,11 @@ func TestDiscardChosenSubs(t *testing.T) {
 		t.Fatalf("丢弃后还剩 %q", subs)
 	}
 
-	a.Toast = ""
+	a.Ws.Toast = ""
 	chooseGitRows(t, a, "s/m", "s/u")
 	a.DiscardChanges(a.ChosenChanges())
-	if a.ConfirmOpen || a.Toast != inner {
-		t.Fatalf("全是里面改动的子模块：confirm=%v toast=%q", a.ConfirmOpen, a.Toast)
+	if a.Ws.ConfirmOpen || a.Ws.Toast != inner {
+		t.Fatalf("全是里面改动的子模块：confirm=%v toast=%q", a.Ws.ConfirmOpen, a.Ws.Toast)
 	}
 }
 

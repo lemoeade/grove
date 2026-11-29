@@ -22,7 +22,7 @@ func TestWatchWorktreeDirty(t *testing.T) {
 	a, wait := newTestApp(t, wsFile(t, "工作树监听", m.Root, open))
 	showGroups(a)
 	a.RefreshAll(WhyOpen)
-	r, or := a.Repos[0], a.Repos[1]
+	r, or := a.Ws.Repos[0], a.Ws.Repos[1]
 	wait("读完", func() bool { return idle(r)() && idle(or)() })
 	a.StartWatching()
 	defer a.Close()
@@ -94,7 +94,7 @@ func TestWatchLinkedGitdir(t *testing.T) {
 	a, wait := newTestApp(t, wsFile(t, "链接", m.Root, wt))
 	showGroups(a)
 	a.RefreshAll(WhyOpen)
-	r, lr := a.Repos[0], a.Repos[1]
+	r, lr := a.Ws.Repos[0], a.Ws.Repos[1]
 	wait("读完", func() bool { return idle(r)() && idle(lr)() })
 	if !lr.Linked || lr.Status.Branch != "wt/a" || wtAt(t, r, wt).Branch != "wt/a" {
 		t.Fatalf("初始：linked=%v %q %+v", lr.Linked, lr.Status.Branch, r.Worktrees)

@@ -83,10 +83,10 @@ func groupCard(a *app.App, c *wui.Context, g *app.Group) {
 	if d == nil {
 		g.TabShown = nil // 标签都关了：别留着最后那个（连同它的缓冲区）
 	}
-	split, focused := a.Split(), g == a.Grp
+	split, focused := a.Split(), g == a.Ws.Grp
 	// 分屏时程序换了组（搬标签、收组、‹ ›）：先把键盘给这张卡片，内容里的编辑器再拿过去；Diff、预览、图片
 	// 拿不了也行，键盘至少离开了原来那组，回去点它才算进去
-	want := split && focused && a.FocusDoc && d != nil && !d.Loading
+	want := split && focused && a.Ws.FocusDoc && d != nil && !d.Loading
 	if want {
 		box.Focus()
 	}
@@ -115,7 +115,7 @@ func groupCard(a *app.App, c *wui.Context, g *app.Group) {
 		}
 	})
 	if want {
-		a.FocusDoc = false
+		a.Ws.FocusDoc = false
 	}
 }
 
@@ -149,7 +149,7 @@ func treeDropOn(a *app.App, box wui.Element, g *app.Group) bool {
 	}
 	v, ok := wui.DragOver[app.TreeDrag](box)
 	if ok && !v.HasFiles() {
-		a.TreeDropNone = true
+		a.Ws.TreeDropNone = true
 	}
 	return ok && v.HasFiles()
 }
@@ -158,9 +158,9 @@ func treeDropOn(a *app.App, box wui.Element, g *app.Group) bool {
 func groupContent(a *app.App, c *wui.Context, d *docs.Doc, focused bool) {
 	t := c.Theme()
 	switch {
-	case d == nil && a.WsPath == "":
+	case d == nil && a.Ws.WsPath == "":
 		message(c, iconLayers, i18n.T("没有打开的工作区"), app.KeyHint("file.openFolder", "%s 打开一个文件夹，或用侧栏的按钮打开工作区文件", "从文件菜单打开一个文件夹，或用侧栏的按钮打开工作区文件"), t.TextMuted)
-	case d == nil && len(a.Repos) == 0:
+	case d == nil && len(a.Ws.Repos) == 0:
 		message(c, iconLayers, i18n.T("没有仓库"), app.KeyHint("repo.add", "用侧栏的 + 或 %s 添加一个 Git 仓库", "用侧栏的 + 添加一个 Git 仓库"), t.TextMuted)
 	case d == nil:
 		startPage(a, c)
@@ -178,7 +178,7 @@ func groupContent(a *app.App, c *wui.Context, d *docs.Doc, focused bool) {
 		termDoc(a, c, d, focused)
 	case d.Kind == docs.MDPreview:
 		if focused {
-			a.FocusDoc = false
+			a.Ws.FocusDoc = false
 		}
 		markdownPreview(a, c, d)
 	default:
@@ -193,8 +193,8 @@ func termDoc(a *app.App, c *wui.Context, d *docs.Doc, focused bool) {
 		message(c, iconTerminal, i18n.T("终端已经关了"), "", c.Theme().TextMuted)
 		return
 	}
-	if focused && a.FocusDoc {
-		a.FocusDoc = false
+	if focused && a.Ws.FocusDoc {
+		a.Ws.FocusDoc = false
 		a.FocusTermTab(tab)
 	}
 	wui.Box(c).Grow(1).MinHeight(0).Children(func() {
@@ -335,7 +335,7 @@ func scrollStrip(c *wui.Context, s *wui.ScrollState, grow bool, fn func()) {
 func tab(a *app.App, c *wui.Context, g *app.Group, i int, d *docs.Doc, active bool) {
 	t := c.Theme()
 	tr, tt := a.TermTabOf(d) // 编辑器区的终端：双击改名（同底栏的终端标签）
-	if tt != nil && a.Rename.Tab == tt {
+	if tt != nil && a.Ws.Rename.Tab == tt {
 		renameTab(a, c, tr, tt)
 		return
 	}
@@ -375,7 +375,7 @@ func tab(a *app.App, c *wui.Context, g *app.Group, i int, d *docs.Doc, active bo
 			wui.Text(c, r.Name+" /").FontSize(11).TextColor(t.TextMuted).SingleLine().Shrink(0).Margin(0, 0, textNudge, 0)
 		}
 		fg := panelTabColor(c, el, active)
-		if active && g != a.Grp && !hover { // 别的组的当前标签也是灰的：键盘不在那儿
+		if active && g != a.Ws.Grp && !hover { // 别的组的当前标签也是灰的：键盘不在那儿
 			fg = t.TextMuted
 		}
 		title := panelTabText(c, d.Title, fg)
@@ -487,7 +487,7 @@ func docContent(a *app.App, c *wui.Context, d *docs.Doc, focused bool) {
 			break
 		}
 		if focused {
-			a.FocusDoc = false
+			a.Ws.FocusDoc = false
 		}
 		markdownPreview(a, c, d)
 	case d.Buf != nil:
@@ -575,8 +575,8 @@ func docContent(a *app.App, c *wui.Context, d *docs.Doc, focused bool) {
 		default:
 			ed = peekEditor(a, c, d, build)
 		}
-		if focused && a.FocusDoc {
-			a.FocusDoc = false
+		if focused && a.Ws.FocusDoc {
+			a.Ws.FocusDoc = false
 			ed.Focus()
 		}
 		if !d.St.ReadOnly { // 别的应用拖来的文字插在光标处、访达拖来的文件照旧打开（DropOnDoc）；只读的不接，照旧是窗口打开文件
@@ -586,7 +586,7 @@ func docContent(a *app.App, c *wui.Context, d *docs.Doc, focused bool) {
 		}
 	}
 	if focused && !d.Loading && d.Buf == nil {
-		a.FocusDoc = false // 打不开就不等它了
+		a.Ws.FocusDoc = false // 打不开就不等它了
 	}
 }
 
@@ -737,7 +737,7 @@ func searchDocKeys(a *app.App, c *wui.Context, d *docs.Doc, next func(wui.InputE
 			c.Invalidate()
 			return true
 		case ev.Kind == wui.InputPointerDown && ev.Button == 0 && ev.Clicks == 2 && ev.Mods == 0:
-			a.Update(func() { a.OpenSearchHit(d, d.St.Cursor()) })
+			a.W.Update(func() { a.OpenSearchHit(d, d.St.Cursor()) })
 		}
 		return next(ev)
 	}
@@ -791,7 +791,7 @@ func diffContent(a *app.App, c *wui.Context, d *docs.Doc) {
 // 那块改动滚进视图。字体、软换行、折叠条由 gedDiff 给 ged。
 func diffLook(a *app.App, d *docs.Doc) {
 	d.DiffSt.Layout = editor.DiffSplit
-	if a.Lay.Unified || oneSided(d.DiffSt) {
+	if a.W.Lay.Unified || oneSided(d.DiffSt) {
 		d.DiffSt.Layout = editor.DiffUnified
 	}
 	if d.ToHunk { // 刚读出来、切了局部 / 全文：ged 下一帧把这处改动滚进视图（GedFocus，-1 是光标所在那处，还没有就第一处）
@@ -851,7 +851,7 @@ func replaceBar(a *app.App, c *wui.Context, d *docs.Doc) {
 		BorderWidth(0, 0, 1, 0).BorderColor(t.Border).Children(func() {
 		wui.Icon(c, ic).FontSize(iconRow).TextColor(fg)
 		wui.Text(c, msg).FontSize(11.5).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
-		if stale && a.Search.CanReplace() && iconAction(c.Key("regen"), iconRefresh, i18n.T("重新生成"), i18n.T("按现在的搜索结果和替换词再生成这个预览"), "", wui.Transparent) {
+		if stale && a.Ws.Search.CanReplace() && iconAction(c.Key("regen"), iconRefresh, i18n.T("重新生成"), i18n.T("按现在的搜索结果和替换词再生成这个预览"), "", wui.Transparent) {
 			a.RegenPreview(d)
 		}
 		n := a.PreviewCount(d)
@@ -975,9 +975,9 @@ func diffTools(a *app.App, c *wui.Context, d *docs.Doc, in func(func()) func(), 
 	toolButton(c, iconChevronUp, app.Tip(i18n.T("上一处改动"), "diff.prevHunk"), !app.CanGoToHunk(d, -1), in(func() { a.GoToHunk(d, -1) }))
 	toolButton(c, iconChevron, app.Tip(i18n.T("下一处改动"), "diff.nextHunk"), !app.CanGoToHunk(d, 1), in(func() { a.GoToHunk(d, 1) }))
 	sep()
-	toggleButton(c, iconFold, app.Tip(i18n.T("只看改动附近"), "diff.full"), !a.Lay.FullDiff, in(a.ToggleScope))
+	toggleButton(c, iconFold, app.Tip(i18n.T("只看改动附近"), "diff.full"), !a.W.Lay.FullDiff, in(a.ToggleScope))
 	ic, tip := iconColumns, i18n.T("并排，点了换成统一")
-	if a.Lay.Unified {
+	if a.W.Lay.Unified {
 		ic, tip = iconRows, i18n.T("统一，点了换成并排")
 	}
 	if oneSided(d.DiffSt) { // 新文件 / 删掉的文件总是一栏，换不了

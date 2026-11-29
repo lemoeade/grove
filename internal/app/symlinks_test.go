@@ -32,11 +32,11 @@ func TestTreeLinks(t *testing.T) {
 	r0.Commit("初始")
 	link("../a.txt", "src/ul") // 未跟踪
 	a, wait := newTestApp(t, testutil.Workspace(t, r0.Root))
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	var calls atomic.Int32
-	old := a.Proc.LsFiles
-	a.Proc.LsFiles = func(ctx context.Context, root string) (git.Listing, error) { calls.Add(1); return old(ctx, root) }
-	t.Cleanup(func() { a.Proc.LsFiles = old })
+	old := a.W.Proc.LsFiles
+	a.W.Proc.LsFiles = func(ctx context.Context, root string) (git.Listing, error) { calls.Add(1); return old(ctx, root) }
+	t.Cleanup(func() { a.W.Proc.LsFiles = old })
 	a.RefreshRepo(r, WhyManual)
 	a.EnsureFiles(r)
 	wait("读文件树", func() bool { return idle(r)() && hasFile(r, "src/ul") })
@@ -117,7 +117,7 @@ func TestDirLinkRows(t *testing.T) {
 	}
 	r0.Commit("初始")
 	a, wait := newTestApp(t, testutil.Workspace(t, r0.Root))
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	a.RefreshRepo(r, WhyManual)
 	a.EnsureFiles(r)
 	wait("读文件树", func() bool { return idle(r)() && hasFile(r, "dl") && r.Files.Links["dl"].Dir })
@@ -146,12 +146,12 @@ func TestDirLinkRows(t *testing.T) {
 		t.Errorf("打开的 %q：%q", d.Rel, d.Buf.String())
 	}
 	a.TrashRows([]TreeRow{in})
-	if a.ConfirmOpen || a.Toast != "链接目录里面的只能打开、复制路径、在访达中显示" {
-		t.Errorf("删链接里面的：confirm=%v toast=%q", a.ConfirmOpen, a.Toast)
+	if a.Ws.ConfirmOpen || a.Ws.Toast != "链接目录里面的只能打开、复制路径、在访达中显示" {
+		t.Errorf("删链接里面的：confirm=%v toast=%q", a.Ws.ConfirmOpen, a.Ws.Toast)
 	}
-	a.Toast = ""
+	a.Ws.Toast = ""
 	a.DuplicateRows([]TreeRow{in})
-	if a.Toast == "" {
+	if a.Ws.Toast == "" {
 		t.Error("创建副本没说一声")
 	}
 	if PasteDir(in) != "" || PasteDir(dl) != "" || CanIgnore([]TreeRow{in}) {
@@ -161,10 +161,10 @@ func TestDirLinkRows(t *testing.T) {
 	if !drag.Linked() || len(drag.FileRows()) != 1 {
 		t.Fatalf("拖着的 %+v", drag)
 	}
-	a.Toast = ""
+	a.Ws.Toast = ""
 	a.DropTree(drag, r, "", false)
-	if a.Toast != "链接目录里面的不能移动，按着 ⌥ 拖是复制" || !exists(filepath.Join(r0.Root, "src", "b.go")) {
-		t.Fatalf("移动链接里面的：toast=%q", a.Toast)
+	if a.Ws.Toast != "链接目录里面的不能移动，按着 ⌥ 拖是复制" || !exists(filepath.Join(r0.Root, "src", "b.go")) {
+		t.Fatalf("移动链接里面的：toast=%q", a.Ws.Toast)
 	}
 	a.DropTree(drag, r, "", true)
 	wait("⌥ 复制出来", func() bool { return idle(r)() && hasFile(r, "b.go") })

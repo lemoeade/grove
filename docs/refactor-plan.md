@@ -334,7 +334,7 @@ cost, big-file timings), which need an idle machine and a real workspace.
 `editor.DiffState` is still the Diff model, and `Doc.UsingGed()` still splits hunk lookups between ged and
 `DiffState` before the first frame; `WORKBENCH_GED_EDITOR` goes with phase 5b.
 
-**Phase 2 progress**: `App` is `struct{ *Window; *Workspace }`; `switchTo` builds a new `Workspace` and swaps the pointer
+**Phase 2 progress**: `App` is `struct{ W *Window; Ws *Workspace }` (the embedding used while moving fields is gone: every use names its part, `a.Ws.Repos` / `a.W.Update`, and `app/embeds` is 0); `switchTo` builds a new `Workspace` and swaps the pointer
 (no `*a = *n`, `Repo.set` re-pointing is gone), and `Close` cancels the workspace's ctx and stops its debouncers.
 `internal/core` has `Scope`, `Go`, `Do`, `Spawn`, `Latest` / `GoLatest` and `Running`; every `go` statement in
 `app` goes through it (`app/go-stmts` = 0). `core` lives at `internal/core` so `docs` and `files` can use `Latest`:
@@ -346,7 +346,7 @@ scope (`repoScope` / `wsScope` / `keepScope`); the 29 left report back several t
 report back, or feed a parent goroutine, and say so in a comment. `St` is gone from `App`: process-wide state is `Window.Shared` (one copy per process, `CloneDir` moved into it),
 the layout is `Window.Lay` (`workspace.Panels`, which `State` embeds so the disk format is unchanged), the repos added /
 removed are `Workspace.Added` / `Hidden`, and the session a workspace was opened with is `Workspace.saved`; `App.state()`
-assembles a `workspace.State` only for saving. Still open in phase 2: removing the `App` embedding. `SaveState` became `MarkDirty` (one coalesced
+assembles a `workspace.State` only for saving. Still open in phase 2: the mutable package-level variables (`pkg-vars-written/app` / `ui`: keybinding tables, caches, per-window UI state in ui). `SaveState` became `MarkDirty` (one coalesced
 `Flush` per frame through `a.Update`) plus explicit `Flush` on window close, workspace switch, abandoned quit and in tests;
 the process-wide part of `St` is `workspace.Shared`, embedded as a pointer that every window shares (`syncShared` is
 gone; on-disk format unchanged). Package-level seams (clipboard, image fetch, termd start,

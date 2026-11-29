@@ -52,7 +52,7 @@ func newWinHarness(t *testing.T, stateDir string) *winHarness {
 	t.Helper()
 	h := &winHarness{t: t, w: NewWindows(stateDir), q: testutil.NewQueue(), from: map[*App]*App{}}
 	h.w.NewWindow = func(a, from *App) {
-		a.Update = h.q.Post
+		a.W.Update = h.q.Post
 		h.from[a] = from
 		track(t, a)
 	}
@@ -89,7 +89,7 @@ func (h *winHarness) idle() {
 	h.t.Helper()
 	h.wait("所有窗口的状态", func() bool {
 		for _, a := range h.w.Apps {
-			for _, r := range a.Repos {
+			for _, r := range a.Ws.Repos {
 				if !idle(r)() {
 					return false
 				}
@@ -110,7 +110,7 @@ func (h *winHarness) close(a *App) {
 // answer 是在窗口 a 的退出对话框里选第 i 个按钮；问完了窗口自己关掉（leaveNext 的 a.Win.Close）。
 func (h *winHarness) answer(a *App, i int) {
 	a.LeaveAnswer(i)
-	if a.ForceClose && slices.Contains(h.w.Apps, a) {
+	if a.Ws.ForceClose && slices.Contains(h.w.Apps, a) {
 		h.close(a)
 	}
 	h.q.Drain()
@@ -137,7 +137,7 @@ func (h *winHarness) quit() {
 // open 打开 a 第一个仓库里的 README.md，等它读进来。
 func (h *winHarness) open(a *App) *docs.Doc {
 	h.t.Helper()
-	d := a.OpenFile(a.Repos[0], "README.md", true)
+	d := a.OpenFile(a.Ws.Repos[0], "README.md", true)
 	h.wait("README 打开", func() bool { return d.Buf != nil })
 	return d
 }
@@ -160,7 +160,7 @@ func winPaths(w *Windows) []string { return w.paths() }
 func openPaths(w *Windows) []string {
 	var l []string
 	for _, a := range w.Apps {
-		l = append(l, a.WsPath)
+		l = append(l, a.Ws.WsPath)
 	}
 	return l
 }
@@ -196,42 +196,42 @@ func TestWindowsOpenFocus(t *testing.T) {
 		t.Fatal(err)
 	}
 	a := h.w.Apps[0]
-	if len(h.w.Apps) != 1 || a.WsPath != ws[0] || a.Slot != 1 || a.StateKey() != "main" || a.Title() != "甲 — Grove" || h.from[a] != nil {
-		t.Fatalf("第一个窗口：%v slot=%d key=%s title=%q from=%v", winPaths(h.w), a.Slot, a.StateKey(), a.Title(), h.from[a])
+	if len(h.w.Apps) != 1 || a.Ws.WsPath != ws[0] || a.W.Slot != 1 || a.StateKey() != "main" || a.Title() != "甲 — Grove" || h.from[a] != nil {
+		t.Fatalf("第一个窗口：%v slot=%d key=%s title=%q from=%v", winPaths(h.w), a.W.Slot, a.StateKey(), a.Title(), h.from[a])
 	}
 
 	b := h.w.Open(ws[1], nil)
-	if b == nil || !slices.Equal(winPaths(h.w), ws[:2]) || b.Slot != 2 || b.StateKey() != "main-2" || h.from[b] != a || h.w.Focused() != b {
-		t.Fatalf("新窗口里打开乙：%v slot=%d from=%v", winPaths(h.w), b.Slot, h.from[b])
+	if b == nil || !slices.Equal(winPaths(h.w), ws[:2]) || b.W.Slot != 2 || b.StateKey() != "main-2" || h.from[b] != a || h.w.Focused() != b {
+		t.Fatalf("新窗口里打开乙：%v slot=%d from=%v", winPaths(h.w), b.W.Slot, h.from[b])
 	}
-	if b.Title() != "乙 — Grove" || a.WsPath != ws[0] {
-		t.Errorf("标题 %q，甲成了 %s", b.Title(), a.WsPath)
+	if b.Title() != "乙 — Grove" || a.Ws.WsPath != ws[0] {
+		t.Errorf("标题 %q，甲成了 %s", b.Title(), a.Ws.WsPath)
 	}
 	h.idle()
 
 	// 已经开着的：叫到前面、在那个窗口里说一声
-	if o := h.w.Open(ws[0], b); o != a || len(h.w.Apps) != 2 || h.w.Focused() != a || a.Toast != "已经开着工作区 甲" {
-		t.Fatalf("再开甲：%v focused=%v toast=%q", winPaths(h.w), h.w.Focused().WsPath, a.Toast)
+	if o := h.w.Open(ws[0], b); o != a || len(h.w.Apps) != 2 || h.w.Focused() != a || a.Ws.Toast != "已经开着工作区 甲" {
+		t.Fatalf("再开甲：%v focused=%v toast=%q", winPaths(h.w), h.w.Focused().Ws.WsPath, a.Ws.Toast)
 	}
-	a.Toast = ""
+	a.Ws.Toast = ""
 	b.openNewWindow(ws[0]) // 在新窗口中打开…
-	if len(h.w.Apps) != 2 || h.w.Focused() != a || a.Toast != "已经开着工作区 甲" {
-		t.Errorf("新窗口里再开甲：%v toast=%q", winPaths(h.w), a.Toast)
+	if len(h.w.Apps) != 2 || h.w.Focused() != a || a.Ws.Toast != "已经开着工作区 甲" {
+		t.Errorf("新窗口里再开甲：%v toast=%q", winPaths(h.w), a.Ws.Toast)
 	}
 	a.OpenWorkspace(ws[1]) // 换工作区、最近的工作区：换到别的窗口开着的也是叫过去，这个窗口不换
-	if a.WsPath != ws[0] || a.Leave != nil || h.w.Focused() != b || b.Toast != "已经开着工作区 乙" || len(h.w.Apps) != 2 {
-		t.Errorf("在甲里换到乙：甲=%s leave=%+v toast=%q", a.WsPath, a.Leave, b.Toast)
+	if a.Ws.WsPath != ws[0] || a.Ws.Leave != nil || h.w.Focused() != b || b.Ws.Toast != "已经开着工作区 乙" || len(h.w.Apps) != 2 {
+		t.Errorf("在甲里换到乙：甲=%s leave=%+v toast=%q", a.Ws.WsPath, a.Ws.Leave, b.Ws.Toast)
 	}
 
 	// 新建窗口：空工作区，可以开好几个
 	a.NewWindow()
 	e := h.w.Focused()
-	if len(h.w.Apps) != 3 || e.WsPath != "" || e.Slot != 3 || e.Title() != "Grove" || h.from[e] != a {
-		t.Fatalf("新建窗口：%v slot=%d title=%q", winPaths(h.w), e.Slot, e.Title())
+	if len(h.w.Apps) != 3 || e.Ws.WsPath != "" || e.W.Slot != 3 || e.Title() != "Grove" || h.from[e] != a {
+		t.Fatalf("新建窗口：%v slot=%d title=%q", winPaths(h.w), e.W.Slot, e.Title())
 	}
 	e.NewWindow()
 	e2 := h.w.Focused()
-	if len(h.w.Apps) != 4 || e2 == e || e2.Slot != 4 || h.from[e2] != e {
+	if len(h.w.Apps) != 4 || e2 == e || e2.W.Slot != 4 || h.from[e2] != e {
 		t.Fatalf("第二个空窗口：%v", winPaths(h.w))
 	}
 	h.close(e2)
@@ -242,22 +242,22 @@ func TestWindowsOpenFocus(t *testing.T) {
 		t.Fatalf("关掉乙：%v quits=%d", winPaths(h.w), h.quits)
 	}
 	c := h.w.Open(ws[1], e)
-	if c.Slot != 2 || !slices.Equal(winPaths(h.w), []string{ws[0], ws[1], ""}) || h.from[c] != e {
-		t.Fatalf("再开乙：slot=%d %v", c.Slot, winPaths(h.w))
+	if c.W.Slot != 2 || !slices.Equal(winPaths(h.w), []string{ws[0], ws[1], ""}) || h.from[c] != e {
+		t.Fatalf("再开乙：slot=%d %v", c.W.Slot, winPaths(h.w))
 	}
 
 	// 空窗口里打开工作区：就在这个窗口里换
 	e.OpenWorkspace(ws[2])
-	if e.WsPath != ws[2] || h.w.Find(ws[2]) != e || len(h.w.Apps) != 3 || e.Title() != "丙 — Grove" {
-		t.Errorf("空窗口里打开丙：%s %v", e.WsPath, winPaths(h.w))
+	if e.Ws.WsPath != ws[2] || h.w.Find(ws[2]) != e || len(h.w.Apps) != 3 || e.Title() != "丙 — Grove" {
+		t.Errorf("空窗口里打开丙：%s %v", e.Ws.WsPath, winPaths(h.w))
 	}
 	h.idle()
 
 	// 打不开的：报在发起的窗口上，从最近的工作区里去掉，不开窗口
 	gone := filepath.Join(t.TempDir(), "没有了.code-workspace")
-	a.Shared.RecentWs = append(a.Shared.RecentWs, gone)
-	if o := h.w.Open(gone, a); o != nil || !a.AlertOpen || slices.Contains(a.Shared.RecentWs, gone) || len(h.w.Apps) != 3 {
-		t.Errorf("打不开的：%v alert=%v recent=%v", winPaths(h.w), a.AlertOpen, a.Shared.RecentWs)
+	a.W.Shared.RecentWs = append(a.W.Shared.RecentWs, gone)
+	if o := h.w.Open(gone, a); o != nil || !a.W.AlertOpen || slices.Contains(a.W.Shared.RecentWs, gone) || len(h.w.Apps) != 3 {
+		t.Errorf("打不开的：%v alert=%v recent=%v", winPaths(h.w), a.W.AlertOpen, a.W.Shared.RecentWs)
 	}
 }
 
@@ -306,15 +306,15 @@ func TestWindowsRestore(t *testing.T) {
 		return true
 	})
 	for i, a := range h.w.Apps {
-		if a.Slot != i+1 || h.from[a] != nil {
-			t.Errorf("第 %d 个窗口：slot=%d from=%v", i, a.Slot, h.from[a])
+		if a.W.Slot != i+1 || h.from[a] != nil {
+			t.Errorf("第 %d 个窗口：slot=%d from=%v", i, a.W.Slot, h.from[a])
 		}
 		var tabs []string
 		for _, d := range a.AllDocs() {
 			tabs = append(tabs, d.Abs)
 		}
 		if i < 2 && !slices.Equal(tabs, []string{filepath.Join(roots[i], "README.md")}) || i == 2 && len(tabs) != 0 {
-			t.Errorf("%q 的标签：%q", a.WsPath, tabs)
+			t.Errorf("%q 的标签：%q", a.Ws.WsPath, tabs)
 		}
 	}
 	h.idle()
@@ -323,7 +323,7 @@ func TestWindowsRestore(t *testing.T) {
 	// 命令行给的：没开的再开一个（错开前台窗口），开着的叫到前面
 	h = newWinHarness(t, dir)
 	h.w.Restore(ws[2])
-	if c := h.w.Focused(); !slices.Equal(winPaths(h.w), []string{ws[0], ws[1], "", ws[2]}) || c.WsPath != ws[2] || h.from[c] != h.w.Apps[2] {
+	if c := h.w.Focused(); !slices.Equal(winPaths(h.w), []string{ws[0], ws[1], "", ws[2]}) || c.Ws.WsPath != ws[2] || h.from[c] != h.w.Apps[2] {
 		t.Errorf("命令行给丙：%v", winPaths(h.w))
 	}
 	h.idle()
@@ -331,7 +331,7 @@ func TestWindowsRestore(t *testing.T) {
 	h = newWinHarness(t, dir)
 	h.w.Restore(ws[0])
 	if len(h.w.Apps) != 4 || h.w.Focused() != h.w.Apps[0] {
-		t.Errorf("命令行给甲：%v focused=%q", winPaths(h.w), h.w.Focused().WsPath)
+		t.Errorf("命令行给甲：%v focused=%q", winPaths(h.w), h.w.Focused().Ws.WsPath)
 	}
 	h.idle()
 	h.quit()
@@ -352,8 +352,8 @@ func TestWindowsRestore(t *testing.T) {
 	// 命令行给的打不开：有别的窗口就报在前台窗口上，没有就是错误
 	h = newWinHarness(t, dir)
 	h.w.Restore(gone)
-	if f := h.w.Focused(); len(h.w.Apps) != 2 || !f.AlertOpen {
-		t.Errorf("命令行给的打不开：%v alert=%v", winPaths(h.w), f.AlertOpen)
+	if f := h.w.Focused(); len(h.w.Apps) != 2 || !f.W.AlertOpen {
+		t.Errorf("命令行给的打不开：%v alert=%v", winPaths(h.w), f.W.AlertOpen)
 	}
 	h.quit()
 	st = loadWinState(t, dir)
@@ -364,8 +364,8 @@ func TestWindowsRestore(t *testing.T) {
 	}
 	h = newWinHarness(t, dir)
 	h.w.Restore("")
-	if len(h.w.Apps) != 1 || h.w.Apps[0].WsPath != "" || h.w.Apps[0].Toast != "最近的工作区都打不开了" {
-		t.Errorf("都打不开：%v toast=%q", winPaths(h.w), h.w.Apps[0].Toast)
+	if len(h.w.Apps) != 1 || h.w.Apps[0].Ws.WsPath != "" || h.w.Apps[0].Ws.Toast != "最近的工作区都打不开了" {
+		t.Errorf("都打不开：%v toast=%q", winPaths(h.w), h.w.Apps[0].Ws.Toast)
 	}
 }
 
@@ -384,36 +384,36 @@ func TestWindowsQuitSequence(t *testing.T) {
 	h.open(b).Buf.Set("乙改了\n")
 
 	h.quit()
-	if len(h.w.Apps) != 3 || a.Leave == nil || !a.Leave.Open || b.Leave != nil || h.w.Focused() != a {
-		t.Fatalf("先问甲：%v leave=%+v/%+v focused=%q", winPaths(h.w), a.Leave, b.Leave, h.w.Focused().WsPath)
+	if len(h.w.Apps) != 3 || a.Ws.Leave == nil || !a.Ws.Leave.Open || b.Ws.Leave != nil || h.w.Focused() != a {
+		t.Fatalf("先问甲：%v leave=%+v/%+v focused=%q", winPaths(h.w), a.Ws.Leave, b.Ws.Leave, h.w.Focused().Ws.WsPath)
 	}
 	if _, msg, _ := a.LeaveQuestion(); msg != "README.md还没保存，退出前要保存吗？" {
 		t.Errorf("问的：%q", msg)
 	}
 	h.w.Focus(c)
 	h.quit() // 问的时候再按 ⌘Q：还是问甲，叫回前面
-	if b.Leave != nil || h.w.Focused() != a {
-		t.Errorf("再按 ⌘Q：leave 乙=%+v focused=%q", b.Leave, h.w.Focused().WsPath)
+	if b.Ws.Leave != nil || h.w.Focused() != a {
+		t.Errorf("再按 ⌘Q：leave 乙=%+v focused=%q", b.Ws.Leave, h.w.Focused().Ws.WsPath)
 	}
 
 	h.answer(a, 1) // 甲不保存退出：关掉，接着问乙
-	if !slices.Equal(winPaths(h.w), ws[1:]) || b.Leave == nil || !b.Leave.Open || h.w.Focused() != b {
-		t.Fatalf("问完甲：%v leave=%+v", winPaths(h.w), b.Leave)
+	if !slices.Equal(winPaths(h.w), ws[1:]) || b.Ws.Leave == nil || !b.Ws.Leave.Open || h.w.Focused() != b {
+		t.Fatalf("问完甲：%v leave=%+v", winPaths(h.w), b.Ws.Leave)
 	}
 	if got, _ := os.ReadFile(filepath.Join(roots[0], "README.md")); string(got) != "甲\n" {
 		t.Errorf("不保存的存上了：%q", got)
 	}
 	h.answer(b, 0) // 乙取消：停在这里，甲不开回来，丙照旧开着
-	if !slices.Equal(winPaths(h.w), ws[1:]) || b.Leave != nil || h.quits != 0 {
-		t.Fatalf("取消：%v leave=%+v quits=%d", winPaths(h.w), b.Leave, h.quits)
+	if !slices.Equal(winPaths(h.w), ws[1:]) || b.Ws.Leave != nil || h.quits != 0 {
+		t.Fatalf("取消：%v leave=%+v quits=%d", winPaths(h.w), b.Ws.Leave, h.quits)
 	}
 	if st := loadWinState(t, dir); !slices.Equal(st.Windows, ws[1:]) {
 		t.Errorf("取消后 windows = %q", st.Windows)
 	}
 
 	h.quit() // 再退：问乙，全部保存并退出；没有要问的了，丙一起关掉
-	if b.Leave == nil || !b.Leave.Open {
-		t.Fatalf("再退：leave=%+v", b.Leave)
+	if b.Ws.Leave == nil || !b.Ws.Leave.Open {
+		t.Fatalf("再退：leave=%+v", b.Ws.Leave)
 	}
 	h.answer(b, 2)
 	if len(h.w.Apps) != 0 || h.quits != 1 {
@@ -443,8 +443,8 @@ func TestWindowsQuitSequence(t *testing.T) {
 		t.Fatal("丙有没保存的没拦")
 	}
 	h.q.Drain()
-	if c.Leave == nil || !c.Leave.Open || h.quits != 0 {
-		t.Fatalf("应问丙：leave=%+v quits=%d", c.Leave, h.quits)
+	if c.Ws.Leave == nil || !c.Ws.Leave.Open || h.quits != 0 {
+		t.Fatalf("应问丙：leave=%+v quits=%d", c.Ws.Leave, h.quits)
 	}
 	h.answer(c, 1)
 	if len(h.w.Apps) != 0 || h.quits != 1 {
@@ -476,8 +476,8 @@ func TestWindowsLastClosed(t *testing.T) {
 
 	h.open(a).Buf.Set("改了\n")
 	h.close(a)
-	if len(h.w.Apps) != 1 || a.Leave == nil || !a.Leave.Open {
-		t.Fatalf("关最后一个、有没保存的：%v leave=%+v", winPaths(h.w), a.Leave)
+	if len(h.w.Apps) != 1 || a.Ws.Leave == nil || !a.Ws.Leave.Open {
+		t.Fatalf("关最后一个、有没保存的：%v leave=%+v", winPaths(h.w), a.Ws.Leave)
 	}
 	h.answer(a, 0)
 	if len(h.w.Apps) != 1 || h.quits != 0 {
@@ -524,7 +524,7 @@ func TestWindowsRouting(t *testing.T) {
 	b := h.w.Open(ws[1], a)
 	h.idle()
 
-	a.Win, b.Win = new(mygo.Window), new(mygo.Window) // 只拿来比指针
+	a.W.Win, b.W.Win = new(mygo.Window), new(mygo.Window) // 只拿来比指针
 	var item *mygo.MenuItem
 	for _, top := range b.BuildMenu().Items() {
 		for _, it := range top.Submenu {
@@ -536,36 +536,36 @@ func TestWindowsRouting(t *testing.T) {
 	if item == nil {
 		t.Fatal("菜单里没有 view.sidebar")
 	}
-	sa, sb := a.Lay.Sidebar, b.Lay.Sidebar
-	item.Click(item, a.Win)
+	sa, sb := a.W.Lay.Sidebar, b.W.Lay.Sidebar
+	item.Click(item, a.W.Win)
 	h.q.Drain()
-	if a.Lay.Sidebar == sa || b.Lay.Sidebar != sb {
-		t.Errorf("乙建的菜单在甲的窗口点：甲 %v→%v，乙 %v→%v", sa, a.Lay.Sidebar, sb, b.Lay.Sidebar)
+	if a.W.Lay.Sidebar == sa || b.W.Lay.Sidebar != sb {
+		t.Errorf("乙建的菜单在甲的窗口点：甲 %v→%v，乙 %v→%v", sa, a.W.Lay.Sidebar, sb, b.W.Lay.Sidebar)
 	}
 	h.w.Focus(b)
 	item.Click(item, nil)              // 设置、关于在前面时 mygo 给的是它们（或 nil）
 	item.Click(item, new(mygo.Window)) // 再点一次，换回来
 	h.q.Drain()
-	if b.Lay.Sidebar != sb || a.Lay.Sidebar == sa {
+	if b.W.Lay.Sidebar != sb || a.W.Lay.Sidebar == sa {
 		t.Errorf("不是工作台窗口：应交给前台的乙")
 	}
-	b.menuSig = "旧的"
+	b.Ws.menuSig = "旧的"
 	h.w.Focus(a)
 	h.w.Focus(b)
-	if h.w.Focused() != b || b.menuSig != "" {
-		t.Errorf("到前台的窗口要重建菜单栏：focused=%q sig=%q", h.w.Focused().WsPath, b.menuSig)
+	if h.w.Focused() != b || b.Ws.menuSig != "" {
+		t.Errorf("到前台的窗口要重建菜单栏：focused=%q sig=%q", h.w.Focused().Ws.WsPath, b.Ws.menuSig)
 	}
-	a.Win, b.Win = nil, nil
+	a.W.Win, b.W.Win = nil, nil
 
 	// 外面交进来的
 	h.w.Route([]string{ws[2]})
 	c := h.w.Focused()
-	if !slices.Equal(winPaths(h.w), ws) || c.WsPath != ws[2] {
+	if !slices.Equal(winPaths(h.w), ws) || c.Ws.WsPath != ws[2] {
 		t.Fatalf("交进来丙：%v", winPaths(h.w))
 	}
 	h.w.Route([]string{ws[0]})
-	if len(h.w.Apps) != 3 || h.w.Focused() != a || a.Toast != "已经开着工作区 甲" {
-		t.Errorf("交进来开着的甲：%v toast=%q", winPaths(h.w), a.Toast)
+	if len(h.w.Apps) != 3 || h.w.Focused() != a || a.Ws.Toast != "已经开着工作区 甲" {
+		t.Errorf("交进来开着的甲：%v toast=%q", winPaths(h.w), a.Ws.Toast)
 	}
 	h.idle()
 	h.w.Focus(c)
@@ -578,17 +578,17 @@ func TestWindowsRouting(t *testing.T) {
 	e := h.w.Open("", nil)
 	h.w.Route([]string{x.Root}) // 空工作区的窗口：目录当工作区打开
 	h.q.Drain()
-	if e.WsPath != x.Root || len(h.w.Apps) != 4 {
-		t.Errorf("空窗口里交进来目录：%q %v", e.WsPath, winPaths(h.w))
+	if e.Ws.WsPath != x.Root || len(h.w.Apps) != 4 {
+		t.Errorf("空窗口里交进来目录：%q %v", e.Ws.WsPath, winPaths(h.w))
 	}
 	h.idle()
 
 	// 设置：改了每个窗口都换（外观、语言在 main 的 OnSettings 里套到每个窗口上）
-	a.Shared.Settings.Wrap = "all"
+	a.W.Shared.Settings.Wrap = "all"
 	a.SettingsChanged()
 	for _, o := range h.w.Apps {
-		if !reflect.DeepEqual(o.Shared.Settings, a.Shared.Settings) {
-			t.Errorf("%q 的设置没跟着换", o.WsPath)
+		if !reflect.DeepEqual(o.W.Shared.Settings, a.W.Shared.Settings) {
+			t.Errorf("%q 的设置没跟着换", o.Ws.WsPath)
 		}
 	}
 
@@ -596,8 +596,8 @@ func TestWindowsRouting(t *testing.T) {
 	a.ClearRecentWs()
 	b.Flush()
 	for _, o := range h.w.Apps {
-		if len(o.Shared.RecentWs) != 0 {
-			t.Errorf("%q 的最近的工作区：%q", o.WsPath, o.Shared.RecentWs)
+		if len(o.W.Shared.RecentWs) != 0 {
+			t.Errorf("%q 的最近的工作区：%q", o.Ws.WsPath, o.W.Shared.RecentWs)
 		}
 	}
 	if st := loadWinState(t, h.w.store.Dir()); len(st.RecentWs) != 0 {
@@ -622,7 +622,7 @@ func TestStoreTwoWindows(t *testing.T) {
 		b.noteCommitMsg("乙的提交")
 		a.noteSearch(search.Query{Text: "甲搜"})
 		b.noteSearch(search.Query{Text: "乙搜"})
-		a.Lay.Sidebar, b.Lay.Sidebar = true, true
+		a.W.Lay.Sidebar, b.W.Lay.Sidebar = true, true
 		first, second := a, b
 		if order == "乙甲" {
 			first, second = b, a
@@ -640,11 +640,11 @@ func TestStoreTwoWindows(t *testing.T) {
 			!slices.Equal(st.CommitMsgs, []string{"乙的提交", "甲的提交"}) || !slices.Equal(st.Windows, ws) {
 			t.Errorf("%s：recentWs=%q recent=%q msgs=%q windows=%q", order, st.RecentWs, st.Recent, st.CommitMsgs, st.Windows)
 		}
-		if want := []workspace.SearchEntry{{Text: "乙搜"}, {Text: "甲搜"}}; !slices.Equal(st.SearchHistory, want) || !slices.Equal(a.Shared.SearchHistory, b.Shared.SearchHistory) {
-			t.Errorf("%s：最近搜索 %+v，两个窗口 %+v / %+v", order, st.SearchHistory, a.Shared.SearchHistory, b.Shared.SearchHistory)
+		if want := []workspace.SearchEntry{{Text: "乙搜"}, {Text: "甲搜"}}; !slices.Equal(st.SearchHistory, want) || !slices.Equal(a.W.Shared.SearchHistory, b.W.Shared.SearchHistory) {
+			t.Errorf("%s：最近搜索 %+v，两个窗口 %+v / %+v", order, st.SearchHistory, a.W.Shared.SearchHistory, b.W.Shared.SearchHistory)
 		}
-		if !slices.Equal(a.Shared.CommitMsgs, b.Shared.CommitMsgs) || !slices.Equal(a.Shared.Recent, b.Shared.Recent) {
-			t.Errorf("%s：两个窗口手里的不一样：%q / %q", order, a.Shared.CommitMsgs, b.Shared.CommitMsgs)
+		if !slices.Equal(a.W.Shared.CommitMsgs, b.W.Shared.CommitMsgs) || !slices.Equal(a.W.Shared.Recent, b.W.Shared.Recent) {
+			t.Errorf("%s：两个窗口手里的不一样：%q / %q", order, a.W.Shared.CommitMsgs, b.W.Shared.CommitMsgs)
 		}
 	}
 
@@ -652,7 +652,7 @@ func TestStoreTwoWindows(t *testing.T) {
 	old, dir := t.TempDir(), t.TempDir()
 	o, wait := newTestAppIn(t, ws[0], old)
 	o.Start()
-	wait("状态", func() bool { return idle(o.Repos[0])() })
+	wait("状态", func() bool { return idle(o.Ws.Repos[0])() })
 	o.Flush()
 	o.Close()
 	h := newWinHarness(t, dir)
@@ -694,12 +694,12 @@ func TestWindowsRestoreStaggered(t *testing.T) {
 	}
 	h.w.Ready(a)
 	h.w.Ready(a)
-	if len(h.later) != 1 || h.gaps[0] != a.Proc.RestoreGap || len(h.w.Apps) != 1 {
+	if len(h.later) != 1 || h.gaps[0] != a.W.Proc.RestoreGap || len(h.w.Apps) != 1 {
 		t.Fatalf("甲画完第一帧：later=%d gaps=%v %v", len(h.later), h.gaps, openPaths(h.w))
 	}
 	h.tick()
 	b := h.w.Focused()
-	if !slices.Equal(openPaths(h.w), ws[:2]) || b.WsPath != ws[1] || b.Slot != 2 || h.from[b] != nil || restored != 0 {
+	if !slices.Equal(openPaths(h.w), ws[:2]) || b.Ws.WsPath != ws[1] || b.W.Slot != 2 || h.from[b] != nil || restored != 0 {
 		t.Fatalf("隔一会儿开乙：%v from=%v restored=%d", openPaths(h.w), h.from[b], restored)
 	}
 	h.w.Ready(a) // 早就画过的：不再约
@@ -709,7 +709,7 @@ func TestWindowsRestoreStaggered(t *testing.T) {
 	h.w.Ready(b)
 	h.tick()
 	c := h.w.Focused()
-	if !slices.Equal(openPaths(h.w), ws) || c.WsPath != ws[2] || h.from[c] != b || h.w.Restoring() || restored != 1 {
+	if !slices.Equal(openPaths(h.w), ws) || c.Ws.WsPath != ws[2] || h.from[c] != b || h.w.Restoring() || restored != 1 {
 		t.Fatalf("命令行给的丙最后开、错开乙：%v from=%v restored=%d", openPaths(h.w), h.from[c], restored)
 	}
 	h.w.Ready(c)
@@ -736,7 +736,7 @@ func TestWindowsRestoreStaggered(t *testing.T) {
 			want = h.w.Apps[0]
 		}
 		if !slices.Equal(openPaths(h.w), ws) || h.w.Focused() != want || h.w.Restoring() {
-			t.Errorf("命令行给 %q：%v focused=%q", arg, openPaths(h.w), h.w.Focused().WsPath)
+			t.Errorf("命令行给 %q：%v focused=%q", arg, openPaths(h.w), h.w.Focused().Ws.WsPath)
 		}
 		h.idle()
 		h.quit()
@@ -794,8 +794,8 @@ func TestWindowsQuitDuringRestore(t *testing.T) {
 	h.open(a).Buf.Set("甲改了\n")
 	h.w.Ready(a)
 	h.quit()
-	if a.Leave == nil || !a.Leave.Open {
-		t.Fatalf("应问甲：leave=%+v", a.Leave)
+	if a.Ws.Leave == nil || !a.Ws.Leave.Open {
+		t.Fatalf("应问甲：leave=%+v", a.Ws.Leave)
 	}
 	h.tick()
 	if len(h.w.Apps) != 1 || len(h.later) != 0 {
@@ -841,8 +841,8 @@ func TestWindowsCloseDuringRestore(t *testing.T) {
 	}
 	h.tick()
 	b := h.w.Focused()
-	if !slices.Equal(openPaths(h.w), ws[1:2]) || b.Slot != 1 {
-		t.Fatalf("接着开乙：%v slot=%d", openPaths(h.w), b.Slot)
+	if !slices.Equal(openPaths(h.w), ws[1:2]) || b.W.Slot != 1 {
+		t.Fatalf("接着开乙：%v slot=%d", openPaths(h.w), b.W.Slot)
 	}
 	h.idle()
 	h.w.Ready(b)
@@ -948,7 +948,7 @@ func TestWindowsRouteDirs(t *testing.T) {
 	if len(h.w.Apps) != 4 || h.w.Find(absPath(x.Root)) == nil || h.w.Find(absPath(y.Root)) == nil {
 		t.Fatalf("两个目录应开两个新窗口：%v", openPaths(h.w))
 	}
-	if a.ConfirmOpen || b.ConfirmOpen {
+	if a.Ws.ConfirmOpen || b.Ws.ConfirmOpen {
 		t.Errorf("Dock 拖进来的目录不该问加进当前工作区")
 	}
 	h.idle()
@@ -968,8 +968,8 @@ func TestWindowsRouteDirs(t *testing.T) {
 	}
 	h.w.Route([]string{sub})
 	h.q.Drain()
-	if len(h.w.Apps) != 4 || h.w.Focused() != b || b.Current() == nil || b.Current().Root != b.Repos[0].Root {
-		t.Errorf("开着的仓库应叫到前面并跳到它：%v focused=%q", openPaths(h.w), h.w.Focused().WsPath)
+	if len(h.w.Apps) != 4 || h.w.Focused() != b || b.Current() == nil || b.Current().Root != b.Ws.Repos[0].Root {
+		t.Errorf("开着的仓库应叫到前面并跳到它：%v focused=%q", openPaths(h.w), h.w.Focused().Ws.WsPath)
 	}
 	h.w.Route([]string{roots[0]})
 	h.q.Drain()
@@ -982,16 +982,16 @@ func TestWindowsRouteDirs(t *testing.T) {
 	z := testutil.NewRepo(t, "戊")
 	h.w.Route([]string{z.Root})
 	h.q.Drain()
-	if e.WsPath != absPath(z.Root) || len(h.w.Apps) != 5 {
-		t.Errorf("空窗口里交进来目录：%q %v", e.WsPath, openPaths(h.w))
+	if e.Ws.WsPath != absPath(z.Root) || len(h.w.Apps) != 5 {
+		t.Errorf("空窗口里交进来目录：%q %v", e.Ws.WsPath, openPaths(h.w))
 	}
 	h.idle()
 
 	// 拖进窗口里的：不开新窗口，问要不要加进当前工作区
 	w := testutil.NewRepo(t, "己")
 	a.OpenArgs([]string{w.Root}, "")
-	if len(h.w.Apps) != 5 || !a.ConfirmOpen || a.Confirm.Title != "添加仓库" {
-		t.Errorf("窗口内拖放应问加进当前工作区：%v confirm=%+v", openPaths(h.w), a.Confirm)
+	if len(h.w.Apps) != 5 || !a.Ws.ConfirmOpen || a.Ws.Confirm.Title != "添加仓库" {
+		t.Errorf("窗口内拖放应问加进当前工作区：%v confirm=%+v", openPaths(h.w), a.Ws.Confirm)
 	}
 }
 

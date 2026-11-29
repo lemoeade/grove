@@ -17,7 +17,7 @@ import (
 )
 
 // toasted 是 s 还在 a.Toast 里，或已经被界面拿去显示了。
-func toasted(a *app.App, tt *wui.Tester, s string) bool { return a.Toast == s || tt.HasText(s) }
+func toasted(a *app.App, tt *wui.Tester, s string) bool { return a.Ws.Toast == s || tt.HasText(s) }
 
 func syms(d *docs.Doc) int {
 	if o := d.Outline(); o != nil {
@@ -34,7 +34,7 @@ func TestStatusBarMenus(t *testing.T) {
 	repo.Write("a.go", "package a\n\nfunc f() {\n\tx := \"中文\"\n\t_ = x\n}\n")
 	repo.Commit("base")
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	d := a.OpenFile(r, "a.go", true)
 	wait("读好", func() bool { return uitest.Ready(d) })
 	tt.Frame()
@@ -129,7 +129,7 @@ func TestStatusBarMenus(t *testing.T) {
 	}
 	tt.Frame()
 	if got := uitest.Text(d); got != strings.ReplaceAll(before, "\t", "  ") || !toasted(a, tt, "2 行的缩进转成了空格") {
-		t.Fatalf("转成空格：%q，提示 %q", got, a.Toast)
+		t.Fatalf("转成空格：%q，提示 %q", got, a.Ws.Toast)
 	}
 	mustClick(t, tt, "缩进 空格 2")
 	chooseMenu(t, tt, "把缩进转成 Tab")
@@ -158,7 +158,7 @@ func TestLangMenuFilter(t *testing.T) {
 	repo.Write("a.go", "package a\n\nfunc f() {}\n")
 	repo.Commit("base")
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
-	d := a.OpenFile(a.Repos[0], "a.go", true)
+	d := a.OpenFile(a.Ws.Repos[0], "a.go", true)
 	wait("读好", func() bool { return uitest.Ready(d) })
 	tt.Frame()
 

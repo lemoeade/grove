@@ -34,7 +34,7 @@ func pinTree(t *testing.T) (*appUI, func(int)) {
 	big.Commit("init")
 	a, tt, wait := newUI(t, testutil.Workspace(t, big.Root), "")
 	a.ShowSidebar(workspace.ModeFiles)
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	if !r.Expanded {
 		a.ToggleRepo(r)
 	}
@@ -42,7 +42,7 @@ func pinTree(t *testing.T) (*appUI, func(int)) {
 	wait("文件", func() bool { return r.Files.Loaded && tt.HasText("f00.txt") })
 	u := &appUI{a, tt}
 	return u, func(i int) {
-		a.FileList.ScrollTo(i, wui.Start)
+		a.Ws.FileList.ScrollTo(i, wui.Start)
 		u.frames(4)
 	}
 }
@@ -52,10 +52,10 @@ func TestStickyKeepsOverRowsAbove(t *testing.T) {
 	u, scroll := pinTree(t)
 	scroll(40)
 	for _, sel := range []int{36, 37, 38} {
-		u.a.FileSel = sel
+		u.a.Ws.FileSel = sel
 		u.frames(3)
 		if _, ok := u.tt.Find(bigPin); !ok {
-			first, _ := u.a.FileList.Visible()
+			first, _ := u.a.Ws.FileList.Visible()
 			t.Fatalf("选中第 %d 行（最上面看得见的是第 %d 行）：吸顶栈没了", sel, first)
 		}
 	}
@@ -65,7 +65,7 @@ func TestStickyKeepsOverRowsAbove(t *testing.T) {
 func TestStickyStaysWhileScrollingPastSel(t *testing.T) {
 	u, scroll := pinTree(t)
 	scroll(30)
-	u.a.FileSel = 36
+	u.a.Ws.FileSel = 36
 	u.frames(3)
 	b, ok := u.tt.Find(bigPin)
 	if !ok {
@@ -77,16 +77,16 @@ func TestStickyStaysWhileScrollingPastSel(t *testing.T) {
 		u.tt.Scroll(x, y, 0, 6)
 		u.tt.Frame()
 		if _, ok := u.tt.Find(bigPin); !ok {
-			first, _ := u.a.FileList.Visible()
+			first, _ := u.a.Ws.FileList.Visible()
 			t.Fatalf("滚到第 %d 行时吸顶栈没了（选中第 36 行）", first)
 		}
 	}
-	if first, _ := u.a.FileList.Visible(); first <= 36 {
+	if first, _ := u.a.Ws.FileList.Visible(); first <= 36 {
 		t.Fatalf("只滚到第 %d 行，没滚过选中的行", first)
 	}
 	// 光标走到栈底下的那行：让位；再滚一下又钉上，哪怕那行还在栈底下
 	scroll(50)
-	u.a.FileSel = 50
+	u.a.Ws.FileSel = 50
 	u.frames(4)
 	if _, ok := u.tt.Find(bigPin); ok {
 		t.Fatal("光标走到被盖住的行应该让位")
@@ -107,16 +107,16 @@ func TestStickyYieldsToArrowUp(t *testing.T) {
 		t.Fatal(err)
 	}
 	u.frames(3)
-	sel := u.a.FileSel
+	sel := u.a.Ws.FileSel
 	for sel > 30 {
 		u.tt.Key(0, wui.KeyUp)
 		u.frames(3)
-		if u.a.FileSel != sel-1 {
-			t.Fatalf("↑ 之后光标在第 %d 行，应该在第 %d 行", u.a.FileSel, sel-1)
+		if u.a.Ws.FileSel != sel-1 {
+			t.Fatalf("↑ 之后光标在第 %d 行，应该在第 %d 行", u.a.Ws.FileSel, sel-1)
 		}
-		sel = u.a.FileSel
+		sel = u.a.Ws.FileSel
 		pin, pinned := u.tt.Find(bigPin)
-		if r := u.a.TreeSpans[sel]; pinned && r.Y < pin.Y+pin.H-0.5 {
+		if r := u.a.Ws.TreeSpans[sel]; pinned && r.Y < pin.Y+pin.H-0.5 {
 			t.Fatalf("光标那行（第 %d 行，%v）被钉着的仓库行（%v）盖住了", sel, r, pin)
 		}
 	}
@@ -128,14 +128,14 @@ func TestStickyWithoutRootRowDrawn(t *testing.T) {
 	a := u.a
 	a.ShowSidebar(workspace.ModeGit)
 	u.frames(3)
-	a.TreeRootH = 0
-	a.Reveal(a.Repos[0], "f80.txt")
+	a.Ws.TreeRootH = 0
+	a.Reveal(a.Ws.Repos[0], "f80.txt")
 	a.ShowSidebar(workspace.ModeFiles)
 	u.frames(6)
 	if _, ok := u.tt.Find(bigPin); !ok {
 		t.Fatal("仓库行没画过时应该也钉着")
 	}
-	if a.TreeRootH == treeRowH() {
-		t.Fatalf("仓库行的高还是估计的 %v", a.TreeRootH)
+	if a.Ws.TreeRootH == treeRowH() {
+		t.Fatalf("仓库行的高还是估计的 %v", a.Ws.TreeRootH)
 	}
 }

@@ -107,7 +107,7 @@ func (s *SearchState) UndoReplaceTip() string {
 
 // UndoReplace 问过之后撤销上次替换：直接写了盘的文件写回替换前的内容。
 func (a *App) UndoReplace() {
-	u := a.Search.lastReplace
+	u := a.Ws.Search.lastReplace
 	if u == nil {
 		return
 	}
@@ -124,8 +124,8 @@ func (a *App) UndoReplace() {
 		msg += i18n.T("。替换之后又改过的文件不动。")
 	}
 	a.Ask(title, msg, i18n.T("撤销"), func() {
-		if a.Search.lastReplace != u {
-			a.Toast = i18n.T("问的时候又替换或重构了一次，没有撤销")
+		if a.Ws.Search.lastReplace != u {
+			a.Ws.Toast = i18n.T("问的时候又替换或重构了一次，没有撤销")
 			return
 		}
 		a.undoReplace(u)
@@ -134,7 +134,7 @@ func (a *App) UndoReplace() {
 
 // undoReplace 写回 u 里还是替换完那个样子的文件，刷新这些仓库，结果里重搜这些文件（不在结果里了的插回去）。
 func (a *App) undoReplace(u *replaceUndo) {
-	s := &a.Search
+	s := &a.Ws.Search
 	s.lastReplace = nil
 	type repoLog struct {
 		n      int
@@ -217,19 +217,19 @@ func (a *App) undoReplace(u *replaceUndo) {
 	}
 	switch {
 	case restored > 0 && u.refactor:
-		a.Toast = i18n.Tn("撤销了重构，写回 %d 个文件", restored)
+		a.Ws.Toast = i18n.Tn("撤销了重构，写回 %d 个文件", restored)
 		if changed > 0 {
-			a.Toast += i18n.Tn("；%d 个文件重构之后改过了，没动（见输出栏）", changed)
+			a.Ws.Toast += i18n.Tn("；%d 个文件重构之后改过了，没动（见输出栏）", changed)
 		}
 	case restored > 0:
-		a.Toast = i18n.Tn("撤销了替换，写回 %d 个文件", restored)
+		a.Ws.Toast = i18n.Tn("撤销了替换，写回 %d 个文件", restored)
 		if changed > 0 {
-			a.Toast += i18n.Tn("；%d 个文件替换之后改过了，没动（见输出栏）", changed)
+			a.Ws.Toast += i18n.Tn("；%d 个文件替换之后改过了，没动（见输出栏）", changed)
 		}
 	case changed > 0 && u.refactor:
-		a.Toast = i18n.Tn("这 %d 个文件重构之后都改过了，没动（见输出栏）", changed)
+		a.Ws.Toast = i18n.Tn("这 %d 个文件重构之后都改过了，没动（见输出栏）", changed)
 	case changed > 0:
-		a.Toast = i18n.Tn("这 %d 个文件替换之后都改过了，没动（见输出栏）", changed)
+		a.Ws.Toast = i18n.Tn("这 %d 个文件替换之后都改过了，没动（见输出栏）", changed)
 	}
 	if len(fails) > 0 {
 		if u.refactor {
@@ -249,7 +249,7 @@ func (a *App) openDocModified(root, rel string) bool {
 // spliceBack 同 splice，结果里没有了的文件（替换之后没有配上的、撤销后又配上了）按仓库的顺序和路径插回去，
 // 和搜出来的顺序一样；排除了的几处 (line, col) 配不上了就丢掉；超过上限的截掉。
 func (a *App) spliceBack(fresh map[fileKey][]search.Match) {
-	s := &a.Search
+	s := &a.Ws.Search
 	in := map[fileKey]bool{}
 	for _, m := range s.Res.Matches {
 		in[fileKey{m.Root, m.Path}] = true
@@ -267,7 +267,7 @@ func (a *App) spliceBack(fresh map[fileKey][]search.Match) {
 	}
 	if len(add) > 0 {
 		rank := map[string]int{}
-		for i, r := range a.Repos {
+		for i, r := range a.Ws.Repos {
 			rank[r.Root] = i
 		}
 		ms := append(slices.Clip(s.Res.Matches), add...)

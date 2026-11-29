@@ -84,7 +84,7 @@ func TestHistoryGraph(t *testing.T) {
 	a, tt, wait := newUI(t, ws, stateDir)
 	const s = 4
 	tt.SetScale(s)
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	if !uitest.RightBar(a) {
@@ -222,7 +222,7 @@ func TestHistoryGraph(t *testing.T) {
 	waitHist("去掉文件筛选", all...)
 
 	// 选中的行图是 AccentText（实心的选中行；默认的淡底时图不换色）；点一下还展开，文件行上泳道 0、2 穿过去，泳道 1 是这个提交连下去的
-	a.Shared.Settings.SolidSelection = true
+	a.W.Shared.Settings.SolidSelection = true
 	mustClickRow(t, tt, "登录校验")
 	wait("展开登录校验", func() bool {
 		return r.Hist.Expanded != "" && r.Hist.FilesFor == r.Hist.Expanded && tt.HasText("login.txt")
@@ -260,7 +260,7 @@ func TestHistoryGraph(t *testing.T) {
 
 	// 开关在头部的右键菜单里：关了图格没了，记进 state.json，新开的 App 也是关的
 	mustRightClickRow(t, tt, "历史", "提交图")
-	if !a.Lay.HistNoGraph || a.HistGraph(r) || histGraphW(a, r) != 0 {
+	if !a.W.Lay.HistNoGraph || a.HistGraph(r) || histGraphW(a, r) != 0 {
 		t.Fatal("点了提交图开关没关掉")
 	}
 	a.Flush()
@@ -268,12 +268,12 @@ func TestHistoryGraph(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !b.Lay.HistNoGraph {
+	if !b.W.Lay.HistNoGraph {
 		t.Error("state.json 里没记下关了提交图")
 	}
 	b.Close()
 	mustRightClickRow(t, tt, "历史", "提交图")
-	if a.Lay.HistNoGraph || histGraphW(a, r) != graphWidth(3) {
+	if a.W.Lay.HistNoGraph || histGraphW(a, r) != graphWidth(3) {
 		t.Error("再点一下提交图没回来")
 	}
 }

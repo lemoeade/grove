@@ -49,7 +49,7 @@ func (a *App) FindReferences(d *docs.Doc, off int) {
 	}
 	word, _, _ := identAt(d.Buf, off)
 	if word == "" {
-		a.Toast = i18n.T("光标不在名字上")
+		a.Ws.Toast = i18n.T("光标不在名字上")
 		return
 	}
 	if a.lspReferences(d, off, word) { // 语言服务器开着、就绪时先问它（lspsym.go），不行再按名字搜
@@ -60,7 +60,7 @@ func (a *App) FindReferences(d *docs.Doc, off int) {
 
 // findReferencesByName 是按名字找引用：word 在侧栏搜索里整词、区分大小写、同一种语言的文件搜整个工作区。
 func (a *App) findReferencesByName(d *docs.Doc, word string) {
-	a.Search.Scope = nil
+	a.Ws.Search.Scope = nil
 	a.useQuery(search.Query{Text: word, CaseSensitive: true, WholeWord: true, Include: referenceGlobs(d.Name())})
 	a.ShowSidebar(workspace.ModeSearch)
 	a.SearchSubmitted()

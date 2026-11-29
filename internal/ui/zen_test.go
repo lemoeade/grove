@@ -21,7 +21,7 @@ func TestZen(t *testing.T) {
 	_, ws := testutil.TempRepo(t)
 	stateDir := t.TempDir()
 	a, tt, wait := newUI(t, ws, stateDir)
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	d := a.OpenFile(r, "a.txt", true)
 	wait("读好", func() bool { return uitest.Ready(d) })
 	uitest.SetRightBar(a, false) // 进之前的样子：侧栏、底栏开着，右栏关着
@@ -38,8 +38,8 @@ func TestZen(t *testing.T) {
 	tt.Key(wui.Ctrl|wui.Cmd, wui.KeyZ)
 	tt.Frame()
 	tt.Frame()
-	if !a.Zen || uitest.Sidebar(a) || uitest.RightBar(a) || uitest.BottomBar(a) {
-		t.Fatalf("进禅模式：zen %v，侧栏 %v 右栏 %v 底栏 %v", a.Zen, uitest.Sidebar(a), uitest.RightBar(a), uitest.BottomBar(a))
+	if !a.Ws.Zen || uitest.Sidebar(a) || uitest.RightBar(a) || uitest.BottomBar(a) {
+		t.Fatalf("进禅模式：zen %v，侧栏 %v 右栏 %v 底栏 %v", a.Ws.Zen, uitest.Sidebar(a), uitest.RightBar(a), uitest.BottomBar(a))
 	}
 	if x := tabX(); x < (1440-app.ZenWidth)/2-1 {
 		t.Errorf("编辑器组没居中：标签在 x=%v（进之前 %v）", x, before)
@@ -64,13 +64,13 @@ func TestZen(t *testing.T) {
 	// 再按一下出来，恢复原样
 	a.Exec("view.zen")
 	tt.Frame()
-	if a.Zen || !uitest.Sidebar(a) || uitest.RightBar(a) || !uitest.BottomBar(a) {
-		t.Fatalf("出禅模式没恢复：zen %v，侧栏 %v 右栏 %v 底栏 %v", a.Zen, uitest.Sidebar(a), uitest.RightBar(a), uitest.BottomBar(a))
+	if a.Ws.Zen || !uitest.Sidebar(a) || uitest.RightBar(a) || !uitest.BottomBar(a) {
+		t.Fatalf("出禅模式没恢复：zen %v，侧栏 %v 右栏 %v 底栏 %v", a.Ws.Zen, uitest.Sidebar(a), uitest.RightBar(a), uitest.BottomBar(a))
 	}
 
 	// Esc：编辑器里有选区时第一下是编辑器的（收起选区），不算；之后 1 s 内两下出
 	a.Exec("view.zen")
-	a.FocusDoc = true
+	a.Ws.FocusDoc = true
 	tt.Frame()
 	tt.Frame()
 	uitest.Select(d, 0, 3)
@@ -81,17 +81,17 @@ func TestZen(t *testing.T) {
 		tt.Frame()
 	}
 	esc()
-	if uitest.Selected(d) != "" || !a.Zen {
-		t.Fatalf("第一下 Esc 应收起选区、不出：选中 %q，zen %v", uitest.Selected(d), a.Zen)
+	if uitest.Selected(d) != "" || !a.Ws.Zen {
+		t.Fatalf("第一下 Esc 应收起选区、不出：选中 %q，zen %v", uitest.Selected(d), a.Ws.Zen)
 	}
 	esc()
-	if !a.Zen {
+	if !a.Ws.Zen {
 		t.Fatal("没东西取消的第一下就出了")
 	}
 	tt.Advance(300 * time.Millisecond)
 	esc()
-	if a.Zen || !uitest.Sidebar(a) || !uitest.BottomBar(a) {
-		t.Fatalf("1 s 内两下 Esc 没出：zen %v", a.Zen)
+	if a.Ws.Zen || !uitest.Sidebar(a) || !uitest.BottomBar(a) {
+		t.Fatalf("1 s 内两下 Esc 没出：zen %v", a.Ws.Zen)
 	}
 
 	// 隔了 1 s 多的两下不出
@@ -101,12 +101,12 @@ func TestZen(t *testing.T) {
 	esc()
 	tt.Advance(1100 * time.Millisecond)
 	esc()
-	if !a.Zen {
+	if !a.Ws.Zen {
 		t.Fatal("隔了 1.1 s 的两下 Esc 也出了")
 	}
 	tt.Advance(200 * time.Millisecond)
 	esc()
-	if a.Zen {
+	if a.Ws.Zen {
 		t.Fatal("接着 0.2 s 再按一下应该出")
 	}
 }

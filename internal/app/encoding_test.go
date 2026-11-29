@@ -35,7 +35,7 @@ func TestReopenWithEncoding(t *testing.T) {
 	os.WriteFile(filepath.Join(root, "tw.txt"), tw, 0o644)
 	stateDir := t.TempDir()
 	a, wait := newTestAppIn(t, ws, stateDir)
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	d := a.OpenFile(r, "tw.txt", true)
 	wait("读好", func() bool { return d.Buf != nil && !d.Loading })
 	if d.Enc != textenc.Big5 || d.ForcedEnc != "" || !d.Editable() {
@@ -62,7 +62,7 @@ func TestReopenWithEncoding(t *testing.T) {
 	b, wait := newTestAppIn(t, ws, stateDir)
 	b.restoreTabs()
 	t.Cleanup(b.Close)
-	bd := b.Docs[0]
+	bd := b.Ws.Docs[0]
 	wait("重开读完", func() bool { return bd.Buf != nil && !bd.Loading && bd.Enc == textenc.GB18030 })
 	if bd.ForcedEnc != textenc.GB18030 || !bd.Broken {
 		t.Fatalf("重开：%q 手动 %q", bd.Enc, bd.ForcedEnc)
@@ -81,14 +81,14 @@ func TestReopenWithEncoding(t *testing.T) {
 	}
 
 	// 改了没存的先问
-	x := b.OpenFile(b.Repos[0], "a.txt", true)
+	x := b.OpenFile(b.Ws.Repos[0], "a.txt", true)
 	wait("读好", func() bool { return x.Buf != nil && !x.Loading })
 	x.Buf.Set("改了\n")
 	b.ReopenWithEncoding(x, textenc.Big5)
-	if !b.ConfirmOpen || b.Confirm.Title != "按 Big5 重新打开 a.txt？" || b.Confirm.Message != "没保存的改动会丢掉。" || x.ForcedEnc != "" {
-		t.Fatalf("没先问：%+v", b.Confirm)
+	if !b.Ws.ConfirmOpen || b.Ws.Confirm.Title != "按 Big5 重新打开 a.txt？" || b.Ws.Confirm.Message != "没保存的改动会丢掉。" || x.ForcedEnc != "" {
+		t.Fatalf("没先问：%+v", b.Ws.Confirm)
 	}
-	b.Confirm.Fn()
+	b.Ws.Confirm.Fn()
 	wait("重读", func() bool { return x.Enc == textenc.Big5 && !x.Loading && !x.Modified() })
 	if x.Buf.String() == "改了\n" {
 		t.Fatal("点了重新打开还留着改动")
@@ -111,12 +111,12 @@ func TestReplaceGB18030(t *testing.T) {
 	os.WriteFile(filepath.Join(root, "gb.txt"), encodeAs(t, simplifiedchinese.GB18030, text), 0o644)
 	a, wait := newTestApp(t, ws)
 	t.Cleanup(a.Close)
-	d := a.OpenFile(a.Repos[0], "gb.txt", true)
+	d := a.OpenFile(a.Ws.Repos[0], "gb.txt", true)
 	wait("读好", func() bool { return d.Buf != nil && !d.Loading })
 	if d.Enc != textenc.GB18030 || !d.Editable() {
 		t.Fatalf("应能编辑的 GB18030：%q %v", d.Enc, d.Editable())
 	}
-	s := &a.Search
+	s := &a.Ws.Search
 	searchFor(t, a, wait, search.Query{Text: "二行"})
 	a.OpenSearchMatch(matchAt(t, s, "gb.txt", 2, len("第")), true)
 	if p, _ := d.Cursor(); p.Line != 1 || d.St.SelectedText() != "二行" {
@@ -137,8 +137,8 @@ func TestReplaceGB18030(t *testing.T) {
 	if got, _ := os.ReadFile(filepath.Join(root, "gb.txt")); !bytes.Equal(got, want) {
 		t.Fatalf("盘上 %q", got)
 	}
-	if rows := rowsOf(s); rows != "" || a.Toast != "替换了 2 处，1 个文件" {
-		t.Errorf("换完结果 %q，提示 %q", rows, a.Toast)
+	if rows := rowsOf(s); rows != "" || a.Ws.Toast != "替换了 2 处，1 个文件" {
+		t.Errorf("换完结果 %q，提示 %q", rows, a.Ws.Toast)
 	}
 	if !d.Buf.Undo() || d.Buf.String() != before || !d.Modified() || d.Buf.Undo() {
 		t.Errorf("一步撤销：%q", d.Buf.String())
@@ -167,7 +167,7 @@ func TestReplaceEncodedOnDisk(t *testing.T) {
 	bomPath := write("bom.txt", []byte("\xef\xbb\xbf中文 foo\n"))
 	a, wait := newTestApp(t, ws)
 	t.Cleanup(a.Close)
-	s := &a.Search
+	s := &a.Ws.Search
 	searchFor(t, a, wait, search.Query{Text: "foo"})
 	if want := "bom.txt×1 1:7 gb.txt×1 2:17 " + jaAt + " le.txt×1 1:6"; rowsOf(s) != want {
 		t.Fatalf("结果 %q，想要 %q", rowsOf(s), want)
@@ -177,8 +177,8 @@ func TestReplaceEncodedOnDisk(t *testing.T) {
 	}
 	s.Replace = "新"
 	a.ReplaceMatches([]int{0, 1, 2, 3})
-	if want := "替换了 3 处，3 个文件；1 个文件因为编码只读（Shift_JIS 编不回原样），没换"; a.Toast != want {
-		t.Errorf("提示 %q，想要 %q", a.Toast, want)
+	if want := "替换了 3 处，3 个文件；1 个文件因为编码只读（Shift_JIS 编不回原样），没换"; a.Ws.Toast != want {
+		t.Errorf("提示 %q，想要 %q", a.Ws.Toast, want)
 	}
 	got := mustRead(t, gbPath)
 	if want := encodeAs(t, simplifiedchinese.GB18030, "第一行不动 中文\r\n第二行 旧词 新\r\n第三行\r\n"); got != string(want) {
@@ -205,7 +205,7 @@ func TestReplaceEncodedOnDisk(t *testing.T) {
 	}
 	// 只有只读编码的：提示只说这个
 	a.ReplaceMatches([]int{0})
-	if want := "1 个文件因为编码只读（Shift_JIS 编不回原样），没换"; a.Toast != want {
-		t.Errorf("提示 %q，想要 %q", a.Toast, want)
+	if want := "1 个文件因为编码只读（Shift_JIS 编不回原样），没换"; a.Ws.Toast != want {
+		t.Errorf("提示 %q，想要 %q", a.Ws.Toast, want)
 	}
 }

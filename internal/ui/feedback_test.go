@@ -31,7 +31,7 @@ func TestSidebarFits(t *testing.T) {
 	uitest.SetBottomBar(a, false) // 不起 shell
 	const h = 480
 	tt.SetSize(1000, h)
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	status := float32(h - statusHeight) // VS Code 风格（默认）卡片贴着状态栏，Grove 风格中间还隔一道缝
@@ -75,21 +75,21 @@ func TestTabStripScroll(t *testing.T) {
 	ws := testutil.Workspace(t, repo.Root)
 	a, tt, wait := newUI(t, ws, "")
 	uitest.SetBottomBar(a, false) // 不起 shell
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	for i := range 20 {
 		a.OpenFile(r, fmt.Sprintf("file-%02d.go", i), true)
 	}
-	wait("20 个标签", func() bool { return len(a.Docs) == 20 && !a.Docs[19].Loading })
+	wait("20 个标签", func() bool { return len(a.Ws.Docs) == 20 && !a.Ws.Docs[19].Loading })
 	tt.Frame()
 	tabBox := func(name string) image.Rectangle {
 		rc, _ := tt.Find(i18n.Tf("标签 %s", name))
 		return image.Rect(int(rc.X), int(rc.Y), int(rc.X+rc.W), int(rc.Y+rc.H))
 	}
 	last := tabBox("file-19.go")
-	if last.Empty() || !tabBox("file-00.go").Empty() || a.Grp.TabStrip.MaxX <= 0 {
-		t.Fatalf("新开的最后一个标签应滚进视图、第一个滚出去: 最后 %v 第一 %v MaxX %.0f", last, tabBox("file-00.go"), a.Grp.TabStrip.MaxX)
+	if last.Empty() || !tabBox("file-00.go").Empty() || a.Ws.Grp.TabStrip.MaxX <= 0 {
+		t.Fatalf("新开的最后一个标签应滚进视图、第一个滚出去: 最后 %v 第一 %v MaxX %.0f", last, tabBox("file-00.go"), a.Ws.Grp.TabStrip.MaxX)
 	}
 
 	// 指针在标签条上：底边 2 pt 是细条（一长段深一点的像素），往上 3–9 pt（原来 6 pt 滚动条的地方）没有
@@ -126,8 +126,8 @@ func TestTabStripScroll(t *testing.T) {
 	// 换到第一个标签（后退、命令面板这样不点标签换过去的）：滚回最左
 	a.SelectDoc(0)
 	tt.Frame()
-	if a.DocSel != 0 || tabBox("file-00.go").Empty() || a.Grp.TabStrip.X != 0 {
-		t.Errorf("换到第一个标签后它应滚进视图: 当前 %d 框 %v X %.0f", a.DocSel, tabBox("file-00.go"), a.Grp.TabStrip.X)
+	if a.Ws.DocSel != 0 || tabBox("file-00.go").Empty() || a.Ws.Grp.TabStrip.X != 0 {
+		t.Errorf("换到第一个标签后它应滚进视图: 当前 %d 框 %v X %.0f", a.Ws.DocSel, tabBox("file-00.go"), a.Ws.Grp.TabStrip.X)
 	}
 }
 
@@ -141,7 +141,7 @@ func TestTipsBelowTitleBar(t *testing.T) {
 	ws := testutil.Workspace(t, repo.Root)
 	a, tt, wait := newUI(t, ws, "")
 	uitest.SetBottomBar(a, false) // 不起 shell
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	d := a.OpenFile(r, "src/deep/a.txt", true)

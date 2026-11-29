@@ -86,10 +86,10 @@ func shortDur(d time.Duration) string {
 func wtSummaryRow(a *app.App, row wui.ListRow, cr app.ChangeRow, g *gitFrame) {
 	c := row.Context
 	t := c.Theme()
-	r, w, x := cr.Repo, cr.Wt, a.WtExp
+	r, w, x := cr.Repo, cr.Wt, a.Ws.WtExp
 	el := wui.Row(c).Height(36).Padding(0, 6, 0, 48).Gap(8).AlignItems(wui.Center)
 	if el.Hovered() {
-		a.GitHover = row.Index
+		a.Ws.GitHover = row.Index
 	}
 	el.Children(func() {
 		muted := t.TextMuted
@@ -137,7 +137,7 @@ func wtFileRow(a *app.App, row wui.ListRow, cr app.ChangeRow) {
 	}
 	el := wui.Row(c).Height(26).Padding(0, 8, 0, 48).Gap(8).AlignItems(wui.Center).Tooltip(cr.Change.Path)
 	if el.Hovered() {
-		a.GitHover = row.Index
+		a.Ws.GitHover = row.Index
 	}
 	if el.RowDoubleClicked() {
 		a.OnChangeSelected(true)
@@ -155,7 +155,7 @@ func wtTermRow(a *app.App, row wui.ListRow, cr app.ChangeRow, g *gitFrame) {
 	el := wui.Row(c).Height(26).Padding(0, 8, 0, 48).Gap(6).AlignItems(wui.Center).Cursor(wui.CursorPointer).Radius(6).
 		Label(i18n.T("跳到终端")).Tooltip(i18n.T("跳到这个工作树上的 agent 终端"))
 	if el.Hovered() {
-		a.GitHover = row.Index
+		a.Ws.GitHover = row.Index
 		el.Background(toolFill(t, 0.06))
 	}
 	if el.Clicked() && ag.Pane != nil {

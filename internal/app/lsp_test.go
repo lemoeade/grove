@@ -62,7 +62,7 @@ func useFakeLSP(t *testing.T, cfg lsptest.Config, perRoot bool, names ...string)
 func lspApp(t *testing.T, ws string) (*App, func(string, func() bool)) {
 	t.Helper()
 	a, wait := newTestApp(t, ws)
-	a.Shared.Settings.LangServers = map[string]workspace.LangServer{langserver.Gopls: {On: true}}
+	a.W.Shared.Settings.LangServers = map[string]workspace.LangServer{langserver.Gopls: {On: true}}
 	t.Cleanup(func() {
 		a.Close()
 		a.lspHub().stopAll(time.Second)
@@ -84,7 +84,7 @@ func readyIn(t *testing.T, a *App, wait func(string, func() bool), sp *lsptest.S
 	t.Helper()
 	wait("服务器就绪", func() bool {
 		a.SyncLSP(d)
-		reg := a.lsps.docs[d.Buf]
+		reg := a.Ws.lsps.docs[d.Buf]
 		return reg != nil && reg.srv != nil && reg.srv.State() == lsp.Ready
 	})
 	wait("文件都交过去了", func() bool {
@@ -138,7 +138,7 @@ func TestLSPOneProcessForRepos(t *testing.T) {
 			a, wait := lspApp(t, ws)
 			var ds []*docs.Doc
 			for i, rel := range []string{"a.go", "b.go", "g.go"} {
-				ds = append(ds, openSynced(t, a, wait, a.Repos[i], rel))
+				ds = append(ds, openSynced(t, a, wait, a.Ws.Repos[i], rel))
 			}
 			for _, d := range ds {
 				readyIn(t, a, wait, sp, d, d.Abs)
@@ -168,10 +168,10 @@ func TestLSPOneProcessForRepos(t *testing.T) {
 	sp, _ := useFakeLSP(t, lsptest.Config{}, false)
 	a, wait := newTestApp(t, ws)
 	t.Cleanup(a.Close)
-	os.WriteFile(filepath.Join(a.Repos[1].Root, "x.go"), []byte("package beta\n"), 0o644)
-	d := openSynced(t, a, wait, a.Repos[1], "x.go")
+	os.WriteFile(filepath.Join(a.Ws.Repos[1].Root, "x.go"), []byte("package beta\n"), 0o644)
+	d := openSynced(t, a, wait, a.Ws.Repos[1], "x.go")
 	a.SyncLSP(d)
-	if len(sp.Servers()) != 0 || a.lsps.docs[d.Buf] == nil || a.lsps.docs[d.Buf].srv != nil {
+	if len(sp.Servers()) != 0 || a.Ws.lsps.docs[d.Buf] == nil || a.Ws.lsps.docs[d.Buf].srv != nil {
 		t.Fatal("没开语言服务器不该起进程")
 	}
 }
@@ -184,13 +184,13 @@ func TestLSPDefinitionAcrossRepos(t *testing.T) {
 	gamma.Write("twice.go", "package gamma\n\nfunc Twice() {}\n")
 	sp, _ := useFakeLSP(t, lsptest.Config{UTF8: true}, false)
 	a, wait := lspApp(t, ws)
-	d := openSynced(t, a, wait, a.Repos[0], "main.go")
-	h := openSynced(t, a, wait, a.Repos[1], "helper.go")
-	g := openSynced(t, a, wait, a.Repos[2], "twice.go")
+	d := openSynced(t, a, wait, a.Ws.Repos[0], "main.go")
+	h := openSynced(t, a, wait, a.Ws.Repos[1], "helper.go")
+	g := openSynced(t, a, wait, a.Ws.Repos[2], "twice.go")
 	readyIn(t, a, wait, sp, d, d.Abs, h.Abs, g.Abs)
 
 	// 一处：开 beta/helper.go，跳到第 4 行
-	a.OpenFile(a.Repos[0], "main.go", true)
+	a.OpenFile(a.Ws.Repos[0], "main.go", true)
 	a.GoToDefinition(d, cursorAt(t, d, "Helper()", 2))
 	wait("跳到 Helper", func() bool { c := a.CurrentDoc(); return c == h && c.St.CursorPos().Line == 3 })
 	if sp.Servers()[0].Count(lsp.MethodDefinition) == 0 {
@@ -198,11 +198,11 @@ func TestLSPDefinitionAcrossRepos(t *testing.T) {
 	}
 
 	// 两处：面板列服务器给的两处
-	a.OpenFile(a.Repos[0], "main.go", true)
+	a.OpenFile(a.Ws.Repos[0], "main.go", true)
 	a.GoToDefinition(d, cursorAt(t, d, "Twice()", 1))
-	wait("开面板", func() bool { return a.Palette.Open })
+	wait("开面板", func() bool { return a.Ws.Palette.Open })
 	a.UpdatePalette()
-	if got := symLocs(a.Palette.Items); !slices.Equal(got, []string{"Twice beta/helper.go:6", "Twice gamma/twice.go:3"}) {
+	if got := symLocs(a.Ws.Palette.Items); !slices.Equal(got, []string{"Twice beta/helper.go:6", "Twice gamma/twice.go:3"}) {
 		t.Fatalf("面板：%q", got)
 	}
 	a.AcceptPalette(1)
@@ -215,17 +215,17 @@ func TestLSPDefinitionAcrossRepos(t *testing.T) {
 	os.MkdirAll(filepath.Dir(ext), 0o755)
 	os.WriteFile(ext, []byte("package ext\n\nfunc Outside() {}\n"), 0o644)
 	b, waitB := newTestApp(t, testutil.Workspace(t, t.TempDir()))
-	b.Shared.Settings.LangServers = a.Shared.Settings.LangServers
-	b.lsps.own = a.lspHub()
+	b.W.Shared.Settings.LangServers = a.W.Shared.Settings.LangServers
+	b.Ws.lsps.own = a.lspHub()
 	t.Cleanup(b.Close)
 	e := b.OpenPath(ext)
 	waitB("读好仓库外的", func() bool { return e.Buf != nil && !e.Loading })
 	b.SyncLSP(e)
-	if reg := b.lsps.docs[e.Buf]; reg == nil || reg.srv == nil || reg.root != "" {
+	if reg := b.Ws.lsps.docs[e.Buf]; reg == nil || reg.srv == nil || reg.root != "" {
 		t.Fatal("仓库外的文件也该交给服务器（root 为空）")
 	}
 	readyIn(t, a, wait, sp, d, ext)
-	a.OpenFile(a.Repos[0], "main.go", true)
+	a.OpenFile(a.Ws.Repos[0], "main.go", true)
 	a.GoToDefinition(d, cursorAt(t, d, "Outside()", 1))
 	wait("开仓库外的", func() bool { c := a.CurrentDoc(); return c.Abs == ext && c.Buf != nil && !c.Loading })
 	o := a.CurrentDoc()
@@ -233,8 +233,8 @@ func TestLSPDefinitionAcrossRepos(t *testing.T) {
 		t.Errorf("仓库外的定义应只读打开：locked=%v editable=%v ro=%v", o.Locked, o.Editable(), o.St.ReadOnly)
 	}
 	wait("跳到行", func() bool { return o.St.CursorPos().Line == 2 })
-	if !strings.Contains(a.Toast, "outside.go") {
-		t.Errorf("应提示只读打开：%q", a.Toast)
+	if !strings.Contains(a.Ws.Toast, "outside.go") {
+		t.Errorf("应提示只读打开：%q", a.Ws.Toast)
 	}
 }
 
@@ -246,16 +246,16 @@ func TestLSPDefinitionFallback(t *testing.T) {
 		sp, _ := useFakeLSP(t, cfg, false, names...)
 		a, wait := lspApp(t, ws)
 		if cfg.Mode == "off" {
-			a.Shared.Settings.LangServers = nil
+			a.W.Shared.Settings.LangServers = nil
 		}
-		d := openSynced(t, a, wait, a.Repos[0], "main.go")
+		d := openSynced(t, a, wait, a.Ws.Repos[0], "main.go")
 		return a, wait, d, sp
 	}
 	jumped := func(t *testing.T, a *App, wait func(string, func() bool), d *docs.Doc) {
 		t.Helper()
 		a.GoToDefinition(d, cursorAt(t, d, "helper()", 1))
 		wait("按名字跳到 helper", func() bool {
-			return a.CurrentDoc() == d && d.St.CursorPos().Line == 6 && !a.defPending() && a.defWait == nil
+			return a.CurrentDoc() == d && d.St.CursorPos().Line == 6 && !a.defPending() && a.Ws.defWait == nil
 		})
 	}
 
@@ -268,14 +268,14 @@ func TestLSPDefinitionFallback(t *testing.T) {
 	})
 	t.Run("missing", func(t *testing.T) {
 		a, wait, d, _ := setup(t, lsptest.Config{}, "nothing")
-		wait("找不到", func() bool { a.SyncLSP(d); r := a.lsps.docs[d.Buf]; return r.srv.State() == lsp.Missing })
+		wait("找不到", func() bool { a.SyncLSP(d); r := a.Ws.lsps.docs[d.Buf]; return r.srv.State() == lsp.Missing })
 		jumped(t, a, wait, d)
-		wait("记一次", func() bool { return len(a.Output) > 0 })
+		wait("记一次", func() bool { return len(a.W.Output) > 0 })
 		a.LSPStop("")
 		a.LSPRestart(langserver.Gopls) // 重启后又找不到：不再记
-		wait("又找不到", func() bool { a.SyncLSP(d); r := a.lsps.docs[d.Buf]; return r.srv.State() == lsp.Missing })
+		wait("又找不到", func() bool { a.SyncLSP(d); r := a.Ws.lsps.docs[d.Buf]; return r.srv.State() == lsp.Missing })
 		n := 0
-		for _, e := range a.Output {
+		for _, e := range a.W.Output {
 			if strings.Contains(e.Title, "gopls") {
 				n++
 			}
@@ -289,7 +289,7 @@ func TestLSPDefinitionFallback(t *testing.T) {
 	})
 	t.Run("slow", func(t *testing.T) {
 		a, wait, d, sp := setup(t, lsptest.Config{Mode: lsptest.Slow, Delay: 3 * time.Second})
-		a.Proc.LSPTimeout = 100 * time.Millisecond
+		a.W.Proc.LSPTimeout = 100 * time.Millisecond
 		readyIn(t, a, wait, sp, d)
 		start := time.Now()
 		jumped(t, a, wait, d)
@@ -309,8 +309,8 @@ func TestLSPDefinitionStale(t *testing.T) {
 	alpha.Write("main.go", "package main\n\nfunc main() {\n\thelper()\n}\n\nfunc helper() {}\n")
 	sp, _ := useFakeLSP(t, lsptest.Config{Mode: lsptest.Slow, Delay: 300 * time.Millisecond}, false)
 	a, wait := lspApp(t, ws)
-	a.Proc.LSPTimeout = 5 * time.Second
-	d := openSynced(t, a, wait, a.Repos[0], "main.go")
+	a.W.Proc.LSPTimeout = 5 * time.Second
+	d := openSynced(t, a, wait, a.Ws.Repos[0], "main.go")
 	readyIn(t, a, wait, sp, d)
 	off := cursorAt(t, d, "helper()", 1)
 	a.GoToDefinition(d, off)
@@ -330,8 +330,8 @@ func TestLSPHover(t *testing.T) {
 	alpha.Write("main.go", "package main\n\nfunc main() {\n\thelper()\n}\n\nfunc helper() {}\n")
 	sp, _ := useFakeLSP(t, lsptest.Config{Mode: lsptest.Slow, Delay: 200 * time.Millisecond}, false)
 	a, wait := lspApp(t, ws)
-	a.Proc.LSPTimeout = 5 * time.Second
-	d := openSynced(t, a, wait, a.Repos[0], "main.go")
+	a.W.Proc.LSPTimeout = 5 * time.Second
+	d := openSynced(t, a, wait, a.Ws.Repos[0], "main.go")
 	readyIn(t, a, wait, sp, d)
 	off := cursorAt(t, d, "helper()", 2)
 
@@ -360,8 +360,8 @@ func TestLSPHover(t *testing.T) {
 	}
 
 	// 设置里关了悬停：不问
-	a.Shared.Settings.NoHoverDef = true
-	if a.LSPHover(d, off+1, func(*Hover) { t.Error("关了悬停还回调") }) != nil || a.lsps.hoverWait[lspHoverKey{d.Buf, d.Buf.Version(), off}] {
+	a.W.Shared.Settings.NoHoverDef = true
+	if a.LSPHover(d, off+1, func(*Hover) { t.Error("关了悬停还回调") }) != nil || a.Ws.lsps.hoverWait[lspHoverKey{d.Buf, d.Buf.Version(), off}] {
 		t.Error("关了悬停不该发请求")
 	}
 }
@@ -393,8 +393,8 @@ func TestLSPDiagnostics(t *testing.T) {
 	beta.Write("b.go", "package beta\n\n// 中文 BAD\n")
 	sp, _ := useFakeLSP(t, lsptest.Config{}, false)
 	a, wait := lspApp(t, ws)
-	da := openSynced(t, a, wait, a.Repos[0], "a.go")
-	db := openSynced(t, a, wait, a.Repos[1], "b.go")
+	da := openSynced(t, a, wait, a.Ws.Repos[0], "a.go")
+	db := openSynced(t, a, wait, a.Ws.Repos[1], "b.go")
 	readyIn(t, a, wait, sp, da, da.Abs, db.Abs)
 	wait("两条问题", func() bool { return len(lspProbs(a)) == 2 })
 	ps := lspProbs(a)
@@ -412,7 +412,7 @@ func TestLSPDiagnostics(t *testing.T) {
 	}
 
 	// 检查命令报了同一行同一句：只列一次；不同的照列
-	a.Probs.sets[lintSet{alpha.Root, "Go"}] = []Problem{
+	a.Ws.Probs.sets[lintSet{alpha.Root, "Go"}] = []Problem{
 		{Root: alpha.Root, Rel: "a.go", Line: 3, Col: 1, Msg: "vet: Bad  Line", Source: "go"},
 		{Root: alpha.Root, Rel: "a.go", Line: 3, Col: 1, Msg: "something else", Source: "go"},
 	}
@@ -429,7 +429,7 @@ func TestLSPDiagnostics(t *testing.T) {
 
 	// 移除 beta：folder 和问题都去掉
 	a.RemoveDoc(db)
-	a.removeRepo(a.Repos[1])
+	a.removeRepo(a.Ws.Repos[1])
 	wait("beta 的问题没了", func() bool { return len(lspProbs(a)) == 0 })
 	wait("folder 去掉", func() bool { return !slices.Contains(sp.Servers()[0].Folders(), beta.Root) })
 
@@ -450,22 +450,22 @@ func TestLSPDetachAndSwitch(t *testing.T) {
 	alpha.Write("a.go", "package a\n")
 	sp, _ := useFakeLSP(t, lsptest.Config{}, false)
 	a, wait := lspApp(t, ws)
-	d := openSynced(t, a, wait, a.Repos[0], "a.go")
+	d := openSynced(t, a, wait, a.Ws.Repos[0], "a.go")
 	readyIn(t, a, wait, sp, d, d.Abs)
 
 	// 换工作区（同一个）：Detach 之后旧的作用域作废，重新打开的标签重新登记
 	old := wsScope(a)
-	roots, err := workspaceRoots(a.WsPath)
+	roots, err := workspaceRoots(a.Ws.WsPath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	a.switchTo(a.WsPath, roots)
-	if old.Alive() || !wsScope(a).Alive() || len(a.lsps.docs) != 0 || a.lsps.subbed {
-		t.Fatalf("换工作区应清掉登记：旧作用域还活着=%v docs=%d", old.Alive(), len(a.lsps.docs))
+	a.switchTo(a.Ws.WsPath, roots)
+	if old.Alive() || !wsScope(a).Alive() || len(a.Ws.lsps.docs) != 0 || a.Ws.lsps.subbed {
+		t.Fatalf("换工作区应清掉登记：旧作用域还活着=%v docs=%d", old.Alive(), len(a.Ws.lsps.docs))
 	}
 	wait("旧的关掉", func() bool { return len(sp.Servers()[0].Open()) == 0 })
-	wait("仓库读好", func() bool { return len(a.Repos) == 3 })
-	d = openSynced(t, a, wait, a.Repos[0], "a.go")
+	wait("仓库读好", func() bool { return len(a.Ws.Repos) == 3 })
+	d = openSynced(t, a, wait, a.Ws.Repos[0], "a.go")
 	wait("重新登记", func() bool { return len(sp.Live()) == 1 && slices.Contains(sp.Live()[0].Open(), lsp.FileURI(d.Abs)) })
 
 	// 关标签：didClose
@@ -473,11 +473,11 @@ func TestLSPDetachAndSwitch(t *testing.T) {
 	wait("关标签", func() bool { return len(sp.Live()[0].Open()) == 0 })
 
 	// 关窗口：退订
-	d = openSynced(t, a, wait, a.Repos[0], "a.go")
+	d = openSynced(t, a, wait, a.Ws.Repos[0], "a.go")
 	wait("又登记", func() bool { return len(sp.Live()[0].Open()) == 1 })
 	a.Close()
 	wait("关窗口", func() bool { return len(sp.Live()[0].Open()) == 0 })
-	if a.lsps.subbed || len(a.lsps.docs) != 0 {
+	if a.Ws.lsps.subbed || len(a.Ws.lsps.docs) != 0 {
 		t.Error("关窗口应退订")
 	}
 }
@@ -492,15 +492,15 @@ func TestLSPExcluded(t *testing.T) {
 	sp, _ := useFakeLSP(t, lsptest.Config{}, false)
 	a, wait := lspApp(t, ws)
 	for _, rel := range []string{"gbk.go", "lossy.go", "big.go"} {
-		d := openSynced(t, a, wait, a.Repos[0], rel)
-		if reg := a.lsps.docs[d.Buf]; reg == nil || reg.srv != nil {
+		d := openSynced(t, a, wait, a.Ws.Repos[0], rel)
+		if reg := a.Ws.lsps.docs[d.Buf]; reg == nil || reg.srv != nil {
 			t.Errorf("%s（enc=%s lossy=%v broken=%v big=%v）不该交给语言服务器", rel, d.Enc, d.Lossy, d.Broken, d.Big)
 		}
 	}
 	if len(sp.Servers()) != 0 {
 		t.Error("一个能交的都没有，不该起进程")
 	}
-	d := openSynced(t, a, wait, a.Repos[0], "ok.go")
+	d := openSynced(t, a, wait, a.Ws.Repos[0], "ok.go")
 	readyIn(t, a, wait, sp, d, d.Abs)
 	if got := sp.Servers()[0].Open(); len(got) != 1 {
 		t.Errorf("只该交 ok.go：%v", got)
@@ -514,7 +514,7 @@ func TestLSPToggle(t *testing.T) {
 	sp, _ := useFakeLSP(t, lsptest.Config{}, false)
 	a, wait := newTestApp(t, ws)
 	t.Cleanup(func() { a.Close(); a.lspHub().stopAll(time.Second) })
-	d := openSynced(t, a, wait, a.Repos[0], "a.go")
+	d := openSynced(t, a, wait, a.Ws.Repos[0], "a.go")
 	if a.LSPOn(langserver.Gopls) || Find("lsp.toggle.gopls").Checked(a) {
 		t.Fatal("默认关着")
 	}
@@ -525,16 +525,16 @@ func TestLSPToggle(t *testing.T) {
 	readyIn(t, a, wait, sp, d, d.Abs)
 	wait("有问题", func() bool { return len(lspProbs(a)) == 1 })
 	a.Exec("lsp.toggle.gopls")
-	if a.LSPOn(langserver.Gopls) || len(lspProbs(a)) != 0 || a.lsps.docs[d.Buf] != nil && a.lsps.docs[d.Buf].srv != nil {
+	if a.LSPOn(langserver.Gopls) || len(lspProbs(a)) != 0 || a.Ws.lsps.docs[d.Buf] != nil && a.Ws.lsps.docs[d.Buf].srv != nil {
 		t.Fatal("关掉应清掉问题和登记")
 	}
 	a.SyncLSP(d)
-	if reg := a.lsps.docs[d.Buf]; reg == nil || reg.srv != nil {
+	if reg := a.Ws.lsps.docs[d.Buf]; reg == nil || reg.srv != nil {
 		t.Fatal("关掉之后不再交")
 	}
 	wait("进程停掉", func() bool { return len(sp.Live()) == 0 })
-	if len(a.Shared.Settings.LangServers) != 0 {
-		t.Errorf("关掉后设置里不该留空项：%v", a.Shared.Settings.LangServers)
+	if len(a.W.Shared.Settings.LangServers) != 0 {
+		t.Errorf("关掉后设置里不该留空项：%v", a.W.Shared.Settings.LangServers)
 	}
 }
 
@@ -550,7 +550,7 @@ func TestLSPSyncCost(t *testing.T) {
 	var ds []*docs.Doc
 	for _, e := range ents {
 		if strings.HasSuffix(e.Name(), ".go") {
-			d := a.OpenFile(a.Repos[0], e.Name(), true)
+			d := a.OpenFile(a.Ws.Repos[0], e.Name(), true)
 			ds = append(ds, d)
 		}
 	}

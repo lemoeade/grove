@@ -29,7 +29,7 @@ type wtWatcher struct {
 // syncWtWatch 让 r 的工作树监听和现在该看的对上（主线程）：展开状态、列表、工作区里开着哪些仓库变了之后调。
 func (a *App) syncWtWatch(r *Repo) {
 	want := map[string]bool{}
-	if a.watching && r.WtTracked() && !r.gone() && slices.Contains(a.Repos, r) {
+	if a.Ws.watching && r.WtTracked() && !r.gone() && slices.Contains(a.Ws.Repos, r) {
 		for _, w := range r.Worktrees {
 			if len(want) >= WtWatchMax {
 				break
@@ -54,7 +54,7 @@ func (a *App) syncWtWatch(r *Repo) {
 		}
 		e := &wtWatcher{}
 		r.wtWatch[p] = e
-		up := a.Update // 监听的回调也用它
+		up := a.W.Update // 监听的回调也用它
 		// 不挂仓库的 scope：开好了却已经停掉的监听要在主线程上认出来、关掉
 		core.Go(keepScope(a), func(context.Context) (*watch.Watcher, error) {
 			onChange := func(watch.Change) {
@@ -89,7 +89,7 @@ func (a *App) syncWtWatch(r *Repo) {
 
 // wtReposChanged 是工作区里开着的仓库变了（加了、移除了）：各仓库"工作树"块里哪些要自己盯跟着变。
 func (a *App) wtReposChanged() {
-	for _, r := range a.Repos {
+	for _, r := range a.Ws.Repos {
 		a.syncWtWatch(r)
 	}
 }
@@ -147,7 +147,7 @@ func (a *App) reloadWtInfo(r *Repo, path string) {
 // wtTouched 是工作区里打开着的仓库 o 的监听报了文件变化：o 要是别的仓库"工作树"块（算着状态）里的一条，
 // 那一条的状态跟着重算（这种工作树不另开监听）。
 func (a *App) wtTouched(o *Repo) {
-	for _, r := range a.Repos {
+	for _, r := range a.Ws.Repos {
 		if r == o || !r.WtTracked() || len(r.Worktrees) == 0 {
 			continue
 		}

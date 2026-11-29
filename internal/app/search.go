@@ -111,10 +111,10 @@ func keyOf(m search.Match) matchKey { return matchKey{m.Root, m.Path, m.Line, m.
 // ShowSearch 打开侧栏的搜索页并把焦点给搜索框（⇧⌘F）；编辑器里选着一行内的文字就拿它来搜。
 func (a *App) ShowSearch() {
 	a.ShowSidebar(workspace.ModeSearch)
-	a.Search.Focus = true
+	a.Ws.Search.Focus = true
 	if d := a.CurrentDoc(); d != nil && d.Buf != nil {
-		if s := d.St.SelectedText(); s != "" && !strings.ContainsAny(s, "\r\n") && s != a.Search.Query.Text {
-			a.Search.Query.Text = s
+		if s := d.St.SelectedText(); s != "" && !strings.ContainsAny(s, "\r\n") && s != a.Ws.Search.Query.Text {
+			a.Ws.Search.Query.Text = s
 			a.SearchNow()
 		}
 	}
@@ -122,13 +122,13 @@ func (a *App) ShowSearch() {
 
 // SearchChanged 在查询（文字、开关、包含 / 排除）变了之后调：停 SearchDebounce 再搜；清空了就清掉结果。
 func (a *App) SearchChanged() {
-	s := &a.Search
+	s := &a.Ws.Search
 	if s.Query.Text == "" {
 		s.typing.stop()
 		a.SearchNow()
 		return
 	}
-	s.typing.kick(a.Update, SearchDebounce, a.SearchNow)
+	s.typing.kick(a.W.Update, SearchDebounce, a.SearchNow)
 }
 
 // SearchNow 立刻搜（回车、停止敲字之后），取消还没搜完的上一次；"再读"加上去的上限回到 search.MaxMatches。
@@ -150,7 +150,7 @@ func (s *SearchState) AtMaxLimit() bool {
 // SearchMore 是摘要后面的"再读 5000"：照同样的条件多收 MoreStep 处重搜（从头搜，前面的结果不变），
 // 收起的文件、排除的几处、滚动和选中都留着。框里的条件已经改了（还没搜）就是普通的重搜。
 func (a *App) SearchMore() {
-	s := &a.Search
+	s := &a.Ws.Search
 	if !s.CanSearchMore() {
 		return
 	}
@@ -164,7 +164,7 @@ func (a *App) SearchMore() {
 // Research 是摘要那一行的"重新搜索"：按搜出这些结果的条件、同样的处数再搜一遍（结果跟着磁盘变只重读结果里有的文件，
 // 外面新配上的要靠它），收起的、排除的、选中的留着。框里的条件已经改了（还没搜）就是普通的重搜。
 func (a *App) Research() {
-	s := &a.Search
+	s := &a.Ws.Search
 	if !s.Done || s.Running {
 		return
 	}
@@ -177,7 +177,7 @@ func (a *App) Research() {
 
 // search 按框里的条件、最多 limit 处（0 是默认）搜；more 时是"再读"，搜完不清收起、排除，不回到顶上。
 func (a *App) search(limit int, more bool) {
-	s := &a.Search
+	s := &a.Ws.Search
 	s.Query.Limit = limit
 	s.typing.stop()
 	s.stop()
@@ -191,23 +191,23 @@ func (a *App) search(limit int, more bool) {
 	q, roots := s.Query, a.searchRoots()
 	ctx, cancel := context.WithCancel(context.Background())
 	s.cancel, s.Running = cancel, true
-	up, ws := a.Update, wsScope(a)
+	up, ws := a.W.Update, wsScope(a)
 	// 不用 core.Go：回主线程之后还要在这个 goroutine 里收一次内存（FreeOSMemory 不能在主线程上跑）
 	core.Spawn(func() {
 		res := search.Search(ctx, roots, q)
 		up(func() {
-			if !ws.Alive() || !a.Search.gen.Is(gen) {
+			if !ws.Alive() || !a.Ws.Search.gen.Is(gen) {
 				return
 			}
-			a.Search.stop()
-			a.Search.Running = false
+			a.Ws.Search.stop()
+			a.Ws.Search.Running = false
 			if more && res.Err == nil {
-				a.Search.showMore(res, q)
+				a.Ws.Search.showMore(res, q)
 			} else {
-				a.Search.show(res, q)
+				a.Ws.Search.show(res, q)
 			}
-			if a.Search.toEditor == gen {
-				a.Search.toEditor = 0
+			if a.Ws.Search.toEditor == gen {
+				a.Ws.Search.toEditor = 0
 				a.OpenSearchEditor()
 			}
 		})
@@ -232,10 +232,10 @@ func (s *SearchState) stop() {
 
 // searchRoots 是要搜的仓库（rootsIn 搜索页的范围）；范围那个仓库已经不在列表里了就去掉范围、搜全部。
 func (a *App) searchRoots() []search.Root {
-	roots, gone := a.rootsIn(a.Search.Scope)
+	roots, gone := a.rootsIn(a.Ws.Search.Scope)
 	if gone {
-		a.Toast = i18n.Tf("%s 已经不在列表里了，改成搜全部", a.Search.Scope.Repo)
-		a.Search.Scope = nil
+		a.Ws.Toast = i18n.Tf("%s 已经不在列表里了，改成搜全部", a.Ws.Search.Scope.Repo)
+		a.Ws.Search.Scope = nil
 	}
 	return roots
 }
@@ -243,7 +243,7 @@ func (a *App) searchRoots() []search.Root {
 // rootsIn 是在范围 sc（nil 是全部）里要搜的仓库：文件树读过的直接用它的文件列表，没读过的由搜索自己跑 git ls-files。
 // 有范围时只搜那一个仓库（的那个目录）；那个仓库已经不在列表里了 gone 为真，给的是全部。
 func (a *App) rootsIn(sc *SearchScope) (roots []search.Root, gone bool) {
-	repos := a.Repos
+	repos := a.Ws.Repos
 	if sc != nil {
 		if r := a.RepoFor(sc.Root); r != nil {
 			repos = []*Repo{r}
@@ -355,7 +355,7 @@ func (s *SearchState) fileRange(i int) (lo, hi int) {
 
 // DismissMatch 把第 i 处排除：不显示、全部替换时跳过（结果列表的 ×、⌫）。
 func (a *App) DismissMatch(i int) {
-	s := &a.Search
+	s := &a.Ws.Search
 	if i < 0 || i >= len(s.Res.Matches) {
 		return
 	}
@@ -364,7 +364,7 @@ func (a *App) DismissMatch(i int) {
 
 // DismissFile 把第 i 处所在的文件整个排除。
 func (a *App) DismissFile(i int) {
-	s := &a.Search
+	s := &a.Ws.Search
 	if i < 0 || i >= len(s.Res.Matches) {
 		return
 	}
@@ -394,7 +394,7 @@ func (s *SearchState) Dismissed() int {
 
 // ToggleSearchFile 收起 / 展开第 row 行（文件行，或某一处所在的文件），选中留在那个文件上。
 func (a *App) ToggleSearchFile(row int) {
-	s := &a.Search
+	s := &a.Ws.Search
 	if row < 0 || row >= len(s.Rows) {
 		return
 	}
@@ -417,7 +417,7 @@ func (a *App) ToggleSearchFile(row int) {
 
 // FoldSearchFile 是结果列表里的 ← →：← 收起选中行所在的文件，→ 展开选中的文件行。
 func (a *App) FoldSearchFile(open bool) {
-	s := &a.Search
+	s := &a.Ws.Search
 	if s.Sel < 0 || s.Sel >= len(s.Rows) {
 		return
 	}
@@ -431,7 +431,7 @@ func (a *App) FoldSearchFile(open bool) {
 // OnSearchRow 处理结果列表的选择：点文件行收起 / 展开它；选中一处就在预览标签里打开并选中那一处，
 // pin（双击、回车）时固定标签。clicked 是鼠标点的（不是方向键走过来的）。
 func (a *App) OnSearchRow(clicked, pin bool) {
-	s := &a.Search
+	s := &a.Ws.Search
 	if s.Sel < 0 || s.Sel >= len(s.Rows) {
 		return
 	}
@@ -446,31 +446,31 @@ func (a *App) OnSearchRow(clicked, pin bool) {
 
 // OpenSearchMatch 打开第 i 处结果所在的文件并选中它。
 func (a *App) OpenSearchMatch(i int, pin bool) {
-	if i < 0 || i >= len(a.Search.Res.Matches) {
+	if i < 0 || i >= len(a.Ws.Search.Res.Matches) {
 		return
 	}
-	m := a.Search.Res.Matches[i]
+	m := a.Ws.Search.Res.Matches[i]
 	r := a.RepoFor(m.Root)
 	if r == nil {
-		a.Toast = i18n.Tf("%s 已经不在列表里了", m.Repo)
+		a.Ws.Toast = i18n.Tf("%s 已经不在列表里了", m.Repo)
 		return
 	}
-	a.noteSearch(a.Search.resQ)
+	a.noteSearch(a.Ws.Search.resQ)
 	a.OpenAt(r, m.Path, docs.Jump{Line: m.Line, Col: m.Col, Len: m.BufLen()}, pin)
 }
 
 // OpenSearchMatchSide 在侧边的组里打开第 i 处所在的文件并选中它（结果的右键菜单）。
 func (a *App) OpenSearchMatchSide(i int) {
-	if i < 0 || i >= len(a.Search.Res.Matches) {
+	if i < 0 || i >= len(a.Ws.Search.Res.Matches) {
 		return
 	}
-	m := a.Search.Res.Matches[i]
+	m := a.Ws.Search.Res.Matches[i]
 	r := a.RepoFor(m.Root)
 	if r == nil {
-		a.Toast = i18n.Tf("%s 已经不在列表里了", m.Repo)
+		a.Ws.Toast = i18n.Tf("%s 已经不在列表里了", m.Repo)
 		return
 	}
-	a.noteSearch(a.Search.resQ)
+	a.noteSearch(a.Ws.Search.resQ)
 	if d := a.OpenFileSide(r, m.Path); d != nil {
 		a.jumpIn(d, docs.Jump{Line: m.Line, Col: m.Col, Len: m.BufLen()}, false)
 	}
@@ -478,18 +478,18 @@ func (a *App) OpenSearchMatchSide(i int) {
 
 // SearchIn 只在仓库 r 的目录 dir（空是整个仓库）里搜：打开搜索页、显示范围胶囊，框里有字就马上搜（树右键"在此搜索"）。
 func (a *App) SearchIn(r *Repo, dir string) {
-	a.Search.Scope = &SearchScope{Root: r.Root, Repo: r.Name, Dir: dir}
+	a.Ws.Search.Scope = &SearchScope{Root: r.Root, Repo: r.Name, Dir: dir}
 	a.ShowSidebar(workspace.ModeSearch)
-	a.Search.Focus = true
+	a.Ws.Search.Focus = true
 	a.SearchNow()
 }
 
 // ClearScope 去掉范围，重新搜全部（胶囊上的 ×）。
 func (a *App) ClearScope() {
-	if a.Search.Scope == nil {
+	if a.Ws.Search.Scope == nil {
 		return
 	}
-	a.Search.Scope = nil
+	a.Ws.Search.Scope = nil
 	a.SearchNow()
 }
 
@@ -508,18 +508,18 @@ func queryOf(e workspace.SearchEntry) search.Query {
 // noteSearch 把 q 记到最近搜索最前面（字、开关、包含 / 排除都一样才算重复，最多 MaxSearches 条）：搜索框里回车、打开了一处结果时。
 func (a *App) noteSearch(q search.Query) {
 	e := EntryOf(q)
-	hist := a.Shared.SearchHistory
+	hist := a.W.Shared.SearchHistory
 	if e.Text == "" || len(hist) > 0 && hist[0] == e {
 		return
 	}
 	rest := slices.DeleteFunc(slices.Clone(hist), func(h workspace.SearchEntry) bool { return h == e })
-	a.Shared.SearchHistory = append([]workspace.SearchEntry{e}, rest[:min(len(rest), MaxSearches-1)]...)
+	a.W.Shared.SearchHistory = append([]workspace.SearchEntry{e}, rest[:min(len(rest), MaxSearches-1)]...)
 	a.MarkDirty()
 }
 
 // useQuery 把框里换成 q（字和开关、包含 / 排除）；q 有包含 / 排除或两个"也搜"就展开那一块，好看见。
 func (a *App) useQuery(q search.Query) {
-	s := &a.Search
+	s := &a.Ws.Search
 	s.Query = q
 	if q.Include != "" || q.Exclude != "" || q.Ignored || q.Big {
 		s.Globs = true
@@ -528,22 +528,22 @@ func (a *App) useQuery(q search.Query) {
 
 // SearchSubmitted 是搜索框里的回车：立刻搜，记进最近搜索。
 func (a *App) SearchSubmitted() {
-	a.Search.histPos = 0
-	a.noteSearch(a.Search.Query)
+	a.Ws.Search.histPos = 0
+	a.noteSearch(a.Ws.Search.Query)
 	a.SearchNow()
 }
 
 // SearchEdited 是用户在搜索框里改了字：不再是翻最近搜索。
 func (a *App) SearchEdited() {
-	a.Search.histPos = 0
+	a.Ws.Search.histPos = 0
 	a.SearchChanged()
 }
 
 // StepSearch 是搜索框里的 ↑（dir 1，更早的）/ ↓（dir -1，更近的）：翻最近搜索（连开关、包含 / 排除一起换），每翻一条就搜。
 // 翻过最近那条再按 ↓ 回到开始翻之前框里的字和开关；没在翻时 ↓ 返回 false（交给"进结果列表"）。
 func (a *App) StepSearch(dir int) bool {
-	s := &a.Search
-	hist := a.Shared.SearchHistory
+	s := &a.Ws.Search
+	hist := a.W.Shared.SearchHistory
 	if s.histPos == 0 {
 		if dir < 0 || len(hist) == 0 {
 			return false
@@ -569,34 +569,34 @@ func (a *App) StepSearch(dir int) bool {
 
 // UseSearch 用最近搜索里的第 i 条搜（搜索框空着时下面那张表）：开关、包含 / 排除也换成它的。
 func (a *App) UseSearch(i int) {
-	if i < 0 || i >= len(a.Shared.SearchHistory) {
+	if i < 0 || i >= len(a.W.Shared.SearchHistory) {
 		return
 	}
-	a.useQuery(queryOf(a.Shared.SearchHistory[i]))
-	a.Search.histPos = 0
-	a.Search.Focus = true
-	a.noteSearch(a.Search.Query)
+	a.useQuery(queryOf(a.W.Shared.SearchHistory[i]))
+	a.Ws.Search.histPos = 0
+	a.Ws.Search.Focus = true
+	a.noteSearch(a.Ws.Search.Query)
 	a.SearchNow()
 }
 
 // ForgetSearch 从最近搜索里去掉第 i 条（行上的 ×）。
 func (a *App) ForgetSearch(i int) {
-	if i < 0 || i >= len(a.Shared.SearchHistory) {
+	if i < 0 || i >= len(a.W.Shared.SearchHistory) {
 		return
 	}
-	a.Shared.SearchHistory = slices.Delete(slices.Clone(a.Shared.SearchHistory), i, i+1)
+	a.W.Shared.SearchHistory = slices.Delete(slices.Clone(a.W.Shared.SearchHistory), i, i+1)
 	a.MarkDirty()
 }
 
 // ClearSearches 清掉最近搜索（表头的"清除"）。
 func (a *App) ClearSearches() {
-	a.Shared.SearchHistory = nil
+	a.W.Shared.SearchHistory = nil
 	a.MarkDirty()
 }
 
 // SearchSummary 是结果列表上面的一行：搜索中 / 出错 / 没有结果 / N 处、M 个文件。
 func (a *App) SearchSummary() (text string, failed bool) {
-	s := &a.Search
+	s := &a.Ws.Search
 	switch {
 	case s.Running && !s.Done:
 		return i18n.T("搜索中…"), false

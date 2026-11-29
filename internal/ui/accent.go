@@ -34,7 +34,7 @@ var accentColors = map[string]struct{ light, dark, darkText wui.Color }{
 func applyAccent(a *app.App, t *wui.Theme) {
 	setLook(a) // 风格（look.go）也在每帧开头这里套
 	applyLook(t)
-	k, ok := accentColors[workspace.AccentOf(a.Shared.Settings.Accent)]
+	k, ok := accentColors[workspace.AccentOf(a.W.Shared.Settings.Accent)]
 	if !ok {
 		return
 	}
@@ -56,7 +56,7 @@ func applyAccent(a *app.App, t *wui.Theme) {
 }
 
 // onAccent 是这一行要不要按"在强调色上"画（字、图标换成 AccentText）：选中了、选中行又是实心的。
-func onAccent(a *app.App, sel bool) bool { return sel && a.Shared.Settings.SolidSelection }
+func onAccent(a *app.App, sel bool) bool { return sel && a.W.Shared.Settings.SolidSelection }
 
 // listLook 是一个列表的选中行怎么画。mygo 的列表拿建列表时的主题画选中块（Accent 的底、AccentText 的字），
 // 行也在这份主题下建；淡底时建列表用一份 Accent 换成透明、AccentText 换成正文色、SurfaceHover 换成更淡的悬停色的主题，
@@ -74,7 +74,7 @@ type listLook struct {
 // newListLook 照设置给列表一个 listLook；radius > 0 时选中块的圆角换成它（侧栏那样内缩的圆角行）。
 func newListLook(a *app.App, c *wui.Context, radius float32) *listLook {
 	t := c.Theme()
-	l := &listLook{soft: !a.Shared.Settings.SolidSelection, list: t, real: t}
+	l := &listLook{soft: !a.W.Shared.Settings.SolidSelection, list: t, real: t}
 	if radius > 0 && radius != t.Radius {
 		rt := *t
 		rt.Radius = radius

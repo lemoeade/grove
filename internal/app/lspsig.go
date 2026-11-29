@@ -44,7 +44,7 @@ type lspSig struct {
 
 // lspCloseSig 关掉签名帮助（在等的请求作废）。
 func (a *App) lspCloseSig() {
-	s := &a.lsps.sig
+	s := &a.Ws.lsps.sig
 	if s.cancel != nil {
 		s.cancel()
 	}
@@ -57,7 +57,7 @@ func (a *App) lspCloseSig() {
 
 // CloseSignature 是用户关了签名帮助（Esc）。返回 true 是本来开着。
 func (a *App) CloseSignature(d *docs.Doc) bool {
-	s := &a.lsps.sig
+	s := &a.Ws.lsps.sig
 	if !s.active || s.d != d {
 		return false
 	}
@@ -102,7 +102,7 @@ func (a *App) SignatureWhy(d *docs.Doc) string {
 	if !ok {
 		return i18n.T("这种文件没有开着的语言服务器")
 	}
-	reg := a.lsps.docs[d.Buf]
+	reg := a.Ws.lsps.docs[d.Buf]
 	if reg == nil || reg.srv == nil || reg.srv.State() != lsp.Ready {
 		return i18n.Tf("%s 还没就绪", sp.Name)
 	}
@@ -115,7 +115,7 @@ func (a *App) SignatureWhy(d *docs.Doc) string {
 // SignatureHelp 是 ⇧⌘Space：问 d 光标处的签名帮助。
 func (a *App) SignatureHelp(d *docs.Doc) {
 	if why := a.SignatureWhy(d); why != "" {
-		a.Toast = why
+		a.Ws.Toast = why
 		return
 	}
 	reg := a.lspReady(d)
@@ -125,14 +125,14 @@ func (a *App) SignatureHelp(d *docs.Doc) {
 	cur := d.St.Cursor()
 	open := callOpen(d.Buf, cur)
 	a.lspCloseSig()
-	s := &a.lsps.sig
+	s := &a.Ws.lsps.sig
 	s.d, s.buf, s.active, s.explicit, s.open = d, d.Buf, true, true, open
 	a.lspAskSig(d, reg, lsp.SignatureTrigger{})
 }
 
 // lspAskSig 发一次签名帮助请求（光标处）。回来时标签、内容、光标有一样变了就丢掉（变了的话 lspSigTick 已经重新问了）。
 func (a *App) lspAskSig(d *docs.Doc, reg *lspReg, tr lsp.SignatureTrigger) {
-	s := &a.lsps.sig
+	s := &a.Ws.lsps.sig
 	if s.cancel != nil {
 		s.cancel()
 	}
@@ -142,7 +142,7 @@ func (a *App) lspAskSig(d *docs.Doc, reg *lspReg, tr lsp.SignatureTrigger) {
 	doc := a.lspDoc(d, reg)
 	srv, ws := reg.srv, wsScope(a)
 	buf, dgen, cur := d.Buf, d.Gen.Count(), d.St.Cursor()
-	timeout := a.Proc.LSPSignatureTimeout
+	timeout := a.W.Proc.LSPSignatureTimeout
 	core.Go(ws, func(context.Context) (lsp.SignatureHelp, error) {
 		tctx, tcancel := context.WithTimeout(ctx, timeout)
 		res, err := srv.SignatureHelp(tctx, doc, cur, tr)
@@ -159,7 +159,7 @@ func (a *App) lspAskSig(d *docs.Doc, reg *lspReg, tr lsp.SignatureTrigger) {
 		}
 		if err != nil || len(res.Signatures) == 0 {
 			if s.explicit && !s.has && err == nil {
-				a.Toast = i18n.T("这里没有签名信息")
+				a.Ws.Toast = i18n.T("这里没有签名信息")
 			}
 			a.lspCloseSig()
 			return
@@ -171,7 +171,7 @@ func (a *App) lspAskSig(d *docs.Doc, reg *lspReg, tr lsp.SignatureTrigger) {
 
 // lspShowSig 显示（或换掉）签名帮助的提示。
 func (a *App) lspShowSig(d *docs.Doc) {
-	s := &a.lsps.sig
+	s := &a.Ws.lsps.sig
 	info, ok := a.SignatureInfo(d)
 	if !ok {
 		return
@@ -207,7 +207,7 @@ type SignatureInfo struct {
 
 // SignatureInfo 是 d 上的签名帮助；没开着、还没结果 ok 为 false。
 func (a *App) SignatureInfo(d *docs.Doc) (SignatureInfo, bool) {
-	s := &a.lsps.sig
+	s := &a.Ws.lsps.sig
 	if !s.active || !s.has || s.d != d || len(s.res.Signatures) == 0 {
 		return SignatureInfo{}, false
 	}
@@ -236,7 +236,7 @@ func (a *App) SignatureInfo(d *docs.Doc) (SignatureInfo, bool) {
 
 // lspSigTick 是 LSPTick 里签名帮助的那份。
 func (a *App) lspSigTick(d *docs.Doc, changed, typing bool, typed string, prev lspTick) {
-	s := &a.lsps.sig
+	s := &a.Ws.lsps.sig
 	cur := d.St.Cursor()
 	if s.active && s.d == d {
 		switch {
@@ -298,7 +298,7 @@ func (a *App) lspFeatures(d *docs.Doc) (lsp.Features, bool) {
 	if d == nil || d.Buf == nil {
 		return lsp.Features{}, false
 	}
-	reg := a.lsps.docs[d.Buf]
+	reg := a.Ws.lsps.docs[d.Buf]
 	if reg == nil || reg.srv == nil {
 		return lsp.Features{}, false
 	}

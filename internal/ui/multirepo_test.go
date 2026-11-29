@@ -34,9 +34,9 @@ func TestGitBarAllRepos(t *testing.T) {
 	ra, rb, _, ws := testutil.ThreeRepos(t)
 	a, tt, wait := newUI(t, ws, "")
 	uitest.SetBottomBar(a, false) // 不起 shell
-	alpha, beta, gamma := a.Repos[0], a.Repos[1], a.Repos[2]
+	alpha, beta, gamma := a.Ws.Repos[0], a.Ws.Repos[1], a.Ws.Repos[2]
 	a.Exec("view.git")
-	for _, r := range a.Repos {
+	for _, r := range a.Ws.Repos {
 		a.RefreshRepo(r, app.WhyManual)
 	}
 	wait("三个仓库的状态", uitest.AllLoaded(a))
@@ -167,8 +167,8 @@ func TestHistoryAllRepos(t *testing.T) {
 	stateDir := t.TempDir()
 	a, tt, wait := newUI(t, ws, stateDir)
 	uitest.SetBottomBar(a, false)
-	alpha, beta := a.Repos[0], a.Repos[1]
-	for _, r := range a.Repos {
+	alpha, beta := a.Ws.Repos[0], a.Ws.Repos[1]
+	for _, r := range a.Ws.Repos {
 		a.RefreshRepo(r, app.WhyManual)
 	}
 	wait("三个仓库的状态", uitest.AllLoaded(a))
@@ -179,7 +179,7 @@ func TestHistoryAllRepos(t *testing.T) {
 
 	mustClickRow(t, tt, "所有仓库")
 	wait("所有仓库的历史", func() bool { return a.AllHistDone() && !a.AllHistLoading() && tt.HasText("beta beta 2") })
-	if !a.Lay.HistAll {
+	if !a.W.Lay.HistAll {
 		t.Error("没切到所有仓库")
 	}
 	if st, err := uitest.LoadState(stateDir); err != nil || !st.HistAll {
@@ -207,8 +207,8 @@ func TestHistoryAllRepos(t *testing.T) {
 	}
 	b2 := rb.Git("rev-parse", "--short", "HEAD")
 	mustRightClickRow(t, tt, "beta beta 2", "从这里新建分支…")
-	if a.Current() != beta || !a.Branch.Open {
-		t.Fatalf("右键 beta 的提交后当前 %s，对话框 %v", a.Current().Name, a.Branch.Open)
+	if a.Current() != beta || !a.Ws.Branch.Open {
+		t.Fatalf("右键 beta 的提交后当前 %s，对话框 %v", a.Current().Name, a.Ws.Branch.Open)
 	}
 	mustText(t, tt, i18n.Tf("在 %s 里从 %s 新建并切换过去", "beta", i18n.Tf("提交 %s", b2)))
 	tt.Type("topic/b")
@@ -255,11 +255,11 @@ func TestGitBarBranchEntry(t *testing.T) {
 	a, tt, wait := newUI(t, ws, "")
 	uitest.SetBottomBar(a, false)
 	a.Exec("view.git")
-	for _, r := range a.Repos {
+	for _, r := range a.Ws.Repos {
 		a.RefreshRepo(r, app.WhyManual)
 	}
 	wait("三个仓库的状态", uitest.AllLoaded(a))
-	alpha, beta := a.Repos[0], a.Repos[1]
+	alpha, beta := a.Ws.Repos[0], a.Ws.Repos[1]
 	a.UseRepo(alpha)
 	tt.Frame()
 	open := beta.GitOpen()
@@ -274,8 +274,8 @@ func TestGitBarBranchEntry(t *testing.T) {
 	if beta.GitOpen() != open || a.Current() != alpha {
 		t.Errorf("点分支名不该折叠段落、不该切当前仓库：展开 %v→%v，当前 %s", open, beta.GitOpen(), a.Current().Name)
 	}
-	if o, ok := a.Menu.Owner.(menuOwner); !ok || o.Key != beta.Root {
-		t.Errorf("菜单该对着 beta：%+v", a.Menu.Owner)
+	if o, ok := a.Ws.Menu.Owner.(menuOwner); !ok || o.Key != beta.Root {
+		t.Errorf("菜单该对着 beta：%+v", a.Ws.Menu.Owner)
 	}
 	closeMenu(t, tt)
 

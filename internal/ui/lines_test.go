@@ -26,7 +26,7 @@ func TestLineStaging(t *testing.T) {
 	ws := testutil.Workspace(t, repo.Root)
 
 	a, tt, wait := newUI(t, ws, "")
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	h := git.Change{Kind: git.Unstaged, Code: 'M', Path: "h.txt"}
@@ -64,8 +64,8 @@ func TestLineStaging(t *testing.T) {
 	if got := string(git.Blob(r.Root, "", "h.txt")); got != join("1", "2", "3x", "4", "5", "6", "7", "8", "9", "10") {
 		t.Fatalf("索引里是 %q", got)
 	}
-	if !strings.Contains(a.Output[len(a.Output)-1].Title, "git apply --cached -（h.txt 第 3 行起选中的 1 行）") {
-		t.Errorf("输出栏没记这条命令: %q", a.Output[len(a.Output)-1].Title)
+	if !strings.Contains(a.W.Output[len(a.W.Output)-1].Title, "git apply --cached -（h.txt 第 3 行起选中的 1 行）") {
+		t.Errorf("输出栏没记这条命令: %q", a.W.Output[len(a.W.Output)-1].Title)
 	}
 	wait("diff 重读、选择没了", func() bool {
 		d := diffDoc(a, "")
@@ -80,7 +80,7 @@ func TestLineStaging(t *testing.T) {
 	pick(text.DiffNew, 0, 1)
 	mustClick(t, tt, "暂存选中的行")
 	if !tt.HasText("选中的行里没有改动") || r.Busy != "" {
-		t.Errorf("只选了没改的行：toast=%q busy=%q", a.Toast, r.Busy)
+		t.Errorf("只选了没改的行：toast=%q busy=%q", a.Ws.Toast, r.Busy)
 	}
 
 	// Esc 取消选择
@@ -95,7 +95,7 @@ func TestLineStaging(t *testing.T) {
 	// 丢弃 3y：先问，确认后工作区里没了，3x 和删掉的 8 还在
 	pick(text.DiffNew, 3, 3)
 	mustClick(t, tt, "丢弃选中的行…")
-	if a.Confirm == nil || !tt.HasText("丢弃 h.txt 里选中的 1 行？") {
+	if a.Ws.Confirm == nil || !tt.HasText("丢弃 h.txt 里选中的 1 行？") {
 		t.Fatalf("没弹确认: %q", tt.Texts())
 	}
 	mustClick(t, tt, "丢弃")

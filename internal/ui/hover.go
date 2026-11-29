@@ -16,7 +16,7 @@ import (
 // 设置关了、不是代码文件的不装（检查报的问题照样由编辑器自己出）。
 func hoverSetup(a *app.App, d *docs.Doc) {
 	d.St.OnHover = nil
-	if a.Shared.Settings.NoHoverDef || !app.CanGoToDefinition(d) {
+	if a.W.Shared.Settings.NoHoverDef || !app.CanGoToDefinition(d) {
 		return
 	}
 	d.St.OnHover = func(req text.HoverRequest) {

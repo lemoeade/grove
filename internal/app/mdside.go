@@ -66,16 +66,16 @@ func (a *App) ToggleSidePreview() {
 		a.focusDocIn(d)
 		return
 	}
-	from, side := a.Grp, a.sideOf(a.Grp)
+	from, side := a.Ws.Grp, a.sideOf(a.Ws.Grp)
 	if side == nil && !from.roomFor(true) {
-		a.Toast = i18n.T("这一组太小，分不开了")
+		a.Ws.Toast = i18n.T("这一组太小，分不开了")
 		return
 	}
 	pv := &docs.Doc{Kind: docs.MDPreview, Root: d.Root, Rel: d.Rel, Abs: d.Abs, Title: sidePreviewTitle(d, false), MDSource: d}
 	if first, last := d.VisibleLines(); last > 0 && first > 0 {
 		pv.AnchorLine = first + 1 // 一开就是编辑器正看着的那一节
 	}
-	a.Docs = append(a.Docs, pv)
+	a.Ws.Docs = append(a.Ws.Docs, pv)
 	pv.Pinned = true
 	if side == nil {
 		a.splitOff(pv, from, SideRight)
@@ -92,10 +92,10 @@ func (a *App) focusDocIn(d *docs.Doc) {
 		return
 	}
 	a.swapTo(g)
-	if i := slices.Index(a.Docs, d); i >= 0 {
+	if i := slices.Index(a.Ws.Docs, d); i >= 0 {
 		a.SelectDoc(i)
 	}
-	a.FocusDoc = true
+	a.Ws.FocusDoc = true
 	a.syncChangeSel()
 }
 
@@ -186,7 +186,7 @@ func (a *App) RevealSource(d *docs.Doc, line int) {
 		a.focusDocIn(src)
 	case d.Preview:
 		d.Preview, d.Anchor = false, ""
-		a.FocusDoc = true
+		a.Ws.FocusDoc = true
 	default:
 		return
 	}

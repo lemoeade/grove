@@ -17,7 +17,7 @@ func TestTabDirtyDot(t *testing.T) {
 	r0.Write("b.txt", "b\n")
 	r0.Commit("初始提交")
 	a, tt, wait := newUI(t, testutil.Workspace(t, r0.Root), "")
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	db := a.OpenFile(r, "b.txt", true)

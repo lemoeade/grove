@@ -28,14 +28,14 @@ func TestCompareFiles(t *testing.T) {
 	r0.Write("bin.dat", "a\x00b")
 	r0.Commit("初始")
 	a, wait := newTestApp(t, testutil.Workspace(t, r0.Root))
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 
 	a.SelectForCompare(r, "a.go")
 	if a.CanCompareWithSel(r, "a.go") || !a.CanCompareWithSel(r, "b.go") || a.CompareSelName() != "a.go" {
 		t.Fatalf("选了 a.go：和自己 %v、和 b.go %v、名字 %q", a.CanCompareWithSel(r, "a.go"), a.CanCompareWithSel(r, "b.go"), a.CompareSelName())
 	}
 	d := a.CompareWithSel(r, "b.go")
-	if a.CompareSel != nil {
+	if a.Ws.CompareSel != nil {
 		t.Error("比较完已选的应该清掉")
 	}
 	if d == nil || d.Kind != docs.Compare || d.Title != "a.go ↔ b.go" || d.Root != r.Root || d.Rel != "a.go" || !d.Pinned {
@@ -51,8 +51,8 @@ func TestCompareFiles(t *testing.T) {
 	if _, n, _ := HunkPos(d); n == 0 || !onDiffTab(a) || a.StepFile(1) {
 		t.Errorf("比较标签：%d 处改动、onDiffTab %v、StepFile 不该动", n, onDiffTab(a))
 	}
-	if again := a.CompareFiles(filepath.Join(r.Root, "a.go"), filepath.Join(r.Root, "b.go")); again != d || len(a.Docs) != 1 {
-		t.Errorf("同样两边应该切到开着的那个：%p / %p，%d 个标签", again, d, len(a.Docs))
+	if again := a.CompareFiles(filepath.Join(r.Root, "a.go"), filepath.Join(r.Root, "b.go")); again != d || len(a.Ws.Docs) != 1 {
+		t.Errorf("同样两边应该切到开着的那个：%p / %p，%d 个标签", again, d, len(a.Ws.Docs))
 	}
 	if _, ok := sessionTab(d); ok {
 		t.Error("比较标签不该记进会话")
@@ -91,16 +91,16 @@ func TestCompareFiles(t *testing.T) {
 		t.Errorf("目录：%q", dir.Info)
 	}
 
-	n := len(a.closed)
+	n := len(a.Ws.closed)
 	a.RemoveDoc(dir)
-	if len(a.closed) != n {
+	if len(a.Ws.closed) != n {
 		t.Error("关掉的比较标签不该进 ⇧⌘T")
 	}
-	a.SelectDoc(slices.Index(a.Docs, d))
+	a.SelectDoc(slices.Index(a.Ws.Docs, d))
 	if f := a.CompareLeft(d); f == nil || f.Kind != docs.File || f.Rel != "a.go" {
 		t.Errorf("在编辑器中打开左边：%+v", f)
 	}
-	a.SelectDoc(slices.Index(a.Docs, ext))
+	a.SelectDoc(slices.Index(a.Ws.Docs, ext))
 	if f := a.CompareLeft(ext); f == nil || f.Abs != out {
 		t.Errorf("仓库外的左边：%+v", f)
 	}
@@ -114,12 +114,12 @@ func TestCompareClipboard(t *testing.T) {
 	r0.Write("b.go", "uno\n")
 	r0.Commit("初始")
 	a, wait := newTestApp(t, testutil.Workspace(t, r0.Root))
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	clip := ""
-	a.Proc.ReadClipboard = func() string { return clip }
+	a.W.Proc.ReadClipboard = func() string { return clip }
 
-	if d := a.CompareClipboard(r, "a.go"); d != nil || a.Toast != "剪贴板是空的" || len(a.Docs) != 0 {
-		t.Fatalf("剪贴板空着：%v、%q", d, a.Toast)
+	if d := a.CompareClipboard(r, "a.go"); d != nil || a.Ws.Toast != "剪贴板是空的" || len(a.Ws.Docs) != 0 {
+		t.Fatalf("剪贴板空着：%v、%q", d, a.Ws.Toast)
 	}
 	clip = "one\nthree\n"
 	d := a.CompareClipboard(r, "a.go")
@@ -131,7 +131,7 @@ func TestCompareClipboard(t *testing.T) {
 		t.Fatalf("右边应是剪贴板：%v %q", d.DiffSt != nil, d.Info)
 	}
 	clip = "one\ntwo\n"
-	if again := a.CompareClipboard(r, "a.go"); again != d || len(a.Docs) != 1 {
+	if again := a.CompareClipboard(r, "a.go"); again != d || len(a.Ws.Docs) != 1 {
 		t.Fatalf("同一个文件再和剪贴板比应是同一个标签")
 	}
 	wait("换成新的剪贴板", func() bool { return d.DiffSt != nil && d.DiffSt.New.String() == clip })
@@ -148,7 +148,7 @@ func TestCompareClipboard(t *testing.T) {
 	a.SelectForCompare(r, "b.go")
 	a.Exec("diff.compareWithSel")
 	cd := a.CurrentDoc()
-	if cd.Kind != docs.Compare || cd.Title != "b.go ↔ a.go" || a.CompareSel != nil {
-		t.Fatalf("比较当前文件与已选项目：%q、已选 %v", cd.Title, a.CompareSel)
+	if cd.Kind != docs.Compare || cd.Title != "b.go ↔ a.go" || a.Ws.CompareSel != nil {
+		t.Fatalf("比较当前文件与已选项目：%q、已选 %v", cd.Title, a.Ws.CompareSel)
 	}
 }

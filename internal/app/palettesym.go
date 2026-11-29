@@ -181,7 +181,7 @@ func (a *App) outlineOf(r *Repo, rel string) (tree *outline.Tree, loading bool) 
 	if !ok {
 		return nil, false
 	}
-	c := &a.olCache
+	c := &a.Ws.olCache
 	if t, ok := c.get(k); ok {
 		return t, false
 	}
@@ -200,8 +200,8 @@ func (a *App) outlineOf(r *Repo, rel string) (tree *outline.Tree, loading bool) 
 			return
 		}
 		c.put(k, t)
-		if a.Palette.Open {
-			a.Palette.sig = "\x00" // 下一帧重算
+		if a.Ws.Palette.Open {
+			a.Ws.Palette.sig = "\x00" // 下一帧重算
 		}
 	})
 	return nil, true

@@ -59,7 +59,7 @@ func TestScreenshot(t *testing.T) {
 
 	// 选第一个有改动的仓库：文件树展开到它的第一个改动文件并在编辑器里打开，再开它的 Diff 标签
 	var r *app.Repo
-	for i, x := range a.Repos {
+	for i, x := range a.Ws.Repos {
 		if x.Status.Count > 0 {
 			a.SelectRepo(i)
 			r = x
@@ -80,7 +80,7 @@ func TestScreenshot(t *testing.T) {
 	}
 	a.EnsureFiles(r)
 	wait("文件、历史和标签", func() bool {
-		for _, d := range a.Docs {
+		for _, d := range a.Ws.Docs {
 			if d.Loading {
 				return false
 			}
@@ -89,7 +89,7 @@ func TestScreenshot(t *testing.T) {
 	})
 	if d != nil {
 		a.Reveal(r, d.Rel)
-		wait("文件树展开", func() bool { return a.FileSel >= 0 })
+		wait("文件树展开", func() bool { return a.Ws.FileSel >= 0 })
 	}
 	// 在终端里敲一条命令，让截图里有内容；等提示符画出来再敲，免得上面多一行预输入的回显
 	if _, _, p := a.ActivePane(); p != nil && p.Term != nil {
@@ -128,43 +128,43 @@ func TestScreenshot(t *testing.T) {
 	tt.SetDark(true)
 	shot("dark.png")
 	tt.SetDark(false)
-	a.Shared.Settings.Backdrop = "flat"
+	a.W.Shared.Settings.Backdrop = "flat"
 	shot("flat.png")
-	a.Shared.Settings.Backdrop = ""
+	a.W.Shared.Settings.Backdrop = ""
 
 	// Git 栏 + Diff 标签 + 输出
 	a.Exec("view.git")
 	a.SelectDoc(0)
 	a.Log(r, "git status", "（截图用的示例输出）", false)
-	a.BottomTab = app.BottomOutput
+	a.W.BottomTab = app.BottomOutput
 	shot("diff.png")
 
 	// 侧栏搜索页：搜 TODO，选中第一处（在预览标签里打开）
 	a.Exec("view.search")
-	a.Search.Query.Text = "TODO"
+	a.Ws.Search.Query.Text = "TODO"
 	a.SearchNow()
-	wait("搜索", func() bool { return a.Search.Done && !a.Search.Running })
-	if len(a.Search.Rows) > 1 {
-		a.Search.Sel = 1
-		a.OpenSearchMatch(a.Search.Rows[1].Match, false)
+	wait("搜索", func() bool { return a.Ws.Search.Done && !a.Ws.Search.Running })
+	if len(a.Ws.Search.Rows) > 1 {
+		a.Ws.Search.Sel = 1
+		a.OpenSearchMatch(a.Ws.Search.Rows[1].Match, false)
 		wait("打开结果", func() bool { d := a.CurrentDoc(); return d != nil && !d.Loading })
 	}
-	a.BottomTab = app.BottomTerminal
+	a.W.BottomTab = app.BottomTerminal
 	shot("search.png")
 
 	// 快速打开和命令面板
 	a.OpenPalette("")
 	wait("所有仓库的文件列表", func() bool {
-		for _, r := range a.Repos {
+		for _, r := range a.Ws.Repos {
 			if !r.Files.Loaded {
 				return false
 			}
 		}
 		return true
 	})
-	a.Palette.Text = "readme"
+	a.Ws.Palette.Text = "readme"
 	shot("palette.png")
-	a.Palette.Text = ">git"
+	a.Ws.Palette.Text = ">git"
 	shot("commands.png")
 	a.ClosePalette()
 }
@@ -211,12 +211,12 @@ func TestScreenshotPreviewSettings(t *testing.T) {
 	tt.SetScale(2)
 	tt.SetTitleBar(shotBar)
 	uitest.SetBottomBar(a, false) // 测试里不起 shell，空终端占地方
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
 	a.EnsureFiles(r)
 	wait("状态和文件树", func() bool { return uitest.Idle(r)() && r.Files.Loaded })
 	a.OpenFile(r, "docs/checklist.md", true)
-	a.FocusDoc = true
+	a.Ws.FocusDoc = true
 	wait("打开", func() bool { return tt.Focused("编辑 checklist.md") })
 	a.Reveal(r, "docs/checklist.md")
 	tt.Key(wui.Shift|wui.Cmd, wui.KeyV)
@@ -226,7 +226,7 @@ func TestScreenshotPreviewSettings(t *testing.T) {
 	a.Reveal(r, "src/main.go")
 	wait("展开 src", func() bool { return tt.HasText("main.go") })
 	mustClickRow(t, tt, "main.go")
-	wait("选中 main.go", func() bool { row, ok := a.TreeRowAt(a.FileSel); return ok && row.Path == "src/main.go" })
+	wait("选中 main.go", func() bool { row, ok := a.TreeRowAt(a.Ws.FileSel); return ok && row.Path == "src/main.go" })
 	tt.Key(0, wui.KeyF2)
 	wait("重命名输入框", func() bool { return tt.Focused("新名字") })
 	tt.Type("app")
@@ -241,7 +241,7 @@ func TestScreenshotPreviewSettings(t *testing.T) {
 	mustClick(t, st, "编辑器")
 	writeShot(t, st, dir, "settings.png")
 
-	a.Shared.Settings.Lang = "en"
+	a.W.Shared.Settings.Lang = "en"
 	a.SettingsChanged()
 	tt.SetLocale(i18n.Locale())
 	a.Exec("view.git")
@@ -262,7 +262,7 @@ func shotAuthor(t *testing.T) {
 // 语言也写进设置：SettingsChanged（如 showGroups）按设置重设语言，不写会被换回中文。
 func shotEnglish(t *testing.T, a *app.App, tt *wui.Tester) {
 	t.Helper()
-	a.Shared.Settings.Lang = "en"
+	a.W.Shared.Settings.Lang = "en"
 	i18n.Set("en")
 	tt.SetLocale(i18n.Locale())
 	t.Cleanup(func() { i18n.Set("") })
@@ -416,16 +416,16 @@ func TestScreenshotGitBar(t *testing.T) {
 	tt.SetScale(2)
 	tt.SetTitleBar(shotBar)
 	uitest.SetBottomBar(a, false) // 测试里不起 shell，空终端占地方
-	for _, r := range a.Repos {
+	for _, r := range a.Ws.Repos {
 		a.RefreshRepo(r, app.WhyManual)
 	}
 	wait("四个仓库的状态", uitest.AllLoaded(a))
 	a.Exec("view.git")
-	a.ToggleGitGroup(a.Repos[1], app.GroupUnstaged)
-	r := a.Repos[0]
+	a.ToggleGitGroup(a.Ws.Repos[1], app.GroupUnstaged)
+	r := a.Ws.Repos[0]
 	r.CommitMsg = "Paginate users, add token refresh"
 	ch := r.Status.Changes[0]
-	a.GitSel = slices.IndexFunc(a.GitRows(), func(cr app.ChangeRow) bool {
+	a.Ws.GitSel = slices.IndexFunc(a.GitRows(), func(cr app.ChangeRow) bool {
 		return cr.Kind == app.RowChange && cr.Repo == r && cr.Change.Path == ch.Path && cr.Change.Kind == ch.Kind
 	})
 	a.OpenDiff(r, ch, false)
@@ -437,10 +437,10 @@ func TestScreenshotGitBar(t *testing.T) {
 		return tt.HasText("web-client Move API calls to v2") && a.AllHistDone() && !a.AllHistLoading()
 	})
 	mustClickRow(t, tt, "web-client Move API calls to v2")
-	w := a.Repos[1]
+	w := a.Ws.Repos[1]
 	wait("提交的文件", func() bool { return w.Hist.FilesFor != "" && !w.Hist.FilesLoading })
 	// Git 栏里也有 src/api.ts（工作区的改动），按行选右栏里提交的那个
-	a.HistAllSel = slices.IndexFunc(a.AllHistRows(), func(row app.AllHistRow) bool {
+	a.Ws.HistAllSel = slices.IndexFunc(a.AllHistRows(), func(row app.AllHistRow) bool {
 		return row.Kind == app.AllFile && row.Repo == w && w.Hist.Files[row.File].Path == "src/api.ts"
 	})
 	a.OnAllHistSelected()
@@ -511,16 +511,16 @@ func TestScreenshotHunksHistory(t *testing.T) {
 	tt.SetScale(2)
 	tt.SetTitleBar(shotBar)
 	uitest.SetBottomBar(a, false) // 测试里不起 shell，空终端占地方
-	for _, r := range a.Repos {
+	for _, r := range a.Ws.Repos {
 		a.RefreshRepo(r, app.WhyManual)
 	}
 	wait("两个仓库的状态", uitest.AllLoaded(a))
 	a.Exec("view.git")
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	a.SetAmend(r, true)
 	wait("上一次提交的信息", func() bool { return r.CommitMsg == "加刷新令牌接口" })
 	ch := r.Status.Changes[0]
-	a.GitSel = slices.IndexFunc(a.GitRows(), func(cr app.ChangeRow) bool {
+	a.Ws.GitSel = slices.IndexFunc(a.GitRows(), func(cr app.ChangeRow) bool {
 		return cr.Kind == app.RowChange && cr.Repo == r && cr.Change.Path == ch.Path && cr.Change.Kind == ch.Kind
 	})
 	a.OpenDiff(r, ch, true)
@@ -570,9 +570,9 @@ func TestScreenshotTerminals(t *testing.T) {
 	tt.SetScale(2)
 	tt.SetTitleBar(shotBar)
 	uitest.SetRightBar(a, false)
-	a.Lay.BottomH = 400
+	a.W.Lay.BottomH = 400
 	wait("两个仓库的状态", uitest.AllLoaded(a))
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	a.ShowSidebar(workspace.ModeGit)
 	tidy := func(p *app.TermPane) { // 短一点的提示符，再清屏
 		typeLine(t, tt, p, `PS1='\W $ '`, "\napi-server $")
@@ -647,11 +647,11 @@ func TestScreenshotTitlebarQueue(t *testing.T) {
 	tt.SetScale(2)
 	tt.SetTitleBar(shotBar)
 	uitest.SetBottomBar(a, false) // 测试里不起 shell，空终端占地方
-	for _, r := range a.Repos {
+	for _, r := range a.Ws.Repos {
 		a.RefreshRepo(r, app.WhyManual)
 	}
 	wait("三个仓库的状态", uitest.AllLoaded(a))
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	a.OpenFile(r, "handlers/user.go", true)
 	wait("user.go", func() bool { d := a.CurrentDoc(); return d != nil && d.Buf != nil && r.Hist.Loaded })
 	writeShot(t, tt, dir, "titlebar.png")
@@ -703,7 +703,7 @@ func TestScreenshotHistoryGraph(t *testing.T) {
 	tt.SetScale(2)
 	tt.SetTitleBar(shotBar)
 	uitest.SetBottomBar(a, false) // 测试里不起 shell，空终端占地方
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	if !uitest.RightBar(a) {
@@ -744,20 +744,20 @@ func TestScreenshotFileIcons(t *testing.T) {
 	tt.SetTitleBar(shotBar)
 	uitest.SetBottomBar(a, false)
 	uitest.SetRightBar(a, false)
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
 	a.ShowSidebar(workspace.ModeFiles)
 	a.EnsureFiles(r)
 	wait("状态和文件树", func() bool { return uitest.Idle(r)() && r.Files.Loaded && tt.HasText("Makefile") })
 	a.Reveal(r, "main.go")
-	wait("选中 main.go", func() bool { row, ok := a.TreeRowAt(a.FileSel); return ok && row.Path == "main.go" })
+	wait("选中 main.go", func() bool { row, ok := a.TreeRowAt(a.Ws.FileSel); return ok && row.Path == "main.go" })
 	side := func() image.Image {
 		tt.Frame()
 		tt.Advance(500 * time.Millisecond)
 		tt.Frame()
 		img := tt.Image()
 		b := img.Bounds()
-		return img.SubImage(image.Rect(b.Min.X, b.Min.Y, b.Min.X+int(a.Lay.SidebarW*2), b.Max.Y))
+		return img.SubImage(image.Rect(b.Min.X, b.Min.Y, b.Min.X+int(a.W.Lay.SidebarW*2), b.Max.Y))
 	}
 	light := side()
 	tt.SetDark(true)
@@ -806,7 +806,7 @@ func TestScreenshotTreeMulti(t *testing.T) {
 	tt.SetScale(2)
 	tt.SetTitleBar(shotBar)
 	a.ShowSidebar(workspace.ModeFiles)
-	for _, r := range a.Repos {
+	for _, r := range a.Ws.Repos {
 		if !r.Expanded {
 			a.ToggleRepo(r)
 		}
@@ -816,11 +816,11 @@ func TestScreenshotTreeMulti(t *testing.T) {
 	wait("三段的文件", func() bool {
 		return uitest.AllLoaded(a)() && tt.HasText("handlers") && tt.HasText("src") && tt.HasText("todo.md")
 	})
-	a.ToggleDir(a.Repos[0], "handlers")
-	a.ToggleDir(a.Repos[1], "src")
+	a.ToggleDir(a.Ws.Repos[0], "handlers")
+	a.ToggleDir(a.Ws.Repos[1], "src")
 	wait("目录展开", func() bool { return tt.HasText("order.go") && tt.HasText("api.ts") })
 	mustClickRow(t, tt, "user.go")
-	wait("预览 user.go", func() bool { d := a.CurrentDoc(); return d != nil && d.Buf != nil && a.Repos[0].Hist.Loaded })
+	wait("预览 user.go", func() bool { d := a.CurrentDoc(); return d != nil && d.Buf != nil && a.Ws.Repos[0].Hist.Loaded })
 	for _, name := range []string{"order.go", "api.ts", "todo.md"} {
 		if err := clickRowWith(tt, wui.Cmd, name); err != nil {
 			t.Fatal(err)
@@ -892,11 +892,11 @@ func TestScreenshotWorktrees(t *testing.T) {
 	tt.SetTitleBar(shotBar)
 	uitest.SetRightBar(a, true)
 	a.ShowSidebar(workspace.ModeGit)
-	for _, r := range a.Repos {
+	for _, r := range a.Ws.Repos {
 		a.RefreshRepo(r, app.WhyManual)
 	}
-	wait("两个仓库的状态和工作树", func() bool { return uitest.AllLoaded(a)() && len(a.Repos[0].Worktrees) == 4 })
-	r := a.Repos[0]
+	wait("两个仓库的状态和工作树", func() bool { return uitest.AllLoaded(a)() && len(a.Ws.Repos[0].Worktrees) == 4 })
+	r := a.Ws.Repos[0]
 	var fixW, searchW app.Worktree
 	for _, w := range r.Worktrees {
 		switch w.Branch {
@@ -907,13 +907,13 @@ func TestScreenshotWorktrees(t *testing.T) {
 		}
 	}
 	a.OpenWorktree(fixW)
-	wait("打开的 wt/fix-io", func() bool { return len(a.Repos) == 3 && uitest.AllLoaded(a)() })
+	wait("打开的 wt/fix-io", func() bool { return len(a.Ws.Repos) == 3 && uitest.AllLoaded(a)() })
 	a.ToggleWorktrees(r)
 	wait("工作树的状态", func() bool { return r.WtInfo != nil && !r.WtLoading })
 	a.ShowWorktreeHistory(r, searchW)
 	a.ExpandWorktree(r, searchW)
 	wait("wt/search 的历史和 main...wt/search", func() bool {
-		return r.Hist.Loaded && !r.Hist.Loading && tt.HasText("搜索：按词查") && a.WtExp != nil && !a.WtExp.Loading
+		return r.Hist.Loaded && !r.Hist.Loading && tt.HasText("搜索：按词查") && a.Ws.WtExp != nil && !a.Ws.WtExp.Loading
 	})
 	writeShot(t, tt, dir, "worktrees.png")
 	tt.SetDark(true)
@@ -943,7 +943,7 @@ func TestScreenshotSplitEditors(t *testing.T) {
 	tt.SetScale(2)
 	tt.SetTitleBar(shotBar)
 	a.ShowSidebar(workspace.ModeFiles)
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	if !r.Expanded {
 		a.ToggleRepo(r)
 	}
@@ -956,10 +956,10 @@ func TestScreenshotSplitEditors(t *testing.T) {
 		ds = append(ds, a.OpenFile(r, p, true))
 	}
 	wait("四个文件读好", func() bool { return !slices.ContainsFunc(ds, func(d *docs.Doc) bool { return d.Buf == nil }) })
-	a.SplitEditor(true)                  // order.go 到右边
-	a.DropDoc(ds[2], a.Grp, app.SideTop) // user.go 到它上面
-	a.SelectIn(a.GroupOf(ds[1]), 1)      // 左边看 main.go
-	a.FocusGroup(a.GroupOf(ds[3]))       // 键盘在右下的 order.go
+	a.SplitEditor(true)                     // order.go 到右边
+	a.DropDoc(ds[2], a.Ws.Grp, app.SideTop) // user.go 到它上面
+	a.SelectIn(a.GroupOf(ds[1]), 1)         // 左边看 main.go
+	a.FocusGroup(a.GroupOf(ds[3]))          // 键盘在右下的 order.go
 	if got := len(a.Groups()); got != 3 {
 		t.Fatalf("分成了 %d 组", got)
 	}
@@ -996,12 +996,12 @@ func TestScreenshotPlainTree(t *testing.T) {
 	tt.SetScale(2)
 	tt.SetTitleBar(shotBar)
 	a.Start()
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	wait("读完", uitest.AllLoaded(a))
 	a.EnsureFiles(r)
 	wait("文件树", func() bool { return r.Files.Loaded && !r.Files.Loading })
 	a.ToggleDir(r, ".venv")
-	a.Lay.SidebarW = 300
+	a.W.Lay.SidebarW = 300
 	for _, dark := range []bool{false, true} {
 		tt.SetDark(dark)
 		tt.Frame()

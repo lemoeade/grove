@@ -57,9 +57,9 @@ func TestTerminalChineseAndVim(t *testing.T) {
 func TestTerminalLinks(t *testing.T) {
 	_, ws := testutil.TempRepo(t)
 	a, tt, wait := newUI(t, ws, "")
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	uitest.SetBottomBar(a, true)
-	a.BottomTab = app.BottomTerminal
+	a.W.BottomTab = app.BottomTerminal
 	a.RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	term := activeTerm(t, a)

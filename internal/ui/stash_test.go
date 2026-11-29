@@ -29,8 +29,8 @@ func TestStashAndWeb(t *testing.T) {
 	a, tt, wait := newUI(t, ws, "")
 	showGroups(a)
 	var opened []string
-	a.OpenURL = func(u string) error { opened = append(opened, u); return nil }
-	r := a.Repos[0]
+	a.W.OpenURL = func(u string) error { opened = append(opened, u); return nil }
+	r := a.Ws.Repos[0]
 	a.Exec("view.git")
 	a.RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
@@ -98,7 +98,7 @@ func TestStashAndWeb(t *testing.T) {
 	tt.Frame()
 	mustClickRow(t, tt, "丢弃")
 	wait("核对", func() bool {
-		return uitest.Idle(r)() && a.AlertOpen && a.AlertMsg == "贮藏列表刚变过，看一眼再丢"
+		return uitest.Idle(r)() && a.W.AlertOpen && a.W.AlertMsg == "贮藏列表刚变过，看一眼再丢"
 	})
 	mustClickRow(t, tt, "好")
 	if n := len(strings.Fields(repo.Git("stash", "list", "--format=%H"))); n != 1 {
@@ -158,7 +158,7 @@ func TestGitGroupsHiddenByDefault(t *testing.T) {
 	repo.Git("stash", "push", "-q", "-m", "一条")
 
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	a.Exec("view.git")
 	a.RefreshRepo(r, app.WhyManual)
 	wait("git status", func() bool { return uitest.Idle(r)() && len(r.Worktrees) == 1 && len(r.Extra.Stashes) == 1 })

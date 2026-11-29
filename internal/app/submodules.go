@@ -47,7 +47,7 @@ func (a *App) OpenSubmodule(r *Repo, p string) {
 func (a *App) AddSubmoduleRepo(r *Repo, p string) {
 	dir := subDir(r, p)
 	// 加进来的仓库根是 git rev-parse 解开了符号链接的（/var → /private/var），按同一个目录比
-	if i := slices.IndexFunc(a.Repos, func(x *Repo) bool { return git.SamePath(x.Root, dir) }); i >= 0 {
+	if i := slices.IndexFunc(a.Ws.Repos, func(x *Repo) bool { return git.SamePath(x.Root, dir) }); i >= 0 {
 		a.JumpRepo(i)
 		return
 	}
@@ -58,7 +58,7 @@ func (a *App) AddSubmoduleRepo(r *Repo, p string) {
 				return
 			}
 			if a.Current() != nil {
-				a.JumpRepo(a.Selected)
+				a.JumpRepo(a.Ws.Selected)
 			}
 		})
 }
@@ -66,7 +66,7 @@ func (a *App) AddSubmoduleRepo(r *Repo, p string) {
 // SubmoduleWindow 在新窗口里打开子模块（目录当工作区）。
 func (a *App) SubmoduleWindow(r *Repo, p string) {
 	if s, ok := r.Submodule(p); ok && !s.Inited() {
-		a.Toast = i18n.Tf("子模块 %s 还没初始化", p)
+		a.Ws.Toast = i18n.Tf("子模块 %s 还没初始化", p)
 		return
 	}
 	a.openNewWindow(subDir(r, p))
@@ -93,7 +93,7 @@ func (a *App) UpdateSubmodule(r *Repo, p string) {
 // InitAllSubmodules 初始化并更新全部子模块，子模块里的子模块也是（git submodule update --init --recursive）。先问。
 func (a *App) InitAllSubmodules(r *Repo) {
 	if len(r.Extra.Subs) == 0 {
-		a.Toast = i18n.T("没有子模块")
+		a.Ws.Toast = i18n.T("没有子模块")
 		return
 	}
 	a.Ask(i18n.Tf("初始化并更新 %s 的全部子模块？", r.Name),

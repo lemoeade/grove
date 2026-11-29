@@ -39,9 +39,9 @@ func TestTypingNoFullRecompute(t *testing.T) {
 	repo.Commit("base")
 	repo.Write("big.go", strings.Replace(src, "func F3() {\n\tprintln(1)", "func F3() {\n\tprintln(3)", 1))
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
-	d := a.OpenFile(a.Repos[0], "big.go", true)
+	d := a.OpenFile(a.Ws.Repos[0], "big.go", true)
 	wait("读好", func() bool { return d.Buf != nil && d.Base != nil && !d.Loading })
-	a.FocusDoc = true
+	a.Ws.FocusDoc = true
 	for range 3 {
 		tt.Frame()
 	}

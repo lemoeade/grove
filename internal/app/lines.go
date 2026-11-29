@@ -98,7 +98,7 @@ func (a *App) linesPatch(d *docs.Doc, toOld bool) (patch string, n int) {
 	}
 	patch = git.LinesPatch(d.Change.Path, base, LinesEdits(d.Raw[0], d.Raw[1], diffHunks(d), sel, toOld))
 	if patch == "" {
-		a.Toast = i18n.T("选中的行里没有改动")
+		a.Ws.Toast = i18n.T("选中的行里没有改动")
 	}
 	return patch, sel.End - sel.Start + 1
 }

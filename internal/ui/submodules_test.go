@@ -24,7 +24,7 @@ func TestSubmodules(t *testing.T) {
 	head := lib.Git("rev-parse", "HEAD")
 	subRoot := filepath.Join(m.Root, "vendor", "lib")
 	a, tt, wait := newUI(t, testutil.Workspace(t, m.Root), "")
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
 	wait("git status", func() bool { return uitest.Idle(r)() && len(r.Extra.Subs) == 2 })
 
@@ -50,20 +50,20 @@ func TestSubmodules(t *testing.T) {
 	// 回车：问添加为仓库，确认后加进来、跳过去；再回车直接跳，不再问
 	a.ClickTreeRow(true, false)
 	tt.Frame()
-	if a.Confirm == nil || !tt.HasText("把子模块 vendor/lib 添加为工作区里的仓库？") {
+	if a.Ws.Confirm == nil || !tt.HasText("把子模块 vendor/lib 添加为工作区里的仓库？") {
 		t.Fatalf("回车没问添加：%q", tt.Texts())
 	}
 	mustClickRow(t, tt, "添加")
-	wait("加进来", func() bool { return len(a.Repos) == 2 && uitest.Idle(a.Repos[1])() })
+	wait("加进来", func() bool { return len(a.Ws.Repos) == 2 && uitest.Idle(a.Ws.Repos[1])() })
 	if cur := a.Current(); cur == nil || !git.SamePath(cur.Root, subRoot) {
 		t.Fatalf("没跳到子模块：%v", cur)
 	}
 	a.Reveal(r, "vendor/lib")
 	a.ClickTreeRow(true, false)
-	if a.Confirm != nil || !git.SamePath(a.Current().Root, subRoot) {
-		t.Errorf("已经加进来了还在问：%v", a.Confirm)
+	if a.Ws.Confirm != nil || !git.SamePath(a.Current().Root, subRoot) {
+		t.Errorf("已经加进来了还在问：%v", a.Ws.Confirm)
 	}
-	a.RemoveRepo(a.Repos[1]) // 后面只看父仓库
+	a.RemoveRepo(a.Ws.Repos[1]) // 后面只看父仓库
 	tt.Frame()
 
 	// 仓库菜单：子模块下面两项，点了在树里选中
@@ -82,7 +82,7 @@ func TestSubmodules(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if row, ok := a.TreeRowAt(a.FileSel); !ok || row.Path != "vendor/lib 2" {
+	if row, ok := a.TreeRowAt(a.Ws.FileSel); !ok || row.Path != "vendor/lib 2" {
 		t.Errorf("菜单里点了没在树里选中：%+v", row)
 	}
 
@@ -111,7 +111,7 @@ func TestSubmodules(t *testing.T) {
 	// 丢弃：先问，确认后检出回记录的那次
 	a.Discard(r, ch)
 	tt.Frame()
-	if a.Confirm == nil || !tt.HasText("把子模块 vendor/lib 检出回记录的提交？") {
+	if a.Ws.Confirm == nil || !tt.HasText("把子模块 vendor/lib 检出回记录的提交？") {
 		t.Fatalf("丢弃没问：%q", tt.Texts())
 	}
 	mustClickRow(t, tt, "检出")
@@ -124,7 +124,7 @@ func TestSubmodules(t *testing.T) {
 	a.Reveal(r, "vendor/lib 2")
 	a.ClickTreeRow(true, false)
 	tt.Frame()
-	if a.Confirm == nil || !tt.HasText("初始化并更新子模块 vendor/lib 2？") {
+	if a.Ws.Confirm == nil || !tt.HasText("初始化并更新子模块 vendor/lib 2？") {
 		t.Fatalf("没初始化的回车没问：%q", tt.Texts())
 	}
 	mustClickRow(t, tt, "初始化并更新")

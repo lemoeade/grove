@@ -44,7 +44,7 @@ func TestOneSidedDiff(t *testing.T) {
 	repo.Git("add", "-N", "new.txt")
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
 	uitest.SetUnified(a, false)
-	r := a.Repos[0]
+	r := a.Ws.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 

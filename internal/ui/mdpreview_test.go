@@ -59,8 +59,8 @@ func TestMarkdownRichPreview(t *testing.T) {
 
 	a, tt, wait := newUI(t, ws, "")
 	var shown []string
-	a.ShowPath = func(p string) error { shown = append(shown, p); return nil }
-	a.OpenFile(a.Repos[0], "docs/guide.md", true)
+	a.W.ShowPath = func(p string) error { shown = append(shown, p); return nil }
+	a.OpenFile(a.Ws.Repos[0], "docs/guide.md", true)
 	guide := a.CurrentDoc()
 	wait("读好 guide.md", func() bool { return guide.Buf != nil })
 	a.Exec("view.markdownPreview")
@@ -104,7 +104,7 @@ func TestMarkdownRichPreview(t *testing.T) {
 	}
 
 	// 关了网上的图片：只剩说明，不再取
-	a.Shared.Settings.NoRemoteImages = true
+	a.W.Shared.Settings.NoRemoteImages = true
 	app.ForgetImages()
 	wait("徽章变成说明", func() bool {
 		rc, ok := tt.Find("构建徽章")
@@ -142,7 +142,7 @@ func TestMarkdownBigPreview(t *testing.T) {
 	writeDoc(t, root, "big.md", b.String())
 
 	a, tt, wait := newUI(t, ws, "")
-	a.OpenFile(a.Repos[0], "big.md", true)
+	a.OpenFile(a.Ws.Repos[0], "big.md", true)
 	d := a.CurrentDoc()
 	wait("读好 big.md", func() bool { return d.Buf != nil })
 	a.Exec("view.markdownPreview")
@@ -194,8 +194,8 @@ func TestMarkdownSidePreview(t *testing.T) {
 	writeDoc(t, root, "guide.md", b.String())
 
 	a, tt, wait := newUI(t, ws, "")
-	a.OpenFile(a.Repos[0], "guide.md", true)
-	a.FocusDoc = true
+	a.OpenFile(a.Ws.Repos[0], "guide.md", true)
+	a.Ws.FocusDoc = true
 	wait("打开 guide.md", func() bool { return tt.Focused("编辑 guide.md") })
 	guide := a.CurrentDoc()
 
@@ -279,7 +279,7 @@ func TestMarkdownStyledHTML(t *testing.T) {
 		".c { background: #e8f1ff; border: 1px solid #9ab8e8; border-radius: 8px; padding: 10px; }\n</style>\n\n"+
 		"<div class=\"g\">\n  <div class=\"c\">接入层</div>\n  <div class=\"c\">服务层</div>\n  <div class=\"c\">存储层</div>\n</div>\n\n正文。\n")
 	a, tt, wait := newUI(t, ws, "")
-	a.OpenFile(a.Repos[0], "arch.md", true)
+	a.OpenFile(a.Ws.Repos[0], "arch.md", true)
 	d := a.CurrentDoc()
 	wait("读好 arch.md", func() bool { return d.Buf != nil })
 	a.Exec("view.markdownPreview")

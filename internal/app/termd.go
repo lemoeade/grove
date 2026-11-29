@@ -23,10 +23,10 @@ import (
 
 // termdSock 是这个窗口的 termd 的套接字；没有状态目录（测试）为空，终端都在进程里。
 func (a *App) termdSock() string {
-	if a.StateDir == "" {
+	if a.W.StateDir == "" {
 		return ""
 	}
-	return termd.SockPath(a.StateDir)
+	return termd.SockPath(a.W.StateDir)
 }
 
 // Daemon 是这一格的 shell 跑在终端后台进程里（接上了）。
@@ -100,8 +100,8 @@ func dialSession(sock, sid string, req termd.NewReq, spawn bool, start func(stri
 // termdReq 是给这一格在 termd 里开新会话的请求：设置里的 shell 和回滚大小；用终端配置的，换成配置的 shell、参数，
 // 环境接上配置的（同名的配置的算）。
 func (a *App) termdReq(r *Repo, p *TermPane, dir string) termd.NewReq {
-	s := &a.Shared.Settings
-	req := termd.NewReq{WS: a.WsPath, Repo: r.Root, Dir: dir, Env: os.Environ(), Shell: s.Shell}
+	s := &a.W.Shared.Settings
+	req := termd.NewReq{WS: a.Ws.WsPath, Repo: r.Root, Dir: dir, Env: os.Environ(), Shell: s.Shell}
 	if pr := s.Profile(p.Profile); pr != nil {
 		req.Shell, req.Args, req.Env = pr.Shell, pr.Args, append(req.Env, pr.Env...)
 	}
@@ -116,8 +116,8 @@ func (a *App) dialPane(r *Repo, p *TermPane, gen int, dir, sock string) {
 	d := &termDial{}
 	p.dial = d
 	req := a.termdReq(r, p, dir)
-	proc := a.Proc
-	sid, spawn, start := p.Sid, a.Shared.Settings.TermDaemon, func(sock string) error { return proc.TermdStart(proc, sock) }
+	proc := a.W.Proc
+	sid, spawn, start := p.Sid, a.W.Shared.Settings.TermDaemon, func(sock string) error { return proc.TermdStart(proc, sock) }
 	core.Go(keepScope(a), func(context.Context) (dialResult, error) { // 不挂工作区：过期的连接要在主线程上断开 / 关掉
 		return dialSession(sock, sid, req, spawn, start), nil
 	}, func(res dialResult, _ error) {
@@ -135,7 +135,7 @@ func (a *App) dialPane(r *Repo, p *TermPane, gen int, dir, sock string) {
 		switch {
 		case res.err != nil:
 			log.Printf("终端后台进程：%v", res.err)
-			a.Toast = i18n.T("终端后台进程没起来，这次用普通终端")
+			a.Ws.Toast = i18n.T("终端后台进程没起来，这次用普通终端")
 			p.Sid = ""
 			a.startLocal(r, p, gen, dir)
 		case res.conn == nil:
@@ -145,7 +145,7 @@ func (a *App) dialPane(r *Repo, p *TermPane, gen int, dir, sock string) {
 			a.attachPane(r, p, gen, dir, res)
 		}
 		if res.lost && res.err == nil {
-			a.Toast = i18n.T("上次的终端会话不在了，开了新的")
+			a.Ws.Toast = i18n.T("上次的终端会话不在了，开了新的")
 		}
 		a.runReady(p)
 	})
@@ -155,7 +155,7 @@ func (a *App) dialPane(r *Repo, p *TermPane, gen int, dir, sock string) {
 // 进程号、退出了没有、shell 报的目录在 Hello 里。
 func (a *App) attachPane(r *Repo, p *TermPane, gen int, dir string, res dialResult) {
 	conn := res.conn
-	up := a.Update
+	up := a.W.Update
 	opts := a.paneOptions(r, p, gen, dir)
 	opts.Conn, opts.ResizeByConn = conn, true
 	opts.OnClear = func(terminal.Clear) bool {
@@ -220,7 +220,7 @@ func (a *App) attachPane(r *Repo, p *TermPane, gen int, dir string, res dialResu
 	conn.OnNoClear = func() {
 		up(func() {
 			if p.gen.Is(gen) {
-				a.Toast = i18n.T("全屏程序里不清屏")
+				a.Ws.Toast = i18n.T("全屏程序里不清屏")
 			}
 		})
 	}
@@ -284,8 +284,8 @@ func (a *App) TermdStatus(redraw func()) TermdState {
 	if m.sock != sock {
 		m.sock, m.at, m.st = sock, time.Time{}, TermdState{}
 	}
-	if redraw == nil && a.Update != nil {
-		up := a.Update
+	if redraw == nil && a.W.Update != nil {
+		up := a.W.Update
 		redraw = func() { up(func() {}) }
 	}
 	if time.Since(m.at) > 2*time.Second && !m.asking && redraw != nil {
@@ -337,7 +337,7 @@ func (a *App) StopTermDaemon() {
 	sock := a.termdSock()
 	st := askTermd(sock)
 	if !st.Running || st.Total == 0 {
-		a.Toast = i18n.T("终端后台进程里没有会话")
+		a.Ws.Toast = i18n.T("终端后台进程里没有会话")
 		return
 	}
 	a.Ask(i18n.T("停止终端后台进程？"),
@@ -350,10 +350,10 @@ func (a *App) StopTermDaemon() {
 				return n, err
 			}, func(n int, err error) {
 				if err != nil {
-					a.Toast = i18n.Tf("停止失败：%v", err)
+					a.Ws.Toast = i18n.Tf("停止失败：%v", err)
 					return
 				}
-				a.Toast = i18n.Tn("挂断了 %d 个 shell", n)
+				a.Ws.Toast = i18n.Tn("挂断了 %d 个 shell", n)
 			})
 		})
 }
