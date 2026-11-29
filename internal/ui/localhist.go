@@ -101,11 +101,11 @@ func localMenu(a *app.App, m menu, abs string, e lhist.Entry) {
 // localPathView 是右栏的本地历史路径模式：胶囊"本地历史 · a.go ×"，下面只有本地行（新的在前）。
 func localPathView(a *app.App, c *wui.Context) {
 	t := c.Theme()
-	abs := a.Ws.LocalHistPath
+	abs := a.Ws.Hist.LocalPath
 	wui.Row(c).Padding(6, 8, 2, 8).Gap(6).Shrink(0).Children(func() {
 		filterPill(c, iconClock, i18n.Tf("本地历史 · %s", filepath.Base(abs)), abs, i18n.T("不再看本地历史"), a.ClearLocalPath)
 	})
-	es := a.Ws.LocalRows
+	es := a.Ws.Hist.LocalRows
 	n := len(es)
 	if n == 0 {
 		message(c, iconClock, i18n.T("还没有本地历史"), i18n.T("保存过的文件每次保存都会留一份"), t.TextMuted)
@@ -135,7 +135,7 @@ func localPathView(a *app.App, c *wui.Context) {
 				el.Children(func() { localBody(c, e, sel, muted, true) })
 			}))
 	})
-	if i := a.Ws.LocalSel; i >= 0 && i < n && (list.Changed() || list.Submitted()) {
+	if i := a.Ws.Hist.LocalSel; i >= 0 && i < n && (list.Changed() || list.Submitted()) {
 		a.OpenLocalCompare(abs, at(i), list.Submitted())
 	}
 	wui.Text(c, i18n.Tn("%d 条，留 %s 天", n, strconv.Itoa(a.W.Shared.Settings.LocalHistoryDays()))).FontSize(11).TextColor(t.TextMuted).

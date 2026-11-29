@@ -18,11 +18,11 @@ func (a *App) ListSel(l ListID, r *Repo) *int {
 	case ListChanges:
 		return &a.Ws.GitSel
 	case ListHistory:
-		return &r.Hist.Sel
+		return r.Hist.selRef()
 	case ListAllHist:
-		return &a.Ws.HistAllSel
+		return a.Ws.Hist.allSelRef()
 	case ListLocal:
-		return &a.Ws.LocalSel
+		return a.Ws.Hist.localSelRef()
 	case ListProblems:
 		return &a.Ws.ProbSel
 	case ListPalette:
@@ -40,7 +40,7 @@ func (a *App) TreeSelection() *ui.Selection[FileKey] { return &a.Ws.FileChosen }
 func (a *App) ChangeSelection() *ui.Selection[ChangeKey] { return &a.Ws.GitChosen }
 
 // HistQueryInput 是右栏历史搜索框里的字（变了调 HistQueryChanged）。
-func (a *App) HistQueryInput() *string { return &a.Ws.HistQuery }
+func (a *App) HistQueryInput() *string { return a.Ws.Hist.queryRef() }
 
 // FilterInput 是文件树筛选框里的字（变了调 SetFilter）。
 func (a *App) FilterInput() *string { return &a.Ws.Filter }

@@ -188,7 +188,7 @@ func (a *App) RefreshRepo(r *Repo, why string) {
 		case extra:
 			a.setWorktrees(r, x, wts)
 		}
-		a.syncTagHistory(r)
+		a.syncRefHistory(r)
 		if inc != nil {
 			a.applyTreeDiff(r, inc)
 		}
@@ -203,7 +203,7 @@ func (a *App) RefreshRepo(r *Repo, why string) {
 			a.readyStatus(r, took)
 		}
 	})
-	if !filesOnly(why) && (r.Hist.Loaded || r.Hist.Loading) {
+	if !filesOnly(why) && r.Hist.active() {
 		a.LoadHistory(r, true)
 	}
 	if inc == nil && (r.Files.Loaded || r.Files.Loading) {
@@ -235,8 +235,7 @@ func (a *App) setPlain(r *Repo, plain, first bool) {
 	if r.Files.Loaded || r.Files.Loading {
 		a.LoadFiles(r)
 	}
-	r.Hist = History{Sel: -1, PrevSel: -1, Path: r.Hist.Path, PathDir: r.Hist.PathDir, gen: r.Hist.gen}
-	r.Hist.gen.Cancel() // 在读的那次作废
+	r.Hist.reset()
 	if r.watching {
 		a.unwatch(r)
 		a.watchRepo(r)

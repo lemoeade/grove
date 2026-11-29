@@ -120,16 +120,7 @@ func (a *App) setWorktrees(r *Repo, x git.Extra, l wtList) {
 			a.LoadFiles(r)
 		}
 	}
-	if h := &r.Hist; h.RefKind == RefWorktree {
-		i := slices.IndexFunc(r.Worktrees, func(w Worktree) bool { return w.Path == h.RefPath })
-		switch {
-		case i < 0 || r.Worktrees[i].Bare:
-			a.ClearRefHistory(r)
-		case wtRev(r.Worktrees[i].Worktree) != h.Ref: // 分离 HEAD 动了，或换了分支
-			h.Ref, h.RefName = wtRev(r.Worktrees[i].Worktree), wtName(r.Worktrees[i].Worktree)
-			a.LoadHistory(r, true)
-		}
-	}
+	a.syncRefHistory(r) // 右栏在看的工作树删了就回到自己的历史，换了分支、HEAD 动了就跟着重读
 	if r.WtTracked() && len(r.Worktrees) > 0 {
 		a.loadWtInfo(r)
 	} else {
@@ -150,7 +141,7 @@ func (a *App) clearWorktrees(r *Repo) {
 			a.LoadFiles(r)
 		}
 	}
-	if r.Hist.RefKind == RefWorktree {
+	if r.Hist.viewsWorktree() {
 		a.ClearRefHistory(r)
 	}
 	a.syncWtWatch(r)
@@ -321,130 +312,6 @@ func wtName(w git.Worktree) string {
 // WtDetachedName 是分离 HEAD 的工作树显示的名字。
 func WtDetachedName(head string) string {
 	return i18n.Tf("分离 HEAD · %s", git.Short(head))
-}
-
-// ShowWorktreeHistory 是右键菜单的"查看分支历史"：右栏历史看工作树的那个分支（或分离的 HEAD）往前的提交，
-// 提交图照画；已经在看就回到这个仓库自己的历史。在 Git 栏里选一项改动、或者点右栏那个胶囊上的 × 也回去。
-func (a *App) ShowWorktreeHistory(r *Repo, w Worktree) {
-	if w.Bare || w.Head == "" {
-		return
-	}
-	if r.Hist.RefPath == w.Path {
-		a.UseRepo(r)
-		a.ClearRefHistory(r)
-		return
-	}
-	a.viewWorktree(r, w)
-}
-
-// viewWorktree 是 Git 栏的选中停在一个工作树上（单击、↑↓）：当前仓库切到它的仓库，右栏看它的历史；已经在看就不动。
-func (a *App) viewWorktree(r *Repo, w Worktree) {
-	a.UseRepo(r)
-	if w.Bare || w.Head == "" || r.Hist.RefPath == w.Path {
-		return
-	}
-	a.ShowRefHistory(r, RefWorktree, wtRev(w.Worktree), wtName(w.Worktree))
-	r.Hist.RefPath = w.Path
-}
-
-// RefKind 是右栏历史从哪读。
-type RefKind int
-
-const (
-	RefNone     RefKind = iota // 仓库自己的 HEAD
-	RefWorktree                // 一个工作树（RefPath 是它的目录）
-	RefTag                     // 一个标签
-)
-
-// ShowRefHistory 让右栏（切到"当前仓库"视图）看 r 从 rev 往前的历史，标题写 name；r 成为当前仓库。
-func (a *App) ShowRefHistory(r *Repo, kind RefKind, rev, name string) {
-	a.UseRepo(r)
-	h := &r.Hist
-	h.RefKind, h.Ref, h.RefName, h.RefPath = kind, rev, name, ""
-	h.Sel, h.PrevSel = -1, -1
-	a.W.Lay.HistAll, a.W.Lay.RightBar = false, true
-	a.MarkDirty()
-	a.LoadHistory(r, true)
-}
-
-// ShowTagHistory 是分支菜单里"标签"下的一项：右栏看那个标签往前的历史；已经在看就回到这个仓库自己的历史。
-func (a *App) ShowTagHistory(r *Repo, t git.Tag) {
-	if r.ViewingTag(t.Name) {
-		a.UseRepo(r)
-		a.ClearRefHistory(r)
-		return
-	}
-	a.ShowRefHistory(r, RefTag, t.Hash, t.Name)
-}
-
-// ViewingTag 是右栏正看着标签 name 的历史。
-func (r *Repo) ViewingTag(name string) bool {
-	return r.Hist.RefKind == RefTag && r.Hist.RefName == name
-}
-
-// syncTagHistory 是读完了标签：右栏在看的标签删了就回到自己的历史，挪到了别的提交就跟着重读。
-func (a *App) syncTagHistory(r *Repo) {
-	h := &r.Hist
-	if h.RefKind != RefTag {
-		return
-	}
-	i := slices.IndexFunc(r.Tags, func(t git.Tag) bool { return t.Name == h.RefName })
-	switch {
-	case i < 0 && len(r.Tags) < git.MaxTags: // 只读最新的 MaxTags 个：读满了还没有的不算删了
-		a.ClearRefHistory(r)
-	case i >= 0 && r.Tags[i].Hash != h.Ref:
-		h.Ref = r.Tags[i].Hash
-		a.LoadHistory(r, true)
-	}
-}
-
-// ClearRefHistory 回到仓库自己的历史。Git 栏的选中停在那个工作树上的话也不再停（再点它就又看它的历史）。
-func (a *App) ClearRefHistory(r *Repo) {
-	h := &r.Hist
-	if h.RefKind == RefNone {
-		return
-	}
-	wt := h.RefPath
-	h.RefKind, h.Ref, h.RefName, h.RefPath = RefNone, "", "", ""
-	h.Sel, h.PrevSel = -1, -1
-	if h.Loaded || h.Loading {
-		a.LoadHistory(r, true)
-	}
-	if wt != "" && a.Ws.gitWt == wt {
-		a.Ws.gitWt = ""
-		a.syncChangeSel()
-	}
-}
-
-// clearRefHistories 是在 Git 栏里选了别的（"点别处"）：除了 keep，看着工作树历史的都回到自己的历史（看标签的不动）。
-func (a *App) clearRefHistories(keep *Repo) {
-	for _, r := range a.Ws.Repos {
-		if r != keep && r.Hist.RefKind == RefWorktree {
-			a.ClearRefHistory(r)
-		}
-	}
-}
-
-// RefDirty 是右栏在看的工作树有几处未提交的改动（"未提交的改动"那行用）；没算出来、看的是标签是 -1。
-func (r *Repo) RefDirty() int {
-	if r.Hist.RefKind != RefWorktree {
-		return -1
-	}
-	if info := r.WtInfo[r.Hist.RefPath]; info != nil && info.Err == nil {
-		return info.Dirty
-	}
-	return -1
-}
-
-// RefHead 是右栏在看的工作树的 HEAD 哈希（提交图在它的泳道上接"未提交的改动"）；看的是标签就是标签的提交。
-func (r *Repo) RefHead() string {
-	if r.Hist.RefKind == RefTag {
-		return r.Hist.Ref
-	}
-	if i := slices.IndexFunc(r.Worktrees, func(w Worktree) bool { return w.Path == r.Hist.RefPath }); i >= 0 {
-		return r.Worktrees[i].Head
-	}
-	return ""
 }
 
 // ---- 写操作 ----

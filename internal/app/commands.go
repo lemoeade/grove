@@ -214,10 +214,9 @@ func buildCommands() []*Command {
 		{ID: "file.reopen", Title: "重新打开关闭的标签", Group: "文件", Mods: shift | cmd, Key: ui.KeyT,
 			Enabled: (*App).CanReopen, Run: (*App).ReopenClosed},
 		{ID: "tree.undo", Title: "撤销上次文件操作", Group: "文件", Enabled: (*App).CanUndoFile, Run: (*App).UndoFile},
-		{ID: "file.localHistory", Title: "查看本地历史", Group: "文件", Sep: true, Enabled: (*App).CanShowLocalHistory,
-			Run: func(a *App) { a.ShowLocalHistory(a.CurrentDoc().Abs) }},
-		{ID: "file.restoreFromHistory", Title: "从本地历史恢复文件…", Group: "文件", Enabled: hasLocalHist,
-			Run: func(a *App) { a.OpenPalette(">restore ") }},
+	}...)
+	cs = append(cs, localHistCommands()...)
+	cs = append(cs, []*Command{
 		{ID: "file.clearLocalHistory", Title: "清理本地历史…", Group: "文件", Enabled: hasLocalHist, Run: (*App).ClearAllLocalHistory},
 		{ID: "git.refresh", Title: "刷新 Git 状态", Group: "文件", Sep: true, Mods: cmd, Key: ui.KeyR, Run: func(a *App) { a.RefreshAll(WhyManual) }},
 		{ID: "git.command", Title: "运行 git 命令…", Group: "文件", Mods: cmd, Key: ui.KeyK,
@@ -316,12 +315,8 @@ func buildCommands() []*Command {
 			Checked: func(a *App) bool { pv := a.lockTarget(); return pv != nil && pv.Side.Locked }, Run: (*App).ToggleLockPreview},
 		{ID: "view.hex", Title: "以十六进制查看", Group: "视图",
 			Enabled: func(a *App) bool { return a.CanHex(a.CurrentDoc()) }, Checked: (*App).hexOn, Run: (*App).ToggleHex},
-		{ID: "view.blame", Title: "显示 blame 装订线", Group: "视图", Mods: ctrl | cmd, Key: ui.KeyB,
-			Enabled: func(a *App) bool { return a.CanBlame(a.CurrentDoc()) },
-			Checked: func(a *App) bool { d := a.CurrentDoc(); return d != nil && BlameOf(d).Show }, Run: (*App).ToggleBlame},
-		{ID: "view.inlineBlame", Title: "显示行内 blame", Group: "视图", // 所有标签一起，和设置 Git 页那一项是同一个
-			Checked: func(a *App) bool { return a.W.Shared.Settings.InlineBlame }, Run: (*App).ToggleInlineBlame},
 	}...)
+	cs = append(cs, blameCommands()...)
 	cs = append(cs, termMenuCommands()...)
 	cs = append(cs, []*Command{
 

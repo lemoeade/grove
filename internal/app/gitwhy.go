@@ -210,10 +210,8 @@ func RebaseOntoWhy(r *Repo, b git.Branch) string {
 
 // headHasPrefix 是 HEAD 往前的历史里有哈希以 short 开头的提交（分支列表里是短哈希）。
 func headHasPrefix(r *Repo, short string) bool {
-	for _, c := range r.Hist.Commits {
-		if strings.HasPrefix(c.Hash, short) {
-			return inHead(r, c.Hash)
-		}
+	if h, ok := r.Hist.withPrefix(short); ok {
+		return inHead(r, h)
 	}
 	return false
 }

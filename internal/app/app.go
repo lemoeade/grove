@@ -23,7 +23,6 @@ import (
 	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/globs"
-	"github.com/lemoeade/grove/internal/history"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/render"
 	"github.com/lemoeade/grove/internal/tasks"
@@ -261,13 +260,6 @@ type Workspace struct {
 	gitMulti    bool                    // 选着好几行（点击不预览），只要当前标签还是 gitMultiDoc 就留着，见 syncChangeSel
 	gitMultiDoc *docs.Doc
 	gitAfter    gitAfter // 暂存 / 取消暂存 / 丢弃了选中的行之后，那行没了时选中落到哪（gitchosen.go）
-	HistAllSel  int      // "所有仓库"视图里选中的行，-1 为无
-
-	// 右栏的本地历史路径模式（localhist.go）：仓库外、普通文件夹里、未跟踪的文件"查看本地历史"时，窗口级，不按仓库
-	LocalHistPath string
-	LocalRows     []history.Entry // LocalHistPath 的条目（旧的在前，界面倒着列）
-	LocalSel      int             // 选中的行（倒序后的下标），-1 为无
-	localUsage    localUsage      // 设置页那行的占用（后台算）
 
 	// 侧栏文件树
 	Filter       string
@@ -304,10 +296,7 @@ type Workspace struct {
 	Search  SearchState
 	Palette PaletteState
 
-	// 右栏历史的搜索框（不记；所有分支的开关在 St 里，文件历史在各仓库的 Hist 里）
-	HistQuery  string
-	HistAgent  bool     // 右栏历史只看 agent 写的提交（头部的四角星开关），见 ToggleHistAgent
-	histTyping debounce // 历史搜索框停手之后重读
+	Hist HistPanel // 右栏历史（history.go）：搜索框、"所有仓库"视图的选中、本地历史路径模式
 
 	BottomMax bool // 底栏最大化着（bottommax.go，不持久；底栏关着时不算，看 BottomMaxed）
 
@@ -413,7 +402,8 @@ func newApp(wsPath string, roots []string, st workspace.State, w *Window) *App {
 		w.ownStore = workspace.NewStore("", st) // 没有注册表（测试）：别的工作区的会话从这份接着存
 	}
 	a.Ws.Added, a.Ws.Hidden = slices.Clone(st.Added), slices.Clone(st.Hidden) // 老版本顶层的（那时不分工作区）
-	a.Ws.DocSel, a.Ws.FileSel, a.Ws.fileHover, a.Ws.GitSel, a.Ws.gitPrev, a.Ws.gitHover, a.Ws.HistAllSel, a.Ws.LocalSel, a.Ws.ProbSel = -1, -1, -1, -1, -1, -1, -1, -1, -1
+	a.Ws.DocSel, a.Ws.FileSel, a.Ws.fileHover, a.Ws.GitSel, a.Ws.gitPrev, a.Ws.gitHover, a.Ws.ProbSel = -1, -1, -1, -1, -1, -1, -1
+	a.Ws.Hist.init()
 	a.Ws.Search.init()
 	a.Editors()
 	a.Ws.excludeOn = st.Settings.Exclude
@@ -473,7 +463,7 @@ func (a *App) Close() {
 	a.stopAgents()
 	a.stopWatching()
 	a.Ws.Search.close()
-	a.Ws.histTyping.stop()
+	a.Ws.Hist.close()
 	a.Ws.excludeWait.stop()
 	for _, r := range a.Ws.Repos {
 		r.close()

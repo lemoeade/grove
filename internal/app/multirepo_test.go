@@ -320,7 +320,7 @@ func TestAllHistory(t *testing.T) {
 		t.Helper()
 		for i, row := range a.AllHistRows() {
 			if row.Kind == AllCommit && row.Commit().Subject == subject {
-				a.Ws.HistAllSel = i
+				a.Ws.Hist.AllSel = i
 				a.OnAllHistSelected()
 				a.ToggleAllCommit(row)
 				return
@@ -334,20 +334,20 @@ func TestAllHistory(t *testing.T) {
 	}
 	wait("beta 2 的文件", func() bool { return beta.Hist.FilesFor != "" && !beta.Hist.FilesLoading })
 	rows = a.AllHistRows()
-	if row := rows[a.Ws.HistAllSel+1]; row.Kind != AllFile || row.Repo != beta || beta.Hist.Files[row.File].Path != "beta.go" {
+	if row := rows[a.Ws.Hist.AllSel+1]; row.Kind != AllFile || row.Repo != beta || beta.Hist.Files[row.File].Path != "beta.go" {
 		t.Errorf("beta 2 下面应是它的 beta.go: %+v", row)
 	}
 	pick("alpha 2") // 展开别的不收 beta 2
 	if a.Current() != alpha || beta.Hist.Expanded == "" || alpha.Hist.Expanded == "" {
 		t.Errorf("点 alpha 2 后当前 %s，beta 展开 %q", a.Current().Name, beta.Hist.Expanded)
 	}
-	if row := a.AllHistRows()[a.Ws.HistAllSel]; row.Commit().Subject != "alpha 2" {
+	if row := a.AllHistRows()[a.Ws.Hist.AllSel]; row.Commit().Subject != "alpha 2" {
 		t.Errorf("选中行跟丢了: %s", row.Commit().Subject)
 	}
 
 	// 有改动的仓库那行：侧栏切到 Git 栏，当前仓库切过去
 	a.W.Lay.SidebarMode = workspace.ModeFiles
-	a.Ws.HistAllSel = 2 // *beta
+	a.Ws.Hist.AllSel = 2 // *beta
 	a.OnAllHistSelected()
 	if a.W.Lay.SidebarMode != workspace.ModeGit || a.Current() != beta {
 		t.Errorf("点 beta 的未提交改动后 mode=%q 当前 %s", a.W.Lay.SidebarMode, a.Current().Name)

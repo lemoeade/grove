@@ -8,7 +8,7 @@
   "fields/app.App": 2,
   "fields/app.Repo": 58,
   "fields/app.Window": 36,
-  "fields/app.Workspace": 90,
+  "fields/app.Workspace": 83,
   "fields/docs.Doc": 33,
   "fields/ged.Diff": 3,
   "fields/ged.diffLayer": 20,
@@ -33,6 +33,6 @@
   "ui/resting-calls": 0,
   "ui/state-writes": 0,
   "ui/useGedEditor-conds": 0,
-  "uitest/app-field-refs": 2651,
+  "uitest/app-field-refs": 2647,
   "uitest/docs-field-refs": 615
 }

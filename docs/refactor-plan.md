@@ -425,7 +425,9 @@ module state through `uitest` accessors (`TermTabs`, `EdTerms`, `TermSel`, `Term
 until phase 7. Each module registers its commands from its own file (`termcommands.go`: `termKeyCommands`, which stay
 first so terminal keys win `RunKey`, and `termMenuCommands`); `buildCommands` splices them in at their old positions,
 so menus and `docs/shortcuts.md` don't change. Done: terminals; lspclient (`lspState` also holds the workspace symbol
-index, completion words and snippets; `lspcommands.go`); search (`SearchState`, `searchcommands.go`).
+index, completion words and snippets; `lspcommands.go`); search (`SearchState`, `searchcommands.go`); history (`Workspace.Hist HistPanel` for the panel's search box,
+all-repos selection and local-history path mode, plus each repo's `History`; ref history, `inHead` and the rebase
+range checks moved to `histref.go`; `syncRefHistory` handles both tag and worktree refs; `histcommands.go`).
 
 **Phase 3 progress**: frames run in three phases (`BeginFrame` / `EndFrame` / `AfterFrame`). Every modal is one item on the
 window's dialog stack (`Window.dialogs`; `ShowDialog` / `Dismiss` / `Top[T]`), which replaces the per-dialog "open"

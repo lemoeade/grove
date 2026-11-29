@@ -440,9 +440,9 @@ func TestScreenshotGitBar(t *testing.T) {
 	w := a.Ws.Repos[1]
 	wait("提交的文件", func() bool { return w.Hist.FilesFor != "" && !w.Hist.FilesLoading })
 	// Git 栏里也有 src/api.ts（工作区的改动），按行选右栏里提交的那个
-	a.Ws.HistAllSel = slices.IndexFunc(a.AllHistRows(), func(row app.AllHistRow) bool {
+	uitest.SetHistAllSel(a, slices.IndexFunc(a.AllHistRows(), func(row app.AllHistRow) bool {
 		return row.Kind == app.AllFile && row.Repo == w && w.Hist.Files[row.File].Path == "src/api.ts"
-	})
+	}))
 	a.OnAllHistSelected()
 	wait("提交里的 diff", func() bool { d := a.CurrentDoc(); return d != nil && d.Commit != "" && !d.Loading })
 	writeShot(t, tt, dir, "history-all.png")

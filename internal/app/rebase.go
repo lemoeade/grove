@@ -19,47 +19,6 @@ import (
 // RebaseLimit 是一次最多变基几个提交。
 const RebaseLimit = 100
 
-// RebaseView 是 r 的右栏历史现在是当前分支的完整历史：不筛、不是所有分支、不是别的工作树 / 标签、
-// 不是"所有仓库"视图。交互式变基只从这里开（别的视图里右键菜单没有那一项）。
-func (a *App) RebaseView(r *Repo) bool {
-	h := &r.Hist
-	return !a.W.Lay.HistAll && h.RefKind == RefNone && h.Ref == "" && h.ref == "" && !h.all && h.Path == "" && h.path == "" && h.query == ""
-}
-
-// RebaseRange 是从 HEAD 到 cm（含）的提交，最新的在前（历史列表里的顺序）；why 不空时不能从这里开始
-// （菜单项灰着、后面括着它）：范围是一条线、没有合并提交，最多 RebaseLimit 个，仓库里没有进行到一半的操作。
-func (a *App) RebaseRange(r *Repo, cm git.Commit) (commits []git.Commit, why string) {
-	h := &r.Hist
-	switch {
-	case !a.RebaseView(r):
-		return nil, i18n.T("只能在当前分支的历史里用（不筛选、不看所有分支）")
-	case r.Extra.Ongoing != git.NoOp:
-		return nil, i18n.T("有进行中的操作")
-	case r.Extra.Head == "" || len(h.Commits) == 0 || h.Commits[0].Hash != r.Extra.Head:
-		return nil, i18n.T("历史还没读到当前的 HEAD")
-	}
-	k := -1
-	for i, c := range h.Commits {
-		if len(c.Parents) > 1 {
-			return nil, i18n.T("范围里有合并提交")
-		}
-		if c.Hash == cm.Hash {
-			k = i
-			break
-		}
-		if i+1 >= RebaseLimit {
-			return nil, i18n.Tf("一次最多 %d 个提交", RebaseLimit)
-		}
-		if len(c.Parents) == 0 || i+1 >= len(h.Commits) || c.Parents[0] != h.Commits[i+1].Hash {
-			return nil, i18n.T("这个提交不在当前分支上")
-		}
-	}
-	if k < 0 {
-		return nil, i18n.T("这个提交不在当前分支上")
-	}
-	return h.Commits[:k+1], ""
-}
-
 // RebaseTitle 是向导标签的名字。
 func RebaseTitle(r *Repo, n int) string {
 	return i18n.Tn("交互式变基 · %s · %d 个提交", r.Name, n)
@@ -96,23 +55,6 @@ func (a *App) OpenRebase(r *Repo, cm git.Commit) {
 	}
 	plan.Defaults()
 	a.RequestFocus(FocusEditor)
-}
-
-// RebaseCommit 是命令"交互式变基…"用的提交：当前仓库右栏历史里选中的那条。
-func (a *App) RebaseCommit() (*Repo, git.Commit, bool) {
-	r := a.Current()
-	if r == nil || a.W.Lay.HistAll {
-		return nil, git.Commit{}, false
-	}
-	rows := HistRows(r)
-	h := &r.Hist
-	if h.Sel < 0 || h.Sel >= len(rows) {
-		return nil, git.Commit{}, false
-	}
-	if row := rows[h.Sel]; row.CI >= 0 && row.CI < len(h.Commits) {
-		return r, h.Commits[row.CI], true
-	}
-	return nil, git.Commit{}, false
 }
 
 // canRebaseHere 是命令"交互式变基…"能不能用。

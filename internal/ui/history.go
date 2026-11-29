@@ -44,14 +44,14 @@ func rightBar(a *app.App, c *wui.Context) {
 	panelCard(c, wui.Column(c).Width(a.W.Lay.RightW).Shrink(0), func() {
 		t := c.Theme()
 		histHeader(a, c, r)
-		if a.Ws.LocalHistPath == "" {
+		if a.Ws.Hist.LocalPath == "" {
 			histSearch(a, c)
 			if r != nil && !a.W.Lay.HistAll {
 				histPills(a, c, r)
 			}
 		}
 		switch {
-		case a.Ws.LocalHistPath != "": // 本地历史的路径模式盖过下面几条提示
+		case a.Ws.Hist.LocalPath != "": // 本地历史的路径模式盖过下面几条提示
 			localPathView(a, c)
 		case r == nil && a.Ws.WsPath == "":
 			message(c, iconHistory, i18n.T("没有打开的工作区"), "", t.TextMuted)
@@ -93,7 +93,7 @@ func histHeader(a *app.App, c *wui.Context, r *app.Repo) {
 		if a.W.Lay.HistAll && a.AllLogLoading() || !a.W.Lay.HistAll && r != nil && r.Hist.Loading {
 			wui.Spinner(c)
 		}
-		find := wsOf(a).histFind || a.Ws.HistQuery != ""
+		find := wsOf(a).histFind || a.Ws.Hist.Query != ""
 		if histToggle(c, "find", iconSearch, i18n.T("搜索历史"), i18n.T("在历史里找提交信息、作者或哈希"), find) {
 			if find {
 				closeHistSearch(a)
@@ -131,10 +131,10 @@ func histTitle(a *app.App, c *wui.Context, r *app.Repo, avail float32) {
 		wui.Text(c, s).FontSize(sideSub).TextColor(t.TextMuted).SingleLine().Ellipsis("…").MinWidth(0).Shrink(2).Tooltip(tip)
 	}
 	switch {
-	case a.W.Lay.HistAll && a.Ws.LocalHistPath == "":
+	case a.W.Lay.HistAll && a.Ws.Hist.LocalPath == "":
 		wui.Icon(c, iconLayers).FontSize(iconRow).TextColor(t.TextMuted).Shrink(0)
 		name(i18n.T("全部仓库"))
-	case r == nil || a.Ws.LocalHistPath != "":
+	case r == nil || a.Ws.Hist.LocalPath != "":
 		name(i18n.T("历史"))
 	default:
 		name(r.Name)
@@ -168,7 +168,7 @@ func histFilter(a *app.App, c *wui.Context) {
 		tip string
 	}{
 		{a.W.Lay.HistBranches, i18n.T("所有分支：也列出其他本地分支、远程分支和标签上的提交（否则只当前分支）")},
-		{a.Ws.HistAgent, i18n.T("只看 agent 写的：正文里有编码 agent（Claude、Codex、Copilot、Gemini……）的 Co-Authored-By 的提交")},
+		{a.Ws.Hist.Agent, i18n.T("只看 agent 写的：正文里有编码 agent（Claude、Codex、Copilot、Gemini……）的 Co-Authored-By 的提交")},
 	} {
 		mark := "    "
 		if f.on {
@@ -176,7 +176,7 @@ func histFilter(a *app.App, c *wui.Context) {
 		}
 		tip = append(tip, mark+f.tip)
 	}
-	on := a.W.Lay.HistBranches || a.Ws.HistAgent
+	on := a.W.Lay.HistBranches || a.Ws.Hist.Agent
 	b := wui.Box(c.Key("filter")).Size(headToolSize, headToolSize).Label(i18n.T("筛选历史"))
 	tooltip(c, b, strings.Join(tip, "\n"))
 	fg := toolStyle(c, b, on, false)
@@ -185,7 +185,7 @@ func histFilter(a *app.App, c *wui.Context) {
 		if m.Item(i18n.T("所有分支")).Checked(a.W.Lay.HistBranches).Chosen() {
 			a.ToggleHistBranches()
 		}
-		if m.Item(i18n.T("只看 agent 写的")).Checked(a.Ws.HistAgent).Chosen() {
+		if m.Item(i18n.T("只看 agent 写的")).Checked(a.Ws.Hist.Agent).Chosen() {
 			a.ToggleHistAgent()
 		}
 	})
@@ -199,7 +199,7 @@ func closeHistSearch(a *app.App) {
 
 // histSearch 是头部下面展开的搜索框（点放大镜才有，有字时一直在）：Esc 收起，右边的 ? 是查询语法。
 func histSearch(a *app.App, c *wui.Context) {
-	if !wsOf(a).histFind && a.Ws.HistQuery == "" {
+	if !wsOf(a).histFind && a.Ws.Hist.Query == "" {
 		return
 	}
 	wui.Row(c).Padding(6, 8, 2, 8).Gap(6).AlignItems(wui.Center).Shrink(0).Children(func() {
@@ -1129,7 +1129,7 @@ func allHistory(a *app.App, c *wui.Context) {
 		switch {
 		case a.AllHistLoading() || a.AnyLoading():
 			wui.Spacer(c).Grow(1)
-		case strings.TrimSpace(a.Ws.HistQuery) != "" || a.Ws.HistAgent:
+		case strings.TrimSpace(a.Ws.Hist.Query) != "" || a.Ws.Hist.Agent:
 			message(c, iconHistory, i18n.T("没有对得上的提交"), "", t.TextMuted)
 		default:
 			message(c, iconHistory, i18n.T("还没有提交"), "", t.TextMuted)
@@ -1174,8 +1174,8 @@ func allHistory(a *app.App, c *wui.Context) {
 		a.ToggleAllCommit(rows[toggle])
 	}
 	if list.Submitted() {
-		if rows := a.AllHistRows(); a.Ws.HistAllSel >= 0 && a.Ws.HistAllSel < len(rows) {
-			switch row := rows[a.Ws.HistAllSel]; row.Kind {
+		if rows := a.AllHistRows(); a.Ws.Hist.AllSel >= 0 && a.Ws.Hist.AllSel < len(rows) {
+			switch row := rows[a.Ws.Hist.AllSel]; row.Kind {
 			case app.AllFile:
 				a.OpenDiff(row.Repo, row.Repo.Hist.FileAt(row.CI, row.File), true)
 			case app.AllCommit:

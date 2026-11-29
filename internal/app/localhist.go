@@ -111,8 +111,8 @@ func (a *App) localMoved(oldAbs, newAbs string, dir bool) {
 	if n, err := s.Move(oldAbs, newAbs, dir); err != nil {
 		log.Printf("本地历史：%s 改名成 %s（挪了 %d 个文件的）：%v", oldAbs, newAbs, n, err)
 	}
-	if a.Ws.LocalHistPath == oldAbs {
-		a.Ws.LocalHistPath = newAbs
+	if a.Ws.Hist.LocalPath == oldAbs {
+		a.Ws.Hist.LocalPath = newAbs
 	}
 	a.localChanged(newAbs)
 }
@@ -177,8 +177,8 @@ func (a *App) localChanged(abs string) {
 			a.loadLocal(r)
 		}
 	}
-	if a.Ws.LocalHistPath == abs {
-		a.Ws.LocalRows = a.LocalHist().Load(abs).Entries
+	if a.Ws.Hist.LocalPath == abs {
+		a.Ws.Hist.LocalRows = a.LocalHist().Load(abs).Entries
 	}
 }
 
@@ -211,8 +211,8 @@ func (a *App) readLocal(r *Repo) {
 
 // LocalAbs 是右栏现在看的本地历史是哪个文件：路径模式的，或文件历史的；都不是为空。
 func (a *App) LocalAbs(r *Repo) string {
-	if a.Ws.LocalHistPath != "" {
-		return a.Ws.LocalHistPath
+	if a.Ws.Hist.LocalPath != "" {
+		return a.Ws.Hist.LocalPath
 	}
 	if r != nil {
 		return r.Hist.localFor
@@ -228,21 +228,23 @@ func (a *App) ShowLocalHistory(abs string) {
 	}
 	abs = filepath.Clean(abs)
 	if r, rel := a.repoOfPath(abs); r != nil && !r.Plain && ChangedIn(r, rel) != '?' {
-		a.Ws.LocalHistPath = ""
+		a.Ws.Hist.LocalPath = ""
 		a.ShowFileHistory(r, rel, false)
 		return
 	}
-	a.Ws.LocalHistPath, a.Ws.LocalSel = abs, -1
-	a.Ws.LocalRows = nil
+	a.Ws.Hist.LocalPath, a.Ws.Hist.LocalSel = abs, -1
+	a.Ws.Hist.LocalRows = nil
 	if s := a.LocalHist(); s != nil {
-		a.Ws.LocalRows = s.Load(abs).Entries
+		a.Ws.Hist.LocalRows = s.Load(abs).Entries
 	}
 	a.W.Lay.RightBar = true
 	a.MarkDirty()
 }
 
 // ClearLocalPath 退出右栏的路径模式（胶囊上的 ×、切仓库）。
-func (a *App) ClearLocalPath() { a.Ws.LocalHistPath, a.Ws.LocalRows, a.Ws.LocalSel = "", nil, -1 }
+func (a *App) ClearLocalPath() {
+	a.Ws.Hist.LocalPath, a.Ws.Hist.LocalRows, a.Ws.Hist.LocalSel = "", nil, -1
+}
 
 func hasLocalHist(a *App) bool { return a.LocalHist() != nil }
 
@@ -414,14 +416,14 @@ func (a *App) ClearAllLocalHistory() {
 		if err := s.ClearAll(); err != nil {
 			a.Fail(i18n.T("没能清除"), err)
 		}
-		a.Ws.localUsage = localUsage{}
+		a.Ws.Hist.localUsage = localUsage{}
 		for _, r := range a.Ws.Repos {
 			if r.Hist.localFor != "" {
 				a.loadLocal(r)
 			}
 		}
-		if a.Ws.LocalHistPath != "" {
-			a.Ws.LocalRows = nil
+		if a.Ws.Hist.LocalPath != "" {
+			a.Ws.Hist.LocalRows = nil
 		}
 		a.Ws.Toast = i18n.T("已清除本地历史")
 	})
@@ -498,7 +500,7 @@ type localUsage struct {
 
 // LocalUsage 是本地历史占了多少、记了几个文件（设置页那行）；ok 为假是还没算出来（在后台算着）。
 func (a *App) LocalUsage() (bytes int64, files int, ok bool) {
-	u := &a.Ws.localUsage
+	u := &a.Ws.Hist.localUsage
 	if s := a.LocalHist(); s != nil && !u.running && time.Since(u.at) > 10*time.Second {
 		u.running = true
 		// 换了工作区：新的那份自己再算，这次的不往里写
@@ -508,7 +510,7 @@ func (a *App) LocalUsage() (bytes int64, files int, ok bool) {
 		}, func(got localUsage, err error) {
 			if err == nil {
 				got.at = time.Now()
-				a.Ws.localUsage = got
+				a.Ws.Hist.localUsage = got
 			}
 		})
 	}

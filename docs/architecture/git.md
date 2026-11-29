@@ -157,7 +157,7 @@ Besides the "Current repository" page, the right-panel history has an "All Repos
   different rates, so it only merges down to the time every repository has reached (the horizon); scrolling down calls
   `LoadMoreAllHistory`, which loads another page for the repositories that are behind.
 - At the top are the "Uncommitted changes" rows of repositories with changes, one row per repository.
-- The selection is `HistAllSel`.
+- The selection is `Workspace.Hist.AllSel`.
 - The All Repositories page draws no commit graph: each row has a repository dot on the left, and the repository name at
   the end of the row is a pill with a faint background of the same color (`repoChip`).
 

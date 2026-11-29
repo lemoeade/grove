@@ -80,7 +80,7 @@ func TestScreenshotGitPeek(t *testing.T) {
 	}
 	search := func(s string, want ...string) {
 		t.Helper()
-		a.Ws.HistQuery = s
+		uitest.SetHistQuery(a, s)
 		a.HistQueryChanged()
 		wait("搜 "+s, func() bool {
 			tt.Frame()

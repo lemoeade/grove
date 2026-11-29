@@ -24,32 +24,6 @@ func CurrentBranch(r *Repo) (b git.Branch, ok bool) {
 	return git.Branch{}, false
 }
 
-// inHead 是 hash 在 HEAD 往前的历史里：照右栏读进来的历史走父提交，读到的范围外的算不在。
-// 只看当前分支的历史时每一行都在；拣选这样的提交只会停在空提交上。
-func inHead(r *Repo, hash string) bool {
-	h := &r.Hist
-	if r.Extra.Head == "" || len(h.Commits) == 0 {
-		return false
-	}
-	at := make(map[string]int, len(h.Commits))
-	for i, c := range h.Commits {
-		at[c.Hash] = i
-	}
-	seen := map[string]bool{}
-	for todo := []string{r.Extra.Head}; len(todo) > 0; {
-		x := todo[len(todo)-1]
-		todo = todo[:len(todo)-1]
-		if x == hash {
-			return true
-		}
-		if i, ok := at[x]; ok && !seen[x] {
-			seen[x] = true
-			todo = append(todo, h.Commits[i].Parents...)
-		}
-	}
-	return false
-}
-
 // Merge 把分支 b 合并进当前分支（git merge b），不问：停在冲突上有横幅，合并的方式照用户的 git 配置。
 func (a *App) Merge(r *Repo, b git.Branch) {
 	if a.Blocked(MergeWhy(r, b)) {

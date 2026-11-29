@@ -166,21 +166,21 @@ func TestLocalHistoryRows(t *testing.T) {
 
 	// 跟踪的文件走文件历史；未跟踪的、仓库外的是路径模式
 	a.ShowLocalHistory(abs)
-	if a.Ws.LocalHistPath != "" || r.Hist.Path != "f.txt" {
-		t.Errorf("跟踪的文件：%q %q", a.Ws.LocalHistPath, r.Hist.Path)
+	if a.Ws.Hist.LocalPath != "" || r.Hist.Path != "f.txt" {
+		t.Errorf("跟踪的文件：%q %q", a.Ws.Hist.LocalPath, r.Hist.Path)
 	}
 	a.RefreshRepo(r, WhyManual)
 	wait("读状态", func() bool { return idle(r)() && ChangedIn(r, "u.txt") == '?' })
 	u := filepath.Join(r0.Root, "u.txt")
 	s.Record(u, []byte("未跟踪\n"), history.WhyDisk)
 	a.ShowLocalHistory(u)
-	if a.Ws.LocalHistPath != u || len(a.Ws.LocalRows) != 1 || !a.W.Lay.RightBar {
-		t.Errorf("未跟踪的：%q %d", a.Ws.LocalHistPath, len(a.Ws.LocalRows))
+	if a.Ws.Hist.LocalPath != u || len(a.Ws.Hist.LocalRows) != 1 || !a.W.Lay.RightBar {
+		t.Errorf("未跟踪的：%q %d", a.Ws.Hist.LocalPath, len(a.Ws.Hist.LocalRows))
 	}
 	out := filepath.Join(t.TempDir(), "out.txt")
 	a.ShowLocalHistory(out)
-	if a.Ws.LocalHistPath != out || len(a.Ws.LocalRows) != 0 {
-		t.Errorf("仓库外的：%q %d", a.Ws.LocalHistPath, len(a.Ws.LocalRows))
+	if a.Ws.Hist.LocalPath != out || len(a.Ws.Hist.LocalRows) != 0 {
+		t.Errorf("仓库外的：%q %d", a.Ws.Hist.LocalPath, len(a.Ws.Hist.LocalRows))
 	}
 
 	// 改名跟着挪（路径模式开着的也换过去）
@@ -190,14 +190,14 @@ func TestLocalHistoryRows(t *testing.T) {
 	}
 	v := filepath.Join(r0.Root, "v.txt")
 	es := s.Load(v).Entries
-	if len(s.Load(u).Entries) != 0 || len(es) != 2 || es[1].Why != history.WhyRename || es[1].From != u || a.Ws.LocalHistPath != v {
-		t.Fatalf("改名后 %+v，路径模式 %q", es, a.Ws.LocalHistPath)
+	if len(s.Load(u).Entries) != 0 || len(es) != 2 || es[1].Why != history.WhyRename || es[1].From != u || a.Ws.Hist.LocalPath != v {
+		t.Fatalf("改名后 %+v，路径模式 %q", es, a.Ws.Hist.LocalPath)
 	}
 	if LocalTitle(es[1]) != "改名自 u.txt" {
 		t.Errorf("改名条的标题 %q", LocalTitle(es[1]))
 	}
 	a.ShowFileHistory(r, "f.txt", false)
-	if a.Ws.LocalHistPath != "" {
+	if a.Ws.Hist.LocalPath != "" {
 		t.Error("看文件历史时路径模式没退出")
 	}
 	wait("空闲", func() bool { return idle(r)() && !r.Hist.Loading })

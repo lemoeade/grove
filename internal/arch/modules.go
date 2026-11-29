@@ -22,6 +22,8 @@ var AppModules = []AppModule{
 		"symindex.go", "wordcomplete.go", "snippets.go", "lspcommands.go"}, []string{"lspState"}},
 	{"search", []string{"search.go", "searchdoc.go", "searchfollow.go", "replace.go", "replacepreview.go", "replaceundo.go",
 		"searchcommands.go"}, []string{"SearchState"}},
+	{"history", []string{"history.go", "histfilter.go", "histquery.go", "histref.go", "localhist.go", "compare.go", "blame.go", "histcommands.go"},
+		[]string{"HistPanel", "History"}},
 }
 
 // moduleOfState 是状态类型 name 属于哪个模块（nil 为不是模块的状态）。

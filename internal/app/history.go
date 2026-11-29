@@ -19,6 +19,51 @@ import (
 // 点文件在主区开 Diff 标签。"当前仓库"视图第一行固定是"未提交的改动"；"所有仓库"视图把
 // 各仓库读到的提交按时间合并成一列，上面一段是有改动的仓库各一行。
 
+// HistPanel 是右栏历史在窗口一级的状态（各仓库自己的在 Repo.Hist）：搜索框（不记；所有分支的开关在设置里）、
+// "所有仓库"视图的选中，和本地历史的路径模式（localhist.go：仓库外、普通文件夹里、未跟踪的文件"查看本地历史"时，
+// 窗口级，不按仓库）。
+type HistPanel struct {
+	Query  string
+	Agent  bool     // 只看 agent 写的提交（头部的四角星开关），见 ToggleHistAgent
+	typing debounce // 搜索框停手之后重读
+	AllSel int      // "所有仓库"视图里选中的行，-1 为无
+
+	LocalPath  string
+	LocalRows  []history.Entry // LocalPath 的条目（旧的在前，界面倒着列）
+	LocalSel   int             // 选中的行（倒序后的下标），-1 为无
+	localUsage localUsage      // 设置页那行的占用（后台算）
+}
+
+func (h *HistPanel) init()  { h.AllSel, h.LocalSel = -1, -1 }
+func (h *HistPanel) close() { h.typing.stop() }
+
+// allSelRef、localSelRef、queryRef 是给界面绑定的（ListSel、HistQueryInput）。
+func (h *HistPanel) allSelRef() *int   { return &h.AllSel }
+func (h *HistPanel) localSelRef() *int { return &h.LocalSel }
+func (h *HistPanel) queryRef() *string { return &h.Query }
+
+// active 是这个仓库的历史读过或在读（刷新时要跟着重读）。
+func (h *History) active() bool { return h.Loaded || h.Loading }
+
+// reset 是仓库换了（重新打开、换成普通文件夹）：清掉读好的历史和选中，留着文件历史的路径；在读的那次作废。
+func (h *History) reset() {
+	*h = History{Sel: -1, PrevSel: -1, Path: h.Path, PathDir: h.PathDir, gen: h.gen}
+	h.gen.Cancel()
+}
+
+// selRef 是历史列表选中行的绑定（ListSel）。
+func (h *History) selRef() *int { return &h.Sel }
+
+// withPrefix 是读到的 HEAD 往前的提交里哈希以 short 开头的那个。
+func (h *History) withPrefix(short string) (string, bool) {
+	for _, c := range h.Commits {
+		if strings.HasPrefix(c.Hash, short) {
+			return c.Hash, true
+		}
+	}
+	return "", false
+}
+
 // History 是一个仓库的提交历史。
 type History struct {
 	Commits []git.Commit
@@ -239,7 +284,7 @@ func (a *App) LoadHistory(r *Repo, reset bool) {
 	if !reset {
 		skip = h.read
 	}
-	agent := a.Ws.HistAgent
+	agent := a.Ws.Hist.Agent
 	ci, file := histKey(r)
 	var selHash, selPath string
 	var selLocal int64 // 选着的本地历史那条的 T
@@ -253,7 +298,7 @@ func (a *App) LoadHistory(r *Repo, reset bool) {
 		}
 	}
 	q, hq := a.logQuery(r)
-	raw := strings.TrimSpace(a.Ws.HistQuery)
+	raw := strings.TrimSpace(a.Ws.Hist.Query)
 	a.readyAsk(r, readyHist)
 	t0 := time.Now()
 	core.Go(repoScope(a, r), func(ctx context.Context) (histPage, error) {
@@ -684,7 +729,7 @@ func (a *App) ToggleAllCommit(row AllHistRow) {
 	}
 	a.UseRepo(row.Repo)
 	a.ToggleCommit(row.Repo, row.CI)
-	a.Ws.HistAllSel = slices.IndexFunc(a.AllHistRows(), func(x AllHistRow) bool {
+	a.Ws.Hist.AllSel = slices.IndexFunc(a.AllHistRows(), func(x AllHistRow) bool {
 		return x.Kind == AllCommit && x.Repo == row.Repo && x.CI == row.CI
 	})
 }
@@ -708,10 +753,10 @@ func (a *App) LoadMoreAllHistory() {
 // 点到提交或文件时当前仓库切到它的仓库。
 func (a *App) OnAllHistSelected() {
 	rows := a.AllHistRows()
-	if a.Ws.HistAllSel < 0 || a.Ws.HistAllSel >= len(rows) {
+	if a.Ws.Hist.AllSel < 0 || a.Ws.Hist.AllSel >= len(rows) {
 		return
 	}
-	row := rows[a.Ws.HistAllSel]
+	row := rows[a.Ws.Hist.AllSel]
 	r := row.Repo
 	switch row.Kind {
 	case AllDirty:

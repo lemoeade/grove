@@ -271,3 +271,12 @@ func TermSel(r *app.Repo) int { return r.Term.Sel }
 
 // TermRename 是正在改名的终端标签（nil 为没有）。
 func TermRename(a *app.App) *app.TermRename { return a.Ws.Term.Rename }
+
+// HistQuery 是右栏历史搜索框里的字。
+func HistQuery(a *app.App) string { return a.Ws.Hist.Query }
+
+// SetHistQuery 直接换掉右栏历史搜索框里的字（不经过停手计时，截图用）。
+func SetHistQuery(a *app.App, q string) { a.Ws.Hist.Query = q }
+
+// SetHistAllSel 选中"所有仓库"视图里的第 i 行。
+func SetHistAllSel(a *app.App, i int) { a.Ws.Hist.AllSel = i }
