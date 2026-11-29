@@ -3,6 +3,7 @@ package app
 import (
 	"slices"
 
+	"github.com/lemoeade/grove/internal/app/core"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/watch"
 )
@@ -53,7 +54,7 @@ func (a *App) syncWtWatch(r *Repo) {
 		e := &wtWatcher{}
 		r.wtWatch[p] = e
 		up := a.Update
-		go func() {
+		core.Spawn(func() {
 			onChange := func(watch.Change) {
 				up(func() {
 					if !e.stop {
@@ -76,12 +77,12 @@ func (a *App) syncWtWatch(r *Repo) {
 						a.Log(r, i18n.T("工作树的监听停了"), p+"\n"+err.Error(), false)
 					}
 				case e.stop:
-					go w.Close()
+					core.Spawn(func() { w.Close() })
 				default:
 					e.w = w
 				}
 			})
-		}()
+		})
 	}
 }
 
@@ -96,7 +97,8 @@ func (a *App) wtReposChanged() {
 func (e *wtWatcher) close() {
 	e.stop = true
 	if e.w != nil {
-		go e.w.Close()
+		w := e.w
+		core.Spawn(func() { w.Close() })
 		e.w = nil
 	}
 }
@@ -132,14 +134,14 @@ func (a *App) reloadWtInfo(r *Repo, path string) {
 		return
 	}
 	w, gen, base, ctx, up := r.Worktrees[i], r.wtGen, wtBase(r), r.ctx, a.Update
-	go func() {
+	core.Spawn(func() {
 		info := wtInfo(ctx, r.Root, base, w.Worktree)
 		up(func() {
 			if r.wtGen == gen && !r.gone() && r.WtInfo != nil {
 				r.WtInfo[w.Path] = info
 			}
 		})
-	}()
+	})
 }
 
 // wtTouched 是工作区里打开着的仓库 o 的监听报了文件变化：o 要是别的仓库"工作树"块（算着状态）里的一条，

@@ -31,6 +31,8 @@ type Metric struct {
 // Metrics 是全部指标，顺序就是报告里的顺序。名字一旦进了 baseline.json 就别改。
 var Metrics = []Metric{
 	{"fields/app.App", "App 的字段数（嵌入算一个）", fieldsOf("internal/app", "App")},
+	{"fields/app.Window", "Window（跟着窗口走的那部分 App）的字段数", fieldsOf("internal/app", "Window")},
+	{"fields/app.Workspace", "Workspace（跟着工作区走的那部分 App）的字段数", fieldsOf("internal/app", "Workspace")},
 	{"fields/app.Repo", "Repo 的字段数", fieldsOf("internal/app", "Repo")},
 	{"fields/docs.Doc", "docs.Doc 的字段数", fieldsOf("internal/docs", "Doc")},
 	{"fields/ged.Diff", "ged.Diff 的字段数", fieldsOf("internal/ged", "Diff")},

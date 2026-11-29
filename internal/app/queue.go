@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/lemoeade/grove/internal/app/core"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
 )
@@ -65,7 +66,7 @@ func (a *App) nextOp(r *Repo) {
 	up := a.Update
 	o.ask = a.askRegister(r, r.Name, up)
 	env := append(askEnv(o.ask), o.env...) // 交互式变基的 GIT_SEQUENCE_EDITOR 之类接在后面
-	go func() {
+	core.Spawn(func() {
 		out, err := git.RunOpKeep(ctx, r.Root, o.input, env, o.ask.keep, o.args...)
 		cancel()
 		var locks []string
@@ -76,7 +77,7 @@ func (a *App) nextOp(r *Repo) {
 			a.askDone(o.ask)
 			a.opDone(r, o, out, err, locks)
 		})
-	}()
+	})
 }
 
 // opDone 是一条命令跑完（主线程）：记输出、出提示，重读状态，跑下一条。

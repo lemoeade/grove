@@ -7,6 +7,7 @@ import (
 
 	"github.com/egoist/mygo/ui/editor"
 
+	"github.com/lemoeade/grove/internal/app/core"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/lsp"
@@ -87,7 +88,7 @@ func (a *App) RenameSymbol(d *docs.Doc) {
 	a.lsps.edit.seq++
 	seq := a.lsps.edit.seq
 	timeout := LSPTimeout
-	go func() {
+	core.Spawn(func() {
 		var pr lsp.PrepareRename
 		err := lsp.ErrUnsupported
 		if prep {
@@ -120,7 +121,7 @@ func (a *App) RenameSymbol(d *docs.Doc) {
 			}
 			a.askRename(&renameAsk{d: d, buf: buf, gen: dgen, ver: doc.Version, off: off, old: word, srv: name})
 		})
-	}()
+	})
 }
 
 // lspErrText 是给用户看的请求错误：超时说超时。
@@ -188,7 +189,7 @@ func (a *App) acceptRename(ask *renameAsk, name string) {
 	title := i18n.Tf("重命名 %s → %s", ask.old, name)
 	timeout := LSPEditTimeout
 	off := ask.off
-	go func() {
+	core.Spawn(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		we, err := srv.Rename(ctx, doc, off, name)
 		cancel()
@@ -202,5 +203,5 @@ func (a *App) acceptRename(ask *renameAsk, name string) {
 			}
 			a.applyWorkspaceEdit(we, editOpts{title: title}) // 版本不对的（等的时候改了）在核对里拒绝
 		})
-	}()
+	})
 }

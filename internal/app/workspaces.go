@@ -8,6 +8,7 @@ import (
 
 	"github.com/egoist/mygo"
 
+	"github.com/lemoeade/grove/internal/app/core"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/workspace"
@@ -179,7 +180,7 @@ func (a *App) chooseWorkspace(opts mygo.OpenDialogOptions, newWin bool) {
 		opts.DefaultPath, _ = os.UserHomeDir()
 	}
 	up, open := a.Update, a.OpenDialog
-	go func() {
+	core.Spawn(func() {
 		paths, err := open(opts)
 		if err != nil || len(paths) == 0 {
 			return
@@ -191,7 +192,7 @@ func (a *App) chooseWorkspace(opts mygo.OpenDialogOptions, newWin bool) {
 				a.OpenWorkspace(paths[0])
 			}
 		})
-	}()
+	})
 }
 
 // OpenWorkspace 换到工作区 p（.code-workspace 或目录）：先问该问的（RequestLeave），再关掉现在的、打开 p。
@@ -408,7 +409,7 @@ func (a *App) writesStopped() {
 }
 
 // switchTo 换到工作区 p（问完之后）：存下现在的会话，关掉终端、文件监听、还在跑的 git 命令和所有标签，
-// 按 p 和它上次的会话重新建应用的状态。跟着窗口和进程走的（窗口、设置、输出栏、命令面板的历史）留着。
+// 按 p 和它上次的会话建新的 Workspace 换上。Window（窗口、输出栏……）和命令面板的历史留着。
 func (a *App) switchTo(p string, roots []string) {
 	a.NoteTermDirs()
 	a.SaveState()
@@ -416,7 +417,6 @@ func (a *App) switchTo(p string, roots []string) {
 	for _, d := range a.AllDocs() {
 		d.Gen++ // 还在后台读的结果作废
 	}
-	a.histTyping.stop()
 	st := a.St
 	st.Sessions = a.store().State().Sessions // 别的窗口存过的会话也在里面
 	// 新的应用不在禅模式：没记过布局的工作区接着用进禅模式之前的三个面板
@@ -426,24 +426,12 @@ func (a *App) switchTo(p string, roots []string) {
 	if a.WsPath != "" {
 		st.Added, st.Hidden = nil, nil // 现在这个工作区的已经存进它的会话（空工作区没有会话，老版本顶层的归给下一个）
 	}
-	n := newApp(p, roots, st)
-	n.Win, n.Update, n.HasMenu, n.StateDir = a.Win, a.Update, a.HasMenu, a.StateDir
-	n.Rend, n.RenderOpen, n.SettingsWin = a.Rend, a.RenderOpen, a.SettingsWin // 设置窗口跟着进程走、换工作区不关：导出 / 导入的面板还挂在它上面
-	n.Windows, n.Slot, n.LastBar, n.ownStore = a.Windows, a.Slot, a.LastBar, a.ownStore
-	n.Trash, n.OpenURL, n.ShowPath, n.InFinder, n.OpenDialog, n.SaveDialog = a.Trash, a.OpenURL, a.ShowPath, a.InFinder, a.OpenDialog, a.SaveDialog
-	n.Preview = a.Preview
-	n.OnSettings, n.OpenSettings, n.OpenAbout = a.OnSettings, a.OpenSettings, a.OpenAbout
-	n.LogDir, n.LastCrash = a.LogDir, a.LastCrash
-	n.Output, n.OutList, n.BottomTab = a.Output, a.OutList, a.BottomTab
+	n := newApp(p, roots, st, a.Window)
 	n.Palette.History = a.Palette.History
-	n.AlertOpen, n.AlertErr, n.AlertTitle, n.AlertMsg, n.AlertDetail = a.AlertOpen, a.AlertErr, a.AlertTitle, a.AlertMsg, a.AlertDetail // 取消后留下锁文件的提示
-	// 旧的后台回调靠这几个计数认出自己过期了
+	// 旧的后台回调经 a 读这两个计数认出自己过期了（停手计时器在 Close 里停了，回调读的是旧 Workspace 里的 tick）
 	n.lsps.own, n.lsps.gen = a.lsps.own, a.lsps.gen+1 // Manager 留着（Close 里已经退订），旧的语言服务器回调认 gen 作废
-	n.Search.gen, n.Search.typing.tick, n.histTyping.tick, n.excludeWait.tick, n.paneSeq = a.Search.gen+1, a.Search.typing.tick+1, a.histTyping.tick+1, a.excludeWait.tick+1, a.paneSeq
-	*a = *n
-	for _, r := range a.Repos {
-		r.set = &a.St.Settings // newRepo 给的是 n 的设置，n 拷进 a 之后要指到 a 的
-	}
+	n.Search.gen, n.paneSeq = a.Search.gen+1, a.paneSeq
+	a.Workspace = n.Workspace // Window（窗口、设置窗口、系统接口、输出栏、取消后留下锁文件的提示）留着
 	if a.Win != nil {
 		a.Win.SetTitle(a.Title())
 	}

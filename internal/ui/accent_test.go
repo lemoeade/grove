@@ -16,56 +16,57 @@ import (
 // 强调色：跟随系统时主题不动（Grove 风格；VS Code 风格另换字色、线色），默认（存成 ""）是 VS Code 蓝；选了的那个浅色、深色主题各换一套，悬停 / 按下往黑（深色往白）调，
 // 石墨在深色主题里的字是深的，高对比度时焦点环还是不透明。
 func TestApplyAccent(t *testing.T) {
-	a := &app.App{}
-	a.St.Settings.Look = "grove"
+	a := app.Blank()
+	set := &a.St.Settings
+	set.Look = "grove"
 	defer vsLook.Store(true)
 	base := func(dark bool) wui.Theme {
 		th := wui.Theme{Dark: dark, Accent: wui.Hex("#0a84ff"), AccentText: wui.Hex("#ffffff"), Focus: wui.Hex("#0a84ff").Alpha(0.55)}
 		return th
 	}
 	for _, v := range []string{"system", "nope"} {
-		a.St.Settings.Accent = v
+		set.Accent = v
 		th := base(false)
 		applyAccent(a, &th)
 		if th != base(false) {
 			t.Errorf("强调色 %q 不该改主题：%+v", v, th)
 		}
 	}
-	a.St.Settings.Accent = ""
+	set.Accent = ""
 	def := base(false)
 	applyAccent(a, &def)
-	a.St.Settings.Accent = workspace.DefaultAccent
+	set.Accent = workspace.DefaultAccent
 	th := base(false)
 	applyAccent(a, &th)
 	if def.Accent != wui.Hex("#333333") || def.AccentText != wui.Hex("#ffffff") || th != def {
 		t.Errorf("默认的强调色该是黑：%v，选了黑 %v", def.Accent, th.Accent)
 	}
-	a.St.Settings.Accent = "blue"
+	set.Accent = "blue"
 	th = base(false)
 	applyAccent(a, &th)
 	if th.Accent != wui.Hex("#0069CC") {
 		t.Errorf("蓝：%v", th.Accent)
 	}
-	a.St.Settings.Accent = "blue"
+	set.Accent = "blue"
 	th = base(true)
 	applyAccent(a, &th)
 	if th.Accent != wui.Hex("#297AA0") || th.AccentText != wui.Hex("#ffffff") {
 		t.Errorf("深色蓝：%v，字 %v", th.Accent, th.AccentText)
 	}
-	a.St.Settings.Accent = ""
+	set.Accent = ""
 	def = base(true)
 	applyAccent(a, &def)
 	if def.Accent != wui.Hex("#5C5C61") || def.AccentText != wui.Hex("#ffffff") {
 		t.Errorf("深色黑：%v，字 %v", def.Accent, def.AccentText)
 	}
-	a.St.Settings.Accent = "forest"
+	set.Accent = "forest"
 	def = base(true)
 	applyAccent(a, &def)
 	if def.Accent != wui.Hex("#5DBB8C") || def.AccentText != wui.Hex("#0E1A14") {
 		t.Errorf("深色森绿：%v，字 %v", def.Accent, def.AccentText)
 	}
 
-	a.St.Settings.Accent = "teal"
+	set.Accent = "teal"
 	th = base(false)
 	applyAccent(a, &th)
 	teal := wui.Hex("#2E8B78")
@@ -88,7 +89,7 @@ func TestApplyAccent(t *testing.T) {
 		t.Errorf("深色青绿：%v / %v / %v", th.Accent, th.AccentHover, th.Selection)
 	}
 
-	a.St.Settings.Accent = "graphite"
+	set.Accent = "graphite"
 	th = base(true)
 	applyAccent(a, &th)
 	if th.Accent != wui.Hex("#9A9CA3") || th.AccentText != wui.Hex("#18181B") {
@@ -254,7 +255,7 @@ func TestSelectedRowLook(t *testing.T) {
 // lightTheme 是默认设置下应用实际画的浅色主题：mygo 的浅色主题套上默认的强调色（森绿，不是 mygo 跟的系统色）。
 func lightTheme() *wui.Theme {
 	th := wui.LightTheme()
-	applyAccent(&app.App{}, th)
+	applyAccent(app.Blank(), th)
 	return th
 }
 

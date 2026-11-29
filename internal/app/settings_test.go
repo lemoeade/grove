@@ -69,7 +69,7 @@ func TestSettingsApplyAndPersist(t *testing.T) {
 
 // 终端的字体和配色：没设跟编辑器 / 跟外观，设了用设的；shell 和回滚大小进新终端的选项。
 func TestTermSettings(t *testing.T) {
-	a := &App{}
+	a := Blank()
 	a.St.Settings.EditorFont = "Menlo"
 	if f := a.TermFont(); f.Family != "Menlo" || f.Size != 12.5 {
 		t.Fatalf("默认终端字体 %+v", f)

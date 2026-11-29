@@ -14,6 +14,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/lemoeade/grove/internal/app/core"
 	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/i18n"
 )
@@ -371,7 +372,7 @@ func (a *App) DropFiles(paths []string, r *Repo, dir string) {
 func (a *App) copyAll(r *Repo, srcs []string, dir string, dup bool) {
 	root := r.Root
 	up := a.Update
-	go func() {
+	core.Spawn(func() {
 		var done []string
 		var isDir []bool
 		var err error
@@ -403,7 +404,7 @@ func (a *App) copyAll(r *Repo, srcs []string, dir string, dup bool) {
 			a.pushUndo(FileOp{Repo: r, Kind: OpCreate, To: done, Label: copyLabel(srcs[:len(done)], dir)})
 			a.landed(r, dir, done)
 		})
-	}()
+	})
 }
 
 // copyIn 把 src 复制成 dst（dst 不能已经有）：文件按内容复制、保留权限位；符号链接复制成一样的链接

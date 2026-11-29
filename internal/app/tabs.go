@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui/editor"
 
+	"github.com/lemoeade/grove/internal/app/core"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
@@ -352,7 +353,7 @@ func (a *App) readDoc(d *docs.Doc, fresh bool) {
 	}
 	switch d.Kind {
 	case docs.File:
-		go func() {
+		core.Spawn(func() {
 			var l docs.Loaded
 			if hex { // 十六进制视图：只读前 HexMax 字节
 				l = docs.ReadHexFile(abs)
@@ -365,9 +366,9 @@ func (a *App) readDoc(d *docs.Doc, fresh bool) {
 				}
 			})
 			base(&l)
-		}()
+		})
 	case docs.Version:
-		go func() {
+		core.Spawn(func() {
 			var l docs.Loaded
 			if hex {
 				l = docs.ReadHexVersion(root, ch)
@@ -376,16 +377,16 @@ func (a *App) readDoc(d *docs.Doc, fresh bool) {
 			}
 			hand(func() { d.ApplyVersion(gen, l) })
 			base(&l)
-		}()
+		})
 	case docs.Compare:
 		right, clip, snap := d.Right, d.RightText, d.Snapshot != 0
-		go func() {
+		core.Spawn(func() {
 			dc, err := docs.ReadCompare(abs, right, clip)
 			if snap {
 				dc.OldName = right // 本地历史的内容文件没有扩展名：语言按工作区的文件认
 			}
 			hand(func() { d.ApplyDiff(gen, dc, err, a.St.FullDiff) })
-		}()
+		})
 	case docs.Diff:
 		ctx := context.Background()
 		if r := a.RepoFor(root); r != nil {
@@ -395,7 +396,7 @@ func (a *App) readDoc(d *docs.Doc, fresh bool) {
 		if docs.IsImage(ch.Path) {
 			limit = docs.MaxEditBytes // 图片并排看两边，每边到 8 MB
 		}
-		go func() {
+		core.Spawn(func() {
 			dc, err := git.LoadDiffContentMax(ctx, root, ch, limit)
 			var gone string
 			if err != nil && ch.Kind == git.InCommit {
@@ -408,7 +409,7 @@ func (a *App) readDoc(d *docs.Doc, fresh bool) {
 					d.Gone = gone != ""
 				}
 			})
-		}()
+		})
 	}
 	if got != nil && (d.Kind == docs.File || d.Kind == docs.Version || d.Kind == docs.Compare || d.Kind == docs.Diff) {
 		t := time.NewTimer(quickLoad)
@@ -740,7 +741,7 @@ func (a *App) ChooseFiles() {
 		dir = r.Root
 	}
 	up, win, open := a.Update, a.Win, a.OpenDialog
-	go func() {
+	core.Spawn(func() {
 		paths, err := open(mygo.OpenDialogOptions{
 			Parent:      win,
 			Title:       i18n.T("打开文件"),
@@ -756,7 +757,7 @@ func (a *App) ChooseFiles() {
 				a.OpenPath(p)
 			}
 		})
-	}()
+	})
 }
 
 // ToggleLayout 在并排和统一 diff 之间切换（⌥⌘L），所有 Diff 标签都跟着。
@@ -825,7 +826,7 @@ func (a *App) syncFile(r *Repo, d *docs.Doc) {
 	mtime, size0, sum, big, enc := d.Mtime, d.Size, d.BaseSum, d.Big, d.Enc
 	noBase := big || d.Hex // 十六进制的不和 HEAD 对比
 	up := a.Update
-	go func() {
+	core.Spawn(func() {
 		mt, size, err := docs.Stat(abs)
 		if err != nil {
 			return
@@ -862,7 +863,7 @@ func (a *App) syncFile(r *Repo, d *docs.Doc) {
 			}
 			a.relink(d)
 		})
-	}()
+	})
 }
 
 // loadingDelay 是标签读了多久还没读完才画"读取中…"（Doc.SlowLoad）：读得快的（绝大多数）不闪转圈。

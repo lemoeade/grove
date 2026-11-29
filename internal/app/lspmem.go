@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/lemoeade/grove/internal/app/core"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/workspace"
 )
@@ -115,7 +116,7 @@ func (a *App) LSPMemory(redraw func()) map[string]LSPMem {
 	if len(all) > 0 && time.Since(m.at) >= LSPMemEvery && !m.asking {
 		m.asking = true
 		sample := LSPSampleMem
-		go func() {
+		core.Spawn(func() {
 			by := sample(all)
 			m.Lock()
 			m.by, m.at, m.asking = by, time.Now(), false
@@ -124,7 +125,7 @@ func (a *App) LSPMemory(redraw func()) map[string]LSPMem {
 				redraw()
 				time.AfterFunc(LSPMemEvery, redraw) // 到时候页面还画着就再量一次；关了就不再调 LSPMemory，到此为止
 			}
-		}()
+		})
 	}
 	out := map[string]LSPMem{}
 	for name, ps := range pids {

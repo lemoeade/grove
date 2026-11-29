@@ -29,18 +29,22 @@ focus". If two are set in the same frame, the widget drawn later gets the keyboa
 
 #### Switching workspaces
 
-Switching workspaces (`switchTo`, `app/workspaces.go`) rewrites all of `*a`. So a background task saves `up := a.Update` before it
-starts, applies its result through `up`, and checks that the original repository still exists (compare repository pointers; for
-documents compare `docs.Doc.Gen`: `switchTo` does `Gen++` on every open document).
+`App` is two embedded parts, `type App struct{ *Window; *Workspace }`, and their fields are promoted (`a.Repos` is
+`a.Workspace.Repos`). Switching workspaces (`switchTo`, `app/workspaces.go`) closes the old workspace (terminals, watchers,
+running git commands, debounce timers), builds a new `Workspace` with `newApp` in the same `Window` and swaps the pointer.
 
-Fields that belong to the window and are not reset with the workspace (the ones `switchTo` in `workspaces.go` copies back):
-
-- The window itself: `Win`, `Update`, `HasMenu`, `StateDir`, `Windows`, `Slot`, `ownStore`, `LastBar`
-- Renderer: `Rend`, `RenderOpen`
-- Settings / About windows and menu callbacks: `SettingsWin`, `OnSettings`, `OpenSettings`, `OpenAbout`, `OnRecent`, `OnClearRecent`
-- System hooks that tests replace: `Trash`, `OpenURL`, `ShowPath`, `InFinder`, `OpenDialog`, `SaveDialog`, `Preview`
-- Logs: `LogDir`, `LastCrash`; the output panel: `Output`, `OutList`, `BottomTab`
-- The command palette history `Palette.History`, and alerts not yet handled (`Alert*`)
+- `Window` holds what belongs to the window and survives the switch: the window itself (`Win`, `Update`, `HasMenu`,
+  `StateDir`, `Windows`, `Slot`, `ownStore`, `LastBar`), the renderer (`Rend`, `RenderOpen`), the settings / About windows and
+  their callbacks, the system hooks tests replace (`Trash`, `OpenURL`, `ShowPath`, `InFinder`, `OpenDialog`, `SaveDialog`,
+  `Preview`, `clock`, `fgJobs`), logs (`LogDir`, `LastCrash`), the output panel (`Output`, `OutList`, `BottomTab`) and alerts
+  not yet handled (`Alert*`). A new per-window field goes here.
+- Everything else is in `Workspace` and starts fresh. `switchTo` still carries the command palette history
+  (`Palette.History`) and two generation counters (`lsps.gen`, `Search.gen`) that stale background callbacks read through `a`.
+- A background task saves `up := a.Update` before it starts, applies its result through `up`, and checks that the original
+  repository still exists (compare repository pointers; for documents compare `docs.Doc.Gen`: `switchTo` does `Gen++` on
+  every open document).
+- `app.Blank()` is an `App` with an empty `Window` and `Workspace`, for tests that only need settings or the command table
+  (a bare `&app.App{}` has nil parts).
 
 ### Command registry
 

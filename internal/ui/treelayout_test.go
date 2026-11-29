@@ -35,7 +35,8 @@ func TestStickyLayersGeometry(t *testing.T) {
 	}
 	const rootH, rowH = 26, 22
 	box := wui.Rect{X: 0, Y: 100, W: 270, H: 300}
-	a := &app.App{TreeRootH: rootH, TreeRowH: rowH, TreeSpans: map[int]wui.Rect{}}
+	a := app.Blank()
+	a.TreeRootH, a.TreeRowH, a.TreeSpans = rootH, rowH, map[int]wui.Rect{}
 	name := func(i int) string {
 		if rows[i].Root {
 			return "deep"

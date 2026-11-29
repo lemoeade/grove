@@ -8,7 +8,7 @@ import "time"
 
 // debounce 是停手 d 之后在主线程上做一次：每次 kick 都重新计时；stop（下一次 kick 也会先 stop）作废
 // 还没做的那次——定时器已经到点、回调已经排进主线程的也不做（按 tick 认）。零值可用。
-// 回调里经指针读 tick：换工作区重写 *a 时新的 App 要接着旧的 tick 往上数（见 switchTo），旧回调才认得出自己过期了。
+// 回调里经指针读 tick：换工作区时旧 Workspace 的计时器在 Close 里 stop，新的 Workspace 有自己的 tick。
 type debounce struct {
 	timer *time.Timer
 	tick  int

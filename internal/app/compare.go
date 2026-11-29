@@ -3,6 +3,7 @@ package app
 import (
 	"github.com/egoist/mygo/ui"
 
+	"github.com/lemoeade/grove/internal/app/core"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
 )
@@ -38,7 +39,7 @@ func (a *App) CompareCommits(r *Repo, from, to git.Commit) {
 	keepHistSel(r, func() { h.Compare = cp })
 	a.HistList.ScrollTo(1, ui.Start)
 	up := a.Update
-	go func() {
+	core.Spawn(func() {
 		fs, err := git.DiffFiles(r.ctx, r.Root, from.Hash, to.Hash)
 		up(func() {
 			if h.Compare != cp || r.gone() { // 读的时候清掉了、又比了别的
@@ -51,7 +52,7 @@ func (a *App) CompareCommits(r *Repo, from, to git.Commit) {
 			}
 			keepHistSel(r, func() { cp.Files, cp.Loading = fs, false })
 		})
-	}()
+	})
 }
 
 // ToggleCompare 展开 / 收起比较段的文件（点它的标题、回车）。

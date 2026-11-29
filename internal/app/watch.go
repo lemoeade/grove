@@ -5,6 +5,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/lemoeade/grove/internal/app/core"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
@@ -78,10 +79,10 @@ func (a *App) RefreshRepo(r *Repo, why string) {
 	up := a.Update
 	oldStamp := r.taskStamp
 	t0 := time.Now()
-	go func() {
+	core.Spawn(func() {
 		done := make(chan struct{})
 		if inc != nil {
-			go func() { inc.run(r.ctx, r.Root); close(done) }()
+			core.Spawn(func() { inc.run(r.ctx, r.Root); close(done) })
 		} else {
 			close(done)
 		}
@@ -98,7 +99,8 @@ func (a *App) RefreshRepo(r *Repo, why string) {
 		var dirs chan dirLists // 有未跟踪目录时另外列里面的文件，和下面几样一起跑
 		if err == nil && !plain && st.HasDirs() {
 			dirs = make(chan dirLists, 1)
-			go func(st git.Status) { dirs <- listDirs(r, st) }(st)
+			st := st
+			core.Spawn(func() { dirs <- listDirs(r, st) })
 		}
 		var bs []git.Branch
 		var tags []git.Tag
@@ -184,7 +186,7 @@ func (a *App) RefreshRepo(r *Repo, why string) {
 				a.readyStatus(r, took)
 			}
 		})
-	}()
+	})
 	if !filesOnly(why) && (r.Hist.Loaded || r.Hist.Loading) {
 		a.LoadHistory(r, true)
 	}
@@ -244,7 +246,7 @@ func (a *App) watchRepo(r *Repo) {
 	}
 	r.watching, r.WatchErr = true, nil
 	up := a.Update
-	go func() {
+	core.Spawn(func() {
 		onChange := func(c watch.Change) {
 			up(func() {
 				if r.watcher != nil {
@@ -269,7 +271,7 @@ func (a *App) watchRepo(r *Repo) {
 				r.watcher = w
 			}
 		})
-	}()
+	})
 }
 
 // watchChanged 是监听报来一批合并过的变化：记下文件树要看的地方，重读。
@@ -293,7 +295,8 @@ func (a *App) watchChanged(r *Repo, c watch.Change) {
 // watchStopped 是仓库的监听停了或没开起来：记进输出栏，之后靠切回窗口和 ⌘R 刷新。
 func (a *App) watchStopped(r *Repo, err error) {
 	if r.watcher != nil {
-		go r.watcher.Close() // 等它的 goroutine 退出，别在主线程上等
+		w := r.watcher
+		core.Spawn(func() { w.Close() }) // 等它的 goroutine 退出，别在主线程上等
 	}
 	r.watcher, r.watching, r.WatchErr = nil, false, err
 	if slices.Contains(a.Repos, r) {

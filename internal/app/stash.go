@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/lemoeade/grove/internal/app/core"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
@@ -43,7 +44,7 @@ func (a *App) StashPopRef(r *Repo, s git.Stash) {
 func (a *App) StashDrop(r *Repo, s git.Stash) {
 	a.AskDanger(a.inRepo(r, i18n.Tf("丢弃贮藏 %s？", s.Ref)), i18n.Tf("“%s”里的改动会丢掉，不能撤销。", s.Message), i18n.T("丢弃"), func() {
 		up := a.Update
-		go func() {
+		core.Spawn(func() {
 			out, err := git.Run(r.Root, "rev-parse", "-q", "--verify", s.Ref)
 			up(func() {
 				if err != nil || strings.TrimSpace(string(out)) != s.Hash {
@@ -53,7 +54,7 @@ func (a *App) StashDrop(r *Repo, s git.Stash) {
 				}
 				a.RunOp(r, i18n.T("丢弃贮藏"), "stash", "drop", "-q", s.Ref)
 			})
-		}()
+		})
 	})
 }
 
@@ -127,7 +128,7 @@ func (a *App) ToggleStash(r *Repo, s git.Stash) {
 		return
 	}
 	up := a.Update
-	go func() {
+	core.Spawn(func() {
 		fs, err := git.StashFiles(r.ctx, r.Root, s)
 		up(func() {
 			if !r.StashOpen[s.Hash] || r.gone() { // 读的时候收起了、移除了仓库
@@ -145,7 +146,7 @@ func (a *App) ToggleStash(r *Repo, s git.Stash) {
 			r.StashFiles[s.Hash] = fs
 			a.syncChangeSel()
 		})
-	}()
+	})
 }
 
 // StashLoading 是这条贮藏展开着、文件还在读。

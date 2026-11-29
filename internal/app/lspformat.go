@@ -7,6 +7,7 @@ import (
 
 	"github.com/egoist/mygo/ui/editor"
 
+	"github.com/lemoeade/grove/internal/app/core"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/lsp"
@@ -55,7 +56,7 @@ func (a *App) lspFormat(d *docs.Doc, lang string, then func(res formatOutcome, m
 	up, buf := a.Update, d.Buf
 	timeout := FormatTimeout // 包级开关在主线程上读好
 	name := srv.Name()
-	go func() {
+	core.Spawn(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		res, err := srv.Formatting(ctx, doc, lsp.FormatOptions{TabSize: size, InsertSpaces: !tabs})
 		cancel()
@@ -85,5 +86,5 @@ func (a *App) lspFormat(d *docs.Doc, lang string, then func(res formatOutcome, m
 				then(formatApplied, "")
 			}
 		})
-	}()
+	})
 }

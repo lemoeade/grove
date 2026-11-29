@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/lemoeade/grove/internal/app/core"
 	"github.com/lemoeade/grove/internal/highlight"
 	"github.com/lemoeade/grove/internal/textenc"
 
@@ -500,10 +501,10 @@ func (a *App) LocalUsage() (bytes int64, files int, ok bool) {
 	if s := a.LocalHist(); s != nil && !u.running && time.Since(u.at) > 10*time.Second {
 		u.running = true
 		up := a.Update
-		go func() {
+		core.Spawn(func() {
 			b, n := s.Usage()
 			up(func() { a.localUsage = localUsage{bytes: b, files: n, at: time.Now()} })
-		}()
+		})
 	}
 	return u.bytes, u.files, !u.at.IsZero()
 }

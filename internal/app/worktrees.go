@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/lemoeade/grove/internal/app/core"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
@@ -171,7 +172,7 @@ func (a *App) loadWtInfo(r *Repo) {
 	r.WtLoading = true
 	up := a.Update
 	ctx := r.ctx
-	go func() {
+	core.Spawn(func() {
 		res := make(map[string]*WtInfo, len(wts))
 		var mu sync.Mutex
 		var wg sync.WaitGroup
@@ -179,13 +180,13 @@ func (a *App) loadWtInfo(r *Repo) {
 		for _, w := range wts {
 			wg.Add(1)
 			sem <- struct{}{}
-			go func() {
+			core.Spawn(func() {
 				defer func() { <-sem; wg.Done() }()
 				info := wtInfo(ctx, r.Root, base, w.Worktree)
 				mu.Lock()
 				res[w.Path] = info
 				mu.Unlock()
-			}()
+			})
 		}
 		wg.Wait()
 		up(func() {
@@ -199,7 +200,7 @@ func (a *App) loadWtInfo(r *Repo) {
 		if ctx.Err() == nil {
 			debug.FreeOSMemory()
 		}
-	}()
+	})
 }
 
 // wtBase 是算领先 / 落后时比的基准：主工作树的 HEAD；自己是链接的就用列表里主的那条。
@@ -706,7 +707,7 @@ func (a *App) PruneWorktrees(r *Repo) {
 		return
 	}
 	up := a.Update
-	go func() {
+	core.Spawn(func() {
 		list, err := git.PruneList(r.ctx, r.Root)
 		up(func() {
 			if r.gone() {
@@ -723,5 +724,5 @@ func (a *App) PruneWorktrees(r *Repo) {
 			a.Ask(i18n.Tn("清理 %d 个失效的工作树？", len(list)), i18n.Tf("它们的目录已经不在了，清掉的只是 .git/worktrees 里的记录：\n\n%s", strings.Join(list, "\n")),
 				i18n.T("清理"), func() { a.RunOp(r, i18n.T("清理工作树"), "worktree", "prune", "-v") })
 		})
-	}()
+	})
 }

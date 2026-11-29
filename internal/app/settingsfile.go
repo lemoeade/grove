@@ -12,6 +12,7 @@ import (
 
 	"github.com/egoist/mygo"
 
+	"github.com/lemoeade/grove/internal/app/core"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/version"
@@ -194,7 +195,7 @@ func (a *App) ExportSettings(parent *mygo.Window) {
 	}
 	data := SettingsExport(a.St.Settings, time.Now())
 	up, save := a.Update, a.SaveDialog
-	go func() {
+	core.Spawn(func() {
 		path, err := save(mygo.SaveDialogOptions{Parent: parent, Title: i18n.T("导出设置"), DefaultPath: def, ButtonLabel: i18n.T("导出"),
 			Filters: []mygo.FileFilter{{Name: "JSON", Extensions: []string{"json"}}}, CreateDirectories: true})
 		up(func() {
@@ -210,7 +211,7 @@ func (a *App) ExportSettings(parent *mygo.Window) {
 				a.Toast = i18n.Tf("已导出到 %s", tildePath(path))
 			}
 		})
-	}()
+	})
 }
 
 // ImportSettings 是"导入设置…"：系统的打开面板挑一个 JSON（导出的文件；有 "settings" 键的取它，所以整份 state.json 也行，
@@ -218,7 +219,7 @@ func (a *App) ExportSettings(parent *mygo.Window) {
 // （列出会改的几项、跳过了几个键），确认了整份换成它。问的卡在工作台窗口里，从设置窗口点的先把工作台窗口叫到前面。
 func (a *App) ImportSettings(parent *mygo.Window) {
 	up, open := a.Update, a.OpenDialog
-	go func() {
+	core.Spawn(func() {
 		paths, err := open(mygo.OpenDialogOptions{Parent: parent, Title: i18n.T("导入设置"), ButtonLabel: i18n.T("导入"),
 			Filters: []mygo.FileFilter{{Name: "JSON", Extensions: []string{"json"}}}})
 		var data []byte
@@ -237,7 +238,7 @@ func (a *App) ImportSettings(parent *mygo.Window) {
 				a.importSettings(data)
 			}
 		})
-	}()
+	})
 }
 
 // importSettings 是 ImportSettings 读到文件之后的那半。

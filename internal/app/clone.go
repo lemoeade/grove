@@ -14,6 +14,7 @@ import (
 
 	"github.com/egoist/mygo"
 
+	"github.com/lemoeade/grove/internal/app/core"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
 )
@@ -143,7 +144,7 @@ func (a *App) cloneParent() string {
 func (a *App) ChooseCloneParent() {
 	up, win, open := a.Update, a.Win, a.OpenDialog
 	def := typedPath(strings.TrimSpace(a.CloneDlg.Parent))
-	go func() {
+	core.Spawn(func() {
 		paths, err := open(mygo.OpenDialogOptions{
 			Parent:      win,
 			Title:       i18n.T("克隆到"),
@@ -160,7 +161,7 @@ func (a *App) ChooseCloneParent() {
 				a.CloneDlg.Parent = tildePath(paths[0])
 			}
 		})
-	}()
+	})
 }
 
 // Sync 每帧调：用户没改过目录名就跟着地址推；改过（和上次推的不一样了）就不再动它。
@@ -248,7 +249,7 @@ func (a *App) StartClone() {
 	cl.ask = a.askRegister(nil, cl.Name, up)
 	env := askEnv(cl.ask)
 	a.Clones = append(a.Clones, cl)
-	go func() {
+	core.Spawn(func() {
 		var last time.Time
 		out, err := git.RunStream(ctx, cl.Parent, env, cl.ask.keep, func(s string) {
 			text, pct, ok := CloneProgress(s)
@@ -266,7 +267,7 @@ func (a *App) StartClone() {
 			a.askDone(cl.ask)
 			a.cloneDone(cl, out, err)
 		})
-	}()
+	})
 }
 
 // cloneDone 是克隆跑完（主线程）：成功的加进列表并选中，失败的出错框（带 git.Explain 的说明），取消的只 toast。

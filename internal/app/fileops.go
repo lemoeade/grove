@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"unicode/utf8"
 
+	"github.com/lemoeade/grove/internal/app/core"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/i18n"
@@ -379,7 +380,7 @@ type trashItem struct {
 func (a *App) trashAll(items []trashItem) {
 	trash := a.Trash
 	up := a.Update
-	go func() {
+	core.Spawn(func() {
 		n := 0
 		var err error
 		for ; n < len(items); n++ {
@@ -413,5 +414,5 @@ func (a *App) trashAll(items []trashItem) {
 				a.RefreshRepo(r, WhyFileOp)
 			}
 		})
-	}()
+	})
 }

@@ -13,6 +13,7 @@ import (
 	"github.com/egoist/mygo/plugins/terminal"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/lemoeade/grove/internal/app/core"
 	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/termd"
@@ -969,7 +970,7 @@ func (r *Repo) hasDir(d string) bool {
 // typeLater 等终端 t 出了提示符（屏幕上有字，最多 5 秒）再把 line 放进输入行，enter 为真时再回车。
 func (a *App) typeLater(p *TermPane, t *terminal.Terminal, line string, enter bool) {
 	up := a.Update
-	go func() {
+	core.Spawn(func() {
 		for range 100 {
 			if strings.TrimSpace(t.Text()) != "" {
 				break
@@ -984,7 +985,7 @@ func (a *App) typeLater(p *TermPane, t *terminal.Terminal, line string, enter bo
 				}
 			}
 		})
-	}()
+	})
 }
 
 // TypeInTerminal 在第一个仓库（没有仓库是 ~）的第一个终端标签里敲 line 再回车，等它出了提示符
@@ -1128,7 +1129,7 @@ func (a *App) noteTermDirsLater() {
 		return
 	}
 	up := a.Update
-	go func() {
+	core.Spawn(func() {
 		dirs := make([]string, len(jobs))
 		for i, j := range jobs {
 			dirs[i] = procCwd(j.pid)
@@ -1144,7 +1145,7 @@ func (a *App) noteTermDirsLater() {
 				a.SaveState()
 			}
 		})
-	}()
+	})
 }
 
 // sessionTerms 是仓库的终端标签在会话里的样子：名字、顺序、shell 的目录和 termd 的会话，分了屏或者有回滚的

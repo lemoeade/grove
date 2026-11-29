@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lemoeade/grove/internal/app/core"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
 )
@@ -52,7 +53,7 @@ func waitDirs(dirs chan dirLists) (dl dirLists, late chan dirLists) {
 // lateDirs 是这次贴上去的状态里的未跟踪目录还没列完：列完了、状态还是这一次的（LoadedAt 没变）就补上。
 func (a *App) lateDirs(r *Repo, late chan dirLists) {
 	at, up := r.LoadedAt, a.Update
-	go func() {
+	core.Spawn(func() {
 		dl := <-late
 		up(func() {
 			if r.gone() || r.LoadedAt != at || dl.err != nil {
@@ -61,7 +62,7 @@ func (a *App) lateDirs(r *Repo, late chan dirLists) {
 			r.Status.DirFiles, r.Status.DirMore = dl.files, dl.more
 			a.syncChangeSel()
 		})
-	}()
+	})
 }
 
 // keepDirs 是新状态 st 里的未跟踪目录先用 old 里列过的（同一个目录），这次的还没列完时不闪成"…"。

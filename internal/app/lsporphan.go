@@ -5,6 +5,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/lemoeade/grove/internal/app/core"
 	"github.com/lemoeade/grove/internal/lsp"
 )
 
@@ -40,7 +41,7 @@ func lspOrphans(dir string, sp lsp.Spawner) lsp.Spawner {
 		done := make(chan struct{})
 		lspOrphan.dir, lspOrphan.done = dir, done
 		clean, orphanLogf := lspCleanOrphans, lspOrphanLogf
-		go func() {
+		core.Spawn(func() {
 			defer close(done)
 			killed, err := clean(dir)
 			if len(killed) > 0 {
@@ -49,7 +50,7 @@ func lspOrphans(dir string, sp lsp.Spawner) lsp.Spawner {
 			if err != nil {
 				orphanLogf("lsp: 清理上次留下的语言服务器进程：%v", err)
 			}
-		}()
+		})
 	})
 	if sp == nil {
 		sp = lsp.ExecSpawner{}

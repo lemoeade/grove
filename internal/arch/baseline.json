@@ -1,9 +1,11 @@
 {
-  "app/go-stmts": 83,
-  "app/struct-copy": 1,
+  "app/go-stmts": 0,
+  "app/struct-copy": 0,
   "env-fallbacks": 1,
-  "fields/app.App": 171,
+  "fields/app.App": 2,
   "fields/app.Repo": 66,
+  "fields/app.Window": 33,
+  "fields/app.Workspace": 140,
   "fields/docs.Doc": 127,
   "fields/ged.Diff": 101,
   "gen-fields": 26,
@@ -20,6 +22,6 @@
   "ui/resting-calls": 1,
   "ui/state-writes": 495,
   "ui/useGedEditor-conds": 10,
-  "uitest/app-field-refs": 3194,
+  "uitest/app-field-refs": 3188,
   "uitest/docs-field-refs": 1044
 }

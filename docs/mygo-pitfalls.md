@@ -323,12 +323,11 @@ Add new problems to the matching section. If a similar entry already exists, upd
 - Document fields a background goroutine needs (`Abs`, `Rel`, `Root`, `Change`…) are copied to local variables before `go func`: a rename (`Doc.Moved`) changes them on the main thread,
   and reading `d.Abs` directly in the goroutine triggers a `-race` data race report.
 - A `Run` in the `Commands` registry that references a function which uses `Commands` causes an initialization cycle; fill those in `init()`.
-- Switching workspaces overwrites all of `*a` (`*a = *n` in `switchTo`):
-  - Reading `a.Update` / `a.Win` in a goroutine, `time.AfterFunc` or terminal callback (`OnTitle` / `OnExit`…) races with the overwrite and `-race` reports it.
-    Take them out on the main thread first and pass them in: `up := a.Update` / `up, win := a.Update, a.Win`, then `go func() { …; up(func() { … }) }()`.
-    Timers in `cmd/workbench` use `win.Update`. Menu Clicks and key callbacks already run on the main thread and don't need this.
-  - New per-window fields on `App` must be carried over in `switchTo`; anything not carried over is wiped. Currently carried: `Windows`, `Slot`, `LastBar`, `ownStore`, `Win`, `Update` and the callbacks;
-    if `Windows` were left out, the registry could no longer manage that window correctly after a workspace switch (menus and saving would both go wrong).
+- Switching workspaces swaps `a.Workspace` (`switchTo`); `a.Window` stays:
+  - Background goroutines, `time.AfterFunc` and terminal callbacks (`OnTitle` / `OnExit`…) still don't read `App`: take `up := a.Update` / `up, win := a.Update, a.Win`
+    on the main thread and pass them in, then `go func() { …; up(func() { … }) }()`. Timers in `cmd/workbench` use `win.Update`. Menu Clicks and key callbacks already run on the main thread.
+  - New per-window fields go into `Window`; fields in `Workspace` start fresh. A timer or callback that holds a pointer into the old `Workspace` (a `debounce`) keeps seeing the old one,
+    so stop it in `Close`; one that reads through `a` sees the new one, so it needs a generation check (`lsps.gen`, `Search.gen`, `Doc.Gen`).
 - Always save through `a.store()` (the registry's `Store`), never `workspace.SaveState` directly, or you overwrite other windows' sessions.
 - Don't keep UI state in package-level variables: several windows draw on the main thread, so package-level variables get changed by each in turn (e.g. with one window full screen and one not, a log line every frame). Put it on `App` (`a.LastBar`);
   only process-wide things (settings, language, theme) are global.
@@ -356,8 +355,6 @@ Add new problems to the matching section. If a similar entry already exists, upd
 - Quit confirmation belongs in `OnBeforeQuit`: mygo sends `OnBeforeQuit` first, then closes windows one by one, stopping at whichever window's `OnClose` blocks it, but windows already closed don't come back.
   So everything that needs asking on ⌘Q lives in `Windows.RequestQuit`: block the quit, ask one by one, then `Quit()` itself when done (`ending` set to true lets this one through); another ⌘Q while asking (`quitting` is not nil)
   only brings the window being confirmed to the front. There is no `OnWindowAllClosed`; `Windows.Closed` quits by itself when the last window closes.
-- Switching workspaces is `*a = *n` (`app/workspaces.go`): pointers to fields of `n` still point into `n` after being copied. `Repo.set` (`&a.St.Settings`, read by the Git sidebar's switches for showing worktrees / stashes)
-  is therefore re-pointed for every repository after the copy; any future pointer in `Repo` to an `App` field needs the same treatment.
 - `Window.OnReadyToShow` fires only once (when the window finishes its first frame); handlers registered after that never fire. The restore queue advances on it: in main's `NewWindow` hook, register
   `win.OnReadyToShow(func() { wins.Ready(a) })` right away. A window closed before finishing its first frame never gets it, so `Windows.Closed` calls `Ready` on its behalf. Tests have no real windows and call `w.Ready(a)` directly.
 - The `RestoreGap` timer must go back to the main thread: `time.AfterFunc` runs on another goroutine, so when it fires it only does `mygo.RunOnMain(fn)`, and `fn` (`Windows.next`) reads and writes the registry on the main thread.

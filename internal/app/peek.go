@@ -7,6 +7,7 @@ import (
 
 	"github.com/egoist/mygo/ui/editor"
 
+	"github.com/lemoeade/grove/internal/app/core"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
@@ -203,7 +204,7 @@ func (a *App) PeekStage() {
 	}
 	label := i18n.T("暂存这一块")
 	up := a.Update
-	go func() {
+	core.Spawn(func() {
 		head := git.Blob(r.Root, "HEAD", d.Rel)
 		disk, err := os.ReadFile(d.Abs)
 		up(func() {
@@ -219,7 +220,7 @@ func (a *App) PeekStage() {
 			}
 			a.runOp(r, label, patch, i18n.Tf("（%s 第 %d 行起的一块）", d.Rel, h.NewStart+1), nil, "apply", "--cached", "-")
 		})
-	}()
+	})
 }
 
 // PeekOpenDiff 打开这个文件未提交改动的 Diff 标签（未暂存的优先），滚到卡上这块（新文件里同一行所在的那块：

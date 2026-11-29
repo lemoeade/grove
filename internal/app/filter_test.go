@@ -150,5 +150,7 @@ func TestMeasureFilter(t *testing.T) {
 func bigFilterApp(paths []string) *App {
 	r := &Repo{Name: "big"}
 	r.Files.Done(r.Files.Start(), paths, nil, nil)
-	return &App{Repos: []*Repo{r}}
+	a := Blank()
+	a.Repos = []*Repo{r}
+	return a
 }

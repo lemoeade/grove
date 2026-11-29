@@ -9,6 +9,7 @@ import (
 
 	"github.com/egoist/mygo/plugins/terminal"
 
+	"github.com/lemoeade/grove/internal/app/core"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/termd"
 )
@@ -130,7 +131,7 @@ func (a *App) dialPane(r *Repo, p *TermPane, gen int, dir, sock string) {
 	req := a.termdReq(r, p, dir)
 	sid, spawn, start := p.Sid, a.St.Settings.TermDaemon, TermdStart
 	up := a.Update
-	go func() {
+	core.Spawn(func() {
 		res := dialSession(sock, sid, req, spawn, start)
 		up(func() {
 			if p.dial != d || p.gen != gen { // 连上之前关掉 / 重新启动了
@@ -161,7 +162,7 @@ func (a *App) dialPane(r *Repo, p *TermPane, gen int, dir, sock string) {
 			}
 			a.runReady(p)
 		})
-	}()
+	})
 }
 
 // attachPane 用连上的会话建这一格的终端：屏幕的大小跟着 termd 那边（ResizeByConn），⌘K 交给 termd 清，
@@ -257,14 +258,14 @@ func (a *App) killSaved(sid string) {
 	if sid == "" || sock == "" {
 		return
 	}
-	go func() {
+	core.Spawn(func() {
 		if termd.Ping(sock) != nil {
 			return
 		}
 		if c, err := termd.Attach(sock, termd.AttachReq{Sid: sid}); err == nil {
 			c.Kill()
 		}
-	}()
+	})
 }
 
 // TermdState 是终端后台进程现在的样子（设置页那一行、"停止终端后台进程…"灰不灰）：在跑没有、几个会话、
@@ -303,7 +304,7 @@ func (a *App) TermdStatus(redraw func()) TermdState {
 	}
 	if time.Since(m.at) > 2*time.Second && !m.asking && redraw != nil {
 		m.asking = true
-		go func() {
+		core.Spawn(func() {
 			st := askTermd(sock)
 			m.Lock()
 			changed := st != m.st
@@ -315,7 +316,7 @@ func (a *App) TermdStatus(redraw func()) TermdState {
 			if changed {
 				redraw()
 			}
-		}()
+		})
 	}
 	return m.st
 }
@@ -357,7 +358,7 @@ func (a *App) StopTermDaemon() {
 	a.Ask(i18n.T("停止终端后台进程？"),
 		i18n.Tn("后台里的 %d 个 shell（%d 个还在跑命令）会被挂断（SIGHUP），开着的终端格会显示已退出。", st.Total, st.Busy),
 		i18n.T("停止"), func() {
-			go func() {
+			core.Spawn(func() {
 				n, err := termd.Killall(sock)
 				forgetTermd()
 				up(func() {
@@ -367,7 +368,7 @@ func (a *App) StopTermDaemon() {
 					}
 					a.Toast = i18n.Tn("挂断了 %d 个 shell", n)
 				})
-			}()
+			})
 		})
 }
 

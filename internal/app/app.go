@@ -18,6 +18,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/lemoeade/grove/internal/app/core"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/git"
@@ -167,24 +168,59 @@ const (
 	BottomProblems // 检查报的问题（lint.go）
 )
 
-// App 是整个应用的状态。
-type App struct {
-	// 后台 goroutine、计时器、终端回调别读 a.Update / a.Win：换工作区时 switchTo 会整个重写 *a。
-	// 在主线程上先取出来（up := a.Update）再带进去。
-	Win     *mygo.Window
-	Update  func(fn func()) // 在主线程上跑 fn 并重绘；窗口建好后是 Win.Update，测试里由测试驱动
-	HasMenu bool            // 有菜单栏（测试里没有）
-	Windows *Windows        // 开着的所有窗口（windows.go）；测试里多半没有，只有这一个
-	Slot    int             // 窗口的槽位（1 起，见 StateKey）；没有注册表时是 0
-	LastBar ui.TitleBar     // 上一帧的 c.TitleBar()（界面记日志用，按窗口记）
-	lsps    lspState        // 语言服务器：这个窗口登记的文档、悬停缓存……（lsp.go）
+// Window 是跟着窗口（和进程）走、换工作区不变的状态：mygo 窗口、主线程回调、渲染器、系统接口（测试换掉）、输出栏、
+// 还没看完的提示。后台 goroutine、计时器、终端回调也别读 a.Update / a.Win，在主线程上先取出来（up := a.Update）再带进去。
+type Window struct {
+	Win          *mygo.Window
+	Update       func(fn func()) // 在主线程上跑 fn 并重绘；窗口建好后是 Win.Update，测试里由测试驱动
+	HasMenu      bool            // 有菜单栏（测试里没有）
+	Windows      *Windows        // 开着的所有窗口（windows.go）；测试里多半没有，只有这一个
+	Slot         int             // 窗口的槽位（1 起，见 StateKey）；没有注册表时是 0
+	LastBar      ui.TitleBar     // 上一帧的 c.TitleBar()（界面记日志用，按窗口记）
+	Rend         *render.Renderer
+	RenderOpen   func() (render.Backend, error)
+	StateDir     string                                         // state.json 在这里；空则不保存
+	OutList      ui.ListState                                   // 底栏的输出，跟着最新一条
+	Trash        func(path string) error                        // 移到废纸篓；默认 mygo.Shell.TrashItem，测试里换掉
+	InFinder     func(path string)                              // 在访达里显示；默认 mygo.Shell.ShowItemInFolder，测试里换掉
+	OpenURL      func(url string) error                         // 用系统浏览器 / 邮件开网址；默认 mygo.Shell.OpenExternal，测试里换掉
+	Preview      func(path string) error                        // 系统的"快速查看"（访达里按空格的那个面板）；默认 mygo.Shell.PreviewItem，测试里换掉
+	OpenDialog   func(mygo.OpenDialogOptions) ([]string, error) // 系统的打开面板；默认 mygo.Dialog.Open，测试里换掉
+	SaveDialog   func(mygo.SaveDialogOptions) (string, error)   // 系统的存储面板（导出设置）；默认 mygo.Dialog.Save，测试里换掉
+	OnSettings   func(s *workspace.Settings)                    // 外观和语言交给窗口（main 里给；测试里没有）
+	OpenSettings func()                                         // 打开设置窗口（⌘,；main 里给）
+	OpenAbout    func()                                         // 打开关于窗口（main 里给）
+	SettingsWin  *mygo.Window                                   // 开着的设置窗口（main 里给，导出 / 导入的面板挂在它上面）；没开、测试里为 nil
+	ShowPath     func(path string) error                        // 用访达 / 默认程序打开目录或文件（关于窗口的日志目录、许可）；默认 mygo.Shell.OpenPath，测试里换掉
+	LogDir       string                                         // 崩溃和错误日志的目录（main 里给；测试里空）
+	LastCrash    string                                         // 上次崩溃留下的日志（main 里给），没有为空
+	clock        func() time.Time                               // 测试换的钟；nil 为 time.Now
+	fgJobs       func([]int) map[int]string                     // 测试换的前台命令；nil 为 ps
+	AlertOpen    bool
+	AlertErr     bool // 出错（Fail）：对话框头是红的 ✕，否则是提示
+	AlertTitle   string
+	AlertMsg     string
+	AlertDetail  string // git.Explain 认出来时 git 原话的最后几行（等宽小字，在说明下面），否则空
+	Output       []LogEntry
+	BottomTab    int
+	ownStore     *workspace.Store // 没有注册表时自己的 Store（store）
+}
 
-	// Mermaid / 公式的渲染器（render.go，跟着窗口走）；RenderOpen 是建它后端的，测试里换成假的（没有就用 Win 建 WebView）
-	Rend       *render.Renderer
-	RenderOpen func() (render.Backend, error)
+// App 是一个窗口的状态：跟着窗口走的（Window）和这个窗口开着的工作区（Workspace）。字段靠嵌入提升，
+// a.Repos 就是 a.Workspace.Repos；换工作区（switchTo）只换 Workspace 指针，Window 留着。
+type App struct {
+	*Window
+	*Workspace
+}
+
+// Workspace 是一个打开的工作区的状态：仓库、标签、各面板的选中和缓存。换工作区时整个换新的。
+type Workspace struct {
+	ctx  context.Context // 挂在这个工作区上的后台活儿的 ctx（scope）：Close 时取消
+	stop context.CancelFunc
+
+	lsps lspState // 语言服务器：这个窗口登记的文档、悬停缓存……（lsp.go）
 
 	WsPath   string
-	StateDir string   // state.json 在这里；空则不保存
 	WsRoots  []string // 工作区文件里的仓库
 	Repos    []*Repo
 	Selected int
@@ -230,7 +266,6 @@ type App struct {
 	AllHist     ui.ListState // 右栏"所有仓库"视图
 	HistAllSel  int          // "所有仓库"视图里选中的行，-1 为无
 	FileList    ui.ListState
-	OutList     ui.ListState // 底栏的输出，跟着最新一条
 
 	// 右栏的本地历史路径模式（localhist.go）：仓库外、普通文件夹里、未跟踪的文件"查看本地历史"时，窗口级，不按仓库
 	LocalHistPath string
@@ -280,24 +315,9 @@ type App struct {
 	TreeFocused  bool                          // 这一帧文件树有焦点（界面每帧写；⌘N 据此决定建在哪）
 	FocusTree    bool                          // 下一帧把焦点还给文件树（输入框收起之后）
 
-	Trash    func(path string) error // 移到废纸篓；默认 mygo.Shell.TrashItem，测试里换掉
-	InFinder func(path string)       // 在访达里显示；默认 mygo.Shell.ShowItemInFolder，测试里换掉
-	OpenURL  func(url string) error  // 用系统浏览器 / 邮件开网址；默认 mygo.Shell.OpenExternal，测试里换掉
-	Preview  func(path string) error // 系统的"快速查看"（访达里按空格的那个面板）；默认 mygo.Shell.PreviewItem，测试里换掉
-
-	OpenDialog func(mygo.OpenDialogOptions) ([]string, error) // 系统的打开面板；默认 mygo.Dialog.Open，测试里换掉
-	SaveDialog func(mygo.SaveDialogOptions) (string, error)   // 系统的存储面板（导出设置）；默认 mygo.Dialog.Save，测试里换掉
-
-	OnSettings   func(s *workspace.Settings) // 外观和语言交给窗口（main 里给；测试里没有）
-	wtShowOn     bool                        // 上次套上的"在 Git 栏显示工作树"（syncShownGroups 比它认出开关变了）
-	stashShowOn  bool                        // 上次套上的"在 Git 栏显示贮藏"
-	OpenSettings func()                      // 打开设置窗口（⌘,；main 里给）
-	OpenAbout    func()                      // 打开关于窗口（main 里给）
-	SettingsWin  *mygo.Window                // 开着的设置窗口（main 里给，导出 / 导入的面板挂在它上面）；没开、测试里为 nil
-	ShowPath     func(path string) error     // 用访达 / 默认程序打开目录或文件（关于窗口的日志目录、许可）；默认 mygo.Shell.OpenPath，测试里换掉
-	LogDir       string                      // 崩溃和错误日志的目录（main 里给；测试里空）
-	LastCrash    string                      // 上次崩溃留下的日志（main 里给），没有为空
-	autoVer      map[*docs.Doc]autoSave      // "停手后自动保存"：每个改过的文件最后一次改动
+	wtShowOn    bool                   // 上次套上的"在 Git 栏显示工作树"（syncShownGroups 比它认出开关变了）
+	stashShowOn bool                   // 上次套上的"在 Git 栏显示贮藏"
+	autoVer     map[*docs.Doc]autoSave // "停手后自动保存"：每个改过的文件最后一次改动
 
 	// 侧栏搜索页；快速打开和命令面板
 	Search  SearchState
@@ -324,11 +344,9 @@ type App struct {
 	zenEsc time.Time // 禅模式里上一下没人接的 Esc
 
 	// 底栏的终端（terminals.go）
-	TermFocused bool                       // 这一帧键盘在终端里（底栏或编辑器区；View 的根上清，终端画出来时写）；终端的快捷键看它
-	agents      *agentPoller               // 后台看终端前台的 agent（agents.go）
-	clock       func() time.Time           // 测试换的钟；nil 为 time.Now
-	fgJobs      func([]int) map[int]string // 测试换的前台命令；nil 为 ps
-	edTab       *TermTab                   // 键盘最近在的编辑器区终端标签（edRepo 的）；在底栏的格里为 nil。TermFocused 时 ActivePane 是它
+	TermFocused bool         // 这一帧键盘在终端里（底栏或编辑器区；View 的根上清，终端画出来时写）；终端的快捷键看它
+	agents      *agentPoller // 后台看终端前台的 agent（agents.go）
+	edTab       *TermTab     // 键盘最近在的编辑器区终端标签（edRepo 的）；在底栏的格里为 nil。TermFocused 时 ActivePane 是它
 	edRepo      *Repo
 	Rename      TermRename // 正在改名的终端标签
 	paneSeq     int
@@ -339,11 +357,6 @@ type App struct {
 	// 对话框和提示
 	Confirm     *ConfirmReq
 	ConfirmOpen bool
-	AlertOpen   bool
-	AlertErr    bool // 出错（Fail）：对话框头是红的 ✕，否则是提示
-	AlertTitle  string
-	AlertMsg    string
-	AlertDetail string    // git.Explain 认出来时 git 原话的最后几行（等宽小字，在说明下面），否则空
 	CloseReq    *docs.Doc // 等用户决定存不存的要关的标签
 	CloseOpen   bool
 	Leave       *Leave // 退出或换工作区之前在问的（workspaces.go），nil 为没有
@@ -358,11 +371,9 @@ type App struct {
 	Clones      []*Clone    // 正在跑的克隆（clone.go），侧栏顶上一个一行
 	CloneDlg    CloneDialog // "克隆仓库"对话框
 
-	Output    []LogEntry
-	BottomTab int
-	Probs     Problems     // 检查报的问题（lint.go）：所有仓库一起，换工作区时不带过去
-	ProbList  ui.ListState // 底栏的问题列表
-	ProbSel   int          // 问题列表里选中的行，-1 为无
+	Probs    Problems     // 检查报的问题（lint.go）：所有仓库一起，换工作区时不带过去
+	ProbList ui.ListState // 底栏的问题列表
+	ProbSel  int          // 问题列表里选中的行，-1 为无
 
 	LastRefresh time.Time
 	watching    bool      // StartWatching 之后、Close 之前：新加的仓库也开监听
@@ -370,8 +381,7 @@ type App struct {
 	MoveReq     *RepoMove // 拖仓库行松手、菜单的上移 / 下移，这一帧列表画完后再挪
 	RevealReq   *docs.Doc // 标签菜单选了"在文件树里显示"，这一帧画完再做
 
-	menuSig  string
-	ownStore *workspace.Store // 没有注册表时自己的 Store（store）
+	menuSig string
 }
 
 // New 读取自己的 state.json 和工作区（.code-workspace 或目录，见 workspaceRoots），建好仓库列表；
@@ -396,7 +406,7 @@ func New(wsPath, stateDir string) (*App, error) {
 			return nil, err
 		}
 	}
-	a := newApp(wsPath, roots, st)
+	a := newApp(wsPath, roots, st, newWindow())
 	a.StateDir = stateDir
 	a.defaults()
 	if failed {
@@ -413,12 +423,36 @@ func (a *App) defaults() {
 	a.OpenDialog, a.SaveDialog = mygo.Dialog.Open, mygo.Dialog.Save
 }
 
-// newApp 是工作区 wsPath（仓库 roots）刚打开的样子：仓库列表、上次的当前仓库和展开状态、布局。
+// newWindow 是一个还没接上 mygo 窗口的 Window：输出栏跟着最新一条。
+func newWindow() *Window {
+	w := &Window{}
+	w.OutList.FollowEnd = true
+	return w
+}
+
+// Blank 是没有工作区、没有窗口的 App，字段都是零值（只要设置、命令表、主题的测试用）。
+func Blank() *App { return &App{Window: newWindow(), Workspace: newWorkspace()} }
+
+// newWorkspace 是一个零值的 Workspace，带着自己的 ctx。
+func newWorkspace() *Workspace {
+	w := &Workspace{}
+	w.ctx, w.stop = context.WithCancel(context.Background())
+	return w
+}
+
+// wsScope 是挂在 a 现在的工作区上的后台活儿：换工作区、关窗口（Close）之后作废。在主线程上取。
+func wsScope(a *App) core.Scope { return core.Scope{Ctx: a.ctx, Up: a.Update} }
+
+// repoScope 是挂在仓库 r 上的后台活儿：r 移除、换工作区、关窗口之后作废。在主线程上取。
+func repoScope(a *App, r *Repo) core.Scope { return core.Scope{Ctx: r.ctx, Up: a.Update} }
+
+// newApp 是窗口 w 里工作区 wsPath（仓库 roots）刚打开的样子：仓库列表、上次的当前仓库和展开状态、布局。
 // 加进来和移除的仓库按工作区记在会话里；会话里没有的（老版本的 state.json）用 st 顶层的。
 // wsPath 为空是空工作区：没有仓库，也没有会话。
-func newApp(wsPath string, roots []string, st workspace.State) *App {
-	a := &App{WsPath: wsPath, WsRoots: roots, St: st, DocSel: -1, FileSel: -1, FileHover: -1, GitSel: -1, gitPrev: -1, GitHover: -1, HistAllSel: -1, LocalSel: -1, ProbSel: -1}
-	a.OutList.FollowEnd = true
+func newApp(wsPath string, roots []string, st workspace.State, w *Window) *App {
+	a := &App{Window: w, Workspace: newWorkspace()}
+	a.WsPath, a.WsRoots, a.St = wsPath, roots, st
+	a.DocSel, a.FileSel, a.FileHover, a.GitSel, a.gitPrev, a.GitHover, a.HistAllSel, a.LocalSel, a.ProbSel = -1, -1, -1, -1, -1, -1, -1, -1, -1
 	a.Search.Sel, a.Search.Hover, a.Search.EditorLines = -1, -1, 2
 	a.Editors()
 	a.excludeOn = st.Settings.Exclude
@@ -469,11 +503,16 @@ func (a *App) Start() {
 
 // Close 关掉所有终端和文件监听、取消还在跑的 git 命令、停掉还没搜完的搜索（窗口关了之后）。
 func (a *App) Close() {
+	if a.stop != nil {
+		a.stop()
+	}
 	a.lspDetach()
 	a.stopAgents()
 	a.stopWatching()
 	a.Search.stop()
 	a.Search.typing.stop()
+	a.histTyping.stop()
+	a.excludeWait.stop()
 	for _, r := range a.Repos {
 		r.close()
 	}

@@ -11,6 +11,7 @@ import (
 
 	"github.com/egoist/mygo/ui/editor"
 
+	"github.com/lemoeade/grove/internal/app/core"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/lsp"
 	"github.com/lemoeade/grove/internal/snippets"
@@ -161,7 +162,7 @@ func (a *App) lspAskCompletion(d *docs.Doc, reg *lspReg, off int, tr lsp.Complet
 	pre := d.Buf.Slice(min(start, off), off)
 	indent, unit := a.snipIndent(d, start)
 	timeout := LSPCompleteTimeout
-	go func() {
+	core.Spawn(func() {
 		tctx, tcancel := context.WithTimeout(ctx, timeout)
 		res, err := srv.Completion(tctx, doc, off, tr)
 		tcancel()
@@ -186,7 +187,7 @@ func (a *App) lspAskCompletion(d *docs.Doc, reg *lspReg, off int, tr lsp.Complet
 			}
 			a.lspShowCompletions(d, res, ents, off, n0, pre)
 		})
-	}()
+	})
 }
 
 // lspComplFresh 是发请求以后只打了字：一个光标，在起点之后、同一行，长度和光标挪得一样多（改动都在光标处），
@@ -420,7 +421,7 @@ func (a *App) ResolveCompletion(d *docs.Doc, it editor.Completion) {
 	e.resolving = true
 	srv, up, gen, items, key := e.srv, a.Update, a.lsps.gen, c.items, complKey(it)
 	timeout := LSPTimeout
-	go func() {
+	core.Spawn(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		res, err := srv.Resolve(ctx, e.it)
 		cancel()
@@ -450,7 +451,7 @@ func (a *App) ResolveCompletion(d *docs.Doc, it editor.Completion) {
 				}
 			}
 		})
-	}()
+	})
 }
 
 // sameMap 是两个 map 是同一张（不是内容一样）。

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lemoeade/grove/internal/app/core"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/fuzzy"
@@ -259,7 +260,7 @@ func (a *App) LoadFiles(r *Repo) {
 	ls, maxScan := lsFiles, files.MaxEmptyScan
 	a.readyAsk(r, readyTree)
 	t0 := time.Now()
-	go func() {
+	core.Spawn(func() {
 		var paths, dirs, ignored, cands []string
 		var err error
 		ex, exKey := repoExclude(r.Root, base)
@@ -328,7 +329,7 @@ func (a *App) LoadFiles(r *Repo) {
 			r.Files.SetEmpty(gen, empty)
 			a.readyStep(r, readyEmpty, emptyTook)
 		})
-	}()
+	})
 }
 
 // emptyDirs 是整棵找到的空目录（files.FindEmptySkip）：被忽略的目录（git ls-files --directory 列出来的 node_modules/ 那样的）

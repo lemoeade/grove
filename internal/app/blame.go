@@ -7,6 +7,7 @@ import (
 
 	"github.com/egoist/mygo/ui/editor"
 
+	"github.com/lemoeade/grove/internal/app/core"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
@@ -165,7 +166,7 @@ func (a *App) EnsureBlame(d *docs.Doc) {
 	d.BlameLoading = true
 	root, commit, rel, ctx := r.Root, d.Commit, d.Rel, r.ctx
 	up := a.Update
-	go func() {
+	core.Spawn(func() {
 		b, err := git.ReadBlame(ctx, root, commit, rel)
 		up(func() {
 			d.BlameLoading = false
@@ -178,7 +179,7 @@ func (a *App) EnsureBlame(d *docs.Doc) {
 			}
 			d.Blame, d.BlameErr = b, ""
 		})
-	}()
+	})
 }
 
 // blameErrText 是读不了 blame 时装订线顶上的说明。

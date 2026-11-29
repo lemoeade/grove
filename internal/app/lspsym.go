@@ -13,6 +13,7 @@ import (
 
 	"github.com/egoist/mygo/ui/editor"
 
+	"github.com/lemoeade/grove/internal/app/core"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/fuzzy"
 	"github.com/lemoeade/grove/internal/i18n"
@@ -101,7 +102,7 @@ func (a *App) lspOutlineTick(d *docs.Doc) {
 	doc := a.lspDoc(d, reg)
 	srv, up, gen, buf := reg.srv, a.Update, a.lsps.gen, d.Buf
 	timeout := LSPTimeout
-	go func() {
+	core.Spawn(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		res, err := srv.DocumentSymbols(ctx, doc)
 		cancel()
@@ -123,7 +124,7 @@ func (a *App) lspOutlineTick(d *docs.Doc) {
 			o.got, o.hasFail = doc.Version, false
 			a.lspSetOutline(buf, tree, doc.Version)
 		})
-	}()
+	})
 }
 
 // lspSetOutline 把服务器的大纲换到所有拿着 buf 的标签上。
@@ -344,7 +345,7 @@ func (a *App) lspAskWsym(q string) {
 	w.cancel = cancel
 	seq, up, gen := w.seq, a.Update, a.lsps.gen
 	timeout := LSPTimeout
-	go func() {
+	core.Spawn(func() {
 		var all []lsp.WorkspaceSymbol
 		for _, s := range srvs {
 			tctx, tcancel := context.WithTimeout(ctx, timeout)
@@ -363,7 +364,7 @@ func (a *App) lspAskWsym(q string) {
 			w.items, w.done = a.lspWsymItems(all), true
 			w.ver++
 		})
-	}()
+	})
 }
 
 // lspWsymItems 把服务器的工作区符号换成面板项：仓库里的写 仓库/路径:行，仓库外的写 ~/…:行（只读打开）。
@@ -424,7 +425,7 @@ func (a *App) lspReferences(d *docs.Doc, off int, word string) bool {
 	a.lsps.refSeq++
 	seq := a.lsps.refSeq
 	timeout := LSPRefTimeout
-	go func() {
+	core.Spawn(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		res, err := srv.References(ctx, doc, off, true)
 		cancel()
@@ -446,7 +447,7 @@ func (a *App) lspReferences(d *docs.Doc, off int, word string) bool {
 			}
 			a.lspShowRefs(d, word, refs, srv.Name())
 		})
-	}()
+	})
 	return true
 }
 

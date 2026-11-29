@@ -122,7 +122,8 @@ func TestShortcutDoc(t *testing.T) {
 
 // TestMenuStructure：菜单栏按 应用 / 文件 / 编辑 / 视图 / Git / 仓库 / 窗口 排；仓库菜单显示仓库名。
 func TestMenuStructure(t *testing.T) {
-	a := &App{Repos: []*Repo{NewRepo("/x/alpha"), NewRepo("/x/beta")}}
+	a := Blank()
+	a.Repos = []*Repo{NewRepo("/x/alpha"), NewRepo("/x/beta")}
 	a.St.Sidebar = true
 	items := a.BuildMenu().Items()
 	var labels []string
@@ -174,7 +175,7 @@ func TestMenuStructure(t *testing.T) {
 // TestRunKey：同一个键按当前标签分派。⌥⌘F 在 Diff 标签是全文 diff，文件标签上落到编辑器的替换
 // （菜单项走同一条路，菜单的快捷键先于焦点里的编辑器接到按键）；没标签时什么都不做。
 func TestRunKey(t *testing.T) {
-	a := &App{}
+	a := Blank()
 	full := Find("diff.full")
 	if a.RunKey(full.Mods, full.Key) {
 		t.Error("没有标签时 ⌥⌘F 不该执行任何命令")

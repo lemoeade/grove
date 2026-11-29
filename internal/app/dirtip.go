@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/lemoeade/grove/internal/app/core"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/git"
@@ -76,7 +77,7 @@ func (a *App) countDir(r *Repo, p string, n *files.Node, old *dirInfo) {
 	var rels []string
 	partial := !collectFiles(n, &rels, dirInfoCap)
 	root, up := r.Root, a.Update
-	go func() {
+	core.Spawn(func() {
 		info := DirInfo{Files: len(rels), Partial: partial}
 		for _, rel := range rels {
 			fi, err := os.Lstat(filepath.Join(root, filepath.FromSlash(rel)))
@@ -95,7 +96,7 @@ func (a *App) countDir(r *Repo, p string, n *files.Node, old *dirInfo) {
 				c.info, c.ok, c.busy = info, true, false
 			}
 		})
-	}()
+	})
 }
 
 // collectFiles 把 n 底下的文件（仓库内路径）加进 out，最多 max 个；都加进去了返回 true。

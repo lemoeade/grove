@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lemoeade/grove/internal/app/core"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/graph"
 	"github.com/lemoeade/grove/internal/history"
@@ -256,7 +257,7 @@ func (a *App) LoadHistory(r *Repo, reset bool) {
 	up := a.Update
 	a.readyAsk(r, readyHist)
 	t0 := time.Now()
-	go func() {
+	core.Spawn(func() {
 		var head string // 开着"所有分支"时提交图把泳道 0 留给它（看工作树的历史时是那个工作树的 HEAD）
 		if reset && q.All {
 			head = git.RevHash(r.ctx, r.Root, cmp.Or(q.Rev, "HEAD"))
@@ -324,7 +325,7 @@ func (a *App) LoadHistory(r *Repo, reset bool) {
 			}
 			a.findWanted(r)
 		})
-	}()
+	})
 }
 
 // FilesOf 是读过的提交 hash 改的文件。
@@ -426,7 +427,7 @@ func (a *App) loadCommitFiles(r *Repo, c git.Commit) {
 	}
 	h.loading[c.Hash] = time.Now()
 	up := a.Update
-	go func() {
+	core.Spawn(func() {
 		fs, err := git.CommitFiles(r.ctx, r.Root, c)
 		up(func() {
 			if r.gone() {
@@ -457,7 +458,7 @@ func (a *App) loadCommitFiles(r *Repo, c git.Commit) {
 				setHistSel(r, ci, file)
 			}
 		})
-	}()
+	})
 }
 
 // histKey 是选中的行对应的 (提交下标, 文件下标)；没选或选的是"未提交的改动"为 (-1, -1)，比较段的 CI 是 CompareRow。

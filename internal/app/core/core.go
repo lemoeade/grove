@@ -1,0 +1,124 @@
+// Package core 是 app 各部分共用的几个小类型：后台活儿怎么起、怎么回主线程、怎么作废。只有类型和函数，不认识 App。
+package core
+
+import (
+	"context"
+	"sync"
+)
+
+// Scope 是一件后台活儿挂在谁身上：Ctx 取消了（仓库移除、换工作区、关窗口）它的结果就作废，Up 在主线程上跑回调。
+// 零值的 Ctx 当 context.Background()，零值的 Up 直接跑（测试、窗口建好之前）。
+type Scope struct {
+	Ctx context.Context
+	Up  func(func())
+}
+
+func (s Scope) ctx() context.Context {
+	if s.Ctx == nil {
+		return context.Background()
+	}
+	return s.Ctx
+}
+
+func (s Scope) up(fn func()) {
+	if s.Up == nil {
+		fn()
+		return
+	}
+	s.Up(fn)
+}
+
+// Alive 是 s 还没取消。
+func (s Scope) Alive() bool { return s.ctx().Err() == nil }
+
+// Go 在后台跑 work，跑完在主线程上调 apply。Scope 在 work 跑完时已经取消，apply 拿到的 err 是 ctx.Err()、值是零值：
+// 结果丢掉，但"在读"之类的标记照样能在 apply 里清掉。apply 为 nil 是只在后台跑、不回主线程。
+func Go[T any](s Scope, work func(ctx context.Context) (T, error), apply func(T, error)) {
+	ctx := s.ctx()
+	track(1)
+	go func() {
+		defer track(-1)
+		v, err := work(ctx)
+		if apply == nil {
+			return
+		}
+		s.up(func() {
+			if e := ctx.Err(); e != nil {
+				var zero T
+				apply(zero, e)
+				return
+			}
+			apply(v, err)
+		})
+	}()
+}
+
+// Do 是没有返回值的 Go：work 在后台跑，跑完在主线程上调 then（Scope 取消了就不调）。then 为 nil 是只在后台跑。
+func Do(s Scope, work func(ctx context.Context), then func()) {
+	var apply func(struct{}, error)
+	if then != nil {
+		apply = func(_ struct{}, err error) {
+			if err == nil {
+				then()
+			}
+		}
+	}
+	Go(s, func(ctx context.Context) (struct{}, error) { work(ctx); return struct{}{}, nil }, apply)
+}
+
+// Spawn 起一个长期的后台循环（监听、轮询、读终端输出）：不回主线程，退出自己管（看 ctx、读到 EOF、通道关了）。
+// 和 Go 一样算进 Running。
+func Spawn(fn func()) {
+	track(1)
+	go func() {
+		defer track(-1)
+		fn()
+	}()
+}
+
+// Latest 是"只认最后一次"：每次 GoLatest 作废之前还没回来的那些，作废的不调 apply（新的一次接管了状态）。
+// Scope 取消了也不调（没有要收拾的：要么有新的一次，要么这份状态没人要了）。零值可用；只在主线程上用。
+type Latest struct{ n int }
+
+// Next 作废还没回来的，返回这一次的号（自己起 goroutine、走回调的地方用，配 Is）。
+func (l *Latest) Next() int {
+	l.n++
+	return l.n
+}
+
+// Is 是 n 还是最后一次。
+func (l *Latest) Is(n int) bool { return l.n == n }
+
+// Cancel 作废还没回来的。
+func (l *Latest) Cancel() { l.n++ }
+
+// Count 是一共起过几次（Cancel 也算）。
+func (l *Latest) Count() int { return l.n }
+
+// GoLatest 是挂在 l 上的 Go：apply 只在这一次还是 l 的最后一次、Scope 也没取消时调。
+func GoLatest[T any](l *Latest, s Scope, work func(ctx context.Context) (T, error), apply func(T, error)) {
+	n := l.Next()
+	Go(s, work, func(v T, err error) {
+		if l.Is(n) && s.Alive() {
+			apply(v, err)
+		}
+	})
+}
+
+var (
+	mu      sync.Mutex
+	running int
+)
+
+func track(d int) {
+	mu.Lock()
+	running += d
+	mu.Unlock()
+}
+
+// Running 是正在跑的后台活儿（Go、Do、Spawn 起的）个数，测试和日志用。
+func Running() int {
+	mu.Lock()
+	defer mu.Unlock()
+	return running
+}

@@ -18,6 +18,7 @@ import (
 
 	"github.com/egoist/mygo/ui/editor"
 
+	"github.com/lemoeade/grove/internal/app/core"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/langserver"
@@ -1162,7 +1163,7 @@ func (a *App) lspDefinition(d *docs.Doc, off int) bool {
 	a.lsps.defSeq++
 	seq := a.lsps.defSeq
 	timeout := LSPTimeout
-	go func() {
+	core.Spawn(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		res, err := srv.Definition(ctx, doc, off)
 		cancel()
@@ -1183,7 +1184,7 @@ func (a *App) lspDefinition(d *docs.Doc, off int) bool {
 			}
 			a.lspJump(d, off, ts, res.Encoding)
 		})
-	}()
+	})
 	return true
 }
 
@@ -1349,7 +1350,7 @@ func (a *App) LSPHover(d *docs.Doc, off int, then func(*Hover)) *Hover {
 	a.lsps.hoverWait[key] = true
 	srv, up, gen, dgen, name := reg.srv, a.Update, a.lsps.gen, d.Gen, reg.name
 	timeout := LSPTimeout
-	go func() {
+	core.Spawn(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		res, err := srv.Hover(ctx, doc, off)
 		cancel()
@@ -1379,7 +1380,7 @@ func (a *App) LSPHover(d *docs.Doc, off int, then func(*Hover)) *Hover {
 			}
 			then(h)
 		})
-	}()
+	})
 	return nil
 }
 

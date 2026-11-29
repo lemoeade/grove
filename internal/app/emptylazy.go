@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"slices"
 
+	"github.com/lemoeade/grove/internal/app/core"
 	"github.com/lemoeade/grove/internal/files"
 )
 
@@ -53,7 +54,7 @@ func (a *App) lazyEmpty(r *Repo) {
 	}
 	root, nested, hide, gen, ctx, up := r.Root, r.nested, r.exclude.Matcher(), t.Gen, r.ctx, a.Update
 	showIgnored := a.St.Settings.ShowIgnored
-	go func() {
+	core.Spawn(func() {
 		var cands []string
 		for _, l := range todo {
 			ents, err := os.ReadDir(filepath.Join(root, filepath.FromSlash(l.dir)))
@@ -78,5 +79,5 @@ func (a *App) lazyEmpty(r *Repo) {
 				r.Files.AddEmpty(cands)
 			}
 		})
-	}()
+	})
 }

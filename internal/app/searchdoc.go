@@ -9,6 +9,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/lemoeade/grove/internal/app/core"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/search"
@@ -158,14 +159,14 @@ func (a *App) fillSearchDoc(d *docs.Doc) {
 		scope = src.scope.Label()
 	}
 	up := a.Update
-	go func() {
+	core.Spawn(func() {
 		text, hits := SearchEditorText(res, q, scope, dismissed, n, diskLines(q))
 		up(func() {
 			if d.Gen == gen {
 				d.SetSearchText(text, hits)
 			}
 		})
-	}()
+	})
 }
 
 // diskLines 照搜索读文件的规矩（大小上限按 q）读一个文件、切成行（不带换行，末尾的换行后面不算一行）：读不了、二进制的为 nil。
@@ -207,7 +208,7 @@ func (a *App) ResearchSearchDoc(d *docs.Doc) {
 		scope = src.scope.Label()
 	}
 	up := a.Update
-	go func() {
+	core.Spawn(func() {
 		res := search.Search(ctx, roots, q)
 		var text string
 		var hits []docs.SearchHit
@@ -225,7 +226,7 @@ func (a *App) ResearchSearchDoc(d *docs.Doc) {
 		if ctx.Err() == nil {
 			debug.FreeOSMemory()
 		}
-	}()
+	})
 }
 
 // SetSearchLines 是顶栏"上下文 N 行"菜单：记在窗口上（之后开的搜索编辑器也用它，不存设置），重写这个标签。

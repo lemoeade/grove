@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lemoeade/grove/internal/app/core"
 	"github.com/lemoeade/grove/internal/lsp"
 	"github.com/lemoeade/grove/internal/watch"
 )
@@ -53,7 +54,7 @@ func (a *App) lspFilesChanged(r *Repo, c watch.Change) {
 	m, root := a.lsp(), r.Root
 	dirs, full := slices.Clone(c.Dirs), c.Full || len(c.Dirs) == 0
 	since := time.Now().Add(-lspRecentScan)
-	go func() {
+	core.Spawn(func() {
 		changes, over := lspScanChanges(root, dirs, full, old, since)
 		if over {
 			m.ReloadRoot(root)
@@ -62,7 +63,7 @@ func (a *App) lspFilesChanged(r *Repo, c watch.Change) {
 		if len(changes) > 0 {
 			m.FilesChanged(root, changes)
 		}
-	}()
+	})
 }
 
 // lspScanChanges 看 root 下 dirs（仓库内路径；full 时整个仓库）里变了的文件（后台）。old 是原来的文件（仓库内路径，

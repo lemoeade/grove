@@ -9,6 +9,7 @@ import (
 
 	"github.com/egoist/mygo/ui/editor"
 
+	"github.com/lemoeade/grove/internal/app/core"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/fuzzy"
 	"github.com/lemoeade/grove/internal/i18n"
@@ -112,7 +113,7 @@ func (a *App) CodeAction(d *docs.Doc) {
 	a.lsps.edit.seq++
 	seq := a.lsps.edit.seq
 	timeout, grace := LSPEditTimeout, lspActionGrace // 包级开关在主线程上读好
-	go func() {
+	core.Spawn(func() {
 		type answer struct {
 			i   int
 			res lsp.CodeActions
@@ -120,12 +121,12 @@ func (a *App) CodeAction(d *docs.Doc) {
 		}
 		ch := make(chan answer, len(srvs))
 		for i, s := range srvs {
-			go func() {
+			core.Spawn(func() {
 				ctx, cancel := context.WithTimeout(context.Background(), timeout)
 				res, err := s.CodeActions(ctx, doc, from, to, lsp.CodeActionOptions{})
 				cancel()
 				ch <- answer{i, res, err}
-			}()
+			})
 		}
 		got := make([]*answer, len(srvs))
 		var late <-chan time.Time
@@ -178,7 +179,7 @@ func (a *App) CodeAction(d *docs.Doc) {
 			a.OpenPalette("")
 			a.Palette.actions = &actionAsk{d: d, buf: buf, gen: dgen, ver: doc.Version, name: strings.Join(names, ", "), many: from > 1, list: list}
 		})
-	}()
+	})
 }
 
 // lspActionList 挑出要列的、排好：只有命令而命令不在白名单里的、什么都不做的不列；推荐的在前，再按分组，同组按服务器的顺序。
@@ -291,7 +292,7 @@ func (a *App) acceptAction(ask *actionAsk, i int) {
 	seq := a.lsps.edit.seq
 	ca := it.a
 	timeout := LSPEditTimeout
-	go func() {
+	core.Spawn(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		res, err := srv.ResolveCodeAction(ctx, ca)
 		cancel()
@@ -307,7 +308,7 @@ func (a *App) acceptAction(ask *actionAsk, i int) {
 			}
 			a.runAction(srv, res) // 版本不对的（等的时候改了）在核对里拒绝
 		})
-	}()
+	})
 }
 
 // runAction 做一个（resolve 好的）代码操作：有编辑先应用编辑（应用了才接着执行命令），只有命令的执行白名单里的命令。
@@ -352,7 +353,7 @@ func (a *App) lspExecute(srv *lsp.Server, ca lsp.CodeAction) {
 	e.cmdBy[name]++
 	up, gen := a.Update, a.lsps.gen
 	timeout := lspExecuteTimeout
-	go func() {
+	core.Spawn(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		err := srv.ExecuteCommand(ctx, ca)
 		cancel()
@@ -370,5 +371,5 @@ func (a *App) lspExecute(srv *lsp.Server, ca lsp.CodeAction) {
 				a.Toast = i18n.Tf("“%s”执行失败：%v", ca.Title, lspErrText(err))
 			}
 		})
-	}()
+	})
 }

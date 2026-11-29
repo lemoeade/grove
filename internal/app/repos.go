@@ -9,6 +9,7 @@ import (
 
 	"github.com/egoist/mygo"
 
+	"github.com/lemoeade/grove/internal/app/core"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
@@ -245,7 +246,7 @@ func (a *App) MoveRepo(r *Repo, to int) {
 // （⇧⌘O、"仓库"菜单、侧栏的 + 按钮）。对话框会阻塞，所以在 goroutine 里开。
 func (a *App) ChooseRepoDir() {
 	up, win, open := a.Update, a.Win, a.OpenDialog
-	go func() {
+	core.Spawn(func() {
 		paths, err := open(mygo.OpenDialogOptions{
 			Parent:      win,
 			Title:       i18n.T("添加仓库"),
@@ -268,7 +269,7 @@ func (a *App) ChooseRepoDir() {
 				a.Fail(i18n.T("有目录没加进来"), humanErr(strings.Join(errs, "\n")))
 			}
 		})
-	}()
+	})
 }
 
 // Upstream 是当前分支的上游，没有就是空。

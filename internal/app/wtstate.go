@@ -6,6 +6,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/lemoeade/grove/internal/app/core"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
 )
@@ -167,7 +168,7 @@ func (a *App) ExpandWorktree(r *Repo, w Worktree) {
 	}
 	x.Loading = true
 	ctx, root, up := r.ctx, r.Root, a.Update
-	go func() {
+	core.Spawn(func() {
 		_, fs, n, err := git.BranchFiles(ctx, root, base, w.Head)
 		up(func() {
 			if a.WtExp != x || r.gone() {
@@ -178,7 +179,7 @@ func (a *App) ExpandWorktree(r *Repo, w Worktree) {
 				a.OpenDiff(r, fs[0], false)
 			}
 		})
-	}()
+	})
 }
 
 // ToggleWorktree 展开 / 收起工作树 w（回车、点已经展开的那行）。

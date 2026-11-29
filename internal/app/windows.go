@@ -217,7 +217,7 @@ func (w *Windows) Open(ws string, from *App) *App {
 
 // open 建工作区 ws（仓库 roots）的 App，占最小的空槽位，建窗口，再启动（终端、状态读取要等窗口建好）。
 func (w *Windows) open(ws string, roots []string, from *App) *App {
-	a := newApp(ws, roots, w.store.State())
+	a := newApp(ws, roots, w.store.State(), newWindow())
 	a.StateDir, a.Windows = w.store.Dir(), w
 	a.defaults()
 	if w.Setup != nil {

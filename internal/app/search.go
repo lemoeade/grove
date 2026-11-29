@@ -10,6 +10,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/lemoeade/grove/internal/app/core"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
@@ -191,7 +192,7 @@ func (a *App) search(limit int, more bool) {
 	ctx, cancel := context.WithCancel(context.Background())
 	s.cancel, s.Running = cancel, true
 	up := a.Update
-	go func() {
+	core.Spawn(func() {
 		res := search.Search(ctx, roots, q)
 		up(func() {
 			if a.Search.gen != gen {
@@ -214,7 +215,7 @@ func (a *App) search(limit int, more bool) {
 		if ctx.Err() == nil {
 			debug.FreeOSMemory()
 		}
-	}()
+	})
 }
 
 // Searches 是开始过几次搜索（测试用它等"又搜了一次"）。

@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/lemoeade/grove/internal/app/core"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/fuzzy"
 	"github.com/lemoeade/grove/internal/i18n"
@@ -191,7 +192,7 @@ func (a *App) outlineOf(r *Repo, rel string) (tree *outline.Tree, loading bool) 
 	}
 	c.pending[k] = true
 	up := a.Update
-	go func() {
+	core.Spawn(func() {
 		t := parseOutline(abs, rel)
 		up(func() {
 			delete(c.pending, k)
@@ -200,6 +201,6 @@ func (a *App) outlineOf(r *Repo, rel string) (tree *outline.Tree, loading bool) 
 				a.Palette.sig = "\x00" // 下一帧重算
 			}
 		})
-	}()
+	})
 	return nil, true
 }

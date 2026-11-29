@@ -295,7 +295,7 @@ func TestKeybindingsFile(t *testing.T) {
 // 编辑器让出来、那条编辑器命令没有键；Diff 的 J / K 跟着 diff.nextHunk / prevHunk。
 func TestEditorBindingsOverride(t *testing.T) {
 	resetKeys(t)
-	a := &App{} // 没有状态目录：SetKeybinding 只改内存里的
+	a := Blank() // 没有状态目录：SetKeybinding 只改内存里的
 	applyKeybindings(nil)
 	tc, sn := mustFind(t, "editor.toggleComment"), mustFind(t, "editor.selectNext")
 	has := func(bs []editor.Binding, b editor.Binding) bool { return slices.Contains(bs, b) }
@@ -383,7 +383,8 @@ func TestMenuFollowsKeys(t *testing.T) {
 	resetKeys(t)
 	t.Cleanup(func() { KeyRecording = false })
 	applyKeybindings(nil)
-	a := &App{Repos: []*Repo{NewRepo("/x/alpha")}}
+	a := Blank()
+	a.Repos = []*Repo{NewRepo("/x/alpha")}
 	var find func(items []*mygo.MenuItem, id string) *mygo.MenuItem
 	find = func(items []*mygo.MenuItem, id string) *mygo.MenuItem {
 		for _, it := range items {

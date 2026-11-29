@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/lemoeade/grove/internal/app/core"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
 )
@@ -101,7 +102,7 @@ func (a *App) DeleteBranch(r *Repo, b git.Branch) {
 	}
 	ctx, root, up := r.ctx, r.Root, a.Update
 	ref := "refs/heads/" + b.Name
-	go func() {
+	core.Spawn(func() {
 		n, err := git.Count(ctx, root, ref, "--not", "HEAD")
 		local := 0
 		if err == nil {
@@ -129,7 +130,7 @@ func (a *App) DeleteBranch(r *Repo, b git.Branch) {
 			}
 			a.AskDanger(a.inRepo(r, i18n.Tf("删除分支 %s？", b.Name)), msg, i18n.T("删除分支"), func() { a.deleteBranch(r, b.Name, false) })
 		})
-	}()
+	})
 }
 
 // DeleteRemoteBranch 删远程分支（git push 远程 --delete 分支）：先数它上面不在 HEAD 里的提交，问过再删。
@@ -139,7 +140,7 @@ func (a *App) DeleteRemoteBranch(r *Repo, b git.Branch) {
 	}
 	remote, branch := splitRemote(r, b.Name)
 	ctx, root, up := r.ctx, r.Root, a.Update
-	go func() {
+	core.Spawn(func() {
 		n, err := git.Count(ctx, root, "refs/remotes/"+b.Name, "--not", "HEAD")
 		up(func() {
 			if r.gone() {
@@ -160,7 +161,7 @@ func (a *App) DeleteRemoteBranch(r *Repo, b git.Branch) {
 				a.RunOp(r, i18n.Tf("删除远程分支 %s", b.Name), "push", remote, "--delete", "refs/heads/"+branch)
 			})
 		})
-	}()
+	})
 }
 
 // HasRemote 是仓库有叫 name 的远程（"发布到 origin"只在有 origin 时出现，添加远程时查重名）。

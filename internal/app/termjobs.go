@@ -10,6 +10,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/lemoeade/grove/internal/app/core"
 )
 
 // 这个文件是"终端的 shell 是哪个进程、前台在跑什么、在哪个目录"：mygo 的终端不给进程号，从应用的子进程里认领
@@ -36,7 +38,7 @@ func (a *App) pollPids() {
 	a.pidPolling = true
 	var done atomic.Bool
 	up := a.Update
-	go func() {
+	core.Spawn(func() {
 		for i := 0; i < 20 && !done.Load(); i++ {
 			time.Sleep(150 * time.Millisecond)
 			kids := ttyChildren()
@@ -48,7 +50,7 @@ func (a *App) pollPids() {
 				}
 			})
 		}
-	}()
+	})
 }
 
 // claimPids 把 kids 里没认领过的分给排队的格，返回还有没有格在等。

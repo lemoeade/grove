@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/lemoeade/grove/internal/app/core"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/i18n"
 )
@@ -152,7 +153,7 @@ func (a *App) formatDoc(d *docs.Doc, then func(res formatOutcome, msg string)) {
 	shell, title := a.shell(), i18n.Tf("格式化 %s", d.Title)
 	timeout := FormatTimeout // 包级开关在主线程上读好（测试会改它，后台 goroutine 不碰）
 	up := a.Update
-	go func() {
+	core.Spawn(func() {
 		out, msg, detail := runFormatter(ctx, shell, dir, cmd, text, timeout)
 		up(func() {
 			d.Formatting = false
@@ -171,7 +172,7 @@ func (a *App) formatDoc(d *docs.Doc, then func(res formatOutcome, msg string)) {
 				then(formatApplied, "")
 			}
 		})
-	}()
+	})
 }
 
 // shell 是跑格式化命令的 shell：设置里的 Shell，没设是 $SHELL。

@@ -7,6 +7,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/lemoeade/grove/internal/app/core"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/workspace"
@@ -31,7 +32,7 @@ func (a *App) SetAmend(r *Repo, on bool) {
 	}
 	r.amendKeep, r.CommitOpen = r.CommitMsg, true
 	up := a.Update
-	go func() {
+	core.Spawn(func() {
 		msg := git.LastMessage(r.Root)
 		up(func() {
 			if !r.Amend || r.CommitMsg != r.amendKeep {
@@ -39,7 +40,7 @@ func (a *App) SetAmend(r *Repo, on bool) {
 			}
 			r.amendMsg, r.CommitMsg = msg, msg
 		})
-	}()
+	})
 }
 
 // ShowCommit 打开侧栏的 Git、展开这个仓库段、滚到它的提交框，下一帧焦点给它（菜单里的"修改上一次提交"）。

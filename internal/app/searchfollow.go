@@ -6,6 +6,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/lemoeade/grove/internal/app/core"
 	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/search"
 )
@@ -75,7 +76,7 @@ func (a *App) followSearch(gen int) {
 	}
 	m, limit, ver, up := s.matcher, s.resQ.MaxSize(), s.ver, a.Update
 	s.following = true
-	go func() {
+	core.Spawn(func() {
 		fresh := make(map[fileKey][]search.Match, len(keys))
 		var buf []byte
 		for k := range keys {
@@ -89,7 +90,7 @@ func (a *App) followSearch(gen int) {
 		if len(keys) > 100 { // 整个仓库变了（Full）时结果里的文件全读一遍：和搜完一样收一次
 			debug.FreeOSMemory()
 		}
-	}()
+	})
 }
 
 // searchFollowed 把重搜的结果换进来：和原来一样的文件不动（不然 ver 变了，问着的"全部替换？"会作废）；

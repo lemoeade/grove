@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/lemoeade/grove/internal/app/core"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/fuzzy"
@@ -209,13 +210,13 @@ func (a *App) refreshSymbols() {
 	stop := new(atomic.Bool)
 	ix.building, ix.stop, ix.done, ix.total = true, stop, 0, len(jobs)
 	up := a.Update
-	go func() {
+	core.Spawn(func() {
 		out := make(chan symResult, 64)
 		var next atomic.Int64
 		var wg sync.WaitGroup
 		for range min(symWorkers(), len(jobs)) {
 			wg.Add(1)
-			go func() {
+			core.Spawn(func() {
 				defer wg.Done()
 				for !stop.Load() {
 					i := int(next.Add(1)) - 1
@@ -224,9 +225,9 @@ func (a *App) refreshSymbols() {
 					}
 					out <- readSymbols(jobs[i])
 				}
-			}()
+			})
 		}
-		go func() { wg.Wait(); close(out) }()
+		core.Spawn(func() { wg.Wait(); close(out) })
 		var batch []symResult
 		last := time.Now()
 		for res := range out {
@@ -238,7 +239,7 @@ func (a *App) refreshSymbols() {
 			}
 		}
 		up(func() { a.mergeSymbols(batch, stop, true) })
-	}()
+	})
 }
 
 // readSymbols 在后台读一个文件的符号：版本和索引里的一样就不读。

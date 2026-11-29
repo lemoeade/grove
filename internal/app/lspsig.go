@@ -8,6 +8,7 @@ import (
 	wui "github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
+	"github.com/lemoeade/grove/internal/app/core"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/lsp"
@@ -145,7 +146,7 @@ func (a *App) lspAskSig(d *docs.Doc, reg *lspReg, tr lsp.SignatureTrigger) {
 	srv, up, gen := reg.srv, a.Update, a.lsps.gen
 	buf, dgen, cur := d.Buf, d.Gen, d.St.Cursor()
 	timeout := LSPSignatureTimeout
-	go func() {
+	core.Spawn(func() {
 		tctx, tcancel := context.WithTimeout(ctx, timeout)
 		res, err := srv.SignatureHelp(tctx, doc, cur, tr)
 		tcancel()
@@ -168,7 +169,7 @@ func (a *App) lspAskSig(d *docs.Doc, reg *lspReg, tr lsp.SignatureTrigger) {
 			s.res, s.has, s.srv = res, true, srv.Name()
 			a.lspShowSig(d)
 		})
-	}()
+	})
 }
 
 // lspShowSig 显示（或换掉）签名帮助的提示。

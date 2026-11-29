@@ -334,6 +334,13 @@ cost, big-file timings), which need an idle machine and a real workspace.
 `editor.DiffState` is still the Diff model, and `Doc.UsingGed()` still splits hunk lookups between ged and
 `DiffState` before the first frame; `WORKBENCH_GED_EDITOR` goes with phase 5b.
 
+**Phase 2 progress**: `App` is `struct{ *Window; *Workspace }`; `switchTo` builds a new `Workspace` and swaps the pointer
+(no `*a = *n`, `Repo.set` re-pointing is gone), and `Close` cancels the workspace's ctx and stops its debouncers.
+`internal/app/core` has `Scope`, `Go`, `Do`, `Spawn`, `Latest` / `GoLatest` and `Running`; every `go` statement in
+`app` goes through it (`app/go-stmts` = 0). Still open in phase 2: replacing the hand-rolled generation counters with
+`Latest` (`gen-fields`), moving `Spawn` sites that report back onto `Go` / `Do` with a scope, `MarkDirty` / `Flush`,
+splitting `St` by lifetime, and moving package-level seams into `Process`.
+
 Order: **0 → 1 → (2 ∥ 5a) → 3 → 5b → 4 → 6 → 7 → 8.** Phase 2's embedding step is the highest-value, lowest-risk
 first move. Within phase 6, terminals / lspclient / search / history are independent and can proceed in parallel.
 

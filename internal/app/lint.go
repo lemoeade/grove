@@ -15,6 +15,7 @@ import (
 
 	"github.com/egoist/mygo/ui/editor"
 
+	"github.com/lemoeade/grove/internal/app/core"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/langserver"
@@ -352,7 +353,7 @@ func (a *App) lintFrom(sn lintSnap, manual bool) {
 	shell, title, root := a.shell(), i18n.Tf("检查 %s", d.Title)+" · $ "+run, d.Root
 	timeout := LintTimeout // 包级开关在主线程上读好（测试会改它，后台 goroutine 不碰）
 	up := a.Update
-	go func() {
+	core.Spawn(func() {
 		res := runTool(ctx, shell, base, run, "", timeout)
 		ps := ParseProblems(res.stdout+"\n"+res.stderr, base)
 		ps = slices.DeleteFunc(ps, func(q Problem) bool { // 认错了的行（“zsh:1: …”这种）：文件不在就不算
@@ -391,7 +392,7 @@ func (a *App) lintFrom(sn lintSnap, manual bool) {
 				a.lintFrom(*j, false)
 			}
 		})
-	}()
+	})
 }
 
 // lintFailure 是一次检查算不算没跑成：给人看的一句；跑成了（有问题行，或退出 0）为空。退出码不是 0 但认出了问题行算跑成了。

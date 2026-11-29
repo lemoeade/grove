@@ -9,6 +9,7 @@ import (
 
 	"github.com/egoist/mygo/plugins/terminal"
 
+	"github.com/lemoeade/grove/internal/app/core"
 	"github.com/lemoeade/grove/internal/git"
 )
 
@@ -256,7 +257,8 @@ func (a *App) syncAgents() {
 	if jobsOf == nil {
 		jobsOf = foregroundJobs
 	}
-	go ap.poll(a.Update, jobsOf, a.noteAgents)
+	up, note := a.Update, a.noteAgents
+	core.Spawn(func() { ap.poll(up, jobsOf, note) })
 }
 
 // stopAgents 停掉后台轮询（窗口关了）。
@@ -276,7 +278,7 @@ type agentSeen struct {
 
 // pollAgents 隔 agentPoll 看一次：各格前台的命令（一次 ps）、本地终端的屏幕指纹（变了算有输出；termd 的格跟着帧记），
 // 前台换了、运行中 / 空闲翻了才回主线程（note）。没有开着的终端就停，syncAgents 再起。
-// 不碰 App：换工作区时整个 App 会被换掉（*a = *n）。
+// 不碰 App：换工作区时 a.Workspace 会被换掉（switchTo）。
 func (ap *agentPoller) poll(up func(func()), jobsOf func([]int) map[int]string, note func([]agentJob)) {
 	last := map[*TermPane]agentSeen{}
 	for {

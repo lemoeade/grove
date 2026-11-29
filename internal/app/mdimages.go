@@ -18,6 +18,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/lemoeade/grove/internal/app/core"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/render"
@@ -105,7 +106,7 @@ func (a *App) PreviewImage(d *docs.Doc, u string) (*MDImage, bool) {
 
 	up := a.Update // 后台 goroutine 别读 a.Update
 	dir := d.Dir()
-	go func() {
+	core.Spawn(func() {
 		img := loadImage(dir, u, rend, scale)
 		images.mu.Lock()
 		en.done, en.img = true, img
@@ -126,7 +127,7 @@ func (a *App) PreviewImage(d *docs.Doc, u string) (*MDImage, bool) {
 		}
 		images.mu.Unlock()
 		up(func() {})
-	}()
+	})
 	return nil, false
 }
 

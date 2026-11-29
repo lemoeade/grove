@@ -14,7 +14,7 @@ import (
 // “grove” 是原来的样子，主题不动、代码是 GitHub 配色。
 func TestLook(t *testing.T) {
 	defer vsLook.Store(true)
-	a := &app.App{}
+	a := app.Blank()
 	for _, dark := range []bool{false, true} {
 		th := *wui.LightTheme()
 		if dark {

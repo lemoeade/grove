@@ -21,7 +21,7 @@ func (a *App) Renderer() *render.Renderer {
 		if open == nil {
 			return nil
 		}
-		up := a.Update // 后台 goroutine 别读 a.Update（switchTo 会整个重写 *a）
+		up := a.Update // 后台 goroutine 不碰 App，先取出来
 		a.Rend = render.New(open, func() { up(func() {}) })
 	}
 	return a.Rend

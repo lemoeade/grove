@@ -4,6 +4,7 @@ import (
 	"errors"
 	"strings"
 
+	"github.com/lemoeade/grove/internal/app/core"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
 )
@@ -64,7 +65,7 @@ func (a *App) RebaseOnto(r *Repo, b git.Branch) {
 		return
 	}
 	ctx, root, up := r.ctx, r.Root, a.Update
-	go func() {
+	core.Spawn(func() {
 		n, pushed, err := git.RangeCount(ctx, root, b.Name)
 		behind := 0
 		if err == nil {
@@ -99,7 +100,7 @@ func (a *App) RebaseOnto(r *Repo, b git.Branch) {
 				a.stopOp(r, label, "rebase", "--autostash", b.Name)
 			})
 		})
-	}()
+	})
 }
 
 // CherryPick 把这个提交的改动拣到当前分支上（git cherry-pick），不问。
@@ -148,7 +149,7 @@ func (a *App) ResetTo(r *Repo, cm git.Commit, mode ResetMode) {
 		return
 	}
 	ctx, root, up := r.ctx, r.Root, a.Update
-	go func() {
+	core.Spawn(func() {
 		n, pushed, err := git.RangeCount(ctx, root, cm.Hash)
 		up(func() {
 			if r.gone() {
@@ -187,7 +188,7 @@ func (a *App) ResetTo(r *Repo, cm git.Commit, mode ResetMode) {
 				a.RunOp(r, label, "reset", "-q", mode.Flag(), cm.Hash)
 			})
 		})
-	}()
+	})
 }
 
 // UndoCommit 撤销上一次提交（git reset --soft HEAD~1）：改动留在暂存区，提交信息回到提交框——框里已经有字的
@@ -198,7 +199,7 @@ func (a *App) UndoCommit(r *Repo) {
 	}
 	run := func() {
 		root, up := r.Root, a.Update
-		go func() {
+		core.Spawn(func() {
 			msg := git.LastMessage(root)
 			up(func() {
 				if r.gone() {
@@ -206,7 +207,7 @@ func (a *App) UndoCommit(r *Repo) {
 				}
 				a.RunOpThen(r, i18n.T("撤销上次提交"), func(string) { a.refillCommit(r, msg) }, "reset", "-q", "--soft", "HEAD~1")
 			})
-		}()
+		})
 	}
 	if r.Extra.HeadPushed() {
 		a.AskDanger(a.inRepo(r, i18n.T("撤销已经推送过的提交？")), i18n.T("这个提交已经推送过，撤销后要强制推送。改动留在暂存区，提交信息回到提交框。"),
