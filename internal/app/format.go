@@ -87,7 +87,7 @@ func (lm LSPMod) ExtraFormatterLangs() []string {
 
 // CanFormat 是 d 能不能格式化：读完了的可编辑文件，不是大文件。有没有命令另说（formatCommand）。
 func CanFormat(d *docs.Doc) bool {
-	return d != nil && d.Kind == docs.File && d.Buf != nil && !d.Loading && d.Editable() && !d.Big
+	return d != nil && d.IsFile() && d.Buf != nil && !d.Loading && d.Editable() && !d.Big
 }
 
 // formatCommand 是给 d 跑的命令（{file} 已换好）；没有时 cmd 为空、why 是为什么。

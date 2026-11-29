@@ -106,7 +106,7 @@ func hasGitRepo(a *App) bool {
 // hasEditor 是当前标签是读好了的文件或历史版本（有编辑器，Diff 标签没有）。
 func hasEditor(a *App) bool {
 	d := a.Ed().CurrentDoc()
-	return d != nil && d.Kind != docs.Diff && d.Buf != nil
+	return d != nil && !d.IsChangeDiff() && d.Buf != nil
 }
 
 // gedFind 是当前标签的查找条是 ged 的：ged 画的 Diff，或 ged 的单栏编辑器画的文件。
@@ -118,9 +118,9 @@ func findGed(a *App) docs.Finder {
 	switch {
 	case d == nil:
 		return nil
-	case d.Kind == docs.Diff && d.UsingGed():
+	case d.IsChangeDiff() && d.UsingGed():
 		return d.DiffModel.View
-	case d.Kind != docs.Diff && d.UsingEd():
+	case !d.IsChangeDiff() && d.UsingEd():
 		return d.EditorView()
 	}
 	return nil
@@ -130,7 +130,7 @@ func canFind(a *App) bool { return hasEditor(a) || gedFind(a) }
 
 // canReplace 是替换能按：文件编辑器，或就地编辑着的 ged 的 Diff（查找条下面开替换）。
 func canReplace(a *App) bool {
-	if g := findGed(a); g != nil && a.Ed().CurrentDoc().Kind == docs.Diff {
+	if g := findGed(a); g != nil && a.Ed().CurrentDoc().IsChangeDiff() {
 		return g.CanEdit()
 	}
 	return hasEditor(a)
@@ -311,7 +311,7 @@ func buildCommands() []*Command {
 			Checked: func(a *App) bool { return a.Ed().sidePreviewOn() }, Run: func(a *App) { a.Ed().ToggleSidePreview() }},
 		{ID: "view.markdownLockPreview", Title: "锁定 Markdown 预览", Group: "视图", // 锁定的并排预览不跟着换到别的 Markdown 标签
 			Enabled: func(a *App) bool { return a.Ed().lockTarget() != nil },
-			Checked: func(a *App) bool { pv := a.Ed().lockTarget(); return pv != nil && pv.Side.Locked }, Run: func(a *App) { a.Ed().ToggleLockPreview() }},
+			Checked: func(a *App) bool { return PreviewLocked(a.Ed().lockTarget()) }, Run: func(a *App) { a.Ed().ToggleLockPreview() }},
 		{ID: "view.hex", Title: "以十六进制查看", Group: "视图",
 			Enabled: func(a *App) bool { return a.MD().CanHex(a.Ed().CurrentDoc()) }, Checked: func(a *App) bool { return a.MD().hexOn() }, Run: func(a *App) { a.MD().ToggleHex() }},
 	}...)

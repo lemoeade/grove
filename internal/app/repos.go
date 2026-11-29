@@ -11,7 +11,6 @@ import (
 	"github.com/egoist/mygo"
 
 	"github.com/lemoeade/grove/internal/core"
-	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/workspace"
@@ -82,7 +81,7 @@ func (rm ReposMod) removeRepo(r *Repo) {
 		return
 	}
 	for _, d := range rm.a.Ed().AllDocs() { // 编辑器区的终端标签跟着关（别的标签留着）
-		if d.Kind == docs.Term && d.Root == r.Root {
+		if isEdTerm(d) && d.Root == r.Root {
 			rm.a.Ed().RemoveDoc(d)
 		}
 	}

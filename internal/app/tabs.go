@@ -168,7 +168,7 @@ func (em EdMod) navGo(step int) {
 // 跳之前的位置留在 ‹ › 里：同一个文件里跳到别的行也算一步。
 func (em EdMod) OpenAt(r *Repo, rel string, j docs.Jump, pin bool) *docs.Doc {
 	prev := em.CurrentDoc()
-	same := prev != nil && prev.Kind == docs.File && prev.Root == r.Root && prev.Rel == rel
+	same := prev != nil && prev.IsFile() && prev.Root == r.Root && prev.Rel == rel
 	if same {
 		em.markNav()
 	}
@@ -180,7 +180,7 @@ func (em EdMod) OpenAt(r *Repo, rel string, j docs.Jump, pin bool) *docs.Doc {
 // JumpHere 在当前标签里跳到 j（快速打开里的 :行号、跳到行）。
 func (em EdMod) JumpHere(j docs.Jump) {
 	d := em.CurrentDoc()
-	if d != nil && d.Kind == docs.Diff && d.UsingGed() {
+	if d != nil && d.IsChangeDiff() && d.UsingGed() {
 		d.DiffModel.View.GoToLine(j.Line)
 		return
 	}
@@ -238,7 +238,7 @@ type viewMark struct {
 func (em EdMod) noteView(d *docs.Doc) {
 	p, ok := d.Cursor()
 	first, last := d.VisibleLines()
-	if d.Kind != docs.File || d.Hex || !ok || last == 0 || p == (text.Pos{}) && first == 0 {
+	if !d.IsFile() || d.Hex || !ok || last == 0 || p == (text.Pos{}) && first == 0 {
 		return
 	}
 	if em.a.Ws.Editor.views == nil {
@@ -406,12 +406,9 @@ func (em EdMod) readDoc(d *docs.Doc, fresh bool) {
 			base(&l)
 		})
 	case docs.Compare:
-		right, clip, snap := d.Compare.Right, d.Compare.Text, d.Snapshot != 0
+		read := compareReader(d, abs)
 		core.Spawn(func() {
-			dc, err := docs.ReadCompare(abs, right, clip)
-			if snap {
-				dc.OldName = right // 本地历史的内容文件没有扩展名：语言按工作区的文件认
-			}
+			dc, err := read()
 			hand(func() { d.ApplyDiff(gen, dc, err, em.a.W.Lay.FullDiff) })
 		})
 	case docs.Diff:
@@ -438,7 +435,7 @@ func (em EdMod) readDoc(d *docs.Doc, fresh bool) {
 			})
 		})
 	}
-	if got != nil && (d.Kind == docs.File || d.Kind == docs.Version || d.Kind == docs.Compare || d.Kind == docs.Diff) {
+	if got != nil && (d.WholeFile() || d.Kind == docs.Compare || d.IsChangeDiff()) {
 		t := time.NewTimer(em.a.W.Proc.QuickLoad)
 		select {
 		case f := <-got:
@@ -467,7 +464,7 @@ func (em EdMod) KeepMine(d *docs.Doc) {
 // Save 把标签写回磁盘（⌘S）；磁盘上的文件被别处改过就先问一声。开着保存时格式化的先在后台格式化（saveFormatted），
 // 格式化着的时候再按不另起。设置文档（settings.json）不写盘、不格式化：⌘S 是套用设置（applySettingsDoc）。
 func (em EdMod) Save(d *docs.Doc) {
-	if d != nil && d.Kind == docs.Diff && d.EditDoc != nil { // Diff 里就地编辑：存的是那个文件标签
+	if d != nil && d.IsChangeDiff() && d.EditDoc != nil { // Diff 里就地编辑：存的是那个文件标签
 		d = d.EditDoc
 	}
 	if d == nil || !d.Editable() || !d.Modified() || FormatOf(d).Running {
@@ -546,7 +543,7 @@ func (em EdMod) ConvertUTF8(d *docs.Doc) {
 // ReopenWithEncoding 是编码菜单和只读条"换编码…"里选的：按 enc（"" 为自动认）重读文件或历史版本，会话里记着；
 // 改了没存的先问。后台建新的缓冲区换上，光标、滚动留着。
 func (em EdMod) ReopenWithEncoding(d *docs.Doc, enc textenc.Encoding) {
-	if d == nil || d.Kind != docs.File && d.Kind != docs.Version {
+	if d == nil || !d.WholeFile() {
 		return
 	}
 	reopen := func() {
@@ -567,7 +564,7 @@ func (em EdMod) ReopenWithEncoding(d *docs.Doc, enc textenc.Encoding) {
 
 // reopenAs 让刚重开的标签（会话、⇧⌘T）按上次手动选的编码读：""、不认识的、已经是它的不管。
 func (em EdMod) reopenAs(d *docs.Doc, enc textenc.Encoding) {
-	if d == nil || enc == "" || enc.Family() != enc || d.ForcedEnc == enc || d.Modified() || d.Kind != docs.File && d.Kind != docs.Version {
+	if d == nil || enc == "" || enc.Family() != enc || d.ForcedEnc == enc || d.Modified() || !d.WholeFile() {
 		return
 	}
 	d.ForcedEnc = enc
@@ -634,9 +631,7 @@ func (em EdMod) RemoveDoc(d *docs.Doc) {
 	if em.a.Ws.Editor.Peek.Doc == d {
 		em.ClosePeek()
 	}
-	if p := d.Rebase; p != nil && !p.Running && (!p.Stopped || p.Ended) { // 变基还停着的，临时文件留到结束（后面的 exec 还要读）
-		em.a.Ops().dropRebaseFiles(p)
-	}
+	em.a.Ops().rebaseClosed(d)
 	if src := searchSrcOf(d); src != nil {
 		src.stop()
 	}
@@ -826,14 +821,14 @@ func (em EdMod) syncDocs(r *Repo) {
 			continue
 		}
 		switch {
-		case d.Kind == docs.Diff && d.Change.Kind != git.InCommit:
+		case d.IsChangeDiff() && d.Change.Kind != git.InCommit:
 			if !r.HasChange(d.Change.Kind, d.Change.Path) {
 				d.Gen.Cancel()
 				d.Info, d.DiffModel = GoneNote, nil
 				continue
 			}
 			em.loadDoc(d)
-		case d.Kind == docs.File && d.Info == "" && d.Copy == 0: // 镜像跟着正本（relink）
+		case d.IsFile() && d.Info == "" && d.Copy == 0: // 镜像跟着正本（relink）
 			em.syncFile(r, d)
 		}
 	}
@@ -939,6 +934,16 @@ func (em EdMod) ToggleArea(area *bool) {
 		}
 	}
 	em.a.MarkDirty()
+}
+
+// listsLocation 是打开的编辑器那一行右边写不写仓库名 / 目录（OpenEditorDetail）：
+// 终端、终端输出、搜索编辑器、设置、变基向导、比较不写（比较的两边在标题里）。
+func listsLocation(d *docs.Doc) bool {
+	switch d.Kind {
+	case docs.Term, docs.TermText, docs.SearchDoc, docs.SettingsDoc, docs.Rebase, docs.Compare:
+		return false
+	}
+	return true
 }
 
 // EdMod 是编辑器模块：标签、编辑器组、镜像、就地卡、自动保存（129 个方法，原来挂在 App 上）。零值不能用：从 App.Ed() 拿。

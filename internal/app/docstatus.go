@@ -14,7 +14,7 @@ import (
 
 // restoreLook 把会话、⇧⌘T 记着的语言和缩进放回文件标签上。
 func restoreLook(d *docs.Doc, lang, indent string) {
-	if d == nil || d.Kind != docs.File {
+	if d == nil || !d.IsFile() {
 		return
 	}
 	if lang != "" {
@@ -39,7 +39,7 @@ func (rm ReposMod) DocIndent(d *docs.Doc) string {
 // SetDocLang 是状态栏语言菜单里选的（"" 为按文件名认，docs.PlainLang 为纯文本）。
 func (rm ReposMod) SetDocLang(d *docs.Doc, name string) {
 	d.SetLang(name)
-	if d.Kind == docs.File {
+	if d.IsFile() {
 		rm.a.MarkDirty()
 	}
 }

@@ -20,3 +20,19 @@ func TestKindClasses(t *testing.T) {
 		t.Error("Titled 分错了")
 	}
 }
+
+// 按能力问的问题（caps.go）不打架：文件的全文和生成的文本不重叠，单栏编辑器画的标签不是 diff。
+func TestKindCaps(t *testing.T) {
+	for k := Kind(0); k < numKinds; k++ {
+		d := &Doc{Kind: k}
+		if d.WholeFile() && d.Generated() {
+			t.Errorf("Kind %d 既是文件的全文又是生成的文本", k)
+		}
+		if d.TextTab() && d.IsDiffView() {
+			t.Errorf("Kind %d 既用单栏编辑器画又是 diff", k)
+		}
+		if d.FromGit() && !d.WholeFile() && !d.IsChangeDiff() {
+			t.Errorf("Kind %d 从 Git 读却既不是版本也不是 Diff", k)
+		}
+	}
+}

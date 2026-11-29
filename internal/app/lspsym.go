@@ -412,7 +412,7 @@ func (lm LSPMod) lspReferences(d *docs.Doc, off int, word string) bool {
 	doc := lm.lspDoc(d, reg)
 	open := map[string]lsp.Text{} // 开着的文件：按缓冲区换算、预览（没存的改动也算）
 	for _, od := range lm.a.Ed().AllDocs() {
-		if od.Kind == docs.File && od.Buf != nil && !od.Loading && od.Abs != "" {
+		if od.IsFile() && od.Buf != nil && !od.Loading && od.Abs != "" {
 			if _, ok := open[od.Abs]; !ok {
 				open[od.Abs] = od.Buf.Snapshot()
 			}

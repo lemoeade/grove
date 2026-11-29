@@ -365,7 +365,7 @@ func hexBar(canHex func(d *docs.Doc) bool, openDefault func(d *docs.Doc), setHex
 		BorderWidth(0, 0, 1, 0).BorderColor(t.Border).Children(func() {
 		wui.Icon(c, iconFile).FontSize(iconRow).TextColor(t.TextMuted)
 		wui.Text(c, note).FontSize(11.5).TextColor(t.TextMuted).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
-		if d.Kind == docs.File && d.Abs != "" && linkButton(c, i18n.T("用默认应用打开"), i18n.T("交给系统里打开这种文件的应用")).Clicked() {
+		if d.IsFile() && d.Abs != "" && linkButton(c, i18n.T("用默认应用打开"), i18n.T("交给系统里打开这种文件的应用")).Clicked() {
 			openDefault(d)
 		}
 		switch {

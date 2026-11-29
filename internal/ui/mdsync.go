@@ -5,6 +5,7 @@ import (
 	"github.com/egoist/mygo/ui/markdown"
 	"github.com/egoist/mygo/ui/markdown/parser"
 
+	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/workspace"
@@ -73,7 +74,8 @@ func (v *mdView) lineAt(y float32) (float64, bool) {
 
 // sync 在预览画完以后：指针在预览上、预览顶上对着的行变了（用户滚了预览），编辑器跟过去。
 func (v *mdView) sync(set *workspace.Settings, c *wui.Context, d *docs.Doc, el wui.Element) {
-	if d.Kind != docs.MDPreview || d.Side.Source == nil {
+	src := app.PreviewSource(d)
+	if src == nil {
 		return
 	}
 	L, ok := v.lineAt(el.Bounds().Y)
@@ -82,7 +84,7 @@ func (v *mdView) sync(set *workspace.Settings, c *wui.Context, d *docs.Doc, el w
 	}
 	now := c.Now()
 	if v.pvSeen && abs64(L-v.pvTop) > 1e-3 && now.After(v.pvQuiet) && el.Hovered() && d.AnchorLine == 0 && !set.NoEditorSync {
-		d.Side.Source.ScrollToFrac(L)
+		src.ScrollToFrac(L)
 		v.srcTop = L
 		v.edQuiet = now.Add(mdSyncQuiet)
 	}
@@ -167,12 +169,13 @@ func (e *mdEnv) blockMarks(c *wui.Context, start, next, i int, r wui.Rect, ready
 				}
 			}
 			mdMarker(c, off)
-			d.AnchorLine, v.seek, v.fracLine = 0, 0, 0
+			d.LineFound()
+			v.seek, v.fracLine = 0, 0
 		}
 	}
 	t := c.Theme()
-	if d.Kind == docs.MDPreview && d.Side.Source != nil {
-		if p, ok := d.Side.Source.Cursor(); ok && start <= p.Line && p.Line < next {
+	if src := app.PreviewSource(d); src != nil {
+		if p, ok := src.Cursor(); ok && start <= p.Line && p.Line < next {
 			wui.Box(c).Absolute().Top(0).Bottom(0).Left(-mdCaretGap).Width(mdCaretBar).Background(t.Text.Alpha(0.22)).IgnoreInput(true).AccessHidden(true)
 		}
 	}
@@ -200,7 +203,7 @@ func (e *mdEnv) headingLink(c *wui.Context, doc *parser.Document, i int, r wui.R
 		rowButton(c, iconLink, i18n.T("复制标题链接"), i18n.T("复制这个标题的链接，并滚到它"), func() {
 			e.win.Proc.CopyText(mdHeadingLink(d, slug))
 			e.acts.ShowToast(i18n.T("已复制标题链接"))
-			d.Anchor = slug
+			d.SeekHeading(slug)
 		})
 	})
 }

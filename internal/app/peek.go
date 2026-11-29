@@ -164,7 +164,7 @@ func (em EdMod) CanStepPeek(dir int) bool {
 
 // PeekEditable 是卡上的“还原”能不能点：可编辑的文件标签。
 func PeekEditable(d *docs.Doc) bool {
-	return d != nil && d.Kind == docs.File && !d.ReadOnly()
+	return d != nil && d.IsFile() && !d.ReadOnly()
 }
 
 // PeekRevert 把卡上那块换回 HEAD 里的旧行（编辑器里直接改，进撤销，不问）；
@@ -209,7 +209,7 @@ func (em EdMod) PeekStage() {
 	d := em.a.Ws.Editor.Peek.Doc
 	h, _, _, ok := em.PeekHunk(d)
 	r := em.RepoOf(d)
-	if !ok || r == nil || d.Kind != docs.File || d.Modified() || d.Rel == "" {
+	if !ok || r == nil || !d.IsFile() || d.Modified() || d.Rel == "" {
 		return
 	}
 	label := i18n.T("暂存这一块")

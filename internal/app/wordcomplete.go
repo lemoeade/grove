@@ -125,7 +125,7 @@ func (lm LSPMod) wordItems(d *docs.Doc, req text.CompletionRequest) []text.Compl
 	open := map[string]bool{d.Abs: true}
 	n := 0
 	for _, od := range all {
-		if od == d || od.Kind != docs.File || od.Buf == nil || od.Abs == "" || open[od.Abs] || langFamily(od.Name()) != fam {
+		if od == d || !od.IsFile() || od.Buf == nil || od.Abs == "" || open[od.Abs] || langFamily(od.Name()) != fam {
 			continue
 		}
 		open[od.Abs] = true

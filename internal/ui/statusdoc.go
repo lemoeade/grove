@@ -9,7 +9,6 @@ import (
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/docs"
-	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/highlight"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/text"
@@ -34,7 +33,7 @@ func docStatus(win *app.Window, wsp *app.Workspace, actEd app.EdMod, actHist app
 	if d.Hex && d.Buf != nil { // 十六进制：光标那个字节的偏移，没有语言、缩进、换行、编码
 		off := docs.HexOffset(d.CaretPos())
 		item(i18n.Tf("偏移 0x%X（%s）", off, docs.Grouped(off)))
-	} else if d.Kind != docs.Diff && d.Buf != nil {
+	} else if !d.IsChangeDiff() && d.Buf != nil {
 		line, col, sels, chars := d.CursorInfo()
 		pos := i18n.Tf("行 %d，列 %d", line, col)
 		switch {
@@ -50,12 +49,12 @@ func docStatus(win *app.Window, wsp *app.Workspace, actEd app.EdMod, actHist app
 		}
 		filterMenuButton(wsOf(win, wsp), c, item(lang).Label(i18n.Tf("语言 %s", lang)).Tooltip(i18n.T("按哪种语言高亮、缩进和注释；点开可以换一种")),
 			menuOwner{"status.lang", d.Where()}, i18n.T("打字筛选语言"), func(m menu) { languageMenu(actRepos.SetDocLang, m, d) })
-		if d.Kind == docs.File {
+		if d.IsFile() {
 			ind := actMD.IndentLabel(d)
 			menuButton(wsOf(win, wsp), c, item(ind).Label(i18n.Tf("缩进 %s", ind)).Tooltip(i18n.T("这个文件的缩进；点开可以换，或把缩进转成空格 / Tab")),
 				menuOwner{"status.indent", d.Where()}, func(m menu) { indentMenu(actRepos.ConvertIndent, actRepos.DocIndent, actRepos.SetDocIndent, m, d) })
 		}
-		if d.Kind != docs.TermText && d.Kind != docs.SearchDoc && d.Kind != docs.SettingsDoc {
+		if !d.Generated() { // 终端输出、搜索结果、设置的 JSON 没有换行符和编码
 			eol := "LF"
 			if d.Buf.LineEnding() == "\r\n" {
 				eol = "CRLF"
@@ -66,7 +65,7 @@ func docStatus(win *app.Window, wsp *app.Workspace, actEd app.EdMod, actHist app
 					menuOwner{"status.eol", d.Where()}, func(m menu) { eolMenu(actEd.SetDocEOL, m, d) })
 			}
 			enc := item(d.Enc.Label()).Tooltip(i18n.T("文件的编码；保存按同样的编码写回"))
-			if d.Kind == docs.File || d.Kind == docs.Version {
+			if d.WholeFile() {
 				menuButton(wsOf(win, wsp), c, enc.Label(i18n.Tf("编码 %s", d.Enc.Label())).Tooltip(i18n.T("文件的编码；点开可以用别的编码重新打开")),
 					menuOwner{"status.enc", d.Where()}, func(m menu) { encodingMenu(actEd.ReopenWithEncoding, actEd.ConvertUTF8, m, d) })
 			}
@@ -95,43 +94,13 @@ func docStatus(win *app.Window, wsp *app.Workspace, actEd app.EdMod, actHist app
 	}
 	r := actEd.RepoOf(d)
 	switch {
-	case d.Kind == docs.Version:
-		item(i18n.Tf("只读 · 提交 %s", git.Short(d.Commit)))
+	case kindStatus(actTerm.TermTabOf, item, t, d): // 按种类的那一条（tabs.go）
 	case app.DiffDirty(d):
 		item(app.KeyHint("file.save", "就地编辑 · 没保存 · %s", "就地编辑 · 没保存")).FontWeight(600).TextColor(t.Warning)
 	case app.DiffEditing(d):
 		item(i18n.Tf("就地编辑 · %s", d.Change.Kind.String()))
-	case d.Kind == docs.Diff:
+	case d.IsChangeDiff():
 		item(i18n.Tf("只读 · %s", d.Change.Kind.String()))
-	case d.Kind == docs.TermText:
-		item(i18n.T("只读 · 终端输出"))
-	case d.Kind == docs.SearchDoc:
-		item(i18n.T("只读 · 搜索结果"))
-	case d.Kind == docs.ReplacePreview:
-		item(i18n.T("只读 · 替换预览，没有写盘"))
-	case d.Kind == docs.RefactorPreview:
-		item(i18n.T("只读 · 重构预览，按“应用改动”之前什么都没改"))
-	case d.Kind == docs.Compare && d.Snapshot != 0:
-		item(i18n.T("只读 · 本地历史"))
-	case d.Kind == docs.Compare:
-		item(i18n.T("只读 · 比较"))
-	case d.Kind == docs.MDPreview:
-		item(app.KeyHint("view.markdownSidePreview", "跟着源文件 · %s 关掉", "跟着源文件"))
-	case d.Kind == docs.Term:
-		if _, tab := actTerm.TermTabOf(d); tab != nil {
-			if p := tab.Current(); p.Exited {
-				item(i18n.Tf("已退出 %d", p.ExitCode))
-			} else if p.Title != "" {
-				item(p.Title)
-			}
-		}
-		item(i18n.T("终端"))
-	case d.Kind == docs.Rebase:
-		item(i18n.Tf("交互式变基 · %s", app.RebaseCounts(d.Rebase)))
-	case d.Kind == docs.SettingsDoc && d.Modified():
-		item(app.KeyHint("file.save", "没应用 · %s", "没应用")).FontWeight(600).TextColor(t.Warning)
-	case d.Kind == docs.SettingsDoc:
-		item(i18n.T("和现在的设置一样"))
 	case d.Locked: // 跳到仓库外的定义：硬性只读
 		item(i18n.T("只读 · 不在工作区的仓库里")).Tooltip(i18n.T("跳到定义时打开的仓库外的文件；只能看、接着跳，不能改"))
 	case d.Modified():

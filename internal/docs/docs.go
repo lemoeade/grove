@@ -409,6 +409,27 @@ func (d *Doc) SetReplacePreview(old, nw []byte, ver int, repl string) {
 	d.DiffModel, d.ToHunk = newDiffModel(ob, nb, d.DiffModel), true
 }
 
+// TakeHunkFocus 用掉“把一处改动滚进视图”的请求（全文 diff 刚读出来、刚切了局部 / 全文）：ok 为假是没有请求。
+// line 是新文件里要滚到的行（从 1 起）：替换预览从一处进来的是那一处，从编辑器的改动卡进来的是 HunkLine；
+// 都没有是 -1，光标所在那处（还没动过就是第一处）。
+func (d *Doc) TakeHunkFocus() (line int, ok bool) {
+	if !d.ToHunk {
+		return 0, false
+	}
+	d.ToHunk = false
+	line = -1
+	if d.DiffModel != nil {
+		if hs := d.DiffModel.Hunks(); d.Replace.Hunk > 0 && d.Replace.Hunk <= len(hs) {
+			line = hs[d.Replace.Hunk-1].NewStart + 1
+		}
+	}
+	if d.HunkLine > 0 {
+		line = d.HunkLine
+	}
+	d.Replace.Hunk, d.HunkLine = 0, 0
+	return line, true
+}
+
 // NewRefactorPreview 是重构预览标签（标题 title；选中的那个文件的两边由 SetRefactorDiff 放进来）。
 func NewRefactorPreview(title string) *Doc {
 	return &Doc{Kind: RefactorPreview, Pinned: true, Document: &Document{Title: title}}

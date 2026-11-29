@@ -14,7 +14,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/lemoeade/grove/internal/core"
-	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/workspace"
@@ -85,7 +84,7 @@ func (tr TreeMod) FileOpTarget() (*Repo, string) {
 			return row.Repo, PasteDir(row)
 		}
 	}
-	if d := tr.a.Ed().CurrentDoc(); d != nil && d.Kind == docs.File && d.Root != "" {
+	if d := tr.a.Ed().CurrentDoc(); d != nil && d.IsFile() && d.Root != "" {
 		if r := tr.repoByRoot(d.Root); r != nil {
 			return r, r.Files.OutsideLinks(files.DirOf(d.Rel))
 		}
@@ -307,7 +306,7 @@ func (tr TreeMod) rename(r *Repo, from, to string) error {
 	}
 	tr.a.Hist().localMoved(oldAbs, newAbs, oldFi.IsDir())
 	for _, d := range tr.a.Ed().AllDocs() {
-		if d.Kind == docs.File && d.Root == r.Root && files.Under(d.Rel, from) {
+		if d.IsFile() && d.Root == r.Root && files.Under(d.Rel, from) {
 			d.Moved(to + d.Rel[len(from):])
 		}
 	}
@@ -359,7 +358,7 @@ func (tr TreeMod) TrashPath(r *Repo, p string, isDir bool) {
 func (tr TreeMod) dirtyUnder(r *Repo, p string) int {
 	n := 0
 	for _, d := range tr.a.Ed().AllDocs() {
-		if d.Kind == docs.File && d.Root == r.Root && files.Under(d.Rel, p) && d.Modified() && d.Copy == 0 {
+		if d.IsFile() && d.Root == r.Root && files.Under(d.Rel, p) && d.Modified() && d.Copy == 0 {
 			n++
 		}
 	}
@@ -394,7 +393,7 @@ func (tr TreeMod) trashAll(items []trashItem) {
 			r, p := it.repo, it.path
 			tr.a.Log(r, i18n.Tf("移到废纸篓 %s", p), "", false)
 			for _, d := range slices.Clone(tr.a.Ed().AllDocs()) {
-				if d.Kind == docs.File && d.Root == r.Root && files.Under(d.Rel, p) && !d.Modified() {
+				if d.IsFile() && d.Root == r.Root && files.Under(d.Rel, p) && !d.Modified() {
 					tr.a.Ed().RemoveDoc(d)
 				}
 			}

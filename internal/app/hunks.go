@@ -17,7 +17,7 @@ import (
 // HunkOps 是 d 这个 Diff 标签的每一块上能点什么。未跟踪、有冲突、提交里的，以及新加 / 删掉 / 改了类型的
 // 整个文件没有：那些在 Git 栏按整个文件做。
 func HunkOps(d *docs.Doc) (stage, unstage, discard bool) {
-	if d == nil || d.Kind != docs.Diff || d.DiffModel == nil {
+	if d == nil || !d.IsChangeDiff() || d.DiffModel == nil {
 		return false, false, false
 	}
 	ch := d.Change
@@ -127,7 +127,7 @@ func (om OpsMod) diffFiles(d *docs.Doc) (r []*Repo, chs []git.Change, at int) {
 // 当前文件已经不在那串里（刚提交了）时从头 / 从尾开始。返回有没有换。
 func (om OpsMod) StepFile(dir int) bool {
 	d := om.a.Ed().CurrentDoc()
-	if d == nil || d.Kind != docs.Diff { // 比较、替换预览没有"下一个文件"
+	if d == nil || !d.IsChangeDiff() { // 比较、替换预览没有"下一个文件"
 		return false
 	}
 	rs, chs, at := om.diffFiles(d)

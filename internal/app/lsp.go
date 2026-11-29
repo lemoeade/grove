@@ -332,7 +332,7 @@ func lspResolve(specs []lsp.Spec, path, lang string) (lsp.Spec, bool) {
 // lspEligible 是 d 能交给语言服务器：读好了的磁盘文件，UTF-8、不丢字，不是大文件、十六进制、本地历史的那一份，不超过 lspMaxBytes。
 // 硬性只读打开的（Locked，跳到仓库外的定义）也算：接着在里面跳。
 func lspEligible(d *docs.Doc) bool {
-	if d == nil || d.Kind != docs.File || d.Buf == nil || d.Loading || d.Abs == "" || d.Big || d.Hex || d.Lossy || d.Broken || d.Snapshot != 0 {
+	if d == nil || !d.IsFile() || d.Buf == nil || d.Loading || d.Abs == "" || d.Big || d.Hex || d.Lossy || d.Broken || d.Snapshot != 0 {
 		return false
 	}
 	if d.Enc.Family() != textenc.UTF8 || !d.Editable() && !d.Locked {
@@ -379,7 +379,7 @@ func (lm LSPMod) lspSubscribe() {
 // SyncLSP 把 d 交给语言服务器（每帧，跟着 SyncProblems）：登记过、版本没变的什么都不做；语言开着、能交的第一次看见时
 // Ensure + Open，改了 Change（整份文本，Manager 防抖），不该交了 Close。
 func (lm LSPMod) SyncLSP(d *docs.Doc) {
-	if d == nil || d.Buf == nil || d.Kind != docs.File {
+	if d == nil || d.Buf == nil || !d.IsFile() {
 		return
 	}
 	lm.lspCheckSettings()
@@ -770,7 +770,7 @@ func (lm LSPMod) LSPServers() []LSPServerInfo {
 // ok 为 false 是当前标签没有能管它的服务器（不是代码文件、语言没有内置的、也没有自定义的管这个扩展名）。
 func (lm LSPMod) LSPStatus() (info LSPServerInfo, ok bool) {
 	d := lm.a.Ed().CurrentDoc()
-	if d == nil || d.Kind != docs.File || d.Buf == nil || d.Abs == "" {
+	if d == nil || !d.IsFile() || d.Buf == nil || d.Abs == "" {
 		return LSPServerInfo{}, false
 	}
 	lang := langName(d)
@@ -794,7 +794,7 @@ func (lm LSPMod) LSPStatus() (info LSPServerInfo, ok bool) {
 // 附加服务器（开着的、服务这种语言又管这个扩展名的）。都关着、不是代码文件时为空。
 func (lm LSPMod) LSPStatuses() []LSPServerInfo {
 	d := lm.a.Ed().CurrentDoc()
-	if d == nil || d.Kind != docs.File || d.Buf == nil || d.Abs == "" {
+	if d == nil || !d.IsFile() || d.Buf == nil || d.Abs == "" {
 		return nil
 	}
 	var out []LSPServerInfo
@@ -1211,7 +1211,7 @@ func lspTargets(res lsp.Definition) []lspTarget {
 func (lm LSPMod) lspJump(d *docs.Doc, off int, ts []lspTarget, enc lsp.Encoding) {
 	for i, t := range ts {
 		for _, od := range lm.a.Ed().AllDocs() {
-			if od.Kind == docs.File && od.Abs == t.abs && od.Buf != nil && !od.Loading {
+			if od.IsFile() && od.Abs == t.abs && od.Buf != nil && !od.Loading {
 				snap := od.Buf.Snapshot()
 				o := lsp.ToOff(snap, t.pos, enc)
 				ts[i].line = snap.LineOf(o)

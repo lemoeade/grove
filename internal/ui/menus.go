@@ -1123,9 +1123,9 @@ func tabMenu(win *app.Window, actApp tabMenuAppActs, actEd app.EdMod, actGit app
 			actTerm.CopyPaneOutput(p)
 		}
 	}
-	if d.Kind == docs.MDPreview { // 并排的 Markdown 预览：锁定了就不跟着换到别的 Markdown 标签
+	if app.IsSidePreview(d) { // 并排的 Markdown 预览：锁定了就不跟着换到别的 Markdown 标签
 		m.Separator()
-		if shortcut(m.Item(i18n.T("锁定预览")).Checked(d.Side.Locked), "view.markdownLockPreview").Chosen() {
+		if shortcut(m.Item(i18n.T("锁定预览")).Checked(app.PreviewLocked(d)), "view.markdownLockPreview").Chosen() {
 			actEd.LockPreview(d)
 		}
 	}
@@ -1134,12 +1134,12 @@ func tabMenu(win *app.Window, actApp tabMenuAppActs, actEd app.EdMod, actGit app
 	if m.Item(i18n.T("固定标签")).Disabled(d.Pinned).Chosen() {
 		actEd.PinTab(d)
 	}
-	if d.Kind == docs.File && actEd.RepoOf(d) != nil {
+	if d.IsFile() && actEd.RepoOf(d) != nil {
 		if m.Item(i18n.T("在文件树里显示")).Chosen() {
 			actApp.AfterFrame(func() { actApp.RevealDoc(d) })
 		}
 	}
-	if d.Kind == docs.File && d.Snapshot == 0 {
+	if d.IsFile() && d.Snapshot == 0 {
 		localHistItem(actHist.LocalHist, actHist.ShowLocalHistory, m, d.Abs)
 	}
 	pathItems(win.Proc, win.Hooks(), actGit, actEd, m, d)
@@ -1191,7 +1191,7 @@ func lspWriteItems(actLSP lspWriteItemsLSPActs, actEd lspWriteItemsEdActs, m men
 
 // formatItem 是“格式化文档”（能改的文件才有；这种语言没有命令时照样能点，提示里说为什么）。
 func formatItem(currentDoc func() *docs.Doc, format func(d *docs.Doc), m menu, d *docs.Doc) {
-	if d.Kind != docs.File || !d.Editable() {
+	if !d.IsFile() || !d.Editable() {
 		return
 	}
 	it := m.Item(i18n.T("格式化文档")).Disabled(!app.CanFormat(d) || app.FormatOf(d).Running)
@@ -1232,7 +1232,7 @@ func splitItems(act splitItemsActs, m menu, d *docs.Doc) {
 		item(i18n.T("向左拆分"), app.SideLeft, "")
 		item(i18n.T("向上拆分"), app.SideTop, "")
 	}).Disabled(!act.CanSplit(d, app.SideRight) && !act.CanSplit(d, app.SideBottom))
-	if d.Kind == docs.File { // 镜像：同一个文件在另一组里再开一份
+	if d.IsFile() { // 镜像：同一个文件在另一组里再开一份
 		it := m.Item(i18n.T("在另一组里再开一份")).Disabled(!act.CanMirror(d))
 		if cur {
 			shortcut(it, "view.openInOtherGroup")

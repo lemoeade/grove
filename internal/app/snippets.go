@@ -85,7 +85,7 @@ func (lm LSPMod) snipIndent(d *docs.Doc, off int) (indent, unit string) {
 
 // snipEditable 是能不能往 d 里插片段：能改的文件（不是只读、十六进制、设置文档）。
 func snipEditable(d *docs.Doc) bool {
-	return d != nil && d.Kind == docs.File && d.Editable() && !d.ReadOnly()
+	return d != nil && d.IsFile() && d.Editable() && !d.ReadOnly()
 }
 
 // SnippetCompletions 是编辑器要补全时（敲字、⌃Space）只给片段（测试用；编辑器接的是 Complete，片段和词一起给）。

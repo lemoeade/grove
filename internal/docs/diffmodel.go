@@ -60,6 +60,11 @@ func newDiffModel(old, nw *text.Buffer, prev *DiffModel) *DiffModel {
 // Attach 是 ui 每帧画之前：画它的部件、忽不忽略行首行尾空白（和部件的设置一样）。
 func (m *DiffModel) Attach(v DiffView, trim bool) { m.View, m.Trim = v, trim }
 
+// Present 是 ui 每帧定这一帧怎么画：unified 排成统一的一栏，actions 每块上放暂存 / 取消暂存 / 丢弃、能点行号选行。
+func (m *DiffModel) Present(unified, actions bool) {
+	m.Unified, m.HunkActions, m.LineSelection = unified, actions, actions
+}
+
 // Hunks 是一处处改动（行号从 0 起，和 git.Lines 分的一样，只是以换行结尾的文件后面多一行空的）。
 func (m *DiffModel) Hunks() []text.DiffHunk {
 	if m.View != nil {

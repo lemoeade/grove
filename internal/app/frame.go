@@ -57,13 +57,13 @@ func (a *App) BeginFrame() {
 
 // docFrame 是一个要画的标签这一帧的同步：只对画成编辑器的（读完了、不是预览、图片和专门的视图）。
 func (a *App) docFrame(d *docs.Doc, focused bool) {
-	switch d.Kind {
-	case docs.Diff:
+	if d.IsChangeDiff() {
 		if d.Info == "" && d.ImgDiff == nil && !d.Loading {
 			a.Ops().BindDiffEdit(d)
 		}
 		return
-	case docs.ReplacePreview, docs.RefactorPreview, docs.Compare, docs.Rebase, docs.Term, docs.MDPreview:
+	}
+	if !d.TextTab() { // 比较、替换 / 重构预览、变基、终端、Markdown 预览有自己的视图
 		return
 	}
 	if d.Loading || d.Info != "" || d.Image != nil || d.Buf == nil || d.Preview {

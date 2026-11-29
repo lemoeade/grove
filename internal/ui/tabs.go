@@ -210,7 +210,7 @@ func groupContent(win *app.Window, wsp *app.Workspace, actApp groupContentAppAct
 		message(c, iconLayers, i18n.T("没有仓库"), app.KeyHint("repo.add", "用侧栏的 + 或 %s 添加一个 Git 仓库", "用侧栏的 + 添加一个 Git 仓库"), t.TextMuted)
 	case d == nil:
 		startPage(win, wsp, actApp, actEd, actPalette, actWt, c)
-	case d.Kind == docs.Diff:
+	case d.IsChangeDiff():
 		diffContent(win, wsp, actEd, actGit, actMD, actOps, actRepos, c, d)
 	case d.Kind == docs.ReplacePreview:
 		replaceContent(win, wsp, actEd, actGit, actMD, actOps, actRepos, actSearch, c, d)
@@ -308,7 +308,7 @@ func tabBar(win *app.Window, wsp *app.Workspace, actApp tabBarAppActs, actEd app
 			return
 		}
 		r := actEd.RepoOf(d)
-		if d.Kind == docs.File && !d.Preview && d.CanPreview() && docs.IsMarkdown(d.Name()) { // VS Code 标题栏的“在旁边打开预览”
+		if d.IsFile() && !d.Preview && d.CanPreview() && docs.IsMarkdown(d.Name()) { // VS Code 标题栏的“在旁边打开预览”
 			tip := i18n.T("在旁边打开预览（左右并排，跟着编辑器滚）")
 			if actEd.SidePreviewOf(d) != nil {
 				tip = i18n.T("关掉旁边的预览")
@@ -345,15 +345,15 @@ func tabBar(win *app.Window, wsp *app.Workspace, actApp tabBarAppActs, actEd app
 			diffTools(win.Layout(), actOps, actEd, c, d, in, true)
 		}
 		switch {
-		case d.Kind == docs.File && r != nil && app.ChangedIn(r, d.Rel) != 0:
+		case d.IsFile() && r != nil && app.ChangedIn(r, d.Rel) != 0:
 			iconButton(c, iconDiff, i18n.T("查看它的 diff"), in(func() { actEd.ShowDiffFor(r, d.Rel) }))
-		case d.Kind == docs.Diff && r != nil && d.Change.Kind == git.InCommit && d.Change.Code != 'D':
+		case d.IsChangeDiff() && r != nil && d.Change.Kind == git.InCommit && d.Change.Code != 'D':
 			iconButton(c, iconFile, i18n.T("在编辑器里查看此版本"), in(func() { actEd.OpenVersion(r, d.Change) }))
-		case d.Kind == docs.Diff && r != nil && d.Change.Code != 'D', d.Kind == docs.ReplacePreview && r != nil:
+		case d.IsChangeDiff() && r != nil && d.Change.Code != 'D', d.Kind == docs.ReplacePreview && r != nil:
 			iconButton(c, iconFile, i18n.T("在编辑器中打开"), in(func() { actEd.OpenFile(r, d.Rel, true) }))
 		case d.Kind == docs.Compare && d.Snapshot != 0: // 本地历史 ↔ 工作区
 			iconButton(c, iconUndo, i18n.T("恢复到这一份"), in(func() { actHist.RestoreSnapshot(d) }))
-			iconButton(c, iconFile, i18n.T("在编辑器中打开"), in(func() { actEd.OpenPath(d.Compare.Right) }))
+			iconButton(c, iconFile, i18n.T("在编辑器中打开"), in(func() { actEd.OpenPath(app.CompareRight(d)) }))
 		case d.Kind == docs.Compare:
 			iconButton(c, iconFile, i18n.T("在编辑器中打开左边的文件"), in(func() { actTree.CompareLeft(d) }))
 		}
@@ -471,25 +471,8 @@ func tab(win *app.Window, wsp *app.Workspace, actApp tabAppActs, actEd app.EdMod
 // docGlyph 是标签前面的图标：文件按名字（fileGlyph），Diff、历史版本、终端、搜索、设置、替换预览、比较、变基各有一个；
 // 打开的编辑器那一行用同一个。on 为画在实心的强调色底上。
 func docGlyph(set *workspace.Settings, tabAgent func(tab *app.TermTab) app.AgentKind, termTabOf func(d *docs.Doc) (*app.Repo, *app.TermTab), c *wui.Context, d *docs.Doc, on bool) {
-	var ic *wui.SVG
-	switch d.Kind {
-	case docs.Diff, docs.Compare:
-		ic = iconDiff
-	case docs.Version:
-		ic = iconHistory
-	case docs.TermText, docs.Term:
-		ic = iconTerminal
-	case docs.SearchDoc:
-		ic = iconSearchDoc
-	case docs.SettingsDoc:
-		ic = iconSettings
-	case docs.ReplacePreview, docs.RefactorPreview:
-		ic = iconReplace
-	case docs.Rebase:
-		ic = iconRebase
-	case docs.MDPreview:
-		ic = iconEye
-	default:
+	ic := docKindIcon(d)
+	if ic == nil {
 		fileGlyph(set, c, d.Title, on)
 		return
 	}
@@ -503,6 +486,75 @@ func docGlyph(set *workspace.Settings, tabAgent func(tab *app.TermTab) app.Agent
 			agentMark(c, tabAgent(tab))
 		}
 	}
+}
+
+// docKindIcon 是标签种类的图标：Diff、比较、历史版本、终端、搜索、设置、替换 / 重构预览、变基、Markdown 预览各有一个；
+// 文件为 nil（按名字上色，fileGlyph）。标签、打开的编辑器那一行和标题栏的面包屑用同一个。
+func docKindIcon(d *docs.Doc) *wui.SVG {
+	switch d.Kind {
+	case docs.Diff, docs.Compare:
+		return iconDiff
+	case docs.Version:
+		return iconHistory
+	case docs.TermText, docs.Term:
+		return iconTerminal
+	case docs.SearchDoc:
+		return iconSearchDoc
+	case docs.SettingsDoc:
+		return iconSettings
+	case docs.ReplacePreview, docs.RefactorPreview:
+		return iconReplace
+	case docs.Rebase:
+		return iconRebase
+	case docs.MDPreview:
+		return iconEye
+	}
+	return nil
+}
+
+// kindStatus 是状态栏右边按标签种类写的那一条状态（只读 · 终端输出、跟着源文件、和现在的设置一样…）；
+// 文件和 Diff 没有专门的一条（照改没改、就地编辑写），返回 false。
+func kindStatus(termTabOf func(d *docs.Doc) (*app.Repo, *app.TermTab), item func(s string) wui.Element, t *wui.Theme, d *docs.Doc) bool {
+	switch d.Kind {
+	case docs.Version:
+		item(i18n.Tf("只读 · 提交 %s", git.Short(d.Commit)))
+	case docs.TermText:
+		item(i18n.T("只读 · 终端输出"))
+	case docs.SearchDoc:
+		item(i18n.T("只读 · 搜索结果"))
+	case docs.ReplacePreview:
+		item(i18n.T("只读 · 替换预览，没有写盘"))
+	case docs.RefactorPreview:
+		item(i18n.T("只读 · 重构预览，按“应用改动”之前什么都没改"))
+	case docs.Compare:
+		if d.Snapshot != 0 {
+			item(i18n.T("只读 · 本地历史"))
+		} else {
+			item(i18n.T("只读 · 比较"))
+		}
+	case docs.MDPreview:
+		item(app.KeyHint("view.markdownSidePreview", "跟着源文件 · %s 关掉", "跟着源文件"))
+	case docs.Term:
+		if _, tab := termTabOf(d); tab != nil {
+			if p := tab.Current(); p.Exited {
+				item(i18n.Tf("已退出 %d", p.ExitCode))
+			} else if p.Title != "" {
+				item(p.Title)
+			}
+		}
+		item(i18n.T("终端"))
+	case docs.Rebase:
+		item(i18n.Tf("交互式变基 · %s", app.RebaseSummary(d)))
+	case docs.SettingsDoc:
+		if d.Modified() {
+			item(app.KeyHint("file.save", "没应用 · %s", "没应用")).FontWeight(600).TextColor(t.Warning)
+		} else {
+			item(i18n.T("和现在的设置一样"))
+		}
+	default:
+		return false
+	}
+	return true
 }
 
 // dropMark 是拖着的标签放下去的位置：标签左边（left）或右边一条 2 pt 的强调色竖线。
@@ -610,13 +662,8 @@ func docContent(win *app.Window, wsp *app.Workspace, actApp docContentAppActs, a
 			mergeBar(actOps, actEd, c, d, blocks, flagged)
 		}
 		actMD.EditorOptions(d)
-		if d.Top > 0 { // 恢复的标签：第一帧就滚（光标在视野里就不再动），光标不在视野里第一帧会被挪走，排过版再滚一次
-			d.ScrollTo(d.Top)
-			if _, last := d.VisibleLines(); last > 0 {
-				d.Top = 0
-			} else {
-				c.Invalidate()
-			}
+		if d.RestoreTop() { // 恢复的标签：第一帧就滚（光标在视野里就不再动），光标不在视野里第一帧会被挪走，排过版再滚一次
+			c.Invalidate()
 		}
 		keys := docKeys(actLSP, actOps, d, blocks)
 		if d.Kind == docs.SearchDoc {
@@ -655,7 +702,7 @@ func conflictBar(keepMine func(d *docs.Doc), reload func(d *docs.Doc), c *wui.Co
 
 // encodingReadOnly 是文件标签因为编码只读（要在上面放 encodingBar）：编码不能写回，或老编码编不回原样、选的编码解不通。
 func encodingReadOnly(d *docs.Doc) bool {
-	return d.Kind == docs.File && !d.Hex && (!d.Enc.Writable() || d.Lossy || d.Broken)
+	return d.IsFile() && !d.Hex && (!d.Enc.Writable() || d.Lossy || d.Broken)
 }
 
 // encodingBar 在编码只读的文件标签上面：说清楚为什么只读，"换编码…"按别的编码重新打开，解得通的可以转成 UTF-8（先问）。
@@ -704,7 +751,7 @@ func termTextBar(canRefreshTermText func(d *docs.Doc) bool, copyTermText func(d 
 	wui.Row(c).Padding(5, 10).Gap(8).AlignItems(wui.Center).Shrink(0).Background(bannerFill(t)).
 		BorderWidth(0, 0, 1, 0).BorderColor(t.Border).Children(func() {
 		wui.Icon(c, iconTerminal).FontSize(iconRow).TextColor(t.TextMuted)
-		wui.Text(c, i18n.Tn("终端输出的快照（%d 行，%s），只读", d.Lines, d.TermText.At.Format("15:04:05"))).FontSize(11.5).TextColor(t.TextMuted).
+		wui.Text(c, i18n.Tn("终端输出的快照（%d 行，%s），只读", d.Lines, app.TermTextTaken(d).Format("15:04:05"))).FontSize(11.5).TextColor(t.TextMuted).
 			SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
 		live := canRefreshTermText(d)
 		tip := i18n.T("重新取这一格终端现在的内容")
@@ -740,10 +787,10 @@ func searchDocBar(ws *wsView, researchSearchDoc func(d *docs.Doc), setSearchLine
 		wui.Icon(c, iconSearchDoc).FontSize(iconRow).TextColor(t.TextMuted)
 		wui.Text(c, i18n.T("双击、回车或 ⌘点一行，打开那个文件到那一行")).FontSize(11.5).TextColor(t.TextMuted).
 			SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
-		lines := linkButton(c, i18n.Tn("上下文 %d 行", d.Search.Lines), i18n.T("每处前后显示几行（之后开的搜索编辑器也用它）"))
+		lines := linkButton(c, i18n.Tn("上下文 %d 行", app.SearchDocLines(d)), i18n.T("每处前后显示几行（之后开的搜索编辑器也用它）"))
 		menuButton(ws, c, lines, menuOwner{"searchLines", fmt.Sprintf("%p", d)}, func(m menu) {
 			for _, n := range app.SearchContexts {
-				if m.Item(i18n.Tn("%d 行", n)).Checked(n == d.Search.Lines).Chosen() {
+				if m.Item(i18n.Tn("%d 行", n)).Checked(n == app.SearchDocLines(d)).Chosen() {
 					setSearchLines(d, n)
 				}
 			}
@@ -795,10 +842,8 @@ func diffContent(win *app.Window, wsp *app.Workspace, actEd app.EdMod, actGit ap
 	case d.ImgDiff != nil:
 		imageDiff(actMD.CanHex, actMD.SetHex, c, d)
 	case d.DiffModel != nil:
-		diffLook(win.Layout(), d)
 		stage, unstage, discard := app.HunkOps(d)
-		d.DiffModel.HunkActions = (stage || unstage || discard) && d.EditDoc == nil // 就地编辑时不放块级暂存、丢弃（磁盘上的和缓冲区里的会对不上）
-		d.DiffModel.LineSelection = d.DiffModel.HunkActions
+		diffLook(win.Layout(), d, (stage || unstage || discard) && d.EditDoc == nil) // 就地编辑时不放块级暂存、丢弃（磁盘上的和缓冲区里的会对不上）
 		if !d.DiffModel.LineSelection {
 			app.ClearSelectedLines(d)
 		}
@@ -815,19 +860,12 @@ func diffContent(win *app.Window, wsp *app.Workspace, actEd app.EdMod, actGit ap
 
 // diffLook 定 Diff 标签、替换预览、比较的 diff 这一帧是并排还是统一（一边是空的 —— 新文件、删掉的文件 —— 总是统一，
 // 不然一半宽度是斜纹）；刚读出来、切了局部 / 全文时让 ged 把光标所在（还没动过就是第一处；替换预览从一处进来的是那一处的）
-// 那块改动滚进视图。字体、软换行、折叠条由 gedDiff 给 ged。
-func diffLook(lay *workspace.Panels, d *docs.Doc) {
-	d.DiffModel.Unified = lay.Unified || oneSided(d.DiffModel)
-	if d.ToHunk { // 刚读出来、切了局部 / 全文：ged 下一帧把这处改动滚进视图（GedFocus，-1 是光标所在那处，还没有就第一处）
-		d.ToHunk = false
-		viewOf(d).gedFocus = -1
-		if hs := d.DiffModel.Hunks(); d.Replace.Hunk > 0 && d.Replace.Hunk <= len(hs) { // 替换预览从一处进来的
-			viewOf(d).gedFocus = hs[d.Replace.Hunk-1].NewStart + 1
-		}
-		if d.HunkLine > 0 { // 从编辑器的改动卡进来的
-			viewOf(d).gedFocus = d.HunkLine
-		}
-		d.Replace.Hunk, d.HunkLine = 0, 0
+// 那块改动滚进视图。actions 是每块上放暂存 / 取消暂存 / 丢弃、能点行号选行（只有 Diff 标签按改动的种类有）。
+// 字体、软换行、折叠条由 gedDiff 给 ged。
+func diffLook(lay *workspace.Panels, d *docs.Doc, actions bool) {
+	d.DiffModel.Present(lay.Unified || oneSided(d.DiffModel), actions)
+	if line, ok := d.TakeHunkFocus(); ok { // 刚读出来、切了局部 / 全文：ged 下一帧把这处改动滚进视图（GedFocus，-1 是光标所在那处，还没有就第一处）
+		viewOf(d).gedFocus = line
 	}
 }
 
@@ -838,8 +876,7 @@ func replaceContent(win *app.Window, wsp *app.Workspace, actEd app.EdMod, actGit
 	case d.Info != "":
 		message(c, iconAlert, d.Info, d.Where(), c.Theme().TextMuted)
 	case d.DiffModel != nil:
-		diffLook(win.Layout(), d)
-		d.DiffModel.HunkActions, d.DiffModel.LineSelection = false, false
+		diffLook(win.Layout(), d, false)
 		gedDiff(win, wsp, actEd, actGit, actMD, actOps, actRepos, c, d)
 	default:
 		wui.Spacer(c).Grow(1)
@@ -853,8 +890,7 @@ func compareContent(win *app.Window, wsp *app.Workspace, actEd app.EdMod, actGit
 	case d.Info != "":
 		message(c, iconAlert, d.Info, d.Where(), c.Theme().TextMuted)
 	case d.DiffModel != nil:
-		diffLook(win.Layout(), d)
-		d.DiffModel.HunkActions, d.DiffModel.LineSelection = false, false
+		diffLook(win.Layout(), d, false)
 		gedDiff(win, wsp, actEd, actGit, actMD, actOps, actRepos, c, d)
 	default:
 		wui.Spacer(c).Grow(1)
@@ -976,11 +1012,11 @@ func diffFooter(repoOf func(d *docs.Doc) *app.Repo, c *wui.Context, d *docs.Doc)
 		case docs.RefactorPreview:
 			cl = i18n.T("现在 ↔ 重构后")
 		case docs.Compare:
-			cl, tip = i18n.T("文件 ↔ 文件"), d.Abs+"\n↔ "+d.Compare.Right
+			cl, tip = i18n.T("文件 ↔ 文件"), d.Abs+"\n↔ "+app.CompareRight(d)
 			if d.Snapshot != 0 {
 				cl = i18n.T("本地历史 ↔ 工作区")
 			}
-			if d.Compare.Right == "" {
+			if app.CompareRight(d) == "" {
 				cl, tip = i18n.T("文件 ↔ 剪贴板"), d.Abs+"\n↔ "+i18n.T("剪贴板")
 			}
 		}

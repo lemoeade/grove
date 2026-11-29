@@ -14,14 +14,14 @@ import (
 
 // siblings 是和 d 同一个文件的所有份（正本和镜像，含 d 自己），按组的顺序；d 不是文件标签为 nil。
 func (em EdMod) siblings(d *docs.Doc) []*docs.Doc {
-	if d == nil || d.Kind != docs.File {
+	if d == nil || !d.IsFile() {
 		return nil
 	}
 	k := d.Key()
 	k.Copy = 0
 	var out []*docs.Doc
 	for _, o := range em.AllDocs() {
-		if ok := o.Key(); o.Kind == docs.File {
+		if ok := o.Key(); o.IsFile() {
 			if ok.Copy = 0; ok == k {
 				out = append(out, o)
 			}
@@ -44,7 +44,7 @@ func (em EdMod) relink(d *docs.Doc) {
 
 // CanMirror 是 d 能不能在另一组里再开一份：读好了的文本文件（不是十六进制、图片、Diff、历史版本、终端文字）。
 func (em EdMod) CanMirror(d *docs.Doc) bool {
-	return d != nil && d.Kind == docs.File && d.Buf != nil && !d.Hex && !d.Loading && em.GroupOf(d) != nil
+	return d != nil && d.IsFile() && d.Buf != nil && !d.Hex && !d.Loading && em.GroupOf(d) != nil
 }
 
 // otherGroup 是再开一份去的那组：from 后面那组，from 是最后一组就是它前面那组；只有一组为 nil（要向右分出一组）。

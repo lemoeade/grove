@@ -89,7 +89,7 @@ func (lm LSPMod) OpenHoverSite(h *Hover) {
 // 别的读磁盘；读不了、太大为 nil。
 func (lm LSPMod) siteLines(s defSite) ([]string, int) {
 	for _, od := range lm.a.Ed().AllDocs() {
-		if od.Kind == docs.File && od.Abs == s.abs && od.Buf != nil {
+		if od.IsFile() && od.Abs == s.abs && od.Buf != nil {
 			lo, hi := max(0, s.line-2*hoverDoc), min(od.Buf.LineCount(), s.line+hoverDecl+hoverDoc)
 			if s.line >= hi {
 				return nil, 0

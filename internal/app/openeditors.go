@@ -65,8 +65,7 @@ func (em EdMod) PickOpenEditor(r OpenEditorRow) {
 // OpenEditorDetail 是一行右边的灰字：仓库名 / 所在目录（仓库根下的只有仓库名；提交里的带上短哈希），
 // 仓库外的文件是 ~ 开头的目录；终端、搜索、设置这类没有。
 func (em EdMod) OpenEditorDetail(d *docs.Doc) string {
-	switch d.Kind {
-	case docs.Term, docs.TermText, docs.SearchDoc, docs.SettingsDoc, docs.Rebase, docs.Compare:
+	if !listsLocation(d) {
 		return ""
 	}
 	if d.Rel == "" {
@@ -85,7 +84,7 @@ func (em EdMod) OpenEditorDetail(d *docs.Doc) string {
 		}
 		s += dir
 	}
-	if (d.Kind == docs.Version || d.Kind == docs.Diff) && d.Commit != "" {
+	if d.FromGit() && d.Commit != "" {
 		s += " @ " + git.Short(d.Commit)
 	}
 	return s

@@ -14,8 +14,10 @@ modules) see [app.md](app.md).
   `app/bind.go`: `ListSel`, `PanelSize`, `SettingsInput`, `HistQueryInput`, each dialog's `Inputs()`, `EdNode.Share`,
   `ViewSlot`… Nothing else hands ui a pointer into `app` state for writing.
 - Writes to `workspace` types (settings and layout) are counted separately (`ui/settings-writes`): the Settings window binds
-  its controls to the fields of `workspace.Settings` it gets from `SettingsInput`, and that count may not grow. Writes to
-  `docs` types (`ui/docs-writes`) are the per-tab view attachments ui owns.
+  its controls to the fields of `workspace.Settings` it gets from `SettingsInput`, and that count may not grow. ui never assigns to
+  fields of `docs` types (`ui/docs-writes`, gated at 0): it consumes one-shot requests and moves selections through named
+  methods (`d.RestoreTop()`, `d.LineFound()`, `d.TakeHunkFocus()`, `Completions.Step`, the rebase plan's `Step` / `SelRef`).
+  Its own per-tab view state is the `tabView` attachment, a ui type.
 
 ## What a drawing function takes
 

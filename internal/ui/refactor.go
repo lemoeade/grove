@@ -41,8 +41,7 @@ func refactorContent(win *app.Window, wsp *app.Workspace, actEd app.EdMod, actGi
 			case d.Info != "":
 				message(c, iconAlert, d.Info, "", c.Theme().TextMuted)
 			case d.DiffModel != nil:
-				diffLook(win.Layout(), d)
-				d.DiffModel.HunkActions, d.DiffModel.LineSelection = false, false
+				diffLook(win.Layout(), d, false)
 				if toDiff && viewOf(d).diff != nil {
 					viewOf(d).diff.Focus()
 				}

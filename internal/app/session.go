@@ -76,11 +76,11 @@ func (sp SpaceMod) session() *workspace.Session {
 func sessionTab(d *docs.Doc) (t workspace.Tab, ok bool) {
 	t = workspace.Tab{Pinned: d.Pinned, Preview: d.Preview, Top: d.Top}
 	switch {
-	case d.Kind == docs.File && d.Abs != "" && d.Snapshot == 0:
+	case d.IsFile() && d.Abs != "" && d.Snapshot == 0:
 		t.Path = d.Abs
-	case d.Kind == docs.Term && d.Root != "": // 编辑器区的终端：Terms 里记着它（InEditor、Num），这里只记位置
+	case isEdTerm(d) && d.Root != "": // 编辑器区的终端：Terms 里记着它（InEditor、Num），这里只记位置
 		return workspace.Tab{Path: d.Root, Kind: workspace.TabTerm, Repo: d.Root, TermNum: d.TermNum, Pinned: true}, true
-	case (d.Kind == docs.Version || d.Kind == docs.Diff) && d.Root != "" && !d.Gone && d.Info != GoneNote:
+	case d.FromGit() && d.Root != "" && !d.Gone && d.Info != GoneNote:
 		ch := d.Change
 		t.Path, t.Repo, t.Change = d.Root, d.Root, &workspace.TabChange{Kind: changeKinds[ch.Kind], Path: ch.Path, Orig: ch.Orig,
 			Sub: ch.Sub, Commit: ch.Commit, Parent: ch.Parent, Range: ch.Range}
@@ -88,7 +88,7 @@ func sessionTab(d *docs.Doc) (t workspace.Tab, ok bool) {
 			t.Change.Code = string(rune(ch.Code))
 		}
 		t.Kind = workspace.TabVersion
-		if d.Kind == docs.Diff { // Diff 不记滚动：两个编辑器，重开时还会重排
+		if d.IsChangeDiff() { // Diff 不记滚动：两个编辑器，重开时还会重排
 			t.Kind, t.Preview, t.Top = workspace.TabDiff, false, 0
 			return t, true
 		}
@@ -96,7 +96,7 @@ func sessionTab(d *docs.Doc) (t workspace.Tab, ok bool) {
 		return t, false
 	}
 	t.Enc, t.Hex = string(d.ForcedEnc), d.Hex
-	if d.Kind == docs.File {
+	if d.IsFile() {
 		t.Lang, t.Indent, t.Copy = d.Lang, d.Indent, d.Copy
 	}
 	if p, ok := d.Cursor(); ok {
@@ -201,7 +201,7 @@ func (sp SpaceMod) restoreTabs() {
 		switch first := seen[t.Path]; {
 		case t.Kind != "":
 			d = sp.gitTab(t)
-		case first != nil && !first.Hex && first.Kind == docs.File:
+		case first != nil && !first.Hex && first.IsFile():
 			d, mirror = sp.a.Ed().mirrorOf(first), true
 		default:
 			if fi, err := os.Stat(t.Path); err == nil && !fi.IsDir() {
@@ -215,7 +215,7 @@ func (sp SpaceMod) restoreTabs() {
 		opened[i] = d
 		if !mirror { // 镜像的编码、十六进制跟着第一份
 			sp.a.Ed().reopenAs(d, textenc.Encoding(t.Enc))
-			if t.Hex && !d.Hex && (d.Kind == docs.File || d.Kind == docs.Version) { // 照十六进制开（二进制读好了自己就是）
+			if t.Hex && !d.Hex && d.WholeFile() { // 照十六进制开（二进制读好了自己就是）
 				d.Hex, d.Buf, d.Image = true, nil, nil
 				sp.a.Ed().readDoc(d, true)
 			}

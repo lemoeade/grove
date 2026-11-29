@@ -147,3 +147,14 @@ func (p *RebasePlan) Move(i, by int) bool {
 	p.Sel = j
 	return true
 }
+
+// 控件绑定：向导的列表随键盘、点击改选中，信息框改字，界面从这里拿地址交给控件（照 app/bind.go 的规矩）。
+
+// SelRef 是列表选中的那一步。
+func (p *RebasePlan) SelRef() *int { return &p.Sel }
+
+// Step 是第 i 步。
+func (p *RebasePlan) Step(i int) *RebaseStep { return &p.Steps[i] }
+
+// MsgRef 是这一步的信息输入框里的字（Defaults 下一帧认出改过）。
+func (s *RebaseStep) MsgRef() *string { return &s.Msg }

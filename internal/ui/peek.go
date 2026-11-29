@@ -85,7 +85,7 @@ func peekHead(act peekHeadActs, c *wui.Context, d *docs.Doc, h text.DiffHunk, i,
 				act.PeekRevert()
 			}
 		}
-		if r := act.RepoOf(d); r != nil && d.Kind == docs.File && d.Rel != "" {
+		if r := act.RepoOf(d); r != nil && d.IsFile() && d.Rel != "" {
 			tip := i18n.T("把这一块加进暂存区")
 			if d.Modified() {
 				tip = i18n.T("先保存")

@@ -21,7 +21,7 @@ func sidePreviewKey(d *docs.Doc) docs.Key {
 
 // SidePreviewOf 是开着的 d 的并排预览标签，没有是 nil。
 func (em EdMod) SidePreviewOf(d *docs.Doc) *docs.Doc {
-	if d == nil || d.Kind != docs.File {
+	if d == nil || !d.IsFile() {
 		return nil
 	}
 	g, i := em.locate(sidePreviewKey(d))
@@ -35,7 +35,7 @@ func (em EdMod) SidePreviewOf(d *docs.Doc) *docs.Doc {
 // CanSidePreview 是当前标签能不能开 / 关并排预览：Markdown 文件，或者就是一个并排预览。
 func (em EdMod) CanSidePreview() bool {
 	d := em.CurrentDoc()
-	return d != nil && (d.Kind == docs.MDPreview || d.Kind == docs.File && d.CanPreview() && docs.IsMarkdown(d.Name()))
+	return d != nil && (d.Kind == docs.MDPreview || d.IsFile() && d.CanPreview() && docs.IsMarkdown(d.Name()))
 }
 
 // sidePreviewOn 是菜单里“在旁边预览”打不打勾：当前标签旁边开着预览，或者它就是一个并排预览。
@@ -58,7 +58,7 @@ func (em EdMod) ToggleSidePreview() {
 			em.focusDocIn(src)
 		}
 		return
-	case d.Kind != docs.File || !d.CanPreview() || !docs.IsMarkdown(d.Name()):
+	case !d.IsFile() || !d.CanPreview() || !docs.IsMarkdown(d.Name()):
 		return
 	}
 	if pv := em.SidePreviewOf(d); pv != nil {
@@ -101,12 +101,12 @@ func (em EdMod) focusDocIn(d *docs.Doc) {
 
 // closeSidePreviews 在 d 关了以后（RemoveDoc 末尾调）处理跟着它的并排预览：同一个文件还有别的份开着就改跟那一份，没有就关掉。
 func (em EdMod) closeSidePreviews(d *docs.Doc) {
-	if d.Kind != docs.File {
+	if !d.IsFile() {
 		return
 	}
 	all := em.AllDocs()
 	var other *docs.Doc
-	if i := slices.IndexFunc(all, func(o *docs.Doc) bool { return o != d && o.Kind == docs.File && o.Key() == d.Key() }); i >= 0 {
+	if i := slices.IndexFunc(all, func(o *docs.Doc) bool { return o != d && o.IsFile() && o.Key() == d.Key() }); i >= 0 {
 		other = all[i]
 	}
 	for _, pv := range all {
@@ -137,7 +137,7 @@ func (em EdMod) FollowSidePreview(pv *docs.Doc) {
 		return
 	}
 	cur := em.CurrentDoc()
-	if cur == nil || cur == pv.Side.Source || cur.Kind != docs.File || !cur.CanPreview() || !docs.IsMarkdown(cur.Name()) {
+	if cur == nil || cur == pv.Side.Source || !cur.IsFile() || !cur.CanPreview() || !docs.IsMarkdown(cur.Name()) {
 		return
 	}
 	if em.GroupOf(cur) == em.GroupOf(pv) || em.SidePreviewOf(cur) != nil {
@@ -151,6 +151,20 @@ func (em EdMod) FollowSidePreview(pv *docs.Doc) {
 		pv.AnchorLine = first + 1
 	}
 }
+
+// IsSidePreview 是 d 是旁边的 Markdown 预览标签。
+func IsSidePreview(d *docs.Doc) bool { return d != nil && d.Kind == docs.MDPreview }
+
+// PreviewSource 是旁边的预览标签 d 跟着的源文件标签；不是预览标签、源文件的标签没了为 nil。
+func PreviewSource(d *docs.Doc) *docs.Doc {
+	if !IsSidePreview(d) {
+		return nil
+	}
+	return d.Side.Source
+}
+
+// PreviewLocked 是旁边的预览标签 d 锁定了（不跟着换到别的 Markdown 标签）。
+func PreviewLocked(d *docs.Doc) bool { return IsSidePreview(d) && d.Side.Locked }
 
 // lockTarget 是“锁定预览”作用的并排预览：当前标签就是一个，或者当前 Markdown 标签旁边开着的那个。
 func (em EdMod) lockTarget() *docs.Doc {

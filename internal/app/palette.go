@@ -360,7 +360,7 @@ func (pa PaletteMod) lineItems(j docs.Jump) ([]PaletteItem, string) {
 		return nil, i18n.T("先打开一个文件再跳行")
 	}
 	n := 0
-	if d.Kind == docs.Diff && d.UsingGed() { // Grove 自己画的 Diff：跳新的一边的行
+	if d.IsChangeDiff() && d.UsingGed() { // Grove 自己画的 Diff：跳新的一边的行
 		n = d.DiffModel.View.LineCount()
 	} else if _, ok := d.Cursor(); ok {
 		n = d.Buf.LineCount()
@@ -375,7 +375,7 @@ func (pa PaletteMod) lineItems(j docs.Jump) ([]PaletteItem, string) {
 // symbolItems 是 "@"：当前文件大纲里模糊匹配 q 的符号（匹配"父 › 子"，名字里命中的靠前）；q 为空时按文件里的顺序。
 func (pa PaletteMod) symbolItems(q string) ([]PaletteItem, string) {
 	d := pa.a.Ed().CurrentDoc()
-	if d == nil || d.Kind == docs.Diff || d.Buf == nil {
+	if d == nil || d.IsChangeDiff() || d.Buf == nil {
 		return nil, i18n.T("先打开一个文件再找符号")
 	}
 	tree := d.Outline()
@@ -395,7 +395,7 @@ func (pa PaletteMod) symbolItems(q string) ([]PaletteItem, string) {
 // recentItems 是最近打开过、还在列表里某个仓库下的文件，当前标签的除外。
 func (pa PaletteMod) recentItems() []PaletteItem {
 	cur := ""
-	if d := pa.a.Ed().CurrentDoc(); d != nil && d.Kind == docs.File {
+	if d := pa.a.Ed().CurrentDoc(); d != nil && d.IsFile() {
 		cur = d.Abs
 	}
 	var items []PaletteItem
@@ -725,7 +725,7 @@ func (pa PaletteMod) acceptPalette(i int, side bool) {
 
 // noteRecent 把刚切到的文件标签记到最近打开的最前面（快速打开里靠前，存进 state.json）。
 func (pa PaletteMod) noteRecent(d *docs.Doc) {
-	if d.Kind != docs.File || d.Root == "" || d.Abs == "" {
+	if !d.IsFile() || d.Root == "" || d.Abs == "" {
 		return
 	}
 	rs := pa.a.W.Shared.Recent

@@ -29,7 +29,7 @@ import (
 
 // stickyOn：d 的编辑器要不要粘性滚动——设置开着、是文件标签、读好了、不是大文件和十六进制（Outline 再看语言和大小）。
 func stickyOn(set *workspace.Settings, d *docs.Doc) bool {
-	return !set.NoStickyScroll && d.Kind == docs.File && d.Buf != nil && !d.Big && !d.Hex
+	return !set.NoStickyScroll && d.IsFile() && d.Buf != nil && !d.Big && !d.Hex
 }
 
 // edWritable 是这个标签能改：编辑器没设只读（历史版本、锁着的、大文件），内容也写得回（编码、本地历史那一份）。
@@ -112,7 +112,7 @@ func gedFile(win *app.Window, wsp *app.Workspace, actApp gedFileAppActs, actEd a
 	if d.Hex { // 一行 16 字节对齐着看：偏移就是行号，不要行号列、折叠、小地图和缩进线（折行 WrapOf 已经关了）
 		s.NoGutter, s.Minimap, s.Guides = true, false, false
 	}
-	s.NoWordOccur = d.Hex || d.Kind == docs.SearchDoc // 搜索编辑器的底色是搜到的那几处；十六进制没有词
+	s.NoWordOccur = d.Hex || app.IsSearchDoc(d) // 搜索编辑器的底色是搜到的那几处；十六进制没有词
 	if stickyOn(win.Settings(), d) {
 		s.Sticky = func(_ int, rowLine func(k int) int, n int) []int {
 			tree, wait := d.StickyOutline(c.Now())
@@ -173,10 +173,10 @@ func gedFile(win *app.Window, wsp *app.Workspace, actApp gedFileAppActs, actEd a
 			cl := pop.Compl
 			switch ev.Key {
 			case wui.KeyDown:
-				cl.Sel = (cl.Sel + 1) % len(list)
+				cl.Step(1, len(list))
 				return true
 			case wui.KeyUp:
-				cl.Sel = (cl.Sel + len(list) - 1) % len(list)
+				cl.Step(-1, len(list))
 				return true
 			case wui.KeyEnter, wui.KeyTab:
 				if ev.Mods == 0 {
@@ -234,7 +234,7 @@ func gedFile(win *app.Window, wsp *app.Workspace, actApp gedFileAppActs, actEd a
 	}
 	// 冲突块染底色（mergeBar 在上面，⌃⌥1 / 2 / 3 这些键在 keys 里）
 	s.LineFill = conflictFill(t, d.ConflictBlocks())
-	if d.Kind == docs.SearchDoc { // 搜索编辑器：每一处涂上和结果列表一样的底，⌘点一行打开那个文件（双击、回车在 searchDocKeys）
+	if app.IsSearchDoc(d) { // 搜索编辑器：每一处涂上和结果列表一样的底，⌘点一行打开那个文件（双击、回车在 searchDocKeys）
 		s.LineMarks = searchLineMarks(d, t.Warning.Alpha(0.3))
 		s.Definition = func(line, off int) { actSearch.OpenSearchHit(d, d.Offset(line, off)) }
 	}
@@ -494,7 +494,7 @@ func edPeekCard(actEd app.EdMod, actMD app.MDMod, c *wui.Context, d *docs.Doc, r
 
 // edComplete 在光标处要补全（敲字时 explicit 是 false，⌃Space 是 true）：词、片段由 App 给（a.Complete → d.ShowCompletions）。
 func edComplete(complete func(d *docs.Doc, req text.CompletionRequest), d *docs.Doc, explicit bool) {
-	if d.Kind != docs.File || !edWritable(d) || len(d.Selections()) > 1 {
+	if !d.IsFile() || !edWritable(d) || len(d.Selections()) > 1 {
 		return
 	}
 	cur := d.Caret()
@@ -558,7 +558,7 @@ func edCompletions(d *docs.Doc) []text.Completion {
 		pop.CloseCompl()
 		return nil
 	}
-	cl.Sel = min(cl.Sel, len(out)-1)
+	cl.Clamp(len(out))
 	return out
 }
 

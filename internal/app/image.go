@@ -10,7 +10,7 @@ import (
 // CanHex 是 d 能不能切十六进制视图（view.hex）：读好了的文件或历史版本（文本、图片、二进制）；
 // 改过没保存的文本不让切（切过去换缓冲区，改动就没了）；只有十六进制一种看法的二进制关不掉；同一个文件开着几份（镜像）不让切。
 func (md MDMod) CanHex(d *docs.Doc) bool {
-	if d == nil || d.Kind != docs.File && d.Kind != docs.Version || d.Loading || d.Modified() || d.HexOnly() || md.a.Ed().hasCopy(d) {
+	if d == nil || !d.WholeFile() || d.Loading || d.Modified() || d.HexOnly() || md.a.Ed().hasCopy(d) {
 		return false
 	}
 	return d.Buf != nil || d.Image != nil

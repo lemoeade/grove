@@ -96,7 +96,7 @@ func isDefKind(k outline.Kind) bool { return k != outline.Heading && k != outlin
 
 // CanGoToDefinition 是 d 能跳到定义：磁盘上的文件（只读的也行），不是十六进制、大文件。
 func CanGoToDefinition(d *docs.Doc) bool {
-	return d != nil && d.Kind == docs.File && d.Buf != nil && d.Abs != "" && !d.Hex && !d.Big
+	return d != nil && d.IsFile() && d.Buf != nil && d.Abs != "" && !d.Hex && !d.Big
 }
 
 // GoToDefinition 跳到 d 里 off 处那个名字的定义（编辑器的 OnDefinition）。
@@ -207,7 +207,7 @@ func (lm LSPMod) definitions(word string) []defSite {
 	var out []defSite
 	open := map[string]bool{}
 	for _, od := range lm.a.Ed().AllDocs() {
-		if od.Kind != docs.File || od.Buf == nil || od.Abs == "" || open[od.Abs] {
+		if !od.IsFile() || od.Buf == nil || od.Abs == "" || open[od.Abs] {
 			continue
 		}
 		r, rel := lm.a.Palette().repoOfPath(od.Abs)
