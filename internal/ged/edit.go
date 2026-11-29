@@ -50,11 +50,33 @@ func (d *Diff) PlaceCaret(line, off int) {
 	d.endGroup()
 }
 
-// linesOf 是缓冲区的每一行（不带换行）。
+// linesOf 是缓冲区的每一行（不带换行）。行是缓冲区里那几块字的切片，不另拷一份正文（64 MB 的文件只多每行
+// 16 字节的头）；跨两块的行才拼一份。
 func linesOf(b *editor.Buffer) []string {
-	out := make([]string, b.LineCount())
-	for i := range out {
-		out[i] = b.Line(i)
+	snap := b.Snapshot()
+	out := make([]string, 0, snap.LineCount())
+	var part []byte // 跨块的那行已经读到的
+	carry := false
+	snap.Chunks(0, snap.Len(), func(s string) bool {
+		for {
+			i := strings.IndexByte(s, '\n')
+			if i < 0 {
+				part, carry = append(part, s...), true
+				return true
+			}
+			if carry {
+				out = append(out, string(append(part, s[:i]...)))
+				part, carry = part[:0], false
+			} else {
+				out = append(out, s[:i])
+			}
+			s = s[i+1:]
+		}
+	})
+	if carry {
+		out = append(out, string(part))
+	} else {
+		out = append(out, "")
 	}
 	return out
 }
@@ -397,7 +419,7 @@ func (d *Diff) revealCaret(g geom, s *Style) {
 		return
 	}
 	l := d.layout(1, c.line, s)
-	g.content = float32(d.top(len(d.rows))) * g.lh
+	g.content = float32(d.top(d.nrows())) * g.lh
 	y := float32(d.top(i)+l.caretRow(c.off)) * g.lh
 	// 键盘挪的光标上下各留 min(5 行, 视图高的 1/5) 的余量（像 VS Code 的 cursorSurroundingLines、Vim 的 scrolloff）；
 	// 点的、外面放的不留。上边还要让开吸着的行：吸几行跟着滚到哪变，算几遍到不再变。
@@ -437,7 +459,8 @@ func (d *Diff) rowOfLine(side, line int) int {
 		d.revealLine(line)
 		return d.plainRow(line)
 	}
-	for i, r := range d.rows {
+	for i := range d.nrows() {
+		r := d.row(i)
 		l := lineOf(r, side)
 		switch {
 		case r.Kind == Fold && l <= line && line < l+r.N:

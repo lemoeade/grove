@@ -259,7 +259,7 @@ func TestEditorRowOf(t *testing.T) {
 	// 拿它算的话往下滚时一块里的屏幕行数一帧一帧地变，预览一跳一跳
 	d.wrap, d.topsDirty, d.etopsDirty = true, false, false
 	d.tops, d.etops = d.tops[:0], d.etops[:0]
-	for i := range len(d.rows) + 1 {
+	for i := range d.nrows() + 1 {
 		d.etops = append(d.etops, i+min(i, 1)*2)
 		d.tops = append(d.tops, i+min(i, 1))
 	}

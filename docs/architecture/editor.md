@@ -10,8 +10,8 @@ Documents, tabs, editor groups and the features around the editor (formatting, l
 
 There are two editor components that do the drawing:
 
-- Tabs that show text default to Grove's own single-pane editor (`ged.NewEditor` from `internal/ged`, `ui/gedfile.go`): files (read-only ones too, through `Style.ReadOnly`), history versions, the settings document, search editors (each match is painted through `Style.LineMarks`; ⌘-click goes through `Style.Definition`, Return and double-click through the tab's key handler), terminal output text, and files with the line-by-line blame column open (the column is laid over a left margin of the view and lines up through `Diff.LineTop`), and diffs always use ged's diff (`ui/gedview.go`); see [Editor component (internal/ged)](#editor-component-internalged) below.
-- Everything else still uses mygo's `editor`: read-only large files and files over 50,000 lines. With `WORKBENCH_GED_EDITOR=off` these tabs fall back to mygo's editor.
+- Tabs that show text default to Grove's own single-pane editor (`ged.NewEditor` from `internal/ged`, `ui/gedfile.go`): files (read-only ones too, through `Style.ReadOnly`), history versions, the settings document, search editors (each match is painted through `Style.LineMarks`; ⌘-click goes through `Style.Definition`, Return and double-click through the tab's key handler), terminal output text, read-only large files and files of any length, and files with the line-by-line blame column open (the column is laid over a left margin of the view and lines up through `Diff.LineTop`), and diffs always use ged's diff (`ui/gedview.go`); see [Editor component (internal/ged)](#editor-component-internalged) below.
+- With `WORKBENCH_GED_EDITOR=off` file tabs fall back to mygo's `editor` (the fallback is removed later in phase 5b).
 
 Whichever component draws it, a `docs.Doc` always holds a mygo `editor.State` (`Doc.St`) and a buffer. When ged is in use, `St` is still there, with the caret, selected text and buffer kept in sync with ged, and App code reaches it only through `Doc`'s editing API (`docs/editing.go`: `Caret`, `Selections`, `Select`, `Insert`, `GoTo`, `Exec`, `ReadOnly`, `SetDiagnostics`, `SetEditorOptions`, ...), which delegates to `St` today and is the seam phase 5b swaps out (see [Keeping the single-pane editor in sync with `St`](#keeping-the-single-pane-editor-in-sync-with-st) below).
 
@@ -36,7 +36,7 @@ Tab rules (`app/tabs.go`):
 |---|---|
 | Under `MaxDiffBaseBytes` 2 MB | Normally, with change bars (compared to HEAD) |
 | Up to `MaxEditBytes` 8 MB | Editable, but not compared to HEAD (`NoBase`, with a notice on the tab), because the change-bar diff is computed by mygo's `DiffState` on the main thread |
-| Up to `MaxViewBytes` 64 MB | Opened read-only (`Doc.Big`, using mygo's editor), highlighted in the background |
+| Up to `MaxViewBytes` 64 MB | Opened read-only (`Doc.Big`), in ged's editor like any other file |
 | Larger | Not opened; an explanation is shown instead |
 
 #### Reading files
@@ -52,7 +52,9 @@ Files are read in the background (`docs.Loaded`) and swapped in with `setText` o
 
 #### Highlighting large files
 
-In `internal/highlight`: mygo's built-in highlighter catches up 4 ms per frame on the main thread, so 64 MB takes two or three seconds. Here a goroutine tokenizes from the start and records the state at the beginning of each line, while the main thread only tokenizes the few visible lines from the recorded states; lines not yet reached are guessed from state 0 (`final` false). `Highlight` always returns true; on edits the old goroutine is stopped and computation resumes from the edited line.
+ged tokenizes on the main thread while painting, at most `tokBudget` (4 ms) per frame (`ged/tokens.go`): a line it hasn't reached yet is painted without colors and its layout isn't cached, and the frame asks for another (`Painter.AnimationFrame`) until the visible lines are caught up. Jumping to the end of a 64 MB Go file paints at once and is fully colored about 0.6–0.85 s later, at ~4 ms per frame. Edits that need a state synchronously (auto-indent, auto-closing pairs) still tokenize up to their line.
+
+For mygo's editor (only behind `WORKBENCH_GED_EDITOR=off`), `internal/highlight` is used: mygo's built-in highlighter catches up 4 ms per frame on the main thread, so 64 MB takes two or three seconds. Here a goroutine tokenizes from the start and records the state at the beginning of each line, while the main thread only tokenizes the few visible lines from the recorded states; lines not yet reached are guessed from state 0 (`final` false). `Highlight` always returns true; on edits the old goroutine is stopped and computation resumes from the edited line.
 
 ### Encodings
 
@@ -243,9 +245,10 @@ It uses only mygo's public text shaping, painting and input APIs (`ui.ShapeRichT
 | `diff.go` | The diff model: `Align` / `AlignTrim` alignment, `Folded` folding, `Words` word-level highlighting, `Hunks`, `Unified`; types such as `Row` / `Span` / `Hunk` |
 | `view.go` | `Style` (all configuration supplied by the caller), `View(c, key, d, s)` for drawing and taking input, the per-line shaping cache and tokenization, scrolling, the caret |
 | `edit.go` | In-place editing: buffer changes, undo grouping, `Caret` / `PlaceCaret`, `revealCaret` |
-| `source.go` | Where lines come from: `SetBuffer` / `SetBuffers` take the buffers and reload only when their version moves; ged's own edits are spliced into the existing lines (`spliceLines`) instead of re-reading the whole document, and the key follows the buffer's version so the next frame does nothing |
+| `source.go` | Where lines come from: `SetBuffer` / `SetBuffers` take the buffers and reload only when their version moves (`linesOf` slices the buffer's chunks instead of copying the text, so a line costs its 16-byte header); ged's own edits are spliced into the existing lines (`spliceLines`) instead of re-reading the whole document, and the key follows the buffer's version so the next frame does nothing |
 | `editor.go` | The single-pane editor: `NewEditor`, `SetText`, folding, selection, `VisibleLines` / `ScrollToLine` / `TopLine` and other queries for the App, `Command` / `Lookup` |
 | `keys.go` | Keymap and editing commands |
+| `tokens.go` | Per-line tokenizer state and bracket depth, with the per-frame budget (`stateNow`) |
 | `find.go` | Find and replace, other occurrences of the selected text |
 | `wrap.go` | Word wrap: prefix sums of screen rows per line, with estimates for lines not yet shaped |
 | `sticky.go` | Sticky scroll |
@@ -268,7 +271,7 @@ ged has no notion of themes; every frame `internal/ui` assembles a `ged.Style` a
 ### When mygo's components are still used
 
 - Diffs: never; mygo's `editor.DiffView` fallback was removed in refactor phase 1 (mygo's `editor.DiffState` is still the model, see [staging.md](staging.md#the-diff-view)).
-- File tabs: `useGedEditor` (`ui/gedfile.go`) requires that `WORKBENCH_GED_EDITOR` isn't `off`, the document has a buffer (files, history versions, the settings document, search editors, terminal output text), isn't a read-only large file (`Big`), and the file doesn't exceed `gedEditorMaxLines` (50,000 lines). Read-only tabs (history versions, locked files, encodings that can't be written back, local history snapshots) use it with `Style.ReadOnly`: the caret moves, selects, finds and copies as usual, and every command that would change the text, typing, paste and undo are swallowed (Tab / ⇧Tab move keyboard focus instead). With the blame column open, `gedFile` leaves a left margin for it and `blameColumn` lines the blocks up through `ged.Diff.LineTop` (`edBlameGeom`). Conflict blocks are colored through `Style.LineFill` (`conflictFill` in `ui/merge.go`). The hex view sets `Style.NoGutter`: no line numbers, fold marks, minimap or guides, and nothing folds. When the keyboard moves the caret, `revealCaret` keeps min(5 lines, a fifth of the view) above and below it (like VS Code's `cursorSurroundingLines`); a click or a caret placed from outside scrolls only as far as needed. Either way the caret line is kept below the sticky lines. Otherwise it goes the old way: `blameEditor` when the blame column is open, `stickyEditor` when sticky scroll is on, else `peekEditor` (`ui/tabs.go`).
+- File tabs: `useGedEditor` (`ui/gedfile.go`) requires that `WORKBENCH_GED_EDITOR` isn't `off`, the document has a buffer (files, history versions, the settings document, search editors, terminal output text), including read-only large files (`Big`) and files of any length: an unfolded single-pane editor keeps no per-line row arrays (`row(i)` is line `i`, `hunkOf` is -1), so a line costs its header plus 12 bytes of tokenizer state once painted past it. Read-only tabs (history versions, locked files, encodings that can't be written back, local history snapshots) use it with `Style.ReadOnly`: the caret moves, selects, finds and copies as usual, and every command that would change the text, typing, paste and undo are swallowed (Tab / ⇧Tab move keyboard focus instead). With the blame column open, `gedFile` leaves a left margin for it and `blameColumn` lines the blocks up through `ged.Diff.LineTop` (`edBlameGeom`). Conflict blocks are colored through `Style.LineFill` (`conflictFill` in `ui/merge.go`). The hex view sets `Style.NoGutter`: no line numbers, fold marks, minimap or guides, and nothing folds. When the keyboard moves the caret, `revealCaret` keeps min(5 lines, a fifth of the view) above and below it (like VS Code's `cursorSurroundingLines`); a click or a caret placed from outside scrolls only as far as needed. Either way the caret line is kept below the sticky lines. Otherwise it goes the old way: `blameEditor` when the blame column is open, `stickyEditor` when sticky scroll is on, else `peekEditor` (`ui/tabs.go`).
 - Every other `Kind` (settings documents, search editors, terminal output text) uses mygo's editor.
 
 ### Keeping the single-pane editor in sync with `St`

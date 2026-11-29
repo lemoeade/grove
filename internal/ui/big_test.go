@@ -65,8 +65,11 @@ func TestBigFileBar(t *testing.T) {
 	a.ShowSidebar(workspace.ModeOutline)
 	tt.Frame()
 	mustText(t, tt, "文件太大，没有大纲")
-	d.St.Find("msg7 ")
-	if n, _ := d.St.FindMatches(); n != 1 {
+	if !d.UsingEd() {
+		t.Fatal("大文件也该用 Grove 的编辑器")
+	}
+	d.Ed.SetFind("msg7 ")
+	if _, n, _ := d.Ed.FindStatus(); n != 1 {
 		t.Errorf("⌘F 找到 %d 处，应为 1", n)
 	}
 
@@ -306,8 +309,8 @@ func TestMeasureBigFile(t *testing.T) {
 					} else if seen && bgDone == 0 {
 						bgDone = time.Since(jump)
 					}
-					first, end := d.St.VisibleLines()
-					y := d.St.LineTop(last) - d.St.ScrollY()
+					first, end := d.VisibleLines()
+					y := float64(d.Ed.LineTop(last))
 					if !(first <= last && last <= end) {
 						y = -1
 					}

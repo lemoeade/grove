@@ -39,8 +39,11 @@ func (d *Diff) SetText(key any, load func() []string, lang *editor.Language) boo
 // Lines 是现在的每一行（单栏编辑器的内容）。
 func (d *diffLayer) Lines() []string { return d.lines[1] }
 
-// plainRows 是单栏的行：每行一个 Same，折起来的段藏掉（头一行留着）。
+// plainRows 是单栏的行：每行一个 Same，折起来的段藏掉（头一行留着）；什么都没折时是 nil（不存，见 row）。
 func (d *diffLayer) plainRows() []Row {
+	if len(d.folded) == 0 {
+		return nil
+	}
 	n := len(d.lines[1])
 	rows := make([]Row, 0, n)
 	for i := 0; i < n; i++ {
@@ -468,17 +471,26 @@ func plainNumbersW(n int, cw float32) float32 {
 
 // plainRow 是第 line 行在 rows 里是第几行（单栏，藏着的返回 -1）：rows 按行号从小到大，二分找。
 func (d *diffLayer) plainRow(line int) int {
-	i, ok := slices.BinarySearchFunc(d.rows, line, func(r Row, l int) int { return r.New - l })
+	i, ok := d.plainSearch(line)
 	if !ok {
 		return -1
 	}
 	return i
 }
 
+// plainSearch 是单栏第 line 行在显示的行里是第几行（没有时是该插进去的位置，ok 为 false）：rows 按行号从小到大，二分找。
+func (d *diffLayer) plainSearch(line int) (int, bool) {
+	if d.rows == nil {
+		n := len(d.lines[1])
+		return min(max(line, 0), n), line >= 0 && line < n
+	}
+	return slices.BinarySearchFunc(d.rows, line, func(r Row, l int) int { return r.New - l })
+}
+
 // LineTop 是单栏编辑器第 line 行的顶在视图里的 y（减过滚动，可以在视图外）：折起来藏着的行和它后面第一个露着的行一样，
 // line 到了末尾是最后一行的底。给界面在编辑器旁边对着行画东西（blame 装订线）。
 func (d *Diff) LineTop(line int) float32 {
-	i, _ := slices.BinarySearchFunc(d.rows, line, func(r Row, l int) int { return r.New - l })
+	i, _ := d.plainSearch(line)
 	return d.RowTop(i) - d.ScrollY
 }
 
@@ -495,10 +507,10 @@ func (d *diffLayer) stepLine(line, n int) int {
 	switch {
 	case j < 0:
 		return -1
-	case j >= len(d.rows):
+	case j >= d.nrows():
 		return len(d.lines[1])
 	}
-	return d.rows[j].New
+	return d.row(j).New
 }
 
 // shiftFolds 在内容从 before 变成 now 以后挪折叠：改的那段前面的不动，后面的跟着挪行号，头一行在改的那段里的丢掉；
@@ -568,14 +580,14 @@ func (d *Diff) SetSelection(r Range, reveal bool) {
 
 // VisibleLines 是上一帧看得见的第一行和最后一行（新的一边，从 0 起）；还没画过是 0, 0。
 func (d *Diff) VisibleLines() (first, last int) {
-	if d.lh <= 0 || d.h <= 0 || len(d.rows) == 0 {
+	if d.lh <= 0 || d.h <= 0 || d.nrows() == 0 {
 		return 0, 0
 	}
-	top := min(d.rowIndex(int(d.ScrollY/d.lh)), len(d.rows)-1)
-	bottom := min(d.rowIndex(int((d.ScrollY+d.h-1)/d.lh)), len(d.rows)-1)
+	top := min(d.rowIndex(int(d.ScrollY/d.lh)), d.nrows()-1)
+	bottom := min(d.rowIndex(int((d.ScrollY+d.h-1)/d.lh)), d.nrows()-1)
 	line := func(i int) int {
 		for ; i >= 0; i-- {
-			if l := d.rows[i].New; l >= 0 {
+			if l := d.row(i).New; l >= 0 {
 				return l
 			}
 		}
@@ -598,7 +610,7 @@ func (d *Diff) ScrollToLineFrac(line float64) {
 // TopLine 是上一帧顶上那一行（新的一边，从 0 起）带小数：2.5 是第 2 行滚上去了一半；还没画过 ok 为 false。
 // 并排的 Markdown 预览按它在块里按比例对齐，不是整块整块地跳。
 func (d *Diff) TopLine() (line float64, ok bool) {
-	if d.lh <= 0 || d.h <= 0 || len(d.rows) == 0 {
+	if d.lh <= 0 || d.h <= 0 || d.nrows() == 0 {
 		return 0, false
 	}
 	return d.lineAtRow(float64(d.ScrollY/d.lh), d.top, d.rowIndex), true
@@ -610,33 +622,34 @@ func (d *Diff) TopLine() (line float64, ok bool) {
 // 折成几行按估的算（只看字数和宽，不看排没排过）：排出来的数是滚到眼前才有的，用它的话一块里的屏幕行数
 // 会随着往下滚一帧一帧地变，预览跟着一跳一跳。只读，不展开折叠；还没排过时原样返回 line。
 func (d *Diff) RowOf(line float64) float64 {
-	if len(d.rows) == 0 {
+	if d.nrows() == 0 {
 		return line
 	}
 	l := max(int(line), 0)
 	frac := max(line-float64(l), 0)
-	i := len(d.rows)
+	i := d.nrows()
 	if d.plain {
-		i, _ = slices.BinarySearchFunc(d.rows, l, func(r Row, l int) int { return r.New - l })
+		i, _ = d.plainSearch(l)
 	} else {
-		for k, r := range d.rows {
+		for k := range d.nrows() {
+			r := d.row(k)
 			if r.New >= l {
 				i = k
 				break
 			}
 		}
 	}
-	if i >= len(d.rows) || d.rows[i].New != l {
+	if i >= d.nrows() || d.row(i).New != l {
 		frac = 0 // 藏着的行、过了最后一行：算到下一个看得见的行的开头
 	}
-	t0, t1 := d.etop(i), d.etop(min(i+1, len(d.rows)))
+	t0, t1 := d.etop(i), d.etop(min(i+1, d.nrows()))
 	return float64(t0) + min(frac, 1)*float64(t1-t0)
 }
 
 // LineAtRow 是 RowOf 反过来：第 v 个屏幕行（带小数，同 RowOf 按估的折行数）对着新的一边的第几行（带小数）；
 // 还没排过时原样返回 v。
 func (d *Diff) LineAtRow(v float64) float64 {
-	if len(d.rows) == 0 {
+	if d.nrows() == 0 {
 		return v
 	}
 	return d.lineAtRow(v, d.etop, func(v int) int {
@@ -644,20 +657,20 @@ func (d *Diff) LineAtRow(v float64) float64 {
 			return d.rowIndex(v)
 		}
 		d.ensureETops()
-		return sort.Search(len(d.rows), func(k int) bool { return d.etops[k+1] > v })
+		return sort.Search(d.nrows(), func(k int) bool { return d.etops[k+1] > v })
 	})
 }
 
 // lineAtRow 是第 v 个屏幕行对着第几行（带小数）：top / index 是排出来的（TopLine）或估的（LineAtRow）。
 func (d *diffLayer) lineAtRow(v float64, top, index func(int) int) float64 {
 	v = max(v, 0)
-	i := min(index(int(v)), len(d.rows)-1)
+	i := min(index(int(v)), d.nrows()-1)
 	frac := 0.0
 	if t0, t1 := top(i), top(i+1); t1 > t0 {
 		frac = min(max((v-float64(t0))/float64(t1-t0), 0), 1)
 	}
 	for k := i; k >= 0; k-- {
-		if l := d.rows[k].New; l >= 0 {
+		if l := d.row(k).New; l >= 0 {
 			if k != i {
 				frac = 0 // 那里是旧的一边才有的行：算到它上面那一行的开头
 			}
@@ -690,7 +703,8 @@ func (d *Diff) CharBox(line, off int) (wui.Rect, bool) {
 	if d.plain {
 		i = d.plainRow(line)
 	} else {
-		for k, r := range d.rows {
+		for k := range d.nrows() {
+			r := d.row(k)
 			if r.Kind != Fold && r.New == line {
 				i = k
 				break

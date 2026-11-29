@@ -31,13 +31,10 @@ import (
 // gedEditorOn：文件标签用 ged 的单栏编辑器（默认）；WORKBENCH_GED_EDITOR=off 退回 mygo 的。
 var gedEditorOn = os.Getenv("WORKBENCH_GED_EDITOR") != "off"
 
-// gedEditorMaxLines 是用 ged 编辑器的最多行数：再长的照旧用 mygo 的（它按需排版，ged 每次改都整份重读行）。
-const gedEditorMaxLines = 50000
-
-// useGedEditor 是这个标签这一帧用不用 ged 的编辑器：开了、有文字（文件、历史版本、设置的 JSON、搜索编辑器、终端快照；
-// 只读的照样，Style.ReadOnly），不是大文件（blame 装订线、冲突块的底色、十六进制没有行号列在 gedFile 里）。
+// useGedEditor 是这个标签这一帧用不用 ged 的编辑器：开了、有文字（文件、历史版本、设置的 JSON、搜索编辑器、终端快照、
+// 大文件；只读的照样，Style.ReadOnly）。blame 装订线、冲突块的底色、十六进制没有行号列在 gedFile 里。
 func useGedEditor(d *docs.Doc) bool {
-	return gedEditorOn && d.Buf != nil && !d.Big && d.Buf.LineCount() <= gedEditorMaxLines
+	return gedEditorOn && d.Buf != nil
 }
 
 // edWritable 是这个标签能改：编辑器没设只读（历史版本、锁着的、大文件），内容也写得回（编码、本地历史那一份）。

@@ -10,7 +10,7 @@
   "fields/app.Workspace": 102,
   "fields/docs.Doc": 128,
   "fields/ged.Diff": 3,
-  "fields/ged.diffLayer": 22,
+  "fields/ged.diffLayer": 20,
   "fields/ged.editLayer": 26,
   "fields/ged.viewCore": 38,
   "gen-fields": 0,
@@ -18,9 +18,9 @@
   "kind-files": 57,
   "methods/app.App": 1173,
   "methods/ged.Diff": 156,
-  "mygo-editor/buf-calls": 177,
+  "mygo-editor/buf-calls": 176,
   "mygo-editor/text-types": 0,
-  "mygo-editor/uses": 893,
+  "mygo-editor/uses": 892,
   "mygo-widgets": 17,
   "pkg-vars-written/app": 21,
   "pkg-vars-written/ui": 25,
@@ -30,7 +30,7 @@
   "ui/docs-writes": 158,
   "ui/resting-calls": 1,
   "ui/state-writes": 0,
-  "ui/useGedEditor-conds": 4,
+  "ui/useGedEditor-conds": 2,
   "uitest/app-field-refs": 2739,
-  "uitest/docs-field-refs": 947
+  "uitest/docs-field-refs": 945
 }

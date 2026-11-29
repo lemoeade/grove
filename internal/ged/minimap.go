@@ -63,12 +63,9 @@ func (d *Diff) mmSlider(g geom) (top, h float32) {
 // mmRuns 是第 line 行在小地图上的细条；按行的字和行首的分词状态缓存。
 func (d *Diff) mmRuns(line int, s *Style) []mmRun {
 	src := clean(d.lines[1][line])
-	var st uint64
-	tk := d.lang != nil && d.lang.Tokenizer != nil
-	if tk {
-		st = d.stateAt(1, line)
-	}
-	if c, ok := d.mm.lines[line]; ok && c.src == src && c.state == st {
+	st, _, ready := d.stateNow(1, line)
+	tk := ready && d.lang != nil && d.lang.Tokenizer != nil
+	if c, ok := d.mm.lines[line]; ok && ready && c.src == src && c.state == st {
 		return c.runs
 	}
 	if d.mm.lines == nil || len(d.mm.lines) > 20000 {
@@ -117,7 +114,9 @@ func (d *Diff) mmRuns(line int, s *Style) []mmRun {
 			i += w
 		}
 	}
-	d.mm.lines[line] = mmLine{src, st, runs}
+	if ready {
+		d.mm.lines[line] = mmLine{src, st, runs}
+	}
 	return runs
 }
 
@@ -134,12 +133,12 @@ func (d *Diff) paintMinimap(p *wui.Painter, r wui.Rect, g geom, s *Style) {
 	p.Fill(box, s.Code.Background, 0)
 	scroll := d.mmScroll(g)
 	right := box.X + box.W
-	for i := d.rowIndex(max(0, int(scroll/mmLH))); i < len(d.rows); i++ {
+	for i := d.rowIndex(max(0, int(scroll/mmLH))); i < d.nrows(); i++ {
 		y := box.Y + float32(d.top(i))*mmLH - scroll
 		if y >= box.Y+box.H {
 			break
 		}
-		row := d.rows[i]
+		row := d.row(i)
 		if row.Kind == Fold || row.New < 0 || row.New >= len(d.lines[1]) {
 			continue
 		}

@@ -24,8 +24,8 @@ func (d *Diff) stickyRows(side int, g geom, s *Style) []int {
 	}
 	rowLine := func(k int) int { // 顶上吸了 k 行时，紧挨着它们下面那一行在 side 那边是第几行（对面多的空行往下找）
 		v := int((d.ScrollY + float32(k)*g.lh) / g.lh)
-		for i := d.rowIndex(v); i < len(d.rows); i++ {
-			if l := lineOf(d.rows[i], side); l >= 0 {
+		for i := d.rowIndex(v); i < d.nrows(); i++ {
+			if l := lineOf(d.row(i), side); l >= 0 {
 				return l
 			}
 		}

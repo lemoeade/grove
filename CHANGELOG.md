@@ -15,6 +15,8 @@ What changed in each version, newest first.
 - Files with conflict markers also stay in Grove's own editor: the blocks are colored as before (ours, base, theirs)
   with a red bar beside each `<<<<<<<` line, and the conflict bar and its shortcuts work the same.
 - The hex view uses Grove's own editor too (no line numbers, minimap or folding, as before).
+- Large files (read-only, 8–64 MB) and files over 50,000 lines open in Grove's own editor too. Jumping to the end of a
+  huge file shows it at once; syntax colors catch up over the next fraction of a second.
 - In Grove's own editor, moving the caret with the keyboard keeps up to five lines of context above and below it, and
   the caret line is never hidden under the sticky scroll lines.
 - Dialogs stack: a confirmation or dialog that comes up while another is open opens on top of it instead of replacing

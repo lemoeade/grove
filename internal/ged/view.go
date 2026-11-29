@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -190,9 +191,7 @@ type diffLayer struct {
 	rowHunk []int             // rows 的每一行是第几处改动的，-1 不是
 	cur     int               // 上次跳到、点过的那处改动，-1 没有
 	words   map[int][2][]Span // Changed 行按旧行号
-	states  [2][]uint64       // 每行开头的分词状态（块注释、多行字符串跨行）
-	depths  [2][]int          // 每行开头括号套了几层（和 states 一起算、一起截）
-	toks    []editor.Token
+	tokState
 }
 
 // viewCore 是 Diff 怎么画、怎么滚：布局缓存、滚动、指针、小地图、分栏，加上自动换行（wrapState）和指针停稳（dwellState）。
@@ -417,7 +416,7 @@ func (d *Diff) update(old, new []string) bool {
 		}
 	} else {
 		d.open = map[int]Reveal{}
-		d.states, d.depths = [2][]uint64{}, [2][]int{}
+		d.states, d.depths = [2][]uint64{}, [2][]int32{}
 		d.layouts = nil
 		d.widest = [2]float32{}
 		d.cur = -1
@@ -436,12 +435,8 @@ func (d *Diff) update(old, new []string) bool {
 
 // align 按 lines、trim 重新对齐，跟着重算改动、配对的行、行里改了的字。
 func (d *diffLayer) align() {
-	if d.plain {
-		n := len(d.lines[1])
-		d.aligned = make([]Row, n)
-		for i := range n {
-			d.aligned[i] = Row{Kind: Same, Old: i, New: i}
-		}
+	if d.plain { // 单栏两边是同一份行，对齐了就是每行对自己：不存，空的（不是 nil）只说内容已经换上了
+		d.aligned = []Row{}
 		d.words, d.hunks, d.pairs = map[int][2][]Span{}, nil, [2]map[int]int{{}, {}}
 		return
 	}
@@ -500,14 +495,10 @@ func (d *diffLayer) Unified() bool { return d.unified }
 
 // refold 按 full、open、unified 重排显示的行，跟着重算行和改动的对应。
 func (d *Diff) refold() {
-	if d.plain {
+	if d.plain { // 单栏没有改动：rowHunk 不存（hunkOf 都是 -1），没折起来时 rows 也不存（row(i) 就是第 i 行）
 		d.rows = d.plainRows()
 		d.topsDirty, d.etopsDirty = true, true
-		d.rowHunk = make([]int, len(d.rows))
-		for i := range d.rowHunk {
-			d.rowHunk[i] = -1
-		}
-		d.hunkRow, d.hunkEnd = nil, nil
+		d.rowHunk, d.hunkRow, d.hunkEnd = nil, nil, nil
 		return
 	}
 	if d.full {
@@ -521,11 +512,12 @@ func (d *Diff) refold() {
 	d.topsDirty, d.etopsDirty = true, true
 	// 改了的行折不起来，按改动的顺序挨着：第 k 个改了的行属于哪处改动按个数数（并排时一处占 Row1 - Row0 行，
 	// 统一时占两边的行数之和）
-	d.rowHunk = make([]int, len(d.rows))
+	d.rowHunk = make([]int, d.nrows())
 	d.hunkRow = make([]int, len(d.hunks))
 	d.hunkEnd = make([]int, len(d.hunks))
 	h, left := -1, 0
-	for i, r := range d.rows {
+	for i := range d.nrows() {
+		r := d.row(i)
 		d.rowHunk[i] = -1
 		if r.Kind == Same || r.Kind == Fold {
 			continue
@@ -552,12 +544,45 @@ func (d *Diff) rowSide(r Row) int {
 	return 1
 }
 
-// Rows 是现在显示的行（折过的）。
-func (d *diffLayer) Rows() []Row { return d.rows }
+// Rows 是现在显示的行（折过的；单栏没折起来时现拼一份，给测试）。
+func (d *diffLayer) Rows() []Row {
+	if d.rows == nil && d.plain {
+		rows := make([]Row, d.nrows())
+		for i := range rows {
+			rows[i] = d.row(i)
+		}
+		return rows
+	}
+	return d.rows
+}
+
+// row 是显示的第 i 行：单栏没折起来时 rows 不存，第 i 行就是第 i 行。
+func (d *diffLayer) row(i int) Row {
+	if d.rows == nil && d.plain {
+		return Row{Kind: Same, Old: i, New: i}
+	}
+	return d.rows[i]
+}
+
+// nrows 是显示的行数。
+func (d *diffLayer) nrows() int {
+	if d.rows == nil && d.plain {
+		return len(d.lines[1])
+	}
+	return len(d.rows)
+}
+
+// hunkOf 是显示的第 i 行属于第几处改动，-1 不属于（单栏都是 -1）。
+func (d *diffLayer) hunkOf(i int) int {
+	if i < 0 || i >= len(d.rowHunk) {
+		return -1
+	}
+	return d.rowHunk[i]
+}
 
 // Expand 展开 rows[i] 那段折叠；不是折叠时返回 false。
 func (d *Diff) Expand(i int) bool {
-	if i < 0 || i >= len(d.rows) || d.rows[i].Kind != Fold {
+	if i < 0 || i >= d.nrows() || d.row(i).Kind != Fold {
 		return false
 	}
 	return d.ExpandMore(i, 0)
@@ -569,16 +594,16 @@ const FoldStep = 20
 // ExpandMore 展开 rows[i] 那段折叠：dir 0 整段，-1 接着上面那处改动往下露 FoldStep 行，1 接着下面那处改动往上露；
 // 剩的不比 FoldStep 多时整段展开。不是折叠时返回 false。
 func (d *Diff) ExpandMore(i, dir int) bool {
-	if i < 0 || i >= len(d.rows) || d.rows[i].Kind != Fold {
+	if i < 0 || i >= d.nrows() || d.row(i).Kind != Fold {
 		return false
 	}
-	f, ok := d.folds[d.rows[i].Old]
+	f, ok := d.folds[d.row(i).Old]
 	if !ok {
-		f = foldInfo{key: d.rows[i].Old}
+		f = foldInfo{key: d.row(i).Old}
 	}
 	rv := d.open[f.key]
 	switch {
-	case dir == 0 || d.rows[i].N <= FoldStep+1:
+	case dir == 0 || d.row(i).N <= FoldStep+1:
 		rv.All = true
 	case dir < 0:
 		rv.Top += FoldStep
@@ -595,10 +620,10 @@ func (d *Diff) ExpandMore(i, dir int) bool {
 
 // FoldDirs 是 rows[i] 那段折叠能往哪露：up 是上面挨着改动（能接着它往下露），down 是下面挨着改动。不是折叠时都是 false。
 func (d *diffLayer) FoldDirs(i int) (up, down bool) {
-	if i < 0 || i >= len(d.rows) || d.rows[i].Kind != Fold {
+	if i < 0 || i >= d.nrows() || d.row(i).Kind != Fold {
 		return false, false
 	}
-	f := d.folds[d.rows[i].Old]
+	f := d.folds[d.row(i).Old]
 	return f.up, f.down
 }
 
@@ -670,7 +695,7 @@ func (d *Diff) GoToLine(line int) {
 	if i < 0 {
 		return
 	}
-	if h := d.rowHunk[i]; h >= 0 {
+	if h := d.hunkOf(i); h >= 0 {
 		d.cur = h
 	}
 	p := pos{line: line}
@@ -751,35 +776,6 @@ func (d *diffLayer) wordsOf(r Row) [2][]Span {
 	w := [2][]Span{o, n}
 	d.words[r.Old] = w
 	return w
-}
-
-func (d *diffLayer) stateAt(side, line int) uint64 {
-	if d.lang == nil || d.lang.Tokenizer == nil {
-		return 0
-	}
-	st, dp := d.states[side], d.depths[side]
-	if len(st) == 0 {
-		st, dp = append(st, 0), append(dp[:0], 0)
-	}
-	for len(st) <= line {
-		i := len(st) - 1
-		var next uint64
-		src := clean(d.lines[side][i])
-		d.toks, next = d.lang.Tokenizer.Tokenize(src, st[i], d.toks[:0])
-		st = append(st, next)
-		dp = append(dp, d.walkBrackets(src, d.toks, dp[i], nil))
-	}
-	d.states[side], d.depths[side] = st, dp
-	return st[line]
-}
-
-// depthAt 是第 line 行开头括号套了几层。
-func (d *diffLayer) depthAt(side, line int) int {
-	if d.lang == nil || d.lang.Tokenizer == nil {
-		return 0
-	}
-	d.stateAt(side, line)
-	return d.depths[side][line]
 }
 
 // codeToken 报这种词里的括号算不算数：字符串、注释、正则里的不算。
@@ -870,13 +866,14 @@ func (d *Diff) layout(side, line int, s *Style) *lineLayout {
 		level int // 括号的层（上色用），不是括号是 -1
 	}
 	var segs []seg
-	if d.lang != nil && d.lang.Tokenizer != nil {
+	st, depth, ready := d.stateNow(side, line) // 这一帧没分到这一行：先不高亮，排好的不留
+	if ready && d.lang != nil && d.lang.Tokenizer != nil {
 		var toks []editor.Token
-		toks, _ = d.lang.Tokenizer.Tokenize(src, d.stateAt(side, line), d.toks[:0])
+		toks, _ = d.lang.Tokenizer.Tokenize(src, st, d.toks[:0])
 		d.toks = toks
 		var marks []int // 括号：在哪、第几层，一对一对
 		if len(s.Brackets) > 0 {
-			d.walkBrackets(src, toks, d.depthAt(side, line), func(off, level int) { marks = append(marks, off, level) })
+			d.walkBrackets(src, toks, depth, func(off, level int) { marks = append(marks, off, level) })
 		}
 		at := 0
 		for _, t := range toks {
@@ -957,7 +954,7 @@ func (d *Diff) layout(side, line int, s *Style) *lineLayout {
 	w, th := tl.Size()
 	n := max(1, len(tl.Lines()))
 	l := &lineLayout{l: tl, u16: u16, w: w, n: n, lt: th / float32(n)}
-	if !composing {
+	if !composing && ready {
 		d.layouts[k] = l
 		if d.wrap && n != d.estimate(side, line, s) { // 估的不对：tops 按排出来的重算
 			d.topsDirty = true
@@ -1057,7 +1054,7 @@ func (d *Diff) geom(s *Style, w, h, scale float32) geom {
 	if d.wrap {
 		d.setWrapWidth(g)
 	}
-	g.content = float32(d.top(len(d.rows))) * g.lh
+	g.content = float32(d.top(d.nrows())) * g.lh
 	g.ruler = wui.Rect{X: w - rulerW, Y: 0, W: rulerW, H: h}
 	m := s.Font.Metrics()
 	g.asc, g.desc = m.Ascent, m.Descent
@@ -1067,7 +1064,11 @@ func (d *Diff) geom(s *Style, w, h, scale float32) geom {
 var widthCache sync.Map // wui.Font → 一个数字多宽
 
 func charWidth(f wui.Font) float32 {
+	if l := lastWidth.Load(); l != nil && l.f == f { // 折行估行数时每行都问一次：上一次问的字体先比
+		return l.w
+	}
 	if w, ok := widthCache.Load(f); ok {
+		lastWidth.Store(&fontWidth{f, w.(float32)})
 		return w.(float32)
 	}
 	w := float32(7.8)
@@ -1075,8 +1076,17 @@ func charWidth(f wui.Font) float32 {
 		w = gs[0].Advance
 	}
 	widthCache.Store(f, w)
+	lastWidth.Store(&fontWidth{f, w})
 	return w
 }
+
+type fontWidth struct {
+	f wui.Font
+	w float32
+}
+
+// lastWidth 是 charWidth 上一次问的字体和宽。
+var lastWidth atomic.Pointer[fontWidth]
 
 func (d *Diff) clamp(g geom) {
 	d.ScrollY = min(d.ScrollY, max(0, g.content-g.h+d.tail(g)))
@@ -1115,7 +1125,7 @@ func (d *Diff) bar(g geom) wui.Scrollbar {
 // 只排、只画看得见的行。
 // 点折叠条展开那一段。
 func View(c *wui.Context, key any, d *Diff, s Style) wui.Element {
-	if d.hover >= len(d.rows) {
+	if d.hover >= d.nrows() {
 		d.hover = -1
 	}
 	if d.cur >= len(d.hunks) {
@@ -1157,7 +1167,7 @@ func View(c *wui.Context, key any, d *Diff, s Style) wui.Element {
 		el.Cursor(wui.CursorDefault)
 	case d.onSplit || d.splitting:
 		el.Cursor(wui.CursorResizeEW)
-	case d.hover >= 0 && d.rows[d.hover].Kind == Fold && !d.onBar:
+	case d.hover >= 0 && d.row(d.hover).Kind == Fold && !d.onBar:
 		el.Cursor(wui.CursorPointer)
 	case d.gutter && !d.selecting || d.picking:
 		el.Cursor(wui.CursorDefault)
@@ -1247,7 +1257,7 @@ func (d *Diff) barHunk() int {
 		return -1
 	}
 	if d.hover >= 0 && !d.onBar {
-		if h := d.rowHunk[d.hover]; h >= 0 {
+		if h := d.hunkOf(d.hover); h >= 0 {
 			return h
 		}
 	}
@@ -1268,7 +1278,7 @@ func (d *Diff) geomNow(s *Style) geom {
 	g := d.geom(s, d.w, d.h, 1)
 	if d.lh > 0 {
 		g.lh = d.lh
-		g.content = float32(d.top(len(d.rows))) * g.lh
+		g.content = float32(d.top(d.nrows())) * g.lh
 	}
 	return g
 }
@@ -1281,7 +1291,7 @@ func (d *Diff) rowAt(y float32, g geom) int {
 	if v < 0 {
 		return -1
 	}
-	if i := d.rowIndex(v); i < len(d.rows) {
+	if i := d.rowIndex(v); i < d.nrows() {
 		return i
 	}
 	return -1
@@ -1402,10 +1412,10 @@ func (d *Diff) input(ev wui.InputEvent, s *Style) bool {
 				d.Unfold(line)
 				return true
 			}
-			if d.inFoldGutter(ev.X, g) && d.ToggleFold(d.rows[i].New) {
+			if d.inFoldGutter(ev.X, g) && d.ToggleFold(d.row(i).New) {
 				return true
 			}
-			if s.GutterClick != nil && ev.X < g.paneX[1]+g.textX && ev.Mods == 0 && ev.Clicks == 1 && s.GutterClick(d.rows[i].New) {
+			if s.GutterClick != nil && ev.X < g.paneX[1]+g.textX && ev.Mods == 0 && ev.Clicks == 1 && s.GutterClick(d.row(i).New) {
 				return true
 			}
 		}
@@ -1413,15 +1423,15 @@ func (d *Diff) input(ev wui.InputEvent, s *Style) bool {
 			d.hoverZ = 0
 			return true
 		}
-		if i >= 0 && d.rowHunk[i] >= 0 {
-			d.cur = d.rowHunk[i]
+		if i >= 0 && d.hunkOf(i) >= 0 {
+			d.cur = d.hunkOf(i)
 		}
 		side := 0
 		if ev.X >= g.paneX[1] {
 			side = 1
 		}
 		if d.unified && i >= 0 {
-			side = d.rowSide(d.rows[i])
+			side = d.rowSide(d.row(i))
 		}
 		d.side = side
 		if d.pickLine(ev, i, side, g, s) {
@@ -1458,8 +1468,8 @@ func (d *Diff) input(ev wui.InputEvent, s *Style) bool {
 				d.ScrollY += ev.Y - g.h
 			}
 			d.clamp(g)
-			if i := d.rowAt(min(max(ev.Y, 0), g.h-1), g); i >= 0 && d.rows[i].Kind != Fold {
-				if line := lineOf(d.rows[i], d.lsel.side); line >= 0 && d.anchor >= 0 {
+			if i := d.rowAt(min(max(ev.Y, 0), g.h-1), g); i >= 0 && d.row(i).Kind != Fold {
+				if line := lineOf(d.row(i), d.lsel.side); line >= 0 && d.anchor >= 0 {
 					s.SetLines(d.lsel.side, d.anchor, line, true)
 				}
 			}
@@ -1556,10 +1566,10 @@ func (d *Diff) inGutter(x float32, g geom) bool {
 // pickLine 是按在行号上：选那一行（⇧ 点从起点选到这，同一边才算），接着拖动扩大。按的不是行号、那边是空行、
 // 不能选行时返回 false，照选字走。
 func (d *Diff) pickLine(ev wui.InputEvent, i, side int, g geom, s *Style) bool {
-	if !d.canPick(s) || i < 0 || d.rows[i].Kind == Fold || !d.inGutter(ev.X, g) {
+	if !d.canPick(s) || i < 0 || d.row(i).Kind == Fold || !d.inGutter(ev.X, g) {
 		return false
 	}
-	line := lineOf(d.rows[i], side)
+	line := lineOf(d.row(i), side)
 	if line < 0 {
 		return false
 	}
@@ -1650,7 +1660,7 @@ func lineOf(r Row, side int) int {
 // posAt 是视图里 (x, y) 在 side 那边对着的位置：对面多出来的空行算下一行的开头，折叠条算折起来的第一行开头。
 func (d *Diff) posAt(x, y float32, side int, g geom, s *Style) pos {
 	lines := d.lines[side]
-	if len(lines) == 0 || len(d.rows) == 0 || g.lh <= 0 {
+	if len(lines) == 0 || d.nrows() == 0 || g.lh <= 0 {
 		return pos{}
 	}
 	end := func() pos { last := len(lines) - 1; return pos{last, len(clean(lines[last]))} }
@@ -1659,17 +1669,17 @@ func (d *Diff) posAt(x, y float32, side int, g geom, s *Style) pos {
 	if v >= 0 {
 		i = d.rowIndex(v)
 	}
-	if i >= len(d.rows) {
+	if i >= d.nrows() {
 		return end()
 	}
-	row := d.rows[i]
+	row := d.row(i)
 	if row.Kind == Fold {
 		return pos{lineOf(row, side), 0}
 	}
 	line := lineOf(row, side)
 	if line < 0 {
-		for j := i + 1; j < len(d.rows); j++ {
-			if l := lineOf(d.rows[j], side); l >= 0 {
+		for j := i + 1; j < d.nrows(); j++ {
+			if l := lineOf(d.row(j), side); l >= 0 {
 				return pos{l, 0}
 			}
 		}
@@ -1717,6 +1727,12 @@ func (d *diffLayer) wordAt(side int, p pos) selection {
 }
 
 func (d *Diff) paint(p *wui.Painter, r wui.Rect, g geom, s *Style) {
+	d.until, d.behind = time.Now().Add(tokBudget), false
+	defer func() {
+		if d.behind { // 有行没分到词：下一帧接着分、重画
+			p.AnimationFrame()
+		}
+	}()
 	if d.font != s.Font || d.theme != *s.Code || !slices.Equal(d.brackColors, s.Brackets) { // 换了字体、深浅色、括号的颜色：排好的字作废
 		d.layouts, d.font, d.theme, d.brackColors = nil, s.Font, *s.Code, slices.Clone(s.Brackets)
 		d.mm.lines = nil
@@ -1739,12 +1755,12 @@ func (d *Diff) paint(p *wui.Painter, r wui.Rect, g geom, s *Style) {
 	top := max(vis.Y, r.Y)
 	bottom := min(vis.Y+vis.H, r.Y+r.H)
 	first := d.rowIndex(max(0, int(math.Floor(float64((top-r.Y+d.ScrollY)/g.lh)))))
-	for i := first; i < len(d.rows); i++ {
+	for i := first; i < d.nrows(); i++ {
 		y := r.Y + float32(d.top(i))*g.lh - d.ScrollY // 排了上一行才知道这一行从哪开始（折行时）
 		if y >= bottom {
 			break
 		}
-		row := d.rows[i]
+		row := d.row(i)
 		if row.Kind == Fold {
 			z := 2 // 不在这条上
 			if i == d.hover && !d.onBar {
@@ -2078,7 +2094,7 @@ func hatch(p *wui.Painter, r wui.Rect, cy float32, c wui.Color) {
 
 // paintFold 画折叠条。z 是指针在哪：2 不在这条上，0 在条上（点了整段展开），-1 / 1 在那个箭头上。
 func (d *diffLayer) paintFold(p *wui.Painter, r wui.Rect, g geom, s *Style, i int, y float32, z int) {
-	row := d.rows[i]
+	row := d.row(i)
 	bg := s.FoldBack
 	if z == 0 {
 		bg = s.FoldHover
@@ -2154,7 +2170,7 @@ type foldArrow struct {
 // foldArrows 是 rows[i] 那条折叠上画哪几个箭头：剩的不比 FoldStep 多时一个也不画（点哪都是整段展开）。
 // 两个都有时往下露的在左、往上露的在右，只有一个时靠右（挨着正文）。
 func (d *diffLayer) foldArrows(i int, g geom) []foldArrow {
-	if i < 0 || i >= len(d.rows) || d.rows[i].Kind != Fold || d.rows[i].N <= FoldStep+1 {
+	if i < 0 || i >= d.nrows() || d.row(i).Kind != Fold || d.row(i).N <= FoldStep+1 {
 		return nil
 	}
 	up, down := d.FoldDirs(i)
@@ -2234,7 +2250,8 @@ func (d *Diff) paintRuler(p *wui.Painter, r wui.Rect, g geom, s *Style) {
 	// 概览：改动在整个文件里的位置，旧的一边（删）画左半、新的一边（加）画右半
 	total := g.content + d.tail(g)
 	mh := max(2, g.lh*r.H/total)
-	for i, row := range d.rows {
+	for i := range d.nrows() {
+		row := d.row(i)
 		if d.plain {
 			break
 		}

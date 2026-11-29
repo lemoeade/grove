@@ -57,20 +57,20 @@ func (d *Diff) menuAt(ev wui.InputEvent, g geom, s *Style) {
 	}
 	i := d.rowAt(ev.Y, g)
 	if d.unified && i >= 0 {
-		side = d.rowSide(d.rows[i])
+		side = d.rowSide(d.row(i))
 	}
 	d.spot = Spot{Side: side, Line: -1, Hunk: -1, New: d.newLineFrom(i), Fold: -1}
-	if i >= 0 && d.rows[i].Kind == Fold {
+	if i >= 0 && d.row(i).Kind == Fold {
 		d.spot.Fold = i
 	}
-	if i < 0 || d.rows[i].Kind == Fold {
+	if i < 0 || d.row(i).Kind == Fold {
 		return
 	}
 	d.side = side
-	if h := d.rowHunk[i]; h >= 0 {
+	if h := d.hunkOf(i); h >= 0 {
 		d.cur, d.spot.Hunk = h, h
 	}
-	line := lineOf(d.rows[i], side)
+	line := lineOf(d.row(i), side)
 	d.spot.Line = line
 	if line < 0 || d.inGutter(ev.X, g) {
 		return
@@ -86,8 +86,8 @@ func (d *Diff) menuAt(ev wui.InputEvent, g geom, s *Style) {
 
 // newLineFrom 是 rows[i] 往下第一行新的一边的行号（rows[i] 自己有就是它）；到底了是最后一行。
 func (d *diffLayer) newLineFrom(i int) int {
-	for k := max(i, 0); k < len(d.rows); k++ {
-		r := d.rows[k]
+	for k := max(i, 0); k < d.nrows(); k++ {
+		r := d.row(k)
 		if r.Kind == Fold {
 			continue
 		}
@@ -120,14 +120,14 @@ func (d *Diff) KeySpot() (sp Spot, x, y float32) {
 		i = d.rowIndex(int(d.ScrollY / d.lh))
 	}
 	side = min(max(side, 0), 1)
-	if i < 0 || i >= len(d.rows) {
+	if i < 0 || i >= d.nrows() {
 		return Spot{Side: side, Line: -1, Hunk: -1, Fold: -1}, d.textLeft[side] - d.box.X, d.lh
 	}
 	if d.unified {
-		side = d.rowSide(d.rows[i])
+		side = d.rowSide(d.row(i))
 	}
-	sp = Spot{Side: side, Line: lineOf(d.rows[i], side), Hunk: d.rowHunk[i], New: d.newLineFrom(i), Fold: -1}
-	if d.rows[i].Kind == Fold {
+	sp = Spot{Side: side, Line: lineOf(d.row(i), side), Hunk: d.hunkOf(i), New: d.newLineFrom(i), Fold: -1}
+	if d.row(i).Kind == Fold {
 		sp.Line, sp.Fold = -1, i
 	}
 	y = float32(d.top(i+1))*d.lh - d.ScrollY
@@ -163,8 +163,8 @@ func (d *editLayer) HasSelection() bool { return !d.sel.empty() }
 
 // FoldSize 是 rows[i] 那条折叠折了几行（不是折叠是 0）。
 func (d *diffLayer) FoldSize(i int) int {
-	if i < 0 || i >= len(d.rows) || d.rows[i].Kind != Fold {
+	if i < 0 || i >= d.nrows() || d.row(i).Kind != Fold {
 		return 0
 	}
-	return d.rows[i].N
+	return d.row(i).N
 }

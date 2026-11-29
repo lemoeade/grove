@@ -3,6 +3,7 @@ package ged
 import (
 	"math"
 	"sort"
+	"strings"
 	"unicode/utf8"
 
 	wui "github.com/egoist/mygo/ui"
@@ -26,7 +27,7 @@ func (d *Diff) setWrap(on bool) {
 	d.layouts, d.widest, d.wrapW = nil, [2]float32{}, [2]float32{}
 	d.topsDirty, d.etopsDirty = true, true
 	d.scrollX = [2]float32{}
-	if at >= 0 && at < len(d.rows) && d.want < 0 {
+	if at >= 0 && at < d.nrows() && d.want < 0 {
 		d.wrapAt = at // 知道宽了再滚过去（applyWant）
 	}
 }
@@ -58,6 +59,16 @@ func (d *Diff) estimate(side, line int, s *Style) int {
 		tab = 4
 	}
 	src := clean(d.lines[side][line])
+	cw := charWidth(s.Font)
+	// 快路：行首的制表符之后没有制表符时，显示的格数最多是行首几格加上字节数（宽字三四个字节才两格），
+	// 这样都放得下就是一行，不用一个个字地数（大文件折行时每行都估一次）
+	lead := 0
+	for lead < len(src) && src[lead] == '\t' {
+		lead++
+	}
+	if strings.IndexByte(src[lead:], '\t') < 0 && float32(lead*tab+len(src)-lead)*cw <= d.wrapW[side] {
+		return 1
+	}
 	col := 0
 	for _, r := range src {
 		switch {
@@ -69,7 +80,6 @@ func (d *Diff) estimate(side, line int, s *Style) int {
 			col++
 		}
 	}
-	cw := charWidth(s.Font)
 	return max(1, int(math.Ceil(float64(float32(col)*cw/d.wrapW[side]))))
 }
 
@@ -113,7 +123,8 @@ func (d *Diff) rowLines(r Row, s *Style, est bool) int {
 func (d *Diff) buildTops(s *Style) {
 	d.tops = d.tops[:0]
 	t := 0
-	for _, r := range d.rows {
+	for ri := range d.nrows() {
+		r := d.row(ri)
 		d.tops = append(d.tops, t)
 		t += d.rowLines(r, s, false)
 	}
@@ -140,7 +151,7 @@ func (d *Diff) etop(i int) int {
 }
 
 func (d *Diff) ensureETops() {
-	if !d.etopsDirty && len(d.etops) == len(d.rows)+1 {
+	if !d.etopsDirty && len(d.etops) == d.nrows()+1 {
 		return
 	}
 	s := d.style
@@ -149,7 +160,8 @@ func (d *Diff) ensureETops() {
 	}
 	d.etops = d.etops[:0]
 	t := 0
-	for _, r := range d.rows {
+	for ri := range d.nrows() {
+		r := d.row(ri)
 		d.etops = append(d.etops, t)
 		t += d.rowLines(r, s, true)
 	}
@@ -160,14 +172,14 @@ func (d *Diff) ensureETops() {
 // rowIndex 是第 v 个屏幕行在哪个 Row 里；过了最后一行是 len(rows)。
 func (d *Diff) rowIndex(v int) int {
 	if !d.wrap {
-		return max(0, min(v, len(d.rows)))
+		return max(0, min(v, d.nrows()))
 	}
 	d.ensureTops()
-	return sort.Search(len(d.rows), func(k int) bool { return d.tops[k+1] > v })
+	return sort.Search(d.nrows(), func(k int) bool { return d.tops[k+1] > v })
 }
 
 func (d *Diff) ensureTops() {
-	if d.topsDirty || len(d.tops) != len(d.rows)+1 {
+	if d.topsDirty || len(d.tops) != d.nrows()+1 {
 		s := d.style
 		if s == nil {
 			s = &Style{}
@@ -181,7 +193,7 @@ func (d *Diff) rowH(i int, s *Style, g geom) float32 {
 	if !d.wrap {
 		return g.lh
 	}
-	r := d.rows[i]
+	r := d.row(i)
 	for side := range 2 {
 		if d.unified && side != d.rowSide(r) {
 			continue

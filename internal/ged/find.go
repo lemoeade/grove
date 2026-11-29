@@ -213,6 +213,12 @@ func (d *Diff) search() {
 			at = s + len(q)
 		}
 	}
+	if d.plain { // 单栏只有一份行
+		for i := range d.lines[1] {
+			add(1, i, i)
+		}
+		return
+	}
 	next := 0 // 新的一边的下一行
 	for _, r := range d.aligned {
 		if r.Old >= 0 && (r.Kind != Same || !d.sameText(r)) {
@@ -247,8 +253,8 @@ func (d *Diff) topNewLine() int {
 	if d.lh > 0 {
 		i = d.rowIndex(int(d.ScrollY / d.lh))
 	}
-	for ; i < len(d.rows); i++ {
-		if l := d.rows[i].New; l >= 0 {
+	for ; i < d.nrows(); i++ {
+		if l := d.row(i).New; l >= 0 {
 			return l
 		}
 	}
@@ -261,8 +267,8 @@ func (d *Diff) revealMatch() {
 		return
 	}
 	m := d.matches[d.findCur]
-	if i := d.rowOfLine(m.side, m.line); i >= 0 && d.rowHunk[i] >= 0 {
-		d.cur = d.rowHunk[i]
+	if i := d.rowOfLine(m.side, m.line); i >= 0 && d.hunkOf(i) >= 0 {
+		d.cur = d.hunkOf(i)
 	}
 	d.findReveal = true
 }
