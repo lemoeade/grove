@@ -1,10 +1,6 @@
 package docs
 
-import (
-	wui "github.com/egoist/mygo/ui"
-
-	"github.com/lemoeade/grove/internal/text"
-)
+import "github.com/lemoeade/grove/internal/text"
 
 // 文件标签有两种编辑器：mygo 的（St 画）和 Grove 自己画的 ged 单栏编辑器（Ed，ui/gedfile.go）。用 ged 时 St 还在：
 // 光标、选中的字、缓冲区和它对齐着，App 照旧问 St 的光标、调 St.GoTo、St.Select；只有要看界面的（看得见哪几行、
@@ -89,22 +85,30 @@ func (d *Doc) ShowCompletions(start int, items []text.Completion) {
 	d.St.ShowCompletions(start, items)
 }
 
-// Tip 是 ged 编辑器上的悬停提示：对着缓冲区 [Start, End) 那几个字，Code 是声明（等宽字画），Build 画下面的。
+// Tip 是编辑器上的悬停提示：对着缓冲区 [Start, End) 那几个字，Code 是声明（等宽字画），Body 是下面画的
+// （界面认得的数据：app.HoverTip、app.SigTip；nil 只有声明）。
 type Tip struct {
 	Start, End int
 	Code       string
-	Build      func(c *wui.Context)
+	Body       any
 	// Keyboard 是跟着打字出来的（签名帮助）：指针离开编辑器不关，Esc、光标出了调用才关
 	Keyboard bool
 }
 
-// ShowHover 开悬停提示（和 State.ShowHover 一样）。
-func (d *Doc) ShowHover(start, end int, code string, build func(c *wui.Context)) {
+// ShowTip 开悬停提示 t：ged 上挂在 EdTip；mygo 的编辑器等界面下一次画它时交给 State.ShowHover（TakeStTip）。
+func (d *Doc) ShowTip(t *Tip) {
 	if d.UsingEd() {
-		d.EdTip = &Tip{Start: start, End: end, Code: code, Build: build}
+		d.EdTip = t
 		return
 	}
-	d.St.ShowHover(start, end, code, build)
+	d.stTip = t
+}
+
+// TakeStTip 拿走等着交给 mygo 编辑器的悬停提示（没有为 nil）。
+func (d *Doc) TakeStTip() *Tip {
+	t := d.stTip
+	d.stTip = nil
+	return t
 }
 
 // EditorFocused 是编辑器上一帧有键盘焦点（ged 的或 mygo 的，看这一帧用的哪个）。

@@ -31,8 +31,9 @@ Dependencies point left to right, with no cycles (Go wouldn't allow them anyway)
   (`git.Change`, the allowed values of `workspace.Settings`, `files.JoinPath`, the prompt kinds in `askpass`, ...). Reading and
   writing files and running git always go through `app` (there is no `os.*` / `exec` in `ui`).
 - The boundary between them is not "logic vs. UI" but "who builds widgets":
-  - `app` builds no widgets and draws nothing. Apart from `BindShortcuts` registering shortcuts on the `ui.Context` passed to
-    it, it never touches `wui.Context`.
+  - `app` builds no widgets, draws nothing and never touches `wui.Context`: window shortcuts are a list (`WindowKeys`) that
+    `ui` registers, and hover / Signature Help tips carry data (`docs.Tip.Body`: `app.HoverTip`, `app.SigTip`) that `ui`
+    renders.
   - UI interaction state machines that need no widgets live in `internal/uikit`, owned by `ui` (the state sits in `ui`'s
     per-window view state, `wsOf(a)` in `ui/winstate.go`, reset when the window switches workspace) and tested headless by
     feeding them events:
@@ -44,7 +45,7 @@ Dependencies point left to right, with no cycles (Go wouldn't allow them anyway)
   - Still in `app`: the drop-target geometry for dragging tabs between editor groups (`DropSide` / `DropRect` in `groups.go`);
     - what `ui` reports about the frame being drawn goes through methods (`HoverGitRow`, `NoteTreeFocus`, `NoteTreeDrag`, ...;
       see [app.md](architecture/app.md#frame-phases)), and what only `ui` reads about the previous frame stays in `ui`.
-  - That is why `app` also imports mygo's `ui` and `editor`, for types such as key codes, `Selection` and `Rect`; list and input widget state (`ListState`, `Handle`) is `ui`'s (the refactor preview's file list, `RefactorList`, is still in `app`), and `app` asks for scrolls through list requests (`ListDo`).
+  - That is why `app` also imports mygo's `ui` and `editor`, but only for key / modifier types and plain data (`Selection`, `Font`, `Color`, decoded images, `Rect`); all list and input widget state (`ListState`, `Handle`, `ScrollState`) is `ui`'s, `app` asks for scrolls through list requests (`ListDo`), and widgets bind to app state only through binding accessors (`app/bind.go`).
 
 ### Logic packages and widget packages
 

@@ -19,7 +19,7 @@ import (
 )
 
 // 这个文件是命令注册表：每个动作只在这里定义一次（id、中文名、分组、快捷键、上下文、
-// 能不能用、执行）。菜单栏（menu.go）、窗口快捷键（BindShortcuts）、工具提示里的快捷键（Tip）
+// 能不能用、执行）。菜单栏（menu.go）、窗口快捷键（WindowKeys）、工具提示里的快捷键（Tip）
 // 和 docs/shortcuts.md 都由它生成；快捷键冲突由 commands_test.go 的表测试保证。
 
 // Context 是快捷键生效的焦点上下文。
@@ -775,23 +775,21 @@ func (a *App) RunKey(mods ui.Modifiers, key ui.Key) bool {
 	return false
 }
 
-// BindShortcuts 在窗口根上登记全局、Diff 标签和编辑器的快捷键（同一个键只登记一次，由 RunKey 分派）；
-// 在 View 的根上调。焦点里的元素先接键（编辑器有焦点时它自己处理查找、跳行）。
+// WindowKeys 是要在窗口根上登记的快捷键：全局、Diff 标签和编辑器的（同一个键只出现一次，按了调 RunKey 分派）。
+// 界面在 View 的根上登记；焦点里的元素先接键（编辑器有焦点时它自己处理查找、跳行）。
 // 有菜单栏时菜单的快捷键先接到按键，这里是没有菜单（测试、WORKBENCH_PLAIN）时的同一套。
-func (a *App) BindShortcuts(c *ui.Context) {
-	type combo struct {
-		mods ui.Modifiers
-		key  ui.Key
-	}
-	seen := map[combo]bool{}
+func WindowKeys() []keys.Combo {
+	var out []keys.Combo
+	seen := map[keys.Combo]bool{}
 	for _, cmd := range Commands {
-		k := combo{cmd.Mods, cmd.Key}
+		k := keys.Combo{Mods: cmd.Mods, Key: cmd.Key}
 		if !windowKey(cmd) || seen[k] {
 			continue
 		}
 		seen[k] = true
-		c.OnShortcut(k.mods, k.key, func() { a.RunKey(k.mods, k.key) })
+		out = append(out, k)
 	}
+	return out
 }
 
 // Accel 是命令在菜单里的快捷键写法，如 "Cmd+Alt+L"；没有快捷键为空。

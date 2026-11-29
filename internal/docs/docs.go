@@ -255,6 +255,7 @@ type Doc struct {
 	EdSel   []text.Selection // 上次对齐时 St 的选择：St 的和它不一样就是 App 那边挪过光标（GoTo、Select、命令）
 	EdCompl *Completions     // ged 编辑器上开着的补全列表；nil 没开
 	EdTip   *Tip             // ged 编辑器上的悬停提示；nil 没有
+	stTip   *Tip             // 等着交给 mygo 编辑器的悬停提示（ShowTip / TakeStTip）
 	EdRange ged.Range        // 上次对齐时 ged 的选择：ged 的变了才往 St 推（多光标时滚动、点空白不收掉别的光标）
 	EdOut   bool             // 指针离开了悬停的那个字：提示上一帧也没被指着就关
 	Occur   Occur            // 光标下那个词在本文件里的其他出现（ui 的 occurMarks）

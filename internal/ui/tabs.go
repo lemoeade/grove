@@ -545,6 +545,9 @@ func docContent(a *app.App, c *wui.Context, d *docs.Doc, focused bool) {
 			}
 			hoverSetup(a, d)
 		}
+		if tip := d.TakeStTip(); tip != nil { // 签名帮助（app 给的数据）交给 mygo 编辑器的悬停提示
+			d.St.ShowHover(tip.Start, tip.End, tip.Code, func(c *wui.Context) { tipBody(a, c, d, tip.Body) })
+		}
 		keys := docKeys(a, d, blocks)
 		if d.Kind == docs.SearchDoc {
 			keys = searchDocKeys(a, c, d, keys)

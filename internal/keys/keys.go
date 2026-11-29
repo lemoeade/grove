@@ -73,3 +73,9 @@ func Accel(mods ui.Modifiers, key ui.Key) string {
 	}
 	return strings.Join(append(parts, Name(key, false)), "+")
 }
+
+// Combo 是一个快捷键：修饰键加一个键。
+type Combo struct {
+	Mods ui.Modifiers
+	Key  ui.Key
+}

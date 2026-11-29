@@ -405,14 +405,7 @@ func edShowHover(a *app.App, d *docs.Doc, off int, h *app.Hover) {
 	} else {
 		start, end = ds[0].Start, ds[0].End
 	}
-	d.ShowHover(start, end, code, func(c *wui.Context) {
-		if len(ds) > 0 {
-			diagnosticRows(c, ds)
-		}
-		if h != nil {
-			hoverBody(a, c, d, h)
-		}
-	})
+	d.ShowTip(&docs.Tip{Start: start, End: end, Code: code, Body: app.HoverTip{Diags: ds, Hover: h}})
 }
 
 // edDiagnosticsAt 是盖住 off 的诊断（一个点的诊断算到那个词的末尾）。
@@ -742,9 +735,7 @@ func edTipCard(a *app.App, c *wui.Context, d *docs.Doc, row wui.Element, compl w
 		if tip.Code != "" {
 			wui.Text(c, tip.Code).Font(a.EditorFont().Family).FontSize(a.EditorFont().Size).TextColor(t.Text).Shrink(1)
 		}
-		if tip.Build != nil {
-			tip.Build(c)
-		}
+		tipBody(a, c, d, tip.Body)
 	})
 	if d.EdOut && !card.Hovered() && !tip.Keyboard { // 签名帮助跟着光标，不跟着指针
 		d.EdTip = nil

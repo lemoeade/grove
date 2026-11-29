@@ -27,7 +27,22 @@ func hoverSetup(a *app.App, d *docs.Doc) {
 		if h == nil {
 			return
 		}
-		d.ShowHover(h.Start, h.End, h.Code, func(c *wui.Context) { hoverBody(a, c, d, h) })
+		d.St.ShowHover(h.Start, h.End, h.Code, func(c *wui.Context) { hoverBody(a, c, d, h) })
+	}
+}
+
+// tipBody 画悬停提示里声明下面的：body 是提示的 Body（app.HoverTip、app.SigTip；nil 什么都不画）。
+func tipBody(a *app.App, c *wui.Context, d *docs.Doc, body any) {
+	switch b := body.(type) {
+	case app.HoverTip:
+		if len(b.Diags) > 0 {
+			diagnosticRows(c, b.Diags)
+		}
+		if b.Hover != nil {
+			hoverBody(a, c, d, b.Hover)
+		}
+	case app.SigTip:
+		signatureBody(a, c, d)
 	}
 }
 

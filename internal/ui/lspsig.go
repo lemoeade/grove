@@ -13,12 +13,7 @@ import (
 //   - ged（默认的编辑器）：edSigCard 自己画整张卡片：等宽字的签名，正在填的参数加粗、换强调色（不加括号之类的记号），
 //     有重载时右边写“第几个 / 共几个”；下面是参数的文档、签名的文档（淡色）。最宽 edSigW、长了换行；放在光标那行上面，
 //     不盖住那一行，补全列表开着、在上面时放在列表上面；上面放不下放下面（列表在下面时放列表下面）。
-//   - mygo 的编辑器：它的悬停提示画上面一行签名（提示的 Code，样子归 mygo 管），下半截是 signatureBody。
-func init() {
-	app.SignatureView = func(a *app.App, d *docs.Doc) func(c *wui.Context) {
-		return func(c *wui.Context) { signatureBody(a, c, d) }
-	}
-}
+//   - mygo 的编辑器：它的悬停提示画上面一行签名（提示的 Code，样子归 mygo 管），下半截是 signatureBody（提示的 Body 是 app.SigTip）。
 
 // edSigW 是签名卡片最宽多宽（再长换行）；edSigDocLines 是签名的文档最多几行。
 const (

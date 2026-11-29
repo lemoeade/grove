@@ -140,7 +140,7 @@ Generated from the registry:
   recent workspaces not already open, then New Window); a menu item's Click finds the `App` from the window passed in (`target(win)`). Menu items are never grayed out;
   clicking a command that can't run does nothing.
 - **Window shortcuts**. With a menu bar, the menu receives key presses first, so menu shortcuts take precedence over the editor's
-  shortcuts for the same key; without a menu bar (tests, `WORKBENCH_PLAIN`), `BindShortcuts` registers the same set on the window
+  shortcuts for the same key; without a menu bar (tests, `WORKBENCH_PLAIN`), the UI registers the same set (`WindowKeys`) on the window
   root. The same key can mean different commands in different contexts (⌥⌘F is Full-File Diff in a Diff and Replace in a file
   tab; ⌘D splits in the terminal and duplicates in the file tree). Both key presses and menu items go through `RunKey(mods, key)`,
   which picks the first command, in registration order, that can currently run. `RunKey` only dispatches commands that have a

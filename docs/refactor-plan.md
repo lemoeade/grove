@@ -388,7 +388,12 @@ side-list scroll states, tree row positions and drag cursor flags, title bar), l
 bindings get their pointers only from app binding accessors (`app/bind.go`: `ListSel`, `SearchInputs`, per-dialog `Inputs()`,
 `PanelSize`, `SettingsInput`, ...), every other change is a named method, and view-only fields (multi-line search editors,
 palette pointer tracking, inline-input lifecycle, per-group and per-repo strip state) moved to `wsView`, so
-`ui/state-writes` reached 0. The metric
+`ui/state-writes` reached 0. `app` no longer touches `wui.Context` or widget state: window shortcuts are a list the UI
+registers (`WindowKeys`), the refactor preview's list state is ui's (`RefactorSel` is the selected row), and
+`SignatureView` and the `func(*wui.Context)` hover bodies are replaced by data (`docs.Tip.Body`: `app.HoverTip`,
+`app.SigTip`) that the UI renders. `app` imports mygo `ui` only for key / modifier types and plain data (`Selection`,
+`Font`, `Color`, decoded images); the gate is read that way. **Phase 3 is closed**; the remaining `ui/docs-writes` belong
+to 5b / 4 as noted. The metric
 "ui writes to fields of app/docs/repo types" is measured in two parts: `ui/state-writes` (fields of `app` types, 372 when
 phase 3 started, now 0) and `ui/docs-writes` (fields of `docs` types: 157, mostly view attachments on `Tab` and
 `St`; they move or go away in 5b and 4). `ARCH_DEBUG=1` lists each write.

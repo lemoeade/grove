@@ -64,6 +64,8 @@ type wsView struct {
 	renameLife       inputLife                 // 终端标签改名的输入框
 	editLife         inputLife                 // 文件树里新建 / 重命名的输入框
 	startFocus       int                       // 起始页（没打开文件时的编辑区）上键盘在第几行（从 1 数，0 为不在起始页上）；↑↓ 改它
+	refactorDoc      *docs.Doc                 // refactorList 是哪个重构预览的（换了预览就从头来）
+	refactorList     wui.ListState             // 重构预览左边的文件列表
 
 	// 文件树上一帧画成什么样（吸顶栈、⇧F10 找光标那行、拖动的光标用）
 	treeSpans    map[int]wui.Rect // 这一帧建了的行上一帧画在哪（窗口坐标），按这一帧的行号：吸顶栈看哪行在顶上、谁被顶出去、光标那行被盖住没有（每帧清空重写）
@@ -158,6 +160,9 @@ func (v *wsView) prune(a *app.App) {
 				delete(v.groups, g)
 			}
 		}
+	}
+	if v.refactorDoc != nil && a.RefactorSel(v.refactorDoc) == nil { // 预览关了：别留着那个文档
+		v.refactorDoc, v.refactorList = nil, wui.ListState{}
 	}
 }
 

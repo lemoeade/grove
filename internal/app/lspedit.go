@@ -11,8 +11,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/egoist/mygo/ui"
-
 	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/history"
@@ -70,7 +68,6 @@ type refactorPlan struct {
 	after func()                // 应用之后接着做的（代码操作有编辑又有命令：先应用编辑再执行命令）
 	dead  string                // 按“应用”时核对没过的原因：预览留着给人看，“应用”灰掉
 
-	list ui.ListState   // 预览左边的文件列表（界面画）：仓库标题行 + 文件行
 	row  int            // 列表里选中的行（RefactorRows 按 sel 算；选中的文件所在的仓库收起时 -1）
 	fold map[*Repo]bool // 收起的仓库
 }
@@ -452,7 +449,7 @@ type RefactorRow struct {
 	G, F int
 }
 
-// RefactorRows 是预览 d 左边列表的行（收起的仓库只有标题），顺带按选中的文件定列表的选中行（RefactorList 的 Selected）。
+// RefactorRows 是预览 d 左边列表的行（收起的仓库只有标题），顺带按选中的文件定列表的选中行（RefactorSel）。
 func (a *App) RefactorRows(d *docs.Doc) ([]RefactorGroup, []RefactorRow) {
 	p := a.planOf(d)
 	gs := a.RefactorGroups(d)
@@ -476,14 +473,13 @@ func (a *App) RefactorRows(d *docs.Doc) ([]RefactorGroup, []RefactorRow) {
 	return gs, rows
 }
 
-// RefactorList 是预览 d 左边列表的状态（d 不是现在的预览时 nil）：选中的是 RefactorRows 算的那行。
-func (a *App) RefactorList(d *docs.Doc) *ui.ListState {
+// RefactorSel 是预览 d 左边列表选中的行（RefactorRows 算的那行；d 不是现在的预览时 nil）。列表的控件状态归界面。
+func (a *App) RefactorSel(d *docs.Doc) *int {
 	p := a.planOf(d)
 	if p == nil {
 		return nil
 	}
-	p.list.Selected = &p.row
-	return &p.list
+	return &p.row
 }
 
 // FoldRefactorRepo 收起 / 展开预览 d 列表里第 g 个仓库（点了它的标题）。

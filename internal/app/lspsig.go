@@ -5,8 +5,6 @@ import (
 	"slices"
 	"strings"
 
-	wui "github.com/egoist/mygo/ui"
-
 	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/i18n"
@@ -18,12 +16,12 @@ import (
 //   - ⇧⌘Space（editor.signatureHelp）手动开；打了服务器的触发字符（gopls 的 "(" ","）自动开。
 //   - 开着时接着打字、光标在调用里挪，重新问（Retrigger），跟上正在填的参数。
 //   - 按 Esc、光标出了这个调用（callOpen 换了）、打字以外的改动（撤销、粘贴、别处改了）关掉。
-//   - ged 上是 d.EdTip（Keyboard：指针离开编辑器不关）；mygo 的编辑器是 State.ShowHover（它在打字、点击、Esc 时自己关，
+//   - ged 上是 d.EdTip（Keyboard：指针离开编辑器不关）；mygo 的编辑器由界面交给 State.ShowHover（它在打字、点击、Esc 时自己关，
 //     下一次结果回来再开，见 docs/architecture/lsp.md 的降级）。
 // 没开语言服务器、没就绪、它不支持时命令灰着（SignatureWhy），自动的也不触发。
 
-// SignatureView 是界面画签名帮助下半截的（ui 在 init 里设；nil 时只有签名那一行）。
-var SignatureView func(a *App, d *docs.Doc) func(c *wui.Context)
+// SigTip 是签名帮助提示的 Body：界面按 SignatureInfo 画（每帧按最新的结果）。
+type SigTip struct{}
 
 const sigScanMax = 8 << 10 // 往回找调用的 "(" 最多看这么多字节
 
@@ -180,17 +178,8 @@ func (a *App) lspShowSig(d *docs.Doc) {
 	if at < 0 || at >= d.Buf.Len() {
 		at = d.St.Cursor()
 	}
-	var build func(c *wui.Context)
-	if SignatureView != nil {
-		build = SignatureView(a, d)
-	}
-	code := info.Label
-	if d.UsingEd() {
-		s.tip = &docs.Tip{Start: at, End: at, Code: code, Build: build, Keyboard: true}
-		d.EdTip = s.tip
-		return
-	}
-	d.St.ShowHover(at, at, code, build)
+	s.tip = &docs.Tip{Start: at, End: at, Code: info.Label, Body: SigTip{}, Keyboard: true}
+	d.ShowTip(s.tip)
 }
 
 // SignatureInfo 是 d 上显示着的签名帮助（界面画它用）：Label 是签名，[ParamStart, ParamEnd) 是正在填的参数在 Label 里的

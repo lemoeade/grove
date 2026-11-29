@@ -130,12 +130,18 @@ func refactorBar(a *app.App, c *wui.Context, d *docs.Doc) {
 // ↑ ↓ 换文件，回车返回 true（把键盘给 diff）。
 func refactorFiles(a *app.App, c *wui.Context, d *docs.Doc, w float32, focused bool) bool {
 	t := c.Theme()
-	st := a.RefactorList(d)
+	sel := a.RefactorSel(d)
 	gs, rows := a.RefactorRows(d)
-	if st == nil {
+	if sel == nil {
 		wui.Box(c).Width(w).Shrink(0).BorderWidth(0, 1, 0, 0).BorderColor(t.Border)
 		return false
 	}
+	v := wsOf(a)
+	if v.refactorDoc != d {
+		v.refactorDoc, v.refactorList = d, wui.ListState{}
+	}
+	st := &v.refactorList
+	st.Selected = sel
 	st.Key = func(i int) any {
 		r := rows[i]
 		if r.Head {

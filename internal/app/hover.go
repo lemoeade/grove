@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/lemoeade/grove/internal/docs"
+	"github.com/lemoeade/grove/internal/text"
 )
 
 // 这个文件是悬停提示（指针停在名字上，或命令面板的“显示悬停提示”）：和跳到定义一样按名字找声明（definition.go），
@@ -20,6 +21,12 @@ const (
 	hoverDecl    = 6       // 声明最多给几行（参数折行的）
 	hoverDoc     = 16      // 注释最多给几行
 )
+
+// HoverTip 是悬停提示的 Body：盖住那里的诊断，再是名字的声明和注释（都可空）。
+type HoverTip struct {
+	Diags []text.Diagnostic
+	Hover *Hover
+}
 
 // Hover 是悬停提示：Start–End 是悬停的那个名字。
 type Hover struct {

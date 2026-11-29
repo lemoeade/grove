@@ -32,7 +32,9 @@ func root(a *app.App, c *wui.Context) {
 	// Grove 菜单上一帧之后选了的项在建树之前执行（和系统菜单在下一帧建到那个元素时执行差不多）：换工作区、重搜这类
 	// 换掉列表状态的动作要是在树建完以后做，这一帧的布局还拿着旧的列表
 	chose := gmenuRunChoice(a, c)
-	a.BindShortcuts(c)
+	for _, k := range app.WindowKeys() { // 窗口快捷键（没菜单栏时的那套，app/commands.go）
+		c.OnShortcut(k.Mods, k.Key, func() { a.RunKey(k.Mods, k.Key) })
+	}
 	a.BeginFrame() // 菜单、自动保存、要画的编辑器标签的每帧同步（app/frame.go）
 	wui.Column(c).Fill().Children(func() {
 		titleBar(a, c.Key("title"))
