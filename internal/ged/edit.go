@@ -8,6 +8,9 @@ import (
 
 	wui "github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
+
+	"github.com/lemoeade/grove/internal/linediff"
+	"github.com/lemoeade/grove/internal/text"
 )
 
 // 这个文件是就地编辑：Style.Buf 给了时新的一边能放光标、打字、删、粘贴、撤销，改的直接是那个缓冲区
@@ -50,36 +53,8 @@ func (d *Diff) PlaceCaret(line, off int) {
 	d.endGroup()
 }
 
-// linesOf 是缓冲区的每一行（不带换行）。行是缓冲区里那几块字的切片，不另拷一份正文（64 MB 的文件只多每行
-// 16 字节的头）；跨两块的行才拼一份。
-func linesOf(b *editor.Buffer) []string {
-	snap := b.Snapshot()
-	out := make([]string, 0, snap.LineCount())
-	var part []byte // 跨块的那行已经读到的
-	carry := false
-	snap.Chunks(0, snap.Len(), func(s string) bool {
-		for {
-			i := strings.IndexByte(s, '\n')
-			if i < 0 {
-				part, carry = append(part, s...), true
-				return true
-			}
-			if carry {
-				out = append(out, string(append(part, s[:i]...)))
-				part, carry = part[:0], false
-			} else {
-				out = append(out, s[:i])
-			}
-			s = s[i+1:]
-		}
-	})
-	if carry {
-		out = append(out, string(part))
-	} else {
-		out = append(out, "")
-	}
-	return out
-}
+// linesOf 是缓冲区的每一行（不带换行），见 text.Lines。
+func linesOf(b *editor.Buffer) []string { return text.Lines(b) }
 
 func (d *diffLayer) clampPos(p pos) pos {
 	lines := d.lines[1]
@@ -138,7 +113,7 @@ func (d *diffLayer) wordLeft(p pos) pos {
 	if p.off == 0 {
 		return d.left(p)
 	}
-	ts := tokens(d.lines[1][p.line])
+	ts := linediff.Tokens(d.lines[1][p.line])
 	for i := len(ts) - 1; i >= 0; i-- {
 		t := ts[i]
 		if t.Start >= p.off {
@@ -157,7 +132,7 @@ func (d *diffLayer) wordRight(p pos) pos {
 	if p.off >= len(t) {
 		return d.right(p)
 	}
-	for _, tk := range tokens(t) {
+	for _, tk := range linediff.Tokens(t) {
 		if tk.End <= p.off {
 			continue
 		}

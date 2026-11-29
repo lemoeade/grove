@@ -29,7 +29,7 @@ func TestDiffEditInPlace(t *testing.T) {
 		t.Fatalf("改动：%+v %v", ch, ok)
 	}
 	d := a.OpenDiff(r, ch, false)
-	wait("读 diff", func() bool { return !d.Loading && d.DiffSt != nil })
+	wait("读 diff", func() bool { return !d.Loading && d.DiffModel != nil })
 	edit := Find("diff.editInPlace")
 	if !a.CanEditDiff(d) || DiffEditing(d) || !a.CanRun(edit) || edit.Checked(a) {
 		t.Fatalf("未暂存的 diff 应能就地编辑：can=%v editing=%v", a.CanEditDiff(d), DiffEditing(d))
@@ -41,7 +41,7 @@ func TestDiffEditInPlace(t *testing.T) {
 	f := d.EditDoc
 	wait("读文件", func() bool { return f.Buf != nil && !f.Loading })
 	a.BindDiffEdit(d)
-	if !d.DiffSt.Editable || d.DiffSt.New != f.Buf {
+	if !d.DiffModel.Editable || d.DiffModel.New != f.Buf {
 		t.Fatal("新的一边应是文件标签的缓冲区")
 	}
 	if DiffDirty(d) {
@@ -61,27 +61,27 @@ func TestDiffEditInPlace(t *testing.T) {
 	// 关掉编辑：文件标签留着，diff 退回只看
 	a.Exec("diff.editInPlace")
 	a.BindDiffEdit(d)
-	if DiffEditing(d) || d.DiffSt.Editable {
+	if DiffEditing(d) || d.DiffModel.Editable {
 		t.Fatal("退出编辑后应只看")
 	}
-	if d.DiffSt.New == f.Buf {
+	if d.DiffModel.New == f.Buf {
 		t.Fatal("退出编辑后新的一边不该还是文件标签的缓冲区")
 	}
 	f.Buf.Edit(text.Edit{Text: "没存的\n"}) // 文件标签里没存的字不该出现在只看的 diff 里
-	wait("重读 diff", func() bool { return !d.Loading && d.DiffSt != nil })
-	if got := d.DiffSt.New.String(); got != "零\n一\n二改\n三\n" {
+	wait("重读 diff", func() bool { return !d.Loading && d.DiffModel != nil })
+	if got := d.DiffModel.New.String(); got != "零\n一\n二改\n三\n" {
 		t.Fatalf("只看的新一边该是磁盘上的：%q", got)
 	}
 
 	// 再开，然后把文件标签关了：退回只看
 	a.Exec("diff.editInPlace")
 	a.BindDiffEdit(d)
-	if !d.DiffSt.Editable {
+	if !d.DiffModel.Editable {
 		t.Fatal("再开应能编辑")
 	}
 	a.RemoveDoc(f)
 	a.BindDiffEdit(d)
-	if d.EditDoc != nil || d.DiffSt != nil && d.DiffSt.Editable {
+	if d.EditDoc != nil || d.DiffModel != nil && d.DiffModel.Editable {
 		t.Fatal("文件标签关了应退回只看")
 	}
 
@@ -91,7 +91,7 @@ func TestDiffEditInPlace(t *testing.T) {
 	wait("读状态", idle(r))
 	st, _ := r.ChangeOf("a.txt")
 	ds := a.OpenDiff(r, st, true)
-	wait("读 diff", func() bool { return !ds.Loading && ds.DiffSt != nil })
+	wait("读 diff", func() bool { return !ds.Loading && ds.DiffModel != nil })
 	if st.Kind != git.Staged || a.CanEditDiff(ds) || a.CanRun(edit) {
 		t.Fatalf("已暂存的 diff 不该能改：%+v can=%v", st, a.CanEditDiff(ds))
 	}

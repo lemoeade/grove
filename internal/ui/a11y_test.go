@@ -461,7 +461,7 @@ func TestAccessLabels(t *testing.T) {
 	wait("重构预览", func() bool {
 		tt.Frame()
 		cur := a.CurrentDoc()
-		return cur != nil && cur.Kind == docs.RefactorPreview && cur.DiffSt != nil && shown(tt, i18n.T("应用改动"))
+		return cur != nil && cur.Kind == docs.RefactorPreview && cur.DiffModel != nil && shown(tt, i18n.T("应用改动"))
 	})
 	accessCheck(t, tt, "重构预览")
 	// 开着的文件在预览之后又改了：顶栏换成“不能应用”和原因

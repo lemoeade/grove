@@ -76,13 +76,13 @@ func TestUntrackedDirExpand(t *testing.T) {
 	if d == nil || d.Kind != docs.Diff || d.Change.Kind != git.Untracked || d.Change.Path != "harness/sub/b.md" {
 		t.Fatalf("点子行开的标签：%+v", d)
 	}
-	wait("新文件的 Diff", func() bool { return !d.Loading && d.DiffSt != nil })
+	wait("新文件的 Diff", func() bool { return !d.Loading && d.DiffModel != nil })
 	if string(d.Raw[0]) != "" || string(d.Raw[1]) != "b 的内容\n" {
 		t.Errorf("Diff 两边：%q / %q", d.Raw[0], d.Raw[1])
 	}
 	a.RefreshRepo(r, WhyManual)
 	wait("重读", idle(r))
-	if d.Info == GoneNote || d.DiffSt == nil {
+	if d.Info == GoneNote || d.DiffModel == nil {
 		t.Errorf("重读后目录里的文件的 Diff 不该算没了：%q", d.Info)
 	}
 	if a.Ws.GitSel != rowOf("harness/sub/b.md") {

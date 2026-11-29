@@ -77,13 +77,13 @@ func TestWorkbenchView(t *testing.T) {
 	mustClick(t, tt, base)
 	wait("diff 读完", func() bool { d := a.CurrentDoc(); return d != nil && !d.Loading && d.Kind == docs.Diff })
 	d := a.CurrentDoc()
-	if d.Info != "" || d.DiffSt == nil {
+	if d.Info != "" || d.DiffModel == nil {
 		t.Fatalf("diff 显示了说明而不是内容: %s", d.Info)
 	}
 	if d.Pinned {
 		t.Error("单击变更应开预览标签")
 	}
-	added, deleted := d.DiffSt.Stats()
+	added, deleted := d.DiffModel.Stats()
 	t.Logf("%s %s: +%d −%d", repo.Name, ch.Path, added, deleted)
 	if added == 0 && deleted == 0 {
 		t.Errorf("diff 没有统计到任何改动")
@@ -100,12 +100,12 @@ func TestWorkbenchView(t *testing.T) {
 		t.Errorf("切回并排失败")
 	}
 	mustClick(t, tt, scope)
-	if !uitest.FullDiff(a) || !d.DiffSt.ExpandUnchanged {
-		t.Errorf("切换全文失败: full=%v expand=%v", uitest.FullDiff(a), d.DiffSt.ExpandUnchanged)
+	if !uitest.FullDiff(a) {
+		t.Errorf("切换全文失败")
 	}
 	mustClick(t, tt, scope)
-	if uitest.FullDiff(a) || d.DiffSt.ExpandUnchanged {
-		t.Errorf("切回局部失败: full=%v expand=%v", uitest.FullDiff(a), d.DiffSt.ExpandUnchanged)
+	if uitest.FullDiff(a) {
+		t.Errorf("切回局部失败")
 	}
 
 	// 右栏默认开着，会自己读当前仓库的 git log

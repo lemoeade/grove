@@ -777,13 +777,8 @@ func (a *App) ToggleDiffTrim() {
 func (a *App) ToggleScope() {
 	a.W.Lay.FullDiff = !a.W.Lay.FullDiff
 	for _, d := range a.AllDocs() {
-		if d.DiffSt == nil {
+		if d.DiffModel == nil {
 			continue
-		}
-		if a.W.Lay.FullDiff {
-			d.DiffSt.ExpandAll()
-		} else {
-			d.DiffSt.CollapseAll()
 		}
 		d.ToHunk = true // 展开 / 收起后滚动位置不跟着改动走：让界面把光标所在那块滚回来
 	}
@@ -809,7 +804,7 @@ func (a *App) syncDocs(r *Repo) {
 		case d.Kind == docs.Diff && d.Change.Kind != git.InCommit:
 			if !r.HasChange(d.Change.Kind, d.Change.Path) {
 				d.Gen.Cancel()
-				d.Info, d.DiffSt = GoneNote, nil
+				d.Info, d.DiffModel = GoneNote, nil
 				continue
 			}
 			a.loadDoc(d)

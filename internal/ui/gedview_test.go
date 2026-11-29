@@ -258,7 +258,7 @@ func TestGedSelect(t *testing.T) {
 	if g.ScrollY <= y {
 		t.Errorf("翻页没滚动：%v → %v", y, g.ScrollY)
 	}
-	if strings.Contains(d.DiffSt.New.String(), "j") {
+	if strings.Contains(uitest.DiffNew(d).String(), "j") {
 		t.Error("J 打进 diff 里了")
 	}
 }
@@ -310,7 +310,7 @@ func TestGedLines(t *testing.T) {
 	tt.Move(num, rowOf(h.NewStart+2))
 	tt.Release(num, rowOf(h.NewStart+2))
 	tt.Frame()
-	if sel, ok := d.DiffSt.SelectedLines(); !ok || sel.Side != 1 || sel.Start != h.NewStart || sel.End != h.NewStart+2 {
+	if sel, ok := d.DiffModel.SelectedLines(); !ok || sel.Side != 1 || sel.Start != h.NewStart || sel.End != h.NewStart+2 {
 		t.Fatalf("拖着选行：%+v %v，应为新的 %d–%d", sel, ok, h.NewStart, h.NewStart+2)
 	}
 	if g.Selected() != "" {
@@ -333,7 +333,7 @@ func TestGedLines(t *testing.T) {
 	}
 	tt.Key(0, wui.KeyEscape)
 	tt.Frame()
-	if _, ok := d.DiffSt.SelectedLines(); ok {
+	if _, ok := d.DiffModel.SelectedLines(); ok {
 		t.Fatal("Esc 没取消选中的行")
 	}
 	// 点第一行、⇧ 点第二行：只选这两行，暂存
@@ -341,7 +341,7 @@ func TestGedLines(t *testing.T) {
 	tt.Frame()
 	tt.ClickAtWith(wui.Shift, num, rowOf(h.NewStart+1))
 	tt.Frame()
-	if sel, ok := d.DiffSt.SelectedLines(); !ok || sel.Start != h.NewStart || sel.End != h.NewStart+1 {
+	if sel, ok := d.DiffModel.SelectedLines(); !ok || sel.Start != h.NewStart || sel.End != h.NewStart+1 {
 		t.Fatalf("点一行再 ⇧ 点：%+v %v", sel, ok)
 	}
 	mustClick(t, tt, "暂存选中的行")
@@ -356,7 +356,7 @@ func TestGedLines(t *testing.T) {
 	if strings.Contains(cached, "+"+lines[h.NewStart+2]+"\n") || strings.Contains(cached, "翻倍") || strings.Count(cached, "\n+") != 3 /* 两行加上 +++ 那行 */ {
 		t.Fatalf("暂存区里多了别的行：\n%s", cached)
 	}
-	if _, ok := d.DiffSt.SelectedLines(); ok {
+	if _, ok := d.DiffModel.SelectedLines(); ok {
 		t.Error("暂存完还选着")
 	}
 }
@@ -432,7 +432,7 @@ func TestGedUnified(t *testing.T) {
 	}
 	tt.ClickAt(g.LineX(0)-24, box.Y+(float32(ri)+0.5)*lh-g.ScrollY)
 	tt.Frame()
-	if sel, ok := d.DiffSt.SelectedLines(); !ok || sel.Side != 0 || sel.Start != h.OldStart || sel.End != h.OldStart {
+	if sel, ok := d.DiffModel.SelectedLines(); !ok || sel.Side != 0 || sel.Start != h.OldStart || sel.End != h.OldStart {
 		t.Fatalf("点删掉那行的行号：%+v %v", sel, ok)
 	}
 	mustClick(t, tt, "暂存选中的行")
@@ -470,13 +470,17 @@ func TestGedEdit(t *testing.T) {
 	wait("demo.go 的 ged diff", func() bool { d := diffDoc(a, ""); return d != nil && !d.Loading && d.Ged != nil })
 	d := diffDoc(a, "")
 	a.ToggleDiffEdit(d)
-	wait("文件标签读完、Diff 能编辑", func() bool { tt.Frame(); d := diffDoc(a, ""); return d != nil && d.DiffSt != nil && d.DiffSt.Editable })
+	wait("文件标签读完、Diff 能编辑", func() bool {
+		tt.Frame()
+		d := diffDoc(a, "")
+		return uitest.DiffEditable(d)
+	})
 	d = diffDoc(a, "")
 	g := d.Ged
 	if g == nil {
 		t.Fatal("就地编辑时不是 ged 画的")
 	}
-	buf := d.DiffSt.New
+	buf := uitest.DiffNew(d)
 	line := func(i int) string { return strings.Split(buf.String(), "\n")[i] }
 	box, lh := g.Bounds(), g.RowHeight()
 	tt.ClickAt(g.LineX(1)+1, box.Y+0.5*lh-g.ScrollY)
@@ -637,7 +641,11 @@ func TestGedWrap(t *testing.T) {
 	wait("demo.go 的 ged diff", func() bool { d := diffDoc(a, ""); return d != nil && !d.Loading && d.Ged != nil })
 	d := diffDoc(a, "")
 	a.ToggleDiffEdit(d)
-	wait("Diff 能编辑", func() bool { tt.Frame(); d := diffDoc(a, ""); return d != nil && d.DiffSt != nil && d.DiffSt.Editable })
+	wait("Diff 能编辑", func() bool {
+		tt.Frame()
+		d := diffDoc(a, "")
+		return uitest.DiffEditable(d)
+	})
 	d = diffDoc(a, "")
 	g := d.Ged
 	tt.Frame()
@@ -1166,7 +1174,11 @@ func TestGedSplit(t *testing.T) {
 
 	d := diffDoc(a, "")
 	a.ToggleDiffEdit(d)
-	wait("Diff 能编辑", func() bool { tt.Frame(); d := diffDoc(a, ""); return d != nil && d.DiffSt != nil && d.DiffSt.Editable })
+	wait("Diff 能编辑", func() bool {
+		tt.Frame()
+		d := diffDoc(a, "")
+		return uitest.DiffEditable(d)
+	})
 	g = diffDoc(a, "").Ged
 	tt.ClickAt(g.LineX(1)+1, g.Bounds().Y+3.5*g.RowHeight()-g.ScrollY)
 	tt.Frame()
@@ -1196,9 +1208,13 @@ func TestGedEditKeys(t *testing.T) {
 	wait("demo.go 的 ged diff", func() bool { d := diffDoc(a, ""); return d != nil && !d.Loading && d.Ged != nil })
 	d := diffDoc(a, "")
 	a.ToggleDiffEdit(d)
-	wait("Diff 能编辑", func() bool { tt.Frame(); d := diffDoc(a, ""); return d != nil && d.DiffSt != nil && d.DiffSt.Editable })
+	wait("Diff 能编辑", func() bool {
+		tt.Frame()
+		d := diffDoc(a, "")
+		return uitest.DiffEditable(d)
+	})
 	d = diffDoc(a, "")
-	g, buf := d.Ged, d.DiffSt.New
+	g, buf := d.Ged, uitest.DiffNew(d)
 	lines := func() []string { return strings.Split(buf.String(), "\n") }
 	tt.ClickAt(g.LineX(1)+1, g.Bounds().Y+3.5*g.RowHeight()-g.ScrollY) // 第 4 行（a := 1）
 	tt.Frame()

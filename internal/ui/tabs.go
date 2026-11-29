@@ -6,7 +6,6 @@ import (
 	"slices"
 
 	wui "github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/editor"
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/docs"
@@ -702,12 +701,12 @@ func diffContent(a *app.App, c *wui.Context, d *docs.Doc) {
 		message(c, iconAlert, d.Info, d.Where(), t.TextMuted)
 	case d.ImgDiff != nil:
 		imageDiff(a, c, d)
-	case d.DiffSt != nil:
+	case d.DiffModel != nil:
 		diffLook(a, d)
 		stage, unstage, discard := app.HunkOps(d)
-		d.DiffSt.HunkActions = (stage || unstage || discard) && d.EditDoc == nil // 就地编辑时不放块级暂存、丢弃（磁盘上的和缓冲区里的会对不上）
-		d.DiffSt.LineSelection = d.DiffSt.HunkActions
-		if !d.DiffSt.LineSelection {
+		d.DiffModel.HunkActions = (stage || unstage || discard) && d.EditDoc == nil // 就地编辑时不放块级暂存、丢弃（磁盘上的和缓冲区里的会对不上）
+		d.DiffModel.LineSelection = d.DiffModel.HunkActions
+		if !d.DiffModel.LineSelection {
 			app.ClearSelectedLines(d)
 		}
 		gedDiff(a, c, d)
@@ -725,14 +724,11 @@ func diffContent(a *app.App, c *wui.Context, d *docs.Doc) {
 // 不然一半宽度是斜纹）；刚读出来、切了局部 / 全文时让 ged 把光标所在（还没动过就是第一处；替换预览从一处进来的是那一处的）
 // 那块改动滚进视图。字体、软换行、折叠条由 gedDiff 给 ged。
 func diffLook(a *app.App, d *docs.Doc) {
-	d.DiffSt.Layout = editor.DiffSplit
-	if a.W.Lay.Unified || oneSided(d.DiffSt) {
-		d.DiffSt.Layout = editor.DiffUnified
-	}
+	d.DiffModel.Unified = a.W.Lay.Unified || oneSided(d.DiffModel)
 	if d.ToHunk { // 刚读出来、切了局部 / 全文：ged 下一帧把这处改动滚进视图（GedFocus，-1 是光标所在那处，还没有就第一处）
 		d.ToHunk = false
 		d.GedFocus = -1
-		if hs := d.DiffSt.Hunks(); d.ReplaceHunk > 0 && d.ReplaceHunk <= len(hs) { // 替换预览从一处进来的
+		if hs := d.DiffModel.Hunks(); d.ReplaceHunk > 0 && d.ReplaceHunk <= len(hs) { // 替换预览从一处进来的
 			d.GedFocus = hs[d.ReplaceHunk-1].NewStart + 1
 		}
 		if d.HunkLine > 0 { // 从编辑器的改动卡进来的
@@ -748,9 +744,9 @@ func replaceContent(a *app.App, c *wui.Context, d *docs.Doc) {
 	switch {
 	case d.Info != "":
 		message(c, iconAlert, d.Info, d.Where(), c.Theme().TextMuted)
-	case d.DiffSt != nil:
+	case d.DiffModel != nil:
 		diffLook(a, d)
-		d.DiffSt.HunkActions, d.DiffSt.LineSelection = false, false
+		d.DiffModel.HunkActions, d.DiffModel.LineSelection = false, false
 		gedDiff(a, c, d)
 	default:
 		wui.Spacer(c).Grow(1)
@@ -763,9 +759,9 @@ func compareContent(a *app.App, c *wui.Context, d *docs.Doc) {
 	switch {
 	case d.Info != "":
 		message(c, iconAlert, d.Info, d.Where(), c.Theme().TextMuted)
-	case d.DiffSt != nil:
+	case d.DiffModel != nil:
 		diffLook(a, d)
-		d.DiffSt.HunkActions, d.DiffSt.LineSelection = false, false
+		d.DiffModel.HunkActions, d.DiffModel.LineSelection = false, false
 		gedDiff(a, c, d)
 	default:
 		wui.Spacer(c).Grow(1)
@@ -854,7 +850,7 @@ func linesBar(a *app.App, c *wui.Context, d *docs.Doc, n int, stage, unstage, di
 }
 
 // oneSided 是 diff 的一边是空的：新文件（旧的一边空）或删掉的文件（新的一边空）。两边都空不算。
-func oneSided(st *editor.DiffState) bool {
+func oneSided(st *docs.DiffModel) bool {
 	if st == nil {
 		return false
 	}
@@ -867,8 +863,8 @@ func diffFooter(a *app.App, c *wui.Context, d *docs.Doc) {
 	t := c.Theme()
 	wui.Row(c).Height(26).Padding(0, 8, 0, 10).Gap(8).AlignItems(wui.Center).Shrink(0).
 		BorderWidth(1, 0, 0, 0).BorderColor(t.Border).Children(func() {
-		if d.DiffSt != nil {
-			added, deleted := d.DiffSt.Stats()
+		if d.DiffModel != nil {
+			added, deleted := d.DiffModel.Stats()
 			wui.Textf(c, "+%d", added).Font(mono()).FontSize(11).FontWeight(600).TextColor(t.Success).Shrink(0)
 			wui.Textf(c, "−%d", deleted).Font(mono()).FontSize(11).FontWeight(600).TextColor(t.Danger).Shrink(0)
 		}
@@ -915,7 +911,7 @@ func diffTools(a *app.App, c *wui.Context, d *docs.Doc, in func(func()) func(), 
 	if a.W.Lay.Unified {
 		ic, tip = iconRows, i18n.T("统一，点了换成并排")
 	}
-	if oneSided(d.DiffSt) { // 新文件 / 删掉的文件总是一栏，换不了
+	if oneSided(d.DiffModel) { // 新文件 / 删掉的文件总是一栏，换不了
 		toolButton(c, iconRows, i18n.T("只有一边有内容，只显示一栏"), true, func() {})
 	} else {
 		iconButton(c, ic, app.Tip(tip, "diff.unified"), in(a.ToggleLayout))

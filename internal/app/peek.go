@@ -6,8 +6,6 @@ import (
 	"os"
 	"sync/atomic"
 
-	"github.com/egoist/mygo/ui/editor"
-
 	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/git"
@@ -17,7 +15,7 @@ import (
 
 // 这个文件是编辑器装订线上改动块的就地卡：点改动条（或改动块里的行号）、命令 diff.peekHunk，在这一块下面弹一张卡，
 // 看 HEAD 里的旧行，还原（编辑器里直接变，⌘Z 能撤）、暂存（保存了才行，git apply --cached）、在 Diff 中打开。
-// 块是 editor.DiffState{Old: d.Base, New: d.Buf} 现算的，和装订线上的改动条是同一种算法；卡画在 ui/peek.go。
+// 块是 docs.HunkTracker 拿 d.Base 和 d.Buf 比的，和装订线上的改动条是同一份；卡画在 ui/peek.go。
 
 // Peek 是开着的那张卡：哪个标签、第几块；Doc 为 nil 是没开。sel 是开卡 / 挪卡时编辑器的选区：
 // 之后选区变了（点了编辑器别处、打字），光标停在某块开头（上 / 下一处改动）就把卡挪过去，不然关掉。
@@ -27,15 +25,11 @@ type Peek struct {
 	sel  text.Selection
 }
 
-// peekCache 记着一个标签上次算的块（两个缓冲区的版本没变就不重算）：卡开着时每帧都要，装订线接管点击也每帧问。
-// ds 一直留着用：mygo 的 DiffState 记着上次的块和版本，New 改了只重比改动附近的几行（diffModel 的增量），
-// 每次新建一个就得整篇和 HEAD 重跑一遍 diff，大文件每敲一个键都来一遍会掉帧。
+// peekCache 记着一个标签的块：卡开着时每帧都要，装订线接管点击也每帧问。tr 一直留着用：它记着上次的块和版本，
+// 缓冲区改了只重比改动附近的几行，每次新建一个就得整篇和 HEAD 重跑一遍 diff，大文件每敲一个键都来一遍会掉帧。
 type peekCache struct {
-	d         *docs.Doc
-	base, buf *text.Buffer
-	ds        *editor.DiffState
-	bv, nv    uint64
-	hunks     []text.DiffHunk
+	d  *docs.Doc
+	tr docs.HunkTracker
 }
 
 // peekCaches 是最近用过的几个标签的（分栏同时开着几个文件时不互相挤掉），前面的是最近的。
@@ -46,7 +40,7 @@ var (
 
 const peekCacheMax = 4
 
-// HunkRebuilds 是到现在为止改动块从头整篇算的次数（新建 DiffState 的次数，只给测试用）。
+// HunkRebuilds 是到现在为止改动块从头整篇算的次数（只给测试用）。
 func HunkRebuilds() int64 { return hunkRebuild.Load() }
 
 // DocHunks 是文件标签 d 和 HEAD（历史版本：父提交）比的改动块；没有对比基准（新文件、仓库外、大文件、NoBase）是 nil。
@@ -67,16 +61,10 @@ func DocHunks(d *docs.Doc) []text.DiffHunk {
 		c = &peekCache{d: d}
 		peekCaches = append([]*peekCache{c}, peekCaches[:min(len(peekCaches), peekCacheMax-1)]...)
 	}
-	bv, nv := d.Base.Version(), d.Buf.Version()
-	if c.ds != nil && c.base == d.Base && c.buf == d.Buf && c.bv == bv && c.nv == nv {
-		return c.hunks
-	}
-	if c.ds == nil || c.base != d.Base || c.buf != d.Buf {
-		c.ds, c.base, c.buf = &editor.DiffState{Old: d.Base, New: d.Buf}, d.Base, d.Buf
-		hunkRebuild.Add(1)
-	}
-	c.bv, c.nv, c.hunks = bv, nv, c.ds.Hunks()
-	return c.hunks
+	n := c.tr.Fulls()
+	hs := c.tr.Hunks(d.Base, d.Buf)
+	hunkRebuild.Add(int64(c.tr.Fulls() - n))
+	return hs
 }
 
 // HunkAt 是新文件第 line 行落在哪一块（-1 为不在）：块里的行，或纯删除的块标记的那一行（删在它上面；删在文件末尾的标在最后一行）。
@@ -181,7 +169,7 @@ func PeekEditable(d *docs.Doc) bool {
 	return d != nil && d.Kind == docs.File && !d.ReadOnly()
 }
 
-// PeekRevert 把卡上那块换回 HEAD 里的旧行（DiffState.Revert：编辑器里直接改，进撤销，不问）；
+// PeekRevert 把卡上那块换回 HEAD 里的旧行（编辑器里直接改，进撤销，不问）；
 // 还剩别的块，卡留在原来的序号上（就是下面那块），没有了就关。
 func (a *App) PeekRevert() {
 	d := a.Ws.Peek.Doc
@@ -210,8 +198,11 @@ func RevertHunkAt(d *docs.Doc, line int) bool {
 
 // revertHunk 把 d 的第 i 块改动换回 HEAD 里的旧行（编辑器里直接改，进撤销）。
 func revertHunk(d *docs.Doc, i int) {
-	ds := editor.DiffState{Old: d.Base, New: d.Buf}
-	ds.Revert(i)
+	hs := DocHunks(d)
+	if i < 0 || i >= len(hs) {
+		return
+	}
+	docs.RevertHunk(d.Base, d.Buf, hs[i])
 }
 
 // PeekStage 暂存卡上那块：文件得先保存（磁盘上就是编辑器里这份）。补丁按 HEAD 里的原样字节和磁盘上的算（行号同编辑器里的块），

@@ -222,7 +222,7 @@ func TestDiffQuickLoad(t *testing.T) {
 	wait("仓库读完", idle(repo))
 
 	d := a.OpenDiff(repo, repo.Status.Changes[0], false)
-	if d.Loading || d.DiffSt == nil {
-		t.Fatalf("打开后还没放上：loading=%v diff=%v", d.Loading, d.DiffSt != nil)
+	if d.Loading || d.DiffModel == nil {
+		t.Fatalf("打开后还没放上：loading=%v diff=%v", d.Loading, d.DiffModel != nil)
 	}
 }

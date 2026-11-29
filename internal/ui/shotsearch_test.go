@@ -76,7 +76,10 @@ func TestScreenshotSearchExtras(t *testing.T) {
 		search("needle", false)
 		a.Ws.Search.Replace = "pin"
 		a.PreviewReplaceFirst()
-		wait("替换预览", func() bool { d := a.CurrentDoc(); return d != nil && d.Kind == docs.ReplacePreview && d.DiffSt != nil })
+		wait("替换预览", func() bool {
+			d := a.CurrentDoc()
+			return d != nil && d.Kind == docs.ReplacePreview && d.DiffModel != nil
+		})
 		shot("preview", dark)
 		a.Ws.Search.Replace = "pins"
 		shot("stale", dark)

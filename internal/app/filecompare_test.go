@@ -11,9 +11,9 @@ import (
 	"github.com/lemoeade/grove/internal/testutil"
 )
 
-// compareLoaded 是比较标签读完了（DiffSt 或一句说明）。
+// compareLoaded 是比较标签读完了（DiffModel 或一句说明）。
 func compareLoaded(d *docs.Doc) func() bool {
-	return func() bool { return !d.Loading && (d.DiffSt != nil || d.Info != "") }
+	return func() bool { return !d.Loading && (d.DiffModel != nil || d.Info != "") }
 }
 
 // TestCompareFiles：选一个再和另一个比较开成只读的 Compare 标签（标题、左边的仓库、改动处数），同样两边再开切到同一个；
@@ -42,10 +42,10 @@ func TestCompareFiles(t *testing.T) {
 		t.Fatalf("比较标签 %+v", d)
 	}
 	wait("读两边", compareLoaded(d))
-	if d.DiffSt == nil {
+	if d.DiffModel == nil {
 		t.Fatalf("没读出 diff：%q", d.Info)
 	}
-	if added, deleted := d.DiffSt.Stats(); added != 3 || deleted != 1 {
+	if added, deleted := d.DiffModel.Stats(); added != 3 || deleted != 1 {
 		t.Errorf("+%d −%d，想要 +3 −1", added, deleted)
 	}
 	if _, n, _ := HunkPos(d); n == 0 || !onDiffTab(a) || a.StepFile(1) {
@@ -62,10 +62,10 @@ func TestCompareFiles(t *testing.T) {
 	r0.Write("b.go", "package a\n\nfunc A() int { return 1 }\n")
 	a.syncDocs(r)
 	wait("重读", func() bool {
-		if d.DiffSt == nil {
+		if d.DiffModel == nil {
 			return false
 		}
-		added, deleted := d.DiffSt.Stats()
+		added, deleted := d.DiffModel.Stats()
 		return added == 0 && deleted == 0
 	})
 
@@ -77,8 +77,8 @@ func TestCompareFiles(t *testing.T) {
 	os.WriteFile(out, []byte("package a\n"), 0o644)
 	ext := a.CompareFiles(out, filepath.Join(r.Root, "a.go"))
 	wait("仓库外的", compareLoaded(ext))
-	if ext.Root != "" || ext.DiffSt == nil || !compareTouches(ext, r) {
-		t.Errorf("仓库外的左边：Root %q、DiffSt %v", ext.Root, ext.DiffSt != nil)
+	if ext.Root != "" || ext.DiffModel == nil || !compareTouches(ext, r) {
+		t.Errorf("仓库外的左边：Root %q、DiffModel %v", ext.Root, ext.DiffModel != nil)
 	}
 	bin := a.CompareFiles(filepath.Join(r.Root, "a.go"), filepath.Join(r.Root, "bin.dat"))
 	wait("二进制", compareLoaded(bin))
@@ -127,14 +127,14 @@ func TestCompareClipboard(t *testing.T) {
 		t.Fatalf("和剪贴板比 %+v", d)
 	}
 	wait("读", compareLoaded(d))
-	if d.DiffSt == nil || d.DiffSt.New.String() != clip {
-		t.Fatalf("右边应是剪贴板：%v %q", d.DiffSt != nil, d.Info)
+	if d.DiffModel == nil || d.DiffModel.New.String() != clip {
+		t.Fatalf("右边应是剪贴板：%v %q", d.DiffModel != nil, d.Info)
 	}
 	clip = "one\ntwo\n"
 	if again := a.CompareClipboard(r, "a.go"); again != d || len(a.Ws.Docs) != 1 {
 		t.Fatalf("同一个文件再和剪贴板比应是同一个标签")
 	}
-	wait("换成新的剪贴板", func() bool { return d.DiffSt != nil && d.DiffSt.New.String() == clip })
+	wait("换成新的剪贴板", func() bool { return d.DiffModel != nil && d.DiffModel.New.String() == clip })
 
 	f := a.OpenFile(r, "a.go", true)
 	wait("读 a.go", func() bool { return f.Buf != nil })

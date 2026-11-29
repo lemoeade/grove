@@ -220,7 +220,7 @@ func TestConflictGroup(t *testing.T) {
 	}
 	d := a.OpenDiff(repo, repo.Status.Changes[0], false)
 	wait("冲突的 diff", func() bool { return !d.Loading })
-	if d.DiffSt == nil || d.Info != "" {
+	if d.DiffModel == nil || d.Info != "" {
 		t.Errorf("冲突的 Diff 标签没画出来: info=%q", d.Info)
 	}
 	// "改动"组头的 +：暂存改动和未跟踪的文件，不碰冲突的（暂存了就算已解决）

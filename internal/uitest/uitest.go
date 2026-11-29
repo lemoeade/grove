@@ -18,6 +18,7 @@ import (
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/text"
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
@@ -201,3 +202,22 @@ func Unified(a *app.App) bool { return a.W.Lay.Unified }
 
 // SetUnified 切 diff 统一视图 / 左右对照。
 func SetUnified(a *app.App, on bool) { a.W.Lay.Unified = on }
+
+// DiffUnified 是 Diff 标签 d 这一帧排成统一的一栏（diffLook 定的）。
+func DiffUnified(d *docs.Doc) bool { return d != nil && d.DiffModel != nil && d.DiffModel.Unified }
+
+// DiffEditable 是 Diff 标签 d 在就地编辑（新的一边接着文件标签的缓冲区）。
+func DiffEditable(d *docs.Doc) bool { return d != nil && d.DiffModel != nil && d.DiffModel.Editable }
+
+// DiffNew 是 Diff 标签 d 新的一边的缓冲区；还没读出来是 nil。
+func DiffNew(d *docs.Doc) *text.Buffer {
+	if d == nil || d.DiffModel == nil {
+		return nil
+	}
+	return d.DiffModel.New
+}
+
+// DiffLineSelection 是 Diff 标签 d 能点行号选行（行级暂存）。
+func DiffLineSelection(d *docs.Doc) bool {
+	return d != nil && d.DiffModel != nil && d.DiffModel.LineSelection
+}

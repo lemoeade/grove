@@ -200,7 +200,7 @@ func TestConflictKey(t *testing.T) {
 		t.Error("再开两边的 diff 应回到同一个标签")
 	}
 	wait("读 diff", func() bool { return !s.Loading && !u.Loading })
-	if s.DiffSt == nil || s.Info != "" {
+	if s.DiffModel == nil || s.Info != "" {
 		t.Fatalf("两边的 diff 没读出来: %q", s.Info)
 	}
 	if old, nw := string(s.Raw[0]), string(s.Raw[1]); old != "1\n我的\n3\n" || nw != "1\n他们的\n3\n" {

@@ -17,7 +17,7 @@ import (
 // HunkOps 是 d 这个 Diff 标签的每一块上能点什么。未跟踪、有冲突、提交里的，以及新加 / 删掉 / 改了类型的
 // 整个文件没有：那些在 Git 栏按整个文件做。
 func HunkOps(d *docs.Doc) (stage, unstage, discard bool) {
-	if d == nil || d.Kind != docs.Diff || d.DiffSt == nil {
+	if d == nil || d.Kind != docs.Diff || d.DiffModel == nil {
 		return false, false, false
 	}
 	ch := d.Change

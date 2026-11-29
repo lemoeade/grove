@@ -48,6 +48,6 @@ func scopeAt(d *docs.Doc, line int) (string, outline.Kind) {
 		return "", 0
 	}
 	f := &tree.Flat[i]
-	text := strings.TrimSpace(d.DiffSt.Old.Line(f.Line))
+	text := strings.TrimSpace(d.DiffModel.Old.Line(f.Line))
 	return strings.TrimSpace(strings.TrimSuffix(text, "{")), f.Kind
 }

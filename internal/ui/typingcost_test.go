@@ -6,8 +6,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/egoist/mygo/ui/editor"
-
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/testutil"
@@ -16,7 +14,7 @@ import (
 )
 
 // 打字时不在主线程上每个键都整篇重算（issue #11）：开着粘性滚动、文件有改动块，连敲 N 个键，
-// 大纲只在停手 StickyPause 后解析一次（StickySlow 改成 0，当它解析得慢）；改动块一直用同一个 DiffState 增量算，不从头整篇 diff。
+// 大纲只在停手 StickyPause 后解析一次（StickySlow 改成 0，当它解析得慢）；改动块一直用同一个 docs.HunkTracker 增量算，不从头整篇 diff。
 // 停手后粘性滚动的标题、改动块都和从头算的一样。用计数不用计时（CI 负载下计时不稳）。
 func TestTypingNoFullRecompute(t *testing.T) {
 	keep := docs.StickySlow
@@ -84,7 +82,7 @@ func TestTypingNoFullRecompute(t *testing.T) {
 	}
 
 	// 增量算的块和从头算的一样：F3 里改的一处 + 这里打字的一处
-	fresh := (&editor.DiffState{Old: d.Base, New: d.Buf}).Hunks()
+	fresh := (&docs.HunkTracker{}).Hunks(d.Base, d.Buf)
 	if got := app.DocHunks(d); !slices.Equal(got, fresh) || len(got) != 2 {
 		t.Errorf("块 %+v，从头算是 %+v", got, fresh)
 	}

@@ -89,7 +89,7 @@ func TestDiffSepScope(t *testing.T) {
 func TestDiffSoftWrap(t *testing.T) {
 	a, wait, r := scopeRepo(t)
 	a.OpenDiff(r, git.Change{Kind: git.Unstaged, Code: 'M', Path: "demo.go"}, true)
-	wait("demo.go 的 diff", func() bool { d := diffDoc(a, ""); return d != nil && !d.Loading && d.DiffSt != nil })
+	wait("demo.go 的 diff", func() bool { d := diffDoc(a, ""); return d != nil && !d.Loading && d.DiffModel != nil })
 	d := diffDoc(a, "")
 	if a.WrapOf(d) {
 		t.Fatal("Go 文件的 Diff 默认不该软换行")

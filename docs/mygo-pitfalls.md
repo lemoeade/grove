@@ -231,8 +231,6 @@ Add new problems to the matching section. If a similar entry already exists, upd
   ged records how many `Edit`s each group merged and calls `Undo` that many times on undo (`ged/edit.go`); if the buffer was changed elsewhere (version mismatch) it stops undoing by group.
 - A focused mygo `editor.View` keeps drawing: mygo's `ui/editor` schedules a frame every 500 ms to blink the caret, with no switch to turn it off, and frame memory is only released after 2 seconds without new frames,
   so it costs an extra 100–200 MB and continuous CPU. This is one reason every text tab and Diff is drawn by ged (whose caret doesn't blink); don't bring `editor.View` back.
-- `DiffState.GoToHunk(i)` puts the caret at the start of that hunk and scrolls only if it's out of view, to the center (after the view has been laid out). mygo has no public scrolling API, so "first change" lands in the center of the view, not the upper third.
-  `ExpandAll` / `CollapseAll` (around changes ↔ full file) don't preserve the position of the change; call `GoToHunk` again afterwards (`Doc.ToHunk`).
 - `editor.Buffer.Modified()`, whenever the current text and the saved text aren't the same rope (edited, even if undone back to identical), concatenates both into whole strings to compare them, a several-MB allocation each time for big files.
   Anything that asks every frame (tab dot, status bar, menus) goes through `Doc.Modified`, which caches by buffer pointer, `Version()` and save count. `Buffer.MarkSaved()` doesn't change `Version()`,
   so Grove calls it only through `Doc.markSaved` (which also invalidates the cache); never call `d.Buf.MarkSaved()` directly.

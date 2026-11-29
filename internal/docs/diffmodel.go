@@ -1,0 +1,131 @@
+package docs
+
+import (
+	"github.com/lemoeade/grove/internal/linediff"
+	"github.com/lemoeade/grove/internal/text"
+)
+
+// Diff 模型：Diff 标签（改动、比较、替换预览、重构预览）的两边缓冲区、几样开关和点行号选中的行，Grove 自己记
+// （不靠 mygo 的 editor.DiffState）。画的是 ui 的 ged（ui/gedview.go）：画过以后一处处改动、当前那处、跳到哪处都问它
+// （View，按它的对齐，和看到的一样）；还没画过的（刚打开、不起界面的测试）按这里用 linediff 自己对齐算的，
+// 和 ged 同样设置（Trim）时一样。
+
+// DiffView 是画着这个 Diff 的部件（ui 给 ged 包一层）。
+type DiffView interface {
+	Hunks() []text.DiffHunk
+	Current() (cur int, inside bool)
+	GoToHunk(i int)
+}
+
+// DiffModel 是一个 Diff 标签的模型。
+type DiffModel struct {
+	Old, New *text.Buffer
+	// Unified 是排成统一的一栏（ui 的 diffLook 按设置定：设置里的统一，或者一边是空的）。
+	Unified bool
+	// Trim 是忽略行首行尾空白（ui 每帧按设置填，和 ged 的一样）；没画过时是 false。
+	Trim bool
+	// Editable 是就地编辑：New 就是文件标签的缓冲区（app.BindDiffEdit 每帧接上）。
+	Editable bool
+	// HunkActions 是每一块上放暂存 / 取消暂存 / 丢弃；LineSelection 是能点行号选行（行级暂存）。ui 每帧定。
+	HunkActions, LineSelection bool
+	// View 是画着它的部件，没画过为 nil。换了内容（重读）时留着上一份的。
+	View DiffView
+
+	sel    text.DiffLineRange
+	hasSel bool
+	cur    int // 没画过时 GoToHunk 去过的那处，-1 是还没去过
+	key    diffKey
+	hunks  []text.DiffHunk
+}
+
+// diffKey 是 hunks 按哪两版文字、忽不忽略空白算的。
+type diffKey struct {
+	old, new       *text.Buffer
+	oldVer, newVer uint64
+	trim           bool
+}
+
+// newDiffModel 是比 old、nw 的模型；prev 是这个标签上一份的（重读），统一、空白、画它的部件留着。
+func newDiffModel(old, nw *text.Buffer, prev *DiffModel) *DiffModel {
+	m := &DiffModel{Old: old, New: nw, cur: -1}
+	if prev != nil {
+		m.Unified, m.Trim, m.View = prev.Unified, prev.Trim, prev.View
+	}
+	return m
+}
+
+// Attach 是 ui 每帧画之前：画它的部件、忽不忽略行首行尾空白（和部件的设置一样）。
+func (m *DiffModel) Attach(v DiffView, trim bool) { m.View, m.Trim = v, trim }
+
+// Hunks 是一处处改动（行号从 0 起，和 git.Lines 分的一样，只是以换行结尾的文件后面多一行空的）。
+func (m *DiffModel) Hunks() []text.DiffHunk {
+	if m.View != nil {
+		return m.View.Hunks()
+	}
+	return m.own()
+}
+
+// own 是自己对齐算的改动，按两边的版本缓存。
+func (m *DiffModel) own() []text.DiffHunk {
+	if m.Old == nil || m.New == nil {
+		return nil
+	}
+	k := diffKey{m.Old, m.New, m.Old.Version(), m.New.Version(), m.Trim}
+	if m.key == k && m.hunks != nil {
+		return m.hunks
+	}
+	hs := linediff.Hunks(linediff.AlignTrim(text.Lines(m.Old), text.Lines(m.New), m.Trim))
+	m.hunks = make([]text.DiffHunk, len(hs))
+	for i, h := range hs {
+		m.hunks[i] = text.DiffHunk{OldStart: h.OldStart, OldEnd: h.OldEnd, NewStart: h.NewStart, NewEnd: h.NewEnd}
+	}
+	m.key = k
+	return m.hunks
+}
+
+// Stats 是改动加了几行、删了几行。
+func (m *DiffModel) Stats() (added, deleted int) {
+	for _, h := range m.Hunks() {
+		added += h.NewEnd - h.NewStart
+		deleted += h.OldEnd - h.OldStart
+	}
+	return added, deleted
+}
+
+// CurrentHunk 是光标所在（inside）或光标之前的那处改动，在第一处之前是 -1。没画过时光标在开头，或者在 GoToHunk
+// 去过的那处的开头。
+func (m *DiffModel) CurrentHunk() (cur int, inside bool) {
+	if m.View != nil {
+		return m.View.Current()
+	}
+	hs := m.own()
+	switch {
+	case m.cur >= 0 && m.cur < len(hs):
+		return m.cur, true
+	case len(hs) > 0 && hs[0].NewStart == 0: // 光标在开头，第一处就从第一行起
+		return 0, true
+	}
+	return -1, false
+}
+
+// GoToHunk 把光标挪到第 i 处改动的开头（画着时滚到视图中间）。
+func (m *DiffModel) GoToHunk(i int) {
+	if m.View != nil {
+		m.View.GoToHunk(i)
+		return
+	}
+	if i >= 0 && i < len(m.own()) {
+		m.cur = i
+	}
+}
+
+// SelectedLines 是点行号选中的行，ok 说选了没有。
+func (m *DiffModel) SelectedLines() (r text.DiffLineRange, ok bool) { return m.sel, m.hasSel }
+
+// SetSelectedLines 选中几行（点行号那样）；ok 为 false 时取消。
+func (m *DiffModel) SetSelectedLines(r text.DiffLineRange, ok bool) {
+	if r.End < r.Start {
+		r.Start, r.End = r.End, r.Start
+	}
+	m.sel, m.hasSel = r, ok
+}

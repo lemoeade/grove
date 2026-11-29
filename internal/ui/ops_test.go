@@ -23,7 +23,7 @@ import (
 // diffDoc 是当前标签，当它是读完了的、指定提交（空 = 工作区）的 Diff 标签时。
 func diffDoc(a *app.App, commit string) *docs.Doc {
 	d := a.CurrentDoc()
-	if d == nil || d.Kind != docs.Diff || d.Loading || d.Commit != commit || d.DiffSt == nil {
+	if d == nil || d.Kind != docs.Diff || d.Loading || d.Commit != commit || d.DiffModel == nil {
 		return nil
 	}
 	return d
@@ -100,7 +100,7 @@ func TestGitOps(t *testing.T) {
 	wait("提交里 a.txt 的 diff", func() bool { return diffDoc(a, second) != nil })
 	d := diffDoc(a, second)
 	// diff 视图把末尾换行后的空行也算一行，所以是 40 或 41
-	if added, deleted := d.DiffSt.Stats(); added < 40 || added > 41 || deleted != 0 {
+	if added, deleted := d.DiffModel.Stats(); added < 40 || added > 41 || deleted != 0 {
 		t.Errorf("新增文件的 diff 应是 +40 −0，得到 +%d −%d", added, deleted)
 	}
 	if d.Change.Kind != git.InCommit || d.Pinned {
@@ -119,20 +119,20 @@ func TestGitOps(t *testing.T) {
 	if len(a.Ws.Docs) != 1 {
 		t.Errorf("预览 Diff 标签应被顶掉，现在有 %d 个标签", len(a.Ws.Docs))
 	}
-	if added, deleted := d.DiffSt.Stats(); added != 1 || deleted != 1 {
+	if added, deleted := d.DiffModel.Stats(); added != 1 || deleted != 1 {
 		t.Errorf("改一行的 diff 应是 +1 −1，得到 +%d −%d", added, deleted)
 	}
-	if d.DiffSt.ExpandUnchanged {
+	if uitest.FullDiff(a) {
 		t.Error("默认应是局部 diff")
 	}
 	mustClickRow(t, tt, app.Tip(i18n.T("只看改动附近"), "diff.full")) // 关掉就是全文
-	if !uitest.FullDiff(a) || !d.DiffSt.ExpandUnchanged {
-		t.Errorf("点全文后 full=%v expand=%v", uitest.FullDiff(a), d.DiffSt.ExpandUnchanged)
+	if !uitest.FullDiff(a) {
+		t.Errorf("点全文后还是局部")
 	}
 	tt.Key(wui.Cmd|wui.Alt, wui.KeyF)
 	tt.Frame()
-	if uitest.FullDiff(a) || d.DiffSt.ExpandUnchanged {
-		t.Errorf("⌥⌘F 应切回局部: full=%v expand=%v", uitest.FullDiff(a), d.DiffSt.ExpandUnchanged)
+	if uitest.FullDiff(a) {
+		t.Errorf("⌥⌘F 应切回局部")
 	}
 
 	// 标题栏的分支胶囊：列出 main（当前）和 feature，切到 feature

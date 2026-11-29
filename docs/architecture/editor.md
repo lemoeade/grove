@@ -33,7 +33,7 @@ Tab rules (`app/tabs.go`):
 | Size | How it opens |
 |---|---|
 | Under `MaxDiffBaseBytes` 2 MB | Normally, with change bars (compared to HEAD) |
-| Up to `MaxEditBytes` 8 MB | Editable, but not compared to HEAD (`NoBase`, with a notice on the tab), because the change-bar diff is computed by mygo's `DiffState` on the main thread |
+| Up to `MaxEditBytes` 8 MB | Editable, but not compared to HEAD (`NoBase`, with a notice on the tab), because the change-bar diff (`docs.HunkTracker`) is computed on the main thread |
 | Up to `MaxViewBytes` 64 MB | Opened read-only (`Doc.Big`), in ged's editor like any other file |
 | Larger | Not opened; an explanation is shown instead |
 
@@ -234,7 +234,7 @@ It uses only mygo's public text shaping, painting and input APIs (`ui.ShapeRichT
 
 | File | Responsible for |
 |---|---|
-| `diff.go` | The diff model: `Align` / `AlignTrim` alignment, `Folded` folding, `Words` word-level highlighting, `Hunks`, `Unified`; types such as `Row` / `Span` / `Hunk` |
+| `diff.go` | Aliases of the line-diff types in `internal/linediff` (`Align` / `AlignTrim` alignment, folding, `Words` word-level highlighting, `Hunks`, `Unified`; `Row` / `Span` / `Hunk`), which the headless diff model in `docs` shares |
 | `view.go` | `Style` (all configuration supplied by the caller), `View(c, key, d, s)` for drawing and taking input, the per-line shaping cache and tokenization, scrolling, the caret |
 | `edit.go` | In-place editing: buffer changes, undo grouping, `Caret` / `PlaceCaret`, `revealCaret` |
 | `source.go` | Where lines come from: `SetBuffer` / `SetBuffers` take the buffers and reload only when their version moves (`linesOf` slices the buffer's chunks instead of copying the text, so a line costs its 16-byte header); ged's own edits are spliced into the existing lines (`spliceLines`) instead of re-reading the whole document, and the key follows the buffer's version so the next frame does nothing |
@@ -262,7 +262,7 @@ ged has no notion of themes; every frame `internal/ui` assembles a `ged.Style` a
 
 ### mygo's editor components
 
-- Diffs: never; mygo's `editor.DiffView` fallback was removed in refactor phase 1 (mygo's `editor.DiffState` is still the model, see [staging.md](staging.md#the-diff-view)).
+- Diffs: never; mygo's `editor.DiffView` fallback was removed in refactor phase 1 (the model is Grove's `docs.DiffModel`, see [staging.md](staging.md#the-diff-view)).
 - Text tabs: always ged. Every document with a buffer (files, history versions, the settings document, search editors, terminal output text), including read-only large files (`Big`) and files of any length: an unfolded single-pane editor keeps no per-line row arrays (`row(i)` is line `i`, `hunkOf` is -1), so a line costs its header plus 12 bytes of tokenizer state once painted past it. Read-only tabs (history versions, locked files, encodings that can't be written back, local history snapshots) use it with `Style.ReadOnly`: the caret moves, selects, finds and copies as usual, and every command that would change the text, typing, paste and undo are swallowed (Tab / ⇧Tab move keyboard focus instead). With the blame column open, `gedFile` leaves a left margin for it and `blameColumn` lines the blocks up through `ged.Diff.LineTop` (`edBlameGeom`). Conflict blocks are colored through `Style.LineFill` (`conflictFill` in `ui/merge.go`). The hex view sets `Style.NoGutter`: no line numbers, fold marks, minimap or guides, and nothing folds. When the keyboard moves the caret, `revealCaret` keeps min(5 lines, a fifth of the view) above and below it (like VS Code's `cursorSurroundingLines`); a click or a caret placed from outside scrolls only as far as needed. Either way the caret line is kept below the sticky lines.
 
 ### Keeping the single-pane editor in sync with the edit model

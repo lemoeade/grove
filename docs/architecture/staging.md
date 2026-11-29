@@ -12,12 +12,13 @@ single-pane ged editor in file tabs, see [editor.md](editor.md#editor-component-
   `ui/gedview.go`): side by side, unified and editing in place. There is no mygo fallback for Diffs any more (it was
   removed in refactor phase 1). Every text tab uses ged's single-pane editor too (`gedFile`, `ui/gedfile.go`; see
   [editor.md](editor.md#editor-component-internalged)).
-- The model is still `docs.Doc.DiffSt` (mygo's `editor.DiffState`: both sides' buffers, `SelectedLines`, `Layout`,
-  `Editable`), together with the hunk buttons `hunkActions`, the `linesBar` shown after selecting lines, and the staging
-  logic in `app/hunks.go` / `app/lines.go`. Once ged has drawn a frame (`Doc.UsingGed()`, a `Doc.Ged` has been built),
-  previous / next change and the pairing for line staging follow ged's `Hunks`; before that (a freshly opened tab, or app
-  tests that never draw) they use `DiffState.Hunks()`. Refactor phases 5a / 5b move the diff model into ged and remove
-  this split.
+- The model is Grove's own `docs.DiffModel` (`docs/diffmodel.go`, on `Doc.DiffModel`: both sides' buffers, `Unified`,
+  `Trim`, `Editable`, `HunkActions`, `LineSelection` and `SelectedLines`), together with the hunk buttons `hunkActions`,
+  the `linesBar` shown after selecting lines, and the staging logic in `app/hunks.go` / `app/lines.go`. `gedDiff` hands
+  the model its ged as a `docs.DiffView` (`gedDiffView`) every frame, so once ged has drawn, `Hunks` / `CurrentHunk` /
+  `GoToHunk` follow ged's alignment; before that (a freshly opened tab, or app tests that never draw) the model aligns
+  the two sides itself with `internal/linediff` (the same code ged uses, with the same `Trim`), so both give the same
+  hunks. Phase 4 moves `Doc.Ged` out of `docs`.
 
 ## Staging, unstaging and discarding
 
@@ -29,7 +30,7 @@ In a Diff tab, each hunk has stage / unstage / discard buttons at its top right 
   staged modified / renamed file (`M` / `R`) can be unstaged. Untracked files, conflicted files, files in a commit, and
   whole files that were added / deleted / changed type have no hunk buttons (they're handled per file in the Git panel);
   neither do compare tabs or the replace preview.
-- `diffContent` (`ui/tabs.go`) sets `DiffState.HunkActions` accordingly; it doesn't while editing in place (see "Editing in place" below).
+- `diffContent` (`ui/tabs.go`) sets `DiffModel.HunkActions` accordingly; it doesn't while editing in place (see "Editing in place" below).
 - The patch (`hunkPatch`) is computed from the raw contents of both sides as read by this Diff tab (`Doc.Raw[0]` /
   `Raw[1]`): first `git.ReplaceLines` applies that hunk to one side to get the other full text, then `git.HunkPatch`
   diffs them into a patch containing only that hunk:
@@ -59,8 +60,8 @@ commands are `diff.stageLines` / `diff.unstageLines` / `diff.discardLines`, and 
   - Stage: applied on top of the old side (the index), `git apply --cached`.
   - Unstage: applied on top of the new side (the new side of a staged Diff is the index), `git apply --cached`; the working tree is untouched.
   - Discard: applied on top of the new side (the working tree), `git apply`; asks first.
-- The hunks used for pairing are `diffHunks`: ged's `Hunks` once ged has drawn (`UsingGed`), otherwise `DiffState.Hunks()`
-  (the two align the sides differently, and the lines the patch pairs must match what you see).
+- The hunks used for pairing are `DiffModel.Hunks()`: ged's once ged has drawn, otherwise the model's own alignment with
+  the same code (the lines the patch pairs must match what you see).
 - Afterwards the selection is cleared (`ClearSelectedLines`); Esc clears it too.
 
 ### Building the patch (`git/hunk.go`)
@@ -80,8 +81,8 @@ commands are `diff.stageLines` / `diff.unstageLines` / `diff.discardLines`, and 
 ### Previous / next change, previous / next file
 
 - Previous / next change (J / K, `diff.nextHunk` / `diff.prevHunk`; the tab-bar buttons, the "change i / n" in the
-  bottom bar) are `HunkPos` / `GoToHunk` in `app/diffnav.go`: with `UsingGed` they ask `Diff.Current` / `Diff.GoToHunk`,
-  otherwise `DiffState.CurrentHunk` (before ged's first frame).
+  bottom bar) are `HunkPos` / `GoToHunk` in `app/diffnav.go`: they ask `DiffModel.CurrentHunk` / `DiffModel.GoToHunk`,
+  which go to ged once it has drawn (before that the caret is at the start, or at the hunk `GoToHunk` last chose).
 - ⌥J / ⌥K jump to the next / previous file (`diff.nextFile` / `diff.prevFile` → `StepFile`, `app/hunks.go`): uncommitted
   changes walk all repositories in Git panel order, while a commit's files walk the files of that commit; they open as preview tabs.
 
@@ -92,7 +93,7 @@ pencil toggle on its tab bar (command `diff.editInPlace`, `ToggleDiffEdit`).
 
 - Turning it on opens a tab for that file behind it (pinned) and pins the Diff tab too, with focus staying on the Diff;
   `Doc.EditDoc` points at that file tab.
-- `BindDiffEdit` connects `DiffState.New` to the file tab's buffer every frame (in `BeginFrame`) and sets `Editable` to true (while the
+- `BindDiffEdit` connects `DiffModel.New` to the file tab's buffer every frame (in `BeginFrame`) and sets `Editable` to true (while the
   file hasn't finished loading or can't be edited, it is view-only for now). Typing, undo and save all belong to the file
   tab: `Save` on the Diff saves that tab (⌘S works as usual, `app/tabs.go`), and the dot on the tab, the save button on the
   tab bar and the status bar's "Editing in place · unsaved" follow `DiffDirty`.
@@ -109,7 +110,7 @@ pencil toggle on its tab bar (command `diff.editInPlace`, `ToggleDiffEdit`).
 `diffLook` (`ui/tabs.go`) runs every frame for Diff tabs, compare tabs and the replace preview:
 
 - Side by side / unified: when one side is empty (`oneSided`: a new file, a deleted file), it is a single unified column
-  regardless of `unified`, and the side-by-side / unified button on the tab bar is grayed out. ged follows `DiffState.Layout` (`SetUnified`).
+  regardless of `unified`, and the side-by-side / unified button on the tab bar is grayed out. ged follows `DiffModel.Unified` (`SetUnified`).
 - Soft wrap: `gedDiff` sets ged's `Style.Wrap` from `WrapOf` (⌥Z's `canWrap` also accepts text Diffs).
 - When freshly read, or after switching between around-changes and full-file (`Doc.ToHunk`), the hunk at the cursor is
   scrolled into view; for ged this is `Doc.GedFocus`: a positive number is the new-side line to land on (+1), and -1 means
@@ -122,11 +123,13 @@ pencil toggle on its tab bar (command `diff.editInPlace`, `ToggleDiffEdit`).
 `Painter` for drawing, `Element.HandleInput` for input), doesn't touch mygo's `ui/editor` views, and knows nothing about
 Grove's theme or `internal/ui`. The UI-side wiring is in `ui/gedview.go` (`gedDiff`, `gedStyle`, `gedMenu`, `gedKeys`, `gedFindBar`).
 
-### Model (`ged/diff.go`, no UI)
+### Model (`internal/linediff`, no UI; `ged/diff.go` aliases its types)
 
-- `Align` aligns the lines of the two sides into `Row`s (`Same` / `Changed` / `Deleted` / `Added`): it strips the
-  identical head and tail, then runs Myers on the middle; past `diffMax` (1000) steps it stops matching and treats the
-  whole run as deletions plus additions. Where d lines are deleted and a lines added, the first min(d, a) lines pair up as
+- `Align` aligns the lines of the two sides into `Row`s (`Same` / `Changed` / `Deleted` / `Added`) with git's histogram
+  algorithm (`linediff/histogram.go`): it anchors on the longest common run whose rarest line occurs least often on the
+  old side and splits around it, running Myers on a region where every common line repeats more than 64 times (past
+  `diffMax`, 1000 steps, Myers stops matching and treats the run as deletions plus additions). Groups of changed lines
+  are then slid to where blank lines and indentation make them read as whole blocks (git's indent heuristic). Where d lines are deleted and a lines added, the first min(d, a) lines pair up as
   `Changed`, and the extra lines face blanks.
 - `Folded` folds runs of unchanged lines more than `Context` (3, `ged/view.go`) lines away from a change into a single
   `Fold` row. After the number, the fold bar shows the function containing the change below it, as given by
@@ -178,7 +181,7 @@ Methods that need more than one layer stay on `Diff`. `internal/arch` counts eac
 ### Hunk buttons, previous / next change
 
 - The buttons at the top right of the hunk under the pointer (or the hunk jumped to, if none) are drawn by
-  `Style.HunkBar` (Grove's `hunkActions`; only provided when `DiffState.HunkActions`). It is an
+  `Style.HunkBar` (Grove's `hunkActions`; only provided when `DiffModel.HunkActions`). It is an
   absolutely positioned child that sticks to the top of the hunk while scrolling; its position is computed in `View` from
   this frame's scroll, and `Bounds()` is only used for its size (last frame's position is wrong after jumping to another
   change). It moves down out of the way when the find bar is open.
@@ -191,8 +194,8 @@ Methods that need more than one layer stay on `Diff`. `internal/arch` counts eac
   a word (`tokens`), triple-click to select a line and ⇧-click; `InputCommand`'s copy / selectAll go through `Style.Copy` (`a.W.Proc.CopyText`).
 - The element is `Focusable` and takes focus on press; arrow keys, Page Up / Down, Space and Home / End scroll, Esc clears the selection.
 - Pressing on the line numbers or + − (`inGutter`, left of the text) selects lines: what `Style.Lines` / `SetLines` read
-  and write is `DiffState.SelectedLines` itself, so `linesBar` and `StageLines` /
-  `UnstageLines` / `DiscardLines` need no changes. Only provided when `DiffState.LineSelection`.
+  and write is `DiffModel.SelectedLines` itself, so `linesBar` and `StageLines` /
+  `UnstageLines` / `DiscardLines` need no changes. Only provided when `DiffModel.LineSelection`.
 - Dragging extends the selection (`picking`, auto-scrolling at the top and bottom edges); ⇧-click extends from the start
   point (`anchor`; if the selection wasn't made here, from its original head) to that line. Selected lines are filled with
   `LineSel` plus a `LineMark` bar on the left.
@@ -202,7 +205,7 @@ Methods that need more than one layer stay on `Diff`. `internal/arch` counts eac
 
 ### Unified view
 
-- `SetUnified` (following `DiffState.Layout == DiffUnified`): `refold` runs the rows through `Unified` again.
+- `SetUnified` (following `DiffModel.Unified`): `refold` runs the rows through `Unified` again.
 - The two sides' cells merge into one full-width row (`paneX` is 0 for both), with two columns of line numbers on the
   left (`numR` old, `numR2` new); which side a row's text comes from is decided by `rowSide` (deleted lines are old, everything else is new).
 - Changed text within a row finds its counterpart line through `pairs` (old ↔ new line numbers recorded from `Changed`
@@ -217,7 +220,7 @@ over the line; `geom` splits the two sides by it, and the wrap width follows. It
 
 ### Editing in place in ged (`ged/edit.go`)
 
-- When `DiffState.Editable`, `gedStyle` sets `Style.Buf` to `DiffState.New` (which is the file tab's buffer, connected
+- When `DiffModel.Editable`, `gedStyle` sets `Style.Buf` to `DiffModel.New` (which is the file tab's buffer, connected
   by `BindDiffEdit`), `Style.Paste` reads the clipboard (`a.W.Proc.ReadClipboard`), `Style.Bindings` is
   `app.DiffEditBindings()`, and `Style.Indent` is `a.DocIndent(d)`.
 - The caret is the b end of the new side's text selection (`caret`; a point when a == b); click, drag, ⇧-click and
@@ -397,16 +400,19 @@ bar (or a line number inside a changed hunk), or run the command `diff.peekHunk`
   `TogglePeek`, `SyncPeek`, `PeekStep` (the card's ↑ ↓); the card is drawn in `ui/peek.go` (`peekCardAt`).
 - Handling clicks: ged's `Style.GutterClick`, and the card is placed by `edPeekCard`.
 - What the card can do:
-  - Revert (`PeekRevert`: `DiffState.Revert`, which changes the buffer directly; ⌘Z undoes it, no confirmation).
+  - Revert (`PeekRevert`: the edit from `docs.RevertHunkEdit`, applied to the buffer directly; ⌘Z undoes it, no confirmation).
   - Stage (`PeekStage`): the file must be saved first; the patch is computed from the raw bytes in HEAD and the file on
     disk, again through `ReplaceLines` + `HunkPatch`, with `git apply --cached`. If the index already has adjacent changes
     to this file, git may reject it, and the error is reported.
   - Open in Diff (`PeekOpenDiff`: unstaged preferred; sets `Doc.HunkLine`, and `diffLook` uses `HunkFromLine` to scroll
     to the hunk containing the same line of the new file — the Diff compares against the index, so the hunk index may differ).
-- Hunks are computed by the editor's `DiffState{Old: d.Base, New: d.Buf}` (against HEAD; historical revisions against
-  their parent commit), the same algorithm as the change bar. The `DiffState` is kept per tab (the most recent
-  `peekCacheMax` 4); when the buffer changes, mygo only re-diffs the lines near the change rather than the whole document
-  each time (with the gutter taking over clicks, every frame has to ask whether there are hunks).
+- Hunks are computed by a `docs.HunkTracker` comparing `d.Base` with `d.Buf` (against HEAD; historical revisions against
+  their parent commit); the change bar uses the same hunks. A tracker is kept per tab (the most recent `peekCacheMax` 4).
+  When the buffer changes it compares the previous text with the new one (common prefix / suffix), and re-diffs only the
+  changed lines plus a few unchanged ones around them and the hunks they touch, as mygo's diff model did; it compares
+  the whole texts only when the base changes, the buffer is replaced, a side is empty or the region passes 20,000 lines
+  (with the gutter taking over clicks, every frame has to ask whether there are hunks; `TestTypingCost` checks typing
+  never compares the whole file).
 - The editor's hunks are recomputed as the buffer changes, and `SyncPeek` follows along: if the hunk disappears, the card
   closes; when the selection changes, if the caret lands at the start of a hunk (previous / next change, the card's ↑ ↓) the card follows it, otherwise it closes.
 - The card is overlaid on the code (covering a few lines below the hunk). To insert it between two lines and push the

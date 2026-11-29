@@ -40,7 +40,7 @@ func TestHunkOps(t *testing.T) {
 	a.OpenDiff(r, h, true)
 	wait("h.txt 的 diff", func() bool { return diffDoc(a, "") != nil })
 	d := diffDoc(a, "")
-	if n := len(d.DiffSt.Hunks()); n != 2 {
+	if n := len(d.DiffModel.Hunks()); n != 2 {
 		t.Fatalf("h.txt 应有 2 块改动，有 %d", n)
 	}
 
@@ -59,7 +59,7 @@ func TestHunkOps(t *testing.T) {
 	if i, _ := d.Ged.Current(); i != 0 {
 		t.Fatalf("K 后应回第 1 块: %d", i)
 	}
-	if got := d.DiffSt.New.String(); strings.Contains(got, "j") || strings.Contains(got, "k") {
+	if got := uitest.DiffNew(d).String(); strings.Contains(got, "j") || strings.Contains(got, "k") {
 		t.Fatal("J / K 打进只读的 diff 里了")
 	}
 
@@ -78,7 +78,7 @@ func TestHunkOps(t *testing.T) {
 	if !strings.Contains(a.W.Output[len(a.W.Output)-1].Title, "git apply --cached -") {
 		t.Errorf("输出栏没记这条命令: %q", a.W.Output[len(a.W.Output)-1].Title)
 	}
-	wait("未暂存的 diff 重读", func() bool { d := diffDoc(a, ""); return d != nil && len(d.DiffSt.Hunks()) == 1 })
+	wait("未暂存的 diff 重读", func() bool { d := diffDoc(a, ""); return d != nil && len(d.DiffModel.Hunks()) == 1 })
 
 	// 已暂存的 diff：取消暂存这一块
 	a.OpenDiff(r, git.Change{Kind: git.Staged, Code: 'M', Path: "h.txt"}, true)
@@ -100,7 +100,7 @@ func TestHunkOps(t *testing.T) {
 	a.OpenDiff(r, h, true)
 	wait("h.txt 的 diff", func() bool {
 		d := diffDoc(a, "")
-		return d != nil && d.Change.Kind == git.Unstaged && len(d.DiffSt.Hunks()) == 2
+		return d != nil && d.Change.Kind == git.Unstaged && len(d.DiffModel.Hunks()) == 2
 	})
 	d = diffDoc(a, "")
 	focusNewSide(t, tt, d)

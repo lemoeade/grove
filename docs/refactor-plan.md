@@ -380,8 +380,11 @@ last, read-only, diagnostics, label, diff base, editor options), behind the API 
 offsets stamped with the revision they were set against and rebased lazily on read by a common prefix / suffix diff, so
 edits from formatting, undo, language servers and reloads move carets and diagnostics without hooks into every writer.
 Multi-cursor execution and undo grouping moved into ged (`ged/multi.go`); without a view `Doc.Exec` runs only Undo /
-Redo / Select All on the buffer. The arch metric `docs/st-refs` is 0. What remains for 5b is mygo's `DiffState` (the
-diff model behind `Doc.DiffSt`), then the memory measurement and the race run.
+Redo / Select All on the buffer. The arch metric `docs/st-refs` is 0. mygo's `DiffState` is gone too: the line diff
+moved out of ged into `internal/linediff`, `docs.DiffModel` replaces `Doc.DiffSt` (it asks ged through a `DiffView`
+once ged has drawn, and aligns with `linediff` itself before that, so `Doc.UsingGed` no longer splits two
+algorithms), and `docs.HunkTracker` replaces the editor change bar's incremental `DiffState`. The arch metric
+`mygo-widgets` is 0.
 
 **Phase 3 progress**: frames run in three phases (`BeginFrame` / `EndFrame` / `AfterFrame`). Every modal is one item on the
 window's dialog stack (`Window.dialogs`; `ShowDialog` / `Dismiss` / `Top[T]`), which replaces the per-dialog "open"

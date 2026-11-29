@@ -5,8 +5,6 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/egoist/mygo/ui/editor"
-
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/search"
@@ -34,8 +32,8 @@ func (a *App) PreviewReplace(i int, at bool) {
 		a.addDoc(d, true)
 	}
 	a.fillPreview(d)
-	if at && d.DiffSt != nil {
-		d.ReplaceHunk = hunkAt(d.DiffSt, m.Line) + 1
+	if at && d.DiffModel != nil {
+		d.ReplaceHunk = hunkAt(d.DiffModel, m.Line) + 1
 	}
 	a.RequestFocus(FocusEditor)
 }
@@ -88,7 +86,7 @@ func (a *App) fillPreview(d *docs.Doc) {
 	old, err := a.textNow(d.Root, d.Rel)
 	if err != nil {
 		d.Gen.Cancel()
-		d.Loading, d.Info, d.DiffSt = false, err.Error(), nil
+		d.Loading, d.Info, d.DiffModel = false, err.Error(), nil
 		d.ReplaceVer, d.ReplaceText = s.ver, s.Replace
 		return
 	}
@@ -97,7 +95,7 @@ func (a *App) fillPreview(d *docs.Doc) {
 		ms = append(ms, s.Res.Matches[i])
 	}
 	edits, _ := s.matcher.Plan(old, ms, s.Replace)
-	d.SetReplacePreview(old, search.Apply(old, edits), s.ver, s.Replace, a.W.Lay.FullDiff)
+	d.SetReplacePreview(old, search.Apply(old, edits), s.ver, s.Replace)
 }
 
 // textNow 是仓库 root 里 rel 现在的文字（替换按它换）：开着、编辑器里是最新的用缓冲区，否则读盘按认出的编码解码。
@@ -132,7 +130,7 @@ func (s *SearchState) fileKept(root, rel string) []int {
 }
 
 // hunkAt 是 diff 里旧的一边第 line 行（从 0 起）所在、或它后面最近的那块改动；都在它前面就是最后一块。
-func hunkAt(st *editor.DiffState, line int) int {
+func hunkAt(st *docs.DiffModel, line int) int {
 	hs := st.Hunks()
 	for i, h := range hs {
 		if h.OldEnd > line || h.OldStart >= line {

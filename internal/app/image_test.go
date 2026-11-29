@@ -145,7 +145,7 @@ func TestImageDiff(t *testing.T) {
 	a.ShowDiffFor(repo, "logo.png")
 	d := a.CurrentDoc()
 	wait("读 diff", func() bool { return d != nil && !d.Loading })
-	if d.ImgDiff == nil || d.DiffSt != nil || d.Info != "" {
+	if d.ImgDiff == nil || d.DiffModel != nil || d.Info != "" {
 		t.Fatalf("没按图片 diff：info %q", d.Info)
 	}
 	s := d.ImgDiff

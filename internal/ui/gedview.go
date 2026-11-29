@@ -16,9 +16,24 @@ import (
 
 type gedKey struct{ d *docs.Doc }
 
-// gedDiff 建 ged 的 Diff（并排、统一、就地编辑）：内容取 DiffSt 的两个缓冲区，颜色见 diffstyle.go。
+// gedDiffView 把 ged 的 Diff 当 docs.DiffView 交给 Diff 模型。
+type gedDiffView struct{ g *ged.Diff }
+
+func (v gedDiffView) Hunks() []text.DiffHunk {
+	hs := v.g.Hunks()
+	out := make([]text.DiffHunk, len(hs))
+	for i, h := range hs {
+		out[i] = text.DiffHunk{OldStart: h.OldStart, OldEnd: h.OldEnd, NewStart: h.NewStart, NewEnd: h.NewEnd}
+	}
+	return out
+}
+
+func (v gedDiffView) Current() (int, bool) { return v.g.Current() }
+func (v gedDiffView) GoToHunk(i int)       { v.g.GoToHunk(i) }
+
+// gedDiff 建 ged 的 Diff（并排、统一、就地编辑）：内容取 DiffModel 的两个缓冲区，颜色见 diffstyle.go。
 func gedDiff(a *app.App, c *wui.Context, d *docs.Doc) wui.Element {
-	st := d.DiffSt
+	st := d.DiffModel
 	if d.Ged == nil {
 		d.Ged = ged.NewDiff()
 	}
@@ -30,7 +45,8 @@ func gedDiff(a *app.App, c *wui.Context, d *docs.Doc) wui.Element {
 	g.SetBuffers(st.Old, st.New, lang)
 	g.SetFull(a.W.Lay.FullDiff)
 	g.SetIgnoreTrim(a.W.Lay.DiffTrim)
-	g.SetUnified(st.Layout == editor.DiffUnified) // diffLook 定的：设置里的统一，或者一边是空的（新文件、删掉的文件）
+	g.SetUnified(st.Unified)                    // diffLook 定的：设置里的统一，或者一边是空的（新文件、删掉的文件）
+	st.Attach(gedDiffView{g}, a.W.Lay.DiffTrim) // 画过以后改动、当前那处、跳到哪处都问 ged（按它的对齐）
 	switch f := d.GedFocus; {
 	case f > 0:
 		g.GoToHunk(g.HunkAtLine(1, f-1))
@@ -48,7 +64,7 @@ func gedDiff(a *app.App, c *wui.Context, d *docs.Doc) wui.Element {
 				stage, unstage, discard)
 		}
 	}
-	if st.LineSelection { // 点行号选行（行级暂存）：选中的行记在 DiffSt 里，底下那栏、暂存选中的行读它
+	if st.LineSelection { // 点行号选行（行级暂存）：选中的行记在 DiffModel 里，底下那栏、暂存选中的行读它
 		s.Lines = func() (side, start, end int, ok bool) {
 			r, ok := st.SelectedLines()
 			return int(r.Side), r.Start, r.End, ok
@@ -109,7 +125,7 @@ func gedDiff(a *app.App, c *wui.Context, d *docs.Doc) wui.Element {
 // 选中的行的；复制这一行；查找、上 / 下一处；在编辑器中打开这一行；统一、全文、软换行、就地编辑；全选；路径。
 // 对着的是右键按下的那一处（ged.Diff.MenuSpot），不一定是当前标签，所以动作都按 d 做。
 func gedMenu(a *app.App, m menu, d *docs.Doc) {
-	g, st := d.Ged, d.DiffSt
+	g, st := d.Ged, d.DiffModel
 	if g == nil || st == nil {
 		return
 	}

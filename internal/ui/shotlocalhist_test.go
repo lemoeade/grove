@@ -93,7 +93,7 @@ func TestScreenshotLocalHistory(t *testing.T) {
 	shots(tt, "local-history")
 
 	d := a.OpenLocalCompare(abs, last, true)
-	wait("比较", func() bool { return d != nil && !d.Loading && d.DiffSt != nil })
+	wait("比较", func() bool { return d != nil && !d.Loading && d.DiffModel != nil })
 	shots(tt, "local-compare")
 
 	a.ToggleUntrackedDir(r, "drafts/")

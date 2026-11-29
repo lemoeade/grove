@@ -34,7 +34,7 @@ func TestLineStaging(t *testing.T) {
 	wait("h.txt 的 diff", func() bool { return diffDoc(a, "") != nil })
 	d := diffDoc(a, "")
 	tt.Frame()
-	if !d.DiffSt.LineSelection {
+	if !uitest.DiffLineSelection(d) {
 		t.Fatal("未暂存的 diff 应能点行号选行")
 	}
 	if shows(tt, "暂存选中的行") {
@@ -46,7 +46,7 @@ func TestLineStaging(t *testing.T) {
 		if d == nil {
 			t.Fatal("没有 diff 标签")
 		}
-		d.DiffSt.SetSelectedLines(text.DiffLineRange{Side: side, Start: from, End: to}, true)
+		d.DiffModel.SetSelectedLines(text.DiffLineRange{Side: side, Start: from, End: to}, true)
 		tt.Frame()
 	}
 
@@ -69,7 +69,7 @@ func TestLineStaging(t *testing.T) {
 	}
 	wait("diff 重读、选择没了", func() bool {
 		d := diffDoc(a, "")
-		return d != nil && len(d.DiffSt.Hunks()) == 2 && app.SelectedLineCount(d) == 0
+		return d != nil && len(d.DiffModel.Hunks()) == 2 && app.SelectedLineCount(d) == 0
 	})
 	tt.Frame()
 	if shows(tt, "暂存选中的行") {

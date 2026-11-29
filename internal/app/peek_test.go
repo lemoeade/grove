@@ -146,8 +146,8 @@ func TestPeekStage(t *testing.T) {
 	if dd == nil || dd == d || dd.HunkLine != 2 || !dd.ToHunk || a.Ws.Peek.Doc != nil {
 		t.Fatalf("Diff 标签：%+v", dd)
 	}
-	wait("读 diff", func() bool { return dd.DiffSt != nil })
-	if hs, line := dd.DiffSt.Hunks(), dd.HunkLine-1; len(hs) == 0 || (hs[0].NewEnd <= line && hs[0].NewStart < line) {
+	wait("读 diff", func() bool { return dd.DiffModel != nil })
+	if hs, line := dd.DiffModel.Hunks(), dd.HunkLine-1; len(hs) == 0 || (hs[0].NewEnd <= line && hs[0].NewStart < line) {
 		t.Errorf("该停在第 1 块：第 %d 行，改动 %+v", line, hs)
 	}
 }

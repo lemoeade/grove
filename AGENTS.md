@@ -255,7 +255,7 @@ Details are in [docs/architecture.md](docs/architecture.md) (overview and packag
 - `internal/ui`: pure UI. UI functions only read state and change it through `a.Exec(command id)` or `App` methods;
   background goroutines get back to the main thread only via `a.W.Update`
 - Logic that doesn't touch the UI: `internal/git`, `files`, `docs`, `search`, `globs`, `fuzzy`, `watch`, `workspace`,
-  `graph`, `outline`, `highlight`, `history` (local history), `termd` (terminal background process), `askpass`, `tasks`,
+  `graph`, `linediff` (line diff), `outline`, `highlight`, `history` (local history), `termd` (terminal background process), `askpass`, `tasks`,
   `snippets`, `render` (Mermaid and math), the leaf packages `core` (async primitives: `core.Go` / `Do` / `Spawn` /
   `Latest`; no bare `go` in `app`), `textenc` (encoding detection), `text` (aliases of mygo's editor data types: the one seam to mygo's editor) and `langserver` (language server catalog). Logic
   packages may depend on the `i18n` leaf, never on `app` / `ui`

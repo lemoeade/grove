@@ -105,7 +105,7 @@ func (d *Diff) rowLines(r Row, s *Style, est bool) int {
 	}
 	n := 1
 	for side := range 2 {
-		if d.unified && side != r.side() {
+		if d.unified && side != rowSide(r) {
 			continue
 		}
 		if l := lineOf(r, side); l >= 0 && l < len(d.lines[side]) {
@@ -195,7 +195,7 @@ func (d *Diff) rowH(i int, s *Style, g geom) float32 {
 	}
 	r := d.row(i)
 	for side := range 2 {
-		if d.unified && side != r.side() {
+		if d.unified && side != rowSide(r) {
 			continue
 		}
 		if l := lineOf(r, side); l >= 0 && r.Kind != Fold {

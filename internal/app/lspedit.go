@@ -394,7 +394,7 @@ func (a *App) showRefactorFile(p *refactorPlan, i int) {
 	p.sel = i
 	f := p.files[i]
 	crlf := func(s string) []byte { return []byte(strings.ReplaceAll(s, "\r\n", "\n")) } // 磁盘文件的换行原样留着，diff 里按行比
-	p.doc.SetRefactorDiff(f.rel, crlf(f.old), crlf(f.nw), a.W.Lay.FullDiff)
+	p.doc.SetRefactorDiff(f.rel, crlf(f.old), crlf(f.nw))
 }
 
 // planOf 是预览标签 d 的那次编辑（d 不是现在的预览时 nil）。

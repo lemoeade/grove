@@ -132,7 +132,7 @@ func TestRefactorRenameThreeRepos(t *testing.T) {
 		t.Fatalf("顶栏 %q，不能应用的原因 %q", s, a.RefactorWhy(prev))
 	}
 	a.SelectRefactorFile(prev, 3)
-	if prev.DiffSt == nil || !a.RefactorGroups(prev)[2].Files[0].Sel {
+	if prev.DiffModel == nil || !a.RefactorGroups(prev)[2].Files[0].Sel {
 		t.Fatal("选 def.go 没换 diff")
 	}
 	if prev.Editable() {

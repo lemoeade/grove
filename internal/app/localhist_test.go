@@ -150,7 +150,7 @@ func TestLocalHistoryRows(t *testing.T) {
 		t.Fatalf("比较标签 %+v", d)
 	}
 	wait("读比较", func() bool { return !d.Loading })
-	if d.DiffSt == nil || d.Info != "" {
+	if d.DiffModel == nil || d.Info != "" {
 		t.Errorf("比较没读出来：%q", d.Info)
 	}
 

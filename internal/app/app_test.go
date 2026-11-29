@@ -270,14 +270,14 @@ func TestDiffTabsFollowStatus(t *testing.T) {
 		t.Errorf("Git 栏选中 %d，应是 a.txt 那行 3", a.Ws.GitSel)
 	}
 	wait("读 diff", func() bool { return !d.Loading })
-	if d.DiffSt == nil {
+	if d.DiffModel == nil {
 		t.Fatalf("diff 没读出来：%q", d.Info)
 	}
-	if add, del := d.DiffSt.Stats(); add != 1 || del != 1 {
+	if add, del := d.DiffModel.Stats(); add != 1 || del != 1 {
 		t.Errorf("diff +%d −%d", add, del)
 	}
 	a.Exec("diff.full")
-	if !a.W.Lay.FullDiff || !d.DiffSt.ExpandUnchanged {
+	if !a.W.Lay.FullDiff {
 		t.Fatal("⌥⌘F 没切到全文")
 	}
 	a.Exec("diff.unified")
@@ -288,7 +288,7 @@ func TestDiffTabsFollowStatus(t *testing.T) {
 	// 暂存之后未暂存的那项没了：标签留着，显示说明
 	a.Stage(r, "a.txt")
 	wait("暂存", func() bool { return idle(r)() && r.Status.Staged == 1 })
-	if d.Info != GoneNote || d.DiffSt != nil || len(a.Ws.Docs) != 1 {
+	if d.Info != GoneNote || d.DiffModel != nil || len(a.Ws.Docs) != 1 {
 		t.Fatalf("改动没了之后 Info=%q", d.Info)
 	}
 	// 选中的那行挪走了：停在它原来的下一行（u.txt），不丢选中
@@ -297,8 +297,8 @@ func TestDiffTabsFollowStatus(t *testing.T) {
 	}
 	staged := a.OpenDiff(r, r.Status.Changes[0], true)
 	wait("读暂存的 diff", func() bool { return !staged.Loading })
-	if staged.DiffSt == nil || !staged.DiffSt.ExpandUnchanged {
-		t.Fatal("新开的 Diff 标签没跟全文设置")
+	if staged.DiffModel == nil {
+		t.Fatal("暂存的 diff 没读出来")
 	}
 	if a.Ws.GitSel != 3 { // 段头、提交框、已暂存标题、a.txt
 		t.Errorf("已暂存的 a.txt 应选中第 3 行，是 %d", a.Ws.GitSel)
@@ -425,7 +425,7 @@ func TestHistoryRows(t *testing.T) {
 		t.Fatalf("历史里的文件开的是 %+v", d)
 	}
 	wait("读提交里的 diff", func() bool { return !d.Loading })
-	if d.DiffSt == nil {
+	if d.DiffModel == nil {
 		t.Fatalf("提交的 diff：%q", d.Info)
 	}
 	v := a.OpenVersion(r, d.Change)

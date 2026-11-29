@@ -19,10 +19,10 @@ import (
 
 // LinesOps 是 d 这个 Diff 标签里选中的行上能做什么：选着行时和每一块上的一样。
 func LinesOps(d *docs.Doc) (stage, unstage, discard bool) {
-	if d == nil || d.DiffSt == nil {
+	if d == nil || d.DiffModel == nil {
 		return false, false, false
 	}
-	if _, ok := d.DiffSt.SelectedLines(); !ok {
+	if _, ok := d.DiffModel.SelectedLines(); !ok {
 		return false, false, false
 	}
 	return HunkOps(d)
@@ -30,10 +30,10 @@ func LinesOps(d *docs.Doc) (stage, unstage, discard bool) {
 
 // SelectedLineCount 是选了几行，没选为 0。
 func SelectedLineCount(d *docs.Doc) int {
-	if d == nil || d.DiffSt == nil {
+	if d == nil || d.DiffModel == nil {
 		return 0
 	}
-	sel, ok := d.DiffSt.SelectedLines()
+	sel, ok := d.DiffModel.SelectedLines()
 	if !ok {
 		return 0
 	}
@@ -42,8 +42,8 @@ func SelectedLineCount(d *docs.Doc) int {
 
 // ClearSelectedLines 取消选中的行（Esc、行级操作做完以后）。
 func ClearSelectedLines(d *docs.Doc) {
-	if d != nil && d.DiffSt != nil {
-		d.DiffSt.SetSelectedLines(text.DiffLineRange{}, false)
+	if d != nil && d.DiffModel != nil {
+		d.DiffModel.SetSelectedLines(text.DiffLineRange{}, false)
 	}
 }
 
@@ -88,7 +88,7 @@ func LinesEdits(old, nw []byte, hunks []text.DiffHunk, sel text.DiffLineRange, t
 
 // linesPatch 是 d 里选中的行的补丁和选了几行；补丁空了（选中的都是没改的行）时 toast 说一声。
 func (a *App) linesPatch(d *docs.Doc, toOld bool) (patch string, n int) {
-	sel, ok := d.DiffSt.SelectedLines()
+	sel, ok := d.DiffModel.SelectedLines()
 	if !ok {
 		return "", 0
 	}
@@ -96,29 +96,16 @@ func (a *App) linesPatch(d *docs.Doc, toOld bool) (patch string, n int) {
 	if toOld {
 		base = d.Raw[0]
 	}
-	patch = git.LinesPatch(d.Change.Path, base, LinesEdits(d.Raw[0], d.Raw[1], diffHunks(d), sel, toOld))
+	patch = git.LinesPatch(d.Change.Path, base, LinesEdits(d.Raw[0], d.Raw[1], d.DiffModel.Hunks(), sel, toOld))
 	if patch == "" {
 		a.Ws.Toast = i18n.T("选中的行里没有改动")
 	}
 	return patch, sel.End - sel.Start + 1
 }
 
-// diffHunks 是选中的行按的一块块改动：ged 画的 Diff 按 ged 对齐的（和看到的一样，哪行配哪行也是），不然是 mygo 的。
-func diffHunks(d *docs.Doc) []text.DiffHunk {
-	if !d.UsingGed() {
-		return d.DiffSt.Hunks()
-	}
-	hs := d.Ged.Hunks()
-	out := make([]text.DiffHunk, len(hs))
-	for i, h := range hs {
-		out[i] = text.DiffHunk{OldStart: h.OldStart, OldEnd: h.OldEnd, NewStart: h.NewStart, NewEnd: h.NewEnd}
-	}
-	return out
-}
-
 // linesNote 是输出栏里那条 git apply 后面的说明。
 func linesNote(d *docs.Doc, n int) string {
-	sel, _ := d.DiffSt.SelectedLines()
+	sel, _ := d.DiffModel.SelectedLines()
 	return i18n.Tn("（%s 第 %d 行起选中的 %d 行）", d.Change.Path, sel.Start+1, n)
 }
 

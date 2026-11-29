@@ -4,6 +4,10 @@ What changed in each version, newest first.
 
 ## Unreleased
 
+- Diff tabs, compare tabs and the replace preview align lines the way `git diff` does (the histogram algorithm, with
+  git's indent heuristic), like the editor's change bars already did: a line changed among many identical lines shows
+  as one changed line rather than a line added in one place and another deleted further down, and an added block
+  between blank lines starts and ends where it reads as a whole block.
 - Multiple carets run in Grove's own editor: typing, paste, deleting and moving with several carets is one undo step,
   line commands (move, duplicate, indent, comment) treat carets on touching lines as one block, and copying with
   several carets puts each one's text on its own line (pasting that many lines puts one at each caret). Select All

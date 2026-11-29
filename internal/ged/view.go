@@ -13,6 +13,8 @@ import (
 
 	wui "github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
+
+	"github.com/lemoeade/grove/internal/linediff"
 )
 
 // Style 是 View 的样子，由界面那边按主题给（ged 不认 Grove 的主题）。
@@ -443,9 +445,9 @@ func (d *diffLayer) align() {
 		d.words, d.hunks, d.pairs = map[int][2][]Span{}, nil, [2]map[int]int{{}, {}}
 		return
 	}
-	d.aligned = AlignTrim(d.lines[0], d.lines[1], d.trim)
+	d.aligned = linediff.AlignTrim(d.lines[0], d.lines[1], d.trim)
 	d.words = map[int][2][]Span{}
-	d.hunks = Hunks(d.aligned)
+	d.hunks = linediff.Hunks(d.aligned)
 	d.pairs = [2]map[int]int{{}, {}}
 	for _, r := range d.aligned {
 		if r.Kind == Changed {
@@ -507,10 +509,10 @@ func (d *Diff) refold() {
 	if d.full {
 		d.rows = d.aligned
 	} else {
-		d.rows, d.folds = foldRows(d.aligned, Context, d.open)
+		d.rows, d.folds = linediff.FoldRows(d.aligned, Context, d.open)
 	}
 	if d.unified {
-		d.rows = Unified(d.rows)
+		d.rows = linediff.Unified(d.rows)
 	}
 	d.topsDirty, d.etopsDirty = true, true
 	// 改了的行折不起来，按改动的顺序挨着：第 k 个改了的行属于哪处改动按个数数（并排时一处占 Row1 - Row0 行，
@@ -540,7 +542,7 @@ func (d *Diff) refold() {
 }
 
 // rowSide 是统一视图里 row 的字是哪边的：删掉的行是旧的，别的（没改的、加的、折叠）按新的。
-func (r Row) side() int {
+func rowSide(r Row) int {
 	if r.Kind == Deleted {
 		return 0
 	}
@@ -602,9 +604,9 @@ func (d *Diff) ExpandMore(i, dir int) bool {
 	}
 	f, ok := d.folds[d.row(i).Old]
 	if !ok {
-		f = foldInfo{key: d.row(i).Old}
+		f = foldInfo{Key: d.row(i).Old}
 	}
-	rv := d.open[f.key]
+	rv := d.open[f.Key]
 	switch {
 	case dir == 0 || d.row(i).N <= FoldStep+1:
 		rv.All = true
@@ -616,7 +618,7 @@ func (d *Diff) ExpandMore(i, dir int) bool {
 	if d.open == nil {
 		d.open = map[int]Reveal{}
 	}
-	d.open[f.key] = rv
+	d.open[f.Key] = rv
 	d.refold()
 	return true
 }
@@ -627,7 +629,7 @@ func (d *diffLayer) FoldDirs(i int) (up, down bool) {
 		return false, false
 	}
 	f := d.folds[d.row(i).Old]
-	return f.up, f.down
+	return f.Up, f.Down
 }
 
 // Selected 是选中的字（没选是 ""）。行尾的 \r 不算。
@@ -778,7 +780,7 @@ func (d *diffLayer) wordsOf(r Row) [2][]Span {
 	if w, ok := d.words[r.Old]; ok {
 		return w
 	}
-	o, n := Words(d.lines[0][r.Old], d.lines[1][r.New])
+	o, n := linediff.Words(d.lines[0][r.Old], d.lines[1][r.New])
 	w := [2][]Span{o, n}
 	d.words[r.Old] = w
 	return w
@@ -1444,7 +1446,7 @@ func (d *Diff) input(ev wui.InputEvent, s *Style) bool {
 			side = 1
 		}
 		if d.unified && i >= 0 {
-			side = d.row(i).side()
+			side = rowSide(d.row(i))
 		}
 		d.side = side
 		if d.pickLine(ev, i, side, g, s) {
@@ -1744,7 +1746,7 @@ func byteAt(u16 []int, idx int) int {
 // wordAt 是 p 所在的那个词（tokens 切的：字母数字连成一个，空白连成一个，别的一个字一个）。
 func (d *diffLayer) wordAt(side int, p pos) selection {
 	src := clean(d.lines[side][p.line])
-	for _, t := range tokens(src) {
+	for _, t := range linediff.Tokens(src) {
 		if p.off >= t.Start && p.off < t.End {
 			return selection{side: side, a: pos{p.line, t.Start}, b: pos{p.line, t.End}}
 		}
@@ -1796,7 +1798,7 @@ func (d *Diff) paint(p *wui.Painter, r wui.Rect, g geom, s *Style) {
 			continue
 		}
 		if d.unified {
-			side := row.side()
+			side := rowSide(row)
 			line := lineOf(row, side)
 			var w []Span
 			if o, ok := d.pairs[side][line]; ok { // 配成对的删 / 加：行里改了的字

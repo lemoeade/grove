@@ -70,7 +70,7 @@ func TestCompareMenu(t *testing.T) {
 	if d == nil || d.Kind != docs.Compare || d.Title != "a.go ↔ b.go" {
 		t.Fatalf("当前标签 %+v", d)
 	}
-	wait("比较标签", func() bool { return d.DiffSt != nil && tt.HasText("文件 ↔ 文件") })
+	wait("比较标签", func() bool { return d.DiffModel != nil && tt.HasText("文件 ↔ 文件") })
 	mustText(t, tt, "只读 · 比较")
 	mustText(t, tt, "a.go ↔ b.go")
 	for _, tip := range []string{app.Tip("上一处改动", "diff.prevHunk"), app.Tip("下一处改动", "diff.nextHunk"), "在编辑器中打开左边的文件"} {

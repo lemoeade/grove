@@ -14,7 +14,7 @@ import (
 
 // CanEditDiff 是这个 Diff 标签能不能就地编辑：比的是工作区里的文件（未暂存、未跟踪），文本 diff，文件还在。
 func (a *App) CanEditDiff(d *docs.Doc) bool {
-	if d == nil || d.Kind != docs.Diff || d.DiffSt == nil || d.Change.Code == 'D' || d.Change.Dir || d.Change.Sub != "" {
+	if d == nil || d.Kind != docs.Diff || d.DiffModel == nil || d.Change.Code == 'D' || d.Change.Dir || d.Change.Sub != "" {
 		return false
 	}
 	if d.Change.Kind != git.Unstaged && d.Change.Kind != git.Untracked {
@@ -42,10 +42,10 @@ func (a *App) ToggleDiffEdit(d *docs.Doc) {
 	d.EditDoc = f
 }
 
-// BindDiffEdit 每帧画 Diff 之前调：就地编辑时新的一边接上文件标签现在的缓冲区（重读会换缓冲区，ApplyDiff 会换 DiffState），
+// BindDiffEdit 每帧画 Diff 之前调：就地编辑时新的一边接上文件标签现在的缓冲区（重读会换缓冲区，ApplyDiff 会换 Diff 模型），
 // 文件标签关了、或者这个 Diff 不再是比工作区的（暂存了）就退回只看。文件标签还没读完、不能编辑（编码、太大）时先只看。
 func (a *App) BindDiffEdit(d *docs.Doc) {
-	if d.DiffSt == nil {
+	if d.DiffModel == nil {
 		return
 	}
 	f := d.EditDoc
@@ -55,13 +55,13 @@ func (a *App) BindDiffEdit(d *docs.Doc) {
 		return
 	}
 	if f == nil || f.Buf == nil || f.Loading || !f.Editable() {
-		d.DiffSt.Editable = false
+		d.DiffModel.Editable = false
 		return
 	}
-	if d.DiffSt.New != f.Buf {
-		d.DiffSt.New = f.Buf
+	if d.DiffModel.New != f.Buf {
+		d.DiffModel.New = f.Buf
 	}
-	d.DiffSt.Editable = true
+	d.DiffModel.Editable = true
 }
 
 // DiffEditing 是这个 Diff 标签正在就地编辑。

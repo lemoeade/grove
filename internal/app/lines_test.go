@@ -6,8 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/egoist/mygo/ui/editor"
-
+	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/testutil"
 	"github.com/lemoeade/grove/internal/text"
@@ -20,8 +19,7 @@ func TestLinesEdits(t *testing.T) {
 	join := func(l ...string) string { return strings.Join(l, "\n") + "\n" }
 	old := join("1", "2", "3", "4", "5", "6", "7", "8", "9", "10")
 	nw := join("1", "2", "3x", "4x", "4y", "5", "6", "7", "9", "10")
-	st := &editor.DiffState{Old: text.NewBuffer(old), New: text.NewBuffer(nw)}
-	hunks := st.Hunks()
+	hunks := (&docs.HunkTracker{}).Hunks(text.NewBuffer(old), text.NewBuffer(nw))
 	if want := []text.DiffHunk{{OldStart: 2, OldEnd: 4, NewStart: 2, NewEnd: 5}, {OldStart: 7, OldEnd: 8, NewStart: 8, NewEnd: 8}}; len(hunks) != 2 || hunks[0] != want[0] || hunks[1] != want[1] {
 		t.Fatalf("diff 的块是 %+v，要 %+v", hunks, want)
 	}

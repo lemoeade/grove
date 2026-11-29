@@ -17,7 +17,6 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/editor"
 
 	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/ged"
@@ -238,10 +237,10 @@ type Doc struct {
 	StickyCur int
 
 	// Diff 标签
-	Change git.Change
-	DiffSt *editor.DiffState
-	Raw    [2][]byte // 比较的两边原样的内容（旧、新）：DiffSt 的缓冲区把 CRLF 换成了 \n，块级操作的补丁要用原样的
-	ToHunk bool      // 全文 diff 刚读出来、或刚切了局部 / 全文：界面下一帧把光标所在（还没动过就是第一处）那块改动滚进视图，并清掉
+	Change    git.Change
+	DiffModel *DiffModel
+	Raw       [2][]byte // 比较的两边原样的内容（旧、新）：模型的缓冲区把 CRLF 换成了 \n，块级操作的补丁要用原样的
+	ToHunk    bool      // 全文 diff 刚读出来、或刚切了局部 / 全文：界面下一帧把光标所在（还没动过就是第一处）那块改动滚进视图，并清掉
 	// EditDoc 是 Diff 里就地编辑（app/diffedit.go）时共用缓冲区的那个文件标签：Diff 的新一边就是它的缓冲区，
 	// 改动、保存、撤销都是它的；nil 为只看。不记进会话
 	EditDoc *Doc
@@ -452,10 +451,9 @@ func (d *Doc) IsDiffView() bool {
 	return d.Kind == Diff || d.Kind == ReplacePreview || d.Kind == Compare || d.Kind == RefactorPreview
 }
 
-// UsingGed 是界面已经给这个 Diff 建过 ged（画过一帧）：上 / 下一处改动、选行暂存按 ged 的改动走。还没画过的
-// （刚打开、不起界面的 app 测试）按 DiffSt 的改动；阶段 5a / 5b 把 diff 模型挪进 ged 后这个分叉就没了。
+// UsingGed 是界面已经给这个 Diff 建过 ged（画过一帧）：跳到某一行、查找这些只有画着才有的事走 ged。
 func (d *Doc) UsingGed() bool {
-	return d.Ged != nil && d.DiffSt != nil
+	return d.Ged != nil && d.DiffModel != nil
 }
 
 // NewTerm 是仓库 root 里号为 num 的终端标签开在编辑器区的样子，title 是标签名（app.Repo.TermLabel）。
@@ -474,14 +472,14 @@ func NewReplacePreview(root, rel string) *Doc {
 }
 
 // SetReplacePreview 放进替换预览的两边：old 是现在的文字，nw 是换好的；ver、repl 是按哪一版结果、哪个替换词生成的。
-// 超过 git.MaxDiffBytes 的和 Diff 标签一样不画。展开全文、布局和字体留着上一份的。
-func (d *Doc) SetReplacePreview(old, nw []byte, ver int, repl string, expand bool) {
+// 超过 git.MaxDiffBytes 的和 Diff 标签一样不画。统一一栏、忽略空白留着上一份的。
+func (d *Doc) SetReplacePreview(old, nw []byte, ver int, repl string) {
 	d.Gen.Cancel()
 	d.Loading, d.Info = false, ""
 	d.ReplaceVer, d.ReplaceText = ver, repl
 	d.Size = int64(len(nw))
 	if len(old) > git.MaxDiffBytes || len(nw) > git.MaxDiffBytes {
-		d.Info, d.DiffSt = i18n.T("文件超过 2 MB，不显示 diff"), nil
+		d.Info, d.DiffModel = i18n.T("文件超过 2 MB，不显示 diff"), nil
 		return
 	}
 	d.Raw = [2][]byte{old, nw}
@@ -490,11 +488,7 @@ func (d *Doc) SetReplacePreview(old, nw []byte, ver int, repl string, expand boo
 		ob.SetLanguage(l)
 		nb.SetLanguage(l)
 	}
-	st := &editor.DiffState{Old: ob, New: nb, ExpandUnchanged: expand}
-	if d.DiffSt != nil {
-		st.Layout, st.Font = d.DiffSt.Layout, d.DiffSt.Font
-	}
-	d.DiffSt, d.ToHunk = st, true
+	d.DiffModel, d.ToHunk = newDiffModel(ob, nb, d.DiffModel), true
 }
 
 // NewRefactorPreview 是重构预览标签（标题 title；选中的那个文件的两边由 SetRefactorDiff 放进来）。
@@ -503,13 +497,13 @@ func NewRefactorPreview(title string) *Doc {
 }
 
 // SetRefactorDiff 放进重构预览里选中的文件的两边：old 是现在的文字，nw 是改好的；rel 只用来认语言（高亮）。
-// 超过 git.MaxDiffBytes 的和 Diff 标签一样不画。展开全文、布局和字体留着上一份的。
-func (d *Doc) SetRefactorDiff(rel string, old, nw []byte, expand bool) {
+// 超过 git.MaxDiffBytes 的和 Diff 标签一样不画。统一一栏、忽略空白留着上一份的。
+func (d *Doc) SetRefactorDiff(rel string, old, nw []byte) {
 	d.Gen.Cancel()
 	d.Loading, d.Info = false, ""
 	d.Size = int64(len(nw))
 	if len(old) > git.MaxDiffBytes || len(nw) > git.MaxDiffBytes {
-		d.Info, d.DiffSt = i18n.T("文件超过 2 MB，不显示 diff"), nil
+		d.Info, d.DiffModel = i18n.T("文件超过 2 MB，不显示 diff"), nil
 		return
 	}
 	d.Raw = [2][]byte{old, nw}
@@ -518,11 +512,7 @@ func (d *Doc) SetRefactorDiff(rel string, old, nw []byte, expand bool) {
 		ob.SetLanguage(l)
 		nb.SetLanguage(l)
 	}
-	st := &editor.DiffState{Old: ob, New: nb, ExpandUnchanged: expand}
-	if d.DiffSt != nil {
-		st.Layout, st.Font = d.DiffSt.Layout, d.DiffSt.Font
-	}
-	d.DiffSt, d.ToHunk = st, true
+	d.DiffModel, d.ToHunk = newDiffModel(ob, nb, d.DiffModel), true
 }
 
 // SearchHit 是搜索编辑器的一行指向的地方：文件（Root、Path）里第 Line 行（从 0 起）。匹配行的 Marks 是这一行上的每一处，
@@ -808,19 +798,19 @@ func (d *Doc) Outline() *outline.Tree {
 	return d.olTree
 }
 
-// DiffOutline 是 Diff 旧的一边（DiffSt.Old）的大纲：折叠条上写藏着的行之后那段在哪个函数里（像 GitHub 块头 @@ 后面那段）。
+// DiffOutline 是 Diff 旧的一边（DiffModel.Old）的大纲：折叠条上写藏着的行之后那段在哪个函数里（像 GitHub 块头 @@ 后面那段）。
 // 折起来的行两边一样，旧的一边就够了；按文件名认语言，没有大纲的语言、太大的、一边是空的为 nil。
 // 旧的一边不随打字变（就地编辑改的是新的一边），所以一个 Diff 一般只解析一次。
 func (d *Doc) DiffOutline() *outline.Tree { return d.DiffOutlineOf(0) }
 
 // DiffOutlineOf 是 Diff 一边（0 旧、1 新）的大纲，规则同 DiffOutline。新的一边就地编辑时跟着打字变，换了版本才重新解析。
 func (d *Doc) DiffOutlineOf(side int) *outline.Tree {
-	if d.DiffSt == nil || side < 0 || side > 1 {
+	if d.DiffModel == nil || side < 0 || side > 1 {
 		return nil
 	}
-	b := d.DiffSt.Old
+	b := d.DiffModel.Old
 	if side == 1 {
-		b = d.DiffSt.New
+		b = d.DiffModel.New
 	}
 	if b == nil || b.Len() == 0 || b.Len() > outline.MaxBytes || !outline.Supported(d.outlineName()) {
 		return nil
@@ -1130,7 +1120,7 @@ func ReadFileText(abs, root, rel string, fresh bool, enc textenc.Encoding) Loade
 // Start 开始一次（重）读，返回这次的编号。
 func (d *Doc) Start() int {
 	n := d.Gen.Next()
-	d.Loading = d.Buf == nil && d.Bitmap == nil && d.DiffSt == nil && d.ImgDiff == nil
+	d.Loading = d.Buf == nil && d.Bitmap == nil && d.DiffModel == nil && d.ImgDiff == nil
 	d.SlowLoad, d.BasePending = false, false
 	d.Info = ""
 	return n
@@ -1260,7 +1250,7 @@ func (d *Doc) ApplyVersion(gen int, l Loaded) bool {
 	return true
 }
 
-// ApplyDiff 把 git.LoadDiffContent 的结果放进 diff 视图；expand 为显示全文。
+// ApplyDiff 把 git.LoadDiffContent 的结果放进 diff 视图；expand 为显示全文（界面下一帧把第一处改动滚进视图）。
 func (d *Doc) ApplyDiff(gen int, dc git.DiffContent, err error, expand bool) bool {
 	if !d.Gen.Is(gen) {
 		return false
@@ -1270,20 +1260,20 @@ func (d *Doc) ApplyDiff(gen int, dc git.DiffContent, err error, expand bool) boo
 	d.ImgDiff = nil
 	switch {
 	case err != nil:
-		d.Info, d.DiffSt = i18n.Tf("读取失败：%s", err.Error()), nil
+		d.Info, d.DiffModel = i18n.Tf("读取失败：%s", err.Error()), nil
 	case dc.Note != "":
-		d.Info, d.DiffSt = dc.Note, nil
+		d.Info, d.DiffModel = dc.Note, nil
 	case dc.TooLarge:
-		d.Info, d.DiffSt = i18n.T("文件超过 2 MB，不显示 diff"), nil
+		d.Info, d.DiffModel = i18n.T("文件超过 2 MB，不显示 diff"), nil
 	case d.Kind == Diff && IsImage(dc.NewName): // 图片并排看两边；读的时候按 MaxEditBytes 放宽（git.LoadDiffContentMax）
-		d.Size, d.DiffSt, d.ImgDiff = int64(len(dc.New)), nil, imgSides(dc)
+		d.Size, d.DiffModel, d.ImgDiff = int64(len(dc.New)), nil, imgSides(dc)
 	case dc.Binary:
-		d.Info, d.DiffSt = i18n.T("二进制文件，不显示 diff"), nil
+		d.Info, d.DiffModel = i18n.T("二进制文件，不显示 diff"), nil
 	default:
 		d.Size = int64(len(dc.New))
 		d.Raw = [2][]byte{dc.Old, dc.New}
-		if d.DiffSt != nil && sameText(d.DiffSt.Old, dc.Old) && sameText(d.DiffSt.New, dc.New) {
-			return true // 没变：保留滚动位置和展开状态
+		if d.DiffModel != nil && sameText(d.DiffModel.Old, dc.Old) && sameText(d.DiffModel.New, dc.New) {
+			return true // 没变：保留滚动位置、展开状态和选中的行
 		}
 		old := text.NewBuffer(string(dc.Old))
 		if l := highlight.LanguageFor(dc.OldName); l != nil {
@@ -1293,11 +1283,7 @@ func (d *Doc) ApplyDiff(gen int, dc git.DiffContent, err error, expand bool) boo
 		if l := highlight.LanguageFor(dc.NewName); l != nil {
 			nw.SetLanguage(l)
 		}
-		st := &editor.DiffState{Old: old, New: nw, ExpandUnchanged: expand}
-		if d.DiffSt != nil {
-			st.Layout, st.Font = d.DiffSt.Layout, d.DiffSt.Font
-		}
-		d.DiffSt, d.ToHunk = st, expand
+		d.DiffModel, d.ToHunk = newDiffModel(old, nw, d.DiffModel), expand
 	}
 	return true
 }
@@ -1307,16 +1293,16 @@ func (d *Doc) ApplyDiff(gen int, dc git.DiffContent, err error, expand bool) boo
 func (d *Doc) StopEdit() {
 	f := d.EditDoc
 	d.EditDoc = nil
-	if d.DiffSt == nil {
+	if d.DiffModel == nil {
 		return
 	}
-	d.DiffSt.Editable = false
-	if f != nil && f.Buf != nil && d.DiffSt.New == f.Buf {
+	d.DiffModel.Editable = false
+	if f != nil && f.Buf != nil && d.DiffModel.New == f.Buf {
 		nw := text.NewBuffer(f.Buf.String())
 		if l := highlight.LanguageFor(d.Change.Path); l != nil {
 			nw.SetLanguage(l)
 		}
-		d.DiffSt.New = nw
+		d.DiffModel.New = nw
 	}
 }
 

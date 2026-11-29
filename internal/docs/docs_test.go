@@ -164,21 +164,21 @@ func TestVersionAndDiff(t *testing.T) {
 	gen = d.Start()
 	dc, err := git.LoadDiffContent(context.Background(), root, ch)
 	d.ApplyDiff(gen, dc, err, false)
-	if d.DiffSt == nil || d.Info != "" {
+	if d.DiffModel == nil || d.Info != "" {
 		t.Fatalf("diff info=%q", d.Info)
 	}
-	if add, del := d.DiffSt.Stats(); add != 1 || del != 1 {
+	if add, del := d.DiffModel.Stats(); add != 1 || del != 1 {
 		t.Errorf("diff 统计 +%d −%d", add, del)
 	}
-	same := d.DiffSt
+	same := d.DiffModel
 	gen = d.Start()
 	d.ApplyDiff(gen, dc, nil, true)
-	if d.DiffSt != same {
-		t.Error("内容没变不该换 DiffState")
+	if d.DiffModel != same {
+		t.Error("内容没变不该换 Diff 模型")
 	}
 	gen = d.Start()
 	d.ApplyDiff(gen, git.DiffContent{Binary: true}, nil, false)
-	if d.DiffSt != nil || !strings.Contains(d.Info, "二进制") {
+	if d.DiffModel != nil || !strings.Contains(d.Info, "二进制") {
 		t.Errorf("二进制 diff info=%q", d.Info)
 	}
 	if NewDiff(root, ch).Key() != d.Key() || NewDiff(root, st.Changes[1]).Key() == d.Key() {

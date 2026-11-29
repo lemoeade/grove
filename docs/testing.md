@@ -133,7 +133,7 @@ Tests involving write operations all use temporary repos; real repos are only us
   `TestGitOps` (stage / unstage / discard a hunk, J / K, ⌥J / ⌥K).
 - **Line staging**: `TestLinesPatch` feeds patches from `LinesPatch` to `git apply --cached` / `git apply` (paired
   lines, extra lines, only the old side selected, no trailing newline), and `TestLinesEdits` checks the pairing rules;
-  the UI's `TestLineStaging` selects lines with `DiffState.LineSelection`, stages / unstages / discards once each, and
+  the UI's `TestLineStaging` selects lines with `DiffModel.LineSelection`, stages / unstages / discards once each, and
   compares against `git diff --cached`.
 - **blame**: `TestBlameParse` in `internal/git` runs a real `git blame --porcelain` (`--author` / `--date` pin the
   author and time zone, a rename with `git mv`, an uncommitted change to the last line); the UI's `TestBlameGutter`

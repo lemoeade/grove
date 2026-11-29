@@ -1,6 +1,10 @@
 package ged
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/lemoeade/grove/internal/linediff"
+)
 
 func TestAfter(t *testing.T) {
 	for _, c := range []struct {
@@ -88,7 +92,7 @@ func TestChangeAfter(t *testing.T) {
 	changed := append([]string{}, old...)
 	changed[10] = "改"
 	d.lines = [2][]string{old, changed}
-	d.aligned = Align(old, changed)
+	d.aligned = linediff.Align(old, changed)
 	d.refold()
 	if d.rows[0].Kind != Fold || ChangeAfter(d.rows, 0) != 10 {
 		t.Fatalf("改了第 10 行：%v → %d", d.rows[0], ChangeAfter(d.rows, 0))
@@ -98,7 +102,7 @@ func TestChangeAfter(t *testing.T) {
 	}
 	added := append(append(append([]string{}, old[:10]...), "加"), old[10:]...)
 	d.lines = [2][]string{old, added}
-	d.aligned = Align(old, added)
+	d.aligned = linediff.Align(old, added)
 	d.refold()
 	if got := ChangeAfter(d.rows, 0); got != 10 {
 		t.Errorf("第 9 行后面加了一行：%d", got)

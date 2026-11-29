@@ -24,14 +24,14 @@ func TestReplacePreviewText(t *testing.T) {
 	// 没开着的：读盘解码，CRLF 原样留在 Raw 里；磁盘不动
 	a.PreviewReplace(matchAt(t, s, "disk.txt", 2, 2), false)
 	d := a.CurrentDoc()
-	if d.Kind != docs.ReplacePreview || d.Title != "替换预览: disk.txt" || d.DiffSt == nil || d.DiffSt.Editable {
-		t.Fatalf("标签 kind=%v title=%q diff=%v", d.Kind, d.Title, d.DiffSt)
+	if d.Kind != docs.ReplacePreview || d.Title != "替换预览: disk.txt" || d.DiffModel == nil || d.DiffModel.Editable {
+		t.Fatalf("标签 kind=%v title=%q diff=%v", d.Kind, d.Title, d.DiffModel)
 	}
 	if string(d.Raw[0]) != "x foo\r\ny foo\r\n" || string(d.Raw[1]) != "x bar\r\ny bar\r\n" {
 		t.Fatalf("两边 %q → %q", d.Raw[0], d.Raw[1])
 	}
-	if d.DiffSt.Old.String() != "x foo\ny foo\n" || d.DiffSt.New.String() != "x bar\ny bar\n" {
-		t.Errorf("diff 视图 %q → %q", d.DiffSt.Old.String(), d.DiffSt.New.String())
+	if d.DiffModel.Old.String() != "x foo\ny foo\n" || d.DiffModel.New.String() != "x bar\ny bar\n" {
+		t.Errorf("diff 视图 %q → %q", d.DiffModel.Old.String(), d.DiffModel.New.String())
 	}
 	if got := mustRead(t, filepath.Join(one.Root, "disk.txt")); got != "x foo\r\ny foo\r\n" {
 		t.Fatalf("预览写了盘：%q", got)
@@ -87,7 +87,7 @@ func TestReplacePreviewRegexp(t *testing.T) {
 	if string(d.Raw[1]) != want {
 		t.Fatalf("新的一边 %q", d.Raw[1])
 	}
-	if hs := d.DiffSt.Hunks(); len(hs) != 2 || d.ReplaceHunk != 2 {
+	if hs := d.DiffModel.Hunks(); len(hs) != 2 || d.ReplaceHunk != 2 {
 		t.Errorf("%d 块改动，要滚到第 %d 块", len(hs), d.ReplaceHunk)
 	}
 }

@@ -118,7 +118,7 @@ func TestGoToHunk(t *testing.T) {
 	a.OpenDiff(repo, git.Change{Kind: git.Unstaged, Code: 'M', Path: "a.txt"}, true)
 	wait("a.txt 的 diff", func() bool { return diffDoc(a, "") != nil })
 	d := diffDoc(a, "")
-	if n := len(d.DiffSt.Hunks()); n != 3 {
+	if n := len(d.DiffModel.Hunks()); n != 3 {
 		t.Fatalf("a.txt 应有 3 处改动，有 %d", n)
 	}
 	prev := app.Tip(i18n.T("上一处改动"), "diff.prevHunk")

@@ -104,7 +104,7 @@ func TestRefactorPreviewUI(t *testing.T) {
 		}
 		return ""
 	}
-	wait("第一个文件的 diff", func() bool { tt.Frame(); return prev.DiffSt != nil && shown(tt, "现在 ↔ 重构后") })
+	wait("第一个文件的 diff", func() bool { tt.Frame(); return prev.DiffModel != nil && shown(tt, "现在 ↔ 重构后") })
 	if sel() != "alpha/main.go" || !shown(tt, "第 1 / 2 处改动") {
 		t.Errorf("一开始该是 alpha/main.go 的 diff：%q", sel())
 	}

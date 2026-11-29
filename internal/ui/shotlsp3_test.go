@@ -72,7 +72,7 @@ func shotLSPWrite(t *testing.T, dir, lang string, dark bool) {
 	wait("预览", func() bool {
 		tt.Frame()
 		cur := a.CurrentDoc()
-		return cur != nil && cur.Kind == docs.RefactorPreview && cur.DiffSt != nil && shown(tt, i18n.T("应用改动"))
+		return cur != nil && cur.Kind == docs.RefactorPreview && cur.DiffModel != nil && shown(tt, i18n.T("应用改动"))
 	})
 	prev := a.CurrentDoc()
 	writeShot(t, tt, dir, "lsp-preview-"+lang+"-"+theme+".png")

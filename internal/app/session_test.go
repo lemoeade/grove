@@ -215,7 +215,7 @@ func TestSessionGitTabs(t *testing.T) {
 	if p, _ := bver.Cursor(); p != (text.Pos{Line: 3, Col: 5}) || b.GroupOf(bver) == b.GroupOf(bcommit) || bver.Info != "" {
 		t.Fatalf("历史版本光标 %+v，和提交里的 Diff 同组 %v，%q", p, b.GroupOf(bver) == b.GroupOf(bcommit), bver.Info)
 	}
-	if bcommit.DiffSt == nil || bcommit.Gone {
+	if bcommit.DiffModel == nil || bcommit.Gone {
 		t.Fatalf("提交里的 Diff 没读出来：%q", bcommit.Info)
 	}
 	if !bgone.Gone || bgone.Info != docs.CommitGoneNote(c4) || !strings.Contains(bgone.Info, git.Short(c4)) {
@@ -238,7 +238,7 @@ func TestSessionGitTabs(t *testing.T) {
 	}
 	gd := b.OpenDiff(b.Ws.Repos[0], git.Change{Kind: git.InCommit, Path: "gone.txt", Code: 'A', Commit: c4, Parent: c3}, true)
 	wait("Diff 读完", func() bool { return !gd.Loading })
-	if !gd.Gone || gd.Info != docs.CommitGoneNote(c4) || gd.DiffSt != nil {
+	if !gd.Gone || gd.Info != docs.CommitGoneNote(c4) || gd.DiffModel != nil {
 		t.Fatalf("提交没了的 Diff：Gone %v，%q", gd.Gone, gd.Info)
 	}
 	if got := b.session(); len(got.Tabs) != 4 {
