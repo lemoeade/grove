@@ -557,7 +557,7 @@ func docContent(a *app.App, c *wui.Context, d *docs.Doc, focused bool) {
 		var ed wui.Element
 		build := func() wui.Element { return restingEditor(c, d, &d.St, &d.Rest, keys) }
 		d.St.RenderFindBar, d.St.RenderGoToLine = nil, nil // 粘性滚动开着时换成记下位置的（stickyBars）
-		useEd := useGedEditor(a, d, len(blocks) > 0 || flagged)
+		useEd := useGedEditor(d)
 		if !useEd && d.EdOn { // 从 ged 换回 mygo 的（开了 blame、变成只读……）：下次换回来重新对齐
 			d.EdOn, d.EdSel, d.EdCompl, d.EdTip = false, nil, nil, nil
 		}

@@ -103,6 +103,9 @@ type Style struct {
 	GutterClick func(line int) bool
 	// LineMarks 给第 line 行上要涂底色的几段字（搜索编辑器里搜到的每一处）；只问画出来的行，返回的切片只用到下一次调用。nil 没有。
 	LineMarks func(line int) []Mark
+	// LineFill 给第 line 行整行的底色和行号左边竖条的颜色（冲突块：我的、共同祖先、他们的，<<<<<<< 那行一道红条）；
+	// 零值不画。只问画出来的行。nil 没有。
+	LineFill func(line int) (back, bar wui.Color)
 	// Squiggles 是字下面的波浪线（诊断）。
 	Squiggles []Squiggle
 	// Notes 是画在行尾后面的淡字（行内 blame），颜色 NoteColor；不占位置，光标、选择碰不到它。
@@ -1783,6 +1786,15 @@ func (d *Diff) paintCell(p *wui.Painter, r wui.Rect, g geom, s *Style, side int,
 	}
 	if changed {
 		p.Fill(cell, lineBg, 0)
+	}
+	if side == 1 && s.LineFill != nil {
+		back, bar := s.LineFill(line)
+		if back != (wui.Color{}) {
+			p.Fill(cell, back, 0)
+		}
+		if bar != (wui.Color{}) {
+			p.Fill(wui.Rect{X: x0, Y: y, W: 3, H: h}, bar, 0)
+		}
 	}
 	caretLine := side == 1 && d.buf != nil && (d.focused || d.plain) && d.sel.side == 1 && line == d.sel.b.line && d.sel.empty()
 	if caretLine { // 光标那一行：垫一层（VS Code 的 current line highlight），行号亮一点

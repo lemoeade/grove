@@ -38,8 +38,11 @@ func TestMergeBar(t *testing.T) {
 	tt.Frame()
 	mustText(t, tt, "第 1 / 2 处冲突")
 	mustText(t, tt, "2 处冲突") // 状态栏
-	if len(d.St.LineBackgrounds) == 0 || len(d.St.GutterMarks) != 2 {
-		t.Errorf("冲突块没染色: %d 段底色、%d 个槽里的点", len(d.St.LineBackgrounds), len(d.St.GutterMarks))
+	if !d.UsingEd() {
+		t.Fatal("有冲突块时没用 ged 的编辑器")
+	}
+	if backs, bars := conflictPaint(d); backs != 2*5 || bars != 2 {
+		t.Errorf("冲突块没染色: %d 行底色、%d 道红条", backs, bars)
 	}
 	accessCheck(t, tt, "冲突条")
 
@@ -72,7 +75,7 @@ func TestMergeBar(t *testing.T) {
 		t.Fatalf("⌃⌥2 之后 %q", got)
 	}
 	mustText(t, tt, "冲突标记都处理完了")
-	if len(d.St.LineBackgrounds) != 0 || len(d.St.GutterMarks) != 0 {
+	if backs, bars := conflictPaint(d); backs != 0 || bars != 0 {
 		t.Error("没有块了底色还在")
 	}
 	accessCheck(t, tt, "冲突标记都处理完了")
@@ -151,4 +154,22 @@ func TestConflictRowOpensEditor(t *testing.T) {
 	if r.Status.Conflicts != 1 {
 		t.Errorf("取消了还是暂存了: %+v", r.Status)
 	}
+}
+
+// conflictPaint 数 ged 编辑器上冲突块涂了几行底、几道红条（conflictFill 对每一行问一遍）。
+func conflictPaint(d *docs.Doc) (backs, bars int) {
+	fill := conflictFill(wui.LightTheme(), d.ConflictBlocks())
+	if fill == nil {
+		return 0, 0
+	}
+	for i := range d.Buf.LineCount() {
+		back, bar := fill(i)
+		if back != (wui.Color{}) {
+			backs++
+		}
+		if bar != (wui.Color{}) {
+			bars++
+		}
+	}
+	return backs, bars
 }

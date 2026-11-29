@@ -1,6 +1,8 @@
 package ui
 
 import (
+	"sort"
+
 	wui "github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
@@ -210,5 +212,36 @@ func mergeMenu(a *app.App, m menu, d *docs.Doc) {
 	}
 	if shortcut(m.Item(i18n.T("上一处冲突")), "merge.prev").Chosen() {
 		a.GoToConflict(d, -1)
+	}
+}
+
+// conflictFill 是 ged 编辑器的 Style.LineFill：和 conflictMarks 一样的颜色，<<<<<<< 那行左边一道红条。
+// 只问画出来的行，按块的起点二分找；没有块为 nil。
+func conflictFill(t *wui.Theme, blocks []docs.ConflictBlock) func(line int) (back, bar wui.Color) {
+	if len(blocks) == 0 {
+		return nil
+	}
+	ours, theirs, base := t.Success, t.Accent, t.TextMuted
+	return func(line int) (back, bar wui.Color) {
+		k := sort.Search(len(blocks), func(i int) bool { return blocks[i].End >= line })
+		if k == len(blocks) || !blocks[k].Contains(line) {
+			return
+		}
+		b := blocks[k]
+		switch {
+		case line == b.Start:
+			return ours.Alpha(0.22), t.Danger
+		case line < b.OursEnd():
+			return ours.Alpha(0.10), bar
+		case line == b.Base:
+			return base.Alpha(0.22), bar
+		case b.Base >= 0 && line < b.Mid:
+			return base.Alpha(0.08), bar
+		case line == b.Mid:
+			return base.Alpha(0.22), bar
+		case line < b.End:
+			return theirs.Alpha(0.10), bar
+		}
+		return theirs.Alpha(0.22), bar
 	}
 }

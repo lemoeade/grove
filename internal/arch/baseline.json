@@ -26,11 +26,11 @@
   "pkg-vars-written/ui": 25,
   "pkg-vars/app": 91,
   "pkg-vars/ui": 185,
-  "ui/app-param-funcs": 375,
+  "ui/app-param-funcs": 374,
   "ui/docs-writes": 158,
   "ui/resting-calls": 1,
   "ui/state-writes": 0,
-  "ui/useGedEditor-conds": 6,
+  "ui/useGedEditor-conds": 5,
   "uitest/app-field-refs": 2739,
-  "uitest/docs-field-refs": 952
+  "uitest/docs-field-refs": 947
 }

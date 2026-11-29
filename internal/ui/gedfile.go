@@ -35,10 +35,9 @@ var gedEditorOn = os.Getenv("WORKBENCH_GED_EDITOR") != "off"
 const gedEditorMaxLines = 50000
 
 // useGedEditor 是这个标签这一帧用不用 ged 的编辑器：开了、有文字（文件、历史版本、设置的 JSON、搜索编辑器、终端快照；
-// 只读的照样，Style.ReadOnly），不是十六进制、大文件、冲突（blame 装订线在 gedFile 里叠在左边）。
-func useGedEditor(a *app.App, d *docs.Doc, conflicts bool) bool {
-	return gedEditorOn && d.Buf != nil && !d.Hex && !d.Big &&
-		!conflicts && d.Buf.LineCount() <= gedEditorMaxLines
+// 只读的照样，Style.ReadOnly），不是十六进制、大文件（blame 装订线、冲突块的底色在 gedFile 里）。
+func useGedEditor(d *docs.Doc) bool {
+	return gedEditorOn && d.Buf != nil && !d.Hex && !d.Big && d.Buf.LineCount() <= gedEditorMaxLines
 }
 
 // edWritable 是这个标签能改：编辑器没设只读（历史版本、锁着的、大文件），内容也写得回（编码、本地历史那一份）。
@@ -241,6 +240,8 @@ func gedFile(a *app.App, c *wui.Context, d *docs.Doc, keys func(wui.InputEvent) 
 	if app.CanGoToDefinition(d) {
 		s.Definition = func(line, off int) { a.GoToDefinition(d, d.Buf.Offset(text.Pos{Line: line, Col: off})) }
 	}
+	// 冲突块染底色（mergeBar 在上面，⌃⌥1 / 2 / 3 这些键在 keys 里）
+	s.LineFill = conflictFill(t, d.ConflictBlocks())
 	if d.Kind == docs.SearchDoc { // 搜索编辑器：每一处涂上和结果列表一样的底，⌘点一行打开那个文件（双击、回车在 searchDocKeys）
 		s.LineMarks = searchLineMarks(d, t.Warning.Alpha(0.3))
 		s.Definition = func(line, off int) { a.OpenSearchHit(d, d.Offset(line, off)) }

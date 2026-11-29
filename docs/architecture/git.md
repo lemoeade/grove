@@ -252,9 +252,11 @@ Conflict markers are parsed by `docs/conflicts.go`: `ParseConflicts`, plus the `
 - The context menu can open two kinds of Diff: HEAD vs. the working tree, or "both sides" (`Code: 'S'`, where
   `git ls-files -u` finds `:2:` ours and `:3:` theirs).
 - In a file tab, `ui/merge.go` colors the conflict blocks each frame from the parse result and draws red dots in the
-  line-number gutter (`conflictMarks`); the buttons are on the conflict bar (`mergeBar`).
+  line-number gutter: on Grove's editor through `Style.LineFill` (`conflictFill`, a red bar on each `<<<<<<<` line), on
+  the mygo fallback through `St.LineBackgrounds` / `GutterMarks` (`conflictMarks`); the buttons are on the conflict bar
+  (`mergeBar`).
 - Shortcuts (`mergeKeys`): ⌃⌥1 / 2 / 3 accept ours / theirs / both; ⌥F7 / ⌥⇧F7 or ⌃⌥↓ / ↑ jump to the next / previous conflict.
-- The change bar (GutterMarks) is used only for conflicts.
+- mygo's change bar (GutterMarks) is used only for conflicts.
 
 ### Operations in progress
 
