@@ -227,7 +227,7 @@ func (a *App) attachPane(r *Repo, p *TermPane, gen int, dir string, res dialResu
 	}
 	conn.Start()
 	a.syncAgents()
-	a.SaveState() // 会话里记下 sid
+	a.MarkDirty() // 会话里记下 sid
 }
 
 // runReady 跑这一格等着终端建好的事（RunInTerminal 之类在连 termd 时排的）。

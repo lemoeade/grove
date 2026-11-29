@@ -31,7 +31,7 @@ func termState(t *testing.T, bar bool) string {
 // setBar 改状态目录里的底栏开关（重开窗口前）。
 func setBar(t *testing.T, dir string, bar bool) {
 	t.Helper()
-	st, err := workspace.LoadState(dir)
+	st, err := uitest.LoadState(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -192,8 +192,8 @@ func TestTermTabs(t *testing.T) {
 
 	// 关窗口：会话里记名字、顺序和 shell 现在的目录（lsof 读的），不记内容
 	a.NoteTermDirs()
-	a.SaveState()
-	st, err := workspace.LoadState(state)
+	a.Flush()
+	st, err := uitest.LoadState(state)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -76,7 +76,7 @@ func (a *App) ToggleGitGroup(r *Repo, key string) {
 		r.GroupToggled[key] = true
 	}
 	a.syncChangeSel() // 选中的那项收进去了就不选
-	a.SaveState()
+	a.MarkDirty()
 }
 
 // ChangeRow 是 Git 栏的一行。
@@ -149,7 +149,7 @@ func (a *App) ToggleGitRepo(r *Repo) {
 	} else {
 		r.GitFold = FoldOpen
 	}
-	a.SaveState()
+	a.MarkDirty()
 }
 
 // SetAllGitOpen 展开 / 收起 Git 栏里所有仓库段（段头那排的按钮），记进 state.json。普通文件夹不算。
@@ -163,7 +163,7 @@ func (a *App) SetAllGitOpen(open bool) {
 			r.GitFold = FoldOpen
 		}
 	}
-	a.SaveState()
+	a.MarkDirty()
 }
 
 // AllGitOpen 是 Git 栏里所有仓库段都展开着（普通文件夹不算）。

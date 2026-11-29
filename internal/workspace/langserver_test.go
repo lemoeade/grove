@@ -109,7 +109,7 @@ func TestCustomServerJSON(t *testing.T) {
 
 	// state.json：存了再读
 	dir := t.TempDir()
-	st := State{Settings: s}
+	st := State{Shared: &Shared{Settings: s}}
 	if _, err := NewStore(dir, st).Save(func(*State) {}); err != nil {
 		t.Fatal(err)
 	}

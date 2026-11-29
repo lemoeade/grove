@@ -233,7 +233,7 @@ func TestSettingsDoc(t *testing.T) {
 	if s := a.St.Settings; s.Theme != "dark" || s.Wrap != "all" || d.Modified() || !toasted("已应用 2 项设置") {
 		t.Fatalf("⌘S 后：主题 %q 软换行 %q 改过 %v 提示 %q", s.Theme, s.Wrap, d.Modified(), a.Toast)
 	}
-	if st, _ := workspace.LoadState(stateDir); st.Settings.Theme != "dark" {
+	if st, _ := uitest.LoadState(stateDir); st.Settings.Theme != "dark" {
 		t.Fatal("套上的设置没存进 state.json")
 	}
 	// Clamp：读不懂的值换回默认，内容也换成规范的

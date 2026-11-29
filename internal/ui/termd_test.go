@@ -82,7 +82,7 @@ func daemonState(t *testing.T) string {
 
 func setDaemon(t *testing.T, dir string, on bool) {
 	t.Helper()
-	st, err := workspace.LoadState(dir)
+	st, err := uitest.LoadState(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -166,10 +166,10 @@ func TestDaemonPane(t *testing.T) {
 	sid, wsPath, root := p.Sid, a.WsPath, r.Root
 
 	a.NoteTermDirs()
-	a.SaveState()
+	a.Flush()
 	a.Close()
 	waitSessions(t, sock, "会话断开", func(in []termd.Info) bool { return len(in) == 1 && !in[0].Attached && !in[0].Exited })
-	st, err := workspace.LoadState(state)
+	st, err := uitest.LoadState(state)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -211,7 +211,7 @@ func TestCloseKillsExited(t *testing.T) {
 	}
 	waitSessions(t, sock, "接着的退出了的会话还在", func(in []termd.Info) bool { return len(in) == 1 && in[0].Exited && in[0].Attached })
 	a.NoteTermDirs()
-	a.SaveState()
+	a.Flush()
 	a.Close()
 	// termd 的 Linger 是默认的 10 秒：3 秒内没了就是关掉的、不是断开的
 	deadline := time.Now().Add(3 * time.Second)
@@ -221,7 +221,7 @@ func TestCloseKillsExited(t *testing.T) {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	st, err := workspace.LoadState(state)
+	st, err := uitest.LoadState(state)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -273,7 +273,7 @@ func TestDaemonLost(t *testing.T) {
 	wait("git status", uitest.Idle(a.Repos[0]))
 	p := startedPane(t, a, tt, wait)
 	old := p.Sid
-	a.SaveState()
+	a.Flush()
 	a.Close()
 	f.stop()
 
@@ -284,7 +284,7 @@ func TestDaemonLost(t *testing.T) {
 	if !p.Daemon() || p.Sid == old || p.Sid == "" || f.started() != 2 {
 		t.Fatalf("应在新起的 termd 里开新会话：daemon=%v sid %q（原来 %q），起了 %d 次", p.Daemon(), p.Sid, old, f.started())
 	}
-	a.SaveState()
+	a.Flush()
 	a.Close()
 	f.stop()
 
@@ -394,8 +394,8 @@ func TestTermTextTab(t *testing.T) {
 	}
 
 	// 不记进会话
-	a.SaveState()
-	st, err := workspace.LoadState(state)
+	a.Flush()
+	st, err := uitest.LoadState(state)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -491,7 +491,7 @@ func TestSettingsTerminalDaemon(t *testing.T) {
 	mustClick(t, st, "终端")
 	saved := func() workspace.Settings {
 		t.Helper()
-		s, err := workspace.LoadState(state)
+		s, err := uitest.LoadState(state)
 		if err != nil {
 			t.Fatal(err)
 		}

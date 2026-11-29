@@ -65,7 +65,7 @@ func TestNewTerminalProfile(t *testing.T) {
 	if b := a.StartedPanes(); b != 0 {
 		t.Fatalf("起了 %d 个 shell", b)
 	}
-	a.SaveState()
+	a.Flush()
 	a.Close()
 
 	reopen := func() (*App, *Repo) {
@@ -83,7 +83,7 @@ func TestNewTerminalProfile(t *testing.T) {
 	}
 	b.Close()
 
-	st, err := workspace.LoadState(state)
+	st, err := loadState(state)
 	if err != nil {
 		t.Fatal(err)
 	}

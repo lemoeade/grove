@@ -46,7 +46,7 @@ func (a *App) AddRepoDir(dir string) error {
 	} else if !slices.Contains(a.WsRoots, root) && !slices.Contains(a.St.Added, root) {
 		a.St.Added = append(a.St.Added, root)
 	}
-	a.SaveState()
+	a.MarkDirty()
 	a.RefreshRepo(r, WhyOpen)
 	a.watchRepo(r)
 	a.wtReposChanged()
@@ -99,7 +99,7 @@ func (a *App) removeRepo(r *Repo) {
 	} else if !slices.Contains(a.St.Hidden, r.Root) {
 		a.St.Hidden = append(a.St.Hidden, r.Root)
 	}
-	a.SaveState()
+	a.MarkDirty()
 	switch {
 	case len(a.Repos) == 0:
 		a.Selected = 0
@@ -118,7 +118,7 @@ func (a *App) ShowAllRepos() {
 		return
 	}
 	a.St.Hidden = nil
-	a.SaveState()
+	a.MarkDirty()
 	cur := a.Current()
 	ordered := make([]*Repo, 0, len(a.WsRoots)+len(a.Repos))
 	for _, root := range a.WsRoots {
@@ -213,7 +213,7 @@ func (a *App) MoveRepo(r *Repo, to int) {
 			}
 		}
 		a.St.Added = added
-		a.SaveState()
+		a.MarkDirty()
 	case err == nil && info.IsDir():
 		// 打开的是文件夹：下面找到的仓库没有文件可写，只改内存
 	default:

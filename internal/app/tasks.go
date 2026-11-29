@@ -102,7 +102,7 @@ func (a *App) RunTask(r *Repo, t tasks.Task) {
 	r.TermSel = at
 	a.noteTask(r, t)
 	a.termInput(r, t.Cmd, true, false)
-	a.SaveState()
+	a.MarkDirty()
 }
 
 // noteTask 把跑过的任务记到最前面（去重，最多 workspace.MaxTaskHistory 条）。

@@ -36,17 +36,17 @@ const (
 	ModeOutline = "outline"
 )
 
-// State 是 state.json 的内容。
+// State 是 state.json 的内容。跟着进程走的那部分在 Shared 里（指针）：一个进程的几个窗口指着同一份，
+// 谁改了别的窗口马上看得到；盘上还是平铺在顶层（encoding/json 把嵌入的字段摊开）。
 type State struct {
-	Version    int    `json:"version"`
-	AppVersion string `json:"appVersion,omitempty"` // 上次用的应用版本（换了版本启动时状态栏提示一下）
+	Version int `json:"version"`
+	*Shared
 	// Added、Hidden 在内存里是当前工作区的：用"添加仓库"加进来的仓库根、从列表移除的工作区仓库。
 	// 按工作区记在 Session 里，存盘时这两个字段是空的；读到老版本的（那时不分工作区）就归给第一个打开的工作区。
 	Added  []string `json:"added,omitempty"`
 	Hidden []string `json:"hidden,omitempty"`
 
-	RecentWs []string `json:"recentWs,omitempty"` // 最近打开的工作区（.code-workspace 或目录，最近的在前，最多 MaxRecentWs 个）
-	CloneDir string   `json:"cloneDir,omitempty"` // 上次克隆到的父目录，克隆对话框默认放这里
+	CloneDir string `json:"cloneDir,omitempty"` // 上次克隆到的父目录，克隆对话框默认放这里
 
 	Sidebar      bool `json:"sidebar"`                // 左侧栏
 	RightBar     bool `json:"rightBar"`               // 右栏（历史）
@@ -66,7 +66,20 @@ type State struct {
 	FullDiff bool `json:"fullDiff,omitempty"` // diff 显示全文
 	DiffTrim bool `json:"diffTrim,omitempty"` // diff 忽略行首行尾空白（只有 Grove 自己画的 Diff 认）
 
-	Recent []string `json:"recent,omitempty"` // 最近打开的文件（磁盘路径，最近的在前），快速打开里靠前
+	// Sessions 按工作区文件的路径记着上次关窗口（或切走）时的样子。
+	Sessions map[string]*Session `json:"sessions,omitempty"`
+
+	// Windows 是退出时开着的窗口的工作区（按槽位，空工作区的窗口是 ""），下次启动一个个开回来。
+	// 只有一个窗口、开的就是最近的工作区（或空工作区）时不记，和以前的文件一样。
+	Windows []string `json:"windows,omitempty"`
+}
+
+// Shared 是 state.json 里跟着进程走、几个窗口共用的：版本、最近的表、设置。State 嵌着它的指针，
+// 窗口的注册表（app.Windows）让每个窗口的 State 指着同一份。
+type Shared struct {
+	AppVersion string   `json:"appVersion,omitempty"` // 上次用的应用版本（换了版本启动时状态栏提示一下）
+	RecentWs   []string `json:"recentWs,omitempty"`   // 最近打开的工作区（.code-workspace 或目录，最近的在前，最多 MaxRecentWs 个）
+	Recent     []string `json:"recent,omitempty"`     // 最近打开的文件（磁盘路径，最近的在前），快速打开里靠前
 
 	CommitMsgs []string `json:"commitMsgs,omitempty"` // 提交成功过的信息（所有仓库共用，最近的在前），提交框里 ↑ 翻
 	// SearchHistory 是最近搜索（侧栏搜索页回车、打开过结果的，最近的在前），搜索框里 ↑ 翻；连同当时的开关和包含 / 排除
@@ -76,13 +89,6 @@ type State struct {
 	TaskHistory []TaskRun `json:"taskHistory,omitempty"`
 
 	Settings Settings `json:"settings"` // 设置窗口里的那些
-
-	// Sessions 按工作区文件的路径记着上次关窗口（或切走）时的样子。
-	Sessions map[string]*Session `json:"sessions,omitempty"`
-
-	// Windows 是退出时开着的窗口的工作区（按槽位，空工作区的窗口是 ""），下次启动一个个开回来。
-	// 只有一个窗口、开的就是最近的工作区（或空工作区）时不记，和以前的文件一样。
-	Windows []string `json:"windows,omitempty"`
 }
 
 // Session 是一个工作区上次的样子：打开的文件标签、当前仓库、文件树里展开的仓库和目录、
@@ -305,7 +311,7 @@ const (
 
 // Default 是第一次打开时的样子：三个区域都开着，侧栏是文件树。
 func Default() State {
-	return State{Version: Version, Sidebar: true, RightBar: true, BottomBar: true, SidebarMode: ModeFiles}
+	return State{Version: Version, Shared: &Shared{}, Sidebar: true, RightBar: true, BottomBar: true, SidebarMode: ModeFiles}
 }
 
 // TaskRun 是一条跑过的任务：在哪个仓库（根目录）跑的哪条命令。

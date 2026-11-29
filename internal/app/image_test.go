@@ -14,7 +14,6 @@ import (
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/testutil"
-	"github.com/lemoeade/grove/internal/workspace"
 )
 
 // pngBytes 是 w×h、一种颜色的 PNG。
@@ -94,9 +93,9 @@ func TestHexToggle(t *testing.T) {
 		t.Fatalf("图片的十六进制：bitmap %v only %v", p.Bitmap != nil, p.HexOnly())
 	}
 
-	a.SaveState()
+	a.Flush()
 	a.Close()
-	st, err := workspace.LoadState(stateDir)
+	st, err := loadState(stateDir)
 	if err != nil {
 		t.Fatal(err)
 	}

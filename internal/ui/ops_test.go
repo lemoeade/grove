@@ -274,7 +274,7 @@ func TestGitOps(t *testing.T) {
 	if !uitest.RightBar(a) || !tt.HasText("加 a.txt") {
 		t.Error("标题栏按钮没打开右栏")
 	}
-	st, err := workspace.LoadState(stateDir)
+	st, err := uitest.LoadState(stateDir)
 	if err != nil || !st.Sidebar || st.SidebarMode != workspace.ModeGit || !st.RightBar || st.BottomBar || st.FullDiff {
 		t.Errorf("state.json 没记下区域开关 (%v): %+v", err, st)
 	}

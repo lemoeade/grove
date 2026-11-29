@@ -15,7 +15,7 @@ func (a *App) ToggleBottomMax() {
 	}
 	if !a.St.BottomBar {
 		a.St.BottomBar = true
-		a.SaveState()
+		a.MarkDirty()
 	}
 	a.BottomMax = true
 }

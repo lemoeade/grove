@@ -237,7 +237,7 @@ func (a *App) ShowLocalHistory(abs string) {
 		a.LocalRows = s.Load(abs).Entries
 	}
 	a.St.RightBar = true
-	a.SaveState()
+	a.MarkDirty()
 }
 
 // ClearLocalPath 退出右栏的路径模式（胶囊上的 ×、切仓库）。

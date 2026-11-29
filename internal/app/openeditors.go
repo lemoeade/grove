@@ -126,5 +126,5 @@ func (a *App) ToggleOpenEditors() {
 // ToggleOpenEditorsFolded 收起 / 展开这一段（头一行的三角），按工作区记。
 func (a *App) ToggleOpenEditorsFolded() {
 	a.St.OpenEditorsFolded = !a.St.OpenEditorsFolded
-	a.SaveState()
+	a.MarkDirty()
 }

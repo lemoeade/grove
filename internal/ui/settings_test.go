@@ -47,7 +47,7 @@ func TestSettingsWindow(t *testing.T) {
 	}
 	saved := func() workspace.Settings {
 		t.Helper()
-		s, err := workspace.LoadState(stateDir)
+		s, err := uitest.LoadState(stateDir)
 		if err != nil {
 			t.Fatal(err)
 		}

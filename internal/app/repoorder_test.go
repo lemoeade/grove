@@ -81,7 +81,7 @@ func TestMoveRepo(t *testing.T) {
 	if after, _ := os.ReadFile(ws); string(after) != string(before) {
 		t.Error("挪添加的仓库改了工作区文件")
 	}
-	if st, _ := workspace.LoadState(stateDir); st.Sessions[ws] == nil || !slices.Equal(st.Sessions[ws].Added, []string{ry, rx}) {
+	if st, _ := loadState(stateDir); st.Sessions[ws] == nil || !slices.Equal(st.Sessions[ws].Added, []string{ry, rx}) {
 		t.Errorf("添加的仓库的顺序没进会话：%+v", st.Sessions[ws])
 	}
 	if a.CanMoveRepo(repo(rx), 5) || a.CanMoveRepo(repo(ry), 2) {

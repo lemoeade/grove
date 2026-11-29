@@ -61,7 +61,7 @@ func TestTaskPalette(t *testing.T) {
 	// 跑过的靠前（不真跑：只记历史），最近的在最前；存进 state.json
 	a.noteTask(a.Repos[1], a.Repos[1].Tasks[1]) // make check
 	a.noteTask(a.Repos[0], a.Repos[0].Tasks[1]) // pnpm run build
-	a.SaveState()
+	a.Flush()
 	a.Palette.Text = "!"
 	a.UpdatePalette()
 	if got := texts(); len(got) != 7 || got[0] != "alpha · pnpm run build | package.json" || got[1] != "beta · make check | Makefile" ||
@@ -73,7 +73,7 @@ func TestTaskPalette(t *testing.T) {
 	if got := texts(); len(got) < 2 || got[0] != "beta · make check | Makefile" {
 		t.Fatalf("!make 跑过的靠前：%q", got)
 	}
-	st, _ := workspace.LoadState(state)
+	st, _ := loadState(state)
 	if len(st.TaskHistory) != 2 || st.TaskHistory[0] != (workspace.TaskRun{Repo: a.Repos[0].Root, Cmd: "pnpm run build"}) {
 		t.Fatalf("state.json 里的任务历史：%+v", st.TaskHistory)
 	}

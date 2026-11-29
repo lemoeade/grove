@@ -563,7 +563,7 @@ func (a *App) ToggleProblems() {
 	} else {
 		a.St.BottomBar, a.BottomTab = true, BottomProblems
 	}
-	a.SaveState()
+	a.MarkDirty()
 }
 
 // dropProblems 是仓库移出了列表：它的问题拿掉。

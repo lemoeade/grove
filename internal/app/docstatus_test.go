@@ -5,7 +5,6 @@ import (
 
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/testutil"
-	"github.com/lemoeade/grove/internal/workspace"
 )
 
 // 状态栏选的语言、缩进记进会话（Tab.Lang / Tab.Indent），重开窗口和 ⇧⌘T 都放回；和设置一样的缩进不另记，
@@ -30,9 +29,9 @@ func TestDocLookSession(t *testing.T) {
 	if tab, _ := sessionTab(d); tab.Lang != "Python" || tab.Indent != "2" {
 		t.Fatalf("会话里记成 %+v", tab)
 	}
-	a.SaveState()
+	a.Flush()
 	a.Close()
-	st, err := workspace.LoadState(stateDir)
+	st, err := loadState(stateDir)
 	if err != nil {
 		t.Fatal(err)
 	}

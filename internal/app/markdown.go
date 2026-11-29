@@ -147,7 +147,7 @@ func canWrap(d *docs.Doc) bool { return d != nil && !d.Hex && (d.Buf != nil || d
 // ToggleStickyScroll 开关粘性滚动（view.stickyScroll；设置里存的是反面 noStickyScroll）。
 func (a *App) ToggleStickyScroll() {
 	a.St.Settings.NoStickyScroll = !a.St.Settings.NoStickyScroll
-	a.SaveState()
+	a.MarkDirty()
 }
 
 // ToggleWhitespace 在"只在选中的文字里"和"全部"之间切换空白字符的显示。
@@ -157,7 +157,7 @@ func (a *App) ToggleWhitespace() {
 	} else {
 		a.St.Settings.Whitespace = "all"
 	}
-	a.SaveState()
+	a.MarkDirty()
 }
 
 // EditorFont 是设置里的编辑器字体。

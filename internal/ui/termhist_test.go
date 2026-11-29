@@ -11,7 +11,6 @@ import (
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/testutil"
 	"github.com/lemoeade/grove/internal/uitest"
-	"github.com/lemoeade/grove/internal/workspace"
 )
 
 // 不开 termd 的回滚：关窗口时这一格的回滚写进 termhist（超过上限从一行的开头截，留最后的），会话里记着文件名；
@@ -31,8 +30,8 @@ func TestTermHistSaveRestore(t *testing.T) {
 	start := time.Now()
 	a.NoteTermDirs()
 	took := time.Since(start)
-	a.SaveState()
-	st, err := workspace.LoadState(state)
+	a.Flush()
+	st, err := uitest.LoadState(state)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,8 +74,8 @@ func TestTermHistSaveRestore(t *testing.T) {
 		t.Fatalf("读完应删掉文件：%v", err)
 	}
 	typeLine(t, tt, p, "echo again-$((1+2))", "again-3")
-	a.SaveState()
-	st, _ = workspace.LoadState(state)
+	a.Flush()
+	st, _ = uitest.LoadState(state)
 	if ts := st.Sessions[a.WsPath].Terms[r.Root]; ts != nil && ts.Tabs[0].Split != nil && ts.Tabs[0].Split.Hist != "" {
 		t.Fatalf("读回去之后会话里还记着回滚：%+v", ts.Tabs[0].Split)
 	}

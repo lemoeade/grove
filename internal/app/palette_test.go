@@ -15,7 +15,6 @@ import (
 	"github.com/lemoeade/grove/internal/outline"
 	"github.com/lemoeade/grove/internal/testutil"
 	"github.com/lemoeade/grove/internal/textenc"
-	"github.com/lemoeade/grove/internal/workspace"
 )
 
 // paletteRepos 建两个临时仓库：one 里 a.go（10 行）、x/util.go、internal/app/app.go；two 里 y/util.go、app.go。
@@ -123,7 +122,7 @@ func TestPaletteFiles(t *testing.T) {
 	if want := filepath.Join(two.Root, "y", "util.go"); len(a.St.Recent) != 1 || a.St.Recent[0] != want {
 		t.Fatalf("最近打开：%v", a.St.Recent)
 	}
-	if st, _ := workspace.LoadState(a.StateDir); !slices.Equal(st.Recent, a.St.Recent) {
+	if st, _ := loadState(a.StateDir); !slices.Equal(st.Recent, a.St.Recent) {
 		t.Errorf("最近打开没存进 state.json：%v", st.Recent)
 	}
 

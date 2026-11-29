@@ -154,7 +154,7 @@ func (a *App) commit(r *Repo, push bool) {
 func (a *App) noteCommitMsg(msg string) {
 	msgs := slices.DeleteFunc(slices.Clone(a.St.CommitMsgs), func(m string) bool { return m == msg })
 	a.St.CommitMsgs = append([]string{msg}, msgs[:min(len(msgs), MaxCommitMsgs-1)]...)
-	a.SaveState()
+	a.MarkDirty()
 }
 
 // StepCommitMsg 是提交框里按 ↑（dir 1，更早的）/ ↓（dir -1，更近的）翻到的信息：框里空着、或还是

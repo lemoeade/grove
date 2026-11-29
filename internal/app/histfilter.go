@@ -70,7 +70,7 @@ func (a *App) ReloadHistories() {
 // ToggleHistBranches 切换右栏历史的"所有分支"（本地、远程分支和标签），记进 state.json。
 func (a *App) ToggleHistBranches() {
 	a.St.HistBranches = !a.St.HistBranches
-	a.SaveState()
+	a.MarkDirty()
 	a.ReloadHistories()
 }
 
@@ -84,7 +84,7 @@ func (a *App) ToggleHistAgent() {
 // ToggleHistGraph 开关右栏历史的提交图，记进 state.json。图是读历史时就算好的，不用重读。
 func (a *App) ToggleHistGraph() {
 	a.St.HistNoGraph = !a.St.HistNoGraph
-	a.SaveState()
+	a.MarkDirty()
 }
 
 // HistGraph 是这个仓库的历史这会儿画不画提交图：开关开着，读的时候没有搜索词、也不是文件历史。
@@ -148,7 +148,7 @@ func (a *App) ShowFileHistory(r *Repo, rel string, dir bool) {
 	a.UseRepo(r)
 	r.Hist.Path, r.Hist.PathDir = rel, dir
 	a.St.HistAll, a.St.RightBar = false, true
-	a.SaveState()
+	a.MarkDirty()
 	a.LoadHistory(r, true)
 }
 

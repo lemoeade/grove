@@ -14,7 +14,6 @@ import (
 	"github.com/lemoeade/grove/internal/testutil"
 	"github.com/lemoeade/grove/internal/uitest"
 	"github.com/lemoeade/grove/internal/version"
-	"github.com/lemoeade/grove/internal/workspace"
 )
 
 // TestOpenArgs：外面交进来的路径（命令行、第二个实例、open -a、拖到 Dock）——文件开标签，
@@ -85,7 +84,7 @@ func TestOpenArgs(t *testing.T) {
 	if a.Current().Root != otherRoot || !slices.Contains(a.St.Added, otherRoot) {
 		t.Errorf("加完应该在 other、记进 added：%s %v", a.Current().Root, a.St.Added)
 	}
-	st, err := workspace.LoadState(stateDir)
+	st, err := uitest.LoadState(stateDir)
 	if s := st.Sessions[ws]; err != nil || s == nil || !slices.Contains(s.Added, otherRoot) {
 		t.Errorf("state.json 里这个工作区的会话没记 other：%+v %v", s, err)
 	}
@@ -152,7 +151,7 @@ func TestGreet(t *testing.T) {
 	if a.Toast != "" || !tt.HasText(welcome) {
 		t.Errorf("提示条上没有 %q：%q", welcome, tt.Texts())
 	}
-	if st, _ := workspace.LoadState(stateDir); st.AppVersion != "0.1.0" {
+	if st, _ := uitest.LoadState(stateDir); st.AppVersion != "0.1.0" {
 		t.Errorf("state.json 的 appVersion = %q", st.AppVersion)
 	}
 	a.Toast = ""

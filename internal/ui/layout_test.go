@@ -144,7 +144,7 @@ func TestStateMigrationUI(t *testing.T) {
 			if c.name == "面板表" && !uitest.Unified(a) {
 				t.Error("旧的统一视图设置丢了")
 			}
-			a.SaveState()
+			a.Flush()
 			data, err := os.ReadFile(path)
 			if err != nil {
 				t.Fatal(err)

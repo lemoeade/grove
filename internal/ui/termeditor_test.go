@@ -128,8 +128,8 @@ func TestTermInEditor(t *testing.T) {
 	p = ready(tab)
 	typeLine(t, tt, p, "echo keep-$((3*3))", "keep-9")
 	a.NoteTermDirs()
-	a.SaveState()
-	st, err := workspace.LoadState(state)
+	a.Flush()
+	st, err := uitest.LoadState(state)
 	if err != nil {
 		t.Fatal(err)
 	}

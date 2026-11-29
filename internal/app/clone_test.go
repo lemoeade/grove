@@ -11,7 +11,6 @@ import (
 	"github.com/lemoeade/grove/internal/askpass"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/testutil"
-	"github.com/lemoeade/grove/internal/workspace"
 )
 
 // 地址 → 目录名（git clone 不给目录名时用的那个）；会跑的命令里地址的密码换成 ***。
@@ -185,7 +184,7 @@ func TestCloneRuns(t *testing.T) {
 	if b, err := os.ReadFile(filepath.Join(dest, "a.txt")); err != nil || string(b) != "一\n" {
 		t.Fatalf("克隆下来的 a.txt：%q %v", b, err)
 	}
-	st, _ := workspace.LoadState(stateDir)
+	st, _ := loadState(stateDir)
 	if s := st.Sessions[ws]; !slices.ContainsFunc(s.Added, func(p string) bool { return git.SamePath(p, dest) }) || st.CloneDir != parent {
 		t.Errorf("state.json：added %v，cloneDir %q", s.Added, st.CloneDir)
 	}

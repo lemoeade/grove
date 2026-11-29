@@ -82,7 +82,7 @@ func TestSwitchWorkspace(t *testing.T) {
 	if !slices.Equal(a.St.RecentWs, []string{wsB, wsA}) || !slices.Equal(a.RecentWorkspaces(), []string{wsA}) {
 		t.Errorf("最近的工作区：%v / %v", a.St.RecentWs, a.RecentWorkspaces())
 	}
-	st, err := workspace.LoadState(stateDir)
+	st, err := loadState(stateDir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -148,12 +148,13 @@ func TestSwitchWorkspace(t *testing.T) {
 	if len(a.St.RecentWs) != 0 || a.RecentWorkspaces() != nil {
 		t.Errorf("清除后：%v", a.St.RecentWs)
 	}
-	if st, _ := workspace.LoadState(stateDir); len(st.RecentWs) != 0 {
+	if st, _ := loadState(stateDir); len(st.RecentWs) != 0 {
 		t.Errorf("清除后 state.json 里还有：%v", st.RecentWs)
 	}
 
 	// 没给工作区：开最近的
 	a.OpenWorkspace(wsB)
+	flushDir(stateDir)
 	b, err := New("", stateDir)
 	if err != nil || b.WsPath != wsB {
 		t.Errorf("没给工作区应开最近的乙：%v %v", b, err)
@@ -174,8 +175,8 @@ func TestLegacyAddedHidden(t *testing.T) {
 	if !slices.Equal(repoRoots(a), []string{ra.Root, rx.Root}) {
 		t.Fatalf("旧的 added / hidden 没用上：%v", repoRoots(a))
 	}
-	a.SaveState()
-	st, _ := workspace.LoadState(stateDir)
+	a.Flush()
+	st, _ := loadState(stateDir)
 	if s := st.Sessions[ws]; len(st.Added)+len(st.Hidden) != 0 || !slices.Equal(s.Added, []string{rx.Root}) || !slices.Equal(s.Hidden, []string{rb.Root}) {
 		t.Errorf("没挪进会话：顶层 %v %v，会话 %+v", st.Added, st.Hidden, s)
 	}
@@ -283,7 +284,7 @@ func TestStartEmpty(t *testing.T) {
 	if a.CanRun(Find("repo.add")) || !a.CanRun(Find("term.new")) || !a.CanRun(Find("file.openFolder")) {
 		t.Error("空工作区：添加仓库应是灰的，新建终端、打开文件夹不是")
 	}
-	st, _ := workspace.LoadState(stateDir)
+	st, _ := loadState(stateDir)
 	if len(st.RecentWs) != 0 || len(st.Sessions) != 0 || !slices.Equal(st.Added, []string{rx.Root}) {
 		t.Errorf("空工作区存的：recent=%v sessions=%v added=%v", st.RecentWs, st.Sessions, st.Added)
 	}
@@ -293,15 +294,15 @@ func TestStartEmpty(t *testing.T) {
 		t.Fatalf("打开目录应换过去：confirm=%v ws=%q repos=%v", a.Confirm, a.WsPath, repoRoots(a))
 	}
 	wait("仓库读完", func() bool { return idle(a.Repos[0])() && idle(a.Repos[1])() })
-	a.SaveState()
-	st, _ = workspace.LoadState(stateDir)
+	a.Flush()
+	st, _ = loadState(stateDir)
 	if s := st.Sessions[ra.Root]; len(st.Added) != 0 || s == nil || !slices.Equal(s.Added, []string{rx.Root}) || !slices.Equal(st.RecentWs, []string{ra.Root}) {
 		t.Errorf("换过去以后：顶层 %v，会话 %+v，最近 %v", st.Added, s, st.RecentWs)
 	}
 
 	gone := filepath.Join(t.TempDir(), "没有了")
 	stateDir = t.TempDir()
-	if err := workspace.SaveState(stateDir, workspace.State{RecentWs: []string{gone}}); err != nil {
+	if err := workspace.SaveState(stateDir, workspace.State{Shared: &workspace.Shared{RecentWs: []string{gone}}}); err != nil {
 		t.Fatal(err)
 	}
 	b, _ := newTestAppIn(t, "", stateDir)
@@ -349,8 +350,8 @@ func TestPanelsPerWorkspace(t *testing.T) {
 		t.Fatalf("回到乙不是乙的：zen=%v %+v", a.Zen, p)
 	}
 	wait("乙的状态", func() bool { return idle(a.Repos[0])() })
-	a.SaveState()
-	st, err := workspace.LoadState(stateDir)
+	a.Flush()
+	st, err := loadState(stateDir)
 	if err != nil {
 		t.Fatal(err)
 	}

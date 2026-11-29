@@ -182,7 +182,7 @@ func TestHistoryAllRepos(t *testing.T) {
 	if !a.St.HistAll {
 		t.Error("没切到所有仓库")
 	}
-	if st, err := workspace.LoadState(stateDir); err != nil || !st.HistAll {
+	if st, err := uitest.LoadState(stateDir); err != nil || !st.HistAll {
 		t.Errorf("state.json 没记下所有仓库 (%v)", err)
 	}
 	// 从新到旧交错；行标签是"仓库名 提交标题"，胶囊上是仓库名
@@ -243,7 +243,7 @@ func TestHistoryAllRepos(t *testing.T) {
 	// 再点"所有仓库"关掉：只剩 beta 自己的
 	mustClickRow(t, tt, "所有仓库")
 	wait("beta 的历史", func() bool { return tt.HasText("beta 2") && !tt.HasText("alpha 3") })
-	if st, _ := workspace.LoadState(stateDir); st.HistAll {
+	if st, _ := uitest.LoadState(stateDir); st.HistAll {
 		t.Error("state.json 没记下切回当前仓库")
 	}
 }

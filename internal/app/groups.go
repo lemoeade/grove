@@ -246,7 +246,7 @@ func (a *App) collapse(g *Group) {
 		a.swapTo(s.first())
 		a.FocusDoc = true
 	}
-	a.SaveState()
+	a.MarkDirty()
 }
 
 // MoveDocTo 把标签 d 搬到组 g 的第 at 个（at < 0 放最后）：键盘跟过去，d 成了那组的当前标签、固定下来
@@ -274,7 +274,7 @@ func (a *App) MoveDocTo(d *docs.Doc, g *Group, at int) {
 	a.FocusDoc = true
 	a.visit(d.Key())
 	a.syncChangeSel()
-	a.SaveState()
+	a.MarkDirty()
 }
 
 // DropOnTab 是把标签 v 拖到标签 over 上松开：同一组里换到 over 的位置（当前标签不变），
@@ -296,7 +296,7 @@ func (a *App) DropOnTab(v, over *docs.Doc) {
 	i, j := slices.Index(ds, v), slices.Index(ds, over)
 	ds = slices.Insert(slices.Delete(ds, i, i+1), j, v)
 	a.setGroupDocs(g, ds, slices.Index(ds, cur))
-	a.SaveState()
+	a.MarkDirty()
 }
 
 // roomFor 是这组分不分得开：左右分要两倍 MinGroupW 宽，上下分要两倍 MinGroupH 高。
@@ -439,7 +439,7 @@ func (a *App) MergeGroups() {
 	}
 	a.Ed = &EdNode{G: a.Grp}
 	a.Docs, a.DocSel = all, slices.Index(all, cur)
-	a.SaveState()
+	a.MarkDirty()
 }
 
 // leaf 是组 g 所在的叶子，没有为 nil。

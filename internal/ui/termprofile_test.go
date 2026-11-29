@@ -43,7 +43,7 @@ func TestTermProfileUI(t *testing.T) {
 	if got.Name != want.Name || got.Shell != want.Shell || !slices.Equal(got.Args, want.Args) || !slices.Equal(got.Env, want.Env) {
 		t.Fatalf("填好的配置 %+v", got)
 	}
-	if saved, err := workspace.LoadState(state); err != nil || len(saved.Settings.TermProfiles) != 1 || saved.Settings.TermProfiles[0].Name != "sh-i" {
+	if saved, err := uitest.LoadState(state); err != nil || len(saved.Settings.TermProfiles) != 1 || saved.Settings.TermProfiles[0].Name != "sh-i" {
 		t.Fatalf("没存进 state.json：%v %+v", err, saved.Settings.TermProfiles)
 	}
 	if st.HasText("名字和命令都填了才用") {

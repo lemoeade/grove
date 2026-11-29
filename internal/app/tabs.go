@@ -526,7 +526,7 @@ func (a *App) ReopenWithEncoding(d *docs.Doc, enc textenc.Encoding) {
 	reopen := func() {
 		d.ForcedEnc = enc
 		a.readDoc(d, true)
-		a.SaveState()
+		a.MarkDirty()
 	}
 	if !d.Modified() {
 		reopen()
@@ -702,7 +702,7 @@ func (a *App) MoveDoc(from, to int) {
 	d := a.Docs[from]
 	a.Docs = slices.Insert(slices.Delete(a.Docs, from, from+1), to, d)
 	a.DocSel = slices.Index(a.Docs, cur)
-	a.SaveState()
+	a.MarkDirty()
 }
 
 // CanReopen 是有没有关掉的标签可以重新打开。
@@ -763,14 +763,14 @@ func (a *App) ChooseFiles() {
 // ToggleLayout 在并排和统一 diff 之间切换（⌥⌘L），所有 Diff 标签都跟着。
 func (a *App) ToggleLayout() {
 	a.St.Unified = !a.St.Unified
-	a.SaveState()
+	a.MarkDirty()
 }
 
 // ToggleDiffTrim 开、关 diff 的“忽略行首行尾空白”（只改了缩进、行尾空格的行不算改动），所有 Diff 标签都跟着。
 // 只有 Grove 自己画的 Diff（ged）认；暂存、丢弃按看到的改动走，藏起来的空白改动留在工作区里。
 func (a *App) ToggleDiffTrim() {
 	a.St.DiffTrim = !a.St.DiffTrim
-	a.SaveState()
+	a.MarkDirty()
 }
 
 // ToggleScope 在"只看改动附近"和"全文"之间切换（⌥⌘F），所有 Diff 标签都跟着，光标所在那块改动留在视图里。
@@ -787,7 +787,7 @@ func (a *App) ToggleScope() {
 		}
 		d.ToHunk = true // 展开 / 收起后滚动位置不跟着改动走：让界面把光标所在那块滚回来
 	}
-	a.SaveState()
+	a.MarkDirty()
 }
 
 // GoneNote 是 Diff 标签那项改动已经不在了（暂存、提交或丢弃之后）时的说明。
@@ -894,14 +894,14 @@ func (a *App) ShowSidebar(mode string) {
 		return
 	}
 	a.St.Sidebar, a.St.SidebarMode = true, mode
-	a.SaveState()
+	a.MarkDirty()
 }
 
 // ToggleSidebarMode 是 ⇧⌘E / ⇧⌘G：侧栏已经开在这个模式就关上，否则打开并切过去（⇧⌘F 总是打开搜索页、焦点给搜索框）。
 func (a *App) ToggleSidebarMode(mode string) {
 	if a.St.Sidebar && a.St.SidebarMode == mode {
 		a.St.Sidebar = false
-		a.SaveState()
+		a.MarkDirty()
 		return
 	}
 	a.ShowSidebar(mode)
@@ -918,5 +918,5 @@ func (a *App) ToggleArea(area *bool) {
 			a.EnsureHistory(r)
 		}
 	}
-	a.SaveState()
+	a.MarkDirty()
 }

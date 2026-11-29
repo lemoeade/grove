@@ -52,7 +52,7 @@ func TestSettingsApplyAndPersist(t *testing.T) {
 		t.Fatalf("app.settings 没打开设置窗口（%d）", opened)
 	}
 
-	st, err := workspace.LoadState(stateDir)
+	st, err := loadState(stateDir)
 	if err != nil {
 		t.Fatal(err)
 	}

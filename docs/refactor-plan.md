@@ -342,7 +342,10 @@ cost, big-file timings), which need an idle machine and a real workspace.
 counters `lsps.gen` / `Search.gen` became `wsScope(a).Alive()` checks; `gen-fields` (now: integer gen/seq fields that
 something increments) is 0. Version stamps that are not invalidation counters were named for what they are
 (`Problems.Ver`, `Doc.ProbVer`; pane IDs are `Window.lastPane`). Still open in phase 2: moving `Spawn` sites that report
-back onto `Go` / `Do` with a scope, `MarkDirty` / `Flush` and splitting `St` by lifetime. Package-level seams (clipboard, image fetch, termd start,
+back onto `Go` / `Do` with a scope, splitting the rest of `St` (layout → `Window`, session → `Workspace`). `SaveState` became `MarkDirty` (one coalesced
+`Flush` per frame through `a.Update`) plus explicit `Flush` on window close, workspace switch, abandoned quit and in tests;
+the process-wide part of `St` is `workspace.Shared`, embedded as a pointer that every window shares (`syncShared` is
+gone; on-disk format unchanged). Package-level seams (clipboard, image fetch, termd start,
 LSP options / memory sampling / orphan cleanup, update hooks) and tunables (timeouts, delays, caps, `LSPSpecs`,
 `LsFiles`) are fields of `app.Process`; each window holds a copy
 (`Window.Proc`) and tests start from `app.System.Offline()`.

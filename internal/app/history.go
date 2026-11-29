@@ -536,7 +536,7 @@ func (a *App) SetHistAll(all bool) {
 	}
 	a.St.HistAll = all
 	a.ClearLocalPath()
-	a.SaveState()
+	a.MarkDirty()
 	if all { // "所有仓库"不按文件筛
 		for _, r := range a.Repos {
 			a.ClearFileHistory(r)

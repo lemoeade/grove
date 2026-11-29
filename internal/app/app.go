@@ -180,6 +180,7 @@ type Window struct {
 	Rend         *render.Renderer
 	RenderOpen   func() (render.Backend, error)
 	StateDir     string                                         // state.json 在这里；空则不保存
+	saveQueued   bool                                           // MarkDirty 排了一次 Flush 还没跑
 	OutList      ui.ListState                                   // 底栏的输出，跟着最新一条
 	Trash        func(path string) error                        // 移到废纸篓；默认 mygo.Shell.TrashItem，测试里换掉
 	InFinder     func(path string)                              // 在访达里显示；默认 mygo.Shell.ShowItemInFolder，测试里换掉
@@ -431,8 +432,12 @@ func newWindow() *Window {
 	return w
 }
 
-// Blank 是没有工作区、没有窗口的 App，字段都是零值（只要设置、命令表、主题的测试用）。
-func Blank() *App { return &App{Window: newWindow(), Workspace: newWorkspace()} }
+// Blank 是没有工作区、没有窗口的 App，字段都是零值（St.Shared 是空的一份；只要设置、命令表、主题的测试用）。
+func Blank() *App {
+	a := &App{Window: newWindow(), Workspace: newWorkspace()}
+	a.St.Shared = &workspace.Shared{}
+	return a
+}
 
 // newWorkspace 是一个零值的 Workspace，带着自己的 ctx。
 func newWorkspace() *Workspace {
@@ -528,15 +533,35 @@ func (a *App) Close() {
 // WsName 是工作区的名字：工作区文件去掉 .code-workspace，目录就是目录名。
 func (a *App) WsName() string { return wsName(a.WsPath) }
 
-// SaveState 把布局、设置、几张最近的表和这个工作区现在的会话（标签、展开状态、仓库增删）写进 state.json。
+// MarkDirty 记下 state.json 要重写：同一帧里改多少次只存一次（排进 a.Update，主线程下一轮跑到时 Flush）。
+// 关窗口、退出、换工作区和要读 state.json 的测试直接调 Flush。
+func (a *App) MarkDirty() {
+	if a.StateDir == "" || a.saveQueued {
+		return
+	}
+	if a.Update == nil {
+		a.Flush()
+		return
+	}
+	a.saveQueued = true
+	a.Update(func() {
+		if a.saveQueued {
+			a.Flush()
+		}
+	})
+}
+
+// Flush 马上把布局、设置、几张最近的表和这个工作区现在的会话（标签、展开状态、仓库增删）写进 state.json，
+// 排着的 MarkDirty 就不用再存了。
 // 几个窗口共用一个 Store：别的工作区的会话留着，开着的窗口记进 windows；最近的工作区 / 文件、提交信息历史、设置
-// 存完抄给别的窗口（syncShared），所以存的这个窗口手里的就是最新的。布局（三栏开关和大小、diff 视图……）
+// 在 St.Shared 里，各窗口指着同一份，谁存都是最新的。布局（三栏开关和大小、diff 视图……）
 // 也记进会话（按工作区），顶层的照写，是最近存的那个窗口的。
-func (a *App) SaveState() {
+func (a *App) Flush() {
+	a.saveQueued = false
 	if a.StateDir == "" {
 		return
 	}
-	changed, err := a.store().Save(func(st *workspace.State) {
+	_, err := a.store().Save(func(st *workspace.State) {
 		n := a.St.Clone()
 		if a.Zen { // 禅模式不持久：记的是进之前的三个面板
 			n.Sidebar, n.RightBar, n.BottomBar = a.zenWas[0], a.zenWas[1], a.zenWas[2]
@@ -556,9 +581,6 @@ func (a *App) SaveState() {
 	})
 	if err != nil {
 		log.Printf("写 %s: %v", workspace.StateFile, err)
-	}
-	if changed && a.Windows != nil {
-		a.Windows.syncShared(a)
 	}
 }
 

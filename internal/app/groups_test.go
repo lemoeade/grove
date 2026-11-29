@@ -201,11 +201,11 @@ func TestEditorLayoutRoundTrip(t *testing.T) {
 		t.Fatalf("分好的：%q", got)
 	}
 	a.FocusGroup(a.Groups()[1])
-	a.SaveState()
+	a.Flush()
 	a.Close()
 
 	// Diff 标签也记，是右上那组的第二个、当前的
-	st, err := workspace.LoadState(state)
+	st, err := loadState(state)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -232,7 +232,7 @@ func TestEditorLayoutRoundTrip(t *testing.T) {
 
 	// u.txt 没了：右上那组不要，右边只剩 a.txt 那组（先关掉 Diff，那组只剩 u.txt）
 	b.RemoveDoc(b.CurrentDoc())
-	b.SaveState()
+	b.Flush()
 	b.Close()
 	testutil.GitOut(t, root, "clean", "-fq", "u.txt")
 	c, wait := newTestAppIn(t, ws, state)
@@ -245,7 +245,7 @@ func TestEditorLayoutRoundTrip(t *testing.T) {
 
 	// 合并成一组再存：不写 layout；老会话没有 layout：一组
 	c.MergeGroups()
-	c.SaveState()
+	c.Flush()
 	if st := c.session(); st.Layout != nil {
 		t.Fatalf("一组也写了 layout：%+v", st.Layout)
 	}

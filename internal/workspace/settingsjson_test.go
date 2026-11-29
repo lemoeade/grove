@@ -87,7 +87,7 @@ func TestSettingsJSON(t *testing.T) {
 	if got, ignored, err := ReadSettingsFile([]byte(`{"settings": {"softWrap": true, "zoom": 150}}`)); err != nil || got.Wrap != "all" || len(ignored) != 0 {
 		t.Fatalf("老版本的 softWrap：%+v 忽略 %v（%v）", got, ignored, err)
 	}
-	state, _ := json.Marshal(State{Version: 3, RecentWs: []string{"/x"}, Settings: Settings{PullMode: "rebase", TermDock: "right"}})
+	state, _ := json.Marshal(State{Version: 3, Shared: &Shared{RecentWs: []string{"/x"}, Settings: Settings{PullMode: "rebase", TermDock: "right"}}})
 	if got, ignored, err = ReadSettingsFile(state); err != nil || got.PullMode != "rebase" || got.TermDock != "right" || len(ignored) != 0 {
 		t.Fatalf("读整份 state.json：%+v 忽略 %v（%v）", got, ignored, err)
 	}

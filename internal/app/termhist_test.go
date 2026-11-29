@@ -32,10 +32,10 @@ func TestTermSplitRoundTrip(t *testing.T) {
 	low.Dir = filepath.Join(root, "src")
 	tab.Root.Ratio = 0.3
 	tab.Root.B.Ratio = 0.6
-	a.SaveState()
+	a.Flush()
 	a.Close()
 
-	st, err := workspace.LoadState(state)
+	st, err := loadState(state)
 	if err != nil {
 		t.Fatal(err)
 	}

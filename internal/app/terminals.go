@@ -550,7 +550,7 @@ func (a *App) NewTerminalProfile(r *Repo, dir, profile string) {
 	a.addTermTab(r, at, "", dir).Root.Pane.Profile = profile
 	r.TermSel = at
 	a.showTerm(r)
-	a.SaveState()
+	a.MarkDirty()
 }
 
 // SelectTermTab 切到仓库的第 i 个终端标签。
@@ -561,7 +561,7 @@ func (a *App) SelectTermTab(r *Repo, i int) {
 	r.TermSel = i
 	a.BottomTab = BottomTerminal
 	a.focusBottom()
-	a.SaveState()
+	a.MarkDirty()
 }
 
 // StepTermTab 切到当前仓库的下一个（d = 1）/ 上一个（d = -1）终端标签，到头了绕回来。
@@ -582,7 +582,7 @@ func (a *App) MoveTermTab(r *Repo, from, to int) {
 	t := r.Terms[from]
 	r.Terms = slices.Insert(slices.Delete(r.Terms, from, from+1), to, t)
 	r.TermSel = to
-	a.SaveState()
+	a.MarkDirty()
 }
 
 // SplitTerm 把当前终端标签里有键盘的那一格分成两半（row 为左右，否则上下），新的一格在右 / 下，
@@ -701,7 +701,7 @@ func (a *App) dropPane(r *Repo, tab *TermTab, p *TermPane) {
 	}
 	a.syncTermDoc(r, tab) // 默认名跟着第一格的终端配置
 	a.FocusTermTab(tab)
-	a.SaveState()
+	a.MarkDirty()
 }
 
 // closeTab 关掉终端标签（不问）：底栏的 dropTab，编辑器区的连它的标签一起关。
@@ -725,7 +725,7 @@ func (a *App) dropTab(r *Repo, i int) {
 		a.Rename = TermRename{}
 	}
 	a.FocusTerm, a.FocusTab = len(r.Terms) > 0, nil
-	a.SaveState()
+	a.MarkDirty()
 }
 
 // killPane 关掉一格（关格、关标签、移除仓库）：shell 结束，后台的会话也关掉（还没接上的按 sid 关）。
@@ -835,7 +835,7 @@ func (a *App) RenameTerm(r *Repo, tab *TermTab, name string) {
 		tab.Name = name
 	}
 	a.syncTermDoc(r, tab)
-	a.SaveState()
+	a.MarkDirty()
 }
 
 // ClearTerm 是 ⌘K（焦点在终端里）：清掉有键盘的那一格的屏幕和回滚，提示符留着；全屏程序里不清。
@@ -1141,7 +1141,7 @@ func (a *App) noteTermDirsLater() {
 				}
 			}
 			if changed {
-				a.SaveState()
+				a.MarkDirty()
 			}
 		})
 	})

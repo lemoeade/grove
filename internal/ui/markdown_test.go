@@ -17,7 +17,6 @@ import (
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/testutil"
 	"github.com/lemoeade/grove/internal/uitest"
-	"github.com/lemoeade/grove/internal/workspace"
 )
 
 // 临时仓库里的 Markdown：⇧⌘V 切到预览，表格和本地图片显示出来；点链接——网址交给系统浏览器（测试里换掉）、
@@ -130,8 +129,8 @@ func TestMarkdownPreview(t *testing.T) {
 	})
 
 	// 预览状态随会话保存；⇧⌘V 回到源码，焦点给编辑器
-	a.SaveState()
-	st, err := workspace.LoadState(stateDir)
+	a.Flush()
+	st, err := uitest.LoadState(stateDir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -221,7 +220,7 @@ func TestEditorDisplayOptions(t *testing.T) {
 	if d.St.Whitespace != editor.WhitespaceAll {
 		t.Fatalf("空白字符 %v", d.St.Whitespace)
 	}
-	st, err := workspace.LoadState(stateDir)
+	st, err := uitest.LoadState(stateDir)
 	if err != nil {
 		t.Fatal(err)
 	}

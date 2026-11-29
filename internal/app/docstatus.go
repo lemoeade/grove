@@ -41,7 +41,7 @@ func (a *App) SetDocLang(d *docs.Doc, name string) {
 	d.SetLang(name)
 	if d.Kind == docs.File {
 		a.relink(d)
-		a.SaveState()
+		a.MarkDirty()
 	}
 }
 
@@ -56,7 +56,7 @@ func (a *App) SetDocIndent(d *docs.Doc, indent string) {
 		d.Indent = indent
 	}
 	a.relink(d)
-	a.SaveState()
+	a.MarkDirty()
 }
 
 // ConvertIndent 把 d 每行开头的缩进按现在的宽度换成空格或 Tab（一步撤销），之后这个文件的缩进也跟着换。

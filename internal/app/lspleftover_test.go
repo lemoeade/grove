@@ -20,7 +20,7 @@ func TestLSPLeftoverPyright(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, workspace.StateFile), []byte(data), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	st, err := workspace.LoadState(dir)
+	st, err := loadState(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,7 +58,7 @@ func TestLSPLeftoverRuff(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, workspace.StateFile), []byte(data), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	st, err := workspace.LoadState(dir)
+	st, err := loadState(dir)
 	if err != nil {
 		t.Fatal(err)
 	}

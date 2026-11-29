@@ -45,7 +45,7 @@ func TestZen(t *testing.T) {
 		t.Errorf("编辑器组没居中：标签在 x=%v（进之前 %v）", x, before)
 	}
 	// 存下来的是进之前的
-	a.SaveState()
+	a.Flush()
 	var saved workspace.State
 	data, _ := os.ReadFile(filepath.Join(stateDir, workspace.StateFile))
 	if err := json.Unmarshal(data, &saved); err != nil || !saved.Sidebar || saved.RightBar || !saved.BottomBar {

@@ -708,7 +708,7 @@ func (a *App) noteRecent(d *docs.Doc) {
 	}
 	rs = slices.Insert(rs, 0, d.Abs)
 	a.St.Recent = rs[:min(len(rs), maxRecent)]
-	a.SaveState()
+	a.MarkDirty()
 }
 
 // RunCommand 在仓库 r 里跑一条用户敲的 git 命令（命令面板的 ">git "，git 可省）：排进仓库的队列（queue.go），

@@ -212,7 +212,7 @@ func (a *App) ShowInHistory(r *Repo, hash string) {
 	a.UseRepo(r)
 	if a.St.HistAll || !a.St.RightBar {
 		a.St.HistAll, a.St.RightBar = false, true
-		a.SaveState()
+		a.MarkDirty()
 	}
 	h := &r.Hist
 	h.want, h.wantLeft = hash, blameMaxHistPages

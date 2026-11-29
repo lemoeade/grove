@@ -267,4 +267,16 @@ writes version 5.
 #### Shared by several windows
 
 All windows share one state.json, each saving its session through `workspace.Store`. Nothing is written when the content hasn't
-changed (`Store.Save` compares with the bytes it last wrote).
+changed (`Store.Save` compares with the bytes it last wrote). The process-wide part of `State` (`appVersion`, `recentWs`,
+`recent`, `commitMsgs`, `searchHistory`, `taskHistory`, `settings`) is the embedded `*workspace.Shared`; on disk it is still
+flat at the top level, and in memory all windows point at one copy.
+
+#### When it is written
+
+Changes call `a.MarkDirty()`, which queues one `Flush` through `a.Update`: however many changes a frame makes, state.json is
+written once, on the main thread, before the next frame. `Flush` writes immediately and is called where the state must be on
+disk now: closing a window (`Windows.Closed`), switching workspaces (`switchTo`, before the old session's key goes away), a
+quit that was given up (`leaveDropped`), and before the terminal history cleanup reads other windows' sessions. Tests that
+read state.json or reopen the same state directory go through `loadState` / `uitest.LoadState` and `newTestAppIn` /
+`uitest.Start`, which flush the test's live Apps for that directory first; a test that calls `app.New` itself calls
+`a.Flush()` before it.

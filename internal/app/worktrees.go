@@ -238,7 +238,7 @@ func (a *App) ToggleWorktrees(r *Repo) {
 		a.loadWtInfo(r) // 收着时没盯着，上次算的可能过时了
 	}
 	a.syncWtWatch(r)
-	a.SaveState()
+	a.MarkDirty()
 }
 
 // RefreshWorktrees 重读仓库的工作树列表和（块展开着时）每条的状态："刷新工作树"。
@@ -362,7 +362,7 @@ func (a *App) ShowRefHistory(r *Repo, kind RefKind, rev, name string) {
 	h.RefKind, h.Ref, h.RefName, h.RefPath = kind, rev, name, ""
 	h.Sel, h.PrevSel = -1, -1
 	a.St.HistAll, a.St.RightBar = false, true
-	a.SaveState()
+	a.MarkDirty()
 	a.LoadHistory(r, true)
 }
 

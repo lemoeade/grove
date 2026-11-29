@@ -4,7 +4,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -22,13 +24,52 @@ func newTestApp(t *testing.T, ws string) (*App, func(what string, cond func() bo
 	return newTestAppIn(t, ws, t.TempDir())
 }
 
+// liveApps 是测试建的、还没收掉的 App：重开同一个 stateDir、读 state.json 之前先把它们排着的存盘做掉
+// （真窗口是关窗口 / 退出时 Flush）。
+var liveApps struct {
+	sync.Mutex
+	l []*App
+}
+
+// flushDir 把 state.json 写在 dir 的测试 App 排着的存盘马上做掉。
+func flushDir(dir string) {
+	liveApps.Lock()
+	l := slices.Clone(liveApps.l)
+	liveApps.Unlock()
+	for _, a := range l {
+		if a.StateDir == dir {
+			a.Flush()
+		}
+	}
+}
+
+// track 把 a 记进 liveApps，测试完了去掉。
+func track(t *testing.T, a *App) {
+	liveApps.Lock()
+	liveApps.l = append(liveApps.l, a)
+	liveApps.Unlock()
+	t.Cleanup(func() {
+		liveApps.Lock()
+		liveApps.l = slices.DeleteFunc(liveApps.l, func(x *App) bool { return x == a })
+		liveApps.Unlock()
+	})
+}
+
+// loadState 先 flushDir 再读 dir 里的 state.json。
+func loadState(dir string) (workspace.State, error) {
+	flushDir(dir)
+	return workspace.LoadState(dir)
+}
+
 // newTestAppIn 同 newTestApp，state.json 放在 stateDir。
 func newTestAppIn(t *testing.T, ws, stateDir string) (*App, func(what string, cond func() bool)) {
 	t.Helper()
+	flushDir(stateDir)
 	a, err := New(ws, stateDir)
 	if err != nil {
 		t.Fatal(err)
 	}
+	track(t, a)
 	q := testutil.NewQueue()
 	a.Update = q.Post
 	wait := func(what string, cond func() bool) {
@@ -417,7 +458,7 @@ func TestAreasAndState(t *testing.T) {
 	if !a.St.Sidebar || a.St.SidebarMode != workspace.ModeFiles {
 		t.Fatal("⇧⌘E 没打开文件侧栏")
 	}
-	got, err := workspace.LoadState(a.StateDir)
+	got, err := loadState(a.StateDir)
 	if err != nil || got.Sidebar != a.St.Sidebar || got.BottomBar != a.St.BottomBar || got.SidebarMode != workspace.ModeFiles {
 		t.Fatalf("state.json 没跟上：%+v %v", got, err)
 	}
@@ -443,7 +484,7 @@ func TestStateMigration(t *testing.T) {
 	if len(a.St.Settings.LangServers) != 0 || a.St.Settings.LSPIdle != 0 || len(a.LSPServers()) == 0 || a.LSPOn(langserver.Gopls) {
 		t.Fatalf("旧文件的语言服务器设置 %+v %d", a.St.Settings.LangServers, a.St.Settings.LSPIdle)
 	}
-	a.SaveState()
+	a.Flush()
 	data, _ := os.ReadFile(filepath.Join(dir, workspace.StateFile))
 	// 会话里的 "panels" 是新布局（Session.Panels）；旧的是顶层那个按面板名记的 map，不该再有
 	if strings.Contains(string(data), "languageServer") {

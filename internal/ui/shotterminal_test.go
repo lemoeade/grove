@@ -112,7 +112,7 @@ func TestScreenshotTasksProfiles(t *testing.T) {
 	}
 
 	a.NoteTermDirs()
-	a.SaveState()
+	a.Flush()
 	a.Close()
 	a, tt, wait = termUI(t, ws, stateDir)
 	a.Start()

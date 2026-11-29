@@ -286,7 +286,7 @@ func (a *App) cloneDone(cl *Clone, out string, err error) {
 		a.Log(nil, cmd, logText(out, nil), false)
 		a.St.CloneDir = cl.Parent
 		if a.WsPath == "" { // 空工作区没有可以加进去的工作区：把克隆下来的当工作区打开
-			a.SaveState()
+			a.MarkDirty()
 			a.OpenWorkspace(cl.Dest)
 		} else if err := a.AddRepoDir(cl.Dest); err != nil {
 			a.Fail(i18n.T("克隆好了，加进列表失败"), err)

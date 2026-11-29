@@ -45,11 +45,11 @@ func TestSessionRestore(t *testing.T) {
 	r1.Expanded, r2.Expanded = false, true
 	r2.Files.SetOpen("docs", true)
 	a.St.Recent = []string{"/x/last.go"}
-	a.SaveState()
+	a.Flush()
 	a.Close()
 	os.Remove(filepath.Join(root, "u.txt"))
 
-	st, err := workspace.LoadState(stateDir)
+	st, err := loadState(stateDir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -145,10 +145,10 @@ func TestSessionGitTabs(t *testing.T) {
 	for _, d := range []*docs.Doc{ver, inCommit, rng, unstaged, goneVer} {
 		keys[d.Key()] = true
 	}
-	a.SaveState()
+	a.Flush()
 	a.Close()
 
-	st, err := workspace.LoadState(stateDir)
+	st, err := loadState(stateDir)
 	if err != nil {
 		t.Fatal(err)
 	}

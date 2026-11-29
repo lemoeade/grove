@@ -263,6 +263,7 @@ func TestHistoryGraph(t *testing.T) {
 	if !a.St.HistNoGraph || a.HistGraph(r) || histGraphW(a, r) != 0 {
 		t.Fatal("点了提交图开关没关掉")
 	}
+	a.Flush()
 	b, err := app.New(ws, stateDir)
 	if err != nil {
 		t.Fatal(err)

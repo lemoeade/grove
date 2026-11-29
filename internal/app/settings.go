@@ -40,7 +40,7 @@ func (a *App) SettingsChanged() {
 		o.syncSettingsDocs()
 		o.lspCheckSettings() // 语言服务器的开关、命令、空闲时长（lsp.go）
 	}
-	a.SaveState()
+	a.MarkDirty()
 	for _, o := range a.peers() {
 		o.Update(func() {})
 	}
@@ -166,7 +166,7 @@ func (a *App) commitArgs(msg string) []string {
 
 // OnBlur 在窗口切走时调：存标签和展开状态，自动保存是"切走时"就保存改过的文件。
 func (a *App) OnBlur() {
-	a.SaveState()
+	a.MarkDirty()
 	a.noteTermDirsLater()
 	if a.St.Settings.AutoSave == "blur" {
 		for _, d := range a.AllDocs() {

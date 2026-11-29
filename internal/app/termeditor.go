@@ -21,7 +21,7 @@ func (a *App) NewEditorTerminal(r *Repo) {
 	r.EdTerms = append(r.EdTerms, tab)
 	a.addDoc(docs.NewTerm(r.Root, tab.Num, r.TermLabel(tab)), true)
 	a.FocusTermTab(tab)
-	a.SaveState()
+	a.MarkDirty()
 }
 
 // MoveTermToEditor 把底栏的终端标签挪到编辑器区（底栏标签的右键菜单）：shell 不重启，键盘给它。
@@ -41,7 +41,7 @@ func (a *App) MoveTermToEditor(r *Repo, tab *TermTab) {
 	r.EdTerms = append(r.EdTerms, tab)
 	a.addDoc(docs.NewTerm(r.Root, tab.Num, r.TermLabel(tab)), true)
 	a.FocusTermTab(tab)
-	a.SaveState()
+	a.MarkDirty()
 }
 
 // MoveTermToBottom 把编辑器区的终端标签 d 挪回底栏（标签的右键菜单、工具栏）：排在底栏最后、切过去，shell 不重启。
@@ -59,7 +59,7 @@ func (a *App) MoveTermToBottom(d *docs.Doc) {
 	r.Terms = append(r.Terms, tab)
 	r.TermSel = len(r.Terms) - 1
 	a.showTerm(r)
-	a.SaveState()
+	a.MarkDirty()
 }
 
 // TermTabOf 是编辑器区终端标签 d 的仓库和终端标签；d 不是终端标签、对不上（仓库移除了、终端关了）为 nil。
@@ -130,7 +130,7 @@ func (a *App) killEdTab(r *Repo, tab *TermTab) {
 	if a.FocusTab == tab {
 		a.FocusTerm, a.FocusTab = false, nil
 	}
-	a.SaveState()
+	a.MarkDirty()
 }
 
 // termBusy 是编辑器区的终端标签 d 里有格前台在跑命令（一起关好几个标签时留着它，不问）。

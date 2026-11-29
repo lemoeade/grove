@@ -43,11 +43,16 @@ func (s *Store) Save(fn func(st *State)) (changed bool, err error) {
 	return true, nil
 }
 
-// Clone 是 st 的拷贝：表都是新的，改了不影响 st；会话本身是共用的（会话存了就不再改，换成新的）。
+// Clone 是 st 的拷贝：Shared 和表都是新的，改了不影响 st；会话本身是共用的（会话存了就不再改，换成新的）。
 func (st State) Clone() State {
 	st.Added, st.Hidden = slices.Clone(st.Added), slices.Clone(st.Hidden)
-	st.RecentWs, st.Recent, st.CommitMsgs = slices.Clone(st.RecentWs), slices.Clone(st.Recent), slices.Clone(st.CommitMsgs)
-	st.SearchHistory, st.TaskHistory = slices.Clone(st.SearchHistory), slices.Clone(st.TaskHistory)
+	sh := Shared{}
+	if st.Shared != nil {
+		sh = *st.Shared
+	}
+	sh.RecentWs, sh.Recent, sh.CommitMsgs = slices.Clone(sh.RecentWs), slices.Clone(sh.Recent), slices.Clone(sh.CommitMsgs)
+	sh.SearchHistory, sh.TaskHistory = slices.Clone(sh.SearchHistory), slices.Clone(sh.TaskHistory)
+	st.Shared = &sh
 	st.Windows = slices.Clone(st.Windows)
 	st.Sessions = maps.Clone(st.Sessions)
 	return st

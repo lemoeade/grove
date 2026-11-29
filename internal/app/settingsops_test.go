@@ -70,7 +70,7 @@ func TestZoomSteps(t *testing.T) {
 	step("view.zoomOut", 100)
 	step("view.zoomIn", 110)
 
-	st, err := workspace.LoadState(stateDir)
+	st, err := loadState(stateDir)
 	if err != nil || st.Settings.Zoom != 110 {
 		t.Fatalf("state.json 里的缩放 %d（%v），要 110", st.Settings.Zoom, err)
 	}
@@ -178,7 +178,7 @@ func TestSettingsExportImport(t *testing.T) {
 	if s.Theme != "light" || s.Zoom != 0 || s.EditorSize != 15 || s.PullMode != "rebase" || a.Toast != "已导入 3 项设置" {
 		t.Fatalf("确认后：%+v，提示 %q", *s, a.Toast)
 	}
-	if st, _ := workspace.LoadState(stateDir); st.Settings.PullMode != "rebase" || st.Settings.Theme != "light" {
+	if st, _ := loadState(stateDir); st.Settings.PullMode != "rebase" || st.Settings.Theme != "light" {
 		t.Fatalf("导入的没存进 state.json：%+v", st.Settings)
 	}
 	// 同一份再导一次：一样，只提示
@@ -200,7 +200,7 @@ func TestSettingsExportImport(t *testing.T) {
 	if s.Formatters["Go"] != FormatLSP || s.Formatters["Markdown"] != FormatOff {
 		t.Fatalf("导入后的格式化程序 %v", s.Formatters)
 	}
-	if st, _ := workspace.LoadState(stateDir); st.Settings.Formatters["Go"] != FormatLSP {
+	if st, _ := loadState(stateDir); st.Settings.Formatters["Go"] != FormatLSP {
 		t.Fatalf("lsp 没存进 state.json：%v", st.Settings.Formatters)
 	}
 	if !strings.Contains(string(SettingsExport(*s, time.Now())), `"Go": "lsp"`) {
@@ -301,7 +301,7 @@ func TestSettingsReset(t *testing.T) {
 	if len(workspace.ChangedKeys(*s, workspace.Settings{})) != 0 || a.Toast != "已恢复默认设置" || a.Zoomed() {
 		t.Fatalf("确认后：%+v %q", *s, a.Toast)
 	}
-	if st, _ := workspace.LoadState(stateDir); st.Settings.Theme != "" || st.Settings.Zoom != 0 {
+	if st, _ := loadState(stateDir); st.Settings.Theme != "" || st.Settings.Zoom != 0 {
 		t.Fatalf("恢复的没存进 state.json：%+v", st.Settings)
 	}
 }

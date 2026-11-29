@@ -164,7 +164,7 @@ clipboard, so the system clipboard is never touched. A test that checks what was
 - `readyPane` waits for the shell prompt; `typeLine` types a line and waits for output (`testutil.WaitTerm` /
   `WaitTermGone`).
 - Starting on demand is checked with `App.StartedPanes()` (the number of shells started and still running); sessions
-  are checked through `sessions[…].terms` after `SaveState`, calling `EvalSymlinks` before comparing directories.
+  are checked through `sessions[…].terms` after `Flush`, calling `EvalSymlinks` before comparing directories.
 - ⌘-click in the terminal uses `Tester.HoldModifiers(Cmd)` + `Move` vertically, finds link positions with
   `Terminal.HoveredLink()`, and checks opened URLs with `Tester.OpenedURLs()`.
 - Measure memory the way AGENTS.md describes: with a real zsh, recording child processes' footprint separately; close

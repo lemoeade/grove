@@ -15,7 +15,6 @@ import (
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/testutil"
 	"github.com/lemoeade/grove/internal/textenc"
-	"github.com/lemoeade/grove/internal/workspace"
 )
 
 // 同一个文件在两组里开（镜像）：⇧⌘\ 向右分出一组、开一份共用缓冲区的，光标各自的；再按切到已经有的那份；
@@ -150,10 +149,10 @@ func TestMirrorSession(t *testing.T) {
 	d.St.GoTo(editor.Pos{Line: 3})
 	m := a.OpenMirror(d)
 	m.St.GoTo(editor.Pos{Line: 40})
-	a.SaveState()
+	a.Flush()
 	a.Close()
 
-	st, err := workspace.LoadState(stateDir)
+	st, err := loadState(stateDir)
 	if err != nil {
 		t.Fatal(err)
 	}

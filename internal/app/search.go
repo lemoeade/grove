@@ -513,7 +513,7 @@ func (a *App) noteSearch(q search.Query) {
 	}
 	rest := slices.DeleteFunc(slices.Clone(hist), func(h workspace.SearchEntry) bool { return h == e })
 	a.St.SearchHistory = append([]workspace.SearchEntry{e}, rest[:min(len(rest), MaxSearches-1)]...)
-	a.SaveState()
+	a.MarkDirty()
 }
 
 // useQuery 把框里换成 q（字和开关、包含 / 排除）；q 有包含 / 排除或两个"也搜"就展开那一块，好看见。
@@ -584,13 +584,13 @@ func (a *App) ForgetSearch(i int) {
 		return
 	}
 	a.St.SearchHistory = slices.Delete(slices.Clone(a.St.SearchHistory), i, i+1)
-	a.SaveState()
+	a.MarkDirty()
 }
 
 // ClearSearches 清掉最近搜索（表头的"清除"）。
 func (a *App) ClearSearches() {
 	a.St.SearchHistory = nil
-	a.SaveState()
+	a.MarkDirty()
 }
 
 // SearchSummary 是结果列表上面的一行：搜索中 / 出错 / 没有结果 / N 处、M 个文件。

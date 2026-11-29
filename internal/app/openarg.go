@@ -120,6 +120,6 @@ func (a *App) Greet(version string) {
 	}
 	if a.St.AppVersion != version {
 		a.St.AppVersion = version
-		a.SaveState()
+		a.MarkDirty()
 	}
 }

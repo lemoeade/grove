@@ -54,6 +54,7 @@ func newWinHarness(t *testing.T, stateDir string) *winHarness {
 	h.w.NewWindow = func(a, from *App) {
 		a.Update = h.q.Post
 		h.from[a] = from
+		track(t, a)
 	}
 	h.w.Quit = func() {
 		h.quits++
@@ -167,7 +168,7 @@ func openPaths(w *Windows) []string {
 // saveWindows 把 state.json 的 windows 设成 ws（下次启动要开回的窗口）。
 func saveWindows(t *testing.T, dir string, ws ...string) {
 	t.Helper()
-	st, err := workspace.LoadState(dir)
+	st, err := loadState(dir)
 	if err != nil {
 		st = workspace.Default()
 	}
@@ -179,7 +180,7 @@ func saveWindows(t *testing.T, dir string, ws ...string) {
 
 func loadWinState(t *testing.T, dir string) workspace.State {
 	t.Helper()
-	st, err := workspace.LoadState(dir)
+	st, err := loadState(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -593,7 +594,7 @@ func TestWindowsRouting(t *testing.T) {
 
 	// 共用的表：甲清掉最近的工作区，别的窗口也清掉，谁再存都带不回来
 	a.ClearRecentWs()
-	b.SaveState()
+	b.Flush()
 	for _, o := range h.w.Apps {
 		if len(o.St.RecentWs) != 0 {
 			t.Errorf("%q 的最近的工作区：%q", o.WsPath, o.St.RecentWs)
@@ -626,8 +627,8 @@ func TestStoreTwoWindows(t *testing.T) {
 		if order == "乙甲" {
 			first, second = b, a
 		}
-		first.SaveState()
-		second.SaveState()
+		first.Flush()
+		second.Flush()
 		st := loadWinState(t, dir)
 		for i := range 2 {
 			if s := st.Sessions[ws[i]]; s == nil || len(s.Tabs) != 1 || s.Tabs[0].Path != filepath.Join(roots[i], "README.md") {
@@ -652,12 +653,12 @@ func TestStoreTwoWindows(t *testing.T) {
 	o, wait := newTestAppIn(t, ws[0], old)
 	o.Start()
 	wait("状态", func() bool { return idle(o.Repos[0])() })
-	o.SaveState()
+	o.Flush()
 	o.Close()
 	h := newWinHarness(t, dir)
 	h.w.Restore(ws[0])
 	h.idle()
-	h.w.Apps[0].SaveState()
+	h.w.Apps[0].Flush()
 	want, _ := os.ReadFile(filepath.Join(old, workspace.StateFile))
 	got, _ := os.ReadFile(filepath.Join(dir, workspace.StateFile))
 	if len(want) == 0 || !bytes.Equal(got, want) {

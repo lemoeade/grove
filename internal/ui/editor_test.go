@@ -197,7 +197,7 @@ func TestFilesAndEditor(t *testing.T) {
 	if uitest.Sidebar(a) || tt.HasText("筛选文件") {
 		t.Error("⌘B 没关掉侧栏")
 	}
-	st, err := workspace.LoadState(stateDir)
+	st, err := uitest.LoadState(stateDir)
 	if err != nil || st.Sidebar || !st.RightBar || !st.BottomBar {
 		t.Errorf("state.json 里的区域开关不对 (%v): %+v", err, st)
 	}

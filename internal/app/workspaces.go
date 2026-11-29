@@ -127,13 +127,13 @@ func (a *App) noteWs() {
 			a.St.RecentWs = a.St.RecentWs[:workspace.MaxRecentWs]
 		}
 	}
-	a.SaveState()
+	a.MarkDirty()
 }
 
 // ClearRecentWs 清空最近的工作区（菜单里的"清除最近工作区"）。
 func (a *App) ClearRecentWs() {
 	a.St.RecentWs = nil
-	a.SaveState()
+	a.MarkDirty()
 	a.Toast = i18n.T("已清除最近工作区")
 }
 
@@ -412,7 +412,7 @@ func (a *App) writesStopped() {
 // 按 p 和它上次的会话建新的 Workspace 换上。Window（窗口、输出栏……）和命令面板的历史留着。
 func (a *App) switchTo(p string, roots []string) {
 	a.NoteTermDirs()
-	a.SaveState()
+	a.Flush()
 	a.Close()
 	for _, d := range a.AllDocs() {
 		d.Gen.Cancel() // 还在后台读的结果作废

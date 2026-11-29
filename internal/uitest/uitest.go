@@ -7,6 +7,8 @@
 package uitest
 
 import (
+	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -39,10 +41,19 @@ func Start(t testing.TB, ws, stateDir string, build func(a *app.App) func(*wui.C
 	if stateDir == "" {
 		stateDir = t.TempDir()
 	}
+	FlushDir(stateDir)
 	a, err := app.New(ws, stateDir)
 	if err != nil {
 		t.Skipf("读不了工作区 %s: %v", ws, err)
 	}
+	live.Lock()
+	live.l = append(live.l, a)
+	live.Unlock()
+	t.Cleanup(func() {
+		live.Lock()
+		live.l = slices.DeleteFunc(live.l, func(x *app.App) bool { return x == a })
+		live.Unlock()
+	})
 	q := testutil.NewQueue()
 	a.Update = q.Post
 	a.OpenURL = func(string) error { return nil }
@@ -53,6 +64,31 @@ func Start(t testing.TB, ws, stateDir string, build func(a *app.App) func(*wui.C
 	tt := wui.NewTester(build(a), 1440, 880)
 	tt.SetLocale(i18n.Locale())
 	return &Driver{t: t, A: a, T: tt, ok: testutil.Waiter(t, tt, q, Timeout)}
+}
+
+// live 是 Start 建的、还没收掉的 App：重开同一个 stateDir、读 state.json 之前先把它们排着的存盘做掉
+// （真窗口是关窗口 / 退出时 Flush）。
+var live struct {
+	sync.Mutex
+	l []*app.App
+}
+
+// FlushDir 把 state.json 写在 dir 的 App 排着的存盘马上做掉。
+func FlushDir(dir string) {
+	live.Lock()
+	l := slices.Clone(live.l)
+	live.Unlock()
+	for _, a := range l {
+		if a.StateDir == dir {
+			a.Flush()
+		}
+	}
+}
+
+// LoadState 先 FlushDir 再读 dir 里的 state.json。
+func LoadState(dir string) (workspace.State, error) {
+	FlushDir(dir)
+	return workspace.LoadState(dir)
 }
 
 // Wait 推帧直到 cond 成立，超时就 Fatal（报 what 和界面上的字）。

@@ -389,7 +389,7 @@ func TestGitFoldPersists(t *testing.T) {
 	a.ToggleGitRepo(alpha)
 	a.ToggleGitRepo(gamma)
 	a.Close()
-	st, err := workspace.LoadState(dir)
+	st, err := loadState(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -403,8 +403,8 @@ func TestGitFoldPersists(t *testing.T) {
 	for _, r := range b.Repos {
 		r.GitFold = FoldAuto
 	}
-	b.SaveState()
-	st, _ = workspace.LoadState(dir)
+	b.Flush()
+	st, _ = loadState(dir)
 	if got := st.Sessions[ws].Git; got != nil {
 		t.Errorf("都没点过时不该记: %v", got)
 	}
@@ -451,7 +451,7 @@ func TestGitGroupFold(t *testing.T) {
 		t.Fatalf("收起未暂存后: %v", got)
 	}
 	a.Close()
-	st, err := workspace.LoadState(dir)
+	st, err := loadState(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -473,7 +473,7 @@ func TestGitGroupFold(t *testing.T) {
 	}
 	b.ToggleGitGroup(alpha, GroupUnstaged)
 	b.Close()
-	st, _ = workspace.LoadState(dir)
+	st, _ = loadState(dir)
 	if got := st.Sessions[ws].Groups; got != nil {
 		t.Errorf("都展开时不该记: %v", got)
 	}
@@ -520,7 +520,7 @@ func TestStashGroupDefault(t *testing.T) {
 		t.Fatalf("点开后应列出 2 条，列了 %d", listed)
 	}
 	a.Close()
-	st, err := workspace.LoadState(dir)
+	st, err := loadState(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -533,7 +533,7 @@ func TestStashGroupDefault(t *testing.T) {
 	}
 	b.ToggleGitGroup(r, GroupStash)
 	b.Close()
-	if st, _ = workspace.LoadState(dir); st.Sessions[ws].Groups != nil {
+	if st, _ = loadState(dir); st.Sessions[ws].Groups != nil {
 		t.Errorf("收回默认后不该记: %v", st.Sessions[ws].Groups)
 	}
 }

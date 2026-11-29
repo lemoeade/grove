@@ -46,7 +46,8 @@ type Windows struct {
 	ending   bool     // 问完了、要退出了：不再拦，最后一个窗口关掉时不再退一次
 	keep     []string // 退出（或关最后一个窗口）时开着的窗口，存进 state.json 的 windows；nil 为按现在开着的算
 	store    *workspace.Store
-	lspHub   *lspHub // 所有窗口共用的语言服务器（lsp.go）
+	shared   *workspace.Shared // 所有窗口的 St.Shared 指着它：最近的表、设置一处改各窗口都看到
+	lspHub   *lspHub           // 所有窗口共用的语言服务器（lsp.go）
 
 	queue   []restoring // 还原时还没开的窗口，按 state.json 的顺序
 	waiting *App        // 还原时等它画完第一帧（Ready）再开下一个
@@ -72,7 +73,9 @@ func NewWindows(stateDir string) *Windows {
 			log.Printf("读 %s: %v", workspace.StateFile, err)
 		}
 	}
-	return &Windows{store: workspace.NewStore(stateDir, st), lspHub: newLSPHub(&System, st.Settings, stateDir)}
+	w := &Windows{store: workspace.NewStore(stateDir, st), lspHub: newLSPHub(&System, st.Settings, stateDir)}
+	w.shared = w.store.State().Shared
+	return w
 }
 
 // stopLSP 是最后一个窗口关了、要退出：停掉所有语言服务器（最多等一秒，只停一次）。
@@ -83,7 +86,14 @@ func (w *Windows) stopLSP() {
 }
 
 // Settings 是 state.json 里的设置（启动时建窗口之前先套上外观和语言）。
-func (w *Windows) Settings() workspace.Settings { return w.store.State().Settings }
+func (w *Windows) Settings() workspace.Settings { return w.shared.Settings }
+
+// state 是新开窗口的 State：存过的那份的拷贝，Shared 换成大家共用的。
+func (w *Windows) state() workspace.State {
+	st := w.store.State()
+	st.Shared = w.shared
+	return st
+}
 
 // Restore 是启动：state.json 里记着的窗口一个个开回来（打不开的跳过，同一个工作区只开一次），再开 ws（命令行或
 // WORKBENCH_WORKSPACE 给的，已经开着就只叫到前面）；一个都没开成就开最近的工作区（都打不开是空工作区，提示一声）。
@@ -212,7 +222,7 @@ func (w *Windows) Open(ws string, from *App) *App {
 
 // open 建工作区 ws（仓库 roots）的 App，占最小的空槽位，建窗口，再启动（终端、状态读取要等窗口建好）。
 func (w *Windows) open(ws string, roots []string, from *App) *App {
-	a := newApp(ws, roots, w.store.State(), newWindow())
+	a := newApp(ws, roots, w.state(), newWindow())
 	a.StateDir, a.Windows = w.store.Dir(), w
 	a.defaults()
 	if w.Setup != nil {
@@ -394,19 +404,6 @@ func (w *Windows) freeze() {
 	}
 }
 
-// syncShared 在 from 存完之后把跟着进程走的（最近的工作区、最近打开的文件、提交信息历史、最近搜索、跑过的任务、设置、版本）抄给别的窗口：
-// 每个窗口手里总是最新的，谁存都不会把别人刚加的盖掉，清除、删掉的也一起没了。
-func (w *Windows) syncShared(from *App) {
-	for _, a := range w.Apps {
-		if a == from {
-			continue
-		}
-		a.St.RecentWs, a.St.Recent, a.St.CommitMsgs = slices.Clone(from.St.RecentWs), slices.Clone(from.St.Recent), slices.Clone(from.St.CommitMsgs)
-		a.St.SearchHistory, a.St.TaskHistory = slices.Clone(from.St.SearchHistory), slices.Clone(from.St.TaskHistory)
-		a.St.Settings, a.St.AppVersion = from.St.Settings, from.St.AppVersion
-	}
-}
-
 // Closed 在窗口 a 关掉之后调（OnClosed）：记下终端在哪、存会话、关掉终端和文件监听，让出槽位，
 // 把关掉的窗口占的内存还给系统。关的是最后一个窗口就退出（下次启动开回它）；退出时一个个问的，接着问下一个。
 // 还原中（还有没开的）关掉的不算最后一个：队列照走，不退出，下次启动不开回它。
@@ -424,7 +421,7 @@ func (w *Windows) Closed(a *App) {
 		w.focused = nil
 	}
 	a.NoteTermDirs() // shell 不报告目录时用 lsof 读，会话里记下每个终端标签在哪
-	a.SaveState()
+	a.Flush()
 	a.Close()
 	if a.Rend != nil { // 渲染器跟着窗口走（换工作区的 Close 不关它）
 		a.Rend.Close()
@@ -500,7 +497,7 @@ func (w *Windows) ask() bool {
 func (a *App) leaveDropped() {
 	if w := a.Windows; w != nil && w.quitting == a {
 		w.quitting, w.keep = nil, nil
-		a.SaveState()
+		a.Flush()
 		if w.waiting == nil {
 			w.after()
 		}

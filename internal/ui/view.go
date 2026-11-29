@@ -49,7 +49,7 @@ func root(a *app.App, c *wui.Context) {
 					a.St.SidebarW = defaultSidebarW
 				}
 				sidebar(a, c.Key("sidebar"))
-				resizer(c.Key("sideResize"), i18n.T("调整侧栏宽度"), true, true, &a.St.SidebarW, 160, 800, a.SaveState)
+				resizer(c.Key("sideResize"), i18n.T("调整侧栏宽度"), true, true, &a.St.SidebarW, 160, 800, a.MarkDirty)
 			}
 			center(a, c.Key("center"))
 		})
@@ -121,7 +121,7 @@ func center(a *app.App, c *wui.Context) {
 						a.St.BottomH = defaultBottomH
 					}
 					if !maxed {
-						resizer(c.Key("bottomResize"), i18n.T("调整底栏高度"), false, false, &a.St.BottomH, 80, 1200, a.SaveState)
+						resizer(c.Key("bottomResize"), i18n.T("调整底栏高度"), false, false, &a.St.BottomH, 80, 1200, a.MarkDirty)
 					}
 					bottomBar(a, c.Key("bottom"))
 				}
@@ -132,7 +132,7 @@ func center(a *app.App, c *wui.Context) {
 				a.St.TermW = defaultTermW
 			}
 			if !maxed {
-				resizer(c.Key("termResize"), i18n.T("调整终端宽度"), true, false, &a.St.TermW, 240, 1200, a.SaveState)
+				resizer(c.Key("termResize"), i18n.T("调整终端宽度"), true, false, &a.St.TermW, 240, 1200, a.MarkDirty)
 			}
 			bottomBar(a, c.Key("bottom"))
 		}
@@ -140,7 +140,7 @@ func center(a *app.App, c *wui.Context) {
 			if a.St.RightW == 0 {
 				a.St.RightW = defaultRightW
 			}
-			resizer(c.Key("rightResize"), i18n.T("调整右栏宽度"), true, false, &a.St.RightW, 200, 900, a.SaveState)
+			resizer(c.Key("rightResize"), i18n.T("调整右栏宽度"), true, false, &a.St.RightW, 200, 900, a.MarkDirty)
 			rightBar(a, c.Key("right"))
 		}
 	})

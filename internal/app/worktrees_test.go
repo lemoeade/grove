@@ -155,7 +155,7 @@ func TestRepoWorktrees(t *testing.T) {
 	}
 
 	// 展开的块记在会话里，重开还展开着
-	a.SaveState()
+	a.Flush()
 	b, wait2 := newTestAppIn(t, ws, stateDir)
 	showGroups(b)
 	if !b.Repos[0].WtOpen || b.Repos[1].WtOpen || b.Repos[2].WtOpen {

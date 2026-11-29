@@ -16,7 +16,6 @@ import (
 	"github.com/lemoeade/grove/internal/search"
 	"github.com/lemoeade/grove/internal/testutil"
 	"github.com/lemoeade/grove/internal/textenc"
-	"github.com/lemoeade/grove/internal/workspace"
 )
 
 // encodeAs 用 x/text 现编样本。
@@ -50,9 +49,9 @@ func TestReopenWithEncoding(t *testing.T) {
 	if tab, _ := sessionTab(d); tab.Enc != "GB18030" {
 		t.Fatalf("会话里记成 %+v", tab)
 	}
-	a.SaveState()
+	a.Flush()
 	a.Close()
-	st, err := workspace.LoadState(stateDir)
+	st, err := loadState(stateDir)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -10,7 +10,6 @@ import (
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/testutil"
 	"github.com/lemoeade/grove/internal/uitest"
-	"github.com/lemoeade/grove/internal/workspace"
 )
 
 // dragTo 按住 from 这个元素的中间，分几步挪到 to 的中间（左边 frac 处）再松开，像手拖一样。
@@ -82,7 +81,7 @@ func TestTabDrag(t *testing.T) {
 		t.Errorf("点一下：当前 %q，顺序 %q", a.CurrentDoc().Title, titles(a.Docs))
 	}
 
-	st, err := workspace.LoadState(state)
+	st, err := uitest.LoadState(state)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -122,7 +121,7 @@ func TestTabDrag(t *testing.T) {
 	// 重开：顺序是拖过之后的
 	a.OpenFile(r, "README.md", true)
 	a.MoveDoc(1, 0)
-	a.SaveState()
+	a.Flush()
 	a.Close()
 	b, _, wait2 := newUI(t, ws, state)
 	b.Start()
@@ -159,7 +158,7 @@ func TestTermTabDrag(t *testing.T) {
 	if !slices.Equal(got, []string{"三", "一", "二"}) || r.TermSel != 0 {
 		t.Fatalf("拖到最前面后：%q，当前第 %d 个", got, r.TermSel)
 	}
-	st, err := workspace.LoadState(state)
+	st, err := uitest.LoadState(state)
 	if err != nil {
 		t.Fatal(err)
 	}
