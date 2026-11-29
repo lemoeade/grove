@@ -65,7 +65,7 @@ func TestTreeFilterHits(t *testing.T) {
 
 	a.Tree().SetFilter("")
 	wait("树", func() bool { return tt.HasText("main.go") })
-	a.Tree().Reveal(a.Ws.Repos[0], "notes/docs.txt")
+	a.Tree().Reveal(uitest.Repos(a)[0], "notes/docs.txt")
 	tt.Frame()
 	tt.Frame()
 	if n, _ := hl("docs.txt"); n > 6 {

@@ -31,7 +31,7 @@ func TestSidebarFits(t *testing.T) {
 	uitest.SetBottomBar(a, false) // 不起 shell
 	const h = 480
 	tt.SetSize(1000, h)
-	r := a.Ws.Repos[0]
+	r := uitest.Repos(a)[0]
 	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	status := float32(h - statusHeight) // VS Code 风格（默认）卡片贴着状态栏，Grove 风格中间还隔一道缝
@@ -53,7 +53,7 @@ func TestSidebarFits(t *testing.T) {
 	a.Ed().ShowSidebar(workspace.ModeGit)
 	tt.Frame()
 	// 提交框在改动上面：文件再多，不滚也看得见
-	fits("Git 栏顶上", i18n.Tf("提交 %s 的改动…", r.Name))
+	fits("Git 栏顶上", i18n.Tf("提交 %s 的改动…", uitest.RepoName(r)))
 	last := "f59.txt"
 	tt.Move(100, 200)
 	tt.Scroll(100, 200, 0, 100000)
@@ -75,13 +75,13 @@ func TestTabStripScroll(t *testing.T) {
 	ws := testutil.Workspace(t, repo.Root)
 	a, tt, wait := newUI(t, ws, "")
 	uitest.SetBottomBar(a, false) // 不起 shell
-	r := a.Ws.Repos[0]
+	r := uitest.Repos(a)[0]
 	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	for i := range 20 {
 		a.Ed().OpenFile(r, fmt.Sprintf("file-%02d.go", i), true)
 	}
-	wait("20 个标签", func() bool { return len(uitest.Docs(a)) == 20 && !uitest.Docs(a)[19].Loading })
+	wait("20 个标签", func() bool { return len(uitest.Docs(a)) == 20 && !uitest.Loading(uitest.Docs(a)[19]) })
 	tt.Frame()
 	tabBox := func(name string) image.Rectangle {
 		rc, _ := tt.Find(i18n.Tf("标签 %s", name))
@@ -141,13 +141,13 @@ func TestTipsBelowTitleBar(t *testing.T) {
 	ws := testutil.Workspace(t, repo.Root)
 	a, tt, wait := newUI(t, ws, "")
 	uitest.SetBottomBar(a, false) // 不起 shell
-	r := a.Ws.Repos[0]
+	r := uitest.Repos(a)[0]
 	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	d := a.Ed().OpenFile(r, "src/deep/a.txt", true)
-	wait("读 a.txt", func() bool { return !d.Loading })
+	wait("读 a.txt", func() bool { return !uitest.Loading(d) })
 	a.UseRepo(r)
-	wait("历史", func() bool { return r.Hist.Loaded })
+	wait("历史", func() bool { return uitest.HistLoaded(r.History()) })
 
 	// hover 把指针停在 anchor（Find 得到的字或名字）上，等提示出来，返回两者的框
 	hover := func(anchor, tip string) (wui.Rect, wui.Rect) {
