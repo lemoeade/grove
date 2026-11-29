@@ -6,7 +6,6 @@ import (
 	"time"
 
 	wui "github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/editor"
 )
 
 // 光标停在一个词上 OccurRest 以后涂这个词的别处（整词、分大小写，光标下那处自己不涂）；改了字、不在词上、多光标不涂。
@@ -14,7 +13,7 @@ func TestWordOccurrences(t *testing.T) {
 	d := NewEditor()
 	b := text.NewBuffer("foo := bar(foo)\nfoox foo_ foo\n")
 	lt := wui.LightTheme()
-	th := editor.DefaultTheme(lt)
+	th := DefaultTheme(lt)
 	view := func(c *wui.Context) {
 		d.SetBuffer(b, nil)
 		wui.Column(c).Width(600).Height(400).Children(func() {

@@ -20,9 +20,9 @@ import (
 
 // Style 是 View 的样子，由界面那边按主题给（ged 不认 Grove 的主题）。
 type Style struct {
-	Code       *editor.Theme // 代码颜色、行号色、底色
-	Font       wui.Font      // 等宽字体（Family、Size）
-	LineHeight float32       // 行高是字号的几倍，0 为 1.5
+	Code       *Theme   // 代码颜色、行号色、底色
+	Font       wui.Font // 等宽字体（Family、Size）
+	LineHeight float32  // 行高是字号的几倍，0 为 1.5
 
 	AddedLine, DeletedLine wui.Color // 改了的整行的底
 	AddedWord, DeletedWord wui.Color // 行里改了的字的底，叠在整行的底上
@@ -210,7 +210,7 @@ type viewCore struct {
 	want        int // 下一帧要滚到的那行（rows 的下标），-1 没有
 	layouts     map[lineKey]*lineLayout
 	font        wui.Font // layouts 是按这个字体、这套颜色排的
-	theme       editor.Theme
+	theme       Theme
 	brackColors []wui.Color
 	ScrollY     float32
 	glide       glide // 滚轮还在路上的那几格（glide.go）

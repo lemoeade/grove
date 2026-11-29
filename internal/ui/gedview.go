@@ -2,7 +2,6 @@ package ui
 
 import (
 	wui "github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/editor"
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/docs"
@@ -309,7 +308,7 @@ func pickF(t *wui.Theme, light, dark float32) float32 {
 }
 
 // gedStyleBase 是 Grove 风格的 ged 样子（VS Code 风格在上面再改几种颜色）。
-func gedStyleBase(t *wui.Theme, ct *editor.Theme, font wui.Font) ged.Style {
+func gedStyleBase(t *wui.Theme, ct *ged.Theme, font wui.Font) ged.Style {
 	return ged.Style{
 		Code:        ct,
 		Font:        wui.Font{Family: font.Family, Size: font.Size},

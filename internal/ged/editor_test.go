@@ -183,7 +183,7 @@ func TestMinimap(t *testing.T) {
 		lines = append(lines, "\tfmt.Println(\"x\", "+strings.Repeat("a", i%50)+")")
 	}
 	d := plainEd(t, lines)
-	s := &Style{Code: editor.DefaultTheme(wui.LightTheme()), Font: wui.Font{Family: "monospace", Size: 13}}
+	s := &Style{Code: DefaultTheme(wui.LightTheme()), Font: wui.Font{Family: "monospace", Size: 13}}
 	if g := d.geom(s, 800, 600, 1); g.mm.W != 0 || g.right != rulerW {
 		t.Fatalf("没开 Minimap 也有小地图：%+v", g.mm)
 	}
@@ -284,7 +284,7 @@ func TestEditorRowOf(t *testing.T) {
 func TestMinimapClipsText(t *testing.T) {
 	long := strings.Repeat("WWWW 应用平台工程规范 ", 40)
 	d := plainEd(t, []string{"a: 1", "b: 2", long, "c: 3", ""})
-	th := editor.DefaultTheme(wui.LightTheme())
+	th := DefaultTheme(wui.LightTheme())
 	const w, h = 600, 400
 	view := func(c *wui.Context) {
 		wui.Column(c).Width(w).Height(h).Children(func() {
@@ -353,7 +353,7 @@ func TestEditorCaretMargin(t *testing.T) {
 	lines = append(lines, "}")
 	d := plainEd(t, lines)
 	sticky := false
-	s := Style{Code: editor.DefaultTheme(wui.LightTheme()), Font: wui.Font{Family: "monospace", Size: 13},
+	s := Style{Code: DefaultTheme(wui.LightTheme()), Font: wui.Font{Family: "monospace", Size: 13},
 		Buf: text.NewBuffer(strings.Join(lines, "\n")),
 		Sticky: func(_ int, rowLine func(k int) int, _ int) []int {
 			if sticky && rowLine(1) > 0 {

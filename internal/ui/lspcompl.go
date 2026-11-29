@@ -2,7 +2,7 @@ package ui
 
 import (
 	wui "github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/editor"
+	"github.com/lemoeade/grove/internal/ged"
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/docs"
@@ -82,7 +82,7 @@ func lspComplMark(k lsp.CompletionItemKind) (string, text.TokenKind) {
 }
 
 // tokenColor 是代码配色里 k 那种字的颜色（没设的是正文色）。
-func tokenColor(ct *editor.Theme, k text.TokenKind) wui.Color {
+func tokenColor(ct *ged.Theme, k text.TokenKind) wui.Color {
 	if c := ct.Tokens[k].Color; c.A > 0 {
 		return c
 	}
