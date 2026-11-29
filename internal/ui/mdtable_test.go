@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 )
 
 // 预览里拿表格并排放的图片（GitHub README 的常见写法）：显示成图，不是 [说明]；两列等宽并排、铺满一栏；
@@ -21,9 +22,9 @@ func TestMarkdownImageTable(t *testing.T) {
 		t.Fatal(err)
 	}
 	a, tt, wait := newUI(t, ws, "")
-	a.Ed().OpenFile(a.Ws.Repos[0], "pics.md", true)
+	a.Ed().OpenFile(uitest.Repos(a)[0], "pics.md", true)
 	d := a.Ed().CurrentDoc()
-	d.Preview = true
+	uitest.SetPreviewing(d, true)
 	wait("图片读好", func() bool {
 		ra, okA := tt.Find("甲图")
 		rb, okB := tt.Find("乙图")

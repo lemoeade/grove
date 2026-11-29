@@ -35,7 +35,7 @@ func rectsMeet(x, y wui.Rect) bool {
 // caretRect 是 d 的光标那个字在窗口里的框。
 func caretRect(t *testing.T, d *docs.Doc) wui.Rect {
 	t.Helper()
-	p := d.Buf.Pos(uitest.Cursor(d))
+	p := uitest.Buf(d).Pos(uitest.Cursor(d))
 	box, ok := viewOf(d).ed.CharBox(p.Line, p.Col)
 	if !ok {
 		t.Fatal("光标不在视图里")
@@ -130,7 +130,7 @@ func TestLSPGedCompletionDoc(t *testing.T) {
 func TestGedCompletionPlainWithoutLSP(t *testing.T) {
 	_, tt, d, _, _ := openGedFile(t)
 	at := strings.Index(uitest.Text(d), "\tfoobar()\n") + len("\tfoobar()")
-	d.Buf.Edit(text.Edit{Start: at, End: at, Text: "\n\t"})
+	uitest.Buf(d).Edit(text.Edit{Start: at, End: at, Text: "\n\t"})
 	uitest.Select(d, at+2, at+2)
 	tt.Frame()
 	tt.Type("f")
@@ -155,7 +155,7 @@ const sigSrcGed = "\nfunc add(a, b int) int {\n\treturn a + b\n}\n"
 func TestLSPGedSignatureCard(t *testing.T) {
 	a, tt, d, wait, _ := gedLSPFile(t, lsptest.Config{Completions: lspViewCompls, Overloads: true})
 	cur := uitest.Cursor(d)
-	d.Buf.Edit(text.Edit{Start: d.Buf.Len(), End: d.Buf.Len(), Text: sigSrcGed})
+	uitest.Buf(d).Edit(text.Edit{Start: uitest.Buf(d).Len(), End: uitest.Buf(d).Len(), Text: sigSrcGed})
 	uitest.Select(d, cur, cur)
 	tt.Frame()
 	for _, s := range []string{"add", "(", "1", ","} {

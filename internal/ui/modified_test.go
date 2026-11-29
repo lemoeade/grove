@@ -28,7 +28,7 @@ func TestModifiedCached(t *testing.T) {
 		t.Fatal(err)
 	}
 	a, tt, wait := newUI(t, ws, t.TempDir())
-	r := a.Ws.Repos[0]
+	r := uitest.Repos(a)[0]
 	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	d := a.Ed().OpenFile(r, "big.go", true)
@@ -78,7 +78,7 @@ func TestModifiedCached(t *testing.T) {
 	}
 	tt.Key(wui.Cmd, wui.KeyS)
 	tt.Frame()
-	if data, _ := os.ReadFile(d.Abs); !strings.HasPrefix(string(data), "ypackage big") {
+	if data, _ := os.ReadFile(uitest.Abs(d)); !strings.HasPrefix(string(data), "ypackage big") {
 		t.Fatalf("⌘S 没写盘: %q", string(data[:20]))
 	}
 	if d.Modified() || tt.HasText("未保存 · ⌘S") {
@@ -93,7 +93,7 @@ func TestModifiedCached(t *testing.T) {
 	}
 
 	// 外部改了文件、⌘R 重读 → 没改过；再敲字又算改过
-	if err := os.WriteFile(d.Abs, []byte("package big\n\n// 别处改的\n"), 0o644); err != nil {
+	if err := os.WriteFile(uitest.Abs(d), []byte("package big\n\n// 别处改的\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	tt.Key(wui.Cmd, wui.KeyR)

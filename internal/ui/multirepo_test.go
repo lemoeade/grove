@@ -34,9 +34,9 @@ func TestGitBarAllRepos(t *testing.T) {
 	ra, rb, _, ws := testutil.ThreeRepos(t)
 	a, tt, wait := newUI(t, ws, "")
 	uitest.SetBottomBar(a, false) // 不起 shell
-	alpha, beta, gamma := a.Ws.Repos[0], a.Ws.Repos[1], a.Ws.Repos[2]
+	alpha, beta, gamma := uitest.Repos(a)[0], uitest.Repos(a)[1], uitest.Repos(a)[2]
 	a.Exec("view.git")
-	for _, r := range a.Ws.Repos {
+	for _, r := range uitest.Repos(a) {
 		a.Repos().RefreshRepo(r, app.WhyManual)
 	}
 	wait("三个仓库的状态", uitest.AllLoaded(a))
@@ -59,7 +59,7 @@ func TestGitBarAllRepos(t *testing.T) {
 	tt.Key(wui.Cmd, wui.Key3)
 	wait("gamma 的历史", func() bool { return tt.HasText("gamma 1") })
 	if a.Current() != gamma || !gamma.GitOpen() {
-		t.Fatalf("⌘3 后当前 %s，gamma 展开=%v", a.Current().Name, gamma.GitOpen())
+		t.Fatalf("⌘3 后当前 %s，gamma 展开=%v", uitest.RepoName(a.Current()), gamma.GitOpen())
 	}
 	if tt.HasText("alpha 3") {
 		t.Error("右栏还是 alpha 的历史")
@@ -67,13 +67,13 @@ func TestGitBarAllRepos(t *testing.T) {
 	tt.Key(wui.Cmd, wui.Key2)
 	wait("beta 的历史", func() bool { return tt.HasText("beta 2") })
 	if a.Current() != beta {
-		t.Fatalf("⌘2 后当前 %s", a.Current().Name)
+		t.Fatalf("⌘2 后当前 %s", uitest.RepoName(a.Current()))
 	}
 
 	// 点段头：收起 / 展开这一段，当前仓库切到它
 	mustClickRow(t, tt, "alpha（仓库）")
 	if a.Current() != alpha || alpha.GitOpen() || tt.HasText("alpha.txt") {
-		t.Errorf("点 alpha 段头后当前 %s，展开=%v", a.Current().Name, alpha.GitOpen())
+		t.Errorf("点 alpha 段头后当前 %s，展开=%v", uitest.RepoName(a.Current()), alpha.GitOpen())
 	}
 	mustClickRow(t, tt, "alpha（仓库）")
 	mustText(t, tt, "alpha.txt")
@@ -111,15 +111,15 @@ func TestGitBarAllRepos(t *testing.T) {
 	}
 	mustClickRow(t, tt, "beta.go")
 	wait("beta.go 的 diff", func() bool { return diffDoc(a, "") != nil })
-	if d := diffDoc(a, ""); a.Current() != beta || d.Root != beta.Root || d.Rel != "beta.go" {
-		t.Errorf("点 beta.go 后当前 %s，标签 %s", a.Current().Name, d.Rel)
+	if d := diffDoc(a, ""); a.Current() != beta || uitest.DocRoot(d) != uitest.RepoRoot(beta) || uitest.Rel(d) != "beta.go" {
+		t.Errorf("点 beta.go 后当前 %s，标签 %s", uitest.RepoName(a.Current()), uitest.Rel(d))
 	}
 
 	// alpha 的提交框：点开就聚焦信息框、当前仓库切到 alpha；空着按 Esc 收回去
 	mustClickRow(t, tt, i18n.Tf("提交 %s 的改动…", "alpha"))
 	tt.Frame()
 	if !uitest.CommitOpen(alpha) || !tt.Focused("提交信息") || a.Current() != alpha {
-		t.Fatalf("点开 alpha 的提交框: open=%v 当前 %s", uitest.CommitOpen(alpha), a.Current().Name)
+		t.Fatalf("点开 alpha 的提交框: open=%v 当前 %s", uitest.CommitOpen(alpha), uitest.RepoName(a.Current()))
 	}
 	tt.Key(0, wui.KeyEscape)
 	wait("Esc 收起空的提交框", func() bool { return !uitest.CommitOpen(alpha) && !hasCommitInput(tt) })
@@ -127,13 +127,13 @@ func TestGitBarAllRepos(t *testing.T) {
 	// 第二段：右键 beta.go 暂存，它的提交框自己展开；⌘↩ 提交只动 beta
 	alphaHead := ra.Git("rev-parse", "HEAD")
 	mustRightClickRow(t, tt, "beta.go", "暂存")
-	wait("暂存 beta.go", func() bool { return uitest.Idle(beta)() && beta.Status.Staged == 1 })
+	wait("暂存 beta.go", func() bool { return uitest.Idle(beta)() && uitest.Status(beta).Staged == 1 })
 	mustClickRow(t, tt, "提交信息")
 	tt.Type("beta 3")
 	tt.Frame()
 	mustText(t, tt, i18n.Tn("提交 %d 个文件", 1))
 	tt.Key(wui.Cmd, wui.KeyEnter)
-	wait("beta 提交完", func() bool { return uitest.Idle(beta)() && beta.Status.Count == 0 })
+	wait("beta 提交完", func() bool { return uitest.Idle(beta)() && uitest.Status(beta).Count == 0 })
 	if got := rb.Git("log", "-1", "--format=%s"); got != "beta 3" {
 		t.Errorf("beta 最新提交 %q", got)
 	}
@@ -142,15 +142,15 @@ func TestGitBarAllRepos(t *testing.T) {
 	}
 	a.Repos().RefreshRepo(alpha, app.WhyManual)
 	wait("alpha", uitest.Idle(alpha))
-	if alpha.Status.Unstaged != 1 || alpha.Status.Untracked != 1 || alpha.Status.Staged != 0 {
-		t.Errorf("alpha 的状态变了: %+v", alpha.Status)
+	if uitest.Status(alpha).Unstaged != 1 || uitest.Status(alpha).Untracked != 1 || uitest.Status(alpha).Staged != 0 {
+		t.Errorf("alpha 的状态变了: %+v", uitest.Status(alpha))
 	}
 	if a.Current() != beta {
-		t.Errorf("⌘↩ 提交的是焦点所在段的仓库，当前应是 beta: %s", a.Current().Name)
+		t.Errorf("⌘↩ 提交的是焦点所在段的仓库，当前应是 beta: %s", uitest.RepoName(a.Current()))
 	}
 	// 点过"展开所有仓库"，干净了也还展开着（干净由段头的勾表示，不再写说明行）
 	wait("beta 干净了", func() bool {
-		return beta.Status.Count == 0 && beta.GitOpen() && !tt.HasText(i18n.Tn("提交 %d 个文件", 1))
+		return uitest.Status(beta).Count == 0 && beta.GitOpen() && !tt.HasText(i18n.Tn("提交 %d 个文件", 1))
 	})
 }
 
@@ -167,8 +167,8 @@ func TestHistoryAllRepos(t *testing.T) {
 	stateDir := t.TempDir()
 	a, tt, wait := newUI(t, ws, stateDir)
 	uitest.SetBottomBar(a, false)
-	alpha, beta := a.Ws.Repos[0], a.Ws.Repos[1]
-	for _, r := range a.Ws.Repos {
+	alpha, beta := uitest.Repos(a)[0], uitest.Repos(a)[1]
+	for _, r := range uitest.Repos(a) {
 		a.Repos().RefreshRepo(r, app.WhyManual)
 	}
 	wait("三个仓库的状态", uitest.AllLoaded(a))
@@ -179,7 +179,7 @@ func TestHistoryAllRepos(t *testing.T) {
 
 	mustClickRow(t, tt, "所有仓库")
 	wait("所有仓库的历史", func() bool { return a.Hist().AllHistDone() && !a.Hist().AllHistLoading() && tt.HasText("beta beta 2") })
-	if !a.W.Lay.HistAll {
+	if !uitest.Layout(a).HistAll {
 		t.Error("没切到所有仓库")
 	}
 	if st, err := uitest.LoadState(stateDir); err != nil || !st.HistAll {
@@ -203,32 +203,32 @@ func TestHistoryAllRepos(t *testing.T) {
 
 	// 当前仓库是 alpha；在 beta 2 上右键新建分支：对话框说的是 beta，分支只建在 beta
 	if a.Current() != alpha {
-		t.Fatalf("当前 %s", a.Current().Name)
+		t.Fatalf("当前 %s", uitest.RepoName(a.Current()))
 	}
 	b2 := rb.Git("rev-parse", "--short", "HEAD")
 	mustRightClickRow(t, tt, "beta beta 2", "从这里新建分支…")
 	if a.Current() != beta || a.BranchDlg() == nil {
-		t.Fatalf("右键 beta 的提交后当前 %s，对话框 %v", a.Current().Name, a.BranchDlg() != nil)
+		t.Fatalf("右键 beta 的提交后当前 %s，对话框 %v", uitest.RepoName(a.Current()), a.BranchDlg() != nil)
 	}
 	mustText(t, tt, i18n.Tf("在 %s 里从 %s 新建并切换过去", "beta", i18n.Tf("提交 %s", b2)))
 	tt.Type("topic/b")
 	tt.Key(0, wui.KeyEnter)
-	wait("beta 的新分支", func() bool { return uitest.Idle(beta)() && beta.Status.Branch == "topic/b" })
-	if got := ra.Git("branch", "--list", "topic/b"); got != "" || alpha.Status.Branch != "main" {
-		t.Errorf("alpha 不该有新分支: %q %s", got, alpha.Status.Branch)
+	wait("beta 的新分支", func() bool { return uitest.Idle(beta)() && uitest.Status(beta).Branch == "topic/b" })
+	if got := ra.Git("branch", "--list", "topic/b"); got != "" || uitest.Status(alpha).Branch != "main" {
+		t.Errorf("alpha 不该有新分支: %q %s", got, uitest.Status(alpha).Branch)
 	}
 
 	// 选中 alpha 2：展开它的文件，当前仓库切回 alpha；点文件开提交里的 Diff 标签
 	mustClickRow(t, tt, "alpha alpha 2")
-	wait("alpha 2 的文件", func() bool { return uitest.HistExp(alpha).FilesFor != "" && !uitest.HistExp(alpha).FilesLoading })
+	wait("alpha 2 的文件", func() bool { return uitest.FilesFor(alpha.History()) != "" && !uitest.FilesLoading(alpha.History()) })
 	if a.Current() != alpha {
-		t.Errorf("选 alpha 2 后当前 %s", a.Current().Name)
+		t.Errorf("选 alpha 2 后当前 %s", uitest.RepoName(a.Current()))
 	}
-	a2 := uitest.HistExp(alpha).Expanded
+	a2 := uitest.ExpandedCommit(alpha.History())
 	mustClickRow(t, tt, "alpha.txt")
 	wait("alpha 2 里 alpha.txt 的 diff", func() bool { return diffDoc(a, a2) != nil })
-	if d := diffDoc(a, a2); d.Root != alpha.Root || d.Change.Kind != git.InCommit {
-		t.Errorf("Diff 标签: root=%s kind=%v", d.Root, d.Change.Kind)
+	if d := diffDoc(a, a2); uitest.DocRoot(d) != uitest.RepoRoot(alpha) || uitest.Change(d).Kind != git.InCommit {
+		t.Errorf("Diff 标签: root=%s kind=%v", uitest.DocRoot(d), uitest.Change(d).Kind)
 	}
 
 	// 有改动的仓库那行：侧栏切到 Git 栏，当前仓库切过去
@@ -236,7 +236,7 @@ func TestHistoryAllRepos(t *testing.T) {
 	tt.Frame()
 	mustClickRow(t, tt, "beta 未提交的改动")
 	if uitest.SidebarMode(a) != workspace.ModeGit || a.Current() != beta {
-		t.Errorf("点 beta 的未提交改动后 mode=%q 当前 %s", uitest.SidebarMode(a), a.Current().Name)
+		t.Errorf("点 beta 的未提交改动后 mode=%q 当前 %s", uitest.SidebarMode(a), uitest.RepoName(a.Current()))
 	}
 	mustText(t, tt, "beta（仓库）")
 
@@ -255,11 +255,11 @@ func TestGitBarBranchEntry(t *testing.T) {
 	a, tt, wait := newUI(t, ws, "")
 	uitest.SetBottomBar(a, false)
 	a.Exec("view.git")
-	for _, r := range a.Ws.Repos {
+	for _, r := range uitest.Repos(a) {
 		a.Repos().RefreshRepo(r, app.WhyManual)
 	}
 	wait("三个仓库的状态", uitest.AllLoaded(a))
-	alpha, beta := a.Ws.Repos[0], a.Ws.Repos[1]
+	alpha, beta := uitest.Repos(a)[0], uitest.Repos(a)[1]
 	a.UseRepo(alpha)
 	tt.Frame()
 	open := beta.GitOpen()
@@ -272,9 +272,9 @@ func TestGitBarBranchEntry(t *testing.T) {
 		t.Fatalf("点分支名该开分支菜单：%q", m)
 	}
 	if beta.GitOpen() != open || a.Current() != alpha {
-		t.Errorf("点分支名不该折叠段落、不该切当前仓库：展开 %v→%v，当前 %s", open, beta.GitOpen(), a.Current().Name)
+		t.Errorf("点分支名不该折叠段落、不该切当前仓库：展开 %v→%v，当前 %s", open, beta.GitOpen(), uitest.RepoName(a.Current()))
 	}
-	if o, ok := wsOf(a).menu.Owner.(menuOwner); !ok || o.Key != beta.Root {
+	if o, ok := wsOf(a).menu.Owner.(menuOwner); !ok || o.Key != uitest.RepoRoot(beta) {
 		t.Errorf("菜单该对着 beta：%+v", wsOf(a).menu.Owner)
 	}
 	closeMenu(t, tt)

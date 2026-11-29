@@ -24,11 +24,11 @@ func TestBreadcrumbAndNav(t *testing.T) {
 		t.Fatal(err)
 	}
 	a, tt, wait := newUI(t, ws, "")
-	r := a.Ws.Repos[0]
+	r := uitest.Repos(a)[0]
 	a.Ed().OpenFile(r, "README.md", true)
-	wait("README 打开", func() bool { d := a.Ed().CurrentDoc(); return d != nil && d.Buf != nil })
+	wait("README 打开", func() bool { d := a.Ed().CurrentDoc(); return d != nil && uitest.Buf(d) != nil })
 	a.Tree().EnsureFiles(r)
-	wait("文件列表", func() bool { return r.Files.Loaded })
+	wait("文件列表", func() bool { return uitest.Files(r).Loaded })
 	tt.Frame()
 
 	// 仓库段：菜单里是"在文件树里显示""在此打开终端"、子目录（子菜单）和顶层文件
@@ -40,8 +40,11 @@ func TestBreadcrumbAndNav(t *testing.T) {
 	if err := tt.ChooseMenuItem("docs", "guide.md"); err != nil {
 		t.Fatal(err)
 	}
-	wait("guide.md 打开", func() bool { d := a.Ed().CurrentDoc(); return d != nil && d.Rel == "docs/guide.md" && d.Buf != nil })
-	if !a.Ed().CurrentDoc().Pinned {
+	wait("guide.md 打开", func() bool {
+		d := a.Ed().CurrentDoc()
+		return d != nil && uitest.Rel(d) == "docs/guide.md" && uitest.Buf(d) != nil
+	})
+	if !uitest.Pinned(a.Ed().CurrentDoc()) {
 		t.Error("从面包屑菜单打开应固定")
 	}
 	tt.Frame()
@@ -67,7 +70,7 @@ func TestBreadcrumbAndNav(t *testing.T) {
 	at := func(rel string) {
 		t.Helper()
 		tt.Frame()
-		if d := a.Ed().CurrentDoc(); d == nil || d.Rel != rel {
+		if d := a.Ed().CurrentDoc(); d == nil || uitest.Rel(d) != rel {
 			t.Fatalf("应在 %s，现在 %+v", rel, d)
 		}
 	}
@@ -99,8 +102,8 @@ func TestBreadcrumbAndNav(t *testing.T) {
 	if hasLabel(tt, "位置 demo/x/y") || hasLabel(tt, "位置 demo/x/y/z") {
 		t.Fatalf("中间的目录没收起来：%q", tt.Texts())
 	}
-	a.Tree().LoadFiles(a.Ws.Repos[0])
-	wait("文件列表", func() bool { return a.Ws.Repos[0].Files.Dir("x/y/z") != nil })
+	a.Tree().LoadFiles(uitest.Repos(a)[0])
+	wait("文件列表", func() bool { return uitest.Files(uitest.Repos(a)[0]).Dir("x/y/z") != nil })
 	mustClick(t, tt, "位置 省略的目录")
 	if menu := tt.Menu(); !slices.Equal(menu, []string{"y", "z"}) {
 		t.Fatalf("… 的菜单 %q", menu)
