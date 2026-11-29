@@ -98,11 +98,10 @@ func SettingsView(a *app.App) func(c *wui.Context) {
 	var profEdit []profileEdit
 	var keys keysView // 快捷键页
 	return func(c *wui.Context) {
-		if settingsWant != "" { // 别处要翻到某一页（状态栏的"语言服务器设置…"）
-			if i := slices.Index(settingsPages, settingsWant); i >= 0 {
+		if want := a.W.Proc.TakeSettingsPage(); want != "" { // 别处要翻到某一页（状态栏的"语言服务器设置…"）
+			if i := slices.Index(settingsPages, want); i >= 0 {
 				page, query = i, ""
 			}
-			settingsWant = ""
 		}
 		t := c.Theme()
 		applyAccent(a.W.Settings(), t)

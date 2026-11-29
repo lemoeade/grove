@@ -325,7 +325,7 @@ func main() {
 		}
 		wins.Quit = func() {
 			closeAux(nil)
-			app.AskpassClose()
+			app.System.AskpassClose()
 			mygo.App.Quit()
 		}
 		// 还原时开下一个窗口的计时器：到点回主线程（计时器上别读 App 的字段）。
@@ -421,7 +421,7 @@ func main() {
 		}
 	})
 	err = mygo.App.Run()
-	app.AskpassClose()
+	app.System.AskpassClose()
 	if err != nil {
 		log.Fatal(err)
 	}

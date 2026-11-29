@@ -676,7 +676,7 @@ func (lm LSPMod) LSPServers() []LSPServerInfo {
 	h := lm.lspHub()
 	if !h.dirty && h.infoSet == lm.a.Ws.lsps.set && time.Since(h.infoAt) < time.Second && h.info != nil {
 		// 内存另外量（LSPMemory），量到了马上重画：存着的表也换上最新的，不然每个进程那一行要等下一次量才有数
-		mem := lspLastMem()
+		mem := lm.a.W.Proc.lastLSPMem()
 		for i := range h.info {
 			for j := range h.info[i].Procs {
 				p := &h.info[i].Procs[j]
@@ -716,7 +716,7 @@ func (lm LSPMod) LSPServers() []LSPServerInfo {
 		}
 		list = append(list, entry{in, sp})
 	}
-	mem := lspLastMem()
+	mem := lm.a.W.Proc.lastLSPMem()
 	out := make([]LSPServerInfo, 0, len(list))
 	for _, en := range list {
 		in := en.in

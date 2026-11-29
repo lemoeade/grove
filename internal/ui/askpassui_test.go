@@ -34,7 +34,7 @@ func shown(tt *wui.Tester, s string) bool {
 
 // 写命令要凭据：框里先是用户名（自动聚焦），Tab 到密码 / 令牌，⏎ 登录；git 拿到两样，密码不弹第二个框。
 func TestCredDialogUI(t *testing.T) {
-	t.Cleanup(app.AskpassClose)
+	t.Cleanup(app.System.AskpassClose)
 	_, ws := testutil.TempRepo(t)
 	a, tt, wait := newUI(t, ws, t.TempDir())
 	r := a.Ws.Current()
@@ -72,7 +72,7 @@ printf '%s|%s\n' "$u" "$p" > '` + out + "'\n"
 
 // 克隆对话框：剪贴板里的地址预填，命令预览跟着；⏎ 克隆一个 file:// 的临时仓库，进列表。侧栏占位行：名字、进度字、✕。
 func TestCloneUI(t *testing.T) {
-	t.Cleanup(app.AskpassClose)
+	t.Cleanup(app.System.AskpassClose)
 	src := testutil.NewRepo(t, "src")
 	src.Write("a.txt", "一\n")
 	src.Commit("第一个")

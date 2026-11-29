@@ -47,7 +47,7 @@ func TestPeekRevert(t *testing.T) {
 	a, r, _, wait := peekRepo(t)
 	d := a.Ed().OpenFile(r, "a.txt", true)
 	wait("读 a.txt", func() bool { return d.Buf != nil && d.Base != nil })
-	if hs := DocHunks(d); len(hs) != 2 {
+	if hs := a.Ed().DocHunks(d); len(hs) != 2 {
 		t.Fatalf("块：%+v", hs)
 	}
 	if a.Ed().TogglePeek(d, 4) || a.Ws.Editor.Peek.Doc != nil {

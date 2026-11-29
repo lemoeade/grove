@@ -68,8 +68,6 @@ type imageCache struct {
 	sem   chan struct{}
 }
 
-var images = &imageCache{lru: list.New(), m: map[string]*list.Element{}, sem: make(chan struct{}, imageFetchers)}
-
 // PreviewImage 是 d 的预览里地址 u 的图片：读好了给（ok 为 true，读不出来时 Err 不为空）；没读过就在后台读，
 // 读好了叫界面重画。在主线程上调。
 func (md MDMod) PreviewImage(d *docs.Doc, u string) (*MDImage, bool) {
@@ -83,6 +81,7 @@ func (md MDMod) PreviewImage(d *docs.Doc, u string) (*MDImage, bool) {
 		scale = rend.Scale(2) * md.a.Prefs().ZoomFactor()
 		key += fmt.Sprintf("|%g", scale) // 带字的 SVG 按这个密度画
 	}
+	images := md.a.W.Proc.shared.images
 	images.mu.Lock()
 	if e, ok := images.m[key]; ok {
 		en := e.Value.(*imageEntry)
@@ -103,9 +102,9 @@ func (md MDMod) PreviewImage(d *docs.Doc, u string) (*MDImage, bool) {
 
 	fetch := md.a.W.Proc.FetchImage // 后台 goroutine 别读 a
 	dir := d.Dir()
-	// 读好的图放进包级的缓存，回主线程只是让它重画一帧：缓存不跟着工作区走，所以不挂会取消的 scope
+	// 读好的图放进进程共用的缓存，回主线程只是让它重画一帧：缓存不跟着工作区走，所以不挂会取消的 scope
 	core.Do(keepScope(md.a), func(context.Context) {
-		img := loadImage(fetch, dir, u, rend, scale)
+		img := loadImage(images.sem, fetch, dir, u, rend, scale)
 		images.mu.Lock()
 		en.done, en.img = true, img
 		en.bytes = 256
@@ -130,13 +129,13 @@ func (md MDMod) PreviewImage(d *docs.Doc, u string) (*MDImage, bool) {
 
 // ImageLoader 是给预览的 gmd.Options.LoadImage（预览里自己没接手的图片走它）：在后台 goroutine 里同步读。
 func (md MDMod) ImageLoader(d *docs.Doc) func(string) (ui.ImageSource, error) {
-	dir, fetch := d.Dir(), md.a.W.Proc.FetchImage
+	dir, fetch, sem := d.Dir(), md.a.W.Proc.FetchImage, md.a.W.Proc.shared.images.sem
 	off := md.a.W.Shared.Settings.NoRemoteImages
 	return func(u string) (ui.ImageSource, error) {
 		if off && isRemote(u) {
 			return nil, errRemoteOff
 		}
-		img := loadImage(fetch, dir, u, nil, 0)
+		img := loadImage(sem, fetch, dir, u, nil, 0)
 		return img.Src, img.Err
 	}
 }
@@ -185,17 +184,17 @@ func localPath(dir, u string) string {
 	return p
 }
 
-// loadImage 读一张图片并解码（网上的用 fetch 取）。rend 不为空时带字的 SVG 交给它画成 scale 倍的位图。
-func loadImage(fetch func(string) ([]byte, error), dir, u string, rend *render.Renderer, scale float32) *MDImage {
+// loadImage 读一张图片并解码（网上的用 fetch 取，同时在取的不超过 sem 的容量）。rend 不为空时带字的 SVG 交给它画成 scale 倍的位图。
+func loadImage(sem chan struct{}, fetch func(string) ([]byte, error), dir, u string, rend *render.Renderer, scale float32) *MDImage {
 	var data []byte
 	var err error
 	switch {
 	case strings.HasPrefix(u, "data:"):
 		data, err = decodeDataURL(u)
 	case isRemote(u):
-		images.sem <- struct{}{}
+		sem <- struct{}{}
 		data, err = fetch(u)
-		<-images.sem
+		<-sem
 	default:
 		p := localPath(dir, u)
 		var fi os.FileInfo
@@ -312,7 +311,8 @@ func (c *imageCache) drop(e *list.Element) {
 }
 
 // ForgetImages 清空图片缓存（测试用）。
-func ForgetImages() {
+func (p *Process) ForgetImages() {
+	images := p.shared.images
 	images.mu.Lock()
 	images.lru.Init()
 	clear(images.m)

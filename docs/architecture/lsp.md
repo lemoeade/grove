@@ -801,7 +801,7 @@ picked with `Resolve`) or an additional server covers the current tab and that s
 reports progress (see [Progress](#progress)) and an amber dot after a failure. "Not found", disabled and stopped are drawn fainter. Its accessibility label carries the state
 ("Language server: gopls (Ready)"), and the tooltip adds the PID, folders, the error or the install command. Clicking opens a
 Grove menu: Restart *name*, Stop *name* (both act on every server of the file: "Restart ty, ruff"), Show Language Server Log, Language Server Settings… (opens the settings window on the new page via
-`OpenSettingsPage`).
+`OpenSettingsPage`, which leaves the page name on `Process` for the settings window to take).
 
 The command registry (`app/commands.go`) has, for the Command Palette only and without shortcuts: Restart Language Servers,
 Stop All Language Servers, Show Language Server Log (each server's stderr tail in the Output tab), and one toggle per built-in

@@ -7,7 +7,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"time"
 
@@ -25,10 +24,7 @@ import (
 // （git 子进程没有终端），按进程号从小到大分给按启动先后排队的格。认领过的进程号整个进程里不再给别的格
 // （测试里一个进程有好几个 App）。还没认领到就关掉的格，closeTerm 等它的 shell 退干净，免得被下一个格认走。
 // （试过把记号放进 shell 的环境再用 ps -E 对，本机的 ps 看不到别的进程的环境。）
-var (
-	claimMu sync.Mutex
-	claimed = map[int]bool{}
-)
+// 认领过的进程号记在 Process 共用的状态里（procState.claim）。
 
 // pollPids 在后台找排队的格的 shell 的进程号，最多找 3 秒。
 func (tm TermMod) pollPids() {
@@ -57,18 +53,19 @@ func (tm TermMod) pollPids() {
 // claimPids 把 kids 里没认领过的分给排队的格，返回还有没有格在等。
 func (tm TermMod) claimPids(kids []int) bool {
 	tm.a.Ws.Term.pidWait = slices.DeleteFunc(tm.a.Ws.Term.pidWait, func(p *TermPane) bool { return p.Term == nil || p.pid != 0 })
-	claimMu.Lock()
+	cl := &tm.a.W.Proc.shared.claim
+	cl.Lock()
 	for _, k := range kids {
 		if len(tm.a.Ws.Term.pidWait) == 0 {
 			break
 		}
-		if !claimed[k] {
-			claimed[k] = true
+		if !cl.pids[k] {
+			cl.pids[k] = true
 			tm.a.Ws.Term.pidWait[0].pid = k
 			tm.a.Ws.Term.pidWait = tm.a.Ws.Term.pidWait[1:]
 		}
 	}
-	claimMu.Unlock()
+	cl.Unlock()
 	tm.syncAgents()
 	return len(tm.a.Ws.Term.pidWait) == 0
 }

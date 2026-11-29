@@ -32,11 +32,8 @@ type peekCache struct {
 	tr docs.HunkTracker
 }
 
-// peekCaches 是最近用过的几个标签的（分栏同时开着几个文件时不互相挤掉），前面的是最近的。
-var (
-	peekCaches  []*peekCache
-	hunkRebuild atomic.Int64
-)
+// 最近用过的几个标签的缓存在进程共用的状态里（procState.peek；分栏同时开着几个文件时不互相挤掉），前面的是最近的。
+var hunkRebuild atomic.Int64
 
 const peekCacheMax = 4
 
@@ -44,22 +41,23 @@ const peekCacheMax = 4
 func HunkRebuilds() int64 { return hunkRebuild.Load() }
 
 // DocHunks 是文件标签 d 和 HEAD（历史版本：父提交）比的改动块；没有对比基准（新文件、仓库外、大文件、NoBase）是 nil。
-func DocHunks(d *docs.Doc) []text.DiffHunk {
+func (em EdMod) DocHunks(d *docs.Doc) []text.DiffHunk {
 	if d == nil || d.Buf == nil || d.Base == nil || d.DiffBase() == nil || d.Big {
 		return nil
 	}
+	peekCaches := &em.a.W.Proc.shared.peek
 	var c *peekCache
-	for i, e := range peekCaches {
+	for i, e := range *peekCaches {
 		if e.d == d {
 			c = e
-			copy(peekCaches[1:i+1], peekCaches[:i])
-			peekCaches[0] = c
+			copy((*peekCaches)[1:i+1], (*peekCaches)[:i])
+			(*peekCaches)[0] = c
 			break
 		}
 	}
 	if c == nil {
 		c = &peekCache{d: d}
-		peekCaches = append([]*peekCache{c}, peekCaches[:min(len(peekCaches), peekCacheMax-1)]...)
+		*peekCaches = append([]*peekCache{c}, (*peekCaches)[:min(len(*peekCaches), peekCacheMax-1)]...)
 	}
 	n := c.tr.Fulls()
 	hs := c.tr.Hunks(d.Base, d.Buf)
@@ -88,7 +86,7 @@ func hunkLine(h text.DiffHunk, lines int) int {
 // TogglePeek 是点了装订线上第 line 行（或光标在那一行时的 diff.peekHunk）：落在一块里就开它的卡，那块的卡已经开着就关；
 // 不在块里返回 false。
 func (em EdMod) TogglePeek(d *docs.Doc, line int) bool {
-	hs := DocHunks(d)
+	hs := em.DocHunks(d)
 	i := HunkAt(hs, line, d.Buf.LineCount())
 	if i < 0 {
 		return false
@@ -109,7 +107,7 @@ func (em EdMod) PeekHunk(d *docs.Doc) (h text.DiffHunk, i, n int, ok bool) {
 	if em.a.Ws.Editor.Peek.Doc != d || d == nil {
 		return h, 0, 0, false
 	}
-	hs := DocHunks(d)
+	hs := em.DocHunks(d)
 	if len(hs) == 0 {
 		return h, 0, 0, false
 	}
@@ -122,7 +120,7 @@ func (em EdMod) SyncPeek(d *docs.Doc) {
 	if em.a.Ws.Editor.Peek.Doc != d {
 		return
 	}
-	hs := DocHunks(d)
+	hs := em.DocHunks(d)
 	if len(hs) == 0 {
 		em.ClosePeek()
 		return
@@ -153,7 +151,7 @@ func (em EdMod) PeekStep(dir int) {
 	if !ok || i+dir < 0 || i+dir >= n {
 		return
 	}
-	h := DocHunks(d)[i+dir]
+	h := em.DocHunks(d)[i+dir]
 	d.GoTo(text.Pos{Line: hunkLine(h, d.Buf.LineCount())})
 	em.a.Ws.Editor.Peek.Hunk, em.a.Ws.Editor.Peek.sel = i+dir, d.Selection()
 }
@@ -177,28 +175,28 @@ func (em EdMod) PeekRevert() {
 	if !ok || !PeekEditable(d) {
 		return
 	}
-	revertHunk(d, i)
+	em.revertHunk(d, i)
 	em.a.Ws.Editor.Peek.sel = d.Selection()
 	em.SyncPeek(d)
 }
 
 // RevertHunkAt 把文件标签 d 第 line 行落在的那块改动换回 HEAD 里的旧行（编辑器的“丢弃这一块”：进撤销，不问）；
 // 不在改动里、改不了时返回 false。
-func RevertHunkAt(d *docs.Doc, line int) bool {
+func (em EdMod) RevertHunkAt(d *docs.Doc, line int) bool {
 	if !PeekEditable(d) {
 		return false
 	}
-	i := HunkAt(DocHunks(d), line, d.Buf.LineCount())
+	i := HunkAt(em.DocHunks(d), line, d.Buf.LineCount())
 	if i < 0 {
 		return false
 	}
-	revertHunk(d, i)
+	em.revertHunk(d, i)
 	return true
 }
 
 // revertHunk 把 d 的第 i 块改动换回 HEAD 里的旧行（编辑器里直接改，进撤销）。
-func revertHunk(d *docs.Doc, i int) {
-	hs := DocHunks(d)
+func (em EdMod) revertHunk(d *docs.Doc, i int) {
+	hs := em.DocHunks(d)
 	if i < 0 || i >= len(hs) {
 		return
 	}

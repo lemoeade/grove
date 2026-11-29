@@ -16,9 +16,6 @@ var Launched time.Time
 // readyLogf 是打就绪行的地方（测试换掉）。
 var readyLogf = log.Printf
 
-// launchLogged 是已经给第一个窗口打过（之后开的窗口、换的工作区不打）。
-var launchLogged bool
-
 // readyLog 是启动时还在等的那几步：状态每个仓库都要；树、空目录、历史是启动时开始读了的才等。
 type readyLog struct {
 	win   time.Duration // 进程启动到窗口建好（App.Start）
@@ -41,10 +38,10 @@ const (
 
 // startReadyLog 在第一个窗口的 Start 里调：进程记了启动时刻、还没打过时开始等。
 func (rm ReposMod) startReadyLog() {
-	if Launched.IsZero() || launchLogged || len(rm.a.Ws.Repos) == 0 {
+	if Launched.IsZero() || rm.a.W.Proc.shared.launchLogged || len(rm.a.Ws.Repos) == 0 {
 		return
 	}
-	launchLogged = true
+	rm.a.W.Proc.shared.launchLogged = true
 	rm.a.Ws.life.ready = &readyLog{win: time.Since(Launched), repos: map[*Repo]*repoReady{}}
 }
 

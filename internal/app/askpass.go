@@ -6,7 +6,6 @@ import (
 	"log"
 	"os"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/lemoeade/grove/internal/askpass"
@@ -18,14 +17,6 @@ import (
 // 每条写命令（和克隆）登记一个随机 id 放进它的环境，helper 来问时按 id 找到是哪个窗口的哪条命令，在那个窗口里排一个
 // CredReq（一次弹一个，a.Cred[0]）。答了回给 helper；取消回不 ok，git 失败，但只 toast "已取消"（Op.ask.canceled）。
 // 等用户的时候命令的超时钟停着（git.Keep 的 Hold / Release）。回答不记进输出栏和日志文件，输出栏只记"凭据提示：主机"。
-
-// asks 是进程里唯一的套接字和登记了的命令（id → askOwner）。
-var asks struct {
-	mu     sync.Mutex
-	srv    *askpass.Server
-	failed bool // 起不来（记过一次日志）：之后的命令照旧用 git 包默认的 GIT_ASKPASS=true
-	owners map[string]*askOwner
-}
 
 // askpassExe 是脚本 exec 的程序：应用自己（main 第一行分出 askpass 模式）。测试里是测试程序，TestMain 同样分出去。
 var askpassExe = os.Executable
@@ -41,8 +32,8 @@ type askOwner struct {
 	canceled bool // 用户在凭据框里点了取消（主线程）
 }
 
-// askServer 是套接字，第一次用时起；起不来返回 nil。
-func askServer() *askpass.Server {
+// server 是套接字，第一次用时起；起不来返回 nil。
+func (asks *askRegistry) server() *askpass.Server {
 	asks.mu.Lock()
 	defer asks.mu.Unlock()
 	if asks.srv != nil || asks.failed {
@@ -50,7 +41,7 @@ func askServer() *askpass.Server {
 	}
 	exe, err := askpassExe()
 	if err == nil {
-		asks.srv, err = askpass.Listen(os.TempDir(), exe, askHandle)
+		asks.srv, err = askpass.Listen(os.TempDir(), exe, asks.handle)
 	}
 	if err != nil {
 		asks.failed = true
@@ -60,7 +51,8 @@ func askServer() *askpass.Server {
 }
 
 // AskpassClose 在退出时删掉套接字和脚本（main 里调；没起过就什么都不做）。
-func AskpassClose() {
+func (p *Process) AskpassClose() {
+	asks := &p.shared.asks
 	asks.mu.Lock()
 	defer asks.mu.Unlock()
 	if asks.srv != nil {
@@ -69,9 +61,9 @@ func AskpassClose() {
 	}
 }
 
-// askHandle 在套接字的 goroutine 上：按 id 找到命令，停住它的超时钟，回那个窗口的主线程排进凭据框。
+// handle 在套接字的 goroutine 上：按 id 找到命令，停住它的超时钟，回那个窗口的主线程排进凭据框。
 // 不认识的 id（命令已经结束、别的进程乱连）一律回不 ok。
-func askHandle(req askpass.Request, reply func(askpass.Reply)) {
+func (asks *askRegistry) handle(req askpass.Request, reply func(askpass.Reply)) {
 	asks.mu.Lock()
 	o := asks.owners[req.ID]
 	asks.mu.Unlock()
@@ -90,13 +82,11 @@ func askHandle(req askpass.Request, reply func(askpass.Reply)) {
 
 // askRegister 登记一条要跑的命令（主线程）；跑完调 askDone。
 func (om OpsMod) askRegister(r *Repo, name string, up func(func())) *askOwner {
+	asks := &om.a.W.Proc.shared.asks
 	b := make([]byte, 12)
 	rand.Read(b)
 	o := &askOwner{id: hex.EncodeToString(b), app: om.a, up: up, repo: r, name: name, keep: &git.Keep{}}
 	asks.mu.Lock()
-	if asks.owners == nil {
-		asks.owners = map[string]*askOwner{}
-	}
 	asks.owners[o.id] = o
 	asks.mu.Unlock()
 	return o
@@ -107,6 +97,7 @@ func (om OpsMod) askDone(o *askOwner) {
 	if o == nil {
 		return
 	}
+	asks := &om.a.W.Proc.shared.asks
 	asks.mu.Lock()
 	delete(asks.owners, o.id)
 	asks.mu.Unlock()
@@ -122,8 +113,11 @@ func (om OpsMod) askDone(o *askOwner) {
 // askEnv 是带凭据提示的写命令的环境：git（HTTPS）和 ssh（口令、主机指纹）都问我们的脚本。
 // GIT_TERMINAL_PROMPT=0 照旧（git 包默认的）；套接字起不来就是 nil（照旧 GIT_ASKPASS=true，要凭据就失败）。
 func askEnv(o *askOwner) []string {
-	s := askServer()
-	if s == nil || o == nil {
+	if o == nil {
+		return nil
+	}
+	s := o.app.W.Proc.shared.asks.server()
+	if s == nil {
 		return nil
 	}
 	return []string{"GIT_ASKPASS=" + s.Script, "SSH_ASKPASS=" + s.Script, "SSH_ASKPASS_REQUIRE=force",
@@ -155,6 +149,7 @@ func credKey(host, user string) string { return host + "\x00" + user }
 
 // credAsk 是一个提示到了（主线程）：记着密码的直接回，否则排进凭据框。
 func (om OpsMod) credAsk(o *askOwner, text string, reply func(askpass.Reply)) {
+	asks := &om.a.W.Proc.shared.asks
 	asks.mu.Lock()
 	live := asks.owners[o.id] == o
 	asks.mu.Unlock()

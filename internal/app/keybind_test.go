@@ -18,8 +18,8 @@ import (
 func resetKeys(t *testing.T) {
 	t.Helper()
 	t.Cleanup(func() {
-		keyFile, keyErrors, keyBroken = nil, nil, false
-		applyKeybindings(nil)
+		k := keymap(); k.file, k.errors, k.broken = nil, nil, false
+		keymap().apply(nil)
 	})
 }
 
@@ -101,10 +101,10 @@ func TestKeyParse(t *testing.T) {
 // 键写空是去掉；看不懂的条目报出来、其余照常；重新 apply 从默认起算。
 func TestKeybindingsApply(t *testing.T) {
 	resetKeys(t)
-	applyKeybindings(nil)
+	keymap().apply(nil)
 	pal, gitCmd, push := mustFind(t, "palette.commands"), mustFind(t, "git.command"), mustFind(t, "git.push")
 	treeCopy, termClear := mustFind(t, "tree.copy"), mustFind(t, "term.clear")
-	rev := keyRev
+	rev := keymap().rev
 
 	if c := KeyConflict(pal, ui.Super, ui.KeyK); c != gitCmd {
 		t.Errorf("⌘K 该和 git.command 冲突：%v", c)
@@ -113,7 +113,7 @@ func TestKeybindingsApply(t *testing.T) {
 		t.Errorf("文件树的 ⌘C 不该算冲突：%s", c.ID)
 	}
 
-	errs := applyKeybindings([]Keybinding{
+	errs := keymap().apply([]Keybinding{
 		{"palette.commands", "cmd+k"},
 		{"nope.command", "cmd+1"},
 		{"git.push", "hyper+x"},
@@ -124,8 +124,8 @@ func TestKeybindingsApply(t *testing.T) {
 	if len(errs) != 2 || !strings.Contains(errs[0], "nope.command") || !strings.Contains(errs[1], "hyper+x") {
 		t.Errorf("看不懂的条目：%q", errs)
 	}
-	if keyRev != rev+1 {
-		t.Errorf("apply 一次 keyRev 该加一：%d → %d", rev, keyRev)
+	if keymap().rev != rev+1 {
+		t.Errorf("apply 一次 keymap().rev 该加一：%d → %d", rev, keymap().rev)
 	}
 	if pal.Mods != ui.Super || pal.Key != ui.KeyK || !pal.Custom || pal.Shadowed != "" {
 		t.Errorf("palette.commands：%v %v custom=%v", pal.Mods, pal.Key, pal.Custom)
@@ -143,8 +143,8 @@ func TestKeybindingsApply(t *testing.T) {
 	if fetch.Key != ui.KeyF9 || push.Key != 0 || push.Shadowed != "git.fetch" || !push.Custom {
 		t.Errorf("同一个键两条，后写的赢：fetch %v，push %v %q", fetch.Key, push.Key, push.Shadowed)
 	}
-	if DefaultKeys(pal) != "⇧⌘P" || DefaultKeys(gitCmd) != "⌘K" {
-		t.Errorf("默认键：%q %q", DefaultKeys(pal), DefaultKeys(gitCmd))
+	if keymap().DefaultKeys(pal) != "⇧⌘P" || keymap().DefaultKeys(gitCmd) != "⌘K" {
+		t.Errorf("默认键：%q %q", keymap().DefaultKeys(pal), keymap().DefaultKeys(gitCmd))
 	}
 	if m, k, ok := KeyOf("palette.commands"); !ok || m != ui.Super || k != ui.KeyK {
 		t.Errorf("KeyOf：%v %v %v", m, k, ok)
@@ -154,18 +154,18 @@ func TestKeybindingsApply(t *testing.T) {
 	}
 
 	// 全局的键和文件树的 ⌘C 不在一个域
-	applyKeybindings([]Keybinding{{"git.push", "cmd+c"}})
+	keymap().apply([]Keybinding{{"git.push", "cmd+c"}})
 	if treeCopy.Key != ui.KeyC || treeCopy.Shadowed != "" {
 		t.Errorf("文件树的 ⌘C 不该被全局的顶掉：%v %q", treeCopy.Key, treeCopy.Shadowed)
 	}
 
 	// 同一条命令写了几次，靠后的算
-	applyKeybindings([]Keybinding{{"git.push", "cmd+shift+f7"}, {"git.push", "cmd+shift+f8"}})
+	keymap().apply([]Keybinding{{"git.push", "cmd+shift+f7"}, {"git.push", "cmd+shift+f8"}})
 	if push.Key != ui.KeyF8 {
 		t.Errorf("同一条命令靠后的算：%v", push.Key)
 	}
 
-	applyKeybindings(nil)
+	keymap().apply(nil)
 	if pal.Key != ui.KeyP || pal.Mods != ui.Super|ui.Shift || pal.Custom || gitCmd.Key != ui.KeyK || gitCmd.Shadowed != "" {
 		t.Errorf("重新 apply 该回到默认：%v %v / %v %q", pal.Mods, pal.Key, gitCmd.Key, gitCmd.Shadowed)
 	}
@@ -197,16 +197,16 @@ func TestKeybindingsFile(t *testing.T) {
 	pal, push := mustFind(t, "palette.commands"), mustFind(t, "git.push")
 
 	a.Prefs().LoadKeybindings() // 没有文件：全默认
-	if len(KeyErrors()) != 0 || KeysCustomized() || pal.Key != ui.KeyP {
-		t.Fatalf("没有文件该是全默认：%q", KeyErrors())
+	if len(keymap().Errors()) != 0 || keymap().Customized() || pal.Key != ui.KeyP {
+		t.Fatalf("没有文件该是全默认：%q", keymap().Errors())
 	}
 
 	write("// 我的快捷键\n[\n  {\"command\": \"palette.commands\", \"key\": \"cmd+shift+f6\"}, /* 面板 */\n  {\"command\": \"nope\", \"key\": \"cmd+1\"},\n]\n")
 	a.Prefs().LoadKeybindings()
-	if pal.Key != ui.KeyF6 || len(KeyErrors()) != 1 || !KeysCustomized() {
-		t.Fatalf("带注释的文件：%v，看不懂的 %q", pal.Key, KeyErrors())
+	if pal.Key != ui.KeyF6 || len(keymap().Errors()) != 1 || !keymap().Customized() {
+		t.Fatalf("带注释的文件：%v，看不懂的 %q", pal.Key, keymap().Errors())
 	}
-	if s := keyErrorsToast(1); !strings.Contains(s, "1") {
+	if s := keymap().errorsToast(1); !strings.Contains(s, "1") {
 		t.Errorf("提示：%q", s)
 	}
 
@@ -243,7 +243,7 @@ func TestKeybindingsFile(t *testing.T) {
 		t.Fatal("没确定就写了")
 	}
 	a.Win().Accept()
-	if got := read(); got != "[]\n" || KeysCustomized() || len(KeyErrors()) != 0 {
+	if got := read(); got != "[]\n" || keymap().Customized() || len(keymap().Errors()) != 0 {
 		t.Errorf("重置全部以后：%q", got)
 	}
 	a.Win().Cancel()
@@ -255,8 +255,8 @@ func TestKeybindingsFile(t *testing.T) {
 	// 读不了的文件：全默认，设置页不往里写
 	write("{\"command\": ")
 	a.Prefs().LoadKeybindings()
-	if !keyBroken || len(KeyErrors()) != 1 || pal.Key != ui.KeyP {
-		t.Fatalf("读不了的文件：broken=%v %q", keyBroken, KeyErrors())
+	if !keymap().broken || len(keymap().Errors()) != 1 || pal.Key != ui.KeyP {
+		t.Fatalf("读不了的文件：broken=%v %q", keymap().broken, keymap().Errors())
 	}
 	a.Prefs().SetKeybinding(push, ui.Super|ui.Shift, ui.KeyF5)
 	if got := read(); got != "{\"command\": " || a.Win().Alerting() == nil || push.Key == ui.KeyF5 {
@@ -272,7 +272,7 @@ func TestKeybindingsFile(t *testing.T) {
 		t.Fatal("别的文件保存了不该重读")
 	}
 	a.Prefs().keybindingsSaved(&docs.Doc{Document: &docs.Document{Abs: p}})
-	if push.Key != ui.KeyF4 || keyBroken || a.Ws.Toast == "" {
+	if push.Key != ui.KeyF4 || keymap().broken || a.Ws.Toast == "" {
 		t.Errorf("保存了 keybindings.json 该重读：%v toast=%q", push.Key, a.Ws.Toast)
 	}
 
@@ -296,29 +296,29 @@ func TestKeybindingsFile(t *testing.T) {
 func TestEditorBindingsOverride(t *testing.T) {
 	resetKeys(t)
 	a := Blank() // 没有状态目录：SetKeybinding 只改内存里的
-	applyKeybindings(nil)
+	keymap().apply(nil)
 	tc, sn := mustFind(t, "editor.toggleComment"), mustFind(t, "editor.selectNext")
 	has := func(bs []text.Binding, b text.Binding) bool { return slices.Contains(bs, b) }
 
-	if tc.Key != 0 || tc.Hint != "⌘/" || ShownKeys(tc) != "⌘/" || len(EditorBindings()) != 0 {
-		t.Fatalf("默认：key %v hint %q，EditorBindings %v", tc.Key, tc.Hint, EditorBindings())
+	if tc.Key != 0 || tc.Hint != "⌘/" || ShownKeys(tc) != "⌘/" || len(keymap().EditorBindings()) != 0 {
+		t.Fatalf("默认：key %v hint %q，EditorBindings %v", tc.Key, tc.Hint, keymap().EditorBindings())
 	}
 	if m, k, ok := strokeOf(tc); !ok || m != ui.Super || k != ui.KeySlash {
 		t.Errorf("编辑器命令占着它显示的默认键：%v %v %v", m, k, ok)
 	}
-	ds := DiffBindings()
+	ds := keymap().DiffBindings()
 	if len(ds) < 2 || ds[0] != (text.Binding{Key: ui.KeyJ, Command: text.NextHunk}) || ds[1] != (text.Binding{Key: ui.KeyK, Command: text.PreviousHunk}) {
 		t.Errorf("Diff 默认是 J / K：%v", ds)
 	}
 
 	a.Prefs().SetKeybinding(tc, ui.Super|ui.Shift, ui.Key7)
-	bs := EditorBindings()
+	bs := keymap().EditorBindings()
 	if tc.Key != ui.Key7 || tc.Hint != "" || ShownKeys(tc) != "⇧⌘7" ||
 		!has(bs, text.Binding{Mods: ui.Super | ui.Shift, Key: ui.Key7, Command: text.ToggleComment}) ||
 		!has(bs, text.Binding{Mods: ui.Super, Key: ui.KeySlash}) {
 		t.Errorf("改了切换行注释：key %v hint %q，EditorBindings %v", tc.Key, tc.Hint, bs)
 	}
-	if !has(DiffBindings(), text.Binding{Mods: ui.Super | ui.Shift, Key: ui.Key7, Command: text.ToggleComment}) {
+	if !has(keymap().DiffBindings(), text.Binding{Mods: ui.Super | ui.Shift, Key: ui.Key7, Command: text.ToggleComment}) {
 		t.Error("Diff 里也该用改过的键")
 	}
 	if KeyMatches(tc, "cmd+/") || !KeyMatches(tc, "⇧⌘7") || !KeyMatches(tc, "toggle comment") && !KeyMatches(tc, "togglecomment") {
@@ -326,22 +326,22 @@ func TestEditorBindingsOverride(t *testing.T) {
 	}
 	// 改回默认键：删掉那条
 	a.Prefs().SetKeybinding(tc, ui.Super, ui.KeySlash)
-	if tc.Custom || tc.Hint != "⌘/" || len(keyFile) != 0 || len(EditorBindings()) != 0 {
-		t.Errorf("改回 ⌘/：custom=%v hint %q file %v", tc.Custom, tc.Hint, keyFile)
+	if tc.Custom || tc.Hint != "⌘/" || len(keymap().file) != 0 || len(keymap().EditorBindings()) != 0 {
+		t.Errorf("改回 ⌘/：custom=%v hint %q file %v", tc.Custom, tc.Hint, keymap().file)
 	}
 
 	// 全局命令拿了 ⌘D：加选下一个让出来，编辑器不再接 ⌘D
 	a.Prefs().SetKeybinding(mustFind(t, "git.push"), ui.Super, ui.KeyD)
-	if sn.Hint != "" || sn.Shadowed != "git.push" || ShownKeys(sn) != "" || !has(EditorBindings(), text.Binding{Mods: ui.Super, Key: ui.KeyD}) {
-		t.Errorf("加选下一个：hint %q shadowed %q，EditorBindings %v", sn.Hint, sn.Shadowed, EditorBindings())
+	if sn.Hint != "" || sn.Shadowed != "git.push" || ShownKeys(sn) != "" || !has(keymap().EditorBindings(), text.Binding{Mods: ui.Super, Key: ui.KeyD}) {
+		t.Errorf("加选下一个：hint %q shadowed %q，EditorBindings %v", sn.Hint, sn.Shadowed, keymap().EditorBindings())
 	}
 	if c := KeyConflict(mustFind(t, "git.fetch"), ui.Super, ui.KeyD); c == nil || c.ID != "git.push" {
 		t.Errorf("⌘D 现在是 git.push 的：%v", c)
 	}
 
 	// 跳改动换成 N / P
-	applyKeybindings([]Keybinding{{"diff.nextHunk", "n"}, {"diff.prevHunk", "p"}})
-	ds = DiffBindings()
+	keymap().apply([]Keybinding{{"diff.nextHunk", "n"}, {"diff.prevHunk", "p"}})
+	ds = keymap().DiffBindings()
 	if len(ds) < 2 || ds[0] != (text.Binding{Key: ui.KeyN, Command: text.NextHunk}) || ds[1] != (text.Binding{Key: ui.KeyP, Command: text.PreviousHunk}) {
 		t.Errorf("Diff 跳改动换成 N / P：%v", ds)
 	}
@@ -381,8 +381,8 @@ func TestKeyGroups(t *testing.T) {
 // 菜单栏跟着改过的键：改了的换成新键、被顶掉的不带键；录键时整个菜单栏不带键；改一次、开始录键菜单的签名都变（重建）。
 func TestMenuFollowsKeys(t *testing.T) {
 	resetKeys(t)
-	t.Cleanup(func() { KeyRecording = false })
-	applyKeybindings(nil)
+	t.Cleanup(func() { keymap().recording = false })
+	keymap().apply(nil)
 	a := Blank()
 	a.Ws.Repos = []*Repo{NewRepo("/x/alpha")}
 	var find func(items []*mygo.MenuItem, id string) *mygo.MenuItem
@@ -412,7 +412,7 @@ func TestMenuFollowsKeys(t *testing.T) {
 		t.Fatalf("默认：%q %q", accel("palette.commands"), accel("git.command"))
 	}
 	sig := a.menuSignature()
-	applyKeybindings([]Keybinding{{"palette.commands", "cmd+k"}})
+	keymap().apply([]Keybinding{{"palette.commands", "cmd+k"}})
 	if accel("palette.commands") != "Cmd+K" || accel("git.command") != "" {
 		t.Errorf("改了以后：%q %q", accel("palette.commands"), accel("git.command"))
 	}
@@ -429,3 +429,6 @@ func TestMenuFollowsKeys(t *testing.T) {
 		t.Errorf("录完键回来：%q", accel("app.settings"))
 	}
 }
+
+// keymap 是测试里用的进程快捷键表。
+func keymap() *Keymap { return System.Keys() }

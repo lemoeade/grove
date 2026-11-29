@@ -107,16 +107,16 @@ func TestLanguageIcons(t *testing.T) {
 	light := wui.LightTheme()
 	for _, c := range []struct {
 		name string
-		tint *tint
+		tint tint
 	}{
-		{"main.go", &tintCyan}, {"MAIN.GO", &tintCyan}, {"main.dart", &tintCyan},
-		{"a.py", &tintBlue}, {"a.ts", &tintBlue}, {"a.tsx", &tintBlue}, {"init.lua", &tintBlue},
-		{"a.js", &tintYellow}, {"a.jsx", &tintCyan},
-		{"lib.rs", &tintOrange}, {"App.swift", &tintOrange}, {"Main.java", &tintOrange}, {"a.scala", &tintOrange},
-		{"a.kt", &tintPurple}, {"index.php", &tintPurple}, {"Rakefile.rb", &tintRed},
-		{"a.c", &tintSlate}, {"a.cpp", &tintSlate}, {"build.zig", &tintSlate}, {"a.cs", &tintSlate}, {"a.m", &tintSlate},
-		{"App.svelte", &tintGreen}, {"App.vue", &tintGreen},
-		{"q.graphql", &tintKhaki}, {"schema.sql", &tintKhaki}, {"api.proto", &tintKhaki},
+		{"main.go", tintCyan}, {"MAIN.GO", tintCyan}, {"main.dart", tintCyan},
+		{"a.py", tintBlue}, {"a.ts", tintBlue}, {"a.tsx", tintBlue}, {"init.lua", tintBlue},
+		{"a.js", tintYellow}, {"a.jsx", tintCyan},
+		{"lib.rs", tintOrange}, {"App.swift", tintOrange}, {"Main.java", tintOrange}, {"a.scala", tintOrange},
+		{"a.kt", tintPurple}, {"index.php", tintPurple}, {"Rakefile.rb", tintRed},
+		{"a.c", tintSlate}, {"a.cpp", tintSlate}, {"build.zig", tintSlate}, {"a.cs", tintSlate}, {"a.m", tintSlate},
+		{"App.svelte", tintGreen}, {"App.vue", tintGreen},
+		{"q.graphql", tintKhaki}, {"schema.sql", tintKhaki}, {"api.proto", tintKhaki},
 	} {
 		k := fileKindOf(c.name)
 		if k.tint.color(light) != c.tint.color(light) {

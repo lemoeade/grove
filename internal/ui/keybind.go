@@ -73,6 +73,7 @@ func keyItems(q string) []keyItem {
 
 // shortcutsPageActs 是 shortcutsPage 要设置模块做的事（app.PrefsMod 满足它）。
 type shortcutsPageActs interface {
+	Keys() *app.Keymap
 	KeybindingsPath() string
 	OpenKeybindings()
 	ResetAllKeybindings()
@@ -98,13 +99,13 @@ func shortcutsPage(set *workspace.Settings, update func(func()), act shortcutsPa
 					toMain()
 				}
 				m.Separator()
-				if m.Item(i18n.T("重置全部快捷键…")).Disabled(!app.KeysCustomized()).Chosen() {
+				if m.Item(i18n.T("重置全部快捷键…")).Disabled(!act.Keys().Customized()).Chosen() {
 					toMain()
 					update(act.ResetAllKeybindings)
 				}
 			})
 		})
-		if errs := app.KeyErrors(); len(errs) > 0 {
+		if errs := act.Keys().Errors(); len(errs) > 0 {
 			keyErrorsBox(update, act.KeybindingsPath, act.OpenKeybindings, c, errs, toMain)
 		}
 		if len(items) == 0 {
@@ -174,6 +175,7 @@ func keyHeader(c *wui.Context, title string, first bool) {
 
 // keyRowActs 是 keyRow 要设置模块做的事（app.PrefsMod 满足它）。
 type keyRowActs interface {
+	Keys() *app.Keymap
 	ResetKeybinding(c *app.Command)
 	SetKeyRecording(on bool)
 	SetKeybinding(c *app.Command, mods wui.Modifiers, key wui.Key)
@@ -213,7 +215,7 @@ func keyRow(set *workspace.Settings, act keyRowActs, c *wui.Context, cmd *app.Co
 				rowButton(c, iconClose, i18n.T("去掉快捷键"), i18n.T("去掉快捷键"), func() { act.SetKeybinding(cmd, 0, 0) })
 			}
 			if cmd.Custom {
-				textButtonOn(c, i18n.T("重置"), i18n.Tf("回到默认：%s", cmp.Or(app.DefaultKeys(cmd), "—")), on, func() { act.ResetKeybinding(cmd) })
+				textButtonOn(c, i18n.T("重置"), i18n.Tf("回到默认：%s", cmp.Or(act.Keys().DefaultKeys(cmd), "—")), on, func() { act.ResetKeybinding(cmd) })
 			}
 		}
 		col := t.Text
@@ -229,6 +231,7 @@ func keyRow(set *workspace.Settings, act keyRowActs, c *wui.Context, cmd *app.Co
 
 // keyResultsActs 是 keyResults 要设置模块做的事（app.PrefsMod 满足它）。
 type keyResultsActs interface {
+	Keys() *app.Keymap
 	ResetKeybinding(c *app.Command)
 	SetKeyRecording(on bool)
 	SetKeybinding(c *app.Command, mods wui.Modifiers, key wui.Key)

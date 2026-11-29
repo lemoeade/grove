@@ -87,7 +87,7 @@ func (rm ReposMod) removeRepo(r *Repo) {
 		}
 	}
 	rm.a.Term().killTerms(r) // 后台的会话也关掉（关窗口、换工作区时只断开）
-	r.close()
+	r.close(rm.a.W.Proc)
 	r.unwatch()
 	rm.a.Ws.Repos = slices.Delete(rm.a.Ws.Repos, i, i+1)
 	rm.a.Tree().dropUndo(r)

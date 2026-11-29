@@ -83,7 +83,7 @@ func TestTypingNoFullRecompute(t *testing.T) {
 
 	// 增量算的块和从头算的一样：F3 里改的一处 + 这里打字的一处
 	fresh := (&docs.HunkTracker{}).Hunks(d.Base, d.Buf)
-	if got := app.DocHunks(d); !slices.Equal(got, fresh) || len(got) != 2 {
+	if got := a.Ed().DocHunks(d); !slices.Equal(got, fresh) || len(got) != 2 {
 		t.Errorf("块 %+v，从头算是 %+v", got, fresh)
 	}
 	a.Ed().TogglePeek(d, line)

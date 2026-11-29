@@ -107,7 +107,7 @@ func TestDiffEditBindings(t *testing.T) {
 		}
 		return n
 	}
-	all, ed := DiffBindings(), DiffEditBindings()
+	all, ed := System.Keys().DiffBindings(), System.Keys().DiffEditBindings()
 	if plain(all) != 2 {
 		t.Fatalf("Diff 平时该有 J / K 两条跳改动：%d", plain(all))
 	}

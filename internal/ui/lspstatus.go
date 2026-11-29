@@ -109,7 +109,7 @@ type lspStatusLSPActs interface {
 }
 
 // lspStatus 是状态栏的语言服务器那一项（当前标签有开着的语言服务器时；主服务器、附加的几个合成一项）。
-func lspStatus(ws *wsView, actApp lspStatusAppActs, actLSP lspStatusLSPActs, c *wui.Context) {
+func lspStatus(proc *app.Process, ws *wsView, actApp lspStatusAppActs, actLSP lspStatusLSPActs, c *wui.Context) {
 	ins := actLSP.LSPStatuses()
 	if len(ins) == 0 {
 		return
@@ -158,7 +158,7 @@ func lspStatus(ws *wsView, actApp lspStatusAppActs, actLSP lspStatusLSPActs, c *
 		wui.Text(c, strings.Join(shown, ", ")).FontSize(10.5).TextColor(fg).SingleLine().Shrink(0)
 	})
 	key := strings.Join(names, ",")
-	menuButton(ws, c, x, menuOwner{"status.lsp", key}, func(m menu) { lspMenu(actApp, actLSP, m, names) })
+	menuButton(ws, c, x, menuOwner{"status.lsp", key}, func(m menu) { lspMenu(proc, actApp, actLSP, m, names) })
 }
 
 // lspMenuAppActs 是 lspMenu 要应用做的事（*app.App 满足它）。
@@ -174,7 +174,7 @@ type lspMenuLSPActs interface {
 }
 
 // lspMenu 是点状态栏语言服务器那一项弹的菜单：重启、停止都对这个文件的几个服务器一起。
-func lspMenu(actApp lspMenuAppActs, actLSP lspMenuLSPActs, m menu, names []string) {
+func lspMenu(proc *app.Process, actApp lspMenuAppActs, actLSP lspMenuLSPActs, m menu, names []string) {
 	all := strings.Join(names, ", ")
 	if m.Item(i18n.Tf("重启 %s", all)).Chosen() {
 		actLSP.LSPRestart(names...)
@@ -187,6 +187,6 @@ func lspMenu(actApp lspMenuAppActs, actLSP lspMenuLSPActs, m menu, names []strin
 		actLSP.ShowLSPLog()
 	}
 	if m.Item(i18n.T("语言服务器设置…")).Chosen() {
-		OpenSettingsPage(actApp.Exec, lspPageName)
+		OpenSettingsPage(proc, actApp.Exec, lspPageName)
 	}
 }

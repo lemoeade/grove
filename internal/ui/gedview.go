@@ -93,7 +93,7 @@ func gedDiff(win *app.Window, wsp *app.Workspace, actEd app.EdMod, actGit app.Gi
 	if st.Editable { // 就地编辑：新的一边就是文件标签的缓冲区（BindDiffEdit 接的），打字、撤销都在它上面
 		s.Buf = st.New
 		s.Paste = func() string { return win.Proc.ReadClipboard() }
-		s.Bindings = app.DiffEditBindings() // 和文件标签的编辑器一张键位表（改过的键一起变）
+		s.Bindings = win.Proc.Keys().DiffEditBindings() // 和文件标签的编辑器一张键位表（改过的键一起变）
 		s.Indent = actRepos.DocIndent(d)
 	}
 	s.Whitespace = win.Shared.Settings.Whitespace

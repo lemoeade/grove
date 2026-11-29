@@ -5,7 +5,6 @@ import (
 	"os/exec"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/lemoeade/grove/internal/core"
@@ -91,13 +90,6 @@ func sampleLSPMem(pgids []int) map[int]LSPMem {
 // LSPMemEvery 是设置页开着时多久重新量一次内存。
 const LSPMemEvery = 5 * time.Second
 
-var lspMemSeen struct {
-	sync.Mutex
-	at     time.Time
-	asking bool
-	by     map[int]LSPMem // 进程组 → 量到的
-}
-
 // LSPMemory 是每个在跑的语言服务器（名字 → 合计）的内存；记下的旧了（LSPMemEvery）在后台重新量，量完调 redraw
 // （任意 goroutine 里；设置窗口给它自己的 Invalidate），LSPMemEvery 之后再调一次好接着量。只有设置页画着时调，
 // 所以页面关了就不再量。主线程上调。
@@ -110,13 +102,13 @@ func (lm LSPMod) LSPMemory(redraw func()) map[string]LSPMem {
 			all = append(all, st.Pid)
 		}
 	}
-	m := &lspMemSeen
+	m := &lm.a.W.Proc.shared.lspMem
 	m.Lock()
 	defer m.Unlock()
 	if len(all) > 0 && time.Since(m.at) >= LSPMemEvery && !m.asking {
 		m.asking = true
 		sample := lm.a.W.Proc.LSPSampleMem
-		core.Spawn(func() { // 不回主线程：结果放进包级的 lspMemSeen，重画交给 redraw
+		core.Spawn(func() { // 不回主线程：结果放进进程共用的 lspMem，重画交给 redraw
 			by := sample(all)
 			m.Lock()
 			m.by, m.at, m.asking = by, time.Now(), false
@@ -145,16 +137,18 @@ func (lm LSPMod) LSPMemory(redraw func()) map[string]LSPMem {
 	return out
 }
 
-// lspLastMem 是上一次量到的每个进程组（进程号）的内存（不触发量；没量过为 nil）。
-func lspLastMem() map[int]LSPMem {
-	lspMemSeen.Lock()
-	defer lspMemSeen.Unlock()
-	return lspMemSeen.by
+// lastLSPMem 是上一次量到的每个进程组（进程号）的内存（不触发量；没量过为 nil）。
+func (p *Process) lastLSPMem() map[int]LSPMem {
+	m := &p.shared.lspMem
+	m.Lock()
+	defer m.Unlock()
+	return m.by
 }
 
 // ForgetLSPMem 让下一次 LSPMemory 马上重新量（测试用）。
-func ForgetLSPMem() {
-	lspMemSeen.Lock()
-	lspMemSeen.at, lspMemSeen.by = time.Time{}, nil
-	lspMemSeen.Unlock()
+func (p *Process) ForgetLSPMem() {
+	m := &p.shared.lspMem
+	m.Lock()
+	m.at, m.by = time.Time{}, nil
+	m.Unlock()
 }

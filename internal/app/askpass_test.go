@@ -42,7 +42,7 @@ func askAlias(t *testing.T, body string) []string {
 // 一条写命令要凭据：凭据框排在发起它的窗口里（标题的仓库名、主机）；用户名框里一起填的密码 git 紧接着问时直接回，
 // 不弹第二个框；回答不进输出栏（只记"凭据提示：主机"）。凭据框里取消：命令失败，但只 toast "已取消"、不弹失败框。
 func TestAskpassCancelOp(t *testing.T) {
-	t.Cleanup(AskpassClose)
+	t.Cleanup(System.AskpassClose)
 	_, ws := testutil.TempRepo(t)
 	a, wait := newTestApp(t, ws)
 	r := a.Ws.Current()
@@ -167,7 +167,7 @@ func TestAskpassPasswordCache(t *testing.T) {
 	if len(All[*CredReq](a)) != 0 || got[7].OK {
 		t.Fatalf("注销后：框 %d，回了 %v", len(All[*CredReq](a)), got[7])
 	}
-	askHandle(askpass.Request{ID: "nope", Prompt: "x"}, reply)
+	System.shared.asks.handle(askpass.Request{ID: "nope", Prompt: "x"}, reply)
 	if len(got) != 9 || got[8].OK {
 		t.Fatalf("不认识的 id：%v", got)
 	}

@@ -37,8 +37,8 @@ func TestScreenshotLSP(t *testing.T) {
 		return out
 	}
 	t.Cleanup(func() { app.System.LSPSampleMem = keepMem })
-	app.ForgetLSPMem()
-	t.Cleanup(app.ForgetLSPMem)
+	app.System.ForgetLSPMem()
+	t.Cleanup(app.System.ForgetLSPMem)
 
 	for _, lang := range []string{"zh", "en"} {
 		t.Run(lang, func(t *testing.T) {

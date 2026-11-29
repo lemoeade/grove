@@ -120,18 +120,19 @@ func TestFileGlyph(t *testing.T) {
 // 目录按名字着色：表里的名字不分大小写、合并行看最深的那个在表里的段；node_modules 那组和不在表里的一样灰；
 // 被忽略的更淡，实心选中块上是 AccentText。文件树里实心夹的正中是那个颜色，线形是空心的（正中是底色）。
 func TestFolderTint(t *testing.T) {
+	some := func(k tint) *tint { return &k }
 	light, dark := wui.LightTheme(), wui.DarkTheme()
 	for _, c := range []struct {
 		dirs []string
 		want *tint // nil：不在表里
 	}{
-		{[]string{"src"}, &tintBlue}, {[]string{"SRC"}, &tintBlue}, {[]string{"Docs"}, &tintKhaki},
-		{[]string{"tests"}, &tintGreen}, {[]string{"a/b/tests"}, &tintGreen}, {[]string{"scripts"}, &tintGreen},
-		{[]string{".github"}, &tintSlate}, {[]string{".vscode"}, &tintSlate}, {[]string{"dist"}, &tintOrange},
-		{[]string{"public"}, &tintPink}, {[]string{"locales"}, &tintPurple}, {[]string{"components"}, &tintCyan},
-		{[]string{"migrations"}, &tintKhaki}, {[]string{"api"}, &tintBlue},
-		{[]string{"internal", "internal/ui"}, &tintCyan},          // 最深的一段在表里
-		{[]string{"src", "src/main", "src/main/java"}, &tintBlue}, // 最深的两段不在表里，往上找到 src
+		{[]string{"src"}, some(tintBlue)}, {[]string{"SRC"}, some(tintBlue)}, {[]string{"Docs"}, some(tintKhaki)},
+		{[]string{"tests"}, some(tintGreen)}, {[]string{"a/b/tests"}, some(tintGreen)}, {[]string{"scripts"}, some(tintGreen)},
+		{[]string{".github"}, some(tintSlate)}, {[]string{".vscode"}, some(tintSlate)}, {[]string{"dist"}, some(tintOrange)},
+		{[]string{"public"}, some(tintPink)}, {[]string{"locales"}, some(tintPurple)}, {[]string{"components"}, some(tintCyan)},
+		{[]string{"migrations"}, some(tintKhaki)}, {[]string{"api"}, some(tintBlue)},
+		{[]string{"internal", "internal/ui"}, some(tintCyan)},          // 最深的一段在表里
+		{[]string{"src", "src/main", "src/main/java"}, some(tintBlue)}, // 最深的两段不在表里，往上找到 src
 		{[]string{"node_modules"}, nil}, {[]string{"vendor"}, nil}, {[]string{"foo"}, nil}, {[]string{"foo", "foo/bar"}, nil},
 	} {
 		k, ok := folderKindOf(c.dirs)

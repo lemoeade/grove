@@ -43,20 +43,21 @@ type keyDefault struct {
 	hintKey  ui.Key // 0 = 没有，或是和弦（和弦不参加冲突，只靠第一下被拿走）
 }
 
-var (
-	keyDefaults      = map[*Command]keyDefault{}
-	keyFile          []Keybinding   // 文件里现在的条目，原样（看不懂的写回时也留着）
-	keyErrors        []string       // 看不懂的条目，设置页列出来
-	keyBroken        bool           // 整个文件读不了（不是 JSON 数组）：设置页不往里写，免得盖掉
-	keyRev           int            // apply 一次加一：菜单栏跟着重建（menuSignature）
-	edBindings       []text.Binding // 文件标签编辑器的 st.Bindings
-	diffBindings     []text.Binding // Diff 的 Bindings：J / K 跳改动、Diff 标签命令拿走的键，再是 edBindings
-	diffEditBindings []text.Binding // 就地编辑着的 Diff 的 Bindings：diffBindings 去掉不带修饰键的跳改动
-	keyToasted       bool           // 启动时“有几条看不懂”只说一次（几个窗口共用）
-
-	// KeyRecording 是设置窗口正在录键：菜单栏先不带快捷键（不然 ⇧⌘P 这种先被菜单接走，录不到）。
-	KeyRecording bool
-)
+// Keymap 是整个进程的快捷键：每条命令的默认键、keybindings.json 的条目和 apply 的结果。apply 把键写进命令表
+// （Commands 里每条的 Mods / Key / Hint），所以一个进程只有一份，挂在 Process 上（Process.Keys）。
+type Keymap struct {
+	defaults map[*Command]keyDefault
+	file     []Keybinding   // 文件里现在的条目，原样（看不懂的写回时也留着）
+	errors   []string       // 看不懂的条目，设置页列出来
+	broken   bool           // 整个文件读不了（不是 JSON 数组）：设置页不往里写，免得盖掉
+	rev      int            // apply 一次加一：菜单栏跟着重建（menuSignature）
+	ed       []text.Binding // 文件标签编辑器的 st.Bindings
+	diff     []text.Binding // Diff 的 Bindings：J / K 跳改动、Diff 标签命令拿走的键，再是 ed
+	diffEdit []text.Binding // 就地编辑着的 Diff 的 Bindings：diff 去掉不带修饰键的跳改动
+	toasted  bool           // 启动时“有几条看不懂”只说一次（几个窗口共用）
+	// recording 是设置窗口正在录键：菜单栏先不带快捷键（不然 ⇧⌘P 这种先被菜单接走，录不到）。
+	recording bool
+}
 
 // 修饰键和键的写法（ParseKeys）。
 var (
@@ -209,33 +210,33 @@ func strokeOf(c *Command) (ui.Modifiers, ui.Key, bool) {
 	return 0, 0, false
 }
 
-// saveKeyDefaults 记下每条命令的默认键（第一次 apply 时；之后注册表里的就是改过的了）。
-func saveKeyDefaults() {
-	if len(keyDefaults) == len(Commands) {
+// saveDefaults 记下每条命令的默认键（第一次 apply 时；之后注册表里的就是改过的了）。
+func (km *Keymap) saveDefaults() {
+	if len(km.defaults) == len(Commands) {
 		return
 	}
 	for _, c := range Commands {
-		if _, ok := keyDefaults[c]; !ok {
-			keyDefaults[c] = keyDefault{c.Mods, c.Key, c.Hint, c.hintMods, c.hintKey}
+		if _, ok := km.defaults[c]; !ok {
+			km.defaults[c] = keyDefault{c.Mods, c.Key, c.Hint, c.hintMods, c.hintKey}
 		}
 	}
 }
 
 // DefaultKeys 是 c 的默认键的显示写法（编辑器自带命令是 mygo 的默认键）；没有为空。
-func DefaultKeys(c *Command) string {
-	saveKeyDefaults()
-	d := keyDefaults[c]
+func (km *Keymap) DefaultKeys(c *Command) string {
+	km.saveDefaults()
+	d := km.defaults[c]
 	if d.key != 0 {
 		return keys.Label(d.mods, d.key)
 	}
 	return d.hint
 }
 
-// applyKeybindings 从默认键起把 list 盖上去，返回看不懂的条目（其余照常生效）。
-func applyKeybindings(list []Keybinding) []string {
-	saveKeyDefaults()
+// apply 从默认键起把 list 盖上去，返回看不懂的条目（其余照常生效）。
+func (km *Keymap) apply(list []Keybinding) []string {
+	km.saveDefaults()
 	for _, c := range Commands {
-		d := keyDefaults[c]
+		d := km.defaults[c]
 		c.Mods, c.Key, c.Hint, c.Custom, c.Shadowed = d.mods, d.key, d.hint, false, ""
 		c.hintMods, c.hintKey = d.hintMods, d.hintKey
 	}
@@ -281,8 +282,8 @@ func applyKeybindings(list []Keybinding) []string {
 			}
 		}
 	}
-	editorKeys()
-	keyRev++
+	km.editorKeys()
+	km.rev++
 	return errs
 }
 
@@ -316,8 +317,8 @@ func edHint(defs []text.Binding, cmd text.Command, taken func(ui.Modifiers, ui.K
 	return "", text.Binding{}, false
 }
 
-// editorKeys 算编辑器自带命令显示的键（Hint）和给编辑器的绑定（edBindings / diffBindings）。
-func editorKeys() {
+// editorKeys 算编辑器自带命令显示的键（Hint）和给编辑器的绑定（km.ed / km.diff）。
+func (km *Keymap) editorKeys() {
 	defs := text.DefaultBindings()
 	menu := menuTaken(Commands)
 	type stroke struct {
@@ -383,7 +384,7 @@ func editorKeys() {
 			add(&bs, seen, text.Binding{Mods: c.Mods, Key: c.Key})
 		}
 	}
-	edBindings = bs
+	km.ed = bs
 
 	// Diff：J / K 跳改动（diff.nextHunk / prevHunk 的键），Diff 标签命令的键同样让给窗口，再是文件编辑器那套
 	var ds []text.Binding
@@ -404,7 +405,7 @@ func editorKeys() {
 	for _, b := range bs {
 		add(&ds, dseen, b)
 	}
-	diffBindings = ds
+	km.diff = ds
 	// 就地编辑时字母键要打字：跳改动的键没带 ⌘ / ⌃ / ⌥ 的（默认的 J / K）不给
 	var es []text.Binding
 	for _, b := range ds {
@@ -413,26 +414,26 @@ func editorKeys() {
 		}
 		es = append(es, b)
 	}
-	diffEditBindings = es
+	km.diffEdit = es
 }
 
 // EditorBindings 是文件标签编辑器（ged 的 Style.Bindings）用的：改了键的编辑器命令。没改过为空。
-func EditorBindings() []text.Binding { return edBindings }
+func (km *Keymap) EditorBindings() []text.Binding { return km.ed }
 
 // DiffBindings 是 Diff 的 Bindings：J / K（或改过的键）跳改动，加上 EditorBindings。
-func DiffBindings() []text.Binding {
-	if diffBindings == nil {
-		editorKeys()
+func (km *Keymap) DiffBindings() []text.Binding {
+	if km.diff == nil {
+		km.editorKeys()
 	}
-	return diffBindings
+	return km.diff
 }
 
 // DiffEditBindings 是就地编辑着的 Diff 的 Bindings：DiffBindings 去掉不带修饰键的跳改动（J / K 留给打字）。
-func DiffEditBindings() []text.Binding {
-	if diffBindings == nil {
-		editorKeys()
+func (km *Keymap) DiffEditBindings() []text.Binding {
+	if km.diff == nil {
+		km.editorKeys()
 	}
-	return diffEditBindings
+	return km.diffEdit
 }
 
 // KeyOf 是命令 id 现在的快捷键；没有键（或没有这条命令）ok 为假。右键菜单和界面元素自己接的键从这里读。
@@ -462,17 +463,18 @@ func KeyConflict(c *Command, mods ui.Modifiers, key ui.Key) *Command {
 
 // SetKeyRecording 开始 / 结束录键：录着的时候菜单栏不带快捷键（马上重建）。
 func (ps PrefsMod) SetKeyRecording(on bool) {
-	if KeyRecording != on {
-		KeyRecording = on
+	km := ps.a.W.Proc.Keys()
+	if km.recording != on {
+		km.recording = on
 		ps.a.SyncMenu()
 	}
 }
 
-// KeyErrors 是 keybindings.json 里看不懂的条目（设置页列出来）。
-func KeyErrors() []string { return keyErrors }
+// Errors 是 keybindings.json 里看不懂的条目（设置页列出来）。
+func (km *Keymap) Errors() []string { return km.errors }
 
-// KeysCustomized 是 keybindings.json 里有没有条目。
-func KeysCustomized() bool { return len(keyFile) > 0 }
+// Customized 是 keybindings.json 里有没有条目。
+func (km *Keymap) Customized() bool { return len(km.file) > 0 }
 
 // KeybindingsPath 是 keybindings.json 的位置；没有状态目录（测试）为空。
 func (ps PrefsMod) KeybindingsPath() string {
@@ -484,38 +486,40 @@ func (ps PrefsMod) KeybindingsPath() string {
 
 // LoadKeybindings 读 keybindings.json 再 apply（启动时、在编辑器里保存了它时）；没有这个文件就是全默认。
 func (ps PrefsMod) LoadKeybindings() {
-	keyFile, keyErrors, keyBroken = nil, nil, false
+	km := ps.a.W.Proc.Keys()
+	km.file, km.errors, km.broken = nil, nil, false
 	var err error
 	if p := ps.KeybindingsPath(); p != "" {
 		var data []byte
 		if data, err = os.ReadFile(p); err == nil && len(bytes.TrimSpace(data)) > 0 {
-			if json.Unmarshal(data, &keyFile) != nil {
-				keyFile = nil
-				err = json.Unmarshal(workspace.StripJSONC(data), &keyFile)
+			if json.Unmarshal(data, &km.file) != nil {
+				km.file = nil
+				err = json.Unmarshal(workspace.StripJSONC(data), &km.file)
 			}
 		}
 		if errors.Is(err, fs.ErrNotExist) {
 			err = nil
 		}
 	}
-	keyErrors = applyKeybindings(keyFile)
+	km.errors = km.apply(km.file)
 	if err != nil {
-		keyFile, keyBroken = nil, true
-		keyErrors = []string{i18n.Tf("整个文件读不了：%s", err.Error())}
+		km.file, km.broken = nil, true
+		km.errors = []string{i18n.Tf("整个文件读不了：%s", err.Error())}
 	}
 }
 
 // startKeybindings 是启动时读快捷键；有看不懂的提示一次。
 func (ps PrefsMod) startKeybindings() {
+	km := ps.a.W.Proc.Keys()
 	ps.LoadKeybindings()
-	if n := len(keyErrors); n > 0 && !keyToasted {
-		keyToasted = true
-		ps.a.Ws.Toast = keyErrorsToast(n)
+	if n := len(km.errors); n > 0 && !km.toasted {
+		km.toasted = true
+		ps.a.Ws.Toast = km.errorsToast(n)
 	}
 }
 
-func keyErrorsToast(n int) string {
-	if keyBroken {
+func (km *Keymap) errorsToast(n int) string {
+	if km.broken {
 		return i18n.T("keybindings.json 读不了，用的是默认快捷键；见设置 → 快捷键")
 	}
 	return i18n.Tn("keybindings.json 有 %d 条看不懂，见设置 → 快捷键", n)
@@ -523,21 +527,23 @@ func keyErrorsToast(n int) string {
 
 // keybindingsSaved 是 d 刚写了盘：是 keybindings.json 就重读快捷键，有看不懂的说一声。
 func (ps PrefsMod) keybindingsSaved(d *docs.Doc) {
+	km := ps.a.W.Proc.Keys()
 	if p := ps.KeybindingsPath(); p == "" || d.Abs != p {
 		return
 	}
 	ps.LoadKeybindings()
-	if n := len(keyErrors); n > 0 {
-		ps.a.Ws.Toast = keyErrorsToast(n)
+	if n := len(km.errors); n > 0 {
+		ps.a.Ws.Toast = km.errorsToast(n)
 	}
 }
 
 // SetKeybinding 把命令 c 的键换成 mods+key（key 为 0 = 去掉），写进 keybindings.json 再 apply。
 // 和默认的一样就只删掉文件里的那条。
 func (ps PrefsMod) SetKeybinding(c *Command, mods ui.Modifiers, key ui.Key) {
-	saveKeyDefaults()
-	d := keyDefaults[c]
-	list := slices.DeleteFunc(slices.Clone(keyFile), func(b Keybinding) bool { return b.Command == c.ID })
+	km := ps.a.W.Proc.Keys()
+	km.saveDefaults()
+	d := km.defaults[c]
+	list := slices.DeleteFunc(slices.Clone(km.file), func(b Keybinding) bool { return b.Command == c.ID })
 	same := key == d.key && (key == 0 || mods == d.mods)
 	if editorOwn(c) {
 		same = key == d.hintKey && mods == d.hintMods && d.hintKey != 0 || key == 0 && d.hint == ""
@@ -550,12 +556,14 @@ func (ps PrefsMod) SetKeybinding(c *Command, mods ui.Modifiers, key ui.Key) {
 
 // ResetKeybinding 把命令 c 放回默认键（删掉文件里它的条目）。
 func (ps PrefsMod) ResetKeybinding(c *Command) {
-	ps.writeKeybindings(slices.DeleteFunc(slices.Clone(keyFile), func(b Keybinding) bool { return b.Command == c.ID }))
+	km := ps.a.W.Proc.Keys()
+	ps.writeKeybindings(slices.DeleteFunc(slices.Clone(km.file), func(b Keybinding) bool { return b.Command == c.ID }))
 }
 
 // ResetAllKeybindings 问过以后把所有快捷键放回默认（文件写成空数组）。
 func (ps PrefsMod) ResetAllKeybindings() {
-	n := len(keyFile)
+	km := ps.a.W.Proc.Keys()
+	n := len(km.file)
 	if n == 0 {
 		return
 	}
@@ -566,13 +574,14 @@ func (ps PrefsMod) ResetAllKeybindings() {
 // writeKeybindings 把 list 写进 keybindings.json（普通 JSON，一条一行；原来的注释会丢）再 apply；
 // 开着它的标签没改动的话跟着重读。文件读不了时不写（会盖掉用户手写的），提示去编辑器里改。
 func (ps PrefsMod) writeKeybindings(list []Keybinding) {
+	km := ps.a.W.Proc.Keys()
 	p := ps.KeybindingsPath()
 	if p == "" {
-		keyFile = list
-		keyErrors = applyKeybindings(list)
+		km.file = list
+		km.errors = km.apply(list)
 		return
 	}
-	if keyBroken {
+	if km.broken {
 		ps.a.Fail(i18n.T("没有改快捷键"), errors.New(i18n.T("keybindings.json 读不了，先在编辑器里改好它")))
 		return
 	}
@@ -594,8 +603,8 @@ func (ps PrefsMod) writeKeybindings(list []Keybinding) {
 		ps.a.Fail(i18n.T("没有改快捷键"), err)
 		return
 	}
-	keyFile = list
-	keyErrors = applyKeybindings(list)
+	km.file = list
+	km.errors = km.apply(list)
 	for _, d := range ps.a.Ed().AllDocs() {
 		if d.Abs == p && !d.Modified() {
 			ps.a.Ed().Reload(d)
@@ -708,3 +717,12 @@ func KeyMatches(c *Command, q string) bool {
 	}
 	return false
 }
+
+// Recording 是是否在录键（设置的快捷键页开着录键卡片）。
+func (km *Keymap) Recording() bool { return km.recording }
+
+// Keys 是这个进程的快捷键表（设置的快捷键页读它：默认键、看不懂的条目、改没改过）。
+func (ps PrefsMod) Keys() *Keymap { return ps.a.W.Proc.Keys() }
+
+// EditorBindings 是文件标签编辑器改过键的编辑器命令（菜单上显示的键先看它）。
+func (em EdMod) EditorBindings() []text.Binding { return em.a.W.Proc.Keys().EditorBindings() }

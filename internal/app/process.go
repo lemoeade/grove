@@ -68,6 +68,9 @@ type Process struct {
 
 	// Updates 是这个进程的自动更新；测试和 go run 里为 nil（菜单项灰着，设置页写"这个构建没带自动更新"）。
 	Updates *UpdateHooks
+
+	// shared 是整个进程共用的可变状态（procstate.go）：副本共用这个指针。
+	shared *procState
 }
 
 // System 是真的实现。main 在开第一个窗口之前填 TermdLog、Updates；测试的 TestMain 把会碰系统的换掉。
@@ -108,6 +111,7 @@ var System = Process{
 	RestoreGap:          2500 * time.Millisecond,
 	CleanOrphans:        lsp.CleanOrphans,
 	OrphanLogf:          log.Printf,
+	shared:              newProcState(),
 }
 
 // newProcess 是 System 的一份副本（新窗口用）。

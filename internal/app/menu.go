@@ -44,7 +44,7 @@ func (a *App) menuSignature() string {
 		b.WriteByte(';')
 	}
 	b.WriteString(i18n.Lang())
-	fmt.Fprintf(&b, "|%d|%t", keyRev, KeyRecording) // 改了快捷键、正在录键（keybind.go）
+	fmt.Fprintf(&b, "|%d|%t", a.W.Proc.Keys().rev, a.W.Proc.Keys().recording) // 改了快捷键、正在录键（keybind.go）
 	return b.String()
 }
 
@@ -194,7 +194,7 @@ func (a *App) appMenu() *mygo.MenuItem {
 
 func (a *App) menuItem(c *Command) *mygo.MenuItem {
 	accel := c.Accel()
-	if KeyRecording {
+	if a.W.Proc.Keys().recording {
 		accel = ""
 	}
 	item := &mygo.MenuItem{ID: c.ID, Label: c.Label(), Accelerator: accel,

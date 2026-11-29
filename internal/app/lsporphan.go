@@ -19,17 +19,12 @@ import (
 // lspOrphanWait 是起服务器前最多等清理多久（ps 卡住时也不能一直不起）。
 const lspOrphanWait = 5 * time.Second
 
-var lspOrphan struct {
-	once sync.Once
-	dir  string        // 清的是哪个目录
-	done chan struct{} // 清完关掉
-}
-
 // lspOrphans 第一次调时在后台清 dir 下的孤儿（dir 为空时什么都不做，原样返回 sp），返回先等清完再起进程的 Spawner。
 func lspOrphans(p *Process, dir string, sp lsp.Spawner) lsp.Spawner {
 	if dir == "" {
 		return sp
 	}
+	lspOrphan := &p.shared.orphan
 	lspOrphan.once.Do(func() {
 		done := make(chan struct{})
 		lspOrphan.dir, lspOrphan.done = dir, done
@@ -66,7 +61,8 @@ func (g orphanGate) Spawn(cmd lsp.Command) (lsp.Process, error) {
 }
 
 // resetLSPOrphans 让下一个 lspOrphans 再清一次（测试用）。
-func resetLSPOrphans() {
+func (p *Process) resetLSPOrphans() {
+	lspOrphan := &p.shared.orphan
 	lspOrphan.once = sync.Once{}
 	lspOrphan.dir, lspOrphan.done = "", nil
 }

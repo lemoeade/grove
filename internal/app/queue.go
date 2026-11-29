@@ -191,7 +191,7 @@ func (om OpsMod) WritesRunning() []string {
 func (r *Repo) gone() bool { return r.bg.ctx.Err() != nil }
 
 // close 取消仓库所有在跑的 git 命令（读的和写的）、清空队列、关掉它的终端和监听。
-func (r *Repo) close() {
+func (r *Repo) close(proc *Process) {
 	queued := r.Ops.Queue
 	r.Ops.Queue = nil
 	r.bg.stop()
@@ -200,7 +200,7 @@ func (r *Repo) close() {
 			o.done("", git.ErrCanceled)
 		}
 	}
-	r.closeTerms()
+	r.closeTerms(proc)
 }
 
 // NetJobs 是工作区里和远端打交道、跨仓库的那些：全部抓取 / 拉取、这次记住的凭据、正在跑的克隆。

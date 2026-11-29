@@ -432,9 +432,9 @@ func (a *App) Close() {
 	a.Ws.Hist.close()
 	a.Ws.Tree.close()
 	for _, r := range a.Ws.Repos {
-		r.close()
+		r.close(a.W.Proc)
 	}
-	a.Ws.Term.close()
+	a.Ws.Term.close(a.W.Proc)
 	for _, cl := range a.Ws.Net.Clones {
 		cl.cancel()
 	}

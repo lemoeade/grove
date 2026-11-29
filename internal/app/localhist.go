@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/lemoeade/grove/internal/core"
@@ -29,24 +28,19 @@ import (
 // PruneDelay 是启动后多久在后台清理一次本地历史（删过期的、超总量的）。
 var PruneDelay = 30 * time.Second
 
-var (
-	histMu     sync.Mutex
-	histStores = map[string]*history.Store{} // 几个窗口同一个状态目录共用一个（锁在 Store 里）
-	histPruned = map[string]bool{}           // 这个进程里清理过的（几个窗口只清一次）
-)
-
 // LocalHist 是这个窗口的本地历史；没有状态目录（测试里的 New(ws, "")）是 nil。
 func (hm HistMod) LocalHist() *history.Store {
 	if hm.a.W.StateDir == "" {
 		return nil
 	}
 	dir := filepath.Join(hm.a.W.StateDir, "history")
-	histMu.Lock()
-	defer histMu.Unlock()
-	s := histStores[dir]
+	h := &hm.a.W.Proc.shared.hist
+	h.Lock()
+	defer h.Unlock()
+	s := h.stores[dir]
 	if s == nil {
 		s = history.New(dir)
-		histStores[dir] = s
+		h.stores[dir] = s
 	}
 	return s
 }
@@ -123,10 +117,11 @@ func (hm HistMod) startLocalHistory() {
 	if s == nil {
 		return
 	}
-	histMu.Lock()
-	done := histPruned[s.Dir]
-	histPruned[s.Dir] = true
-	histMu.Unlock()
+	h := &hm.a.W.Proc.shared.hist
+	h.Lock()
+	done := h.pruned[s.Dir]
+	h.pruned[s.Dir] = true
+	h.Unlock()
 	if done {
 		return
 	}

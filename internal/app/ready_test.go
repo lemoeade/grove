@@ -37,9 +37,9 @@ func logLines(t *testing.T, logf *func(string, ...any)) func() []string {
 func TestReadyLog(t *testing.T) {
 	alpha, _, _, ws := testutil.ThreeRepos(t)
 	os.MkdirAll(filepath.Join(alpha.Root, "empty"), 0o755)
-	oldL, oldDone := Launched, launchLogged
-	Launched, launchLogged = time.Now(), false
-	t.Cleanup(func() { Launched, launchLogged = oldL, oldDone })
+	oldL, oldDone := Launched, System.shared.launchLogged
+	Launched, System.shared.launchLogged = time.Now(), false
+	t.Cleanup(func() { Launched, System.shared.launchLogged = oldL, oldDone })
 	lines := logLines(t, &readyLogf)
 
 	a, wait := newTestApp(t, ws)

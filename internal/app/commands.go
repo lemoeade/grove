@@ -445,7 +445,7 @@ func buildCommands() []*Command {
 		&Command{ID: "diff.peekHunk", Title: "就地看这处改动", Context: Editor,
 			Enabled: func(a *App) bool {
 				d := a.Ed().CurrentDoc()
-				return d != nil && d.Buf != nil && HunkAt(DocHunks(d), d.CaretPos().Line, d.Buf.LineCount()) >= 0
+				return d != nil && d.Buf != nil && HunkAt(a.Ed().DocHunks(d), d.CaretPos().Line, d.Buf.LineCount()) >= 0
 			},
 			Run: func(a *App) { d := a.Ed().CurrentDoc(); a.Ed().TogglePeek(d, d.CaretPos().Line) }},
 	)

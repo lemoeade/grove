@@ -49,8 +49,8 @@ func TestKeyRecorder(t *testing.T) {
 	}
 	mustClick(t, st, "命令面板…")
 	mustClick(t, st, "改…")
-	if !st.HasText("按下新的快捷键") || !st.HasText("等你按…") || !app.KeyRecording {
-		t.Fatalf("录键卡片没开（录着 %v）：%q", app.KeyRecording, st.Texts())
+	if !st.HasText("按下新的快捷键") || !st.HasText("等你按…") || !a.W.Proc.Keys().Recording() {
+		t.Fatalf("录键卡片没开（录着 %v）：%q", a.W.Proc.Keys().Recording(), st.Texts())
 	}
 	// mygo v0.8 起单按的修饰键也作为按键送来：按 ⌘K 时先到的 ⌘ 不算录了键，更不是"不能用"
 	st.CodeDown(wui.Cmd, wui.CodeSuperLeft)
@@ -66,8 +66,8 @@ func TestKeyRecorder(t *testing.T) {
 	st.Key(0, wui.KeyEnter)
 	st.Frame()
 	st.Frame()
-	if st.HasText("等你按…") || st.HasText("按下新的快捷键") || app.KeyRecording {
-		t.Fatalf("回车该保存并关掉（录着 %v）：%q", app.KeyRecording, st.Texts())
+	if st.HasText("等你按…") || st.HasText("按下新的快捷键") || a.W.Proc.Keys().Recording() {
+		t.Fatalf("回车该保存并关掉（录着 %v）：%q", a.W.Proc.Keys().Recording(), st.Texts())
 	}
 	if !strings.Contains(file(), `{"command": "palette.commands", "key": "cmd+k"}`) {
 		t.Fatalf("keybindings.json：%q", file())

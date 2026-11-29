@@ -68,7 +68,7 @@ func TestOpenFileTextBeforeBase(t *testing.T) {
 	d := a.Ed().OpenFile(repo, "a.go", true)
 	wait("文字", func() bool { return !d.Loading && d.Buf != nil })
 	wait("开始读基准", func() bool { return g.count() == 1 })
-	if !d.BasePending || d.Base != nil || d.DiffBase() != d.Buf || DocHunks(d) != nil { // 文字自己占着装订线
+	if !d.BasePending || d.Base != nil || d.DiffBase() != d.Buf || a.Ed().DocHunks(d) != nil { // 文字自己占着装订线
 		t.Fatalf("基准还没回来：pending=%v base=%v", d.BasePending, d.Base != nil)
 	}
 	if d.Buf.String() != "package a\n\nfunc A() { println() }\n" {
@@ -76,8 +76,8 @@ func TestOpenFileTextBeforeBase(t *testing.T) {
 	}
 	g.open()
 	wait("基准", func() bool { return !d.BasePending })
-	if d.Base == nil || d.DiffBase() != d.Base || len(DocHunks(d)) != 1 {
-		t.Fatalf("基准回来后应有一块改动：base=%v hunks=%d", d.Base != nil, len(DocHunks(d)))
+	if d.Base == nil || d.DiffBase() != d.Base || len(a.Ed().DocHunks(d)) != 1 {
+		t.Fatalf("基准回来后应有一块改动：base=%v hunks=%d", d.Base != nil, len(a.Ed().DocHunks(d)))
 	}
 }
 
@@ -142,7 +142,7 @@ func TestOpenVersionTextBeforeBase(t *testing.T) {
 	}
 	g.open()
 	wait("基准", func() bool { return !d.BasePending })
-	if d.Base == nil || d.Base.String() != "one\n" || len(DocHunks(d)) != 1 {
+	if d.Base == nil || d.Base.String() != "one\n" || len(a.Ed().DocHunks(d)) != 1 {
 		t.Fatalf("父提交的那份：%v", d.Base)
 	}
 }
@@ -197,8 +197,8 @@ func TestGutterHeldWithoutBase(t *testing.T) {
 
 	d := a.Ed().OpenFile(repo, "new.go", true)
 	wait("未跟踪的文件", func() bool { return !d.Loading && !d.BasePending })
-	if d.Base != nil || d.DiffBase() != d.Buf || DocHunks(d) != nil {
-		t.Fatalf("未跟踪：base=%v 占位=%v hunks=%d", d.Base != nil, d.DiffBase() == d.Buf, len(DocHunks(d)))
+	if d.Base != nil || d.DiffBase() != d.Buf || a.Ed().DocHunks(d) != nil {
+		t.Fatalf("未跟踪：base=%v 占位=%v hunks=%d", d.Base != nil, d.DiffBase() == d.Buf, len(a.Ed().DocHunks(d)))
 	}
 	o := a.Ed().OpenPath(out)
 	wait("仓库外的文件", func() bool { return !o.Loading && !o.BasePending })

@@ -262,7 +262,7 @@ ged has no notion of themes; every frame `internal/ui` assembles a `ged.Style` a
 - `gedStyleBase` (`ui/gedview.go`): the base shared by both uses — code colors (`fullCodeTheme`), the editor font, the Grove style's added/removed colors, the fold bar text ("%d unchanged lines"), and so on.
 - `gedStyle`: for diffs, adding diff backgrounds and added/removed colors on top of the base (the VS Code style has its own set of word / line colors, blank filler and bracket coloring).
 - `gedEditorStyle` (`ui/gedfile.go`): for the single-pane editor; in the VS Code style, line numbers use VS Code's colors, brackets are colored by depth (`bracketColors`) and the minimap is on.
-- `gedFile` / `gedDiff` then fill in behavior per tab: the buffer (`Buf`), clipboard (`Copy` / `Paste`), keymap (`Bindings`: `app.EditorBindings()` / `app.DiffEditBindings()`), indentation (`a.DocIndent`), whitespace rendering, guides, wrapping (`a.WrapOf`), sticky scroll, the find bar (`gedFindBar`) and the context menu (`Menu`).
+- `gedFile` / `gedDiff` then fill in behavior per tab: the buffer (`Buf`), clipboard (`Copy` / `Paste`), keymap (`Bindings`: `Proc.Keys().EditorBindings()` / `DiffEditBindings()`), indentation (`a.DocIndent`), whitespace rendering, guides, wrapping (`a.WrapOf`), sticky scroll, the find bar (`gedFindBar`) and the context menu (`Menu`).
 - The single-pane editor additionally has: `Intercept` (⌥-click to add a caret, etc.), `Changed` (sync back to the edit model after edits, trigger completion), `Fallback` (commands ged doesn't know), `Hover`, `Definition` (⌘-click), `Changes` (change bars, from `app.DocHunks`), `GutterClick` (clicking a change bar opens the peek, `a.TogglePeek`), `Squiggles` (`Doc.Diagnostics()`) and `Notes` (inline blame, `app.BlameOf(d).Inlay`).
 
 ### Which tabs use it
@@ -285,7 +285,7 @@ Beyond that:
 
 - Multiple carets live in ged (`ged/multi.go`): the primary caret is `sel`, the others `extra`, kept sorted and merged. Typing, paste and caret-level commands run once per caret from the bottom up (`eachCursor`); each edit `replace` records moves the other carets (`change.mapPos`), and the whole command is one `Buffer.Transact`, so one undo step. Line commands (move, duplicate, delete, indent, comment, join, sort) first merge carets whose lines touch into blocks and run once per block (`eachBlock`). One-off commands (find, go to line, completion, select all, undo) leave only the primary caret first; so does Esc. ⌥-click adds a caret. Copy joins the carets' selected text one per line, and pasting as many lines as there are carets puts one line at each.
 - ged also runs the selection and line commands itself (`plainCommand` and friends in `ged/multi.go`; single-pane editor only): Select All Occurrences, Add Cursor Above / Below, Split Selection into Lines, Expand / Shrink Selection, Undo / Redo Selection, Duplicate Selection, Use Selection for Find, Find in Selection (the find bar searches only inside it), Next / Previous Change, the case conversions and Sort / Reverse / Unique Lines.
-- Commands ged doesn't implement go through `Style.Fallback` (`edFallback`): go to line opens ":", completion, go to definition and show hover are handled directly, and Revert Change discards the hunk under the caret (`app.RevertHunkAt`).
+- Commands ged doesn't implement go through `Style.Fallback` (`edFallback`): go to line opens ":", completion, go to definition and show hover are handled directly, and Revert Change discards the hunk under the caret (`EdMod.RevertHunkAt`).
 - Visible lines, scrolling to a line, and running editor commands go through `Doc.VisibleLines` / `ScrollTo` / `Run` (`docs/edit.go`), which go to ged when it is drawn (without a view `Run` does only Undo / Redo / Select All on the buffer);
   every place in the App goes through them. `findGed` routes find, replace and go to line to ged as well when `UsingEd`.
 - ⌘-click is `Style.Definition` (go to definition).
@@ -344,7 +344,7 @@ When it's taller than the editor, it scrolls proportionally (when the editor rea
 
 `marks.go` (drawing) and `ui/gedfile.go` (data), for the single-pane editor:
 
-- The change bars to the right of the line numbers are `Style.Changes` (`edChanges` from `app.DocHunks`: green for added, blue for modified, and for deleted a red triangle at the top of the next line, `ged/marks.go`).
+- The change bars to the right of the line numbers are `Style.Changes` (`edChanges` from `EdMod.DocHunks`: green for added, blue for modified, and for deleted a red triangle at the top of the next line, `ged/marks.go`).
 - When there are changes, clicking that line's number triggers `Style.GutterClick` → `a.TogglePeek`; the card is `peekCardAt` (`edPeekCard` computes the card's top from `CharBox`); see the section on editor change bars and the peek card in [staging.md](staging.md).
 - Diagnostics (`Doc.Diagnostics`, set by `SyncProblems`) are drawn as `Style.Squiggles` squiggles; inline blame (`app.BlameOf(d).Inlay`) is the faint end-of-line text of `Style.Notes`.
 
@@ -354,7 +354,7 @@ When it's taller than the editor, it scrolls proportionally (when the editor rea
 - Chords (like ⌘K ⌘0) are recognized by ged's `command` from the keymap (the first key returns `chordPending`; single-pane editor only). Those starting with ⌘K are taken first by the menu's "Run Git Command…".
 - The context menu is drawn by Grove (`gedFileMenu`; tests use `shownMenu` / `chooseMenu`) and follows VS Code's editor context menu down to the Command Palette: Go to Definition, Find References; Change All Occurrences, Format Document; Cut, Copy, Paste; Command Palette….
   As in VS Code, split, local history, Finder and Copy Path are in the tab's context menu (`tabMenu`), while save, lint and blame are in the menu bar and Command Palette.
-- The editor's own commands (Go to Definition, Change All Occurrences) aren't in the menu bar registry; their keys are looked up by `edBindingOf` in `app.EditorBindings()` and then `text.DefaultBindings()` (single keystrokes only, no chords).
+- The editor's own commands (Go to Definition, Change All Occurrences) aren't in the menu bar registry; their keys are looked up by `edBindingOf` in the keymap's edited bindings (`EdMod.EditorBindings()`) and then `text.DefaultBindings()` (single keystrokes only, no chords).
   When a command has several keys, the one shown in VS Code's menu is picked from `edMenuKeys` (Change All Occurrences is ⌘F2, `TestEdMenuKeys`).
 - `menu.go` reports which line and column was clicked (`Spot` / `MenuSpot`, or `KeySpot` when the menu is opened from the keyboard) and whether editing is possible and there is a selection; the menu itself is drawn by the caller. The diff's is `gedMenu` (see [staging.md](staging.md)).
 

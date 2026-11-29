@@ -458,12 +458,9 @@ func lspFiles(in app.LSPServerInfo) string {
 	return strings.Join(in.Exts, " ")
 }
 
-// settingsWant 是下一帧设置窗口要翻到的页（名字，中文原文）：状态栏的"语言服务器设置…"先记下再开设置窗口。
-var settingsWant string
-
 // OpenSettingsPage 打开设置窗口（开着的拿到前面），翻到名为 page 的那一页（中文原文）。
-func OpenSettingsPage(exec func(id string), page string) {
-	settingsWant = page
+func OpenSettingsPage(proc *app.Process, exec func(id string), page string) {
+	proc.WantSettingsPage(page) // 设置窗口下一帧取走（app.Process.TakeSettingsPage）
 	exec("app.settings")
 }
 

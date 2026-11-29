@@ -525,8 +525,8 @@ func TestLSPOrphanCleanOnce(t *testing.T) {
 		logged = append(logged, f)
 		mu.Unlock()
 	}
-	resetLSPOrphans()
-	t.Cleanup(func() { System.CleanOrphans, System.OrphanLogf = oldClean, oldLog; resetLSPOrphans() })
+	System.resetLSPOrphans()
+	t.Cleanup(func() { System.CleanOrphans, System.OrphanLogf = oldClean, oldLog; System.resetLSPOrphans() })
 
 	stateDir := t.TempDir()
 	h := newWinHarness(t, stateDir)
@@ -573,8 +573,8 @@ func TestLSPProcMemFresh(t *testing.T) {
 		return out
 	}
 	t.Cleanup(func() { System.LSPSampleMem = keep })
-	ForgetLSPMem()
-	t.Cleanup(ForgetLSPMem)
+	System.ForgetLSPMem()
+	t.Cleanup(System.ForgetLSPMem)
 	a, wait := lspTestApp(t, ws)
 	if err := a.LSP().LSPAddCustom(langserver.Custom{Name: "zz", Command: "zzls", Exts: []string{".zz"}}, true); err != nil {
 		t.Fatal(err)

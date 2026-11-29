@@ -57,9 +57,9 @@ type RepoTerms struct {
 func (t *Terminals) beginFrame() { t.focused = false }
 
 // close 关掉空工作区时终端所在的家目录（它不在 Repos 里，仓库关的时候关不到）。
-func (t *Terminals) close() {
+func (t *Terminals) close(proc *Process) {
 	if t.home != nil {
-		t.home.close()
+		t.home.close(proc)
 	}
 }
 
@@ -437,7 +437,7 @@ func (tm TermMod) EnsurePane(r *Repo, p *TermPane) {
 // 后台模式（设置开着，或者这一格是还原的 termd 会话）在后台连 termd，连上之前格里转圈；重新启动的关掉原来的会话、开个新的。
 func (tm TermMod) StartPane(r *Repo, p *TermPane) {
 	if p.Term != nil || p.dial != nil {
-		closeTerm(p, true)
+		closeTerm(tm.a.W.Proc, p, true)
 		p.Sid = ""
 	}
 	gen := p.gen.Next()
@@ -798,19 +798,19 @@ func (tm TermMod) killPane(p *TermPane) {
 	p.Sid = ""
 	tm.dropHist(p.hist)
 	p.hist, p.feed = "", nil
-	closePane(p, true)
+	closePane(tm.a.W.Proc, p, true)
 }
 
 // closePane 关掉一格的 shell：kill 为假（关窗口、换工作区）时后台的会话只断开，留在 termd 里。
-func closePane(p *TermPane, kill bool) {
+func closePane(proc *Process, p *TermPane, kill bool) {
 	p.gen.Cancel() // 旧 shell 的回调作废
-	closeTerm(p, kill)
+	closeTerm(proc, p, kill)
 }
 
 // closeTerm 关掉一格的终端。在应用进程里、还没认领到进程号的，等它的 shell 退干净（最多 300 ms，一般几毫秒）：
 // 不然它还挂在应用的子进程里，会被下一个排队的格按顺序认走。后台的会话 kill 为真时关掉，否则断开；还在连的，连上了照办。
 // shell 已经退出了的会话也关掉（留着没用，会话里也不记它）；被别的窗口接走的（lost）只断开。
-func closeTerm(p *TermPane, kill bool) {
+func closeTerm(proc *Process, p *TermPane, kill bool) {
 	kill = kill || p.Exited && p.lost == ""
 	if d := p.dial; d != nil {
 		d.drop = dropDetach
@@ -826,7 +826,7 @@ func closeTerm(p *TermPane, kill bool) {
 			c.Detach()
 		}
 		p.conn = nil
-		forgetTermd()
+		proc.forgetTermd()
 	}
 	t := p.Term
 	if t == nil {
@@ -1138,10 +1138,10 @@ func (tm TermMod) tabOfPane(p *TermPane) *TermTab {
 }
 
 // closeTerms 关掉仓库所有的 shell（关窗口、换工作区）：后台的会话只断开。
-func (r *Repo) closeTerms() {
+func (r *Repo) closeTerms(proc *Process) {
 	for _, t := range r.allTerms() {
 		for _, p := range t.Panes() {
-			closePane(p, false)
+			closePane(proc, p, false)
 		}
 	}
 }

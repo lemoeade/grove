@@ -263,14 +263,6 @@ type TermdState struct {
 	Busy    int
 }
 
-var termdSeen struct {
-	sync.Mutex
-	sock   string
-	at     time.Time
-	asking bool
-	st     TermdState
-}
-
 // TermdStatus 是记下的 termd 的样子；旧了（2 秒）在后台重新查，查完变了就调 redraw（任意 goroutine 里；
 // 设置窗口给它自己的 Invalidate），nil 为重画这个窗口。
 func (tm TermMod) TermdStatus(redraw func()) TermdState {
@@ -278,7 +270,7 @@ func (tm TermMod) TermdStatus(redraw func()) TermdState {
 	if sock == "" {
 		return TermdState{}
 	}
-	m := &termdSeen
+	m := &tm.a.W.Proc.shared.termd
 	m.Lock()
 	defer m.Unlock()
 	if m.sock != sock {
@@ -290,7 +282,7 @@ func (tm TermMod) TermdStatus(redraw func()) TermdState {
 	}
 	if time.Since(m.at) > 2*time.Second && !m.asking && redraw != nil {
 		m.asking = true
-		core.Spawn(func() { // 结果记在包级的 termdSeen 里，变了才调 redraw（可能是设置窗口的），不一定回这个窗口的主线程
+		core.Spawn(func() { // 结果记在进程共用的 termd 里，变了才调 redraw（可能是设置窗口的），不一定回这个窗口的主线程
 			st := askTermd(sock)
 			m.Lock()
 			changed := st != m.st
@@ -308,10 +300,11 @@ func (tm TermMod) TermdStatus(redraw func()) TermdState {
 }
 
 // forgetTermd 让下一次 TermdStatus 重新查（开了、关了会话之后）。
-func forgetTermd() {
-	termdSeen.Lock()
-	termdSeen.at = time.Time{}
-	termdSeen.Unlock()
+func (p *Process) forgetTermd() {
+	m := &p.shared.termd
+	m.Lock()
+	m.at = time.Time{}
+	m.Unlock()
 }
 
 func askTermd(sock string) TermdState {
@@ -344,9 +337,10 @@ func (tm TermMod) StopTermDaemon() {
 		i18n.Tn("后台里的 %d 个 shell（%d 个还在跑命令）会被挂断（SIGHUP），开着的终端格会显示已退出。", st.Total, st.Busy),
 		i18n.T("停止"), func() {
 			// 用户确认过的操作：换了工作区也照样报结果
+			proc := tm.a.W.Proc
 			core.Go(keepScope(tm.a), func(context.Context) (int, error) {
 				n, err := termd.Killall(sock)
-				forgetTermd()
+				proc.forgetTermd()
 				return n, err
 			}, func(n int, err error) {
 				if err != nil {

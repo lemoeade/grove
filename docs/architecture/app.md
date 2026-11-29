@@ -35,6 +35,13 @@ protocol looks (what a drawing function takes, ui's own view state, `internal/ui
   `Updates` before the first window); each window gets a copy when it is created. A test changes its own `a.W.Proc`, or
   `app.System` before it creates the App (the window registry builds the shared language server hub from `app.System`).
   Both test packages' `TestMain` start from `app.System.Offline()`: an in-process clipboard, no-op file copy, no network.
+  The process's mutable state hangs off `Process.shared` (`*procState`, `app/procstate.go`), a pointer every copy
+  shares, so what one window changes the others see: the keymap (`Proc.Keys()`, a `Keymap` that applies
+  keybindings.json onto the command table), the local history stores, the Markdown image cache, the askpass server and
+  its registry, the claimed terminal pids, the language server memory sample and orphan sweep, the termd status, the
+  hunk caches, the settings page another window asked for (`WantSettingsPage` / `TakeSettingsPage`) and the
+  once-per-process launch log flag. `System` is the only package variable in `app` written after init
+  (`pkg-vars-written/app` = 1); the command table is built in init and only has its keys applied by the keymap.
 - Everything else is in `Workspace` and starts fresh on a switch: the repositories (`WsPath`, `WsRoots`, `Repos`,
   `Selected`), the repos added to / removed from this workspace (`Added`, `Hidden`) and the session it was opened with
   (`saved`), one state struct per module (next section), plus `Zen ZenMode`, `Quit QuitState` (the leave questions),

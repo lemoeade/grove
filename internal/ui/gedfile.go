@@ -104,7 +104,7 @@ func gedFile(win *app.Window, wsp *app.Workspace, actApp gedFileAppActs, actEd a
 	s.ReadOnly = !edWritable(d)
 	s.Paste = func() string { return win.Proc.ReadClipboard() }
 	s.Copy = func(txt string) { win.Proc.CopyText(txt) }
-	s.Bindings = app.EditorBindings()
+	s.Bindings = win.Proc.Keys().EditorBindings()
 	s.Indent = actRepos.DocIndent(d)
 	s.Whitespace = win.Shared.Settings.Whitespace
 	s.Guides = true
@@ -211,7 +211,7 @@ func gedFile(win *app.Window, wsp *app.Workspace, actApp gedFileAppActs, actEd a
 			edComplete(actLSP.Complete, d, false)
 		}
 	}
-	s.Fallback = func(cmd text.Command) bool { return edFallback(win.Settings(), actLSP, actPalette, d, cmd) }
+	s.Fallback = func(cmd text.Command) bool { return edFallback(win.Settings(), actLSP, actPalette, actEd.RevertHunkAt, d, cmd) }
 	s.Hover = func(line, off int) {
 		if line < 0 {
 			viewOf(d).edOut = true
@@ -220,7 +220,7 @@ func gedFile(win *app.Window, wsp *app.Workspace, actApp gedFileAppActs, actEd a
 		viewOf(d).edOut = false
 		edHover(win.Settings(), actLSP.HoverAt, actLSP.LSPHover, d, d.Buf.Offset(text.Pos{Line: line, Col: off}))
 	}
-	s.Changes = edChanges(d)
+	s.Changes = edChanges(actEd.DocHunks(d), d)
 	if len(s.Changes) > 0 {
 		s.GutterClick = func(line int) bool { return actEd.TogglePeek(d, line) }
 	}
@@ -310,7 +310,7 @@ type edFallbackPaletteActs interface {
 }
 
 // edFallback 是 ged 自己不做的命令：跳行开命令面板的 ":"，补全、跳到定义、悬停、丢弃这一块走 App。
-func edFallback(set *workspace.Settings, actLSP edFallbackLSPActs, actPalette edFallbackPaletteActs, d *docs.Doc, cmd text.Command) bool {
+func edFallback(set *workspace.Settings, actLSP edFallbackLSPActs, actPalette edFallbackPaletteActs, revertHunkAt func(d *docs.Doc, line int) bool, d *docs.Doc, cmd text.Command) bool {
 	edPush(d) // ged 刚挪过的光标先推给模型：下面问的是模型的光标
 	switch cmd {
 	case text.GoToLine:
@@ -331,7 +331,7 @@ func edFallback(set *workspace.Settings, actLSP edFallbackLSPActs, actPalette ed
 		}
 		return true
 	case text.RevertHunk:
-		return app.RevertHunkAt(d, d.CaretPos().Line)
+		return revertHunkAt(d, d.CaretPos().Line)
 	}
 	return false
 }
@@ -421,9 +421,8 @@ func severityColor(ct *editor.Theme, s text.Severity) wui.Color {
 	return ct.Hint
 }
 
-// edChanges 是跟 HEAD 比改了的行（app.DocHunks），给 ged 画行号右边的竖条。
-func edChanges(d *docs.Doc) []ged.Change {
-	hs := app.DocHunks(d)
+// edChanges 是跟 HEAD 比改了的行（hs 是 app.EdMod.DocHunks），给 ged 画行号右边的竖条。
+func edChanges(hs []text.DiffHunk, d *docs.Doc) []ged.Change {
 	if len(hs) == 0 {
 		return nil
 	}
@@ -741,10 +740,10 @@ func edTipCard(win *winState, actMD edTipCardMDActs, actLSP edTipCardLSPActs, c 
 	}
 }
 
-// edBindingOf 是编辑器命令 cmd 的键：先看改过的（app.EditorBindings），再看 mygo 默认的；只要一下的、不要和弦。
+// edBindingOf 是编辑器命令 cmd 的键：先看改过的（edited：app.Keymap.EditorBindings），再看 mygo 默认的；只要一下的、不要和弦。
 // 一个命令有几个键时，挑 VS Code 菜单里写的那个（edMenuKeys），没有就要第一个。
-func edBindingOf(cmd text.Command) (text.Binding, bool) {
-	for _, bs := range [][]text.Binding{app.EditorBindings(), text.DefaultBindings()} {
+func edBindingOf(edited []text.Binding, cmd text.Command) (text.Binding, bool) {
+	for _, bs := range [][]text.Binding{edited, text.DefaultBindings()} {
 		var first text.Binding
 		for _, b := range bs {
 			if b.Command != cmd || b.ThenKey != 0 || b.Key == 0 {
@@ -790,7 +789,7 @@ func gedFileMenu(actApp gedFileMenuAppActs, actEd app.EdMod, actLSP app.LSPMod, 
 	}
 	edKey := func(it menuItem, cmd text.Command) menuItem { // 编辑器自己的键（改过的照改后的，不归菜单栏）
 		if cur {
-			if b, ok := edBindingOf(cmd); ok {
+			if b, ok := edBindingOf(actEd.EditorBindings(), cmd); ok {
 				it.Shortcut(b.Mods, b.Key)
 			}
 		}

@@ -155,7 +155,7 @@ func TestCloneDialogPrefill(t *testing.T) {
 // 占位没了，输出栏记着命令。再克隆一个不存在的：出错框是 git.Explain 的人话、原话放下面，目录没留下。
 // 空工作区里克隆：克隆下来的当工作区打开。
 func TestCloneRuns(t *testing.T) {
-	t.Cleanup(AskpassClose)
+	t.Cleanup(System.AskpassClose)
 	src := testutil.NewRepo(t, "src")
 	src.Write("a.txt", "一\n")
 	src.Commit("第一个")
@@ -243,7 +243,7 @@ func fakeSSH(t *testing.T, body string) {
 // 取消：进度到了占位行上；同一个目录不能再克隆；取消后占位没了、只 toast、建了一半的目录删掉。
 // 克隆要凭据：框上写的是目录名；框里取消同样只 toast。
 func TestCloneCancel(t *testing.T) {
-	t.Cleanup(AskpassClose)
+	t.Cleanup(System.AskpassClose)
 	_, ws := testutil.TempRepo(t)
 	a, wait := newTestApp(t, ws)
 	parent := t.TempDir()

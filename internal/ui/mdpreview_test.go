@@ -38,8 +38,8 @@ func stubFetch(t *testing.T) *atomic.Int32 {
 		n.Add(1)
 		return []byte(`<svg xmlns="http://www.w3.org/2000/svg" width="120" height="20"><rect width="120" height="20" fill="#4c1"/></svg>`), nil
 	}
-	app.ForgetImages()
-	t.Cleanup(func() { app.System.FetchImage = keep; app.ForgetImages() })
+	app.System.ForgetImages()
+	t.Cleanup(func() { app.System.FetchImage = keep; app.System.ForgetImages() })
 	return &n
 }
 
@@ -106,7 +106,7 @@ func TestMarkdownRichPreview(t *testing.T) {
 
 	// 关了网上的图片：只剩说明，不再取
 	uitest.Settings(a).NoRemoteImages = true
-	app.ForgetImages()
+	app.System.ForgetImages()
 	wait("徽章变成说明", func() bool {
 		rc, ok := tt.Find("构建徽章")
 		return ok && tt.HasText("构建徽章") && rc.H > 0

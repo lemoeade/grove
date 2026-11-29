@@ -82,8 +82,8 @@ func shotLSPSettings(t *testing.T, dir, lang string, dark bool) {
 		return out
 	}
 	t.Cleanup(func() { app.System.LSPSampleMem = keepMem })
-	app.ForgetLSPMem()
-	t.Cleanup(app.ForgetLSPMem)
+	app.System.ForgetLSPMem()
+	t.Cleanup(app.System.ForgetLSPMem)
 	lspResetUI(t)
 
 	a, tt, wait := newUI(t, ws, termState(t, false))
