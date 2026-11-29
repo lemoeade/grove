@@ -17,11 +17,11 @@ func TestBreadcrumbKeepsRepoName(t *testing.T) {
 	r0.Write("projects/reporting-system/services/scheduler/python-components-inventory.csv", "a,b\n")
 	r0.Commit("初始提交")
 	a, tt, wait := newUI(t, testutil.Workspace(t, r0.Root), "")
-	r := a.Ws.Repos[0]
+	r := uitest.Repos(a)[0]
 	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	a.Ed().OpenFile(r, "projects/reporting-system/services/scheduler/python-components-inventory.csv", true)
-	wait("读文件", func() bool { return a.Ed().CurrentDoc() != nil && !a.Ed().CurrentDoc().Loading })
+	wait("读文件", func() bool { return a.Ed().CurrentDoc() != nil && !uitest.Loading(a.Ed().CurrentDoc()) })
 
 	const (
 		repoLabel = "位置 corp-docs-workspace"

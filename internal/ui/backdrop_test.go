@@ -30,7 +30,7 @@ func TestBackdrop(t *testing.T) {
 	a, tt, wait := newUI(t, testutil.Workspace(t, alpha.Root, beta.Root), "")
 	uitest.SetBottomBar(a, false)
 	uitest.Settings(a).Look = "grove" // 窗口底只在 Grove 风格里用
-	for _, r := range a.Ws.Repos {
+	for _, r := range uitest.Repos(a) {
 		a.Repos().RefreshRepo(r, app.WhyManual)
 	}
 	wait("两个仓库的状态", uitest.AllLoaded(a))

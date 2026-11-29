@@ -90,7 +90,7 @@ func TestCloneUI(t *testing.T) {
 	a.Ops().CloneDlg().Parent = t.TempDir()
 	tt.Frame()
 	tt.Key(0, wui.KeyEnter) // 焦点在地址栏
-	wait("克隆完", func() bool { return len(uitest.Clones(a)) == 0 && len(a.Ws.Repos) == 2 })
+	wait("克隆完", func() bool { return len(uitest.Clones(a)) == 0 && len(uitest.Repos(a)) == 2 })
 	if a.Ops().CloneDlg() != nil || a.Win().Alerting() != nil {
 		t.Fatalf("克隆完：对话框 %v，提示 %q", a.Ops().CloneDlg() != nil, a.Win().AlertShown().Msg)
 	}
@@ -142,7 +142,7 @@ func TestScreenshotCredClone(t *testing.T) {
 		for _, q := range app.All[*app.CredReq](a) {
 			a.Win().Dismiss(q)
 		}
-		a.Win().ShowDialog(&app.CredReq{Prompt: askpass.Classify(prompt), Repo: r.Name})
+		a.Win().ShowDialog(&app.CredReq{Prompt: askpass.Classify(prompt), Repo: uitest.RepoName(r)})
 	}
 	for _, dark := range []bool{false, true} {
 		tt.SetDark(dark)

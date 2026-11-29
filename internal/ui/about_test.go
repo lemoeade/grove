@@ -46,19 +46,19 @@ func TestOpenArgs(t *testing.T) {
 	// 相对路径按第二个实例的工作目录算
 	a.Space().OpenArgs([]string{"README.md"}, work.Root)
 	tt.Frame()
-	if d := a.Ed().CurrentDoc(); d == nil || d.Rel != "README.md" || d.Root != work.Root {
+	if d := a.Ed().CurrentDoc(); d == nil || uitest.Rel(d) != "README.md" || uitest.DocRoot(d) != work.Root {
 		t.Fatalf("README.md 没开成仓库里的标签：%+v", d)
 	}
 	a.Space().OpenArgs([]string{outside}, "")
 	tt.Frame()
-	if d := a.Ed().CurrentDoc(); d == nil || d.Abs != outside {
+	if d := a.Ed().CurrentDoc(); d == nil || uitest.Abs(d) != outside {
 		t.Fatalf("仓库外的文件没开：%+v", d)
 	}
 
 	// 列表里的仓库（子目录也算）：跳过去，不问
 	a.SelectRepo(-1)
 	a.Space().OpenArgs([]string{filepath.Join(work.Root, "src")}, "")
-	if a.Current() == nil || a.Current().Root != work.Root || a.Win().Confirming() != nil {
+	if a.Current() == nil || uitest.RepoRoot(a.Current()) != work.Root || a.Win().Confirming() != nil {
 		t.Fatalf("work/src 应该跳到 work、不问：current=%v confirm=%v", a.Current(), a.Win().Confirming() != nil)
 	}
 
@@ -69,20 +69,20 @@ func TestOpenArgs(t *testing.T) {
 		t.Fatalf("应该问要不要加 other：%+v", a.Win().Confirming())
 	}
 	mustClick(t, tt, i18n.T("取消"))
-	if len(a.Ws.Repos) != 1 || len(a.Ws.Added) != 0 {
-		t.Fatalf("取消了还是加了：%d %v", len(a.Ws.Repos), a.Ws.Added)
+	if len(uitest.Repos(a)) != 1 || len(uitest.AddedRepos(a)) != 0 {
+		t.Fatalf("取消了还是加了：%d %v", len(uitest.Repos(a)), uitest.AddedRepos(a))
 	}
 	a.Space().OpenArg(filepath.Join(other.Root, "x.txt")) // 文件：直接按外部文件开，不问
 	tt.Frame()
-	if a.Win().Confirming() != nil || a.Ed().CurrentDoc() == nil || a.Ed().CurrentDoc().Abs != filepath.Join(other.Root, "x.txt") {
+	if a.Win().Confirming() != nil || a.Ed().CurrentDoc() == nil || uitest.Abs(a.Ed().CurrentDoc()) != filepath.Join(other.Root, "x.txt") {
 		t.Fatalf("other/x.txt：confirm=%v doc=%+v", a.Win().Confirming() != nil, a.Ed().CurrentDoc())
 	}
 	a.Space().OpenArg(other.Root)
 	tt.Frame()
 	mustClick(t, tt, i18n.T("添加"))
-	wait("other 加进来、读完状态", func() bool { return len(a.Ws.Repos) == 2 && uitest.AllLoaded(a)() })
-	if a.Current().Root != otherRoot || !slices.Contains(a.Ws.Added, otherRoot) {
-		t.Errorf("加完应该在 other、记进 added：%s %v", a.Current().Root, a.Ws.Added)
+	wait("other 加进来、读完状态", func() bool { return len(uitest.Repos(a)) == 2 && uitest.AllLoaded(a)() })
+	if uitest.RepoRoot(a.Current()) != otherRoot || !slices.Contains(uitest.AddedRepos(a), otherRoot) {
+		t.Errorf("加完应该在 other、记进 added：%s %v", uitest.RepoRoot(a.Current()), uitest.AddedRepos(a))
 	}
 	st, err := uitest.LoadState(stateDir)
 	if s := st.Sessions[ws]; err != nil || s == nil || !slices.Contains(s.Added, otherRoot) {
@@ -104,17 +104,17 @@ func TestOpenArgs(t *testing.T) {
 		t.Fatalf("应该问要不要加 %s：%+v", plain, a.Win().Confirming())
 	}
 	mustClick(t, tt, i18n.T("添加"))
-	if added := i18n.Tf("已添加 %s（不是 Git 仓库）", filepath.Base(plain)); a.Ws.Toast != added && !tt.HasText(added) {
-		t.Errorf("加普通文件夹的提示：%q", a.Ws.Toast)
+	if added := i18n.Tf("已添加 %s（不是 Git 仓库）", filepath.Base(plain)); uitest.Toast(a) != added && !tt.HasText(added) {
+		t.Errorf("加普通文件夹的提示：%q", uitest.Toast(a))
 	}
-	wait("普通文件夹读完状态", func() bool { return len(a.Ws.Repos) == 3 && uitest.AllLoaded(a)() })
-	if r := a.Current(); r.Root != plain || !r.Plain || r.Err != nil {
-		t.Errorf("加完应该在 %s、是普通文件夹：%s plain=%v err=%v", plain, r.Root, r.Plain, r.Err)
+	wait("普通文件夹读完状态", func() bool { return len(uitest.Repos(a)) == 3 && uitest.AllLoaded(a)() })
+	if r := a.Current(); uitest.RepoRoot(r) != plain || !uitest.Plain(r) || uitest.RepoErr(r) != nil {
+		t.Errorf("加完应该在 %s、是普通文件夹：%s plain=%v err=%v", plain, uitest.RepoRoot(r), uitest.Plain(r), uitest.RepoErr(r))
 	}
 	a.SelectRepo(0)
 	a.Space().OpenArg(filepath.Join(plain, "sub"))
-	if a.Win().Confirming() != nil || a.Current().Root != plain {
-		t.Errorf("普通文件夹的子目录应该跳过去、不问：confirm=%v current=%s", a.Win().Confirming() != nil, a.Current().Root)
+	if a.Win().Confirming() != nil || uitest.RepoRoot(a.Current()) != plain {
+		t.Errorf("普通文件夹的子目录应该跳过去、不问：confirm=%v current=%s", a.Win().Confirming() != nil, uitest.RepoRoot(a.Current()))
 	}
 
 	// 只给提示的
@@ -122,17 +122,17 @@ func TestOpenArgs(t *testing.T) {
 		{filepath.Join(plain, "没有这个"), i18n.Tf("找不到 %s", filepath.Join(plain, "没有这个"))},
 		{ws, ""}, // 就是开着的这个工作区：什么都不说
 	} {
-		a.Ws.Toast = ""
+		uitest.ClearToast(a)
 		a.Space().OpenArg(c.path)
-		if a.Ws.Toast != c.want || a.Win().Confirming() != nil {
-			t.Errorf("%s：toast %q，要 %q（confirm=%v）", c.path, a.Ws.Toast, c.want, a.Win().Confirming() != nil)
+		if uitest.Toast(a) != c.want || a.Win().Confirming() != nil {
+			t.Errorf("%s：toast %q，要 %q（confirm=%v）", c.path, uitest.Toast(a), c.want, a.Win().Confirming() != nil)
 		}
 	}
 	otherWs := filepath.Join(plain, "别的.code-workspace")
 	os.WriteFile(otherWs, []byte(`{"folders":[]}`), 0o644)
 	a.Space().OpenArg(otherWs) // 别的工作区文件：换过去；打不开（没有 folders）就报错，还在这个工作区
 	tt.Frame()
-	if a.Win().Alerting() == nil || !strings.Contains(a.Win().AlertShown().Msg, "没有 folders") || a.Ws.WsPath != ws || len(uitest.Docs(a)) != 3 || !tt.HasText(i18n.T("打不开工作区")) {
+	if a.Win().Alerting() == nil || !strings.Contains(a.Win().AlertShown().Msg, "没有 folders") || uitest.WsPath(a) != ws || len(uitest.Docs(a)) != 3 || !tt.HasText(i18n.T("打不开工作区")) {
 		t.Errorf("打不开的工作区文件：%v %q，%d 个标签", a.Win().Alerting() != nil, a.Win().AlertShown().Msg, len(uitest.Docs(a)))
 	}
 }
@@ -144,29 +144,29 @@ func TestGreet(t *testing.T) {
 	a, tt, _ := newUI(t, ws, stateDir)
 	a.Space().Greet("0.1.0")
 	welcome := i18n.Tf("欢迎使用 Grove %s", "0.1.0")
-	if a.Ws.Toast != welcome {
-		t.Errorf("第一次：%q", a.Ws.Toast)
+	if uitest.Toast(a) != welcome {
+		t.Errorf("第一次：%q", uitest.Toast(a))
 	}
 	tt.Frame() // 下一帧交给 mygo 的提示条（窗口底部，亮 4 秒）
-	if a.Ws.Toast != "" || !tt.HasText(welcome) {
+	if uitest.Toast(a) != "" || !tt.HasText(welcome) {
 		t.Errorf("提示条上没有 %q：%q", welcome, tt.Texts())
 	}
 	if st, _ := uitest.LoadState(stateDir); st.AppVersion != "0.1.0" {
 		t.Errorf("state.json 的 appVersion = %q", st.AppVersion)
 	}
-	a.Ws.Toast = ""
+	uitest.ClearToast(a)
 	a.Space().Greet("0.1.0")
-	if a.Ws.Toast != "" {
-		t.Errorf("同一版本也说了：%q", a.Ws.Toast)
+	if uitest.Toast(a) != "" {
+		t.Errorf("同一版本也说了：%q", uitest.Toast(a))
 	}
 	a.Space().Greet("0.2.0")
-	if a.Ws.Toast != i18n.Tf("已更新到 Grove %s", "0.2.0") {
-		t.Errorf("换版本：%q", a.Ws.Toast)
+	if uitest.Toast(a) != i18n.Tf("已更新到 Grove %s", "0.2.0") {
+		t.Errorf("换版本：%q", uitest.Toast(a))
 	}
 	uitest.Main(a).LastCrash = "/x/crash-20261029-120000.log"
 	a.Space().Greet("0.2.0")
-	if !strings.Contains(a.Ws.Toast, "crash-20261029-120000.log") {
-		t.Errorf("上次崩了：%q", a.Ws.Toast)
+	if !strings.Contains(uitest.Toast(a), "crash-20261029-120000.log") {
+		t.Errorf("上次崩了：%q", uitest.Toast(a))
 	}
 }
 

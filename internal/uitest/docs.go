@@ -1,0 +1,150 @@
+package uitest
+
+import (
+	"github.com/lemoeade/grove/internal/docs"
+	"github.com/lemoeade/grove/internal/git"
+	"github.com/lemoeade/grove/internal/text"
+	"github.com/lemoeade/grove/internal/textenc"
+)
+
+// --- 标签（docs.Doc）：是什么、指着哪个文件、读到哪一步、缓冲区 ---
+//
+// 文字、光标和选区见 uitest.go 的 Text / Line / Cursor / Select；读好没有见 Ready。
+
+// Buf 是标签的缓冲区；还没读出来是 nil。要改文字的测试经过它（Edit、Set、Undo）。
+func Buf(d *docs.Doc) *text.Buffer { return d.Buf }
+
+// Buffered 是标签有缓冲区了（读出来过一次，可能还在重读）。
+func Buffered(d *docs.Doc) bool { return d.Buf != nil }
+
+// Loading 是标签正在（重）读。
+func Loading(d *docs.Doc) bool { return d.Loading }
+
+// SlowLoad 是读得久、界面该显示"正在读"了。
+func SlowLoad(d *docs.Doc) bool { return d.SlowLoad }
+
+// Kind 是标签的种类（文件、Diff、历史版本……）。
+func Kind(d *docs.Doc) docs.Kind { return d.Kind }
+
+// Pinned 是固定的标签（不是会被顶掉的预览标签）。
+func Pinned(d *docs.Doc) bool { return d.Pinned }
+
+// Title 是标签上的名字。
+func Title(d *docs.Doc) string { return d.Title }
+
+// Rel 是标签的仓库内路径；仓库外的文件为空。
+func Rel(d *docs.Doc) string { return d.Rel }
+
+// Abs 是标签的磁盘路径；历史版本为空。
+func Abs(d *docs.Doc) string { return d.Abs }
+
+// DocRoot 是标签所属仓库的根；仓库外的文件为空。
+func DocRoot(d *docs.Doc) string { return d.Root }
+
+// DocCommit 是历史版本、提交里的 diff 的提交哈希。
+func DocCommit(d *docs.Doc) string { return d.Commit }
+
+// Info 是不能显示时的说明（二进制、过大、读失败），空为能显示。
+func Info(d *docs.Doc) string { return d.Info }
+
+// Base 是对比基准（HEAD 里的版本），编辑器槽里按它标改动。
+func Base(d *docs.Doc) *text.Buffer { return d.Base }
+
+// Lang 是标签的语言；Indent 是缩进（"\t" 或几个空格）；Enc 是文件的编码。
+func Lang(d *docs.Doc) string { return d.Lang }
+
+// Indent 见 Lang。
+func Indent(d *docs.Doc) string { return d.Indent }
+
+// Enc 见 Lang。
+func Enc(d *docs.Doc) textenc.Encoding { return d.Enc }
+
+// ForcedEnc 是用户指定的编码（"以…编码重新打开"），零值为自动认。
+func ForcedEnc(d *docs.Doc) textenc.Encoding { return d.ForcedEnc }
+
+// Image 是图片标签的图，不是图片为 nil。
+func Image(d *docs.Doc) *docs.Image { return d.Image }
+
+// Previewing 是标签在显示 Markdown 预览（⇧⌘V）。
+func Previewing(d *docs.Doc) bool { return d.Preview }
+
+// GeneratedLines 是生成的文字（终端快照、设置的 JSON、搜索编辑器）有几行。
+func GeneratedLines(d *docs.Doc) int { return d.Lines }
+
+// Change 是 Diff 标签比的那个改动。
+func Change(d *docs.Doc) git.Change { return d.Change }
+
+// DiffModel 是 Diff 标签的模型；还没读出来是 nil。
+func DiffModel(d *docs.Doc) *docs.DiffModel { return d.DiffModel }
+
+// EditDoc 是 Diff 就地编辑时共用缓冲区的文件标签，nil 为只看。
+func EditDoc(d *docs.Doc) *docs.Doc { return d.EditDoc }
+
+// RebasePlan 是交互式变基向导标签的计划。
+func RebasePlan(d *docs.Doc) *docs.RebasePlan { return d.Rebase }
+
+// SetBuf 把标签的缓冲区直接换成 b（摆一个读好的标签，不经过读文件）。
+func SetBuf(d *docs.Doc, b *text.Buffer) { d.Buf = b }
+
+// --- 标签读到的几样标记 ---
+
+// CopyNum 是同一个文件的第几份（0 为正本，拆分出来的是 1、2…）。
+func CopyNum(d *docs.Doc) int { return d.Copy }
+
+// BasePending 是比较基准（HEAD 里的旧文）还没读回来。
+func BasePending(d *docs.Doc) bool { return d.BasePending }
+
+// Conflict 是文件里有合并冲突的标记。
+func Conflict(d *docs.Doc) bool { return d.Conflict }
+
+// Locked 是标签锁成只读的（比如语言服务器给的、库里的文件）。
+func Locked(d *docs.Doc) bool { return d.Locked }
+
+// Hex 是标签按十六进制 dump 显示。
+func Hex(d *docs.Doc) bool { return d.Hex }
+
+// Lossy 是按选的编码编回去和原来的字节不一样（只读）。
+func Lossy(d *docs.Doc) bool { return d.Lossy }
+
+// Submodule 是标签指着一个子模块（显示子模块的提交）。
+func Submodule(d *docs.Doc) bool { return d.Submodule }
+
+// ImgDiff 是图片比较两边读到的（旧、新），nil 为还没读好。
+func ImgDiff(d *docs.Doc) *[2]docs.ImgSide { return d.ImgDiff }
+
+// DiffRaw 是比较的两边原样的字节（旧、新），CRLF 没换。
+func DiffRaw(d *docs.Doc) [2][]byte { return d.Raw }
+
+// --- 滚动位置：恢复时滚到的行、预览里要滚到的标题 ---
+
+// Top 是恢复标签时要滚到最上面的行（滚过之后清零）；SetTop 直接设它（像恢复会话那样）。
+func Top(d *docs.Doc) int { return d.Top }
+
+// SetTop 见 Top。
+func SetTop(d *docs.Doc, line int) { d.Top = line }
+
+// Anchor 是预览里点了 #标题 的链接、下一帧要滚到的标题，滚过之后清空。
+func Anchor(d *docs.Doc) string { return d.Anchor }
+
+// AnchorLine 是预览要滚到的源文件行（大纲里点的）；SetAnchorLine 直接设它（像在大纲里点了那一节）。
+func AnchorLine(d *docs.Doc) int { return d.AnchorLine }
+
+// SetAnchorLine 见 AnchorLine。
+func SetAnchorLine(d *docs.Doc, line int) { d.AnchorLine = line }
+
+// Size 是文件的字节数；Big 是它大到只读、不比较。
+func Size(d *docs.Doc) int64 { return d.Size }
+
+// Big 见 Size。
+func Big(d *docs.Doc) bool { return d.Big }
+
+// --- 测试摆场面：直接改标签的状态 ---
+
+// SetPreviewing 直接切 Markdown 标签的预览（不走命令）。
+func SetPreviewing(d *docs.Doc, on bool) { d.Preview = on }
+
+// SetPinned 直接把标签设成固定的 / 预览的（不走命令）。
+func SetPinned(d *docs.Doc, on bool) { d.Pinned = on }
+
+// MarkSlowLoad 让标签看起来读了很久（"正在读"的提示该出来了）。
+func MarkSlowLoad(d *docs.Doc) { d.SlowLoad = true }

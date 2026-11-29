@@ -18,11 +18,11 @@ import (
 func TestBottomMaximize(t *testing.T) {
 	_, ws := testutil.TempRepo(t)
 	a, tt, wait := newUI(t, ws, "")
-	r := a.Ws.Repos[0]
+	r := uitest.Repos(a)[0]
 	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	a.Ed().OpenFile(r, "a.txt", true)
-	wait("a.txt", func() bool { return !a.Ed().CurrentDoc().Loading })
+	wait("a.txt", func() bool { return !uitest.Loading(a.Ed().CurrentDoc()) })
 	tt.Frame()
 	find := func(label string) wui.Rect {
 		t.Helper()
@@ -34,12 +34,12 @@ func TestBottomMaximize(t *testing.T) {
 	}
 	maxTip, restoreTip := app.Tip("最大化底栏", "view.maximizeBottom"), app.Tip("还原底栏", "view.maximizeBottom")
 	tab, out := find("标签 a.txt"), find("输出")
-	h := a.W.Lay.BottomH
+	h := uitest.Layout(a).BottomH
 
 	tt.Key(wui.Cmd|wui.Shift, wui.KeyJ)
 	tt.Frame()
-	if !a.Win().BottomMaxed() || a.W.Lay.BottomH != h {
-		t.Fatalf("⇧⌘J 后应最大化、BottomH 不变: max=%v H=%v→%v", a.Win().BottomMaxed(), h, a.W.Lay.BottomH)
+	if !a.Win().BottomMaxed() || uitest.Layout(a).BottomH != h {
+		t.Fatalf("⇧⌘J 后应最大化、BottomH 不变: max=%v H=%v→%v", a.Win().BottomMaxed(), h, uitest.Layout(a).BottomH)
 	}
 	for _, gone := range []string{"标签 a.txt", "调整底栏高度", maxTip} {
 		if _, ok := tt.Find(gone); ok {
@@ -99,7 +99,7 @@ func TestBottomMaximize(t *testing.T) {
 	tt.Frame()
 	tt.Frame()
 	tab, out = find("标签 README.md"), find("输出")
-	w := a.W.Lay.TermW
+	w := uitest.Layout(a).TermW
 	a.Exec("view.maximizeBottom")
 	tt.Frame()
 	for _, gone := range []string{"标签 README.md", "调整终端宽度"} {
@@ -107,8 +107,8 @@ func TestBottomMaximize(t *testing.T) {
 			t.Errorf("终端在右边最大化后不该有 %q", gone)
 		}
 	}
-	if got := find("输出"); got.X >= out.X-200 || a.W.Lay.TermW != w {
-		t.Errorf("终端在右边最大化后底栏应往左占掉主区: 输出 x=%.0f→%.0f（主区左边 %.0f），TermW %v→%v", out.X, got.X, tab.X, w, a.W.Lay.TermW)
+	if got := find("输出"); got.X >= out.X-200 || uitest.Layout(a).TermW != w {
+		t.Errorf("终端在右边最大化后底栏应往左占掉主区: 输出 x=%.0f→%.0f（主区左边 %.0f），TermW %v→%v", out.X, got.X, tab.X, w, uitest.Layout(a).TermW)
 	}
 
 	// 截图：浅色 / 深色各一张
