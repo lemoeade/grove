@@ -71,10 +71,10 @@ func gedDiff(a *app.App, c *wui.Context, d *docs.Doc) wui.Element {
 		}
 		return mark, text
 	}
-	s.Copy = func(text string) { app.CopyText(text) }
+	s.Copy = func(text string) { a.Proc.CopyText(text) }
 	if st.Editable { // 就地编辑：新的一边就是文件标签的缓冲区（BindDiffEdit 接的），打字、撤销都在它上面
 		s.Buf = st.New
-		s.Paste = func() string { return app.ReadClipboard() }
+		s.Paste = func() string { return a.Proc.ReadClipboard() }
 		s.Bindings = app.DiffEditBindings() // 和文件标签的编辑器一张键位表（改过的键一起变）
 		s.Indent = a.DocIndent(d)
 	}
@@ -195,7 +195,7 @@ func gedMenu(a *app.App, m menu, d *docs.Doc) {
 			label = i18n.T("复制旧版本的这一行")
 		}
 		if m.Item(label).Chosen() {
-			app.CopyText(t)
+			a.Proc.CopyText(t)
 		}
 	}
 	if key(m.Item(i18n.T("查找…")), "edit.find").Chosen() {

@@ -9,9 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/transfer"
-
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/git"
@@ -21,13 +18,6 @@ import (
 // 这个文件是文件树右键菜单和键盘的小件：复制 / 粘贴 / 创建副本（⌘C / ⌘V / ⌘D，都是复制不是移动，
 // 跨仓库也行，重名的加" 副本"），添加到 .gitignore，展开有改动的目录、收起其他仓库，行的悬停提示。
 // 写磁盘的都只在点了菜单、按了键之后。
-
-// CopyFiles 把文件放到系统剪贴板（访达里能粘贴）；测试里换掉，不碰真的剪贴板。
-var CopyFiles = func(paths []string) {
-	if d, err := transfer.FileData(paths...); err == nil {
-		mygo.Clipboard.Write(d)
-	}
-}
 
 // CopyChosen 是文件树里的 ⌘C：复制选中的文件 / 目录（CopyRows）。
 func (a *App) CopyChosen() {
@@ -48,7 +38,7 @@ func (a *App) CopyRows(rows []TreeRow) {
 		return
 	}
 	a.TreeClip = paths
-	CopyFiles(paths)
+	a.Proc.CopyFiles(paths)
 }
 
 // PasteChosen 是文件树里的 ⌘V：粘贴到光标那行（PasteDir），没有光标时粘贴到当前仓库的根。

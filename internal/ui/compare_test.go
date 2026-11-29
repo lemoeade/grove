@@ -25,9 +25,7 @@ func TestCompareMenu(t *testing.T) {
 	r0.Commit("初始")
 	a, tt, wait := newUI(t, testutil.Workspace(t, r0.Root), "")
 	clip := ""
-	old := app.ReadClipboard
-	app.ReadClipboard = func() string { return clip }
-	t.Cleanup(func() { app.ReadClipboard = old })
+	a.Proc.ReadClipboard = func() string { return clip }
 	a.ShowSidebar(workspace.ModeFiles)
 	r := a.Repos[0]
 	if !r.Expanded {

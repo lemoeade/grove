@@ -51,9 +51,6 @@ type CloneDialog struct {
 	edited bool   // 用户改过目录名：不再跟着地址变
 }
 
-// ReadClipboard 读剪贴板（打开克隆对话框时看里面是不是 git 地址）；测试里换掉。
-var ReadClipboard = func() string { return mygo.Clipboard.ReadText() }
-
 var reGitURL = regexp.MustCompile(`^(https?://|ssh://|git://|file://|[\w.-]+@[\w.-]+:)`)
 
 // LooksGitURL 是 s 像一个 git 地址（打开对话框时剪贴板里的才预填）：一行、没有空白，协议头或 user@host: 开头，或者以 .git 结尾。
@@ -120,7 +117,7 @@ func CloneProgress(s string) (text string, pct int, ok bool) {
 // OpenClone 打开克隆对话框：剪贴板里像 git 地址就预填，放到上次克隆的目录，没有就第一个仓库的父目录、再没有就家目录。
 func (a *App) OpenClone() {
 	d := CloneDialog{Open: true, Parent: tildePath(a.cloneParent())}
-	if s := strings.TrimSpace(ReadClipboard()); LooksGitURL(s) {
+	if s := strings.TrimSpace(a.Proc.ReadClipboard()); LooksGitURL(s) {
 		d.URL, d.Prefilled = s, true
 	}
 	d.Sync()

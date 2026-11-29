@@ -691,7 +691,7 @@ func searchMatchMenu(a *app.App, m menu, sr app.SearchRow, do func(func())) {
 		a.OpenSearchMatchSide(sr.Match)
 	}
 	if m.Item(i18n.T("复制路径")).Chosen() {
-		app.CopyText(filepath.Join(mt.Root, filepath.FromSlash(mt.Path)))
+		a.Proc.CopyText(filepath.Join(mt.Root, filepath.FromSlash(mt.Path)))
 	}
 }
 
@@ -720,7 +720,7 @@ func searchFileMenu(a *app.App, m menu, sr app.SearchRow, do func(func())) {
 		do(func() { a.SearchIn(r, dir) })
 	}
 	if m.Item(i18n.T("复制路径")).Chosen() {
-		app.CopyText(filepath.Join(mt.Root, filepath.FromSlash(mt.Path)))
+		a.Proc.CopyText(filepath.Join(mt.Root, filepath.FromSlash(mt.Path)))
 	}
 }
 

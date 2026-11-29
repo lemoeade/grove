@@ -287,7 +287,7 @@ Add new problems to the matching section. If a similar entry already exists, upd
 - Saving the settings document doesn't write to disk: `docs.SettingsDoc` is an editable in-memory document, and `Save` / `WriteDoc` hand it to `applySettingsDoc`. When adding a save entry point, keep it out of the file write path (it has no `Abs`).
   When settings change elsewhere (the settings window, ⌘=, import), `syncSettingsDocs` in `SettingsChanged` replaces settings documents that haven't been edited and leaves edited ones alone.
 - The `editor.State` under ged's file editor has no view: `Selections` / `GoTo` / `Select` / `Insert` / `Run` still work (they touch only the buffer, and undo is the buffer's too),
-  but layout-based values like `ScrollY` / `LineTop` / `VisibleLines` are meaningless, and `Run(Copy / Cut / Paste)` can't reach the window's clipboard (go through `app.CopyText` / `ReadClipboard`).
+  but layout-based values like `ScrollY` / `LineTop` / `VisibleLines` are meaningless, and `Run(Copy / Cut / Paste)` can't reach the window's clipboard (go through `a.Proc.CopyText` / `ReadClipboard`).
   To know which lines are visible or to scroll, use `Doc.VisibleLines` / `ScrollTo` (`docs/edit.go`) rather than asking St; before adding new code that touches St's view, check `Doc.UsingEd`.
 - When testing ged's file editor the keyboard doesn't land on the editor by itself: after `OpenFile` set `a.FocusDoc = true` and wait for `d.Ed.Focused()` before typing (`openGedFile`).
 
@@ -649,7 +649,7 @@ Terminal, search, watching:
   Check URLs with `tt.OpenedURLs()` (recorded only, not actually opened).
 - In tests the termd socket lives in `t.TempDir()`: `termd.Server` runs in the test process with `Listen` / `Serve`, with `t.Cleanup(srv.Stop)`. macOS unix socket paths are limited to 104 bytes,
   and `t.TempDir()` is long, so use `SockPath(t.TempDir())` (which switches to a short path under `$TMPDIR` when too long), and delete the `.lock` too in `t.Cleanup`.
-  UI tests replace `app.TermdStart` (don't actually start a child process); only `TestSpawnDetached` starts a real child process, and it shuts it down at the end.
+  UI tests replace `app.System.TermdStart` (don't actually start a child process); only `TestSpawnDetached` starts a real child process, and it shuts it down at the end.
 - After typing, wait for search content, not just `Done`: typing is debounced by 150 ms, during which `Done && !Running` still reflects the previous search, so `wait` passes immediately.
   Wait until the result count and `Preview` contain the term (`searched` in `searchbits_test.go`).
 - Before testing "should not fire", wait for a probe to fire first (`probe` in the `internal/watch` tests): FSEvents delivers in order, but events from creating a repository, committing or switching branches can arrive hundreds of milliseconds late under load,

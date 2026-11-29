@@ -56,7 +56,7 @@ func wsMenu(a *app.App, m menu) {
 		a.InFinder(a.WsPath)
 	}
 	if m.Item(i18n.T("复制工作区文件路径")).Disabled(none).Chosen() {
-		app.CopyText(a.WsPath)
+		a.Proc.CopyText(a.WsPath)
 	}
 }
 
@@ -350,7 +350,7 @@ func remoteItems(a *app.App, m menu, r *app.Repo) {
 			m.Separator()
 		}
 		if m.Item(rm.Name + "  " + rm.URL).Chosen() {
-			app.CopyText(rm.URL)
+			a.Proc.CopyText(rm.URL)
 			a.Toast = i18n.Tf("已复制 %s 的地址", rm.Name)
 		}
 		if m.Item(i18n.Tf("抓取 %s", rm.Name)).Chosen() {
@@ -388,7 +388,7 @@ func repoMenu(a *app.App, m menu, r *app.Repo, tree bool) {
 		a.InFinder(r.Root)
 	}
 	if m.Item(i18n.T("复制路径")).Chosen() {
-		app.CopyText(r.Root)
+		a.Proc.CopyText(r.Root)
 	}
 	if !r.Plain {
 		m.Separator()
@@ -547,10 +547,10 @@ func fileMenu(a *app.App, m menu, r *app.Repo, row files.Row) {
 		a.InFinder(full)
 	}
 	if m.Item(i18n.T("复制路径")).Chosen() {
-		app.CopyText(full)
+		a.Proc.CopyText(full)
 	}
 	if m.Item(i18n.T("复制仓库内路径")).Chosen() {
-		app.CopyText(row.Path)
+		a.Proc.CopyText(row.Path)
 	}
 	m.Separator()
 	clipItems(a, m, tr, []app.TreeRow{tr})
@@ -639,7 +639,7 @@ func linkedMenu(a *app.App, m menu, r *app.Repo, row files.Row) {
 		a.InFinder(full)
 	}
 	if m.Item(i18n.T("复制路径")).Chosen() {
-		app.CopyText(full)
+		a.Proc.CopyText(full)
 	}
 }
 
@@ -702,7 +702,7 @@ func chosenMenu(a *app.App, m menu, at app.TreeRow, rows []app.TreeRow) {
 			a.RevealRows(rows)
 		}
 		if m.Item(i18n.Tn("复制 %d 个路径", n)).Chosen() {
-			app.CopyText(app.RowPaths(rows, false))
+			a.Proc.CopyText(app.RowPaths(rows, false))
 		}
 		return
 	}
@@ -719,10 +719,10 @@ func chosenMenu(a *app.App, m menu, at app.TreeRow, rows []app.TreeRow) {
 		a.RevealRows(rows)
 	}
 	if m.Item(i18n.Tn("复制 %d 个路径", n)).Chosen() {
-		app.CopyText(app.RowPaths(rows, false))
+		a.Proc.CopyText(app.RowPaths(rows, false))
 	}
 	if m.Item(i18n.Tn("复制 %d 个仓库内路径", n)).Chosen() {
-		app.CopyText(app.RowPaths(rows, true))
+		a.Proc.CopyText(app.RowPaths(rows, true))
 	}
 	m.Separator()
 	clipItems(a, m, at, rows)
@@ -755,10 +755,10 @@ func chosenChangeMenu(a *app.App, m menu, rows []app.ChangeRow) {
 		a.RevealChanges(rows)
 	}
 	if m.Item(i18n.Tn("复制 %d 个路径", n)).Chosen() {
-		app.CopyText(app.ChangePaths(rows, false))
+		a.Proc.CopyText(app.ChangePaths(rows, false))
 	}
 	if m.Item(i18n.Tn("复制 %d 个仓库内路径", n)).Chosen() {
-		app.CopyText(app.ChangePaths(rows, true))
+		a.Proc.CopyText(app.ChangePaths(rows, true))
 	}
 }
 
@@ -826,10 +826,10 @@ func changeMenu(a *app.App, m menu, r *app.Repo, ch git.Change) {
 		a.InFinder(full)
 	}
 	if m.Item(i18n.T("复制路径")).Chosen() {
-		app.CopyText(full)
+		a.Proc.CopyText(full)
 	}
 	if m.Item(i18n.T("复制仓库内路径")).Chosen() {
-		app.CopyText(ch.Path)
+		a.Proc.CopyText(ch.Path)
 	}
 	m.Separator()
 	if m.Item(i18n.T("用默认应用打开")).Disabled(ch.Code == 'D').Chosen() {
@@ -861,10 +861,10 @@ func commitMenu(a *app.App, m menu, r *app.Repo, cm git.Commit) {
 		return true
 	}
 	if chosen(m.Item(i18n.T("复制提交哈希"))) {
-		app.CopyText(cm.Hash)
+		a.Proc.CopyText(cm.Hash)
 	}
 	if chosen(m.Item(i18n.Tf("复制短哈希 %s", cm.Short))) {
-		app.CopyText(cm.Short)
+		a.Proc.CopyText(cm.Short)
 	}
 	if w := a.WebOf(r); w.OK() && chosen(m.Item(i18n.Tf("在 %s 打开", w.Site())).Disabled(!r.Extra.Pushed(cm.Hash))) {
 		a.OpenWeb(w.Commit(cm.Hash))
@@ -874,7 +874,7 @@ func commitMenu(a *app.App, m menu, r *app.Repo, cm git.Commit) {
 		if cm.Body != "" {
 			msg += "\n\n" + cm.Body
 		}
-		app.CopyText(msg)
+		a.Proc.CopyText(msg)
 	}
 	m.Separator()
 	if chosen(m.Item(i18n.T("从这里新建分支…"))) {
@@ -947,7 +947,7 @@ func stashMenu(a *app.App, m menu, r *app.Repo, s git.Stash) {
 	}
 	m.Separator()
 	if m.Item(i18n.Tf("复制名字 %s", s.Ref)).Chosen() {
-		app.CopyText(s.Ref)
+		a.Proc.CopyText(s.Ref)
 	}
 }
 
@@ -1150,7 +1150,7 @@ func pathItems(a *app.App, m menu, d *docs.Doc) {
 		a.OpenWeb(u)
 	}
 	if m.Item(i18n.T("复制路径")).Chosen() {
-		app.CopyText(d.Abs)
+		a.Proc.CopyText(d.Abs)
 	}
 }
 

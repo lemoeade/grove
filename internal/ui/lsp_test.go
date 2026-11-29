@@ -38,11 +38,11 @@ func uiFakeLSP(t *testing.T, cfg lsptest.Config, names ...string) *lsptest.Spawn
 	t.Helper()
 	sp := lsptest.NewSpawner(cfg)
 	env := lsptest.Env(t, names...)
-	keep := app.LSPOptions
-	app.LSPOptions = func() lsp.Options {
+	keep := app.System.LSPOptions
+	app.System.LSPOptions = func() lsp.Options {
 		return lsp.Options{Spawner: sp, Env: env, Debounce: -1, StopTimeout: 200 * time.Millisecond, InitTimeout: 2 * time.Second}
 	}
-	t.Cleanup(func() { app.LSPOptions = keep })
+	t.Cleanup(func() { app.System.LSPOptions = keep })
 	return sp
 }
 
@@ -269,8 +269,8 @@ func TestLSPSettingsPage(t *testing.T) {
 	alpha.Write("a.go", "package a\n")
 	alpha.Write("x.ts", "export const x = 1\n")
 	sp := uiFakeLSP(t, lsptest.Config{}, langserver.Gopls) // typescript-language-server 不在 PATH 里
-	keepMem, keepCopy := app.LSPSampleMem, app.CopyText
-	app.LSPSampleMem = func(pgids []int) map[int]app.LSPMem {
+	keepMem, keepCopy := app.System.LSPSampleMem, app.System.CopyText
+	app.System.LSPSampleMem = func(pgids []int) map[int]app.LSPMem {
 		out := map[int]app.LSPMem{}
 		for _, p := range pgids {
 			out[p] = app.LSPMem{Procs: 2, RSS: 150 << 20}
@@ -278,8 +278,8 @@ func TestLSPSettingsPage(t *testing.T) {
 		return out
 	}
 	copied := ""
-	app.CopyText = func(s string) { copied = s }
-	t.Cleanup(func() { app.LSPSampleMem, app.CopyText = keepMem, keepCopy })
+	app.System.CopyText = func(s string) { copied = s }
+	t.Cleanup(func() { app.System.LSPSampleMem, app.System.CopyText = keepMem, keepCopy })
 	app.ForgetLSPMem()
 	t.Cleanup(app.ForgetLSPMem)
 

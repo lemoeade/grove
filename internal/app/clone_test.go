@@ -92,9 +92,7 @@ func TestCloneDialogPrefill(t *testing.T) {
 	root, ws := testutil.TempRepo(t)
 	a, _ := newTestApp(t, ws)
 	clip := "git@github.com:octo/hello.git"
-	old := ReadClipboard
-	ReadClipboard = func() string { return clip }
-	t.Cleanup(func() { ReadClipboard = old })
+	a.Proc.ReadClipboard = func() string { return clip }
 
 	a.OpenClone()
 	d := &a.CloneDlg

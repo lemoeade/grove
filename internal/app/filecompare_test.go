@@ -116,9 +116,7 @@ func TestCompareClipboard(t *testing.T) {
 	a, wait := newTestApp(t, testutil.Workspace(t, r0.Root))
 	r := a.Repos[0]
 	clip := ""
-	old := ReadClipboard
-	ReadClipboard = func() string { return clip }
-	t.Cleanup(func() { ReadClipboard = old })
+	a.Proc.ReadClipboard = func() string { return clip }
 
 	if d := a.CompareClipboard(r, "a.go"); d != nil || a.Toast != "剪贴板是空的" || len(a.Docs) != 0 {
 		t.Fatalf("剪贴板空着：%v、%q", d, a.Toast)

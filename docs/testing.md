@@ -152,8 +152,10 @@ Tests involving write operations all use temporary repos; real repos are only us
 ### Web pages and clipboard
 
 Tests replace `App.OpenURL` with a function that only records the address without opening a browser, and use made-up
-remote URLs, so nothing touches the network. Clipboard operations go through `app.CopyText`, which tests replace with
-a function that only records the content, leaving the system clipboard alone.
+remote URLs, so nothing touches the network. Clipboard operations go through the window's `Process` (`a.Proc.CopyText` /
+`ReadClipboard` / `CopyFiles`); both test packages' `TestMain` set `app.System = app.System.Offline()`, an in-process
+clipboard, so the system clipboard is never touched. A test that checks what was copied replaces `a.Proc.CopyText`
+(or `app.System.CopyText` before it creates the App).
 
 ### Terminal
 
@@ -176,7 +178,7 @@ a function that only records the content, leaving the system clipboard alone.
   `t.Cleanup` calls `Stop` and removes the socket and `.lock`.
 - Only `TestSpawnDetached` actually starts a child process (the test binary re-enters `Main` with
   `WORKBENCH_TERMD_HELPER=1` and the `termd` argument), and shuts it down at the end.
-- UI tests replace `app.TermdStart` with an in-process `Server`, and the `termDaemon` setting is written into
+- UI tests replace `app.System.TermdStart` with an in-process `Server`, and the `termDaemon` setting is written into
   state.json before `newUI`. `termKey` goes through `a.Update`, so after typing, use `wait(...)` until the queue has
   been processed; to type into the terminal again after ⇧⌘C, first do `a.FocusTerm = true; tt.Frame()`.
 - **Smoke test** (real app and termd): use a separate `WORKBENCH_STATE` / `WORKBENCH_LOGS` so the instance has its own

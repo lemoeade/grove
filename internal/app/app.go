@@ -203,6 +203,7 @@ type Window struct {
 	AlertDetail  string // git.Explain 认出来时 git 原话的最后几行（等宽小字，在说明下面），否则空
 	Output       []LogEntry
 	BottomTab    int
+	Proc         *Process         // 和系统打交道的接缝（剪贴板、termd、语言服务器、更新），System 的副本；测试换自己这份
 	ownStore     *workspace.Store // 没有注册表时自己的 Store（store）
 	lastPane     int              // 最后发出去的终端格号（TermPane.ID）：整个窗口唯一，换工作区也接着数，输出标签按它找格
 }
@@ -425,7 +426,7 @@ func (a *App) defaults() {
 
 // newWindow 是一个还没接上 mygo 窗口的 Window：输出栏跟着最新一条。
 func newWindow() *Window {
-	w := &Window{}
+	w := &Window{Proc: newProcess()}
 	w.OutList.FollowEnd = true
 	return w
 }

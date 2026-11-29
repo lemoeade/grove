@@ -398,10 +398,10 @@ func SettingsView(a *app.App) func(c *wui.Context) {
 			{6, "片段目录", snippetDirDesc, func(c *wui.Context, l, d string) { snippetDirField(a, c, l, d) }},
 			{7, "界面语言", "", func(c *wui.Context, l, d string) { langField(c, l, d, s, done) }},
 			{9, "自动检查更新", "每天在后台看一次 GitHub 上有没有新版本，有就弹窗说改了什么，装不装由你", func(c *wui.Context, l, d string) {
-				updateToggle(c, l, d, func(u *app.UpdateHooks) func() bool { return u.AutoCheck }, func(u *app.UpdateHooks) func(bool) { return u.SetAutoCheck }, nil)
+				updateToggle(a.Proc.Updates, c, l, d, func(u *app.UpdateHooks) func() bool { return u.AutoCheck }, func(u *app.UpdateHooks) func(bool) { return u.SetAutoCheck }, nil)
 			}},
 			{9, "自动下载并安装更新", "有新版本不问就下载、验签、装好，下次启动时生效", func(c *wui.Context, l, d string) {
-				updateToggle(c, l, d, func(u *app.UpdateHooks) func() bool { return u.AutoDownload }, func(u *app.UpdateHooks) func(bool) { return u.SetAutoDownload },
+				updateToggle(a.Proc.Updates, c, l, d, func(u *app.UpdateHooks) func() bool { return u.AutoDownload }, func(u *app.UpdateHooks) func(bool) { return u.SetAutoDownload },
 					func(u *app.UpdateHooks) bool { return u.AutoCheck != nil && u.AutoCheck() })
 			}},
 			{9, "版本", "", func(c *wui.Context, l, _ string) { updateStatusField(a, c, l) }},
@@ -1185,10 +1185,9 @@ func settingsSep(c *wui.Context) {
 	wui.Box(c).Height(1).Margin(0, 14).Background(c.Theme().Border.Alpha(0.5))
 }
 
-// updateToggle 是“更新”页的一项开关，值在 mygo 的 updater 插件里（PathUserData 的 updater.json），不进 state.json。
+// updateToggle 是“更新”页的一项开关（u 是这个窗口的 Proc.Updates），值在 mygo 的 updater 插件里（PathUserData 的 updater.json），不进 state.json。
 // 这个构建不能自己更新（go run、开发构建、测试里没接上）时灰着；on 给了时还要它为真才能开（自动安装要先开着自动检查）。
-func updateToggle(c *wui.Context, label, desc string, get func(*app.UpdateHooks) func() bool, set func(*app.UpdateHooks) func(bool), on func(*app.UpdateHooks) bool) {
-	u := app.Updates
+func updateToggle(u *app.UpdateHooks, c *wui.Context, label, desc string, get func(*app.UpdateHooks) func() bool, set func(*app.UpdateHooks) func(bool), on func(*app.UpdateHooks) bool) {
 	usable := u != nil && u.Enabled != nil && u.Enabled() && get(u) != nil && set(u) != nil
 	v := usable && get(u)()
 	row := settingField(c, label, desc, func() {
@@ -1206,7 +1205,7 @@ func updateToggle(c *wui.Context, label, desc string, get func(*app.UpdateHooks)
 // 最新、出错、这个构建不能自己更新都在窗口里说）。
 func updateStatusField(a *app.App, c *wui.Context, label string) {
 	t := c.Theme()
-	u := app.Updates
+	u := a.Proc.Updates
 	msg := version.App
 	switch {
 	case u == nil || u.Enabled == nil || !u.Enabled():

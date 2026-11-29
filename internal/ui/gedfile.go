@@ -103,8 +103,8 @@ func gedFile(a *app.App, c *wui.Context, d *docs.Doc, keys func(wui.InputEvent) 
 	s.Label = d.St.Label // “编辑 a.go”，和 mygo 的编辑器一样
 	s.Buf = d.Buf
 	s.Extra = extra
-	s.Paste = func() string { return app.ReadClipboard() }
-	s.Copy = func(text string) { app.CopyText(text) }
+	s.Paste = func() string { return a.Proc.ReadClipboard() }
+	s.Copy = func(text string) { a.Proc.CopyText(text) }
 	s.Bindings = app.EditorBindings()
 	s.Indent = a.DocIndent(d)
 	s.Whitespace = a.St.Settings.Whitespace
@@ -327,14 +327,14 @@ func edRunMulti(a *app.App, d *docs.Doc, cmd editor.Command) bool {
 	switch cmd {
 	case editor.Copy, editor.Cut:
 		if text := d.St.SelectedText(); text != "" {
-			app.CopyText(text)
+			a.Proc.CopyText(text)
 			if cmd == editor.Cut {
 				d.St.Insert("")
 			}
 		}
 		return true
 	case editor.Paste:
-		d.St.Insert(app.ReadClipboard())
+		d.St.Insert(a.Proc.ReadClipboard())
 		return true
 	case editor.Find, editor.FindReplace, editor.FindNext, editor.FindPrevious, editor.GoToLine, editor.ShowCompletions,
 		editor.GoToDefinition, editor.ShowHover:

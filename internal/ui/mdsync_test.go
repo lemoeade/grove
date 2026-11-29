@@ -49,9 +49,9 @@ func TestMarkdownPreviewSync(t *testing.T) {
 	writeDoc(t, root, "guide.md", b.String())
 	writeDoc(t, root, "other.md", "# 另一篇\n\n正文\n")
 	var copied string
-	keep := app.CopyText
-	app.CopyText = func(s string) { copied = s }
-	t.Cleanup(func() { app.CopyText = keep })
+	keep := app.System.CopyText
+	app.System.CopyText = func(s string) { copied = s }
+	t.Cleanup(func() { app.System.CopyText = keep })
 
 	a, tt, wait := newUI(t, ws, "")
 	a.OpenFile(a.Repos[0], "guide.md", true)

@@ -37,7 +37,13 @@ running git commands, debounce timers), builds a new `Workspace` with `newApp` i
   `StateDir`, `Windows`, `Slot`, `ownStore`, `LastBar`), the renderer (`Rend`, `RenderOpen`), the settings / About windows and
   their callbacks, the system hooks tests replace (`Trash`, `OpenURL`, `ShowPath`, `InFinder`, `OpenDialog`, `SaveDialog`,
   `Preview`, `clock`, `fgJobs`), logs (`LogDir`, `LastCrash`), the output panel (`Output`, `OutList`, `BottomTab`) and alerts
-  not yet handled (`Alert*`). A new per-window field goes here.
+  not yet handled (`Alert*`), and `Proc`. A new per-window field goes here.
+- `Proc` (`*Process`, `app/process.go`) is the seam to the world outside the process: clipboard (`CopyText`,
+  `ReadClipboard`, `CopyFiles`), `FetchImage`, `TermdStart` / `TermdLog`, `LSPOptions`, `LSPSampleMem`,
+  `CleanOrphans` / `OrphanLogf` and `Updates`. `app.System` is the real one (main fills `TermdLog` and `Updates` before
+  the first window); each window gets a copy when it is created. A test changes its own `a.Proc`, or `app.System` before
+  it creates the App (the LSP hub and termd are built from the first window's copy). Both test packages' `TestMain`
+  start from `app.System.Offline()`: an in-process clipboard, no-op file copy, no network.
 - Everything else is in `Workspace` and starts fresh. `switchTo` still carries the command palette history
   (`Palette.History`) and the process-wide language server hub (`lsps.own`). `Close` cancels the old `Workspace`'s ctx.
 - A background task saves `up := a.Update` before it starts, applies its result through `up`, and checks that what it
@@ -283,7 +289,7 @@ mygo's updater plugin (`plugins/updater/native`, with a native update window) is
 `cmd/workbench/main.go` (before `SetLanguages`, with the icon from `appicon.Draw(256)`). The update feed and public key are under
 `updates` in `mygo.json` (GitHub Releases of `lemoeade/grove`, Ed25519).
 
-The UI doesn't reference the plugin directly: `app.Updates` in `internal/app/updates.go` (`UpdateHooks`: whether updating is
+The UI doesn't reference the plugin directly: `Process.Updates` in `internal/app/updates.go` (`UpdateHooks`: whether updating is
 possible, check, the two switches, last check, the version found) is filled in by main, and is nil in tests and under `go run`.
 
 - "Check for Updates…" in the menu / command palette is the command `app.checkUpdates` (grayed out in the command palette when

@@ -35,9 +35,7 @@ func TestTreeMultiSelect(t *testing.T) {
 	}
 	a.InFinder = func(p string) { revealed = append(revealed, p) }
 	var copied string
-	keep := app.CopyText
-	app.CopyText = func(s string) { copied = s }
-	t.Cleanup(func() { app.CopyText = keep })
+	a.Proc.CopyText = func(s string) { copied = s }
 
 	a.ShowSidebar(workspace.ModeFiles)
 	for _, r := range a.Repos {

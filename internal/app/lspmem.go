@@ -58,9 +58,9 @@ type LSPMem struct {
 	RSS   int64 // 常驻内存合计，字节
 }
 
-// LSPSampleMem 量每个进程组（组号就是语言服务器的进程号：起的时候 Setpgid）里的进程数和常驻内存；
-// 跑一次 ps，在后台 goroutine 里调。测试换成假的。
-var LSPSampleMem = func(pgids []int) map[int]LSPMem {
+// sampleLSPMem 量每个进程组（组号就是语言服务器的进程号：起的时候 Setpgid）里的进程数和常驻内存；
+// 跑一次 ps，在后台 goroutine 里调（System.LSPSampleMem；测试换成假的）。
+func sampleLSPMem(pgids []int) map[int]LSPMem {
 	out, err := exec.Command("ps", "-A", "-o", "pgid=,rss=").Output()
 	if err != nil {
 		return nil
@@ -115,7 +115,7 @@ func (a *App) LSPMemory(redraw func()) map[string]LSPMem {
 	defer m.Unlock()
 	if len(all) > 0 && time.Since(m.at) >= LSPMemEvery && !m.asking {
 		m.asking = true
-		sample := LSPSampleMem
+		sample := a.Proc.LSPSampleMem
 		core.Spawn(func() {
 			by := sample(all)
 			m.Lock()

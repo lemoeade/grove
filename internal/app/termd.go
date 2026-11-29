@@ -20,20 +20,6 @@ import (
 // 关格、关标签、移除仓库、重新启动是关掉会话（shell 收到 SIGHUP）。设置关掉只影响新开的格。
 // 一个状态目录一个 termd（套接字 termd.SockPath(StateDir)），用 WORKBENCH_STATE 的实例有自己的。
 
-var (
-	// TermdLog 是 termd 的日志（main 里给 <日志目录>/termd.log；空则不写）。
-	TermdLog string
-	// TermdStart 在套接字 sock 上起一个 termd，等它能连上：默认是带 termd 参数再起一个自己（termd.Spawn），
-	// 测试里换成进程内的 termd.Server。
-	TermdStart = func(sock string) error {
-		exe, err := os.Executable()
-		if err != nil {
-			return err
-		}
-		return termd.Spawn(exe, sock, TermdLog, nil)
-	}
-)
-
 // termdSock 是这个窗口的 termd 的套接字；没有状态目录（测试）为空，终端都在进程里。
 func (a *App) termdSock() string {
 	if a.StateDir == "" {
@@ -129,7 +115,8 @@ func (a *App) dialPane(r *Repo, p *TermPane, gen int, dir, sock string) {
 	d := &termDial{}
 	p.dial = d
 	req := a.termdReq(r, p, dir)
-	sid, spawn, start := p.Sid, a.St.Settings.TermDaemon, TermdStart
+	proc := a.Proc
+	sid, spawn, start := p.Sid, a.St.Settings.TermDaemon, func(sock string) error { return proc.TermdStart(proc, sock) }
 	up := a.Update
 	core.Spawn(func() {
 		res := dialSession(sock, sid, req, spawn, start)

@@ -498,6 +498,18 @@ func InversionEdges(p *Program) []string {
 
 func inversions(p *Program) int { return len(InversionEdges(p)) }
 
+// seam 是 app.Process 的字段或 Window.Proc 本身：那是给测试换的口子（剪贴板、取图、termd…），不算读写内部状态。
+func seam(s *types.Selection) bool {
+	isProc := func(t types.Type) bool {
+		if p, ok := t.(*types.Pointer); ok {
+			t = p.Elem()
+		}
+		n, ok := t.(*types.Named)
+		return ok && n.Obj().Name() == "Process" && objPkg(n.Obj()) == appPath
+	}
+	return isProc(s.Recv()) || isProc(s.Obj().Type())
+}
+
 func uiTestFieldRefs(declPkg string) func(p *Program) int {
 	return func(p *Program) int {
 		pk := p.Pkgs["internal/ui"]
@@ -508,7 +520,7 @@ func uiTestFieldRefs(declPkg string) func(p *Program) int {
 			}
 			ast.Inspect(f, func(x ast.Node) bool {
 				if sel, ok := x.(*ast.SelectorExpr); ok {
-					if s, ok := pk.Info.Selections[sel]; ok && s.Kind() == types.FieldVal && objPkg(s.Obj()) == declPkg {
+					if s, ok := pk.Info.Selections[sel]; ok && s.Kind() == types.FieldVal && objPkg(s.Obj()) == declPkg && !seam(s) {
 						n++
 					}
 				}

@@ -43,10 +43,6 @@ import (
 //
 // 后台回调（Manager 的 Sub、请求的 goroutine）只经登记时捕获的 a.Update 回主线程，回来先认发出时的 wsScope 还活着（换工作区时旧 Workspace 的 ctx 取消）。
 
-// LSPOptions 建 Manager 用的选项；nil 是真的：exec 起进程、按 Shell 设置跑登录 shell 取环境。
-// 测试换成假服务器和假环境（TestMain 里先放一个什么都起不来的），不起真的语言服务器、不跑用户的登录 shell。
-var LSPOptions func() lsp.Options
-
 // lspSpecs 是内置的服务器表（测试换成 Folders 为 false 的量"每个根一个进程"）。生效的集合由 lspSpecSet 从它和设置算出来。
 var lspSpecs = lsp.Specs
 
@@ -76,12 +72,12 @@ type lspHub struct {
 	dirty   bool
 }
 
-// newLSPHub 建 Manager：选项是 LSPOptions（测试的假服务器）或真的；stateDir 不为空时进程记录写在 <stateDir>/lsp
+// newLSPHub 建 Manager：选项是 p.LSPOptions（测试的假服务器）或真的；stateDir 不为空时进程记录写在 <stateDir>/lsp
 // （孤儿清理，见 lspOrphans），并且第一个服务器起来之前先清掉上次留下的孤儿（每个进程只清一次）。
-func newLSPHub(s workspace.Settings, stateDir string) *lspHub {
+func newLSPHub(p *Process, s workspace.Settings, stateDir string) *lspHub {
 	o := lsp.Options{Shell: s.Shell}
-	if LSPOptions != nil {
-		o = LSPOptions()
+	if p.LSPOptions != nil {
+		o = p.LSPOptions()
 	}
 	if o.Idle == 0 && s.LSPIdle > 0 {
 		o.Idle = time.Duration(s.LSPIdle) * time.Minute
@@ -89,7 +85,7 @@ func newLSPHub(s workspace.Settings, stateDir string) *lspHub {
 	if o.PidDir == "" && stateDir != "" {
 		o.PidDir = filepath.Join(stateDir, "lsp")
 	}
-	o.Spawner = lspOrphans(o.PidDir, o.Spawner)
+	o.Spawner = lspOrphans(p, o.PidDir, o.Spawner)
 	h := &lspHub{m: lsp.NewManager(o), applied: maps.Clone(s.LangServers), idle: s.LSPIdle, missing: map[string]bool{}, dirty: true}
 	h.specs = lspSpecSet(s.LangServers)
 	h.m.SetSpecs(h.specs)
@@ -253,12 +249,12 @@ type lspHoverHit struct {
 func (a *App) lspHub() *lspHub {
 	if w := a.Windows; w != nil {
 		if w.lspHub == nil {
-			w.lspHub = newLSPHub(a.St.Settings, w.store.Dir())
+			w.lspHub = newLSPHub(a.Proc, a.St.Settings, w.store.Dir())
 		}
 		return w.lspHub
 	}
 	if a.lsps.own == nil {
-		a.lsps.own = newLSPHub(a.St.Settings, a.StateDir)
+		a.lsps.own = newLSPHub(a.Proc, a.St.Settings, a.StateDir)
 	}
 	return a.lsps.own
 }

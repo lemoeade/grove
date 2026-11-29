@@ -49,9 +49,6 @@ func Start(t testing.TB, ws, stateDir string, build func(a *app.App) func(*wui.C
 	a.ShowPath = func(string) error { return nil }
 	a.InFinder = func(string) {}
 	a.Preview = func(string) error { return nil }
-	keepCopy := app.CopyFiles // 文件树的 ⌘C 不碰真的系统剪贴板
-	app.CopyFiles = func([]string) {}
-	t.Cleanup(func() { app.CopyFiles = keepCopy })
 	t.Cleanup(a.Close)
 	tt := wui.NewTester(build(a), 1440, 880)
 	tt.SetLocale(i18n.Locale())

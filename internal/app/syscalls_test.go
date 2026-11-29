@@ -10,11 +10,11 @@ import (
 	"testing"
 )
 
-// 系统剪贴板和系统对话框只经几个能在测试里换掉的口子：写文字 CopyText、读文字 ReadClipboard、放文件 CopyFiles、
-// 打开 / 存储面板 a.OpenDialog / a.SaveDialog（defaults 里填默认值）。报错一律走 a.Fail（应用里的提示），
+// 系统剪贴板和系统对话框只经几个能在测试里换掉的口子：剪贴板是 Process 的 CopyText / ReadClipboard / CopyFiles
+// （真的那份是 System 里的），打开 / 存储面板 a.OpenDialog / a.SaveDialog（defaults 里填默认值）。报错一律走 a.Fail（应用里的提示），
 // 不直接弹 mygo.Dialog.Error。internal/app 和 internal/ui 里别处直接用 mygo.Clipboard / mygo.Dialog 就报。
 func TestSystemCallsStubbed(t *testing.T) {
-	allowed := []string{"CopyFiles", "CopyText", "ReadClipboard", "defaults"}
+	allowed := []string{"System", "defaults"}
 	var bad []string
 	fs := token.NewFileSet()
 	for _, dir := range []string{".", "../ui"} {
@@ -57,6 +57,6 @@ func TestSystemCallsStubbed(t *testing.T) {
 		}
 	}
 	if len(bad) > 0 {
-		t.Errorf("直接用了系统剪贴板 / 对话框（换成 CopyText / ReadClipboard / CopyFiles / a.OpenDialog / a.SaveDialog / a.Fail）：\n  %s", strings.Join(bad, "\n  "))
+		t.Errorf("直接用了系统剪贴板 / 对话框（换成 a.Proc.CopyText / ReadClipboard / CopyFiles / a.OpenDialog / a.SaveDialog / a.Fail）：\n  %s", strings.Join(bad, "\n  "))
 	}
 }

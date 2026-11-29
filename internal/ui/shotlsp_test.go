@@ -28,15 +28,15 @@ func TestScreenshotLSP(t *testing.T) {
 		t.Skip("设置 WORKBENCH_SHOT=目录 才渲染截图")
 	}
 	t.Cleanup(func() { i18n.Set("") })
-	keepMem := app.LSPSampleMem
-	app.LSPSampleMem = func(pgids []int) map[int]app.LSPMem {
+	keepMem := app.System.LSPSampleMem
+	app.System.LSPSampleMem = func(pgids []int) map[int]app.LSPMem {
 		out := map[int]app.LSPMem{}
 		for _, p := range pgids {
 			out[p] = app.LSPMem{Procs: 2, RSS: 182 << 20}
 		}
 		return out
 	}
-	t.Cleanup(func() { app.LSPSampleMem = keepMem })
+	t.Cleanup(func() { app.System.LSPSampleMem = keepMem })
 	app.ForgetLSPMem()
 	t.Cleanup(app.ForgetLSPMem)
 

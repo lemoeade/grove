@@ -39,8 +39,8 @@ func useFakeLSP(t *testing.T, cfg lsptest.Config, perRoot bool, names ...string)
 		names = []string{langserver.Gopls}
 	}
 	env := lsptest.Env(t, names...)
-	oldOpt, oldSpecs, oldTO := LSPOptions, lspSpecs, LSPTimeout
-	LSPOptions = func() lsp.Options {
+	oldOpt, oldSpecs, oldTO := System.LSPOptions, lspSpecs, LSPTimeout
+	System.LSPOptions = func() lsp.Options {
 		return lsp.Options{Spawner: sp, Env: env, Clock: clock, Debounce: -1, StopTimeout: 200 * time.Millisecond,
 			InitTimeout: 2 * time.Second}
 	}
@@ -55,7 +55,7 @@ func useFakeLSP(t *testing.T, cfg lsptest.Config, perRoot bool, names ...string)
 			return ss
 		}
 	}
-	t.Cleanup(func() { LSPOptions, lspSpecs, LSPTimeout = oldOpt, oldSpecs, oldTO })
+	t.Cleanup(func() { System.LSPOptions, lspSpecs, LSPTimeout = oldOpt, oldSpecs, oldTO })
 	return sp, clock
 }
 

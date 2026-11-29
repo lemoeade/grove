@@ -21,7 +21,8 @@ func TestMain(m *testing.M) {
 	if len(os.Args) > 1 && os.Args[1] == "askpass" {
 		os.Exit(askpass.Main(os.Args[2:]))
 	}
-	app.LSPOptions = lspSafeOptions // 不起真的语言服务器、不跑登录 shell（lsp_test.go）
+	app.System = app.System.Offline()      // 不碰真的剪贴板、不上网
+	app.System.LSPOptions = lspSafeOptions // 不起真的语言服务器、不跑登录 shell（lsp_test.go）
 	os.Exit(m.Run())
 }
 
@@ -77,9 +78,7 @@ func TestCloneUI(t *testing.T) {
 	src.Commit("第一个")
 	_, ws := testutil.TempRepo(t)
 	a, tt, wait := newUI(t, ws, t.TempDir())
-	old := app.ReadClipboard
-	app.ReadClipboard = func() string { return "git@github.com:octo/hello.git" }
-	t.Cleanup(func() { app.ReadClipboard = old })
+	a.Proc.ReadClipboard = func() string { return "git@github.com:octo/hello.git" }
 
 	a.Exec("repo.clone")
 	tt.Frame()
@@ -128,9 +127,7 @@ func TestScreenshotCredClone(t *testing.T) {
 	r := a.Current()
 	a.RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
-	old := app.ReadClipboard
-	app.ReadClipboard = func() string { return "https://github.com/octo/hello-world.git" }
-	t.Cleanup(func() { app.ReadClipboard = old })
+	a.Proc.ReadClipboard = func() string { return "https://github.com/octo/hello-world.git" }
 	shot := func(name string, dark bool) {
 		t.Helper()
 		tt.Frame()

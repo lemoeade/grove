@@ -48,7 +48,7 @@ Docs:
    - During development, only run read commands against your own real repos too. For worktrees, only run
      `worktree list` / `status` / `rev-list` / `log`: never create, remove, lock or `prune`. To measure a repo with many
      worktrees, `git clone file://…` it into a temporary directory and run `worktree add` on the copy.
-   - Tests don't touch anything else on the dev machine either: the clipboard (`app.CopyText` is replaced with a stub),
+   - Tests don't touch anything else on the dev machine either: the clipboard (`TestMain` starts from `app.System.Offline()`; a test that checks what was copied replaces `a.Proc.CopyText`),
      the browser and Finder (`a.OpenURL` / `a.ShowPath` are replaced with versions that record instead of opening),
      `~/Library/Application Support/Grove/`, `~/Library/Logs/Grove/`, and a running Grove instance and its termd (see
      "Single instance" below).

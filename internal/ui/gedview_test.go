@@ -186,9 +186,9 @@ func TestGedHunks(t *testing.T) {
 // ged 的 Diff 上拖着选字、⌘C 复制（剪贴板换成桩）、双击选词、Esc 取消；点过以后键盘归它：J 跳下一处，↓ / 翻页滚动。
 func TestGedSelect(t *testing.T) {
 	var copied string
-	keep := app.CopyText
-	app.CopyText = func(s string) { copied = s }
-	t.Cleanup(func() { app.CopyText = keep })
+	keep := app.System.CopyText
+	app.System.CopyText = func(s string) { copied = s }
+	t.Cleanup(func() { app.System.CopyText = keep })
 	old, new := gedFiles()
 	repo := testutil.NewRepo(t, "gedsel")
 	repo.Write("demo.go", old)
@@ -452,10 +452,10 @@ func TestGedUnified(t *testing.T) {
 // J 打进去而不是跳改动、输入法的组字先画着不进缓冲区、⇧End 选了 ⌘X 剪掉（剪贴板换成桩）、⌘V 粘贴，⌘S 存回磁盘。
 func TestGedEdit(t *testing.T) {
 	var copied string
-	keepCopy, keepRead := app.CopyText, app.ReadClipboard
-	app.CopyText = func(s string) { copied = s }
-	app.ReadClipboard = func() string { return "yy" }
-	t.Cleanup(func() { app.CopyText, app.ReadClipboard = keepCopy, keepRead })
+	keepCopy, keepRead := app.System.CopyText, app.System.ReadClipboard
+	app.System.CopyText = func(s string) { copied = s }
+	app.System.ReadClipboard = func() string { return "yy" }
+	t.Cleanup(func() { app.System.CopyText, app.System.ReadClipboard = keepCopy, keepRead })
 	repo := testutil.NewRepo(t, "gededit")
 	repo.Write("demo.go", "package demo\n\nfunc f() int {\n\treturn\n}\n")
 	repo.Commit("初始提交")
@@ -761,9 +761,9 @@ func TestGedFind(t *testing.T) {
 // 旧的一边是“复制旧版本的这一行”；只看时没有剪切、粘贴；⇧F10 用键盘开同一份。
 func TestGedMenu(t *testing.T) {
 	var copied string
-	keep := app.CopyText
-	app.CopyText = func(s string) { copied = s }
-	t.Cleanup(func() { app.CopyText = keep })
+	keep := app.System.CopyText
+	app.System.CopyText = func(s string) { copied = s }
+	t.Cleanup(func() { app.System.CopyText = keep })
 	old, new := gedFiles()
 	repo := testutil.NewRepo(t, "gedmenu")
 	repo.Write("demo.go", old)

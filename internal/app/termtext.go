@@ -4,17 +4,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/egoist/mygo"
-
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/i18n"
 )
 
 // 这个文件是把终端内容开成标签（⇧⌘C）和复制全部输出：终端插件没有键盘选区的 API，要用键盘选一段输出、
 // 复制它，就把那一格的屏幕和回滚原样开成主区里一个只读标签，在编辑器里选。标签是那一刻的快照，横幅上能刷新。
-
-// CopyText 写剪贴板；测试里换掉。
-var CopyText = func(s string) { mygo.Clipboard.WriteText(s) }
 
 // paneText 是一格终端现在的内容（屏幕和回滚，每行末尾的空格已去掉），末尾的空行不要。
 func paneText(p *TermPane) string {
@@ -95,7 +90,7 @@ func (a *App) copyLines(text string) {
 		a.Toast = i18n.T("终端里没有输出")
 		return
 	}
-	CopyText(text)
+	a.Proc.CopyText(text)
 	a.Toast = i18n.Tn("已复制 %d 行", n)
 }
 

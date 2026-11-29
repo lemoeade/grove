@@ -16,12 +16,9 @@ type UpdateHooks struct {
 	Available       func() string    // 找到的新版本（跳过的不算），没有是空
 }
 
-// Updates 是这个进程的自动更新；测试和 go run 里为 nil（菜单项灰着，设置页写“这个构建没带自动更新”）。
-var Updates *UpdateHooks
-
 // CheckUpdates 是菜单 / 命令面板的“检查更新…”。
 func (a *App) CheckUpdates() {
-	if Updates != nil && Updates.Check != nil {
-		Updates.Check()
+	if u := a.Proc.Updates; u != nil && u.Check != nil {
+		u.Check()
 	}
 }

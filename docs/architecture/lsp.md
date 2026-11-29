@@ -833,7 +833,7 @@ list either, because their edits are confirmed in the preview and can be undone.
 
 Tests never need `gopls`, `node`, the network, the login shell or anything under `~/Library`:
 
-- `internal/ui`'s `TestMain` installs `app.LSPOptions` with a spawner that always fails and an `Env` whose `PATH` is empty, so
+- `internal/ui`'s `TestMain` installs `app.System.LSPOptions` with a spawner that always fails and an `Env` whose `PATH` is empty, so
   no UI test can start a real server or run the login shell. Tests that want a server call `uiFakeLSP` (in-process
   `lsptest.Spawner`, plus an `Env` whose `PATH` holds empty executables named after the servers, so a name left out is
   "missing").

@@ -20,7 +20,7 @@ import (
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
-// 终端后台进程（termd）的测试不起第二个进程：app.TermdStart 换成在测试进程里起一个 termd.Server，
+// 终端后台进程（termd）的测试不起第二个进程：app.System.TermdStart 换成在测试进程里起一个 termd.Server，
 // 套接字在状态目录（t.TempDir()）里，测试完 Stop 掉（挂断里面的 shell）。
 
 // fakeTermd 记着测试里起过的 termd。
@@ -34,8 +34,8 @@ type fakeTermd struct {
 func inProcTermd(t *testing.T) *fakeTermd {
 	t.Helper()
 	f := &fakeTermd{}
-	old := app.TermdStart
-	app.TermdStart = func(sock string) error {
+	old := app.System.TermdStart
+	app.System.TermdStart = func(_ *app.Process, sock string) error {
 		s := &termd.Server{Sock: sock, Idle: -1}
 		if err := s.Listen(); err != nil {
 			return err
@@ -48,7 +48,7 @@ func inProcTermd(t *testing.T) *fakeTermd {
 		return nil
 	}
 	t.Cleanup(func() {
-		app.TermdStart = old
+		app.System.TermdStart = old
 		f.stop()
 	})
 	return f
@@ -248,9 +248,9 @@ func TestCloseKillsExited(t *testing.T) {
 
 // termd 起不来：这次用普通终端，提示一下。
 func TestDaemonFallback(t *testing.T) {
-	old := app.TermdStart
-	app.TermdStart = func(string) error { return errors.New("起不来") }
-	t.Cleanup(func() { app.TermdStart = old })
+	old := app.System.TermdStart
+	app.System.TermdStart = func(*app.Process, string) error { return errors.New("起不来") }
+	t.Cleanup(func() { app.System.TermdStart = old })
 	_, ws := testutil.TempRepo(t)
 	a, tt, wait := termUI(t, ws, daemonState(t))
 	wait("git status", uitest.Idle(a.Repos[0]))
@@ -332,9 +332,9 @@ func TestLeaveSkipsTerms(t *testing.T) {
 // 底栏标签的右键菜单和"终端"菜单里的"复制全部输出"复制有键盘的那一格。
 func TestTermTextTab(t *testing.T) {
 	var copied []string
-	oldCopy := app.CopyText
-	app.CopyText = func(s string) { copied = append(copied, s) }
-	t.Cleanup(func() { app.CopyText = oldCopy })
+	oldCopy := app.System.CopyText
+	app.System.CopyText = func(s string) { copied = append(copied, s) }
+	t.Cleanup(func() { app.System.CopyText = oldCopy })
 	_, ws := testutil.TempRepo(t)
 	state := termState(t, true)
 	a, tt, wait := termUI(t, ws, state)
@@ -429,9 +429,9 @@ func TestTermTextTab(t *testing.T) {
 // 底栏终端标签的右键菜单：把终端内容开成标签、复制全部输出。
 func TestTermTabMenuText(t *testing.T) {
 	var copied []string
-	oldCopy := app.CopyText
-	app.CopyText = func(s string) { copied = append(copied, s) }
-	t.Cleanup(func() { app.CopyText = oldCopy })
+	oldCopy := app.System.CopyText
+	app.System.CopyText = func(s string) { copied = append(copied, s) }
+	t.Cleanup(func() { app.System.CopyText = oldCopy })
 	_, ws := testutil.TempRepo(t)
 	a, tt, wait := termUI(t, ws, termState(t, true))
 	wait("git status", uitest.Idle(a.Repos[0]))

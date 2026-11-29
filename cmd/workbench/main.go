@@ -99,7 +99,7 @@ func main() {
 		log.Print(l)
 	}
 	if logDir != "" {
-		app.TermdLog = filepath.Join(logDir, "termd.log")
+		app.System.TermdLog = filepath.Join(logDir, "termd.log")
 	}
 
 	// state.json 和窗口位置（window-state.json）的目录：平时是 PathUserData；WORKBENCH_STATE 换一个（量内存、手测时
@@ -503,7 +503,7 @@ func setupUpdates() {
 		Icon:                   icon,
 		DisableAutomaticChecks: os.Getenv("WORKBENCH_STATE") != "",
 	}))
-	app.Updates = &app.UpdateHooks{
+	app.System.Updates = &app.UpdateHooks{
 		Enabled:         mygo.Updater.Enabled,
 		Check:           updater.CheckForUpdates,
 		AutoCheck:       updater.AutomaticChecks,

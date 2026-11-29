@@ -89,7 +89,7 @@ func (a *App) CompareFiles(left, right string) *docs.Doc {
 // CompareClipboard 打开 r 里的 rel ↔ 剪贴板的文字的比较；剪贴板是空的就只提示。
 // 已经开着的同一个文件的剪贴板比较换成这次的文字重读。
 func (a *App) CompareClipboard(r *Repo, rel string) *docs.Doc {
-	clip := ReadClipboard()
+	clip := a.Proc.ReadClipboard()
 	if clip == "" {
 		a.Toast = i18n.T("剪贴板是空的")
 		return nil

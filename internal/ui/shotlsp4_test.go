@@ -73,15 +73,15 @@ func shotLSPSettings(t *testing.T, dir, lang string, dark bool) {
 	alpha.Write("a.go", "package a\n")
 	alpha.Write("x.ts", "export const x = 1\n")
 	uiFakeLSP(t, lsptest.Config{}, langserver.Gopls, "zzls") // typescript-language-server 不在 PATH 里
-	keepMem := app.LSPSampleMem
-	app.LSPSampleMem = func(pgids []int) map[int]app.LSPMem {
+	keepMem := app.System.LSPSampleMem
+	app.System.LSPSampleMem = func(pgids []int) map[int]app.LSPMem {
 		out := map[int]app.LSPMem{}
 		for i, p := range pgids {
 			out[p] = app.LSPMem{Procs: 1, RSS: int64(38+9*i) << 20}
 		}
 		return out
 	}
-	t.Cleanup(func() { app.LSPSampleMem = keepMem })
+	t.Cleanup(func() { app.System.LSPSampleMem = keepMem })
 	app.ForgetLSPMem()
 	t.Cleanup(app.ForgetLSPMem)
 	lspResetUI(t)

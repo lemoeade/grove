@@ -240,9 +240,7 @@ func TestTreeContextMenus(t *testing.T) {
 	a, tt, wait := k.a, k.tt, k.wait
 	rp, ro := k.repo("proj"), k.repo("other")
 	var clipped []string
-	keep := app.CopyFiles
-	app.CopyFiles = func(p []string) { clipped = p }
-	t.Cleanup(func() { app.CopyFiles = keep })
+	a.Proc.CopyFiles = func(p []string) { clipped = p }
 	wait("文件树", func() bool { return tt.HasText("new.txt") && tt.HasText("o.txt") })
 
 	// 悬停提示：文件是大小 · 修改时间 · 状态，目录是文件数

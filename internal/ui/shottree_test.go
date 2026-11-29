@@ -54,9 +54,9 @@ func TestScreenshotTreeCompare(t *testing.T) {
 	if err := workspace.SaveState(stateDir, st); err != nil {
 		t.Fatal(err)
 	}
-	clip := app.ReadClipboard
-	app.ReadClipboard = func() string { return strings.Replace(price, "106", "110", 1) + "\n// 促销价另算\n" }
-	t.Cleanup(func() { app.ReadClipboard = clip })
+	clip := app.System.ReadClipboard
+	app.System.ReadClipboard = func() string { return strings.Replace(price, "106", "110", 1) + "\n// 促销价另算\n" }
+	t.Cleanup(func() { app.System.ReadClipboard = clip })
 
 	a, tt, wait := newUI(t, testutil.Workspace(t, shop.Root), stateDir)
 	tt.SetScale(2)

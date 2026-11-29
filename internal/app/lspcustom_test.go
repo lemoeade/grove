@@ -511,22 +511,22 @@ func TestLSPOrphanCleanOnce(t *testing.T) {
 	var mu sync.Mutex
 	var dirs []string
 	release := make(chan struct{})
-	oldClean, oldLog := lspCleanOrphans, lspOrphanLogf
+	oldClean, oldLog := System.CleanOrphans, System.OrphanLogf
 	var logged []string
-	lspCleanOrphans = func(dir string) ([]int, error) {
+	System.CleanOrphans = func(dir string) ([]int, error) {
 		mu.Lock()
 		dirs = append(dirs, dir)
 		mu.Unlock()
 		<-release
 		return []int{4242}, nil
 	}
-	lspOrphanLogf = func(f string, args ...any) {
+	System.OrphanLogf = func(f string, args ...any) {
 		mu.Lock()
 		logged = append(logged, f)
 		mu.Unlock()
 	}
 	resetLSPOrphans()
-	t.Cleanup(func() { lspCleanOrphans, lspOrphanLogf = oldClean, oldLog; resetLSPOrphans() })
+	t.Cleanup(func() { System.CleanOrphans, System.OrphanLogf = oldClean, oldLog; resetLSPOrphans() })
 
 	stateDir := t.TempDir()
 	h := newWinHarness(t, stateDir)
@@ -564,15 +564,15 @@ func TestLSPProcMemFresh(t *testing.T) {
 	alpha.Write("x.zz", "hi\n")
 	beta.Write("y.zz", "hi\n")
 	useFakeLSP(t, lsptest.Config{}, false, "zzls")
-	keep := LSPSampleMem
-	LSPSampleMem = func(pgids []int) map[int]LSPMem {
+	keep := System.LSPSampleMem
+	System.LSPSampleMem = func(pgids []int) map[int]LSPMem {
 		out := map[int]LSPMem{}
 		for _, p := range pgids {
 			out[p] = LSPMem{Procs: 1, RSS: int64(p%7+1) << 20}
 		}
 		return out
 	}
-	t.Cleanup(func() { LSPSampleMem = keep })
+	t.Cleanup(func() { System.LSPSampleMem = keep })
 	ForgetLSPMem()
 	t.Cleanup(ForgetLSPMem)
 	a, wait := lspTestApp(t, ws)

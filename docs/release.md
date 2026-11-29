@@ -155,7 +155,7 @@ Grove uses mygo's updater (`updates` in `mygo.json`, plugin `plugins/updater/nat
   itself", and so does the window when you click the menu item); instances with `WORKBENCH_STATE` set don't check in
   the background (so no window steals the front during memory measurement or smoke tests), though a manual "Check for
   Updates…" still works.
-- Code: `internal/app/updates.go` (the UI only goes through the `app.Updates` hooks, which are nil in tests),
+- Code: `internal/app/updates.go` (the UI only goes through the `Process.Updates` hooks, which are nil in tests),
   `setupUpdates` in `cmd/workbench/main.go`, and the "Update" page in `internal/ui/settings.go`.
 
 ## Installing without an Apple Developer account

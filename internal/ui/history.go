@@ -806,7 +806,7 @@ func commitCard(a *app.App, c *wui.Context, r *app.Repo, cm git.Commit, left flo
 				Cursor(wui.CursorPointer).Label(i18n.T("复制提交哈希")).Tooltip(i18n.T("复制提交哈希") + "\n" + cm.Hash)
 			hash.Children(func() { wui.Text(c, cm.Short).Font(mono()).FontSize(11).TextColor(muted).SingleLine() })
 			if hash.Clicked() {
-				app.CopyText(cm.Hash)
+				a.Proc.CopyText(cm.Hash)
 				a.Toast = i18n.T("已复制提交哈希")
 			}
 			if files {
@@ -994,7 +994,7 @@ func histHeadCommit(r *app.Repo) (git.Commit, bool) {
 func commitMoreMenu(a *app.App, m menu, r *app.Repo, cm git.Commit) {
 	copyItem := func(label, text string) {
 		if m.Item(label).Chosen() {
-			app.CopyText(text)
+			a.Proc.CopyText(text)
 			a.Toast = i18n.T("已复制")
 		}
 	}

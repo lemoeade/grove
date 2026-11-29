@@ -1,7 +1,6 @@
 package app
 
 import (
-	"log"
 	"sync"
 	"time"
 
@@ -17,12 +16,6 @@ import (
 // 换工作区都不再清。清完之前不起服务器：Spawner 包一层，Spawn（在服务器自己的 goroutine 里）先等清完（最多
 // lspOrphanWait），免得新起的进程和清理撞在一起。stateDir 为空（测试、ui 的截图）时不记也不清。
 
-// lspCleanOrphans 是清理用的函数（测试换成记录调用的假的，不碰真的进程）。
-var lspCleanOrphans = lsp.CleanOrphans
-
-// lspOrphanLogf 记清掉了什么（测试换掉）。
-var lspOrphanLogf = log.Printf
-
 // lspOrphanWait 是起服务器前最多等清理多久（ps 卡住时也不能一直不起）。
 const lspOrphanWait = 5 * time.Second
 
@@ -33,14 +26,14 @@ var lspOrphan struct {
 }
 
 // lspOrphans 第一次调时在后台清 dir 下的孤儿（dir 为空时什么都不做，原样返回 sp），返回先等清完再起进程的 Spawner。
-func lspOrphans(dir string, sp lsp.Spawner) lsp.Spawner {
+func lspOrphans(p *Process, dir string, sp lsp.Spawner) lsp.Spawner {
 	if dir == "" {
 		return sp
 	}
 	lspOrphan.once.Do(func() {
 		done := make(chan struct{})
 		lspOrphan.dir, lspOrphan.done = dir, done
-		clean, orphanLogf := lspCleanOrphans, lspOrphanLogf
+		clean, orphanLogf := p.CleanOrphans, p.OrphanLogf
 		core.Spawn(func() {
 			defer close(done)
 			killed, err := clean(dir)

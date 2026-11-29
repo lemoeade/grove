@@ -23,9 +23,7 @@ func TestTreeCompactGuides(t *testing.T) {
 	repo.Commit("init")
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
 	var copied string
-	keep := app.CopyText
-	app.CopyText = func(s string) { copied = s }
-	t.Cleanup(func() { app.CopyText = keep })
+	a.Proc.CopyText = func(s string) { copied = s }
 	a.ShowSidebar(workspace.ModeFiles)
 	r := a.Current()
 	a.EnsureFiles(r)

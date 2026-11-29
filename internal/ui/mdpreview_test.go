@@ -32,13 +32,13 @@ func writeDoc(t *testing.T, root, rel, s string) {
 func stubFetch(t *testing.T) *atomic.Int32 {
 	t.Helper()
 	var n atomic.Int32
-	keep := app.FetchImage
-	app.FetchImage = func(string) ([]byte, error) {
+	keep := app.System.FetchImage
+	app.System.FetchImage = func(string) ([]byte, error) {
 		n.Add(1)
 		return []byte(`<svg xmlns="http://www.w3.org/2000/svg" width="120" height="20"><rect width="120" height="20" fill="#4c1"/></svg>`), nil
 	}
 	app.ForgetImages()
-	t.Cleanup(func() { app.FetchImage = keep; app.ForgetImages() })
+	t.Cleanup(func() { app.System.FetchImage = keep; app.ForgetImages() })
 	return &n
 }
 
@@ -53,9 +53,9 @@ func TestMarkdownRichPreview(t *testing.T) {
 	writeDoc(t, root, "docs/other.md", "# 另一篇\n")
 	fetched := stubFetch(t)
 	var copied string
-	keepCopy := app.CopyText
-	app.CopyText = func(s string) { copied = s }
-	t.Cleanup(func() { app.CopyText = keepCopy })
+	keepCopy := app.System.CopyText
+	app.System.CopyText = func(s string) { copied = s }
+	t.Cleanup(func() { app.System.CopyText = keepCopy })
 
 	a, tt, wait := newUI(t, ws, "")
 	var shown []string

@@ -295,7 +295,7 @@ func lspStatusRow(a *app.App, c *wui.Context, in app.LSPServerInfo) {
 			wui.Row(c).Gap(6).AlignItems(wui.Center).MinWidth(0).Children(func() {
 				wui.Text(c, in.Install).Font(mono()).FontSize(11.5).TextColor(t.Text).Selectable().MinWidth(0)
 				if linkButton(c, i18n.T("复制"), i18n.T("复制安装命令，到终端里自己跑")).Label(i18n.Tf("复制 %s 的安装命令", name)).Clicked() {
-					app.CopyText(in.Install)
+					a.Proc.CopyText(in.Install)
 					a.Toast = i18n.T("已复制安装命令")
 				}
 			})

@@ -28,9 +28,6 @@ import (
 // （几个窗口、几个预览共用，按像素字节数挤），读的时候在后台 goroutine 里，读好了叫界面重画。
 // 带文字的 SVG（shields.io 那种徽章）mygo 画不了字，交给窗口的渲染器（internal/render，WebKit）画成位图。
 
-// FetchImage 取一张网上的图片：测试里换成桩，不上网。
-var FetchImage = fetchImage
-
 // 图片的几个上限。
 const (
 	imageMaxBytes   = 8 << 20  // 一张图片文件最大多少字节（再大的不读）
@@ -104,10 +101,10 @@ func (a *App) PreviewImage(d *docs.Doc, u string) (*MDImage, bool) {
 	images.m[key] = images.lru.PushFront(en)
 	images.mu.Unlock()
 
-	up := a.Update // 后台 goroutine 别读 a.Update
+	up, fetch := a.Update, a.Proc.FetchImage // 后台 goroutine 别读 a
 	dir := d.Dir()
 	core.Spawn(func() {
-		img := loadImage(dir, u, rend, scale)
+		img := loadImage(fetch, dir, u, rend, scale)
 		images.mu.Lock()
 		en.done, en.img = true, img
 		en.bytes = 256
@@ -133,13 +130,13 @@ func (a *App) PreviewImage(d *docs.Doc, u string) (*MDImage, bool) {
 
 // ImageLoader 是给预览的 gmd.Options.LoadImage（预览里自己没接手的图片走它）：在后台 goroutine 里同步读。
 func (a *App) ImageLoader(d *docs.Doc) func(string) (ui.ImageSource, error) {
-	dir := d.Dir()
+	dir, fetch := d.Dir(), a.Proc.FetchImage
 	off := a.St.Settings.NoRemoteImages
 	return func(u string) (ui.ImageSource, error) {
 		if off && isRemote(u) {
 			return nil, errRemoteOff
 		}
-		img := loadImage(dir, u, nil, 0)
+		img := loadImage(fetch, dir, u, nil, 0)
 		return img.Src, img.Err
 	}
 }
@@ -188,8 +185,8 @@ func localPath(dir, u string) string {
 	return p
 }
 
-// loadImage 读一张图片并解码。rend 不为空时带字的 SVG 交给它画成 scale 倍的位图。
-func loadImage(dir, u string, rend *render.Renderer, scale float32) *MDImage {
+// loadImage 读一张图片并解码（网上的用 fetch 取）。rend 不为空时带字的 SVG 交给它画成 scale 倍的位图。
+func loadImage(fetch func(string) ([]byte, error), dir, u string, rend *render.Renderer, scale float32) *MDImage {
 	var data []byte
 	var err error
 	switch {
@@ -197,7 +194,7 @@ func loadImage(dir, u string, rend *render.Renderer, scale float32) *MDImage {
 		data, err = decodeDataURL(u)
 	case isRemote(u):
 		images.sem <- struct{}{}
-		data, err = FetchImage(u)
+		data, err = fetch(u)
 		<-images.sem
 	default:
 		p := localPath(dir, u)

@@ -286,6 +286,6 @@ func (a *App) BlamePrevious(d *docs.Doc, c *git.BlameCommit) {
 
 // CopyBlameHash 把这次提交的完整哈希复制到剪贴板。
 func (a *App) CopyBlameHash(c *git.BlameCommit) {
-	CopyText(c.Hash)
+	a.Proc.CopyText(c.Hash)
 	a.Toast = i18n.Tf("已复制 %s", c.Short)
 }

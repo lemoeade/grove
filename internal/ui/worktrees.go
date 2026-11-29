@@ -207,7 +207,7 @@ func worktreeMenu(a *app.App, m menu, r *app.Repo, w app.Worktree) {
 		a.InFinder(w.Path)
 	}
 	if m.Item(i18n.T("复制路径")).Chosen() {
-		app.CopyText(w.Path)
+		a.Proc.CopyText(w.Path)
 	}
 	if w.Main {
 		return

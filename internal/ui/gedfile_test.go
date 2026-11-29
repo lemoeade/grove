@@ -30,11 +30,11 @@ const gedFileSrc = "package demo\n\nfunc foobar() int {\n\tif true {\n\t\treturn
 func openGedFile(t *testing.T) (*app.App, *wui.Tester, *docs.Doc, string, func(string, func() bool)) {
 	t.Helper()
 	gedEditor(t, true)
-	keepCopy, keepRead := app.CopyText, app.ReadClipboard
+	keepCopy, keepRead := app.System.CopyText, app.System.ReadClipboard
 	clip := ""
-	app.CopyText = func(s string) { clip = s }
-	app.ReadClipboard = func() string { return clip }
-	t.Cleanup(func() { app.CopyText, app.ReadClipboard = keepCopy, keepRead })
+	app.System.CopyText = func(s string) { clip = s }
+	app.System.ReadClipboard = func() string { return clip }
+	t.Cleanup(func() { app.System.CopyText, app.System.ReadClipboard = keepCopy, keepRead })
 	repo := testutil.NewRepo(t, "gedfile")
 	repo.Write("demo.go", gedFileSrc)
 	repo.Commit("初始提交")
