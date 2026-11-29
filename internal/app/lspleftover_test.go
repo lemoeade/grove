@@ -6,6 +6,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/lemoeade/grove/internal/langserver"
 	"github.com/lemoeade/grove/internal/lsp"
 	"github.com/lemoeade/grove/internal/workspace"
 )
@@ -28,7 +29,7 @@ func TestLSPLeftoverPyright(t *testing.T) {
 		t.Fatalf("留下的 pyright 读成 %+v（在 %v）", e, ok)
 	}
 	specs := lspSpecSet(ls)
-	if len(specs) != 1 || specs[0].Name != lsp.Gopls {
+	if len(specs) != 1 || specs[0].Name != langserver.Gopls {
 		t.Fatalf("生效的服务器：%+v", specs)
 	}
 	if _, ok := lsp.Resolve(specs, "/x/a.py"); ok {
@@ -36,7 +37,7 @@ func TestLSPLeftoverPyright(t *testing.T) {
 	}
 	ls["ty"] = workspace.LangServer{On: true}
 	specs = lspSpecSet(ls)
-	if sp, ok := lsp.Resolve(specs, "/x/a.py"); !ok || sp.Name != lsp.TyServer || sp.Cmd[0] != "ty" {
+	if sp, ok := lsp.Resolve(specs, "/x/a.py"); !ok || sp.Name != langserver.TyServer || sp.Cmd[0] != "ty" {
 		t.Fatalf(".py 归 %+v（%v）", sp, ok)
 	}
 	// pyright 现在只是个普通的名字：填了扩展名就是自定义服务器，排在内置的前面
@@ -66,13 +67,13 @@ func TestLSPLeftoverRuff(t *testing.T) {
 		t.Fatalf("读成 %+v", ls)
 	}
 	specs := lspSpecSet(ls)
-	if len(specs) != 1 || specs[0].Name != lsp.Ruff || !specs[0].Extra || specs[0].Custom || !slices.Equal(specs[0].Cmd, []string{"ruff", "server"}) {
+	if len(specs) != 1 || specs[0].Name != langserver.Ruff || !specs[0].Extra || specs[0].Custom || !slices.Equal(specs[0].Cmd, []string{"ruff", "server"}) {
 		t.Fatalf("生效的服务器：%+v", specs)
 	}
 	if _, ok := lsp.Resolve(specs, "/x/a.py"); ok {
 		t.Fatal("ruff 不该当 .py 的主服务器")
 	}
-	if ex := lsp.Extras(specs, "/x/a.py", "Python"); len(ex) != 1 || ex[0].Name != lsp.Ruff {
+	if ex := lsp.Extras(specs, "/x/a.py", "Python"); len(ex) != 1 || ex[0].Name != langserver.Ruff {
 		t.Fatalf("附加的：%+v", ex)
 	}
 }

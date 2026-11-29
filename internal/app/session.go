@@ -8,6 +8,7 @@ import (
 
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/git"
+	"github.com/lemoeade/grove/internal/textenc"
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
@@ -251,7 +252,7 @@ func (a *App) restoreTabs() {
 		}
 		opened[i] = d
 		if !mirror { // 镜像的编码、十六进制跟着第一份
-			a.reopenAs(d, docs.Encoding(t.Enc))
+			a.reopenAs(d, textenc.Encoding(t.Enc))
 			if t.Hex && !d.Hex && (d.Kind == docs.File || d.Kind == docs.Version) { // 照十六进制开（二进制读好了自己就是）
 				d.Hex, d.Buf, d.Bitmap = true, nil, nil
 				a.readDoc(d, true)

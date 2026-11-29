@@ -1,6 +1,8 @@
 package lsp
 
 import (
+	"github.com/lemoeade/grove/internal/langserver"
+
 	"context"
 	"errors"
 	"maps"
@@ -47,7 +49,7 @@ func TestRealTy(t *testing.T) {
 	}
 
 	spec, ok := SpecFor("Python")
-	if !ok || spec.Name != TyServer || !spec.Folders || len(spec.Settings) != 0 || len(spec.EditCommands) != 0 {
+	if !ok || spec.Name != langserver.TyServer || !spec.Folders || len(spec.Settings) != 0 || len(spec.EditCommands) != 0 {
 		t.Fatalf("ty 的内置 Spec 不对：%+v", spec)
 	}
 

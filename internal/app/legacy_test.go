@@ -10,9 +10,9 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 	"golang.org/x/text/encoding/japanese"
 
-	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/search"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/textenc"
 )
 
 // 老编码能编辑：Shift_JIS 的文件改了按 Shift_JIS 存；加了写不进去的 emoji，⌘S 先问"转成 UTF-8 保存？"
@@ -27,7 +27,7 @@ func TestSaveUnencodable(t *testing.T) {
 	t.Cleanup(a.Close)
 	d := a.OpenFile(a.Repos[0], "ja.txt", true)
 	wait("读好", func() bool { return d.Buf != nil && !d.Loading })
-	if d.Enc != docs.ShiftJIS || !d.Editable() {
+	if d.Enc != textenc.ShiftJIS || !d.Editable() {
 		t.Fatalf("读成 %q，能编辑 %v", d.Enc, d.Editable())
 	}
 
@@ -59,7 +59,7 @@ func TestSaveUnencodable(t *testing.T) {
 	a.St.Settings.AutoSave = ""
 	a.Save(d)
 	a.Confirm.Fn()
-	if got, _ := os.ReadFile(p); string(got) != "😀新"+line+"\n" || d.Enc != docs.UTF8 || d.Modified() || a.Toast != "已按 UTF-8 保存 ja.txt" {
+	if got, _ := os.ReadFile(p); string(got) != "😀新"+line+"\n" || d.Enc != textenc.UTF8 || d.Modified() || a.Toast != "已按 UTF-8 保存 ja.txt" {
 		t.Fatalf("转成 UTF-8 存：%q %q，提示 %q", got, d.Enc, a.Toast)
 	}
 

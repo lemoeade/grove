@@ -15,8 +15,8 @@ import (
 	"golang.org/x/text/encoding/traditionalchinese"
 
 	"github.com/lemoeade/grove/internal/app"
-	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/textenc"
 	"github.com/lemoeade/grove/internal/uitest"
 	"github.com/lemoeade/grove/internal/workspace"
 )
@@ -212,7 +212,7 @@ func TestEncodingBar(t *testing.T) {
 		t.Fatalf("没先问，或没提醒字节会变：%+v", a.Confirm)
 	}
 	mustClickRow(t, tt, "转换")
-	if got, _ := os.ReadFile(filepath.Join(root, "lossy.txt")); string(got) != "中文€\n" || d.Enc != docs.UTF8 || d.St.ReadOnly {
+	if got, _ := os.ReadFile(filepath.Join(root, "lossy.txt")); string(got) != "中文€\n" || d.Enc != textenc.UTF8 || d.St.ReadOnly {
 		t.Fatalf("转完：%q %q", got, d.Enc)
 	}
 	tt.Frame()
@@ -237,7 +237,7 @@ func TestEncodingBar(t *testing.T) {
 		t.Fatal(err)
 	}
 	wait("按 UTF-8 重开", func() bool {
-		return w.Enc == docs.UTF8 && tt.HasText("按 UTF-8 解码有解不出来的字节，只读")
+		return w.Enc == textenc.UTF8 && tt.HasText("按 UTF-8 解码有解不出来的字节，只读")
 	})
 	if !w.St.ReadOnly || w.Convertible() || tt.HasText("转成 UTF-8…") {
 		t.Error("解不通的应只读、不能转")
@@ -247,9 +247,9 @@ func TestEncodingBar(t *testing.T) {
 		t.Fatal(err)
 	}
 	wait("按 GB18030 重开", func() bool {
-		return w.Enc == docs.GB18030 && tt.HasText("按 GB18030 解码有解不出来的字节，只读")
+		return w.Enc == textenc.GB18030 && tt.HasText("按 GB18030 解码有解不出来的字节，只读")
 	})
-	if !w.St.ReadOnly || w.ForcedEnc != docs.GB18030 {
+	if !w.St.ReadOnly || w.ForcedEnc != textenc.GB18030 {
 		t.Errorf("Big5 的“，”（A1 41）这些落在 GB18030 的用户区，应只读：只读 %v，%q", w.St.ReadOnly, w.ForcedEnc)
 	}
 	mustClickRow(t, tt, "编码 GB18030")
@@ -257,7 +257,7 @@ func TestEncodingBar(t *testing.T) {
 		t.Fatal(err)
 	}
 	wait("自动识别", func() bool {
-		return w.Enc == docs.Big5 && w.ForcedEnc == "" && !w.St.ReadOnly && !tt.HasText("换编码…")
+		return w.Enc == textenc.Big5 && w.ForcedEnc == "" && !w.St.ReadOnly && !tt.HasText("换编码…")
 	})
 	if got, _ := os.ReadFile(filepath.Join(root, "tw.txt")); !bytes.Equal(got, enc(traditionalchinese.Big5, "設定檔讀取失敗時，程式會回傳錯誤並記錄日誌。\n")) {
 		t.Error("换编码把文件改了")

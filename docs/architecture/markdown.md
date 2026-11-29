@@ -12,7 +12,7 @@ The Markdown preview (internal/gmd), styles for HTML blocks (internal/css), sour
 |---|---|---|
 | Get the source | `markdownPreview` in `ui/mdpreview.go` | Fetches the source every frame (the side-by-side preview takes the source file's buffer) |
 | Preprocess | `internal/mdprep` (`mdprep.Prepare`) | Turns front matter and HTML containers spanning several blocks into fenced code blocks; finally replaces emoji shortcodes via `internal/emoji` |
-| Draw | `internal/gmd` (`mdShow` in `ui/gmdview.go` → `gmd.View`) | Parsing, layout, selection and copy; `WORKBENCH_GMD=off` falls back to mygo's `markdown.View` |
+| Draw | `internal/gmd` (`mdShow` in `ui/gmdview.go` → `gmd.View`) | Parsing, layout, selection and copy |
 | Styled HTML blocks | `internal/css` + `gmd/html.go`, `gmd/htmlrender.go` | Computes the cascade and lays out as grid / flex / boxes |
 | Content Grove adds | Hooks installed by `mdEnv.setup` in `ui/mdpreview.go` | Mermaid diagrams and TeX math (through the WebView in `internal/render`), tables with images (`ui/mdtable.go`), front matter cards, collapsible blocks, rows of badges… |
 
@@ -51,7 +51,7 @@ Only what the preview can actually draw is supported. Unrecognized rules, select
 ### Styled HTML
 
 1. `gmd.DocCSS` collects `<style>` only from HTML blocks (not from fenced code). `ui` caches it per preprocessing result (`mdView.styles`), puts it in `mdEnv.css`, and passes it to `Options.CSS`, so large files drawn in chunks and paragraphs nested inside `<details>` are all laid out with the whole document's style sheet.
-2. The HTML hook in `ui/mdhtml.go` first asks `gmd.WantsCSS`: does the block contain `<style>`; or does the document have a style sheet and the block uses `class=` / `id=`; or does `style=` contain properties such as background, border, `display`, margin / padding, grid, flex, positioning, shadow or width? If so, it hands off to `Options.HTMLView` (laid out with `Options.CSS` plus the block's own `<style>`); if not, it takes the README-style path described in [Preview hooks](#preview-hooks) below (centering, `<details>` and badges are unaffected). With `WORKBENCH_GMD=off` everything takes the README-style path.
+2. The HTML hook in `ui/mdhtml.go` first asks `gmd.WantsCSS`: does the block contain `<style>`; or does the document have a style sheet and the block uses `class=` / `id=`; or does `style=` contain properties such as background, border, `display`, margin / padding, grid, flex, positioning, shadow or width? If so, it hands off to `Options.HTMLView` (laid out with `Options.CSS` plus the block's own `<style>`); if not, it takes the README-style path described in [Preview hooks](#preview-hooks) below (centering, `<details>` and badges are unaffected).
 3. `gmd/htmlrender.go` builds mygo elements from the styled nodes:
    - block flow (with margin collapsing), flex (Row / Column, wrapping, alignment), grid (fr / px / `repeat` / `minmax` in `grid-template-columns`, `grid-column: span`), tables (columns sized by content, `colspan`), absolute positioning;
    - background colors and linear gradients, borders (native borders when all four sides match, trapezoids otherwise), rounded corners, shadows, opacity, `overflow: hidden`;

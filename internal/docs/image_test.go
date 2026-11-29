@@ -13,6 +13,7 @@ import (
 
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/textenc"
 )
 
 // 十六进制 dump：一行 16 字节、两组中间多一格、右边 ASCII（不可打印的是点），最后一行不满照样对齐；
@@ -101,7 +102,7 @@ func TestReadHex(t *testing.T) {
 	big := bytes.Repeat([]byte("abcdefghijklmnop"), HexMax/16+10)
 	os.WriteFile(filepath.Join(root, "big.txt"), big, 0o644)
 	l := ReadHexFile(filepath.Join(root, "big.txt"))
-	if l.Err != nil || !l.Hex || l.Total != int64(len(big)) || l.Enc == Binary || l.Buf == nil {
+	if l.Err != nil || !l.Hex || l.Total != int64(len(big)) || l.Enc == textenc.Binary || l.Buf == nil {
 		t.Fatalf("读：err %v hex %v total %d enc %q", l.Err, l.Hex, l.Total, l.Enc)
 	}
 	if n := l.Buf.LineCount(); n != HexMax/16+1 { // 最后一个换行后面还有一个空行

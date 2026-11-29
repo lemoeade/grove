@@ -17,6 +17,7 @@ import (
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/i18n"
+	"github.com/lemoeade/grove/internal/langserver"
 	"github.com/lemoeade/grove/internal/lsp"
 	"github.com/lemoeade/grove/internal/lsp/lsptest"
 	"github.com/lemoeade/grove/internal/testutil"
@@ -264,7 +265,7 @@ func TestAccessLabels(t *testing.T) {
 	clean.Write("a.txt", "一\n")
 	clean.Commit("初始提交")
 
-	sp := uiFakeLSP(t, lsptest.Config{Completions: lspViewCompls, Overloads: true}, lsp.Gopls, lsp.TyServer, lsp.Ruff) // 语言服务器那几样（状态栏、菜单、补全、签名帮助、设置页）用假的 gopls；Python 文件用假的 ty + ruff
+	sp := uiFakeLSP(t, lsptest.Config{Completions: lspViewCompls, Overloads: true}, langserver.Gopls, langserver.TyServer, langserver.Ruff) // 语言服务器那几样（状态栏、菜单、补全、签名帮助、设置页）用假的 gopls；Python 文件用假的 ty + ruff
 	a, tt, wait := termUI(t, testutil.Workspace(t, work.Root, clean.Root), termState(t, true))
 	showGroups(a) // 贮藏组要画出来才查得到
 	wait("两个仓库的状态", uitest.AllLoaded(a))
@@ -397,8 +398,8 @@ func TestAccessLabels(t *testing.T) {
 	}
 
 	// 语言服务器：状态栏那一项（带着状态的标签）和点开的菜单；设置页在最后一起查
-	lspOn(t, a, lsp.Gopls)
-	ready := lspStatusLabel(app.LSPServerInfo{Name: lsp.Gopls, State: lsp.Ready})
+	lspOn(t, a, langserver.Gopls)
+	ready := lspStatusLabel(app.LSPServerInfo{Name: langserver.Gopls, State: lsp.Ready})
 	wait("语言服务器就绪", func() bool { tt.Frame(); return shown(tt, ready) })
 	accessCheck(t, tt, "状态栏的语言服务器")
 	mustClick(t, tt, ready)
@@ -437,7 +438,7 @@ func TestAccessLabels(t *testing.T) {
 		t.Fatal(err)
 	}
 	srv.Progress("load", lsp.WorkDoneProgress{Kind: "begin", Title: "Loading", Message: "packages"})
-	busy := lspStatusLabel(app.LSPServerInfo{Name: lsp.Gopls, State: lsp.Ready, Progress: "Loading: packages"})
+	busy := lspStatusLabel(app.LSPServerInfo{Name: langserver.Gopls, State: lsp.Ready, Progress: "Loading: packages"})
 	wait("语言服务器的进度", func() bool { tt.Frame(); return shown(tt, busy) })
 	accessCheck(t, tt, "状态栏的语言服务器（进度）")
 	srv.Progress("load", lsp.WorkDoneProgress{Kind: "end"})
@@ -484,10 +485,10 @@ func TestAccessLabels(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(work.Root, "src", "c.py"), []byte("x = 1  # BAD\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	lspOn(t, a, lsp.Gopls, lsp.TyServer, lsp.Ruff)
+	lspOn(t, a, langserver.Gopls, langserver.TyServer, langserver.Ruff)
 	pd := a.OpenFile(r, "src/c.py", true)
 	wait("读好 c.py", func() bool { return uitest.Ready(pd) })
-	both := lspStatusesLabel([]app.LSPServerInfo{{Name: lsp.TyServer, State: lsp.Ready}, {Name: lsp.Ruff, State: lsp.Ready}})
+	both := lspStatusesLabel([]app.LSPServerInfo{{Name: langserver.TyServer, State: lsp.Ready}, {Name: langserver.Ruff, State: lsp.Ready}})
 	wait("两个语言服务器就绪", func() bool { tt.Frame(); return shown(tt, both) })
 	accessCheck(t, tt, "状态栏的两个语言服务器")
 	mustClick(t, tt, both)
@@ -516,10 +517,10 @@ func TestAccessLabels(t *testing.T) {
 	}
 
 	// 语言服务器页：有一个自定义服务器（它那一块）、添加那一块有被拒的原因
-	if err := a.LSPAddCustom(lsp.Custom{Name: "zz", Command: "zzls", Exts: []string{".zz"}}, true); err != nil {
+	if err := a.LSPAddCustom(langserver.Custom{Name: "zz", Command: "zzls", Exts: []string{".zz"}}, true); err != nil {
 		t.Fatal(err)
 	}
-	lspFormOf(a, "").err = app.LSPCustomErrorText(lsp.ErrCustomNoExt)
+	lspFormOf(a, "").err = app.LSPCustomErrorText(langserver.ErrCustomNoExt)
 	lspResetUI(t)
 	st := wui.NewTester(SettingsView(a), 600, 480)
 	st.SetLocale(i18n.Locale())
@@ -536,12 +537,12 @@ func TestAccessLabels(t *testing.T) {
 	lt.Frame()
 	mustClick(t, lt, i18n.T(lspPageName))
 	accessCheck(t, lt, "语言服务器 · 收着")
-	mustClick(t, lt, i18n.Tf("展开 %s", lsp.Gopls))
+	mustClick(t, lt, i18n.Tf("展开 %s", langserver.Gopls))
 	accessCheck(t, lt, "语言服务器 · 展开内置的")
 	mustClick(t, lt, i18n.Tf("展开 %s", "zz"))
 	accessCheck(t, lt, "语言服务器 · 展开自定义的")
 	mustClick(t, lt, i18n.T(lspAddLabel))
-	if !lt.HasText(app.LSPCustomErrorText(lsp.ErrCustomNoExt)) {
+	if !lt.HasText(app.LSPCustomErrorText(langserver.ErrCustomNoExt)) {
 		t.Errorf("添加表开着时没有被拒的原因：%q", lt.Texts())
 	}
 	accessCheck(t, lt, "语言服务器 · 添加表开着、有错")

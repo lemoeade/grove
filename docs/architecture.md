@@ -10,7 +10,8 @@ for, and the conventions to follow when changing code. Details of each subsystem
 ```
 cmd/workbench ─► internal/ui ─► internal/app ─► logic packages internal/{git, files, docs, workspace, search, globs, fuzzy,
 (three windows,     (builds      (state machine,     watch, graph, outline, history, askpass, termd,
- single instance,    widgets,     command registry,  tasks, snippets, render, fonts, highlight}
+ single instance,    widgets,     command registry,  tasks, snippets, render, fonts, highlight,
+                                                     textenc, langserver, lsp}
  logging, subcommand draws,       UI interaction     (build no widgets; docs, render, etc. use mygo types)
  entry points,       handles      state)
  auto-update wiring) events)
@@ -43,9 +44,17 @@ Dependencies point left to right, with no cycles (Go wouldn't allow them anyway)
 
 ### Logic packages and widget packages
 
-- The logic packages depend on each other only a little: `search` uses `docs` / `files` / `git` / `globs`; `docs` uses `git` /
-  `highlight` / `outline` / `snippets` (plus the state types of the widget packages `ged` / `gmd`); `files` uses `fuzzy` / `git`;
-  `watch` uses `git`; `mdprep` uses `emoji`. None of them depend on `app` or `ui`.
+- The logic packages depend on each other only a little: `search` uses `files` / `git` / `globs` / `textenc`; `docs` uses `git` /
+  `highlight` / `outline` / `snippets` / `textenc` (plus the state types of the widget packages `ged` / `gmd`); `files` uses
+  `fuzzy` / `git`; `watch` uses `git`; `mdprep` uses `emoji`; `workspace` and `lsp` both use `langserver`. None of them depend
+  on `app` or `ui`.
+- Shared pieces live in leaf packages so that peers don't import each other: `textenc` (encoding detection, decoding and
+  encoding back) is used by both `docs` and `search`, so `search` doesn't import `docs`; `langserver` (the names of the
+  built-in language servers and the rules for custom ones, standard library only) is used by `workspace` to clean settings
+  and by `lsp` to build `Spec`s, so `workspace` doesn't import `lsp`. `internal/arch` counts these layering inversions and
+  keeps them at zero.
+- Any logic package may depend on the `i18n` leaf (user-facing messages such as git errors and encoding names are
+  translated where they are produced); `i18n` imports nothing from Grove.
 - "Logic package" means it builds no widgets, not that it never touches mygo:
   - `docs.Doc` holds the mygo editor's `editor.State` / `editor.Buffer` (in the cases where mygo's editor is still used) and the
     Markdown preview options;
@@ -113,10 +122,11 @@ Other documents: [testing](testing.md), [releasing](release.md), [shortcut table
 | `internal/git/` | Invoking git. Reads: status (porcelain v2), both sides of a diff, log, branches / tags / remotes, blobs, ls-files, blame, worktrees, submodules. Writes: `RunRW` / `RunOp` (non-interactive environment, timeouts, process groups). Hunk- and line-level patches (`hunk.go`), turning remote URLs into web pages (`web.go`), explanations of common errors (`explain.go`), detecting commands that need a terminal (`interactive.go`) |
 | `internal/askpass/` | Both ends of credential prompts: `Main` / `Run` handle the `Grove askpass <prompt>` child process (connect to the socket, send one line of JSON, wait for the answer); `Listen` / `Server` / `Close` handle the app side; `CleanStale` cleans up folders left over from last time; `Classify` recognizes username, password and passphrase prompts |
 | `internal/files/` | The file tree model: built from `git ls-files`, or with `Walk` for plain folders; expand / collapse, filtering, change markers, lazily read ignored files, symlinks, submodule rows, compact folders, incremental `Diff` / `Apply`, empty folders |
-| `internal/docs/` | Open documents: the various `Kind`s, reading and writing, detecting external changes, encodings, large files, historical versions, both sides of a Diff, parsing conflict blocks, cleanup on save, line diffs (`LineEdits`), interactive rebase plans, cursor info |
-| `internal/ged/` | Grove's own editor widget: the Diff (side by side, unified, inline editing) and the single-pane editor for file tabs, both used by default (`WORKBENCH_GED=off` / `WORKBENCH_GED_EDITOR=off` fall back to mygo's); uses only mygo's public text layout, drawing and input APIs and knows nothing of Grove's theme or `internal/ui`. See [editor.md](architecture/editor.md) |
+| `internal/docs/` | Open documents: the various `Kind`s, reading and writing (encodings through `textenc`), detecting external changes, large files, historical versions, both sides of a Diff, parsing conflict blocks, cleanup on save, line diffs (`LineEdits`), interactive rebase plans, cursor info |
+| `internal/ged/` | Grove's own editor widget: the Diff (side by side, unified, inline editing) and the single-pane editor for file tabs; Diffs always use it, file tabs use it by default (`WORKBENCH_GED_EDITOR=off` falls back to mygo's editor); uses only mygo's public text layout, drawing and input APIs and knows nothing of Grove's theme or `internal/ui`. See [editor.md](architecture/editor.md) |
 | `internal/highlight/` | Background highlighting for large files: `For(name)` copies mygo's language definition and replaces only the `Highlighter`; one goroutine tokenizes from the start and records the state at the start of every line, which the main thread uses to handle visible lines |
 | `internal/search/` | The computation behind cross-repository full-text search and replace: candidates, workers, literal / whole word / regex, globs, encodings, the regexp2 fallback in `advanced.go`, `replace.go` |
+| `internal/textenc/` | Text encodings: `Sniff` / `Decode` / `DecodeWith` detect the encoding (UTF-8, UTF-16 with or without BOM, GB18030, Big5, Shift-JIS, EUC-KR, EUC-JP, Windows-1252, ISO-8859-1) and decode to UTF-8 (borrowing the bytes without a copy when the caller owns them); `Encode` writes back in the original encoding. Used by `docs` (reading and writing files) and `search` (searching files) |
 | `internal/globs/` | Path globs (`**` crosses folders, `*` and `?` don't, `{a,b}`, case-insensitive): `Set.Match` for search include / exclude, `Set.MatchRoot` for `files.exclude`, and a `Matcher` with a folder cache |
 | `internal/fuzzy/` | Fuzzy matching for Quick Open and the command palette: matches the file name first and includes folders only when that fails; consecutive, word-start and full-file-name matches score higher, and match positions are returned to the UI for highlighting |
 | `internal/watch/` | File watching: one `Watcher` per repository wrapping the HintsOnly mode of `mygo.WatchFiles`, reporting two kinds of hints, "the working tree changed" and "git changed" |
@@ -125,11 +135,12 @@ Other documents: [testing](testing.md), [releasing](release.md), [shortcut table
 | `internal/history/` | Local history storage: one folder per file, containing `index.json` and content files; when snapshots are taken and how restoring works lives in `app/localhist.go` |
 | `internal/termd/` | The terminal background process: frame protocol (`proto.go`), `Server`, sessions (pty + shell + headless terminal), the app-side `client.go`, a home-grown pty (`pty_darwin.go`), `Spawn` |
 | `internal/lsp/` | Language-server client, standard library only: JSON-RPC framing, the protocol subset, UTF-8 / UTF-16 positions, the login environment, process spawning in its own process group, `Server` (one process and its states) and `Manager` (shared by every window, keyed by server; lazy start, idle stop, crash backoff), the built-in `Specs`, custom servers (`CustomSpec`, `Resolve`), pid records and `CleanOrphans` for servers left behind by a killed Grove, incremental `didChange`, watched-file registrations and `$/progress`, `WorkspaceEdit` parsing, rename / code actions / formatting and the `EditCommands` allow-list with the `workspace/applyEdit` gate (it never changes a file itself); `lsptest/` is the fake server for tests. See [lsp.md](architecture/lsp.md) |
+| `internal/langserver/` | The language-server catalog, standard library only: the built-in server names (`Builtins`) and the rules for custom servers (limits, validation, errors). `workspace` uses it to clean saved settings, `lsp` to build `Spec`s; `lsp`'s tests check that its `Specs` match `Builtins` |
 | `internal/tasks/` | Reads task definitions at repository roots: package.json scripts, Makefile / justfile targets, common commands for Cargo.toml / go.mod; only reads files |
 | `internal/snippets/` | Code snippets: the built-in ones (embedded) plus `snippets/*.json` in the state folder; `Expand` expands a VS Code snippet body into text and tab stops, `Session` handles jumping between tab stops with Tab / ⇧Tab |
 | `internal/mdprep/` | Cleanup before Markdown goes to the preview: front matter; HTML containers that span blocks (`<details>`, `<div align>`, ...) become fenced code blocks with the info string `grove-region N`, with their content recorded in `Regions`; emoji shortcodes become characters (`emoji`). Only the opening and closing lines are replaced, so line numbers don't change |
 | `internal/emoji/` | GitHub's emoji shortcode table (`gemoji.txt`, from github/gemoji): turns `:tada:` and `:+1:` into emoji characters, but not inside code blocks or inline code |
-| `internal/gmd/` | Grove's own Markdown preview (parsing uses mygo's parser): block and inline layout, selection and copy, code blocks, tables, images; styled HTML blocks are drawn as grid / flex / boxes from the results of `internal/css` (`htmlrender.go`); `WORKBENCH_GMD=off` falls back to mygo's |
+| `internal/gmd/` | Grove's own Markdown preview (parsing uses mygo's parser): block and inline layout, selection and copy, code blocks, tables, images; styled HTML blocks are drawn as grid / flex / boxes from the results of `internal/css` (`htmlrender.go`) |
 | `internal/css/` | CSS: parsing colors, lengths, grid tracks, declarations and style sheets; selector matching, specificity-based cascading, inheritance, `var()`, the UA style sheet; callers wrap elements as `css.Element`, and it never touches the UI |
 | `internal/render/` | Rendering Mermaid diagrams and math in the Markdown preview: `Renderer` (cache, queue, one goroutine) and `Backend`; `web.go` uses an invisible `mygo.WebView` as the backend |
 | `internal/fonts/` | Choosing the monospace font for the editor / terminal and registering bundled fonts; `app` also uses it when rendering Markdown, so it doesn't live in `ui` |

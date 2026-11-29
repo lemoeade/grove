@@ -12,6 +12,7 @@ import (
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
+	"github.com/lemoeade/grove/internal/textenc"
 )
 
 // 这个文件是主区（编辑器区）：编辑器组的拆分树和组之间的缝、每组的卡片和拖进来分屏的落点、标签条（标签、
@@ -618,7 +619,7 @@ func encodingBar(a *app.App, c *wui.Context, d *docs.Doc) {
 		msg = i18n.Tf("按 %s 解码有解不出来的字节，只读", d.Enc.Label())
 	case d.Lossy:
 		msg = i18n.Tf("按 %s 解码显示，有编回去和原来不一样的字节，只读", d.Enc.Label())
-	case d.Enc != docs.Unknown:
+	case d.Enc != textenc.Unknown:
 		msg = i18n.Tf("按 %s 解码显示，只读", d.Enc.Label())
 	}
 	wui.Row(c).Padding(5, 10).Gap(8).AlignItems(wui.Center).Shrink(0).Background(t.Warning.Alpha(0.14)).
@@ -767,25 +768,14 @@ func diffContent(a *app.App, c *wui.Context, d *docs.Doc) {
 	case d.DiffSt != nil:
 		diffLook(a, d)
 		a.BindDiffEdit(d)
-		d.DiffSt.Bindings = app.DiffBindings()
-		if d.DiffSt.Editable { // 就地编辑：J / K 留给打字
-			d.DiffSt.Bindings = app.DiffEditBindings()
-		}
 		stage, unstage, discard := app.HunkOps(d)
 		d.DiffSt.HunkActions = (stage || unstage || discard) && d.EditDoc == nil // 就地编辑时不放块级暂存、丢弃（磁盘上的和缓冲区里的会对不上）
-		d.DiffSt.RenderHunkActions = func(c *wui.Context, bar wui.Element, h *editor.DiffHunkActions) {
-			hunkActions(a, c, bar, d, h.Hunk, stage, unstage, discard)
-		}
 		d.DiffSt.LineSelection = d.DiffSt.HunkActions
 		if !d.DiffSt.LineSelection {
 			app.ClearSelectedLines(d)
 		}
-		if useGed(d) { // Grove 自己画的 Diff（并排、统一、就地编辑），WORKBENCH_GED=off 退回 mygo 的
-			gedDiff(a, c, d)
-		} else {
-			restingDiff(c, d, d.DiffSt, &d.Rest).Grow(1).MinHeight(0)
-		}
-		if n := app.SelectedLineCount(d); n > 0 { // 键盘歇着时在 diff 旁边那个空元素上（restingDiff），Esc 登记在外面一层
+		gedDiff(a, c, d)
+		if n := app.SelectedLineCount(d); n > 0 { // Esc 登记在外面一层
 			c.OnShortcut(0, wui.KeyEscape, func() { app.ClearSelectedLines(d) })
 			linesBar(a, c, d, n, stage, unstage, discard)
 		}
@@ -795,42 +785,24 @@ func diffContent(a *app.App, c *wui.Context, d *docs.Doc) {
 	diffFooter(a, c, d)
 }
 
-// diffLook 给 Diff 标签和替换预览的 diff 视图上这一帧的样子：并排 / 统一（一边是空的 —— 新文件、删掉的文件 ——
-// 总是统一，不然一半宽度是斜纹）、字体、软换行（⌥Z）、折叠条（diffSep，带所在函数 sepScope）、行首的红绿竖条；刚读出来、切了局部 / 全文时
-// 把光标所在（还没动过就是第一处；替换预览从一处进来的是那一处的）那块改动滚进视图。
+// diffLook 定 Diff 标签、替换预览、比较的 diff 这一帧是并排还是统一（一边是空的 —— 新文件、删掉的文件 —— 总是统一，
+// 不然一半宽度是斜纹）；刚读出来、切了局部 / 全文时让 ged 把光标所在（还没动过就是第一处；替换预览从一处进来的是那一处的）
+// 那块改动滚进视图。字体、软换行、折叠条由 gedDiff 给 ged。
 func diffLook(a *app.App, d *docs.Doc) {
 	d.DiffSt.Layout = editor.DiffSplit
 	if a.St.Unified || oneSided(d.DiffSt) {
 		d.DiffSt.Layout = editor.DiffUnified
 	}
-	d.DiffSt.Font = a.EditorFont()
-	d.DiffSt.Font.Size -= 0.5
-	// 行首红 / 绿竖条（删掉的那边是虚的）。要竖条不光为了标哪几行改了：mygo 只在有竖条时把改了的词涂成红 / 绿
-	// （竖条色的 22%），+ / - 或不画标记时改了的词是灰的（Theme.Occurrence），VS Code 那样的红绿词就没了
-	d.DiffSt.Indicators = editor.DiffBars
-	d.DiffSt.RenderSeparator = func(c *wui.Context, sep wui.Element, s *editor.DiffSeparator) {
-		scope, kind := sepScope(d, s)
-		diffSep(c, sep, s, scope, kind)
-	}
-	// ⌥Z：和文件标签一样按设置（Markdown、纯文本默认换），只切这一个标签
-	d.DiffSt.Wrap = a.WrapOf(d)
-	if d.ToHunk { // 全文 diff 别停在文件顶上、切局部 / 全文别把改动甩出视图（mygo 等视图排过版才滚过去）
+	if d.ToHunk { // 刚读出来、切了局部 / 全文：ged 下一帧把这处改动滚进视图（GedFocus，-1 是光标所在那处，还没有就第一处）
 		d.ToHunk = false
-		d.GedFocus = -1 // ged：刚跳到的那处（还没有就第一处）
-		if hs := d.DiffSt.Hunks(); d.ReplaceHunk > 0 && d.ReplaceHunk <= len(hs) {
+		d.GedFocus = -1
+		if hs := d.DiffSt.Hunks(); d.ReplaceHunk > 0 && d.ReplaceHunk <= len(hs) { // 替换预览从一处进来的
 			d.GedFocus = hs[d.ReplaceHunk-1].NewStart + 1
 		}
-		if d.HunkLine > 0 {
+		if d.HunkLine > 0 { // 从编辑器的改动卡进来的
 			d.GedFocus = d.HunkLine
 		}
-		i, _ := d.DiffSt.CurrentHunk()
-		if d.ReplaceHunk > 0 {
-			i, d.ReplaceHunk = d.ReplaceHunk-1, 0
-		}
-		if d.HunkLine > 0 { // 从编辑器的改动卡进来的
-			i, d.HunkLine = app.HunkFromLine(d.DiffSt, d.HunkLine-1), 0
-		}
-		d.DiffSt.GoToHunk(max(i, 0))
+		d.ReplaceHunk, d.HunkLine = 0, 0
 	}
 }
 
@@ -842,13 +814,8 @@ func replaceContent(a *app.App, c *wui.Context, d *docs.Doc) {
 		message(c, iconAlert, d.Info, d.Where(), c.Theme().TextMuted)
 	case d.DiffSt != nil:
 		diffLook(a, d)
-		d.DiffSt.Bindings = app.DiffBindings()
 		d.DiffSt.HunkActions, d.DiffSt.LineSelection = false, false
-		if useGed(d) {
-			gedDiff(a, c, d)
-		} else {
-			restingDiff(c, d, d.DiffSt, &d.Rest).Grow(1).MinHeight(0)
-		}
+		gedDiff(a, c, d)
 	default:
 		wui.Spacer(c).Grow(1)
 	}
@@ -862,13 +829,8 @@ func compareContent(a *app.App, c *wui.Context, d *docs.Doc) {
 		message(c, iconAlert, d.Info, d.Where(), c.Theme().TextMuted)
 	case d.DiffSt != nil:
 		diffLook(a, d)
-		d.DiffSt.Bindings = app.DiffBindings()
 		d.DiffSt.HunkActions, d.DiffSt.LineSelection = false, false
-		if useGed(d) {
-			gedDiff(a, c, d)
-		} else {
-			restingDiff(c, d, d.DiffSt, &d.Rest).Grow(1).MinHeight(0)
-		}
+		gedDiff(a, c, d)
 	default:
 		wui.Spacer(c).Grow(1)
 	}

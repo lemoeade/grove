@@ -6,18 +6,18 @@ Staging / unstaging / discarding hunks and lines, and how the patches are built;
 `internal/ged`) and the in-place operations and in-place editing on it; the peek card on the editor's change bar. For the
 single-pane ged editor in file tabs, see [editor.md](editor.md#editor-component-internalged).
 
-## The two Diff code paths
+## The Diff view
 
-- **Default: ged**. Diff tabs, compare tabs and the replace preview all use Grove's own `internal/ged` (`useGed`,
-  `ui/gedview.go`); side by side, unified and editing in place are all drawn by it. The file-tab editor is also ged by
-  default (`useGedEditor`, `ui/gedfile.go`; see [editor.md](editor.md#editor-component-internalged)).
-- **Falling back to mygo**: `WORKBENCH_GED=off` (`gedOn`) makes Diffs fall back to mygo's `editor.DiffView`;
-  `WORKBENCH_GED_EDITOR=off` (`gedEditorOn`) makes file tabs fall back to mygo's `editor.View`. Tests of the mygo path pin
-  it with `mygoDiff(t)` / `gedEditor(t, false)`.
-- Shared by both paths: `docs.Doc.DiffSt` (mygo's `editor.DiffState`: both sides' buffers, `SelectedLines`, `Layout`,
-  `Editable`), the hunk buttons `hunkActions`, the `linesBar` shown after selecting lines, and the staging logic in
-  `app/hunks.go` / `app/lines.go`. When `Doc.UsingGed()` is true (a `Doc.Ged` has been built), previous / next change and
-  the pairing for line staging follow ged's `Hunks`.
+- Diff tabs, compare tabs and the replace preview are all drawn by Grove's own `internal/ged` (`gedDiff`,
+  `ui/gedview.go`): side by side, unified and editing in place. There is no mygo fallback for Diffs any more (it was
+  removed in refactor phase 1). The file-tab editor is ged by default too (`useGedEditor`, `ui/gedfile.go`; see
+  [editor.md](editor.md#editor-component-internalged)).
+- The model is still `docs.Doc.DiffSt` (mygo's `editor.DiffState`: both sides' buffers, `SelectedLines`, `Layout`,
+  `Editable`), together with the hunk buttons `hunkActions`, the `linesBar` shown after selecting lines, and the staging
+  logic in `app/hunks.go` / `app/lines.go`. Once ged has drawn a frame (`Doc.UsingGed()`, a `Doc.Ged` has been built),
+  previous / next change and the pairing for line staging follow ged's `Hunks`; before that (a freshly opened tab, or app
+  tests that never draw) they use `DiffState.Hunks()`. Refactor phases 5a / 5b move the diff model into ged and remove
+  this split.
 
 ## Staging, unstaging and discarding
 
@@ -59,8 +59,8 @@ commands are `diff.stageLines` / `diff.unstageLines` / `diff.discardLines`, and 
   - Stage: applied on top of the old side (the index), `git apply --cached`.
   - Unstage: applied on top of the new side (the new side of a staged Diff is the index), `git apply --cached`; the working tree is untouched.
   - Discard: applied on top of the new side (the working tree), `git apply`; asks first.
-- The hunks used for pairing are `diffHunks`: ged's `Hunks` when `UsingGed`, otherwise mygo's `DiffState.Hunks()` (the
-  two align the sides differently, and the lines the patch pairs must match what you see).
+- The hunks used for pairing are `diffHunks`: ged's `Hunks` once ged has drawn (`UsingGed`), otherwise `DiffState.Hunks()`
+  (the two align the sides differently, and the lines the patch pairs must match what you see).
 - Afterwards the selection is cleared (`ClearSelectedLines`); Esc clears it too.
 
 ### Building the patch (`git/hunk.go`)
@@ -81,7 +81,7 @@ commands are `diff.stageLines` / `diff.unstageLines` / `diff.discardLines`, and 
 
 - Previous / next change (J / K, `diff.nextHunk` / `diff.prevHunk`; the tab-bar buttons, the "change i / n" in the
   bottom bar) are `HunkPos` / `GoToHunk` in `app/diffnav.go`: with `UsingGed` they ask `Diff.Current` / `Diff.GoToHunk`,
-  otherwise mygo's `CurrentHunk` / `GoToHunk`.
+  otherwise `DiffState.CurrentHunk` (before ged's first frame).
 - ⌥J / ⌥K jump to the next / previous file (`diff.nextFile` / `diff.prevFile` → `StepFile`, `app/hunks.go`): uncommitted
   changes walk all repositories in Git panel order, while a commit's files walk the files of that commit; they open as preview tabs.
 
@@ -104,18 +104,17 @@ pencil toggle on its tab bar (command `diff.editInPlace`, `ToggleDiffEdit`).
 - The "Open in Editor" icon on the tab bar is a file (the same as on Git panel rows); the pencil only means editing in place.
 - For typing and undo on the ged side, see "Editing in place in ged" below.
 
-### `diffLook`: per-frame look (shared by both paths)
+### `diffLook`: per-frame layout
 
-`diffLook` (`ui/tabs.go`) sets the look of Diff tabs, compare tabs and the replace preview every frame:
+`diffLook` (`ui/tabs.go`) runs every frame for Diff tabs, compare tabs and the replace preview:
 
 - Side by side / unified: when one side is empty (`oneSided`: a new file, a deleted file), it is a single unified column
   regardless of `unified`, and the side-by-side / unified button on the tab bar is grayed out. ged follows `DiffState.Layout` (`SetUnified`).
-- Soft wrap: `DiffState.Wrap` follows `WrapOf` (⌥Z's `canWrap` also accepts text Diffs), and ged's `Style.Wrap` takes it too.
+- Soft wrap: `gedDiff` sets ged's `Style.Wrap` from `WrapOf` (⌥Z's `canWrap` also accepts text Diffs).
 - When freshly read, or after switching between around-changes and full-file (`Doc.ToHunk`), the hunk at the cursor is
   scrolled into view; for ged this is `Doc.GedFocus`: a positive number is the new-side line to land on (+1), and -1 means
   the change just jumped to (or the first one if there isn't one yet).
 - The bottom bar's `compareLabel` reads "Staged changes" / "Unstaged changes" for staged / unstaged, with things like `HEAD ↔ index` in the tooltip.
-- The remaining settings (`Indicators`, `RenderSeparator`) only affect the mygo Diff; see "The mygo Diff" at the end.
 
 ## The ged Diff (`internal/ged`)
 
@@ -131,8 +130,9 @@ Grove's theme or `internal/ui`. The UI-side wiring is in `ui/gedview.go` (`gedDi
   `Changed`, and the extra lines face blanks.
 - `Folded` folds runs of unchanged lines more than `Context` (3, `ged/view.go`) lines away from a change into a single
   `Fold` row. After the number, the fold bar shows the function containing the change below it, as given by
-  `Style.FoldScope`: `changeAfter` finds that change's line on the old side, and on the UI side `scopeAt`
-  (`ui/diffsep.go`) looks it up in `DiffOutline`, shared with the mygo Diff's `sepScope`.
+  `Style.FoldScope`: `ChangeAfter` finds that change's line on the old side, and on the UI side `scopeAt`
+  (`ui/diffstyle.go`) looks it up in `DiffOutline` (the old side's outline, cached by buffer and version) with
+  `outline.Tree.Scope`. `TestDiffSepScope` checks what each fold bar shows.
 - `Words` diffs changed lines word by word to find which byte ranges changed; when almost everything differs (less than
   20% the same), the whole line counts as changed, minus indentation and trailing whitespace (`whole`).
 - `Hunks` are the individual changes: consecutive non-`Same` rows after alignment, with both sides' line ranges
@@ -155,15 +155,15 @@ Grove's theme or `internal/ui`. The UI-side wiring is in `ui/gedview.go` (`gedDi
 - A 14 pt overview ruler on the right (`rulerW`) marks the changes; press and drag on it to scroll.
 - The state, `ged.Diff`, lives in `Doc.Ged`; `Set` uses both sides' buffers and versions (`gedText`) to tell whether the
   content changed; `SetFull` follows `St.FullDiff` (no folding in full-file mode).
-- Colors are supplied by `gedStyle` from Grove's theme: the backgrounds are the same `diffAddedLine` / `diffDeletedLine`
-  and `diffTint` as the mygo Diff; in the VS Code style (the default) they switch to VS Code 2026's Diff colors,
+- Colors are supplied by `gedStyle` from Grove's theme: the backgrounds are `diffAddedLine` / `diffDeletedLine`
+  and `diffTint` (`ui/diffstyle.go`, VS Code's default-theme `#9bb95533` / `#ff000033`); in the VS Code style (the default) they switch to VS Code 2026's Diff colors,
   `PlainNumbers` keeps the line numbers of changed lines uncolored, and brackets are colored by nesting level (see [Appearance](look.md)).
 - You can scroll three lines past the last line (`Diff.tail`).
 
 ### Hunk buttons, previous / next change
 
 - The buttons at the top right of the hunk under the pointer (or the hunk jumped to, if none) are drawn by
-  `Style.HunkBar` (Grove's `hunkActions`, shared with the mygo Diff; only provided when `DiffState.HunkActions`). It is an
+  `Style.HunkBar` (Grove's `hunkActions`; only provided when `DiffState.HunkActions`). It is an
   absolutely positioned child that sticks to the top of the hunk while scrolling; its position is computed in `View` from
   this frame's scroll, and `Bounds()` is only used for its size (last frame's position is wrong after jumping to another
   change). It moves down out of the way when the find bar is open.
@@ -176,7 +176,7 @@ Grove's theme or `internal/ui`. The UI-side wiring is in `ui/gedview.go` (`gedDi
   a word (`tokens`), triple-click to select a line and ⇧-click; `InputCommand`'s copy / selectAll go through `Style.Copy` (`app.CopyText`).
 - The element is `Focusable` and takes focus on press; arrow keys, Page Up / Down, Space and Home / End scroll, Esc clears the selection.
 - Pressing on the line numbers or + − (`inGutter`, left of the text) selects lines: what `Style.Lines` / `SetLines` read
-  and write is `DiffState.SelectedLines` itself (one copy shared with the mygo Diff), so `linesBar` and `StageLines` /
+  and write is `DiffState.SelectedLines` itself, so `linesBar` and `StageLines` /
   `UnstageLines` / `DiscardLines` need no changes. Only provided when `DiffState.LineSelection`.
 - Dragging extends the selection (`picking`, auto-scrolling at the top and bottom edges); ⇧-click extends from the start
   point (`anchor`; if the selection wasn't made here, from its original head) to that line. Selected lines are filled with
@@ -320,7 +320,7 @@ over the line; `geom` splits the two sides by it, and the wrap width follows. It
 - A line that only changed whitespace is `Same`, but the two sides' text differs, so each side is painted with its own
   text; find uses `sameText` to decide whether the old side borrows the new side's results.
 - Changes and patches follow the visible `Hunks`, and a patch's context is taken from the copy it applies to, so hidden whitespace changes don't get in the way.
-- The mygo Diff ignores this toggle (the command is grayed out when ged isn't in use).
+- The command is grayed out until ged has drawn the Diff (`UsingGed`).
 
 ### Go to line
 
@@ -373,28 +373,6 @@ minimap are covered in [Editor widget (internal/ged)](editor.md#editor-component
 detail belongs here: the peek card opened by clicking the line number of a changed line (`Style.GutterClick` →
 `a.TogglePeek`) shares `peekCardAt` with the mygo editor (`edPeekCard` computes the card's top from `CharBox`); see
 "Editor change bar and peek card" below.
-
-## The mygo Diff (`WORKBENCH_GED=off`)
-
-When `useGed` is false, Diffs go through `restingDiff` (`ui/caret.go`, wrapping `editor.DiffView`). The following only apply on this path:
-
-- `Indicators` is `DiffBars` (red / green bars at the start of lines): mygo only colors changed words red / green when the bars are on; otherwise they're gray.
-- Grove paints the background of changed lines itself (`ui/difftint.go`): mygo mixes them into the background at a fixed,
-  too-faint ratio, so `restingDiff` tells it not to paint the background (`clearDiffBackground`: `NoBackground`,
-  `Theme.Background` transparent) and wraps it in a `Column` with the editor background; `Draw(diffUnder)` computes the
-  positions every frame from `DiffState.Hunks` / `LineTop` / `ScrollY` (`diffTints`, watched by `TestDiffTints`) and paints
-  VS Code's default-theme `#9bb95533` / `#ff000033`; selected lines are painted here too. The bars, line numbers and
-  changed words are still painted on top by mygo, in the `Theme.Added` / `Deleted` colors substituted by `diffTint`.
-- Folded unchanged lines are drawn by `RenderSeparator = diffSep` (`ui/diffsep.go`) as a full-width faint band with "N
-  unchanged lines" on the left; clicking it goes to `expandSep` (a leading / trailing run expands `Step` lines toward the
-  change (mygo's default is 100); a middle run, a run shorter than `Step`, or holding ⇧ expands everything).
-- The text after the fold bar is `sepScope`: the symbol line containing the first line of the change below (separator
-  start + context + hidden line count + context). `Doc.DiffOutline` is the old side's outline (cached by buffer and
-  version), and `outline.Tree.Scope` finds the innermost symbol containing that line. mygo only exposes the fold bar's line
-  count and whether it's at the head or tail; where the separator starts is the unexported `DiffSeparator.a`, which
-  `sepStart` reads via reflect — if it can't, nothing is shown (watched by `TestSepStart`).
-- The hunk buttons are `DiffState.RenderHunkActions` (the same `hunkActions`), and line selection is mygo's own `LineSelection`.
-- The change marks in the scrollbar track are drawn by mygo itself; the hatching on the empty side and mygo's built-in fold bar style live in mygo, and Grove doesn't change them.
 
 ## Editor change bar and peek card (`app/peek.go`, `ui/peek.go`)
 

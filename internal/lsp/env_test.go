@@ -1,6 +1,8 @@
 package lsp
 
 import (
+	"github.com/lemoeade/grove/internal/langserver"
+
 	"context"
 	"errors"
 	"os"
@@ -178,7 +180,7 @@ func TestLookPath(t *testing.T) {
 
 func TestSpecs(t *testing.T) {
 	g, ok := SpecForPath("/r/main.go")
-	if !ok || g.Name != Gopls || g.LanguageID("/r/x.GO") != "go" || !g.Folders {
+	if !ok || g.Name != langserver.Gopls || g.LanguageID("/r/x.GO") != "go" || !g.Folders {
 		t.Fatalf("gopls spec: %+v", g)
 	}
 	for _, kv := range []string{"GOPROXY=off", "GOFLAGS=-mod=readonly", "GOTOOLCHAIN=local"} {
@@ -190,7 +192,7 @@ func TestSpecs(t *testing.T) {
 		t.Fatalf("gopls settings: %v", g.Settings)
 	}
 	ts, ok := SpecForPath("/r/a.tsx")
-	if !ok || ts.Name != TSServer || ts.LanguageID("/r/a.tsx") != "typescriptreact" || ts.Cmd[1] != "--stdio" {
+	if !ok || ts.Name != langserver.TSServer || ts.LanguageID("/r/a.tsx") != "typescriptreact" || ts.Cmd[1] != "--stdio" {
 		t.Fatalf("ts spec: %+v", ts)
 	}
 	opts := ts.InitOptions.(map[string]any)
@@ -203,7 +205,7 @@ func TestSpecs(t *testing.T) {
 	if _, ok := SpecForPath("/r/README.md"); ok {
 		t.Fatal("md 不该有服务器")
 	}
-	if s, ok := SpecFor("JavaScript"); !ok || s.Name != TSServer {
+	if s, ok := SpecFor("JavaScript"); !ok || s.Name != langserver.TSServer {
 		t.Fatal("SpecFor JavaScript")
 	}
 	// 改返回的表不影响下一次

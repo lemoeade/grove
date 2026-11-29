@@ -15,6 +15,7 @@ import (
 
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/history"
+	"github.com/lemoeade/grove/internal/langserver"
 	"github.com/lemoeade/grove/internal/lsp"
 	"github.com/lemoeade/grove/internal/lsp/lsptest"
 	"github.com/lemoeade/grove/internal/testutil"
@@ -491,7 +492,7 @@ func cmdFix(t *testing.T) (*App, func(string, func() bool), *lsptest.Server, *do
 	lspSpecs = func() []lsp.Spec {
 		ss := lsp.Specs()
 		for i := range ss {
-			if ss[i].Name == lsp.Gopls {
+			if ss[i].Name == langserver.Gopls {
 				ss[i].EditCommands = []string{lsptest.CmdApplyEdit}
 			}
 		}

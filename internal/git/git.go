@@ -375,8 +375,6 @@ func loadStages(ctx context.Context, root, rel string, d *DiffContent) error {
 	return nil
 }
 
-func ReadWorkFile(root, rel string) ([]byte, error) { return readWorkFile(root, rel, MaxDiffBytes) }
-
 func readWorkFile(root, rel string, limit int) ([]byte, error) {
 	p := filepath.Join(root, rel)
 	fi, err := os.Stat(p)

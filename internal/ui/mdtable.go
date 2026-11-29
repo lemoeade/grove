@@ -12,12 +12,12 @@ import (
 
 // 这个文件是 Markdown 预览里带图片的表格。mygo 的表格单元格只排字，图片显示成 [说明]；
 // README 常拿表格并排放截图（GitHub 上显示得出来），所以这种表格自己搭：列等宽、铺满一栏，
-// 每个单元格是一个小的 markdown.View（只有图片的单元格就显示图片）。不带图片的表格照旧给 mygo。
+// 每个单元格是一个小的 gmd 视图（mdShow；只有图片的单元格就显示图片）。不带图片的表格照旧由 gmd 排。
 
 // mdTableKey 是带图表格上留着的单元格选项（里面有图片缓存，每帧新建就会一直重读图片）。
 type mdTableKey struct{}
 
-// mdImageTable 在第 i 块是带图片的表格时画出来，返回 true；不是返回 false，交给 mygo。
+// mdImageTable 在第 i 块是带图片的表格时画出来，返回 true；不是返回 false，交给 gmd。
 // 全空的表头行（并排放图时常写 | | |）不画。
 func mdImageTable(c *wui.Context, o *gmd.Options, doc *parser.Document, i int) bool {
 	b := doc.Block(i)

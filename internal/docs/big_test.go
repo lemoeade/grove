@@ -6,13 +6,13 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"unsafe"
 
 	"github.com/egoist/mygo/ui/editor"
 
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/highlight"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/textenc"
 )
 
 // bigText 是至少 n 字节、像 Go 代码的文字，里面有冲突标记（大文件不该去扫）。
@@ -38,7 +38,7 @@ func TestReadFileBig(t *testing.T) {
 	if l.Err != nil || l.Note != "" {
 		t.Fatalf("9 MB 应能读：err=%v note=%q", l.Err, l.Note)
 	}
-	if !l.Big || l.Editable || l.Enc != UTF8 || l.Text != text || l.Data != nil || l.Buf == nil || l.Buf.Len() != len(text) {
+	if !l.Big || l.Editable || l.Enc != textenc.UTF8 || l.Text != text || l.Data != nil || l.Buf == nil || l.Buf.Len() != len(text) {
 		t.Errorf("大文件：big=%v editable=%v enc=%v data=%d buf=%v", l.Big, l.Editable, l.Enc, len(l.Data), l.Buf != nil)
 	}
 	if l.Base != nil || l.BaseSum.OK {
@@ -155,14 +155,6 @@ func TestSameBaseHash(t *testing.T) {
 	}
 	if BaseBuffer(nil) != nil || BaseBuffer([]byte("\xEF\xBB\xBFx\n")).String() != "x\n" {
 		t.Error("BaseBuffer 没像文件一样去掉 BOM")
-	}
-	data := []byte("package x\n")
-	r := decode(data, "", true, true)
-	if text := r.Text; r.Enc != UTF8 || text != "package x\n" || unsafe.StringData(text) != &data[0] {
-		t.Error("UTF-8 的文字应直接借用读到的字节")
-	}
-	if text, _, _ := Decode(data); unsafe.StringData(text) == &data[0] {
-		t.Error("Decode 不该借用调用方的字节")
 	}
 }
 

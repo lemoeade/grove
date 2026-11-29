@@ -11,6 +11,7 @@ import (
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/docs"
+	"github.com/lemoeade/grove/internal/langserver"
 	"github.com/lemoeade/grove/internal/lsp"
 	"github.com/lemoeade/grove/internal/lsp/lsptest"
 	"github.com/lemoeade/grove/internal/uitest"
@@ -19,10 +20,10 @@ import (
 // gedLSPFile 开 ged 的 demo.go、打开假 gopls 等到就绪，光标放到 g 里新的一行（"\tfoobar()" 下面）。
 func gedLSPFile(t *testing.T, cfg lsptest.Config) (*app.App, *wui.Tester, *docs.Doc, func(string, func() bool), *lsptest.Spawner) {
 	t.Helper()
-	sp := uiFakeLSP(t, cfg, lsp.Gopls)
+	sp := uiFakeLSP(t, cfg, langserver.Gopls)
 	a, tt, d, _, wait := openGedFile(t)
-	lspOn(t, a, lsp.Gopls)
-	ready := lspStatusLabel(app.LSPServerInfo{Name: lsp.Gopls, State: lsp.Ready})
+	lspOn(t, a, langserver.Gopls)
+	ready := lspStatusLabel(app.LSPServerInfo{Name: langserver.Gopls, State: lsp.Ready})
 	wait("就绪", func() bool { tt.Frame(); return shown(tt, ready) })
 	at := strings.Index(uitest.Text(d), "\tfoobar()\n") + len("\tfoobar()")
 	d.Buf.Edit(editor.Edit{Start: at, End: at, Text: "\n\t"})

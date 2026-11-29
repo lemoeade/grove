@@ -1,25 +1,15 @@
 package ui
 
 import (
-	"os"
-
 	wui "github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/markdown"
 
 	"github.com/lemoeade/grove/internal/gmd"
 	"github.com/lemoeade/grove/internal/i18n"
 )
 
-// gmdOn 是 Markdown 预览用 Grove 自己画的 internal/gmd（默认）；WORKBENCH_GMD=off 退回 mygo 的 markdown.View
-// （同一份选项经 gmd.Options.Mygo 换过去，带样式的 HTML 块也回到 mdhtml.go 的画法）。
-var gmdOn = os.Getenv("WORKBENCH_GMD") != "off"
-
-// mdShow 画一段 Markdown：gmd 的或 mygo 的视图。
+// mdShow 画一段 Markdown（Grove 自己的 internal/gmd 视图）。
 func mdShow(c *wui.Context, src string, o *gmd.Options) wui.Element {
-	if gmdOn {
-		return gmd.View(c, src, o)
-	}
-	return markdown.View(c, src, o.Mygo())
+	return gmd.View(c, src, o)
 }
 
 // mdStrings 是 gmd 视图里的几句文案。

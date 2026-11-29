@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/lemoeade/grove/internal/highlight"
+	"github.com/lemoeade/grove/internal/textenc"
 
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/fuzzy"
@@ -67,7 +68,7 @@ func (a *App) keepsHistory(abs string) bool {
 // diskWrite 是文件标签写盘的唯一的口：write 之前磁盘上的那份还没记过就先记一条"保存前磁盘上的"（第一次保存、
 // 别的程序改过的那份），write 成功后记写进去的那份（10 s 内连着存的合成一条）。d 是 keybindings.json 时重读快捷键。
 func (a *App) diskWrite(d *docs.Doc, write func() error) error {
-	keep := d.Kind == docs.File && d.Enc != docs.Binary && a.keepsHistory(d.Abs)
+	keep := d.Kind == docs.File && d.Enc != textenc.Binary && a.keepsHistory(d.Abs)
 	if keep {
 		if _, err := a.LocalHist().BeforeWrite(d.Abs); err != nil {
 			log.Printf("本地历史：记 %s 保存前的那份：%v", d.Abs, err)

@@ -245,14 +245,3 @@ func (a *App) PeekOpenDiff() {
 	dd := a.OpenDiff(r, *found, true)
 	dd.HunkLine, dd.ToHunk = h.NewStart+1, true
 }
-
-// HunkFromLine 是 Diff 里新文件第 line 行所在的那块，不在块里是它后面的第一块（都没有是最后一块）。
-func HunkFromLine(st *editor.DiffState, line int) int {
-	hs := st.Hunks()
-	for i, h := range hs {
-		if h.NewEnd > line || h.NewStart >= line {
-			return i
-		}
-	}
-	return max(len(hs)-1, 0)
-}

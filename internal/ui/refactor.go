@@ -41,19 +41,11 @@ func refactorContent(a *app.App, c *wui.Context, d *docs.Doc, focused bool) {
 				message(c, iconAlert, d.Info, "", c.Theme().TextMuted)
 			case d.DiffSt != nil:
 				diffLook(a, d)
-				d.DiffSt.Bindings = app.DiffBindings()
 				d.DiffSt.HunkActions, d.DiffSt.LineSelection = false, false
-				if useGed(d) {
-					if toDiff && d.Ged != nil {
-						d.Ged.Focus()
-					}
-					gedDiff(a, c, d)
-				} else {
-					el := restingDiff(c, d, d.DiffSt, &d.Rest).Grow(1).MinHeight(0)
-					if toDiff {
-						el.Focus()
-					}
+				if toDiff && d.Ged != nil {
+					d.Ged.Focus()
 				}
+				gedDiff(a, c, d)
 			default:
 				wui.Spacer(c).Grow(1)
 			}

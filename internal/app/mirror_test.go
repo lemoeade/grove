@@ -14,6 +14,7 @@ import (
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/textenc"
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
@@ -116,7 +117,7 @@ func TestMirrorTabs(t *testing.T) {
 
 	// 换编码（后台建新的缓冲区）：两边一起换
 	n := a.OpenMirror(m)
-	a.ReopenWithEncoding(m, docs.Encoding("GB18030"))
+	a.ReopenWithEncoding(m, textenc.Encoding("GB18030"))
 	wait("换编码", func() bool { return m.ForcedEnc == "GB18030" && n.ForcedEnc == "GB18030" && !m.Loading })
 	if n.Buf != m.Buf || n.St.Buffer != m.Buf {
 		t.Fatal("换编码后镜像没跟上新的缓冲区")

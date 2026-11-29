@@ -12,6 +12,7 @@ import (
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/i18n"
+	"github.com/lemoeade/grove/internal/langserver"
 	"github.com/lemoeade/grove/internal/lsp"
 	"github.com/lemoeade/grove/internal/lsp/lsptest"
 	"github.com/lemoeade/grove/internal/uitest"
@@ -69,7 +70,7 @@ func TestLSPGedCompletionDoc(t *testing.T) {
 	if !ok {
 		t.Fatal("列表里没画 fooServer")
 	}
-	docLabel := i18n.Tf("%s 的文档", lsp.Gopls)
+	docLabel := i18n.Tf("%s 的文档", langserver.Gopls)
 	if !shown(tt, docLabel) || !tt.HasText("func(ctx context.Context) error") {
 		t.Fatal("选中的服务器项旁边应先有 detail")
 	}
@@ -141,7 +142,7 @@ func TestGedCompletionPlainWithoutLSP(t *testing.T) {
 	d.EdCompl.Sel = slices.Index(edLabels(d), "foobar")
 	tt.Frame()
 	tt.Frame()
-	if shown(tt, i18n.Tf("%s 的文档", lsp.Gopls)) || !shown(tt, "ab") {
+	if shown(tt, i18n.Tf("%s 的文档", langserver.Gopls)) || !shown(tt, "ab") {
 		t.Errorf("关着语言服务器时列表变了：%q", tt.Texts())
 	}
 }
@@ -194,7 +195,7 @@ func TestLSPGedSignatureCard(t *testing.T) {
 	if rectsMeet(card, caret) {
 		t.Errorf("签名卡片盖住了光标那行：%v / %v", card, caret)
 	}
-	for _, l := range []string{"fooServer", i18n.Tf("%s 的文档", lsp.Gopls)} {
+	for _, l := range []string{"fooServer", i18n.Tf("%s 的文档", langserver.Gopls)} {
 		if r, ok := tt.Find(l); ok && rectsMeet(card, r) {
 			t.Errorf("签名卡片盖住了 %s：%v / %v", l, card, r)
 		}
@@ -232,7 +233,7 @@ func TestLSPGedSignatureCard(t *testing.T) {
 func TestLSPStatusProgress(t *testing.T) {
 	a, tt, _, wait, sp := gedLSPFile(t, lsptest.Config{})
 	srv := sp.Live()[0]
-	name0, ok := tt.Find(lsp.Gopls)
+	name0, ok := tt.Find(langserver.Gopls)
 	if !ok {
 		t.Fatal("状态栏没有 gopls")
 	}
@@ -240,18 +241,18 @@ func TestLSPStatusProgress(t *testing.T) {
 		t.Fatal(err)
 	}
 	srv.Progress("load", lsp.WorkDoneProgress{Kind: "begin", Title: "Loading", Message: "packages"})
-	label := lspStatusLabel(app.LSPServerInfo{Name: lsp.Gopls, State: lsp.Ready, Progress: "Loading: packages"})
+	label := lspStatusLabel(app.LSPServerInfo{Name: langserver.Gopls, State: lsp.Ready, Progress: "Loading: packages"})
 	wait("进度", func() bool { tt.Frame(); return shown(tt, label) })
 	if in, _ := a.LSPStatus(); !strings.Contains(lspStatusTip(in), "Loading: packages") {
 		t.Errorf("悬停提示应有进度：%q", lspStatusTip(in))
 	}
-	if n, _ := tt.Find(lsp.Gopls); n != name0 {
+	if n, _ := tt.Find(langserver.Gopls); n != name0 {
 		t.Errorf("进度来了名字挪了：%v → %v", name0, n)
 	}
 	srv.Progress("load", lsp.WorkDoneProgress{Kind: "end"})
-	ready := lspStatusLabel(app.LSPServerInfo{Name: lsp.Gopls, State: lsp.Ready})
+	ready := lspStatusLabel(app.LSPServerInfo{Name: langserver.Gopls, State: lsp.Ready})
 	wait("进度完了", func() bool { tt.Frame(); return shown(tt, ready) })
-	if n, _ := tt.Find(lsp.Gopls); n != name0 {
+	if n, _ := tt.Find(langserver.Gopls); n != name0 {
 		t.Errorf("进度完了名字挪了：%v → %v", name0, n)
 	}
 }

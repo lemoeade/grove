@@ -13,6 +13,7 @@ import (
 
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
+	"github.com/lemoeade/grove/internal/textenc"
 )
 
 // 图片（二）和十六进制视图：SVG 预览、缩放、图片 diff，二进制文件按十六进制看。
@@ -203,7 +204,7 @@ func ReadHexFile(abs string) Loaded {
 	l.hexify(data)
 	l.Total, l.Size = max(l.Info.Size(), int64(len(data))), int64(len(data))
 	if git.IsBinary(data) {
-		l.Enc = Binary
+		l.Enc = textenc.Binary
 	}
 	return l
 }
@@ -222,7 +223,7 @@ func ReadHexVersion(root string, ch git.Change) Loaded {
 	l.hexify(data)
 	l.Size = int64(len(data))
 	if git.IsBinary(data) {
-		l.Enc = Binary
+		l.Enc = textenc.Binary
 	}
 	return l
 }
@@ -237,7 +238,7 @@ func (d *Doc) applyHex(l Loaded) {
 }
 
 // HexOnly 是十六进制视图是这个标签唯一的看法：二进制、又不是图片（切回去还是十六进制，"以十六进制查看"不让关）。
-func (d *Doc) HexOnly() bool { return d.Hex && d.Enc == Binary && !IsImage(d.Name()) }
+func (d *Doc) HexOnly() bool { return d.Hex && d.Enc == textenc.Binary && !IsImage(d.Name()) }
 
 // HexNote 是十六进制视图顶栏左边那句："十六进制 · 1,234 字节"。
 func (d *Doc) HexNote() string {

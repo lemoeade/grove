@@ -50,9 +50,6 @@ func gedFiles() (old, new string) {
 // Diff 标签的并排视图是 ged 的：只看改动附近时长段没改的折起来、点折叠条展开、滚轮滚得动；
 // 切成全文就不折。
 func TestGedDiff(t *testing.T) {
-	saved := gedOn
-	gedOn = true
-	t.Cleanup(func() { gedOn = saved })
 	old, new := gedFiles()
 	repo := testutil.NewRepo(t, "ged")
 	repo.Write("demo.go", old)
@@ -127,9 +124,6 @@ func TestGedDiff(t *testing.T) {
 // ged 的 Diff 上：标签条的上 / 下一处、底栏的“第 i / n 处改动”按 ged 的改动走，跳到的那处右上角有“暂存这一块”，
 // 点了只暂存那一块（临时仓库）。
 func TestGedHunks(t *testing.T) {
-	saved := gedOn
-	gedOn = true
-	t.Cleanup(func() { gedOn = saved })
 	old, new := gedFiles()
 	repo := testutil.NewRepo(t, "gedhunks")
 	repo.Write("demo.go", old)
@@ -191,9 +185,6 @@ func TestGedHunks(t *testing.T) {
 
 // ged 的 Diff 上拖着选字、⌘C 复制（剪贴板换成桩）、双击选词、Esc 取消；点过以后键盘归它：J 跳下一处，↓ / 翻页滚动。
 func TestGedSelect(t *testing.T) {
-	saved := gedOn
-	gedOn = true
-	t.Cleanup(func() { gedOn = saved })
 	var copied string
 	keep := app.CopyText
 	app.CopyText = func(s string) { copied = s }
@@ -274,9 +265,6 @@ func TestGedSelect(t *testing.T) {
 
 // ged 的 Diff 上点行号选行：拖着选几行、Esc 取消；点一行再 ⇧ 点一行选上中间的，底下那栏“暂存选中的行”只暂存这几行（临时仓库）。
 func TestGedLines(t *testing.T) {
-	saved := gedOn
-	gedOn = true
-	t.Cleanup(func() { gedOn = saved })
 	old, new := gedFiles()
 	repo := testutil.NewRepo(t, "gedlines")
 	repo.Write("demo.go", old)
@@ -376,9 +364,6 @@ func TestGedLines(t *testing.T) {
 // 设置里选了统一时 ged 画成一栏：每处改动先删后加、没有 Changed 行；上 / 下一处照走；点删掉的那行的行号选的是旧的一边，
 // 暂存选中的行只暂存删掉那一行（临时仓库）；切回并排还是并排。
 func TestGedUnified(t *testing.T) {
-	saved := gedOn
-	gedOn = true
-	t.Cleanup(func() { gedOn = saved })
 	old, new := gedFiles()
 	repo := testutil.NewRepo(t, "gedunified")
 	repo.Write("demo.go", old)
@@ -466,9 +451,6 @@ func TestGedUnified(t *testing.T) {
 // ged 的 Diff 上就地编辑（临时仓库）：点新的一边放光标、打字、连着打的一步撤销、⌫、回车照抄缩进、←、
 // J 打进去而不是跳改动、输入法的组字先画着不进缓冲区、⇧End 选了 ⌘X 剪掉（剪贴板换成桩）、⌘V 粘贴，⌘S 存回磁盘。
 func TestGedEdit(t *testing.T) {
-	saved := gedOn
-	gedOn = true
-	t.Cleanup(func() { gedOn = saved })
 	var copied string
 	keepCopy, keepRead := app.CopyText, app.ReadClipboard
 	app.CopyText = func(s string) { copied = s }
@@ -587,9 +569,6 @@ func TestGedEdit(t *testing.T) {
 
 // ged 的折叠条和 mygo 那个一样，在“N 行未修改”后面写下面那处改动所在的函数（scopeAt 查旧的一边的大纲）。
 func TestGedFoldScope(t *testing.T) {
-	saved := gedOn
-	gedOn = true
-	t.Cleanup(func() { gedOn = saved })
 	var o strings.Builder
 	o.WriteString("package demo\n\nfunc first() int {\n")
 	for i := range 20 {
@@ -642,9 +621,6 @@ func TestGedFoldScope(t *testing.T) {
 // ⌥Z 软换行：长行按那边的宽折成几行，那一行跟着变高、下面的行往下挪；点在折出来的第二行上光标落在那一段，
 // ↑ ↓ 先在折出来的几行里走。再按 ⌥Z 回到一行一条。
 func TestGedWrap(t *testing.T) {
-	saved := gedOn
-	gedOn = true
-	t.Cleanup(func() { gedOn = saved })
 	long := "\t// " + strings.Repeat("wrap these words onto the next row ", 12)
 	repo := testutil.NewRepo(t, "gedwrap")
 	repo.Write("demo.go", "package demo\n\nfunc f() int {\n\t// short\n\treturn 1\n}\n")
@@ -725,9 +701,6 @@ func TestGedWrap(t *testing.T) {
 // ⌘F（edit.find）在 ged 的 Diff 上开它自己的查找条：敲字就找（不分大小写），两边都找、没改的行只算一遍；
 // ↩ 跳下一处，跳到折起来的段里时展开那段；Esc 关掉。
 func TestGedFind(t *testing.T) {
-	saved := gedOn
-	gedOn = true
-	t.Cleanup(func() { gedOn = saved })
 	old, new := gedFiles()
 	repo := testutil.NewRepo(t, "gedfind")
 	repo.Write("demo.go", old)
@@ -787,9 +760,6 @@ func TestGedFind(t *testing.T) {
 // ged 的 Diff 右键开 Grove 的菜单（照 VS Code 的 Diff 编辑器）：对着按下的那一行、那处改动，复制这一行、暂存这一块，
 // 旧的一边是“复制旧版本的这一行”；只看时没有剪切、粘贴；⇧F10 用键盘开同一份。
 func TestGedMenu(t *testing.T) {
-	saved := gedOn
-	gedOn = true
-	t.Cleanup(func() { gedOn = saved })
 	var copied string
 	keep := app.CopyText
 	app.CopyText = func(s string) { copied = s }
@@ -909,9 +879,6 @@ func TestGedMenu(t *testing.T) {
 
 // 折叠条：行号那格里的箭头点一下往上 / 往下再露 20 行（开头那段只有往上的），点条上别处整段展开；右键折叠条的菜单也能露。
 func TestGedFoldExpand(t *testing.T) {
-	saved := gedOn
-	gedOn = true
-	t.Cleanup(func() { gedOn = saved })
 	var o strings.Builder
 	for i := range 130 {
 		o.WriteString("line " + strconv.Itoa(i) + "\n")
@@ -1017,9 +984,6 @@ func TestGedFoldExpand(t *testing.T) {
 
 // 忽略行首行尾空白：菜单里勾上后只改了缩进的行不算改动，处数跟着变；暂存这一块只暂存看得见的那处。
 func TestGedTrim(t *testing.T) {
-	saved := gedOn
-	gedOn = true
-	t.Cleanup(func() { gedOn = saved })
 	old := "package demo\n\nfunc f(x bool) int {\nif x {\nreturn 1\n}\nreturn 0\n}\n"
 	new := "package demo\n\nfunc f(x bool) int {\n\tif x {\n\t\treturn 2\n\t}\n\treturn 0\n}\n"
 	repo := testutil.NewRepo(t, "gedtrim")
@@ -1075,9 +1039,6 @@ func TestGedTrim(t *testing.T) {
 
 // ⌃G 在 ged 的 Diff 上开命令面板的 ":"，回车跳到新的一边那一行：在折起来的段里时展开、滚进视图。
 func TestGedGoToLine(t *testing.T) {
-	saved := gedOn
-	gedOn = true
-	t.Cleanup(func() { gedOn = saved })
 	var o strings.Builder
 	for i := range 200 {
 		o.WriteString("line " + strconv.Itoa(i) + "\n")
@@ -1130,9 +1091,6 @@ func TestGedGoToLine(t *testing.T) {
 
 // TestGedOccurrences：选中一个词，两边别处一样的词都涂一层（VS Code 的 selection highlight）。
 func TestGedOccurrences(t *testing.T) {
-	saved := gedOn
-	gedOn = true
-	t.Cleanup(func() { gedOn = saved })
 	repo := testutil.NewRepo(t, "gedoccur")
 	repo.Write("a.go", "package a\n\nfunc total(xs []int) int {\n\tsum := 0\n\tfor _, x := range xs {\n\t\tsum += x\n\t}\n\treturn sum\n}\n")
 	repo.Commit("初始提交")
@@ -1165,9 +1123,6 @@ func TestGedOccurrences(t *testing.T) {
 
 // TestGedSplit：拖并排中间那道线改两边的宽，双击还原；就地编辑时光标那一行垫一层（截图看）。
 func TestGedSplit(t *testing.T) {
-	saved := gedOn
-	gedOn = true
-	t.Cleanup(func() { gedOn = saved })
 	repo := testutil.NewRepo(t, "gedsplit")
 	repo.Write("demo.go", "package demo\n\nfunc f() int {\n\tx := 1\n\treturn\n}\n")
 	repo.Commit("初始提交")
@@ -1226,9 +1181,6 @@ func TestGedSplit(t *testing.T) {
 // 就地编辑时编辑器那套键在 ged 里也管用（和文件标签共用键位表）：⌥↓ 挪行、⌘/ 注释、⇧⌘K 删行、⌘] 缩进、
 // 打 ( 补上 )；光标挨着括号时两个括号画框，空白按设置画。
 func TestGedEditKeys(t *testing.T) {
-	saved := gedOn
-	gedOn = true
-	t.Cleanup(func() { gedOn = saved })
 	repo := testutil.NewRepo(t, "gedkeys")
 	repo.Write("demo.go", "package demo\n\nfunc f() int {\n\ta := 1\n\tb := 2\n\treturn a\n}\n")
 	repo.Commit("初始提交")
@@ -1336,9 +1288,6 @@ func TestGedEditKeys(t *testing.T) {
 // ged 的粘性滚动：滚到 second() 中间，两边顶上都吸着 func second() 那一行；点它滚回那一行。关了设置不吸。
 // 缩进参考线照编辑器的颜色画在正文开头（Tab 一级）。
 func TestGedSticky(t *testing.T) {
-	saved := gedOn
-	gedOn = true
-	t.Cleanup(func() { gedOn = saved })
 	var o strings.Builder
 	o.WriteString("package demo\n\nfunc first() int {\n\treturn 0\n}\n\nfunc second() int {\n")
 	for i := range 80 {
@@ -1391,14 +1340,6 @@ func TestGedSticky(t *testing.T) {
 	if st := g.Stuck(1); len(st) != 0 {
 		t.Errorf("关了粘性滚动还吸着 %v", st)
 	}
-}
-
-// mygoDiff 让这个测试里的 Diff 用 mygo 的 editor.DiffView（WORKBENCH_GED=off 的样子）：测的是 mygo 那条路
-// （它的折叠条、底色、读屏名），ged 的另有 TestGed*。
-func mygoDiff(t *testing.T) {
-	saved := gedOn
-	gedOn = false
-	t.Cleanup(func() { gedOn = saved })
 }
 
 // ged 的 Diff 全文打开时滚到第一处改动（在视图的上半截）；切到只看改动附近、在第 2 处切回全文，都还看得见当前那处。

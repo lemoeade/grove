@@ -10,8 +10,8 @@ Documents, tabs, editor groups and the features around the editor (formatting, l
 
 There are two editor components that do the drawing:
 
-- File tabs default to Grove's own single-pane editor (`ged.NewEditor` from `internal/ged`, `ui/gedfile.go`), and diffs default to ged's diff (`ui/gedview.go`); see [Editor component (internal/ged)](#editor-component-internalged) below.
-- Everything else still uses mygo's `editor`: hex view, read-only large files, files that are read-only or whose encoding can't be written back, files with conflict markers, files with the line-by-line blame column open, files over 50,000 lines, and tabs that aren't editable files at all — history versions, settings documents, search editors and terminal output text. With `WORKBENCH_GED_EDITOR=off` / `WORKBENCH_GED=off` everything falls back to mygo's editor.
+- File tabs default to Grove's own single-pane editor (`ged.NewEditor` from `internal/ged`, `ui/gedfile.go`), and diffs always use ged's diff (`ui/gedview.go`); see [Editor component (internal/ged)](#editor-component-internalged) below.
+- Everything else still uses mygo's `editor`: hex view, read-only large files, files that are read-only or whose encoding can't be written back, files with conflict markers, files with the line-by-line blame column open, files over 50,000 lines, and tabs that aren't editable files at all — history versions, settings documents, search editors and terminal output text. With `WORKBENCH_GED_EDITOR=off` file tabs fall back to mygo's editor.
 
 Whichever component draws it, a `docs.Doc` always holds a mygo `editor.State` (`Doc.St`) and a buffer. When ged is in use, `St` is still there, with the caret, selected text and buffer kept in sync with ged, so App code keeps querying `St` as before (see [Keeping the single-pane editor in sync with `St`](#keeping-the-single-pane-editor-in-sync-with-st) below).
 
@@ -225,7 +225,7 @@ The following are add-ons for mygo's editor; ged has its own approach (see the n
   - mygo itself only marks other occurrences of the selected text when there is a selection, and has no "word under caret" option, so Grove does this on its side with `TextBackgrounds`.
   - It is computed once per content version and word; for files larger than `StickyQuick` only the visible lines are searched, and scrolling triggers a new search. Search editors (whose background marks the matches) and the hex view are not marked.
   - ged doesn't draw `St.TextBackgrounds`; it marks other occurrences of the selected text instead (see the next section).
-- The caret in the editor and in diffs stops blinking after a period of inactivity (`restingEditor` / `restingDiff` in `ui/caret.go`; `WORKBENCH_CARET_REST=off` disables this). mygo's editor schedules a frame every 500 ms to blink the caret while it has the keyboard, and mygo only releases the window-sized frame memory after 2 seconds without a new frame, so constant blinking costs an extra one or two hundred MB of memory and burns CPU continuously. ged's caret doesn't blink in the first place.
+- The caret in mygo's editor stops blinking after a period of inactivity (`restingEditor` in `ui/caret.go`; `WORKBENCH_CARET_REST=off` disables this). mygo's editor schedules a frame every 500 ms to blink the caret while it has the keyboard, and mygo only releases the window-sized frame memory after 2 seconds without a new frame, so constant blinking costs an extra one or two hundred MB of memory and burns CPU continuously. ged's caret doesn't blink in the first place.
 
 ## Editor component (internal/ged)
 
@@ -266,7 +266,7 @@ ged has no notion of themes; every frame `internal/ui` assembles a `ged.Style` a
 
 ### When mygo's components are still used
 
-- Diffs: `useGed(d)` (`ui/gedview.go`) holds when `WORKBENCH_GED` isn't `off` and there is a `DiffSt`; otherwise mygo's diff is drawn (`restingDiff`).
+- Diffs: never; mygo's `editor.DiffView` fallback was removed in refactor phase 1 (mygo's `editor.DiffState` is still the model, see [staging.md](staging.md#the-diff-view)).
 - File tabs: `useGedEditor` (`ui/gedfile.go`) requires that `WORKBENCH_GED_EDITOR` isn't `off`, the document is a file, has a buffer, isn't hex, isn't a read-only large file (`Big`), `St` isn't read-only, `Doc.Editable()` holds (not `Lossy` / `Broken`, encoding writable, not a local history snapshot), there are no conflict markers, the line-by-line blame column isn't open, and the file doesn't exceed `gedEditorMaxLines` (50,000 lines). Otherwise it goes the old way: `blameEditor` when the blame column is open, `stickyEditor` when sticky scroll is on, else `peekEditor` (`ui/tabs.go`).
 - Every other `Kind` (history versions, settings documents, search editors, terminal output text) uses mygo's editor.
 

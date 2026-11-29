@@ -10,7 +10,7 @@ import (
 
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/git"
-	"github.com/lemoeade/grove/internal/lsp"
+	"github.com/lemoeade/grove/internal/langserver"
 	"github.com/lemoeade/grove/internal/testutil"
 	"github.com/lemoeade/grove/internal/workspace"
 )
@@ -440,7 +440,7 @@ func TestStateMigration(t *testing.T) {
 		t.Fatalf("迁移后 %+v", a.St)
 	}
 	// 旧文件里没有语言服务器的设置：全关、空闲时间是默认，也不会起任何语言服务器
-	if len(a.St.Settings.LangServers) != 0 || a.St.Settings.LSPIdle != 0 || len(a.LSPServers()) == 0 || a.LSPOn(lsp.Gopls) {
+	if len(a.St.Settings.LangServers) != 0 || a.St.Settings.LSPIdle != 0 || len(a.LSPServers()) == 0 || a.LSPOn(langserver.Gopls) {
 		t.Fatalf("旧文件的语言服务器设置 %+v %d", a.St.Settings.LangServers, a.St.Settings.LSPIdle)
 	}
 	a.SaveState()

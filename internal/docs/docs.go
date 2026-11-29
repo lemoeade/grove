@@ -26,6 +26,7 @@ import (
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/outline"
 	"github.com/lemoeade/grove/internal/snippets"
+	"github.com/lemoeade/grove/internal/textenc"
 )
 
 // MaxEditBytes 是能编辑的最大文件；更大的文本只读打开（Doc.Big），图片不打开。
@@ -147,10 +148,10 @@ type Doc struct {
 	Mtime time.Time
 	Size  int64
 	Mode  os.FileMode
-	Enc   Encoding // 文件的编码（自动认的或 ForcedEnc 解出来的）；保存按它写回，Writable 的才能编辑
-	Gen   int      // 每次（重）读递增，旧的结果作废
+	Enc   textenc.Encoding // 文件的编码（自动认的或 ForcedEnc 解出来的）；保存按它写回，Writable 的才能编辑
+	Gen   int              // 每次（重）读递增，旧的结果作废
 	// ForcedEnc 是"用别的编码重新打开"选的编码（文件、历史版本），"" 为自动认；会话里记着（Tab.Enc），重读都按它
-	ForcedEnc Encoding
+	ForcedEnc textenc.Encoding
 	// Lossy 是按这个编码编回去和原来的字节不一样（GB18030、Shift_JIS 里单独的 0x80 之类），Broken 是选的编码有解不出来的字节：都只读
 	Lossy, Broken bool
 	// Lang 是状态栏手动选的语言（editor.Language 的 Name，PlainLang 是纯文本），"" 为按文件名认；文件标签的记进会话（Tab.Lang）
@@ -243,7 +244,7 @@ type Doc struct {
 	// 改动、保存、撤销都是它的；nil 为只看。不记进会话
 	EditDoc *Doc
 
-	Rest Rest      // 编辑器 / Diff 视图的光标停手多久了（ui 的 restingEditor / restingDiff）
+	Rest Rest      // 编辑器 / Diff 视图的光标停手多久了（ui 的 restingEditor）
 	Ged  *ged.Diff // Grove 自己的并排 Diff 的状态（滚动、折叠、排好的字），ui 的 gedDiff 建
 	// Ed 是 Grove 自己画的单栏编辑器（ged.NewEditor），文件标签用它画时 ui 的 gedFile 建；EdOn 是上一帧画的是它，
 	// 这时看得见哪几行、滚到哪、编辑器命令、补全列表都问它（edit.go），光标和选中的字两边对齐（EdSel）。
@@ -469,8 +470,8 @@ func ReadCompare(left, right string, clip []byte) (git.DiffContent, error) {
 		dc.Binary = true
 		return dc, nil
 	}
-	o, _ := Sniff(old)
-	n, _ := Sniff(nw)
+	o, _ := textenc.Sniff(old)
+	n, _ := textenc.Sniff(nw)
 	dc.Old, dc.New = []byte(o), []byte(n)
 	return dc, nil
 }
@@ -480,7 +481,8 @@ func (d *Doc) IsDiffView() bool {
 	return d.Kind == Diff || d.Kind == ReplacePreview || d.Kind == Compare || d.Kind == RefactorPreview
 }
 
-// UsingGed 是这个 Diff 现在画的是 ged 的 Diff（建过 Ged；并排、统一、就地编辑都算）：上 / 下一处改动、选行暂存按 ged 的改动走。
+// UsingGed 是界面已经给这个 Diff 建过 ged（画过一帧）：上 / 下一处改动、选行暂存按 ged 的改动走。还没画过的
+// （刚打开、不起界面的 app 测试）按 DiffSt 的改动；阶段 5a / 5b 把 diff 模型挪进 ged 后这个分叉就没了。
 func (d *Doc) UsingGed() bool {
 	return d.Ged != nil && d.DiffSt != nil
 }
@@ -599,7 +601,7 @@ func (d *Doc) SetSettingsText(text string) {
 		d.Buf.Reset(text)
 	}
 	d.St.Buffer, d.St.Label = d.Buf, d.Title
-	d.Size, d.Enc = int64(len(text)), UTF8
+	d.Size, d.Enc = int64(len(text)), textenc.UTF8
 	d.Lines = CountLines(text)
 	if line > 0 {
 		d.JumpTo(Jump{Line: min(line, max(0, d.Lines-1))})
@@ -620,7 +622,7 @@ func (d *Doc) SetSearchText(text string, hits []SearchHit) {
 	}
 	d.Hits = hits
 	d.St.Buffer, d.St.Label, d.St.ReadOnly, d.St.TextBackgrounds = d.Buf, d.Title, true, nil
-	d.Size, d.Enc = int64(len(text)), UTF8
+	d.Size, d.Enc = int64(len(text)), textenc.UTF8
 	d.Lines = CountLines(text)
 	d.JumpTo(Jump{Line: min(line, max(0, d.Lines-1))})
 }
@@ -662,7 +664,7 @@ func (d *Doc) SetTermText(text string, at time.Time) {
 		d.Buf.Reset(text)
 	}
 	d.St.Buffer, d.St.Label, d.St.ReadOnly = d.Buf, d.Title, true
-	d.Size, d.Enc = int64(len(text)), UTF8
+	d.Size, d.Enc = int64(len(text)), textenc.UTF8
 	d.Lines, d.Snap = CountLines(text), at
 	d.JumpTo(Jump{Line: max(0, d.Lines-1)})
 }
@@ -1007,7 +1009,7 @@ type Loaded struct {
 	Data     []byte // 只有图片留着；文本解码完就不要了
 	Size     int64  // 读到的字节数
 	Text     string // 解码好的文字（二进制为空）
-	Enc      Encoding
+	Enc      textenc.Encoding
 	Editable bool
 	Lossy    bool           // 见 Doc.Lossy
 	Broken   bool           // 见 Doc.Broken
@@ -1072,14 +1074,14 @@ func sizeNote(n int64, image, onDisk bool) string {
 	return ""
 }
 
-// decode 在后台按 enc（"" 为自动认）解码读到的 data 并拿走它（UTF-8 的文字直接借用这块内存，见 encoding.go 的 decode）；
+// decode 在后台按 enc（"" 为自动认）解码读到的 data 并拿走它（UTF-8 的文字直接借用这块内存，见 textenc.DecodeWith）；
 // 不大的老编码（GB18030、Big5 等）编回去比一遍（Lossy）。fresh 时顺手建好缓冲区，大文件总是建（能编辑的文件变大成了 Big，也换新的缓冲区，不走 Reset）。
-func (l *Loaded) decode(data []byte, fresh bool, enc Encoding) {
+func (l *Loaded) decode(data []byte, fresh bool, enc textenc.Encoding) {
 	l.Size, l.Big = int64(len(data)), len(data) > MaxEditBytes
-	r := decode(data, enc, true, !l.Big)
+	r := textenc.DecodeWith(data, enc, true, !l.Big)
 	l.Text, l.Enc, l.Lossy, l.Broken = r.Text, r.Enc, r.Lossy, r.Broken
 	l.Editable = r.Editable && !l.Big
-	if l.Enc == Binary {
+	if l.Enc == textenc.Binary {
 		l.hexify(data) // 二进制按十六进制看
 		return
 	}
@@ -1105,7 +1107,7 @@ func DiffBaseFits(size int64, base int) bool {
 func ReadFile(abs, root, rel string, fresh bool) Loaded { return ReadFileAs(abs, root, rel, fresh, "") }
 
 // ReadFileAs 和 ReadFile 一样，但按 enc 解码（Doc.ForcedEnc；"" 为自动认）。
-func ReadFileAs(abs, root, rel string, fresh bool, enc Encoding) Loaded {
+func ReadFileAs(abs, root, rel string, fresh bool, enc textenc.Encoding) Loaded {
 	l := ReadFileText(abs, root, rel, fresh, enc)
 	l.readBase()
 	return l
@@ -1113,7 +1115,7 @@ func ReadFileAs(abs, root, rel string, fresh bool, enc Encoding) Loaded {
 
 // ReadFileText 和 ReadFileAs 一样，但不读 HEAD 里的版本，只记下要读（BasePending）：文字先放上，
 // 基准在后台另读（LoadBase → ApplyBase），点文件不用等一个 git 进程。
-func ReadFileText(abs, root, rel string, fresh bool, enc Encoding) Loaded {
+func ReadFileText(abs, root, rel string, fresh bool, enc textenc.Encoding) Loaded {
 	var l Loaded
 	l.Info, l.Err = os.Stat(abs)
 	if l.Err != nil {
@@ -1136,7 +1138,7 @@ func ReadFileText(abs, root, rel string, fresh bool, enc Encoding) Loaded {
 		return l
 	}
 	l.decode(data, fresh, enc)
-	if !l.Big && l.Enc != Binary && root != "" {
+	if !l.Big && l.Enc != textenc.Binary && root != "" {
 		l.base.root, l.base.rev, l.base.rel = root, "HEAD", rel
 	}
 	return l
@@ -1193,14 +1195,14 @@ func ReadVersion(root string, ch git.Change, fresh bool) Loaded {
 }
 
 // ReadVersionAs 和 ReadVersion 一样，但按 enc 解码（"" 为自动认）。
-func ReadVersionAs(root string, ch git.Change, fresh bool, enc Encoding) Loaded {
+func ReadVersionAs(root string, ch git.Change, fresh bool, enc textenc.Encoding) Loaded {
 	l := ReadVersionText(root, ch, fresh, enc)
 	l.readBase()
 	return l
 }
 
 // ReadVersionText 和 ReadVersionAs 一样，但父提交里的那份只记下要读（BasePending），同 ReadFileText。
-func ReadVersionText(root string, ch git.Change, fresh bool, enc Encoding) Loaded {
+func ReadVersionText(root string, ch git.Change, fresh bool, enc textenc.Encoding) Loaded {
 	var l Loaded
 	data, err := git.Run(root, "cat-file", "blob", ch.Commit+":"+ch.Path)
 	if err != nil {
@@ -1216,7 +1218,7 @@ func ReadVersionText(root string, ch git.Change, fresh bool, enc Encoding) Loade
 		return l
 	}
 	l.decode(data, fresh, enc)
-	if !l.Big && l.Enc != Binary && ch.Parent != "" && ch.Code != 'A' {
+	if !l.Big && l.Enc != textenc.Binary && ch.Parent != "" && ch.Code != 'A' {
 		l.base.root, l.base.rev, l.base.rel = root, ch.Parent, ch.Path
 	}
 	return l
@@ -1389,7 +1391,7 @@ func (d *Doc) SetBase(base *editor.Buffer, sum Sum) {
 // 不和 HEAD 比的（大文件、NoBase、二进制、十六进制）不留这一条。
 func (d *Doc) holdGutter() {
 	d.St.DiffBase = d.Base
-	if d.Base == nil && d.Buf != nil && d.Root != "" && !d.NoBase && !d.Big && !d.Hex && d.Enc != Binary &&
+	if d.Base == nil && d.Buf != nil && d.Root != "" && !d.NoBase && !d.Big && !d.Hex && d.Enc != textenc.Binary &&
 		d.Buf.Len() <= MaxDiffBaseBytes {
 		d.St.DiffBase = d.Buf
 	}
@@ -1431,18 +1433,18 @@ func BaseBuffer(data []byte) *editor.Buffer { return BaseBufferAs(data, "") }
 
 // BaseBufferAs 和 BaseBuffer 一样，但先按文件的编码 enc 解（解得通才用，不然自动认）：短的 HEAD 版本自己认可能认成别的，
 // 手动换的编码也跟着换。
-func BaseBufferAs(data []byte, enc Encoding) *editor.Buffer {
+func BaseBufferAs(data []byte, enc textenc.Encoding) *editor.Buffer {
 	if data == nil {
 		return nil
 	}
-	r := Decoded{Enc: Binary}
-	if enc != "" && enc != Unknown && enc != Binary {
-		r = decode(data, enc, true, false)
+	r := textenc.Decoded{Enc: textenc.Binary}
+	if enc != "" && enc != textenc.Unknown && enc != textenc.Binary {
+		r = textenc.DecodeWith(data, enc, true, false)
 	}
-	if r.Broken || r.Enc == Binary {
-		r = decode(data, "", true, false)
+	if r.Broken || r.Enc == textenc.Binary {
+		r = textenc.DecodeWith(data, "", true, false)
 	}
-	if r.Enc == Binary {
+	if r.Enc == textenc.Binary {
 		r.Text = string(data)
 	}
 	return editor.NewBuffer(r.Text)
@@ -1507,22 +1509,22 @@ func (d *Doc) ConvertUTF8() error {
 	if !d.Convertible() {
 		return errors.New(i18n.T("这个标签不能保存"))
 	}
-	if err := d.write(UTF8); err != nil {
+	if err := d.write(textenc.UTF8); err != nil {
 		return err
 	}
-	d.Enc, d.ForcedEnc, d.Lossy, d.St.ReadOnly = UTF8, "", false, false
+	d.Enc, d.ForcedEnc, d.Lossy, d.St.ReadOnly = textenc.UTF8, "", false, false
 	return nil
 }
 
 // write 把缓冲区按 enc 编码（换行照原来的）写回 d.Abs，成功后算已保存。
-func (d *Doc) write(enc Encoding) error {
+func (d *Doc) write(enc textenc.Encoding) error {
 	var b bytes.Buffer
 	if _, err := d.Buf.WriteTo(&b); err != nil {
 		return err
 	}
-	data := Encode(b.String(), enc)
+	data := textenc.Encode(b.String(), enc)
 	if data == nil {
-		if n := Unencodable(b.String(), enc); n > 0 {
+		if n := textenc.Unencodable(b.String(), enc); n > 0 {
 			return &UnencodableError{Enc: enc, N: n}
 		}
 		return fmt.Errorf(i18n.T("不能按 %s 保存"), enc.Label())
@@ -1544,7 +1546,7 @@ func (d *Doc) write(enc Encoding) error {
 
 // UnencodableError 是保存时文字里有 N 个字按 Enc 写不进去（老编码，如 Shift_JIS 里的 emoji）：WriteDoc 问要不要转成 UTF-8 保存。
 type UnencodableError struct {
-	Enc Encoding
+	Enc textenc.Encoding
 	N   int
 }
 
@@ -1578,4 +1580,12 @@ func HumanSize(n int64) string {
 		return fmt.Sprintf("%.1f KB", float64(n)/1024)
 	}
 	return fmt.Sprintf("%.1f MB", float64(n)/(1024*1024))
+}
+
+// decodeBase 是 Diff 标签比内容用的文字：和文件一样解码（二进制的原样）。
+func decodeBase(base []byte) string {
+	if r := textenc.DecodeWith(base, "", false, false); r.Enc != textenc.Binary {
+		return r.Text
+	}
+	return string(base)
 }

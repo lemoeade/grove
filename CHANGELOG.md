@@ -4,6 +4,9 @@ What changed in each version, newest first.
 
 ## Unreleased
 
+- The `WORKBENCH_GED=off` and `WORKBENCH_GMD=off` development switches are gone: Diffs are always drawn by Grove's own
+  editor and the Markdown preview is always Grove's own. (`WORKBENCH_GED_EDITOR=off` still switches file tabs back to
+  mygo's editor.)
 - Markdown side-by-side preview: scrolling the editor no longer makes the preview jump. On the frame the preview
   scrolled, the marker it scrolls by shifted the identity of the block after it, so a table read the wrong width,
   laid out at its narrowest (far taller) for one frame and pushed everything below it down.

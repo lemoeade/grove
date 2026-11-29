@@ -15,6 +15,7 @@ import (
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/i18n"
+	"github.com/lemoeade/grove/internal/langserver"
 	"github.com/lemoeade/grove/internal/lsp"
 	"github.com/lemoeade/grove/internal/lsp/lsptest"
 	"github.com/lemoeade/grove/internal/uitest"
@@ -140,7 +141,7 @@ func shotLSPEditor(t *testing.T, dir, lang string, dark bool) {
 		t.Fatal(err)
 	}
 	srv.Progress("load", lsp.WorkDoneProgress{Kind: "begin", Title: "Setting up workspace", Message: "Loading packages..."})
-	busy := lspStatusLabel(app.LSPServerInfo{Name: lsp.Gopls, State: lsp.Ready, Progress: "Setting up workspace: Loading packages..."})
+	busy := lspStatusLabel(app.LSPServerInfo{Name: langserver.Gopls, State: lsp.Ready, Progress: "Setting up workspace: Loading packages..."})
 	wait("进度", func() bool { tt.Frame(); return shown(tt, busy) })
 	statusShot(t, tt, dir, "lsp-status-progress-"+lang+".png")
 	srv.Progress("load", lsp.WorkDoneProgress{Kind: "end"})
@@ -149,7 +150,7 @@ func shotLSPEditor(t *testing.T, dir, lang string, dark bool) {
 	off := strings.Index(uitest.Text(d), "\tfoobar()") + 2
 	uitest.Select(d, off, off)
 	a.FindReferences(d, off)
-	wait("引用", func() bool { tt.Frame(); return a.Palette.Open && tt.HasText(" · "+lsp.Gopls) })
+	wait("引用", func() bool { tt.Frame(); return a.Palette.Open && tt.HasText(" · "+langserver.Gopls) })
 	paletteShot(t, tt, dir, "lsp-refs-"+lang+".png")
 	a.ClosePalette()
 	tt.Frame()

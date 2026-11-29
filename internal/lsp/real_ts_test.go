@@ -1,6 +1,8 @@
 package lsp
 
 import (
+	"github.com/lemoeade/grove/internal/langserver"
+
 	"context"
 	"errors"
 	"os"
@@ -47,7 +49,7 @@ func TestRealTSServer(t *testing.T) {
 		t.Skip("PATH 上没有 node：", err)
 	}
 	spec, ok := SpecFor("TypeScript")
-	if !ok || spec.Name != TSServer || !spec.Folders || !slices.Equal(spec.EditCommands, []string{"_typescript.applyRefactoring"}) {
+	if !ok || spec.Name != langserver.TSServer || !spec.Folders || !slices.Equal(spec.EditCommands, []string{"_typescript.applyRefactoring"}) {
 		t.Fatalf("typescript-language-server 的内置 Spec 不对：%+v", spec)
 	}
 	t.Logf("typescript-language-server：%s", tsls)

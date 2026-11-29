@@ -2026,7 +2026,7 @@ func (d *Diff) paintFold(p *wui.Painter, r wui.Rect, g geom, s *Style, i int, y 
 	gs := wui.Shape("⋯  "+label, f)
 	var mark, scope string
 	if s.FoldScope != nil {
-		if old := d.changeAfter(i); old >= 0 {
+		if old := ChangeAfter(d.rows, i); old >= 0 {
 			mark, scope = s.FoldScope(old)
 		}
 	}
@@ -2135,11 +2135,12 @@ func glyphsW(gs []wui.Glyph) float32 {
 	return l.X + l.Advance
 }
 
-// changeAfter 是第 i 行（折叠行）之后第一处改动在旧的一边的第几行（加的行算插在前一行后面，即前一行 + 1）；后面没有改动了是 -1。
-func (d *Diff) changeAfter(i int) int {
-	row := d.rows[i]
+// ChangeAfter 是 rows[i]（折叠行）之后第一处改动在旧的一边的第几行（加的行算插在前一行后面，即前一行 + 1）；
+// 后面没有改动了是 -1。折叠条上的 FoldScope 拿的就是它。
+func ChangeAfter(rows []Row, i int) int {
+	row := rows[i]
 	next := row.Old + row.N // 折起来的之后旧的一边的下一行
-	for _, r := range d.rows[i+1:] {
+	for _, r := range rows[i+1:] {
 		switch r.Kind {
 		case Same, Fold:
 			next = r.Old + max(r.N, 1)

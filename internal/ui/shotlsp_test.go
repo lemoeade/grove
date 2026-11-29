@@ -11,6 +11,7 @@ import (
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/i18n"
+	"github.com/lemoeade/grove/internal/langserver"
 	"github.com/lemoeade/grove/internal/lsp"
 	"github.com/lemoeade/grove/internal/lsp/lsptest"
 	"github.com/lemoeade/grove/internal/testutil"
@@ -54,7 +55,7 @@ func shotLSP(t *testing.T, dir, lang string, cfg lsptest.Config, states ...strin
 	alpha, _, _, ws := testutil.ThreeRepos(t)
 	alpha.Write("a.go", "package a\n\nfunc Foo() {}\n")
 	alpha.Write("x.ts", "export const x = 1\n")
-	uiFakeLSP(t, cfg, lsp.Gopls)
+	uiFakeLSP(t, cfg, langserver.Gopls)
 	a, tt, wait := newUI(t, ws, termState(t, false))
 	if lang == "en" {
 		a.St.Settings.Lang = "en"
@@ -62,13 +63,13 @@ func shotLSP(t *testing.T, dir, lang string, cfg lsptest.Config, states ...strin
 	tt.SetLocale(i18n.Locale())
 	tt.SetScale(2)
 	lspLoaded(a, wait)
-	lspOn(t, a, lsp.Gopls, lsp.TSServer)
+	lspOn(t, a, langserver.Gopls, langserver.TSServer)
 	ra := a.RepoFor(alpha.Root)
 	d := a.OpenFile(ra, "a.go", true)
 	wait("读好 a.go", func() bool { return uitest.Ready(d) })
 	for _, state := range states {
 		want := map[string]lsp.State{"ready": lsp.Ready, "starting": lsp.Starting, "failed": lsp.Failed}[state]
-		label := lspStatusLabel(app.LSPServerInfo{Name: lsp.Gopls, State: want})
+		label := lspStatusLabel(app.LSPServerInfo{Name: langserver.Gopls, State: want})
 		wait(label, func() bool { tt.Frame(); return shown(tt, label) })
 		statusShot(t, tt, dir, "lsp-status-"+lang+"-"+state+".png")
 	}
@@ -77,7 +78,7 @@ func shotLSP(t *testing.T, dir, lang string, cfg lsptest.Config, states ...strin
 	}
 	x := a.OpenFile(ra, "x.ts", true)
 	wait("读好 x.ts", func() bool { return uitest.Ready(x) })
-	missing := lspStatusLabel(app.LSPServerInfo{Name: lsp.TSServer, State: lsp.Missing})
+	missing := lspStatusLabel(app.LSPServerInfo{Name: langserver.TSServer, State: lsp.Missing})
 	wait(missing, func() bool { tt.Frame(); return shown(tt, missing) })
 	statusShot(t, tt, dir, "lsp-status-"+lang+"-missing.png")
 	a.OpenFile(ra, "a.go", true)

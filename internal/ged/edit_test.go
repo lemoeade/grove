@@ -90,17 +90,17 @@ func TestChangeAfter(t *testing.T) {
 	d.lines = [2][]string{old, changed}
 	d.aligned = Align(old, changed)
 	d.refold()
-	if d.rows[0].Kind != Fold || d.changeAfter(0) != 10 {
-		t.Fatalf("改了第 10 行：%v → %d", d.rows[0], d.changeAfter(0))
+	if d.rows[0].Kind != Fold || ChangeAfter(d.rows, 0) != 10 {
+		t.Fatalf("改了第 10 行：%v → %d", d.rows[0], ChangeAfter(d.rows, 0))
 	}
-	if last := len(d.rows) - 1; d.rows[last].Kind != Fold || d.changeAfter(last) != -1 {
-		t.Errorf("最后一段后面没有改动了：%d", d.changeAfter(last))
+	if last := len(d.rows) - 1; d.rows[last].Kind != Fold || ChangeAfter(d.rows, last) != -1 {
+		t.Errorf("最后一段后面没有改动了：%d", ChangeAfter(d.rows, last))
 	}
 	added := append(append(append([]string{}, old[:10]...), "加"), old[10:]...)
 	d.lines = [2][]string{old, added}
 	d.aligned = Align(old, added)
 	d.refold()
-	if got := d.changeAfter(0); got != 10 {
+	if got := ChangeAfter(d.rows, 0); got != 10 {
 		t.Errorf("第 9 行后面加了一行：%d", got)
 	}
 }

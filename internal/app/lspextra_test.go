@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 
 	"github.com/lemoeade/grove/internal/docs"
+	"github.com/lemoeade/grove/internal/langserver"
 	"github.com/lemoeade/grove/internal/lsp"
 	"github.com/lemoeade/grove/internal/lsp/lsptest"
 	"github.com/lemoeade/grove/internal/testutil"
@@ -30,7 +31,7 @@ func extraApp(t *testing.T, cfg lsptest.Config, ls map[string]workspace.LangServ
 	}
 	alpha.Write("main.go", "package main\n")
 	cfg.UTF8 = true
-	sp, clock := useFakeLSP(t, cfg, false, lsp.TyServer, lsp.Ruff, lsp.Gopls, "pyls-fake")
+	sp, clock := useFakeLSP(t, cfg, false, langserver.TyServer, langserver.Ruff, langserver.Gopls, "pyls-fake")
 	if tweak != nil {
 		old := lspSpecs
 		lspSpecs = func() []lsp.Spec {
@@ -129,28 +130,30 @@ func initOpts(s *lsptest.Server) string {
 // 三个仓库的 a.py 都交给 ty 和 ruff（各一个进程，三个仓库共用）：打开、改、存、关两个都收到；诊断各报各的，问题列表里
 // 都在、写着各自的服务器名，编辑器里两条都标。
 func TestLSPExtraSync(t *testing.T) {
-	a, wait, sp, _ := extraApp(t, lsptest.Config{}, lsOn(lsp.TyServer, lsp.Ruff), nil)
+	a, wait, sp, _ := extraApp(t, lsptest.Config{}, lsOn(langserver.TyServer, langserver.Ruff), nil)
 	var ds []*docs.Doc
 	for _, r := range a.Repos {
 		d := openSynced(t, a, wait, r, "a.py")
-		allReady(t, a, wait, sp, d, lsp.TyServer, lsp.Ruff)
+		allReady(t, a, wait, sp, d, langserver.TyServer, langserver.Ruff)
 		ds = append(ds, d)
 	}
-	if ty, ruff := len(sp.Named(lsp.TyServer)), len(sp.Named(lsp.Ruff)); ty != 1 || ruff != 1 {
+	if ty, ruff := len(sp.Named(langserver.TyServer)), len(sp.Named(langserver.Ruff)); ty != 1 || ruff != 1 {
 		t.Fatalf("ty %d 个、ruff %d 个进程（都该三个仓库共用一个）", ty, ruff)
 	}
-	tySrv, ruffSrv := sp.Named(lsp.TyServer)[0], sp.Named(lsp.Ruff)[0]
+	tySrv, ruffSrv := sp.Named(langserver.TyServer)[0], sp.Named(langserver.Ruff)[0]
 	if len(ruffSrv.Folders()) != 3 || len(tySrv.Folders()) != 3 {
 		t.Errorf("folder：ty %v，ruff %v", tySrv.Folders(), ruffSrv.Folders())
 	}
 	if u := lsp.FileURI(ds[0].Abs); tySrv.LanguageID(u) != "python" || ruffSrv.LanguageID(u) != "python" {
 		t.Errorf("languageId：%q %q", tySrv.LanguageID(u), ruffSrv.LanguageID(u))
 	}
-	if reg := a.lsps.docs[ds[0].Buf]; reg.name != lsp.TyServer || len(reg.extras) != 1 || reg.extras[0].spec.Name != lsp.Ruff {
+	if reg := a.lsps.docs[ds[0].Buf]; reg.name != langserver.TyServer || len(reg.extras) != 1 || reg.extras[0].spec.Name != langserver.Ruff {
 		t.Fatalf("登记：主 %q，附加 %+v", reg.name, reg.extras)
 	}
 
-	wait("两个服务器各报三条", func() bool { return len(probsFrom(a, lsp.TyServer)) == 3 && len(probsFrom(a, lsp.Ruff)) == 3 })
+	wait("两个服务器各报三条", func() bool {
+		return len(probsFrom(a, langserver.TyServer)) == 3 && len(probsFrom(a, langserver.Ruff)) == 3
+	})
 	if list, _, _ := a.ProblemList(); len(list) != 6 {
 		t.Fatalf("问题列表该有 6 条（两个服务器的不互相去重）：%+v", list)
 	}
@@ -166,9 +169,11 @@ func TestLSPExtraSync(t *testing.T) {
 	a.SyncLSP(d)
 	want := strings.Replace(extraSrc, "BAD", "ok", 1)
 	wait("两个都收到改动", func() bool {
-		return fakeText(sp, lsp.TyServer, d.Abs) == want && fakeText(sp, lsp.Ruff, d.Abs) == want
+		return fakeText(sp, langserver.TyServer, d.Abs) == want && fakeText(sp, langserver.Ruff, d.Abs) == want
 	})
-	wait("这个文件的问题两边都清掉", func() bool { return len(probsFrom(a, lsp.TyServer)) == 2 && len(probsFrom(a, lsp.Ruff)) == 2 })
+	wait("这个文件的问题两边都清掉", func() bool {
+		return len(probsFrom(a, langserver.TyServer)) == 2 && len(probsFrom(a, langserver.Ruff)) == 2
+	})
 
 	// 存：两个都收到 didSave
 	nt, nr := tySrv.Count(lsp.MethodDidSave), ruffSrv.Count(lsp.MethodDidSave)
@@ -179,13 +184,13 @@ func TestLSPExtraSync(t *testing.T) {
 
 	// 关标签：两个都 didClose，别的仓库的照旧开着
 	a.RemoveDoc(d)
-	wait("两个都关掉", func() bool { return !fakeOpen(sp, lsp.TyServer, d.Abs) && !fakeOpen(sp, lsp.Ruff, d.Abs) })
+	wait("两个都关掉", func() bool { return !fakeOpen(sp, langserver.TyServer, d.Abs) && !fakeOpen(sp, langserver.Ruff, d.Abs) })
 	for _, o := range ds[1:] {
-		if !fakeOpen(sp, lsp.TyServer, o.Abs) || !fakeOpen(sp, lsp.Ruff, o.Abs) {
+		if !fakeOpen(sp, langserver.TyServer, o.Abs) || !fakeOpen(sp, langserver.Ruff, o.Abs) {
 			t.Errorf("%s 不该关", o.Abs)
 		}
 	}
-	if len(sp.Named(lsp.TyServer)) != 1 || len(sp.Named(lsp.Ruff)) != 1 || len(sp.Servers()) != 2 {
+	if len(sp.Named(langserver.TyServer)) != 1 || len(sp.Named(langserver.Ruff)) != 1 || len(sp.Servers()) != 2 {
 		t.Errorf("不该重起：%d 个起过", len(sp.Servers()))
 	}
 }
@@ -193,42 +198,44 @@ func TestLSPExtraSync(t *testing.T) {
 // 问题按服务器分开清：关掉 ruff 只清它的（ty 的进程、登记、问题都不动），再开时开着的文件交给新的 ruff；
 // ty 崩了只清 ty 的，ruff 照常收改动、报问题，状态栏两个各是各的状态。
 func TestLSPExtraDiagnosticsIndependent(t *testing.T) {
-	a, wait, sp, _ := extraApp(t, lsptest.Config{}, lsOn(lsp.TyServer, lsp.Ruff), nil)
+	a, wait, sp, _ := extraApp(t, lsptest.Config{}, lsOn(langserver.TyServer, langserver.Ruff), nil)
 	d := openSynced(t, a, wait, a.Repos[0], "a.py")
-	allReady(t, a, wait, sp, d, lsp.TyServer, lsp.Ruff)
-	wait("各一条", func() bool { return len(probsFrom(a, lsp.TyServer)) == 1 && len(probsFrom(a, lsp.Ruff)) == 1 })
-	tySrv := sp.Named(lsp.TyServer)[0]
+	allReady(t, a, wait, sp, d, langserver.TyServer, langserver.Ruff)
+	wait("各一条", func() bool {
+		return len(probsFrom(a, langserver.TyServer)) == 1 && len(probsFrom(a, langserver.Ruff)) == 1
+	})
+	tySrv := sp.Named(langserver.TyServer)[0]
 
-	a.LSPToggle(lsp.Ruff)
+	a.LSPToggle(langserver.Ruff)
 	a.SyncLSP(d)
-	if len(probsFrom(a, lsp.Ruff)) != 0 || len(probsFrom(a, lsp.TyServer)) != 1 {
-		t.Fatalf("关 ruff：ruff %d 条、ty %d 条", len(probsFrom(a, lsp.Ruff)), len(probsFrom(a, lsp.TyServer)))
+	if len(probsFrom(a, langserver.Ruff)) != 0 || len(probsFrom(a, langserver.TyServer)) != 1 {
+		t.Fatalf("关 ruff：ruff %d 条、ty %d 条", len(probsFrom(a, langserver.Ruff)), len(probsFrom(a, langserver.TyServer)))
 	}
-	if got := regNames(a, d); !slices.Equal(got, []string{lsp.TyServer}) {
+	if got := regNames(a, d); !slices.Equal(got, []string{langserver.TyServer}) {
 		t.Fatalf("关 ruff 后登记 %q", got)
 	}
-	wait("ruff 的进程停掉", func() bool { return len(sp.Named(lsp.Ruff)) == 0 })
-	if sp.Named(lsp.TyServer)[0] != tySrv || tySrv.Count(lsp.MethodDidClose) != 0 {
+	wait("ruff 的进程停掉", func() bool { return len(sp.Named(langserver.Ruff)) == 0 })
+	if sp.Named(langserver.TyServer)[0] != tySrv || tySrv.Count(lsp.MethodDidClose) != 0 {
 		t.Fatal("关 ruff 不该碰 ty")
 	}
 
-	a.LSPToggle(lsp.Ruff)
-	allReady(t, a, wait, sp, d, lsp.TyServer, lsp.Ruff)
-	wait("ruff 又报了", func() bool { return len(probsFrom(a, lsp.Ruff)) == 1 })
-	if sp.Named(lsp.TyServer)[0] != tySrv || tySrv.Count(lsp.MethodDidOpen) != 1 {
+	a.LSPToggle(langserver.Ruff)
+	allReady(t, a, wait, sp, d, langserver.TyServer, langserver.Ruff)
+	wait("ruff 又报了", func() bool { return len(probsFrom(a, langserver.Ruff)) == 1 })
+	if sp.Named(langserver.TyServer)[0] != tySrv || tySrv.Count(lsp.MethodDidOpen) != 1 {
 		t.Fatalf("开 ruff 不该重开 ty：didOpen %d 次", tySrv.Count(lsp.MethodDidOpen))
 	}
 
 	tySrv.Crash()
-	wait("ty 的清掉", func() bool { return len(probsFrom(a, lsp.TyServer)) == 0 })
-	if len(probsFrom(a, lsp.Ruff)) != 1 {
-		t.Fatalf("ty 崩了不该清 ruff 的：%+v", probsFrom(a, lsp.Ruff))
+	wait("ty 的清掉", func() bool { return len(probsFrom(a, langserver.TyServer)) == 0 })
+	if len(probsFrom(a, langserver.Ruff)) != 1 {
+		t.Fatalf("ty 崩了不该清 ruff 的：%+v", probsFrom(a, langserver.Ruff))
 	}
 	d.Buf.Edit(editor.Edit{Start: 0, End: 0, Text: "z = 0  # BAD\n"})
 	a.SyncLSP(d)
-	wait("ruff 照常", func() bool { return len(probsFrom(a, lsp.Ruff)) == 2 })
+	wait("ruff 照常", func() bool { return len(probsFrom(a, langserver.Ruff)) == 2 })
 	st := a.LSPStatuses()
-	if len(st) != 2 || st[0].Name != lsp.TyServer || st[0].State != lsp.Failed || st[1].Name != lsp.Ruff || st[1].State != lsp.Ready {
+	if len(st) != 2 || st[0].Name != langserver.TyServer || st[0].State != lsp.Failed || st[1].Name != langserver.Ruff || st[1].State != lsp.Ready {
 		t.Fatalf("状态栏：%+v", st)
 	}
 }
@@ -236,15 +243,17 @@ func TestLSPExtraDiagnosticsIndependent(t *testing.T) {
 // 代码操作同时问 ty 和 ruff：合在一起列，ty 的在前，每项后面写服务器名；resolve、执行命令找它来自的那个；
 // 等一个白名单命令时只接那个服务器的 applyEdit；慢的、出错的不挡别人，都出错才提示。
 func TestLSPExtraCodeActions(t *testing.T) {
-	a, wait, sp, _ := extraApp(t, lsptest.Config{}, lsOn(lsp.TyServer, lsp.Ruff), func(s *lsp.Spec) {
-		if s.Name == lsp.Ruff {
+	a, wait, sp, _ := extraApp(t, lsptest.Config{}, lsOn(langserver.TyServer, langserver.Ruff), func(s *lsp.Spec) {
+		if s.Name == langserver.Ruff {
 			s.EditCommands = []string{lsptest.CmdApplyEdit}
 		}
 	})
 	d := openSynced(t, a, wait, a.Repos[0], "a.py")
-	allReady(t, a, wait, sp, d, lsp.TyServer, lsp.Ruff)
-	wait("各一条", func() bool { return len(probsFrom(a, lsp.TyServer)) == 1 && len(probsFrom(a, lsp.Ruff)) == 1 })
-	tySrv, ruffSrv := sp.Named(lsp.TyServer)[0], sp.Named(lsp.Ruff)[0]
+	allReady(t, a, wait, sp, d, langserver.TyServer, langserver.Ruff)
+	wait("各一条", func() bool {
+		return len(probsFrom(a, langserver.TyServer)) == 1 && len(probsFrom(a, langserver.Ruff)) == 1
+	})
+	tySrv, ruffSrv := sp.Named(langserver.TyServer)[0], sp.Named(langserver.Ruff)[0]
 	ask := func(needle string, k int) {
 		t.Helper()
 		a.ClosePalette()
@@ -286,14 +295,14 @@ func TestLSPExtraCodeActions(t *testing.T) {
 		}
 	}
 	// ruff 的快速修复：直接改缓冲区
-	a.AcceptPalette(index(lsptest.TitleFixBad, lsp.Ruff))
+	a.AcceptPalette(index(lsptest.TitleFixBad, langserver.Ruff))
 	if got := d.Buf.String(); got != strings.Replace(extraSrc, "BAD", "GOOD", 1) || !d.Buf.Undo() {
 		t.Fatalf("ruff 的快速修复：%q", got)
 	}
 
 	// 要 resolve 的：找它来自的 ruff
 	ask("BAD", 1)
-	a.AcceptPalette(index(lsptest.TitleInline, lsp.Ruff))
+	a.AcceptPalette(index(lsptest.TitleInline, langserver.Ruff))
 	wait("resolve 完套上", func() bool { return strings.Contains(d.Buf.String(), "BAD_inlined") })
 	if ruffSrv.Count(lsp.MethodCodeActionResolve) != 1 || tySrv.Count(lsp.MethodCodeActionResolve) != 0 {
 		t.Fatalf("resolve：ruff %d 次、ty %d 次", ruffSrv.Count(lsp.MethodCodeActionResolve), tySrv.Count(lsp.MethodCodeActionResolve))
@@ -305,12 +314,12 @@ func TestLSPExtraCodeActions(t *testing.T) {
 	// 白名单命令（只有 ruff 的）：执行它、等它回复的时候只接 ruff 的 applyEdit，ty 主动发的拒绝
 	ruffSrv.SetSlow(lsp.MethodExecuteCommand, time.Second)
 	ask("x = 1", 0)
-	i := index(lsptest.TitleExtract, lsp.Ruff)
-	if i < 0 || index(lsptest.TitleExtract, lsp.TyServer) >= 0 {
+	i := index(lsptest.TitleExtract, langserver.Ruff)
+	if i < 0 || index(lsptest.TitleExtract, langserver.TyServer) >= 0 {
 		t.Fatalf("白名单是按服务器的：%q", rows())
 	}
 	a.AcceptPalette(i)
-	if a.lsps.edit.cmdWait != 1 || a.lsps.edit.cmdBy[lsp.Ruff] != 1 || a.lsps.edit.cmdBy[lsp.TyServer] != 0 {
+	if a.lsps.edit.cmdWait != 1 || a.lsps.edit.cmdBy[langserver.Ruff] != 1 || a.lsps.edit.cmdBy[langserver.TyServer] != 0 {
 		t.Fatalf("等的命令：%d %v", a.lsps.edit.cmdWait, a.lsps.edit.cmdBy)
 	}
 	unsolicited(t, wait, tySrv, d.Abs)
@@ -360,7 +369,7 @@ func TestLSPExtraCodeActions(t *testing.T) {
 // 格式化设成 "lsp"：用第一个支持格式化的（主服务器在前），都不支持才说不支持（两个名字都写）。
 func TestLSPExtraFormat(t *testing.T) {
 	without := lsptest.Config{UTF8: true, Without: []string{"documentFormattingProvider"}}
-	a, wait, sp, _ := extraApp(t, without, lsOn(lsp.TyServer), nil)
+	a, wait, sp, _ := extraApp(t, without, lsOn(langserver.TyServer), nil)
 	a.St.Settings.Formatters = map[string]string{"Python": FormatLSP}
 	d := openSynced(t, a, wait, a.Repos[0], "a.py")
 	d.Buf.Edit(editor.Edit{Start: 0, End: 0, Text: "w = 0   \n"})
@@ -371,7 +380,7 @@ func TestLSPExtraFormat(t *testing.T) {
 		a.Format(d)
 		wait("格式化完", func() bool { return !d.Formatting })
 	}
-	allReady(t, a, wait, sp, d, lsp.TyServer)
+	allReady(t, a, wait, sp, d, langserver.TyServer)
 	run()
 	if a.Toast != "ty 不支持格式化" {
 		t.Fatalf("只有 ty（不支持）：%q", a.Toast)
@@ -379,21 +388,21 @@ func TestLSPExtraFormat(t *testing.T) {
 
 	// 开 ruff（支持）：用它
 	sp.SetConfig(lsptest.Config{UTF8: true})
-	a.LSPToggle(lsp.Ruff)
-	allReady(t, a, wait, sp, d, lsp.TyServer, lsp.Ruff)
+	a.LSPToggle(langserver.Ruff)
+	allReady(t, a, wait, sp, d, langserver.TyServer, langserver.Ruff)
 	run()
-	tySrv, ruffSrv := sp.Named(lsp.TyServer)[0], sp.Named(lsp.Ruff)[0]
+	tySrv, ruffSrv := sp.Named(langserver.TyServer)[0], sp.Named(langserver.Ruff)[0]
 	if !strings.HasPrefix(d.Buf.String(), "w = 0\n") || ruffSrv.Count(lsp.MethodFormatting) != 1 || tySrv.Count(lsp.MethodFormatting) != 0 {
 		t.Fatalf("该用 ruff 格式化：%q（提示 %q）", d.Buf.String(), a.Toast)
 	}
 
 	// 两个都不支持
 	sp.SetConfig(without)
-	a.LSPToggle(lsp.Ruff)
+	a.LSPToggle(langserver.Ruff)
 	a.SyncLSP(d)
-	a.LSPToggle(lsp.Ruff)
-	wait("新的 ruff", func() bool { a.SyncLSP(d); s := sp.Named(lsp.Ruff); return len(s) == 1 && s[0] != ruffSrv })
-	allReady(t, a, wait, sp, d, lsp.TyServer, lsp.Ruff)
+	a.LSPToggle(langserver.Ruff)
+	wait("新的 ruff", func() bool { a.SyncLSP(d); s := sp.Named(langserver.Ruff); return len(s) == 1 && s[0] != ruffSrv })
+	allReady(t, a, wait, sp, d, langserver.TyServer, langserver.Ruff)
 	run()
 	if a.Toast != "ty, ruff 不支持格式化" {
 		t.Fatalf("都不支持：%q", a.Toast)
@@ -401,17 +410,17 @@ func TestLSPExtraFormat(t *testing.T) {
 
 	// 两个都支持：主服务器在前
 	sp.SetConfig(lsptest.Config{UTF8: true})
-	a.LSPToggle(lsp.TyServer)
+	a.LSPToggle(langserver.TyServer)
 	a.SyncLSP(d)
-	a.LSPToggle(lsp.TyServer)
+	a.LSPToggle(langserver.TyServer)
 	wait("新的 ty、ruff", func() bool {
 		a.SyncLSP(d)
-		ty, ruff := sp.Named(lsp.TyServer), sp.Named(lsp.Ruff)
+		ty, ruff := sp.Named(langserver.TyServer), sp.Named(langserver.Ruff)
 		return len(ty) == 1 && ty[0] != tySrv && len(ruff) == 1 && ruff[0] != ruffSrv
 	})
-	allReady(t, a, wait, sp, d, lsp.TyServer, lsp.Ruff)
+	allReady(t, a, wait, sp, d, langserver.TyServer, langserver.Ruff)
 	run()
-	if ty, ruff := sp.Named(lsp.TyServer)[0], sp.Named(lsp.Ruff)[0]; ty.Count(lsp.MethodFormatting) != 1 || ruff.Count(lsp.MethodFormatting) != 0 {
+	if ty, ruff := sp.Named(langserver.TyServer)[0], sp.Named(langserver.Ruff)[0]; ty.Count(lsp.MethodFormatting) != 1 || ruff.Count(lsp.MethodFormatting) != 0 {
 		t.Fatalf("都支持时该用 ty：ty %d 次、ruff %d 次（%q）", ty.Count(lsp.MethodFormatting), ruff.Count(lsp.MethodFormatting), a.Toast)
 	}
 }
@@ -419,18 +428,18 @@ func TestLSPExtraFormat(t *testing.T) {
 // 开关 ruff（命令面板）：开着的文件都接上、都断开；ty 开着时 ruff 不报语法错误（initializationOptions），
 // 关掉 ty 后 ruff 自己接着管（重起一个报语法错误的），代码操作照样能问，改名这些只问主服务器。
 func TestLSPExtraToggle(t *testing.T) {
-	a, wait, sp, _ := extraApp(t, lsptest.Config{}, lsOn(lsp.TyServer, lsp.Ruff), nil)
+	a, wait, sp, _ := extraApp(t, lsptest.Config{}, lsOn(langserver.TyServer, langserver.Ruff), nil)
 	var ds []*docs.Doc
 	for _, r := range a.Repos {
 		ds = append(ds, openSynced(t, a, wait, r, "a.py"))
 	}
 	for _, d := range ds {
-		allReady(t, a, wait, sp, d, lsp.TyServer, lsp.Ruff)
+		allReady(t, a, wait, sp, d, langserver.TyServer, langserver.Ruff)
 	}
 	if !Find("lsp.toggle.ruff").Checked(a) {
 		t.Fatal("ruff 开着")
 	}
-	ruffSrv := sp.Named(lsp.Ruff)[0]
+	ruffSrv := sp.Named(langserver.Ruff)[0]
 	if o := initOpts(ruffSrv); o != `{"settings":{"showSyntaxErrors":false}}` {
 		t.Fatalf("ty 开着时 ruff 的 initializationOptions：%s", o)
 	}
@@ -441,35 +450,37 @@ func TestLSPExtraToggle(t *testing.T) {
 	}
 	for _, d := range ds {
 		a.SyncLSP(d)
-		if got := regNames(a, d); !slices.Equal(got, []string{lsp.TyServer}) {
+		if got := regNames(a, d); !slices.Equal(got, []string{langserver.TyServer}) {
 			t.Fatalf("%s 关 ruff 后登记 %q", d.Abs, got)
 		}
-		if !fakeOpen(sp, lsp.TyServer, d.Abs) {
+		if !fakeOpen(sp, langserver.TyServer, d.Abs) {
 			t.Fatalf("%s ty 不该关", d.Abs)
 		}
 	}
-	wait("ruff 停掉", func() bool { return len(sp.Named(lsp.Ruff)) == 0 })
+	wait("ruff 停掉", func() bool { return len(sp.Named(langserver.Ruff)) == 0 })
 
 	a.Exec("lsp.toggle.ruff")
 	for _, d := range ds {
-		allReady(t, a, wait, sp, d, lsp.TyServer, lsp.Ruff)
+		allReady(t, a, wait, sp, d, langserver.TyServer, langserver.Ruff)
 	}
 
 	// 关掉 ty：只剩 ruff，它重起（报语法错误了）
-	a.LSPToggle(lsp.TyServer)
+	a.LSPToggle(langserver.TyServer)
 	for _, d := range ds {
-		allReady(t, a, wait, sp, d, lsp.Ruff)
+		allReady(t, a, wait, sp, d, langserver.Ruff)
 	}
-	if len(sp.Named(lsp.TyServer)) != 0 || len(sp.Named(lsp.Ruff)) != 1 {
-		t.Fatalf("ty %d、ruff %d", len(sp.Named(lsp.TyServer)), len(sp.Named(lsp.Ruff)))
+	if len(sp.Named(langserver.TyServer)) != 0 || len(sp.Named(langserver.Ruff)) != 1 {
+		t.Fatalf("ty %d、ruff %d", len(sp.Named(langserver.TyServer)), len(sp.Named(langserver.Ruff)))
 	}
-	if o := initOpts(sp.Named(lsp.Ruff)[0]); o != "null" {
+	if o := initOpts(sp.Named(langserver.Ruff)[0]); o != "null" {
 		t.Fatalf("没有 ty 时 ruff 该报语法错误：%s", o)
 	}
-	wait("只有 ruff 的问题", func() bool { return len(probsFrom(a, lsp.Ruff)) == 3 && len(probsFrom(a, lsp.TyServer)) == 0 })
+	wait("只有 ruff 的问题", func() bool {
+		return len(probsFrom(a, langserver.Ruff)) == 3 && len(probsFrom(a, langserver.TyServer)) == 0
+	})
 	d := ds[0]
 	a.OpenFile(a.Repos[0], "a.py", true)
-	if st := a.LSPStatuses(); len(st) != 1 || st[0].Name != lsp.Ruff {
+	if st := a.LSPStatuses(); len(st) != 1 || st[0].Name != langserver.Ruff {
 		t.Fatalf("状态栏：%+v", st)
 	}
 	if !a.HasLSP(d) || a.CodeActionWhy(d) != "" {
@@ -493,29 +504,29 @@ func TestLSPExtraToggle(t *testing.T) {
 
 // 管 .py 的自定义服务器是主服务器时 ruff 照样跟着（报语法错误：主服务器不是 ty）；ty 不起；去掉自定义的回到 ty + ruff。
 func TestLSPExtraCustomPrimary(t *testing.T) {
-	a, wait, sp, _ := extraApp(t, lsptest.Config{}, lsOn(lsp.TyServer, lsp.Ruff), nil)
-	if err := a.LSPAddCustom(lsp.Custom{Name: "pyls", Command: "pyls-fake", Exts: []string{".py"}}, true); err != nil {
+	a, wait, sp, _ := extraApp(t, lsptest.Config{}, lsOn(langserver.TyServer, langserver.Ruff), nil)
+	if err := a.LSPAddCustom(langserver.Custom{Name: "pyls", Command: "pyls-fake", Exts: []string{".py"}}, true); err != nil {
 		t.Fatal(err)
 	}
 	d := openSynced(t, a, wait, a.Repos[0], "a.py")
-	allReady(t, a, wait, sp, d, "pyls", lsp.Ruff)
-	if len(sp.Named(lsp.TyServer)) != 0 {
+	allReady(t, a, wait, sp, d, "pyls", langserver.Ruff)
+	if len(sp.Named(langserver.TyServer)) != 0 {
 		t.Fatal("自定义的管 .py 时 ty 不该起")
 	}
-	if o := initOpts(sp.Named(lsp.Ruff)[0]); o != "null" {
+	if o := initOpts(sp.Named(langserver.Ruff)[0]); o != "null" {
 		t.Fatalf("主服务器不是 ty 时 ruff 该报语法错误：%s", o)
 	}
-	wait("各报一条", func() bool { return len(probsFrom(a, "pyls")) == 1 && len(probsFrom(a, lsp.Ruff)) == 1 })
-	if st := a.LSPStatuses(); len(st) != 2 || st[0].Name != "pyls" || st[1].Name != lsp.Ruff {
+	wait("各报一条", func() bool { return len(probsFrom(a, "pyls")) == 1 && len(probsFrom(a, langserver.Ruff)) == 1 })
+	if st := a.LSPStatuses(); len(st) != 2 || st[0].Name != "pyls" || st[1].Name != langserver.Ruff {
 		t.Fatalf("状态栏：%+v", st)
 	}
 
 	if err := a.LSPRemoveCustom("pyls"); err != nil {
 		t.Fatal(err)
 	}
-	allReady(t, a, wait, sp, d, lsp.TyServer, lsp.Ruff)
+	allReady(t, a, wait, sp, d, langserver.TyServer, langserver.Ruff)
 	wait("pyls 停掉", func() bool { return len(sp.Named("pyls-fake")) == 0 })
-	if o := initOpts(sp.Named(lsp.Ruff)[0]); o != `{"settings":{"showSyntaxErrors":false}}` {
+	if o := initOpts(sp.Named(langserver.Ruff)[0]); o != `{"settings":{"showSyntaxErrors":false}}` {
 		t.Fatalf("回到 ty 时 ruff 不报语法错误：%s", o)
 	}
 }
@@ -523,7 +534,7 @@ func TestLSPExtraCustomPrimary(t *testing.T) {
 // ruff server 接上的文件不再跑内置默认的 Python 检查命令（ruff check），之前它报的这个文件的问题丢掉；
 // 设置里自己填了检查命令的照跑；ruff 失败了、没接上时回到默认的。
 func TestLSPExtraLintSkip(t *testing.T) {
-	a, wait, sp, _ := extraApp(t, lsptest.Config{}, lsOn(lsp.TyServer, lsp.Ruff), nil)
+	a, wait, sp, _ := extraApp(t, lsptest.Config{}, lsOn(langserver.TyServer, langserver.Ruff), nil)
 	s := &a.St.Settings
 	s.Shell, s.LintOnSave = "/bin/sh", true
 	root := a.Repos[0].Root
@@ -537,7 +548,7 @@ func TestLSPExtraLintSkip(t *testing.T) {
 	}
 	a.touchProblems(map[string]bool{})
 	d := openSynced(t, a, wait, a.Repos[0], "a.py")
-	allReady(t, a, wait, sp, d, lsp.TyServer, lsp.Ruff)
+	allReady(t, a, wait, sp, d, langserver.TyServer, langserver.Ruff)
 	if ps := a.Probs.sets[set]; len(ps) != 1 || ps[0].Rel != "other.py" {
 		t.Fatalf("接上 ruff server 后 a.py 旧的命令行问题该丢掉、别的文件的留着：%+v", ps)
 	}
@@ -566,13 +577,13 @@ func TestLSPExtraLintSkip(t *testing.T) {
 	s.Linters = nil
 
 	// ruff 崩了：回到默认的命令（这里不真跑）
-	if a.lintByLSP(d, "Python") != lsp.Ruff {
+	if a.lintByLSP(d, "Python") != langserver.Ruff {
 		t.Fatal("接着时交给 ruff")
 	}
-	sp.Named(lsp.Ruff)[0].Crash()
+	sp.Named(langserver.Ruff)[0].Crash()
 	wait("ruff 失败", func() bool { return a.lintByLSP(d, "Python") == "" })
 	// 关掉 ruff：也是
-	a.LSPToggle(lsp.Ruff)
+	a.LSPToggle(langserver.Ruff)
 	a.SyncLSP(d)
 	if a.lintByLSP(d, "Python") != "" {
 		t.Fatal("关掉 ruff 后回到默认的")
@@ -582,69 +593,73 @@ func TestLSPExtraLintSkip(t *testing.T) {
 // 空闲停止还是按服务器算：别的仓库还开着 .py 时 ty、ruff 都不停；都关了两个都停，gopls（还开着 main.go）不停；
 // 再打开时两个都重起、接上。
 func TestLSPExtraIdle(t *testing.T) {
-	a, wait, sp, clock := extraApp(t, lsptest.Config{}, lsOn(lsp.TyServer, lsp.Ruff, lsp.Gopls), nil)
+	a, wait, sp, clock := extraApp(t, lsptest.Config{}, lsOn(langserver.TyServer, langserver.Ruff, langserver.Gopls), nil)
 	da := openSynced(t, a, wait, a.Repos[0], "a.py")
 	db := openSynced(t, a, wait, a.Repos[1], "a.py")
 	dg := openSynced(t, a, wait, a.Repos[0], "main.go")
-	allReady(t, a, wait, sp, da, lsp.TyServer, lsp.Ruff)
-	allReady(t, a, wait, sp, db, lsp.TyServer, lsp.Ruff)
-	allReady(t, a, wait, sp, dg, lsp.Gopls)
+	allReady(t, a, wait, sp, da, langserver.TyServer, langserver.Ruff)
+	allReady(t, a, wait, sp, db, langserver.TyServer, langserver.Ruff)
+	allReady(t, a, wait, sp, dg, langserver.Gopls)
 
 	a.RemoveDoc(da)
-	wait("a 关掉", func() bool { return !fakeOpen(sp, lsp.TyServer, da.Abs) && !fakeOpen(sp, lsp.Ruff, da.Abs) })
+	wait("a 关掉", func() bool {
+		return !fakeOpen(sp, langserver.TyServer, da.Abs) && !fakeOpen(sp, langserver.Ruff, da.Abs)
+	})
 	clock.Advance(2 * time.Hour)
 	pause(wait, 50*time.Millisecond)
-	if len(sp.Named(lsp.TyServer)) != 1 || len(sp.Named(lsp.Ruff)) != 1 {
+	if len(sp.Named(langserver.TyServer)) != 1 || len(sp.Named(langserver.Ruff)) != 1 {
 		t.Fatal("还有 .py 开着，不该停")
 	}
 
 	a.RemoveDoc(db)
-	wait("b 关掉", func() bool { return !fakeOpen(sp, lsp.TyServer, db.Abs) && !fakeOpen(sp, lsp.Ruff, db.Abs) })
+	wait("b 关掉", func() bool {
+		return !fakeOpen(sp, langserver.TyServer, db.Abs) && !fakeOpen(sp, langserver.Ruff, db.Abs)
+	})
 	clock.Advance(2 * time.Hour)
-	wait("ty、ruff 都空闲停掉", func() bool { return len(sp.Named(lsp.TyServer)) == 0 && len(sp.Named(lsp.Ruff)) == 0 })
-	if len(sp.Named(lsp.Gopls)) != 1 {
+	wait("ty、ruff 都空闲停掉", func() bool { return len(sp.Named(langserver.TyServer)) == 0 && len(sp.Named(langserver.Ruff)) == 0 })
+	if len(sp.Named(langserver.Gopls)) != 1 {
 		t.Fatal("gopls 还有文件开着，不该停")
 	}
 
 	da = openSynced(t, a, wait, a.Repos[0], "a.py")
-	allReady(t, a, wait, sp, da, lsp.TyServer, lsp.Ruff)
+	allReady(t, a, wait, sp, da, langserver.TyServer, langserver.Ruff)
 }
 
 // 状态栏那一项的重启、停止作用在当前文件的所有服务器上；只给一个名字时只动那一个。
 func TestLSPExtraRestartStop(t *testing.T) {
-	a, wait, sp, _ := extraApp(t, lsptest.Config{}, lsOn(lsp.TyServer, lsp.Ruff, lsp.Gopls), nil)
+	a, wait, sp, _ := extraApp(t, lsptest.Config{}, lsOn(langserver.TyServer, langserver.Ruff, langserver.Gopls), nil)
 	dg := openSynced(t, a, wait, a.Repos[0], "main.go")
-	allReady(t, a, wait, sp, dg, lsp.Gopls)
+	allReady(t, a, wait, sp, dg, langserver.Gopls)
 	d := openSynced(t, a, wait, a.Repos[0], "a.py")
-	allReady(t, a, wait, sp, d, lsp.TyServer, lsp.Ruff)
+	allReady(t, a, wait, sp, d, langserver.TyServer, langserver.Ruff)
 	var names []string
 	for _, in := range a.LSPStatuses() {
 		names = append(names, in.Name)
 	}
-	if !slices.Equal(names, []string{lsp.TyServer, lsp.Ruff}) {
+	if !slices.Equal(names, []string{langserver.TyServer, langserver.Ruff}) {
 		t.Fatalf("状态栏的服务器：%q", names)
 	}
 
 	a.LSPStop(names...)
-	wait("两个都停", func() bool { return len(sp.Named(lsp.TyServer)) == 0 && len(sp.Named(lsp.Ruff)) == 0 })
+	wait("两个都停", func() bool { return len(sp.Named(langserver.TyServer)) == 0 && len(sp.Named(langserver.Ruff)) == 0 })
 	for _, in := range a.LSPStatuses() {
 		if in.State != lsp.Stopped {
 			t.Errorf("%s：%v", in.Name, in.State)
 		}
 	}
-	if len(sp.Named(lsp.Gopls)) != 1 {
+	if len(sp.Named(langserver.Gopls)) != 1 {
 		t.Fatal("gopls 不该停")
 	}
 	a.LSPRestart(names...)
 	if a.Toast != "正在重启 ty, ruff…" {
 		t.Errorf("提示 %q", a.Toast)
 	}
-	allReady(t, a, wait, sp, d, lsp.TyServer, lsp.Ruff)
+	allReady(t, a, wait, sp, d, langserver.TyServer, langserver.Ruff)
 
-	ty := sp.Named(lsp.TyServer)[0]
-	a.LSPStop(lsp.Ruff)
-	wait("只停 ruff", func() bool { return len(sp.Named(lsp.Ruff)) == 0 })
-	if s := sp.Named(lsp.TyServer); len(s) != 1 || s[0] != ty {
+	ty := sp.Named(langserver.TyServer)[0]
+	a.LSPStop(langserver.Ruff)
+	wait("只停 ruff", func() bool { return len(sp.Named(langserver.Ruff)) == 0 })
+	if s := sp.Named(langserver.TyServer); len(s) != 1 || s[0] != ty {
 		t.Fatal("ty 不该动")
 	}
 }

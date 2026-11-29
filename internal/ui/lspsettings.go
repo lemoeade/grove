@@ -12,6 +12,7 @@ import (
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/i18n"
+	"github.com/lemoeade/grove/internal/langserver"
 	"github.com/lemoeade/grove/internal/lsp"
 	"github.com/lemoeade/grove/internal/workspace"
 )
@@ -35,12 +36,12 @@ const (
 
 // lspDescs 是每个内置服务器展开后的说明（中文原文，搜索时中英文都认）。
 var lspDescs = map[string]string{
-	lsp.Gopls:        "Go：跳到定义、悬停时的类型和文档、诊断（问题面板）、补全、签名帮助、大纲和工作区符号、查找引用、重命名符号、代码操作；格式化设置里写 lsp 时也由它格式化",
-	lsp.TSServer:     "TypeScript、JavaScript：跳到定义、悬停时的类型和文档、诊断（问题面板）、补全、签名帮助、大纲和工作区符号、查找引用、重命名符号、代码操作；格式化设置里写 lsp 时也由它格式化。工作区符号只搜最近打开的文件所在的项目。要 TypeScript 6 或更早（TypeScript 7 没有它要的 tsserver.js）。注意：第一个仓库里有 node_modules/typescript 时，它用 node 运行里面的 tsserver.js，也就是运行仓库里的代码；只对信得过的仓库打开",
-	lsp.Clangd:       "C、C++、Objective-C：跳到定义、悬停、诊断、补全、签名帮助、大纲、查找引用、重命名符号、快速修复和重构；格式化设置里写 lsp 时也由它格式化（没有 .clang-format 也行）。每个仓库一个进程；后台索引关着，所以查找引用、重命名只看得到打开着的文件。随 Xcode 命令行工具提供（xcode-select --install）",
-	lsp.RustAnalyzer: "Rust：跳到定义、悬停、诊断、补全、签名帮助、大纲和工作区符号、查找引用、重命名符号、代码操作；格式化设置里写 lsp 时也由它格式化（rustfmt）。关掉了构建脚本、过程宏、保存时检查和缓存预热，cargo 离线运行，所以宏生成的代码看不到。注意：它一打开项目就运行 cargo；仓库 .cargo/config.toml 里指定的 rustc 和 rustc-wrapper 已被 Grove 挡住，但仓库的 cargo 配置和 rust-toolchain.toml 还有别的办法让它运行程序；只对信得过的仓库打开",
-	lsp.TyServer:     "Python（Astral 的 ty）：跳到定义、悬停、诊断、补全、签名帮助、大纲和工作区符号、查找引用、重命名符号、快速修复；只给打开着的文件报诊断。它不格式化：Python 的格式化用命令行的 ruff（在“格式化”设置页里），或打开下面的 ruff。以不信任仓库的方式运行，实测不执行仓库虚拟环境里的 Python，也不跑 uv。安装：uv tool install ty@latest",
-	lsp.Ruff:         "Python 的检查和修复（Astral 的 ruff server）：和 ty（或管 .py 的自定义服务器）一起拿到 Python 文件，报 ruff 的诊断（问题面板里写着 ruff），给快速修复、整理 import、修复全部；格式化设置里写 lsp、ty 又不格式化时由它格式化。悬停、跳到定义这些还是问 ty。它接上的文件不再跑内置的 ruff check 检查命令（设置里自己填了检查命令的照跑）；ty 开着时它不报语法错误（ty 已经报了）。以不信任仓库的方式运行，仓库配置里的 uv 格式化后端不会启用。安装：uv tool install ruff@latest",
+	langserver.Gopls:        "Go：跳到定义、悬停时的类型和文档、诊断（问题面板）、补全、签名帮助、大纲和工作区符号、查找引用、重命名符号、代码操作；格式化设置里写 lsp 时也由它格式化",
+	langserver.TSServer:     "TypeScript、JavaScript：跳到定义、悬停时的类型和文档、诊断（问题面板）、补全、签名帮助、大纲和工作区符号、查找引用、重命名符号、代码操作；格式化设置里写 lsp 时也由它格式化。工作区符号只搜最近打开的文件所在的项目。要 TypeScript 6 或更早（TypeScript 7 没有它要的 tsserver.js）。注意：第一个仓库里有 node_modules/typescript 时，它用 node 运行里面的 tsserver.js，也就是运行仓库里的代码；只对信得过的仓库打开",
+	langserver.Clangd:       "C、C++、Objective-C：跳到定义、悬停、诊断、补全、签名帮助、大纲、查找引用、重命名符号、快速修复和重构；格式化设置里写 lsp 时也由它格式化（没有 .clang-format 也行）。每个仓库一个进程；后台索引关着，所以查找引用、重命名只看得到打开着的文件。随 Xcode 命令行工具提供（xcode-select --install）",
+	langserver.RustAnalyzer: "Rust：跳到定义、悬停、诊断、补全、签名帮助、大纲和工作区符号、查找引用、重命名符号、代码操作；格式化设置里写 lsp 时也由它格式化（rustfmt）。关掉了构建脚本、过程宏、保存时检查和缓存预热，cargo 离线运行，所以宏生成的代码看不到。注意：它一打开项目就运行 cargo；仓库 .cargo/config.toml 里指定的 rustc 和 rustc-wrapper 已被 Grove 挡住，但仓库的 cargo 配置和 rust-toolchain.toml 还有别的办法让它运行程序；只对信得过的仓库打开",
+	langserver.TyServer:     "Python（Astral 的 ty）：跳到定义、悬停、诊断、补全、签名帮助、大纲和工作区符号、查找引用、重命名符号、快速修复；只给打开着的文件报诊断。它不格式化：Python 的格式化用命令行的 ruff（在“格式化”设置页里），或打开下面的 ruff。以不信任仓库的方式运行，实测不执行仓库虚拟环境里的 Python，也不跑 uv。安装：uv tool install ty@latest",
+	langserver.Ruff:         "Python 的检查和修复（Astral 的 ruff server）：和 ty（或管 .py 的自定义服务器）一起拿到 Python 文件，报 ruff 的诊断（问题面板里写着 ruff），给快速修复、整理 import、修复全部；格式化设置里写 lsp、ty 又不格式化时由它格式化。悬停、跳到定义这些还是问 ty。它接上的文件不再跑内置的 ruff check 检查命令（设置里自己填了检查命令的照跑）；ty 开着时它不报语法错误（ty 已经报了）。以不信任仓库的方式运行，仓库配置里的 uv 格式化后端不会启用。安装：uv tool install ruff@latest",
 }
 
 // lspAddLabel 是"添加语言服务器"那一项的名字；lspAddButton 是收起时那个按钮上的字。
@@ -447,7 +448,7 @@ func OpenSettingsPage(a *app.App, page string) {
 // 这里又没动过时跟着换）。设置窗口只有一个、只在主线程上画，表按服务器的名字放在 lspForms 里（"" 是添加表）。
 type lspForm struct {
 	name, cmd, exts, lid string
-	base                 lsp.Custom
+	base                 langserver.Custom
 	err                  string // 上次保存 / 添加被拒的原因（已过 i18n）
 }
 
@@ -455,7 +456,7 @@ var lspForms = map[string]*lspForm{}
 
 // lspFormOf 是名为 name 的自定义服务器的表（name 为空是添加表）。
 func lspFormOf(a *app.App, name string) *lspForm {
-	var cur lsp.Custom
+	var cur langserver.Custom
 	if name != "" {
 		cur = a.St.Settings.LangServers[name].Custom(name)
 	}
@@ -470,17 +471,17 @@ func lspFormOf(a *app.App, name string) *lspForm {
 	return f
 }
 
-func (f *lspForm) reset(c lsp.Custom) {
+func (f *lspForm) reset(c langserver.Custom) {
 	f.name, f.cmd, f.exts, f.lid, f.base, f.err = c.Name, c.Command, strings.Join(c.Exts, " "), c.LangID, c, ""
 }
 
 // custom 是表里填的样子（扩展名按空格、逗号分开）。
-func (f *lspForm) custom() lsp.Custom {
+func (f *lspForm) custom() langserver.Custom {
 	exts := strings.FieldsFunc(f.exts, func(r rune) bool { return r == ' ' || r == ',' || r == '，' || r == '\t' })
-	return lsp.Custom{Name: f.name, Command: f.cmd, Exts: exts, LangID: f.lid}
+	return langserver.Custom{Name: f.name, Command: f.cmd, Exts: exts, LangID: f.lid}
 }
 
-func lspCustomEqual(x, y lsp.Custom) bool {
+func lspCustomEqual(x, y langserver.Custom) bool {
 	return x.Name == y.Name && x.Command == y.Command && x.LangID == y.LangID && slices.Equal(x.Exts, y.Exts)
 }
 
@@ -577,14 +578,14 @@ func lspAddField(a *app.App, c *wui.Context, label, desc string) {
 		wui.Text(c, i18n.T(lspTrust)).FontSize(11).TextColor(t.TextMuted).MinWidth(0)
 		lspFormButtons(c, f, func() {
 			if wui.Button(c, i18n.T("取消")).Label(i18n.T("取消添加")).Tooltip(i18n.T("收起，不添加")).Clicked() {
-				f.reset(lsp.Custom{})
+				f.reset(langserver.Custom{})
 				lspAdding = false
 			}
 			if wui.Button(c, i18n.T("添加")).Label(i18n.T("添加这个语言服务器")).Tooltip(i18n.T("加上就开着；Grove 不替你装，命令要能在登录 shell 的 PATH 里找到")).Clicked() {
 				if err := a.LSPAddCustom(f.custom(), true); err != nil {
 					f.err = app.LSPCustomErrorText(err)
 				} else {
-					f.reset(lsp.Custom{})
+					f.reset(langserver.Custom{})
 					lspAdding = false
 				}
 			}

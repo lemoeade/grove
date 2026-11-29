@@ -13,9 +13,9 @@ import (
 	"golang.org/x/text/encoding/simplifiedchinese"
 	"golang.org/x/text/encoding/traditionalchinese"
 
-	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/search"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/textenc"
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
@@ -39,12 +39,12 @@ func TestReopenWithEncoding(t *testing.T) {
 	r := a.Repos[0]
 	d := a.OpenFile(r, "tw.txt", true)
 	wait("读好", func() bool { return d.Buf != nil && !d.Loading })
-	if d.Enc != docs.Big5 || d.ForcedEnc != "" || !d.Editable() {
+	if d.Enc != textenc.Big5 || d.ForcedEnc != "" || !d.Editable() {
 		t.Fatalf("自动认成 %q，手动 %q，能编辑 %v", d.Enc, d.ForcedEnc, d.Editable())
 	}
-	a.ReopenWithEncoding(d, docs.GB18030)
-	wait("按 GB18030 重读", func() bool { return d.Enc == docs.GB18030 && !d.Loading })
-	if d.ForcedEnc != docs.GB18030 || !d.Broken || d.Editable() || d.Convertible() {
+	a.ReopenWithEncoding(d, textenc.GB18030)
+	wait("按 GB18030 重读", func() bool { return d.Enc == textenc.GB18030 && !d.Loading })
+	if d.ForcedEnc != textenc.GB18030 || !d.Broken || d.Editable() || d.Convertible() {
 		t.Fatalf("按 GB18030：手动 %q，解不通 %v，能编辑 %v", d.ForcedEnc, d.Broken, d.Editable())
 	}
 	if tab, _ := sessionTab(d); tab.Enc != "GB18030" {
@@ -64,19 +64,19 @@ func TestReopenWithEncoding(t *testing.T) {
 	b.restoreTabs()
 	t.Cleanup(b.Close)
 	bd := b.Docs[0]
-	wait("重开读完", func() bool { return bd.Buf != nil && !bd.Loading && bd.Enc == docs.GB18030 })
-	if bd.ForcedEnc != docs.GB18030 || !bd.Broken {
+	wait("重开读完", func() bool { return bd.Buf != nil && !bd.Loading && bd.Enc == textenc.GB18030 })
+	if bd.ForcedEnc != textenc.GB18030 || !bd.Broken {
 		t.Fatalf("重开：%q 手动 %q", bd.Enc, bd.ForcedEnc)
 	}
 	b.CloseDoc(bd)
 	b.ReopenClosed()
 	again := b.CurrentDoc()
-	wait("⇧⌘T 读完", func() bool { return again.Buf != nil && !again.Loading && again.Enc == docs.GB18030 })
-	if again.ForcedEnc != docs.GB18030 {
+	wait("⇧⌘T 读完", func() bool { return again.Buf != nil && !again.Loading && again.Enc == textenc.GB18030 })
+	if again.ForcedEnc != textenc.GB18030 {
 		t.Fatalf("⇧⌘T 重开没按选的编码：%q", again.ForcedEnc)
 	}
 	b.ReopenWithEncoding(again, "")
-	wait("自动认", func() bool { return again.Enc == docs.Big5 && !again.Loading })
+	wait("自动认", func() bool { return again.Enc == textenc.Big5 && !again.Loading })
 	if tab, _ := sessionTab(again); again.ForcedEnc != "" || tab.Enc != "" {
 		t.Fatalf("回到自动认：%q，会话 %q", again.ForcedEnc, tab.Enc)
 	}
@@ -85,12 +85,12 @@ func TestReopenWithEncoding(t *testing.T) {
 	x := b.OpenFile(b.Repos[0], "a.txt", true)
 	wait("读好", func() bool { return x.Buf != nil && !x.Loading })
 	x.Buf.Set("改了\n")
-	b.ReopenWithEncoding(x, docs.Big5)
+	b.ReopenWithEncoding(x, textenc.Big5)
 	if !b.ConfirmOpen || b.Confirm.Title != "按 Big5 重新打开 a.txt？" || b.Confirm.Message != "没保存的改动会丢掉。" || x.ForcedEnc != "" {
 		t.Fatalf("没先问：%+v", b.Confirm)
 	}
 	b.Confirm.Fn()
-	wait("重读", func() bool { return x.Enc == docs.Big5 && !x.Loading && !x.Modified() })
+	wait("重读", func() bool { return x.Enc == textenc.Big5 && !x.Loading && !x.Modified() })
 	if x.Buf.String() == "改了\n" {
 		t.Fatal("点了重新打开还留着改动")
 	}
@@ -114,7 +114,7 @@ func TestReplaceGB18030(t *testing.T) {
 	t.Cleanup(a.Close)
 	d := a.OpenFile(a.Repos[0], "gb.txt", true)
 	wait("读好", func() bool { return d.Buf != nil && !d.Loading })
-	if d.Enc != docs.GB18030 || !d.Editable() {
+	if d.Enc != textenc.GB18030 || !d.Editable() {
 		t.Fatalf("应能编辑的 GB18030：%q %v", d.Enc, d.Editable())
 	}
 	s := &a.Search
@@ -164,7 +164,7 @@ func TestReplaceEncodedOnDisk(t *testing.T) {
 	}
 	gbPath := write("gb.txt", gb)
 	jaPath := write("ja.txt", ja)
-	lePath := write("le.txt", docs.Encode("ascii foo\n中文\n", docs.UTF16LE))
+	lePath := write("le.txt", textenc.Encode("ascii foo\n中文\n", textenc.UTF16LE))
 	bomPath := write("bom.txt", []byte("\xef\xbb\xbf中文 foo\n"))
 	a, wait := newTestApp(t, ws)
 	t.Cleanup(a.Close)
@@ -173,7 +173,7 @@ func TestReplaceEncodedOnDisk(t *testing.T) {
 	if want := "bom.txt×1 1:7 gb.txt×1 2:17 " + jaAt + " le.txt×1 1:6"; rowsOf(s) != want {
 		t.Fatalf("结果 %q，想要 %q", rowsOf(s), want)
 	}
-	if got := s.Res.Matches[matchAt(t, s, "ja.txt", 1, len(jaLine))].Enc; got != docs.ShiftJIS {
+	if got := s.Res.Matches[matchAt(t, s, "ja.txt", 1, len(jaLine))].Enc; got != textenc.ShiftJIS {
 		t.Fatalf("ja.txt 认成 %q", got)
 	}
 	s.Replace = "新"
@@ -192,7 +192,7 @@ func TestReplaceEncodedOnDisk(t *testing.T) {
 	if fi, _ := os.Stat(gbPath); fi.Mode().Perm() != 0o640 {
 		t.Errorf("权限 %v", fi.Mode().Perm())
 	}
-	if got := mustRead(t, lePath); got != string(docs.Encode("ascii 新\n中文\n", docs.UTF16LE)) || !strings.HasPrefix(got, "\xff\xfe") {
+	if got := mustRead(t, lePath); got != string(textenc.Encode("ascii 新\n中文\n", textenc.UTF16LE)) || !strings.HasPrefix(got, "\xff\xfe") {
 		t.Errorf("le.txt 盘上 %q", got)
 	}
 	if got := mustRead(t, bomPath); got != "\xef\xbb\xbf中文 新\n" {

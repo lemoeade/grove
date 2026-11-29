@@ -19,6 +19,7 @@ import (
 	"github.com/lemoeade/grove/internal/history"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/lsp"
+	"github.com/lemoeade/grove/internal/textenc"
 )
 
 // 这个文件是语言服务器的写操作（第 3 期：改名符号、代码操作、执行命令引出的 applyEdit）应用 WorkspaceEdit 的唯一的口。
@@ -302,13 +303,13 @@ func (a *App) planDisk(f *refactorFile, fe lsp.FileEdit, enc lsp.Encoding) error
 	if err != nil {
 		return err
 	}
-	text, denc, editable := docs.Decode(raw)
+	text, denc, editable := textenc.Decode(raw)
 	switch {
-	case denc == docs.Binary:
+	case denc == textenc.Binary:
 		return errors.New(i18n.T("是二进制文件"))
 	case !editable:
 		return errors.New(i18n.T("编码编不回原样（会丢字）"))
-	case denc.Family() != docs.UTF8:
+	case denc.Family() != textenc.UTF8:
 		return errors.New(i18n.Tf("编码是 %s，只改 UTF-8 的文件", denc.Label()))
 	}
 	es, err := lsp.ResolveEdits(text, fe.Positions, enc)
@@ -319,7 +320,7 @@ func (a *App) planDisk(f *refactorFile, fe lsp.FileEdit, enc lsp.Encoding) error
 		return err
 	}
 	nw := applyEdits(text, es)
-	b := docs.Encode(nw, denc)
+	b := textenc.Encode(nw, denc)
 	if b == nil {
 		return errors.New(i18n.Tf("编不回 %s", denc.Label()))
 	}

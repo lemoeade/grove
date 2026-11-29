@@ -13,6 +13,7 @@ import (
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/docs"
+	"github.com/lemoeade/grove/internal/langserver"
 	"github.com/lemoeade/grove/internal/lsp"
 	"github.com/lemoeade/grove/internal/lsp/lsptest"
 	"github.com/lemoeade/grove/internal/testutil"
@@ -36,7 +37,7 @@ func refactorUI(t *testing.T) (*app.App, *wui.Tester, func(string, func() bool),
 func refactorUICfg(t *testing.T, cfg lsptest.Config) (*app.App, *wui.Tester, func(string, func() bool), *docs.Doc, []string, *lsptest.Server) {
 	t.Helper()
 	gedEditor(t, true)
-	sp := uiFakeLSP(t, cfg, lsp.Gopls)
+	sp := uiFakeLSP(t, cfg, langserver.Gopls)
 	alpha, beta, gamma, ws := testutil.ThreeRepos(t)
 	alpha.Write("main.go", refMain)
 	beta.Write("use.go", refUse)
@@ -45,8 +46,8 @@ func refactorUICfg(t *testing.T, cfg lsptest.Config) (*app.App, *wui.Tester, fun
 	lspLoaded(a, wait)
 	d := a.OpenFile(a.Repos[0], "main.go", true)
 	wait("ged 的编辑器", func() bool { tt.Frame(); return uitest.Ready(d) && d.UsingEd() && d.Ed.Bounds().H > 0 })
-	lspOn(t, a, lsp.Gopls)
-	ready := lspStatusLabel(app.LSPServerInfo{Name: lsp.Gopls, State: lsp.Ready})
+	lspOn(t, a, langserver.Gopls)
+	ready := lspStatusLabel(app.LSPServerInfo{Name: langserver.Gopls, State: lsp.Ready})
 	wait("gopls 就绪", func() bool { tt.Frame(); return shown(tt, ready) })
 	sv := sp.Live()[0]
 	paths := []string{filepath.Join(alpha.Root, "main.go"), filepath.Join(beta.Root, "use.go"), filepath.Join(gamma.Root, "def.go")}
@@ -154,7 +155,7 @@ func TestCodeActionUI(t *testing.T) {
 		tt.Frame()
 		list, _, _ := a.ProblemList()
 		for _, q := range list {
-			if q.Source == lsp.Gopls {
+			if q.Source == langserver.Gopls {
 				return true
 			}
 		}

@@ -11,6 +11,7 @@ import (
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/textenc"
 	"github.com/lemoeade/grove/internal/uitest"
 	"github.com/lemoeade/grove/internal/workspace"
 )
@@ -107,7 +108,7 @@ func TestScreenshotSearchExtras(t *testing.T) {
 		d := a.OpenFile(r, "b.txt", true)
 		wait("b.txt", func() bool { return d.Buf != nil })
 		d.Buf.Set("x" + uitest.Text(d))
-		a.ReopenWithEncoding(d, docs.GB18030)
+		a.ReopenWithEncoding(d, textenc.GB18030)
 		wait("重新打开的问话", func() bool { return a.ConfirmOpen })
 		shot("reopen", dark)
 		a.Confirm, a.ConfirmOpen = nil, false

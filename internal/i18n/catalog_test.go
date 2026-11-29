@@ -21,7 +21,7 @@ import (
 var update = flag.Bool("update", false, "从代码里重新收集 zh-CN.json")
 
 // sourceDirs 是界面文案所在的代码（不含测试、i18n 自己和 testutil）。
-var sourceDirs = []string{"../app", "../docs", "../files", "../fuzzy", "../git", "../globs", "../outline", "../search", "../snippets", "../ui", "../watch", "../workspace", "../../cmd"}
+var sourceDirs = []string{"../app", "../docs", "../files", "../fuzzy", "../git", "../globs", "../outline", "../search", "../snippets", "../textenc", "../ui", "../watch", "../workspace", "../../cmd"}
 
 // TestCatalog：zh-CN.json 是代码里全部的中文文案（go test -run TestCatalog ./internal/i18n/ -update 重新收集）；
 // en.json 每条都有、没有多余的、占位符和中文一样（个数、顺序、种类），译文里没有中文。

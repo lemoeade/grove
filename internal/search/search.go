@@ -24,11 +24,11 @@ import (
 
 	"github.com/dlclark/regexp2/v2"
 
-	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/globs"
 	"github.com/lemoeade/grove/internal/i18n"
+	"github.com/lemoeade/grove/internal/textenc"
 )
 
 const (
@@ -104,7 +104,7 @@ type Match struct {
 	CR         int
 	Preview    string
 	PreviewCol int
-	Enc        docs.Encoding
+	Enc        textenc.Encoding
 }
 
 // BufLen 是这一处在编辑器缓冲区里的长度（\r\n 只算 \n）：打开时选中它。
@@ -280,10 +280,10 @@ func run(ctx context.Context, roots []Root, q Query) Result {
 }
 
 // readFile 读一个候选文件，返回要搜的文字和编码：比 limit 大、二进制、读不了（删了、是目录）的返回 false。
-// 合法的 UTF-8（带不带 BOM）、前 8000 字节没有 NUL 的原样给（enc 为空，不多拷）；别的照编辑器的规矩认编码（docs.Sniff）：
+// 合法的 UTF-8（带不带 BOM）、前 8000 字节没有 NUL 的原样给（enc 为空，不多拷）；别的照编辑器的规矩认编码（textenc.Sniff）：
 // 解成 UTF-8 的文字，认不出的（Unknown）给原来的字节（ASCII 还搜得到），二进制的跳过。
 // buf 在同一个 worker 里重复用，返回的切片下次调用前有效。
-func readFile(name string, buf *[]byte, limit int64) ([]byte, docs.Encoding, bool) {
+func readFile(name string, buf *[]byte, limit int64) ([]byte, textenc.Encoding, bool) {
 	f, err := os.Open(name)
 	if err != nil {
 		return nil, "", false
@@ -314,11 +314,11 @@ func readFile(name string, buf *[]byte, limit int64) ([]byte, docs.Encoding, boo
 		return b, "", true
 	}
 	// UTF-16 有 NUL，要在 IsBinary 之前认（Sniff 里先看 BOM 和奇偶位的 NUL）
-	text, enc := docs.Sniff(b)
+	text, enc := textenc.Sniff(b)
 	switch enc {
-	case docs.Binary:
+	case textenc.Binary:
 		return nil, enc, false
-	case docs.Unknown:
+	case textenc.Unknown:
 		return b, enc, true
 	}
 	// 只读地借用解出来的字符串，搜完就丢

@@ -18,8 +18,8 @@ import (
 // InlineObject 是段落里由调用方画的一块（行内公式）：和 mygo 的同一个类型，钩子两边共用。
 type InlineObject = markdown.InlineObject
 
-// Options 是 View 的选项。字段和 mygo 的 markdown.Options 一一对应（同一份钩子两边都能用，见 Mygo），
-// 只是代码块的钩子拿 gmd 自己的 CodeBlockView；另外多了 CSS、Image 和 Strings。
+// Options 是 View 的选项。字段照 mygo 的 markdown.Options 起名，只是代码块的钩子拿 gmd 自己的 CodeBlockView；
+// 另外多了 CSS、Image 和 Strings。
 type Options struct {
 	// Theme 是样子：nil 时用窗口主题的 markdown.DefaultTheme，没写的（零值）也从它取。
 	Theme *markdown.Theme
@@ -64,8 +64,6 @@ type Options struct {
 	Strings Strings
 
 	images sync.Map // url → *imageEntry（LoadImage 的缓存）
-	mygo   *markdown.Options
-	codes  map[string]bool // mygo.Code 是按哪几种语言建的
 }
 
 // Strings 是视图里写的字。
@@ -78,55 +76,4 @@ func (s *Strings) or(v, def string) string {
 		return v
 	}
 	return def
-}
-
-// Mygo 是同一份选项换成 mygo 的 markdown.Options（WORKBENCH_GMD=off 时 Grove 用 mygo 的视图）：每次调都把字段拷过去，
-// 代码块的钩子包一层（mygo 的 CodeBlockView 换成 gmd 的，DefaultCodeBlock 回到 mygo 的那个）。返回的指针一直是同一个，
-// mygo 的图片缓存在它里面。
-func (o *Options) Mygo() *markdown.Options {
-	if o.mygo == nil {
-		o.mygo = &markdown.Options{}
-	}
-	m := o.mygo
-	m.Theme, m.Extensions = o.Theme, o.Extensions
-	m.LinkMenu, m.OnLink, m.CodeLink, m.Preview, m.LoadImage = o.LinkMenu, o.OnLink, o.CodeLink, o.Preview, o.LoadImage
-	m.WrapCode, m.Math, m.InlineMath, m.HTML, m.Block, m.ShareSelection = o.WrapCode, o.Math, o.InlineMath, o.HTML, o.Block, o.ShareSelection
-	m.CodeBlock = nil
-	if o.CodeBlock != nil {
-		m.CodeBlock = func(c *wui.Context, b *markdown.CodeBlockView) {
-			if f := o.CodeBlock; f != nil {
-				f(c, foreign(b))
-			} else {
-				markdown.DefaultCodeBlock(c, b)
-			}
-		}
-	}
-	same := len(o.codes) == len(o.Code)
-	for k := range o.Code {
-		same = same && o.codes[k]
-	}
-	if !same {
-		o.codes = map[string]bool{}
-		m.Code = nil
-		for lang := range o.Code {
-			o.codes[lang] = true
-			if m.Code == nil {
-				m.Code = map[string]func(*wui.Context, *markdown.CodeBlockView){}
-			}
-			m.Code[lang] = func(c *wui.Context, b *markdown.CodeBlockView) {
-				if f := o.Code[lang]; f != nil {
-					f(c, foreign(b))
-				} else {
-					markdown.DefaultCodeBlock(c, b)
-				}
-			}
-		}
-	}
-	return m
-}
-
-// foreign 把 mygo 的代码块包成 gmd 的（Mygo 用）。
-func foreign(b *markdown.CodeBlockView) *CodeBlockView {
-	return &CodeBlockView{Language: b.Language, Info: b.Info, Open: b.Open, Index: b.Index, code: b.Code,
-		def: func(c *wui.Context) wui.Element { return markdown.DefaultCodeBlock(c, b) }}
 }

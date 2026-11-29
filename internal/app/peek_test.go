@@ -150,7 +150,7 @@ func TestPeekStage(t *testing.T) {
 		t.Fatalf("Diff 标签：%+v", dd)
 	}
 	wait("读 diff", func() bool { return dd.DiffSt != nil })
-	if i := HunkFromLine(dd.DiffSt, dd.HunkLine-1); i != 0 {
-		t.Errorf("该停在第 1 块：%d", i)
+	if hs, line := dd.DiffSt.Hunks(), dd.HunkLine-1; len(hs) == 0 || (hs[0].NewEnd <= line && hs[0].NewStart < line) {
+		t.Errorf("该停在第 1 块：第 %d 行，改动 %+v", line, hs)
 	}
 }

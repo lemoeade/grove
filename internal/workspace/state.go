@@ -254,7 +254,7 @@ type Tab struct {
 	Line    int        `json:"line,omitempty"`
 	Col     int        `json:"col,omitempty"`
 	Top     int        `json:"top,omitempty"`
-	Enc     string     `json:"enc,omitempty"` // 文件、历史版本手动选的编码（docs.Encoding，"" 为自动认），重开按它解
+	Enc     string     `json:"enc,omitempty"` // 文件、历史版本手动选的编码（textenc.Encoding，"" 为自动认），重开按它解
 	// 状态栏手动选的语言（docs.Doc.Lang）和缩进（docs.Doc.Indent），只文件标签记
 	Lang   string `json:"lang,omitempty"`
 	Indent string `json:"indent,omitempty"`

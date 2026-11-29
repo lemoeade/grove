@@ -28,7 +28,7 @@ var mdBody = &html.Node{Type: html.ElementNode, Data: "body", DataAtom: atom.Bod
 
 // mdHTML 画一个 HTML 块。解析结果留在外面那个 Column 上，源码不变不重新解析。
 func mdHTML(c *wui.Context, e *mdEnv, src string) {
-	if gmdOn && e.o != nil && gmd.WantsCSS(src, e.css) {
+	if e.o != nil && gmd.WantsCSS(src, e.css) {
 		// 带样式的 HTML（<style>、class、style= 里的底色、边框、grid……）：照 CSS 排，像 VS Code 的预览
 		box := e.o.HTMLView(c, src).AlignSelf(wui.Stretch)
 		mdAlign(box, e.align)

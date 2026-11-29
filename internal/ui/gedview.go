@@ -1,8 +1,6 @@
 package ui
 
 import (
-	"os"
-
 	wui "github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
@@ -14,15 +12,6 @@ import (
 	"github.com/lemoeade/grove/internal/outline"
 )
 
-// gedOn：Diff（并排、统一、就地编辑）用 Grove 自己画的（internal/ged），不用 mygo 的 editor.DiffView。
-// 默认开；WORKBENCH_GED=off 退回 mygo 的（对比、排查用）。
-var gedOn = os.Getenv("WORKBENCH_GED") != "off"
-
-// useGed 是这个 Diff 这一帧用不用 ged：开了、是文字的 Diff（和 docs.Doc.UsingGed 一样，只是那个还要建过 Ged）。
-func useGed(d *docs.Doc) bool {
-	return gedOn && d.DiffSt != nil
-}
-
 type gedKey struct{ d *docs.Doc }
 
 // gedText 是 ged.Diff.Set 的 key：两边的缓冲区和版本，一样就不重新对齐。
@@ -31,7 +20,7 @@ type gedText struct {
 	oldVer, newVer uint64
 }
 
-// gedDiff 建 ged 的并排 Diff：内容取 DiffSt 的两个缓冲区，颜色和 mygo 那个 Diff 一样（diffTint、diffAddedLine……）。
+// gedDiff 建 ged 的 Diff（并排、统一、就地编辑）：内容取 DiffSt 的两个缓冲区，颜色见 diffstyle.go。
 func gedDiff(a *app.App, c *wui.Context, d *docs.Doc) wui.Element {
 	st := d.DiffSt
 	if d.Ged == nil {
@@ -65,7 +54,7 @@ func gedDiff(a *app.App, c *wui.Context, d *docs.Doc) wui.Element {
 				stage, unstage, discard)
 		}
 	}
-	if st.LineSelection { // 点行号选行（行级暂存）：和 mygo 的 Diff 用同一份选中的行，底下那栏、暂存选中的行照旧
+	if st.LineSelection { // 点行号选行（行级暂存）：选中的行记在 DiffSt 里，底下那栏、暂存选中的行读它
 		s.Lines = func() (side, start, end int, ok bool) {
 			r, ok := st.SelectedLines()
 			return int(r.Side), r.Start, r.End, ok
@@ -75,7 +64,7 @@ func gedDiff(a *app.App, c *wui.Context, d *docs.Doc) wui.Element {
 		}
 		s.LineSel, s.LineMark = c.Theme().Accent.Alpha(0.2), c.Theme().Accent
 	}
-	s.FoldScope = func(old int) (mark, text string) { // 折叠条上写下面那处改动所在的函数，和 mygo 那个 Diff 的折叠条一样
+	s.FoldScope = func(old int) (mark, text string) { // 折叠条上写下面那处改动所在的函数
 		text, kind := scopeAt(d, old)
 		if text != "" && kind != outline.Heading { // 标题那行自己带着 #
 			mark = symbolGlyph(kind)
@@ -107,7 +96,7 @@ func gedDiff(a *app.App, c *wui.Context, d *docs.Doc) wui.Element {
 		}
 		s.StickyShadow = pick(c.Theme(), wui.RGBA(0, 0, 0, 0.12), wui.RGBA(0, 0, 0, 0.5)) // VS Code 的 scrollbar.shadow 那样
 	}
-	s.Wrap = a.WrapOf(d) // ⌥Z：diffLook 给 mygo 那个 Diff 的也是它
+	s.Wrap = a.WrapOf(d) // ⌥Z：按设置，只切这一个标签
 	s.FindBar = func(c *wui.Context, bar wui.Element) { gedFindBar(c, bar, g) }
 	s.Keys = func(ev wui.InputEvent) bool { return gedKeys(a, d, ev) }
 	owner := menuOwner{"ged", d.Where()}

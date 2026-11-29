@@ -14,6 +14,7 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 
 	"github.com/lemoeade/grove/internal/docs"
+	"github.com/lemoeade/grove/internal/langserver"
 	"github.com/lemoeade/grove/internal/lsp"
 	"github.com/lemoeade/grove/internal/lsp/lsptest"
 	"github.com/lemoeade/grove/internal/testutil"
@@ -35,7 +36,7 @@ func useFakeLSP(t *testing.T, cfg lsptest.Config, perRoot bool, names ...string)
 	t.Helper()
 	sp, clock := lsptest.NewSpawner(cfg), lsptest.NewClock()
 	if names == nil {
-		names = []string{lsp.Gopls}
+		names = []string{langserver.Gopls}
 	}
 	env := lsptest.Env(t, names...)
 	oldOpt, oldSpecs, oldTO := LSPOptions, lspSpecs, LSPTimeout
@@ -47,7 +48,7 @@ func useFakeLSP(t *testing.T, cfg lsptest.Config, perRoot bool, names ...string)
 		lspSpecs = func() []lsp.Spec {
 			ss := lsp.Specs()
 			for i := range ss {
-				if ss[i].Name == lsp.Gopls {
+				if ss[i].Name == langserver.Gopls {
 					ss[i].Folders = false
 				}
 			}
@@ -62,7 +63,7 @@ func useFakeLSP(t *testing.T, cfg lsptest.Config, perRoot bool, names ...string)
 func lspApp(t *testing.T, ws string) (*App, func(string, func() bool)) {
 	t.Helper()
 	a, wait := newTestApp(t, ws)
-	a.St.Settings.LangServers = map[string]workspace.LangServer{lsp.Gopls: {On: true}}
+	a.St.Settings.LangServers = map[string]workspace.LangServer{langserver.Gopls: {On: true}}
 	t.Cleanup(func() {
 		a.Close()
 		a.lspHub().stopAll(time.Second)
@@ -118,7 +119,7 @@ func lspProbs(a *App) []Problem {
 	list, _, _ := a.ProblemList()
 	var out []Problem
 	for _, q := range list {
-		if q.Source == lsp.Gopls {
+		if q.Source == langserver.Gopls {
 			out = append(out, q)
 		}
 	}
@@ -272,7 +273,7 @@ func TestLSPDefinitionFallback(t *testing.T) {
 		jumped(t, a, wait, d)
 		wait("记一次", func() bool { return len(a.Output) > 0 })
 		a.LSPStop("")
-		a.LSPRestart(lsp.Gopls) // 重启后又找不到：不再记
+		a.LSPRestart(langserver.Gopls) // 重启后又找不到：不再记
 		wait("又找不到", func() bool { a.SyncLSP(d); r := a.lsps.docs[d.Buf]; return r.srv.State() == lsp.Missing })
 		n := 0
 		for _, e := range a.Output {
@@ -340,7 +341,7 @@ func TestLSPHover(t *testing.T) {
 		t.Fatal("第一次应先发请求")
 	}
 	wait("悬停回来", func() bool { return got != nil })
-	if got.Code != "func helper()" || got.Source != lsp.Gopls || got.Loc != "" || d.Buf.String()[got.Start:got.End] != "helper" {
+	if got.Code != "func helper()" || got.Source != langserver.Gopls || got.Loc != "" || d.Buf.String()[got.Start:got.End] != "helper" {
 		t.Fatalf("悬停：%+v", got)
 	}
 	if h := a.LSPHover(d, off, nil); h == nil || h.Code != got.Code {
@@ -515,17 +516,17 @@ func TestLSPToggle(t *testing.T) {
 	a, wait := newTestApp(t, ws)
 	t.Cleanup(func() { a.Close(); a.lspHub().stopAll(time.Second) })
 	d := openSynced(t, a, wait, a.Repos[0], "a.go")
-	if a.LSPOn(lsp.Gopls) || Find("lsp.toggle.gopls").Checked(a) {
+	if a.LSPOn(langserver.Gopls) || Find("lsp.toggle.gopls").Checked(a) {
 		t.Fatal("默认关着")
 	}
 	a.Exec("lsp.toggle.gopls")
-	if !a.LSPOn(lsp.Gopls) || !Find("lsp.toggle.gopls").Checked(a) {
+	if !a.LSPOn(langserver.Gopls) || !Find("lsp.toggle.gopls").Checked(a) {
 		t.Fatal("命令面板里打开")
 	}
 	readyIn(t, a, wait, sp, d, d.Abs)
 	wait("有问题", func() bool { return len(lspProbs(a)) == 1 })
 	a.Exec("lsp.toggle.gopls")
-	if a.LSPOn(lsp.Gopls) || len(lspProbs(a)) != 0 || a.lsps.docs[d.Buf] != nil && a.lsps.docs[d.Buf].srv != nil {
+	if a.LSPOn(langserver.Gopls) || len(lspProbs(a)) != 0 || a.lsps.docs[d.Buf] != nil && a.lsps.docs[d.Buf].srv != nil {
 		t.Fatal("关掉应清掉问题和登记")
 	}
 	a.SyncLSP(d)

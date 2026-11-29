@@ -14,6 +14,7 @@ import (
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/ged"
 	"github.com/lemoeade/grove/internal/i18n"
+	"github.com/lemoeade/grove/internal/langserver"
 	"github.com/lemoeade/grove/internal/lsp"
 	"github.com/lemoeade/grove/internal/lsp/lsptest"
 	"github.com/lemoeade/grove/internal/outline"
@@ -116,7 +117,7 @@ func TestLSPCompletionMerge(t *testing.T) {
 			t.Errorf("%s 出现 %d 次：%q", l, n, ls)
 		}
 	}
-	if in, ok := a.CompletionInfo(d, itemNamed(t, got, "format")); !ok || in.Detail != "func(s string)" || in.Server != lsp.Gopls {
+	if in, ok := a.CompletionInfo(d, itemNamed(t, got, "format")); !ok || in.Detail != "func(s string)" || in.Server != langserver.Gopls {
 		t.Errorf("CompletionInfo：%+v %v", in, ok)
 	}
 	if _, ok := a.CompletionInfo(d, editor.Completion{Label: "nope"}); ok {
@@ -485,7 +486,7 @@ func TestLSPSignatureLifecycle(t *testing.T) {
 	wait("打 ( 自动开", sigOn)
 	in, _ := a.SignatureInfo(d)
 	if in.Label != "func add(a int, b int)" || in.Param != "a int" || in.ParamDoc != "param a int" || in.Doc != "doc for add" ||
-		in.Label[in.ParamStart:in.ParamEnd] != "a int" || in.Count != 1 || in.Server != lsp.Gopls {
+		in.Label[in.ParamStart:in.ParamEnd] != "a int" || in.Count != 1 || in.Server != langserver.Gopls {
 		t.Fatalf("签名：%+v", in)
 	}
 	typeIn(a, d, "1,")
@@ -603,7 +604,7 @@ func TestLSPSignatureDisabled(t *testing.T) {
 	})
 	t.Run("unsupported", func(t *testing.T) {
 		a, _, d, srv := featApp(t, lsptest.Config{Without: []string{"signatureHelpProvider"}}, sigSrc)
-		if why := a.SignatureWhy(d); why != i18n.Tf("%s 不支持签名帮助", lsp.Gopls) {
+		if why := a.SignatureWhy(d); why != i18n.Tf("%s 不支持签名帮助", langserver.Gopls) {
 			t.Errorf("不支持：%q", why)
 		}
 		cursorAt(t, d, "{\n\t\n}", 3)
@@ -825,7 +826,7 @@ func TestLSPReferences(t *testing.T) {
 	if it := a.Palette.Items[1]; it.Detail != "func Helper() {}" {
 		t.Errorf("没开的读磁盘：%q", it.Detail)
 	}
-	if a.Palette.Note != i18n.Tn("%d 处引用", 4)+" · "+lsp.Gopls {
+	if a.Palette.Note != i18n.Tn("%d 处引用", 4)+" · "+langserver.Gopls {
 		t.Errorf("提示：%q", a.Palette.Note)
 	}
 	if a.Search.Query.Text != "" {
@@ -842,7 +843,7 @@ func TestLSPReferences(t *testing.T) {
 	a.OpenFile(a.Repos[0], "main.go", true)
 	a.FindReferences(d, cursorAt(t, d, "Helper()", 2))
 	wait("按名字搜", func() bool { return a.Search.Query.Text == "Helper" && a.St.SidebarMode == "search" })
-	if !strings.Contains(a.Toast, lsp.Gopls) {
+	if !strings.Contains(a.Toast, langserver.Gopls) {
 		t.Errorf("退回按名字搜应提示：%q", a.Toast)
 	}
 	srv.SetFail(lsp.MethodReferences, false)

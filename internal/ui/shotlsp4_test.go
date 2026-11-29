@@ -9,6 +9,7 @@ import (
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/i18n"
+	"github.com/lemoeade/grove/internal/langserver"
 	"github.com/lemoeade/grove/internal/lsp"
 	"github.com/lemoeade/grove/internal/lsp/lsptest"
 	"github.com/lemoeade/grove/internal/testutil"
@@ -71,7 +72,7 @@ func shotLSPSettings(t *testing.T, dir, lang string, dark bool) {
 	}
 	alpha.Write("a.go", "package a\n")
 	alpha.Write("x.ts", "export const x = 1\n")
-	uiFakeLSP(t, lsptest.Config{}, lsp.Gopls, "zzls") // typescript-language-server 不在 PATH 里
+	uiFakeLSP(t, lsptest.Config{}, langserver.Gopls, "zzls") // typescript-language-server 不在 PATH 里
 	keepMem := app.LSPSampleMem
 	app.LSPSampleMem = func(pgids []int) map[int]app.LSPMem {
 		out := map[int]app.LSPMem{}
@@ -89,9 +90,9 @@ func shotLSPSettings(t *testing.T, dir, lang string, dark bool) {
 	lspShotLang(a, tt, lang)
 	lspLoaded(a, wait)
 	t.Cleanup(func() { a.LSPManager().StopAll(time.Second) })
-	a.St.Settings.LangServers = map[string]workspace.LangServer{lsp.Gopls: {On: true}, lsp.TSServer: {On: true}}
+	a.St.Settings.LangServers = map[string]workspace.LangServer{langserver.Gopls: {On: true}, langserver.TSServer: {On: true}}
 	a.SettingsChanged()
-	if err := a.LSPAddCustom(lsp.Custom{Name: "zz", Command: "zzls --stdio", Exts: []string{".zz", ".h"}}, true); err != nil {
+	if err := a.LSPAddCustom(langserver.Custom{Name: "zz", Command: "zzls --stdio", Exts: []string{".zz", ".h"}}, true); err != nil {
 		t.Fatal(err)
 	}
 	a.Toast = ""
@@ -107,7 +108,7 @@ func shotLSPSettings(t *testing.T, dir, lang string, dark bool) {
 	open(ra, "a.go")
 	wait("gopls 在跑、TypeScript 没找到、zz 三个进程", func() bool {
 		tt.Frame()
-		g, ts, zz := lspServerInfo(a, lsp.Gopls), lspServerInfo(a, lsp.TSServer), lspServerInfo(a, "zz")
+		g, ts, zz := lspServerInfo(a, langserver.Gopls), lspServerInfo(a, langserver.TSServer), lspServerInfo(a, "zz")
 		n := 0
 		for _, p := range zz.Procs {
 			if p.State == lsp.Ready {
@@ -131,13 +132,13 @@ func shotLSPSettings(t *testing.T, dir, lang string, dark bool) {
 		}
 		mustClick(t, st, label)
 	}
-	toggle(lsp.Gopls)
+	toggle(langserver.Gopls)
 	writeShot(t, st, dir, "lsp4-expanded-"+lang+"-"+theme+".png")
-	toggle(lsp.Gopls)
+	toggle(langserver.Gopls)
 	if dark {
 		return
 	}
-	for _, x := range []struct{ name, shot string }{{lsp.TSServer, "missing"}, {lsp.Clangd, "taken"}, {"zz", "custom"}} {
+	for _, x := range []struct{ name, shot string }{{langserver.TSServer, "missing"}, {langserver.Clangd, "taken"}, {"zz", "custom"}} {
 		toggle(x.name)
 		writeShot(t, st, dir, "lsp4-"+x.shot+"-"+lang+".png")
 		toggle(x.name)
@@ -151,7 +152,7 @@ func shotLSPSettings(t *testing.T, dir, lang string, dark bool) {
 	mustClick(t, st, i18n.Tf("%s的%s", who, i18n.T("命令")))
 	st.Type("zls --stdio")
 	mustClick(t, st, i18n.T("添加这个语言服务器"))
-	if !st.HasText(app.LSPCustomErrorText(lsp.ErrCustomNoExt)) {
+	if !st.HasText(app.LSPCustomErrorText(langserver.ErrCustomNoExt)) {
 		t.Fatalf("没有被拒的原因：%q", st.Texts())
 	}
 	writeShot(t, st, dir, "lsp4-add-error-"+lang+".png")
@@ -162,19 +163,19 @@ func shotLSPFailed(t *testing.T, dir, lang string) {
 	alpha, _, _, ws := testutil.ThreeRepos(t)
 	alpha.Write("a.go", "package a\n")
 	line := "flag provided but not defined: -rpc.tracee"
-	uiFakeLSP(t, lsptest.Config{Mode: lsptest.EarlyExit, ExitLine: line}, lsp.Gopls)
+	uiFakeLSP(t, lsptest.Config{Mode: lsptest.EarlyExit, ExitLine: line}, langserver.Gopls)
 	lspResetUI(t)
 	a, tt, wait := newUI(t, ws, termState(t, false))
 	lspShotLang(a, tt, lang)
 	lspLoaded(a, wait)
 	t.Cleanup(func() { a.LSPManager().StopAll(time.Second) })
-	a.St.Settings.LangServers = map[string]workspace.LangServer{lsp.Gopls: {On: true, Cmd: "gopls -rpc.tracee"}}
+	a.St.Settings.LangServers = map[string]workspace.LangServer{langserver.Gopls: {On: true, Cmd: "gopls -rpc.tracee"}}
 	a.SettingsChanged()
 	d := a.OpenFile(a.RepoFor(alpha.Root), "a.go", true)
 	wait("读好 a.go", func() bool { tt.Frame(); return uitest.Ready(d) })
-	wait("出错", func() bool { tt.Frame(); return lspServerInfo(a, lsp.Gopls).State == lsp.Failed })
+	wait("出错", func() bool { tt.Frame(); return lspServerInfo(a, langserver.Gopls).State == lsp.Failed })
 	st := lspShotTester(t, a, 560, false)
-	mustClick(t, st, i18n.Tf("展开 %s", lsp.Gopls))
+	mustClick(t, st, i18n.Tf("展开 %s", langserver.Gopls))
 	if !hasSub(st, line) {
 		t.Errorf("状态行没有 stderr 那一行：%q", st.Texts())
 	}
@@ -186,13 +187,13 @@ func shotLSPFailed(t *testing.T, dir, lang string) {
 func shotLSPRuff(t *testing.T, dir, lang string) {
 	alpha, _, _, ws := testutil.ThreeRepos(t)
 	alpha.Write("a.py", "import os\n\nx = 1  # BAD\n")
-	uiFakeLSP(t, lsptest.Config{UTF8: true}, lsp.TyServer, lsp.Ruff)
+	uiFakeLSP(t, lsptest.Config{UTF8: true}, langserver.TyServer, langserver.Ruff)
 	lspResetUI(t)
 	a, tt, wait := newUI(t, ws, termState(t, false))
 	lspShotLang(a, tt, lang)
 	lspLoaded(a, wait)
 	t.Cleanup(func() { a.LSPManager().StopAll(time.Second) })
-	a.St.Settings.LangServers = map[string]workspace.LangServer{lsp.TyServer: {On: true}, lsp.Ruff: {On: true}}
+	a.St.Settings.LangServers = map[string]workspace.LangServer{langserver.TyServer: {On: true}, langserver.Ruff: {On: true}}
 	a.SettingsChanged()
 	d := a.OpenFile(a.RepoFor(alpha.Root), "a.py", true)
 	wait("读好 a.py", func() bool { tt.Frame(); return uitest.Ready(d) })
@@ -206,6 +207,6 @@ func shotLSPRuff(t *testing.T, dir, lang string) {
 	tt.Frame()
 	writeShot(t, tt, dir, "lsp5-ty-ruff-"+lang+".png")
 	st := lspShotTester(t, a, 760, false)
-	mustClick(t, st, i18n.Tf("展开 %s", lsp.Ruff))
+	mustClick(t, st, i18n.Tf("展开 %s", langserver.Ruff))
 	writeShot(t, st, dir, "lsp5-ruff-settings-"+lang+".png")
 }

@@ -1,6 +1,8 @@
 package lsp
 
 import (
+	"github.com/lemoeade/grove/internal/langserver"
+
 	"context"
 	"errors"
 	"maps"
@@ -52,7 +54,7 @@ func TestRealRuff(t *testing.T) {
 		!slices.Equal(spec.Cmd, []string{"ruff", "server", "--untrusted-workspace"}) {
 		t.Fatalf("ruff 的内置 Spec 不对：%+v", spec)
 	}
-	if sp, ok := SpecForPath("x.py"); ok && sp.Name == Ruff {
+	if sp, ok := SpecForPath("x.py"); ok && sp.Name == langserver.Ruff {
 		t.Fatal("ruff 是附加的服务器，不该当 .py 的主服务器")
 	}
 
@@ -255,7 +257,7 @@ func TestRealRuff(t *testing.T) {
 // realRuffSpec 是内置的 ruff Spec（Specs 里那个）。
 func realRuffSpec(t *testing.T) Spec {
 	for _, sp := range Specs() {
-		if sp.Name == Ruff {
+		if sp.Name == langserver.Ruff {
 			return sp
 		}
 	}
@@ -383,7 +385,7 @@ func realRuffWithTy(t *testing.T, env []string, tmp string) {
 	defer m.StopAll(2 * time.Second)
 	m.SetSpecs([]Spec{ty, rf})
 	owner := new(int)
-	byServer := map[string]*realDiags{TyServer: {}, Ruff: {}}
+	byServer := map[string]*realDiags{langserver.TyServer: {}, langserver.Ruff: {}}
 	m.Subscribe(owner, Sub{Diagnostics: func(d Diagnostics) {
 		if r := byServer[d.Server]; r != nil {
 			r.put(d)
@@ -406,9 +408,9 @@ func realRuffWithTy(t *testing.T, env []string, tmp string) {
 		}
 		return out
 	}
-	realWait(t, "ty 和 ruff 都报了语法错误", 30*time.Second, func() bool { return len(syntax(TyServer)) > 0 && len(syntax(Ruff)) > 0 })
-	t.Logf("ty 的语法错误 %q；ruff 的 %q", syntax(TyServer), syntax(Ruff))
-	if !slices.Equal(syntax(TyServer), syntax(Ruff)) {
+	realWait(t, "ty 和 ruff 都报了语法错误", 30*time.Second, func() bool { return len(syntax(langserver.TyServer)) > 0 && len(syntax(langserver.Ruff)) > 0 })
+	t.Logf("ty 的语法错误 %q；ruff 的 %q", syntax(langserver.TyServer), syntax(langserver.Ruff))
+	if !slices.Equal(syntax(langserver.TyServer), syntax(langserver.Ruff)) {
 		t.Log("两个报的语法错误不完全一样了（看看还要不要给 ruff 关 showSyntaxErrors）")
 	}
 	var pids []int

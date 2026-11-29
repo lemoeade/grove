@@ -19,8 +19,8 @@ import (
 	"golang.org/x/text/encoding/traditionalchinese"
 	"golang.org/x/text/encoding/unicode"
 
-	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/textenc"
 )
 
 // 不是 UTF-8 的文件按编辑器认的编码解成文字再搜：位置是解码后的 UTF-8 字节，预览是合法的 UTF-8。
@@ -52,8 +52,8 @@ func TestSearchEncodings(t *testing.T) {
 	r.Write("ja.txt", encodeWith(t, japanese.ShiftJIS, "# "+jaLine+"\n"))
 	r.Write("ko.txt", encodeWith(t, korean.EUCKR, "# "+koLine+"\n"))
 	r.Write("tw.txt", encodeWith(t, traditionalchinese.Big5, "# "+twLine+"\n"))
-	r.Write("le.txt", string(docs.Encode("ascii\n中文 foo\n", docs.UTF16LE)))
-	r.Write("be.txt", string(docs.Encode("ascii\n中文 foo\n", docs.UTF16BE)))
+	r.Write("le.txt", string(textenc.Encode("ascii\n中文 foo\n", textenc.UTF16LE)))
+	r.Write("be.txt", string(textenc.Encode("ascii\n中文 foo\n", textenc.UTF16BE)))
 	r.Write("bare.txt", encodeWith(t, unicode.UTF16(unicode.LittleEndian, unicode.IgnoreBOM), "no bom here\nfoo 中文\n"))
 	r.Write("odd.txt", "x \x80\x80\xff foo\n")
 	r.Write("bom.txt", "\xef\xbb\xbf中文 foo\n")
@@ -71,7 +71,7 @@ func TestSearchEncodings(t *testing.T) {
 				t.Errorf("%s 的预览不合法：%q @%d", m.Path, m.Preview, m.PreviewCol)
 				continue
 			}
-			if m.Enc != docs.Unknown && m.Preview[m.PreviewCol:m.PreviewCol+m.Len] != text {
+			if m.Enc != textenc.Unknown && m.Preview[m.PreviewCol:m.PreviewCol+m.Len] != text {
 				t.Errorf("%s 预览里的匹配是 %q", m.Path, m.Preview[m.PreviewCol:m.PreviewCol+m.Len])
 			}
 			if _, dup := out[m.Path]; dup {
@@ -81,7 +81,7 @@ func TestSearchEncodings(t *testing.T) {
 		}
 		return out
 	}
-	check := func(ms map[string]Match, path string, line, col int, enc docs.Encoding) {
+	check := func(ms map[string]Match, path string, line, col int, enc textenc.Encoding) {
 		t.Helper()
 		m, ok := ms[path]
 		switch {
@@ -93,10 +93,10 @@ func TestSearchEncodings(t *testing.T) {
 	}
 
 	zh := find("中文")
-	check(zh, "gb.txt", 1, 0, docs.GB18030)
-	check(zh, "le.txt", 1, 0, docs.UTF16LE)
-	check(zh, "be.txt", 1, 0, docs.UTF16BE)
-	check(zh, "bare.txt", 1, len("foo "), docs.UTF16LENoBOM)
+	check(zh, "gb.txt", 1, 0, textenc.GB18030)
+	check(zh, "le.txt", 1, 0, textenc.UTF16LE)
+	check(zh, "be.txt", 1, 0, textenc.UTF16BE)
+	check(zh, "bare.txt", 1, len("foo "), textenc.UTF16LENoBOM)
 	check(zh, "bom.txt", 0, 0, "") // UTF-8 BOM 照旧：BOM 不算进列
 	if len(zh) != 5 {
 		t.Errorf("中文：%d 个文件", len(zh))
@@ -104,25 +104,25 @@ func TestSearchEncodings(t *testing.T) {
 
 	foo := find("foo")
 	// gb.txt 里字节上凑出来的那个 foo 不算，只有真的 foo：列是 UTF-8 字节
-	check(foo, "gb.txt", 1, len("中文"+fake+"oo 测试 "), docs.GB18030)
+	check(foo, "gb.txt", 1, len("中文"+fake+"oo 测试 "), textenc.GB18030)
 	if m := foo["gb.txt"]; m.Len != 3 || m.Preview != "中文"+fake+"oo 测试 foo" {
 		t.Errorf("gb.txt：%+v", m)
 	}
-	check(foo, "le.txt", 1, len("中文 "), docs.UTF16LE)
-	check(foo, "bare.txt", 1, 0, docs.UTF16LENoBOM)
+	check(foo, "le.txt", 1, len("中文 "), textenc.UTF16LE)
+	check(foo, "bare.txt", 1, 0, textenc.UTF16LENoBOM)
 	// 认不出的按原来的字节搜：ASCII 还搜得到，预览里的坏字节换成 U+FFFD
-	check(foo, "odd.txt", 0, len("x \x80\x80\xff "), docs.Unknown)
+	check(foo, "odd.txt", 0, len("x \x80\x80\xff "), textenc.Unknown)
 	if m := foo["odd.txt"]; m.Preview != "x � foo" || m.Preview[m.PreviewCol:] != "foo" {
 		t.Errorf("odd.txt 预览 %q @%d", m.Preview, m.PreviewCol)
 	}
 
 	// 日文、韩文、繁体：各一个全角字
-	check(find("読"), "ja.txt", 0, len("# 設定ファイルの"), docs.ShiftJIS)
+	check(find("読"), "ja.txt", 0, len("# 設定ファイルの"), textenc.ShiftJIS)
 	if ms := find("법"); len(ms) != 0 { // 没有这个字
 		t.Errorf("법 搜到了 %v", ms)
 	}
-	check(find("반"), "ko.txt", 0, strings.Index("# "+koLine, "반"), docs.EUCKR)
-	check(find("讀"), "tw.txt", 0, len("# 設定檔"), docs.Big5)
+	check(find("반"), "ko.txt", 0, strings.Index("# "+koLine, "반"), textenc.EUCKR)
+	check(find("讀"), "tw.txt", 0, len("# 設定檔"), textenc.Big5)
 }
 
 func TestValidPreview(t *testing.T) {

@@ -14,6 +14,7 @@ import (
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
+	"github.com/lemoeade/grove/internal/textenc"
 )
 
 // 这个文件是主区的标签：文件、只读的历史版本、Diff。读文件、版本和 diff 都在后台；
@@ -28,8 +29,8 @@ type closedDoc struct {
 	rel  string
 	abs  string
 	ch   git.Change
-	enc  docs.Encoding // 手动选的编码（Doc.ForcedEnc）
-	lang string        // 手动选的语言和缩进（Doc.Lang / Doc.Indent）
+	enc  textenc.Encoding // 手动选的编码（Doc.ForcedEnc）
+	lang string           // 手动选的语言和缩进（Doc.Lang / Doc.Indent）
 	ind  string
 }
 
@@ -517,7 +518,7 @@ func (a *App) ConvertUTF8(d *docs.Doc) {
 
 // ReopenWithEncoding 是编码菜单和只读条"换编码…"里选的：按 enc（"" 为自动认）重读文件或历史版本，会话里记着；
 // 改了没存的先问。后台建新的缓冲区换上，光标、滚动留着。
-func (a *App) ReopenWithEncoding(d *docs.Doc, enc docs.Encoding) {
+func (a *App) ReopenWithEncoding(d *docs.Doc, enc textenc.Encoding) {
 	if d == nil || d.Kind != docs.File && d.Kind != docs.Version {
 		return
 	}
@@ -538,7 +539,7 @@ func (a *App) ReopenWithEncoding(d *docs.Doc, enc docs.Encoding) {
 }
 
 // reopenAs 让刚重开的标签（会话、⇧⌘T）按上次手动选的编码读：""、不认识的、已经是它的不管。
-func (a *App) reopenAs(d *docs.Doc, enc docs.Encoding) {
+func (a *App) reopenAs(d *docs.Doc, enc textenc.Encoding) {
 	if d == nil || enc == "" || enc.Family() != enc || d.ForcedEnc == enc || d.Modified() || d.Kind != docs.File && d.Kind != docs.Version {
 		return
 	}

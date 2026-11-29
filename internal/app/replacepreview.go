@@ -10,6 +10,7 @@ import (
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/search"
+	"github.com/lemoeade/grove/internal/textenc"
 )
 
 // 替换预览：替换之前，把一个文件按当前的搜索结果和替换词换好的样子和现在的文字放进一个只读的 diff 标签
@@ -113,8 +114,8 @@ func (a *App) textNow(root, rel string) ([]byte, error) {
 	if err != nil {
 		return nil, errors.New(i18n.Tf("读取失败：%s", err.Error()))
 	}
-	text, enc, _ := docs.Decode(raw)
-	if enc == docs.Binary {
+	text, enc, _ := textenc.Decode(raw)
+	if enc == textenc.Binary {
 		return nil, errors.New(i18n.T("二进制文件，不显示 diff"))
 	}
 	return []byte(text), nil

@@ -17,7 +17,6 @@ import (
 // 在 Diff 标签里是全文 diff。
 func TestFindReplaceGoToLine(t *testing.T) {
 	gedEditor(t, false) // 测的是 mygo 编辑器自己的东西（FindBar、LineTop / ScrollY、TextBackgrounds、它画的粘性滚动）
-	mygoDiff(t)
 	_, ws := testutil.TempRepo(t)
 	a, tt, wait := newUI(t, ws, "")
 	r := a.Repos[0]
@@ -138,8 +137,11 @@ func TestFindReplaceGoToLine(t *testing.T) {
 	if tt.HasText("全部替换") {
 		t.Fatal("Diff 标签里 ⌥⌘F 不该开替换")
 	}
-	// 没有编辑器的标签上查找类命令不能用
-	if a.CanRun(app.Find("edit.find")) {
-		t.Error("Diff 标签上查找应不能用")
+	// Diff 标签里查找走 ged 自己的查找条；只读的 diff 不能替换
+	if !a.CanRun(app.Find("edit.find")) {
+		t.Error("Diff 标签上应能查找")
+	}
+	if a.CanRun(app.Find("edit.replace")) {
+		t.Error("只读的 Diff 标签上不该能替换")
 	}
 }

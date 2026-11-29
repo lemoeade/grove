@@ -1,6 +1,8 @@
 package lsp
 
 import (
+	"github.com/lemoeade/grove/internal/langserver"
+
 	"context"
 	"errors"
 	"os"
@@ -35,11 +37,11 @@ func TestRealClangd(t *testing.T) {
 	}
 
 	spec, ok := SpecFor("C")
-	if !ok || spec.Name != Clangd || spec.Folders || !slices.Equal(spec.EditCommands, []string{"clangd.applyTweak"}) ||
+	if !ok || spec.Name != langserver.Clangd || spec.Folders || !slices.Equal(spec.EditCommands, []string{"clangd.applyTweak"}) ||
 		!slices.Contains(spec.Cmd, "--background-index=false") || slices.ContainsFunc(spec.Cmd, func(a string) bool { return strings.HasPrefix(a, "--query-driver") }) {
 		t.Fatalf("clangd 的内置 Spec 不对：%+v", spec)
 	}
-	if sp, _ := SpecForPath("x.mm"); sp.Name != Clangd || sp.LanguageID("x.mm") != "objective-cpp" {
+	if sp, _ := SpecForPath("x.mm"); sp.Name != langserver.Clangd || sp.LanguageID("x.mm") != "objective-cpp" {
 		t.Errorf(".mm 归 %q（%q）", sp.Name, sp.LanguageID("x.mm"))
 	}
 

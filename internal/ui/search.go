@@ -9,9 +9,9 @@ import (
 	wui "github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/app"
-	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/search"
+	"github.com/lemoeade/grove/internal/textenc"
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
@@ -599,7 +599,7 @@ func searchRow(a *app.App, row wui.ListRow, sr app.SearchRow, do func(func())) {
 			if dir := path.Dir(m.Path); dir != "." {
 				where += " · " + dir
 			}
-			if m.Enc != "" && m.Enc != docs.UTF8BOM { // 不是 UTF-8、按认出的编码解了再搜的
+			if m.Enc != "" && m.Enc != textenc.UTF8BOM { // 不是 UTF-8、按认出的编码解了再搜的
 				where += " · " + m.Enc.Label()
 			}
 			wui.Text(c, where).FontSize(sideSub).TextColor(muted).SingleLine().Ellipsis("…").MinWidth(0).Shrink(2)

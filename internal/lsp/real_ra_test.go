@@ -1,6 +1,8 @@
 package lsp
 
 import (
+	"github.com/lemoeade/grove/internal/langserver"
+
 	"context"
 	"errors"
 	"os"
@@ -43,7 +45,7 @@ func TestRealRustAnalyzer(t *testing.T) {
 	stamps := realStamps(realHome)
 
 	spec, ok := SpecFor("Rust")
-	if !ok || spec.Name != RustAnalyzer || !spec.Folders || len(spec.EditCommands) != 0 {
+	if !ok || spec.Name != langserver.RustAnalyzer || !spec.Folders || len(spec.EditCommands) != 0 {
 		t.Fatalf("rust-analyzer 的内置 Spec 不对：%+v", spec)
 	}
 	t.Logf("rust-analyzer：%s", raPath)

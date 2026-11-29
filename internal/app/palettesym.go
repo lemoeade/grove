@@ -9,6 +9,7 @@ import (
 	"github.com/lemoeade/grove/internal/fuzzy"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/outline"
+	"github.com/lemoeade/grove/internal/textenc"
 )
 
 // 这个文件是快速打开里的"名字@符号"：文件按名字打分取第一名（Sublime 的做法），第一行是那个文件，
@@ -42,8 +43,8 @@ func parseOutline(abs, rel string) *outline.Tree {
 	if err != nil || len(data) > outline.MaxBytes {
 		return nil
 	}
-	text, enc, _ := docs.Decode(data)
-	if enc == docs.Binary {
+	text, enc, _ := textenc.Decode(data)
+	if enc == textenc.Binary {
 		return nil
 	}
 	return outline.Build(outline.Parse(rel, text))

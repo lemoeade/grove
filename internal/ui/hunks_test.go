@@ -4,12 +4,15 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	wui "github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/app"
+	"github.com/lemoeade/grove/internal/docs"
+	"github.com/lemoeade/grove/internal/ged"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/testutil"
 	"github.com/lemoeade/grove/internal/uitest"
@@ -18,7 +21,6 @@ import (
 // 临时仓库上走一遍 Diff 里的块级操作：J / K 跳改动，光标所在那块的"暂存这一块"只暂存它、
 // 已暂存的 diff 里"取消暂存这一块"、确认后"丢弃这一块"，⌥J / ⌥K 跳到下一个 / 上一个改动的文件。
 func TestHunkOps(t *testing.T) {
-	mygoDiff(t)
 	repo := testutil.NewRepo(t, "hunks")
 	lines := testutil.DemoLines()
 	repo.Write("h.txt", strings.Join(lines, "\n")+"\n")
@@ -43,18 +45,18 @@ func TestHunkOps(t *testing.T) {
 	}
 
 	// 点进新的一侧，J / K 在两块之间跳
-	focusNewSide(t, tt)
-	d.DiffSt.GoToHunk(0)
+	focusNewSide(t, tt, d)
+	d.Ged.GoToHunk(0)
 	tt.Frame()
 	tt.Key(0, wui.KeyJ)
 	tt.Frame()
-	if i, in := d.DiffSt.CurrentHunk(); i != 1 || !in {
+	if i, in := d.Ged.Current(); i != 1 || !in {
 		t.Fatalf("J 后应在第 2 块: %d %v", i, in)
 	}
 
 	tt.Key(0, wui.KeyK)
 	tt.Frame()
-	if i, _ := d.DiffSt.CurrentHunk(); i != 0 {
+	if i, _ := d.Ged.Current(); i != 0 {
 		t.Fatalf("K 后应回第 1 块: %d", i)
 	}
 	if got := d.DiffSt.New.String(); strings.Contains(got, "j") || strings.Contains(got, "k") {
@@ -82,8 +84,8 @@ func TestHunkOps(t *testing.T) {
 	a.OpenDiff(r, git.Change{Kind: git.Staged, Code: 'M', Path: "h.txt"}, true)
 	wait("已暂存的 diff", func() bool { d := diffDoc(a, ""); return d != nil && d.Change.Kind == git.Staged })
 	d = diffDoc(a, "")
-	focusNewSide(t, tt)
-	d.DiffSt.GoToHunk(0)
+	focusNewSide(t, tt, d)
+	d.Ged.GoToHunk(0)
 	tt.Frame()
 	if shows(tt, "暂存这一块") || shows(tt, "丢弃这一块") {
 		t.Error("已暂存的 diff 不该有暂存 / 丢弃这一块")
@@ -101,8 +103,8 @@ func TestHunkOps(t *testing.T) {
 		return d != nil && d.Change.Kind == git.Unstaged && len(d.DiffSt.Hunks()) == 2
 	})
 	d = diffDoc(a, "")
-	focusNewSide(t, tt)
-	d.DiffSt.GoToHunk(1)
+	focusNewSide(t, tt, d)
+	d.Ged.GoToHunk(1)
 	tt.Frame()
 	mustClick(t, tt, "丢弃这一块")
 	if a.Confirm == nil || !tt.HasText("丢弃 h.txt 里的这一块改动？") {
@@ -113,8 +115,8 @@ func TestHunkOps(t *testing.T) {
 	if !strings.Contains(string(data), "第 30 行（改过）") {
 		t.Fatal("取消后文件不该变")
 	}
-	focusNewSide(t, tt) // 确认框拿走了键盘，指针也在它的按钮上
-	d.DiffSt.GoToHunk(1)
+	focusNewSide(t, tt, d) // 确认框拿走了键盘，指针也在它的按钮上
+	d.Ged.GoToHunk(1)
 	tt.Frame()
 	mustClick(t, tt, "丢弃这一块")
 	mustClick(t, tt, "丢弃")
@@ -144,15 +146,20 @@ func TestHunkOps(t *testing.T) {
 	}
 }
 
-// focusNewSide 点进 Diff 新的一侧的第一行（中间可能是"展开 n 行未修改"的条），再把指针移开，
+// focusNewSide 点进 Diff 新的一侧第一个不是折叠条的行（折叠条点了会展开），再把指针移开，
 // 让块按钮跟着光标而不是指针。
-func focusNewSide(t *testing.T, tt *wui.Tester) {
+func focusNewSide(t *testing.T, tt *wui.Tester, d *docs.Doc) {
 	t.Helper()
-	box, ok := tt.Find("新文本")
-	if !ok {
-		t.Fatalf("没有新的一侧: %q", tt.Texts())
+	g := d.Ged
+	if g == nil {
+		t.Fatalf("diff 还没画出来: %q", tt.Texts())
 	}
-	tt.ClickAt(box.X+box.W/2, box.Y+8)
+	i := slices.IndexFunc(g.Rows(), func(r ged.Row) bool { return r.Kind != ged.Fold })
+	if i < 0 {
+		t.Fatalf("diff 里只有折叠条")
+	}
+	box := g.Bounds()
+	tt.ClickAt(g.LineX(1)+1, box.Y+g.RowTop(i)+0.5*g.RowHeight()-g.ScrollY)
 	tt.Move(4, box.Y+box.H-4)
 	tt.Frame()
 }
@@ -166,7 +173,6 @@ func shows(tt *wui.Tester, s string) bool {
 // 全文 diff 打开就停在第一处改动（原来停在文件顶上，300 行的文件看不到改动），
 // 局部 / 全文来回切时光标所在那块留在视图里。
 func TestDiffFirstHunk(t *testing.T) {
-	mygoDiff(t)
 	repo := testutil.NewRepo(t, "firsthunk")
 	lines := make([]string, 300)
 	for i := range lines {
@@ -189,10 +195,10 @@ func TestDiffFirstHunk(t *testing.T) {
 	d := diffDoc(a, "")
 	check := func(what string, hunk int) {
 		t.Helper()
-		if i, in := d.DiffSt.CurrentHunk(); i != hunk || !in {
+		if i, in := d.Ged.Current(); i != hunk || !in {
 			t.Errorf("%s：光标应在第 %d 块，在 %d（inside=%v）", what, hunk+1, i+1, in)
 		}
-		if y, ok := changedRow(tt); !ok || y > 0.6 {
+		if y, ok := changedRow(d); !ok || y > 0.6 {
 			t.Errorf("%s：改动的那行应在视图的上半部分，在 %.2f（ok=%v）", what, y, ok)
 		}
 	}
@@ -200,27 +206,22 @@ func TestDiffFirstHunk(t *testing.T) {
 	a.ToggleScope()
 	tt.Frame()
 	check("切到局部", 0)
-	d.DiffSt.GoToHunk(1)
+	d.Ged.GoToHunk(1)
 	tt.Frame()
 	a.ToggleScope()
 	tt.Frame()
 	check("在第 2 块切回全文", 1)
 }
 
-// changedRow 是 Diff 新的一侧第一条新增行（绿底）的上沿在视图里的位置（0 顶、1 底），没有就是 false。
-func changedRow(tt *wui.Tester) (float32, bool) {
-	box, ok := tt.Find("新文本")
-	if !ok || box.H <= 0 {
+// changedRow 是 Diff 里第一条改了的行的上沿在视图里的位置（0 顶、1 底），ged 还没画出来或没有改动就是 false。
+func changedRow(d *docs.Doc) (float32, bool) {
+	g := d.Ged
+	if g == nil || g.Bounds().H <= 0 {
 		return 0, false
 	}
-	img := tt.Image()
-	scale := float32(img.Bounds().Dx()) / 1440 // newUI 的窗口宽
-	x := int((box.X + box.W - 30) * scale)
-	for y := int(box.Y * scale); y < int((box.Y+box.H)*scale); y++ {
-		// 绿底是 VS Code 的 #9bb95533 叠在白底上（约 235, 241, 221）：G 比 R 略大、比 B 大得多
-		if c := img.RGBAAt(x, y); int(c.G) > int(c.R)+3 && int(c.G) > int(c.B)+10 {
-			return (float32(y)/scale - box.Y) / box.H, true
-		}
+	i := slices.IndexFunc(g.Rows(), func(r ged.Row) bool { return r.Kind != ged.Same && r.Kind != ged.Fold })
+	if i < 0 {
+		return 0, false
 	}
-	return 0, false
+	return (g.RowTop(i) - g.ScrollY) / g.Bounds().H, true
 }

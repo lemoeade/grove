@@ -14,6 +14,7 @@ import (
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/search"
+	"github.com/lemoeade/grove/internal/textenc"
 )
 
 // 这个文件是搜索页的替换（⇧⌘H）：结果的预览里画出换成什么，可以排除某几处，逐处 / 逐个文件 / 全部替换。
@@ -116,11 +117,11 @@ type replaced struct {
 	keep        bool           // 没读到内容（只读、出错）：结果列表里照旧
 	dirty       bool           // 只改了编辑器里的缓冲区（本来就改过没存）
 	readonly    bool
-	enc         docs.Encoding // readonly 是因为编码（只读的编码、编不回原样的老编码）：报告里说是哪种
-	lossy       bool          // enc 是编不回原样（Doc.Lossy）
-	wrote       bool          // 写了磁盘
-	buf         bool          // 改的是编辑器的缓冲区（撤销是编辑器里的 ⌘Z）
-	undo        *undoFile     // 没开着、直接写了盘：撤销上次替换按它写回
+	enc         textenc.Encoding // readonly 是因为编码（只读的编码、编不回原样的老编码）：报告里说是哪种
+	lossy       bool             // enc 是编不回原样（Doc.Lossy）
+	wrote       bool             // 写了磁盘
+	buf         bool             // 改的是编辑器的缓冲区（撤销是编辑器里的 ⌘Z）
+	undo        *undoFile        // 没开着、直接写了盘：撤销上次替换按它写回
 	err         error
 }
 
@@ -190,8 +191,8 @@ func (a *App) replaceIn(root, rel string, ms []search.Match) replaced {
 			res.enc, res.lossy = d.Enc, d.Lossy
 		}
 		return res
-	case d != nil && docs.Unencodable(s.Replace, d.Enc) > 0:
-		res.keep, res.err = true, errors.New(i18n.Tn("替换成的文字有 %d 个字 %s 写不了", docs.Unencodable(s.Replace, d.Enc), d.Enc.Label()))
+	case d != nil && textenc.Unencodable(s.Replace, d.Enc) > 0:
+		res.keep, res.err = true, errors.New(i18n.Tn("替换成的文字有 %d 个字 %s 写不了", textenc.Unencodable(s.Replace, d.Enc), d.Enc.Label()))
 		return res
 	case d != nil && (d.Modified() || !d.NeedsOverwrite()):
 		// 编辑器里的就是最新的：改缓冲区（一步撤销）；本来没改过的顺手存盘（Write 按 d.Enc 编回），改过没存的只改不存
@@ -225,8 +226,8 @@ func (a *App) replaceIn(root, rel string, ms []search.Match) replaced {
 			return res
 		}
 		// 和打开时一样认编码（老编码编回去比对过）：在解出来的文字上换，按原来的编码写回（BOM 补回）；写不回的编码不动
-		text, enc, editable := docs.Decode(raw)
-		if enc == docs.Binary {
+		text, enc, editable := textenc.Decode(raw)
+		if enc == textenc.Binary {
 			res.stale = len(ms)
 			return res
 		}
@@ -234,7 +235,7 @@ func (a *App) replaceIn(root, rel string, ms []search.Match) replaced {
 			res.keep, res.readonly, res.enc, res.lossy = true, true, enc, enc.Writable() // 能写的编码还不能编辑 = 编不回原样
 			return res
 		}
-		if n := docs.Unencodable(s.Replace, enc); n > 0 {
+		if n := textenc.Unencodable(s.Replace, enc); n > 0 {
 			res.keep, res.err = true, errors.New(i18n.Tn("替换成的文字有 %d 个字 %s 写不了", n, enc.Label()))
 			return res
 		}
@@ -242,7 +243,7 @@ func (a *App) replaceIn(root, rel string, ms []search.Match) replaced {
 		edits, res.stale = s.matcher.Plan(data, ms, s.Replace)
 		if len(edits) > 0 {
 			out = search.Apply(data, edits)
-			b := docs.Encode(string(out), enc)
+			b := textenc.Encode(string(out), enc)
 			if b == nil {
 				res.keep, res.err = true, errors.New(i18n.Tf("编不回 %s", enc.Label()))
 				return res

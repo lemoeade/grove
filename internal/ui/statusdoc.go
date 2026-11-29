@@ -13,6 +13,7 @@ import (
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/highlight"
 	"github.com/lemoeade/grove/internal/i18n"
+	"github.com/lemoeade/grove/internal/textenc"
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
@@ -155,7 +156,7 @@ func encodingMenu(a *app.App, m menu, d *docs.Doc) {
 func encodingChoices(a *app.App, m menu, d *docs.Doc) {
 	m.Item(i18n.T("用别的编码重新打开")).Disabled(true)
 	cur := d.Enc.Family()
-	for i, g := range docs.ChoiceGroups {
+	for i, g := range textenc.ChoiceGroups {
 		if i > 0 {
 			m.Separator()
 		}

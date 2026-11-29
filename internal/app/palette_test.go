@@ -12,9 +12,9 @@ import (
 
 	"github.com/egoist/mygo/ui/editor"
 
-	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/outline"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/textenc"
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
@@ -456,7 +456,7 @@ func TestMeasureFileSymbols(t *testing.T) {
 	for range 7 {
 		start := time.Now()
 		data, _ := os.ReadFile(abs)
-		text, _, _ := docs.Decode(data)
+		text, _, _ := textenc.Decode(data)
 		tree := outline.Build(outline.Parse("big.go", text))
 		bg = append(bg, time.Since(start))
 		syms = len(tree.Flat)

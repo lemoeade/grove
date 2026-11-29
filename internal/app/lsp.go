@@ -20,8 +20,10 @@ import (
 
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/i18n"
+	"github.com/lemoeade/grove/internal/langserver"
 	"github.com/lemoeade/grove/internal/lsp"
 	"github.com/lemoeade/grove/internal/outline"
+	"github.com/lemoeade/grove/internal/textenc"
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
@@ -108,7 +110,7 @@ func lspSpecSet(m map[string]workspace.LangServer) []lsp.Spec {
 		}
 		out = append(out, sp)
 	}
-	var cs []lsp.Custom
+	var cs []langserver.Custom
 	for _, name := range slices.Sorted(maps.Keys(m)) {
 		if e := m[name]; e.On && workspace.IsCustomServer(name, e) {
 			cs = append(cs, e.Custom(name))
@@ -117,9 +119,9 @@ func lspSpecSet(m map[string]workspace.LangServer) []lsp.Spec {
 	customs, _ := lsp.CustomSpecs(cs)
 	out = append(out, customs...)
 	// ty 是 .py 的主服务器时 ruff 不报语法错误：两个都报，范围和信息一字不差（ty 0.0.112 + ruff 0.17.6 实测）
-	if by, ok := lsp.Resolve(out, "x.py"); ok && by.Name == lsp.TyServer && !by.Custom {
+	if by, ok := lsp.Resolve(out, "x.py"); ok && by.Name == langserver.TyServer && !by.Custom {
 		for i, sp := range out {
-			if sp.Name == lsp.Ruff && sp.Extra {
+			if sp.Name == langserver.Ruff && sp.Extra {
 				out[i] = lsp.RuffNoSyntaxErrors(sp)
 			}
 		}
@@ -327,7 +329,7 @@ func lspEligible(d *docs.Doc) bool {
 	if d == nil || d.Kind != docs.File || d.Buf == nil || d.Loading || d.Abs == "" || d.Big || d.Hex || d.Lossy || d.Broken || d.Snapshot != 0 {
 		return false
 	}
-	if d.Enc.Family() != docs.UTF8 || !d.Editable() && !d.Locked {
+	if d.Enc.Family() != textenc.UTF8 || !d.Editable() && !d.Locked {
 		return false
 	}
 	return d.Buf.Len() <= lspMaxBytes

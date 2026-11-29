@@ -70,14 +70,6 @@ func whyItem(m menu, label, why string) menuItem {
 	return m.Item(label).Why(why)
 }
 
-// whySub 是 whyItem 的子菜单版：why 不空时子菜单灰着、打不开。
-func whySub(m menu, label, why string, build func(menu)) menuItem {
-	if _, ok := m.(wuiMenu); ok {
-		label = withWhy(label, why)
-	}
-	return m.Submenu(label, build).Why(why)
-}
-
 // 菜单的样子：字号 13，快捷键、子菜单箭头淡色右对齐；悬停是淡淡的一层填充（字色不变），不是实心的强调色块。
 const (
 	gmenuRadius  = 8

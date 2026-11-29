@@ -20,16 +20,10 @@ type CodeBlockView struct {
 	Index int
 
 	st *viewState
-	// code 和 def 是 mygo 的视图给的（Options.Mygo）：Code 和 DefaultCodeBlock 转给它。
-	code func() string
-	def  func(c *ui.Context) ui.Element
 }
 
 // Code returns the block's code, its lines ending with newlines.
 func (b *CodeBlockView) Code() string {
-	if b.code != nil {
-		return b.code()
-	}
 	return b.st.doc.Lines(b.Index)
 }
 
@@ -92,9 +86,6 @@ func (st *viewState) codeBlock(c *ui.Context, i int) ui.Element {
 // DefaultCodeBlock builds a code block as views do without hooks: a box
 // with the language and a copy button above the highlighted code.
 func DefaultCodeBlock(c *ui.Context, b *CodeBlockView) ui.Element {
-	if b.def != nil {
-		return b.def(c)
-	}
 	th := &b.st.th
 	tx := &b.st.o.Strings
 	box := ui.Column(c).Direction(ui.LeftToRight).Background(th.CodeBlockBackground).Border(1, th.CodeBlockBorder).Radius(th.CodeBlockRadius).AlignSelf(ui.Stretch).Clip()

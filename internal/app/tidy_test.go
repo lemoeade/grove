@@ -9,8 +9,8 @@ import (
 
 	"golang.org/x/text/encoding/traditionalchinese"
 
-	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/textenc"
 )
 
 // 保存时整理：去行尾空白（光标所在的行、Markdown 的两空格硬换行不动）、补末尾换行（CRLF 的文件补 CRLF），
@@ -54,8 +54,8 @@ func TestTidy(t *testing.T) {
 	}
 
 	// 只读的（这里是编不回原样的 Big5，太短自己认成 GB18030，手动换成 Big5）不动
-	a.ReopenWithEncoding(gb, docs.Big5)
-	wait("按 Big5 重读", func() bool { return !gb.Loading && gb.Enc == docs.Big5 })
+	a.ReopenWithEncoding(gb, textenc.Big5)
+	wait("按 Big5 重读", func() bool { return !gb.Loading && gb.Enc == textenc.Big5 })
 	before := gb.Buf.String()
 	if n := a.TidyDoc(gb); n != 0 || gb.Buf.String() != before || !strings.HasPrefix(before, "中文  \n") || gb.Editable() {
 		t.Fatalf("只读的被整理了：%d %q", n, gb.Buf.String())

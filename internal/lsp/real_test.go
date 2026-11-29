@@ -1,6 +1,8 @@
 package lsp
 
 import (
+	"github.com/lemoeade/grove/internal/langserver"
+
 	"context"
 	"errors"
 	"go/format"
@@ -156,7 +158,7 @@ func TestRealGopls(t *testing.T) {
 	var st Status
 	realWait(t, "gopls 就绪", 60*time.Second, func() bool {
 		for _, x := range m.Status() {
-			if x.Name == Gopls {
+			if x.Name == langserver.Gopls {
 				st = x
 			}
 		}

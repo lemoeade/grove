@@ -81,18 +81,6 @@ func nearRGBA(a, b color.RGBA) bool {
 	return d(a.R, b.R) && d(a.G, b.G) && d(a.B, b.B)
 }
 
-// commitHash 是仓库 r 里标题为 subject 的提交（读到的历史里没有就失败）。
-func commitHash(t *testing.T, r *app.Repo, subject string) string {
-	t.Helper()
-	for _, c := range r.Hist.Commits {
-		if c.Subject == subject {
-			return c.Short
-		}
-	}
-	t.Fatalf("%s 的历史里没有 %q", r.Name, subject)
-	return ""
-}
-
 // allCommits 是"所有仓库"视图里提交行的标题，按显示顺序。
 func allCommits(a *app.App) []string {
 	var out []string

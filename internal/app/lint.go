@@ -17,6 +17,7 @@ import (
 
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/i18n"
+	"github.com/lemoeade/grove/internal/langserver"
 	"github.com/lemoeade/grove/internal/lsp"
 )
 
@@ -258,7 +259,7 @@ func (a *App) lint(d *docs.Doc, manual bool) {
 
 // lspLints 是哪个附加的语言服务器和哪种语言的内置默认检查命令管同一件事（ruff server 和 ruff check 报的是同一批）：
 // 它接上了一个文件，这个文件就不再跑那条默认命令，免得一个问题报两遍。设置里另填了检查命令的照跑。
-var lspLints = map[string]string{lsp.Ruff: "Python"}
+var lspLints = map[string]string{langserver.Ruff: "Python"}
 
 // lintByLSP 是 d 的内置默认检查交给了哪个接上的语言服务器（"" = 没有交出去，照常跑命令）：设置里填了命令的（包括关掉）、
 // 服务器失败了的不算。

@@ -14,7 +14,7 @@ import (
 	"github.com/lemoeade/grove/internal/ged"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
-	"github.com/lemoeade/grove/internal/lsp"
+	"github.com/lemoeade/grove/internal/langserver"
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
@@ -172,10 +172,6 @@ func goToLine(a *App) {
 	a.CurrentDoc().St.Run(editor.GoToLine)
 }
 
-// inEditor 把编辑器的命令包成命令的 Run：在当前标签的编辑器里执行（查找条、跳行条由编辑器自己画）。
-func inEditor(cmd editor.Command) func(a *App) {
-	return func(a *App) { a.CurrentDoc().Run(cmd) }
-}
 func sidebarIs(mode string) func(a *App) bool {
 	return func(a *App) bool { return a.St.Sidebar && a.St.SidebarMode == mode }
 }
@@ -497,12 +493,12 @@ func buildCommands() []*Command {
 		&Command{ID: "lsp.restart", Title: "重启语言服务器", Context: Editor, Run: func(a *App) { a.LSPRestart("") }},
 		&Command{ID: "lsp.stop", Title: "停止所有语言服务器", Context: Editor, Run: func(a *App) { a.LSPStop("") }},
 		&Command{ID: "lsp.log", Title: "显示语言服务器日志", Context: Editor, Run: (*App).ShowLSPLog},
-		lspToggle(lsp.Gopls, "启用 Go 语言服务器"),
-		lspToggle(lsp.TSServer, "启用 TypeScript 语言服务器"),
-		lspToggle(lsp.Clangd, "启用 C/C++ 语言服务器"),
-		lspToggle(lsp.RustAnalyzer, "启用 Rust 语言服务器"),
-		lspToggle(lsp.TyServer, "启用 Python 语言服务器"),
-		lspToggle(lsp.Ruff, "启用 ruff 语言服务器"),
+		lspToggle(langserver.Gopls, "启用 Go 语言服务器"),
+		lspToggle(langserver.TSServer, "启用 TypeScript 语言服务器"),
+		lspToggle(langserver.Clangd, "启用 C/C++ 语言服务器"),
+		lspToggle(langserver.RustAnalyzer, "启用 Rust 语言服务器"),
+		lspToggle(langserver.TyServer, "启用 Python 语言服务器"),
+		lspToggle(langserver.Ruff, "启用 ruff 语言服务器"),
 
 		// 局部快捷键：由对应的界面元素处理，这里登记好让冲突测试和快捷键文档覆盖到
 		&Command{ID: "merge.next", Title: "下一处冲突", Mods: alt, Key: ui.KeyF7, Context: Editor},

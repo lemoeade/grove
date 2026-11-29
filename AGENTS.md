@@ -133,9 +133,7 @@ WORKBENCH_TERM_CMD='echo MARK-$$'            # type this line once the first ter
 WORKBENCH_ALLOPEN='async def'                # "everything open": once repos are loaded, open two diffs, search the sidebar for this text, start the current repo's terminals
 WORKBENCH_MATERIAL=hud                       # material to use when the window background is translucent (a mygo.Vibrancy value); overrides the Material setting
 WORKBENCH_PLAIN=1                            # plain title bar, no vibrancy; for comparing memory
-WORKBENCH_GED=off                            # diffs fall back to mygo's (the default is Grove's own internal/ged)
 WORKBENCH_GED_EDITOR=off                     # the editor in file tabs falls back to mygo's (also internal/ged by default)
-WORKBENCH_GMD=off                            # Markdown preview falls back to mygo's (the default is Grove's own internal/gmd)
 WORKBENCH_FONT=<font family>                 # monospace font for terminals / editors ("monospace" is the system default)
 WORKBENCH_SECOND=<workspace>  WORKBENCH_SECOND_CLOSE=30s   # open a second window at launch; close it after this long (to check memory is returned)
 WORKBENCH_RESTORE_GAP=600ms                  # when restoring several windows, wait this long after one draws its first frame before opening the next (default 2.5s)
@@ -260,14 +258,14 @@ Details are in [docs/architecture.md](docs/architecture.md) (overview and packag
   background goroutines get back to the main thread only via `a.Update`
 - Logic that doesn't touch the UI: `internal/git`, `files`, `docs`, `search`, `globs`, `fuzzy`, `watch`, `workspace`,
   `graph`, `outline`, `highlight`, `history` (local history), `termd` (terminal background process), `askpass`,
-  `tasks`, `snippets`, `render` (Mermaid and math)
-- `internal/ged`: Grove's own editor widgets (diffs: side by side, unified, edit in place; and the single-pane editor
-  in file tabs, both used by default; `WORKBENCH_GED=off` / `WORKBENCH_GED_EDITOR=off` fall back to mygo's). It only
-  uses mygo's public text layout, drawing and input APIs, and knows nothing of Grove's theme or `internal/ui`
+  `tasks`, `snippets`, `render` (Mermaid and math), and the leaf packages `textenc` (encoding detection) and
+  `langserver` (language server catalog). Logic packages may depend on the `i18n` leaf, never on `app` / `ui`
+- `internal/ged`: Grove's own editor widgets (diffs: side by side, unified, edit in place, always drawn by ged; and the
+  single-pane editor in file tabs, used by default, `WORKBENCH_GED_EDITOR=off` falls back to mygo's). It only uses
+  mygo's public text layout, drawing and input APIs, and knows nothing of Grove's theme or `internal/ui`
 - `internal/gmd`: Grove's own Markdown preview (parsing comes from mygo; layout, drawing, selection and copy are its
-  own; styled HTML blocks are drawn as grid / flex / boxes using styles computed by `internal/css`);
-  `WORKBENCH_GMD=off` falls back to mygo's. `internal/css`: CSS parsing and cascade (selectors, specificity,
-  inheritance, `var()`), no UI
+  own; styled HTML blocks are drawn as grid / flex / boxes using styles computed by `internal/css`).
+  `internal/css`: CSS parsing and cascade (selectors, specificity, inheritance, `var()`), no UI
 - `internal/i18n`: string tables; `internal/version`, `crash`, `appicon`: version number, logs and crash logs, the
   icon drawn in code
 - `internal/testutil`: test helpers (temporary repos, waiting, timing budgets)

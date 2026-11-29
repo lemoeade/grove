@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lemoeade/grove/internal/langserver"
 	"github.com/lemoeade/grove/internal/lsp"
 	"github.com/lemoeade/grove/internal/lsp/lsptest"
 	"github.com/lemoeade/grove/internal/testutil"
@@ -28,19 +29,22 @@ func TestPhase4Builtins(t *testing.T) {
 			t.Errorf("%s：%+v", s.Name, s)
 		}
 	}
-	if !slices.Equal(names, []string{lsp.Gopls, lsp.TSServer, lsp.Clangd, lsp.RustAnalyzer, lsp.TyServer, lsp.Ruff}) {
+	if !slices.Equal(names, []string{langserver.Gopls, langserver.TSServer, langserver.Clangd, langserver.RustAnalyzer, langserver.TyServer, langserver.Ruff}) {
 		t.Fatalf("内置的服务器 %q", names)
 	}
+	if !slices.Equal(names, langserver.Builtins) { // workspace 按 langserver.Builtins 认内置的，两边要一致
+		t.Fatalf("langserver.Builtins %q 和 Specs %q 不一致", langserver.Builtins, names)
+	}
 	for path, want := range map[string]string{
-		"a.c": lsp.Clangd, "a.H": lsp.Clangd, "a.cpp": lsp.Clangd, "a.mm": lsp.Clangd, "a.m": lsp.Clangd,
-		"a.rs": lsp.RustAnalyzer, "a.py": lsp.TyServer, "a.pyi": lsp.TyServer, "a.pyw": lsp.TyServer, "a.go": lsp.Gopls, "a.zig": "",
+		"a.c": langserver.Clangd, "a.H": langserver.Clangd, "a.cpp": langserver.Clangd, "a.mm": langserver.Clangd, "a.m": langserver.Clangd,
+		"a.rs": langserver.RustAnalyzer, "a.py": langserver.TyServer, "a.pyi": langserver.TyServer, "a.pyw": langserver.TyServer, "a.go": langserver.Gopls, "a.zig": "",
 	} {
 		sp, ok := lsp.SpecForPath(path)
 		if sp.Name != want || ok != (want != "") {
 			t.Errorf("%s 归 %q，要 %q", path, sp.Name, want)
 		}
 	}
-	for lang, want := range map[string]string{"C": lsp.Clangd, "C++": lsp.Clangd, "Rust": lsp.RustAnalyzer, "Python": lsp.TyServer} {
+	for lang, want := range map[string]string{"C": langserver.Clangd, "C++": langserver.Clangd, "Rust": langserver.RustAnalyzer, "Python": langserver.TyServer} {
 		if sp, _ := lsp.SpecFor(lang); sp.Name != want {
 			t.Errorf("%s 归 %q", lang, sp.Name)
 		}
@@ -64,10 +68,10 @@ func TestPhase4Builtins(t *testing.T) {
 	if sp, ok := lsp.Resolve([]lsp.Spec{rf}, "a.py"); ok {
 		t.Errorf("只有 ruff 时 a.py 不该有主服务器：%s", sp.Name)
 	}
-	if sp, ok := lsp.Resolve(ss, "a.py"); !ok || sp.Name != lsp.TyServer {
+	if sp, ok := lsp.Resolve(ss, "a.py"); !ok || sp.Name != langserver.TyServer {
 		t.Errorf("a.py 的主服务器 %q", sp.Name)
 	}
-	pyls, err := lsp.CustomSpec(lsp.Custom{Name: "pyls", Command: "pyls", Exts: []string{".py"}})
+	pyls, err := lsp.CustomSpec(langserver.Custom{Name: "pyls", Command: "pyls", Exts: []string{".py"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,9 +80,9 @@ func TestPhase4Builtins(t *testing.T) {
 		path, lang string
 		want       []string
 	}{
-		{ss, "a.py", "Python", []string{lsp.Ruff}},
-		{[]lsp.Spec{rf}, "a.pyi", "Python", []string{lsp.Ruff}},      // 没有主服务器也接上
-		{[]lsp.Spec{pyls, rf}, "a.py", "Python", []string{lsp.Ruff}}, // 自定义的是主服务器也接上
+		{ss, "a.py", "Python", []string{langserver.Ruff}},
+		{[]lsp.Spec{rf}, "a.pyi", "Python", []string{langserver.Ruff}},
+		{[]lsp.Spec{pyls, rf}, "a.py", "Python", []string{langserver.Ruff}},
 		{ss, "a.go", "Go", nil},
 		{ss, "a.txt", "Python", nil}, // 扩展名不归它
 		{ss, "a.py", "纯文本", nil},     // 编辑器语言不是 Python
@@ -133,7 +137,7 @@ func TestPhase4Builtins(t *testing.T) {
 }
 
 func TestCustomSpec(t *testing.T) {
-	sp, err := lsp.CustomSpec(lsp.Custom{Name: "  zls ", Command: " zls   --enable-debug-log ", Exts: []string{".ZIG", " .zon", ".zig", ""}})
+	sp, err := lsp.CustomSpec(langserver.Custom{Name: "  zls ", Command: " zls   --enable-debug-log ", Exts: []string{".ZIG", " .zon", ".zig", ""}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -144,47 +148,52 @@ func TestCustomSpec(t *testing.T) {
 	if len(sp.LangIDs) != 2 || sp.LanguageID("a.zig") != "zig" || sp.LanguageID("B.ZON") != "zon" || sp.LanguageID("a.go") != "" {
 		t.Fatalf("%v", sp.LangIDs)
 	}
-	sp, err = lsp.CustomSpec(lsp.Custom{Name: "lua", Command: "/opt/lua-ls/bin/lua-language-server", Exts: []string{".lua"}, LangID: "lua"})
+	sp, err = lsp.CustomSpec(langserver.Custom{Name: "lua", Command: "/opt/lua-ls/bin/lua-language-server", Exts: []string{".lua"}, LangID: "lua"})
 	if err != nil || sp.LanguageID("x.lua") != "lua" || sp.Cmd[0] != "/opt/lua-ls/bin/lua-language-server" {
 		t.Fatal(sp, err)
 	}
 	// 引号、$、~ 不经过 shell：原样切开
-	sp, err = lsp.CustomSpec(lsp.Custom{Name: "q", Command: `ls "a b" $HOME`, Exts: []string{".q"}})
+	sp, err = lsp.CustomSpec(langserver.Custom{Name: "q", Command: `ls "a b" $HOME`, Exts: []string{".q"}})
 	if err != nil || !slices.Equal(sp.Cmd, []string{"ls", `"a`, `b"`, "$HOME"}) {
 		t.Fatal(sp.Cmd, err)
 	}
 
-	ok := lsp.Custom{Name: "x", Command: "x-ls", Exts: []string{".x"}}
-	with := func(f func(*lsp.Custom)) lsp.Custom { c := ok; c.Exts = slices.Clone(ok.Exts); f(&c); return c }
+	ok := langserver.Custom{Name: "x", Command: "x-ls", Exts: []string{".x"}}
+	with := func(f func(*langserver.Custom)) langserver.Custom {
+		c := ok
+		c.Exts = slices.Clone(ok.Exts)
+		f(&c)
+		return c
+	}
 	for _, tc := range []struct {
-		c    lsp.Custom
+		c    langserver.Custom
 		want error
 	}{
-		{with(func(c *lsp.Custom) { c.Name = " " }), lsp.ErrCustomName},
-		{with(func(c *lsp.Custom) { c.Name = "GOPLS" }), lsp.ErrCustomNameBuiltin},
-		{with(func(c *lsp.Custom) { c.Name = "clangd" }), lsp.ErrCustomNameBuiltin},
-		{with(func(c *lsp.Custom) { c.Name = strings.Repeat("长", lsp.MaxCustomName+1) }), lsp.ErrCustomNameBad},
-		{with(func(c *lsp.Custom) { c.Name = "a\tb" }), lsp.ErrCustomNameBad},
-		{with(func(c *lsp.Custom) { c.Command = " \t" }), lsp.ErrCustomCommand},
-		{with(func(c *lsp.Custom) { c.Command = "bin/x-ls --stdio" }), lsp.ErrCustomProgram},
-		{with(func(c *lsp.Custom) { c.Command = "~/bin/x-ls" }), lsp.ErrCustomProgram},
-		{with(func(c *lsp.Custom) { c.Exts = nil }), lsp.ErrCustomNoExt},
-		{with(func(c *lsp.Custom) { c.Exts = []string{" ", ""} }), lsp.ErrCustomNoExt},
-		{with(func(c *lsp.Custom) { c.Exts = []string{"zig"} }), lsp.ErrCustomExtDot},
-		{with(func(c *lsp.Custom) { c.Exts = []string{".x", "a/.zig"} }), lsp.ErrCustomExtSep},
-		{with(func(c *lsp.Custom) { c.Exts = []string{"./x"} }), lsp.ErrCustomExtSep},
-		{with(func(c *lsp.Custom) { c.Exts = []string{`.a\b`} }), lsp.ErrCustomExtSep},
-		{with(func(c *lsp.Custom) { c.Exts = []string{"." + strings.Repeat("a", lsp.MaxCustomExt)} }), lsp.ErrCustomExtLong},
-		{with(func(c *lsp.Custom) { c.Exts = []string{"."} }), lsp.ErrCustomExtBad},
-		{with(func(c *lsp.Custom) { c.Exts = []string{".d.ts"} }), lsp.ErrCustomExtBad},
-		{with(func(c *lsp.Custom) { c.Exts = []string{".a b"} }), lsp.ErrCustomExtBad},
-		{with(func(c *lsp.Custom) { c.Exts = make([]string, lsp.MaxCustomExts+1) }), lsp.ErrCustomTooManyExts},
-		{with(func(c *lsp.Custom) { c.LangID = "objective c" }), lsp.ErrCustomLangID},
-		{with(func(c *lsp.Custom) { c.LangID = "中文" }), lsp.ErrCustomLangID},
-		{with(func(c *lsp.Custom) { c.LangID = strings.Repeat("a", lsp.MaxCustomLangID+1) }), lsp.ErrCustomLangID},
+		{with(func(c *langserver.Custom) { c.Name = " " }), langserver.ErrCustomName},
+		{with(func(c *langserver.Custom) { c.Name = "GOPLS" }), langserver.ErrCustomNameBuiltin},
+		{with(func(c *langserver.Custom) { c.Name = "clangd" }), langserver.ErrCustomNameBuiltin},
+		{with(func(c *langserver.Custom) { c.Name = strings.Repeat("长", langserver.MaxCustomName+1) }), langserver.ErrCustomNameBad},
+		{with(func(c *langserver.Custom) { c.Name = "a\tb" }), langserver.ErrCustomNameBad},
+		{with(func(c *langserver.Custom) { c.Command = " \t" }), langserver.ErrCustomCommand},
+		{with(func(c *langserver.Custom) { c.Command = "bin/x-ls --stdio" }), langserver.ErrCustomProgram},
+		{with(func(c *langserver.Custom) { c.Command = "~/bin/x-ls" }), langserver.ErrCustomProgram},
+		{with(func(c *langserver.Custom) { c.Exts = nil }), langserver.ErrCustomNoExt},
+		{with(func(c *langserver.Custom) { c.Exts = []string{" ", ""} }), langserver.ErrCustomNoExt},
+		{with(func(c *langserver.Custom) { c.Exts = []string{"zig"} }), langserver.ErrCustomExtDot},
+		{with(func(c *langserver.Custom) { c.Exts = []string{".x", "a/.zig"} }), langserver.ErrCustomExtSep},
+		{with(func(c *langserver.Custom) { c.Exts = []string{"./x"} }), langserver.ErrCustomExtSep},
+		{with(func(c *langserver.Custom) { c.Exts = []string{`.a\b`} }), langserver.ErrCustomExtSep},
+		{with(func(c *langserver.Custom) { c.Exts = []string{"." + strings.Repeat("a", langserver.MaxCustomExt)} }), langserver.ErrCustomExtLong},
+		{with(func(c *langserver.Custom) { c.Exts = []string{"."} }), langserver.ErrCustomExtBad},
+		{with(func(c *langserver.Custom) { c.Exts = []string{".d.ts"} }), langserver.ErrCustomExtBad},
+		{with(func(c *langserver.Custom) { c.Exts = []string{".a b"} }), langserver.ErrCustomExtBad},
+		{with(func(c *langserver.Custom) { c.Exts = make([]string, langserver.MaxCustomExts+1) }), langserver.ErrCustomTooManyExts},
+		{with(func(c *langserver.Custom) { c.LangID = "objective c" }), langserver.ErrCustomLangID},
+		{with(func(c *langserver.Custom) { c.LangID = "中文" }), langserver.ErrCustomLangID},
+		{with(func(c *langserver.Custom) { c.LangID = strings.Repeat("a", langserver.MaxCustomLangID+1) }), langserver.ErrCustomLangID},
 	} {
-		err := lsp.ValidateCustom(tc.c)
-		var ce *lsp.CustomError
+		err := langserver.Check(tc.c)
+		var ce *langserver.CustomError
 		if !errors.Is(err, tc.want) || !errors.As(err, &ce) {
 			t.Errorf("%+v：%v，要 %v", tc.c, err, tc.want)
 		}
@@ -192,22 +201,22 @@ func TestCustomSpec(t *testing.T) {
 			t.Errorf("CustomSpec 和 ValidateCustom 不一致：%v / %v", err2, err)
 		}
 	}
-	if err := lsp.ValidateCustom(with(func(c *lsp.Custom) { c.LangID = "objective-c++_1.0" })); err != nil {
+	if err := langserver.Check(with(func(c *langserver.Custom) { c.LangID = "objective-c++_1.0" })); err != nil {
 		t.Error(err)
 	}
-	if err := lsp.ValidateCustom(with(func(c *lsp.Custom) { c.Exts = []string{"a/.zig"} })); !strings.Contains(err.Error(), `"a/.zig"`) {
+	if err := langserver.Check(with(func(c *langserver.Custom) { c.Exts = []string{"a/.zig"} })); !strings.Contains(err.Error(), `"a/.zig"`) {
 		t.Errorf("错误里没有出问题的值：%v", err)
 	}
 
 	// CustomSpecs：按名字排序，重名（不分大小写）的后一个报错
-	specs, errs := lsp.CustomSpecs([]lsp.Custom{
+	specs, errs := lsp.CustomSpecs([]langserver.Custom{
 		{Name: "zeta", Command: "z", Exts: []string{".z"}},
 		{Name: "", Command: "bad"},
 		{Name: "Alpha", Command: "a", Exts: []string{".a"}},
 		{Name: "alpha", Command: "a2", Exts: []string{".a2"}},
 	})
 	if len(specs) != 2 || specs[0].Name != "Alpha" || specs[1].Name != "zeta" || len(errs) != 4 ||
-		errs[0] != nil || !errors.Is(errs[1], lsp.ErrCustomName) || errs[2] != nil || !errors.Is(errs[3], lsp.ErrCustomNameDup) {
+		errs[0] != nil || !errors.Is(errs[1], langserver.ErrCustomName) || errs[2] != nil || !errors.Is(errs[3], langserver.ErrCustomNameDup) {
 		t.Fatalf("%+v %v", specs, errs)
 	}
 }
@@ -215,7 +224,7 @@ func TestCustomSpec(t *testing.T) {
 func TestResolve(t *testing.T) {
 	builtins := lsp.Specs()
 	mk := func(name string, exts ...string) lsp.Spec {
-		sp, err := lsp.CustomSpec(lsp.Custom{Name: name, Command: name, Exts: exts})
+		sp, err := lsp.CustomSpec(langserver.Custom{Name: name, Command: name, Exts: exts})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -223,7 +232,7 @@ func TestResolve(t *testing.T) {
 	}
 	// 自定义的压过内置的；几个自定义的都管时名字小的优先（和给的顺序无关）
 	set := append(slices.Clone(builtins), mk("zz-go", ".go"), mk("aa-go", ".go", ".zig"), mk("zig", ".zig"))
-	for path, want := range map[string]string{"a.go": "aa-go", "a.zig": "aa-go", "a.ts": lsp.TSServer, "a.c": lsp.Clangd, "a.txt": ""} {
+	for path, want := range map[string]string{"a.go": "aa-go", "a.zig": "aa-go", "a.ts": langserver.TSServer, "a.c": langserver.Clangd, "a.txt": ""} {
 		if sp, ok := lsp.Resolve(set, path); sp.Name != want || ok != (want != "") {
 			t.Errorf("%s 归 %q，要 %q", path, sp.Name, want)
 		}
@@ -240,7 +249,7 @@ func TestResolve(t *testing.T) {
 // customFake 是给假服务器用的自定义服务器：命令 name，管 .go（假服务器认 "func <词>"、对 BAD 行报诊断）。
 func customFake(t *testing.T, name string, args ...string) lsp.Spec {
 	t.Helper()
-	sp, err := lsp.CustomSpec(lsp.Custom{Name: name, Command: strings.Join(append([]string{name}, args...), " "), Exts: []string{".go"}, LangID: "fakego"})
+	sp, err := lsp.CustomSpec(langserver.Custom{Name: name, Command: strings.Join(append([]string{name}, args...), " "), Exts: []string{".go"}, LangID: "fakego"})
 	if err != nil {
 		t.Fatal(err)
 	}

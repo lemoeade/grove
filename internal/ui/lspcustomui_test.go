@@ -9,7 +9,7 @@ import (
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/i18n"
-	"github.com/lemoeade/grove/internal/lsp"
+	"github.com/lemoeade/grove/internal/langserver"
 	"github.com/lemoeade/grove/internal/lsp/lsptest"
 	"github.com/lemoeade/grove/internal/testutil"
 	"github.com/lemoeade/grove/internal/uitest"
@@ -44,7 +44,7 @@ func TestLSPCustomSettingsPage(t *testing.T) {
 		t.Helper()
 		wait(what, func() bool { tt.Frame(); st.Frame(); return cond() })
 	}
-	for _, s := range []string{lsp.Clangd, lsp.RustAnalyzer, lsp.TyServer, i18n.T(lspAddLabel), i18n.T(lspCustomTitle)} {
+	for _, s := range []string{langserver.Clangd, langserver.RustAnalyzer, langserver.TyServer, i18n.T(lspAddLabel), i18n.T(lspCustomTitle)} {
 		if !shown(st, s) {
 			t.Fatalf("语言服务器页没有 %q：%q", s, st.Texts())
 		}
@@ -64,7 +64,7 @@ func TestLSPCustomSettingsPage(t *testing.T) {
 	mustClick(t, st, i18n.Tf("%s的%s", who, i18n.T("命令")))
 	st.Type("zzls --stdio")
 	mustClick(t, st, i18n.T("添加这个语言服务器"))
-	if !st.HasText(app.LSPCustomErrorText(lsp.ErrCustomNoExt)) || a.St.Settings.LangServers != nil {
+	if !st.HasText(app.LSPCustomErrorText(langserver.ErrCustomNoExt)) || a.St.Settings.LangServers != nil {
 		t.Fatalf("没填扩展名：设置 %+v，%q", a.St.Settings.LangServers, st.Texts())
 	}
 	mustClick(t, st, i18n.Tf("%s的%s", who, i18n.T("扩展名")))
@@ -73,7 +73,7 @@ func TestLSPCustomSettingsPage(t *testing.T) {
 	if e := a.St.Settings.LangServers["zz"]; !e.On || e.Cmd != "zzls --stdio" || len(e.Exts) != 1 || e.Exts[0] != ".zz" {
 		t.Fatalf("添加后的设置 %+v", a.St.Settings.LangServers)
 	}
-	if st.HasText(app.LSPCustomErrorText(lsp.ErrCustomNoExt)) || lspForms[""].name != "" {
+	if st.HasText(app.LSPCustomErrorText(langserver.ErrCustomNoExt)) || lspForms[""].name != "" {
 		t.Error("添加成功后表应清空、原因去掉")
 	}
 	if lspAdding || shown(st, i18n.Tf("%s的%s", who, i18n.T("名字"))) {
@@ -127,9 +127,9 @@ func TestLSPCustomSettingsPage(t *testing.T) {
 	// 改成内置的名字：被拒，原因写着，设置不动；还原
 	mustClick(t, st, i18n.Tf("%s的%s", "zz", i18n.T("名字")))
 	st.Key(wui.Cmd, wui.KeyA)
-	st.Type(lsp.Gopls)
+	st.Type(langserver.Gopls)
 	mustClick(t, st, i18n.Tf("保存 %s", "zz"))
-	if !hasSub(st, lsp.Gopls) || !st.HasText(app.LSPCustomErrorText(&lsp.CustomError{Err: lsp.ErrCustomNameBuiltin, Value: lsp.Gopls})) {
+	if !hasSub(st, langserver.Gopls) || !st.HasText(app.LSPCustomErrorText(&langserver.CustomError{Err: langserver.ErrCustomNameBuiltin, Value: langserver.Gopls})) {
 		t.Errorf("改成内置的名字：%q", st.Texts())
 	}
 	if _, ok := a.St.Settings.LangServers["zz"]; !ok {

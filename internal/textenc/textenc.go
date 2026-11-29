@@ -1,4 +1,6 @@
-package docs
+// Package textenc 认文件的编码、解成 UTF-8 的文字、按原来的编码编回去（UTF-8 / UTF-16 带不带 BOM、GB18030、Big5、
+// Shift-JIS、EUC-KR、EUC-JP、Windows-1252、ISO-8859-1）。不碰编辑器和界面：docs 读写文件、search 搜文件都用它。
+package textenc
 
 import (
 	"bytes"
@@ -152,21 +154,21 @@ type Decoded struct {
 // 有 NUL 的是二进制，合法的 UTF-8 原样，不然在 GB18030、Big5、Shift-JIS、EUC-KR 里挑（pickCJK），都不行是未知
 // （原样当 UTF-8，只读）。老编码编回去和原来逐字节一样才算能编辑。
 func Decode(data []byte) (text string, enc Encoding, editable bool) {
-	r := decode(data, "", false, true)
+	r := DecodeWith(data, "", false, true)
 	return r.Text, r.Enc, r.Editable
 }
 
 // Sniff 和 Decode 一样自动认编码、解成 UTF-8 的文字，只是老编码不编回去比对（不管能不能写回）：搜索用，
 // 搜的是编辑器里会看到的文字，位置就是缓冲区里的位置。二进制的 text 为空，认不出的（Unknown）原样。
 func Sniff(data []byte) (text string, enc Encoding) {
-	r := decode(data, "", false, false)
+	r := DecodeWith(data, "", false, false)
 	return r.Text, r.Enc
 }
 
-// decode 解 data：want 为 "" 时自动认，不然按 want（"用别的编码重新打开"，UTF-8 和 UTF-16 带不带 BOM 按文件自己的）；
+// DecodeWith 解 data：want 为 "" 时自动认，不然按 want（"用别的编码重新打开"，UTF-8 和 UTF-16 带不带 BOM 按文件自己的）；
 // owned 时拿走 data：原样的 UTF-8 / 认不出的直接借用这块内存当字符串，不再拷一份（64 MB 的文件少一份 64 MB），
 // 调了之后谁都不能再改 data；check 时老编码编回去逐字节比一遍（GB18030 6 MB 约 8 ms，在后台），不比的不算能编辑。
-func decode(data []byte, want Encoding, owned, check bool) Decoded {
+func DecodeWith(data []byte, want Encoding, owned, check bool) Decoded {
 	str := func(b []byte) string {
 		if owned && len(b) > 0 {
 			return unsafe.String(unsafe.SliceData(b), len(b))
@@ -620,12 +622,4 @@ func Unencodable(text string, enc Encoding) int {
 		}
 	}
 	return n
-}
-
-// decodeBase 是 Diff 标签比内容用的文字：和文件一样解码（二进制的原样）。
-func decodeBase(base []byte) string {
-	if r := decode(base, "", false, false); r.Enc != Binary {
-		return r.Text
-	}
-	return string(base)
 }

@@ -327,6 +327,13 @@ settings and window layout through it. Still open in phase 0: the rest of the ui
 `uitest/app-field-refs` and `uitest/docs-field-refs`), and the baselines (screenshots, `tools/measure`, startup, typing
 cost, big-file timings), which need an idle machine and a real workspace.
 
+**Phase 1 progress**: leaf packages `internal/textenc` (encoding detection, so `search` no longer imports `docs`) and
+`internal/langserver` (the server catalog, so `workspace` no longer imports `lsp`) are in; the mygo Diff view
+(`editor.DiffView`, `WORKBENCH_GED`), the mygo Markdown preview (`markdown.View`, `WORKBENCH_GMD`), `restingDiff`,
+`diffsep.go` / `difftint.go` and dead code found by `deadcode -test` are removed. Left for 5a/5b: mygo's
+`editor.DiffState` is still the Diff model, and `Doc.UsingGed()` still splits hunk lookups between ged and
+`DiffState` before the first frame; `WORKBENCH_GED_EDITOR` goes with phase 5b.
+
 Order: **0 → 1 → (2 ∥ 5a) → 3 → 5b → 4 → 6 → 7 → 8.** Phase 2's embedding step is the highest-value, lowest-risk
 first move. Within phase 6, terminals / lspclient / search / history are independent and can proceed in parallel.
 
