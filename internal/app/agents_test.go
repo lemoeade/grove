@@ -21,8 +21,8 @@ func (f fakeConn) Close() error                { return f.r.Close() }
 // fakeTerm 给一格装上一个不起 shell 的终端（选项照常是 paneOptions 的：响铃、通知的回调都在），假装认领到进程号 pid。
 func fakeTerm(t *testing.T, a *App, r *Repo, p *TermPane, pid int) {
 	t.Helper()
-	p.gen++
-	opts := a.paneOptions(r, p, p.gen, r.Root)
+	p.gen.Cancel()
+	opts := a.paneOptions(r, p, p.gen.Count(), r.Root)
 	pr, pw := io.Pipe()
 	opts.Conn, opts.Command, opts.Dir, opts.Env = fakeConn{pr}, nil, "", nil
 	term, err := terminal.New(opts)

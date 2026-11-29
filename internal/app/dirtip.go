@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/lemoeade/grove/internal/app/core"
+	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/git"
@@ -42,7 +42,7 @@ func (a *App) dirTip(r *Repo, p string, n *files.Node) string {
 	}
 	k := FileKey{r.Root, p, ""}
 	c := a.dirInfos[k]
-	if c == nil || !c.busy && (c.gen != r.Files.Gen || !c.at.Equal(r.LoadedAt)) {
+	if c == nil || !c.busy && (!r.Files.Gen.Is(c.gen) || !c.at.Equal(r.LoadedAt)) {
 		a.countDir(r, p, n, c)
 		c = a.dirInfos[k]
 	}
@@ -62,7 +62,7 @@ func (a *App) countDir(r *Repo, p string, n *files.Node, old *dirInfo) {
 	if a.dirInfos == nil || len(a.dirInfos) > 500 {
 		a.dirInfos = map[FileKey]*dirInfo{}
 	}
-	gen, at := r.Files.Gen, r.LoadedAt
+	gen, at := r.Files.Gen.Count(), r.LoadedAt
 	for k, c := range a.dirInfos {
 		if k.Root == r.Root && c.gen != gen {
 			delete(a.dirInfos, k)

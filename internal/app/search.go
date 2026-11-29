@@ -10,7 +10,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"github.com/lemoeade/grove/internal/app/core"
+	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
@@ -59,8 +59,8 @@ type SearchState struct {
 	draft     search.Query      // 开始翻之前框里的字和开关，翻回最近那条之后再 ↓ 回到它
 	draftGl   bool              // 开始翻之前包含 / 排除展没展开
 	collapsed map[fileKey]bool
-	gen       int      // 每次开始搜递增，旧的结果作废
-	typing    debounce // 改了查询之后停手 SearchDebounce 再搜
+	gen       core.Latest // 每次开始搜一次，旧的结果作废
+	typing    debounce    // 改了查询之后停手 SearchDebounce 再搜
 	cancel    context.CancelFunc
 
 	lastReplace *replaceUndo     // 上次替换直接写了盘的文件，"撤销上次替换"用（replaceundo.go）；换了搜索词也留着
@@ -182,20 +182,20 @@ func (a *App) search(limit int, more bool) {
 	s.typing.stop()
 	s.stop()
 	s.stopFollow()
-	s.gen++
+	gen := s.gen.Next()
 	if s.Query.Text == "" {
 		s.Running, s.Done, s.Res, s.Rows, s.Sel = false, false, search.Result{}, nil, -1
 		s.ver++
 		return
 	}
-	q, roots, gen := s.Query, a.searchRoots(), s.gen
+	q, roots := s.Query, a.searchRoots()
 	ctx, cancel := context.WithCancel(context.Background())
 	s.cancel, s.Running = cancel, true
-	up := a.Update
+	up, ws := a.Update, wsScope(a)
 	core.Spawn(func() {
 		res := search.Search(ctx, roots, q)
 		up(func() {
-			if a.Search.gen != gen {
+			if !ws.Alive() || !a.Search.gen.Is(gen) {
 				return
 			}
 			a.Search.stop()
@@ -219,7 +219,7 @@ func (a *App) search(limit int, more bool) {
 }
 
 // Searches 是开始过几次搜索（测试用它等"又搜了一次"）。
-func (s *SearchState) Searches() int { return s.gen }
+func (s *SearchState) Searches() int { return s.gen.Count() }
 
 // stop 取消正在搜的那一次。
 func (s *SearchState) stop() {

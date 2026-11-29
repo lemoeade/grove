@@ -66,7 +66,7 @@ func TestBigReloadThrottle(t *testing.T) {
 	wait("仓库读完", idle(repo))
 	d := a.OpenFile(repo, "big.log", true)
 	wait("读大文件", func() bool { return !d.Loading && d.Buf != nil })
-	gen, start := d.Gen, d.ReloadAt
+	gen, start := d.Gen.Count(), d.ReloadAt
 
 	abs := filepath.Join(r.Root, "big.log")
 	appendLine := func(s string) {
@@ -80,15 +80,15 @@ func TestBigReloadThrottle(t *testing.T) {
 	appendLine("第一次追加\n")
 	a.syncDocs(repo)
 	wait("排上到点的重读", func() bool { return d.ReloadQueued })
-	if d.Gen != gen {
+	if !d.Gen.Is(gen) {
 		t.Fatal("刚读过的大文件不该马上重读")
 	}
 	appendLine("第二次追加\n")
 	a.syncDocs(repo)
 	// 重读时缓冲区还在，Loading 不置上：等内容换上
 	wait("重读", func() bool { return strings.HasSuffix(d.Buf.String(), "第二次追加\n") })
-	if d.Gen != gen+1 || time.Since(start) < bigReloadGap || d.ReloadQueued {
-		t.Errorf("应只重读一次、隔够 %v：gen %d → %d，隔了 %v", bigReloadGap, gen, d.Gen, time.Since(start))
+	if !d.Gen.Is(gen+1) || time.Since(start) < bigReloadGap || d.ReloadQueued {
+		t.Errorf("应只重读一次、隔够 %v：gen %d → %d，隔了 %v", bigReloadGap, gen, d.Gen.Count(), time.Since(start))
 	}
 	if !strings.HasSuffix(d.Buf.String(), "第一次追加\n第二次追加\n") {
 		t.Error("到点的重读应读最新的")
@@ -96,9 +96,9 @@ func TestBigReloadThrottle(t *testing.T) {
 	// 隔够了再变：马上重读
 	time.Sleep(bigReloadGap)
 	appendLine("第三次追加\n")
-	gen = d.Gen
+	gen = d.Gen.Count()
 	a.syncDocs(repo)
-	wait("马上重读", func() bool { return d.Gen != gen })
+	wait("马上重读", func() bool { return !d.Gen.Is(gen) })
 	if d.ReloadQueued {
 		t.Error("隔够了应马上重读")
 	}

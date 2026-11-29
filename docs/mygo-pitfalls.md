@@ -325,9 +325,9 @@ Add new problems to the matching section. If a similar entry already exists, upd
 - A `Run` in the `Commands` registry that references a function which uses `Commands` causes an initialization cycle; fill those in `init()`.
 - Switching workspaces swaps `a.Workspace` (`switchTo`); `a.Window` stays:
   - Background goroutines, `time.AfterFunc` and terminal callbacks (`OnTitle` / `OnExit`…) still don't read `App`: take `up := a.Update` / `up, win := a.Update, a.Win`
-    on the main thread and pass them in, then `go func() { …; up(func() { … }) }()`. Timers in `cmd/workbench` use `win.Update`. Menu Clicks and key callbacks already run on the main thread.
+    on the main thread and pass them in, then `core.Spawn(func() { …; up(func() { … }) })` (or `core.Go`). Timers in `cmd/workbench` use `win.Update`. Menu Clicks and key callbacks already run on the main thread.
   - New per-window fields go into `Window`; fields in `Workspace` start fresh. A timer or callback that holds a pointer into the old `Workspace` (a `debounce`) keeps seeing the old one,
-    so stop it in `Close`; one that reads through `a` sees the new one, so it needs a generation check (`lsps.gen`, `Search.gen`, `Doc.Gen`).
+    so stop it in `Close`; one that reads through `a` sees the new one, so it needs a liveness check: capture `ws := wsScope(a)` and check `ws.Alive()` (the old `Workspace`'s ctx is cancelled in `Close`), plus `Doc.Gen.Is(gen)` for a document.
 - Always save through `a.store()` (the registry's `Store`), never `workspace.SaveState` directly, or you overwrite other windows' sessions.
 - Don't keep UI state in package-level variables: several windows draw on the main thread, so package-level variables get changed by each in turn (e.g. with one window full screen and one not, a log line every frame). Put it on `App` (`a.LastBar`);
   only process-wide things (settings, language, theme) are global.
@@ -348,7 +348,7 @@ Add new problems to the matching section. If a similar entry already exists, upd
 - Tabs in a session that aren't files must also write an absolute `path`: `State.clamp` deletes tabs whose `path` isn't absolute, which shifts every later `active` and `layout` index.
   Diff / historical version tabs write the repository root as `path`; `restoreTabs` sees a directory, skips it and leaves an empty slot so the indices still line up. Any new kind added later should do the same.
 - Read-only generated tabs (search editor, replace preview) aren't saved in sessions and aren't in ⇧⌘T: `sessionTab` is an allowlist, so new Kinds aren't recorded by default; `closed` in `RemoveDoc` is a denylist, so new Kinds must be added to it explicitly.
-  Content generated in the background checks `d.Gen` before going back to the main thread (the tab may have been rewritten or closed), and closing a tab cancels its running search with `searchSrcOf(d).stop()`.
+  Content generated in the background checks `d.Gen.Is(gen)` before going back to the main thread (the tab may have been rewritten or closed), and closing a tab cancels its running search with `searchSrcOf(d).stop()`.
 - mygo has one menu bar for the whole app (`mygo.App.SetMenu`): with several windows, only the frontmost `App` rebuilds it in `SyncMenu` (`Windows.Focus` clears `menuSig`), and the other windows never touch it.
   A menu item's `Click(item, win)` goes to `a.target(win)` (the workbench window in front at click time); don't use the `a` that built the menu directly inside Click.
   The Tester has no menu bar (`HasMenu` is false), so this can only be tested by `TestWindowsRouting` calling Click directly.

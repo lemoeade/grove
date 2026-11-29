@@ -18,7 +18,7 @@ import (
 
 	"github.com/egoist/mygo/ui/editor"
 
-	"github.com/lemoeade/grove/internal/app/core"
+	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/langserver"
@@ -41,7 +41,7 @@ import (
 //   - 问题：服务器报的诊断按 lintSet{仓库, "lsp:"+服务器名} 存，和检查命令的混在一个面板里（同一行同一句的去重）。
 //     服务器停了、重启、崩了时清掉。
 //
-// 后台回调（Manager 的 Sub、请求的 goroutine）只经登记时捕获的 a.Update 回主线程，回来先认 lsps.gen（换工作区加一）。
+// 后台回调（Manager 的 Sub、请求的 goroutine）只经登记时捕获的 a.Update 回主线程，回来先认发出时的 wsScope 还活着（换工作区时旧 Workspace 的 ctx 取消）。
 
 // LSPOptions 建 Manager 用的选项；nil 是真的：exec 起进程、按 Shell 设置跑登录 shell 取环境。
 // 测试换成假服务器和假环境（TestMain 里先放一个什么都起不来的），不起真的语言服务器、不跑用户的登录 shell。
@@ -171,7 +171,6 @@ func (h *lspHub) stopAll(timeout time.Duration) {
 // lspState 是一个窗口的语言服务器状态（App.lsps）。
 type lspState struct {
 	own    *lspHub // 没有注册表（测试、New 之后还没进 Windows）时自己的
-	gen    int     // 换工作区加一：之前发出去的回调认出自己过期了
 	subbed bool    // 已经 Subscribe 了
 	docs   map[*editor.Buffer]*lspReg
 	setPtr uintptr    // 上次看的 Settings.LangServers 那张表（换了表就是设置变了）
@@ -180,7 +179,7 @@ type lspState struct {
 	idle   int
 	swept  time.Time // 上次清掉没有标签的登记
 
-	defSeq    int // 跳到定义的请求号：只认最后一次
+	defSeq    core.Latest // 跳到定义的请求号：只认最后一次
 	hovers    []lspHoverHit
 	hoverWait map[lspHoverKey]bool
 	hoverWant lspHoverKey // 最后一次要的悬停：回来的不是它就只进缓存
@@ -190,8 +189,8 @@ type lspState struct {
 	compl   lspCompl               // 补全：在等的请求、合并好的那批
 	sig     lspSig                 // 签名帮助
 	outline map[*editor.Buffer]*lspOutline
-	wsym    lspWsym // 命令面板 # 的工作区符号
-	refSeq  int     // 查找引用的请求号：只认最后一次
+	wsym    lspWsym     // 命令面板 # 的工作区符号
+	refSeq  core.Latest // 查找引用的请求号：只认最后一次
 
 	// 第 3 期（lspedit.go、lsprename.go、lspaction.go）
 	edit lspEdit // 改名、代码操作：等用户按“应用”的预览、在等的命令
@@ -336,32 +335,32 @@ func lspEligible(d *docs.Doc) bool {
 	return d.Buf.Len() <= lspMaxBytes
 }
 
-// lspSubscribe 第一次用时登记回调：诊断和状态变化都转回主线程，回来时认 gen。
+// lspSubscribe 第一次用时登记回调：诊断和状态变化都转回主线程，回来时认 wsScope 还活着。
 func (a *App) lspSubscribe() {
 	if a.lsps.subbed {
 		return
 	}
 	a.lsps.subbed = true
-	up, gen := a.Update, a.lsps.gen
+	up, ws := a.Update, wsScope(a)
 	a.lsp().Subscribe(a, lsp.Sub{
 		Diagnostics: func(ev lsp.Diagnostics) {
 			ps := lspProblems(ev) // 换算行列在后台做（1000 条，长行）
 			up(func() {
-				if a.lsps.gen == gen {
+				if ws.Alive() {
 					a.lspDiagnostics(ev, ps)
 				}
 			})
 		},
 		Changed: func(st lsp.Status) {
 			up(func() {
-				if a.lsps.gen == gen {
+				if ws.Alive() {
 					a.lspChanged(st)
 				}
 			})
 		},
 		ApplyEdit: func(req *lsp.ApplyEditRequest) {
 			up(func() {
-				if a.lsps.gen != gen {
+				if !ws.Alive() {
 					req.Reply(false, "窗口换了工作区")
 					return
 				}
@@ -523,10 +522,10 @@ func (a *App) lspDetach() {
 	a.lspCloseSig()
 	a.lspCancelWsym()
 	a.lsps.ticks, a.lsps.outline = nil, nil
-	a.lsps.refSeq++
+	a.lsps.refSeq.Cancel()
 	a.cancelRefactor("窗口换了工作区")
 	a.lsps.edit.cmdWait, a.lsps.edit.cmdBy = 0, nil
-	a.lsps.edit.seq++
+	a.lsps.edit.seq.Cancel()
 }
 
 // lspDropRoot 是仓库 root 移出了列表（removeRepo）：关掉这个窗口在它下面登记的文档、去掉这个根（问题由 dropProblems 拿掉）。
@@ -1157,11 +1156,10 @@ func (a *App) lspDefinition(d *docs.Doc, off int) bool {
 		return false
 	}
 	doc := a.lspDoc(d, reg)
-	srv, up, gen := reg.srv, a.Update, a.lsps.gen
-	buf, dgen, cur, root := d.Buf, d.Gen, d.St.Cursor(), d.Root
+	srv, up, ws := reg.srv, a.Update, wsScope(a)
+	buf, dgen, cur, root := d.Buf, d.Gen.Count(), d.St.Cursor(), d.Root
 	r := a.RepoFor(root)
-	a.lsps.defSeq++
-	seq := a.lsps.defSeq
+	seq := a.lsps.defSeq.Next()
 	timeout := LSPTimeout
 	core.Spawn(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), timeout)
@@ -1172,10 +1170,10 @@ func (a *App) lspDefinition(d *docs.Doc, off int) bool {
 			ts = lspTargets(res)
 		}
 		up(func() {
-			if a.lsps.gen != gen || a.lsps.defSeq != seq {
+			if !ws.Alive() || !a.lsps.defSeq.Is(seq) {
 				return
 			}
-			if d.Gen != dgen || d.Buf != buf || buf.Version() != doc.Version || d.St.Cursor() != cur || root != "" && a.RepoFor(root) != r {
+			if !d.Gen.Is(dgen) || d.Buf != buf || buf.Version() != doc.Version || d.St.Cursor() != cur || root != "" && a.RepoFor(root) != r {
 				return // 等的时候改了、换了、移走了：这次作废
 			}
 			if err != nil || len(ts) == 0 {
@@ -1348,7 +1346,7 @@ func (a *App) LSPHover(d *docs.Doc, off int, then func(*Hover)) *Hover {
 		a.lsps.hoverWait = map[lspHoverKey]bool{}
 	}
 	a.lsps.hoverWait[key] = true
-	srv, up, gen, dgen, name := reg.srv, a.Update, a.lsps.gen, d.Gen, reg.name
+	srv, up, ws, dgen, name := reg.srv, a.Update, wsScope(a), d.Gen.Count(), reg.name
 	timeout := LSPTimeout
 	core.Spawn(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), timeout)
@@ -1364,7 +1362,7 @@ func (a *App) LSPHover(d *docs.Doc, off int, then func(*Hover)) *Hover {
 			}
 		}
 		up(func() {
-			if a.lsps.gen != gen {
+			if !ws.Alive() {
 				return
 			}
 			delete(a.lsps.hoverWait, key)
@@ -1375,7 +1373,7 @@ func (a *App) LSPHover(d *docs.Doc, off int, then func(*Hover)) *Hover {
 			if n := len(a.lsps.hovers); n > lspHoverCache {
 				a.lsps.hovers = slices.Delete(a.lsps.hovers, 0, n-lspHoverCache)
 			}
-			if then == nil || h == nil || a.lsps.hoverWant != key || d.Gen != dgen || d.Buf != key.buf || d.Buf.Version() != key.ver {
+			if then == nil || h == nil || a.lsps.hoverWant != key || !d.Gen.Is(dgen) || d.Buf != key.buf || d.Buf.Version() != key.ver {
 				return
 			}
 			then(h)

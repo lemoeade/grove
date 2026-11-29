@@ -13,7 +13,7 @@ import (
 
 	"github.com/egoist/mygo/ui/editor"
 
-	"github.com/lemoeade/grove/internal/app/core"
+	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/fuzzy"
 	"github.com/lemoeade/grove/internal/i18n"
@@ -33,7 +33,7 @@ import (
 
 // lspOutline 是一个缓冲区的大纲请求。
 type lspOutline struct {
-	seq      int
+	seq      core.Latest
 	inflight bool
 	got      uint64 // 已经换上的那一版（这个缓冲区的）
 	failed   uint64 // 这一版要过、出错了（不再要，改了再说）
@@ -97,10 +97,9 @@ func (a *App) lspOutlineTick(d *docs.Doc) {
 		return
 	}
 	o.inflight = true
-	o.seq++
-	seq := o.seq
+	seq := o.seq.Next()
 	doc := a.lspDoc(d, reg)
-	srv, up, gen, buf := reg.srv, a.Update, a.lsps.gen, d.Buf
+	srv, up, ws, buf := reg.srv, a.Update, wsScope(a), d.Buf
 	timeout := LSPTimeout
 	core.Spawn(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), timeout)
@@ -111,7 +110,7 @@ func (a *App) lspOutlineTick(d *docs.Doc) {
 			tree = outline.Build(outline.Cap(lspOutlineSymbols(res.Symbols, doc.Text)))
 		}
 		up(func() {
-			if a.lsps.gen != gen || a.lsps.outline[buf] != o || o.seq != seq {
+			if !ws.Alive() || a.lsps.outline[buf] != o || !o.seq.Is(seq) {
 				return
 			}
 			o.inflight = false
@@ -229,7 +228,7 @@ var LSPSymbolDelay = 150 * time.Millisecond
 // lspWsym 是 "#" 的服务器请求：q 是最后一次的输入，items 是它的结果（回来了才有）。
 type lspWsym struct {
 	q      string
-	seq    int
+	seq    core.Latest
 	timer  *time.Timer
 	cancel context.CancelFunc
 	items  []PaletteItem
@@ -247,7 +246,7 @@ func (a *App) lspCancelWsym() {
 		w.cancel()
 	}
 	w.q, w.timer, w.cancel, w.items, w.done = "", nil, nil, nil, false
-	w.seq++
+	w.seq.Cancel()
 }
 
 // lspWorkspaceMerge 是 workspaceSymbolItems 的后半（q 不空）：输入变了时作废上一次、停手 LSPSymbolDelay 后问服务器；
@@ -263,10 +262,10 @@ func (a *App) lspWorkspaceMerge(q string, items []PaletteItem, note string) ([]P
 		if len(a.lspWsymServers()) == 0 {
 			return items, note
 		}
-		seq, up, gen := w.seq, a.Update, a.lsps.gen
+		seq, up, ws := w.seq.Count(), a.Update, wsScope(a)
 		w.timer = time.AfterFunc(LSPSymbolDelay, func() {
 			up(func() {
-				if a.lsps.gen == gen && w.seq == seq {
+				if ws.Alive() && w.seq.Is(seq) {
 					a.lspAskWsym(q)
 				}
 			})
@@ -343,7 +342,7 @@ func (a *App) lspAskWsym(q string) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	w.cancel = cancel
-	seq, up, gen := w.seq, a.Update, a.lsps.gen
+	seq, up, ws := w.seq.Count(), a.Update, wsScope(a)
 	timeout := LSPTimeout
 	core.Spawn(func() {
 		var all []lsp.WorkspaceSymbol
@@ -356,7 +355,7 @@ func (a *App) lspAskWsym(q string) {
 			}
 		}
 		up(func() {
-			if a.lsps.gen != gen || w.seq != seq {
+			if !ws.Alive() || !w.seq.Is(seq) {
 				return
 			}
 			w.cancel = nil
@@ -420,10 +419,9 @@ func (a *App) lspReferences(d *docs.Doc, off int, word string) bool {
 			}
 		}
 	}
-	srv, up, gen := reg.srv, a.Update, a.lsps.gen
-	buf, dgen, cur := d.Buf, d.Gen, d.St.Cursor()
-	a.lsps.refSeq++
-	seq := a.lsps.refSeq
+	srv, up, ws := reg.srv, a.Update, wsScope(a)
+	buf, dgen, cur := d.Buf, d.Gen.Count(), d.St.Cursor()
+	seq := a.lsps.refSeq.Next()
 	timeout := LSPRefTimeout
 	core.Spawn(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), timeout)
@@ -434,10 +432,10 @@ func (a *App) lspReferences(d *docs.Doc, off int, word string) bool {
 			refs = lspRefs(res, open)
 		}
 		up(func() {
-			if a.lsps.gen != gen || a.lsps.refSeq != seq {
+			if !ws.Alive() || !a.lsps.refSeq.Is(seq) {
 				return
 			}
-			if d.Gen != dgen || d.Buf != buf || buf.Version() != doc.Version || d.St.Cursor() != cur {
+			if !d.Gen.Is(dgen) || d.Buf != buf || buf.Version() != doc.Version || d.St.Cursor() != cur {
 				return
 			}
 			if err != nil || len(refs) == 0 {

@@ -83,11 +83,13 @@ Besides `app` / `ui`, it uses directly:
 
 - `app.App` holds all the state of one window: `*Window` (survives a workspace switch) and `*Workspace` (replaced by one). The UI reads that state every frame and changes it only through commands
   (`a.Exec(id)`) or `App` methods.
-- Background work starts through `internal/app/core` (`core.Go` / `core.Do` / `core.GoLatest` for work that reports back,
+- Background work starts through `internal/core` (`core.Go` / `core.Do` / `core.GoLatest` for work that reports back,
   `core.Spawn` for long-lived loops); `app` has no bare `go` statement (`TestRatchet` counts them).
 - Background goroutines never touch `App`; they hand results to `a.Update(func())`, which applies them on the main thread.
   Grab `up := a.Update` before starting: switching workspaces (`switchTo`) swaps `a.Workspace`, so on the way back you must also
-  check that the original repository and document still exist (compare repository pointers; for documents compare `Doc.Gen`).
+  check that the original repository and document still exist: capture `wsScope(a)` / `repoScope(a, r)` and check `Alive()`
+  (or let `core.Go` drop the result), and for documents check `d.Gen.Is(gen)`. "Only the last request counts" is a
+  `core.Latest` field, never a hand-rolled `int` counter (`gen-fields` in `TestRatchet`).
 - To give the keyboard to a particular widget, `app` sets a one-shot `FocusXxx` request field; the UI function that draws that
   widget sees it, calls `Focus(c)` and clears it.
 
@@ -119,7 +121,7 @@ Other documents: [testing](testing.md), [releasing](release.md), [shortcut table
 |---|---|
 | `cmd/workbench/` | Entry point. When the first argument is `askpass` / `termd` it hands off to `askpass.Main` / `termd.Main`; otherwise it parses arguments (the workspace path), moves old folders (`migrate.go`), loads fonts, wires up auto-update (`setupUpdates`), creates `app.Windows` and connects mygo's window callbacks to it (`NewWindow`, `OnClose` → `CanClose`, `OnClosed` → `Closed`, `OnFocus`, `OnBeforeQuit` → `RequestQuit`); also the single-instance lock and `deliver`, logs and crash logs, the settings and About windows, and the `WORKBENCH_*` environment variables |
 | `internal/app/` | The state machine: workspaces and repositories, panel visibility, editor groups and tabs, the file tree, the Git sidebar, history, search, terminals, the git write-command queue, dialog state, the command registry and the menu bar generated from it, reading and writing state.json, the window registry, auto-update hooks (`updates.go`), and UI interaction state (custom-drawn menus, scroll wheel, drag-and-drop geometry; see above). One `App` per window |
-| `internal/app/core/` | Shared async primitives for `app`, independent of `App`: `Scope` (ctx + main-thread hop), `Go` / `Do` (background work that reports back unless its scope is cancelled), `Spawn` (long-lived loops), `Latest` / `GoLatest` (only the last request applies), `Running` (count for tests and logs) |
+| `internal/core/` | Shared async primitives for `app`, independent of `App`: `Scope` (ctx + main-thread hop), `Go` / `Do` (background work that reports back unless its scope is cancelled), `Spawn` (long-lived loops), `Latest` / `GoLatest` (only the last request applies), `Running` (count for tests and logs) |
 | `internal/ui/` | Pure UI, one file per area: `view.go` (overall layout), `titlebar.go`, `sidebar.go` (file tree), `gitbar.go`, `search.go`, `outline.go`, `openeditors.go`, `tabs.go` (editor groups and tab contents), `history.go` / `graph.go` (right panel), `bottom.go` (terminal / output / problems), `statusbar.go` / `statusdoc.go` (status bar; the latter holds the items for the current tab and the language / indentation / line ending / encoding menus), `palette.go`, `dialogs.go` / `dialogframe.go`, `menus.go` (context menus), `settings.go` / `about.go` (the two small windows), `widgets.go` / `icons.go` / `fileicons.go` / `accent.go` |
 | `internal/workspace/` | `.code-workspace` parsing, the state.json schema and migration of old formats, `Settings`, `Session` (per-workspace tabs, expanded folders, terminals, layout), the `Store` shared by all windows, the JSON form of settings (`settingsjson.go`), reading `files.exclude` |
 | `internal/git/` | Invoking git. Reads: status (porcelain v2), both sides of a diff, log, branches / tags / remotes, blobs, ls-files, blame, worktrees, submodules. Writes: `RunRW` / `RunOp` (non-interactive environment, timeouts, process groups). Hunk- and line-level patches (`hunk.go`), turning remote URLs into web pages (`web.go`), explanations of common errors (`explain.go`), detecting commands that need a terminal (`interactive.go`) |

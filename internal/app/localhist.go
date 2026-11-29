@@ -10,7 +10,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/lemoeade/grove/internal/app/core"
+	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/highlight"
 	"github.com/lemoeade/grove/internal/textenc"
 

@@ -80,7 +80,7 @@ func (a *App) startTreeDiff(r *Repo, h fileHints) *treeDiff {
 	if h.full || len(h.dirs)+len(h.files) == 0 || r.Plain || a.ignoredOn || !t.Loaded || t.Loading || t.Err != nil || t.Root == nil {
 		return nil
 	}
-	return &treeDiff{snap: &files.Tree{Root: t.Root, Links: maps.Clone(t.Links)}, gen: t.Gen, hints: h, nested: r.nested,
+	return &treeDiff{snap: &files.Tree{Root: t.Root, Links: maps.Clone(t.Links)}, gen: t.Gen.Count(), hints: h, nested: r.nested,
 		lazy: t.Count > files.MaxEmptyScan, exclude: r.exclude, excludeKey: r.excludeKey, base: a.excludeBase()}
 }
 
@@ -161,7 +161,7 @@ func emptyIn(ctx context.Context, root string, removed, newDirs []string, lazy b
 // apply 回到主线程把算出来的改动放进树。算的时候树整棵读过或正在读：以整棵的为准（那次是在变化之后开始的）。
 func (a *App) applyTreeDiff(r *Repo, d *treeDiff) {
 	t := &r.Files
-	if t.Gen != d.gen || t.Loading || !t.Loaded {
+	if !t.Gen.Is(d.gen) || t.Loading || !t.Loaded {
 		return
 	}
 	if d.full {

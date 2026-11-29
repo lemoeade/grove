@@ -13,7 +13,7 @@ import (
 	"github.com/egoist/mygo/plugins/terminal"
 	"github.com/egoist/mygo/ui"
 
-	"github.com/lemoeade/grove/internal/app/core"
+	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/termd"
@@ -46,7 +46,7 @@ type TermPane struct {
 	Sid      string    // shell 在终端后台进程（termd）里的会话；空为 shell 在应用进程里（还原的格接上之前就有）
 	Profile  string    // 用的终端配置（设置里"其他配置"的名字）；空为默认。重新启动沿用，分出来的格跟着
 
-	gen   int         // 每次（重）启动递增，旧 shell 的回调据此作废；0 为还没启动过
+	gen   core.Latest // 每次（重）启动一次，旧 shell 的回调据此作废；0 为还没启动过
 	pid   int         // shell 的进程号，0 为还不知道（关之前用它看前台有没有命令在跑）
 	cwd   string      // 最近一次用 lsof 读到的 shell 的目录（shell 不报告目录时会话里记它）
 	conn  *termd.Conn // 接着的 termd 会话；nil 为 shell 在应用进程里（或还没连上）
@@ -75,10 +75,10 @@ func (p *TermPane) shellDir() string {
 }
 
 // Started 是这一格的 shell 启动过（懒启动之前为假）。
-func (p *TermPane) Started() bool { return p.gen > 0 }
+func (p *TermPane) Started() bool { return p.gen.Count() > 0 }
 
 // Gen 是这一格第几次启动：界面拿它和 ID 一起当终端视图的 key，重新启动就换一个视图。
-func (p *TermPane) Gen() int { return p.gen }
+func (p *TermPane) Gen() int { return p.gen.Count() }
 
 // TermFind 是一格终端上的查找条。
 type TermFind struct {
@@ -364,8 +364,8 @@ func (a *App) newPane(r *Repo, dir string) *TermPane {
 	if atRoot(r, dir) {
 		dir = ""
 	}
-	a.paneSeq++
-	return &TermPane{ID: a.paneSeq, Dir: dir}
+	a.lastPane++
+	return &TermPane{ID: a.lastPane, Dir: dir}
 }
 
 // EnsurePane 在这一格第一次要显示时启动它的 shell（懒启动）；启动过的（退出了、失败了也算）不再自己启动。
@@ -382,8 +382,7 @@ func (a *App) StartPane(r *Repo, p *TermPane) {
 		closeTerm(p, true)
 		p.Sid = ""
 	}
-	p.gen++
-	gen := p.gen
+	gen := p.gen.Next()
 	p.Term, p.Err, p.Title, p.Exited, p.ExitCode, p.pid, p.Find = nil, nil, "", false, 0, 0, TermFind{}
 	p.lost, p.rdir, p.ready = "", "", nil
 	p.bellAt, p.runAt, p.job = time.Time{}, time.Time{}, ""
@@ -440,14 +439,14 @@ func (a *App) paneOptions(r *Repo, p *TermPane, gen int, dir string) terminal.Op
 		},
 		OnTitle: func(title string) {
 			up(func() {
-				if p.gen == gen {
+				if p.gen.Is(gen) {
 					p.Title = title
 				}
 			})
 		},
 		OnExit: func(code int) {
 			up(func() {
-				if p.gen == gen {
+				if p.gen.Is(gen) {
 					p.Exited, p.ExitCode = true, code
 				}
 			})
@@ -742,7 +741,7 @@ func (a *App) killPane(p *TermPane) {
 
 // closePane 关掉一格的 shell：kill 为假（关窗口、换工作区）时后台的会话只断开，留在 termd 里。
 func closePane(p *TermPane, kill bool) {
-	p.gen++ // 旧 shell 的回调作废
+	p.gen.Cancel() // 旧 shell 的回调作废
 	closeTerm(p, kill)
 }
 

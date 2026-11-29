@@ -8,7 +8,7 @@ import (
 
 	"github.com/egoist/mygo"
 
-	"github.com/lemoeade/grove/internal/app/core"
+	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/workspace"
@@ -415,7 +415,7 @@ func (a *App) switchTo(p string, roots []string) {
 	a.SaveState()
 	a.Close()
 	for _, d := range a.AllDocs() {
-		d.Gen++ // 还在后台读的结果作废
+		d.Gen.Cancel() // 还在后台读的结果作废
 	}
 	st := a.St
 	st.Sessions = a.store().State().Sessions // 别的窗口存过的会话也在里面
@@ -429,8 +429,7 @@ func (a *App) switchTo(p string, roots []string) {
 	n := newApp(p, roots, st, a.Window)
 	n.Palette.History = a.Palette.History
 	// 旧的后台回调经 a 读这两个计数认出自己过期了（停手计时器在 Close 里停了，回调读的是旧 Workspace 里的 tick）
-	n.lsps.own, n.lsps.gen = a.lsps.own, a.lsps.gen+1 // Manager 留着（Close 里已经退订），旧的语言服务器回调认 gen 作废
-	n.Search.gen, n.paneSeq = a.Search.gen+1, a.paneSeq
+	n.lsps.own = a.lsps.own   // Manager 留着（Close 里已经退订）；旧的语言服务器回调认出旧 Workspace 的 ctx 取消了
 	a.Workspace = n.Workspace // Window（窗口、设置窗口、系统接口、输出栏、取消后留下锁文件的提示）留着
 	if a.Win != nil {
 		a.Win.SetTitle(a.Title())

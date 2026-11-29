@@ -7,7 +7,7 @@ import (
 
 	"github.com/egoist/mygo/ui/editor"
 
-	"github.com/lemoeade/grove/internal/app/core"
+	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
@@ -128,7 +128,7 @@ func inlineBlame(d *docs.Doc) editor.Inlay {
 
 // blameKey 是这个标签现在的内容算 blame 该用的那一版：重读、保存（缓冲区版本变了）、提交或切分支（HEAD 变了）都不一样。
 func blameKey(r *Repo, d *docs.Doc) docs.BlameKey {
-	k := docs.BlameKey{Gen: d.Gen, Ver: d.Buf.Version()}
+	k := docs.BlameKey{Gen: d.Gen.Count(), Ver: d.Buf.Version()}
 	if d.Kind == docs.File {
 		k.Head = r.Extra.Head
 	}

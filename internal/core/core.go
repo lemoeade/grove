@@ -1,4 +1,4 @@
-// Package core 是 app 各部分共用的几个小类型：后台活儿怎么起、怎么回主线程、怎么作废。只有类型和函数，不认识 App。
+// Package core 是 app 和逻辑包共用的几个小类型：后台活儿怎么起、怎么回主线程、怎么作废。只有类型和函数，不认识 App。
 package core
 
 import (

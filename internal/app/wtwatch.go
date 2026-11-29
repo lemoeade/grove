@@ -3,7 +3,7 @@ package app
 import (
 	"slices"
 
-	"github.com/lemoeade/grove/internal/app/core"
+	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/watch"
 )
@@ -133,11 +133,11 @@ func (a *App) reloadWtInfo(r *Repo, path string) {
 		a.loadWtInfo(r)
 		return
 	}
-	w, gen, base, ctx, up := r.Worktrees[i], r.wtGen, wtBase(r), r.ctx, a.Update
+	w, gen, base, ctx, up := r.Worktrees[i], r.wtGen.Count(), wtBase(r), r.ctx, a.Update
 	core.Spawn(func() {
 		info := wtInfo(ctx, r.Root, base, w.Worktree)
 		up(func() {
-			if r.wtGen == gen && !r.gone() && r.WtInfo != nil {
+			if r.wtGen.Is(gen) && !r.gone() && r.WtInfo != nil {
 				r.WtInfo[w.Path] = info
 			}
 		})

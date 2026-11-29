@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lemoeade/grove/internal/app/core"
+	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/graph"
 	"github.com/lemoeade/grove/internal/history"
@@ -25,7 +25,7 @@ type History struct {
 	Loading bool
 	Done    bool // 已经读到最早的提交
 	Err     error
-	gen     int // 每次重读递增，旧的结果作废
+	gen     core.Latest // 每次重读一次，旧的结果作废
 
 	// 展开着的提交：点标题开、再点收（回车也一样），开别的不收这个，方向键只移选中，像 VS Code 的源代码管理图。
 	// Expanded 是最近展开、还开着的那个，Files / FilesFor / FilesLoading / FilesSince 说的是它（syncCur 跟着改）；
@@ -232,8 +232,7 @@ func (a *App) LoadHistory(r *Repo, reset bool) {
 	if h.Loading && !reset {
 		return
 	}
-	h.gen++
-	gen := h.gen
+	gen := h.gen.Next()
 	h.Loading = true
 	skip := 0
 	if !reset {
@@ -266,7 +265,7 @@ func (a *App) LoadHistory(r *Repo, reset bool) {
 		cs, err := git.Log(r.ctx, r.Root, skip, git.LogPage, q)
 		took := time.Since(t0)
 		up(func() {
-			if h.gen != gen || r.gone() {
+			if !h.gen.Is(gen) || r.gone() {
 				return
 			}
 			a.readyStep(r, readyHist, took)

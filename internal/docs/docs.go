@@ -19,6 +19,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
+	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/ged"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/gmd"
@@ -149,7 +150,7 @@ type Doc struct {
 	Size  int64
 	Mode  os.FileMode
 	Enc   textenc.Encoding // 文件的编码（自动认的或 ForcedEnc 解出来的）；保存按它写回，Writable 的才能编辑
-	Gen   int              // 每次（重）读递增，旧的结果作废
+	Gen   core.Latest      // 每次（重）读一次，旧的结果作废
 	// ForcedEnc 是"用别的编码重新打开"选的编码（文件、历史版本），"" 为自动认；会话里记着（Tab.Enc），重读都按它
 	ForcedEnc textenc.Encoding
 	// Lossy 是按这个编码编回去和原来的字节不一样（GB18030、Shift_JIS 里单独的 0x80 之类），Broken 是选的编码有解不出来的字节：都只读
@@ -272,7 +273,7 @@ type Doc struct {
 
 	// 检查（app/lint.go）：交给编辑器的诊断是哪个缓冲区、这个文件的问题第几版（app.SyncProblems 对着它认要不要重设）
 	ProbBuf *editor.Buffer
-	ProbGen int
+	ProbVer int
 
 	// 代码片段（app/snippets.go）：Snip 是插进去的片段在跳位之间走（Tab / ⇧Tab，状态栏“片段 2/3”）；SnipOffer 是给编辑器
 	// 补全的那批里的片段（选没选、选了哪一条事后对着缓冲区认）。按标签记，镜像不共用
@@ -505,7 +506,7 @@ func NewReplacePreview(root, rel string) *Doc {
 // SetReplacePreview 放进替换预览的两边：old 是现在的文字，nw 是换好的；ver、repl 是按哪一版结果、哪个替换词生成的。
 // 超过 git.MaxDiffBytes 的和 Diff 标签一样不画。展开全文、布局和字体留着上一份的。
 func (d *Doc) SetReplacePreview(old, nw []byte, ver int, repl string, expand bool) {
-	d.Gen++
+	d.Gen.Cancel()
 	d.Loading, d.Info = false, ""
 	d.ReplaceVer, d.ReplaceText = ver, repl
 	d.Size = int64(len(nw))
@@ -534,7 +535,7 @@ func NewRefactorPreview(title string) *Doc {
 // SetRefactorDiff 放进重构预览里选中的文件的两边：old 是现在的文字，nw 是改好的；rel 只用来认语言（高亮）。
 // 超过 git.MaxDiffBytes 的和 Diff 标签一样不画。展开全文、布局和字体留着上一份的。
 func (d *Doc) SetRefactorDiff(rel string, old, nw []byte, expand bool) {
-	d.Gen++
+	d.Gen.Cancel()
 	d.Loading, d.Info = false, ""
 	d.Size = int64(len(nw))
 	if len(old) > git.MaxDiffBytes || len(nw) > git.MaxDiffBytes {
@@ -587,7 +588,7 @@ func NewSettingsDoc(text string) *Doc {
 // SetSettingsText 把设置文档的内容换成 text（新生成的、规范格式的），算已保存；光标留在原来那行（超出的到最后一行）。
 // 内容本来就是 text（保存的就是规范格式）时只算已保存，撤销历史留着。
 func (d *Doc) SetSettingsText(text string) {
-	d.Gen++
+	d.Gen.Cancel()
 	line := 0
 	switch {
 	case d.Buf == nil:
@@ -611,7 +612,7 @@ func (d *Doc) SetSettingsText(text string) {
 // SetSearchText 放进搜索编辑器的文字和每行指向的地方：只读、UTF-8；重写时光标留在原来那行（超出的到最后一行）。
 // 高亮（St.TextBackgrounds）清掉，界面按 Hits 重画。
 func (d *Doc) SetSearchText(text string, hits []SearchHit) {
-	d.Gen++
+	d.Gen.Cancel()
 	d.Loading, d.Info = false, ""
 	line := 0
 	if d.Buf == nil {
@@ -656,7 +657,7 @@ func NewRebase(root, title string, plan *RebasePlan) *Doc {
 
 // SetTermText 换上终端内容的快照 text（末尾的空行已去掉），at 是取的时候；光标放到最后一行、滚到那里。
 func (d *Doc) SetTermText(text string, at time.Time) {
-	d.Gen++
+	d.Gen.Cancel()
 	d.Loading, d.Info = false, ""
 	if d.Buf == nil {
 		d.Buf = editor.NewBuffer(text)
@@ -1146,17 +1147,17 @@ func ReadFileText(abs, root, rel string, fresh bool, enc textenc.Encoding) Loade
 
 // Start 开始一次（重）读，返回这次的编号。
 func (d *Doc) Start() int {
-	d.Gen++
+	n := d.Gen.Next()
 	d.Loading = d.Buf == nil && d.Bitmap == nil && d.DiffSt == nil && d.ImgDiff == nil
 	d.SlowLoad, d.BasePending = false, false
 	d.Info = ""
-	return d.Gen
+	return n
 }
 
 // ApplyFile 把 ReadFile 的结果放进标签：文本进编辑器（已经开着的话保留撤销之外的状态），
 // 图片解码，二进制给一句说明。gen 过期时什么都不做并返回 false。
 func (d *Doc) ApplyFile(gen int, l Loaded) bool {
-	if d.Gen != gen {
+	if !d.Gen.Is(gen) {
 		return false
 	}
 	d.Loading, d.Conflict = false, false
@@ -1248,7 +1249,7 @@ func CommitGoneNote(sha string) string {
 
 // ApplyVersion 把 ReadVersion 的结果放进只读的编辑器。
 func (d *Doc) ApplyVersion(gen int, l Loaded) bool {
-	if d.Gen != gen {
+	if !d.Gen.Is(gen) {
 		return false
 	}
 	d.Loading, d.Gone = false, l.Gone != ""
@@ -1279,7 +1280,7 @@ func (d *Doc) ApplyVersion(gen int, l Loaded) bool {
 
 // ApplyDiff 把 git.LoadDiffContent 的结果放进 diff 视图；expand 为显示全文。
 func (d *Doc) ApplyDiff(gen int, dc git.DiffContent, err error, expand bool) bool {
-	if d.Gen != gen {
+	if !d.Gen.Is(gen) {
 		return false
 	}
 	d.Loading = false
@@ -1400,7 +1401,7 @@ func (d *Doc) holdGutter() {
 // ApplyBase 把后台读好的对比基准（Loaded.LoadBase）放上：这次读（gen）过期了（重读、改名重开）、
 // 文字没放上（读失败、图片、十六进制）、已经不在等基准的什么都不做并返回 false。标签关掉了也没事：只改它自己。
 func (d *Doc) ApplyBase(gen int, base *editor.Buffer, sum Sum) bool {
-	if d.Gen != gen || !d.BasePending || d.Buf == nil {
+	if !d.Gen.Is(gen) || !d.BasePending || d.Buf == nil {
 		return false
 	}
 	d.BasePending = false

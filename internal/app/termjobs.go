@@ -11,7 +11,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/lemoeade/grove/internal/app/core"
+	"github.com/lemoeade/grove/internal/core"
 )
 
 // 这个文件是"终端的 shell 是哪个进程、前台在跑什么、在哪个目录"：mygo 的终端不给进程号，从应用的子进程里认领

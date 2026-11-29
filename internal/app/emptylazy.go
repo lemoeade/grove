@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"slices"
 
-	"github.com/lemoeade/grove/internal/app/core"
+	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/files"
 )
 
@@ -17,7 +17,7 @@ import (
 // lazyEmpty 在 TreeRows 里每帧调：树或展开状态变了时找出这次文件列表还没读过一层的展开着的目录，后台串行各读一层。
 func (a *App) lazyEmpty(r *Repo) {
 	t := &r.Files
-	at := [2]int{t.Gen, t.Version}
+	at := [2]int{t.Gen.Count(), t.Version}
 	if r.emptyAt == at {
 		return
 	}
@@ -39,10 +39,10 @@ func (a *App) lazyEmpty(r *Repo) {
 	}
 	for _, d := range dirs {
 		n := t.Dir(d)
-		if r.emptyRead[d] == t.Gen || n == nil || n.Ignored || (d != "" && (!t.Open[d] || t.DirLink(d))) {
+		if r.emptyRead[d] == t.Gen.Count() || n == nil || n.Ignored || (d != "" && (!t.Open[d] || t.DirLink(d))) {
 			continue
 		}
-		r.emptyRead[d] = t.Gen
+		r.emptyRead[d] = t.Gen.Count()
 		l := layer{d, map[string]bool{}}
 		for _, c := range n.Dirs {
 			l.known[c.Name] = true
@@ -52,7 +52,7 @@ func (a *App) lazyEmpty(r *Repo) {
 	if len(todo) == 0 {
 		return
 	}
-	root, nested, hide, gen, ctx, up := r.Root, r.nested, r.exclude.Matcher(), t.Gen, r.ctx, a.Update
+	root, nested, hide, gen, ctx, up := r.Root, r.nested, r.exclude.Matcher(), t.Gen.Count(), r.ctx, a.Update
 	showIgnored := a.St.Settings.ShowIgnored
 	core.Spawn(func() {
 		var cands []string
@@ -75,7 +75,7 @@ func (a *App) lazyEmpty(r *Repo) {
 			return
 		}
 		up(func() {
-			if r.Files.Gen == gen {
+			if r.Files.Gen.Is(gen) {
 				r.Files.AddEmpty(cands)
 			}
 		})

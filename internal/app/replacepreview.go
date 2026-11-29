@@ -87,7 +87,7 @@ func (a *App) fillPreview(d *docs.Doc) {
 	s := &a.Search
 	old, err := a.textNow(d.Root, d.Rel)
 	if err != nil {
-		d.Gen++
+		d.Gen.Cancel()
 		d.Loading, d.Info, d.DiffSt = false, err.Error(), nil
 		d.ReplaceVer, d.ReplaceText = s.ver, s.Replace
 		return

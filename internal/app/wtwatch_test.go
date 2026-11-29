@@ -50,13 +50,13 @@ func TestWatchWorktreeDirty(t *testing.T) {
 	single := false
 	for k := 1; k <= 3 && !single; k++ {
 		wait("稳下来", func() bool { return idle(r)() && idle(or)() && !r.WtLoading })
-		gen := r.wtGen
+		gen := r.wtGen.Count()
 		if err := os.WriteFile(filepath.Join(feat, fmt.Sprintf("new%d.txt", k)), []byte("x\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
 		wait("proj-feat 有改动", dirty(feat, k))
-		if single = r.wtGen == gen; !single {
-			t.Logf("第 %d 次碰上了整块重算：wtGen %d → %d，换个文件再试", k, gen, r.wtGen)
+		if single = r.wtGen.Is(gen); !single {
+			t.Logf("第 %d 次碰上了整块重算：wtGen %d → %d，换个文件再试", k, gen, r.wtGen.Count())
 		}
 	}
 	if !single {

@@ -9,7 +9,7 @@ import (
 
 	"github.com/egoist/mygo/ui/editor"
 
-	"github.com/lemoeade/grove/internal/app/core"
+	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/fuzzy"
 	"github.com/lemoeade/grove/internal/i18n"
@@ -108,10 +108,9 @@ func (a *App) CodeAction(d *docs.Doc) {
 	for i, s := range srvs {
 		names[i] = s.Name()
 	}
-	up, gen := a.Update, a.lsps.gen
-	buf, dgen := d.Buf, d.Gen
-	a.lsps.edit.seq++
-	seq := a.lsps.edit.seq
+	up, ws := a.Update, wsScope(a)
+	buf, dgen := d.Buf, d.Gen.Count()
+	seq := a.lsps.edit.seq.Next()
 	timeout, grace := LSPEditTimeout, lspActionGrace // 包级开关在主线程上读好
 	core.Spawn(func() {
 		type answer struct {
@@ -143,10 +142,10 @@ func (a *App) CodeAction(d *docs.Doc) {
 			}
 		}
 		up(func() {
-			if a.lsps.gen != gen || a.lsps.edit.seq != seq {
+			if !ws.Alive() || !a.lsps.edit.seq.Is(seq) {
 				return
 			}
-			if d.Gen != dgen || d.Buf != buf || buf.Version() != doc.Version {
+			if !d.Gen.Is(dgen) || d.Buf != buf || buf.Version() != doc.Version {
 				return // 等的时候改了、换了：这次作废
 			}
 			var list []lspAction
@@ -276,7 +275,7 @@ func (a *App) acceptAction(ask *actionAsk, i int) {
 		return
 	}
 	d := ask.d
-	if d.Gen != ask.gen || d.Buf != ask.buf || ask.buf.Version() != ask.ver || a.GroupOf(d) == nil {
+	if !d.Gen.Is(ask.gen) || d.Buf != ask.buf || ask.buf.Version() != ask.ver || a.GroupOf(d) == nil {
 		a.ClosePalette()
 		a.Toast = i18n.T("文件在选的时候改了，代码操作作废了")
 		return
@@ -287,9 +286,8 @@ func (a *App) acceptAction(ask *actionAsk, i int) {
 		return
 	}
 	ask.busy, ask.at = true, i
-	srv, up, gen := it.srv, a.Update, a.lsps.gen
-	a.lsps.edit.seq++
-	seq := a.lsps.edit.seq
+	srv, up, ws := it.srv, a.Update, wsScope(a)
+	seq := a.lsps.edit.seq.Next()
 	ca := it.a
 	timeout := LSPEditTimeout
 	core.Spawn(func() {
@@ -298,7 +296,7 @@ func (a *App) acceptAction(ask *actionAsk, i int) {
 		cancel()
 		up(func() {
 			ask.busy = false
-			if a.lsps.gen != gen || a.lsps.edit.seq != seq || a.Palette.actions != ask {
+			if !ws.Alive() || !a.lsps.edit.seq.Is(seq) || a.Palette.actions != ask {
 				return // 等的时候面板关了、换了、又发了别的请求：这次不做
 			}
 			a.ClosePalette()
@@ -351,14 +349,14 @@ func (a *App) lspExecute(srv *lsp.Server, ca lsp.CodeAction) {
 		e.cmdBy = map[string]int{}
 	}
 	e.cmdBy[name]++
-	up, gen := a.Update, a.lsps.gen
+	up, ws := a.Update, wsScope(a)
 	timeout := lspExecuteTimeout
 	core.Spawn(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		err := srv.ExecuteCommand(ctx, ca)
 		cancel()
 		up(func() {
-			if a.lsps.gen != gen {
+			if !ws.Alive() {
 				return
 			}
 			e.cmdWait = max(0, e.cmdWait-1)

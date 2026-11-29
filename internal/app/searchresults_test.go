@@ -154,7 +154,7 @@ func TestSearchFollowsDisk(t *testing.T) {
 	// 重读的时候排除了一处：回来的作废，按现在的再读一次
 	write("a.txt", "x foo\nbar foo\nfoo\n")
 	s.follow = map[fileKey]bool{{r.Root, "a.txt"}: true}
-	a.followSearch(s.gen)
+	a.followSearch(s.gen.Count())
 	if !s.following {
 		t.Fatal("没在后台重搜")
 	}

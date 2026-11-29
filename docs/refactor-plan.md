@@ -115,7 +115,7 @@ pipeline poking panel state; it becomes an explicit ordered step (§2.3).
 ```
 cmd/workbench ── wiring only
 internal/app            Process · Window · Workspace (composition roots) + command registry + refresh pipeline
-internal/app/core       types only: Scope, Go/Latest, FocusTarget, Dialog, FrameInfo, frame phases — no aggregate interface
+internal/core       types only: Scope, Go/Latest, FocusTarget, Dialog, FrameInfo, frame phases — no aggregate interface
 internal/app/<module>   editors · filetree · gitpanel · history · search · terminals · lspclient · problems · palette
                         (first as file groups inside package app with arch rules; physical packages only once proven)
 internal/repo           Repo domain model + write queue + watcher (no view state)
@@ -336,10 +336,14 @@ cost, big-file timings), which need an idle machine and a real workspace.
 
 **Phase 2 progress**: `App` is `struct{ *Window; *Workspace }`; `switchTo` builds a new `Workspace` and swaps the pointer
 (no `*a = *n`, `Repo.set` re-pointing is gone), and `Close` cancels the workspace's ctx and stops its debouncers.
-`internal/app/core` has `Scope`, `Go`, `Do`, `Spawn`, `Latest` / `GoLatest` and `Running`; every `go` statement in
-`app` goes through it (`app/go-stmts` = 0). Still open in phase 2: replacing the hand-rolled generation counters with
-`Latest` (`gen-fields`), moving `Spawn` sites that report back onto `Go` / `Do` with a scope, `MarkDirty` / `Flush`,
-splitting `St` by lifetime, and moving package-level seams into `Process`.
+`internal/core` has `Scope`, `Go`, `Do`, `Spawn`, `Latest` / `GoLatest` and `Running`; every `go` statement in
+`app` goes through it (`app/go-stmts` = 0). `core` lives at `internal/core` so `docs` and `files` can use `Latest`:
+`Doc.Gen`, `files.Tree.Gen` and every "only the last request" counter in `app` are `core.Latest`; the per-switch
+counters `lsps.gen` / `Search.gen` became `wsScope(a).Alive()` checks; `gen-fields` (now: integer gen/seq fields that
+something increments) is 0. Version stamps that are not invalidation counters were named for what they are
+(`Problems.Ver`, `Doc.ProbVer`; pane IDs are `Window.lastPane`). Still open in phase 2: moving `Spawn` sites that report
+back onto `Go` / `Do` with a scope, `MarkDirty` / `Flush`, splitting `St` by lifetime, and moving package-level seams
+into `Process`.
 
 Order: **0 → 1 → (2 ∥ 5a) → 3 → 5b → 4 → 6 → 7 → 8.** Phase 2's embedding step is the highest-value, lowest-risk
 first move. Within phase 6, terminals / lspclient / search / history are independent and can proceed in parallel.

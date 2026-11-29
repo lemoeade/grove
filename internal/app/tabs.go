@@ -11,7 +11,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui/editor"
 
-	"github.com/lemoeade/grove/internal/app/core"
+	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
@@ -186,7 +186,7 @@ func (a *App) addDoc(d *docs.Doc, pin bool) {
 	if !pin {
 		for i, old := range a.Docs {
 			if !old.Pinned && !old.Modified() {
-				old.Gen++ // 还在读的话作废
+				old.Gen.Cancel() // 还在读的话作废
 				a.noteView(old)
 				a.Docs[i] = d
 				a.SelectDoc(i)
@@ -318,7 +318,7 @@ func (a *App) readDoc(d *docs.Doc, fresh bool) {
 	if d.Loading { // 读得快的不画"读取中…"：过了 loadingDelay 还没读完才画（SlowLoad），在那之前只露编辑区的底
 		time.AfterFunc(loadingDelay, func() {
 			up(func() {
-				if d.Gen == gen && d.Loading {
+				if d.Gen.Is(gen) && d.Loading {
 					d.SlowLoad = true
 					a.relink(d)
 				}
@@ -601,7 +601,7 @@ func (a *App) RemoveDoc(d *docs.Doc) {
 		return
 	}
 	copies := a.hasCopy(d)
-	d.Gen++
+	d.Gen.Cancel()
 	if copies {
 		a.promoteCopy(d)
 	}
@@ -808,7 +808,7 @@ func (a *App) syncDocs(r *Repo) {
 		switch {
 		case d.Kind == docs.Diff && d.Change.Kind != git.InCommit:
 			if !r.HasChange(d.Change.Kind, d.Change.Path) {
-				d.Gen++
+				d.Gen.Cancel()
 				d.Info, d.DiffSt = GoneNote, nil
 				continue
 			}
@@ -822,7 +822,7 @@ func (a *App) syncDocs(r *Repo) {
 // syncFile 在后台看文件在磁盘上变没变、HEAD 里的版本变没变（和标签记的摘要比），都没变就不回主线程；
 // HEAD 版本变了的在后台建好新的基准再换上。大文件不读 HEAD 版本，重读最多每 bigReloadGap 一次。
 func (a *App) syncFile(r *Repo, d *docs.Doc) {
-	gen, abs, rel, root := d.Gen, d.Abs, d.Rel, r.Root // 后台只读这几个拷贝：标签可能同时在主线程上改名（Moved）
+	gen, abs, rel, root := d.Gen.Count(), d.Abs, d.Rel, r.Root // 后台只读这几个拷贝：标签可能同时在主线程上改名（Moved）
 	mtime, size0, sum, big, enc := d.Mtime, d.Size, d.BaseSum, d.Big, d.Enc
 	noBase := big || d.Hex // 十六进制的不和 HEAD 对比
 	up := a.Update
@@ -844,7 +844,7 @@ func (a *App) syncFile(r *Repo, d *docs.Doc) {
 			return
 		}
 		up(func() {
-			if d.Gen != gen || d.Rel != rel {
+			if !d.Gen.Is(gen) || d.Rel != rel {
 				return
 			}
 			changed := d.ChangedOnDisk(mt, size)

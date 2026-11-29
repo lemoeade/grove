@@ -15,7 +15,7 @@ import (
 
 	"github.com/egoist/mygo/ui/editor"
 
-	"github.com/lemoeade/grove/internal/app/core"
+	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/langserver"
@@ -134,16 +134,16 @@ type lintAnchor struct {
 	ds  []editor.Diagnostic
 }
 
-// Problems 是问题面板的全部（App.Probs）：按 仓库 + 语言 存，Gen 每变一次加一。
+// Problems 是问题面板的全部（App.Probs）：按 仓库 + 语言 存，Ver 每变一次加一。
 type Problems struct {
-	Gen     int
+	Ver     int
 	sets    map[lintSet][]Problem
 	jobs    map[lintKey]*lintJob
 	warned  map[string]bool               // 保存时检查失败提示过的语言：成功之前不再提示
-	absGen  map[string]int                // 每个文件的问题最后一次变时的 Gen：编辑器只在自己那份变了时重设
+	absVer  map[string]int                // 每个文件的问题最后一次变时的 Ver：编辑器只在自己那份变了时重设
 	anchors map[*editor.Buffer]lintAnchor // 每个开着的缓冲区交给编辑器的那份
-	list    []Problem                     // 排好的（面板），listGen、listOrd 是排的时候的 Gen 和仓库顺序
-	listGen int
+	list    []Problem                     // 排好的（面板），listVer、listOrd 是排的时候的 Ver 和仓库顺序
+	listVer int
 	listOrd []string // 侧栏拖动仓库以后面板马上按新顺序排
 	errs    int      // list 里的错误、警告数
 	warns   int
@@ -153,7 +153,7 @@ type Problems struct {
 func (a *App) ProblemList() (list []Problem, errs, warns int) {
 	p := &a.Probs
 	same := slices.EqualFunc(p.listOrd, a.Repos, func(root string, r *Repo) bool { return root == r.Root })
-	if p.listGen == p.Gen && same && (p.list != nil || p.Gen == 0) {
+	if p.listVer == p.Ver && same && (p.list != nil || p.Ver == 0) {
 		return p.list, p.errs, p.warns
 	}
 	order := map[string]int{}
@@ -185,7 +185,7 @@ func (a *App) ProblemList() (list []Problem, errs, warns int) {
 			// 同一处两个语言服务器（ty、ruff）报了一样的：按来源排，不随 map 的遍历顺序跳
 			cmp.Compare(x.Source, y.Source))
 	})
-	p.list, p.listGen, p.errs, p.warns = list, p.Gen, errs, warns
+	p.list, p.listVer, p.errs, p.warns = list, p.Ver, errs, warns
 	p.listOrd = p.listOrd[:0]
 	for _, r := range a.Repos {
 		p.listOrd = append(p.listOrd, r.Root)
@@ -468,15 +468,15 @@ func (a *App) setProblems(k lintKey, ps []Problem, sn lintSnap) {
 	}
 }
 
-// touchProblems 是这几个文件的问题变了：Gen 加一，它们的标签重设诊断；顺手丢掉已经没有标签的缓冲区记的那份。
+// touchProblems 是这几个文件的问题变了：Ver 加一，它们的标签重设诊断；顺手丢掉已经没有标签的缓冲区记的那份。
 func (a *App) touchProblems(abs map[string]bool) {
 	p := &a.Probs
-	p.Gen++
-	if p.absGen == nil {
-		p.absGen = map[string]int{}
+	p.Ver++
+	if p.absVer == nil {
+		p.absVer = map[string]int{}
 	}
 	for f := range abs {
-		p.absGen[f] = p.Gen
+		p.absVer[f] = p.Ver
 	}
 	live := map[*editor.Buffer]bool{}
 	for _, d := range a.AllDocs() {
@@ -593,12 +593,12 @@ func (a *App) SyncProblems(d *docs.Doc) {
 		return
 	}
 	p := &a.Probs
-	gen := p.absGen[d.Abs]
-	if d.ProbBuf == d.Buf && d.ProbGen == gen {
+	gen := p.absVer[d.Abs]
+	if d.ProbBuf == d.Buf && d.ProbVer == gen {
 		return
 	}
 	first := d.ProbBuf == nil
-	d.ProbBuf, d.ProbGen = d.Buf, gen
+	d.ProbBuf, d.ProbVer = d.Buf, gen
 	ps := a.problemsOf(d.Abs)
 	if first && len(ps) == 0 {
 		return

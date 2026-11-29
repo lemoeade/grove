@@ -39,10 +39,12 @@ running git commands, debounce timers), builds a new `Workspace` with `newApp` i
   `Preview`, `clock`, `fgJobs`), logs (`LogDir`, `LastCrash`), the output panel (`Output`, `OutList`, `BottomTab`) and alerts
   not yet handled (`Alert*`). A new per-window field goes here.
 - Everything else is in `Workspace` and starts fresh. `switchTo` still carries the command palette history
-  (`Palette.History`) and two generation counters (`lsps.gen`, `Search.gen`) that stale background callbacks read through `a`.
-- A background task saves `up := a.Update` before it starts, applies its result through `up`, and checks that the original
-  repository still exists (compare repository pointers; for documents compare `docs.Doc.Gen`: `switchTo` does `Gen++` on
-  every open document).
+  (`Palette.History`) and the process-wide language server hub (`lsps.own`). `Close` cancels the old `Workspace`'s ctx.
+- A background task saves `up := a.Update` before it starts, applies its result through `up`, and checks that what it
+  belongs to is still alive: `wsScope(a)` / `repoScope(a, r)` (a `core.Scope`: workspace or repository ctx plus `a.Update`)
+  and `Alive()`, or `core.Go` / `core.GoLatest`, which drop the result themselves. For documents check `d.Gen.Is(gen)`
+  (`docs.Doc.Gen` is a `core.Latest`; `switchTo` cancels it on every open document). Pane IDs (`lastPane`) live in `Window`
+  so they stay unique across switches.
 - `app.Blank()` is an `App` with an empty `Window` and `Workspace`, for tests that only need settings or the command table
   (a bare `&app.App{}` has nil parts).
 

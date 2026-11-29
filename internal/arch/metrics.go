@@ -40,7 +40,7 @@ var Metrics = []Metric{
 	{"methods/ged.Diff", "ged.Diff 上声明的方法数", methodsOf("internal/ged", "Diff")},
 	{"app/go-stmts", "internal/app 里的 go 语句（不只是 go func）", goStmts},
 	{"app/struct-copy", "整个 App 按值赋值（*a = *n）的次数", appStructCopy},
-	{"gen-fields", "app / docs / files 里手写的代际计数字段（名字以 gen / seq 结尾的整数字段）", genFields},
+	{"gen-fields", "app / docs / files 里手写的代际计数字段（名字以 gen / seq 结尾、有地方 ++ / += 的整数字段；只存一份副本的不算）", genFields},
 	{"pkg-vars/app", "internal/app 的包级 var", pkgVars("internal/app")},
 	{"pkg-vars/ui", "internal/ui 的包级 var", pkgVars("internal/ui")},
 	{"ui/app-param-funcs", "internal/ui 里参数有 *app.App 的函数和方法", uiAppParamFuncs},
@@ -160,8 +160,9 @@ func appStructCopy(p *Program) int {
 }
 
 func genFields(p *Program) int {
-	n := 0
-	eachFile(p, []string{"internal/app", "internal/docs", "internal/files"}, func(pk *Package, f *ast.File) {
+	pkgs := []string{"internal/app", "internal/docs", "internal/files"}
+	cand := map[types.Object]bool{}
+	eachFile(p, pkgs, func(pk *Package, f *ast.File) {
 		ast.Inspect(f, func(x ast.Node) bool {
 			st, ok := x.(*ast.StructType)
 			if !ok {
@@ -173,15 +174,39 @@ func genFields(p *Program) int {
 					if !strings.HasSuffix(low, "gen") && !strings.HasSuffix(low, "seq") {
 						continue
 					}
-					if b, ok := pk.Info.Defs[id].Type().Underlying().(*types.Basic); ok && b.Info()&types.IsInteger != 0 {
-						n++
+					obj := pk.Info.Defs[id]
+					if b, ok := obj.Type().Underlying().(*types.Basic); ok && b.Info()&types.IsInteger != 0 {
+						cand[obj] = true
 					}
 				}
 			}
 			return true
 		})
 	})
-	return n
+	bumped := map[types.Object]bool{}
+	mark := func(pk *Package, e ast.Expr) {
+		if sel, ok := e.(*ast.SelectorExpr); ok {
+			if s, ok := pk.Info.Selections[sel]; ok && cand[s.Obj()] {
+				bumped[s.Obj()] = true
+			}
+		}
+	}
+	eachFile(p, append(pkgs, "internal/ui"), func(pk *Package, f *ast.File) {
+		ast.Inspect(f, func(x ast.Node) bool {
+			switch x := x.(type) {
+			case *ast.IncDecStmt:
+				mark(pk, x.X)
+			case *ast.AssignStmt:
+				if x.Tok == token.ADD_ASSIGN || x.Tok == token.SUB_ASSIGN {
+					for _, l := range x.Lhs {
+						mark(pk, l)
+					}
+				}
+			}
+			return true
+		})
+	})
+	return len(bumped)
 }
 
 func pkgVars(pkg string) func(p *Program) int {

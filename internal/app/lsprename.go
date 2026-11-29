@@ -7,7 +7,7 @@ import (
 
 	"github.com/egoist/mygo/ui/editor"
 
-	"github.com/lemoeade/grove/internal/app/core"
+	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/lsp"
@@ -81,12 +81,11 @@ func (a *App) RenameSymbol(d *docs.Doc) {
 	doc := a.lspDoc(d, reg)
 	off := d.St.Cursor()
 	word, from, _ := identAt(d.Buf, off)
-	srv, up, gen := reg.srv, a.Update, a.lsps.gen
-	buf, dgen := d.Buf, d.Gen
+	srv, up, ws := reg.srv, a.Update, wsScope(a)
+	buf, dgen := d.Buf, d.Gen.Count()
 	prep := srv.Features().PrepareRename
 	name := reg.name
-	a.lsps.edit.seq++
-	seq := a.lsps.edit.seq
+	seq := a.lsps.edit.seq.Next()
 	timeout := LSPTimeout
 	core.Spawn(func() {
 		var pr lsp.PrepareRename
@@ -97,10 +96,10 @@ func (a *App) RenameSymbol(d *docs.Doc) {
 			cancel()
 		}
 		up(func() {
-			if a.lsps.gen != gen || a.lsps.edit.seq != seq {
+			if !ws.Alive() || !a.lsps.edit.seq.Is(seq) {
 				return
 			}
-			if d.Gen != dgen || d.Buf != buf || buf.Version() != doc.Version || d.St.Cursor() != off {
+			if !d.Gen.Is(dgen) || d.Buf != buf || buf.Version() != doc.Version || d.St.Cursor() != off {
 				return // 等的时候改了、换了、光标走了：这次作废
 			}
 			switch {
@@ -159,7 +158,7 @@ func (a *App) renameItems(ask *renameAsk, text string) ([]PaletteItem, string) {
 
 // renameStale 是问名字的时候标签、内容变了。
 func (ask *renameAsk) stale() bool {
-	return ask.d.Gen != ask.gen || ask.d.Buf != ask.buf || ask.buf.Version() != ask.ver
+	return !ask.d.Gen.Is(ask.gen) || ask.d.Buf != ask.buf || ask.buf.Version() != ask.ver
 }
 
 // acceptRename 是改名模式里回车：再问服务器 Rename，结果走 applyWorkspaceEdit。
@@ -183,9 +182,8 @@ func (a *App) acceptRename(ask *renameAsk, name string) {
 		return
 	}
 	doc := a.lspDoc(d, reg)
-	srv, up, gen := reg.srv, a.Update, a.lsps.gen
-	a.lsps.edit.seq++
-	seq := a.lsps.edit.seq
+	srv, up, ws := reg.srv, a.Update, wsScope(a)
+	seq := a.lsps.edit.seq.Next()
 	title := i18n.Tf("重命名 %s → %s", ask.old, name)
 	timeout := LSPEditTimeout
 	off := ask.off
@@ -194,7 +192,7 @@ func (a *App) acceptRename(ask *renameAsk, name string) {
 		we, err := srv.Rename(ctx, doc, off, name)
 		cancel()
 		up(func() {
-			if a.lsps.gen != gen || a.lsps.edit.seq != seq {
+			if !ws.Alive() || !a.lsps.edit.seq.Is(seq) {
 				return
 			}
 			if err != nil {

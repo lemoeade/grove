@@ -11,7 +11,7 @@ import (
 
 	"github.com/egoist/mygo/ui/editor"
 
-	"github.com/lemoeade/grove/internal/app/core"
+	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/lsp"
 	"github.com/lemoeade/grove/internal/snippets"
@@ -42,7 +42,7 @@ type lspTick struct {
 
 // lspCompl 是补全的状态：在等的请求，和最后一次合并进列表的服务器那批（接、Resolve 按它找回服务器的那项）。
 type lspCompl struct {
-	seq    int
+	seq    core.Latest
 	cancel context.CancelFunc
 	reqVer uint64 // 最后一次请求时的版本：同一版不重复问（ged 打字时 Complete 和 LSPTick 都可能问）
 
@@ -85,7 +85,7 @@ func (a *App) lspCancelCompl() {
 	if c.cancel != nil {
 		c.cancel()
 	}
-	c.seq++
+	c.seq.Cancel()
 	c.cancel, c.items, c.shown, c.incomplete, c.d, c.buf, c.local = nil, nil, nil, false, nil, nil, nil
 }
 
@@ -151,14 +151,13 @@ func (a *App) lspAskCompletion(d *docs.Doc, reg *lspReg, off int, tr lsp.Complet
 	if c.cancel != nil {
 		c.cancel()
 	}
-	c.seq++
-	seq := c.seq
+	seq := c.seq.Next()
 	ctx, cancel := context.WithCancel(context.Background())
 	c.cancel = cancel
 	doc := a.lspDoc(d, reg)
 	c.reqVer = doc.Version
-	srv, up, gen := reg.srv, a.Update, a.lsps.gen
-	buf, dgen, start, n0 := d.Buf, d.Gen, c.start, d.Buf.Len()
+	srv, up, ws := reg.srv, a.Update, wsScope(a)
+	buf, dgen, start, n0 := d.Buf, d.Gen.Count(), c.start, d.Buf.Len()
 	pre := d.Buf.Slice(min(start, off), off)
 	indent, unit := a.snipIndent(d, start)
 	timeout := LSPCompleteTimeout
@@ -171,12 +170,12 @@ func (a *App) lspAskCompletion(d *docs.Doc, reg *lspReg, off int, tr lsp.Complet
 			ents = lspComplEntries(res.Items, srv, indent, unit)
 		}
 		up(func() {
-			if a.lsps.gen != gen || c.seq != seq {
+			if !ws.Alive() || !c.seq.Is(seq) {
 				return
 			}
 			c.cancel = nil
 			cancel()
-			if err != nil || d.Buf != buf || d.Gen != dgen {
+			if err != nil || d.Buf != buf || !d.Gen.Is(dgen) {
 				return // 出错、超时：片段和词已经在列表里了
 			}
 			if !lspComplFresh(d, start, off, n0, pre) {
@@ -419,14 +418,14 @@ func (a *App) ResolveCompletion(d *docs.Doc, it editor.Completion) {
 		return
 	}
 	e.resolving = true
-	srv, up, gen, items, key := e.srv, a.Update, a.lsps.gen, c.items, complKey(it)
+	srv, up, ws, items, key := e.srv, a.Update, wsScope(a), c.items, complKey(it)
 	timeout := LSPTimeout
 	core.Spawn(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		res, err := srv.Resolve(ctx, e.it)
 		cancel()
 		up(func() {
-			if a.lsps.gen != gen {
+			if !ws.Alive() {
 				return
 			}
 			e.resolving = false

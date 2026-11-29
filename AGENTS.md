@@ -257,9 +257,10 @@ Details are in [docs/architecture.md](docs/architecture.md) (overview and packag
 - `internal/ui`: pure UI. UI functions only read state and change it through `a.Exec(command id)` or `App` methods;
   background goroutines get back to the main thread only via `a.Update`
 - Logic that doesn't touch the UI: `internal/git`, `files`, `docs`, `search`, `globs`, `fuzzy`, `watch`, `workspace`,
-  `graph`, `outline`, `highlight`, `history` (local history), `termd` (terminal background process), `askpass`,
-  `tasks`, `snippets`, `render` (Mermaid and math), and the leaf packages `textenc` (encoding detection) and
-  `langserver` (language server catalog). Logic packages may depend on the `i18n` leaf, never on `app` / `ui`
+  `graph`, `outline`, `highlight`, `history` (local history), `termd` (terminal background process), `askpass`, `tasks`,
+  `snippets`, `render` (Mermaid and math), the leaf packages `core` (async primitives: `core.Go` / `Do` / `Spawn` /
+  `Latest`; no bare `go` in `app`), `textenc` (encoding detection) and `langserver` (language server catalog). Logic
+  packages may depend on the `i18n` leaf, never on `app` / `ui`
 - `internal/ged`: Grove's own editor widgets (diffs: side by side, unified, edit in place, always drawn by ged; and the
   single-pane editor in file tabs, used by default, `WORKBENCH_GED_EDITOR=off` falls back to mygo's). It only uses
   mygo's public text layout, drawing and input APIs, and knows nothing of Grove's theme or `internal/ui`

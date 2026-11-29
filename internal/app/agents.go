@@ -9,7 +9,7 @@ import (
 
 	"github.com/egoist/mygo/plugins/terminal"
 
-	"github.com/lemoeade/grove/internal/app/core"
+	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/git"
 )
 
@@ -87,7 +87,7 @@ func (a *App) paneLooked(p *TermPane) bool {
 
 // paneBell 是这一格响了铃 / 要了通知（主线程）：用户没在看它就记成等你。
 func (a *App) paneBell(p *TermPane, gen int) {
-	if p.gen != gen || a.paneLooked(p) {
+	if !p.gen.Is(gen) || a.paneLooked(p) {
 		return
 	}
 	if p.bellAt.IsZero() {

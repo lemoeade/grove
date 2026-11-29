@@ -6,7 +6,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"github.com/lemoeade/grove/internal/app/core"
+	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
 )
@@ -342,7 +342,7 @@ func (a *App) syncShownGroups() {
 			switch {
 			case !s.ShowWorktrees:
 				r.wtAuto, r.WtInfo, r.WtLoading = false, nil, false
-				r.wtGen++ // 在算的那轮算完也不放进来
+				r.wtGen.Cancel() // 在算的那轮算完也不放进来
 			case r.WtTracked() && len(r.Worktrees) > 0:
 				a.loadWtInfo(r)
 			}

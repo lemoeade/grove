@@ -18,7 +18,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
-	"github.com/lemoeade/grove/internal/app/core"
+	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/git"
@@ -71,7 +71,7 @@ type Repo struct {
 	WtInfo     map[string]*WtInfo  // 工作树路径 → 懒算的改动数、领先 / 落后；nil 为还没算（块展开时算，重读状态时重算）
 	WtLoading  bool                // 正在算 WtInfo
 	WtErr      error               // 上一次读工作树列表失败的原因
-	wtGen      int                 // 每次算 WtInfo 递增，旧的结果作废
+	wtGen      core.Latest         // 每次算 WtInfo 一次，旧的结果作废
 	real       string              // Root 解开符号链接（认"已打开"用；第一次读完状态才有）
 	nested     []string            // 套在 Root 下面的别的工作树（仓库内路径），文件树不显示
 	Excluded   int                 // 按 files.exclude 藏掉的文件和目录数（整棵读时数的，exclude.go）
@@ -204,6 +204,7 @@ type Window struct {
 	Output       []LogEntry
 	BottomTab    int
 	ownStore     *workspace.Store // 没有注册表时自己的 Store（store）
+	lastPane     int              // 最后发出去的终端格号（TermPane.ID）：整个窗口唯一，换工作区也接着数，输出标签按它找格
 }
 
 // App 是一个窗口的状态：跟着窗口走的（Window）和这个窗口开着的工作区（Workspace）。字段靠嵌入提升，
@@ -348,8 +349,7 @@ type Workspace struct {
 	agents      *agentPoller // 后台看终端前台的 agent（agents.go）
 	edTab       *TermTab     // 键盘最近在的编辑器区终端标签（edRepo 的）；在底栏的格里为 nil。TermFocused 时 ActivePane 是它
 	edRepo      *Repo
-	Rename      TermRename // 正在改名的终端标签
-	paneSeq     int
+	Rename      TermRename  // 正在改名的终端标签
 	pidWait     []*TermPane // 启动了、还没认领到 shell 进程号的格，按启动先后
 	pidPolling  bool
 	home        *Repo // 没有仓库时（空工作区）终端所在的家目录，不在 Repos 里，见 TermRepo

@@ -6,7 +6,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/lemoeade/grove/internal/app/core"
+	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/search"
 )
@@ -45,8 +45,14 @@ func (a *App) followLater() {
 	if len(s.follow) == 0 || s.followTimer != nil || s.following {
 		return
 	}
-	gen, up := s.gen, a.Update
-	s.followTimer = time.AfterFunc(FollowDelay, func() { up(func() { a.followSearch(gen) }) })
+	gen, up, ws := s.gen.Count(), a.Update, wsScope(a)
+	s.followTimer = time.AfterFunc(FollowDelay, func() {
+		up(func() {
+			if ws.Alive() {
+				a.followSearch(gen)
+			}
+		})
+	})
 }
 
 // stopFollow 是开始新的一次搜索：等着重搜的文件丢掉（新的结果就是新读的），在读的那次回来也作废（gen 变了）。
@@ -61,7 +67,7 @@ func (s *SearchState) stopFollow() {
 // followSearch 在后台重读重搜记下的文件，读完回主线程 searchFollowed。
 func (a *App) followSearch(gen int) {
 	s := &a.Search
-	if s.gen != gen {
+	if !s.gen.Is(gen) {
 		return
 	}
 	s.followTimer = nil
@@ -74,7 +80,7 @@ func (a *App) followSearch(gen int) {
 	for _, m := range s.Res.Matches {
 		repos[m.Root] = m.Repo
 	}
-	m, limit, ver, up := s.matcher, s.resQ.MaxSize(), s.ver, a.Update
+	m, limit, ver, up, ws := s.matcher, s.resQ.MaxSize(), s.ver, a.Update, wsScope(a)
 	s.following = true
 	core.Spawn(func() {
 		fresh := make(map[fileKey][]search.Match, len(keys))
@@ -86,7 +92,11 @@ func (a *App) followSearch(gen int) {
 			}
 			fresh[k] = ms
 		}
-		up(func() { a.searchFollowed(gen, ver, fresh) })
+		up(func() {
+			if ws.Alive() {
+				a.searchFollowed(gen, ver, fresh)
+			}
+		})
 		if len(keys) > 100 { // 整个仓库变了（Full）时结果里的文件全读一遍：和搜完一样收一次
 			debug.FreeOSMemory()
 		}
@@ -97,7 +107,7 @@ func (a *App) followSearch(gen int) {
 // 读的时候结果或排除变了（替换了、排除了）就按现在的样子再读一次。排除了的几处 (line, col) 还配得上就留着。
 func (a *App) searchFollowed(gen, ver int, fresh map[fileKey][]search.Match) {
 	s := &a.Search
-	if s.gen != gen {
+	if !s.gen.Is(gen) {
 		return
 	}
 	s.following = false

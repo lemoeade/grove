@@ -8,7 +8,7 @@ import (
 	wui "github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
-	"github.com/lemoeade/grove/internal/app/core"
+	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/lsp"
@@ -34,7 +34,7 @@ const sigScanMax = 8 << 10 // 往回找调用的 "(" 最多看这么多字节
 type lspSig struct {
 	d        *docs.Doc
 	buf      *editor.Buffer
-	seq      int
+	seq      core.Latest
 	cancel   context.CancelFunc
 	active   bool // 开着（或在等第一次结果）
 	explicit bool // 是命令开的（没有结果时提示一声）
@@ -54,7 +54,8 @@ func (a *App) lspCloseSig() {
 	if s.d != nil && s.tip != nil && s.d.EdTip == s.tip {
 		s.d.EdTip = nil
 	}
-	*s = lspSig{seq: s.seq + 1}
+	*s = lspSig{seq: s.seq} // 请求号接着用：还在路上的那次回来认出自己作废了
+	s.seq.Cancel()
 }
 
 // CloseSignature 是用户关了签名帮助（Esc）。返回 true 是本来开着。
@@ -138,25 +139,24 @@ func (a *App) lspAskSig(d *docs.Doc, reg *lspReg, tr lsp.SignatureTrigger) {
 	if s.cancel != nil {
 		s.cancel()
 	}
-	s.seq++
-	seq := s.seq
+	seq := s.seq.Next()
 	ctx, cancel := context.WithCancel(context.Background())
 	s.cancel = cancel
 	doc := a.lspDoc(d, reg)
-	srv, up, gen := reg.srv, a.Update, a.lsps.gen
-	buf, dgen, cur := d.Buf, d.Gen, d.St.Cursor()
+	srv, up, ws := reg.srv, a.Update, wsScope(a)
+	buf, dgen, cur := d.Buf, d.Gen.Count(), d.St.Cursor()
 	timeout := LSPSignatureTimeout
 	core.Spawn(func() {
 		tctx, tcancel := context.WithTimeout(ctx, timeout)
 		res, err := srv.SignatureHelp(tctx, doc, cur, tr)
 		tcancel()
 		up(func() {
-			if a.lsps.gen != gen || s.seq != seq {
+			if !ws.Alive() || !s.seq.Is(seq) {
 				return
 			}
 			s.cancel = nil
 			cancel()
-			if d.Buf != buf || d.Gen != dgen || buf.Version() != doc.Version || d.St.Cursor() != cur {
+			if d.Buf != buf || !d.Gen.Is(dgen) || buf.Version() != doc.Version || d.St.Cursor() != cur {
 				return
 			}
 			if err != nil || len(res.Signatures) == 0 {

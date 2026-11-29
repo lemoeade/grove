@@ -5,7 +5,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/lemoeade/grove/internal/app/core"
+	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
@@ -220,7 +220,8 @@ func (a *App) setPlain(r *Repo, plain, first bool) {
 	if r.Files.Loaded || r.Files.Loading {
 		a.LoadFiles(r)
 	}
-	r.Hist = History{Sel: -1, PrevSel: -1, Path: r.Hist.Path, PathDir: r.Hist.PathDir, gen: r.Hist.gen + 1}
+	r.Hist = History{Sel: -1, PrevSel: -1, Path: r.Hist.Path, PathDir: r.Hist.PathDir, gen: r.Hist.gen}
+	r.Hist.gen.Cancel() // 在读的那次作废
 	if r.watching {
 		a.unwatch(r)
 		a.watchRepo(r)

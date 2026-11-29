@@ -46,11 +46,11 @@ func TestDirTip(t *testing.T) {
 
 	// 保存过、状态重读了（文件列表没整棵读）：先给上次的，后台重算（大小变了跟着变）
 	os.WriteFile(filepath.Join(root, "d", "x.txt"), []byte(strings.Repeat("x", 110)), 0o644)
-	at, gen := r.LoadedAt, r.Files.Gen
+	at, gen := r.LoadedAt, r.Files.Gen.Count()
 	r.hints.noteFile("d/x.txt")
 	a.RefreshRepo(r, WhySave)
 	wait("状态重读", func() bool { return idle(r)() && !r.LoadedAt.Equal(at) })
-	if r.Files.Gen != gen {
+	if !r.Files.Gen.Is(gen) {
 		t.Fatal("保存后整棵重读了文件列表")
 	}
 	if tip := a.RowTip(d); tip != want {
@@ -92,7 +92,7 @@ func TestEmptyDirsLazy(t *testing.T) {
 	if has("ign") {
 		t.Fatal("被忽略的空目录也放进来了")
 	}
-	if r.emptyRead[""] != r.Files.Gen || r.emptyRead["keep"] != r.Files.Gen {
+	if r.emptyRead[""] != r.Files.Gen.Count() || r.emptyRead["keep"] != r.Files.Gen.Count() {
 		t.Fatalf("读过的：%v", r.emptyRead)
 	}
 

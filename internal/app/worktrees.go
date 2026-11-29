@@ -11,7 +11,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/lemoeade/grove/internal/app/core"
+	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
@@ -134,7 +134,7 @@ func (a *App) setWorktrees(r *Repo, x git.Extra, l wtList) {
 		a.loadWtInfo(r)
 	} else {
 		r.WtInfo = nil
-		r.wtGen++
+		r.wtGen.Cancel()
 	}
 	a.syncWtWatch(r)
 }
@@ -142,7 +142,7 @@ func (a *App) setWorktrees(r *Repo, x git.Extra, l wtList) {
 // clearWorktrees 是仓库成了普通文件夹或读状态失败：没有工作树了。
 func (a *App) clearWorktrees(r *Repo) {
 	r.Worktrees, r.WtInfo, r.Linked, r.MainRoot, r.WtErr = nil, nil, false, "", nil
-	r.wtGen++
+	r.wtGen.Cancel()
 	if r.nested != nil {
 		r.nested = nil
 		a.tree.ver++
@@ -165,8 +165,7 @@ func (a *App) loadWtInfo(r *Repo) {
 	if !r.ShowWts() {
 		return
 	}
-	r.wtGen++
-	gen := r.wtGen
+	gen := r.wtGen.Next()
 	wts := slices.Clone(r.Worktrees)
 	base := wtBase(r)
 	r.WtLoading = true
@@ -190,7 +189,7 @@ func (a *App) loadWtInfo(r *Repo) {
 		}
 		wg.Wait()
 		up(func() {
-			if r.wtGen != gen || r.gone() {
+			if !r.wtGen.Is(gen) || r.gone() {
 				return
 			}
 			r.WtInfo, r.WtLoading = res, false

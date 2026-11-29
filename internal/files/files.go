@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/fuzzy"
 	"github.com/lemoeade/grove/internal/git"
 )
@@ -45,7 +46,7 @@ type Tree struct {
 	Loaded  bool
 	Loading bool
 	Err     error
-	Gen     int // 每次重读递增，旧的结果作废
+	Gen     core.Latest // 每次重读一次，旧的结果作废
 
 	Open    map[string]bool // 展开着的目录（仓库内路径）
 	Version int             // 树或展开状态变了就加一，调用方据此重算行
@@ -251,15 +252,14 @@ func (r Row) Holds(p string) bool { return r.Path == p || slices.Contains(r.Chai
 
 // Start 开始一次重读，返回这次的编号；Done 时编号对不上的结果丢掉。
 func (t *Tree) Start() int {
-	t.Gen++
 	t.Loading = true
-	return t.Gen
+	return t.Gen.Next()
 }
 
 // Done 放进读到的文件列表（dirs 是另外要有的空目录，见 WithExtra；ignored 是 git.LsIgnored 列的被忽略的，
 // 目录名后面带 /，不显示被忽略的文件时为 nil）；gen 不是最近一次 Start 的就什么都不做并返回 false。
 func (t *Tree) Done(gen int, paths []string, err error, ignored []string, dirs ...string) bool {
-	if gen != t.Gen {
+	if !t.Gen.Is(gen) {
 		return false
 	}
 	t.Loading, t.Loaded, t.Err = false, true, err
@@ -1018,7 +1018,7 @@ var globEscape = strings.NewReplacer(`\`, `\\`, `*`, `\*`, `?`, `\?`, `[`, `\[`)
 // 不是最近一次 Start 的不放）：记进 Extra（之后整棵重读时 WithExtra 留着它们）、树里建出来；
 // 上一次找到、这次没有的（不空了、被忽略了）从 Extra 去掉，树里空着的那几层也去掉。返回树变了没有。
 func (t *Tree) SetEmpty(gen int, dirs []string) bool {
-	if gen != t.Gen || t.Loading || t.Root == nil {
+	if !t.Gen.Is(gen) || t.Loading || t.Root == nil {
 		return false
 	}
 	old := t.found

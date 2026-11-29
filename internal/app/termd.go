@@ -9,7 +9,7 @@ import (
 
 	"github.com/egoist/mygo/plugins/terminal"
 
-	"github.com/lemoeade/grove/internal/app/core"
+	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/termd"
 )
@@ -134,7 +134,7 @@ func (a *App) dialPane(r *Repo, p *TermPane, gen int, dir, sock string) {
 	core.Spawn(func() {
 		res := dialSession(sock, sid, req, spawn, start)
 		up(func() {
-			if p.dial != d || p.gen != gen { // 连上之前关掉 / 重新启动了
+			if p.dial != d || !p.gen.Is(gen) { // 连上之前关掉 / 重新启动了
 				if c := res.conn; c != nil {
 					if d.drop == dropDetach && !res.fresh {
 						c.Detach()
@@ -179,7 +179,7 @@ func (a *App) attachPane(r *Repo, p *TermPane, gen int, dir string, res dialResu
 	// 读到头了：会话没了、termd 退了，或者被别的窗口接走了（OnGone 先到）
 	opts.OnExit = func(int) {
 		up(func() {
-			if p.gen == gen && p.conn == conn && !p.Exited {
+			if p.gen.Is(gen) && p.conn == conn && !p.Exited {
 				p.Exited = true
 				if p.lost == "" {
 					p.lost = i18n.T("和终端后台进程的连接断了")
@@ -205,21 +205,21 @@ func (a *App) attachPane(r *Repo, p *TermPane, gen int, dir string, res dialResu
 	conn.OnResized = term.Resize
 	conn.OnDir = func(d string) {
 		up(func() {
-			if p.gen == gen {
+			if p.gen.Is(gen) {
 				p.rdir = d
 			}
 		})
 	}
 	conn.OnExited = func(code int) {
 		up(func() {
-			if p.gen == gen {
+			if p.gen.Is(gen) {
 				p.Exited, p.ExitCode = true, code
 			}
 		})
 	}
 	conn.OnGone = func(kicked bool) {
 		up(func() {
-			if p.gen != gen {
+			if !p.gen.Is(gen) {
 				return
 			}
 			if kicked {
@@ -233,7 +233,7 @@ func (a *App) attachPane(r *Repo, p *TermPane, gen int, dir string, res dialResu
 	conn.OnOutput = func() { p.paneOutput(time.Now()) }
 	conn.OnNoClear = func() {
 		up(func() {
-			if p.gen == gen {
+			if p.gen.Is(gen) {
 				a.Toast = i18n.T("全屏程序里不清屏")
 			}
 		})

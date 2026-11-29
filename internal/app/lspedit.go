@@ -15,6 +15,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
+	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/history"
 	"github.com/lemoeade/grove/internal/i18n"
@@ -83,7 +84,7 @@ type lspEdit struct {
 	plan    *refactorPlan
 	cmdWait int            // 在等的 ExecuteCommand 个数
 	cmdBy   map[string]int // 按服务器名分的：只有在等哪个服务器的命令时才接它发来的 applyEdit（一个文件可以有几个服务器）
-	seq     int            // 改名、代码操作的请求号：只认最后一次
+	seq     core.Latest    // 改名、代码操作的请求号：只认最后一次
 }
 
 // editOpts 是 applyWorkspaceEdit 的说明：标题（提示、预览标签、输出栏），服务器发来的请求，应用之后接着做的。

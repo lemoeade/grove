@@ -9,7 +9,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/lemoeade/grove/internal/app/core"
+	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/search"
@@ -33,7 +33,7 @@ type searchSrc struct {
 	dismissed int // 开的时候在搜索页排除了几处（表头写上；重搜之后清零）
 	running   bool
 	cancel    context.CancelFunc
-	gen       int
+	gen       core.Latest
 }
 
 func (src *searchSrc) stop() {
@@ -41,7 +41,7 @@ func (src *searchSrc) stop() {
 		src.cancel()
 		src.cancel = nil
 	}
-	src.gen++
+	src.gen.Cancel()
 	src.running = false
 }
 
@@ -71,7 +71,7 @@ func (a *App) OpenSearchEditor() {
 	s := &a.Search
 	switch {
 	case s.Running && !s.Done:
-		s.toEditor = s.gen
+		s.toEditor = s.gen.Count()
 	case !s.CanOpenSearchEditor():
 		a.Toast = i18n.T("没有能打开的搜索结果")
 	default:
@@ -86,10 +86,10 @@ func (a *App) SearchToEditor() {
 	case s.Query.Text == "":
 		return
 	case s.Running && !s.typing.pending(): // 正在搜的就是框里的
-		s.toEditor = s.gen
+		s.toEditor = s.gen.Count()
 	case s.typing.pending() || !s.Done || EntryOf(s.Query) != EntryOf(s.resQ):
 		a.SearchSubmitted()
-		s.toEditor = s.gen
+		s.toEditor = s.gen.Count()
 	default:
 		a.noteSearch(s.Query)
 		a.OpenSearchEditor()
@@ -152,8 +152,8 @@ func (a *App) fillSearchDoc(d *docs.Doc) {
 	if d.Buf == nil {
 		d.Loading = true
 	}
-	d.Gen++
-	gen, res, q, dismissed, n := d.Gen, src.res, src.q, src.dismissed, d.SearchLines
+	d.Gen.Cancel()
+	gen, res, q, dismissed, n := d.Gen.Count(), src.res, src.q, src.dismissed, d.SearchLines
 	scope := ""
 	if src.scope != nil {
 		scope = src.scope.Label()
@@ -162,7 +162,7 @@ func (a *App) fillSearchDoc(d *docs.Doc) {
 	core.Spawn(func() {
 		text, hits := SearchEditorText(res, q, scope, dismissed, n, diskLines(q))
 		up(func() {
-			if d.Gen == gen {
+			if d.Gen.Is(gen) {
 				d.SetSearchText(text, hits)
 			}
 		})
@@ -200,9 +200,9 @@ func (a *App) ResearchSearchDoc(d *docs.Doc) {
 		src.scope = nil
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	src.gen++
+	gen := src.gen.Next()
 	src.running, src.cancel = true, cancel
-	gen, q, n := src.gen, src.q, d.SearchLines
+	q, n := src.q, d.SearchLines
 	scope := ""
 	if src.scope != nil {
 		scope = src.scope.Label()
@@ -216,7 +216,7 @@ func (a *App) ResearchSearchDoc(d *docs.Doc) {
 			text, hits = SearchEditorText(res, q, scope, 0, n, diskLines(q))
 		}
 		up(func() {
-			if src.gen != gen {
+			if !src.gen.Is(gen) {
 				return
 			}
 			src.running, src.cancel = false, nil

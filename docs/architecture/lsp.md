@@ -43,7 +43,7 @@ There is one `lsp.Manager` per Grove process, held by `app.Windows` and shared b
 as in tests, makes its own). Each window is a subscriber (`Manager.Subscribe`, owner = `*App`): it registers the documents it
 has open and gets diagnostics and state changes back through callbacks, which it forwards to its main thread with the
 `a.Update` captured at subscription time. Results that come back after the window switched workspaces are dropped
-(`lsps.gen` goes up on every switch).
+(each request captures `wsScope(a)`, and the old `Workspace`'s ctx is cancelled on every switch).
 
 Servers are shared by key (spec name, command, extra environment). `gopls`, `typescript-language-server`, `rust-analyzer`
 and `ty` set `Folders`, so one process serves every repository root in every window: the workspace folders are the

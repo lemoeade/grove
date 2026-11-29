@@ -454,15 +454,15 @@ func TestLSPDetachAndSwitch(t *testing.T) {
 	d := openSynced(t, a, wait, a.Repos[0], "a.go")
 	readyIn(t, a, wait, sp, d, d.Abs)
 
-	// 换工作区（同一个）：Detach 之后 gen 加一，重新打开的标签重新登记
-	gen := a.lsps.gen
+	// 换工作区（同一个）：Detach 之后旧的作用域作废，重新打开的标签重新登记
+	old := wsScope(a)
 	roots, err := workspaceRoots(a.WsPath)
 	if err != nil {
 		t.Fatal(err)
 	}
 	a.switchTo(a.WsPath, roots)
-	if a.lsps.gen != gen+1 || len(a.lsps.docs) != 0 || a.lsps.subbed {
-		t.Fatalf("换工作区应清掉登记：gen %d→%d docs=%d", gen, a.lsps.gen, len(a.lsps.docs))
+	if old.Alive() || !wsScope(a).Alive() || len(a.lsps.docs) != 0 || a.lsps.subbed {
+		t.Fatalf("换工作区应清掉登记：旧作用域还活着=%v docs=%d", old.Alive(), len(a.lsps.docs))
 	}
 	wait("旧的关掉", func() bool { return len(sp.Servers()[0].Open()) == 0 })
 	wait("仓库读好", func() bool { return len(a.Repos) == 3 })
