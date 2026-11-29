@@ -217,7 +217,7 @@ Ratchets that are not at their floor and may only go down:
 | `kind-files` | 55 | files that switch on `docs.Kind` |
 | `docs/payload-files` | 20 | files that touch a per-kind payload: the modules that open them, tab load / close dispatch, drawing |
 | `ui/settings-writes` / `ui/docs-writes` | 70 / 27 | the Settings window's bindings; ui's per-tab view attachments |
-| `uitest/app-field-refs` / `uitest/docs-field-refs` | 2175 / 615 | ui tests reading fields directly instead of through `uitest` |
+| `uitest/app-field-refs` / `uitest/docs-field-refs` | 306 / 77 | ui tests reading fields directly instead of through `uitest`; what is left is mostly fields of records the public facades return (confirm / alert requests, Git and tree rows, palette items, commands), rebase plan steps, the `Host` / `MainHooks` seams and the terminal / editor split trees |
 
 The field counts of `App`, `Window`, `Workspace`, `Repo`, `docs.Doc` and the three `ged.Diff` layers, the methods of
 `ged.Diff`, all references to mygo's `ui` / `editor` packages from `app` / `ui` (`mygo-editor/uses`), and the package-level
