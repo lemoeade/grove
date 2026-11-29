@@ -171,7 +171,7 @@ func symbolsOf(flat []outline.Flat, q string) []PaletteItem {
 // outlineOf 是仓库 r 里 rel 这个文件的大纲：开着、读好了的用标签的（改了没存的也算）；没开的看 olCache，
 // 没有就在后台读盘、解析（loading 为真，读完让面板重算）。超过 outline.MaxBytes、大文件、读不了的为 nil。
 func (pa PaletteMod) outlineOf(r *Repo, rel string) (tree *outline.Tree, loading bool) {
-	for _, d := range pa.a.Ed().AllDocs() {
+	for _, d := range pa.ed().AllDocs() {
 		if d.IsFile() && d.Root == r.Root && d.Rel == rel && d.Buf != nil {
 			return d.Outline(), false
 		}

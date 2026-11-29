@@ -186,7 +186,7 @@ func (om OpsMod) UndoCommit(r *Repo) {
 			if r.Gone() {
 				return
 			}
-			om.RunOpThen(r, i18n.T("撤销上次提交"), func(string) { om.a.Git().refillCommit(r, msg) }, "reset", "-q", "--soft", "HEAD~1")
+			om.RunOpThen(r, i18n.T("撤销上次提交"), func(string) { om.git().refillCommit(r, msg) }, "reset", "-q", "--soft", "HEAD~1")
 		})
 	}
 	if r.Extra.HeadPushed() {

@@ -120,7 +120,7 @@ func (om OpsMod) OpenClone() {
 		d.URL, d.Prefilled = s, true
 	}
 	d.Sync()
-	om.a.Win().ShowDialog(d)
+	om.win().ShowDialog(d)
 }
 
 // CloneDlg 是开着的克隆对话框，没开为 nil。
@@ -160,7 +160,7 @@ func (om OpsMod) ChooseCloneParent() {
 		if err != nil || len(paths) == 0 {
 			return
 		}
-		if om.a.Win().Shown(d) {
+		if om.win().Shown(d) {
 			d.Parent = tildePath(paths[0])
 		}
 	})
@@ -241,7 +241,7 @@ func (om OpsMod) StartClone() {
 		return
 	}
 	d := om.CloneDlg()
-	om.a.Win().Dismiss(d)
+	om.win().Dismiss(d)
 	cl := &Clone{URL: strings.TrimSpace(d.URL), Parent: typedPath(strings.TrimSpace(d.Parent)), Name: strings.TrimSpace(d.Name),
 		Dest: d.Dest(), Sub: d.Sub, Text: i18n.T("连接中…"), Pct: -1}
 	_, err := os.Stat(cl.Dest)
@@ -298,14 +298,14 @@ func (om OpsMod) cloneDone(cl *Clone, out string, err error) {
 		om.a.W.Shared.CloneDir = cl.Parent
 		if om.a.Ws.WsPath == "" { // 空工作区没有可以加进去的工作区：把克隆下来的当工作区打开
 			om.a.MarkDirty()
-			om.a.Space().OpenWorkspace(cl.Dest)
-		} else if err := om.a.Repos().AddRepoDir(cl.Dest); err != nil {
+			om.space().OpenWorkspace(cl.Dest)
+		} else if err := om.repos().AddRepoDir(cl.Dest); err != nil {
 			om.a.Fail(i18n.T("克隆好了，加进列表失败"), err)
 			break
 		}
 		om.a.Ws.Toast = i18n.Tf("已克隆 %s", cl.Name)
 	}
-	om.a.Space().writesStopped()
+	om.space().writesStopped()
 }
 
 // CancelClone 取消一个克隆（占位行的 ✕、右键）：git 的进程组结束，建了一半的目录删掉。

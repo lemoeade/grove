@@ -83,7 +83,7 @@ func (lm LSPMod) lspOutlineTick(d *docs.Doc) {
 	}
 	if o.got == ver && t == nil {
 		// 同一个缓冲区的另一个标签已经要到了：抄过来
-		for _, od := range lm.a.Ed().AllDocs() {
+		for _, od := range lm.edTabs().AllDocs() {
 			if od != d && od.Buf == d.Buf {
 				if ot, ov := od.ServerOutline(); ot != nil && ov == ver {
 					d.SetServerOutline(ot, ov)
@@ -127,7 +127,7 @@ func (lm LSPMod) lspOutlineTick(d *docs.Doc) {
 
 // lspSetOutline 把服务器的大纲换到所有拿着 buf 的标签上。
 func (lm LSPMod) lspSetOutline(buf *text.Buffer, t *outline.Tree, ver uint64) {
-	for _, d := range lm.a.Ed().AllDocs() {
+	for _, d := range lm.edTabs().AllDocs() {
 		if d.Buf == buf {
 			d.SetServerOutline(t, ver)
 		}
@@ -378,7 +378,7 @@ func (lm LSPMod) lspWsymItems(syms []lsp.WorkspaceSymbol) []PaletteItem {
 			line = s.Range.Start.Line
 		}
 		it := PaletteItem{Kind: ItemSymbol, Text: s.Name, Detail: s.Container, Sym: lspOutlineKind(s.Kind), jump: docs.Jump{Line: line}, at: true}
-		if r, rel := lm.a.Palette().repoOfPath(abs); r != nil {
+		if r, rel := lm.a.Ws.repoOfPath(abs); r != nil {
 			it.repo, it.path, it.Loc = r, rel, r.Name+"/"+rel+":"+strconv.Itoa(line+1)
 		} else {
 			it.abs, it.Loc = abs, tildePath(abs)+":"+strconv.Itoa(line+1)
@@ -411,7 +411,7 @@ func (lm LSPMod) lspReferences(d *docs.Doc, off int, word string) bool {
 	}
 	doc := lm.lspDoc(d, reg)
 	open := map[string]lsp.Text{} // 开着的文件：按缓冲区换算、预览（没存的改动也算）
-	for _, od := range lm.a.Ed().AllDocs() {
+	for _, od := range lm.edTabs().AllDocs() {
 		if od.IsFile() && od.Buf != nil && !od.Loading && od.Abs != "" {
 			if _, ok := open[od.Abs]; !ok {
 				open[od.Abs] = od.Buf.Snapshot()
@@ -439,7 +439,7 @@ func (lm LSPMod) lspReferences(d *docs.Doc, off int, word string) bool {
 			return
 		}
 		if err != nil || len(refs) == 0 {
-			lm.a.Search().findReferencesByName(d, word)
+			lm.search().findReferencesByName(d, word)
 			lm.a.Ws.Toast = i18n.Tf("%s 没给出引用，改为按名字搜（文本匹配）", srv.Name()) // 说清楚下面的不是服务器的结果
 			return
 		}
@@ -502,7 +502,7 @@ func (lm LSPMod) lspShowRefs(d *docs.Doc, word string, refs []lspRef, server str
 	for _, r := range refs {
 		it := PaletteItem{Kind: ItemSymbol, Text: word, Hits: hits, Detail: r.text, Sym: outline.Var,
 			jump: docs.Jump{Line: r.line, Col: r.col}, at: true, ref: true}
-		if rp, rel := lm.a.Palette().repoOfPath(r.abs); rp != nil {
+		if rp, rel := lm.a.Ws.repoOfPath(r.abs); rp != nil {
 			it.repo, it.path, it.Loc = rp, rel, rp.Name+"/"+rel+":"+strconv.Itoa(r.line+1)
 		} else {
 			it.abs, it.Loc = r.abs, tildePath(r.abs)+":"+strconv.Itoa(r.line+1)
@@ -512,7 +512,7 @@ func (lm LSPMod) lspShowRefs(d *docs.Doc, word string, refs []lspRef, server str
 	slices.SortStableFunc(items, func(x, y PaletteItem) int {
 		return cmp.Or(cmp.Compare(lspNear(x, d), lspNear(y, d)), refLocCmp(x, y), cmp.Compare(x.jump.Line, y.jump.Line))
 	})
-	lm.a.Palette().OpenPalette("#" + word)
+	lm.palette().OpenPalette("#" + word)
 	lm.a.Ws.Palette.showDefs(word, d, "", items, i18n.Tf("%s · %s", i18n.Tn("%d 处引用", len(items)), server))
 }
 

@@ -230,7 +230,7 @@ func (em EdMod) PeekStage() {
 			em.a.Fail(label, errors.New(i18n.T("这一块已经和磁盘上的对不上了，等 diff 重读后再试")))
 			return
 		}
-		em.a.Ops().runOp(r, label, patch, i18n.Tf("（%s 第 %d 行起的一块）", d.Rel, h.NewStart+1), nil, "apply", "--cached", "-")
+		em.ops().runOp(r, label, patch, i18n.Tf("（%s 第 %d 行起的一块）", d.Rel, h.NewStart+1), nil, "apply", "--cached", "-")
 	})
 }
 

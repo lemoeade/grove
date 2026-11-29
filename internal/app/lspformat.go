@@ -49,7 +49,7 @@ func (lm LSPMod) lspFormat(d *docs.Doc, lang string, then func(res formatOutcome
 		}
 		return
 	}
-	size, tabs := lm.a.MD().IndentOf(d)
+	size, tabs := lm.md().IndentOf(d)
 	doc := lm.lspDoc(d, reg)
 	FormatOf(d).Running = true
 	buf := d.Buf
@@ -64,7 +64,7 @@ func (lm LSPMod) lspFormat(d *docs.Doc, lang string, then func(res formatOutcome
 	}, func(res lsp.Formatting, err error) {
 		FormatOf(d).Running = false
 		switch {
-		case lm.a.Ed().GroupOf(d) == nil:
+		case lm.edTabs().GroupOf(d) == nil:
 			then(formatGone, "")
 		case errors.Is(err, context.DeadlineExceeded):
 			then(formatFailed, i18n.Tf("%s 格式化超时，没有格式化", name))

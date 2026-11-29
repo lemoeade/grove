@@ -95,8 +95,8 @@ func (em EdMod) focusDocIn(d *docs.Doc) {
 	if i := slices.Index(em.a.Ws.Editor.Docs, d); i >= 0 {
 		em.SelectDoc(i)
 	}
-	em.a.Win().RequestFocus(FocusEditor)
-	em.a.Git().syncChangeSel()
+	em.win().RequestFocus(FocusEditor)
+	em.git().syncChangeSel()
 }
 
 // closeSidePreviews 在 d 关了以后（RemoveDoc 末尾调）处理跟着它的并排预览：同一个文件还有别的份开着就改跟那一份，没有就关掉。
@@ -200,7 +200,7 @@ func (em EdMod) RevealSource(d *docs.Doc, line int) {
 		em.focusDocIn(src)
 	case d.Preview:
 		d.Preview, d.Anchor = false, ""
-		em.a.Win().RequestFocus(FocusEditor)
+		em.win().RequestFocus(FocusEditor)
 	default:
 		return
 	}

@@ -49,7 +49,7 @@ func hunkNote(d *docs.Doc, h text.DiffHunk) string {
 
 // applyHunk 把补丁交给 git apply；补丁空了（两边已经一样）就不跑。
 func (om OpsMod) applyHunk(d *docs.Doc, h text.DiffHunk, label string, stage bool, args ...string) {
-	r := om.a.Ed().RepoOf(d)
+	r := om.a.RepoFor(d.Root)
 	if r == nil {
 		return
 	}
@@ -86,7 +86,7 @@ func (om OpsMod) DiscardHunk(d *docs.Doc, h text.DiffHunk) {
 func (om OpsMod) diffFiles(d *docs.Doc) (r []*Repo, chs []git.Change, at int) {
 	at = -1
 	if d.Change.Kind == git.InCommit {
-		x := om.a.Ed().RepoOf(d)
+		x := om.a.RepoFor(d.Root)
 		if x == nil {
 			return nil, nil, -1
 		}
@@ -126,7 +126,7 @@ func (om OpsMod) diffFiles(d *docs.Doc) (r []*Repo, chs []git.Change, at int) {
 // StepFile 打开那串文件里的下一个（dir 1）或上一个（-1）的 Diff，到头了就停在原处；
 // 当前文件已经不在那串里（刚提交了）时从头 / 从尾开始。返回有没有换。
 func (om OpsMod) StepFile(dir int) bool {
-	d := om.a.Ed().CurrentDoc()
+	d := om.edTabs().CurrentDoc()
 	if d == nil || !d.IsChangeDiff() { // 比较、替换预览没有"下一个文件"
 		return false
 	}
@@ -149,6 +149,6 @@ func (om OpsMod) StepFile(dir int) bool {
 		return false
 	}
 	om.a.UseRepo(rs[next])
-	om.a.Ed().OpenDiff(rs[next], chs[next], false) // 和单击一样是预览标签：一路按下去不会堆一排标签
+	om.edOpen().OpenDiff(rs[next], chs[next], false) // 和单击一样是预览标签：一路按下去不会堆一排标签
 	return true
 }

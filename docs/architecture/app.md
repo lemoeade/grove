@@ -84,7 +84,7 @@ and/or in an attachment on each `Repo`, and only the module's own files touch it
 | palette | `Palette()` `PaletteMod` | `palette.go`, `palettesym.go`, `palettecommands.go` | `PaletteState` (`Workspace.Palette`, including the outline cache `olCache`) |
 | filetree | `Tree()` `TreeMod` | `tree.go`, `treeclip.go`, `treediff.go`, `treedrag.go`, `treecommands.go`, `chosen.go`, `dirtip.go`, `exclude.go`, `filecompare.go`, `fileops.go`, `fileundo.go` | `TreeState` (`Workspace.Tree`), `RepoTree` (`TreeOf(r)`) |
 | gitpanel | `Git()` `GitMod` | `changes.go`, `gitchosen.go`, `untracked.go`, `wtstate.go`, `stash.go`, `commit.go`, `gitcommands.go` | `GitPanel` (`Workspace.Git`), `RepoPanel` (`PanelOf(r)`) |
-| editors | `Ed()` `EdMod` | `tabs.go`, `groups.go`, `tabswitch.go`, `openeditors.go`, `mirror.go`, `mdside.go`, `peek.go`, `autosave.go` | `EditorState` (`Workspace.Editor`) |
+| editors | `Ed()` `EdMod` | `tabs.go`, `groups.go`, `tabswitch.go`, `openeditors.go`, `mirror.go`, `mdside.go`, `peek.go`, `autosave.go`, `edsession.go` | `EditorState` (`Workspace.Editor`) |
 | repos | `Repos()` `ReposMod` | `repos.go`, `watch.go`, `ready.go`, `wtwatch.go`, `docstatus.go`, `emptylazy.go` | the `Repo` values themselves (`internal/repo`) |
 | gitops | `Ops()` `OpsMod` | `ops.go`, `gitrefs.go`, `conflicts.go`, `queue.go`, `rebase.go`, `clone.go`, `gitdaily.go`, `submodules.go`, `askpass.go`, `gitwhy.go`, `ongoing.go`, `hunks.go`, `lines.go`, `diffedit.go`, `diffnav.go` | `Repo.Ops` (the write-command queue), `rebaseOf(r)`, `Workspace.Net` |
 | worktrees | `Wt()` `WtMod` | `worktrees.go` | `Repo.Wt` |
@@ -104,14 +104,43 @@ workspace state are methods on `Workspace` (`Current`, `WsName`, `AnyLoading`, `
   value stays valid across a workspace switch; still, take it where it's used (`a.Ed().Save(d)`) rather than keeping it in
   a field. Its field is unexported, so a ui function that is handed a facade (through a consumer interface) can call the
   module's methods but can't reach `App` state through it.
-- **Facade to facade.** A module calls another module through that module's accessor (`sp.a.Term().EnsurePane(r, p)`). The
-  arch metric `modules/foreign-calls` counts the distinct (calling facade, called facade method) pairs, ratcheted: a new
-  cross-module call is a design decision, not a convenience. `App`'s own methods (the composition core) calling facades
-  don't count.
+- **Module to module, through consumer interfaces.** A module never holds another module's concrete facade. It declares,
+  in its first file (the one with its facade type), one small interface per module it uses, listing only the methods it
+  calls, and a one-line accessor that hands the other facade out as that interface:
+
+  ```go
+  // edTermDeps 是编辑器模块用的终端模块方法。
+  type edTermDeps interface {
+  	CloseTermTab(tab *TermTab)
+  	TermTabOf(d *docs.Doc) *TermTab
+  	...
+  }
+
+  func (em EdMod) term() edTermDeps { return em.a.Term() }
+  ```
+
+  The name is caller + provider + `Deps` (`edTermDeps`, `lspEdOpenDeps`); facade methods call `em.term().CloseTermTab(t)`,
+  and free functions, methods of other types and command closures in the module's files go through their own module's
+  facade (`a.Term().win().RequestFocus(…)`). An interface has at most 8 methods: when a module needs more from one
+  provider, it is split by purpose (the editor module's tab openers vs. its tab list: `treeEdOpenDeps` / `treeEdTabsDeps`,
+  `paletteLSPItemsDeps` / `paletteLSPAcceptDeps`, `gitOpsDeps` / `gitOpsQueueDeps`), or the method moves to the module
+  that owns the data (the file-to-repo lookup `repoOfPath` is a `Workspace` read; `ToggleArea` / `ToggleSidebarMode` are
+  window layout and live on `WinMod`; saving and reopening the session's tabs is `EdMod.saveTabs` / `restoreTabs` in
+  `edsession.go`; opening a batch of tree rows side by side or into a dropped-on group is `EdMod.openFilesSide` /
+  `openFilesIn`). `App`'s own methods (the composition core) use facades directly. Four arch metrics hold this at 0:
+  `modules/foreign-calls` (a module's code — facade methods and every other function or package-level declaration in its
+  files — calling another module's concrete facade; distinct (caller, callee method) pairs), `modules/foreign-handles`
+  (getting another module's facade anywhere but such an accessor's `return`, or naming its type: parameters, variables,
+  conversions, assertions), `modules/consumer-ifaces-over-8` (consumer interfaces with more than 8 methods, or none) and
+  `modules/consumer-ifaces-elsewhere` (consumer interfaces declared outside the caller module's files, including one shared
+  by two modules). A module's code is attributed by facade receiver first, then by file (`AppModules` in
+  `internal/arch/modules.go`); files in no module are the composition core.
 - **Across modules, through methods.** Other files call a module's methods, never its fields: `TermHasFocus`,
   `selectIdleTerm`, `FocusedGroup`, `RepoTerms.restore`, `RepoPanel.save` / `restore`, the palette's `showDefs` /
   `askRename` / `askActions` for the language features that borrow it. The arch metric `modules/cross-refs` counts references
-  to a module's state fields from other `app` files (tests don't count); it is 0 and ratcheted.
+  to a module's state fields from other `app` files (tests don't count); it is 0 and ratcheted. Methods on a module's state
+  and attachment types (`RepoPanel.save` / `restore`, `RepoTerms.restore`) are still called directly by the workspaces
+  module when it saves and restores a session; they are not facade methods, so the consumer-interface metrics don't see them.
 - **Per-document state** of a module is an attachment on the document rather than a `Doc` field (`docs.ExtKey[T]`):
   `BlameOf`, `FormatOf`, `lintOf`, `SnippetsOf` and `PopupsOf` (completion list and Hover / Signature Help tip).
 - **Per-repository state** of a module is likewise an attachment on the `Repo` (`repo.ExtKey[T]`, `repo.Ext` creates it on

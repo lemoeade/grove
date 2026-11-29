@@ -51,6 +51,6 @@ func treeExpandCommands() []*Command {
 	return []*Command{
 		{ID: "tree.expandChangedAll", Title: "展开所有仓库有改动的目录", Group: "视图", // 和文件树空白处右键的那一项一样，侧栏切到文件
 			Enabled: func(a *App) bool { return slices.ContainsFunc(a.Ws.Repos, HasChanges) },
-			Run:     func(a *App) { a.Ed().ShowSidebar(workspace.ModeFiles); a.Tree().ExpandAllChanged() }},
+			Run:     func(a *App) { a.Tree().edOpen().ShowSidebar(workspace.ModeFiles); a.Tree().ExpandAllChanged() }},
 	}
 }

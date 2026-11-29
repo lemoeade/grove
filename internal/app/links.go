@@ -36,21 +36,21 @@ func (md MDMod) OpenLink(dir, link string) bool {
 		if r == nil {
 			return false
 		}
-		md.a.Tree().Reveal(r, rel)
+		md.tree().Reveal(r, rel)
 		return true
 	}
 	switch {
 	case r != nil && at:
-		md.a.Ed().OpenAt(r, rel, j, true)
+		md.ed().OpenAt(r, rel, j, true)
 	case r != nil:
-		md.a.Ed().OpenFile(r, rel, true)
+		md.ed().OpenFile(r, rel, true)
 	default:
-		d := md.a.Ed().OpenPath(p)
+		d := md.ed().OpenPath(p)
 		if at {
-			md.a.Ed().jumpIn(d, j, false)
+			md.ed().jumpIn(d, j, false)
 		}
 	}
-	md.a.Win().RequestFocus(FocusEditor)
+	md.win().RequestFocus(FocusEditor)
 	return true
 }
 

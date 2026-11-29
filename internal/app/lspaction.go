@@ -172,7 +172,7 @@ func (lm LSPMod) CodeAction(d *docs.Doc) {
 			}
 			return
 		}
-		lm.a.Palette().OpenPalette("")
+		lm.palette().OpenPalette("")
 		lm.a.Ws.Palette.askActions(&actionAsk{d: d, buf: buf, gen: dgen, ver: doc.Version, name: strings.Join(names, ", "), many: from > 1, list: list})
 	})
 }
@@ -271,13 +271,13 @@ func (lm LSPMod) acceptAction(ask *actionAsk, i int) {
 		return
 	}
 	d := ask.d
-	if !d.Gen.Is(ask.gen) || d.Buf != ask.buf || ask.buf.Version() != ask.ver || lm.a.Ed().GroupOf(d) == nil {
-		lm.a.Palette().ClosePalette()
+	if !d.Gen.Is(ask.gen) || d.Buf != ask.buf || ask.buf.Version() != ask.ver || lm.edTabs().GroupOf(d) == nil {
+		lm.palette().ClosePalette()
 		lm.a.Ws.Toast = i18n.T("文件在选的时候改了，代码操作作废了")
 		return
 	}
 	if !it.a.NeedsResolve {
-		lm.a.Palette().ClosePalette()
+		lm.palette().ClosePalette()
 		lm.runAction(it.srv, it.a)
 		return
 	}
@@ -296,7 +296,7 @@ func (lm LSPMod) acceptAction(ask *actionAsk, i int) {
 		if !ws.Alive() || !lm.a.Ws.lsps.edit.seq.Is(seq) || !lm.a.Ws.Palette.askingActions(ask) {
 			return // 等的时候面板关了、换了、又发了别的请求：这次不做
 		}
-		lm.a.Palette().ClosePalette()
+		lm.palette().ClosePalette()
 		if err != nil {
 			lm.a.Ws.Toast = i18n.Tf("代码操作失败：%v", lspErrText(err))
 			return

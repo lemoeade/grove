@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -216,7 +215,7 @@ func (pa PaletteMod) OpenPalette(prefix string) {
 	p.defs, p.defFrom, p.defQual, p.lspDefs, p.lspNote = "", nil, "", nil, ""
 	p.rename, p.actions, p.selectAll = nil, nil, false
 	for _, r := range pa.a.Ws.Repos {
-		pa.a.Tree().EnsureFiles(r)
+		pa.tree().EnsureFiles(r)
 	}
 }
 
@@ -226,7 +225,7 @@ func (pa PaletteMod) ClosePalette() {
 	p.Open, p.Text, p.Items, p.Note, p.sig = false, "", nil, "", ""
 	p.defs, p.defFrom, p.defQual, p.lspDefs, p.lspNote = "", nil, "", nil, ""
 	p.rename, p.actions, p.selectAll = nil, nil, false
-	pa.a.LSP().lspCancelWsym()
+	pa.lspItems().lspCancelWsym()
 }
 
 // UpdatePalette 在输入或文件列表变了之后重算列表；界面每帧画面板前调。
@@ -237,7 +236,7 @@ func (pa PaletteMod) UpdatePalette() {
 	for _, r := range pa.a.Ws.Repos {
 		fmt.Fprintf(&b, "\x00%s:%v:%d", r.Root, FilesOf(r).Loaded, FilesOf(r).Count)
 	}
-	if d := pa.a.Ed().CurrentDoc(); strings.HasPrefix(p.Text, "@") && d != nil && d.Buf != nil {
+	if d := pa.ed().CurrentDoc(); strings.HasPrefix(p.Text, "@") && d != nil && d.Buf != nil {
 		fmt.Fprintf(&b, "\x00@%p:%d", d, d.Buf.Version()) // 符号跟着当前标签和它的内容
 	}
 	if strings.HasPrefix(p.Text, "#") {
@@ -251,7 +250,7 @@ func (pa PaletteMod) UpdatePalette() {
 		p.sig = sig
 		p.Items, p.Note = pa.paletteItems(p.Text)
 		p.Sel = min(0, len(p.Items)-1)
-		pa.a.Win().ListDo(ListPalette, ScrollStart, 0)
+		pa.win().ListDo(ListPalette, ScrollStart, 0)
 	}
 }
 
@@ -260,17 +259,17 @@ func (pa PaletteMod) MovePalette(d int) {
 	p := &pa.a.Ws.Palette
 	if n := len(p.Items); n > 0 {
 		p.Sel = ((p.Sel+d)%n + n) % n
-		pa.a.Win().ListDo(ListPalette, ScrollIntoView, p.Sel)
+		pa.win().ListDo(ListPalette, ScrollIntoView, p.Sel)
 	}
 }
 
 // paletteItems 按输入算列表和提示。
 func (pa PaletteMod) paletteItems(text string) ([]PaletteItem, string) {
 	if ask := pa.a.Ws.Palette.rename; ask != nil {
-		return pa.a.LSP().renameItems(ask, text)
+		return pa.lspItems().renameItems(ask, text)
 	}
 	if ask := pa.a.Ws.Palette.actions; ask != nil {
-		return pa.a.LSP().actionItems(ask, text)
+		return pa.lspItems().actionItems(ask, text)
 	}
 	if rest, ok := strings.CutPrefix(text, "@"); ok {
 		return pa.symbolItems(strings.TrimSpace(rest))
@@ -280,12 +279,12 @@ func (pa PaletteMod) paletteItems(text string) ([]PaletteItem, string) {
 			if ds := pa.a.Ws.Palette.lspDefs; len(ds) > 0 {
 				return ds, pa.a.Ws.Palette.lspNote
 			}
-			return pa.a.LSP().definitionItems(w)
+			return pa.lspItems().definitionItems(w)
 		}
-		return pa.a.LSP().workspaceSymbolItems(strings.TrimSpace(rest))
+		return pa.lspItems().workspaceSymbolItems(strings.TrimSpace(rest))
 	}
 	if rest, ok := strings.CutPrefix(text, "!"); ok {
-		return pa.a.Term().taskItems(strings.TrimSpace(rest))
+		return pa.term().taskItems(strings.TrimSpace(rest))
 	}
 	if rest, ok := strings.CutPrefix(text, ">"); ok {
 		rest = strings.TrimLeft(rest, " ")
@@ -302,7 +301,7 @@ func (pa PaletteMod) paletteItems(text string) ([]PaletteItem, string) {
 			return pa.snippetItems(strings.TrimSpace(q))
 		}
 		if q, ok := strings.CutPrefix(rest, "restore "); ok {
-			return pa.a.Hist().deletedItems(strings.TrimSpace(q))
+			return pa.hist().deletedItems(strings.TrimSpace(q))
 		}
 		return pa.commandItems(strings.TrimSpace(rest))
 	}
@@ -355,7 +354,7 @@ func lineText(j docs.Jump) string {
 
 // lineItems 是 ":行号"：在当前文件里跳。
 func (pa PaletteMod) lineItems(j docs.Jump) ([]PaletteItem, string) {
-	d := pa.a.Ed().CurrentDoc()
+	d := pa.ed().CurrentDoc()
 	if d == nil {
 		return nil, i18n.T("先打开一个文件再跳行")
 	}
@@ -374,7 +373,7 @@ func (pa PaletteMod) lineItems(j docs.Jump) ([]PaletteItem, string) {
 
 // symbolItems 是 "@"：当前文件大纲里模糊匹配 q 的符号（匹配"父 › 子"，名字里命中的靠前）；q 为空时按文件里的顺序。
 func (pa PaletteMod) symbolItems(q string) ([]PaletteItem, string) {
-	d := pa.a.Ed().CurrentDoc()
+	d := pa.ed().CurrentDoc()
 	if d == nil || d.IsChangeDiff() || d.Buf == nil {
 		return nil, i18n.T("先打开一个文件再找符号")
 	}
@@ -395,7 +394,7 @@ func (pa PaletteMod) symbolItems(q string) ([]PaletteItem, string) {
 // recentItems 是最近打开过、还在列表里某个仓库下的文件，当前标签的除外。
 func (pa PaletteMod) recentItems() []PaletteItem {
 	cur := ""
-	if d := pa.a.Ed().CurrentDoc(); d != nil && d.IsFile() {
+	if d := pa.ed().CurrentDoc(); d != nil && d.IsFile() {
 		cur = d.Abs
 	}
 	var items []PaletteItem
@@ -403,7 +402,7 @@ func (pa PaletteMod) recentItems() []PaletteItem {
 		if abs == cur {
 			continue
 		}
-		r, rel := pa.repoOfPath(abs)
+		r, rel := pa.a.Ws.repoOfPath(abs)
 		if r == nil {
 			continue
 		}
@@ -414,22 +413,12 @@ func (pa PaletteMod) recentItems() []PaletteItem {
 	return items
 }
 
-// repoOfPath 是磁盘路径 abs 所在的仓库和它在仓库里的路径。
-func (pa PaletteMod) repoOfPath(abs string) (*Repo, string) {
-	for _, r := range pa.a.Ws.Repos {
-		if rel, err := filepath.Rel(r.Root, abs); err == nil && rel != "." && !strings.HasPrefix(rel, "..") {
-			return r, filepath.ToSlash(rel)
-		}
-	}
-	return nil, ""
-}
-
 // fileItems 是所有仓库里按"仓库/路径"模糊匹配 q 的文件，分高的、最近打开的、短的靠前，最多 maxPaletteItems 个。
 func (pa PaletteMod) fileItems(q string, j docs.Jump, at bool) ([]PaletteItem, string) {
 	pat := fuzzy.New(q)
 	recent := map[*Repo]map[string]int{}
 	for i, abs := range pa.a.W.Shared.Recent {
-		if r, rel := pa.repoOfPath(abs); r != nil {
+		if r, rel := pa.a.Ws.repoOfPath(abs); r != nil {
 			if recent[r] == nil {
 				recent[r] = map[string]int{}
 			}
@@ -522,9 +511,9 @@ func (pa PaletteMod) commandItems(q string) ([]PaletteItem, string) {
 			detail += " · " + i18n.T(c.Section)
 		}
 		if r := pa.a.Ws.Current(); c.ID == "git.openWeb" && r != nil && r.Extra.Web.OK() {
-			detail += " · " + pa.a.Git().WebOf(r).Host // 在哪个网站开
+			detail += " · " + pa.git().WebOf(r).Host // 在哪个网站开
 		}
-		if l := pa.a.Tree().FileUndoLabel(); c.ID == "tree.undo" && l != "" {
+		if l := pa.tree().FileUndoLabel(); c.ID == "tree.undo" && l != "" {
 			detail += " · " + l // 要撤的是什么
 		}
 		if why := pa.a.WhyNot(c); why != "" {
@@ -607,18 +596,18 @@ func (pa PaletteMod) profileItems(q string) ([]PaletteItem, string) {
 	for _, pr := range s.Profiles() {
 		add(pr.Name, pr.Name, pr.Command())
 	}
-	return items, i18n.Tf("在 %s 里新建终端；配置在设置 → 终端 → 其他配置里加", pa.a.Term().TermRepo().Name)
+	return items, i18n.Tf("在 %s 里新建终端；配置在设置 → 终端 → 其他配置里加", pa.term().TermRepo().Name)
 }
 
 // snippetItems 是 ">snip 前缀"：当前标签能用的片段（它的语言的和所有语言的），前缀或说明模糊匹配，右边是说明。
 func (pa PaletteMod) snippetItems(q string) ([]PaletteItem, string) {
-	d := pa.a.Ed().CurrentDoc()
+	d := pa.ed().CurrentDoc()
 	if !snipEditable(d) {
 		return nil, i18n.T("当前标签不是能改的文件，插不了片段")
 	}
 	pat := fuzzy.New(q)
 	var items []PaletteItem
-	for _, sn := range pa.a.LSP().Snippets().For(snipLang(d)) {
+	for _, sn := range pa.lspItems().Snippets().For(snipLang(d)) {
 		if _, hits, ok := pat.Match(sn.Prefix, 0); ok {
 			items = append(items, PaletteItem{Kind: ItemSnippet, Text: sn.Prefix, Hits: hits, Detail: sn.Description(), snip: sn})
 		} else if _, _, ok := pat.Match(sn.Description(), 0); ok {
@@ -648,22 +637,22 @@ func (pa PaletteMod) acceptPalette(i int, side bool) {
 	switch {
 	case kind == ItemRename && p.rename != nil:
 		if !it.Off { // 新名字空的、没改：回车不做什么（那一项灰着写了原因）
-			pa.a.LSP().acceptRename(p.rename, it.args)
+			pa.lspAccept().acceptRename(p.rename, it.args)
 		}
 		return
 	case kind == ItemCodeAction && p.actions != nil:
-		pa.a.LSP().acceptAction(p.actions, it.pick)
+		pa.lspAccept().acceptAction(p.actions, it.pick)
 		return
 	}
 	if it.abs != "" {
 		pa.ClosePalette()
-		pa.a.LSP().openLocked(it.abs, it.jump)
+		pa.lspAccept().openLocked(it.abs, it.jump)
 		return
 	}
 	if kind == ItemSymbol && it.repo != nil {
 		kind = ItemFile // "名字@符号"、"#"：别的文件里的符号，打开它再跳过去
 		if it.Loc != "" && !it.ref {
-			pa.a.LSP().noteSymbol(it)
+			pa.lspAccept().noteSymbol(it)
 		}
 	}
 	switch kind {
@@ -675,19 +664,19 @@ func (pa PaletteMod) acceptPalette(i int, side bool) {
 		}
 		switch {
 		case side:
-			if d := pa.a.Ed().OpenFileSide(it.repo, it.path); it.at {
-				pa.a.Ed().jumpIn(d, it.jump, false)
+			if d := pa.ed().OpenFileSide(it.repo, it.path); it.at {
+				pa.ed().jumpIn(d, it.jump, false)
 			}
 		case it.at:
-			pa.a.Ed().OpenAt(it.repo, it.path, it.jump, true)
+			pa.ed().OpenAt(it.repo, it.path, it.jump, true)
 		default:
-			pa.a.Ed().OpenFile(it.repo, it.path, true)
+			pa.ed().OpenFile(it.repo, it.path, true)
 		}
-		pa.a.Win().RequestFocus(FocusEditor)
+		pa.win().RequestFocus(FocusEditor)
 	case ItemLine, ItemSymbol:
 		pa.ClosePalette()
-		pa.a.Ed().JumpHere(it.jump)
-		pa.a.Win().RequestFocus(FocusEditor)
+		pa.ed().JumpHere(it.jump)
+		pa.win().RequestFocus(FocusEditor)
 	case ItemCommand:
 		if it.Off {
 			pa.a.Ws.Toast = cmp.Or(pa.a.WhyNot(it.cmd), i18n.Tf("“%s”现在不能用", it.Text))
@@ -704,22 +693,22 @@ func (pa PaletteMod) acceptPalette(i int, side bool) {
 		p.Text = ">git " + it.args
 	case ItemTerm:
 		pa.ClosePalette()
-		pa.a.Term().RunInTerminal(it.args)
+		pa.term().RunInTerminal(it.args)
 	case ItemProfile:
 		pa.ClosePalette()
-		pa.a.Term().NewTerminalProfile(pa.a.Term().TermRepo(), "", it.args)
+		pa.term().NewTerminalProfile(pa.term().TermRepo(), "", it.args)
 	case ItemTask:
 		pa.ClosePalette()
 		if !it.repo.Gone() {
-			pa.a.Term().RunTask(it.repo, it.task)
+			pa.term().RunTask(it.repo, it.task)
 		}
 	case ItemSnippet:
 		pa.ClosePalette()
-		pa.a.LSP().InsertSnippet(pa.a.Ed().CurrentDoc(), it.snip)
-		pa.a.Win().RequestFocus(FocusEditor)
+		pa.lspAccept().InsertSnippet(pa.ed().CurrentDoc(), it.snip)
+		pa.win().RequestFocus(FocusEditor)
 	case ItemDeleted:
 		pa.ClosePalette()
-		pa.a.Hist().RestoreDeleted(it.path)
+		pa.hist().RestoreDeleted(it.path)
 	}
 }
 
@@ -762,11 +751,11 @@ func (pa PaletteMod) RunCommand(r *Repo, line string) {
 		p.History = p.History[len(p.History)-maxGitHistory:]
 	}
 	if why := git.NeedsTerminal(args); why != "" { // 这里不开编辑器、不能一块块选：交给终端
-		pa.a.Term().runGitInTerm(r, line)
+		pa.term().runGitInTerm(r, line)
 		pa.a.Ws.Toast = i18n.Tf("%s：%s，已在终端里运行", cmd, why)
 		return
 	}
-	pa.a.Ops().enqueue(r, &Op{Label: cmd, Cmd: "$ " + cmd, Args: args, Done: func(out string, err error) {
+	pa.ops().enqueue(r, &Op{Label: cmd, Cmd: "$ " + cmd, Args: args, Done: func(out string, err error) {
 		text := logText(out, err)
 		switch {
 		case errors.Is(err, git.ErrCanceled):
@@ -780,7 +769,7 @@ func (pa PaletteMod) RunCommand(r *Repo, line string) {
 		}
 		pa.a.W.BottomTab = BottomOutput
 		if !pa.a.W.Lay.BottomBar {
-			pa.a.Ed().ToggleArea(&pa.a.W.Lay.BottomBar)
+			pa.win().ToggleArea(&pa.a.W.Lay.BottomBar)
 		}
 		if err != nil && !errors.Is(err, git.ErrCanceled) {
 			pa.a.Ws.Toast = i18n.Tf("%s 失败，输出在底栏", cmd)
@@ -789,7 +778,7 @@ func (pa PaletteMod) RunCommand(r *Repo, line string) {
 }
 
 // RepoOfPath 是 abs 在哪个仓库里、仓库内的路径（斜杠分隔）；不在任何仓库里是 nil。
-func (pa PaletteMod) RepoOfPath(abs string) (*Repo, string) { return pa.repoOfPath(abs) }
+func (pa PaletteMod) RepoOfPath(abs string) (*Repo, string) { return pa.a.Ws.repoOfPath(abs) }
 
 // SelectPaletteRow 选中面板的第 i 项（鼠标真的动到了那一行上）。
 func (pa PaletteMod) SelectPaletteRow(i int) { pa.a.Ws.Palette.Sel = i }
@@ -802,3 +791,92 @@ type PaletteMod struct{ a *App }
 
 // Palette 是命令面板模块：快速打开、命令、符号、跳行。
 func (a *App) Palette() PaletteMod { return PaletteMod{a} }
+
+// 命令面板模块经过下面的消费者接口用别的模块：每个接口只列它用到的方法（≤8 个），从同名的访问器拿（见 docs/architecture/app.md 的 Modules）。
+
+// paletteEdDeps 是命令面板模块用的编辑器模块方法。
+type paletteEdDeps interface {
+	AllDocs() []*docs.Doc
+	CurrentDoc() *docs.Doc
+	JumpHere(j docs.Jump)
+	OpenAt(r *Repo, rel string, j docs.Jump, pin bool) *docs.Doc
+	OpenFile(r *Repo, rel string, pin bool) *docs.Doc
+	OpenFileSide(r *Repo, rel string) *docs.Doc
+	jumpIn(d *docs.Doc, j docs.Jump, same bool)
+}
+
+func (pa PaletteMod) ed() paletteEdDeps { return pa.a.Ed() }
+
+// paletteGitDeps 是命令面板模块用的Git 栏模块方法。
+type paletteGitDeps interface {
+	WebOf(r *Repo) git.Web
+}
+
+func (pa PaletteMod) git() paletteGitDeps { return pa.a.Git() }
+
+// paletteHistDeps 是命令面板模块用的历史模块方法。
+type paletteHistDeps interface {
+	RestoreDeleted(abs string)
+	deletedItems(q string) ([]PaletteItem, string)
+}
+
+func (pa PaletteMod) hist() paletteHistDeps { return pa.a.Hist() }
+
+// paletteLSPAcceptDeps 是命令面板模块选中语言服务面板的条目用的语言服务模块方法。
+type paletteLSPAcceptDeps interface {
+	InsertSnippet(d *docs.Doc, sn snippets.Snippet)
+	acceptAction(ask *actionAsk, i int)
+	acceptRename(ask *renameAsk, name string)
+	noteSymbol(it PaletteItem)
+	openLocked(abs string, j docs.Jump)
+}
+
+func (pa PaletteMod) lspAccept() paletteLSPAcceptDeps { return pa.a.LSP() }
+
+// paletteLSPItemsDeps 是命令面板模块列语言服务那几种面板（重命名、代码操作、定义、工作区符号、片段）的条目用的语言服务模块方法。
+type paletteLSPItemsDeps interface {
+	Snippets() *snippets.Set
+	actionItems(ask *actionAsk, text string) ([]PaletteItem, string)
+	definitionItems(word string) ([]PaletteItem, string)
+	lspCancelWsym()
+	renameItems(ask *renameAsk, text string) ([]PaletteItem, string)
+	workspaceSymbolItems(q string) ([]PaletteItem, string)
+}
+
+func (pa PaletteMod) lspItems() paletteLSPItemsDeps { return pa.a.LSP() }
+
+// paletteOpsDeps 是命令面板模块用的Git 操作模块方法。
+type paletteOpsDeps interface {
+	enqueue(r *Repo, o *Op)
+}
+
+func (pa PaletteMod) ops() paletteOpsDeps { return pa.a.Ops() }
+
+// paletteTermDeps 是命令面板模块用的终端模块方法。
+type paletteTermDeps interface {
+	NewTerminalProfile(r *Repo, dir string, profile string)
+	RunInTerminal(line string)
+	RunTask(r *Repo, t tasks.Task)
+	TermRepo() *Repo
+	runGitInTerm(r *Repo, line string)
+	taskItems(q string) ([]PaletteItem, string)
+}
+
+func (pa PaletteMod) term() paletteTermDeps { return pa.a.Term() }
+
+// paletteTreeDeps 是命令面板模块用的文件树模块方法。
+type paletteTreeDeps interface {
+	EnsureFiles(r *Repo)
+	FileUndoLabel() string
+}
+
+func (pa PaletteMod) tree() paletteTreeDeps { return pa.a.Tree() }
+
+// paletteWinDeps 是命令面板模块用的窗口模块方法。
+type paletteWinDeps interface {
+	ListDo(l ListID, op ListOp, row int)
+	RequestFocus(to FocusTarget)
+	ToggleArea(area *bool)
+}
+
+func (pa PaletteMod) win() paletteWinDeps { return pa.a.Win() }

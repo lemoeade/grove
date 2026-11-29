@@ -19,6 +19,6 @@ func lintEditorCommands() []*Command {
 	return []*Command{
 		// 检查（lint.go）：不看“保存时检查”开没开；没有命令时照样能按，提示里说
 		{ID: "lint.run", Title: "检查当前文件", Context: Editor,
-			Enabled: func(a *App) bool { return CanLint(a.Ed().CurrentDoc()) }, Run: func(a *App) { a.Probs().Lint(a.Ed().CurrentDoc()) }},
+			Enabled: func(a *App) bool { return CanLint(a.Probs().ed().CurrentDoc()) }, Run: func(a *App) { a.Probs().Lint(a.Probs().ed().CurrentDoc()) }},
 	}
 }

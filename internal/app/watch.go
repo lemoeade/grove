@@ -35,7 +35,7 @@ func filesOnly(why string) bool { return why == WhyWatchFiles || why == WhySave 
 // RefreshAll 在后台重新读所有仓库的状态（⌘R、启动）。
 func (rm ReposMod) RefreshAll(why string) {
 	rm.a.Ws.life.lastRefresh = time.Now()
-	rm.a.Tree().checkWsSettings()
+	rm.tree().checkWsSettings()
 	for _, r := range rm.a.Ws.Repos {
 		rm.RefreshRepo(r, why)
 	}
@@ -47,7 +47,7 @@ func (rm ReposMod) RefreshOnFocus() {
 		return
 	}
 	rm.a.Ws.life.lastRefresh = time.Now()
-	rm.a.Tree().checkWsSettings()
+	rm.tree().checkWsSettings()
 	for _, r := range rm.a.Ws.Repos {
 		if !r.Watching() {
 			rm.RefreshRepo(r, WhyFocus)
@@ -89,7 +89,7 @@ func (rm ReposMod) RefreshRepo(r *Repo, why string) {
 	var inc *treeDiff
 	hints := r.TakeHints()
 	if FilesOf(r).Loaded || FilesOf(r).Loading {
-		inc = rm.a.Tree().startTreeDiff(r, hints)
+		inc = rm.tree().startTreeDiff(r, hints)
 	}
 	oldStamp := r.TaskStamp()
 	t0 := time.Now()
@@ -158,7 +158,7 @@ func (rm ReposMod) RefreshRepo(r *Repo, why string) {
 		r.Loading, r.Loaded, r.LoadedAt = false, true, time.Now()
 		if late != nil {
 			st.DirFiles, st.DirMore = keepDirs(r.Status, st)
-			rm.a.Git().lateDirs(r, late)
+			rm.git().lateDirs(r, late)
 		} else {
 			st.DirFiles, st.DirMore = dl.files, dl.more
 		}
@@ -181,10 +181,10 @@ func (rm ReposMod) RefreshRepo(r *Repo, why string) {
 		}
 	})
 	if !filesOnly(why) && HistOf(r).active() {
-		rm.a.Hist().LoadHistory(r, true)
+		rm.hist().LoadHistory(r, true)
 	}
 	if inc == nil && (FilesOf(r).Loaded || FilesOf(r).Loading) {
-		rm.a.Tree().LoadFiles(r)
+		rm.tree().LoadFiles(r)
 	}
 }
 
@@ -205,14 +205,14 @@ type refreshDelta struct {
 // 普通文件夹 / 仓库互换 → worktree → 引用历史 → 文件树的增量 → 改动标记 → 这个仓库的标签 → Git 面板的选中。
 func (rm ReposMod) afterRefresh(r *Repo, d refreshDelta) {
 	if d.moved {
-		rm.a.LSP().lspReloadRoot(r.Root) // lspclient
+		rm.lsp().lspReloadRoot(r.Root) // lspclient
 	}
 	if d.extra || d.failed || d.plain {
 		syncStashOpen(r)                            // gitpanel
 		FilesOf(r).SetSubs(subStates(r.Extra.Subs)) // filetree
 	}
 	if d.extra && !d.failed {
-		rm.a.Ops().followRebase(r) // rebase
+		rm.ops().followRebase(r) // rebase
 	}
 	keepRowSel(r, d.dirtyRow) // history
 	if d.plain != r.Plain {
@@ -220,29 +220,29 @@ func (rm ReposMod) afterRefresh(r *Repo, d refreshDelta) {
 	}
 	switch {
 	case d.failed || d.plain:
-		rm.a.Wt().clearWorktrees(r)
+		rm.wt().clearWorktrees(r)
 	case d.extra:
-		rm.a.Wt().setWorktrees(r, r.Extra, d.wts)
+		rm.wt().setWorktrees(r, r.Extra, d.wts)
 	}
-	rm.a.Hist().syncRefHistory(r) // history
+	rm.hist().syncRefHistory(r) // history
 	if d.inc != nil {
-		rm.a.Tree().applyTreeDiff(r, d.inc) // filetree
+		rm.tree().applyTreeDiff(r, d.inc) // filetree
 	}
-	FilesOf(r).Version++       // 文件树上的改动标记跟着状态变
-	rm.a.Ed().syncDocs(r)      // editors
-	rm.a.Git().syncChangeSel() // gitpanel
+	FilesOf(r).Version++     // 文件树上的改动标记跟着状态变
+	rm.ed().syncDocs(r)      // editors
+	rm.git().syncChangeSel() // gitpanel
 }
 
 // refreshSaved 是保存了 d（写回了磁盘）：重读它仓库的状态，文件树只看这一个文件。
 func (rm ReposMod) refreshSaved(d *docs.Doc) {
-	if r := rm.a.Ed().RepoOf(d); r != nil {
+	if r := rm.a.RepoFor(d.Root); r != nil {
 		r.Hints().NoteFile(d.Rel)
 		rm.RefreshRepo(r, WhySave)
-		rm.a.Search().SearchFilesChanged(r, []string{d.Rel}, false)
-		rm.a.LSP().symFilesChanged(r, []string{d.Rel}, false)
+		rm.search().SearchFilesChanged(r, []string{d.Rel}, false)
+		rm.lsp().symFilesChanged(r, []string{d.Rel}, false)
 	}
-	rm.a.Probs().lintSaved(d) // 保存时检查：开着才跑
-	rm.a.LSP().lspSaved(d)    // 交给语言服务器的：发 didSave
+	rm.probs().lintSaved(d) // 保存时检查：开着才跑
+	rm.lsp().lspSaved(d)    // 交给语言服务器的：发 didSave
 }
 
 // setPlain 是读状态时发现仓库成了普通文件夹（本来就不是仓库，或 .git 被删了），或普通文件夹 git init 了。
@@ -255,7 +255,7 @@ func (rm ReposMod) setPlain(r *Repo, plain, first bool) {
 		return
 	}
 	if FilesOf(r).Loaded || FilesOf(r).Loading {
-		rm.a.Tree().LoadFiles(r)
+		rm.tree().LoadFiles(r)
 	}
 	HistOf(r).reset()
 	if r.WatchStarting() {
@@ -316,13 +316,13 @@ func (rm ReposMod) watchChanged(r *Repo, c watch.Change) {
 		why = WhyWatchGit
 	}
 	if c.Files {
-		rm.a.LSP().lspFilesChanged(r, c) // 先记下文件树原来的路径（RefreshRepo 会换掉）
+		rm.lsp().lspFilesChanged(r, c) // 先记下文件树原来的路径（RefreshRepo 会换掉）
 	}
 	r.Hints().Note(c)
 	rm.RefreshRepo(r, why)
 	if c.Files {
-		rm.a.Search().SearchFilesChanged(r, c.Dirs, c.Full)
-		rm.a.LSP().symFilesChanged(r, c.Dirs, c.Full)
+		rm.search().SearchFilesChanged(r, c.Dirs, c.Full)
+		rm.lsp().symFilesChanged(r, c.Dirs, c.Full)
 		rm.wtTouched(r)
 	}
 }

@@ -20,7 +20,7 @@ func (om OpsMod) Conflicted(d *docs.Doc) (blocks []docs.ConflictBlock, flagged b
 	if !d.IsFile() || d.Buf == nil {
 		return nil, false
 	}
-	return d.ConflictBlocks(), om.repoConflict(om.a.Ed().RepoOf(d), d.Rel)
+	return d.ConflictBlocks(), om.repoConflict(om.a.RepoFor(d.Root), d.Rel)
 }
 
 // repoConflict 是仓库 r 的状态里 rel 是不是冲突文件（冲突排在 Changes 最前面）。
@@ -109,7 +109,7 @@ func (om OpsMod) resolveAll(d *docs.Doc, how docs.Take) {
 // MarkResolved 是冲突条和右键的"标记为已解决"：没保存就先保存（失败就停），再 git add。
 // 缓冲区里还有冲突标记就先问一声，标记会原样进提交。
 func (om OpsMod) MarkResolved(d *docs.Doc) {
-	r := om.a.Ed().RepoOf(d)
+	r := om.a.RepoFor(d.Root)
 	if r == nil || d.Rel == "" || !d.IsFile() || d.Buf == nil {
 		return
 	}
@@ -118,7 +118,7 @@ func (om OpsMod) MarkResolved(d *docs.Doc) {
 		return
 	}
 	mark := func() {
-		if d.Modified() && om.a.Ed().WriteDoc(d, true) != nil {
+		if d.Modified() && om.edTabs().WriteDoc(d, true) != nil {
 			return
 		}
 		om.Stage(r, d.Rel)
@@ -133,7 +133,7 @@ func (om OpsMod) MarkResolved(d *docs.Doc) {
 // MarkResolvedPath 是 Git 栏冲突行的"标记为已解决"（行上的 ✓、右键）：文件开着就照它的标签来（先保存）；
 // 没开着就看磁盘上的文件还有没有冲突标记，有就先问。
 func (om OpsMod) MarkResolvedPath(r *Repo, rel string) {
-	for _, d := range om.a.Ed().AllDocs() {
+	for _, d := range om.edTabs().AllDocs() {
 		if d.IsFile() && d.Root == r.Root && d.Rel == rel && d.Buf != nil {
 			om.MarkResolved(d)
 			return
@@ -163,12 +163,12 @@ func (om OpsMod) askMarkers(n int, fn func()) {
 // （我们这边删了）时还是开 HEAD ↔ 工作区的 Diff。
 func (om OpsMod) OpenConflict(r *Repo, ch git.Change, pin bool) *docs.Doc {
 	if _, err := os.Stat(filepath.Join(r.Root, filepath.FromSlash(ch.Path))); err != nil {
-		return om.a.Ed().OpenDiff(r, ch, pin)
+		return om.edOpen().OpenDiff(r, ch, pin)
 	}
-	return om.a.Ed().OpenFile(r, ch.Path, pin)
+	return om.edOpen().OpenFile(r, ch.Path, pin)
 }
 
 // OpenStagesDiff 开冲突文件"两边的 diff"：索引里的 :2（我们的）↔ :3（他们的），只读。
 func (om OpsMod) OpenStagesDiff(r *Repo, rel string) *docs.Doc {
-	return om.a.Ed().OpenDiff(r, git.Change{Kind: git.Conflict, Path: rel, Code: 'S'}, true)
+	return om.edOpen().OpenDiff(r, git.Change{Kind: git.Conflict, Path: rel, Code: 'S'}, true)
 }

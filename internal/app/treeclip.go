@@ -165,7 +165,7 @@ func (tr TreeMod) IgnoreRows(rows []TreeRow) {
 		}
 		tr.a.Log(r, i18n.Tf("添加到 .gitignore：%s", what), "", false)
 		tr.LoadFiles(r) // 被忽略的行重新算
-		tr.a.Repos().RefreshRepo(r, WhyOp)
+		tr.repos().RefreshRepo(r, WhyOp)
 	}
 }
 

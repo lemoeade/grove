@@ -78,7 +78,7 @@ func (md MDMod) PreviewImage(d *docs.Doc, u string) (*MDImage, bool) {
 	var rend *render.Renderer
 	var scale float32
 	if rend = md.Renderer(); rend != nil {
-		scale = rend.Scale(2) * md.a.Prefs().ZoomFactor()
+		scale = rend.Scale(2) * md.prefs().ZoomFactor()
 		key += fmt.Sprintf("|%g", scale) // 带字的 SVG 按这个密度画
 	}
 	images := md.a.W.Proc.shared.images

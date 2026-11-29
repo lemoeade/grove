@@ -224,31 +224,31 @@ func buildCommands() []*Command {
 
 		// 视图
 		{ID: "view.sidebar", Title: "侧栏", Group: "视图", Mods: cmd, Key: ui.KeyB,
-			Checked: func(a *App) bool { return a.W.Lay.Sidebar }, Run: func(a *App) { a.Ed().ToggleArea(&a.W.Lay.Sidebar) }},
+			Checked: func(a *App) bool { return a.W.Lay.Sidebar }, Run: func(a *App) { a.Win().ToggleArea(&a.W.Lay.Sidebar) }},
 		{ID: "view.bottom", Title: "底栏（终端 / 输出）", Group: "视图", Mods: cmd, Key: ui.KeyJ,
-			Checked: func(a *App) bool { return a.W.Lay.BottomBar }, Run: func(a *App) { a.Ed().ToggleArea(&a.W.Lay.BottomBar) }},
+			Checked: func(a *App) bool { return a.W.Lay.BottomBar }, Run: func(a *App) { a.Win().ToggleArea(&a.W.Lay.BottomBar) }},
 		{ID: "view.maximizeBottom", Title: "最大化底栏", Group: "视图", Mods: shift | cmd, Key: ui.KeyJ,
 			Checked: func(a *App) bool { return a.Win().BottomMaxed() }, Run: func(a *App) { a.Win().ToggleBottomMax() }},
 	}...)
 	cs = append(cs, problemsMenuCommands()...)
 	cs = append(cs, []*Command{
 		{ID: "view.right", Title: "右栏（历史）", Group: "视图", Mods: alt | cmd, Key: ui.KeyB,
-			Checked: func(a *App) bool { return a.W.Lay.RightBar }, Run: func(a *App) { a.Ed().ToggleArea(&a.W.Lay.RightBar) }},
+			Checked: func(a *App) bool { return a.W.Lay.RightBar }, Run: func(a *App) { a.Win().ToggleArea(&a.W.Lay.RightBar) }},
 		{ID: "view.zen", Title: "禅模式", Group: "视图", Mods: ctrl | cmd, Key: ui.KeyZ,
 			Checked: func(a *App) bool { return a.Ws.Zen.On }, Run: func(a *App) { a.Win().ToggleZen() }},
 		{ID: "view.zoomIn", Title: "放大", Group: "视图", Sep: true, Mods: cmd, Key: ui.KeyEqual, Run: func(a *App) { a.Prefs().ZoomIn() }},
 		{ID: "view.zoomOut", Title: "缩小", Group: "视图", Mods: cmd, Key: ui.KeyMinus, Run: func(a *App) { a.Prefs().ZoomOut() }},
 		{ID: "view.zoomReset", Title: "实际大小", Group: "视图", Mods: cmd, Key: ui.Key0, Enabled: func(a *App) bool { return a.Prefs().Zoomed() }, Run: func(a *App) { a.Prefs().ZoomReset() }},
 		{ID: "view.files", Title: "文件", Group: "视图", Sep: true, Mods: shift | cmd, Key: ui.KeyE,
-			Checked: sidebarIs(workspace.ModeFiles), Run: func(a *App) { a.Ed().ToggleSidebarMode(workspace.ModeFiles) }},
+			Checked: sidebarIs(workspace.ModeFiles), Run: func(a *App) { a.Win().ToggleSidebarMode(workspace.ModeFiles) }},
 	}...)
 	cs = append(cs, treeRevealCommands()...)
 	cs = append(cs, searchMenuCommands()...)
 	cs = append(cs, []*Command{
 		{ID: "view.git", Title: "Git", Group: "视图", Mods: shift | cmd, Key: ui.KeyG,
-			Checked: sidebarIs(workspace.ModeGit), Run: func(a *App) { a.Ed().ToggleSidebarMode(workspace.ModeGit) }},
+			Checked: sidebarIs(workspace.ModeGit), Run: func(a *App) { a.Win().ToggleSidebarMode(workspace.ModeGit) }},
 		{ID: "view.outline", Title: "大纲", Group: "视图",
-			Checked: sidebarIs(workspace.ModeOutline), Run: func(a *App) { a.Ed().ToggleSidebarMode(workspace.ModeOutline) }},
+			Checked: sidebarIs(workspace.ModeOutline), Run: func(a *App) { a.Win().ToggleSidebarMode(workspace.ModeOutline) }},
 		{ID: "nav.back", Title: "后退", Group: "视图", Sep: true, Mods: ctrl, Key: ui.KeyMinus,
 			Enabled: func(a *App) bool { return a.Ed().CanBack() }, Run: func(a *App) { a.Ed().Back() }},
 		{ID: "nav.forward", Title: "前进", Group: "视图", Mods: ctrl | shift, Key: ui.KeyMinus,

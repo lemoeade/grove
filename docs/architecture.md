@@ -206,6 +206,11 @@ Held at 0 (a new hit is a design error):
   (`settings_schema.go`, by JSON key), and the tables through named indexed `workspace.Settings` methods such as
   `SetWebHost`, `SetProfileName`, `SetFormatter`, `RemoveLinter`), `modules/cross-refs` (an `app` file touching another module's
   state), `app/big-structs` (structs on the `App` roots or attached to a repository with more than 25 fields), `app/embeds`, `app/struct-copy`;
+- module coupling: `modules/foreign-calls` (a module's code calling another module's concrete facade),
+  `modules/foreign-handles` (getting or naming another module's facade outside a deps accessor),
+  `modules/consumer-ifaces-over-8` (consumer interfaces with more than 8 methods) and `modules/consumer-ifaces-elsewhere`
+  (consumer interfaces declared outside the caller module's files): modules use each other only through small interfaces
+  they declare themselves (see [app.md](architecture/app.md#modules));
 - UI narrowing: `ui/narrowable-app-funcs`;
 - async: `app/go-stmts` (bare `go` in `app`), `gen-fields` (hand-rolled generation counters instead of `core.Latest`);
 - editor: `mygo-widgets`, `mygo-editor/text-types`, `mygo-editor/buf-calls` (calls of mygo's `editor.Buffer` methods from
@@ -221,7 +226,6 @@ now gated at 0: ui changes a tab through named methods such as `RestoreTop`, `Se
 | Metric | Value | What it is |
 |---|---|---|
 | `methods/app.App` | 65 | methods on `App`: the module accessors and the composition core; module methods are on their facades (see [app.md](architecture/app.md#modules)) |
-| `modules/foreign-calls` | 336 | distinct (calling facade, other facade's method) pairs inside `app`: the coupling between modules |
 | `ui/app-param-funcs` | 10 | ui functions taking `*app.App`: the ten composition functions; views below them take module facades and state (see [ui.md](architecture/ui.md)) |
 | `kind-files` | 7 | files that use `docs.Kind`: one dispatch file per package (`app/tabs.go`, `ui/tabs.go`) and the modules that own a kind (`filecompare`, `mdside`, `searchdoc`, `settingsfile`, `termeditor`); everything else asks `Doc` or the owner (see [editor.md](architecture/editor.md#documents-and-tabs)) |
 | `docs/payload-files` | 10 | files that touch a per-kind payload: `docs` itself, the module that opens each kind, and ui's rebase wizard |
@@ -238,7 +242,8 @@ New code must follow these conventions:
 - The UI only reads state; state changes go through commands (`a.Exec(id)`) or module methods (`a.Ed().Save(d)`). Background goroutines return to
   the main thread only through `a.W.Update`; grab `up := a.W.Update` before starting (`switchTo` swaps `a.Ws`).
 - New `app` state belongs to a module: add it to that module's state struct (listed in `internal/arch/modules.go`) and give
-  other files methods, not fields. New `app` methods go on the owning module's facade (`func (em EdMod) …`), not on `App`. New ui functions take the state they read and a small interface for the methods they
+  other files methods, not fields. New `app` methods go on the owning module's facade (`func (em EdMod) …`), not on `App`; a module calls another module only
+  through a consumer interface of at most 8 methods declared in its own first file (`em.term().CloseTermTab(t)`). New ui functions take the state they read and a small interface for the methods they
   call (see [ui.md](architecture/ui.md)).
 - Register new actions in `app/commands.go` first; menus, shortcuts, the palette, tooltips and the shortcut docs all come from
   there. After changing keys, run `TestShortcutDoc -update`.

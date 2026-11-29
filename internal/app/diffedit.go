@@ -20,7 +20,7 @@ func (om OpsMod) CanEditDiff(d *docs.Doc) bool {
 	if d.Change.Kind != git.Unstaged && d.Change.Kind != git.Untracked {
 		return false
 	}
-	return om.a.Ed().RepoOf(d) != nil
+	return om.a.RepoFor(d.Root) != nil
 }
 
 // ToggleDiffEdit 开关 Diff 里的就地编辑：开的时候文件没开着就在后面开一个（固定的标签），焦点留在 Diff 上，
@@ -31,14 +31,14 @@ func (om OpsMod) ToggleDiffEdit(d *docs.Doc) {
 	}
 	if d.EditDoc != nil {
 		d.StopEdit()
-		om.a.Ed().loadDoc(d) // 新的一边换回从磁盘读的
+		om.edTabs().loadDoc(d) // 新的一边换回从磁盘读的
 		return
 	}
 	if !om.CanEditDiff(d) {
 		return
 	}
-	f := om.a.Ed().OpenFile(om.a.Ed().RepoOf(d), d.Change.Path, true)
-	om.a.Ed().reuse(d.Key(), true) // 回到 Diff
+	f := om.edOpen().OpenFile(om.a.RepoFor(d.Root), d.Change.Path, true)
+	om.edTabs().reuse(d.Key(), true) // 回到 Diff
 	d.EditDoc = f
 }
 
@@ -49,9 +49,9 @@ func (om OpsMod) BindDiffEdit(d *docs.Doc) {
 		return
 	}
 	f := d.EditDoc
-	if f != nil && (!slices.Contains(om.a.Ed().AllDocs(), f) || !om.CanEditDiff(d)) {
+	if f != nil && (!slices.Contains(om.edTabs().AllDocs(), f) || !om.CanEditDiff(d)) {
 		d.StopEdit()
-		om.a.Ed().loadDoc(d)
+		om.edTabs().loadDoc(d)
 		return
 	}
 	if f == nil || f.Buf == nil || f.Loading || !f.Editable() {

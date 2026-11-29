@@ -19,7 +19,7 @@ func (tm TermMod) NewEditorTerminal(r *Repo) {
 	tab := tm.newTermTab(r, "", "")
 	tab.InEditor = true
 	TermsOf(r).Ed = append(TermsOf(r).Ed, tab)
-	tm.a.Ed().addDoc(docs.NewTerm(r.Root, tab.Num, TermLabel(r, tab)), true)
+	tm.ed().addDoc(docs.NewTerm(r.Root, tab.Num, TermLabel(r, tab)), true)
 	tm.FocusTermTab(tab)
 	tm.a.MarkDirty()
 }
@@ -39,7 +39,7 @@ func (tm TermMod) MoveTermToEditor(r *Repo, tab *TermTab) {
 	}
 	tab.InEditor = true
 	TermsOf(r).Ed = append(TermsOf(r).Ed, tab)
-	tm.a.Ed().addDoc(docs.NewTerm(r.Root, tab.Num, TermLabel(r, tab)), true)
+	tm.ed().addDoc(docs.NewTerm(r.Root, tab.Num, TermLabel(r, tab)), true)
 	tm.FocusTermTab(tab)
 	tm.a.MarkDirty()
 }
@@ -55,7 +55,7 @@ func (tm TermMod) MoveTermToBottom(d *docs.Doc) {
 	if tm.TermRenaming(tab) != nil {
 		tm.a.Ws.Term.Rename = nil
 	}
-	tm.a.Ed().RemoveDoc(d) // 已经不在 EdTerms 里了：只关标签
+	tm.ed().RemoveDoc(d) // 已经不在 EdTerms 里了：只关标签
 	TermsOf(r).Tabs = append(TermsOf(r).Tabs, tab)
 	TermsOf(r).Sel = len(TermsOf(r).Tabs) - 1
 	tm.showTerm(r)
@@ -87,7 +87,7 @@ func (tm TermMod) TermTabOf(d *docs.Doc) (*Repo, *TermTab) {
 
 // termDocOf 是编辑器区终端标签 tab 的标签；没有为 nil。
 func (tm TermMod) termDocOf(r *Repo, tab *TermTab) *docs.Doc {
-	for _, d := range tm.a.Ed().AllDocs() {
+	for _, d := range tm.ed().AllDocs() {
 		if isEdTerm(d) && d.Root == r.Root && d.TermNum == tab.Num {
 			return d
 		}
@@ -108,7 +108,7 @@ func (tm TermMod) syncTermDoc(r *Repo, tab *TermTab) {
 // closeEdTab 关掉编辑器区的终端标签（不问）：连它的标签一起。
 func (tm TermMod) closeEdTab(r *Repo, tab *TermTab) {
 	if d := tm.termDocOf(r, tab); d != nil {
-		tm.a.Ed().RemoveDoc(d) // RemoveDoc 再 killEdTab
+		tm.ed().RemoveDoc(d) // RemoveDoc 再 killEdTab
 		return
 	}
 	tm.killEdTab(r, tab)
@@ -130,8 +130,8 @@ func (tm TermMod) killEdTab(r *Repo, tab *TermTab) {
 	if tm.a.Ws.Term.edTab == tab {
 		tm.a.Ws.Term.edTab, tm.a.Ws.Term.edRepo = nil, nil
 	}
-	if f := tm.a.Win().Focusing(); f.To == FocusTerminal && f.Term == tab {
-		tm.a.Win().DropFocus(FocusTerminal)
+	if f := tm.win().Focusing(); f.To == FocusTerminal && f.Term == tab {
+		tm.win().DropFocus(FocusTerminal)
 	}
 	tm.a.MarkDirty()
 }
@@ -168,7 +168,7 @@ func (tm TermMod) restoreTermDoc(t workspace.Tab) *docs.Doc {
 		if tab.saved == t.TermNum {
 			tab.saved = 0
 			d := docs.NewTerm(r.Root, tab.Num, TermLabel(r, tab))
-			tm.a.Ed().addDoc(d, true)
+			tm.ed().addDoc(d, true)
 			return d
 		}
 	}

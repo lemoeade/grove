@@ -36,13 +36,13 @@ func (tm TermMod) OpenPaneText(r *Repo, tab *TermTab, p *TermPane) {
 		return
 	}
 	d := docs.NewTermText(r.Root, p.ID, termTextTitle(r, tab))
-	if old := tm.a.Ed().reuse(d.Key(), true); old != nil {
+	if old := tm.ed().reuse(d.Key(), true); old != nil {
 		d = old
 	} else {
-		tm.a.Ed().addDoc(d, true)
+		tm.ed().addDoc(d, true)
 	}
 	d.SetTermText(paneText(p), time.Now())
-	tm.a.Win().RequestFocus(FocusEditor)
+	tm.win().RequestFocus(FocusEditor)
 }
 
 // termTextTitle 是终端输出标签的名字：终端 · 仓库；第 2 个起的终端标签带上它的号，改过名的带上名字。

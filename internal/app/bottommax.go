@@ -22,3 +22,28 @@ func (wi WinMod) ToggleBottomMax() {
 
 // showEditor 是要让编辑器区看得见（打开、切到编辑器标签）：底栏最大化着就还原。
 func (wi WinMod) showEditor() { wi.a.Ws.BottomMax = false }
+
+// ToggleSidebarMode 是 ⇧⌘E / ⇧⌘G：侧栏已经开在这个模式就关上，否则打开并切过去（⇧⌘F 总是打开搜索页、焦点给搜索框）。
+func (wi WinMod) ToggleSidebarMode(mode string) {
+	lay := &wi.a.W.Lay
+	if lay.Sidebar && lay.SidebarMode == mode {
+		lay.Sidebar = false
+	} else {
+		lay.Sidebar, lay.SidebarMode = true, mode
+	}
+	wi.a.MarkDirty()
+}
+
+// ToggleArea 开关侧栏 / 右栏 / 底栏（⌘B / ⌥⌘B / ⌘J、标题栏按钮）。
+func (wi WinMod) ToggleArea(area *bool) {
+	*area = !*area
+	if area == &wi.a.W.Lay.BottomBar && !*area {
+		wi.a.Ws.BottomMax = false // 关了底栏，下次打开是普通高度
+	}
+	if area == &wi.a.W.Lay.RightBar && *area {
+		if r := wi.a.Ws.Current(); r != nil {
+			wi.hist().EnsureHistory(r)
+		}
+	}
+	wi.a.MarkDirty()
+}

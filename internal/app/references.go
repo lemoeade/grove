@@ -53,5 +53,5 @@ func (lm LSPMod) FindReferences(d *docs.Doc, off int) {
 	if lm.lspReferences(d, off, word) { // 语言服务器开着、就绪时先问它（lspsym.go），不行再按名字搜
 		return
 	}
-	lm.a.Search().findReferencesByName(d, word)
+	lm.search().findReferencesByName(d, word)
 }

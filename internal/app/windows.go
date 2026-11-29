@@ -340,7 +340,7 @@ func (w *Windows) routeDir(p string) {
 	}
 	for _, a := range w.Apps {
 		for _, root := range roots {
-			if r, rel := a.MD().linkRepo(root); r != nil && rel == "" {
+			if r, rel := a.Space().md().linkRepo(root); r != nil && rel == "" {
 				w.Show(a)
 				a.W.Update(func() { a.JumpRepo(slices.Index(a.Ws.Repos, r)) })
 				return
@@ -422,7 +422,7 @@ func (w *Windows) Closed(a *App) {
 	if w.focused == a {
 		w.focused = nil
 	}
-	a.Term().NoteTermDirs() // shell 不报告目录时用 lsof 读，会话里记下每个终端标签在哪
+	a.Space().term().NoteTermDirs() // shell 不报告目录时用 lsof 读，会话里记下每个终端标签在哪
 	a.Flush()
 	a.Close()
 	if a.W.Rend != nil { // 渲染器跟着窗口走（换工作区的 Close 不关它）
@@ -508,7 +508,7 @@ func (sp SpaceMod) leaveDropped() {
 
 // mustAsk 是关窗口（退出）前要不要问：有没保存的文件，或有 git 写命令在跑。
 func (sp SpaceMod) mustAsk() bool {
-	return sp.a.Ed().DirtyDocs() > 0 || len(sp.a.Ops().WritesRunning()) > 0
+	return sp.edTabs().DirtyDocs() > 0 || len(sp.ops().WritesRunning()) > 0
 }
 
 // peers 是所有开着的窗口（没有注册表时只有自己）。

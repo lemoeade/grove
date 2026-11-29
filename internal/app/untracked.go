@@ -119,7 +119,7 @@ func (gm GitMod) setDirOpen(r *Repo, dir string, open bool) {
 // stopOnDir 让 Git 栏的选中停在仓库 r 的未跟踪目录 dir 那一行；换了标签就跟着标签走（同停在贮藏上）。
 func (gm GitMod) stopOnDir(r *Repo, dir string) {
 	gm.a.Ws.Git.wt, gm.a.Ws.Git.stash, gm.a.Ws.Git.multi = "", "", false
-	gm.a.Ws.Git.dir, gm.a.Ws.Git.dirDoc = ChangeKey{r.Root, RowChange, git.Untracked, dir}, gm.a.Ed().CurrentDoc()
+	gm.a.Ws.Git.dir, gm.a.Ws.Git.dirDoc = ChangeKey{r.Root, RowChange, git.Untracked, dir}, gm.ed().CurrentDoc()
 	gm.syncChangeSel()
 }
 

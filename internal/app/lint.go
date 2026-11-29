@@ -397,12 +397,12 @@ func (pm ProbMod) lintFrom(sn lintSnap, manual bool) {
 	}
 	run := strings.ReplaceAll(cmd, "{file}", ShellQuote(d.Abs))
 	run = strings.ReplaceAll(run, "{dir}", ShellQuote(dir))
-	r := pm.a.Ed().RepoOf(d)
+	r := pm.a.RepoFor(d.Root)
 	s := keepScope(pm.a) // 仓库外的文件：没有会取消的 ctx
 	if r != nil {
 		s = repoScope(pm.a, r)
 	}
-	shell, title, root := pm.a.LSP().shell(), i18n.Tf("检查 %s", d.Title)+" · $ "+run, d.Root
+	shell, title, root := pm.lsp().shell(), i18n.Tf("检查 %s", d.Title)+" · $ "+run, d.Root
 	timeout := pm.a.W.Proc.LintTimeout // 包级开关在主线程上读好（测试会改它，后台 goroutine 不碰）
 	type lintRun struct {
 		res toolRun
@@ -536,7 +536,7 @@ func (pm ProbMod) touchProblems(abs map[string]bool) {
 		p.absVer[f] = p.Ver
 	}
 	live := map[*text.Buffer]bool{}
-	for _, d := range pm.a.Ed().AllDocs() {
+	for _, d := range pm.ed().AllDocs() {
 		if d.Buf != nil {
 			live[d.Buf] = true
 		}
@@ -553,7 +553,7 @@ func (pm ProbMod) touchProblems(abs map[string]bool) {
 
 // bufAbs 是开着缓冲区 b 的那个文件标签的路径；没有为空。
 func (pm ProbMod) bufAbs(b *text.Buffer) string {
-	for _, d := range pm.a.Ed().AllDocs() {
+	for _, d := range pm.ed().AllDocs() {
 		if d.Buf == b && d.IsFile() {
 			return d.Abs
 		}
@@ -590,11 +590,11 @@ func (pm ProbMod) ClearProblems() {
 func (pm ProbMod) OpenProblem(q Problem, pin bool) {
 	j := docs.Jump{Line: q.Line - 1, Col: max(q.Col-1, 0)}
 	if r := pm.a.RepoFor(q.Root); r != nil && q.Root != "" {
-		pm.a.Ed().OpenAt(r, q.Rel, j, pin)
+		pm.ed().OpenAt(r, q.Rel, j, pin)
 		return
 	}
-	if d := pm.a.Ed().OpenPath(q.Abs()); d != nil {
-		pm.a.Ed().jumpIn(d, j, false)
+	if d := pm.ed().OpenPath(q.Abs()); d != nil {
+		pm.ed().jumpIn(d, j, false)
 	}
 }
 
@@ -848,3 +848,23 @@ type ProbMod struct{ a *App }
 
 // Probs 是问题模块：检查工具和语言服务器报的问题。
 func (a *App) Probs() ProbMod { return ProbMod{a} }
+
+// 问题模块经过下面的消费者接口用别的模块：每个接口只列它用到的方法（≤8 个），从同名的访问器拿（见 docs/architecture/app.md 的 Modules）。
+
+// probEdDeps 是问题模块用的编辑器模块方法。
+type probEdDeps interface {
+	AllDocs() []*docs.Doc
+	CurrentDoc() *docs.Doc
+	OpenAt(r *Repo, rel string, j docs.Jump, pin bool) *docs.Doc
+	OpenPath(abs string) *docs.Doc
+	jumpIn(d *docs.Doc, j docs.Jump, same bool)
+}
+
+func (pm ProbMod) ed() probEdDeps { return pm.a.Ed() }
+
+// probLSPDeps 是问题模块用的语言服务模块方法。
+type probLSPDeps interface {
+	shell() string
+}
+
+func (pm ProbMod) lsp() probLSPDeps { return pm.a.LSP() }

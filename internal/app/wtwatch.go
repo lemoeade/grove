@@ -28,7 +28,7 @@ func (rm ReposMod) syncWtWatch(r *Repo) {
 			if len(want) >= WtWatchMax {
 				break
 			}
-			if !w.Prunable && !w.Bare && rm.a.Wt().WtRepo(w) == nil {
+			if !w.Prunable && !w.Bare && rm.wt().WtRepo(w) == nil {
 				want[w.Path] = true
 			}
 		}
@@ -82,7 +82,7 @@ func (rm ReposMod) reloadWtInfo(r *Repo, path string) {
 		return
 	}
 	if r.Wt.Loading || r.Wt.Info == nil {
-		rm.a.Wt().loadWtInfo(r)
+		rm.wt().loadWtInfo(r)
 		return
 	}
 	w, gen, base, root := r.Wt.List[i], r.Wt.Gen().Count(), wtBase(r), r.Root
@@ -103,7 +103,7 @@ func (rm ReposMod) wtTouched(o *Repo) {
 			continue
 		}
 		for _, w := range r.Wt.List {
-			if rm.a.Wt().WtRepo(w) == o {
+			if rm.wt().WtRepo(w) == o {
 				rm.reloadWtInfo(r, w.Path)
 			}
 		}

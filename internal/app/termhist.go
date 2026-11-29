@@ -32,7 +32,7 @@ func (tm TermMod) termHistRoot() string {
 
 // termHistDir 是这个工作区的回滚目录；空工作区（终端不记进会话）为空。
 func (tm TermMod) termHistDir() string {
-	root, key := tm.termHistRoot(), tm.a.Space().sessionKey()
+	root, key := tm.termHistRoot(), tm.space().sessionKey()
 	if root == "" || key == "" {
 		return ""
 	}
@@ -156,7 +156,7 @@ func (tm TermMod) gcTermHist() {
 		return
 	}
 	keep := map[string]bool{} // "<目录>/<文件>"
-	mine := tm.a.Space().sessionKey()
+	mine := tm.space().sessionKey()
 	if mine != "" {
 		d := termHistKey(mine)
 		for _, r := range tm.a.Ws.Repos {

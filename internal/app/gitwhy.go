@@ -371,7 +371,7 @@ func ResetWhy(r *Repo, cm git.Commit) string {
 
 // RebaseWhy 是从 cm 开始交互式变基不能做的原因（RebaseRange 的 why）。
 func (om OpsMod) RebaseWhy(r *Repo, cm git.Commit) string {
-	_, why := om.a.Hist().RebaseRange(r, cm)
+	_, why := om.hist().RebaseRange(r, cm)
 	return why
 }
 

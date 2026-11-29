@@ -84,7 +84,7 @@ func (tr TreeMod) FileOpTarget() (*Repo, string) {
 			return row.Repo, PasteDir(row)
 		}
 	}
-	if d := tr.a.Ed().CurrentDoc(); d != nil && d.IsFile() && d.Root != "" {
+	if d := tr.edTabs().CurrentDoc(); d != nil && d.IsFile() && d.Root != "" {
 		if r := tr.repoByRoot(d.Root); r != nil {
 			return r, FilesOf(r).OutsideLinks(files.DirOf(d.Rel))
 		}
@@ -147,14 +147,14 @@ func (tr TreeMod) startEdit(e *TreeEdit) {
 	}
 	tr.a.Ws.Tree.cache.ver++
 	tr.selectEditRow()
-	tr.a.Ed().ShowSidebar(workspace.ModeFiles)
+	tr.edOpen().ShowSidebar(workspace.ModeFiles)
 }
 
 // selectEditRow 选中输入框那一行并滚到眼前（文件列表还没读到时读到后再滚）。
 func (tr TreeMod) selectEditRow() {
 	if i := slices.IndexFunc(tr.TreeRows(), func(row TreeRow) bool { return row.Edit }); i >= 0 {
 		tr.setTreeSel(i)
-		tr.a.Win().ListDo(ListFiles, ScrollIntoView, i)
+		tr.win().ListDo(ListFiles, ScrollIntoView, i)
 	}
 }
 
@@ -219,12 +219,12 @@ func (tr TreeMod) CommitEdit() bool {
 	tr.a.Ws.Tree.cache.ver++
 	tr.a.Ws.Tree.revealLater = &revealReq{repo: r, rel: rel} // 文件列表重读好了再选中
 	tr.LoadFiles(r)
-	tr.a.Repos().RefreshRepo(r, WhyFileOp)
+	tr.repos().RefreshRepo(r, WhyFileOp)
 	if e.Kind == EditNewFile {
-		tr.a.Ed().OpenFile(r, rel, true)
-		tr.a.Win().RequestFocus(FocusEditor) // 新文件打开就能写
+		tr.edOpen().OpenFile(r, rel, true)
+		tr.win().RequestFocus(FocusEditor) // 新文件打开就能写
 	} else {
-		tr.a.Win().RequestFocus(FocusFiles)
+		tr.win().RequestFocus(FocusFiles)
 	}
 	return true
 }
@@ -304,8 +304,8 @@ func (tr TreeMod) rename(r *Repo, from, to string) error {
 	if err := os.Rename(oldAbs, newAbs); err != nil {
 		return friendly(err)
 	}
-	tr.a.Hist().localMoved(oldAbs, newAbs, oldFi.IsDir())
-	for _, d := range tr.a.Ed().AllDocs() {
+	tr.hist().localMoved(oldAbs, newAbs, oldFi.IsDir())
+	for _, d := range tr.edTabs().AllDocs() {
 		if d.IsFile() && d.Root == r.Root && files.Under(d.Rel, from) {
 			d.Moved(to + d.Rel[len(from):])
 		}
@@ -357,7 +357,7 @@ func (tr TreeMod) TrashPath(r *Repo, p string, isDir bool) {
 
 func (tr TreeMod) dirtyUnder(r *Repo, p string) int {
 	n := 0
-	for _, d := range tr.a.Ed().AllDocs() {
+	for _, d := range tr.edTabs().AllDocs() {
 		if d.IsFile() && d.Root == r.Root && files.Under(d.Rel, p) && d.Modified() && d.Copy == 0 {
 			n++
 		}
@@ -392,9 +392,9 @@ func (tr TreeMod) trashAll(items []trashItem) {
 		for _, it := range items[:n] {
 			r, p := it.repo, it.path
 			tr.a.Log(r, i18n.Tf("移到废纸篓 %s", p), "", false)
-			for _, d := range slices.Clone(tr.a.Ed().AllDocs()) {
+			for _, d := range slices.Clone(tr.edTabs().AllDocs()) {
 				if d.IsFile() && d.Root == r.Root && files.Under(d.Rel, p) && !d.Modified() {
-					tr.a.Ed().RemoveDoc(d)
+					tr.edTabs().RemoveDoc(d)
 				}
 			}
 			FilesOf(r).Removed(p)
@@ -409,7 +409,7 @@ func (tr TreeMod) trashAll(items []trashItem) {
 		}
 		for _, r := range repos {
 			tr.LoadFiles(r)
-			tr.a.Repos().RefreshRepo(r, WhyFileOp)
+			tr.repos().RefreshRepo(r, WhyFileOp)
 		}
 	})
 }

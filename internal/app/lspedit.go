@@ -171,7 +171,7 @@ func (lm LSPMod) planEdit(we lsp.WorkspaceEdit) ([]*refactorFile, error) {
 
 // shownPath 是提示里写的路径：仓库里的写 仓库/路径，别的写 ~ 开头的绝对路径。
 func (lm LSPMod) shownPath(abs string) string {
-	if r, rel := lm.a.Palette().repoOfPath(filepath.Clean(abs)); r != nil {
+	if r, rel := lm.a.Ws.repoOfPath(filepath.Clean(abs)); r != nil {
 		return r.Name + "/" + rel
 	}
 	return tildePath(abs)
@@ -186,7 +186,7 @@ func (lm LSPMod) planFile(fe lsp.FileEdit, enc lsp.Encoding, reals map[*Repo]str
 		return nil, errors.New(i18n.T("不是本机上的文件"))
 	}
 	abs := filepath.Clean(fe.Path)
-	r, rel := lm.a.Palette().repoOfPath(abs)
+	r, rel := lm.a.Ws.repoOfPath(abs)
 	if r == nil {
 		return nil, errors.New(i18n.T("不在工作区的仓库里"))
 	}
@@ -207,7 +207,7 @@ func (lm LSPMod) planFile(fe lsp.FileEdit, enc lsp.Encoding, reals map[*Repo]str
 	if fe.Open {
 		return f, lm.planOpen(f, fe)
 	}
-	if d := lm.a.Search().openDocAt(r.Root, rel); d != nil && !d.Loading {
+	if d := lm.search().openDocAt(r.Root, rel); d != nil && !d.Loading {
 		return f, lm.planUnsent(f, d, fe, enc)
 	}
 	if lm.modifiedElsewhere(abs) {
@@ -226,7 +226,7 @@ func within(dir, p string) bool {
 func (lm LSPMod) planOpen(f *refactorFile, fe lsp.FileEdit) error {
 	b, _ := fe.Holder.(*text.Buffer)
 	var d *docs.Doc
-	for _, x := range lm.a.Ed().AllDocs() {
+	for _, x := range lm.edTabs().AllDocs() {
 		if x.IsFile() && x.Buf != nil && x.Buf == b {
 			d = x
 			break
@@ -358,7 +358,7 @@ func (lm LSPMod) modifiedElsewhere(abs string) bool {
 		if o == lm.a {
 			continue
 		}
-		for _, d := range o.Ed().AllDocs() {
+		for _, d := range o.LSP().edTabs().AllDocs() {
 			if d.IsFile() && d.Buf != nil && filepath.Clean(d.Abs) == abs && d.Modified() {
 				return true
 			}
@@ -373,16 +373,16 @@ func (lm LSPMod) modifiedElsewhere(abs string) bool {
 func (lm LSPMod) openRefactor(p *refactorPlan) {
 	lm.cancelRefactor(i18n.T("被新的编辑顶掉了"))
 	d := docs.NewRefactorPreview(i18n.Tf("预览: %s", p.title))
-	if old := lm.a.Ed().reuse(d.Key(), true); old != nil {
+	if old := lm.edTabs().reuse(d.Key(), true); old != nil {
 		old.Title = d.Title
 		d = old
 	} else {
-		lm.a.Ed().addDoc(d, true)
+		lm.edTabs().addDoc(d, true)
 	}
 	p.doc = d
 	lm.a.Ws.lsps.edit.plan = p
 	lm.showRefactorFile(p, 0)
-	lm.a.Win().RequestFocus(FocusEditor)
+	lm.win().RequestFocus(FocusEditor)
 	lm.a.Ws.Toast = i18n.T("先看预览：按“应用改动”才改")
 }
 
@@ -587,8 +587,8 @@ func (lm LSPMod) SelectRefactorRow(d *docs.Doc, row int) {
 
 // CancelRefactor 是预览顶栏的“取消”：关掉预览（RemoveDoc 里算取消，什么都不写）。
 func (lm LSPMod) CancelRefactor(d *docs.Doc) {
-	if lm.a.Ed().GroupOf(d) != nil {
-		lm.a.Ed().RemoveDoc(d)
+	if lm.edTabs().GroupOf(d) != nil {
+		lm.edTabs().RemoveDoc(d)
 	}
 }
 
@@ -650,9 +650,9 @@ func (lm LSPMod) ApplyRefactor(d *docs.Doc) {
 			l.lines = append(l.lines, i18n.Tn("%s：改了 %d 处（编辑器里，没保存）", f.rel, f.n))
 			continue
 		}
-		keep := lm.a.Hist().keepsHistory(f.abs)
+		keep := lm.hist().keepsHistory(f.abs)
 		if keep {
-			if _, err := lm.a.Hist().LocalHist().BeforeWrite(f.abs); err != nil {
+			if _, err := lm.hist().LocalHist().BeforeWrite(f.abs); err != nil {
 				log.Printf("本地历史：记 %s 重构前的那份：%v", f.abs, err)
 			}
 		}
@@ -662,7 +662,7 @@ func (lm LSPMod) ApplyRefactor(d *docs.Doc) {
 			continue
 		}
 		if keep {
-			lm.a.Hist().recordLocal(f.abs, history.WhyRefactor)
+			lm.hist().recordLocal(f.abs, history.WhyRefactor)
 		}
 		wrote++
 		l.disk = true
@@ -676,12 +676,12 @@ func (lm LSPMod) ApplyRefactor(d *docs.Doc) {
 	for _, r := range order {
 		l := logs[r]
 		if l.disk {
-			lm.a.Repos().RefreshRepo(r, WhyFileOp)
+			lm.repos().RefreshRepo(r, WhyFileOp)
 		}
 		lm.a.Log(r, p.title, strings.Join(l.lines, "\n"), l.failed)
 	}
 	lm.a.Ws.lsps.edit.plan = nil
-	lm.a.Ed().RemoveDoc(p.doc)
+	lm.edTabs().RemoveDoc(p.doc)
 	lm.a.Ws.Toast = i18n.Tn("%s：改了 %d 个文件", p.title, open+wrote)
 	if open > 0 {
 		lm.a.Ws.Toast += i18n.Tn("；开着的 %d 个没保存，在编辑器里 ⌘Z 撤销", open)
@@ -717,7 +717,7 @@ func (lm LSPMod) recheck(p *refactorPlan) error {
 			return fail(i18n.T("仓库已经不在列表里了"))
 		}
 		if f.buf != nil {
-			if !slices.Contains(lm.a.Ed().AllDocs(), f.d) || f.d.Buf != f.buf {
+			if !slices.Contains(lm.edTabs().AllDocs(), f.d) || f.d.Buf != f.buf {
 				return fail(i18n.T("标签已经关了"))
 			}
 			if f.buf.Version() != f.ver {
@@ -728,7 +728,7 @@ func (lm LSPMod) recheck(p *refactorPlan) error {
 			}
 			continue
 		}
-		if d := lm.a.Search().openDocAt(f.root, f.rel); d != nil && d.Modified() || lm.modifiedElsewhere(filepath.Clean(f.abs)) {
+		if d := lm.search().openDocAt(f.root, f.rel); d != nil && d.Modified() || lm.modifiedElsewhere(filepath.Clean(f.abs)) {
 			return fail(i18n.T("在编辑器里改了还没保存"))
 		}
 		fi, err := os.Lstat(f.abs)

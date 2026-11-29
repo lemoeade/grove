@@ -6,8 +6,10 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/i18n"
+	"time"
 )
 
 // 这个文件是文件树的多选：⌘点加减、⇧点一段、⌘A 全选、拖着选都是列表（FileList.Selection）做的，
@@ -67,7 +69,7 @@ func (tr TreeMod) MenuRows(row TreeRow) []TreeRow {
 func (tr TreeMod) ClearTreeSel() {
 	tr.a.Ws.Tree.Sel = -1
 	tr.a.Ws.Tree.Chosen.Clear()
-	tr.a.Win().RequestFocus(FocusFiles)
+	tr.win().RequestFocus(FocusFiles)
 	tr.a.Ws.Tree.click.anchor, tr.a.Ws.Tree.click.own = FileKey{}, true // 之后的 ⇧点只选那一行
 }
 
@@ -93,7 +95,7 @@ func (tr TreeMod) OpenRows(rows []TreeRow) {
 	rows = slices.DeleteFunc(slices.Clone(rows), func(row TreeRow) bool { return row.Dir || row.Sub != 0 }) // 子模块不是文件
 	open := func() {
 		for _, row := range rows {
-			tr.a.Ed().OpenFile(row.Repo, row.Path, true)
+			tr.edOpen().OpenFile(row.Repo, row.Path, true)
 		}
 		if len(rows) > 0 {
 			tr.a.UseRepo(rows[len(rows)-1].Repo)
@@ -110,15 +112,12 @@ func (tr TreeMod) OpenRows(rows []TreeRow) {
 // 一个标签都没有时就是 OpenRows。多于 OpenAsk 个先问。
 func (tr TreeMod) OpenRowsSide(rows []TreeRow) {
 	rows = slices.DeleteFunc(slices.Clone(rows), func(row TreeRow) bool { return row.Dir || row.Sub != 0 }) // 子模块不是文件
-	if len(tr.a.Ed().AllDocs()) == 0 {
+	if len(tr.edTabs().AllDocs()) == 0 {
 		tr.OpenRows(rows)
 		return
 	}
 	open := func() {
-		from, side := tr.a.Ed().FocusedGroup(), tr.a.Ed().sideOf(tr.a.Ed().FocusedGroup())
-		for _, row := range rows {
-			_, side = tr.a.Ed().openSide(row.Repo, row.Path, from, side)
-		}
+		tr.edOpen().openFilesSide(rowFiles(rows))
 		if len(rows) > 0 {
 			tr.a.UseRepo(rows[len(rows)-1].Repo)
 		}
@@ -130,11 +129,20 @@ func (tr TreeMod) OpenRowsSide(rows []TreeRow) {
 	open()
 }
 
+// rowFiles 是 rows 指的文件（交给编辑器模块一起打开）。
+func rowFiles(rows []TreeRow) []repoFile {
+	files := make([]repoFile, len(rows))
+	for i, row := range rows {
+		files[i] = repoFile{row.Repo, row.Path}
+	}
+	return files
+}
+
 // DiffRows 打开 rows 里有改动的文件的 Diff。
 func (tr TreeMod) DiffRows(rows []TreeRow) {
 	for _, row := range rows {
 		if !row.Dir && row.Code != 0 {
-			tr.a.Ed().ShowDiffFor(row.Repo, row.Path)
+			tr.edOpen().ShowDiffFor(row.Repo, row.Path)
 		}
 	}
 }
@@ -287,3 +295,92 @@ type TreeMod struct{ a *App }
 
 // Tree 是文件树模块：树的展开和选择、文件操作和撤销、拖放、剪贴板。
 func (a *App) Tree() TreeMod { return TreeMod{a} }
+
+// 文件树模块经过下面的消费者接口用别的模块：每个接口只列它用到的方法（≤8 个），从同名的访问器拿（见 docs/architecture/app.md 的 Modules）。
+
+// treeEdOpenDeps 是文件树模块从文件树打开文件和 Diff 用的编辑器模块方法。
+type treeEdOpenDeps interface {
+	OpenFile(r *Repo, rel string, pin bool) *docs.Doc
+	OpenFileSide(r *Repo, rel string) *docs.Doc
+	OpenPath(abs string) *docs.Doc
+	ShowDiffFor(r *Repo, rel string)
+	ShowSidebar(mode string)
+	openFilesIn(g *Group, files []repoFile) bool
+	openFilesSide(files []repoFile)
+}
+
+func (tr TreeMod) edOpen() treeEdOpenDeps { return tr.a.Ed() }
+
+// treeEdTabsDeps 是文件树模块看、关标签和放自己那种标签（文件比较）用的编辑器模块方法。
+type treeEdTabsDeps interface {
+	AllDocs() []*docs.Doc
+	CurrentDoc() *docs.Doc
+	RemoveDoc(d *docs.Doc)
+	addDoc(d *docs.Doc, pin bool)
+	loadDoc(d *docs.Doc)
+	reuse(k docs.Key, pin bool) *docs.Doc
+}
+
+func (tr TreeMod) edTabs() treeEdTabsDeps { return tr.a.Ed() }
+
+// treeHistDeps 是文件树模块用的历史模块方法。
+type treeHistDeps interface {
+	localMoved(oldAbs string, newAbs string, dir bool)
+}
+
+func (tr TreeMod) hist() treeHistDeps { return tr.a.Hist() }
+
+// treeLSPDeps 是文件树模块用的语言服务模块方法。
+type treeLSPDeps interface {
+	defFilesLoaded()
+}
+
+func (tr TreeMod) lsp() treeLSPDeps { return tr.a.LSP() }
+
+// treeMDDeps 是文件树模块用的 Markdown 模块方法。
+type treeMDDeps interface {
+	linkRepo(p string) (*Repo, string)
+}
+
+func (tr TreeMod) md() treeMDDeps { return tr.a.MD() }
+
+// treeOpsDeps 是文件树模块用的Git 操作模块方法。
+type treeOpsDeps interface {
+	OpenSubmodule(r *Repo, p string)
+}
+
+func (tr TreeMod) ops() treeOpsDeps { return tr.a.Ops() }
+
+// treePrefsDeps 是文件树模块用的设置模块方法。
+type treePrefsDeps interface {
+	SettingsChanged()
+}
+
+func (tr TreeMod) prefs() treePrefsDeps { return tr.a.Prefs() }
+
+// treeReposDeps 是文件树模块用的仓库模块方法。
+type treeReposDeps interface {
+	RefreshRepo(r *Repo, why string)
+	lazyEmpty(r *Repo)
+	readyAsk(r *Repo, step int)
+	readyStep(r *Repo, step int, d time.Duration)
+	readyTreeDone(r *Repo, d time.Duration, files int, hidden int, scan bool)
+}
+
+func (tr TreeMod) repos() treeReposDeps { return tr.a.Repos() }
+
+// treeTermDeps 是文件树模块用的终端模块方法。
+type treeTermDeps interface {
+	FocusPane(r *Repo, p *TermPane)
+	FocusTermTab(tab *TermTab)
+}
+
+func (tr TreeMod) term() treeTermDeps { return tr.a.Term() }
+
+// treeWinDeps 是文件树模块用的窗口模块方法。
+type treeWinDeps interface {
+	ListDo(l ListID, op ListOp, row int)
+	RequestFocus(to FocusTarget)
+}
+
+func (tr TreeMod) win() treeWinDeps { return tr.a.Win() }

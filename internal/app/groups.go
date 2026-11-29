@@ -194,19 +194,19 @@ func (em EdMod) FocusGroup(g *Group) {
 		return
 	}
 	em.markNav()
-	em.a.Win().showEditor()
+	em.win().showEditor()
 	em.swapTo(g)
 	if d := em.CurrentDoc(); d != nil {
 		em.visit(d.Key())
 	}
-	em.a.Git().syncChangeSel()
+	em.git().syncChangeSel()
 }
 
 // toGroup 是程序里换到组 g（‹ ›、打开已经开在别组的文件）：换了组就让那组的编辑器拿键盘。
 func (em EdMod) toGroup(g *Group) {
 	if g != em.a.Ws.Editor.Grp {
 		em.swapTo(g)
-		em.a.Win().RequestFocus(FocusEditor)
+		em.win().RequestFocus(FocusEditor)
 	}
 }
 
@@ -214,7 +214,7 @@ func (em EdMod) toGroup(g *Group) {
 func (em EdMod) SelectIn(g *Group, i int) {
 	if g != em.a.Ws.Editor.Grp {
 		em.FocusGroup(g)
-		em.a.Win().RequestFocus(FocusEditor)
+		em.win().RequestFocus(FocusEditor)
 	}
 	em.SelectDoc(i)
 }
@@ -241,7 +241,7 @@ func (em EdMod) collapse(g *Group) {
 	}
 	if g == em.a.Ws.Editor.Grp {
 		em.swapTo(s.first())
-		em.a.Win().RequestFocus(FocusEditor)
+		em.win().RequestFocus(FocusEditor)
 	}
 	em.a.MarkDirty()
 }
@@ -254,7 +254,7 @@ func (em EdMod) MoveDocTo(d *docs.Doc, g *Group, at int) {
 		return
 	}
 	em.markNav()
-	em.a.Win().showEditor()
+	em.win().showEditor()
 	em.takeOut(from, d)
 	em.swapTo(g)
 	if at < 0 || at > len(em.a.Ws.Editor.Docs) {
@@ -268,9 +268,9 @@ func (em EdMod) MoveDocTo(d *docs.Doc, g *Group, at int) {
 			em.collapse(from)
 		}
 	}
-	em.a.Win().RequestFocus(FocusEditor)
+	em.win().RequestFocus(FocusEditor)
 	em.visit(d.Key())
-	em.a.Git().syncChangeSel()
+	em.git().syncChangeSel()
 	em.a.MarkDirty()
 }
 
@@ -397,6 +397,35 @@ func (em EdMod) OpenFileSide(r *Repo, rel string) *docs.Doc {
 	return d
 }
 
+// repoFile 是仓库里的一个文件：文件树把选中的几行交给编辑器模块一起打开时用。
+type repoFile struct {
+	Repo *Repo
+	Rel  string
+}
+
+// openFilesSide 把 files 按顺序都在侧边打开（OpenFileSide）：进同一个侧边的组，最后一个是当前标签。
+func (em EdMod) openFilesSide(files []repoFile) {
+	from, side := em.FocusedGroup(), em.sideOf(em.FocusedGroup())
+	for _, f := range files {
+		_, side = em.openSide(f.Repo, f.Rel, from, side)
+	}
+}
+
+// openFilesIn 把 files 按顺序在组 g 里打开成固定标签，最后一个当前；已经开在别的组的搬过来。
+// g 已经不在编辑器区里时什么都不做，报 false。
+func (em EdMod) openFilesIn(g *Group, files []repoFile) bool {
+	if em.Editors().leaf(g) == nil {
+		return false
+	}
+	for _, f := range files {
+		em.FocusGroup(g)
+		if doc := em.OpenFile(f.Repo, f.Rel, true); em.GroupOf(doc) != g {
+			em.MoveDocTo(doc, g, -1)
+		}
+	}
+	return true
+}
+
 // openSide 把 rel 开进 from 旁边的 side 组（nil 就从 from 向右分出一组），返回文件和之后的侧边组。
 func (em EdMod) openSide(r *Repo, rel string, from, side *Group) (*docs.Doc, *Group) {
 	g, i := em.locate(docs.NewFile(r.Root, rel).Key())
@@ -421,7 +450,7 @@ func (em EdMod) openSide(r *Repo, rel string, from, side *Group) (*docs.Doc, *Gr
 	if em.GroupOf(d) != side {
 		em.MoveDocTo(d, side, -1)
 	}
-	em.a.Win().RequestFocus(FocusEditor)
+	em.win().RequestFocus(FocusEditor)
 	return d, side
 }
 

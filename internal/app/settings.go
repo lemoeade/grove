@@ -13,17 +13,17 @@ import (
 
 // SettingsChanged 在设置改了之后调：抄给别的窗口，套到界面和每个窗口的终端上，存进 state.json，窗口都重画。
 func (ps PrefsMod) SettingsChanged() {
-	for _, o := range ps.a.Space().peers() {
+	for _, o := range ps.space().peers() {
 		o.W.Shared.Settings = ps.a.W.Shared.Settings
 	}
 	ps.ApplySettings()
-	for _, o := range ps.a.Space().peers() {
+	for _, o := range ps.space().peers() {
 		o.Ws.Tree.rowsChanged() // 合并目录的开关
-		o.Tree().reloadIgnored()
-		o.Tree().reloadExclude()
-		o.Hist().dropInlineBlames()
-		o.Git().syncShownGroups()
-		o.Term().eachPane(func(_ *Repo, p *TermPane) {
+		o.Prefs().tree().reloadIgnored()
+		o.Prefs().tree().reloadExclude()
+		o.Prefs().hist().dropInlineBlames()
+		o.Prefs().git().syncShownGroups()
+		o.Prefs().term().eachPane(func(_ *Repo, p *TermPane) {
 			if p.Term != nil {
 				p.Term.SetFont(o.Prefs().TermFont())
 				p.Term.SetTheme(o.Prefs().TermTheme())
@@ -31,10 +31,10 @@ func (ps PrefsMod) SettingsChanged() {
 			}
 		})
 		o.Prefs().syncSettingsDocs()
-		o.LSP().lspCheckSettings() // 语言服务器的开关、命令、空闲时长（lsp.go）
+		o.Prefs().lsp().lspCheckSettings() // 语言服务器的开关、命令、空闲时长（lsp.go）
 	}
 	ps.a.MarkDirty()
-	for _, o := range ps.a.Space().peers() {
+	for _, o := range ps.space().peers() {
 		o.W.Update(func() {})
 	}
 }
@@ -52,7 +52,7 @@ func (ps PrefsMod) TermFont() terminal.Font {
 	s := &ps.a.W.Shared.Settings
 	f := terminal.Font{Family: s.TermFont, Size: s.TermSize, LineHeight: 1.1}
 	if f.Family == "" {
-		f.Family = ps.a.MD().EditorFont().Family
+		f.Family = ps.md().EditorFont().Family
 	}
 	if f.Size == 0 {
 		f.Size = 12.5
@@ -121,8 +121,8 @@ func (ps PrefsMod) copyOnSelect() terminal.CopyOnSelect {
 func (ps PrefsMod) TermDaemonChanged() {
 	on := ps.a.W.Shared.Settings.TermDaemon
 	other := 0
-	for _, o := range ps.a.Space().peers() {
-		o.Term().eachPane(func(_ *Repo, p *TermPane) {
+	for _, o := range ps.space().peers() {
+		o.Prefs().term().eachPane(func(_ *Repo, p *TermPane) {
 			if p.Term != nil && !p.Exited && p.Daemon() != on {
 				other++
 			}
@@ -160,11 +160,11 @@ func (ps PrefsMod) commitArgs(msg string) []string {
 // OnBlur 在窗口切走时调：存标签和展开状态，自动保存是"切走时"就保存改过的文件。
 func (ps PrefsMod) OnBlur() {
 	ps.a.MarkDirty()
-	ps.a.Term().noteTermDirsLater()
+	ps.term().noteTermDirsLater()
 	if ps.a.W.Shared.Settings.AutoSave == "blur" {
-		for _, d := range ps.a.Ed().AllDocs() {
+		for _, d := range ps.ed().AllDocs() {
 			if canAutoSave(d) {
-				ps.a.Ed().autoWrite(d, true)
+				ps.ed().autoWrite(d, true)
 			}
 		}
 	}

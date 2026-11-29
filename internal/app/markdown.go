@@ -20,16 +20,16 @@ import (
 
 // TogglePreview 在当前 Markdown / SVG 标签的源码和预览之间切换；切回源码时焦点给编辑器，SVG 预览时给画布（= - 0 缩放）。
 func (md MDMod) TogglePreview() {
-	d := md.a.Ed().CurrentDoc()
+	d := md.ed().CurrentDoc()
 	if d == nil || !d.CanPreview() {
 		return
 	}
 	d.Preview = !d.Preview
 	d.Anchor = ""
 	if !d.Preview || docs.IsSVG(d.Name()) {
-		md.a.Win().RequestFocus(FocusEditor)
+		md.win().RequestFocus(FocusEditor)
 	} else {
-		md.a.Win().DropFocus(FocusEditor)
+		md.win().DropFocus(FocusEditor)
 	}
 }
 
@@ -88,9 +88,9 @@ func (md MDMod) MarkdownLink(d *docs.Doc, u string) {
 			md.a.Ws.Toast = i18n.Tf("找不到 %s", p)
 			return
 		}
-		if nd := md.a.Ed().CurrentDoc(); nd != nil && nd != d && !nd.IsChangeDiff() && docs.IsMarkdown(nd.Name()) {
+		if nd := md.ed().CurrentDoc(); nd != nil && nd != d && !nd.IsChangeDiff() && docs.IsMarkdown(nd.Name()) {
 			nd.Preview, nd.Anchor = true, anchorName(frag)
-			md.a.Win().DropFocus(FocusEditor)
+			md.win().DropFocus(FocusEditor)
 		}
 	}
 }
@@ -122,7 +122,7 @@ func anchorName(s string) string {
 }
 
 // ToggleSoftWrap 开关当前标签的软换行（⌥Z）：只这一个标签，设置里的默认不动；切回和设置一样就又跟着设置。
-func (md MDMod) ToggleSoftWrap() { md.ToggleWrapOf(md.a.Ed().CurrentDoc()) }
+func (md MDMod) ToggleSoftWrap() { md.ToggleWrapOf(md.ed().CurrentDoc()) }
 
 // ToggleWrapOf 开关 d 的软换行（标签、Diff 的右键菜单对着的不一定是当前标签）。
 func (md MDMod) ToggleWrapOf(d *docs.Doc) {
@@ -232,7 +232,7 @@ func (md MDMod) IndentOf(d *docs.Doc) (size int, tabs bool) {
 			tabs = hard
 		}
 	}
-	switch s := md.a.Repos().DocIndent(d); s {
+	switch s := md.repos().DocIndent(d); s {
 	case "":
 	case "tab":
 		tabs = true
@@ -248,3 +248,47 @@ type MDMod struct{ a *App }
 
 // MD 是 Markdown 模块：预览选项、图片、链接、Mermaid 和公式。
 func (a *App) MD() MDMod { return MDMod{a} }
+
+// Markdown 模块经过下面的消费者接口用别的模块：每个接口只列它用到的方法（≤8 个），从同名的访问器拿（见 docs/architecture/app.md 的 Modules）。
+
+// mdEdDeps 是Markdown 模块用的编辑器模块方法。
+type mdEdDeps interface {
+	CurrentDoc() *docs.Doc
+	OpenAt(r *Repo, rel string, j docs.Jump, pin bool) *docs.Doc
+	OpenFile(r *Repo, rel string, pin bool) *docs.Doc
+	OpenPath(abs string) *docs.Doc
+	hasCopy(d *docs.Doc) bool
+	jumpIn(d *docs.Doc, j docs.Jump, same bool)
+	readDoc(d *docs.Doc, fresh bool)
+}
+
+func (md MDMod) ed() mdEdDeps { return md.a.Ed() }
+
+// mdPrefsDeps 是Markdown 模块用的设置模块方法。
+type mdPrefsDeps interface {
+	ZoomFactor() float32
+}
+
+func (md MDMod) prefs() mdPrefsDeps { return md.a.Prefs() }
+
+// mdReposDeps 是Markdown 模块用的仓库模块方法。
+type mdReposDeps interface {
+	DocIndent(d *docs.Doc) string
+}
+
+func (md MDMod) repos() mdReposDeps { return md.a.Repos() }
+
+// mdTreeDeps 是Markdown 模块用的文件树模块方法。
+type mdTreeDeps interface {
+	Reveal(r *Repo, rel string)
+}
+
+func (md MDMod) tree() mdTreeDeps { return md.a.Tree() }
+
+// mdWinDeps 是Markdown 模块用的窗口模块方法。
+type mdWinDeps interface {
+	DropFocus(to FocusTarget)
+	RequestFocus(to FocusTarget)
+}
+
+func (md MDMod) win() mdWinDeps { return md.a.Win() }

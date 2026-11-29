@@ -100,9 +100,9 @@ func (om OpsMod) opDone(r *Repo, o *Op, ask *askOwner, out string, err error, lo
 			o.Then(out)
 		}
 	}
-	om.a.Repos().RefreshRepo(r, WhyOp)
+	om.repos().RefreshRepo(r, WhyOp)
 	om.nextOp(r)
-	om.a.Space().writesStopped()
+	om.space().writesStopped()
 }
 
 // canceledText 是取消了的命令在输出栏里的正文：命令已经输出的、"已取消：…"、留下的锁文件。

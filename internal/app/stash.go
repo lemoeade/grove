@@ -17,28 +17,28 @@ import (
 
 // Stash 贮藏改动。
 func (gm GitMod) Stash(r *Repo) {
-	if gm.a.Ops().Blocked(StashWhy(r)) {
+	if gm.opsQueue().Blocked(StashWhy(r)) {
 		return
 	}
-	gm.a.Ops().RunOp(r, i18n.T("贮藏"), "stash", "push", "-q")
+	gm.opsQueue().RunOp(r, i18n.T("贮藏"), "stash", "push", "-q")
 }
 
 // StashPop 弹出最新的贮藏。
 func (gm GitMod) StashPop(r *Repo) {
-	if gm.a.Ops().Blocked(StashPopWhy(r)) {
+	if gm.opsQueue().Blocked(StashPopWhy(r)) {
 		return
 	}
-	gm.a.Ops().RunOp(r, i18n.T("弹出贮藏"), "stash", "pop", "-q")
+	gm.opsQueue().RunOp(r, i18n.T("弹出贮藏"), "stash", "pop", "-q")
 }
 
 // StashApply 把一条贮藏的改动放回工作区，贮藏留着。
 func (gm GitMod) StashApply(r *Repo, s git.Stash) {
-	gm.a.Ops().RunOp(r, i18n.T("应用贮藏"), "stash", "apply", "-q", s.Ref)
+	gm.opsQueue().RunOp(r, i18n.T("应用贮藏"), "stash", "apply", "-q", s.Ref)
 }
 
 // StashPopRef 把一条贮藏的改动放回工作区，成功了就删掉它（有冲突时 git 留着它）。
 func (gm GitMod) StashPopRef(r *Repo, s git.Stash) {
-	gm.a.Ops().RunOp(r, i18n.T("弹出贮藏"), "stash", "pop", "-q", s.Ref)
+	gm.opsQueue().RunOp(r, i18n.T("弹出贮藏"), "stash", "pop", "-q", s.Ref)
 }
 
 // StashDrop 丢掉一条贮藏；先问。问完再核对一次 stash@{n} 还指着它（中间别处贮藏 / 弹出过，序号会挪）。
@@ -50,10 +50,10 @@ func (gm GitMod) StashDrop(r *Repo, s git.Stash) {
 		}, func(out []byte, err error) {
 			if err != nil || strings.TrimSpace(string(out)) != s.Hash {
 				gm.a.Fail(i18n.T("丢弃贮藏"), errors.New(i18n.T("贮藏列表刚变过，看一眼再丢")))
-				gm.a.Repos().RefreshRepo(r, WhyOp)
+				gm.repos().RefreshRepo(r, WhyOp)
 				return
 			}
-			gm.a.Ops().RunOp(r, i18n.T("丢弃贮藏"), "stash", "drop", "-q", s.Ref)
+			gm.opsQueue().RunOp(r, i18n.T("丢弃贮藏"), "stash", "drop", "-q", s.Ref)
 		})
 	})
 }
@@ -100,7 +100,7 @@ func (gm GitMod) ApplyStashFiles(r *Repo, files []git.Change) {
 			if i == len(order)-1 {
 				then = func(string) { gm.a.Ws.Toast = i18n.Tn("已应用 %d 个文件", n) }
 			}
-			gm.a.Ops().RunOpThen(r, i18n.T("应用贮藏里的文件"), then, append([]string{"restore", "--source=" + c, "--worktree", "--"}, groups[c]...)...)
+			gm.opsQueue().RunOpThen(r, i18n.T("应用贮藏里的文件"), then, append([]string{"restore", "--source=" + c, "--worktree", "--"}, groups[c]...)...)
 		}
 	}
 	if len(dirty) == 0 {
@@ -113,7 +113,7 @@ func (gm GitMod) ApplyStashFiles(r *Repo, files []git.Change) {
 // ToggleStash 展开 / 收起 Git 栏里的一条贮藏（点它、回车、点箭头、右键）：展开时在后台读它改了哪些文件（只读，读过的不再读），
 // 下面一行一个；一个仓库可以同时展开好几条。Git 栏的选中停到这条贮藏上（点它的时候列表也在选它，别抢回去）。
 func (gm GitMod) ToggleStash(r *Repo, s git.Stash) {
-	gm.a.Ws.Git.wt, gm.a.Ws.Git.stash, gm.a.Ws.Git.stashDoc = "", s.Hash, gm.a.Ed().CurrentDoc()
+	gm.a.Ws.Git.wt, gm.a.Ws.Git.stash, gm.a.Ws.Git.stashDoc = "", s.Hash, gm.ed().CurrentDoc()
 	if PanelOf(r).StashOpen[s.Hash] {
 		delete(PanelOf(r).StashOpen, s.Hash)
 		gm.syncChangeSel()
@@ -200,7 +200,7 @@ func (gm GitMod) WebOf(r *Repo) git.Web {
 // WebLines 是编辑器右键"在 … 打开这几行"的网页：选区（没选就是光标那行）在网页上的那几行，钉在 WebRef。
 // 文件没保存、工作区里有改动、没跟踪时行号对不上网页，ok 为 false（菜单项灰）；没有网页时 u 也是空的。
 func (gm GitMod) WebLines(d *docs.Doc) (u string, ok bool) {
-	r := gm.a.Ed().RepoOf(d)
+	r := gm.a.RepoFor(d.Root)
 	if r == nil || !d.IsFile() || d.Rel == "" || !r.Extra.Web.OK() {
 		return "", false
 	}

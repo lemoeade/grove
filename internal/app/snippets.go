@@ -76,7 +76,7 @@ func snipLang(d *docs.Doc) string {
 func (lm LSPMod) snipIndent(d *docs.Doc, off int) (indent, unit string) {
 	line := d.Buf.Line(d.Buf.Pos(off).Line)
 	indent = line[:len(line)-len(strings.TrimLeft(line, " \t"))]
-	size, tabs := lm.a.MD().IndentOf(d)
+	size, tabs := lm.md().IndentOf(d)
 	if tabs {
 		return indent, "\t"
 	}
@@ -206,7 +206,7 @@ func (lm LSPMod) EndSnippet(d *docs.Doc) {
 }
 
 // CanInsertSnippet 是"插入片段…"能不能用：当前标签是能改的文件。
-func (lm LSPMod) CanInsertSnippet() bool { return snipEditable(lm.a.Ed().CurrentDoc()) }
+func (lm LSPMod) CanInsertSnippet() bool { return snipEditable(lm.edTabs().CurrentDoc()) }
 
 // InsertSnippet 把 sn 展开插到 d 的主选区（选着字的换掉），开跳位会话。
 func (lm LSPMod) InsertSnippet(d *docs.Doc, sn snippets.Snippet) {
