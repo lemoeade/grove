@@ -272,6 +272,22 @@ func removeFiles(files []string) {
 	}
 }
 
+// rebaseClosed 是标签 d 关了：变基标签的变基没在跑、没停着（或已经结束）的，删掉计划写过的临时文件；
+// 还停着的留到结束（后面的 exec 还要读）。
+func (om OpsMod) rebaseClosed(d *docs.Doc) {
+	if p := d.Rebase; p != nil && !p.Running && (!p.Stopped || p.Ended) {
+		om.dropRebaseFiles(p)
+	}
+}
+
+// RebaseSummary 是变基标签 d 的动作摘要（状态栏），见 RebaseCounts；不是变基标签为空。
+func RebaseSummary(d *docs.Doc) string {
+	if d.Rebase == nil {
+		return ""
+	}
+	return RebaseCounts(d.Rebase)
+}
+
 // dropRebaseFiles 删掉计划写过的临时文件。
 func (om OpsMod) dropRebaseFiles(p *docs.RebasePlan) {
 	removeFiles(p.Files)

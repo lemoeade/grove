@@ -311,7 +311,7 @@ func buildCommands() []*Command {
 			Checked: func(a *App) bool { return a.Ed().sidePreviewOn() }, Run: func(a *App) { a.Ed().ToggleSidePreview() }},
 		{ID: "view.markdownLockPreview", Title: "锁定 Markdown 预览", Group: "视图", // 锁定的并排预览不跟着换到别的 Markdown 标签
 			Enabled: func(a *App) bool { return a.Ed().lockTarget() != nil },
-			Checked: func(a *App) bool { pv := a.Ed().lockTarget(); return pv != nil && pv.Side.Locked }, Run: func(a *App) { a.Ed().ToggleLockPreview() }},
+			Checked: func(a *App) bool { return PreviewLocked(a.Ed().lockTarget()) }, Run: func(a *App) { a.Ed().ToggleLockPreview() }},
 		{ID: "view.hex", Title: "以十六进制查看", Group: "视图",
 			Enabled: func(a *App) bool { return a.MD().CanHex(a.Ed().CurrentDoc()) }, Checked: func(a *App) bool { return a.MD().hexOn() }, Run: func(a *App) { a.MD().ToggleHex() }},
 	}...)

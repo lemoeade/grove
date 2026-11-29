@@ -295,7 +295,7 @@ func tabBar(a *app.App, c *wui.Context, g *app.Group, d *docs.Doc, rows bool) {
 			iconButton(c, iconFile, i18n.T("在编辑器中打开"), in(func() { a.Ed().OpenFile(r, d.Rel, true) }))
 		case d.Kind == docs.Compare && d.Snapshot != 0: // 本地历史 ↔ 工作区
 			iconButton(c, iconUndo, i18n.T("恢复到这一份"), in(func() { a.Hist().RestoreSnapshot(d) }))
-			iconButton(c, iconFile, i18n.T("在编辑器中打开"), in(func() { a.Ed().OpenPath(d.Compare.Right) }))
+			iconButton(c, iconFile, i18n.T("在编辑器中打开"), in(func() { a.Ed().OpenPath(app.CompareRight(d)) }))
 		case d.Kind == docs.Compare:
 			iconButton(c, iconFile, i18n.T("在编辑器中打开左边的文件"), in(func() { a.Tree().CompareLeft(d) }))
 		}
@@ -621,7 +621,7 @@ func termTextBar(canRefreshTermText func(d *docs.Doc) bool, copyTermText func(d 
 	wui.Row(c).Padding(5, 10).Gap(8).AlignItems(wui.Center).Shrink(0).Background(bannerFill(t)).
 		BorderWidth(0, 0, 1, 0).BorderColor(t.Border).Children(func() {
 		wui.Icon(c, iconTerminal).FontSize(iconRow).TextColor(t.TextMuted)
-		wui.Text(c, i18n.Tn("终端输出的快照（%d 行，%s），只读", d.Lines, d.TermText.At.Format("15:04:05"))).FontSize(11.5).TextColor(t.TextMuted).
+		wui.Text(c, i18n.Tn("终端输出的快照（%d 行，%s），只读", d.Lines, app.TermTextTaken(d).Format("15:04:05"))).FontSize(11.5).TextColor(t.TextMuted).
 			SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
 		live := canRefreshTermText(d)
 		tip := i18n.T("重新取这一格终端现在的内容")
@@ -657,10 +657,10 @@ func searchDocBar(ws *wsView, researchSearchDoc func(d *docs.Doc), setSearchLine
 		wui.Icon(c, iconSearchDoc).FontSize(iconRow).TextColor(t.TextMuted)
 		wui.Text(c, i18n.T("双击、回车或 ⌘点一行，打开那个文件到那一行")).FontSize(11.5).TextColor(t.TextMuted).
 			SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
-		lines := linkButton(c, i18n.Tn("上下文 %d 行", d.Search.Lines), i18n.T("每处前后显示几行（之后开的搜索编辑器也用它）"))
+		lines := linkButton(c, i18n.Tn("上下文 %d 行", app.SearchDocLines(d)), i18n.T("每处前后显示几行（之后开的搜索编辑器也用它）"))
 		menuButton(ws, c, lines, menuOwner{"searchLines", fmt.Sprintf("%p", d)}, func(m menu) {
 			for _, n := range app.SearchContexts {
-				if m.Item(i18n.Tn("%d 行", n)).Checked(n == d.Search.Lines).Chosen() {
+				if m.Item(i18n.Tn("%d 行", n)).Checked(n == app.SearchDocLines(d)).Chosen() {
 					setSearchLines(d, n)
 				}
 			}
@@ -882,11 +882,11 @@ func diffFooter(repoOf func(d *docs.Doc) *app.Repo, c *wui.Context, d *docs.Doc)
 		case docs.RefactorPreview:
 			cl = i18n.T("现在 ↔ 重构后")
 		case docs.Compare:
-			cl, tip = i18n.T("文件 ↔ 文件"), d.Abs+"\n↔ "+d.Compare.Right
+			cl, tip = i18n.T("文件 ↔ 文件"), d.Abs+"\n↔ "+app.CompareRight(d)
 			if d.Snapshot != 0 {
 				cl = i18n.T("本地历史 ↔ 工作区")
 			}
-			if d.Compare.Right == "" {
+			if app.CompareRight(d) == "" {
 				cl, tip = i18n.T("文件 ↔ 剪贴板"), d.Abs+"\n↔ "+i18n.T("剪贴板")
 			}
 		}

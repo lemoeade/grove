@@ -60,6 +60,9 @@ func SearchDocRunning(d *docs.Doc) bool {
 	return src != nil && src.running
 }
 
+// SearchDocLines 是搜索编辑器标签每处前后显示几行。
+func SearchDocLines(d *docs.Doc) int { return d.Search.Lines }
+
 // CanOpenSearchEditor 是搜索页有能开成搜索编辑器的结果（或者正在搜，搜完就开）。
 func (s *SearchState) CanOpenSearchEditor() bool {
 	return s.Running && !s.Done || s.Done && s.Res.Err == nil && len(s.Rows) > 0

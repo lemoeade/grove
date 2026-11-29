@@ -30,8 +30,8 @@ func outlineView(set *workspace.Settings, actEd outlineViewEdActs, actWin outlin
 	if d != nil && d.IsDiffView() {
 		d = nil
 	}
-	if d != nil && d.Kind == docs.MDPreview && d.Side.Source != nil { // 旁边的预览：大纲是源文件的
-		d = d.Side.Source
+	if src := app.PreviewSource(d); src != nil { // 旁边的预览：大纲是源文件的
+		d = src
 	}
 	var tree *outline.Tree
 	if d != nil {

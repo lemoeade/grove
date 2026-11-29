@@ -127,7 +127,7 @@ func docStatus(a *app.App, c *wui.Context, d *docs.Doc) {
 		}
 		item(i18n.T("终端"))
 	case d.Kind == docs.Rebase:
-		item(i18n.Tf("交互式变基 · %s", app.RebaseCounts(d.Rebase)))
+		item(i18n.Tf("交互式变基 · %s", app.RebaseSummary(d)))
 	case d.Kind == docs.SettingsDoc && d.Modified():
 		item(app.KeyHint("file.save", "没应用 · %s", "没应用")).FontWeight(600).TextColor(t.Warning)
 	case d.Kind == docs.SettingsDoc:

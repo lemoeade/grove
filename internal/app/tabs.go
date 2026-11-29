@@ -406,12 +406,9 @@ func (em EdMod) readDoc(d *docs.Doc, fresh bool) {
 			base(&l)
 		})
 	case docs.Compare:
-		right, clip, snap := d.Compare.Right, d.Compare.Text, d.Snapshot != 0
+		read := compareReader(d, abs)
 		core.Spawn(func() {
-			dc, err := docs.ReadCompare(abs, right, clip)
-			if snap {
-				dc.OldName = right // 本地历史的内容文件没有扩展名：语言按工作区的文件认
-			}
+			dc, err := read()
 			hand(func() { d.ApplyDiff(gen, dc, err, em.a.W.Lay.FullDiff) })
 		})
 	case docs.Diff:
@@ -634,9 +631,7 @@ func (em EdMod) RemoveDoc(d *docs.Doc) {
 	if em.a.Ws.Editor.Peek.Doc == d {
 		em.ClosePeek()
 	}
-	if p := d.Rebase; p != nil && !p.Running && (!p.Stopped || p.Ended) { // 变基还停着的，临时文件留到结束（后面的 exec 还要读）
-		em.a.Ops().dropRebaseFiles(p)
-	}
+	em.a.Ops().rebaseClosed(d)
 	if src := searchSrcOf(d); src != nil {
 		src.stop()
 	}

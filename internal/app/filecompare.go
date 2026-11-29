@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/lemoeade/grove/internal/docs"
+	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
 )
 
@@ -140,6 +141,27 @@ func (tr TreeMod) CompareLeft(d *docs.Doc) *docs.Doc {
 		return tr.a.Ed().OpenFile(r, d.Rel, true)
 	}
 	return tr.a.Ed().OpenPath(d.Abs)
+}
+
+// compareReader 在主线程取下比较标签 d 读两边要用的（右边的路径、剪贴板的文字、是不是本地历史），
+// 返回在后台读的函数；left 是左边的绝对路径。
+func compareReader(d *docs.Doc, left string) func() (git.DiffContent, error) {
+	right, clip, snap := d.Compare.Right, d.Compare.Text, d.Snapshot != 0
+	return func() (git.DiffContent, error) {
+		dc, err := docs.ReadCompare(left, right, clip)
+		if snap {
+			dc.OldName = right // 本地历史的内容文件没有扩展名：语言按工作区的文件认
+		}
+		return dc, err
+	}
+}
+
+// CompareRight 是比较标签右边的文件（绝对路径）；和剪贴板比、不是比较标签为空。
+func CompareRight(d *docs.Doc) string {
+	if d.Kind != docs.Compare {
+		return ""
+	}
+	return d.Compare.Right
 }
 
 // isUp 是相对路径 rel 跑到了上一级外面（filepath.Rel 的结果）。

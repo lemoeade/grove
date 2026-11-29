@@ -152,6 +152,20 @@ func (em EdMod) FollowSidePreview(pv *docs.Doc) {
 	}
 }
 
+// IsSidePreview 是 d 是旁边的 Markdown 预览标签。
+func IsSidePreview(d *docs.Doc) bool { return d != nil && d.Kind == docs.MDPreview }
+
+// PreviewSource 是旁边的预览标签 d 跟着的源文件标签；不是预览标签、源文件的标签没了为 nil。
+func PreviewSource(d *docs.Doc) *docs.Doc {
+	if !IsSidePreview(d) {
+		return nil
+	}
+	return d.Side.Source
+}
+
+// PreviewLocked 是旁边的预览标签 d 锁定了（不跟着换到别的 Markdown 标签）。
+func PreviewLocked(d *docs.Doc) bool { return IsSidePreview(d) && d.Side.Locked }
+
 // lockTarget 是“锁定预览”作用的并排预览：当前标签就是一个，或者当前 Markdown 标签旁边开着的那个。
 func (em EdMod) lockTarget() *docs.Doc {
 	d := em.CurrentDoc()

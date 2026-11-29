@@ -124,10 +124,10 @@ func mdHidden(d *docs.Doc) {
 
 // mdPreviewSource 是预览要显示的源码：旁边的预览标签显示源标签的（源标签关了为空、ok 为 false）。
 func mdPreviewSource(allDocs func() []*docs.Doc, d *docs.Doc) (string, bool) {
-	if d.Kind != docs.MDPreview {
+	if !app.IsSidePreview(d) {
 		return d.PreviewSource(), true
 	}
-	if s := d.Side.Source; s != nil && slices.Contains(allDocs(), s) {
+	if s := app.PreviewSource(d); s != nil && slices.Contains(allDocs(), s) {
 		return s.PreviewSource(), true
 	}
 	return "", false
@@ -137,29 +137,26 @@ func mdPreviewSource(allDocs func() []*docs.Doc, d *docs.Doc) (string, bool) {
 // 点了 #标题 的链接（d.Anchor）、大纲里点了一项或旁边的编辑器滚了（d.AnchorLine）后，在那一块上放一个看不见、
 // 比窗口还高的记号，让它出现在视图里——视图只滚到刚好露出它，记号比视图高，那一块就到了最上面；没有这个标题就提示。
 func markdownPreview(a *app.App, c *wui.Context, d *docs.Doc) {
-	if d.Kind == docs.MDPreview {
+	if app.IsSidePreview(d) {
 		// 没锁定的跟着换到当前的 Markdown 标签；源文件的标签没了（关了、被预览标签顶掉了）的也是，换到下一个 Markdown 文件就又有内容
 		a.Ed().FollowSidePreview(d)
 	}
 	src, ok := mdPreviewSource(a.Ed().AllDocs, d)
 	if !ok {
 		hint := i18n.T("打开一个 Markdown 文件，预览就跟过去")
-		if d.Side.Locked {
+		if app.PreviewLocked(d) {
 			hint = app.KeyHint("view.markdownSidePreview", "在源文件上按 %s 再开旁边的预览", "在源文件上再开旁边的预览")
 		}
 		message(c, iconEye, i18n.T("源文件的标签关了"), hint, c.Theme().TextMuted)
 		return
 	}
 	v := mdViewOf(d)
-	if d.Kind == docs.MDPreview && v.src != nil && v.src != d.Side.Source {
+	if app.IsSidePreview(d) && v.src != nil && v.src != app.PreviewSource(d) {
 		// 并排预览换了源文件（FollowSidePreview）：预览状态从头来，滚动位置从新文件来
 		viewOf(d).md = nil
 		v = mdViewOf(d)
 	}
-	v.src = nil
-	if d.Kind == docs.MDPreview {
-		v.src = d.Side.Source
-	}
+	v.src = app.PreviewSource(d) // 不是旁边的预览为 nil
 	now := c.Now()
 	if v.dblOK { // 上一帧双击了：回到源码那一行
 		v.dblOK = false
@@ -167,12 +164,12 @@ func markdownPreview(a *app.App, c *wui.Context, d *docs.Doc) {
 			a.Ed().RevealSource(d, int(L))
 		}
 	}
-	if d.Kind == docs.MDPreview { // 跟着源文件的编辑器滚：顶上那一行变了，预览把它在块里按比例滚到顶上
+	if app.IsSidePreview(d) { // 跟着源文件的编辑器滚：顶上那一行变了，预览把它在块里按比例滚到顶上
 		// 源文件的编辑器看不见（预览拖进了同一组、源文件在显示就地预览）时不跟：它不排版，TopLine 停在最后画的那一帧，
 		// 预览一滚、过了安静期就被拉回那儿。再看得见的第一帧只记下来，不跟
-		if !a.Ed().EditorShown(d.Side.Source) {
+		if src := app.PreviewSource(d); !a.Ed().EditorShown(src) {
 			v.srcSeen = false
-		} else if L, ok := d.Side.Source.TopLine(); ok {
+		} else if L, ok := src.TopLine(); ok {
 			if v.srcSeen && abs64(L-v.srcTop) > 1e-3 && now.After(v.edQuiet) && !a.W.Shared.Settings.NoPreviewSync {
 				d.SeekLine(int(L))
 				v.frac, v.fracLine = L-float64(int(L)), d.AnchorLine
@@ -186,7 +183,7 @@ func markdownPreview(a *app.App, c *wui.Context, d *docs.Doc) {
 	}
 	v.prev, v.blocks = v.blocks, v.prev[:0]
 	label := i18n.Tf("预览 %s", d.Title)
-	if d.Kind == docs.MDPreview {
+	if app.IsSidePreview(d) {
 		label = d.Title // 标题已经是“预览 guide.md”
 	}
 	switch {

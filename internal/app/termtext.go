@@ -67,6 +67,9 @@ func (tm TermMod) termTextPane(d *docs.Doc) *TermPane {
 	return found
 }
 
+// TermTextTaken 是终端输出标签 d 的内容是什么时候取的。
+func TermTextTaken(d *docs.Doc) time.Time { return d.TermText.At }
+
 // RefreshTermText 是终端输出标签横幅上的"刷新"：重新取那一格的内容；那一格关了就留着现在的。
 func (tm TermMod) RefreshTermText(d *docs.Doc) {
 	p := tm.termTextPane(d)

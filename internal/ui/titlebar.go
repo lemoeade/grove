@@ -122,7 +122,7 @@ func breadcrumb(set *workspace.Settings, actEd breadcrumbEdActs, actTree breadcr
 	}
 	r, rel := actEd.RepoOf(d), d.Rel
 	if d.Kind == docs.Compare && d.Snapshot != 0 { // 本地历史比较：左边是历史里的内容文件，面包屑给工作区里的那个
-		tip = d.Compare.Right
+		tip = app.CompareRight(d)
 		r, rel = actHist.LocalCompareFile(d)
 	}
 	// 这一行 Grow(1)，宽度就是左边那组剩下的位置、和内容无关：拿上一帧的宽度，窗口这一帧变了多宽，左右两组各分一半。

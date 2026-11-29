@@ -1065,9 +1065,9 @@ func tabMenu(a *app.App, m menu, d *docs.Doc) {
 			a.Term().CopyPaneOutput(p)
 		}
 	}
-	if d.Kind == docs.MDPreview { // 并排的 Markdown 预览：锁定了就不跟着换到别的 Markdown 标签
+	if app.IsSidePreview(d) { // 并排的 Markdown 预览：锁定了就不跟着换到别的 Markdown 标签
 		m.Separator()
-		if shortcut(m.Item(i18n.T("锁定预览")).Checked(d.Side.Locked), "view.markdownLockPreview").Chosen() {
+		if shortcut(m.Item(i18n.T("锁定预览")).Checked(app.PreviewLocked(d)), "view.markdownLockPreview").Chosen() {
 			a.Ed().LockPreview(d)
 		}
 	}
