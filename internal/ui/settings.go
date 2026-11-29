@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/plugins/terminal"
 	wui "github.com/egoist/mygo/ui"
 
@@ -369,7 +370,9 @@ func SettingsView(a *app.App) func(c *wui.Context) {
 					a.TermDaemonChanged()
 				})
 			}},
-			{4, "后台", "终端后台进程在不在跑、几个会话；停止…", func(c *wui.Context, l, d string) { termdField(a, c, l) }},
+			{4, "后台", "终端后台进程在不在跑、几个会话；停止…", func(c *wui.Context, l, d string) {
+				termdField(a.W.Update, a.W.Win, a.StopTermDaemon, a.TermdStatus, c, l)
+			}},
 			{4, "agent 命令", "终端前台是这些命令时，标签上标出 agent 在等你（响铃、通知）或运行中；claude、codex、gemini、aider、opencode 不用写。逗号分开", func(c *wui.Context, l, d string) {
 				settingField(c, l, d, func() {
 					if settingControl(wui.TextInput(c, &s.AgentNames).Width(settingCtlW)).Placeholder("goose, amp").Changed() {
@@ -451,7 +454,7 @@ func SettingsView(a *app.App) func(c *wui.Context) {
 				}
 				wui.Text(c, title).FontSize(settingsTitleFont).FontWeight(600).TextColor(t.Text).Padding(18, 28, 10).Shrink(0).SingleLine()
 				if page == keysPage && q == "" {
-					shortcutsPage(a, c, &keys, toMain)
+					shortcutsPage(a.W.Settings(), a.W.Update, a, c, &keys, toMain)
 					return
 				}
 				key := any(page)
@@ -462,7 +465,7 @@ func SettingsView(a *app.App) func(c *wui.Context) {
 					wui.Column(c).Padding(4, 28, 28).Gap(14).Children(func() {
 						if q != "" {
 							found := settingsResults(c, rows, q)
-							if keyResults(a, c, q, &keys.rec, func() { page, keys.query, query = keysPage, query, "" }) {
+							if keyResults(a.W.Settings(), a, c, q, &keys.rec, func() { page, keys.query, query = keysPage, query, "" }) {
 								found = true
 							}
 							if !found {
@@ -640,9 +643,9 @@ const termdMB = 10
 
 // termdField 是终端设置里"后台"一项：终端后台进程在不在跑、几个会话、几个没在任何窗口里，和"停止…"。
 // 停止要问一声，问的对话框在工作台窗口里（先把它叫到前面）。
-func termdField(a *app.App, c *wui.Context, label string) {
+func termdField(update func(func()), mwin *mygo.Window, stopTermDaemon func(), termdStatus func(redraw func()) app.TermdState, c *wui.Context, label string) {
 	t := c.Theme()
-	st := a.TermdStatus(c.Invalidate)
+	st := termdStatus(c.Invalidate)
 	msg := i18n.T("没在运行")
 	if st.Running {
 		msg = i18n.Tn("%d 个会话（%d 个没在任何窗口里）", st.Total, st.Loose)
@@ -651,10 +654,10 @@ func termdField(a *app.App, c *wui.Context, label string) {
 		wui.Row(c).Gap(10).AlignItems(wui.Center).Children(func() {
 			wui.Text(c, msg).FontSize(bodyFont).TextColor(t.TextMuted)
 			if wui.Button(c, i18n.T("停止…")).Disabled(!st.Running || st.Total == 0).Tooltip(i18n.T("停止终端后台进程…")).Clicked() {
-				if a.W.Win != nil {
-					a.W.Win.Focus()
+				if mwin != nil {
+					mwin.Focus()
 				}
-				a.W.Update(a.StopTermDaemon)
+				update(stopTermDaemon)
 			}
 		})
 	})

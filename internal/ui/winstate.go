@@ -146,22 +146,22 @@ func (v *wsView) group(g *app.Group) *groupView {
 }
 
 // prune 去掉已经不在工作区里的仓库、编辑器组的视图状态（每帧开头一次）：不然移走的仓库、收掉的组连同它们的文档一直被留着。
-func (v *wsView) prune(a *app.App) {
-	if len(v.repos) > len(a.Ws.Repos) {
+func (v *wsView) prune(repos []*app.Repo, gs []*app.Group, refactorSel func(d *docs.Doc) *int) {
+	if len(v.repos) > len(repos) {
 		for r := range v.repos {
-			if !slices.Contains(a.Ws.Repos, r) {
+			if !slices.Contains(repos, r) {
 				delete(v.repos, r)
 			}
 		}
 	}
-	if gs := a.Groups(); len(v.groups) > len(gs) {
+	if len(v.groups) > len(gs) {
 		for g := range v.groups {
 			if !slices.Contains(gs, g) {
 				delete(v.groups, g)
 			}
 		}
 	}
-	if v.refactorDoc != nil && a.RefactorSel(v.refactorDoc) == nil { // 预览关了：别留着那个文档
+	if v.refactorDoc != nil && refactorSel(v.refactorDoc) == nil { // 预览关了：别留着那个文档
 		v.refactorDoc, v.refactorList = nil, wui.ListState{}
 	}
 }

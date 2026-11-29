@@ -35,7 +35,7 @@ func refactorContent(a *app.App, c *wui.Context, d *docs.Doc, focused bool) {
 		w = min(w, max(refactorListMin, bw*0.4))
 	}
 	row.Children(func() {
-		toDiff := refactorFiles(a, c, d, w, focused)
+		toDiff := refactorFiles(a.W.Settings(), a.Ws.Repos, wsOf(a), a, c, d, w, focused)
 		wui.Column(c).Grow(1).Basis(0).MinWidth(0).MinHeight(0).Children(func() {
 			switch {
 			case d.Info != "":
@@ -136,18 +136,28 @@ func refactorBar(act refactorBarActs, c *wui.Context, d *docs.Doc) {
 	})
 }
 
+// refactorFilesActs 是 refactorFiles 要应用做的事（*app.App 满足它）。
+type refactorFilesActs interface {
+	FoldRefactorRepo(d *docs.Doc, g int)
+	RefactorGroups(d *docs.Doc) []app.RefactorGroup
+	RefactorRows(d *docs.Doc) ([]app.RefactorGroup, []app.RefactorRow)
+	RefactorSel(d *docs.Doc) *int
+	SelectRefactorRow(d *docs.Doc, row int)
+	TakeFocus(to app.FocusTarget) bool
+}
+
 // refactorFiles 是重构预览左边的文件列表（宽 w）：一个仓库一行标题（名字、几处改动，点了收起 / 展开，滚动时贴在顶上），
 // 下面是它的文件（文件图标、名字、目录、几处，标出改在哪：编辑器里不保存 / 写盘）。选中的行是右边在看的那个文件；
 // ↑ ↓ 换文件，回车返回 true（把键盘给 diff）。
-func refactorFiles(a *app.App, c *wui.Context, d *docs.Doc, w float32, focused bool) bool {
+func refactorFiles(set *workspace.Settings, repos []*app.Repo, ws *wsView, act refactorFilesActs, c *wui.Context, d *docs.Doc, w float32, focused bool) bool {
 	t := c.Theme()
-	sel := a.RefactorSel(d)
-	gs, rows := a.RefactorRows(d)
+	sel := act.RefactorSel(d)
+	gs, rows := act.RefactorRows(d)
 	if sel == nil {
 		wui.Box(c).Width(w).Shrink(0).BorderWidth(0, 1, 0, 0).BorderColor(t.Border)
 		return false
 	}
-	v := wsOf(a)
+	v := ws
 	if v.refactorDoc != d {
 		v.refactorDoc, v.refactorList = d, wui.ListState{}
 	}
@@ -170,7 +180,7 @@ func refactorFiles(a *app.App, c *wui.Context, d *docs.Doc, w float32, focused b
 		f := g.Files[r.F]
 		return g.Repo + "/" + f.Rel + i18n.Comma() + i18n.Tn("%d 处改动", f.N) + i18n.Comma() + refactorWhere(f)
 	}
-	l := newListLook(a.W.Settings(), c, rowRadius)
+	l := newListLook(set, c, rowRadius)
 	var list wui.Element
 	fold := -1
 	wui.Column(c).Width(w).Shrink(0).MinHeight(0).BorderWidth(0, 1, 0, 0).BorderColor(t.Border).Children(func() {
@@ -179,28 +189,28 @@ func refactorFiles(a *app.App, c *wui.Context, d *docs.Doc, w float32, focused b
 				Label(i18n.T("要改的文件")).Rows(l.rows(func(row wui.ListRow) {
 				r := rows[row.Index]
 				if r.Head {
-					if refactorHead(a.Ws.Repos, row.Context, gs[r.G], w < refactorRowNarrow) {
+					if refactorHead(repos, row.Context, gs[r.G], w < refactorRowNarrow) {
 						fold = r.G
 					}
 					return
 				}
-				refactorFileRow(a.W.Settings(), row, gs[r.G].Files[r.F], w < refactorRowNarrow, w < refactorRowTiny)
+				refactorFileRow(set, row, gs[r.G].Files[r.F], w < refactorRowNarrow, w < refactorRowTiny)
 			}))
 		})
 	})
 	if fold >= 0 { // 列表建完再改行
-		a.FoldRefactorRepo(d, fold)
+		act.FoldRefactorRepo(d, fold)
 		c.Invalidate()
 	}
 	if list.Changed() {
-		a.SelectRefactorRow(d, *st.Selected)
+		act.SelectRefactorRow(d, *st.Selected)
 	}
-	if focused && a.TakeFocus(app.FocusEditor) {
+	if focused && act.TakeFocus(app.FocusEditor) {
 		st.Focus(c)
 	}
 	if st.Focused(c) {
-		st.OnShortcut(c, 0, wui.KeyLeft, func() { refactorFoldSel(a.FoldRefactorRepo, a.RefactorGroups, d, rows, true) })
-		st.OnShortcut(c, 0, wui.KeyRight, func() { refactorFoldSel(a.FoldRefactorRepo, a.RefactorGroups, d, rows, false) })
+		st.OnShortcut(c, 0, wui.KeyLeft, func() { refactorFoldSel(act.FoldRefactorRepo, act.RefactorGroups, d, rows, true) })
+		st.OnShortcut(c, 0, wui.KeyRight, func() { refactorFoldSel(act.FoldRefactorRepo, act.RefactorGroups, d, rows, false) })
 	}
 	return list.Submitted()
 }

@@ -10,29 +10,41 @@ import (
 	"github.com/lemoeade/grove/internal/docs"
 	lhist "github.com/lemoeade/grove/internal/history" // ui 里已经有 history（右栏）
 	"github.com/lemoeade/grove/internal/i18n"
+	"github.com/lemoeade/grove/internal/workspace"
 )
 
 // 这个文件是右栏里的本地历史（app/localhist.go）：文件历史里和提交混排的本地行，和仓库外、未跟踪的文件
 // "查看本地历史"时的路径模式（只列本地行）。本地行长得像提交行：左边时钟代替圆点，标题是"保存""保存前磁盘上的"……，
 // 第二行时间和大小，右端一个淡的"本地"小胶囊代替哈希。单击开只读比较（预览标签），回车 / 双击固定。
 
+// localHistRowActs 是 localHistRow 要应用做的事（*app.App 满足它）。
+type localHistRowActs interface {
+	ClearLocal(abs string)
+	DeleteLocal(abs string, e lhist.Entry)
+	HistDots(r *app.Repo) bool
+	LocalAbs(r *app.Repo) string
+	OpenLocalCompare(abs string, e lhist.Entry, pin bool) *docs.Doc
+	OpenLocalFile(abs string, e lhist.Entry) *docs.Doc
+	RestoreLocal(abs string, e lhist.Entry)
+}
+
 // localHistRow 是文件历史里的一条本地历史（rows[i]）。圆点模式下左边一格画时钟，上下两个提交连着就一条竖线穿过去。
-func localHistRow(a *app.App, row wui.ListRow, r *app.Repo, rows []app.HistRow, i int) {
+func localHistRow(set *workspace.Settings, ws *wsView, act localHistRowActs, row wui.ListRow, r *app.Repo, rows []app.HistRow, i int) {
 	c := row.Context
 	h := r.History()
 	e := h.Local[rows[i].File]
-	abs := a.LocalAbs(r)
-	sel := onAccent(a.W.Settings(), row.Selected())
+	abs := act.LocalAbs(r)
+	sel := onAccent(set, row.Selected())
 	muted := c.Theme().TextMuted
 	if sel {
 		muted = c.Theme().AccentText.Alpha(0.75)
 	}
 	el := wui.Row(c)
-	ctxMenuRow(wsOf(a), c, row, el, menuOwner{"localHist", abs + "\x00" + e.SHA}, func(m menu) { localMenu(a, m, abs, e) })
+	ctxMenuRow(ws, c, row, el, menuOwner{"localHist", abs + "\x00" + e.SHA}, func(m menu) { localMenu(act, m, abs, e) })
 	if el.RowDoubleClicked() {
-		a.OpenLocalCompare(abs, e, true)
+		act.OpenLocalCompare(abs, e, true)
 	}
-	if !a.HistDots(r) {
+	if !act.HistDots(r) {
 		el.Padding(6, 8).Gap(8).AlignItems(wui.Center).Children(func() { localBody(c, e, sel, muted, true) })
 		return
 	}
@@ -108,46 +120,57 @@ func localMenu(act localMenuActs, m menu, abs string, e lhist.Entry) {
 	}
 }
 
+// localPathViewActs 是 localPathView 要应用做的事（*app.App 满足它）。
+type localPathViewActs interface {
+	ClearLocal(abs string)
+	ClearLocalPath()
+	DeleteLocal(abs string, e lhist.Entry)
+	ListSel(l app.ListID, r *app.Repo) *int
+	OpenLocalCompare(abs string, e lhist.Entry, pin bool) *docs.Doc
+	OpenLocalFile(abs string, e lhist.Entry) *docs.Doc
+	RestoreLocal(abs string, e lhist.Entry)
+}
+
 // localPathView 是右栏的本地历史路径模式：胶囊"本地历史 · a.go ×"，下面只有本地行（新的在前）。
-func localPathView(a *app.App, c *wui.Context) {
+func localPathView(set *workspace.Settings, hist *app.HistPanel, ws *wsView, act localPathViewActs, c *wui.Context) {
 	t := c.Theme()
-	abs := a.Ws.Hist.LocalPath
+	abs := hist.LocalPath
 	wui.Row(c).Padding(6, 8, 2, 8).Gap(6).Shrink(0).Children(func() {
-		filterPill(c, iconClock, i18n.Tf("本地历史 · %s", filepath.Base(abs)), abs, i18n.T("不再看本地历史"), a.ClearLocalPath)
+		filterPill(c, iconClock, i18n.Tf("本地历史 · %s", filepath.Base(abs)), abs, i18n.T("不再看本地历史"), act.ClearLocalPath)
 	})
-	es := a.Ws.Hist.LocalRows
+	es := hist.LocalRows
 	n := len(es)
 	if n == 0 {
 		message(c, iconClock, i18n.T("还没有本地历史"), i18n.T("保存过的文件每次保存都会留一份"), t.TextMuted)
 		return
 	}
 	at := func(i int) lhist.Entry { return es[n-1-i] }
-	wsOf(a).localList.Key = func(i int) any { return at(i).T }
-	wsOf(a).localList.Label = func(i int) string { return app.LocalTitle(at(i)) + " · " + app.LocalMeta(at(i)) }
-	wsOf(a).localList.Selected = a.ListSel(app.ListLocal, nil)
-	l := newListLook(a.W.Settings(), c, 0)
+	ws.localList.Key = func(i int) any { return at(i).T }
+	ws.localList.Label = func(i int) string { return app.LocalTitle(at(i)) + " · " + app.LocalMeta(at(i)) }
+	ws.localList.Selected = act.ListSel(app.ListLocal, nil)
+	l := newListLook(set, c, 0)
 	var list wui.Element
 	l.build(c, func() {
-		list = wui.List(c.Key("local"), &wsOf(a).localList, n).Grow(1).MinHeight(0).PaddingX(6).PaddingY(2).
+		list = wui.List(c.Key("local"), &ws.localList, n).Grow(1).MinHeight(0).PaddingX(6).PaddingY(2).
 			Rows(l.rows(func(row wui.ListRow) {
 				c := row.Context
 				e := at(row.Index)
-				sel := onAccent(a.W.Settings(), row.Selected())
+				sel := onAccent(set, row.Selected())
 				muted := c.Theme().TextMuted
 				if sel {
 					muted = c.Theme().AccentText.Alpha(0.75)
 				}
 				el := wui.Row(c).Padding(6, 8).Gap(8).AlignItems(wui.Center)
-				ctxMenuRow(wsOf(a), c, row, el, menuOwner{"localHist", abs + "\x00" + e.SHA}, func(m menu) { localMenu(a, m, abs, e) })
+				ctxMenuRow(ws, c, row, el, menuOwner{"localHist", abs + "\x00" + e.SHA}, func(m menu) { localMenu(act, m, abs, e) })
 				if el.RowDoubleClicked() {
-					a.OpenLocalCompare(abs, e, true)
+					act.OpenLocalCompare(abs, e, true)
 				}
 				el.Children(func() { localBody(c, e, sel, muted, true) })
 			}))
 	})
-	if i := a.Ws.Hist.LocalSel; i >= 0 && i < n && (list.Changed() || list.Submitted()) {
-		a.OpenLocalCompare(abs, at(i), list.Submitted())
+	if i := hist.LocalSel; i >= 0 && i < n && (list.Changed() || list.Submitted()) {
+		act.OpenLocalCompare(abs, at(i), list.Submitted())
 	}
-	wui.Text(c, i18n.Tn("%d 条，留 %s 天", n, strconv.Itoa(a.W.Shared.Settings.LocalHistoryDays()))).FontSize(11).TextColor(t.TextMuted).
+	wui.Text(c, i18n.Tn("%d 条，留 %s 天", n, strconv.Itoa(set.LocalHistoryDays()))).FontSize(11).TextColor(t.TextMuted).
 		Padding(6, 14).Shrink(0)
 }

@@ -43,7 +43,7 @@ func titleBar(a *app.App, c *wui.Context) {
 				toolButton(c, iconChevronLeft, back, !a.CanBack(), a.Back)
 				toolButton(c, iconChevronRight, fwd, !a.CanForward(), a.Forward)
 			})
-			breadcrumb(a, c, tb)
+			breadcrumb(a.W.Settings(), a, c, tb)
 		})
 		quickOpen(a.Exec, c)
 		wui.Row(c).Grow(1).MinWidth(0).Gap(2).AlignItems(wui.Center).Justify(wui.End).Children(func() {
@@ -78,13 +78,25 @@ func wsButton(a *app.App, c *wui.Context) {
 	menuButton(wsOf(a), c, b, menuOwner{"workspace", ""}, func(m menu) { wsMenu(a, m) })
 }
 
+// breadcrumbActs 是 breadcrumb 要应用做的事（*app.App 满足它）。
+type breadcrumbActs interface {
+	CurrentDoc() *docs.Doc
+	EnsureFiles(r *app.Repo)
+	LocalCompareFile(d *docs.Doc) (r *app.Repo, rel string)
+	NewTerminal(r *app.Repo, dir string)
+	OpenFile(r *app.Repo, rel string, pin bool) *docs.Doc
+	RepoOf(d *docs.Doc) *app.Repo
+	RequestFocus(to app.FocusTarget)
+	Reveal(r *app.Repo, rel string)
+}
+
 // breadcrumb 是当前标签的位置：仓库 › 目录 › 文件，目录太深时中间收成"…"，位置不够时见 crumbFit。
 // 仓库和目录段点开是那个目录的菜单（在文件树里显示、子目录、文件），文件段点了在文件树里显示它。
 // 每段的文字带标签"位置 仓库/路径"，免得测试按文字找文件树里同名的行时找到这里。仓库外的文件只显示路径。
 // tb 是整条标题栏，用来算这一帧窗口变了多宽。
-func breadcrumb(a *app.App, c *wui.Context, tb wui.Element) {
+func breadcrumb(set *workspace.Settings, act breadcrumbActs, c *wui.Context, tb wui.Element) {
 	t := c.Theme()
-	d := a.CurrentDoc()
+	d := act.CurrentDoc()
 	if d == nil {
 		return
 	}
@@ -92,10 +104,10 @@ func breadcrumb(a *app.App, c *wui.Context, tb wui.Element) {
 	if tip == "" {
 		tip = d.Where()
 	}
-	r, rel := a.RepoOf(d), d.Rel
+	r, rel := act.RepoOf(d), d.Rel
 	if d.Kind == docs.Compare && d.Snapshot != 0 { // 本地历史比较：左边是历史里的内容文件，面包屑给工作区里的那个
 		tip = d.Compare.Right
-		r, rel = a.LocalCompareFile(d)
+		r, rel = act.LocalCompareFile(d)
 	}
 	// 这一行 Grow(1)，宽度就是左边那组剩下的位置、和内容无关：拿上一帧的宽度，窗口这一帧变了多宽，左右两组各分一半。
 	// 新出来的这一行还没有上一帧，先不限宽、再要一帧。ClipX 兜底：算差了也不画到快速打开上。
@@ -133,10 +145,10 @@ func breadcrumb(a *app.App, c *wui.Context, tb wui.Element) {
 		kind := func() { // 墨迹（彩色底块是块的边）离文件名 3.5
 			if ic == iconFile {
 				gap := float32(-2)
-				if a.W.Shared.Settings.TreeIconsPlain {
+				if set.TreeIconsPlain {
 					gap = -3.5
 				}
-				fileGlyph(a.W.Settings(), c, d.Abs, false).Shrink(0).Margin(0, gap, 0, 2)
+				fileGlyph(set, c, d.Abs, false).Shrink(0).Margin(0, gap, 0, 2)
 				return
 			}
 			wui.Icon(c, ic).FontSize(iconRow).TextColor(t.TextMuted).Shrink(0).Margin(0, -3.5, 0, 2)
@@ -154,22 +166,22 @@ func breadcrumb(a *app.App, c *wui.Context, tb wui.Element) {
 			file += " @ " + git.Short(d.Commit)
 		}
 		l := crumbFit(c, avail, r.Name, dirs, file)
-		crumb(a, c, r, "", r.Name, false).MaxWidth(l.repoMax)
+		crumb(act, c, r, "", r.Name, false).MaxWidth(l.repoMax)
 		sep := func() {
 			wui.Text(c, "›").FontSize(barFont).TextColor(t.TextMuted.Alpha(0.6)).Shrink(0).Margin(0, 0, textNudge, 0)
 		}
 		for i := 0; i < len(dirs); i++ {
 			sep()
 			if i == l.lo && l.hi > l.lo {
-				crumbMore(a, c, r, dirs, l.lo, l.hi)
+				crumbMore(act, c, r, dirs, l.lo, l.hi)
 				i = l.hi - 1
 				continue
 			}
-			crumb(a, c, r, strings.Join(dirs[:i+1], "/"), dirs[i], false)
+			crumb(act, c, r, strings.Join(dirs[:i+1], "/"), dirs[i], false)
 		}
 		sep()
 		kind()
-		crumb(a, c, r, rel, file, true).MaxWidth(l.fileMax).Tooltip(i18n.Tf("%s\n点一下在文件树里显示", tip))
+		crumb(act, c, r, rel, file, true).MaxWidth(l.fileMax).Tooltip(i18n.Tf("%s\n点一下在文件树里显示", tip))
 	})
 }
 
@@ -401,7 +413,7 @@ func repoControls(a *app.App, c *wui.Context, r *app.Repo) {
 		return
 	}
 	if r.Running() != nil || len(r.Ops.Queue) > 0 {
-		queueButton(a, c, r)
+		queueButton(wsOf(a), a.Ws.NetView(), a, c, r)
 	}
 	if r.Plain { // 普通文件夹：灰的"无 Git"、点不了，git 按钮都灰着
 		chip(c, iconBranch, i18n.T("无 Git"), t.TextMuted, t.Text.Alpha(0.06)).Margin(0, 4, 0, 0).

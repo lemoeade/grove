@@ -80,21 +80,21 @@ func cloneDialog(act cloneDialogActs, c *wui.Context, d *app.CloneDialog) {
 
 // cloneRows 是侧栏文件页顶上正在跑的克隆，一个一行（长得像仓库行）：转圈、目录名、进度字、✕；底下一条 2 高的进度条（有百分比时）。
 // 右键是"取消克隆"。不进文件树的虚拟列表（占位不是仓库，键盘、拖动、菜单都不该落到它上面）。
-func cloneRows(a *app.App, c *wui.Context) {
-	if len(a.Ws.Net.Clones) == 0 {
+func cloneRows(ws *wsView, net *app.NetJobs, cancelClone func(cl *app.Clone), c *wui.Context) {
+	if len(net.Clones) == 0 {
 		return
 	}
 	t := c.Theme()
 	wui.Column(c).Shrink(0).Padding(0, 4, 2, 4).Children(func() {
-		for _, cl := range a.Ws.Net.Clones {
+		for _, cl := range net.Clones {
 			kc := c.Key(cl)
 			box := wui.Column(kc).Radius(ctlRadius).Clip().Background(t.Text.Alpha(0.04)).Tooltip(cl.URL)
-			ctxMenu(wsOf(a), kc, box, menuOwner{"clone", fmt.Sprintf("%p", cl)}, func(m menu) {
-				if !slices.Contains(a.Ws.Net.Clones, cl) { // 菜单开着时克隆完了 / 取消了：关掉
+			ctxMenu(ws, kc, box, menuOwner{"clone", fmt.Sprintf("%p", cl)}, func(m menu) {
+				if !slices.Contains(net.Clones, cl) { // 菜单开着时克隆完了 / 取消了：关掉
 					return
 				}
 				if m.Item(i18n.T("取消克隆")).Chosen() {
-					a.CancelClone(cl)
+					cancelClone(cl)
 				}
 			})
 			box.Children(func() {
@@ -103,7 +103,7 @@ func cloneRows(a *app.App, c *wui.Context) {
 					wui.Text(kc, cl.Name).FontSize(sideFont()).FontWeight(600).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
 					wui.Text(kc, cl.Text).FontSize(sideSub).TextColor(t.TextMuted).SingleLine().Ellipsis("…").MinWidth(0).Shrink(2)
 					wui.Spacer(kc).Grow(1)
-					iconButton(kc, iconClose, i18n.Tf("取消克隆 %s", cl.Name), func() { a.CancelClone(cl) })
+					iconButton(kc, iconClose, i18n.Tf("取消克隆 %s", cl.Name), func() { cancelClone(cl) })
 				})
 				if cl.Pct >= 0 { // mygo 没有进度条：一条底色上画到百分比那么宽
 					pct := float32(min(cl.Pct, 100)) / 100

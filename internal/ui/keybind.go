@@ -8,6 +8,7 @@ import (
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/i18n"
+	"github.com/lemoeade/grove/internal/workspace"
 )
 
 // 这个文件是快捷键自定义（app/keybind.go）在界面这边的部分：右键菜单和列表的键从注册表读，
@@ -70,9 +71,19 @@ func keyItems(q string) []keyItem {
 	return out
 }
 
+// shortcutsPageActs 是 shortcutsPage 要应用做的事（*app.App 满足它）。
+type shortcutsPageActs interface {
+	KeybindingsPath() string
+	OpenKeybindings()
+	ResetAllKeybindings()
+	ResetKeybinding(c *app.Command)
+	SetKeyRecording(on bool)
+	SetKeybinding(c *app.Command, mods wui.Modifiers, key wui.Key)
+}
+
 // shortcutsPage 是设置里的"快捷键"页：顶上搜索框和 ⋯（打开 keybindings.json、重置全部），keybindings.json 里有没用上的
 // 条目时一块提示，下面所有命令的表（KeyGroups 的顺序，没有键的也在）。双击一行、选中后回车或点"改…"开录键卡片。
-func shortcutsPage(a *app.App, c *wui.Context, k *keysView, toMain func()) {
+func shortcutsPage(set *workspace.Settings, update func(func()), act shortcutsPageActs, c *wui.Context, k *keysView, toMain func()) {
 	t := c.Theme()
 	q := strings.ToLower(strings.TrimSpace(k.query))
 	items := keyItems(q)
@@ -82,19 +93,19 @@ func shortcutsPage(a *app.App, c *wui.Context, k *keysView, toMain func()) {
 				filterBox(c, &k.query, &k.box, i18n.T("搜索快捷键"), i18n.T("命令、id 或键（⇧⌘P、cmd+shift+p）"), nil)
 			})
 			iconButton(c, iconMore, i18n.T("更多"), func() {}).Menu(func(m *wui.Menu) {
-				if m.Item(i18n.T("打开 keybindings.json")).Disabled(a.KeybindingsPath() == "").Chosen() {
-					a.W.Update(a.OpenKeybindings)
+				if m.Item(i18n.T("打开 keybindings.json")).Disabled(act.KeybindingsPath() == "").Chosen() {
+					update(act.OpenKeybindings)
 					toMain()
 				}
 				m.Separator()
 				if m.Item(i18n.T("重置全部快捷键…")).Disabled(!app.KeysCustomized()).Chosen() {
 					toMain()
-					a.W.Update(a.ResetAllKeybindings)
+					update(act.ResetAllKeybindings)
 				}
 			})
 		})
 		if errs := app.KeyErrors(); len(errs) > 0 {
-			keyErrorsBox(a.W.Update, a.KeybindingsPath, a.OpenKeybindings, c, errs, toMain)
+			keyErrorsBox(update, act.KeybindingsPath, act.OpenKeybindings, c, errs, toMain)
 		}
 		if len(items) == 0 {
 			message(c, iconSearch, i18n.T("没有匹配的命令"), "", t.TextMuted)
@@ -114,20 +125,20 @@ func shortcutsPage(a *app.App, c *wui.Context, k *keysView, toMain func()) {
 		}
 		k.list.Header = func(i int) bool { return items[i].cmd == nil }
 		k.list.Selected = &k.sel
-		l := newListLook(a.W.Settings(), c, 0)
+		l := newListLook(set, c, 0)
 		var list wui.Element
 		l.build(c, func() {
 			list = wui.List(c.Key("keys"), &k.list, len(items)).Grow(1).MinHeight(0).PaddingY(2).
 				Rows(l.rows(func(row wui.ListRow) {
 					if it := items[row.Index]; it.cmd != nil {
-						keyRow(a, row.Context, it.cmd, row.Selected(), true, &k.rec)
+						keyRow(set, act, row.Context, it.cmd, row.Selected(), true, &k.rec)
 					} else {
 						keyHeader(row.Context, it.title, row.Index == 0)
 					}
 				}))
 		})
 		if i := k.sel; list.Submitted() && i >= 0 && i < len(items) && items[i].cmd != nil {
-			k.rec.start(a, items[i].cmd)
+			k.rec.start(act.SetKeyRecording, items[i].cmd)
 		}
 		wui.Text(c, i18n.T("同一处（窗口、终端、文件树……）两条命令同一个键，后改的那条赢，被顶掉的没有快捷键。不支持和弦。")).
 			FontSize(11).TextColor(t.TextMuted).Padding(2, 4, 12).Shrink(0)
@@ -161,19 +172,26 @@ func keyHeader(c *wui.Context, title string, first bool) {
 	wui.Text(c, title).FontSize(11.5).FontWeight(600).TextColor(c.Theme().TextMuted).Padding(top, 10, 4, 10)
 }
 
+// keyRowActs 是 keyRow 要应用做的事（*app.App 满足它）。
+type keyRowActs interface {
+	ResetKeybinding(c *app.Command)
+	SetKeyRecording(on bool)
+	SetKeybinding(c *app.Command, mods wui.Modifiers, key wui.Key)
+}
+
 // keyRow 是快捷键表的一行：命令名、"自定义"胶囊、被顶掉时灰字"（被 X 占了）"，右边键（没有写"—"）；悬停或选中时键左边
 // 出"改…"、×（去掉）和自定义的"重置"。inList 是在快捷键页的列表里，不然是设置搜索结果里的一行（加上下文胶囊，全局的不写）。
 // 双击开录键卡片。
-func keyRow(a *app.App, c *wui.Context, cmd *app.Command, sel, inList bool, rec *keyRec) {
+func keyRow(set *workspace.Settings, act keyRowActs, c *wui.Context, cmd *app.Command, sel, inList bool, rec *keyRec) {
 	t := c.Theme()
-	on := onAccent(a.W.Settings(), sel)
+	on := onAccent(set, sel)
 	muted := t.TextMuted
 	if on {
 		muted = t.AccentText.Alpha(0.75)
 	}
 	el := wui.Row(c).Padding(4, 10).Gap(8).AlignItems(wui.Center).MinHeight(30)
 	if inList && el.RowDoubleClicked() || !inList && el.DoubleClicked() {
-		rec.start(a, cmd)
+		rec.start(act.SetKeyRecording, cmd)
 	}
 	hover := el.Hovered() || sel
 	el.Children(func() {
@@ -190,12 +208,12 @@ func keyRow(a *app.App, c *wui.Context, cmd *app.Command, sel, inList bool, rec 
 		wui.Box(c).Grow(1)
 		keys := app.ShownKeys(cmd)
 		if hover {
-			textButtonOn(c, i18n.T("改…"), i18n.T("按下新的快捷键"), on, func() { rec.start(a, cmd) })
+			textButtonOn(c, i18n.T("改…"), i18n.T("按下新的快捷键"), on, func() { rec.start(act.SetKeyRecording, cmd) })
 			if keys != "" {
-				rowButton(c, iconClose, i18n.T("去掉快捷键"), i18n.T("去掉快捷键"), func() { a.SetKeybinding(cmd, 0, 0) })
+				rowButton(c, iconClose, i18n.T("去掉快捷键"), i18n.T("去掉快捷键"), func() { act.SetKeybinding(cmd, 0, 0) })
 			}
 			if cmd.Custom {
-				textButtonOn(c, i18n.T("重置"), i18n.Tf("回到默认：%s", cmp.Or(app.DefaultKeys(cmd), "—")), on, func() { a.ResetKeybinding(cmd) })
+				textButtonOn(c, i18n.T("重置"), i18n.Tf("回到默认：%s", cmp.Or(app.DefaultKeys(cmd), "—")), on, func() { act.ResetKeybinding(cmd) })
 			}
 		}
 		col := t.Text
@@ -209,9 +227,16 @@ func keyRow(a *app.App, c *wui.Context, cmd *app.Command, sel, inList bool, rec 
 	})
 }
 
+// keyResultsActs 是 keyResults 要应用做的事（*app.App 满足它）。
+type keyResultsActs interface {
+	ResetKeybinding(c *app.Command)
+	SetKeyRecording(on bool)
+	SetKeybinding(c *app.Command, mods wui.Modifiers, key wui.Key)
+}
+
 // keyResults 是设置搜索结果里对得上 q 的命令（"快捷键"一组，在别的组后面），最多 keysResultsMax 条，多了给一个
 // "在快捷键页里看全部"（more）。没有对得上的返回 false。
-func keyResults(a *app.App, c *wui.Context, q string, rec *keyRec, more func()) bool {
+func keyResults(set *workspace.Settings, act keyResultsActs, c *wui.Context, q string, rec *keyRec, more func()) bool {
 	var hits []*app.Command
 	for _, g := range app.KeyGroups() {
 		for _, cmd := range g.Commands {
@@ -227,7 +252,7 @@ func keyResults(a *app.App, c *wui.Context, q string, rec *keyRec, more func()) 
 	wui.Column(c.Key("keys")).Gap(2).Children(func() {
 		wui.Text(c, i18n.T("快捷键")).FontSize(11.5).FontWeight(600).TextColor(t.TextMuted).Margin(0, 0, 6, 0)
 		for _, cmd := range hits[:min(len(hits), keysResultsMax)] {
-			keyRow(a, c.Key(cmd.ID), cmd, false, false, rec)
+			keyRow(set, act, c.Key(cmd.ID), cmd, false, false, rec)
 		}
 		if len(hits) > keysResultsMax && linkButton(c, i18n.Tn("在快捷键页里看全部 %d 条", len(hits)), "").Clicked() {
 			more()
@@ -247,9 +272,9 @@ type keyRec struct {
 }
 
 // start 开录键卡片；录着的时候菜单栏不带快捷键（不然 ⌘ 组合键先被菜单接走）。
-func (r *keyRec) start(a *app.App, cmd *app.Command) {
+func (r *keyRec) start(setRecording func(on bool), cmd *app.Command) {
 	*r = keyRec{open: true, cmd: cmd}
-	a.SetKeyRecording(true)
+	setRecording(true)
 }
 
 // unnamedKey 是只有位置、没有名字的键：单按的修饰键、Caps Lock、F13 这些。mygo v0.8 起它们也作为 InputKeyDown 送到 HandleInput / OnInput

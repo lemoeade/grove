@@ -46,15 +46,15 @@ func bottomBar(a *app.App, c *wui.Context) {
 						termTab(a, c.Key(termTabKey{r.Root, tt.Num}), r, tt, onTerm && i == r.Term.Sel)
 					}
 				})
-				newTermButton(a, c, r)
+				newTermButton(a.W.Settings(), wsOf(a), a, c, r)
 			}
 			out := i18n.T("输出")
 			if n := len(a.W.Output); n > 0 {
 				out += " " + strconv.Itoa(n)
 			}
-			bottomTab(a, c, app.BottomOutput, iconOutput, out, len(a.W.Output), r != nil)
+			bottomTab(a.W.BottomTab, a.SetBottomTab, c, app.BottomOutput, iconOutput, out, len(a.W.Output), r != nil)
 			_, errs, warns := a.ProblemList()
-			bottomTab(a, c, app.BottomProblems, iconAlert, problemsTabLabel(a.ProblemList), errs+warns, false)
+			bottomTab(a.W.BottomTab, a.SetBottomTab, c, app.BottomProblems, iconAlert, problemsTabLabel(a.ProblemList), errs+warns, false)
 			// shell 的标题只拿标签和按钮剩下的地方（Basis 0）：长标题（user@host:很长的路径）先省略，标签不让
 			// 双击标题行的空白处（标签和按钮以外）最大化 / 还原底栏
 			var blank wui.Element
@@ -105,9 +105,9 @@ func bottomBar(a *app.App, c *wui.Context) {
 		wui.Box(c).Grow(1).MinHeight(0).Children(func() {
 			switch {
 			case a.W.BottomTab == app.BottomProblems:
-				problems(a, c)
+				problems(a.W.Settings(), wsOf(a), a.Ws.ProbView(), a, c)
 			case !onTerm:
-				output(a, c)
+				output(winOf(a), a.W.Output, c)
 			case tab == nil:
 				noTerminal(a.NewTerminal, c, r)
 			default:
@@ -492,8 +492,8 @@ func termFind(endTermFind func(p *app.TermPane), searchTerm func(p *app.TermPane
 
 // bottomTab 是底栏标题行里的一个只有图标的紧凑标签（输出、问题）：有条数时图标后面跟着数字。读屏名和提示是
 // "输出 3" / "问题 2" 这样的全名。left：前面是「+」，左边也画一条分隔线。
-func bottomTab(a *app.App, c *wui.Context, which int, ic *wui.SVG, label string, n int, left bool) {
-	active := a.W.BottomTab == which
+func bottomTab(btab int, setBottomTab func(which int), c *wui.Context, which int, ic *wui.SVG, label string, n int, left bool) {
+	active := btab == which
 	b := panelTitle(c, active).Padding(0, 10).Gap(4).Label(label)
 	if left && !vscode() {
 		b.BorderWidth(0, 1, 0, 1)
@@ -507,20 +507,20 @@ func bottomTab(a *app.App, c *wui.Context, which int, ic *wui.SVG, label string,
 		}
 	})
 	if b.Clicked() {
-		a.SetBottomTab(which)
+		setBottomTab(which)
 	}
 }
 
 // output 是输出栏：每条一个时间、仓库、命令（或操作）和它的输出，最新的在最下面。
-func output(a *app.App, c *wui.Context) {
+func output(win *winState, logs []app.LogEntry, c *wui.Context) {
 	t := c.Theme()
-	if len(a.W.Output) == 0 {
+	if len(logs) == 0 {
 		message(c, iconOutput, i18n.T("还没有输出"), app.KeyHint("git.command", "git 操作和 %s 命令的输出会记在这里", "git 操作和 git 命令的输出会记在这里"), t.TextMuted)
 		return
 	}
-	winOf(a).outList.Label = func(i int) string { return a.W.Output[i].Title }
-	wui.List(c, &winOf(a).outList, len(a.W.Output)).Fill().PaddingX(4).PaddingY(4).Rows(func(row wui.ListRow) {
-		e := a.W.Output[row.Index]
+	win.outList.Label = func(i int) string { return logs[i].Title }
+	wui.List(c, &win.outList, len(logs)).Fill().PaddingX(4).PaddingY(4).Rows(func(row wui.ListRow) {
+		e := logs[row.Index]
 		c := row.Context
 		wui.Column(c).Padding(4, 8).Gap(2).Selectable().Children(func() {
 			wui.Row(c).Gap(8).AlignItems(wui.Center).Children(func() {
@@ -545,23 +545,30 @@ func output(a *app.App, c *wui.Context) {
 	})
 }
 
+// newTermButtonActs 是 newTermButton 要应用做的事（*app.App 满足它）。
+type newTermButtonActs interface {
+	NewTerminal(r *app.Repo, dir string)
+	NewTerminalProfile(r *app.Repo, dir string, profile string)
+	OpenPalette(prefix string)
+}
+
 // newTermButton 是终端标签后面的「+」：点了用默认的 shell 开一个；右键是菜单（默认 + 每个终端配置），
 // ⌥点开命令面板的 ">term "（自己的元素弹不了原生菜单）。
-func newTermButton(a *app.App, c *wui.Context, r *app.Repo) {
+func newTermButton(set *workspace.Settings, ws *wsView, act newTermButtonActs, c *wui.Context, r *app.Repo) {
 	label := app.Tip(i18n.T("新建终端"), "term.new")
-	tip, profs := label, a.W.Shared.Settings.Profiles()
+	tip, profs := label, set.Profiles()
 	if len(profs) > 0 {
 		tip += "\n" + i18n.T("右键或 ⌥点：用配置新建")
 	}
 	b := squareButton(c, iconPlus, label, tip, toolSize, iconTool, false, func() {})
 	if b.Clicked() {
 		if b.ClickModifiers()&wui.Alt != 0 && len(profs) > 0 {
-			a.OpenPalette(">term ")
+			act.OpenPalette(">term ")
 		} else {
-			a.NewTerminal(r, "")
+			act.NewTerminal(r, "")
 		}
 	}
-	ctxMenu(wsOf(a), c, b, menuOwner{"termProfiles", r.Root}, func(m menu) { profileItems(a.W.Settings(), a.NewTerminal, a.NewTerminalProfile, m, r) })
+	ctxMenu(ws, c, b, menuOwner{"termProfiles", r.Root}, func(m menu) { profileItems(set, act.NewTerminal, act.NewTerminalProfile, m, r) })
 }
 
 // profileItems 是「+」右键菜单的几项：默认的 shell，再是设置里的每个终端配置；没有配置时最后一行灰着说去哪加。

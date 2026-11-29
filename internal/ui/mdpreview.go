@@ -245,7 +245,7 @@ func markdownPreview(a *app.App, c *wui.Context, d *docs.Doc) {
 		list.Grow(1).MinHeight(0).Selectable().Label(label)
 		v.viewH = list.Bounds().H
 		v.track(list)
-		v.sync(a, c, d, list)
+		v.sync(a.W.Settings(), c, d, list)
 	} else {
 		sc := wui.Scroll(c.Key(previewKey{d})).Grow(1).MinHeight(0).Label(label)
 		v.viewH = sc.Bounds().H
@@ -261,7 +261,7 @@ func markdownPreview(a *app.App, c *wui.Context, d *docs.Doc) {
 				mdShow(c, v.prep.Src, o)
 			})
 		})
-		v.sync(a, c, d, sc)
+		v.sync(a.W.Settings(), c, d, sc)
 	}
 	switch {
 	case v.chunks != nil && (d.Anchor != "" || d.AnchorLine > 0) && v.seek > 0 && v.seek < 4:

@@ -175,7 +175,7 @@ func TestZoomKeys(t *testing.T) {
 	}
 
 	// 设置窗口、关于窗口每帧自己设一次（mygo 的缩放按窗口）：布局用的宽是窗口的 1/1.5
-	for name, view := range map[string]func(*wui.Context){"设置窗口": SettingsView(a), "关于窗口": AboutView(a, "")} {
+	for name, view := range map[string]func(*wui.Context){"设置窗口": SettingsView(a), "关于窗口": AboutView(a.W.Settings(), a.W.Hooks(), a.W.FromMain(), a.Fail, a.ZoomFactor, "")} {
 		var z, w float32
 		st := wui.NewTester(func(c *wui.Context) {
 			view(c)

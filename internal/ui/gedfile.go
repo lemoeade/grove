@@ -206,7 +206,7 @@ func gedFile(a *app.App, c *wui.Context, d *docs.Doc, keys func(wui.InputEvent) 
 			edComplete(a.Complete, d, false)
 		}
 	}
-	s.Fallback = func(cmd text.Command) bool { return edFallback(a, d, cmd) }
+	s.Fallback = func(cmd text.Command) bool { return edFallback(a.W.Settings(), a, d, cmd) }
 	s.Hover = func(line, off int) {
 		if line < 0 {
 			viewOf(d).edOut = true
@@ -291,25 +291,34 @@ func bracketColors(t *wui.Theme) []wui.Color {
 	return []wui.Color{wui.Hex("#0431FA"), wui.Hex("#319331"), wui.Hex("#7B3814")}
 }
 
+// edFallbackActs 是 edFallback 要应用做的事（*app.App 满足它）。
+type edFallbackActs interface {
+	Complete(d *docs.Doc, req text.CompletionRequest)
+	GoToDefinition(d *docs.Doc, off int)
+	HoverAt(d *docs.Doc, off int) *app.Hover
+	LSPHover(d *docs.Doc, off int, then func(*app.Hover)) *app.Hover
+	OpenPalette(prefix string)
+}
+
 // edFallback 是 ged 自己不做的命令：跳行开命令面板的 ":"，补全、跳到定义、悬停、丢弃这一块走 App。
-func edFallback(a *app.App, d *docs.Doc, cmd text.Command) bool {
+func edFallback(set *workspace.Settings, act edFallbackActs, d *docs.Doc, cmd text.Command) bool {
 	edPush(d) // ged 刚挪过的光标先推给模型：下面问的是模型的光标
 	switch cmd {
 	case text.GoToLine:
-		a.OpenPalette(":")
+		act.OpenPalette(":")
 		return true
 	case text.ShowCompletions:
-		edComplete(a.Complete, d, true)
+		edComplete(act.Complete, d, true)
 		return true
 	case text.GoToDefinition:
 		if app.CanGoToDefinition(d) {
-			a.GoToDefinition(d, d.Caret())
+			act.GoToDefinition(d, d.Caret())
 		}
 		return true
 	case text.ShowHover:
 		if app.CanGoToDefinition(d) {
 			viewOf(d).edOut = false
-			edHover(a.W.Settings(), a.HoverAt, a.LSPHover, d, d.Caret())
+			edHover(set, act.HoverAt, act.LSPHover, d, d.Caret())
 		}
 		return true
 	case text.RevertHunk:

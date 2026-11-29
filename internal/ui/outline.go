@@ -7,14 +7,22 @@ import (
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/outline"
+	"github.com/lemoeade/grove/internal/workspace"
 )
+
+// outlineViewActs 是 outlineView 要应用做的事（*app.App 满足它）。
+type outlineViewActs interface {
+	CurrentDoc() *docs.Doc
+	JumpHere(j docs.Jump)
+	RequestFocus(to app.FocusTarget)
+}
 
 // outlineView 是侧栏的大纲模式：当前标签的文件的符号树（internal/outline）。单击跳到那一行、键盘回到编辑器，
 // 方向键挪选中时编辑器跟着滚过去、回车跳过去；光标所在的符号选中并滚到眼前（收着的选最近的展开着的祖先）。
 // 展开状态按标签记，新出现的有子项的符号默认展开。只有这一页开着时才解析大纲。
-func outlineView(a *app.App, c *wui.Context) {
+func outlineView(set *workspace.Settings, act outlineViewActs, c *wui.Context) {
 	t := c.Theme()
-	d := a.CurrentDoc()
+	d := act.CurrentDoc()
 	if d != nil && d.IsDiffView() {
 		d = nil
 	}
@@ -57,7 +65,7 @@ func outlineView(a *app.App, c *wui.Context) {
 		case tree == nil || len(tree.Flat) == 0:
 			message(c, iconOutline, i18n.T("没有符号"), "", t.TextMuted)
 		default:
-			outlineTree(a, c.Key(outlineKey{d}), d, tree)
+			outlineTree(set, act, c.Key(outlineKey{d}), d, tree)
 			if tree.More != "" {
 				wui.Text(c, tree.More).FontSize(sideSub).TextColor(t.TextMuted).Padding(4, 12).Shrink(0)
 			}
@@ -68,8 +76,15 @@ func outlineView(a *app.App, c *wui.Context) {
 // outlineKey 让每个标签的大纲有自己的一套元素（滚动位置跟着标签走）。
 type outlineKey struct{ d *docs.Doc }
 
+// outlineTreeActs 是 outlineTree 要应用做的事（*app.App 满足它）。
+type outlineTreeActs interface {
+	CurrentDoc() *docs.Doc
+	JumpHere(j docs.Jump)
+	RequestFocus(to app.FocusTarget)
+}
+
 // outlineTree 是大纲的树：wui.Outline，键是 outline.Flat.Key。
-func outlineTree(a *app.App, c *wui.Context, d *docs.Doc, tree *outline.Tree) {
+func outlineTree(set *workspace.Settings, act outlineTreeActs, c *wui.Context, d *docs.Doc, tree *outline.Tree) {
 	st := &viewOf(d).outlineSt
 	if viewOf(d).outlineSeen == nil {
 		viewOf(d).outlineSeen, viewOf(d).outlineSel = map[string]bool{}, -1
@@ -95,14 +110,14 @@ func outlineTree(a *app.App, c *wui.Context, d *docs.Doc, tree *outline.Tree) {
 	st.List.Selected = &viewOf(d).outlineSel
 	st.List.Label = func(i int) string { return symbolLabel(&tree.Flat[tree.ByKey[st.Item(i)]]) }
 	clicked := ""
-	l := newListLook(a.W.Settings(), c, sideRowRadius())
+	l := newListLook(set, c, sideRowRadius())
 	focused := st.List.Focused(c)
 	var list wui.Element
 	l.build(c, func() {
 		list = wui.Outline(c, st, tree.Roots, func(k string) []string { return tree.Kids[k] }, func(k string) {
 			sel := viewOf(d).outlineSel >= 0 && viewOf(d).outlineSel < st.Rows() && st.Item(viewOf(d).outlineSel) == k
 			l.row(c, sel, focused, func() {
-				if outlineRow(c, &tree.Flat[tree.ByKey[k]], onAccent(a.W.Settings(), sel)) {
+				if outlineRow(c, &tree.Flat[tree.ByKey[k]], onAccent(set, sel)) {
 					clicked = k
 				}
 			})
@@ -121,17 +136,17 @@ func outlineTree(a *app.App, c *wui.Context, d *docs.Doc, tree *outline.Tree) {
 			return
 		}
 		line := tree.Flat[tree.ByKey[st.Item(viewOf(d).outlineSel)]].Line
-		switch pv := a.CurrentDoc(); {
+		switch pv := act.CurrentDoc(); {
 		case pv != nil && pv != d: // 旁边的预览：预览滚过去，源文件的光标也挪过去
 			pv.AnchorLine = line + 1
 			d.JumpTo(docs.Jump{Line: line})
 		case d.Preview && d.CanPreview() && !docs.IsSVG(d.Name()): // 显示着预览：预览滚到那一节，键盘不回（看不见的）编辑器
-			a.JumpHere(docs.Jump{Line: line})
+			act.JumpHere(docs.Jump{Line: line})
 			d.AnchorLine = line + 1
 		default:
-			a.JumpHere(docs.Jump{Line: line})
+			act.JumpHere(docs.Jump{Line: line})
 			if focus {
-				a.RequestFocus(app.FocusEditor)
+				act.RequestFocus(app.FocusEditor)
 			}
 		}
 	}

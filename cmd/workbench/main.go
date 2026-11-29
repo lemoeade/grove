@@ -240,7 +240,7 @@ func main() {
 				StateKey:        "about",
 				DisableMaximize: true,
 				Hidden:          true,
-				Content:         wui.View(ui.AboutView(a, licenses)),
+				Content:         wui.View(ui.AboutView(a.W.Settings(), a.W.Hooks(), a.W.FromMain(), a.Fail, a.ZoomFactor, licenses)),
 			})
 			showOver(aboutWin, a.W.Win)
 		}

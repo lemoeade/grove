@@ -9,6 +9,7 @@ import (
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/text"
+	"github.com/lemoeade/grove/internal/workspace"
 )
 
 // 问题：检查命令（app/lint.go）报的问题。底栏第三页列所有仓库的，按 仓库 → 文件 → 行 排；
@@ -58,26 +59,34 @@ func sevIcon(t *wui.Theme, s text.Severity) (*wui.SVG, wui.Color) {
 	return iconInfo, t.TextMuted
 }
 
+// problemsActs 是 problems 要应用做的事（*app.App 满足它）。
+type problemsActs interface {
+	ListSel(l app.ListID, r *app.Repo) *int
+	OpenProblem(q app.Problem, pin bool)
+	ProblemList() (list []app.Problem, errs int, warns int)
+	ProblemPlace(q app.Problem) string
+}
+
 // problems 是底栏的问题页：一条一行，图标、位置（灰）、信息、命令名（右边，灰）。单击开到那一行（预览标签），双击 / 回车固定。
-func problems(a *app.App, c *wui.Context) {
+func problems(set *workspace.Settings, ws *wsView, probs *app.Problems, act problemsActs, c *wui.Context) {
 	t := c.Theme()
-	list, _, _ := a.ProblemList()
+	list, _, _ := act.ProblemList()
 	n := len(list)
 	if n == 0 {
 		sub := app.KeyHint("lint.run", "开着“保存时检查”时保存后列在这里，或按 %s 检查当前文件", "开着“保存时检查”（设置 → 格式化）时保存后列在这里，或右键编辑器“检查”")
 		message(c, iconCheck, i18n.T("没有问题"), sub, t.TextMuted)
 		return
 	}
-	wsOf(a).probList.Key = func(i int) any { return list[i] }
-	wsOf(a).probList.Label = func(i int) string { return a.ProblemPlace(list[i]) + " " + list[i].Msg }
-	wsOf(a).probList.Selected = a.ListSel(app.ListProblems, nil)
-	l := newListLook(a.W.Settings(), c, 0)
+	ws.probList.Key = func(i int) any { return list[i] }
+	ws.probList.Label = func(i int) string { return act.ProblemPlace(list[i]) + " " + list[i].Msg }
+	ws.probList.Selected = act.ListSel(app.ListProblems, nil)
+	l := newListLook(set, c, 0)
 	var el wui.Element
 	l.build(c, func() {
-		el = wui.List(c.Key("problems"), &wsOf(a).probList, n).Fill().PaddingX(4).PaddingY(4).Rows(l.rows(func(row wui.ListRow) {
+		el = wui.List(c.Key("problems"), &ws.probList, n).Fill().PaddingX(4).PaddingY(4).Rows(l.rows(func(row wui.ListRow) {
 			q := list[row.Index]
 			c := row.Context
-			sel := onAccent(a.W.Settings(), row.Selected())
+			sel := onAccent(set, row.Selected())
 			muted, fg := c.Theme().TextMuted, c.Theme().Text
 			if sel {
 				muted, fg = c.Theme().AccentText.Alpha(0.75), c.Theme().AccentText
@@ -88,11 +97,11 @@ func problems(a *app.App, c *wui.Context) {
 			}
 			r := wui.Row(c).Padding(3, 8).Gap(8).AlignItems(wui.Center).Tooltip(q.Msg)
 			if r.RowDoubleClicked() {
-				a.OpenProblem(q, true)
+				act.OpenProblem(q, true)
 			}
 			r.Children(func() {
 				wui.Icon(c, ic).FontSize(iconRow).TextColor(col).Shrink(0)
-				wui.Text(c, a.ProblemPlace(q)).FontSize(11).TextColor(muted).SingleLine().Ellipsis("…").MinWidth(0).Shrink(0).MaxWidth(360)
+				wui.Text(c, act.ProblemPlace(q)).FontSize(11).TextColor(muted).SingleLine().Ellipsis("…").MinWidth(0).Shrink(0).MaxWidth(360)
 				wui.Text(c, q.Msg).FontSize(noteFont).TextColor(fg).SingleLine().Ellipsis("…").MinWidth(0).Grow(1).Basis(0)
 				if q.Source != "" {
 					wui.Text(c, q.Source).FontSize(10.5).TextColor(muted).SingleLine().Shrink(0)
@@ -100,8 +109,8 @@ func problems(a *app.App, c *wui.Context) {
 			})
 		}))
 	})
-	if i := a.Ws.Probs.Sel; i >= 0 && i < n && (el.Changed() || el.Submitted()) {
-		a.OpenProblem(list[i], el.Submitted())
+	if i := probs.Sel; i >= 0 && i < n && (el.Changed() || el.Submitted()) {
+		act.OpenProblem(list[i], el.Submitted())
 	}
 }
 

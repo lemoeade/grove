@@ -22,7 +22,7 @@ import (
 func gitView(a *app.App, c *wui.Context) {
 	t := c.Theme()
 	if len(a.Ws.Repos) == 0 {
-		noRepos(a, c)
+		noRepos(a.Ws.WsPath, a.Ws.Hidden, a, c)
 		return
 	}
 	wui.Column(c).Grow(1).MinWidth(0).MinHeight(0).Children(func() {
@@ -147,7 +147,7 @@ func gitRow(a *app.App, row wui.ListRow, cr app.ChangeRow, g *gitFrame) {
 	case app.RowStashes:
 		stashGroupRow(wsOf(a), a, row, cr)
 	case app.RowStash:
-		stashRow(a, row, cr.Repo, cr.Stash)
+		stashRow(a.W.Settings(), a.W.Proc, wsOf(a), a, row, cr.Repo, cr.Stash)
 	case app.RowStashFile:
 		stashFileRow(a, row, cr)
 	case app.RowWorktrees:
@@ -155,7 +155,7 @@ func gitRow(a *app.App, row wui.ListRow, cr app.ChangeRow, g *gitFrame) {
 	case app.RowWorktree:
 		worktreeRow(a, row, cr.Repo, cr.Wt, g)
 	case app.RowWtSummary:
-		wtSummaryRow(a, row, cr, g)
+		wtSummaryRow(a.Ws.GitView(), a, row, cr, g)
 	case app.RowWtFile:
 		wtFileRow(a.W.Settings(), a.HoverGitRow, a.OnChangeSelected, row, cr)
 	case app.RowWtTerm:
@@ -256,7 +256,7 @@ func repoHeader(a *app.App, c *wui.Context, r *app.Repo) {
 		st := r.Status
 		switch {
 		case r.Running() != nil || len(r.Ops.Queue) > 0:
-			queueButton(a, c, r)
+			queueButton(wsOf(a), a.Ws.NetView(), a, c, r)
 		case r.Loading:
 			wui.Spinner(c)
 		case r.Err != nil:
@@ -467,23 +467,32 @@ func foldHeader(ws *wsView, hoverGitRow func(i int), row wui.ListRow, h float32,
 	})
 }
 
+// stashRowActs 是 stashRow 要应用做的事（*app.App 满足它）。
+type stashRowActs interface {
+	HoverGitRow(i int)
+	StashApply(r *app.Repo, s git.Stash)
+	StashDrop(r *app.Repo, s git.Stash)
+	StashPopRef(r *app.Repo, s git.Stash)
+	ToggleStash(r *app.Repo, s git.Stash)
+}
+
 // stashRow 是一条贮藏：左边的箭头、名字、说明、多久以前；指针在上面时右边是应用 / 弹出 / 丢弃，右键也有。
 // 点这一行（或箭头）展开 / 收起它改了的文件；选中由列表管，键盘走上来只是停在上面。
-func stashRow(a *app.App, row wui.ListRow, r *app.Repo, s git.Stash) {
+func stashRow(set *workspace.Settings, proc *app.Process, ws *wsView, act stashRowActs, row wui.ListRow, r *app.Repo, s git.Stash) {
 	c := row.Context
 	t := c.Theme()
 	muted := t.TextMuted
-	if onAccent(a.W.Settings(), row.Selected()) {
+	if onAccent(set, row.Selected()) {
 		muted = t.AccentText.Alpha(0.75)
 	}
 	open := r.Panel.StashOpen[s.Hash]
-	toggle := func() { a.ToggleStash(r, s) }
+	toggle := func() { act.ToggleStash(r, s) }
 	el := wui.Row(c).Height(26).Padding(0, 4, 0, 16).Gap(6).AlignItems(wui.Center).
 		Tooltip(s.Ref + "  " + s.Message + "\n" + s.Date.Local().Format("2006-01-02 15:04"))
-	ctxMenuRow(wsOf(a), c, row, el, menuOwner{"stash", r.Root + "\x00" + s.Hash}, func(m menu) { stashMenu(a.W.Proc, a, m, r, s) })
+	ctxMenuRow(ws, c, row, el, menuOwner{"stash", r.Root + "\x00" + s.Hash}, func(m menu) { stashMenu(proc, act, m, r, s) })
 	hover := el.Hovered()
 	if hover {
-		a.HoverGitRow(row.Index)
+		act.HoverGitRow(row.Index)
 	}
 	if el.Clicked() {
 		toggle()
@@ -496,9 +505,9 @@ func stashRow(a *app.App, row wui.ListRow, r *app.Repo, s git.Stash) {
 			wui.Text(c, git.Ago(s.Date)).FontSize(sideSub).TextColor(muted).SingleLine().Shrink(0)
 			return
 		}
-		rowButton(c, iconStashApply, i18n.T("应用改动"), i18n.Tf("应用改动（git stash apply %s，贮藏留着）", s.Ref), func() { a.StashApply(r, s) })
-		rowButton(c, iconStashPop, i18n.T("弹出"), i18n.Tf("弹出（git stash pop %s，放回后删掉这条贮藏）", s.Ref), func() { a.StashPopRef(r, s) })
-		rowButton(c, iconTrash, i18n.T("丢弃这条贮藏…"), i18n.T("丢弃这条贮藏…"), func() { a.StashDrop(r, s) })
+		rowButton(c, iconStashApply, i18n.T("应用改动"), i18n.Tf("应用改动（git stash apply %s，贮藏留着）", s.Ref), func() { act.StashApply(r, s) })
+		rowButton(c, iconStashPop, i18n.T("弹出"), i18n.Tf("弹出（git stash pop %s，放回后删掉这条贮藏）", s.Ref), func() { act.StashPopRef(r, s) })
+		rowButton(c, iconTrash, i18n.T("丢弃这条贮藏…"), i18n.T("丢弃这条贮藏…"), func() { act.StashDrop(r, s) })
 	})
 }
 

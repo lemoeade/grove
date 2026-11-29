@@ -68,7 +68,7 @@ func docStatus(a *app.App, c *wui.Context, d *docs.Doc) {
 			enc := item(d.Enc.Label()).Tooltip(i18n.T("文件的编码；保存按同样的编码写回"))
 			if d.Kind == docs.File || d.Kind == docs.Version {
 				menuButton(wsOf(a), c, enc.Label(i18n.Tf("编码 %s", d.Enc.Label())).Tooltip(i18n.T("文件的编码；点开可以用别的编码重新打开")),
-					menuOwner{"status.enc", d.Where()}, func(m menu) { encodingMenu(a, m, d) })
+					menuOwner{"status.enc", d.Where()}, func(m menu) { encodingMenu(a.ReopenWithEncoding, a.ConvertUTF8, m, d) })
 			}
 		}
 	}
@@ -142,12 +142,12 @@ func docStatus(a *app.App, c *wui.Context, d *docs.Doc) {
 }
 
 // encodingMenu 是状态栏编码那项的菜单（文件、历史版本）：用别的编码重新打开，能转的转成 UTF-8。
-func encodingMenu(a *app.App, m menu, d *docs.Doc) {
-	encodingChoices(a.ReopenWithEncoding, m, d)
+func encodingMenu(reopenWithEncoding func(d *docs.Doc, enc textenc.Encoding), convertUTF8 func(d *docs.Doc), m menu, d *docs.Doc) {
+	encodingChoices(reopenWithEncoding, m, d)
 	if d.Convertible() {
 		m.Separator()
 		if m.Item(i18n.T("转成 UTF-8…")).Chosen() {
-			a.ConvertUTF8(d)
+			convertUTF8(d)
 		}
 	}
 }

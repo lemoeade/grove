@@ -41,41 +41,49 @@ func sidebar(a *app.App, c *wui.Context) {
 		case workspace.ModeGit:
 			gitView(a, c.Key("git"))
 		case workspace.ModeOutline:
-			outlineView(a, c.Key("outline"))
+			outlineView(a.W.Settings(), a, c.Key("outline"))
 		default:
 			filesView(a, c.Key("files"), tools)
 		}
 	})
 }
 
+// noReposActs 是 noRepos 要应用做的事（*app.App 满足它）。
+type noReposActs interface {
+	ChooseRepoDir()
+	Exec(id string)
+	OpenClone()
+	ShowAllRepos()
+}
+
 // noRepos 是列表里一个仓库都没有时侧栏的样子；空工作区（第一次用）是打开文件夹 / 工作区文件两个按钮。两种都能克隆。
-func noRepos(a *app.App, c *wui.Context) {
+func noRepos(wsPath string, hidden []string, act noReposActs, c *wui.Context) {
 	t := c.Theme()
 	wui.Column(c).Grow(1).MinHeight(0).Justify(wui.Center).AlignItems(wui.Center).Gap(10).Padding(16).Children(func() {
 		wui.Icon(c, iconFolder).FontSize(iconEmpty).TextColor(t.TextMuted.Alpha(0.6))
-		if a.Ws.WsPath == "" { // 空工作区：第一次用，或最近的都打不开了
+		if wsPath == "" { // 空工作区：第一次用，或最近的都打不开了
 			wui.Text(c, i18n.T("没有打开的工作区")).FontSize(sideSub).TextColor(t.TextMuted)
 			if wui.Button(c, i18n.T("打开文件夹…")).Tooltip(app.Tip(i18n.T("打开文件夹"), "file.openFolder")).Clicked() {
-				a.Exec("file.openFolder")
+				act.Exec("file.openFolder")
 			}
 			if wui.Button(c, i18n.T("打开工作区文件…")).Tooltip(i18n.T("打开 VS Code 的 .code-workspace")).Clicked() {
-				a.Exec("file.openWsFile")
+				act.Exec("file.openWsFile")
 			}
 			if wui.Button(c, i18n.T("克隆仓库…")).Tooltip(i18n.T("从地址克隆一个 Git 仓库，克隆完当工作区打开")).Clicked() {
-				a.OpenClone()
+				act.OpenClone()
 			}
 			return
 		}
 		wui.Text(c, i18n.T("列表里没有仓库")).FontSize(sideSub).TextColor(t.TextMuted)
 		if wui.Button(c, i18n.T("添加仓库…")).Tooltip(app.Tip(i18n.T("添加仓库"), "repo.add")).Clicked() {
-			a.ChooseRepoDir()
+			act.ChooseRepoDir()
 		}
 		if wui.Button(c, i18n.T("克隆仓库…")).Tooltip(i18n.T("从地址克隆一个 Git 仓库，克隆完加进列表")).Clicked() {
-			a.OpenClone()
+			act.OpenClone()
 		}
-		if len(a.Ws.Hidden) > 0 {
+		if len(hidden) > 0 {
 			if wui.Button(c, i18n.T("显示移除的工作区仓库")).Clicked() {
-				a.ShowAllRepos()
+				act.ShowAllRepos()
 			}
 		}
 	})
@@ -114,9 +122,9 @@ func filesView(a *app.App, c *wui.Context, tools bool) {
 				iconButton(c, iconRefresh, app.Tip(i18n.T("重新读取所有仓库的 git 状态"), "git.refresh"), func() { a.Exec("git.refresh") })
 			}
 		})
-		cloneRows(a, c)
+		cloneRows(wsOf(a), a.Ws.NetView(), a.CancelClone, c)
 		if len(a.Ws.Repos) == 0 {
-			noRepos(a, c)
+			noRepos(a.Ws.WsPath, a.Ws.Hidden, a, c)
 			return
 		}
 		rows := a.TreeRows()
@@ -442,7 +450,7 @@ func treeRow(a *app.App, row wui.ListRow, tr app.TreeRow, dragOf func(app.TreeRo
 	filtering := a.Filtering()
 	r := tr.Repo
 	if tr.Edit {
-		span(wsOf(a), row, editRow(a, c, tr, folder, sel))
+		span(wsOf(a), row, editRow(a.W.Settings(), a.Ws.TreeState(), wsOf(a), a, c, tr, folder, sel))
 		return
 	}
 	if tr.Note != "" {
@@ -739,11 +747,19 @@ func treeDropTarget(ws *wsView, act treeDropTargetActs, c *wui.Context, el wui.E
 	}
 }
 
+// editRowActs 是 editRow 要应用做的事（*app.App 满足它）。
+type editRowActs interface {
+	CancelEdit()
+	CommitEdit() bool
+	EditChanged()
+	RequestFocus(to app.FocusTarget)
+}
+
 // editRow 是文件树里的输入框那一行：新建文件 / 文件夹的名字，或重命名。回车提交，Esc 取消
 // （焦点回到文件树），焦点离开也取消；名字不行就在下面用红字说为什么。这一行可能是选中行（重命名，sel 为画在实心选中块上），
 // 输入框的字明确用正文色，不跟着选中行变白。图标跟着敲的名字换（彩色底块）；线形风格是 icon 色的线框。
-func editRow(a *app.App, c *wui.Context, tr app.TreeRow, icon wui.Color, sel bool) wui.Element {
-	e := a.Ws.Tree.Edit
+func editRow(set *workspace.Settings, tree *app.TreeState, ws *wsView, act editRowActs, c *wui.Context, tr app.TreeRow, icon wui.Color, sel bool) wui.Element {
+	e := tree.Edit
 	if e == nil {
 		return wui.Box(c)
 	}
@@ -753,25 +769,25 @@ func editRow(a *app.App, c *wui.Context, tr app.TreeRow, icon wui.Color, sel boo
 			wui.Box(c).Width(16).Shrink(0)
 			switch {
 			case e.IsDir:
-				folderGlyph(a.W.Settings(), c, []string{e.Name}, false, false, sel)
-			case a.W.Shared.Settings.TreeIconsPlain:
+				folderGlyph(set, c, []string{e.Name}, false, false, sel)
+			case set.TreeIconsPlain:
 				wui.Icon(c, iconFile).FontSize(iconTool).TextColor(icon)
 			default:
-				fileGlyphSize(a.W.Settings(), c, e.Name, sel, false, iconTool)
+				fileGlyphSize(set, c, e.Name, sel, false, iconTool)
 			}
 			in := wui.TextInput(c, e.Input()).Label(e.Label()).Placeholder(e.Placeholder()).FontSize(sideFont()).TextColor(t.Text).Grow(1).MinWidth(0).
 				OnTextKey(func(k wui.TextKey) bool {
 					if k.Key != wui.KeyEscape || k.Mods != 0 {
 						return false
 					}
-					a.CancelEdit()
-					a.RequestFocus(app.FocusFiles)
+					act.CancelEdit()
+					act.RequestFocus(app.FocusFiles)
 					return true
 				})
 			if e.Err != "" {
 				in.BorderColor(t.Danger)
 			}
-			if life := wsOf(a).editLife.of(e); !life.started {
+			if life := ws.editLife.of(e); !life.started {
 				life.started = true
 				in.Focus()
 				if e.Kind == app.EditRename {
@@ -780,15 +796,15 @@ func editRow(a *app.App, c *wui.Context, tr app.TreeRow, icon wui.Color, sel boo
 			}
 			switch {
 			case in.Submitted():
-				a.CommitEdit()
+				act.CommitEdit()
 			case in.Focused():
-				wsOf(a).editLife.of(e).focused = true
-			case wsOf(a).editLife.of(e).focused:
-				a.CancelEdit() // 点到别处去了
+				ws.editLife.of(e).focused = true
+			case ws.editLife.of(e).focused:
+				act.CancelEdit() // 点到别处去了
 				return
 			}
 			if in.Changed() {
-				a.EditChanged()
+				act.EditChanged()
 			}
 		})
 		if e.Err != "" {
@@ -823,7 +839,7 @@ func repoRow(a *app.App, c *wui.Context, row wui.ListRow, tr app.TreeRow, filter
 	// 外面这层接拖着的仓库行（调顺序）：一个元素只接一种拖的东西，里面那行接文件（TreeDrag）
 	slot := wui.Column(c)
 	slot.Children(func() {
-		el = repoLine(a, c, tr, onAccent(a.W.Settings(), row.Selected()), filtering, false, treeRowBuild(a, tr))
+		el = repoLine(a.Ws.Repos, wsOf(a), a.Current, a.ToggleRepo, c, tr, onAccent(a.W.Settings(), row.Selected()), filtering, false, treeRowBuild(a, tr))
 	})
 	if b := span(wsOf(a), row, el); b.H > 0 {
 		wsOf(a).treeRootH = b.H
@@ -953,7 +969,7 @@ func stickyStack(a *app.App, c *wui.Context, rows []app.TreeRow, box wui.Rect) {
 		pin.Children(func() {
 			var el wui.Element
 			if tr.Root {
-				el = repoLine(a, c, tr, false, false, true, func(m menu) { repoMenu(a, m, tr.Repo, true) }).
+				el = repoLine(a.Ws.Repos, wsOf(a), a.Current, a.ToggleRepo, c, tr, false, false, true, func(m menu) { repoMenu(a, m, tr.Repo, true) }).
 					Label(i18n.Tf("%s（仓库，钉在顶上）", tr.Repo.Name))
 				if b := el.Bounds(); b.H > 0 {
 					wsOf(a).treeRootH = b.H
@@ -1207,30 +1223,30 @@ func stickyDir(a *app.App, c *wui.Context, tr app.TreeRow) wui.Element {
 }
 
 // repoLine 画仓库行的内容（列表里的和钉在顶上的共用）：箭头、名字、分支、变更数（或 ✓ / ! / 转圈）。sel 是画在实心选中块上。
-func repoLine(a *app.App, c *wui.Context, tr app.TreeRow, sel, filtering, pin bool, build func(menu)) wui.Element {
+func repoLine(repos []*app.Repo, ws *wsView, current func() *app.Repo, toggleRepo func(r *app.Repo), c *wui.Context, tr app.TreeRow, sel, filtering, pin bool, build func(menu)) wui.Element {
 	t := c.Theme()
 	r, open := tr.Repo, tr.Open
-	current := r == a.Current()
+	isCur := r == current()
 	muted, mark, ok := t.TextMuted, t.TextMuted, t.Success // mark：变更数的胶囊（灰）
 	if sel {
 		muted, mark, ok = t.AccentText.Alpha(0.75), t.AccentText, t.AccentText
 	}
 	owner := treeOwner{Key: tr.Key(), Pin: pin}
-	menuOn := menuOwned(wsOf(a), owner)
+	menuOn := menuOwned(ws, owner)
 	el := wui.Row(c).Padding(5, 8, 5, 6).Gap(6).AlignItems(wui.Center)
-	menuPress(wsOf(a), c, el, owner, build, nil)
+	menuPress(ws, c, el, owner, build, nil)
 	menuRing(el, &menuOn)
 	el.Children(func() {
 		if filtering {
 			wui.Box(c).Width(16).Shrink(0)
 		} else {
-			chevron(c, iconTool, open, r.Name, muted, func() { a.ToggleRepo(r) })
+			chevron(c, iconTool, open, r.Name, muted, func() { toggleRepo(r) })
 		}
 		if !r.Plain {
-			repoDot(a.Ws.Repos, c, r, sel)
+			repoDot(repos, c, r, sel)
 		}
 		name := wui.Text(c, r.Name).FontSize(sideFont()).FontWeight(600).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
-		if !current && !sel {
+		if !isCur && !sel {
 			name.TextColor(t.Text.Alpha(0.85))
 		}
 		switch {

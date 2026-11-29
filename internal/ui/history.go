@@ -53,7 +53,7 @@ func rightBar(a *app.App, c *wui.Context) {
 		}
 		switch {
 		case a.Ws.Hist.LocalPath != "": // 本地历史的路径模式盖过下面几条提示
-			localPathView(a, c)
+			localPathView(a.W.Settings(), a.Ws.HistState(), wsOf(a), a, c)
 		case r == nil && a.Ws.WsPath == "":
 			message(c, iconHistory, i18n.T("没有打开的工作区"), "", t.TextMuted)
 		case r == nil:
@@ -379,7 +379,7 @@ func history(a *app.App, c *wui.Context, r *app.Repo) {
 						titleHover = compareRow(a, row, r, cp, hr) || titleHover
 					})
 				case hr.CI == app.LocalRow:
-					l.row(row.Context, row.Selected(), row.ListFocused(), func() { localHistRow(a, row, r, rows, row.Index) })
+					l.row(row.Context, row.Selected(), row.ListFocused(), func() { localHistRow(a.W.Settings(), wsOf(a), a, row, r, rows, row.Index) })
 				case hr.CI == app.DayRow:
 					histDayRow(a.HistDots, a.HistGraph, l, row, r, hr.File)
 				case hr.CI < 0:

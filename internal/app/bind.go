@@ -134,6 +134,9 @@ func (w *Window) Layout() *workspace.Panels { return &w.Lay }
 // Hooks 是这个窗口和系统打交道的接缝（测试里换掉的那份）。
 func (w *Window) Hooks() *Host { return &w.Host }
 
+// FromMain 是 main 给的钩子（设置和关于窗口、日志目录、上次崩溃）。
+func (w *Window) FromMain() MainHooks { return w.Main }
+
 // TreeState 是文件树模块的状态。
 func (ws *Workspace) TreeState() *TreeState { return &ws.Tree }
 
@@ -145,3 +148,12 @@ func (ws *Workspace) PaletteView() *PaletteState { return &ws.Palette }
 
 // SearchView 是侧栏搜索的状态。
 func (ws *Workspace) SearchView() *SearchState { return &ws.Search }
+
+// NetView 是抓取 / 拉取、克隆这些网络活儿的状态。
+func (ws *Workspace) NetView() *NetJobs { return &ws.Net }
+
+// GitView 是 Git 栏的状态。
+func (ws *Workspace) GitView() *GitPanel { return &ws.Git }
+
+// ProbView 是检查报的问题。
+func (ws *Workspace) ProbView() *Problems { return &ws.Probs }

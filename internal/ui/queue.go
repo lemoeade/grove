@@ -12,8 +12,15 @@ import (
 // 这个文件是 git 写命令队列（app/queue.go）在界面上的样子：Git 栏段头和标题栏上转圈的队列按钮，
 // 点开是队列菜单（取消正在跑的、把排着的移出队列、停止全部抓取 / 拉取）；状态栏上全部抓取 / 拉取的进度。
 
+// queueButtonActs 是 queueButton 要应用做的事（*app.App 满足它）。
+type queueButtonActs interface {
+	CancelOp(r *app.Repo)
+	Dequeue(r *app.Repo, i int)
+	StopBatch()
+}
+
 // queueButton 是仓库有 git 写命令在跑或排队时的按钮：转圈，排着的有几条就写"排队 n"。点开是队列菜单。
-func queueButton(a *app.App, c *wui.Context, r *app.Repo) {
+func queueButton(ws *wsView, net *app.NetJobs, act queueButtonActs, c *wui.Context, r *app.Repo) {
 	t := c.Theme()
 	label := i18n.Tf("%s 的 git 队列", r.Name)
 	tip := ""
@@ -37,15 +44,22 @@ func queueButton(a *app.App, c *wui.Context, r *app.Repo) {
 			wui.Text(c, i18n.Tf("排队 %d", n)).FontSize(10.5).TextColor(t.TextMuted).SingleLine().Margin(0, 0, textNudge, 0)
 		}
 	})
-	menuButton(wsOf(a), c, b, menuOwner{"queue", r.Root}, func(m menu) { queueMenu(a, m, r) })
+	menuButton(ws, c, b, menuOwner{"queue", r.Root}, func(m menu) { queueMenu(net, act, m, r) })
+}
+
+// queueMenuActs 是 queueMenu 要应用做的事（*app.App 满足它）。
+type queueMenuActs interface {
+	CancelOp(r *app.Repo)
+	Dequeue(r *app.Repo, i int)
+	StopBatch()
 }
 
 // queueMenu 是仓库的 git 队列：正在跑的那条（能取消）、排着的（能移出队列），全部抓取 / 拉取在跑时还能停止。
-func queueMenu(a *app.App, m menu, r *app.Repo) {
+func queueMenu(net *app.NetJobs, act queueMenuActs, m menu, r *app.Repo) {
 	if o := r.Running(); o != nil {
 		m.Item(i18n.Tf("正在跑：%s", o.Cmd)).Disabled(true)
 		if m.Item(i18n.Tf("取消%s", o.Label)).Chosen() {
-			a.CancelOp(r)
+			act.CancelOp(r)
 		}
 	}
 	if len(r.Ops.Queue) > 0 {
@@ -53,15 +67,15 @@ func queueMenu(a *app.App, m menu, r *app.Repo) {
 		m.Item(i18n.Tf("排队 %d 条", len(r.Ops.Queue))).Disabled(true)
 		for i, o := range r.Ops.Queue {
 			if m.Item(strconv.Itoa(i+1) + ". " + i18n.Tf("移出队列：%s", o.Label)).Chosen() {
-				a.Dequeue(r, i)
+				act.Dequeue(r, i)
 				break
 			}
 		}
 	}
-	if b := a.Ws.Net.Batch; b != nil {
+	if b := net.Batch; b != nil {
 		m.Separator()
 		if m.Item(i18n.Tf("停止全部%s", b.Label)).Chosen() {
-			a.StopBatch()
+			act.StopBatch()
 		}
 	}
 }

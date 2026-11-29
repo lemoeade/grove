@@ -5,9 +5,9 @@ import (
 	"github.com/egoist/mygo/ui/markdown"
 	"github.com/egoist/mygo/ui/markdown/parser"
 
-	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/i18n"
+	"github.com/lemoeade/grove/internal/workspace"
 )
 
 // 这个文件是 Markdown 预览和源码之间的对应（照 VS Code 的 markdown 预览）：
@@ -72,7 +72,7 @@ func (v *mdView) lineAt(y float32) (float64, bool) {
 }
 
 // sync 在预览画完以后：指针在预览上、预览顶上对着的行变了（用户滚了预览），编辑器跟过去。
-func (v *mdView) sync(a *app.App, c *wui.Context, d *docs.Doc, el wui.Element) {
+func (v *mdView) sync(set *workspace.Settings, c *wui.Context, d *docs.Doc, el wui.Element) {
 	if d.Kind != docs.MDPreview || d.Side.Source == nil {
 		return
 	}
@@ -81,7 +81,7 @@ func (v *mdView) sync(a *app.App, c *wui.Context, d *docs.Doc, el wui.Element) {
 		return
 	}
 	now := c.Now()
-	if v.pvSeen && abs64(L-v.pvTop) > 1e-3 && now.After(v.pvQuiet) && el.Hovered() && d.AnchorLine == 0 && !a.W.Shared.Settings.NoEditorSync {
+	if v.pvSeen && abs64(L-v.pvTop) > 1e-3 && now.After(v.pvQuiet) && el.Hovered() && d.AnchorLine == 0 && !set.NoEditorSync {
 		d.Side.Source.ScrollToFrac(L)
 		v.srcTop = L
 		v.edQuiet = now.Add(mdSyncQuiet)

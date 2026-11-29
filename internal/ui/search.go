@@ -25,7 +25,7 @@ func searchView(a *app.App, c *wui.Context) {
 	s := a.Search()
 	wui.Column(c).Grow(1).MinWidth(0).MinHeight(0).Children(func() {
 		if len(a.Ws.Repos) == 0 {
-			noRepos(a, c)
+			noRepos(a.Ws.WsPath, a.Ws.Hidden, a, c)
 			return
 		}
 		searchInputs(a, c)

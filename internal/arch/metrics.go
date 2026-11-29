@@ -50,6 +50,7 @@ var Metrics = []Metric{
 	{"pkg-vars-written/app", "app 里在 init 以外被写的包级变量（可变全局，阶段 2 的退出条件看它）", pkgVarsWritten("internal/app")},
 	{"pkg-vars-written/ui", "ui 里（连同包内测试）在 init 以外被写的包级变量", pkgVarsWritten("internal/ui")},
 	{"ui/app-param-funcs", "internal/ui 里参数有 *app.App 的函数和方法", uiAppParamFuncs},
+	{"ui/narrowable-app-funcs", "internal/ui 里还拿 *app.App、可它连同传下去的函数一共只用到 ≤8 个 App 方法、≤4 份状态（a.W.X / a.Ws.X 各算一份）的函数：这种该拿那几份状态和一个 ≤8 个方法的接口（阶段 7 的门槛，ARCH_DEBUG=1 列出）", uiNarrowableAppFuncs},
 	{"ui/state-writes", "internal/ui 写 app 包里声明的字段（赋值、++/--、取地址；链上任一段都算；ARCH_DEBUG=1 列出）", uiStateWrites(appPath)},
 	{"ui/settings-writes", "internal/ui 写 workspace 包里声明的字段（设置、布局；画的函数拿 *workspace.Settings / *workspace.Panels 以后靠它看着：改设置走 SettingsInput 绑定或有名字的方法）", uiStateWrites(Module + "/internal/workspace")},
 	{"ui/docs-writes", "internal/ui 写 docs 包里声明的字段（同上；Tab 的视图附件和 St 在 5b / 4 里搬走或删掉）", uiStateWrites(Module + "/internal/docs")},
@@ -337,6 +338,199 @@ func uiAppParamFuncs(p *Program) int {
 		})
 	})
 	return n
+}
+
+// 窄化门槛：拿 *app.App 的函数要是一共只用到这么多，就该拿接口和那几份状态。
+const (
+	narrowMaxActs  = 8
+	narrowMaxState = 4
+)
+
+// appNeed 是一个拿 *app.App 的函数连同它把 a 传下去的函数一共用到的：App 方法、状态（a.W.X / a.Ws.X），
+// 以及 a 有没有被拿去做别的（存起来、传给 ui 以外的函数……），那样就只能整个拿 App。
+type appNeed struct {
+	acts, state map[string]bool
+	whole       bool
+	calls       []types.Object // 把 a 传下去的 ui 函数
+}
+
+// uiNarrowableAppFuncs 数 internal/ui 里拿 *app.App、却一共只用到 ≤narrowMaxActs 个方法、≤narrowMaxState 份状态的函数。
+// 超过的是拼装层（菜单、整栏、根视图）：它们照样拿 *app.App，不另造一个聚合的 Env 去装它（见 docs/architecture/ui.md）。
+func uiNarrowableAppFuncs(p *Program) int {
+	pk := p.Pkgs["internal/ui"]
+	parent := map[ast.Node]ast.Node{}
+	needs := map[types.Object]*appNeed{}
+	decls := map[types.Object]*ast.FuncDecl{}
+	for _, f := range pk.Files {
+		if pk.IsTest(f) {
+			continue
+		}
+		var stack []ast.Node
+		ast.Inspect(f, func(n ast.Node) bool {
+			if n == nil {
+				stack = stack[:len(stack)-1]
+				return true
+			}
+			if len(stack) > 0 {
+				parent[n] = stack[len(stack)-1]
+			}
+			stack = append(stack, n)
+			return true
+		})
+		for _, d := range f.Decls {
+			fd, ok := d.(*ast.FuncDecl)
+			if !ok || fd.Body == nil {
+				continue
+			}
+			var pv types.Object
+			for _, fl := range fd.Type.Params.List {
+				if tv, ok := pk.Info.Types[fl.Type]; ok && isAppPtr(tv.Type) {
+					if len(fl.Names) == 1 {
+						pv = pk.Info.Defs[fl.Names[0]]
+					}
+					break
+				}
+			}
+			if pv == nil {
+				continue
+			}
+			obj := pk.Info.Defs[fd.Name]
+			decls[obj] = fd
+			needs[obj] = &appNeed{acts: map[string]bool{}, state: map[string]bool{}, whole: pv.Name() == "_"}
+			needs[obj].collect(pk, parent, fd, pv)
+		}
+	}
+	// 传下去的函数的需要并进来，到不动点
+	for changed := true; changed; {
+		changed = false
+		for _, nd := range needs {
+			for _, c := range nd.calls {
+				cn := needs[c]
+				if cn == nil {
+					if !nd.whole {
+						nd.whole, changed = true, true
+					}
+					continue
+				}
+				if cn.whole && !nd.whole {
+					nd.whole, changed = true, true
+				}
+				for k := range cn.acts {
+					if !nd.acts[k] {
+						nd.acts[k], changed = true, true
+					}
+				}
+				for k := range cn.state {
+					if !nd.state[k] {
+						nd.state[k], changed = true, true
+					}
+				}
+			}
+		}
+	}
+	n := 0
+	debug := os.Getenv("ARCH_DEBUG") != ""
+	var hits []string
+	for obj, nd := range needs {
+		if uiStateKeys[obj.Name()] || nd.whole || len(nd.acts) > narrowMaxActs || len(nd.state) > narrowMaxState {
+			continue
+		}
+		n++
+		if debug {
+			hits = append(hits, p.Fset.Position(decls[obj].Pos()).String()+" "+obj.Name()+" acts="+strings.Join(sortedKeys(nd.acts), ",")+" state="+strings.Join(sortedKeys(nd.state), ","))
+		}
+	}
+	sort.Strings(hits)
+	for _, h := range hits {
+		println("narrowable:", h)
+	}
+	return n
+}
+
+// uiStateKeys 是按 a.W.View / a.Ws 认窗口、工作区的两个函数：只有它们得拿整个 App（工作区换了它们要知道）。
+var uiStateKeys = map[string]bool{"winOf": true, "wsOf": true}
+
+// collect 记下 fd 体里 a（pv）的每个用处。
+func (nd *appNeed) collect(pk *Package, parent map[ast.Node]ast.Node, fd *ast.FuncDecl, pv types.Object) {
+	ast.Inspect(fd.Body, func(n ast.Node) bool {
+		id, ok := n.(*ast.Ident)
+		if !ok || pk.Info.Uses[id] != pv {
+			return true
+		}
+		switch par := parent[id].(type) {
+		case *ast.SelectorExpr:
+			sel := pk.Info.Selections[par]
+			if sel == nil {
+				nd.whole = true
+				return true
+			}
+			if sel.Kind() != types.FieldVal {
+				nd.acts[par.Sel.Name] = true
+				return true
+			}
+			// a.W / a.Ws 再往下一段算一份状态；整个 a.W / a.Ws 拿走也是一份
+			key := par.Sel.Name
+			if gp, ok := parent[par].(*ast.SelectorExpr); ok && gp.X == par {
+				key += "." + gp.Sel.Name
+			}
+			nd.state[key] = true
+		case *ast.CallExpr:
+			callee := calleeObj(pk.Info, par.Fun)
+			sig, _ := pk.Info.TypeOf(par.Fun).(*types.Signature)
+			if sig == nil || callee == nil {
+				nd.whole = true
+				return true
+			}
+			// winOf / wsOf 是界面按窗口、工作区挂自己状态的地方：拿它们结果的函数改拿 *winState / *wsView，算一份状态
+			if callee.Pkg() == pk.Types && uiStateKeys[callee.Name()] {
+				nd.state[callee.Name()] = true
+				return true
+			}
+			for i, arg := range par.Args {
+				if arg != ast.Expr(id) {
+					continue
+				}
+				pt := sig.Params().At(min(i, sig.Params().Len()-1)).Type()
+				if iface, ok := pt.Underlying().(*types.Interface); ok && !isAppPtr(pt) {
+					for j := 0; j < iface.NumMethods(); j++ {
+						nd.acts[iface.Method(j).Name()] = true
+					}
+					continue
+				}
+				if callee.Pkg() == pk.Types {
+					nd.calls = append(nd.calls, callee)
+				} else {
+					nd.whole = true
+				}
+			}
+		default:
+			nd.whole = true
+		}
+		return true
+	})
+}
+
+func calleeObj(info *types.Info, fun ast.Expr) types.Object {
+	switch f := fun.(type) {
+	case *ast.Ident:
+		return info.Uses[f]
+	case *ast.SelectorExpr:
+		return info.Uses[f.Sel]
+	case *ast.IndexExpr:
+		return calleeObj(info, f.X)
+	case *ast.ParenExpr:
+		return calleeObj(info, f.X)
+	}
+	return nil
+}
+
+func sortedKeys(m map[string]bool) []string {
+	var ks []string
+	for k := range m {
+		ks = append(ks, k)
+	}
+	sort.Strings(ks)
+	return ks
 }
 
 // writesState 说 e（赋值的左边、取地址的对象）是不是落在 pkg 包声明的字段上（链上任一段）。

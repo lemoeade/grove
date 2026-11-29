@@ -64,7 +64,7 @@ func wsMenu(a *app.App, m menu) {
 // gitMenu 是标题栏"更多 git 操作"菜单，和菜单栏的 Git 菜单一样。
 func gitMenu(a *app.App, m menu, r *app.Repo) {
 	if r.Running() != nil || len(r.Ops.Queue) > 0 {
-		queueMenu(a, m, r)
+		queueMenu(a.Ws.NetView(), a, m, r)
 		m.Separator()
 	}
 	if whyItem(m, i18n.T("抓取（fetch --prune）"), app.FetchWhy(r)).Chosen() {

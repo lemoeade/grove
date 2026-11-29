@@ -172,7 +172,7 @@ func groupContent(a *app.App, c *wui.Context, d *docs.Doc, focused bool) {
 	case d.Kind == docs.Compare:
 		compareContent(a, c, d)
 	case d.Kind == docs.Rebase:
-		rebaseContent(a, c, d, focused)
+		rebaseContent(a.W.Settings(), wsOf(a), a, c, d, focused)
 	case d.Kind == docs.Term:
 		termDoc(a, c, d, focused)
 	case d.Kind == docs.MDPreview:
@@ -492,7 +492,7 @@ func docContent(a *app.App, c *wui.Context, d *docs.Doc, focused bool) {
 			conflictBar(a.KeepMine, a.Reload, c, d)
 		}
 		if encodingReadOnly(d) {
-			encodingBar(a, c, d)
+			encodingBar(wsOf(a), a.ReopenWithEncoding, a.ConvertUTF8, c, d)
 		}
 		if docs.IsSVG(d.Name()) {
 			svgPreview(a, c, d, focused)
@@ -516,7 +516,7 @@ func docContent(a *app.App, c *wui.Context, d *docs.Doc, focused bool) {
 			noBaseLine(c)
 		}
 		if encodingReadOnly(d) {
-			encodingBar(a, c, d)
+			encodingBar(wsOf(a), a.ReopenWithEncoding, a.ConvertUTF8, c, d)
 		}
 		if d.Kind == docs.TermText {
 			termTextBar(a.CanRefreshTermText, a.CopyTermText, a.RefreshTermText, c, d)
@@ -581,7 +581,7 @@ func encodingReadOnly(d *docs.Doc) bool {
 }
 
 // encodingBar 在编码只读的文件标签上面：说清楚为什么只读，"换编码…"按别的编码重新打开，解得通的可以转成 UTF-8（先问）。
-func encodingBar(a *app.App, c *wui.Context, d *docs.Doc) {
+func encodingBar(ws *wsView, reopenWithEncoding func(d *docs.Doc, enc textenc.Encoding), convertUTF8 func(d *docs.Doc), c *wui.Context, d *docs.Doc) {
 	t := c.Theme()
 	msg := i18n.T("编码不明（不是 UTF-8），按原样显示、只读")
 	switch {
@@ -596,9 +596,9 @@ func encodingBar(a *app.App, c *wui.Context, d *docs.Doc) {
 		BorderWidth(0, 0, 1, 0).BorderColor(t.Border).Children(func() {
 		wui.Icon(c, iconAlert).FontSize(iconRow).TextColor(t.Warning)
 		wui.Text(c, msg).FontSize(11.5).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
-		menuButton(wsOf(a), c, linkButton(c, i18n.T("换编码…"), i18n.T("用别的编码重新打开")), menuOwner{"reopenEnc", d.Where()}, func(m menu) { encodingChoices(a.ReopenWithEncoding, m, d) })
+		menuButton(ws, c, linkButton(c, i18n.T("换编码…"), i18n.T("用别的编码重新打开")), menuOwner{"reopenEnc", d.Where()}, func(m menu) { encodingChoices(reopenWithEncoding, m, d) })
 		if d.Convertible() && linkButton(c, i18n.T("转成 UTF-8…"), i18n.T("按 UTF-8 重写这个文件，之后可以编辑")).Clicked() {
-			a.ConvertUTF8(d)
+			convertUTF8(d)
 		}
 	})
 }

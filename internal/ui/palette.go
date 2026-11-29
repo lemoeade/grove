@@ -83,7 +83,7 @@ func palette(a *app.App, c *wui.Context) {
 			return
 		}
 		wui.Divider(c)
-		paletteList(a, c, panel)
+		paletteList(a.W.Settings(), a.Ws.PaletteView(), wsOf(a), a, c, panel)
 	})
 	if !p.Open {
 		a.ClosePalette()
@@ -116,16 +116,25 @@ func paletteHeading(c *wui.Context, p *app.PaletteState) {
 	})
 }
 
+// paletteListActs 是 paletteList 要应用做的事（*app.App 满足它）。
+type paletteListActs interface {
+	AcceptPalette(i int)
+	ListSel(l app.ListID, r *app.Repo) *int
+	Palette() *app.PaletteState
+	SelectPaletteRow(i int)
+	TakeListReq(l app.ListID, built bool) (app.ListReq, bool)
+}
+
 // paletteList 是面板的列表：文件（名字、灰的仓库和目录，命中的字高亮）、命令（名字、分组、快捷键）、git 命令。
 //
 // 鼠标和键盘共用一个选中（Spotlight 那样）：指针在面板里动了，选中就跟到它下面那行，所以不画悬停的底，
 // 不然键盘移走选中以后指针下面还剩一块灰，像选中了两行。指针位置拿 panel 的（不随列表滚），
 // 面板开在不动的指针下面、上下键、滚轮都不会把选中拽到指针那行。
-func paletteList(a *app.App, c *wui.Context, panel wui.Element) {
-	p, v := a.Palette(), wsOf(a)
-	wsOf(a).paletteList.Selected = a.ListSel(app.ListPalette, nil)
-	listReq(a.TakeListReq, c, app.ListPalette, &wsOf(a).paletteList, false)
-	wsOf(a).paletteList.Label = func(i int) string {
+func paletteList(set *workspace.Settings, pal *app.PaletteState, ws *wsView, act paletteListActs, c *wui.Context, panel wui.Element) {
+	p, v := act.Palette(), ws
+	ws.paletteList.Selected = act.ListSel(app.ListPalette, nil)
+	listReq(act.TakeListReq, c, app.ListPalette, &ws.paletteList, false)
+	ws.paletteList.Label = func(i int) string {
 		it := p.Items[i]
 		switch it.Kind {
 		case app.ItemFile:
@@ -170,25 +179,25 @@ func paletteList(a *app.App, c *wui.Context, panel wui.Element) {
 		}
 		right += max(w, 6)
 	}
-	l := newListLook(a.W.Settings(), c, 0)
+	l := newListLook(set, c, 0)
 	l.active = true // 键盘在输入框里，上下键移的是这个列表
 	l.noHover()
 	l.build(c, func() {
-		wui.List(c, &wsOf(a).paletteList, len(p.Items)).Height(h).Shrink(0).Rows(l.rows(func(row wui.ListRow) {
+		wui.List(c, &ws.paletteList, len(p.Items)).Height(h).Shrink(0).Rows(l.rows(func(row wui.ListRow) {
 			if row.Hovered() {
 				hovered = row.Index
 			}
-			if paletteRow(a.W.Settings(), a.Ws.PaletteView(), row, p.Items[row.Index], right) {
+			if paletteRow(set, pal, row, p.Items[row.Index], right) {
 				clicked = row.Index
 			}
 		}))
 	})
 	if moved && hovered >= 0 && hovered != p.Sel {
-		a.SelectPaletteRow(hovered)
+		act.SelectPaletteRow(hovered)
 		c.Invalidate() // 这一帧的行已经按旧的选中画了
 	}
 	if clicked >= 0 {
-		a.AcceptPalette(clicked)
+		act.AcceptPalette(clicked)
 	}
 }
 

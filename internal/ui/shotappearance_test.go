@@ -91,7 +91,7 @@ func TestScreenshotAppearance(t *testing.T) {
 	wait("photo.png", func() bool { return d.Image != nil && !d.Loading })
 	shots(tt, "image")
 
-	ab := wui.NewTester(AboutView(a, ""), 460, 600)
+	ab := wui.NewTester(AboutView(a.W.Settings(), a.W.Hooks(), a.W.FromMain(), a.Fail, a.ZoomFactor, ""), 460, 600)
 	ab.SetScale(2)
 	ab.SetLocale(i18n.Locale())
 	shots(ab, "about")

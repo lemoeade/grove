@@ -9,6 +9,7 @@ import (
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
+	"github.com/lemoeade/grove/internal/workspace"
 )
 
 // 这个文件是交互式变基向导标签（app/rebase.go 跑它）：每个提交一行，最老的在上面；行上是动作按钮、哈希、标题、
@@ -27,41 +28,52 @@ var rebaseKeys = []struct {
 // rebaseKeyNames 是菜单里每个动作后面括的键。
 var rebaseKeyNames = [...]string{"P", "R", "S", "F", "D", "E"}
 
+// rebaseContentActs 是 rebaseContent 要应用做的事（*app.App 满足它）。
+type rebaseContentActs interface {
+	CloseDoc(d *docs.Doc)
+	MoveRebaseStep(p *docs.RebasePlan, i int, by int)
+	RepoOf(d *docs.Doc) *app.Repo
+	ResetRebase(p *docs.RebasePlan)
+	SetRebaseAction(p *docs.RebasePlan, i int, x docs.RebaseAction)
+	StartRebase(d *docs.Doc)
+	TakeFocus(to app.FocusTarget) bool
+}
+
 // rebaseContent 是交互式变基向导标签的内容；focused 是它在有键盘的那组。
-func rebaseContent(a *app.App, c *wui.Context, d *docs.Doc, focused bool) {
+func rebaseContent(set *workspace.Settings, ws *wsView, act rebaseContentActs, c *wui.Context, d *docs.Doc, focused bool) {
 	p := d.Rebase
 	p.Defaults()
 	rl := &viewOf(d).rebaseList
 	locked := p.Running || p.Stopped
-	rebaseBar(a.RepoOf, c, d)
+	rebaseBar(act.RepoOf, c, d)
 	rl.Selected = &p.Sel
 	rl.Key = func(i int) any { return p.Steps[i].Commit.Hash } // 挪行时信息框跟着它的提交
-	l := newListLook(a.W.Settings(), c, 0)
+	l := newListLook(set, c, 0)
 	l.build(c, func() {
 		wui.List(c, rl, len(p.Steps)).Label(i18n.T("交互式变基的提交")).Grow(1).MinHeight(0).PaddingX(6).PaddingY(4).Rows(l.rows(func(row wui.ListRow) {
-			rebaseRow(a, row, p, row.Index, locked)
+			rebaseRow(set, ws, act.MoveRebaseStep, act.SetRebaseAction, row, p, row.Index, locked)
 		}))
 	})
 	// 只在列表自己有键盘时登记：信息框里打字时 P、S 是字
 	if !locked && rl.Focused(c) {
-		rl.OnShortcut(c, wui.Alt, wui.KeyUp, func() { a.MoveRebaseStep(p, p.Sel, -1) })
-		rl.OnShortcut(c, wui.Alt, wui.KeyDown, func() { a.MoveRebaseStep(p, p.Sel, 1) })
+		rl.OnShortcut(c, wui.Alt, wui.KeyUp, func() { act.MoveRebaseStep(p, p.Sel, -1) })
+		rl.OnShortcut(c, wui.Alt, wui.KeyDown, func() { act.MoveRebaseStep(p, p.Sel, 1) })
 		for _, k := range rebaseKeys {
-			rl.OnShortcut(c, 0, k.key, func() { a.SetRebaseAction(p, p.Sel, k.x) })
+			rl.OnShortcut(c, 0, k.key, func() { act.SetRebaseAction(p, p.Sel, k.x) })
 		}
 	}
-	if focused && a.TakeFocus(app.FocusEditor) {
+	if focused && act.TakeFocus(app.FocusEditor) {
 		rl.Focus(c)
 	}
-	rebaseFooter(a, c, d)
+	rebaseFooter(act, c, d)
 }
 
 // rebaseRow 是计划里的一步。
-func rebaseRow(a *app.App, row wui.ListRow, p *docs.RebasePlan, i int, locked bool) {
+func rebaseRow(set *workspace.Settings, ws *wsView, moveRebaseStep func(p *docs.RebasePlan, i int, by int), setRebaseAction func(p *docs.RebasePlan, i int, x docs.RebaseAction), row wui.ListRow, p *docs.RebasePlan, i int, locked bool) {
 	c := row.Context
 	t := c.Theme()
 	s := &p.Steps[i]
-	sel := onAccent(a.W.Settings(), row.Selected())
+	sel := onAccent(set, row.Selected())
 	muted, mark := t.TextMuted, t.TextMuted // mark：短哈希（不上强调色）
 	if sel {
 		muted, mark = t.AccentText.Alpha(0.75), t.AccentText
@@ -80,7 +92,7 @@ func rebaseRow(a *app.App, row wui.ListRow, p *docs.RebasePlan, i int, locked bo
 				wui.Icon(c, iconChevron).FontSize(iconInline).TextColor(t.TextMuted)
 			})
 			step, hash := i, s.Commit.Hash
-			menuButton(wsOf(a), c, act, menuOwner{"rebase", strconv.Itoa(step)}, func(m menu) {
+			menuButton(ws, c, act, menuOwner{"rebase", strconv.Itoa(step)}, func(m menu) {
 				// 每帧重建：菜单开着时计划变了（行少了、换了顺序）就什么也不加，菜单关掉
 				if step >= len(p.Steps) || p.Steps[step].Commit.Hash != hash {
 					return
@@ -89,7 +101,7 @@ func rebaseRow(a *app.App, row wui.ListRow, p *docs.RebasePlan, i int, locked bo
 					it := m.Item(i18n.Tf("%s — %s（按 %s）", x, x.Text(), rebaseKeyNames[k])).Checked(p.Steps[step].Action == x).
 						Disabled(x.Melds() && !app.CanMeld(p, step))
 					if it.Chosen() {
-						a.SetRebaseAction(p, step, x)
+						setRebaseAction(p, step, x)
 					}
 				}
 			})
@@ -105,9 +117,9 @@ func rebaseRow(a *app.App, row wui.ListRow, p *docs.RebasePlan, i int, locked bo
 			wui.Text(c, git.Ago(s.Commit.Date)).FontSize(10.5).TextColor(muted).SingleLine().Shrink(0).
 				Tooltip(s.Commit.Date.Local().Format("2006-01-02 15:04"))
 			squareButton(c, iconChevronUp, i18n.Tf("把第 %d 行上移", i+1), i18n.T("上移一行（⌥↑）"), rowToolSize, iconRow,
-				locked || i == 0, func() { a.MoveRebaseStep(p, i, -1) })
+				locked || i == 0, func() { moveRebaseStep(p, i, -1) })
 			squareButton(c, iconChevron, i18n.Tf("把第 %d 行下移", i+1), i18n.T("下移一行（⌥↓）"), rowToolSize, iconRow,
-				locked || i == len(p.Steps)-1, func() { a.MoveRebaseStep(p, i, 1) })
+				locked || i == len(p.Steps)-1, func() { moveRebaseStep(p, i, 1) })
 		})
 		switch {
 		case s.Action.HasMsg():

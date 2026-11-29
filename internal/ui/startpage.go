@@ -8,6 +8,8 @@ import (
 	wui "github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/app"
+	"github.com/lemoeade/grove/internal/docs"
+	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/workspace"
 )
@@ -33,8 +35,8 @@ func startPage(a *app.App, c *wui.Context) {
 					text, bad, _ := reposSummary(a.Ws.Repos)
 					wui.Text(c, joinNonEmpty(" · ", text, bad)).FontSize(noteFont).TextColor(t.TextMuted).SingleLine()
 				})
-				startChanges(a, c)
-				startRecent(a, c)
+				startChanges(a.W.Settings(), a.Ws.Repos, wsOf(a), winOf(a), a, c)
+				startRecent(a.W.Settings(), a.W.Shared, wsOf(a), winOf(a), a.OpenFile, a.RepoOfPath, c)
 				startWorktrees(a.Ws.Repos, wsOf(a), winOf(a), a.OpenWorktree, c)
 				if winOf(a).startRows == 0 {
 					wui.Text(c, app.KeyHint("file.quickOpen", "在侧栏里点一个文件或一项变更，或 %s 按名字找", "在侧栏里点一个文件或一项变更，或用快速打开按名字找")).
@@ -91,10 +93,17 @@ func startRow(ws *wsView, win *winState, c *wui.Context, label string, fn func()
 	}
 }
 
-func startChanges(a *app.App, c *wui.Context) {
+// startChangesActs 是 startChanges 要应用做的事（*app.App 满足它）。
+type startChangesActs interface {
+	OpenDiff(r *app.Repo, ch git.Change, pin bool) *docs.Doc
+	ShowSidebar(mode string)
+	UseRepo(r *app.Repo)
+}
+
+func startChanges(set *workspace.Settings, repos []*app.Repo, ws *wsView, win *winState, act startChangesActs, c *wui.Context) {
 	t := c.Theme()
 	var dirty []*app.Repo
-	for _, r := range a.Ws.Repos {
+	for _, r := range repos {
 		if r.Loaded && r.Err == nil && r.Status.Count > 0 {
 			dirty = append(dirty, r)
 		}
@@ -105,7 +114,7 @@ func startChanges(a *app.App, c *wui.Context) {
 	startSection(c, i18n.T("有改动的文件"), func() {
 		for _, r := range dirty {
 			wui.Row(c.Key(r.Root)).Height(26).Padding(0, 8).Gap(6).AlignItems(wui.Center).Children(func() {
-				repoDot(a.Ws.Repos, c, r, false)
+				repoDot(repos, c, r, false)
 				wui.Text(c, r.Name).FontSize(bodyFont).FontWeight(600).TextColor(t.Text).SingleLine()
 				wui.Icon(c, iconBranch).FontSize(iconInline).TextColor(t.TextMuted)
 				wui.Text(c, r.Status.Branch).FontSize(11.5).TextColor(t.TextMuted).SingleLine().Ellipsis("…").MinWidth(0)
@@ -114,14 +123,14 @@ func startChanges(a *app.App, c *wui.Context) {
 			})
 			chs := r.Status.Changes
 			for i, ch := range chs[:min(5, len(chs))] {
-				startRow(wsOf(a), winOf(a), c.Key(r.Root+strconv.Itoa(i)), r.Name+"/"+ch.Path, func() { a.UseRepo(r); a.OpenDiff(r, ch, true) }, func() {
+				startRow(ws, win, c.Key(r.Root+strconv.Itoa(i)), r.Name+"/"+ch.Path, func() { act.UseRepo(r); act.OpenDiff(r, ch, true) }, func() {
 					wui.Box(c).Width(14).Shrink(0)
-					startFile(a.W.Settings(), c, ch.Path)
+					startFile(set, c, ch.Path)
 					codeLetter(c, t, ch.Code, false)
 				})
 			}
 			if n := len(chs) - 5; n > 0 {
-				startRow(wsOf(a), winOf(a), c.Key(r.Root+"more"), i18n.Tn("还有 %d 个…", n), func() { a.UseRepo(r); a.ShowSidebar(workspace.ModeGit) }, func() {
+				startRow(ws, win, c.Key(r.Root+"more"), i18n.Tn("还有 %d 个…", n), func() { act.UseRepo(r); act.ShowSidebar(workspace.ModeGit) }, func() {
 					wui.Box(c).Width(14).Shrink(0)
 					wui.Text(c, i18n.Tn("还有 %d 个…", n)).FontSize(noteFont).TextColor(t.TextMuted)
 				})
@@ -146,15 +155,15 @@ func startFile(set *workspace.Settings, c *wui.Context, rel string) {
 	wui.Spacer(c).Grow(1)
 }
 
-func startRecent(a *app.App, c *wui.Context) {
+func startRecent(set *workspace.Settings, shared *workspace.Shared, ws *wsView, win *winState, openFile func(r *app.Repo, rel string, pin bool) *docs.Doc, repoOfPath func(abs string) (*app.Repo, string), c *wui.Context) {
 	t := c.Theme()
 	type item struct {
 		r   *app.Repo
 		rel string
 	}
 	var items []item
-	for _, abs := range a.W.Shared.Recent {
-		if r, rel := a.RepoOfPath(abs); r != nil {
+	for _, abs := range shared.Recent {
+		if r, rel := repoOfPath(abs); r != nil {
 			items = append(items, item{r, rel})
 			if len(items) == 6 {
 				break
@@ -166,8 +175,8 @@ func startRecent(a *app.App, c *wui.Context) {
 	}
 	startSection(c, i18n.T("最近打开"), func() {
 		for _, it := range items {
-			startRow(wsOf(a), winOf(a), c.Key(it.r.Root+"/"+it.rel), it.r.Name+"/"+it.rel, func() { a.OpenFile(it.r, it.rel, true) }, func() {
-				startFile(a.W.Settings(), c, it.rel)
+			startRow(ws, win, c.Key(it.r.Root+"/"+it.rel), it.r.Name+"/"+it.rel, func() { openFile(it.r, it.rel, true) }, func() {
+				startFile(set, c, it.rel)
 				wui.Text(c, it.r.Name).FontSize(11.5).TextColor(t.TextMuted).SingleLine().Shrink(0)
 			})
 		}

@@ -82,15 +82,22 @@ func shortDur(d time.Duration) string {
 	return strconv.Itoa(int(d/(24*time.Hour))) + "d"
 }
 
+// wtSummaryRowActs 是 wtSummaryRow 要应用做的事（*app.App 满足它）。
+type wtSummaryRowActs interface {
+	HoverGitRow(i int)
+	MergeWorktree(r *app.Repo, w app.Worktree)
+	ReviewWorktree(r *app.Repo, w app.Worktree)
+}
+
 // wtSummaryRow 是展开的工作树下面的摘要行（高 36）：左边提交数、文件数和 +增 −删（main...分支），右边是审查（灰底眼睛）
 // 和合并到 main（强调色实心、白色合并图标；灰着时提示里写原因，点了先问）。
-func wtSummaryRow(a *app.App, row wui.ListRow, cr app.ChangeRow, g *gitFrame) {
+func wtSummaryRow(git *app.GitPanel, act wtSummaryRowActs, row wui.ListRow, cr app.ChangeRow, g *gitFrame) {
 	c := row.Context
 	t := c.Theme()
-	r, w, x := cr.Repo, cr.Wt, a.Ws.Git.WtExp
+	r, w, x := cr.Repo, cr.Wt, git.WtExp
 	el := wui.Row(c).Height(36).Padding(0, 6, 0, 48).Gap(8).AlignItems(wui.Center)
 	if el.Hovered() {
-		a.HoverGitRow(row.Index)
+		act.HoverGitRow(row.Index)
 	}
 	el.Children(func() {
 		muted := t.TextMuted
@@ -114,7 +121,7 @@ func wtSummaryRow(a *app.App, row wui.ListRow, cr app.ChangeRow, g *gitFrame) {
 		}
 		wui.Spacer(c).Grow(1)
 		squareButton(c.Key("review"), iconEye, i18n.T("审查"), i18n.T("审查：在主区看它比主分支多出的改动（main...分支）"),
-			midToolSize, iconRow, false, func() { g.do(func() { a.ReviewWorktree(r, w) }) })
+			midToolSize, iconRow, false, func() { g.do(func() { act.ReviewWorktree(r, w) }) })
 		into := r.Status.Branch
 		if into == "" {
 			into = "main"
@@ -122,7 +129,7 @@ func wtSummaryRow(a *app.App, row wui.ListRow, cr app.ChangeRow, g *gitFrame) {
 		// 合并：普通图标按钮、强调色的图标（不再是实心的方底）；不能合并时灰着、提示里写原因
 		label := i18n.Tf("合并到 %s…", into)
 		if iconActionSize(c.Key("merge"), midToolSize, iconMerge, label, label, app.MergeWorktreeWhy(r, w), t.Accent) {
-			g.do(func() { a.MergeWorktree(r, w) })
+			g.do(func() { act.MergeWorktree(r, w) })
 		}
 	})
 }

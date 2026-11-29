@@ -185,7 +185,7 @@ func TestAboutView(t *testing.T) {
 	uitest.Main(a).LastCrash = filepath.Join(uitest.Main(a).LogDir, "crash-20261029-120000.log")
 	licenses, _ := filepath.Abs("../../resources/licenses")
 
-	tt := wui.NewTester(AboutView(a, licenses), 460, 640)
+	tt := wui.NewTester(AboutView(a.W.Settings(), a.W.Hooks(), a.W.FromMain(), a.Fail, a.ZoomFactor, licenses), 460, 640)
 	tt.SetLocale(i18n.Locale())
 	for _, s := range []string{"Grove", i18n.Tf("版本 %s", version.App), version.Mygo(), uitest.Main(a).LogDir, "mygo", "purego", "SIL OFL 1.1"} {
 		if !tt.HasText(s) {
@@ -207,7 +207,7 @@ func TestAboutView(t *testing.T) {
 
 	// 测试里（go run 也一样）没有日志目录和许可目录：按钮灰掉，点了不开
 	uitest.Main(a).LogDir, uitest.Main(a).LastCrash, shown = "", "", nil
-	tt2 := wui.NewTester(AboutView(a, ""), 460, 600)
+	tt2 := wui.NewTester(AboutView(a.W.Settings(), a.W.Hooks(), a.W.FromMain(), a.Fail, a.ZoomFactor, ""), 460, 600)
 	tt2.SetLocale(i18n.Locale())
 	tt2.Click(i18n.T("打开日志目录"))
 	tt2.Click(i18n.T("查看许可证全文"))
