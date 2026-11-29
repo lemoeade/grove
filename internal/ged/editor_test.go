@@ -1,6 +1,7 @@
 package ged
 
 import (
+	"github.com/lemoeade/grove/internal/text"
 	"slices"
 	"strconv"
 	"strings"
@@ -353,7 +354,7 @@ func TestEditorCaretMargin(t *testing.T) {
 	d := plainEd(t, lines)
 	sticky := false
 	s := Style{Code: editor.DefaultTheme(wui.LightTheme()), Font: wui.Font{Family: "monospace", Size: 13},
-		Buf: editor.NewBuffer(strings.Join(lines, "\n")),
+		Buf: text.NewBuffer(strings.Join(lines, "\n")),
 		Sticky: func(_ int, rowLine func(k int) int, _ int) []int {
 			if sticky && rowLine(1) > 0 {
 				return []int{0}

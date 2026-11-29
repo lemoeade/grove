@@ -45,8 +45,8 @@ func docStatus(a *app.App, c *wui.Context, d *docs.Doc) {
 		}
 		item(pos)
 		lang := i18n.T("纯文本")
-		if l := d.Buf.Language(); l != nil {
-			lang = l.Name
+		if n := d.Buf.LanguageName(); n != "" {
+			lang = n
 		}
 		filterMenuButton(wsOf(a), c, item(lang).Label(i18n.Tf("语言 %s", lang)).Tooltip(i18n.T("按哪种语言高亮、缩进和注释；点开可以换一种")),
 			menuOwner{"status.lang", d.Where()}, i18n.T("打字筛选语言"), func(m menu) { languageMenu(a.Repos().SetDocLang, m, d) })
@@ -177,21 +177,18 @@ func encodingChoices(reopenWithEncoding func(d *docs.Doc, enc textenc.Encoding),
 // languageMenu 是状态栏语言那项的菜单："纯文本"和 mygo 认识的语言（按英文名排，中文界面也一样），当前的打勾；
 // 手动选过的多一项"按文件名自动识别"。
 func languageMenu(setDocLang func(d *docs.Doc, name string), m menu, d *docs.Doc) {
-	cur := ""
-	if l := d.Buf.Language(); l != nil {
-		cur = l.Name
-	}
+	cur := d.Buf.LanguageName()
 	if m.Item(i18n.T("纯文本")).Checked(cur == "").Chosen() && cur != "" {
 		setDocLang(d, docs.PlainLang)
 	}
 	m.Separator()
 	langs := slices.Clone(highlight.Languages())
 	slices.SortFunc(langs, func(x, y *text.Language) int {
-		return strings.Compare(strings.ToLower(x.Name), strings.ToLower(y.Name))
+		return strings.Compare(strings.ToLower(text.LanguageName(x)), strings.ToLower(text.LanguageName(y)))
 	})
 	for _, l := range langs {
-		if m.Item(l.Name).Checked(l.Name == cur).Chosen() && l.Name != cur {
-			setDocLang(d, l.Name)
+		if name := text.LanguageName(l); m.Item(name).Checked(name == cur).Chosen() && name != cur {
+			setDocLang(d, name)
 		}
 	}
 	if d.Lang != "" {

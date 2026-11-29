@@ -1,6 +1,7 @@
 package ged
 
 import (
+	"github.com/lemoeade/grove/internal/text"
 	"slices"
 	"strings"
 	"testing"
@@ -11,12 +12,12 @@ import (
 
 // cursorsState 同 editState，但可以有好几个光标：每个 “|” 是一个光标，紧挨在它前面的 “^” 是它选中的字的起点；
 // 最后一个是主光标。造出来的是单栏编辑器。
-func cursorsState(t *testing.T, text string) (*Diff, *Style) {
+func cursorsState(t *testing.T, src string) (*Diff, *Style) {
 	t.Helper()
 	var all []selection
 	var lines []string
 	var anchor *pos
-	for i, l := range strings.Split(text, "\n") {
+	for i, l := range strings.Split(src, "\n") {
 		var b strings.Builder
 		for j := 0; j < len(l); j++ {
 			switch l[j] {
@@ -36,7 +37,7 @@ func cursorsState(t *testing.T, text string) (*Diff, *Style) {
 		}
 		lines = append(lines, b.String())
 	}
-	buf := editor.NewBuffer(strings.Join(lines, "\n"))
+	buf := text.NewBuffer(strings.Join(lines, "\n"))
 	s := &Style{Buf: buf}
 	d := NewEditor()
 	d.lang = editor.LanguageFor("a.go")

@@ -66,8 +66,8 @@ func (lm LSPMod) OpenSnippetDir() {
 
 // snipLang 是 d 现在的语言对应的片段文件名（go、python…；纯文本是 ""）：状态栏里手动选的语言也算。
 func snipLang(d *docs.Doc) string {
-	if l := d.Buf.Language(); l != nil {
-		return snippets.LangKey(l.Name)
+	if n := d.Buf.LanguageName(); n != "" {
+		return snippets.LangKey(n)
 	}
 	return ""
 }

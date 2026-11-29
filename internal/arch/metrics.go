@@ -725,7 +725,7 @@ func bufCalls(p *Program) int {
 			if !ok || s.Kind() != types.MethodVal {
 				return true
 			}
-			recv := types.Unalias(s.Recv()) // text.Buffer 是别名
+			recv := types.Unalias(s.Recv()) // 经过 text 里的别名叫到的也算
 			if ptr, ok := recv.(*types.Pointer); ok {
 				recv = types.Unalias(ptr.Elem())
 			}

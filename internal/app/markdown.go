@@ -225,11 +225,11 @@ func (md MDMod) IndentLabel(d *docs.Doc) string {
 func (md MDMod) IndentOf(d *docs.Doc) (size int, tabs bool) {
 	size = 4
 	if d.Buf != nil {
-		if l := d.Buf.Language(); l != nil {
-			if l.TabSize > 0 {
-				size = l.TabSize
+		if n, hard, ok := text.LanguageIndent(d.Buf.Language()); ok {
+			if n > 0 {
+				size = n
 			}
-			tabs = l.HardTabs
+			tabs = hard
 		}
 	}
 	switch s := md.a.Repos().DocIndent(d); s {

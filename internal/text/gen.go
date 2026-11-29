@@ -16,7 +16,7 @@ import (
 	"strings"
 )
 
-var types = strings.Fields(`Binding Buffer Snapshot Change Command Completion CompletionKind CompletionRequest Diagnostic
+var types = strings.Fields(`Binding Change Command Completion CompletionKind CompletionRequest Diagnostic
 DiffHunk DiffLineRange DiffSide Edit Highlighter HoverRequest IndentStyle Inlay Language Pos Range Replacement Selection Severity
 Snippet Token TokenKind Tokenizer TokenizerFunc Whitespace FilePatch PatchHunk`)
 

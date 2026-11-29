@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"github.com/lemoeade/grove/internal/text"
 	"math"
 	"slices"
 	"strconv"
@@ -1024,9 +1025,10 @@ func (t toolTable) field(c *wui.Context, lang string, done func()) {
 func (t toolTable) add(c *wui.Context, done func()) {
 	opts := []string{i18n.T("选一种语言…")}
 	for _, l := range highlight.Languages() {
-		_, builtin := t.defaults[l.Name]
-		if _, listed := (*t.cmds)[l.Name]; !builtin && !listed {
-			opts = append(opts, l.Name)
+		name := text.LanguageName(l)
+		_, builtin := t.defaults[name]
+		if _, listed := (*t.cmds)[name]; !builtin && !listed {
+			opts = append(opts, name)
 		}
 	}
 	sel := opts[0]
@@ -1126,8 +1128,8 @@ func snippetLangName(lang string) string {
 		return i18n.T("所有语言")
 	}
 	for _, l := range highlight.Languages() {
-		if snippets.LangKey(l.Name) == lang {
-			return l.Name
+		if name := text.LanguageName(l); snippets.LangKey(name) == lang {
+			return name
 		}
 	}
 	return lang

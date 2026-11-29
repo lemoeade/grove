@@ -54,7 +54,7 @@ func (d *Diff) PlaceCaret(line, off int) {
 }
 
 // linesOf 是缓冲区的每一行（不带换行），见 text.Lines。
-func linesOf(b *editor.Buffer) []string { return text.Lines(b) }
+func linesOf(b *text.Buffer) []string { return text.Lines(b) }
 
 func (d *diffLayer) clampPos(p pos) pos {
 	lines := d.lines[1]

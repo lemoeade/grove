@@ -6,7 +6,6 @@ import "github.com/egoist/mygo/ui/editor"
 
 type (
 	Binding           = editor.Binding
-	Buffer            = editor.Buffer
 	Change            = editor.Change
 	Command           = editor.Command
 	Completion        = editor.Completion
@@ -29,7 +28,6 @@ type (
 	Replacement       = editor.Replacement
 	Selection         = editor.Selection
 	Severity          = editor.Severity
-	Snapshot          = editor.Snapshot
 	Snippet           = editor.Snippet
 	Token             = editor.Token
 	TokenKind         = editor.TokenKind

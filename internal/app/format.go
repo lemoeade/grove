@@ -107,8 +107,8 @@ func (lm LSPMod) formatCommand(d *docs.Doc) (cmd, why string) {
 
 // formatLang 是 d 的语言在格式化设置里的名字（没有语言的是“纯文本”）。
 func formatLang(d *docs.Doc) string {
-	if l := d.Buf.Language(); l != nil {
-		return l.Name
+	if n := d.Buf.LanguageName(); n != "" {
+		return n
 	}
 	return i18n.T("纯文本")
 }

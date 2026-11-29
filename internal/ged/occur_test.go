@@ -1,6 +1,7 @@
 package ged
 
 import (
+	"github.com/lemoeade/grove/internal/text"
 	"testing"
 	"time"
 
@@ -11,7 +12,7 @@ import (
 // 光标停在一个词上 OccurRest 以后涂这个词的别处（整词、分大小写，光标下那处自己不涂）；改了字、不在词上、多光标不涂。
 func TestWordOccurrences(t *testing.T) {
 	d := NewEditor()
-	b := editor.NewBuffer("foo := bar(foo)\nfoox foo_ foo\n")
+	b := text.NewBuffer("foo := bar(foo)\nfoox foo_ foo\n")
 	lt := wui.LightTheme()
 	th := editor.DefaultTheme(lt)
 	view := func(c *wui.Context) {
