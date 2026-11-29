@@ -49,7 +49,7 @@ func TestOpenEditors(t *testing.T) {
 	a.Exec("view.openEditors")
 	tt.Frame()
 	tt.Frame()
-	if !a.W.Shared.Settings.ShowOpenEditors || !shows(tt, "打开的编辑器") {
+	if !uitest.Settings(a).ShowOpenEditors || !shows(tt, "打开的编辑器") {
 		t.Fatalf("视图菜单打开以后该有：%q", tt.Texts())
 	}
 	for _, s := range []string{"第 1 组", "第 2 组", row("a.txt"), row("b.go"), row("c.md"), r.Name + "/sub"} {
@@ -112,7 +112,7 @@ func TestOpenEditors(t *testing.T) {
 
 	a.Exec("view.openEditors")
 	tt.Frame()
-	if a.W.Shared.Settings.ShowOpenEditors || shows(tt, "打开的编辑器") {
+	if uitest.Settings(a).ShowOpenEditors || shows(tt, "打开的编辑器") {
 		t.Error("再关掉开关以后还在")
 	}
 }
@@ -132,7 +132,7 @@ func TestOpenEditorsCap(t *testing.T) {
 	for i := range 12 {
 		a.OpenFile(r, fmt.Sprintf("f%02d.txt", i), true)
 	}
-	a.W.Shared.Settings.ShowOpenEditors = true
+	uitest.Settings(a).ShowOpenEditors = true
 	wait("文件树画出行", func() bool { tt.Frame(); return wsOf(a).treeRowH > 0 })
 	tt.Frame()
 	first, ok1 := tt.Find(i18n.Tf("打开的编辑器 %s", "f00.txt"))

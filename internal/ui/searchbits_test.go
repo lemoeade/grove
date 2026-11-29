@@ -53,7 +53,7 @@ func TestReplaceRow(t *testing.T) {
 	r := a.Ws.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
-	s := &a.Ws.Search
+	s := a.Ws.SearchView()
 	// 等搜完、结果里有 n 处 q（输入后要等去抖的定时器，Done 可能还是上一次的）
 	searched := func(q string, n int) {
 		t.Helper()
@@ -160,7 +160,7 @@ func TestReplaceRow(t *testing.T) {
 func TestRecentList(t *testing.T) {
 	_, ws := replaceRepo(t)
 	a, tt, wait := newUI(t, ws, "")
-	s := &a.Ws.Search
+	s := a.Ws.SearchView()
 	tt.Key(wui.Cmd|wui.Shift, wui.KeyF)
 	tt.Frame()
 	mustText(t, tt, "在所有仓库里搜文字") // 没有最近搜索：原来的说明
@@ -219,7 +219,7 @@ func TestSearchInMenu(t *testing.T) {
 	_, ws := replaceRepo(t)
 	a, tt, wait := newUI(t, ws, "")
 	r := a.Ws.Repos[0]
-	s := &a.Ws.Search
+	s := a.Ws.SearchView()
 	a.ShowSidebar(workspace.ModeFiles)
 	a.RefreshRepo(r, app.WhyManual)
 	a.EnsureFiles(r)
@@ -266,7 +266,7 @@ func TestSearchInMenu(t *testing.T) {
 func TestSearchMenuStale(t *testing.T) {
 	_, ws := replaceRepo(t)
 	a, tt, wait := newUI(t, ws, "")
-	s := &a.Ws.Search
+	s := a.Ws.SearchView()
 	a.ShowSidebar(workspace.ModeSearch)
 	s.Query.Text = "foo"
 	a.SearchNow()

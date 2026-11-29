@@ -1,8 +1,9 @@
 package ui
 
 import (
-	wui "github.com/egoist/mygo/ui"
 	"strconv"
+
+	wui "github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/docs"
@@ -32,10 +33,10 @@ func rebaseContent(a *app.App, c *wui.Context, d *docs.Doc, focused bool) {
 	p.Defaults()
 	rl := &viewOf(d).rebaseList
 	locked := p.Running || p.Stopped
-	rebaseBar(a, c, d)
+	rebaseBar(a.RepoOf, c, d)
 	rl.Selected = &p.Sel
 	rl.Key = func(i int) any { return p.Steps[i].Commit.Hash } // 挪行时信息框跟着它的提交
-	l := newListLook(a, c, 0)
+	l := newListLook(a.W.Settings(), c, 0)
 	l.build(c, func() {
 		wui.List(c, rl, len(p.Steps)).Label(i18n.T("交互式变基的提交")).Grow(1).MinHeight(0).PaddingX(6).PaddingY(4).Rows(l.rows(func(row wui.ListRow) {
 			rebaseRow(a, row, p, row.Index, locked)
@@ -60,7 +61,7 @@ func rebaseRow(a *app.App, row wui.ListRow, p *docs.RebasePlan, i int, locked bo
 	c := row.Context
 	t := c.Theme()
 	s := &p.Steps[i]
-	sel := onAccent(a, row.Selected())
+	sel := onAccent(a.W.Settings(), row.Selected())
 	muted, mark := t.TextMuted, t.TextMuted // mark：短哈希（不上强调色）
 	if sel {
 		muted, mark = t.AccentText.Alpha(0.75), t.AccentText
@@ -79,7 +80,7 @@ func rebaseRow(a *app.App, row wui.ListRow, p *docs.RebasePlan, i int, locked bo
 				wui.Icon(c, iconChevron).FontSize(iconInline).TextColor(t.TextMuted)
 			})
 			step, hash := i, s.Commit.Hash
-			menuButton(a, c, act, menuOwner{"rebase", strconv.Itoa(step)}, func(m menu) {
+			menuButton(wsOf(a), c, act, menuOwner{"rebase", strconv.Itoa(step)}, func(m menu) {
 				// 每帧重建：菜单开着时计划变了（行少了、换了顺序）就什么也不加，菜单关掉
 				if step >= len(p.Steps) || p.Steps[step].Commit.Hash != hash {
 					return
@@ -123,7 +124,7 @@ func rebaseRow(a *app.App, row wui.ListRow, p *docs.RebasePlan, i int, locked bo
 }
 
 // rebaseBar 是向导上面说现在怎样的一栏：跑着、停下了（第几步、为什么）、停下以后结束了。没开始时没有。
-func rebaseBar(a *app.App, c *wui.Context, d *docs.Doc) {
+func rebaseBar(repoOf func(d *docs.Doc) *app.Repo, c *wui.Context, d *docs.Doc) {
 	t := c.Theme()
 	p := d.Rebase
 	text, bg := "", bannerFill(t)
@@ -135,7 +136,7 @@ func rebaseBar(a *app.App, c *wui.Context, d *docs.Doc) {
 	case p.Stopped:
 		bg = t.Warning.Alpha(0.1)
 		text = i18n.Tf("停下了：%s，解决后用 Git 栏的横幅继续", p.Reason)
-		if r := a.RepoOf(d); r != nil && r.Extra.Progress.Total > 0 {
+		if r := repoOf(d); r != nil && r.Extra.Progress.Total > 0 {
 			pr := r.Extra.Progress
 			text = i18n.Tf("停在第 %d / %d 步：%s，解决后用 Git 栏的横幅继续", pr.Step, pr.Total, p.Reason)
 		}

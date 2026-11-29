@@ -123,11 +123,11 @@ func mdHidden(d *docs.Doc) {
 }
 
 // mdPreviewSource 是预览要显示的源码：旁边的预览标签显示源标签的（源标签关了为空、ok 为 false）。
-func mdPreviewSource(a *app.App, d *docs.Doc) (string, bool) {
+func mdPreviewSource(allDocs func() []*docs.Doc, d *docs.Doc) (string, bool) {
 	if d.Kind != docs.MDPreview {
 		return d.PreviewSource(), true
 	}
-	if s := d.Side.Source; s != nil && slices.Contains(a.AllDocs(), s) {
+	if s := d.Side.Source; s != nil && slices.Contains(allDocs(), s) {
 		return s.PreviewSource(), true
 	}
 	return "", false
@@ -141,7 +141,7 @@ func markdownPreview(a *app.App, c *wui.Context, d *docs.Doc) {
 		// 没锁定的跟着换到当前的 Markdown 标签；源文件的标签没了（关了、被预览标签顶掉了）的也是，换到下一个 Markdown 文件就又有内容
 		a.FollowSidePreview(d)
 	}
-	src, ok := mdPreviewSource(a, d)
+	src, ok := mdPreviewSource(a.AllDocs, d)
 	if !ok {
 		hint := i18n.T("打开一个 Markdown 文件，预览就跟过去")
 		if d.Side.Locked {
@@ -208,7 +208,7 @@ func markdownPreview(a *app.App, c *wui.Context, d *docs.Doc) {
 
 	o := a.MarkdownOptions(d)
 	e := &v.env
-	*e = mdEnv{a: a, d: d, prep: v.prep, th: mdTheme(a, c), v: v, links: e.links, css: v.styles()}
+	*e = mdEnv{a: a, d: d, prep: v.prep, th: mdTheme(a.EditorFont, c), v: v, links: e.links, css: v.styles()}
 	if e.links == nil || len(e.links) > 512 {
 		e.links = map[string]string{}
 	}
@@ -433,7 +433,7 @@ func (v *mdView) laidOut(line int) bool {
 
 // setup 给 o 挂上这个预览的钩子，返回行内公式的代数（见 mdRender）。
 func (e *mdEnv) setup(c *wui.Context, o *gmd.Options) uint64 {
-	gen := mdRender(e.a, c, o)
+	gen := mdRender(e.a.Renderer, e.a.ZoomFactor, c, o)
 	e.o = o
 	o.Theme, o.CSS, o.Strings = e.th, e.css, mdStrings()
 	o.HTML = func(c *wui.Context, html string) { mdHTML(c, e, html) }
@@ -441,7 +441,7 @@ func (e *mdEnv) setup(c *wui.Context, o *gmd.Options) uint64 {
 	o.Block = e.block
 	a, d := e.a, e.d
 	o.LinkMenu = func(m *wui.Menu, u string) { mdLinkMenu(a, d, m, u) }
-	o.Preview = func(c *wui.Context, dest string) func(wui.Element) { return mdLinkPreview(a, d, c, dest) }
+	o.Preview = func(c *wui.Context, dest string) func(wui.Element) { return mdLinkPreview(d, c, dest) }
 	o.CodeLink = e.codeLink
 	return gen
 }

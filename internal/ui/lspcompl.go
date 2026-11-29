@@ -33,12 +33,12 @@ const edComplDocMinH = 60
 const edComplLabelMax = 220
 
 // edComplInfos 是 list 里每一项是不是服务器给的（和它的说明）；rich 是至少有一项是。
-func edComplInfos(a *app.App, d *docs.Doc, list []text.Completion) (infos map[int]app.CompletionInfo, rich bool) {
-	if items, _ := a.LSPCompletions(d); items == nil {
+func edComplInfos(completionInfo func(d *docs.Doc, it text.Completion) (app.CompletionInfo, bool), lspCompletions func(d *docs.Doc) (items []text.Completion, incomplete bool), d *docs.Doc, list []text.Completion) (infos map[int]app.CompletionInfo, rich bool) {
+	if items, _ := lspCompletions(d); items == nil {
 		return nil, false // 没有服务器的结果：一项都不会是（省得每帧按 key 查）
 	}
 	for i, it := range list {
-		if in, ok := a.CompletionInfo(d, it); ok {
+		if in, ok := completionInfo(d, it); ok {
 			if infos == nil {
 				infos = map[int]app.CompletionInfo{}
 			}
@@ -90,9 +90,9 @@ func tokenColor(ct *editor.Theme, k text.TokenKind) wui.Color {
 }
 
 // edComplRichRow 画 rich 列表的一行：记号、名字（弃用的划掉）、紧跟的 labelDetails、靠右的 detail。
-func edComplRichRow(a *app.App, c *wui.Context, it text.Completion, in app.CompletionInfo, srv bool) {
+func edComplRichRow(editorFont func() wui.Font, c *wui.Context, it text.Completion, in app.CompletionInfo, srv bool) {
 	t := c.Theme()
-	font := a.EditorFont()
+	font := editorFont()
 	mark, col := completionMark(it.Kind), t.TextMuted
 	weight := 0
 	detail := it.Detail
@@ -128,7 +128,7 @@ func edComplRichRow(a *app.App, c *wui.Context, it text.Completion, in app.Compl
 // edComplDoc 画选中的服务器项旁边的文档。list 是列表那块（相对编辑器那一行），above 是列表在光标那行上面，
 // area 是编辑器那一行的大小。先放列表右边，放不下放左边；两边都放不下时贴着列表放在它外侧（列表在下面放列表下面，
 // 在上面放列表上面），和列表一样宽；那边也不够 edComplDocMinH 高就不画。返回画了的那块（上一帧的高；没画为空）。
-func edComplDoc(a *app.App, c *wui.Context, in app.CompletionInfo, list wui.Rect, above bool, maxH float32, area wui.Rect) wui.Rect {
+func edComplDoc(editorFont func() wui.Font, c *wui.Context, in app.CompletionInfo, list wui.Rect, above bool, maxH float32, area wui.Rect) wui.Rect {
 	if in.Detail == "" && in.Doc == "" && !in.Deprecated {
 		return wui.Rect{}
 	}
@@ -145,7 +145,7 @@ func edComplDoc(a *app.App, c *wui.Context, in app.CompletionInfo, list wui.Rect
 		x, w, stacked = list.X, list.W, true
 	}
 	t := c.Theme()
-	font := a.EditorFont()
+	font := editorFont()
 	switch {
 	case stacked && above:
 		maxH = min(maxH, list.Y-edComplGap-2)

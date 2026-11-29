@@ -49,8 +49,8 @@ func sigDocs(c *wui.Context, in app.SignatureInfo) {
 }
 
 // sigSpans 把签名拆成三段：参数前、正在填的参数、参数后（没有正在填的参数时整段一样）。
-func sigSpans(a *app.App, t *wui.Theme, in app.SignatureInfo) []wui.Span {
-	font := a.EditorFont()
+func sigSpans(editorFont func() wui.Font, t *wui.Theme, in app.SignatureInfo) []wui.Span {
+	font := editorFont()
 	plain := func(s string) wui.Span { return wui.Span{Text: s, Font: font.Family, Size: font.Size, Color: t.Text} }
 	if in.ParamStart < 0 || in.ParamEnd > len(in.Label) || in.ParamStart >= in.ParamEnd {
 		return []wui.Span{plain(in.Label)}
@@ -69,7 +69,7 @@ func sigSpans(a *app.App, t *wui.Theme, in app.SignatureInfo) []wui.Span {
 
 // edSigCard 画 ged 上的签名帮助。open 是 "(" 那个字的框（卡片的左边对着它），area 是编辑器那一行的大小，
 // avoid 是补全列表（和它的文档）盖住的那块（没开为空），都相对编辑器那一行。
-func edSigCard(a *app.App, c *wui.Context, d *docs.Doc, in app.SignatureInfo, open wui.Rect, area wui.Rect, avoid wui.Rect) {
+func edSigCard(win *winState, editorFont func() wui.Font, c *wui.Context, d *docs.Doc, in app.SignatureInfo, open wui.Rect, area wui.Rect, avoid wui.Rect) {
 	t := c.Theme()
 	cp := d.Buf.Pos(d.Caret())
 	line, ok := viewOf(d).ed.CharBox(cp.Line, cp.Col)
@@ -93,8 +93,8 @@ func edSigCard(a *app.App, c *wui.Context, d *docs.Doc, in app.SignatureInfo, op
 	prev := card.Bounds() // 上一帧的大小：决定放哪边、往左挪多少
 	h := prev.H
 	if h > 0 {
-		winOf(a).sigH = h
-	} else if h = winOf(a).sigH; h <= 0 {
+		win.sigH = h
+	} else if h = win.sigH; h <= 0 {
 		h = 3 * line.H
 	}
 	fitAbove, fitBelow := top-h-2 >= 0, bottom+2+h <= area.H
@@ -113,7 +113,7 @@ func edSigCard(a *app.App, c *wui.Context, d *docs.Doc, in app.SignatureInfo, op
 	n := sigCount(in)
 	card.Children(func() {
 		wui.Row(c).Gap(8).AlignItems(wui.Start).Children(func() {
-			wui.RichText(c, sigSpans(a, t, in)...).Shrink(1).MinWidth(0)
+			wui.RichText(c, sigSpans(editorFont, t, in)...).Shrink(1).MinWidth(0)
 			if n != "" {
 				wui.Text(c, n).FontSize(t.FontSize - 1).TextColor(t.TextMuted).SingleLine().Shrink(0)
 			}

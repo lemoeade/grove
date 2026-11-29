@@ -9,6 +9,7 @@ import (
 
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 )
 
 // TestScreenshotSettingsPages 是设置窗口每一页的截图（WORKBENCH_SHOT=目录 时才跑），窗口高一点好看全一页：
@@ -36,7 +37,7 @@ func TestScreenshotSettingsPages(t *testing.T) {
 	for p := range keysPage {
 		shot("settings-page-"+strconv.Itoa(p)+".png", p)
 	}
-	a.W.Shared.Settings.Backdrop = "vibrancy"
+	uitest.Settings(a).Backdrop = "vibrancy"
 	shot("settings-page-0-vibrancy.png", 0)
 }
 

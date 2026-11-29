@@ -35,7 +35,7 @@ func statusBar(a *app.App, c *wui.Context) {
 		r := a.Current()
 		wui.Row(c).Gap(12).AlignItems(wui.Center).Grow(1).MinWidth(0).Children(func() {
 			if b := a.Ws.Net.Batch; b != nil {
-				batchStatus(a, c, b)
+				batchStatus(a.StopBatch, c, b)
 			}
 			if r == nil {
 				wui.Text(c, i18n.T("没有仓库")).FontSize(10.5).TextColor(muted).SingleLine()
@@ -61,7 +61,7 @@ func statusBar(a *app.App, c *wui.Context) {
 					a.ShowSidebar(workspace.ModeGit)
 				}
 			}
-			problemStatus(a, c) // 检查报的问题（所有仓库一起）
+			problemStatus(a.Exec, a.ProblemList, c) // 检查报的问题（所有仓库一起）
 			state := ""
 			switch {
 			case r.Ops.Busy != "":
@@ -113,7 +113,7 @@ func zoomStatus(a *app.App, c *wui.Context) {
 	if x.Hovered() {
 		x.TextColor(t.Text)
 	}
-	menuButton(a, c, x, menuOwner{"zoom", ""}, func(m menu) {
+	menuButton(wsOf(a), c, x, menuOwner{"zoom", ""}, func(m menu) {
 		z := a.W.Shared.Settings.ZoomPercent() // 每帧重建：按现在的
 		for _, s := range workspace.ZoomSteps {
 			if m.Item(fmt.Sprintf("%d%%", s)).Checked(s == z).Chosen() {

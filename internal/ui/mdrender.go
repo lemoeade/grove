@@ -6,7 +6,6 @@ import (
 	wui "github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown/parser"
 
-	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/gmd"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/render"
@@ -18,8 +17,8 @@ import (
 
 // mdRender 给 o 挂上（或摘掉）钩子，返回行内公式的代数（预览拿它当 key：有了新的行内结果，段落重排）。
 // 渲染器没有（设置里关了、测试里没给）时摘掉，$…$ 也不认（照旧是字）。
-func mdRender(a *app.App, c *wui.Context, o *gmd.Options) uint64 {
-	r := a.Renderer()
+func mdRender(renderer func() *render.Renderer, zoomFactor func() float32, c *wui.Context, o *gmd.Options) uint64 {
+	r := renderer()
 	if r == nil {
 		o.Code, o.Math, o.InlineMath, o.Extensions = nil, nil, nil, 0
 		return 0
@@ -27,7 +26,7 @@ func mdRender(a *app.App, c *wui.Context, o *gmd.Options) uint64 {
 	t := c.Theme()
 	dark, color, pal := t.Dark, hexColor(t.Text), mdPalette(t)
 	// 一个 DIP 几个像素：显示器的（画的时候记下的 Painter.Scale，还没画过当 Retina）乘界面缩放（Painter.Scale 不含它）
-	zoom := a.ZoomFactor()
+	zoom := zoomFactor()
 	scale := r.Scale(2) * zoom
 	size := t.FontSize
 	if size == 0 {

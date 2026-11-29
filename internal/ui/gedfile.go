@@ -15,6 +15,7 @@ import (
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/text"
 	"github.com/lemoeade/grove/internal/uikit"
+	"github.com/lemoeade/grove/internal/workspace"
 )
 
 // 文件标签的编辑器用 Grove 自己画的单栏编辑器（ged.NewEditor）：排字、画、光标、编辑、查找、折叠、换行、粘性滚动
@@ -27,8 +28,8 @@ import (
 // 补全列表、悬停提示是这里画的（ged 不认 App），跳到定义走 App。
 
 // stickyOn：d 的编辑器要不要粘性滚动——设置开着、是文件标签、读好了、不是大文件和十六进制（Outline 再看语言和大小）。
-func stickyOn(a *app.App, d *docs.Doc) bool {
-	return !a.W.Shared.Settings.NoStickyScroll && d.Kind == docs.File && d.Buf != nil && !d.Big && !d.Hex
+func stickyOn(set *workspace.Settings, d *docs.Doc) bool {
+	return !set.NoStickyScroll && d.Kind == docs.File && d.Buf != nil && !d.Big && !d.Hex
 }
 
 // edWritable 是这个标签能改：编辑器没设只读（历史版本、锁着的、大文件），内容也写得回（编码、本地历史那一份）。
@@ -92,7 +93,7 @@ func gedFile(a *app.App, c *wui.Context, d *docs.Doc, keys func(wui.InputEvent) 
 	g.SetBuffer(d.Buf, d.Buf.Language())
 	edPull(d)
 	t := c.Theme()
-	s := gedEditorStyle(a, t)
+	s := gedEditorStyle(a.EditorFont, t)
 	s.Label = d.EditLabel() // “编辑 a.go”，和 mygo 的编辑器一样
 	s.Buf = d.Buf
 	s.ReadOnly = !edWritable(d)
@@ -107,7 +108,7 @@ func gedFile(a *app.App, c *wui.Context, d *docs.Doc, keys func(wui.InputEvent) 
 		s.NoGutter, s.Minimap, s.Guides = true, false, false
 	}
 	s.NoWordOccur = d.Hex || d.Kind == docs.SearchDoc // 搜索编辑器的底色是搜到的那几处；十六进制没有词
-	if stickyOn(a, d) {
+	if stickyOn(a.W.Settings(), d) {
 		s.Sticky = func(_ int, rowLine func(k int) int, n int) []int {
 			tree, wait := d.StickyOutline(c.Now())
 			if wait > 0 {
@@ -197,12 +198,12 @@ func gedFile(a *app.App, c *wui.Context, d *docs.Doc, keys func(wui.InputEvent) 
 		if typed {
 			typed = false
 			if pop.Compl == nil {
-				edComplete(a, d, false)
+				edComplete(a.Complete, d, false)
 			}
 		}
 		if trig {
 			trig = false
-			edComplete(a, d, false)
+			edComplete(a.Complete, d, false)
 		}
 	}
 	s.Fallback = func(cmd text.Command) bool { return edFallback(a, d, cmd) }
@@ -212,7 +213,7 @@ func gedFile(a *app.App, c *wui.Context, d *docs.Doc, keys func(wui.InputEvent) 
 			return
 		}
 		viewOf(d).edOut = false
-		edHover(a, d, d.Buf.Offset(text.Pos{Line: line, Col: off}))
+		edHover(a.W.Settings(), a.HoverAt, a.LSPHover, d, d.Buf.Offset(text.Pos{Line: line, Col: off}))
 	}
 	s.Changes = edChanges(d)
 	if len(s.Changes) > 0 {
@@ -233,7 +234,7 @@ func gedFile(a *app.App, c *wui.Context, d *docs.Doc, keys func(wui.InputEvent) 
 		s.Definition = func(line, off int) { a.OpenSearchHit(d, d.Offset(line, off)) }
 	}
 	owner := menuOwner{"gedfile", d.Where()}
-	s.Menu = menuPointer(a, c, g.Bounds(), owner, func(m menu) { gedFileMenu(a, m, d) })
+	s.Menu = menuPointer(wsOf(a), c, g.Bounds(), owner, func(m menu) { gedFileMenu(a, m, d) })
 
 	blame := app.BlameOf(d).Show && a.CanBlame(d) // 开着 blame：编辑器左边留出装订线的宽，再在左边叠一列（blameColumn，按 LineTop 对齐）
 	if blame {
@@ -269,9 +270,9 @@ func gedFile(a *app.App, c *wui.Context, d *docs.Doc, keys func(wui.InputEvent) 
 }
 
 // gedEditorStyle 是文件编辑器的样子：编辑器的颜色和字（不是 Diff 的小半号）。
-func gedEditorStyle(a *app.App, t *wui.Theme) ged.Style {
+func gedEditorStyle(editorFont func() wui.Font, t *wui.Theme) ged.Style {
 	ct := fullCodeTheme(t)
-	s := gedStyleBase(t, ct, a.EditorFont())
+	s := gedStyleBase(t, ct, editorFont())
 	s.PlainNumbers = vscode()
 	s.Brackets = bracketColors(t)
 	s.Minimap = vscode() // 小地图：VS Code 默认开着
@@ -298,7 +299,7 @@ func edFallback(a *app.App, d *docs.Doc, cmd text.Command) bool {
 		a.OpenPalette(":")
 		return true
 	case text.ShowCompletions:
-		edComplete(a, d, true)
+		edComplete(a.Complete, d, true)
 		return true
 	case text.GoToDefinition:
 		if app.CanGoToDefinition(d) {
@@ -308,7 +309,7 @@ func edFallback(a *app.App, d *docs.Doc, cmd text.Command) bool {
 	case text.ShowHover:
 		if app.CanGoToDefinition(d) {
 			viewOf(d).edOut = false
-			edHover(a, d, d.Caret())
+			edHover(a.W.Settings(), a.HoverAt, a.LSPHover, d, d.Caret())
 		}
 		return true
 	case text.RevertHunk:
@@ -319,29 +320,29 @@ func edFallback(a *app.App, d *docs.Doc, cmd text.Command) bool {
 
 // edHover 给 off 处的名字开悬停提示（没有声明的关掉）。
 // 语言服务器开着时先给按名字找的，它的回复到了（还是这个词、内容没变、指针还在编辑器里、提示没被换掉）再原地换成它的。
-func edHover(a *app.App, d *docs.Doc, off int) {
+func edHover(set *workspace.Settings, hoverAt func(d *docs.Doc, off int) *app.Hover, lspHover func(d *docs.Doc, off int, then func(*app.Hover)) *app.Hover, d *docs.Doc, off int) {
 	pop := app.PopupsOf(d)
 	if pop.Tip != nil && pop.Tip.Keyboard {
 		return // 签名帮助开着：悬停不换掉它
 	}
 	var h *app.Hover
-	if !a.W.Shared.Settings.NoHoverDef && app.CanGoToDefinition(d) {
-		h = a.HoverAt(d, off)
+	if !set.NoHoverDef && app.CanGoToDefinition(d) {
+		h = hoverAt(d, off)
 		var tip *docs.Tip
-		if lh := a.LSPHover(d, off, func(lh *app.Hover) {
+		if lh := lspHover(d, off, func(lh *app.Hover) {
 			if !viewOf(d).edOut && pop.Tip == tip {
-				edShowHover(a, d, off, lh)
+				edShowHover(d, off, lh)
 			}
 		}); lh != nil {
 			h = lh
 		}
 		defer func() { tip = pop.Tip }()
 	}
-	edShowHover(a, d, off, h)
+	edShowHover(d, off, h)
 }
 
 // edShowHover 显示 off 处的悬停提示：盖住它的诊断，再是 h（名字的声明和注释）；两样都没有就收起。
-func edShowHover(a *app.App, d *docs.Doc, off int, h *app.Hover) {
+func edShowHover(d *docs.Doc, off int, h *app.Hover) {
 	pop := app.PopupsOf(d)
 	if pop.Tip != nil && pop.Tip.Keyboard {
 		return
@@ -475,7 +476,7 @@ func edPeekCard(a *app.App, c *wui.Context, d *docs.Doc, row wui.Element, left f
 }
 
 // edComplete 在光标处要补全（敲字时 explicit 是 false，⌃Space 是 true）：词、片段由 App 给（a.Complete → d.ShowCompletions）。
-func edComplete(a *app.App, d *docs.Doc, explicit bool) {
+func edComplete(complete func(d *docs.Doc, req text.CompletionRequest), d *docs.Doc, explicit bool) {
 	if d.Kind != docs.File || !edWritable(d) || len(d.Selections()) > 1 {
 		return
 	}
@@ -490,7 +491,7 @@ func edComplete(a *app.App, d *docs.Doc, explicit bool) {
 		}
 		start -= n
 	}
-	a.Complete(d, text.CompletionRequest{Offset: cur, Prefix: line[start:p.Col], Version: d.Buf.Version(), Explicit: explicit})
+	complete(d, text.CompletionRequest{Offset: cur, Prefix: line[start:p.Col], Version: d.Buf.Version(), Explicit: explicit})
 }
 
 func isWordRune(r rune) bool { return r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r) }
@@ -601,7 +602,7 @@ func edCompletionList(a *app.App, c *wui.Context, d *docs.Doc, list []text.Compl
 		w = min(w, area.W)
 		left = max(0, min(left, area.W-w))
 	}
-	infos, rich := edComplInfos(a, d, list)
+	infos, rich := edComplInfos(a.CompletionInfo, a.LSPCompletions, d, list)
 	first := min(max(0, cl.Sel-n+1), len(list)-n)
 	frostFill(c, wui.Column(c.Key("edcompl")).Absolute().Left(left).Top(y).Width(w).Padding(3).Radius(ctlRadius), widgetBg(t)).
 		Border(1, t.Border).Shadow(shadowFloat()).Children(func() {
@@ -617,7 +618,7 @@ func edCompletionList(a *app.App, c *wui.Context, d *docs.Doc, list []text.Compl
 			r.Children(func() {
 				if rich {
 					in, srv := infos[i]
-					edComplRichRow(a, c, it, in, srv)
+					edComplRichRow(a.EditorFont, c, it, in, srv)
 					return
 				}
 				wui.Text(c, completionMark(it.Kind)).Font(font.Family).FontSize(t.FontSize - 2).TextColor(t.TextMuted).
@@ -635,7 +636,7 @@ func edCompletionList(a *app.App, c *wui.Context, d *docs.Doc, list []text.Compl
 	lr := wui.Rect{X: left, Y: y, W: w, H: h}
 	out := lr
 	if in, ok := infos[cl.Sel]; ok && rich {
-		if dr := edComplDoc(a, c, in, lr, above, float32(edCompletionRows)*rowH+6, area); dr.W > 0 {
+		if dr := edComplDoc(a.EditorFont, c, in, lr, above, float32(edCompletionRows)*rowH+6, area); dr.W > 0 {
 			out = unionRect(lr, dr)
 		}
 	}
@@ -675,7 +676,7 @@ func edTipCard(a *app.App, c *wui.Context, d *docs.Doc, row wui.Element, compl w
 	}
 	if tip.Keyboard {
 		if in, ok := a.SignatureInfo(d); ok {
-			edSigCard(a, c, d, in, box, row.Bounds(), compl)
+			edSigCard(winOf(a), a.EditorFont, c, d, in, box, row.Bounds(), compl)
 			return
 		}
 	}
@@ -690,7 +691,7 @@ func edTipCard(a *app.App, c *wui.Context, d *docs.Doc, row wui.Element, compl w
 		if tip.Code != "" {
 			wui.Text(c, tip.Code).Font(a.EditorFont().Family).FontSize(a.EditorFont().Size).TextColor(t.Text).Shrink(1)
 		}
-		tipBody(a, c, d, tip.Body)
+		tipBody(a.GoToDefinition, a.OpenHoverSite, c, d, tip.Body)
 	})
 	if viewOf(d).edOut && !card.Hovered() && !tip.Keyboard { // 签名帮助跟着光标，不跟着指针
 		pop.CloseTip()
@@ -748,7 +749,7 @@ func gedFileMenu(a *app.App, m menu, d *docs.Doc) {
 		}
 		return it
 	}
-	mergeMenu(a, m, d)
+	mergeMenu(a.ConflictAtCursor, a.GoToConflict, a.ResolveConflict, m, d)
 	if app.CanGoToDefinition(d) {
 		if edKey(m.Item(i18n.T("跳到定义")), text.GoToDefinition).Chosen() {
 			a.GoToDefinition(d, d.Caret())
@@ -764,7 +765,7 @@ func gedFileMenu(a *app.App, m menu, d *docs.Doc) {
 		if edKey(all, text.SelectAllMatches).Chosen() {
 			d.Run(text.SelectAllMatches)
 		}
-		formatItem(a, m, d)
+		formatItem(a.CurrentDoc, a.Format, m, d)
 		m.Separator()
 	}
 	if m.Item(i18n.T("剪切")).Shortcut(wui.Super, wui.KeyX).Disabled(!g.HasSelection() || !edWritable(d)).Chosen() {

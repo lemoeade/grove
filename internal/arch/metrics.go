@@ -51,6 +51,7 @@ var Metrics = []Metric{
 	{"pkg-vars-written/ui", "ui 里（连同包内测试）在 init 以外被写的包级变量", pkgVarsWritten("internal/ui")},
 	{"ui/app-param-funcs", "internal/ui 里参数有 *app.App 的函数和方法", uiAppParamFuncs},
 	{"ui/state-writes", "internal/ui 写 app 包里声明的字段（赋值、++/--、取地址；链上任一段都算；ARCH_DEBUG=1 列出）", uiStateWrites(appPath)},
+	{"ui/settings-writes", "internal/ui 写 workspace 包里声明的字段（设置、布局；画的函数拿 *workspace.Settings / *workspace.Panels 以后靠它看着：改设置走 SettingsInput 绑定或有名字的方法）", uiStateWrites(Module + "/internal/workspace")},
 	{"ui/docs-writes", "internal/ui 写 docs 包里声明的字段（同上；Tab 的视图附件和 St 在 5b / 4 里搬走或删掉）", uiStateWrites(Module + "/internal/docs")},
 	{"docs/payload-files", "app / ui / docs 里碰几种标签各自内容（Doc 的 Replace、Search、Compare、Side、TermText、Rebase 字段或它们的类型）的文件数：只该是开它的模块和画它的界面", payloadFiles},
 	{"app/big-structs", "App、Window、Workspace、Repo 和它们直接挂着的 app 包结构体（模块状态、分组）里字段超过 25 个的个数（ARCH_DEBUG=1 列出）", bigStructs},

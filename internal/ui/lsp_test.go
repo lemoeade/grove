@@ -53,7 +53,7 @@ func lspOn(t *testing.T, a *app.App, names ...string) {
 	for _, n := range names {
 		m[n] = workspace.LangServer{On: true}
 	}
-	a.W.Shared.Settings.LangServers = m
+	uitest.Settings(a).LangServers = m
 	a.SettingsChanged()
 	t.Cleanup(func() { a.LSPManager().StopAll(time.Second) })
 }
@@ -355,12 +355,12 @@ func TestLSPSettingsPage(t *testing.T) {
 	mustClick(t, st, i18n.Tf("%s 的命令", langserver.Gopls))
 	st.Type("gopls -rpc.trace")
 	st.Frame()
-	if c := a.W.Shared.Settings.LangServers[langserver.Gopls].Cmd; c != "" {
+	if c := uitest.Settings(a).LangServers[langserver.Gopls].Cmd; c != "" {
 		t.Fatalf("打字中间就存了命令 %q", c)
 	}
 	st.Key(0, wui.KeyEnter)
 	st.Frame()
-	if c := a.W.Shared.Settings.LangServers[langserver.Gopls]; c.Cmd != "gopls -rpc.trace" || !c.On {
+	if c := uitest.Settings(a).LangServers[langserver.Gopls]; c.Cmd != "gopls -rpc.trace" || !c.On {
 		t.Fatalf("回车后的设置 %+v", c)
 	}
 	a.OpenFile(ra, "a.go", true) // 看得见的标签按新命令重新登记
@@ -384,7 +384,7 @@ func TestLSPSettingsPage(t *testing.T) {
 	// 空闲时长（先收起 TypeScript：它的说明长，展开着会把这一项挤出窗口）
 	mustClick(t, st, i18n.Tf("收起 %s", langserver.TSServer))
 	mustClick(t, st, i18n.Tf("%s 加大", i18n.T(lspIdleLabel)))
-	if n := a.W.Shared.Settings.LSPIdle; n != 11 {
+	if n := uitest.Settings(a).LSPIdle; n != 11 {
 		t.Errorf("默认 10 分钟加一档是 %d", n)
 	}
 

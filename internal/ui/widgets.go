@@ -8,6 +8,7 @@ import (
 	"github.com/lemoeade/grove/internal/fonts"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/uikit"
+	"github.com/lemoeade/grove/internal/workspace"
 )
 
 // 这个文件是各区域共用的小部件：图标按钮、开关按钮、胶囊、状态字母、居中的提示。
@@ -479,8 +480,8 @@ func windowBg(t *wui.Theme) wui.Color {
 }
 
 // softBackdrop 是这一帧窗口底要不要画柔和底的色斑：设置里是柔和（默认）、窗口没有材质。
-func softBackdrop(a *app.App, c *wui.Context) bool {
-	return !c.Vibrancy() && a.W.Shared.Settings.Backdrop == "" && !vscode()
+func softBackdrop(set *workspace.Settings, c *wui.Context) bool {
+	return !c.Vibrancy() && set.Backdrop == "" && !vscode()
 }
 
 // blob 是柔和底上的一团颜色：中心在窗口宽高的比例 (x, y)，大小 w×h pt 固定，颜色带着浓淡。
@@ -542,8 +543,8 @@ func blobColor(t *wui.Theme, b blob) wui.Color {
 }
 
 // underBackdrop 给盖在窗口底上的不透明元素（Git 栏贴在顶上的段头）画上同一片色斑，接得上、没有一条平带。
-func underBackdrop(a *app.App, c *wui.Context, el wui.Element) {
-	if !softBackdrop(a, c) {
+func underBackdrop(set *workspace.Settings, c *wui.Context, el wui.Element) {
+	if !softBackdrop(set, c) {
 		return
 	}
 	t := c.Theme()
@@ -559,9 +560,9 @@ func underBackdrop(a *app.App, c *wui.Context, el wui.Element) {
 // 滚动（issue #58）：列表 TrackScroll 一份 uikit.SideScroll。触控板（precise）的照旧交给 mygo；鼠标滚轮的由 sideWheel 接：
 // 一格走一个行高（mygo 一行是 40，等于 1.67 个树行，加速后一次好几行，缓动又前重后轻，一顿一顿的），往累计的目标滑。
 // 列表自己还要接别的输入的（文件树的 menuPress）把 sideWheel 串在自己的 HandleInput 里。
-func sideList(a *app.App, c *wui.Context, st *wui.ListState, n int, rows func(wui.ListRow)) wui.Element {
-	l := newListLook(a, c, sideRowRadius())
-	s := sideScroll(a, st)
+func sideList(set *workspace.Settings, ws *wsView, c *wui.Context, st *wui.ListState, n int, rows func(wui.ListRow)) wui.Element {
+	l := newListLook(set, c, sideRowRadius())
+	s := sideScroll(ws, st)
 	if s.Step(c.Now()) {
 		c.AnimationFrame()
 	}
@@ -570,19 +571,19 @@ func sideList(a *app.App, c *wui.Context, st *wui.ListState, n int, rows func(wu
 		list = wui.List(c, st, n).Grow(1).MinHeight(0).PaddingX(sidePadX()).PaddingY(2).TrackScroll(&s.S).Rows(l.rows(rows))
 	})
 	list.Draw(func(*wui.Painter, wui.Rect) { s.Drawn = s.S.Y }) // 画的时候的偏移（布局夹过、列表自己挪过的）
-	list.HandleInput(func(ev wui.InputEvent) bool { return sideWheel(a, c, st, ev) })
+	list.HandleInput(func(ev wui.InputEvent) bool { return sideWheel(ws, c, st, ev) })
 	return list
 }
 
 // sideScroll 是列表 st 的滚动状态（没有就建一份）。
-func sideScroll(a *app.App, st *wui.ListState) *uikit.SideScroll {
-	if wsOf(a).sideScrolls == nil {
-		wsOf(a).sideScrolls = map[*wui.ListState]*uikit.SideScroll{}
+func sideScroll(ws *wsView, st *wui.ListState) *uikit.SideScroll {
+	if ws.sideScrolls == nil {
+		ws.sideScrolls = map[*wui.ListState]*uikit.SideScroll{}
 	}
-	s := wsOf(a).sideScrolls[st]
+	s := ws.sideScrolls[st]
 	if s == nil {
 		s = &uikit.SideScroll{}
-		wsOf(a).sideScrolls[st] = s
+		ws.sideScrolls[st] = s
 	}
 	return s
 }
@@ -590,12 +591,12 @@ func sideScroll(a *app.App, st *wui.ListState) *uikit.SideScroll {
 // sideWheel 接侧栏列表 st 上的鼠标滚轮（不是 precise 的；带 ⇧ 横着滚、带 ⌃ 的不接）：一格一个行高，加速的照走、
 // 一次最多 6 行，约 160 ms 滑到累计的目标，连续几格接成一段，到头夹住，反向立刻转向（uikit.SideScroll）。
 // 系统"减弱动态效果"时直接到位。
-func sideWheel(a *app.App, c *wui.Context, st *wui.ListState, ev wui.InputEvent) bool {
+func sideWheel(ws *wsView, c *wui.Context, st *wui.ListState, ev wui.InputEvent) bool {
 	if ev.Kind != wui.InputScroll || ev.Precise || ev.Mods&(wui.Shift|wui.Ctrl) != 0 || ev.DY == 0 {
 		return false
 	}
-	s := sideScroll(a, st)
-	rowH := wsOf(a).treeRowH
+	s := sideScroll(ws, st)
+	rowH := ws.treeRowH
 	if rowH <= 0 {
 		rowH = treeRowH()
 	}
@@ -607,8 +608,8 @@ func sideWheel(a *app.App, c *wui.Context, st *wui.ListState, ev wui.InputEvent)
 }
 
 // sideShift 是列表 st 的行这一帧比上一帧画的时候往下挪了多少（滚上去为负）：上一帧记的 Bounds 加上它就是这一帧的位置。
-func sideShift(a *app.App, st *wui.ListState) float32 {
-	s := sideScroll(a, st)
+func sideShift(ws *wsView, st *wui.ListState) float32 {
+	s := sideScroll(ws, st)
 	return s.Drawn - s.S.Y
 }
 

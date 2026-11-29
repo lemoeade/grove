@@ -46,7 +46,7 @@ func TestScreenshotLSPWrite(t *testing.T) {
 func shotLSPWrite(t *testing.T, dir, lang string, dark bool) {
 	a, tt, wait, d, _, _ := refactorUI(t)
 	if lang == "en" {
-		a.W.Shared.Settings.Lang = "en"
+		uitest.Settings(a).Lang = "en"
 	}
 	a.ApplySettings()
 	tt.SetLocale(i18n.Locale())

@@ -54,14 +54,14 @@ const (
 
 // settingsNavRow 是设置侧栏的一行：图标和分组名，选中的照“选中行用淡底”画（淡底是强调色淡淡的一层，实心是强调色的块），
 // 悬停一层淡灰。是按钮（Tab 能按到，读屏念名字）；返回这一帧点没点。
-func settingsNavRow(a *app.App, c *wui.Context, ic *wui.SVG, name string, sel bool) bool {
+func settingsNavRow(set *workspace.Settings, c *wui.Context, ic *wui.SVG, name string, sel bool) bool {
 	t := c.Theme()
 	b := wui.ButtonBase(c).Label(name).Height(settingsNavRowH).Padding(0, 8).Gap(8).AlignItems(wui.Center).Justify(wui.Start).Radius(rowRadius).
 		Cursor(wui.CursorPointer)
 	fg, ifg := t.Text, t.TextMuted
 	f := softFills(t)
 	switch {
-	case sel && onAccent(a, true):
+	case sel && onAccent(set, true):
 		b.Background(t.Accent)
 		fg, ifg = t.AccentText, t.AccentText
 	case sel:
@@ -104,7 +104,7 @@ func SettingsView(a *app.App) func(c *wui.Context) {
 			settingsWant = ""
 		}
 		t := c.Theme()
-		applyAccent(a, t)
+		applyAccent(a.W.Settings(), t)
 		c.SetZoom(a.ZoomFactor())
 		c.Root().Background(t.Background)
 		s := a.SettingsInput()
@@ -265,21 +265,21 @@ func SettingsView(a *app.App) func(c *wui.Context) {
 					s.HistoryDays, _ = strconv.Atoi(days)
 					done()
 				}, func(v string) string { return i18n.Tf("%s 天", v) }).Disabled(s.NoLocalHistory)
-				localUsageLine(a, c)
+				localUsageLine(a.W.Hooks(), a.LocalHistDir, a.LocalUsage, c)
 			}},
 			{2, "保存时格式化", "保存时先跑这种语言的格式化命令再存；失败了照样存，提示一次", func(c *wui.Context, l, d string) {
 				toggle(c, l, formatOnSaveDesc(), &s.FormatOnSave, done)
 			}},
 			// 格式化表算一项（名字不画：每行是语言名），说明是这一页底下那段
 			{2, "格式化命令", formatterFoot, func(c *wui.Context, _, _ string) {
-				formatterTable(a, s).draw(c, done)
+				formatterTable(a.ExtraFormatterLangs, s).draw(c, done)
 			}},
 			// 检查：画在格式化那段说明后面另起的一组（afterFoot）
 			{2, "保存时检查", "保存后跑这种语言的检查命令，问题标进编辑器（波浪线）、列进底栏的问题面板；没装、失败提示一次", func(c *wui.Context, l, d string) {
 				toggle(c, l, d, &s.LintOnSave, done)
 			}},
 			{2, "检查命令", lintFoot, func(c *wui.Context, _, _ string) {
-				linterTable(a, s).draw(c, done)
+				linterTable(a.ExtraLinterLangs, s).draw(c, done)
 			}},
 			{3, "文件树跟随当前文件", "换了标签，文件树展开到那个文件、选中它（不抢焦点）；关着时用文件树头上的“定位当前文件”", func(c *wui.Context, l, d string) {
 				follow := !s.TreeNoFollow
@@ -393,7 +393,7 @@ func SettingsView(a *app.App) func(c *wui.Context) {
 			{5, "作者名字", "名字和邮箱都填了才用，否则用 git 自己的配置", func(c *wui.Context, l, d string) { textSetting(c, l, d, &s.AuthorName, done) }},
 			{5, "作者邮箱", "", func(c *wui.Context, l, d string) { textSetting(c, l, d, &s.AuthorEmail, done) }},
 			{5, "网页风格", webHostsDesc, func(c *wui.Context, _, _ string) {
-				webHostsField(a, c, s, done)
+				webHostsField(a.Current, c, s, done)
 			}},
 			{6, "片段目录", snippetDirDesc, func(c *wui.Context, l, d string) { snippetDirField(a, c, l, d) }},
 			{7, "界面语言", "", func(c *wui.Context, l, d string) { langField(c, l, d, s, done) }},
@@ -404,7 +404,7 @@ func SettingsView(a *app.App) func(c *wui.Context) {
 				updateToggle(a.W.Proc.Updates, c, l, d, func(u *app.UpdateHooks) func() bool { return u.AutoDownload }, func(u *app.UpdateHooks) func(bool) { return u.SetAutoDownload },
 					func(u *app.UpdateHooks) bool { return u.AutoCheck != nil && u.AutoCheck() })
 			}},
-			{9, "版本", "", func(c *wui.Context, l, _ string) { updateStatusField(a, c, l) }},
+			{9, "版本", "", func(c *wui.Context, l, _ string) { updateStatusField(a.W.Proc, a.W.Update, a.CheckUpdates, c, l) }},
 		}
 		rows = append(rows, lspSettingRows(a, s, done)...) // 语言服务器页（lspsettings.go）
 		q := strings.ToLower(strings.TrimSpace(query))
@@ -437,7 +437,7 @@ func SettingsView(a *app.App) func(c *wui.Context) {
 				nav := wui.Column(c).Gap(2).Label(i18n.T("设置分组"))
 				nav.Children(func() {
 					for i := range settingsPages {
-						if settingsNavRow(a, c.Key(i), settingsPageIcons[i], pages[i], q == "" && page == i) {
+						if settingsNavRow(a.W.Settings(), c.Key(i), settingsPageIcons[i], pages[i], q == "" && page == i) {
 							page, query = i, ""
 						}
 					}
@@ -481,7 +481,7 @@ func SettingsView(a *app.App) func(c *wui.Context) {
 						case 4:
 							foot(i18n.T("Shell、回滚大小、光标闪烁、⌥ 作为 Meta 键和后台运行新开的终端才用（开着的按“重新启动终端”）；字体、配色和选中即复制马上换。"))
 						case 6:
-							snippetTables(a, c)
+							snippetTables(a.Snippets, c)
 						case lspPage:
 							foot(i18n.T(lspFoot))
 						}
@@ -489,7 +489,7 @@ func SettingsView(a *app.App) func(c *wui.Context) {
 				})
 			})
 		})
-		keyRecorder(a, c, &keys.rec)
+		keyRecorder(a.SetKeyRecording, a.SetKeybinding, c, &keys.rec)
 	}
 }
 
@@ -667,16 +667,16 @@ func withDefault(names map[string]string, def string) map[string]string {
 }
 
 // localUsageLine 是“本地历史保留”下面那行灰字：现在占多少、几个文件（后台算），和“在访达中显示”。
-func localUsageLine(a *app.App, c *wui.Context) {
+func localUsageLine(host *app.Host, localHistDir func() string, localUsage func() (bytes int64, files int, ok bool), c *wui.Context) {
 	msg := i18n.T("正在算…")
-	if b, n, ok := a.LocalUsage(); ok {
+	if b, n, ok := localUsage(); ok {
 		msg = i18n.Tn("现在 %s · %d 个文件", docs.HumanSize(b), n)
 	}
 	wui.Row(c).Gap(8).AlignItems(wui.Center).Padding(0, 14, 10, 14).Children(func() {
 		wui.Text(c, msg).FontSize(11.5).TextColor(c.Theme().TextMuted)
 		if linkButton(c, i18n.T("在访达中显示"), i18n.T("本地历史的目录")).Clicked() {
-			if d := a.LocalHistDir(); d != "" {
-				a.W.Host.InFinder(d)
+			if d := localHistDir(); d != "" {
+				host.InFinder(d)
 			}
 		}
 	})
@@ -809,7 +809,7 @@ func textSetting(c *wui.Context, label, desc string, v *string, done func()) {
 
 // webHostsField 是 Git 页的"网页风格"表：一行一台主机 → 风格（下拉五种）、"移除"；最后"添加主机"，
 // 当前仓库的主机还没列就先填它。没列的主机按名字认（git.KindOf）。
-func webHostsField(a *app.App, c *wui.Context, s *workspace.Settings, done func()) {
+func webHostsField(current func() *app.Repo, c *wui.Context, s *workspace.Settings, done func()) {
 	drop := -1
 	for i := range s.WebHosts {
 		h := &s.WebHosts[i]
@@ -852,7 +852,7 @@ func webHostsField(a *app.App, c *wui.Context, s *workspace.Settings, done func(
 	settingField(c, label, desc, func() {
 		if wui.Button(c, i18n.T("添加主机")).Clicked() {
 			host, kind := "", "gitlab"
-			if r := a.Current(); r != nil && r.Extra.Web.OK() && s.WebKindFor(r.Extra.Web.Host) == "" {
+			if r := current(); r != nil && r.Extra.Web.OK() && s.WebKindFor(r.Extra.Web.Host) == "" {
 				host, kind = r.Extra.Web.Host, string(r.Extra.Web.Kind)
 			}
 			s.WebHosts = append(s.WebHosts, workspace.WebHost{Host: host, Kind: kind})
@@ -958,15 +958,15 @@ type toolTable struct {
 }
 
 // formatterTable 是格式化表。
-func formatterTable(a *app.App, s *workspace.Settings) toolTable {
-	return toolTable{&s.Formatters, app.DefaultFormatters, app.FormatterLangs, a.ExtraFormatterLangs(),
+func formatterTable(extraFormatterLangs func() []string, s *workspace.Settings) toolTable {
+	return toolTable{&s.Formatters, app.DefaultFormatters, app.FormatterLangs, extraFormatterLangs(),
 		func(l string) string { return i18n.Tf("%s 的格式化命令", l) }, i18n.T("从标准输入读、写到标准输出的命令"),
 		func(l string) string { return i18n.Tf("从格式化表里拿掉 %s", l) }}
 }
 
 // linterTable 是检查表。
-func linterTable(a *app.App, s *workspace.Settings) toolTable {
-	return toolTable{&s.Linters, app.DefaultLinters, app.LinterLangs, a.ExtraLinterLangs(),
+func linterTable(extraLinterLangs func() []string, s *workspace.Settings) toolTable {
+	return toolTable{&s.Linters, app.DefaultLinters, app.LinterLangs, extraLinterLangs(),
 		func(l string) string { return i18n.Tf("%s 的检查命令", l) }, i18n.T("输出 路径:行:列: 信息 的命令"),
 		func(l string) string { return i18n.Tf("从检查表里拿掉 %s", l) }}
 }
@@ -1071,9 +1071,9 @@ func snippetDirField(a *app.App, c *wui.Context, label, desc string) {
 
 // snippetTables 是"片段"页底下的表：一种语言一节（所有语言的在最前），每行前缀、名字、来源（内置 / 文件名）、说明。只看不改：
 // 改在片段目录的 JSON 里。
-func snippetTables(a *app.App, c *wui.Context) {
+func snippetTables(snippets func() *snippets.Set, c *wui.Context) {
 	t := c.Theme()
-	set := a.Snippets()
+	set := snippets()
 	cols := [3]float32{96, 120, 96} // 前缀、名字、来源；说明占剩下的
 	row := func(cells [4]string, head bool) {
 		wui.Row(c).Gap(10).Padding(3, 0).AlignItems(wui.Start).BorderWidth(0, 0, 1, 0).BorderColor(t.Border).Children(func() {
@@ -1203,9 +1203,9 @@ func updateToggle(u *app.UpdateHooks, c *wui.Context, label, desc string, get fu
 
 // updateStatusField 是“更新”页的“版本”：现在的版本、上次检查、找到的新版本，和“检查更新…”（开更新窗口，
 // 最新、出错、这个构建不能自己更新都在窗口里说）。
-func updateStatusField(a *app.App, c *wui.Context, label string) {
+func updateStatusField(proc *app.Process, update func(func()), checkUpdates func(), c *wui.Context, label string) {
 	t := c.Theme()
-	u := a.W.Proc.Updates
+	u := proc.Updates
 	msg := version.App
 	switch {
 	case u == nil || u.Enabled == nil || !u.Enabled():
@@ -1219,7 +1219,7 @@ func updateStatusField(a *app.App, c *wui.Context, label string) {
 		wui.Row(c).Gap(10).AlignItems(wui.Center).Children(func() {
 			wui.Text(c, msg).FontSize(bodyFont).TextColor(t.TextMuted)
 			if wui.Button(c, i18n.T("检查更新…")).Disabled(u == nil).Tooltip(i18n.T("现在就去 GitHub 看有没有新版本")).Clicked() {
-				a.W.Update(a.CheckUpdates)
+				update(checkUpdates)
 			}
 		})
 	})

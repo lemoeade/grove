@@ -13,6 +13,7 @@ import (
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/text"
 	"github.com/lemoeade/grove/internal/textenc"
+	"github.com/lemoeade/grove/internal/workspace"
 )
 
 // 这个文件是主区（编辑器区）：编辑器组的拆分树和组之间的缝、每组的卡片和拖进来分屏的落点、标签条（标签、
@@ -88,14 +89,14 @@ func groupCard(a *app.App, c *wui.Context, g *app.Group) {
 	if want {
 		box.Focus()
 	}
-	rows := treeDropOn(a, box, g)
+	rows := treeDropOn(wsOf(a), a.OpenDropped, box, g)
 	card(c, box, func() {
 		t := c.Theme()
 		if len(ds) > 0 {
 			tabBar(a, c.Key("tabs"), g, d, rows)
 		}
 		body := wui.Column(c.Key("body")).Grow(1).MinHeight(0).AlignItems(wui.Stretch)
-		side := dropSide(a, g, body)
+		side := dropSide(a.CanDrop, a.DropDoc, g, body)
 		if rows && len(ds) == 0 { // 没有标签条：整个内容区当落点
 			side = app.SideCenter
 		}
@@ -119,11 +120,11 @@ func groupCard(a *app.App, c *wui.Context, g *app.Group) {
 
 // dropSide 是拖着的标签在这组内容区上的落点：按指针离四边多近分五块（app.DropSide），放了不动的为 SideNone；
 // 松开就搬（中间）或分屏（四边）。
-func dropSide(a *app.App, g *app.Group, body wui.Element) app.Side {
+func dropSide(canDrop func(d *docs.Doc, g *app.Group, s app.Side) bool, dropDoc func(d *docs.Doc, g *app.Group, s app.Side), g *app.Group, body wui.Element) app.Side {
 	b := body.Bounds()
 	if v, ok := wui.Drop[*docs.Doc](body); ok {
 		x, y, _ := body.PointerPosition()
-		a.DropDoc(v, g, app.DropSide(x, y, b.W, b.H))
+		dropDoc(v, g, app.DropSide(x, y, b.W, b.H))
 		return app.SideNone
 	}
 	v, _ := wui.DragOver[*docs.Doc](body)
@@ -131,7 +132,7 @@ func dropSide(a *app.App, g *app.Group, body wui.Element) app.Side {
 		return app.SideNone
 	}
 	x, y, _ := body.PointerPosition()
-	if s := app.DropSide(x, y, b.W, b.H); a.CanDrop(v, g, s) {
+	if s := app.DropSide(x, y, b.W, b.H); canDrop(v, g, s) {
 		return s
 	}
 	return app.SideNone
@@ -140,14 +141,14 @@ func dropSide(a *app.App, g *app.Group, body wui.Element) app.Side {
 // treeDropOn 让一组编辑器（标签条 + 内容区）接文件树拖来的行：松手把里面的文件在这组打开成固定标签（app.OpenDropped）。
 // 返回拖着停在上面、松手会开（里面有文件）——标签条淡淡一层强调色；只有目录时不开，拖着的行画不可放的光标。
 // 内容区自己接的是拖着的标签（dropSide），各接各的类型，互不挡。
-func treeDropOn(a *app.App, box wui.Element, g *app.Group) bool {
+func treeDropOn(ws *wsView, openDropped func(d app.TreeDrag, g *app.Group), box wui.Element, g *app.Group) bool {
 	if v, ok := wui.Drop[app.TreeDrag](box); ok {
-		a.OpenDropped(v, g)
+		openDropped(v, g)
 		return false
 	}
 	v, ok := wui.DragOver[app.TreeDrag](box)
 	if ok && !v.HasFiles() {
-		wsOf(a).treeDropNone = true
+		ws.treeDropNone = true
 	}
 	return ok && v.HasFiles()
 }
@@ -338,7 +339,7 @@ func tab(a *app.App, c *wui.Context, g *app.Group, i int, d *docs.Doc, active bo
 	}
 	// 当前标签和卡身同色、盖住卡片头底下那条线；别的标签是头上的一个圆角块，悬停才有底色
 	el := tooltip(c, panelTab(c, active).Label(i18n.Tf("标签 %s", d.Title)), d.Where())
-	ctxMenu(a, c, el, menuOwner{"tab", fmt.Sprintf("%p", d)}, func(m menu) { tabMenu(a, m, d) })
+	ctxMenu(wsOf(a), c, el, menuOwner{"tab", fmt.Sprintf("%p", d)}, func(m menu) { tabMenu(a, m, d) })
 	hover := el.Hovered()
 	if gv := wsOf(a).group(g); active && gv.tabShown != d { // 换了当前标签（点、新开的、关掉别的、后退 / 前进）：滚到看得见
 		gv.tabShown = d
@@ -367,7 +368,7 @@ func tab(a *app.App, c *wui.Context, g *app.Group, i int, d *docs.Doc, active bo
 			ds, _ := a.GroupDocs(g)
 			dropMark(c, !slices.Contains(ds, over) || slices.Index(ds, over) > i)
 		}
-		docGlyph(a, c, d, false)
+		docGlyph(a.W.Settings(), a.TabAgent, a.TermTabOf, c, d, false)
 		if r := a.RepoOf(d); r != nil && r != a.Current() {
 			wui.Text(c, r.Name+" /").FontSize(11).TextColor(t.TextMuted).SingleLine().Shrink(0).Margin(0, 0, textNudge, 0)
 		}
@@ -383,13 +384,13 @@ func tab(a *app.App, c *wui.Context, g *app.Group, i int, d *docs.Doc, active bo
 			tip := i18n.Tf("同一个文件的第 %d 份，改动是同一份", d.Copy+1)
 			tooltip(c, wui.Icon(c.Key("copy"), iconCopy).FontSize(iconInline).TextColor(t.TextMuted).Shrink(0).Margin(0, 0, textNudge, 0).Label(tip), tip)
 		}
-		tabClose(a, c, d, active, hover)
+		tabClose(a.CloseDoc, c, d, active, hover)
 	})
 }
 
 // docGlyph 是标签前面的图标：文件按名字（fileGlyph），Diff、历史版本、终端、搜索、设置、替换预览、比较、变基各有一个；
 // 打开的编辑器那一行用同一个。on 为画在实心的强调色底上。
-func docGlyph(a *app.App, c *wui.Context, d *docs.Doc, on bool) {
+func docGlyph(set *workspace.Settings, tabAgent func(tab *app.TermTab) app.AgentKind, termTabOf func(d *docs.Doc) (*app.Repo, *app.TermTab), c *wui.Context, d *docs.Doc, on bool) {
 	var ic *wui.SVG
 	switch d.Kind {
 	case docs.Diff, docs.Compare:
@@ -409,7 +410,7 @@ func docGlyph(a *app.App, c *wui.Context, d *docs.Doc, on bool) {
 	case docs.MDPreview:
 		ic = iconEye
 	default:
-		fileGlyph(a, c, d.Title, on)
+		fileGlyph(set, c, d.Title, on)
 		return
 	}
 	col := c.Theme().TextMuted
@@ -418,8 +419,8 @@ func docGlyph(a *app.App, c *wui.Context, d *docs.Doc, on bool) {
 	}
 	wui.Icon(c, ic).FontSize(iconRow).TextColor(col).Shrink(0)
 	if d.Kind == docs.Term {
-		if _, tab := a.TermTabOf(d); tab != nil {
-			agentMark(c, a.TabAgent(tab))
+		if _, tab := termTabOf(d); tab != nil {
+			agentMark(c, tabAgent(tab))
 		}
 	}
 }
@@ -440,7 +441,7 @@ func dropMark(c *wui.Context, left bool) {
 //   - 别的：空着。
 //
 // 和 VS Code 一样：有改动是 ●，鼠标移上去才变 ×。
-func tabClose(a *app.App, c *wui.Context, d *docs.Doc, active, hover bool) {
+func tabClose(closeDoc func(d *docs.Doc), c *wui.Context, d *docs.Doc, active, hover bool) {
 	t := c.Theme()
 	x := wui.Box(c.Key("x")).Size(closeSize, closeSize).AlignItems(wui.Center).Justify(wui.Center).Radius(ctlRadius).Shrink(0)
 	switch {
@@ -457,7 +458,7 @@ func tabClose(a *app.App, c *wui.Context, d *docs.Doc, active, hover bool) {
 		}
 		x.Children(func() { wui.Icon(c, iconClose).FontSize(iconRow).TextColor(fg) })
 		if x.Clicked() {
-			a.CloseDoc(d)
+			closeDoc(d)
 		}
 	}
 }
@@ -472,13 +473,13 @@ func docContent(a *app.App, c *wui.Context, d *docs.Doc, focused bool) {
 		message(c, iconAlert, d.Info, d.Where(), t.TextMuted)
 	case d.Image != nil:
 		if bm, bad := bitmapOf(d, 0, d.Image); bm != nil {
-			imageView(a, c, d, bm, focused)
+			imageView(a.CanHex, a.SetHex, a.TakeFocus, c, d, bm, focused)
 		} else {
 			message(c, iconAlert, i18n.Tf("图片解码失败：%s", bad), d.Where(), t.TextMuted)
 		}
 	case d.Buf != nil && d.Preview:
 		if d.Conflict {
-			conflictBar(a, c, d)
+			conflictBar(a.KeepMine, a.Reload, c, d)
 		}
 		if encodingReadOnly(d) {
 			encodingBar(a, c, d)
@@ -494,11 +495,11 @@ func docContent(a *app.App, c *wui.Context, d *docs.Doc, focused bool) {
 	case d.Buf != nil:
 		mdHidden(d)
 		if d.Conflict {
-			conflictBar(a, c, d)
+			conflictBar(a.KeepMine, a.Reload, c, d)
 		}
 		switch {
 		case d.Hex:
-			hexBar(a, c, d)
+			hexBar(a.CanHex, a.OpenDefault, a.SetHex, c, d)
 		case d.Big:
 			bigBar(c, d)
 		case d.NoBase:
@@ -508,13 +509,13 @@ func docContent(a *app.App, c *wui.Context, d *docs.Doc, focused bool) {
 			encodingBar(a, c, d)
 		}
 		if d.Kind == docs.TermText {
-			termTextBar(a, c, d)
+			termTextBar(a.CanRefreshTermText, a.CopyTermText, a.RefreshTermText, c, d)
 		}
 		if d.Kind == docs.SearchDoc {
-			searchDocBar(a, c, d)
+			searchDocBar(wsOf(a), a.ResearchSearchDoc, a.SetSearchLines, c, d)
 		}
 		if d.Kind == docs.SettingsDoc {
-			settingsDocBar(a, c, d)
+			settingsDocBar(a.RegenSettingsDoc, c, d)
 		}
 		blocks, flagged := a.Conflicted(d)
 		if len(blocks) > 0 || flagged {
@@ -531,7 +532,7 @@ func docContent(a *app.App, c *wui.Context, d *docs.Doc, focused bool) {
 		}
 		keys := docKeys(a, d, blocks)
 		if d.Kind == docs.SearchDoc {
-			keys = searchDocKeys(a, c, d, keys)
+			keys = searchDocKeys(a.W.Update, a.OpenSearchHit, c, d, keys)
 		}
 		ed := gedFile(a, c, d, keys)
 		if focused && a.TakeFocus(app.FocusEditor) {
@@ -549,17 +550,17 @@ func docContent(a *app.App, c *wui.Context, d *docs.Doc, focused bool) {
 }
 
 // conflictBar 在文件被别处改过、这里也改了时显示：重读丢掉这里的，或留着这里的。
-func conflictBar(a *app.App, c *wui.Context, d *docs.Doc) {
+func conflictBar(keepMine func(d *docs.Doc), reload func(d *docs.Doc), c *wui.Context, d *docs.Doc) {
 	t := c.Theme()
 	wui.Row(c).Padding(5, 10).Gap(8).AlignItems(wui.Center).Shrink(0).Background(t.Warning.Alpha(0.14)).
 		BorderWidth(0, 0, 1, 0).BorderColor(t.Border).Children(func() {
 		wui.Icon(c, iconAlert).FontSize(iconRow).TextColor(t.Warning)
 		wui.Text(c, i18n.T("这个文件在磁盘上被改过了，这里的改动还没保存")).FontSize(11.5).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
 		if linkButton(c, i18n.T("重新读取"), i18n.T("丢掉这里的改动，读磁盘上的")).Clicked() {
-			a.Reload(d)
+			reload(d)
 		}
 		if linkButton(c, i18n.T("保留我的"), i18n.T("下次保存直接覆盖磁盘上的")).Clicked() {
-			a.KeepMine(d)
+			keepMine(d)
 		}
 	})
 }
@@ -585,7 +586,7 @@ func encodingBar(a *app.App, c *wui.Context, d *docs.Doc) {
 		BorderWidth(0, 0, 1, 0).BorderColor(t.Border).Children(func() {
 		wui.Icon(c, iconAlert).FontSize(iconRow).TextColor(t.Warning)
 		wui.Text(c, msg).FontSize(11.5).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
-		menuButton(a, c, linkButton(c, i18n.T("换编码…"), i18n.T("用别的编码重新打开")), menuOwner{"reopenEnc", d.Where()}, func(m menu) { encodingChoices(a, m, d) })
+		menuButton(wsOf(a), c, linkButton(c, i18n.T("换编码…"), i18n.T("用别的编码重新打开")), menuOwner{"reopenEnc", d.Where()}, func(m menu) { encodingChoices(a.ReopenWithEncoding, m, d) })
 		if d.Convertible() && linkButton(c, i18n.T("转成 UTF-8…"), i18n.T("按 UTF-8 重写这个文件，之后可以编辑")).Clicked() {
 			a.ConvertUTF8(d)
 		}
@@ -610,25 +611,25 @@ func noBaseLine(c *wui.Context) {
 }
 
 // termTextBar 是终端输出标签上面的一条：几行、什么时候取的、只读，右边刷新（重新取那一格的内容）和复制全部。
-func termTextBar(a *app.App, c *wui.Context, d *docs.Doc) {
+func termTextBar(canRefreshTermText func(d *docs.Doc) bool, copyTermText func(d *docs.Doc), refreshTermText func(d *docs.Doc), c *wui.Context, d *docs.Doc) {
 	t := c.Theme()
 	wui.Row(c).Padding(5, 10).Gap(8).AlignItems(wui.Center).Shrink(0).Background(bannerFill(t)).
 		BorderWidth(0, 0, 1, 0).BorderColor(t.Border).Children(func() {
 		wui.Icon(c, iconTerminal).FontSize(iconRow).TextColor(t.TextMuted)
 		wui.Text(c, i18n.Tn("终端输出的快照（%d 行，%s），只读", d.Lines, d.TermText.At.Format("15:04:05"))).FontSize(11.5).TextColor(t.TextMuted).
 			SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
-		live := a.CanRefreshTermText(d)
+		live := canRefreshTermText(d)
 		tip := i18n.T("重新取这一格终端现在的内容")
 		if !live {
 			tip = i18n.T("这个终端已经关了")
 		}
-		squareButton(c, iconRefresh, i18n.T("刷新"), tip, toolSize, iconTool, !live, func() { a.RefreshTermText(d) })
-		squareButton(c, iconCopy, i18n.T("复制全部"), i18n.T("把这个标签里的全部内容复制到剪贴板"), toolSize, iconTool, false, func() { a.CopyTermText(d) })
+		squareButton(c, iconRefresh, i18n.T("刷新"), tip, toolSize, iconTool, !live, func() { refreshTermText(d) })
+		squareButton(c, iconCopy, i18n.T("复制全部"), i18n.T("把这个标签里的全部内容复制到剪贴板"), toolSize, iconTool, false, func() { copyTermText(d) })
 	})
 }
 
 // settingsDocBar 是设置文档（settings.json，app.OpenSettingsDoc）顶上的一行：⌘S 是套用设置，右边“恢复成现在的设置”。
-func settingsDocBar(a *app.App, c *wui.Context, d *docs.Doc) {
+func settingsDocBar(regenSettingsDoc func(d *docs.Doc), c *wui.Context, d *docs.Doc) {
 	t := c.Theme()
 	wui.Row(c).Padding(3, 10).Gap(8).AlignItems(wui.Center).Shrink(0).Background(bannerFill(t)).
 		BorderWidth(0, 0, 1, 0).BorderColor(t.Border).Children(func() {
@@ -637,13 +638,13 @@ func settingsDocBar(a *app.App, c *wui.Context, d *docs.Doc) {
 			"这是 state.json 里的 settings；保存即生效，不认识的键或值不对会报错不保存")).FontSize(11.5).TextColor(t.TextMuted).
 			SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
 		if linkButton(c, i18n.T("恢复成现在的设置"), i18n.T("内容换回现在的设置（这里没保存的改动先问）")).Clicked() {
-			a.RegenSettingsDoc(d)
+			regenSettingsDoc(d)
 		}
 	})
 }
 
 // searchDocBar 是搜索编辑器（app.OpenSearchEditor）顶上的一行：怎么打开一处，"上下文 N 行"菜单，重新搜索。
-func searchDocBar(a *app.App, c *wui.Context, d *docs.Doc) {
+func searchDocBar(ws *wsView, researchSearchDoc func(d *docs.Doc), setSearchLines func(d *docs.Doc, n int), c *wui.Context, d *docs.Doc) {
 	t := c.Theme()
 	running := app.SearchDocRunning(d)
 	wui.Row(c).Padding(3, 10).Gap(8).AlignItems(wui.Center).Shrink(0).Background(bannerFill(t)).
@@ -652,10 +653,10 @@ func searchDocBar(a *app.App, c *wui.Context, d *docs.Doc) {
 		wui.Text(c, i18n.T("双击、回车或 ⌘点一行，打开那个文件到那一行")).FontSize(11.5).TextColor(t.TextMuted).
 			SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
 		lines := linkButton(c, i18n.Tn("上下文 %d 行", d.Search.Lines), i18n.T("每处前后显示几行（之后开的搜索编辑器也用它）"))
-		menuButton(a, c, lines, menuOwner{"searchLines", fmt.Sprintf("%p", d)}, func(m menu) {
+		menuButton(ws, c, lines, menuOwner{"searchLines", fmt.Sprintf("%p", d)}, func(m menu) {
 			for _, n := range app.SearchContexts {
 				if m.Item(i18n.Tn("%d 行", n)).Checked(n == d.Search.Lines).Chosen() {
-					a.SetSearchLines(d, n)
+					setSearchLines(d, n)
 				}
 			}
 		})
@@ -663,20 +664,20 @@ func searchDocBar(a *app.App, c *wui.Context, d *docs.Doc) {
 			wui.Spinner(c)
 		}
 		squareButton(c, iconRefresh, i18n.T("重新搜索"), i18n.T("按这个标签的条件和范围再搜一遍，重写内容"), toolSize, iconTool, running,
-			func() { a.ResearchSearchDoc(d) })
+			func() { researchSearchDoc(d) })
 	})
 }
 
 // searchDocKeys 给搜索编辑器加上 ⏎ 和双击：打开光标那一行指向的文件（双击等编辑器先把光标放到点的地方）。
-func searchDocKeys(a *app.App, c *wui.Context, d *docs.Doc, next func(wui.InputEvent) bool) func(wui.InputEvent) bool {
+func searchDocKeys(update func(func()), openSearchHit func(d *docs.Doc, offset int), c *wui.Context, d *docs.Doc, next func(wui.InputEvent) bool) func(wui.InputEvent) bool {
 	return func(ev wui.InputEvent) bool {
 		switch {
 		case ev.Kind == wui.InputKeyDown && ev.Key == wui.KeyEnter && ev.Mods == 0:
-			a.OpenSearchHit(d, d.Caret())
+			openSearchHit(d, d.Caret())
 			c.Invalidate()
 			return true
 		case ev.Kind == wui.InputPointerDown && ev.Button == 0 && ev.Clicks == 2 && ev.Mods == 0:
-			a.W.Update(func() { a.OpenSearchHit(d, d.Caret()) })
+			update(func() { openSearchHit(d, d.Caret()) })
 		}
 		return next(ev)
 	}
@@ -700,13 +701,13 @@ func diffContent(a *app.App, c *wui.Context, d *docs.Doc) {
 	case d.Info == app.GoneNote:
 		message(c, iconCheck, i18n.T(d.Info), d.Where(), t.TextMuted)
 	case d.Info != "" && d.Submodule:
-		subDiff(a, c, d)
+		subDiff(a.AddSubmoduleRepo, a.RepoOf, a.SubmoduleWindow, c, d)
 	case d.Info != "":
 		message(c, iconAlert, d.Info, d.Where(), t.TextMuted)
 	case d.ImgDiff != nil:
-		imageDiff(a, c, d)
+		imageDiff(a.CanHex, a.SetHex, c, d)
 	case d.DiffModel != nil:
-		diffLook(a, d)
+		diffLook(a.W.Layout(), d)
 		stage, unstage, discard := app.HunkOps(d)
 		d.DiffModel.HunkActions = (stage || unstage || discard) && d.EditDoc == nil // 就地编辑时不放块级暂存、丢弃（磁盘上的和缓冲区里的会对不上）
 		d.DiffModel.LineSelection = d.DiffModel.HunkActions
@@ -716,19 +717,19 @@ func diffContent(a *app.App, c *wui.Context, d *docs.Doc) {
 		gedDiff(a, c, d)
 		if n := app.SelectedLineCount(d); n > 0 { // Esc 登记在外面一层
 			c.OnShortcut(0, wui.KeyEscape, func() { app.ClearSelectedLines(d) })
-			linesBar(a, c, d, n, stage, unstage, discard)
+			linesBar(a.DiscardLines, a.StageLines, a.UnstageLines, c, d, n, stage, unstage, discard)
 		}
 	default:
 		wui.Spacer(c).Grow(1)
 	}
-	diffFooter(a, c, d)
+	diffFooter(a.RepoOf, c, d)
 }
 
 // diffLook 定 Diff 标签、替换预览、比较的 diff 这一帧是并排还是统一（一边是空的 —— 新文件、删掉的文件 —— 总是统一，
 // 不然一半宽度是斜纹）；刚读出来、切了局部 / 全文时让 ged 把光标所在（还没动过就是第一处；替换预览从一处进来的是那一处的）
 // 那块改动滚进视图。字体、软换行、折叠条由 gedDiff 给 ged。
-func diffLook(a *app.App, d *docs.Doc) {
-	d.DiffModel.Unified = a.W.Lay.Unified || oneSided(d.DiffModel)
+func diffLook(lay *workspace.Panels, d *docs.Doc) {
+	d.DiffModel.Unified = lay.Unified || oneSided(d.DiffModel)
 	if d.ToHunk { // 刚读出来、切了局部 / 全文：ged 下一帧把这处改动滚进视图（GedFocus，-1 是光标所在那处，还没有就第一处）
 		d.ToHunk = false
 		viewOf(d).gedFocus = -1
@@ -749,13 +750,13 @@ func replaceContent(a *app.App, c *wui.Context, d *docs.Doc) {
 	case d.Info != "":
 		message(c, iconAlert, d.Info, d.Where(), c.Theme().TextMuted)
 	case d.DiffModel != nil:
-		diffLook(a, d)
+		diffLook(a.W.Layout(), d)
 		d.DiffModel.HunkActions, d.DiffModel.LineSelection = false, false
 		gedDiff(a, c, d)
 	default:
 		wui.Spacer(c).Grow(1)
 	}
-	diffFooter(a, c, d)
+	diffFooter(a.RepoOf, c, d)
 }
 
 // compareContent 是比较标签（docs.Compare）：只读的 diff，没有暂存 / 丢弃的按钮、不能选行。
@@ -764,13 +765,13 @@ func compareContent(a *app.App, c *wui.Context, d *docs.Doc) {
 	case d.Info != "":
 		message(c, iconAlert, d.Info, d.Where(), c.Theme().TextMuted)
 	case d.DiffModel != nil:
-		diffLook(a, d)
+		diffLook(a.W.Layout(), d)
 		d.DiffModel.HunkActions, d.DiffModel.LineSelection = false, false
 		gedDiff(a, c, d)
 	default:
 		wui.Spacer(c).Grow(1)
 	}
-	diffFooter(a, c, d)
+	diffFooter(a.RepoOf, c, d)
 }
 
 // replaceBar 是替换预览上面的一条：按当前搜索与替换生成、没有写盘，右边“替换这个文件（N 处）”（和结果右键一样不问，换完关掉预览）。
@@ -806,7 +807,7 @@ func replaceBar(a *app.App, c *wui.Context, d *docs.Doc) {
 
 // hunkActions 是 Diff 里指针下（或光标所在）那一块改动右上角的按钮：未暂存的能暂存、丢弃这一块，
 // 已暂存的能取消暂存这一块。写操作走 git apply，丢弃先问。
-func hunkActions(a *app.App, c *wui.Context, bar wui.Element, d *docs.Doc, h text.DiffHunk, stage, unstage, discard bool) {
+func hunkActions(discardHunk func(d *docs.Doc, h text.DiffHunk), stageHunk func(d *docs.Doc, h text.DiffHunk), unstageHunk func(d *docs.Doc, h text.DiffHunk), c *wui.Context, bar wui.Element, d *docs.Doc, h text.DiffHunk, stage, unstage, discard bool) {
 	t := c.Theme()
 	// 浮在 diff 上：外层一块 Surface 底和描边，里面是图标（iconAction），不再各自是按钮的样子
 	bar.Row().Gap(0).Padding(1).Radius(6).Background(t.Surface).Border(1, t.Border)
@@ -815,20 +816,20 @@ func hunkActions(a *app.App, c *wui.Context, bar wui.Element, d *docs.Doc, h tex
 			return iconAction(c.Key(key), ic, label, tip, "", fg)
 		}
 		if stage && button("stage", iconPlus, i18n.T("暂存这一块"), i18n.T("只把这一块改动加进暂存区（git apply --cached）"), wui.Transparent) {
-			a.StageHunk(d, h)
+			stageHunk(d, h)
 		}
 		if unstage && button("unstage", iconMinus, i18n.T("取消暂存这一块"), i18n.T("把这一块改动移出暂存区，工作区不动（git apply --cached -R）"), wui.Transparent) {
-			a.UnstageHunk(d, h)
+			unstageHunk(d, h)
 		}
 		if discard && button("discard", iconUndo, i18n.T("丢弃这一块"), i18n.T("把工作区里这一块恢复成暂存区的样子（会先问）"), t.Danger) {
-			a.DiscardHunk(d, h)
+			discardHunk(d, h)
 		}
 	})
 }
 
 // linesBar 是 Diff 里点行号选着几行时底下那一栏（行级暂存）：选了几行，暂存 / 丢弃或取消暂存选中的行，取消选择（Esc）。
 // 放在底下，选行时上面的行不会往下挪。
-func linesBar(a *app.App, c *wui.Context, d *docs.Doc, n int, stage, unstage, discard bool) {
+func linesBar(discardLines func(d *docs.Doc), stageLines func(d *docs.Doc), unstageLines func(d *docs.Doc), c *wui.Context, d *docs.Doc, n int, stage, unstage, discard bool) {
 	t := c.Theme()
 	button := func(ic *wui.SVG, label, tip string) bool {
 		return iconAction(c.Key(label), ic, label, tip, "", wui.Transparent)
@@ -839,13 +840,13 @@ func linesBar(a *app.App, c *wui.Context, d *docs.Doc, n int, stage, unstage, di
 		wui.Text(c, i18n.T("⇧ 点行号扩大选择")).FontSize(11).TextColor(t.TextMuted).SingleLine().Ellipsis("…").MinWidth(0)
 		wui.Spacer(c).Grow(1)
 		if stage && button(iconPlus, i18n.T("暂存选中的行"), i18n.T("只把选中的这几行改动加进暂存区（git apply --cached）")) {
-			a.StageLines(d)
+			stageLines(d)
 		}
 		if unstage && button(iconMinus, i18n.T("取消暂存选中的行"), i18n.T("把选中的这几行改动移出暂存区，工作区不动（git apply --cached）")) {
-			a.UnstageLines(d)
+			unstageLines(d)
 		}
 		if discard && button(iconUndo, i18n.T("丢弃选中的行…"), i18n.T("把工作区里选中的这几行恢复成暂存区的样子（会先问）")) {
-			a.DiscardLines(d)
+			discardLines(d)
 		}
 		if button(iconClose, i18n.T("取消选择"), i18n.T("取消选中的行（Esc）")) {
 			app.ClearSelectedLines(d)
@@ -863,7 +864,7 @@ func oneSided(st *docs.DiffModel) bool {
 }
 
 // diffFooter 是 Diff 标签底部的状态行：左边是 +/− 统计和比较的两侧，右边是两组切换。
-func diffFooter(a *app.App, c *wui.Context, d *docs.Doc) {
+func diffFooter(repoOf func(d *docs.Doc) *app.Repo, c *wui.Context, d *docs.Doc) {
 	t := c.Theme()
 	wui.Row(c).Height(26).Padding(0, 8, 0, 10).Gap(8).AlignItems(wui.Center).Shrink(0).
 		BorderWidth(1, 0, 0, 0).BorderColor(t.Border).Children(func() {
@@ -889,7 +890,7 @@ func diffFooter(a *app.App, c *wui.Context, d *docs.Doc) {
 		}
 		tip = cmp.Or(tip, cl)
 		if d.Change.Kind == git.Conflict && d.Change.Code == 'S' {
-			tip += "\n" + stagesTip(a.RepoOf(d))
+			tip += "\n" + stagesTip(repoOf(d))
 		}
 		wui.Text(c, cl).FontSize(10.5).TextColor(t.TextMuted).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1).Tooltip(tip)
 		wui.Spacer(c).Grow(1)

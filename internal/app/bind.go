@@ -122,3 +122,26 @@ type WtInputs struct {
 func (d *WorktreeDialog) Inputs() WtInputs {
 	return WtInputs{&d.Name, &d.Existing, &d.Dir, &d.Reason, &d.OpenAfter, &d.DeleteBranch}
 }
+
+// 界面读的几份状态：画的函数拿它们的指针，不拿整个 App（ui 写 app 的字段照样被 arch 的 ui/state-writes 数出来）。
+
+// Settings 是这个窗口用的设置（进程共享的那份）。
+func (w *Window) Settings() *workspace.Settings { return &w.Shared.Settings }
+
+// Layout 是这个窗口的布局。
+func (w *Window) Layout() *workspace.Panels { return &w.Lay }
+
+// Hooks 是这个窗口和系统打交道的接缝（测试里换掉的那份）。
+func (w *Window) Hooks() *Host { return &w.Host }
+
+// TreeState 是文件树模块的状态。
+func (ws *Workspace) TreeState() *TreeState { return &ws.Tree }
+
+// HistState 是右栏历史面板的状态。
+func (ws *Workspace) HistState() *HistPanel { return &ws.Hist }
+
+// PaletteView 是命令面板的状态。
+func (ws *Workspace) PaletteView() *PaletteState { return &ws.Palette }
+
+// SearchView 是侧栏搜索的状态。
+func (ws *Workspace) SearchView() *SearchState { return &ws.Search }

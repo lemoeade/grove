@@ -58,7 +58,7 @@ func lspShotTester(t *testing.T, a *app.App, h int, dark bool) *wui.Tester {
 // lspShotLang 按 lang 设界面语言（写进设置：SettingsChanged 按设置重设语言）。
 func lspShotLang(a *app.App, tt *wui.Tester, lang string) {
 	if lang == "en" {
-		a.W.Shared.Settings.Lang = "en"
+		uitest.Settings(a).Lang = "en"
 	}
 	i18n.Set(lang)
 	a.ApplySettings()
@@ -90,7 +90,7 @@ func shotLSPSettings(t *testing.T, dir, lang string, dark bool) {
 	lspShotLang(a, tt, lang)
 	lspLoaded(a, wait)
 	t.Cleanup(func() { a.LSPManager().StopAll(time.Second) })
-	a.W.Shared.Settings.LangServers = map[string]workspace.LangServer{langserver.Gopls: {On: true}, langserver.TSServer: {On: true}}
+	uitest.Settings(a).LangServers = map[string]workspace.LangServer{langserver.Gopls: {On: true}, langserver.TSServer: {On: true}}
 	a.SettingsChanged()
 	if err := a.LSPAddCustom(langserver.Custom{Name: "zz", Command: "zzls --stdio", Exts: []string{".zz", ".h"}}, true); err != nil {
 		t.Fatal(err)
@@ -108,7 +108,7 @@ func shotLSPSettings(t *testing.T, dir, lang string, dark bool) {
 	open(ra, "a.go")
 	wait("gopls 在跑、TypeScript 没找到、zz 三个进程", func() bool {
 		tt.Frame()
-		g, ts, zz := lspServerInfo(a, langserver.Gopls), lspServerInfo(a, langserver.TSServer), lspServerInfo(a, "zz")
+		g, ts, zz := lspServerInfo(a.LSPServers, langserver.Gopls), lspServerInfo(a.LSPServers, langserver.TSServer), lspServerInfo(a.LSPServers, "zz")
 		n := 0
 		for _, p := range zz.Procs {
 			if p.State == lsp.Ready {
@@ -169,11 +169,11 @@ func shotLSPFailed(t *testing.T, dir, lang string) {
 	lspShotLang(a, tt, lang)
 	lspLoaded(a, wait)
 	t.Cleanup(func() { a.LSPManager().StopAll(time.Second) })
-	a.W.Shared.Settings.LangServers = map[string]workspace.LangServer{langserver.Gopls: {On: true, Cmd: "gopls -rpc.tracee"}}
+	uitest.Settings(a).LangServers = map[string]workspace.LangServer{langserver.Gopls: {On: true, Cmd: "gopls -rpc.tracee"}}
 	a.SettingsChanged()
 	d := a.OpenFile(a.RepoFor(alpha.Root), "a.go", true)
 	wait("读好 a.go", func() bool { tt.Frame(); return uitest.Ready(d) })
-	wait("出错", func() bool { tt.Frame(); return lspServerInfo(a, langserver.Gopls).State == lsp.Failed })
+	wait("出错", func() bool { tt.Frame(); return lspServerInfo(a.LSPServers, langserver.Gopls).State == lsp.Failed })
 	st := lspShotTester(t, a, 560, false)
 	mustClick(t, st, i18n.Tf("展开 %s", langserver.Gopls))
 	if !hasSub(st, line) {
@@ -193,7 +193,7 @@ func shotLSPRuff(t *testing.T, dir, lang string) {
 	lspShotLang(a, tt, lang)
 	lspLoaded(a, wait)
 	t.Cleanup(func() { a.LSPManager().StopAll(time.Second) })
-	a.W.Shared.Settings.LangServers = map[string]workspace.LangServer{langserver.TyServer: {On: true}, langserver.Ruff: {On: true}}
+	uitest.Settings(a).LangServers = map[string]workspace.LangServer{langserver.TyServer: {On: true}, langserver.Ruff: {On: true}}
 	a.SettingsChanged()
 	d := a.OpenFile(a.RepoFor(alpha.Root), "a.py", true)
 	wait("读好 a.py", func() bool { tt.Frame(); return uitest.Ready(d) })

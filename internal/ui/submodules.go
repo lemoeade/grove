@@ -52,26 +52,26 @@ func submoduleMenu(a *app.App, m menu, r *app.Repo, p string) {
 }
 
 // submoduleItems 是仓库菜单里"子模块"下面的：每个子模块一项（点了在文件树里选中它），最后全部初始化并更新。
-func submoduleItems(a *app.App, m menu, r *app.Repo) {
+func submoduleItems(initAllSubmodules func(r *app.Repo), reveal func(r *app.Repo, rel string), m menu, r *app.Repo) {
 	if len(r.Extra.Subs) == 0 {
 		m.Item(i18n.T("没有子模块")).Disabled(true)
 		return
 	}
 	for _, s := range r.Extra.Subs {
 		if m.Item(s.Path + " · " + git.Short(s.Head) + " · " + s.StateText()).Chosen() {
-			a.Reveal(r, s.Path)
+			reveal(r, s.Path)
 		}
 	}
 	m.Separator()
 	if m.Item(i18n.T("全部初始化并更新…")).Chosen() {
-		a.InitAllSubmodules(r)
+		initAllSubmodules(r)
 	}
 }
 
 // subDiff 是子模块那一项的 Diff 标签：两次提交（d.Info），下面添加为仓库 / 在新窗口中打开它。
-func subDiff(a *app.App, c *wui.Context, d *docs.Doc) {
+func subDiff(addSubmoduleRepo func(r *app.Repo, p string), repoOf func(d *docs.Doc) *app.Repo, submoduleWindow func(r *app.Repo, p string), c *wui.Context, d *docs.Doc) {
 	t := c.Theme()
-	r := a.RepoOf(d)
+	r := repoOf(d)
 	wui.Column(c).Grow(1).MinHeight(0).AlignItems(wui.Center).Justify(wui.Center).Gap(6).Padding(16).Children(func() {
 		wui.Icon(c, iconSubmodule).FontSize(iconEmpty).TextColor(t.TextMuted.Alpha(0.8))
 		wui.Text(c, d.Info).FontSize(13).FontWeight(600).TextColor(t.TextMuted).Center()
@@ -82,10 +82,10 @@ func subDiff(a *app.App, c *wui.Context, d *docs.Doc) {
 		p := d.Change.Path
 		wui.Row(c).Gap(8).Padding(6, 0, 0, 0).Children(func() {
 			if wui.Button(c, i18n.T("添加为仓库…")).FontSize(11.5).Tooltip(i18n.T("把子模块添加为工作区里的仓库，和别的仓库一起看")).Clicked() {
-				a.AddSubmoduleRepo(r, p)
+				addSubmoduleRepo(r, p)
 			}
 			if wui.Button(c, i18n.T("在新窗口中打开子模块")).FontSize(11.5).Tooltip(i18n.T("在新窗口里把子模块当工作区打开")).Clicked() {
-				a.SubmoduleWindow(r, p)
+				submoduleWindow(r, p)
 			}
 		})
 	})

@@ -9,6 +9,7 @@ import (
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/i18n"
+	"github.com/lemoeade/grove/internal/workspace"
 )
 
 // bottomBar 是底栏：当前仓库的终端标签（每个仓库自己一组，切仓库就切过去；没有仓库时是家目录的）、输出（git 操作、>git 命令的日志）
@@ -53,7 +54,7 @@ func bottomBar(a *app.App, c *wui.Context) {
 			}
 			bottomTab(a, c, app.BottomOutput, iconOutput, out, len(a.W.Output), r != nil)
 			_, errs, warns := a.ProblemList()
-			bottomTab(a, c, app.BottomProblems, iconAlert, problemsTabLabel(a), errs+warns, false)
+			bottomTab(a, c, app.BottomProblems, iconAlert, problemsTabLabel(a.ProblemList), errs+warns, false)
 			// shell 的标题只拿标签和按钮剩下的地方（Basis 0）：长标题（user@host:很长的路径）先省略，标签不让
 			// 双击标题行的空白处（标签和按钮以外）最大化 / 还原底栏
 			var blank wui.Element
@@ -108,7 +109,7 @@ func bottomBar(a *app.App, c *wui.Context) {
 			case !onTerm:
 				output(a, c)
 			case tab == nil:
-				noTerminal(a, c, r)
+				noTerminal(a.NewTerminal, c, r)
 			default:
 				termNode(a, c.Key(termTabKey{r.Root, tab.Num}), r, tab, tab.Root, "")
 			}
@@ -144,7 +145,7 @@ func termTab(a *app.App, c *wui.Context, r *app.Repo, tt *app.TermTab, active bo
 		rv.termShown = tt.Num
 		b.ScrollIntoView()
 	}
-	ctxMenu(a, c, b, menuOwner{"termTab", r.Root + "\x00" + strconv.Itoa(tt.Num)}, func(m menu) { termTabMenu(a, m, r, tt) })
+	ctxMenu(wsOf(a), c, b, menuOwner{"termTab", r.Root + "\x00" + strconv.Itoa(tt.Num)}, func(m menu) { termTabMenu(a, m, r, tt) })
 	// 拖标签换位置（只在这个仓库的终端标签之间）
 	ts := a.TermTabs(r)
 	b.Drag(tt)
@@ -160,7 +161,7 @@ func termTab(a *app.App, c *wui.Context, r *app.Repo, tt *app.TermTab, active bo
 			dropMark(c, j > slices.Index(ts, tt))
 		}
 		wui.Icon(c, iconTerminal).FontSize(iconRow).TextColor(fg)
-		repoDot(a, c, r, false)
+		repoDot(a.Ws.Repos, c, r, false)
 		agentMark(c, a.TabAgent(tt))
 		panelTabText(c, label, fg)
 		if n := len(tt.Panes()); n > 1 {
@@ -258,13 +259,13 @@ func termTabMenu(a *app.App, m menu, r *app.Repo, tt *app.TermTab) {
 }
 
 // noTerminal 是仓库的终端标签都关了时底栏的样子。
-func noTerminal(a *app.App, c *wui.Context, r *app.Repo) {
+func noTerminal(newTerminal func(r *app.Repo, dir string), c *wui.Context, r *app.Repo) {
 	t := c.Theme()
 	wui.Column(c).Fill().AlignItems(wui.Center).Justify(wui.Center).Gap(8).Children(func() {
 		wui.Icon(c, iconTerminal).FontSize(iconEmpty).TextColor(t.TextMuted.Alpha(0.8))
 		wui.Text(c, i18n.Tf("%s 没有打开的终端", r.Name)).FontSize(13).FontWeight(600).TextColor(t.Text)
 		if wui.Button(c, i18n.T("新建终端")).Tooltip(app.Tip(i18n.T("新建终端"), "term.new")).Clicked() {
-			a.NewTerminal(r, "")
+			newTerminal(r, "")
 		}
 	})
 }
@@ -369,17 +370,17 @@ func termPane(a *app.App, c *wui.Context, r *app.Repo, tab *app.TermTab, p *app.
 				tv.Focus()
 			}
 			if p.Exited {
-				exitedBar(a, c, r, tab, p)
+				exitedBar(a.ClosePane, a.RestartPane, c, r, tab, p)
 			}
 			if p.Find.Open {
-				termFind(a, c, p)
+				termFind(a.EndTermFind, a.SearchTerm, a.TakeFocusOn, c, p)
 			}
 		}
 		if multi && tab.Active == p {
 			focusBar(c)
 		}
 		if multi && hover && !p.Find.Open {
-			paneClose(a, c, r, tab, p)
+			paneClose(a.ClosePane, c, r, tab, p)
 		}
 		if over {
 			wui.Box(c.Key("drop")).Absolute().Top(0).Left(0).Right(0).Bottom(0).Background(t.Accent.Alpha(0.08)).Border(2, t.Accent.Alpha(0.6))
@@ -388,18 +389,18 @@ func termPane(a *app.App, c *wui.Context, r *app.Repo, tab *app.TermTab, p *app.
 }
 
 // paneClose 是分屏时指针所在那一格右上角的 ×：关掉这一格（前台有命令在跑先问），别的格占回它的地方。
-func paneClose(a *app.App, c *wui.Context, r *app.Repo, tab *app.TermTab, p *app.TermPane) {
+func paneClose(closePane func(r *app.Repo, tab *app.TermTab, p *app.TermPane), c *wui.Context, r *app.Repo, tab *app.TermTab, p *app.TermPane) {
 	t := c.Theme()
 	wui.Box(c.Key("close")).Absolute().Top(5).Right(5).Padding(1).Radius(7).Background(t.Background).Border(1, t.Border).
 		Shadow(shadowLow()).Children(func() {
-		rowButton(c, iconClose, i18n.T("关闭这一格分屏"), app.Tip(i18n.T("关闭这一格分屏"), "term.closePane"), func() { a.ClosePane(r, tab, p) })
+		rowButton(c, iconClose, i18n.T("关闭这一格分屏"), app.Tip(i18n.T("关闭这一格分屏"), "term.closePane"), func() { closePane(r, tab, p) })
 	})
 }
 
 // exitedBar 是 shell 退出后压在那一格底部的一条：退出码、重新启动、关闭。回看里的输出还在上面。
 // 后台模式下和终端后台进程的连接断了（会话没了、被别的窗口接走了）时说的是断的原因；
 // shell 退出了而会话还在后台进程里时补一句，重新启动是关掉它开一个新的。
-func exitedBar(a *app.App, c *wui.Context, r *app.Repo, tab *app.TermTab, p *app.TermPane) {
+func exitedBar(closePane func(r *app.Repo, tab *app.TermTab, p *app.TermPane), restartPane func(r *app.Repo, p *app.TermPane), c *wui.Context, r *app.Repo, tab *app.TermTab, p *app.TermPane) {
 	t := c.Theme()
 	msg := i18n.Tf("shell 已退出，退出码 %d", p.ExitCode)
 	switch {
@@ -414,16 +415,16 @@ func exitedBar(a *app.App, c *wui.Context, r *app.Repo, tab *app.TermTab, p *app
 		wui.Text(c, msg).FontSize(noteFont).TextColor(t.Text).SingleLine().Ellipsis("…").MinWidth(0).Tooltip(msg)
 		wui.Spacer(c).Grow(1)
 		if iconAction(c.Key("restart"), iconRefresh, i18n.T("重新启动"), i18n.T("重新启动终端"), "", wui.Transparent) {
-			a.RestartPane(r, p)
+			restartPane(r, p)
 		}
 		if iconAction(c.Key("close"), iconClose, i18n.T("关闭"), i18n.T("关闭终端"), "", wui.Transparent) {
-			a.ClosePane(r, tab, p)
+			closePane(r, tab, p)
 		}
 	})
 }
 
 // termFind 是一格终端右上角的查找条：敲字就找（屏幕和回看），↩ 往旧的输出找下一个，⇧↩ 上一个，Esc 关掉。
-func termFind(a *app.App, c *wui.Context, p *app.TermPane) {
+func termFind(endTermFind func(p *app.TermPane), searchTerm func(p *app.TermPane, text string), takeFocusOn func(r app.FocusReq) bool, c *wui.Context, p *app.TermPane) {
 	t := c.Theme()
 	text := p.FindInput()
 	// 重新启动过的终端要重新找。
@@ -437,7 +438,7 @@ func termFind(a *app.App, c *wui.Context, p *app.TermPane) {
 			OnTextKey(func(k wui.TextKey) bool {
 				switch {
 				case k.Key == wui.KeyEscape && k.Mods == 0:
-					a.EndTermFind(p)
+					endTermFind(p)
 				case k.Key == wui.KeyEnter && k.Mods == wui.Shift:
 					p.Term.SearchPrevious()
 				default:
@@ -445,11 +446,11 @@ func termFind(a *app.App, c *wui.Context, p *app.TermPane) {
 				}
 				return true
 			})
-		if a.TakeFocusOn(app.FocusReq{To: app.FocusTermFind, Pane: p}) {
+		if takeFocusOn(app.FocusReq{To: app.FocusTermFind, Pane: p}) {
 			in.Focus().SetTextSelection(0, len([]rune(*text)))
 		}
 		if in.Changed() {
-			a.SearchTerm(p, *text)
+			searchTerm(p, *text)
 		}
 		if in.Submitted() {
 			p.Term.SearchNext()
@@ -466,7 +467,7 @@ func termFind(a *app.App, c *wui.Context, p *app.TermPane) {
 		wui.Text(c, count).FontSize(11).TextColor(col).SingleLine().MinWidth(52).TextAlign(wui.End).Margin(0, 4, 0, 0)
 		iconButton(c, iconChevronUp, app.Tip(i18n.T("查找下一个（更早的输出）"), "term.findNext"), p.Term.SearchNext)
 		iconButton(c, iconChevron, app.Tip(i18n.T("查找上一个"), "term.findPrev"), p.Term.SearchPrevious)
-		iconButton(c, iconClose, i18n.T("关闭查找"), func() { a.EndTermFind(p) })
+		iconButton(c, iconClose, i18n.T("关闭查找"), func() { endTermFind(p) })
 	})
 }
 
@@ -541,19 +542,19 @@ func newTermButton(a *app.App, c *wui.Context, r *app.Repo) {
 			a.NewTerminal(r, "")
 		}
 	}
-	ctxMenu(a, c, b, menuOwner{"termProfiles", r.Root}, func(m menu) { profileItems(a, m, r) })
+	ctxMenu(wsOf(a), c, b, menuOwner{"termProfiles", r.Root}, func(m menu) { profileItems(a.W.Settings(), a.NewTerminal, a.NewTerminalProfile, m, r) })
 }
 
 // profileItems 是「+」右键菜单的几项：默认的 shell，再是设置里的每个终端配置；没有配置时最后一行灰着说去哪加。
-func profileItems(a *app.App, m menu, r *app.Repo) {
+func profileItems(set *workspace.Settings, newTerminal func(r *app.Repo, dir string), newTerminalProfile func(r *app.Repo, dir string, profile string), m menu, r *app.Repo) {
 	if m.Item(i18n.T("默认")).Chosen() {
-		a.NewTerminal(r, "")
+		newTerminal(r, "")
 	}
-	profs := a.W.Shared.Settings.Profiles()
+	profs := set.Profiles()
 	m.Separator()
 	for _, p := range profs {
 		if m.Item(p.Name).Chosen() {
-			a.NewTerminalProfile(r, "", p.Name)
+			newTerminalProfile(r, "", p.Name)
 		}
 	}
 	if len(profs) == 0 {

@@ -3,8 +3,6 @@ package ui
 import (
 	wui "github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
-
-	"github.com/lemoeade/grove/internal/app"
 )
 
 // 这个文件是 Markdown 预览的排版：比界面的字大一号、行距宽一些，一级、二级标题下面一条线（GitHub 的样子），
@@ -19,9 +17,9 @@ type mdThemeKey struct {
 var mdThemes = map[mdThemeKey]*markdown.Theme{}
 
 // mdTheme 是预览的排版主题；同一个主题、字体给同一个指针（mygo 按值比，指针稳定省得每帧分配）。
-func mdTheme(a *app.App, c *wui.Context) *markdown.Theme {
+func mdTheme(editorFont func() wui.Font, c *wui.Context) *markdown.Theme {
 	t := c.Theme()
-	k := mdThemeKey{*t, a.EditorFont().Family, vscode()}
+	k := mdThemeKey{*t, editorFont().Family, vscode()}
 	if th, ok := mdThemes[k]; ok {
 		return th
 	}

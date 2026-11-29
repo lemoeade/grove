@@ -21,9 +21,9 @@ func dialogs(a *app.App, c *wui.Context) {
 		cc := c.Key(dialogKey{d})
 		switch d := d.(type) {
 		case *app.ConfirmReq:
-			confirmDialog(a, cc, d)
+			confirmDialog(a.AnswerConfirm, cc, d)
 		case *app.Alert:
-			alertDialog(a, cc, d)
+			alertDialog(a.Dismiss, cc, d)
 		case *app.BranchDialog:
 			branchDialog(a, cc, d)
 		case *app.WorktreeDialog:
@@ -33,17 +33,17 @@ func dialogs(a *app.App, c *wui.Context) {
 		case *app.CloneDialog:
 			cloneDialog(a, cc, d)
 		case *app.CloseAsk:
-			closeDialog(a, cc, d)
+			closeDialog(a.AnswerClose, cc, d)
 		case *app.Leave:
-			leaveDialog(a, cc, d)
+			leaveDialog(a.LeaveAnswer, a.LeaveQuestion, cc, d)
 		case *app.CredReq:
-			credDialog(a, cc, d)
+			credDialog(a.AnswerCred, a.Cred, cc, d)
 		}
 	}
 }
 
 // confirmDialog 是 a.Ask / a.AskDanger 的确认：问号（危险的是红的警告和红按钮），⏎ 是确认、Esc 和点遮罩是取消。
-func confirmDialog(a *app.App, c *wui.Context, q *app.ConfirmReq) {
+func confirmDialog(answerConfirm func(q *app.ConfirmReq, yes bool), c *wui.Context, q *app.ConfirmReq) {
 	kind, btn := dlgQuestion, btnPrimary
 	if q.Danger {
 		kind, btn = dlgDanger, btnDanger
@@ -59,12 +59,12 @@ func confirmDialog(a *app.App, c *wui.Context, q *app.ConfirmReq) {
 		}
 	})
 	if yes || !open {
-		a.AnswerConfirm(q, yes) // 先关掉再跑 Fn：Fn 可能接着问下一个
+		answerConfirm(q, yes) // 先关掉再跑 Fn：Fn 可能接着问下一个
 	}
 }
 
 // alertDialog 是 a.Fail 的出错提示（红的 ✕），一个"好"。认出了 git 的原话时（AlertDetail）说明是一句人话，原话的最后几行等宽小字放在下面、能选中拷走。
-func alertDialog(a *app.App, c *wui.Context, al *app.Alert) {
+func alertDialog(dismiss func(d app.Dialog), c *wui.Context, al *app.Alert) {
 	kind := dlgInfo
 	if al.Err {
 		kind = dlgError
@@ -89,7 +89,7 @@ func alertDialog(a *app.App, c *wui.Context, al *app.Alert) {
 		}
 	})
 	if ok || !open {
-		a.Dismiss(al)
+		dismiss(al)
 	}
 }
 
@@ -145,7 +145,7 @@ func branchDialog(a *app.App, c *wui.Context, b *app.BranchDialog) {
 }
 
 // closeDialog 是关一个有没保存改动的标签时的确认：⏎ 保存、Esc 取消。
-func closeDialog(a *app.App, c *wui.Context, q *app.CloseAsk) {
+func closeDialog(answerClose func(q *app.CloseAsk, choice int), c *wui.Context, q *app.CloseAsk) {
 	d := q.Doc
 	choice, open := -1, true
 	o := dialogOpts{Kind: dlgWarning, Title: i18n.Tf("保存对 %s 的修改？", d.Title), Note: i18n.T("不保存的话这些改动就丢了。"),
@@ -165,14 +165,14 @@ func closeDialog(a *app.App, c *wui.Context, q *app.CloseAsk) {
 		choice = 0
 	}
 	if choice >= 0 {
-		a.AnswerClose(q, choice)
+		answerClose(q, choice)
 	}
 }
 
 // leaveDialog 是退出或换工作区之前问的（app.Leave）：没保存的文件、在跑的 git 写命令、终端里在跑的程序，一步一个。
 // 按钮的最后一个是主按钮（⏎），Esc 和点遮罩答 wui.AlertDismissed（和取消一样）。
-func leaveDialog(a *app.App, c *wui.Context, l *app.Leave) {
-	title, msg, buttons := a.LeaveQuestion()
+func leaveDialog(leaveAnswer func(i int), leaveQuestion func() (title string, msg string, buttons []string), c *wui.Context, l *app.Leave) {
+	title, msg, buttons := leaveQuestion()
 	choice, open := -1, true
 	o := dialogOpts{Kind: dlgWarning, Title: title, Note: msg, Width: dlgConfirm}
 	if n := len(buttons); n > 0 {
@@ -191,8 +191,8 @@ func leaveDialog(a *app.App, c *wui.Context, l *app.Leave) {
 	})
 	switch {
 	case choice >= 0:
-		a.LeaveAnswer(choice)
+		leaveAnswer(choice)
 	case !open:
-		a.LeaveAnswer(wui.AlertDismissed)
+		leaveAnswer(wui.AlertDismissed)
 	}
 }

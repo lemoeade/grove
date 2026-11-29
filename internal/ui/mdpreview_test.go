@@ -105,7 +105,7 @@ func TestMarkdownRichPreview(t *testing.T) {
 	}
 
 	// 关了网上的图片：只剩说明，不再取
-	a.W.Shared.Settings.NoRemoteImages = true
+	uitest.Settings(a).NoRemoteImages = true
 	app.ForgetImages()
 	wait("徽章变成说明", func() bool {
 		rc, ok := tt.Find("构建徽章")

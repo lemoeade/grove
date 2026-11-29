@@ -95,14 +95,14 @@ func outlineTree(a *app.App, c *wui.Context, d *docs.Doc, tree *outline.Tree) {
 	st.List.Selected = &viewOf(d).outlineSel
 	st.List.Label = func(i int) string { return symbolLabel(&tree.Flat[tree.ByKey[st.Item(i)]]) }
 	clicked := ""
-	l := newListLook(a, c, sideRowRadius())
+	l := newListLook(a.W.Settings(), c, sideRowRadius())
 	focused := st.List.Focused(c)
 	var list wui.Element
 	l.build(c, func() {
 		list = wui.Outline(c, st, tree.Roots, func(k string) []string { return tree.Kids[k] }, func(k string) {
 			sel := viewOf(d).outlineSel >= 0 && viewOf(d).outlineSel < st.Rows() && st.Item(viewOf(d).outlineSel) == k
 			l.row(c, sel, focused, func() {
-				if outlineRow(c, &tree.Flat[tree.ByKey[k]], onAccent(a, sel)) {
+				if outlineRow(c, &tree.Flat[tree.ByKey[k]], onAccent(a.W.Settings(), sel)) {
 					clicked = k
 				}
 			})

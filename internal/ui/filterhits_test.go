@@ -7,6 +7,7 @@ import (
 	wui "github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 )
 
 // 筛选的行标出命中的字：名字里命中的（notes/docs.txt 的 docs）和后面淡字目录里命中的（docs/api.md 的 docs）
@@ -18,13 +19,13 @@ func TestTreeFilterHits(t *testing.T) {
 	repo.Write("main.go", "package main\n")
 	repo.Commit("init")
 	a, tt, wait := filesUI(t, testutil.Workspace(t, repo.Root), "main.go")
-	a.W.Shared.Settings.Look = "grove"  // 命中垫底色是 Grove 风格的；VS Code 风格只加粗（TestVSHitText）
-	a.W.Shared.Settings.Accent = "blue" // 默认的黑强调色垫出来是灰，和字的灰边分不开；换成蓝量位置
+	uitest.Settings(a).Look = "grove"  // 命中垫底色是 Grove 风格的；VS Code 风格只加粗（TestVSHitText）
+	uitest.Settings(a).Accent = "blue" // 默认的黑强调色垫出来是灰，和字的灰边分不开；换成蓝量位置
 	tt.Move(700, 400)
 	const scale = 2
 	tt.SetScale(scale)
 	th := wui.LightTheme()
-	applyAccent(a, th)
+	applyAccent(uitest.Settings(a), th)
 	// hl 量 name 那行垫着命中底色的像素：个数和最左的 x（DIP）
 	hl := func(name string) (n int, left float32) {
 		t.Helper()

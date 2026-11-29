@@ -21,13 +21,13 @@ func localHistRow(a *app.App, row wui.ListRow, r *app.Repo, rows []app.HistRow, 
 	h := r.History()
 	e := h.Local[rows[i].File]
 	abs := a.LocalAbs(r)
-	sel := onAccent(a, row.Selected())
+	sel := onAccent(a.W.Settings(), row.Selected())
 	muted := c.Theme().TextMuted
 	if sel {
 		muted = c.Theme().AccentText.Alpha(0.75)
 	}
 	el := wui.Row(c)
-	ctxMenuRow(a, c, row, el, menuOwner{"localHist", abs + "\x00" + e.SHA}, func(m menu) { localMenu(a, m, abs, e) })
+	ctxMenuRow(wsOf(a), c, row, el, menuOwner{"localHist", abs + "\x00" + e.SHA}, func(m menu) { localMenu(a, m, abs, e) })
 	if el.RowDoubleClicked() {
 		a.OpenLocalCompare(abs, e, true)
 	}
@@ -115,20 +115,20 @@ func localPathView(a *app.App, c *wui.Context) {
 	wsOf(a).localList.Key = func(i int) any { return at(i).T }
 	wsOf(a).localList.Label = func(i int) string { return app.LocalTitle(at(i)) + " · " + app.LocalMeta(at(i)) }
 	wsOf(a).localList.Selected = a.ListSel(app.ListLocal, nil)
-	l := newListLook(a, c, 0)
+	l := newListLook(a.W.Settings(), c, 0)
 	var list wui.Element
 	l.build(c, func() {
 		list = wui.List(c.Key("local"), &wsOf(a).localList, n).Grow(1).MinHeight(0).PaddingX(6).PaddingY(2).
 			Rows(l.rows(func(row wui.ListRow) {
 				c := row.Context
 				e := at(row.Index)
-				sel := onAccent(a, row.Selected())
+				sel := onAccent(a.W.Settings(), row.Selected())
 				muted := c.Theme().TextMuted
 				if sel {
 					muted = c.Theme().AccentText.Alpha(0.75)
 				}
 				el := wui.Row(c).Padding(6, 8).Gap(8).AlignItems(wui.Center)
-				ctxMenuRow(a, c, row, el, menuOwner{"localHist", abs + "\x00" + e.SHA}, func(m menu) { localMenu(a, m, abs, e) })
+				ctxMenuRow(wsOf(a), c, row, el, menuOwner{"localHist", abs + "\x00" + e.SHA}, func(m menu) { localMenu(a, m, abs, e) })
 				if el.RowDoubleClicked() {
 					a.OpenLocalCompare(abs, e, true)
 				}

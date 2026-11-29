@@ -13,6 +13,7 @@ import (
 	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
+	"github.com/lemoeade/grove/internal/workspace"
 )
 
 // titleBar 占着窗口按钮那一行（整行可拖）：
@@ -44,7 +45,7 @@ func titleBar(a *app.App, c *wui.Context) {
 			})
 			breadcrumb(a, c, tb)
 		})
-		quickOpen(a, c)
+		quickOpen(a.Exec, c)
 		wui.Row(c).Grow(1).MinWidth(0).Gap(2).AlignItems(wui.Center).Justify(wui.End).Children(func() {
 			if r != nil {
 				repoControls(a, c, r)
@@ -74,7 +75,7 @@ func wsButton(a *app.App, c *wui.Context) {
 		wui.Text(c, name).FontSize(bodyFont).FontWeight(600).SingleLine().Ellipsis("…").MinWidth(0).Margin(0, 0, textNudge, 0)
 		wui.Icon(c, iconChevron).FontSize(iconInline).TextColor(t.TextMuted)
 	})
-	menuButton(a, c, b, menuOwner{"workspace", ""}, func(m menu) { wsMenu(a, m) })
+	menuButton(wsOf(a), c, b, menuOwner{"workspace", ""}, func(m menu) { wsMenu(a, m) })
 }
 
 // breadcrumb 是当前标签的位置：仓库 › 目录 › 文件，目录太深时中间收成"…"，位置不够时见 crumbFit。
@@ -135,7 +136,7 @@ func breadcrumb(a *app.App, c *wui.Context, tb wui.Element) {
 				if a.W.Shared.Settings.TreeIconsPlain {
 					gap = -3.5
 				}
-				fileGlyph(a, c, d.Abs, false).Shrink(0).Margin(0, gap, 0, 2)
+				fileGlyph(a.W.Settings(), c, d.Abs, false).Shrink(0).Margin(0, gap, 0, 2)
 				return
 			}
 			wui.Icon(c, ic).FontSize(iconRow).TextColor(t.TextMuted).Shrink(0).Margin(0, -3.5, 0, 2)
@@ -336,7 +337,7 @@ func dirMenu(a *app.App, m *wui.Menu, r *app.Repo, dir string, depth int) {
 }
 
 // quickOpen 是标题栏中间的"快速打开"按钮（= ⌘P，打开快速打开面板）。
-func quickOpen(a *app.App, c *wui.Context) {
+func quickOpen(exec func(id string), c *wui.Context) {
 	t := c.Theme()
 	tip := app.Tip(i18n.T("按文件名快速打开"), "file.quickOpen")
 	b := wui.ButtonBase(c).Label(i18n.T("快速打开")).Gap(6).AlignItems(wui.Center).Padding(3, 10).Radius(6).Width(260).MinWidth(120).Shrink(1).
@@ -357,7 +358,7 @@ func quickOpen(a *app.App, c *wui.Context) {
 		wui.Text(c, app.Find("file.quickOpen").Keys()).FontSize(11).TextColor(t.TextMuted.Alpha(0.7)).SingleLine().Shrink(0).Margin(0, 0, textNudge, 0)
 	})
 	if b.Clicked() {
-		a.Exec("file.quickOpen")
+		exec("file.quickOpen")
 	}
 }
 
@@ -385,7 +386,7 @@ func repoControls(a *app.App, c *wui.Context, r *app.Repo) {
 		return
 	}
 	branchButton(a, c, r)
-	s := syncOf(a, r)
+	s := syncOf(a.W.Settings(), r)
 	fetchTip, fetchWhy := i18n.T("抓取（git fetch --prune）"), app.FetchWhy(r)
 	if fetchWhy != "" {
 		fetchTip = withWhy(i18n.T("抓取"), fetchWhy)
@@ -393,13 +394,13 @@ func repoControls(a *app.App, c *wui.Context, r *app.Repo) {
 	toolButton(c, iconFetch, fetchTip, fetchWhy != "", func() { a.Fetch(r) })
 	toolButton(c, iconPull, s.pullTip, s.pullOff, func() { a.Pull(r) })
 	push := toolButton(c, iconPush, s.pushTip, s.pushOff, func() { a.Push(r) })
-	ctxMenu(a, c, push, menuOwner{"push", r.Root}, func(m menu) { pushMenu(a, m, r) })
+	ctxMenu(wsOf(a), c, push, menuOwner{"push", r.Root}, func(m menu) { pushMenu(a.PushForce, a.Sync, m, r) })
 	more := wui.ButtonBase(c).Label(i18n.T("Git 操作")).Size(toolSize, toolSize).Tooltip(i18n.T("更多 git 操作"))
 	fg := toolStyle(c, more, false, false)
 	more.Children(func() {
 		wui.Icon(c, iconMore).FontSize(iconTool).TextColor(fg)
 	})
-	menuButton(a, c, more, menuOwner{"gitMore", r.Root}, func(m menu) { gitMenu(a, m, r) })
+	menuButton(wsOf(a), c, more, menuOwner{"gitMore", r.Root}, func(m menu) { gitMenu(a, m, r) })
 }
 
 // syncState 是一个仓库的拉取 / 推送按钮该怎么画：悬停提示（带 git 命令和领先 / 落后的数）、灰不灰。
@@ -412,9 +413,9 @@ type syncState struct {
 	ahead, behind    int
 }
 
-func syncOf(a *app.App, r *app.Repo) syncState {
+func syncOf(set *workspace.Settings, r *app.Repo) syncState {
 	s := syncState{
-		pullTip:    i18n.Tf("拉取（git %s）", strings.Join(app.PullArgs(a.W.Shared.Settings.PullMode), " ")),
+		pullTip:    i18n.Tf("拉取（git %s）", strings.Join(app.PullArgs(set.PullMode), " ")),
 		pushTip:    i18n.T("推送（git push）"),
 		noUpstream: app.Upstream(r) == "",
 		ahead:      r.Status.Ahead,
@@ -448,12 +449,12 @@ func syncOf(a *app.App, r *app.Repo) syncState {
 }
 
 // pushMenu 是推送按钮的右键菜单：强制推送、同步。
-func pushMenu(a *app.App, m menu, r *app.Repo) {
+func pushMenu(pushForce func(r *app.Repo), sync func(r *app.Repo), m menu, r *app.Repo) {
 	if whyItem(m, i18n.T("强制推送（--force-with-lease）…"), app.PushForceWhy(r)).Danger().Chosen() {
-		a.PushForce(r)
+		pushForce(r)
 	}
 	if whyItem(m, i18n.T("同步（拉取再推送）"), app.SyncWhy(r)).Chosen() {
-		a.Sync(r)
+		sync(r)
 	}
 }
 
@@ -484,6 +485,6 @@ func branchButton(a *app.App, c *wui.Context, r *app.Repo) {
 		wui.Icon(c, iconChevron).FontSize(iconInline).TextColor(t.TextMuted)
 	})
 	if b.Clicked() {
-		openMenuBelow(a, c, b.Bounds(), menuOwner{"branch", r.Root}, func(m menu) { branchMenu(a, m, r) })
+		openMenuBelow(wsOf(a), c, b.Bounds(), menuOwner{"branch", r.Root}, func(m menu) { branchMenu(a, m, r) })
 	}
 }

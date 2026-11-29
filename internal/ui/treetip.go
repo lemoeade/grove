@@ -16,7 +16,7 @@ const treeTipGap = 2
 // 不用 mygo 的 Tooltip：它的 0.6 s 和"热身"（刚有提示消失就立刻弹下一条）都写死在 mygo 里，
 // 在树上上下找文件时一路冒提示。只在 el.Hovered() 时调；skip 是这一帧不出（行里的小图标自己的提示在出、按下了、在拖）。
 // full 不空时是被省略号截断的名字的全名，放在提示第一行。
-func treeTip(a *app.App, c *wui.Context, el wui.Element, key app.FileKey, full, s string, left float32, skip bool) {
+func treeTip(ws *wsView, c *wui.Context, el wui.Element, key app.FileKey, full, s string, left float32, skip bool) {
 	desc := s
 	if full != "" && s != "" {
 		desc = full + "\n" + s
@@ -27,7 +27,7 @@ func treeTip(a *app.App, c *wui.Context, el wui.Element, key app.FileKey, full, 
 		return
 	}
 	el.Description(desc)
-	wait := wsOf(a).treeTip.Hover(key, c.Now())
+	wait := ws.treeTip.Hover(key, c.Now())
 	if skip {
 		return
 	}

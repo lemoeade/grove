@@ -11,6 +11,7 @@ import (
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
+	"github.com/lemoeade/grove/internal/workspace"
 )
 
 // gitView 是侧栏的 Git 模式：工作区里所有仓库同时列出，一个仓库一段。段头是仓库名、分支、
@@ -47,7 +48,7 @@ func gitView(a *app.App, c *wui.Context) {
 			}
 		})
 		a.SyncWtAuto()
-		needYouBar(a, c)
+		needYouBar(a.NeedsYou, a.StepNeedsYou, c)
 		rows := a.GitRows()
 		wsOf(a).changeList.Key = func(i int) any { return rows[i].Key() }
 		wsOf(a).changeList.Header = func(i int) bool { return rows[i].Kind == app.RowRepo }
@@ -84,8 +85,8 @@ func gitView(a *app.App, c *wui.Context) {
 		// 行内按钮的动作等列表建完再做（开文件会换当前标签、挪选中）
 		var later func()
 		g := gitFrame{do: func(fn func()) { later = fn }}
-		listReq(a, c, app.ListChanges, &wsOf(a).changeList, false)
-		list := sideList(a, c, &wsOf(a).changeList, len(rows), func(row wui.ListRow) { gitRow(a, row, rows[row.Index], &g) })
+		listReq(a.TakeListReq, c, app.ListChanges, &wsOf(a).changeList, false)
+		list := sideList(a.W.Settings(), wsOf(a), c, &wsOf(a).changeList, len(rows), func(row wui.ListRow) { gitRow(a, row, rows[row.Index], &g) })
 		if later != nil {
 			later()
 		}
@@ -121,8 +122,8 @@ type gitFrame struct {
 
 // showActions 是这一行出不出行内按钮：指针在上面，或列表有键盘、它是选中的（键盘用户也看得到能做什么）。
 // 列表的焦点要在建行时读（列表建完之前读不到这一帧的）。
-func showActions(a *app.App, row wui.ListRow, hover bool) bool {
-	return hover || row.Selected() && wsOf(a).changeList.Focused(row.Context)
+func showActions(ws *wsView, row wui.ListRow, hover bool) bool {
+	return hover || row.Selected() && ws.changeList.Focused(row.Context)
 }
 
 // gitRow 画 Git 栏的一行。
@@ -139,7 +140,7 @@ func gitRow(a *app.App, row wui.ListRow, cr app.ChangeRow, g *gitFrame) {
 			changeRow(a, row, cr, g)
 		}
 	case app.RowNote:
-		noteRow(a, row, cr)
+		noteRow(a.W.Settings(), a.HoverGitRow, row, cr)
 	case app.RowCommit:
 		commitRow(a, row, cr.Repo)
 	case app.RowStashes:
@@ -155,7 +156,7 @@ func gitRow(a *app.App, row wui.ListRow, cr app.ChangeRow, g *gitFrame) {
 	case app.RowWtSummary:
 		wtSummaryRow(a, row, cr, g)
 	case app.RowWtFile:
-		wtFileRow(a, row, cr)
+		wtFileRow(a.W.Settings(), a.HoverGitRow, a.OnChangeSelected, row, cr)
 	case app.RowWtTerm:
 		wtTermRow(a, row, cr, g)
 	case app.RowOngoing:
@@ -190,8 +191,8 @@ func repoHeader(a *app.App, c *wui.Context, r *app.Repo) {
 	}
 	el := wui.Row(c).Height(34).Padding(0, 4, 0, 2).Gap(6).AlignItems(wui.Center).Background(bg).Cursor(wui.CursorPointer).
 		BorderWidth(1, 0, 0, 0).BorderColor(t.Border.Alpha(0.6))
-	ctxMenu(a, c, el, menuOwner{"repoHeader", r.Root}, func(m menu) { repoMenu(a, m, r, false) })
-	underBackdrop(a, c, el)
+	ctxMenu(wsOf(a), c, el, menuOwner{"repoHeader", r.Root}, func(m menu) { repoMenu(a, m, r, false) })
+	underBackdrop(a.W.Settings(), c, el)
 	if el.Clicked() {
 		a.ToggleGitRepo(r)
 		a.UseRepo(r)
@@ -203,7 +204,7 @@ func repoHeader(a *app.App, c *wui.Context, r *app.Repo) {
 			chevron(c, iconRow, open, r.Name, t.TextMuted, func() { a.ToggleGitRepo(r) })
 		}
 		if !r.Plain {
-			repoDot(a, c, r, false)
+			repoDot(a.Ws.Repos, c, r, false)
 		}
 		name := wui.Text(c, r.Name).FontSize(repoFont()).FontWeight(600).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
 		switch {
@@ -222,7 +223,7 @@ func repoHeader(a *app.App, c *wui.Context, r *app.Repo) {
 				br.Background(toolFill(t, 0.08))
 			}
 			if br.Clicked() {
-				openMenuBelow(a, c, br.Bounds(), menuOwner{"branch", r.Root}, func(m menu) { branchMenu(a, m, r) })
+				openMenuBelow(wsOf(a), c, br.Bounds(), menuOwner{"branch", r.Root}, func(m menu) { branchMenu(a, m, r) })
 			}
 			br.Children(func() {
 				wui.Icon(c, iconBranch).FontSize(iconInline).TextColor(t.TextMuted).Shrink(0)
@@ -269,7 +270,7 @@ func repoHeader(a *app.App, c *wui.Context, r *app.Repo) {
 			counts(c, st)
 		}
 		if r.Loaded && r.Err == nil && !r.Plain {
-			s := syncOf(a, r)
+			s := syncOf(a.W.Settings(), r)
 			if s.behind > 0 || s.ahead > 0 {
 				ud := ""
 				if s.behind > 0 {
@@ -283,7 +284,7 @@ func repoHeader(a *app.App, c *wui.Context, r *app.Repo) {
 			}
 		}
 		if r.Loaded && r.Err == nil && !r.Plain {
-			s := syncOf(a, r)
+			s := syncOf(a.W.Settings(), r)
 			syncButton(c, "pull", iconPull, i18n.Tf("拉取 %s", r.Name), s.pullTip, "↓", 0, s.pullOff, s.pulling, func() {
 				a.UseRepo(r)
 				a.Pull(r)
@@ -292,7 +293,7 @@ func repoHeader(a *app.App, c *wui.Context, r *app.Repo) {
 				a.UseRepo(r)
 				a.Push(r)
 			})
-			ctxMenu(a, c, push, menuOwner{"push", r.Root}, func(m menu) { pushMenu(a, m, r) })
+			ctxMenu(wsOf(a), c, push, menuOwner{"push", r.Root}, func(m menu) { pushMenu(a.PushForce, a.Sync, m, r) })
 		}
 	})
 }
@@ -354,7 +355,7 @@ func groupRow(a *app.App, row wui.ListRow, cr app.ChangeRow) {
 			}
 			return
 		}
-		if !showActions(a, row, hover) {
+		if !showActions(wsOf(a), row, hover) {
 			return
 		}
 		switch kind {
@@ -370,19 +371,19 @@ func groupRow(a *app.App, row wui.ListRow, cr app.ChangeRow) {
 }
 
 // groupMenu 是分组标题的右键菜单：和悬停出来的按钮一样的动作。
-func groupMenu(a *app.App, m menu, cr app.ChangeRow) {
+func groupMenu(discardAll func(r *app.Repo), stageUnstaged func(r *app.Repo), unstageAll func(r *app.Repo), m menu, cr app.ChangeRow) {
 	r := cr.Repo
 	switch cr.Change.Kind {
 	case git.Staged:
 		if whyItem(m, i18n.T("全部取消暂存"), app.UnstageAllWhy(r)).Chosen() {
-			a.UnstageAll(r)
+			unstageAll(r)
 		}
 	case git.Unstaged:
 		if m.Item(i18n.T("暂存所有未暂存的改动")).Chosen() {
-			a.StageUnstaged(r)
+			stageUnstaged(r)
 		}
 		if whyItem(m, i18n.T("丢弃所有未暂存的改动…"), app.DiscardAllWhy(r)).Danger().Chosen() {
-			a.DiscardAll(r)
+			discardAll(r)
 		}
 	}
 }
@@ -398,24 +399,24 @@ func groupHeader(a *app.App, row wui.ListRow, cr app.ChangeRow, mark func(), act
 	r := cr.Repo
 	var build func(menu)
 	if cr.Kind == app.RowGroup && (cr.Change.Kind == git.Staged || cr.Change.Kind == git.Unstaged) {
-		build = func(m menu) { groupMenu(a, m, cr) }
+		build = func(m menu) { groupMenu(a.DiscardAll, a.StageUnstaged, a.UnstageAll, m, cr) }
 	}
-	foldHeader(a, row, 26, cr.Title, false, strconv.Itoa(cr.Count), r.GroupOpen(cr.Group), func() { a.ToggleGitGroup(r, cr.Group) }, mark, actions, cr.Key(), build)
+	foldHeader(wsOf(a), a.HoverGitRow, row, 26, cr.Title, false, strconv.Itoa(cr.Count), r.GroupOpen(cr.Group), func() { a.ToggleGitGroup(r, cr.Group) }, mark, actions, cr.Key(), build)
 }
 
 // foldHeader 是能收起的标题行（分组标题、工作树块头）：h 高，箭头、mark、标题、count（条数，可以带说明），
 // actions 画在右边（hover 是指针在这一行上）。点整行收起 / 展开，build 不空时右键开这个菜单（owner 是它的身份）。
 // iconOnly 时不写标题（mark 是图标），标题只给读屏和悬停提示。
-func foldHeader(a *app.App, row wui.ListRow, h float32, title string, iconOnly bool, count string, open bool, toggle, mark func(), actions func(hover bool), owner any, build func(menu)) {
+func foldHeader(ws *wsView, hoverGitRow func(i int), row wui.ListRow, h float32, title string, iconOnly bool, count string, open bool, toggle, mark func(), actions func(hover bool), owner any, build func(menu)) {
 	c := row.Context
 	t := c.Theme()
 	el := wui.Row(c).Height(h).Padding(0, 4, 0, 14).Gap(5).AlignItems(wui.Center).Cursor(wui.CursorPointer)
 	if build != nil {
-		ctxMenuRow(a, c, row, el, owner, build)
+		ctxMenuRow(ws, c, row, el, owner, build)
 	}
 	hover := el.Hovered()
 	if hover {
-		a.HoverGitRow(row.Index)
+		hoverGitRow(row.Index)
 	}
 	if el.Clicked() {
 		toggle()
@@ -443,14 +444,14 @@ func stashRow(a *app.App, row wui.ListRow, r *app.Repo, s git.Stash) {
 	c := row.Context
 	t := c.Theme()
 	muted := t.TextMuted
-	if onAccent(a, row.Selected()) {
+	if onAccent(a.W.Settings(), row.Selected()) {
 		muted = t.AccentText.Alpha(0.75)
 	}
 	open := r.Panel.StashOpen[s.Hash]
 	toggle := func() { a.ToggleStash(r, s) }
 	el := wui.Row(c).Height(26).Padding(0, 4, 0, 16).Gap(6).AlignItems(wui.Center).
 		Tooltip(s.Ref + "  " + s.Message + "\n" + s.Date.Local().Format("2006-01-02 15:04"))
-	ctxMenuRow(a, c, row, el, menuOwner{"stash", r.Root + "\x00" + s.Hash}, func(m menu) { stashMenu(a, m, r, s) })
+	ctxMenuRow(wsOf(a), c, row, el, menuOwner{"stash", r.Root + "\x00" + s.Hash}, func(m menu) { stashMenu(a, m, r, s) })
 	hover := el.Hovered()
 	if hover {
 		a.HoverGitRow(row.Index)
@@ -478,13 +479,13 @@ func stashFileRow(a *app.App, row wui.ListRow, cr app.ChangeRow) {
 	r, ch := cr.Repo, cr.Change
 	c := row.Context
 	t := c.Theme()
-	sel := onAccent(a, row.Selected())
+	sel := onAccent(a.W.Settings(), row.Selected())
 	muted := t.TextMuted
 	if sel {
 		muted = t.AccentText.Alpha(0.75)
 	}
 	el := wui.Row(c).Padding(3, 8, 3, 44).Gap(8).AlignItems(wui.Center)
-	ctxMenuRow(a, c, row, el, cr.Key(), func(m menu) {
+	ctxMenuRow(wsOf(a), c, row, el, cr.Key(), func(m menu) {
 		files := a.StashFileRows(cr)
 		label := i18n.T("只应用这个文件")
 		if len(files) > 1 {
@@ -503,7 +504,7 @@ func stashFileRow(a *app.App, row wui.ListRow, cr app.ChangeRow) {
 		a.OnChangeSelected(true)
 	}
 	el.Children(func() {
-		commitFileLabel(a, c, ch, sel, muted)
+		commitFileLabel(a.W.Settings(), c, ch, sel, muted)
 	})
 }
 
@@ -526,7 +527,7 @@ func changeRow(a *app.App, row wui.ListRow, cr app.ChangeRow, g *gitFrame) {
 	r, ch := cr.Repo, cr.Change
 	c := row.Context
 	t := c.Theme()
-	sel := onAccent(a, row.Selected())
+	sel := onAccent(a.W.Settings(), row.Selected())
 	muted := t.TextMuted
 	if sel {
 		muted = t.AccentText.Alpha(0.75)
@@ -537,7 +538,7 @@ func changeRow(a *app.App, row wui.ListRow, cr app.ChangeRow, g *gitFrame) {
 	}
 	el := wui.Row(c).Padding(rowPadY, 8, rowPadY, left).Gap(8).AlignItems(wui.Center)
 	// 菜单每帧重建：选中的几行（MenuChanges）按当时的多选算，和打开时一样（菜单开着时点不到列表）
-	ctxMenuRow(a, c, row, el, cr.Key(), func(m menu) {
+	ctxMenuRow(wsOf(a), c, row, el, cr.Key(), func(m menu) {
 		if rows := a.MenuChanges(cr); len(rows) > 1 {
 			chosenChangeMenu(a, m, rows)
 			return
@@ -552,8 +553,8 @@ func changeRow(a *app.App, row wui.ListRow, cr app.ChangeRow, g *gitFrame) {
 		a.OnChangeSelected(true)
 	}
 	el.Children(func() {
-		changeLabel(a, c, shown, sel, muted, sideFont())
-		if !showActions(a, row, hover) {
+		changeLabel(a.W.Settings(), c, shown, sel, muted, sideFont())
+		if !showActions(wsOf(a), row, hover) {
 			wui.Box(c).Size(0, rowToolSize).Shrink(0) // 和出按钮时一样高，行不跳
 			codeLetter(c, t, ch.Code, sel)
 			return
@@ -619,7 +620,7 @@ func dirRow(a *app.App, row wui.ListRow, cr app.ChangeRow, g *gitFrame) {
 	r, ch := cr.Repo, cr.Change
 	c := row.Context
 	t := c.Theme()
-	sel := onAccent(a, row.Selected())
+	sel := onAccent(a.W.Settings(), row.Selected())
 	muted := t.TextMuted
 	if sel {
 		muted = t.AccentText.Alpha(0.75)
@@ -627,7 +628,7 @@ func dirRow(a *app.App, row wui.ListRow, cr app.ChangeRow, g *gitFrame) {
 	open := r.Panel.DirOpen[ch.Path]
 	toggle := func() { a.ToggleUntrackedDir(r, ch.Path) }
 	el := wui.Row(c).Padding(rowPadY, 8, rowPadY, 12).AlignItems(wui.Center)
-	ctxMenuRow(a, c, row, el, cr.Key(), func(m menu) {
+	ctxMenuRow(wsOf(a), c, row, el, cr.Key(), func(m menu) {
 		if rows := a.MenuChanges(cr); len(rows) > 1 {
 			chosenChangeMenu(a, m, rows)
 			return
@@ -661,7 +662,7 @@ func dirRow(a *app.App, row wui.ListRow, cr app.ChangeRow, g *gitFrame) {
 				wui.Icon(c, iconFolder).FontSize(iconInline).TextColor(fg)
 			})
 			pathLabel(c, ch, sel, muted, sideFont())
-			if !showActions(a, row, hover) {
+			if !showActions(wsOf(a), row, hover) {
 				wui.Box(c).Size(0, rowToolSize).Shrink(0) // 和出按钮时一样高，行不跳
 				wui.Text(c, dirCount(r, ch.Path)).FontSize(sideSub).TextColor(muted).SingleLine().Shrink(0)
 				return
@@ -684,14 +685,14 @@ func dirCount(r *app.Repo, dir string) string {
 }
 
 // noteRow 是段里的一行说明：干净的仓库被展开时、git status 失败时、展开的贮藏在读或是空的。
-func noteRow(a *app.App, row wui.ListRow, cr app.ChangeRow) {
+func noteRow(set *workspace.Settings, hoverGitRow func(i int), row wui.ListRow, cr app.ChangeRow) {
 	c := row.Context
 	t := c.Theme()
 	color := t.TextMuted
 	if cr.Repo.Err != nil {
 		color = t.Danger
 	}
-	if onAccent(a, row.Selected()) {
+	if onAccent(set, row.Selected()) {
 		color = t.AccentText
 	}
 	left := float32(30)
@@ -700,7 +701,7 @@ func noteRow(a *app.App, row wui.ListRow, cr app.ChangeRow) {
 	}
 	el := wui.Row(c).Padding(4, 8, 6, left)
 	if el.Hovered() {
-		a.HoverGitRow(row.Index)
+		hoverGitRow(row.Index)
 	}
 	el.Children(func() {
 		wui.Text(c, cr.Title).FontSize(sideSub).TextColor(color).MinWidth(0)
@@ -787,8 +788,8 @@ func bannerButton(c *wui.Context, label, tip, why string, primary bool) bool {
 
 // changeLabel 是一项变更的文件图标（和文件树同一个）、文件名和目录（或重命名前的路径）。它撑满这一行：
 // 接着画的东西靠右。状态字母 codeLetter 在行尾，由调用的人画，变更行悬停时让给按钮。
-func changeLabel(a *app.App, c *wui.Context, ch git.Change, sel bool, muted wui.Color, size float32) {
-	fileGlyph(a, c, ch.Path, sel).Shrink(0)
+func changeLabel(set *workspace.Settings, c *wui.Context, ch git.Change, sel bool, muted wui.Color, size float32) {
+	fileGlyph(set, c, ch.Path, sel).Shrink(0)
 	pathLabel(c, ch, sel, muted, size)
 }
 
@@ -887,8 +888,8 @@ func lineCounts(c *wui.Context, ch git.Change, onAccent bool, muted wui.Color, w
 }
 
 // commitFileLabel 是提交里的一个文件：changeLabel，右边是行数和状态字母。
-func commitFileLabel(a *app.App, c *wui.Context, ch git.Change, sel bool, muted wui.Color) {
-	changeLabel(a, c, ch, sel, muted, sideFont())
+func commitFileLabel(set *workspace.Settings, c *wui.Context, ch git.Change, sel bool, muted wui.Color) {
+	changeLabel(set, c, ch, sel, muted, sideFont())
 	lineCounts(c, ch, sel, muted, 600)
 	codeLetter(c, c.Theme(), ch.Code, sel)
 }
@@ -956,7 +957,7 @@ func commitRow(a *app.App, row wui.ListRow, r *app.Repo) {
 					b.Children(func() {
 						wui.Icon(c, iconChevron).FontSize(iconInline).TextColor(fg)
 					})
-					menuButton(a, c, b, menuOwner{"commit", r.Root}, func(m menu) { commitBoxMenu(a, m, r) })
+					menuButton(wsOf(a), c, b, menuOwner{"commit", r.Root}, func(m menu) { commitBoxMenu(a, m, r) })
 				}
 			})
 			if foot {
@@ -1035,7 +1036,7 @@ func vsCommitButton(a *app.App, c *wui.Context, r *app.Repo) {
 		m.Children(func() {
 			wui.Icon(c, iconChevron).FontSize(iconInline).TextColor(mfg)
 		})
-		menuButton(a, c, m, menuOwner{"commit", r.Root}, func(m menu) { commitBoxMenu(a, m, r) })
+		menuButton(wsOf(a), c, m, menuOwner{"commit", r.Root}, func(m menu) { commitBoxMenu(a, m, r) })
 	})
 }
 
@@ -1044,7 +1045,7 @@ func commitIdle(a *app.App, c *wui.Context, r *app.Repo) {
 	t := c.Theme()
 	b := wui.Row(c).Grow(1).MinWidth(0).Padding(commitPadY, commitPadX).Cursor(wui.CursorText).
 		Label(i18n.Tf("提交 %s 的改动…", r.Name)).Tooltip(i18n.T("写提交信息；没有已暂存的文件时提交全部改动"))
-	ctxMenu(a, c, b, menuOwner{"commitBox", r.Root}, func(m menu) { commitBoxMenu(a, m, r) })
+	ctxMenu(wsOf(a), c, b, menuOwner{"commitBox", r.Root}, func(m menu) { commitBoxMenu(a, m, r) })
 	if b.Clicked() {
 		a.OpenCommit(r)
 	}
@@ -1166,7 +1167,7 @@ func commitFoot(a *app.App, c *wui.Context, r *app.Repo) {
 			m.Children(func() {
 				wui.Icon(c, iconChevron).FontSize(iconInline).TextColor(mfg)
 			})
-			menuButton(a, c, m, menuOwner{"commit", r.Root}, func(m menu) { commitBoxMenu(a, m, r) })
+			menuButton(wsOf(a), c, m, menuOwner{"commit", r.Root}, func(m menu) { commitBoxMenu(a, m, r) })
 		})
 	})
 }
@@ -1197,21 +1198,21 @@ func commitBoxMenu(a *app.App, m menu, r *app.Repo) {
 	}
 	if r.Extra.Head != "" {
 		m.Separator()
-		lastCommitItems(a, m, r)
+		lastCommitItems(a.SetAmend, a.ShowCommit, a.UndoCommit, m, r)
 	}
 }
 
 // lastCommitItems 是对上一次提交的两项（有提交才有）：修改、撤销。提交框 ▾ 和仓库右键都有。
-func lastCommitItems(a *app.App, m menu, r *app.Repo) {
+func lastCommitItems(setAmend func(r *app.Repo, on bool), showCommit func(r *app.Repo), undoCommit func(r *app.Repo), m menu, r *app.Repo) {
 	why := ""
 	if r.Committing() {
 		why = i18n.T("提交在队列里")
 	}
 	if whyItem(m, i18n.T("修改上一次提交…"), why).Checked(r.Panel.Amend).Chosen() {
-		a.SetAmend(r, !r.Panel.Amend)
-		a.ShowCommit(r)
+		setAmend(r, !r.Panel.Amend)
+		showCommit(r)
 	}
 	if whyItem(m, i18n.T("撤销上次提交"), app.UndoWhy(r)).Chosen() {
-		a.UndoCommit(r)
+		undoCommit(r)
 	}
 }

@@ -394,3 +394,6 @@ func HistExp(r *app.Repo) *app.HistExpand { return &r.Hist.Exp }
 
 // HistAt 是仓库历史在看的别处（工作树的分支、标签）。
 func HistAt(r *app.Repo) *app.HistRef { return &r.Hist.At }
+
+// Settings 是 a 所在窗口的设置（进程共享的那份）：读，或者测试里直接改一项。
+func Settings(a *app.App) *workspace.Settings { return &a.W.Shared.Settings }

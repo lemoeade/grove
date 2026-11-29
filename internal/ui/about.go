@@ -32,7 +32,7 @@ func AboutView(a *app.App, licenses string) func(c *wui.Context) {
 	var icon *wui.Bitmap // 第一次画时现画，256 像素显示成 88
 	return func(c *wui.Context) {
 		t := c.Theme()
-		applyAccent(a, t)
+		applyAccent(a.W.Settings(), t)
 		c.SetZoom(a.ZoomFactor())
 		c.Root().Background(t.Background)
 		if icon == nil {

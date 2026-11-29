@@ -20,7 +20,7 @@ func TestPalette(t *testing.T) {
 	r := a.Ws.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
-	p := &a.Ws.Palette
+	p := a.Ws.PaletteView()
 	input := "快速打开或命令"
 
 	tt.Key(wui.Cmd, wui.KeyP)
@@ -121,7 +121,7 @@ func TestPalette(t *testing.T) {
 func TestPaletteMouseFollows(t *testing.T) {
 	_, ws := testutil.TempRepo(t)
 	a, tt, _ := newUI(t, ws, "")
-	p := &a.Ws.Palette
+	p := a.Ws.PaletteView()
 	row := func(i int) wui.Rect {
 		t.Helper()
 		r, ok := tt.Find("命令 " + p.Items[i].Text)

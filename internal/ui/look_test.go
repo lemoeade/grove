@@ -8,6 +8,7 @@ import (
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/outline"
 	"github.com/lemoeade/grove/internal/text"
+	"github.com/lemoeade/grove/internal/uitest"
 )
 
 // 风格：默认（存成 ""）是 VS Code——字色、线色、底色、代码配色照 VS Code 的 2026 主题，卡片是平的；
@@ -20,7 +21,7 @@ func TestLook(t *testing.T) {
 		if dark {
 			th = *wui.DarkTheme()
 		}
-		applyAccent(a, &th)
+		applyAccent(uitest.Settings(a), &th)
 		txt, kw, bg := "#202020", "#0000ff", "#ffffff"
 		if dark {
 			txt, kw, bg = "#bfbfbf", "#569cd6", "#121314"
@@ -37,10 +38,10 @@ func TestLook(t *testing.T) {
 		}
 	}
 
-	a.W.Shared.Settings.Look = "grove"
+	uitest.Settings(a).Look = "grove"
 	th := *wui.DarkTheme()
 	want := th
-	applyAccent(a, &th)
+	applyAccent(uitest.Settings(a), &th)
 	if vscode() || th.Text != want.Text || th.Background != want.Background || th.Border != want.Border {
 		t.Errorf("Grove 风格不该动字色、底色、线色：%v %v %v", th.Text, th.Background, th.Border)
 	}

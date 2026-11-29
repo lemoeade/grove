@@ -6,9 +6,9 @@ import (
 	wui "github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
-	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/highlight"
 	"github.com/lemoeade/grove/internal/text"
+	"github.com/lemoeade/grove/internal/workspace"
 )
 
 // 这个文件是设置里的“风格”。默认是 VS Code 风格：照 VS Code 1.147 起的两个默认主题 Light 2026 / Dark 2026，
@@ -24,10 +24,10 @@ var vsLook atomic.Bool
 
 // setLook 照设置记下这一帧是不是 VS Code 风格。
 // 浮层的不透明度（frost.go）也在这里记。
-func setLook(a *app.App) {
-	vsLook.Store(a.W.Shared.Settings.Look == "")
-	frostPct.Store(int32(a.W.Shared.Settings.FrostPercent()))
-	highlight.SetDocComments(a.W.Shared.Settings.Look != "") // VS Code 风格的 docstring 是字符串色，Grove 风格是注释色
+func setLook(set *workspace.Settings) {
+	vsLook.Store(set.Look == "")
+	frostPct.Store(int32(set.FrostPercent()))
+	highlight.SetDocComments(set.Look != "") // VS Code 风格的 docstring 是字符串色，Grove 风格是注释色
 }
 
 // vscode 是 VS Code 风格。

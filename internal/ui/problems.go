@@ -14,8 +14,8 @@ import (
 // 状态栏左边一个计数，点开这一页；编辑器里的波浪线、悬停、滚动条标记是 mygo 编辑器自带的诊断（app.SyncProblems 交过去）。
 
 // problemsTabLabel 是底栏标签上的字：“问题 N”，N 是错误 + 警告（提示不算）；没有为“问题”。
-func problemsTabLabel(a *app.App) string {
-	_, errs, warns := a.ProblemList()
+func problemsTabLabel(problemList func() (list []app.Problem, errs int, warns int)) string {
+	_, errs, warns := problemList()
 	if n := errs + warns; n > 0 {
 		return i18n.Tf("问题 %d", n)
 	}
@@ -60,13 +60,13 @@ func problems(a *app.App, c *wui.Context) {
 	wsOf(a).probList.Key = func(i int) any { return list[i] }
 	wsOf(a).probList.Label = func(i int) string { return a.ProblemPlace(list[i]) + " " + list[i].Msg }
 	wsOf(a).probList.Selected = a.ListSel(app.ListProblems, nil)
-	l := newListLook(a, c, 0)
+	l := newListLook(a.W.Settings(), c, 0)
 	var el wui.Element
 	l.build(c, func() {
 		el = wui.List(c.Key("problems"), &wsOf(a).probList, n).Fill().PaddingX(4).PaddingY(4).Rows(l.rows(func(row wui.ListRow) {
 			q := list[row.Index]
 			c := row.Context
-			sel := onAccent(a, row.Selected())
+			sel := onAccent(a.W.Settings(), row.Selected())
 			muted, fg := c.Theme().TextMuted, c.Theme().Text
 			if sel {
 				muted, fg = c.Theme().AccentText.Alpha(0.75), c.Theme().AccentText
@@ -95,8 +95,8 @@ func problems(a *app.App, c *wui.Context) {
 }
 
 // problemStatus 是状态栏左边的问题计数（有错误或警告才有）：错误时红、只有警告时黄，点开问题面板。
-func problemStatus(a *app.App, c *wui.Context) {
-	_, errs, warns := a.ProblemList()
+func problemStatus(exec func(id string), problemList func() (list []app.Problem, errs int, warns int), c *wui.Context) {
+	_, errs, warns := problemList()
 	n := errs + warns
 	if n == 0 {
 		return
@@ -116,6 +116,6 @@ func problemStatus(a *app.App, c *wui.Context) {
 		x.Opacity(0.8)
 	}
 	if x.Clicked() {
-		a.Exec("view.problems")
+		exec("view.problems")
 	}
 }

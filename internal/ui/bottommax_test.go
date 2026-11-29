@@ -56,7 +56,7 @@ func TestBottomMaximize(t *testing.T) {
 	}
 
 	// 双击标题行的空白处切换
-	probs := find(problemsTabLabel(a))
+	probs := find(problemsTabLabel(a.ProblemList))
 	dbl := func() {
 		tt.Advance(time.Second)
 		x, y := probs.X+probs.W+60, probs.Y+probs.H/2
@@ -95,7 +95,7 @@ func TestBottomMaximize(t *testing.T) {
 	a.Exec("view.maximizeBottom")
 
 	// 终端在右边：最大化后底栏占满侧栏和右栏之间
-	a.W.Shared.Settings.TermDock = "right"
+	uitest.Settings(a).TermDock = "right"
 	tt.Frame()
 	tt.Frame()
 	tab, out = find("标签 README.md"), find("输出")
@@ -113,7 +113,7 @@ func TestBottomMaximize(t *testing.T) {
 
 	// 截图：浅色 / 深色各一张
 	if dir := os.Getenv("WORKBENCH_SHOT"); dir != "" {
-		a.W.Shared.Settings.TermDock = ""
+		uitest.Settings(a).TermDock = ""
 		tt.Frame()
 		for _, dark := range []bool{false, true} {
 			tt.SetDark(dark)

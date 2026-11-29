@@ -41,10 +41,10 @@ func TestGitBarSyncButtons(t *testing.T) {
 	for _, s := range []string{"拉取 alpha", "推送 alpha", "拉取 beta", "推送 beta", "拉取 gamma", "推送 gamma", "↑1"} {
 		mustText(t, tt, s)
 	}
-	if s := syncOf(a, beta); !s.noUpstream || !s.pullOff || s.pushOff || s.pushTip != "推送并设置上游（git push -u origin）" {
+	if s := syncOf(uitest.Settings(a), beta); !s.noUpstream || !s.pullOff || s.pushOff || s.pushTip != "推送并设置上游（git push -u origin）" {
 		t.Errorf("beta 没上游时: %+v", s)
 	}
-	if s := syncOf(a, alpha); s.noUpstream || s.pullOff || s.pushOff || s.ahead != 1 || s.pushTip != "推送（git push），领先 1" {
+	if s := syncOf(uitest.Settings(a), alpha); s.noUpstream || s.pullOff || s.pushOff || s.ahead != 1 || s.pushTip != "推送（git push），领先 1" {
 		t.Errorf("alpha: %+v", s)
 	}
 
@@ -104,7 +104,7 @@ func TestGitBarSyncButtons(t *testing.T) {
 	// 正在推送（排着一条）：按钮转圈、点不了，不会多排一条
 	uitest.Ops(gamma).Queue = append(uitest.Ops(gamma).Queue, &app.Op{Label: "推送"})
 	tt.Frame()
-	if s := syncOf(a, gamma); !s.pushing || !s.pushOff || s.pushTip != "正在推送…" {
+	if s := syncOf(uitest.Settings(a), gamma); !s.pushing || !s.pushOff || s.pushTip != "正在推送…" {
 		t.Errorf("排着推送时: %+v", s)
 	}
 	mustClick(t, tt, "推送 gamma")

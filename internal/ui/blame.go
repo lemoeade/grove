@@ -161,7 +161,7 @@ func blameSeg(a *app.App, c *wui.Context, d *docs.Doc, s git.BlameSeg, top, h, l
 		seg.Label("blame" + i18n.Colon() + cm.Short + " " + who + " " + cm.Summary).
 			Tooltip(cm.Hash + "\n" + cm.Author + " <" + cm.Email + ">\n" + cm.Time.Format("2006-01-02 15:04") + "\n" + cm.Summary).
 			Cursor(wui.CursorPointer)
-		ctxMenu(a, c, seg, menuOwner{"blame", d.Where() + "\x00" + cm.Hash}, func(m menu) { blameMenu(a, m, d, cm) })
+		ctxMenu(wsOf(a), c, seg, menuOwner{"blame", d.Where() + "\x00" + cm.Hash}, func(m menu) { blameMenu(a, m, d, cm) })
 	}
 	seg.Children(func() {
 		if h > lh*1.5 {

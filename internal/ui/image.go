@@ -26,16 +26,16 @@ type imgKey struct {
 }
 
 // imageView 是一张图（位图，或 SVG 预览解析出来的）：工具栏和画布；focused 同 docContent，刚打开时画布拿键盘（= - 0 能用）。
-func imageView(a *app.App, c *wui.Context, d *docs.Doc, src wui.ImageSource, focused bool) {
-	imageBar(a, c, d, d.Image != nil)
+func imageView(canHex func(d *docs.Doc) bool, setHex func(d *docs.Doc, on bool), takeFocus func(to app.FocusTarget) bool, c *wui.Context, d *docs.Doc, src wui.ImageSource, focused bool) {
+	imageBar(canHex, setHex, c, d, d.Image != nil)
 	box := imagePane(c, d, 0, src, i18n.Tf("图片 %s", d.Title))
-	if focused && a.TakeFocus(app.FocusEditor) {
+	if focused && takeFocus(app.FocusEditor) {
 		box.Focus()
 	}
 }
 
 // imageBar 是图片视图上面的一条：适应、100%、缩小、放大、现在的倍数；位图（hex）右边“十六进制”。
-func imageBar(a *app.App, c *wui.Context, d *docs.Doc, hex bool) {
+func imageBar(canHex func(d *docs.Doc) bool, setHex func(d *docs.Doc, on bool), c *wui.Context, d *docs.Doc, hex bool) {
 	t := c.Theme()
 	v := &viewOf(d).img
 	wui.Row(c).Height(28).Padding(0, 8).Gap(2).AlignItems(wui.Center).Shrink(0).
@@ -48,8 +48,8 @@ func imageBar(a *app.App, c *wui.Context, d *docs.Doc, hex bool) {
 		rowButton(c, iconPlus, i18n.T("放大"), i18n.T("放大（=，或按住 ⌥ 滚动、双指张开）"), zoom(func() { zoomAt(v, docs.ZoomStep(v.Shown, true), 0, -1, -1) }))
 		wui.Text(c, zoomLabel(v.Shown)).FontSize(11).TextColor(t.TextMuted).SingleLine().Shrink(0).Margin(0, 0, 0, 6)
 		wui.Spacer(c).Grow(1)
-		if hex && a.CanHex(d) {
-			textButton(c, i18n.T("十六进制"), app.Tip(i18n.T("以十六进制查看"), "view.hex"), func() { a.SetHex(d, true) })
+		if hex && canHex(d) {
+			textButton(c, i18n.T("十六进制"), app.Tip(i18n.T("以十六进制查看"), "view.hex"), func() { setHex(d, true) })
 		}
 	})
 }
@@ -289,15 +289,15 @@ func svgPreview(a *app.App, c *wui.Context, d *docs.Doc, focused bool) {
 		message(c, iconImage, i18n.T("SVG 画不出来"), app.KeyHint("view.markdownPreview", "改好源码（%s 回去）后这里跟着变", "改好源码后这里跟着变"), t.TextMuted)
 		return
 	}
-	imageView(a, c, d, img, focused)
+	imageView(a.CanHex, a.SetHex, a.TakeFocus, c, d, img, focused)
 }
 
 // imageDiff 是图片的 diff（工作区、暂存区、提交里的改动）：左边旧的、右边新的，一起缩放、各自滚动；
 // 每张下面一行“旧 · 名字 · 宽 × 高 · 大小”，没有的那边（新加、删掉的）写“没有”，解不出来的写为什么。
-func imageDiff(a *app.App, c *wui.Context, d *docs.Doc) {
+func imageDiff(canHex func(d *docs.Doc) bool, setHex func(d *docs.Doc, on bool), c *wui.Context, d *docs.Doc) {
 	t := c.Theme()
 	s := d.ImgDiff
-	imageBar(a, c, d, false)
+	imageBar(canHex, setHex, c, d, false)
 	wui.Row(c).Grow(1).MinHeight(0).AlignItems(wui.Stretch).Children(func() {
 		for i := range s {
 			if i == 1 {
@@ -343,7 +343,7 @@ func imgCaption(which string, s *docs.ImgSide, bm *wui.Bitmap) string {
 }
 
 // hexBar 是十六进制视图上面的一条：多少字节（只显示了前 1 MB 的说一声），右边用默认应用打开、按文本 / 图片打开（切回去）。
-func hexBar(a *app.App, c *wui.Context, d *docs.Doc) {
+func hexBar(canHex func(d *docs.Doc) bool, openDefault func(d *docs.Doc), setHex func(d *docs.Doc, on bool), c *wui.Context, d *docs.Doc) {
 	t := c.Theme()
 	note := d.HexNote()
 	if d.HexTotal > docs.HexMax {
@@ -354,17 +354,17 @@ func hexBar(a *app.App, c *wui.Context, d *docs.Doc) {
 		wui.Icon(c, iconFile).FontSize(iconRow).TextColor(t.TextMuted)
 		wui.Text(c, note).FontSize(11.5).TextColor(t.TextMuted).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
 		if d.Kind == docs.File && d.Abs != "" && linkButton(c, i18n.T("用默认应用打开"), i18n.T("交给系统里打开这种文件的应用")).Clicked() {
-			a.OpenDefault(d)
+			openDefault(d)
 		}
 		switch {
-		case !a.CanHex(d):
+		case !canHex(d):
 		case docs.IsImage(d.Name()):
 			if linkButton(c, i18n.T("按图片打开"), app.Tip(i18n.T("切回图片"), "view.hex")).Clicked() {
-				a.SetHex(d, false)
+				setHex(d, false)
 			}
 		default:
 			if linkButton(c, i18n.T("按文本打开"), app.Tip(i18n.T("切回文本"), "view.hex")).Clicked() {
-				a.SetHex(d, false)
+				setHex(d, false)
 			}
 		}
 	})

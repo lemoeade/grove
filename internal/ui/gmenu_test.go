@@ -57,7 +57,7 @@ func TestTreeGroveMenu(t *testing.T) {
 	// 右键开、对着的那一行有描边（Owner 是那一行），选中不变
 	before := uitest.TreeSel(a)
 	open("menu.txt")
-	if !menuOnRow(a, rowKey(t, k, "menu.txt")) {
+	if !menuOnRow(wsOf(a), rowKey(t, k, "menu.txt")) {
 		t.Fatalf("菜单该对着 menu.txt：%+v", wsOf(a).menu.Owner)
 	}
 	if uitest.TreeSel(a) != before {
@@ -191,7 +191,7 @@ func TestTreeGroveMenuByKey(t *testing.T) {
 		}
 		tt.Key(key.mods, key.key)
 		tt.Frame()
-		if !wsOf(a).menu.IsOpen() || !menuOnRow(a, rowKey(t, k, "beta.go")) {
+		if !wsOf(a).menu.IsOpen() || !menuOnRow(wsOf(a), rowKey(t, k, "beta.go")) {
 			t.Fatalf("%v：该开 beta.go 的菜单：open=%v owner=%+v", key, wsOf(a).menu.IsOpen(), wsOf(a).menu.Owner)
 		}
 		row := wsOf(a).treeSpans[uitest.TreeSel(a)]
@@ -251,7 +251,7 @@ func TestTreeGroveMenuRightClickElsewhere(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if !menuOnRow(a, rowKey(t, k, "notes.md")) {
+	if !menuOnRow(wsOf(a), rowKey(t, k, "notes.md")) {
 		t.Fatalf("菜单该对着 notes.md：%+v", wsOf(a).menu.Owner)
 	}
 
@@ -266,7 +266,7 @@ func TestTreeGroveMenuRightClickElsewhere(t *testing.T) {
 	}
 	tt.RightClickAt(x, y)
 	tt.Frame()
-	if !wsOf(a).menu.IsOpen() || !menuOnRow(a, rowKey(t, k, "beta.go")) {
+	if !wsOf(a).menu.IsOpen() || !menuOnRow(wsOf(a), rowKey(t, k, "beta.go")) {
 		t.Fatalf("右键别的行该开它的菜单：open=%v owner=%+v", wsOf(a).menu.IsOpen(), wsOf(a).menu.Owner)
 	}
 	ms := popMenus(t, tt)

@@ -358,7 +358,7 @@ func TestLSPWriteMenu(t *testing.T) {
 	a.ClosePalette()
 	tt.Frame()
 
-	a.W.Shared.Settings.LangServers = nil
+	uitest.Settings(a).LangServers = nil
 	a.SettingsChanged()
 	tt.Frame()
 	got = menuAt()

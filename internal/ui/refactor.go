@@ -9,6 +9,7 @@ import (
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/i18n"
+	"github.com/lemoeade/grove/internal/workspace"
 )
 
 // 重构预览的尺寸：左边文件列表一般 260 宽，标签窄的时候缩到内容区的四成（不小于 120），diff 留得下地方；
@@ -40,7 +41,7 @@ func refactorContent(a *app.App, c *wui.Context, d *docs.Doc, focused bool) {
 			case d.Info != "":
 				message(c, iconAlert, d.Info, "", c.Theme().TextMuted)
 			case d.DiffModel != nil:
-				diffLook(a, d)
+				diffLook(a.W.Layout(), d)
 				d.DiffModel.HunkActions, d.DiffModel.LineSelection = false, false
 				if toDiff && viewOf(d).diff != nil {
 					viewOf(d).diff.Focus()
@@ -51,7 +52,7 @@ func refactorContent(a *app.App, c *wui.Context, d *docs.Doc, focused bool) {
 			}
 		})
 	})
-	diffFooter(a, c, d)
+	diffFooter(a.RepoOf, c, d)
 }
 
 // refactorBar 是重构预览上面的一条：第一行是这次编辑的名字和计数（几处改动 · 几个文件 · 几个仓库），第二行说按“应用”会怎样
@@ -159,7 +160,7 @@ func refactorFiles(a *app.App, c *wui.Context, d *docs.Doc, w float32, focused b
 		f := g.Files[r.F]
 		return g.Repo + "/" + f.Rel + i18n.Comma() + i18n.Tn("%d 处改动", f.N) + i18n.Comma() + refactorWhere(f)
 	}
-	l := newListLook(a, c, rowRadius)
+	l := newListLook(a.W.Settings(), c, rowRadius)
 	var list wui.Element
 	fold := -1
 	wui.Column(c).Width(w).Shrink(0).MinHeight(0).BorderWidth(0, 1, 0, 0).BorderColor(t.Border).Children(func() {
@@ -168,12 +169,12 @@ func refactorFiles(a *app.App, c *wui.Context, d *docs.Doc, w float32, focused b
 				Label(i18n.T("要改的文件")).Rows(l.rows(func(row wui.ListRow) {
 				r := rows[row.Index]
 				if r.Head {
-					if refactorHead(a, row.Context, gs[r.G], w < refactorRowNarrow) {
+					if refactorHead(a.Ws.Repos, row.Context, gs[r.G], w < refactorRowNarrow) {
 						fold = r.G
 					}
 					return
 				}
-				refactorFileRow(a, row, gs[r.G].Files[r.F], w < refactorRowNarrow, w < refactorRowTiny)
+				refactorFileRow(a.W.Settings(), row, gs[r.G].Files[r.F], w < refactorRowNarrow, w < refactorRowTiny)
 			}))
 		})
 	})
@@ -188,18 +189,18 @@ func refactorFiles(a *app.App, c *wui.Context, d *docs.Doc, w float32, focused b
 		st.Focus(c)
 	}
 	if st.Focused(c) {
-		st.OnShortcut(c, 0, wui.KeyLeft, func() { refactorFoldSel(a, d, rows, true) })
-		st.OnShortcut(c, 0, wui.KeyRight, func() { refactorFoldSel(a, d, rows, false) })
+		st.OnShortcut(c, 0, wui.KeyLeft, func() { refactorFoldSel(a.FoldRefactorRepo, a.RefactorGroups, d, rows, true) })
+		st.OnShortcut(c, 0, wui.KeyRight, func() { refactorFoldSel(a.FoldRefactorRepo, a.RefactorGroups, d, rows, false) })
 	}
 	return list.Submitted()
 }
 
 // refactorFoldSel 是列表有键盘时的 ← →：收起 / 展开选中的文件所在的仓库。
-func refactorFoldSel(a *app.App, d *docs.Doc, rows []app.RefactorRow, fold bool) {
-	gs := a.RefactorGroups(d)
+func refactorFoldSel(foldRefactorRepo func(d *docs.Doc, g int), refactorGroups func(d *docs.Doc) []app.RefactorGroup, d *docs.Doc, rows []app.RefactorRow, fold bool) {
+	gs := refactorGroups(d)
 	for _, r := range rows {
 		if !r.Head && gs[r.G].Files[r.F].Sel && gs[r.G].Folded != fold {
-			a.FoldRefactorRepo(d, r.G)
+			foldRefactorRepo(d, r.G)
 			return
 		}
 	}
@@ -214,7 +215,7 @@ func refactorWhere(f app.RefactorFile) string {
 }
 
 // refactorHead 是文件列表里一个仓库的标题行，返回它是不是被点了（收起 / 展开）。贴在顶上时要不透明的底；narrow 时右边只写数。
-func refactorHead(a *app.App, c *wui.Context, g app.RefactorGroup, narrow bool) bool {
+func refactorHead(repos []*app.Repo, c *wui.Context, g app.RefactorGroup, narrow bool) bool {
 	t := c.Theme()
 	el := wui.Row(c).Height(refactorHeadH).Padding(0, 6, 0, 2).Gap(6).AlignItems(wui.Center).Background(cardBg(t)).
 		Cursor(wui.CursorPointer)
@@ -223,7 +224,7 @@ func refactorHead(a *app.App, c *wui.Context, g app.RefactorGroup, narrow bool) 
 	el.Children(func() {
 		chevron(c, iconRow, !g.Folded, g.Repo, t.TextMuted, func() { clicked = true })
 		if g.R != nil {
-			repoDot(a, c, g.R, false)
+			repoDot(repos, c, g.R, false)
 		}
 		wui.Text(c, g.Repo).FontSize(noteFont).FontWeight(600).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
 		wui.Spacer(c).Grow(1)
@@ -238,10 +239,10 @@ func refactorHead(a *app.App, c *wui.Context, g app.RefactorGroup, narrow bool) 
 
 // refactorFileRow 是文件列表的一行：文件图标、名字、灰的目录，右边几处和改在哪（编辑器 / 磁盘；narrow 时只画图标）。
 // 地方不够时先缩目录、再缩名字，右边的数和标签不缩。
-func refactorFileRow(a *app.App, row wui.ListRow, f app.RefactorFile, narrow, tiny bool) {
+func refactorFileRow(set *workspace.Settings, row wui.ListRow, f app.RefactorFile, narrow, tiny bool) {
 	c := row.Context
 	t := c.Theme()
-	sel := onAccent(a, row.Selected())
+	sel := onAccent(set, row.Selected())
 	fg, muted := t.Text, t.TextMuted
 	if sel {
 		fg, muted = t.AccentText, t.AccentText.Alpha(0.75)
@@ -250,7 +251,7 @@ func refactorFileRow(a *app.App, row wui.ListRow, f app.RefactorFile, narrow, ti
 	el := wui.Row(c).Height(refactorRowH).Padding(0, 6, 0, 22).Gap(6).AlignItems(wui.Center).Cursor(wui.CursorPointer)
 	tooltip(c, el, f.Rel+"\n"+i18n.Tn("%d 处改动", f.N)+" · "+refactorWhere(f))
 	el.Children(func() {
-		fileGlyph(a, c, base, sel).Shrink(0)
+		fileGlyph(set, c, base, sel).Shrink(0)
 		wui.Text(c, base).FontSize(bodyFont).TextColor(fg).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1).MaxWidth(160)
 		if dir != "" && !narrow {
 			wui.Text(c, trimSlash(dir)).FontSize(11).TextColor(muted).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1000)

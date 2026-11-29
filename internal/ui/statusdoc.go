@@ -48,12 +48,12 @@ func docStatus(a *app.App, c *wui.Context, d *docs.Doc) {
 		if l := d.Buf.Language(); l != nil {
 			lang = l.Name
 		}
-		filterMenuButton(a, c, item(lang).Label(i18n.Tf("语言 %s", lang)).Tooltip(i18n.T("按哪种语言高亮、缩进和注释；点开可以换一种")),
-			menuOwner{"status.lang", d.Where()}, i18n.T("打字筛选语言"), func(m menu) { languageMenu(a, m, d) })
+		filterMenuButton(wsOf(a), c, item(lang).Label(i18n.Tf("语言 %s", lang)).Tooltip(i18n.T("按哪种语言高亮、缩进和注释；点开可以换一种")),
+			menuOwner{"status.lang", d.Where()}, i18n.T("打字筛选语言"), func(m menu) { languageMenu(a.SetDocLang, m, d) })
 		if d.Kind == docs.File {
 			ind := a.IndentLabel(d)
-			menuButton(a, c, item(ind).Label(i18n.Tf("缩进 %s", ind)).Tooltip(i18n.T("这个文件的缩进；点开可以换，或把缩进转成空格 / Tab")),
-				menuOwner{"status.indent", d.Where()}, func(m menu) { indentMenu(a, m, d) })
+			menuButton(wsOf(a), c, item(ind).Label(i18n.Tf("缩进 %s", ind)).Tooltip(i18n.T("这个文件的缩进；点开可以换，或把缩进转成空格 / Tab")),
+				menuOwner{"status.indent", d.Where()}, func(m menu) { indentMenu(a.ConvertIndent, a.DocIndent, a.SetDocIndent, m, d) })
 		}
 		if d.Kind != docs.TermText && d.Kind != docs.SearchDoc && d.Kind != docs.SettingsDoc {
 			eol := "LF"
@@ -62,12 +62,12 @@ func docStatus(a *app.App, c *wui.Context, d *docs.Doc) {
 			}
 			x := item(eol).Tooltip(i18n.T("换行符"))
 			if d.Editable() {
-				menuButton(a, c, x.Label(i18n.Tf("换行 %s", eol)).Tooltip(i18n.T("换行符；点开可以换成 LF 或 CRLF，保存时按它写")),
-					menuOwner{"status.eol", d.Where()}, func(m menu) { eolMenu(a, m, d) })
+				menuButton(wsOf(a), c, x.Label(i18n.Tf("换行 %s", eol)).Tooltip(i18n.T("换行符；点开可以换成 LF 或 CRLF，保存时按它写")),
+					menuOwner{"status.eol", d.Where()}, func(m menu) { eolMenu(a.SetDocEOL, m, d) })
 			}
 			enc := item(d.Enc.Label()).Tooltip(i18n.T("文件的编码；保存按同样的编码写回"))
 			if d.Kind == docs.File || d.Kind == docs.Version {
-				menuButton(a, c, enc.Label(i18n.Tf("编码 %s", d.Enc.Label())).Tooltip(i18n.T("文件的编码；点开可以用别的编码重新打开")),
+				menuButton(wsOf(a), c, enc.Label(i18n.Tf("编码 %s", d.Enc.Label())).Tooltip(i18n.T("文件的编码；点开可以用别的编码重新打开")),
 					menuOwner{"status.enc", d.Where()}, func(m menu) { encodingMenu(a, m, d) })
 			}
 		}
@@ -143,7 +143,7 @@ func docStatus(a *app.App, c *wui.Context, d *docs.Doc) {
 
 // encodingMenu 是状态栏编码那项的菜单（文件、历史版本）：用别的编码重新打开，能转的转成 UTF-8。
 func encodingMenu(a *app.App, m menu, d *docs.Doc) {
-	encodingChoices(a, m, d)
+	encodingChoices(a.ReopenWithEncoding, m, d)
 	if d.Convertible() {
 		m.Separator()
 		if m.Item(i18n.T("转成 UTF-8…")).Chosen() {
@@ -153,7 +153,7 @@ func encodingMenu(a *app.App, m menu, d *docs.Doc) {
 }
 
 // encodingChoices 是"用别的编码重新打开"那几项：当前的打勾，手动选过的多一项"自动识别"。
-func encodingChoices(a *app.App, m menu, d *docs.Doc) {
+func encodingChoices(reopenWithEncoding func(d *docs.Doc, enc textenc.Encoding), m menu, d *docs.Doc) {
 	m.Item(i18n.T("用别的编码重新打开")).Disabled(true)
 	cur := d.Enc.Family()
 	for i, g := range textenc.ChoiceGroups {
@@ -162,27 +162,27 @@ func encodingChoices(a *app.App, m menu, d *docs.Doc) {
 		}
 		for _, enc := range g {
 			if m.Item(enc.Label()).Checked(enc == cur).Chosen() && enc != cur {
-				a.ReopenWithEncoding(d, enc)
+				reopenWithEncoding(d, enc)
 			}
 		}
 	}
 	if d.ForcedEnc != "" {
 		m.Separator()
 		if m.Item(i18n.T("自动识别编码重新打开")).Chosen() {
-			a.ReopenWithEncoding(d, "")
+			reopenWithEncoding(d, "")
 		}
 	}
 }
 
 // languageMenu 是状态栏语言那项的菜单："纯文本"和 mygo 认识的语言（按英文名排，中文界面也一样），当前的打勾；
 // 手动选过的多一项"按文件名自动识别"。
-func languageMenu(a *app.App, m menu, d *docs.Doc) {
+func languageMenu(setDocLang func(d *docs.Doc, name string), m menu, d *docs.Doc) {
 	cur := ""
 	if l := d.Buf.Language(); l != nil {
 		cur = l.Name
 	}
 	if m.Item(i18n.T("纯文本")).Checked(cur == "").Chosen() && cur != "" {
-		a.SetDocLang(d, docs.PlainLang)
+		setDocLang(d, docs.PlainLang)
 	}
 	m.Separator()
 	langs := slices.Clone(highlight.Languages())
@@ -191,47 +191,47 @@ func languageMenu(a *app.App, m menu, d *docs.Doc) {
 	})
 	for _, l := range langs {
 		if m.Item(l.Name).Checked(l.Name == cur).Chosen() && l.Name != cur {
-			a.SetDocLang(d, l.Name)
+			setDocLang(d, l.Name)
 		}
 	}
 	if d.Lang != "" {
 		m.Separator()
 		if m.Item(i18n.T("按文件名自动识别")).Chosen() {
-			a.SetDocLang(d, "")
+			setDocLang(d, "")
 		}
 	}
 }
 
 // eolMenu 是状态栏换行那项的菜单（能保存的文件）：LF / CRLF，换了算改过，保存时按它写。
-func eolMenu(a *app.App, m menu, d *docs.Doc) {
+func eolMenu(setDocEOL func(d *docs.Doc, eol string), m menu, d *docs.Doc) {
 	cur := d.Buf.LineEnding()
 	for _, e := range [...]struct{ label, eol string }{{"LF", "\n"}, {"CRLF", "\r\n"}} {
 		if m.Item(e.label).Checked(cur == e.eol).Chosen() {
-			a.SetDocEOL(d, e.eol)
+			setDocEOL(d, e.eol)
 		}
 	}
 }
 
 // indentMenu 是状态栏缩进那项的菜单：这个文件用的缩进（和设置里的几样一样，当前的打勾），能保存的文件还能把每行开头的
 // 缩进转成空格 / Tab。
-func indentMenu(a *app.App, m menu, d *docs.Doc) {
-	cur := a.DocIndent(d)
+func indentMenu(convertIndent func(d *docs.Doc, toTabs bool), docIndent func(d *docs.Doc) string, setDocIndent func(d *docs.Doc, indent string), m menu, d *docs.Doc) {
+	cur := docIndent(d)
 	for _, v := range workspace.Indents {
 		label := i18n.T(indentNames[v])
 		if v == "" {
 			label = i18n.T("按语言默认")
 		}
 		if m.Item(label).Checked(v == cur).Chosen() && v != cur {
-			a.SetDocIndent(d, v)
+			setDocIndent(d, v)
 		}
 	}
 	if d.Editable() {
 		m.Separator()
 		if m.Item(i18n.T("把缩进转成空格")).Chosen() {
-			a.ConvertIndent(d, false)
+			convertIndent(d, false)
 		}
 		if m.Item(i18n.T("把缩进转成 Tab")).Chosen() {
-			a.ConvertIndent(d, true)
+			convertIndent(d, true)
 		}
 	}
 }

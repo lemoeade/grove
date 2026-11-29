@@ -303,7 +303,7 @@ func TestGedFileMarks(t *testing.T) {
 	if len(sq) != 1 || sq[0].AL != 6 || sq[0].AO != 1 || sq[0].BO != 7 {
 		t.Fatalf("波浪线：%+v", sq)
 	}
-	edHover(a, d, at+2)
+	edHover(uitest.Settings(a), a.HoverAt, a.LSPHover, d, at+2)
 	tt.Frame()
 	if uitest.Tip(d) == nil || !tt.HasText("别这样写") {
 		t.Fatalf("停在诊断上的提示：%v %q", uitest.Tip(d), tt.Texts())
@@ -314,7 +314,7 @@ func TestGedFileMarks(t *testing.T) {
 // ⌘K 开头的那几个被菜单的“运行 git 命令…”先拿走，和 mygo 的编辑器一样。
 func TestGedFileBlame(t *testing.T) {
 	a, tt, d, _, wait := openGedFile(t)
-	a.W.Shared.Settings.InlineBlame = true
+	uitest.Settings(a).InlineBlame = true
 	d.GoTo(text.Pos{Line: 2, Col: 0})
 	wait("行内 blame", func() bool { tt.Frame(); return uitest.BlameInlay(d).Text != "" })
 	if p := d.Buf.Pos(uitest.BlameInlay(d).Offset); p.Line != 2 {

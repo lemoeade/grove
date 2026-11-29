@@ -8,6 +8,7 @@ import (
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/search"
+	"github.com/lemoeade/grove/internal/workspace"
 )
 
 // paletteRows 是面板列表最多同时显示几行，多了滚动。
@@ -123,7 +124,7 @@ func paletteHeading(c *wui.Context, p *app.PaletteState) {
 func paletteList(a *app.App, c *wui.Context, panel wui.Element) {
 	p, v := a.Palette(), wsOf(a)
 	wsOf(a).paletteList.Selected = a.ListSel(app.ListPalette, nil)
-	listReq(a, c, app.ListPalette, &wsOf(a).paletteList, false)
+	listReq(a.TakeListReq, c, app.ListPalette, &wsOf(a).paletteList, false)
 	wsOf(a).paletteList.Label = func(i int) string {
 		it := p.Items[i]
 		switch it.Kind {
@@ -169,7 +170,7 @@ func paletteList(a *app.App, c *wui.Context, panel wui.Element) {
 		}
 		right += max(w, 6)
 	}
-	l := newListLook(a, c, 0)
+	l := newListLook(a.W.Settings(), c, 0)
 	l.active = true // 键盘在输入框里，上下键移的是这个列表
 	l.noHover()
 	l.build(c, func() {
@@ -177,7 +178,7 @@ func paletteList(a *app.App, c *wui.Context, panel wui.Element) {
 			if row.Hovered() {
 				hovered = row.Index
 			}
-			if paletteRow(a, row, p.Items[row.Index], right) {
+			if paletteRow(a.W.Settings(), a.Ws.PaletteView(), row, p.Items[row.Index], right) {
 				clicked = row.Index
 			}
 		}))
@@ -192,11 +193,11 @@ func paletteList(a *app.App, c *wui.Context, panel wui.Element) {
 }
 
 // paletteRow 画一项，返回它是不是被点了；right 是行右边的内边距（出滚动条时加宽）。
-func paletteRow(a *app.App, row wui.ListRow, it app.PaletteItem, right float32) bool {
+func paletteRow(set *workspace.Settings, pal *app.PaletteState, row wui.ListRow, it app.PaletteItem, right float32) bool {
 	c := row.Context
 	t := c.Theme()
 	// 选中的行由列表画成强调色，上面的字跟着换成强调色上的字（淡底时不换）
-	sel := onAccent(a, row.Selected())
+	sel := onAccent(set, row.Selected())
 	text, muted, hl := t.Text, t.TextMuted, t.Accent.Alpha(0.22)
 	if sel {
 		text, muted, hl = t.AccentText, t.AccentText.Alpha(0.75), t.AccentText.Alpha(0.28)
@@ -213,7 +214,7 @@ func paletteRow(a *app.App, row wui.ListRow, it app.PaletteItem, right float32) 
 		switch it.Kind {
 		case app.ItemFile:
 			name, dir := it.Text[it.Name:], strings.TrimSuffix(it.Text[:it.Name], "/")
-			fileGlyph(a, c, name, sel).Shrink(0)
+			fileGlyph(set, c, name, sel).Shrink(0)
 			hitSpans(c, name, it.Hits, it.Name, 13, text, hl).Shrink(0).MaxWidth(360)
 			hitSpans(c, dir, it.Hits, 0, 11.5, muted, hl).MinWidth(0).Shrink(1)
 			wui.Spacer(c).Grow(1)
@@ -221,7 +222,7 @@ func paletteRow(a *app.App, row wui.ListRow, it app.PaletteItem, right float32) 
 				wui.Text(c, i18n.T("最近打开")).FontSize(10.5).TextColor(muted).SingleLine().Shrink(0)
 			}
 		case app.ItemCodeAction, app.ItemRename:
-			actionRow(a, c, it, sel, text, muted, hl)
+			actionRow(pal, c, it, sel, text, muted, hl)
 		case app.ItemCommand:
 			hitSpans(c, it.Text, it.Hits, 0, 13, text, hl).MinWidth(0).Shrink(1)
 			wui.Text(c, it.Detail).FontSize(11).TextColor(muted).SingleLine().Shrink(0)
@@ -285,7 +286,7 @@ func paletteRow(a *app.App, row wui.ListRow, it app.PaletteItem, right float32) 
 
 // actionRow 是代码操作、改名那一项的内容：分组的图标（快速修复 / 重构 / 源代码操作 / 其他；改名是铅笔）、标题、推荐的标“推荐”，
 // 右边是分组名或者改名的“旧 → 新”；不能用的灰着、右边写原因；正在向服务器要改动的那一项右边转圈。
-func actionRow(a *app.App, c *wui.Context, it app.PaletteItem, sel bool, text, muted, hl wui.Color) {
+func actionRow(pal *app.PaletteState, c *wui.Context, it app.PaletteItem, sel bool, text, muted, hl wui.Color) {
 	t := c.Theme()
 	ic, icFg := iconPencil, muted
 	if it.Kind == app.ItemCodeAction {
@@ -303,7 +304,7 @@ func actionRow(a *app.App, c *wui.Context, it app.PaletteItem, sel bool, text, m
 		pill(c, i18n.T("推荐"), t.Text, sel).Shrink(0) // 强调色可能是灰的（深色里看不清）：用正文色
 	}
 	wui.Spacer(c).Grow(1)
-	if a.Ws.Palette.Resolving(it) {
+	if pal.Resolving(it) {
 		wui.Spinner(c)
 		return
 	}

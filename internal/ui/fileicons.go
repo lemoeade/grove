@@ -6,8 +6,7 @@ import (
 	"strings"
 
 	wui "github.com/egoist/mygo/ui"
-
-	"github.com/lemoeade/grove/internal/app"
+	"github.com/lemoeade/grove/internal/workspace"
 )
 
 // 文件类型图标：文件树、编辑器标签、快速打开、搜索结果、面包屑都用 fileGlyph。默认是彩色底块：
@@ -256,15 +255,15 @@ func quietGlyphOf(t *wui.Theme, name string, on, dim bool, size float32) glyph {
 
 // fileGlyph 画文件 name（可以带目录）的图标，iconRow 见方（标签、快速打开、面包屑、搜索结果）；on 为这一行画在实心的强调色底上
 // （onAccent）。调用方可以接着设 Shrink / Margin / Tooltip。
-func fileGlyph(a *app.App, c *wui.Context, name string, on bool) wui.Element {
-	return fileGlyphSize(a, c, name, on, false, iconRow)
+func fileGlyph(set *workspace.Settings, c *wui.Context, name string, on bool) wui.Element {
+	return fileGlyphSize(set, c, name, on, false, iconRow)
 }
 
 // fileGlyphSize 是 size（iconRow 或 iconTool）见方的 fileGlyph；dim 为灰显（文件树里被忽略的文件）。
 // 按设置画彩色底块，或线形（TreeIconsPlain）。
-func fileGlyphSize(a *app.App, c *wui.Context, name string, on, dim bool, size float32) wui.Element {
+func fileGlyphSize(set *workspace.Settings, c *wui.Context, name string, on, dim bool, size float32) wui.Element {
 	t := c.Theme()
-	if a.W.Shared.Settings.TreeIconsPlain {
+	if set.TreeIconsPlain {
 		color := fileColor(t, name, on)
 		if dim {
 			color = t.TextMuted
@@ -419,9 +418,9 @@ func folderColor(t *wui.Theme, dirs []string, ignored, on bool) wui.Color {
 
 // folderGlyph 画文件树里目录的图标（iconTool 见方）：彩色底块风格是按名字着色、带用途符号的实心夹（folderKinds），
 // 线形是灰的线框夹（被忽略的更淡）。dirs 是合并行的每一段（不合并就是它自己），open 为展开着，on 为画在实心选中块上。
-func folderGlyph(a *app.App, c *wui.Context, dirs []string, open, ignored, on bool) wui.Element {
+func folderGlyph(set *workspace.Settings, c *wui.Context, dirs []string, open, ignored, on bool) wui.Element {
 	t := c.Theme()
-	if a.W.Shared.Settings.TreeIconsPlain {
+	if set.TreeIconsPlain {
 		ic, col := iconFolder, t.TextMuted
 		if open {
 			ic = iconFolderOpen

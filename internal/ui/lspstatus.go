@@ -145,7 +145,7 @@ func lspStatus(a *app.App, c *wui.Context) {
 		wui.Text(c, strings.Join(shown, ", ")).FontSize(10.5).TextColor(fg).SingleLine().Shrink(0)
 	})
 	key := strings.Join(names, ",")
-	menuButton(a, c, x, menuOwner{"status.lsp", key}, func(m menu) { lspMenu(a, m, names) })
+	menuButton(wsOf(a), c, x, menuOwner{"status.lsp", key}, func(m menu) { lspMenu(a, m, names) })
 }
 
 // lspMenu 是点状态栏语言服务器那一项弹的菜单：重启、停止都对这个文件的几个服务器一起。
@@ -162,6 +162,6 @@ func lspMenu(a *app.App, m menu, names []string) {
 		a.ShowLSPLog()
 	}
 	if m.Item(i18n.T("语言服务器设置…")).Chosen() {
-		OpenSettingsPage(a, lspPageName)
+		OpenSettingsPage(a.Exec, lspPageName)
 	}
 }

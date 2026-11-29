@@ -25,7 +25,7 @@ func TestVSListSelection(t *testing.T) {
 	tt.SetScale(scale)
 	uitest.SetBottomBar(a, false)
 	uitest.SetRightBar(a, false)
-	a.W.Shared.Settings.Look = ""
+	uitest.Settings(a).Look = ""
 	r := a.Ws.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
 	a.ShowSidebar(workspace.ModeFiles)
@@ -85,7 +85,7 @@ func TestVSHitText(t *testing.T) {
 	repo.Write("main.go", "package main\n")
 	repo.Commit("init")
 	a, tt, wait := filesUI(t, testutil.Workspace(t, repo.Root), "main.go")
-	a.W.Shared.Settings.Look = ""
+	uitest.Settings(a).Look = ""
 	tt.Move(1000, 400)
 	const scale = 2
 	tt.SetScale(scale)
@@ -143,7 +143,7 @@ func TestVSTreeHoverGuides(t *testing.T) {
 	tt.SetScale(scale)
 	uitest.SetBottomBar(a, false)
 	uitest.SetRightBar(a, false)
-	a.W.Shared.Settings.Look = ""
+	uitest.Settings(a).Look = ""
 	r := a.Ws.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
 	a.ShowSidebar(workspace.ModeFiles)

@@ -72,7 +72,7 @@ func mdLinkMenu(a *app.App, d *docs.Doc, m *wui.Menu, u string) {
 }
 
 // mdLinkPreview 是停在链接上时的提示：本地文件显示它在仓库里的路径，找不到的说一声；网址、#标题只显示地址（mygo 默认的）。
-func mdLinkPreview(a *app.App, d *docs.Doc, c *wui.Context, dest string) func(wui.Element) {
+func mdLinkPreview(d *docs.Doc, c *wui.Context, dest string) func(wui.Element) {
 	p, ok := mdLinkPath(d, dest)
 	if !ok {
 		return nil

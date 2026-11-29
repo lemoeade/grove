@@ -167,8 +167,8 @@ func (v *wsView) prune(a *app.App) {
 }
 
 // listReq 照做应用对列表 l 的请求（app.ListDo）：built 为假时在建列表之前调（滚动），为真时在建好之后调（扩选，再画一帧）。
-func listReq(a *app.App, c *wui.Context, l app.ListID, ls *wui.ListState, built bool) {
-	r, ok := a.TakeListReq(l, built)
+func listReq(takeListReq func(l app.ListID, built bool) (app.ListReq, bool), c *wui.Context, l app.ListID, ls *wui.ListState, built bool) {
+	r, ok := takeListReq(l, built)
 	if !ok {
 		return
 	}

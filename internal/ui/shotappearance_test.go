@@ -67,8 +67,8 @@ func TestScreenshotAppearance(t *testing.T) {
 	}
 
 	a, tt, wait := fresh()
-	if a.W.Shared.Settings.Accent != "" || workspace.DefaultAccent != "black" {
-		t.Fatalf("强调色 %q / 默认 %q，该是默认的黑", a.W.Shared.Settings.Accent, workspace.DefaultAccent)
+	if uitest.Settings(a).Accent != "" || workspace.DefaultAccent != "black" {
+		t.Fatalf("强调色 %q / 默认 %q，该是默认的黑", uitest.Settings(a).Accent, workspace.DefaultAccent)
 	}
 	r := a.Ws.Repos[0]
 	a.ExpandChanged(r)

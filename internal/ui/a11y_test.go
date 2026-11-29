@@ -520,7 +520,7 @@ func TestAccessLabels(t *testing.T) {
 	if err := a.LSPAddCustom(langserver.Custom{Name: "zz", Command: "zzls", Exts: []string{".zz"}}, true); err != nil {
 		t.Fatal(err)
 	}
-	lspFormOf(a, "").err = app.LSPCustomErrorText(langserver.ErrCustomNoExt)
+	lspFormOf(uitest.Settings(a), "").err = app.LSPCustomErrorText(langserver.ErrCustomNoExt)
 	lspResetUI(t)
 	st := wui.NewTester(SettingsView(a), 600, 480)
 	st.SetLocale(i18n.Locale())

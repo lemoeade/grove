@@ -129,7 +129,7 @@ func TestScreenshotGitPeek(t *testing.T) {
 		shot(tt, "all-graph", dark)
 		a.SetHistAll(false)
 
-		a.W.Shared.Settings.WebHosts = []workspace.WebHost{{Host: "git.example.com", Kind: "gitlab"}}
+		uitest.Settings(a).WebHosts = []workspace.WebHost{{Host: "git.example.com", Kind: "gitlab"}}
 		st := wui.NewTester(SettingsView(a), 640, 520)
 		st.SetLocale(i18n.Locale())
 		st.SetScale(2)

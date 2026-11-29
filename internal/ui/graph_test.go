@@ -200,7 +200,7 @@ func TestHistoryGraph(t *testing.T) {
 	if a.HistGraph(r) {
 		t.Error("搜索结果也画了提交图")
 	}
-	if w := histGraphW(a, r); w != graphWidth(1) {
+	if w := histGraphW(a.HistDots, a.HistGraph, r); w != graphWidth(1) {
 		t.Errorf("搜索时图格宽 %.1f，应为 %.1f", w, graphWidth(1))
 	}
 	if n := count(x0, find("登录校验").Y, x0+graphWidth(3), find("登录页").Y+find("登录页").H, lane(2)); n > 0 {
@@ -222,7 +222,7 @@ func TestHistoryGraph(t *testing.T) {
 	waitHist("去掉文件筛选", all...)
 
 	// 选中的行图是 AccentText（实心的选中行；默认的淡底时图不换色）；点一下还展开，文件行上泳道 0、2 穿过去，泳道 1 是这个提交连下去的
-	a.W.Shared.Settings.SolidSelection = true
+	uitest.Settings(a).SolidSelection = true
 	mustClickRow(t, tt, "登录校验")
 	wait("展开登录校验", func() bool {
 		return uitest.HistExp(r).Expanded != "" && uitest.HistExp(r).FilesFor == uitest.HistExp(r).Expanded && tt.HasText("login.txt")
@@ -260,7 +260,7 @@ func TestHistoryGraph(t *testing.T) {
 
 	// 开关在头部的右键菜单里：关了图格没了，记进 state.json，新开的 App 也是关的
 	mustRightClickRow(t, tt, "历史", "提交图")
-	if !a.W.Lay.HistNoGraph || a.HistGraph(r) || histGraphW(a, r) != 0 {
+	if !a.W.Lay.HistNoGraph || a.HistGraph(r) || histGraphW(a.HistDots, a.HistGraph, r) != 0 {
 		t.Fatal("点了提交图开关没关掉")
 	}
 	a.Flush()
@@ -273,7 +273,7 @@ func TestHistoryGraph(t *testing.T) {
 	}
 	b.Close()
 	mustRightClickRow(t, tt, "历史", "提交图")
-	if a.W.Lay.HistNoGraph || histGraphW(a, r) != graphWidth(3) {
+	if a.W.Lay.HistNoGraph || histGraphW(a.HistDots, a.HistGraph, r) != graphWidth(3) {
 		t.Error("再点一下提交图没回来")
 	}
 }

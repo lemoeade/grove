@@ -4,6 +4,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	wui "github.com/egoist/mygo/ui"
 
@@ -22,7 +23,7 @@ func worktreesHeader(a *app.App, row wui.ListRow, cr app.ChangeRow) {
 	c := row.Context
 	r := cr.Repo
 	open := r.WtShown()
-	foldHeader(a, row, 26, cr.Title, false, strconv.Itoa(cr.Count), open, func() { a.ToggleWorktrees(r) }, func() {}, func(bool) {
+	foldHeader(wsOf(a), a.HoverGitRow, row, 26, cr.Title, false, strconv.Itoa(cr.Count), open, func() { a.ToggleWorktrees(r) }, func() {}, func(bool) {
 		if top, ok := a.WtGroupTop(r); ok && !open {
 			wui.Box(c.Key("top")).Size(16, 16).AlignItems(wui.Center).Justify(wui.Center).Shrink(0).Children(func() {
 				wtMark(c, top)
@@ -38,17 +39,17 @@ func worktreesHeader(a *app.App, row wui.ListRow, cr app.ChangeRow) {
 		more.Children(func() {
 			wui.Icon(c, iconMore).FontSize(iconRow).TextColor(fg)
 		})
-		menuButton(a, c, more, menuOwner{"worktrees", r.Root}, func(m menu) { worktreesMenu(a, m, r) })
+		menuButton(wsOf(a), c, more, menuOwner{"worktrees", r.Root}, func(m menu) { worktreesMenu(a.PruneWorktrees, a.RefreshWorktrees, a.ToggleWorktrees, m, r) })
 	}, nil, nil)
 }
 
 // worktreesMenu 是工作树块头"更多"的菜单。
-func worktreesMenu(a *app.App, m menu, r *app.Repo) {
+func worktreesMenu(pruneWorktrees func(r *app.Repo), refreshWorktrees func(r *app.Repo), toggleWorktrees func(r *app.Repo), m menu, r *app.Repo) {
 	if m.Item(i18n.T("刷新工作树")).Disabled(r.Loading).Chosen() {
-		a.RefreshWorktrees(r)
+		refreshWorktrees(r)
 	}
 	if m.Item(i18n.T("清理失效的工作树…")).Chosen() {
-		a.PruneWorktrees(r)
+		pruneWorktrees(r)
 	}
 	m.Separator()
 	label := i18n.T("展开工作树")
@@ -56,7 +57,7 @@ func worktreesMenu(a *app.App, m menu, r *app.Repo) {
 		label = i18n.T("收起工作树")
 	}
 	if m.Item(label).Chosen() {
-		a.ToggleWorktrees(r)
+		toggleWorktrees(r)
 	}
 }
 
@@ -67,7 +68,7 @@ func worktreesMenu(a *app.App, m menu, r *app.Repo) {
 func worktreeRow(a *app.App, row wui.ListRow, r *app.Repo, w app.Worktree, g *gitFrame) {
 	c := row.Context
 	t := c.Theme()
-	sel := onAccent(a, row.Selected())
+	sel := onAccent(a.W.Settings(), row.Selected())
 	muted := t.TextMuted
 	if sel {
 		muted = t.AccentText.Alpha(0.75)
@@ -77,7 +78,7 @@ func worktreeRow(a *app.App, row wui.ListRow, r *app.Repo, w app.Worktree, g *gi
 	st := app.WtStateOf(ag.State, w, info)
 	el := wui.Row(c).Height(28).Padding(0, 6, 0, 26).Gap(6).AlignItems(wui.Center).Radius(6).
 		Tooltip(wtTip(w, st))
-	ctxMenuRow(a, c, row, el, menuOwner{"worktree", r.Root + "\x00" + w.Path}, func(m menu) { worktreeMenu(a, m, r, w) })
+	ctxMenuRow(wsOf(a), c, row, el, menuOwner{"worktree", r.Root + "\x00" + w.Path}, func(m menu) { worktreeMenu(a, m, r, w) })
 	hover := el.Hovered()
 	if hover {
 		a.HoverGitRow(row.Index)
@@ -119,15 +120,15 @@ func worktreeRow(a *app.App, row wui.ListRow, r *app.Repo, w app.Worktree, g *gi
 			wui.Icon(c, iconLock).FontSize(iconInline).TextColor(muted).Shrink(0).Tooltip(tip).Label(tip)
 		}
 		wui.Spacer(c).Grow(1)
-		if showActions(a, row, hover) && wtActions(a, c, r, w, st, ag, g.do) {
+		if showActions(wsOf(a), row, hover) && wtActions(a.GoToPane, a.RemoveWorktree, a.ReviewWorktree, c, r, w, st, ag, g.do) {
 			return
 		}
-		wtTrailing(a, c, r, w, st, ag, info, sel, muted)
+		wtTrailing(a.Now, c, r, w, st, ag, info, sel, muted)
 	})
 }
 
 // wtTrailing 是工作树一行右边灰色的小数字：等你 / 运行中是多久，可合并是 ↑N，有改动是改动数徽标，没有 agent 是 ↑N ↓M。
-func wtTrailing(a *app.App, c *wui.Context, r *app.Repo, w app.Worktree, st app.WtState, ag app.AgentState, info *app.WtInfo, sel bool, muted wui.Color) {
+func wtTrailing(now func() time.Time, c *wui.Context, r *app.Repo, w app.Worktree, st app.WtState, ag app.AgentState, info *app.WtInfo, sel bool, muted wui.Color) {
 	t := c.Theme()
 	small := func(s, tip string) {
 		wui.Text(c, s).FontSize(sideSub).TextColor(muted).SingleLine().Shrink(0).FontFeatures("tnum").Tooltip(tip)
@@ -143,9 +144,9 @@ func wtTrailing(a *app.App, c *wui.Context, r *app.Repo, w app.Worktree, st app.
 	}
 	switch st {
 	case app.WtWaiting:
-		small(shortDur(a.Now().Sub(ag.Since())), i18n.T("等了多久"))
+		small(shortDur(now().Sub(ag.Since())), i18n.T("等了多久"))
 	case app.WtRunning:
-		small(shortDur(a.Now().Sub(ag.Since())), i18n.T("跑了多久"))
+		small(shortDur(now().Sub(ag.Since())), i18n.T("跑了多久"))
 	case app.WtMergeable:
 		small("↑"+strconv.Itoa(info.Ahead), i18n.T("比主分支领先的提交数"))
 	case app.WtDirty:
@@ -162,17 +163,17 @@ func wtTrailing(a *app.App, c *wui.Context, r *app.Repo, w app.Worktree, st app.
 
 // wtActions 是指针在工作树一行上时右边的按钮（22 见方，图标加提示）：有 agent 的终端时是终端，可合并、有改动时是审查，
 // 已合并时是移除工作树。画了按钮返回真（就不画右边的数字）。
-func wtActions(a *app.App, c *wui.Context, r *app.Repo, w app.Worktree, st app.WtState, ag app.AgentState, do func(func())) bool {
+func wtActions(goToPane func(r *app.Repo, tab *app.TermTab, p *app.TermPane), removeWorktree func(r *app.Repo, w app.Worktree), reviewWorktree func(r *app.Repo, w app.Worktree), c *wui.Context, r *app.Repo, w app.Worktree, st app.WtState, ag app.AgentState, do func(func())) bool {
 	any := false
 	if ag.Pane != nil {
 		any = true
 		squareButton(c.Key("term"), iconTerminal, i18n.T("跳到终端"), i18n.T("跳到这个工作树上的 agent 终端"), smallToolSize, iconRow, false,
-			func() { do(func() { a.GoToPane(ag.Repo, ag.Tab, ag.Pane) }) })
+			func() { do(func() { goToPane(ag.Repo, ag.Tab, ag.Pane) }) })
 	}
 	if st == app.WtMergeable || st == app.WtDirty {
 		any = true
 		squareButton(c.Key("review"), iconEye, i18n.T("审查"), i18n.T("审查：在主区看它比主分支多出的改动（main...分支）"), smallToolSize, iconRow, false,
-			func() { do(func() { a.ReviewWorktree(r, w) }) })
+			func() { do(func() { reviewWorktree(r, w) }) })
 	}
 	if st == app.WtMerged && !w.Main {
 		any = true
@@ -182,7 +183,7 @@ func wtActions(a *app.App, c *wui.Context, r *app.Repo, w app.Worktree, st app.W
 			tip = i18n.Tf("移除工作树：%s", why)
 		}
 		squareButton(c.Key("remove"), iconTrash, i18n.T("移除工作树…"), tip, smallToolSize, iconRow, why != "",
-			func() { do(func() { a.RemoveWorktree(r, w) }) })
+			func() { do(func() { removeWorktree(r, w) }) })
 	}
 	return any
 }
@@ -299,9 +300,9 @@ func worktreeDialog(a *app.App, c *wui.Context, d *app.WorktreeDialog) {
 	case app.WtNew:
 		o, body, footer = newWorktreeDlg(a, c, d, r)
 	case app.WtLock:
-		o, body, footer = lockWorktreeDlg(a, c, d)
+		o, body, footer = lockWorktreeDlg(a.Dismiss, a.DoLockWorktree, c, d)
 	case app.WtRemove:
-		o, body, footer = removeWorktreeDlg(a, c, d, r)
+		o, body, footer = removeWorktreeDlg(a.Dismiss, a.DoRemoveWorktree, a.Shown, c, d, r)
 	}
 	if len(a.Ws.Repos) > 1 && d.Kind != app.WtNew { // 新建的说明里有仓库名
 		o.Repo = r.Name
@@ -418,27 +419,27 @@ func newWorktreeCmd(d *app.WorktreeDialog) string {
 }
 
 // lockWorktreeDlg 是"锁定工作树"：原因可空。
-func lockWorktreeDlg(a *app.App, c *wui.Context, d *app.WorktreeDialog) (dialogOpts, func(), func()) {
+func lockWorktreeDlg(dismiss func(d app.Dialog), doLockWorktree func(), c *wui.Context, d *app.WorktreeDialog) (dialogOpts, func(), func()) {
 	o := dialogOpts{Title: i18n.Tf("锁定工作树 %s", wtTitle(d.Wt)), Hint: i18n.T("锁定"),
 		Note: i18n.T("锁着的工作树清理时不会被清掉（比如它在拔掉的 U 盘上），移除时要多确认一次。")}
 	body := func() {
 		if dlgInput(c, wui.TextInput(c, d.Inputs().Reason).Placeholder(i18n.T("原因（可不填）")).Label(i18n.T("锁定的原因")).AutoFocus()).Submitted() {
-			a.DoLockWorktree()
+			doLockWorktree()
 		}
 	}
 	footer := func() {
 		if dlgButton(c, i18n.T("取消"), btnPlain, false, false) {
-			a.Dismiss(d)
+			dismiss(d)
 		}
 		if dlgButton(c, i18n.T("锁定"), btnPrimary, false, false) {
-			a.DoLockWorktree()
+			doLockWorktree()
 		}
 	}
 	return o, body, footer
 }
 
 // removeWorktreeDlg 是"移除工作树"：路径、分支、有几处改动，"同时删除分支"默认不勾；红的，⏎ 移除。
-func removeWorktreeDlg(a *app.App, c *wui.Context, d *app.WorktreeDialog, r *app.Repo) (dialogOpts, func(), func()) {
+func removeWorktreeDlg(dismiss func(d app.Dialog), doRemoveWorktree func(), shown func(d app.Dialog) bool, c *wui.Context, d *app.WorktreeDialog, r *app.Repo) (dialogOpts, func(), func()) {
 	t := c.Theme()
 	w := d.Wt
 	note := i18n.T("会删掉这个目录（git worktree remove）；分支和提交还在。")
@@ -446,8 +447,8 @@ func removeWorktreeDlg(a *app.App, c *wui.Context, d *app.WorktreeDialog, r *app
 		note = i18n.Tf("这个工作树有 %s 处未提交的改动：git 会先拒绝，再问一次才强制移除，改动就丢了。", strconv.Itoa(info.Dirty))
 	}
 	remove := func() {
-		if a.Shown(d) { // ⏎ 和点按钮同一帧只跑一次
-			a.DoRemoveWorktree()
+		if shown(d) { // ⏎ 和点按钮同一帧只跑一次
+			doRemoveWorktree()
 		}
 	}
 	o := dialogOpts{Kind: dlgDanger, Title: i18n.Tf("移除工作树 %s？", wtTitle(w)), Note: note, Hint: i18n.T("移除"), Enter: remove}
@@ -463,7 +464,7 @@ func removeWorktreeDlg(a *app.App, c *wui.Context, d *app.WorktreeDialog, r *app
 	}
 	footer := func() {
 		if dlgButton(c, i18n.T("取消"), btnPlain, false, false) {
-			a.Dismiss(d)
+			dismiss(d)
 		}
 		if dlgButton(c, i18n.T("移除"), btnDanger, false, true) {
 			remove()

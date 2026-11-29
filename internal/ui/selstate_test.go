@@ -25,8 +25,8 @@ func TestSelectedRowStates(t *testing.T) {
 	tt.SetScale(scale)
 	uitest.SetBottomBar(a, false)
 	uitest.SetRightBar(a, false)
-	a.W.Shared.Settings.Look, a.W.Shared.Settings.Backdrop = "grove", "flat" // 三档淡填充是 Grove 风格的；VS Code 风格照它的颜色（TestVSListSelection）
-	a.W.Shared.Settings.Accent = "blue"                                      // 量活动选中带不带强调色的色相；默认的黑没有色相（TestSoftFillsNeutral）
+	uitest.Settings(a).Look, uitest.Settings(a).Backdrop = "grove", "flat" // 三档淡填充是 Grove 风格的；VS Code 风格照它的颜色（TestVSListSelection）
+	uitest.Settings(a).Accent = "blue"                                     // 量活动选中带不带强调色的色相；默认的黑没有色相（TestSoftFillsNeutral）
 	r := a.Ws.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
 	a.ShowSidebar(workspace.ModeFiles)

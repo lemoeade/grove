@@ -22,7 +22,7 @@ func TestSearchPage(t *testing.T) {
 	r := a.Ws.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
-	s := &a.Ws.Search
+	s := a.Ws.SearchView()
 	// expect 等上次之后又搜完了一次、摘要里有 want（敲字后要等 150 ms 才搜，不能只看 Done）
 	seen := 0
 	expect := func(want string) {
@@ -132,7 +132,7 @@ func TestSearchAlsoIgnoredBig(t *testing.T) {
 	r := a.Ws.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
-	s := &a.Ws.Search
+	s := a.Ws.SearchView()
 	seen := 0
 	expect := func(want string) {
 		t.Helper()
@@ -200,7 +200,7 @@ func TestSearchMultiLine(t *testing.T) {
 	r := a.Ws.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
-	s := &a.Ws.Search
+	s := a.Ws.SearchView()
 	tt.Key(wui.Cmd|wui.Shift, wui.KeyH)
 	tt.Frame()
 	one, _ := tt.Find("搜索文字")
@@ -301,7 +301,7 @@ func TestSearchBoxCaret(t *testing.T) {
 	r := a.Ws.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
-	s := &a.Ws.Search
+	s := a.Ws.SearchView()
 	tt.Key(wui.Cmd|wui.Shift, wui.KeyF)
 	tt.Frame()
 	tt.Type("abc")

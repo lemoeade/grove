@@ -636,7 +636,7 @@ func TestGedWrap(t *testing.T) {
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), t.TempDir())
 	uitest.SetFullDiff(a, true)
 	uitest.SetUnified(a, false)
-	a.W.Shared.Settings.Wrap = "off"
+	uitest.Settings(a).Wrap = "off"
 	r := a.Ws.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
@@ -1203,7 +1203,7 @@ func TestGedEditKeys(t *testing.T) {
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), t.TempDir())
 	uitest.SetFullDiff(a, true)
 	uitest.SetUnified(a, false)
-	a.W.Shared.Settings.Whitespace = "all"
+	uitest.Settings(a).Whitespace = "all"
 	r := a.Ws.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
@@ -1353,7 +1353,7 @@ func TestGedSticky(t *testing.T) {
 		tt.Frame()
 		writeShot(t, tt, dir, "ged-sticky.png")
 	}
-	a.W.Shared.Settings.NoStickyScroll = true
+	uitest.Settings(a).NoStickyScroll = true
 	g.ScrollY = 30 * lh
 	tt.Frame()
 	if st := g.Stuck(1); len(st) != 0 {

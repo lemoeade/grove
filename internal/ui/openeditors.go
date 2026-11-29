@@ -71,10 +71,10 @@ func openEditorRow(a *app.App, c *wui.Context, r app.OpenEditorRow, indent float
 	t := c.Theme()
 	d := r.Doc
 	cur := a.OpenEditorCurrent(r)
-	on := onAccent(a, cur)
+	on := onAccent(a.W.Settings(), cur)
 	el := wui.Row(c).Padding(3, 4, 3, indent).Gap(treeGap).Radius(rowRadius).AlignItems(wui.Center).
 		Cursor(wui.CursorPointer).Label(i18n.Tf("打开的编辑器 %s", d.Title))
-	ctxMenu(a, c, el, menuOwner{"openEditor", d.Where()}, func(m menu) { tabMenu(a, m, d) })
+	ctxMenu(wsOf(a), c, el, menuOwner{"openEditor", d.Where()}, func(m menu) { tabMenu(a, m, d) })
 	tooltip(c, el, d.Where())
 	hover := el.Hovered()
 	switch {
@@ -95,7 +95,7 @@ func openEditorRow(a *app.App, c *wui.Context, r app.OpenEditorRow, indent float
 		if cur && !on {
 			wui.Box(c.Key("bar")).Absolute().Left(0).Top(softBarInset).Bottom(softBarInset).Width(2).Radius(1).Background(t.Accent)
 		}
-		docGlyph(a, c, d, on)
+		docGlyph(a.W.Settings(), a.TabAgent, a.TermTabOf, c, d, on)
 		title := wui.Text(c, d.Title).FontSize(sideFont()).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
 		if !d.Pinned {
 			title.Italic()
@@ -112,6 +112,6 @@ func openEditorRow(a *app.App, c *wui.Context, r app.OpenEditorRow, indent float
 			wui.Text(c, s).FontSize(sideSub).TextColor(muted).SingleLine().Ellipsis("…").MinWidth(0).Shrink(100).Margin(0, 0, textNudge, 0)
 		}
 		wui.Spacer(c).Grow(1)
-		tabClose(a, c, d, false, hover)
+		tabClose(a.CloseDoc, c, d, false, hover)
 	})
 }

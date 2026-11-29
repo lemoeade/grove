@@ -140,7 +140,7 @@ func TestAllHistGraphRows(t *testing.T) {
 
 	// 没有提交图：每行左边一个仓库圆点，颜色按仓库顺序轮换（alpha 第一个、beta 第二个）
 	g := graphPixels{t, tt}
-	if a.HistGraph(a.Ws.Repos[0]) && histGraphW(a, a.Ws.Repos[0]) == 0 {
+	if a.HistGraph(a.Ws.Repos[0]) && histGraphW(a.HistDots, a.HistGraph, a.Ws.Repos[0]) == 0 {
 		t.Fatal("当前仓库视图应有提交图")
 	}
 	th := lightTheme()
@@ -154,7 +154,7 @@ func TestAllHistGraphRows(t *testing.T) {
 	for _, s := range order {
 		rc := g.find(repoOf(s).Name + " " + s)
 		y := rc.Y + histRowH()/2
-		want := rgba(repoColor(a, th, repoOf(s)))
+		want := rgba(repoColor(a.Ws.Repos, th, repoOf(s)))
 		if c := g.at(rc.X+8+histDotD/2, y); !nearRGBA(c, want) {
 			t.Errorf("%s 的仓库圆点是 %v，应接近 %v", s, c, want)
 		}
@@ -207,7 +207,7 @@ func TestSearchGraphLinks(t *testing.T) {
 		}
 	}
 	// 一条直线的历史，提交图本来就一条泳道宽：搜出来的点和原来的节点在同一列
-	if w := histGraphW(a, r); w != graphWidth(1) {
+	if w := histGraphW(a.HistDots, a.HistGraph, r); w != graphWidth(1) {
 		t.Errorf("搜索时图格宽 %.1f，应为一条泳道宽 %.1f", w, graphWidth(1))
 	}
 	x0 := g.find("甲 登录校验").X

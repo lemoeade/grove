@@ -159,7 +159,7 @@ func TestInlineBlame(t *testing.T) {
 		return d.Buf.Offset(text.Pos{Line: line, Col: len(uitest.Line(d, line))})
 	}
 	a.Exec("view.inlineBlame")
-	if !a.W.Shared.Settings.InlineBlame {
+	if !uitest.Settings(a).InlineBlame {
 		t.Fatal("命令没开行内 blame")
 	}
 	cursor(d, 2)
@@ -226,8 +226,8 @@ func TestInlineBlame(t *testing.T) {
 	// 关掉行内的：没开装订线的 a.txt 扔掉 blame，b.txt 的留着；行尾都拿掉
 	a.Exec("view.inlineBlame")
 	tt.Frame()
-	if a.W.Shared.Settings.InlineBlame || uitest.Blame(d) != nil || uitest.Blame(b) == nil || uitest.BlameInlay(b).Text != "" || !tt.HasText("blame · 1 次提交") {
-		t.Fatalf("关掉：开着 %v，a.txt %v，b.txt %v %q", a.W.Shared.Settings.InlineBlame, uitest.Blame(d) != nil, uitest.Blame(b) != nil, uitest.BlameInlay(b).Text)
+	if uitest.Settings(a).InlineBlame || uitest.Blame(d) != nil || uitest.Blame(b) == nil || uitest.BlameInlay(b).Text != "" || !tt.HasText("blame · 1 次提交") {
+		t.Fatalf("关掉：开着 %v，a.txt %v，b.txt %v %q", uitest.Settings(a).InlineBlame, uitest.Blame(d) != nil, uitest.Blame(b) != nil, uitest.BlameInlay(b).Text)
 	}
 	tt.Key(wui.Ctrl|wui.Cmd, wui.KeyB) // 两个都关了：扔掉
 	tt.Frame()
@@ -238,7 +238,7 @@ func TestInlineBlame(t *testing.T) {
 	cursor(b, 0) // 右键把光标放到了点的地方（最后的空行）
 	wait("再开", func() bool { return uitest.BlameInlay(b).Text != "" })
 	choose("显示行内 blame")
-	if a.W.Shared.Settings.InlineBlame || uitest.Blame(b) != nil || uitest.BlameInlay(b).Text != "" {
-		t.Fatalf("关行内 blame：%v %v %q", a.W.Shared.Settings.InlineBlame, uitest.Blame(b) != nil, uitest.BlameInlay(b).Text)
+	if uitest.Settings(a).InlineBlame || uitest.Blame(b) != nil || uitest.BlameInlay(b).Text != "" {
+		t.Fatalf("关行内 blame：%v %v %q", uitest.Settings(a).InlineBlame, uitest.Blame(b) != nil, uitest.BlameInlay(b).Text)
 	}
 }

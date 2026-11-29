@@ -128,9 +128,9 @@ func TestScreenshot(t *testing.T) {
 	tt.SetDark(true)
 	shot("dark.png")
 	tt.SetDark(false)
-	a.W.Shared.Settings.Backdrop = "flat"
+	uitest.Settings(a).Backdrop = "flat"
 	shot("flat.png")
-	a.W.Shared.Settings.Backdrop = ""
+	uitest.Settings(a).Backdrop = ""
 
 	// Git 栏 + Diff 标签 + 输出
 	a.Exec("view.git")
@@ -241,7 +241,7 @@ func TestScreenshotPreviewSettings(t *testing.T) {
 	mustClick(t, st, "编辑器")
 	writeShot(t, st, dir, "settings.png")
 
-	a.W.Shared.Settings.Lang = "en"
+	uitest.Settings(a).Lang = "en"
 	a.SettingsChanged()
 	tt.SetLocale(i18n.Locale())
 	a.Exec("view.git")
@@ -262,7 +262,7 @@ func shotAuthor(t *testing.T) {
 // 语言也写进设置：SettingsChanged（如 showGroups）按设置重设语言，不写会被换回中文。
 func shotEnglish(t *testing.T, a *app.App, tt *wui.Tester) {
 	t.Helper()
-	a.W.Shared.Settings.Lang = "en"
+	uitest.Settings(a).Lang = "en"
 	i18n.Set("en")
 	tt.SetLocale(i18n.Locale())
 	t.Cleanup(func() { i18n.Set("") })

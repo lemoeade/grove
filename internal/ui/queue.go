@@ -37,7 +37,7 @@ func queueButton(a *app.App, c *wui.Context, r *app.Repo) {
 			wui.Text(c, i18n.Tf("排队 %d", n)).FontSize(10.5).TextColor(t.TextMuted).SingleLine().Margin(0, 0, textNudge, 0)
 		}
 	})
-	menuButton(a, c, b, menuOwner{"queue", r.Root}, func(m menu) { queueMenu(a, m, r) })
+	menuButton(wsOf(a), c, b, menuOwner{"queue", r.Root}, func(m menu) { queueMenu(a, m, r) })
 }
 
 // queueMenu 是仓库的 git 队列：正在跑的那条（能取消）、排着的（能移出队列），全部抓取 / 拉取在跑时还能停止。
@@ -67,7 +67,7 @@ func queueMenu(a *app.App, m menu, r *app.Repo) {
 }
 
 // batchStatus 是状态栏左边全部抓取 / 拉取的进度："抓取 2/5：kero…"，后面一个停止的 ×。
-func batchStatus(a *app.App, c *wui.Context, b *app.Batch) {
+func batchStatus(stopBatch func(), c *wui.Context, b *app.Batch) {
 	t := c.Theme()
 	text := i18n.Tf("%s %d/%d", b.Label, min(b.Done+1, b.Total), b.Total)
 	if b.Cur != nil {
@@ -77,6 +77,6 @@ func batchStatus(a *app.App, c *wui.Context, b *app.Batch) {
 		wui.Spinner(c).Size(11, 11)
 		wui.Text(c, text).FontSize(10.5).FontWeight(500).TextColor(t.TextMuted).SingleLine() // 不加 Label：读屏读的就是这段进度
 		stop := i18n.Tf("停止全部%s", b.Label)
-		squareButton(c, iconClose, stop, stop+i18n.T("（正在跑的那个仓库取消，后面的不跑了）"), tinyToolSize, iconInline, false, a.StopBatch)
+		squareButton(c, iconClose, stop, stop+i18n.T("（正在跑的那个仓库取消，后面的不跑了）"), tinyToolSize, iconInline, false, stopBatch)
 	})
 }

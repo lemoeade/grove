@@ -158,21 +158,21 @@ func filesView(a *app.App, c *wui.Context, tools bool) {
 			}
 			g := guidesFor(a)
 			var list wui.Element
-			listReq(a, c, app.ListFiles, &wsOf(a).fileList, false)
+			listReq(a.TakeListReq, c, app.ListFiles, &wsOf(a).fileList, false)
 			box := wui.Column(c).Grow(1).MinHeight(0).Clip() // 吸顶栈叠在列表上面
 			box.Children(func() {
-				list = sideList(a, c, &wsOf(a).fileList, len(rows), func(row wui.ListRow) { treeRow(a, row, rows[row.Index], dragOf, g) })
-				listReq(a, c, app.ListFiles, &wsOf(a).fileList, true)
+				list = sideList(a.W.Settings(), wsOf(a), c, &wsOf(a).fileList, len(rows), func(row wui.ListRow) { treeRow(a, row, rows[row.Index], dragOf, g) })
+				listReq(a.TakeListReq, c, app.ListFiles, &wsOf(a).fileList, true)
 				// 行记的是上一帧的位置：按列表这一帧滚了多少挪到这一帧，吸顶栈和行同帧（不然滚得快时顶上几层跳）
-				if dy := sideShift(a, &wsOf(a).fileList); dy != 0 && abs32(dy) < list.Bounds().H {
+				if dy := sideShift(wsOf(a), &wsOf(a).fileList); dy != 0 && abs32(dy) < list.Bounds().H {
 					for i, r := range wsOf(a).treeSpans {
 						r.Y += dy
 						wsOf(a).treeSpans[i] = r
 					}
 				}
 				cmds, lb, win := treeCommands(a), list.Bounds(), c.Root().Bounds()
-				menuPress(a, c, list, treeOwner{Blank: true}, func(m menu) { treeMenu(a, m) }, func(ev wui.InputEvent) bool { // 行下面的空白处
-					if sideWheel(a, c, &wsOf(a).fileList, ev) { // menuPress 换掉了 sideList 装的 HandleInput
+				menuPress(wsOf(a), c, list, treeOwner{Blank: true}, func(m menu) { treeMenu(a, m) }, func(ev wui.InputEvent) bool { // 行下面的空白处
+					if sideWheel(wsOf(a), c, &wsOf(a).fileList, ev) { // menuPress 换掉了 sideList 装的 HandleInput
 						return true
 					}
 					if isMenuKey(ev) && a.Ws.Tree.Edit == nil {
@@ -299,9 +299,9 @@ type treeOwner struct {
 }
 
 // menuOnRow 报菜单对着列表里 key 那一行（或它的一段）开着：那一行画描边。
-func menuOnRow(a *app.App, key app.FileKey) bool {
-	o, ok := wsOf(a).menu.Owner.(treeOwner)
-	return wsOf(a).menu.IsOpen() && ok && o.Key == key && !o.Pin && !o.Blank
+func menuOnRow(ws *wsView, key app.FileKey) bool {
+	o, ok := ws.menu.Owner.(treeOwner)
+	return ws.menu.IsOpen() && ok && o.Key == key && !o.Pin && !o.Blank
 }
 
 // treeMenu 是文件树空白处的右键菜单。
@@ -415,7 +415,7 @@ func drawGuides(el wui.Element, tr app.TreeRow, g treeGuides) {
 func treeRow(a *app.App, row wui.ListRow, tr app.TreeRow, dragOf func(app.TreeRow) app.TreeDrag, g treeGuides) {
 	c := row.Context
 	t := c.Theme()
-	sel := onAccent(a, row.Selected())
+	sel := onAccent(a.W.Settings(), row.Selected())
 	muted, folder := t.TextMuted, t.TextMuted // 目录图标、改名框前的图标：不上强调色
 	if sel {
 		muted, folder = t.AccentText.Alpha(0.75), t.AccentText
@@ -423,11 +423,11 @@ func treeRow(a *app.App, row wui.ListRow, tr app.TreeRow, dragOf func(app.TreeRo
 	filtering := a.Filtering()
 	r := tr.Repo
 	if tr.Edit {
-		span(a, row, editRow(a, c, tr, folder, sel))
+		span(wsOf(a), row, editRow(a, c, tr, folder, sel))
 		return
 	}
 	if tr.Note != "" {
-		span(a, row, wui.Row(c).MinHeight(treeRowH()).Padding(3, 8, 3, 30).AlignItems(wui.Center).Children(func() {
+		span(wsOf(a), row, wui.Row(c).MinHeight(treeRowH()).Padding(3, 8, 3, 30).AlignItems(wui.Center).Children(func() {
 			wui.Text(c, tr.Note).FontSize(sideSub).TextColor(muted).SingleLine().Ellipsis("…").MinWidth(0)
 		}))
 		return
@@ -440,11 +440,11 @@ func treeRow(a *app.App, row wui.ListRow, tr app.TreeRow, dragOf func(app.TreeRo
 	if filtering {
 		indent = 22
 	}
-	menuOn := menuOnRow(a, tr.Key()) // 这一行（或合并行的一段）的右键菜单开着：画一圈描边
+	menuOn := menuOnRow(wsOf(a), tr.Key()) // 这一行（或合并行的一段）的右键菜单开着：画一圈描边
 	el := wui.Row(c).MinHeight(treeRowH()).Padding(3, 8, 3, indent).Gap(treeGap).AlignItems(wui.Center)
 	drawGuides(el, tr, g)
 	menuRing(el, &menuOn)
-	if b := span(a, row, el); b.H > 0 {
+	if b := span(wsOf(a), row, el); b.H > 0 {
 		wsOf(a).treeRowH = b.H
 	}
 	hov := el.Hovered()
@@ -457,7 +457,7 @@ func treeRow(a *app.App, row wui.ListRow, tr app.TreeRow, dragOf func(app.TreeRo
 	if pressing || !a.Ws.Tree.Chosen.Has(tr.Key()) {
 		press = treePress(a, row.Index, tr, indent)
 	}
-	menuPress(a, c, el, treeOwner{Key: tr.Key()}, treeRowBuild(a, tr), press)
+	menuPress(wsOf(a), c, el, treeOwner{Key: tr.Key()}, treeRowBuild(a, tr), press)
 	if !filtering && a.Ws.Tree.Chosen.Has(tr.Key()) {
 		// 按下归这一行了（列表接不到点击），点击记下来等列表建好再照列表的规矩做（ApplyTreeClick）
 		el.Drag(dragOf(tr))
@@ -506,15 +506,15 @@ func treeRow(a *app.App, row wui.ListRow, tr app.TreeRow, dragOf func(app.TreeRo
 			full = cutName(c, nameEl, tr.Name, sideFont())
 		}
 		skip := a.TreeDragged() || slices.ContainsFunc(inner, wui.Element.Hovered)
-		treeTip(a, c, el, tr.Key(), full, tip, indent, skip)
+		treeTip(wsOf(a), c, el, tr.Key(), full, tip, indent, skip)
 	}()
 	el.Children(func() {
 		if tr.Dir {
 			chevron(c, iconTool, tr.Open, tr.Label(), muted, func() { a.ToggleDir(r, tr.Path) })
-			folderGlyph(a, c, dirsOf(tr.Row), tr.Open, tr.Ignored, sel)
-			nameCol := dirNameColor(a, t, tr, muted, sel)
+			folderGlyph(a.W.Settings(), c, dirsOf(tr.Row), tr.Open, tr.Ignored, sel)
+			nameCol := dirNameColor(a.W.Settings(), t, tr, muted, sel)
 			if len(tr.Chain) > 0 {
-				chainName(a, c, tr, muted, nameCol, false, func(m menu, seg files.Row) { rowMenu(a, m, tr, seg) })
+				chainName(wsOf(a), c, tr, muted, nameCol, false, func(m menu, seg files.Row) { rowMenu(a, m, tr, seg) })
 			} else {
 				nameEl, hasName = wui.Text(c, tr.Name).FontSize(sideFont()).SingleLine().Ellipsis("…").MinWidth(0), true
 				if nameCol != nil {
@@ -545,7 +545,7 @@ func treeRow(a *app.App, row wui.ListRow, tr app.TreeRow, dragOf func(app.TreeRo
 			}
 			wui.Icon(c, iconSubmodule).FontSize(iconTool).TextColor(col)
 		} else {
-			fileGlyphSize(a, c, tr.Name, sel, dim, iconTool)
+			fileGlyphSize(a.W.Settings(), c, tr.Name, sel, dim, iconTool)
 		}
 		// 筛选的行：名字和后面淡字的目录里命中的字加底色（和快速打开一样）
 		hl := t.Accent.Alpha(0.22)
@@ -627,7 +627,7 @@ func rowMenu(a *app.App, m menu, tr app.TreeRow, row files.Row) {
 // chainName 是合并行的名字 "internal / ui"：每一段自己接右键（菜单对那一段的目录），分隔的 "/" 是淡色、两边各空 3
 // （用 Gap，不用 " / "：文字末尾的空格量宽时不算，画出来是 "internal /ui"）。col 不空时只给最后一段
 // （这一行代表的那个目录：Mark、Ignored 说的都是它）上这个颜色。menu 是一段的右键菜单。
-func chainName(a *app.App, c *wui.Context, tr app.TreeRow, muted wui.Color, col *wui.Color, pin bool, build func(menu, files.Row)) {
+func chainName(ws *wsView, c *wui.Context, tr app.TreeRow, muted wui.Color, col *wui.Color, pin bool, build func(menu, files.Row)) {
 	wui.Row(c).AlignItems(wui.Center).Gap(3).MinWidth(0).Shrink(1).Children(func() {
 		for i, p := range tr.Chain {
 			if i > 0 {
@@ -636,7 +636,7 @@ func chainName(a *app.App, c *wui.Context, tr app.TreeRow, muted wui.Color, col 
 			seg := tr.Row
 			seg.Path, seg.Name, seg.Chain = p, files.BaseName(p), nil
 			name := wui.Text(c.Key(i), seg.Name).FontSize(sideFont()).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
-			menuPress(a, c, name, treeOwner{Key: tr.Key(), Seg: p, Pin: pin}, func(m menu) { build(m, seg) }, nil)
+			menuPress(ws, c, name, treeOwner{Key: tr.Key(), Seg: p, Pin: pin}, func(m menu) { build(m, seg) }, nil)
 			if col != nil && i == len(tr.Chain)-1 {
 				name.TextColor(*col)
 			}
@@ -654,14 +654,14 @@ func dirsOf(r files.Row) []string {
 
 // dirNameColor 是目录行名字的颜色，nil 为正文色：被忽略的淡色（muted，选中块上是淡白）；按状态着色开着时
 // 里面有改动的黄（和圆点一样），实心选中块上（sel）照旧白。
-func dirNameColor(a *app.App, t *wui.Theme, tr app.TreeRow, muted wui.Color, sel bool) *wui.Color {
+func dirNameColor(set *workspace.Settings, t *wui.Theme, tr app.TreeRow, muted wui.Color, sel bool) *wui.Color {
 	var col wui.Color
 	switch {
 	case tr.Ignored:
 		col = muted
 	case sel:
 		return nil
-	case tr.Mark && !a.W.Shared.Settings.TreeNoStatusColors:
+	case tr.Mark && !set.TreeNoStatusColors:
 		col = codeColor(t, 'M')
 	default:
 		return nil
@@ -727,11 +727,11 @@ func editRow(a *app.App, c *wui.Context, tr app.TreeRow, icon wui.Color, sel boo
 			wui.Box(c).Width(16).Shrink(0)
 			switch {
 			case e.IsDir:
-				folderGlyph(a, c, []string{e.Name}, false, false, sel)
+				folderGlyph(a.W.Settings(), c, []string{e.Name}, false, false, sel)
 			case a.W.Shared.Settings.TreeIconsPlain:
 				wui.Icon(c, iconFile).FontSize(iconTool).TextColor(icon)
 			default:
-				fileGlyphSize(a, c, e.Name, sel, false, iconTool)
+				fileGlyphSize(a.W.Settings(), c, e.Name, sel, false, iconTool)
 			}
 			in := wui.TextInput(c, e.Input()).Label(e.Label()).Placeholder(e.Placeholder()).FontSize(sideFont()).TextColor(t.Text).Grow(1).MinWidth(0).
 				OnTextKey(func(k wui.TextKey) bool {
@@ -797,14 +797,14 @@ func repoRow(a *app.App, c *wui.Context, row wui.ListRow, tr app.TreeRow, filter
 	// 外面这层接拖着的仓库行（调顺序）：一个元素只接一种拖的东西，里面那行接文件（TreeDrag）
 	slot := wui.Column(c)
 	slot.Children(func() {
-		el = repoLine(a, c, tr, onAccent(a, row.Selected()), filtering, false, treeRowBuild(a, tr))
+		el = repoLine(a, c, tr, onAccent(a.W.Settings(), row.Selected()), filtering, false, treeRowBuild(a, tr))
 	})
-	if b := span(a, row, el); b.H > 0 {
+	if b := span(wsOf(a), row, el); b.H > 0 {
 		wsOf(a).treeRootH = b.H
 	}
 	if el.Hovered() {
 		a.HoverFileRow(row.Index)
-		treeTip(a, c, el, tr.Key(), "", a.RepoTip(r), treeIndent(0), a.TreeDragged())
+		treeTip(wsOf(a), c, el, tr.Key(), "", a.RepoTip(r), treeIndent(0), a.TreeDragged())
 	}
 	if !filtering && a.Ws.Tree.Chosen.Has(tr.Key()) {
 		el.Drag(app.RepoDrag{Repo: r}) // 和文件行一样：按下归这一行，点击转给 ApplyTreeClick
@@ -851,10 +851,10 @@ func repoDropTarget(a *app.App, c *wui.Context, el wui.Element, r *app.Repo) {
 }
 
 // span 记下这一行上一帧画在哪（TreeSpans，吸顶栈看），返回它；上一帧没画的不记（H 为 0）。
-func span(a *app.App, row wui.ListRow, el wui.Element) wui.Rect {
+func span(ws *wsView, row wui.ListRow, el wui.Element) wui.Rect {
 	b := el.Bounds()
 	if b.H > 0 {
-		wsOf(a).treeSpans[row.Index] = b
+		ws.treeSpans[row.Index] = b
 	}
 	return b
 }
@@ -880,8 +880,8 @@ func stickyStack(a *app.App, c *wui.Context, rows []app.TreeRow, box wui.Rect) {
 	if wsOf(a).treeRootH <= 0 {
 		wsOf(a).treeRootH = treeRowH() // 一打开就滚在中间、仓库行还没画过：先按行高算，钉着的那层画出来就量到了
 	}
-	yields := stickyYields(a, rows, box)
-	layers := stickyLayers(a, rows, box, first, min(last, len(rows)-1))
+	yields := stickyYields(a.Ws.TreeState(), wsOf(a), rows, box)
+	layers := stickyLayers(wsOf(a), rows, box, first, min(last, len(rows)-1))
 	if len(layers) == 0 {
 		return
 	}
@@ -927,7 +927,7 @@ func stickyStack(a *app.App, c *wui.Context, rows []app.TreeRow, box wui.Rect) {
 			}
 			el.Cursor(wui.CursorPointer)
 			if el.Clicked() {
-				wsOf(a).fileList.ScrollTo(stickyTarget(a, rows, l), wui.Start)
+				wsOf(a).fileList.ScrollTo(stickyTarget(wsOf(a), rows, l), wui.Start)
 			}
 		})
 	}
@@ -936,18 +936,18 @@ func stickyStack(a *app.App, c *wui.Context, rows []app.TreeRow, box wui.Rect) {
 // stickyYields 是吸顶栈这一帧还给不给光标那行让位。让位是为了光标刚走到的行（↑ 走到顶、跟随当前文件）：光标换了行就让，
 // 那行落进列表之后列表再滚动（滚轮、触控板、拖滚动条、点吸顶层）就不让了，不然滚过选中的行时整个栈跟着没了。
 // 落进列表之前的滚动是列表跟着光标滚的（比换行晚几帧），不算。
-func stickyYields(a *app.App, rows []app.TreeRow, box wui.Rect) bool {
+func stickyYields(tree *app.TreeState, ws *wsView, rows []app.TreeRow, box wui.Rect) bool {
 	var sel app.FileKey
-	if a.Ws.Tree.Sel >= 0 && a.Ws.Tree.Sel < len(rows) {
-		sel = rows[a.Ws.Tree.Sel].Key()
+	if tree.Sel >= 0 && tree.Sel < len(rows) {
+		sel = rows[tree.Sel].Key()
 	}
-	y, at := &wsOf(a).treeYield, sideScroll(a, &wsOf(a).fileList).S.Y
+	y, at := &ws.treeYield, sideScroll(ws, &ws.fileList).S.Y
 	if sel != y.Sel {
 		*y = treeYield{Sel: sel}
 	}
 	switch {
 	case !y.Landed:
-		r, ok := wsOf(a).treeSpans[a.Ws.Tree.Sel]
+		r, ok := ws.treeSpans[tree.Sel]
 		y.Landed, y.Y = ok && r.Y >= box.Y-0.5 && r.Y+r.H <= box.Y+box.H+0.5, at
 	case abs32(at-y.Y) > 0.5:
 		y.Scrolled = true
@@ -967,12 +967,12 @@ func stickyShadow(t *wui.Theme) (x, y, blur, spread float32, col wui.Color) {
 // stickyLayers 算吸顶栈。栈满（仓库 + 两级目录）时见 stickyFull；没满时和 VS Code 的一样：列表顶往下、栈底下那条线上的那行，
 // 它的祖先里比栈的最后一层深一级的那个叠上去，再看新的栈底下那行，直到那行不在栈的最后一层里面；那一行本身是展开的目录、
 // 顶已经滑到线上面了也叠上去（它停在那儿）。每层被它那棵子树后面的第一行往上顶；整层被顶进列表上面的留白、或滑到上一层底下了就到此为止。
-func stickyLayers(a *app.App, rows []app.TreeRow, box wui.Rect, first, last int) []stickyLayer {
-	if full := stickyFull(a, rows, box, first, last); full != nil {
+func stickyLayers(ws *wsView, rows []app.TreeRow, box wui.Rect, first, last int) []stickyLayer {
+	if full := stickyFull(ws, rows, box, first, last); full != nil {
 		return full
 	}
 	const pad = 2 // 列表上下的 PaddingY
-	rowH := wsOf(a).treeRowH
+	rowH := ws.treeRowH
 	if rowH <= 0 {
 		rowH = treeRowH()
 	}
@@ -988,13 +988,13 @@ func stickyLayers(a *app.App, rows []app.TreeRow, box wui.Rect, first, last int)
 	push := func(i int) bool {
 		l, floor := stickyLayer{i: i, y: bottom(), h: rowH}, float32(pad)
 		if rows[i].Root {
-			l.h = wsOf(a).treeRootH
+			l.h = ws.treeRootH
 		}
 		if len(layers) > 0 {
 			floor = bottom()
 		}
 		if end := subtreeEnd(rows, i); end <= last {
-			if b, ok := wsOf(a).treeSpans[end]; ok {
+			if b, ok := ws.treeSpans[end]; ok {
 				l.y = min(l.y, b.Y-box.Y-l.h)
 			}
 		}
@@ -1006,12 +1006,12 @@ func stickyLayers(a *app.App, rows []app.TreeRow, box wui.Rect, first, last int)
 	}
 	for len(layers) < maxSticky { // 满了的 stickyFull 已经接走
 		line := box.Y + bottom()
-		j := firstBelow(a, first, last, line)
+		j := firstBelow(ws, first, last, line)
 		if j < 0 {
 			break
 		}
 		chain := ancestors(rows, j)
-		if tr := rows[j]; (tr.Root || tr.Dir) && tr.Open && wsOf(a).treeSpans[j].Y < line-0.5 {
+		if tr := rows[j]; (tr.Root || tr.Dir) && tr.Open && ws.treeSpans[j].Y < line-0.5 {
 			chain = append(chain, j)
 		}
 		at := 0
@@ -1028,9 +1028,9 @@ func stickyLayers(a *app.App, rows []app.TreeRow, box wui.Rect, first, last int)
 }
 
 // firstBelow 是 first..last 里第一行下沿过了 line（窗口坐标）的。
-func firstBelow(a *app.App, first, last int, line float32) int {
+func firstBelow(ws *wsView, first, last int, line float32) int {
 	for i := first; i <= last; i++ {
-		if b, ok := wsOf(a).treeSpans[i]; ok && b.Y+b.H > line+0.5 {
+		if b, ok := ws.treeSpans[i]; ok && b.Y+b.H > line+0.5 {
 			return i
 		}
 	}
@@ -1043,8 +1043,8 @@ func firstBelow(a *app.App, first, last int, line float32) int {
 // 退出来时整列往下、退回来的祖先从仓库那层后面滑出来）；退出去的几层收到"两边都有的最深那层"底下（还在最深那格的原地被盖住，
 // 别的和 VS Code 一样被 r 顶上去）；r 是展开的目录时先不钉，真的那行看得见，滑到位了下一帧它就是 p、钉在那儿。
 // 一行接一行都是这样接上的，所以哪一帧都不跳；过渡时被盖着的那层、从仓库那层后面露出来的一截加起来可能有四层，但整个栈不过三行高。
-func stickyFull(a *app.App, rows []app.TreeRow, box wui.Rect, first, last int) []stickyLayer {
-	rowH, top := wsOf(a).treeRowH, wsOf(a).treeRootH
+func stickyFull(ws *wsView, rows []app.TreeRow, box wui.Rect, first, last int) []stickyLayer {
+	rowH, top := ws.treeRowH, ws.treeRootH
 	if rowH <= 0 || top <= 0 {
 		return nil
 	}
@@ -1052,12 +1052,12 @@ func stickyFull(a *app.App, rows []app.TreeRow, box wui.Rect, first, last int) [
 	// ctx 是第 i 行的上下文：它的祖先；它自己是展开的、有子行的目录（仓库）而且顶过了 line 也算上
 	ctx := func(i int, line float32) []int {
 		c := ancestors(rows, i)
-		if tr := rows[i]; (tr.Root || tr.Dir) && tr.Open && subtreeEnd(rows, i) > i+1 && wsOf(a).treeSpans[i].Y < box.Y+line+0.5 {
+		if tr := rows[i]; (tr.Root || tr.Dir) && tr.Open && subtreeEnd(rows, i) > i+1 && ws.treeSpans[i].Y < box.Y+line+0.5 {
 			c = append(c, i)
 		}
 		return c
 	}
-	p := firstBelow(a, first, last, box.Y+L-rowH)
+	p := firstBelow(ws, first, last, box.Y+L-rowH)
 	if p < 0 {
 		return nil
 	}
@@ -1065,7 +1065,7 @@ func stickyFull(a *app.App, rows []app.TreeRow, box wui.Rect, first, last int) [
 	if len(f) < maxSticky || !rows[f[0]].Root {
 		return nil
 	}
-	if b, ok := wsOf(a).treeSpans[f[0]]; ok && b.Y >= box.Y-0.5 {
+	if b, ok := ws.treeSpans[f[0]]; ok && b.Y >= box.Y-0.5 {
 		return nil // 仓库行还没滚上去：一层都不钉
 	}
 	// slots 是停稳的栈里每层的 y：仓库在 0，最近的两级目录在仓库底下两格，再往外的接着往上排（被仓库那层盖着）
@@ -1078,9 +1078,9 @@ func stickyFull(a *app.App, rows []app.TreeRow, box wui.Rect, first, last int) [
 		return ys
 	}
 	to, t := f, float32(0)
-	if r := firstBelow(a, first, last, box.Y+L); r >= 0 && r != p {
+	if r := firstBelow(ws, first, last, box.Y+L); r >= 0 && r != p {
 		to = ctx(r, L)
-		t = min(max((box.Y+L-wsOf(a).treeSpans[r].Y)/(rowH-0.5), 0), 1)
+		t = min(max((box.Y+L-ws.treeSpans[r].Y)/(rowH-0.5), 0), 1)
 	}
 	common := 0
 	for common < len(f) && common < len(to) && f[common] == to[common] {
@@ -1134,14 +1134,14 @@ func subtreeEnd(rows []app.TreeRow, i int) int {
 
 // stickyTarget 是点吸顶栈的第 l 层时滚到顶上的那行：仓库行就是它自己（滚到顶上它就不钉了）；
 // 目录行往前数上面几层那么高的行，让它落在上面几层底下、正好露出来（行高按上一帧的，落得低一点也不要紧）。
-func stickyTarget(a *app.App, rows []app.TreeRow, l stickyLayer) int {
+func stickyTarget(ws *wsView, rows []app.TreeRow, l stickyLayer) int {
 	i, above := l.i, float32(0)
 	for i > 0 && above < l.y-0.5 {
 		i--
 		if rows[i].Root {
-			above += wsOf(a).treeRootH
+			above += ws.treeRootH
 		} else {
-			above += max(wsOf(a).treeRowH, 1)
+			above += max(ws.treeRowH, 1)
 		}
 	}
 	return i
@@ -1153,13 +1153,13 @@ func stickyDir(a *app.App, c *wui.Context, tr app.TreeRow) wui.Element {
 	muted := t.TextMuted
 	el := wui.Row(c).MinHeight(treeRowH()).Padding(3, 8, 3, treeIndent(tr.Depth)).Gap(treeGap).AlignItems(wui.Center).
 		Label(i18n.Tf("%s（钉在顶上）", tr.Label()))
-	menuPress(a, c, el, treeOwner{Key: tr.Key(), Pin: true}, func(m menu) { fileMenu(a, m, tr.Repo, tr.Row) }, nil)
+	menuPress(wsOf(a), c, el, treeOwner{Key: tr.Key(), Pin: true}, func(m menu) { fileMenu(a, m, tr.Repo, tr.Row) }, nil)
 	el.Children(func() {
 		chevron(c, iconTool, true, tr.Label(), muted, func() { a.ToggleDir(tr.Repo, tr.Path) })
-		folderGlyph(a, c, dirsOf(tr.Row), true, tr.Ignored, false)
-		col := dirNameColor(a, t, tr, muted, false)
+		folderGlyph(a.W.Settings(), c, dirsOf(tr.Row), true, tr.Ignored, false)
+		col := dirNameColor(a.W.Settings(), t, tr, muted, false)
 		if len(tr.Chain) > 0 {
-			chainName(a, c, tr, muted, col, true, func(m menu, seg files.Row) { fileMenu(a, m, tr.Repo, seg) })
+			chainName(wsOf(a), c, tr, muted, col, true, func(m menu, seg files.Row) { fileMenu(a, m, tr.Repo, seg) })
 		} else if name := wui.Text(c, tr.Name).FontSize(sideFont()).SingleLine().Ellipsis("…").MinWidth(0); col != nil {
 			name.TextColor(*col)
 		}
@@ -1180,9 +1180,9 @@ func repoLine(a *app.App, c *wui.Context, tr app.TreeRow, sel, filtering, pin bo
 		muted, mark, ok = t.AccentText.Alpha(0.75), t.AccentText, t.AccentText
 	}
 	owner := treeOwner{Key: tr.Key(), Pin: pin}
-	menuOn := menuOwned(a, owner)
+	menuOn := menuOwned(wsOf(a), owner)
 	el := wui.Row(c).Padding(5, 8, 5, 6).Gap(6).AlignItems(wui.Center)
-	menuPress(a, c, el, owner, build, nil)
+	menuPress(wsOf(a), c, el, owner, build, nil)
 	menuRing(el, &menuOn)
 	el.Children(func() {
 		if filtering {
@@ -1191,7 +1191,7 @@ func repoLine(a *app.App, c *wui.Context, tr app.TreeRow, sel, filtering, pin bo
 			chevron(c, iconTool, open, r.Name, muted, func() { a.ToggleRepo(r) })
 		}
 		if !r.Plain {
-			repoDot(a, c, r, sel)
+			repoDot(a.Ws.Repos, c, r, sel)
 		}
 		name := wui.Text(c, r.Name).FontSize(sideFont()).FontWeight(600).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
 		if !current && !sel {
@@ -1262,7 +1262,7 @@ func treePress(a *app.App, i int, tr app.TreeRow, indent float32) func(ev wui.In
 		case wui.InputPointerMove:
 			if ev.Button == 0 {
 				if b, ok := wsOf(a).treeSpans[i]; ok { // ev 是相对这一行的；元素本身在事件里不能用
-					a.DragTreePress(treeRowAtY(a, b.Y+ev.Y))
+					a.DragTreePress(treeRowAtY(wsOf(a), b.Y+ev.Y))
 				}
 			}
 			return true
@@ -1275,8 +1275,8 @@ func treePress(a *app.App, i int, tr app.TreeRow, indent float32) func(ev wui.In
 }
 
 // treeRowAtY 是上一帧画在窗口纵坐标 y 处的那一行（TreeSpans 记的），没有时 -1。
-func treeRowAtY(a *app.App, y float32) int {
-	for i, r := range wsOf(a).treeSpans {
+func treeRowAtY(ws *wsView, y float32) int {
+	for i, r := range ws.treeSpans {
 		if y >= r.Y && y < r.Y+r.H {
 			return i
 		}

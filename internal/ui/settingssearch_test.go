@@ -103,7 +103,7 @@ func TestSettingsSearch(t *testing.T) {
 	sv.Key(wui.Cmd, wui.KeyF)
 
 	// 英文界面里搜中文、英文都行
-	a.W.Shared.Settings.Lang = "en"
+	uitest.Settings(a).Lang = "en"
 	a.SettingsChanged()
 	sv.SetLocale(i18n.Locale())
 	sv.Frame()
@@ -134,10 +134,10 @@ func TestZoomKeys(t *testing.T) {
 	key := func(mods wui.Modifiers, k wui.Key, want int) {
 		t.Helper()
 		tt.Key(mods, k)
-		wait("缩放", func() bool { return a.W.Shared.Settings.ZoomPercent() == want })
+		wait("缩放", func() bool { return uitest.Settings(a).ZoomPercent() == want })
 		tt.Frame()
 		tt.Frame()
-		if got := a.W.Shared.Settings.ZoomPercent(); got != want || (want != 100) != chip(want) {
+		if got := uitest.Settings(a).ZoomPercent(); got != want || (want != 100) != chip(want) {
 			t.Fatalf("按键后 %d%%（状态栏那格 %v），要 %d%%", got, chip(want), want)
 		}
 	}
@@ -170,8 +170,8 @@ func TestZoomKeys(t *testing.T) {
 		t.Fatalf("缩放菜单：%v %q", err, shownMenu(t, tt))
 	}
 	tt.Frame()
-	if a.W.Shared.Settings.Zoom != 150 || !chip(150) {
-		t.Fatalf("菜单选 150%% 后 %d", a.W.Shared.Settings.Zoom)
+	if uitest.Settings(a).Zoom != 150 || !chip(150) {
+		t.Fatalf("菜单选 150%% 后 %d", uitest.Settings(a).Zoom)
 	}
 
 	// 设置窗口、关于窗口每帧自己设一次（mygo 的缩放按窗口）：布局用的宽是窗口的 1/1.5
@@ -244,8 +244,8 @@ func TestSettingsDoc(t *testing.T) {
 	// Clamp：读不懂的值换回默认，内容也换成规范的
 	replace(`"editorSize": 0`, `"editorSize": 99`)
 	save()
-	if a.W.Shared.Settings.EditorSize != 0 || !strings.Contains(uitest.Text(d), `"editorSize": 0,`) || !toasted("设置没变") || d.Modified() {
-		t.Fatalf("超出范围的字号：%v %q", a.W.Shared.Settings.EditorSize, a.Ws.Toast)
+	if uitest.Settings(a).EditorSize != 0 || !strings.Contains(uitest.Text(d), `"editorSize": 0,`) || !toasted("设置没变") || d.Modified() {
+		t.Fatalf("超出范围的字号：%v %q", uitest.Settings(a).EditorSize, a.Ws.Toast)
 	}
 
 	// 写错了：不认识的键、类型不对、语法错，报行列、光标跳过去、设置不动
@@ -279,7 +279,7 @@ func TestSettingsDoc(t *testing.T) {
 
 	// 没改过的跟着 ⌘= 变；⌥⌘S 也是套上
 	tt.Key(wui.Cmd, wui.KeyEqual)
-	wait("缩放", func() bool { return a.W.Shared.Settings.Zoom == 110 })
+	wait("缩放", func() bool { return uitest.Settings(a).Zoom == 110 })
 	if !strings.Contains(uitest.Text(d), `"zoom": 110,`) || d.Modified() {
 		t.Fatal("没改过的设置文档没跟上 ⌘=")
 	}
@@ -287,8 +287,8 @@ func TestSettingsDoc(t *testing.T) {
 	a.Ws.Toast = ""
 	tt.Key(wui.Alt|wui.Cmd, wui.KeyS)
 	tt.Frame()
-	if a.W.Shared.Settings.Zoom != 150 || d.Modified() {
-		t.Fatalf("⌥⌘S 没套上：%d %v", a.W.Shared.Settings.Zoom, d.Modified())
+	if uitest.Settings(a).Zoom != 150 || d.Modified() {
+		t.Fatalf("⌥⌘S 没套上：%d %v", uitest.Settings(a).Zoom, d.Modified())
 	}
 
 	// 再开一次是同一个；关掉不进 ⇧⌘T

@@ -207,7 +207,7 @@ func TestTreeStatusColors(t *testing.T) {
 	proj.Write("src/s.txt", "changed\n")
 	k := newTreeKit(t, proj.Root)
 	a, tt := k.a, k.tt
-	if a.W.Shared.Settings.TreeNoStatusColors {
+	if uitest.Settings(a).TreeNoStatusColors {
 		t.Fatal("着色默认该开着")
 	}
 	k.click(0, "a.txt")
@@ -234,7 +234,7 @@ func TestTreeStatusColors(t *testing.T) {
 	yellow := func(c color.RGBA) bool { return int(c.R) > int(c.B)+70 && int(c.G) > int(c.B)+40 }
 	green := func(c color.RGBA) bool { return int(c.G) > int(c.R)+40 && int(c.G) > int(c.B)+20 }
 	m1, n1, s1, d1 := count("m.txt", yellow), count("n.txt", green), count("src", yellow), count("doc", yellow)
-	a.W.Shared.Settings.TreeNoStatusColors = true
+	uitest.Settings(a).TreeNoStatusColors = true
 	m0, n0, s0 := count("m.txt", yellow), count("n.txt", green), count("src", yellow)
 	t.Logf("偏黄 %d → %d，偏绿 %d → %d，目录 src 偏黄 %d → %d（doc %d）", m0, m1, n0, n1, s0, s1, d1)
 	if m1 < m0+15 || n1 < n0+15 {
@@ -243,7 +243,7 @@ func TestTreeStatusColors(t *testing.T) {
 	if s1 < s0+10 || d1 > s0 {
 		t.Errorf("有改动的目录 src 名字没变黄（%d，关着时 %d），没改动的 doc %d", s1, s0, d1)
 	}
-	a.W.Shared.Settings.TreeNoStatusColors = false
+	uitest.Settings(a).TreeNoStatusColors = false
 	if m2 := count("m.txt", yellow); m2 != m1 {
 		t.Errorf("再开回来不一样：%d（原来 %d）", m2, m1)
 	}

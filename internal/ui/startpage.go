@@ -73,12 +73,12 @@ func startSection(c *wui.Context, title string, body func()) {
 
 // startRow 是起始页一块里的一行（高 28，悬停淡底、有键盘时深一点的底，点了 / ⏎ fn）。键由调用的一方给（c.Key）：
 // 同一个文件可以既有暂存又有未暂存的改动，名字会重。
-func startRow(a *app.App, c *wui.Context, label string, fn func(), body func()) {
+func startRow(ws *wsView, win *winState, c *wui.Context, label string, fn func(), body func()) {
 	t := c.Theme()
-	w := winOf(a)
+	w := win
 	w.startRows++
 	b := wui.ButtonBase(c).Height(28).Padding(0, 8).Gap(8).Radius(6).AlignItems(wui.Center).Cursor(wui.CursorPointer).Label(label).
-		FocusBind(&wsOf(a).startFocus, w.startRows)
+		FocusBind(&ws.startFocus, w.startRows)
 	switch {
 	case b.Focused():
 		b.Background(toolFill(t, 0.1))
@@ -105,7 +105,7 @@ func startChanges(a *app.App, c *wui.Context) {
 	startSection(c, i18n.T("有改动的文件"), func() {
 		for _, r := range dirty {
 			wui.Row(c.Key(r.Root)).Height(26).Padding(0, 8).Gap(6).AlignItems(wui.Center).Children(func() {
-				repoDot(a, c, r, false)
+				repoDot(a.Ws.Repos, c, r, false)
 				wui.Text(c, r.Name).FontSize(bodyFont).FontWeight(600).TextColor(t.Text).SingleLine()
 				wui.Icon(c, iconBranch).FontSize(iconInline).TextColor(t.TextMuted)
 				wui.Text(c, r.Status.Branch).FontSize(11.5).TextColor(t.TextMuted).SingleLine().Ellipsis("…").MinWidth(0)
@@ -114,14 +114,14 @@ func startChanges(a *app.App, c *wui.Context) {
 			})
 			chs := r.Status.Changes
 			for i, ch := range chs[:min(5, len(chs))] {
-				startRow(a, c.Key(r.Root+strconv.Itoa(i)), r.Name+"/"+ch.Path, func() { a.UseRepo(r); a.OpenDiff(r, ch, true) }, func() {
+				startRow(wsOf(a), winOf(a), c.Key(r.Root+strconv.Itoa(i)), r.Name+"/"+ch.Path, func() { a.UseRepo(r); a.OpenDiff(r, ch, true) }, func() {
 					wui.Box(c).Width(14).Shrink(0)
-					startFile(a, c, ch.Path)
+					startFile(a.W.Settings(), c, ch.Path)
 					codeLetter(c, t, ch.Code, false)
 				})
 			}
 			if n := len(chs) - 5; n > 0 {
-				startRow(a, c.Key(r.Root+"more"), i18n.Tn("还有 %d 个…", n), func() { a.UseRepo(r); a.ShowSidebar(workspace.ModeGit) }, func() {
+				startRow(wsOf(a), winOf(a), c.Key(r.Root+"more"), i18n.Tn("还有 %d 个…", n), func() { a.UseRepo(r); a.ShowSidebar(workspace.ModeGit) }, func() {
 					wui.Box(c).Width(14).Shrink(0)
 					wui.Text(c, i18n.Tn("还有 %d 个…", n)).FontSize(noteFont).TextColor(t.TextMuted)
 				})
@@ -131,9 +131,9 @@ func startChanges(a *app.App, c *wui.Context) {
 }
 
 // startFile 是一行里的文件：图标、文件名，后面灰的目录。
-func startFile(a *app.App, c *wui.Context, rel string) {
+func startFile(set *workspace.Settings, c *wui.Context, rel string) {
 	t := c.Theme()
-	fileGlyph(a, c, rel, false).Shrink(0)
+	fileGlyph(set, c, rel, false).Shrink(0)
 	clean := strings.TrimSuffix(rel, "/") // 未跟踪的目录是 "store/"：名字写 "store/"，目录是它上面那层
 	name := path.Base(clean)
 	if clean != rel {
@@ -166,8 +166,8 @@ func startRecent(a *app.App, c *wui.Context) {
 	}
 	startSection(c, i18n.T("最近打开"), func() {
 		for _, it := range items {
-			startRow(a, c.Key(it.r.Root+"/"+it.rel), it.r.Name+"/"+it.rel, func() { a.OpenFile(it.r, it.rel, true) }, func() {
-				startFile(a, c, it.rel)
+			startRow(wsOf(a), winOf(a), c.Key(it.r.Root+"/"+it.rel), it.r.Name+"/"+it.rel, func() { a.OpenFile(it.r, it.rel, true) }, func() {
+				startFile(a.W.Settings(), c, it.rel)
 				wui.Text(c, it.r.Name).FontSize(11.5).TextColor(t.TextMuted).SingleLine().Shrink(0)
 			})
 		}
@@ -197,7 +197,7 @@ func startWorktrees(a *app.App, c *wui.Context) {
 			if name == "" {
 				name = path.Base(it.w.Path)
 			}
-			startRow(a, c.Key(it.w.Path), it.r.Name+" "+name, func() { a.OpenWorktree(it.w) }, func() {
+			startRow(wsOf(a), winOf(a), c.Key(it.w.Path), it.r.Name+" "+name, func() { a.OpenWorktree(it.w) }, func() {
 				wui.Icon(c, iconBranch).FontSize(iconRow).TextColor(t.TextMuted).Shrink(0)
 				wui.Text(c, name).FontSize(13).TextColor(t.Text).SingleLine().Shrink(0)
 				wui.Text(c, it.r.Name).FontSize(11.5).TextColor(t.TextMuted).SingleLine()

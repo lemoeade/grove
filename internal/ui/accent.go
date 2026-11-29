@@ -3,7 +3,6 @@ package ui
 import (
 	wui "github.com/egoist/mygo/ui"
 
-	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
@@ -31,10 +30,10 @@ var accentColors = map[string]struct{ light, dark, darkText wui.Color }{
 // applyAccent 把设置里的强调色套到这一帧的主题 t 上（mygo 每帧给一份新的，可以直接改）。跟随系统时不动。
 // 悬停 / 按下浅色主题里深 8% / 16%，深色主题里亮 8% / 16%；选中的字和焦点环的透明度和 mygo 跟系统时一样，
 // 高对比度时焦点环照旧不透明。
-func applyAccent(a *app.App, t *wui.Theme) {
-	setLook(a) // 风格（look.go）也在每帧开头这里套
+func applyAccent(set *workspace.Settings, t *wui.Theme) {
+	setLook(set) // 风格（look.go）也在每帧开头这里套
 	applyLook(t)
-	k, ok := accentColors[workspace.AccentOf(a.W.Shared.Settings.Accent)]
+	k, ok := accentColors[workspace.AccentOf(set.Accent)]
 	if !ok {
 		return
 	}
@@ -56,7 +55,7 @@ func applyAccent(a *app.App, t *wui.Theme) {
 }
 
 // onAccent 是这一行要不要按"在强调色上"画（字、图标换成 AccentText）：选中了、选中行又是实心的。
-func onAccent(a *app.App, sel bool) bool { return sel && a.W.Shared.Settings.SolidSelection }
+func onAccent(set *workspace.Settings, sel bool) bool { return sel && set.SolidSelection }
 
 // listLook 是一个列表的选中行怎么画。mygo 的列表拿建列表时的主题画选中块（Accent 的底、AccentText 的字），
 // 行也在这份主题下建；淡底时建列表用一份 Accent 换成透明、AccentText 换成正文色、SurfaceHover 换成更淡的悬停色的主题，
@@ -72,9 +71,9 @@ type listLook struct {
 }
 
 // newListLook 照设置给列表一个 listLook；radius > 0 时选中块的圆角换成它（侧栏那样内缩的圆角行）。
-func newListLook(a *app.App, c *wui.Context, radius float32) *listLook {
+func newListLook(set *workspace.Settings, c *wui.Context, radius float32) *listLook {
 	t := c.Theme()
-	l := &listLook{soft: !a.W.Shared.Settings.SolidSelection, list: t, real: t}
+	l := &listLook{soft: !set.SolidSelection, list: t, real: t}
 	if radius > 0 && radius != t.Radius {
 		rt := *t
 		rt.Radius = radius

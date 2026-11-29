@@ -9,6 +9,7 @@ import (
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 )
 
 // 历史往上滚时整个窗口不闪：滚上来的行（日期段头、展开的卡片）是列表在布局时才建的，换主题会把窗口根的底色
@@ -25,7 +26,7 @@ func TestHistScrollKeepsWindowBg(t *testing.T) {
 		}
 	}
 	a, tt, _, r := histUI(t, repo, 64)
-	a.W.Shared.Settings.Look, a.W.Shared.Settings.Backdrop = "grove", "flat" // Grove 风格的纯色窗口底：右栏卡片右边那道缝里就是 windowBg（VS Code 风格没有缝，贴边的是滚动条）
+	uitest.Settings(a).Look, uitest.Settings(a).Backdrop = "grove", "flat" // Grove 风格的纯色窗口底：右栏卡片右边那道缝里就是 windowBg（VS Code 风格没有缝，贴边的是滚动条）
 	tt.SetSize(1100, 500)
 	tt.Frame()
 

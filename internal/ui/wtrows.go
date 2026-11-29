@@ -8,6 +8,7 @@ import (
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/i18n"
+	"github.com/lemoeade/grove/internal/workspace"
 )
 
 // Git 栏里"工作树就是 agent 的工位"的界面：状态符号、展开的工作树（摘要、main...分支 的文件、终端）、"需要你"条。
@@ -127,23 +128,23 @@ func wtSummaryRow(a *app.App, row wui.ListRow, cr app.ChangeRow, g *gitFrame) {
 }
 
 // wtFileRow 是展开的工作树比主分支多出的一个文件（高 26）：状态徽标、文件名、灰色的目录、+/− 计数。选中开它的 Diff。
-func wtFileRow(a *app.App, row wui.ListRow, cr app.ChangeRow) {
+func wtFileRow(set *workspace.Settings, hoverGitRow func(i int), onChangeSelected func(pin bool), row wui.ListRow, cr app.ChangeRow) {
 	c := row.Context
 	t := c.Theme()
-	sel := onAccent(a, row.Selected())
+	sel := onAccent(set, row.Selected())
 	muted := t.TextMuted
 	if sel {
 		muted = t.AccentText.Alpha(0.75)
 	}
 	el := wui.Row(c).Height(26).Padding(0, 8, 0, 48).Gap(8).AlignItems(wui.Center).Tooltip(cr.Change.Path)
 	if el.Hovered() {
-		a.HoverGitRow(row.Index)
+		hoverGitRow(row.Index)
 	}
 	if el.RowDoubleClicked() {
-		a.OnChangeSelected(true)
+		onChangeSelected(true)
 	}
 	el.Children(func() {
-		commitFileLabel(a, c, cr.Change, sel, muted)
+		commitFileLabel(set, c, cr.Change, sel, muted)
 	})
 }
 
@@ -183,8 +184,8 @@ func wtTermRow(a *app.App, row wui.ListRow, cr app.ChangeRow, g *gitFrame) {
 
 // needYouBar 是 Git 栏顶上、所有仓库前面的"需要你"条（高 32，圆角 8，琥珀色 11% 的底）：只在有工作树等你或可合并时出现。
 // 内容只有工作树名：琥珀点加等你的（半粗琥珀字），绿勾加可合并的（次要色），放不下的写"+N"；右边是上一个 / 下一个。
-func needYouBar(a *app.App, c *wui.Context) {
-	ns := a.NeedsYou()
+func needYouBar(needsYou func() []app.NeedYou, stepNeedsYou func(d int), c *wui.Context) {
+	ns := needsYou()
 	if len(ns) == 0 {
 		return
 	}
@@ -219,8 +220,8 @@ func needYouBar(a *app.App, c *wui.Context) {
 		})
 		wui.Spacer(c).Grow(1)
 		squareButton(c.Key("prev"), iconChevronUp, i18n.T("上一个需要你的工作树"), i18n.T("上一个需要你的工作树"), smallToolSize, iconRow, false,
-			func() { a.StepNeedsYou(-1) })
+			func() { stepNeedsYou(-1) })
 		squareButton(c.Key("next"), iconChevron, i18n.T("下一个需要你的工作树"), i18n.T("下一个需要你的工作树"), smallToolSize, iconRow, false,
-			func() { a.StepNeedsYou(1) })
+			func() { stepNeedsYou(1) })
 	})
 }

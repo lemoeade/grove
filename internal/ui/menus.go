@@ -12,6 +12,7 @@ import (
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/git"
+	lhist "github.com/lemoeade/grove/internal/history"
 	"github.com/lemoeade/grove/internal/i18n"
 )
 
@@ -191,7 +192,7 @@ func branchMenu(a *app.App, m menu, r *app.Repo) {
 	if onBranch && cur.Upstream == "" && app.HasRemote(r, "origin") && m.Item(i18n.T("发布到 origin（推送并设置上游）")).Chosen() {
 		a.Push(r)
 	}
-	m.Submenu(i18n.T("删除分支"), func(m menu) { deleteBranchItems(a, m, r) }).Danger()
+	m.Submenu(i18n.T("删除分支"), func(m menu) { deleteBranchItems(a.DeleteBranch, m, r) }).Danger()
 	if remote > 0 {
 		m.Submenu(i18n.T("删除远程分支"), func(m menu) {
 			n := 0
@@ -213,7 +214,7 @@ func branchMenu(a *app.App, m menu, r *app.Repo) {
 
 // deleteBranchItems 是分支菜单"删除分支"子菜单的内容：当前分支以外的本地分支（最多 30 个），
 // 在别的工作树里检出着的灰着带原因；选了先问（app.DeleteBranch 数过提交再问）。
-func deleteBranchItems(a *app.App, m menu, r *app.Repo) {
+func deleteBranchItems(deleteBranch func(r *app.Repo, b git.Branch), m menu, r *app.Repo) {
 	n := 0
 	for _, b := range r.Branches {
 		if b.Remote || b.Current {
@@ -223,7 +224,7 @@ func deleteBranchItems(a *app.App, m menu, r *app.Repo) {
 			continue
 		}
 		if whyItem(m, b.Name, app.DeleteBranchWhy(r, b)).Chosen() {
-			a.DeleteBranch(r, b)
+			deleteBranch(r, b)
 		}
 	}
 	if n > 30 {
@@ -395,7 +396,7 @@ func repoMenu(a *app.App, m menu, r *app.Repo, tree bool) {
 		m.Submenu(i18n.T("分支"), func(m menu) { branchMenu(a, m, r) })
 	}
 	if r.Extra.Head != "" {
-		lastCommitItems(a, m, r)
+		lastCommitItems(a.SetAmend, a.ShowCommit, a.UndoCommit, m, r)
 	}
 	if op := r.Extra.Ongoing; op != git.NoOp {
 		if m.Item(op.ContinueLabel()).Disabled(r.Status.Conflicts > 0).Chosen() {
@@ -409,7 +410,7 @@ func repoMenu(a *app.App, m menu, r *app.Repo, tree bool) {
 		}
 	}
 	m.Separator()
-	newItems(a, m, r, "")
+	newItems(a.StartNew, m, r, "")
 	if !r.Plain {
 		if m.Item(i18n.T("新建工作树…")).Disabled(!r.Loaded || r.Err != nil).Chosen() {
 			a.NewWorktree(r)
@@ -459,7 +460,7 @@ func repoMoreItems(a *app.App, m menu, r *app.Repo, tree bool) {
 	if !r.Plain {
 		m.Separator()
 		m.Submenu(i18n.T("远程"), func(m menu) { remoteItems(a, m, r) })
-		m.Submenu(i18n.T("子模块"), func(m menu) { submoduleItems(a, m, r) })
+		m.Submenu(i18n.T("子模块"), func(m menu) { submoduleItems(a.InitAllSubmodules, a.Reveal, m, r) })
 		if m.Item(i18n.T("显示被忽略的文件")).Checked(a.W.Shared.Settings.ShowIgnored).Chosen() {
 			a.ToggleShowIgnored()
 		}
@@ -473,12 +474,12 @@ func repoMoreItems(a *app.App, m menu, r *app.Repo, tree bool) {
 }
 
 // newItems 是右键菜单里的"新建文件… / 新建文件夹…"，建在仓库的 dir 目录下。
-func newItems(a *app.App, m menu, r *app.Repo, dir string) {
+func newItems(startNew func(r *app.Repo, dir string, folder bool), m menu, r *app.Repo, dir string) {
 	if shortcut(m.Item(i18n.T("新建文件…")), "file.new").Chosen() {
-		a.StartNew(r, dir, false)
+		startNew(r, dir, false)
 	}
 	if shortcut(m.Item(i18n.T("新建文件夹…")), "file.newFolder").Chosen() {
-		a.StartNew(r, dir, true)
+		startNew(r, dir, true)
 	}
 }
 
@@ -514,7 +515,7 @@ func fileMenu(a *app.App, m menu, r *app.Repo, row files.Row) {
 				a.SearchIn(r, row.Path)
 			}
 			m.Separator()
-			newItems(a, m, r, row.Path)
+			newItems(a.StartNew, m, r, row.Path)
 		}
 	} else {
 		if m.Item(i18n.T("打开")).Chosen() {
@@ -582,7 +583,7 @@ func fileMoreItems(a *app.App, m menu, tr app.TreeRow, full string) {
 			a.ShowFileHistory(r, row.Path, true)
 		}
 	} else {
-		localHistItem(a, m, full)
+		localHistItem(a.LocalHist, a.ShowLocalHistory, m, full)
 		if tks := a.TasksOf(r, row.Path); len(tks) > 0 { // 仓库根的 package.json / Makefile / justfile……：挑一个跑
 			m.Submenu(i18n.T("运行"), func(m menu) {
 				for _, tk := range tks {
@@ -607,7 +608,7 @@ func fileMoreItems(a *app.App, m menu, tr app.TreeRow, full string) {
 		a.QuickLook(full)
 	}
 	if !row.Dir && m.Item(i18n.T("用默认应用打开")).Chosen() {
-		openWithDefault(a, full)
+		openWithDefault(a.W.Hooks(), a.Fail, full)
 	}
 	if w.OK() && m.Item(i18n.Tf("在 %s 打开", w.Site())).Disabled(row.Code == '?' || row.Code == 'A').Chosen() {
 		a.OpenWeb(w.File(r.WebRef(), row.Path, row.Dir && !isLink))
@@ -833,7 +834,7 @@ func changeMenu(a *app.App, m menu, r *app.Repo, ch git.Change) {
 	}
 	m.Separator()
 	if m.Item(i18n.T("用默认应用打开")).Disabled(ch.Code == 'D').Chosen() {
-		openWithDefault(a, full)
+		openWithDefault(a.W.Hooks(), a.Fail, full)
 	}
 	if w := a.WebOf(r); w.OK() {
 		u, ok := w.File(r.WebRef(), ch.Path, false), ch.Kind != git.Untracked && ch.Code != 'A'
@@ -1004,15 +1005,15 @@ func tabMenu(a *app.App, m menu, d *docs.Doc) {
 		}
 	}
 	if d.Kind == docs.File && d.Snapshot == 0 {
-		localHistItem(a, m, d.Abs)
+		localHistItem(a.LocalHist, a.ShowLocalHistory, m, d.Abs)
 	}
 	pathItems(a, m, d)
 }
 
 // localHistItem 是标签、编辑器、文件树文件行右键里的"查看本地历史"：仓库外、未跟踪的也能用。
-func localHistItem(a *app.App, m menu, abs string) {
-	if abs != "" && m.Item(i18n.T("查看本地历史")).Disabled(a.LocalHist() == nil).Chosen() {
-		a.ShowLocalHistory(abs)
+func localHistItem(localHist func() *lhist.Store, showLocalHistory func(abs string), m menu, abs string) {
+	if abs != "" && m.Item(i18n.T("查看本地历史")).Disabled(localHist() == nil).Chosen() {
+		showLocalHistory(abs)
 	}
 }
 
@@ -1040,16 +1041,16 @@ func lspWriteItems(a *app.App, m menu, d *docs.Doc) {
 }
 
 // formatItem 是“格式化文档”（能改的文件才有；这种语言没有命令时照样能点，提示里说为什么）。
-func formatItem(a *app.App, m menu, d *docs.Doc) {
+func formatItem(currentDoc func() *docs.Doc, format func(d *docs.Doc), m menu, d *docs.Doc) {
 	if d.Kind != docs.File || !d.Editable() {
 		return
 	}
 	it := m.Item(i18n.T("格式化文档")).Disabled(!app.CanFormat(d) || app.FormatOf(d).Running)
-	if a.CurrentDoc() == d {
+	if currentDoc() == d {
 		shortcut(it, "editor.format")
 	}
 	if it.Chosen() {
-		a.Format(d)
+		format(d)
 	}
 }
 
@@ -1101,8 +1102,8 @@ func pathItems(a *app.App, m menu, d *docs.Doc) {
 }
 
 // openWithDefault 用默认应用打开 path：经 a.ShowPath（测试里换掉），打不开的弹应用自己的提示。
-func openWithDefault(a *app.App, path string) {
-	if err := a.W.Host.ShowPath(path); err != nil {
-		a.Fail(i18n.T("打不开文件"), err)
+func openWithDefault(host *app.Host, fail func(title string, err error), path string) {
+	if err := host.ShowPath(path); err != nil {
+		fail(i18n.T("打不开文件"), err)
 	}
 }

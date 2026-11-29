@@ -80,7 +80,7 @@ func cloneRows(a *app.App, c *wui.Context) {
 		for _, cl := range a.Ws.Net.Clones {
 			kc := c.Key(cl)
 			box := wui.Column(kc).Radius(ctlRadius).Clip().Background(t.Text.Alpha(0.04)).Tooltip(cl.URL)
-			ctxMenu(a, kc, box, menuOwner{"clone", fmt.Sprintf("%p", cl)}, func(m menu) {
+			ctxMenu(wsOf(a), kc, box, menuOwner{"clone", fmt.Sprintf("%p", cl)}, func(m menu) {
 				if !slices.Contains(a.Ws.Net.Clones, cl) { // 菜单开着时克隆完了 / 取消了：关掉
 					return
 				}

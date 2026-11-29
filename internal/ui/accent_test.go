@@ -17,7 +17,7 @@ import (
 // 石墨在深色主题里的字是深的，高对比度时焦点环还是不透明。
 func TestApplyAccent(t *testing.T) {
 	a := app.Blank()
-	set := &a.W.Shared.Settings
+	set := uitest.Settings(a)
 	set.Look = "grove"
 	defer vsLook.Store(true)
 	base := func(dark bool) wui.Theme {
@@ -27,48 +27,48 @@ func TestApplyAccent(t *testing.T) {
 	for _, v := range []string{"system", "nope"} {
 		set.Accent = v
 		th := base(false)
-		applyAccent(a, &th)
+		applyAccent(uitest.Settings(a), &th)
 		if th != base(false) {
 			t.Errorf("强调色 %q 不该改主题：%+v", v, th)
 		}
 	}
 	set.Accent = ""
 	def := base(false)
-	applyAccent(a, &def)
+	applyAccent(uitest.Settings(a), &def)
 	set.Accent = workspace.DefaultAccent
 	th := base(false)
-	applyAccent(a, &th)
+	applyAccent(uitest.Settings(a), &th)
 	if def.Accent != wui.Hex("#333333") || def.AccentText != wui.Hex("#ffffff") || th != def {
 		t.Errorf("默认的强调色该是黑：%v，选了黑 %v", def.Accent, th.Accent)
 	}
 	set.Accent = "blue"
 	th = base(false)
-	applyAccent(a, &th)
+	applyAccent(uitest.Settings(a), &th)
 	if th.Accent != wui.Hex("#0069CC") {
 		t.Errorf("蓝：%v", th.Accent)
 	}
 	set.Accent = "blue"
 	th = base(true)
-	applyAccent(a, &th)
+	applyAccent(uitest.Settings(a), &th)
 	if th.Accent != wui.Hex("#297AA0") || th.AccentText != wui.Hex("#ffffff") {
 		t.Errorf("深色蓝：%v，字 %v", th.Accent, th.AccentText)
 	}
 	set.Accent = ""
 	def = base(true)
-	applyAccent(a, &def)
+	applyAccent(uitest.Settings(a), &def)
 	if def.Accent != wui.Hex("#5C5C61") || def.AccentText != wui.Hex("#ffffff") {
 		t.Errorf("深色黑：%v，字 %v", def.Accent, def.AccentText)
 	}
 	set.Accent = "forest"
 	def = base(true)
-	applyAccent(a, &def)
+	applyAccent(uitest.Settings(a), &def)
 	if def.Accent != wui.Hex("#5DBB8C") || def.AccentText != wui.Hex("#0E1A14") {
 		t.Errorf("深色森绿：%v，字 %v", def.Accent, def.AccentText)
 	}
 
 	set.Accent = "teal"
 	th = base(false)
-	applyAccent(a, &th)
+	applyAccent(uitest.Settings(a), &th)
 	teal := wui.Hex("#2E8B78")
 	if th.Accent != teal || th.AccentText != wui.Hex("#ffffff") {
 		t.Errorf("浅色青绿：%v / %v", th.Accent, th.AccentText)
@@ -84,21 +84,21 @@ func TestApplyAccent(t *testing.T) {
 	}
 
 	th = base(true)
-	applyAccent(a, &th)
+	applyAccent(uitest.Settings(a), &th)
 	if th.Accent != wui.Hex("#4FB8A2") || th.AccentHover != wui.Hex("#4FB8A2").Mix(wui.Hex("#ffffff"), 0.08) || th.Selection != wui.Hex("#4FB8A2").Alpha(0.4) {
 		t.Errorf("深色青绿：%v / %v / %v", th.Accent, th.AccentHover, th.Selection)
 	}
 
 	set.Accent = "graphite"
 	th = base(true)
-	applyAccent(a, &th)
+	applyAccent(uitest.Settings(a), &th)
 	if th.Accent != wui.Hex("#9A9CA3") || th.AccentText != wui.Hex("#18181B") {
 		t.Errorf("深色石墨：%v，字 %v", th.Accent, th.AccentText)
 	}
 
 	th = base(false)
 	th.Focus.A = 255
-	applyAccent(a, &th)
+	applyAccent(uitest.Settings(a), &th)
 	if th.Focus.A != 255 {
 		t.Errorf("高对比度时焦点环该不透明：%v", th.Focus)
 	}
@@ -117,7 +117,7 @@ func TestSelectedRowLook(t *testing.T) {
 	tt.SetScale(scale)
 	uitest.SetBottomBar(a, false)
 	uitest.SetRightBar(a, false)
-	a.W.Shared.Settings.Look, a.W.Shared.Settings.Backdrop = "grove", "flat" // 竖条、圆角是 Grove 风格的；VS Code 风格的见 TestVSListSelection
+	uitest.Settings(a).Look, uitest.Settings(a).Backdrop = "grove", "flat" // 竖条、圆角是 Grove 风格的；VS Code 风格的见 TestVSListSelection
 	r := a.Ws.Repos[0]
 	a.RefreshRepo(r, app.WhyManual)
 	a.ShowSidebar(workspace.ModeFiles)
@@ -165,21 +165,21 @@ func TestSelectedRowLook(t *testing.T) {
 	}
 
 	// 实心、跟随系统：系统的强调色；默认（存成 ""）是黑，不管系统
-	a.W.Shared.Settings.SolidSelection = true
+	uitest.Settings(a).SolidSelection = true
 	pink := wui.Hex("#D9366B")
 	tt.SetPreferences(wui.Preferences{Accent: pink})
-	a.W.Shared.Settings.Accent = "system"
+	uitest.Settings(a).Accent = "system"
 	if sel, _ := rowBg(frame()); !near(sel, pink, 3) {
 		t.Errorf("跟随系统时选中行是 %v，系统的强调色 %v", sel, pink)
 	}
-	a.W.Shared.Settings.Accent = ""
+	uitest.Settings(a).Accent = ""
 	if sel, _ := rowBg(frame()); !near(sel, wui.Hex("#333333"), 3) {
 		t.Errorf("默认的选中行是 %v，应是黑", sel)
 	}
 
 	// 青绿实心：字是白的（最深的像素也就是青绿本身）
 	teal := wui.Hex("#2E8B78")
-	a.W.Shared.Settings.Accent = "teal"
+	uitest.Settings(a).Accent = "teal"
 	s := frame()
 	if sel, _ := rowBg(s); !near(sel, teal, 3) {
 		t.Errorf("青绿实心的选中行是 %v", sel)
@@ -189,7 +189,7 @@ func TestSelectedRowLook(t *testing.T) {
 	}
 
 	// 默认的淡底，列表没有键盘（焦点在编辑器）：非活动选中，侧栏底色上叠一层中性的灰（字色 8%），字是深的，没有竖条
-	a.W.Shared.Settings.SolidSelection = false
+	uitest.Settings(a).SolidSelection = false
 	a.DropFocus(app.FocusFiles)
 	s = frame()
 	sel, bg := rowBg(s)
@@ -255,7 +255,7 @@ func TestSelectedRowLook(t *testing.T) {
 // lightTheme 是默认设置下应用实际画的浅色主题：mygo 的浅色主题套上默认的强调色（森绿，不是 mygo 跟的系统色）。
 func lightTheme() *wui.Theme {
 	th := wui.LightTheme()
-	applyAccent(app.Blank(), th)
+	applyAccent(&app.Blank().W.Shared.Settings, th)
 	return th
 }
 

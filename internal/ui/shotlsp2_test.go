@@ -55,7 +55,7 @@ func TestScreenshotLSPEditor(t *testing.T) {
 func shotLSPEditor(t *testing.T, dir, lang string, dark bool) {
 	a, tt, d, wait, sp := gedLSPFile(t, lsptest.Config{Completions: lspViewCompls, Overloads: true})
 	if lang == "en" {
-		a.W.Shared.Settings.Lang = "en"
+		uitest.Settings(a).Lang = "en"
 	}
 	a.ApplySettings()
 	tt.SetLocale(i18n.Locale())

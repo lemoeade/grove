@@ -187,8 +187,8 @@ func TestEditorDisplayOptions(t *testing.T) {
 	if uitest.Text(d) != txt {
 		t.Fatal("⌥Z 往文件里打了字")
 	}
-	if a.W.Shared.Settings.Wrap != "" {
-		t.Fatalf("⌥Z 改了设置：%q", a.W.Shared.Settings.Wrap)
+	if uitest.Settings(a).Wrap != "" {
+		t.Fatalf("⌥Z 改了设置：%q", uitest.Settings(a).Wrap)
 	}
 
 	g := open("main.go")
@@ -202,14 +202,14 @@ func TestEditorDisplayOptions(t *testing.T) {
 	}
 
 	// 设置改成都不换：按过 ⌥Z 的照它自己的；main.go 再按一次和设置一样了，又跟着设置
-	a.W.Shared.Settings.Wrap = "off"
+	uitest.Settings(a).Wrap = "off"
 	tt.Frame()
 	if !g.SoftWrap() || d.SoftWrap() {
 		t.Fatalf("设置关：main.go %v a.txt %v", g.SoftWrap(), d.SoftWrap())
 	}
 	tt.Key(wui.Alt, wui.KeyZ)
 	wait("main.go 关软换行", func() bool { return !g.SoftWrap() })
-	a.W.Shared.Settings.Wrap = "all"
+	uitest.Settings(a).Wrap = "all"
 	tt.Frame()
 	if !g.SoftWrap() || d.SoftWrap() {
 		t.Fatalf("设置所有文件：main.go %v（该跟着设置）a.txt %v（按过 ⌥Z 关的）", g.SoftWrap(), d.SoftWrap())
@@ -231,7 +231,7 @@ func TestEditorDisplayOptions(t *testing.T) {
 
 	// 缩进：纯文本按语言是 4 个空格；设置里改成 8 个空格，状态栏和编辑器马上跟上
 	mustText(t, tt, "空格 4")
-	a.W.Shared.Settings.Indent = "8"
+	uitest.Settings(a).Indent = "8"
 	tt.Frame()
 	mustText(t, tt, "空格 8")
 	if d.TabSize() != 8 || d.IndentStyle() != text.IndentSpaces {

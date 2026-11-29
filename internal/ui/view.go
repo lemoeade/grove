@@ -24,14 +24,14 @@ func View(a *app.App) func(c *wui.Context) {
 func root(a *app.App, c *wui.Context) {
 	wsOf(a).prune(a)
 	t := c.Theme()
-	applyAccent(a, t)
+	applyAccent(a.W.Settings(), t)
 	c.SetZoom(a.ZoomFactor()) // 界面缩放（⌘= ⌘- ⌘0）：按窗口的，每个窗口自己设
 	// mygo 自己建的菜单（编辑器的右键菜单、文本框和可选中文字的编辑菜单）和还没换成 Grove 菜单的 ContextMenu / Menu
 	// 画在窗口里（issue #58），不和 Grove 画的菜单混着出系统菜单；菜单栏、程序坞菜单还是系统的
 	c.SetMenuPresentation(wui.PopoverMenus)
 	// Grove 菜单上一帧之后选了的项在建树之前执行（和系统菜单在下一帧建到那个元素时执行差不多）：换工作区、重搜这类
 	// 换掉列表状态的动作要是在树建完以后做，这一帧的布局还拿着旧的列表
-	chose := gmenuRunChoice(a, c)
+	chose := gmenuRunChoice(wsOf(a), c)
 	for _, k := range app.WindowKeys() { // 窗口快捷键（没菜单栏时的那套，app/commands.go）
 		c.OnShortcut(k.Mods, k.Key, func() { a.RunKey(k.Mods, k.Key) })
 	}
@@ -53,7 +53,7 @@ func root(a *app.App, c *wui.Context) {
 		})
 		statusBar(a, c.Key("status"))
 	})
-	gmenuView(a, c, chose) // Grove 画的菜单（右键、按钮的）
+	gmenuView(wsOf(a), a.RequestFocus, c, chose) // Grove 画的菜单（右键、按钮的）
 	dialogs(a, c)
 	if a.EndFrame() { // AfterFrame 排的事（要等列表画完的）做了、或者半路换了要画的标签：再画一帧
 		c.Invalidate()
@@ -65,7 +65,7 @@ func root(a *app.App, c *wui.Context) {
 	// 淡淡的颜色），可以是纯色，或者通透（整个窗口是一块材质，Vibrancy；系统不给材质时是纯色）。
 	// 卡片换过主题会重设根的底色，所以放在最后（布局时才建的列表行换主题以后由 withTheme 设回窗口底）。
 	switch {
-	case softBackdrop(a, c):
+	case softBackdrop(a.W.Settings(), c):
 		c.Root().Background(rootBg(c, t)).Draw(func(p *wui.Painter, r wui.Rect) { paintBackdrop(p, r, t) })
 	default:
 		c.Root().Background(rootBg(c, t)).Draw(nil)

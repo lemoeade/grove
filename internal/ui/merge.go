@@ -155,31 +155,31 @@ var mergeActions = []struct {
 }
 
 // mergeMenu 是编辑器右键菜单里冲突的几项（在"保存"上面）：光标在块里时解决这一块，有块时上一处 / 下一处。
-func mergeMenu(a *app.App, m menu, d *docs.Doc) {
+func mergeMenu(conflictAtCursor func(d *docs.Doc) int, goToConflict func(d *docs.Doc, dir int), resolveConflict func(d *docs.Doc, i int, how docs.Take), m menu, d *docs.Doc) {
 	blocks := d.ConflictBlocks()
 	if len(blocks) == 0 {
 		return
 	}
 	m.Separator()
-	if i := a.ConflictAtCursor(d); i >= 0 {
+	if i := conflictAtCursor(d); i >= 0 {
 		if shortcut(m.Item(i18n.T("用我的")), "merge.ours").Chosen() {
-			a.ResolveConflict(d, i, docs.TakeOurs)
+			resolveConflict(d, i, docs.TakeOurs)
 		}
 		if shortcut(m.Item(i18n.T("用他们的")), "merge.theirs").Chosen() {
-			a.ResolveConflict(d, i, docs.TakeTheirs)
+			resolveConflict(d, i, docs.TakeTheirs)
 		}
 		if shortcut(m.Item(i18n.T("两个都要")), "merge.both").Chosen() {
-			a.ResolveConflict(d, i, docs.TakeBoth)
+			resolveConflict(d, i, docs.TakeBoth)
 		}
 		if m.Item(i18n.T("两个都要（他们的在前）")).Chosen() {
-			a.ResolveConflict(d, i, docs.TakeBothReversed)
+			resolveConflict(d, i, docs.TakeBothReversed)
 		}
 	}
 	if shortcut(m.Item(i18n.T("下一处冲突")), "merge.next").Chosen() {
-		a.GoToConflict(d, 1)
+		goToConflict(d, 1)
 	}
 	if shortcut(m.Item(i18n.T("上一处冲突")), "merge.prev").Chosen() {
-		a.GoToConflict(d, -1)
+		goToConflict(d, -1)
 	}
 }
 

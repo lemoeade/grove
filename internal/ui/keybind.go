@@ -94,7 +94,7 @@ func shortcutsPage(a *app.App, c *wui.Context, k *keysView, toMain func()) {
 			})
 		})
 		if errs := app.KeyErrors(); len(errs) > 0 {
-			keyErrorsBox(a, c, errs, toMain)
+			keyErrorsBox(a.W.Update, a.KeybindingsPath, a.OpenKeybindings, c, errs, toMain)
 		}
 		if len(items) == 0 {
 			message(c, iconSearch, i18n.T("没有匹配的命令"), "", t.TextMuted)
@@ -114,7 +114,7 @@ func shortcutsPage(a *app.App, c *wui.Context, k *keysView, toMain func()) {
 		}
 		k.list.Header = func(i int) bool { return items[i].cmd == nil }
 		k.list.Selected = &k.sel
-		l := newListLook(a, c, 0)
+		l := newListLook(a.W.Settings(), c, 0)
 		var list wui.Element
 		l.build(c, func() {
 			list = wui.List(c.Key("keys"), &k.list, len(items)).Grow(1).MinHeight(0).PaddingY(2).
@@ -135,7 +135,7 @@ func shortcutsPage(a *app.App, c *wui.Context, k *keysView, toMain func()) {
 }
 
 // keyErrorsBox 是快捷键页顶上 keybindings.json 没用上的条目：一行说几条、每条一行灰字，右边"打开 keybindings.json"。
-func keyErrorsBox(a *app.App, c *wui.Context, errs []string, toMain func()) {
+func keyErrorsBox(update func(func()), keybindingsPath func() string, openKeybindings func(), c *wui.Context, errs []string, toMain func()) {
 	t := c.Theme()
 	wui.Row(c).Padding(8, 10).Gap(8).Radius(8).Background(quietFill(t)).AlignItems(wui.Start).Shrink(0).Children(func() {
 		wui.Icon(c, iconAlert).FontSize(iconRow).TextColor(t.Danger).Shrink(0)
@@ -145,8 +145,8 @@ func keyErrorsBox(a *app.App, c *wui.Context, errs []string, toMain func()) {
 				wui.Text(c.Key(i), e).FontSize(11.5).TextColor(t.TextMuted).MinWidth(0)
 			}
 		})
-		if a.KeybindingsPath() != "" && linkButton(c, i18n.T("打开"), i18n.T("在编辑器里打开 keybindings.json")).Clicked() {
-			a.W.Update(a.OpenKeybindings)
+		if keybindingsPath() != "" && linkButton(c, i18n.T("打开"), i18n.T("在编辑器里打开 keybindings.json")).Clicked() {
+			update(openKeybindings)
 			toMain()
 		}
 	})
@@ -166,7 +166,7 @@ func keyHeader(c *wui.Context, title string, first bool) {
 // 双击开录键卡片。
 func keyRow(a *app.App, c *wui.Context, cmd *app.Command, sel, inList bool, rec *keyRec) {
 	t := c.Theme()
-	on := onAccent(a, sel)
+	on := onAccent(a.W.Settings(), sel)
 	muted := t.TextMuted
 	if on {
 		muted = t.AccentText.Alpha(0.75)
@@ -305,13 +305,13 @@ func (r *keyRec) input(ev wui.InputEvent, save func()) bool {
 
 // keyRecorder 是录键卡片（dialogFrame 那种居中小卡）：一行大字是按下的键（还没按是灰字"等你按…"），下面一行说结果
 // （和谁冲突、没有冲突），确定写进 keybindings.json。关掉时菜单栏的快捷键回来。
-func keyRecorder(a *app.App, c *wui.Context, r *keyRec) {
+func keyRecorder(setKeyRecording func(on bool), setKeybinding func(c *app.Command, mods wui.Modifiers, key wui.Key), c *wui.Context, r *keyRec) {
 	if r.cmd != nil && r.open {
 		t := c.Theme()
 		cmd := r.cmd
 		save := func() {
 			if r.got {
-				a.SetKeybinding(cmd, r.mods, r.key)
+				setKeybinding(cmd, r.mods, r.key)
 			}
 			r.open = false
 		}
@@ -346,7 +346,7 @@ func keyRecorder(a *app.App, c *wui.Context, r *keyRec) {
 	}
 	if r.cmd != nil && !r.open {
 		r.cmd = nil
-		a.SetKeyRecording(false)
+		setKeyRecording(false)
 	}
 }
 

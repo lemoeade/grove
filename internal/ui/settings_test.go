@@ -56,22 +56,22 @@ func TestSettingsWindow(t *testing.T) {
 
 	// 外观
 	pick("跟随系统", "深色")
-	if a.W.Shared.Settings.Theme != "dark" || len(themes) == 0 || themes[len(themes)-1] != "dark" {
-		t.Fatalf("外观 %q，交给窗口的 %q", a.W.Shared.Settings.Theme, themes)
+	if uitest.Settings(a).Theme != "dark" || len(themes) == 0 || themes[len(themes)-1] != "dark" {
+		t.Fatalf("外观 %q，交给窗口的 %q", uitest.Settings(a).Theme, themes)
 	}
 	// 窗口底默认柔和；纯色存成 flat、通透存成 vibrancy，都马上交给窗口（窗口换材质）；不是通透时没有材质那一项
 	n := len(themes)
 	pick("柔和", "纯色")
-	if a.W.Shared.Settings.Backdrop != "flat" || saved().Backdrop != "flat" || len(themes) != n+1 {
-		t.Fatalf("换成纯色：%q 存的 %q，交给窗口 %d 次", a.W.Shared.Settings.Backdrop, saved().Backdrop, len(themes)-n)
+	if uitest.Settings(a).Backdrop != "flat" || saved().Backdrop != "flat" || len(themes) != n+1 {
+		t.Fatalf("换成纯色：%q 存的 %q，交给窗口 %d 次", uitest.Settings(a).Backdrop, saved().Backdrop, len(themes)-n)
 	}
 	if _, ok := st.Find("材质"); ok { // HasText 是子串，窗口底的说明里就有"材质"两个字
 		t.Fatalf("不是通透时不该有材质一项：%q", st.Texts())
 	}
 	n = len(themes)
 	pick("纯色", "通透")
-	if a.W.Shared.Settings.Backdrop != "vibrancy" || saved().Backdrop != "vibrancy" || len(themes) != n+1 {
-		t.Fatalf("换成通透：%q 存的 %q，交给窗口 %d 次", a.W.Shared.Settings.Backdrop, saved().Backdrop, len(themes)-n)
+	if uitest.Settings(a).Backdrop != "vibrancy" || saved().Backdrop != "vibrancy" || len(themes) != n+1 {
+		t.Fatalf("换成通透：%q 存的 %q，交给窗口 %d 次", uitest.Settings(a).Backdrop, saved().Backdrop, len(themes)-n)
 	}
 	if _, ok := st.Find("材质"); !ok {
 		t.Fatal("通透时材质一项该出来")
@@ -79,35 +79,35 @@ func TestSettingsWindow(t *testing.T) {
 	// 材质默认侧栏；通透时换了马上交给窗口（窗口 SetVibrancy）、存进 state.json
 	n = len(themes)
 	pick("侧栏", "菜单")
-	if a.W.Shared.Settings.Material != "menu" || saved().Material != "menu" || len(themes) != n+1 {
-		t.Fatalf("换材质：%q 存的 %q，交给窗口 %d 次", a.W.Shared.Settings.Material, saved().Material, len(themes)-n)
+	if uitest.Settings(a).Material != "menu" || saved().Material != "menu" || len(themes) != n+1 {
+		t.Fatalf("换材质：%q 存的 %q，交给窗口 %d 次", uitest.Settings(a).Material, saved().Material, len(themes)-n)
 	}
 	pick("菜单", "侧栏")
-	if a.W.Shared.Settings.Material != "" || saved().Material != "" {
-		t.Fatalf("换回侧栏应存成空：%q", a.W.Shared.Settings.Material)
+	if uitest.Settings(a).Material != "" || saved().Material != "" {
+		t.Fatalf("换回侧栏应存成空：%q", uitest.Settings(a).Material)
 	}
 	pick("通透", "柔和")
-	if a.W.Shared.Settings.Backdrop != "" || saved().Backdrop != "" {
-		t.Fatalf("换回柔和应存成空：%q", a.W.Shared.Settings.Backdrop)
+	if uitest.Settings(a).Backdrop != "" || saved().Backdrop != "" {
+		t.Fatalf("换回柔和应存成空：%q", uitest.Settings(a).Backdrop)
 	}
 	// 强调色默认黑；选中行用淡底默认开着，关掉存成 solidSelection
 	pick("黑", "青绿")
-	if a.W.Shared.Settings.Accent != "teal" || saved().Accent != "teal" {
-		t.Fatalf("换强调色：%q 存的 %q", a.W.Shared.Settings.Accent, saved().Accent)
+	if uitest.Settings(a).Accent != "teal" || saved().Accent != "teal" {
+		t.Fatalf("换强调色：%q 存的 %q", uitest.Settings(a).Accent, saved().Accent)
 	}
 	mustClick(t, st, "选中行用淡底")
-	if !a.W.Shared.Settings.SolidSelection || !saved().SolidSelection {
+	if !uitest.Settings(a).SolidSelection || !saved().SolidSelection {
 		t.Fatal("关掉选中行用淡底没生效或没存")
 	}
 	// 跟随系统存实名（外观已经换成深色，"跟随系统"只剩强调色这一个）
 	pick("青绿", "跟随系统")
-	if a.W.Shared.Settings.Accent != "system" || saved().Accent != "system" {
-		t.Fatalf("跟随系统该存成 system：%q 存的 %q", a.W.Shared.Settings.Accent, saved().Accent)
+	if uitest.Settings(a).Accent != "system" || saved().Accent != "system" {
+		t.Fatalf("跟随系统该存成 system：%q 存的 %q", uitest.Settings(a).Accent, saved().Accent)
 	}
 	pick("跟随系统", "黑")
 	mustClick(t, st, "选中行用淡底")
-	if a.W.Shared.Settings.Accent != "" || a.W.Shared.Settings.SolidSelection || saved().Accent != "" || saved().SolidSelection {
-		t.Fatalf("换回默认应存成空：%q %v", a.W.Shared.Settings.Accent, a.W.Shared.Settings.SolidSelection)
+	if uitest.Settings(a).Accent != "" || uitest.Settings(a).SolidSelection || saved().Accent != "" || saved().SolidSelection {
+		t.Fatalf("换回默认应存成空：%q %v", uitest.Settings(a).Accent, uitest.Settings(a).SolidSelection)
 	}
 
 	// 编辑器：缩进按语言（Go 用 Tab）→ 2 个空格；软换行默认只给文字文件，换成所有文件后 Go 也换行

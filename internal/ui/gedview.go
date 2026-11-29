@@ -63,12 +63,12 @@ func gedDiff(a *app.App, c *wui.Context, d *docs.Doc) wui.Element {
 		g.GoToHunk(0)
 	}
 	v.gedFocus = 0
-	s := gedStyle(a, c.Theme())
+	s := gedStyle(a.EditorFont, c.Theme())
 	s.Label = d.Where()
 	if st.HunkActions { // diffContent 定的：未暂存 / 已暂存的改了的文件，不在就地编辑
 		stage, unstage, discard := app.HunkOps(d)
 		s.HunkBar = func(c *wui.Context, bar wui.Element, _ int, h ged.Hunk) {
-			hunkActions(a, c, bar, d, text.DiffHunk{OldStart: h.OldStart, OldEnd: h.OldEnd, NewStart: h.NewStart, NewEnd: h.NewEnd},
+			hunkActions(a.DiscardHunk, a.StageHunk, a.UnstageHunk, c, bar, d, text.DiffHunk{OldStart: h.OldStart, OldEnd: h.OldEnd, NewStart: h.NewStart, NewEnd: h.NewEnd},
 				stage, unstage, discard)
 		}
 	}
@@ -116,9 +116,9 @@ func gedDiff(a *app.App, c *wui.Context, d *docs.Doc) wui.Element {
 	}
 	s.Wrap = a.WrapOf(d) // ⌥Z：按设置，只切这一个标签
 	s.FindBar = func(c *wui.Context, bar wui.Element) { gedFindBar(c, bar, g, i18n.T("在 Diff 里查找")) }
-	s.Keys = func(ev wui.InputEvent) bool { return gedKeys(a, d, ev) }
+	s.Keys = func(ev wui.InputEvent) bool { return gedKeys(a.GoToHunk, d, ev) }
 	owner := menuOwner{"ged", d.Where()}
-	s.Menu = menuPointer(a, c, g.Bounds(), owner, func(m menu) { gedMenu(a, m, d) })
+	s.Menu = menuPointer(wsOf(a), c, g.Bounds(), owner, func(m menu) { gedMenu(a, m, d) })
 	el := ged.View(c, gedKey{d}, g, s)
 	if el.FocusWithin() { // ⇧F10 / 菜单键：在光标（或当前那处改动）那一行下面开
 		sp, x, y := g.KeySpot()
@@ -257,7 +257,7 @@ func gedMenu(a *app.App, m menu, d *docs.Doc) {
 
 // gedKeys 是 ged 的 Diff 有焦点时界面这边接的键：下一处 / 上一处改动（默认 J / K，按命令注册表里现在的键）；
 // 查找条开着时 Esc 关掉它。⌘F / ⌘G 视图不接，走窗口上登记的 edit.find / edit.findNext。
-func gedKeys(a *app.App, d *docs.Doc, ev wui.InputEvent) bool {
+func gedKeys(goToHunk func(d *docs.Doc, dir int), d *docs.Doc, ev wui.InputEvent) bool {
 	mods := ev.Mods & (wui.Shift | wui.Ctrl | wui.Alt | wui.Super)
 	if ev.Key == wui.KeyEscape && mods == 0 && viewOf(d).diff.Find.Open {
 		viewOf(d).diff.CloseFind()
@@ -268,7 +268,7 @@ func gedKeys(a *app.App, d *docs.Doc, ev wui.InputEvent) bool {
 		dir int
 	}{{"diff.nextHunk", 1}, {"diff.prevHunk", -1}} {
 		if m, key, ok := app.KeyOf(k.id); ok && key == ev.Key && m == mods {
-			a.GoToHunk(d, k.dir)
+			goToHunk(d, k.dir)
 			return true
 		}
 	}
@@ -276,11 +276,11 @@ func gedKeys(a *app.App, d *docs.Doc, ev wui.InputEvent) bool {
 }
 
 // gedStyle 是 ged 的 Diff 按 Grove 的主题的样子。
-func gedStyle(a *app.App, t *wui.Theme) ged.Style {
+func gedStyle(editorFont func() wui.Font, t *wui.Theme) ged.Style {
 	ct := fullCodeTheme(t)
 	ct.Background = diffBase(t)
 	diffTint(ct, t)
-	font := a.EditorFont()
+	font := editorFont()
 	font.Size -= 0.5
 	if vscode() { // VS Code 2026 的 Diff 颜色：改了的词 #587C0C26 / #AD070726（深色 #57AB5A4D / #F470674D），
 		// 深色改了的行也换成它的 #347D3926 / #C93C3726（浅色还是默认的 #9BB95533 / #FF000033）；对面空着的斜线 #22222233（深色 #cccccc33）
