@@ -8,13 +8,13 @@
   "fields/app.Repo": 63,
   "fields/app.Window": 36,
   "fields/app.Workspace": 102,
-  "fields/docs.Doc": 125,
+  "fields/docs.Doc": 106,
   "fields/ged.Diff": 3,
   "fields/ged.diffLayer": 20,
   "fields/ged.editLayer": 26,
   "fields/ged.viewCore": 38,
   "gen-fields": 0,
-  "inversions": 3,
+  "inversions": 0,
   "kind-files": 55,
   "methods/app.App": 1173,
   "methods/ged.Diff": 155,
@@ -27,10 +27,10 @@
   "pkg-vars/app": 91,
   "pkg-vars/ui": 182,
   "ui/app-param-funcs": 363,
-  "ui/docs-writes": 96,
+  "ui/docs-writes": 39,
   "ui/resting-calls": 0,
   "ui/state-writes": 0,
   "ui/useGedEditor-conds": 0,
   "uitest/app-field-refs": 2721,
-  "uitest/docs-field-refs": 889
+  "uitest/docs-field-refs": 730
 }

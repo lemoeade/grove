@@ -283,18 +283,18 @@ func TestOutlinePanel(t *testing.T) {
 
 	d := a.OpenFile(r, "doc.md", true)
 	wait("大纲", func() bool { return d.Buf != nil && tt.HasText("小节") })
-	st := &d.OutlineSt
+	st := &viewOf(d).outlineSt
 	var rows []string
 	for i := range st.Rows() {
-		rows = append(rows, d.OutlineSyms.Flat[d.OutlineSyms.ByKey[st.Item(i)]].Path)
+		rows = append(rows, viewOf(d).outlineSyms.Flat[viewOf(d).outlineSyms.ByKey[st.Item(i)]].Path)
 	}
 	if len(rows) != 4 || rows[3] != "标题 › 第二节 › 小节" {
 		t.Fatalf("大纲的行：%q", rows)
 	}
 
 	mustClickRow(t, tt, "第二节")
-	if p := d.CaretPos(); p.Line != 6 || d.OutlineSel != 2 {
-		t.Fatalf("单击没跳过去：行 %d，选中 %d", p.Line+1, d.OutlineSel)
+	if p := d.CaretPos(); p.Line != 6 || viewOf(d).outlineSel != 2 {
+		t.Fatalf("单击没跳过去：行 %d，选中 %d", p.Line+1, viewOf(d).outlineSel)
 	}
 
 	// 光标跟随：挪到"小节"下面那段正文里，选中"小节"；收起"第二节"后再挪回来，选中"第二节"
@@ -302,17 +302,17 @@ func TestOutlinePanel(t *testing.T) {
 	uitest.Select(d, end, end)
 	tt.Frame()
 	tt.Frame()
-	if d.OutlineSel != 3 {
-		t.Fatalf("光标在小节里，选中 %d", d.OutlineSel)
+	if viewOf(d).outlineSel != 3 {
+		t.Fatalf("光标在小节里，选中 %d", viewOf(d).outlineSel)
 	}
-	st.Open.Remove(d.OutlineSyms.Flat[2].Key)
+	st.Open.Remove(viewOf(d).outlineSyms.Flat[2].Key)
 	uitest.Select(d, 0, 0)
 	tt.Frame()
 	uitest.Select(d, end, end)
 	tt.Frame()
 	tt.Frame()
-	if d.OutlineSel != 2 || tt.HasText("小节") {
-		t.Fatalf("收起后光标在小节里，选中 %d", d.OutlineSel)
+	if viewOf(d).outlineSel != 2 || tt.HasText("小节") {
+		t.Fatalf("收起后光标在小节里，选中 %d", viewOf(d).outlineSel)
 	}
 
 	// @ 面板

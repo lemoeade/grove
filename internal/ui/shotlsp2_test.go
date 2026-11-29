@@ -129,7 +129,7 @@ func shotLSPEditor(t *testing.T, dir, lang string, dark bool) {
 	tt.Frame()
 	tt.Frame()
 	tt.Frame()
-	t.Logf("矮的编辑器 %v，光标 %v", d.Ed.Bounds(), caretRect(t, d))
+	t.Logf("矮的编辑器 %v，光标 %v", viewOf(d).ed.Bounds(), caretRect(t, d))
 	editorShot(t, tt, d, dir, "lsp-sig-compl-above-"+lang+".png")
 	tt.SetSize(win.Dx()/2, win.Dy()/2)
 	tt.Key(0, wui.KeyEscape)
@@ -169,7 +169,7 @@ func editorShot(t *testing.T, tt *wui.Tester, d *docs.Doc, dir, name string) {
 	tt.Frame()
 	tt.Advance(500 * time.Millisecond)
 	tt.Frame()
-	b := d.Ed.Bounds()
+	b := viewOf(d).ed.Bounds()
 	cropShot(t, tt, filepath.Join(dir, name), wui.Rect{X: b.X - 12, Y: b.Y - 12, W: b.W + 24, H: b.H + 24})
 }
 

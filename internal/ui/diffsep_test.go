@@ -14,10 +14,10 @@ import (
 // foldScopes 是 Diff 里每条折叠条上写的所在符号，从上到下（和 ged 画折叠条一样：ged.ChangeAfter 找这段之后第一处改动，
 // 再用 scopeAt 认；后面没有改动的是空）。ged 还没画出来时是 nil。
 func foldScopes(d *docs.Doc) []string {
-	if d == nil || d.Ged == nil {
+	if d == nil || viewOf(d).diff == nil {
 		return nil
 	}
-	rows := d.Ged.Rows()
+	rows := viewOf(d).diff.Rows()
 	var out []string
 	for i, row := range rows {
 		if row.Kind != ged.Fold {

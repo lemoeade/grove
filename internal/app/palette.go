@@ -323,7 +323,7 @@ func (a *App) lineItems(j docs.Jump) ([]PaletteItem, string) {
 	}
 	n := 0
 	if d.Kind == docs.Diff && d.UsingGed() { // Grove 自己画的 Diff：跳新的一边的行
-		n = d.Ged.LineCount()
+		n = d.DiffModel.View.LineCount()
 	} else if _, ok := d.Cursor(); ok {
 		n = d.Buf.LineCount()
 	} else {

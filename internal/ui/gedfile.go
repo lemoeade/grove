@@ -50,7 +50,7 @@ func edSel(b *text.Buffer, r ged.Range) text.Selection {
 // edPull 把模型的选择给 ged（App 那边挪过光标时）：几个光标都给，主光标最后。
 func edPull(d *docs.Doc) {
 	sels := d.Selections()
-	if slices.Equal(sels, d.EdSel) {
+	if slices.Equal(sels, viewOf(d).edSel) {
 		return
 	}
 	prim := d.Selection()
@@ -60,33 +60,34 @@ func edPull(d *docs.Doc) {
 			rs = append(rs, edRange(d.Buf, s))
 		}
 	}
-	d.Ed.SetSelections(append(rs, edRange(d.Buf, prim)), true)
-	d.EdSel = sels
-	d.EdRange = d.Ed.Selections()
+	viewOf(d).ed.SetSelections(append(rs, edRange(d.Buf, prim)), true)
+	viewOf(d).edSel = sels
+	viewOf(d).edRange = viewOf(d).ed.Selections()
 }
 
 // edPush 把 ged 的选择推给模型（ged 的变了才推）。
 func edPush(d *docs.Doc) {
-	rs := d.Ed.Selections()
-	if slices.Equal(rs, d.EdRange) {
+	rs := viewOf(d).ed.Selections()
+	if slices.Equal(rs, viewOf(d).edRange) {
 		return
 	}
-	d.EdRange = rs
+	viewOf(d).edRange = rs
 	sels := make([]text.Selection, len(rs))
 	for i, r := range rs {
 		sels[i] = edSel(d.Buf, r)
 	}
 	d.SetSelections(sels...)
-	d.EdSel = d.Selections()
+	viewOf(d).edSel = d.Selections()
 }
 
 // gedFile 建文件标签的 ged 编辑器（返回编辑器本身，好交键盘）：外面套一层 Row，补全列表、悬停提示叠在上面。
 func gedFile(a *app.App, c *wui.Context, d *docs.Doc, keys func(wui.InputEvent) bool) wui.Element {
-	if d.Ed == nil {
-		d.Ed = ged.NewEditor()
+	v := viewOf(d)
+	if v.ed == nil {
+		v.ed = ged.NewEditor()
 	}
-	g := d.Ed
-	d.EdOn = true
+	g := v.ed
+	d.SetEditorView(gedEdView{g})
 	g.SetBuffer(d.Buf, d.Buf.Language())
 	edPull(d)
 	t := c.Theme()
@@ -206,10 +207,10 @@ func gedFile(a *app.App, c *wui.Context, d *docs.Doc, keys func(wui.InputEvent) 
 	s.Fallback = func(cmd text.Command) bool { return edFallback(a, d, cmd) }
 	s.Hover = func(line, off int) {
 		if line < 0 {
-			d.EdOut = true
+			viewOf(d).edOut = true
 			return
 		}
-		d.EdOut = false
+		viewOf(d).edOut = false
 		edHover(a, d, d.Buf.Offset(text.Pos{Line: line, Col: off}))
 	}
 	s.Changes = edChanges(d)
@@ -305,7 +306,7 @@ func edFallback(a *app.App, d *docs.Doc, cmd text.Command) bool {
 		return true
 	case text.ShowHover:
 		if app.CanGoToDefinition(d) {
-			d.EdOut = false
+			viewOf(d).edOut = false
 			edHover(a, d, d.Caret())
 		}
 		return true
@@ -326,7 +327,7 @@ func edHover(a *app.App, d *docs.Doc, off int) {
 		h = a.HoverAt(d, off)
 		var tip *docs.Tip
 		if lh := a.LSPHover(d, off, func(lh *app.Hover) {
-			if !d.EdOut && d.EdTip == tip {
+			if !viewOf(d).edOut && d.EdTip == tip {
 				edShowHover(a, d, off, lh)
 			}
 		}); lh != nil {
@@ -439,7 +440,7 @@ func edPeekCard(a *app.App, c *wui.Context, d *docs.Doc, row wui.Element, left f
 	if !ok {
 		return
 	}
-	g := d.Ed
+	g := viewOf(d).ed
 	lh := g.RowHeight()
 	lines := d.Buf.LineCount()
 	var top float32
@@ -564,7 +565,7 @@ func edCompletionList(a *app.App, c *wui.Context, d *docs.Doc, list []text.Compl
 		a.ResolveCompletion(d, list[cl.Sel]) // 语言服务器给的、还没文档的问它要（不支持 resolve 的什么都不做）
 	}
 	p := d.Buf.Pos(cl.Start)
-	box, ok := d.Ed.CharBox(p.Line, p.Col)
+	box, ok := viewOf(d).ed.CharBox(p.Line, p.Col)
 	if !ok {
 		return wui.Rect{}
 	}
@@ -622,7 +623,7 @@ func edCompletionList(a *app.App, c *wui.Context, d *docs.Doc, list []text.Compl
 			})
 			if r.Clicked() {
 				accept(it)
-				d.Ed.Focus()
+				viewOf(d).ed.Focus()
 			}
 		}
 	})
@@ -661,7 +662,7 @@ func edTipCard(a *app.App, c *wui.Context, d *docs.Doc, row wui.Element, compl w
 		return
 	}
 	p := d.Buf.Pos(tip.Start)
-	box, ok := d.Ed.CharBox(p.Line, p.Col)
+	box, ok := viewOf(d).ed.CharBox(p.Line, p.Col)
 	if !ok {
 		d.EdTip = nil
 		return
@@ -685,7 +686,7 @@ func edTipCard(a *app.App, c *wui.Context, d *docs.Doc, row wui.Element, compl w
 		}
 		tipBody(a, c, d, tip.Body)
 	})
-	if d.EdOut && !card.Hovered() && !tip.Keyboard { // 签名帮助跟着光标，不跟着指针
+	if viewOf(d).edOut && !card.Hovered() && !tip.Keyboard { // 签名帮助跟着光标，不跟着指针
 		d.EdTip = nil
 		c.Invalidate()
 	}
@@ -722,7 +723,7 @@ var edMenuKeys = map[text.Command]wui.Key{text.SelectAllMatches: wui.KeyF2}
 // 格式化文档；剪切、复制、粘贴；命令面板，到这为止。Grove 自己的（拆分、本地历史、Finder、复制路径）和 VS Code 一样在标签的右键菜单里，
 // 保存、检查、blame 在菜单栏和命令面板里；撤销、重做、全选 VS Code 的右键菜单里也没有（菜单栏“编辑”里有）。
 func gedFileMenu(a *app.App, m menu, d *docs.Doc) {
-	g := d.Ed
+	g := viewOf(d).ed
 	if g == nil {
 		return
 	}

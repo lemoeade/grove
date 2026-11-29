@@ -18,7 +18,7 @@ import (
 
 func open(t *testing.T, d *Doc) {
 	t.Helper()
-	first := d.Buf == nil && d.Bitmap == nil
+	first := d.Buf == nil && d.Image == nil
 	gen := d.Start()
 	if d.Loading != first {
 		t.Error("第一次读应该是 Loading")
@@ -118,9 +118,9 @@ func TestFileDocKinds(t *testing.T) {
 	os.WriteFile(filepath.Join(root, "p.PNG"), b.Bytes(), 0o644)
 	d = NewFile(root, "p.PNG")
 	open(t, d)
-	if d.Bitmap == nil || d.Buf != nil {
+	if d.Image == nil || d.Buf != nil {
 		t.Errorf("图片 info=%q", d.Info)
-	} else if w, h := d.Bitmap.Size(); w != 3 || h != 2 {
+	} else if w, h := d.Image.W, d.Image.H; w != 3 || h != 2 {
 		t.Errorf("图片大小 %d×%d", w, h)
 	}
 	// 读不到

@@ -13,7 +13,7 @@ func (a *App) CanHex(d *docs.Doc) bool {
 	if d == nil || d.Kind != docs.File && d.Kind != docs.Version || d.Loading || d.Modified() || d.HexOnly() || a.hasCopy(d) {
 		return false
 	}
-	return d.Buf != nil || d.Bitmap != nil
+	return d.Buf != nil || d.Image != nil
 }
 
 // ToggleHex 在十六进制和文本 / 图片之间切换当前标签（view.hex、图片视图顶栏的“十六进制”、十六进制顶栏的“按文本打开”）：
@@ -28,7 +28,7 @@ func (a *App) SetHex(d *docs.Doc, on bool) {
 		return
 	}
 	d.Hex, d.Preview, d.ShowBlame = on, false, false
-	d.Buf, d.Bitmap = nil, nil // 换新的：光标、撤销不跨两种看法
+	d.Buf, d.Image = nil, nil // 换新的：光标、撤销不跨两种看法
 	a.readDoc(d, true)
 }
 

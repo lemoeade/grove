@@ -52,10 +52,10 @@ func TestImageZoom(t *testing.T) {
 	r := a.Ws.Repos[0]
 	d := a.OpenFile(r, "big.png", true)
 	a.RequestFocus(app.FocusEditor) // 像在文件树里点开的
-	wait("读好", func() bool { return d.Bitmap != nil && !d.Loading })
+	wait("读好", func() bool { return d.Image != nil && !d.Loading })
 	tt.Frame()
 	tt.Frame()
-	v := &d.Img
+	v := &viewOf(d).img
 	p := v.Pane[0]
 	fit := min(1, (p.W-2*imgPad)/2000, (p.H-2*imgPad)/1000)
 	if p.W <= 0 || v.Zoom != 0 || v.Shown != fit || fit >= 1 {
@@ -129,11 +129,11 @@ func TestImageZoom(t *testing.T) {
 	}
 
 	s := a.OpenFile(r, "small.png", true)
-	wait("读好小图", func() bool { return s.Bitmap != nil && !s.Loading })
+	wait("读好小图", func() bool { return s.Image != nil && !s.Loading })
 	tt.Frame()
 	tt.Frame()
-	if s.Img.Shown != 1 {
-		t.Errorf("小图适应时不该放大：%v", s.Img.Shown)
+	if viewOf(s).img.Shown != 1 {
+		t.Errorf("小图适应时不该放大：%v", viewOf(s).img.Shown)
 	}
 	mustText(t, tt, "20 × 10 · 100%")
 	if !tt.HasText(i18n.T("十六进制")) {
@@ -161,13 +161,13 @@ func TestSVGPreviewUI(t *testing.T) {
 		t.Fatalf("预览 %v，画布拿键盘 %v", d.Preview, tt.Focused(i18n.T("图片 logo.svg")))
 	}
 	mustText(t, tt, i18n.Tf("预览画不出里面的%s，和浏览器里看到的不一样", i18n.T("文字")))
-	if d.Img.Shown != 1 {
-		t.Errorf("200×100 的 SVG 适应时是 %v", d.Img.Shown)
+	if viewOf(d).img.Shown != 1 {
+		t.Errorf("200×100 的 SVG 适应时是 %v", viewOf(d).img.Shown)
 	}
 	tt.Key(0, wui.KeyEqual)
 	tt.Frame()
-	if d.Img.Zoom != 1.5 {
-		t.Errorf("= 后 %v", d.Img.Zoom)
+	if viewOf(d).img.Zoom != 1.5 {
+		t.Errorf("= 后 %v", viewOf(d).img.Zoom)
 	}
 	d.Buf.Set(`<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100"><rect`)
 	tt.Frame()
@@ -198,12 +198,12 @@ func TestImageDiffUI(t *testing.T) {
 	if !hasPrefixText(tt, i18n.T("旧")+" · logo.png · 40 × 40 · ") || !hasPrefixText(tt, i18n.T("新")+" · logo.png · 80 × 60 · ") {
 		t.Fatalf("两边的说明：%q", tt.Texts())
 	}
-	if d.Img.Pane[0].W <= 0 || d.Img.Pane[1].W <= 0 {
-		t.Fatalf("两块画布：%+v", d.Img.Pane)
+	if viewOf(d).img.Pane[0].W <= 0 || viewOf(d).img.Pane[1].W <= 0 {
+		t.Fatalf("两块画布：%+v", viewOf(d).img.Pane)
 	}
 	mustClick(t, tt, "100%")
-	if d.Img.Zoom != 1 {
-		t.Errorf("100%% 后 %v", d.Img.Zoom)
+	if viewOf(d).img.Zoom != 1 {
+		t.Errorf("100%% 后 %v", viewOf(d).img.Zoom)
 	}
 	a.ShowDiffFor(repo, "new.png")
 	n := a.CurrentDoc()

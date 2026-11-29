@@ -66,9 +66,9 @@ func TestGedDiff(t *testing.T) {
 	wait("git status", uitest.Idle(r))
 	a.Exec("view.git")
 	a.OpenDiff(r, git.Change{Kind: git.Unstaged, Code: 'M', Path: "demo.go"}, true)
-	wait("demo.go 的 ged diff", func() bool { d := diffDoc(a, ""); return d != nil && !d.Loading && d.Ged != nil })
+	wait("demo.go 的 ged diff", func() bool { d := diffDoc(a, ""); return d != nil && !d.Loading && viewOf(d).diff != nil })
 	d := diffDoc(a, "")
-	g := d.Ged
+	g := viewOf(d).diff
 	kinds := map[ged.RowKind]int{}
 	for _, row := range g.Rows() {
 		kinds[row.Kind]++
@@ -137,10 +137,10 @@ func TestGedHunks(t *testing.T) {
 	wait("git status", uitest.Idle(r))
 	a.Exec("view.git")
 	a.OpenDiff(r, git.Change{Kind: git.Unstaged, Code: 'M', Path: "demo.go"}, true)
-	wait("demo.go 的 ged diff", func() bool { d := diffDoc(a, ""); return d != nil && !d.Loading && d.Ged != nil })
+	wait("demo.go 的 ged diff", func() bool { d := diffDoc(a, ""); return d != nil && !d.Loading && viewOf(d).diff != nil })
 	tt.Frame()
 	d := diffDoc(a, "")
-	g := d.Ged
+	g := viewOf(d).diff
 	n := len(g.Hunks())
 	if cur, total, _ := app.HunkPos(d); total != n || n < 3 || cur != -1 {
 		t.Fatalf("HunkPos = %d / %d，ged 有 %d 处", cur, total, n)
@@ -180,7 +180,10 @@ func TestGedHunks(t *testing.T) {
 	if h.NewEnd > h.NewStart && !strings.Contains(cached, "+"+want[0]) {
 		t.Fatalf("暂存区里没有第 2 处（新的第 %d 行起）：\n%s", h.NewStart+1, cached)
 	}
-	wait("diff 重读", func() bool { d := diffDoc(a, ""); return d != nil && d.Ged != nil && len(d.Ged.Hunks()) == n-1 })
+	wait("diff 重读", func() bool {
+		d := diffDoc(a, "")
+		return d != nil && viewOf(d).diff != nil && len(viewOf(d).diff.Hunks()) == n-1
+	})
 }
 
 // ged 的 Diff 上拖着选字、⌘C 复制（剪贴板换成桩）、双击选词、Esc 取消；点过以后键盘归它：J 跳下一处，↓ / 翻页滚动。
@@ -201,10 +204,10 @@ func TestGedSelect(t *testing.T) {
 	a.RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	a.OpenDiff(r, git.Change{Kind: git.Unstaged, Code: 'M', Path: "demo.go"}, true)
-	wait("demo.go 的 ged diff", func() bool { d := diffDoc(a, ""); return d != nil && !d.Loading && d.Ged != nil })
+	wait("demo.go 的 ged diff", func() bool { d := diffDoc(a, ""); return d != nil && !d.Loading && viewOf(d).diff != nil })
 	tt.Frame()
 	d := diffDoc(a, "")
-	g := d.Ged
+	g := viewOf(d).diff
 	g.ScrollY = 0
 	tt.Frame()
 	box, lh := g.Bounds(), g.RowHeight()
@@ -277,10 +280,10 @@ func TestGedLines(t *testing.T) {
 	a.RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	a.OpenDiff(r, git.Change{Kind: git.Unstaged, Code: 'M', Path: "demo.go"}, true)
-	wait("demo.go 的 ged diff", func() bool { d := diffDoc(a, ""); return d != nil && !d.Loading && d.Ged != nil })
+	wait("demo.go 的 ged diff", func() bool { d := diffDoc(a, ""); return d != nil && !d.Loading && viewOf(d).diff != nil })
 	tt.Frame()
 	d := diffDoc(a, "")
-	g := d.Ged
+	g := viewOf(d).diff
 	// 加了三行的那处（if n > 100 { … }）
 	hi := -1
 	for i, h := range g.Hunks() {
@@ -377,10 +380,10 @@ func TestGedUnified(t *testing.T) {
 	wait("git status", uitest.Idle(r))
 	a.Exec("view.git")
 	a.OpenDiff(r, git.Change{Kind: git.Unstaged, Code: 'M', Path: "demo.go"}, true)
-	wait("demo.go 的 ged diff", func() bool { d := diffDoc(a, ""); return d != nil && !d.Loading && d.Ged != nil })
+	wait("demo.go 的 ged diff", func() bool { d := diffDoc(a, ""); return d != nil && !d.Loading && viewOf(d).diff != nil })
 	tt.Frame()
 	d := diffDoc(a, "")
-	g := d.Ged
+	g := viewOf(d).diff
 	if !g.Unified() {
 		t.Fatal("设置里是统一，ged 还是并排")
 	}
@@ -467,7 +470,7 @@ func TestGedEdit(t *testing.T) {
 	a.RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	a.OpenDiff(r, git.Change{Kind: git.Unstaged, Code: 'M', Path: "demo.go"}, true)
-	wait("demo.go 的 ged diff", func() bool { d := diffDoc(a, ""); return d != nil && !d.Loading && d.Ged != nil })
+	wait("demo.go 的 ged diff", func() bool { d := diffDoc(a, ""); return d != nil && !d.Loading && viewOf(d).diff != nil })
 	d := diffDoc(a, "")
 	a.ToggleDiffEdit(d)
 	wait("文件标签读完、Diff 能编辑", func() bool {
@@ -476,7 +479,7 @@ func TestGedEdit(t *testing.T) {
 		return uitest.DiffEditable(d)
 	})
 	d = diffDoc(a, "")
-	g := d.Ged
+	g := viewOf(d).diff
 	if g == nil {
 		t.Fatal("就地编辑时不是 ged 画的")
 	}
@@ -596,10 +599,10 @@ func TestGedFoldScope(t *testing.T) {
 	a.RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	a.OpenDiff(r, git.Change{Kind: git.Unstaged, Code: 'M', Path: "demo.go"}, true)
-	wait("demo.go 的 ged diff", func() bool { d := diffDoc(a, ""); return d != nil && !d.Loading && d.Ged != nil })
+	wait("demo.go 的 ged diff", func() bool { d := diffDoc(a, ""); return d != nil && !d.Loading && viewOf(d).diff != nil })
 	tt.Frame()
 	d := diffDoc(a, "")
-	rows := d.Ged.Rows()
+	rows := viewOf(d).diff.Rows()
 	if rows[0].Kind != ged.Fold {
 		t.Fatalf("开头没折：%v", rows[0])
 	}
@@ -638,7 +641,7 @@ func TestGedWrap(t *testing.T) {
 	a.RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	a.OpenDiff(r, git.Change{Kind: git.Unstaged, Code: 'M', Path: "demo.go"}, true)
-	wait("demo.go 的 ged diff", func() bool { d := diffDoc(a, ""); return d != nil && !d.Loading && d.Ged != nil })
+	wait("demo.go 的 ged diff", func() bool { d := diffDoc(a, ""); return d != nil && !d.Loading && viewOf(d).diff != nil })
 	d := diffDoc(a, "")
 	a.ToggleDiffEdit(d)
 	wait("Diff 能编辑", func() bool {
@@ -647,7 +650,7 @@ func TestGedWrap(t *testing.T) {
 		return uitest.DiffEditable(d)
 	})
 	d = diffDoc(a, "")
-	g := d.Ged
+	g := viewOf(d).diff
 	tt.Frame()
 	ci := -1
 	for i, row := range g.Rows() {
@@ -721,10 +724,10 @@ func TestGedFind(t *testing.T) {
 	a.RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	a.OpenDiff(r, git.Change{Kind: git.Unstaged, Code: 'M', Path: "demo.go"}, true)
-	wait("demo.go 的 ged diff", func() bool { d := diffDoc(a, ""); return d != nil && !d.Loading && d.Ged != nil })
+	wait("demo.go 的 ged diff", func() bool { d := diffDoc(a, ""); return d != nil && !d.Loading && viewOf(d).diff != nil })
 	tt.Frame()
 	d := diffDoc(a, "")
-	g := d.Ged
+	g := viewOf(d).diff
 	if g.Rows()[0].Kind != ged.Fold {
 		t.Fatalf("开头没折：%v", g.Rows()[0])
 	}
@@ -784,10 +787,10 @@ func TestGedMenu(t *testing.T) {
 	a.RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	a.OpenDiff(r, git.Change{Kind: git.Unstaged, Code: 'M', Path: "demo.go"}, true)
-	wait("demo.go 的 ged diff", func() bool { d := diffDoc(a, ""); return d != nil && !d.Loading && d.Ged != nil })
+	wait("demo.go 的 ged diff", func() bool { d := diffDoc(a, ""); return d != nil && !d.Loading && viewOf(d).diff != nil })
 	tt.Frame()
 	d := diffDoc(a, "")
-	g := d.Ged
+	g := viewOf(d).diff
 	h := g.Hunks()[0] // 第 8 步：n += 8 → n *= 8，翻倍
 	row := -1
 	for i, rw := range g.Rows() {
@@ -904,9 +907,9 @@ func TestGedFoldExpand(t *testing.T) {
 	a.RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	a.OpenDiff(r, git.Change{Kind: git.Unstaged, Code: 'M', Path: "a.txt"}, true)
-	wait("a.txt 的 ged diff", func() bool { d := diffDoc(a, ""); return d != nil && !d.Loading && d.Ged != nil })
+	wait("a.txt 的 ged diff", func() bool { d := diffDoc(a, ""); return d != nil && !d.Loading && viewOf(d).diff != nil })
 	tt.Frame()
-	g := diffDoc(a, "").Ged
+	g := viewOf(diffDoc(a, "")).diff
 	rowY := func(i int) float32 { return g.Bounds().Y + g.RowTop(i) + g.RowHeight()/2 - g.ScrollY }
 	foldAfter := func(old int) int { // 第一条从 old 往后的折叠
 		for i, rw := range g.Rows() {
@@ -1006,9 +1009,9 @@ func TestGedTrim(t *testing.T) {
 	a.RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	a.OpenDiff(r, git.Change{Kind: git.Unstaged, Code: 'M', Path: "demo.go"}, true)
-	wait("demo.go 的 ged diff", func() bool { d := diffDoc(a, ""); return d != nil && !d.Loading && d.Ged != nil })
+	wait("demo.go 的 ged diff", func() bool { d := diffDoc(a, ""); return d != nil && !d.Loading && viewOf(d).diff != nil })
 	tt.Frame()
-	g := diffDoc(a, "").Ged
+	g := viewOf(diffDoc(a, "")).diff
 	if h := g.Hunks(); len(h) != 1 || h[0].NewEnd-h[0].NewStart != 4 {
 		t.Fatalf("不忽略空白时一处改 4 行：%+v", h)
 	}
@@ -1064,9 +1067,9 @@ func TestGedGoToLine(t *testing.T) {
 	a.RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	a.OpenDiff(r, git.Change{Kind: git.Unstaged, Code: 'M', Path: "a.txt"}, true)
-	wait("a.txt 的 ged diff", func() bool { d := diffDoc(a, ""); return d != nil && !d.Loading && d.Ged != nil })
+	wait("a.txt 的 ged diff", func() bool { d := diffDoc(a, ""); return d != nil && !d.Loading && viewOf(d).diff != nil })
 	tt.Frame()
-	g := diffDoc(a, "").Ged
+	g := viewOf(diffDoc(a, "")).diff
 	a.Exec("edit.goToLine")
 	if open, txt := uitest.Palette(a); !open || txt != ":" {
 		t.Fatalf("⌃G 该开 \":\" 面板：open=%v text=%q", open, txt)
@@ -1110,9 +1113,9 @@ func TestGedOccurrences(t *testing.T) {
 	a.RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	a.OpenDiff(r, git.Change{Kind: git.Unstaged, Code: 'M', Path: "a.go"}, true)
-	wait("a.go 的 ged diff", func() bool { d := diffDoc(a, ""); return d != nil && !d.Loading && d.Ged != nil })
+	wait("a.go 的 ged diff", func() bool { d := diffDoc(a, ""); return d != nil && !d.Loading && viewOf(d).diff != nil })
 	tt.Frame()
-	g := diffDoc(a, "").Ged
+	g := viewOf(diffDoc(a, "")).diff
 	g.Select(1, 3, 1, 3, 4) // 新的一边第 4 行的 sum
 	tt.Frame()
 	if got := g.Occurrences(1, 5); len(got) != 1 {
@@ -1142,9 +1145,9 @@ func TestGedSplit(t *testing.T) {
 	a.RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	a.OpenDiff(r, git.Change{Kind: git.Unstaged, Code: 'M', Path: "demo.go"}, true)
-	wait("demo.go 的 ged diff", func() bool { d := diffDoc(a, ""); return d != nil && !d.Loading && d.Ged != nil })
+	wait("demo.go 的 ged diff", func() bool { d := diffDoc(a, ""); return d != nil && !d.Loading && viewOf(d).diff != nil })
 	tt.Frame()
-	g := diffDoc(a, "").Ged
+	g := viewOf(diffDoc(a, "")).diff
 	box := g.Bounds()
 	mid := box.X + float32(math.Floor(float64((box.W-1)/2))) + 0.5
 	y := box.Y + 8*g.RowHeight()
@@ -1179,7 +1182,7 @@ func TestGedSplit(t *testing.T) {
 		d := diffDoc(a, "")
 		return uitest.DiffEditable(d)
 	})
-	g = diffDoc(a, "").Ged
+	g = viewOf(diffDoc(a, "")).diff
 	tt.ClickAt(g.LineX(1)+1, g.Bounds().Y+3.5*g.RowHeight()-g.ScrollY)
 	tt.Frame()
 	if l, _, ok := g.Caret(); !ok || l != 3 {
@@ -1205,7 +1208,7 @@ func TestGedEditKeys(t *testing.T) {
 	a.RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	a.OpenDiff(r, git.Change{Kind: git.Unstaged, Code: 'M', Path: "demo.go"}, true)
-	wait("demo.go 的 ged diff", func() bool { d := diffDoc(a, ""); return d != nil && !d.Loading && d.Ged != nil })
+	wait("demo.go 的 ged diff", func() bool { d := diffDoc(a, ""); return d != nil && !d.Loading && viewOf(d).diff != nil })
 	d := diffDoc(a, "")
 	a.ToggleDiffEdit(d)
 	wait("Diff 能编辑", func() bool {
@@ -1214,7 +1217,7 @@ func TestGedEditKeys(t *testing.T) {
 		return uitest.DiffEditable(d)
 	})
 	d = diffDoc(a, "")
-	g, buf := d.Ged, uitest.DiffNew(d)
+	g, buf := viewOf(d).diff, uitest.DiffNew(d)
 	lines := func() []string { return strings.Split(buf.String(), "\n") }
 	tt.ClickAt(g.LineX(1)+1, g.Bounds().Y+3.5*g.RowHeight()-g.ScrollY) // 第 4 行（a := 1）
 	tt.Frame()
@@ -1323,10 +1326,10 @@ func TestGedSticky(t *testing.T) {
 	a.RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	a.OpenDiff(r, git.Change{Kind: git.Unstaged, Code: 'M', Path: "demo.go"}, true)
-	wait("demo.go 的 ged diff", func() bool { d := diffDoc(a, ""); return d != nil && !d.Loading && d.Ged != nil })
+	wait("demo.go 的 ged diff", func() bool { d := diffDoc(a, ""); return d != nil && !d.Loading && viewOf(d).diff != nil })
 	tt.Frame()
 	d := diffDoc(a, "")
-	g := d.Ged
+	g := viewOf(d).diff
 	lh := g.RowHeight()
 	g.ScrollY = 30 * lh // 第 31 行在 second() 里面（func second 是第 7 行）
 	tt.Frame()
@@ -1375,8 +1378,8 @@ func TestGedFirstHunk(t *testing.T) {
 	a.RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	a.OpenDiff(r, git.Change{Kind: git.Unstaged, Code: 'M', Path: "p.txt"}, true)
-	wait("p.txt 的 ged diff", func() bool { d := diffDoc(a, ""); return d != nil && !d.Loading && d.Ged != nil })
-	g := diffDoc(a, "").Ged
+	wait("p.txt 的 ged diff", func() bool { d := diffDoc(a, ""); return d != nil && !d.Loading && viewOf(d).diff != nil })
+	g := viewOf(diffDoc(a, "")).diff
 	check := func(what string, hunk int) {
 		t.Helper()
 		for range 3 {

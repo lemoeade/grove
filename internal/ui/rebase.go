@@ -30,26 +30,27 @@ var rebaseKeyNames = [...]string{"P", "R", "S", "F", "D", "E"}
 func rebaseContent(a *app.App, c *wui.Context, d *docs.Doc, focused bool) {
 	p := d.Rebase
 	p.Defaults()
+	rl := &viewOf(d).rebaseList
 	locked := p.Running || p.Stopped
 	rebaseBar(a, c, d)
-	p.List.Selected = &p.Sel
-	p.List.Key = func(i int) any { return p.Steps[i].Commit.Hash } // 挪行时信息框跟着它的提交
+	rl.Selected = &p.Sel
+	rl.Key = func(i int) any { return p.Steps[i].Commit.Hash } // 挪行时信息框跟着它的提交
 	l := newListLook(a, c, 0)
 	l.build(c, func() {
-		wui.List(c, &p.List, len(p.Steps)).Label(i18n.T("交互式变基的提交")).Grow(1).MinHeight(0).PaddingX(6).PaddingY(4).Rows(l.rows(func(row wui.ListRow) {
+		wui.List(c, rl, len(p.Steps)).Label(i18n.T("交互式变基的提交")).Grow(1).MinHeight(0).PaddingX(6).PaddingY(4).Rows(l.rows(func(row wui.ListRow) {
 			rebaseRow(a, row, p, row.Index, locked)
 		}))
 	})
 	// 只在列表自己有键盘时登记：信息框里打字时 P、S 是字
-	if !locked && p.List.Focused(c) {
-		p.List.OnShortcut(c, wui.Alt, wui.KeyUp, func() { a.MoveRebaseStep(p, p.Sel, -1) })
-		p.List.OnShortcut(c, wui.Alt, wui.KeyDown, func() { a.MoveRebaseStep(p, p.Sel, 1) })
+	if !locked && rl.Focused(c) {
+		rl.OnShortcut(c, wui.Alt, wui.KeyUp, func() { a.MoveRebaseStep(p, p.Sel, -1) })
+		rl.OnShortcut(c, wui.Alt, wui.KeyDown, func() { a.MoveRebaseStep(p, p.Sel, 1) })
 		for _, k := range rebaseKeys {
-			p.List.OnShortcut(c, 0, k.key, func() { a.SetRebaseAction(p, p.Sel, k.x) })
+			rl.OnShortcut(c, 0, k.key, func() { a.SetRebaseAction(p, p.Sel, k.x) })
 		}
 	}
 	if focused && a.TakeFocus(app.FocusEditor) {
-		p.List.Focus(c)
+		rl.Focus(c)
 	}
 	rebaseFooter(a, c, d)
 }

@@ -50,7 +50,7 @@ type blameGeom struct {
 
 // edBlameGeom 是 ged 编辑器的：LineTop 已经减了滚动。
 func edBlameGeom(d *docs.Doc) blameGeom {
-	g := d.Ed
+	g := viewOf(d).ed
 	return blameGeom{top: g.LineTop, scroll: func() float32 { return g.ScrollY }}
 }
 

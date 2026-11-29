@@ -118,7 +118,7 @@ func TestApplyFileBig(t *testing.T) {
 
 	md := NewFile(r.Root, "big.md")
 	open(t, md)
-	if !md.Big || md.CanPreview() || md.MarkdownSource() != "" {
+	if !md.Big || md.CanPreview() || md.PreviewSource() != "" {
 		t.Error("大的 Markdown 不该能预览")
 	}
 }

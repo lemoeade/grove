@@ -131,7 +131,7 @@ func TestMirrorTabs(t *testing.T) {
 	}
 	os.WriteFile(filepath.Join(root, "p.png"), pngBytes(2, 2, color.RGBA{1, 2, 3, 255}), 0o644)
 	p := a.OpenFile(r, "p.png", true)
-	wait("图片", func() bool { return p.Bitmap != nil })
+	wait("图片", func() bool { return p.Image != nil })
 	if a.CanMirror(p) {
 		t.Error("图片能再开一份")
 	}

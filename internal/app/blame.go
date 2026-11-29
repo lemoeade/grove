@@ -22,7 +22,7 @@ const blameMaxHistPages = 3
 
 // CanBlame 是这个标签能开 blame：Git 仓库里的文件或历史版本（读好了、不是图片、二进制和大文件）。
 func (a *App) CanBlame(d *docs.Doc) bool {
-	if d == nil || d.Root == "" || d.Rel == "" || d.Buf == nil || d.Bitmap != nil || d.Info != "" || d.Big || d.Hex {
+	if d == nil || d.Root == "" || d.Rel == "" || d.Buf == nil || d.Image != nil || d.Info != "" || d.Big || d.Hex {
 		return false
 	}
 	if d.Kind != docs.File && d.Kind != docs.Version {

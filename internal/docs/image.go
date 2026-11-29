@@ -1,14 +1,19 @@
 package docs
 
 import (
+	"bytes"
+	"image"
+	_ "image/gif" // decodeImage
+	_ "image/jpeg"
+	_ "image/png"
 	"io"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 
-	"github.com/egoist/mygo/ui"
+	_ "golang.org/x/image/bmp" // decodeImage
+	_ "golang.org/x/image/webp"
 
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
@@ -16,29 +21,10 @@ import (
 	"github.com/lemoeade/grove/internal/textenc"
 )
 
-// 图片（二）和十六进制视图：SVG 预览、缩放、图片 diff，二进制文件按十六进制看。
+// 图片（二）和十六进制视图：图片的大小、缩放的档、图片 diff，二进制文件按十六进制看。SVG 预览和位图在界面里（ui）。
 
 // IsSVG 是不是 SVG（按文本开，⇧⌘V 预览）。
 func IsSVG(name string) bool { return strings.EqualFold(filepath.Ext(name), ".svg") }
-
-// ImgView 是图片视图的缩放和滚动，按标签记、不进会话。Zoom 为 0 是适应（大的缩到放得下，小的照原大小），
-// 别的是倍数（1 = 100%）；Shown 是上一帧实际画的倍数（适应时也有），状态栏和工具栏的百分比用它。
-// Scroll2 是图片 diff 右边那张的滚动，Pane 是两块画布上一帧的样子（ui 每帧写，缩放时按它算不动的那一点）。
-type ImgView struct {
-	Zoom, Shown     float32
-	Scroll, Scroll2 ui.ScrollState
-	Pane            [2]ImgPane
-	pix, pixOf      [2]*ui.Bitmap
-	// Drag 是正在拖着看的那块画布（Side 为 1 / 2，0 为没在拖）和按下时指针在画布里的位置、那时的滚动
-	Drag struct {
-		Side         int
-		X, Y, SX, SY float32
-	}
-	Focus int // 刚按下、下一帧要拿键盘的画布（1 / 2，0 为没有；输入回调里不能 Focus）
-}
-
-// ImgPane 是一块画布：W × H 是画布（能滚的那块）多大，IW × IH 是图本来多大。
-type ImgPane struct{ W, H, IW, IH float32 }
 
 // ZoomSteps 是 + / − 一档档走的倍数；PixelZoom 起按像素格画（看得清每个像素）。
 var ZoomSteps = []float32{0.1, 0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4, 6, 8, 12, 16}
@@ -63,42 +49,20 @@ func ZoomStep(cur float32, up bool) float32 {
 	return ZoomSteps[0]
 }
 
-// Pixelated 是 bm（第 side 块画布上的）按像素格画的那份：mygo 的 Pixelated 是位图上的开关、没有关掉的办法，
-// 这里用位图的浅拷贝（共用解码好的像素和纹理）打开它，原来那份照旧平滑。
-func (v *ImgView) Pixelated(side int, bm *ui.Bitmap) *ui.Bitmap {
-	if v.pixOf[side] != bm {
-		cp := *bm
-		v.pix[side], v.pixOf[side] = cp.Pixelated(), bm
-	}
-	return v.pix[side]
+// Image 是读好的一张图：原样的字节（界面第一次画的时候解码成位图，见 ui）和图头里写的大小
+// （没按 EXIF 的方向转）。读的时候只看图头：认得出格式、大小对得上才算图片。
+type Image struct {
+	Data []byte
+	W, H int
 }
 
-// svgTags 是 mygo 的 SVG 解析画不出来的元素。
-var svgTags = regexp.MustCompile(`<(?:[A-Za-z_][\w.-]*:)?(text|foreignObject|image)[\s/>]`)
-
-// SVGPreview 是 SVG 预览按缓冲区现在的文字解析的结果（缓冲区变了才重新解析）：img 是最近一次解析成功的那张
-// （这一版解析失败时留着上一张），errText 是这一版的错（"" 为成功），missing 是里面 mygo 画不出来的元素（text、foreignObject、image）。
-func (d *Doc) SVGPreview() (img *ui.SVG, errText string, missing []string) {
-	if d.Buf == nil {
-		return nil, "", nil
+// decodeImage 看 data 的图头（PNG、JPEG、GIF、WebP、BMP）。
+func decodeImage(data []byte) (*Image, error) {
+	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
+	if err != nil {
+		return nil, err
 	}
-	if v := d.Buf.Version(); !d.svgOK || v != d.svgVer {
-		src := d.Buf.String()
-		d.svgVer, d.svgOK, d.svgErr, d.svgMissing = v, true, "", nil
-		if s, err := ui.ParseSVG([]byte(src)); err != nil {
-			d.svgErr = err.Error()
-		} else {
-			d.svgImg = s
-		}
-		seen := map[string]bool{}
-		for _, m := range svgTags.FindAllStringSubmatch(src, -1) {
-			if !seen[m[1]] {
-				seen[m[1]] = true
-				d.svgMissing = append(d.svgMissing, m[1])
-			}
-		}
-	}
-	return d.svgImg, d.svgErr, d.svgMissing
+	return &Image{Data: data, W: cfg.Width, H: cfg.Height}, nil
 }
 
 // HexMax 是十六进制视图最多显示的字节数：1 MB 的 dump 大约 5 MB 文字。
@@ -236,7 +200,7 @@ func ReadHexVersion(root string, ch git.Change) Loaded {
 
 // applyHex 把十六进制 dump 放进标签：只读、没有对比基准、纯文本。
 func (d *Doc) applyHex(l Loaded) {
-	d.Bitmap, d.Hex, d.HexTotal = nil, true, l.Total
+	d.Image, d.Hex, d.HexTotal = nil, true, l.Total
 	d.Enc, d.Big, d.Lossy, d.Broken = l.Enc, false, false, false
 	l.Base, l.BaseSum = nil, Sum{}
 	d.setText(l)
@@ -251,12 +215,12 @@ func (d *Doc) HexNote() string {
 	return i18n.Tf("十六进制 · %s 字节", Grouped(d.HexTotal))
 }
 
-// ImgSide 是图片 diff 的一边：Bitmap 为 nil 是这边没有（新加 / 删掉的）或 Err 解不出来；Size 是字节数。
+// ImgSide 是图片 diff 的一边：Image 为 nil 是这边没有（新加 / 删掉的）或 Err 解不出来；Size 是字节数。
 type ImgSide struct {
-	Bitmap *ui.Bitmap
-	Name   string
-	Size   int
-	Err    string
+	Image *Image
+	Name  string
+	Size  int
+	Err   string
 }
 
 // imgSides 把 diff 两边的字节解成图（主线程上，和 ApplyFile 解图一样）：空的是这边没有。
@@ -270,12 +234,12 @@ func imgSides(dc git.DiffContent) *[2]ImgSide {
 		if len(data) == 0 {
 			continue
 		}
-		bm, err := ui.DecodeBitmap(data)
+		img, err := decodeImage(data)
 		if err != nil {
 			s[i].Err = i18n.Tf("图片解码失败：%s", err.Error())
 			continue
 		}
-		s[i].Bitmap = bm
+		s[i].Image = img
 	}
 	return &s
 }

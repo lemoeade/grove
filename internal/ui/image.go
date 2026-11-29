@@ -27,7 +27,7 @@ type imgKey struct {
 
 // imageView 是一张图（位图，或 SVG 预览解析出来的）：工具栏和画布；focused 同 docContent，刚打开时画布拿键盘（= - 0 能用）。
 func imageView(a *app.App, c *wui.Context, d *docs.Doc, src wui.ImageSource, focused bool) {
-	imageBar(a, c, d, d.Bitmap != nil)
+	imageBar(a, c, d, d.Image != nil)
 	box := imagePane(c, d, 0, src, i18n.Tf("图片 %s", d.Title))
 	if focused && a.TakeFocus(app.FocusEditor) {
 		box.Focus()
@@ -37,7 +37,7 @@ func imageView(a *app.App, c *wui.Context, d *docs.Doc, src wui.ImageSource, foc
 // imageBar 是图片视图上面的一条：适应、100%、缩小、放大、现在的倍数；位图（hex）右边“十六进制”。
 func imageBar(a *app.App, c *wui.Context, d *docs.Doc, hex bool) {
 	t := c.Theme()
-	v := &d.Img
+	v := &viewOf(d).img
 	wui.Row(c).Height(28).Padding(0, 8).Gap(2).AlignItems(wui.Center).Shrink(0).
 		BorderWidth(0, 0, 1, 0).BorderColor(t.Border).Children(func() {
 		// 点完键盘还给画布（接着按 = - 0）
@@ -59,12 +59,12 @@ func zoomLabel(z float32) string { return fmt.Sprintf("%d%%", int(math.Round(flo
 
 // imagePane 是一块画布（图片 diff 有左右两块，side 0 / 1）：比画布小的图居中，大的能滚、能拖；返回画布好交键盘。
 func imagePane(c *wui.Context, d *docs.Doc, side int, src wui.ImageSource, label string) wui.Element {
-	v := &d.Img
+	v := &viewOf(d).img
 	sc := imgScroll(v, side)
 	iw, ih := wui.ImageSize(src)
 	box := wui.ScrollBoth(c.Key(imgKey{d, side})).Grow(1).MinWidth(0).MinHeight(0).TrackScroll(sc).Focusable().Label(label)
 	view := box.Bounds()
-	v.Pane[side] = docs.ImgPane{W: view.W, H: view.H, IW: iw, IH: ih}
+	v.Pane[side] = imgPane{W: view.W, H: view.H, IW: iw, IH: ih}
 	if view.W <= 0 || view.H <= 0 {
 		c.Invalidate() // 第一帧还不知道画布多大，适应的倍数下一帧才对
 	}
@@ -100,7 +100,7 @@ func imagePane(c *wui.Context, d *docs.Doc, side int, src wui.ImageSource, label
 	return box
 }
 
-func imgScroll(v *docs.ImgView, side int) *wui.ScrollState {
+func imgScroll(v *imgView, side int) *wui.ScrollState {
 	if side == 1 {
 		return &v.Scroll2
 	}
@@ -108,7 +108,7 @@ func imgScroll(v *docs.ImgView, side int) *wui.ScrollState {
 }
 
 // paneZoom 是画布 p 这一帧画的倍数：适应（Zoom 为 0）时大图缩到放得下、小图照原大小。
-func paneZoom(v *docs.ImgView, p docs.ImgPane) float32 {
+func paneZoom(v *imgView, p imgPane) float32 {
 	if v.Zoom > 0 {
 		return v.Zoom
 	}
@@ -119,14 +119,14 @@ func paneZoom(v *docs.ImgView, p docs.ImgPane) float32 {
 }
 
 // fitImage 回到适应（工具栏的“适应”、0 键）。
-func fitImage(v *docs.ImgView) {
+func fitImage(v *imgView) {
 	v.Zoom = 0
 	v.Scroll.X, v.Scroll.Y, v.Scroll2.X, v.Scroll2.Y = 0, 0, 0, 0
 }
 
 // zoomAt 把 v 缩放到 z（夹在 ZoomSteps 两头之间）：第 side 块画布上 (ax, ay) 下面的那一点不动（ax < 0 是画布中心），
 // 另一块（图片 diff）按它自己的中心。
-func zoomAt(v *docs.ImgView, z float32, side int, ax, ay float32) {
+func zoomAt(v *imgView, z float32, side int, ax, ay float32) {
 	z = min(max(z, docs.ZoomSteps[0]), docs.ZoomSteps[len(docs.ZoomSteps)-1])
 	for i, p := range v.Pane {
 		if p.W <= 0 || p.H <= 0 || p.IW <= 0 || p.IH <= 0 {
@@ -153,7 +153,7 @@ func keepPoint(s, at, view, n, z0, z1 float32) float32 {
 }
 
 // imageInput 是画布收到的输入：= - 0（⇧= 也是放大）、⌥ 滚轮和双指捏合缩放，左键按下拖着看。别的照常（滚轮滚动、Tab）。
-func imageInput(v *docs.ImgView, side int, sc *wui.ScrollState, ev wui.InputEvent) bool {
+func imageInput(v *imgView, side int, sc *wui.ScrollState, ev wui.InputEvent) bool {
 	switch ev.Kind {
 	case wui.InputKeyDown:
 		if ev.Mods&^wui.Shift != 0 {
@@ -259,7 +259,7 @@ func checker(p *wui.Painter, r, vis wui.Rect, dark bool) {
 // 里面有 mygo 画不出来的元素（文字、内嵌 HTML、内嵌图）淡淡地说一句。
 func svgPreview(a *app.App, c *wui.Context, d *docs.Doc, focused bool) {
 	t := c.Theme()
-	img, errText, missing := d.SVGPreview()
+	img, errText, missing := svgParsed(d)
 	if errText != "" {
 		wui.Row(c).Padding(5, 10).Gap(8).AlignItems(wui.Center).Shrink(0).Background(t.Danger.Alpha(0.10)).
 			BorderWidth(0, 0, 1, 0).BorderColor(t.Border).Children(func() {
@@ -309,30 +309,34 @@ func imageDiff(a *app.App, c *wui.Context, d *docs.Doc) {
 				which = i18n.T("新")
 			}
 			wui.Column(c.Key(i)).Grow(1).Basis(0).MinWidth(0).Children(func() {
+				bm, bad := bitmapOf(d, i+1, side.Image)
+				if bad != "" {
+					bad = i18n.Tf("图片解码失败：%s", bad)
+				}
 				switch {
-				case side.Bitmap != nil:
-					imagePane(c, d, i, side.Bitmap, which+i18n.Colon()+side.Name)
-				case side.Err != "":
-					message(c, iconAlert, side.Err, "", t.TextMuted)
+				case bm != nil:
+					imagePane(c, d, i, bm, which+i18n.Colon()+side.Name)
+				case side.Err != "" || bad != "":
+					message(c, iconAlert, side.Err+bad, "", t.TextMuted)
 				default:
-					d.Img.Pane[i] = docs.ImgPane{}
+					viewOf(d).img.Pane[i] = imgPane{}
 					message(c, iconImage, i18n.T("没有"), "", t.TextMuted)
 				}
-				wui.Text(c, imgCaption(which, side)).FontSize(11).TextColor(t.TextMuted).SingleLine().Ellipsis("…").
+				wui.Text(c, imgCaption(which, side, bm)).FontSize(11).TextColor(t.TextMuted).SingleLine().Ellipsis("…").
 					Padding(4, 10).Shrink(0).BorderWidth(1, 0, 0, 0).BorderColor(t.Border)
 			})
 		}
 	})
 }
 
-// imgCaption 是图片 diff 一边下面的那行。
-func imgCaption(which string, s *docs.ImgSide) string {
-	if s.Bitmap == nil && s.Err == "" {
+// imgCaption 是图片 diff 一边下面的那行（bm 是这边解码好的位图）。
+func imgCaption(which string, s *docs.ImgSide, bm *wui.Bitmap) string {
+	if s.Image == nil && s.Err == "" {
 		return which + " · " + i18n.T("没有")
 	}
 	out := which + " · " + s.Name
-	if s.Bitmap != nil {
-		w, h := s.Bitmap.Size()
+	if bm != nil {
+		w, h := bm.Size()
 		out += fmt.Sprintf(" · %d × %d", w, h)
 	}
 	return out + " · " + docs.HumanSize(int64(s.Size))

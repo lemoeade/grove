@@ -1,10 +1,10 @@
 #!/bin/zsh
 # 量内存（0.18.4）：起一次真的 Grove（0.18.5 以前叫 Workbench，老的构建照样能量），每隔几秒记它的 phys_footprint 和子 shell，跑够了 TERM 掉、打印汇总。
 #
-#   measure.sh <标签> <Grove.app> [-w 工作区文件] [-s 种子 state.json] [-a 搜索词] [-t all] [-m 分钟] [-i 采样秒]
+#   measure.sh <标签> <Grove.app> [-w 工作区文件] [-s 种子 state.json] [-a 搜索词] [-t all] [-f editor|terminal] [-m 分钟] [-i 采样秒]
 #
 # -w 默认 $WORKBENCH_TEST_WS（没设就必须给 -w）；-s 默认 seed/idle.json；-a 设 WORKBENCH_ALLOPEN（全开，跑够的分钟数从日志里"全开："那行算起）；
-# -t all 设 WORKBENCH_TERMS=all；-m 默认 5；-i 默认 5。结果在 $MEASURE_OUT/<标签>/（默认 $TMPDIR/workbench-measure）：
+# -t all 设 WORKBENCH_TERMS=all；-f 设 WORKBENCH_FOCUS（启动时把键盘给编辑器 / 终端：量有焦点的那份）；-m 默认 5；-i 默认 5。结果在 $MEASURE_OUT/<标签>/（默认 $TMPDIR/workbench-measure）：
 #   samples.csv（sec,footprint_bytes,shells,shell_rss_bytes,lsp_procs,lsp_rss_bytes；头 15 s 每 0.5 s 一行；lsp_* 是 Grove 起的
 #   别的子孙进程——语言服务器和它们起的子进程，不算 shell 和 shell 下面的、不算 termd——的个数和 RSS 合计，不算进 Grove 的 footprint）、top.txt（起来 15 s 后 top -l 7 -s 10）、front.txt（前台应用换了就记一行）、
 #   meta.txt、state/ logs/（WORKBENCH_STATE / WORKBENCH_LOGS，从种子造的，不碰用户真的状态目录）、git.before / git.after、summary.txt。
@@ -21,17 +21,18 @@ set -u
 zmodload zsh/datetime
 
 here=${0:A:h}
-usage() { print -u2 "用法：measure.sh <标签> <Grove.app> [-w 工作区文件] [-s 种子] [-a 搜索词] [-t all] [-m 分钟] [-i 采样秒]"; exit 2; }
+usage() { print -u2 "用法：measure.sh <标签> <Grove.app> [-w 工作区文件] [-s 种子] [-a 搜索词] [-t all] [-f editor|terminal] [-m 分钟] [-i 采样秒]"; exit 2; }
 (( $# >= 2 )) || usage
 label=$1 appdir=${2:a}
 shift 2
-ws=${WORKBENCH_TEST_WS:-} seed=$here/seed/idle.json query= terms= minutes=5 interval=5
-while getopts w:s:a:t:m:i: opt; do
+ws=${WORKBENCH_TEST_WS:-} seed=$here/seed/idle.json query= terms= focus= minutes=5 interval=5
+while getopts w:s:a:t:f:m:i: opt; do
 	case $opt in
 	w) ws=$OPTARG ;;
 	s) seed=$OPTARG ;;
 	a) query=$OPTARG ;;
 	t) terms=$OPTARG ;;
+	f) focus=$OPTARG ;;
 	m) minutes=$OPTARG ;;
 	i) interval=$OPTARG ;;
 	*) usage ;;
@@ -121,6 +122,7 @@ snap > $dir/git.before
 	print "seed=$seed"
 	print "allopen=$query"
 	print "terms=$terms"
+	print "focus=$focus"
 	print "minutes=$minutes"
 	print "interval=$interval"
 	print "start=$(date '+%F %T')"
@@ -134,6 +136,7 @@ had=(${(f)"$(mine)"})
 envs=(--env WORKBENCH_WORKSPACE=$ws --env WORKBENCH_STATE=$dir/state --env WORKBENCH_LOGS=$dir/logs --env MYGO_FRAME_STATS=all)
 [[ -n $query ]] && envs+=(--env WORKBENCH_ALLOPEN=$query)
 [[ -n $terms ]] && envs+=(--env WORKBENCH_TERMS=$terms)
+[[ -n $focus ]] && envs+=(--env WORKBENCH_FOCUS=$focus)
 open -g -n -a $appdir --stdout $dir/run.log --stderr $dir/run.log $envs || { print -u2 "open 起不来 $appdir"; exit 2; }
 t0=$EPOCHREALTIME pid= toppid=
 for _ in {1..100}; do

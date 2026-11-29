@@ -46,17 +46,17 @@ func TestHunkOps(t *testing.T) {
 
 	// 点进新的一侧，J / K 在两块之间跳
 	focusNewSide(t, tt, d)
-	d.Ged.GoToHunk(0)
+	viewOf(d).diff.GoToHunk(0)
 	tt.Frame()
 	tt.Key(0, wui.KeyJ)
 	tt.Frame()
-	if i, in := d.Ged.Current(); i != 1 || !in {
+	if i, in := viewOf(d).diff.Current(); i != 1 || !in {
 		t.Fatalf("J 后应在第 2 块: %d %v", i, in)
 	}
 
 	tt.Key(0, wui.KeyK)
 	tt.Frame()
-	if i, _ := d.Ged.Current(); i != 0 {
+	if i, _ := viewOf(d).diff.Current(); i != 0 {
 		t.Fatalf("K 后应回第 1 块: %d", i)
 	}
 	if got := uitest.DiffNew(d).String(); strings.Contains(got, "j") || strings.Contains(got, "k") {
@@ -85,7 +85,7 @@ func TestHunkOps(t *testing.T) {
 	wait("已暂存的 diff", func() bool { d := diffDoc(a, ""); return d != nil && d.Change.Kind == git.Staged })
 	d = diffDoc(a, "")
 	focusNewSide(t, tt, d)
-	d.Ged.GoToHunk(0)
+	viewOf(d).diff.GoToHunk(0)
 	tt.Frame()
 	if shows(tt, "暂存这一块") || shows(tt, "丢弃这一块") {
 		t.Error("已暂存的 diff 不该有暂存 / 丢弃这一块")
@@ -104,7 +104,7 @@ func TestHunkOps(t *testing.T) {
 	})
 	d = diffDoc(a, "")
 	focusNewSide(t, tt, d)
-	d.Ged.GoToHunk(1)
+	viewOf(d).diff.GoToHunk(1)
 	tt.Frame()
 	mustClick(t, tt, "丢弃这一块")
 	if a.Confirming() == nil || !tt.HasText("丢弃 h.txt 里的这一块改动？") {
@@ -116,7 +116,7 @@ func TestHunkOps(t *testing.T) {
 		t.Fatal("取消后文件不该变")
 	}
 	focusNewSide(t, tt, d) // 确认框拿走了键盘，指针也在它的按钮上
-	d.Ged.GoToHunk(1)
+	viewOf(d).diff.GoToHunk(1)
 	tt.Frame()
 	mustClick(t, tt, "丢弃这一块")
 	mustClick(t, tt, "丢弃")
@@ -150,7 +150,7 @@ func TestHunkOps(t *testing.T) {
 // 让块按钮跟着光标而不是指针。
 func focusNewSide(t *testing.T, tt *wui.Tester, d *docs.Doc) {
 	t.Helper()
-	g := d.Ged
+	g := viewOf(d).diff
 	if g == nil {
 		t.Fatalf("diff 还没画出来: %q", tt.Texts())
 	}
@@ -195,7 +195,7 @@ func TestDiffFirstHunk(t *testing.T) {
 	d := diffDoc(a, "")
 	check := func(what string, hunk int) {
 		t.Helper()
-		if i, in := d.Ged.Current(); i != hunk || !in {
+		if i, in := viewOf(d).diff.Current(); i != hunk || !in {
 			t.Errorf("%s：光标应在第 %d 块，在 %d（inside=%v）", what, hunk+1, i+1, in)
 		}
 		if y, ok := changedRow(d); !ok || y > 0.6 {
@@ -206,7 +206,7 @@ func TestDiffFirstHunk(t *testing.T) {
 	a.ToggleScope()
 	tt.Frame()
 	check("切到局部", 0)
-	d.Ged.GoToHunk(1)
+	viewOf(d).diff.GoToHunk(1)
 	tt.Frame()
 	a.ToggleScope()
 	tt.Frame()
@@ -215,7 +215,7 @@ func TestDiffFirstHunk(t *testing.T) {
 
 // changedRow 是 Diff 里第一条改了的行的上沿在视图里的位置（0 顶、1 底），ged 还没画出来或没有改动就是 false。
 func changedRow(d *docs.Doc) (float32, bool) {
-	g := d.Ged
+	g := viewOf(d).diff
 	if g == nil || g.Bounds().H <= 0 {
 		return 0, false
 	}

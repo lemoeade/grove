@@ -1,8 +1,6 @@
 package docs
 
 import (
-	"github.com/egoist/mygo/ui"
-
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
 )
@@ -73,7 +71,6 @@ type RebasePlan struct {
 	Head  string // 开向导时的 HEAD：仓库的 HEAD 变了，计划就过时了
 	Steps []RebaseStep
 	Sel   int
-	List  ui.ListState // 向导的列表
 
 	Running bool     // 点了开始、还在跑
 	Stopped bool     // git 停下了（冲突、edit、exec 失败），横幅接手；向导只剩"关闭"

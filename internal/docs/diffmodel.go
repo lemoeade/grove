@@ -12,9 +12,12 @@ import (
 
 // DiffView 是画着这个 Diff 的部件（ui 给 ged 包一层）。
 type DiffView interface {
+	Finder
 	Hunks() []text.DiffHunk
 	Current() (cur int, inside bool)
 	GoToHunk(i int)
+	GoToLine(line int) // 把新的一边第 line 行（从 0 起）滚进视图、放上光标
+	LineCount() int    // 新的一边有几行
 }
 
 // DiffModel 是一个 Diff 标签的模型。

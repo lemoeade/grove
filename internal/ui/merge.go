@@ -114,12 +114,12 @@ func docKeys(a *app.App, d *docs.Doc, blocks []docs.ConflictBlock) func(wui.Inpu
 		}
 		switch ev.Kind {
 		case wui.InputText:
-			if d.EatText {
-				d.EatText = false
+			if viewOf(d).eatText {
+				viewOf(d).eatText = false
 				return true
 			}
 		case wui.InputKeyDown, wui.InputPointerDown:
-			d.EatText = false
+			viewOf(d).eatText = false
 		}
 		if ev.Kind == wui.InputKeyDown && d.Snip != nil && ev.Key == wui.KeyTab {
 			switch ev.Mods {
@@ -134,7 +134,7 @@ func docKeys(a *app.App, d *docs.Doc, blocks []docs.ConflictBlock) func(wui.Inpu
 		}
 		if ev.Kind == wui.InputKeyDown && app.CanFormat(d) && keyIs(ev, app.Find("editor.format")) {
 			a.Format(d)
-			d.EatText = true
+			viewOf(d).eatText = true
 			return true
 		}
 		return merge != nil && merge(ev)

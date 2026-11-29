@@ -127,7 +127,7 @@ MathJax 4 (`tex-svg.js`, with the New Computer Modern font; the font chunks and 
 
 ### Preview hooks
 
-The preview (`markdownPreview` in `ui/mdpreview.go`) fetches the source every frame, runs it through `mdprep.Prepare`, then passes it to `mdShow`. Its options are `MarkdownOptions` from `app/markdown.go` (stored in `Doc.MD`, created on first preview and rebuilt after a rename or after the remote images setting changes), and all hooks are installed in `mdEnv.setup`:
+The preview (`markdownPreview` in `ui/mdpreview.go`) fetches the source every frame, runs it through `mdprep.Prepare`, then passes it to `mdShow`. Its options are `MarkdownOptions` from `app/markdown.go` (an attachment on the tab, `mdOptionsKey`; created on first preview and rebuilt after a rename or after the remote images setting changes, `ResetMarkdownOptions`), and all hooks are installed in `mdEnv.setup`:
 
 - Blocks: `CodeBlock` (`codeBlock` in `ui/mdblocks.go`) recognizes `grove-region` fences: front matter is drawn as a collapsible key-value card (`mdFrontMatter`), and containers as collapsible blocks / aligned columns, with the Markdown inside rendered by a nested `ShareSelection` view (`mdEnv.nested`; options and the preprocessing result are stored on the element's `ui.Local`). The `Block` hook is always installed: it places jump markers and the sync probes (below), and takes over paragraphs consisting only of images (a row of badges) and tables with images.
 - HTML: the `HTML` hook (`mdHTML` in `ui/mdhtml.go`) hands styled blocks to `Options.HTMLView` (see above); everything else is parsed with `x/net/html`. Block-level tags each become their own block, runs of adjacent inline nodes are converted to Markdown and laid out as one paragraph, image-only content is drawn as a row of images sized by `width` / `height`, and `<picture>` picks a `<source media>` based on the theme. Unknown tags show only their text; `<script>`, `<style>` and comments aren't shown.
@@ -169,7 +169,7 @@ After preprocessing, documents over 32 KB (`mdChunkMin`) with no footnotes are s
 
 - When jumping to a place not yet laid out, it first does `ListState.ScrollTo` to that chunk (`seekChunk`), and places the marker next frame once the chunk is laid out, trying for at most a few frames.
 - The line range of each chunk's last block extends up to the first line of the next chunk.
-- `mdView` (stored in `Doc.MDView`, kept per document) remembers the preprocessing result, the chunks and the list position: switching between source and preview doesn't preprocess again; when the source changes while typing, it waits for a 150 ms pause before laying out again (`mdSettle`), but right after switching over (not drawn for 500 ms, `mdIdle`) it lays out immediately.
+- `mdView` (in ui's per-tab `tabView`; started over when a side preview follows a different source) remembers the preprocessing result, the chunks and the list position: switching between source and preview doesn't preprocess again; when the source changes while typing, it waits for a 150 ms pause before laying out again (`mdSettle`), but right after switching over (not drawn for 500 ms, `mdIdle`) it lays out immediately.
 
 ### Side-by-side preview
 

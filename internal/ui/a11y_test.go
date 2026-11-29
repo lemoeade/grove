@@ -415,7 +415,7 @@ func TestAccessLabels(t *testing.T) {
 	sd.Buf.Edit(text.Edit{Start: sd.Buf.Len(), End: sd.Buf.Len(), Text: sigSrcGed + "\nfunc use() {\n\t\n}\n"})
 	uitest.Select(sd, sd.Buf.Len()-3, sd.Buf.Len()-3)
 	a.RequestFocus(app.FocusEditor)
-	wait("键盘给 src/a.go", func() bool { tt.Frame(); return sd.UsingEd() && sd.Ed.Focused() })
+	wait("键盘给 src/a.go", func() bool { tt.Frame(); return sd.UsingEd() && viewOf(sd).ed.Focused() })
 	for _, s := range []string{"add", "(", "1", ",", " "} {
 		tt.Type(s)
 		tt.Frame()

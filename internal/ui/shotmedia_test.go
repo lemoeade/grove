@@ -179,7 +179,7 @@ func TestScreenshotMedia(t *testing.T) {
 
 	a, tt, wait = fresh()
 	d := a.OpenFile(a.Ws.Repos[0], "assets/photo.png", true)
-	wait("photo.png", func() bool { return d.Bitmap != nil && !d.Loading })
+	wait("photo.png", func() bool { return d.Image != nil && !d.Loading })
 	a.RequestFocus(app.FocusEditor)
 	tt.Frame()
 	tt.Frame()
@@ -264,12 +264,12 @@ func TestScreenshotMedia(t *testing.T) {
 	a.RequestFocus(app.FocusEditor)
 	tt.Frame()
 	tt.Frame()
-	d.Ed.ScrollToLine(60)
+	viewOf(d).ed.ScrollToLine(60)
 	tt.Frame()
 	d.GoTo(text.Pos{Line: 60, Col: 2})
 	tt.Frame()
 	tt.Frame()
-	if len(d.Ed.Stuck(1)) == 0 {
+	if len(viewOf(d).ed.Stuck(1)) == 0 {
 		t.Fatal("没吸 func Long")
 	}
 	shots(tt, "sticky-cursor")

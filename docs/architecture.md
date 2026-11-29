@@ -61,8 +61,11 @@ Dependencies point left to right, with no cycles (Go wouldn't allow them anyway)
 - Any logic package may depend on the `i18n` leaf (user-facing messages such as git errors and encoding names are
   translated where they are produced); `i18n` imports nothing from Grove.
 - "Logic package" means it builds no widgets, not that it never touches mygo:
-  - `docs.Doc` holds the `text.Buffer` (mygo's buffer, through the `internal/text` aliases), Grove's edit model, Grove's
-    diff model (`docs.DiffModel`, aligned with `internal/linediff`) and the Markdown preview options;
+  - `docs.Doc` holds the `text.Buffer` (mygo's buffer, through the `internal/text` aliases), Grove's edit model and
+    Grove's diff model (`docs.DiffModel`, aligned with `internal/linediff`). It imports no widget package (`ged`, `gmd`,
+    mygo `ui`): widget state is hung on the tab as attachments (`docs.Ext`, see
+    [editor.md](architecture/editor.md#per-tab-view-state)), and `app` reaches the views through the `Finder` /
+    `EditorView` / `DiffView` interfaces;
   - `highlight` wraps mygo's language definitions (adds Vue, retunes Python);
   - `render` uses an invisible `mygo.WebView`;
   - `watch` wraps `mygo.WatchFiles`;
@@ -71,7 +74,7 @@ Dependencies point left to right, with no cycles (Go wouldn't allow them anyway)
   - `outline` uses mygo's Markdown parser.
 - The widget packages `ged` (editor and Diff) and `gmd` (Markdown preview) use only mygo's public text layout, drawing and input
   APIs and do their own layout, drawing and input handling. They know nothing of Grove's theme and import neither `app` nor `ui`.
-  Styles are passed in by `ui`; `app` / `docs` only hold their state. `gmd` uses `css`, and `css` depends on no other package.
+  Styles are passed in by `ui`, which also keeps their state (ui's per-tab `tabView`). `gmd` uses `css`, and `css` depends on no other package.
 
 ### `cmd/workbench`
 

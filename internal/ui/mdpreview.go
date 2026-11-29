@@ -43,8 +43,7 @@ type mdView struct {
 	lines     []int     // prep.Src 每行开头的偏移
 	chunks    []mdChunk // 分段；nil 是不分段，一个 View 画完
 	list      wui.ListState
-	remoteOff bool // 选项建的时候设置里关没关网上的图片
-	seek      int  // 跳转（#标题、行）滚到了第几段还没放上记号的帧数
+	seek      int // 跳转（#标题、行）滚到了第几段还没放上记号的帧数
 	env       mdEnv
 	// 并排同步（照 VS Code 的 scroll-sync：按源码行在块里按比例对齐，两边谁被滚了另一边跟过去）
 	srcTop   float64     // 上一帧源文件编辑器顶上那一行（带小数）；变了预览跟过去
@@ -109,28 +108,27 @@ type mdEnv struct {
 
 // mdViewOf 是 d 的预览状态，没有就建一个。
 func mdViewOf(d *docs.Doc) *mdView {
-	if v, ok := d.MDView.(*mdView); ok {
-		return v
+	t := viewOf(d)
+	if t.md == nil {
+		t.md = &mdView{}
 	}
-	v := &mdView{}
-	d.MDView = v
-	return v
+	return t.md
 }
 
 // mdHidden 记下 d 这一帧画的是源码不是预览：切回预览时直接换上新源码，不等打字停下（docContent 里调）。
 func mdHidden(d *docs.Doc) {
-	if v, ok := d.MDView.(*mdView); ok {
-		v.drawn = time.Time{}
+	if v := docs.ExtIf(d, tabViewKey()); v != nil && v.md != nil {
+		v.md.drawn = time.Time{}
 	}
 }
 
 // mdPreviewSource 是预览要显示的源码：旁边的预览标签显示源标签的（源标签关了为空、ok 为 false）。
 func mdPreviewSource(a *app.App, d *docs.Doc) (string, bool) {
 	if d.Kind != docs.MDPreview {
-		return d.MarkdownSource(), true
+		return d.PreviewSource(), true
 	}
 	if s := d.MDSource; s != nil && slices.Contains(a.AllDocs(), s) {
-		return s.MarkdownSource(), true
+		return s.PreviewSource(), true
 	}
 	return "", false
 }
@@ -153,6 +151,11 @@ func markdownPreview(a *app.App, c *wui.Context, d *docs.Doc) {
 		return
 	}
 	v := mdViewOf(d)
+	if d.Kind == docs.MDPreview && v.src != nil && v.src != d.MDSource {
+		// 并排预览换了源文件（FollowSidePreview）：预览状态从头来，滚动位置从新文件来
+		viewOf(d).md = nil
+		v = mdViewOf(d)
+	}
 	v.src = nil
 	if d.Kind == docs.MDPreview {
 		v.src = d.MDSource
@@ -203,11 +206,6 @@ func markdownPreview(a *app.App, c *wui.Context, d *docs.Doc) {
 	}
 	v.drawn = now
 
-	off := a.W.Shared.Settings.NoRemoteImages
-	if d.MD != nil && v.remoteOff != off {
-		d.MD = nil // 换了图片的设置：重建选项（里面有 mygo 的图片缓存）
-	}
-	v.remoteOff = off
 	o := a.MarkdownOptions(d)
 	e := &v.env
 	*e = mdEnv{a: a, d: d, prep: v.prep, th: mdTheme(a, c), v: v, links: e.links, css: v.styles()}

@@ -526,7 +526,7 @@ func TestScreenshotHunksHistory(t *testing.T) {
 	a.OpenDiff(r, ch, true)
 	wait("diff 和历史", func() bool { d := diffDoc(a, ""); return d != nil && !d.Loading && r.Hist.Loaded })
 	focusNewSide(t, tt, diffDoc(a, ""))
-	diffDoc(a, "").Ged.GoToHunk(0)
+	viewOf(diffDoc(a, "")).diff.GoToHunk(0)
 	tt.Frame()
 	mustText(t, tt, "暂存这一块")
 	writeShot(t, tt, dir, "hunks.png")

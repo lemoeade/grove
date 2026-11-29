@@ -65,36 +65,6 @@ func TestZoomStep(t *testing.T) {
 	}
 }
 
-// SVG 预览按缓冲区解析、缓冲区变了才重解；解析失败报错但留着上一张；text / foreignObject / image 记成画不出来的。
-func TestSVGPreview(t *testing.T) {
-	root, _ := testutil.TempRepo(t)
-	src := `<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"><rect width="40" height="20" fill="red"/><text x="1" y="10">hi</text><svg:image href="x.png"/></svg>`
-	os.WriteFile(filepath.Join(root, "pic.svg"), []byte(src), 0o644)
-	d := NewFile(root, "pic.svg")
-	open(t, d)
-	if d.Buf == nil || !d.CanPreview() || d.Hex {
-		t.Fatalf("SVG 应按文本开、能预览：info=%q", d.Info)
-	}
-	img, errText, missing := d.SVGPreview()
-	if img == nil || errText != "" {
-		t.Fatalf("解析：%v %q", img, errText)
-	}
-	if w, h := img.Size(); w != 40 || h != 20 {
-		t.Errorf("大小 %v×%v", w, h)
-	}
-	if strings.Join(missing, ",") != "text,image" {
-		t.Errorf("画不出来的 %q", missing)
-	}
-	if again, _, _ := d.SVGPreview(); again != img {
-		t.Error("缓冲区没变也重解析了")
-	}
-	d.Buf.Set(`<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"><rect`)
-	broken, errText, missing := d.SVGPreview()
-	if errText == "" || broken != img || len(missing) != 0 {
-		t.Errorf("坏了的：图 %v（应留着上一张）、错 %q、画不出来的 %q", broken == img, errText, missing)
-	}
-}
-
 // 以十六进制读：只读前 HexMax 字节、Total 是整个文件；没有 NUL 的不算二进制（切得回文本）。历史版本一样。
 func TestReadHex(t *testing.T) {
 	root, _ := testutil.TempRepo(t)
@@ -118,14 +88,14 @@ func TestImgSides(t *testing.T) {
 	var b bytes.Buffer
 	png.Encode(&b, image.NewRGBA(image.Rect(0, 0, 5, 4)))
 	s := imgSides(git.DiffContent{OldName: "a.png", NewName: "b.png", New: b.Bytes()})
-	if s[0].Bitmap != nil || s[0].Err != "" || s[0].Name != "a.png" {
+	if s[0].Image != nil || s[0].Err != "" || s[0].Name != "a.png" {
 		t.Errorf("旧的那边：%+v", s[0])
 	}
-	if s[1].Bitmap == nil || s[1].Size != b.Len() || s[1].Name != "b.png" {
+	if s[1].Image == nil || s[1].Size != b.Len() || s[1].Name != "b.png" {
 		t.Errorf("新的那边：%+v", s[1])
 	}
 	s = imgSides(git.DiffContent{OldName: "a.png", NewName: "a.png", Old: []byte("不是图"), New: b.Bytes()})
-	if s[0].Bitmap != nil || !strings.HasPrefix(s[0].Err, "图片解码失败：") {
+	if s[0].Image != nil || !strings.HasPrefix(s[0].Err, "图片解码失败：") {
 		t.Errorf("坏图：%+v", s[0])
 	}
 }

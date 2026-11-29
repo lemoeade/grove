@@ -88,7 +88,7 @@ func TestScreenshotAppearance(t *testing.T) {
 
 	a, tt, wait = fresh()
 	d := a.OpenFile(a.Ws.Repos[0], "assets/photo.png", true)
-	wait("photo.png", func() bool { return d.Bitmap != nil && !d.Loading })
+	wait("photo.png", func() bool { return d.Image != nil && !d.Loading })
 	shots(tt, "image")
 
 	ab := wui.NewTester(AboutView(a, ""), 460, 600)

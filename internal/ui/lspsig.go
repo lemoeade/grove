@@ -96,7 +96,7 @@ func sigSpans(a *app.App, t *wui.Theme, in app.SignatureInfo) []wui.Span {
 func edSigCard(a *app.App, c *wui.Context, d *docs.Doc, in app.SignatureInfo, open wui.Rect, area wui.Rect, avoid wui.Rect) {
 	t := c.Theme()
 	cp := d.Buf.Pos(d.Caret())
-	line, ok := d.Ed.CharBox(cp.Line, cp.Col)
+	line, ok := viewOf(d).ed.CharBox(cp.Line, cp.Col)
 	if !ok {
 		line = open
 	}

@@ -66,7 +66,7 @@ func (a *App) docFrame(d *docs.Doc, focused bool) {
 	case docs.ReplacePreview, docs.RefactorPreview, docs.Compare, docs.Rebase, docs.Term, docs.MDPreview:
 		return
 	}
-	if d.Loading || d.Info != "" || d.Bitmap != nil || d.Buf == nil || d.Preview {
+	if d.Loading || d.Info != "" || d.Image != nil || d.Buf == nil || d.Preview {
 		return
 	}
 	a.SyncInlineBlame(d, focused) // 设置里开着行内 blame：光标行末尾那一条（只在键盘所在那组的当前标签上）

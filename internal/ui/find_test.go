@@ -41,13 +41,13 @@ func TestFindReplaceGoToLine(t *testing.T) {
 	tt.Type("第 2")
 	tt.Frame()
 	tt.Frame()
-	if _, n, _ := d.Ed.FindStatus(); n != 11 { // 第 2 行、第 20–29 行
+	if _, n, _ := viewOf(d).ed.FindStatus(); n != 11 { // 第 2 行、第 20–29 行
 		t.Fatalf("“第 2” 找到 %d 处", n)
 	}
 	mustText(t, tt, "1 / 11")
 	tt.Key(0, wui.KeyEscape)
 	tt.Frame()
-	if d.Ed.Find.Open || !d.EditorFocused() {
+	if viewOf(d).ed.Find.Open || !d.EditorFocused() {
 		t.Fatal("Esc 没关掉查找条、键盘没回到编辑器")
 	}
 
@@ -55,7 +55,7 @@ func TestFindReplaceGoToLine(t *testing.T) {
 	tt.Key(wui.Cmd|wui.Alt, wui.KeyF)
 	tt.Frame()
 	tt.Frame()
-	if !d.Ed.Find.Replace || !tt.Focused("替换为") { // 查找框里已经有字：键盘直接到替换框
+	if !viewOf(d).ed.Find.Replace || !tt.Focused("替换为") { // 查找框里已经有字：键盘直接到替换框
 		t.Fatal("⌥⌘F 没打开替换")
 	}
 	mustClick(t, tt, "在文件里查找")

@@ -386,6 +386,15 @@ once ged has drawn, and aligns with `linediff` itself before that, so `Doc.Using
 algorithms), and `docs.HunkTracker` replaces the editor change bar's incremental `DiffState`. The arch metric
 `mygo-widgets` is 0.
 
+**Phase 4 progress**: `docs` imports no `ged`, `gmd` or mygo `ui` (the `docs → ged` / `docs → gmd` inversions are
+gone). Widget state moved out of `Doc` into attachments (`docs/ext.go`: `ExtKey[T]`, `Ext`, `DropExt`, path-bound keys
+dropped on rename): ui's per-tab `tabView` holds the ged views and their sync bookkeeping (`Ged`, `Ed`, `EdSel`,
+`EdRange`, `EdOut`, `GedFocus`, `EatText`), the outline sidebar state, the image view (`Img`), decoded bitmaps, the
+SVG preview parse, `MDView` and the rebase list; app's Markdown options (`MD`) are an app attachment. `Bitmap` became
+`docs.Image` (bytes + size; decoding is the UI's). `app` talks to the views through `docs.Finder` / `EditorView` /
+`DiffView`. Still open: the `Document` / payload / `Tab` split, `docs.Derived`, the other modules' attachments, and
+deleting `Doc.Share`.
+
 **Phase 3 progress**: frames run in three phases (`BeginFrame` / `EndFrame` / `AfterFrame`). Every modal is one item on the
 window's dialog stack (`Window.dialogs`; `ShowDialog` / `Dismiss` / `Top[T]`), which replaces the per-dialog "open"
 flags. Keyboard hand-offs are one focus request slot (`RequestFocus` / `TakeFocus`) instead of a flag per target. Per-window

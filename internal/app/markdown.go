@@ -34,14 +34,28 @@ func (a *App) TogglePreview() {
 }
 
 // MarkdownOptions 是 d 的预览选项：图片从文件所在的目录读（网上的见 ImageLoader），链接交给 MarkdownLink。
+// 第一次预览时建；换了设置里网上图片的开关重建（里面有 mygo 读好的图片）。
 func (a *App) MarkdownOptions(d *docs.Doc) *gmd.Options {
-	if d.MD == nil {
-		d.MD = &gmd.Options{
+	m := docs.Ext(d, mdOptionsKey())
+	if off := a.W.Shared.Settings.NoRemoteImages; m.o.LoadImage == nil || m.remoteOff != off {
+		m.remoteOff = off
+		m.o = gmd.Options{
 			LoadImage: a.ImageLoader(d),
 			OnLink:    func(u string) { a.MarkdownLink(d, u) },
 		}
 	}
-	return d.MD
+	return &m.o
+}
+
+// mdOptions 是标签上挂的预览选项，和建它时网上图片的开关。
+type mdOptions struct {
+	o         gmd.Options
+	remoteOff bool
+}
+
+// mdOptionsKey 是预览选项的钥匙：和路径有关（图片、链接相对文件所在的目录），改名后重建。
+func mdOptionsKey() docs.ExtKey[mdOptions] {
+	return docs.ExtKey[mdOptions]{Name: "app.mdOptions", Path: true}
 }
 
 // MarkdownLink 处理预览里点的链接：#标题 滚到那个标题；http、https、mailto 用系统浏览器 / 邮件开；

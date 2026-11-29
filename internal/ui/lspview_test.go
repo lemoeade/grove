@@ -36,11 +36,11 @@ func rectsMeet(x, y wui.Rect) bool {
 func caretRect(t *testing.T, d *docs.Doc) wui.Rect {
 	t.Helper()
 	p := d.Buf.Pos(uitest.Cursor(d))
-	box, ok := d.Ed.CharBox(p.Line, p.Col)
+	box, ok := viewOf(d).ed.CharBox(p.Line, p.Col)
 	if !ok {
 		t.Fatal("光标不在视图里")
 	}
-	b := d.Ed.Bounds()
+	b := viewOf(d).ed.Bounds()
 	return wui.Rect{X: b.X + box.X, Y: b.Y + box.Y, W: max(box.W, 1), H: box.H}
 }
 
@@ -83,7 +83,7 @@ func TestLSPGedCompletionDoc(t *testing.T) {
 	if rectsMeet(panel, before) {
 		t.Errorf("文档盖住了列表：%v / %v", panel, before)
 	}
-	if ed := d.Ed.Bounds(); panel.X < ed.X || panel.X+panel.W > ed.X+ed.W+1 {
+	if ed := viewOf(d).ed.Bounds(); panel.X < ed.X || panel.X+panel.W > ed.X+ed.W+1 {
 		t.Errorf("文档出了编辑器：%v / %v", panel, ed)
 	}
 	// 选中按名字的词（不是服务器的）：没有文档
@@ -103,7 +103,7 @@ func TestLSPGedCompletionDoc(t *testing.T) {
 	if d.EdCompl == nil {
 		t.Fatal("窄了以后列表没了")
 	}
-	ed := d.Ed.Bounds()
+	ed := viewOf(d).ed.Bounds()
 	row, _ := tt.Find("fooServer")
 	if row.W < 100 || row.X+row.W > ed.X+ed.W-3 { // 行比列表窄 3（列表的内边距），没被裁掉
 		t.Errorf("列表出了编辑器：%v / %v", row, ed)
@@ -118,7 +118,7 @@ func TestLSPGedCompletionDoc(t *testing.T) {
 	tt.Frame()
 	if d.EdCompl != nil && shown(tt, docLabel) {
 		p, _ := tt.Find(docLabel)
-		if ed := d.Ed.Bounds(); p.Y < ed.Y || p.Y+p.H > ed.Y+ed.H+1 {
+		if ed := viewOf(d).ed.Bounds(); p.Y < ed.Y || p.Y+p.H > ed.Y+ed.H+1 {
 			t.Errorf("矮的时候文档出了编辑器：%v / %v", p, ed)
 		}
 	}
@@ -207,7 +207,7 @@ func TestLSPGedSignatureCard(t *testing.T) {
 	for range 3 {
 		tt.Frame()
 	}
-	ed := d.Ed.Bounds()
+	ed := viewOf(d).ed.Bounds()
 	if d.EdCompl == nil {
 		t.Fatal("矮了以后补全列表没了")
 	}

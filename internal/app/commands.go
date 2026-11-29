@@ -9,7 +9,6 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/docs"
-	"github.com/lemoeade/grove/internal/ged"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/keys"
@@ -114,16 +113,16 @@ func hasEditor(a *App) bool {
 // gedFind 是当前标签的查找条是 ged 的：ged 画的 Diff，或 ged 的单栏编辑器画的文件。
 func gedFind(a *App) bool { return findGed(a) != nil }
 
-// findGed 是当前标签上画着的 ged（Diff 的或单栏编辑器的）；mygo 的编辑器、没有标签是 nil。
-func findGed(a *App) *ged.Diff {
+// findGed 是当前标签上画着的部件的查找条（Diff 的或单栏编辑器的）；还没画过、没有标签是 nil。
+func findGed(a *App) docs.Finder {
 	d := a.CurrentDoc()
 	switch {
 	case d == nil:
 		return nil
 	case d.Kind == docs.Diff && d.UsingGed():
-		return d.Ged
+		return d.DiffModel.View
 	case d.Kind != docs.Diff && d.UsingEd():
-		return d.Ed
+		return d.EditorView()
 	}
 	return nil
 }
@@ -155,7 +154,7 @@ func findIn(cmd text.Command, dir int) func(a *App) {
 			a.CurrentDoc().Run(cmd)
 			return
 		}
-		if dir == 0 || !g.Find.Open || g.Find.Text == "" {
+		if dir == 0 || !g.FindShown() {
 			g.OpenFind()
 			return
 		}
@@ -704,7 +703,7 @@ func inEditorChecked(en func(a *App) bool, fn func(d *docs.Doc)) func(a *App) {
 // foldImports 折起文件开头的导入：ged 的单栏编辑器折第一段 import（还没画过没有可折的）。
 func foldImports(d *docs.Doc) {
 	if d.UsingEd() {
-		d.Ed.FoldImports()
+		d.EditorView().FoldImports()
 	}
 }
 

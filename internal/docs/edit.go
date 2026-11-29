@@ -2,17 +2,46 @@ package docs
 
 import "github.com/lemoeade/grove/internal/text"
 
-// 文件标签的编辑器是 Grove 自己画的 ged 单栏编辑器（Ed，ui/gedfile.go）。光标、选中的字在编辑模型里（editing.go），
+// 文件标签的编辑器是 Grove 自己画的 ged 单栏编辑器（ui/gedfile.go，交来的是 EditorView）。光标、选中的字在编辑模型里（editing.go），
 // 和 ged 每帧对齐；要看界面的（看得见哪几行、滚动、查找条、补全列表、悬停提示、编辑器命令）走下面这几个，问 ged。
 // 还没画过（刚打开、不起界面的测试）时这些没有界面可问：看得见的行是 0, 0，滚动不做，命令只做不要界面的（Exec）。
 
-// UsingEd 是上一帧画的是 ged 的单栏编辑器。
-func (d *Doc) UsingEd() bool { return d.EdOn && d.Ed != nil }
+// Finder 是部件上的查找条（Diff 和单栏编辑器都有）。
+type Finder interface {
+	CanEdit() bool
+	OpenFind()
+	OpenReplace()
+	FindStep(dir int) bool // 跳到下一处（1）/ 上一处（-1）
+	FindShown() bool       // 查找条开着、有要找的字
+}
+
+// EditorView 是界面画这个标签用的单栏编辑器（ui 给 ged 包一层，每帧画之前 SetEditorView）。
+type EditorView interface {
+	Finder
+	VisibleLines() (first, last int)
+	TopLine() (line float64, ok bool)
+	RowOf(line float64) float64
+	LineAtRow(v float64) float64
+	ScrollToLineFrac(line float64)
+	ScrollToLine(line int)
+	Command(cmd text.Command) bool
+	Focused() bool
+	FoldImports() bool
+}
+
+// SetEditorView 是界面每帧画编辑器之前：画它的部件。
+func (d *Doc) SetEditorView(v EditorView) { d.edView = v }
+
+// EditorView 是上一帧画这个标签的单栏编辑器；还没画过为 nil。
+func (d *Doc) EditorView() EditorView { return d.edView }
+
+// UsingEd 是上一帧画的是单栏编辑器。
+func (d *Doc) UsingEd() bool { return d.edView != nil }
 
 // VisibleLines 是上一帧看得见的第一行和最后一行（从 0 起），还没画过是 0, 0。
 func (d *Doc) VisibleLines() (first, last int) {
 	if d.UsingEd() {
-		return d.Ed.VisibleLines()
+		return d.edView.VisibleLines()
 	}
 	return 0, 0
 }
@@ -20,7 +49,7 @@ func (d *Doc) VisibleLines() (first, last int) {
 // TopLine 是上一帧顶上那一行（从 0 起，带小数：滚上去了几分之几）；还没画过 ok 为 false。
 func (d *Doc) TopLine() (float64, bool) {
 	if d.UsingEd() {
-		return d.Ed.TopLine()
+		return d.edView.TopLine()
 	}
 	return 0, false
 }
@@ -28,7 +57,7 @@ func (d *Doc) TopLine() (float64, bool) {
 // RowOf 是第 line 行（可带小数）从编辑器的第几个屏幕行起（折行的行占几行、折起来的不占）；没画过一行一个屏幕行。
 func (d *Doc) RowOf(line float64) float64 {
 	if d.UsingEd() {
-		return d.Ed.RowOf(line)
+		return d.edView.RowOf(line)
 	}
 	return line
 }
@@ -36,7 +65,7 @@ func (d *Doc) RowOf(line float64) float64 {
 // LineAtRow 是 RowOf 反过来：编辑器的第 v 个屏幕行（带小数）对着第几行（带小数）。
 func (d *Doc) LineAtRow(v float64) float64 {
 	if d.UsingEd() {
-		return d.Ed.LineAtRow(v)
+		return d.edView.LineAtRow(v)
 	}
 	return v
 }
@@ -44,21 +73,21 @@ func (d *Doc) LineAtRow(v float64) float64 {
 // ScrollToFrac 把第 line 行（可带小数）滚到顶上。
 func (d *Doc) ScrollToFrac(line float64) {
 	if d.UsingEd() {
-		d.Ed.ScrollToLineFrac(line)
+		d.edView.ScrollToLineFrac(line)
 	}
 }
 
 // ScrollTo 把第 line 行滚到顶上。
 func (d *Doc) ScrollTo(line int) {
 	if d.UsingEd() {
-		d.Ed.ScrollToLine(line)
+		d.edView.ScrollToLine(line)
 	}
 }
 
 // Run 在编辑器里执行一个编辑器命令（菜单、命令面板来的），做了返回 true；还没画过只做不要界面的（Exec）。
 func (d *Doc) Run(cmd text.Command) bool {
 	if d.UsingEd() {
-		return d.Ed.Command(cmd)
+		return d.edView.Command(cmd)
 	}
 	return d.Exec(cmd)
 }
@@ -90,4 +119,4 @@ type Tip struct {
 func (d *Doc) ShowTip(t *Tip) { d.EdTip = t }
 
 // EditorFocused 是编辑器上一帧有键盘焦点。
-func (d *Doc) EditorFocused() bool { return d.UsingEd() && d.Ed.Focused() }
+func (d *Doc) EditorFocused() bool { return d.UsingEd() && d.edView.Focused() }

@@ -77,7 +77,12 @@ func itemNamed(t *testing.T, items []text.Completion, label string) text.Complet
 }
 
 // useGed 让 d 像界面用 ged 画过一样（补全列表、提示走 d.EdCompl / d.EdTip）。
-func useGed(d *docs.Doc) { d.Ed, d.EdOn = ged.NewEditor(), true }
+func useGed(d *docs.Doc) { d.SetEditorView(gedView{ged.NewEditor()}) }
+
+// gedView 把 ged 的编辑器当 docs.EditorView（界面那边的 gedEdView 一样）。
+type gedView struct{ *ged.Diff }
+
+func (v gedView) FindShown() bool { return v.Find.Open && v.Find.Text != "" }
 
 const complSrc = "package main\n\nfunc main() {\n\tvar formatValue int\n\t_ = formatValue\n\tfo\n}\n"
 

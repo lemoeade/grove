@@ -470,8 +470,12 @@ func docContent(a *app.App, c *wui.Context, d *docs.Doc, focused bool) {
 		loadingSlow(c, d)
 	case d.Info != "":
 		message(c, iconAlert, d.Info, d.Where(), t.TextMuted)
-	case d.Bitmap != nil:
-		imageView(a, c, d, d.Bitmap, focused)
+	case d.Image != nil:
+		if bm, bad := bitmapOf(d, 0, d.Image); bm != nil {
+			imageView(a, c, d, bm, focused)
+		} else {
+			message(c, iconAlert, i18n.Tf("图片解码失败：%s", bad), d.Where(), t.TextMuted)
+		}
 	case d.Buf != nil && d.Preview:
 		if d.Conflict {
 			conflictBar(a, c, d)
@@ -727,12 +731,12 @@ func diffLook(a *app.App, d *docs.Doc) {
 	d.DiffModel.Unified = a.W.Lay.Unified || oneSided(d.DiffModel)
 	if d.ToHunk { // 刚读出来、切了局部 / 全文：ged 下一帧把这处改动滚进视图（GedFocus，-1 是光标所在那处，还没有就第一处）
 		d.ToHunk = false
-		d.GedFocus = -1
+		viewOf(d).gedFocus = -1
 		if hs := d.DiffModel.Hunks(); d.ReplaceHunk > 0 && d.ReplaceHunk <= len(hs) { // 替换预览从一处进来的
-			d.GedFocus = hs[d.ReplaceHunk-1].NewStart + 1
+			viewOf(d).gedFocus = hs[d.ReplaceHunk-1].NewStart + 1
 		}
 		if d.HunkLine > 0 { // 从编辑器的改动卡进来的
-			d.GedFocus = d.HunkLine
+			viewOf(d).gedFocus = d.HunkLine
 		}
 		d.ReplaceHunk, d.HunkLine = 0, 0
 	}

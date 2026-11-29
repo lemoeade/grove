@@ -267,11 +267,13 @@ ged has no notion of themes; every frame `internal/ui` assembles a `ged.Style` a
 
 ### Keeping the single-pane editor in sync with the edit model
 
-When ged is in use, `Doc.Ed` is that `*ged.Diff`, and `Doc.EdOn` means it was what got drawn last frame (`UsingEd()`).
+`gedFile` hands the `*ged.Diff` it draws with to the document as a `docs.EditorView` (`Doc.SetEditorView`, through the
+`gedEdView` adapter); `UsingEd()` is whether one has been attached. The `*ged.Diff` itself and the sync bookkeeping
+below live in ui's per-tab view state (`tabView`, see [Per-tab view state](#per-tab-view-state)).
 
 The edit model (`docs/model.go`, `Doc.model`) works without a view: it keeps the selections (primary last), read-only, diagnostics, label, diff base and editor options. Positions are byte offsets stamped with the text revision they belong to (a `text.Snapshot`, or `docs.StringRev` for the text a check or language server ran on). When the buffer has moved on (formatting, undo, a language server edit, an external reload), reading them compares that revision with the current one (common prefix and suffix, compared in 64 KB blocks): offsets before the change stay, offsets after it shift, offsets inside it are clamped into the new text; a diagnostic entirely inside the changed region is dropped. So the App code that queries the caret, `Doc.GoTo` / `Doc.Select`, snippets, word completion, formatting and dropped-in text work with or without a view. Two rules keep ged and the model in sync:
 
-- Before drawing each frame, `edPull`: if the model's selections differ from the last sync (`Doc.EdSel` / `Doc.EdRange`), the App has moved the carets; all of them are passed to ged with `SetSelections` (the primary one scrolled into view).
+- Before drawing each frame, `edPull`: if the model's selections differ from the last sync (`tabView.edSel` / `tabView.edRange`), the App has moved the carets; all of them are passed to ged with `SetSelections` (the primary one scrolled into view).
 - After ged handles an event, `Style.Changed` → `edPush`: if ged's carets changed, `Doc.SetSelections` with all of them.
 
 Beyond that:
@@ -406,3 +408,24 @@ Replace preview (`app/replacepreview.go`): opens a diff-style tab with the origi
 - Renames and moves inside the app carry the history along (`localMoved` → `Store.Move`).
 
 In the right panel's file history, local history entries and commits are interleaved by time (`Hist.Local`). Clicking an entry opens a compare tab (`OpenLocalCompare`, with that entry on the left and the current file on the right; `docs.Doc.Snapshot` records which entry it is), from which it can be restored (`RestoreSnapshot`, which first records a "Before restore" entry). Accidentally deleted files can be recovered with "Restore File from Local History…" (`>restore ` in the Command Palette) (`RestoreDeleted`).
+
+## Per-tab view state
+
+`docs` holds no widget state and imports neither `ged`, `gmd` nor mygo's `ui`. State that only the UI reads is hung on
+the tab as an attachment (`docs/ext.go`): a module declares one package-level `docs.ExtKey[T]`, and `docs.Ext(d, &key)`
+returns its value on that tab, creating it on first use; it is dropped with the tab. A key with `Path: true` is also
+dropped when the tab's path changes (a rename, a mirror following one), because what it holds depends on the file's
+directory.
+
+- ui's `tabView` (`ui/tabview.go`, reached with `viewOf(d)`): the ged used for a Diff and for the single-pane editor and
+  their sync bookkeeping, the outline sidebar's expansion and selection, the image view's zoom and scroll, decoded
+  bitmaps (`bitmapOf`: images are kept as bytes in `docs.Image`, checked by `image.DecodeConfig` when read and decoded
+  by the UI the first time they are drawn; a file whose header is fine but whose data is corrupt shows the decode error
+  in the view), the SVG preview's parse (`svgParsed`, keyed by buffer and version), the Markdown preview's `mdView` and
+  the rebase list.
+- app's Markdown preview options (`mdOptionsKey`, `Path: true`): the image loader and its cache resolve relative paths
+  against the file.
+
+`app` reaches the views only through interfaces in `docs`: `Finder` (find bar), `EditorView` (visible lines, scrolling,
+editor commands) and `DiffView` (hunks, current hunk, go to hunk / line).
+

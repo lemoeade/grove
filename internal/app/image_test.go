@@ -86,11 +86,11 @@ func TestHexToggle(t *testing.T) {
 	}
 
 	p := a.OpenFile(r, "pic.png", true)
-	wait("读好图片", func() bool { return p.Bitmap != nil && !p.Loading })
+	wait("读好图片", func() bool { return p.Image != nil && !p.Loading })
 	a.SetHex(p, true)
 	wait("图片的十六进制", func() bool { return p.Hex && p.Buf != nil && !p.Loading })
-	if p.Bitmap != nil || p.HexOnly() || !a.CanHex(p) || !strings.HasPrefix(p.Buf.String(), "00000000  89 50 4e 47 ") {
-		t.Fatalf("图片的十六进制：bitmap %v only %v", p.Bitmap != nil, p.HexOnly())
+	if p.Image != nil || p.HexOnly() || !a.CanHex(p) || !strings.HasPrefix(p.Buf.String(), "00000000  89 50 4e 47 ") {
+		t.Fatalf("图片的十六进制：bitmap %v only %v", p.Image != nil, p.HexOnly())
 	}
 
 	a.Flush()
@@ -119,8 +119,8 @@ func TestHexToggle(t *testing.T) {
 		t.Fatal("没重开 pic.png")
 	}
 	wait("重开读完", func() bool { return np.Buf != nil && !np.Loading })
-	if !np.Hex || np.Bitmap != nil {
-		t.Fatalf("重开没照十六进制：hex %v bitmap %v", np.Hex, np.Bitmap != nil)
+	if !np.Hex || np.Image != nil {
+		t.Fatalf("重开没照十六进制：hex %v bitmap %v", np.Hex, np.Image != nil)
 	}
 	if got, _ := os.ReadFile(filepath.Join(root, "pic.png")); !bytes.Equal(got, pic) {
 		t.Error("图片被改了")
@@ -149,26 +149,26 @@ func TestImageDiff(t *testing.T) {
 		t.Fatalf("没按图片 diff：info %q", d.Info)
 	}
 	s := d.ImgDiff
-	if s[0].Bitmap == nil || s[1].Bitmap == nil || s[0].Size != len(old) {
+	if s[0].Image == nil || s[1].Image == nil || s[0].Size != len(old) {
 		t.Fatalf("两边：%+v", s)
 	}
-	if w, h := s[1].Bitmap.Size(); w != 8 || h != 6 {
+	if w, h := s[1].Image.W, s[1].Image.H; w != 8 || h != 6 {
 		t.Errorf("新的 %d×%d", w, h)
 	}
 
 	a.ShowDiffFor(repo, "new.png")
 	n := a.CurrentDoc()
 	wait("读新文件的 diff", func() bool { return n != nil && n != d && !n.Loading })
-	if n.ImgDiff == nil || n.ImgDiff[0].Bitmap != nil || n.ImgDiff[0].Err != "" || n.ImgDiff[1].Bitmap == nil {
+	if n.ImgDiff == nil || n.ImgDiff[0].Image != nil || n.ImgDiff[0].Err != "" || n.ImgDiff[1].Image == nil {
 		t.Fatalf("新加的：info %q %+v", n.Info, n.ImgDiff)
 	}
 
 	v := a.OpenVersion(repo, git.Change{Kind: git.InCommit, Path: "logo.png", Code: 'A', Commit: head})
 	wait("读版本", func() bool { return !v.Loading })
-	if v.Bitmap == nil || v.Info != "" || v.Buf != nil {
+	if v.Image == nil || v.Info != "" || v.Buf != nil {
 		t.Fatalf("提交里的图片：info %q", v.Info)
 	}
-	if w, _ := v.Bitmap.Size(); w != 4 {
+	if w := v.Image.W; w != 4 {
 		t.Errorf("版本是 %d 宽，应是提交里的 4", w)
 	}
 }

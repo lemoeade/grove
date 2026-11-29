@@ -44,7 +44,7 @@ func refactorUICfg(t *testing.T, cfg lsptest.Config) (*app.App, *wui.Tester, fun
 	a, tt, wait := newUI(t, ws, "")
 	lspLoaded(a, wait)
 	d := a.OpenFile(a.Ws.Repos[0], "main.go", true)
-	wait("ged 的编辑器", func() bool { tt.Frame(); return uitest.Ready(d) && d.UsingEd() && d.Ed.Bounds().H > 0 })
+	wait("ged 的编辑器", func() bool { tt.Frame(); return uitest.Ready(d) && d.UsingEd() && viewOf(d).ed.Bounds().H > 0 })
 	lspOn(t, a, langserver.Gopls)
 	ready := lspStatusLabel(app.LSPServerInfo{Name: langserver.Gopls, State: lsp.Ready})
 	wait("gopls 就绪", func() bool { tt.Frame(); return shown(tt, ready) })
@@ -58,7 +58,7 @@ func refactorUICfg(t *testing.T, cfg lsptest.Config) (*app.App, *wui.Tester, fun
 		return ok
 	})
 	a.RequestFocus(app.FocusEditor)
-	wait("键盘给编辑器", func() bool { tt.Frame(); return d.Ed.Focused() })
+	wait("键盘给编辑器", func() bool { tt.Frame(); return viewOf(d).ed.Focused() })
 	return a, tt, wait, d, paths, sv
 }
 
@@ -126,7 +126,7 @@ func TestRefactorPreviewUI(t *testing.T) {
 	sv.Index(lsp.FileURI(paths[1]), refDisk(t, paths[1]))
 	sv.Index(lsp.FileURI(paths[2]), refDisk(t, paths[2]))
 	a.RequestFocus(app.FocusEditor)
-	wait("键盘回到编辑器", func() bool { tt.Frame(); return a.CurrentDoc() == d && d.Ed.Focused() })
+	wait("键盘回到编辑器", func() bool { tt.Frame(); return a.CurrentDoc() == d && viewOf(d).ed.Focused() })
 	at = strings.Index(uitest.Text(d), "Common()") + 2
 	uitest.Select(d, at, at)
 	tt.Frame()
@@ -232,7 +232,7 @@ func TestRefactorPreviewKeys(t *testing.T) {
 	tt.Key(0, wui.KeyDown)
 	wait("↓ 换到 gamma/def.go", func() bool { tt.Frame(); return sel() == "gamma/def.go" })
 	tt.Key(0, wui.KeyEnter)
-	wait("回车把键盘给 diff", func() bool { tt.Frame(); return prev.Ged != nil && prev.Ged.Focused() })
+	wait("回车把键盘给 diff", func() bool { tt.Frame(); return viewOf(prev).diff != nil && viewOf(prev).diff.Focused() })
 
 	head := "beta（仓库），1 处改动"
 	mustClickRow(t, tt, head)
@@ -340,7 +340,7 @@ func TestLSPWriteMenu(t *testing.T) {
 	tt.Frame()
 	menuAt := func() []string {
 		t.Helper()
-		r := d.Ed.Bounds()
+		r := viewOf(d).ed.Bounds()
 		tt.RightClickAt(r.X+r.W/2, r.Y+r.H-20)
 		tt.Frame()
 		return shownMenu(t, tt)

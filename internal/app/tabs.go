@@ -152,7 +152,7 @@ func (a *App) OpenAt(r *Repo, rel string, j docs.Jump, pin bool) *docs.Doc {
 func (a *App) JumpHere(j docs.Jump) {
 	d := a.CurrentDoc()
 	if d != nil && d.Kind == docs.Diff && d.UsingGed() {
-		d.Ged.GoToLine(j.Line)
+		d.DiffModel.View.GoToLine(j.Line)
 		return
 	}
 	if d == nil || d.IsDiffView() {

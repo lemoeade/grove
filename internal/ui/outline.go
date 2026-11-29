@@ -34,7 +34,7 @@ func outlineView(a *app.App, c *wui.Context) {
 			}
 			wui.Text(c, title).FontSize(sideSub).TextColor(t.TextMuted.Alpha(0.8)).SingleLine().Ellipsis("…").MinWidth(0).Grow(1)
 			if tree != nil && len(tree.Kids) > 0 {
-				st := &d.OutlineSt
+				st := &viewOf(d).outlineSt
 				iconButton(c, iconExpandAll, i18n.T("展开所有符号"), func() {
 					for k := range tree.Kids {
 						st.Open.Add(k)
@@ -70,18 +70,18 @@ type outlineKey struct{ d *docs.Doc }
 
 // outlineTree 是大纲的树：wui.Outline，键是 outline.Flat.Key。
 func outlineTree(a *app.App, c *wui.Context, d *docs.Doc, tree *outline.Tree) {
-	st := &d.OutlineSt
-	if d.OutlineSeen == nil {
-		d.OutlineSeen, d.OutlineSel = map[string]bool{}, -1
+	st := &viewOf(d).outlineSt
+	if viewOf(d).outlineSeen == nil {
+		viewOf(d).outlineSeen, viewOf(d).outlineSel = map[string]bool{}, -1
 	}
-	if d.OutlineSyms != tree { // 重新解析过：新出现的有子项的符号默认展开，用户收起过的不动
+	if viewOf(d).outlineSyms != tree { // 重新解析过：新出现的有子项的符号默认展开，用户收起过的不动
 		for k := range tree.Kids {
-			if !d.OutlineSeen[k] {
-				d.OutlineSeen[k] = true
+			if !viewOf(d).outlineSeen[k] {
+				viewOf(d).outlineSeen[k] = true
 				st.Open.Add(k)
 			}
 		}
-		d.OutlineSyms = tree
+		viewOf(d).outlineSyms = tree
 	}
 	cur := ""
 	if p, ok := d.Cursor(); ok {
@@ -89,10 +89,10 @@ func outlineTree(a *app.App, c *wui.Context, d *docs.Doc, tree *outline.Tree) {
 			cur = tree.Flat[i].Key
 		}
 	}
-	follow := cur != d.OutlineCur
-	d.OutlineCur = cur
+	follow := cur != viewOf(d).outlineCur
+	viewOf(d).outlineCur = cur
 
-	st.List.Selected = &d.OutlineSel
+	st.List.Selected = &viewOf(d).outlineSel
 	st.List.Label = func(i int) string { return symbolLabel(&tree.Flat[tree.ByKey[st.Item(i)]]) }
 	clicked := ""
 	l := newListLook(a, c, sideRowRadius())
@@ -100,7 +100,7 @@ func outlineTree(a *app.App, c *wui.Context, d *docs.Doc, tree *outline.Tree) {
 	var list wui.Element
 	l.build(c, func() {
 		list = wui.Outline(c, st, tree.Roots, func(k string) []string { return tree.Kids[k] }, func(k string) {
-			sel := d.OutlineSel >= 0 && d.OutlineSel < st.Rows() && st.Item(d.OutlineSel) == k
+			sel := viewOf(d).outlineSel >= 0 && viewOf(d).outlineSel < st.Rows() && st.Item(viewOf(d).outlineSel) == k
 			l.row(c, sel, focused, func() {
 				if outlineRow(c, &tree.Flat[tree.ByKey[k]], onAccent(a, sel)) {
 					clicked = k
@@ -117,10 +117,10 @@ func outlineTree(a *app.App, c *wui.Context, d *docs.Doc, tree *outline.Tree) {
 		return -1
 	}
 	jump := func(focus bool) {
-		if d.OutlineSel < 0 || d.OutlineSel >= st.Rows() {
+		if viewOf(d).outlineSel < 0 || viewOf(d).outlineSel >= st.Rows() {
 			return
 		}
-		line := tree.Flat[tree.ByKey[st.Item(d.OutlineSel)]].Line
+		line := tree.Flat[tree.ByKey[st.Item(viewOf(d).outlineSel)]].Line
 		switch pv := a.CurrentDoc(); {
 		case pv != nil && pv != d: // 旁边的预览：预览滚过去，源文件的光标也挪过去
 			pv.AnchorLine = line + 1
@@ -137,17 +137,17 @@ func outlineTree(a *app.App, c *wui.Context, d *docs.Doc, tree *outline.Tree) {
 	}
 	switch {
 	case clicked != "": // 行里的内容接了点击（列表就不选了）：选中它、跳过去、键盘回编辑器
-		d.OutlineSel = rowOf(clicked)
+		viewOf(d).outlineSel = rowOf(clicked)
 		jump(true)
 	case list.Submitted():
 		jump(true)
 	case list.Changed():
 		jump(false)
 	case follow:
-		d.OutlineSel = -1
+		viewOf(d).outlineSel = -1
 		if i, ok := tree.ByKey[cur]; ok {
 			if r := rowOf(tree.Flat[visibleSymbol(tree, st, i)].Key); r >= 0 {
-				d.OutlineSel = r
+				viewOf(d).outlineSel = r
 				st.List.ScrollIntoView(r)
 			}
 		}

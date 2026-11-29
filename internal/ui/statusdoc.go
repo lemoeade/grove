@@ -27,9 +27,9 @@ func docStatus(a *app.App, c *wui.Context, d *docs.Doc) {
 	item := func(s string) wui.Element {
 		return wui.Text(c, s).FontSize(10.5).TextColor(muted).SingleLine().Shrink(0)
 	}
-	if d.Bitmap != nil {
-		w, h := d.Bitmap.Size()
-		item(fmt.Sprintf("%d × %d · %s", w, h, zoomLabel(d.Img.Shown)))
+	if bm, _ := bitmapOf(d, 0, d.Image); bm != nil {
+		w, h := bm.Size()
+		item(fmt.Sprintf("%d × %d · %s", w, h, zoomLabel(viewOf(d).img.Shown)))
 	}
 	if d.Hex && d.Buf != nil { // 十六进制：光标那个字节的偏移，没有语言、缩进、换行、编码
 		off := docs.HexOffset(d.CaretPos())

@@ -16,12 +16,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/egoist/mygo/ui"
-
 	"github.com/lemoeade/grove/internal/core"
-	"github.com/lemoeade/grove/internal/ged"
 	"github.com/lemoeade/grove/internal/git"
-	"github.com/lemoeade/grove/internal/gmd"
 	"github.com/lemoeade/grove/internal/highlight"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/outline"
@@ -96,11 +92,10 @@ type Doc struct {
 	// 对比基准和从磁盘读来的状态（Share），光标、滚动、折叠、查找、预览、图片缩放各自的；Key 带着它，所以各算各的标签
 	Copy int
 
-	Buf    *text.Buffer
-	model  editModel    // 光标、选择、只读、诊断、编辑器选项（model.go；门面在 editing.go）
-	Base   *text.Buffer // HEAD（历史版本：父提交）里的版本，编辑器槽里标出改动
-	Bitmap *ui.Bitmap   // 图片
-	Img    ImgView      // 图片视图（图片、SVG 预览、图片 diff）的缩放和滚动
+	Buf   *text.Buffer
+	model editModel    // 光标、选择、只读、诊断、编辑器选项（model.go；门面在 editing.go）
+	Base  *text.Buffer // HEAD（历史版本：父提交）里的版本，编辑器槽里标出改动
+	Image *Image       // 图片：原样的字节和图头里的大小，界面画的时候解码
 	// ImgDiff 是 Diff 标签两边都是图片（或一边没有）时的两张：旧、新
 	ImgDiff *[2]ImgSide
 	// Hex 是按十六进制看：缓冲区里是 HexDump 的 dump（只读），HexTotal 是文件一共多少字节（dump 只有前 HexMax）
@@ -126,9 +121,6 @@ type Doc struct {
 	ReplaceHunk int
 	// HunkLine 是从编辑器的改动卡“在 Diff 中打开”进来时要滚到的那块：新文件第 HunkLine-1 行所在（或它后面）的那块，0 是不指定
 	HunkLine int
-	// GedFocus 是 ged 的 Diff 下一帧滚到哪处改动：新文件第 GedFocus-1 行所在（或它后面）的那处；-1 是刚跳到的那处
-	// （还没有就第一处）；0 不滚。界面在 ToHunk 时定下、画 ged 时用掉
-	GedFocus int
 	// Hits 是搜索编辑器（Kind == SearchDoc）每一行指向的地方，下标是行号；SearchSrc 是 app 记的怎么重新生成
 	// （查询、范围、结果：docs 不认 search 的类型），SearchLines 是生成时的上下文行数
 	Hits        []SearchHit
@@ -186,12 +178,9 @@ type Doc struct {
 
 	// Markdown 预览（⇧⌘V）
 	Preview bool
-	MD      *gmd.Options // 预览的选项和读好的图片；第一次预览时建，改名后重建
-	Anchor  string       // 预览里点了 #标题 的链接，下一帧滚到那个标题
+	Anchor  string // 预览里点了 #标题 的链接，下一帧滚到那个标题
 	// AnchorLine 是要滚到的源码行加一（0 是没有）：预览里点大纲、并排预览跟着编辑器时滚到这一行所在的块
 	AnchorLine int
-	// MDView 是预览界面自己留着的状态（internal/ui 的 mdView：整理过的源码、分块、滚动位置），切回源码再切回来接着用
-	MDView any
 	// MDSource 是并排预览（Kind == MDPreview）跟着的 Markdown 标签
 	MDSource *Doc
 	// MDLocked 是并排预览锁定了：不跟着换到别的 Markdown 标签（照 VS Code 的“锁定的预览”）
@@ -199,13 +188,6 @@ type Doc struct {
 	mdText   string
 	mdVer    uint64
 	mdOK     bool
-	// SVG 预览（SVGPreview）：缓冲区变了才重新解析，svgImg 是最近一次成功的
-	svgImg     *ui.SVG
-	svgErr     string
-	svgMissing []string
-	svgVer     uint64
-	svgOK      bool
-
 	// 冲突标记块（ConflictBlocks）：缓冲区变了才重新扫
 	cfBlocks []ConflictBlock
 	cfVer    uint64
@@ -226,13 +208,6 @@ type Doc struct {
 	dolTree [2]*outline.Tree
 	dolBuf  [2]*text.Buffer
 	dolVer  [2]uint64
-	// 侧栏大纲的展开和选中，按标签记（键是 outline.Flat.Key）；OutlineSeen 是见过的有子项的符号（新出现的默认展开），
-	// OutlineSyms 是展开状态对过的那棵树，OutlineCur 是上一帧光标所在的符号（变了才跟着选中、滚到）
-	OutlineSt   ui.OutlineState[string]
-	OutlineSeen map[string]bool
-	OutlineSyms *outline.Tree
-	OutlineCur  string
-	OutlineSel  int // 侧栏大纲选中的行（-1 没选）；OutlineSeen 为 nil 时还没建过，从 -1 起
 	// StickyCur 是粘性滚动上一帧看到的光标：变了、光标那一行落在吸着的行底下，就往上滚到露出来；-1 是下一帧再看一遍
 	StickyCur int
 
@@ -245,16 +220,10 @@ type Doc struct {
 	// 改动、保存、撤销都是它的；nil 为只看。不记进会话
 	EditDoc *Doc
 
-	Ged *ged.Diff // Grove 自己的并排 Diff 的状态（滚动、折叠、排好的字），ui 的 gedDiff 建
-	// Ed 是 Grove 自己画的单栏编辑器（ged.NewEditor），文件标签用它画时 ui 的 gedFile 建；EdOn 是上一帧画的是它，
-	// 这时看得见哪几行、滚到哪、编辑器命令、补全列表都问它（edit.go），光标和选中的字两边对齐（EdSel）。
-	Ed      *ged.Diff
-	EdOn    bool
-	EdSel   []text.Selection // 上次对齐时模型的选择：模型的和它不一样就是 App 那边挪过光标（GoTo、Select、命令）
-	EdCompl *Completions     // ged 编辑器上开着的补全列表；nil 没开
-	EdTip   *Tip             // ged 编辑器上的悬停提示；nil 没有
-	EdRange []ged.Range      // 上次对齐时 ged 的选择（主光标最后）：ged 的变了才往模型推
-	EdOut   bool             // 指针离开了悬停的那个字：提示上一帧也没被指着就关
+	// edView 是界面上一帧画这个标签用的单栏编辑器（ui 交来，SetEditorView）：看得见哪几行、滚到哪、编辑器命令问它（edit.go）
+	edView  EditorView
+	EdCompl *Completions // 编辑器上开着的补全列表；nil 没开
+	EdTip   *Tip         // 编辑器上的悬停提示；nil 没有
 
 	// blame 装订线（⌃⌘B，app/blame.go）：按标签记，不进 state.json
 	ShowBlame    bool
@@ -267,7 +236,6 @@ type Doc struct {
 	// 外部格式化（app/format.go）
 	Formatting   bool // 正在后台跑：状态栏"正在格式化…"，再按一次不另起
 	FormatWarned bool // 保存时格式化失败已经提示过了：这个标签格式化成功之前不再提示
-	EatText      bool // 编辑器刚接了 ⇧⌥F：macOS 随后送进来的、⌥ 打出的那段字（Ï）吞掉（ui.docKeys）
 
 	// 检查（app/lint.go）：交给编辑器的诊断是哪个缓冲区、这个文件的问题第几版（app.SyncProblems 对着它认要不要重设）
 	ProbBuf *text.Buffer
@@ -285,6 +253,8 @@ type Doc struct {
 
 	// TermNum 是编辑器区的终端标签（Kind == Term）在仓库里的号（app.TermTab.Num）：docs 不认 app 的类型，app.TermTabOf 拿它找回来
 	TermNum int
+
+	ext map[any]extSlot // 别的模块的挂件（ext.go）
 }
 
 // BlameKey 是 blame 算的是哪一版：第几次（重）读、缓冲区的版本（保存后变了要重算）、仓库的 HEAD（提交、切分支后重算）。
@@ -453,7 +423,7 @@ func (d *Doc) IsDiffView() bool {
 
 // UsingGed 是界面已经给这个 Diff 建过 ged（画过一帧）：跳到某一行、查找这些只有画着才有的事走 ged。
 func (d *Doc) UsingGed() bool {
-	return d.Ged != nil && d.DiffModel != nil
+	return d.DiffModel != nil && d.DiffModel.View != nil
 }
 
 // NewTerm 是仓库 root 里号为 num 的终端标签开在编辑器区的样子，title 是标签名（app.Repo.TermLabel）。
@@ -660,8 +630,8 @@ func (d *Doc) Moved(rel string) {
 		d.Buf.SetLanguage(d.language())
 		d.model.label = i18n.Tf("编辑 %s", d.Title)
 	}
-	d.MD = nil     // 图片相对的目录变了
-	d.olOK = false // 语言可能换了
+	d.dropPathExt() // 图片、链接相对的目录变了
+	d.olOK = false  // 语言可能换了
 }
 
 // Share 让 d（同一个文件的另一份）跟上 o：共用 o 的缓冲区和对比基准，抄 o 从磁盘读来、保存时改的状态
@@ -678,7 +648,7 @@ func (d *Doc) Share(o *Doc) {
 			}
 		}
 		d.Buf = o.Buf
-		d.mdOK, d.svgOK, d.cfOK, d.olOK = false, false, false, false
+		d.mdOK, d.cfOK, d.olOK = false, false, false
 		if swap {
 			d.GoTo(at)
 		}
@@ -687,10 +657,10 @@ func (d *Doc) Share(o *Doc) {
 		}
 	}
 	if d.Rel != o.Rel || d.Abs != o.Abs {
-		d.MD = nil
+		d.dropPathExt()
 	}
 	d.Root, d.Rel, d.Abs, d.Title = o.Root, o.Rel, o.Abs, o.Title
-	d.Bitmap, d.Info, d.Loading, d.Conflict, d.Hex, d.HexTotal = o.Bitmap, o.Info, o.Loading, o.Conflict, o.Hex, o.HexTotal
+	d.Image, d.Info, d.Loading, d.Conflict, d.Hex, d.HexTotal = o.Image, o.Info, o.Loading, o.Conflict, o.Hex, o.HexTotal
 	d.SlowLoad, d.BasePending = o.SlowLoad, o.BasePending
 	d.Mtime, d.Size, d.Mode, d.Enc, d.ForcedEnc = o.Mtime, o.Size, o.Mode, o.Enc, o.ForcedEnc
 	d.Lossy, d.Broken, d.Big, d.Lang, d.Indent, d.Locked = o.Lossy, o.Broken, o.Big, o.Lang, o.Indent, o.Locked
@@ -757,8 +727,8 @@ func (d *Doc) Dir() string {
 	return filepath.Join(d.Root, filepath.FromSlash(path.Dir(d.Rel)))
 }
 
-// MarkdownSource 是预览要显示的文字：缓冲区变了才重新取一次。大文件为空（不为它拼整个缓冲区）。
-func (d *Doc) MarkdownSource() string {
+// PreviewSource 是预览（Markdown、SVG）要显示的文字：缓冲区变了才重新取一次，没变时给的是同一个字符串。大文件为空（不为它拼整个缓冲区）。
+func (d *Doc) PreviewSource() string {
 	if d.Big || d.Buf == nil {
 		return ""
 	}
@@ -1120,7 +1090,7 @@ func ReadFileText(abs, root, rel string, fresh bool, enc textenc.Encoding) Loade
 // Start 开始一次（重）读，返回这次的编号。
 func (d *Doc) Start() int {
 	n := d.Gen.Next()
-	d.Loading = d.Buf == nil && d.Bitmap == nil && d.DiffModel == nil && d.ImgDiff == nil
+	d.Loading = d.Buf == nil && d.Image == nil && d.DiffModel == nil && d.ImgDiff == nil
 	d.SlowLoad, d.BasePending = false, false
 	d.Info = ""
 	return n
@@ -1146,15 +1116,15 @@ func (d *Doc) ApplyFile(gen int, l Loaded) bool {
 	case l.Hex:
 		d.applyHex(l)
 	case l.Image:
-		bm, err := ui.DecodeBitmap(l.Data)
+		img, err := decodeImage(l.Data)
 		if err != nil {
 			d.Info = i18n.Tf("图片解码失败：%s", err.Error())
 			return true
 		}
-		d.Bitmap, d.Buf, d.Base, d.Big, d.Hex = bm, nil, nil, false, false
+		d.Image, d.Buf, d.Base, d.Big, d.Hex = img, nil, nil, false, false
 	default:
 		d.Hex = false
-		d.Bitmap, d.Enc, d.Big, d.Lossy, d.Broken = nil, l.Enc, l.Big, l.Lossy, l.Broken
+		d.Image, d.Enc, d.Big, d.Lossy, d.Broken = nil, l.Enc, l.Big, l.Lossy, l.Broken
 		d.setText(l)
 		d.model.readOnly = !l.Editable || d.Snapshot != 0 || d.Locked // 本地历史的那一份、硬性只读的只读
 	}
@@ -1236,12 +1206,12 @@ func (d *Doc) ApplyVersion(gen int, l Loaded) bool {
 		d.Size = l.Size
 		d.applyHex(l)
 	case l.Image:
-		bm, err := ui.DecodeBitmap(l.Data)
+		img, err := decodeImage(l.Data)
 		if err != nil {
 			d.Info = i18n.Tf("图片解码失败：%s", err.Error())
 			return true
 		}
-		d.Size, d.Bitmap, d.Buf, d.Hex = l.Size, bm, nil, false
+		d.Size, d.Image, d.Buf, d.Hex = l.Size, img, nil, false
 	default:
 		d.Size, d.Enc, d.Big, d.Lossy, d.Broken, d.Hex = l.Size, l.Enc, l.Big, l.Lossy, l.Broken, false
 		d.setText(l)

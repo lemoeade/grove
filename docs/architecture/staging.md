@@ -113,7 +113,7 @@ pencil toggle on its tab bar (command `diff.editInPlace`, `ToggleDiffEdit`).
   regardless of `unified`, and the side-by-side / unified button on the tab bar is grayed out. ged follows `DiffModel.Unified` (`SetUnified`).
 - Soft wrap: `gedDiff` sets ged's `Style.Wrap` from `WrapOf` (⌥Z's `canWrap` also accepts text Diffs).
 - When freshly read, or after switching between around-changes and full-file (`Doc.ToHunk`), the hunk at the cursor is
-  scrolled into view; for ged this is `Doc.GedFocus`: a positive number is the new-side line to land on (+1), and -1 means
+  scrolled into view; for ged this is `tabView.gedFocus` (ui): a positive number is the new-side line to land on (+1), and -1 means
   the change just jumped to (or the first one if there isn't one yet).
 - The bottom bar's `compareLabel` reads "Staged changes" / "Unstaged changes" for staged / unstaged, with things like `HEAD ↔ index` in the tooltip.
 

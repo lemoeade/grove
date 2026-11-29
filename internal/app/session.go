@@ -252,7 +252,7 @@ func (a *App) restoreTabs() {
 		if !mirror { // 镜像的编码、十六进制跟着第一份
 			a.reopenAs(d, textenc.Encoding(t.Enc))
 			if t.Hex && !d.Hex && (d.Kind == docs.File || d.Kind == docs.Version) { // 照十六进制开（二进制读好了自己就是）
-				d.Hex, d.Buf, d.Bitmap = true, nil, nil
+				d.Hex, d.Buf, d.Image = true, nil, nil
 				a.readDoc(d, true)
 			}
 		}

@@ -72,10 +72,10 @@ func TestBlameGutter(t *testing.T) {
 	if !ok1 || !ok2 {
 		t.Fatalf("找不到段：%v %v", ok1, ok2)
 	}
-	if want := 2 * d.Ed.RowHeight(); abs32(bob.Y-first.Y-want) > 0.5 {
+	if want := 2 * viewOf(d).ed.RowHeight(); abs32(bob.Y-first.Y-want) > 0.5 {
 		t.Errorf("Bob 那段在 %v，第一段在 %v，差应是两行 %v", bob.Y, first.Y, want)
 	}
-	if want := 2 * d.Ed.RowHeight(); abs32(bob.H-want) > 0.5 {
+	if want := 2 * viewOf(d).ed.RowHeight(); abs32(bob.H-want) > 0.5 {
 		t.Errorf("Bob 那段高 %v，应是两行 %v", bob.H, want)
 	}
 
