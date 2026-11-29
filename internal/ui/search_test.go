@@ -68,7 +68,7 @@ func TestSearchPage(t *testing.T) {
 	// ← 收起文件，→ 展开
 	tt.Key(0, wui.KeyLeft)
 	tt.Frame()
-	if len(uitest.SearchRows(a)) != 1 || uitest.SearchRows(a)[0].Open || tt.HasText("结果 demo/a.txt:20:14") {
+	if len(uitest.SearchRows(a)) != 1 || uitest.SearchRowOpen(uitest.SearchRows(a)[0]) || tt.HasText("结果 demo/a.txt:20:14") {
 		t.Fatalf("← 没收起：%+v", uitest.SearchRows(a))
 	}
 	tt.Key(0, wui.KeyRight)
@@ -282,7 +282,7 @@ func TestSearchMultiLine(t *testing.T) {
 
 	// 撤销上次替换：清空了搜索框也在；写盘的 a.txt 写回去，开着的 b.txt 留给 ⌘Z
 	mustClick(t, tt, "撤销上次替换")
-	if a.Win().Confirming() == nil || a.Win().Confirming().Title != "撤销上次替换？" || !strings.Contains(a.Win().Confirming().Message, "把 1 个文件写回替换前的内容（开着的 1 个文件请在编辑器里 ⌘Z）") {
+	if a.Win().Confirming() == nil || uitest.ConfirmTitle(a) != "撤销上次替换？" || !strings.Contains(uitest.ConfirmMsg(a), "把 1 个文件写回替换前的内容（开着的 1 个文件请在编辑器里 ⌘Z）") {
 		t.Fatalf("问话 %+v", a.Win().Confirming())
 	}
 	mustClick(t, tt, "撤销")

@@ -106,7 +106,7 @@ func TestHistDayHeader(t *testing.T) {
 	rows := app.HistRows(r)
 	var days int
 	for _, row := range rows {
-		if row.CI == app.DayRow {
+		if uitest.HistRowCommit(row) == app.DayRow {
 			days++
 		}
 	}
@@ -152,7 +152,7 @@ func TestHistDayHeader(t *testing.T) {
 	tt.Key(0, wui.KeyDown)
 	tt.Frame()
 	rows = app.HistRows(r)
-	if uitest.HistSel(h) < 0 || uitest.HistSel(h) >= len(rows) || rows[uitest.HistSel(h)].CI < 0 || uitest.Commits(h)[rows[uitest.HistSel(h)].CI].Subject != "第 1 天 11" {
+	if uitest.HistSel(h) < 0 || uitest.HistSel(h) >= len(rows) || uitest.HistRowCommit(rows[uitest.HistSel(h)]) < 0 || uitest.Commits(h)[uitest.HistRowCommit(rows[uitest.HistSel(h)])].Subject != "第 1 天 11" {
 		t.Errorf("方向键落在第 %d 行：%+v", uitest.HistSel(h), rows)
 	}
 }

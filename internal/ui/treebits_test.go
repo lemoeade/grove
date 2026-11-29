@@ -68,12 +68,12 @@ func TestTreeTypeToFind(t *testing.T) {
 
 	// 仓库行：打 o 到 other 仓库、打 p 回 proj 仓库（行不展开也不收起）
 	typed("打 o", "仓库", wui.KeyO)
-	if row, _ := a.Tree().TreeRowAt(uitest.TreeSel(a)); uitest.RepoName(row.Repo) != "other" || !uitest.RepoExpanded(row.Repo) {
+	if row, _ := a.Tree().TreeRowAt(uitest.TreeSel(a)); uitest.RepoName(uitest.TreeRowRepo(row)) != "other" || !uitest.RepoExpanded(uitest.TreeRowRepo(row)) {
 		t.Fatalf("打 o 该到 other 仓库行（还展开着）：%+v", row)
 	}
 	typed("打 om", "omega.txt", wui.KeyO, wui.KeyM)
 	typed("打 p", "仓库", wui.KeyP)
-	if row, _ := a.Tree().TreeRowAt(uitest.TreeSel(a)); uitest.RepoName(row.Repo) != "proj" {
+	if row, _ := a.Tree().TreeRowAt(uitest.TreeSel(a)); uitest.RepoName(uitest.TreeRowRepo(row)) != "proj" {
 		t.Fatalf("打 p 该到 proj 仓库行：%+v", row)
 	}
 
@@ -180,7 +180,7 @@ func TestTreeDragDwell(t *testing.T) {
 	}
 	tt.Release(x, y)
 	tt.Frame()
-	if a.Win().Confirming() == nil || a.Win().Confirming().Title != "把 u.txt 复制到 other？" || !strings.Contains(a.Win().Confirming().Message, "proj 里原来的不动") {
+	if a.Win().Confirming() == nil || uitest.ConfirmTitle(a) != "把 u.txt 复制到 other？" || !strings.Contains(uitest.ConfirmMsg(a), "proj 里原来的不动") {
 		t.Fatalf("跨仓库松手没先问复制：%+v", a.Win().Confirming())
 	}
 	mustClickRow(t, tt, "复制")
@@ -188,7 +188,7 @@ func TestTreeDragDwell(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(proj.Root, "u.txt")); err != nil {
 		t.Fatal("跨仓库复制把原来的拿走了")
 	}
-	if row, ok := a.Tree().TreeRowAt(uitest.TreeSel(a)); !ok || row.Repo != or || row.Path != "u.txt" {
+	if row, ok := a.Tree().TreeRowAt(uitest.TreeSel(a)); !ok || uitest.TreeRowRepo(row) != or || row.Path != "u.txt" {
 		t.Errorf("没选中复制过去的：%+v", row)
 	}
 }
@@ -352,7 +352,7 @@ func TestTreeRepoReorder(t *testing.T) {
 	if names() != "third proj other" || saved() != "third proj other" {
 		t.Fatalf("third 拖到 proj 上面：Repos %s，工作区文件 %s", names(), saved())
 	}
-	if row, _ := a.Tree().TreeRowAt(uitest.TreeSel(a)); !row.Root || uitest.RepoName(row.Repo) != "third" {
+	if row, _ := a.Tree().TreeRowAt(uitest.TreeSel(a)); !uitest.TreeRowIsRepo(row) || uitest.RepoName(uitest.TreeRowRepo(row)) != "third" {
 		t.Errorf("光标没跟着 third：%+v", row)
 	}
 

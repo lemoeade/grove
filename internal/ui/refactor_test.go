@@ -100,16 +100,7 @@ func TestRefactorPreviewUI(t *testing.T) {
 	for _, s := range []string{"alpha", "beta", "gamma", "main.go", "use.go", "def.go", "5 处改动 · 3 个文件 · 3 个仓库", "按“应用改动”后：1 个开着的文件改在编辑器里（不保存，⌘Z 撤销），2 个文件写进磁盘（记本地历史，能撤销）。在那之前什么都不改", "应用改动", "取消"} {
 		wait("预览上有 "+s, func() bool { tt.Frame(); return shown(tt, s) })
 	}
-	sel := func() string {
-		for _, g := range a.LSP().RefactorGroups(prev) {
-			for _, f := range g.Files {
-				if f.Sel {
-					return g.Repo + "/" + f.Rel
-				}
-			}
-		}
-		return ""
-	}
+	sel := func() string { return uitest.RefactorShown(a.LSP().RefactorGroups(prev)) }
 	wait("第一个文件的 diff", func() bool { tt.Frame(); return uitest.DiffModel(prev) != nil && shown(tt, "现在 ↔ 重构后") })
 	if sel() != "alpha/main.go" || !shown(tt, "第 1 / 2 处改动") {
 		t.Errorf("一开始该是 alpha/main.go 的 diff：%q", sel())
@@ -166,7 +157,7 @@ func TestCodeActionUI(t *testing.T) {
 		tt.Frame()
 		list, _, _ := a.Probs().ProblemList()
 		for _, q := range list {
-			if q.Source == langserver.Gopls {
+			if uitest.ProblemSource(q) == langserver.Gopls {
 				return true
 			}
 		}
@@ -180,7 +171,7 @@ func TestCodeActionUI(t *testing.T) {
 	if !tt.Focused("代码操作") {
 		t.Error("焦点不在代码操作的筛选框")
 	}
-	if uitest.PaletteItems(a)[0].Text != lsptest.TitleFixBad {
+	if uitest.ItemText(uitest.PaletteItems(a)[0]) != lsptest.TitleFixBad {
 		t.Fatalf("推荐的没在最前：%+v", uitest.PaletteItems(a))
 	}
 	if !tt.Focused("代码操作") || !shown(tt, "代码操作 · gopls") {
@@ -237,16 +228,7 @@ func TestRefactorPreviewKeys(t *testing.T) {
 		return a.Ed().CurrentDoc() != nil && uitest.Kind(a.Ed().CurrentDoc()) == docs.RefactorPreview
 	})
 	prev := a.Ed().CurrentDoc()
-	sel := func() string {
-		for _, g := range a.LSP().RefactorGroups(prev) {
-			for _, f := range g.Files {
-				if f.Sel {
-					return g.Repo + "/" + f.Rel
-				}
-			}
-		}
-		return ""
-	}
+	sel := func() string { return uitest.RefactorShown(a.LSP().RefactorGroups(prev)) }
 	wait("键盘在文件列表上", func() bool { tt.Frame(); return tt.Focused("要改的文件") })
 	tt.Key(0, wui.KeyDown)
 	wait("↓ 换到 beta/use.go", func() bool { tt.Frame(); return sel() == "beta/use.go" })
@@ -258,7 +240,7 @@ func TestRefactorPreviewKeys(t *testing.T) {
 	head := "beta（仓库），1 处改动"
 	mustClickRow(t, tt, head)
 	wait("收起 beta", func() bool { tt.Frame(); return !shown(tt, "beta/use.go，1 处改动，写盘") })
-	if gs := a.LSP().RefactorGroups(prev); !gs[1].Folded || gs[0].Folded || gs[2].Folded {
+	if gs := a.LSP().RefactorGroups(prev); !uitest.RefactorFolded(gs[1]) || uitest.RefactorFolded(gs[0]) || uitest.RefactorFolded(gs[2]) {
 		t.Fatalf("只该收起 beta：%+v", gs)
 	}
 	mustClickRow(t, tt, head)
@@ -325,7 +307,7 @@ func TestCodeActionBusyUI(t *testing.T) {
 		tt.Type("Inline")
 		wait("筛出 Inline word", func() bool {
 			tt.Frame()
-			return len(uitest.PaletteItems(a)) > 0 && uitest.PaletteItems(a)[0].Text == lsptest.TitleInline
+			return len(uitest.PaletteItems(a)) > 0 && uitest.ItemText(uitest.PaletteItems(a)[0]) == lsptest.TitleInline
 		})
 	}
 	open()

@@ -86,13 +86,13 @@ func TestCloneUI(t *testing.T) {
 	if !tt.HasText("克隆仓库") || !shown(tt, "git clone git@github.com:octo/hello.git hello") {
 		t.Fatalf("对话框：%v", tt.Texts())
 	}
-	a.Ops().CloneDlg().URL = "file://" + src.Root
-	a.Ops().CloneDlg().Parent = t.TempDir()
+	uitest.SetCloneURL(a, "file://"+src.Root)
+	uitest.SetCloneParent(a, t.TempDir())
 	tt.Frame()
 	tt.Key(0, wui.KeyEnter) // 焦点在地址栏
 	wait("克隆完", func() bool { return len(uitest.Clones(a)) == 0 && len(uitest.Repos(a)) == 2 })
 	if a.Ops().CloneDlg() != nil || a.Win().Alerting() != nil {
-		t.Fatalf("克隆完：对话框 %v，提示 %q", a.Ops().CloneDlg() != nil, a.Win().AlertShown().Msg)
+		t.Fatalf("克隆完：对话框 %v，提示 %q", a.Ops().CloneDlg() != nil, uitest.AlertMsg(a))
 	}
 
 	a.Ed().ShowSidebar(workspace.ModeFiles)
@@ -149,7 +149,7 @@ func TestScreenshotCredClone(t *testing.T) {
 		a.Ed().ShowSidebar(workspace.ModeFiles)
 
 		cred("Username for 'https://github.com': ")
-		a.Ops().Cred().User = "octo"
+		uitest.SetCredUser(a, "octo")
 		shot("cred-user", dark)
 		cred("Password for 'https://octo@github.com': ")
 		shot("cred-pass", dark)

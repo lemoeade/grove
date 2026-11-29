@@ -103,7 +103,7 @@ func TestEditorSplit(t *testing.T) {
 	tt.Key(wui.Cmd|wui.Alt, wui.KeyBackslash)
 	tt.Frame()
 	tt.Frame()
-	if got := groupTitles(a); len(got) != 3 || !slices.Equal(got[1], []string{"u.txt"}) || uitest.EdRoot(a).A.G != nil || uitest.EdRoot(a).A.Row {
+	if got := groupTitles(a); len(got) != 3 || !slices.Equal(got[1], []string{"u.txt"}) || uitest.EdGroup(uitest.EdA(uitest.EdRoot(a))) != nil || uitest.EdRow(uitest.EdA(uitest.EdRoot(a))) {
 		t.Fatalf("⌥⌘\\：%q", got)
 	}
 	top, _ := tt.Find("编辑 README.md")

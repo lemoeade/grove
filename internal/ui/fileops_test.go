@@ -21,10 +21,10 @@ func TestTreeFileOps(t *testing.T) {
 	a, tt, wait := newUI(t, ws, "")
 	trashDir := t.TempDir()
 	var trashed []string
-	uitest.Host(a).Trash = func(p string) error {
+	uitest.OnTrash(a, func(p string) error {
 		trashed = append(trashed, p)
 		return os.Rename(p, filepath.Join(trashDir, filepath.Base(p)))
-	}
+	})
 	r := uitest.Repos(a)[0]
 	a.Exec("view.files")
 	a.Repos().RefreshRepo(r, app.WhyManual)
@@ -34,7 +34,7 @@ func TestTreeFileOps(t *testing.T) {
 	// ⌘N：树里出来一个输入框，焦点在它上面
 	tt.Key(wui.Cmd, wui.KeyN)
 	wait("输入框", func() bool { return tt.Focused("新文件名") })
-	if uitest.TreeEdit(a) == nil || uitest.TreeEdit(a).Dir != "" {
+	if uitest.TreeEdit(a) == nil || uitest.TreeEditDir(a) != "" {
 		t.Fatalf("新建的位置 %+v", uitest.TreeEdit(a))
 	}
 	tt.Type("a.txt")

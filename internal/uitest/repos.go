@@ -106,3 +106,9 @@ func SetTasks(r *app.Repo, ts []tasks.Task) { r.Tasks = ts }
 
 // SetExtra 把仓库读到的状态以外的几样（远端、进行到一半的合并……）换成 x。
 func SetExtra(r *app.Repo, x git.Extra) { r.Extra = x }
+
+// Excluded 是仓库的文件树按 files.exclude 藏掉的文件和目录数。
+func Excluded(r *app.Repo) int { return app.TreeOf(r).Excluded }
+
+// WtExpLoading 是 Git 栏里展开着的工作树还在读它改了的文件。
+func WtExpLoading(a *app.App) bool { e := GitWtExp(a); return e != nil && e.Loading }

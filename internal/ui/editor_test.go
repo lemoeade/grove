@@ -41,7 +41,7 @@ func TestFilesAndEditor(t *testing.T) {
 	paths := func() []string {
 		var out []string
 		for _, tr := range a.Tree().TreeRows() {
-			if !tr.Root && tr.Note == "" {
+			if !uitest.TreeRowIsRepo(tr) && uitest.TreeRowNote(tr) == "" {
 				out = append(out, tr.Path)
 			}
 		}
@@ -51,7 +51,7 @@ func TestFilesAndEditor(t *testing.T) {
 		t.Fatalf("文件树的行不对: %v", got)
 	}
 	rows := a.Tree().TreeRows()
-	if !rows[0].Root || rows[0].Repo != r || rows[2].Code != 'M' || rows[4].Code != '?' || !rows[1].Mark {
+	if !uitest.TreeRowIsRepo(rows[0]) || uitest.TreeRowRepo(rows[0]) != r || rows[2].Code != 'M' || rows[4].Code != '?' || !rows[1].Mark {
 		t.Errorf("仓库根或状态标记不对: %+v", rows)
 	}
 	mustText(t, tt, "demo（仓库）")

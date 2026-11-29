@@ -59,7 +59,7 @@ func TestOpenToSide(t *testing.T) {
 	// 右键"在侧边打开"：左右两组，新文件在右，键盘在右
 	mustRightClickRow(t, tt, "a.txt", "在侧边打开")
 	expect("右键在侧边打开", []string{"README.md"}, []string{"a.txt"})
-	if d := a.Ed().CurrentDoc(); d == nil || uitest.Rel(d) != "a.txt" || !uitest.Pinned(d) || a.Ed().FocusedGroup() != uitest.EdRoot(a).B.G {
+	if d := a.Ed().CurrentDoc(); d == nil || uitest.Rel(d) != "a.txt" || !uitest.Pinned(d) || a.Ed().FocusedGroup() != uitest.EdGroup(uitest.EdB(uitest.EdRoot(a))) {
 		t.Fatalf("在侧边打开后当前 %+v", d)
 	}
 	// ⌥点：不预览，固定标签进现有的右组
@@ -75,7 +75,7 @@ func TestOpenToSide(t *testing.T) {
 	// 点左边的编辑器把键盘拿回左组，再⌘点：照旧是多选，不开文件（文件树拿到键盘）
 	mustClickRow(t, tt, "编辑 README.md")
 	tt.Frame()
-	if a.Ed().FocusedGroup() != uitest.EdRoot(a).A.G {
+	if a.Ed().FocusedGroup() != uitest.EdGroup(uitest.EdA(uitest.EdRoot(a))) {
 		t.Fatalf("点左边的编辑器后键盘不在左组")
 	}
 	for _, n := range []string{"c.txt", "d.txt"} {
@@ -88,14 +88,14 @@ func TestOpenToSide(t *testing.T) {
 	for _, row := range a.Tree().ChosenRows() {
 		chosen = append(chosen, row.Path)
 	}
-	if !slices.Equal(chosen, []string{"b.txt", "c.txt", "d.txt"}) || len(a.Ed().AllDocs()) != 3 || a.Ed().FocusedGroup() != uitest.EdRoot(a).A.G {
+	if !slices.Equal(chosen, []string{"b.txt", "c.txt", "d.txt"}) || len(a.Ed().AllDocs()) != 3 || a.Ed().FocusedGroup() != uitest.EdGroup(uitest.EdA(uitest.EdRoot(a))) {
 		t.Fatalf("⌘点：选中 %q，标签 %q", chosen, groupTitles(a))
 	}
 	// ⌥回车：选中的都进左组旁边的右组，开着的 b.txt 只是选中，最后一个当前
 	tt.Key(wui.Alt, wui.KeyEnter)
 	tt.Frame()
 	expect("⌥回车", []string{"README.md"}, []string{"a.txt", "b.txt", "c.txt", "d.txt"})
-	if d := a.Ed().CurrentDoc(); d == nil || uitest.Rel(d) != "d.txt" || a.Ed().FocusedGroup() != uitest.EdRoot(a).B.G {
+	if d := a.Ed().CurrentDoc(); d == nil || uitest.Rel(d) != "d.txt" || a.Ed().FocusedGroup() != uitest.EdGroup(uitest.EdB(uitest.EdRoot(a))) {
 		t.Fatalf("⌥回车后当前 %+v", d)
 	}
 	wait("都读好", func() bool {

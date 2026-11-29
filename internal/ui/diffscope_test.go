@@ -94,7 +94,7 @@ func TestDiffSoftWrap(t *testing.T) {
 	if a.MD().WrapOf(d) {
 		t.Fatal("Go 文件的 Diff 默认不该软换行")
 	}
-	if c := app.Find("view.softWrap"); c.Enabled == nil || !c.Enabled(a) {
+	if c := app.Find("view.softWrap"); !uitest.CmdGated(c) || !uitest.CmdEnabled(a, c) {
 		t.Fatal("Diff 标签里 ⌥Z 应该能用")
 	}
 	a.Exec("view.softWrap")

@@ -299,8 +299,8 @@ func TestTermSplit(t *testing.T) {
 
 	tt.Key(wui.Cmd, wui.KeyD)
 	wait("左右分屏", func() bool { return len(tab.Panes()) == 2 })
-	if tab.Root.Pane != nil || !tab.Root.Row || tab.Active == p1 {
-		t.Fatalf("分屏的树不对：%+v", tab.Root)
+	if uitest.NodePane(uitest.TermRoot(tab)) != nil || !uitest.NodeRow(uitest.TermRoot(tab)) || uitest.TermActive(tab) == p1 {
+		t.Fatalf("分屏的树不对：%+v", uitest.TermRoot(tab))
 	}
 	p2 := readyPane(t, a, tt)
 	typeLine(t, tt, p2, "pwd -P", "\n"+realPath(t, filepath.Join(root, "sub")))
@@ -315,8 +315,8 @@ func TestTermSplit(t *testing.T) {
 	tt.Move(div.X+div.W/2+100, div.Y+div.H/2)
 	tt.Release(div.X+div.W/2+100, div.Y+div.H/2)
 	tt.Frame()
-	if tab.Root.Ratio <= 0.55 {
-		t.Fatalf("拖了缝比例还是 %.2f", tab.Root.Ratio)
+	if uitest.NodeRatio(uitest.TermRoot(tab)) <= 0.55 {
+		t.Fatalf("拖了缝比例还是 %.2f", uitest.NodeRatio(uitest.TermRoot(tab)))
 	}
 	if !tt.Focused("Terminal") {
 		t.Error("拖缝把键盘从终端拿走了")
@@ -324,15 +324,15 @@ func TestTermSplit(t *testing.T) {
 	tt.ClickAt(div.X+div.W/2+100, div.Y+div.H/2)
 	tt.ClickAt(div.X+div.W/2+100, div.Y+div.H/2)
 	tt.Frame()
-	if tab.Root.Ratio != 0.5 {
-		t.Fatalf("双击缝后比例 %.2f", tab.Root.Ratio)
+	if uitest.NodeRatio(uitest.TermRoot(tab)) != 0.5 {
+		t.Fatalf("双击缝后比例 %.2f", uitest.NodeRatio(uitest.TermRoot(tab)))
 	}
 
 	readyPane(t, a, tt)
 	tt.Key(wui.Cmd|wui.Shift, wui.KeyD)
 	wait("上下分屏", func() bool { return len(tab.Panes()) == 3 })
-	if tab.Root.B.Pane != nil || tab.Root.B.Row {
-		t.Fatalf("右边那格该上下分开：%+v", tab.Root.B)
+	if uitest.NodePane(uitest.NodeB(uitest.TermRoot(tab))) != nil || uitest.NodeRow(uitest.NodeB(uitest.TermRoot(tab))) {
+		t.Fatalf("右边那格该上下分开：%+v", uitest.NodeB(uitest.TermRoot(tab)))
 	}
 	p3 := readyPane(t, a, tt)
 
@@ -363,8 +363,8 @@ func TestTermSplit(t *testing.T) {
 	wait("认领到 shell 的进程号", func() bool { return p2.Job() == "" })
 	tt.Key(wui.Cmd, wui.KeyW)
 	tt.Frame()
-	if tab.Root.Pane != p1 || len(uitest.TermTabs(r)) != 1 {
-		t.Fatalf("没回到单格：%+v", tab.Root)
+	if uitest.NodePane(uitest.TermRoot(tab)) != p1 || len(uitest.TermTabs(r)) != 1 {
+		t.Fatalf("没回到单格：%+v", uitest.TermRoot(tab))
 	}
 	if tt.HasText("拖动调整分屏大小") || tt.HasText(closeActive) || tt.HasText("关闭这一格分屏") || a.CanRun(app.Find("term.closeSplit")) {
 		t.Fatal("单格了还有缝或关一格的按钮")
@@ -432,8 +432,8 @@ func TestTermClearFindScrollback(t *testing.T) {
 	// 找回看里早就滚出屏幕的那几行
 	tt.Key(wui.Cmd, wui.KeyF)
 	tt.Frame()
-	if !p.Find.Open || !tt.Focused("在终端里查找") {
-		t.Fatalf("⌘F 没开查找条：%+v", p.Find)
+	if !uitest.TermFindOpen(p) || !tt.Focused("在终端里查找") {
+		t.Fatalf("⌘F 没开查找条：%v", uitest.TermFindOpen(p))
 	}
 	tt.Type("行10")
 	tt.Frame()
@@ -444,7 +444,7 @@ func TestTermClearFindScrollback(t *testing.T) {
 	mustText(t, tt, "1 / ")
 	tt.Key(0, wui.KeyEscape)
 	tt.Frame()
-	if p.Find.Open {
+	if uitest.TermFindOpen(p) {
 		t.Fatal("Esc 没关查找条")
 	}
 
@@ -484,7 +484,7 @@ func TestPaletteRunInTerminal(t *testing.T) {
 	a.Palette().OpenPalette(">echo 面板来的")
 	a.Palette().UpdatePalette()
 	items := uitest.PaletteItems(a)
-	if len(items) == 0 || items[len(items)-1].Kind != app.ItemTerm || items[len(items)-1].Text != "在终端运行：echo 面板来的" {
+	if len(items) == 0 || uitest.ItemKind(items[len(items)-1]) != app.ItemTerm || uitest.ItemText(items[len(items)-1]) != "在终端运行：echo 面板来的" {
 		t.Fatalf("没有在终端运行：%+v", items)
 	}
 	a.Palette().AcceptPalette(len(items) - 1)
@@ -519,7 +519,7 @@ func TestRunCommandToTerminal(t *testing.T) {
 	wait("git status", uitest.Idle(r))
 	a.Palette().OpenPalette(">git bisect log")
 	a.Palette().UpdatePalette()
-	if it := uitest.PaletteItems(a); uitest.PaletteNote(a) != "这条会在终端里跑：要交互" || len(it) == 0 || !strings.HasSuffix(it[0].Detail, "的终端里运行") {
+	if it := uitest.PaletteItems(a); uitest.PaletteNote(a) != "这条会在终端里跑：要交互" || len(it) == 0 || !strings.HasSuffix(uitest.ItemDetail(it[0]), "的终端里运行") {
 		t.Fatalf("提示：%q %+v", uitest.PaletteNote(a), it)
 	}
 	out := len(uitest.Output(a))

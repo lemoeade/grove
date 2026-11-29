@@ -63,7 +63,7 @@ func TestMarkdownPreview(t *testing.T) {
 	stateDir := t.TempDir()
 	a, tt, wait := newUI(t, ws, stateDir)
 	var opened []string
-	uitest.Host(a).OpenURL = func(u string) error { opened = append(opened, u); return nil }
+	uitest.OnOpenURL(a, func(u string) error { opened = append(opened, u); return nil })
 	r := uitest.Repos(a)[0]
 	a.Ed().OpenFile(r, "docs/guide.md", true)
 	a.Win().RequestFocus(app.FocusEditor)
@@ -174,7 +174,7 @@ func TestEditorDisplayOptions(t *testing.T) {
 		wait("打开 "+name, func() bool { return tt.Focused("编辑 " + name) })
 		return a.Ed().CurrentDoc()
 	}
-	on := func(id string) bool { return app.Find(id).Checked(a) }
+	on := func(id string) bool { return uitest.CmdChecked(a, id) }
 	checked := func() bool { return on("view.softWrap") }
 	d := open("a.txt")
 	txt := uitest.Text(d)

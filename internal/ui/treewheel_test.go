@@ -93,7 +93,7 @@ func TestTreeWheel(t *testing.T) {
 		tt.Advance(tick)
 		rows := a.Tree().TreeRows()
 		for i, b := range wsOf(a.W, a.Ws).treeSpans {
-			if rows[i].Root || i%7 != 0 || b.Y < lb.Y+4*rowH {
+			if uitest.TreeRowIsRepo(rows[i]) || i%7 != 0 || b.Y < lb.Y+4*rowH {
 				continue
 			}
 			got, ok := tt.Find(rows[i].Name)

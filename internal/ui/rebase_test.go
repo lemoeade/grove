@@ -46,7 +46,7 @@ func TestRebaseTab(t *testing.T) {
 
 	// 命令面板：右栏历史里选着一个提交时能用
 	cmd := app.Find("git.rebaseInteractive")
-	uitest.SetHistSel(h, slices.IndexFunc(app.HistRows(r), func(hr app.HistRow) bool { return hr.CI == 2 && hr.File < 0 }))
+	uitest.SetHistSel(h, slices.IndexFunc(app.HistRows(r), func(hr app.HistRow) bool { return uitest.HistRowCommit(hr) == 2 && uitest.HistRowFile(hr) < 0 }))
 	if uitest.HistSel(h) < 0 || !a.CanRun(cmd) {
 		t.Fatalf("选着 c1 时命令不能用（行 %d）", uitest.HistSel(h))
 	}
@@ -64,8 +64,8 @@ func TestRebaseTab(t *testing.T) {
 	mustText(t, tt, "交互式变基 · rebase · 3 个提交")
 	mustText(t, tt, "3 个提交 → 3 个")
 	mustText(t, tt, "2 个已推送，完成后要强制推送（Git 菜单 → 强制推送）")
-	if n := strings.Count(strings.Join(tt.Texts(), "\n"), "已推送\n"); n < 2 || !p.Steps[0].Pushed || p.Steps[2].Pushed {
-		t.Errorf("推送过的胶囊 %d 个，steps %v %v", n, p.Steps[0].Pushed, p.Steps[2].Pushed)
+	if n := strings.Count(strings.Join(tt.Texts(), "\n"), "已推送\n"); n < 2 || !uitest.StepPushed(p, 0) || uitest.StepPushed(p, 2) {
+		t.Errorf("推送过的胶囊 %d 个，steps %v %v", n, uitest.StepPushed(p, 0), uitest.StepPushed(p, 2))
 	}
 	mustClick(t, tt, "开始变基") // 还没改：灰着
 	if a.Win().Confirming() != nil {
@@ -73,15 +73,15 @@ func TestRebaseTab(t *testing.T) {
 	}
 
 	// 键盘：点了灰着的按钮，键盘离开了列表；点第一行的哈希拿回来
-	mustClick(t, tt, p.Steps[0].Commit.Short)
-	if !tt.Focused("交互式变基的提交") || p.Sel != 0 {
-		t.Fatalf("点了行列表没拿到键盘（选着 %d）", p.Sel)
+	mustClick(t, tt, uitest.StepCommit(p, 0).Short)
+	if !tt.Focused("交互式变基的提交") || uitest.RebaseSel(p) != 0 {
+		t.Fatalf("点了行列表没拿到键盘（选着 %d）", uitest.RebaseSel(p))
 	}
 	tt.Key(0, wui.KeyDown)
 	tt.Key(0, wui.KeyS)
 	tt.Frame()
-	if p.Sel != 1 || p.Steps[1].Action != docs.RebaseSquash {
-		t.Fatalf("↓ S：选中 %d，动作 %v", p.Sel, p.Steps[1].Action)
+	if uitest.RebaseSel(p) != 1 || uitest.StepAction(p, 1) != docs.RebaseSquash {
+		t.Fatalf("↓ S：选中 %d，动作 %v", uitest.RebaseSel(p), uitest.StepAction(p, 1))
 	}
 	mustText(t, tt, "3 个提交 → 2 个")
 	if !shows(tt, "第 2 行合在一起的提交信息") {
@@ -89,14 +89,14 @@ func TestRebaseTab(t *testing.T) {
 	}
 	tt.Key(wui.Alt, wui.KeyDown)
 	tt.Frame()
-	if p.Sel != 2 || p.Steps[2].Commit.Subject != "c2" || p.Steps[2].Msg != "c3\n\nc2" {
-		t.Fatalf("⌥↓：选中 %d，第 3 行 %s，信息 %q", p.Sel, p.Steps[2].Commit.Subject, p.Steps[2].Msg)
+	if uitest.RebaseSel(p) != 2 || uitest.StepCommit(p, 2).Subject != "c2" || uitest.StepMsg(p, 2) != "c3\n\nc2" {
+		t.Fatalf("⌥↓：选中 %d，第 3 行 %s，信息 %q", uitest.RebaseSel(p), uitest.StepCommit(p, 2).Subject, uitest.StepMsg(p, 2))
 	}
 	tt.Key(0, wui.KeyUp)
 	tt.Key(0, wui.KeyD)
 	tt.Frame()
-	if p.Steps[1].Action != docs.RebaseDrop || p.Steps[2].Msg != "c1\n\nc2" {
-		t.Errorf("D：第 2 行 %v，squash 的信息 %q", p.Steps[1].Action, p.Steps[2].Msg)
+	if uitest.StepAction(p, 1) != docs.RebaseDrop || uitest.StepMsg(p, 2) != "c1\n\nc2" {
+		t.Errorf("D：第 2 行 %v，squash 的信息 %q", uitest.StepAction(p, 1), uitest.StepMsg(p, 2))
 	}
 	mustText(t, tt, "3 个提交 → 1 个")
 	tt.Key(0, wui.KeyUp)
@@ -105,8 +105,8 @@ func TestRebaseTab(t *testing.T) {
 	mustText(t, tt, "会停在这里；改完用 Git 栏的横幅继续")
 	tt.Key(0, wui.KeyS) // 第一条不能并入
 	tt.Frame()
-	if p.Steps[0].Action != docs.RebaseEdit || !tt.HasText("前面没有能并入的提交") {
-		t.Errorf("第一条 S：%v，没有提示", p.Steps[0].Action)
+	if uitest.StepAction(p, 0) != docs.RebaseEdit || !tt.HasText("前面没有能并入的提交") {
+		t.Errorf("第一条 S：%v，没有提示", uitest.StepAction(p, 0))
 	}
 	mustClick(t, tt, "重置")
 	if p.Changed() || tt.HasText("会停在这里；改完用 Git 栏的横幅继续") {
@@ -119,25 +119,25 @@ func TestRebaseTab(t *testing.T) {
 		t.Fatalf("动作菜单：%v；菜单 %q", err, shownMenu(t, tt))
 	}
 	tt.Frame()
-	if p.Steps[1].Action != docs.RebaseReword || p.Steps[1].Msg != "c2" {
-		t.Fatalf("菜单选 reword：%v %q", p.Steps[1].Action, p.Steps[1].Msg)
+	if uitest.StepAction(p, 1) != docs.RebaseReword || uitest.StepMsg(p, 1) != "c2" {
+		t.Fatalf("菜单选 reword：%v %q", uitest.StepAction(p, 1), uitest.StepMsg(p, 1))
 	}
 	mustClick(t, tt, "第 2 行的新提交信息")
 	tt.Key(wui.Cmd, wui.KeyA)
 	tt.Type("二！")
 	tt.Frame()
-	if p.Steps[1].Msg != "二！" || !p.Steps[1].Edited {
-		t.Errorf("打字以后信息 %q，edited %v", p.Steps[1].Msg, p.Steps[1].Edited)
+	if uitest.StepMsg(p, 1) != "二！" || !uitest.StepEdited(p, 1) {
+		t.Errorf("打字以后信息 %q，edited %v", uitest.StepMsg(p, 1), uitest.StepEdited(p, 1))
 	}
 	accessCheck(t, tt, "交互式变基向导")
 
 	mustClick(t, tt, "开始变基")
-	if a.Win().Confirming() == nil || a.Win().Confirming().Title != "改写 rebase 的 3 个提交？" || !strings.Contains(a.Win().Confirming().Message, "其中 2 个已经推送过") {
+	if a.Win().Confirming() == nil || uitest.ConfirmTitle(a) != "改写 rebase 的 3 个提交？" || !strings.Contains(uitest.ConfirmMsg(a), "其中 2 个已经推送过") {
 		t.Fatalf("先问：%+v", a.Win().Confirming())
 	}
 	a.Win().Accept()
 	a.Win().Cancel()
-	wait("变基", func() bool { return uitest.Idle(r)() && !p.Running })
+	wait("变基", func() bool { return uitest.Idle(r)() && !uitest.RebaseRunning(p) })
 	tt.Frame()
 	if a.Ed().GroupOf(d) != nil || !tt.HasText("变基完成：3 个提交 → 3 个") {
 		t.Fatalf("做完：向导还开着 %v，提示 %q", a.Ed().GroupOf(d) != nil, tt.Texts())
@@ -158,7 +158,9 @@ func TestRebaseTab(t *testing.T) {
 	a.Ops().StartRebase(d)
 	a.Win().Accept()
 	a.Win().Cancel()
-	wait("停在 edit", func() bool { return uitest.Idle(r)() && !p.Running && uitest.Extra(r).Ongoing == git.Rebasing })
+	wait("停在 edit", func() bool {
+		return uitest.Idle(r)() && !uitest.RebaseRunning(p) && uitest.Extra(r).Ongoing == git.Rebasing
+	})
 	tt.Frame()
 	if !slices.ContainsFunc(tt.Texts(), func(s string) bool {
 		return strings.HasPrefix(s, "停在第 1 / 3 步：停在 edit 这一步") && strings.HasSuffix(s, "解决后用 Git 栏的横幅继续")
@@ -172,7 +174,7 @@ func TestRebaseTab(t *testing.T) {
 	a.Ops().AbortOngoing(r)
 	a.Win().Accept()
 	a.Win().Cancel()
-	wait("放弃", func() bool { return uitest.Idle(r)() && uitest.Extra(r).Ongoing == git.NoOp && p.Ended })
+	wait("放弃", func() bool { return uitest.Idle(r)() && uitest.Extra(r).Ongoing == git.NoOp && uitest.RebaseEnded(p) })
 	tt.Frame()
 	mustText(t, tt, "这次变基已经结束了，可以关掉这个标签")
 	mustClick(t, tt, "关闭")

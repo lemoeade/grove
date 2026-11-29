@@ -65,7 +65,7 @@ func TestOpenArgs(t *testing.T) {
 	// 不在列表里的仓库：先问；取消就不加
 	a.Space().OpenArg(other.Root)
 	tt.Frame()
-	if a.Win().Confirming() == nil || a.Win().Confirming() == nil || !strings.Contains(a.Win().Confirming().Message, otherRoot) || !tt.HasText(i18n.T("添加仓库")) {
+	if a.Win().Confirming() == nil || a.Win().Confirming() == nil || !strings.Contains(uitest.ConfirmMsg(a), otherRoot) || !tt.HasText(i18n.T("添加仓库")) {
 		t.Fatalf("应该问要不要加 other：%+v", a.Win().Confirming())
 	}
 	mustClick(t, tt, i18n.T("取消"))
@@ -100,7 +100,7 @@ func TestOpenArgs(t *testing.T) {
 	os.MkdirAll(filepath.Join(plain, "sub"), 0o755)
 	a.Space().OpenArg(plain)
 	tt.Frame()
-	if a.Win().Confirming() == nil || a.Win().Confirming() == nil || !strings.Contains(a.Win().Confirming().Message, plain) {
+	if a.Win().Confirming() == nil || a.Win().Confirming() == nil || !strings.Contains(uitest.ConfirmMsg(a), plain) {
 		t.Fatalf("应该问要不要加 %s：%+v", plain, a.Win().Confirming())
 	}
 	mustClick(t, tt, i18n.T("添加"))
@@ -132,8 +132,8 @@ func TestOpenArgs(t *testing.T) {
 	os.WriteFile(otherWs, []byte(`{"folders":[]}`), 0o644)
 	a.Space().OpenArg(otherWs) // 别的工作区文件：换过去；打不开（没有 folders）就报错，还在这个工作区
 	tt.Frame()
-	if a.Win().Alerting() == nil || !strings.Contains(a.Win().AlertShown().Msg, "没有 folders") || uitest.WsPath(a) != ws || len(uitest.Docs(a)) != 3 || !tt.HasText(i18n.T("打不开工作区")) {
-		t.Errorf("打不开的工作区文件：%v %q，%d 个标签", a.Win().Alerting() != nil, a.Win().AlertShown().Msg, len(uitest.Docs(a)))
+	if a.Win().Alerting() == nil || !strings.Contains(uitest.AlertMsg(a), "没有 folders") || uitest.WsPath(a) != ws || len(uitest.Docs(a)) != 3 || !tt.HasText(i18n.T("打不开工作区")) {
+		t.Errorf("打不开的工作区文件：%v %q，%d 个标签", a.Win().Alerting() != nil, uitest.AlertMsg(a), len(uitest.Docs(a)))
 	}
 }
 
@@ -163,7 +163,7 @@ func TestGreet(t *testing.T) {
 	if uitest.Toast(a) != i18n.Tf("已更新到 Grove %s", "0.2.0") {
 		t.Errorf("换版本：%q", uitest.Toast(a))
 	}
-	uitest.Main(a).LastCrash = "/x/crash-20261029-120000.log"
+	uitest.SetLastCrash(a, "/x/crash-20261029-120000.log")
 	a.Space().Greet("0.2.0")
 	if !strings.Contains(uitest.Toast(a), "crash-20261029-120000.log") {
 		t.Errorf("上次崩了：%q", uitest.Toast(a))
@@ -180,14 +180,14 @@ func TestAboutView(t *testing.T) {
 	}
 	t.Cleanup(a.Close)
 	var shown []string
-	uitest.Host(a).ShowPath = func(p string) error { shown = append(shown, p); return nil }
-	uitest.Main(a).LogDir = t.TempDir()
-	uitest.Main(a).LastCrash = filepath.Join(uitest.Main(a).LogDir, "crash-20261029-120000.log")
+	uitest.OnShowPath(a, func(p string) error { shown = append(shown, p); return nil })
+	uitest.SetLogDir(a, t.TempDir())
+	uitest.SetLastCrash(a, filepath.Join(uitest.LogDir(a), "crash-20261029-120000.log"))
 	licenses, _ := filepath.Abs("../../resources/licenses")
 
 	tt := wui.NewTester(AboutView(a.W.Settings(), a.W.Hooks(), a.W.FromMain(), a.Fail, a.Prefs().ZoomFactor, licenses), 460, 640)
 	tt.SetLocale(i18n.Locale())
-	for _, s := range []string{"Grove", i18n.Tf("版本 %s", version.App), version.Mygo(), uitest.Main(a).LogDir, "mygo", "purego", "SIL OFL 1.1"} {
+	for _, s := range []string{"Grove", i18n.Tf("版本 %s", version.App), version.Mygo(), uitest.LogDir(a), "mygo", "purego", "SIL OFL 1.1"} {
 		if !tt.HasText(s) {
 			t.Errorf("关于窗口里没有 %q：%q", s, tt.Texts())
 		}
@@ -196,7 +196,7 @@ func TestAboutView(t *testing.T) {
 	mustClick(t, tt, i18n.T("打开日志目录"))
 	mustClick(t, tt, i18n.T("上次的崩溃日志"))
 	mustClick(t, tt, i18n.T("查看许可证全文"))
-	if !slices.Equal(shown, []string{uitest.Main(a).LogDir, uitest.Main(a).LastCrash, licenses}) {
+	if !slices.Equal(shown, []string{uitest.LogDir(a), uitest.LastCrash(a), licenses}) {
 		t.Errorf("打开的是 %q", shown)
 	}
 	for _, f := range []string{"README.txt", "phosphor.txt", "simple-icons.txt", "mygo.txt", "ghostty.txt", "go.txt", "go-text-typesetting.txt", "purego.txt", "regexp2.txt", "mermaid.txt", "mathjax.txt", "jetbrains-mono-nerd-font.txt"} {
@@ -206,7 +206,9 @@ func TestAboutView(t *testing.T) {
 	}
 
 	// 测试里（go run 也一样）没有日志目录和许可目录：按钮灰掉，点了不开
-	uitest.Main(a).LogDir, uitest.Main(a).LastCrash, shown = "", "", nil
+	uitest.SetLogDir(a, "")
+	uitest.SetLastCrash(a, "")
+	shown = nil
 	tt2 := wui.NewTester(AboutView(a.W.Settings(), a.W.Hooks(), a.W.FromMain(), a.Fail, a.Prefs().ZoomFactor, ""), 460, 600)
 	tt2.SetLocale(i18n.Locale())
 	tt2.Click(i18n.T("打开日志目录"))
@@ -217,7 +219,7 @@ func TestAboutView(t *testing.T) {
 	}
 
 	if dir := os.Getenv("WORKBENCH_SHOT"); dir != "" {
-		uitest.Main(a).LogDir = "/Users/me/Library/Logs/Grove"
+		uitest.SetLogDir(a, "/Users/me/Library/Logs/Grove")
 		tt.SetScale(2)
 		writeShot(t, tt, dir, "about.png")
 	}

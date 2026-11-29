@@ -80,7 +80,7 @@ func TestStashFileRows(t *testing.T) {
 		}
 	}
 	rows := a.Git().GitRows()
-	if uitest.GitSel(a) < 0 || rows[uitest.GitSel(a)].Kind != app.RowStash {
+	if uitest.GitSel(a) < 0 || uitest.GitRowKind(rows[uitest.GitSel(a)]) != app.RowStash {
 		t.Errorf("点贮藏应选中它: %d", uitest.GitSel(a))
 	}
 	accessCheck(t, tt, "展开的贮藏")
@@ -91,7 +91,7 @@ func TestStashFileRows(t *testing.T) {
 	if d == nil || uitest.Kind(d) != docs.Diff || uitest.Change(d).Kind != git.InCommit || uitest.Change(d).Path != "新文件.txt" {
 		t.Fatalf("点贮藏里的文件应看它的 Diff: %+v", d)
 	}
-	if rows := a.Git().GitRows(); uitest.GitSel(a) < 0 || rows[uitest.GitSel(a)].Kind != app.RowStashFile || rows[uitest.GitSel(a)].Change.Path != "新文件.txt" {
+	if rows := a.Git().GitRows(); uitest.GitSel(a) < 0 || uitest.GitRowKind(rows[uitest.GitSel(a)]) != app.RowStashFile || uitest.GitRowChange(rows[uitest.GitSel(a)]).Path != "新文件.txt" {
 		t.Errorf("选中应在贮藏里的文件上: %d", uitest.GitSel(a))
 	}
 	wait("读 Diff", func() bool { return !uitest.Loading(d) })
@@ -104,7 +104,7 @@ func TestStashFileRows(t *testing.T) {
 	if len(uitest.StashOpen(r)) != 0 || shows(tt, "新文件.txt") {
 		t.Fatalf("再点应收起: %v", uitest.StashOpen(r))
 	}
-	if rows := a.Git().GitRows(); uitest.GitSel(a) < 0 || rows[uitest.GitSel(a)].Kind != app.RowStash {
+	if rows := a.Git().GitRows(); uitest.GitSel(a) < 0 || uitest.GitRowKind(rows[uitest.GitSel(a)]) != app.RowStash {
 		t.Errorf("收起后选中应在贮藏上: %d", uitest.GitSel(a))
 	}
 	mustClickRow(t, tt, "改了两个")
@@ -169,7 +169,7 @@ func TestCompareRows(t *testing.T) {
 		t.Fatalf("没有与 %s 比较: %v；菜单=%q", cC.Short, err, shownMenu(t, tt))
 	}
 	tt.Frame()
-	wait("比较", func() bool { return uitest.HistCompare(h) != nil && !uitest.HistCompare(h).Loading })
+	wait("比较", func() bool { return uitest.HistCompare(h) != nil && !uitest.CompareLoading(h) })
 	tt.Frame()
 	title := "比较 " + cA.Short + " → " + cC.Short + "（3 个文件，+3 −2）"
 	mustText(t, tt, "比较："+cA.Short+" → "+cC.Short+" · 3 个文件")
@@ -188,12 +188,12 @@ func TestCompareRows(t *testing.T) {
 
 	tt.Advance(time.Second)
 	mustClickRow(t, tt, title)
-	if uitest.HistCompare(h).Open || shows(tt, "c.txt") {
-		t.Fatalf("点标题应收起: open %v", uitest.HistCompare(h).Open)
+	if uitest.CompareOpen(h) || shows(tt, "c.txt") {
+		t.Fatalf("点标题应收起: open %v", uitest.CompareOpen(h))
 	}
 	tt.Advance(time.Second)
 	mustClickRow(t, tt, title)
-	if !uitest.HistCompare(h).Open || !shows(tt, "c.txt") {
+	if !uitest.CompareOpen(h) || !shows(tt, "c.txt") {
 		t.Fatal("再点标题应展开")
 	}
 	// 右键标题是 Grove 菜单
@@ -208,7 +208,7 @@ func TestCompareRows(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if uitest.HistCompare(h).Open {
+	if uitest.CompareOpen(h) {
 		t.Fatal("右键收起没收")
 	}
 	tt.Advance(time.Second)
@@ -242,7 +242,7 @@ func TestGitMultiSelect(t *testing.T) {
 	chosen := func() []string {
 		var out []string
 		for _, cr := range a.Git().ChosenChanges() {
-			out = append(out, cr.Change.Path)
+			out = append(out, uitest.GitRowChange(cr).Path)
 		}
 		return out
 	}
@@ -316,7 +316,7 @@ func TestGitMultiSelect(t *testing.T) {
 	}
 	tt.Key(0, wui.KeyEscape)
 	tt.Frame()
-	if rows := a.Git().GitRows(); uitest.GitChosen(a).Len() != 1 || uitest.GitSel(a) < 0 || rows[uitest.GitSel(a)].Change.Path != "beta.go" {
+	if rows := a.Git().GitRows(); uitest.GitChosen(a).Len() != 1 || uitest.GitSel(a) < 0 || uitest.GitRowChange(rows[uitest.GitSel(a)]).Path != "beta.go" {
 		t.Errorf("Esc 后选着 %d 行（sel %d）", uitest.GitChosen(a).Len(), uitest.GitSel(a))
 	}
 }
@@ -345,7 +345,7 @@ func TestTagsMenu(t *testing.T) {
 	if err := chooseMenu(t, tt, "标签", "v1 · "+git.Ago(uitest.Tags(r)[0].Date)); err != nil {
 		t.Fatal(err)
 	}
-	wait("标签的历史", func() bool { return loaded() && h.At.Kind == app.RefTag && len(uitest.Commits(h)) == 1 })
+	wait("标签的历史", func() bool { return loaded() && uitest.HistAtKind(r) == app.RefTag && len(uitest.Commits(h)) == 1 })
 	tt.Frame()
 	for _, s := range []string{"标签：v1", "v1（标签）", "打标签的提交"} {
 		if !shows(tt, s) {
@@ -358,7 +358,7 @@ func TestTagsMenu(t *testing.T) {
 	accessCheck(t, tt, "看标签的历史")
 
 	mustClickRow(t, tt, "回到这个仓库自己的历史")
-	wait("回到自己的历史", func() bool { return loaded() && h.At.Kind == app.RefNone && len(uitest.Commits(h)) == 2 })
+	wait("回到自己的历史", func() bool { return loaded() && uitest.HistAtKind(r) == app.RefNone && len(uitest.Commits(h)) == 2 })
 	tt.Frame()
 	if shows(tt, "标签：v1") {
 		t.Errorf("× 之后胶囊还在: %q", tt.Texts())
@@ -423,7 +423,9 @@ func TestRemotesMenu(t *testing.T) {
 	wait("抓取", func() bool {
 		return uitest.Idle(r)() && slices.ContainsFunc(uitest.Branches(r), func(b git.Branch) bool { return b.Remote && b.Name == "origin/main" })
 	})
-	if !slices.ContainsFunc(uitest.Output(a), func(o app.LogEntry) bool { return o.Title == "$ git fetch --prune origin" && !o.Failed }) {
+	if !slices.ContainsFunc(uitest.Output(a), func(o app.LogEntry) bool {
+		return uitest.EntryTitle(o) == "$ git fetch --prune origin" && !uitest.EntryFailed(o)
+	}) {
 		t.Errorf("输出栏：%+v", uitest.Output(a))
 	}
 
@@ -485,13 +487,13 @@ func TestUnstagedGroupWithUntracked(t *testing.T) {
 	rows := a.Git().GitRows()
 	var got []string
 	for _, cr := range rows {
-		switch cr.Kind {
+		switch uitest.GitRowKind(cr) {
 		case app.RowCommit:
 			got = append(got, "✎")
 		case app.RowGroup:
-			got = append(got, "="+cr.Title+strconv.Itoa(cr.Count))
+			got = append(got, "="+uitest.GitRowTitle(cr)+strconv.Itoa(uitest.GitRowCount(cr)))
 		case app.RowChange:
-			got = append(got, cr.Change.Path)
+			got = append(got, uitest.GitRowChange(cr).Path)
 		case app.RowStashes:
 			got = append(got, "#stash")
 		}

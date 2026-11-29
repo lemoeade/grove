@@ -102,7 +102,7 @@ func TestPalette(t *testing.T) {
 	tt.Frame()
 	mustText(t, tt, "命令 侧栏")
 	mustText(t, tt, "⌘B")
-	if len(uitest.PaletteItems(a)) != 5 || uitest.PaletteItems(a)[0].Text != "侧栏" || uitest.PaletteItems(a)[2].Text != "右栏（历史）" || uitest.PaletteItems(a)[4].Kind != app.ItemTerm {
+	if len(uitest.PaletteItems(a)) != 5 || uitest.ItemText(uitest.PaletteItems(a)[0]) != "侧栏" || uitest.ItemText(uitest.PaletteItems(a)[2]) != "右栏（历史）" || uitest.ItemKind(uitest.PaletteItems(a)[4]) != app.ItemTerm {
 		t.Fatalf(">栏：%+v", uitest.PaletteItems(a))
 	}
 	right := uitest.RightBar(a)
@@ -122,9 +122,9 @@ func TestPaletteMouseFollows(t *testing.T) {
 	a, tt, _ := newUI(t, ws, "")
 	row := func(i int) wui.Rect {
 		t.Helper()
-		r, ok := tt.Find("命令 " + uitest.PaletteItems(a)[i].Text)
+		r, ok := tt.Find("命令 " + uitest.ItemText(uitest.PaletteItems(a)[i]))
 		if !ok {
-			t.Fatalf("找不到第 %d 行 %q", i, uitest.PaletteItems(a)[i].Text)
+			t.Fatalf("找不到第 %d 行 %q", i, uitest.ItemText(uitest.PaletteItems(a)[i]))
 		}
 		return r
 	}

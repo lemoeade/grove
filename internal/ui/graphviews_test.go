@@ -85,7 +85,7 @@ func nearRGBA(a, b color.RGBA) bool {
 func allCommits(a *app.App) []string {
 	var out []string
 	for _, row := range a.Hist().AllHistRows() {
-		if row.Kind == app.AllCommit {
+		if uitest.AllRowKind(row) == app.AllCommit {
 			out = append(out, row.Commit().Subject)
 		}
 	}
@@ -129,7 +129,7 @@ func TestAllHistGraphRows(t *testing.T) {
 	}
 	rows := a.Hist().AllHistRows()
 	for i, row := range rows {
-		if row.Kind != app.AllCommit {
+		if uitest.AllRowKind(row) != app.AllCommit {
 			continue
 		}
 		up, down := a.Hist().AllHistLinks(rows, i)
@@ -254,7 +254,7 @@ func TestSearchGraphLinks(t *testing.T) {
 	want := map[string]link{"甲 登录按钮": {false, false}, "乙 登录": {false, false}, "甲 登录校验": {false, true}, "甲 登录页": {true, false}}
 	rows := a.Hist().AllHistRows()
 	for i, rw := range rows {
-		if rw.Kind != app.AllCommit {
+		if uitest.AllRowKind(rw) != app.AllCommit {
 			continue
 		}
 		up, down := a.Hist().AllHistLinks(rows, i)

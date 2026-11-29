@@ -133,6 +133,55 @@ func TermProfile(p *app.TermPane) string { return p.Profile }
 // TermName 是终端标签上的名字。
 func TermName(t *app.TermTab) string { return t.Name }
 
+// SetTermName 给终端标签起名字（界面上是双击改名的输入框）。
+func SetTermName(t *app.TermTab, name string) { t.Name = name }
+
+// TermNum 是终端标签在仓库里第几个开的（默认名和编辑器区的标签拿它认）。
+func TermNum(t *app.TermTab) int { return t.Num }
+
+// TermActive 是终端标签里最近有键盘的那一格。
+func TermActive(t *app.TermTab) *app.TermPane { return t.Active }
+
+// TermRoot 是终端标签的分屏树。
+func TermRoot(t *app.TermTab) *app.TermNode { return t.Root }
+
+// SetTermTitle 假装 shell 设了格的标题（sh 不设，测试里放着不会被盖掉）。
+func SetTermTitle(p *app.TermPane, title string) { p.Title = title }
+
+// TermFindOpen 是格的查找条开着。
+func TermFindOpen(p *app.TermPane) bool { return p.Find.Open }
+
+// --- 分屏树：终端标签里的（app.TermNode）和编辑器区的（app.EdNode） ---
+//
+// 叶子是一格（终端的 Pane、编辑器的 G），否则是左右（Row）或上下分的两半 A、B，A 占 Ratio。
+
+// NodePane 是终端分屏树的叶子那一格；不是叶子为 nil。
+func NodePane(n *app.TermNode) *app.TermPane { return n.Pane }
+
+// NodeRow 是终端分屏树这一层左右分（否则上下分）。
+func NodeRow(n *app.TermNode) bool { return n.Row }
+
+// NodeRatio 是终端分屏树这一层 A 占的比例。
+func NodeRatio(n *app.TermNode) float32 { return n.Ratio }
+
+// NodeA 是终端分屏树这一层的前一半（左或上）。
+func NodeA(n *app.TermNode) *app.TermNode { return n.A }
+
+// NodeB 是终端分屏树这一层的后一半（右或下）。
+func NodeB(n *app.TermNode) *app.TermNode { return n.B }
+
+// EdGroup 是编辑器区分屏树的叶子那一组；不是叶子为 nil。
+func EdGroup(n *app.EdNode) *app.Group { return n.G }
+
+// EdRow 是编辑器区分屏树这一层左右分（否则上下分）。
+func EdRow(n *app.EdNode) bool { return n.Row }
+
+// EdA 是编辑器区分屏树这一层的前一半（左或上）。
+func EdA(n *app.EdNode) *app.EdNode { return n.A }
+
+// EdB 是编辑器区分屏树这一层的后一半（右或下）。
+func EdB(n *app.EdNode) *app.EdNode { return n.B }
+
 // ClosePalette 直接关掉命令面板（不走 Esc，不动焦点）。
 func ClosePalette(a *app.App) { a.Ws.PaletteView().Open = false }
 

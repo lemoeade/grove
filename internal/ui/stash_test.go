@@ -29,7 +29,7 @@ func TestStashAndWeb(t *testing.T) {
 	a, tt, wait := newUI(t, ws, "")
 	showGroups(a)
 	var opened []string
-	uitest.Host(a).OpenURL = func(u string) error { opened = append(opened, u); return nil }
+	uitest.OnOpenURL(a, func(u string) error { opened = append(opened, u); return nil })
 	r := uitest.Repos(a)[0]
 	a.Exec("view.git")
 	a.Repos().RefreshRepo(r, app.WhyManual)
@@ -98,7 +98,7 @@ func TestStashAndWeb(t *testing.T) {
 	tt.Frame()
 	mustClickRow(t, tt, "丢弃")
 	wait("核对", func() bool {
-		return uitest.Idle(r)() && a.Win().Alerting() != nil && a.Win().AlertShown().Msg == "贮藏列表刚变过，看一眼再丢"
+		return uitest.Idle(r)() && a.Win().Alerting() != nil && uitest.AlertMsg(a) == "贮藏列表刚变过，看一眼再丢"
 	})
 	mustClickRow(t, tt, "好")
 	if n := len(strings.Fields(repo.Git("stash", "list", "--format=%H"))); n != 1 {

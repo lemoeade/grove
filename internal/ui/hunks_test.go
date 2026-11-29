@@ -75,8 +75,8 @@ func TestHunkOps(t *testing.T) {
 	if !strings.Contains(cached, "+第 3 行（改过）") || strings.Contains(cached, "第 30 行（改过）") {
 		t.Fatalf("暂存区里应只有第 1 块:\n%s", cached)
 	}
-	if !strings.Contains(uitest.Output(a)[len(uitest.Output(a))-1].Title, "git apply --cached -") {
-		t.Errorf("输出栏没记这条命令: %q", uitest.Output(a)[len(uitest.Output(a))-1].Title)
+	if !strings.Contains(uitest.EntryTitle(uitest.LastOutput(a)), "git apply --cached -") {
+		t.Errorf("输出栏没记这条命令: %q", uitest.EntryTitle(uitest.LastOutput(a)))
 	}
 	wait("未暂存的 diff 重读", func() bool { d := diffDoc(a, ""); return d != nil && len(uitest.DiffModel(d).Hunks()) == 1 })
 

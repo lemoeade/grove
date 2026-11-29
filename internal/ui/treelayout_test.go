@@ -39,7 +39,7 @@ func TestStickyLayersGeometry(t *testing.T) {
 	a := app.Blank()
 	wsOf(a.W, a.Ws).treeRootH, wsOf(a.W, a.Ws).treeRowH, wsOf(a.W, a.Ws).treeSpans = rootH, rowH, map[int]wui.Rect{}
 	name := func(i int) string {
-		if rows[i].Root {
+		if uitest.TreeRowIsRepo(rows[i]) {
 			return "deep"
 		}
 		return rows[i].Path
@@ -51,7 +51,7 @@ func TestStickyLayersGeometry(t *testing.T) {
 		first, last, y := -1, -1, box.Y+2-s
 		for i, row := range rows {
 			h := float32(rowH)
-			if row.Root {
+			if uitest.TreeRowIsRepo(row) {
 				h = rootH
 			}
 			if y+h > box.Y && y < box.Y+box.H {
@@ -71,7 +71,7 @@ func TestStickyLayersGeometry(t *testing.T) {
 		for _, l := range layers {
 			desc += fmt.Sprintf(" %s@%.0f", name(l.i), l.y)
 		}
-		if len(layers) > maxSticky+1 || len(layers) > 0 && !rows[layers[0].i].Root {
+		if len(layers) > maxSticky+1 || len(layers) > 0 && !uitest.TreeRowIsRepo(rows[layers[0].i]) {
 			t.Fatalf("滚了 %.0f：栈是%s", s, desc)
 		}
 		for _, l := range layers {

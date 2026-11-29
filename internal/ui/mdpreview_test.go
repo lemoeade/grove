@@ -60,7 +60,7 @@ func TestMarkdownRichPreview(t *testing.T) {
 
 	a, tt, wait := newUI(t, ws, "")
 	var shown []string
-	uitest.Host(a).ShowPath = func(p string) error { shown = append(shown, p); return nil }
+	uitest.OnShowPath(a, func(p string) error { shown = append(shown, p); return nil })
 	a.Ed().OpenFile(uitest.Repos(a)[0], "docs/guide.md", true)
 	guide := a.Ed().CurrentDoc()
 	wait("读好 guide.md", func() bool { return uitest.Buf(guide) != nil })
@@ -210,7 +210,7 @@ func TestMarkdownSidePreview(t *testing.T) {
 		t.Fatal("没有预览区")
 	}
 	wait("键盘还在源文件", func() bool { return tt.Focused("编辑 guide.md") && a.Ed().CurrentDoc() == guide })
-	if !app.Find("view.markdownSidePreview").Checked(a) {
+	if !uitest.CmdChecked(a, "view.markdownSidePreview") {
 		t.Fatal("菜单没打勾")
 	}
 

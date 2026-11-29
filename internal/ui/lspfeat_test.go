@@ -37,7 +37,7 @@ func edLabels(d *docs.Doc) []string {
 		return nil
 	}
 	var out []string
-	for _, it := range uitest.Completions(d).Items {
+	for _, it := range uitest.ComplItems(d) {
 		out = append(out, it.Label)
 	}
 	return out
@@ -55,7 +55,7 @@ func TestLSPGedCompletionKeys(t *testing.T) {
 	if ls := edLabels(d); ls[0] != "fooServer" || !slices.Contains(ls, "foobar") {
 		t.Fatalf("合并的列表：%q", ls)
 	}
-	uitest.Completions(d).Sel = 0
+	uitest.SetComplSel(d, 0)
 	tt.Key(0, wui.KeyEnter)
 	tt.Frame()
 	got := uitest.Text(d)
@@ -91,8 +91,8 @@ func TestLSPGedCompletionKeys(t *testing.T) {
 	tt.Type(".")
 	tt.Frame()
 	wait("\".\" 后的列表", func() bool { tt.Frame(); return slices.Contains(edLabels(d), "Field") })
-	if uitest.Completions(d).Start != uitest.Cursor(d) {
-		t.Errorf("起点应在 \".\" 后面：%d / %d", uitest.Completions(d).Start, uitest.Cursor(d))
+	if uitest.ComplStart(d) != uitest.Cursor(d) {
+		t.Errorf("起点应在 \".\" 后面：%d / %d", uitest.ComplStart(d), uitest.Cursor(d))
 	}
 	tt.Key(0, wui.KeyEscape)
 	tt.Frame()
@@ -105,11 +105,11 @@ func TestLSPGedSignatureKeys(t *testing.T) {
 	tt.Frame()
 	app.PopupsOf(d).CloseCompl()
 	tt.Type("(")
-	wait("签名帮助", func() bool { tt.Frame(); return uitest.Tip(d) != nil && uitest.Tip(d).Keyboard })
-	if uitest.Tip(d).Code != "func foobar()" {
+	wait("签名帮助", func() bool { tt.Frame(); return uitest.Tip(d) != nil && uitest.TipKeyboard(d) })
+	if uitest.TipCode(d) != "func foobar()" {
 		t.Fatalf("签名：%+v", uitest.Tip(d))
 	}
-	if in, ok := a.LSP().SignatureInfo(d); !ok || in.Doc != "doc for foobar" {
+	if in, ok := a.LSP().SignatureInfo(d); !ok || uitest.SigDoc(in) != "doc for foobar" {
 		t.Errorf("SignatureInfo：%+v %v", in, ok)
 	}
 	tt.Type(")")
@@ -118,7 +118,7 @@ func TestLSPGedSignatureKeys(t *testing.T) {
 	uitest.Select(d, uitest.Cursor(d)-1, uitest.Cursor(d)-1)
 	tt.Frame()
 	tt.Key(wui.Super|wui.Shift, wui.KeySpace)
-	wait("⇧⌘Space 开", func() bool { tt.Frame(); return uitest.Tip(d) != nil && uitest.Tip(d).Keyboard })
+	wait("⇧⌘Space 开", func() bool { tt.Frame(); return uitest.Tip(d) != nil && uitest.TipKeyboard(d) })
 	tt.Key(0, wui.KeyEscape)
 	tt.Frame()
 	if uitest.Tip(d) != nil {

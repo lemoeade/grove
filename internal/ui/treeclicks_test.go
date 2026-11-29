@@ -63,7 +63,7 @@ func (k *treeKit) sel() string {
 	switch {
 	case !ok:
 		return "-"
-	case row.Root:
+	case uitest.TreeRowIsRepo(row):
 		return "仓库"
 	}
 	return row.Path
@@ -246,7 +246,7 @@ func TestTreeContextMenus(t *testing.T) {
 	// 悬停提示：文件是大小 · 修改时间 · 状态，目录是文件数
 	tip := func(path string) string {
 		for _, row := range a.Tree().TreeRows() {
-			if row.Repo == rp && !row.Root && row.Note == "" && row.Path == path {
+			if uitest.TreeRowRepo(row) == rp && !uitest.TreeRowIsRepo(row) && uitest.TreeRowNote(row) == "" && row.Path == path {
 				return a.Tree().RowTip(row)
 			}
 		}
@@ -359,7 +359,7 @@ func TestTreeContextMenus(t *testing.T) {
 	tt.Command("selectAll")
 	n := 0
 	for _, row := range a.Tree().TreeRows() {
-		if row.Note == "" && !row.Edit {
+		if uitest.TreeRowNote(row) == "" && !uitest.TreeRowIsEdit(row) {
 			n++
 		}
 	}

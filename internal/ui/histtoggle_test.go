@@ -76,7 +76,7 @@ func TestHistToggle(t *testing.T) {
 	}
 	// 回车切：选着 third 时开、再回车收
 	for i, row := range app.HistRows(r) {
-		if row.CI == 0 && row.File < 0 {
+		if uitest.HistRowCommit(row) == 0 && uitest.HistRowFile(row) < 0 {
 			uitest.SetHistSel(h, i)
 		}
 	}

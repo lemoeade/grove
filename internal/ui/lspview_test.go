@@ -51,7 +51,7 @@ func selectCompl(t *testing.T, d *docs.Doc, label string) {
 	if i < 0 {
 		t.Fatalf("列表里没有 %s：%q", label, edLabels(d))
 	}
-	uitest.Completions(d).Sel = i
+	uitest.SetComplSel(d, i)
 }
 
 // 补全列表（ged）：选中的服务器项旁边是文档（resolve 回来才有的也补上），文档到了列表不挪；
@@ -139,7 +139,7 @@ func TestGedCompletionPlainWithoutLSP(t *testing.T) {
 	if uitest.Completions(d) == nil || !slices.Contains(edLabels(d), "foobar") {
 		t.Fatalf("按名字的列表：%q", edLabels(d))
 	}
-	uitest.Completions(d).Sel = slices.Index(edLabels(d), "foobar")
+	uitest.SetComplSel(d, slices.Index(edLabels(d), "foobar"))
 	tt.Frame()
 	tt.Frame()
 	if shown(tt, i18n.Tf("%s 的文档", langserver.Gopls)) || !shown(tt, "ab") {
@@ -168,7 +168,7 @@ func TestLSPGedSignatureCard(t *testing.T) {
 	wait("签名卡片", func() bool {
 		tt.Frame()
 		in, ok := a.LSP().SignatureInfo(d)
-		return ok && in.Param == "b int" && shown(tt, sigLabel)
+		return ok && uitest.SigParam(in) == "b int" && shown(tt, sigLabel)
 	})
 	if !shown(tt, i18n.Tf("第 %d 个，共 %d 个", 1, 2)) {
 		t.Errorf("有重载应写第几个：%q", tt.Texts())

@@ -148,3 +148,67 @@ func SetPinned(d *docs.Doc, on bool) { d.Pinned = on }
 
 // MarkSlowLoad 让标签看起来读了很久（"正在读"的提示该出来了）。
 func MarkSlowLoad(d *docs.Doc) { d.SlowLoad = true }
+
+// --- 编辑器上的补全列表和悬停提示（Completions / Tip 拿；没开为 nil） ---
+
+// ComplItems 是补全列表给的候选；没开为 nil。
+func ComplItems(d *docs.Doc) []text.Completion {
+	if c := Completions(d); c != nil {
+		return c.Items
+	}
+	return nil
+}
+
+// ComplStart 是补全正在打的词从缓冲区第几个字节起；没开为 -1。
+func ComplStart(d *docs.Doc) int {
+	if c := Completions(d); c != nil {
+		return c.Start
+	}
+	return -1
+}
+
+// SetComplSel 选中补全列表的第 i 项（筛过的里面；界面上是 ↑↓ 或指针挪上去）。
+func SetComplSel(d *docs.Doc, i int) { Completions(d).Sel = i }
+
+// TipCode 是悬停提示的声明；没有提示为空。
+func TipCode(d *docs.Doc) string {
+	if t := Tip(d); t != nil {
+		return t.Code
+	}
+	return ""
+}
+
+// TipKeyboard 是提示是跟着打字出来的（签名帮助）。
+func TipKeyboard(d *docs.Doc) bool { t := Tip(d); return t != nil && t.Keyboard }
+
+// HitMarks 是搜索编辑器这一行上的匹配数（上下文行、文件名那行为 0）。
+func HitMarks(h docs.SearchHit) int { return len(h.Marks) }
+
+// BlockStart 是冲突块 `<<<<<<< ` 那一行（从 0 起）。
+func BlockStart(b docs.ConflictBlock) int { return b.Start }
+
+// --- 交互式变基的计划（RebasePlan 拿） ---
+
+// RebaseSel 是变基向导的列表选中第几行。
+func RebaseSel(p *docs.RebasePlan) int { return p.Sel }
+
+// RebaseRunning 是点了开始变基、还在跑。
+func RebaseRunning(p *docs.RebasePlan) bool { return p.Running }
+
+// RebaseEnded 是停下以后在横幅里继续完了或放弃了。
+func RebaseEnded(p *docs.RebasePlan) bool { return p.Ended }
+
+// StepCommit 是变基计划第 i 行的提交。
+func StepCommit(p *docs.RebasePlan, i int) git.Commit { return p.Steps[i].Commit }
+
+// StepAction 是变基计划第 i 行做什么（pick / squash / reword……）。
+func StepAction(p *docs.RebasePlan, i int) docs.RebaseAction { return p.Steps[i].Action }
+
+// StepPushed 是变基计划第 i 行的提交推送过（做完要强制推送）。
+func StepPushed(p *docs.RebasePlan, i int) bool { return p.Steps[i].Pushed }
+
+// StepMsg 是变基计划第 i 行 reword / squash 的信息。
+func StepMsg(p *docs.RebasePlan, i int) string { return p.Steps[i].Msg }
+
+// StepEdited 是变基计划第 i 行的信息用户改过（不再跟着默认的走）。
+func StepEdited(p *docs.RebasePlan, i int) bool { return p.Steps[i].Edited }

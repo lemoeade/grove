@@ -66,7 +66,7 @@ func TestWorktreeBlock(t *testing.T) {
 	// 单击：右栏看 wt/feat 的历史（有它自己的提交），胶囊 × 回到仓库自己的历史
 	mustClick(t, tt, "wt/feat")
 	wait("工作树的历史", func() bool {
-		return uitest.HistAt(pr).Path != "" && uitest.HistReady(app.HistOf(pr)) && tt.HasText("工作树里的提交")
+		return uitest.HistAtPath(pr) != "" && uitest.HistReady(app.HistOf(pr)) && tt.HasText("工作树里的提交")
 	})
 	mustText(t, tt, i18n.Tf("工作树：%s", "wt/feat"))
 	mustText(t, tt, i18n.Tf("%s（工作树）", "wt/feat"))
@@ -74,7 +74,7 @@ func TestWorktreeBlock(t *testing.T) {
 	tt.Advance(time.Second) // 和下一次点隔开，不算双击
 	mustClick(t, tt, "回到这个仓库自己的历史")
 	wait("回到自己的历史", func() bool {
-		return uitest.HistAt(pr).Path == "" && uitest.HistReady(app.HistOf(pr)) && !tt.HasText("工作树里的提交")
+		return uitest.HistAtPath(pr) == "" && uitest.HistReady(app.HistOf(pr)) && !tt.HasText("工作树里的提交")
 	})
 
 	// 分支菜单：wt/feat 在 proj-feat 检出着，灰的
@@ -122,14 +122,14 @@ func TestWorktreeBlock(t *testing.T) {
 	mustText(t, tt, i18n.T("新建工作树"))
 	tt.Type("feat")
 	tt.Frame()
-	if want := filepath.Join(side, "proj-feat"); a.Wt().WtDlg().Dir != want || !tt.HasText(i18n.T("这个目录已经有了")) {
-		t.Fatalf("目录 %q（要 %q），已经有了的提示 %v", a.Wt().WtDlg().Dir, want, tt.HasText(i18n.T("这个目录已经有了")))
+	if want := filepath.Join(side, "proj-feat"); uitest.WtDlgDir(a) != want || !tt.HasText(i18n.T("这个目录已经有了")) {
+		t.Fatalf("目录 %q（要 %q），已经有了的提示 %v", uitest.WtDlgDir(a), want, tt.HasText(i18n.T("这个目录已经有了")))
 	}
 	tt.Type("2")
 	tt.Frame()
 	newDir := filepath.Join(side, "proj-feat2")
-	if a.Wt().WtDlg().Dir != newDir || tt.HasText(i18n.T("这个目录已经有了")) || !tt.HasText("git worktree add -b feat2 "+newDir) {
-		t.Fatalf("目录 %q；texts=%q", a.Wt().WtDlg().Dir, tt.Texts())
+	if uitest.WtDlgDir(a) != newDir || tt.HasText(i18n.T("这个目录已经有了")) || !tt.HasText("git worktree add -b feat2 "+newDir) {
+		t.Fatalf("目录 %q；texts=%q", uitest.WtDlgDir(a), tt.Texts())
 	}
 	accessCheck(t, tt, "新建工作树的对话框")
 	mustClick(t, tt, i18n.T("新建"))
@@ -206,11 +206,11 @@ func TestWorktreeKeys(t *testing.T) {
 	onWt := func(what string, w app.Worktree) {
 		t.Helper()
 		wait(what, func() bool {
-			return uitest.HistAt(pr).Path == w.Path && uitest.HistReady(app.HistOf(pr))
+			return uitest.HistAtPath(pr) == w.Path && uitest.HistReady(app.HistOf(pr))
 		})
 		tt.Frame()
-		if cr := selRow(); cr.Kind != app.RowWorktree || cr.Wt.Path != w.Path {
-			t.Fatalf("%s：选中的是 %v %q", what, cr.Kind, cr.Wt.Path)
+		if cr := selRow(); uitest.GitRowKind(cr) != app.RowWorktree || uitest.GitRowWt(cr).Path != w.Path {
+			t.Fatalf("%s：选中的是 %v %q", what, uitest.GitRowKind(cr), uitest.GitRowWt(cr).Path)
 		}
 		if a.Ws.Current() != pr {
 			t.Errorf("%s：当前仓库是 %s", what, uitest.RepoName(a.Ws.Current()))
@@ -222,8 +222,8 @@ func TestWorktreeKeys(t *testing.T) {
 	mustClickRow(t, tt, "b.txt")
 	wait("b.txt 的 Diff", func() bool { d := a.Ed().CurrentDoc(); return d != nil && uitest.Change(d).Path == "b.txt" })
 	diff := a.Ed().CurrentDoc()
-	if cr := selRow(); cr.Kind != app.RowChange || cr.Change.Path != "b.txt" {
-		t.Fatalf("点了 b.txt 选中的是 %v %q", cr.Kind, cr.Change.Path)
+	if cr := selRow(); uitest.GitRowKind(cr) != app.RowChange || uitest.GitRowChange(cr).Path != "b.txt" {
+		t.Fatalf("点了 b.txt 选中的是 %v %q", uitest.GitRowKind(cr), uitest.GitRowChange(cr).Path)
 	}
 
 	// ↓：跳过 aaa 的提交框、proj 的段头和"工作树"块头，停在第一个工作树；Diff 标签不动
@@ -235,12 +235,12 @@ func TestWorktreeKeys(t *testing.T) {
 	accessCheck(t, tt, "选中工作树的行")
 
 	// 选中就展开：下面是摘要（不停）和 main...wt/feat 的文件 b.txt；再 ↓ 停在那个文件上，开它的 Diff
-	wait("读 main...wt/feat", func() bool { return a.Git().WtExpanded(pr, w1) && !uitest.GitWtExp(a).Loading })
+	wait("读 main...wt/feat", func() bool { return a.Git().WtExpanded(pr, w1) && !uitest.WtExpLoading(a) })
 	tt.Frame()
 	tt.Key(0, wui.KeyDown)
 	wait("↓ 到展开的工作树的文件", func() bool {
 		cr := selRow()
-		return cr.Kind == app.RowWtFile && cr.Change.Path == "b.txt" && cr.Wt.Path == w1.Path
+		return uitest.GitRowKind(cr) == app.RowWtFile && uitest.GitRowChange(cr).Path == "b.txt" && uitest.GitRowWt(cr).Path == w1.Path
 	})
 
 	// 再 ↓：下一个工作树（上一个收起来，选中仍在它上面）
@@ -250,8 +250,8 @@ func TestWorktreeKeys(t *testing.T) {
 	// 状态重读（行号会变）选中还在这个工作树上
 	a.Repos().RefreshRepo(pr, app.WhyManual)
 	wait("重读 proj", uitest.Idle(pr))
-	if cr := selRow(); cr.Kind != app.RowWorktree || cr.Wt.Path != w2.Path {
-		t.Fatalf("重读状态后选中跑到 %v %q", cr.Kind, cr.Wt.Path)
+	if cr := selRow(); uitest.GitRowKind(cr) != app.RowWorktree || uitest.GitRowWt(cr).Path != w2.Path {
+		t.Fatalf("重读状态后选中跑到 %v %q", uitest.GitRowKind(cr), uitest.GitRowWt(cr).Path)
 	}
 
 	// 回车：收起 / 展开这个工作树（选中时已经展开了，回车收起）
@@ -276,8 +276,8 @@ func TestWorktreeKeys(t *testing.T) {
 		t.Error("打开的工作树段头没有\"工作树\"标签")
 	}
 	mustText(t, tt, i18n.T("已打开"))
-	if cr := selRow(); cr.Kind != app.RowWorktree || cr.Wt.Path != w2.Path {
-		t.Fatalf("打开之后选中跑到 %v %q", cr.Kind, cr.Wt.Path)
+	if cr := selRow(); uitest.GitRowKind(cr) != app.RowWorktree || uitest.GitRowWt(cr).Path != w2.Path {
+		t.Fatalf("打开之后选中跑到 %v %q", uitest.GitRowKind(cr), uitest.GitRowWt(cr).Path)
 	}
 	if dir := os.Getenv("GRAPH_PNG"); dir != "" { // 看选中行上的"已打开"、领先数
 		savePNG(t, filepath.Join(dir, "worktree-selected.png"), tt.Image())
@@ -287,10 +287,10 @@ func TestWorktreeKeys(t *testing.T) {
 	tt.Key(0, wui.KeyUp)
 	onWt("↑ 回到第一个工作树", w1)
 	tt.Key(0, wui.KeyUp)
-	wait("↑ 回到改动", func() bool { return uitest.HistAt(pr).Path == "" && a.Ws.Current() == pa })
+	wait("↑ 回到改动", func() bool { return uitest.HistAtPath(pr) == "" && a.Ws.Current() == pa })
 	tt.Frame()
-	if cr := selRow(); cr.Kind != app.RowChange || cr.Change.Path != "b.txt" {
-		t.Fatalf("↑ 选中的是 %v %q", cr.Kind, cr.Change.Path)
+	if cr := selRow(); uitest.GitRowKind(cr) != app.RowChange || uitest.GitRowChange(cr).Path != "b.txt" {
+		t.Fatalf("↑ 选中的是 %v %q", uitest.GitRowKind(cr), uitest.GitRowChange(cr).Path)
 	}
 	if tt.HasText(i18n.Tf("工作树：%s", title(w1))) {
 		t.Error("回到改动后右栏还在看工作树的历史")

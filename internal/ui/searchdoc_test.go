@@ -57,7 +57,7 @@ func TestSearchEditorUI(t *testing.T) {
 	// 光标放到匹配行上回车：打开 a.txt、选中那一处
 	line := -1
 	for i, h := range uitest.SearchHits(d) {
-		if len(h.Marks) > 0 {
+		if uitest.HitMarks(h) > 0 {
 			line = i
 		}
 	}

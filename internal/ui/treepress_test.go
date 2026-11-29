@@ -46,8 +46,8 @@ func TestTreePressFeel(t *testing.T) {
 	if a.Ed().CurrentDoc() != nil {
 		t.Fatal("按下就打开了文件，应该等松开")
 	}
-	if key, ok := a.Tree().TreePressed(); !ok || key.Path != "b.txt" {
-		t.Fatalf("没记下按下的行：%+v %v", key, ok)
+	if path, ok := uitest.TreePressed(a); !ok || path != "b.txt" {
+		t.Fatalf("没记下按下的行：%q %v", path, ok)
 	}
 	pressed := tt.Image().At(int(x)+40, int(y))
 	tt.Release(x, y)
@@ -160,7 +160,7 @@ func TestTreePressFeel(t *testing.T) {
 func rowKey(t *testing.T, k *treeKit, rel string) app.FileKey {
 	t.Helper()
 	for _, row := range k.a.Tree().TreeRows() {
-		if !row.Root && row.Path == rel {
+		if !uitest.TreeRowIsRepo(row) && row.Path == rel {
 			return row.Key()
 		}
 	}
@@ -172,7 +172,7 @@ func rowKey(t *testing.T, k *treeKit, rel string) app.FileKey {
 func rowIndex(t *testing.T, k *treeKit, rel string) int {
 	t.Helper()
 	for i, row := range k.a.Tree().TreeRows() {
-		if !row.Root && row.Path == rel {
+		if !uitest.TreeRowIsRepo(row) && row.Path == rel {
 			return i
 		}
 	}

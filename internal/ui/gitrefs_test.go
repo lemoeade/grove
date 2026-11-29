@@ -61,8 +61,8 @@ func TestGitRefsMenus(t *testing.T) {
 		t.Fatal(err)
 	}
 	wait("删分支的问话", func() bool { return a.Win().Confirming() != nil })
-	if c := a.Win().Confirming(); c.Title != "删除分支 feature？" || !strings.Contains(c.Message, "都已经在当前分支里了") {
-		t.Fatalf("删分支的问话: %+v", c)
+	if uitest.ConfirmTitle(a) != "删除分支 feature？" || !strings.Contains(uitest.ConfirmMsg(a), "都已经在当前分支里了") {
+		t.Fatalf("删分支的问话: %+v", a.Win().Confirming())
 	}
 	mustClickRow(t, tt, "删除分支")
 	wait("删 feature", func() bool {
@@ -98,7 +98,7 @@ func TestGitRefsMenus(t *testing.T) {
 	}
 	tt.Frame()
 	mustClickRow(t, tt, "同时删除 origin 上的")
-	if !a.Ops().RefDlg().Also || !tt.HasText("git tag -d v2 && git push origin --delete refs/tags/v2") {
+	if !uitest.RefAlsoRemote(a) || !tt.HasText("git tag -d v2 && git push origin --delete refs/tags/v2") {
 		t.Fatalf("删标签对话框: %+v %q", a.Ops().RefDlg(), tt.Texts())
 	}
 	mustClickRow(t, tt, "删除标签")
@@ -169,8 +169,8 @@ func TestGitRefsMenus(t *testing.T) {
 	})
 	mustRightClickRow(t, tt, "refs（仓库）", "更多", "远程", "删除 up…")
 	wait("删远程的问话", func() bool { return a.Win().Confirming() != nil })
-	if c := a.Win().Confirming(); c.Title != "删除远程 up？" || !strings.Contains(c.Message, "本地的 1 个远程分支引用（up/…）会一起删") {
-		t.Fatalf("删远程的问话: %+v", c)
+	if uitest.ConfirmTitle(a) != "删除远程 up？" || !strings.Contains(uitest.ConfirmMsg(a), "本地的 1 个远程分支引用（up/…）会一起删") {
+		t.Fatalf("删远程的问话: %+v", a.Win().Confirming())
 	}
 	mustClickRow(t, tt, "删除远程")
 	wait("删远程", func() bool { return uitest.Idle(r)() && !app.HasRemote(r, "up") })

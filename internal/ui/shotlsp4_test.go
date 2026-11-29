@@ -109,12 +109,12 @@ func shotLSPSettings(t *testing.T, dir, lang string, dark bool) {
 		tt.Frame()
 		g, ts, zz := lspServerInfo(a.LSP().LSPServers, langserver.Gopls), lspServerInfo(a.LSP().LSPServers, langserver.TSServer), lspServerInfo(a.LSP().LSPServers, "zz")
 		n := 0
-		for _, p := range zz.Procs {
-			if p.State == lsp.Ready {
+		for _, st := range uitest.ServerProcStates(zz) {
+			if st == lsp.Ready {
 				n++
 			}
 		}
-		return g.State == lsp.Ready && ts.State == lsp.Missing && n == 3
+		return uitest.ServerState(g) == lsp.Ready && uitest.ServerState(ts) == lsp.Missing && n == 3
 	})
 
 	theme := "light"
@@ -173,7 +173,7 @@ func shotLSPFailed(t *testing.T, dir, lang string) {
 	wait("读好 a.go", func() bool { tt.Frame(); return uitest.Ready(d) })
 	wait("出错", func() bool {
 		tt.Frame()
-		return lspServerInfo(a.LSP().LSPServers, langserver.Gopls).State == lsp.Failed
+		return uitest.ServerState(lspServerInfo(a.LSP().LSPServers, langserver.Gopls)) == lsp.Failed
 	})
 	st := lspShotTester(t, a, 560, false)
 	mustClick(t, st, i18n.Tf("展开 %s", langserver.Gopls))
@@ -201,7 +201,7 @@ func shotLSPRuff(t *testing.T, dir, lang string) {
 		tt.Frame()
 		st := a.LSP().LSPStatuses()
 		list, _, _ := a.Probs().ProblemList()
-		return len(st) == 2 && st[0].State == lsp.Ready && st[1].State == lsp.Ready && len(list) == 2
+		return len(st) == 2 && uitest.ServerState(st[0]) == lsp.Ready && uitest.ServerState(st[1]) == lsp.Ready && len(list) == 2
 	})
 	a.Probs().ToggleProblems()
 	tt.Frame()

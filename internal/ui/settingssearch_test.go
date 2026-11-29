@@ -252,8 +252,8 @@ func TestSettingsDoc(t *testing.T) {
 	before := *uitest.Settings(a)
 	replace("{\n", "{\n  \"colour\": 1,\n")
 	save()
-	if a.Win().Alerting() == nil || a.Win().AlertShown().Title != "settings.json 不对" || a.Win().AlertShown().Msg != "第 2 行第 3 列：不认识的键“colour”" {
-		t.Fatalf("不认识的键：%v %q %q", a.Win().Alerting() != nil, a.Win().AlertShown().Title, a.Win().AlertShown().Msg)
+	if a.Win().Alerting() == nil || uitest.AlertTitle(a) != "settings.json 不对" || uitest.AlertMsg(a) != "第 2 行第 3 列：不认识的键“colour”" {
+		t.Fatalf("不认识的键：%v %q %q", a.Win().Alerting() != nil, uitest.AlertTitle(a), uitest.AlertMsg(a))
 	}
 	if pos := d.CaretPos(); pos.Line != 1 || pos.Col != 2 || !d.Modified() || len(workspace.ChangedKeys(before, *uitest.Settings(a))) != 0 {
 		t.Fatalf("光标 %+v，改过 %v，设置变了 %v", pos, d.Modified(), workspace.ChangedKeys(before, *uitest.Settings(a)))
@@ -261,15 +261,15 @@ func TestSettingsDoc(t *testing.T) {
 	replace("  \"colour\": 1,\n", "")
 	replace(`"scrollback": 0`, `"scrollback": "很多"`)
 	save()
-	if a.Win().Alerting() == nil || !strings.HasSuffix(a.Win().AlertShown().Msg, "“scrollback”要的是数字，写的是字符串") {
-		t.Fatalf("类型不对：%q", a.Win().AlertShown().Msg)
+	if a.Win().Alerting() == nil || !strings.HasSuffix(uitest.AlertMsg(a), "“scrollback”要的是数字，写的是字符串") {
+		t.Fatalf("类型不对：%q", uitest.AlertMsg(a))
 	}
 
 	// 改过的“恢复成现在的设置”先问（红的），确认了换回
 	a.Win().Dismiss(a.Win().Alerting())
 	tt.Frame()
 	mustClick(t, tt, "恢复成现在的设置")
-	if a.Win().Confirming() == nil || !a.Win().Confirming().Danger || a.Win().Confirming().Title != "丢掉设置文档里的改动？" {
+	if a.Win().Confirming() == nil || !uitest.ConfirmDanger(a) || uitest.ConfirmTitle(a) != "丢掉设置文档里的改动？" {
 		t.Fatalf("改过的恢复没问：%+v", a.Win().Confirming())
 	}
 	mustClick(t, tt, "丢掉改动")

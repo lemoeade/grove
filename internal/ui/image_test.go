@@ -242,7 +242,7 @@ func TestHexViewUI(t *testing.T) {
 	tt.Frame()
 	mustText(t, tt, i18n.Tf("偏移 0x%X（%s）", 17, "17"))
 	var shown []string
-	uitest.Host(a).ShowPath = func(p string) error { shown = append(shown, p); return nil }
+	uitest.OnShowPath(a, func(p string) error { shown = append(shown, p); return nil })
 	mustClick(t, tt, i18n.T("用默认应用打开"))
 	if len(shown) != 1 || filepath.Base(shown[0]) != "blob.bin" {
 		t.Errorf("用默认应用打开：%q", shown)

@@ -416,7 +416,7 @@ func countText(tt *wui.Tester, s string) int {
 func outputTitles(a *app.App) []string {
 	var out []string
 	for _, o := range uitest.Output(a) {
-		out = append(out, o.Title)
+		out = append(out, uitest.EntryTitle(o))
 	}
 	return out
 }

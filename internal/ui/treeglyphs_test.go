@@ -180,7 +180,7 @@ func TestFolderTint(t *testing.T) {
 		tt.Frame()
 		img := tt.Image()
 		for i, row := range a.Tree().TreeRows() {
-			if row.Repo != r || row.Root || row.Path != dir {
+			if uitest.TreeRowRepo(row) != r || uitest.TreeRowIsRepo(row) || row.Path != dir {
 				continue
 			}
 			sp, ok := wsOf(a.W, a.Ws).treeSpans[i]

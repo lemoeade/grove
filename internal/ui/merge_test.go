@@ -59,7 +59,7 @@ func TestMergeBar(t *testing.T) {
 		t.Errorf("用我的之后第 2 行是 %q", got)
 	}
 	mustClick(t, tt, "下一处冲突")
-	if left := d.ConflictBlocks(); len(left) != 1 || d.CaretPos().Line != left[0].Start {
+	if left := d.ConflictBlocks(); len(left) != 1 || d.CaretPos().Line != uitest.BlockStart(left[0]) {
 		t.Errorf("下一处: 光标在第 %d 行，块 %+v", d.CaretPos().Line, left)
 	}
 
@@ -105,7 +105,7 @@ func TestConflictRowOpensEditor(t *testing.T) {
 		t.Fatalf("单击冲突行应开文件，开的是 %v %q", uitest.Kind(d), uitest.Title(d))
 	}
 	mustText(t, tt, "第 1 / 1 处冲突")
-	if uitest.GitSel(a) < 0 || a.Git().GitRows()[uitest.GitSel(a)].Change.Kind != git.Conflict {
+	if uitest.GitSel(a) < 0 || uitest.GitRowChange(a.Git().GitRows()[uitest.GitSel(a)]).Kind != git.Conflict {
 		t.Errorf("Git 栏的冲突行应还选着: %d", uitest.GitSel(a))
 	}
 

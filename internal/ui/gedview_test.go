@@ -1076,7 +1076,7 @@ func TestGedGoToLine(t *testing.T) {
 	}
 	uitest.SetPaletteText(a, ":150")
 	a.Palette().UpdatePalette()
-	if len(uitest.PaletteItems(a)) != 1 || !strings.Contains(uitest.PaletteItems(a)[0].Detail, "共 201 行") {
+	if len(uitest.PaletteItems(a)) != 1 || !strings.Contains(uitest.ItemDetail(uitest.PaletteItems(a)[0]), "共 201 行") {
 		t.Fatalf("跳行的那一项：%+v %q", uitest.PaletteItems(a), uitest.PaletteNote(a))
 	}
 	a.Palette().AcceptPalette(0)
@@ -1271,7 +1271,7 @@ func TestGedEditKeys(t *testing.T) {
 	}
 
 	// ⌥⌘F：查找条下面开替换；↩ 换一处，“全部替换”换剩下的
-	if c := app.Find("edit.replace"); !c.Enabled(a) {
+	if c := app.Find("edit.replace"); !uitest.CmdEnabled(a, c) {
 		t.Fatal("就地编辑的 ged 上 ⌥⌘F 该能按")
 	}
 	a.Exec("edit.replace")

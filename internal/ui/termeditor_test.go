@@ -135,11 +135,11 @@ func TestTermInEditor(t *testing.T) {
 	}
 	s := st.Sessions[uitest.WsPath(a)]
 	i := slices.IndexFunc(s.Tabs, func(t workspace.Tab) bool { return t.Kind == workspace.TabTerm })
-	if i < 0 || s.Tabs[i].TermNum != tab.Num || i != s.Active || s.Terms[uitest.RepoRoot(r)] == nil {
+	if i < 0 || s.Tabs[i].TermNum != uitest.TermNum(tab) || i != s.Active || s.Terms[uitest.RepoRoot(r)] == nil {
 		t.Fatalf("会话里没记编辑器区的终端：%+v", s.Tabs)
 	}
 	ts := s.Terms[uitest.RepoRoot(r)].Tabs
-	if len(ts) != 2 || ts[0].InEditor || !ts[1].InEditor || ts[1].Num != tab.Num {
+	if len(ts) != 2 || ts[0].InEditor || !ts[1].InEditor || ts[1].Num != uitest.TermNum(tab) {
 		t.Fatalf("会话里的终端：%+v", ts)
 	}
 	a.Close()

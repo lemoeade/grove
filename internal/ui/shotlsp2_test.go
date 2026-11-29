@@ -110,7 +110,7 @@ func shotLSPEditor(t *testing.T, dir, lang string, dark bool) {
 	wait("签名帮助", func() bool {
 		tt.Frame()
 		in, ok := a.LSP().SignatureInfo(d)
-		return ok && in.Param == "b int" && shown(tt, i18n.T("签名帮助"))
+		return ok && uitest.SigParam(in) == "b int" && shown(tt, i18n.T("签名帮助"))
 	})
 	editorShot(t, tt, d, dir, "lsp-sig-"+lang+"-"+theme+".png")
 

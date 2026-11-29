@@ -35,7 +35,7 @@ func TestTreeStickyShadow(t *testing.T) {
 	rows := a.Tree().TreeRows()
 	target := -1
 	for i, row := range rows {
-		if !row.Root && row.Path == "internal/ui/f30_test.go" {
+		if !uitest.TreeRowIsRepo(row) && row.Path == "internal/ui/f30_test.go" {
 			target = i
 		}
 	}

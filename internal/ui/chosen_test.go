@@ -29,11 +29,11 @@ func TestTreeMultiSelect(t *testing.T) {
 	a, tt, wait := newUI(t, ws, "")
 	trashDir := t.TempDir()
 	var trashed, revealed []string
-	uitest.Host(a).Trash = func(p string) error {
+	uitest.OnTrash(a, func(p string) error {
 		trashed = append(trashed, p)
 		return os.Rename(p, filepath.Join(trashDir, strconv.Itoa(len(trashed))+"-"+filepath.Base(p)))
-	}
-	uitest.Host(a).InFinder = func(p string) { revealed = append(revealed, p) }
+	})
+	uitest.OnInFinder(a, func(p string) { revealed = append(revealed, p) })
 	var copied string
 	a.W.Proc.CopyText = func(s string) { copied = s }
 
@@ -55,7 +55,7 @@ func TestTreeMultiSelect(t *testing.T) {
 	chosen := func() []string {
 		var out []string
 		for _, row := range a.Tree().ChosenRows() {
-			out = append(out, uitest.RepoName(row.Repo)+":"+row.Path)
+			out = append(out, uitest.RepoName(uitest.TreeRowRepo(row))+":"+row.Path)
 		}
 		return out
 	}
@@ -142,15 +142,15 @@ func TestTreeMultiSelect(t *testing.T) {
 	}
 	// 用默认应用打开：经 a.ShowPath（不真的打开），打不开的是应用自己的提示
 	var shown []string
-	uitest.Host(a).ShowPath = func(p string) error { shown = append(shown, p); return nil }
+	uitest.OnShowPath(a, func(p string) error { shown = append(shown, p); return nil })
 	menu("notes.md", "更多", "用默认应用打开")
 	if want := []string{filepath.Join(uitest.RepoRoot(ra), "notes.md")}; !slices.Equal(shown, want) {
 		t.Fatalf("用默认应用打开了 %q", shown)
 	}
-	uitest.Host(a).ShowPath = func(string) error { return errors.New("没有能打开它的应用") }
+	uitest.OnShowPath(a, func(string) error { return errors.New("没有能打开它的应用") })
 	menu("notes.md", "更多", "用默认应用打开")
-	if a.Win().Alerting() == nil || a.Win().AlertShown().Title != "打不开文件" {
-		t.Fatalf("打不开：alert=%v %q", a.Win().Alerting() != nil, a.Win().AlertShown().Title)
+	if a.Win().Alerting() == nil || uitest.AlertTitle(a) != "打不开文件" {
+		t.Fatalf("打不开：alert=%v %q", a.Win().Alerting() != nil, uitest.AlertTitle(a))
 	}
 	a.Win().Dismiss(a.Win().Alerting())
 	if len(uitest.Docs(a)) != 0 {
@@ -177,7 +177,7 @@ func TestTreeMultiSelect(t *testing.T) {
 	expect("⇧点一段", "alpha:notes.md", "beta:", "beta:beta.go")
 	treeKey(wui.Cmd, wui.KeyBackspace)
 	if a.Win().Confirming() != nil {
-		t.Fatalf("选中有仓库行时不该问：%q", a.Win().Confirming().Title)
+		t.Fatalf("选中有仓库行时不该问：%q", uitest.ConfirmTitle(a))
 	}
 
 	// 新建文件放在光标那行（最后点的）的目录
@@ -185,8 +185,8 @@ func TestTreeMultiSelect(t *testing.T) {
 	click(wui.Cmd, "x.md")
 	expect("beta.go 加 x.md", "alpha:docs/x.md", "beta:beta.go")
 	treeKey(wui.Cmd, wui.KeyN)
-	if e := uitest.TreeEdit(a); e == nil || e.Repo != ra || e.Dir != "docs" {
-		t.Fatalf("⌘N 应该建在 alpha 的 docs 里：%+v", e)
+	if uitest.TreeEdit(a) == nil || uitest.TreeEditRepo(a) != ra || uitest.TreeEditDir(a) != "docs" {
+		t.Fatalf("⌘N 应该建在 alpha 的 docs 里：%+v", uitest.TreeEdit(a))
 	}
 	a.Tree().CancelEdit()
 
@@ -226,7 +226,7 @@ func TestTreeMultiSelect(t *testing.T) {
 	treeKey(wui.Cmd, wui.KeyA)
 	n := 0
 	for _, row := range a.Tree().TreeRows() {
-		if row.Note == "" {
+		if uitest.TreeRowNote(row) == "" {
 			n++
 		}
 	}

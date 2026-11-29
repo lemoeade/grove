@@ -33,7 +33,7 @@ func TestTreeRowTip(t *testing.T) {
 	rowOf := func(path string) app.TreeRow {
 		t.Helper()
 		for _, row := range a.Tree().TreeRows() {
-			if row.Repo == other && !row.Root && row.Path == path {
+			if uitest.TreeRowRepo(row) == other && !uitest.TreeRowIsRepo(row) && row.Path == path {
 				return row
 			}
 		}

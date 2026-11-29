@@ -146,7 +146,7 @@ func TestLSPStatusItem(t *testing.T) {
 	}
 	// 设置：开设置窗口，翻到"语言服务器"页
 	opened := 0
-	uitest.Main(a).OpenSettings = func() { opened++ }
+	uitest.OnOpenSettings(a, func() { opened++ })
 	t.Cleanup(func() { a.W.Proc.TakeSettingsPage() })
 	open(i18n.T("语言服务器设置…"))
 	if want := a.W.Proc.TakeSettingsPage(); opened != 1 || want != lspPageName {
@@ -419,7 +419,7 @@ func TestLSPHoverReplace(t *testing.T) {
 	// 先关掉再等回复：不弹出来
 	d.Run(text.ShowHover)
 	tt.Frame()
-	if uitest.Tip(d) == nil || !strings.Contains(uitest.Tip(d).Code, "foobar() int") {
+	if uitest.Tip(d) == nil || !strings.Contains(uitest.TipCode(d), "foobar() int") {
 		t.Fatalf("先该是按名字找的声明：%+v", uitest.Tip(d))
 	}
 	tt.Key(0, wui.KeyEscape)
@@ -433,7 +433,7 @@ func TestLSPHoverReplace(t *testing.T) {
 	// 回复已经进了缓存：再悬停直接是服务器的
 	d.Run(text.ShowHover)
 	tt.Frame()
-	if uitest.Tip(d) == nil || uitest.Tip(d).Code != "func foobar()" {
+	if uitest.Tip(d) == nil || uitest.TipCode(d) != "func foobar()" {
 		t.Fatalf("缓存里的服务器提示：%+v", uitest.Tip(d))
 	}
 	tt.Key(0, wui.KeyEscape)
@@ -446,12 +446,12 @@ func TestLSPHoverReplace(t *testing.T) {
 	tt.Frame()
 	d.Run(text.ShowHover)
 	tt.Frame()
-	if uitest.Tip(d) == nil || !strings.Contains(uitest.Tip(d).Code, "foobar() int") {
+	if uitest.Tip(d) == nil || !strings.Contains(uitest.TipCode(d), "foobar() int") {
 		t.Fatalf("改了以后先该是按名字找的：%+v", uitest.Tip(d))
 	}
 	wait("换成服务器的", func() bool {
 		tt.Frame()
-		return uitest.Tip(d) != nil && uitest.Tip(d).Code == "func foobar()"
+		return uitest.Tip(d) != nil && uitest.TipCode(d) == "func foobar()"
 	})
 }
 

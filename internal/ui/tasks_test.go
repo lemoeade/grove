@@ -38,7 +38,7 @@ func TestRunTask(t *testing.T) {
 
 	a.Exec("task.run")
 	a.Palette().UpdatePalette()
-	if !uitest.PaletteOpen(a) || uitest.PaletteText(a) != "!" || len(uitest.PaletteItems(a)) != 2 || uitest.PaletteItems(a)[0].Text != "demo · echo task-$((6*7))" {
+	if !uitest.PaletteOpen(a) || uitest.PaletteText(a) != "!" || len(uitest.PaletteItems(a)) != 2 || uitest.ItemText(uitest.PaletteItems(a)[0]) != "demo · echo task-$((6*7))" {
 		t.Fatalf("⇧⌘B：%v %q %+v", uitest.PaletteOpen(a), uitest.PaletteText(a), uitest.PaletteItems(a))
 	}
 	tt.Frame()

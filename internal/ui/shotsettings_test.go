@@ -90,7 +90,7 @@ func TestScreenshotSettingsSearch(t *testing.T) {
 	if err := os.WriteFile(pick, []byte(`{"workbench": "0.18.1", "settings": {"theme": "dark", "editorSize": 14, "accent": "teal", "termDock": "right", "pullMode": "rebase", "autoPush": true, "inlineBlame": true, "colour": "red"}}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	uitest.Host(a).OpenDialog = func(mygo.OpenDialogOptions) ([]string, error) { return []string{pick}, nil }
+	uitest.OnOpenDialog(a, func(mygo.OpenDialogOptions) ([]string, error) { return []string{pick}, nil })
 	a.Exec("app.settingsImport")
 	wait("导入的确认", func() bool { return a.Win().Confirming() != nil })
 	for _, dark := range []bool{false, true} {

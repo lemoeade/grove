@@ -146,7 +146,7 @@ func TestScreenshot(t *testing.T) {
 	wait("搜索", func() bool { return uitest.SearchDone(a) })
 	if len(uitest.SearchRows(a)) > 1 {
 		uitest.SetSearchSel(a, 1)
-		a.Search().OpenSearchMatch(uitest.SearchRows(a)[1].Match, false)
+		a.Search().OpenSearchMatch(uitest.SearchRowMatch(uitest.SearchRows(a)[1]), false)
 		wait("打开结果", func() bool { d := a.Ed().CurrentDoc(); return d != nil && !uitest.Loading(d) })
 	}
 	uitest.SetBottomTab(a, app.BottomTerminal)
@@ -426,7 +426,7 @@ func TestScreenshotGitBar(t *testing.T) {
 	uitest.SetCommitMsg(r, "Paginate users, add token refresh")
 	ch := uitest.Status(r).Changes[0]
 	uitest.SetGitSel(a, slices.IndexFunc(a.Git().GitRows(), func(cr app.ChangeRow) bool {
-		return cr.Kind == app.RowChange && cr.Repo == r && cr.Change.Path == ch.Path && cr.Change.Kind == ch.Kind
+		return uitest.GitRowKind(cr) == app.RowChange && uitest.GitRowRepo(cr) == r && uitest.GitRowChange(cr).Path == ch.Path && uitest.GitRowChange(cr).Kind == ch.Kind
 	}))
 	a.Ed().OpenDiff(r, ch, false)
 	wait("diff 和历史", func() bool {
@@ -444,7 +444,7 @@ func TestScreenshotGitBar(t *testing.T) {
 	wait("提交的文件", func() bool { return uitest.FilesFor(app.HistOf(w)) != "" && !uitest.FilesLoading(app.HistOf(w)) })
 	// Git 栏里也有 src/api.ts（工作区的改动），按行选右栏里提交的那个
 	uitest.SetHistAllSel(a, slices.IndexFunc(a.Hist().AllHistRows(), func(row app.AllHistRow) bool {
-		return row.Kind == app.AllFile && row.Repo == w && uitest.CommitFiles(app.HistOf(w))[row.File].Path == "src/api.ts"
+		return uitest.AllRowKind(row) == app.AllFile && uitest.AllRowRepo(row) == w && uitest.CommitFiles(app.HistOf(w))[uitest.AllRowFile(row)].Path == "src/api.ts"
 	}))
 	a.Hist().OnAllHistSelected()
 	wait("提交里的 diff", func() bool {
@@ -527,7 +527,7 @@ func TestScreenshotHunksHistory(t *testing.T) {
 	wait("上一次提交的信息", func() bool { return uitest.CommitMsg(r) == "加刷新令牌接口" })
 	ch := uitest.Status(r).Changes[0]
 	uitest.SetGitSel(a, slices.IndexFunc(a.Git().GitRows(), func(cr app.ChangeRow) bool {
-		return cr.Kind == app.RowChange && cr.Repo == r && cr.Change.Path == ch.Path && cr.Change.Kind == ch.Kind
+		return uitest.GitRowKind(cr) == app.RowChange && uitest.GitRowRepo(cr) == r && uitest.GitRowChange(cr).Path == ch.Path && uitest.GitRowChange(cr).Kind == ch.Kind
 	}))
 	a.Ed().OpenDiff(r, ch, true)
 	wait("diff 和历史", func() bool {
@@ -932,7 +932,7 @@ func TestScreenshotWorktrees(t *testing.T) {
 	a.Hist().ShowWorktreeHistory(r, searchW)
 	a.Git().ExpandWorktree(r, searchW)
 	wait("wt/search 的历史和 main...wt/search", func() bool {
-		return uitest.HistReady(app.HistOf(r)) && tt.HasText("搜索：按词查") && uitest.GitWtExp(a) != nil && !uitest.GitWtExp(a).Loading
+		return uitest.HistReady(app.HistOf(r)) && tt.HasText("搜索：按词查") && uitest.GitWtExp(a) != nil && !uitest.WtExpLoading(a)
 	})
 	writeShot(t, tt, dir, "worktrees.png")
 	tt.SetDark(true)

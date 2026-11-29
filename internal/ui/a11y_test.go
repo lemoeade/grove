@@ -427,7 +427,7 @@ func TestAccessLabels(t *testing.T) {
 	tt.Type("f")
 	tt.Type("o")
 	wait("服务器的补全", func() bool { tt.Frame(); return slices.Contains(edLabels(sd), "fooServer") })
-	uitest.Completions(sd).Sel = slices.Index(edLabels(sd), "fooServer")
+	uitest.SetComplSel(sd, slices.Index(edLabels(sd), "fooServer"))
 	win := tt.Image().Bounds()
 	tt.SetSize(2000, win.Dy()) // 侧栏、右栏都开着：编辑器宽一点，旁边才放得下文档
 	wait("补全的文档", func() bool { tt.Frame(); return tt.HasText("fooServer starts the server") })

@@ -24,7 +24,7 @@ func TestBottomTitleShrinks(t *testing.T) {
 	wait("git status", uitest.Idle(r))
 	p := readyPane(t, a, tt)
 	long := "user@workbench:" + strings.Repeat("/很长的目录", 40)
-	p.Title = long // sh 不设标题，这里放着不会被盖掉
+	uitest.SetTermTitle(p, long) // sh 不设标题，这里放着不会被盖掉
 	tt.Frame()
 	out, ok := tt.Find("输出")
 	if !ok {

@@ -9,6 +9,7 @@ import (
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/uitest"
 )
 
 // 设置的“更新”页：没接 updater（测试、go run）时开关灰着、写“这个构建不能自己更新”；接上以后开关改的是插件里的值，
@@ -66,7 +67,7 @@ func TestSettingsUpdates(t *testing.T) {
 	if checks != 2 {
 		t.Fatalf("命令没走 Updates.Check：%d 次", checks)
 	}
-	a.W.Proc.Updates.Available = func() string { return "0.3.0" }
+	uitest.SetUpdateAvailable(a, func() string { return "0.3.0" })
 	st.Frame()
 	if !st.HasText(i18n.Tf("%s 可以更新", "0.3.0")) {
 		t.Fatalf("找到新版本该写出来：%q", st.Texts())

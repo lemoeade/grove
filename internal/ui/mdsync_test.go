@@ -125,7 +125,7 @@ func TestMarkdownPreviewSync(t *testing.T) {
 		t.Fatalf("标题 %q", uitest.Title(pv))
 	}
 	a.Exec("view.markdownLockPreview")
-	if !uitest.PreviewLocked(pv) || uitest.Title(pv) != "[预览] other.md" || !app.Find("view.markdownLockPreview").Checked(a) {
+	if !uitest.PreviewLocked(pv) || uitest.Title(pv) != "[预览] other.md" || !uitest.CmdChecked(a, "view.markdownLockPreview") {
 		t.Fatalf("没锁上：%v %q", uitest.PreviewLocked(pv), uitest.Title(pv))
 	}
 	a.Ed().OpenFile(uitest.Repos(a)[0], "guide.md", true)

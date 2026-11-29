@@ -24,10 +24,10 @@ func TestTreeQuickLook(t *testing.T) {
 	a, tt := k.a, k.tt
 	var seen []string
 	var fail error
-	uitest.Host(a).Preview = func(p string) error {
+	uitest.OnPreview(a, func(p string) error {
 		seen = append(seen, p)
 		return fail
-	}
+	})
 	full := func(rel string) string {
 		return filepath.Join(uitest.RepoRoot(uitest.Repos(a)[0]), filepath.FromSlash(rel))
 	}
@@ -83,7 +83,7 @@ func TestTreeQuickLook(t *testing.T) {
 	k.click(0, "a.txt")
 	space()
 	expect("打不开时", full("a.txt"))
-	if a.Win().Alerting() == nil || a.Win().AlertShown().Title != "没法快速查看" {
-		t.Fatalf("打不开：alert=%v %q", a.Win().Alerting() != nil, a.Win().AlertShown().Title)
+	if a.Win().Alerting() == nil || uitest.AlertTitle(a) != "没法快速查看" {
+		t.Fatalf("打不开：alert=%v %q", a.Win().Alerting() != nil, uitest.AlertTitle(a))
 	}
 }

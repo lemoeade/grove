@@ -22,10 +22,10 @@ func TestEmptyWorkspace(t *testing.T) {
 	r := testutil.NewRepo(t, "solo")
 	r.Write("hello.txt", "hi\n")
 	calls, replies := make(chan mygo.OpenDialogOptions, 1), make(chan []string, 1)
-	uitest.Host(a).OpenDialog = func(o mygo.OpenDialogOptions) ([]string, error) {
+	uitest.OnOpenDialog(a, func(o mygo.OpenDialogOptions) ([]string, error) {
 		calls <- o
 		return <-replies, nil
-	}
+	})
 	dialog := func(button string, reply []string) mygo.OpenDialogOptions {
 		t.Helper()
 		replies <- reply

@@ -120,8 +120,8 @@ func TestGitDailyMenus(t *testing.T) {
 	// 还原先问，确认后多一个 Revert 提交
 	mustRightClickRow(t, tt, "main three", "还原这个提交…")
 	wait("还原的问话", func() bool { return a.Win().Confirming() != nil })
-	if c := a.Win().Confirming(); !strings.HasPrefix(c.Title, "还原 ") || c.Button != "还原提交" {
-		t.Fatalf("还原的问话: %+v", c)
+	if !strings.HasPrefix(uitest.ConfirmTitle(a), "还原 ") || uitest.ConfirmButton(a) != "还原提交" {
+		t.Fatalf("还原的问话: %+v", a.Win().Confirming())
 	}
 	mustClickRow(t, tt, "还原提交")
 	wait("还原", func() bool {
@@ -142,10 +142,10 @@ func TestGitDailyMenus(t *testing.T) {
 	// 重置三档在子菜单里；硬重置问话里带推送过的提交数和要丢的改动数
 	mustRightClickRow(t, tt, "main three", "重置到这个提交", "硬（丢掉改动）…")
 	wait("重置的问话", func() bool { return a.Win().Confirming() != nil })
-	c := a.Win().Confirming()
+	msg := uitest.ConfirmMsg(a)
 	for _, want := range []string{"中间的 2 个提交只能从 reflog 找回", "其中 2 个已经推送过", "工作区里 1 处未提交的改动也会丢"} {
-		if !strings.Contains(c.Message, want) {
-			t.Errorf("硬重置的问话没有 %q: %q", want, c.Message)
+		if !strings.Contains(msg, want) {
+			t.Errorf("硬重置的问话没有 %q: %q", want, msg)
 		}
 	}
 	mustClickRow(t, tt, "重置并丢弃改动")

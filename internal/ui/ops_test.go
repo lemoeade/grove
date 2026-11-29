@@ -194,7 +194,7 @@ func TestGitOps(t *testing.T) {
 	if uitest.PaletteOpen(a) || uitest.PaletteText(a) != "" {
 		t.Errorf("回车后面板应关掉并清空: %+v", uitest.PaletteText(a))
 	}
-	if last := uitest.Output(a)[len(uitest.Output(a))-1]; last.Failed || last.Title != "$ git branch --show-current" || last.Text != "topic/x" {
+	if last := uitest.Output(a)[len(uitest.Output(a))-1]; uitest.EntryFailed(last) || uitest.EntryTitle(last) != "$ git branch --show-current" || uitest.EntryText(last) != "topic/x" {
 		t.Errorf("命令输出: %+v", last)
 	}
 	if uitest.BottomTab(a) != app.BottomOutput || !uitest.BottomBar(a) {
@@ -215,10 +215,10 @@ func TestGitOps(t *testing.T) {
 	tt.Key(wui.Cmd, wui.KeyA)
 	tt.Type(">git no-such-subcommand")
 	tt.Key(0, wui.KeyEnter)
-	wait("失败的命令", func() bool { return uitest.Idle(r)() && uitest.Output(a)[len(uitest.Output(a))-1].Failed })
+	wait("失败的命令", func() bool { return uitest.Idle(r)() && uitest.EntryFailed(uitest.LastOutput(a)) })
 	tt.Frame()
 	n := len(uitest.Output(a))
-	if n < 2 || uitest.Output(a)[n-2].Title != "$ git branch --show-current" || !uitest.Output(a)[n-1].Failed {
+	if n < 2 || uitest.EntryTitle(uitest.Output(a)[n-2]) != "$ git branch --show-current" || !uitest.EntryFailed(uitest.Output(a)[n-1]) {
 		t.Errorf("输出里没记下两条命令: %+v", uitest.Output(a))
 	}
 	mustClickRow(t, tt, "输出 "+itoa(n))

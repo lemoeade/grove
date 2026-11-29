@@ -100,7 +100,7 @@ func TestTreeDragMove(t *testing.T) {
 	// 目录：先问，点"移动"才移
 	chooseRow(t, a, tt, "docs")
 	dragTo(t, tt, "docs", "lib", 0.5)
-	if a.Win().Confirming() == nil || a.Win().Confirming().Title != "把 docs 移到 lib？" || !exists(filepath.Join(root, "docs")) {
+	if a.Win().Confirming() == nil || uitest.ConfirmTitle(a) != "把 docs 移到 lib？" || !exists(filepath.Join(root, "docs")) {
 		t.Fatalf("拖目录没先问：%+v", a.Win().Confirming())
 	}
 	mustClickRow(t, tt, "移动")
@@ -116,7 +116,7 @@ func TestTreeDragMove(t *testing.T) {
 	if !tt.DropFiles(lib.X+lib.W/2, lib.Y+lib.H/2, filepath.Join(out, "z.txt")) {
 		t.Fatal("目录行没接访达拖来的文件")
 	}
-	if a.Win().Confirming() == nil || a.Win().Confirming().Title != "把 1 项复制到 lib？" {
+	if a.Win().Confirming() == nil || uitest.ConfirmTitle(a) != "把 1 项复制到 lib？" {
 		t.Fatalf("访达拖来的没先问：%+v", a.Win().Confirming())
 	}
 	mustClickRow(t, tt, "复制")
@@ -164,8 +164,8 @@ func TestIgnoredRows(t *testing.T) {
 	tt.Type("debug")
 	tt.Frame()
 	for _, it := range uitest.PaletteItems(a) {
-		if it.Kind == app.ItemFile {
-			t.Errorf("快速打开里有被忽略的：%q", it.Text)
+		if uitest.ItemKind(it) == app.ItemFile {
+			t.Errorf("快速打开里有被忽略的：%q", uitest.ItemText(it))
 		}
 	}
 	a.Palette().ClosePalette()
@@ -208,7 +208,7 @@ func TestEncodingBar(t *testing.T) {
 		t.Fatalf("编不回原样的应只读：%v %v", d.ReadOnly(), uitest.Lossy(d))
 	}
 	mustClickRow(t, tt, "转成 UTF-8…")
-	if a.Win().Confirming() == nil || a.Win().Confirming().Title != "把 lossy.txt 转成 UTF-8 保存？" || !strings.Contains(a.Win().Confirming().Message, "0x80") {
+	if a.Win().Confirming() == nil || uitest.ConfirmTitle(a) != "把 lossy.txt 转成 UTF-8 保存？" || !strings.Contains(uitest.ConfirmMsg(a), "0x80") {
 		t.Fatalf("没先问，或没提醒字节会变：%+v", a.Win().Confirming())
 	}
 	mustClickRow(t, tt, "转换")
@@ -320,7 +320,7 @@ func TestOutlinePanel(t *testing.T) {
 	tt.Frame()
 	tt.Type("第一")
 	tt.Frame()
-	if len(uitest.PaletteItems(a)) != 1 || uitest.PaletteItems(a)[0].Kind != app.ItemSymbol {
+	if len(uitest.PaletteItems(a)) != 1 || uitest.ItemKind(uitest.PaletteItems(a)[0]) != app.ItemSymbol {
 		t.Fatalf("@第一：%+v", uitest.PaletteItems(a))
 	}
 	tt.Key(0, wui.KeyEnter)

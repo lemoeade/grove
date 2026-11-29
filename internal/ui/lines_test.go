@@ -64,8 +64,8 @@ func TestLineStaging(t *testing.T) {
 	if got := string(git.Blob(uitest.RepoRoot(r), "", "h.txt")); got != join("1", "2", "3x", "4", "5", "6", "7", "8", "9", "10") {
 		t.Fatalf("索引里是 %q", got)
 	}
-	if !strings.Contains(uitest.Output(a)[len(uitest.Output(a))-1].Title, "git apply --cached -（h.txt 第 3 行起选中的 1 行）") {
-		t.Errorf("输出栏没记这条命令: %q", uitest.Output(a)[len(uitest.Output(a))-1].Title)
+	if !strings.Contains(uitest.EntryTitle(uitest.LastOutput(a)), "git apply --cached -（h.txt 第 3 行起选中的 1 行）") {
+		t.Errorf("输出栏没记这条命令: %q", uitest.EntryTitle(uitest.LastOutput(a)))
 	}
 	wait("diff 重读、选择没了", func() bool {
 		d := diffDoc(a, "")

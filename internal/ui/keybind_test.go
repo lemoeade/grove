@@ -75,8 +75,8 @@ func TestKeyRecorder(t *testing.T) {
 	if !st.HasText("⌘K") || !st.HasText("自定义") {
 		t.Errorf("改了的行：%q", st.Texts())
 	}
-	if c := app.Find("git.command"); c.Key != 0 || c.Shadowed != "palette.commands" {
-		t.Errorf("git.command 该被顶掉：%v %q", c.Key, c.Shadowed)
+	if c := app.Find("git.command"); uitest.CmdKey(c) != 0 || uitest.CmdShadowed(c) != "palette.commands" {
+		t.Errorf("git.command 该被顶掉：%v %q", uitest.CmdKey(c), uitest.CmdShadowed(c))
 	}
 
 	// 再录：Esc 不改
@@ -84,7 +84,7 @@ func TestKeyRecorder(t *testing.T) {
 	st.Key(wui.Cmd, wui.KeyJ)
 	st.Key(0, wui.KeyEscape)
 	st.Frame()
-	if st.HasText("等你按…") || app.Find("palette.commands").Key != wui.KeyK {
+	if st.HasText("等你按…") || uitest.CmdKey(app.Find("palette.commands")) != wui.KeyK {
 		t.Fatalf("Esc 该不改就关：%q", st.Texts())
 	}
 	// 菜单栏“编辑”的 ⌘C 是作为命令送来的
@@ -102,15 +102,15 @@ func TestKeyRecorder(t *testing.T) {
 	}
 	mustClick(t, st, "确定")
 	st.Frame()
-	if c := app.Find("palette.commands"); c.Key != 0 || !strings.Contains(file(), `{"command": "palette.commands", "key": ""}`) {
-		t.Fatalf("去掉键：%v %q", c.Key, file())
+	if c := app.Find("palette.commands"); uitest.CmdKey(c) != 0 || !strings.Contains(file(), `{"command": "palette.commands", "key": ""}`) {
+		t.Fatalf("去掉键：%v %q", uitest.CmdKey(c), file())
 	}
-	if c := app.Find("git.command"); c.Key != wui.KeyK {
-		t.Errorf("命令面板不占 ⌘K 了，git.command 该回来：%v", c.Key)
+	if c := app.Find("git.command"); uitest.CmdKey(c) != wui.KeyK {
+		t.Errorf("命令面板不占 ⌘K 了，git.command 该回来：%v", uitest.CmdKey(c))
 	}
 	mustClick(t, st, "重置")
-	if c := app.Find("palette.commands"); c.Key != wui.KeyP || c.Custom || file() != "[]\n" {
-		t.Errorf("重置：%v custom=%v %q", c.Key, c.Custom, file())
+	if c := app.Find("palette.commands"); uitest.CmdKey(c) != wui.KeyP || uitest.CmdCustom(c) || file() != "[]\n" {
+		t.Errorf("重置：%v custom=%v %q", uitest.CmdKey(c), uitest.CmdCustom(c), file())
 	}
 
 	// 设置的搜索框：搜 cmd+shift+p 出命令面板那行

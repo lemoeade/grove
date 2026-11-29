@@ -62,3 +62,15 @@ func FilesFor(h *app.History) string { return h.Exp.FilesFor }
 
 // FilesLoading 见 CommitFiles。
 func FilesLoading(h *app.History) bool { return h.Exp.FilesLoading }
+
+// CompareLoading 是比较段还在读两个提交之间改了的文件。
+func CompareLoading(h *app.History) bool { return h.Compare != nil && h.Compare.Loading }
+
+// CompareOpen 是比较段的文件行展开着。
+func CompareOpen(h *app.History) bool { return h.Compare != nil && h.Compare.Open }
+
+// HistAtKind 是仓库 r 的历史现在看的是什么（自己的分支、别的分支、标签、工作树……）。
+func HistAtKind(r *app.Repo) app.RefKind { return app.HistOf(r).At.Kind }
+
+// HistAtPath 是仓库 r 的历史在看的那个工作树的目录；不在看工作树为空。
+func HistAtPath(r *app.Repo) string { return app.HistOf(r).At.Path }

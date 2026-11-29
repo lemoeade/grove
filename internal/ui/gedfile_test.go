@@ -257,8 +257,8 @@ func TestGedFileHover(t *testing.T) {
 	if uitest.Tip(d) == nil {
 		t.Fatal("显示悬停没开提示")
 	}
-	if !strings.Contains(uitest.Tip(d).Code, "foobar") {
-		t.Errorf("提示的声明是 %q", uitest.Tip(d).Code)
+	if !strings.Contains(uitest.TipCode(d), "foobar") {
+		t.Errorf("提示的声明是 %q", uitest.TipCode(d))
 	}
 	tt.Key(0, wui.KeyEscape)
 	tt.Frame()

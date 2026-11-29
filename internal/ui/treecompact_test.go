@@ -138,7 +138,7 @@ func TestTreeStickyStack(t *testing.T) {
 	root := -1
 	at := func(r *app.Repo, p string) int {
 		for i, row := range rows {
-			if row.Repo == r && !row.Root && row.Path == p {
+			if uitest.TreeRowRepo(row) == r && !uitest.TreeRowIsRepo(row) && row.Path == p {
 				return i
 			}
 		}
@@ -146,7 +146,7 @@ func TestTreeStickyStack(t *testing.T) {
 		return -1
 	}
 	for i, row := range rows {
-		if row.Root && row.Repo == rb {
+		if uitest.TreeRowIsRepo(row) && uitest.TreeRowRepo(row) == rb {
 			root = i
 		}
 	}

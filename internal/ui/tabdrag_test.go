@@ -146,7 +146,7 @@ func TestTermTabDrag(t *testing.T) {
 		t.Fatalf("应有 3 个终端标签：%d", len(ts))
 	}
 	for i, name := range []string{"一", "二", "三"} {
-		ts[i].Name = name
+		uitest.SetTermName(ts[i], name)
 	}
 	tt.Frame()
 

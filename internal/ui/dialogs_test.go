@@ -147,10 +147,10 @@ func TestGoToHunk(t *testing.T) {
 	mustClick(t, tt, prev)
 	at(i18n.Tf("第 %d / %d 处改动", 2, 3))
 	c := app.Find("diff.prevHunk")
-	if c.Run == nil || !c.Local || !c.Enabled(a) {
+	if !uitest.CmdRunnable(c) || !uitest.CmdLocal(c) || !uitest.CmdEnabled(a, c) {
 		t.Fatalf("diff.prevHunk 要给命令面板（Run）、键留给编辑器（Local）：%+v", c)
 	}
-	c.Run(a)
+	uitest.RunCmd(a, c)
 	at(i18n.Tf("第 %d / %d 处改动", 1, 3))
 	accessCheck(t, tt, "Diff 标签条")
 }

@@ -66,7 +66,7 @@ func TestScreenshotTreeCompare(t *testing.T) {
 	uitest.SetRepoExpanded(r, true)
 	uitest.Files(r).SetOpen("src", true)
 	a.Tree().EnsureFiles(r)
-	wait("文件列表", func() bool { return uitest.Idle(r)() && uitest.Files(r).Loaded && uitest.RepoTree(r).Excluded == 2 })
+	wait("文件列表", func() bool { return uitest.Idle(r)() && uitest.Files(r).Loaded && uitest.Excluded(r) == 2 })
 	shot := func(name string, dark bool) {
 		t.Helper()
 		tt.Frame()
