@@ -60,14 +60,14 @@ func TestScreenshotDialogs(t *testing.T) {
 	tt.SetScale(2)
 	tt.SetTitleBar(shotBar)
 	uitest.SetBottomBar(a, false) // 测试里不起 shell，空终端占地方
-	r := a.Ws.Repos[0]
+	r := uitest.Repos(a)[0]
 	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 	if !uitest.RightBar(a) {
 		a.Exec("view.right")
 	}
 	branch := func(name string) git.Branch {
-		for _, b := range r.Branches {
+		for _, b := range uitest.Branches(r) {
 			if b.Name == name {
 				return b
 			}
@@ -135,21 +135,21 @@ func TestScreenshotDialogs(t *testing.T) {
 		a.Win().Dismiss(a.Wt().WtDlg())
 
 		d := a.Ed().OpenFile(r, "b.txt", true)
-		wait("b.txt", func() bool { return d.Buf != nil })
-		d.Buf.Set("x" + uitest.Text(d))
+		wait("b.txt", func() bool { return uitest.Buf(d) != nil })
+		uitest.Buf(d).Set("x" + uitest.Text(d))
 		a.Exec("file.close")
 		shot("closetab", dark)
 		a.Win().Dismiss(a.Win().CloseAsking())
-		d.Buf.Undo()
+		uitest.Buf(d).Undo()
 
 		a.Ed().ShowSidebar(workspace.ModeSearch)
-		a.Ws.Search.Query.Text = "改了"
+		uitest.SetSearchText(a, "改了")
 		a.Search().SearchNow()
-		wait("搜索", func() bool { return a.Ws.Search.Done && !a.Ws.Search.Running })
+		wait("搜索", func() bool { return uitest.SearchDone(a) })
 		shot("toggles", dark)
 
 		l := a.Ed().OpenFile(r, "lossy.txt", true)
-		wait("lossy.txt", func() bool { return l.Buf != nil })
+		wait("lossy.txt", func() bool { return uitest.Buf(l) != nil })
 		shot("banner", dark)
 	}
 }

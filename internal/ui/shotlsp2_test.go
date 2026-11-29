@@ -75,7 +75,7 @@ func shotLSPEditor(t *testing.T, dir, lang string, dark bool) {
 	}
 	srv.Index(lsp.FileURI(ext), lspShotExt)
 	cur := uitest.Cursor(d)
-	d.Buf.Edit(text.Edit{Start: d.Buf.Len(), End: d.Buf.Len(), Text: sigSrcGed})
+	uitest.Buf(d).Edit(text.Edit{Start: uitest.Buf(d).Len(), End: uitest.Buf(d).Len(), Text: sigSrcGed})
 	uitest.Select(d, cur, cur)
 	tt.Frame()
 
@@ -150,7 +150,7 @@ func shotLSPEditor(t *testing.T, dir, lang string, dark bool) {
 	off := strings.Index(uitest.Text(d), "\tfoobar()") + 2
 	uitest.Select(d, off, off)
 	a.LSP().FindReferences(d, off)
-	wait("引用", func() bool { tt.Frame(); return a.Ws.Palette.Open && tt.HasText(" · "+langserver.Gopls) })
+	wait("引用", func() bool { tt.Frame(); return uitest.PaletteOpen(a) && tt.HasText(" · "+langserver.Gopls) })
 	paletteShot(t, tt, dir, "lsp-refs-"+lang+".png")
 	a.Palette().ClosePalette()
 	tt.Frame()

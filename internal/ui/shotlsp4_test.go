@@ -95,12 +95,12 @@ func shotLSPSettings(t *testing.T, dir, lang string, dark bool) {
 	if err := a.LSP().LSPAddCustom(langserver.Custom{Name: "zz", Command: "zzls --stdio", Exts: []string{".zz", ".h"}}, true); err != nil {
 		t.Fatal(err)
 	}
-	a.Ws.Toast = ""
+	uitest.ClearToast(a)
 	open := func(r *app.Repo, rel string) {
 		d := a.Ed().OpenFile(r, rel, true)
 		wait("读好 "+rel, func() bool { tt.Frame(); return uitest.Ready(d) })
 	}
-	for _, r := range a.Ws.Repos {
+	for _, r := range uitest.Repos(a) {
 		open(r, "x.zz")
 	}
 	ra := a.RepoFor(alpha.Root)
