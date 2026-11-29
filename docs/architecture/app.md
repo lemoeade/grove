@@ -57,6 +57,23 @@ request (`lists.go`): `a.ListDo(app.ListFiles, app.ScrollIntoView, row)`. One sl
 takes it with `TakeListReq` when it builds that list (scrolls before building, `ExtendTo` after), so a request for a list
 not drawn waits until it is.
 
+#### Bindings: the UI never assigns to `app` fields
+
+Immediate-mode widgets need a stable address to edit every frame: a text input's string, a checkbox's bool, a list's
+selected row. Those values are application state, so the UI gets their pointers from binding accessors (`app/bind.go`):
+`ListSel(app.ListFiles, nil)`, `TreeSelection`, `ChangeSelection`, `SearchInputs`, `HistQueryInput`, `FilterInput`,
+`CommitMsgInput(r)`, `PaletteInputs`, `PanelSize(app.PanelSidebar, def)`, `SettingsInput`, and per-dialog `Inputs()` /
+`NameInput()` (`CredReq`, `CloneDialog`, `RefDialog`, `WorktreeDialog`, `BranchDialog`), plus `Input()` on an inline edit
+(`TreeEdit`, `TermRename`, a terminal pane's find bar). After the widget changes the value the UI calls the matching
+"changed" method (`SearchEdited`, `HistQueryChanged`, `EditChanged`, `SettingsChanged`, `WtDirFollow`...). Every other change
+is a named method (`ShowToast`, `SetBottomTab`, `SetCommitMsg`, `CloseCommitBox`, `SelectSearchRow`, `SelectPaletteRow`,
+`PinTreeSel`, `WtSetNewBranch`, `WtSetBase`, `NoteGroupSize`, ...). `internal/arch` counts direct assignments from `ui` to
+fields of `app` types (`ui/state-writes`, any receiver, including `&x.F`); it is 0 and ratcheted. View-only state (multi-line
+search editors, the palette's pointer tracking, which tab / terminal a group last showed, the started/focused lifecycle of an
+inline input, the start page's focus row) lives in `ui`'s `wsView` (`repoView` / `groupView` per repo and editor group,
+pruned each frame when the repo or group goes away). `BeginFrame` resets the bottom panel's maximized flag when the bottom
+panel is hidden.
+
 #### Dialogs
 
 Every modal dialog is a value on one stack (`app/dialogs.go`): confirmations (`Ask` / `AskDanger` push a `*ConfirmReq`),

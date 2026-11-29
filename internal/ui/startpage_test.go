@@ -41,7 +41,7 @@ func TestStartPage(t *testing.T) {
 	}
 	rows := []string{"alpha/" + chs[0].Path, "alpha/" + chs[1].Path, "alpha/b.txt"}
 
-	a.Ws.StartFocus = 1
+	wsOf(a).startFocus = 1
 	tt.Frame()
 	tt.Frame()
 	focus := func(want int) {
@@ -115,7 +115,7 @@ func TestStartPageThreeRepos(t *testing.T) {
 	if hasLabel(tt, "gamma/gamma.md") {
 		t.Fatal("干净的 gamma 不该列改动")
 	}
-	a.Ws.StartFocus = 1
+	wsOf(a).startFocus = 1
 	tt.Frame()
 	tt.Frame()
 	for i, want := range rows {

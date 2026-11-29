@@ -507,3 +507,9 @@ func (a *App) GitRowOf(r *Repo) int {
 
 // ClearOutput 清空输出栏。
 func (a *App) ClearOutput() { a.W.Output = nil }
+
+// SetCommitMsg 换掉仓库 r 的提交信息（提交框里按提交键时界面拿到的整段字）。
+func (a *App) SetCommitMsg(r *Repo, msg string) { r.CommitMsg = msg }
+
+// CloseCommitBox 收起仓库 r 的提交框（空着时按 Esc）。
+func (a *App) CloseCommitBox(r *Repo) { r.CommitOpen = false }

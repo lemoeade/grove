@@ -160,13 +160,13 @@ func TestTermTabs(t *testing.T) {
 	tt.ClickAt(at.X+at.W/2, at.Y+at.H/2)
 	tt.ClickAt(at.X+at.W/2, at.Y+at.H/2)
 	tt.Frame()
-	if a.Ws.Rename.Tab != r.Terms[1] || !tt.Focused("终端标签的名字") {
+	if a.TermRenaming(r.Terms[1]) == nil || !tt.Focused("终端标签的名字") {
 		t.Fatalf("双击没进改名：rename=%+v", a.Ws.Rename)
 	}
 	tt.Type("不要")
 	tt.Key(0, wui.KeyEscape)
 	tt.Frame()
-	if a.Ws.Rename.Tab != nil || r.Terms[1].Name != "" {
+	if a.Ws.Rename != nil || r.Terms[1].Name != "" {
 		t.Fatalf("Esc 之后名字是 %q", r.Terms[1].Name)
 	}
 	// 右键 → 重命名…，回车改

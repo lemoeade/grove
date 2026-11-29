@@ -720,8 +720,8 @@ func (a *App) dropTab(r *Repo, i int) {
 	if r.TermSel > i || r.TermSel >= len(r.Terms) {
 		r.TermSel = max(r.TermSel-1, 0)
 	}
-	if a.Ws.Rename.Tab != nil && !slices.Contains(r.allTerms(), a.Ws.Rename.Tab) {
-		a.Ws.Rename = TermRename{}
+	if a.Ws.Rename != nil && !slices.Contains(r.allTerms(), a.Ws.Rename.Tab) {
+		a.Ws.Rename = nil
 	}
 	if len(r.Terms) > 0 {
 		a.RequestTermFocus(nil)
@@ -812,26 +812,40 @@ func (a *App) RestartTerm(r *Repo) {
 
 // TermRename 是正在改名的终端标签（双击标签）。
 type TermRename struct {
-	Tab     *TermTab
-	Text    string
-	Started bool // 输入框建过了（第一帧给它键盘、全选）
-	Focused bool // 输入框拿到过键盘（之后丢了键盘就是点到别处去了，按回车算）
+	Tab  *TermTab
+	Text string
 }
+
+// TermRenaming 是终端标签 tab 正在改名时的状态，不在改名为 nil。
+func (a *App) TermRenaming(tab *TermTab) *TermRename {
+	if a.Ws.Rename != nil && a.Ws.Rename.Tab == tab {
+		return a.Ws.Rename
+	}
+	return nil
+}
+
+// Input 是改名输入框里的字（控件绑着它）。
+func (e *TermRename) Input() *string { return &e.Text }
+
+// FindInput 是这一格终端的查找框里的字（控件绑着它）。
+func (p *TermPane) FindInput() *string { return &p.Find.Text }
 
 // CancelRenameTerm 是改名时按 Esc：名字不变，键盘还给终端。
 func (a *App) CancelRenameTerm() {
-	a.FocusTermTab(a.Ws.Rename.Tab)
-	a.Ws.Rename = TermRename{}
+	if a.Ws.Rename != nil {
+		a.FocusTermTab(a.Ws.Rename.Tab)
+	}
+	a.Ws.Rename = nil
 }
 
 // StartRenameTerm 开始给终端标签改名：标签变成输入框，里面是现在的名字。
 func (a *App) StartRenameTerm(r *Repo, tab *TermTab) {
-	a.Ws.Rename = TermRename{Tab: tab, Text: r.TermLabel(tab)}
+	a.Ws.Rename = &TermRename{Tab: tab, Text: r.TermLabel(tab)}
 }
 
 // RenameTerm 给终端标签改名；空的、和默认名一样的回到默认名。
 func (a *App) RenameTerm(r *Repo, tab *TermTab, name string) {
-	a.Ws.Rename = TermRename{}
+	a.Ws.Rename = nil
 	name = strings.TrimSpace(name)
 	tab.Name = ""
 	if name != r.TermLabel(tab) {

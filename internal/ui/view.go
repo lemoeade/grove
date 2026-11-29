@@ -22,6 +22,7 @@ func View(a *app.App) func(c *wui.Context) {
 }
 
 func root(a *app.App, c *wui.Context) {
+	wsOf(a).prune(a)
 	t := c.Theme()
 	applyAccent(a, t)
 	c.SetZoom(a.ZoomFactor()) // 界面缩放（⌘= ⌘- ⌘0）：按窗口的，每个窗口自己设
@@ -42,11 +43,9 @@ func root(a *app.App, c *wui.Context) {
 		}
 		mid.Children(func() {
 			if a.W.Lay.Sidebar {
-				if a.W.Lay.SidebarW == 0 {
-					a.W.Lay.SidebarW = defaultSidebarW
-				}
+				w := a.PanelSize(app.PanelSidebar, defaultSidebarW)
 				sidebar(a, c.Key("sidebar"))
-				resizer(c.Key("sideResize"), i18n.T("调整侧栏宽度"), true, true, &a.W.Lay.SidebarW, 160, 800, a.MarkDirty)
+				resizer(c.Key("sideResize"), i18n.T("调整侧栏宽度"), true, true, w, 160, 800, a.MarkDirty)
 			}
 			center(a, c.Key("center"))
 		})
@@ -57,9 +56,8 @@ func root(a *app.App, c *wui.Context) {
 	if a.EndFrame() { // AfterFrame 排的事（要等列表画完的）做了、或者半路换了要画的标签：再画一帧
 		c.Invalidate()
 	}
-	if a.Ws.Toast != "" {
-		c.Toast(a.Ws.Toast)
-		a.Ws.Toast = ""
+	if m := a.TakeToast(); m != "" {
+		c.Toast(m)
 	}
 	// 标题栏、侧栏、状态栏直接画在窗口底上，编辑器组、底栏、右栏是放在上面的卡片。窗口底默认是柔和底（底色上几团
 	// 淡淡的颜色），可以是纯色，或者通透（整个窗口是一块材质，Vibrancy；系统不给材质时是纯色）。
@@ -100,9 +98,6 @@ func center(a *app.App, c *wui.Context) {
 	if a.Ws.Zen && !a.W.Lay.Sidebar && !a.W.Lay.RightBar && !a.W.Lay.BottomBar && row.OverlayShortcut(0, wui.KeyEscape) {
 		a.ZenEsc(c.Now())
 	}
-	if !a.W.Lay.BottomBar {
-		a.Ws.BottomMax = false // 底栏不管怎么关的（换工作区之类），下次打开都是普通高度
-	}
 	row.Children(func() {
 		right := a.W.Shared.Settings.TermDock == "right"
 		maxed := a.BottomMaxed() // 底栏最大化：不画主区和它旁边的拖条，底栏占掉那块地方
@@ -116,30 +111,24 @@ func center(a *app.App, c *wui.Context) {
 					mainArea(a, c.Key("main"))
 				}
 				if a.W.Lay.BottomBar && !right {
-					if a.W.Lay.BottomH == 0 {
-						a.W.Lay.BottomH = defaultBottomH
-					}
+					h := a.PanelSize(app.PanelBottom, defaultBottomH)
 					if !maxed {
-						resizer(c.Key("bottomResize"), i18n.T("调整底栏高度"), false, false, &a.W.Lay.BottomH, 80, 1200, a.MarkDirty)
+						resizer(c.Key("bottomResize"), i18n.T("调整底栏高度"), false, false, h, 80, 1200, a.MarkDirty)
 					}
 					bottomBar(a, c.Key("bottom"))
 				}
 			})
 		}
 		if a.W.Lay.BottomBar && right { // 设置里把终端放在右边：底栏整个挪到主区右边
-			if a.W.Lay.TermW == 0 {
-				a.W.Lay.TermW = defaultTermW
-			}
+			w := a.PanelSize(app.PanelTerm, defaultTermW)
 			if !maxed {
-				resizer(c.Key("termResize"), i18n.T("调整终端宽度"), true, false, &a.W.Lay.TermW, 240, 1200, a.MarkDirty)
+				resizer(c.Key("termResize"), i18n.T("调整终端宽度"), true, false, w, 240, 1200, a.MarkDirty)
 			}
 			bottomBar(a, c.Key("bottom"))
 		}
 		if a.W.Lay.RightBar {
-			if a.W.Lay.RightW == 0 {
-				a.W.Lay.RightW = defaultRightW
-			}
-			resizer(c.Key("rightResize"), i18n.T("调整右栏宽度"), true, false, &a.W.Lay.RightW, 200, 900, a.MarkDirty)
+			w := a.PanelSize(app.PanelRight, defaultRightW)
+			resizer(c.Key("rightResize"), i18n.T("调整右栏宽度"), true, false, w, 200, 900, a.MarkDirty)
 			rightBar(a, c.Key("right"))
 		}
 	})

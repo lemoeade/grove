@@ -724,3 +724,6 @@ func (a *App) OnAllHistSelected() {
 		a.OpenDiff(r, r.Hist.FileAt(row.CI, row.File), false)
 	}
 }
+
+// History 是仓库 r 右栏的历史（界面读；改它走 App 上的方法）。
+func (r *Repo) History() *History { return &r.Hist }

@@ -19,13 +19,18 @@ const (
 // palette 是快速打开 / 命令面板（⌘P、⇧⌘P、⌘K）：窗口上方居中的浮层，输入框加列表。
 // ↑ ↓ 选，回车或点一项执行，Esc 或点外面关掉。按输入的开头分哪几种模式、每项做什么见 app/palette.go。
 func palette(a *app.App, c *wui.Context) {
-	p := &a.Ws.Palette
+	p, v := a.Palette(), wsOf(a)
 	if !p.Open {
+		v.palShown = false
 		return
+	}
+	if !v.palShown { // 刚打开：指针上一帧的位置作废（面板开在不动的指针下面不算动）
+		v.palShown, v.palPtrIn = true, false
 	}
 	a.UpdatePalette()
 	t := c.Theme()
-	wui.DialogBase(c, &p.Open, func(back, panel wui.Element) {
+	open, text := a.PaletteInputs()
+	wui.DialogBase(c, open, func(back, panel wui.Element) {
 		back.Justify(wui.Start).Padding(56, 16, 16, 16)
 		frostFill(c, panel.Width(640).Padding(6).Gap(4).Radius(dlgRadius), paletteBg(t)).Border(1, t.Border).
 			Shadow(shadowDialog()) // 和 dialogFrame 一样的圆角、阴影；磨砂的（frost.go）
@@ -41,7 +46,7 @@ func palette(a *app.App, c *wui.Context) {
 				label, hint = i18n.T("代码操作"), i18n.T("筛选代码操作，回车执行")
 			}
 			wui.Icon(c, ic).FontSize(iconTool).TextColor(t.TextMuted)
-			in := wui.TextInputBase(c.Key("in"), &p.Text).Label(label).
+			in := wui.TextInputBase(c.Key("in"), text).Label(label).
 				Placeholder(hint).FontSize(14).Grow(1).MinWidth(0).Height(30).AutoFocus().
 				OnTextKey(func(k wui.TextKey) bool {
 					switch {
@@ -116,8 +121,8 @@ func paletteHeading(c *wui.Context, p *app.PaletteState) {
 // 不然键盘移走选中以后指针下面还剩一块灰，像选中了两行。指针位置拿 panel 的（不随列表滚），
 // 面板开在不动的指针下面、上下键、滚轮都不会把选中拽到指针那行。
 func paletteList(a *app.App, c *wui.Context, panel wui.Element) {
-	p := &a.Ws.Palette
-	wsOf(a).paletteList.Selected = &p.Sel
+	p, v := a.Palette(), wsOf(a)
+	wsOf(a).paletteList.Selected = a.ListSel(app.ListPalette, nil)
 	listReq(a, c, app.ListPalette, &wsOf(a).paletteList, false)
 	wsOf(a).paletteList.Label = func(i int) string {
 		it := p.Items[i]
@@ -150,8 +155,8 @@ func paletteList(a *app.App, c *wui.Context, panel wui.Element) {
 		return it.Text
 	}
 	x, y, in := panel.PointerPosition()
-	moved := in && p.PtrIn && (x != p.PtrX || y != p.PtrY)
-	p.PtrX, p.PtrY, p.PtrIn = x, y, in
+	moved := in && v.palPtrIn && (x != v.palPtrX || y != v.palPtrY)
+	v.palPtrX, v.palPtrY, v.palPtrIn = x, y, in
 	clicked, hovered := -1, -1
 	h := float32(min(len(p.Items), paletteRows) * paletteRowH)
 	// 出滚动条时行的右边让出滚动条的宽，快捷键、右边的灰字不压在滑块底下
@@ -178,7 +183,7 @@ func paletteList(a *app.App, c *wui.Context, panel wui.Element) {
 		}))
 	})
 	if moved && hovered >= 0 && hovered != p.Sel {
-		p.Sel = hovered
+		a.SelectPaletteRow(hovered)
 		c.Invalidate() // 这一帧的行已经按旧的选中画了
 	}
 	if clicked >= 0 {

@@ -24,6 +24,7 @@ func cloneDialog(a *app.App, c *wui.Context, d *app.CloneDialog) {
 			a.StartClone()
 		}
 	}
+	in := d.Inputs()
 	note := i18n.T("克隆下来加进仓库列表；私有仓库会弹登录框。")
 	if dest := d.DestLabel(); dest != "" {
 		note = i18n.Tf("克隆到 %s", dest)
@@ -32,13 +33,13 @@ func cloneDialog(a *app.App, c *wui.Context, d *app.CloneDialog) {
 	open := true
 	dialogFrame(c, &open, o, func() {
 		dlgField(c, i18n.T("地址"), "", func() {
-			if dlgInput(c, wui.TextInput(c, &d.URL).Placeholder("https://github.com/owner/repo.git").Label(i18n.T("仓库地址")).AutoFocus()).Submitted() {
+			if dlgInput(c, wui.TextInput(c, in.URL).Placeholder("https://github.com/owner/repo.git").Label(i18n.T("仓库地址")).AutoFocus()).Submitted() {
 				submit()
 			}
 		})
 		dlgField(c, i18n.T("放到"), parentErr, func() {
 			wui.Row(c).Gap(6).AlignItems(wui.Center).MinWidth(0).Children(func() {
-				if dlgInput(c, wui.TextInput(c, &d.Parent).Label(i18n.T("放到哪个目录")).Grow(1).MinWidth(0)).Submitted() {
+				if dlgInput(c, wui.TextInput(c, in.Parent).Label(i18n.T("放到哪个目录")).Grow(1).MinWidth(0)).Submitted() {
 					submit()
 				}
 				if dlgButton(c, i18n.T("选择…"), btnPlain, false, false) {
@@ -47,11 +48,11 @@ func cloneDialog(a *app.App, c *wui.Context, d *app.CloneDialog) {
 			})
 		})
 		dlgField(c, i18n.T("目录名"), nameErr, func() {
-			if dlgInput(c, wui.TextInput(c, &d.Name).Placeholder(i18n.T("从地址推")).Label(i18n.T("目录名"))).Submitted() {
+			if dlgInput(c, wui.TextInput(c, in.Name).Placeholder(i18n.T("从地址推")).Label(i18n.T("目录名"))).Submitted() {
 				submit()
 			}
 		})
-		wui.Checkbox(c, &d.Sub, i18n.T("含子模块")).FontSize(noteFont).Tooltip("--recurse-submodules")
+		wui.Checkbox(c, in.Sub, i18n.T("含子模块")).FontSize(noteFont).Tooltip("--recurse-submodules")
 		if ok {
 			dlgCommand(c, d.Command())
 		}

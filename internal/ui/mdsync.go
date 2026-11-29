@@ -199,7 +199,7 @@ func (e *mdEnv) headingLink(c *wui.Context, doc *parser.Document, i int, r wui.R
 	gutter.Children(func() {
 		rowButton(c, iconLink, i18n.T("复制标题链接"), i18n.T("复制这个标题的链接，并滚到它"), func() {
 			a.W.Proc.CopyText(mdHeadingLink(d, slug))
-			a.Ws.Toast = i18n.T("已复制标题链接")
+			a.ShowToast(i18n.T("已复制标题链接"))
 			d.Anchor = slug
 		})
 	})

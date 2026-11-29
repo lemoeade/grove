@@ -18,7 +18,7 @@ import (
 // localHistRow 是文件历史里的一条本地历史（rows[i]）。圆点模式下左边一格画时钟，上下两个提交连着就一条竖线穿过去。
 func localHistRow(a *app.App, row wui.ListRow, r *app.Repo, rows []app.HistRow, i int) {
 	c := row.Context
-	h := &r.Hist
+	h := r.History()
 	e := h.Local[rows[i].File]
 	abs := a.LocalAbs(r)
 	sel := onAccent(a, row.Selected())
@@ -114,7 +114,7 @@ func localPathView(a *app.App, c *wui.Context) {
 	at := func(i int) lhist.Entry { return es[n-1-i] }
 	wsOf(a).localList.Key = func(i int) any { return at(i).T }
 	wsOf(a).localList.Label = func(i int) string { return app.LocalTitle(at(i)) + " · " + app.LocalMeta(at(i)) }
-	wsOf(a).localList.Selected = &a.Ws.LocalSel
+	wsOf(a).localList.Selected = a.ListSel(app.ListLocal, nil)
 	l := newListLook(a, c, 0)
 	var list wui.Element
 	l.build(c, func() {

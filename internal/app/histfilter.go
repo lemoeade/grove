@@ -162,3 +162,11 @@ func (a *App) ClearFileHistory(r *Repo) {
 		a.LoadHistory(r, true)
 	}
 }
+
+// ClearHistQuery 清掉历史搜索框里的字，按不筛重读（搜索框收起时）；本来就空什么都不做。
+func (a *App) ClearHistQuery() {
+	if a.Ws.HistQuery != "" {
+		a.Ws.HistQuery = ""
+		a.ReloadHistories()
+	}
+}

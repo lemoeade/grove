@@ -108,7 +108,6 @@ type Repo struct {
 	Terms      []*TermTab       // 底栏里这个仓库的终端标签（第一次要显示时才建，见 terminals.go）
 	EdTerms    []*TermTab       // 开在编辑器区的终端标签：各是一个 docs.Term 标签，底栏的标签条、TermSel 不算它们
 	TermSel    int              // 当前的终端标签
-	TermShown  int              // 上次滚到看得见的终端标签的 Num：换了当前标签才再滚一次（记编号不记指针，关掉的标签连同回看不被留着）
 	termNum    int              // 开过几个终端标签（默认名"终端 n"用）
 	termsInit  bool             // Terms 建过了
 	savedTerms *workspace.Terms // 会话里记着的终端标签，initTerms 用
@@ -168,6 +167,9 @@ const (
 	BottomOutput
 	BottomProblems // 检查报的问题（lint.go）
 )
+
+// SetBottomTab 换到底栏的标签 which（终端、输出、问题）。
+func (a *App) SetBottomTab(which int) { a.W.BottomTab = which }
 
 // Window 是跟着窗口（和进程）走、换工作区不变的状态：mygo 窗口、主线程回调、渲染器、系统接口（测试换掉）、输出栏、
 // 还没看完的提示。后台 goroutine、计时器、终端回调也别读 a.Update / a.Win，在主线程上先取出来（up := a.Update）再带进去。
@@ -316,10 +318,7 @@ type Workspace struct {
 	// 右栏历史的搜索框（不记；所有分支的开关在 St 里，文件历史在各仓库的 Hist 里）
 	HistQuery  string
 	HistAgent  bool     // 右栏历史只看 agent 写的提交（头部的四角星开关），见 ToggleHistAgent
-	HistFind   bool     // 右栏历史头部的搜索框展开着（点放大镜开，Esc 收起）
 	histTyping debounce // 历史搜索框停手之后重读
-
-	StartFocus int // 起始页（没打开文件时的编辑区）上键盘在第几行（从 1 数，0 为不在起始页上）；↑↓ 改它
 
 	BottomMax bool // 底栏最大化着（bottommax.go，不持久；底栏关着时不算，看 BottomMaxed）
 
@@ -333,7 +332,7 @@ type Workspace struct {
 	agents      *agentPoller // 后台看终端前台的 agent（agents.go）
 	edTab       *TermTab     // 键盘最近在的编辑器区终端标签（edRepo 的）；在底栏的格里为 nil。TermFocused 时 ActivePane 是它
 	edRepo      *Repo
-	Rename      TermRename  // 正在改名的终端标签
+	Rename      *TermRename // 正在改名的终端标签，nil 为没有
 	pidWait     []*TermPane // 启动了、还没认领到 shell 进程号的格，按启动先后
 	pidPolling  bool
 	home        *Repo // 没有仓库时（空工作区）终端所在的家目录，不在 Repos 里，见 TermRepo
@@ -433,7 +432,7 @@ func newApp(wsPath string, roots []string, st workspace.State, w *Window) *App {
 	}
 	a.Ws.Added, a.Ws.Hidden = slices.Clone(st.Added), slices.Clone(st.Hidden) // 老版本顶层的（那时不分工作区）
 	a.Ws.DocSel, a.Ws.FileSel, a.Ws.fileHover, a.Ws.GitSel, a.Ws.gitPrev, a.Ws.gitHover, a.Ws.HistAllSel, a.Ws.LocalSel, a.Ws.ProbSel = -1, -1, -1, -1, -1, -1, -1, -1, -1
-	a.Ws.Search.Sel, a.Ws.Search.Hover, a.Ws.Search.EditorLines = -1, -1, 2
+	a.Ws.Search.Sel, a.Ws.Search.EditorLines = -1, 2
 	a.Editors()
 	a.Ws.excludeOn = st.Settings.Exclude
 	a.Ws.wtShowOn, a.Ws.stashShowOn = st.Settings.ShowWorktrees, st.Settings.ShowStashes

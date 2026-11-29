@@ -35,9 +35,7 @@ func edNode(a *app.App, c *wui.Context, n *app.EdNode, path string) {
 		groupCard(a, c.Key(groupKey{n.G}), n.G)
 		return
 	}
-	if n.Ratio <= 0 || n.Ratio >= 1 {
-		n.Ratio = 0.5
-	}
+	share := n.Share()
 	// 松开拖着的标签是在画某一组时发生的，那时树可能就地收起 / 分开了：这一帧照拖之前的两半画完，下一帧才是新的
 	na, nb := n.A, n.B
 	// Row 和 Column 各建一个元素，只建用到的那个（见 termNode）
@@ -53,7 +51,7 @@ func edNode(a *app.App, c *wui.Context, n *app.EdNode, path string) {
 		wui.Column(c.Key("a")).Grow(n.Ratio).Basis(0).MinWidth(0).MinHeight(0).AlignItems(wui.Stretch).Children(func() {
 			edNode(a, c, na, path+"a")
 		})
-		splitDivider(c, n.Row, &n.Ratio, box)
+		splitDivider(c, n.Row, share, box)
 		wui.Column(c.Key("b")).Grow(1 - n.Ratio).Basis(0).MinWidth(0).MinHeight(0).AlignItems(wui.Stretch).Children(func() {
 			edNode(a, c, nb, path+"b")
 		})
@@ -66,14 +64,15 @@ func edNode(a *app.App, c *wui.Context, n *app.EdNode, path string) {
 // 按五块画落点预览，松开才搬 / 分（dropZone）。
 func groupCard(a *app.App, c *wui.Context, g *app.Group) {
 	box := wui.Column(c).Grow(1).MinHeight(0).MinWidth(0)
-	if fw := box.FocusWithin(); fw != g.HadFocus {
-		g.HadFocus = fw
+	gv := wsOf(a).group(g)
+	if fw := box.FocusWithin(); fw != gv.hadFocus {
+		gv.hadFocus = fw
 		if fw {
 			a.FocusGroup(g)
 		}
 	}
 	if b := box.Bounds(); b.W > 0 {
-		g.W, g.H = b.W, b.H
+		a.NoteGroupSize(g, b.W, b.H)
 	}
 	ds, sel := a.GroupDocs(g)
 	var d *docs.Doc
@@ -81,7 +80,7 @@ func groupCard(a *app.App, c *wui.Context, g *app.Group) {
 		d = ds[sel]
 	}
 	if d == nil {
-		g.TabShown = nil // 标签都关了：别留着最后那个（连同它的缓冲区）
+		gv.tabShown = nil // 标签都关了：别留着最后那个（连同它的缓冲区）
 	}
 	split, focused := a.Split(), g == a.Ws.Grp
 	// 分屏时程序换了组（搬标签、收组、‹ ›）：先把键盘给这张卡片，内容里的编辑器再拿过去；Diff、预览、图片
@@ -299,7 +298,7 @@ const stripHidden = 12
 // tabStrip 是一组横向滚动的编辑器标签，占满标签条除了右端按钮以外的地方。
 func tabStrip(a *app.App, c *wui.Context, g *app.Group) {
 	ds, sel := a.GroupDocs(g)
-	scrollStrip(c, wsOf(a).tabStrip(g), true, func() {
+	scrollStrip(c, &wsOf(a).group(g).strip, true, func() {
 		// 画的是一份拷贝：右键菜单里关标签、拖标签放下都在这一圈里改组里的标签
 		for i, x := range slices.Clone(ds) {
 			tab(a, c.Key(x), g, i, x, i == sel)
@@ -334,7 +333,7 @@ func scrollStrip(c *wui.Context, s *wui.ScrollState, grow bool, fn func()) {
 func tab(a *app.App, c *wui.Context, g *app.Group, i int, d *docs.Doc, active bool) {
 	t := c.Theme()
 	tr, tt := a.TermTabOf(d) // 编辑器区的终端：双击改名（同底栏的终端标签）
-	if tt != nil && a.Ws.Rename.Tab == tt {
+	if tt != nil && a.TermRenaming(tt) != nil {
 		renameTab(a, c, tr, tt)
 		return
 	}
@@ -342,8 +341,8 @@ func tab(a *app.App, c *wui.Context, g *app.Group, i int, d *docs.Doc, active bo
 	el := tooltip(c, panelTab(c, active).Label(i18n.Tf("标签 %s", d.Title)), d.Where())
 	ctxMenu(a, c, el, menuOwner{"tab", fmt.Sprintf("%p", d)}, func(m menu) { tabMenu(a, m, d) })
 	hover := el.Hovered()
-	if active && g.TabShown != d { // 换了当前标签（点、新开的、关掉别的、后退 / 前进）：滚到看得见
-		g.TabShown = d
+	if gv := wsOf(a).group(g); active && gv.tabShown != d { // 换了当前标签（点、新开的、关掉别的、后退 / 前进）：滚到看得见
+		gv.tabShown = d
 		el.ScrollIntoView()
 	}
 	if el.Clicked() {

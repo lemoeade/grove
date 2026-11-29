@@ -93,12 +93,12 @@ func histHeader(a *app.App, c *wui.Context, r *app.Repo) {
 		if a.W.Lay.HistAll && a.AllLogLoading() || !a.W.Lay.HistAll && r != nil && r.Hist.Loading {
 			wui.Spinner(c)
 		}
-		find := a.Ws.HistFind || a.Ws.HistQuery != ""
+		find := wsOf(a).histFind || a.Ws.HistQuery != ""
 		if histToggle(c, "find", iconSearch, i18n.T("搜索历史"), i18n.T("在历史里找提交信息、作者或哈希"), find) {
 			if find {
 				closeHistSearch(a)
 			} else {
-				a.Ws.HistFind = true
+				wsOf(a).histFind = true
 				a.RequestFocus(app.FocusHistory)
 			}
 		}
@@ -138,7 +138,7 @@ func histTitle(a *app.App, c *wui.Context, r *app.Repo, avail float32) {
 		name(i18n.T("历史"))
 	default:
 		name(r.Name)
-		switch h := &r.Hist; {
+		switch h := r.History(); {
 		case h.RefKind == app.RefWorktree:
 			sub(iconWorktree, i18n.Tf("%s（工作树）", h.RefName), h.RefPath)
 		case h.RefKind == app.RefTag:
@@ -193,20 +193,17 @@ func histFilter(a *app.App, c *wui.Context) {
 
 // closeHistSearch 收起历史的搜索框；里面有字就清掉、按不筛重读。
 func closeHistSearch(a *app.App) {
-	a.Ws.HistFind = false
-	if a.Ws.HistQuery != "" {
-		a.Ws.HistQuery = ""
-		a.ReloadHistories()
-	}
+	wsOf(a).histFind = false
+	a.ClearHistQuery()
 }
 
 // histSearch 是头部下面展开的搜索框（点放大镜才有，有字时一直在）：Esc 收起，右边的 ? 是查询语法。
 func histSearch(a *app.App, c *wui.Context) {
-	if !a.Ws.HistFind && a.Ws.HistQuery == "" {
+	if !wsOf(a).histFind && a.Ws.HistQuery == "" {
 		return
 	}
 	wui.Row(c).Padding(6, 8, 2, 8).Gap(6).AlignItems(wui.Center).Shrink(0).Children(func() {
-		f := wui.SearchField(c.Key("histq"), &a.Ws.HistQuery).Label(i18n.T("搜索提交")).Placeholder(i18n.T("提交信息、作者或哈希")).
+		f := wui.SearchField(c.Key("histq"), a.HistQueryInput()).Label(i18n.T("搜索提交")).Placeholder(i18n.T("提交信息、作者或哈希")).
 			Tooltip(i18n.T("在历史里找提交信息或作者里有这些字的提交，或哈希以它开头的提交")).FontSize(sideSub).Grow(1).MinWidth(0).Bind(&wsOf(a).histField)
 		if f.Changed() {
 			a.HistQueryChanged()
@@ -231,7 +228,7 @@ func histPills(a *app.App, c *wui.Context, r *app.Repo) {
 		return
 	}
 	wui.Row(c).Padding(6, 8, 2, 8).Gap(6).Shrink(0).Children(func() {
-		switch h := &r.Hist; h.RefKind {
+		switch h := r.History(); h.RefKind {
 		case app.RefWorktree:
 			filterPill(c, iconWorktree, i18n.Tf("工作树：%s", h.RefName), h.RefPath, i18n.T("回到这个仓库自己的历史"), func() { a.ClearRefHistory(r) })
 		case app.RefTag:
@@ -305,7 +302,7 @@ func filterPill(c *wui.Context, ic *wui.SVG, text, tip, closeLabel string, clear
 // history 是右栏的"当前仓库"视图。
 func history(a *app.App, c *wui.Context, r *app.Repo) {
 	t := c.Theme()
-	h := &r.Hist
+	h := r.History()
 	if r.Loaded {
 		a.EnsureHistory(r)
 	}
@@ -355,7 +352,7 @@ func history(a *app.App, c *wui.Context, r *app.Repo) {
 		return h.FileAt(row.CI, row.File).Path
 	}
 	wsOf(a).histList.Header = func(i int) bool { return rows[i].CI == app.DayRow }
-	wsOf(a).histList.Selected = &h.Sel
+	wsOf(a).histList.Selected = a.ListSel(app.ListHistory, r)
 	titleHover := false // 鼠标在比较段的标题上：回车 / 双击带来的 Submitted 不再切（点它时已经切过了）
 	toggle := -1        // 这一帧点了哪个提交的标题（ci）：列表建完再展开 / 收起，别在建行时改行数
 	dbl := false        // 这一帧双击了提交的标题：第一下已经切过，双击带来的 Submitted 不再切
@@ -470,7 +467,7 @@ func histGraphW(a *app.App, r *app.Repo) float32 {
 
 // histPass 是提交 ci 下面（卡片、文件行）左边的图格：这个提交连到下一个的线竖着穿过去。
 func histPass(a *app.App, c *wui.Context, r *app.Repo, ci int) {
-	h := &r.Hist
+	h := r.History()
 	switch w := histGraphW(a, r); {
 	case a.HistGraph(r):
 		dirty := [2]int{}
@@ -521,7 +518,7 @@ func histLeft(w float32) float32 {
 // histDayRow 是"当前仓库"视图的日期段头，下面第一个提交是 ci；左边的图格接着上一行的线。
 func histDayRow(a *app.App, l *listLook, row wui.ListRow, r *app.Repo, ci int) {
 	c := row.Context
-	h := &r.Hist
+	h := r.History()
 	w := histGraphW(a, r)
 	withTheme(c, l.real, func() {
 		dayHead(c, groupLabel(h.Commits[ci].Date, time.Now()), histLeft(w), func() {
@@ -564,7 +561,7 @@ func titleClick(el wui.Element) rowClickKind {
 // histCommitRow 是"当前仓库"视图的一个提交：一行 30 高；展开着标题读全，详情和文件跟在下面。返回标题这一帧的点击。
 func histCommitRow(a *app.App, l *listLook, row wui.ListRow, r *app.Repo, ci int) (click rowClickKind) {
 	c := row.Context
-	h := &r.Hist
+	h := r.History()
 	cm := h.Commits[ci]
 	g, dots := a.HistGraph(r), a.HistDots(r)
 	w := histGraphW(a, r)
@@ -790,7 +787,7 @@ func refChip(c *wui.Context, r *app.Repo, ref commitRef, lane int, onAccent, tig
 // 下面接着是文件行（histFileRow）。all 是"所有仓库"视图：信息行开头写仓库名。
 func commitCard(a *app.App, c *wui.Context, r *app.Repo, cm git.Commit, left float32, all bool, lane int) {
 	t := c.Theme()
-	h := &r.Hist
+	h := r.History()
 	muted := t.TextMuted
 	fs, read := h.FilesOf(cm.Hash)
 	since, loading := h.LoadingOf(cm.Hash)
@@ -808,7 +805,7 @@ func commitCard(a *app.App, c *wui.Context, r *app.Repo, cm git.Commit, left flo
 			hash.Children(func() { wui.Text(c, cm.Short).Font(mono()).FontSize(11).TextColor(muted).SingleLine() })
 			if hash.Clicked() {
 				a.W.Proc.CopyText(cm.Hash)
-				a.Ws.Toast = i18n.T("已复制提交哈希")
+				a.ShowToast(i18n.T("已复制提交哈希"))
 			}
 			if files {
 				add, del := lineTotals(fs)
@@ -996,7 +993,7 @@ func commitMoreMenu(a *app.App, m menu, r *app.Repo, cm git.Commit) {
 	copyItem := func(label, text string) {
 		if m.Item(label).Chosen() {
 			a.W.Proc.CopyText(text)
-			a.Ws.Toast = i18n.T("已复制")
+			a.ShowToast(i18n.T("已复制"))
 		}
 	}
 	copyItem(cm.Hash, cm.Hash)
@@ -1155,7 +1152,7 @@ func allHistory(a *app.App, c *wui.Context) {
 		}
 		return row.Title
 	}
-	wsOf(a).allHist.Selected = &a.Ws.HistAllSel
+	wsOf(a).allHist.Selected = a.ListSel(app.ListAllHist, nil)
 	l := newListLook(a, c, 0)
 	var list wui.Element
 	toggle, dbl := -1, false // 同"当前仓库"视图：点了哪一行（rows 下标）的提交标题、有没有双击
@@ -1286,7 +1283,7 @@ func compareRow(a *app.App, row wui.ListRow, r *app.Repo, cp *app.Compare, hr ap
 			return
 		}
 		el.AlignItems(wui.Stretch).Children(func() {
-			gapGraph(c, &r.Hist, dirty, sel)
+			gapGraph(c, r.History(), dirty, sel)
 			wui.Row(c).Padding(pad[0], pad[1], pad[2], pad[3]-4).Gap(8).AlignItems(wui.Center).Grow(1).MinWidth(0).Children(body)
 		})
 	}

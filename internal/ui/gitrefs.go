@@ -87,35 +87,36 @@ func refDialog(a *app.App, c *wui.Context, d *app.RefDialog) {
 	if d.Kind == app.DlgDeleteTag { // 没有输入框：⏎ 直接删，按钮是红的
 		o.Kind, o.Enter, kind = dlgDanger, submit, btnDanger
 	}
+	in := d.Inputs()
 	open := true
 	dialogFrame(c, &open, o, func() {
 		switch d.Kind {
 		case app.DlgDeleteTag:
 			if rm := app.TagRemote(r); rm != "" {
-				wui.Checkbox(c, &d.Also, i18n.Tf("同时删除 %s 上的", rm)).FontSize(noteFont).
+				wui.Checkbox(c, in.Also, i18n.Tf("同时删除 %s 上的", rm)).FontSize(noteFont).
 					Tooltip(i18n.Tf("本地删掉后再跑 git push %s --delete", rm))
 			}
 		case app.DlgNewTag:
 			dlgField(c, i18n.T("标签名"), nameErr, func() {
-				if dlgInput(c, wui.TextInput(c, &d.Name).Placeholder(i18n.T("如 v1.2.0")).Label(i18n.T("标签名")).AutoFocus()).Submitted() {
+				if dlgInput(c, wui.TextInput(c, in.Name).Placeholder(i18n.T("如 v1.2.0")).Label(i18n.T("标签名")).AutoFocus()).Submitted() {
 					submit()
 				}
 			})
 			dlgField(c, i18n.T("信息"), "", func() {
-				if dlgInput(c, wui.TextInput(c, &d.Text).Placeholder(i18n.T("可不填")).Label(i18n.T("标签信息"))).Submitted() {
+				if dlgInput(c, wui.TextInput(c, in.Text).Placeholder(i18n.T("可不填")).Label(i18n.T("标签信息"))).Submitted() {
 					submit()
 				}
 			})
 		case app.DlgAddRemote:
 			// 名字默认填了 origin 时光标直接在地址框
 			dlgField(c, i18n.T("名字"), nameErr, func() {
-				in := dlgInput(c, wui.TextInput(c, &d.Name).Placeholder("origin").Label(i18n.T("远程名")))
+				in := dlgInput(c, wui.TextInput(c, in.Name).Placeholder("origin").Label(i18n.T("远程名")))
 				if !d.Prefilled {
 					in.AutoFocus()
 				}
 			})
 			dlgField(c, i18n.T("地址"), "", func() {
-				in := dlgInput(c, wui.TextInput(c, &d.Text).Placeholder("git@github.com:me/repo.git").Label(i18n.T("远程地址")))
+				in := dlgInput(c, wui.TextInput(c, in.Text).Placeholder("git@github.com:me/repo.git").Label(i18n.T("远程地址")))
 				if d.Prefilled {
 					in.AutoFocus()
 				}
@@ -126,7 +127,7 @@ func refDialog(a *app.App, c *wui.Context, d *app.RefDialog) {
 		default:
 			label := i18n.T("新的名字")
 			dlgField(c, label, nameErr, func() {
-				if dlgInput(c, wui.TextInput(c, &d.Name).Label(label).AutoFocus()).Submitted() {
+				if dlgInput(c, wui.TextInput(c, in.Name).Label(label).AutoFocus()).Submitted() {
 					submit()
 				}
 			})

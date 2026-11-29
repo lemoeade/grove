@@ -59,7 +59,7 @@ func problems(a *app.App, c *wui.Context) {
 	}
 	wsOf(a).probList.Key = func(i int) any { return list[i] }
 	wsOf(a).probList.Label = func(i int) string { return a.ProblemPlace(list[i]) + " " + list[i].Msg }
-	wsOf(a).probList.Selected = &a.Ws.ProbSel
+	wsOf(a).probList.Selected = a.ListSel(app.ListProblems, nil)
 	l := newListLook(a, c, 0)
 	var el wui.Element
 	l.build(c, func() {

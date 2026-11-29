@@ -44,8 +44,6 @@ type TreeEdit struct {
 	Name  string // 输入框里的字
 	Err   string // 名字不行的原因，显示在输入框下面
 
-	Started bool // 界面已经把焦点给了输入框、选好了要改的那段
-	Focused bool // 输入框拿到过焦点（之后失去焦点就取消）
 }
 
 // Label 是输入框的无障碍名字。
@@ -415,4 +413,14 @@ func (a *App) trashAll(items []trashItem) {
 			a.RefreshRepo(r, WhyFileOp)
 		}
 	})
+}
+
+// Input 是输入框里的名字（控件绑着它，改了调 EditChanged）。
+func (e *TreeEdit) Input() *string { return &e.Name }
+
+// EditChanged 是文件树输入框里的名字改了：先不说名字哪里不行，等再回车。
+func (a *App) EditChanged() {
+	if a.Ws.Edit != nil {
+		a.Ws.Edit.Err = ""
+	}
 }

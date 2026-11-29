@@ -699,3 +699,12 @@ func dropNested(paths, nested []string) []string {
 		return slices.ContainsFunc(nested, func(n string) bool { return files.Under(p, n) })
 	})
 }
+
+// PinTreeSel 把文件树的选中定回 i（TakeTreeSel 拿到的）：列表按键把选中挪回了旧的那项时，以应用选的为准。
+func (a *App) PinTreeSel(i int) { a.Ws.FileSel = i }
+
+// At 是同一行换成合并行里的一段 row（右键的是合并行 "internal / ui" 里的一段时，菜单对那一段）。
+func (tr TreeRow) At(row files.Row) TreeRow {
+	tr.Row = row
+	return tr
+}

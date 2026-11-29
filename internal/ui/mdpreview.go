@@ -269,7 +269,7 @@ func markdownPreview(a *app.App, c *wui.Context, d *docs.Doc) {
 	case v.chunks != nil && (d.Anchor != "" || d.AnchorLine > 0) && v.seek > 0 && v.seek < 4:
 		c.Invalidate() // 滚到了那一段，等它排出来放记号
 	case d.Anchor != "" && d.Anchor == name:
-		a.Ws.Toast = i18n.Tf("没有叫 #%s 的标题", d.Anchor)
+		a.ShowToast(i18n.Tf("没有叫 #%s 的标题", d.Anchor))
 		d.Anchor, v.seek = "", 0
 	case d.Anchor != "":
 		c.Invalidate() // 这一帧画链接时点的，下一帧再找

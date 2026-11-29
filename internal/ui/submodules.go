@@ -44,7 +44,7 @@ func submoduleMenu(a *app.App, m menu, r *app.Repo, p string) {
 	}
 	if m.Item(i18n.T("复制 URL")).Disabled(s.URL == "").Chosen() {
 		a.W.Proc.CopyText(s.URL)
-		a.Ws.Toast = i18n.Tf("已复制 %s 的地址", p)
+		a.ShowToast(i18n.Tf("已复制 %s 的地址", p))
 	}
 	if m.Item(i18n.T("复制仓库内路径")).Chosen() {
 		a.W.Proc.CopyText(p)

@@ -1,9 +1,12 @@
 package ui
 
 import (
+	"slices"
+
 	wui "github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/app"
+	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/uikit"
 )
 
@@ -34,19 +37,33 @@ type wsView struct {
 	sideScrolls map[*wui.ListState]*uikit.SideScroll // 侧栏列表（文件树、Git 栏、搜索结果）的滚轮状态（sideList）
 
 	// 列表和输入框的控件状态（滚动、焦点句柄）：地址要稳，所以放在这里而不是每帧新建；应用要滚动它们时发列表请求（app.ListDo）
-	fileList    wui.ListState                   // 文件树
-	changeList  wui.ListState                   // Git 栏：所有仓库的变更，一个仓库一段
-	histList    wui.ListState                   // 右栏当前仓库的历史
-	allHist     wui.ListState                   // 右栏"所有仓库"视图
-	localList   wui.ListState                   // 右栏的本地历史
-	probList    wui.ListState                   // 底栏的问题列表
-	searchList  wui.ListState                   // 侧栏搜索结果
-	paletteList wui.ListState                   // 命令面板
-	histField   wui.Handle                      // 右栏历史的搜索框
-	searchField wui.Handle                      // 侧栏搜索框
-	replField   wui.Handle                      // 侧栏搜索的替换框
-	termStrips  map[*app.Repo]*wui.ScrollState  // 底栏终端标签条的横向滚动，按仓库
-	tabStrips   map[*app.Group]*wui.ScrollState // 编辑器组标签条的横向滚动
+	fileList    wui.ListState // 文件树
+	changeList  wui.ListState // Git 栏：所有仓库的变更，一个仓库一段
+	histList    wui.ListState // 右栏当前仓库的历史
+	allHist     wui.ListState // 右栏"所有仓库"视图
+	localList   wui.ListState // 右栏的本地历史
+	probList    wui.ListState // 底栏的问题列表
+	searchList  wui.ListState // 侧栏搜索结果
+	paletteList wui.ListState // 命令面板
+	histField   wui.Handle    // 右栏历史的搜索框
+	searchField wui.Handle    // 侧栏搜索框
+	replField   wui.Handle    // 侧栏搜索的替换框
+	multiQ      bool          // 搜索框是多行的：⇧⏎ 换过行，清空之前一直是
+	multiR      bool          // 替换框是多行的
+	caretQ      int           // 换成多行的框那一帧把搜索框的光标放在第几个字后面，加 1（0 是不放）
+	caretR      int           // 替换框的，同上
+	histFind    bool          // 右栏历史头部的搜索框展开着（点放大镜开，Esc 收起）
+	// 命令面板：开着（上一帧画了，用来认出刚打开）和指针上一帧在面板里的位置——鼠标真的动了，选中才跟到指针下面那行；
+	// 面板开在不动的指针下面、上下键移走选中、滚轮滚列表时都不算动
+	palShown         bool
+	palPtrX, palPtrY float32
+	palPtrIn         bool
+	searchHover      int                       // 这一帧指针所在的搜索结果行，用来区分点击和键盘移动
+	repos            map[*app.Repo]*repoView   // 按仓库的（prune 去掉没了的）
+	groups           map[*app.Group]*groupView // 按编辑器组的（prune 去掉没了的）
+	renameLife       inputLife                 // 终端标签改名的输入框
+	editLife         inputLife                 // 文件树里新建 / 重命名的输入框
+	startFocus       int                       // 起始页（没打开文件时的编辑区）上键盘在第几行（从 1 数，0 为不在起始页上）；↑↓ 改它
 
 	// 文件树上一帧画成什么样（吸顶栈、⇧F10 找光标那行、拖动的光标用）
 	treeSpans    map[int]wui.Rect // 这一帧建了的行上一帧画在哪（窗口坐标），按这一帧的行号：吸顶栈看哪行在顶上、谁被顶出去、光标那行被盖住没有（每帧清空重写）
@@ -74,7 +91,7 @@ func winOf(a *app.App) *winState {
 	}
 	s := &winState{}
 	s.outList.FollowEnd = true // 输出栏跟着最新一条
-	a.W.View = s
+	*a.ViewSlot() = s
 	return s
 }
 
@@ -87,30 +104,61 @@ func wsOf(a *app.App) *wsView {
 	return &s.ws
 }
 
-// termStrip 是仓库 r 的底栏终端标签条的滚动状态。
-func (v *wsView) termStrip(r *app.Repo) *wui.ScrollState {
-	if v.termStrips == nil {
-		v.termStrips = map[*app.Repo]*wui.ScrollState{}
+// repoView 是一个仓库在界面上的视图状态。
+type repoView struct {
+	strip     wui.ScrollState // 底栏终端标签条的横向滚动
+	termShown int             // 上次滚到看得见的终端标签的 Num：换了当前标签才再滚一次（记编号不记指针，关掉的标签连同回看不被留着）
+}
+
+// groupView 是一个编辑器组在界面上的视图状态。
+type groupView struct {
+	strip    wui.ScrollState // 标签条的横向滚动
+	tabShown *docs.Doc       // 标签条上一次滚进视图的当前标签：当前标签换了就再滚一次
+	hadFocus bool            // 上一帧键盘在不在这组里：键盘进来的那一帧把它当成有键盘的组
+}
+
+// repo 是仓库 r 的视图状态。
+func (v *wsView) repo(r *app.Repo) *repoView {
+	if v.repos == nil {
+		v.repos = map[*app.Repo]*repoView{}
 	}
-	s := v.termStrips[r]
+	s := v.repos[r]
 	if s == nil {
-		s = &wui.ScrollState{}
-		v.termStrips[r] = s
+		s = &repoView{}
+		v.repos[r] = s
 	}
 	return s
 }
 
-// tabStrip 是编辑器组 g 的标签条的滚动状态。
-func (v *wsView) tabStrip(g *app.Group) *wui.ScrollState {
-	if v.tabStrips == nil {
-		v.tabStrips = map[*app.Group]*wui.ScrollState{}
+// group 是编辑器组 g 的视图状态。
+func (v *wsView) group(g *app.Group) *groupView {
+	if v.groups == nil {
+		v.groups = map[*app.Group]*groupView{}
 	}
-	s := v.tabStrips[g]
+	s := v.groups[g]
 	if s == nil {
-		s = &wui.ScrollState{}
-		v.tabStrips[g] = s
+		s = &groupView{}
+		v.groups[g] = s
 	}
 	return s
+}
+
+// prune 去掉已经不在工作区里的仓库、编辑器组的视图状态（每帧开头一次）：不然移走的仓库、收掉的组连同它们的文档一直被留着。
+func (v *wsView) prune(a *app.App) {
+	if len(v.repos) > len(a.Ws.Repos) {
+		for r := range v.repos {
+			if !slices.Contains(a.Ws.Repos, r) {
+				delete(v.repos, r)
+			}
+		}
+	}
+	if gs := a.Groups(); len(v.groups) > len(gs) {
+		for g := range v.groups {
+			if !slices.Contains(gs, g) {
+				delete(v.groups, g)
+			}
+		}
+	}
 }
 
 // listReq 照做应用对列表 l 的请求（app.ListDo）：built 为假时在建列表之前调（滚动），为真时在建好之后调（扩选，再画一帧）。
@@ -130,4 +178,19 @@ func listReq(a *app.App, c *wui.Context, l app.ListID, ls *wui.ListState, built 
 		ls.ExtendTo(r.Row)
 		c.AnimationFrame()
 	}
+}
+
+// inputLife 是一个就地输入框（文件树里的名字、终端标签改名）从出现到收起的界面状态：of 换了（开始了新的一次）就重来。
+type inputLife struct {
+	edit    any
+	started bool // 输入框建过了（第一帧给它键盘、选好要改的那段）
+	focused bool // 输入框拿到过键盘（之后丢了键盘就是点到别处去了）
+}
+
+// of 是这一次输入（x 是应用里那次编辑的指针）的状态。
+func (l *inputLife) of(x any) *inputLife {
+	if l.edit != x {
+		*l = inputLife{edit: x}
+	}
+	return l
 }

@@ -8,11 +8,14 @@ package app
 type ListID int
 
 const (
-	ListFiles   ListID = iota + 1 // 文件树
-	ListChanges                   // Git 栏
-	ListHistory                   // 右栏当前仓库的历史
-	ListPalette                   // 命令面板
-	ListSearch                    // 侧栏搜索结果
+	ListFiles    ListID = iota + 1 // 文件树
+	ListChanges                    // Git 栏
+	ListHistory                    // 右栏当前仓库的历史
+	ListPalette                    // 命令面板
+	ListSearch                     // 侧栏搜索结果
+	ListAllHist                    // 右栏"所有仓库"的历史
+	ListLocal                      // 右栏的本地历史
+	ListProblems                   // 底栏的问题列表
 )
 
 // ListOp 是对列表要做的事。

@@ -50,8 +50,9 @@ func startPage(a *app.App, c *wui.Context) {
 	n := winOf(a).startRows
 	step := func(d int) func() {
 		return func() {
-			cur := wui.FocusedValue(c, &a.Ws.StartFocus)
-			a.Ws.StartFocus = min(max(cur+d, 1), n)
+			v := wsOf(a)
+			cur := wui.FocusedValue(c, &v.startFocus)
+			v.startFocus = min(max(cur+d, 1), n)
 		}
 	}
 	page.OnShortcut(0, wui.KeyDown, step(1)).OnShortcut(0, wui.KeyUp, step(-1))
@@ -77,7 +78,7 @@ func startRow(a *app.App, c *wui.Context, label string, fn func(), body func()) 
 	w := winOf(a)
 	w.startRows++
 	b := wui.ButtonBase(c).Height(28).Padding(0, 8).Gap(8).Radius(6).AlignItems(wui.Center).Cursor(wui.CursorPointer).Label(label).
-		FocusBind(&a.Ws.StartFocus, w.startRows)
+		FocusBind(&wsOf(a).startFocus, w.startRows)
 	switch {
 	case b.Focused():
 		b.Background(toolFill(t, 0.1))

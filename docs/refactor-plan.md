@@ -384,9 +384,13 @@ side-list scroll states, tree row positions and drag cursor flags, title bar), l
 `internal/uikit`, and key labels to the leaf `internal/keys`. What the UI reports about a frame goes through methods
 (`HoverGitRow`, `NoteTreeFocus`, `NoteTreeDrag`, ...). List and input-field widget state (`ListState`, `Handle`,
 `ScrollState`) is ui-owned too; when `app` needs a list scrolled or a ⇧-range extended it files a list request
-(`ListDo(ListFiles, ScrollIntoView, row)`), which the UI applies when it builds that list (`TakeListReq`). The metric
+(`ListDo(ListFiles, ScrollIntoView, row)`), which the UI applies when it builds that list (`TakeListReq`). Widget
+bindings get their pointers only from app binding accessors (`app/bind.go`: `ListSel`, `SearchInputs`, per-dialog `Inputs()`,
+`PanelSize`, `SettingsInput`, ...), every other change is a named method, and view-only fields (multi-line search editors,
+palette pointer tracking, inline-input lifecycle, per-group and per-repo strip state) moved to `wsView`, so
+`ui/state-writes` reached 0. The metric
 "ui writes to fields of app/docs/repo types" is measured in two parts: `ui/state-writes` (fields of `app` types, 372 when
-phase 3 started, gated to 0 here) and `ui/docs-writes` (fields of `docs` types: 157, mostly view attachments on `Tab` and
+phase 3 started, now 0) and `ui/docs-writes` (fields of `docs` types: 157, mostly view attachments on `Tab` and
 `St`; they move or go away in 5b and 4). `ARCH_DEBUG=1` lists each write.
 
 Order: **0 → 1 → (2 ∥ 5a) → 3 → 5b → 4 → 6 → 7 → 8.** Phase 2's embedding step is the highest-value, lowest-risk

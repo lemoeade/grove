@@ -31,10 +31,6 @@ type SearchState struct {
 
 	Replace   string // 替换成的文字（空的就是删掉）
 	Replacing bool   // 显示替换那一行（⇧⌘H、搜索框左边的箭头）
-	MultiQ    bool   // 搜索框是多行的：⇧⏎ 换过行，清空之前一直是
-	MultiR    bool   // 替换框是多行的
-	CaretQ    int    // 换成多行的框那一帧把搜索框的光标放在第几个字后面，加 1（0 是不放）
-	CaretR    int    // 替换框的，同上
 	Scope     *SearchScope
 
 	Running bool
@@ -42,7 +38,6 @@ type SearchState struct {
 	Res     search.Result // 最近一次搜完的结果
 	Rows    []SearchRow   // 结果列表的行：文件，展开时跟着它的每一处（排除了的不算）
 	Sel     int           // 选中的行，-1 为无
-	Hover   int           // 这一帧指针所在的行，用来区分点击和键盘移动
 
 	resQ      search.Query      // Res 是按它搜出来的：替换按它核对（框里可能已经改了、还没搜）
 	matcher   *search.Matcher   // resQ 编译好的，替换和预览里展开 $1 用
@@ -626,4 +621,49 @@ func (a *App) SearchSummary() (text string, failed bool) {
 		text += i18n.T(" · 高级正则")
 	}
 	return text, false
+}
+
+// Search 是搜索页的状态（界面读；改它走下面的方法，控件绑着的值走 SearchInputs）。
+func (a *App) Search() *SearchState { return &a.Ws.Search }
+
+// SearchInputs 是搜索页上的控件直接绑着的值：输入框改字、开关切换就写在这里，改完界面调 SearchEdited / SearchNow
+// （包含 / 排除的展开按钮调 SearchGlobsToggled），结果列表的选中行跟着键盘和点击走。
+type SearchInputs struct {
+	Text, Replace, Include, Exclude         *string
+	Case, Word, Regexp, Ignored, Big, Globs *bool
+	Sel                                     *int
+}
+
+// SearchInputs 见 SearchInputs 类型。
+func (a *App) SearchInputs() SearchInputs {
+	s := &a.Ws.Search
+	q := &s.Query
+	return SearchInputs{
+		Text: &q.Text, Replace: &s.Replace, Include: &q.Include, Exclude: &q.Exclude,
+		Case: &q.CaseSensitive, Word: &q.WholeWord, Regexp: &q.Regexp, Ignored: &q.Ignored, Big: &q.Big, Globs: &s.Globs,
+		Sel: &s.Sel,
+	}
+}
+
+// SetSearchText 换掉搜索框里的字（⇧⏎ 换了行、多行的框里回车时界面拿到的整段字）；不搜，接着调 SearchEdited / SearchSubmitted。
+func (a *App) SetSearchText(text string) { a.Ws.Search.Query.Text = text }
+
+// SetReplaceText 换掉替换框里的字。
+func (a *App) SetReplaceText(text string) { a.Ws.Search.Replace = text }
+
+// SetReplacing 显示 / 收起替换那一行（搜索框左边的箭头）。
+func (a *App) SetReplacing(on bool) { a.Ws.Search.Replacing = on }
+
+// SelectSearchRow 选中结果列表的第 i 行（在搜索框里按 ↓ 进结果列表）。
+func (a *App) SelectSearchRow(i int) { a.Ws.Search.Sel = i }
+
+// SearchGlobsToggled 是点了"包含 / 排除"的展开按钮之后：收起就是不再按它们筛（两个"也搜"一样），有筛的就清掉重搜。
+func (a *App) SearchGlobsToggled() {
+	q := &a.Ws.Search.Query
+	if a.Ws.Search.Globs || q.Include == "" && q.Exclude == "" && !q.Ignored && !q.Big {
+		return
+	}
+	q.Include, q.Exclude = "", ""
+	q.Ignored, q.Big = false, false
+	a.SearchNow()
 }

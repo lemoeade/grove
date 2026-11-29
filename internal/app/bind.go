@@ -1,0 +1,145 @@
+package app
+
+import (
+	"github.com/egoist/mygo/ui"
+
+	"github.com/lemoeade/grove/internal/workspace"
+)
+
+// 控件绑定：立即模式的控件每帧要一个地址不变的值来改——输入框改字、开关切换、列表随键盘和点击改选中——
+// 这些值是应用的状态，界面从这里（和 SearchInputs）拿它们的指针交给控件，改完调对应的"变了"方法
+// （SearchEdited、HistQueryChanged、SetFilter…）。别的改动都走有名字的方法，界面不直接给应用的字段赋值。
+
+// ListSel 是列表 l 选中的行（-1 为无）；ListHistory 是仓库 r 的，别的列表不看 r。
+func (a *App) ListSel(l ListID, r *Repo) *int {
+	switch l {
+	case ListFiles:
+		return &a.Ws.FileSel
+	case ListChanges:
+		return &a.Ws.GitSel
+	case ListHistory:
+		return &r.Hist.Sel
+	case ListAllHist:
+		return &a.Ws.HistAllSel
+	case ListLocal:
+		return &a.Ws.LocalSel
+	case ListProblems:
+		return &a.Ws.ProbSel
+	case ListPalette:
+		return &a.Ws.Palette.Sel
+	case ListSearch:
+		return &a.Ws.Search.Sel
+	}
+	panic("app: ListSel: 不认识的列表")
+}
+
+// TreeSelection 是文件树里选中的多行（⌘点、⇧点、⌘A、拖着选）。
+func (a *App) TreeSelection() *ui.Selection[FileKey] { return &a.Ws.FileChosen }
+
+// ChangeSelection 是 Git 栏里选中的多行。
+func (a *App) ChangeSelection() *ui.Selection[ChangeKey] { return &a.Ws.GitChosen }
+
+// HistQueryInput 是右栏历史搜索框里的字（变了调 HistQueryChanged）。
+func (a *App) HistQueryInput() *string { return &a.Ws.HistQuery }
+
+// FilterInput 是文件树筛选框里的字（变了调 SetFilter）。
+func (a *App) FilterInput() *string { return &a.Ws.Filter }
+
+// CommitMsgInput 是仓库 r 的提交信息框里的字。
+func (a *App) CommitMsgInput(r *Repo) *string { return &r.CommitMsg }
+
+// PaletteInputs 是命令面板上绑着的值：开着（Esc、点外面时控件关掉它）和输入框里的字。
+func (a *App) PaletteInputs() (open *bool, text *string) {
+	return &a.Ws.Palette.Open, &a.Ws.Palette.Text
+}
+
+// Panel 是一块能拖着改大小的面板（侧栏、底栏、右边的终端、右栏）。
+type Panel int
+
+const (
+	PanelSidebar Panel = iota + 1 // 侧栏宽
+	PanelBottom                   // 底栏高
+	PanelTerm                     // 终端放在右边时的宽
+	PanelRight                    // 右栏宽
+)
+
+// PanelSize 是面板 p 的大小（拖条绑着它，拖完调 MarkDirty）；还没定过（0）时先定成 def。
+func (a *App) PanelSize(p Panel, def float32) *float32 {
+	var v *float32
+	switch p {
+	case PanelSidebar:
+		v = &a.W.Lay.SidebarW
+	case PanelBottom:
+		v = &a.W.Lay.BottomH
+	case PanelTerm:
+		v = &a.W.Lay.TermW
+	case PanelRight:
+		v = &a.W.Lay.RightW
+	default:
+		panic("app: PanelSize: 不认识的面板")
+	}
+	if *v == 0 {
+		*v = def
+	}
+	return v
+}
+
+// Share 是编辑器组拆分的两半里 A 占的比例（拖缝绑着它）；不在 (0, 1) 里时先放回一半。
+func (n *EdNode) Share() *float32 {
+	if n.Ratio <= 0 || n.Ratio >= 1 {
+		n.Ratio = 0.5
+	}
+	return &n.Ratio
+}
+
+// Share 是终端分屏的两半里 A 占的比例，同 EdNode.Share。
+func (n *TermNode) Share() *float32 {
+	if n.Ratio <= 0 || n.Ratio >= 1 {
+		n.Ratio = 0.5
+	}
+	return &n.Ratio
+}
+
+// SettingsInput 是设置页改的那份设置（改完调 SettingsChanged）。
+func (a *App) SettingsInput() *workspace.Settings { return &a.W.Shared.Settings }
+
+// ViewSlot 是界面挂自己每窗口状态的地方（应用不看里面是什么）。
+func (a *App) ViewSlot() *any { return &a.W.View }
+
+// CredInputs 是凭据框绑到控件上的几项。
+type CredInputs struct{ User, Pass, Answer *string }
+
+// Inputs 是凭据框 q 的输入框。
+func (q *CredReq) Inputs() CredInputs { return CredInputs{&q.User, &q.Pass, &q.Answer} }
+
+// CloneInputs 是克隆框绑到控件上的几项（目录名每帧由 Sync 跟着地址推）。
+type CloneInputs struct {
+	URL, Parent, Name *string
+	Sub               *bool
+}
+
+// Inputs 是克隆框 d 的输入框和开关。
+func (d *CloneDialog) Inputs() CloneInputs { return CloneInputs{&d.URL, &d.Parent, &d.Name, &d.Sub} }
+
+// NameInput 是新建分支框里的分支名。
+func (b *BranchDialog) NameInput() *string { return &b.Name }
+
+// RefInputs 是分支 / 标签 / 远程框绑到控件上的几项。
+type RefInputs struct {
+	Name, Text *string
+	Also       *bool
+}
+
+// Inputs 是 d 的输入框和开关。
+func (d *RefDialog) Inputs() RefInputs { return RefInputs{&d.Name, &d.Text, &d.Also} }
+
+// WtInputs 是工作树框绑到控件上的几项（分支名、已有分支变了调 WtDirFollow，目录改了调 WtDirEdited）。
+type WtInputs struct {
+	Name, Existing, Dir, Reason *string
+	OpenAfter, DeleteBranch     *bool
+}
+
+// Inputs 是 d 的输入框、选择框和开关。
+func (d *WorktreeDialog) Inputs() WtInputs {
+	return WtInputs{&d.Name, &d.Existing, &d.Dir, &d.Reason, &d.OpenAfter, &d.DeleteBranch}
+}

@@ -24,6 +24,7 @@ func credDialog(a *app.App, c *wui.Context, q *app.CredReq) {
 			a.AnswerCred(true)
 		}
 	}
+	in := q.Inputs()
 	token := i18n.T("GitHub / Gitee 这类 HTTPS 远程要的是个人访问令牌，不是网站密码。")
 	o := dialogOpts{Kind: dlgQuestion, Repo: q.Repo, Hint: i18n.T("继续")}
 	var body func()
@@ -34,12 +35,12 @@ func credDialog(a *app.App, c *wui.Context, q *app.CredReq) {
 		foot = i18n.T("要让 git 记住：在终端里 git config --global credential.helper osxkeychain")
 		body = func() {
 			dlgField(c, i18n.T("用户名"), "", func() {
-				if dlgInput(c, wui.TextInput(c, &q.User).Label(i18n.T("用户名")).AutoFocus()).Submitted() {
+				if dlgInput(c, wui.TextInput(c, in.User).Label(i18n.T("用户名")).AutoFocus()).Submitted() {
 					submit()
 				}
 			})
 			dlgField(c, i18n.T("密码 / 令牌"), "", func() {
-				if dlgInput(c, wui.TextInput(c, &q.Pass).Label(i18n.T("密码 / 令牌")).Password()).Submitted() {
+				if dlgInput(c, wui.TextInput(c, in.Pass).Label(i18n.T("密码 / 令牌")).Password()).Submitted() {
 					submit()
 				}
 			})
@@ -52,7 +53,7 @@ func credDialog(a *app.App, c *wui.Context, q *app.CredReq) {
 		foot = i18n.T("要让 git 记住：在终端里 git config --global credential.helper osxkeychain")
 		body = func() {
 			dlgField(c, i18n.T("密码 / 令牌"), "", func() {
-				if dlgInput(c, wui.TextInput(c, &q.Pass).Label(i18n.T("密码 / 令牌")).Password().AutoFocus()).Submitted() {
+				if dlgInput(c, wui.TextInput(c, in.Pass).Label(i18n.T("密码 / 令牌")).Password().AutoFocus()).Submitted() {
 					submit()
 				}
 			})
@@ -62,7 +63,7 @@ func credDialog(a *app.App, c *wui.Context, q *app.CredReq) {
 		foot = i18n.Tf("不想每次输：在终端里 ssh-add --apple-use-keychain %s", q.Key)
 		body = func() {
 			dlgField(c, i18n.T("口令"), "", func() {
-				if dlgInput(c, wui.TextInput(c, &q.Pass).Label(i18n.T("口令")).Password().AutoFocus()).Submitted() {
+				if dlgInput(c, wui.TextInput(c, in.Pass).Label(i18n.T("口令")).Password().AutoFocus()).Submitted() {
 					submit()
 				}
 			})
@@ -79,7 +80,7 @@ func credDialog(a *app.App, c *wui.Context, q *app.CredReq) {
 		o.Title = q.Title()
 		body = func() {
 			dlgField(c, i18n.T("回答"), "", func() {
-				in := wui.TextInput(c, &q.Answer).Label(q.Title()).AutoFocus()
+				in := wui.TextInput(c, in.Answer).Label(q.Title()).AutoFocus()
 				if reSecret.MatchString(q.Prompt.Text) {
 					in.Password()
 				}

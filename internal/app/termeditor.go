@@ -34,8 +34,8 @@ func (a *App) MoveTermToEditor(r *Repo, tab *TermTab) {
 	if r.TermSel > i || r.TermSel >= len(r.Terms) {
 		r.TermSel = max(r.TermSel-1, 0)
 	}
-	if a.Ws.Rename.Tab == tab {
-		a.Ws.Rename = TermRename{}
+	if a.TermRenaming(tab) != nil {
+		a.Ws.Rename = nil
 	}
 	tab.InEditor = true
 	r.EdTerms = append(r.EdTerms, tab)
@@ -52,8 +52,8 @@ func (a *App) MoveTermToBottom(d *docs.Doc) {
 	}
 	r.EdTerms = slices.DeleteFunc(r.EdTerms, func(t *TermTab) bool { return t == tab })
 	tab.InEditor = false
-	if a.Ws.Rename.Tab == tab {
-		a.Ws.Rename = TermRename{}
+	if a.TermRenaming(tab) != nil {
+		a.Ws.Rename = nil
 	}
 	a.RemoveDoc(d) // 已经不在 EdTerms 里了：只关标签
 	r.Terms = append(r.Terms, tab)
@@ -121,8 +121,8 @@ func (a *App) killEdTab(r *Repo, tab *TermTab) {
 	for _, p := range tab.Panes() {
 		a.killPane(p)
 	}
-	if a.Ws.Rename.Tab == tab {
-		a.Ws.Rename = TermRename{}
+	if a.TermRenaming(tab) != nil {
+		a.Ws.Rename = nil
 	}
 	if a.Ws.edTab == tab {
 		a.Ws.edTab, a.Ws.edRepo = nil, nil

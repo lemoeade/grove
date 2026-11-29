@@ -140,7 +140,7 @@ func histHead(r *app.Repo) (head string, dirty int) {
 // HEAD 上面的行（开着"所有分支"时别的分支更新的提交）在这条泳道上得都空着——没节点、没线——才画；
 // 没改动、HEAD 没读到、泳道被占了都是 lane = -1。
 func dirtyLine(r *app.Repo) (lane, hi int) {
-	h := &r.Hist
+	h := r.History()
 	head, n := histHead(r)
 	if hi = h.HeadIndex(head); hi < 0 || n <= 0 {
 		return -1, -1
@@ -441,7 +441,7 @@ func gapGraph(c *wui.Context, h *app.History, dirty [2]int, sel bool) {
 // uncommittedGraph 画"未提交的改动"那一行的图格：有改动、HEAD 读到了，就在 HEAD 的泳道上画一个虚线空心节点，
 // dirtyLine 连得上再一条虚线到行底（下面的行接着画到 HEAD）。没改动只占宽度、和下面的提交对齐。
 func uncommittedGraph(c *wui.Context, r *app.Repo, dirty [2]int, sel bool) {
-	h := &r.Hist
+	h := r.History()
 	lane := -1
 	if head, n := histHead(r); n > 0 {
 		if i := h.HeadIndex(head); i >= 0 {

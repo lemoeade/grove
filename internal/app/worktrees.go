@@ -739,3 +739,30 @@ func (a *App) PruneWorktrees(r *Repo) {
 			i18n.T("清理"), func() { a.RunOp(r, i18n.T("清理工作树"), "worktree", "prune", "-v") })
 	})
 }
+
+// WtSetNewBranch 换"新分支 / 已有分支"：换到已有分支还没选时选第一个空着的，目录跟着分支变。
+func (a *App) WtSetNewBranch(on bool) {
+	d := a.WtDlg()
+	if d == nil {
+		return
+	}
+	d.NewBranch = on
+	if free := d.Repo.WtFreeBranches(); !on && d.Existing == "" && len(free) > 0 {
+		d.Existing = free[0]
+	}
+	a.WtDirFollow()
+}
+
+// WtSetBase 选新分支的起点：空为当前 HEAD，或一个分支名。
+func (a *App) WtSetBase(base string) {
+	if d := a.WtDlg(); d != nil {
+		d.Base = base
+	}
+}
+
+// WtDirEdited 是用户改了目录：之后分支名再变也不跟着改。
+func (a *App) WtDirEdited() {
+	if d := a.WtDlg(); d != nil {
+		d.DirEdited = true
+	}
+}

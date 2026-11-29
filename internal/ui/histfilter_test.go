@@ -192,8 +192,8 @@ func TestHistoryAgentFilter(t *testing.T) {
 	tt.Key(0, wui.KeyEscape)
 	tt.Frame()
 	waitHist("收起搜索", "改样式", "修登录")
-	if a.Ws.HistFind || a.Ws.HistQuery != "" {
-		t.Errorf("Esc 没收起搜索框：find=%v q=%q", a.Ws.HistFind, a.Ws.HistQuery)
+	if wsOf(a).histFind || a.Ws.HistQuery != "" {
+		t.Errorf("Esc 没收起搜索框：find=%v q=%q", wsOf(a).histFind, a.Ws.HistQuery)
 	}
 
 	// 所有仓库里也只看 agent 的

@@ -120,7 +120,7 @@ func branchDialog(a *app.App, c *wui.Context, b *app.BranchDialog) {
 	open := true
 	dialogFrame(c, &open, o, func() {
 		dlgField(c, i18n.T("分支名"), "", func() {
-			if dlgInput(c, wui.TextInput(c, &b.Name).Placeholder(i18n.T("分支名")).Label(i18n.T("分支名")).AutoFocus()).Submitted() {
+			if dlgInput(c, wui.TextInput(c, b.NameInput()).Placeholder(i18n.T("分支名")).Label(i18n.T("分支名")).AutoFocus()).Submitted() {
 				create()
 			}
 		})

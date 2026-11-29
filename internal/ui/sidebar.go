@@ -136,8 +136,8 @@ func filesView(a *app.App, c *wui.Context, tools bool) {
 				}
 				return row.FindLabel() // 合并行念 "internal / ui"；去掉开头的点，打 git 跳到 .gitignore
 			}
-			wsOf(a).fileList.Selected = &a.Ws.FileSel
-			wsOf(a).fileList.Selection = &a.Ws.FileChosen // ⌘点、⇧点、⌘A、拖着选多行
+			wsOf(a).fileList.Selected = a.ListSel(app.ListFiles, nil)
+			wsOf(a).fileList.Selection = a.TreeSelection() // ⌘点、⇧点、⌘A、拖着选多行
 			wsOf(a).fileList.DragSelect = true
 			// 右键不改选中：列表替我们选中时和点击分不开，会把那个文件预览出来。没选中的那行的菜单只对它（MenuRows）
 			wsOf(a).fileList.MenuKeepsSelection = true
@@ -193,7 +193,7 @@ func filesView(a *app.App, c *wui.Context, tools bool) {
 				c.AnimationFrame() // 拖着停够了展开的目录：指针不动也画出来
 			}
 			if set {
-				a.Ws.FileSel = want // 列表按键把选中挪回了旧的那项时，以应用选的为准
+				a.PinTreeSel(want) // 列表按键把选中挪回了旧的那项时，以应用选的为准
 			}
 			if list.Clicked() {
 				a.ClearTreeSel() // 点在行下面的空白处（行自己接点击，列表只接到空白处的）
@@ -244,7 +244,7 @@ func filesView(a *app.App, c *wui.Context, tools bool) {
 		}
 		// 底下不留 padding：筛选框的底边和右边卡片的底边一条线（卡片下面的缝算在状态栏里）
 		wui.Box(c).Padding(6, 8, 0, 8).Shrink(0).BorderWidth(1, 0, 0, 0).BorderColor(t.Border).Children(func() {
-			field := wui.SearchField(c.Key("filter"), &a.Ws.Filter).Label(i18n.T("筛选文件")).
+			field := wui.SearchField(c.Key("filter"), a.FilterInput()).Label(i18n.T("筛选文件")).
 				Tooltip(app.Tip(i18n.T("按名字筛选所有仓库的文件；跨仓库模糊找文件用快速打开"), "file.quickOpen")).FontSize(sideSub).Fill()
 			if field.Changed() {
 				a.SetFilter(a.Ws.Filter)
@@ -618,9 +618,7 @@ func treeRowBuild(a *app.App, tr app.TreeRow) func(menu) {
 func rowMenu(a *app.App, m menu, tr app.TreeRow, row files.Row) {
 	wsOf(a).treeTip.Dismiss()
 	if rows := a.MenuRows(tr); len(rows) > 1 {
-		at := tr
-		at.Row = row
-		chosenMenu(a, m, at, rows)
+		chosenMenu(a, m, tr.At(row), rows)
 	} else {
 		fileMenu(a, m, tr.Repo, row)
 	}
@@ -735,7 +733,7 @@ func editRow(a *app.App, c *wui.Context, tr app.TreeRow, icon wui.Color, sel boo
 			default:
 				fileGlyphSize(a, c, e.Name, sel, false, iconTool)
 			}
-			in := wui.TextInput(c, &e.Name).Label(e.Label()).Placeholder(e.Placeholder()).FontSize(sideFont()).TextColor(t.Text).Grow(1).MinWidth(0).
+			in := wui.TextInput(c, e.Input()).Label(e.Label()).Placeholder(e.Placeholder()).FontSize(sideFont()).TextColor(t.Text).Grow(1).MinWidth(0).
 				OnTextKey(func(k wui.TextKey) bool {
 					if k.Key != wui.KeyEscape || k.Mods != 0 {
 						return false
@@ -747,8 +745,8 @@ func editRow(a *app.App, c *wui.Context, tr app.TreeRow, icon wui.Color, sel boo
 			if e.Err != "" {
 				in.BorderColor(t.Danger)
 			}
-			if !e.Started {
-				e.Started = true
+			if life := wsOf(a).editLife.of(e); !life.started {
+				life.started = true
 				in.Focus()
 				if e.Kind == app.EditRename {
 					in.SetTextSelection(0, e.Stem())
@@ -758,13 +756,13 @@ func editRow(a *app.App, c *wui.Context, tr app.TreeRow, icon wui.Color, sel boo
 			case in.Submitted():
 				a.CommitEdit()
 			case in.Focused():
-				e.Focused = true
-			case e.Focused:
+				wsOf(a).editLife.of(e).focused = true
+			case wsOf(a).editLife.of(e).focused:
 				a.CancelEdit() // 点到别处去了
 				return
 			}
 			if in.Changed() {
-				e.Err = ""
+				a.EditChanged()
 			}
 		})
 		if e.Err != "" {
@@ -847,7 +845,7 @@ func repoDropTarget(a *app.App, c *wui.Context, el wui.Element, r *app.Repo) {
 			to := a.RepoNear(d.Repo, r, below)
 			a.AfterFrame(func() { a.MoveRepo(d.Repo, to) })
 		} else if a.InWsFile(d.Repo) != a.InWsFile(r) {
-			a.Ws.Toast = i18n.T("工作区文件里的仓库和后来添加的各排各的")
+			a.ShowToast(i18n.T("工作区文件里的仓库和后来添加的各排各的"))
 		}
 	}
 }

@@ -351,7 +351,7 @@ func remoteItems(a *app.App, m menu, r *app.Repo) {
 		}
 		if m.Item(rm.Name + "  " + rm.URL).Chosen() {
 			a.W.Proc.CopyText(rm.URL)
-			a.Ws.Toast = i18n.Tf("已复制 %s 的地址", rm.Name)
+			a.ShowToast(i18n.Tf("已复制 %s 的地址", rm.Name))
 		}
 		if m.Item(i18n.Tf("抓取 %s", rm.Name)).Chosen() {
 			a.FetchRemote(r, rm.Name)

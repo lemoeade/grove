@@ -75,8 +75,8 @@ func gitView(a *app.App, c *wui.Context) {
 			}
 			return cr.Title
 		}
-		wsOf(a).changeList.Selected = &a.Ws.GitSel
-		wsOf(a).changeList.Selection = &a.Ws.GitChosen // ⌘点、⇧点、⌘A、拖着选多行
+		wsOf(a).changeList.Selected = a.ListSel(app.ListChanges, nil)
+		wsOf(a).changeList.Selection = a.ChangeSelection() // ⌘点、⇧点、⌘A、拖着选多行
 		wsOf(a).changeList.DragSelect = true
 		// 右键不改选中：列表替我们选中时和点击分不开，会把那一项预览出来。没选中的那行的菜单只对它（MenuChanges）
 		wsOf(a).changeList.MenuKeepsSelection = true
@@ -1065,7 +1065,7 @@ func commitPlaceholder() string {
 func commitInput(a *app.App, c *wui.Context, r *app.Repo) {
 	t := c.Theme()
 	// TextArea 默认至少 80 高，Base 没有这一条，从一行起、随内容长到四行。
-	ta := wui.TextAreaBase(c.Key("msg"), &r.CommitMsg).Lines(1, 4).Grow(1).MinWidth(0).Padding(commitPadY, commitPadX).Placeholder(commitPlaceholder()).
+	ta := wui.TextAreaBase(c.Key("msg"), a.CommitMsgInput(r)).Lines(1, 4).Grow(1).MinWidth(0).Padding(commitPadY, commitPadX).Placeholder(commitPlaceholder()).
 		Label(i18n.T("提交信息")).FontSize(sideFont()).TextColor(t.Text).OnTextKey(func(k wui.TextKey) bool {
 		switch {
 		case (k.Key == wui.KeyUp || k.Key == wui.KeyDown) && k.Mods == 0:
@@ -1081,12 +1081,12 @@ func commitInput(a *app.App, c *wui.Context, r *app.Repo) {
 		case keyIs(wui.InputEvent{Mods: k.Mods, Key: k.Key}, app.Find("commit")):
 			msg := k.Text()
 			a.W.Update(func() {
-				r.CommitMsg = msg
+				a.SetCommitMsg(r, msg)
 				a.Commit(r)
 			})
 			return true
 		case k.Key == wui.KeyEscape && k.Mods == 0 && k.Text() == "":
-			a.W.Update(func() { r.CommitOpen = false })
+			a.W.Update(func() { a.CloseCommitBox(r) })
 			return true
 		}
 		return false

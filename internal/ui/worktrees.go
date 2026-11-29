@@ -325,20 +325,17 @@ func newWorktreeDlg(a *app.App, c *wui.Context, d *app.WorktreeDialog, r *app.Re
 		}
 	}
 	body := func() {
+		in := d.Inputs()
 		mode := 1
 		if d.NewBranch {
 			mode = 0
 		}
 		if segTabs(c, &mode, seg{label: i18n.T("新分支")}, seg{label: i18n.T("已有分支")}).Label(i18n.T("分支从哪来")).Changed() {
-			d.NewBranch = mode == 0
-			if free := r.WtFreeBranches(); !d.NewBranch && d.Existing == "" && len(free) > 0 {
-				d.Existing = free[0]
-			}
-			a.WtDirFollow()
+			a.WtSetNewBranch(mode == 0)
 		}
 		if d.NewBranch {
 			dlgField(c, i18n.T("分支名"), "", func() {
-				in := dlgInput(c, wui.TextInput(c, &d.Name).Placeholder(i18n.T("如 wt/fix-io")).Label(i18n.T("分支名")).AutoFocus())
+				in := dlgInput(c, wui.TextInput(c, in.Name).Placeholder(i18n.T("如 wt/fix-io")).Label(i18n.T("分支名")).AutoFocus())
 				if in.Changed() {
 					a.WtDirFollow()
 				}
@@ -357,10 +354,11 @@ func newWorktreeDlg(a *app.App, c *wui.Context, d *app.WorktreeDialog, r *app.Re
 			}
 			dlgField(c, i18n.T("起点"), "", func() {
 				if wui.Select(c, &sel, opts).Label(i18n.T("起点")).FontSize(bodyFont).TextColor(t.Text).Changed() {
-					d.Base = ""
-					if sel != head {
-						d.Base = sel
+					base := sel
+					if sel == head {
+						base = ""
 					}
+					a.WtSetBase(base)
 				}
 			})
 		} else {
@@ -370,7 +368,7 @@ func newWorktreeDlg(a *app.App, c *wui.Context, d *app.WorktreeDialog, r *app.Re
 					wui.Text(c, i18n.T("没有空着的本地分支：都在别的工作树里检出了")).FontSize(11).TextColor(t.TextMuted)
 					return
 				}
-				if wui.Select(c, &d.Existing, free).Label(i18n.T("分支")).FontSize(bodyFont).TextColor(t.Text).Changed() {
+				if wui.Select(c, in.Existing, free).Label(i18n.T("分支")).FontSize(bodyFont).TextColor(t.Text).Changed() {
 					a.WtDirFollow()
 				}
 			})
@@ -384,13 +382,13 @@ func newWorktreeDlg(a *app.App, c *wui.Context, d *app.WorktreeDialog, r *app.Re
 			dirErr = i18n.T("这个目录已经有了")
 		}
 		dlgField(c, i18n.T("目录"), dirErr, func() {
-			in := dlgInput(c, wui.TextInput(c, &d.Dir).Label(i18n.T("目录")))
+			in := dlgInput(c, wui.TextInput(c, in.Dir).Label(i18n.T("目录")))
 			if in.Changed() {
-				d.DirEdited = true
+				a.WtDirEdited()
 			}
 			submitted(in)
 		})
-		wui.Checkbox(c, &d.OpenAfter, i18n.T("建好后在工作区中打开")).FontSize(noteFont)
+		wui.Checkbox(c, in.OpenAfter, i18n.T("建好后在工作区中打开")).FontSize(noteFont)
 		if a.WtCanCreate() {
 			dlgCommand(c, newWorktreeCmd(d))
 		}
@@ -424,7 +422,7 @@ func lockWorktreeDlg(a *app.App, c *wui.Context, d *app.WorktreeDialog) (dialogO
 	o := dialogOpts{Title: i18n.Tf("锁定工作树 %s", wtTitle(d.Wt)), Hint: i18n.T("锁定"),
 		Note: i18n.T("锁着的工作树清理时不会被清掉（比如它在拔掉的 U 盘上），移除时要多确认一次。")}
 	body := func() {
-		if dlgInput(c, wui.TextInput(c, &d.Reason).Placeholder(i18n.T("原因（可不填）")).Label(i18n.T("锁定的原因")).AutoFocus()).Submitted() {
+		if dlgInput(c, wui.TextInput(c, d.Inputs().Reason).Placeholder(i18n.T("原因（可不填）")).Label(i18n.T("锁定的原因")).AutoFocus()).Submitted() {
 			a.DoLockWorktree()
 		}
 	}
@@ -459,7 +457,7 @@ func removeWorktreeDlg(a *app.App, c *wui.Context, d *app.WorktreeDialog, r *app
 			wui.Text(c, i18n.T("它锁着：也要再确认一次。")).FontSize(11.5).TextColor(t.Warning)
 		}
 		if w.Branch != "" {
-			wui.Checkbox(c, &d.DeleteBranch, i18n.Tf("同时删除分支 %s", w.Branch)).FontSize(noteFont).
+			wui.Checkbox(c, d.Inputs().DeleteBranch, i18n.Tf("同时删除分支 %s", w.Branch)).FontSize(noteFont).
 				Tooltip(i18n.T("git branch -d：没合并的分支会再问一次"))
 		}
 	}

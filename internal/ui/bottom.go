@@ -40,7 +40,7 @@ func bottomBar(a *app.App, c *wui.Context) {
 		cardHeader(c).Padding(0, 6, 0, 0).Gap(2).Children(func() { // 左边 0：第一个标签贴着卡片左边
 			// 终端标签多了横向滚动（同编辑器的标签条），标签少时「+」紧跟着最后一个；输出、问题固定在后面，标题行右边的按钮总在。
 			if r != nil {
-				scrollStrip(c.Key("tabs"), wsOf(a).termStrip(r), false, func() {
+				scrollStrip(c.Key("tabs"), &wsOf(a).repo(r).strip, false, func() {
 					for i, tt := range slices.Clone(a.TermTabs(r)) { // 拷贝：右键菜单、拖标签在这一圈里改顺序
 						termTab(a, c.Key(termTabKey{r.Root, tt.Num}), r, tt, onTerm && i == r.TermSel)
 					}
@@ -132,7 +132,7 @@ type paneKey struct {
 // 分了屏的标签名字后面写格数。
 func termTab(a *app.App, c *wui.Context, r *app.Repo, tt *app.TermTab, active bool) {
 	t := c.Theme()
-	if a.Ws.Rename.Tab == tt {
+	if a.TermRenaming(tt) != nil {
 		renameTab(a, c, r, tt)
 		return
 	}
@@ -140,8 +140,8 @@ func termTab(a *app.App, c *wui.Context, r *app.Repo, tt *app.TermTab, active bo
 	b := panelTitle(c, active).Label(label).Tooltip(i18n.T("双击改名"))
 	fg := panelTabColor(c, b, active)
 	hover := b.Hovered()
-	if active && r.TermShown != tt.Num { // 换了当前终端标签：滚到看得见（同编辑器的 g.TabShown）
-		r.TermShown = tt.Num
+	if rv := wsOf(a).repo(r); active && rv.termShown != tt.Num { // 换了当前终端标签：滚到看得见（同编辑器组的 tabShown）
+		rv.termShown = tt.Num
 		b.ScrollIntoView()
 	}
 	ctxMenu(a, c, b, menuOwner{"termTab", r.Root + "\x00" + strconv.Itoa(tt.Num)}, func(m menu) { termTabMenu(a, m, r, tt) })
@@ -196,10 +196,11 @@ func termTab(a *app.App, c *wui.Context, r *app.Repo, tt *app.TermTab, active bo
 // renameTab 是改名中的终端标签：回车或点到别处算数，Esc 不改。
 func renameTab(a *app.App, c *wui.Context, r *app.Repo, tt *app.TermTab) {
 	t := c.Theme()
-	e := &a.Ws.Rename
+	e := a.TermRenaming(tt)
+	life := wsOf(a).renameLife.of(e)
 	panelTitle(c, true).Padding(0, 6).Children(func() {
 		wui.Icon(c, iconTerminal).FontSize(iconRow).TextColor(t.Text)
-		in := wui.TextInput(c.Key("name"), &e.Text).Label(i18n.T("终端标签的名字")).Placeholder(r.TermLabel(&app.TermTab{Num: tt.Num})).
+		in := wui.TextInput(c.Key("name"), e.Input()).Label(i18n.T("终端标签的名字")).Placeholder(r.TermLabel(&app.TermTab{Num: tt.Num})).
 			FontSize(barFont).TextColor(t.Text).Width(140).
 			OnTextKey(func(k wui.TextKey) bool {
 				if k.Key != wui.KeyEscape || k.Mods != 0 {
@@ -208,8 +209,8 @@ func renameTab(a *app.App, c *wui.Context, r *app.Repo, tt *app.TermTab) {
 				a.CancelRenameTerm()
 				return true
 			})
-		if !e.Started {
-			e.Started = true
+		if !life.started {
+			life.started = true
 			in.Focus().SetTextSelection(0, len([]rune(e.Text)))
 		}
 		switch {
@@ -217,8 +218,8 @@ func renameTab(a *app.App, c *wui.Context, r *app.Repo, tt *app.TermTab) {
 			a.RenameTerm(r, tt, e.Text)
 			a.FocusTermTab(tt)
 		case in.Focused():
-			e.Focused = true
-		case e.Focused:
+			life.focused = true
+		case life.focused:
 			a.RenameTerm(r, tt, e.Text) // 点到别处去了
 		}
 	})
@@ -274,9 +275,7 @@ func termNode(a *app.App, c *wui.Context, r *app.Repo, tab *app.TermTab, n *app.
 		termPane(a, c.Key(paneKey{n.Pane.ID, 0}), r, tab, n.Pane)
 		return
 	}
-	if n.Ratio <= 0 || n.Ratio >= 1 {
-		n.Ratio = 0.5
-	}
+	share := n.Share()
 	// Row 和 Column 各建一个元素，只建用到的那个：同一个 key 下建了又换掉的会留成一个空的兄弟。
 	key := "split-" + path
 	var box wui.Element
@@ -290,7 +289,7 @@ func termNode(a *app.App, c *wui.Context, r *app.Repo, tab *app.TermTab, n *app.
 		wui.Column(c.Key("a")).Grow(n.Ratio).Basis(0).MinWidth(0).MinHeight(0).AlignItems(wui.Stretch).Children(func() {
 			termNode(a, c, r, tab, n.A, path+"a")
 		})
-		splitDivider(c, n.Row, &n.Ratio, box)
+		splitDivider(c, n.Row, share, box)
 		wui.Column(c.Key("b")).Grow(1 - n.Ratio).Basis(0).MinWidth(0).MinHeight(0).AlignItems(wui.Stretch).Children(func() {
 			termNode(a, c, r, tab, n.B, path+"b")
 		})
@@ -366,7 +365,7 @@ func termPane(a *app.App, c *wui.Context, r *app.Repo, tab *app.TermTab, p *app.
 			})
 		case p.Term != nil:
 			tv := terminal.View(c.Key(paneKey{p.ID, p.Gen()}), p.Term).Fill()
-			if tab.Active == p && !p.Find.Open && a.Ws.Rename.Tab == nil && a.TakeTermFocus(tab, tab.InEditor) {
+			if tab.Active == p && !p.Find.Open && a.Ws.Rename == nil && a.TakeTermFocus(tab, tab.InEditor) {
 				tv.Focus()
 			}
 			if p.Exited {
@@ -426,15 +425,15 @@ func exitedBar(a *app.App, c *wui.Context, r *app.Repo, tab *app.TermTab, p *app
 // termFind 是一格终端右上角的查找条：敲字就找（屏幕和回看），↩ 往旧的输出找下一个，⇧↩ 上一个，Esc 关掉。
 func termFind(a *app.App, c *wui.Context, p *app.TermPane) {
 	t := c.Theme()
-	f := &p.Find
+	text := p.FindInput()
 	// 重新启动过的终端要重新找。
-	if f.Text != "" && p.Term.SearchStatus().Text != f.Text {
-		p.Term.Search(f.Text)
+	if *text != "" && p.Term.SearchStatus().Text != *text {
+		p.Term.Search(*text)
 	}
 	wui.Row(c.Key("find")).Absolute().Top(6).Right(10).Height(32).Padding(0, 4, 0, 10).Gap(4).AlignItems(wui.Center).Radius(8).
 		Background(t.Background).Border(1, t.Border).Shadow(shadowFloat()).Children(func() {
 		wui.Icon(c, iconSearch).FontSize(iconRow).TextColor(t.TextMuted).Shrink(0)
-		in := wui.TextInputBase(c.Key("q"), &f.Text).Label(i18n.T("在终端里查找")).Placeholder(i18n.T("查找")).FontSize(bodyFont).Width(170).
+		in := wui.TextInputBase(c.Key("q"), text).Label(i18n.T("在终端里查找")).Placeholder(i18n.T("查找")).FontSize(bodyFont).Width(170).
 			OnTextKey(func(k wui.TextKey) bool {
 				switch {
 				case k.Key == wui.KeyEscape && k.Mods == 0:
@@ -447,10 +446,10 @@ func termFind(a *app.App, c *wui.Context, p *app.TermPane) {
 				return true
 			})
 		if a.TakeFocusOn(app.FocusReq{To: app.FocusTermFind, Pane: p}) {
-			in.Focus().SetTextSelection(0, len([]rune(f.Text)))
+			in.Focus().SetTextSelection(0, len([]rune(*text)))
 		}
 		if in.Changed() {
-			a.SearchTerm(p, f.Text)
+			a.SearchTerm(p, *text)
 		}
 		if in.Submitted() {
 			p.Term.SearchNext()
@@ -458,7 +457,7 @@ func termFind(a *app.App, c *wui.Context, p *app.TermPane) {
 		st := p.Term.SearchStatus()
 		count, col := "", t.TextMuted
 		switch {
-		case f.Text == "":
+		case *text == "":
 		case st.Total == 0 && !st.Searching:
 			count, col = i18n.T("没有结果"), t.Danger
 		case st.Total > 0:
@@ -488,7 +487,7 @@ func bottomTab(a *app.App, c *wui.Context, which int, ic *wui.SVG, label string,
 		}
 	})
 	if b.Clicked() {
-		a.W.BottomTab = which
+		a.SetBottomTab(which)
 	}
 }
 

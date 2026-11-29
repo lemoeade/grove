@@ -42,6 +42,9 @@ func (a *App) BeginFrame() {
 	a.AutoSaveTick()
 	a.Ws.treeFocused = false // 文件树画出来时再写
 	a.Ws.termFocused = false // 终端那一格画出来时再写（底栏和编辑器区的）
+	if !a.W.Lay.BottomBar {
+		a.Ws.BottomMax = false // 底栏不管怎么关的（换工作区之类），下次打开都是普通高度
+	}
 	shown := a.shownDocs()
 	for _, s := range shown {
 		a.docFrame(s.d, s.focused)
@@ -140,3 +143,16 @@ func (a *App) TreeDragged() bool { return a.Ws.treeDragging }
 
 // TermHasFocus 是这一帧键盘在终端里（底栏或编辑器区）。
 func (a *App) TermHasFocus() bool { return a.Ws.termFocused }
+
+// ShowToast 在下一帧显示一句 toast（复制了、跳不到…）；后说的盖掉先说的。
+func (a *App) ShowToast(msg string) { a.Ws.Toast = msg }
+
+// TakeToast 拿走等着显示的 toast（界面每帧拿一次，没有是 ""）。
+func (a *App) TakeToast() string {
+	m := a.Ws.Toast
+	a.Ws.Toast = ""
+	return m
+}
+
+// NoteGroupSize 记下编辑器组 g 这一帧画出来的大小（能不能再分看它，见 CanSplit）。
+func (a *App) NoteGroupSize(g *Group, w, h float32) { g.W, g.H = w, h }
