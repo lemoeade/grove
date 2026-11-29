@@ -47,17 +47,16 @@ func (a *App) AllOpen(q string) {
 			}
 		}
 		a.ShowSidebar(workspace.ModeSearch)
-		a.Ws.Search.Query.Text = q
+		a.Ws.Search.setText(q)
 		a.SearchNow()
 		started := time.Now()
 		var report func()
 		report = func() {
-			s := &a.Ws.Search
-			if s.Running || !s.Done || time.Since(started) < a.W.Proc.AllOpenWait {
+			res, done := a.Ws.Search.finished()
+			if !done || time.Since(started) < a.W.Proc.AllOpenWait {
 				time.AfterFunc(100*time.Millisecond, func() { up(report) })
 				return
 			}
-			res := s.Res
 			tabs, diffs := a.AllDocs(), 0
 			for _, d := range tabs {
 				if d.Kind == docs.Diff {

@@ -28,7 +28,7 @@ func (a *App) ListSel(l ListID, r *Repo) *int {
 	case ListPalette:
 		return &a.Ws.Palette.Sel
 	case ListSearch:
-		return &a.Ws.Search.Sel
+		return a.Ws.Search.selRef()
 	}
 	panic("app: ListSel: 不认识的列表")
 }

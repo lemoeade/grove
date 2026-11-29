@@ -388,7 +388,7 @@ algorithms), and `docs.HunkTracker` replaces the editor change bar's incremental
 97.4 MiB focused, after 98.2 / 98.2, so idle memory is unchanged. A focused window measured in the background draws no
 caret frames in either build, so the drop expected from ged's non-blinking caret needs a manual run with Grove frontmost.
 
-**Phase 4 progress**: `docs` imports no `ged`, `gmd` or mygo `ui` (the `docs → ged` / `docs → gmd` inversions are
+**Phase 4 progress** (closed; `-race` green): `docs` imports no `ged`, `gmd` or mygo `ui` (the `docs → ged` / `docs → gmd` inversions are
 gone). Widget state moved out of `Doc` into attachments (`docs/ext.go`: `ExtKey[T]`, `Ext`, `ExtIf`; path-bound keys
 rebuilt after a rename): ui's per-tab `tabView` holds the ged views and their sync bookkeeping (`Ged`, `Ed`, `EdSel`,
 `EdRange`, `EdOut`, `GedFocus`, `EatText`), the outline sidebar state, the image view (`Img`), decoded bitmaps, the
@@ -425,7 +425,7 @@ module state through `uitest` accessors (`TermTabs`, `EdTerms`, `TermSel`, `Term
 until phase 7. Each module registers its commands from its own file (`termcommands.go`: `termKeyCommands`, which stay
 first so terminal keys win `RunKey`, and `termMenuCommands`); `buildCommands` splices them in at their old positions,
 so menus and `docs/shortcuts.md` don't change. Done: terminals; lspclient (`lspState` also holds the workspace symbol
-index, completion words and snippets; `lspcommands.go`).
+index, completion words and snippets; `lspcommands.go`); search (`SearchState`, `searchcommands.go`).
 
 **Phase 3 progress**: frames run in three phases (`BeginFrame` / `EndFrame` / `AfterFrame`). Every modal is one item on the
 window's dialog stack (`Window.dialogs`; `ShowDialog` / `Dismiss` / `Top[T]`), which replaces the per-dialog "open"

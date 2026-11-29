@@ -1,0 +1,26 @@
+package app
+
+import (
+	"github.com/egoist/mygo/ui"
+
+	"github.com/lemoeade/grove/internal/workspace"
+)
+
+// 搜索模块的命令（commands.go 的 buildCommands 按原来的位置插进去，菜单、快捷键文档不变）。
+
+// searchMenuCommands 是菜单栏“视图”里侧栏搜索那几项：搜索、搜索并替换、全部替换、撤销上次替换、开成搜索编辑器。
+func searchMenuCommands() []*Command {
+	cmd, shift := ui.Cmd, ui.Shift
+	return []*Command{
+		{ID: "view.search", Title: "搜索", Group: "视图", Mods: shift | cmd, Key: ui.KeyF,
+			Checked: sidebarIs(workspace.ModeSearch), Run: (*App).ShowSearch},
+		{ID: "view.replace", Title: "搜索并替换", Group: "视图", Mods: shift | cmd, Key: ui.KeyH, Run: (*App).ShowReplace},
+		{ID: "search.replaceAll", Title: "全部替换…", Group: "视图",
+			Enabled: func(a *App) bool { s := &a.Ws.Search; return s.Replacing && s.CanReplace() && len(s.Rows) > 0 },
+			Run:     (*App).ReplaceAll},
+		{ID: "search.undoReplace", Title: "撤销上次替换或重构…", Group: "视图",
+			Enabled: func(a *App) bool { return a.Ws.Search.CanUndoReplace() }, Run: (*App).UndoReplace},
+		{ID: "search.openInEditor", Title: "在编辑器里打开搜索结果", Group: "视图",
+			Enabled: func(a *App) bool { return a.Ws.Search.CanOpenSearchEditor() }, Run: (*App).OpenSearchEditor},
+	}
+}

@@ -414,7 +414,7 @@ func newApp(wsPath string, roots []string, st workspace.State, w *Window) *App {
 	}
 	a.Ws.Added, a.Ws.Hidden = slices.Clone(st.Added), slices.Clone(st.Hidden) // 老版本顶层的（那时不分工作区）
 	a.Ws.DocSel, a.Ws.FileSel, a.Ws.fileHover, a.Ws.GitSel, a.Ws.gitPrev, a.Ws.gitHover, a.Ws.HistAllSel, a.Ws.LocalSel, a.Ws.ProbSel = -1, -1, -1, -1, -1, -1, -1, -1, -1
-	a.Ws.Search.Sel, a.Ws.Search.EditorLines = -1, 2
+	a.Ws.Search.init()
 	a.Editors()
 	a.Ws.excludeOn = st.Settings.Exclude
 	a.Ws.wtShowOn, a.Ws.stashShowOn = st.Settings.ShowWorktrees, st.Settings.ShowStashes
@@ -472,8 +472,7 @@ func (a *App) Close() {
 	a.lspDetach()
 	a.stopAgents()
 	a.stopWatching()
-	a.Ws.Search.stop()
-	a.Ws.Search.typing.stop()
+	a.Ws.Search.close()
 	a.Ws.histTyping.stop()
 	a.Ws.excludeWait.stop()
 	for _, r := range a.Ws.Repos {

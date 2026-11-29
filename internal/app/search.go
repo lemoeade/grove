@@ -212,6 +212,32 @@ func (a *App) search(limit int, more bool) {
 func (s *SearchState) Searches() int { return s.gen.Count() }
 
 // stop 取消正在搜的那一次。
+// init 是新工作区里搜索的初值：没选中行，搜索编辑器每处前后 2 行。
+func (s *SearchState) init() { s.Sel, s.EditorLines = -1, 2 }
+
+// close 停掉在跑的搜索和停手计时（工作区关了）。
+func (s *SearchState) close() {
+	s.stop()
+	s.typing.stop()
+}
+
+// selRef 是结果列表选中行的绑定（ListSel）。
+func (s *SearchState) selRef() *int { return &s.Sel }
+
+// setText 换掉搜索框里的字（别的开关不动）。
+func (s *SearchState) setText(q string) { s.Query.Text = q }
+
+// finished 是最近一次搜完的结果；还在搜、或还没搜完一次时 done 为 false。
+func (s *SearchState) finished() (res search.Result, done bool) { return s.Res, !s.Running && s.Done }
+
+// findReferencesByName 是按名字找引用：word 在侧栏搜索里整词、区分大小写、同一种语言的文件搜整个工作区。
+func (a *App) findReferencesByName(d *docs.Doc, word string) {
+	a.Ws.Search.Scope = nil
+	a.useQuery(search.Query{Text: word, CaseSensitive: true, WholeWord: true, Include: referenceGlobs(d.Name())})
+	a.ShowSidebar(workspace.ModeSearch)
+	a.SearchSubmitted()
+}
+
 func (s *SearchState) stop() {
 	if s.cancel != nil {
 		s.cancel()

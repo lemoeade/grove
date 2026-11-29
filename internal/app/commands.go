@@ -244,17 +244,9 @@ func buildCommands() []*Command {
 			Checked: sidebarIs(workspace.ModeFiles), Run: func(a *App) { a.ToggleSidebarMode(workspace.ModeFiles) }},
 		{ID: "file.revealCurrent", Title: "在文件树里定位当前文件", Group: "视图", Mods: alt | shift | cmd, Key: ui.KeyE,
 			Enabled: (*App).CanRevealCurrent, Run: (*App).RevealCurrent},
-		{ID: "view.search", Title: "搜索", Group: "视图", Mods: shift | cmd, Key: ui.KeyF,
-			Checked: sidebarIs(workspace.ModeSearch), Run: (*App).ShowSearch},
-		{ID: "view.replace", Title: "搜索并替换", Group: "视图", Mods: shift | cmd, Key: ui.KeyH, Run: (*App).ShowReplace},
-		{ID: "search.replaceAll", Title: "全部替换…", Group: "视图",
-			Enabled: func(a *App) bool {
-				return a.Ws.Search.Replacing && a.Ws.Search.CanReplace() && len(a.Ws.Search.Rows) > 0
-			}, Run: (*App).ReplaceAll},
-		{ID: "search.undoReplace", Title: "撤销上次替换或重构…", Group: "视图",
-			Enabled: func(a *App) bool { return a.Ws.Search.CanUndoReplace() }, Run: (*App).UndoReplace},
-		{ID: "search.openInEditor", Title: "在编辑器里打开搜索结果", Group: "视图",
-			Enabled: func(a *App) bool { return a.Ws.Search.CanOpenSearchEditor() }, Run: (*App).OpenSearchEditor},
+	}...)
+	cs = append(cs, searchMenuCommands()...)
+	cs = append(cs, []*Command{
 		{ID: "view.git", Title: "Git", Group: "视图", Mods: shift | cmd, Key: ui.KeyG,
 			Checked: sidebarIs(workspace.ModeGit), Run: func(a *App) { a.ToggleSidebarMode(workspace.ModeGit) }},
 		{ID: "view.outline", Title: "大纲", Group: "视图",

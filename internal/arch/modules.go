@@ -20,6 +20,8 @@ var AppModules = []AppModule{
 	{"lspclient", []string{"lsp.go", "lspaction.go", "lspcomplete.go", "lspcustom.go", "lspedit.go", "lspformat.go", "lspmem.go",
 		"lsporphan.go", "lsprename.go", "lspsig.go", "lspsym.go", "lspwatch.go", "hover.go", "definition.go", "references.go",
 		"symindex.go", "wordcomplete.go", "snippets.go", "lspcommands.go"}, []string{"lspState"}},
+	{"search", []string{"search.go", "searchdoc.go", "searchfollow.go", "replace.go", "replacepreview.go", "replaceundo.go",
+		"searchcommands.go"}, []string{"SearchState"}},
 }
 
 // moduleOfState 是状态类型 name 属于哪个模块（nil 为不是模块的状态）。
