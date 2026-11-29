@@ -926,8 +926,8 @@ func commitRow(a *app.App, row wui.ListRow, r *app.Repo) {
 	c := row.Context
 	t := c.Theme()
 	shown := r.CommitShown()
-	foot := r.Panel.CommitMsg != "" || r.Panel.Amend       // 改上一次提交时没有信息也留着按钮：▾ 里才能退出来
-	wrap := wui.Column(c).Padding(2, 8, 6, 22) // 左边对着下面分组标题的箭头
+	foot := r.Panel.CommitMsg != "" || r.Panel.Amend // 改上一次提交时没有信息也留着按钮：▾ 里才能退出来
+	wrap := wui.Column(c).Padding(2, 8, 6, 22)       // 左边对着下面分组标题的箭头
 	if wrap.Hovered() {
 		a.HoverGitRow(row.Index)
 	}
