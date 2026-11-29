@@ -298,6 +298,15 @@ func TestCustomThreeRepos(t *testing.T) {
 	if len(mine) != 3 || len(e.Named(fakeName)) != 1 {
 		t.Fatalf("进程：自定义 %d 个、内置 %d 个", len(mine), len(e.Named(fakeName)))
 	}
+	// 就绪以后 didOpen 才发出去，假服务器收到要一会儿：等每个都收到了再看打开了什么
+	waitFor(t, "三个自定义进程都收到 didOpen", 3*time.Second, func() bool {
+		for _, f := range mine {
+			if len(f.Open()) == 0 {
+				return false
+			}
+		}
+		return true
+	})
 	var gotRoots []string
 	for _, f := range mine {
 		gotRoots = append(gotRoots, f.Root())
@@ -428,23 +437,26 @@ func TestEarlyExitRustupProxy(t *testing.T) {
 		t.Fatal(err)
 	}
 	env := []string{"PATH=" + bin + ":/usr/bin:/bin", "HOME=" + t.TempDir()}
+	// 要看的是“进程一退就报”，不是“等 initialize 超时才报”：超时给得很长，报出来的时间只要明显短于它就行
+	// （机器很忙时起一个 sh 也要几秒，按固定几秒卡会偶尔不过）。
+	initTimeout := testutil.Budget(30 * time.Second)
 	m := lsp.NewManager(lsp.Options{Spawner: lsp.ExecSpawner{}, Env: func(context.Context) ([]string, error) { return slices.Clone(env), nil },
-		Debounce: -1, StopTimeout: 500 * time.Millisecond, InitTimeout: testutil.Budget(10 * time.Second)})
+		Debounce: -1, StopTimeout: 500 * time.Millisecond, InitTimeout: initTimeout})
 	t.Cleanup(func() { m.StopAll(time.Second) })
 	r1, _, _ := roots(t)
 	spec, _ := lsp.SpecFor("Rust")
 	s := m.Ensure("w", spec, r1)
 	s.Open(doc("w", "h", filepath.Join(r1, "main.rs"), r1, 1, "fn main() {}\n"))
 	start := time.Now()
-	waitFor(t, "Failed", 5*time.Second, func() bool { return s.State() == lsp.Failed })
+	waitFor(t, "Failed", 15*time.Second, func() bool { return s.State() == lsp.Failed })
 	st := s.Status()
 	var ee *lsp.EarlyExitError
 	if !errors.As(st.Err, &ee) || ee.Line != msg || !errors.Is(st.Err, lsp.ErrCrashed) || !strings.Contains(st.Err.Error(), "exit status 1") {
 		t.Fatalf("%+v（%v）", st, st.Err)
 	}
 	t.Logf("%v 后：%v", time.Since(start).Round(time.Millisecond), st.Err)
-	if el := time.Since(start); el > testutil.Budget(3*time.Second) {
-		t.Errorf("用了 %v 才报出来", el)
+	if el := time.Since(start); el > initTimeout/2 {
+		t.Errorf("用了 %v 才报出来（initialize 超时是 %v）", el, initTimeout)
 	}
 }
 

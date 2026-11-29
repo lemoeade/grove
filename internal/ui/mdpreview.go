@@ -220,7 +220,7 @@ func markdownPreview(win *app.Window, actApp markdownPreviewAppActs, actEd app.E
 
 	o := actMD.MarkdownOptions(d)
 	e := &v.env
-	*e = mdEnv{win: win, md: actMD, prefs: actPrefs, acts: actApp, d: d, prep: v.prep, th: mdTheme(actMD.EditorFont, c), v: v, links: e.links, css: v.styles()}
+	*e = mdEnv{win: win, md: actMD, prefs: actPrefs, acts: actApp, d: d, prep: v.prep, th: mdTheme(win, actMD.EditorFont, c), v: v, links: e.links, css: v.styles()}
 	if e.links == nil || len(e.links) > 512 {
 		e.links = map[string]string{}
 	}

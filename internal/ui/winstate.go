@@ -4,6 +4,7 @@ import (
 	"slices"
 
 	wui "github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/markdown"
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/docs"
@@ -20,6 +21,8 @@ type winState struct {
 	bareStart   bool
 	beforeFrame func()
 	mdPass      func(v *mdView)
+	// mdThemes 是这个窗口里 Markdown 预览用过的排版主题（mdTheme 记的，同一个主题、字体给同一个指针）。
+	mdThemes map[mdThemeKey]*markdown.Theme
 
 	// sigH 是上次量到的签名卡片高度：卡片上一帧没画（刚开、或被补全列表挤掉）时拿它估放不放得下，
 	// 免得按太小的估计画出来、下一帧又放不下收掉，来回闪

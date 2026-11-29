@@ -3,6 +3,8 @@ package ui
 import (
 	wui "github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
+
+	"github.com/lemoeade/grove/internal/app"
 )
 
 // 这个文件是 Markdown 预览的排版：比界面的字大一号、行距宽一些，一级、二级标题下面一条线（GitHub 的样子），
@@ -14,17 +16,17 @@ type mdThemeKey struct {
 	vs   bool // VS Code 风格：照 markdown.preview.fontSize 14 / lineHeight 1.6
 }
 
-var mdThemes = map[mdThemeKey]*markdown.Theme{}
-
 // mdTheme 是预览的排版主题；同一个主题、字体给同一个指针（mygo 按值比，指针稳定省得每帧分配）。
-func mdTheme(editorFont func() wui.Font, c *wui.Context) *markdown.Theme {
+// 记在窗口的视图状态里（winState.mdThemes），不放包级变量。
+func mdTheme(win *app.Window, editorFont func() wui.Font, c *wui.Context) *markdown.Theme {
 	t := c.Theme()
 	k := mdThemeKey{*t, editorFont().Family, vscode()}
-	if th, ok := mdThemes[k]; ok {
+	ws := winOf(win)
+	if th, ok := ws.mdThemes[k]; ok {
 		return th
 	}
-	if len(mdThemes) > 8 { // 换来换去的主题、字体：留几个就够
-		clear(mdThemes)
+	if ws.mdThemes == nil || len(ws.mdThemes) > 8 { // 换来换去的主题、字体：留几个就够
+		ws.mdThemes = map[mdThemeKey]*markdown.Theme{}
 	}
 	th := markdown.DefaultTheme(t)
 	base := t.FontSize
@@ -54,7 +56,7 @@ func mdTheme(editorFont func() wui.Font, c *wui.Context) *markdown.Theme {
 		h.Rule = i < 2
 	}
 	th.Headings[0].Weight = 700
-	mdThemes[k] = th
+	ws.mdThemes[k] = th
 	return th
 }
 

@@ -58,13 +58,6 @@ var (
 		wui.Hex("#84b3b9"), wui.Hex("#b8a38e"), wui.Hex("#8fa9c6")}
 )
 
-// lanes 是按主题的强调色排好的一套泳道颜色（laneColor 每条线都要，记住上一次的）。
-var lanes struct {
-	accent wui.Color
-	dark   bool
-	cols   []wui.Color
-}
-
 // accentLane 是泳道 0 的颜色：强调色往次级字色挪一点（浅色）、往正文色挪一点（深色），和别的泳道一样不刺眼。
 func accentLane(t *wui.Theme) wui.Color {
 	if t.Dark {
@@ -73,11 +66,15 @@ func accentLane(t *wui.Theme) wui.Color {
 	return t.Accent.MixOklab(t.TextMuted, 0.2)
 }
 
+// laneSet 是一套泳道颜色：cols[:n]（accentLane 打头，最多 1 + 6 种）。定长数组，算一次不分配。
+type laneSet struct {
+	cols [1 + len(lightLanes)]wui.Color
+	n    int
+}
+
 // laneColors 是泳道的一套颜色：accentLane 打头，后面是 lightLanes / darkLanes 去掉和它最像的那个（够像才去掉）。
-func laneColors(t *wui.Theme) []wui.Color {
-	if lanes.cols != nil && lanes.accent == t.Accent && lanes.dark == t.Dark {
-		return lanes.cols
-	}
+// 每次现算（几次颜色混合和距离，不分配），不记在包级变量里。
+func laneColors(t *wui.Theme) laneSet {
 	rest := lightLanes[:]
 	if t.Dark {
 		rest = darkLanes[:]
@@ -90,14 +87,15 @@ func laneColors(t *wui.Theme) []wui.Color {
 			near, best = i, d
 		}
 	}
-	cols := []wui.Color{first}
+	var ls laneSet
+	ls.cols[0], ls.n = first, 1
 	for i, c := range rest {
 		if i != near {
-			cols = append(cols, c)
+			ls.cols[ls.n] = c
+			ls.n++
 		}
 	}
-	lanes.accent, lanes.dark, lanes.cols = t.Accent, t.Dark, cols
-	return cols
+	return ls
 }
 
 // laneColor 是泳道 lane 的颜色；选中的行（实心的强调色底）上一律 AccentText。
@@ -105,8 +103,15 @@ func laneColor(t *wui.Theme, lane int, sel bool) wui.Color {
 	if sel {
 		return t.AccentText
 	}
-	cols := laneColors(t)
-	return cols[lane%len(cols)]
+	return laneColors(t).of(t, lane, sel)
+}
+
+// of 是这套颜色里泳道 lane 的颜色（同 laneColor；一行里画好几条线时先算一次 laneColors 再挨个取）。
+func (ls laneSet) of(t *wui.Theme, lane int, sel bool) wui.Color {
+	if sel {
+		return t.AccentText
+	}
+	return ls.cols[lane%ls.n]
 }
 
 // dirtyColor 是"未提交的改动"的虚线圈和连到 HEAD 的虚线：橙色（实心选中的行上 AccentText）。
@@ -117,9 +122,9 @@ func dirtyColor(t *wui.Theme, sel bool) wui.Color {
 	return t.Warning
 }
 
-// edgeColor 是一条线的颜色：拐弯的线算靠右那条泳道的（汇入主线的分支、合并进来的分支），直线就是它自己泳道的。
-func edgeColor(t *wui.Theme, e graph.Edge, sel bool) wui.Color {
-	return laneColor(t, max(e.From, e.To), sel)
+// edge 是一条线的颜色：拐弯的线算靠右那条泳道的（汇入主线的分支、合并进来的分支），直线就是它自己泳道的。
+func (ls laneSet) edge(t *wui.Theme, e graph.Edge, sel bool) wui.Color {
+	return ls.of(t, max(e.From, e.To), sel)
 }
 
 // graphBox 是撑满行高的图格，宽按这个仓库读到的最宽的一行。
@@ -312,6 +317,7 @@ func cutGraph(c *wui.Context, h *app.History, ci int, head string, dirty [2]int,
 	}
 	wui.Box(c).Width(cut.w).Shrink(0).Draw(func(p *wui.Painter, r wui.Rect) {
 		t := p.Theme()
+		ls := laneColors(t)
 		ny, bottom := r.Y+graphNodeY(), r.Y+r.H
 		gap := nodeGap(isHead, thin)
 		p.Clip(r, 0, func() {
@@ -326,7 +332,7 @@ func cutGraph(c *wui.Context, h *app.History, ci int, head string, dirty [2]int,
 				if e.To == row.Lane {
 					y1 = ny - gap
 				}
-				graphLine(p, r.X+graphX(e.To), r.Y, r.X+graphX(e.To), y1, laneColor(t, e.To, sel), up, thin)
+				graphLine(p, r.X+graphX(e.To), r.Y, r.X+graphX(e.To), y1, ls.of(t, e.To, sel), up, thin)
 			}
 			if dash && ci == dirty[1] {
 				dashedLine(p, r, dirty[0], r.Y, ny-gap, dirtyColor(t, sel))
@@ -339,7 +345,7 @@ func cutGraph(c *wui.Context, h *app.History, ci int, head string, dirty [2]int,
 					continue
 				}
 				x0, x1, y0 := r.X+graphX(e.From), r.X+graphX(e.To), ny
-				col := edgeColor(t, e, sel)
+				col := ls.edge(t, e, sel)
 				if e.From == e.To {
 					if e.From == row.Lane {
 						y0 = ny + gap
@@ -365,7 +371,7 @@ func cutGraph(c *wui.Context, h *app.History, ci int, head string, dirty [2]int,
 			case thin:
 				thinNode(p, x, ny, merge, isHead, sel)
 			default:
-				graphNode(p, x, ny, laneColor(t, row.Lane, sel), merge, isHead)
+				graphNode(p, x, ny, ls.of(t, row.Lane, sel), merge, isHead)
 			}
 		})
 	})
@@ -410,6 +416,7 @@ func passGraph(c *wui.Context, h *app.History, ci int, dirty [2]int, sel bool, w
 	dash := dirty[0] >= 0 && dirty[0] <= graphMax && ci < dirty[1]
 	wui.Box(c).Width(w).Shrink(0).Draw(func(p *wui.Painter, r wui.Rect) {
 		t := p.Theme()
+		ls := laneColors(t)
 		p.Clip(r, 0, func() {
 			if dash {
 				dashedLine(p, r, dirty[0], r.Y, r.Y+r.H, dirtyColor(t, sel))
@@ -421,7 +428,7 @@ func passGraph(c *wui.Context, h *app.History, ci int, dirty [2]int, sel bool, w
 				}
 				done[e.To] = true
 				x := r.X + graphX(e.To)
-				graphLine(p, x, r.Y, x, r.Y+r.H, laneColor(t, e.To, sel), 0, thin)
+				graphLine(p, x, r.Y, x, r.Y+r.H, ls.of(t, e.To, sel), 0, thin)
 			}
 		})
 	})

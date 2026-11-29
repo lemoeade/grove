@@ -102,7 +102,8 @@ State that only ui reads (scroll positions, hover, list and input widget state, 
 measured heights) lives in ui, not in `app`:
 
 - `winState` (`ui/winstate.go`) is per window, hung on the window as `a.W.View` (an `any` that `app` never looks into);
-  `winOf(a)` returns it.
+  `winOf(a)` returns it. Theme-keyed caches that must hand out stable pointers (Markdown preview themes) live here too, not in
+  package variables (`pkg-vars-written/ui` = 0).
 - `wsView` is per workspace and lives inside `winState`; `wsOf(a)` returns it and starts a fresh one when `a.Ws` changes,
   so switching workspaces drops the old view state with the old workspace. `prune` drops entries for repositories and
   editor groups that have gone away.
