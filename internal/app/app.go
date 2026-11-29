@@ -178,7 +178,6 @@ type Window struct {
 	HasMenu    bool            // 有菜单栏（测试里没有）
 	Windows    *Windows        // 开着的所有窗口（windows.go）；测试里多半没有，只有这一个
 	Slot       int             // 窗口的槽位（1 起，见 StateKey）；没有注册表时是 0
-	LastBar    ui.TitleBar     // 上一帧的 c.TitleBar()（界面记日志用，按窗口记）
 	Rend       *render.Renderer
 	RenderOpen func() (render.Backend, error)
 	StateDir   string // state.json 在这里；空则不保存
@@ -267,7 +266,7 @@ type Workspace struct {
 	gitStashDoc *docs.Doc
 	gitDir      ChangeKey // Git 栏的选中停在这个未跟踪目录上（它那行的 Key），空为没有；和 gitStash 一样跟着 gitDirDoc
 	gitDirDoc   *docs.Doc
-	GitHover    int                     // 这一帧指针所在的行，用来区分点击和键盘移动
+	gitHover    int                     // 这一帧指针所在的行，用来区分点击和键盘移动
 	WtExp       *WtExpand               // Git 栏里展开着的工作树（wtstate.go），nil 为没有
 	GitChosen   ui.Selection[ChangeKey] // Git 栏里选中的行（⌘点、⇧点、⌘A 多选），见 ChosenChanges；单选时就是 GitSel 那行
 	Peek        Peek                    // 编辑器里就地看的那块改动（peek.go），一次只开一张
@@ -290,7 +289,7 @@ type Workspace struct {
 	Filter       string
 	FileSel      int                   // 文件树的光标行（键盘从它走、新建放在它的目录），-1 为无
 	FileChosen   ui.Selection[FileKey] // 文件树里选中的行（⌘点、⇧点、⌘A 多选），见 ChosenRows
-	FileHover    int                   // 这一帧指针所在的行，用来区分点击和键盘移动
+	fileHover    int                   // 这一帧指针所在的行，用来区分点击和键盘移动
 	treeClick    treeClick             // 文件树里选中的（可拖的）行自己接到的点击，列表建好之后补做（ApplyTreeClick）
 	ignoredOn    bool                  // 文件树最近一次读的时候开没开"显示被忽略的文件"（设置改了对不上就全部重读）
 	ready        *readyLog             // 启动计时还在等的几步（ready.go），打过就是 nil
@@ -304,21 +303,13 @@ type Workspace struct {
 	treeSel      *int // 应用自己选的行，界面画完列表后再设一次（见 setTreeSel）
 	revealLater  *revealReq
 	follow       follow               // 文件树跟随当前文件（FollowCurrent）
-	TreeDragging bool                 // 上一帧文件树里有行在拖（界面写，FollowCurrent 读：拖的时候树不跟着动）
-	TreeDropCopy bool                 // 这一帧拖着停在一个松手会复制的目标上（别的仓库来的、按着 ⌥）（界面写，EndTreeDrop 挪进 TreeCopying）
-	TreeCopying  bool                 // 上一帧的 TreeDropCopy：拖着的行画复制光标
-	TreeDropNone bool                 // 这一帧拖着停在一个不接的地方（只有目录拖到编辑器上）（界面写，EndTreeDrop 挪进 TreeNoDrop）
-	TreeNoDrop   bool                 // 上一帧的 TreeDropNone：拖着的行画不可放的光标
+	treeDragging bool                 // 上一帧文件树里有行在拖（界面写，FollowCurrent 读：拖的时候树不跟着动）
 	dwell        treeDwell            // 拖着停在哪个收起的目录行 / 仓库行上（DwellTree）
-	TreeSpans    map[int]ui.Rect      // 这一帧建了的行上一帧画在哪（窗口坐标），按这一帧的行号：吸顶栈看哪行在顶上、谁被顶出去、光标那行被盖住没有（界面每帧清空重写）
-	TreeRootH    float32              // 上一帧仓库行的高
-	TreeRowH     float32              // 上一帧目录 / 文件行的高
-	TreeYield    TreeYield            // 吸顶栈给光标那行让位的状态（界面每帧更新）
 	TreeClip     []string             // 文件树里 ⌘C 复制的文件 / 目录（绝对路径），⌘V 粘贴它们；应用里记着，不读系统剪贴板
 	rowTips      map[FileKey]rowTip   // 文件树行的悬停提示，仓库刷新之后重算（RowTip）
 	dirInfos     map[FileKey]*dirInfo // 目录行悬停提示的大小、最近改动（dirtip.go）
 	Edit         *TreeEdit            // 文件树里正在输入的名字（新建 / 重命名），nil 为没有
-	TreeFocused  bool                 // 这一帧文件树有焦点（界面每帧写；⌘N 据此决定建在哪）
+	treeFocused  bool                 // 这一帧文件树有焦点（界面每帧写；⌘N 据此决定建在哪）
 
 	wtShowOn    bool                   // 上次套上的"在 Git 栏显示工作树"（syncShownGroups 比它认出开关变了）
 	stashShowOn bool                   // 上次套上的"在 Git 栏显示贮藏"
@@ -345,7 +336,7 @@ type Workspace struct {
 	zenEsc time.Time // 禅模式里上一下没人接的 Esc
 
 	// 底栏的终端（terminals.go）
-	TermFocused bool         // 这一帧键盘在终端里（底栏或编辑器区；View 的根上清，终端画出来时写）；终端的快捷键看它
+	termFocused bool         // 这一帧键盘在终端里（底栏或编辑器区；View 的根上清，终端画出来时写）；终端的快捷键看它
 	agents      *agentPoller // 后台看终端前台的 agent（agents.go）
 	edTab       *TermTab     // 键盘最近在的编辑器区终端标签（edRepo 的）；在底栏的格里为 nil。TermFocused 时 ActivePane 是它
 	edRepo      *Repo
@@ -453,7 +444,7 @@ func newApp(wsPath string, roots []string, st workspace.State, w *Window) *App {
 		w.ownStore = workspace.NewStore("", st) // 没有注册表（测试）：别的工作区的会话从这份接着存
 	}
 	a.Ws.Added, a.Ws.Hidden = slices.Clone(st.Added), slices.Clone(st.Hidden) // 老版本顶层的（那时不分工作区）
-	a.Ws.DocSel, a.Ws.FileSel, a.Ws.FileHover, a.Ws.GitSel, a.Ws.gitPrev, a.Ws.GitHover, a.Ws.HistAllSel, a.Ws.LocalSel, a.Ws.ProbSel = -1, -1, -1, -1, -1, -1, -1, -1, -1
+	a.Ws.DocSel, a.Ws.FileSel, a.Ws.fileHover, a.Ws.GitSel, a.Ws.gitPrev, a.Ws.gitHover, a.Ws.HistAllSel, a.Ws.LocalSel, a.Ws.ProbSel = -1, -1, -1, -1, -1, -1, -1, -1, -1
 	a.Ws.Search.Sel, a.Ws.Search.Hover, a.Ws.Search.EditorLines = -1, -1, 2
 	a.Editors()
 	a.Ws.excludeOn = st.Settings.Exclude

@@ -118,13 +118,13 @@ Plain folders, "Show Ignored Files" being on, or a tree that hasn't finished loa
 - Sticky rows: while scrolling, the repository row and ancestor folders stick to the top (`stickyStack`, at most
   `maxSticky` 3 levels), and the bottom level casts a shadow downward (`stickyShadow`: in light mode the same as the
   editor's sticky scroll, darker in dark mode), with no border line. Nothing sticks while filtering.
-  - The sticky stack reads `TreeSpans` (the rows' positions in the previous frame), and after the list is built shifts
+  - The sticky stack reads `treeSpans` (`ui`'s view state) (the rows' positions in the previous frame), and after the list is built shifts
     them to this frame by `sideShift` (the list's offset when last drawn minus this frame's), staying in the same frame as the rows.
   - When the cursor row is covered, the stack yields (that level and the ones below aren't drawn), but only for the row
-    the cursor just moved to: `stickyYields` checks `App.TreeYield`; after the cursor moves, that row lands in the list,
+    the cursor just moved to: `stickyYields` checks `wsOf(a).treeYield`; after the cursor moves, that row lands in the list,
     and once the list scrolls again the stack stops yielding (otherwise the whole stack would vanish while scrolling past
     the selected row). Rows entirely above the list (the two extra rows the list builds) don't make it yield.
-  - When `TreeRootH` hasn't been measured, it is estimated from `treeRowH()`, and measured once the pinned level is drawn.
+  - When `treeRootH` hasn't been measured, it is estimated from `treeRowH()`, and measured once the pinned level is drawn.
 - Indent guides are drawn by `drawGuides` (`el.Draw`); the `TreeNoGuides` setting turns them off.
 
 #### Scrolling
@@ -150,7 +150,7 @@ Plain folders, "Show Ignored Files" being on, or a tree that hasn't finished loa
   `HandleInput` takes the press, move and release instead of passing them to the list):
   - The row is selected on the frame of the press (`PressTreeRow`), with no separate "pressed" background (if it were one
     shade darker than the selection, a click would go dark then light, which looks like a flash).
-  - Holding and dragging onto other rows selects while dragging (`DragTreePress`, finding rows via `TreeSpans`; it doesn't auto-scroll at the list's edges).
+  - Holding and dragging onto other rows selects while dragging (`DragTreePress`, finding rows via `treeSpans`; it doesn't auto-scroll at the list's edges).
   - The file opens / folder expands only on release (`ReleaseTreePress`); mygo still reports that release as a click on
     the row on the next frame, which `TreeRowClicked` swallows via `eat`. `eat` only covers the frame right after the
     release (`ApplyTreeClick` clears it at the end of every frame), not a time window: however long you hold before releasing, it acts only once (issue #50).

@@ -50,8 +50,8 @@ func TestTermInEditor(t *testing.T) {
 	}
 	d, tab := ds[0], r.EdTerms[0]
 	p := ready(tab)
-	if _, at, ap := a.ActivePane(); at != tab || ap != p || !a.Ws.TermFocused {
-		t.Fatalf("键盘不在编辑器区的终端里：%v %v", at == tab, a.Ws.TermFocused)
+	if _, at, ap := a.ActivePane(); at != tab || ap != p || !a.TermHasFocus() {
+		t.Fatalf("键盘不在编辑器区的终端里：%v %v", at == tab, a.TermHasFocus())
 	}
 	typeLine(t, tt, p, "echo ed-$((6*7))", "ed-42")
 	mustText(t, tt, "挪回底栏")

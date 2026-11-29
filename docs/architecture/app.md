@@ -42,6 +42,14 @@ A frame runs in fixed phases, called by the composition root `ui.root` (`app/fra
    reports whether another frame is needed, including when the tabs drawn differ from the ones `BeginFrame` synced (a tab
    switched mid-frame gets its sync on the next frame).
 
+While building the tree the UI reports what `app` needs to know about this frame through methods, never by writing fields:
+`HoverGitRow` / `HoverFileRow` (the row under the pointer, to tell a click from keyboard movement), `NoteTreeFocus` (the file
+tree has the keyboard: ⌘N creates there, `FileTree` commands dispatch), `NoteTreeDrag` (a row is being dragged: the tree
+doesn't follow the current file). `app` reads them back with `FileHovered`, `TreeHasFocus`, `TreeDragged`, and `TermHasFocus`
+(set when a terminal pane draws with the keyboard, through `FocusPane`). What only the UI reads about the previous frame (row
+positions `treeSpans`, row heights, the sticky stack's yield state, drag cursor flags, the title bar) stays in `ui`'s own view
+state (`ui/winstate.go`).
+
 #### Dialogs
 
 Every modal dialog is a value on one stack (`app/dialogs.go`): confirmations (`Ask` / `AskDanger` push a `*ConfirmReq`),
@@ -60,7 +68,7 @@ belongs to the window; switching workspaces keeps only alerts.
 running git commands, debounce timers), builds a new `Workspace` with `newApp` in the same `Window` and swaps the pointer.
 
 - `Window` holds what belongs to the window and survives the switch: the window itself (`Win`, `Update`, `HasMenu`,
-  `StateDir`, `Windows`, `Slot`, `ownStore`, `LastBar`), the renderer (`Rend`, `RenderOpen`), the settings / About windows and
+  `StateDir`, `Windows`, `Slot`, `ownStore`), the renderer (`Rend`, `RenderOpen`), the settings / About windows and
   their callbacks, the system hooks tests replace (`Trash`, `OpenURL`, `ShowPath`, `InFinder`, `OpenDialog`, `SaveDialog`,
   `Preview`, `clock`, `fgJobs`), logs (`LogDir`, `LastCrash`), the output panel (`Output`, `OutList`, `BottomTab`) the dialog stack
   (`dialogs`; only alerts survive a switch), the frame-phase queues (`after`, `ticked`), and `Proc`. A new per-window field goes here.

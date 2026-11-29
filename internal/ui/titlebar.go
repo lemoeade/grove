@@ -25,8 +25,8 @@ import (
 // 和图标的中心都在 barHeight/2；字的墨迹比图标低半点，标题栏上的字都加 textNudge 往上挪回来。
 func titleBar(a *app.App, c *wui.Context) {
 	bar := c.TitleBar()
-	if bar != a.W.LastBar { // 红绿灯占的位置变了（启动、全屏）记一笔，对齐用；按窗口记
-		a.W.LastBar = bar
+	if bar != winOf(a).lastBar { // 红绿灯占的位置变了（启动、全屏）记一笔，对齐用；按窗口记
+		winOf(a).lastBar = bar
 		log.Printf("标题栏：窗口按钮 %+v，行高 %v，红绿灯放在 %+v", bar, barHeight, TrafficLights)
 	}
 	r := a.Current()

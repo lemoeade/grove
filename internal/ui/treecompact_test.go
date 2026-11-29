@@ -239,7 +239,7 @@ func TestTreeStickyStack(t *testing.T) {
 	if slices.Contains(got, "d4（钉在顶上）") {
 		t.Fatalf("点了 d4 那层还钉着它：%q", got)
 	}
-	d4, ok := a.Ws.TreeSpans[at(rd, "d1/d2/d3/d4")]
+	d4, ok := wsOf(a).treeSpans[at(rd, "d1/d2/d3/d4")]
 	if !ok || len(got) == 0 {
 		t.Fatalf("点了 d4 那层，真的 d4 那行没画出来（%v）或栈空了：%q", d4, got)
 	}

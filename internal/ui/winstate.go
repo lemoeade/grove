@@ -15,6 +15,8 @@ type winState struct {
 	sigH float32
 	// startRows 是这一帧起始页上已经画了几行（startRow 数，FocusBind 的值）
 	startRows int
+	// lastBar 是上一帧的 c.TitleBar()（红绿灯占的位置变了记日志用）
+	lastBar wui.TitleBar
 	// ws 是跟着工作区的那部分：换了工作区（a.Ws 变了）重来
 	ws wsView
 }
@@ -28,6 +30,24 @@ type wsView struct {
 	menuKeyAt   *uikit.MenuKeyTarget                 // 这一帧有键盘、装了 Grove 右键菜单的元素：⇧F10 / 菜单键开它的菜单（每帧写、帧末用掉）
 	treeTip     uikit.TreeTip                        // 文件树行的悬停提示停了多久
 	sideScrolls map[*wui.ListState]*uikit.SideScroll // 侧栏列表（文件树、Git 栏、搜索结果）的滚轮状态（sideList）
+
+	// 文件树上一帧画成什么样（吸顶栈、⇧F10 找光标那行、拖动的光标用）
+	treeSpans    map[int]wui.Rect // 这一帧建了的行上一帧画在哪（窗口坐标），按这一帧的行号：吸顶栈看哪行在顶上、谁被顶出去、光标那行被盖住没有（每帧清空重写）
+	treeRootH    float32          // 上一帧仓库行的高
+	treeRowH     float32          // 上一帧目录 / 文件行的高
+	treeYield    treeYield        // 吸顶栈给光标那行让位的状态（每帧更新）
+	treeDropCopy bool             // 这一帧拖着停在一个松手会复制的目标上（别的仓库来的、按着 ⌥）；行画完后挪进 treeCopying
+	treeCopying  bool             // 上一帧的 treeDropCopy：拖着的行画复制光标
+	treeDropNone bool             // 这一帧拖着停在一个不接的地方（只有目录拖到编辑器上）；行画完后挪进 treeNoDrop
+	treeNoDrop   bool             // 上一帧的 treeDropNone：拖着的行画不可放的光标
+}
+
+// treeYield 记吸顶栈该不该给光标那行让位：光标换到 Sel 那行、那行落进列表（Landed）之后列表滚动过（Scrolled）就不让了。
+type treeYield struct {
+	Sel      app.FileKey
+	Y        float32 // 落进列表时列表的偏移
+	Landed   bool
+	Scrolled bool
 }
 
 // winOf 是窗口 a 的 winState，第一次用时建。

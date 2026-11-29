@@ -141,12 +141,12 @@ func filesView(a *app.App, c *wui.Context, tools bool) {
 			a.Ws.FileList.DragSelect = true
 			// 右键不改选中：列表替我们选中时和点击分不开，会把那个文件预览出来。没选中的那行的菜单只对它（MenuRows）
 			a.Ws.FileList.MenuKeepsSelection = true
-			a.Ws.FileHover = -1
-			a.Ws.TreeDragging = false // 行在拖的话画的时候再设上（下一帧 FollowCurrent 看）
-			if a.Ws.TreeSpans == nil {
-				a.Ws.TreeSpans = map[int]wui.Rect{}
+			a.HoverFileRow(-1)
+			a.NoteTreeDrag(false) // 行在拖的话画的时候再设上（下一帧 FollowCurrent 看）
+			if wsOf(a).treeSpans == nil {
+				wsOf(a).treeSpans = map[int]wui.Rect{}
 			}
-			clear(a.Ws.TreeSpans)
+			clear(wsOf(a).treeSpans)
 			want, set := a.TakeTreeSel()
 			var drag *app.TreeDrag // 选中的行拖起来带着的东西，这一帧算一次（每个选中的行都一样）
 			dragOf := func(tr app.TreeRow) app.TreeDrag {
@@ -163,9 +163,9 @@ func filesView(a *app.App, c *wui.Context, tools bool) {
 				list = sideList(a, c, &a.Ws.FileList, len(rows), func(row wui.ListRow) { treeRow(a, row, rows[row.Index], dragOf, g) })
 				// 行记的是上一帧的位置：按列表这一帧滚了多少挪到这一帧，吸顶栈和行同帧（不然滚得快时顶上几层跳）
 				if dy := sideShift(a, &a.Ws.FileList); dy != 0 && abs32(dy) < list.Bounds().H {
-					for i, r := range a.Ws.TreeSpans {
+					for i, r := range wsOf(a).treeSpans {
 						r.Y += dy
-						a.Ws.TreeSpans[i] = r
+						wsOf(a).treeSpans[i] = r
 					}
 				}
 				cmds, lb, win := treeCommands(a), list.Bounds(), c.Root().Bounds()
@@ -181,9 +181,12 @@ func filesView(a *app.App, c *wui.Context, tools bool) {
 				})
 				stickyStack(a, c, rows, box.Bounds())
 			})
-			if a.Ws.FileHover < 0 {
+			if a.FileHovered() < 0 {
 				wsOf(a).treeTip.Leave() // 指针不在任何一行上：下回停在哪行都从头等
 			}
+			v := wsOf(a) // 松手会不会复制、是不是放不下：留给下一帧画拖着的行的光标
+			v.treeCopying, v.treeDropCopy = v.treeDropCopy, false
+			v.treeNoDrop, v.treeDropNone = v.treeDropNone, false
 			if a.EndTreeDrop() {
 				c.AnimationFrame() // 拖着停够了展开的目录：指针不动也画出来
 			}
@@ -197,7 +200,7 @@ func filesView(a *app.App, c *wui.Context, tools bool) {
 				wsOf(a).treeTip.Dismiss()        // 点了一行：它的提示收掉，指针离开前不再出
 				a.TreeListChanged(c.Modifiers()) // ⇧点时锚点可能是应用记的
 				// ⌥点在侧边打开。⌥点已经单独选中的那行列表不报 Changed，那时用 ⌥回车或右键
-				if c.Modifiers()&(wui.Cmd|wui.Shift) == 0 && a.Ws.FileHover == a.Ws.FileSel {
+				if c.Modifiers()&(wui.Cmd|wui.Shift) == 0 && a.FileHovered() == a.Ws.FileSel {
 					a.NoteTreeClick(a.Ws.FileSel, c.Now())
 				}
 				a.ClickTreeRow(false, c.Modifiers()&wui.Alt != 0)
@@ -228,7 +231,7 @@ func filesView(a *app.App, c *wui.Context, tools bool) {
 					a.Ws.FileList.OnShortcut(c, 0, wui.KeyEscape, a.ClearTreeChosen)
 				}
 			}
-			a.Ws.TreeFocused = a.Ws.FileList.Focused(c)
+			a.NoteTreeFocus(a.Ws.FileList.Focused(c))
 			if a.WantsFocus(app.FocusFiles) && a.Ws.FileList.Focus(c) {
 				a.DropFocus(app.FocusFiles)
 			}
@@ -440,11 +443,11 @@ func treeRow(a *app.App, row wui.ListRow, tr app.TreeRow, dragOf func(app.TreeRo
 	drawGuides(el, tr, g)
 	menuRing(el, &menuOn)
 	if b := span(a, row, el); b.H > 0 {
-		a.Ws.TreeRowH = b.H
+		wsOf(a).treeRowH = b.H
 	}
 	hov := el.Hovered()
 	if hov {
-		a.Ws.FileHover = row.Index
+		a.HoverFileRow(row.Index)
 	}
 	k, pressing := a.TreePressed()
 	pressing = pressing && k == tr.Key() // 按下时选中了这一行，还按着：松开之前接着收它的移动和松开
@@ -462,11 +465,11 @@ func treeRow(a *app.App, row wui.ListRow, tr app.TreeRow, dragOf func(app.TreeRo
 		}
 		if el.Dragging() {
 			el.Opacity(0.5)
-			a.Ws.TreeDragging = true
+			a.NoteTreeDrag(true)
 			switch {
-			case a.Ws.TreeCopying:
+			case wsOf(a).treeCopying:
 				el.Cursor(wui.CursorCopy) // 拖着时光标归按下的这一行
-			case a.Ws.TreeNoDrop:
+			case wsOf(a).treeNoDrop:
 				el.Cursor(wui.CursorNotAllowed)
 			}
 		}
@@ -500,7 +503,7 @@ func treeRow(a *app.App, row wui.ListRow, tr app.TreeRow, dragOf func(app.TreeRo
 		if hasName {
 			full = cutName(c, nameEl, tr.Name, sideFont())
 		}
-		skip := a.Ws.TreeDragging || slices.ContainsFunc(inner, wui.Element.Hovered)
+		skip := a.TreeDragged() || slices.ContainsFunc(inner, wui.Element.Hovered)
 		treeTip(a, c, el, tr.Key(), full, tip, indent, skip)
 	}()
 	el.Children(func() {
@@ -693,7 +696,7 @@ func treeDropTarget(a *app.App, c *wui.Context, el wui.Element, tr app.TreeRow) 
 		ok = over.Repo != nil && !app.DropInside(over, r, dir) && // 不是拖进它自己里面
 			(!over.Linked() || app.DropCopies(over, r, alt)) // 链接目录里面的只能复制出来
 		if ok && app.DropCopies(over, r, alt) {
-			a.Ws.TreeDropCopy = true
+			wsOf(a).treeDropCopy = true
 		}
 	}
 	if ok || el.FileDragOver() {
@@ -797,11 +800,11 @@ func repoRow(a *app.App, c *wui.Context, row wui.ListRow, tr app.TreeRow, filter
 		el = repoLine(a, c, tr, onAccent(a, row.Selected()), filtering, false, treeRowBuild(a, tr))
 	})
 	if b := span(a, row, el); b.H > 0 {
-		a.Ws.TreeRootH = b.H
+		wsOf(a).treeRootH = b.H
 	}
 	if el.Hovered() {
-		a.Ws.FileHover = row.Index
-		treeTip(a, c, el, tr.Key(), "", a.RepoTip(r), treeIndent(0), a.Ws.TreeDragging)
+		a.HoverFileRow(row.Index)
+		treeTip(a, c, el, tr.Key(), "", a.RepoTip(r), treeIndent(0), a.TreeDragged())
 	}
 	if !filtering && a.Ws.FileChosen.Has(tr.Key()) {
 		el.Drag(app.RepoDrag{Repo: r}) // 和文件行一样：按下归这一行，点击转给 ApplyTreeClick
@@ -811,7 +814,7 @@ func repoRow(a *app.App, c *wui.Context, row wui.ListRow, tr app.TreeRow, filter
 		}
 		if el.Dragging() {
 			el.Opacity(0.5)
-			a.Ws.TreeDragging = true
+			a.NoteTreeDrag(true)
 		}
 	}
 	if !filtering {
@@ -851,7 +854,7 @@ func repoDropTarget(a *app.App, c *wui.Context, el wui.Element, r *app.Repo) {
 func span(a *app.App, row wui.ListRow, el wui.Element) wui.Rect {
 	b := el.Bounds()
 	if b.H > 0 {
-		a.Ws.TreeSpans[row.Index] = b
+		wsOf(a).treeSpans[row.Index] = b
 	}
 	return b
 }
@@ -874,8 +877,8 @@ func stickyStack(a *app.App, c *wui.Context, rows []app.TreeRow, box wui.Rect) {
 	if a.Filtering() || first < 0 || last < first {
 		return
 	}
-	if a.Ws.TreeRootH <= 0 {
-		a.Ws.TreeRootH = treeRowH() // 一打开就滚在中间、仓库行还没画过：先按行高算，钉着的那层画出来就量到了
+	if wsOf(a).treeRootH <= 0 {
+		wsOf(a).treeRootH = treeRowH() // 一打开就滚在中间、仓库行还没画过：先按行高算，钉着的那层画出来就量到了
 	}
 	yields := stickyYields(a, rows, box)
 	layers := stickyLayers(a, rows, box, first, min(last, len(rows)-1))
@@ -883,7 +886,7 @@ func stickyStack(a *app.App, c *wui.Context, rows []app.TreeRow, box wui.Rect) {
 		return
 	}
 	// 光标那行（↑ 走上去滚到顶的）在哪层底下：那层和下面的先不画，让光标那行看得见。整行都在列表上面的（列表多建的那两行）看不见，不用让
-	if sel, ok := a.Ws.TreeSpans[a.Ws.FileSel]; ok && yields && sel.Y+sel.H > box.Y+0.5 {
+	if sel, ok := wsOf(a).treeSpans[a.Ws.FileSel]; ok && yields && sel.Y+sel.H > box.Y+0.5 {
 		for k, l := range layers {
 			if a.Ws.FileSel > l.i && sel.Y < box.Y+l.y+l.h-0.5 {
 				layers = layers[:k]
@@ -917,7 +920,7 @@ func stickyStack(a *app.App, c *wui.Context, rows []app.TreeRow, box wui.Rect) {
 				el = repoLine(a, c, tr, false, false, true, func(m menu) { repoMenu(a, m, tr.Repo, true) }).
 					Label(i18n.Tf("%s（仓库，钉在顶上）", tr.Repo.Name))
 				if b := el.Bounds(); b.H > 0 {
-					a.Ws.TreeRootH = b.H
+					wsOf(a).treeRootH = b.H
 				}
 			} else {
 				el = stickyDir(a, c, tr)
@@ -938,13 +941,13 @@ func stickyYields(a *app.App, rows []app.TreeRow, box wui.Rect) bool {
 	if a.Ws.FileSel >= 0 && a.Ws.FileSel < len(rows) {
 		sel = rows[a.Ws.FileSel].Key()
 	}
-	y, at := &a.Ws.TreeYield, sideScroll(a, &a.Ws.FileList).S.Y
+	y, at := &wsOf(a).treeYield, sideScroll(a, &a.Ws.FileList).S.Y
 	if sel != y.Sel {
-		*y = app.TreeYield{Sel: sel}
+		*y = treeYield{Sel: sel}
 	}
 	switch {
 	case !y.Landed:
-		r, ok := a.Ws.TreeSpans[a.Ws.FileSel]
+		r, ok := wsOf(a).treeSpans[a.Ws.FileSel]
 		y.Landed, y.Y = ok && r.Y >= box.Y-0.5 && r.Y+r.H <= box.Y+box.H+0.5, at
 	case abs32(at-y.Y) > 0.5:
 		y.Scrolled = true
@@ -969,7 +972,7 @@ func stickyLayers(a *app.App, rows []app.TreeRow, box wui.Rect, first, last int)
 		return full
 	}
 	const pad = 2 // 列表上下的 PaddingY
-	rowH := a.Ws.TreeRowH
+	rowH := wsOf(a).treeRowH
 	if rowH <= 0 {
 		rowH = treeRowH()
 	}
@@ -985,13 +988,13 @@ func stickyLayers(a *app.App, rows []app.TreeRow, box wui.Rect, first, last int)
 	push := func(i int) bool {
 		l, floor := stickyLayer{i: i, y: bottom(), h: rowH}, float32(pad)
 		if rows[i].Root {
-			l.h = a.Ws.TreeRootH
+			l.h = wsOf(a).treeRootH
 		}
 		if len(layers) > 0 {
 			floor = bottom()
 		}
 		if end := subtreeEnd(rows, i); end <= last {
-			if b, ok := a.Ws.TreeSpans[end]; ok {
+			if b, ok := wsOf(a).treeSpans[end]; ok {
 				l.y = min(l.y, b.Y-box.Y-l.h)
 			}
 		}
@@ -1008,7 +1011,7 @@ func stickyLayers(a *app.App, rows []app.TreeRow, box wui.Rect, first, last int)
 			break
 		}
 		chain := ancestors(rows, j)
-		if tr := rows[j]; (tr.Root || tr.Dir) && tr.Open && a.Ws.TreeSpans[j].Y < line-0.5 {
+		if tr := rows[j]; (tr.Root || tr.Dir) && tr.Open && wsOf(a).treeSpans[j].Y < line-0.5 {
 			chain = append(chain, j)
 		}
 		at := 0
@@ -1027,7 +1030,7 @@ func stickyLayers(a *app.App, rows []app.TreeRow, box wui.Rect, first, last int)
 // firstBelow 是 first..last 里第一行下沿过了 line（窗口坐标）的。
 func firstBelow(a *app.App, first, last int, line float32) int {
 	for i := first; i <= last; i++ {
-		if b, ok := a.Ws.TreeSpans[i]; ok && b.Y+b.H > line+0.5 {
+		if b, ok := wsOf(a).treeSpans[i]; ok && b.Y+b.H > line+0.5 {
 			return i
 		}
 	}
@@ -1041,7 +1044,7 @@ func firstBelow(a *app.App, first, last int, line float32) int {
 // 别的和 VS Code 一样被 r 顶上去）；r 是展开的目录时先不钉，真的那行看得见，滑到位了下一帧它就是 p、钉在那儿。
 // 一行接一行都是这样接上的，所以哪一帧都不跳；过渡时被盖着的那层、从仓库那层后面露出来的一截加起来可能有四层，但整个栈不过三行高。
 func stickyFull(a *app.App, rows []app.TreeRow, box wui.Rect, first, last int) []stickyLayer {
-	rowH, top := a.Ws.TreeRowH, a.Ws.TreeRootH
+	rowH, top := wsOf(a).treeRowH, wsOf(a).treeRootH
 	if rowH <= 0 || top <= 0 {
 		return nil
 	}
@@ -1049,7 +1052,7 @@ func stickyFull(a *app.App, rows []app.TreeRow, box wui.Rect, first, last int) [
 	// ctx 是第 i 行的上下文：它的祖先；它自己是展开的、有子行的目录（仓库）而且顶过了 line 也算上
 	ctx := func(i int, line float32) []int {
 		c := ancestors(rows, i)
-		if tr := rows[i]; (tr.Root || tr.Dir) && tr.Open && subtreeEnd(rows, i) > i+1 && a.Ws.TreeSpans[i].Y < box.Y+line+0.5 {
+		if tr := rows[i]; (tr.Root || tr.Dir) && tr.Open && subtreeEnd(rows, i) > i+1 && wsOf(a).treeSpans[i].Y < box.Y+line+0.5 {
 			c = append(c, i)
 		}
 		return c
@@ -1062,7 +1065,7 @@ func stickyFull(a *app.App, rows []app.TreeRow, box wui.Rect, first, last int) [
 	if len(f) < maxSticky || !rows[f[0]].Root {
 		return nil
 	}
-	if b, ok := a.Ws.TreeSpans[f[0]]; ok && b.Y >= box.Y-0.5 {
+	if b, ok := wsOf(a).treeSpans[f[0]]; ok && b.Y >= box.Y-0.5 {
 		return nil // 仓库行还没滚上去：一层都不钉
 	}
 	// slots 是停稳的栈里每层的 y：仓库在 0，最近的两级目录在仓库底下两格，再往外的接着往上排（被仓库那层盖着）
@@ -1077,7 +1080,7 @@ func stickyFull(a *app.App, rows []app.TreeRow, box wui.Rect, first, last int) [
 	to, t := f, float32(0)
 	if r := firstBelow(a, first, last, box.Y+L); r >= 0 && r != p {
 		to = ctx(r, L)
-		t = min(max((box.Y+L-a.Ws.TreeSpans[r].Y)/(rowH-0.5), 0), 1)
+		t = min(max((box.Y+L-wsOf(a).treeSpans[r].Y)/(rowH-0.5), 0), 1)
 	}
 	common := 0
 	for common < len(f) && common < len(to) && f[common] == to[common] {
@@ -1136,9 +1139,9 @@ func stickyTarget(a *app.App, rows []app.TreeRow, l stickyLayer) int {
 	for i > 0 && above < l.y-0.5 {
 		i--
 		if rows[i].Root {
-			above += a.Ws.TreeRootH
+			above += wsOf(a).treeRootH
 		} else {
-			above += max(a.Ws.TreeRowH, 1)
+			above += max(wsOf(a).treeRowH, 1)
 		}
 	}
 	return i
@@ -1258,7 +1261,7 @@ func treePress(a *app.App, i int, tr app.TreeRow, indent float32) func(ev wui.In
 			return true
 		case wui.InputPointerMove:
 			if ev.Button == 0 {
-				if b, ok := a.Ws.TreeSpans[i]; ok { // ev 是相对这一行的；元素本身在事件里不能用
+				if b, ok := wsOf(a).treeSpans[i]; ok { // ev 是相对这一行的；元素本身在事件里不能用
 					a.DragTreePress(treeRowAtY(a, b.Y+ev.Y))
 				}
 			}
@@ -1273,7 +1276,7 @@ func treePress(a *app.App, i int, tr app.TreeRow, indent float32) func(ev wui.In
 
 // treeRowAtY 是上一帧画在窗口纵坐标 y 处的那一行（TreeSpans 记的），没有时 -1。
 func treeRowAtY(a *app.App, y float32) int {
-	for i, r := range a.Ws.TreeSpans {
+	for i, r := range wsOf(a).treeSpans {
 		if y >= r.Y && y < r.Y+r.H {
 			return i
 		}

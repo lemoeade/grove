@@ -181,7 +181,7 @@ func TestFolderTint(t *testing.T) {
 			if row.Repo != r || row.Root || row.Path != dir {
 				continue
 			}
-			sp, ok := a.Ws.TreeSpans[i]
+			sp, ok := wsOf(a).treeSpans[i]
 			if !ok {
 				t.Fatalf("%s 那行没画出来", dir)
 			}

@@ -346,7 +346,7 @@ func (a *App) OnChangeSelected(pin bool) {
 	a.Ws.gitAfter = gitAfter{} // 用户自己挪了选中
 	sel := a.Ws.GitSel
 	if sel >= 0 && sel < len(rows) && !canStop(rows[sel].Kind) {
-		if a.Ws.GitHover == sel {
+		if a.Ws.gitHover == sel {
 			a.syncChangeSel()
 			return
 		}
@@ -372,7 +372,7 @@ func (a *App) OnChangeSelected(pin bool) {
 		a.Ws.gitStash, a.Ws.gitStashDoc = cr.Stash.Hash, a.CurrentDoc()
 		a.clearRefHistories(nil)
 		a.UseRepo(cr.Repo)
-		if pin && a.Ws.GitHover != sel { // 回车；鼠标的单击、双击是那一行自己的
+		if pin && a.Ws.gitHover != sel { // 回车；鼠标的单击、双击是那一行自己的
 			a.ToggleStash(cr.Repo, cr.Stash)
 		}
 		return
@@ -380,7 +380,7 @@ func (a *App) OnChangeSelected(pin bool) {
 	if cr.Kind == RowWorktree { // 选中就展开（同时只展开一个）；回车展开 / 收起，双击在工作区中打开（那一行自己管）
 		a.Ws.gitWt, a.Ws.gitWtDoc = cr.Wt.Path, a.CurrentDoc()
 		if pin {
-			if a.Ws.GitHover != sel {
+			if a.Ws.gitHover != sel {
 				a.ToggleWorktree(cr.Repo, cr.Wt)
 			}
 			return
@@ -406,7 +406,7 @@ func (a *App) OnChangeSelected(pin bool) {
 	a.UseRepo(cr.Repo)
 	if cr.Change.Dir { // 未跟踪目录：选中停在上面，不开 Diff（点它展开 / 收起由那一行自己管），回车展开 / 收起
 		a.Ws.gitDir, a.Ws.gitDirDoc = cr.Key(), a.CurrentDoc()
-		if pin && a.Ws.GitHover != sel {
+		if pin && a.Ws.gitHover != sel {
 			a.ToggleUntrackedDir(cr.Repo, cr.Change.Path)
 		}
 		return

@@ -40,8 +40,8 @@ func (a *App) shownDocs() []shownDoc {
 func (a *App) BeginFrame() {
 	a.SyncMenu()
 	a.AutoSaveTick()
-	a.Ws.TreeFocused = false // 文件树画出来时再写
-	a.Ws.TermFocused = false // 终端那一格画出来时再写（底栏和编辑器区的）
+	a.Ws.treeFocused = false // 文件树画出来时再写
+	a.Ws.termFocused = false // 终端那一格画出来时再写（底栏和编辑器区的）
 	shown := a.shownDocs()
 	for _, s := range shown {
 		a.docFrame(s.d, s.focused)
@@ -113,3 +113,30 @@ func (a *App) RevealDoc(d *docs.Doc) {
 	}
 	a.Reveal(r, d.Rel)
 }
+
+// 界面每帧报回来的这一帧的情形（指针在哪行、键盘在不在文件树、有没有行在拖）：应用据此分点击和按键、
+// 决定 ⌘N 建在哪、拖的时候树不跟着当前文件动。BeginFrame 清掉要每帧重报的那些。
+
+// HoverGitRow 报 Git 栏指针所在的行（-1 为不在哪行上）。
+func (a *App) HoverGitRow(i int) { a.Ws.gitHover = i }
+
+// HoverFileRow 报文件树指针所在的行（-1 为不在哪行上）。
+func (a *App) HoverFileRow(i int) { a.Ws.fileHover = i }
+
+// FileHovered 是文件树指针所在的行（HoverFileRow 报的），-1 为不在哪行上。
+func (a *App) FileHovered() int { return a.Ws.fileHover }
+
+// NoteTreeFocus 报这一帧文件树有没有键盘。
+func (a *App) NoteTreeFocus(on bool) { a.Ws.treeFocused = on }
+
+// TreeHasFocus 是这一帧文件树有键盘。
+func (a *App) TreeHasFocus() bool { return a.Ws.treeFocused }
+
+// NoteTreeDrag 报这一帧文件树里有没有行在拖。
+func (a *App) NoteTreeDrag(on bool) { a.Ws.treeDragging = on }
+
+// TreeDragged 是文件树里有行在拖（这一帧到目前为止、或上一帧报的）。
+func (a *App) TreeDragged() bool { return a.Ws.treeDragging }
+
+// TermHasFocus 是这一帧键盘在终端里（底栏或编辑器区）。
+func (a *App) TermHasFocus() bool { return a.Ws.termFocused }

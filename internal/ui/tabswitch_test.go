@@ -24,7 +24,6 @@ func TestEditorTabSwitch(t *testing.T) {
 	if len(a.Ws.Docs) != 3 || a.Ws.DocSel != 2 {
 		t.Fatalf("开了 %d 个标签、当前第 %d 个，应为 3 个、第 2 个", len(a.Ws.Docs), a.Ws.DocSel)
 	}
-	a.Ws.TermFocused = false
 	tt.Frame()
 	press := func(mods wui.Modifiers, key wui.Key, want int, what string) {
 		t.Helper()

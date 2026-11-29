@@ -98,7 +98,7 @@ func TestDropOnTermIdle(t *testing.T) {
 	a.DropOnTerm(r, p, transfer.Drop{Data: transfer.TextData("echo hi")})
 	p.Exited = true
 	a.DropOnTerm(r, p, transfer.Drop{Data: transfer.TextData("echo hi")})
-	if a.WantsFocus(FocusTerminal) || a.Ws.TermFocused || a.CurrentDoc() != nil {
+	if a.WantsFocus(FocusTerminal) || a.Ws.termFocused || a.CurrentDoc() != nil {
 		t.Fatal("shell 没起来 / 退出了的格子不接文字")
 	}
 	// 退出了的格子：访达拖来的文件照窗口的规矩打开

@@ -151,7 +151,7 @@ func TestZoomKeys(t *testing.T) {
 	key(wui.Cmd, wui.KeyEqual, 110)
 	key(wui.Cmd|wui.Shift, wui.KeyEqual, 125)
 	key(wui.Cmd, wui.KeyMinus, 110)
-	if !a.Ws.TermFocused {
+	if !a.TermHasFocus() {
 		t.Fatal("缩放把键盘从终端拿走了")
 	}
 	typeLine(t, tt, p, "echo zoom-$((5*5))", "zoom-25")

@@ -149,7 +149,7 @@ func treeDropOn(a *app.App, box wui.Element, g *app.Group) bool {
 	}
 	v, ok := wui.DragOver[app.TreeDrag](box)
 	if ok && !v.HasFiles() {
-		a.Ws.TreeDropNone = true
+		wsOf(a).treeDropNone = true
 	}
 	return ok && v.HasFiles()
 }

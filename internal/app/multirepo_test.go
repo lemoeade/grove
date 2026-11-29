@@ -90,7 +90,7 @@ func TestGitRowsAllRepos(t *testing.T) {
 	// 键盘从 notes.md 往下：跳过段头、提交框、分组标题，落到 beta.go，当前仓库切到 beta
 	notes := rowIndex(t, rows, "notes.md")
 	pickGit(a, notes)
-	a.Ws.gitPrev, a.Ws.GitHover = notes, -1
+	a.Ws.gitPrev, a.Ws.gitHover = notes, -1
 	a.OnChangeSelected(false)
 	pickGit(a, notes+1) // beta 的段头
 	a.OnChangeSelected(false)
@@ -113,7 +113,7 @@ func TestGitRowsAllRepos(t *testing.T) {
 		t.Fatalf("alpha.txt 上面应是分组标题: %s", rowsSummary(rows))
 	}
 	pickGit(a, g)
-	a.Ws.GitHover = g
+	a.Ws.gitHover = g
 	a.OnChangeSelected(false)
 	if a.Ws.GitSel != notes || len(a.Ws.Docs) != docs {
 		t.Errorf("点分组标题后 sel=%d（应退回 %d）", a.Ws.GitSel, notes)

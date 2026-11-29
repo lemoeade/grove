@@ -57,7 +57,7 @@ func TestStashExpand(t *testing.T) {
 
 	// 键盘走上来：只停住、不展开
 	pickGit(a, i)
-	a.Ws.GitHover = -1
+	a.Ws.gitHover = -1
 	a.OnChangeSelected(false)
 	if len(r.StashOpen) != 0 || a.Ws.GitSel != i {
 		t.Fatalf("键盘走到贮藏上不该展开: open %v sel %d", r.StashOpen, a.Ws.GitSel)
@@ -92,7 +92,7 @@ func TestStashExpand(t *testing.T) {
 
 	// 单击贮藏里的文件：预览 Diff（InCommit，和贮藏时的 HEAD 比），选中跟着它
 	pickGit(a, i+2)
-	a.Ws.GitHover = i + 2
+	a.Ws.gitHover = i + 2
 	a.OnChangeSelected(false)
 	d := a.CurrentDoc()
 	if d == nil || d.Kind != docs.Diff || d.Change.Kind != git.InCommit || d.Change.Path != "new.txt" || d.Pinned {
@@ -501,7 +501,7 @@ func TestRefHistoryTag(t *testing.T) {
 	}
 
 	pickGit(a, gitRow(a, func(cr ChangeRow) bool { return cr.Kind == RowChange }))
-	a.Ws.GitHover = -1
+	a.Ws.gitHover = -1
 	a.OnChangeSelected(false)
 	if h.RefKind != RefTag {
 		t.Errorf("点一项改动不该回到自己的历史：%v", h.RefKind)

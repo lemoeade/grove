@@ -151,7 +151,7 @@ func TestFileOpTarget(t *testing.T) {
 		t.Fatalf("当前标签的目录：%q", dir)
 	}
 	a.Reveal(r, "src")
-	a.Ws.TreeFocused = true
+	a.Ws.treeFocused = true
 	if _, dir := a.FileOpTarget(); dir != "src/x" {
 		t.Fatalf("树里选中的合并行 src / x（键盘按最深那段）：%q", dir)
 	}
@@ -165,7 +165,7 @@ func TestFileOpTarget(t *testing.T) {
 	if _, dir := a.FileOpTarget(); dir != "" {
 		t.Fatalf("树里选中的顶层文件：%q", dir)
 	}
-	a.Ws.TreeFocused = false
+	a.Ws.treeFocused = false
 	if _, dir := a.FileOpTarget(); dir != "src/x" {
 		t.Fatalf("树没焦点时用当前标签：%q", dir)
 	}

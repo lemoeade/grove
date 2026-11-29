@@ -43,7 +43,7 @@ func TestTreeRowTip(t *testing.T) {
 	box := func(path string) wui.Rect {
 		t.Helper()
 		key := rowOf(path).Key()
-		for i, b := range a.Ws.TreeSpans {
+		for i, b := range wsOf(a).treeSpans {
 			if row, ok := a.TreeRowAt(i); ok && row.Key() == key {
 				return b
 			}

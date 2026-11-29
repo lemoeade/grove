@@ -45,7 +45,7 @@ func TestTreeStickyShadow(t *testing.T) {
 	for range 4 {
 		tt.Frame()
 	}
-	if b, ok := a.Ws.TreeSpans[target]; ok { // 再滚半行：栈底下那行被顶住一半
+	if b, ok := wsOf(a).treeSpans[target]; ok { // 再滚半行：栈底下那行被顶住一半
 		tt.Wheel(b.X+b.W/2, b.Y+b.H/2, 0, b.H/2)
 	}
 	tt.Move(1000, 400) // 指针挪开：底下那行悬停的底会盖过阴影

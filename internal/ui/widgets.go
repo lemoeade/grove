@@ -595,7 +595,7 @@ func sideWheel(a *app.App, c *wui.Context, st *wui.ListState, ev wui.InputEvent)
 		return false
 	}
 	s := sideScroll(a, st)
-	rowH := a.Ws.TreeRowH
+	rowH := wsOf(a).treeRowH
 	if rowH <= 0 {
 		rowH = treeRowH()
 	}

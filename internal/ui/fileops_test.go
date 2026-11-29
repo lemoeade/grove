@@ -88,7 +88,7 @@ func TestTreeFileOps(t *testing.T) {
 	}
 	wait("树里选中 v.txt、焦点回到树", func() bool {
 		row, ok := a.TreeRowAt(a.Ws.FileSel)
-		return ok && row.Path == "v.txt" && a.Ws.TreeFocused
+		return ok && row.Path == "v.txt" && a.TreeHasFocus()
 	})
 
 	// ⌘⌫：先确认，点了"移到废纸篓"才挪

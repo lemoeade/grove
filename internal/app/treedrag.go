@@ -283,8 +283,7 @@ func (a *App) DwellTree(row TreeRow, now time.Time) time.Duration {
 	return max(left, 0)
 }
 
-// EndTreeDrop 在文件树的行都画完之后：停够了的那行展开（返回 true：要再画一帧）；这一帧没停在哪一行上就忘掉停在哪儿；
-// 松手会不会复制、是不是放不下留给下一帧画光标。
+// EndTreeDrop 在文件树的行都画完之后：停够了的那行展开（返回 true：要再画一帧）；这一帧没停在哪一行上就忘掉停在哪儿。
 func (a *App) EndTreeDrop() bool {
 	w := &a.Ws.dwell
 	opened := w.seen && w.due
@@ -302,8 +301,6 @@ func (a *App) EndTreeDrop() bool {
 		w.repo.Files.SetOpen(w.path, true)
 	}
 	w.seen, w.due = false, false
-	a.Ws.TreeCopying, a.Ws.TreeDropCopy = a.Ws.TreeDropCopy, false
-	a.Ws.TreeNoDrop, a.Ws.TreeDropNone = a.Ws.TreeDropNone, false
 	return opened
 }
 
@@ -568,7 +565,7 @@ func (a *App) ReleaseTreePress() {
 		return
 	}
 	tc.eat = row.Key()
-	a.Ws.FileHover = a.Ws.FileSel // 松开时指针在它上面（ClickTreeRow 拿这个分点击和按键）
+	a.Ws.fileHover = a.Ws.FileSel // 松开时指针在它上面（ClickTreeRow 拿这个分点击和按键）
 	a.ClickTreeRow(false, tc.pressAlt)
 }
 

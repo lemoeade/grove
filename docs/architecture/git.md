@@ -97,7 +97,7 @@ separate set of git calls.
 
 #### Selection, multi-select and inline buttons
 
-A row's identity is `ChangeRow.Key()` (repository + row kind + change kind + path). Selection `GitSel`, hover `GitHover`
+A row's identity is `ChangeRow.Key()` (repository + row kind + change kind + path). Selection `GitSel`, hover (`HoverGitRow`)
 and multi-selection `GitChosen` are all recorded by key, so after a refresh moves rows around, the selection still points at the same item.
 
 - Multi-select operations (`StageChanges` / `UnstageChanges` / `DiscardChanges` / `OpenDiffs`) are first grouped by

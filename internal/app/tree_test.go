@@ -53,7 +53,7 @@ func TestFollowCurrent(t *testing.T) {
 
 	// 文件树自己打开的：光标已经在那行，不再动
 	i := slices.IndexFunc(a.TreeRows(), func(row TreeRow) bool { return row.Repo == r && row.Path == "u.txt" })
-	a.Ws.FileSel, a.Ws.FileHover = i, i
+	a.Ws.FileSel, a.Ws.fileHover = i, i
 	a.chooseOnly(i)
 	a.ClickTreeRow(false, false)
 	if d := a.CurrentDoc(); d == nil || d.Rel != "u.txt" {
@@ -102,11 +102,11 @@ func TestFollowCurrent(t *testing.T) {
 		t.Fatal("关了跟随还在跟")
 	}
 	a.W.Shared.Settings.TreeNoFollow = false
-	a.Ws.TreeDragging = true
+	a.Ws.treeDragging = true
 	if frame() {
 		t.Fatal("拖的时候不该跟")
 	}
-	a.Ws.TreeDragging = false
+	a.Ws.treeDragging = false
 	if !frame() {
 		t.Fatal("打开跟随、不拖了，应该跟上当前标签")
 	}
@@ -168,7 +168,7 @@ func TestCompactTree(t *testing.T) {
 	}
 	// 点这一行：收起只收最深那段
 	i := slices.IndexFunc(a.TreeRows(), func(row TreeRow) bool { return row.Path == "internal/ui" })
-	a.Ws.FileSel, a.Ws.FileHover = i, i
+	a.Ws.FileSel, a.Ws.fileHover = i, i
 	a.chooseOnly(i)
 	a.ClickTreeRow(false, false)
 	if !r.Files.Open["internal"] || r.Files.Open["internal/ui"] {

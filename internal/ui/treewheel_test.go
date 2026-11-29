@@ -39,7 +39,7 @@ func TestTreeWheel(t *testing.T) {
 	if s.S.MaxY <= 0 {
 		t.Fatal("文件树滚不动")
 	}
-	rowH := a.Ws.TreeRowH
+	rowH := wsOf(a).treeRowH
 	lb, ok := tt.Find("f010.go")
 	if !ok {
 		t.Fatalf("找不到 f010.go：%q", tt.Texts())
@@ -91,7 +91,7 @@ func TestTreeWheel(t *testing.T) {
 	for range 10 {
 		tt.Advance(tick)
 		rows := a.TreeRows()
-		for i, b := range a.Ws.TreeSpans {
+		for i, b := range wsOf(a).treeSpans {
 			if rows[i].Root || i%7 != 0 || b.Y < lb.Y+4*rowH {
 				continue
 			}
@@ -200,8 +200,8 @@ func TestTreeWheelLeavesEnd(t *testing.T) {
 		tt.Advance(first)
 		tt.Frame()
 		tt.Advance(time.Second)
-		if got := end - s.S.Y; abs32(got-a.Ws.TreeRowH) > 1 {
-			t.Errorf("第一帧隔 %v：到底后往上一格走了 %.2f，要一行 %.0f", first, got, a.Ws.TreeRowH)
+		if got := end - s.S.Y; abs32(got-wsOf(a).treeRowH) > 1 {
+			t.Errorf("第一帧隔 %v：到底后往上一格走了 %.2f，要一行 %.0f", first, got, wsOf(a).treeRowH)
 		}
 	}
 }
@@ -224,11 +224,11 @@ func TestTreeWheelFullRowWhileMeasuring(t *testing.T) {
 			tt.Advance(tick)
 		}
 		// 量到仓库行时偏移还会修正几 DIP，看的是没有哪格只走了一点点
-		if got := before - s.S.Y; got < a.Ws.TreeRowH/2 {
+		if got := before - s.S.Y; got < wsOf(a).treeRowH/2 {
 			t.Fatalf("第 %d 格只走了 %.2f（%.1f -> %.1f）", i, got, before, s.S.Y)
 		}
 	}
-	if s.S.Y >= start-90*a.Ws.TreeRowH {
+	if s.S.Y >= start-90*wsOf(a).treeRowH {
 		t.Fatalf("100 格只走了 %.1f", start-s.S.Y)
 	}
 }

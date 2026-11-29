@@ -44,7 +44,7 @@ func openEditors(a *app.App, c *wui.Context, tools bool) {
 	if !open || len(rows) == 0 {
 		return
 	}
-	rowH := a.Ws.TreeRowH // 和文件树的行一样高（树还没画过的第一帧用估计的）
+	rowH := wsOf(a).treeRowH // 和文件树的行一样高（树还没画过的第一帧用估计的）
 	if rowH <= 0 {
 		rowH = treeRowH()
 	}

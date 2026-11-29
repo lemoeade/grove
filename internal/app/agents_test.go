@@ -61,7 +61,7 @@ func TestWtAgent(t *testing.T) {
 	}
 	fakeTerm(t, a, r, p1, 900001)
 	fakeTerm(t, a, r, p2, 900002)
-	a.Ws.TermFocused = true // 键盘在第二个标签（p2）
+	a.Ws.termFocused = true // 键盘在第二个标签（p2）
 
 	feed := func(p *TermPane, s string) {
 		p.Term.Feed([]byte(s))
@@ -145,7 +145,7 @@ func TestWtAgent(t *testing.T) {
 	if s := a.WtAgent(r, b); s.State != AgentRunning || s.Pane != p2 {
 		t.Fatalf("运行中该压过空闲：%+v", s)
 	}
-	a.Ws.TermFocused = false
+	a.Ws.termFocused = false
 	feed(p1, "\a")
 	if s := a.WtAgent(r, b); s.State != AgentWaiting || s.Pane != p1 {
 		t.Fatalf("等你该压过运行中：%+v", s)

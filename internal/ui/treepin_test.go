@@ -116,7 +116,7 @@ func TestStickyYieldsToArrowUp(t *testing.T) {
 		}
 		sel = u.a.Ws.FileSel
 		pin, pinned := u.tt.Find(bigPin)
-		if r := u.a.Ws.TreeSpans[sel]; pinned && r.Y < pin.Y+pin.H-0.5 {
+		if r := wsOf(u.a).treeSpans[sel]; pinned && r.Y < pin.Y+pin.H-0.5 {
 			t.Fatalf("光标那行（第 %d 行，%v）被钉着的仓库行（%v）盖住了", sel, r, pin)
 		}
 	}
@@ -128,14 +128,14 @@ func TestStickyWithoutRootRowDrawn(t *testing.T) {
 	a := u.a
 	a.ShowSidebar(workspace.ModeGit)
 	u.frames(3)
-	a.Ws.TreeRootH = 0
+	wsOf(a).treeRootH = 0
 	a.Reveal(a.Ws.Repos[0], "f80.txt")
 	a.ShowSidebar(workspace.ModeFiles)
 	u.frames(6)
 	if _, ok := u.tt.Find(bigPin); !ok {
 		t.Fatal("仓库行没画过时应该也钉着")
 	}
-	if a.Ws.TreeRootH == treeRowH() {
-		t.Fatalf("仓库行的高还是估计的 %v", a.Ws.TreeRootH)
+	if wsOf(a).treeRootH == treeRowH() {
+		t.Fatalf("仓库行的高还是估计的 %v", wsOf(a).treeRootH)
 	}
 }

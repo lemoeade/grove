@@ -82,7 +82,7 @@ func (e *TreeEdit) Stem() int {
 // 仓库行是仓库根；见 PasteDir），否则是当前标签的文件所在的目录，再不然是当前仓库的根。不往指向目录的链接里放
 // （files.Tree.OutsideLinks）。
 func (a *App) FileOpTarget() (*Repo, string) {
-	if a.Ws.TreeFocused {
+	if a.Ws.treeFocused {
 		if row, ok := a.TreeRowAt(a.Ws.FileSel); ok && row.Note == "" && !row.Edit {
 			return row.Repo, PasteDir(row)
 		}

@@ -78,7 +78,7 @@ func (a *App) isAgent(job string) bool { return matchAgent(a.agentNames(), job) 
 
 // paneLooked 是用户正看着这一格：键盘在它上面。
 func (a *App) paneLooked(p *TermPane) bool {
-	if !a.Ws.TermFocused {
+	if !a.Ws.termFocused {
 		return false
 	}
 	_, _, cur := a.ActivePane()

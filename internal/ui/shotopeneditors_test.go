@@ -48,7 +48,7 @@ func TestScreenshotOpenEditors(t *testing.T) {
 	mustClick(t, tt, "编辑 cart.go")
 	uitest.Select(cart, 0, 0)
 	tt.Type("// TODO 优惠券\n")
-	wait("文件树", func() bool { tt.Frame(); return a.Ws.TreeRowH > 0 && cart.Modified() })
+	wait("文件树", func() bool { tt.Frame(); return wsOf(a).treeRowH > 0 && cart.Modified() })
 	if h, ok := tt.Find("打开的编辑器"); ok { // 鼠标在侧栏上：头上的全部保存、关闭全部露出来
 		tt.Move(h.X+h.W+40, h.Y+h.H/2)
 	}

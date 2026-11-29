@@ -230,7 +230,7 @@ func (a *App) TermRepo() *Repo {
 // ActivePane 是当前仓库（TermRepo）当前终端标签里有键盘的那一格；没有为 nil。
 // 键盘在编辑器区的终端里时（TermFocused）是那个标签的：终端的快捷键、菜单都对它。
 func (a *App) ActivePane() (*Repo, *TermTab, *TermPane) {
-	if t, er := a.Ws.edTab, a.Ws.edRepo; a.Ws.TermFocused && t != nil && er != nil && slices.Contains(er.EdTerms, t) {
+	if t, er := a.Ws.edTab, a.Ws.edRepo; a.Ws.termFocused && t != nil && er != nil && slices.Contains(er.EdTerms, t) {
 		return er, t, t.Current()
 	}
 	r := a.TermRepo()
@@ -473,7 +473,7 @@ func (a *App) termKey(r *Repo, p *TermPane, mods ui.Modifiers, key ui.Key) bool 
 		if c.Context == Terminal && c.Mods == mods && c.Key == key && c.Run != nil {
 			a.W.Update(func() { // 放到下一帧前跑：改了底栏要重画
 				a.focusPane(r, p)
-				a.Ws.TermFocused = true
+				a.Ws.termFocused = true
 				c.Run(a)
 			})
 			return true
@@ -497,7 +497,7 @@ func (a *App) termZoomKeyFor(mods ui.Modifiers, key ui.Key) func() {
 
 // FocusPane 在界面上记下键盘在哪一格（终端视图有焦点的那一帧）：它所在的标签当前、这一格是标签里有键盘的。
 func (a *App) FocusPane(r *Repo, p *TermPane) {
-	a.Ws.TermFocused = true
+	a.Ws.termFocused = true
 	a.focusPane(r, p)
 	p.seen()
 }

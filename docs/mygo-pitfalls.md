@@ -123,7 +123,7 @@ Add new problems to the matching section. If a similar entry already exists, upd
     The list's own Return submit is `Shortcut(0, KeyEnter)`, which matches modifiers exactly, so ⌥Return isn't treated as a plain Return; it needs its own `FileList.OnShortcut(c, wui.Alt, wui.KeyEnter, …)`.
   - The title row of a compare section (`compareRow` in `ui/history.go`) toggles expansion with its own `Clicked()`. Both a double click and Return make the list report `Submitted`, and the first click of a double click has already toggled once,
     so on `Submitted` it doesn't toggle again when the mouse is over the title (`compareRow` returns `Hovered()`); the cost is that Return doesn't toggle while the mouse rests on the title.
-- To tell a mouse click from keyboard selection: record the row's `Hovered()`; on `Changed()`, `hover == sel` means it was a mouse click. The Git sidebar resets `a.GitHover` to -1 every frame before drawing rows.
+- To tell a mouse click from keyboard selection: record the row's `Hovered()`; on `Changed()`, `hover == sel` means it was a mouse click. The Git sidebar reports `a.HoverGitRow(-1)` every frame before drawing rows.
 - `ListState.Header` rows stick to the top and are never selected by clicks or arrow keys; give them a background yourself (otherwise rows below show through while scrolling).
   `ListState.ScrollTo(row, wui.Start)` only scrolls at the next layout. With `Key` set, the selection follows the key when row indices change.
 - When mygo counts a double click on an already selected row itself, the second press reports `DoubleClicked()` and the release reports `Clicked()` again. `ApplyTreeClick` records the double-clicked row and time (`dbl` / `dblAt`)
@@ -197,7 +197,7 @@ Add new problems to the matching section. If a similar entry already exists, upd
 - In a real window ⌘C / ⌘V / ⌘A never reach `OnShortcut`: the menu bar's Edit menu takes these keys and sends them as `InputCommand` (`copy` / `paste` / `selectAll`) to the focused element's `HandleInput`.
   - The file tree handles them with `HandleInput(treeCommands(a))` (returning false for anything else). Edit menu items are only enabled when the focused element can perform them; what `HandleInput` doesn't take is sent on to shortcuts as a key press, so the two never both run.
   - `tt.Command("copy")` tests this path; `tt.Key(Cmd, KeyC)` tests `OnShortcut`, which only matters in tests.
-  - Keys that have a menu bar item (⌘D is the terminal's "Split Right") are received by the menu and dispatched by `RunKey`; `RunKey` also considers commands with `Context: FileTree` and a `Run` (when `a.TreeFocused`).
+  - Keys that have a menu bar item (⌘D is the terminal's "Split Right") are received by the menu and dispatched by `RunKey`; `RunKey` also considers commands with `Context: FileTree` and a `Run` (when `a.TreeHasFocus()`).
 - An ⌥ shortcut in the editor may type an extra character. mygo's `keyDown:` sends KeyPressed first, and as long as the keyboard is in text input and neither ⌘ nor ⌃ is held, it goes on to interpretKeyEvents no matter who handled the key,
   so the character ⌥ produces (⇧⌥F is "Ï") then arrives in the editor as InputText; keys registered on the window (`OnShortcut`) additionally keep the editor's OnInput from even seeing the KeyDown.
   So for ⌥-only keys in the editor, the command is marked `Local` (not registered on the window), and the editor's OnInput (`ui.docKeys`) takes the KeyDown and swallows the InputText that immediately follows.
@@ -329,7 +329,7 @@ Add new problems to the matching section. If a similar entry already exists, upd
   - New per-window fields go into `Window`; fields in `Workspace` start fresh. A timer or callback that holds a pointer into the old `Workspace` (a `debounce`) keeps seeing the old one,
     so stop it in `Close`; one that reads through `a` sees the new one, so it needs a liveness check: capture `ws := wsScope(a)` and check `ws.Alive()` (the old `Workspace`'s ctx is cancelled in `Close`), plus `Doc.Gen.Is(gen)` for a document.
 - Always save through `a.store()` (the registry's `Store`), never `workspace.SaveState` directly, or you overwrite other windows' sessions.
-- Don't keep UI state in package-level variables: several windows draw on the main thread, so package-level variables get changed by each in turn (e.g. with one window full screen and one not, a log line every frame). Put it on the window (`a.W.LastBar`; state only `ui` reads goes in `ui.winState`, reached with `winOf(a)`), or on the tab's view state when it belongs to one tab (`docs.ImgView.Drag`);
+- Don't keep UI state in package-level variables: several windows draw on the main thread, so package-level variables get changed by each in turn (e.g. with one window full screen and one not, a log line every frame). Put it on the window (state only `ui` reads goes in `ui.winState`, reached with `winOf(a)`, e.g. `lastBar`; the part tied to the current workspace through `wsOf(a)`), or on the tab's view state when it belongs to one tab (`docs.ImgView.Drag`);
   only process-wide things (settings, language, theme) are global.
 - The loop that draws the tab strip may see things that modify the slice, such as `Drop` or the context menu's "Close": iterate over `slices.Clone(a.Ws.Docs)` / `slices.Clone(a.TermTabs(r))`,
   not `range` over the original slice (modifying while iterating shifts items and duplicates Keys).
@@ -583,7 +583,7 @@ Finding elements:
   result rows carry the path in their Label ("Result file demo/docs/b.md"), and `HasText` would match those.
 - Once a `Text` has a `.Label`, `Find` / `Texts` see the Label, not the displayed text. To find by displayed text, don't give the text a Label.
 - For rows with a Label (tree rows, history rows), `Find` returns the whole row's rectangle (tree rows start at x=4), not the span of the name. To measure positions, pin X with text that appears only once (a short hash); `Find(title).Y` is the row's top;
-  to measure names and icons, scan pixels with `inkRuns`. `Find` rectangles are in DIPs; `Image()` pixels must be multiplied by the `SetScale` factor. `TreeSpans` holds the previous frame's positions, so after changing scroll / rows, `Frame()` a few more times before checking the sticky stack.
+  to measure names and icons, scan pixels with `inkRuns`. `Find` rectangles are in DIPs; `Image()` pixels must be multiplied by the `SetScale` factor. `wsOf(a).treeSpans` holds the previous frame's positions, so after changing scroll / rows, `Frame()` a few more times before checking the sticky stack.
 - `wui.Toggle` (the pill switch) is a toggle button in the accessibility tree (`roleToggleButton` 31, pressed = on), not a Switch (6): when searching `accessTree` for switches by role, use 31.
 - `TestAccessLabels` reads unexported Tester fields via reflect, which is why mygo is pinned. When upgrading mygo, `TestAccessProbe` fails first; update the field names according to its error.
 

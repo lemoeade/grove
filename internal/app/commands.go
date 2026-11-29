@@ -744,7 +744,7 @@ func (a *App) run(c *Command) {
 
 // CanRun 是命令现在能不能用：上下文对、Enabled 为真。
 func (a *App) CanRun(c *Command) bool {
-	if c.Context == DiffTab && !onDiffTab(a) || c.Context == Terminal && !a.Ws.TermFocused || c.Context == FileTree && !a.Ws.TreeFocused {
+	if c.Context == DiffTab && !onDiffTab(a) || c.Context == Terminal && !a.Ws.termFocused || c.Context == FileTree && !a.Ws.treeFocused {
 		return false
 	}
 	return (c.Enabled == nil || c.Enabled(a)) && a.WhyNot(c) == ""

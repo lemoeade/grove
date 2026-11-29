@@ -42,8 +42,8 @@ Dependencies point left to right, with no cycles (Go wouldn't allow them anyway)
   - Shortcut labels (`⇧⌘P`, `Cmd+Shift+P`) come from the leaf package `internal/keys`, shared by `app`'s command registry and
     `uikit`'s menus.
   - Still in `app`: the drop-target geometry for dragging tabs between editor groups (`DropSide` / `DropRect` in `groups.go`);
-    - the "this frame / last frame" fields on `App` that `ui` writes back every frame (`GitHover`, `TreeSpans`, `TreeDragging`,
-      `TermFocused`, ...).
+    - what `ui` reports about the frame being drawn goes through methods (`HoverGitRow`, `NoteTreeFocus`, `NoteTreeDrag`, ...;
+      see [app.md](architecture/app.md#frame-phases)), and what only `ui` reads about the previous frame stays in `ui`.
   - That is why `app` also imports mygo's `ui` and `editor`, for types such as key codes, `ListState` and `Rect`.
 
 ### Logic packages and widget packages

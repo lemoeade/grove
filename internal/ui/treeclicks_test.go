@@ -150,12 +150,12 @@ func TestTreeClicks(t *testing.T) {
 
 	// 箭头只展开 / 收起：选中不动、键盘不走
 	k.click(0, "b.txt")
-	if !a.Ws.TreeFocused {
+	if !a.TreeHasFocus() {
 		t.Fatal("点了文件树的行，键盘应该在树上")
 	}
 	k.click(0, "展开 docs")
-	if !r.Files.Open["docs"] || k.sel() != "b.txt" || a.Ws.FileChosen.Len() != 1 || !a.Ws.TreeFocused {
-		t.Fatalf("点箭头：展开 %v，选中 %s / %d 项，键盘在树上 %v", r.Files.Open["docs"], k.sel(), a.Ws.FileChosen.Len(), a.Ws.TreeFocused)
+	if !r.Files.Open["docs"] || k.sel() != "b.txt" || a.Ws.FileChosen.Len() != 1 || !a.TreeHasFocus() {
+		t.Fatalf("点箭头：展开 %v，选中 %s / %d 项，键盘在树上 %v", r.Files.Open["docs"], k.sel(), a.Ws.FileChosen.Len(), a.TreeHasFocus())
 	}
 
 	// 再点选中着的文件：标签关掉了也重新预览出来；双击固定打开
@@ -174,8 +174,8 @@ func TestTreeClicks(t *testing.T) {
 	for range 3 {
 		tt.Frame()
 	}
-	if a.Ws.FileSel != -1 || a.Ws.FileChosen.Len() != 0 || !a.Ws.TreeFocused {
-		t.Fatalf("点空白处：光标 %d，选中 %d 项，键盘在树上 %v", a.Ws.FileSel, a.Ws.FileChosen.Len(), a.Ws.TreeFocused)
+	if a.Ws.FileSel != -1 || a.Ws.FileChosen.Len() != 0 || !a.TreeHasFocus() {
+		t.Fatalf("点空白处：光标 %d，选中 %d 项，键盘在树上 %v", a.Ws.FileSel, a.Ws.FileChosen.Len(), a.TreeHasFocus())
 	}
 	// 之后的 ⇧点只选那一行（列表的锚点还在 b.txt 上，不从它选起）
 	k.click(wui.Shift, "a.txt")
@@ -367,8 +367,8 @@ func TestTreeContextMenus(t *testing.T) {
 
 	// ⌘D：菜单栏里是终端的分屏，键盘在文件树上时 RunKey 落到创建副本
 	k.click(0, "o.txt")
-	if !a.Ws.TreeFocused || !a.RunKey(wui.Cmd, wui.KeyD) {
-		t.Fatalf("键盘在树上 %v，⌘D 没分派", a.Ws.TreeFocused)
+	if !a.TreeHasFocus() || !a.RunKey(wui.Cmd, wui.KeyD) {
+		t.Fatalf("键盘在树上 %v，⌘D 没分派", a.TreeHasFocus())
 	}
 	wait("o 副本.txt", func() bool { return uitest.Idle(ro)() && exists(filepath.Join(ro.Root, "o 副本.txt")) })
 
@@ -417,7 +417,7 @@ func TestTreeContextMenus(t *testing.T) {
 		k.click(0, "a.txt")
 		a.MoveTree(app.TreeDrag{Repo: rp, Paths: []string{"a.txt"}}, rp, "docs")
 		wait("移到 docs", func() bool {
-			return uitest.Idle(rp)() && exists(filepath.Join(rp.Root, "docs/a.txt")) && a.Ws.TreeFocused
+			return uitest.Idle(rp)() && exists(filepath.Join(rp.Root, "docs/a.txt")) && a.TreeHasFocus()
 		})
 		undo()
 		if done := "已撤销：移动 a.txt → docs"; !exists(filepath.Join(rp.Root, "a.txt")) || a.Ws.Toast != done && !tt.HasText(done) {

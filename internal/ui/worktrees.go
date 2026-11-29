@@ -80,7 +80,7 @@ func worktreeRow(a *app.App, row wui.ListRow, r *app.Repo, w app.Worktree, g *gi
 	ctxMenuRow(a, c, row, el, menuOwner{"worktree", r.Root + "\x00" + w.Path}, func(m menu) { worktreeMenu(a, m, r, w) })
 	hover := el.Hovered()
 	if hover {
-		a.Ws.GitHover = row.Index
+		a.HoverGitRow(row.Index)
 	}
 	switch {
 	case el.RowDoubleClicked(): // 单击由列表选中（OnChangeSelected，展开）

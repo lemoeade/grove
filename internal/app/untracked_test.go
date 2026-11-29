@@ -50,7 +50,7 @@ func TestUntrackedDirExpand(t *testing.T) {
 		t.Fatalf("收着的目录：%q（未跟踪 %d）", got, r.Status.Untracked)
 	}
 
-	a.Ws.GitHover = -1
+	a.Ws.gitHover = -1
 	pick("harness/")
 	a.OnChangeSelected(false)
 	if len(a.Ws.Docs) != 0 || r.DirOpen["harness/"] {

@@ -186,7 +186,7 @@ func TestTreeGroveMenuByKey(t *testing.T) {
 		a.RequestFocus(app.FocusFiles)
 		tt.Frame()
 		tt.Frame()
-		if !a.Ws.TreeFocused {
+		if !a.TreeHasFocus() {
 			t.Fatal("文件树该有键盘")
 		}
 		tt.Key(key.mods, key.key)
@@ -194,7 +194,7 @@ func TestTreeGroveMenuByKey(t *testing.T) {
 		if !wsOf(a).menu.IsOpen() || !menuOnRow(a, rowKey(t, k, "beta.go")) {
 			t.Fatalf("%v：该开 beta.go 的菜单：open=%v owner=%+v", key, wsOf(a).menu.IsOpen(), wsOf(a).menu.Owner)
 		}
-		row := a.Ws.TreeSpans[a.Ws.FileSel]
+		row := wsOf(a).treeSpans[a.Ws.FileSel]
 		ms := popMenus(t, tt)
 		if len(ms) != 1 {
 			t.Fatalf("开了 %d 层", len(ms))
@@ -212,7 +212,7 @@ func TestTreeGroveMenuByKey(t *testing.T) {
 		if wsOf(a).menu.IsOpen() {
 			t.Fatal("Esc 该关")
 		}
-		if !a.Ws.TreeFocused {
+		if !a.TreeHasFocus() {
 			t.Fatal("键盘开的菜单关了，键盘该回到文件树")
 		}
 	}
@@ -284,7 +284,7 @@ func TestTreeGroveMenuRightClickElsewhere(t *testing.T) {
 	}
 
 	// 右键行下面的空白处：空白处的菜单
-	last := a.Ws.TreeSpans[len(a.TreeRows())-1]
+	last := wsOf(a).treeSpans[len(a.TreeRows())-1]
 	p := popMenus(t, tt)[0].Panel
 	bx, by := float64(last.X+4), float64(last.Y+last.H+30) // 别落在开着的菜单上
 	if bx >= p.X && bx < p.X+p.W {                         // 菜单在行底下展开，盖住了左边：点它右边
@@ -349,7 +349,7 @@ func TestGroveMenuGivesFocusBack(t *testing.T) {
 		a.RequestFocus(app.FocusFiles)
 		tt.Frame()
 		tt.Frame()
-		if !a.Ws.TreeFocused {
+		if !a.TreeHasFocus() {
 			t.Fatal("文件树该有键盘")
 		}
 	}
@@ -360,8 +360,8 @@ func TestGroveMenuGivesFocusBack(t *testing.T) {
 		}
 		tt.Frame()
 		tt.Frame()
-		if !wsOf(a).menu.IsOpen() || a.Ws.TreeFocused {
-			t.Fatalf("菜单该开着、键盘在菜单上：open=%v tree=%v", wsOf(a).menu.IsOpen(), a.Ws.TreeFocused)
+		if !wsOf(a).menu.IsOpen() || a.TreeHasFocus() {
+			t.Fatalf("菜单该开着、键盘在菜单上：open=%v tree=%v", wsOf(a).menu.IsOpen(), a.TreeHasFocus())
 		}
 	}
 	back := func(how string) {
@@ -371,7 +371,7 @@ func TestGroveMenuGivesFocusBack(t *testing.T) {
 		if wsOf(a).menu.IsOpen() {
 			t.Fatalf("%s：菜单该关了", how)
 		}
-		if !a.Ws.TreeFocused {
+		if !a.TreeHasFocus() {
 			t.Fatalf("%s：键盘该回到文件树", how)
 		}
 	}

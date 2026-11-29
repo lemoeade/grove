@@ -80,7 +80,7 @@ func gitView(a *app.App, c *wui.Context) {
 		a.Ws.ChangeList.DragSelect = true
 		// 右键不改选中：列表替我们选中时和点击分不开，会把那一项预览出来。没选中的那行的菜单只对它（MenuChanges）
 		a.Ws.ChangeList.MenuKeepsSelection = true
-		a.Ws.GitHover = -1
+		a.HoverGitRow(-1)
 		// 行内按钮的动作等列表建完再做（开文件会换当前标签、挪选中）
 		var later func()
 		g := gitFrame{do: func(fn func()) { later = fn }}
@@ -414,7 +414,7 @@ func foldHeader(a *app.App, row wui.ListRow, h float32, title string, iconOnly b
 	}
 	hover := el.Hovered()
 	if hover {
-		a.Ws.GitHover = row.Index
+		a.HoverGitRow(row.Index)
 	}
 	if el.Clicked() {
 		toggle()
@@ -452,7 +452,7 @@ func stashRow(a *app.App, row wui.ListRow, r *app.Repo, s git.Stash) {
 	ctxMenuRow(a, c, row, el, menuOwner{"stash", r.Root + "\x00" + s.Hash}, func(m menu) { stashMenu(a, m, r, s) })
 	hover := el.Hovered()
 	if hover {
-		a.Ws.GitHover = row.Index
+		a.HoverGitRow(row.Index)
 	}
 	if el.Clicked() {
 		toggle()
@@ -496,7 +496,7 @@ func stashFileRow(a *app.App, row wui.ListRow, cr app.ChangeRow) {
 		changeMenu(a, m, r, ch)
 	})
 	if el.Hovered() {
-		a.Ws.GitHover = row.Index
+		a.HoverGitRow(row.Index)
 	}
 	if el.RowDoubleClicked() {
 		a.OnChangeSelected(true)
@@ -545,7 +545,7 @@ func changeRow(a *app.App, row wui.ListRow, cr app.ChangeRow, g *gitFrame) {
 	})
 	hover := el.Hovered()
 	if hover {
-		a.Ws.GitHover = row.Index
+		a.HoverGitRow(row.Index)
 	}
 	if el.RowDoubleClicked() {
 		a.OnChangeSelected(true)
@@ -643,7 +643,7 @@ func dirRow(a *app.App, row wui.ListRow, cr app.ChangeRow, g *gitFrame) {
 	})
 	hover := el.Hovered()
 	if hover {
-		a.Ws.GitHover = row.Index
+		a.HoverGitRow(row.Index)
 	}
 	if el.Clicked() {
 		toggle()
@@ -699,7 +699,7 @@ func noteRow(a *app.App, row wui.ListRow, cr app.ChangeRow) {
 	}
 	el := wui.Row(c).Padding(4, 8, 6, left)
 	if el.Hovered() {
-		a.Ws.GitHover = row.Index
+		a.HoverGitRow(row.Index)
 	}
 	el.Children(func() {
 		wui.Text(c, cr.Title).FontSize(sideSub).TextColor(color).MinWidth(0)
@@ -716,7 +716,7 @@ func ongoingRow(a *app.App, row wui.ListRow, cr app.ChangeRow) {
 	indent := float32(iconRow + 6)
 	el := wui.Column(c).Padding(6, 10).Gap(4).Background(t.Warning.Alpha(0.12)).BorderWidth(1, 0, 1, 0).BorderColor(t.Border)
 	if el.Hovered() {
-		a.Ws.GitHover = row.Index
+		a.HoverGitRow(row.Index)
 	}
 	el.Children(func() {
 		wui.Row(c).Gap(6).AlignItems(wui.Center).Children(func() {
@@ -928,7 +928,7 @@ func commitRow(a *app.App, row wui.ListRow, r *app.Repo) {
 	foot := r.CommitMsg != "" || r.Amend       // 改上一次提交时没有信息也留着按钮：▾ 里才能退出来
 	wrap := wui.Column(c).Padding(2, 8, 6, 22) // 左边对着下面分组标题的箭头
 	if wrap.Hovered() {
-		a.Ws.GitHover = row.Index
+		a.HoverGitRow(row.Index)
 	}
 	wrap.Children(func() {
 		// 平时贴着背景，半透明的底、淡边。指针在这一行时列表铺了悬停底色，半透明会透出来发灰，换实底；有键盘时也是实底
@@ -974,7 +974,7 @@ func vsCommitRow(a *app.App, row wui.ListRow, r *app.Repo) {
 	t := c.Theme()
 	wrap := wui.Column(c).Padding(2, 8, 6, 22).Gap(6)
 	if wrap.Hovered() {
-		a.Ws.GitHover = row.Index
+		a.HoverGitRow(row.Index)
 	}
 	wrap.Children(func() {
 		box := wui.Column(c.Key("box")).Radius(ctlRadius).Background(pick(t, wui.Hex("#ffffff"), wui.Hex("#191a1b"))).

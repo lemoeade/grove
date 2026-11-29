@@ -443,7 +443,7 @@ func (a *App) ClickTreeRow(submit, alt bool) {
 	case n == 0 && !submit:
 		return // ⌘点把唯一选中的那行取消了
 	}
-	click := a.Ws.FileHover == a.Ws.FileSel
+	click := a.Ws.fileHover == a.Ws.FileSel
 	r := row.Repo
 	switch {
 	case row.Root && (submit || click):
@@ -625,7 +625,7 @@ func (a *App) FollowCurrent() bool {
 	a.Ws.follow.shown = shown
 	d := a.CurrentDoc()
 	if d == nil || d.Kind != docs.File || d.Root == "" || d.Commit != "" ||
-		!shown || a.W.Shared.Settings.TreeNoFollow || a.Ws.Edit != nil || a.Ws.TreeDragging {
+		!shown || a.W.Shared.Settings.TreeNoFollow || a.Ws.Edit != nil || a.Ws.treeDragging {
 		return false
 	}
 	k := d.Key()

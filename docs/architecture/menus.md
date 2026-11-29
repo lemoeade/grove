@@ -100,7 +100,7 @@ the UI.
   isn't clipped), closes the old menu and opens the new one; the left button and other buttons only close and are swallowed.
 - Opening a menu from the keyboard (⇧F10 / the Menu key):
   - When the file tree has the keyboard, the list's `HandleInput` handles it (`openTreeMenuByKey`, using the position of the
-    cursor row from `TreeSpans`); `PopMenu.OpenByKey` opens the menu with the first item highlighted. If nothing is chosen and it
+    cursor row from `treeSpans`); `PopMenu.OpenByKey` opens the menu with the first item highlighted. If nothing is chosen and it
     closes, `App.MenuByKey` returns the keyboard to the file tree.
   - Outside the file tree: when a `ctxMenu` element has the keyboard, or a `ctxMenuRow` row is the selected row of a list that has
     the keyboard, it is registered as `App.MenuKeyAt` every frame; `gmenuView` accepts ⇧F10 / the Menu key (`c.Shortcut`) only
