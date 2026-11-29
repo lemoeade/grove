@@ -2,7 +2,7 @@
 // （所有仓库读完没有、仓库闲不闲、文档读好没有、文档的文字、光标和选区、改设置）收成函数。
 //
 // 重构会挪 App / Repo / Doc 的字段、换掉 mygo 的 editor.State；测试经过这里取状态，
-// 挪的时候只改这一个包，不用改 150 个测试文件（见 docs/refactor-plan.md 阶段 0）。
+// 挪的时候只改这一个包，不用改 150 个测试文件（见 docs/architecture/ui.md 的 Tests 一节）。
 // internal/arch 的 uitest/*-field-refs 指标数测试里还直接碰字段的地方，只许降不许升。
 package uitest
 

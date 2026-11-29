@@ -19,7 +19,8 @@ A workspace is either a `.code-workspace` file (each entry in `folders` is a rep
 #### Empty windows and recent workspaces
 
 With no workspace, an empty window is shown with recent workspaces and entry points for opening a folder and cloning; the terminal
-starts in the home folder (`a.home`, which is not in the repository list).
+starts in the home folder (the terminals module's `home`, a plain-folder `Repo` named `~` that `TermRepo` returns; it is not
+in the repository list).
 
 `RecentWs` holds at most 10 recent workspaces (`MaxRecentWs`). The File menu's Recent Workspaces and the Dock icon's menu
 (`DockMenu` in `app/menu.go`) list them; the Dock menu leaves out workspaces already open in a window (the Dock lists the
@@ -50,7 +51,7 @@ to the system's recent items: Grove's own Dock menu covers folders too, and syst
 - "Hidden files" on the "File Tree" page of the settings (`Settings.Exclude`, comma-separated globs).
 
 `repoExclude` compiles them into one `globs.Set` per repository, evaluated from the repository root following VS Code's rules.
-Excluded files don't appear in the file tree, ⌘P, full-text search or `#`; the Git sidebar still lists their changes as usual.
+Excluded files don't appear in the file tree, ⌘P, full-text search or `#`; the Git panel still lists their changes as usual.
 
 - The workspace file usually isn't inside any repository and isn't watched, so `checkWsSettings` checks whether it changed when you
   switch back to the window and on ⌘R.
@@ -59,9 +60,10 @@ Excluded files don't appear in the file tree, ⌘P, full-text search or `#`; the
 
 ### Settings
 
-`workspace.Settings` holds the options from the settings window and is shared by all windows in the process. After a change,
-`SettingsChanged` syncs the settings to every window, and `app/settings.go` applies fonts, theme, material, zoom, terminal options
-and so on.
+`workspace.Settings` holds the options from the settings window. It is part of `workspace.Shared`, so every window reads the
+same copy (`a.W.Shared.Settings`; drawing code gets it as `a.W.Settings()`, and the settings window binds to it through
+`SettingsInput`). After a change, `SettingsChanged` brings every window up to date (`app/settings.go` applies fonts, theme,
+material, zoom, terminal options, language servers and so on, and reloads what depends on them) and calls `MarkDirty`.
 
 Settings can be changed in three ways, all of which end up updating the same `Settings`.
 
@@ -103,8 +105,13 @@ An export is `{"workbench": version, "exported": time, "settings": {every key}}`
 
 `workspace.Session` is keyed by the absolute path of the workspace file and records: open tabs (at most 50), the current tab, the
 current repository, expanded repositories and folders, the collapsed / expanded state of each section and group in the Git
-sidebar, terminal tabs and splits, the editor group layout, the repositories whose worktree block is expanded, and panel
-visibility. It is saved when switching away, closing the window or quitting, and read back when the workspace is opened.
+panel, terminal tabs and splits, the editor group layout, the repositories whose worktree block is expanded, and panel
+visibility. Every `Flush` of the window rewrites its workspace's session (see [When it is written](#when-it-is-written)), and
+it is read back when the workspace is opened: `newApp` keeps it as `Workspace.saved`, restores the current repository,
+expanded folders and layout from it, and each module restores its own part (`RepoPanel.restore` for the Git panel section,
+`RepoTerms.restore` for terminals, which are built from it the first time they are shown); `restoreTabs` reopens the tabs
+once the workspace starts. Writing is the mirror image (`App.session`, with `RepoPanel.save` and the terminals module's
+`sessionTerms`).
 
 Some details of saving:
 

@@ -1,5 +1,5 @@
 // Package arch 用 go/types 量代码结构（字段数、方法数、谁写了谁的字段、谁 import 了谁……），
-// 给重构的棘轮测试用：指标只许降不许升（见 docs/refactor-plan.md §5）。
+// 给重构的棘轮测试用：指标只许降不许升（见 docs/architecture.md 的 Architecture ratchet 一节）。
 // 不进 app：只有 arch 自己的测试和 cmd 工具用它。
 package arch
 

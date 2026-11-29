@@ -192,6 +192,58 @@ literal numbers. Shadows use `shadowCard` / `shadowLow` / `shadowFloat` / `shado
 **New actions** go into the registry in `internal/app/commands.go` first (menus, shortcuts, hover tooltips and
 `docs/shortcuts.md` all come from it), then the UI calls them.
 
+## Recipes
+
+How the common changes are put together. Pages under [docs/architecture/](docs/architecture/) explain why; `internal/arch`
+(`TestRatchet`) catches most departures from these.
+
+**A new action.** Add a `Command` (ID, Chinese `Title`, `Group`, optional `Mods` / `Key`, `Enabled`, `Run`) to the list
+returned by the owning module's `xxxCommands()` function in that module's file (`blameCommands` in `histcommands.go`,
+`termMenuCommands` in `termcommands.go`, …), or to `buildCommands` in `commands.go` for general menu items; the position in
+`buildCommands` is the position in the menu. `Run` calls an `App` method, and the UI calls `a.Exec(id)`. If it writes,
+it runs only from that command; if it loses data, changes a remote or rewrites history, `Run` goes through `a.AskDanger`.
+Then run `TestShortcutConflicts`, `TestShortcutDoc -update` and `TestCatalog -update` and fill in `en.json`.
+
+**A dialog.** Define a struct in `app` for its state, give it the `dialog()` marker in `dialogs.go`, push it with
+`a.ShowDialog(d)` and close it with `a.Dismiss(d)` (cancel, Esc, clicking the scrim, done). There is no "open" flag: the UI
+draws `a.Dialogs()` bottom to top every frame, so add a case for the new type where they are drawn. Text fields bind
+through the dialog's `Inputs()` accessor in `bind.go`. Decide in `switchTo` whether it survives a workspace switch (only
+alerts do).
+
+**Async work.** No bare `go` in `app` (`app/go-stmts` = 0). Use `core.Go(scope, work, apply)` (or `core.Do` without a
+result): `work` runs in the background with a context, `apply` runs on the main thread. Pick the scope by what the result
+belongs to: `repoScope(a, r)` (dropped when the repo is removed), `wsScope(a)` (dropped on a workspace switch) or
+`keepScope(a)`. When only the latest request counts (search, completion, previews), keep a `core.Latest` in the module's
+state and use `core.GoLatest`; don't hand-roll generation counters (`gen-fields` = 0). Long-lived loops (watchers, readers)
+use `core.Spawn`.
+
+**Giving a widget the keyboard.** In `app`: `a.RequestFocus(FocusX)` (or `RequestFocusOn` / `RequestTermFocus` for a
+particular repo, pane or terminal tab). In the drawing function for that widget: `if a.TakeFocus(FocusX) { el.Focus(c) }`.
+A new target is a new `FocusTarget` constant in `focus.go`. There is one request per window; a later request replaces an
+earlier one.
+
+**Per-tab state.** State a module keeps per tab hangs on the tab as an attachment, not as a `docs.Doc` field
+(`fields/docs.Doc` only goes down): declare a key function `func xxxExtKey() docs.ExtKey[XxxState] { return
+docs.ExtKey[XxxState]{Name: "app.xxx"} }` and read it with `docs.Ext(d, xxxExtKey())` (created on first use) or
+`docs.ExtIf` (nil if never created). Set `Path: true` when the state depends on the file's path, so a rename rebuilds it.
+ui's view state for a tab is the `tabView` attachment.
+
+**Per-frame work.** Something every shown editor tab needs kept in sync each frame (diagnostics, LSP, inline blame…) goes
+into the sync list in `BeginFrame` (`frame.go`), never into a drawing function. Something that must wait until the frame
+has been built (changing a list while its rows are being drawn) is queued with `a.AfterFrame(fn)`; `EndFrame` runs it and
+asks for another frame. What a module must do after a repository has been read goes into `afterRefresh` in `watch.go`, in
+the order given there.
+
+**New `app` state.** It belongs to a module (listed in `internal/arch/modules.go`): add it to that module's state struct
+on `Workspace` or `Repo`, and give other files methods rather than fields (`modules/cross-refs` = 0). Writes that must
+reach state.json call `a.MarkDirty()`, which queues a single `Flush`.
+
+**A new ui view.** Pass it the state it reads (`a.W.Settings()`, a module's read accessor, `winOf(a)` / `wsOf(a)`) and
+either callbacks or a small `xxxActs` interface above the function for the `App` methods it calls; only composition
+functions take `*app.App` (`ui/narrowable-app-funcs` = 0). View-only state (scroll, hover, widget state) goes into
+`winState` / `wsView` in `ui/winstate.go`, not into `app`. See [docs/architecture/ui.md](docs/architecture/ui.md). A new
+region, overlay or window also needs a step in `TestAccessLabels`.
+
 ## Single instance, real windows and measuring memory
 
 **Single instance**: a Grove launched without `WORKBENCH_STATE` takes the single-instance lock; if one is already

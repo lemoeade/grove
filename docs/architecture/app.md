@@ -11,124 +11,206 @@ About windows, versions and auto-update.
 
 `app.App` holds all the state of one window. The UI reads that state every frame and changes it only through commands
 (`a.Exec(id)`) or `App` methods. Background goroutines never access `App` directly; they hand their results to
-`a.W.Update(func())` and the main thread applies them.
+`a.W.Update(func())` and the main thread applies them (see [Background work](#background-work)). How the UI side of this
+protocol looks (what a drawing function takes, ui's own view state, `internal/uikit`) is in [ui.md](ui.md).
 
-#### Focus requests
+`App` is two parts, `type App struct{ W *Window; Ws *Workspace }`, and every use names the part it reads (`a.Ws.Repos`,
+`a.W.Update`), so a field's lifetime shows at the call site. Nothing is promoted (the arch metric `app/embeds` is 0).
 
-To give the keyboard to a particular widget, `app` doesn't touch the widget (it has no access to `Focus(c)`). Instead it
-files a request on the window (`focus.go`): `a.RequestFocus(app.FocusEditor)` (also `FocusFiles`, `FocusHistory`,
-`FocusSearch`, `FocusReplace`), `a.RequestTermFocus(tab)` (nil: the bottom panel's current terminal tab), or
-`a.RequestFocusOn(app.FocusReq{To: app.FocusCommit, Repo: r})` / `{To: app.FocusTermFind, Pane: p}` for one repository's
-commit box or one pane's find bar. The UI function that draws the target calls `a.TakeFocus(...)` (`TakeTermFocus`,
-`TakeFocusOn`), which clears the request and returns true, then calls `Focus(c)`. `WantsFocus` peeks, `DropFocus` withdraws
-a request whose target went away.
+- `Window` holds what belongs to the window and survives a workspace switch: the window itself (`Win`, `Update`, `HasMenu`,
+  `StateDir`, `Windows`, `Slot`, `ownStore`), the renderer (`Rend`, `RenderOpen`), the process-wide part of state.json
+  (`Shared`) and the window's layout (`Lay`) (see [Multiple windows](#multiple-windows) and [state.md](state.md)), what main
+  hands the window (`Main MainHooks`: the Settings / About windows and their callbacks, `LogDir`, `LastCrash`), the system hooks
+  tests replace (`Host Host`: `Trash`, `OpenURL`, `ShowPath`, `InFinder`, `OpenDialog`, `SaveDialog`, `Preview`, `clock`,
+  `fgJobs`), the Output panel (`Output`, `BottomTab`), the dialog stack (`dialogs`), the focus request (`focus`), the
+  frame-phase queues (`after`, `ticked`), the queued save (`saveQueued`), terminal pane IDs (`lastPane`, unique across
+  switches), ui's per-window view state (`View`, an `any` that `app` never looks into) and `Proc`. A new per-window field goes
+  here.
+- `Proc` (`*Process`, `app/process.go`) is the seam to the world outside the process: clipboard (`CopyText`,
+  `ReadClipboard`, `CopyFiles`), `FetchImage`, `TermdStart` / `TermdLog`, `LSPOptions`, `LSPSampleMem`,
+  `CleanOrphans` / `OrphanLogf` and `Updates`, plus the tunables: timeouts (`LSPTimeout`, `LSPEditTimeout`,
+  `LSPSignatureTimeout`, `LSPActionGrace`, `FormatTimeout`, `LintTimeout`), delays (`LoadingDelay`, `QuickLoad`,
+  `BigReloadGap`, `ExcludeDelay`, `AllOpenWait`, `RestoreGap`), caps (`TermHistCap`, `TermHistMax`, `MaxIndexSymbols`)
+  and the replaceable lookups `LSPSpecs` / `LsFiles`. `app.System` is the real one (main fills `TermdLog`, `RestoreGap` and
+  `Updates` before the first window); each window gets a copy when it is created. A test changes its own `a.W.Proc`, or
+  `app.System` before it creates the App (the window registry builds the shared language server hub from `app.System`).
+  Both test packages' `TestMain` start from `app.System.Offline()`: an in-process clipboard, no-op file copy, no network.
+- Everything else is in `Workspace` and starts fresh on a switch: the repositories (`WsPath`, `WsRoots`, `Repos`,
+  `Selected`), the repos added to / removed from this workspace (`Added`, `Hidden`) and the session it was opened with
+  (`saved`), one state struct per module (next section), plus `Zen ZenMode`, `Quit QuitState` (the leave questions),
+  `Net NetJobs` (Fetch / Pull all, remembered credentials, clones), the pending list requests (`listReqs`), the next toast
+  (`Toast`), the bottom panel's maximized flag (`BottomMax`) and `life` (ctx, watching, startup timing).
+- `Repo` is grouped the same way: the module parts `Panel` (its Git panel section), `Hist` (its history) and `Term` (its
+  terminals), plus `Wt` (worktrees), `Tree` (excluded files, empty-directory scan), `Ops` (the write-command queue) and `bg`
+  (ctx, watcher, refresh bookkeeping). The interactive rebase plan (`rebase`) stays on `Repo`: it outlives the wizard.
 
-There is one request at a time: the keyboard can only be in one place, so a later request replaces an earlier one. (With
-the old one-flag-per-target design, a request for something not drawn this frame, say the file tree while the sidebar showed
-the Git panel, kept waiting and grabbed the keyboard whenever that thing showed up again.) A request for the editor waits
-while the tab is still loading, and is dropped if the tab can't be opened. `switchTo` clears the request.
+The arch metric `app/big-structs` keeps `App`, `Window`, `Workspace`, `Repo` and every `app` struct hanging directly off them
+at ≤ 25 fields; when one fills up, split it by owner rather than raising the limit. `app.Blank()` is an `App` with an empty
+`Window` and `Workspace`, for tests that only need settings or the command table (a bare `&app.App{}` has nil parts).
 
-#### Frame phases
+### Modules
+
+The features inside package `app` are modules: file groups listed in `internal/arch/modules.go` (`AppModules`), each with its
+state types. A module's state is one struct on `Workspace` and/or `Repo`, and only the module's own files touch its fields.
+
+| Module | Files | State (where it hangs) |
+|---|---|---|
+| terminals | `terminals.go`, `termeditor.go`, `termjobs.go`, `termhist.go`, `termd.go`, `termtext.go`, `agents.go`, `termcommands.go` | `Terminals` (`Workspace.Term`), `RepoTerms` (`Repo.Term`) |
+| lspclient | `lsp*.go`, `hover.go`, `definition.go`, `references.go`, `symindex.go`, `wordcomplete.go`, `snippets.go`, `format.go` | `lspState` (`Workspace.lsps`: registered documents, hover cache, workspace symbol index, completion words, snippets) |
+| search | `search.go`, `searchdoc.go`, `searchfollow.go`, `replace.go`, `replacepreview.go`, `replaceundo.go`, `searchcommands.go` | `SearchState` (`Workspace.Search`) |
+| history | `history.go`, `histfilter.go`, `histquery.go`, `histref.go`, `localhist.go`, `compare.go`, `blame.go`, `histcommands.go` | `HistPanel` (`Workspace.Hist`), `History` (`Repo.Hist`) |
+| problems | `lint.go`, `probcommands.go` | `Problems` (`Workspace.Probs`) |
+| palette | `palette.go`, `palettesym.go`, `palettecommands.go` | `PaletteState` (`Workspace.Palette`, including the outline cache `olCache`) |
+| filetree | `tree.go`, `treeclip.go`, `treediff.go`, `treedrag.go`, `treecommands.go`, `chosen.go`, `dirtip.go`, `exclude.go`, `filecompare.go`, `fileops.go`, `fileundo.go` | `TreeState` (`Workspace.Tree`) |
+| gitpanel | `changes.go`, `gitchosen.go`, `untracked.go`, `wtstate.go`, `stash.go`, `commit.go`, `gitcommands.go` | `GitPanel` (`Workspace.Git`), `RepoPanel` (`Repo.Panel`) |
+| editors | `tabs.go`, `groups.go`, `tabswitch.go`, `openeditors.go`, `mirror.go`, `mdside.go`, `peek.go`, `autosave.go` | `EditorState` (`Workspace.Editor`) |
+
+The rest of `app` (repositories and refresh, workspaces and windows, frames, dialogs, Git operations, settings) is the shared
+core that modules use.
+
+- **Across modules, through methods.** Other files call a module's methods, never its fields: `TermHasFocus`,
+  `selectIdleTerm`, `FocusedGroup`, `RepoTerms.restore`, `RepoPanel.save` / `restore`, the palette's `showDefs` /
+  `askRename` / `askActions` for the language features that borrow it. The arch metric `modules/cross-refs` counts references
+  to a module's state fields from other `app` files (tests don't count); it is 0 and ratcheted.
+- **Per-document state** of a module is an attachment on the document rather than a `Doc` field (`docs.ExtKey[T]`):
+  `BlameOf`, `FormatOf`, `lintOf`, `SnippetsOf` and `PopupsOf` (completion list and Hover / Signature Help tip).
+- **Commands** are registered from the module's own `*commands.go` file (`termKeyCommands`, `searchMenuCommands`,
+  `treeKeyCommands`, `gitPanelKeyCommands`, ...); see [Command registry](#command-registry).
+- **Frame and refresh hooks.** A module that needs per-frame work gets a call in `BeginFrame` (below); one that has to follow
+  a repository refresh gets a step in `afterRefresh` (`app/watch.go`). `RefreshRepo`'s callback puts the new state into the
+  `Repo` and calls `afterRefresh(r, refreshDelta)`, which runs the steps in a fixed order: language servers after a branch
+  switch, the Git panel's stashes and the file tree's submodule states, the running rebase, the history selection, plain
+  folder / repository changes, worktrees, ref history, the file tree increment, change marks, the repo's tabs, the Git panel
+  selection.
+
+A new module adds its entry to `AppModules`; ui tests read module state through `uitest` accessors (`TermTabs`, `TreeSel`,
+`Docs`, ...), not fields.
+
+### Frame phases
 
 A frame runs in fixed phases, called by the composition root `ui.root` (`app/frame.go`):
 
-1. `a.BeginFrame()`: the menu bar (`SyncMenu`), auto-save, then the per-frame sync of every editor tab about to be drawn
-   (the current tab of each editor group, none while the bottom panel is maximized): inline blame, problems, the language
-   server (`SyncLSP`, `LSPTick`), snippets, word completion, the inline change card (`SyncPeek`), and the Diff's edit-in-place
-   binding (`BindDiffEdit`). The UI never calls these mid-tree.
+1. `a.BeginFrame()`: the menu bar (`SyncMenu`), auto-save (`AutoSaveTick`), the modules' per-frame resets (the file tree's and
+   terminals' "has the keyboard" reports), the bottom panel's maximized flag (cleared while the bottom panel is hidden), then
+   the per-frame sync of every editor tab about to be drawn (the current tab of each editor group, none while the bottom panel
+   is maximized): inline blame, problems, the language server (`SyncLSP`, `LSPTick`), snippets, word completion, the inline
+   change card (`SyncPeek`), and the Diff's edit-in-place binding (`BindDiffEdit`). The UI never calls these mid-tree.
 2. Build the tree: the UI reads state and calls methods.
 3. `a.EndFrame()`: runs what was queued with `a.AfterFrame(func())` during the frame (changes that would rebuild a list while
    it is being drawn: removing or moving a repository, "Reveal in File Tree" from a tab menu), follows the current file, and
    reports whether another frame is needed, including when the tabs drawn differ from the ones `BeginFrame` synced (a tab
    switched mid-frame gets its sync on the next frame).
 
+Before `BeginFrame`, `ui.root` runs the Grove menu item chosen in the previous frame and registers the window shortcuts
+(`WindowKeys`); after the tree it draws the dialogs, calls `EndFrame` and shows the pending toast (`TakeToast`). The frame
+queues belong to the `Window`, so work queued with `AfterFrame` survives a workspace switch.
+
 While building the tree the UI reports what `app` needs to know about this frame through methods, never by writing fields:
 `HoverGitRow` / `HoverFileRow` (the row under the pointer, to tell a click from keyboard movement), `NoteTreeFocus` (the file
 tree has the keyboard: ⌘N creates there, `FileTree` commands dispatch), `NoteTreeDrag` (a row is being dragged: the tree
 doesn't follow the current file). `app` reads them back with `FileHovered`, `TreeHasFocus`, `TreeDragged`, and `TermHasFocus`
 (set when a terminal pane draws with the keyboard, through `FocusPane`). What only the UI reads about the previous frame (row
-positions `treeSpans`, row heights, the sticky stack's yield state, drag cursor flags, the title bar) stays in `ui`'s own view
-state (`ui/winstate.go`).
+positions, row heights, the sticky stack's yield state, drag cursor flags, the title bar) stays in ui's own view state
+(`ui/winstate.go`).
 
-List and input-field widget state (`ListState`, `Handle`, `ScrollState` for the file tree, Git panel, history, search
-results, Command Palette, tab strips, ...) belongs to `ui` as well (`wsOf(a).fileList`, `winOf(a).outList`, ...). When an
-action needs a list scrolled (reveal a file, select a commit, open the palette) or a ⇧-range extended, it files a list
-request (`lists.go`): `a.ListDo(app.ListFiles, app.ScrollIntoView, row)`. One slot per list, the later request wins; the UI
-takes it with `TakeListReq` when it builds that list (scrolls before building, `ExtendTo` after), so a request for a list
-not drawn waits until it is.
+### Dialogs
 
-#### Bindings: the UI never assigns to `app` fields
+Every modal dialog is a value on one stack (`Window.dialogs`, `app/dialogs.go`); each type implements `app.Dialog`. The
+values are confirmations (`Ask` / `AskDanger` push a `*ConfirmReq`), error alerts (`Fail` pushes an `*Alert`, replacing any
+open one), "save before closing?" (`*CloseAsk`), the quit / switch questions (`*Leave`), New Branch (`*BranchDialog`),
+worktree (`*WorktreeDialog`), branch / tag / remote (`*RefDialog`) and clone (`*CloneDialog`) dialogs, and credential prompts
+(`*CredReq`, queued: only the oldest is shown).
+
+- An `OpenXxx` method fills an `XxxDialog` and pushes it (`OpenNewBranch`, `OpenClone`, `OpenNewTag`, `OpenAddRemote`, ...).
+  `ShowDialog` pushes (moving a value already on the stack to the top), `Dismiss` removes, `Shown` tests, and `Top[T]` /
+  `All[T]` find values by type. Accessors such as `Confirming`, `Alerting`, `CloseAsking`, `BranchDlg`, `WtDlg`, `RefDlg`,
+  `CloneDlg` and `Cred` return the open one or nil.
+- The UI draws `a.Dialogs()` bottom to top, each in `dialogFrame`. Esc, clicking the mask, Cancel or answering dismisses the
+  value, so there are no separate "open" flags. Answers that change state are `App` methods (`AnswerConfirm`, `AnswerClose`,
+  `LeaveAnswer`, `AnswerCred`); a dialog's text fields bind through its `Inputs()` / `NameInput()`.
+- The stack belongs to the window; switching workspaces keeps only alerts (the other dialogs ask about the old workspace).
+
+Anything that loses data, changes a remote or rewrites history goes through `AskDanger`; `app/danger_test.go` counts those
+call sites from the source.
+
+### Focus requests
+
+To give the keyboard to a particular widget, `app` doesn't touch the widget (it has no access to `Focus(c)`). Instead it
+files a request on the window (`app/focus.go`): `a.RequestFocus(app.FocusEditor)` (also `FocusFiles`, `FocusHistory`,
+`FocusSearch`, `FocusReplace`), `a.RequestTermFocus(tab)` (nil: the bottom panel's current terminal tab), or
+`a.RequestFocusOn(app.FocusReq{To: app.FocusCommit, Repo: r})` / `{To: app.FocusTermFind, Pane: p}` for one repository's
+commit box or one pane's find bar. The UI function that draws the target calls `a.TakeFocus(...)` (`TakeTermFocus`,
+`TakeFocusOn`), which clears the request and returns true, then calls `Focus(c)`. `WantsFocus` peeks, `DropFocus` withdraws
+a request whose target went away.
+
+There is one request at a time: the keyboard can only be in one place, so a later request replaces an earlier one, and a
+request for something not drawn this frame can't linger and grab the keyboard later while something else was asked for. A
+request for the editor waits while the tab is still loading, and is dropped if the tab can't be opened. `switchTo` clears
+the request.
+
+### Bindings and list requests
 
 Immediate-mode widgets need a stable address to edit every frame: a text input's string, a checkbox's bool, a list's
-selected row. Those values are application state, so the UI gets their pointers from binding accessors (`app/bind.go`):
-`ListSel(app.ListFiles, nil)`, `TreeSelection`, `ChangeSelection`, `SearchInputs`, `HistQueryInput`, `FilterInput`,
-`CommitMsgInput(r)`, `PaletteInputs`, `PanelSize(app.PanelSidebar, def)`, `SettingsInput`, and per-dialog `Inputs()` /
-`NameInput()` (`CredReq`, `CloneDialog`, `RefDialog`, `WorktreeDialog`, `BranchDialog`), plus `Input()` on an inline edit
-(`TreeEdit`, `TermRename`, a terminal pane's find bar). After the widget changes the value the UI calls the matching
-"changed" method (`SearchEdited`, `HistQueryChanged`, `EditChanged`, `SettingsChanged`, `WtDirFollow`...). Every other change
-is a named method (`ShowToast`, `SetBottomTab`, `SetCommitMsg`, `CloseCommitBox`, `SelectSearchRow`, `SelectPaletteRow`,
-`PinTreeSel`, `WtSetNewBranch`, `WtSetBase`, `NoteGroupSize`, ...). `internal/arch` counts direct assignments from `ui` to
-fields of `app` types (`ui/state-writes`, any receiver, including `&x.F`); it is 0 and ratcheted. View-only state (multi-line
-search editors, the palette's pointer tracking, which tab / terminal a group last showed, the started/focused lifecycle of an
-inline input, the start page's focus row) lives in `ui`'s `wsView` (`repoView` / `groupView` per repo and editor group,
-pruned each frame when the repo or group goes away). `BeginFrame` resets the bottom panel's maximized flag when the bottom
-panel is hidden.
+selected row. Those values are application state, so the UI gets their pointers from binding accessors (`app/bind.go` and
+the modules): `ListSel(app.ListFiles, nil)`, `TreeSelection`, `ChangeSelection`, `SearchInputs`, `HistQueryInput`,
+`FilterInput`, `CommitMsgInput(r)`, `PaletteInputs`, `PanelSize(app.PanelSidebar, def)`, `SettingsInput`, and per-dialog
+`Inputs()` / `NameInput()` (`CredReq`, `CloneDialog`, `RefDialog`, `WorktreeDialog`, `BranchDialog`), plus `Input()` on an
+inline edit (`TreeEdit`, `TermRename`, a terminal pane's find bar). After the widget changes the value the UI calls the
+matching "changed" method (`SearchEdited`, `HistQueryChanged`, `EditChanged`, `SettingsChanged`, `WtDirFollow`...). Every
+other change is a named method (`ShowToast`, `SetBottomTab`, `SetCommitMsg`, `CloseCommitBox`, `SelectSearchRow`,
+`SelectPaletteRow`, `PinTreeSel`, `WtSetNewBranch`, `WtSetBase`, `NoteGroupSize`, ...). `internal/arch` counts direct
+assignments from `ui` to fields of `app` types (`ui/state-writes`, any receiver, including `&x.F`); it is 0 and ratcheted.
 
-#### Dialogs
+List and input-field widget state (`ListState`, `Handle`, `ScrollState` for the file tree, Git panel, history, search
+results, Command Palette, tab strips, ...) belongs to ui. When an action needs a list scrolled (reveal a file, select a
+commit, open the palette) or a ⇧-range extended, it files a list request (`app/lists.go`):
+`a.ListDo(app.ListFiles, app.ScrollIntoView, row)` (also `ScrollStart`, `ScrollCenter`, `ExtendTo`). One slot per list, the
+later request wins; the UI takes it with `TakeListReq` when it builds that list (scrolls before building, `ExtendTo` after),
+so a request for a list not drawn waits until it is.
 
-Every modal dialog is a value on one stack (`app/dialogs.go`): confirmations (`Ask` / `AskDanger` push a `*ConfirmReq`),
-error alerts (`Fail` pushes an `*Alert`, replacing any open one), "save before closing?" (`*CloseAsk`), the quit / switch
-questions (`*Leave`), New Branch, worktree, branch / tag / remote and clone dialogs, and credential prompts (`*CredReq`,
-queued: only the oldest is shown). `ShowDialog` pushes, `Dismiss` removes, `Top[T]` / `All[T]` find them, and accessors such
-as `Confirming`, `Alerting`, `BranchDlg`, `WtDlg`, `RefDlg`, `CloneDlg`, `Cred` return the open one or nil. The UI draws
-`a.Dialogs()` bottom to top; Esc, clicking the mask, Cancel or answering dismisses the value, so there are no separate "open"
-flags. Answers that change state are `App` methods (`AnswerConfirm`, `AnswerClose`, `LeaveAnswer`, `AnswerCred`). The stack
-belongs to the window; switching workspaces keeps only alerts.
+`app` never builds widgets: window shortcuts are a list the UI registers (`WindowKeys`), and Hover and Signature Help bodies
+are data (`docs.Tip.Body` holds an `app.HoverTip` or `app.SigTip`) that the UI renders. `app` imports mygo's `ui` package only
+for key / modifier types and plain data (selections, fonts, colors, decoded images).
 
-#### Switching workspaces
+### Background work
 
-`App` is two parts, `type App struct{ W *Window; Ws *Workspace }`, and every use names the part it reads (`a.Ws.Repos`,
-`a.W.Update`), so a field's lifetime shows at the call site (nothing is promoted; the arch metric `app/embeds` is 0). Switching workspaces (`switchTo`, `app/workspaces.go`) closes the old workspace (terminals, watchers,
-running git commands, debounce timers), builds a new `Workspace` with `newApp` in the same `Window` and swaps the pointer.
+`internal/core` holds the async primitives, and `app` has no bare `go` statement (the arch metric `app/go-stmts` is 0):
 
-- `Window` holds what belongs to the window and survives the switch: the window itself (`Win`, `Update`, `HasMenu`,
-  `StateDir`, `Windows`, `Slot`, `ownStore`), the renderer (`Rend`, `RenderOpen`), what main hands the window
-  (`Main MainHooks`: the settings / About windows and their callbacks, `LogDir`, `LastCrash`), the system hooks tests
-  replace (`Host Host`: `Trash`, `OpenURL`, `ShowPath`, `InFinder`, `OpenDialog`, `SaveDialog`, `Preview`, `clock`,
-  `fgJobs`), the output panel (`Output`, `BottomTab`) the dialog stack
-  (`dialogs`; only alerts survive a switch), the frame-phase queues (`after`, `ticked`), and `Proc`. A new per-window field goes here.
-- `Proc` (`*Process`, `app/process.go`) is the seam to the world outside the process: clipboard (`CopyText`,
-  `ReadClipboard`, `CopyFiles`), `FetchImage`, `TermdStart` / `TermdLog`, `LSPOptions`, `LSPSampleMem`,
-  `CleanOrphans` / `OrphanLogf` and `Updates`, plus the tunables: timeouts (`LSPTimeout`, `LSPEditTimeout`,
-  `LSPSignatureTimeout`, `LSPActionGrace`, `FormatTimeout`, `LintTimeout`), delays (`LoadingDelay`, `QuickLoad`,
-  `BigReloadGap`, `ExcludeDelay`, `AllOpenWait`, `RestoreGap`), caps (`TermHistCap`, `TermHistMax`, `MaxIndexSymbols`)
-  and the replaceable lookups `LSPSpecs` / `LsFiles`. `app.System` is the real one (main fills `TermdLog` and `Updates` before
-  the first window); each window gets a copy when it is created. A test changes its own `a.W.Proc`, or `app.System` before
-  it creates the App (the LSP hub and termd are built from the first window's copy). Both test packages' `TestMain`
-  start from `app.System.Offline()`: an in-process clipboard, no-op file copy, no network.
-- Everything else is in `Workspace` and starts fresh. Its fields are grouped by owner: one state struct per module
-  (`Editor`, `Tree`, `Git`, `Search`, `Palette`, `Hist`, `Term`, `Probs`, `lsps`), plus `Zen ZenMode`, `Quit QuitState`
-  (the leave questions), `Net NetJobs` (Fetch / Pull all, remembered credentials, clones) and `life` (ctx, watching,
-  startup timing). `Repo` is grouped the same way: `Panel` (its Git panel section), `Hist`, `Term`, `Wt` (worktrees), `Tree`
-  (excluded files, empty-directory scan), `Ops` (the write-command queue) and `bg` (ctx, watcher, refresh bookkeeping).
-  The arch metric `app/big-structs` keeps `App`, `Window`, `Workspace`, `Repo` and every struct hanging directly off them
-  at ≤ 25 fields; when one fills up, split it by owner rather than raising the limit. `switchTo` still carries the command palette history
-  (`Palette.History`) and the process-wide language server hub (`lsps.own`). `Close` cancels the old `Workspace`'s ctx.
-- A background task saves `up := a.Update` before it starts, applies its result through `up`, and checks that what it
-  belongs to is still alive: `wsScope(a)` / `repoScope(a, r)` (a `core.Scope`: workspace or repository ctx plus `a.W.Update`; `keepScope(a)` has no ctx)
-  and `Alive()`, or `core.Go` / `core.GoLatest`, which drop the result themselves. For documents check `d.Gen.Is(gen)`
-  (`docs.Doc.Gen` is a `core.Latest`; `switchTo` cancels it on every open document). Pane IDs (`lastPane`) live in `Window`
-  so they stay unique across switches.
-- `app.Blank()` is an `App` with an empty `Window` and `Workspace`, for tests that only need settings or the command table
-  (a bare `&app.App{}` has nil parts).
+- `core.Go(scope, work, apply)` runs `work(ctx)` in the background and calls `apply` on the main thread; `core.Do` is the
+  same without a result. If the scope was cancelled by the time `work` returns, `apply` gets the zero value and `ctx.Err()`
+  (so a "loading" flag can still be cleared) and `Do` skips its `then`.
+- A `core.Scope` is a ctx plus the function that gets back to the main thread. `app` builds them with `wsScope(a)` (cancelled
+  when the workspace closes), `repoScope(a, r)` (also cancelled when the repository is removed) and `keepScope(a)` (never
+  cancelled: write commands that must still log and report, results that carry a connection to clean up). Take the scope on
+  the main thread before starting; `scope.Alive()` checks it later.
+- `core.Latest` is "only the last request counts": `core.GoLatest(&l, scope, work, apply)` drops results that a newer call
+  replaced; code with its own callbacks uses `l.Next()` and `l.Is(n)`. `docs.Doc.Gen` is one (`switchTo` cancels it on every
+  open document), as is `files.Tree.Gen`.
+- `core.Spawn` starts a goroutine that doesn't fit that one-trip shape: long-lived loops (watchers, polling, reading terminal
+  output) that manage their own exit, and work that reports back several times, never reports back, or feeds a parent
+  goroutine. Each such site says why in a comment. `core.Running()` counts what `Go`, `Do` and `Spawn` have running.
+
+### Switching workspaces
+
+Switching workspaces (`switchTo`, `app/workspaces.go`) records terminal folders, flushes state.json, closes the old workspace
+(`Close`: cancels its ctx, detaches from the language servers, stops watchers, searches, terminals, agents and clones),
+cancels pending document loads, builds a new `Workspace` with `newApp` in the same `Window` and swaps the pointer; nothing is
+copied field by field. It carries over the Command Palette history (`Palette.History`) and the language server
+hub of an `App` without a window registry (`lsps.own`), dismisses every dialog except alerts, clears the focus request, and
+starts the new workspace.
 
 ### Command registry
 
-Every action is defined exactly once in `app/commands.go` (`Command`):
+Every action is defined exactly once as a `Command` in the registry. `buildCommands` (`app/commands.go`) assembles the
+table in a fixed order: the shared commands are written there, and each module contributes its own from its `*commands.go`
+file (`termKeyCommands` / `termMenuCommands`, `lspEditorCommands`, `searchMenuCommands`, `paletteMenuCommands`,
+`treeKeyCommands`, `gitPanelKeyCommands`, `problemsMenuCommands`, `localHistCommands`, ...), spliced in at their place in the
+menus. The terminal's key commands come first so that, with the keyboard in a terminal, they win `RunKey` over global and
+editor commands on the same key. A command has:
 
 - The id (e.g. `view.sidebar`), the name `Title`, the menu `Group`, and `Sep` for a separator above it
 - The shortcut `Mods` / `Key` and the focus context it applies in, `Context`: global / editor / Diff / file tree / terminal /
-  commit box / search results / Git sidebar
+  commit box / search results / Git panel
 - `Enabled` (preconditions, such as whether there is a current repository), `Why` (the reason a Git operation can't run right now,
   `app/gitwhy.go`; a non-empty value also counts as disabled, the command palette shows it after the grayed-out command, and
   clicking it from the menu bar shows it as a message), `Run`, `Checked`
@@ -144,12 +226,13 @@ Generated from the registry:
   changes; the signature covers checked states, the repository list, recent workspaces, terminal profiles, the UI language,
   `keyRev` and `KeyRecording`, plus the workspaces open in windows (for the Dock menu). The menu bar belongs to the whole app
   (`mygo.App.SetMenu`), and only the frontmost window's `App` syncs it, together with the Dock icon's menu (`DockMenu`:
-  recent workspaces not already open, then New Window); a menu item's Click finds the `App` from the window passed in (`target(win)`). Menu items are never grayed out;
-  clicking a command that can't run does nothing.
-- **Window shortcuts**. With a menu bar, the menu receives key presses first, so menu shortcuts take precedence over the editor's
-  shortcuts for the same key; without a menu bar (tests, `WORKBENCH_PLAIN`), the UI registers the same set (`WindowKeys`) on the window
-  root. The same key can mean different commands in different contexts (⌥⌘F is Full-File Diff in a Diff and Replace in a file
-  tab; ⌘D splits in the terminal and duplicates in the file tree). Both key presses and menu items go through `RunKey(mods, key)`,
+  recent workspaces not already open, then New Window); a menu item's Click finds the `App` from the window passed in
+  (`Windows.For(win)`). Menu items are never grayed out; clicking a command that can't run does nothing.
+- **Window shortcuts**. The UI registers `WindowKeys` (the global, Diff and editor commands' keys, each once) on the window root
+  every frame. With a menu bar, the menu receives key presses first, so menu shortcuts take precedence over the editor's
+  shortcuts for the same key; without one (tests, `WORKBENCH_PLAIN`), the window-root registration catches them. The same
+  key can mean different commands in different contexts (⌥⌘F is Full-File Diff in a Diff and Replace in a file tab; ⌘D
+  splits in the terminal and duplicates in the file tree). Both key presses and menu items go through `RunKey(mods, key)`,
   which picks the first command, in registration order, that can currently run. `RunKey` only dispatches commands that have a
   `Run`: the global / Diff / editor ones without `Local` (`windowKey`), plus those for the terminal and file tree.
 - **Tooltips**: `Tip(text, id)` appends the key in parentheses at the end of a sentence; `KeyText` / `KeyHint` / `KeyList` give
@@ -178,12 +261,14 @@ under the cursor, the text in the commit box, the selected row of a list). Curre
 - `search.replaceOne` / `search.dismiss` for search results
 - `tree.*` for the file tree list (except `tree.duplicate`, see below)
 
+They are registered from their module's command file (`treeKeyCommands`, `searchKeyCommands`, `gitPanelKeyCommands`).
+
 These file tree keys must not get a `Run`: `RunKey` dispatches file tree commands that have a `Run` on the window, and the key
 would no longer reach the list. `tree.duplicate` (⌘D) has a `Run` on purpose: in the menu bar ⌘D is the terminal's split, so once
 the menu receives the key press `RunKey` dispatches it, and when the keyboard is in the file tree it lands on `tree.duplicate`.
-`tree.undoKey` (⌘Z) only goes into the docs; the key is handled by `treeCommands`.
+`tree.undoKey` (⌘Z) only goes into the docs; the key is handled by ui's `treeCommands`.
 
-The Git sidebar's `changes.toggleStage` / `changes.discard` have a `Run` (for the command palette), but when the list has focus
+The Git panel's `changes.toggleStage` / `changes.discard` have a `Run` (for the command palette), but when the list has focus
 the list handles the keys itself (`ui/gitbar.go`).
 
 `TestShortcutConflicts` checks that everything with a `Group` has a `Run`; `TestRunlessCommandsHandled` checks that everything
@@ -201,15 +286,15 @@ look at the current repository (refresh, cancel, Fetch All / Pull All / stop) an
 - Only keys that differ from the defaults are recorded; an empty `key` removes the default key.
 - Key notation is read by `ParseKeys` (both `cmd+shift+p` and `⌘⇧P` work). The file is parsed as JSON first, and if that fails,
   as JSONC with comments and trailing commas stripped (`workspace.StripJSONC`).
-- Every `applyKeybindings` recomputes from the default keys (`keyDefaults`), so "reset" just means deleting that entry from the
+- Every `applyKeybindings` recomputes from the default keys (`keyDefaults`, recorded on first use by `saveKeyDefaults`), so "reset" just means deleting that entry from the
   file. A command's `Mods` / `Key` are its effective keys, and menus, shortcuts and tooltips keep reading them from the registry.
   The command table is shared by the whole process.
 
 **Conflicts** are computed per dispatch domain (`keyDomain` / `clash`): keys of the editor and the Diff tab both belong to the
 global domain, and two commands conflict only if they are in the same domain, in the same context (or one of them is global), and
 on the same key. On a conflict the user's configuration wins: the original command loses its key and `Shadowed` records what
-displaced it. When the key of an editor built-in command (`editor.*`) is changed, `editorKeys` generates an `editor.Binding` for
-the editor (`EditorBindings` / `DiffBindings` / `DiffEditBindings`) and removes mygo's original default key. Chords and `when`
+displaced it. When the key of an editor built-in command (`editor.*`) is changed, `editorKeys` generates a `text.Binding` for
+ged's editors (`EditorBindings` / `DiffBindings` / `DiffEditBindings`) and removes mygo's original default key. Chords and `when`
 conditions are not supported.
 
 **Where keys are changed**:
@@ -238,6 +323,8 @@ brings that window to the front.
   window's layout, replaced by the next workspace's own layout on a switch) and `Workspace.Added` / `Hidden` (the repos
   added to / removed from this workspace) plus `Workspace.saved` (the session it was opened with, which `restoreTabs`
   reopens). There is no in-memory `workspace.State` on `App`: `App.state()` assembles one for `Flush` and the test store.
+  Changes call `MarkDirty`, which coalesces them into one `Flush` per frame (see [state.md](state.md#when-it-is-written)).
+- The language server manager is process-wide too: the registry holds one hub (`Windows.lspHub`) that every window uses.
 - When the same repository is open in two windows, each has its own watcher and terminals.
 
 #### Paths handed in from outside
@@ -280,8 +367,9 @@ the `.code-workspace` is not changed); in a window with an empty workspace, the 
 8. `OnOpenFile` / `OnSecondInstance` receive paths handed in from outside: `deliver` deduplicates them (the same paths within 2
    seconds count once), holds them while the window isn't ready yet (or is still being restored), and otherwise hands them to
    `Route`.
-9. `setupUpdates` (see [Auto-update](#auto-update)), then `SetLanguages(i18n.Locale())`.
-10. `WhenReady`: load fonts, `NewWindows`, the settings callbacks (theme, material, language, ...), `Windows.Restore` to reopen the
+9. `setupUpdates` (see [Auto-update](#auto-update)), then `i18n.Default("en")` (an unset language setting means English) and
+   `SetLanguages(i18n.Locale())`.
+10. `WhenReady`: load fonts (`fonts.Load`), `NewWindows`, the settings callbacks (theme, material, language, ...), `Windows.Restore` to reopen the
     windows that were open at the last quit (`windows`), then `Greet`.
 
 `Restore` opens windows one at a time from a queue: each window allocates several window-sized frame buffers when it starts, and
@@ -343,7 +431,8 @@ Both are opened in `cmd/workbench/main.go`:
   the position is worked out again every time they open.
 
 There is only one of each, belonging to the workbench window that opened it; when that workbench window closes, it closes too
-(`closeAux`). The settings window shares the `App` of its workbench window (`SettingsWin` is kept across workspace switches), so
+(`closeAux` in main). The settings window shares the `App` of its workbench window (`Main.SettingsWin` lives on the `Window`,
+so it is kept across workspace switches), so
 changes in the settings window also go through that `App`'s methods. UI zoom, accent color and style are applied to both windows
 every frame as well.
 

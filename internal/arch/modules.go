@@ -11,7 +11,7 @@ import (
 )
 
 // AppModule 是 internal/app 里的一个模块：它的文件和它的状态类型（挂在 Workspace / Repo 上的那个结构体）。
-// 状态类型的字段只有模块自己的文件碰，别的文件经过方法（测试不算）。新模块按 docs/refactor-plan.md 阶段 6 的顺序加在后面。
+// 状态类型的字段只有模块自己的文件碰，别的文件经过方法（测试不算）。新模块加在后面（见 docs/architecture/app.md）。
 type AppModule struct {
 	Name  string
 	Files []string
@@ -77,7 +77,7 @@ func CrossRefs(p *Program) []string {
 
 func crossRefs(p *Program) int { return len(CrossRefs(p)) }
 
-// MaxStructFields 是 App 的根和挂在上面的每个结构体最多几个字段（docs/refactor-plan.md 阶段 6 的关口）。
+// MaxStructFields 是 App 的根和挂在上面的每个结构体最多几个字段（超过就该拆成更小的结构体）。
 const MaxStructFields = 25
 
 // BigStructs 是 App、Window、Workspace、Repo 和它们的字段里直接是 app 包结构体（值或指针）的那些中，

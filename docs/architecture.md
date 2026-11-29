@@ -46,6 +46,10 @@ Dependencies point left to right, with no cycles (Go wouldn't allow them anyway)
     - what `ui` reports about the frame being drawn goes through methods (`HoverGitRow`, `NoteTreeFocus`, `NoteTreeDrag`, ...;
       see [app.md](architecture/app.md#frame-phases)), and what only `ui` reads about the previous frame stays in `ui`.
   - That is why `app` also imports mygo's `ui` and `editor`, but only for key / modifier types and plain data (`Selection`, `Font`, `Color`, decoded images, `Rect`); all list and input widget state (`ListState`, `Handle`, `ScrollState`) is `ui`'s, `app` asks for scrolls through list requests (`ListDo`), and widgets bind to app state only through binding accessors (`app/bind.go`).
+- A drawing function takes the state it reads (`*workspace.Settings`, a module's state, `[]*app.Repo`, ui's own `*wsView`) and
+  either callbacks or a small interface it declares for the `App` methods it calls (at most eight). Only composition
+  functions (context menus, whole panels, the root view) take `*app.App`. `internal/arch` checks this
+  (`ui/narrowable-app-funcs` = 0); see [The UI layer](architecture/ui.md).
 
 ### Logic packages and widget packages
 
@@ -102,23 +106,31 @@ Besides `app` / `ui`, it uses directly:
   check that the original repository and document still exist: capture `wsScope(a)` / `repoScope(a, r)` and check `Alive()`
   (or let `core.Go` drop the result), and for documents check `d.Gen.Is(gen)`. "Only the last request counts" is a
   `core.Latest` field, never a hand-rolled `int` counter (`gen-fields` in `TestRatchet`).
-- To give the keyboard to a particular widget, `app` sets a one-shot `FocusXxx` request field; the UI function that draws that
-  widget sees it, calls `Focus(c)` and clears it.
+- To give the keyboard to a particular widget, `app` files one focus request (`RequestFocus(target)`); the UI function that
+  draws that widget takes it (`TakeFocus(target)`) and calls `Focus(c)`. Modals are items on the window's dialog stack
+  (`ShowDialog` / `Dismiss`).
+- State changes that must reach state.json call `MarkDirty`, which queues one `Flush` on the main loop however many times it is
+  called before then; window close, workspace switch and quit flush directly.
+- Inside `app`, each feature is a module: a group of files listed in `internal/arch/modules.go` with one state struct on
+  `Workspace` and/or `Repo` (`Workspace.Term`, `Repo.Panel`, …) that only its own files touch; the rest of `app` goes
+  through its methods. Each module registers its commands from its own file, and after a repository refresh the modules'
+  hooks run in a fixed order (`afterRefresh` in `watch.go`).
 
-For details (what is in `Window` and `Workspace`, the full list of `FocusXxx` fields, the command registry, multiple windows), see
-[App, commands and windows](architecture/app.md).
+For details (what is in `Window` and `Workspace`, modules, frame phases, dialogs, focus requests, the command registry,
+multiple windows), see [App, commands and windows](architecture/app.md).
 
 ## Subsystems
 
 | Document | Contents |
 |---|---|
-| [App, commands and windows](architecture/app.md) | `App`, `FocusXxx`, `switchTo`; the command registry and the menus, shortcuts and palette generated from it; custom shortcuts; multiple windows, startup, closing windows and quitting, the settings and About windows, versions, auto-update |
+| [App, commands and windows](architecture/app.md) | `App` (`Window` / `Workspace`), modules, frame phases, the dialog stack, focus requests, `switchTo`; the command registry and the menus, shortcuts and palette generated from it; custom shortcuts; multiple windows, startup, closing windows and quitting, the settings and About windows, versions, auto-update |
+| [The UI layer](architecture/ui.md) | What a drawing function takes (state, callbacks, small consumer interfaces; composition keeps `*app.App`), ui's view state (`winState` / `wsView`), binding accessors and list requests, reporting back to `app`, `uikit`, why ui is one package, the source-scanning checks |
 | [Workspaces, settings, sessions and the state file](architecture/state.md) | `.code-workspace` files and plain folders, `Settings`, per-workspace `Session`, the state folder, the state.json format and migrations |
 | [Git](architecture/git.md) | All repositories visible at once, the Git sidebar, merged history; reads and refreshing, the write-command queue, credentials, conflicts, operations in progress, branches / tags / remotes, history, the commit graph, worktrees, submodules, interactive rebase, cloning, remote web pages, plain folders |
-| [Diff and staging](architecture/staging.md) | Staging / unstaging / discarding by hunk and by line and how patches are assembled; the two code paths of the Diff tab (ged / mygo), the model and view of the ged Diff, inline editing; the editor change bar and inline cards |
+| [Diff and staging](architecture/staging.md) | Staging / unstaging / discarding by hunk and by line and how patches are assembled; the Diff tab drawn by ged and its headless model (`docs.DiffModel`, `internal/linediff`); the layers and view of the ged Diff, editing in place; the editor change bar (`docs.HunkTracker`) and peek card |
 | [File watching and the file tree](architecture/files.md) | One watcher per repository and its two kinds of hints; the file tree model (`git ls-files`, incremental updates, lazily read ignored files, compact folders), interaction and appearance |
 | [Context menus and button menus](architecture/menus.md) | Grove's own menus: where they are used, the `uikit.PopMenu` state machine, events and drawing in `ui/gmenu.go`, frosted glass, the few places that still use mygo menus |
-| [Editor, search and local history](architecture/editor.md) | Documents and tabs, large files, encodings, saving, formatting, outline and sticky scroll, navigation, editor groups; Grove's own editor widget `ged` (the single-pane editor and shared parts); cross-repository search and replace; local history |
+| [Editor, search and local history](architecture/editor.md) | Documents and tabs (`Doc` / shared Document, payloads, attachments), the edit model, large files, encodings, saving, formatting, outline and sticky scroll, navigation, editor groups; Grove's own editor widget `ged` (the single-pane editor used by every text tab, and the shared parts); cross-repository search and replace; local history |
 | [Markdown rendering](architecture/markdown.md) | Preprocessing in `mdprep`, layout and drawing in `gmd`, cascading in `css`, emoji shortcodes, Mermaid and math (`render`), side-by-side preview and scroll sync |
 | [Language servers](architecture/lsp.md) | Optional `gopls` / `typescript-language-server` / `clangd` / `rust-analyzer` / `ty` / `ruff` and custom servers added by extension in Settings, for Go to Definition, hover, diagnostics, completion, Signature Help, outline and workspace symbols, Find References, Rename Symbol, Code Actions and `lsp` formatting: the validated write path, refactor preview, undo and the `workspace/applyEdit` gate, one shared `lsp.Manager`, one process for every repository (one per repository for clangd and custom servers), `Resolve` precedence and the effective set, a primary server plus additional ones (ruff next to ty) on one file, cleanup of orphaned server processes, lifecycle, incremental document sync, watched files, progress, fallbacks and staleness rules, no network and no repository writes by the servers themselves, the settings page and status bar item, limits with mygo's editor, the fake server for tests |
 | [Terminal](architecture/terminal.md) | Tabs and splits, tasks, agent status, saving scrollback, the termd background process |
@@ -136,7 +148,7 @@ Other documents: [testing](testing.md), [releasing](release.md), [shortcut table
 | `internal/uikit/` | Widget-free UI interaction state machines owned by `ui`: Grove's own menus (`PopMenu`, `MenuSink`, targets, submenu timing, filtering), the sidebar scroll-wheel glide (`SideScroll`), file tree hover-tip timing (`TreeTip`). Tested headless by feeding events |
 | `internal/keys/` | Shortcut labels: `Label` (`⇧⌘P`), `Accel` (`Cmd+Shift+P`, for the menu bar), `Name` (one key). Leaf package shared by `app` and `uikit` |
 | `internal/core/` | Shared async primitives for `app`, independent of `App`: `Scope` (ctx + main-thread hop), `Go` / `Do` (background work that reports back unless its scope is cancelled), `Spawn` (long-lived loops), `Latest` / `GoLatest` (only the last request applies), `Running` (count for tests and logs) |
-| `internal/ui/` | Pure UI, one file per area: `view.go` (overall layout), `titlebar.go`, `sidebar.go` (file tree), `gitbar.go`, `search.go`, `outline.go`, `openeditors.go`, `tabs.go` (editor groups and tab contents), `history.go` / `graph.go` (right panel), `bottom.go` (terminal / output / problems), `statusbar.go` / `statusdoc.go` (status bar; the latter holds the items for the current tab and the language / indentation / line ending / encoding menus), `palette.go`, `dialogs.go` / `dialogframe.go`, `menus.go` (context menus), `settings.go` / `about.go` (the two small windows), `widgets.go` / `icons.go` / `fileicons.go` / `accent.go` |
+| `internal/ui/` | Pure UI, one file per area: `view.go` (overall layout), `winstate.go` (ui's per-window and per-workspace view state, `winOf` / `wsOf`), `titlebar.go`, `sidebar.go` (file tree), `gitbar.go`, `search.go`, `outline.go`, `openeditors.go`, `tabs.go` (editor groups and tab contents), `history.go` / `graph.go` (right panel), `bottom.go` (terminal / output / problems), `statusbar.go` / `statusdoc.go` (status bar; the latter holds the items for the current tab and the language / indentation / line ending / encoding menus), `palette.go`, `dialogs.go` / `dialogframe.go`, `menus.go` (context menus), `settings.go` / `about.go` (the two small windows), `widgets.go` / `icons.go` / `fileicons.go` / `accent.go` |
 | `internal/workspace/` | `.code-workspace` parsing, the state.json schema and migration of old formats, `Settings`, `Session` (per-workspace tabs, expanded folders, terminals, layout), the `Store` shared by all windows, the JSON form of settings (`settingsjson.go`), reading `files.exclude` |
 | `internal/git/` | Invoking git. Reads: status (porcelain v2), both sides of a diff, log, branches / tags / remotes, blobs, ls-files, blame, worktrees, submodules. Writes: `RunRW` / `RunOp` (non-interactive environment, timeouts, process groups). Hunk- and line-level patches (`hunk.go`), turning remote URLs into web pages (`web.go`), explanations of common errors (`explain.go`), detecting commands that need a terminal (`interactive.go`) |
 | `internal/askpass/` | Both ends of credential prompts: `Main` / `Run` handle the `Grove askpass <prompt>` child process (connect to the socket, send one line of JSON, wait for the answer); `Listen` / `Server` / `Close` handle the app side; `CleanStale` cleans up folders left over from last time; `Classify` recognizes username, password and passphrase prompts |
@@ -171,9 +183,42 @@ Other documents: [testing](testing.md), [releasing](release.md), [shortcut table
 | `internal/appicon/` | Draws the app icon with a signed distance field (a steel-blue G-shaped git branch on a light rounded square); `-update` generates `assets/icon.png`, and the About and update windows use the same drawing code |
 | `internal/testutil/` | Test helpers: temporary repositories (`TempRepo` / `NewRepo` / `ThreeRepos` / `SubmoduleRepo`), the background callback queue `Queue`, waiting by pumping frames, `Budget` / `Race`, `WaitTermReady` |
 | `internal/uitest/` | Driver for UI tests: `Start` builds a windowless `App` + Tester with browser / Finder / clipboard stubbed out; `Wait*` helpers; state reads and writes that tests use instead of reaching into fields (`Text` / `Select` / `Cursor` / `Selected`, `AllLoaded` / `Idle` / `Ready`, `SetSettings`, window layout such as `SetBottomBar` / `SetFullDiff`), so refactors that move fields change only this package |
-| `internal/arch/` | Architecture ratchet: loads the module with `go list -export` + go/types and measures structure (fields and methods of the big structs, `go` statements in app, ui writes to app/docs fields, mygo editor uses, layering inversions, ui tests' direct field references…); `TestRatchet` fails if any metric rises above `baseline.json` (see [refactor-plan.md](refactor-plan.md) §5) |
+| `internal/arch/` | Architecture ratchet: loads the module with `go list -export` + go/types and measures structure (fields and methods of the big structs, `go` statements in app, ui writes to app/docs fields, mygo editor uses, layering inversions, ui tests' direct field references…); `TestRatchet` fails if any metric rises above `baseline.json` (see [Architecture ratchet](#architecture-ratchet)) |
 | `tools/measure/` | Scripts for measuring memory and startup time, not shipped in the app: `measure.sh`, `report.py`, `longrun.sh`, `seed/`; on the Go side there is only `TestMeasureScripts` |
 | `.github/workflows/` | `ci.yml`: vet, test and build the .app on pushes to main and on PRs (`-race` runs on manual trigger or weekly); `release.yml`: on a `v*` tag, build, sign and upload the update packages to a draft Release (see [release.md](release.md)); `claude.yml`: runs the Claude Agent SDK when `@claude` is mentioned in an issue / PR comment (`.github/claude/`) |
+
+## Architecture ratchet
+
+`internal/arch` loads the module with go/types and measures its structure; `TestRatchet` fails when a metric rises above
+`internal/arch/baseline.json`, and asks for `go test ./internal/arch -run TestRatchet -update` when one drops. Fix a rise
+by changing the structure, never by hiding it from the counter. Every metric's definition is in `internal/arch/metrics.go`;
+`ARCH_DEBUG=1` lists the individual hits for most of them.
+
+Held at 0 (a new hit is a design error):
+
+- layering: `inversions` (docs → ged / gmd / mygo ui, search → docs, workspace → lsp, uikit → app / docs / workspace / ui);
+- ownership: `ui/state-writes` (ui writing `app` fields), `modules/cross-refs` (an `app` file touching another module's
+  state), `app/big-structs` (structs on the `App` roots with more than 25 fields), `app/embeds`, `app/struct-copy`;
+- UI narrowing: `ui/narrowable-app-funcs`;
+- async: `app/go-stmts` (bare `go` in `app`), `gen-fields` (hand-rolled generation counters instead of `core.Latest`);
+- editor: `mygo-widgets`, `mygo-editor/text-types`, `docs/st-refs`, `env-fallbacks`, `ui/useGedEditor-conds`,
+  `ui/resting-calls` (every text tab draws through ged's single-pane editor; no fallback paths).
+
+Ratchets that are not at their floor and may only go down:
+
+| Metric | Value | What it is |
+|---|---|---|
+| `methods/app.App` | 1172 | methods on `*App`. Modules are file groups inside package `app`, so their methods still hang on `App` |
+| `ui/app-param-funcs` | 96 | ui functions taking `*app.App`, all composition (see [ui.md](architecture/ui.md)) |
+| `mygo-editor/buf-calls` | 159 | calls on `text.Buffer` (mygo's buffer behind the `internal/text` aliases) from `app` / `ui` |
+| `kind-files` | 55 | files that switch on `docs.Kind` |
+| `docs/payload-files` | 20 | files that touch a per-kind payload: the modules that open them, tab load / close dispatch, drawing |
+| `ui/settings-writes` / `ui/docs-writes` | 70 / 27 | the Settings window's bindings; ui's per-tab view attachments |
+| `uitest/app-field-refs` / `uitest/docs-field-refs` | 2175 / 615 | ui tests reading fields directly instead of through `uitest` |
+
+The field counts of `App`, `Window`, `Workspace`, `Repo`, `docs.Doc` and the three `ged.Diff` layers, the methods of
+`ged.Diff`, all references to mygo's `ui` / `editor` packages from `app` / `ui` (`mygo-editor/uses`), and the package-level
+variables of `app` and `ui` (all of them, and the ones written after init) are ratcheted the same way.
 
 ## Development conventions
 
@@ -181,6 +226,9 @@ New code must follow these conventions:
 
 - The UI only reads state; state changes go through commands (`a.Exec(id)`) or `App` methods. Background goroutines return to
   the main thread only through `a.W.Update`; grab `up := a.W.Update` before starting (`switchTo` swaps `a.Ws`).
+- New `app` state belongs to a module: add it to that module's state struct (listed in `internal/arch/modules.go`) and give
+  other files methods, not fields. New ui functions take the state they read and a small interface for the methods they
+  call (see [ui.md](architecture/ui.md)).
 - Register new actions in `app/commands.go` first; menus, shortcuts, the palette, tooltips and the shortcut docs all come from
   there. After changing keys, run `TestShortcutDoc -update`.
 - Git read commands run with `GIT_OPTIONAL_LOCKS=0 LC_ALL=C`; write commands are non-interactive, have timeouts and go through the

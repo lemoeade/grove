@@ -1,0 +1,126 @@
+# The UI layer
+
+`internal/ui` draws every window from `app`'s state, once per frame. This page covers what a drawing function may read and
+change, where view-only state lives, how ui reports facts back to `app`, the shared widget package `internal/uikit`, and the
+checks that keep all of this in place. For `app`'s side of the protocol (frame phases, the dialog stack, focus requests,
+modules) see [app.md](app.md).
+
+## Reading and changing state
+
+- ui reads state and changes it only through commands (`a.Exec(id)`) or named `App` methods. It never assigns to fields of
+  `app` types: `internal/arch` counts every such write, including taking a field's address, through any pointer
+  (`ui/state-writes`, gated at 0; `ARCH_DEBUG=1` lists them).
+- Widgets that need a pointer to bind to (a text field, a list selection, a splitter) get it from the binding accessors in
+  `app/bind.go`: `ListSel`, `PanelSize`, `SettingsInput`, `HistQueryInput`, each dialog's `Inputs()`, `EdNode.Share`,
+  `ViewSlot`… Nothing else hands ui a pointer into `app` state for writing.
+- Writes to `workspace` types (settings and layout) are counted separately (`ui/settings-writes`): the Settings window binds
+  its controls to the fields of `workspace.Settings` it gets from `SettingsInput`, and that count may not grow. Writes to
+  `docs` types (`ui/docs-writes`) are the per-tab view attachments ui owns.
+
+## What a drawing function takes
+
+A drawing function takes the state it reads, not the whole `*app.App`:
+
+- **State** comes as pointers or values: `set *workspace.Settings` (`a.W.Settings()`), `lay *workspace.Panels`
+  (`a.W.Layout()`), `repos []*app.Repo`, and the module states through read accessors on `Window` / `Workspace`
+  (`TreeState()`, `HistState()`, `PaletteView()`, `SearchView()`, `NetView()`, `GitView()`, `ProbView()`, `Hooks()`,
+  `FromMain()`). The accessors return pointers so a view sees the current value every frame; writing through them is still
+  counted by `ui/state-writes`. ui's own view state comes as `win *winState` / `ws *wsView` (below).
+- **Actions** come as callbacks when there are one or two (`closeDoc func(d *docs.Doc)`, passed as the method value
+  `a.CloseDoc`). With three to eight, the function declares a consumer interface right above itself, named after it:
+
+  ```go
+  // histSearchActs 是 histSearch 要应用做的事（*app.App 满足它）。
+  type histSearchActs interface {
+  	ClearHistQuery()
+  	HistQueryChanged()
+  	HistQueryErr() string
+  	HistQueryInput() *string
+  	ReloadHistories()
+  	TakeFocus(to app.FocusTarget) bool
+  }
+
+  func histSearch(hist *app.HistPanel, ws *wsView, act histSearchActs, c *wui.Context) { … }
+  ```
+
+  `*app.App` satisfies every such interface, so callers pass `a`. A caller whose own interface is a superset hands it down
+  as `act`.
+- **Composition** functions keep `*app.App`: context menus (`repoMenu`, `fileMenu`, `tabMenu`), whole panels (`gitView`,
+  `sidebar`, `allHistory`, `rightBar`), the main area and the root `View`. What they and the functions they call need adds
+  up to more than eight methods or four pieces of state, so narrowing them would mean one big interface or an aggregate
+  "environment" struct. That only renames the dependency on everything, so they take `*app.App` and say so.
+
+The rule is checked, not just written down. `ui/narrowable-app-funcs` counts ui functions that take `*app.App` although
+everything they and the functions they hand `a` to use fits in eight `App` methods and four pieces of state (`a.W.X` /
+`a.Ws.X`, or a `winOf` / `wsOf` result). A function that passes `a` into an interface parameter is charged with that
+interface's methods; one that stores `a` or passes it outside ui counts as needing all of it. The metric is gated at 0. The
+total number of ui functions that still take `*app.App` (`ui/app-param-funcs`) is a ratchet and may only go down.
+
+`winOf(a)` and `wsOf(a)` are the exceptions: they are how ui keys its own state to the window and to the workspace (next
+section), so they take the `App`.
+
+## View state
+
+State that only ui reads (scroll positions, hover, list and input widget state, menus, tooltip timers, drag feedback,
+measured heights) lives in ui, not in `app`:
+
+- `winState` (`ui/winstate.go`) is per window, hung on the window as `a.W.View` (an `any` that `app` never looks into);
+  `winOf(a)` returns it.
+- `wsView` is per workspace and lives inside `winState`; `wsOf(a)` returns it and starts a fresh one when `a.Ws` changes,
+  so switching workspaces drops the old view state with the old workspace. `prune` drops entries for repositories and
+  editor groups that have gone away.
+- Per-tab view state is a `tabView` attachment on the tab (`docs.Ext`), holding the ged views and their sync bookkeeping
+  (see [editor.md](editor.md)).
+- List widget state (`ListState`, `Handle`, `ScrollState`) is ui's. When `app` wants a list scrolled or a ⇧-range
+  extended it files a list request (`ListDo`), which ui applies when it builds that list (`listReq` / `TakeListReq`).
+
+## Reporting back to `app`
+
+What ui learns while drawing (which Git row is hovered, whether the file tree has focus, where a drag is) goes to `app`
+through named methods (`HoverGitRow`, `NoteTreeFocus`, `NoteTreeDrag`, …) during the frame. `app` reads these facts after
+the frame (`EndFrame` / `AfterFrame`, see [app.md](app.md#frame-phases)). Keyboard hand-offs go the other way: `app` files
+one focus request (`RequestFocus`), and the drawing function for that target takes it (`TakeFocus`) and calls `Focus(c)`.
+
+Hover and Signature Help bodies are data (`docs.Tip.Body`), so `app` never builds widgets; ui renders them.
+
+## `internal/uikit`
+
+`uikit` holds ui's interaction state machines that need no widgets and no app state: Grove's own context menus
+(`PopMenu`: items, placement, hit testing, submenu timing, filtering), the sidebar scroll-wheel glide (`SideScroll`) and
+the file tree hover-tip timing (`TreeTip`). It is tested headless by feeding events. It imports mygo and leaf packages
+(`keys`, `fuzzy`, `i18n`) only; importing `app`, `docs`, `workspace` or `ui` counts as a layering inversion in
+`internal/arch` (gated at 0).
+
+## Package layout
+
+ui is one package, organized one file per area (see the directory table in [architecture.md](../architecture.md)).
+A file group moves into its own package only when it makes no sideways calls into the rest of ui. Measured with
+go/types:
+
+| Group | Calls into other ui files (besides shared widgets) |
+|---|---|
+| History panel (`history.go`, `graph.go`) | 20 names: context menus, Git bar row helpers, local history views, per-workspace view state |
+| Terminal / Output / Problems (`bottom.go`) | 14 names: context menus, Problems, tab strip helpers, view state |
+| Command palette (`palette.go`) | 7 names: view state and list requests, file and symbol glyphs |
+| Settings (`settings.go`, `lspsettings.go`, `keybind.go`) | 6 names (icons and two small helpers), plus about 40 shared widget names |
+
+Only Settings comes close. Splitting it off would first mean turning the shared widget layer (`widgets.go`, `look.go`,
+`accent.go`, `frost.go`, `dialogframe.go`, `icons.go`, about 1,700 lines that read `workspace.Settings`) into an exported
+package, which every ui file would have to switch to. That would only fence off three files. What the split is meant to
+achieve, a view that can't reach state it doesn't use, is already enforced function by function by the narrowing rule
+above. So ui stays one package, plus `uikit` for widget-free state machines.
+
+## Visual constants
+
+Icon sizes, button hit areas, font sizes, corner radii and shadows come from the constants in `widgets.go` (see the
+conventions in [AGENTS.md](../../AGENTS.md#conventions)). `TestIconSizes`, `TestButtonSizes` and `TestVisualConsts` scan
+the sources of every ui package listed in `uiPackages` (`internal/ui`, `internal/uikit`) and fail on literal numbers.
+`TestAccessLabels` draws the main window and the Settings window in their common states and fails on any icon button
+without a label. A new region, overlay or window needs a step there.
+
+## Tests
+
+ui tests drive a windowless `App` and a mygo Tester through `internal/uitest`: open files, wait for conditions, read
+document text, selections, readiness and module state through accessors instead of fields (`uitest.Settings`,
+`TreeSel`, `TermTabs`, `Docs`, …). `uitest/app-field-refs` and `uitest/docs-field-refs` count the tests' remaining
+direct field references and may only go down.
