@@ -175,9 +175,9 @@ type Diff struct {
 
 // diffLayer 是 Diff 比的内容：两边的行和由它们算出来的行、改动块、折叠、分词。
 type diffLayer struct {
-	plain   bool        // 单栏的文件编辑器（editor.go）：没有旧的一边
-	bare    bool        // 单栏、这一帧给了 Style.NoGutter：没有行号那一列，不能折
-	folded  map[int]int // 单栏编辑器折起来的：头一行 → 藏到第几行（含）
+	plain   bool   // 单栏的文件编辑器（editor.go）：没有旧的一边
+	bare    bool   // 单栏、这一帧给了 Style.NoGutter：没有行号那一列，不能折
+	fold    folder // 单栏编辑器的折叠（fold.go）
 	lines   [2][]string
 	lang    *editor.Language
 	aligned []Row
@@ -203,10 +203,8 @@ type viewCore struct {
 	dwellState
 	style       *Style // 上一次 View 的样子（估折几行、外面问位置时用）
 	key         any
-	gutterHover bool             // 指针在行号那块上（单栏编辑器画能折的箭头）
-	ellipses    map[int]wui.Rect // 这一帧折起来的行后面那个“⋯”在哪（本地坐标）
-	guide       guides           // 这一帧的缩进参考线
-	stuck       [2][]int         // 这一帧两边吸在顶上的行（sticky.go）
+	guide       guides   // 这一帧的缩进参考线
+	stuck       [2][]int // 这一帧两边吸在顶上的行（sticky.go）
 	stickyHover stickyHit
 	cache       layoutCache // 排好的行（layout.go）
 	vp          Viewport    // 滚到哪、滚轮滑着、拖滚动条（viewport.go）
@@ -346,7 +344,7 @@ type lineLayout struct {
 func NewDiff() *Diff {
 	d := &Diff{}
 	d.open, d.hover, d.cur, d.vp.want, d.side, d.anchor, d.goalX, d.wrap.wrapAt, d.findCur = map[int]Reveal{}, -1, -1, -1, 1, -1, -1, -1, -1
-	d.wrap.d, d.cache.d, d.vp.d = d, d, d
+	d.wrap.d, d.cache.d, d.vp.d, d.fold.d = d, d, d, d
 	return d
 }
 
@@ -411,7 +409,7 @@ func (d *Diff) update(old, new []string) bool {
 		d.sel, d.selecting = selection{}, false
 	}
 	if d.plain {
-		d.shiftFolds(before, new)
+		d.fold.shift(before, new)
 	}
 	d.refold()
 	if d.findQ != "" { // 内容变了：重找，当前那处留着（夹到新的个数里）
@@ -484,7 +482,7 @@ func (d *diffLayer) Unified() bool { return d.unified }
 // refold 按 full、open、unified 重排显示的行，跟着重算行和改动的对应。
 func (d *Diff) refold() {
 	if d.plain { // 单栏没有改动：rowHunk 不存（hunkOf 都是 -1），没折起来时 rows 也不存（row(i) 就是第 i 行）
-		d.rows = d.plainRows()
+		d.rows = d.fold.rows()
 		d.wrap.topsDirty, d.wrap.etopsDirty = true, true
 		d.rowHunk, d.hunkRow, d.hunkEnd = nil, nil, nil
 		return
@@ -978,7 +976,7 @@ func View(c *wui.Context, key any, d *Diff, s Style) wui.Element {
 	d.wrap.set(s.Wrap)
 	d.editable, d.buf = s.Buf != nil && !s.ReadOnly, s.Buf
 	if d.bare = d.plain && s.NoGutter; d.bare {
-		d.UnfoldAll()
+		d.fold.unfoldAll()
 	}
 	if !d.editable {
 		d.compose = ""
@@ -1224,11 +1222,11 @@ func (d *Diff) input(ev wui.InputEvent, s *Style) bool {
 		d.endGroup()
 		i := d.vp.rowAt(ev.Y, g)
 		if d.plain && i >= 0 {
-			if line, ok := d.ellipsisAt(ev.X, ev.Y); ok {
-				d.Unfold(line)
+			if line, ok := d.fold.ellipsisAt(ev.X, ev.Y); ok {
+				d.fold.unfold(line)
 				return true
 			}
-			if d.inFoldGutter(ev.X, g) && d.ToggleFold(d.row(i).New) {
+			if d.fold.inGutter(ev.X, g) && d.fold.toggle(d.row(i).New) {
 				return true
 			}
 			if s.GutterClick != nil && ev.X < g.paneX[1]+g.textX && ev.Mods == 0 && ev.Clicks == 1 && s.GutterClick(d.row(i).New) {
@@ -1320,8 +1318,8 @@ func (d *Diff) input(ev wui.InputEvent, s *Style) bool {
 		if s.Hover != nil {
 			d.trackHover(ev.X, ev.Y, hv, inBar, g, s)
 		}
-		if gh := d.plain && !inBar && hv >= 0 && ev.X < g.textX; gh != d.gutterHover {
-			d.gutterHover = gh
+		if gh := d.plain && !inBar && hv >= 0 && ev.X < g.textX; gh != d.fold.hover {
+			d.fold.hover = gh
 			d.hover = hv
 			return true
 		}
@@ -1683,7 +1681,7 @@ func (d *Diff) paintCell(p *wui.Painter, r wui.Rect, g geom, s *Style, side int,
 	if d.plain {
 		if !d.bare {
 			number(row.New, g.numR)
-			d.paintFoldMark(p, x0, y, line, g, s)
+			d.fold.paintMark(p, x0, y, line, g, s)
 		}
 		d.paintChange(p, x0, y, h, line, g, s)
 	} else if d.unified { // 两列：旧的行号、新的行号（删掉的行只有旧的，加的只有新的）
@@ -1765,7 +1763,7 @@ func (d *Diff) paintCell(p *wui.Painter, r wui.Rect, g geom, s *Style, side int,
 		if d.plain {
 			d.paintSquiggles(p, l, line, sx, vy, g, s)
 			paintNotes(p, l, line, sx, vy, g, s)
-			d.paintEllipsis(p, r, l, line, sx, y, g, s)
+			d.fold.paintEllipsis(p, r, l, line, sx, y, g, s)
 		}
 		if side == 1 && d.buf != nil && d.focused && d.sel.side == 1 && line == d.sel.b.line {
 			d.paintCaret(p, r, l, sx, vy, g, s)

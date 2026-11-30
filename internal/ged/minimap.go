@@ -197,8 +197,8 @@ func (d *Diff) minimapInput(ev wui.InputEvent, g geom) (took, handled bool) {
 			return true, true
 		}
 		if in {
-			changed := !d.mm.on || d.hover != -1 || d.gutterHover
-			d.mm.on, d.hover, d.gutterHover = true, -1, false
+			changed := !d.mm.on || d.hover != -1 || d.fold.hover
+			d.mm.on, d.hover, d.fold.hover = true, -1, false
 			return changed, true
 		}
 		d.mm.on = false

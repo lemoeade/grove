@@ -120,7 +120,7 @@ func (d *Diff) runEdit(cmd editor.Command, c pos, g geom, s *Style) bool {
 	last := pos{len(lines) - 1, len(lines[len(lines)-1])}
 	a, b := d.sel.span()
 	if d.plain {
-		if done, ok := d.foldCommand(cmd); ok {
+		if done, ok := d.fold.command(cmd); ok {
 			return done
 		}
 		switch cmd { // 单栏编辑器的查找条是 ged 的（Diff 的查找由 App 的命令开）
