@@ -4,7 +4,7 @@ import wui "github.com/egoist/mygo/ui"
 
 // 右键菜单：菜单本身由调用方画（Style.Menu 接右键的按下、拖、松开），视图只记按在哪（Spot），
 // 再给几个菜单项要用的动作（Run 编辑菜单的命令、SpotLine 按在的那一行的字、FileLine 跳到文件的哪一行）。
-// 键盘开菜单（⇧F10 / 菜单键）时调用方先调 KeySpot，按光标 / 当前那处改动定 Spot。
+// 键盘开菜单（⇧F10 / 菜单键）时调用方先调 ContextMenu().KeySpot，按光标 / 当前那处改动定 Spot。
 
 // Spot 是右键按在哪。
 type Spot struct {
@@ -15,11 +15,21 @@ type Spot struct {
 	Fold int // 按在折叠条上时是第几行（rows 的下标，给 ExpandMore），不然 -1
 }
 
-// MenuSpot 是上一次右键（或 KeySpot）记下的位置。
-func (d *viewCore) MenuSpot() Spot { return d.spot }
+// ContextMenu 是视图这边的右键菜单：上一次按在哪、右键还按着没有。菜单本身由调用方画。
+type ContextMenu struct {
+	d    *Diff
+	spot Spot // 上一次右键按在哪
+	held bool // 右键按着（按着拖、松开也给 Style.Menu）
+}
 
-// menuInput 把右键的按下、按着拖、松开交给 Style.Menu；按下时先记好按在哪、把选择挪过去。
-func (d *Diff) menuInput(ev wui.InputEvent, g geom, s *Style) (took, handled bool) {
+// ContextMenu 是视图的右键菜单（按在哪、键盘开菜单时对着哪）。
+func (d *Diff) ContextMenu() *ContextMenu { return &d.menu }
+
+// Spot 是上一次右键（或 KeySpot）记下的位置。
+func (cm *ContextMenu) Spot() Spot { return cm.spot }
+
+// input 把右键的按下、按着拖、松开交给 Style.Menu；按下时先记好按在哪、把选择挪过去。
+func (cm *ContextMenu) input(ev wui.InputEvent, g geom, s *Style) (took, handled bool) {
 	if s.Menu == nil {
 		return false, false
 	}
@@ -28,16 +38,16 @@ func (d *Diff) menuInput(ev wui.InputEvent, g geom, s *Style) (took, handled boo
 		if !(ev.Button == 1 || ev.Button == 0 && ev.Mods&wui.Ctrl != 0) || ev.X >= g.w-g.right {
 			return false, false
 		}
-		d.menuAt(ev, g, s)
-		d.menuHeld = true
+		cm.at(ev, g, s)
+		cm.held = true
 		s.Menu(ev)
 		return true, true
 	case wui.InputPointerMove, wui.InputPointerUp:
-		if !d.menuHeld {
+		if !cm.held {
 			return false, false
 		}
 		if ev.Kind == wui.InputPointerUp {
-			d.menuHeld = false
+			cm.held = false
 		}
 		s.Menu(ev)
 		return true, true
@@ -45,9 +55,10 @@ func (d *Diff) menuInput(ev wui.InputEvent, g geom, s *Style) (took, handled boo
 	return false, false
 }
 
-// menuAt 记下右键按在哪；按在正文上、不在选中的字里时选择挪到那里（只看时是取消选择，就地编辑时放光标），
+// at 记下右键按在哪；按在正文上、不在选中的字里时选择挪到那里（只看时是取消选择，就地编辑时放光标），
 // VS Code 也是这样：右键菜单对着的总是指针下的东西。
-func (d *Diff) menuAt(ev wui.InputEvent, g geom, s *Style) {
+func (cm *ContextMenu) at(ev wui.InputEvent, g geom, s *Style) {
+	d := cm.d
 	d.focus = true
 	d.goalX = -1
 	d.hist.cut()
@@ -59,19 +70,19 @@ func (d *Diff) menuAt(ev wui.InputEvent, g geom, s *Style) {
 	if d.unified && i >= 0 {
 		side = rowSide(d.row(i))
 	}
-	d.spot = Spot{Side: side, Line: -1, Hunk: -1, New: d.newLineFrom(i), Fold: -1}
+	cm.spot = Spot{Side: side, Line: -1, Hunk: -1, New: d.newLineFrom(i), Fold: -1}
 	if i >= 0 && d.row(i).Kind == Fold {
-		d.spot.Fold = i
+		cm.spot.Fold = i
 	}
 	if i < 0 || d.row(i).Kind == Fold {
 		return
 	}
 	d.side = side
 	if h := d.hunkOf(i); h >= 0 {
-		d.cur, d.spot.Hunk = h, h
+		d.cur, cm.spot.Hunk = h, h
 	}
 	line := lineOf(d.row(i), side)
-	d.spot.Line = line
+	cm.spot.Line = line
 	if line < 0 || g.inGutter(ev.X) {
 		return
 	}
@@ -100,7 +111,8 @@ func (d *diffLayer) newLineFrom(i int) int {
 
 // KeySpot 是键盘开菜单（⇧F10 / 菜单键）时对着哪：就地编辑有光标时按光标，不然按选中的字的头、当前那处改动、视口顶上那一行；
 // x、y 是菜单开在哪（本地坐标，那一行下面、正文的左边）。不改状态：调用方开菜单时再 SetSpot。
-func (d *Diff) KeySpot() (sp Spot, x, y float32) {
+func (cm *ContextMenu) KeySpot() (sp Spot, x, y float32) {
+	d := cm.d
 	side, line := d.side, -1
 	switch {
 	case d.buf != nil && d.sel.side == 1:
@@ -135,11 +147,12 @@ func (d *Diff) KeySpot() (sp Spot, x, y float32) {
 }
 
 // SetSpot 定菜单对着哪（键盘开菜单时用 KeySpot 给的）。
-func (d *viewCore) SetSpot(sp Spot) { d.spot = sp }
+func (cm *ContextMenu) SetSpot(sp Spot) { cm.spot = sp }
 
 // SpotLine 是 Spot 那一行的字（没有那一行时 ok 为 false）。
-func (d *Diff) SpotLine() (string, bool) {
-	sp := d.spot
+func (cm *ContextMenu) SpotLine() (string, bool) {
+	d := cm.d
+	sp := cm.spot
 	if sp.Line < 0 || sp.Side < 0 || sp.Side > 1 || sp.Line >= len(d.lines[sp.Side]) {
 		return "", false
 	}

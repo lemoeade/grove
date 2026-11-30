@@ -137,23 +137,23 @@ func gedDiff(win *app.Window, wsp *app.Workspace, actEd app.EdMod, actGit app.Gi
 	s.Menu = menuPointer(wsOf(win, wsp), c, g.Bounds(), owner, func(m menu) { gedMenu(win, actEd, actGit, actMD, actOps, m, d) })
 	el := ged.View(c, gedKey{d}, g, s)
 	if el.FocusWithin() { // ⇧F10 / 菜单键：在光标（或当前那处改动）那一行下面开
-		sp, x, y := g.KeySpot()
+		sp, x, y := g.ContextMenu().KeySpot()
 		b := g.Bounds()
 		wsOf(win, wsp).menuKeyAt = &uikit.MenuKeyTarget{Owner: owner, X: b.X + x, Y: b.Y + y,
-			Build: func(m uikit.MenuSink) { g.SetSpot(sp); gedMenu(win, actEd, actGit, actMD, actOps, m, d) }}
+			Build: func(m uikit.MenuSink) { g.ContextMenu().SetSpot(sp); gedMenu(win, actEd, actGit, actMD, actOps, m, d) }}
 	}
 	return el
 }
 
 // gedMenu 是 ged 的 Diff 的右键菜单，照 VS Code 的 Diff 编辑器：剪切 / 复制 / 粘贴；指针下那处改动的暂存 / 取消暂存 / 丢弃，
 // 选中的行的；复制这一行；查找、上 / 下一处；在编辑器中打开这一行；统一、全文、软换行、就地编辑；全选；路径。
-// 对着的是右键按下的那一处（ged.Diff.MenuSpot），不一定是当前标签，所以动作都按 d 做。
+// 对着的是右键按下的那一处（ged.Diff.ContextMenu().Spot），不一定是当前标签，所以动作都按 d 做。
 func gedMenu(win *app.Window, actEd app.EdMod, actGit app.GitMod, actMD app.MDMod, actOps app.OpsMod, m menu, d *docs.Doc) {
 	g, st := viewOf(d).diff, d.DiffModel
 	if g == nil || st == nil {
 		return
 	}
-	sp := g.MenuSpot()
+	sp := g.ContextMenu().Spot()
 	cur := actEd.CurrentDoc() == d
 	key := func(it menuItem, id string) menuItem {
 		if cur {
@@ -223,7 +223,7 @@ func gedMenu(win *app.Window, actEd app.EdMod, actGit app.GitMod, actMD app.MDMo
 		}
 	}
 	m.Separator()
-	if t, ok := g.SpotLine(); ok {
+	if t, ok := g.ContextMenu().SpotLine(); ok {
 		label := i18n.T("复制这一行")
 		if sp.Side == 0 {
 			label = i18n.T("复制旧版本的这一行")

@@ -267,10 +267,10 @@ func gedFile(win *app.Window, wsp *app.Workspace, actApp gedFileAppActs, actEd a
 		edPeekCard(actEd, actMD, c, d, row, left)
 	})
 	if el.FocusWithin() {
-		sp, x, y := g.KeySpot()
+		sp, x, y := g.ContextMenu().KeySpot()
 		b := g.Bounds()
 		wsOf(win, wsp).menuKeyAt = &uikit.MenuKeyTarget{Owner: owner, X: b.X + x, Y: b.Y + y,
-			Build: func(m uikit.MenuSink) { g.SetSpot(sp); gedFileMenu(actApp, actEd, actLSP, actOps, m, d) }}
+			Build: func(m uikit.MenuSink) { g.ContextMenu().SetSpot(sp); gedFileMenu(actApp, actEd, actLSP, actOps, m, d) }}
 	}
 	return el
 }

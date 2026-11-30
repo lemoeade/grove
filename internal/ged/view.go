@@ -70,7 +70,7 @@ type Style struct {
 	// Wrap 是长行折到下一行显示（自动换行）：一行占几行高按两边折出来多的那边算，不横着滚。
 	Wrap bool
 	// Menu 接右键（或 ⌃点）：按下、按着拖、松开都先给它（调用方开自己的菜单，按住拖到项上松开选它）。按下时视图先记好
-	// 按在哪（MenuSpot），按在选中的字外面时选择挪到那里（就地编辑时是放光标），指针下那处改动成了当前那处。nil 不接。
+	// 按在哪（ContextMenu().Spot），按在选中的字外面时选择挪到那里（就地编辑时是放光标），指针下那处改动成了当前那处。nil 不接。
 	Menu func(ev wui.InputEvent) bool
 	// Bindings 是就地编辑时改过的键（叠在 text.DefaultBindings 上，先查它；绑到 NoCommand 的键算拿走）。
 	Bindings []text.Binding
@@ -199,32 +199,28 @@ type diffLayer struct {
 
 // viewCore 是 Diff 怎么画、怎么滚：布局缓存、滚动、指针、小地图、分栏，加上自动换行（wrapState）和指针停稳（dwellState）。
 type viewCore struct {
-	wrap wrapState // 自动换行（wrap.go）
-	dwellState
-	style     *Style // 上一次 View 的样子（估折几行、外面问位置时用）
-	key       any
-	guide     guides      // 这一帧的缩进参考线
-	sticky    sticky      // 粘性滚动（sticky.go）
-	cache     layoutCache // 排好的行（layout.go）
-	vp        Viewport    // 滚到哪、滚轮滑着、拖滚动条（viewport.go）
-	ScrollY   float32
-	scrollX   [2]float32
-	w, h      float32  // 上一帧的大小（本地坐标），输入按它换算
-	box       wui.Rect // 上一帧画在哪（画的坐标）
-	lh        float32
-	hover     int // 指针在第几行（rows 的下标），-1 不在
-	hoverZ    int // 指针在折叠条的哪个箭头上（foldZone）
-	onBar     bool
-	mm        minimap    // 小地图（minimap.go）
-	barBox    wui.Rect   // 改动上那排按钮在哪（本地坐标；大小是上一帧量的）：按在上面的归按钮
-	split     float32    // 并排时左边占多宽（0 到 1，0 是一半）：拖中间那道线改，双击还原
-	splitting bool       // 正按着拖中间那道线
-	onSplit   bool       // 指针在中间那道线上
-	gutter    bool       // 指针在行号上（能选行时）
-	textLeft  [2]float32 // 两边正文从哪开始（画的坐标，上一帧的），给测试用
-	// 右键菜单（menu.go）
-	spot     Spot // 上一次右键按在哪
-	menuHeld bool // 右键按着（按着拖、松开也给 Style.Menu）
+	wrap     wrapState // 自动换行（wrap.go）
+	dwell    dwell     // 指针在字上停稳（dwell.go）
+	style    *Style    // 上一次 View 的样子（估折几行、外面问位置时用）
+	key      any
+	guide    guides      // 这一帧的缩进参考线
+	sticky   sticky      // 粘性滚动（sticky.go）
+	cache    layoutCache // 排好的行（layout.go）
+	vp       Viewport    // 滚到哪、滚轮滑着、拖滚动条（viewport.go）
+	ScrollY  float32
+	scrollX  [2]float32
+	w, h     float32  // 上一帧的大小（本地坐标），输入按它换算
+	box      wui.Rect // 上一帧画在哪（画的坐标）
+	lh       float32
+	hover    int // 指针在第几行（rows 的下标），-1 不在
+	hoverZ   int // 指针在折叠条的哪个箭头上（foldZone）
+	onBar    bool
+	mm       minimap     // 小地图（minimap.go）
+	barBox   wui.Rect    // 改动上那排按钮在哪（本地坐标；大小是上一帧量的）：按在上面的归按钮
+	split    splitter    // 并排时中间那道线（split.go）
+	gutter   bool        // 指针在行号上（能选行时）
+	textLeft [2]float32  // 两边正文从哪开始（画的坐标，上一帧的），给测试用
+	menu     ContextMenu // 右键菜单（menu.go）
 }
 
 // wrapState 是自动换行（wrap.go）。
@@ -237,14 +233,6 @@ type wrapState struct {
 	etopsDirty bool       // 行、宽、字体变了：etops 要重算（新排的行和估的不一样时不算）
 	topsDirty  bool       // 行变了、宽变了、新排的行和估的行数不一样：tops 要重算
 	wrapAt     int        // 开关换行前顶上的那行（rows 的下标），下一帧滚回它；-1 没有
-}
-
-// dwellState 是指针在字上停稳（单栏编辑器报 Style.Hover 用，editor.go）。
-type dwellState struct {
-	hoverPos  pos       // 指针停在哪个字上（hoverOn 时）
-	hoverOn   bool      // 指针在字上
-	hoverAt   time.Time // 指针停到 hoverPos 的时候
-	hoverSent bool      // 这次停稳已经报过 Style.Hover 了
 }
 
 // editLayer 是 Diff 怎么改：就地编辑、光标和选区、选行、撤销分组、和弦，加上查找条（Find、search）和涂别处一样的字（occ）。
@@ -323,7 +311,7 @@ type lineLayout struct {
 func NewDiff() *Diff {
 	d := &Diff{}
 	d.open, d.hover, d.cur, d.vp.want, d.side, d.anchor, d.goalX, d.wrap.wrapAt, d.search.cur = map[int]Reveal{}, -1, -1, -1, 1, -1, -1, -1, -1
-	d.wrap.d, d.cache.d, d.vp.d, d.fold.d, d.hist.d, d.search.d, d.occ.d, d.mm.d, d.sticky.d, d.guide.d = d, d, d, d, d, d, d, d, d, d
+	d.wrap.d, d.cache.d, d.vp.d, d.fold.d, d.hist.d, d.search.d, d.occ.d, d.mm.d, d.sticky.d, d.guide.d, d.menu.d, d.split.d, d.dwell.d = d, d, d, d, d, d, d, d, d, d, d, d, d
 	return d
 }
 
@@ -843,16 +831,8 @@ type geom struct {
 
 const rulerW = 14
 
-// splitMin 是拖中间那道线时一边至少占多宽（比例）。
-const splitMin = 0.15
-
-// nearSplit 是 x 在并排时中间那道线上（左右各 3 pt 的热区）。
-func (d *diffLayer) nearSplit(x float32, g geom) bool {
-	return !d.unified && x >= g.paneW[0]-3 && x <= g.paneX[1]+3
-}
-
 // Split 是并排时左边占多宽（0 是一半）。给测试用。
-func (d *viewCore) Split() float32 { return d.split }
+func (d *viewCore) Split() float32 { return d.split.at }
 
 func (d *Diff) geom(s *Style, w, h, scale float32) geom {
 	size := s.Font.Size
@@ -883,8 +863,8 @@ func (d *Diff) geom(s *Style, w, h, scale float32) geom {
 		g.paneW = [2]float32{w, w}
 	} else {
 		f := float32(0.5)
-		if d.split > 0 {
-			f = min(max(d.split, splitMin), 1-splitMin)
+		if d.split.at > 0 {
+			f = min(max(d.split.at, splitMin), 1-splitMin)
 		}
 		g.paneW[0] = float32(math.Floor(float64((w - 1) * f)))
 		g.paneX[1] = g.paneW[0] + 1
@@ -979,13 +959,13 @@ func View(c *wui.Context, key any, d *Diff, s Style) wui.Element {
 	if _, ok := d.caret(&s); ok { // 就地编辑、有光标：收字和输入法（候选框在光标处）
 		el.TextCaret(d.caretBox)
 	}
-	if !el.Hovered() && !d.vp.drag && !d.splitting && !d.mm.drag { // 指针走了（没有“离开”事件，问 Hovered）
-		d.hover, d.onBar, d.onSplit, d.mm.on = -1, false, false, false
+	if !el.Hovered() && !d.vp.drag && !d.split.drag && !d.mm.drag { // 指针走了（没有“离开”事件，问 Hovered）
+		d.hover, d.onBar, d.split.hover, d.mm.on = -1, false, false, false
 	}
 	switch {
 	case d.mm.on || d.mm.drag:
 		el.Cursor(wui.CursorDefault)
-	case d.onSplit || d.splitting:
+	case d.split.hover || d.split.drag:
 		el.Cursor(wui.CursorResizeEW)
 	case d.hover >= 0 && d.row(d.hover).Kind == Fold && !d.onBar:
 		el.Cursor(wui.CursorPointer)
@@ -1014,7 +994,7 @@ func View(c *wui.Context, key any, d *Diff, s Style) wui.Element {
 		}
 		return took
 	})
-	d.hoverTick(c, el.Hovered(), &s)
+	d.dwell.tick(c, el.Hovered(), &s)
 	cur := ""
 	if d.plain && d.sel.b.line < len(d.lines[1]) {
 		cur = clean(d.lines[1][d.sel.b.line])
@@ -1093,7 +1073,7 @@ func (d *Diff) input(ev wui.InputEvent, s *Style) bool {
 		return false
 	}
 	if ev.Kind == wui.InputKeyDown || ev.Kind == wui.InputPointerDown || ev.Kind == wui.InputScroll {
-		d.endHover(s)
+		d.dwell.end(s)
 	}
 	switch ev.Kind {
 	case wui.InputKeyDown, wui.InputText, wui.InputCommand:
@@ -1103,7 +1083,7 @@ func (d *Diff) input(ev wui.InputEvent, s *Style) bool {
 	}
 	g := d.geomNow(s)
 	inBar := ev.X >= g.ruler.X && g.content+d.tail(g) > g.h
-	if took, handled := d.splitInput(ev, g, inBar); handled {
+	if took, handled := d.split.input(ev, g, inBar); handled {
 		return took
 	}
 	if took, handled := d.mm.input(ev, g); handled {
@@ -1120,7 +1100,7 @@ func (d *Diff) input(ev wui.InputEvent, s *Style) bool {
 			return true
 		}
 	}
-	if took, handled := d.menuInput(ev, g, s); handled {
+	if took, handled := d.menu.input(ev, g, s); handled {
 		return took
 	}
 	if d.plain && s.Keys != nil && (ev.Kind == wui.InputKeyDown || ev.Kind == wui.InputText || ev.Kind == wui.InputPointerDown) && s.Keys(ev) {
@@ -1295,7 +1275,7 @@ func (d *Diff) input(ev wui.InputEvent, s *Style) bool {
 		}
 		hv := d.vp.rowAt(ev.Y, g)
 		if s.Hover != nil {
-			d.trackHover(ev.X, ev.Y, hv, inBar, g, s)
+			d.dwell.track(ev.X, ev.Y, hv, inBar, g, s)
 		}
 		if gh := d.plain && !inBar && hv >= 0 && ev.X < g.textX; gh != d.fold.hover {
 			d.fold.hover = gh
@@ -1318,43 +1298,6 @@ func (d *Diff) input(ev wui.InputEvent, s *Style) bool {
 		}
 	}
 	return false
-}
-
-// splitInput 管中间那道线：按住拖改两边的宽，双击还原成一半；指针在线上时记 onSplit（换成左右拖的指针）。
-func (d *Diff) splitInput(ev wui.InputEvent, g geom, inBar bool) (took, handled bool) {
-	switch ev.Kind {
-	case wui.InputPointerDown:
-		if ev.Button != 0 || inBar || d.vp.drag || !d.nearSplit(ev.X, g) {
-			return false, false
-		}
-		if ev.Clicks == 2 {
-			d.split, d.splitting = 0, false
-		} else {
-			d.splitting = true
-		}
-		return true, true
-	case wui.InputPointerMove:
-		if d.splitting {
-			if g.w > 1 {
-				d.split = min(max(ev.X/(g.w-1), splitMin), 1-splitMin)
-			}
-			return true, true
-		}
-		on := !inBar && !d.vp.drag && !d.selecting && !d.picking && d.nearSplit(ev.X, g)
-		if on != d.onSplit {
-			d.onSplit = on
-			return true, on
-		}
-		if on {
-			return false, true
-		}
-	case wui.InputPointerUp:
-		if d.splitting {
-			d.splitting = false
-			return true, true
-		}
-	}
-	return false, false
 }
 
 // canPick 是能不能点行号选行。

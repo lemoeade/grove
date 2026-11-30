@@ -4,7 +4,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	wui "github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
@@ -229,62 +228,6 @@ func (d *editLayer) Focused() bool { return d.focused }
 
 // Focus 让视图下一帧拿到键盘焦点。
 func (d *editLayer) Focus() { d.focus = true }
-
-// trackHover 记指针停在哪个字上（Style.Hover）：换了字重新计时，出了正文（行号、过了行尾、概览条）算走了。
-func (d *Diff) trackHover(x, y float32, i int, inBar bool, g geom, s *Style) {
-	on := d.plain && !inBar && i >= 0 && x >= g.paneX[1]+g.textX && !d.selecting
-	var p pos
-	if on {
-		p = d.posAt(x, y, 1, g, s)
-		if r, ok := d.CharBox(p.line, len(d.lines[1][p.line])); !ok || x > r.X+g.cw/2 && !d.wrap.on {
-			on = false // 过了行尾
-		}
-	}
-	if !on {
-		d.endHover(s)
-		return
-	}
-	if !d.hoverOn || p != d.hoverPos {
-		d.hoverOn, d.hoverPos, d.hoverAt = true, p, time.Time{}
-		d.hoverSent = false
-	}
-}
-
-// endHover 是指针走了、按了键：停稳过的报一声 Hover(-1, 0)。
-func (d *viewCore) endHover(s *Style) {
-	if !d.hoverOn {
-		return
-	}
-	d.hoverOn = false
-	if d.hoverSent && s.Hover != nil {
-		d.hoverSent = false
-		s.Hover(-1, 0)
-	}
-}
-
-// hoverTick 每帧看指针停够了没有（够了报 Style.Hover，不够排一帧到点再看）。
-func (d *viewCore) hoverTick(c *wui.Context, hovered bool, s *Style) {
-	if s.Hover == nil {
-		return
-	}
-	if !hovered {
-		d.endHover(s)
-		return
-	}
-	if !d.hoverOn || d.hoverSent {
-		return
-	}
-	now := c.Now()
-	if d.hoverAt.IsZero() {
-		d.hoverAt = now
-	}
-	if wait := HoverDelay - now.Sub(d.hoverAt); wait > 0 {
-		c.After(wait)
-		return
-	}
-	d.hoverSent = true
-	s.Hover(d.hoverPos.line, d.hoverPos.off)
-}
 
 // Command 执行一个编辑器命令（菜单、命令面板来的，和按了它的键一样），做了返回 true；ged 不做的交给 Style.Fallback。
 // 还没画过（没有 Style）时什么都不做。

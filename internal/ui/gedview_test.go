@@ -814,7 +814,7 @@ func TestGedMenu(t *testing.T) {
 	if o, ok := wsOf(a.W, a.Ws).menu.Owner.(menuOwner); !wsOf(a.W, a.Ws).menu.IsOpen() || !ok || o.Kind != "ged" {
 		t.Fatalf("右键 ged 的 Diff 该开它的菜单：open=%v owner=%+v", wsOf(a.W, a.Ws).menu.IsOpen(), wsOf(a.W, a.Ws).menu.Owner)
 	}
-	if sp := g.MenuSpot(); sp.Side != 1 || sp.Line != h.NewStart || sp.Hunk != 0 || sp.New != h.NewStart {
+	if sp := g.ContextMenu().Spot(); sp.Side != 1 || sp.Line != h.NewStart || sp.Hunk != 0 || sp.New != h.NewStart {
 		t.Fatalf("右键记下的位置 %+v，该是新的一边第 %d 行、第 0 处", sp, h.NewStart)
 	}
 	items := shownMenu(t, tt)
