@@ -182,17 +182,13 @@ type diffLayer struct {
 	lang    *editor.Language
 	aligned []Row
 	rows    []Row
-	open    map[int]Reveal   // 展开了的折叠段（按那段没改的行在旧的一边的第一行）
-	folds   map[int]foldInfo // 现在的 Fold 行（按 Old）的来历
-	full    bool             // 不折
-	trim    bool             // 忽略行首行尾空白（SetIgnoreTrim）
-	unified bool             // 统一的一栏（不是并排）
-	hunks   []Hunk
+	open    map[int]Reveal    // 展开了的折叠段（按那段没改的行在旧的一边的第一行）
+	folds   map[int]foldInfo  // 现在的 Fold 行（按 Old）的来历
+	full    bool              // 不折
+	trim    bool              // 忽略行首行尾空白（SetIgnoreTrim）
+	unified bool              // 统一的一栏（不是并排）
+	nav     HunkNav           // 改动和在它们之间跳（hunks.go）
 	pairs   [2]map[int]int    // 配成对（Changed）的行：旧行号 → 新行号、新行号 → 旧行号（统一视图里找行里改了的字）
-	hunkRow []int             // 每处改动的第一行在 rows 里是第几行
-	hunkEnd []int             // 每处改动最后一行的下一行在 rows 里是第几行
-	rowHunk []int             // rows 的每一行是第几处改动的，-1 不是
-	cur     int               // 上次跳到、点过的那处改动，-1 没有
 	words   map[int][2][]Span // Changed 行按旧行号
 	tokState
 }
@@ -310,8 +306,8 @@ type lineLayout struct {
 // NewDiff 建一个空的 Diff。
 func NewDiff() *Diff {
 	d := &Diff{}
-	d.open, d.hover, d.cur, d.vp.want, d.side, d.anchor, d.goalX, d.wrap.wrapAt, d.search.cur = map[int]Reveal{}, -1, -1, -1, 1, -1, -1, -1, -1
-	d.wrap.d, d.cache.d, d.vp.d, d.fold.d, d.hist.d, d.search.d, d.occ.d, d.mm.d, d.sticky.d, d.guide.d, d.menu.d, d.split.d, d.dwell.d = d, d, d, d, d, d, d, d, d, d, d, d, d
+	d.open, d.hover, d.nav.cur, d.vp.want, d.side, d.anchor, d.goalX, d.wrap.wrapAt, d.search.cur = map[int]Reveal{}, -1, -1, -1, 1, -1, -1, -1, -1
+	d.wrap.d, d.cache.d, d.vp.d, d.fold.d, d.hist.d, d.search.d, d.occ.d, d.mm.d, d.sticky.d, d.guide.d, d.menu.d, d.split.d, d.dwell.d, d.nav.d = d, d, d, d, d, d, d, d, d, d, d, d, d, d
 	return d
 }
 
@@ -364,7 +360,7 @@ func (d *Diff) update(old, new []string) bool {
 	} else if keep {
 		d.cache.dropSide(1)
 		d.states[1], d.depths[1] = nil, nil
-		d.cur = min(d.cur, len(d.hunks)-1)
+		d.nav.clamp()
 		if d.sel.side == 1 {
 			d.sel.a, d.sel.b = d.clampPos(d.sel.a), d.clampPos(d.sel.b)
 		}
@@ -372,7 +368,7 @@ func (d *Diff) update(old, new []string) bool {
 		d.open = map[int]Reveal{}
 		d.states, d.depths = [2][]uint64{}, [2][]int32{}
 		d.cache.reset()
-		d.cur = -1
+		d.nav.cur = -1
 		d.sel, d.selecting = selection{}, false
 	}
 	if d.plain {
@@ -390,12 +386,12 @@ func (d *Diff) update(old, new []string) bool {
 func (d *diffLayer) align() {
 	if d.plain { // 单栏两边是同一份行，对齐了就是每行对自己：不存，空的（不是 nil）只说内容已经换上了
 		d.aligned = []Row{}
-		d.words, d.hunks, d.pairs = map[int][2][]Span{}, nil, [2]map[int]int{{}, {}}
+		d.words, d.nav.list, d.pairs = map[int][2][]Span{}, nil, [2]map[int]int{{}, {}}
 		return
 	}
 	d.aligned = linediff.AlignTrim(d.lines[0], d.lines[1], d.trim)
 	d.words = map[int][2][]Span{}
-	d.hunks = linediff.Hunks(d.aligned)
+	d.nav.list = linediff.Hunks(d.aligned)
 	d.pairs = [2]map[int]int{{}, {}}
 	for _, r := range d.aligned {
 		if r.Kind == Changed {
@@ -416,7 +412,7 @@ func (d *Diff) SetIgnoreTrim(on bool) {
 	}
 	d.align()
 	d.open = map[int]Reveal{}
-	d.cur = min(d.cur, len(d.hunks)-1)
+	d.nav.clamp()
 	d.refold()
 	if d.search.q != "" {
 		d.search.run()
@@ -448,10 +444,10 @@ func (d *diffLayer) Unified() bool { return d.unified }
 
 // refold 按 full、open、unified 重排显示的行，跟着重算行和改动的对应。
 func (d *Diff) refold() {
-	if d.plain { // 单栏没有改动：rowHunk 不存（hunkOf 都是 -1），没折起来时 rows 也不存（row(i) 就是第 i 行）
+	if d.plain { // 单栏没有改动（nav 不存），没折起来时 rows 也不存（row(i) 就是第 i 行）
 		d.rows = d.fold.rows()
 		d.wrap.topsDirty, d.wrap.etopsDirty = true, true
-		d.rowHunk, d.hunkRow, d.hunkEnd = nil, nil, nil
+		d.nav.index()
 		return
 	}
 	if d.full {
@@ -463,30 +459,7 @@ func (d *Diff) refold() {
 		d.rows = linediff.Unified(d.rows)
 	}
 	d.wrap.topsDirty, d.wrap.etopsDirty = true, true
-	// 改了的行折不起来，按改动的顺序挨着：第 k 个改了的行属于哪处改动按个数数（并排时一处占 Row1 - Row0 行，
-	// 统一时占两边的行数之和）
-	d.rowHunk = make([]int, d.nrows())
-	d.hunkRow = make([]int, len(d.hunks))
-	d.hunkEnd = make([]int, len(d.hunks))
-	h, left := -1, 0
-	for i := range d.nrows() {
-		r := d.row(i)
-		d.rowHunk[i] = -1
-		if r.Kind == Same || r.Kind == Fold {
-			continue
-		}
-		for left == 0 && h+1 < len(d.hunks) {
-			h++
-			hk := d.hunks[h]
-			left = hk.Row1 - hk.Row0
-			if d.unified {
-				left = hk.OldEnd - hk.OldStart + hk.NewEnd - hk.NewStart
-			}
-			d.hunkRow[h], d.hunkEnd[h] = i, i+left
-		}
-		d.rowHunk[i] = h
-		left--
-	}
+	d.nav.index()
 }
 
 // rowSide 是统一视图里 row 的字是哪边的：删掉的行是旧的，别的（没改的、加的、折叠）按新的。
@@ -523,14 +496,6 @@ func (d *diffLayer) nrows() int {
 		return len(d.lines[1])
 	}
 	return len(d.rows)
-}
-
-// hunkOf 是显示的第 i 行属于第几处改动，-1 不属于（单栏都是 -1）。
-func (d *diffLayer) hunkOf(i int) int {
-	if i < 0 || i >= len(d.rowHunk) {
-		return -1
-	}
-	return d.rowHunk[i]
 }
 
 // Expand 展开 rows[i] 那段折叠；不是折叠时返回 false。
@@ -624,17 +589,6 @@ func (d *Diff) SelectAll(side int) {
 	d.Select(side, 0, 0, last, len(strings.TrimSuffix(lines[last], "\r")))
 }
 
-// Hunks 是一处处改动。
-func (d *diffLayer) Hunks() []Hunk { return d.hunks }
-
-// GoToHunk 把第 i 处改动滚到离顶上三行的地方，记成当前的那处（Current）。
-func (d *Diff) GoToHunk(i int) {
-	if i >= 0 && i < len(d.hunks) {
-		d.cur = i
-		d.vp.ScrollToRow(d.hunkRow[i])
-	}
-}
-
 // GoToLine 跳到新的一边第 line 行（从 0 起，夹到范围里；新的一边是空的时按旧的一边）：在折起来的段里时展开那段，
 // 滚到离顶上三行，选择收成那一行行首（就地编辑时光标在那），键盘给视图。
 func (d *Diff) GoToLine(line int) {
@@ -651,9 +605,7 @@ func (d *Diff) GoToLine(line int) {
 	if i < 0 {
 		return
 	}
-	if h := d.hunkOf(i); h >= 0 {
-		d.cur = h
-	}
+	d.nav.pick(i)
 	p := pos{line: line}
 	d.sel, d.side, d.focus, d.goalX = selection{side: side, a: p, b: p}, side, true, -1
 	d.vp.want = i
@@ -665,54 +617,6 @@ func (d *diffLayer) LineCount() int {
 		return n
 	}
 	return len(d.lines[0])
-}
-
-// Refocus 把当前的那处改动滚回视图（折起、展开之后）；还没有当前的那处时返回 false。
-func (d *Diff) Refocus() bool {
-	if d.cur < 0 {
-		return false
-	}
-	d.GoToHunk(d.cur)
-	return true
-}
-
-// HunkAtLine 是 side（0 旧、1 新）那边第 line 行所在的、或者它后面的第一处改动；都在它前面时是最后一处，没有改动是 -1。
-func (d *diffLayer) HunkAtLine(side, line int) int {
-	for i, h := range d.hunks {
-		s, e := h.OldStart, h.OldEnd
-		if side == 1 {
-			s, e = h.NewStart, h.NewEnd
-		}
-		if e > line || s >= line {
-			return i
-		}
-	}
-	return len(d.hunks) - 1
-}
-
-// Current 是标签条的上 / 下一处、底栏的“第 i / n 处改动”按的那处：刚跳到、点过的那处还在视图里就是它（inside）；
-// 不然按视口，顶上往下三行以前开始的最后一处（inside 是它还看得见），一处都没有是 -1。
-func (d *Diff) Current() (cur int, inside bool) {
-	if len(d.hunks) == 0 {
-		return -1, false
-	}
-	if d.lh <= 0 || d.h <= 0 {
-		return d.cur, d.cur >= 0
-	}
-	top := d.wrap.rowIndex(int(d.ScrollY / d.lh))
-	bottom := d.wrap.rowIndex(int((d.ScrollY + d.h) / d.lh))
-	seen := func(i int) bool { return d.hunkEnd[i] > top && d.hunkRow[i] < bottom }
-	if d.cur >= 0 && d.cur < len(d.hunks) && seen(d.cur) {
-		return d.cur, true
-	}
-	cur = -1
-	for i, r := range d.hunkRow {
-		if r > top+Context {
-			break
-		}
-		cur = i
-	}
-	return cur, cur >= 0 && seen(cur)
 }
 
 // Bounds 是上一帧视图画在哪（窗口里的坐标，测试按它点）。
@@ -928,8 +832,8 @@ func View(c *wui.Context, key any, d *Diff, s Style) wui.Element {
 	if d.hover >= d.nrows() {
 		d.hover = -1
 	}
-	if d.cur >= len(d.hunks) {
-		d.cur = -1
+	if d.nav.cur >= len(d.nav.list) {
+		d.nav.cur = -1
 	}
 	d.style = &s
 	d.wrap.set(s.Wrap)
@@ -1015,15 +919,15 @@ func View(c *wui.Context, key any, d *Diff, s Style) wui.Element {
 			d.search.box = wui.Rect{X: d.w - rulerW - 10 - fsize.W, Y: findTop, W: fsize.W, H: fsize.H}
 		})
 	}
-	if i := d.barHunk(); i >= 0 && s.HunkBar != nil {
+	if i := d.nav.bar(); i >= 0 && s.HunkBar != nil {
 		el.Children(func() {
-			top := d.hunkTop(i) + 2
+			top := d.nav.top(i) + 2
 			if findOpen { // 查找条下面
 				top = max(top, findTop+fsize.H+4)
 			}
 			bar := wui.Row(c).Key("hunk bar").Absolute().Right(rulerW + 6).Top(top).
 				Cursor(wui.CursorDefault).KeepFocus()
-			s.HunkBar(c, bar, i, d.hunks[i])
+			s.HunkBar(c, bar, i, d.nav.list[i])
 			// Bounds 是上一帧的（跳了一处改动后位置就不对了），只拿它的大小，位置按这一帧摆的算；还没量过先当 80 × 一行
 			if b := bar.Bounds(); b.W > 0 {
 				size = b
@@ -1034,29 +938,6 @@ func View(c *wui.Context, key any, d *Diff, s Style) wui.Element {
 		})
 	}
 	return el
-}
-
-// barHunk 是哪处改动上放那排按钮：指针下的那处；指针不在改动上时是刚跳到、点过的那处（还看得见的话）。
-func (d *Diff) barHunk() int {
-	if d.lh <= 0 {
-		return -1
-	}
-	if d.hover >= 0 && !d.onBar {
-		if h := d.hunkOf(d.hover); h >= 0 {
-			return h
-		}
-	}
-	if cur, inside := d.Current(); inside && cur == d.cur {
-		return cur
-	}
-	return -1
-}
-
-// hunkTop 是第 i 处改动的顶在视图里的 y；顶滚出去了就贴着视图顶，直到改动的最后一行（按钮跟着改动走，不悬空）。
-func (d *Diff) hunkTop(i int) float32 {
-	y0 := float32(d.wrap.top(d.hunkRow[i]))*d.lh - d.ScrollY
-	y1 := float32(d.wrap.top(d.hunkEnd[i]))*d.lh - d.ScrollY
-	return max(min(0, y1-d.lh), y0)
 }
 
 func (d *Diff) geomNow(s *Style) geom {
@@ -1196,9 +1077,7 @@ func (d *Diff) input(ev wui.InputEvent, s *Style) bool {
 			d.hoverZ = 0
 			return true
 		}
-		if i >= 0 && d.hunkOf(i) >= 0 {
-			d.cur = d.hunkOf(i)
-		}
+		d.nav.pick(i)
 		side := 0
 		if ev.X >= g.paneX[1] {
 			side = 1

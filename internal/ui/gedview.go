@@ -28,6 +28,10 @@ func (v gedDiffView) Hunks() []text.DiffHunk {
 
 func (v gedDiffView) FindShown() bool { return gedFindShown(v.Diff) }
 
+// 当前那处、跳到哪处在 ged 的 HunkNav 上。
+func (v gedDiffView) Current() (cur int, inside bool) { return v.HunkNav().Current() }
+func (v gedDiffView) GoToHunk(i int)                  { v.HunkNav().GoTo(i) }
+
 // 查找条在 ged 的 Search 上。
 func (v gedDiffView) OpenFind()             { v.Search().Open() }
 func (v gedDiffView) OpenReplace()          { v.Search().OpenReplace() }
@@ -73,10 +77,10 @@ func gedDiff(win *app.Window, wsp *app.Workspace, actEd app.EdMod, actGit app.Gi
 	st.Attach(gedDiffView{g}, win.Lay.DiffTrim) // 画过以后改动、当前那处、跳到哪处都问 ged（按它的对齐）
 	switch f := v.gedFocus; {
 	case f > 0:
-		g.GoToHunk(g.HunkAtLine(1, f-1))
-	case f < 0 && g.Refocus():
+		g.HunkNav().GoTo(g.HunkNav().AtLine(1, f-1))
+	case f < 0 && g.HunkNav().Refocus():
 	case f < 0:
-		g.GoToHunk(0)
+		g.HunkNav().GoTo(0)
 	}
 	v.gedFocus = 0
 	s := gedStyle(actMD.EditorFont, c.Theme())

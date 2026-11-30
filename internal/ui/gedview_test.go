@@ -295,7 +295,7 @@ func TestGedLines(t *testing.T) {
 		t.Fatalf("没找到加了三行的那处：%v", g.Hunks())
 	}
 	h := g.Hunks()[hi]
-	g.GoToHunk(hi)
+	g.HunkNav().GoTo(hi)
 	tt.Frame()
 	tt.Frame()
 	box, lh := g.Bounds(), g.RowHeight()
@@ -420,7 +420,7 @@ func TestGedUnified(t *testing.T) {
 	if h.NewStart != h.NewEnd || h.OldEnd-h.OldStart != 2 {
 		t.Fatalf("第 2 处该是只删两行：%+v", h)
 	}
-	g.GoToHunk(1)
+	g.HunkNav().GoTo(1)
 	tt.Frame()
 	tt.Frame()
 	box, lh := g.Bounds(), g.RowHeight()
@@ -1029,7 +1029,7 @@ func TestGedTrim(t *testing.T) {
 	if len(h) != 1 || h[0].NewStart != 4 || h[0].NewEnd != 5 {
 		t.Fatalf("忽略空白后只剩 return 那一行：%+v", h)
 	}
-	g.GoToHunk(0)
+	g.HunkNav().GoTo(0)
 	tt.Frame()
 	tt.RightClickAt(g.LineX(1)+30, g.Bounds().Y+g.RowTop(4)+g.RowHeight()/2-g.ScrollY)
 	tt.Frame()
@@ -1385,7 +1385,7 @@ func TestGedFirstHunk(t *testing.T) {
 		for range 3 {
 			tt.Frame()
 		}
-		if i, in := g.Current(); i != hunk || !in {
+		if i, in := g.HunkNav().Current(); i != hunk || !in {
 			t.Errorf("%s：当前该是第 %d 处，是 %d（看得见=%v）", what, hunk+1, i+1, in)
 		}
 		hs := g.Hunks()
@@ -1400,7 +1400,7 @@ func TestGedFirstHunk(t *testing.T) {
 	check("全文打开", 0)
 	a.Ed().ToggleScope()
 	check("切到局部", 0)
-	g.GoToHunk(1)
+	g.HunkNav().GoTo(1)
 	tt.Frame()
 	a.Ed().ToggleScope()
 	check("在第 2 处切回全文", 1)

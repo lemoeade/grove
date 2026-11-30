@@ -316,9 +316,7 @@ func (sr *Search) reveal() {
 		return
 	}
 	m := sr.matches[sr.cur]
-	if i := d.rowOfLine(m.side, m.line); i >= 0 && d.hunkOf(i) >= 0 {
-		d.cur = d.hunkOf(i)
-	}
+	d.nav.pick(d.rowOfLine(m.side, m.line))
 	sr.want = true
 }
 

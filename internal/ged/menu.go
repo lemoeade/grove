@@ -78,9 +78,7 @@ func (cm *ContextMenu) at(ev wui.InputEvent, g geom, s *Style) {
 		return
 	}
 	d.side = side
-	if h := d.hunkOf(i); h >= 0 {
-		d.cur, cm.spot.Hunk = h, h
-	}
+	cm.spot.Hunk = d.nav.pick(i)
 	line := lineOf(d.row(i), side)
 	cm.spot.Line = line
 	if line < 0 || g.inGutter(ev.X) {
@@ -125,8 +123,8 @@ func (cm *ContextMenu) KeySpot() (sp Spot, x, y float32) {
 	if line >= 0 {
 		i = d.rowOfLine(side, line)
 	}
-	if i < 0 && d.cur >= 0 && d.cur < len(d.hunkRow) {
-		i = d.hunkRow[d.cur]
+	if i < 0 {
+		i = d.nav.curRow()
 	}
 	if i < 0 && d.lh > 0 {
 		i = d.wrap.rowIndex(int(d.ScrollY / d.lh))
@@ -138,7 +136,7 @@ func (cm *ContextMenu) KeySpot() (sp Spot, x, y float32) {
 	if d.unified {
 		side = rowSide(d.row(i))
 	}
-	sp = Spot{Side: side, Line: lineOf(d.row(i), side), Hunk: d.hunkOf(i), New: d.newLineFrom(i), Fold: -1}
+	sp = Spot{Side: side, Line: lineOf(d.row(i), side), Hunk: d.nav.at(i), New: d.newLineFrom(i), Fold: -1}
 	if d.row(i).Kind == Fold {
 		sp.Line, sp.Fold = -1, i
 	}
