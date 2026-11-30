@@ -98,8 +98,19 @@ func TestLSPCustomPerRepo(t *testing.T) {
 	if len(roots) != 3 || !roots[alpha.Root] || !roots[beta.Root] || !roots[gamma.Root] {
 		t.Fatalf("各进程的根：%v", roots)
 	}
-	// 服务器起了不等于 didOpen 已经到了（机器忙的时候慢一拍）：等它收到再看
-	wait("languageId 默认是扩展名去掉点", func() bool { return sp.Named("zzls")[0].LanguageID(lsp.FileURI(ds[0].Abs)) == "zz" })
+	// 三个进程是并发起的，Named 的顺序不一定是仓库的顺序：按根找 ds[0] 所在仓库的那个进程
+	firstSrv := func() *lsptest.Server {
+		for _, s := range sp.Named("zzls") {
+			if s.Root() == a.Ws.Repos[0].Root {
+				return s
+			}
+		}
+		return nil
+	}
+	wait("languageId 默认是扩展名去掉点", func() bool {
+		s := firstSrv()
+		return s != nil && s.LanguageID(lsp.FileURI(ds[0].Abs)) == "zz"
+	})
 	wait("三个仓库各一条问题", func() bool { return len(probsFrom(a, "zz")) == 3 })
 	seen := map[string]bool{}
 	for _, q := range probsFrom(a, "zz") {

@@ -167,6 +167,11 @@ Body explaining why.
 - Breaking changes are marked with `!` after the type/scope (`feat(app)!: …`) or a `BREAKING CHANGE:` footer.
 - Release commits are `chore(release): vX.Y.Z`.
 
+Landing on main: CI runs on every branch push, and main only accepts commits on which the `CI ok` check passed. Push
+the branch first, wait for `CI ok`, then fast-forward main to the same commit and push main (details in the CI section
+of [docs/release.md](docs/release.md)). A test that fails on CI and passes on rerun is a flaky test to fix (see
+"Flaky tests" in [docs/testing.md](docs/testing.md)), not something to retry.
+
 ## Conventions
 
 **Timed acceptance tests** (watching catches up within 1 s, searching 100,000 lines < 1 s) write their budgets as

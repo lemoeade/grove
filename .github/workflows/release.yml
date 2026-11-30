@@ -83,7 +83,7 @@ jobs:
       - name: go vet / go test
         run: |
           go vet ./...
-          go test -count=1 ./...
+          go test -count=1 -timeout 20m ./... # internal/ui 在 runner 上能跑到七八分钟，默认 10 分钟一个包的上限太紧
 
       - name: 导入自签名证书（设了才导）
         env:

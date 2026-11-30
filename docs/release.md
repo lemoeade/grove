@@ -289,10 +289,19 @@ instance you use every day. Add `WORKBENCH_SINGLE=1` only when testing single in
 For the release workflow `release.yml`, see "[Releasing (GitHub Actions)](#releasing-github-actions)" above. The
 everyday `.github/workflows/ci.yml` runs on `macos-latest`:
 
-- On every push to main and every PR, it runs gofmt, `go vet ./...`, `go test -count=1 ./...` and
-  `mygo build -skip-dmg -skip-notarize -sign -`, zips the .app and keeps it as a build artifact for 14 days.
-- `go test -race -timeout 30m ./internal/...` takes longer (`internal/ui` alone is over ten minutes), so it only runs when triggered manually with `race` checked, or once a
-  week on Monday.
+- On every push to any branch and every PR, the `gofmt / vet / build` job runs gofmt, `go vet ./...` and
+  `mygo build -skip-dmg -skip-notarize -sign -`, zips the .app and keeps it as a build artifact for 14 days. Next to
+  it, the tests run in three parallel shards (`internal/ui`, `internal/app`, everything else; the split is in
+  `.github/scripts/test-shard.sh`, and new packages land in "everything else" automatically), each with
+  `-count=1 -timeout 20m`.
+- `CI ok` passes only when all of those passed. It is the one check a rule on main should require: with "Require
+  status checks to pass" (no pull request required), a commit can only be pushed to main after `CI ok` passed on it.
+  So the flow is: commit on a branch, push the branch, wait for `CI ok`, then fast-forward main to the same commit and
+  push main.
+- `go test -race` takes longer (`internal/ui` alone is over ten minutes), so it runs every night on main
+  (19:00 UTC), in the same three shards with `-timeout 30m`, and when triggered manually with `race` checked.
+- A test that fails on CI but passes when rerun is a bug to fix, not to retry: CI doesn't rerun failed tests. Find
+  what the test assumes about timing or order (see "Flaky tests" in [testing.md](testing.md)).
 
 `GOTOOLCHAIN=auto` is set in env (go.mod requires 1.27.3); mygo uses the version pinned in go.mod, and CI must not run
 `go get -u`. If UI tests and terminal tests are flaky on GitHub runners, check environment differences first: runners

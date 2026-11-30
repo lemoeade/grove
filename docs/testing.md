@@ -6,7 +6,7 @@ Run from the repo root:
 
 ```sh
 GOTOOLCHAIN=auto go vet ./...
-GOTOOLCHAIN=auto go test -count=1 ./...   # the full suite takes tens of seconds, mostly internal/ui
+GOTOOLCHAIN=auto go test -count=1 ./...   # about five minutes: internal/ui and internal/app take four to five minutes each, in parallel
 GOTOOLCHAIN=auto go test -race -timeout 30m ./...   # UI tests also run under -race; 10–15 minutes, nearly all internal/ui,
                                                     # so raise go test's default 10-minute per-package timeout
 WORKBENCH_TEST_WS=<.code-workspace or directory> GOTOOLCHAIN=auto go test ./...   # adds the read-only tests against a real workspace (they skip when unset)
@@ -39,9 +39,24 @@ After a behavior change, update README.md and README.zh-CN.md (features, shortcu
 (`go test -run TestShortcutDoc ./internal/app/ -update`). Record newly hit problems in
 [mygo-pitfalls.md](mygo-pitfalls.md).
 
-When the full suite runs in parallel on a heavily loaded machine, some timing tests occasionally time out (the watch
-tests in `internal/watch`). Rerun them on their own first to see whether load is the cause; only dig further if they
-still fail when run alone.
+### Flaky tests
+
+A test that sometimes fails and passes when rerun is a bug, in the test or in the code: CI doesn't rerun failed tests,
+so fix it instead of retrying. The causes found so far:
+
+- **Assuming an order that isn't fixed.** Processes, goroutines and watcher events started together finish in any
+  order. `TestLSPCustomPerRepo` took `sp.Named("zzls")[0]` as the first repo's server, but the three servers start
+  concurrently, so it sometimes asked another repo's server and waited out the full 15 s. Look things up by a key
+  (the server's root, the file's path) rather than by position.
+- **Checking right after an asynchronous step.** "The server is up" doesn't mean "didOpen arrived". Wait for the
+  thing you check (`wait(…)` / `testutil.WaitFor`), not for an earlier step.
+- **Fixed time budgets.** Write timing assertions as `testutil.Budget(…)` (relaxed under `-race`), and make waits
+  generous: a wait only costs time when it fails.
+
+To check a suspect, run it many times under load, e.g.
+`GOTOOLCHAIN=auto go test -count=20 -run '^TestX$' ./internal/app/` while another package's tests run alongside. When
+the full suite runs on a heavily loaded machine, the watch tests in `internal/watch` are the most sensitive; if one
+fails, rerun it on its own first, and if it then passes, look for one of the causes above.
 
 ## How testing is split up
 
