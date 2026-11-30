@@ -361,7 +361,6 @@ func (tr TreeMod) prefs() treePrefsDeps { return tr.a.Prefs() }
 // treeReposDeps 是文件树模块用的仓库模块方法。
 type treeReposDeps interface {
 	RefreshRepo(r *Repo, why string)
-	lazyEmpty(r *Repo)
 	readyAsk(r *Repo, step int)
 	readyStep(r *Repo, step int, d time.Duration)
 	readyTreeDone(r *Repo, d time.Duration, files int, hidden int, scan bool)
@@ -373,6 +372,7 @@ func (tr TreeMod) repos() treeReposDeps { return tr.a.Repos() }
 type treeTermDeps interface {
 	FocusPane(r *Repo, p *TermPane)
 	FocusTermTab(tab *TermTab)
+	pasteText(p *TermPane, s string) bool
 }
 
 func (tr TreeMod) term() treeTermDeps { return tr.a.Term() }

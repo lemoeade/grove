@@ -386,8 +386,9 @@ func (ps PrefsMod) space() prefsSpaceDeps { return ps.a.Space() }
 
 // prefsTermDeps 是设置模块用的终端模块方法。
 type prefsTermDeps interface {
-	eachPane(fn func(r *Repo, p *TermPane))
+	applyLook()
 	noteTermDirsLater()
+	otherDaemonPanes(on bool) int
 }
 
 func (ps PrefsMod) term() prefsTermDeps { return ps.a.Term() }
@@ -396,6 +397,7 @@ func (ps PrefsMod) term() prefsTermDeps { return ps.a.Term() }
 type prefsTreeDeps interface {
 	reloadExclude()
 	reloadIgnored()
+	rowsChanged()
 }
 
 func (ps PrefsMod) tree() prefsTreeDeps { return ps.a.Tree() }

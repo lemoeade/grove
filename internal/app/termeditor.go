@@ -130,7 +130,7 @@ func (tm TermMod) killEdTab(r *Repo, tab *TermTab) {
 	if tm.a.Ws.Term.edTab == tab {
 		tm.a.Ws.Term.edTab, tm.a.Ws.Term.edRepo = nil, nil
 	}
-	if f := tm.win().Focusing(); f.To == FocusTerminal && f.Term == tab {
+	if tm.win().focusingTerm(tab) {
 		tm.win().DropFocus(FocusTerminal)
 	}
 	tm.a.MarkDirty()

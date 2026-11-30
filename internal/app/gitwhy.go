@@ -207,14 +207,6 @@ func RebaseOntoWhy(r *Repo, b git.Branch) string {
 	return RefWhy(r)
 }
 
-// headHasPrefix 是 HEAD 往前的历史里有哈希以 short 开头的提交（分支列表里是短哈希）。
-func headHasPrefix(r *Repo, short string) bool {
-	if h, ok := HistOf(r).withPrefix(short); ok {
-		return inHead(r, h)
-	}
-	return false
-}
-
 // SwitchWhy 是切到分支 b 不能做的原因：就是当前分支 → 在别的工作树里检出着（git switch 会拒绝）。
 func SwitchWhy(r *Repo, b git.Branch) string {
 	switch {
@@ -281,53 +273,6 @@ func UndoWhy(r *Repo) string {
 		return i18n.T("有进行中的操作")
 	case Committing(r):
 		return i18n.T("提交在队列里")
-	}
-	return ""
-}
-
-// CommitWhy 是提交框里的提交按钮不能点的原因（CanCommit 是假时），能点是 ""。灰着时写在按钮左边和悬停提示里。
-// 什么都没暂存时按钮是"提交全部"（CommitsAll），能不能点看工作区。
-func CommitWhy(r *Repo) string {
-	st := r.Status
-	switch {
-	case Committing(r):
-		return i18n.T("正在提交")
-	case !PanelOf(r).hasMessage():
-		return i18n.T("还没写提交信息")
-	case st.Staged > 0 || PanelOf(r).amending() && r.Extra.Head != "" || MergeReady(r):
-		return ""
-	case st.Count == 0:
-		return i18n.T("没有可提交的改动")
-	case st.Conflicts > 0:
-		return i18n.T("有冲突的文件，先解决")
-	case !CommitsAll(r):
-		return i18n.T("没有已暂存的改动")
-	case r.Running() != nil || len(r.Ops.Queue) > 0:
-		return i18n.T("有 git 命令在跑")
-	}
-	return ""
-}
-
-// CommitPushWhy 是"提交并推送"不能做的原因：先是不能提交的（CommitWhy），再是提交完推不上去的：
-// 修改提交要强推、HEAD 不在分支上、没有地方推、已经落后（领先数要等提交完才算，不看）。
-func CommitPushWhy(r *Repo) string {
-	if why := CommitWhy(r); why != "" {
-		return why
-	}
-	if why := busyWhy(r); why != "" {
-		return why
-	}
-	if PanelOf(r).amending() {
-		return i18n.T("修改后的提交要强推")
-	}
-	if _, ok := CurrentBranch(r); !ok {
-		return i18n.T("HEAD 不在分支上")
-	}
-	if Upstream(r) == "" && !HasRemote(r, "origin") {
-		return i18n.T("没有上游，也没有 origin")
-	}
-	if n := r.Status.Behind; n > 0 {
-		return i18n.Tf("落后 %s，先拉取", strconv.Itoa(n))
 	}
 	return ""
 }

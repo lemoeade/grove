@@ -17,7 +17,6 @@ import (
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/langserver"
-	"github.com/lemoeade/grove/internal/lsp"
 	"github.com/lemoeade/grove/internal/text"
 )
 
@@ -320,15 +319,9 @@ func (pm ProbMod) lintByLSP(d *docs.Doc, lang string) string {
 	if d == nil || strings.TrimSpace(pm.a.W.Shared.Settings.Linters[lang]) != "" {
 		return ""
 	}
-	reg := pm.a.Ws.lsps.regOf(d.Buf)
-	if reg == nil || reg.path != d.Abs {
-		return ""
-	}
-	for _, e := range reg.extras {
-		if lspLints[e.spec.Name] == lang {
-			if st := e.srv.State(); st != lsp.Failed && st != lsp.Missing {
-				return e.spec.Name
-			}
+	for _, name := range pm.lsp().liveExtras(d) {
+		if lspLints[name] == lang {
+			return name
 		}
 	}
 	return ""
@@ -864,6 +857,7 @@ func (pm ProbMod) ed() probEdDeps { return pm.a.Ed() }
 
 // probLSPDeps 是问题模块用的语言服务模块方法。
 type probLSPDeps interface {
+	liveExtras(d *docs.Doc) []string
 	shell() string
 }
 

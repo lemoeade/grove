@@ -270,6 +270,7 @@ func (om OpsMod) git() opsGitDeps { return om.a.Git() }
 
 // opsHistDeps 是Git 操作模块用的历史模块方法。
 type opsHistDeps interface {
+	CommitFiles(r *Repo, hash string) ([]git.Change, bool)
 	RebaseCommit() (*Repo, git.Commit, bool)
 	RebaseRange(r *Repo, cm git.Commit) (commits []git.Commit, why string)
 }

@@ -248,7 +248,9 @@ provider term) lists just the methods it calls, at most 8, and a one-line access
 closures in the module's files write `a.Ed().term().Xxx()`). Needing a ninth method means splitting the interface by
 purpose (`treeEdOpenDeps` / `treeEdTabsDeps`) or, better, moving the method to the module that owns the data.
 `modules/foreign-calls` (direct calls of another module's concrete facade), `modules/foreign-handles` (taking another
-facade outside such an accessor), `modules/consumer-ifaces-over-8` and `modules/consumer-ifaces-elsewhere` are all held at
+facade outside such an accessor), `modules/foreign-state-calls` (methods or fields of a type declared in another module's
+files, so `PanelOf(r).save()` from the workspaces module becomes a `GitMod` method behind `spaceGitDeps`),
+`modules/consumer-ifaces-over-8` and `modules/consumer-ifaces-elsewhere` are all held at
 0. A new module is an entry in `AppModules` (name, facade, files, state) plus a `type XxxMod struct{ a *App }` and its
 accessor in the module's first file.
 

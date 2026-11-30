@@ -53,7 +53,7 @@ func (rm ReposMod) AddRepoDir(dir string) error {
 	rm.RefreshRepo(r, WhyOpen)
 	rm.watchRepo(r)
 	rm.wtReposChanged()
-	rm.a.Ws.Tree.rowsChanged()
+	rm.tree().rowsChanged()
 	rm.a.SelectRepo(at)
 	if plain {
 		rm.a.Ws.Toast = i18n.Tf("已添加 %s（不是 Git 仓库）", r.Name)
@@ -95,8 +95,8 @@ func (rm ReposMod) removeRepo(r *Repo) {
 	rm.tree().dropUndo(r)
 	rm.probs().dropProblems(r.Root)
 	rm.lsp().lspDropRoot(r.Root)
-	rm.a.Ws.Tree.clearChosen()
-	rm.a.Ws.Git.clearChosen()
+	rm.tree().clearChosen()
+	rm.git().clearChosen()
 	if j := slices.Index(rm.a.Ws.Added, r.Root); j >= 0 {
 		rm.a.Ws.Added = slices.Delete(rm.a.Ws.Added, j, j+1)
 	} else if !slices.Contains(rm.a.Ws.Hidden, r.Root) {
@@ -111,7 +111,7 @@ func (rm ReposMod) removeRepo(r *Repo) {
 	case rm.a.Ws.Selected >= len(rm.a.Ws.Repos):
 		rm.a.Ws.Selected = len(rm.a.Ws.Repos) - 1
 	}
-	rm.a.Ws.Tree.rowsChanged()
+	rm.tree().rowsChanged()
 	rm.wtReposChanged()
 }
 
@@ -143,7 +143,7 @@ func (rm ReposMod) ShowAllRepos() {
 		rm.a.Ws.Selected = i
 	}
 	rm.wtReposChanged()
-	rm.a.Ws.Tree.rowsChanged()
+	rm.tree().rowsChanged()
 }
 
 // InWsFile 是 r 属于工作区自己（.code-workspace 的 folders 里的、打开的文件夹下面找到的），不是"添加仓库"加进来的。
@@ -232,7 +232,7 @@ func (rm ReposMod) MoveRepo(r *Repo, to int) {
 		}
 	}
 	rm.a.Ws.Selected = max(slices.Index(rm.a.Ws.Repos, cur), 0)
-	rm.a.Ws.Tree.rowsChanged()
+	rm.tree().rowsChanged()
 	if !rm.tree().Filtering() {
 		if k := rowOf(rm.tree().TreeRows(), r, "", false); k >= 0 {
 			rm.tree().setTreeSel(k) // 光标跟着挪过去的仓库行
@@ -320,7 +320,7 @@ func (rm ReposMod) ed() reposEdDeps { return rm.a.Ed() }
 
 // reposGitDeps 是仓库模块用的Git 栏模块方法。
 type reposGitDeps interface {
-	lateDirs(r *Repo, late chan dirLists)
+	clearChosen()
 	syncChangeSel()
 }
 
@@ -329,6 +329,8 @@ func (rm ReposMod) git() reposGitDeps { return rm.a.Git() }
 // reposHistDeps 是仓库模块用的历史模块方法。
 type reposHistDeps interface {
 	LoadHistory(r *Repo, reset bool)
+	historyActive(r *Repo) bool
+	resetHistory(r *Repo)
 	syncRefHistory(r *Repo)
 }
 
@@ -384,16 +386,25 @@ func (rm ReposMod) term() reposTermDeps { return rm.a.Term() }
 // reposTreeDeps 是仓库模块用的文件树模块方法。
 type reposTreeDeps interface {
 	Filtering() bool
-	LoadFiles(r *Repo)
 	TreeRows() []TreeRow
-	applyTreeDiff(r *Repo, d *treeDiff)
 	checkWsSettings()
+	clearChosen()
 	dropUndo(r *Repo)
+	rowsChanged()
 	setTreeSel(i int)
-	startTreeDiff(r *Repo, h repo.FileHints) *treeDiff
 }
 
 func (rm ReposMod) tree() reposTreeDeps { return rm.a.Tree() }
+
+// reposTreeFilesDeps 是仓库模块读文件列表（整棵读、按监听到的变化增量对）用的文件树模块方法。
+type reposTreeFilesDeps interface {
+	LoadFiles(r *Repo)
+	applyTreeDiff(r *Repo, d *treeDiff)
+	runTreeDiff(ctx context.Context, d *treeDiff, root string)
+	startTreeDiff(r *Repo, h repo.FileHints) *treeDiff
+}
+
+func (rm ReposMod) treeFiles() reposTreeFilesDeps { return rm.a.Tree() }
 
 // reposWtDeps 是仓库模块用的工作树模块方法。
 type reposWtDeps interface {

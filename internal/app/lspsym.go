@@ -513,7 +513,7 @@ func (lm LSPMod) lspShowRefs(d *docs.Doc, word string, refs []lspRef, server str
 		return cmp.Or(cmp.Compare(lspNear(x, d), lspNear(y, d)), refLocCmp(x, y), cmp.Compare(x.jump.Line, y.jump.Line))
 	})
 	lm.palette().OpenPalette("#" + word)
-	lm.a.Ws.Palette.showDefs(word, d, "", items, i18n.Tf("%s · %s", i18n.Tn("%d 处引用", len(items)), server))
+	lm.palette().showDefs(word, d, "", items, i18n.Tf("%s · %s", i18n.Tn("%d 处引用", len(items)), server))
 }
 
 // refLocCmp 按文件比（Loc 去掉行号）。

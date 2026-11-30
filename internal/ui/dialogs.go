@@ -16,7 +16,7 @@ type dialogKey struct{ d app.Dialog }
 // 分支 / 标签 / 远程、克隆、关标签和退出时的"没保存"、凭据），后推的在上面。都走 dialogFrame（命令面板是自己的框，脸对齐）；
 // 每个框画的时候 open 是真，Esc / 点遮罩 / 取消把它置假，画完就 a.Dismiss。
 func dialogs(a *app.App, c *wui.Context) {
-	palette(a.W, a.Ws, a, a.Git(), a.Palette(), a.Win(), c)
+	palette(a.W, a.Ws, a, a.Palette(), a.Win(), c)
 	for _, d := range a.Win().Dialogs() {
 		cc := c.Key(dialogKey{d})
 		switch d := d.(type) {

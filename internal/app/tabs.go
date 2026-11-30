@@ -40,6 +40,9 @@ func (e *EditorState) init() { e.Sel = -1 }
 // index 是 d 在有键盘的那组标签里的位置，不在是 -1。
 func (e *EditorState) index(d *docs.Doc) int { return slices.Index(e.Docs, d) }
 
+// docIndex 是 d 在标签列表里的位置（SelectDoc 用的），不在为 -1。
+func (em EdMod) docIndex(d *docs.Doc) int { return em.a.Ws.Editor.index(d) }
+
 // restored 在恢复会话之后调：清掉走过的位置，active 在就选它。
 func (e *EditorState) restored(active *docs.Doc) {
 	e.nav, e.navPos = nil, 0
@@ -468,7 +471,7 @@ func (em EdMod) Save(d *docs.Doc) {
 	if d != nil && d.IsChangeDiff() && d.EditDoc != nil { // Diff 里就地编辑：存的是那个文件标签
 		d = d.EditDoc
 	}
-	if d == nil || !d.Editable() || !d.Modified() || FormatOf(d).Running {
+	if d == nil || !d.Editable() || !d.Modified() || em.lsp().formatting(d) {
 		return
 	}
 	if d.Kind == docs.SettingsDoc {
@@ -633,9 +636,7 @@ func (em EdMod) RemoveDoc(d *docs.Doc) {
 		em.ClosePeek()
 	}
 	em.ops().rebaseClosed(d)
-	if src := searchSrcOf(d); src != nil {
-		src.stop()
-	}
+	em.search().stopDocSearch(d)
 	if r, tab := em.term().TermTabOf(d); tab != nil {
 		em.term().killEdTab(r, tab)
 	}
@@ -947,6 +948,7 @@ func (em EdMod) hist() edHistDeps { return em.a.Hist() }
 
 // edLSPDeps 是编辑器模块用的语言服务模块方法。
 type edLSPDeps interface {
+	formatting(d *docs.Doc) bool
 	lspRelease(d *docs.Doc)
 	refactorClosed(d *docs.Doc)
 	saveFormatted(d *docs.Doc, done func(error))
@@ -973,9 +975,13 @@ func (em EdMod) palette() edPaletteDeps { return em.a.Palette() }
 type edPrefsDeps interface {
 	SettingsChanged()
 	applySettingsDoc(d *docs.Doc) error
+	editorBindings() []text.Binding
 }
 
 func (em EdMod) prefs() edPrefsDeps { return em.a.Prefs() }
+
+// EditorBindings 是文件标签编辑器改过键的编辑器命令（菜单上显示的键先看它）。
+func (em EdMod) EditorBindings() []text.Binding { return em.prefs().editorBindings() }
 
 // edReposDeps 是编辑器模块用的仓库模块方法。
 type edReposDeps interface {
@@ -983,6 +989,13 @@ type edReposDeps interface {
 }
 
 func (em EdMod) repos() edReposDeps { return em.a.Repos() }
+
+// edSearchDeps 是编辑器模块用的搜索模块方法。
+type edSearchDeps interface {
+	stopDocSearch(d *docs.Doc)
+}
+
+func (em EdMod) search() edSearchDeps { return em.a.Search() }
 
 // edTermDeps 是编辑器模块用的终端模块方法。
 type edTermDeps interface {

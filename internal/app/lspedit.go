@@ -351,10 +351,7 @@ func applyEdits(text string, es []lsp.Edit) string {
 
 // modifiedElsewhere 是别的窗口开着 abs、改了还没保存（写盘会让它存的时候冲突）。
 func (lm LSPMod) modifiedElsewhere(abs string) bool {
-	if lm.a.W.Windows == nil {
-		return false
-	}
-	for _, o := range lm.a.W.Windows.Apps {
+	for _, o := range lm.space().peers() {
 		if o == lm.a {
 			continue
 		}
@@ -671,7 +668,7 @@ func (lm LSPMod) ApplyRefactor(d *docs.Doc) {
 	}
 	big := false
 	if wrote > 0 {
-		big = lm.a.Ws.Search.noteRefactor(undo, open)
+		big = lm.search().noteRefactor(undo, open)
 	}
 	for _, r := range order {
 		l := logs[r]

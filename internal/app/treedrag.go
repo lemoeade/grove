@@ -112,10 +112,9 @@ func shellSafe(r rune) bool {
 // PastePaths 是文件树的行拖到终端的一格 p 上松手：ShellText 粘进去（不回车），键盘给这一格。
 // shell 退出了（或还没起来）不接，界面那边不登记放的地方。
 func (tr TreeMod) PastePaths(r *Repo, p *TermPane, d TreeDrag) {
-	if p.Term == nil || p.Exited || len(d.Rows) == 0 {
+	if len(d.Rows) == 0 || !tr.term().pasteText(p, d.ShellText()) {
 		return
 	}
-	p.Term.Paste(d.ShellText())
 	tr.term().FocusPane(r, p)
 	tr.term().FocusTermTab(tabOf(r, p))
 }

@@ -11,6 +11,7 @@ import (
 	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/git"
+	"github.com/lemoeade/grove/internal/globs"
 	"github.com/lemoeade/grove/internal/history"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/search"
@@ -231,6 +232,12 @@ func (s *SearchState) setText(q string) { s.Query.Text = q }
 // finished 是最近一次搜完的结果；还在搜、或还没搜完一次时 done 为 false。
 func (s *SearchState) finished() (res search.Result, done bool) { return s.Res, !s.Running && s.Done }
 
+// setQueryText 把侧栏搜索框里的字换成 q（不搜，SearchNow 才搜）。
+func (sm SearchMod) setQueryText(q string) { sm.a.Ws.Search.setText(q) }
+
+// searchFinished 是侧栏搜索最近一次搜完的结果；还在搜、或还没搜完一次时 done 为 false。
+func (sm SearchMod) searchFinished() (res search.Result, done bool) { return sm.a.Ws.Search.finished() }
+
 // findReferencesByName 是按名字找引用：word 在侧栏搜索里整词、区分大小写、同一种语言的文件搜整个工作区。
 func (sm SearchMod) findReferencesByName(d *docs.Doc, word string) {
 	sm.a.Ws.Search.Scope = nil
@@ -274,8 +281,8 @@ func (sm SearchMod) rootsIn(sc *SearchScope) (roots []search.Root, gone bool) {
 			root.Sub = sc.Dir
 		}
 		if FilesOf(r).Loaded && FilesOf(r).Err == nil {
-			root.Files = FilesOf(r).Paths    // 已经去掉了 files.exclude 的
-			root.Exclude = TreeOf(r).exclude // 被忽略的另列，也要去掉
+			root.Files = FilesOf(r).Paths           // 已经去掉了 files.exclude 的
+			root.Exclude = sm.tree().treeExclude(r) // 被忽略的另列，也要去掉
 		} else {
 			root.Exclude, _ = repoExclude(r.Root, sm.tree().excludeBase()) // 读一个小文件
 		}
@@ -743,6 +750,7 @@ func (sm SearchMod) repos() searchReposDeps { return sm.a.Repos() }
 // searchTreeDeps 是搜索模块用的文件树模块方法。
 type searchTreeDeps interface {
 	excludeBase() []string
+	treeExclude(r *Repo) globs.Set
 }
 
 func (sm SearchMod) tree() searchTreeDeps { return sm.a.Tree() }

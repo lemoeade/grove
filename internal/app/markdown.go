@@ -264,6 +264,13 @@ type mdEdDeps interface {
 
 func (md MDMod) ed() mdEdDeps { return md.a.Ed() }
 
+// mdHistDeps 是Markdown 模块用的历史模块方法。
+type mdHistDeps interface {
+	hideBlame(d *docs.Doc)
+}
+
+func (md MDMod) hist() mdHistDeps { return md.a.Hist() }
+
 // mdPrefsDeps 是Markdown 模块用的设置模块方法。
 type mdPrefsDeps interface {
 	ZoomFactor() float32

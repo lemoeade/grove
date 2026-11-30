@@ -173,7 +173,8 @@ func (lm LSPMod) CodeAction(d *docs.Doc) {
 			return
 		}
 		lm.palette().OpenPalette("")
-		lm.a.Ws.Palette.askActions(&actionAsk{d: d, buf: buf, gen: dgen, ver: doc.Version, name: strings.Join(names, ", "), many: from > 1, list: list})
+		name := strings.Join(names, ", ")
+		lm.paletteAsk().askActions(&actionAsk{d: d, buf: buf, gen: dgen, ver: doc.Version, name: name, many: from > 1, list: list}, name)
 	})
 }
 
@@ -282,6 +283,11 @@ func (lm LSPMod) acceptAction(ask *actionAsk, i int) {
 		return
 	}
 	ask.busy, ask.at = true, i
+	name := ask.name
+	if it.srv != nil {
+		name = it.srv.Name()
+	}
+	lm.paletteAsk().actionBusy(ask, i, i18n.Tf("正在向 %s 要“%s”的改动…", name, it.a.Title))
 	srv, ws := it.srv, wsScope(lm.a)
 	seq := lm.a.Ws.lsps.edit.seq.Next()
 	ca := it.a
@@ -293,7 +299,11 @@ func (lm LSPMod) acceptAction(ask *actionAsk, i int) {
 		return res, err
 	}, func(res lsp.CodeAction, err error) {
 		ask.busy = false
-		if !ws.Alive() || !lm.a.Ws.lsps.edit.seq.Is(seq) || !lm.a.Ws.Palette.askingActions(ask) {
+		if !ws.Alive() {
+			return
+		}
+		lm.paletteAsk().actionBusy(ask, -1, "")
+		if !lm.a.Ws.lsps.edit.seq.Is(seq) || !lm.paletteAsk().askingActions(ask) {
 			return // 等的时候面板关了、换了、又发了别的请求：这次不做
 		}
 		lm.palette().ClosePalette()

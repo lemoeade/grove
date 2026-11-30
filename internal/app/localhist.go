@@ -56,7 +56,7 @@ func (hm HistMod) keepsHistory(abs string) bool {
 	if strings.HasPrefix(abs, filepath.Clean(hm.a.W.StateDir)+sep) || strings.Contains(abs, sep+".git"+sep) {
 		return false
 	}
-	if r, rel := hm.a.Ws.repoOfPath(abs); r != nil && TreeOf(r).exclude.MatchRoot(rel) {
+	if r, rel := hm.a.Ws.repoOfPath(abs); r != nil && hm.tree().excluded(r, rel) {
 		return false
 	}
 	return true

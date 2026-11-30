@@ -43,6 +43,12 @@ func (wi WinMod) RequestFocusOn(r FocusReq) { wi.a.W.focus = r }
 // Focusing 是还没被拿走的焦点请求（没有时 To 为 FocusNone）。
 func (wi WinMod) Focusing() FocusReq { return wi.a.W.focus }
 
+// focusingTerm 是排着的焦点请求要把键盘给终端标签 tab（标签关了时要撤掉）。
+func (wi WinMod) focusingTerm(tab *TermTab) bool {
+	f := wi.a.W.focus
+	return f.To == FocusTerminal && f.Term == tab
+}
+
 // WantsFocus 是有一个给 to 的请求在等着。
 func (wi WinMod) WantsFocus(to FocusTarget) bool { return wi.a.W.focus.To == to }
 

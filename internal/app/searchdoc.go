@@ -49,6 +49,13 @@ func (src *searchSrc) stop() {
 func IsSearchDoc(d *docs.Doc) bool { return d != nil && d.Kind == docs.SearchDoc }
 
 // searchSrcOf 是搜索编辑器标签记着的条件；不是搜索编辑器的为 nil。
+// stopDocSearch 停掉搜索结果标签 d 背后在跑的搜索（标签关了时）；不是搜索结果标签不做什么。
+func (sm SearchMod) stopDocSearch(d *docs.Doc) {
+	if src := searchSrcOf(d); src != nil {
+		src.stop()
+	}
+}
+
 func searchSrcOf(d *docs.Doc) *searchSrc {
 	if !IsSearchDoc(d) {
 		return nil

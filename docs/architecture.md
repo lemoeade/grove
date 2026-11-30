@@ -208,6 +208,8 @@ Held at 0 (a new hit is a design error):
   state), `app/big-structs` (structs on the `App` roots or attached to a repository with more than 25 fields), `app/embeds`, `app/struct-copy`;
 - module coupling: `modules/foreign-calls` (a module's code calling another module's concrete facade),
   `modules/foreign-handles` (getting or naming another module's facade outside a deps accessor),
+  `modules/foreign-state-calls` (a module's code calling a method or touching a field of a type declared in another
+  module's files: its state, attachments, the structs inside them and the values it hands out),
   `modules/consumer-ifaces-over-8` (consumer interfaces with more than 8 methods) and `modules/consumer-ifaces-elsewhere`
   (consumer interfaces declared outside the caller module's files): modules use each other only through small interfaces
   they declare themselves (see [app.md](architecture/app.md#modules));

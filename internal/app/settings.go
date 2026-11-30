@@ -18,18 +18,12 @@ func (ps PrefsMod) SettingsChanged() {
 	}
 	ps.ApplySettings()
 	for _, o := range ps.space().peers() {
-		o.Ws.Tree.rowsChanged() // 合并目录的开关
+		o.Prefs().tree().rowsChanged() // 合并目录的开关
 		o.Prefs().tree().reloadIgnored()
 		o.Prefs().tree().reloadExclude()
 		o.Prefs().hist().dropInlineBlames()
 		o.Prefs().git().syncShownGroups()
-		o.Prefs().term().eachPane(func(_ *Repo, p *TermPane) {
-			if p.Term != nil {
-				p.Term.SetFont(o.Prefs().TermFont())
-				p.Term.SetTheme(o.Prefs().TermTheme())
-				p.Term.SetCopyOnSelect(o.Prefs().copyOnSelect())
-			}
-		})
+		o.Prefs().term().applyLook()
 		o.Prefs().syncSettingsDocs()
 		o.Prefs().lsp().lspCheckSettings() // 语言服务器的开关、命令、空闲时长（lsp.go）
 	}
@@ -122,11 +116,7 @@ func (ps PrefsMod) TermDaemonChanged() {
 	on := ps.a.W.Shared.Settings.TermDaemon
 	other := 0
 	for _, o := range ps.space().peers() {
-		o.Prefs().term().eachPane(func(_ *Repo, p *TermPane) {
-			if p.Term != nil && !p.Exited && p.Daemon() != on {
-				other++
-			}
-		})
+		other += o.Prefs().term().otherDaemonPanes(on)
 	}
 	switch {
 	case other == 0:

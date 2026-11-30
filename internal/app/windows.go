@@ -78,13 +78,6 @@ func NewWindows(stateDir string) *Windows {
 	return w
 }
 
-// stopLSP 是最后一个窗口关了、要退出：停掉所有语言服务器（最多等一秒，只停一次）。
-func (w *Windows) stopLSP() {
-	if w.lspHub != nil {
-		w.lspHub.stopAll(time.Second)
-	}
-}
-
 // Settings 是 state.json 里的设置（启动时建窗口之前先套上外观和语言）。
 func (w *Windows) Settings() workspace.Settings { return w.shared.Settings }
 
@@ -438,15 +431,15 @@ func (w *Windows) Closed(a *App) {
 		w.quitting = nil
 		if !w.ask() {
 			w.ending = true
-			w.stopLSP()
+			a.Space().lsp().stopShared()
 			w.Quit()
 		}
 	case w.quitting == nil && len(w.Apps) == 0 && !w.ending && !restoring:
 		w.ending = true
-		w.stopLSP()
+		a.Space().lsp().stopShared()
 		w.Quit()
 	case w.ending && len(w.Apps) == 0: // 退出时一个个关窗口，关到最后一个
-		w.stopLSP()
+		a.Space().lsp().stopShared()
 	}
 }
 
@@ -509,6 +502,25 @@ func (sp SpaceMod) leaveDropped() {
 // mustAsk 是关窗口（退出）前要不要问：有没保存的文件，或有 git 写命令在跑。
 func (sp SpaceMod) mustAsk() bool {
 	return sp.edTabs().DirtyDocs() > 0 || len(sp.ops().WritesRunning()) > 0
+}
+
+// sharedLSPHub 是所有窗口共用的语言服务器那一套（窗口注册表上的）；没有注册表（测试、New 之后还没进 Windows）时为 nil。
+func (sp SpaceMod) sharedLSPHub() *lspHub {
+	if w := sp.a.W.Windows; w != nil {
+		return w.lspHub
+	}
+	return nil
+}
+
+// flushPeers 让别的窗口排着没存的会话先存上（没有注册表时不做）。
+func (sp SpaceMod) flushPeers() {
+	if w := sp.a.W.Windows; w != nil {
+		for _, o := range w.Apps {
+			if o.W.saveQueued {
+				o.Flush()
+			}
+		}
+	}
 }
 
 // peers 是所有开着的窗口（没有注册表时只有自己）。

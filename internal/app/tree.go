@@ -83,6 +83,39 @@ func (t *TreeState) rowsChanged() { t.cache.ver++ }
 // clearChosen 清掉多选（仓库删了，键可能指着它）。
 func (t *TreeState) clearChosen() { t.Chosen.Clear() }
 
+// treeExclude 是文件树最近一次整棵读仓库 r 时按的 files.exclude。
+func (tr TreeMod) treeExclude(r *Repo) globs.Set { return TreeOf(r).exclude }
+
+// excluded 是仓库 r 里的 rel 被 files.exclude 藏起来了（按文件树最近一次整棵读时的）。
+func (tr TreeMod) excluded(r *Repo, rel string) bool { return TreeOf(r).exclude.MatchRoot(rel) }
+
+// saveRepoTree 把仓库 r 在文件树里展开没有、展开着的目录记进会话 s。
+func (tr TreeMod) saveRepoTree(s *workspace.Session, r *Repo) {
+	if TreeOf(r).Expanded {
+		s.Open = append(s.Open, r.Root)
+	}
+	if dirs := slices.Sorted(maps.Keys(FilesOf(r).Open)); len(dirs) > 0 {
+		if s.Dirs == nil {
+			s.Dirs = map[string][]string{}
+		}
+		s.Dirs[r.Root] = dirs
+	}
+}
+
+// restoreRepoTree 照会话 s 放回仓库 r 在文件树里的展开（开窗口时，仓库列表建好之后）。
+func (tr TreeMod) restoreRepoTree(s *workspace.Session, r *Repo) {
+	TreeOf(r).Expanded = slices.Contains(s.Open, r.Root)
+	for _, d := range s.Dirs[r.Root] {
+		FilesOf(r).SetOpen(d, true)
+	}
+}
+
+// rowsChanged 是文件树的行的来源在别处变了（仓库增删、换成普通文件夹、嵌套的工作树、设置）：下次要行时重算。
+func (tr TreeMod) rowsChanged() { tr.a.Ws.Tree.rowsChanged() }
+
+// clearChosen 清掉文件树的多选（仓库删了，键可能指着它）。
+func (tr TreeMod) clearChosen() { tr.a.Ws.Tree.clearChosen() }
+
 func (t *TreeState) selRef() *int { return &t.Sel }
 
 // TreeSelection 是文件树里选中的多行（⌘点、⇧点、⌘A、拖着选）。
@@ -139,7 +172,7 @@ func (tr TreeMod) TreeRows() []TreeRow {
 	for _, r := range tr.a.Ws.Repos {
 		if TreeOf(r).Expanded && !tr.Filtering() {
 			FilesOf(r).ReadLazy(r.Root) // 刚展开的被忽略目录读一层（只读磁盘，一层很快）
-			tr.repos().lazyEmpty(r)     // 大仓库刚展开的目录后台读一层找空目录
+			tr.lazyEmpty(r)             // 大仓库刚展开的目录后台读一层找空目录
 		}
 		sum += FilesOf(r).Version
 	}

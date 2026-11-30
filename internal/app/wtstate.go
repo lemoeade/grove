@@ -86,7 +86,7 @@ func WtTop(states []WtState) (top WtState, ok bool) {
 
 // WtState 是仓库 r 里工作树 w 现在的状态。
 func (gm GitMod) WtState(r *Repo, w Worktree) WtState {
-	return WtStateOf(gm.term().WtAgent(r, w).State, w, r.Wt.Info[w.Path])
+	return WtStateOf(gm.term().wtAgentState(r, w), w, r.Wt.Info[w.Path])
 }
 
 // wtStates 是仓库 r 每个工作树的状态。
@@ -318,20 +318,6 @@ func (gm GitMod) GoToWorktree(r *Repo, w Worktree) {
 	gm.a.Ws.Git.wt, gm.a.Ws.Git.wtDoc = w.Path, gm.ed().CurrentDoc()
 	gm.win().ListDo(ListChanges, ScrollCenter, i)
 	gm.a.UseRepo(r)
-}
-
-// AgentJob 是这一格前台的命令名（后台轮询记下的，不跑命令）；没认出来为 ""。
-func (p *TermPane) AgentJob() string { return p.job }
-
-// Since 是工作树上的 agent 这一状态从什么时候起（等你的从响铃起、运行中的从这一段有输出起），别的为零。
-func (s AgentState) Since() time.Time {
-	switch s.State {
-	case AgentWaiting:
-		return s.WaitSince
-	case AgentRunning:
-		return s.RunSince
-	}
-	return time.Time{}
 }
 
 // Now 是现在（界面算"等了多久"用；测试里是可拨的钟）。

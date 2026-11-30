@@ -80,12 +80,12 @@ and/or in an attachment on each `Repo`, and only the module's own files touch it
 | lspclient | `LSP()` `LSPMod` | `lsp*.go`, `hover.go`, `definition.go`, `references.go`, `symindex.go`, `wordcomplete.go`, `snippets.go`, `format.go` | `lspState` (`Workspace.lsps`: registered documents, hover cache, workspace symbol index, completion words, snippets) |
 | search | `Search()` `SearchMod` | `search.go`, `searchdoc.go`, `searchfollow.go`, `replace.go`, `replacepreview.go`, `replaceundo.go`, `searchcommands.go` | `SearchState` (`Workspace.Search`) |
 | history | `Hist()` `HistMod` | `history.go`, `histfilter.go`, `histquery.go`, `histref.go`, `localhist.go`, `compare.go`, `blame.go`, `histcommands.go` | `HistPanel` (`Workspace.Hist`), `History` (`HistOf(r)`) |
-| problems | `Probs()` `ProbMod` | `lint.go`, `probcommands.go` | `Problems` (`Workspace.Probs`) |
+| problems | `Probs()` `ProbMod` | `lint.go`, `diagprobs.go`, `probcommands.go` | `Problems` (`Workspace.Probs`) |
 | palette | `Palette()` `PaletteMod` | `palette.go`, `palettesym.go`, `palettecommands.go` | `PaletteState` (`Workspace.Palette`, including the outline cache `olCache`) |
-| filetree | `Tree()` `TreeMod` | `tree.go`, `treeclip.go`, `treediff.go`, `treedrag.go`, `treecommands.go`, `chosen.go`, `dirtip.go`, `exclude.go`, `filecompare.go`, `fileops.go`, `fileundo.go` | `TreeState` (`Workspace.Tree`), `RepoTree` (`TreeOf(r)`) |
+| filetree | `Tree()` `TreeMod` | `tree.go`, `treeclip.go`, `treediff.go`, `treedrag.go`, `treecommands.go`, `chosen.go`, `dirtip.go`, `emptylazy.go`, `exclude.go`, `filecompare.go`, `fileops.go`, `fileundo.go` | `TreeState` (`Workspace.Tree`), `RepoTree` (`TreeOf(r)`) |
 | gitpanel | `Git()` `GitMod` | `changes.go`, `gitchosen.go`, `untracked.go`, `wtstate.go`, `stash.go`, `commit.go`, `gitcommands.go` | `GitPanel` (`Workspace.Git`), `RepoPanel` (`PanelOf(r)`) |
 | editors | `Ed()` `EdMod` | `tabs.go`, `groups.go`, `tabswitch.go`, `openeditors.go`, `mirror.go`, `mdside.go`, `peek.go`, `autosave.go`, `edsession.go` | `EditorState` (`Workspace.Editor`) |
-| repos | `Repos()` `ReposMod` | `repos.go`, `watch.go`, `ready.go`, `wtwatch.go`, `docstatus.go`, `emptylazy.go` | the `Repo` values themselves (`internal/repo`) |
+| repos | `Repos()` `ReposMod` | `repos.go`, `watch.go`, `ready.go`, `wtwatch.go`, `docstatus.go` | the `Repo` values themselves (`internal/repo`) |
 | gitops | `Ops()` `OpsMod` | `ops.go`, `gitrefs.go`, `conflicts.go`, `queue.go`, `rebase.go`, `clone.go`, `gitdaily.go`, `submodules.go`, `askpass.go`, `gitwhy.go`, `ongoing.go`, `hunks.go`, `lines.go`, `diffedit.go`, `diffnav.go` | `Repo.Ops` (the write-command queue), `rebaseOf(r)`, `Workspace.Net` |
 | worktrees | `Wt()` `WtMod` | `worktrees.go` | `Repo.Wt` |
 | workspaces | `Space()` `SpaceMod` | `workspaces.go`, `session.go`, `openarg.go`, `windows.go`, `allopen.go`, `updates.go` | the `Workspace` and the window registry |
@@ -127,20 +127,29 @@ workspace state are methods on `Workspace` (`Current`, `WsName`, `AnyLoading`, `
   that owns the data (the file-to-repo lookup `repoOfPath` is a `Workspace` read; `ToggleArea` / `ToggleSidebarMode` are
   window layout and live on `WinMod`; saving and reopening the session's tabs is `EdMod.saveTabs` / `restoreTabs` in
   `edsession.go`; opening a batch of tree rows side by side or into a dropped-on group is `EdMod.openFilesSide` /
-  `openFilesIn`). `App`'s own methods (the composition core) use facades directly. Four arch metrics hold this at 0:
+  `openFilesIn`). `App`'s own methods (the composition core) use facades directly. Five arch metrics hold this at 0:
   `modules/foreign-calls` (a module's code — facade methods and every other function or package-level declaration in its
   files — calling another module's concrete facade; distinct (caller, callee method) pairs), `modules/foreign-handles`
   (getting another module's facade anywhere but such an accessor's `return`, or naming its type: parameters, variables,
-  conversions, assertions), `modules/consumer-ifaces-over-8` (consumer interfaces with more than 8 methods, or none) and
+  conversions, assertions), `modules/foreign-state-calls` (a module's code calling a method or reading / writing a field
+  of a type declared in another module's files: module state such as `RepoPanel` or `TreeState`, attachments, the structs
+  inside them and values a module hands out; facades, the caller's own consumer interfaces, composite literals and types
+  declared in core files or other packages don't count; one count per selector), `modules/consumer-ifaces-over-8` (consumer interfaces with more than 8 methods, or none) and
   `modules/consumer-ifaces-elsewhere` (consumer interfaces declared outside the caller module's files, including one shared
   by two modules). A module's code is attributed by facade receiver first, then by file (`AppModules` in
   `internal/arch/modules.go`); files in no module are the composition core.
-- **Across modules, through methods.** Other files call a module's methods, never its fields: `TermHasFocus`,
-  `selectIdleTerm`, `FocusedGroup`, `RepoTerms.restore`, `RepoPanel.save` / `restore`, the palette's `showDefs` /
-  `askRename` / `askActions` for the language features that borrow it. The arch metric `modules/cross-refs` counts references
-  to a module's state fields from other `app` files (tests don't count); it is 0 and ratcheted. Methods on a module's state
-  and attachment types (`RepoPanel.save` / `restore`, `RepoTerms.restore`) are still called directly by the workspaces
-  module when it saves and restores a session; they are not facade methods, so the consumer-interface metrics don't see them.
+- **Across modules, through facade methods.** Other modules call a module's facade methods (through their consumer
+  interfaces), never its fields and never methods of its state types: saving and restoring a session goes through
+  `GitMod.savePanel` / `restorePanel`, `TreeMod.saveRepoTree` / `restoreRepoTree` and `TermMod.restoreTerms` rather than
+  `RepoPanel.save` / `restore` or `RepoTerms.restore`; the language features drive the palette they borrow with
+  `PaletteMod.showDefs` / `askRename` / `askActions` / `actionBusy`, which push what the palette shows (heading, busy
+  row) into `PaletteState` instead of letting the palette read `renameAsk` / `actionAsk`. `modules/cross-refs` counts
+  references to a module's state fields from other `app` files (tests don't count); `modules/foreign-state-calls` counts
+  method calls and field accesses on any type declared in another module's files. Both are 0 and ratcheted.
+  Value types several modules share live in core files instead of in one module: `PaletteItem` / `PaletteKind`
+  (`paletteitem.go`, built by the language features and search, shown by the palette), `toolRun` / `runTool`
+  (`toolrun.go`, used by formatters and linters). Package-level functions are not counted: calling another module's free
+  function (`dedupeLSP`, `normMsg`) is still invisible to the module metrics.
 - **Per-document state** of a module is an attachment on the document rather than a `Doc` field (`docs.ExtKey[T]`):
   `BlameOf`, `FormatOf`, `lintOf`, `SnippetsOf` and `PopupsOf` (completion list and Hover / Signature Help tip).
 - **Per-repository state** of a module is likewise an attachment on the `Repo` (`repo.ExtKey[T]`, `repo.Ext` creates it on

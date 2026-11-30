@@ -199,7 +199,7 @@ func (lm LSPMod) resolveDefinition(d *docs.Doc, word, qual string, off int) {
 		return
 	}
 	lm.palette().OpenPalette("#" + word)
-	lm.a.Ws.Palette.showDefs(word, d, qual, nil, "")
+	lm.palette().showDefs(word, d, qual, nil, "")
 }
 
 // definitions 是所有仓库里名字正好是 word 的声明：开着的文件按标签的大纲，别的按索引。
@@ -294,7 +294,7 @@ func defDistance(s defSite, d *docs.Doc) int {
 
 // definitionItems 是面板里 "#名字" 在跳到定义之后（Palette.defs）的列表：只列名字正好是它的，离来的文件近的在前。
 func (lm LSPMod) definitionItems(word string) ([]PaletteItem, string) {
-	d, qual := lm.a.Ws.Palette.defOrigin()
+	d, qual := lm.palette().defOrigin()
 	sites := lm.definitions(word)
 	if d != nil && d.Buf != nil {
 		here := d.Buf.Pos(d.Caret()).Line

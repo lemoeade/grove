@@ -15,7 +15,7 @@ import (
 // 剩下的当空目录放进树（Files.AddEmpty）。每个目录每次读文件列表只读一次（Repo.emptyRead）。
 
 // lazyEmpty 在 TreeRows 里每帧调：树或展开状态变了时找出这次文件列表还没读过一层的展开着的目录，后台串行各读一层。
-func (rm ReposMod) lazyEmpty(r *Repo) {
+func (tr TreeMod) lazyEmpty(r *Repo) {
 	t := FilesOf(r)
 	at := [2]int{t.Gen.Count(), t.Version}
 	if TreeOf(r).emptyAt == at {
@@ -52,8 +52,8 @@ func (rm ReposMod) lazyEmpty(r *Repo) {
 	if len(todo) == 0 {
 		return
 	}
-	root, nested, hide, gen, ctx, up := r.Root, r.Wt.Nested(), TreeOf(r).exclude.Matcher(), t.Gen.Count(), r.Ctx(), rm.a.W.Update
-	showIgnored := rm.a.W.Shared.Settings.ShowIgnored
+	root, nested, hide, gen, ctx, up := r.Root, r.Wt.Nested(), TreeOf(r).exclude.Matcher(), t.Gen.Count(), r.Ctx(), tr.a.W.Update
+	showIgnored := tr.a.W.Shared.Settings.ShowIgnored
 	// 不用 core.Go：没找到空目录时不回主线程（core.Go 总要回一次，多画一帧）
 	core.Spawn(func() {
 		var cands []string

@@ -27,7 +27,8 @@ func (md MDMod) SetHex(d *docs.Doc, on bool) {
 	if d == nil || d.Hex == on || !md.CanHex(d) {
 		return
 	}
-	d.Hex, d.Preview, BlameOf(d).Show = on, false, false
+	d.Hex, d.Preview = on, false
+	md.hist().hideBlame(d)
 	d.Buf, d.Image = nil, nil // 换新的：光标、撤销不跨两种看法
 	md.ed().readDoc(d, true)
 }

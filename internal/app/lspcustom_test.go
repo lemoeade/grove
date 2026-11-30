@@ -398,7 +398,7 @@ func TestLSPCustomWindowsSync(t *testing.T) {
 	}
 	sp, _ := useFakeLSP(t, lsptest.Config{}, false, "zzls", "zzls2")
 	h := newWinHarness(t, t.TempDir())
-	t.Cleanup(func() { h.w.stopLSP() })
+	t.Cleanup(func() { h.w.lspHub.stopAll(time.Second) })
 	a := h.w.Open(ws[0], nil)
 	b := h.w.Open(ws[1], a)
 	h.idle()
@@ -540,7 +540,7 @@ func TestLSPOrphanCleanOnce(t *testing.T) {
 
 	stateDir := t.TempDir()
 	h := newWinHarness(t, stateDir)
-	t.Cleanup(func() { h.w.stopLSP() })
+	t.Cleanup(func() { h.w.lspHub.stopAll(time.Second) })
 	a := h.w.Open(ws[0], nil)
 	b := h.w.Open(ws[1], a)
 	h.idle()

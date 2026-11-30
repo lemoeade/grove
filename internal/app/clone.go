@@ -309,6 +309,13 @@ func (om OpsMod) cloneDone(cl *Clone, out string, err error) {
 }
 
 // CancelClone 取消一个克隆（占位行的 ✕、右键）：git 的进程组结束，建了一半的目录删掉。
+// cancelClones 取消正在跑的克隆（停掉全部写命令时）。
+func (om OpsMod) cancelClones() {
+	for _, cl := range om.a.Ws.Net.Clones {
+		om.CancelClone(cl)
+	}
+}
+
 func (om OpsMod) CancelClone(cl *Clone) {
 	if cl.cancel != nil {
 		cl.cancel()

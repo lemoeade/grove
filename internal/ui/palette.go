@@ -24,7 +24,7 @@ type paletteAppActs interface {
 
 // palette 是快速打开 / 命令面板（⌘P、⇧⌘P、⌘K）：窗口上方居中的浮层，输入框加列表。
 // ↑ ↓ 选，回车或点一项执行，Esc 或点外面关掉。按输入的开头分哪几种模式、每项做什么见 app/palette.go。
-func palette(win *app.Window, wsp *app.Workspace, actApp paletteAppActs, actGit app.GitMod, actPalette app.PaletteMod, actWin app.WinMod, c *wui.Context) {
+func palette(win *app.Window, wsp *app.Workspace, actApp paletteAppActs, actPalette app.PaletteMod, actWin app.WinMod, c *wui.Context) {
 	p, v := actPalette.State(), wsOf(win, wsp)
 	if !p.Open {
 		v.palShown = false
@@ -35,7 +35,7 @@ func palette(win *app.Window, wsp *app.Workspace, actApp paletteAppActs, actGit 
 	}
 	actPalette.UpdatePalette()
 	t := c.Theme()
-	open, text := actGit.PaletteInputs()
+	open, text := actPalette.PaletteInputs()
 	wui.DialogBase(c, open, func(back, panel wui.Element) {
 		back.Justify(wui.Start).Padding(56, 16, 16, 16)
 		frostFill(c, panel.Width(640).Padding(6).Gap(4).Radius(dlgRadius), paletteBg(t)).Border(1, t.Border).

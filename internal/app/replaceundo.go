@@ -69,6 +69,11 @@ func (s *SearchState) noteUndo(results []replaced) (big bool) {
 	return false
 }
 
+// noteRefactor 在语言服务器的一次重构写了盘之后记下能撤销的（见 SearchState.noteRefactor）。
+func (sm SearchMod) noteRefactor(files []undoFile, open int) (big bool) {
+	return sm.a.Ws.Search.noteRefactor(files, open)
+}
+
 // noteRefactor 在一次重构写了盘之后记下能撤销的（盖掉上一次替换或重构）；原文件合计超过 MaxUndoReplace 的清掉，返回 true。
 func (s *SearchState) noteRefactor(files []undoFile, open int) (big bool) {
 	size := 0
