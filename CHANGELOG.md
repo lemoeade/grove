@@ -185,6 +185,9 @@ What changed in each version, newest first.
   the command its refactors such as Extract Function use), and accepts the edit a server sends back only once, within
   10 seconds of running such a command, from the same server process; every other edit a server tries to apply on its
   own is still refused.
+- In the Markdown preview's HTML blocks, custom properties that refer to each other in a cycle are all invalid, as
+  in browsers, even when one of the `var()` references has a fallback; before, which ones survived depended on the
+  order they happened to be resolved in, so the same block could look different each time it was laid out.
 
 ## v0.3.0 — 2026-11-23
 

@@ -133,6 +133,41 @@ func itoa(i int) string {
 	return itoa(i/10) + string(rune('0'+i%10))
 }
 
+// 成环的自定义属性全部作废，后备也救不回来（CSS Variables §2.3）；结果每次都一样，不看 map 的遍历顺序。
+func TestVarCycleDeterministic(t *testing.T) {
+	sh := ParseSheet(`
+		.two { --a: var(--b, 1px); --b: var(--a); width: var(--a, 7px); height: var(--b, 8px) }
+		.self { --s: var(--s, 2px); width: var(--s, 9px) }
+		.three { --x: var(--y, 1px); --y: var(--z, 2px); --z: var(--x, 3px); --ok: var(--w, 4px); --w: 5px;
+			width: var(--x, 10px); height: var(--ok) }
+	`)
+	cases := []struct {
+		cls    string
+		want   map[string]string
+		absent []string
+	}{
+		{"two", map[string]string{"width": "7px", "height": "8px"}, []string{"--a", "--b"}},
+		{"self", map[string]string{"width": "9px"}, []string{"--s"}},
+		// 不在环上的照常：--ok 引用的 --w 解得出来
+		{"three", map[string]string{"width": "10px", "height": "5px", "--w": "5px"}, []string{"--x", "--y", "--z"}},
+	}
+	for range 50 {
+		for _, c := range cases {
+			st := styleOf(sh, el("div", "class="+c.cls), "")
+			for p, v := range c.want {
+				if got := st.Get(p); got != v {
+					t.Fatalf(".%s：%s = %q，要 %q（%v）", c.cls, p, got, v, st.dump())
+				}
+			}
+			for _, p := range c.absent {
+				if st.Has(p) {
+					t.Fatalf(".%s：成环的 %s 应该作废，现在是 %q", c.cls, p, st.Get(p))
+				}
+			}
+		}
+	}
+}
+
 // 简写展开的更多写法：几个值补齐、读不出的整条不要、wide 关键字给每个长写法、旧名字。
 func TestShorthandsMore(t *testing.T) {
 	cases := []struct {
