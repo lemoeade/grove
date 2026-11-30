@@ -4,6 +4,8 @@ What changed in each version, newest first.
 
 ## Unreleased
 
+## v0.4.0 — 2026-11-30
+
 - Closing and reopening the Settings window starts the Language Servers page fresh: rows expanded and custom-server
   forms filled in last time aren't kept (the Shortcuts page already worked this way).
 - Diff tabs, compare tabs and the replace preview align lines the way `git diff` does (the histogram algorithm, with
