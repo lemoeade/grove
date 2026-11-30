@@ -409,13 +409,29 @@ func isFlowRoot(h *hnode) bool {
 	case "flow-root", "inline-block", "table-cell", "flex", "grid", "inline-flex", "inline-grid", "list-item":
 		return true
 	}
-	if o := h.get("overflow"); o != "" && o != "visible" {
+	if overflows(h.st, false) {
 		return true
 	}
 	if p := h.parent; p != nil {
 		switch p.display() {
 		case "flex", "grid", "inline-flex", "inline-grid":
 			return true
+		}
+	}
+	return false
+}
+
+// overflows 是 overflow 有一个方向不是 visible（裁掉伸出去的、自己开块格式上下文）：css 总把 overflow 展开成
+// overflow-x / overflow-y，两个都看。clip 只裁、不开块格式上下文（和浏览器一样），withClip 说算不算它。
+func overflows(s *css.Style, withClip bool) bool {
+	for _, p := range [2]string{"overflow-x", "overflow-y"} {
+		switch s.Get(p) {
+		case "hidden", "auto", "scroll", "overlay":
+			return true
+		case "clip":
+			if withClip {
+				return true
+			}
 		}
 	}
 	return false
@@ -610,7 +626,7 @@ func (r *hctx) box(el ui.Element, h *hnode) *hctx {
 	if s.Get("visibility") == "hidden" {
 		el.Opacity(0)
 	}
-	if o := s.Get("overflow"); o == "hidden" || o == "clip" || o == "auto" || o == "scroll" || s.Get("overflow-x") == "hidden" {
+	if overflows(s, true) {
 		el.Clip()
 	}
 	// 位置

@@ -191,6 +191,9 @@ What changed in each version, newest first.
 - HTML blocks in the Markdown preview whose `style` attribute is in single quotes (`<div style='display:flex'>`) are
   laid out with their CSS like double-quoted ones; before, the single-quoted styles were missed and such a block was
   drawn as plain README-style HTML without its backgrounds, borders or layout.
+- In the Markdown preview's HTML blocks, `overflow: hidden` (or `auto` / `scroll`) keeps the first child's top margin
+  inside the box, as in browsers, and `overflow-y: hidden` or `overflow-x: clip` clips what sticks out; before, only
+  `overflow-x: hidden` had any effect.
 
 ## v0.3.0 — 2026-11-23
 
