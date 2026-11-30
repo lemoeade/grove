@@ -161,19 +161,24 @@ const HoverDelay = 500 * time.Millisecond
 const Context = 3
 
 // Diff 是一个 Diff 视图的状态，跨帧留着（调用方按标签存）：两边的行、对齐的结果、折叠、滚动、排好的字。
-// Diff 是 Grove 自己画的 diff / 编辑器视图。按层分成三块（嵌入，字段和方法都提上来，调用的地方不用改）：
-//   - diffLayer：比的是什么——两边的行、对齐出来的行、折叠、改动块、行里改了的字、分词状态；
-//   - viewCore：怎么画、怎么滚——布局缓存、滚动、指针、小地图、分栏、自动换行、右键菜单；
-//   - editLayer：怎么改——就地编辑、光标和选区、撤销分组、查找、和弦。
+// Diff 是 Grove 自己画的 diff / 编辑器视图。按层分成三块（嵌入，三块的字段数各自算）：
+//   - diffLayer：比的是什么——两边的行、对齐出来的行、分词状态，加上没改的长段怎么折（Collapse）、改动和在它们之间跳
+//     （HunkNav）、单栏编辑器的折叠（folder）；
+//   - viewCore：怎么画、怎么滚——布局缓存（layoutCache）、滚动（Viewport）、自动换行（wrapState）、指针停稳（dwell）、
+//     小地图（minimap）、粘性滚动（sticky）、缩进参考线（guides）、分栏（splitter）、右键菜单（ContextMenu）；
+//   - editLayer：怎么改——就地编辑、光标和选区、选行，加上查找（Search）、涂别处一样的字（occurs）、撤销分组（undoLog）、
+//     和弦（keymap）。
 //
-// 方法挂在它只用得到的那一层上；跨层的才挂在 Diff 上。
+// 一组自成一体的状态和用它的方法是一个有名字的小类型，作为字段挂在它那一层上（不嵌入），反指回 Diff 拿别的状态；
+// 导出的（Viewport、Search、HunkNav、Collapse、ContextMenu）由 Diff 上同名的方法交出去。方法挂在它只用得到的那一层或
+// 小类型上；跨层的才挂在 Diff 上。
 type Diff struct {
 	diffLayer
 	viewCore
 	editLayer
 }
 
-// diffLayer 是 Diff 比的内容：两边的行和由它们算出来的行、改动块、折叠、分词。
+// diffLayer 是 Diff 比的内容：两边的行和由它们算出来的行、分词，加上怎么折（coll、fold）和改动（nav）。
 type diffLayer struct {
 	plain   bool   // 单栏的文件编辑器（editor.go）：没有旧的一边
 	bare    bool   // 单栏、这一帧给了 Style.NoGutter：没有行号那一列，不能折
@@ -191,7 +196,8 @@ type diffLayer struct {
 	tokState
 }
 
-// viewCore 是 Diff 怎么画、怎么滚：布局缓存、滚动、指针、小地图、分栏，加上自动换行（wrapState）和指针停稳（dwellState）。
+// viewCore 是 Diff 怎么画、怎么滚：大小、行高、指针，加上布局缓存、滚动、自动换行、指针停稳、小地图、粘性滚动、
+// 参考线、分栏、右键菜单这些各管各的小类型。
 type viewCore struct {
 	wrap     wrapState // 自动换行（wrap.go）
 	dwell    dwell     // 指针在字上停稳（dwell.go）
@@ -229,7 +235,8 @@ type wrapState struct {
 	wrapAt     int        // 开关换行前顶上的那行（rows 的下标），下一帧滚回它；-1 没有
 }
 
-// editLayer 是 Diff 怎么改：就地编辑、光标和选区、选行、撤销分组、和弦，加上查找条（Find、search）和涂别处一样的字（occ）。
+// editLayer 是 Diff 怎么改：就地编辑、光标和选区、选行，加上查找条（Find、search）、涂别处一样的字（occ）、
+// 撤销分组（hist）和和弦（keys）。
 type editLayer struct {
 	Find   Find   // 查找条（调用方画，输入框绑 Find.Text）
 	search Search // 按查找条找到的几处（find.go）

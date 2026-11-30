@@ -10,7 +10,7 @@ Documents, tabs, editor groups and the features around the editor (formatting, l
 
 Every tab that shows text is drawn by Grove's own editor component, `internal/ged` (see [Editor component (internal/ged)](#editor-component-internalged) below):
 
-- Text tabs use its single-pane editor (`ged.NewEditor`, `gedFile` in `ui/gedfile.go`): files of any length (read-only ones, read-only large files included, through `Style.ReadOnly`), history versions, the settings document, search editors (each match is painted through `Style.LineMarks`; ⌘-click goes through `Style.Definition`, Return and double-click through the tab's key handler), terminal output text, and files with the line-by-line blame column open (the column is laid over a left margin of the view and lines up through `Diff.LineTop`).
+- Text tabs use its single-pane editor (`ged.NewEditor`, `gedFile` in `ui/gedfile.go`): files of any length (read-only ones, read-only large files included, through `Style.ReadOnly`), history versions, the settings document, search editors (each match is painted through `Style.LineMarks`; ⌘-click goes through `Style.Definition`, Return and double-click through the tab's key handler), terminal output text, and files with the line-by-line blame column open (the column is laid over a left margin of the view and lines up through `Diff.Viewport().LineTop`).
 - Diff tabs, compare tabs and the replace preview use its Diff (`ged.NewDiff`, `gedDiff` in `ui/gedview.go`); see [staging.md](staging.md#the-diff-view).
 
 A `docs.Doc` holds a buffer and Grove's own edit model (`docs/model.go`), and App code reaches it through `Doc`'s editing API (`docs/editing.go`: `Caret`, `Selections`, `Select`, `Insert`, `GoTo`, `Exec`, `ReadOnly`, `SetDiagnostics`, `SetEditorOptions`, ...). From mygo's editor package Grove uses only the text model underneath (buffer, language and tokenizer, keymap, command IDs), never its widgets, and `app`, `ui` and `docs` reach it only through `internal/text` (see [The text seam](#the-text-seam) below). See [Keeping the single-pane editor in sync with the edit model](#keeping-the-single-pane-editor-in-sync-with-the-edit-model) below.
@@ -231,7 +231,7 @@ With a ready language server, F2 (`editor.rename`) renames the symbol under the 
 #### Caret
 
 - After the caret moves via the keyboard, ged keeps min(5 lines, 1/5 of the view height) above and below it (`revealCaret`, like VS Code's `cursorSurroundingLines`); clicks, the scroll wheel and a caret placed from outside scroll only as far as needed.
-- When the caret rests on an identifier (no selection, a single caret, no other carets) for `ged.OccurRest` (250 ms), other occurrences of the same name (whole word, case-sensitive) get the `Occurrence` background (`occTick` / `identAt` in `ged/find.go`); typing or moving to another word clears them at once, moving to another occurrence of the same word keeps them. Only painted lines are searched, so large files cost nothing extra. Search editors and the hex view set `Style.NoWordOccur`. With a selection, other occurrences of the selected text are marked instead (`occurText`).
+- When the caret rests on an identifier (no selection, a single caret, no other carets) for `ged.OccurRest` (250 ms), other occurrences of the same name (whole word, case-sensitive) get the `Occurrence` background (`occurs.tick` / `identAt` in `ged/occur.go`); typing or moving to another word clears them at once, moving to another occurrence of the same word keeps them. Only painted lines are searched, so large files cost nothing extra. Search editors and the hex view set `Style.NoWordOccur`. With a selection, other occurrences of the selected text are marked instead (`occurs.pick`).
 - The caret doesn't blink. A blinking caret schedules a frame every 500 ms while the editor has the keyboard, and mygo only releases the window-sized frame memory after 2 seconds without a new frame, so blinking would cost an extra one or two hundred MB and steady CPU.
 
 ### The text seam
@@ -273,22 +273,31 @@ It uses only mygo's public text shaping, painting and input APIs (`ui.ShapeRichT
 | File | Responsible for |
 |---|---|
 | `diff.go` | Aliases of the line-diff types in `internal/linediff` (`Align` / `AlignTrim` alignment, folding, `Words` word-level highlighting, `Hunks`, `Unified`; `Row` / `Span` / `Hunk`), which the headless diff model in `docs` shares |
-| `view.go` | `Style` (all configuration supplied by the caller), `View(c, key, d, s)` for drawing and taking input, the per-line shaping cache and tokenization, scrolling, the caret |
-| `edit.go` | In-place editing: buffer changes (`replace`), grouping consecutive typing into one undo step (`undoGroups`), `Caret` / `PlaceCaret`, `revealCaret` |
+| `view.go` | `Diff` and its three layers, `Style` (all configuration supplied by the caller), `View(c, key, d, s)` for drawing and taking input, painting, the caret |
+| `layout.go` | `layoutCache`: shaped lines per (side, line), invalidated whole or per range |
+| `viewport.go` | `Viewport` (`Diff.Viewport()`): vertical scrolling, the scrollbar, and line / row queries for the App (`VisibleLines`, `ScrollToLine`, `TopLine`, `LineTop`, `RowOf` / `LineAtRow`) |
+| `collapse.go` | `Collapse` (`Diff.Collapse()`): which unchanged runs of a diff are folded, Full-File Diff, revealing a fold step by step |
+| `hunks.go` | `HunkNav` (`Diff.HunkNav()`): the hunks, their row ranges and the current one; going to a hunk |
+| `fold.go` | `folder`: the single-pane editor's folding (fold gutter, folded ranges, clickable ellipses, Fold Imports) |
+| `edit.go` | In-place editing: buffer changes (`replace`), `Caret` / `PlaceCaret`, `revealCaret` |
+| `undo.go` | `undoLog`: grouping consecutive typing into one undo step and undoing / redoing a group |
 | `multi.go` | Multiple carets (`sel` plus `extra`): running a command once per caret (`eachCursor`) or per block of touching lines (`eachBlock`) as one undo step (`Buffer.Transact`), the selection commands (add cursor above / below, select all occurrences, expand / shrink selection, undo / redo selection…), case conversion and sort / reverse / unique lines |
 | `source.go` | Where lines come from: `SetBuffer` / `SetBuffers` take the buffers and reload only when their version moves (`linesOf` slices the buffer's chunks instead of copying the text, so a line costs its 16-byte header); ged's own edits are spliced into the existing lines (`spliceLines`) instead of re-reading the whole document, and the key follows the buffer's version so the next frame does nothing |
-| `editor.go` | The single-pane editor: `NewEditor`, `SetText`, folding, selection, `VisibleLines` / `ScrollToLine` / `TopLine` and other queries for the App, `Command` / `Lookup` |
-| `keys.go` | Keymap and editing commands |
+| `editor.go` | The single-pane editor: `NewEditor`, `SetText`, selection and other queries for the App, `Command` / `Lookup` |
+| `keys.go` | Editing commands, and `keymap` (chords, looking keys up in the bindings) |
 | `tokens.go` | Per-line tokenizer state and bracket depth, with the per-frame budget (`stateNow`) |
-| `find.go` | Find and replace, other occurrences of the selected text or the word under the caret |
+| `find.go` | `Search` (`Diff.Search()`): find and replace, find in selection |
+| `occur.go` | `occurs`: other occurrences of the selected text or the word under the caret |
 | `wrap.go` | Word wrap: prefix sums of screen rows per line, with estimates for lines not yet shaped |
 | `sticky.go` | Sticky scroll |
 | `minimap.go` | Minimap |
+| `split.go` | `splitter`: the side-by-side divider |
+| `dwell.go` | `dwell`: pointer dwell for `Style.Hover` |
 | `guides.go` | Indent guides |
 | `marks.go` | Gutter change bars, squiggles, end-of-line notes (inline blame) |
 | `glide.go` | Smooth scrolling for the mouse wheel |
 | `theme.go` | `Theme` / `TokenStyle` (code colors) and `DefaultTheme` |
-| `menu.go` | Positions and actions the context menu needs: `Spot` / `MenuSpot` / `KeySpot`, `Run`, `CanEdit`, `HasSelection` |
+| `menu.go` | Positions and actions the context menu needs: `ContextMenu` (`Diff.ContextMenu()`: `Spot` / `KeySpot` / `SetSpot` / `SpotLine`), `Run`, `CanEdit`, `HasSelection` |
 
 ### How the UI configures it
 
@@ -303,7 +312,7 @@ ged has no notion of themes; every frame `internal/ui` assembles a `ged.Style` a
 ### Which tabs use it
 
 - Diffs: always the ged Diff; its headless model is Grove's `docs.DiffModel` (see [staging.md](staging.md#the-diff-view)).
-- Text tabs: always the single-pane editor. Every document with a buffer (files, history versions, the settings document, search editors, terminal output text), including read-only large files (`Big`) and files of any length: an unfolded single-pane editor keeps no per-line row arrays (`row(i)` is line `i`, `hunkOf` is -1), so a line costs its header plus 12 bytes of tokenizer state once painted past it. Read-only tabs (history versions, locked files, encodings that can't be written back, local history snapshots) use it with `Style.ReadOnly`: the caret moves, selects, finds and copies as usual, and every command that would change the text, typing, paste and undo are swallowed (Tab / ⇧Tab move keyboard focus instead). With the blame column open, `gedFile` leaves a left margin for it and `blameColumn` lines the blocks up through `ged.Diff.LineTop` (`edBlameGeom`). Conflict blocks are colored through `Style.LineFill` (`conflictFill` in `ui/merge.go`). The hex view sets `Style.NoGutter`: no line numbers, fold marks, minimap or guides, and nothing folds. When the keyboard moves the caret, `revealCaret` keeps min(5 lines, a fifth of the view) above and below it (like VS Code's `cursorSurroundingLines`); a click or a caret placed from outside scrolls only as far as needed. Either way the caret line is kept below the sticky lines.
+- Text tabs: always the single-pane editor. Every document with a buffer (files, history versions, the settings document, search editors, terminal output text), including read-only large files (`Big`) and files of any length: an unfolded single-pane editor keeps no per-line row arrays (`row(i)` is line `i`, and `HunkNav` keeps no row index), so a line costs its header plus 12 bytes of tokenizer state once painted past it. Read-only tabs (history versions, locked files, encodings that can't be written back, local history snapshots) use it with `Style.ReadOnly`: the caret moves, selects, finds and copies as usual, and every command that would change the text, typing, paste and undo are swallowed (Tab / ⇧Tab move keyboard focus instead). With the blame column open, `gedFile` leaves a left margin for it and `blameColumn` lines the blocks up through `ged.Diff.Viewport().LineTop` (`edBlameGeom`). Conflict blocks are colored through `Style.LineFill` (`conflictFill` in `ui/merge.go`). The hex view sets `Style.NoGutter`: no line numbers, fold marks, minimap or guides, and nothing folds. When the keyboard moves the caret, `revealCaret` keeps min(5 lines, a fifth of the view) above and below it (like VS Code's `cursorSurroundingLines`); a click or a caret placed from outside scrolls only as far as needed. Either way the caret line is kept below the sticky lines.
 
 ### Keeping the single-pane editor in sync with the edit model
 
@@ -345,12 +354,12 @@ Beyond that:
 
 ### Folding
 
-Single-pane editor only (`editor.go`):
+Single-pane editor only (`folder` in `fold.go`):
 
 - Rule: a line ending in an opening bracket folds up to the line before the matching closing bracket; otherwise the following lines with deeper indentation are folded.
 - A folded line shows "⋯" after it; fold arrows appear only when the pointer moves over the gutter (`foldGutterW` 16); a caret entering a folded range unfolds it automatically.
-- Commands: `Fold` / `Unfold` / `ToggleFold` / `FoldAll` / `UnfoldAll` / `FoldRecursive` / `UnfoldRecursive` / `FoldAt` / `UnfoldAt`; `FoldImports` folds the first foldable run of imports in the first 200 lines (lines starting with import / use / from).
-- The diff's "fold unchanged lines" is a separate mechanism (`Folded`, see [staging.md](staging.md)).
+- Commands (`folder.command`): `Fold` / `Unfold` / `ToggleFold` / `FoldAll` / `UnfoldAll` / `FoldRecursive` / `UnfoldRecursive` / `FoldSelection` / `FoldLevel1`–`9`, at the caret; `Diff.FoldImports` folds the first foldable run of imports in the first 200 lines (lines starting with import / use / from).
+- The diff's "fold unchanged lines" is a separate mechanism (`Collapse`, see [staging.md](staging.md)).
 
 ### Sticky scroll
 
@@ -386,12 +395,12 @@ When it's taller than the editor, it scrolls proportionally (when the editor rea
 ### Keys, chords and the context menu
 
 - In single-pane mode, ged first passes keys, text and presses to `Style.Keys` (`docKeys`: Tab for snippet placeholders, ⇧⌥F and the ⌥ character that comes along with it) before handling them itself.
-- Chords (like ⌘K ⌘0) are recognized by ged's `command` from the keymap (the first key returns `chordPending`; single-pane editor only). Those starting with ⌘K are taken first by the menu's "Run Git Command…".
+- Chords (like ⌘K ⌘0) are recognized by ged's `keymap.lookup` from the keymap (the first key returns `chordPending`; single-pane editor only). Those starting with ⌘K are taken first by the menu's "Run Git Command…".
 - The context menu is drawn by Grove (`gedFileMenu`; tests use `shownMenu` / `chooseMenu`) and follows VS Code's editor context menu down to the Command Palette: Go to Definition, Find References; Change All Occurrences, Format Document; Cut, Copy, Paste; Command Palette….
   As in VS Code, split, local history, Finder and Copy Path are in the tab's context menu (`tabMenu`), while save, lint and blame are in the menu bar and Command Palette.
 - The editor's own commands (Go to Definition, Change All Occurrences) aren't in the menu bar registry; their keys are looked up by `edBindingOf` in the keymap's edited bindings (`EdMod.EditorBindings()`) and then `text.DefaultBindings()` (single keystrokes only, no chords).
   When a command has several keys, the one shown in VS Code's menu is picked from `edMenuKeys` (Change All Occurrences is ⌘F2, `TestEdMenuKeys`).
-- `menu.go` reports which line and column was clicked (`Spot` / `MenuSpot`, or `KeySpot` when the menu is opened from the keyboard) and whether editing is possible and there is a selection; the menu itself is drawn by the caller. The diff's is `gedMenu` (see [staging.md](staging.md)).
+- `menu.go` reports which line and column was clicked (`ContextMenu().Spot`, or `KeySpot` when the menu is opened from the keyboard) and whether editing is possible and there is a selection; the menu itself is drawn by the caller. The diff's is `gedMenu` (see [staging.md](staging.md)).
 
 ## Search and replace
 

@@ -392,7 +392,7 @@ many commits git log has read, and the next page continues from there.
 #### Blame
 
 `app/blame.go`, `git/blame.go`: `ReadBlame` reads `blame --porcelain` and caches it by `BlameKey` (file + revision). A
-column is overlaid on the left of the editor (`ui/blame.go`, using the editor's Margin; blocks line up through `ged.Diff.LineTop` on Grove's editor, `St.LineTop` on mygo's), and there is also an inline blame
+column is overlaid on the left of the editor (`ui/blame.go`, using the editor's Margin; blocks line up through `ged.Diff.Viewport().LineTop` on Grove's editor, `St.LineTop` on mygo's), and there is also an inline blame
 for the cursor line only. Clicking a block finds that commit in the right-panel history (`ShowInHistory`).
 
 ### Commit graph
