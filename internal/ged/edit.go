@@ -159,12 +159,12 @@ func (d *diffLayer) home(p pos) int {
 func (d *Diff) vertical(c pos, n int, extend bool, s *Style) {
 	lines := d.lines[1]
 	if d.goalX < 0 {
-		l := d.layout(1, c.line, s)
+		l := d.cache.line(1, c.line, s)
 		d.goalX = l.l.Caret(l.u16[min(c.off, len(l.u16)-1)]).X
 	}
 	goal := d.goalX
 	if n == 1 || n == -1 { // 折行了：先在这一行折出来的几行里上下走
-		l := d.layout(1, c.line, s)
+		l := d.cache.line(1, c.line, s)
 		if k := l.caretRow(c.off) + n; k >= 0 && k < l.n {
 			d.moveTo(pos{c.line, l.indexOnRow(k, goal)}, extend)
 			d.goalX = goal
@@ -178,7 +178,7 @@ func (d *Diff) vertical(c pos, n int, extend bool, s *Style) {
 	case t >= len(lines):
 		d.moveTo(pos{len(lines) - 1, len(lines[len(lines)-1])}, extend)
 	default:
-		l := d.layout(1, t, s)
+		l := d.cache.line(1, t, s)
 		k := 0
 		if n < 0 { // 往上走到上一行折出来的最后一行
 			k = l.n - 1
@@ -392,7 +392,7 @@ func (d *Diff) editInput(ev wui.InputEvent, g geom, s *Style) (took, handled boo
 	default:
 		return false, false
 	}
-	d.clamp(g)
+	d.vp.clamp(g)
 	return true, true
 }
 
@@ -422,9 +422,9 @@ func (d *Diff) revealCaret(g geom, s *Style) {
 	if i < 0 {
 		return
 	}
-	l := d.layout(1, c.line, s)
-	g.content = float32(d.top(d.nrows())) * g.lh
-	y := float32(d.top(i)+l.caretRow(c.off)) * g.lh
+	l := d.cache.line(1, c.line, s)
+	g.content = float32(d.wrap.top(d.nrows())) * g.lh
+	y := float32(d.wrap.top(i)+l.caretRow(c.off)) * g.lh
 	// 键盘挪的光标上下各留 min(5 行, 视图高的 1/5) 的余量（像 VS Code 的 cursorSurroundingLines、Vim 的 scrolloff）；
 	// 点的、外面放的不留。上边还要让开吸着的行：吸几行跟着滚到哪变，算几遍到不再变。
 	var margin float32
@@ -445,7 +445,7 @@ func (d *Diff) revealCaret(g geom, s *Style) {
 	if d.unified {
 		d.side = 1
 	}
-	if d.wrap {
+	if d.wrap.on {
 		return
 	}
 	x := l.l.Caret(l.u16[min(c.off, len(l.u16)-1)]).X

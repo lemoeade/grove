@@ -1,0 +1,186 @@
+package ged
+
+import (
+	"math"
+	"sort"
+
+	wui "github.com/egoist/mygo/ui"
+)
+
+// Viewport 是 Diff 怎么竖着滚：下一帧要滚到哪（跳到某行、恢复的标签滚回原来的顶）、滚轮还在路上的那几格、
+// 拖着滚动条；还有按上一帧的版面在“行”和“屏幕行”之间换算（看得见哪几行、顶上是第几行、并排预览对齐用的
+// RowOf / LineAtRow）。滚到的位置本身是 Diff.ScrollY（界面也读它），Viewport 只管怎么挪它。用 Diff.Viewport 拿。
+type Viewport struct {
+	d        *Diff
+	want     int     // 下一帧要滚到的那行（rows 的下标），-1 没有
+	wantTop  int     // 下一帧滚到顶上的那行（rows 的下标 + 1），0 没有
+	wantFrac float32 // 和 wantTop 一起：那一行再往下滚过它自己高度的几分之几（0–1，并排预览拖着编辑器走时用）
+	glide    glide   // 滚轮还在路上的那几格（glide.go）
+	still    bool    // 系统开了“减少动态效果”：滚轮一格一下跳过去，不滑
+	drag     bool    // 正按着拖滚动条
+	dragOff  float32 // 按下的地方离滑块顶多远
+}
+
+// Viewport 是这个视图怎么竖着滚（跳到哪行、看得见哪几行）。
+func (d *Diff) Viewport() *Viewport { return &d.vp }
+
+// LineTop 是单栏编辑器第 line 行的顶在视图里的 y（减过滚动，可以在视图外）：折起来藏着的行和它后面第一个露着的行一样，
+// line 到了末尾是最后一行的底。给界面在编辑器旁边对着行画东西（blame 装订线）。
+func (vp *Viewport) LineTop(line int) float32 {
+	d := vp.d
+	i, _ := d.plainSearch(line)
+	return d.RowTop(i) - d.ScrollY
+}
+
+// VisibleLines 是上一帧看得见的第一行和最后一行（新的一边，从 0 起）；还没画过是 0, 0。
+func (vp *Viewport) VisibleLines() (first, last int) {
+	d := vp.d
+	if d.lh <= 0 || d.h <= 0 || d.nrows() == 0 {
+		return 0, 0
+	}
+	top := min(d.wrap.rowIndex(int(d.ScrollY/d.lh)), d.nrows()-1)
+	bottom := min(d.wrap.rowIndex(int((d.ScrollY+d.h-1)/d.lh)), d.nrows()-1)
+	line := func(i int) int {
+		for ; i >= 0; i-- {
+			if l := d.row(i).New; l >= 0 {
+				return l
+			}
+		}
+		return 0
+	}
+	return line(top), line(bottom)
+}
+
+// ScrollToLine 把第 line 行（新的一边，从 0 起）滚到顶上（下一帧画的时候生效）。
+func (vp *Viewport) ScrollToLine(line int) { vp.ScrollToLineFrac(float64(line)) }
+
+// ScrollToLineFrac 和 ScrollToLine 一样，line 可以带小数：2.5 是第 2 行滚上去一半（折行的行按它占的屏幕行算）。
+func (vp *Viewport) ScrollToLineFrac(line float64) {
+	d := vp.d
+	l := min(max(int(line), 0), max(len(d.lines[1])-1, 0))
+	if i := d.rowOfLine(1, l); i >= 0 {
+		vp.wantTop, vp.wantFrac = i+1, float32(min(max(line-float64(l), 0), 1))
+	}
+}
+
+// TopLine 是上一帧顶上那一行（新的一边，从 0 起）带小数：2.5 是第 2 行滚上去了一半；还没画过 ok 为 false。
+// 并排的 Markdown 预览按它在块里按比例对齐，不是整块整块地跳。
+func (vp *Viewport) TopLine() (line float64, ok bool) {
+	d := vp.d
+	if d.lh <= 0 || d.h <= 0 || d.nrows() == 0 {
+		return 0, false
+	}
+	return d.lineAtRow(float64(d.ScrollY/d.lh), d.wrap.top, d.wrap.rowIndex), true
+}
+
+// RowOf 是第 line 行（新的一边，从 0 起，可带小数，小数同 TopLine 按它占的屏幕行算）从第几个屏幕行起（带小数）：
+// 折行的行占几个屏幕行，折起来藏着的行不占。并排的 Markdown 预览按屏幕行和编辑器对齐：只按行数对齐的话，
+// 折成三行的一段和它后面一个空行各算一行，编辑器匀速滚时预览一下快一下慢。
+// 折成几行按估的算（只看字数和宽，不看排没排过）：排出来的数是滚到眼前才有的，用它的话一块里的屏幕行数
+// 会随着往下滚一帧一帧地变，预览跟着一跳一跳。只读，不展开折叠；还没排过时原样返回 line。
+func (vp *Viewport) RowOf(line float64) float64 {
+	d := vp.d
+	if d.nrows() == 0 {
+		return line
+	}
+	l := max(int(line), 0)
+	frac := max(line-float64(l), 0)
+	i := d.nrows()
+	if d.plain {
+		i, _ = d.plainSearch(l)
+	} else {
+		for k := range d.nrows() {
+			r := d.row(k)
+			if r.New >= l {
+				i = k
+				break
+			}
+		}
+	}
+	if i >= d.nrows() || d.row(i).New != l {
+		frac = 0 // 藏着的行、过了最后一行：算到下一个看得见的行的开头
+	}
+	t0, t1 := d.wrap.etop(i), d.wrap.etop(min(i+1, d.nrows()))
+	return float64(t0) + min(frac, 1)*float64(t1-t0)
+}
+
+// LineAtRow 是 RowOf 反过来：第 v 个屏幕行（带小数，同 RowOf 按估的折行数）对着新的一边的第几行（带小数）；
+// 还没排过时原样返回 v。
+func (vp *Viewport) LineAtRow(v float64) float64 {
+	d := vp.d
+	if d.nrows() == 0 {
+		return v
+	}
+	return d.lineAtRow(v, d.wrap.etop, func(v int) int {
+		if !d.wrap.on {
+			return d.wrap.rowIndex(v)
+		}
+		d.wrap.ensureETops()
+		return sort.Search(d.nrows(), func(k int) bool { return d.wrap.etops[k+1] > v })
+	})
+}
+
+// ScrollToRow 把 rows[i] 滚到离顶上三行的地方（下一帧画的时候生效：那时才知道行高）。
+func (vp *Viewport) ScrollToRow(i int) { vp.want = i }
+
+func (vp *Viewport) clamp(g geom) {
+	d := vp.d
+	d.ScrollY = min(d.ScrollY, max(0, g.content-g.h+d.tail(g)))
+	d.ScrollY = max(d.ScrollY, 0)
+	if d.wrap.on { // 折行了：不横着滚
+		d.scrollX = [2]float32{}
+		return
+	}
+	if d.unified { // 一栏横着一起滚：两边的数一样（按上次动的那边），按宽的那边算能滚多远
+		room := g.paneW[1] - g.textX - g.right
+		x := max(0, min(d.scrollX[d.side], max(d.cache.widest[0], d.cache.widest[1])-room+g.lh))
+		d.scrollX = [2]float32{x, x}
+		return
+	}
+	for side := range 2 {
+		room := g.paneW[side] - g.textX - g.right
+		d.scrollX[side] = max(0, min(d.scrollX[side], d.cache.widest[side]-room+g.lh))
+	}
+}
+
+func (vp *Viewport) bar(g geom) wui.Scrollbar {
+	d := vp.d
+	return wui.Scrollbar{Box: g.ruler, View: g.h, Content: g.content + d.tail(g), Offset: d.ScrollY,
+		Style: wui.ScrollbarStyle{TrackWidth: rulerW, ThumbWidth: rulerW, Square: true, Flush: true}}
+}
+
+func (vp *Viewport) apply(g geom) {
+	d := vp.d
+	topped := false
+	if vp.wantTop > 0 && g.lh > 0 {
+		i := vp.wantTop - 1
+		top := float32(d.wrap.top(i)) + vp.wantFrac*float32(d.wrap.top(i+1)-d.wrap.top(i))
+		d.ScrollY, vp.wantTop, vp.wantFrac, topped = top*g.lh, 0, 0, true
+	}
+	if d.wrap.wrapAt >= 0 && g.lh > 0 {
+		d.ScrollY, d.wrap.wrapAt = float32(d.wrap.top(d.wrap.wrapAt))*g.lh, -1
+	}
+	if topped && vp.want >= 0 && g.h > 0 { // 恢复的标签：先滚到原来的顶，光标在视野里就不再为它挪（还没画过时 SetSelection 当它看不见）
+		if y := float32(d.wrap.top(vp.want)) * g.lh; y >= d.ScrollY && y+g.lh <= d.ScrollY+g.h {
+			vp.want = -1
+		}
+	}
+	if vp.want >= 0 && g.lh > 0 {
+		d.ScrollY, vp.want = max(0, float32(d.wrap.top(vp.want)-Context)*g.lh), -1
+	}
+}
+
+func (vp *Viewport) rowAt(y float32, g geom) int {
+	d := vp.d
+	if g.lh <= 0 {
+		return -1
+	}
+	v := int(math.Floor(float64((y + d.ScrollY) / g.lh)))
+	if v < 0 {
+		return -1
+	}
+	if i := d.wrap.rowIndex(v); i < d.nrows() {
+		return i
+	}
+	return -1
+}

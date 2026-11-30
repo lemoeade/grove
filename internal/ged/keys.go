@@ -74,7 +74,7 @@ func (d *Diff) editKey(ev wui.InputEvent, g geom, s *Style) bool {
 	if !d.exec(d.command(ev, s), c, g, s) {
 		return false
 	}
-	d.clamp(g)
+	d.vp.clamp(g)
 	return true
 }
 
@@ -320,7 +320,7 @@ func (d *Diff) runEdit(cmd editor.Command, c pos, g geom, s *Style) bool {
 		d.trimTrailing(s)
 	case editor.ScrollCursorCenter:
 		if i := d.rowOfLine(1, c.line); i >= 0 {
-			d.ScrollY = max(0, float32(d.top(i))*g.lh-g.h/2)
+			d.ScrollY = max(0, float32(d.wrap.top(i))*g.lh-g.h/2)
 		}
 	case editor.ScrollLineUp, editor.ScrollLineDown:
 		d.ScrollY += map[bool]float32{true: -g.lh, false: g.lh}[cmd == editor.ScrollLineUp]

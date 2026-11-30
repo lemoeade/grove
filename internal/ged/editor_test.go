@@ -245,11 +245,11 @@ func TestEditorRowOf(t *testing.T) {
 	d := plainEd(t, goSrc)
 	d.Fold(7) // 藏起 8–11
 	for _, c := range []struct{ line, row float64 }{{0, 0}, {7, 7}, {9, 8}, {12, 8}, {12.5, 8.5}} {
-		if got := d.RowOf(c.line); got != c.row {
+		if got := d.vp.RowOf(c.line); got != c.row {
 			t.Errorf("折起后 RowOf(%v) = %v，应为 %v", c.line, got, c.row)
 		}
 	}
-	if got := d.LineAtRow(8.5); got != 12.5 {
+	if got := d.vp.LineAtRow(8.5); got != 12.5 {
 		t.Errorf("折起后 LineAtRow(8.5) = %v，应为 12.5", got)
 	}
 	if !d.IsFolded(7) {
@@ -258,23 +258,23 @@ func TestEditorRowOf(t *testing.T) {
 	d.UnfoldAll()
 	// 第 0 行估的折成三个屏幕行；排出来是两行（tops）也不改 RowOf：排出来的数是滚到眼前才有的，
 	// 拿它算的话往下滚时一块里的屏幕行数一帧一帧地变，预览一跳一跳
-	d.wrap, d.topsDirty, d.etopsDirty = true, false, false
-	d.tops, d.etops = d.tops[:0], d.etops[:0]
+	d.wrap.on, d.wrap.topsDirty, d.wrap.etopsDirty = true, false, false
+	d.wrap.tops, d.wrap.etops = d.wrap.tops[:0], d.wrap.etops[:0]
 	for i := range d.nrows() + 1 {
-		d.etops = append(d.etops, i+min(i, 1)*2)
-		d.tops = append(d.tops, i+min(i, 1))
+		d.wrap.etops = append(d.wrap.etops, i+min(i, 1)*2)
+		d.wrap.tops = append(d.wrap.tops, i+min(i, 1))
 	}
 	for _, c := range []struct{ line, row float64 }{{0, 0}, {0.5, 1.5}, {1, 3}, {2.25, 4.25}} {
-		if got := d.RowOf(c.line); got != c.row {
+		if got := d.vp.RowOf(c.line); got != c.row {
 			t.Errorf("折行后 RowOf(%v) = %v，应为 %v", c.line, got, c.row)
 		}
-		if got := d.LineAtRow(c.row); got != c.line {
+		if got := d.vp.LineAtRow(c.row); got != c.line {
 			t.Errorf("折行后 LineAtRow(%v) = %v，应为 %v", c.row, got, c.line)
 		}
 	}
 	// TopLine 还是按排出来的：ScrollY 是真的屏幕行
 	d.lh, d.h, d.ScrollY = 10, 100, 10
-	if got, _ := d.TopLine(); got != 0.5 {
+	if got, _ := d.vp.TopLine(); got != 0.5 {
 		t.Errorf("排出来两行时滚了一行 TopLine = %v，应为 0.5", got)
 	}
 }
@@ -322,7 +322,7 @@ func TestEditorLineTop(t *testing.T) {
 		line int
 		want float32
 	}{{0, -5}, {7, 65}, {9, 75}, {12, 75}, {len(goSrc), float32(len(goSrc)-4)*10 - 5}} {
-		if got := d.LineTop(c.line); got != c.want {
+		if got := d.vp.LineTop(c.line); got != c.want {
 			t.Errorf("LineTop(%d) = %v，应 %v", c.line, got, c.want)
 		}
 	}
@@ -376,25 +376,25 @@ func TestEditorCaretMargin(t *testing.T) {
 	d.keyed = true
 	d.PlaceCaret(100, 0)
 	tt.Frame()
-	if got := d.h - (d.LineTop(100) + lh); !near(got, margin) {
+	if got := d.h - (d.vp.LineTop(100) + lh); !near(got, margin) {
 		t.Errorf("键盘往下挪：光标下面留了 %v，应是 %v", got, margin)
 	}
 	d.keyed = true
 	d.PlaceCaret(40, 0)
 	tt.Frame()
-	if got := d.LineTop(40); !near(got, margin) {
+	if got := d.vp.LineTop(40); !near(got, margin) {
 		t.Errorf("键盘往上挪：光标上面留了 %v，应是 %v", got, margin)
 	}
 	d.PlaceCaret(150, 0)
 	tt.Frame()
-	if got := d.h - (d.LineTop(150) + lh); !near(got, 0) {
+	if got := d.h - (d.vp.LineTop(150) + lh); !near(got, 0) {
 		t.Errorf("外面放的光标：下面留了 %v，应贴着底", got)
 	}
 
 	sticky = true
 	d.PlaceCaret(60, 0)
 	tt.Frame()
-	if got := d.LineTop(60); !near(got, lh) {
+	if got := d.vp.LineTop(60); !near(got, lh) {
 		t.Errorf("吸着一行时光标那行在 %v，应在吸着的那行下面（%v）", got, lh)
 	}
 	if st := d.Stuck(1); len(st) != 1 {

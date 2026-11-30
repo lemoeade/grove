@@ -84,6 +84,13 @@ type gedView struct{ *ged.Diff }
 
 func (v gedView) FindShown() bool { return v.Find.Open && v.Find.Text != "" }
 
+func (v gedView) VisibleLines() (first, last int)  { return v.Viewport().VisibleLines() }
+func (v gedView) TopLine() (line float64, ok bool) { return v.Viewport().TopLine() }
+func (v gedView) RowOf(line float64) float64       { return v.Viewport().RowOf(line) }
+func (v gedView) LineAtRow(r float64) float64      { return v.Viewport().LineAtRow(r) }
+func (v gedView) ScrollToLineFrac(line float64)    { v.Viewport().ScrollToLineFrac(line) }
+func (v gedView) ScrollToLine(line int)            { v.Viewport().ScrollToLine(line) }
+
 const complSrc = "package main\n\nfunc main() {\n\tvar formatValue int\n\t_ = formatValue\n\tfo\n}\n"
 
 var complTable = []lsptest.Completion{{Label: "format", Detail: "func(s string)"}, {Label: "fooBar", Kind: int(lsp.CompletionVariable)}}

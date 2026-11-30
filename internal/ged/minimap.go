@@ -133,8 +133,8 @@ func (d *Diff) paintMinimap(p *wui.Painter, r wui.Rect, g geom, s *Style) {
 	p.Fill(box, s.Code.Background, 0)
 	scroll := d.mmScroll(g)
 	right := box.X + box.W
-	for i := d.rowIndex(max(0, int(scroll/mmLH))); i < d.nrows(); i++ {
-		y := box.Y + float32(d.top(i))*mmLH - scroll
+	for i := d.wrap.rowIndex(max(0, int(scroll/mmLH))); i < d.nrows(); i++ {
+		y := box.Y + float32(d.wrap.top(i))*mmLH - scroll
 		if y >= box.Y+box.H {
 			break
 		}
@@ -182,7 +182,7 @@ func (d *Diff) minimapInput(ev wui.InputEvent, g geom) (took, handled bool) {
 			if k := d.mmK(g); k > 0 {
 				d.ScrollY = (ev.Y - h/2) / k
 			}
-			d.clamp(g)
+			d.vp.clamp(g)
 			top, _ = d.mmSlider(g)
 		}
 		d.mm.off = ev.Y - top
@@ -193,7 +193,7 @@ func (d *Diff) minimapInput(ev wui.InputEvent, g geom) (took, handled bool) {
 			if k := d.mmK(g); k > 0 {
 				d.ScrollY = (ev.Y - d.mm.off) / k
 			}
-			d.clamp(g)
+			d.vp.clamp(g)
 			return true, true
 		}
 		if in {

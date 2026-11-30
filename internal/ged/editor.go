@@ -2,7 +2,6 @@ package ged
 
 import (
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -487,13 +486,6 @@ func (d *diffLayer) plainSearch(line int) (int, bool) {
 	return slices.BinarySearchFunc(d.rows, line, func(r Row, l int) int { return r.New - l })
 }
 
-// LineTop 是单栏编辑器第 line 行的顶在视图里的 y（减过滚动，可以在视图外）：折起来藏着的行和它后面第一个露着的行一样，
-// line 到了末尾是最后一行的底。给界面在编辑器旁边对着行画东西（blame 装订线）。
-func (d *Diff) LineTop(line int) float32 {
-	i, _ := d.plainSearch(line)
-	return d.RowTop(i) - d.ScrollY
-}
-
 // stepLine 是从第 line 行往下（n > 0）/ 往上走 n 个看得见的行到第几行：单栏编辑器跳过折起来藏着的行，别的就是 line + n。
 func (d *diffLayer) stepLine(line, n int) int {
 	if !d.plain || len(d.folded) == 0 {
@@ -570,96 +562,13 @@ func (d *Diff) SetSelection(r Range, reveal bool) {
 	if !reveal {
 		return
 	}
-	if first, last := d.VisibleLines(); d.lh > 0 && b.line >= first && b.line <= last {
+	if first, last := d.vp.VisibleLines(); d.lh > 0 && b.line >= first && b.line <= last {
 		d.reveal = true
 		return
 	}
 	if i := d.rowOfLine(1, b.line); i >= 0 {
-		d.want = i
+		d.vp.want = i
 	}
-}
-
-// VisibleLines 是上一帧看得见的第一行和最后一行（新的一边，从 0 起）；还没画过是 0, 0。
-func (d *Diff) VisibleLines() (first, last int) {
-	if d.lh <= 0 || d.h <= 0 || d.nrows() == 0 {
-		return 0, 0
-	}
-	top := min(d.rowIndex(int(d.ScrollY/d.lh)), d.nrows()-1)
-	bottom := min(d.rowIndex(int((d.ScrollY+d.h-1)/d.lh)), d.nrows()-1)
-	line := func(i int) int {
-		for ; i >= 0; i-- {
-			if l := d.row(i).New; l >= 0 {
-				return l
-			}
-		}
-		return 0
-	}
-	return line(top), line(bottom)
-}
-
-// ScrollToLine 把第 line 行（新的一边，从 0 起）滚到顶上（下一帧画的时候生效）。
-func (d *Diff) ScrollToLine(line int) { d.ScrollToLineFrac(float64(line)) }
-
-// ScrollToLineFrac 和 ScrollToLine 一样，line 可以带小数：2.5 是第 2 行滚上去一半（折行的行按它占的屏幕行算）。
-func (d *Diff) ScrollToLineFrac(line float64) {
-	l := min(max(int(line), 0), max(len(d.lines[1])-1, 0))
-	if i := d.rowOfLine(1, l); i >= 0 {
-		d.wantTop, d.wantFrac = i+1, float32(min(max(line-float64(l), 0), 1))
-	}
-}
-
-// TopLine 是上一帧顶上那一行（新的一边，从 0 起）带小数：2.5 是第 2 行滚上去了一半；还没画过 ok 为 false。
-// 并排的 Markdown 预览按它在块里按比例对齐，不是整块整块地跳。
-func (d *Diff) TopLine() (line float64, ok bool) {
-	if d.lh <= 0 || d.h <= 0 || d.nrows() == 0 {
-		return 0, false
-	}
-	return d.lineAtRow(float64(d.ScrollY/d.lh), d.top, d.rowIndex), true
-}
-
-// RowOf 是第 line 行（新的一边，从 0 起，可带小数，小数同 TopLine 按它占的屏幕行算）从第几个屏幕行起（带小数）：
-// 折行的行占几个屏幕行，折起来藏着的行不占。并排的 Markdown 预览按屏幕行和编辑器对齐：只按行数对齐的话，
-// 折成三行的一段和它后面一个空行各算一行，编辑器匀速滚时预览一下快一下慢。
-// 折成几行按估的算（只看字数和宽，不看排没排过）：排出来的数是滚到眼前才有的，用它的话一块里的屏幕行数
-// 会随着往下滚一帧一帧地变，预览跟着一跳一跳。只读，不展开折叠；还没排过时原样返回 line。
-func (d *Diff) RowOf(line float64) float64 {
-	if d.nrows() == 0 {
-		return line
-	}
-	l := max(int(line), 0)
-	frac := max(line-float64(l), 0)
-	i := d.nrows()
-	if d.plain {
-		i, _ = d.plainSearch(l)
-	} else {
-		for k := range d.nrows() {
-			r := d.row(k)
-			if r.New >= l {
-				i = k
-				break
-			}
-		}
-	}
-	if i >= d.nrows() || d.row(i).New != l {
-		frac = 0 // 藏着的行、过了最后一行：算到下一个看得见的行的开头
-	}
-	t0, t1 := d.etop(i), d.etop(min(i+1, d.nrows()))
-	return float64(t0) + min(frac, 1)*float64(t1-t0)
-}
-
-// LineAtRow 是 RowOf 反过来：第 v 个屏幕行（带小数，同 RowOf 按估的折行数）对着新的一边的第几行（带小数）；
-// 还没排过时原样返回 v。
-func (d *Diff) LineAtRow(v float64) float64 {
-	if d.nrows() == 0 {
-		return v
-	}
-	return d.lineAtRow(v, d.etop, func(v int) int {
-		if !d.wrap {
-			return d.rowIndex(v)
-		}
-		d.ensureETops()
-		return sort.Search(d.nrows(), func(k int) bool { return d.etops[k+1] > v })
-	})
 }
 
 // lineAtRow 是第 v 个屏幕行对着第几行（带小数）：top / index 是排出来的（TopLine）或估的（LineAtRow）。
@@ -687,7 +596,7 @@ func (d *Diff) PointAt(x, y float32) (line, off int, ok bool) {
 		return 0, 0, false
 	}
 	g := d.geomNow(d.style)
-	if d.rowAt(y, g) < 0 || x < g.paneX[1]+g.textX {
+	if d.vp.rowAt(y, g) < 0 || x < g.paneX[1]+g.textX {
 		return 0, 0, false
 	}
 	p := d.posAt(x, y, 1, g, d.style)
@@ -716,11 +625,11 @@ func (d *Diff) CharBox(line, off int) (wui.Rect, bool) {
 		return wui.Rect{}, false
 	}
 	g := d.geomNow(d.style)
-	l := d.layout(1, line, d.style)
+	l := d.cache.line(1, line, d.style)
 	off = min(max(off, 0), len(l.u16)-1)
 	cr := l.l.Caret(l.u16[off])
 	x := g.paneX[1] + g.textX - d.scrollX[1] + cr.X
-	y := float32(d.top(i)+l.caretRow(off))*g.lh - d.ScrollY
+	y := float32(d.wrap.top(i)+l.caretRow(off))*g.lh - d.ScrollY
 	return wui.Rect{X: x, Y: y, W: g.cw, H: g.lh}, true
 }
 
@@ -736,7 +645,7 @@ func (d *Diff) trackHover(x, y float32, i int, inBar bool, g geom, s *Style) {
 	var p pos
 	if on {
 		p = d.posAt(x, y, 1, g, s)
-		if r, ok := d.CharBox(p.line, len(d.lines[1][p.line])); !ok || x > r.X+g.cw/2 && !d.wrap {
+		if r, ok := d.CharBox(p.line, len(d.lines[1][p.line])); !ok || x > r.X+g.cw/2 && !d.wrap.on {
 			on = false // 过了行尾
 		}
 	}
@@ -801,7 +710,7 @@ func (d *Diff) Command(cmd editor.Command) bool {
 	if !d.exec(cmd, c, g, s) {
 		return false
 	}
-	d.clamp(g)
+	d.vp.clamp(g)
 	if s.Changed != nil {
 		s.Changed()
 	}

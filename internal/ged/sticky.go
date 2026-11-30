@@ -24,7 +24,7 @@ func (d *Diff) stickyRows(side int, g geom, s *Style) []int {
 	}
 	rowLine := func(k int) int { // 顶上吸了 k 行时，紧挨着它们下面那一行在 side 那边是第几行（对面多的空行往下找）
 		v := int((d.ScrollY + float32(k)*g.lh) / g.lh)
-		for i := d.rowIndex(v); i < d.nrows(); i++ {
+		for i := d.wrap.rowIndex(v); i < d.nrows(); i++ {
 			if l := lineOf(d.row(i), side); l >= 0 {
 				return l
 			}
@@ -90,7 +90,7 @@ func (d *Diff) paintSticky(p *wui.Painter, r wui.Rect, g geom, s *Style) {
 				p.Glyphs(num, x0+right-(last.X+last.Advance), base, s.Code.LineNumber)
 			}
 			tx := x0 + g.textX
-			l := d.layout(side, line, s)
+			l := d.cache.line(side, line, s)
 			p.Clip(wui.Rect{X: tx, Y: y, W: max(0, x0+pw-tx), H: g.lh}, 0, func() {
 				p.TextLayout(l.l, tx-d.scrollX[side], y+(g.lh-l.lt)/2, s.Code.Text)
 			})
@@ -138,8 +138,8 @@ func (d *Diff) stickyInput(ev wui.InputEvent, g geom) (took, handled bool) {
 		}
 		line := d.stuck[h.side][h.k]
 		if i := d.rowOfLine(h.side, line); i >= 0 {
-			d.ScrollY = float32(max(0, d.top(i)-h.k)) * g.lh
-			d.clamp(g)
+			d.ScrollY = float32(max(0, d.wrap.top(i)-h.k)) * g.lh
+			d.vp.clamp(g)
 		}
 		d.stickyHover = stickyHit{}
 		d.focus = true

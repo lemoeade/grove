@@ -277,7 +277,7 @@ func foldASCII(s string) string {
 func (d *Diff) topNewLine() int {
 	i := 0
 	if d.lh > 0 {
-		i = d.rowIndex(int(d.ScrollY / d.lh))
+		i = d.wrap.rowIndex(int(d.ScrollY / d.lh))
 	}
 	for ; i < d.nrows(); i++ {
 		if l := d.row(i).New; l >= 0 {
@@ -313,12 +313,12 @@ func (d *Diff) revealFind(g geom, s *Style) {
 	if i < 0 {
 		return
 	}
-	l := d.layout(m.side, m.line, s)
-	y := float32(d.top(i)+l.caretRow(m.start)) * g.lh
+	l := d.cache.line(m.side, m.line, s)
+	y := float32(d.wrap.top(i)+l.caretRow(m.start)) * g.lh
 	if y < d.ScrollY || y+g.lh > d.ScrollY+g.h {
 		d.ScrollY = max(0, y-Context*g.lh)
 	}
-	if d.wrap {
+	if d.wrap.on {
 		return
 	}
 	side := m.side

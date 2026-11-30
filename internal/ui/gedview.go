@@ -33,6 +33,14 @@ type gedEdView struct{ *ged.Diff }
 
 func (v gedEdView) FindShown() bool { return gedFindShown(v.Diff) }
 
+// 滚动、行和屏幕行的换算在 ged 的 Viewport 上。
+func (v gedEdView) VisibleLines() (first, last int)  { return v.Viewport().VisibleLines() }
+func (v gedEdView) TopLine() (line float64, ok bool) { return v.Viewport().TopLine() }
+func (v gedEdView) RowOf(line float64) float64       { return v.Viewport().RowOf(line) }
+func (v gedEdView) LineAtRow(r float64) float64      { return v.Viewport().LineAtRow(r) }
+func (v gedEdView) ScrollToLineFrac(line float64)    { v.Viewport().ScrollToLineFrac(line) }
+func (v gedEdView) ScrollToLine(line int)            { v.Viewport().ScrollToLine(line) }
+
 // gedFindShown 是 g 的查找条开着、有要找的字。
 func gedFindShown(g *ged.Diff) bool { return g.Find.Open && g.Find.Text != "" }
 
