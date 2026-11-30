@@ -188,6 +188,9 @@ What changed in each version, newest first.
 - In the Markdown preview's HTML blocks, custom properties that refer to each other in a cycle are all invalid, as
   in browsers, even when one of the `var()` references has a fallback; before, which ones survived depended on the
   order they happened to be resolved in, so the same block could look different each time it was laid out.
+- HTML blocks in the Markdown preview whose `style` attribute is in single quotes (`<div style='display:flex'>`) are
+  laid out with their CSS like double-quoted ones; before, the single-quoted styles were missed and such a block was
+  drawn as plain README-style HTML without its backgrounds, borders or layout.
 
 ## v0.3.0 — 2026-11-23
 
