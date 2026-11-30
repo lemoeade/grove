@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/lemoeade/grove/internal/core"
@@ -182,11 +183,6 @@ func (gm GitMod) StepCommitMsg(r *Repo, text string, dir int) (msg string, ok bo
 // CommitMsgInput 是仓库 r 的提交信息框里的字。
 func (gm GitMod) CommitMsgInput(r *Repo) *string { return &PanelOf(r).CommitMsg }
 
-// PaletteInputs 是命令面板上绑着的值：开着（Esc、点外面时控件关掉它）和输入框里的字。
-func (gm GitMod) PaletteInputs() (open *bool, text *string) {
-	return gm.a.Ws.Palette.inputs()
-}
-
 // refillCommit 把撤销掉的提交的信息放回提交框；框里有字时不覆盖，放进提交信息历史。
 func (gm GitMod) refillCommit(r *Repo, msg string) {
 	if msg == "" {
@@ -202,4 +198,51 @@ func (gm GitMod) refillCommit(r *Repo, msg string) {
 	}
 	gm.noteCommitMsg(msg)
 	gm.a.Ws.Toast = i18n.T("信息已复制到提交信息历史（↑）")
+}
+
+// CommitWhy 是提交框里的提交按钮不能点的原因（CanCommit 是假时），能点是 ""。灰着时写在按钮左边和悬停提示里。
+// 什么都没暂存时按钮是"提交全部"（CommitsAll），能不能点看工作区。
+func CommitWhy(r *Repo) string {
+	st := r.Status
+	switch {
+	case Committing(r):
+		return i18n.T("正在提交")
+	case !PanelOf(r).hasMessage():
+		return i18n.T("还没写提交信息")
+	case st.Staged > 0 || PanelOf(r).amending() && r.Extra.Head != "" || MergeReady(r):
+		return ""
+	case st.Count == 0:
+		return i18n.T("没有可提交的改动")
+	case st.Conflicts > 0:
+		return i18n.T("有冲突的文件，先解决")
+	case !CommitsAll(r):
+		return i18n.T("没有已暂存的改动")
+	case r.Running() != nil || len(r.Ops.Queue) > 0:
+		return i18n.T("有 git 命令在跑")
+	}
+	return ""
+}
+
+// CommitPushWhy 是"提交并推送"不能做的原因：先是不能提交的（CommitWhy），再是提交完推不上去的：
+// 修改提交要强推、HEAD 不在分支上、没有地方推、已经落后（领先数要等提交完才算，不看）。
+func CommitPushWhy(r *Repo) string {
+	if why := CommitWhy(r); why != "" {
+		return why
+	}
+	if why := busyWhy(r); why != "" {
+		return why
+	}
+	if PanelOf(r).amending() {
+		return i18n.T("修改后的提交要强推")
+	}
+	if _, ok := CurrentBranch(r); !ok {
+		return i18n.T("HEAD 不在分支上")
+	}
+	if Upstream(r) == "" && !HasRemote(r, "origin") {
+		return i18n.T("没有上游，也没有 origin")
+	}
+	if n := r.Status.Behind; n > 0 {
+		return i18n.Tf("落后 %s，先拉取", strconv.Itoa(n))
+	}
+	return ""
 }

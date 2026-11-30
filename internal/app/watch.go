@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"log"
 	"slices"
 	"time"
@@ -89,14 +90,15 @@ func (rm ReposMod) RefreshRepo(r *Repo, why string) {
 	var inc *treeDiff
 	hints := r.TakeHints()
 	if FilesOf(r).Loaded || FilesOf(r).Loading {
-		inc = rm.tree().startTreeDiff(r, hints)
+		inc = rm.treeFiles().startTreeDiff(r, hints)
 	}
+	tf := rm.treeFiles()
 	oldStamp := r.TaskStamp()
 	t0 := time.Now()
 	core.Go(repoScope(rm.a, r), func(context.Context) (repoRead, error) {
 		done := make(chan struct{})
 		if inc != nil { // 和下面读状态一起跑，读完由 done 交回来，不单独回主线程
-			core.Spawn(func() { inc.run(r.Ctx(), r.Root); close(done) })
+			core.Spawn(func() { tf.runTreeDiff(r.Ctx(), inc, r.Root); close(done) })
 		} else {
 			close(done)
 		}
@@ -158,7 +160,7 @@ func (rm ReposMod) RefreshRepo(r *Repo, why string) {
 		r.Loading, r.Loaded, r.LoadedAt = false, true, time.Now()
 		if late != nil {
 			st.DirFiles, st.DirMore = keepDirs(r.Status, st)
-			rm.git().lateDirs(r, late)
+			rm.lateDirs(r, late)
 		} else {
 			st.DirFiles, st.DirMore = dl.files, dl.more
 		}
@@ -180,11 +182,11 @@ func (rm ReposMod) RefreshRepo(r *Repo, why string) {
 			rm.readyStatus(r, took)
 		}
 	})
-	if !filesOnly(why) && HistOf(r).active() {
+	if !filesOnly(why) && rm.hist().historyActive(r) {
 		rm.hist().LoadHistory(r, true)
 	}
 	if inc == nil && (FilesOf(r).Loaded || FilesOf(r).Loading) {
-		rm.tree().LoadFiles(r)
+		rm.treeFiles().LoadFiles(r)
 	}
 }
 
@@ -226,7 +228,7 @@ func (rm ReposMod) afterRefresh(r *Repo, d refreshDelta) {
 	}
 	rm.hist().syncRefHistory(r) // history
 	if d.inc != nil {
-		rm.tree().applyTreeDiff(r, d.inc) // filetree
+		rm.treeFiles().applyTreeDiff(r, d.inc) // filetree
 	}
 	FilesOf(r).Version++     // 文件树上的改动标记跟着状态变
 	rm.ed().syncDocs(r)      // editors
@@ -241,7 +243,7 @@ func (rm ReposMod) refreshSaved(d *docs.Doc) {
 		rm.search().SearchFilesChanged(r, []string{d.Rel}, false)
 		rm.lsp().symFilesChanged(r, []string{d.Rel}, false)
 	}
-	rm.probs().lintSaved(d) // 保存时检查：开着才跑
+	rm.probs().LintSaved(d) // 保存时检查：开着才跑
 	rm.lsp().lspSaved(d)    // 交给语言服务器的：发 didSave
 }
 
@@ -250,14 +252,14 @@ func (rm ReposMod) refreshSaved(d *docs.Doc) {
 // 历史清掉（重新要的时候再读）、监听按新的样子重开。
 func (rm ReposMod) setPlain(r *Repo, plain, first bool) {
 	r.Plain = plain
-	rm.a.Ws.Tree.rowsChanged()
+	rm.tree().rowsChanged()
 	if first {
 		return
 	}
 	if FilesOf(r).Loaded || FilesOf(r).Loading {
-		rm.tree().LoadFiles(r)
+		rm.treeFiles().LoadFiles(r)
 	}
-	HistOf(r).reset()
+	rm.hist().resetHistory(r)
 	if r.WatchStarting() {
 		r.Unwatch()
 		rm.watchRepo(r)
@@ -343,4 +345,74 @@ func (rm ReposMod) stopWatching() {
 	for _, r := range rm.a.Ws.Repos {
 		r.Unwatch()
 	}
+}
+
+// ---- 未跟踪目录（Git 栏的未跟踪目录行里的文件，见 untracked.go）：读状态时另外列，列不完的贴上状态后补上 ----
+
+// dirWait 是状态读完、分支那几样也读完以后，最多再等列未跟踪目录多久：等不到就先贴上状态（目录先用上一次列的），列完再补。
+const dirWait = 50 * time.Millisecond
+
+// dirLists 是在后台列的未跟踪目录（git.ListUntrackedDirs 的结果）。
+type dirLists struct {
+	files map[string][]string
+	more  map[string]bool
+	err   error
+}
+
+// listDirs 在后台列 st 里的未跟踪目录。
+func listDirs(r *Repo, st git.Status) dirLists {
+	var dl dirLists
+	dl.files, dl.more, dl.err = git.ListUntrackedDirs(r.Ctx(), r.Root, st)
+	if dl.err != nil && !errors.Is(dl.err, git.ErrCanceled) {
+		log.Printf("列 %s 的未跟踪目录: %v", r.Root, dl.err)
+	}
+	return dl
+}
+
+// waitDirs 等 dirs（nil 是没有要列的）最多 dirWait：等到了返回结果，没等到返回还要等的 late。
+func waitDirs(dirs chan dirLists) (dl dirLists, late chan dirLists) {
+	if dirs == nil {
+		return dl, nil
+	}
+	select {
+	case dl = <-dirs:
+		return dl, nil
+	case <-time.After(dirWait):
+		return dl, dirs
+	}
+}
+
+// lateDirs 是这次贴上去的状态里的未跟踪目录还没列完：列完了、状态还是这一次的（LoadedAt 没变）就补上。
+func (rm ReposMod) lateDirs(r *Repo, late chan dirLists) {
+	at := r.LoadedAt
+	core.Go(repoScope(rm.a, r), func(context.Context) (dirLists, error) {
+		return <-late, nil
+	}, func(dl dirLists, err error) {
+		if err != nil || r.Gone() || r.LoadedAt != at || dl.err != nil { // err 只会是仓库移除了（scope 取消）
+			return
+		}
+		r.Status.DirFiles, r.Status.DirMore = dl.files, dl.more
+		rm.git().syncChangeSel()
+	})
+}
+
+// keepDirs 是新状态 st 里的未跟踪目录先用 old 里列过的（同一个目录），这次的还没列完时不闪成"…"。
+func keepDirs(old, st git.Status) (files map[string][]string, more map[string]bool) {
+	for _, ch := range st.Changes {
+		fs, ok := old.DirFiles[ch.Path]
+		if !ch.Dir || !ok {
+			continue
+		}
+		if files == nil {
+			files = map[string][]string{}
+		}
+		files[ch.Path] = fs
+		if old.DirMore[ch.Path] {
+			if more == nil {
+				more = map[string]bool{}
+			}
+			more[ch.Path] = true
+		}
+	}
+	return files, more
 }

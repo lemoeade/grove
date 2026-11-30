@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lemoeade/grove/internal/app/problems"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/langserver"
 	"github.com/lemoeade/grove/internal/lsp"
@@ -537,54 +538,49 @@ func TestLSPExtraLintSkip(t *testing.T) {
 	s := &a.W.Shared.Settings
 	s.Shell, s.LintOnSave = "/bin/sh", true
 	root := a.Ws.Repos[0].Root
-	set := lintSet{root, "Python"}
-	if a.Ws.Probs.sets == nil {
-		a.Ws.Probs.sets = map[lintSet][]Problem{}
-	}
-	a.Ws.Probs.sets[set] = []Problem{
+	a.Probs().SetLint(root, "Python", []problems.Problem{
 		{Root: root, Rel: "a.py", Line: 1, Col: 1, Msg: "F401 stale", Source: "ruff"},
 		{Root: root, Rel: "other.py", Line: 1, Col: 1, Msg: "F401 other", Source: "ruff"},
-	}
-	a.Probs().touchProblems(map[string]bool{})
+	})
 	d := openSynced(t, a, wait, a.Ws.Repos[0], "a.py")
 	allReady(t, a, wait, sp, d, langserver.TyServer, langserver.Ruff)
-	if ps := a.Ws.Probs.sets[set]; len(ps) != 1 || ps[0].Rel != "other.py" {
+	if ps := a.Probs().LintSet(root, "Python"); len(ps) != 1 || ps[0].Rel != "other.py" {
 		t.Fatalf("接上 ruff server 后 a.py 旧的命令行问题该丢掉、别的文件的留着：%+v", ps)
 	}
 
 	a.Probs().Lint(d)
-	if a.Ws.Toast != "ruff 语言服务器已经在检查这个文件（设置里另填检查命令才会再跑命令行的）" || len(a.Ws.Probs.jobs) != 0 {
-		t.Fatalf("手动检查：%q，%d 个在跑", a.Ws.Toast, len(a.Ws.Probs.jobs))
+	if a.Ws.Toast != "ruff 语言服务器已经在检查这个文件（设置里另填检查命令才会再跑命令行的）" || len(a.Probs().LintRunning()) != 0 {
+		t.Fatalf("手动检查：%q，%d 个在跑", a.Ws.Toast, len(a.Probs().LintRunning()))
 	}
 	d.Buf.Edit(text.Edit{Start: d.Buf.Len(), End: d.Buf.Len(), Text: "\n"})
 	a.Ed().Save(d)
 	wait("存好", func() bool { return !d.Modified() })
-	if len(a.Ws.Probs.jobs) != 0 {
+	if len(a.Probs().LintRunning()) != 0 {
 		t.Fatal("保存时不该跑默认的检查")
 	}
 
 	// 自己填的检查命令照跑
 	s.Linters = map[string]string{"Python": "printf 'a.py:1:1: boom\\n'; exit 1"}
 	a.Probs().Lint(d)
-	if len(a.Ws.Probs.jobs) == 0 {
+	if len(a.Probs().LintRunning()) == 0 {
 		t.Fatal("自己填的检查命令该跑")
 	}
-	wait("检查完", func() bool { return len(a.Ws.Probs.jobs) == 0 })
+	wait("检查完", func() bool { return len(a.Probs().LintRunning()) == 0 })
 	if ps := probsFrom(a, "printf"); len(ps) != 1 || ps[0].Msg != "boom" {
 		t.Fatalf("自己填的命令报的：%+v", ps)
 	}
 	s.Linters = nil
 
 	// ruff 崩了：回到默认的命令（这里不真跑）
-	if a.Probs().lintByLSP(d, "Python") != langserver.Ruff {
+	if a.Probs().LintByLSP(d, "Python") != langserver.Ruff {
 		t.Fatal("接着时交给 ruff")
 	}
 	sp.Named(langserver.Ruff)[0].Crash()
-	wait("ruff 失败", func() bool { return a.Probs().lintByLSP(d, "Python") == "" })
+	wait("ruff 失败", func() bool { return a.Probs().LintByLSP(d, "Python") == "" })
 	// 关掉 ruff：也是
 	a.LSP().LSPToggle(langserver.Ruff)
 	a.LSP().SyncLSP(d)
-	if a.Probs().lintByLSP(d, "Python") != "" {
+	if a.Probs().LintByLSP(d, "Python") != "" {
 		t.Fatal("关掉 ruff 后回到默认的")
 	}
 }

@@ -13,6 +13,7 @@ import (
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/outline"
+	"github.com/lemoeade/grove/internal/shellrun"
 	"github.com/lemoeade/grove/internal/snippets"
 	"github.com/lemoeade/grove/internal/tasks"
 )
@@ -40,55 +41,6 @@ const (
 	recentBonus     = 30  // 最近打开的文件加的分（最近的一个加满，越早越少）
 )
 
-// PaletteKind 是面板里的一项是什么。
-type PaletteKind int
-
-const (
-	ItemFile       PaletteKind = iota // 仓库里的文件
-	ItemLine                          // 当前文件里的一行
-	ItemCommand                       // 注册表里的命令
-	ItemGit                           // 跑输入的这条 git 命令
-	ItemGitHistory                    // 跑过的 git 命令：选它把它填回输入框
-	ItemTerm                          // 把输入的这行放进当前仓库的终端（不回车）
-	ItemSymbol                        // 当前文件大纲里的一个符号（@）
-	ItemProfile                       // 用这个终端配置新建终端（>term ）
-	ItemTask                          // 在仓库的终端里跑这个任务（!）
-	ItemSnippet                       // 把这条片段插进当前标签（>snip ）
-	ItemDeleted                       // 从本地历史恢复这个删掉的文件（>restore ）
-	ItemRename                        // 改名模式：用输入的名字改名（lsprename.go）
-	ItemCodeAction                    // 代码操作模式：执行这个代码操作（lspaction.go）
-)
-
-// PaletteItem 是面板列表的一项。
-type PaletteItem struct {
-	Kind   PaletteKind
-	Text   string       // 匹配和显示的文字：仓库/路径、命令名、git 命令
-	Name   int          // Text 里文件名开始的字节下标（"@" 符号是名字、"!" 任务是命令开始的；其他项为 0）
-	Hits   []int        // 命中的字在 Text 里的字节下标
-	Detail string       // 右边的灰字：命令的分组、git 命令在哪个仓库跑
-	Keys   string       // 命令的快捷键
-	Recent bool         // 最近打开过的文件、最近跑过的任务
-	Off    bool         // 现在不能用的命令
-	Sym    outline.Kind // ItemSymbol 的种类（界面画小字）
-	Under  bool         // "名字@符号"里列在文件下面的符号（界面缩进一格）
-	Loc    string       // "#" 工作区符号在哪：仓库/路径:行号（界面画在右边）
-
-	repo *Repo
-	path string
-	cmd  *Command
-	args string    // git 命令的参数（不带 git）
-	jump docs.Jump // ItemLine、ItemSymbol，和带 :行号 的文件
-	at   bool      // 有 jump
-	task tasks.Task
-	snip snippets.Snippet
-	abs  string // 仓库外的文件（语言服务器给的定义在标准库、模块缓存里）：只读打开再跳到 jump
-	ref  bool   // 查找引用的一处（不记进最近跳过的符号）
-	pick int    // ItemCodeAction 在 actionAsk.list 里的下标
-
-	Group     int  // ItemCodeAction 的分组：0 快速修复、1 重构、2 源代码操作、3 其他（界面按它画图标）
-	Preferred bool // ItemCodeAction 是服务器推荐的（界面画“推荐”）
-}
-
 // PaletteState 是面板的状态。
 type PaletteState struct {
 	olCache olCache // 快速打开"名字@符号"读的没开着的文件的大纲（palettesym.go）
@@ -111,43 +63,73 @@ type PaletteState struct {
 	// 语言服务器的写操作借面板问用户（第 3 期）：有一个时输入不按开头分模式
 	rename    *renameAsk // 改名模式：输入是新名字（lsprename.go）
 	actions   *actionAsk // 代码操作模式：输入筛标题（lspaction.go）
+	askSym    string     // 标题里对着的符号（改名时的旧名字）
+	askServer string     // 标题里的语言服务器名
+	busyPick  int        // 代码操作模式里正在向服务器要改动的那一项（-1 = 没在等）：那一行转圈
+	busyNote  string     // 等的时候输入框下面的那句
 	selectAll bool       // 下一帧选中输入框里的字（改名模式开的时候：旧名字选着，打字就换掉）
 }
 
 // selRef 是面板列表的选中行（ListSel 绑它）。
 func (p *PaletteState) selRef() *int { return &p.Sel }
 
-// inputs 是面板上绑着的开关和输入框里的字（PaletteInputs）。
-func (p *PaletteState) inputs() (*bool, *string) { return &p.Open, &p.Text }
+// PaletteInputs 是命令面板上绑着的值：开着（Esc、点外面时控件关掉它）和输入框里的字。
+func (pa PaletteMod) PaletteInputs() (open *bool, text *string) {
+	p := &pa.a.Ws.Palette
+	return &p.Open, &p.Text
+}
 
-// inherit 是换工作区时从旧面板带过来的：跑过的 git 命令。
-func (p *PaletteState) inherit(o *PaletteState) { p.History = o.History }
+// handOver 是换工作区时新工作区 to 的面板从这里带过去的：跑过的 git 命令。
+func (pa PaletteMod) handOver(to *Workspace) { to.Palette.History = pa.a.Ws.Palette.History }
 
 // showDefs 让刚开的 "#"+word 面板只列 word 的定义（跳到定义找到好几处）：离 from 近的在前，qual 是限定词；
 // items 不空时列语言服务器给的这几处（定义、查找引用），note 是这时的提示。
-func (p *PaletteState) showDefs(word string, from *docs.Doc, qual string, items []PaletteItem, note string) {
+func (pa PaletteMod) showDefs(word string, from *docs.Doc, qual string, items []PaletteItem, note string) {
+	p := &pa.a.Ws.Palette
 	p.defs, p.defFrom, p.defQual, p.lspDefs, p.lspNote = word, from, qual, items, note
 }
 
 // defOrigin 是跳到定义时开面板的文件和限定词（definitionItems 按它排、筛）。
-func (p *PaletteState) defOrigin() (*docs.Doc, string) { return p.defFrom, p.defQual }
-
-// askRename 把刚开的面板换成改名模式：输入框里是旧名字，选着。
-func (p *PaletteState) askRename(ask *renameAsk) {
-	p.rename, p.Text, p.selectAll = ask, ask.old, true
+func (pa PaletteMod) defOrigin() (*docs.Doc, string) {
+	return pa.a.Ws.Palette.defFrom, pa.a.Ws.Palette.defQual
 }
 
-// askActions 把刚开的面板换成代码操作模式。
-func (p *PaletteState) askActions(ask *actionAsk) { p.actions = ask }
+// askRename 把刚开的面板换成改名模式：输入框里是旧名字 old，选着；server 是标题里写的语言服务器名。
+func (pa PaletteMod) askRename(ask *renameAsk, old, server string) {
+	p := &pa.a.Ws.Palette
+	p.rename, p.Text, p.selectAll = ask, old, true
+	p.askSym, p.askServer = old, server
+}
+
+// askActions 把刚开的面板换成代码操作模式；server 是标题里写的语言服务器名（几个时用 ", " 连起来）。
+func (pa PaletteMod) askActions(ask *actionAsk, server string) {
+	p := &pa.a.Ws.Palette
+	p.actions, p.askSym, p.askServer = ask, "", server
+}
 
 // askingActions 是面板还在问 ask 这一组代码操作（等服务器补全操作时面板关了、换了就不做）。
-func (p *PaletteState) askingActions(ask *actionAsk) bool { return p.actions == ask }
+func (pa PaletteMod) askingActions(ask *actionAsk) bool { return pa.a.Ws.Palette.actions == ask }
+
+// actionBusy 是代码操作模式里开始（pick ≥ 0）、结束（pick < 0）向服务器要第 pick 项的改动：那一行转圈，
+// note 是输入框下面的那句。面板已经不在问 ask 了（关了、换了）就不管。
+func (pa PaletteMod) actionBusy(ask *actionAsk, pick int, note string) {
+	if p := &pa.a.Ws.Palette; p.actions == ask {
+		p.busyPick, p.busyNote = max(pick, -1), note
+	}
+}
 
 // symbolsChanged 是工作区符号变了：开着的 "#" 面板下一帧重算。
-func (p *PaletteState) symbolsChanged() {
-	if p.Open && strings.HasPrefix(p.Text, "#") {
+func (pa PaletteMod) symbolsChanged() {
+	if p := &pa.a.Ws.Palette; p.Open && strings.HasPrefix(p.Text, "#") {
 		p.sig = "\x00"
 	}
+}
+
+// resetAsk 清掉跳到定义、改名、代码操作这几种面板的状态（开、关面板时）。
+func (p *PaletteState) resetAsk() {
+	p.defs, p.defFrom, p.defQual, p.lspDefs, p.lspNote = "", nil, "", nil, ""
+	p.rename, p.actions, p.selectAll = nil, nil, false
+	p.askSym, p.askServer, p.busyPick, p.busyNote = "", "", -1, ""
 }
 
 // TakeSelectAll 是这一帧要不要选中输入框里的字（只回一次 true，界面调）。
@@ -162,27 +144,22 @@ func (p *PaletteState) TakeSelectAll() bool {
 func (p *PaletteState) Heading() (what, sym, server string) {
 	switch {
 	case p.rename != nil:
-		return i18n.T("重命名"), p.rename.old, p.rename.srv
+		return i18n.T("重命名"), p.askSym, p.askServer
 	case p.actions != nil:
-		return i18n.T("代码操作"), "", p.actions.name
+		return i18n.T("代码操作"), "", p.askServer
 	}
 	return "", "", ""
 }
 
 // Resolving 是代码操作 it 正在向服务器要它的改动（resolve）：那一行转圈，回车先不接。
 func (p *PaletteState) Resolving(it PaletteItem) bool {
-	ask := p.actions
-	return ask != nil && ask.busy && it.Kind == ItemCodeAction && it.pick == ask.at
+	return p.actions != nil && p.busyPick >= 0 && it.Kind == ItemCodeAction && it.pick == p.busyPick
 }
 
 // Busy 是代码操作模式里在等服务器时输入框下面的那句（不等时为空）。
 func (p *PaletteState) Busy() string {
-	if ask := p.actions; ask != nil && ask.busy && ask.at < len(ask.list) {
-		name := ask.name
-		if s := ask.list[ask.at].srv; s != nil {
-			name = s.Name()
-		}
-		return i18n.Tf("正在向 %s 要“%s”的改动…", name, ask.list[ask.at].a.Title)
+	if p.actions != nil && p.busyPick >= 0 {
+		return p.busyNote
 	}
 	return ""
 }
@@ -212,8 +189,7 @@ func (p *PaletteState) Mode() PaletteMode {
 func (pa PaletteMod) OpenPalette(prefix string) {
 	p := &pa.a.Ws.Palette
 	p.Open, p.Text, p.Sel, p.sig = true, prefix, 0, "\x00"
-	p.defs, p.defFrom, p.defQual, p.lspDefs, p.lspNote = "", nil, "", nil, ""
-	p.rename, p.actions, p.selectAll = nil, nil, false
+	p.resetAsk()
 	for _, r := range pa.a.Ws.Repos {
 		pa.tree().EnsureFiles(r)
 	}
@@ -223,8 +199,7 @@ func (pa PaletteMod) OpenPalette(prefix string) {
 func (pa PaletteMod) ClosePalette() {
 	p := &pa.a.Ws.Palette
 	p.Open, p.Text, p.Items, p.Note, p.sig = false, "", nil, "", ""
-	p.defs, p.defFrom, p.defQual, p.lspDefs, p.lspNote = "", nil, "", nil, ""
-	p.rename, p.actions, p.selectAll = nil, nil, false
+	p.resetAsk()
 	pa.lspItems().lspCancelWsym()
 }
 
@@ -240,7 +215,7 @@ func (pa PaletteMod) UpdatePalette() {
 		fmt.Fprintf(&b, "\x00@%p:%d", d, d.Buf.Version()) // 符号跟着当前标签和它的内容
 	}
 	if strings.HasPrefix(p.Text, "#") {
-		iv, sv := pa.a.Ws.lsps.symVer()
+		iv, sv := pa.lspItems().symVer()
 		fmt.Fprintf(&b, "\x00#%d:%d", iv, sv) // 索引建着、更新了，语言服务器的结果回来了
 	}
 	if strings.HasPrefix(p.Text, "!") {
@@ -583,7 +558,7 @@ func (pa PaletteMod) profileItems(q string) ([]PaletteItem, string) {
 		if _, hits, ok := pat.Match(text, 0); ok {
 			quoted := make([]string, len(cmd))
 			for i, w := range cmd {
-				quoted[i] = ShellQuote(w)
+				quoted[i] = shellrun.Quote(w)
 			}
 			items = append(items, PaletteItem{Kind: ItemProfile, Text: text, Hits: hits, Detail: strings.Join(quoted, " "), args: name})
 		}
@@ -840,6 +815,7 @@ type paletteLSPItemsDeps interface {
 	definitionItems(word string) ([]PaletteItem, string)
 	lspCancelWsym()
 	renameItems(ask *renameAsk, text string) ([]PaletteItem, string)
+	symVer() (index, server int)
 	workspaceSymbolItems(q string) ([]PaletteItem, string)
 }
 

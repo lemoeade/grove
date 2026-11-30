@@ -284,6 +284,9 @@ func (hm HistMod) CopyBlameHash(c *git.BlameCommit) {
 	hm.a.Ws.Toast = i18n.Tf("已复制 %s", c.Short)
 }
 
+// hideBlame 关掉 d 的行内 blame（换成十六进制视图时）。
+func (hm HistMod) hideBlame(d *docs.Doc) { BlameOf(d).Show = false }
+
 // BlameState 是一个标签的 blame（装订线和行内），挂在标签上（docs.Ext，标签关了一起丢），不进 state.json。
 type BlameState struct {
 	Show    bool       // 开着装订线（⌃⌘B）

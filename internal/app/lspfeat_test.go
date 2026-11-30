@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/lemoeade/grove/internal/docs"
+	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/ged"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/langserver"
@@ -742,7 +743,7 @@ func TestLSPWorkspaceSymbols(t *testing.T) {
 	}
 	wait("服务器的接在后面", func() bool { return len(query("Helper")) == 3 })
 	got := query("Helper")
-	if got[0] != "Helper beta/helper.go:3" || !slices.Contains(got, "HelperGen beta/gen.go:3") || !slices.Contains(got, "HelperExt "+tildePath(ext)+":3") {
+	if got[0] != "Helper beta/helper.go:3" || !slices.Contains(got, "HelperGen beta/gen.go:3") || !slices.Contains(got, "HelperExt "+files.Tilde(ext)+":3") {
 		t.Fatalf("合并：%q", got)
 	}
 	for _, it := range a.Ws.Palette.Items[1:] {
@@ -759,7 +760,7 @@ func TestLSPWorkspaceSymbols(t *testing.T) {
 	query("HelperE")
 	query("HelperEx")
 	query("HelperExt")
-	wait("最后一次的结果", func() bool { return slices.Equal(query("HelperExt"), []string{"HelperExt " + tildePath(ext) + ":3"}) })
+	wait("最后一次的结果", func() bool { return slices.Equal(query("HelperExt"), []string{"HelperExt " + files.Tilde(ext) + ":3"}) })
 	pause(wait, testutil.Budget(200*time.Millisecond))
 	if got := srv.Count(lsp.MethodWorkspaceSymbol) - n; got != 1 {
 		t.Errorf("停手前的输入不该问，问了 %d 次", got)
@@ -820,7 +821,7 @@ func TestLSPReferences(t *testing.T) {
 	a.LSP().FindReferences(d, cursorAt(t, d, "Helper()", 2))
 	wait("面板", func() bool { return a.Ws.Palette.Open && len(a.Ws.Palette.lspDefs) > 0 })
 	a.Palette().UpdatePalette()
-	want := []string{"Helper alpha/main.go:4", "Helper beta/helper.go:3", "Helper gamma/use.go:3", "Helper " + tildePath(ext) + ":3"}
+	want := []string{"Helper alpha/main.go:4", "Helper beta/helper.go:3", "Helper gamma/use.go:3", "Helper " + files.Tilde(ext) + ":3"}
 	if got := symLocs(a.Ws.Palette.Items); !slices.Equal(got, want) {
 		t.Fatalf("引用：%q", got)
 	}

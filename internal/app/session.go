@@ -1,7 +1,6 @@
 package app
 
 import (
-	"maps"
 	"path/filepath"
 	"slices"
 
@@ -35,16 +34,8 @@ func (sp SpaceMod) session() *workspace.Session {
 		s.Repo = r.Root
 	}
 	for _, r := range sp.a.Ws.Repos {
-		if TreeOf(r).Expanded {
-			s.Open = append(s.Open, r.Root)
-		}
-		if dirs := slices.Sorted(maps.Keys(FilesOf(r).Open)); len(dirs) > 0 {
-			if s.Dirs == nil {
-				s.Dirs = map[string][]string{}
-			}
-			s.Dirs[r.Root] = dirs
-		}
-		PanelOf(r).save(s, r.Root)
+		sp.tree().saveRepoTree(s, r)
+		sp.git().savePanel(s, r)
 		if ts := sp.term().sessionTerms(r); ts != nil {
 			if s.Terms == nil {
 				s.Terms = map[string]*workspace.Terms{}
@@ -61,12 +52,9 @@ func (sp SpaceMod) restoreTree(s *workspace.Session) {
 		sp.a.Ws.Selected = i
 	}
 	for _, r := range sp.a.Ws.Repos {
-		TreeOf(r).Expanded = slices.Contains(s.Open, r.Root)
-		for _, d := range s.Dirs[r.Root] {
-			FilesOf(r).SetOpen(d, true)
-		}
-		PanelOf(r).restore(s, r.Root)
-		TermsOf(r).restore(s.Terms[r.Root])
+		sp.tree().restoreRepoTree(s, r)
+		sp.git().restorePanel(s, r)
+		sp.term().restoreTerms(r, s.Terms[r.Root])
 	}
 }
 

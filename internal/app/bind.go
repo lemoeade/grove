@@ -1,6 +1,9 @@
 package app
 
-import "github.com/lemoeade/grove/internal/workspace"
+import (
+	"github.com/lemoeade/grove/internal/app/problems"
+	"github.com/lemoeade/grove/internal/workspace"
+)
 
 // 控件绑定：立即模式的控件每帧要一个地址不变的值来改——输入框改字、开关切换、列表随键盘和点击改选中——
 // 这些值是应用的状态，界面从这里（和 SearchInputs）拿它们的指针交给控件，改完调对应的"变了"方法
@@ -20,7 +23,7 @@ func (a *App) ListSel(l ListID, r *Repo) *int {
 	case ListLocal:
 		return a.Ws.Hist.localSelRef()
 	case ListProblems:
-		return a.Ws.Probs.selRef()
+		return a.Ws.Probs.SelRef()
 	case ListPalette:
 		return a.Ws.Palette.selRef()
 	case ListSearch:
@@ -156,4 +159,4 @@ func (ws *Workspace) NetView() *NetJobs { return &ws.Net }
 func (ws *Workspace) GitView() *GitPanel { return &ws.Git }
 
 // ProbView 是检查报的问题。
-func (ws *Workspace) ProbView() *Problems { return &ws.Probs }
+func (ws *Workspace) ProbView() *problems.State { return &ws.Probs }

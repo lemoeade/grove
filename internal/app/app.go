@@ -18,6 +18,7 @@ import (
 
 	"github.com/egoist/mygo"
 
+	"github.com/lemoeade/grove/internal/app/problems"
 	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/git"
@@ -69,7 +70,7 @@ func (a *App) OpenNewBranch(r *Repo, from string) {
 const (
 	BottomTerminal = iota
 	BottomOutput
-	BottomProblems // 检查报的问题（lint.go）
+	BottomProblems // 检查报的问题（internal/app/problems）
 )
 
 // SetBottomTab 换到底栏的标签 which（终端、输出、问题）。
@@ -183,7 +184,7 @@ type Workspace struct {
 	// 对话框和提示
 	Toast string // 下一帧要显示的 toast
 
-	Probs Problems // 检查报的问题（lint.go）：所有仓库一起，换工作区时不带过去
+	Probs problems.State // 检查报的问题（internal/app/problems）：所有仓库一起，换工作区时不带过去
 
 	menuSig string
 }
@@ -277,7 +278,7 @@ func newApp(wsPath string, roots []string, st workspace.State, w *Window) *App {
 	a.Ws.Editor.init()
 	a.Ws.Git.init(st.Settings.ShowWorktrees, st.Settings.ShowStashes)
 	a.Ws.Tree.init(st.Settings.Exclude)
-	a.Ws.Probs.init()
+	a.Ws.Probs.Init()
 	a.Ws.Hist.init()
 	a.Ws.Search.init()
 	a.Ed().Editors()

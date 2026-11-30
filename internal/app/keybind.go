@@ -724,5 +724,5 @@ func (km *Keymap) Recording() bool { return km.recording }
 // Keys 是这个进程的快捷键表（设置的快捷键页读它：默认键、看不懂的条目、改没改过）。
 func (ps PrefsMod) Keys() *Keymap { return ps.a.W.Proc.Keys() }
 
-// EditorBindings 是文件标签编辑器改过键的编辑器命令（菜单上显示的键先看它）。
-func (em EdMod) EditorBindings() []text.Binding { return em.a.W.Proc.Keys().EditorBindings() }
+// editorBindings 是文件标签编辑器改过键的编辑器命令（这个进程的快捷键表里的）。
+func (ps PrefsMod) editorBindings() []text.Binding { return ps.a.W.Proc.Keys().EditorBindings() }

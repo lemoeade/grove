@@ -13,6 +13,7 @@ import (
 
 	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/docs"
+	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/history"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/lsp"
@@ -174,7 +175,7 @@ func (lm LSPMod) shownPath(abs string) string {
 	if r, rel := lm.a.Ws.repoOfPath(filepath.Clean(abs)); r != nil {
 		return r.Name + "/" + rel
 	}
-	return tildePath(abs)
+	return files.Tilde(abs)
 }
 
 // planFile 核对一个文件（见 planEdit）；没有改动时返回 nil, nil。
@@ -351,10 +352,7 @@ func applyEdits(text string, es []lsp.Edit) string {
 
 // modifiedElsewhere 是别的窗口开着 abs、改了还没保存（写盘会让它存的时候冲突）。
 func (lm LSPMod) modifiedElsewhere(abs string) bool {
-	if lm.a.W.Windows == nil {
-		return false
-	}
-	for _, o := range lm.a.W.Windows.Apps {
+	for _, o := range lm.space().peers() {
 		if o == lm.a {
 			continue
 		}
@@ -671,7 +669,7 @@ func (lm LSPMod) ApplyRefactor(d *docs.Doc) {
 	}
 	big := false
 	if wrote > 0 {
-		big = lm.a.Ws.Search.noteRefactor(undo, open)
+		big = lm.search().noteRefactor(undo, open)
 	}
 	for _, r := range order {
 		l := logs[r]

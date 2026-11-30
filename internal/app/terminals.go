@@ -1102,6 +1102,63 @@ func (tm TermMod) StartedPanes() int {
 	return n
 }
 
+// applyLook 把设置里的字体、配色、选中即复制套到这个窗口每个开着的终端上（设置改了时）。
+func (tm TermMod) applyLook() {
+	tm.eachPane(func(_ *Repo, p *TermPane) {
+		if p.Term != nil {
+			p.Term.SetFont(tm.prefs().TermFont())
+			p.Term.SetTheme(tm.prefs().TermTheme())
+			p.Term.SetCopyOnSelect(tm.prefs().copyOnSelect())
+		}
+	})
+}
+
+// otherDaemonPanes 是这个窗口开着的、shell 还在的终端里和"后台运行"设置 on 不一样的有几格。
+func (tm TermMod) otherDaemonPanes(on bool) int {
+	n := 0
+	tm.eachPane(func(_ *Repo, p *TermPane) {
+		if p.Term != nil && !p.Exited && p.Daemon() != on {
+			n++
+		}
+	})
+	return n
+}
+
+// foregroundJobs 是这个窗口的终端（后台会话的除外：只断开，命令照跑）前台在跑的命令。
+func (tm TermMod) foregroundJobs() []string {
+	var jobs []string
+	tm.eachPane(func(_ *Repo, p *TermPane) {
+		if p.Daemon() {
+			return
+		}
+		if j := p.Job(); j != "" {
+			jobs = append(jobs, j)
+		}
+	})
+	return jobs
+}
+
+// startPanes 起仓库 r 每个终端标签的每一格（"全都开着"测内存用）。
+func (tm TermMod) startPanes(r *Repo) {
+	for _, t := range tm.TermTabs(r) {
+		for _, p := range t.Panes() {
+			tm.EnsurePane(r, p)
+		}
+	}
+}
+
+// pasteText 把 s 粘进终端格 p（不回车）；shell 退出了或还没起来时不粘，回 false。
+func (tm TermMod) pasteText(p *TermPane, s string) bool {
+	if p.Term == nil || p.Exited {
+		return false
+	}
+	p.Term.Paste(s)
+	return true
+}
+
+// restoreTerms 放回仓库 r 的会话里记着的终端（开窗口时，真正起 shell 在 initTerms）。
+func (tm TermMod) restoreTerms(r *Repo, s *workspace.Terms) { TermsOf(r).restore(s) }
+
 func (tm TermMod) eachPane(fn func(r *Repo, p *TermPane)) {
 	rs := tm.a.Ws.Repos
 	if tm.a.Ws.Term.home != nil {
@@ -1304,9 +1361,12 @@ func (tm TermMod) palette() termPaletteDeps { return tm.a.Palette() }
 
 // termPrefsDeps 是终端模块用的设置模块方法。
 type termPrefsDeps interface {
+	TermFont() terminal.Font
+	TermTheme() (theme, dark *terminal.Theme)
 	ZoomIn()
 	ZoomOut()
 	ZoomReset()
+	copyOnSelect() terminal.CopyOnSelect
 	termOptions(o *terminal.Options, profile string)
 }
 
@@ -1314,6 +1374,7 @@ func (tm TermMod) prefs() termPrefsDeps { return tm.a.Prefs() }
 
 // termSpaceDeps 是终端模块用的工作区模块方法。
 type termSpaceDeps interface {
+	flushPeers()
 	sessionKey() string
 }
 
@@ -1322,10 +1383,10 @@ func (tm TermMod) space() termSpaceDeps { return tm.a.Space() }
 // termWinDeps 是终端模块用的窗口模块方法。
 type termWinDeps interface {
 	DropFocus(to FocusTarget)
-	Focusing() FocusReq
 	RequestFocus(to FocusTarget)
 	RequestFocusOn(r FocusReq)
 	RequestTermFocus(tab *TermTab)
+	focusingTerm(tab *TermTab) bool
 }
 
 func (tm TermMod) win() termWinDeps { return tm.a.Win() }

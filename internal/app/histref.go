@@ -106,7 +106,7 @@ func (hm HistMod) ClearRefHistory(r *Repo) {
 	if h.Loaded || h.Loading {
 		hm.LoadHistory(r, true)
 	}
-	if wt != "" && hm.a.Ws.Git.leaveWorktree(wt) {
+	if wt != "" && hm.git().leaveWorktree(wt) {
 		hm.git().syncChangeSel()
 	}
 }
@@ -144,6 +144,17 @@ func RefHead(r *Repo) string {
 
 // viewsWorktree 是右栏历史正看着一个工作树。
 func (h *History) viewsWorktree() bool { return h.At.Kind == RefWorktree }
+
+// viewsWorktree 是仓库 r 的右栏在看它的一个工作树的历史。
+func (hm HistMod) viewsWorktree(r *Repo) bool { return HistOf(r).viewsWorktree() }
+
+// headHasPrefix 是 HEAD 往前的历史里有哈希以 short 开头的提交（分支列表里是短哈希）。
+func headHasPrefix(r *Repo, short string) bool {
+	if h, ok := HistOf(r).withPrefix(short); ok {
+		return inHead(r, h)
+	}
+	return false
+}
 
 // inHead 是 hash 在 HEAD 往前的历史里：照右栏读进来的历史走父提交，读到的范围外的算不在。
 // 只看当前分支的历史时每一行都在；拣选这样的提交只会停在空提交上。

@@ -34,23 +34,19 @@ func (sp SpaceMod) AllOpen(q string) {
 				}
 			}
 		}
-		if i := sp.a.Ws.Editor.index(cur); i >= 0 {
+		if i := sp.edTabs().docIndex(cur); i >= 0 {
 			sp.edOpen().SelectDoc(i)
 		}
 		if r := sp.a.Ws.Current(); r != nil {
-			for _, t := range sp.term().TermTabs(r) {
-				for _, p := range t.Panes() {
-					sp.term().EnsurePane(r, p)
-				}
-			}
+			sp.term().startPanes(r)
 		}
 		sp.edOpen().ShowSidebar(workspace.ModeSearch)
-		sp.a.Ws.Search.setText(q)
+		sp.search().setQueryText(q)
 		sp.search().SearchNow()
 		started := time.Now()
 		var report func()
 		report = func() {
-			res, done := sp.a.Ws.Search.finished()
+			res, done := sp.search().searchFinished()
 			if !done || time.Since(started) < sp.a.W.Proc.AllOpenWait {
 				time.AfterFunc(100*time.Millisecond, func() { up(report) })
 				return

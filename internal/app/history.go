@@ -411,6 +411,17 @@ type histPage struct {
 	took time.Duration
 }
 
+// CommitFiles 是仓库 r 的历史里读过的提交 hash 改的文件。
+func (hm HistMod) CommitFiles(r *Repo, hash string) ([]git.Change, bool) {
+	return HistOf(r).FilesOf(hash)
+}
+
+// historyActive 是仓库 r 的历史读过或在读（仓库重读时跟着重读）。
+func (hm HistMod) historyActive(r *Repo) bool { return HistOf(r).active() }
+
+// resetHistory 清掉仓库 r 读好的历史（仓库换成普通文件夹、git init 了）。
+func (hm HistMod) resetHistory(r *Repo) { HistOf(r).reset() }
+
 // FilesOf 是读过的提交 hash 改的文件。
 func (h *History) FilesOf(hash string) ([]git.Change, bool) {
 	fs, ok := h.Exp.files[hash]
@@ -833,6 +844,7 @@ func (hm HistMod) edTabs() histEdTabsDeps { return hm.a.Ed() }
 
 // histGitDeps 是历史模块用的Git 栏模块方法。
 type histGitDeps interface {
+	leaveWorktree(wt string) bool
 	syncChangeSel()
 }
 
@@ -871,6 +883,7 @@ func (hm HistMod) search() histSearchDeps { return hm.a.Search() }
 
 // histTreeDeps 是历史模块用的文件树模块方法。
 type histTreeDeps interface {
+	excluded(r *Repo, rel string) bool
 	openCompareAs(d *docs.Doc, pin bool) *docs.Doc
 }
 

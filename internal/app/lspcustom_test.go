@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lemoeade/grove/internal/app/problems"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/langserver"
@@ -23,9 +24,9 @@ import (
 )
 
 // probsFrom 是服务器 name 报的问题。
-func probsFrom(a *App, name string) []Problem {
+func probsFrom(a *App, name string) []problems.Problem {
 	list, _, _ := a.Probs().ProblemList()
-	var out []Problem
+	var out []problems.Problem
 	for _, q := range list {
 		if q.Source == name {
 			out = append(out, q)
@@ -398,7 +399,7 @@ func TestLSPCustomWindowsSync(t *testing.T) {
 	}
 	sp, _ := useFakeLSP(t, lsptest.Config{}, false, "zzls", "zzls2")
 	h := newWinHarness(t, t.TempDir())
-	t.Cleanup(func() { h.w.stopLSP() })
+	t.Cleanup(func() { h.w.lspHub.stopAll(time.Second) })
 	a := h.w.Open(ws[0], nil)
 	b := h.w.Open(ws[1], a)
 	h.idle()
@@ -540,7 +541,7 @@ func TestLSPOrphanCleanOnce(t *testing.T) {
 
 	stateDir := t.TempDir()
 	h := newWinHarness(t, stateDir)
-	t.Cleanup(func() { h.w.stopLSP() })
+	t.Cleanup(func() { h.w.lspHub.stopAll(time.Second) })
 	a := h.w.Open(ws[0], nil)
 	b := h.w.Open(ws[1], a)
 	h.idle()

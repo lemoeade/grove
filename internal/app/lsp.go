@@ -16,8 +16,10 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/lemoeade/grove/internal/app/problems"
 	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/docs"
+	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/history"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/langserver"
@@ -30,7 +32,7 @@ import (
 )
 
 // 这个文件把语言服务器（internal/lsp）接进来：设置里开了的语言（Settings.LangServers，默认都关），跳到定义、悬停、
-// 问题先问语言服务器，没开、没装、没就绪、出错、超时都退回按名字找的老路（definition.go、hover.go、lint.go）。
+// 问题先问语言服务器，没开、没装、没就绪、出错、超时都退回按名字找的老路（definition.go、hover.go、problems 包）。
 //
 // 整个进程一个 lsp.Manager（Windows 持有，没有注册表时每个 App 自己一个），窗口是它的 owner：
 //   - 文档同步：SyncLSP 每帧跟着 SyncProblems 跑，只看指针和版本；看得见的标签、语言开着才 Ensure / Open，
@@ -46,7 +48,6 @@ import (
 
 const (
 	lspMaxBytes   = 2 << 20 // 超过的文件不交给语言服务器（编辑器里的和要读的目标文件都是）
-	lspMaxPerSrv  = 10000   // 一个服务器的问题最多留这么多（一个文件 1000 条 Manager 已经截了）
 	lspHoverCache = 16      // 悬停缓存几条
 	lspHoverMax   = 4 << 10 // 悬停内容最多这么多字节
 	lspMaxTargets = 50      // 跳到定义最多列这么多处
@@ -200,8 +201,36 @@ func (l *lspState) regOf(b *text.Buffer) *lspReg { return l.docs[b] }
 // symVer 是工作区符号的版本：索引建着、更新了，语言服务器的结果回来了都会变（命令面板 "#" 按它认出要重算）。
 func (l *lspState) symVer() (index, server int) { return l.syms.ver, l.wsym.ver }
 
+// symVer 是工作区符号的两个版本（索引、语言服务器的结果）：开着的 "#" 面板变了才重算。
+func (lm LSPMod) symVer() (index, server int) { return lm.a.Ws.lsps.symVer() }
+
 // inherit 让换工作区后的新 Workspace 接着用旧的 Manager（own；Close 里已经退订，旧的回调认出旧 ctx 取消了）。
 func (l *lspState) inherit(o *lspState) { l.own = o.own }
+
+// liveExtras 是接上了 d 的附加服务器（lsp.Spec.Extra）里没失败、没缺的那些的名字（问题模块看哪些默认检查交给了它们）。
+func (lm LSPMod) liveExtras(d *docs.Doc) []string {
+	reg := lm.a.Ws.lsps.regOf(d.Buf)
+	if reg == nil || reg.path != d.Abs {
+		return nil
+	}
+	var out []string
+	for _, e := range reg.extras {
+		if st := e.srv.State(); st != lsp.Failed && st != lsp.Missing {
+			out = append(out, e.spec.Name)
+		}
+	}
+	return out
+}
+
+// stopShared 是最后一个窗口关了、要退出：停掉所有窗口共用的语言服务器（最多等一秒，只停一次）。
+func (lm LSPMod) stopShared() {
+	if h := lm.space().sharedLSPHub(); h != nil {
+		h.stopAll(time.Second)
+	}
+}
+
+// handOver 是换工作区时新工作区 to 从这里接过去的语言服务状态（见 lspState.inherit）。
+func (lm LSPMod) handOver(to *Workspace) { to.lsps.inherit(&lm.a.Ws.lsps) }
 
 // lspReg 是一个缓冲区的登记：srv 是主服务器（跳到定义、悬停、补全……都只问它），extras 是跟着一起拿到这个文件的
 // 附加服务器（lsp.Spec.Extra，比如 ruff；主服务器没有时也可以有）。srv 为 nil、extras 为空是判断过不交给语言服务器
@@ -258,11 +287,8 @@ type lspHoverHit struct {
 
 // lspHub 是这个窗口用的 Manager 那一套。
 func (lm LSPMod) lspHub() *lspHub {
-	if w := lm.a.W.Windows; w != nil {
-		if w.lspHub == nil {
-			w.lspHub = newLSPHub(lm.a.W.Proc, lm.a.W.Shared.Settings, w.store.Dir())
-		}
-		return w.lspHub
+	if h := lm.space().sharedLSPHub(); h != nil {
+		return h
 	}
 	if lm.a.Ws.lsps.own == nil {
 		lm.a.Ws.lsps.own = newLSPHub(lm.a.W.Proc, lm.a.W.Shared.Settings, lm.a.W.StateDir)
@@ -303,7 +329,7 @@ func (lm LSPMod) lspSpecOf(d *docs.Doc) (lsp.Spec, bool) {
 		return lsp.Spec{}, false
 	}
 	lm.lspCheckSettings()
-	return lspResolve(lm.a.Ws.lsps.specs, d.Abs, langName(d))
+	return lspResolve(lm.a.Ws.lsps.specs, d.Abs, problems.LangName(d))
 }
 
 // lspExtrasOf 是跟着主服务器一起拿到 d 的附加服务器（lsp.Extras：开着的、服务 d 的语言又管它的扩展名的），
@@ -313,7 +339,7 @@ func (lm LSPMod) lspExtrasOf(d *docs.Doc) []lsp.Spec {
 		return nil
 	}
 	lm.lspCheckSettings()
-	return lsp.Extras(lm.a.Ws.lsps.specs, d.Abs, langName(d))
+	return lsp.Extras(lm.a.Ws.lsps.specs, d.Abs, problems.LangName(d))
 }
 
 // lspResolve 在生效集合 specs 里挑管 path 的服务器：管这个扩展名的自定义服务器优先（几个都管时名字小的，lsp.Resolve），
@@ -351,7 +377,7 @@ func (lm LSPMod) lspSubscribe() {
 	up, ws := lm.a.W.Update, wsScope(lm.a)
 	lm.lsp().Subscribe(lm.a, lsp.Sub{
 		Diagnostics: func(ev lsp.Diagnostics) {
-			ps := lspProblems(ev) // 换算行列在后台做（1000 条，长行）
+			ps := problems.FromLSP(ev) // 换算行列在后台做（1000 条，长行）
 			up(func() {
 				if ws.Alive() {
 					lm.lspDiagnostics(ev, ps)
@@ -453,7 +479,7 @@ func (lm LSPMod) lspRegister(d *docs.Doc, reg *lspReg) {
 		s.Open(lm.lspDoc(d, n))
 	}
 	if len(extras) > 0 {
-		lm.probs().lspDropCoveredLint(d)
+		lm.probs().LSPDropCoveredLint(d)
 	}
 }
 
@@ -535,7 +561,7 @@ func (lm LSPMod) lspDetach() {
 	lm.a.Ws.lsps.edit.seq.Cancel()
 }
 
-// lspDropRoot 是仓库 root 移出了列表（removeRepo）：关掉这个窗口在它下面登记的文档、去掉这个根（问题由 dropProblems 拿掉）。
+// lspDropRoot 是仓库 root 移出了列表（removeRepo）：关掉这个窗口在它下面登记的文档、去掉这个根（问题由 DropProblems 拿掉）。
 func (lm LSPMod) lspDropRoot(root string) {
 	if !lm.a.Ws.lsps.subbed && len(lm.a.Ws.lsps.docs) == 0 {
 		return
@@ -774,7 +800,7 @@ func (lm LSPMod) LSPStatus() (info LSPServerInfo, ok bool) {
 	if d == nil || !d.IsFile() || d.Buf == nil || d.Abs == "" {
 		return LSPServerInfo{}, false
 	}
-	lang := langName(d)
+	lang := problems.LangName(d)
 	infos := lm.LSPServers()
 	if sp, ok := lspResolve(lm.a.Ws.lsps.specs, d.Abs, lang); ok {
 		for _, in := range infos {
@@ -802,7 +828,7 @@ func (lm LSPMod) LSPStatuses() []LSPServerInfo {
 	if in, ok := lm.LSPStatus(); ok && in.On {
 		out = append(out, in)
 	}
-	extras := lsp.Extras(lm.a.Ws.lsps.specs, d.Abs, langName(d))
+	extras := lsp.Extras(lm.a.Ws.lsps.specs, d.Abs, problems.LangName(d))
 	for _, in := range lm.LSPServers() {
 		if in.Extra && in.On && slices.ContainsFunc(extras, func(sp lsp.Spec) bool { return sp.Name == in.Name }) {
 			out = append(out, in)
@@ -932,7 +958,7 @@ func (lm LSPMod) ShowLSPLog() {
 		}
 		title := i18n.Tf("语言服务器日志 · %s", st.Name)
 		if st.Root != "" {
-			title += " · " + tildePath(st.Root)
+			title += " · " + files.Tilde(st.Root)
 		}
 		lm.a.Log(nil, title+" · "+st.State.String(), text, false)
 		n++
@@ -973,56 +999,14 @@ func (lm LSPMod) lspChanged(st lsp.Status) {
 
 // lspClear 拿掉服务器 name 报的问题；root 不为空时只拿这个仓库的（每个根一个进程的那种），all 为 true 时不管 root。
 func (lm LSPMod) lspClear(name, root string, all bool) {
-	if abs := lm.a.Ws.Probs.drop("lsp:"+name, root, all); len(abs) > 0 {
-		lm.probs().touchProblems(abs)
-	}
+	lm.probs().LSPDrop(name, root, all)
 }
 
 // ---- 问题 ----
 
-// lspProblems 把一次诊断换成问题（后台）：有对着的文本时按它换算成字节行列，没有（服务器自己从磁盘读的文件）时
-// 行照用、列按字符数近似（UTF-8 时就是字节）。Root、Rel 回主线程再填。
-func lspProblems(ev lsp.Diagnostics) []Problem {
-	if len(ev.Items) == 0 {
-		return nil
-	}
-	ps := make([]Problem, 0, len(ev.Items))
-	at := func(p lsp.Position) (line, col int) {
-		if ev.Text == nil {
-			return p.Line + 1, p.Character + 1
-		}
-		off := lsp.ToOff(ev.Text, p, ev.Encoding)
-		l := ev.Text.LineOf(off)
-		return l + 1, off - ev.Text.LineStart(l) + 1
-	}
-	for _, it := range ev.Items {
-		q := Problem{Sev: lspSeverity(it.Severity), Msg: strings.TrimSpace(it.Message), Source: ev.Server}
-		q.Line, q.Col = at(it.Range.Start)
-		q.EndLine, q.EndCol = at(it.Range.End)
-		if q.EndLine < q.Line || q.EndLine == q.Line && q.EndCol <= q.Col {
-			q.EndLine, q.EndCol = 0, 0 // 空范围：按标识符尾算
-		}
-		ps = append(ps, q)
-	}
-	return ps
-}
-
-// lspSeverity 是协议里的级别（1 错误、2 警告、3 信息、4 提示，没写算错误）。
-func lspSeverity(s int) text.Severity {
-	switch s {
-	case 2:
-		return text.SeverityWarning
-	case 3:
-		return text.SeverityInfo
-	case 4:
-		return text.SeverityHint
-	}
-	return text.SeverityError
-}
-
 // lspDiagnostics 换掉一个文件里服务器 ev.Server 报的问题（主线程）。对着的是这个窗口的缓冲区时，按服务器算的那一版
 // 记下锚点，编辑器沿之后的编辑挪过来。
-func (lm LSPMod) lspDiagnostics(ev lsp.Diagnostics, ps []Problem) {
+func (lm LSPMod) lspDiagnostics(ev lsp.Diagnostics, ps []problems.Problem) {
 	if ev.Path == "" {
 		return
 	}
@@ -1034,67 +1018,14 @@ func (lm LSPMod) lspDiagnostics(ev lsp.Diagnostics, ps []Problem) {
 	if r, rr := lm.a.Ws.repoOfPath(abs); r != nil {
 		root, rel = r.Root, rr
 	}
-	if !lm.a.Ws.Probs.replaceFile(lintSet{root, "lsp:" + ev.Server}, rel, ps, lspMaxPerSrv) {
+	if !lm.probs().LSPReplace(ev.Server, abs, root, rel, ps) {
 		return // 本来就没有
 	}
-	lm.probs().touchProblems(map[string]bool{abs: true})
 	if b, ok := ev.Holder.(*text.Buffer); ok && ev.Text != nil && lm.a.Ws.lsps.docs[b] != nil {
 		if s, ok := ev.Text.(interface{ String() string }); ok {
-			txt := s.String()
-			lm.a.Ws.Probs.anchor(b, docs.StringRev(txt), diagnosticsIn(txt, lm.probs().problemsOf(abs)))
+			lm.probs().LSPAnchor(b, s.String(), abs)
 		}
 	}
-}
-
-// normMsg 是比较问题用的信息：小写、空白并成一个。
-func normMsg(s string) string { return strings.Join(strings.Fields(strings.ToLower(s)), " ") }
-
-// sameMsg 是两句信息算同一个问题：一样，或者短的那句（至少 8 个字节）是长的那句的一部分（"vet: "、"error TS2304: " 这种前缀）。
-func sameMsg(x, y string) bool {
-	if x == y {
-		return true
-	}
-	if len(x) > len(y) {
-		x, y = y, x
-	}
-	return len(x) >= 8 && strings.Contains(y, x)
-}
-
-// dedupeLSP 去掉检查命令报的、语言服务器在同一个文件同一行也报了同一句的问题（ProblemList 里）。
-func dedupeLSP(sets map[lintSet][]Problem) map[lintSet][]Problem {
-	type at struct {
-		root, rel string
-		line      int
-	}
-	var seen map[at][]string
-	for s, ps := range sets {
-		if !strings.HasPrefix(s.lang, "lsp:") {
-			continue
-		}
-		if seen == nil {
-			seen = map[at][]string{}
-		}
-		for _, q := range ps {
-			k := at{q.Root, q.Rel, q.Line}
-			seen[k] = append(seen[k], normMsg(q.Msg))
-		}
-	}
-	if seen == nil {
-		return sets
-	}
-	out := make(map[lintSet][]Problem, len(sets))
-	for s, ps := range sets {
-		if strings.HasPrefix(s.lang, "lsp:") {
-			out[s] = ps
-			continue
-		}
-		out[s] = slices.DeleteFunc(slices.Clone(ps), func(q Problem) bool {
-			msgs := seen[at{q.Root, q.Rel, q.Line}]
-			m := normMsg(q.Msg)
-			return slices.ContainsFunc(msgs, func(o string) bool { return sameMsg(o, m) })
-		})
-	}
-	return out
 }
 
 // ---- 请求 ----
@@ -1244,13 +1175,13 @@ func (lm LSPMod) lspJump(d *docs.Doc, off int, ts []lspTarget, enc lsp.Encoding)
 		if r, rel := lm.a.Ws.repoOfPath(t.abs); r != nil {
 			it.repo, it.path, it.Loc = r, rel, r.Name+"/"+rel+":"+strconv.Itoa(t.line+1)
 		} else {
-			it.abs, it.Loc = t.abs, tildePath(t.abs)+":"+strconv.Itoa(t.line+1)
+			it.abs, it.Loc = t.abs, files.Tilde(t.abs)+":"+strconv.Itoa(t.line+1)
 		}
 		items = append(items, it)
 	}
 	slices.SortStableFunc(items, func(x, y PaletteItem) int { return cmp.Compare(lspNear(x, d), lspNear(y, d)) })
 	lm.palette().OpenPalette("#" + word)
-	lm.a.Ws.Palette.showDefs(word, d, "", items, "")
+	lm.palette().showDefs(word, d, "", items, "")
 }
 
 // lspNear 是面板里的先后：这个文件的、同一个仓库的、别的仓库的、仓库外的。
@@ -1288,7 +1219,7 @@ func (lm LSPMod) openLocked(abs string, j docs.Jump) {
 	if !slices.Contains(before, d) {
 		d.Locked = true
 		d.SetReadOnly(true)
-		lm.a.Ws.Toast = i18n.Tf("%s 不在工作区的仓库里，只读打开", tildePath(abs))
+		lm.a.Ws.Toast = i18n.Tf("%s 不在工作区的仓库里，只读打开", files.Tilde(abs))
 	}
 	lm.edOpen().jumpIn(d, j, false)
 	lm.win().RequestFocus(FocusEditor)
@@ -1468,9 +1399,22 @@ func (lm LSPMod) md() lspMDDeps { return lm.a.MD() }
 type lspPaletteDeps interface {
 	ClosePalette()
 	OpenPalette(prefix string)
+	defOrigin() (*docs.Doc, string)
+	showDefs(word string, from *docs.Doc, qual string, items []PaletteItem, note string)
+	symbolsChanged()
 }
 
 func (lm LSPMod) palette() lspPaletteDeps { return lm.a.Palette() }
+
+// lspPaletteAskDeps 是语言服务模块借命令面板问用户（改名、代码操作）用的命令面板模块方法。
+type lspPaletteAskDeps interface {
+	actionBusy(ask *actionAsk, pick int, note string)
+	askActions(ask *actionAsk, server string)
+	askRename(ask *renameAsk, old, server string)
+	askingActions(ask *actionAsk) bool
+}
+
+func (lm LSPMod) paletteAsk() lspPaletteAskDeps { return lm.a.Palette() }
 
 // lspPrefsDeps 是语言服务模块用的设置模块方法。
 type lspPrefsDeps interface {
@@ -1479,11 +1423,12 @@ type lspPrefsDeps interface {
 
 func (lm LSPMod) prefs() lspPrefsDeps { return lm.a.Prefs() }
 
-// lspProbDeps 是语言服务模块用的问题模块方法。
+// lspProbDeps 是语言服务模块用的问题模块（子包 problems）方法。
 type lspProbDeps interface {
-	lspDropCoveredLint(d *docs.Doc)
-	problemsOf(abs string) []Problem
-	touchProblems(abs map[string]bool)
+	LSPAnchor(b *text.Buffer, txt, abs string)
+	LSPDrop(server, root string, all bool)
+	LSPDropCoveredLint(d *docs.Doc)
+	LSPReplace(server, abs, root, rel string, ps []problems.Problem) bool
 }
 
 func (lm LSPMod) probs() lspProbDeps { return lm.a.Probs() }
@@ -1498,10 +1443,19 @@ func (lm LSPMod) repos() lspReposDeps { return lm.a.Repos() }
 // lspSearchDeps 是语言服务模块用的搜索模块方法。
 type lspSearchDeps interface {
 	findReferencesByName(d *docs.Doc, word string)
+	noteRefactor(files []undoFile, open int) (big bool)
 	openDocAt(root string, rel string) *docs.Doc
 }
 
 func (lm LSPMod) search() lspSearchDeps { return lm.a.Search() }
+
+// lspSpaceDeps 是语言服务模块用的工作区模块方法。
+type lspSpaceDeps interface {
+	peers() []*App
+	sharedLSPHub() *lspHub
+}
+
+func (lm LSPMod) space() lspSpaceDeps { return lm.a.Space() }
 
 // lspTreeDeps 是语言服务模块用的文件树模块方法。
 type lspTreeDeps interface {

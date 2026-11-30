@@ -73,6 +73,12 @@ var groupKeys = []string{GroupConflict, GroupStaged, GroupUnstaged, GroupStash}
 // foldNames 是 Git 栏仓库段的折叠在 state.json 里的写法。
 var foldNames = map[int]string{FoldOpen: "open", FoldClosed: "closed"}
 
+// savePanel 把仓库 r 的 Git 栏段的折叠、点过的分组、工作树块记进会话 s。
+func (gm GitMod) savePanel(s *workspace.Session, r *Repo) { PanelOf(r).save(s, r.Root) }
+
+// restorePanel 照会话 s 放回仓库 r 的 Git 栏段的折叠、点过的分组、工作树块。
+func (gm GitMod) restorePanel(s *workspace.Session, r *Repo) { PanelOf(r).restore(s, r.Root) }
+
 // save 把这个仓库段的折叠、点过的分组、工作树块记进会话 s（root 是仓库根）。
 func (p *RepoPanel) save(s *workspace.Session, root string) {
 	if fold := foldNames[p.Fold]; fold != "" {
@@ -121,6 +127,12 @@ func (g *GitPanel) selRef() *int { return &g.Sel }
 
 // clearChosen 清掉多选（仓库删了，键可能指着它）。
 func (g *GitPanel) clearChosen() { g.Chosen.Clear() }
+
+// clearChosen 清掉 Git 栏的多选（仓库删了，键可能指着它）。
+func (gm GitMod) clearChosen() { gm.a.Ws.Git.clearChosen() }
+
+// leaveWorktree 是工作树 wt 的历史不看了：Git 栏的选中停在它上面的话放开，回 true（调的人重新对一下选中）。
+func (gm GitMod) leaveWorktree(wt string) bool { return gm.a.Ws.Git.leaveWorktree(wt) }
 
 // leaveWorktree 是工作树 wt 的历史不看了：选中停在它上面的话放开，回 true（调的人重新对一下选中）。
 func (g *GitPanel) leaveWorktree(wt string) bool {
@@ -375,7 +387,7 @@ func (gm GitMod) appendWorktrees(rows []ChangeRow, r *Repo) []ChangeRow {
 		for _, f := range x.Files {
 			rows = append(rows, ChangeRow{Kind: RowWtFile, Repo: r, Wt: w, Change: f})
 		}
-		if ag := gm.term().WtAgent(r, w); ag.Pane != nil {
+		if gm.term().wtHasAgent(r, w) {
 			rows = append(rows, ChangeRow{Kind: RowWtTerm, Repo: r, Wt: w})
 		}
 	}
@@ -706,8 +718,9 @@ func (gm GitMod) repos() gitReposDeps { return gm.a.Repos() }
 
 // gitTermDeps 是Git 栏模块用的终端模块方法。
 type gitTermDeps interface {
-	WtAgent(r *Repo, w Worktree) AgentState
 	now() time.Time
+	wtAgentState(r *Repo, w Worktree) AgentKind
+	wtHasAgent(r *Repo, w Worktree) bool
 }
 
 func (gm GitMod) term() gitTermDeps { return gm.a.Term() }

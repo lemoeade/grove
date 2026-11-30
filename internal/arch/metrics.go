@@ -60,6 +60,7 @@ var Metrics = []Metric{
 	{"modules/cross-refs", "internal/app 里在模块外面碰模块状态字段（modules.go 的 AppModules）的次数：模块之间经过方法", crossRefs},
 	{"modules/foreign-calls", "internal/app 里一个模块的代码（门面方法，和它文件里的别的函数）直接调别的模块门面（具体 XMod 类型）的方法：不同的（调用的模块, 被调的模块.方法）对数；该经过消费者接口（ARCH_DEBUG=1 列出）", foreignCalls},
 	{"modules/foreign-handles", "internal/app 里一个模块的代码拿到别的模块的具体门面：x.a.Y() 不在消费者访问器里，或写出别的门面类型名（参数、变量、转换、断言）的次数（ARCH_DEBUG=1 列出）", foreignHandles},
+	{"modules/foreign-state-calls", "internal/app 里一个模块的代码调别的模块文件里声明的类型（模块状态、挂件、它们里面的结构体、交出去的值）的方法或读写它的字段的次数；门面、调用方自己声明的接口、拼装层和别的包里的类型、复合字面量不算（ARCH_DEBUG=1 列出）", foreignStateCalls},
 	{"modules/consumer-ifaces-over-8", "消费者接口（模块访问别的模块用的、调用方声明的接口）里方法超过 8 个或一个也没有的个数（ARCH_DEBUG=1 列出）", consumerSizes},
 	{"modules/consumer-ifaces-elsewhere", "声明在调用方模块文件以外（别的模块、拼装层，或被几个模块共用）的消费者接口个数（ARCH_DEBUG=1 列出）", misplacedIfaces},
 	{"kind-files", "app / ui 里用到 docs.Kind（类型或常量）的文件数", kindFiles},
@@ -71,7 +72,7 @@ var Metrics = []Metric{
 	{"ui/useGedEditor-conds", "useGedEditor 里 && 连起来的条件个数", useGedEditorConds},
 	{"ui/resting-calls", "restingEditor / restingDiff 的调用点", restingCalls},
 	{"env-fallbacks", "WORKBENCH_GED / WORKBENCH_GMD / WORKBENCH_GED_EDITOR 回退开关的字符串字面量", envFallbacks},
-	{"inversions", "反向依赖：docs→ged/gmd/mygo ui，search→docs，workspace→lsp，uikit→app/docs/workspace/ui，repo→app/ui/mygo ui", inversions},
+	{"inversions", "反向依赖：docs→ged/gmd/mygo ui，search→docs，workspace→lsp，uikit→app/docs/workspace/ui，repo→app/ui/mygo ui，app/problems→app/ui", inversions},
 	{"app/embeds", "App 的嵌入字段数（靠提升用 Window / Workspace 的字段；拆掉后为 0）", appEmbeds},
 	{"uitest/app-field-refs", "ui 测试直接读写 app 包和 repo 包里声明的字段的次数（迁到 uitest 驱动后降；ARCH_DEBUG=1 列出）", uiTestFieldRefs(appPath, repoPath)},
 	{"uitest/docs-field-refs", "ui 测试直接读写 docs 包里声明的字段的次数（ARCH_DEBUG=1 列出）", uiTestFieldRefs(Module + "/internal/docs")},
@@ -876,6 +877,8 @@ func InversionEdges(p *Program) []string {
 		"internal/uikit": {appPath, Module + "/internal/docs", Module + "/internal/workspace", Module + "/internal/ui"},
 		// repo 是仓库的领域模型：怎么读、怎么跑、怎么画在 app / ui，它不认它们
 		"internal/repo": {appPath, Module + "/internal/ui", mygoUI},
+		// app/problems 是从 app 里拆出来的模块：要的东西经过 problems.Host，不认 app，也不认 ui
+		"internal/app/problems": {appPath, Module + "/internal/ui"},
 	}
 	var out []string
 	for from, tos := range bad {

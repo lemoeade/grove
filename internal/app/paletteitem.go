@@ -1,0 +1,61 @@
+package app
+
+import (
+	"github.com/lemoeade/grove/internal/docs"
+	"github.com/lemoeade/grove/internal/outline"
+	"github.com/lemoeade/grove/internal/snippets"
+	"github.com/lemoeade/grove/internal/tasks"
+)
+
+// 面板的一项（PaletteItem）放在拼装层：它不是命令面板模块的状态，是几个模块交给面板的列表行——命令面板自己列文件和命令，
+// 语言服务列定义、引用、工作区符号、代码操作和改名，历史列删掉的文件，终端列任务。几个模块都填它的字段，
+// 所以它是大家共用的词汇，和 Command 一样（见 docs/architecture/app.md 的 Modules）。
+
+// PaletteKind 是面板里的一项是什么。
+type PaletteKind int
+
+const (
+	ItemFile       PaletteKind = iota // 仓库里的文件
+	ItemLine                          // 当前文件里的一行
+	ItemCommand                       // 注册表里的命令
+	ItemGit                           // 跑输入的这条 git 命令
+	ItemGitHistory                    // 跑过的 git 命令：选它把它填回输入框
+	ItemTerm                          // 把输入的这行放进当前仓库的终端（不回车）
+	ItemSymbol                        // 当前文件大纲里的一个符号（@）
+	ItemProfile                       // 用这个终端配置新建终端（>term ）
+	ItemTask                          // 在仓库的终端里跑这个任务（!）
+	ItemSnippet                       // 把这条片段插进当前标签（>snip ）
+	ItemDeleted                       // 从本地历史恢复这个删掉的文件（>restore ）
+	ItemRename                        // 改名模式：用输入的名字改名（lsprename.go）
+	ItemCodeAction                    // 代码操作模式：执行这个代码操作（lspaction.go）
+)
+
+// PaletteItem 是面板列表的一项。
+type PaletteItem struct {
+	Kind   PaletteKind
+	Text   string       // 匹配和显示的文字：仓库/路径、命令名、git 命令
+	Name   int          // Text 里文件名开始的字节下标（"@" 符号是名字、"!" 任务是命令开始的；其他项为 0）
+	Hits   []int        // 命中的字在 Text 里的字节下标
+	Detail string       // 右边的灰字：命令的分组、git 命令在哪个仓库跑
+	Keys   string       // 命令的快捷键
+	Recent bool         // 最近打开过的文件、最近跑过的任务
+	Off    bool         // 现在不能用的命令
+	Sym    outline.Kind // ItemSymbol 的种类（界面画小字）
+	Under  bool         // "名字@符号"里列在文件下面的符号（界面缩进一格）
+	Loc    string       // "#" 工作区符号在哪：仓库/路径:行号（界面画在右边）
+
+	repo *Repo
+	path string
+	cmd  *Command
+	args string    // git 命令的参数（不带 git）
+	jump docs.Jump // ItemLine、ItemSymbol，和带 :行号 的文件
+	at   bool      // 有 jump
+	task tasks.Task
+	snip snippets.Snippet
+	abs  string // 仓库外的文件（语言服务器给的定义在标准库、模块缓存里）：只读打开再跳到 jump
+	ref  bool   // 查找引用的一处（不记进最近跳过的符号）
+	pick int    // ItemCodeAction 在 actionAsk.list 里的下标
+
+	Group     int  // ItemCodeAction 的分组：0 快速修复、1 重构、2 源代码操作、3 其他（界面按它画图标）
+	Preferred bool // ItemCodeAction 是服务器推荐的（界面画“推荐”）
+}

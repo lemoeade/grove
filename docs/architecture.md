@@ -150,6 +150,8 @@ Other documents: [testing](testing.md), [releasing](release.md), [shortcut table
 | `internal/repo/` | The repository domain model behind `app.Repo` (an alias): what was read (status, branches, tags, extra, tasks), worktrees (list, lazily computed info, nested worktrees, per-worktree watchers), the git write-command queue (`Op`, `OpQueue`), background bookkeeping (ctx, watcher, refresh reasons, file-tree hints), and per-repository attachments for `app`'s modules (`ExtKey[T]`, `Ext`, `ExtIf`). Data and methods that only look at data; reading, running the queue and watching stay in `app`. Imports neither `app`, `ui` nor mygo's ui |
 | `internal/uikit/` | Widget-free UI interaction state machines owned by `ui`: Grove's own menus (`PopMenu`, `MenuSink`, targets, submenu timing, filtering), the sidebar scroll-wheel glide (`SideScroll`), file tree hover-tip timing (`TreeTip`). Tested headless by feeding events |
 | `internal/keys/` | Shortcut labels: `Label` (`⇧⌘P`), `Accel` (`Cmd+Shift+P`, for the menu bar), `Name` (one key). Leaf package shared by `app` and `uikit` |
+| `internal/app/problems/` | The problems module, moved out of `app` into its own package: check commands (default and configured linters, running them, parsing `path:line:col: message`), language-server diagnostics (`FromLSP`, per-server sets, merging with check-command problems) and the Problems panel's state (`State`). It imports neither `app` nor `ui`; what it needs from the window comes through `problems.Host`, which `app/probhost.go` implements. See [app.md](architecture/app.md#modules-as-subpackages-internalappproblems) |
+| `internal/shellrun/` | Runs a formatter or linter command through the login shell (`Run`: stdin, timeout, cancellation, missing command), and quotes arguments for it (`Quote`); `Off` (`"-"`) is the "turned off" command value |
 | `internal/core/` | Shared async primitives for `app`, independent of `App`: `Scope` (ctx + main-thread hop), `Go` / `Do` (background work that reports back unless its scope is cancelled), `Spawn` (long-lived loops), `Latest` / `GoLatest` (only the last request applies), `Running` (count for tests and logs) |
 | `internal/ui/` | Pure UI, one file per area: `view.go` (overall layout), `winstate.go` (ui's per-window and per-workspace view state, `winOf` / `wsOf`), `titlebar.go`, `sidebar.go` (file tree), `gitbar.go`, `search.go`, `outline.go`, `openeditors.go`, `tabs.go` (editor groups and tab contents), `history.go` / `graph.go` (right panel), `bottom.go` (terminal / output / problems), `statusbar.go` / `statusdoc.go` (status bar; the latter holds the items for the current tab and the language / indentation / line ending / encoding menus), `palette.go`, `dialogs.go` / `dialogframe.go`, `menus.go` (context menus), `settings.go` / `about.go` (the two small windows), `widgets.go` / `icons.go` / `fileicons.go` / `accent.go` |
 | `internal/workspace/` | `.code-workspace` parsing, the state.json schema and migration of old formats, `Settings` and its schema of single-value settings (`settings_schema.go`) and table edits (`settings_edit.go`), `Session` (per-workspace tabs, expanded folders, terminals, layout), the `Store` shared by all windows, the JSON form of settings (`settingsjson.go`), reading `files.exclude` |
@@ -200,7 +202,7 @@ by changing the structure, never by hiding it from the counter. Every metric's d
 Held at 0 (a new hit is a design error):
 
 - layering: `inversions` (docs → ged / gmd / mygo ui, search → docs, workspace → lsp, uikit → app / docs / workspace / ui,
-  repo → app / ui / mygo ui);
+  repo → app / ui / mygo ui, app/problems → app / ui);
 - ownership: `ui/state-writes` (ui writing `app` or `repo` fields), `ui/settings-writes` (ui writing `workspace` fields: the
   Settings window reads and writes each single-value setting through its descriptor in the `workspace` settings schema
   (`settings_schema.go`, by JSON key), and the tables through named indexed `workspace.Settings` methods such as
@@ -208,6 +210,8 @@ Held at 0 (a new hit is a design error):
   state), `app/big-structs` (structs on the `App` roots or attached to a repository with more than 25 fields), `app/embeds`, `app/struct-copy`;
 - module coupling: `modules/foreign-calls` (a module's code calling another module's concrete facade),
   `modules/foreign-handles` (getting or naming another module's facade outside a deps accessor),
+  `modules/foreign-state-calls` (a module's code calling a method or touching a field of a type declared in another
+  module's files: its state, attachments, the structs inside them and the values it hands out),
   `modules/consumer-ifaces-over-8` (consumer interfaces with more than 8 methods) and `modules/consumer-ifaces-elsewhere`
   (consumer interfaces declared outside the caller module's files): modules use each other only through small interfaces
   they declare themselves (see [app.md](architecture/app.md#modules));

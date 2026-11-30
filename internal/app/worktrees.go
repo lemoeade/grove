@@ -101,7 +101,7 @@ func (wm WtMod) setWorktrees(r *Repo, x git.Extra, l wtList) {
 	}
 	r.Wt.List = l.wts
 	if r.Wt.SetNested(l.nested) {
-		wm.a.Ws.Tree.rowsChanged()
+		wm.tree().rowsChanged()
 		if FilesOf(r).Loaded || FilesOf(r).Loading {
 			wm.tree().LoadFiles(r)
 		}
@@ -121,12 +121,12 @@ func (wm WtMod) clearWorktrees(r *Repo) {
 	r.Wt.List, r.Wt.Info, r.Wt.Linked, r.Wt.MainRoot, r.Wt.Err = nil, nil, false, "", nil
 	r.Wt.Gen().Cancel()
 	if r.Wt.SetNested(nil) {
-		wm.a.Ws.Tree.rowsChanged()
+		wm.tree().rowsChanged()
 		if FilesOf(r).Loaded || FilesOf(r).Loading {
 			wm.tree().LoadFiles(r)
 		}
 	}
-	if HistOf(r).viewsWorktree() {
+	if wm.hist().viewsWorktree(r) {
 		wm.hist().ClearRefHistory(r)
 	}
 	wm.repos().syncWtWatch(r)
@@ -601,6 +601,7 @@ func (wm WtMod) ed() wtEdDeps { return wm.a.Ed() }
 type wtHistDeps interface {
 	ClearRefHistory(r *Repo)
 	syncRefHistory(r *Repo)
+	viewsWorktree(r *Repo) bool
 }
 
 func (wm WtMod) hist() wtHistDeps { return wm.a.Hist() }
@@ -628,6 +629,7 @@ func (wm WtMod) repos() wtReposDeps { return wm.a.Repos() }
 // wtTreeDeps 是工作树模块用的文件树模块方法。
 type wtTreeDeps interface {
 	LoadFiles(r *Repo)
+	rowsChanged()
 }
 
 func (wm WtMod) tree() wtTreeDeps { return wm.a.Tree() }

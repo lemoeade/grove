@@ -106,7 +106,7 @@ func bottomBar(a *app.App, c *wui.Context) {
 		wui.Box(c).Grow(1).MinHeight(0).Children(func() {
 			switch {
 			case a.W.BottomTab == app.BottomProblems:
-				problems(a.W.Settings(), wsOf(a.W, a.Ws), a.Ws.ProbView(), a, a.Probs(), c)
+				problemsPanel(a.W.Settings(), wsOf(a.W, a.Ws), a.Ws.ProbView(), a, a.Probs(), c)
 			case !onTerm:
 				output(winOf(a.W), a.W.Output, c)
 			case tab == nil:

@@ -11,8 +11,10 @@ import (
 
 	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/docs"
+	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
+	"github.com/lemoeade/grove/internal/search"
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
@@ -71,25 +73,10 @@ func wsName(p string) string { return strings.TrimSuffix(filepath.Base(p), ".cod
 
 // WsLabel 是菜单里最近工作区的一项：名字，后面是它所在的目录（~ 开头）。
 func WsLabel(p string) string {
-	return wsName(p) + "  —  " + tildePath(filepath.Dir(p))
+	return wsName(p) + "  —  " + files.Tilde(filepath.Dir(p))
 }
 
-// tildePath 是给人看的路径：家目录开头的写成 ~/…，家目录本身写成 ~。untilde 反过来。
-func tildePath(p string) string {
-	home, err := os.UserHomeDir()
-	if err != nil || home == "" {
-		return p
-	}
-	if p == home {
-		return "~"
-	}
-	if strings.HasPrefix(p, home+string(filepath.Separator)) {
-		return "~" + p[len(home):]
-	}
-	return p
-}
-
-// untilde 把开头的 ~（~ 或 ~/…）换成家目录；别的路径、取不到家目录时原样返回。
+// untilde 把开头的 ~（~ 或 ~/…）换成家目录（files.Tilde 反过来）；别的路径、取不到家目录时原样返回。
 func untilde(p string) string {
 	if p == "~" || strings.HasPrefix(p, "~/") {
 		if home, err := os.UserHomeDir(); err == nil {
@@ -286,15 +273,7 @@ func (sp SpaceMod) leaveNeeds(l *Leave) bool {
 		if l.To == "" { // 退出时终端照旧直接关
 			return false
 		}
-		l.jobs = nil
-		sp.term().eachPane(func(_ *Repo, p *TermPane) {
-			if p.Daemon() { // 后台的会话只断开，命令照跑
-				return
-			}
-			if j := p.Job(); j != "" {
-				l.jobs = append(l.jobs, j)
-			}
-		})
+		l.jobs = sp.term().foregroundJobs() // 后台的会话只断开，命令照跑
 		return len(l.jobs) > 0
 	}
 	return false
@@ -386,9 +365,7 @@ func (sp SpaceMod) LeaveAnswer(i int) {
 // stopWrites 停掉全部抓取 / 拉取，清空每个仓库的队列，取消正在跑的写命令和克隆。
 func (sp SpaceMod) stopWrites() {
 	sp.ops().StopBatch()
-	for _, cl := range sp.a.Ws.Net.Clones {
-		sp.ops().CancelClone(cl)
-	}
+	sp.ops().cancelClones()
 	for _, r := range sp.a.Ws.Repos {
 		for len(r.Ops.Queue) > 0 {
 			sp.ops().Dequeue(r, 0)
@@ -431,9 +408,9 @@ func (sp SpaceMod) switchTo(p string, roots []string) {
 		st.Added, st.Hidden = nil, nil // 现在这个工作区的已经存进它的会话（空工作区没有会话，老版本顶层的归给下一个）
 	}
 	n := newApp(p, roots, st, sp.a.W)
-	n.Ws.Palette.inherit(&sp.a.Ws.Palette)
+	sp.palette().handOver(n.Ws)
 	// 旧的后台回调经 a 读这两个计数认出自己过期了（停手计时器在 Close 里停了，回调读的是旧 Workspace 里的 tick）
-	n.Ws.lsps.inherit(&sp.a.Ws.lsps)                                                  // Manager 留着（Close 里已经退订）；旧的语言服务器回调认出旧 Workspace 的 ctx 取消了
+	sp.lsp().handOver(n.Ws)                                                           // Manager 留着（Close 里已经退订）；旧的语言服务器回调认出旧 Workspace 的 ctx 取消了
 	sp.a.Ws = n.Ws                                                                    // Window（窗口、设置窗口、系统接口、输出栏、取消后留下锁文件的提示）留着
 	sp.win().dismissIf(func(d Dialog) bool { _, alert := d.(*Alert); return !alert }) // 问的都是旧工作区里的东西；出错提示留着
 	sp.a.W.focus = FocusReq{}                                                         // 焦点请求说的也是旧工作区里的东西
@@ -468,6 +445,7 @@ type spaceEdTabsDeps interface {
 	CurrentDoc() *docs.Doc
 	DirtyDocs() int
 	SaveAll()
+	docIndex(d *docs.Doc) int
 	restoreTabs(s *workspace.Session)
 	saveTabs(s *workspace.Session)
 }
@@ -483,14 +461,29 @@ func (sp SpaceMod) md() spaceMDDeps { return sp.a.MD() }
 
 // spaceOpsDeps 是工作区模块用的Git 操作模块方法。
 type spaceOpsDeps interface {
-	CancelClone(cl *Clone)
 	CancelOp(r *Repo)
+	cancelClones()
 	Dequeue(r *Repo, i int)
 	StopBatch()
 	WritesRunning() []string
 }
 
 func (sp SpaceMod) ops() spaceOpsDeps { return sp.a.Ops() }
+
+// spacePaletteDeps 是工作区模块用的命令面板模块方法。
+type spacePaletteDeps interface {
+	handOver(to *Workspace)
+}
+
+func (sp SpaceMod) palette() spacePaletteDeps { return sp.a.Palette() }
+
+// spaceLSPDeps 是工作区模块用的语言服务模块方法。
+type spaceLSPDeps interface {
+	handOver(to *Workspace)
+	stopShared()
+}
+
+func (sp SpaceMod) lsp() spaceLSPDeps { return sp.a.LSP() }
 
 // spaceReposDeps 是工作区模块用的仓库模块方法。
 type spaceReposDeps interface {
@@ -502,18 +495,36 @@ func (sp SpaceMod) repos() spaceReposDeps { return sp.a.Repos() }
 // spaceSearchDeps 是工作区模块用的搜索模块方法。
 type spaceSearchDeps interface {
 	SearchNow()
+	searchFinished() (res search.Result, done bool)
+	setQueryText(q string)
 }
 
 func (sp SpaceMod) search() spaceSearchDeps { return sp.a.Search() }
 
+// spaceTreeDeps 是工作区模块存、放回会话里文件树的展开用的文件树模块方法。
+type spaceTreeDeps interface {
+	restoreRepoTree(s *workspace.Session, r *Repo)
+	saveRepoTree(s *workspace.Session, r *Repo)
+}
+
+func (sp SpaceMod) tree() spaceTreeDeps { return sp.a.Tree() }
+
+// spaceGitDeps 是工作区模块存、放回会话里 Git 栏各段的折叠用的 Git 栏模块方法。
+type spaceGitDeps interface {
+	restorePanel(s *workspace.Session, r *Repo)
+	savePanel(s *workspace.Session, r *Repo)
+}
+
+func (sp SpaceMod) git() spaceGitDeps { return sp.a.Git() }
+
 // spaceTermDeps 是工作区模块用的终端模块方法。
 type spaceTermDeps interface {
-	EnsurePane(r *Repo, p *TermPane)
 	NoteTermDirs()
 	StartedPanes() int
-	TermTabs(r *Repo) []*TermTab
-	eachPane(fn func(r *Repo, p *TermPane))
+	foregroundJobs() []string
+	restoreTerms(r *Repo, s *workspace.Terms)
 	sessionTerms(r *Repo) *workspace.Terms
+	startPanes(r *Repo)
 }
 
 func (sp SpaceMod) term() spaceTermDeps { return sp.a.Term() }

@@ -172,13 +172,7 @@ func (tm TermMod) gcTermHist() {
 			}
 		}
 	}
-	if tm.a.W.Windows != nil { // 别的窗口排着没存的会话先存上，不然它刚开的终端的回滚文件会被当成没人要
-		for _, o := range tm.a.W.Windows.Apps {
-			if o.W.saveQueued {
-				o.Flush()
-			}
-		}
-	}
+	tm.space().flushPeers() // 别的窗口排着没存的会话先存上，不然它刚开的终端的回滚文件会被当成没人要
 	for key, s := range tm.a.store().State().Sessions {
 		if key == mine || s == nil {
 			continue

@@ -52,6 +52,9 @@ func (tr TreeMod) startTreeDiff(r *Repo, h repo.FileHints) *treeDiff {
 		lazy: t.Count > files.MaxEmptyScan, exclude: TreeOf(r).exclude, excludeKey: TreeOf(r).excludeKey, base: tr.excludeBase()}
 }
 
+// runTreeDiff 在后台跑 d（见 treeDiff.run）：不碰 App 的状态，后台 goroutine 里调。
+func (TreeMod) runTreeDiff(ctx context.Context, d *treeDiff, root string) { d.run(ctx, root) }
+
 // run 在后台对一遍磁盘：多出来的文件问一次 git（一个进程）是不是要列（被忽略的不列），新目录里有要列的就整棵读。
 func (d *treeDiff) run(ctx context.Context, root string) {
 	if touchesSettings(d.hints) {

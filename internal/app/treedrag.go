@@ -18,6 +18,7 @@ import (
 	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/i18n"
+	"github.com/lemoeade/grove/internal/shellrun"
 )
 
 // 这个文件是文件树里的拖放：选中的文件 / 目录拖到别的目录行（或仓库行，即仓库根目录）上移动；
@@ -77,7 +78,7 @@ func (tr TreeMod) OpenDropped(d TreeDrag, g *Group) {
 	tr.win().RequestFocus(FocusEditor)
 }
 
-// ShellText 是拖到终端上贴进去的：每一行的绝对路径（ShellQuote 过）用空格连起来，末尾一个空格，好接着敲。
+// ShellText 是拖到终端上贴进去的：每一行的绝对路径（shellrun.Quote 过）用空格连起来，末尾一个空格，好接着敲。
 func (d TreeDrag) ShellText() string {
 	paths := make([]string, len(d.Rows))
 	for i, r := range d.Rows {
@@ -86,36 +87,22 @@ func (d TreeDrag) ShellText() string {
 	return shellJoin(paths)
 }
 
-// shellJoin 是 paths 在 shell 里的写法：每个 ShellQuote 过、空格连起来、末尾一个空格。
+// shellJoin 是 paths 在 shell 里的写法：每个 shellrun.Quote 过、空格连起来、末尾一个空格。
 func shellJoin(paths []string) string {
 	var b strings.Builder
 	for _, p := range paths {
-		b.WriteString(ShellQuote(p))
+		b.WriteString(shellrun.Quote(p))
 		b.WriteByte(' ')
 	}
 	return b.String()
 }
 
-// ShellQuote 把 s 写成 shell 的一个参数：只有字母、数字和 _@%+=:,./- 的原样，别的（空格、引号、$、中文……）
-// 整个用单引号包，里面的单引号先收掉引号、写一个反斜杠转义的单引号、再开引号。
-func ShellQuote(s string) string {
-	if s != "" && strings.IndexFunc(s, func(r rune) bool { return !shellSafe(r) }) < 0 {
-		return s
-	}
-	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
-}
-
-func shellSafe(r rune) bool {
-	return r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("_@%+=:,./-", r)
-}
-
 // PastePaths 是文件树的行拖到终端的一格 p 上松手：ShellText 粘进去（不回车），键盘给这一格。
 // shell 退出了（或还没起来）不接，界面那边不登记放的地方。
 func (tr TreeMod) PastePaths(r *Repo, p *TermPane, d TreeDrag) {
-	if p.Term == nil || p.Exited || len(d.Rows) == 0 {
+	if len(d.Rows) == 0 || !tr.term().pasteText(p, d.ShellText()) {
 		return
 	}
-	p.Term.Paste(d.ShellText())
 	tr.term().FocusPane(r, p)
 	tr.term().FocusTermTab(tabOf(r, p))
 }

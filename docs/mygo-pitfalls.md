@@ -234,7 +234,7 @@ Add new problems to the matching section. If a similar entry already exists, upd
 - `editor.Buffer.Modified()`, whenever the current text and the saved text aren't the same rope (edited, even if undone back to identical), concatenates both into whole strings to compare them, a several-MB allocation each time for big files.
   Anything that asks every frame (tab dot, status bar, menus) goes through `Doc.Modified`, which caches by buffer pointer, `Version()` and save count. `Buffer.MarkSaved()` doesn't change `Version()`,
   so Grove calls it only through `Doc.markSaved` (which also invalidates the cache); never call `d.Buf.MarkSaved()` directly.
-- Problems reported by checks go only through `Doc.SetDiagnostics` (`app/lint.go`), which ged draws as squiggles (`Style.Squiggles`) and hover text; no dots are drawn in the gutter. Conflict blocks are colored by ged's `Style.LineFill`,
+- Problems reported by checks go only through `Doc.SetDiagnostics` (`app/problems/problems.go`), which ged draws as squiggles (`Style.Squiggles`) and hover text; no dots are drawn in the gutter. Conflict blocks are colored by ged's `Style.LineFill`,
   recomputed every frame from `Doc.ConflictBlocks` (cached by `Buf.Version()`), so they never point at stale lines.
 - The version in `SetDiagnostics(version, ds)` is the text version ds was computed against; the editor moves the positions to the present along the edit history after that version. If the buffer doesn't have that history (reloaded, version mismatch) it sets nothing and reports no error.
   So (`SyncProblems`): first clear with `SetDiagnostics(cur, nil)`, then set with the recorded version; if `Diagnostics()` is still empty afterwards, recompute against the current text and set with the current version.

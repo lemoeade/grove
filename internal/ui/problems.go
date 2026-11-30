@@ -6,17 +6,18 @@ import (
 	wui "github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/app"
+	"github.com/lemoeade/grove/internal/app/problems"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/text"
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
-// 问题：检查命令（app/lint.go）报的问题。底栏第三页列所有仓库的，按 仓库 → 文件 → 行 排；
-// 状态栏左边一个计数，点开这一页；编辑器里的波浪线、悬停、滚动条标记是 mygo 编辑器自带的诊断（app.SyncProblems 交过去）。
+// 问题：检查命令（app/problems）报的问题。底栏第三页列所有仓库的，按 仓库 → 文件 → 行 排；
+// 状态栏左边一个计数，点开这一页；编辑器里的波浪线、悬停、滚动条标记是 mygo 编辑器自带的诊断（problems.Mod.SyncProblems 交过去）。
 
 // problemsTabLabel 是底栏标签上的字：“问题 N”，N 是错误 + 警告（提示不算）；没有为“问题”。
-func problemsTabLabel(problemList func() (list []app.Problem, errs int, warns int)) string {
+func problemsTabLabel(problemList func() (list []problems.Problem, errs int, warns int)) string {
 	_, errs, warns := problemList()
 	if n := errs + warns; n > 0 {
 		return i18n.Tf("问题 %d", n)
@@ -24,7 +25,7 @@ func problemsTabLabel(problemList func() (list []app.Problem, errs int, warns in
 	return i18n.T("问题")
 }
 
-// problemsHeaderProbsActs 是 problemsHeader 要问题模块做的事（app.ProbMod 满足它）。
+// problemsHeaderProbsActs 是 problemsHeader 要问题模块做的事（problems.Mod 满足它）。
 type problemsHeaderProbsActs interface {
 	ClearProblems()
 	HasProblems() bool
@@ -50,7 +51,7 @@ func problemsHeader(actProbs problemsHeaderProbsActs, actEd problemsHeaderEdActs
 			MinWidth(0).Shrink(1).Margin(0, 6, 0, 0)
 	}
 	cur := actEd.CurrentDoc()
-	toolButton(c, iconRefresh, app.Tip(i18n.T("重新检查当前文件"), "lint.run"), !app.CanLint(cur) || actProbs.Linting(cur), func() { actApp.Exec("lint.run") })
+	toolButton(c, iconRefresh, app.Tip(i18n.T("重新检查当前文件"), "lint.run"), !problems.CanLint(cur) || actProbs.Linting(cur), func() { actApp.Exec("lint.run") })
 	if actProbs.HasProblems() {
 		iconButton(c, iconTrash, i18n.T("清空"), actProbs.ClearProblems)
 	}
@@ -67,20 +68,20 @@ func sevIcon(t *wui.Theme, s text.Severity) (*wui.SVG, wui.Color) {
 	return iconInfo, t.TextMuted
 }
 
-// problemsAppActs 是 problems 要应用做的事（*app.App 满足它）。
+// problemsAppActs 是 problemsPanel 要应用做的事（*app.App 满足它）。
 type problemsAppActs interface {
 	ListSel(l app.ListID, r *app.Repo) *int
 }
 
-// problemsProbsActs 是 problems 要问题模块做的事（app.ProbMod 满足它）。
+// problemsProbsActs 是 problemsPanel 要问题模块做的事（problems.Mod 满足它）。
 type problemsProbsActs interface {
-	OpenProblem(q app.Problem, pin bool)
-	ProblemList() (list []app.Problem, errs int, warns int)
-	ProblemPlace(q app.Problem) string
+	OpenProblem(q problems.Problem, pin bool)
+	ProblemList() (list []problems.Problem, errs int, warns int)
+	ProblemPlace(q problems.Problem) string
 }
 
-// problems 是底栏的问题页：一条一行，图标、位置（灰）、信息、命令名（右边，灰）。单击开到那一行（预览标签），双击 / 回车固定。
-func problems(set *workspace.Settings, ws *wsView, probs *app.Problems, actApp problemsAppActs, actProbs problemsProbsActs, c *wui.Context) {
+// problemsPanel 是底栏的问题页：一条一行，图标、位置（灰）、信息、命令名（右边，灰）。单击开到那一行（预览标签），双击 / 回车固定。
+func problemsPanel(set *workspace.Settings, ws *wsView, probs *problems.State, actApp problemsAppActs, actProbs problemsProbsActs, c *wui.Context) {
 	t := c.Theme()
 	list, _, _ := actProbs.ProblemList()
 	n := len(list)
@@ -127,7 +128,7 @@ func problems(set *workspace.Settings, ws *wsView, probs *app.Problems, actApp p
 }
 
 // problemStatus 是状态栏左边的问题计数（有错误或警告才有）：错误时红、只有警告时黄，点开问题面板。
-func problemStatus(exec func(id string), problemList func() (list []app.Problem, errs int, warns int), c *wui.Context) {
+func problemStatus(exec func(id string), problemList func() (list []problems.Problem, errs int, warns int), c *wui.Context) {
 	_, errs, warns := problemList()
 	n := errs + warns
 	if n == 0 {

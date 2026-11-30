@@ -135,6 +135,26 @@ func (tm TermMod) TabAgent(tab *TermTab) AgentKind {
 	return k
 }
 
+// AgentJob 是这一格前台的命令名（后台轮询记下的，不跑命令）；没认出来为 ""。
+func (p *TermPane) AgentJob() string { return p.job }
+
+// Since 是工作树上的 agent 这一状态从什么时候起（等你的从响铃起、运行中的从这一段有输出起），别的为零。
+func (s AgentState) Since() time.Time {
+	switch s.State {
+	case AgentWaiting:
+		return s.WaitSince
+	case AgentRunning:
+		return s.RunSince
+	}
+	return time.Time{}
+}
+
+// wtAgentState 是工作树 w 上的 agent 现在的状态（见 WtAgent）。
+func (tm TermMod) wtAgentState(r *Repo, w Worktree) AgentKind { return tm.WtAgent(r, w).State }
+
+// wtHasAgent 是工作树 w 里有开着的终端格（见 WtAgent）。
+func (tm TermMod) wtHasAgent(r *Repo, w Worktree) bool { return tm.WtAgent(r, w).Pane != nil }
+
 // WtAgent 是工作树 w（主工作树也算）上的 agent：这个窗口开着的终端里，现在的目录落在 w 里的那些格中最需要你的一个
 // （等你 > 运行中 > 空闲；一样的取先开的）。套在 w 里面的别的工作树的目录算那个工作树的。
 func (tm TermMod) WtAgent(r *Repo, w Worktree) AgentState {

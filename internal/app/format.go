@@ -1,21 +1,17 @@
 package app
 
 import (
-	"bytes"
 	"context"
-	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/i18n"
+	"github.com/lemoeade/grove/internal/shellrun"
 )
 
 // 外部格式化：格式化文档（⇧⌥F、编辑器右键、命令面板）和保存时格式化（设置"格式化"页）都是把缓冲区的
@@ -25,7 +21,7 @@ import (
 // 不自带格式化器：命令都是外部的，没装就提示装上或在设置里改。设置里某种语言填 "lsp"（FormatLSP）时改问语言服务器
 // （lspFormat）：服务器没开、没就绪、不支持、超时都不格式化、说原因，不悄悄退回外部命令。
 
-// DefaultFormatters 是有内置默认命令的语言，key 是 editor.Language.Name；{file} 换成文件的绝对路径（ShellQuote 过）。
+// DefaultFormatters 是有内置默认命令的语言，key 是 editor.Language.Name；{file} 换成文件的绝对路径（shellrun.Quote 过）。
 var DefaultFormatters = map[string]string{
 	"Go":         "gofmt",
 	"Rust":       "rustfmt --edition 2021",
@@ -55,8 +51,8 @@ const (
 var FormatterLangs = []string{"Go", "Rust", "Python", "JavaScript", "TypeScript", "JSON", "CSS", "HTML", "Vue", "YAML", "Markdown",
 	"C", "C++", "Shell", "Swift", "Zig", "Lua"}
 
-// FormatOff 是设置里"这种语言不格式化"的写法。
-const FormatOff = "-"
+// FormatOff 是设置里"这种语言不格式化"的写法（检查命令也用它关掉）。
+const FormatOff = shellrun.Off
 
 // FormatLSP 是设置里"这种语言让语言服务器格式化"的写法（textDocument/formatting，不跑命令）。
 const FormatLSP = "lsp"
@@ -102,7 +98,7 @@ func (lm LSPMod) formatCommand(d *docs.Doc) (cmd, why string) {
 	if cmd = lm.FormatterOf(name); cmd == "" {
 		return "", i18n.Tf("没有 %s 的格式化命令（设置里加）", name)
 	}
-	return strings.ReplaceAll(cmd, "{file}", ShellQuote(d.Abs)), ""
+	return strings.ReplaceAll(cmd, "{file}", shellrun.Quote(d.Abs)), ""
 }
 
 // formatLang 是 d 的语言在格式化设置里的名字（没有语言的是“纯文本”）。
@@ -187,91 +183,30 @@ func (lm LSPMod) shell() string {
 	return "/bin/zsh"
 }
 
-// notFound 从 shell 的报错里认出没装的命令，一种一种试（zsh 的 "zsh:1: command not found: x" 也能被 bash 那种从开头配上）：
-// zsh 的 "command not found: x"、fish 的 "Unknown command: x"、bash / sh 的 "x: command not found"。
-var notFound = []*regexp.Regexp{
-	regexp.MustCompile(`command not found: (\S+)`),
-	regexp.MustCompile(`Unknown command:? (\S+)`),
-	regexp.MustCompile(`(\S+): command not found`),
-}
-
-// missing 是 stderr 里报的第一个没找到的命令；没报为空。
-func missing(stderr string) string {
-	for _, re := range notFound {
-		if m := re.FindStringSubmatch(stderr); m != nil {
-			return strings.Trim(m[1], "'\"`")
-		}
-	}
-	return ""
-}
-
-// toolRun 是 runTool 跑一条外部命令的结果。
-type toolRun struct {
-	stdout, stderr    string // stderr 去掉了头尾空白
-	exit              int    // 退出码；没跑起来、超时、取消时为 -1
-	timeout, canceled bool
-	missing           string // 命令没装（退出码 127 或 shell 报了没找到）：没找到的那个命令
-	err               error  // 别的没跑起来的原因
-}
-
-// runTool 在 login shell（shell -lc）里、dir 下跑 cmd，stdin 进标准输入，最多等 timeout；格式化和检查共用。
-// 超时、ctx 取消时连同它起的子进程（同一个进程组）一起杀掉。
-func runTool(ctx context.Context, shell, dir, cmd, stdin string, timeout time.Duration) toolRun {
-	ctx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
-	c := exec.CommandContext(ctx, shell, "-lc", cmd)
-	c.Dir = dir
-	c.Stdin = strings.NewReader(stdin)
-	var stdout, stderr bytes.Buffer
-	c.Stdout, c.Stderr = &stdout, &stderr
-	c.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	c.Cancel = func() error { return syscall.Kill(-c.Process.Pid, syscall.SIGKILL) }
-	c.WaitDelay = time.Second
-	err := c.Run()
-	res := toolRun{stdout: stdout.String(), stderr: strings.TrimSpace(stderr.String()), exit: -1}
-	var exit *exec.ExitError
-	switch {
-	case errors.Is(ctx.Err(), context.DeadlineExceeded):
-		res.timeout = true
-	case ctx.Err() != nil:
-		res.canceled = true
-	case errors.As(err, &exit):
-		res.exit = exit.ExitCode()
-		if res.missing = missing(res.stderr); res.missing == "" && res.exit == 127 {
-			res.missing, _, _ = strings.Cut(strings.TrimSpace(cmd), " ")
-		}
-	case err != nil:
-		res.err = err
-	default:
-		res.exit = 0
-	}
-	return res
-}
-
 // runFormatter 跑 cmd：text 进 stdin，stdout 是格式化好的文字（\r\n 换成 \n）。失败时 msg 是给人看的一句、
 // detail 是 stderr 全文（记进输出栏）。timeout 是调用方在主线程上读好的 FormatTimeout。
 func runFormatter(ctx context.Context, shell, dir, cmd, text string, timeout time.Duration) (out, msg, detail string) {
-	res := runTool(ctx, shell, dir, cmd, text, timeout)
-	detail = res.stderr
+	res := shellrun.Run(ctx, shell, dir, cmd, text, timeout)
+	detail = res.Stderr
 	first, _, _ := strings.Cut(detail, "\n")
 	switch {
-	case res.timeout:
+	case res.Timeout:
 		return "", i18n.Tf("格式化失败：%d 秒还没跑完", int(timeout/time.Second)), detail
-	case res.canceled:
+	case res.Canceled:
 		return "", i18n.T("格式化失败：取消了"), detail
-	case res.missing != "":
-		return "", i18n.Tf("没找到 %s：装上，或在设置里改命令", res.missing), detail
-	case res.err != nil:
-		return "", i18n.Tf("格式化失败：%s", res.err.Error()), res.err.Error()
-	case res.exit != 0:
+	case res.Missing != "":
+		return "", i18n.Tf("没找到 %s：装上，或在设置里改命令", res.Missing), detail
+	case res.Err != nil:
+		return "", i18n.Tf("格式化失败：%s", res.Err.Error()), res.Err.Error()
+	case res.Exit != 0:
 		if first == "" {
-			first = i18n.Tf("退出码 %d", res.exit)
+			first = i18n.Tf("退出码 %d", res.Exit)
 		}
 		return "", i18n.Tf("格式化失败：%s", first), detail
-	case res.stdout == "" && text != "": // 什么都没输出就当没跑成：不能把整个文件清空
+	case res.Stdout == "" && text != "": // 什么都没输出就当没跑成：不能把整个文件清空
 		return "", i18n.T("格式化失败：命令什么都没输出"), detail
 	}
-	return strings.ReplaceAll(res.stdout, "\r\n", "\n"), "", ""
+	return strings.ReplaceAll(res.Stdout, "\r\n", "\n"), "", ""
 }
 
 // Format 是"格式化文档"（⇧⌥F、编辑器右键、命令面板）：结果在提示里说，套上了不另说。
@@ -362,3 +297,6 @@ func formatExtKey() docs.ExtKey[FormatState] { return docs.ExtKey[FormatState]{N
 
 // FormatOf 是 d 的格式化状态，没有就建一个。
 func FormatOf(d *docs.Doc) *FormatState { return docs.Ext(d, formatExtKey()) }
+
+// formatting 是 d 正在格式化（保存时格式化的那次也算）：再按保存不另起。
+func (lm LSPMod) formatting(d *docs.Doc) bool { return FormatOf(d).Running }
