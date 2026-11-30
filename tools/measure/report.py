@@ -229,6 +229,8 @@ def gate(path):
     name = os.path.basename(path.rstrip("/"))
     if os.path.exists(os.path.join(path, "SKIPPED")):
         return 2, f"{name}：SKIPPED，没量成"
+    if not os.path.exists(os.path.join(path, "meta.txt")):
+        return 2, f"{name}：没有 meta.txt，没起来（看 measure.sh 的输出）"
     diff = os.path.join(path, "git.diff")
     if os.path.exists(diff) and os.path.getsize(diff) > 0:
         return 2, f"{name}：REPO CHANGED，量前量后 git status 不一样"
@@ -352,6 +354,8 @@ def selftest():
     with tempfile.TemporaryDirectory() as d:
         open(os.path.join(d, "SKIPPED"), "w").close()
         assert gate(d)[0] == 2, gate(d)
+    with tempfile.TemporaryDirectory() as d:  # measure.sh 起之前就退了（种子换不了……）：没有 meta.txt
+        assert gate(d)[0] == 2 and "meta.txt" in gate(d)[1], gate(d)
     with tempfile.TemporaryDirectory() as d:
         # 空闲的那次：稳定中位 96 MiB（≈ 100.7 MB）过了 100 MB
         os.makedirs(os.path.join(d, "logs"))

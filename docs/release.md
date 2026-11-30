@@ -41,7 +41,7 @@ To release a new version:
 
    ```bash
    tools/measure/measure.sh release-idle build/darwin-arm64/Grove.app
-   tools/measure/measure.sh release-allopen build/darwin-arm64/Grove.app -s tools/measure/seed/allopen.json -a 'async def'
+   tools/measure/measure.sh release-allopen build/darwin-arm64/Grove.app -s tools/measure/seed/allopen.json -a 'async def' -w <five-repo workspace>
    python3 -I tools/measure/report.py gate "${MEASURE_OUT:-$TMPDIR/workbench-measure}"/release-{idle,allopen}
    ```
 

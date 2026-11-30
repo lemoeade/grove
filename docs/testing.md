@@ -236,7 +236,9 @@ clipboard, so the system clipboard is never touched. A test that checks what was
   and run `python3 -I tools/measure/report.py gate <run dir>...`. It exits 0 when every run passes, 1 when one is over
   a line (any sample above 300 MB, or the idle run's stable median above 100 MB; decimal MB, slightly stricter than
   MiB), and 2 when a run can't be used (SKIPPED, REPO CHANGED, the app quit early, no stable samples), which means
-  measure again rather than release. The "everything open" run is only held to the 300 MB cap.
+  measure again rather than release. The "everything open" run is only held to the 300 MB cap. The `allopen.json` seed
+  opens files in five repos (`@REPO0@`–`@REPO4@`), so that run needs a workspace with at least five repos, copied to
+  the internal disk with ignored directories (`-w <copy>/five.code-workspace`).
 
 ## Acceptance criteria
 
