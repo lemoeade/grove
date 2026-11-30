@@ -16,7 +16,7 @@ import (
 // NewEditor 建一个空的单栏编辑器（见上）。
 func NewEditor() *Diff {
 	d := NewDiff()
-	d.plain, d.unified, d.full = true, true, true
+	d.plain, d.unified, d.coll.full = true, true, true
 	d.fold.folded = map[int]int{}
 	return d
 }

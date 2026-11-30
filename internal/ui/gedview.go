@@ -71,7 +71,7 @@ func gedDiff(win *app.Window, wsp *app.Workspace, actEd app.EdMod, actGit app.Gi
 	}
 	g := v.diff
 	g.SetBuffers(st.Old, st.New, lang)
-	g.SetFull(win.Lay.FullDiff)
+	g.Collapse().SetFull(win.Lay.FullDiff)
 	g.SetIgnoreTrim(win.Lay.DiffTrim)
 	g.SetUnified(st.Unified)                    // diffLook 定的：设置里的统一，或者一边是空的（新文件、删掉的文件）
 	st.Attach(gedDiffView{g}, win.Lay.DiffTrim) // 画过以后改动、当前那处、跳到哪处都问 ged（按它的对齐）
@@ -185,17 +185,17 @@ func gedMenu(win *app.Window, actEd app.EdMod, actGit app.GitMod, actMD app.MDMo
 		g.Run("paste")
 	}
 	if n := g.FoldSize(sp.Fold); n > 0 { // 按在折叠条上：VS Code 那样整段展开，或往下 / 往上再露 20 行
-		up, down := g.FoldDirs(sp.Fold)
+		up, down := g.Collapse().Dirs(sp.Fold)
 		m.Separator()
 		if m.Item(i18n.Tn("展开这 %d 行", n)).Chosen() {
-			g.ExpandMore(sp.Fold, 0)
+			g.Collapse().ExpandMore(sp.Fold, 0)
 		}
 		if n > ged.FoldStep+1 {
 			if up && m.Item(i18n.Tf("往下展开 %d 行", ged.FoldStep)).Chosen() {
-				g.ExpandMore(sp.Fold, -1)
+				g.Collapse().ExpandMore(sp.Fold, -1)
 			}
 			if down && m.Item(i18n.Tf("往上展开 %d 行", ged.FoldStep)).Chosen() {
-				g.ExpandMore(sp.Fold, 1)
+				g.Collapse().ExpandMore(sp.Fold, 1)
 			}
 		}
 	}

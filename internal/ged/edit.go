@@ -401,7 +401,7 @@ func (d *Diff) rowOfLine(side, line int) int {
 		l := lineOf(r, side)
 		switch {
 		case r.Kind == Fold && l <= line && line < l+r.N:
-			d.Expand(i)
+			d.coll.Expand(i)
 			return d.rowOfLine(side, line)
 		case r.Kind != Fold && l == line:
 			return i

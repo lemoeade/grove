@@ -105,7 +105,7 @@ func TestGedDiff(t *testing.T) {
 		t.Fatalf("点了折叠条没展开：%d 行 → %d 行", n, len(g.Rows()))
 	}
 	// 展开最后那段（很长）再用滚轮往下滚
-	g.Expand(len(g.Rows()) - 1)
+	g.Collapse().Expand(len(g.Rows()) - 1)
 	tt.Frame()
 	tt.Scroll(box.X+box.W/2, box.Y+box.H/2, 0, 120)
 	tt.Frame()

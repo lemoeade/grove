@@ -182,9 +182,7 @@ type diffLayer struct {
 	lang    *editor.Language
 	aligned []Row
 	rows    []Row
-	open    map[int]Reveal    // 展开了的折叠段（按那段没改的行在旧的一边的第一行）
-	folds   map[int]foldInfo  // 现在的 Fold 行（按 Old）的来历
-	full    bool              // 不折
+	coll    Collapse          // 没改的长段怎么折（collapse.go）
 	trim    bool              // 忽略行首行尾空白（SetIgnoreTrim）
 	unified bool              // 统一的一栏（不是并排）
 	nav     HunkNav           // 改动和在它们之间跳（hunks.go）
@@ -306,8 +304,8 @@ type lineLayout struct {
 // NewDiff 建一个空的 Diff。
 func NewDiff() *Diff {
 	d := &Diff{}
-	d.open, d.hover, d.nav.cur, d.vp.want, d.side, d.anchor, d.goalX, d.wrap.wrapAt, d.search.cur = map[int]Reveal{}, -1, -1, -1, 1, -1, -1, -1, -1
-	d.wrap.d, d.cache.d, d.vp.d, d.fold.d, d.hist.d, d.search.d, d.occ.d, d.mm.d, d.sticky.d, d.guide.d, d.menu.d, d.split.d, d.dwell.d, d.nav.d = d, d, d, d, d, d, d, d, d, d, d, d, d, d
+	d.coll.open, d.hover, d.nav.cur, d.vp.want, d.side, d.anchor, d.goalX, d.wrap.wrapAt, d.search.cur = map[int]Reveal{}, -1, -1, -1, 1, -1, -1, -1, -1
+	d.wrap.d, d.cache.d, d.vp.d, d.fold.d, d.hist.d, d.search.d, d.occ.d, d.mm.d, d.sticky.d, d.guide.d, d.menu.d, d.split.d, d.dwell.d, d.nav.d, d.coll.d = d, d, d, d, d, d, d, d, d, d, d, d, d, d, d
 	return d
 }
 
@@ -365,7 +363,7 @@ func (d *Diff) update(old, new []string) bool {
 			d.sel.a, d.sel.b = d.clampPos(d.sel.a), d.clampPos(d.sel.b)
 		}
 	} else {
-		d.open = map[int]Reveal{}
+		d.coll.reset()
 		d.states, d.depths = [2][]uint64{}, [2][]int32{}
 		d.cache.reset()
 		d.nav.cur = -1
@@ -411,7 +409,7 @@ func (d *Diff) SetIgnoreTrim(on bool) {
 		return
 	}
 	d.align()
-	d.open = map[int]Reveal{}
+	d.coll.reset()
 	d.nav.clamp()
 	d.refold()
 	if d.search.q != "" {
@@ -422,14 +420,6 @@ func (d *Diff) SetIgnoreTrim(on bool) {
 
 // IgnoreTrim 是现在忽不忽略行首行尾空白。
 func (d *diffLayer) IgnoreTrim() bool { return d.trim }
-
-// SetFull 换成显示全文（on）或只看改动附近（没改的长段折起来）。
-func (d *Diff) SetFull(on bool) {
-	if d.full != on {
-		d.full = on
-		d.refold()
-	}
-}
 
 // SetUnified 换成统一的一栏（on：每处改动先列删的、再列加的，左边两列行号）或并排。滚动位置留着，选中的字、行照旧。
 func (d *Diff) SetUnified(on bool) {
@@ -442,7 +432,7 @@ func (d *Diff) SetUnified(on bool) {
 // Unified 是现在是不是统一的一栏。
 func (d *diffLayer) Unified() bool { return d.unified }
 
-// refold 按 full、open、unified 重排显示的行，跟着重算行和改动的对应。
+// refold 按怎么折（coll）、unified 重排显示的行，跟着重算行和改动的对应。
 func (d *Diff) refold() {
 	if d.plain { // 单栏没有改动（nav 不存），没折起来时 rows 也不存（row(i) 就是第 i 行）
 		d.rows = d.fold.rows()
@@ -450,11 +440,7 @@ func (d *Diff) refold() {
 		d.nav.index()
 		return
 	}
-	if d.full {
-		d.rows = d.aligned
-	} else {
-		d.rows, d.folds = linediff.FoldRows(d.aligned, Context, d.open)
-	}
+	d.rows = d.coll.rows(d.aligned)
 	if d.unified {
 		d.rows = linediff.Unified(d.rows)
 	}
@@ -496,53 +482,6 @@ func (d *diffLayer) nrows() int {
 		return len(d.lines[1])
 	}
 	return len(d.rows)
-}
-
-// Expand 展开 rows[i] 那段折叠；不是折叠时返回 false。
-func (d *Diff) Expand(i int) bool {
-	if i < 0 || i >= d.nrows() || d.row(i).Kind != Fold {
-		return false
-	}
-	return d.ExpandMore(i, 0)
-}
-
-// FoldStep 是折叠条上点一下箭头再露几行（VS Code 也是 20）。
-const FoldStep = 20
-
-// ExpandMore 展开 rows[i] 那段折叠：dir 0 整段，-1 接着上面那处改动往下露 FoldStep 行，1 接着下面那处改动往上露；
-// 剩的不比 FoldStep 多时整段展开。不是折叠时返回 false。
-func (d *Diff) ExpandMore(i, dir int) bool {
-	if i < 0 || i >= d.nrows() || d.row(i).Kind != Fold {
-		return false
-	}
-	f, ok := d.folds[d.row(i).Old]
-	if !ok {
-		f = foldInfo{Key: d.row(i).Old}
-	}
-	rv := d.open[f.Key]
-	switch {
-	case dir == 0 || d.row(i).N <= FoldStep+1:
-		rv.All = true
-	case dir < 0:
-		rv.Top += FoldStep
-	default:
-		rv.Bottom += FoldStep
-	}
-	if d.open == nil {
-		d.open = map[int]Reveal{}
-	}
-	d.open[f.Key] = rv
-	d.refold()
-	return true
-}
-
-// FoldDirs 是 rows[i] 那段折叠能往哪露：up 是上面挨着改动（能接着它往下露），down 是下面挨着改动。不是折叠时都是 false。
-func (d *diffLayer) FoldDirs(i int) (up, down bool) {
-	if i < 0 || i >= d.nrows() || d.row(i).Kind != Fold {
-		return false, false
-	}
-	f := d.folds[d.row(i).Old]
-	return f.Up, f.Down
 }
 
 // Selected 是选中的字（没选是 ""）。行尾的 \r 不算。
@@ -1073,7 +1012,7 @@ func (d *Diff) input(ev wui.InputEvent, s *Style) bool {
 				return true
 			}
 		}
-		if i >= 0 && d.ExpandMore(i, d.foldZone(i, ev.X, g)) {
+		if i >= 0 && d.coll.ExpandMore(i, d.foldZone(i, ev.X, g)) {
 			d.hoverZ = 0
 			return true
 		}
@@ -1796,7 +1735,7 @@ func (d *diffLayer) foldArrows(i int, g geom) []foldArrow {
 	if i < 0 || i >= d.nrows() || d.row(i).Kind != Fold || d.row(i).N <= FoldStep+1 {
 		return nil
 	}
-	up, down := d.FoldDirs(i)
+	up, down := d.coll.Dirs(i)
 	const aw = 18
 	right := g.textX - 6
 	var out []foldArrow

@@ -7,7 +7,7 @@ import (
 	"github.com/lemoeade/grove/internal/linediff"
 )
 
-// ExpandMore：点箭头露 FoldStep 行，剩的不比它多时整段展开；FoldDirs 跟着段走。
+// ExpandMore：点箭头露 FoldStep 行，剩的不比它多时整段展开；Dirs 跟着段走。
 func TestExpandMore(t *testing.T) {
 	var old []string
 	for i := range 100 {
@@ -20,29 +20,29 @@ func TestExpandMore(t *testing.T) {
 	if r := d.Rows()[0]; r.Kind != Fold || r.N != 57 {
 		t.Fatalf("开头：%v", r)
 	}
-	if up, down := d.FoldDirs(0); up || !down {
+	if up, down := d.Collapse().Dirs(0); up || !down {
 		t.Fatalf("开头那段能往哪露：up=%v down=%v", up, down)
 	}
-	d.ExpandMore(0, 1)
+	d.Collapse().ExpandMore(0, 1)
 	if r := d.Rows()[0]; r.Kind != Fold || r.N != 37 || d.Rows()[1].Old != 37 {
 		t.Fatalf("往上露 20 行后：%v %v", r, d.Rows()[1])
 	}
-	d.ExpandMore(0, 1)
+	d.Collapse().ExpandMore(0, 1)
 	if r := d.Rows()[0]; r.Kind != Fold || r.N != 17 {
 		t.Fatalf("再露 20 行后：%v", r)
 	}
-	d.ExpandMore(0, 1) // 剩 17 行，不比 20 多：整段展开
+	d.Collapse().ExpandMore(0, 1) // 剩 17 行，不比 20 多：整段展开
 	if r := d.Rows()[0]; r.Kind != Same || r.Old != 0 {
 		t.Fatalf("剩的不多时该整段展开：%v", r)
 	}
 	last := len(d.Rows()) - 1
-	if up, down := d.FoldDirs(last); !up || down {
+	if up, down := d.Collapse().Dirs(last); !up || down {
 		t.Fatalf("结尾那段能往哪露：up=%v down=%v", up, down)
 	}
-	if !d.ExpandMore(last, 0) || d.Rows()[len(d.Rows())-1].Kind == Fold {
+	if !d.Collapse().ExpandMore(last, 0) || d.Rows()[len(d.Rows())-1].Kind == Fold {
 		t.Fatal("整段展开结尾那段")
 	}
-	if d.ExpandMore(0, 0) {
+	if d.Collapse().ExpandMore(0, 0) {
 		t.Fatal("不是折叠的行不该展开")
 	}
 }
