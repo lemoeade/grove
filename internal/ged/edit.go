@@ -3,7 +3,6 @@ package ged
 import (
 	"slices"
 	"strings"
-	"time"
 	"unicode/utf8"
 
 	wui "github.com/egoist/mygo/ui"
@@ -15,18 +14,6 @@ import (
 // 这个文件是就地编辑：Style.Buf 给了时新的一边能放光标、打字、删、粘贴、撤销，改的直接是那个缓冲区
 // （和文件标签共用一个，撤销、保存都是它的）。光标就是新的一边选中的字的 b 头（a == b 时是一个点），
 // 所以点、拖、⇧ 点、双击照旧，选中的字打字时被替换。旧的一边只能选、复制。
-
-// 连着打的字、连着删的字合成一步撤销（mygo 的 Buffer.Edit 每次都是一步，打字合并它没导出）：
-// 隔了这么久不再合。
-const typeGroup = time.Second
-
-type editKind uint8
-
-const (
-	editOther editKind = iota
-	editTyping
-	editDeleting
-)
 
 // caret 是光标（新的一边的位置）；不在编辑、选的是旧的一边、新的一边是空的时 ok 为 false。
 func (d *Diff) caret(s *Style) (pos, bool) {
@@ -49,7 +36,7 @@ func (d *Diff) PlaceCaret(line, off int) {
 	p := d.clampPos(pos{line, off})
 	d.sel = selection{side: 1, a: p, b: p}
 	d.side, d.goalX, d.reveal = 1, -1, true
-	d.endGroup()
+	d.hist.cut()
 }
 
 // linesOf 是缓冲区的每一行（不带换行），见 text.Lines。
@@ -78,10 +65,8 @@ func (d *Diff) moveTo(p pos, extend bool) {
 		d.sel = selection{side: 1, a: p, b: p}
 	}
 	d.side, d.goalX, d.reveal = 1, -1, true
-	d.endGroup()
+	d.hist.cut()
 }
-
-func (d *editLayer) endGroup() { d.lastKind = editOther }
 
 // left / right 是往左 / 右一个字（行头往上一行的行尾，行尾往下一行的行头）。
 func (d *diffLayer) left(p pos) pos {
@@ -159,12 +144,12 @@ func (d *diffLayer) home(p pos) int {
 func (d *Diff) vertical(c pos, n int, extend bool, s *Style) {
 	lines := d.lines[1]
 	if d.goalX < 0 {
-		l := d.layout(1, c.line, s)
+		l := d.cache.line(1, c.line, s)
 		d.goalX = l.l.Caret(l.u16[min(c.off, len(l.u16)-1)]).X
 	}
 	goal := d.goalX
 	if n == 1 || n == -1 { // 折行了：先在这一行折出来的几行里上下走
-		l := d.layout(1, c.line, s)
+		l := d.cache.line(1, c.line, s)
 		if k := l.caretRow(c.off) + n; k >= 0 && k < l.n {
 			d.moveTo(pos{c.line, l.indexOnRow(k, goal)}, extend)
 			d.goalX = goal
@@ -178,7 +163,7 @@ func (d *Diff) vertical(c pos, n int, extend bool, s *Style) {
 	case t >= len(lines):
 		d.moveTo(pos{len(lines) - 1, len(lines[len(lines)-1])}, extend)
 	default:
-		l := d.layout(1, t, s)
+		l := d.cache.line(1, t, s)
 		k := 0
 		if n < 0 { // 往上走到上一行折出来的最后一行
 			k = l.n - 1
@@ -212,20 +197,8 @@ func (d *Diff) replace(s *Style, a, b pos, ins string, kind editKind) {
 	if kind == editTyping && strings.Contains(ins, "\n") {
 		kind = editOther
 	}
-	now := time.Now()
-	merge := kind != editOther && kind == d.lastKind && now.Sub(d.lastEdit) < typeGroup && s.Buf.Version() == d.ver
-	if s.Buf.Version() != d.ver { // 别处（文件标签）改过：我们记的几步已经不是缓冲区最近的了
-		d.undoGroups = nil
-	}
 	pre := s.Buf.Version()
-	s.Buf.Edit(text.Edit{Start: off(a), End: off(b), Text: ins})
-	if merge && len(d.undoGroups) > 0 {
-		d.undoGroups[len(d.undoGroups)-1]++
-	} else {
-		d.undoGroups = append(d.undoGroups, 1)
-	}
-	d.redoGroups = nil
-	d.lastKind, d.lastEdit, d.ver = kind, now, s.Buf.Version()
+	d.hist.edit(s.Buf, kind, func() { s.Buf.Edit(text.Edit{Start: off(a), End: off(b), Text: ins}) })
 	c := after(a, ins)
 	if d.recOn {
 		d.recs = append(d.recs, change{a, b, c})
@@ -246,46 +219,6 @@ func after(p pos, text string) pos {
 
 // reload 按缓冲区现在的字重新对齐（旧的一边不变）。
 func (d *Diff) reload(s *Style) { d.update(d.lines[0], linesOf(s.Buf)); d.keyTo(s.Buf) }
-
-// undo 撤销（redo 为真时重做）缓冲区上一步：连着打的字一起撤（undoGroups 记着我们这几步各合了几次 Edit），
-// 光标放到变了的地方。
-func (d *Diff) undo(s *Style, redo bool) {
-	if s.ReadOnly {
-		return
-	}
-	if s.Buf.Version() != d.ver { // 别处改过：只撤一步
-		d.undoGroups, d.redoGroups = nil, nil
-	}
-	from, to := &d.undoGroups, &d.redoGroups
-	step := s.Buf.Undo
-	if redo {
-		from, to, step = to, from, s.Buf.Redo
-	}
-	n := 1
-	if k := len(*from); k > 0 {
-		n = (*from)[k-1]
-		*from = (*from)[:k-1]
-	}
-	before := d.lines[1]
-	done := 0
-	for range n {
-		if !step() {
-			break
-		}
-		done++
-	}
-	if done == 0 {
-		return
-	}
-	*to = append(*to, done)
-	d.ver, d.lastKind = s.Buf.Version(), editOther
-	now := linesOf(s.Buf)
-	c := changedEnd(before, now)
-	d.update(d.lines[0], now)
-	d.keyTo(s.Buf)
-	d.sel = selection{side: 1, a: c, b: c}
-	d.side, d.goalX, d.reveal = 1, -1, true
-}
 
 // changedEnd 是从 before 变成 now 时，now 里变了的那段的末尾（撤销、重做后光标放这）。
 func changedEnd(before, now []string) pos {
@@ -385,14 +318,14 @@ func (d *Diff) editInput(ev wui.InputEvent, g geom, s *Style) (took, handled boo
 			d.eachCursor(s, func(int) { d.typeText(s, "", editOther) })
 		case "undo", "redo":
 			d.collapse()
-			d.undo(s, ev.Text == "redo")
+			d.hist.undo(s, ev.Text == "redo")
 		default:
 			return false, false
 		}
 	default:
 		return false, false
 	}
-	d.clamp(g)
+	d.vp.clamp(g)
 	return true, true
 }
 
@@ -422,9 +355,9 @@ func (d *Diff) revealCaret(g geom, s *Style) {
 	if i < 0 {
 		return
 	}
-	l := d.layout(1, c.line, s)
-	g.content = float32(d.top(d.nrows())) * g.lh
-	y := float32(d.top(i)+l.caretRow(c.off)) * g.lh
+	l := d.cache.line(1, c.line, s)
+	g.content = float32(d.wrap.top(d.nrows())) * g.lh
+	y := float32(d.wrap.top(i)+l.caretRow(c.off)) * g.lh
 	// 键盘挪的光标上下各留 min(5 行, 视图高的 1/5) 的余量（像 VS Code 的 cursorSurroundingLines、Vim 的 scrolloff）；
 	// 点的、外面放的不留。上边还要让开吸着的行：吸几行跟着滚到哪变，算几遍到不再变。
 	var margin float32
@@ -436,7 +369,7 @@ func (d *Diff) revealCaret(g geom, s *Style) {
 		d.ScrollY = y + g.lh + margin - g.h
 	}
 	for range stickyMax + 1 {
-		stuck := float32(len(d.stickyRows(1, g, s))) * g.lh
+		stuck := float32(len(d.sticky.want(1, g, s))) * g.lh
 		if y-margin >= d.ScrollY+stuck {
 			break
 		}
@@ -445,7 +378,7 @@ func (d *Diff) revealCaret(g geom, s *Style) {
 	if d.unified {
 		d.side = 1
 	}
-	if d.wrap {
+	if d.wrap.on {
 		return
 	}
 	x := l.l.Caret(l.u16[min(c.off, len(l.u16)-1)]).X
@@ -460,7 +393,7 @@ func (d *Diff) revealCaret(g geom, s *Style) {
 // rowOfLine 是 side 那边第 line 行在 rows 里是第几行；在折起来的段里时展开那段。没有是 -1。
 func (d *Diff) rowOfLine(side, line int) int {
 	if d.plain {
-		d.revealLine(line)
+		d.fold.reveal(line)
 		return d.plainRow(line)
 	}
 	for i := range d.nrows() {
@@ -468,7 +401,7 @@ func (d *Diff) rowOfLine(side, line int) int {
 		l := lineOf(r, side)
 		switch {
 		case r.Kind == Fold && l <= line && line < l+r.N:
-			d.Expand(i)
+			d.coll.Expand(i)
 			return d.rowOfLine(side, line)
 		case r.Kind != Fold && l == line:
 			return i

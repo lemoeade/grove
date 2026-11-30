@@ -22,8 +22,9 @@ type glide struct {
 }
 
 // wheel 收一格滚轮：接在没走完的后面（反方向就扔掉没走完的，立刻掉头）。滚到头、一点都挪不动时返回 false（让外面接）。
-func (d *Diff) wheel(dy float32, g geom) bool {
-	gl := &d.glide
+func (vp *Viewport) wheel(dy float32, g geom) bool {
+	d := vp.d
+	gl := &vp.glide
 	left := float32(0)
 	if gl.on && gl.y == d.ScrollY && (dy > 0) == (gl.dist > gl.done) {
 		left = gl.dist - gl.done
@@ -37,9 +38,10 @@ func (d *Diff) wheel(dy float32, g geom) bool {
 	return true
 }
 
-// stepGlide 每帧建视图时走一步：按缓出曲线算到这一帧该走多远，ScrollY 设到起点加那么多；还没走完就再要一帧。
-func (d *viewCore) stepGlide(c *wui.Context) {
-	gl := &d.glide
+// step 每帧建视图时走一步：按缓出曲线算到这一帧该走多远，ScrollY 设到起点加那么多；还没走完就再要一帧。
+func (vp *Viewport) step(c *wui.Context) {
+	d := vp.d
+	gl := &vp.glide
 	if !gl.on {
 		return
 	}

@@ -67,8 +67,8 @@ func TestBigFileBar(t *testing.T) {
 	if !d.UsingEd() {
 		t.Fatal("大文件也该用 Grove 的编辑器")
 	}
-	viewOf(d).ed.SetFind("msg7 ")
-	if _, n, _ := viewOf(d).ed.FindStatus(); n != 1 {
+	viewOf(d).ed.Search().Set("msg7 ")
+	if _, n, _ := viewOf(d).ed.Search().Status(); n != 1 {
 		t.Errorf("⌘F 找到 %d 处，应为 1", n)
 	}
 
@@ -301,7 +301,7 @@ func TestMeasureBigFile(t *testing.T) {
 				for i := 0; (i < 1800 || time.Since(jump) < 30*time.Second) && m.tt.FramePending(); i++ {
 					m.once()
 					first, end := d.VisibleLines()
-					y := float64(viewOf(d).ed.LineTop(last))
+					y := float64(viewOf(d).ed.Viewport().LineTop(last))
 					if !(first <= last && last <= end) {
 						y = -1
 					}

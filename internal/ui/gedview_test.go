@@ -105,7 +105,7 @@ func TestGedDiff(t *testing.T) {
 		t.Fatalf("点了折叠条没展开：%d 行 → %d 行", n, len(g.Rows()))
 	}
 	// 展开最后那段（很长）再用滚轮往下滚
-	g.Expand(len(g.Rows()) - 1)
+	g.Collapse().Expand(len(g.Rows()) - 1)
 	tt.Frame()
 	tt.Scroll(box.X+box.W/2, box.Y+box.H/2, 0, 120)
 	tt.Frame()
@@ -295,7 +295,7 @@ func TestGedLines(t *testing.T) {
 		t.Fatalf("没找到加了三行的那处：%v", g.Hunks())
 	}
 	h := g.Hunks()[hi]
-	g.GoToHunk(hi)
+	g.HunkNav().GoTo(hi)
 	tt.Frame()
 	tt.Frame()
 	box, lh := g.Bounds(), g.RowHeight()
@@ -420,7 +420,7 @@ func TestGedUnified(t *testing.T) {
 	if h.NewStart != h.NewEnd || h.OldEnd-h.OldStart != 2 {
 		t.Fatalf("第 2 处该是只删两行：%+v", h)
 	}
-	g.GoToHunk(1)
+	g.HunkNav().GoTo(1)
 	tt.Frame()
 	tt.Frame()
 	box, lh := g.Bounds(), g.RowHeight()
@@ -740,7 +740,7 @@ func TestGedFind(t *testing.T) {
 	tt.Frame()
 	tt.Frame()
 	// import "fmt"（没改，只算新的一边）、fmt.Errorf（加的）、fmt.Println（改的，旧的一边那行没有）
-	if _, total, _ := g.FindStatus(); total != 3 {
+	if _, total, _ := g.Search().Status(); total != 3 {
 		t.Fatalf("找 FMT 有 %d 处，应为 3", total)
 	}
 	for range 3 { // 绕一圈：总会跳到开头折起来的 import 那行
@@ -750,7 +750,7 @@ func TestGedFind(t *testing.T) {
 	if g.Rows()[0].Kind == ged.Fold && g.Rows()[0].N > 2 {
 		t.Errorf("跳到折起来的 import 那行没展开：%v", g.Rows()[0])
 	}
-	cur, _, _ := g.FindStatus()
+	cur, _, _ := g.Search().Status()
 	if cur < 1 {
 		t.Errorf("↩ 后没有当前那处：%d", cur)
 	}
@@ -814,7 +814,7 @@ func TestGedMenu(t *testing.T) {
 	if o, ok := wsOf(a.W, a.Ws).menu.Owner.(menuOwner); !wsOf(a.W, a.Ws).menu.IsOpen() || !ok || o.Kind != "ged" {
 		t.Fatalf("右键 ged 的 Diff 该开它的菜单：open=%v owner=%+v", wsOf(a.W, a.Ws).menu.IsOpen(), wsOf(a.W, a.Ws).menu.Owner)
 	}
-	if sp := g.MenuSpot(); sp.Side != 1 || sp.Line != h.NewStart || sp.Hunk != 0 || sp.New != h.NewStart {
+	if sp := g.ContextMenu().Spot(); sp.Side != 1 || sp.Line != h.NewStart || sp.Hunk != 0 || sp.New != h.NewStart {
 		t.Fatalf("右键记下的位置 %+v，该是新的一边第 %d 行、第 0 处", sp, h.NewStart)
 	}
 	items := shownMenu(t, tt)
@@ -1029,7 +1029,7 @@ func TestGedTrim(t *testing.T) {
 	if len(h) != 1 || h[0].NewStart != 4 || h[0].NewEnd != 5 {
 		t.Fatalf("忽略空白后只剩 return 那一行：%+v", h)
 	}
-	g.GoToHunk(0)
+	g.HunkNav().GoTo(0)
 	tt.Frame()
 	tt.RightClickAt(g.LineX(1)+30, g.Bounds().Y+g.RowTop(4)+g.RowHeight()/2-g.ScrollY)
 	tt.Frame()
@@ -1385,7 +1385,7 @@ func TestGedFirstHunk(t *testing.T) {
 		for range 3 {
 			tt.Frame()
 		}
-		if i, in := g.Current(); i != hunk || !in {
+		if i, in := g.HunkNav().Current(); i != hunk || !in {
 			t.Errorf("%s：当前该是第 %d 处，是 %d（看得见=%v）", what, hunk+1, i+1, in)
 		}
 		hs := g.Hunks()
@@ -1400,7 +1400,7 @@ func TestGedFirstHunk(t *testing.T) {
 	check("全文打开", 0)
 	a.Ed().ToggleScope()
 	check("切到局部", 0)
-	g.GoToHunk(1)
+	g.HunkNav().GoTo(1)
 	tt.Frame()
 	a.Ed().ToggleScope()
 	check("在第 2 处切回全文", 1)

@@ -66,11 +66,11 @@ func TestEditorFoldEnd(t *testing.T) {
 		{0, 0, false},
 		{1, 0, false}, // 空行
 	} {
-		end, ok := d.foldEnd(c.line)
+		end, ok := d.fold.end(c.line)
 		if ok != c.ok || ok && end != c.end {
 			t.Errorf("第 %d 行：折到 %d（%v），应为 %d（%v）", c.line, end, ok, c.end, c.ok)
 		}
-		if f := d.foldable(c.line); f != c.ok {
+		if f := d.fold.can(c.line); f != c.ok {
 			t.Errorf("第 %d 行 foldable = %v", c.line, f)
 		}
 	}
@@ -80,7 +80,7 @@ func TestEditorFoldEnd(t *testing.T) {
 func TestEditorFolding(t *testing.T) {
 	d := plainEd(t, goSrc)
 	d.PlaceCaret(9, 3)
-	if !d.Fold(7) || !d.IsFolded(7) {
+	if !d.fold.fold(7) || !d.fold.has(7) {
 		t.Fatal("折不起 func main")
 	}
 	if len(d.Rows()) != len(goSrc)-4 {
@@ -101,49 +101,49 @@ func TestEditorFolding(t *testing.T) {
 	// 上面加两行：折叠跟着挪到 9
 	more := append([]string{"// a", "// b"}, goSrc...)
 	d.SetText(2, func() []string { return more }, d.lang)
-	if !slices.Equal(d.Folded(), []int{9}) || d.folded[9] != 13 {
-		t.Fatalf("加了两行后折叠：%v %v", d.Folded(), d.folded)
+	if !slices.Equal(d.Folded(), []int{9}) || d.fold.folded[9] != 13 {
+		t.Fatalf("加了两行后折叠：%v %v", d.Folded(), d.fold.folded)
 	}
 	// 光标去藏着的行：展开
-	if d.rowOfLine(1, 11) < 0 || d.IsFolded(9) {
+	if d.rowOfLine(1, 11) < 0 || d.fold.has(9) {
 		t.Errorf("挪到藏着的行该展开")
 	}
-	d.FoldAll() // 里面的 if 也折（展开外层时它还折着）
+	d.fold.foldAll() // 里面的 if 也折（展开外层时它还折着）
 	if !slices.Equal(d.Folded(), []int{4, 9, 10, 16}) {
 		t.Errorf("全部折起：%v", d.Folded())
 	}
 	if len(d.Rows()) != len(more)-2-4-2 { // import 里两行、func main 里四行、def 下两行
 		t.Errorf("全部折起后 %d 行", len(d.Rows()))
 	}
-	d.foldLevel(2) // 第二层：只有 if
+	d.fold.level(2) // 第二层：只有 if
 	if !slices.Equal(d.Folded(), []int{10}) {
 		t.Errorf("折叠级别 2：%v", d.Folded())
 	}
-	d.UnfoldAll()
+	d.fold.unfoldAll()
 	d.PlaceCaret(10, 0)
-	if !d.FoldRecursive() || !slices.Equal(d.Folded(), []int{10}) {
+	if !d.fold.foldRecursive() || !slices.Equal(d.Folded(), []int{10}) {
 		t.Errorf("光标在 if 上递归折叠：%v", d.Folded())
 	}
 	d.PlaceCaret(12, 0)
-	d.UnfoldAll()
+	d.fold.unfoldAll()
 	d.PlaceCaret(12, 0) // func main 里、if 外
-	if !d.FoldRecursive() || !slices.Equal(d.Folded(), []int{9, 10}) {
+	if !d.fold.foldRecursive() || !slices.Equal(d.Folded(), []int{9, 10}) {
 		t.Errorf("递归折叠 func main：%v", d.Folded())
 	}
 	d.PlaceCaret(9, 0)
-	if !d.UnfoldRecursive() || len(d.Folded()) != 0 {
+	if !d.fold.unfoldRecursive() || len(d.Folded()) != 0 {
 		t.Errorf("递归展开：%v", d.Folded())
 	}
-	d.UnfoldAll()
+	d.fold.unfoldAll()
 	if len(d.Folded()) != 0 || len(d.Rows()) != len(more) {
 		t.Errorf("全部展开：%v", d.Folded())
 	}
 	// 头一行变得不能折了：丢掉
-	d.Fold(16)
+	d.fold.fold(16)
 	gone := slices.Clone(more)
 	gone[16] = "x"
 	d.SetText(3, func() []string { return gone }, d.lang)
-	if d.IsFolded(16) {
+	if d.fold.has(16) {
 		t.Errorf("不能折了的还折着")
 	}
 }
@@ -197,7 +197,7 @@ func TestMinimap(t *testing.T) {
 	}
 	d.style, d.w, d.h, d.lh = s, 800, 600, g.lh
 
-	runs := d.mmRuns(0, s)
+	runs := d.mm.runs(0, s)
 	if len(runs) < 2 || runs[0].c0 != 4 { // Tab 展开成 4 格，后面有不同颜色的词
 		t.Fatalf("第 1 行的条：%+v", runs)
 	}
@@ -213,7 +213,7 @@ func TestMinimap(t *testing.T) {
 	if !d.mm.drag || d.ScrollY <= 0 {
 		t.Fatalf("按下后 drag=%v ScrollY=%v", d.mm.drag, d.ScrollY)
 	}
-	top, h := d.mmSlider(g)
+	top, h := d.mm.slider(g)
 	if y < top || y > top+h {
 		t.Fatalf("按下的点 %v 不在滑块 [%v, %v] 里", y, top, top+h)
 	}
@@ -231,7 +231,7 @@ func TestMinimap(t *testing.T) {
 	if d.ScrollY < most-1 {
 		t.Fatalf("拖到底没滚到底：%v（应 %v）", d.ScrollY, most)
 	}
-	if sc, total := d.mmScroll(g), g.content*mmLH/g.lh; sc < total-g.h-1 {
+	if sc, total := d.mm.scroll(g), g.content*mmLH/g.lh; sc < total-g.h-1 {
 		t.Fatalf("编辑器到底了小地图没到底：%v（应 %v）", sc, total-g.h)
 	}
 	if !d.sel.empty() {
@@ -243,38 +243,38 @@ func TestMinimap(t *testing.T) {
 // 折成几行的行占几行，小数按它占的屏幕行摊；两个互为反函数，也不展开折叠。
 func TestEditorRowOf(t *testing.T) {
 	d := plainEd(t, goSrc)
-	d.Fold(7) // 藏起 8–11
+	d.fold.fold(7) // 藏起 8–11
 	for _, c := range []struct{ line, row float64 }{{0, 0}, {7, 7}, {9, 8}, {12, 8}, {12.5, 8.5}} {
-		if got := d.RowOf(c.line); got != c.row {
+		if got := d.vp.RowOf(c.line); got != c.row {
 			t.Errorf("折起后 RowOf(%v) = %v，应为 %v", c.line, got, c.row)
 		}
 	}
-	if got := d.LineAtRow(8.5); got != 12.5 {
+	if got := d.vp.LineAtRow(8.5); got != 12.5 {
 		t.Errorf("折起后 LineAtRow(8.5) = %v，应为 12.5", got)
 	}
-	if !d.IsFolded(7) {
+	if !d.fold.has(7) {
 		t.Error("RowOf 不该展开折叠")
 	}
-	d.UnfoldAll()
+	d.fold.unfoldAll()
 	// 第 0 行估的折成三个屏幕行；排出来是两行（tops）也不改 RowOf：排出来的数是滚到眼前才有的，
 	// 拿它算的话往下滚时一块里的屏幕行数一帧一帧地变，预览一跳一跳
-	d.wrap, d.topsDirty, d.etopsDirty = true, false, false
-	d.tops, d.etops = d.tops[:0], d.etops[:0]
+	d.wrap.on, d.wrap.topsDirty, d.wrap.etopsDirty = true, false, false
+	d.wrap.tops, d.wrap.etops = d.wrap.tops[:0], d.wrap.etops[:0]
 	for i := range d.nrows() + 1 {
-		d.etops = append(d.etops, i+min(i, 1)*2)
-		d.tops = append(d.tops, i+min(i, 1))
+		d.wrap.etops = append(d.wrap.etops, i+min(i, 1)*2)
+		d.wrap.tops = append(d.wrap.tops, i+min(i, 1))
 	}
 	for _, c := range []struct{ line, row float64 }{{0, 0}, {0.5, 1.5}, {1, 3}, {2.25, 4.25}} {
-		if got := d.RowOf(c.line); got != c.row {
+		if got := d.vp.RowOf(c.line); got != c.row {
 			t.Errorf("折行后 RowOf(%v) = %v，应为 %v", c.line, got, c.row)
 		}
-		if got := d.LineAtRow(c.row); got != c.line {
+		if got := d.vp.LineAtRow(c.row); got != c.line {
 			t.Errorf("折行后 LineAtRow(%v) = %v，应为 %v", c.row, got, c.line)
 		}
 	}
 	// TopLine 还是按排出来的：ScrollY 是真的屏幕行
 	d.lh, d.h, d.ScrollY = 10, 100, 10
-	if got, _ := d.TopLine(); got != 0.5 {
+	if got, _ := d.vp.TopLine(); got != 0.5 {
 		t.Errorf("排出来两行时滚了一行 TopLine = %v，应为 0.5", got)
 	}
 }
@@ -316,13 +316,13 @@ func TestMinimapClipsText(t *testing.T) {
 func TestEditorLineTop(t *testing.T) {
 	d := plainEd(t, goSrc)
 	d.lh = 10
-	d.Fold(7) // 藏起 8–11
+	d.fold.fold(7) // 藏起 8–11
 	d.ScrollY = 5
 	for _, c := range []struct {
 		line int
 		want float32
 	}{{0, -5}, {7, 65}, {9, 75}, {12, 75}, {len(goSrc), float32(len(goSrc)-4)*10 - 5}} {
-		if got := d.LineTop(c.line); got != c.want {
+		if got := d.vp.LineTop(c.line); got != c.want {
 			t.Errorf("LineTop(%d) = %v，应 %v", c.line, got, c.want)
 		}
 	}
@@ -331,15 +331,15 @@ func TestEditorLineTop(t *testing.T) {
 // NoGutter（十六进制）：没有行号那一列，字从左边一点点起；不能折，折着的也放开。
 func TestEditorNoGutter(t *testing.T) {
 	d := plainEd(t, goSrc)
-	if !d.Fold(7) {
+	if !d.fold.fold(7) {
 		t.Fatal("折不起 func main")
 	}
 	d.bare = true
-	d.UnfoldAll()
+	d.fold.unfoldAll()
 	if g := d.geom(&Style{}, 400, 300, 1); g.textX != 8 || g.numR != 0 {
 		t.Errorf("没有行号列时字从 %v 起、行号右边在 %v", g.textX, g.numR)
 	}
-	if d.Fold(7) || d.foldable(7) || len(d.Folded()) != 0 || d.inFoldGutter(10, d.geom(&Style{}, 400, 300, 1)) {
+	if d.fold.fold(7) || d.fold.can(7) || len(d.Folded()) != 0 || d.fold.inGutter(10, d.geom(&Style{}, 400, 300, 1)) {
 		t.Error("没有行号列时还能折")
 	}
 }
@@ -376,25 +376,25 @@ func TestEditorCaretMargin(t *testing.T) {
 	d.keyed = true
 	d.PlaceCaret(100, 0)
 	tt.Frame()
-	if got := d.h - (d.LineTop(100) + lh); !near(got, margin) {
+	if got := d.h - (d.vp.LineTop(100) + lh); !near(got, margin) {
 		t.Errorf("键盘往下挪：光标下面留了 %v，应是 %v", got, margin)
 	}
 	d.keyed = true
 	d.PlaceCaret(40, 0)
 	tt.Frame()
-	if got := d.LineTop(40); !near(got, margin) {
+	if got := d.vp.LineTop(40); !near(got, margin) {
 		t.Errorf("键盘往上挪：光标上面留了 %v，应是 %v", got, margin)
 	}
 	d.PlaceCaret(150, 0)
 	tt.Frame()
-	if got := d.h - (d.LineTop(150) + lh); !near(got, 0) {
+	if got := d.h - (d.vp.LineTop(150) + lh); !near(got, 0) {
 		t.Errorf("外面放的光标：下面留了 %v，应贴着底", got)
 	}
 
 	sticky = true
 	d.PlaceCaret(60, 0)
 	tt.Frame()
-	if got := d.LineTop(60); !near(got, lh) {
+	if got := d.vp.LineTop(60); !near(got, lh) {
 		t.Errorf("吸着一行时光标那行在 %v，应在吸着的那行下面（%v）", got, lh)
 	}
 	if st := d.Stuck(1); len(st) != 1 {

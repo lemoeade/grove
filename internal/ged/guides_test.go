@@ -25,10 +25,10 @@ func TestGuides(t *testing.T) {
 		"}", // 7
 	}
 	d.lines = [2][]string{lines, lines}
-	d.guide = guides{on: true, unit: 4, tab: 4}
+	d.guide = guides{d: d, on: true, unit: 4, tab: 4}
 	want := []int{0, 4, 8, 8, 8, 4, 4, 0}
 	for i, w := range want {
-		if got := d.guideCols(1, i); got != w {
+		if got := d.guide.cols(1, i); got != w {
 			t.Errorf("第 %d 行画到第 %d 格，应是 %d", i, got, w)
 		}
 	}
@@ -36,12 +36,12 @@ func TestGuides(t *testing.T) {
 	d.editable, d.focused, d.buf = true, true, text.NewBuffer(strings.Join(lines, "\n"))
 	d.sel = selection{side: 1, a: pos{2, 0}, b: pos{2, 0}}
 	s := &Style{Guides: true, Indent: "4", Code: DefaultTheme(wui.LightTheme())}
-	d.prepGuides(s)
+	d.guide.prep(s)
 	if !d.guide.act || d.guide.actCol != 4 || d.guide.actLines != [2]int{2, 4} {
 		t.Errorf("光标那一块：%+v", d.guide)
 	}
 	s.Guides = false
-	if d.prepGuides(s); d.guide.on {
+	if d.guide.prep(s); d.guide.on {
 		t.Error("Guides 关着也画了")
 	}
 }

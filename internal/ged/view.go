@@ -64,13 +64,13 @@ type Style struct {
 	ReadOnly bool
 	// Paste 接编辑菜单的“粘贴”：剪贴板里的字；nil 不接。
 	Paste func() string
-	// FindBar 往查找条（Diff.Find.Open 时在视图右上角）里放东西：输入框绑 Diff.Find.Text，每帧 SetFind；
-	// ↩ / ⇧↩ 调 FindStep，Esc 调 CloseFind。nil 不画（也不涂找到的字）。
+	// FindBar 往查找条（Diff.Find.Open 时在视图右上角）里放东西：输入框绑 Diff.Find.Text，每帧 Search().Set；
+	// ↩ / ⇧↩ 调 Search().Step，Esc 调 Search().Close。nil 不画（也不涂找到的字）。
 	FindBar func(c *wui.Context, bar wui.Element)
 	// Wrap 是长行折到下一行显示（自动换行）：一行占几行高按两边折出来多的那边算，不横着滚。
 	Wrap bool
 	// Menu 接右键（或 ⌃点）：按下、按着拖、松开都先给它（调用方开自己的菜单，按住拖到项上松开选它）。按下时视图先记好
-	// 按在哪（MenuSpot），按在选中的字外面时选择挪到那里（就地编辑时是放光标），指针下那处改动成了当前那处。nil 不接。
+	// 按在哪（ContextMenu().Spot），按在选中的字外面时选择挪到那里（就地编辑时是放光标），指针下那处改动成了当前那处。nil 不接。
 	Menu func(ev wui.InputEvent) bool
 	// Bindings 是就地编辑时改过的键（叠在 text.DefaultBindings 上，先查它；绑到 NoCommand 的键算拿走）。
 	Bindings []text.Binding
@@ -161,108 +161,86 @@ const HoverDelay = 500 * time.Millisecond
 const Context = 3
 
 // Diff 是一个 Diff 视图的状态，跨帧留着（调用方按标签存）：两边的行、对齐的结果、折叠、滚动、排好的字。
-// Diff 是 Grove 自己画的 diff / 编辑器视图。按层分成三块（嵌入，字段和方法都提上来，调用的地方不用改）：
-//   - diffLayer：比的是什么——两边的行、对齐出来的行、折叠、改动块、行里改了的字、分词状态；
-//   - viewCore：怎么画、怎么滚——布局缓存、滚动、指针、小地图、分栏、自动换行、右键菜单；
-//   - editLayer：怎么改——就地编辑、光标和选区、撤销分组、查找、和弦。
+// Diff 是 Grove 自己画的 diff / 编辑器视图。按层分成三块（嵌入，三块的字段数各自算）：
+//   - diffLayer：比的是什么——两边的行、对齐出来的行、分词状态，加上没改的长段怎么折（Collapse）、改动和在它们之间跳
+//     （HunkNav）、单栏编辑器的折叠（folder）；
+//   - viewCore：怎么画、怎么滚——布局缓存（layoutCache）、滚动（Viewport）、自动换行（wrapState）、指针停稳（dwell）、
+//     小地图（minimap）、粘性滚动（sticky）、缩进参考线（guides）、分栏（splitter）、右键菜单（ContextMenu）；
+//   - editLayer：怎么改——就地编辑、光标和选区、选行，加上查找（Search）、涂别处一样的字（occurs）、撤销分组（undoLog）、
+//     和弦（keymap）。
 //
-// 方法挂在它只用得到的那一层上；跨层的才挂在 Diff 上。
+// 一组自成一体的状态和用它的方法是一个有名字的小类型，作为字段挂在它那一层上（不嵌入），反指回 Diff 拿别的状态；
+// 导出的（Viewport、Search、HunkNav、Collapse、ContextMenu）由 Diff 上同名的方法交出去。方法挂在它只用得到的那一层或
+// 小类型上；跨层的才挂在 Diff 上。
 type Diff struct {
 	diffLayer
 	viewCore
 	editLayer
 }
 
-// diffLayer 是 Diff 比的内容：两边的行和由它们算出来的行、改动块、折叠、分词。
+// diffLayer 是 Diff 比的内容：两边的行和由它们算出来的行、分词，加上怎么折（coll、fold）和改动（nav）。
 type diffLayer struct {
-	plain   bool        // 单栏的文件编辑器（editor.go）：没有旧的一边
-	bare    bool        // 单栏、这一帧给了 Style.NoGutter：没有行号那一列，不能折
-	folded  map[int]int // 单栏编辑器折起来的：头一行 → 藏到第几行（含）
+	plain   bool   // 单栏的文件编辑器（editor.go）：没有旧的一边
+	bare    bool   // 单栏、这一帧给了 Style.NoGutter：没有行号那一列，不能折
+	fold    folder // 单栏编辑器的折叠（fold.go）
 	lines   [2][]string
 	lang    *editor.Language
 	aligned []Row
 	rows    []Row
-	open    map[int]Reveal   // 展开了的折叠段（按那段没改的行在旧的一边的第一行）
-	folds   map[int]foldInfo // 现在的 Fold 行（按 Old）的来历
-	full    bool             // 不折
-	trim    bool             // 忽略行首行尾空白（SetIgnoreTrim）
-	unified bool             // 统一的一栏（不是并排）
-	hunks   []Hunk
+	coll    Collapse          // 没改的长段怎么折（collapse.go）
+	trim    bool              // 忽略行首行尾空白（SetIgnoreTrim）
+	unified bool              // 统一的一栏（不是并排）
+	nav     HunkNav           // 改动和在它们之间跳（hunks.go）
 	pairs   [2]map[int]int    // 配成对（Changed）的行：旧行号 → 新行号、新行号 → 旧行号（统一视图里找行里改了的字）
-	hunkRow []int             // 每处改动的第一行在 rows 里是第几行
-	hunkEnd []int             // 每处改动最后一行的下一行在 rows 里是第几行
-	rowHunk []int             // rows 的每一行是第几处改动的，-1 不是
-	cur     int               // 上次跳到、点过的那处改动，-1 没有
 	words   map[int][2][]Span // Changed 行按旧行号
 	tokState
 }
 
-// viewCore 是 Diff 怎么画、怎么滚：布局缓存、滚动、指针、小地图、分栏，加上自动换行（wrapState）和指针停稳（dwellState）。
+// viewCore 是 Diff 怎么画、怎么滚：大小、行高、指针，加上布局缓存、滚动、自动换行、指针停稳、小地图、粘性滚动、
+// 参考线、分栏、右键菜单这些各管各的小类型。
 type viewCore struct {
-	wrapState
-	dwellState
-	key         any
-	gutterHover bool             // 指针在行号那块上（单栏编辑器画能折的箭头）
-	ellipses    map[int]wui.Rect // 这一帧折起来的行后面那个“⋯”在哪（本地坐标）
-	guide       guides           // 这一帧的缩进参考线
-	stuck       [2][]int         // 这一帧两边吸在顶上的行（sticky.go）
-	stickyHover stickyHit
-	want        int // 下一帧要滚到的那行（rows 的下标），-1 没有
-	layouts     map[lineKey]*lineLayout
-	font        wui.Font // layouts 是按这个字体、这套颜色排的
-	theme       Theme
-	brackColors []wui.Color
-	ScrollY     float32
-	glide       glide // 滚轮还在路上的那几格（glide.go）
-	still       bool  // 系统开了“减少动态效果”：滚轮一格一下跳过去，不滑
-	scrollX     [2]float32
-	widest      [2]float32
-	w, h        float32  // 上一帧的大小（本地坐标），输入按它换算
-	box         wui.Rect // 上一帧画在哪（画的坐标）
-	lh          float32
-	drag        bool
-	dragOff     float32
-	hover       int // 指针在第几行（rows 的下标），-1 不在
-	hoverZ      int // 指针在折叠条的哪个箭头上（foldZone）
-	onBar       bool
-	mm          mmState    // 小地图（minimap.go）
-	barBox      wui.Rect   // 改动上那排按钮在哪（本地坐标；大小是上一帧量的）：按在上面的归按钮
-	split       float32    // 并排时左边占多宽（0 到 1，0 是一半）：拖中间那道线改，双击还原
-	splitting   bool       // 正按着拖中间那道线
-	onSplit     bool       // 指针在中间那道线上
-	gutter      bool       // 指针在行号上（能选行时）
-	textLeft    [2]float32 // 两边正文从哪开始（画的坐标，上一帧的），给测试用
-	// 右键菜单（menu.go）
-	spot     Spot    // 上一次右键按在哪
-	menuHeld bool    // 右键按着（按着拖、松开也给 Style.Menu）
-	wantTop  int     // 下一帧滚到顶上的那行（rows 的下标 + 1），0 没有
-	wantFrac float32 // 和 wantTop 一起：那一行再往下滚过它自己高度的几分之几（0–1，并排预览拖着编辑器走时用）
+	wrap     wrapState // 自动换行（wrap.go）
+	dwell    dwell     // 指针在字上停稳（dwell.go）
+	style    *Style    // 上一次 View 的样子（估折几行、外面问位置时用）
+	key      any
+	guide    guides      // 这一帧的缩进参考线
+	sticky   sticky      // 粘性滚动（sticky.go）
+	cache    layoutCache // 排好的行（layout.go）
+	vp       Viewport    // 滚到哪、滚轮滑着、拖滚动条（viewport.go）
+	ScrollY  float32
+	scrollX  [2]float32
+	w, h     float32  // 上一帧的大小（本地坐标），输入按它换算
+	box      wui.Rect // 上一帧画在哪（画的坐标）
+	lh       float32
+	hover    int // 指针在第几行（rows 的下标），-1 不在
+	hoverZ   int // 指针在折叠条的哪个箭头上（foldZone）
+	onBar    bool
+	mm       minimap     // 小地图（minimap.go）
+	barBox   wui.Rect    // 改动上那排按钮在哪（本地坐标；大小是上一帧量的）：按在上面的归按钮
+	split    splitter    // 并排时中间那道线（split.go）
+	gutter   bool        // 指针在行号上（能选行时）
+	textLeft [2]float32  // 两边正文从哪开始（画的坐标，上一帧的），给测试用
+	menu     ContextMenu // 右键菜单（menu.go）
 }
 
 // wrapState 是自动换行（wrap.go）。
 type wrapState struct {
-	// 自动换行（wrap.go）
-	wrap       bool       // 这一帧 Style.Wrap
+	d          *Diff
+	on         bool       // 这一帧 Style.Wrap
 	wrapW      [2]float32 // 两边折行的宽（layouts 是按它排的）
 	tops       []int      // rows 的每一行从第几个“屏幕行”开始（多一个，最后是总数）；不换行时不用
 	etops      []int      // 同 tops，但每行都按估的折行数（RowOf / LineAtRow 用）：滚动时新排出来的行不会让它变
 	etopsDirty bool       // 行、宽、字体变了：etops 要重算（新排的行和估的不一样时不算）
 	topsDirty  bool       // 行变了、宽变了、新排的行和估的行数不一样：tops 要重算
 	wrapAt     int        // 开关换行前顶上的那行（rows 的下标），下一帧滚回它；-1 没有
-	style      *Style     // 上一次 View 的样子（估折几行用）
 }
 
-// dwellState 是指针在字上停稳（单栏编辑器报 Style.Hover 用，editor.go）。
-type dwellState struct {
-	hoverPos  pos       // 指针停在哪个字上（hoverOn 时）
-	hoverOn   bool      // 指针在字上
-	hoverAt   time.Time // 指针停到 hoverPos 的时候
-	hoverSent bool      // 这次停稳已经报过 Style.Hover 了
-}
-
-// editLayer 是 Diff 怎么改：就地编辑、光标和选区、选行、撤销分组、和弦，加上查找（findState）。
+// editLayer 是 Diff 怎么改：就地编辑、光标和选区、选行，加上查找条（Find、search）、涂别处一样的字（occ）、
+// 撤销分组（hist）和和弦（keys）。
 type editLayer struct {
-	findState
+	Find   Find   // 查找条（调用方画，输入框绑 Find.Text）
+	search Search // 按查找条找到的几处（find.go）
+	occ    occurs // 涂别处一样的字（occur.go）
 	multiState
 	selecting bool // 正按着拖选
 	side      int  // 上次按在哪边（⌘A 全选那边，← → 横着滚那边）
@@ -282,30 +260,8 @@ type editLayer struct {
 	reveal       bool     // 下一帧把光标滚进视图
 	keyed        bool     // 上一个输入是键盘（键、字、命令），不是指针、滚轮：光标因它滚进视图时上下多留几行余量（revealCaret）
 	caretBox     wui.Rect // 上一帧光标画在哪（本地坐标），输入法的候选框跟着
-	lastKind     editKind // 上一次改字是哪种（连着打字、连着删合成一步撤销）
-	lastEdit     time.Time
-	ver          uint64 // 我们上次改完 / 撤销完缓冲区的版本：不一样就是别处改过
-	undoGroups   []int  // 我们最近的几步撤销各是几次 Buffer.Edit（连着打的字合成一步）
-	redoGroups   []int
-	// 单栏编辑器（editor.go）
-	chord   text.Binding // 按了和弦的第一个键（chordOn 时）
-	chordOn bool
-}
-
-// findState 是查找（find.go）。
-type findState struct {
-	// 查找（find.go）
-	Find       Find
-	findQ      string // matches 是按它找的
-	matches    []match
-	findAt     map[lineKey][]int // 每行里的几处（matches 的下标）
-	findCur    int               // 当前那处（matches 的下标），-1 没有
-	findReveal bool              // 下一帧把当前那处滚进视图
-	findBox    wui.Rect          // 查找条在哪（本地坐标，上一帧量的）
-	occ        string            // 这一帧选中的字（occurrence 用，见 occurText）
-	occWord    bool              // occ 是光标下的词（整词才算，见 occTick），不是选中的字
-	occRest    occRest           // 光标停在哪个词上、停了多久（occTick）
-	scope      *[2]pos           // 在选区里查找：只找 [scope[0], scope[1]) 里的（单栏）
+	hist         undoLog  // 撤销分组（undo.go）
+	keys         keymap   // 按了一半的和弦（keys.go）
 }
 
 // findTop 是查找条离视图顶多远。
@@ -355,7 +311,8 @@ type lineLayout struct {
 // NewDiff 建一个空的 Diff。
 func NewDiff() *Diff {
 	d := &Diff{}
-	d.open, d.hover, d.cur, d.want, d.side, d.anchor, d.goalX, d.wrapAt, d.findCur = map[int]Reveal{}, -1, -1, -1, 1, -1, -1, -1, -1
+	d.coll.open, d.hover, d.nav.cur, d.vp.want, d.side, d.anchor, d.goalX, d.wrap.wrapAt, d.search.cur = map[int]Reveal{}, -1, -1, -1, 1, -1, -1, -1, -1
+	d.wrap.d, d.cache.d, d.vp.d, d.fold.d, d.hist.d, d.search.d, d.occ.d, d.mm.d, d.sticky.d, d.guide.d, d.menu.d, d.split.d, d.dwell.d, d.nav.d, d.coll.d = d, d, d, d, d, d, d, d, d, d, d, d, d, d, d
 	return d
 }
 
@@ -395,11 +352,7 @@ func (d *Diff) update(old, new []string) bool {
 	d.align()
 	if keep && d.plain { // 单栏：改的那行往前排好的字、分词状态都还对
 		first := firstDiff(before, new)
-		for k := range d.layouts {
-			if k.line >= first {
-				delete(d.layouts, k)
-			}
-		}
+		d.cache.dropFrom(first)
 		for side := range 2 {
 			if len(d.states[side]) > first+1 {
 				d.states[side] = d.states[side][:first+1]
@@ -410,31 +363,26 @@ func (d *Diff) update(old, new []string) bool {
 			d.sel.a, d.sel.b = d.clampPos(d.sel.a), d.clampPos(d.sel.b)
 		}
 	} else if keep {
-		for k := range d.layouts {
-			if k.side == 1 {
-				delete(d.layouts, k)
-			}
-		}
+		d.cache.dropSide(1)
 		d.states[1], d.depths[1] = nil, nil
-		d.cur = min(d.cur, len(d.hunks)-1)
+		d.nav.clamp()
 		if d.sel.side == 1 {
 			d.sel.a, d.sel.b = d.clampPos(d.sel.a), d.clampPos(d.sel.b)
 		}
 	} else {
-		d.open = map[int]Reveal{}
+		d.coll.reset()
 		d.states, d.depths = [2][]uint64{}, [2][]int32{}
-		d.layouts = nil
-		d.widest = [2]float32{}
-		d.cur = -1
+		d.cache.reset()
+		d.nav.cur = -1
 		d.sel, d.selecting = selection{}, false
 	}
 	if d.plain {
-		d.shiftFolds(before, new)
+		d.fold.shift(before, new)
 	}
 	d.refold()
-	if d.findQ != "" { // 内容变了：重找，当前那处留着（夹到新的个数里）
-		d.search()
-		d.findCur = min(d.findCur, len(d.matches)-1)
+	if d.search.q != "" { // 内容变了：重找，当前那处留着（夹到新的个数里）
+		d.search.run()
+		d.search.cur = min(d.search.cur, len(d.search.matches)-1)
 	}
 	return true
 }
@@ -443,12 +391,12 @@ func (d *Diff) update(old, new []string) bool {
 func (d *diffLayer) align() {
 	if d.plain { // 单栏两边是同一份行，对齐了就是每行对自己：不存，空的（不是 nil）只说内容已经换上了
 		d.aligned = []Row{}
-		d.words, d.hunks, d.pairs = map[int][2][]Span{}, nil, [2]map[int]int{{}, {}}
+		d.words, d.nav.list, d.pairs = map[int][2][]Span{}, nil, [2]map[int]int{{}, {}}
 		return
 	}
 	d.aligned = linediff.AlignTrim(d.lines[0], d.lines[1], d.trim)
 	d.words = map[int][2][]Span{}
-	d.hunks = linediff.Hunks(d.aligned)
+	d.nav.list = linediff.Hunks(d.aligned)
 	d.pairs = [2]map[int]int{{}, {}}
 	for _, r := range d.aligned {
 		if r.Kind == Changed {
@@ -468,25 +416,17 @@ func (d *Diff) SetIgnoreTrim(on bool) {
 		return
 	}
 	d.align()
-	d.open = map[int]Reveal{}
-	d.cur = min(d.cur, len(d.hunks)-1)
+	d.coll.reset()
+	d.nav.clamp()
 	d.refold()
-	if d.findQ != "" {
-		d.search()
-		d.findCur = min(d.findCur, len(d.matches)-1)
+	if d.search.q != "" {
+		d.search.run()
+		d.search.cur = min(d.search.cur, len(d.search.matches)-1)
 	}
 }
 
 // IgnoreTrim 是现在忽不忽略行首行尾空白。
 func (d *diffLayer) IgnoreTrim() bool { return d.trim }
-
-// SetFull 换成显示全文（on）或只看改动附近（没改的长段折起来）。
-func (d *Diff) SetFull(on bool) {
-	if d.full != on {
-		d.full = on
-		d.refold()
-	}
-}
 
 // SetUnified 换成统一的一栏（on：每处改动先列删的、再列加的，左边两列行号）或并排。滚动位置留着，选中的字、行照旧。
 func (d *Diff) SetUnified(on bool) {
@@ -499,47 +439,20 @@ func (d *Diff) SetUnified(on bool) {
 // Unified 是现在是不是统一的一栏。
 func (d *diffLayer) Unified() bool { return d.unified }
 
-// refold 按 full、open、unified 重排显示的行，跟着重算行和改动的对应。
+// refold 按怎么折（coll）、unified 重排显示的行，跟着重算行和改动的对应。
 func (d *Diff) refold() {
-	if d.plain { // 单栏没有改动：rowHunk 不存（hunkOf 都是 -1），没折起来时 rows 也不存（row(i) 就是第 i 行）
-		d.rows = d.plainRows()
-		d.topsDirty, d.etopsDirty = true, true
-		d.rowHunk, d.hunkRow, d.hunkEnd = nil, nil, nil
+	if d.plain { // 单栏没有改动（nav 不存），没折起来时 rows 也不存（row(i) 就是第 i 行）
+		d.rows = d.fold.rows()
+		d.wrap.topsDirty, d.wrap.etopsDirty = true, true
+		d.nav.index()
 		return
 	}
-	if d.full {
-		d.rows = d.aligned
-	} else {
-		d.rows, d.folds = linediff.FoldRows(d.aligned, Context, d.open)
-	}
+	d.rows = d.coll.rows(d.aligned)
 	if d.unified {
 		d.rows = linediff.Unified(d.rows)
 	}
-	d.topsDirty, d.etopsDirty = true, true
-	// 改了的行折不起来，按改动的顺序挨着：第 k 个改了的行属于哪处改动按个数数（并排时一处占 Row1 - Row0 行，
-	// 统一时占两边的行数之和）
-	d.rowHunk = make([]int, d.nrows())
-	d.hunkRow = make([]int, len(d.hunks))
-	d.hunkEnd = make([]int, len(d.hunks))
-	h, left := -1, 0
-	for i := range d.nrows() {
-		r := d.row(i)
-		d.rowHunk[i] = -1
-		if r.Kind == Same || r.Kind == Fold {
-			continue
-		}
-		for left == 0 && h+1 < len(d.hunks) {
-			h++
-			hk := d.hunks[h]
-			left = hk.Row1 - hk.Row0
-			if d.unified {
-				left = hk.OldEnd - hk.OldStart + hk.NewEnd - hk.NewStart
-			}
-			d.hunkRow[h], d.hunkEnd[h] = i, i+left
-		}
-		d.rowHunk[i] = h
-		left--
-	}
+	d.wrap.topsDirty, d.wrap.etopsDirty = true, true
+	d.nav.index()
 }
 
 // rowSide 是统一视图里 row 的字是哪边的：删掉的行是旧的，别的（没改的、加的、折叠）按新的。
@@ -576,61 +489,6 @@ func (d *diffLayer) nrows() int {
 		return len(d.lines[1])
 	}
 	return len(d.rows)
-}
-
-// hunkOf 是显示的第 i 行属于第几处改动，-1 不属于（单栏都是 -1）。
-func (d *diffLayer) hunkOf(i int) int {
-	if i < 0 || i >= len(d.rowHunk) {
-		return -1
-	}
-	return d.rowHunk[i]
-}
-
-// Expand 展开 rows[i] 那段折叠；不是折叠时返回 false。
-func (d *Diff) Expand(i int) bool {
-	if i < 0 || i >= d.nrows() || d.row(i).Kind != Fold {
-		return false
-	}
-	return d.ExpandMore(i, 0)
-}
-
-// FoldStep 是折叠条上点一下箭头再露几行（VS Code 也是 20）。
-const FoldStep = 20
-
-// ExpandMore 展开 rows[i] 那段折叠：dir 0 整段，-1 接着上面那处改动往下露 FoldStep 行，1 接着下面那处改动往上露；
-// 剩的不比 FoldStep 多时整段展开。不是折叠时返回 false。
-func (d *Diff) ExpandMore(i, dir int) bool {
-	if i < 0 || i >= d.nrows() || d.row(i).Kind != Fold {
-		return false
-	}
-	f, ok := d.folds[d.row(i).Old]
-	if !ok {
-		f = foldInfo{Key: d.row(i).Old}
-	}
-	rv := d.open[f.Key]
-	switch {
-	case dir == 0 || d.row(i).N <= FoldStep+1:
-		rv.All = true
-	case dir < 0:
-		rv.Top += FoldStep
-	default:
-		rv.Bottom += FoldStep
-	}
-	if d.open == nil {
-		d.open = map[int]Reveal{}
-	}
-	d.open[f.Key] = rv
-	d.refold()
-	return true
-}
-
-// FoldDirs 是 rows[i] 那段折叠能往哪露：up 是上面挨着改动（能接着它往下露），down 是下面挨着改动。不是折叠时都是 false。
-func (d *diffLayer) FoldDirs(i int) (up, down bool) {
-	if i < 0 || i >= d.nrows() || d.row(i).Kind != Fold {
-		return false, false
-	}
-	f := d.folds[d.row(i).Old]
-	return f.Up, f.Down
 }
 
 // Selected 是选中的字（没选是 ""）。行尾的 \r 不算。
@@ -677,17 +535,6 @@ func (d *Diff) SelectAll(side int) {
 	d.Select(side, 0, 0, last, len(strings.TrimSuffix(lines[last], "\r")))
 }
 
-// Hunks 是一处处改动。
-func (d *diffLayer) Hunks() []Hunk { return d.hunks }
-
-// GoToHunk 把第 i 处改动滚到离顶上三行的地方，记成当前的那处（Current）。
-func (d *Diff) GoToHunk(i int) {
-	if i >= 0 && i < len(d.hunks) {
-		d.cur = i
-		d.ScrollToRow(d.hunkRow[i])
-	}
-}
-
 // GoToLine 跳到新的一边第 line 行（从 0 起，夹到范围里；新的一边是空的时按旧的一边）：在折起来的段里时展开那段，
 // 滚到离顶上三行，选择收成那一行行首（就地编辑时光标在那），键盘给视图。
 func (d *Diff) GoToLine(line int) {
@@ -704,12 +551,10 @@ func (d *Diff) GoToLine(line int) {
 	if i < 0 {
 		return
 	}
-	if h := d.hunkOf(i); h >= 0 {
-		d.cur = h
-	}
+	d.nav.pick(i)
 	p := pos{line: line}
 	d.sel, d.side, d.focus, d.goalX = selection{side: side, a: p, b: p}, side, true, -1
-	d.want = i
+	d.vp.want = i
 }
 
 // LineCount 是新的一边有几行（新的一边是空的时旧的一边）：跳行时给的范围。
@@ -720,62 +565,11 @@ func (d *diffLayer) LineCount() int {
 	return len(d.lines[0])
 }
 
-// Refocus 把当前的那处改动滚回视图（折起、展开之后）；还没有当前的那处时返回 false。
-func (d *Diff) Refocus() bool {
-	if d.cur < 0 {
-		return false
-	}
-	d.GoToHunk(d.cur)
-	return true
-}
-
-// HunkAtLine 是 side（0 旧、1 新）那边第 line 行所在的、或者它后面的第一处改动；都在它前面时是最后一处，没有改动是 -1。
-func (d *diffLayer) HunkAtLine(side, line int) int {
-	for i, h := range d.hunks {
-		s, e := h.OldStart, h.OldEnd
-		if side == 1 {
-			s, e = h.NewStart, h.NewEnd
-		}
-		if e > line || s >= line {
-			return i
-		}
-	}
-	return len(d.hunks) - 1
-}
-
-// Current 是标签条的上 / 下一处、底栏的“第 i / n 处改动”按的那处：刚跳到、点过的那处还在视图里就是它（inside）；
-// 不然按视口，顶上往下三行以前开始的最后一处（inside 是它还看得见），一处都没有是 -1。
-func (d *Diff) Current() (cur int, inside bool) {
-	if len(d.hunks) == 0 {
-		return -1, false
-	}
-	if d.lh <= 0 || d.h <= 0 {
-		return d.cur, d.cur >= 0
-	}
-	top := d.rowIndex(int(d.ScrollY / d.lh))
-	bottom := d.rowIndex(int((d.ScrollY + d.h) / d.lh))
-	seen := func(i int) bool { return d.hunkEnd[i] > top && d.hunkRow[i] < bottom }
-	if d.cur >= 0 && d.cur < len(d.hunks) && seen(d.cur) {
-		return d.cur, true
-	}
-	cur = -1
-	for i, r := range d.hunkRow {
-		if r > top+Context {
-			break
-		}
-		cur = i
-	}
-	return cur, cur >= 0 && seen(cur)
-}
-
 // Bounds 是上一帧视图画在哪（窗口里的坐标，测试按它点）。
 func (d *viewCore) Bounds() wui.Rect { return d.box }
 
 // RowHeight 是上一帧的行高（还没画过是 0）。
 func (d *viewCore) RowHeight() float32 { return d.lh }
-
-// ScrollToRow 把 rows[i] 滚到离顶上三行的地方（下一帧画的时候生效：那时才知道行高）。
-func (d *viewCore) ScrollToRow(i int) { d.want = i }
 
 func (d *diffLayer) wordsOf(r Row) [2][]Span {
 	if w, ok := d.words[r.Old]; ok {
@@ -852,127 +646,6 @@ func clean(s string) string {
 	return s
 }
 
-// layout 排一行字：语法高亮的颜色、制表符展开成空格。排好的留着，留太多了整个清掉重排。
-func (d *Diff) layout(side, line int, s *Style) *lineLayout {
-	if d.layouts == nil || len(d.layouts) > 4000 {
-		d.layouts = map[lineKey]*lineLayout{}
-	}
-	k := lineKey{side, line}
-	composing := side == 1 && d.compose != "" && d.sel.side == 1 && line == d.sel.b.line // 输入法拼着的字排进去，不留
-	if l := d.layouts[k]; l != nil && !composing {
-		return l
-	}
-	src := clean(d.lines[side][line])
-	if composing {
-		o := min(d.sel.b.off, len(src))
-		src = src[:o] + d.compose + src[o:]
-	}
-	ct := s.Code
-	type seg struct {
-		end   int
-		kind  editor.TokenKind
-		tok   bool
-		level int // 括号的层（上色用），不是括号是 -1
-	}
-	var segs []seg
-	st, depth, ready := d.stateNow(side, line) // 这一帧没分到这一行：先不高亮，排好的不留
-	if ready && d.lang != nil && d.lang.Tokenizer != nil {
-		var toks []editor.Token
-		toks, _ = d.lang.Tokenizer.Tokenize(src, st, d.toks[:0])
-		d.toks = toks
-		var marks []int // 括号：在哪、第几层，一对一对
-		if len(s.Brackets) > 0 {
-			d.walkBrackets(src, toks, depth, func(off, level int) { marks = append(marks, off, level) })
-		}
-		at := 0
-		for _, t := range toks {
-			if t.End <= at || t.End > len(src) {
-				continue
-			}
-			for len(marks) > 0 && marks[0] < t.End { // 这个词里的括号单独一段
-				if marks[0] > at {
-					segs = append(segs, seg{marks[0], t.Kind, true, -1})
-				}
-				segs = append(segs, seg{marks[0] + 1, t.Kind, true, marks[1]})
-				at, marks = marks[0]+1, marks[2:]
-			}
-			if t.End > at {
-				segs = append(segs, seg{t.End, t.Kind, true, -1})
-			}
-			at = t.End
-		}
-		for len(marks) > 0 { // 词后面没分到词的括号
-			if marks[0] > at {
-				segs = append(segs, seg{end: marks[0], level: -1})
-			}
-			segs = append(segs, seg{end: marks[0] + 1, level: marks[1]})
-			at, marks = marks[0]+1, marks[2:]
-		}
-	}
-	if len(segs) == 0 || segs[len(segs)-1].end < len(src) {
-		segs = append(segs, seg{end: len(src), level: -1})
-	}
-	tab := s.Tab
-	if tab <= 0 {
-		tab = 4
-	}
-	u16 := make([]int, len(src)+1)
-	var spans []wui.Span
-	col, units, at := 0, 0, 0
-	var b strings.Builder
-	for _, sg := range segs {
-		b.Reset()
-		for i := at; i < sg.end; {
-			r, w := utf8.DecodeRuneInString(src[i:])
-			for j := range w {
-				u16[i+j] = units
-			}
-			if r == '\t' {
-				n := tab - col%tab
-				b.WriteString(strings.Repeat(" ", n))
-				col, units = col+n, units+n
-			} else {
-				b.WriteRune(r)
-				col++
-				units += utf16Len(r)
-			}
-			i += w
-		}
-		sp := wui.Span{Text: b.String(), Font: s.Font.Family, Size: s.Font.Size, Color: ct.Text}
-		if sg.tok {
-			ts := ct.Tokens[sg.kind]
-			sp.Color, sp.Italic = ct.TokenColor(sg.kind), ts.Italic
-			if ts.Bold {
-				sp.Weight = 600
-			}
-		}
-		if sg.level >= 0 && len(s.Brackets) > 0 {
-			sp.Color = s.Brackets[sg.level%len(s.Brackets)]
-		}
-		spans = append(spans, sp)
-		at = sg.end
-	}
-	u16[len(src)] = units
-	f := s.Font
-	f.LineHeight = s.lineHeight()
-	var ww float32
-	if d.wrap {
-		ww = d.wrapW[side]
-	}
-	tl := wui.ShapeRichText(spans, f, ww)
-	w, th := tl.Size()
-	n := max(1, len(tl.Lines()))
-	l := &lineLayout{l: tl, u16: u16, w: w, n: n, lt: th / float32(n)}
-	if !composing && ready {
-		d.layouts[k] = l
-		if d.wrap && n != d.estimate(side, line, s) { // 估的不对：tops 按排出来的重算
-			d.topsDirty = true
-		}
-	}
-	d.widest[side] = max(d.widest[side], w)
-	return l
-}
-
 func utf16Len(r rune) int {
 	if r >= 0x10000 {
 		return 2
@@ -1008,16 +681,8 @@ type geom struct {
 
 const rulerW = 14
 
-// splitMin 是拖中间那道线时一边至少占多宽（比例）。
-const splitMin = 0.15
-
-// nearSplit 是 x 在并排时中间那道线上（左右各 3 pt 的热区）。
-func (d *diffLayer) nearSplit(x float32, g geom) bool {
-	return !d.unified && x >= g.paneW[0]-3 && x <= g.paneX[1]+3
-}
-
 // Split 是并排时左边占多宽（0 是一半）。给测试用。
-func (d *viewCore) Split() float32 { return d.split }
+func (d *viewCore) Split() float32 { return d.split.at }
 
 func (d *Diff) geom(s *Style, w, h, scale float32) geom {
 	size := s.Font.Size
@@ -1048,8 +713,8 @@ func (d *Diff) geom(s *Style, w, h, scale float32) geom {
 		g.paneW = [2]float32{w, w}
 	} else {
 		f := float32(0.5)
-		if d.split > 0 {
-			f = min(max(d.split, splitMin), 1-splitMin)
+		if d.split.at > 0 {
+			f = min(max(d.split.at, splitMin), 1-splitMin)
 		}
 		g.paneW[0] = float32(math.Floor(float64((w - 1) * f)))
 		g.paneX[1] = g.paneW[0] + 1
@@ -1060,10 +725,10 @@ func (d *Diff) geom(s *Style, w, h, scale float32) geom {
 		g.mm = wui.Rect{X: w - rulerW - minimapW, W: minimapW, H: h}
 		g.right += minimapW
 	}
-	if d.wrap {
-		d.setWrapWidth(g)
+	if d.wrap.on {
+		d.wrap.setWidth(g)
 	}
-	g.content = float32(d.top(d.nrows())) * g.lh
+	g.content = float32(d.wrap.top(d.nrows())) * g.lh
 	g.ruler = wui.Rect{X: w - rulerW, Y: 0, W: rulerW, H: h}
 	m := s.Font.Metrics()
 	g.asc, g.desc = m.Ascent, m.Descent
@@ -1097,25 +762,6 @@ type fontWidth struct {
 // lastWidth 是 charWidth 上一次问的字体和宽。
 var lastWidth atomic.Pointer[fontWidth]
 
-func (d *Diff) clamp(g geom) {
-	d.ScrollY = min(d.ScrollY, max(0, g.content-g.h+d.tail(g)))
-	d.ScrollY = max(d.ScrollY, 0)
-	if d.wrap { // 折行了：不横着滚
-		d.scrollX = [2]float32{}
-		return
-	}
-	if d.unified { // 一栏横着一起滚：两边的数一样（按上次动的那边），按宽的那边算能滚多远
-		room := g.paneW[1] - g.textX - g.right
-		x := max(0, min(d.scrollX[d.side], max(d.widest[0], d.widest[1])-room+g.lh))
-		d.scrollX = [2]float32{x, x}
-		return
-	}
-	for side := range 2 {
-		room := g.paneW[side] - g.textX - g.right
-		d.scrollX[side] = max(0, min(d.scrollX[side], d.widest[side]-room+g.lh))
-	}
-}
-
 // tail 是最后一行下面还能滚出来多少：Diff 三行；单栏编辑器照 VS Code 的 scrollBeyondLastLine，最后一行能滚到顶上
 // （一屏放得下的文件不滚）。恢复的标签滚回原来的顶、跳到文件末尾的定义都靠它。
 func (d *diffLayer) tail(g geom) float32 {
@@ -1125,11 +771,6 @@ func (d *diffLayer) tail(g geom) float32 {
 	return g.lh * 3
 }
 
-func (d *Diff) bar(g geom) wui.Scrollbar {
-	return wui.Scrollbar{Box: g.ruler, View: g.h, Content: g.content + d.tail(g), Offset: d.ScrollY,
-		Style: wui.ScrollbarStyle{TrackWidth: rulerW, ThumbWidth: rulerW, Square: true, Flush: true}}
-}
-
 // View 建 Diff 的视图（并排，或 SetUnified 后统一的一栏）：自己管滚动（一个 ScrollY，两边一起走；并排时横着两边各滚各的），
 // 只排、只画看得见的行。
 // 点折叠条展开那一段。
@@ -1137,26 +778,26 @@ func View(c *wui.Context, key any, d *Diff, s Style) wui.Element {
 	if d.hover >= d.nrows() {
 		d.hover = -1
 	}
-	if d.cur >= len(d.hunks) {
-		d.cur = -1
+	if d.nav.cur >= len(d.nav.list) {
+		d.nav.cur = -1
 	}
 	d.style = &s
-	d.setWrap(s.Wrap)
+	d.wrap.set(s.Wrap)
 	d.editable, d.buf = s.Buf != nil && !s.ReadOnly, s.Buf
 	if d.bare = d.plain && s.NoGutter; d.bare {
-		d.UnfoldAll()
+		d.fold.unfoldAll()
 	}
 	if !d.editable {
 		d.compose = ""
 	}
-	d.still = c.Preferences().ReduceMotion
-	d.stepGlide(c)
+	d.vp.still = c.Preferences().ReduceMotion
+	d.vp.step(c)
 	if d.w > 0 { // 跳到哪处在建视图时就滚过去：改动上那排按钮按滚好的位置摆（还没画过的等画的时候）
 		g := d.geomNow(&s)
-		d.applyWant(g)
+		d.vp.apply(g)
 		d.revealCaret(g, &s)
-		d.revealFind(g, &s)
-		d.clamp(g)
+		d.search.scroll(g, &s)
+		d.vp.clamp(g)
 	}
 	el := wui.Box(c.Key(key)).Grow(1).MinHeight(0).MinWidth(0).Clip().Background(s.Code.Background).Label(s.Label).
 		Focusable().FocusRing(false)
@@ -1168,13 +809,13 @@ func View(c *wui.Context, key any, d *Diff, s Style) wui.Element {
 	if _, ok := d.caret(&s); ok { // 就地编辑、有光标：收字和输入法（候选框在光标处）
 		el.TextCaret(d.caretBox)
 	}
-	if !el.Hovered() && !d.drag && !d.splitting && !d.mm.drag { // 指针走了（没有“离开”事件，问 Hovered）
-		d.hover, d.onBar, d.onSplit, d.mm.on = -1, false, false, false
+	if !el.Hovered() && !d.vp.drag && !d.split.drag && !d.mm.drag { // 指针走了（没有“离开”事件，问 Hovered）
+		d.hover, d.onBar, d.split.hover, d.mm.on = -1, false, false, false
 	}
 	switch {
 	case d.mm.on || d.mm.drag:
 		el.Cursor(wui.CursorDefault)
-	case d.onSplit || d.splitting:
+	case d.split.hover || d.split.drag:
 		el.Cursor(wui.CursorResizeEW)
 	case d.hover >= 0 && d.row(d.hover).Kind == Fold && !d.onBar:
 		el.Cursor(wui.CursorPointer)
@@ -1187,10 +828,10 @@ func View(c *wui.Context, key any, d *Diff, s Style) wui.Element {
 		g := d.geom(&s, r.W, r.H, p.Scale())
 		d.w, d.h, d.lh, d.box = r.W, r.H, g.lh, r
 		d.textLeft = [2]float32{r.X + g.paneX[0] + g.textX, r.X + g.paneX[1] + g.textX}
-		d.applyWant(g)
+		d.vp.apply(g)
 		d.revealCaret(g, &s)
-		d.revealFind(g, &s)
-		d.clamp(g)
+		d.search.scroll(g, &s)
+		d.vp.clamp(g)
 		p.Clip(r, 0, func() { d.paint(p, r, g, &s) }) // 最后一行露一半时别画到下面那栏上
 	})
 	el.HandleInput(func(ev wui.InputEvent) bool {
@@ -1203,14 +844,14 @@ func View(c *wui.Context, key any, d *Diff, s Style) wui.Element {
 		}
 		return took
 	})
-	d.hoverTick(c, el.Hovered(), &s)
+	d.dwell.tick(c, el.Hovered(), &s)
 	cur := ""
 	if d.plain && d.sel.b.line < len(d.lines[1]) {
 		cur = clean(d.lines[1][d.sel.b.line])
 	}
-	d.occTick(c, &s, cur)
-	size, fsize := d.barBox, d.findBox
-	d.barBox, d.findBox = wui.Rect{}, wui.Rect{}
+	d.occ.tick(c, &s, cur)
+	size, fsize := d.barBox, d.search.box
+	d.barBox, d.search.box = wui.Rect{}, wui.Rect{}
 	findOpen := d.Find.Open && s.FindBar != nil
 	if findOpen {
 		el.Children(func() {
@@ -1221,18 +862,18 @@ func View(c *wui.Context, key any, d *Diff, s Style) wui.Element {
 			} else if fsize.W == 0 {
 				fsize = wui.Rect{W: 300, H: 32}
 			}
-			d.findBox = wui.Rect{X: d.w - rulerW - 10 - fsize.W, Y: findTop, W: fsize.W, H: fsize.H}
+			d.search.box = wui.Rect{X: d.w - rulerW - 10 - fsize.W, Y: findTop, W: fsize.W, H: fsize.H}
 		})
 	}
-	if i := d.barHunk(); i >= 0 && s.HunkBar != nil {
+	if i := d.nav.bar(); i >= 0 && s.HunkBar != nil {
 		el.Children(func() {
-			top := d.hunkTop(i) + 2
+			top := d.nav.top(i) + 2
 			if findOpen { // 查找条下面
 				top = max(top, findTop+fsize.H+4)
 			}
 			bar := wui.Row(c).Key("hunk bar").Absolute().Right(rulerW + 6).Top(top).
 				Cursor(wui.CursorDefault).KeepFocus()
-			s.HunkBar(c, bar, i, d.hunks[i])
+			s.HunkBar(c, bar, i, d.nav.list[i])
 			// Bounds 是上一帧的（跳了一处改动后位置就不对了），只拿它的大小，位置按这一帧摆的算；还没量过先当 80 × 一行
 			if b := bar.Bounds(); b.W > 0 {
 				size = b
@@ -1245,70 +886,13 @@ func View(c *wui.Context, key any, d *Diff, s Style) wui.Element {
 	return el
 }
 
-func (d *Diff) applyWant(g geom) {
-	topped := false
-	if d.wantTop > 0 && g.lh > 0 {
-		i := d.wantTop - 1
-		top := float32(d.top(i)) + d.wantFrac*float32(d.top(i+1)-d.top(i))
-		d.ScrollY, d.wantTop, d.wantFrac, topped = top*g.lh, 0, 0, true
-	}
-	if d.wrapAt >= 0 && g.lh > 0 {
-		d.ScrollY, d.wrapAt = float32(d.top(d.wrapAt))*g.lh, -1
-	}
-	if topped && d.want >= 0 && g.h > 0 { // 恢复的标签：先滚到原来的顶，光标在视野里就不再为它挪（还没画过时 SetSelection 当它看不见）
-		if y := float32(d.top(d.want)) * g.lh; y >= d.ScrollY && y+g.lh <= d.ScrollY+g.h {
-			d.want = -1
-		}
-	}
-	if d.want >= 0 && g.lh > 0 {
-		d.ScrollY, d.want = max(0, float32(d.top(d.want)-Context)*g.lh), -1
-	}
-}
-
-// barHunk 是哪处改动上放那排按钮：指针下的那处；指针不在改动上时是刚跳到、点过的那处（还看得见的话）。
-func (d *Diff) barHunk() int {
-	if d.lh <= 0 {
-		return -1
-	}
-	if d.hover >= 0 && !d.onBar {
-		if h := d.hunkOf(d.hover); h >= 0 {
-			return h
-		}
-	}
-	if cur, inside := d.Current(); inside && cur == d.cur {
-		return cur
-	}
-	return -1
-}
-
-// hunkTop 是第 i 处改动的顶在视图里的 y；顶滚出去了就贴着视图顶，直到改动的最后一行（按钮跟着改动走，不悬空）。
-func (d *Diff) hunkTop(i int) float32 {
-	y0 := float32(d.top(d.hunkRow[i]))*d.lh - d.ScrollY
-	y1 := float32(d.top(d.hunkEnd[i]))*d.lh - d.ScrollY
-	return max(min(0, y1-d.lh), y0)
-}
-
 func (d *Diff) geomNow(s *Style) geom {
 	g := d.geom(s, d.w, d.h, 1)
 	if d.lh > 0 {
 		g.lh = d.lh
-		g.content = float32(d.top(d.nrows())) * g.lh
+		g.content = float32(d.wrap.top(d.nrows())) * g.lh
 	}
 	return g
-}
-
-func (d *Diff) rowAt(y float32, g geom) int {
-	if g.lh <= 0 {
-		return -1
-	}
-	v := int(math.Floor(float64((y + d.ScrollY) / g.lh)))
-	if v < 0 {
-		return -1
-	}
-	if i := d.rowIndex(v); i < d.nrows() {
-		return i
-	}
-	return -1
 }
 
 func (d *Diff) input(ev wui.InputEvent, s *Style) bool {
@@ -1316,7 +900,7 @@ func (d *Diff) input(ev wui.InputEvent, s *Style) bool {
 		return false
 	}
 	if ev.Kind == wui.InputKeyDown || ev.Kind == wui.InputPointerDown || ev.Kind == wui.InputScroll {
-		d.endHover(s)
+		d.dwell.end(s)
 	}
 	switch ev.Kind {
 	case wui.InputKeyDown, wui.InputText, wui.InputCommand:
@@ -1326,24 +910,24 @@ func (d *Diff) input(ev wui.InputEvent, s *Style) bool {
 	}
 	g := d.geomNow(s)
 	inBar := ev.X >= g.ruler.X && g.content+d.tail(g) > g.h
-	if took, handled := d.splitInput(ev, g, inBar); handled {
+	if took, handled := d.split.input(ev, g, inBar); handled {
 		return took
 	}
-	if took, handled := d.minimapInput(ev, g); handled {
+	if took, handled := d.mm.input(ev, g); handled {
 		return took
 	}
-	if ev.Kind != wui.InputScroll && !d.drag && (d.barBox.W > 0 && d.barBox.Contains(ev.X, ev.Y) ||
-		d.findBox.W > 0 && d.findBox.Contains(ev.X, ev.Y)) {
+	if ev.Kind != wui.InputScroll && !d.vp.drag && (d.barBox.W > 0 && d.barBox.Contains(ev.X, ev.Y) ||
+		d.search.box.W > 0 && d.search.box.Contains(ev.X, ev.Y)) {
 		return false // 在改动上那排按钮上：归按钮，指针下的那处改动不变
 	}
-	if !d.drag && !d.selecting && !d.picking {
-		if took, handled := d.stickyInput(ev, g); handled {
+	if !d.vp.drag && !d.selecting && !d.picking {
+		if took, handled := d.sticky.input(ev, g); handled {
 			return took
 		} else if took {
 			return true
 		}
 	}
-	if took, handled := d.menuInput(ev, g, s); handled {
+	if took, handled := d.menu.input(ev, g, s); handled {
 		return took
 	}
 	if d.plain && s.Keys != nil && (ev.Kind == wui.InputKeyDown || ev.Kind == wui.InputText || ev.Kind == wui.InputPointerDown) && s.Keys(ev) {
@@ -1386,10 +970,10 @@ func (d *Diff) input(ev wui.InputEvent, s *Style) bool {
 		glided := false
 		switch {
 		case ev.DY == 0:
-		case !ev.Precise && !d.still: // 滚轮一格：滑过去（glide.go），这一帧先不挪
-			glided = d.wheel(ev.DY, g)
+		case !ev.Precise && !d.vp.still: // 滚轮一格：滑过去（glide.go），这一帧先不挪
+			glided = d.vp.wheel(ev.DY, g)
 		default:
-			d.glide.on = false
+			d.vp.glide.on = false
 			d.ScrollY += ev.DY
 		}
 		side := 0
@@ -1400,48 +984,46 @@ func (d *Diff) input(ev wui.InputEvent, s *Style) bool {
 			side = d.side
 		}
 		d.scrollX[side] += ev.DX
-		d.clamp(g)
+		d.vp.clamp(g)
 		return glided || d.ScrollY != y || d.scrollX != x
 	case wui.InputPointerDown:
 		if ev.Button != 0 {
 			return false
 		}
 		if inBar {
-			sb := d.bar(g)
+			sb := d.vp.bar(g)
 			start, n := sb.Thumb()
 			if ev.Y >= start && ev.Y < start+n {
-				d.dragOff = ev.Y - start
+				d.vp.dragOff = ev.Y - start
 			} else {
-				d.dragOff = n / 2
-				d.ScrollY = sb.OffsetAt(ev.Y - d.dragOff)
-				d.clamp(g)
+				d.vp.dragOff = n / 2
+				d.ScrollY = sb.OffsetAt(ev.Y - d.vp.dragOff)
+				d.vp.clamp(g)
 			}
-			d.drag = true
+			d.vp.drag = true
 			return true
 		}
 		d.focus = true
 		d.goalX = -1
-		d.endGroup()
-		i := d.rowAt(ev.Y, g)
+		d.hist.cut()
+		i := d.vp.rowAt(ev.Y, g)
 		if d.plain && i >= 0 {
-			if line, ok := d.ellipsisAt(ev.X, ev.Y); ok {
-				d.Unfold(line)
+			if line, ok := d.fold.ellipsisAt(ev.X, ev.Y); ok {
+				d.fold.unfold(line)
 				return true
 			}
-			if d.inFoldGutter(ev.X, g) && d.ToggleFold(d.row(i).New) {
+			if d.fold.inGutter(ev.X, g) && d.fold.toggle(d.row(i).New) {
 				return true
 			}
 			if s.GutterClick != nil && ev.X < g.paneX[1]+g.textX && ev.Mods == 0 && ev.Clicks == 1 && s.GutterClick(d.row(i).New) {
 				return true
 			}
 		}
-		if i >= 0 && d.ExpandMore(i, d.foldZone(i, ev.X, g)) {
+		if i >= 0 && d.coll.ExpandMore(i, d.foldZone(i, ev.X, g)) {
 			d.hoverZ = 0
 			return true
 		}
-		if i >= 0 && d.hunkOf(i) >= 0 {
-			d.cur = d.hunkOf(i)
-		}
+		d.nav.pick(i)
 		side := 0
 		if ev.X >= g.paneX[1] {
 			side = 1
@@ -1485,9 +1067,9 @@ func (d *Diff) input(ev wui.InputEvent, s *Style) bool {
 		d.selecting = true
 		return true
 	case wui.InputPointerMove:
-		if d.drag {
-			d.ScrollY = d.bar(g).OffsetAt(ev.Y - d.dragOff)
-			d.clamp(g)
+		if d.vp.drag {
+			d.ScrollY = d.vp.bar(g).OffsetAt(ev.Y - d.vp.dragOff)
+			d.vp.clamp(g)
 			return true
 		}
 		if d.picking {
@@ -1496,8 +1078,8 @@ func (d *Diff) input(ev wui.InputEvent, s *Style) bool {
 			} else if ev.Y > g.h {
 				d.ScrollY += ev.Y - g.h
 			}
-			d.clamp(g)
-			if i := d.rowAt(min(max(ev.Y, 0), g.h-1), g); i >= 0 && d.row(i).Kind != Fold {
+			d.vp.clamp(g)
+			if i := d.vp.rowAt(min(max(ev.Y, 0), g.h-1), g); i >= 0 && d.row(i).Kind != Fold {
 				if line := lineOf(d.row(i), d.lsel.side); line >= 0 && d.anchor >= 0 {
 					s.SetLines(d.lsel.side, d.anchor, line, true)
 				}
@@ -1511,17 +1093,17 @@ func (d *Diff) input(ev wui.InputEvent, s *Style) bool {
 			} else if ev.Y > g.h {
 				d.ScrollY += ev.Y - g.h
 			}
-			d.clamp(g)
+			d.vp.clamp(g)
 			x := min(max(ev.X, g.paneX[d.sel.side]), g.paneX[d.sel.side]+g.paneW[d.sel.side]-1)
 			d.sel.b = d.posAt(x, min(max(ev.Y, 0), g.h-1), d.sel.side, g, s)
 			return true
 		}
-		hv := d.rowAt(ev.Y, g)
+		hv := d.vp.rowAt(ev.Y, g)
 		if s.Hover != nil {
-			d.trackHover(ev.X, ev.Y, hv, inBar, g, s)
+			d.dwell.track(ev.X, ev.Y, hv, inBar, g, s)
 		}
-		if gh := d.plain && !inBar && hv >= 0 && ev.X < g.textX; gh != d.gutterHover {
-			d.gutterHover = gh
+		if gh := d.plain && !inBar && hv >= 0 && ev.X < g.textX; gh != d.fold.hover {
+			d.fold.hover = gh
 			d.hover = hv
 			return true
 		}
@@ -1535,49 +1117,12 @@ func (d *Diff) input(ev wui.InputEvent, s *Style) bool {
 			return true
 		}
 	case wui.InputPointerUp:
-		if d.drag || d.selecting || d.picking {
-			d.drag, d.selecting, d.picking = false, false, false
+		if d.vp.drag || d.selecting || d.picking {
+			d.vp.drag, d.selecting, d.picking = false, false, false
 			return true
 		}
 	}
 	return false
-}
-
-// splitInput 管中间那道线：按住拖改两边的宽，双击还原成一半；指针在线上时记 onSplit（换成左右拖的指针）。
-func (d *Diff) splitInput(ev wui.InputEvent, g geom, inBar bool) (took, handled bool) {
-	switch ev.Kind {
-	case wui.InputPointerDown:
-		if ev.Button != 0 || inBar || d.drag || !d.nearSplit(ev.X, g) {
-			return false, false
-		}
-		if ev.Clicks == 2 {
-			d.split, d.splitting = 0, false
-		} else {
-			d.splitting = true
-		}
-		return true, true
-	case wui.InputPointerMove:
-		if d.splitting {
-			if g.w > 1 {
-				d.split = min(max(ev.X/(g.w-1), splitMin), 1-splitMin)
-			}
-			return true, true
-		}
-		on := !inBar && !d.drag && !d.selecting && !d.picking && d.nearSplit(ev.X, g)
-		if on != d.onSplit {
-			d.onSplit = on
-			return true, on
-		}
-		if on {
-			return false, true
-		}
-	case wui.InputPointerUp:
-		if d.splitting {
-			d.splitting = false
-			return true, true
-		}
-	}
-	return false, false
 }
 
 // canPick 是能不能点行号选行。
@@ -1674,7 +1219,7 @@ func (d *Diff) onKey(ev wui.InputEvent, g geom, s *Style) bool {
 	default:
 		return false
 	}
-	d.clamp(g)
+	d.vp.clamp(g)
 	return true
 }
 
@@ -1696,7 +1241,7 @@ func (d *Diff) posAt(x, y float32, side int, g geom, s *Style) pos {
 	v := int(math.Floor(float64((y + d.ScrollY) / g.lh)))
 	i := 0
 	if v >= 0 {
-		i = d.rowIndex(v)
+		i = d.wrap.rowIndex(v)
 	}
 	if i >= d.nrows() {
 		return end()
@@ -1714,11 +1259,11 @@ func (d *Diff) posAt(x, y float32, side int, g geom, s *Style) pos {
 		}
 		return end()
 	}
-	l := d.layout(side, line, s)
+	l := d.cache.line(side, line, s)
 	tx := x - (g.paneX[side] + g.textX) + d.scrollX[side]
 	k := 0 // 折出来的第几行
 	if v >= 0 {
-		k = min(v-d.top(i), l.n-1)
+		k = min(v-d.wrap.top(i), l.n-1)
 	}
 	if tx <= 0 && k == 0 {
 		return pos{line, 0}
@@ -1762,19 +1307,18 @@ func (d *Diff) paint(p *wui.Painter, r wui.Rect, g geom, s *Style) {
 			p.AnimationFrame()
 		}
 	}()
-	if d.font != s.Font || d.theme != *s.Code || !slices.Equal(d.brackColors, s.Brackets) { // 换了字体、深浅色、括号的颜色：排好的字作废
-		d.layouts, d.font, d.theme, d.brackColors = nil, s.Font, *s.Code, slices.Clone(s.Brackets)
+	if d.cache.restyle(s) { // 换了字体、深浅色、括号的颜色：排好的字作废
 		d.mm.lines = nil
-		d.topsDirty, d.etopsDirty = true, true
+		d.wrap.topsDirty, d.wrap.etopsDirty = true, true
 	}
-	d.occ = d.occurText()
+	d.occ.text = d.occ.pick()
 	d.brkOK = false
 	if d.buf != nil && d.focused && d.sel.side == 1 && d.sel.empty() && len(d.lines[1]) > 0 {
 		at, m, ok := d.matchBracket(1, d.sel.b)
 		d.brk, d.brkOK = [2]pos{at, m}, ok
 	}
-	d.prepGuides(s)
-	d.prepSticky(g, s)
+	d.guide.prep(s)
+	d.sticky.prep(g, s)
 	d.lsel = lineSel{}
 	if s.canPick() {
 		side, a, b, ok := s.Lines()
@@ -1783,9 +1327,9 @@ func (d *Diff) paint(p *wui.Painter, r wui.Rect, g geom, s *Style) {
 	vis := p.Visible()
 	top := max(vis.Y, r.Y)
 	bottom := min(vis.Y+vis.H, r.Y+r.H)
-	first := d.rowIndex(max(0, int(math.Floor(float64((top-r.Y+d.ScrollY)/g.lh)))))
+	first := d.wrap.rowIndex(max(0, int(math.Floor(float64((top-r.Y+d.ScrollY)/g.lh)))))
 	for i := first; i < d.nrows(); i++ {
-		y := r.Y + float32(d.top(i))*g.lh - d.ScrollY // 排了上一行才知道这一行从哪开始（折行时）
+		y := r.Y + float32(d.wrap.top(i))*g.lh - d.ScrollY // 排了上一行才知道这一行从哪开始（折行时）
 		if y >= bottom {
 			break
 		}
@@ -1809,20 +1353,20 @@ func (d *Diff) paint(p *wui.Painter, r wui.Rect, g geom, s *Style) {
 				}
 				w = d.wordsOf(pr)[side]
 			}
-			d.paintCell(p, r, g, s, side, row, w, y, d.rowH(i, s, g))
+			d.paintCell(p, r, g, s, side, row, w, y, d.wrap.rowH(i, s, g))
 			continue
 		}
 		var w [2][]Span
 		if row.Kind == Changed {
 			w = d.wordsOf(row)
 		}
-		h := d.rowH(i, s, g)
+		h := d.wrap.rowH(i, s, g)
 		for side := range 2 {
 			d.paintCell(p, r, g, s, side, row, w[side], y, h)
 		}
 	}
-	d.paintSticky(p, r, g, s)
-	d.paintMinimap(p, r, g, s)
+	d.sticky.paint(p, r, g, s)
+	d.mm.paint(p, r, g, s)
 	if !d.unified { // 中间的线
 		p.Fill(wui.Rect{X: r.X + g.paneW[0], Y: r.Y, W: 1, H: r.H}, s.Divider, 0)
 	}
@@ -1884,7 +1428,7 @@ func (d *Diff) paintCell(p *wui.Painter, r wui.Rect, g geom, s *Style, side int,
 	if d.plain {
 		if !d.bare {
 			number(row.New, g.numR)
-			d.paintFoldMark(p, x0, y, line, g, s)
+			d.fold.paintMark(p, x0, y, line, g, s)
 		}
 		d.paintChange(p, x0, y, h, line, g, s)
 	} else if d.unified { // 两列：旧的行号、新的行号（删掉的行只有旧的，加的只有新的）
@@ -1902,12 +1446,12 @@ func (d *Diff) paintCell(p *wui.Painter, r wui.Rect, g geom, s *Style, side int,
 		cw -= g.right
 	}
 	clip := wui.Rect{X: tx, Y: y, W: max(0, cw), H: h}
-	l := d.layout(side, line, s)
+	l := d.cache.line(side, line, s)
 	ty := y + (g.lh-l.lt)/2
 	vy := l.rowY(y, g.lh) // 排出来的 y 在第几个折出来的行：那一行的顶
 	sx := tx - d.scrollX[side]
 	p.Clip(clip, 0, func() {
-		d.paintGuides(p, side, line, sx, y, h, g, s)
+		d.guide.paint(p, side, line, sx, y, h, g, s)
 		for _, w := range words {
 			a, b := min(w.Start, len(l.u16)-1), min(w.End, len(l.u16)-1)
 			if b <= a {
@@ -1917,8 +1461,8 @@ func (d *Diff) paintCell(p *wui.Painter, r wui.Rect, g geom, s *Style, side int,
 				p.Fill(wui.Rect{X: sx + rc.X, Y: vy(rc.Y), W: rc.W, H: g.lh}, wordBg, 2)
 			}
 		}
-		for _, o := range d.occurrences(side, line) { // 和选中的字一样的别处：淡淡的一层
-			a, b := min(o, len(l.u16)-1), min(o+len(d.occ), len(l.u16)-1)
+		for _, o := range d.occ.in(side, line) { // 和选中的字一样的别处：淡淡的一层
+			a, b := min(o, len(l.u16)-1), min(o+len(d.occ.text), len(l.u16)-1)
 			for _, rc := range l.l.SelectionRects(wui.TextInputRange{Start: l.u16[a], End: l.u16[b]}) {
 				p.Fill(wui.Rect{X: sx + rc.X, Y: vy(rc.Y) + 1, W: rc.W, H: g.lh - 2}, s.Code.Occurrence, 2)
 			}
@@ -1926,11 +1470,11 @@ func (d *Diff) paintCell(p *wui.Painter, r wui.Rect, g geom, s *Style, side int,
 		if side == 1 {
 			d.paintMarks(p, l, line, sx, vy, g, s)
 		}
-		for _, k := range d.findSpans(side, row) { // 找到的字：当前那处深一点
-			m := d.matches[k]
+		for _, k := range d.search.spans(side, row) { // 找到的字：当前那处深一点
+			m := d.search.matches[k]
 			a, b := min(m.start, len(l.u16)-1), min(m.end, len(l.u16)-1)
 			c := s.Code.Match
-			if k == d.findCur {
+			if k == d.search.cur {
 				c = s.Code.CurrentMatch
 			}
 			for _, rc := range l.l.SelectionRects(wui.TextInputRange{Start: l.u16[a], End: l.u16[b]}) {
@@ -1966,7 +1510,7 @@ func (d *Diff) paintCell(p *wui.Painter, r wui.Rect, g geom, s *Style, side int,
 		if d.plain {
 			d.paintSquiggles(p, l, line, sx, vy, g, s)
 			paintNotes(p, l, line, sx, vy, g, s)
-			d.paintEllipsis(p, r, l, line, sx, y, g, s)
+			d.fold.paintEllipsis(p, r, l, line, sx, y, g, s)
 		}
 		if side == 1 && d.buf != nil && d.focused && d.sel.side == 1 && line == d.sel.b.line {
 			d.paintCaret(p, r, l, sx, vy, g, s)
@@ -2198,7 +1742,7 @@ func (d *diffLayer) foldArrows(i int, g geom) []foldArrow {
 	if i < 0 || i >= d.nrows() || d.row(i).Kind != Fold || d.row(i).N <= FoldStep+1 {
 		return nil
 	}
-	up, down := d.FoldDirs(i)
+	up, down := d.coll.Dirs(i)
 	const aw = 18
 	right := g.textX - 6
 	var out []foldArrow
@@ -2266,7 +1810,7 @@ func ChangeAfter(rows []Row, i int) int {
 }
 
 func (d *Diff) paintRuler(p *wui.Painter, r wui.Rect, g geom, s *Style) {
-	sb := d.bar(g)
+	sb := d.vp.bar(g)
 	if !sb.Scrolls() {
 		return
 	}
@@ -2283,7 +1827,7 @@ func (d *Diff) paintRuler(p *wui.Painter, r wui.Rect, g geom, s *Style) {
 		if row.Kind == Same || row.Kind == Fold {
 			continue
 		}
-		y := r.Y + float32(d.top(i))*g.lh*r.H/total
+		y := r.Y + float32(d.wrap.top(i))*g.lh*r.H/total
 		if row.Old >= 0 {
 			p.Fill(wui.Rect{X: rr.X + 2, Y: y, W: rulerW/2 - 2, H: mh}, s.DeletedMark, 0)
 		}
@@ -2292,5 +1836,5 @@ func (d *Diff) paintRuler(p *wui.Painter, r wui.Rect, g geom, s *Style) {
 		}
 	}
 	sb.Box = rr
-	p.Scrollbar(sb, wui.ScrollbarState{Dragging: d.drag, Hovered: d.onBar})
+	p.Scrollbar(sb, wui.ScrollbarState{Dragging: d.vp.drag, Hovered: d.onBar})
 }

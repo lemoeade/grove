@@ -159,11 +159,11 @@ func TestEditCommandUndo(t *testing.T) {
 	if got := editText(d); got != "b\n// a|\nc" {
 		t.Fatalf("改完：%q", got)
 	}
-	d.undo(s, false)
+	d.hist.undo(s, false)
 	if got := strings.Join(d.lines[1], "\n"); got != "b\na\nc" {
 		t.Fatalf("撤一步：%q", got)
 	}
-	d.undo(s, false)
+	d.hist.undo(s, false)
 	if got := strings.Join(d.lines[1], "\n"); got != "a\nb\nc" {
 		t.Fatalf("撤两步：%q", got)
 	}
@@ -173,7 +173,7 @@ func TestEditCommandUndo(t *testing.T) {
 func TestCommandLookup(t *testing.T) {
 	s := &Style{}
 	d := NewDiff()
-	command := d.command
+	command := func(ev wui.InputEvent, s *Style) editor.Command { return d.keys.lookup(ev, s, d.plain) }
 	if got := command(wui.InputEvent{Key: wui.KeyDown, Mods: wui.Alt}, s); got != editor.MoveLinesDown {
 		t.Errorf("⌥↓ = %v，应为挪行", got)
 	}
@@ -219,42 +219,42 @@ func TestReplace(t *testing.T) {
 	d.align()
 	d.buf = s.Buf
 	d.editable = true
-	d.OpenReplace()
-	if !d.Find.Replace || !d.CanReplace() {
+	d.search.OpenReplace()
+	if !d.Find.Replace || !d.search.CanReplace() {
 		t.Fatal("就地编辑时 OpenReplace 该开替换")
 	}
 	d.Find.With = "x"
-	d.SetFind("foo")
-	if _, total, _ := d.FindStatus(); total != 4 { // 旧的 foo、新的 foo、Foo、第二行的 foo
+	d.search.Set("foo")
+	if _, total, _ := d.search.Status(); total != 4 { // 旧的 foo、新的 foo、Foo、第二行的 foo
 		t.Fatalf("找到 %d 处", total)
 	}
-	d.findCur = 0 // 旧的一边那处
-	if d.ReplaceOne() {
+	d.search.cur = 0 // 旧的一边那处
+	if d.search.ReplaceOne() {
 		t.Fatal("当前那处在旧的一边：该先跳过去，不换")
 	}
-	if m := d.matches[d.findCur]; m.side != 1 || m.line != 0 || m.start != 0 {
+	if m := d.search.matches[d.search.cur]; m.side != 1 || m.line != 0 || m.start != 0 {
 		t.Fatalf("跳到了 %+v", m)
 	}
-	if !d.ReplaceOne() {
+	if !d.search.ReplaceOne() {
 		t.Fatal("没换")
 	}
 	if got := strings.Join(d.lines[1], "\n"); got != "x := Foo\nbar(foo)" {
 		t.Fatalf("换一处：%q", got)
 	}
-	if m := d.matches[d.findCur]; m.side != 1 || m.line != 0 || m.start != len("x := ") {
+	if m := d.search.matches[d.search.cur]; m.side != 1 || m.line != 0 || m.start != len("x := ") {
 		t.Fatalf("换完该到下一处：%+v", m)
 	}
-	if n := d.ReplaceAll(); n != 2 {
+	if n := d.search.ReplaceAll(); n != 2 {
 		t.Fatalf("全部替换换了 %d 处", n)
 	}
 	if got := strings.Join(d.lines[1], "\n"); got != "x := x\nbar(x)" {
 		t.Fatalf("全部替换：%q", got)
 	}
-	d.undo(s, false)
+	d.hist.undo(s, false)
 	if got := strings.Join(d.lines[1], "\n"); got != "x := Foo\nbar(foo)" {
 		t.Fatalf("全部替换该一步撤销：%q", got)
 	}
-	d.OpenFind()
+	d.search.Open()
 	if d.Find.Replace {
 		t.Error("⌘F 收起替换")
 	}
@@ -265,20 +265,20 @@ func TestChord(t *testing.T) {
 	s := &Style{}
 	d := NewEditor()
 	k := wui.InputEvent{Key: wui.KeyK, Mods: wui.Super}
-	if got := d.command(k, s); got != chordPending {
+	if got := d.keys.lookup(k, s, d.plain); got != chordPending {
 		t.Fatalf("⌘K = %v，应为等第二个键", got)
 	}
-	if got := d.command(wui.InputEvent{Key: wui.KeyL, Mods: wui.Super}, s); got != editor.ToggleFold {
+	if got := d.keys.lookup(wui.InputEvent{Key: wui.KeyL, Mods: wui.Super}, s, d.plain); got != editor.ToggleFold {
 		t.Errorf("⌘K ⌘L = %v，应为折叠 / 展开", got)
 	}
-	d.command(k, s)
-	if got := d.command(wui.InputEvent{Key: wui.KeyQ}, s); got != chordDropped {
+	d.keys.lookup(k, s, d.plain)
+	if got := d.keys.lookup(wui.InputEvent{Key: wui.KeyQ}, s, d.plain); got != chordDropped {
 		t.Errorf("⌘K Q = %v，应为吃掉", got)
 	}
-	if got := d.command(wui.InputEvent{Key: wui.KeyDown, Mods: wui.Alt}, s); got != editor.MoveLinesDown {
+	if got := d.keys.lookup(wui.InputEvent{Key: wui.KeyDown, Mods: wui.Alt}, s, d.plain); got != editor.MoveLinesDown {
 		t.Errorf("和弦以后 ⌥↓ = %v", got)
 	}
-	if got := NewDiff().command(k, s); got == chordPending {
+	if got := NewDiff().keys.lookup(k, s, false); got == chordPending {
 		t.Errorf("Diff 里 ⌘K 不该等第二个键")
 	}
 }

@@ -7,7 +7,7 @@ import (
 	"github.com/lemoeade/grove/internal/linediff"
 )
 
-// ExpandMore：点箭头露 FoldStep 行，剩的不比它多时整段展开；FoldDirs 跟着段走。
+// ExpandMore：点箭头露 FoldStep 行，剩的不比它多时整段展开；Dirs 跟着段走。
 func TestExpandMore(t *testing.T) {
 	var old []string
 	for i := range 100 {
@@ -20,29 +20,29 @@ func TestExpandMore(t *testing.T) {
 	if r := d.Rows()[0]; r.Kind != Fold || r.N != 57 {
 		t.Fatalf("开头：%v", r)
 	}
-	if up, down := d.FoldDirs(0); up || !down {
+	if up, down := d.Collapse().Dirs(0); up || !down {
 		t.Fatalf("开头那段能往哪露：up=%v down=%v", up, down)
 	}
-	d.ExpandMore(0, 1)
+	d.Collapse().ExpandMore(0, 1)
 	if r := d.Rows()[0]; r.Kind != Fold || r.N != 37 || d.Rows()[1].Old != 37 {
 		t.Fatalf("往上露 20 行后：%v %v", r, d.Rows()[1])
 	}
-	d.ExpandMore(0, 1)
+	d.Collapse().ExpandMore(0, 1)
 	if r := d.Rows()[0]; r.Kind != Fold || r.N != 17 {
 		t.Fatalf("再露 20 行后：%v", r)
 	}
-	d.ExpandMore(0, 1) // 剩 17 行，不比 20 多：整段展开
+	d.Collapse().ExpandMore(0, 1) // 剩 17 行，不比 20 多：整段展开
 	if r := d.Rows()[0]; r.Kind != Same || r.Old != 0 {
 		t.Fatalf("剩的不多时该整段展开：%v", r)
 	}
 	last := len(d.Rows()) - 1
-	if up, down := d.FoldDirs(last); !up || down {
+	if up, down := d.Collapse().Dirs(last); !up || down {
 		t.Fatalf("结尾那段能往哪露：up=%v down=%v", up, down)
 	}
-	if !d.ExpandMore(last, 0) || d.Rows()[len(d.Rows())-1].Kind == Fold {
+	if !d.Collapse().ExpandMore(last, 0) || d.Rows()[len(d.Rows())-1].Kind == Fold {
 		t.Fatal("整段展开结尾那段")
 	}
-	if d.ExpandMore(0, 0) {
+	if d.Collapse().ExpandMore(0, 0) {
 		t.Fatal("不是折叠的行不该展开")
 	}
 }
@@ -87,9 +87,9 @@ func TestOccurrences(t *testing.T) {
 	d := NewDiff()
 	d.Set(1, func() ([]string, []string) { return old, new }, nil)
 	d.sel = selection{side: 1, a: pos{0, 0}, b: pos{0, 3}} // 选中新的一边第一行的 foo
-	d.occ = d.occurText()
-	if d.occ != "foo" {
-		t.Fatalf("occurText = %q", d.occ)
+	d.occ.text = d.occ.pick()
+	if d.occ.text != "foo" {
+		t.Fatalf("pick = %q", d.occ.text)
 	}
 	if got := d.Occurrences(1, 0); len(got) != 1 || got[0] != 11 {
 		t.Errorf("同一行里另一处 foo：%v", got)
@@ -101,11 +101,11 @@ func TestOccurrences(t *testing.T) {
 		t.Errorf("旧的一边两处都涂：%v", got)
 	}
 	d.sel = selection{side: 1, a: pos{2, 0}, b: pos{2, 2}} // 全是空白：不涂
-	if d.occurText() != "" {
+	if d.occ.pick() != "" {
 		t.Error("全是空白的不该涂别处")
 	}
 	d.sel = selection{side: 1, a: pos{0, 0}, b: pos{1, 2}} // 跨行：不涂
-	if d.occurText() != "" {
+	if d.occ.pick() != "" {
 		t.Error("跨行的不该涂别处")
 	}
 }

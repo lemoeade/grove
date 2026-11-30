@@ -17,7 +17,9 @@ const (
 	mmPad       = 2   // 左边空多少
 )
 
-type mmState struct {
+// minimap 是小地图：指针在不在上面、拖着滑块没有，和每行细条的缓存。
+type minimap struct {
+	d        *Diff
 	on, drag bool
 	off      float32 // 拖的时候指针离滑块顶多远
 	lines    map[int]mmLine
@@ -34,8 +36,9 @@ type mmRun struct {
 	col    wui.Color
 }
 
-// mmScroll 是小地图自己滚了多少；ratio 是小地图的一点对编辑器多少点。
-func (d *Diff) mmScroll(g geom) float32 {
+// scroll 是小地图自己滚了多少；ratio 是小地图的一点对编辑器多少点。
+func (mm *minimap) scroll(g geom) float32 {
+	d := mm.d
 	total := g.content * mmLH / g.lh
 	most := g.content - g.h + d.tail(g)
 	if total <= g.h || most <= 0 {
@@ -44,8 +47,9 @@ func (d *Diff) mmScroll(g geom) float32 {
 	return min(max(d.ScrollY/most, 0), 1) * (total - g.h)
 }
 
-// mmK 是滑块顶跟着编辑器滚多快：滑块顶 = ScrollY × mmK。
-func (d *diffLayer) mmK(g geom) float32 {
+// k 是滑块顶跟着编辑器滚多快：滑块顶 = ScrollY × mmK。
+func (mm *minimap) k(g geom) float32 {
+	d := mm.d
 	r := mmLH / g.lh
 	total := g.content * r
 	most := g.content - g.h + d.tail(g)
@@ -55,21 +59,23 @@ func (d *diffLayer) mmK(g geom) float32 {
 	return r - (total-g.h)/most
 }
 
-func (d *Diff) mmSlider(g geom) (top, h float32) {
+func (mm *minimap) slider(g geom) (top, h float32) {
+	d := mm.d
 	r := mmLH / g.lh
-	return d.ScrollY*r - d.mmScroll(g), g.h * r
+	return d.ScrollY*r - mm.scroll(g), g.h * r
 }
 
-// mmRuns 是第 line 行在小地图上的细条；按行的字和行首的分词状态缓存。
-func (d *Diff) mmRuns(line int, s *Style) []mmRun {
+// runs 是第 line 行在小地图上的细条；按行的字和行首的分词状态缓存。
+func (mm *minimap) runs(line int, s *Style) []mmRun {
+	d := mm.d
 	src := clean(d.lines[1][line])
 	st, _, ready := d.stateNow(1, line)
 	tk := ready && d.lang != nil && d.lang.Tokenizer != nil
-	if c, ok := d.mm.lines[line]; ok && ready && c.src == src && c.state == st {
+	if c, ok := mm.lines[line]; ok && ready && c.src == src && c.state == st {
 		return c.runs
 	}
-	if d.mm.lines == nil || len(d.mm.lines) > 20000 {
-		d.mm.lines = map[int]mmLine{}
+	if mm.lines == nil || len(mm.lines) > 20000 {
+		mm.lines = map[int]mmLine{}
 	}
 	ct := s.Code
 	var runs []mmRun
@@ -115,7 +121,7 @@ func (d *Diff) mmRuns(line int, s *Style) []mmRun {
 		}
 	}
 	if ready {
-		d.mm.lines[line] = mmLine{src, st, runs}
+		mm.lines[line] = mmLine{src, st, runs}
 	}
 	return runs
 }
@@ -125,16 +131,17 @@ type tokenEnd struct {
 	col wui.Color
 }
 
-func (d *Diff) paintMinimap(p *wui.Painter, r wui.Rect, g geom, s *Style) {
+func (mm *minimap) paint(p *wui.Painter, r wui.Rect, g geom, s *Style) {
+	d := mm.d
 	if g.mm.W == 0 || g.lh <= 0 {
 		return
 	}
 	box := wui.Rect{X: r.X + g.mm.X, Y: r.Y, W: g.mm.W, H: r.H}
 	p.Fill(box, s.Code.Background, 0)
-	scroll := d.mmScroll(g)
+	scroll := mm.scroll(g)
 	right := box.X + box.W
-	for i := d.rowIndex(max(0, int(scroll/mmLH))); i < d.nrows(); i++ {
-		y := box.Y + float32(d.top(i))*mmLH - scroll
+	for i := d.wrap.rowIndex(max(0, int(scroll/mmLH))); i < d.nrows(); i++ {
+		y := box.Y + float32(d.wrap.top(i))*mmLH - scroll
 		if y >= box.Y+box.H {
 			break
 		}
@@ -142,7 +149,7 @@ func (d *Diff) paintMinimap(p *wui.Painter, r wui.Rect, g geom, s *Style) {
 		if row.Kind == Fold || row.New < 0 || row.New >= len(d.lines[1]) {
 			continue
 		}
-		for _, ru := range d.mmRuns(row.New, s) {
+		for _, ru := range mm.runs(row.New, s) {
 			x := box.X + mmPad + ru.c0*mmCW
 			if x >= right {
 				break
@@ -151,21 +158,22 @@ func (d *Diff) paintMinimap(p *wui.Painter, r wui.Rect, g geom, s *Style) {
 		}
 	}
 	// 滑块一直画（照 VS Code 的 minimap.showSlider: always），不然看不出这一屏在文件的哪儿；指针在上面深一档，拖着再深一档
-	top, h := d.mmSlider(g)
+	top, h := mm.slider(g)
 	a := float32(0.12)
 	switch {
-	case d.mm.drag:
+	case mm.drag:
 		a = 0.3
-	case d.mm.on:
+	case mm.on:
 		a = 0.2
 	}
 	p.Fill(wui.Rect{X: box.X, Y: box.Y + top, W: box.W, H: h}, wui.RGBA(121, 121, 121, a), 0)
 }
 
-// minimapInput 管小地图上的按、拖、悬停；滚轮照常滚编辑器（不在这接）。
-func (d *Diff) minimapInput(ev wui.InputEvent, g geom) (took, handled bool) {
+// input 管小地图上的按、拖、悬停；滚轮照常滚编辑器（不在这接）。
+func (mm *minimap) input(ev wui.InputEvent, g geom) (took, handled bool) {
+	d := mm.d
 	if g.mm.W == 0 {
-		d.mm.on, d.mm.drag = false, false
+		mm.on, mm.drag = false, false
 		return false, false
 	}
 	in := ev.X >= g.mm.X && ev.X < g.mm.X+g.mm.W && ev.Y >= 0 && ev.Y < g.h
@@ -177,34 +185,34 @@ func (d *Diff) minimapInput(ev wui.InputEvent, g geom) (took, handled bool) {
 		if ev.Button != 0 {
 			return true, true // 右键在小地图上不开编辑器的菜单
 		}
-		top, h := d.mmSlider(g)
+		top, h := mm.slider(g)
 		if ev.Y < top || ev.Y >= top+h { // 按在滑块外：滑块的中间挪到指针下（小地图自己也跟着滚，所以按滑块算）
-			if k := d.mmK(g); k > 0 {
+			if k := mm.k(g); k > 0 {
 				d.ScrollY = (ev.Y - h/2) / k
 			}
-			d.clamp(g)
-			top, _ = d.mmSlider(g)
+			d.vp.clamp(g)
+			top, _ = mm.slider(g)
 		}
-		d.mm.off = ev.Y - top
-		d.mm.drag, d.mm.on = true, true
+		mm.off = ev.Y - top
+		mm.drag, mm.on = true, true
 		return true, true
 	case wui.InputPointerMove:
-		if d.mm.drag {
-			if k := d.mmK(g); k > 0 {
-				d.ScrollY = (ev.Y - d.mm.off) / k
+		if mm.drag {
+			if k := mm.k(g); k > 0 {
+				d.ScrollY = (ev.Y - mm.off) / k
 			}
-			d.clamp(g)
+			d.vp.clamp(g)
 			return true, true
 		}
 		if in {
-			changed := !d.mm.on || d.hover != -1 || d.gutterHover
-			d.mm.on, d.hover, d.gutterHover = true, -1, false
+			changed := !mm.on || d.hover != -1 || d.fold.hover
+			mm.on, d.hover, d.fold.hover = true, -1, false
 			return changed, true
 		}
-		d.mm.on = false
+		mm.on = false
 	case wui.InputPointerUp:
-		if d.mm.drag {
-			d.mm.drag = false
+		if mm.drag {
+			mm.drag = false
 			return true, true
 		}
 	}

@@ -51,7 +51,7 @@ type blameGeom struct {
 // edBlameGeom 是 ged 编辑器的：LineTop 已经减了滚动。
 func edBlameGeom(d *docs.Doc) blameGeom {
 	g := viewOf(d).ed
-	return blameGeom{top: g.LineTop, scroll: func() float32 { return g.ScrollY }}
+	return blameGeom{top: g.Viewport().LineTop, scroll: func() float32 { return g.ScrollY }}
 }
 
 // blameColumnHistActs 是 blameColumn 要历史模块做的事（app.HistMod 满足它）。

@@ -535,7 +535,7 @@ func TestScreenshotHunksHistory(t *testing.T) {
 		return d != nil && !uitest.Loading(d) && uitest.HistLoaded(app.HistOf(r))
 	})
 	focusNewSide(t, tt, diffDoc(a, ""))
-	viewOf(diffDoc(a, "")).diff.GoToHunk(0)
+	viewOf(diffDoc(a, "")).diff.HunkNav().GoTo(0)
 	tt.Frame()
 	mustText(t, tt, "暂存这一块")
 	writeShot(t, tt, dir, "hunks.png")

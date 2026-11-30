@@ -186,13 +186,7 @@ func (d *editLayer) stepSel(redo bool, clamp func(pos) pos) {
 func (d *editLayer) eachCursor(s *Style, f func(i int)) {
 	all, prim := d.cursors()
 	edits := 0
-	if s.Buf != nil && s.Buf.Version() != d.ver {
-		d.undoGroups, d.redoGroups = nil, nil
-	}
-	n0, last0 := len(d.undoGroups), 0
-	if n0 > 0 {
-		last0 = d.undoGroups[n0-1]
-	}
+	mark := d.hist.mark(s.Buf)
 	run := func() {
 		d.inMulti = len(all) > 1
 		defer func() { d.inMulti, d.recOn = false, false }()
@@ -220,14 +214,8 @@ func (d *editLayer) eachCursor(s *Style, f func(i int)) {
 	} else {
 		run()
 	}
-	if len(all) > 1 && edits > 1 && len(d.undoGroups) >= n0 { // 几次 Edit 在一个 Transact 里：撤销时是一步
-		merged := n0 > 0 && d.undoGroups[n0-1] != last0
-		d.undoGroups = d.undoGroups[:n0]
-		if merged {
-			d.undoGroups[n0-1] = last0 + 1
-		} else {
-			d.undoGroups = append(d.undoGroups, 1)
-		}
+	if len(all) > 1 && edits > 1 { // 几次 Edit 在一个 Transact 里：撤销时是一步
+		d.hist.squash(mark)
 	}
 	d.setCursors(all, prim)
 }
@@ -331,7 +319,7 @@ func (d *Diff) eachBlock(cmd editor.Command, g geom, s *Style) bool {
 		}
 	}
 	if s.Buf != nil {
-		d.groupEdits(s, func() { s.Buf.Transact(run) })
+		d.hist.group(s.Buf, func() { s.Buf.Transact(run) })
 	} else {
 		run()
 	}
@@ -348,18 +336,6 @@ func (d *Diff) eachBlock(cmd editor.Command, g geom, s *Style) bool {
 	}
 	d.setCursors(keep, np)
 	return ok
-}
-
-// groupEdits 让 f 里的几次 Edit（一个 Transact）在 undoGroups 里算一步。
-func (d *editLayer) groupEdits(s *Style, f func()) {
-	if s.Buf.Version() != d.ver {
-		d.undoGroups, d.redoGroups = nil, nil
-	}
-	n0 := len(d.undoGroups)
-	f()
-	if len(d.undoGroups) > n0+1 {
-		d.undoGroups = append(d.undoGroups[:n0], 1)
-	}
 }
 
 // spanLines 是一个选择占的几行（选到下一行行头的那一行不算）。
@@ -907,9 +883,9 @@ func (d *Diff) plainCommand(cmd editor.Command, g geom, s *Style) bool {
 		if t == "" || strings.Contains(t, "\n") {
 			return true
 		}
-		d.Find.Text, d.findQ = t, "\x00"
+		d.Find.Text, d.search.q = t, "\x00"
 	case editor.FindInSelection:
-		d.toggleFindScope()
+		d.search.toggleScope()
 	case editor.NextHunk, editor.PreviousHunk:
 		l, ok := nextChange(s.Changes, d.sel.b.line, map[bool]int{true: 1, false: -1}[cmd == editor.NextHunk])
 		if !ok {

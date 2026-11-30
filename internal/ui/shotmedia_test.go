@@ -264,7 +264,7 @@ func TestScreenshotMedia(t *testing.T) {
 	a.Win().RequestFocus(app.FocusEditor)
 	tt.Frame()
 	tt.Frame()
-	viewOf(d).ed.ScrollToLine(60)
+	viewOf(d).ed.Viewport().ScrollToLine(60)
 	tt.Frame()
 	d.GoTo(text.Pos{Line: 60, Col: 2})
 	tt.Frame()
