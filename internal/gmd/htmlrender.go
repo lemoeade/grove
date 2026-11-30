@@ -964,7 +964,8 @@ func paintBorders(p *ui.Painter, r ui.Rect, w [4]float32, c [4]ui.Color) {
 
 // marker 画列表项前面的记号：放在项的左边外面（ul / ol 的左内边距里）。
 func (r *hctx) marker(h *hnode) {
-	t := strings.ToLower(h.get("list-style-type"))
+	raw := strings.TrimSpace(h.get("list-style-type"))
+	t := strings.ToLower(raw)
 	if t == "" {
 		t = "disc"
 	}
@@ -1002,8 +1003,8 @@ func (r *hctx) marker(h *hnode) {
 	case "upper-roman":
 		m = roman(n) + "."
 	default:
-		if len(t) >= 2 && (t[0] == '"' || t[0] == '\'') {
-			m = unescapeCSS(t[1 : len(t)-1])
+		if len(raw) >= 2 && (raw[0] == '"' || raw[0] == '\'') {
+			m = unescapeCSS(raw[1 : len(raw)-1]) // 字符串照原样，不跟着关键字小写
 		} else {
 			m = "•"
 		}

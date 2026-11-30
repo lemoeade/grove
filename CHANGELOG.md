@@ -194,6 +194,8 @@ What changed in each version, newest first.
 - In the Markdown preview's HTML blocks, `overflow: hidden` (or `auto` / `scroll`) keeps the first child's top margin
   inside the box, as in browsers, and `overflow-y: hidden` or `overflow-x: clip` clips what sticks out; before, only
   `overflow-x: hidden` had any effect.
+- A list marker given as a string in an HTML block (`list-style-type: "Step "`) keeps its capitals; before, it was
+  shown in lower case.
 
 ## v0.3.0 — 2026-11-23
 
