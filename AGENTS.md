@@ -17,6 +17,8 @@ Language conventions:
 Docs:
 
 - [README.md](README.md) / [README.zh-CN.md](README.zh-CN.md): user-facing overview (English / Chinese)
+- [docs/product.md](docs/product.md): product scope (core jobs, non-goals, how to decide on a feature); read it before
+  adding a feature
 - [docs/architecture.md](docs/architecture.md): architecture overview (layers, packages, conventions); per-subsystem
   details are in [docs/architecture/](docs/architecture/)
 - [docs/testing.md](docs/testing.md): how testing is split up and how to measure

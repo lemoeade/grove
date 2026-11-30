@@ -3,6 +3,8 @@
 Development conventions and common commands are in [AGENTS.md](../AGENTS.md) at the repo root. The docs here go into
 specifics:
 
+- [product.md](product.md): product scope — who Grove is for, its core jobs, what it deliberately doesn't do, and
+  how to decide whether a feature belongs
 - [architecture.md](architecture.md): architecture overview — layers and dependencies, what each package does, threads
   and state, development conventions
   - [architecture/](architecture/): details per subsystem (App and commands, state files, Git, staging, file tree,
