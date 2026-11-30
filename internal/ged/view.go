@@ -201,28 +201,27 @@ type diffLayer struct {
 type viewCore struct {
 	wrap wrapState // 自动换行（wrap.go）
 	dwellState
-	style       *Style // 上一次 View 的样子（估折几行、外面问位置时用）
-	key         any
-	guide       guides   // 这一帧的缩进参考线
-	stuck       [2][]int // 这一帧两边吸在顶上的行（sticky.go）
-	stickyHover stickyHit
-	cache       layoutCache // 排好的行（layout.go）
-	vp          Viewport    // 滚到哪、滚轮滑着、拖滚动条（viewport.go）
-	ScrollY     float32
-	scrollX     [2]float32
-	w, h        float32  // 上一帧的大小（本地坐标），输入按它换算
-	box         wui.Rect // 上一帧画在哪（画的坐标）
-	lh          float32
-	hover       int // 指针在第几行（rows 的下标），-1 不在
-	hoverZ      int // 指针在折叠条的哪个箭头上（foldZone）
-	onBar       bool
-	mm          mmState    // 小地图（minimap.go）
-	barBox      wui.Rect   // 改动上那排按钮在哪（本地坐标；大小是上一帧量的）：按在上面的归按钮
-	split       float32    // 并排时左边占多宽（0 到 1，0 是一半）：拖中间那道线改，双击还原
-	splitting   bool       // 正按着拖中间那道线
-	onSplit     bool       // 指针在中间那道线上
-	gutter      bool       // 指针在行号上（能选行时）
-	textLeft    [2]float32 // 两边正文从哪开始（画的坐标，上一帧的），给测试用
+	style     *Style // 上一次 View 的样子（估折几行、外面问位置时用）
+	key       any
+	guide     guides      // 这一帧的缩进参考线
+	sticky    sticky      // 粘性滚动（sticky.go）
+	cache     layoutCache // 排好的行（layout.go）
+	vp        Viewport    // 滚到哪、滚轮滑着、拖滚动条（viewport.go）
+	ScrollY   float32
+	scrollX   [2]float32
+	w, h      float32  // 上一帧的大小（本地坐标），输入按它换算
+	box       wui.Rect // 上一帧画在哪（画的坐标）
+	lh        float32
+	hover     int // 指针在第几行（rows 的下标），-1 不在
+	hoverZ    int // 指针在折叠条的哪个箭头上（foldZone）
+	onBar     bool
+	mm        minimap    // 小地图（minimap.go）
+	barBox    wui.Rect   // 改动上那排按钮在哪（本地坐标；大小是上一帧量的）：按在上面的归按钮
+	split     float32    // 并排时左边占多宽（0 到 1，0 是一半）：拖中间那道线改，双击还原
+	splitting bool       // 正按着拖中间那道线
+	onSplit   bool       // 指针在中间那道线上
+	gutter    bool       // 指针在行号上（能选行时）
+	textLeft  [2]float32 // 两边正文从哪开始（画的坐标，上一帧的），给测试用
 	// 右键菜单（menu.go）
 	spot     Spot // 上一次右键按在哪
 	menuHeld bool // 右键按着（按着拖、松开也给 Style.Menu）
@@ -324,7 +323,7 @@ type lineLayout struct {
 func NewDiff() *Diff {
 	d := &Diff{}
 	d.open, d.hover, d.cur, d.vp.want, d.side, d.anchor, d.goalX, d.wrap.wrapAt, d.search.cur = map[int]Reveal{}, -1, -1, -1, 1, -1, -1, -1, -1
-	d.wrap.d, d.cache.d, d.vp.d, d.fold.d, d.hist.d, d.search.d, d.occ.d = d, d, d, d, d, d, d
+	d.wrap.d, d.cache.d, d.vp.d, d.fold.d, d.hist.d, d.search.d, d.occ.d, d.mm.d, d.sticky.d, d.guide.d = d, d, d, d, d, d, d, d, d, d
 	return d
 }
 
@@ -1107,7 +1106,7 @@ func (d *Diff) input(ev wui.InputEvent, s *Style) bool {
 	if took, handled := d.splitInput(ev, g, inBar); handled {
 		return took
 	}
-	if took, handled := d.minimapInput(ev, g); handled {
+	if took, handled := d.mm.input(ev, g); handled {
 		return took
 	}
 	if ev.Kind != wui.InputScroll && !d.vp.drag && (d.barBox.W > 0 && d.barBox.Contains(ev.X, ev.Y) ||
@@ -1115,7 +1114,7 @@ func (d *Diff) input(ev wui.InputEvent, s *Style) bool {
 		return false // 在改动上那排按钮上：归按钮，指针下的那处改动不变
 	}
 	if !d.vp.drag && !d.selecting && !d.picking {
-		if took, handled := d.stickyInput(ev, g); handled {
+		if took, handled := d.sticky.input(ev, g); handled {
 			return took
 		} else if took {
 			return true
@@ -1550,8 +1549,8 @@ func (d *Diff) paint(p *wui.Painter, r wui.Rect, g geom, s *Style) {
 		at, m, ok := d.matchBracket(1, d.sel.b)
 		d.brk, d.brkOK = [2]pos{at, m}, ok
 	}
-	d.prepGuides(s)
-	d.prepSticky(g, s)
+	d.guide.prep(s)
+	d.sticky.prep(g, s)
 	d.lsel = lineSel{}
 	if s.canPick() {
 		side, a, b, ok := s.Lines()
@@ -1598,8 +1597,8 @@ func (d *Diff) paint(p *wui.Painter, r wui.Rect, g geom, s *Style) {
 			d.paintCell(p, r, g, s, side, row, w[side], y, h)
 		}
 	}
-	d.paintSticky(p, r, g, s)
-	d.paintMinimap(p, r, g, s)
+	d.sticky.paint(p, r, g, s)
+	d.mm.paint(p, r, g, s)
 	if !d.unified { // 中间的线
 		p.Fill(wui.Rect{X: r.X + g.paneW[0], Y: r.Y, W: 1, H: r.H}, s.Divider, 0)
 	}
@@ -1684,7 +1683,7 @@ func (d *Diff) paintCell(p *wui.Painter, r wui.Rect, g geom, s *Style, side int,
 	vy := l.rowY(y, g.lh) // 排出来的 y 在第几个折出来的行：那一行的顶
 	sx := tx - d.scrollX[side]
 	p.Clip(clip, 0, func() {
-		d.paintGuides(p, side, line, sx, y, h, g, s)
+		d.guide.paint(p, side, line, sx, y, h, g, s)
 		for _, w := range words {
 			a, b := min(w.Start, len(l.u16)-1), min(w.End, len(l.u16)-1)
 			if b <= a {

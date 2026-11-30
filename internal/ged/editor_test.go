@@ -197,7 +197,7 @@ func TestMinimap(t *testing.T) {
 	}
 	d.style, d.w, d.h, d.lh = s, 800, 600, g.lh
 
-	runs := d.mmRuns(0, s)
+	runs := d.mm.runs(0, s)
 	if len(runs) < 2 || runs[0].c0 != 4 { // Tab 展开成 4 格，后面有不同颜色的词
 		t.Fatalf("第 1 行的条：%+v", runs)
 	}
@@ -213,7 +213,7 @@ func TestMinimap(t *testing.T) {
 	if !d.mm.drag || d.ScrollY <= 0 {
 		t.Fatalf("按下后 drag=%v ScrollY=%v", d.mm.drag, d.ScrollY)
 	}
-	top, h := d.mmSlider(g)
+	top, h := d.mm.slider(g)
 	if y < top || y > top+h {
 		t.Fatalf("按下的点 %v 不在滑块 [%v, %v] 里", y, top, top+h)
 	}
@@ -231,7 +231,7 @@ func TestMinimap(t *testing.T) {
 	if d.ScrollY < most-1 {
 		t.Fatalf("拖到底没滚到底：%v（应 %v）", d.ScrollY, most)
 	}
-	if sc, total := d.mmScroll(g), g.content*mmLH/g.lh; sc < total-g.h-1 {
+	if sc, total := d.mm.scroll(g), g.content*mmLH/g.lh; sc < total-g.h-1 {
 		t.Fatalf("编辑器到底了小地图没到底：%v（应 %v）", sc, total-g.h)
 	}
 	if !d.sel.empty() {

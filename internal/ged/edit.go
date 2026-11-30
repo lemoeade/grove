@@ -369,7 +369,7 @@ func (d *Diff) revealCaret(g geom, s *Style) {
 		d.ScrollY = y + g.lh + margin - g.h
 	}
 	for range stickyMax + 1 {
-		stuck := float32(len(d.stickyRows(1, g, s))) * g.lh
+		stuck := float32(len(d.sticky.want(1, g, s))) * g.lh
 		if y-margin >= d.ScrollY+stuck {
 			break
 		}
