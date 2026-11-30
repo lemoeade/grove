@@ -196,6 +196,9 @@ What changed in each version, newest first.
   `overflow-x: hidden` had any effect.
 - A list marker given as a string in an HTML block (`list-style-type: "Step "`) keeps its capitals; before, it was
   shown in lower case.
+- Lettered lists in HTML blocks (`list-style-type: lower-alpha` / `upper-alpha`) go on from z to aa, ab… as in
+  browsers, and items numbered 0 or below fall back to plain numbers; before, the letters started over at a after z,
+  and item 0 showed a backtick.
 
 ## v0.3.0 — 2026-11-23
 

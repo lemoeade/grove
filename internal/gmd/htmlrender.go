@@ -2,6 +2,7 @@ package gmd
 
 import (
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -995,9 +996,9 @@ func (r *hctx) marker(h *hnode) {
 	case "decimal":
 		m = itoa(n) + "."
 	case "lower-alpha", "lower-latin":
-		m = string(rune('a'+(n-1)%26)) + "."
+		m = alpha(n, 'a') + "."
 	case "upper-alpha", "upper-latin":
-		m = string(rune('A'+(n-1)%26)) + "."
+		m = alpha(n, 'A') + "."
 	case "lower-roman":
 		m = strings.ToLower(roman(n)) + "."
 	case "upper-roman":
@@ -1012,6 +1013,21 @@ func (r *hctx) marker(h *hnode) {
 	fs := r.fontSize(h.st)
 	w := fs * 1.6
 	ui.Text(r.c, m).Absolute().Left(-w).Top(0).Width(w - fs*0.4).TextAlign(ui.End).Unselectable().FontFeatures("tnum")
+}
+
+// alpha 是字母编号（CSS 的 lower-alpha / upper-alpha）：a…z，过了 z 是 aa、ab……；0 和负数没有字母，照十进制。
+func alpha(n int, first byte) string {
+	if n <= 0 {
+		return itoa(n)
+	}
+	var b []byte
+	for n > 0 {
+		n--
+		b = append(b, first+byte(n%26))
+		n /= 26
+	}
+	slices.Reverse(b)
+	return string(b)
 }
 
 func roman(n int) string {
