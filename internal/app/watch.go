@@ -243,7 +243,7 @@ func (rm ReposMod) refreshSaved(d *docs.Doc) {
 		rm.search().SearchFilesChanged(r, []string{d.Rel}, false)
 		rm.lsp().symFilesChanged(r, []string{d.Rel}, false)
 	}
-	rm.probs().lintSaved(d) // 保存时检查：开着才跑
+	rm.probs().LintSaved(d) // 保存时检查：开着才跑
 	rm.lsp().lspSaved(d)    // 交给语言服务器的：发 didSave
 }
 

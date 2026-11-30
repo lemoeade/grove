@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lemoeade/grove/internal/app/problems"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/langserver"
@@ -23,9 +24,9 @@ import (
 )
 
 // probsFrom 是服务器 name 报的问题。
-func probsFrom(a *App, name string) []Problem {
+func probsFrom(a *App, name string) []problems.Problem {
 	list, _, _ := a.Probs().ProblemList()
-	var out []Problem
+	var out []problems.Problem
 	for _, q := range list {
 		if q.Source == name {
 			out = append(out, q)

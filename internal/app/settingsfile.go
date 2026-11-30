@@ -16,6 +16,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/docs"
+	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/version"
 	"github.com/lemoeade/grove/internal/workspace"
@@ -207,7 +208,7 @@ func (ps PrefsMod) ExportSettings(parent *mygo.Window) {
 				ps.a.Fail(i18n.T("没能导出设置"), err)
 				return
 			}
-			ps.a.Ws.Toast = i18n.Tf("已导出到 %s", tildePath(path))
+			ps.a.Ws.Toast = i18n.Tf("已导出到 %s", files.Tilde(path))
 		}
 	})
 }

@@ -327,13 +327,15 @@ Details are in [docs/architecture.md](docs/architecture.md) (overview and packag
 
 - `cmd/workbench`: entry point, opens windows; the very first line forks off the termd background process
 - `internal/app`: state machine and command registry (`commands.go`); one `App` per window, `app.Windows`
-  (`windows.go`) is the registry of open windows, and the windows share one `workspace.Store` (state.json)
+  (`windows.go`) is the registry of open windows, and the windows share one `workspace.Store` (state.json);
+  `internal/app/problems` is the problems module as its own package (it imports neither `app` nor `ui` and reaches the
+  window through `problems.Host`, implemented in `app/probhost.go`)
 - `internal/ui`: pure UI. UI functions only read state and change it through `a.Exec(command id)` or `App` methods;
   background goroutines get back to the main thread only via `a.W.Update`
 - Logic that doesn't touch the UI: `internal/git`, `files`, `docs`, `search`, `globs`, `fuzzy`, `watch`, `workspace`,
   `graph`, `linediff` (line diff), `outline`, `highlight`, `history` (local history), `termd` (terminal background process), `askpass`, `tasks`,
   `snippets`, `render` (Mermaid and math), the leaf packages `core` (async primitives: `core.Go` / `Do` / `Spawn` /
-  `Latest`; no bare `go` in `app`), `textenc` (encoding detection), `text` (the text model over mygo's editor data types: its own `Buffer` / `Snapshot`, value types and aliases; the one seam to mygo's editor) and `langserver` (language server catalog). Logic
+  `Latest`; no bare `go` in `app`), `textenc` (encoding detection), `shellrun` (running a formatter / linter command through the login shell), `text` (the text model over mygo's editor data types: its own `Buffer` / `Snapshot`, value types and aliases; the one seam to mygo's editor) and `langserver` (language server catalog). Logic
   packages may depend on the `i18n` leaf, never on `app` / `ui`
 - `internal/ged`: Grove's own editor widgets (diffs: side by side, unified, edit in place; and the single-pane editor
   that every text tab uses). It only uses

@@ -13,6 +13,7 @@ import (
 
 	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/docs"
+	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/history"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/lsp"
@@ -174,7 +175,7 @@ func (lm LSPMod) shownPath(abs string) string {
 	if r, rel := lm.a.Ws.repoOfPath(filepath.Clean(abs)); r != nil {
 		return r.Name + "/" + rel
 	}
-	return tildePath(abs)
+	return files.Tilde(abs)
 }
 
 // planFile 核对一个文件（见 planEdit）；没有改动时返回 nil, nil。

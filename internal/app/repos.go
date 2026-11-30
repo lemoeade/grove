@@ -93,7 +93,7 @@ func (rm ReposMod) removeRepo(r *Repo) {
 	r.Unwatch()
 	rm.a.Ws.Repos = slices.Delete(rm.a.Ws.Repos, i, i+1)
 	rm.tree().dropUndo(r)
-	rm.probs().dropProblems(r.Root)
+	rm.probs().DropProblems(r.Root)
 	rm.lsp().lspDropRoot(r.Root)
 	rm.tree().clearChosen()
 	rm.git().clearChosen()
@@ -361,10 +361,10 @@ type reposOpsDeps interface {
 
 func (rm ReposMod) ops() reposOpsDeps { return rm.a.Ops() }
 
-// reposProbDeps 是仓库模块用的问题模块方法。
+// reposProbDeps 是仓库模块用的问题模块（子包 problems）方法。
 type reposProbDeps interface {
-	dropProblems(root string)
-	lintSaved(d *docs.Doc)
+	DropProblems(root string)
+	LintSaved(d *docs.Doc)
 }
 
 func (rm ReposMod) probs() reposProbDeps { return rm.a.Probs() }

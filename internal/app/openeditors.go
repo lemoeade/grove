@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"github.com/lemoeade/grove/internal/docs"
+	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/workspace"
@@ -72,7 +73,7 @@ func (em EdMod) OpenEditorDetail(d *docs.Doc) string {
 		if d.Abs == "" {
 			return ""
 		}
-		return tildePath(filepath.Dir(d.Abs))
+		return files.Tilde(filepath.Dir(d.Abs))
 	}
 	s := ""
 	if r := em.RepoOf(d); r != nil {

@@ -80,7 +80,6 @@ and/or in an attachment on each `Repo`, and only the module's own files touch it
 | lspclient | `LSP()` `LSPMod` | `lsp*.go`, `hover.go`, `definition.go`, `references.go`, `symindex.go`, `wordcomplete.go`, `snippets.go`, `format.go` | `lspState` (`Workspace.lsps`: registered documents, hover cache, workspace symbol index, completion words, snippets) |
 | search | `Search()` `SearchMod` | `search.go`, `searchdoc.go`, `searchfollow.go`, `replace.go`, `replacepreview.go`, `replaceundo.go`, `searchcommands.go` | `SearchState` (`Workspace.Search`) |
 | history | `Hist()` `HistMod` | `history.go`, `histfilter.go`, `histquery.go`, `histref.go`, `localhist.go`, `compare.go`, `blame.go`, `histcommands.go` | `HistPanel` (`Workspace.Hist`), `History` (`HistOf(r)`) |
-| problems | `Probs()` `ProbMod` | `lint.go`, `diagprobs.go`, `probcommands.go` | `Problems` (`Workspace.Probs`) |
 | palette | `Palette()` `PaletteMod` | `palette.go`, `palettesym.go`, `palettecommands.go` | `PaletteState` (`Workspace.Palette`, including the outline cache `olCache`) |
 | filetree | `Tree()` `TreeMod` | `tree.go`, `treeclip.go`, `treediff.go`, `treedrag.go`, `treecommands.go`, `chosen.go`, `dirtip.go`, `emptylazy.go`, `exclude.go`, `filecompare.go`, `fileops.go`, `fileundo.go` | `TreeState` (`Workspace.Tree`), `RepoTree` (`TreeOf(r)`) |
 | gitpanel | `Git()` `GitMod` | `changes.go`, `gitchosen.go`, `untracked.go`, `wtstate.go`, `stash.go`, `commit.go`, `gitcommands.go` | `GitPanel` (`Workspace.Git`), `RepoPanel` (`PanelOf(r)`) |
@@ -147,9 +146,10 @@ workspace state are methods on `Workspace` (`Current`, `WsName`, `AnyLoading`, `
   references to a module's state fields from other `app` files (tests don't count); `modules/foreign-state-calls` counts
   method calls and field accesses on any type declared in another module's files. Both are 0 and ratcheted.
   Value types several modules share live in core files instead of in one module: `PaletteItem` / `PaletteKind`
-  (`paletteitem.go`, built by the language features and search, shown by the palette), `toolRun` / `runTool`
-  (`toolrun.go`, used by formatters and linters). Package-level functions are not counted: calling another module's free
-  function (`dedupeLSP`, `normMsg`) is still invisible to the module metrics.
+  (`paletteitem.go`, built by the language features and search, shown by the palette); helpers that need nothing from
+  `App` move out to a package (`internal/shellrun`: running a formatter or linter command through the login shell and
+  quoting for it; `files.Tilde`). Package-level functions are not counted: calling another module's free function is
+  still invisible to the module metrics.
 - **Per-document state** of a module is an attachment on the document rather than a `Doc` field (`docs.ExtKey[T]`):
   `BlameOf`, `FormatOf`, `lintOf`, `SnippetsOf` and `PopupsOf` (completion list and Hover / Signature Help tip).
 - **Per-repository state** of a module is likewise an attachment on the `Repo` (`repo.ExtKey[T]`, `repo.Ext` creates it on
@@ -168,6 +168,33 @@ workspace state are methods on `Workspace` (`Current`, `WsName`, `AnyLoading`, `
 A new module adds its entry to `AppModules` (name, facade type, files, state types), declares its facade type and accessor in
 its first file, and puts its methods on the facade; ui tests read module state through `uitest` accessors (`TermTabs`, `TreeSel`,
 `Docs`, ...), not fields.
+
+#### Modules as subpackages: `internal/app/problems`
+
+The problems module (check commands and language-server diagnostics, the Problems panel's state) is a real Go package
+under `app` rather than a file group inside it. It was the one to move first because its edges were the narrowest of all
+modules: it called 2 other modules (7 methods: the editors' `AllDocs` / `OpenAt` / `OpenPath` / `jumpIn`, the language
+client's `liveExtras` / `shell`), 2 modules called it (6 methods), and its code touched the composition core in 24 places.
+The next candidates were much wider: `window` is called by 13 modules (34 methods, its `Dialog` type names other modules'
+types) and `markdown` calls 6.
+
+- `problems` imports neither `app` nor `ui` (`inversions` counts `internal/app/problems` → `internal/app` /
+  `internal/ui`). Everything it needs from the window comes through one interface, `problems.Host`, made of four small
+  groups by purpose: `Editors` (open tabs, opening at a line), `Servers` (servers attached to a document, the login shell),
+  `Space` (`ProblemState()`, repositories, settings, toast, whether the bottom bar shows the Problems tab) and `Runner`
+  (background `Scope`, `LintTimeout`, `Log`).
+- `probhost.go` (a core file in `app`) implements it with `probHost{a}` and hands out the facade:
+  `func (a *App) Probs() problems.Mod`. Like any facade, `problems.Mod` holds only the host, and `ProblemState()` reads
+  `a.Ws.Probs` on every call, so it follows a workspace switch. The state type is `problems.State` on `Workspace.Probs`;
+  the per-document attachment keeps its name (`app.lint`).
+- What other modules and ui call is exported (`LintSaved`, `DropProblems`, `LSPReplace`, `LSPAnchor`, `LSPDrop`,
+  `LSPDropCoveredLint`, `FromLSP`, `LangName`, the panel's `Sel` / `SelRef()` …); the rest stays unexported, which the
+  compiler now enforces instead of the module metrics. The commands (`probcommands.go`) stay in `app`, because commands
+  are built by the core. `app` tests set up problems through `Mod.SetLint` / `LintSet`, not the unexported sets.
+- To move another module the same way: list what its code calls on `App`, `Window`, `Workspace` and other facades (that
+  becomes the host interface, split into groups of at most 8), move shared helpers that need nothing from `App` into a
+  package of their own first (`shellrun`, `files.Tilde` came out of this move), keep its commands and the host in core
+  files, and add the package to the inversion edges in `internal/arch/metrics.go`.
 
 ### Frame phases
 

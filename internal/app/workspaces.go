@@ -11,6 +11,7 @@ import (
 
 	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/docs"
+	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/search"
@@ -72,25 +73,10 @@ func wsName(p string) string { return strings.TrimSuffix(filepath.Base(p), ".cod
 
 // WsLabel 是菜单里最近工作区的一项：名字，后面是它所在的目录（~ 开头）。
 func WsLabel(p string) string {
-	return wsName(p) + "  —  " + tildePath(filepath.Dir(p))
+	return wsName(p) + "  —  " + files.Tilde(filepath.Dir(p))
 }
 
-// tildePath 是给人看的路径：家目录开头的写成 ~/…，家目录本身写成 ~。untilde 反过来。
-func tildePath(p string) string {
-	home, err := os.UserHomeDir()
-	if err != nil || home == "" {
-		return p
-	}
-	if p == home {
-		return "~"
-	}
-	if strings.HasPrefix(p, home+string(filepath.Separator)) {
-		return "~" + p[len(home):]
-	}
-	return p
-}
-
-// untilde 把开头的 ~（~ 或 ~/…）换成家目录；别的路径、取不到家目录时原样返回。
+// untilde 把开头的 ~（~ 或 ~/…）换成家目录（files.Tilde 反过来）；别的路径、取不到家目录时原样返回。
 func untilde(p string) string {
 	if p == "~" || strings.HasPrefix(p, "~/") {
 		if home, err := os.UserHomeDir(); err == nil {

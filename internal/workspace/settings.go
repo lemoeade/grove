@@ -85,7 +85,7 @@ type Settings struct {
 	FormatOnSave bool              `json:"formatOnSave,omitempty"` // 保存时先跑外部格式化命令，默认关
 	Formatters   map[string]string `json:"formatters,omitempty"`   // 每种语言（editor.Language.Name）的格式化命令：没有或 "" 是内置默认，"-" 是不格式化
 
-	// 检查（app/lint.go）
+	// 检查（app/problems）
 	LintOnSave bool              `json:"lintOnSave,omitempty"` // 保存后跑外部检查命令，问题标进编辑器、列进问题面板，默认关
 	Linters    map[string]string `json:"linters,omitempty"`    // 每种语言的检查命令：没有或 "" 是内置默认，"-" 是不检查
 

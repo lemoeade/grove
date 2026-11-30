@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"github.com/lemoeade/grove/internal/shellrun"
 	"github.com/lemoeade/grove/internal/text"
 	"math"
 	"slices"
@@ -12,6 +13,7 @@ import (
 	wui "github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/app"
+	"github.com/lemoeade/grove/internal/app/problems"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/fonts"
 	"github.com/lemoeade/grove/internal/git"
@@ -848,7 +850,7 @@ func (sf *settingsForm) termProfilesField(c *wui.Context, s *workspace.Settings,
 		for i, p := range s.TermProfiles {
 			args := make([]string, len(p.Args))
 			for j, a := range p.Args {
-				args[j] = app.ShellQuote(a)
+				args[j] = shellrun.Quote(a)
 			}
 			(*edit)[i] = profileEdit{strings.Join(args, " "), strings.Join(p.Env, "\n")}
 		}
@@ -942,7 +944,7 @@ func formatterTable(extraFormatterLangs func() []string, s *workspace.Settings) 
 
 // linterTable 是检查表。
 func linterTable(extraLinterLangs func() []string, s *workspace.Settings) toolTable {
-	return toolTable{s.Linters, s.SetLinter, s.RemoveLinter, app.DefaultLinters, app.LinterLangs, extraLinterLangs(),
+	return toolTable{s.Linters, s.SetLinter, s.RemoveLinter, problems.DefaultLinters, problems.LinterLangs, extraLinterLangs(),
 		func(l string) string { return i18n.Tf("%s 的检查命令", l) }, i18n.T("输出 路径:行:列: 信息 的命令"),
 		func(l string) string { return i18n.Tf("从检查表里拿掉 %s", l) }}
 }

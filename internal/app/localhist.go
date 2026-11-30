@@ -16,6 +16,7 @@ import (
 	"github.com/lemoeade/grove/internal/textenc"
 
 	"github.com/lemoeade/grove/internal/docs"
+	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/fuzzy"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/history"
@@ -438,7 +439,7 @@ func (hm HistMod) deletedItems(q string) ([]PaletteItem, string) {
 	pat := fuzzy.New(q)
 	var items []PaletteItem
 	for _, x := range s.Deleted() {
-		text := tildePath(x.Path)
+		text := files.Tilde(x.Path)
 		name := strings.LastIndexByte(text, filepath.Separator) + 1
 		if _, hits, ok := pat.Match(text, name); ok {
 			last, _ := x.Latest()

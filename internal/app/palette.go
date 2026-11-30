@@ -13,6 +13,7 @@ import (
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/outline"
+	"github.com/lemoeade/grove/internal/shellrun"
 	"github.com/lemoeade/grove/internal/snippets"
 	"github.com/lemoeade/grove/internal/tasks"
 )
@@ -557,7 +558,7 @@ func (pa PaletteMod) profileItems(q string) ([]PaletteItem, string) {
 		if _, hits, ok := pat.Match(text, 0); ok {
 			quoted := make([]string, len(cmd))
 			for i, w := range cmd {
-				quoted[i] = ShellQuote(w)
+				quoted[i] = shellrun.Quote(w)
 			}
 			items = append(items, PaletteItem{Kind: ItemProfile, Text: text, Hits: hits, Detail: strings.Join(quoted, " "), args: name})
 		}

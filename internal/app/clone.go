@@ -15,6 +15,7 @@ import (
 	"github.com/egoist/mygo"
 
 	"github.com/lemoeade/grove/internal/core"
+	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
 )
@@ -115,7 +116,7 @@ func CloneProgress(s string) (text string, pct int, ok bool) {
 
 // OpenClone 打开克隆对话框：剪贴板里像 git 地址就预填，放到上次克隆的目录，没有就第一个仓库的父目录、再没有就家目录。
 func (om OpsMod) OpenClone() {
-	d := &CloneDialog{Parent: tildePath(om.cloneParent())}
+	d := &CloneDialog{Parent: files.Tilde(om.cloneParent())}
 	if s := strings.TrimSpace(om.a.W.Proc.ReadClipboard()); LooksGitURL(s) {
 		d.URL, d.Prefilled = s, true
 	}
@@ -161,7 +162,7 @@ func (om OpsMod) ChooseCloneParent() {
 			return
 		}
 		if om.win().Shown(d) {
-			d.Parent = tildePath(paths[0])
+			d.Parent = files.Tilde(paths[0])
 		}
 	})
 }
@@ -189,7 +190,7 @@ func (d *CloneDialog) Dest() string {
 // DestLabel 是说明行里的"克隆到 …"（家目录写成 ~）；Command 是会跑的命令。
 func (d *CloneDialog) DestLabel() string {
 	if p := d.Dest(); p != "" {
-		return tildePath(p)
+		return files.Tilde(p)
 	}
 	return ""
 }

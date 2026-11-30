@@ -32,7 +32,6 @@ var AppModules = []AppModule{
 		"searchcommands.go"}, []string{"SearchState"}},
 	{"history", "HistMod", []string{"history.go", "histfilter.go", "histquery.go", "histref.go", "localhist.go", "compare.go", "blame.go", "histcommands.go"},
 		[]string{"HistPanel", "History"}},
-	{"problems", "ProbMod", []string{"lint.go", "diagprobs.go", "probcommands.go"}, []string{"Problems"}},
 	{"palette", "PaletteMod", []string{"palette.go", "palettesym.go", "palettecommands.go"}, []string{"PaletteState", "olCache"}},
 	{"filetree", "TreeMod", []string{"chosen.go", "dirtip.go", "emptylazy.go", "exclude.go", "filecompare.go", "fileops.go", "fileundo.go", "tree.go", "treeclip.go", "treediff.go", "treedrag.go", "treecommands.go"}, []string{"TreeState"}},
 	{"gitpanel", "GitMod", []string{"changes.go", "gitchosen.go", "untracked.go", "wtstate.go", "stash.go", "commit.go", "gitcommands.go"}, []string{"GitPanel", "RepoPanel"}},

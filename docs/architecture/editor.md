@@ -96,7 +96,7 @@ Both formatting and linting call external commands; there are no built-in tools.
 - Default commands are in `DefaultFormatters` (keyed by the `Name` of the buffer's `text.Language`); `Settings.Formatters` can override them, and `"-"` turns one off. `{file}` is replaced with the quoted absolute path.
 - `"lsp"` (`FormatLSP`) sends `textDocument/formatting` to the language's server instead of running a command (`app/lspformat.go`, see [lsp.md](lsp.md#formatting-with-lsp)). There is no fallback to a command: when the server is off, not ready, can't format or times out, nothing is formatted and the reason is shown; Format on save still saves.
 
-**Linting** (`app/lint.go`, UI in `ui/problems.go`): on save ("Lint on save" on the Formatting page of Settings, off by default) or manually with "Lint Current File".
+**Linting** (`app/problems/problems.go`, UI in `ui/problems.go`): on save ("Lint on save" on the Formatting page of Settings, off by default) or manually with "Lint Current File".
 
 - Default commands are in `DefaultLinters` (go vet, tsc, eslint, ruff, cargo check, shellcheck); `LinterOf` checks `Linters` in Settings first. There are two placeholders, `{file}` / `{dir}`, and `Process.LintTimeout` is 60 seconds.
 - Linters read the file on disk, so the buffer version is recorded at the moment of saving (`snapOf`).

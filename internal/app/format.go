@@ -11,6 +11,7 @@ import (
 	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/i18n"
+	"github.com/lemoeade/grove/internal/shellrun"
 )
 
 // 外部格式化：格式化文档（⇧⌥F、编辑器右键、命令面板）和保存时格式化（设置"格式化"页）都是把缓冲区的
@@ -20,7 +21,7 @@ import (
 // 不自带格式化器：命令都是外部的，没装就提示装上或在设置里改。设置里某种语言填 "lsp"（FormatLSP）时改问语言服务器
 // （lspFormat）：服务器没开、没就绪、不支持、超时都不格式化、说原因，不悄悄退回外部命令。
 
-// DefaultFormatters 是有内置默认命令的语言，key 是 editor.Language.Name；{file} 换成文件的绝对路径（ShellQuote 过）。
+// DefaultFormatters 是有内置默认命令的语言，key 是 editor.Language.Name；{file} 换成文件的绝对路径（shellrun.Quote 过）。
 var DefaultFormatters = map[string]string{
 	"Go":         "gofmt",
 	"Rust":       "rustfmt --edition 2021",
@@ -50,8 +51,8 @@ const (
 var FormatterLangs = []string{"Go", "Rust", "Python", "JavaScript", "TypeScript", "JSON", "CSS", "HTML", "Vue", "YAML", "Markdown",
 	"C", "C++", "Shell", "Swift", "Zig", "Lua"}
 
-// FormatOff 是设置里"这种语言不格式化"的写法。
-const FormatOff = "-"
+// FormatOff 是设置里"这种语言不格式化"的写法（检查命令也用它关掉）。
+const FormatOff = shellrun.Off
 
 // FormatLSP 是设置里"这种语言让语言服务器格式化"的写法（textDocument/formatting，不跑命令）。
 const FormatLSP = "lsp"
@@ -97,7 +98,7 @@ func (lm LSPMod) formatCommand(d *docs.Doc) (cmd, why string) {
 	if cmd = lm.FormatterOf(name); cmd == "" {
 		return "", i18n.Tf("没有 %s 的格式化命令（设置里加）", name)
 	}
-	return strings.ReplaceAll(cmd, "{file}", ShellQuote(d.Abs)), ""
+	return strings.ReplaceAll(cmd, "{file}", shellrun.Quote(d.Abs)), ""
 }
 
 // formatLang 是 d 的语言在格式化设置里的名字（没有语言的是“纯文本”）。
@@ -185,27 +186,27 @@ func (lm LSPMod) shell() string {
 // runFormatter 跑 cmd：text 进 stdin，stdout 是格式化好的文字（\r\n 换成 \n）。失败时 msg 是给人看的一句、
 // detail 是 stderr 全文（记进输出栏）。timeout 是调用方在主线程上读好的 FormatTimeout。
 func runFormatter(ctx context.Context, shell, dir, cmd, text string, timeout time.Duration) (out, msg, detail string) {
-	res := runTool(ctx, shell, dir, cmd, text, timeout)
-	detail = res.stderr
+	res := shellrun.Run(ctx, shell, dir, cmd, text, timeout)
+	detail = res.Stderr
 	first, _, _ := strings.Cut(detail, "\n")
 	switch {
-	case res.timeout:
+	case res.Timeout:
 		return "", i18n.Tf("格式化失败：%d 秒还没跑完", int(timeout/time.Second)), detail
-	case res.canceled:
+	case res.Canceled:
 		return "", i18n.T("格式化失败：取消了"), detail
-	case res.missing != "":
-		return "", i18n.Tf("没找到 %s：装上，或在设置里改命令", res.missing), detail
-	case res.err != nil:
-		return "", i18n.Tf("格式化失败：%s", res.err.Error()), res.err.Error()
-	case res.exit != 0:
+	case res.Missing != "":
+		return "", i18n.Tf("没找到 %s：装上，或在设置里改命令", res.Missing), detail
+	case res.Err != nil:
+		return "", i18n.Tf("格式化失败：%s", res.Err.Error()), res.Err.Error()
+	case res.Exit != 0:
 		if first == "" {
-			first = i18n.Tf("退出码 %d", res.exit)
+			first = i18n.Tf("退出码 %d", res.Exit)
 		}
 		return "", i18n.Tf("格式化失败：%s", first), detail
-	case res.stdout == "" && text != "": // 什么都没输出就当没跑成：不能把整个文件清空
+	case res.Stdout == "" && text != "": // 什么都没输出就当没跑成：不能把整个文件清空
 		return "", i18n.T("格式化失败：命令什么都没输出"), detail
 	}
-	return strings.ReplaceAll(res.stdout, "\r\n", "\n"), "", ""
+	return strings.ReplaceAll(res.Stdout, "\r\n", "\n"), "", ""
 }
 
 // Format 是"格式化文档"（⇧⌥F、编辑器右键、命令面板）：结果在提示里说，套上了不另说。

@@ -430,8 +430,8 @@ server name, which the panel draws at the end of the row (`ui/problems.go`).
   problems, each labeled with its server; `dedupeLSP` doesn't merge servers' problems with each other, and identical rows
   are ordered by source so they don't swap between frames.
 - **The default linter.** While `ruff` is attached to a file and not failed or missing, the built-in default Python linter
-  (`ruff check`) isn't run for it (`lintByLSP`): saving starts no job, an explicit check says the ruff language server
-  is already checking the file, and problems the command left for that file earlier are dropped (`lspDropCoveredLint`). A
+  (`ruff check`) isn't run for it (`LintByLSP`): saving starts no job, an explicit check says the ruff language server
+  is already checking the file, and problems the command left for that file earlier are dropped (`LSPDropCoveredLint`). A
   linter command the user typed for Python in Settings still runs as usual.
 - Limits: 1000 per file (Manager), 10,000 per server. Severity maps 1–4 to error / warning / info / hint.
 - Positions are converted with the text the server diagnosed. For an open buffer, the anchors are recorded at that version

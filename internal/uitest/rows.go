@@ -4,6 +4,7 @@ import (
 	wui "github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/app"
+	"github.com/lemoeade/grove/internal/app/problems"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/lsp"
 )
@@ -162,7 +163,7 @@ func ServerProcStates(in app.LSPServerInfo) []lsp.State {
 }
 
 // ProblemSource 是这条问题是谁报的（命令的第一个词，或语言服务器的名字）。
-func ProblemSource(q app.Problem) string { return q.Source }
+func ProblemSource(q problems.Problem) string { return q.Source }
 
 // SigParam 是签名帮助里正在填的参数。
 func SigParam(in app.SignatureInfo) string { return in.Param }

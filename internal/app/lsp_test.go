@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lemoeade/grove/internal/app/problems"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/langserver"
 	"github.com/lemoeade/grove/internal/lsp"
@@ -114,9 +115,9 @@ func cursorAt(t *testing.T, d *docs.Doc, needle string, k int) int {
 	return i + k
 }
 
-func lspProbs(a *App) []Problem {
+func lspProbs(a *App) []problems.Problem {
 	list, _, _ := a.Probs().ProblemList()
-	var out []Problem
+	var out []problems.Problem
 	for _, q := range list {
 		if q.Source == langserver.Gopls {
 			out = append(out, q)
@@ -412,11 +413,10 @@ func TestLSPDiagnostics(t *testing.T) {
 	}
 
 	// 检查命令报了同一行同一句：只列一次；不同的照列
-	a.Ws.Probs.sets[lintSet{alpha.Root, "Go"}] = []Problem{
+	a.Probs().SetLint(alpha.Root, "Go", []problems.Problem{
 		{Root: alpha.Root, Rel: "a.go", Line: 3, Col: 1, Msg: "vet: Bad  Line", Source: "go"},
 		{Root: alpha.Root, Rel: "a.go", Line: 3, Col: 1, Msg: "something else", Source: "go"},
-	}
-	a.Probs().touchProblems(map[string]bool{da.Abs: true})
+	})
 	list, errs, _ := a.Probs().ProblemList()
 	if len(list) != 3 || errs != 3 {
 		t.Errorf("去重后应剩 3 条：%d 条 %d 个错误 %+v", len(list), errs, list)

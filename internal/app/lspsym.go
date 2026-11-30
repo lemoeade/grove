@@ -13,6 +13,7 @@ import (
 
 	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/docs"
+	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/fuzzy"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/lsp"
@@ -381,7 +382,7 @@ func (lm LSPMod) lspWsymItems(syms []lsp.WorkspaceSymbol) []PaletteItem {
 		if r, rel := lm.a.Ws.repoOfPath(abs); r != nil {
 			it.repo, it.path, it.Loc = r, rel, r.Name+"/"+rel+":"+strconv.Itoa(line+1)
 		} else {
-			it.abs, it.Loc = abs, tildePath(abs)+":"+strconv.Itoa(line+1)
+			it.abs, it.Loc = abs, files.Tilde(abs)+":"+strconv.Itoa(line+1)
 		}
 		out = append(out, it)
 	}
@@ -505,7 +506,7 @@ func (lm LSPMod) lspShowRefs(d *docs.Doc, word string, refs []lspRef, server str
 		if rp, rel := lm.a.Ws.repoOfPath(r.abs); rp != nil {
 			it.repo, it.path, it.Loc = rp, rel, rp.Name+"/"+rel+":"+strconv.Itoa(r.line+1)
 		} else {
-			it.abs, it.Loc = r.abs, tildePath(r.abs)+":"+strconv.Itoa(r.line+1)
+			it.abs, it.Loc = r.abs, files.Tilde(r.abs)+":"+strconv.Itoa(r.line+1)
 		}
 		items = append(items, it)
 	}

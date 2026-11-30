@@ -16,8 +16,10 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/lemoeade/grove/internal/app/problems"
 	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/docs"
+	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/history"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/langserver"
@@ -30,7 +32,7 @@ import (
 )
 
 // 这个文件把语言服务器（internal/lsp）接进来：设置里开了的语言（Settings.LangServers，默认都关），跳到定义、悬停、
-// 问题先问语言服务器，没开、没装、没就绪、出错、超时都退回按名字找的老路（definition.go、hover.go、lint.go）。
+// 问题先问语言服务器，没开、没装、没就绪、出错、超时都退回按名字找的老路（definition.go、hover.go、problems 包）。
 //
 // 整个进程一个 lsp.Manager（Windows 持有，没有注册表时每个 App 自己一个），窗口是它的 owner：
 //   - 文档同步：SyncLSP 每帧跟着 SyncProblems 跑，只看指针和版本；看得见的标签、语言开着才 Ensure / Open，
@@ -327,7 +329,7 @@ func (lm LSPMod) lspSpecOf(d *docs.Doc) (lsp.Spec, bool) {
 		return lsp.Spec{}, false
 	}
 	lm.lspCheckSettings()
-	return lspResolve(lm.a.Ws.lsps.specs, d.Abs, langName(d))
+	return lspResolve(lm.a.Ws.lsps.specs, d.Abs, problems.LangName(d))
 }
 
 // lspExtrasOf 是跟着主服务器一起拿到 d 的附加服务器（lsp.Extras：开着的、服务 d 的语言又管它的扩展名的），
@@ -337,7 +339,7 @@ func (lm LSPMod) lspExtrasOf(d *docs.Doc) []lsp.Spec {
 		return nil
 	}
 	lm.lspCheckSettings()
-	return lsp.Extras(lm.a.Ws.lsps.specs, d.Abs, langName(d))
+	return lsp.Extras(lm.a.Ws.lsps.specs, d.Abs, problems.LangName(d))
 }
 
 // lspResolve 在生效集合 specs 里挑管 path 的服务器：管这个扩展名的自定义服务器优先（几个都管时名字小的，lsp.Resolve），
@@ -375,7 +377,7 @@ func (lm LSPMod) lspSubscribe() {
 	up, ws := lm.a.W.Update, wsScope(lm.a)
 	lm.lsp().Subscribe(lm.a, lsp.Sub{
 		Diagnostics: func(ev lsp.Diagnostics) {
-			ps := lspProblems(ev) // 换算行列在后台做（1000 条，长行）
+			ps := problems.FromLSP(ev) // 换算行列在后台做（1000 条，长行）
 			up(func() {
 				if ws.Alive() {
 					lm.lspDiagnostics(ev, ps)
@@ -477,7 +479,7 @@ func (lm LSPMod) lspRegister(d *docs.Doc, reg *lspReg) {
 		s.Open(lm.lspDoc(d, n))
 	}
 	if len(extras) > 0 {
-		lm.probs().lspDropCoveredLint(d)
+		lm.probs().LSPDropCoveredLint(d)
 	}
 }
 
@@ -559,7 +561,7 @@ func (lm LSPMod) lspDetach() {
 	lm.a.Ws.lsps.edit.seq.Cancel()
 }
 
-// lspDropRoot 是仓库 root 移出了列表（removeRepo）：关掉这个窗口在它下面登记的文档、去掉这个根（问题由 dropProblems 拿掉）。
+// lspDropRoot 是仓库 root 移出了列表（removeRepo）：关掉这个窗口在它下面登记的文档、去掉这个根（问题由 DropProblems 拿掉）。
 func (lm LSPMod) lspDropRoot(root string) {
 	if !lm.a.Ws.lsps.subbed && len(lm.a.Ws.lsps.docs) == 0 {
 		return
@@ -798,7 +800,7 @@ func (lm LSPMod) LSPStatus() (info LSPServerInfo, ok bool) {
 	if d == nil || !d.IsFile() || d.Buf == nil || d.Abs == "" {
 		return LSPServerInfo{}, false
 	}
-	lang := langName(d)
+	lang := problems.LangName(d)
 	infos := lm.LSPServers()
 	if sp, ok := lspResolve(lm.a.Ws.lsps.specs, d.Abs, lang); ok {
 		for _, in := range infos {
@@ -826,7 +828,7 @@ func (lm LSPMod) LSPStatuses() []LSPServerInfo {
 	if in, ok := lm.LSPStatus(); ok && in.On {
 		out = append(out, in)
 	}
-	extras := lsp.Extras(lm.a.Ws.lsps.specs, d.Abs, langName(d))
+	extras := lsp.Extras(lm.a.Ws.lsps.specs, d.Abs, problems.LangName(d))
 	for _, in := range lm.LSPServers() {
 		if in.Extra && in.On && slices.ContainsFunc(extras, func(sp lsp.Spec) bool { return sp.Name == in.Name }) {
 			out = append(out, in)
@@ -956,7 +958,7 @@ func (lm LSPMod) ShowLSPLog() {
 		}
 		title := i18n.Tf("语言服务器日志 · %s", st.Name)
 		if st.Root != "" {
-			title += " · " + tildePath(st.Root)
+			title += " · " + files.Tilde(st.Root)
 		}
 		lm.a.Log(nil, title+" · "+st.State.String(), text, false)
 		n++
@@ -997,14 +999,14 @@ func (lm LSPMod) lspChanged(st lsp.Status) {
 
 // lspClear 拿掉服务器 name 报的问题；root 不为空时只拿这个仓库的（每个根一个进程的那种），all 为 true 时不管 root。
 func (lm LSPMod) lspClear(name, root string, all bool) {
-	lm.probs().lspDrop(name, root, all)
+	lm.probs().LSPDrop(name, root, all)
 }
 
 // ---- 问题 ----
 
 // lspDiagnostics 换掉一个文件里服务器 ev.Server 报的问题（主线程）。对着的是这个窗口的缓冲区时，按服务器算的那一版
 // 记下锚点，编辑器沿之后的编辑挪过来。
-func (lm LSPMod) lspDiagnostics(ev lsp.Diagnostics, ps []Problem) {
+func (lm LSPMod) lspDiagnostics(ev lsp.Diagnostics, ps []problems.Problem) {
 	if ev.Path == "" {
 		return
 	}
@@ -1016,12 +1018,12 @@ func (lm LSPMod) lspDiagnostics(ev lsp.Diagnostics, ps []Problem) {
 	if r, rr := lm.a.Ws.repoOfPath(abs); r != nil {
 		root, rel = r.Root, rr
 	}
-	if !lm.probs().lspReplace(ev.Server, abs, root, rel, ps) {
+	if !lm.probs().LSPReplace(ev.Server, abs, root, rel, ps) {
 		return // 本来就没有
 	}
 	if b, ok := ev.Holder.(*text.Buffer); ok && ev.Text != nil && lm.a.Ws.lsps.docs[b] != nil {
 		if s, ok := ev.Text.(interface{ String() string }); ok {
-			lm.probs().lspAnchor(b, s.String(), abs)
+			lm.probs().LSPAnchor(b, s.String(), abs)
 		}
 	}
 }
@@ -1173,7 +1175,7 @@ func (lm LSPMod) lspJump(d *docs.Doc, off int, ts []lspTarget, enc lsp.Encoding)
 		if r, rel := lm.a.Ws.repoOfPath(t.abs); r != nil {
 			it.repo, it.path, it.Loc = r, rel, r.Name+"/"+rel+":"+strconv.Itoa(t.line+1)
 		} else {
-			it.abs, it.Loc = t.abs, tildePath(t.abs)+":"+strconv.Itoa(t.line+1)
+			it.abs, it.Loc = t.abs, files.Tilde(t.abs)+":"+strconv.Itoa(t.line+1)
 		}
 		items = append(items, it)
 	}
@@ -1217,7 +1219,7 @@ func (lm LSPMod) openLocked(abs string, j docs.Jump) {
 	if !slices.Contains(before, d) {
 		d.Locked = true
 		d.SetReadOnly(true)
-		lm.a.Ws.Toast = i18n.Tf("%s 不在工作区的仓库里，只读打开", tildePath(abs))
+		lm.a.Ws.Toast = i18n.Tf("%s 不在工作区的仓库里，只读打开", files.Tilde(abs))
 	}
 	lm.edOpen().jumpIn(d, j, false)
 	lm.win().RequestFocus(FocusEditor)
@@ -1421,12 +1423,12 @@ type lspPrefsDeps interface {
 
 func (lm LSPMod) prefs() lspPrefsDeps { return lm.a.Prefs() }
 
-// lspProbDeps 是语言服务模块用的问题模块方法。
+// lspProbDeps 是语言服务模块用的问题模块（子包 problems）方法。
 type lspProbDeps interface {
-	lspAnchor(b *text.Buffer, txt, abs string)
-	lspDrop(server, root string, all bool)
-	lspDropCoveredLint(d *docs.Doc)
-	lspReplace(server, abs, root, rel string, ps []Problem) bool
+	LSPAnchor(b *text.Buffer, txt, abs string)
+	LSPDrop(server, root string, all bool)
+	LSPDropCoveredLint(d *docs.Doc)
+	LSPReplace(server, abs, root, rel string, ps []problems.Problem) bool
 }
 
 func (lm LSPMod) probs() lspProbDeps { return lm.a.Probs() }

@@ -8,6 +8,7 @@ import (
 	"syscall"
 	"testing"
 
+	"github.com/lemoeade/grove/internal/shellrun"
 	"github.com/lemoeade/grove/internal/testutil"
 )
 
@@ -395,8 +396,8 @@ func TestShellQuote(t *testing.T) {
 		"/tmp/*?[x]":            "'/tmp/*?[x]'",
 		"":                      "''",
 	} {
-		if got := ShellQuote(in); got != want {
-			t.Errorf("ShellQuote(%q) = %s，要 %s", in, got, want)
+		if got := shellrun.Quote(in); got != want {
+			t.Errorf("shellrun.Quote(%q) = %s，要 %s", in, got, want)
 		}
 	}
 	r := &Repo{Root: "/w/my repo"}

@@ -1,4 +1,4 @@
-package app
+package problems
 
 import (
 	"slices"
@@ -9,35 +9,35 @@ import (
 	"github.com/lemoeade/grove/internal/text"
 )
 
-// 这个文件是语言服务器报的诊断进问题面板的那一段（问题模块）：换成 Problem、按 lintSet{仓库, "lsp:"+服务器名} 存、
-// 记锚点、服务器停了时拿掉，以及和检查命令报的去重。语言服务模块收到诊断、服务器状态变了时调这里。
+// 这个文件是语言服务器报的诊断进问题面板的那一段：换成 Problem、按 lintSet{仓库, "lsp:"+服务器名} 存、
+// 记锚点、服务器停了时拿掉，以及和检查命令报的去重。internal/app 的语言服务模块收到诊断、服务器状态变了时调这里。
 
 const lspMaxPerSrv = 10000 // 一个服务器的问题最多留这么多（一个文件 1000 条 Manager 已经截了）
 
-// lspReplace 换掉服务器 server 在文件 abs（仓库 root 里的 rel）报的问题；回 false 是本来就没有、现在也没有。
-func (pm ProbMod) lspReplace(server, abs, root, rel string, ps []Problem) bool {
-	if !pm.a.Ws.Probs.replaceFile(lintSet{root, "lsp:" + server}, rel, ps, lspMaxPerSrv) {
+// LSPReplace 换掉服务器 server 在文件 abs（仓库 root 里的 rel）报的问题；回 false 是本来就没有、现在也没有。
+func (m Mod) LSPReplace(server, abs, root, rel string, ps []Problem) bool {
+	if !m.h.ProblemState().replaceFile(lintSet{root, "lsp:" + server}, rel, ps, lspMaxPerSrv) {
 		return false
 	}
-	pm.touchProblems(map[string]bool{abs: true})
+	m.touchProblems(map[string]bool{abs: true})
 	return true
 }
 
-// lspAnchor 按服务器算诊断时的那一版内容 txt 给缓冲区 b 记下文件 abs 的问题的锚点，编辑器沿之后的编辑挪过来。
-func (pm ProbMod) lspAnchor(b *text.Buffer, txt, abs string) {
-	pm.a.Ws.Probs.anchor(b, docs.StringRev(txt), diagnosticsIn(txt, pm.problemsOf(abs)))
+// LSPAnchor 按服务器算诊断时的那一版内容 txt 给缓冲区 b 记下文件 abs 的问题的锚点，编辑器沿之后的编辑挪过来。
+func (m Mod) LSPAnchor(b *text.Buffer, txt, abs string) {
+	m.h.ProblemState().anchor(b, docs.StringRev(txt), diagnosticsIn(txt, m.problemsOf(abs)))
 }
 
-// lspDrop 拿掉服务器 server 报的问题；root 不为空时只拿这个仓库的（每个根一个进程的那种），all 为 true 时不管 root。
-func (pm ProbMod) lspDrop(server, root string, all bool) {
-	if abs := pm.a.Ws.Probs.drop("lsp:"+server, root, all); len(abs) > 0 {
-		pm.touchProblems(abs)
+// LSPDrop 拿掉服务器 server 报的问题；root 不为空时只拿这个仓库的（每个根一个进程的那种），all 为 true 时不管 root。
+func (m Mod) LSPDrop(server, root string, all bool) {
+	if abs := m.h.ProblemState().drop("lsp:"+server, root, all); len(abs) > 0 {
+		m.touchProblems(abs)
 	}
 }
 
-// lspProblems 把一次诊断换成问题（后台）：有对着的文本时按它换算成字节行列，没有（服务器自己从磁盘读的文件）时
+// FromLSP 把一次诊断换成问题（后台）：有对着的文本时按它换算成字节行列，没有（服务器自己从磁盘读的文件）时
 // 行照用、列按字符数近似（UTF-8 时就是字节）。Root、Rel 回主线程再填。
-func lspProblems(ev lsp.Diagnostics) []Problem {
+func FromLSP(ev lsp.Diagnostics) []Problem {
 	if len(ev.Items) == 0 {
 		return nil
 	}
