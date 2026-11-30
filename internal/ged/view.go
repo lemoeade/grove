@@ -270,14 +270,8 @@ type editLayer struct {
 	reveal       bool     // 下一帧把光标滚进视图
 	keyed        bool     // 上一个输入是键盘（键、字、命令），不是指针、滚轮：光标因它滚进视图时上下多留几行余量（revealCaret）
 	caretBox     wui.Rect // 上一帧光标画在哪（本地坐标），输入法的候选框跟着
-	lastKind     editKind // 上一次改字是哪种（连着打字、连着删合成一步撤销）
-	lastEdit     time.Time
-	ver          uint64 // 我们上次改完 / 撤销完缓冲区的版本：不一样就是别处改过
-	undoGroups   []int  // 我们最近的几步撤销各是几次 Buffer.Edit（连着打的字合成一步）
-	redoGroups   []int
-	// 单栏编辑器（editor.go）
-	chord   text.Binding // 按了和弦的第一个键（chordOn 时）
-	chordOn bool
+	hist         undoLog  // 撤销分组（undo.go）
+	keys         keymap   // 按了一半的和弦（keys.go）
 }
 
 // findState 是查找（find.go）。
@@ -344,7 +338,7 @@ type lineLayout struct {
 func NewDiff() *Diff {
 	d := &Diff{}
 	d.open, d.hover, d.cur, d.vp.want, d.side, d.anchor, d.goalX, d.wrap.wrapAt, d.findCur = map[int]Reveal{}, -1, -1, -1, 1, -1, -1, -1, -1
-	d.wrap.d, d.cache.d, d.vp.d, d.fold.d = d, d, d, d
+	d.wrap.d, d.cache.d, d.vp.d, d.fold.d, d.hist.d = d, d, d, d, d
 	return d
 }
 
@@ -1219,7 +1213,7 @@ func (d *Diff) input(ev wui.InputEvent, s *Style) bool {
 		}
 		d.focus = true
 		d.goalX = -1
-		d.endGroup()
+		d.hist.cut()
 		i := d.vp.rowAt(ev.Y, g)
 		if d.plain && i >= 0 {
 			if line, ok := d.fold.ellipsisAt(ev.X, ev.Y); ok {

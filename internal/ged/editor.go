@@ -149,7 +149,7 @@ func (d *Diff) SetSelection(r Range, reveal bool) {
 	d.sel = selection{side: 1, a: a, b: b}
 	d.extra = nil
 	d.side, d.goalX = 1, -1
-	d.endGroup()
+	d.hist.cut()
 	if !reveal {
 		return
 	}
@@ -314,7 +314,7 @@ func (d *Diff) Lookup(ev wui.InputEvent) (cmd editor.Command, eaten bool) {
 	if d.style == nil || ev.Kind != wui.InputKeyDown {
 		return editor.NoCommand, false
 	}
-	switch cmd := d.command(ev, d.style); cmd {
+	switch cmd := d.keys.lookup(ev, d.style, d.plain); cmd {
 	case chordPending, chordDropped:
 		return editor.NoCommand, true
 	default:

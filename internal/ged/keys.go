@@ -19,18 +19,25 @@ import (
 
 var defaultBindings = text.DefaultBindings
 
-// command 是 ev 在键位表里对应的命令。改过的键（Style.Bindings）先查，绑到 NoCommand 的键算拿走了。
+// keymap 是查键位表：记着按了一半的和弦。
+type keymap struct {
+	chord text.Binding // 按了和弦的第一个键（on 时）
+	on    bool
+}
+
+// lookup 是 ev 在键位表里对应的命令。改过的键（Style.Bindings）先查，绑到 NoCommand 的键算拿走了。
 // 和弦（⌘K ⌘L 这种）：第一个键只是记下来（返回 chordPending），下一个键和它一起查；查不到就算了（两个键都吃掉）。
-func (d *Diff) command(ev wui.InputEvent, s *Style) editor.Command {
+// 和弦只在单栏编辑器（plain）里认（Diff 里 ⌘K 没有要接的）。
+func (k *keymap) lookup(ev wui.InputEvent, s *Style, plain bool) editor.Command {
 	mods := ev.Mods & (wui.Shift | wui.Ctrl | wui.Alt | wui.Super)
 	if ev.Key == wui.KeyUnknown { // 只按了修饰键
 		return editor.NoCommand
 	}
-	if d.chordOn {
-		d.chordOn = false
+	if k.on {
+		k.on = false
 		for _, list := range [][]text.Binding{s.Bindings, defaultBindings()} {
 			for _, b := range list {
-				if b.ThenKey != 0 && b.Mods == d.chord.Mods && b.Key == d.chord.Key && b.ThenMods == mods && b.ThenKey == ev.Key {
+				if b.ThenKey != 0 && b.Mods == k.chord.Mods && b.Key == k.chord.Key && b.ThenMods == mods && b.ThenKey == ev.Key {
 					return b.Command
 				}
 			}
@@ -52,8 +59,8 @@ func (d *Diff) command(ev wui.InputEvent, s *Style) editor.Command {
 			break
 		}
 	}
-	if prefix && d.plain { // 和弦只在单栏编辑器里认（Diff 里 ⌘K 没有要接的）
-		d.chord, d.chordOn = text.Binding{Mods: mods, Key: ev.Key}, true
+	if prefix && plain {
+		k.chord, k.on = text.Binding{Mods: mods, Key: ev.Key}, true
 		return chordPending
 	}
 	return editor.NoCommand
@@ -71,7 +78,7 @@ func (d *Diff) editKey(ev wui.InputEvent, g geom, s *Style) bool {
 	if !ok || d.compose != "" { // 输入法正拼着字：键归它
 		return false
 	}
-	if !d.exec(d.command(ev, s), c, g, s) {
+	if !d.exec(d.keys.lookup(ev, s, d.plain), c, g, s) {
 		return false
 	}
 	d.vp.clamp(g)
@@ -241,7 +248,7 @@ func (d *Diff) runEdit(cmd editor.Command, c pos, g geom, s *Style) bool {
 	case editor.SortLines, editor.SortLinesCaseInsensitive, editor.ReverseLines, editor.UniqueLines:
 		d.manipLines(s, lineFunc(cmd))
 	case editor.Undo, editor.Redo:
-		d.undo(s, cmd == editor.Redo)
+		d.hist.undo(s, cmd == editor.Redo)
 	case editor.Cancel:
 		if d.sel.empty() {
 			return false

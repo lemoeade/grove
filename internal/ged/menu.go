@@ -50,7 +50,7 @@ func (d *Diff) menuInput(ev wui.InputEvent, g geom, s *Style) (took, handled boo
 func (d *Diff) menuAt(ev wui.InputEvent, g geom, s *Style) {
 	d.focus = true
 	d.goalX = -1
-	d.endGroup()
+	d.hist.cut()
 	side := 0
 	if ev.X >= g.paneX[1] {
 		side = 1
