@@ -223,6 +223,10 @@ func customProps(es []entry, parent *Style) map[string]string {
 		done
 	)
 	state := map[string]int{}
+	// stack 是正在解的那一串名字；查到一个还在解的名字就是成了环，栈上从它到顶的都在环上。
+	// 环上的全部作废，后备也救不回来（CSS Variables §2.3），这样结果也不随 map 的遍历顺序变。
+	var stack []string
+	cyclic := map[string]bool{}
 	var resolve func(name string) (string, bool)
 	resolve = func(name string) (string, bool) {
 		raw, mine := own[name]
@@ -232,18 +236,23 @@ func customProps(es []entry, parent *Style) map[string]string {
 		}
 		switch state[name] {
 		case busy:
+			for _, n := range stack[slices.Index(stack, name):] {
+				cyclic[n] = true
+			}
 			return "", false
 		case done:
 			v, ok := vars[name]
 			return v, ok
 		}
 		state[name] = busy
+		stack = append(stack, name)
 		v, ok := raw, true
 		if hasVar(raw) {
 			v, ok = substitute(raw, resolve, 0)
 		}
+		stack = stack[:len(stack)-1]
 		state[name] = done
-		if !ok {
+		if !ok || cyclic[name] {
 			delete(vars, name)
 			return "", false
 		}

@@ -210,8 +210,9 @@ func WantsCSS(src, docCSS string) bool {
 		return true
 	}
 	for _, m := range styleAttrRe.FindAllStringSubmatch(l, -1) {
+		decls := m[1] + m[2] // 双引号的在第一组，单引号的在第二组
 		for _, k := range []string{"background", "border", "display", "padding", "grid", "flex", "position", "box-shadow", "width", "margin"} {
-			if strings.Contains(m[1], k) {
+			if strings.Contains(decls, k) {
 				return true
 			}
 		}

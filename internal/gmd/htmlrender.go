@@ -2,6 +2,7 @@ package gmd
 
 import (
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -409,13 +410,29 @@ func isFlowRoot(h *hnode) bool {
 	case "flow-root", "inline-block", "table-cell", "flex", "grid", "inline-flex", "inline-grid", "list-item":
 		return true
 	}
-	if o := h.get("overflow"); o != "" && o != "visible" {
+	if overflows(h.st, false) {
 		return true
 	}
 	if p := h.parent; p != nil {
 		switch p.display() {
 		case "flex", "grid", "inline-flex", "inline-grid":
 			return true
+		}
+	}
+	return false
+}
+
+// overflows 是 overflow 有一个方向不是 visible（裁掉伸出去的、自己开块格式上下文）：css 总把 overflow 展开成
+// overflow-x / overflow-y，两个都看。clip 只裁、不开块格式上下文（和浏览器一样），withClip 说算不算它。
+func overflows(s *css.Style, withClip bool) bool {
+	for _, p := range [2]string{"overflow-x", "overflow-y"} {
+		switch s.Get(p) {
+		case "hidden", "auto", "scroll", "overlay":
+			return true
+		case "clip":
+			if withClip {
+				return true
+			}
 		}
 	}
 	return false
@@ -610,7 +627,7 @@ func (r *hctx) box(el ui.Element, h *hnode) *hctx {
 	if s.Get("visibility") == "hidden" {
 		el.Opacity(0)
 	}
-	if o := s.Get("overflow"); o == "hidden" || o == "clip" || o == "auto" || o == "scroll" || s.Get("overflow-x") == "hidden" {
+	if overflows(s, true) {
 		el.Clip()
 	}
 	// 位置
@@ -948,7 +965,8 @@ func paintBorders(p *ui.Painter, r ui.Rect, w [4]float32, c [4]ui.Color) {
 
 // marker 画列表项前面的记号：放在项的左边外面（ul / ol 的左内边距里）。
 func (r *hctx) marker(h *hnode) {
-	t := strings.ToLower(h.get("list-style-type"))
+	raw := strings.TrimSpace(h.get("list-style-type"))
+	t := strings.ToLower(raw)
 	if t == "" {
 		t = "disc"
 	}
@@ -978,16 +996,16 @@ func (r *hctx) marker(h *hnode) {
 	case "decimal":
 		m = itoa(n) + "."
 	case "lower-alpha", "lower-latin":
-		m = string(rune('a'+(n-1)%26)) + "."
+		m = alpha(n, 'a') + "."
 	case "upper-alpha", "upper-latin":
-		m = string(rune('A'+(n-1)%26)) + "."
+		m = alpha(n, 'A') + "."
 	case "lower-roman":
 		m = strings.ToLower(roman(n)) + "."
 	case "upper-roman":
 		m = roman(n) + "."
 	default:
-		if len(t) >= 2 && (t[0] == '"' || t[0] == '\'') {
-			m = unescapeCSS(t[1 : len(t)-1])
+		if len(raw) >= 2 && (raw[0] == '"' || raw[0] == '\'') {
+			m = unescapeCSS(raw[1 : len(raw)-1]) // 字符串照原样，不跟着关键字小写
 		} else {
 			m = "•"
 		}
@@ -995,6 +1013,21 @@ func (r *hctx) marker(h *hnode) {
 	fs := r.fontSize(h.st)
 	w := fs * 1.6
 	ui.Text(r.c, m).Absolute().Left(-w).Top(0).Width(w - fs*0.4).TextAlign(ui.End).Unselectable().FontFeatures("tnum")
+}
+
+// alpha 是字母编号（CSS 的 lower-alpha / upper-alpha）：a…z，过了 z 是 aa、ab……；0 和负数没有字母，照十进制。
+func alpha(n int, first byte) string {
+	if n <= 0 {
+		return itoa(n)
+	}
+	var b []byte
+	for n > 0 {
+		n--
+		b = append(b, first+byte(n%26))
+		n /= 26
+	}
+	slices.Reverse(b)
+	return string(b)
 }
 
 func roman(n int) string {

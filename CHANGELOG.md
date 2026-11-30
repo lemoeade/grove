@@ -185,6 +185,20 @@ What changed in each version, newest first.
   the command its refactors such as Extract Function use), and accepts the edit a server sends back only once, within
   10 seconds of running such a command, from the same server process; every other edit a server tries to apply on its
   own is still refused.
+- In the Markdown preview's HTML blocks, custom properties that refer to each other in a cycle are all invalid, as
+  in browsers, even when one of the `var()` references has a fallback; before, which ones survived depended on the
+  order they happened to be resolved in, so the same block could look different each time it was laid out.
+- HTML blocks in the Markdown preview whose `style` attribute is in single quotes (`<div style='display:flex'>`) are
+  laid out with their CSS like double-quoted ones; before, the single-quoted styles were missed and such a block was
+  drawn as plain README-style HTML without its backgrounds, borders or layout.
+- In the Markdown preview's HTML blocks, `overflow: hidden` (or `auto` / `scroll`) keeps the first child's top margin
+  inside the box, as in browsers, and `overflow-y: hidden` or `overflow-x: clip` clips what sticks out; before, only
+  `overflow-x: hidden` had any effect.
+- A list marker given as a string in an HTML block (`list-style-type: "Step "`) keeps its capitals; before, it was
+  shown in lower case.
+- Lettered lists in HTML blocks (`list-style-type: lower-alpha` / `upper-alpha`) go on from z to aa, ab… as in
+  browsers, and items numbered 0 or below fall back to plain numbers; before, the letters started over at a after z,
+  and item 0 showed a backtick.
 
 ## v0.3.0 — 2026-11-23
 
