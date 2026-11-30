@@ -2,7 +2,7 @@
 # 把 DMG、更新包（tar.gz、增量包）、update-darwin-arm64.json、install.sh、SHA256SUMS 传到草稿里。
 # 草稿看过以后在 GitHub 上点 Publish，装好的 Grove 才会看到新版本（install.sh 也只装发布了的）。
 #
-# 没有 Apple 开发者账号：不公证。签名二选一——
+# 没有 Apple 开发者账号：不公证（有了以后设 APPLE_ID / APPLE_TEAM_ID / APPLE_APP_PASSWORD 三个 Secret 就公证，见下面导入证书那步）。签名二选一——
 #   - 设了 MACOS_CERTIFICATE（自签的“代码签名”证书 .p12，base64）和 MACOS_CERTIFICATE_PASSWORD、MACOS_SIGN_IDENTITY：
 #     用它签。签名身份每次一样，系统的权限（辅助功能、完全磁盘访问……）更新后不用重新给。
 #   - 没设：ad hoc 签名（-sign -）。也能装、能自动更新，只是每个版本在系统眼里都是新应用，权限要重新给。
@@ -90,7 +90,11 @@ jobs:
           MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
           MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
           MACOS_SIGN_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
         run: |
+          echo "NOTARIZE=" >> "$GITHUB_ENV"
           if [ -z "$MACOS_CERTIFICATE" ]; then
             echo "没设 MACOS_CERTIFICATE：ad hoc 签名"
             echo "SIGN_IDENTITY=-" >> "$GITHUB_ENV"
@@ -110,12 +114,27 @@ jobs:
           # 自签的证书系统不信任，find-identity 会标 CSSMERR_TP_NOT_TRUSTED，codesign 照样能签
           security find-identity -p codesigning "$keychain"
           echo "SIGN_IDENTITY=${MACOS_SIGN_IDENTITY:-Grove Self-Signed}" >> "$GITHUB_ENV"
+          # 有了 Apple 开发者账号：证书换成 Developer ID，再设 APPLE_ID / APPLE_TEAM_ID / APPLE_APP_PASSWORD 就公证，不用改这个文件
+          if [ -n "$APPLE_ID" ] && [ -n "$APPLE_TEAM_ID" ] && [ -n "$APPLE_APP_PASSWORD" ]; then
+            xcrun notarytool store-credentials notary --keychain "$keychain" \
+              --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" --password "$APPLE_APP_PASSWORD"
+            # mygo.json 只在这台机器上加 notarize，仓库里的不动（本机 ad hoc 构建不该公证）
+            jq --arg kc "$keychain" '.macos.notarize = {keychainProfile: "notary", keychain: $kc}' mygo.json > mygo.json.tmp
+            mv mygo.json.tmp mygo.json
+            echo "NOTARIZE=1" >> "$GITHUB_ENV"
+            echo "公证：开"
+          else
+            echo "没设 APPLE_ID / APPLE_TEAM_ID / APPLE_APP_PASSWORD：不公证"
+          fi
 
       - name: 构建并传到草稿 Release
         env:
           GH_TOKEN: ${{ github.token }}
           MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
-        run: go tool mygo build -skip-notarize -sign "$SIGN_IDENTITY" -upload
+        run: |
+          skip=-skip-notarize
+          if [ -n "$NOTARIZE" ]; then skip=; fi
+          go tool mygo build $skip -sign "$SIGN_IDENTITY" -upload
 
       - name: 签名看一眼
         run: |

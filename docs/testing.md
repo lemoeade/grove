@@ -232,6 +232,11 @@ clipboard, so the system clipboard is never touched. A test that checks what was
   `WORKBENCH_LOGS=<temp dir>`, leaving `~/Library/Logs/Grove/` alone.
 - **Versions**: `TestVersions` checks that CHANGELOG has a section for the version in `mygo.json` and that the mygo
   version matches the pinned one; the release steps are in [release.md](release.md).
+- **Memory gate**: before tagging, measure the release build idle and "everything open" with `tools/measure/measure.sh`
+  and run `python3 -I tools/measure/report.py gate <run dir>...`. It exits 0 when every run passes, 1 when one is over
+  a line (any sample above 300 MB, or the idle run's stable median above 100 MB; decimal MB, slightly stricter than
+  MiB), and 2 when a run can't be used (SKIPPED, REPO CHANGED, the app quit early, no stable samples), which means
+  measure again rather than release. The "everything open" run is only held to the 300 MB cap.
 
 ## Acceptance criteria
 

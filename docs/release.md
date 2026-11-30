@@ -36,9 +36,18 @@ To release a new version:
    (`-race` takes 10–15 minutes, nearly all of it `internal/ui`, which is past go test's default 10-minute timeout)
 4. Build as described below, and manually check in a real window what screenshots can't verify (menus, dialogs,
    vibrancy, drag and drop, terminal).
-5. Commit (`chore(release): v<version>`), push to main, then tag that commit and push the tag:
-   `git tag v<version> && git push origin v<version>`.
-6. Once `release.yml` has created the draft Release and uploaded the files (ten minutes or so), look over the draft on
+5. Memory gate: measure that build idle and with everything open, then check both runs (details under "Memory gate"
+   in [testing.md](testing.md)); release only when `gate` exits 0:
+
+   ```bash
+   tools/measure/measure.sh release-idle build/darwin-arm64/Grove.app
+   tools/measure/measure.sh release-allopen build/darwin-arm64/Grove.app -s tools/measure/seed/allopen.json -a 'async def'
+   python3 -I tools/measure/report.py gate "${MEASURE_OUT:-$TMPDIR/workbench-measure}"/release-{idle,allopen}
+   ```
+
+6. Commit (`chore(release): v<version>`) on a branch, push it and wait for `CI ok`, fast-forward main and push it,
+   then tag that commit and push the tag: `git tag v<version> && git push origin v<version>`.
+7. Once `release.yml` has created the draft Release and uploaded the files (ten minutes or so), look over the draft on
    the GitHub Releases page and click Publish. Only after publishing do installed copies of Grove see the new version,
    and only then does `install.sh` install it.
 
@@ -266,9 +275,22 @@ from mygo's code (`cmd/mygo/dmg.go`, `bundle.go`) and Apple's process.
 
 Disabling library validation in `assets/entitlements.plist` was added for the self-signed certificate; with Developer
 ID the libraries and the app share a Team ID, so it can be removed (notarization allows this entitlement, so keeping it
-also passes). To switch CI to Developer ID: follow mygo's `docs/github-actions.md` to import the Developer ID .p12 and
-notarization credentials, and drop `-skip-notarize` from the build in `release.yml`. After changing the signing
-identity, users have to grant permissions again; the Ed25519 key for update packages doesn't need to change.
+also passes). To switch CI to Developer ID, `release.yml` needs no edits, only secrets:
+
+```bash
+base64 -i DeveloperID.p12 | gh secret set MACOS_CERTIFICATE   # the Developer ID Application certificate with its key
+gh secret set MACOS_CERTIFICATE_PASSWORD
+gh secret set MACOS_SIGN_IDENTITY        # "Developer ID Application: Name (TEAMID)"
+gh secret set APPLE_ID                   # the Apple ID of the developer account
+gh secret set APPLE_TEAM_ID
+gh secret set APPLE_APP_PASSWORD         # an app-specific password of that Apple ID
+```
+
+When all three `APPLE_*` secrets are set, the certificate step stores notarization credentials in the job's keychain,
+adds `macos.notarize` to the runner's copy of `mygo.json` (the one in the repo stays without it, so local ad hoc builds
+don't try to notarize) and the build runs without `-skip-notarize`. Without them it signs and skips notarization as
+before. After changing the signing identity, users have to grant permissions again; the Ed25519 key for update
+packages doesn't need to change.
 
 ## Opening files and single instance
 

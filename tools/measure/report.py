@@ -4,6 +4,7 @@
   python3 -I report.py summary <目录>          一次的汇总（measure.sh 跑完自己调）
   python3 -I report.py table <目录>...         README 总表的行（Markdown，MiB 一位小数）
   python3 -I report.py plot <out.png> <目录>... 折线图（没有 matplotlib 就只说一声）
+  python3 -I report.py gate <目录>...          发版前的内存关卡：0 过，1 超线，2 这次量的不能用（见 gate）
   python3 -I report.py --selftest
 
 语言服务器（Grove 起的别的子孙进程）的进程数和 RSS 单独报，不算进 Grove 的数（100 / 300 MB 的线只管 Grove 自己）。
@@ -22,6 +23,8 @@ PEAK_WINDOW = 10  # 启动峰值：前 10 s
 SETTLE = 60  # 稳定段：起来（全开时从"全开："那行）60 s 以后
 HOUR = 3600
 FRONT_GRACE = 5  # 到过前台的那段之后再不算几秒
+IDLE_LIMIT = 100_000_000  # 空闲（不是全开的那次，稳定段中位）≤ 100 MB；按十进制算，比 100 MiB 严一点
+HARD_CAP = 300_000_000  # 硬上限：任何一个点（启动峰值、全开都算）≤ 300 MB
 
 
 class Run:
@@ -219,6 +222,31 @@ def table_row(run):
         f"{ready} ms" if ready is not None else "—")
 
 
+def gate(path):
+    """发版前的内存关卡，返回 (退出码, 一行说明)。
+    2 = 这次量的不能用，得重量：SKIPPED（一直有人在用）、量前量后仓库不一样、应用提前退了、稳定段没有点；
+    1 = 超线：硬上限看所有点，空闲线只看不是全开的那次的稳定段中位；0 = 过。"""
+    name = os.path.basename(path.rstrip("/"))
+    if os.path.exists(os.path.join(path, "SKIPPED")):
+        return 2, f"{name}：SKIPPED，没量成"
+    diff = os.path.join(path, "git.diff")
+    if os.path.exists(diff) and os.path.getsize(diff) > 0:
+        return 2, f"{name}：REPO CHANGED，量前量后 git status 不一样"
+    run = Run(path)
+    if any(k.startswith("EXITED EARLY") for k in run.meta):
+        return 2, f"{name}：应用提前退了"
+    st = [s[1] for s in run.stable()]
+    if not st:
+        return 2, f"{name}：稳定段没有点（跑得太短）"
+    top = max(run.samples, key=lambda s: s[1])
+    if top[1] > HARD_CAP:
+        return 1, f"{name}：第 {top[0]:g} s 到了 {top[1] / 1e6:.1f} MB，过了 {HARD_CAP / 1e6:.0f} MB 的硬上限"
+    med = statistics.median(st)
+    if not run.meta.get("allopen", "") and med > IDLE_LIMIT:
+        return 1, f"{name}：空闲中位 {med / 1e6:.1f} MB，过了 {IDLE_LIMIT / 1e6:.0f} MB"
+    return 0, f"{name}：过（稳定中位 {med / 1e6:.1f} MB，最高 {top[1] / 1e6:.1f} MB）"
+
+
 def plot(png, runs):
     try:
         import matplotlib
@@ -313,6 +341,33 @@ def selftest():
         st = [s[0] for s in run.stable()]
         assert 95 in st and 140 in st and not [x for x in st if 100 <= x <= 135 or x >= 7000], st  # 到量完还在前台的：最后一个点也不算
         assert "第 100–130 s、第 7000–7295 s" in summary(run) and table_row(run).startswith("| idle（到过前台） |")
+        # 关卡：全开的那次只看硬上限（稳定 95 MiB 过了 100 MB 也不算超）；有一个点过 300 MB 就超；仓库变了、SKIPPED 就不能用
+        assert gate(d)[0] == 0, gate(d)
+        with open(os.path.join(d, "samples.csv"), "a", encoding="utf-8") as f:
+            f.write(f"7300,{290 * MIB},3,{15 * MIB}\n")
+        assert gate(d)[0] == 1 and "硬上限" in gate(d)[1], gate(d)
+        with open(os.path.join(d, "git.diff"), "w", encoding="utf-8") as f:
+            f.write("-x\n+y\n")
+        assert gate(d)[0] == 2, gate(d)
+    with tempfile.TemporaryDirectory() as d:
+        open(os.path.join(d, "SKIPPED"), "w").close()
+        assert gate(d)[0] == 2, gate(d)
+    with tempfile.TemporaryDirectory() as d:
+        # 空闲的那次：稳定中位 96 MiB（≈ 100.7 MB）过了 100 MB
+        os.makedirs(os.path.join(d, "logs"))
+        with open(os.path.join(d, "meta.txt"), "w", encoding="utf-8") as f:
+            f.write("label=idle\nversion=0.3.0\nstart=2026-11-01 20:00:00\ninterval=5\npid=1\nallopen=\n")
+        with open(os.path.join(d, "samples.csv"), "w", encoding="utf-8") as f:
+            f.write("sec,footprint_bytes,shells,shell_rss_bytes,lsp_procs,lsp_rss_bytes\n")
+            for sec in range(0, 300, 5):
+                f.write(f"{sec},{(200 if sec < 10 else 96) * MIB},1,{5 * MIB},0,0\n")
+        code, msg = gate(d)
+        assert code == 1 and "空闲中位" in msg, msg
+        with open(os.path.join(d, "samples.csv"), "w", encoding="utf-8") as f:
+            f.write("sec,footprint_bytes,shells,shell_rss_bytes,lsp_procs,lsp_rss_bytes\n")
+            for sec in range(0, 300, 5):
+                f.write(f"{sec},{(200 if sec < 10 else 79) * MIB},1,{5 * MIB},0,0\n")
+        assert gate(d)[0] == 0, gate(d)
     print("selftest ok")
 
 
@@ -328,6 +383,13 @@ def main(argv):
         for p in argv[1:]:
             print(table_row(Run(p)))
         return 0
+    if len(argv) >= 2 and argv[0] == "gate":
+        worst = 0
+        for p in argv[1:]:
+            code, msg = gate(p)
+            print(msg)
+            worst = max(worst, code)
+        return worst
     if len(argv) >= 3 and argv[0] == "plot":
         plot(argv[1], [Run(p) for p in argv[2:]])
         return 0
