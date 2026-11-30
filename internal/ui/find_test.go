@@ -118,10 +118,9 @@ func TestFindReplaceGoToLine(t *testing.T) {
 	if tt.HasText("全部替换") {
 		t.Fatal("Diff 标签里 ⌥⌘F 不该开替换")
 	}
-	// Diff 标签里查找走 ged 自己的查找条；只读的 diff 不能替换
-	if !a.CanRun(app.Find("edit.find")) {
-		t.Error("Diff 标签上应能查找")
-	}
+	// Diff 标签里查找走 ged 自己的查找条；只读的 diff 不能替换。
+	// ged 视图要等 diff 在后台读完、画出一帧才有：机器忙时只隔一帧去问会早（等它，不是数帧）
+	wait("Diff 标签上能查找", func() bool { return a.CanRun(app.Find("edit.find")) })
 	if a.CanRun(app.Find("edit.replace")) {
 		t.Error("只读的 Diff 标签上不该能替换")
 	}

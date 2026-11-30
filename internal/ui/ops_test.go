@@ -290,7 +290,17 @@ func TestGitOps(t *testing.T) {
 // 历史分页：200 个提交时第一页 200 条（标题 200+），"再读"一次后读完。
 func TestHistoryPaging(t *testing.T) {
 	root, ws := testutil.TempRepo(t)
-	cmd := exec.Command("sh", "-c", `for i in $(seq 1 198); do echo $i > n.txt && git add n.txt && git -c user.name=测试 -c user.email=t@example.com commit -q -m "第 $i 次" || exit 1; done`)
+	// 一个 fast-import 造 198 个提交（原来循环里起六百个 git，机器忙时偶尔 "could not parse HEAD"）；
+	// 之后 reset 只动索引、n.txt 照写，工作区和逐个提交时一样（a.txt 改着、u.txt 未跟踪）
+	cmd := exec.Command("sh", "-c", `set -e
+br=$(git symbolic-ref HEAD); now=$(date +%s)
+for i in $(seq 1 198); do
+	printf 'commit %s\ncommitter 测试 <t@example.com> %s +0000\ndata <<EOM\n第 %s 次\nEOM\n' "$br" "$now" "$i"
+	if [ "$i" = 1 ]; then printf 'from %s^0\n' "$br"; fi
+	printf 'M 100644 inline n.txt\ndata <<EOM\n%s\nEOM\n\n' "$i"
+done | git fast-import --quiet
+git reset -q
+echo 198 > n.txt`)
 	cmd.Dir = root
 	cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1")
 	if out, err := cmd.CombinedOutput(); err != nil {
