@@ -64,8 +64,8 @@ type Style struct {
 	ReadOnly bool
 	// Paste 接编辑菜单的“粘贴”：剪贴板里的字；nil 不接。
 	Paste func() string
-	// FindBar 往查找条（Diff.Find.Open 时在视图右上角）里放东西：输入框绑 Diff.Find.Text，每帧 SetFind；
-	// ↩ / ⇧↩ 调 FindStep，Esc 调 CloseFind。nil 不画（也不涂找到的字）。
+	// FindBar 往查找条（Diff.Find.Open 时在视图右上角）里放东西：输入框绑 Diff.Find.Text，每帧 Search().Set；
+	// ↩ / ⇧↩ 调 Search().Step，Esc 调 Search().Close。nil 不画（也不涂找到的字）。
 	FindBar func(c *wui.Context, bar wui.Element)
 	// Wrap 是长行折到下一行显示（自动换行）：一行占几行高按两边折出来多的那边算，不横着滚。
 	Wrap bool
@@ -248,9 +248,11 @@ type dwellState struct {
 	hoverSent bool      // 这次停稳已经报过 Style.Hover 了
 }
 
-// editLayer 是 Diff 怎么改：就地编辑、光标和选区、选行、撤销分组、和弦，加上查找（findState）。
+// editLayer 是 Diff 怎么改：就地编辑、光标和选区、选行、撤销分组、和弦，加上查找条（Find、search）和涂别处一样的字（occ）。
 type editLayer struct {
-	findState
+	Find   Find   // 查找条（调用方画，输入框绑 Find.Text）
+	search Search // 按查找条找到的几处（find.go）
+	occ    occurs // 涂别处一样的字（occur.go）
 	multiState
 	selecting bool // 正按着拖选
 	side      int  // 上次按在哪边（⌘A 全选那边，← → 横着滚那边）
@@ -272,22 +274,6 @@ type editLayer struct {
 	caretBox     wui.Rect // 上一帧光标画在哪（本地坐标），输入法的候选框跟着
 	hist         undoLog  // 撤销分组（undo.go）
 	keys         keymap   // 按了一半的和弦（keys.go）
-}
-
-// findState 是查找（find.go）。
-type findState struct {
-	// 查找（find.go）
-	Find       Find
-	findQ      string // matches 是按它找的
-	matches    []match
-	findAt     map[lineKey][]int // 每行里的几处（matches 的下标）
-	findCur    int               // 当前那处（matches 的下标），-1 没有
-	findReveal bool              // 下一帧把当前那处滚进视图
-	findBox    wui.Rect          // 查找条在哪（本地坐标，上一帧量的）
-	occ        string            // 这一帧选中的字（occurrence 用，见 occurText）
-	occWord    bool              // occ 是光标下的词（整词才算，见 occTick），不是选中的字
-	occRest    occRest           // 光标停在哪个词上、停了多久（occTick）
-	scope      *[2]pos           // 在选区里查找：只找 [scope[0], scope[1]) 里的（单栏）
 }
 
 // findTop 是查找条离视图顶多远。
@@ -337,8 +323,8 @@ type lineLayout struct {
 // NewDiff 建一个空的 Diff。
 func NewDiff() *Diff {
 	d := &Diff{}
-	d.open, d.hover, d.cur, d.vp.want, d.side, d.anchor, d.goalX, d.wrap.wrapAt, d.findCur = map[int]Reveal{}, -1, -1, -1, 1, -1, -1, -1, -1
-	d.wrap.d, d.cache.d, d.vp.d, d.fold.d, d.hist.d = d, d, d, d, d
+	d.open, d.hover, d.cur, d.vp.want, d.side, d.anchor, d.goalX, d.wrap.wrapAt, d.search.cur = map[int]Reveal{}, -1, -1, -1, 1, -1, -1, -1, -1
+	d.wrap.d, d.cache.d, d.vp.d, d.fold.d, d.hist.d, d.search.d, d.occ.d = d, d, d, d, d, d, d
 	return d
 }
 
@@ -406,9 +392,9 @@ func (d *Diff) update(old, new []string) bool {
 		d.fold.shift(before, new)
 	}
 	d.refold()
-	if d.findQ != "" { // 内容变了：重找，当前那处留着（夹到新的个数里）
-		d.search()
-		d.findCur = min(d.findCur, len(d.matches)-1)
+	if d.search.q != "" { // 内容变了：重找，当前那处留着（夹到新的个数里）
+		d.search.run()
+		d.search.cur = min(d.search.cur, len(d.search.matches)-1)
 	}
 	return true
 }
@@ -445,9 +431,9 @@ func (d *Diff) SetIgnoreTrim(on bool) {
 	d.open = map[int]Reveal{}
 	d.cur = min(d.cur, len(d.hunks)-1)
 	d.refold()
-	if d.findQ != "" {
-		d.search()
-		d.findCur = min(d.findCur, len(d.matches)-1)
+	if d.search.q != "" {
+		d.search.run()
+		d.search.cur = min(d.search.cur, len(d.search.matches)-1)
 	}
 }
 
@@ -981,7 +967,7 @@ func View(c *wui.Context, key any, d *Diff, s Style) wui.Element {
 		g := d.geomNow(&s)
 		d.vp.apply(g)
 		d.revealCaret(g, &s)
-		d.revealFind(g, &s)
+		d.search.scroll(g, &s)
 		d.vp.clamp(g)
 	}
 	el := wui.Box(c.Key(key)).Grow(1).MinHeight(0).MinWidth(0).Clip().Background(s.Code.Background).Label(s.Label).
@@ -1015,7 +1001,7 @@ func View(c *wui.Context, key any, d *Diff, s Style) wui.Element {
 		d.textLeft = [2]float32{r.X + g.paneX[0] + g.textX, r.X + g.paneX[1] + g.textX}
 		d.vp.apply(g)
 		d.revealCaret(g, &s)
-		d.revealFind(g, &s)
+		d.search.scroll(g, &s)
 		d.vp.clamp(g)
 		p.Clip(r, 0, func() { d.paint(p, r, g, &s) }) // 最后一行露一半时别画到下面那栏上
 	})
@@ -1034,9 +1020,9 @@ func View(c *wui.Context, key any, d *Diff, s Style) wui.Element {
 	if d.plain && d.sel.b.line < len(d.lines[1]) {
 		cur = clean(d.lines[1][d.sel.b.line])
 	}
-	d.occTick(c, &s, cur)
-	size, fsize := d.barBox, d.findBox
-	d.barBox, d.findBox = wui.Rect{}, wui.Rect{}
+	d.occ.tick(c, &s, cur)
+	size, fsize := d.barBox, d.search.box
+	d.barBox, d.search.box = wui.Rect{}, wui.Rect{}
 	findOpen := d.Find.Open && s.FindBar != nil
 	if findOpen {
 		el.Children(func() {
@@ -1047,7 +1033,7 @@ func View(c *wui.Context, key any, d *Diff, s Style) wui.Element {
 			} else if fsize.W == 0 {
 				fsize = wui.Rect{W: 300, H: 32}
 			}
-			d.findBox = wui.Rect{X: d.w - rulerW - 10 - fsize.W, Y: findTop, W: fsize.W, H: fsize.H}
+			d.search.box = wui.Rect{X: d.w - rulerW - 10 - fsize.W, Y: findTop, W: fsize.W, H: fsize.H}
 		})
 	}
 	if i := d.barHunk(); i >= 0 && s.HunkBar != nil {
@@ -1125,7 +1111,7 @@ func (d *Diff) input(ev wui.InputEvent, s *Style) bool {
 		return took
 	}
 	if ev.Kind != wui.InputScroll && !d.vp.drag && (d.barBox.W > 0 && d.barBox.Contains(ev.X, ev.Y) ||
-		d.findBox.W > 0 && d.findBox.Contains(ev.X, ev.Y)) {
+		d.search.box.W > 0 && d.search.box.Contains(ev.X, ev.Y)) {
 		return false // 在改动上那排按钮上：归按钮，指针下的那处改动不变
 	}
 	if !d.vp.drag && !d.selecting && !d.picking {
@@ -1558,7 +1544,7 @@ func (d *Diff) paint(p *wui.Painter, r wui.Rect, g geom, s *Style) {
 		d.mm.lines = nil
 		d.wrap.topsDirty, d.wrap.etopsDirty = true, true
 	}
-	d.occ = d.occurText()
+	d.occ.text = d.occ.pick()
 	d.brkOK = false
 	if d.buf != nil && d.focused && d.sel.side == 1 && d.sel.empty() && len(d.lines[1]) > 0 {
 		at, m, ok := d.matchBracket(1, d.sel.b)
@@ -1708,8 +1694,8 @@ func (d *Diff) paintCell(p *wui.Painter, r wui.Rect, g geom, s *Style, side int,
 				p.Fill(wui.Rect{X: sx + rc.X, Y: vy(rc.Y), W: rc.W, H: g.lh}, wordBg, 2)
 			}
 		}
-		for _, o := range d.occurrences(side, line) { // 和选中的字一样的别处：淡淡的一层
-			a, b := min(o, len(l.u16)-1), min(o+len(d.occ), len(l.u16)-1)
+		for _, o := range d.occ.in(side, line) { // 和选中的字一样的别处：淡淡的一层
+			a, b := min(o, len(l.u16)-1), min(o+len(d.occ.text), len(l.u16)-1)
 			for _, rc := range l.l.SelectionRects(wui.TextInputRange{Start: l.u16[a], End: l.u16[b]}) {
 				p.Fill(wui.Rect{X: sx + rc.X, Y: vy(rc.Y) + 1, W: rc.W, H: g.lh - 2}, s.Code.Occurrence, 2)
 			}
@@ -1717,11 +1703,11 @@ func (d *Diff) paintCell(p *wui.Painter, r wui.Rect, g geom, s *Style, side int,
 		if side == 1 {
 			d.paintMarks(p, l, line, sx, vy, g, s)
 		}
-		for _, k := range d.findSpans(side, row) { // 找到的字：当前那处深一点
-			m := d.matches[k]
+		for _, k := range d.search.spans(side, row) { // 找到的字：当前那处深一点
+			m := d.search.matches[k]
 			a, b := min(m.start, len(l.u16)-1), min(m.end, len(l.u16)-1)
 			c := s.Code.Match
-			if k == d.findCur {
+			if k == d.search.cur {
 				c = s.Code.CurrentMatch
 			}
 			for _, rc := range l.l.SelectionRects(wui.TextInputRange{Start: l.u16[a], End: l.u16[b]}) {

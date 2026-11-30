@@ -160,7 +160,7 @@ func gedFile(win *app.Window, wsp *app.Workspace, actApp gedFileAppActs, actEd a
 				actLSP.CloseSignature(d)
 				return true
 			case g.Find.Open:
-				g.CloseFind()
+				g.Search().Close()
 				return true
 			}
 		}

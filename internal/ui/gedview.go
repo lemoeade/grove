@@ -28,10 +28,20 @@ func (v gedDiffView) Hunks() []text.DiffHunk {
 
 func (v gedDiffView) FindShown() bool { return gedFindShown(v.Diff) }
 
+// 查找条在 ged 的 Search 上。
+func (v gedDiffView) OpenFind()             { v.Search().Open() }
+func (v gedDiffView) OpenReplace()          { v.Search().OpenReplace() }
+func (v gedDiffView) FindStep(dir int) bool { return v.Search().Step(dir) }
+
 // gedEdView 把 ged 的单栏编辑器当 docs.EditorView 交给标签。
 type gedEdView struct{ *ged.Diff }
 
 func (v gedEdView) FindShown() bool { return gedFindShown(v.Diff) }
+
+// 查找条在 ged 的 Search 上。
+func (v gedEdView) OpenFind()             { v.Search().Open() }
+func (v gedEdView) OpenReplace()          { v.Search().OpenReplace() }
+func (v gedEdView) FindStep(dir int) bool { return v.Search().Step(dir) }
 
 // 滚动、行和屏幕行的换算在 ged 的 Viewport 上。
 func (v gedEdView) VisibleLines() (first, last int)  { return v.Viewport().VisibleLines() }
@@ -223,7 +233,7 @@ func gedMenu(win *app.Window, actEd app.EdMod, actGit app.GitMod, actMD app.MDMo
 		}
 	}
 	if key(m.Item(i18n.T("查找…")), "edit.find").Chosen() {
-		g.OpenFind()
+		g.Search().Open()
 	}
 	if key(m.Item(i18n.T("下一处改动")), "diff.nextHunk").Disabled(!app.CanGoToHunk(d, 1)).Chosen() {
 		actOps.GoToHunk(d, 1)
@@ -266,7 +276,7 @@ func gedMenu(win *app.Window, actEd app.EdMod, actGit app.GitMod, actMD app.MDMo
 func gedKeys(goToHunk func(d *docs.Doc, dir int), d *docs.Doc, ev wui.InputEvent) bool {
 	mods := ev.Mods & (wui.Shift | wui.Ctrl | wui.Alt | wui.Super)
 	if ev.Key == wui.KeyEscape && mods == 0 && viewOf(d).diff.Find.Open {
-		viewOf(d).diff.CloseFind()
+		viewOf(d).diff.Search().Close()
 		return true
 	}
 	for _, k := range []struct {
@@ -363,11 +373,11 @@ func gedFindBar(c *wui.Context, bar wui.Element, g *ged.Diff, label string) {
 					OnTextKey(func(k wui.TextKey) bool {
 						switch {
 						case k.Key == wui.KeyEscape && k.Mods == 0:
-							g.CloseFind()
+							g.Search().Close()
 						case k.Key == wui.KeyEnter && k.Mods == wui.Shift, k.Key == wui.KeyG && k.Mods == wui.Shift|wui.Super:
-							g.FindStep(-1)
+							g.Search().Step(-1)
 						case k.Key == wui.KeyG && k.Mods == wui.Super:
-							g.FindStep(1)
+							g.Search().Step(1)
 						default:
 							return false
 						}
@@ -377,11 +387,11 @@ func gedFindBar(c *wui.Context, bar wui.Element, g *ged.Diff, label string) {
 					f.Focus = false
 					in.Focus().SetTextSelection(0, len([]rune(f.Text)))
 				}
-				g.SetFind(f.Text)
+				g.Search().Set(f.Text)
 				if in.Submitted() {
-					g.FindStep(1)
+					g.Search().Step(1)
 				}
-				cur, total, more := g.FindStatus()
+				cur, total, more := g.Search().Status()
 				count, col := "", t.TextMuted
 				switch {
 				case f.Text == "":
@@ -393,9 +403,9 @@ func gedFindBar(c *wui.Context, bar wui.Element, g *ged.Diff, label string) {
 					count = i18n.Tf("%d / %d", cur, total)
 				}
 				wui.Text(c, count).FontSize(11).TextColor(col).SingleLine().MinWidth(52).TextAlign(wui.End).Margin(0, 4, 0, 0)
-				iconButton(c, iconChevronUp, i18n.T("查找上一个（⇧↩）"), func() { g.FindStep(-1) })
-				iconButton(c, iconChevron, app.Tip(i18n.T("查找下一个"), "edit.findNext"), func() { g.FindStep(1) })
-				iconButton(c, iconClose, i18n.T("关闭查找"), g.CloseFind)
+				iconButton(c, iconChevronUp, i18n.T("查找上一个（⇧↩）"), func() { g.Search().Step(-1) })
+				iconButton(c, iconChevron, app.Tip(i18n.T("查找下一个"), "edit.findNext"), func() { g.Search().Step(1) })
+				iconButton(c, iconClose, i18n.T("关闭查找"), g.Search().Close)
 			})
 			if !f.Replace {
 				return
@@ -406,9 +416,9 @@ func gedFindBar(c *wui.Context, bar wui.Element, g *ged.Diff, label string) {
 					OnTextKey(func(k wui.TextKey) bool {
 						switch {
 						case k.Key == wui.KeyEscape && k.Mods == 0:
-							g.CloseFind()
+							g.Search().Close()
 						case k.Key == wui.KeyEnter && k.Mods == wui.Super|wui.Alt:
-							g.ReplaceAll()
+							g.Search().ReplaceAll()
 						default:
 							return false
 						}
@@ -419,10 +429,10 @@ func gedFindBar(c *wui.Context, bar wui.Element, g *ged.Diff, label string) {
 					in.Focus().SetTextSelection(0, len([]rune(f.With)))
 				}
 				if in.Submitted() { // ↩ 替换当前那处、跳到下一处
-					g.ReplaceOne()
+					g.Search().ReplaceOne()
 				}
-				iconButton(c, iconReplace, i18n.T("替换（↩）"), func() { g.ReplaceOne() })
-				iconButton(c, iconCheck, i18n.T("全部替换（⌥⌘↩）"), func() { g.ReplaceAll() })
+				iconButton(c, iconReplace, i18n.T("替换（↩）"), func() { g.Search().ReplaceOne() })
+				iconButton(c, iconCheck, i18n.T("全部替换（⌥⌘↩）"), func() { g.Search().ReplaceAll() })
 			})
 		})
 	})

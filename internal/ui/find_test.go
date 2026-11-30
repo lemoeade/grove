@@ -41,7 +41,7 @@ func TestFindReplaceGoToLine(t *testing.T) {
 	tt.Type("第 2")
 	tt.Frame()
 	tt.Frame()
-	if _, n, _ := viewOf(d).ed.FindStatus(); n != 11 { // 第 2 行、第 20–29 行
+	if _, n, _ := viewOf(d).ed.Search().Status(); n != 11 { // 第 2 行、第 20–29 行
 		t.Fatalf("“第 2” 找到 %d 处", n)
 	}
 	mustText(t, tt, "1 / 11")

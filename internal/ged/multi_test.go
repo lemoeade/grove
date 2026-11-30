@@ -227,13 +227,13 @@ func TestCaseFuncs(t *testing.T) {
 // 在选中的字里查找：只找选区里的。
 func TestFindInSelection(t *testing.T) {
 	d, _ := cursorsState(t, "ab\n^ab\nab|\nab")
-	d.toggleFindScope()
-	if !d.FindInSelection() {
+	d.search.toggleScope()
+	if !d.search.InSelection() {
 		t.Fatal("没开在选中的字里查找")
 	}
-	d.findQ = "ab"
-	d.search()
-	if n := len(d.matches); n != 2 {
+	d.search.q = "ab"
+	d.search.run()
+	if n := len(d.search.matches); n != 2 {
 		t.Fatalf("找到 %d 处，应为 2", n)
 	}
 }

@@ -87,9 +87,9 @@ func TestOccurrences(t *testing.T) {
 	d := NewDiff()
 	d.Set(1, func() ([]string, []string) { return old, new }, nil)
 	d.sel = selection{side: 1, a: pos{0, 0}, b: pos{0, 3}} // 选中新的一边第一行的 foo
-	d.occ = d.occurText()
-	if d.occ != "foo" {
-		t.Fatalf("occurText = %q", d.occ)
+	d.occ.text = d.occ.pick()
+	if d.occ.text != "foo" {
+		t.Fatalf("pick = %q", d.occ.text)
 	}
 	if got := d.Occurrences(1, 0); len(got) != 1 || got[0] != 11 {
 		t.Errorf("同一行里另一处 foo：%v", got)
@@ -101,11 +101,11 @@ func TestOccurrences(t *testing.T) {
 		t.Errorf("旧的一边两处都涂：%v", got)
 	}
 	d.sel = selection{side: 1, a: pos{2, 0}, b: pos{2, 2}} // 全是空白：不涂
-	if d.occurText() != "" {
+	if d.occ.pick() != "" {
 		t.Error("全是空白的不该涂别处")
 	}
 	d.sel = selection{side: 1, a: pos{0, 0}, b: pos{1, 2}} // 跨行：不涂
-	if d.occurText() != "" {
+	if d.occ.pick() != "" {
 		t.Error("跨行的不该涂别处")
 	}
 }

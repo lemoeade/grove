@@ -24,12 +24,12 @@ func TestWordOccurrences(t *testing.T) {
 	tt.Frame()
 	d.PlaceCaret(0, 1) // 停在第一个 foo 里
 	tt.Frame()
-	if d.occ != "" {
+	if d.occ.text != "" {
 		t.Fatal("刚挪过去还没停稳就涂了")
 	}
 	tt.Advance(OccurRest + 10*time.Millisecond)
-	if d.occ != "foo" || !d.occWord {
-		t.Fatalf("停稳以后该涂光标下的词：occ = %q", d.occ)
+	if d.occ.text != "foo" || !d.occ.word {
+		t.Fatalf("停稳以后该涂光标下的词：occ = %q", d.occ.text)
 	}
 	if got := d.Occurrences(1, 0); len(got) != 1 || got[0] != 11 {
 		t.Errorf("同一行另一处 foo（光标下那处自己不算）：%v", got)
@@ -39,27 +39,27 @@ func TestWordOccurrences(t *testing.T) {
 	}
 	d.PlaceCaret(1, 13) // 同一个词的另一处（在末尾）：接着涂，不重新计时
 	tt.Frame()
-	if d.occ != "foo" {
-		t.Fatalf("同一个词换一处该接着涂：occ = %q", d.occ)
+	if d.occ.text != "foo" {
+		t.Fatalf("同一个词换一处该接着涂：occ = %q", d.occ.text)
 	}
 	if got := d.Occurrences(1, 0); len(got) != 2 {
 		t.Errorf("换到第二行以后第一行两处都涂：%v", got)
 	}
 	b.Edit(text.Edit{Start: 0, End: 0, Text: "x"}) // 改了字：先不涂
 	tt.Frame()
-	if d.occ != "" {
+	if d.occ.text != "" {
 		t.Fatal("改了字还在涂")
 	}
 	d.PlaceCaret(0, 5) // 停在 := 上：不是词
 	tt.Advance(OccurRest + 10*time.Millisecond)
-	if d.occ != "" {
-		t.Fatalf("不在词上不该涂：%q", d.occ)
+	if d.occ.text != "" {
+		t.Fatalf("不在词上不该涂：%q", d.occ.text)
 	}
 	d.PlaceCaret(0, 9) // 多光标：不涂
 	d.extra = []selection{{side: 1}}
 	tt.Advance(OccurRest + 10*time.Millisecond)
-	if d.occ != "" {
-		t.Fatalf("多光标时不该涂：%q", d.occ)
+	if d.occ.text != "" {
+		t.Fatalf("多光标时不该涂：%q", d.occ.text)
 	}
 }
 

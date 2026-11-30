@@ -740,7 +740,7 @@ func TestGedFind(t *testing.T) {
 	tt.Frame()
 	tt.Frame()
 	// import "fmt"（没改，只算新的一边）、fmt.Errorf（加的）、fmt.Println（改的，旧的一边那行没有）
-	if _, total, _ := g.FindStatus(); total != 3 {
+	if _, total, _ := g.Search().Status(); total != 3 {
 		t.Fatalf("找 FMT 有 %d 处，应为 3", total)
 	}
 	for range 3 { // 绕一圈：总会跳到开头折起来的 import 那行
@@ -750,7 +750,7 @@ func TestGedFind(t *testing.T) {
 	if g.Rows()[0].Kind == ged.Fold && g.Rows()[0].N > 2 {
 		t.Errorf("跳到折起来的 import 那行没展开：%v", g.Rows()[0])
 	}
-	cur, _, _ := g.FindStatus()
+	cur, _, _ := g.Search().Status()
 	if cur < 1 {
 		t.Errorf("↩ 后没有当前那处：%d", cur)
 	}

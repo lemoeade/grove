@@ -84,6 +84,10 @@ type gedView struct{ *ged.Diff }
 
 func (v gedView) FindShown() bool { return v.Find.Open && v.Find.Text != "" }
 
+func (v gedView) OpenFind()             { v.Search().Open() }
+func (v gedView) OpenReplace()          { v.Search().OpenReplace() }
+func (v gedView) FindStep(dir int) bool { return v.Search().Step(dir) }
+
 func (v gedView) VisibleLines() (first, last int)  { return v.Viewport().VisibleLines() }
 func (v gedView) TopLine() (line float64, ok bool) { return v.Viewport().TopLine() }
 func (v gedView) RowOf(line float64) float64       { return v.Viewport().RowOf(line) }

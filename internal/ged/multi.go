@@ -883,9 +883,9 @@ func (d *Diff) plainCommand(cmd editor.Command, g geom, s *Style) bool {
 		if t == "" || strings.Contains(t, "\n") {
 			return true
 		}
-		d.Find.Text, d.findQ = t, "\x00"
+		d.Find.Text, d.search.q = t, "\x00"
 	case editor.FindInSelection:
-		d.toggleFindScope()
+		d.search.toggleScope()
 	case editor.NextHunk, editor.PreviousHunk:
 		l, ok := nextChange(s.Changes, d.sel.b.line, map[bool]int{true: 1, false: -1}[cmd == editor.NextHunk])
 		if !ok {

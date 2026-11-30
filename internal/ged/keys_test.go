@@ -219,32 +219,32 @@ func TestReplace(t *testing.T) {
 	d.align()
 	d.buf = s.Buf
 	d.editable = true
-	d.OpenReplace()
-	if !d.Find.Replace || !d.CanReplace() {
+	d.search.OpenReplace()
+	if !d.Find.Replace || !d.search.CanReplace() {
 		t.Fatal("就地编辑时 OpenReplace 该开替换")
 	}
 	d.Find.With = "x"
-	d.SetFind("foo")
-	if _, total, _ := d.FindStatus(); total != 4 { // 旧的 foo、新的 foo、Foo、第二行的 foo
+	d.search.Set("foo")
+	if _, total, _ := d.search.Status(); total != 4 { // 旧的 foo、新的 foo、Foo、第二行的 foo
 		t.Fatalf("找到 %d 处", total)
 	}
-	d.findCur = 0 // 旧的一边那处
-	if d.ReplaceOne() {
+	d.search.cur = 0 // 旧的一边那处
+	if d.search.ReplaceOne() {
 		t.Fatal("当前那处在旧的一边：该先跳过去，不换")
 	}
-	if m := d.matches[d.findCur]; m.side != 1 || m.line != 0 || m.start != 0 {
+	if m := d.search.matches[d.search.cur]; m.side != 1 || m.line != 0 || m.start != 0 {
 		t.Fatalf("跳到了 %+v", m)
 	}
-	if !d.ReplaceOne() {
+	if !d.search.ReplaceOne() {
 		t.Fatal("没换")
 	}
 	if got := strings.Join(d.lines[1], "\n"); got != "x := Foo\nbar(foo)" {
 		t.Fatalf("换一处：%q", got)
 	}
-	if m := d.matches[d.findCur]; m.side != 1 || m.line != 0 || m.start != len("x := ") {
+	if m := d.search.matches[d.search.cur]; m.side != 1 || m.line != 0 || m.start != len("x := ") {
 		t.Fatalf("换完该到下一处：%+v", m)
 	}
-	if n := d.ReplaceAll(); n != 2 {
+	if n := d.search.ReplaceAll(); n != 2 {
 		t.Fatalf("全部替换换了 %d 处", n)
 	}
 	if got := strings.Join(d.lines[1], "\n"); got != "x := x\nbar(x)" {
@@ -254,7 +254,7 @@ func TestReplace(t *testing.T) {
 	if got := strings.Join(d.lines[1], "\n"); got != "x := Foo\nbar(foo)" {
 		t.Fatalf("全部替换该一步撤销：%q", got)
 	}
-	d.OpenFind()
+	d.search.Open()
 	if d.Find.Replace {
 		t.Error("⌘F 收起替换")
 	}

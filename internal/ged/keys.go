@@ -132,18 +132,18 @@ func (d *Diff) runEdit(cmd editor.Command, c pos, g geom, s *Style) bool {
 		}
 		switch cmd { // 单栏编辑器的查找条是 ged 的（Diff 的查找由 App 的命令开）
 		case editor.Find:
-			d.OpenFind()
+			d.search.Open()
 			return true
 		case editor.FindReplace:
-			d.OpenReplace()
+			d.search.OpenReplace()
 			return true
 		case editor.FindNext, editor.FindPrevious:
 			if !d.Find.Open || d.Find.Text == "" {
-				d.OpenFind()
+				d.search.Open()
 			} else if cmd == editor.FindNext {
-				d.FindStep(1)
+				d.search.Step(1)
 			} else {
-				d.FindStep(-1)
+				d.search.Step(-1)
 			}
 			return true
 		}
