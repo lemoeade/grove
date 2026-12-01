@@ -200,7 +200,8 @@ if any count rises above the one recorded in its `baseline.json`.
 - Colors are supplied by `gedStyle` from Grove's theme: the backgrounds are `diffAddedLine` / `diffDeletedLine`
   and `diffTint` (`ui/diffstyle.go`, VS Code's default-theme `#9bb95533` / `#ff000033`); in the VS Code style (the default) they switch to VS Code 2026's Diff colors,
   `PlainNumbers` keeps the line numbers of changed lines uncolored, and brackets are colored by nesting level (see [Appearance](look.md)).
-- You can scroll three lines past the last line (`Diff.tail`).
+- You can scroll past the last line (`Diff.tail`): like the single-pane editor (VS Code's scrollBeyondLastLine), a diff
+  taller than the view can scroll its last line up to the top; one that fits leaves three lines.
 
 ### Hunk buttons, previous / next change
 

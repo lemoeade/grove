@@ -762,10 +762,10 @@ type fontWidth struct {
 // lastWidth 是 charWidth 上一次问的字体和宽。
 var lastWidth atomic.Pointer[fontWidth]
 
-// tail 是最后一行下面还能滚出来多少：Diff 三行；单栏编辑器照 VS Code 的 scrollBeyondLastLine，最后一行能滚到顶上
-// （一屏放得下的文件不滚）。恢复的标签滚回原来的顶、跳到文件末尾的定义都靠它。
+// tail 是最后一行下面还能滚出来多少：照 VS Code 的 scrollBeyondLastLine，单栏编辑器和 Diff（并排、统一）都能把最后一行
+// 滚到顶上；一屏放得下的不滚，只留三行。恢复的标签滚回原来的顶、跳到文件末尾的定义、跳到最后一处改动都靠它。
 func (d *diffLayer) tail(g geom) float32 {
-	if d.plain && g.content > g.h {
+	if g.content > g.h {
 		return max(g.lh*3, g.h-g.lh)
 	}
 	return g.lh * 3

@@ -4,6 +4,9 @@ What changed in each version, newest first.
 
 ## Unreleased
 
+- Diff tabs, compare tabs and the replace preview scroll past the last line like the editor: when the diff is taller
+  than the view, its last line can be scrolled up to the top instead of stopping three lines below it.
+
 ## v0.4.0 — 2026-11-30
 
 - Closing and reopening the Settings window starts the Language Servers page fresh: rows expanded and custom-server
