@@ -4,6 +4,7 @@ import (
 	"math/rand/v2"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -99,21 +100,22 @@ func TestWrapTypingBigFile(t *testing.T) {
 	d.sel = selection{side: 1, a: pos{3, 1}, b: pos{3, 1}}
 	start := time.Now()
 	// 只算画：以前每帧都把十万行的 tops 重算好几遍（改了字以后把缓冲区重新切成行另算，不归这里）。
-	// 比中位数不比总和：整套测试并行跑时别的包抢 CPU，几帧被拖慢就能把总和顶过线
-	frames := make([]time.Duration, 0, 300)
+	// 量进程用掉的 CPU 时间、不量墙上时间：机器忙（别的包、别的程序抢核）时等核的那段不算进来，量的只是干了多少活
+	var frames time.Duration
 	for i := range 300 {
 		ch := "a"
 		if i%50 == 49 {
 			ch = "\n" // 隔一阵换一行：行数变
 		}
 		d.typeText(&st, ch, editTyping)
-		f := time.Now()
+		f := cpuTime(t)
 		tt.Frame()
-		frames = append(frames, time.Since(f))
+		frames += cpuTime(t) - f
 	}
-	slices.Sort(frames)
-	if med := frames[len(frames)/2]; med*300 > testutil.Budget(500*time.Millisecond) { // 这样一帧零点几毫秒，以前七毫秒上下
-		t.Errorf("打 300 个字，一帧中位数 %v、最慢 %v（一共 %v）", med, frames[len(frames)-1], time.Since(start))
+	// -race 下这段循环慢二十来倍，比 Budget 放宽的三倍多得多，量不出新旧之分：只量不带 -race 的，后面查 tops 的照样跑
+	// 这样四五百毫秒（连 GC），每帧只重算一遍 tops 就两秒半往上，以前每帧算好几遍
+	if !testutil.Race && frames > testutil.Budget(1200*time.Millisecond) {
+		t.Errorf("打 300 个字，画用了 %v CPU（墙上一共 %v）", frames, time.Since(start))
 	}
 	if n := d.nrows(); d.wrap.tops.len() != n || d.wrap.etops.len() != n || n != 100000+6+1 {
 		t.Fatalf("行 %d，tops %d，etops %d", n, d.wrap.tops.len(), d.wrap.etops.len())
@@ -124,4 +126,13 @@ func TestWrapTypingBigFile(t *testing.T) {
 	if !slices.Equal(got, d.wrap.etops.n) {
 		t.Errorf("一行行改的 etops 和整个重算的不一样")
 	}
+}
+
+// cpuTime 是这个进程到现在用掉的 CPU 时间（用户态加内核态，各线程合计）。
+func cpuTime(t *testing.T) time.Duration {
+	var ru syscall.Rusage
+	if err := syscall.Getrusage(syscall.RUSAGE_SELF, &ru); err != nil {
+		t.Fatal(err)
+	}
+	return time.Duration(ru.Utime.Nano() + ru.Stime.Nano())
 }
