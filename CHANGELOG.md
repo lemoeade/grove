@@ -4,6 +4,8 @@ What changed in each version, newest first.
 
 ## Unreleased
 
+## v0.5.0 — 2026-12-01
+
 - Diff tabs, compare tabs and the replace preview scroll past the last line like the editor: when the diff is taller
   than the view, its last line can be scrolled up to the top instead of stopping three lines below it.
 - Fixed a crash when a regular-expression search matched across lines starting in trailing spaces at the end of a
