@@ -94,7 +94,7 @@ func RunOpKeep(ctx context.Context, root, input string, env []string, keep *Keep
 func newOp(ctx context.Context, dir string, env, args []string) (cmd *exec.Cmd, reap func()) {
 	cmd = exec.CommandContext(ctx, "git", append([]string{"-c", "core.quotePath=false", "-c", "color.ui=never"}, args...)...)
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "LC_ALL=C", "GIT_TERMINAL_PROMPT=0", "GIT_EDITOR=true",
+	cmd.Env = append(environ(), "LC_ALL=C", "GIT_TERMINAL_PROMPT=0", "GIT_EDITOR=true",
 		"GIT_SEQUENCE_EDITOR=true", "GIT_PAGER=cat", "PAGER=cat", "GIT_ASKPASS=true")
 	cmd.Env = append(cmd.Env, env...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
@@ -659,8 +659,9 @@ func LsFiles(ctx context.Context, root string) ([]string, error) {
 }
 
 // Listing 是 LsFilesModes 列的：Paths 同 LsFiles；Links 是其中索引里是符号链接的（mode 120000），
-// Others 是其中未跟踪的（git 不记它们是什么，要知道是不是链接得自己看磁盘）。
-type Listing struct{ Paths, Links, Others []string }
+// Others 是其中未跟踪的（git 不记它们是什么，要知道是不是链接得自己看磁盘）。Nested 是未跟踪的嵌套仓库
+// （ls-files 把它列成 "名字/"，不往里列；不在 Paths 里，路径后面不带 /）。
+type Listing struct{ Paths, Links, Others, Nested []string }
 
 // LsFilesModes 同 LsFiles，另外分出符号链接和未跟踪的（文件树给链接画标识用）；还是一个 ls-files 进程，
 // 加了 -s：跟踪的那项前面是"mode 对象 阶段\t"，未跟踪的只有路径。
@@ -697,6 +698,10 @@ func lsFiles(ctx context.Context, root string, modes bool) (Listing, error) {
 			continue
 		}
 		seen[s] = true
+		if d, ok := strings.CutSuffix(s, "/"); ok && !tracked { // 未跟踪的嵌套仓库：不是文件，打不开
+			l.Nested = append(l.Nested, d)
+			continue
+		}
 		l.Paths = append(l.Paths, s)
 		switch {
 		case link:
@@ -752,7 +757,7 @@ func CheckIgnore(ctx context.Context, root string, paths []string) (map[string]b
 	}
 	cmd := exec.CommandContext(ctx, "git", "check-ignore", "--stdin", "-z", "--no-index")
 	cmd.Dir = root
-	cmd.Env = append(os.Environ(), "LC_ALL=C", "GIT_OPTIONAL_LOCKS=0")
+	cmd.Env = append(environ(), "LC_ALL=C", "GIT_OPTIONAL_LOCKS=0")
 	cmd.Stdin = strings.NewReader(strings.Join(paths, "\x00") + "\x00")
 	out, err := cmd.Output()
 	var ee *exec.ExitError

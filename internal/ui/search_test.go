@@ -76,6 +76,31 @@ func TestSearchPage(t *testing.T) {
 	if len(uitest.SearchRows(a)) != 2 {
 		t.Fatalf("→ 没展开：%+v", uitest.SearchRows(a))
 	}
+	// 单击已经选着的行（不算选中变了）：文件行照样收起 / 展开，那一处照样再开
+	if uitest.SearchSel(a) != 0 {
+		t.Fatalf("← → 以后 sel=%d", uitest.SearchSel(a))
+	}
+	mustClickRow(t, tt, "结果文件 demo/a.txt")
+	tt.Frame()
+	if len(uitest.SearchRows(a)) != 1 {
+		t.Fatalf("单击选着的文件行没收起：%+v", uitest.SearchRows(a))
+	}
+	mustClickRow(t, tt, "结果文件 demo/a.txt")
+	tt.Frame()
+	if len(uitest.SearchRows(a)) != 2 {
+		t.Fatalf("再单击没展开：%+v", uitest.SearchRows(a))
+	}
+	mustClickRow(t, tt, "结果 demo/a.txt:20:14")
+	a.Ed().OpenFile(r, "README.md", true)
+	tt.Frame()
+	if c := a.Ed().CurrentDoc(); c == nil || uitest.Rel(c) != "README.md" {
+		t.Fatalf("没换到 README.md：%+v", c)
+	}
+	mustClickRow(t, tt, "结果 demo/a.txt:20:14")
+	tt.Frame()
+	if c := a.Ed().CurrentDoc(); c != d {
+		t.Fatalf("单击选着的那一处没开回 a.txt：%+v", c)
+	}
 
 	// 区分大小写 / 全字匹配 / 正则
 	mustClick(t, tt, "搜索文字")

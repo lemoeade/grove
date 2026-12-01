@@ -494,3 +494,38 @@ func TestMeasureFileSymbols(t *testing.T) {
 	slices.Sort(hit)
 	t.Logf("缓存命中重算一次：中位 %v、最快 %v、最慢 %v（%d 项）", hit[5].Round(10*time.Microsecond), hit[0].Round(10*time.Microsecond), hit[9].Round(10*time.Microsecond), len(p.Items))
 }
+
+// 面板开着时命令变得能用了（取回做完、换了标签）：那一行不再灰、回车照做，选中不跳回第一项。
+func TestPaletteCommandAvailability(t *testing.T) {
+	_, ws := testutil.TempRepo(t)
+	a, _ := newTestApp(t, ws)
+	on, ran := false, 0
+	old := Commands
+	Commands = append(slices.Clone(Commands),
+		&Command{ID: "test.one", Title: "测试开关一", Group: "Git", Run: func(*App) {}},
+		&Command{ID: "test.two", Title: "测试开关二", Group: "Git", Run: func(*App) { ran++ },
+			Why: func(*App) string {
+				if on {
+					return ""
+				}
+				return "还在取回"
+			}})
+	t.Cleanup(func() { Commands = old })
+
+	p := &a.Ws.Palette
+	a.Palette().OpenPalette(">测试开关")
+	a.Palette().UpdatePalette()
+	if got := itemTexts(p.Items); len(got) < 2 || got[1] != "测试开关二" || !p.Items[1].Off || !strings.Contains(p.Items[1].Detail, "还在取回") {
+		t.Fatalf("开关二应灰着：%v %+v", got, p.Items)
+	}
+	a.Palette().MovePalette(1)
+	on = true
+	a.Palette().UpdatePalette()
+	if p.Sel != 1 || p.Items[1].Off || strings.Contains(p.Items[1].Detail, "还在取回") {
+		t.Fatalf("能用了应不再灰、选中不动：sel=%d %+v", p.Sel, p.Items[1])
+	}
+	a.Palette().AcceptPalette(p.Sel)
+	if ran != 1 || p.Open {
+		t.Errorf("回车应执行：ran=%d open=%v toast=%q", ran, p.Open, a.Ws.Toast)
+	}
+}

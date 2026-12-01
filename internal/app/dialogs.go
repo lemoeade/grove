@@ -126,9 +126,7 @@ func (wi WinMod) AnswerClose(q *CloseAsk, choice int) {
 	wi.Dismiss(q)
 	switch choice {
 	case 2:
-		if wi.ed().WriteDoc(q.Doc, true) == nil {
-			wi.ed().RemoveDoc(q.Doc)
-		}
+		wi.ed().saveAndRemove(q.Doc)
 	case 1:
 		wi.ed().RemoveDoc(q.Doc)
 	}
@@ -153,7 +151,7 @@ func (a *App) Win() WinMod { return WinMod{a} }
 // winEdDeps 是窗口模块用的编辑器模块方法。
 type winEdDeps interface {
 	RemoveDoc(d *docs.Doc)
-	WriteDoc(d *docs.Doc, tidy bool) error
+	saveAndRemove(d *docs.Doc)
 }
 
 func (wi WinMod) ed() winEdDeps { return wi.a.Ed() }

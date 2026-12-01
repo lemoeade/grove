@@ -35,6 +35,7 @@ func (m *Matcher) Plan(data []byte, ms []Match, repl string) (edits []Edit, stal
 	ms = slices.Clone(ms)
 	slices.SortFunc(ms, func(x, y Match) int { return cmp.Or(cmp.Compare(x.Line, y.Line), cmp.Compare(x.Col, y.Col)) })
 	line, lineStart, end := 0, bomLen(data), 0 // end 是上一处改到哪
+	var eol lineEnds                           // 同一行上的匹配共用找到的行尾
 	for _, mt := range ms {
 		for lineStart >= 0 && line < mt.Line {
 			i := bytes.IndexByte(data[lineStart:], '\n')
@@ -45,7 +46,7 @@ func (m *Matcher) Plan(data []byte, ms []Match, repl string) (edits []Edit, stal
 			lineStart += i + 1
 			line++
 		}
-		text, span, ok := m.at(data, lineStart, mt, repl, crlf, hits)
+		text, span, ok := m.at(data, lineStart, mt, repl, crlf, hits, &eol)
 		if s := lineStart + mt.Col; ok && s >= end {
 			edits = append(edits, Edit{s, s + span, text})
 			end = s + span
@@ -58,7 +59,7 @@ func (m *Matcher) Plan(data []byte, ms []Match, repl string) (edits []Edit, stal
 
 // at 核对 mt 还在 data 里原来的地方（lineStart 是它那一行的起点，-1 是没有这一行），返回它换成的文字和在 data 里的长度
 // （crlf 是 data 用 \r\n 换行：磁盘上的，长度是 Span；不然是编辑器缓冲区，长度是 BufLen）。hits 是高级正则的 advHits。
-func (m *Matcher) at(data []byte, lineStart int, mt Match, repl string, crlf bool, hits map[int]advHit) (string, int, bool) {
+func (m *Matcher) at(data []byte, lineStart int, mt Match, repl string, crlf bool, hits map[int]advHit, eol *lineEnds) (string, int, bool) {
 	span := mt.Span
 	if !crlf {
 		span = mt.BufLen()
@@ -67,14 +68,10 @@ func (m *Matcher) at(data []byte, lineStart int, mt Match, repl string, crlf boo
 	if lineStart < 0 || mt.Col < 0 || span <= 0 || e > len(data) {
 		return "", 0, false
 	}
-	lineEnd := len(data)
-	if i := bytes.IndexByte(data[lineStart:], '\n'); i >= 0 {
-		lineEnd = lineStart + i
-	}
-	if s > lineEnd {
+	if s > eol.at(data, lineStart) {
 		return "", 0, false
 	}
-	if p, pc, _ := matchPreview(data, lineStart, s, e); p != mt.Preview || pc != mt.PreviewCol {
+	if p, pc, _ := matchPreview(data, lineStart, s, e, eol); p != mt.Preview || pc != mt.PreviewCol {
 		return "", 0, false
 	}
 	if m.whole && !wordBounded(data, s, e) {

@@ -3,6 +3,7 @@ package ui
 import (
 	"strings"
 	"testing"
+	"time"
 
 	wui "github.com/egoist/mygo/ui"
 
@@ -91,6 +92,19 @@ func TestProblemsPanel(t *testing.T) {
 	if ds := d.Diagnostics(); len(ds) != 1 || uitest.Text(d)[ds[0].Start:ds[0].End] != "unused" {
 		t.Errorf("编辑器里的诊断：%+v", ds)
 	}
+	// 换到别的标签再单击已经选着的那一行：又开回 cart.go（不只认选中变了）
+	a.Ed().OpenFile(lib, "util.go", true)
+	tt.Frame()
+	if d := a.Ed().CurrentDoc(); d == nil || uitest.Rel(d) != "util.go" {
+		t.Fatal("没换到 util.go")
+	}
+	tt.Advance(time.Second)                              // 和上一次点隔开，不算双击
+	mustClickRow(t, tt, "declared and not used: unused") // 指针点（tt.Click 是辅助功能按下，本来就选）
+	wait("又开到 cart.go", func() bool {
+		tt.Frame()
+		d := a.Ed().CurrentDoc()
+		return d != nil && uitest.Rel(d) == "cart.go"
+	})
 	at, ok := tt.Find("declared and not used: unused")
 	if !ok {
 		t.Fatal("行没了")

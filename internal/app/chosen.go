@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"github.com/lemoeade/grove/internal/docs"
-	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/i18n"
 	"time"
 )
@@ -62,6 +61,9 @@ func actOn[T any](row T, inChosen bool, chosen func() []T) []T {
 
 // MenuRows 是右键 row 弹的菜单（拖 row）作用于哪些行，见 actOn。
 func (tr TreeMod) MenuRows(row TreeRow) []TreeRow {
+	if tr.a.Ws.Tree.Chosen.Len() < 2 { // 最多选中一行：只有它，不用扫一遍所有行
+		return []TreeRow{row}
+	}
 	return actOn(row, tr.a.Ws.Tree.Chosen.Has(row.Key()), tr.ChosenRows)
 }
 
@@ -282,12 +284,32 @@ func (tr TreeMod) TrashRows(rows []TreeRow) {
 }
 
 // outermost 去掉在别的选中目录里面的行（同一个仓库），顺序不变。
+// 先记下选中的目录，每行只往上查自己的上级目录：⌘A 选了上万行时不是两两比（那样每帧拖的东西要算上亿次）。
 func outermost(rows []TreeRow) []TreeRow {
-	return slices.DeleteFunc(slices.Clone(rows), func(row TreeRow) bool {
-		return slices.ContainsFunc(rows, func(d TreeRow) bool {
-			return d.Dir && d.Repo == row.Repo && d.Path != row.Path && files.Under(row.Path, d.Path)
-		})
-	})
+	type dirKey struct {
+		r *Repo
+		p string
+	}
+	dirs := map[dirKey]bool{}
+	for _, d := range rows {
+		if d.Dir && d.Path != "" {
+			dirs[dirKey{d.Repo, d.Path}] = true
+		}
+	}
+	out := make([]TreeRow, 0, len(rows))
+	for _, row := range rows {
+		inside := false
+		for p := path.Dir(row.Path); len(dirs) > 0 && p != "." && p != "/" && p != ""; p = path.Dir(p) {
+			if dirs[dirKey{row.Repo, p}] {
+				inside = true
+				break
+			}
+		}
+		if !inside {
+			out = append(out, row)
+		}
+	}
+	return out
 }
 
 // TreeMod 是文件树模块：树的展开和选择、文件操作和撤销、拖放、剪贴板（129 个方法，原来挂在 App 上）。零值不能用：从 App.Tree() 拿。

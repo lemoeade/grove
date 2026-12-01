@@ -95,6 +95,7 @@ func problemsPanel(set *workspace.Settings, ws *wsView, probs *problems.State, a
 	ws.probList.Selected = actApp.ListSel(app.ListProblems, nil)
 	l := newListLook(set, c, 0)
 	var el wui.Element
+	again := false // 这一帧单击了某一行（点已经选着的那行不算 Changed，也要再开一次）
 	l.build(c, func() {
 		el = wui.List(c.Key("problems"), &ws.probList, n).Fill().PaddingX(4).PaddingY(4).Rows(l.rows(func(row wui.ListRow) {
 			q := list[row.Index]
@@ -111,6 +112,8 @@ func problemsPanel(set *workspace.Settings, ws *wsView, probs *problems.State, a
 			r := wui.Row(c).Padding(3, 8).Gap(8).AlignItems(wui.Center).Tooltip(q.Msg)
 			if r.RowDoubleClicked() {
 				actProbs.OpenProblem(q, true)
+			} else if r.RowClicked() {
+				again = true
 			}
 			r.Children(func() {
 				wui.Icon(c, ic).FontSize(iconRow).TextColor(col).Shrink(0)
@@ -122,7 +125,7 @@ func problemsPanel(set *workspace.Settings, ws *wsView, probs *problems.State, a
 			})
 		}))
 	})
-	if i := probs.Sel; i >= 0 && i < n && (el.Changed() || el.Submitted()) {
+	if i := probs.Sel; i >= 0 && i < n && (el.Changed() || el.Submitted() || again) {
 		actProbs.OpenProblem(list[i], el.Submitted())
 	}
 }

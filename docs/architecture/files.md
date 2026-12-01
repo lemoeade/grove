@@ -68,6 +68,10 @@ in `app/tree.go` (read in the background, handed back on the main thread via `Tr
 - After reading, it also: merges in things created inside the app that `ls-files` can't list (`Tree.Extra`: empty
   folders, ignored files, `files.WithExtra`); removes other worktrees nested inside the repository (`Repo.Wt.Nested()`,
   `dropNested`); removes what `files.exclude` hides (`app/exclude.go`, see [Workspace and settings](state.md)).
+- An untracked nested repository (a clone inside the repository that isn't in the workspace) is listed by `ls-files` as
+  `name/`, without its files. `git.Listing.Nested` takes it out of the file list (so Quick Open, filtering and search never
+  offer a path that can't be opened) and the tree shows it as a dimmed folder like an ignored one, read from disk one level
+  at a time when expanded.
 - Each repository is a section in the tree, with its repository row sticky; whether a repository is expanded is recorded
   in `TreeOf(r).Expanded` (the session's `open`), and expanded folders in the session's `dirs` (`workspace.Session.Dirs`, repository root → folders).
 
@@ -77,8 +81,10 @@ The code is in `app/treediff.go`:
 
 1. The watcher's `Change.Dirs` (and saved files) are recorded in `repo.FileHints` (`Repo.Hints()`); if `.git` changed,
    on `Full`, or when the total exceeds `MaxDirs` (200), the whole tree is read.
-2. When `RefreshRepo` starts, `startTreeDiff` builds a `treeDiff` from the tree as it is at that moment and `run`s it in
-   the background: `Tree.Diff` compares only those directories (and files) between disk and the tree (no `ls-files`), and
+2. When `RefreshRepo` starts, `startTreeDiff` builds a `treeDiff` from a copy of the tree as it is at that moment
+   (`Tree.Snapshot`: the chain from the root down to each hinted directory, those directories' subtrees and the hinted
+   files' directories, so the main thread can keep expanding and changing the tree) and `run`s it in the background:
+   `Tree.Diff` compares only those directories (and files) between disk and the tree (no `ls-files`), and
    asks git once (`git.Listed`, a single process) whether the new files and new directories should be listed (ignored ones
    aren't). If a new directory contains files to list, more than 200 entries need asking, a directory in the tree is gone,
    `files.exclude` changed, or git errors, it falls back to reading the whole tree.
@@ -109,7 +115,7 @@ Plain folders, "Show Ignored Files" being on, or a tree that hasn't finished loa
 
 #### Filtering, following, sticky rows
 
-- Filtering: typing in the input filters by fuzzy match (`files.Tree.Match`, `fuzzy.Pattern.ScorePath`); hits from all
+- Filtering: typing in the input filters by fuzzy match (`files.Tree.Match`, `fuzzy.Pattern.ScorePath`; byte positions count an invalid UTF-8 byte as one byte, not as the three of U+FFFD); hits from all
   repositories are scored together and only the best `FilterCap` (500) are kept (`topHits` in `app/tree.go`, using a heap).
   Filter results are flat: grouped by repository (each group starts with its repository row), sorted by score within the
   group, one file per row, with the matched characters highlighted (`HitRow`).
@@ -172,6 +178,9 @@ Plain folders, "Show Ignored Files" being on, or a tree that hasn't finished loa
   name is truncated (`cutName` measures text width), the first line of the tooltip is the full name.
 - Folder rows' tooltips include size and most recent change (`app/dirtip.go`): it only `Lstat`s files listed in the tree,
   computed in the background on first hover, counting at most `dirInfoCap` (50,000) files per folder.
+- File rows' tooltips include size and modification time (`statTip` in `app/treeclip.go`). The `Lstat` runs in the background
+  (a network volume or a stalled disk must not hold up the frame): the first draw shows the tooltip without it (or with the
+  previous value) and the row redraws once the result is in.
 
 #### Multi-select and drag and drop
 
@@ -180,16 +189,22 @@ Plain folders, "Show Ignored Files" being on, or a tree that hasn't finished loa
   within the same repository it's a move (`MoveTree`), from another repository it's a copy (`CopyTree`, asks first), and
   holding ⌥ copies (without asking); a selection spanning repositories doesn't move. When moving, folders, multiple items
   or tabs with unsaved changes ask first. Nothing is written to disk until you let go.
+- Every selected row hangs the same `TreeDrag` on itself every frame (`Element.Drag` reads it when the drag starts), so
+  `TreeDragOf` is cheap to ask again: with at most one row selected it is just that row (`MenuRows` doesn't scan the
+  rows), with several it is cached against the row cache's key and the selected set (`treeDragCache`), and `outermost`
+  looks up each row's parent folders instead of comparing every pair.
 - Hovering over a collapsed folder for a moment expands it (`DwellTree`).
 - Dragging from Finder onto a folder row copies into it (asks first; items already in this repository are moved, `DropFiles`); dropping anywhere else in the window opens them.
 - Copying is implemented by `copyIn` / `copyDir` / `copyNode`: `os.CopyFS` errors out on symlinks, so here links are copied
-  as links, regular files and folders keep their permission bits, and pipes and the like aren't copied and report an error.
+  as links, regular files and folders keep their permission bits (both are chmodded after they are written, since the
+  mode given at creation is masked by the umask), and pipes and the like aren't copied and report an error.
 - Dragging a tree row onto an editor group opens it in that group (`OpenDropped`), and onto a terminal pastes the absolute path; neither writes to disk or asks.
 - Drops from other apps (`app/datadrop.go`): onto an editor, inserts the text or opens the file (`DropOnDoc`); onto a terminal, inserts the paths (`DropOnTerm` / `ShellFiles`).
 - Repository rows can be dragged to reorder (`RepoDrag`; Move Up / Move Down in the repository menu do the same), landing in
   `MoveRepo`: the repositories from the workspace file have their order written back to the `.code-workspace`'s `folders`
-  (`workspace.Reorder`, swapping only those entries and leaving everything else as is; if it can't be written, the change
-  is rolled back); those added with "Add Repository" are recorded in the session; when a folder is open as the workspace, only
+  (`workspace.Reorder`, swapping only those entries and leaving everything else as is; entries are read the way `Load`
+  reads them, comments inside an entry included; if a repository isn't found among the entries or the file can't be
+  written, nothing is written and the change is rolled back); those added with "Add Repository" are recorded in the session; when a folder is open as the workspace, only
   memory changes. In the UI, dragging and removing repositories only queue the move / removal with `a.AfterFrame`, which
   `a.EndFrame()` runs after the list has been drawn, to avoid modifying the list in the middle of drawing a frame.
 

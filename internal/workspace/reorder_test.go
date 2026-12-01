@@ -85,3 +85,39 @@ func TestReorder(t *testing.T) {
 		t.Error("folders 不是数组也没报错")
 	}
 }
+
+// 项里有 /* */ 或行尾 // 注释的也认得出（Load 认得出它，拖它就得换得动）；
+// 要排的有一项在文件里认不出：报错、不写，不能只换认得出的几项。
+func TestReorderInlineComments(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "w.code-workspace")
+	orig := `{
+	"folders": [
+		{ "path": "a" },
+		{ "path": "web", /* 前端 */ "name": "Web" },
+		{ "path": "b" } // 后端
+	]
+}
+`
+	os.WriteFile(p, []byte(orig), 0o644)
+	a, web, b := filepath.Join(dir, "a"), filepath.Join(dir, "web"), filepath.Join(dir, "b")
+	if roots, err := Load(p); err != nil || !slices.Equal(roots, []string{a, web, b}) {
+		t.Fatalf("Load：%q %v", roots, err)
+	}
+	if err := Reorder(p, []string{web, b, a}); err != nil {
+		t.Fatal(err)
+	}
+	if roots, err := Load(p); err != nil || !slices.Equal(roots, []string{web, b, a}) {
+		got, _ := os.ReadFile(p)
+		t.Fatalf("换完读回来：%q %v\n%s", roots, err, got)
+	}
+
+	// roots 里有文件里没有的一项：报错，文件不动
+	os.WriteFile(p, []byte(orig), 0o644)
+	if err := Reorder(p, []string{filepath.Join(dir, "nope"), b, a, web}); err == nil {
+		t.Error("认不出的根也没报错")
+	}
+	if got, _ := os.ReadFile(p); string(got) != orig {
+		t.Errorf("报错了还写了：\n%s", got)
+	}
+}

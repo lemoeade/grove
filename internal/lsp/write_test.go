@@ -783,3 +783,32 @@ func TestApplyEditMalformed(t *testing.T) {
 		t.Fatalf("令牌用过了还交给 app：%s", reps)
 	}
 }
+
+// TestApplyEditPlainUsesRequestWire：命令发出去之后用户又改了文本（didChange 也发了），服务器才发来不带版本的
+// applyEdit：它是按发命令时的文本算的，要按那时的快照解析（版本 1），app 看缓冲区已经是版本 2 就会拒绝；
+// 不能按现在的文本解析，那样版本对得上、偏移却是错的。
+func TestApplyEditPlainUsesRequestWire(t *testing.T) {
+	g := make(chan struct{})
+	_, s, _, rec, d, ext, _ := gate(t, lsptest.Config{PlainCommandEdit: true, CommandGate: g})
+	errc := make(chan error, 1)
+	go func() { errc <- s.ExecuteCommand(bg, ext) }()
+	<-g // 服务器按版本 1 的文本算好了编辑
+	// 测试里不防抖：didChange 立刻排进连接（服务器这会儿在等 g，要发完 applyEdit 才读到）
+	s.Change(doc("w", "b", d.Path, d.Root, 2, "// typed\npackage p\nvar word = 1\n"))
+	g <- struct{}{}
+	req := rec.next(t)
+	if len(req.Edit.Files) != 1 {
+		t.Fatalf("%+v", req.Edit.Files)
+	}
+	fe := req.Edit.Files[0]
+	if fe.Version != 1 || fe.Text.Slice(0, fe.Text.Len()) != "package p\nvar word = 1\n" {
+		t.Fatalf("按发 applyEdit 时的文本解析了：版本 %d，%q", fe.Version, fe.Text.Slice(0, fe.Text.Len()))
+	}
+	if got := applyEdits("package p\nvar word = 1\n", fe.Edits); got != "package p\nvar WORD = 1\n" {
+		t.Fatalf("%q", got)
+	}
+	req.Reply(false, "")
+	if err := <-errc; err != nil {
+		t.Fatal(err)
+	}
+}

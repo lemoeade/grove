@@ -49,7 +49,22 @@ type CloneDialog struct {
 
 	auto   string // 上次从地址推出来的目录名
 	edited bool   // 用户改过目录名：不再跟着地址变
+
+	probe   cloneProbe  // 后台看到的（cloneProbed）
+	asked   cloneProbe  // 最后一次叫后台看的（只有 parent、dest、at）
+	probing core.Latest // 只认最后一次
 }
+
+// cloneProbe 是后台看过的"放到"目录和会克隆到的目录：画对话框不碰磁盘（挂死的网络卷、十几万个文件的目录都不卡界面）。
+type cloneProbe struct {
+	parent, dest string
+	at           time.Time // 什么时候叫的
+	parentOK     bool      // parent 是个目录
+	destFree     bool      // dest 不在，或者是空目录
+}
+
+// cloneProbeEvery 是对话框开着、填的没变时多久再看一次磁盘（别处建了、删了目录）。
+const cloneProbeEvery = 2 * time.Second
 
 var reGitURL = regexp.MustCompile(`^(https?://|ssh://|git://|file://|[\w.-]+@[\w.-]+:)`)
 
@@ -203,14 +218,34 @@ func (d *CloneDialog) Command() string {
 	return s + " " + redactURL(strings.TrimSpace(d.URL)) + " " + strings.TrimSpace(d.Name)
 }
 
+// cloneProbed 是 d 里填的父目录、目标目录后台看到的样子；known 为 false 是还没看过（这一帧刚改）。
+// 填的变了、或者上次看过了 cloneProbeEvery 就叫后台再看（看完刷一帧）；再看的时候先给上次的。
+func (om OpsMod) cloneProbed(d *CloneDialog) (p cloneProbe, known bool) {
+	parent, dest := typedPath(strings.TrimSpace(d.Parent)), d.Dest()
+	same := d.asked.parent == parent && d.asked.dest == dest
+	busy := same && !d.probe.at.Equal(d.asked.at)
+	if !same || !busy && time.Since(d.asked.at) > cloneProbeEvery {
+		q := cloneProbe{parent: parent, dest: dest, at: time.Now()}
+		d.asked = q
+		core.GoLatest(&d.probing, wsScope(om.a), func(context.Context) (cloneProbe, error) {
+			q.parentOK = q.parent != "" && isDir(q.parent)
+			q.destFree = q.dest != "" && emptyOrMissing(q.dest)
+			return q, nil
+		}, func(q cloneProbe, _ error) { d.probe = q })
+	}
+	return d.probe, !d.probe.at.IsZero() && d.probe.parent == parent && d.probe.dest == dest
+}
+
 // CloneErrs 是对话框里的红字：父目录不在、目录名不合法 / 已经有了而且不空 / 正在往那里克隆。空的不算错（按钮灰着就行）。
+// 磁盘上的样子是后台看的（cloneProbed）：还没看过的先不报。
 func (om OpsMod) CloneErrs() (parentErr, nameErr string) {
 	d := om.CloneDlg()
 	if d == nil {
 		return
 	}
 	parent, name := typedPath(strings.TrimSpace(d.Parent)), strings.TrimSpace(d.Name)
-	if parent != "" && !isDir(parent) {
+	p, known := om.cloneProbed(d)
+	if parent != "" && known && !p.parentOK {
 		parentErr = i18n.T("没有这个目录")
 	}
 	switch {
@@ -220,13 +255,13 @@ func (om OpsMod) CloneErrs() (parentErr, nameErr string) {
 	case parentErr != "" || parent == "":
 	case slices.ContainsFunc(om.a.Ws.Net.Clones, func(c *Clone) bool { return c.Dest == d.Dest() }):
 		nameErr = i18n.T("正在往这个目录克隆")
-	case !emptyOrMissing(d.Dest()):
+	case known && !p.destFree:
 		nameErr = i18n.T("已经有这个目录了，而且不是空的")
 	}
 	return
 }
 
-// CloneReady 是能不能点"克隆"。
+// CloneReady 是能不能点"克隆"。磁盘还没看过的不算错：git clone 自己也不往不空的目录里克隆。
 func (om OpsMod) CloneReady() bool {
 	d := om.CloneDlg()
 	if d == nil {
@@ -245,8 +280,6 @@ func (om OpsMod) StartClone() {
 	om.win().Dismiss(d)
 	cl := &Clone{URL: strings.TrimSpace(d.URL), Parent: typedPath(strings.TrimSpace(d.Parent)), Name: strings.TrimSpace(d.Name),
 		Dest: d.Dest(), Sub: d.Sub, Text: i18n.T("连接中…"), Pct: -1}
-	_, err := os.Stat(cl.Dest)
-	cl.existed = err == nil
 	args := []string{"clone", "--progress"}
 	if cl.Sub {
 		args = append(args, "--recurse-submodules")
@@ -259,6 +292,8 @@ func (om OpsMod) StartClone() {
 	env := askEnv(cl.ask)
 	om.a.Ws.Net.Clones = append(om.a.Ws.Net.Clones, cl)
 	core.Spawn(func() { // 不用 core.Go：一路推进度要回主线程好几次
+		_, err := os.Stat(cl.Dest) // 后台看：卷挂死了不卡界面（只在这个 goroutine 里读写 existed）
+		cl.existed = err == nil
 		var last time.Time
 		out, err := git.RunStream(ctx, cl.Parent, env, cl.ask.keep, func(s string) {
 			text, pct, ok := CloneProgress(s)
@@ -309,14 +344,14 @@ func (om OpsMod) cloneDone(cl *Clone, out string, err error) {
 	om.space().writesStopped()
 }
 
-// CancelClone 取消一个克隆（占位行的 ✕、右键）：git 的进程组结束，建了一半的目录删掉。
-// cancelClones 取消正在跑的克隆（停掉全部写命令时）。
+// cancelClones 取消正在跑的克隆（停掉全部写命令时、关窗口和换工作区时）。
 func (om OpsMod) cancelClones() {
 	for _, cl := range om.a.Ws.Net.Clones {
 		om.CancelClone(cl)
 	}
 }
 
+// CancelClone 取消一个克隆（占位行的 ✕、右键）：git 的进程组结束，建了一半的目录删掉。
 func (om OpsMod) CancelClone(cl *Clone) {
 	if cl.cancel != nil {
 		cl.cancel()

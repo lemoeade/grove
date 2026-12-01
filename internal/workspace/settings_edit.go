@@ -13,9 +13,12 @@ import (
 func (s *Settings) SetLang(v string) { s.Lang = v }
 
 // SetFrost 改浮层底色盖的百分数（越界、等于默认的存成 0）。
+// 只整理这一项：整体 Clamp 会顺手把终端配置表里还没填完的行丢掉。
 func (s *Settings) SetFrost(pct int) {
+	if pct < 50 || pct > 100 || pct == DefaultFrost {
+		pct = 0
+	}
 	s.Frost = pct
-	s.Clamp()
 }
 
 // SetZoom 改界面缩放的百分数：夹到 ZoomSteps 的两头之间，100 存成 0。
@@ -34,9 +37,12 @@ func (s *Settings) SetHistoryDays(n int) { s.HistoryDays = n }
 func (s *Settings) SetScrollback(mb int) { s.Scrollback = mb }
 
 // SetLSPIdle 改语言服务器闲置多少分钟后停掉（越界的存成 0，即默认）。
+// 和 SetFrost 一样只整理这一项。
 func (s *Settings) SetLSPIdle(min int) {
+	if min < 0 || min > MaxLSPIdle {
+		min = 0
+	}
 	s.LSPIdle = min
-	s.Clamp()
 }
 
 // AddWebHost 在“网页风格”表末尾加一行。

@@ -23,6 +23,11 @@ func (om OpsMod) runOp(r *Repo, label, input, note string, then func(out string)
 	om.enqueue(r, &Op{Label: label, Cmd: "$ git " + strings.Join(args, " ") + note, Args: args, Input: input, Then: then})
 }
 
+// runChecked 同 RunOpThen，跑之前先在后台跑 check（见 Op.Check）：它报错就不跑，按这条失败了提示。
+func (om OpsMod) runChecked(r *Repo, label string, check func(ctx context.Context, root string) error, then func(out string), args ...string) {
+	om.enqueue(r, &Op{Label: label, Cmd: "$ git " + strings.Join(args, " "), Args: args, Then: then, Check: check})
+}
+
 func (om OpsMod) enqueue(r *Repo, o *Op) {
 	if r.Gone() {
 		return
@@ -49,6 +54,12 @@ func (om OpsMod) nextOp(r *Repo) {
 	}
 	// 不挂仓库的 scope：命令按自己的 ctx（r.ctx 底下的）取消，跑完 opDone 总要跑（仓库没了也在输出栏记一笔、接着收拾）
 	core.Go(keepScope(om.a), func(context.Context) (opRun, error) {
+		if o.Check != nil {
+			if err := o.Check(ctx, r.Root); err != nil {
+				o.Cancel()
+				return opRun{}, err
+			}
+		}
 		out, err := git.RunOpKeep(ctx, r.Root, o.Input, env, ask.keep, o.Args...)
 		o.Cancel()
 		var locks []string
@@ -197,6 +208,9 @@ type Batch struct {
 	args  func(r *Repo) (args []string, skip string)
 	op    *Op
 }
+
+// batchRunning 是有正在跑的全部抓取 / 全部拉取。
+func (om OpsMod) batchRunning() bool { return om.a.Ws.Net.Batch != nil }
 
 // FetchAll 是全部抓取：每个仓库 git fetch --prune。
 func (om OpsMod) FetchAll() {

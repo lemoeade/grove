@@ -101,6 +101,9 @@ func peekHead(act peekHeadActs, c *wui.Context, d *docs.Doc, h text.DiffHunk, i,
 	})
 }
 
+// peekMaxLines 是卡里最多列多少行旧行（卡最高是编辑器的三分之一，列多了也是滚着看）。
+const peekMaxLines = 300
+
 // peekBody 是这一块在 HEAD 里的旧行：删除底色、等宽、行号用旧行号；纯新增的块只写一句。
 func peekBody(c *wui.Context, d *docs.Doc, h text.DiffHunk, lh float32, ct *ged.Theme, font wui.Font) {
 	t := c.Theme()
@@ -113,15 +116,25 @@ func peekBody(c *wui.Context, d *docs.Doc, h text.DiffHunk, lh float32, ct *ged.
 		bg = ct.Deleted.Alpha(0.2)
 	}
 	numW := float32(len(strconv.Itoa(h.OldEnd)))*font.Size*0.62 + 12
+	// 整篇重写的块（换行符、格式化、生成的文件）旧行能有几万：每帧只建前 peekMaxLines 行，余下的叫人去 Diff 里看
+	end := min(h.OldEnd, d.Base.LineCount())
+	more := end - h.OldStart - peekMaxLines
+	if more > 0 {
+		end = h.OldStart + peekMaxLines
+	}
 	wui.Scroll(c).Grow(1).MinHeight(0).Children(func() {
 		wui.Column(c).Padding(4, 0).Children(func() {
-			for l := h.OldStart; l < h.OldEnd && l < d.Base.LineCount(); l++ {
+			for l := h.OldStart; l < end; l++ {
 				wui.Row(c).Height(lh).Background(bg).AlignItems(wui.Center).Children(func() {
 					wui.Text(c, strconv.Itoa(l+1)).Font(font.Family).FontSize(font.Size).TextColor(ct.LineNumber).SingleLine().
 						Width(numW).TextAlign(wui.End).Shrink(0)
 					wui.Text(c, expandTabs(d.Base.Line(l), d.TabSize())).Font(font.Family).FontSize(font.Size).TextColor(ct.Text).
 						SingleLine().Ellipsis("…").Padding(0, 10).MinWidth(0)
 				})
+			}
+			if more > 0 {
+				wui.Text(c, i18n.Tn("还有 %d 行没列出来，在 Diff 中打开看全部", more)).FontSize(11.5).TextColor(t.TextMuted).
+					Padding(6, 10).Shrink(0)
 			}
 		})
 	})

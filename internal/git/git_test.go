@@ -765,6 +765,7 @@ func TestRunOpEnv(t *testing.T) {
 
 // LsFilesModes：Paths 和 LsFiles 一样；索引里 mode 120000 的进 Links（指向目录的、断了的也是），
 // 未跟踪的进 Others（git 不记它们是什么）；删了没暂存的不列。路径里的空格和制表符照样（-z）。
+// 未跟踪的嵌套仓库（ls-files 列成 "vendor/dep/"）不进 Paths，进 Nested（不带 /）。
 func TestLsFilesModes(t *testing.T) {
 	r := testutil.NewRepo(t, "modes")
 	r.Write("a.txt", "a\n")
@@ -782,6 +783,8 @@ func TestLsFilesModes(t *testing.T) {
 	if err := os.Symlink("a.txt", filepath.Join(r.Root, "ul")); err != nil {
 		t.Fatal(err)
 	}
+	r.Git("init", "-q", "vendor/dep")
+	r.Write("vendor/dep/x.go", "package dep\n")
 	ctx := context.Background()
 	l, err := LsFilesModes(ctx, r.Root)
 	if err != nil {
@@ -803,6 +806,9 @@ func TestLsFilesModes(t *testing.T) {
 	slices.Sort(l.Others)
 	if want := []string{"u.txt", "ul"}; !slices.Equal(l.Others, want) {
 		t.Errorf("Others %q，要 %q", l.Others, want)
+	}
+	if want := []string{"vendor/dep"}; !slices.Equal(l.Nested, want) {
+		t.Errorf("Nested %q，要 %q", l.Nested, want)
 	}
 }
 

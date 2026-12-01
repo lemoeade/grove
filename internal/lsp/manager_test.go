@@ -954,3 +954,31 @@ func TestExecGracefulAndCrash(t *testing.T) {
 		t.Fatalf("日志 %v", l)
 	}
 }
+
+// 就绪后服务器写出坏帧（长度乱了）：不能还显示就绪、请求一个个超时；按崩溃处理（原因带"坏帧"），退避后重启回到就绪。
+// 往 stdout 打的日志行不算坏帧。
+func TestBadFrameRestarts(t *testing.T) {
+	clock := lsptest.NewClock()
+	e := setup(t, lsptest.Config{}, withClock(clock))
+	r1, _, _ := roots(t)
+	s := e.m.Ensure("w", lsptest.Spec(fakeName, true), r1)
+	s.Open(doc("w", "h", filepath.Join(r1, "a.go"), r1, 1, "x"))
+	e.state(s, lsp.Ready)
+	e.nth(1).Raw("[info] a log line on stdout\n")
+	time.Sleep(50 * time.Millisecond)
+	if st := s.Status(); st.State != lsp.Ready || st.Crashes != 0 {
+		t.Fatalf("日志行之后 %+v", st)
+	}
+	e.nth(1).Raw("Content-Length: 99999999999\r\n\r\n{}")
+	waitFor(t, "Failed", 3*time.Second, func() bool { return s.State() == lsp.Failed })
+	st := s.Status()
+	if !errors.Is(st.Err, lsp.ErrCrashed) || !strings.Contains(st.Err.Error(), "坏帧") || st.Crashes != 1 {
+		t.Fatalf("Status %+v", st)
+	}
+	if ex, _ := e.nth(1).Exited(); !ex {
+		t.Fatal("进程没被杀")
+	}
+	clock.Advance(time.Second)
+	e.nth(2)
+	e.state(s, lsp.Ready)
+}

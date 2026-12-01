@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"github.com/lemoeade/grove/internal/repo"
@@ -310,6 +311,9 @@ func (om OpsMod) StartRebase(d *docs.Doc) {
 	case r.Extra.Ongoing != git.NoOp:
 		om.a.Ws.Toast = i18n.T("有进行中的操作")
 		return
+	case r.Ops.Pending(): // 排着的命令（提交、拉取……）会挪 HEAD，计划就对不上了：等它们跑完
+		om.a.Ws.Toast = i18n.T("等仓库里的 git 命令跑完再变基")
+		return
 	case r.Extra.Head != p.Head:
 		om.a.Ws.Toast = i18n.T("仓库的 HEAD 变了，从历史里重新开一次向导")
 		return
@@ -352,7 +356,7 @@ func (om OpsMod) runRebase(r *Repo, d *docs.Doc) {
 	n, m := len(p.Steps), RebaseResult(p)
 	label := i18n.T("交互式变基")
 	o := &Op{Label: label, Cmd: i18n.Tn("$ git rebase -i %s（%d 个提交：%s）", from, n, RebaseCounts(p)), Args: args,
-		Env: []string{"GIT_SEQUENCE_EDITOR=cp " + shellQuote(todo)}}
+		Env: []string{"GIT_SEQUENCE_EDITOR=cp " + shellQuote(todo)}, Check: rebaseCheck(p.Head)}
 	p.Files, p.Running, p.Stopped, p.Ended, p.Reason = files, true, false, false, ""
 	rebaseOf(r).plan = p
 	gitDir := r.Extra.GitDir
@@ -385,6 +389,21 @@ func (om OpsMod) runRebase(r *Repo, d *docs.Doc) {
 		}
 	}
 	om.enqueue(r, o)
+}
+
+// rebaseCheck 是排到变基、跑之前（后台）核对 HEAD 还是向导打开时的 head、也没有进行中的操作：问的时候到排到它之间
+// 终端里提交、拉取、别处开始变基都会让计划对不上，GIT_SEQUENCE_EDITOR=cp 会把旧计划原样盖上去（新提交就丢了）。
+func rebaseCheck(head string) func(ctx context.Context, root string) error {
+	return func(_ context.Context, root string) error {
+		out, err := git.Run(root, "rev-parse", "-q", "--verify", "HEAD")
+		if err != nil || strings.TrimSpace(string(out)) != head {
+			return humanErr(i18n.T("仓库的 HEAD 变了，从历史里重新开一次向导"))
+		}
+		if dir, err := git.Run(root, "rev-parse", "--absolute-git-dir"); err == nil && git.ReadOngoing(strings.TrimSpace(string(dir))) != git.NoOp {
+			return humanErr(i18n.T("有进行中的操作"))
+		}
+		return nil
+	}
 }
 
 // rebaseReason 从 git 的输出里认出为什么停下。

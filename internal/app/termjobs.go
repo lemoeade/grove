@@ -1,6 +1,7 @@
 package app
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -8,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/lemoeade/grove/internal/core"
@@ -51,15 +53,17 @@ func (tm TermMod) pollPids() {
 }
 
 // claimPids 把 kids 里没认领过的分给排队的格，返回还有没有格在等。
+// 认领到之前 shell 就退出了的格（rc 出错、命令一跑就完）也出队：留在队首会把下一个格的 shell 认走，
+// 后面的格一个个错位拿到前一个格的进程号。kids 是后台读的，读完到这里之间退出的 shell 也跳过（pidAlive）。
 func (tm TermMod) claimPids(kids []int) bool {
-	tm.a.Ws.Term.pidWait = slices.DeleteFunc(tm.a.Ws.Term.pidWait, func(p *TermPane) bool { return p.Term == nil || p.pid != 0 })
+	tm.a.Ws.Term.pidWait = slices.DeleteFunc(tm.a.Ws.Term.pidWait, func(p *TermPane) bool { return p.Term == nil || p.Exited || p.pid != 0 })
 	cl := &tm.a.W.Proc.shared.claim
 	cl.Lock()
 	for _, k := range kids {
 		if len(tm.a.Ws.Term.pidWait) == 0 {
 			break
 		}
-		if !cl.pids[k] {
+		if !cl.pids[k] && pidAlive(k) {
 			cl.pids[k] = true
 			tm.a.Ws.Term.pidWait[0].pid = k
 			tm.a.Ws.Term.pidWait = tm.a.Ws.Term.pidWait[1:]
@@ -68,6 +72,12 @@ func (tm TermMod) claimPids(kids []int) bool {
 	cl.Unlock()
 	tm.syncAgents()
 	return len(tm.a.Ws.Term.pidWait) == 0
+}
+
+// pidAlive 是进程 pid 还在不在（kill 0 只查不发信号；EPERM 是在、只是不归我们管）。
+func pidAlive(pid int) bool {
+	err := syscall.Kill(pid, 0)
+	return err == nil || errors.Is(err, syscall.EPERM)
 }
 
 // ttyChildren 是应用有终端（tty）的子进程，按进程号排好。

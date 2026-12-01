@@ -428,6 +428,14 @@ func (s *Server) executeCommand(params json.RawMessage) (any, error) {
 		if edit == nil {
 			return nil, &lsp.Error{Code: lsp.CodeInvalidParams, Message: "那里没有词"}
 		}
+		if s.cfg.PlainCommandEdit {
+			dc := edit["documentChanges"].([]any)[0].(map[string]any)
+			edit = map[string]any{"changes": map[string]any{string(uri): dc["edits"]}}
+		}
+		if g := s.cfg.CommandGate; g != nil {
+			g <- struct{}{}
+			<-g
+		}
 		// 像 gopls / tsserver：先发 applyEdit、等客户端回复，再回 executeCommand
 		if _, err := s.ApplyEdit("fake extract", edit, 5*time.Second); err != nil {
 			return nil, &lsp.Error{Code: lsp.CodeInternalError, Message: err.Error()}

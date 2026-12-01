@@ -55,10 +55,15 @@ func (om OpsMod) applyHunk(d *docs.Doc, h text.DiffHunk, label string, stage boo
 	}
 	patch, ok := hunkPatch(d, h, stage)
 	if !ok || patch == "" {
-		om.a.Fail(label, errors.New(i18n.T("这一块已经和磁盘上的对不上了，等 diff 重读后再试")))
+		om.a.Fail(label, errHunkStale())
 		return
 	}
 	om.runOp(r, label, patch, hunkNote(d, h), nil, append(args, "-")...)
+}
+
+// errHunkStale 是这一块和 diff 读到的两边对不上了（刚重读过）。
+func errHunkStale() error {
+	return errors.New(i18n.T("这一块已经和磁盘上的对不上了，等 diff 重读后再试"))
 }
 
 // StageHunk 暂存未暂存 diff 里的一块（git apply --cached）。
@@ -71,13 +76,26 @@ func (om OpsMod) UnstageHunk(d *docs.Doc, h text.DiffHunk) {
 	om.applyHunk(d, h, i18n.T("取消暂存这一块"), false, "apply", "--cached", "-R")
 }
 
-// DiscardHunk 丢弃未暂存 diff 里的一块（git apply -R，改工作区里的文件）；先问。
+// DiscardHunk 丢弃未暂存 diff 里的一块（git apply -R，改工作区里的文件）；先问。补丁在问之前就按问的那一块算好：
+// 问着的时候 diff 重读了（Raw 换了），按新内容和旧行号再算会丢掉别的行；算好的补丁带着上下文，
+// 工作区变了 git apply 对不上就不改。
 func (om OpsMod) DiscardHunk(d *docs.Doc, h text.DiffHunk) {
+	r := om.a.RepoFor(d.Root)
+	if r == nil {
+		return
+	}
+	label := i18n.T("丢弃这一块")
+	patch, ok := hunkPatch(d, h, false)
+	if !ok || patch == "" {
+		om.a.Fail(label, errHunkStale())
+		return
+	}
+	note := hunkNote(d, h)
 	n := max(h.NewEnd-h.NewStart, h.OldEnd-h.OldStart)
 	lines := strings.TrimSpace(i18n.Tn("第 %d 行起的 %d 行", h.NewStart+1, n))
 	om.a.AskDanger(i18n.Tf("丢弃 %s 里的这一块改动？", d.Change.Path),
 		i18n.Tf("工作区里%s会恢复成暂存区的样子，不能撤销。", lines), i18n.T("丢弃"), func() {
-			om.applyHunk(d, h, i18n.T("丢弃这一块"), false, "apply", "-R")
+			om.runOp(r, label, patch, note, nil, "apply", "-R", "-")
 		})
 }
 

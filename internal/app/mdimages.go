@@ -33,8 +33,10 @@ const (
 	imageMaxBytes   = 8 << 20  // 一张图片文件最大多少字节（再大的不读）
 	imageCacheBytes = 48 << 20 // 缓存里的图片一共占多少字节（位图按像素算）
 	imageTimeout    = 15 * time.Second
-	imageRetry      = time.Minute // 网上的读不到：过这么久再试
-	imageFetchers   = 6           // 同时取几张网上的
+	imageRetry      = time.Minute     // 网上的读不到：过这么久再试
+	imageFetchers   = 6               // 同时取几张网上的
+	imageDecoders   = 4               // 同时读、解几张（本地文件和取回来的）：一页几百张图也不会一起占着内存
+	imageHold       = 2 * time.Second // 这么久里画过（或刚读好）的不挤：屏幕上的图一张就超过上限时，挤掉了下一帧又得重读
 )
 
 // MDImage 是预览里的一张图片：Src 拿去画，W、H 是它本来的大小（DIP）；读不出来时 Err 不为空。
@@ -58,6 +60,7 @@ type imageEntry struct {
 	img     *MDImage
 	bytes   int
 	expires time.Time // 网上的读不到：到点当没有
+	used    time.Time // 最后一次拿去画（或读好）的时候
 }
 
 type imageCache struct {
@@ -65,7 +68,8 @@ type imageCache struct {
 	lru   *list.List // *imageEntry，前面是最近用的
 	m     map[string]*list.Element
 	bytes int
-	sem   chan struct{}
+	sem   chan struct{} // 取网上的图片的名额（imageFetchers）
+	dec   chan struct{} // 读、解图片的名额（imageDecoders）
 }
 
 // PreviewImage 是 d 的预览里地址 u 的图片：读好了给（ok 为 true，读不出来时 Err 不为空）；没读过就在后台读，
@@ -89,8 +93,12 @@ func (md MDMod) PreviewImage(d *docs.Doc, u string) (*MDImage, bool) {
 			images.mu.Unlock()
 			return nil, false
 		}
-		if en.expires.IsZero() || time.Now().Before(en.expires) {
+		if now := time.Now(); en.expires.IsZero() || now.Before(en.expires) {
 			images.lru.MoveToFront(e)
+			en.used = now
+			if images.bytes > imageCacheBytes {
+				images.trim(now) // 先前屏幕上的图撑过了上限：没在画的现在挤掉
+			}
 			images.mu.Unlock()
 			return en.img, true
 		}
@@ -104,9 +112,9 @@ func (md MDMod) PreviewImage(d *docs.Doc, u string) (*MDImage, bool) {
 	dir := d.Dir()
 	// 读好的图放进进程共用的缓存，回主线程只是让它重画一帧：缓存不跟着工作区走，所以不挂会取消的 scope
 	core.Do(keepScope(md.a), func(context.Context) {
-		img := loadImage(images.sem, fetch, dir, u, rend, scale)
+		img := loadImage(images, fetch, dir, u, rend, scale)
 		images.mu.Lock()
-		en.done, en.img = true, img
+		en.done, en.img, en.used = true, img, time.Now()
 		en.bytes = 256
 		switch s := img.Src.(type) {
 		case *ui.Bitmap:
@@ -120,23 +128,22 @@ func (md MDMod) PreviewImage(d *docs.Doc, u string) (*MDImage, bool) {
 		}
 		if e, ok := images.m[key]; ok && e.Value == en {
 			images.bytes += en.bytes
-			images.trim()
+			images.trim(en.used)
 		}
 		images.mu.Unlock()
 	}, func() {})
 	return nil, false
 }
 
-// ImageLoader 是给预览的 gmd.Options.LoadImage（预览里自己没接手的图片走它）：在后台 goroutine 里同步读。
-func (md MDMod) ImageLoader(d *docs.Doc) func(string) (ui.ImageSource, error) {
-	dir, fetch, sem := d.Dir(), md.a.W.Proc.FetchImage, md.a.W.Proc.shared.images.sem
-	off := md.a.W.Shared.Settings.NoRemoteImages
-	return func(u string) (ui.ImageSource, error) {
-		if off && isRemote(u) {
-			return nil, errRemoteOff
+// ImageSource 是给预览的 gmd.Options.Image（预览里自己没接手的图片：HTML 块里的 <img>、表格、嵌套的正文）：
+// 和预览自己画的图走同一个进程级缓存（imageCacheBytes 封顶、同时读的有数），不再每个视图各留一份没上限的。主线程上调。
+func (md MDMod) ImageSource(d *docs.Doc) func(string) (ui.ImageSource, error, bool) {
+	return func(u string) (ui.ImageSource, error, bool) {
+		img, ok := md.PreviewImage(d, u)
+		if !ok {
+			return nil, nil, false
 		}
-		img := loadImage(sem, fetch, dir, u, nil, 0)
-		return img.Src, img.Err
+		return img.Src, img.Err, true
 	}
 }
 
@@ -185,16 +192,20 @@ func localPath(dir, u string) string {
 }
 
 // loadImage 读一张图片并解码（网上的用 fetch 取，同时在取的不超过 sem 的容量）。rend 不为空时带字的 SVG 交给它画成 scale 倍的位图。
-func loadImage(sem chan struct{}, fetch func(string) ([]byte, error), dir, u string, rend *render.Renderer, scale float32) *MDImage {
+func loadImage(c *imageCache, fetch func(string) ([]byte, error), dir, u string, rend *render.Renderer, scale float32) *MDImage {
 	var data []byte
 	var err error
+	if isRemote(u) {
+		c.sem <- struct{}{}
+		data, err = fetch(u)
+		<-c.sem
+	}
+	c.dec <- struct{}{}
+	defer func() { <-c.dec }()
 	switch {
 	case strings.HasPrefix(u, "data:"):
 		data, err = decodeDataURL(u)
 	case isRemote(u):
-		sem <- struct{}{}
-		data, err = fetch(u)
-		<-sem
 	default:
 		p := localPath(dir, u)
 		var fi os.FileInfo
@@ -231,6 +242,9 @@ func decodeImage(data []byte, rend *render.Renderer, scale float32) *MDImage {
 		}
 		w, h := svg.Size()
 		return &MDImage{Src: svg, W: w, H: h}
+	}
+	if err := docs.CheckPixels(data); err != nil {
+		return &MDImage{Err: err} // 图头写着几万×几万的：不解码（文件大小的上限管不住压缩得很小的）
 	}
 	bmp, err := ui.DecodeBitmap(data)
 	if err != nil {
@@ -288,11 +302,12 @@ func fetchImage(u string) ([]byte, error) {
 	return data, nil
 }
 
-// trim 挤掉最久没用的直到在上限里（还在读的不挤）。images.mu 锁着。
-func (c *imageCache) trim() {
+// trim 挤掉最久没用的直到在上限里。还在读的、imageHold 里画过或刚读好的不挤（屏幕上的图就是超了上限也留着，
+// 不然一张 4032×3024 的照片读好就被挤掉，每帧重读、永远画不出来）。images.mu 锁着。
+func (c *imageCache) trim(now time.Time) {
 	for e := c.lru.Back(); e != nil && c.bytes > imageCacheBytes; {
 		prev := e.Prev()
-		if e.Value.(*imageEntry).done {
+		if en := e.Value.(*imageEntry); en.done && now.Sub(en.used) >= imageHold {
 			c.drop(e)
 		}
 		e = prev

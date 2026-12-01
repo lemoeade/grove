@@ -1,7 +1,12 @@
 package app
 
 import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/lemoeade/grove/internal/testutil"
@@ -107,5 +112,50 @@ func TestWordCompletion(t *testing.T) {
 	mreq.Explicit = true
 	if got := labels(a.LSP().wordItems(md, mreq)); !slices.Equal(got, []string{"drafting"}) {
 		t.Errorf("Markdown ⌃Space：%q", got)
+	}
+}
+
+// ⌃Space（没有前缀）时别的开着的文件里词很多：最多给 wordMaxItems 个，扫够了就停，不为用不上的词分配；
+// 有前缀时以它开头的照样排在前面，哪怕它在很靠后的地方。
+func TestWordCompletionBounded(t *testing.T) {
+	root, ws := testutil.TempRepo(t)
+	var big strings.Builder
+	big.WriteString("package main\n\nvar _ = `\n")
+	for i := range 80000 {
+		fmt.Fprintf(&big, "w%05d\n", i)
+	}
+	big.WriteString("zzTop\n`\n")
+	os.WriteFile(filepath.Join(root, "big.go"), []byte(big.String()), 0o644)
+	os.WriteFile(filepath.Join(root, "main.go"), []byte("package main\n\nfunc main() {\n\t\n}\n"), 0o644)
+	a, wait := newTestApp(t, ws)
+	t.Cleanup(a.Close)
+	r := a.Ws.Current()
+	o := a.Ed().OpenFile(r, "big.go", true)
+	wait("读好 big.go", func() bool { return o.Buf != nil && !o.Loading })
+	d := a.Ed().OpenFile(r, "main.go", true)
+	wait("读好 main.go", func() bool { return d.Buf != nil && !d.Loading })
+	off := d.Buf.Offset(text.Pos{Line: 3, Col: 1})
+	d.Select(off, off)
+	req := text.CompletionRequest{Offset: off, Version: d.Buf.Version(), Explicit: true}
+	a.LSP().wordItems(d, req) // 先把 big.go 的词记下（docWords 按版本缓存）
+
+	var m0, m1 runtime.MemStats
+	runtime.GC()
+	runtime.ReadMemStats(&m0)
+	items := a.LSP().wordItems(d, req)
+	runtime.ReadMemStats(&m1)
+	if len(items) != wordMaxItems {
+		t.Fatalf("给了 %d 个", len(items))
+	}
+	if got := m1.TotalAlloc - m0.TotalAlloc; got > 2<<20 {
+		t.Errorf("⌃Space 分配了 %d 字节", got)
+	}
+
+	end := d.Buf.Offset(text.Pos{Line: 3, Col: 1})
+	d.Buf.Edit(text.Edit{Start: end, End: end, Text: "zz"})
+	d.Select(end+2, end+2)
+	req = text.CompletionRequest{Offset: end + 2, Prefix: "zz", Version: d.Buf.Version(), Explicit: true}
+	if got := labels(a.LSP().wordItems(d, req)); len(got) == 0 || got[0] != "zzTop" {
+		t.Errorf("zz：%q", got[:min(len(got), 3)])
 	}
 }

@@ -90,8 +90,9 @@ func (w *Windows) state() workspace.State {
 
 // Restore 是启动：state.json 里记着的窗口一个个开回来（打不开的跳过，同一个工作区只开一次），再开 ws（命令行或
 // WORKBENCH_WORKSPACE 给的，已经开着就只叫到前面）；一个都没开成就开最近的工作区（都打不开是空工作区，提示一声）。
-// ws 打不开、又没有别的窗口可开时返回错误。第一个窗口当场开，别的排队（next），都开完调 Restored。
-func (w *Windows) Restore(ws string) error {
+// ws 打不开时照样开别的（一个都没有就是最近的工作区或空工作区），开完报在前台窗口上：从访达、程序坞起来的
+// 没有终端看日志，不能一个窗口都不开就退出。第一个窗口当场开，别的排队（next），都开完调 Restored。
+func (w *Windows) Restore(ws string) {
 	st := w.store.State()
 	var todo []restoring
 	has := func(p string) bool { return slices.ContainsFunc(todo, func(r restoring) bool { return r.ws == p }) }
@@ -110,8 +111,6 @@ func (w *Windows) Restore(ws string) error {
 		ws = absPath(ws)
 		roots, err := workspaceRoots(ws)
 		switch {
-		case err != nil && len(todo) == 0:
-			return err
 		case err != nil:
 			w.failed = err
 		case has(ws):
@@ -126,7 +125,6 @@ func (w *Windows) Restore(ws string) error {
 	}
 	w.queue = todo
 	w.next()
-	return nil
 }
 
 // Restoring 是还原的窗口还没开完（main 的 deliver 这期间攒着外面交进来的路径）。

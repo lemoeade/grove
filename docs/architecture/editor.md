@@ -32,14 +32,15 @@ the view (restore the top line, seek a heading or line) are methods in `docs/req
 
 Tab rules (`app/tabs.go`):
 
-- A single click opens a preview tab (italic), which the next preview replaces; double-click, Return or an edit pins it. The file being replaced records its caret and top visible line (`noteView`), and reopening it resumes from there (`resumeView`, only within the current run); opens that specify a line via `jumpIn` skip this.
+- A single click opens a preview tab (italic), which the next preview replaces; double-click, Return or an edit pins it. A replaced preview tab is released exactly like a closed one (`release`: cancels its reads, closes its peek, find and terminal, tells the language server it closed; a side preview that showed it stays and follows the next Markdown file); autosave forgets the versions of tabs no longer in any group. The file being replaced records its caret and top visible line (`noteView`), and reopening it resumes from there (`resumeView`, only within the current run); opens that specify a line via `jumpIn` skip this.
 - Reading files, history versions and diffs happens in the background; writing to disk happens only when the user saves, or chooses Save in the confirmation dialog when closing a tab or quitting.
 - ⇧⌘T reopens closed tabs; ‹ › go back and forward (`Back` / `Forward`, ⌃- / ⌃⇧-), and jumping to another line in the same file counts as a step.
 - Switching tabs in the current group (`app/tabswitch.go`):
   - ⇧⌘[ / ⇧⌘] and ⌥⌘← / ⌥⌘→ walk the tab strip in order, wrapping around at the ends (`StepTab`).
   - ⌃Tab / ⌃⇧Tab walk in most-recently-used order (`StepTabByUse`), using the `EditorState.mru` recorded in `visit` (memory only, not saved to state.json). Each ⌃Tab press switches to the previously used tab (repeated presses toggle between two tabs); there is no tab-list overlay shown while ⌃ is held yet.
   - When the keyboard is in a terminal, these keys go to the terminal tabs first (`term.prevTab` and friends come first in the registry).
-- When a file changes on disk: unmodified tabs simply reload; modified tabs are flagged as conflicting, and the user chooses whether to keep their version or reload.
+- When a file changes on disk: unmodified tabs simply reload; modified tabs are flagged as conflicting, and the user chooses whether to keep their version or reload. A reload runs in the background (`readDoc`); if the buffer was edited after the read started (typing while a large file or slow disk is read), the result is dropped instead of replacing the text and the undo history, and the conflict bar shows when the file on disk differs from what the tab last read.
+- Saving over a file another program changed asks first (`EdMod.askOverwrite`, a red confirmation), whether or not the conflict bar is showing: `Doc.NeedsOverwrite` compares the file's mtime with the one last read or written, and only "Keep Mine" (`KeepMine`) takes the new mtime. ⌘S, Save All (⌥⌘S, `SaveEach`), Save All in the quit dialog (`SaveAll`) and Save in the close-tab prompt (`saveAndRemove`) all go through it; cancelling stops there (the quit or the close too). Auto save skips such files.
 
 ### File size
 
@@ -100,7 +101,11 @@ Both formatting and linting call external commands; there are no built-in tools.
 
 - Default commands are in `DefaultLinters` (go vet, tsc, eslint, ruff, cargo check, shellcheck); `LinterOf` checks `Linters` in Settings first. There are two placeholders, `{file}` / `{dir}`, and `Process.LintTimeout` is 60 seconds.
 - Linters read the file on disk, so the buffer version is recorded at the moment of saving (`snapOf`).
-- Output is parsed as `path:line:col: message` (`ParseProblems`) and set as the document's diagnostics (`SyncProblems` → `Doc.SetDiagnostics`, stamped with the text the check ran on; later edits move them, see the edit model below). ged's editor takes them from `Doc.Diagnostics()` and draws squiggles (`edSquiggles`), also listing them in the hover.
+- A lint of a file in a repository runs in that repository's scope (removing it cancels the run); one of a file outside
+  every repository runs in the workspace's (`wsScope`), so switching workspaces cancels it and its result never lands
+  in the next workspace's problem list.
+- `shellrun.Run` keeps at most `maxOut` bytes of stdout (`MaxLintOutput` 8 MB for linters; twice the text plus 1 MB for formatters, where a cut-off result fails instead of being applied) and `MaxStderr` 1 MB of stderr, reading and dropping the rest so the command still finishes with its own exit code. Each Output panel entry keeps at most `maxLogText` 64 KB.
+- Output is parsed as `path:line:col: message` (`ParseProblems`, stdout and stderr separately, at most `MaxLintProblems` 5000 per run) and set as the document's diagnostics (`SyncProblems` → `Doc.SetDiagnostics`, stamped with the text the check ran on, one anchor per problem source so a language server's publish doesn't move a check's rows; later edits move them, see the edit model below). ged's editor takes them from `Doc.Diagnostics()` and draws squiggles (`edSquiggles`), also listing them in the hover.
 - The third tab of the bottom panel, "Problems", lists results from all repositories (sorted by repository, file, line), and the status bar shows the error and warning counts.
 
 ### Outline and sticky scroll
@@ -137,7 +142,7 @@ The ⌘P palette (`app/palette.go`) picks a mode by prefix:
 | `!` | Tasks |
 | `:line` | Go to line |
 
-The workspace symbol index is built on first use: a few background workers read and parse files and hand results back to the main thread in batches. After that, directories reported by the watcher are marked dirty, and the next use re-stats only dirty ones and reparses only files whose version changed. Open files use the tab's outline (unsaved edits count). The index isn't kept resident or saved to disk; there is one per window, capped at 200,000 symbols (`Process.MaxIndexSymbols`).
+The workspace symbol index is built on first use: a few background workers read and parse files and hand results back to the main thread in batches. After that, directories reported by the watcher are marked dirty, and the next use re-stats only dirty ones and reparses only files whose version changed. Open files use the tab's outline (unsaved edits count). The index isn't kept resident or saved to disk; there is one per window, capped at 200,000 symbols (`Process.MaxIndexSymbols`). At the cap no new files are added (the workers stop reading them), but files already in the index are still updated when they change, so the total can go slightly over; once deleted files or a removed repository bring it under 90% of the cap, every repository is compared again and the files left out are added.
 
 ### Editor groups
 
@@ -195,6 +200,7 @@ When a language server is on for the file's language (off by default; Go and Typ
 
 - Words come from: 128 KB before and after the caret in this file (nearer first; those in the outline carry a kind, taken from `Doc.LastOutline()` rather than reparsing the whole file on every keystroke); open files of the same language family (`langFamily`; cached in `a.Ws.lsps.words` by tab and content version, files over 1 MB not scanned); and names in the same repository's index (only if the index has already been built — completion doesn't build it).
 - Prefix matches come first, then subsequence matches; an entry exactly equal to the prefix is not offered.
+- At most `wordMaxItems` words are collected: once that many prefix matches are found (or, for an empty prefix, that many words in all) the open files and the index aren't read any further, and subsequence matches stop being recorded once there are that many, so ⌃Space in a workspace with a huge open file or index stays cheap.
 - `Settings.NoWordComplete` turns off words while typing (⌃Space still offers them); in Markdown / plain text (`docs.IsProse`) words are offered only on ⌃Space.
 - Return accepts a completion, so `CompleteTick` (run every frame in `BeginFrame`, before the editor is drawn) removes and re-offers the same-name entry from the list once a whole word has been typed; nothing is re-offered on Backspace.
 - The list lives in the tab's popups attachment (`app.PopupsOf(d).Compl`, next to the hover / signature tip `Tip`) and is drawn by `ui/gedfile.go`; it is triggered by `Style.Changed` after an alphanumeric character is typed (or one of the server's trigger characters), ↑↓ selects, Return / Tab accepts, Esc closes.
@@ -205,7 +211,8 @@ When a language server is on for the file's language (off by default; Go and Typ
 `app/hover.go` + `ui/hover.go`. Declarations are found the same way as for go to definition (`definitions` + `narrowDefs`; nothing is shown when resting on the declaration line itself). If the index isn't ready, nothing is shown this time, and `EnsureFiles` / `refreshSymbols` are kicked off to build it.
 
 - Trigger: `Style.Hover` (pointer resting 500 ms); `edHover` calls `HoverAt`, adds the lint problems at that position, and `edTipCard` draws it.
-- Declaration source: open files are read from the buffer, others from disk (files over 1 MB or binary aren't read; only the location is given).
+- Lookup: `definitions` asks the symbol index by name (`symIndex.defFiles`, a name → files map rebuilt lazily after the index changes) instead of comparing every symbol.
+- Declaration source: open files are read from the buffer, others from disk (files over 1 MB or binary aren't read; only the location is given). From disk only the lines around the declaration are read (`readAround`), and the last read is kept per file version and line (`lspState.hoverRead`), so resting on the same name again doesn't read the disk.
 - `declText` takes text from the declaration line until brackets balance, cut before the first `{` outside brackets, at most 6 lines. `commentAbove` collects the line or block comments immediately above (skipping `@annotations` and `#[attributes]`, stopping at blank lines); for Python, a docstring after the declaration is checked first.
 - The hover shows the declaration (in the editor font), followed by the comment, a link button for the location, and "…and N more" for same-name matches (clicking goes through `GoToDefinition` and opens the palette).
 - `Settings.NoHoverDef` turns off declarations; lint problems still show on hover.
@@ -221,8 +228,13 @@ With a ready language server, F2 (`editor.rename`) renames the symbol under the 
 
 ### Other
 
-- The status bar's language, indentation, line endings and encoding are all clickable (`app/docstatus.go`); a changed language or indentation applies only to that file and is recorded in the session.
-- Snippets (`internal/snippets`): built-in ones plus those in the state folder; Tab expands, Tab / ⇧Tab move between placeholders.
+- The status bar's language, indentation, line endings and encoding are all clickable (`app/docstatus.go`); a changed language or indentation applies only to that file and is recorded in the session. The indentation width also sets how many columns a tab takes in the editor (`Style.Tab` from `MDMod.IndentOf`, the same number the status bar shows as "Tab 8").
+  The status bar fits its width (`statusFitFor`, from the bar's width last frame after UI zoom): the window is at least 960
+  pt wide, but at 150% and up there is no room for every item, and those that don't fit used to be pushed past the right
+  edge (unsaved state and zoom, the rightmost, went first). Under 760 pt (`statusCompact`) it leaves out indentation, line
+  endings, encoding and size; under 520 pt (`statusTight`) also the language and blame items, writes the caret position as
+  `line:col` (with the full text as its label), and the language server item keeps only its spinner / warning dot.
+- Snippets (`internal/snippets`): built-in ones plus those in the state folder; Tab expands, Tab / ⇧Tab move between placeholders. A placeholder nested in its own default (`${1:${1:y}}`) is not a separate range of that stop, and a session whose ranges overlap or run backwards ends instead of syncing (`Session.Sync` cuts the text in range order).
 - Images: preview, and image diff against HEAD. Markdown and SVG toggle between source and preview with ⇧⌘V (`TogglePreview`); `ToggleHex` in `app/image.go` toggles the hex view, and files can also be opened in the default app.
 - Diffs come Side by side or Unified, and as a Full-File Diff or showing only the lines around changes (`unified` / `fullDiff` in the window layout); they can also Ignore Leading/Trailing Whitespace (`diffTrim`).
 - Comparing two files on disk, or a file with the clipboard: `app/filecompare.go` (first "Select for Compare", then "Compare with <file>").
@@ -280,7 +292,7 @@ It uses only mygo's public text shaping, painting and input APIs (`ui.ShapeRichT
 | `hunks.go` | `HunkNav` (`Diff.HunkNav()`): the hunks, their row ranges and the current one; going to a hunk |
 | `fold.go` | `folder`: the single-pane editor's folding (fold gutter, folded ranges, clickable ellipses, Fold Imports) |
 | `edit.go` | In-place editing: buffer changes (`replace`), `Caret` / `PlaceCaret`, `revealCaret` |
-| `undo.go` | `undoLog`: grouping consecutive typing into one undo step and undoing / redoing a group |
+| `undo.go` | `undoLog`: grouping consecutive typing into one undo step and undoing / redoing a group; an edit that leaves the text as it was (replacing with the same text) records no step, as mygo records none |
 | `multi.go` | Multiple carets (`sel` plus `extra`): running a command once per caret (`eachCursor`) or per block of touching lines (`eachBlock`) as one undo step (`Buffer.Transact`), the selection commands (add cursor above / below, select all occurrences, expand / shrink selection, undo / redo selection…), case conversion and sort / reverse / unique lines |
 | `source.go` | Where lines come from: `SetBuffer` / `SetBuffers` take the buffers and reload only when their version moves (`linesOf` slices the buffer's chunks instead of copying the text, so a line costs its 16-byte header); ged's own edits are spliced into the existing lines (`spliceLines`) instead of re-reading the whole document, and the key follows the buffer's version so the next frame does nothing |
 | `editor.go` | The single-pane editor: `NewEditor`, `SetText`, selection and other queries for the App, `Command` / `Lookup` |
@@ -312,7 +324,7 @@ ged has no notion of themes; every frame `internal/ui` assembles a `ged.Style` a
 ### Which tabs use it
 
 - Diffs: always the ged Diff; its headless model is Grove's `docs.DiffModel` (see [staging.md](staging.md#the-diff-view)).
-- Text tabs: always the single-pane editor. Every document with a buffer (files, history versions, the settings document, search editors, terminal output text), including read-only large files (`Big`) and files of any length: an unfolded single-pane editor keeps no per-line row arrays (`row(i)` is line `i`, and `HunkNav` keeps no row index), so a line costs its header plus 12 bytes of tokenizer state once painted past it. Read-only tabs (history versions, locked files, encodings that can't be written back, local history snapshots) use it with `Style.ReadOnly`: the caret moves, selects, finds and copies as usual, and every command that would change the text, typing, paste and undo are swallowed (Tab / ⇧Tab move keyboard focus instead). With the blame column open, `gedFile` leaves a left margin for it and `blameColumn` lines the blocks up through `ged.Diff.Viewport().LineTop` (`edBlameGeom`). Conflict blocks are colored through `Style.LineFill` (`conflictFill` in `ui/merge.go`). The hex view sets `Style.NoGutter`: no line numbers, fold marks, minimap or guides, and nothing folds. When the keyboard moves the caret, `revealCaret` keeps min(5 lines, a fifth of the view) above and below it (like VS Code's `cursorSurroundingLines`); a click or a caret placed from outside scrolls only as far as needed. Either way the caret line is kept below the sticky lines.
+- Text tabs: always the single-pane editor. Every document with a buffer (files, history versions, the settings document, search editors, terminal output text), including read-only large files (`Big`) and files of any length: an unfolded single-pane editor keeps no per-line row arrays (`row(i)` is line `i`, and `HunkNav` keeps no row index), so a line costs its header plus 12 bytes of tokenizer state once painted past it. Read-only tabs (history versions, locked files, encodings that can't be written back, local history snapshots) use it with `Style.ReadOnly`: the caret moves, selects, finds and copies as usual, and every command that would change the text, typing, paste and undo are swallowed (Tab / ⇧Tab move keyboard focus instead). With the blame column open, `gedFile` leaves a left margin for it and `blameColumn` lines the blocks up through `ged.Diff.Viewport().LineTop` (`edBlameGeom`); `blameVisible` binary-searches the first block on screen (line tops never decrease) and measures only down to the column's bottom, so a frame costs the same wherever the file is scrolled, and `git.Blame.Segments` is computed once per result. Before the column has been measured it picks blocks for 4000 pt (`blameFirstH`), not the whole file. Conflict blocks are colored through `Style.LineFill` (`conflictFill` in `ui/merge.go`). The hex view sets `Style.NoGutter`: no line numbers, fold marks, minimap or guides, and nothing folds. When the keyboard moves the caret, `revealCaret` keeps min(5 lines, a fifth of the view) above and below it (like VS Code's `cursorSurroundingLines`); a click or a caret placed from outside scrolls only as far as needed. Either way the caret line is kept below the sticky lines.
 
 ### Keeping the single-pane editor in sync with the edit model
 
@@ -357,7 +369,9 @@ Beyond that:
 Single-pane editor only (`folder` in `fold.go`):
 
 - Rule: a line ending in an opening bracket folds up to the line before the matching closing bracket; otherwise the following lines with deeper indentation are folded.
-- A folded line shows "⋯" after it; fold arrows appear only when the pointer moves over the gutter (`foldGutterW` 16); a caret entering a folded range unfolds it automatically.
+- Edits (`folder.shift`): folds above the change stay, folds below move with it, and folds whose first line is inside a multi-line change are dropped. An edit confined to a fold's first line (typing in the folded line, where the caret sits) keeps it; then every fold's end is recomputed and folds whose first line no longer folds are dropped.
+- A folded line shows "⋯" after it; fold arrows appear only when the pointer moves over the gutter (`foldGutterW` 16); a caret entering a folded range unfolds it automatically. Folding moves every caret (the extra ones of multiple carets
+  too) out of the lines it hides to the end of the folded line, merging carets that meet there (`folder.after`).
 - Commands (`folder.command`): `Fold` / `Unfold` / `ToggleFold` / `FoldAll` / `UnfoldAll` / `FoldRecursive` / `UnfoldRecursive` / `FoldSelection` / `FoldLevel1`–`9`, at the caret; `Diff.FoldImports` folds the first foldable run of imports in the first 200 lines (lines starting with import / use / from).
 - The diff's "fold unchanged lines" is a separate mechanism (`Collapse`, see [staging.md](staging.md)).
 
@@ -412,6 +426,7 @@ When it's taller than the editor, it scrolls proportionally (when the editor rea
 - At most `MaxMatches` 5000 matches; "Load 5000 more" raises it, up to `MaxLimit` 50,000.
 - Non-UTF-8 files have their encoding detected with `docs.Sniff` and are decoded to text before searching, so positions are positions in the editor buffer (`Match.Enc`).
 - Multi-line literal terms are converted to regular expressions, with line breaks written as `\r?\n`. `Match.Len` extends only to the end of the line, `Match.Span` is the length of the whole match, and `CR` / `BufLen` convert byte positions in CRLF files to buffer positions.
+- Many matches on one long line (minified code, one-line JSON) stay linear: counting lines resumes where the previous match left off, and the end of the line for each match's preview comes from a one-entry cache (`lineEnds`) shared by the matches on that line, both when searching and when `Plan` checks the matches before replacing.
 - Regular expressions use Go's RE2 first; if that fails to compile and the pattern uses backreferences or lookaround, `regexp2` takes over (`advanced.go`), with a 2-second limit per match (`advTimeout`). Files that time out are treated as skipped and flagged in the results (`Result.TimedOut`).
 
 App side (`app/search.go`): searching starts 150 ms after typing stops, and a new search cancels the previous one; results are grouped by file. After a batch of searching completes, `debug.FreeOSMemory()` is called once to return the memory of the candidate list and the file contents read to the system.
@@ -429,7 +444,7 @@ App side (`app/search.go`): searching starts 150 ms after typing stops, and a ne
 
 `ReplaceMatches` in `app/replace.go`:
 
-- Open files have their buffer modified (undoable, not saved); files that aren't open are written straight to disk (through local history).
+- Open files have their buffer modified (undoable, not saved); files that aren't open are written straight to disk (through local history). A file that is a symbolic link on disk (`lstat`) is skipped with an error naming it: writing would change the link's target, possibly outside the workspace, while the confirmation and the Git panel only show the link. Undo likewise skips a file that is no longer a regular file.
 - After replacing, the search isn't redone wholesale: only the replaced files are rematched in memory against their new contents and spliced into the results (`splice`), with dismissed items moved along (`moveDismissed`).
 - Replace operations are logged in the Output panel.
 
@@ -455,7 +470,9 @@ Replace preview (`app/replacepreview.go`): opens a diff-style tab with the origi
 - Files in the state folder, under `.git`, images, and files hidden by `files.exclude` aren't recorded (`keepsHistory`).
 - Renames and moves inside the app carry the history along (`localMoved` → `Store.Move`).
 
-In the right panel's file history, local history entries and commits are interleaved by time (`Hist.Local`). Clicking an entry opens a compare tab (`OpenLocalCompare`, with that entry on the left and the current file on the right; `docs.Doc.Snapshot` records which entry it is), from which it can be restored (`RestoreSnapshot`, which first records a "Before restore" entry). Accidentally deleted files can be recovered with "Restore File from Local History…" (`>restore ` in the Command Palette) (`RestoreDeleted`).
+In the right panel's file history, local history entries and commits are interleaved by time (`Hist.Local`). Clicking an entry opens a compare tab (`OpenLocalCompare`, with that entry on the left and the current file on the right; `docs.Doc.Snapshot` records which entry it is), from which it can be restored (`RestoreSnapshot`, which first records a "Before restore" entry). Accidentally deleted files can be recovered with "Restore File from Local History…" (`>restore ` in the Command Palette) (`RestoreDeleted`). The list of deleted files (`history.Store.Deleted`: every `index.json` parsed, every path `Lstat`ed) is read once per palette session in the background (`HistMod.deletedFiles`, a `core.GoLatest`); keystrokes only fuzzy-match that list, and opening or closing the palette forgets it.
+
+Restoring never overwrites what it can't keep: `keepBeforeRestore` records the copy on disk first, and if that fails the restore stops. A copy over `MaxSnapshot` can't be recorded, so both restores first ask with a red confirmation that says it won't be recoverable (`restoreWarning`), and the toast no longer claims it was kept; a file that grew past the limit between the question and the click stops the restore.
 
 ## Per-tab view state
 
@@ -470,7 +487,8 @@ made through a mirror sharing the document), because what it holds depends on th
   their sync bookkeeping, the outline sidebar's expansion and selection, the image view's zoom and scroll, decoded
   bitmaps (`bitmapOf`: images are kept as bytes in `docs.Image`, checked by `image.DecodeConfig` when read and decoded
   by the UI the first time they are drawn; a file whose header is fine but whose data is corrupt shows the decode error
-  in the view), the SVG preview's parse (`svgParsed`, keyed by buffer and version), the Markdown preview's `mdView` and
+  in the view, and one whose header claims more than `docs.MaxImagePixels` (50 megapixels) isn't decoded at all and
+  shows that limit instead), the SVG preview's parse (`svgParsed`, keyed by buffer and version), the Markdown preview's `mdView` and
   the rebase list.
 - app's Markdown preview options (`mdOptionsKey`, `Path: true`): the image loader and its cache resolve relative paths
   against the file.

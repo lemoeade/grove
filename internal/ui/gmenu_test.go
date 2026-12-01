@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -397,6 +398,30 @@ func TestGroveMenuGivesFocusBack(t *testing.T) {
 	}
 }
 
+// 标签的右键菜单开着时标签关了（菜单里 ⌘W 照样关标签）：下一帧重建菜单不崩，菜单自己关掉。
+func TestTabMenuAfterTabClosed(t *testing.T) {
+	alpha, beta, gamma, _ := testutil.ThreeRepos(t)
+	k := newTreeKit(t, alpha.Root, beta.Root, gamma.Root)
+	tt, a := k.tt, k.a
+	r := k.repo("alpha")
+	a.Ed().OpenFile(r, "alpha.txt", true)
+	d := a.Ed().OpenFile(r, "notes.md", true)
+	tt.Frame()
+	if err := rightClickRow(tt, i18n.Tf("标签 %s", "notes.md")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !wsOf(a.W, a.Ws).menu.IsOpen() {
+		t.Fatal("菜单该开着")
+	}
+	a.Ed().CloseDoc(d)
+	tt.Frame()
+	tt.Frame()
+	if wsOf(a.W, a.Ws).menu.IsOpen() {
+		t.Error("标签关了，菜单该关了")
+	}
+}
+
 // ⇧F10 / 菜单键：键盘在历史列表上时开选中那个提交的 Grove 菜单，在那一行左下角，第一项高亮；Esc 关掉。
 func TestCtxMenuByKey(t *testing.T) {
 	_, _, _, ws := testutil.ThreeRepos(t)
@@ -668,5 +693,47 @@ func TestGroveMenuHotOnlyFill(t *testing.T) {
 		if h.R != h.G || h.G != h.B || h.A == 0 || h.A > 31 {
 			t.Errorf("dark=%v：VS Code 风格菜单的高亮该是灰的淡底：%v", th.Dark, h)
 		}
+	}
+}
+
+// 按住右键开菜单、拖到项上松开选它：按着的这次记在菜单上（收事件的函数每帧重建，记在里面的丢了：拖着不高亮、松开不选）。
+func TestTreeGroveMenuHoldDrag(t *testing.T) {
+	alpha, beta, gamma, _ := testutil.ThreeRepos(t)
+	gamma.Write("menu.txt", "m\n")
+	gamma.Commit("加 menu.txt")
+	k := newTreeKit(t, alpha.Root, beta.Root, gamma.Root)
+	tt, a := k.tt, k.a
+	var copied string
+	a.W.Proc.CopyText = func(s string) { copied = s }
+
+	x, y, err := rowCenter(tt, "menu.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tt.PressButton(1, x, y)
+	tt.Frame()
+	tt.Frame() // 按着过了几帧：收事件的函数换过了
+	ms := popMenus(t, tt)
+	if len(ms) != 1 {
+		t.Fatalf("按住右键没开菜单：%d 层", len(ms))
+	}
+	var it accNode
+	for _, n := range ms[0].Items {
+		if n.Label == i18n.T("复制路径") {
+			it = n
+		}
+	}
+	if it.Label == "" {
+		t.Fatalf("菜单里没有复制路径：%q", shownMenu(t, tt))
+	}
+	ix, iy := float32(it.X+it.W/2), float32(it.Y+it.H/2)
+	tt.Move((x+ix)/2, (y+iy)/2)
+	tt.Frame()
+	tt.Move(ix, iy)
+	tt.Frame()
+	tt.ReleaseButton(1, ix, iy)
+	tt.Frame()
+	if len(popMenus(t, tt)) != 0 || !strings.HasSuffix(copied, "menu.txt") {
+		t.Fatalf("拖到复制路径上松开该选它：还开着 %d 层，复制了 %q", len(popMenus(t, tt)), copied)
 	}
 }

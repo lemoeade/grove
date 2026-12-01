@@ -2,7 +2,9 @@ package testutil
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -50,5 +52,40 @@ func TestQueue(t *testing.T) {
 	q.Drain()
 	if len(got) != 10 {
 		t.Fatalf("跑了 %d 个回调，要 10", len(got))
+	}
+}
+
+// 从 git hook 里跑测试时 GIT_DIR / GIT_INDEX_FILE 设着：临时仓库上的 init / add / commit 还是落在临时仓库上，
+// 指着的那个仓库一个提交也不多。localEnv 盖住本机 git rev-parse --local-env-vars 列的每一个。
+func TestGitIgnoresLocalEnv(t *testing.T) {
+	decoy := NewRepo(t, "decoy")
+	decoy.Write("d.txt", "d\n")
+	decoy.Commit("decoy")
+	before := GitOut(t, decoy.Root, "rev-parse", "HEAD")
+	gitDir := filepath.Join(decoy.Root, ".git")
+	t.Setenv("GIT_DIR", gitDir)
+	t.Setenv("GIT_INDEX_FILE", filepath.Join(gitDir, "index"))
+	t.Setenv("GIT_WORK_TREE", decoy.Root)
+	r := NewRepo(t, "real")
+	r.Write("r.txt", "r\n")
+	r.Commit("real")
+	os.Unsetenv("GIT_DIR")
+	os.Unsetenv("GIT_INDEX_FILE")
+	os.Unsetenv("GIT_WORK_TREE")
+	if got := GitOut(t, decoy.Root, "rev-parse", "HEAD"); got != before {
+		t.Errorf("GIT_DIR 指着的仓库被写了：HEAD %s → %s", before, got)
+	}
+	if got := GitOut(t, r.Root, "log", "--format=%s"); got != "real" {
+		t.Errorf("临时仓库的历史 %q，要 real", got)
+	}
+
+	out, err := exec.Command("git", "rev-parse", "--local-env-vars").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range strings.Fields(string(out)) {
+		if !slices.Contains(localEnv, k) {
+			t.Errorf("localEnv 少了 %s", k)
+		}
 	}
 }

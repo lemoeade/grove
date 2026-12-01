@@ -265,24 +265,48 @@ func customProps(es []entry, parent *Style) map[string]string {
 	return vars
 }
 
-func hasVar(v string) bool { return strings.Contains(strings.ToLower(v), "var(") }
+func hasVar(v string) bool { return indexVar(v) >= 0 }
 
-// substitute 把 v 里的 var(--x, 后备) 换掉。引用不到又没有后备的、套得太深的给 false。
+// indexVar 找 v 里第一个 var(（只按 ASCII 不分大小写），没有为 -1。下标直接是 v 的：strings.ToLower 不保长度
+// （Ⱥ 两字节变三字节），拿小写副本的下标切原串会切错甚至越界。
+func indexVar(v string) int {
+	for j := 0; j+4 <= len(v); j++ {
+		if asciiLower(v[j]) == 'v' && asciiLower(v[j+1]) == 'a' && asciiLower(v[j+2]) == 'r' && v[j+3] == '(' {
+			return j
+		}
+	}
+	return -1
+}
+
+func asciiLower(c byte) byte {
+	if 'A' <= c && c <= 'Z' {
+		return c + 'a' - 'A'
+	}
+	return c
+}
+
+// MaxVarLen 是 var() 换完以后一个值最长多少字节，超过的作废（CSS Variables §2.4 "Safely Handling Overly-Long
+// Variables"）：--a1: var(--a0) var(--a0); --a2: var(--a1) var(--a1)… 每层翻一倍，几十层就是几 GB。
+const MaxVarLen = 32 << 10
+
+// substitute 把 v 里的 var(--x, 后备) 换掉。引用不到又没有后备的、套得太深的、换完超过 MaxVarLen 的给 false。
 func substitute(v string, lookup func(string) (string, bool), depth int) (string, bool) {
 	if depth > 16 {
 		return "", false
 	}
 	var b strings.Builder
-	lower := strings.ToLower(v)
 	i := 0
 	for {
-		j := strings.Index(lower[i:], "var(")
+		j := indexVar(v[i:])
 		if j < 0 {
+			if b.Len()+len(v)-i > MaxVarLen {
+				return "", false
+			}
 			b.WriteString(v[i:])
 			return b.String(), true
 		}
 		j += i
-		if j > 0 && isNameChar(lower[j-1]) {
+		if j > 0 && isNameChar(asciiLower(v[j-1])) {
 			// 不是 var(：比如 xvar(
 			b.WriteString(v[i : j+4])
 			i = j + 4
@@ -311,6 +335,9 @@ func substitute(v string, lookup func(string) (string, bool), depth int) (string
 			if !found {
 				return "", false
 			}
+		}
+		if b.Len()+len(val) > MaxVarLen {
+			return "", false
 		}
 		b.WriteString(val)
 		i = p.i

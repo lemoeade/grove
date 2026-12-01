@@ -45,6 +45,7 @@ type hnode struct {
 	next   *hnode
 	kids   []*hnode
 	st     *css.Style
+	before int // 前面的兄弟里列表项的个数加 1（0 是还没数过，见 itemsBefore）
 }
 
 func (h *hnode) Tag() string { return h.tag }
@@ -278,6 +279,11 @@ func (st *viewState) layoutHTML(src string, sheet *css.Sheet) *htmlState {
 		{Prop: "line-height", Value: ftoa(th.LineHeight)},
 	}
 	hs.root = css.Compute(nil, &hnode{tag: "html"}, "", decls, nil, rootPx)
+	// 片段外面没有 <html> / <body>：造两个，作者给 html、:root、body 写的（--变量、字色、字体……）由它们传下去；
+	// hs.root 还是只有主题的（rootC 靠它认“作者没写过的字色”）。
+	htmlN := &hnode{tag: "html"}
+	htmlSt := css.Compute(sheet, htmlN, "", nil, hs.root, rootPx)
+	bodySt := css.Compute(sheet, &hnode{tag: "body", parent: htmlN}, "", nil, htmlSt, rootPx)
 	var walk func(hs []*hnode, parent *css.Style)
 	walk = func(list []*hnode, parent *css.Style) {
 		for _, h := range list {
@@ -306,7 +312,7 @@ func (st *viewState) layoutHTML(src string, sheet *css.Sheet) *htmlState {
 			}
 		}
 	}
-	walk(hs.roots, hs.root)
+	walk(hs.roots, bodySt)
 	return hs
 }
 

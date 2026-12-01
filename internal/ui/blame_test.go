@@ -242,3 +242,39 @@ func TestInlineBlame(t *testing.T) {
 		t.Fatalf("关行内 blame：%v %v %q", uitest.Settings(a).InlineBlame, uitest.Blame(b) != nil, uitest.BlameInlay(b).Text)
 	}
 }
+
+// 装订线挑看得见的段：滚到大文件底下时只量视口附近的几段（以前每帧从第一段量到视口），结果和从头量一样。
+func TestBlameVisible(t *testing.T) {
+	const n, lh = 20000, 17
+	cm := &git.BlameCommit{Hash: "a"}
+	segs := make([]git.BlameSeg, n)
+	for i := range segs {
+		segs[i] = git.BlameSeg{Start: i, End: i + 1, Commit: cm}
+	}
+	for _, scroll := range []int{0, 7, 19000, n - 10} {
+		calls := 0
+		top := func(line int) float32 { calls++; return float32((line - scroll) * lh) }
+		shown, got := blameVisible(segs, n, 600, top)
+		want := min(600/lh+1, n-scroll) // 第 scroll 行起到视口底
+		if len(shown) != want || got != lh || shown[0].s.Start != scroll || shown[0].top != 0 {
+			t.Errorf("滚到 %d：%d 段（要 %d）lh=%v 第一段 %+v", scroll, len(shown), want, got, shown[0])
+		}
+		if calls > 200 {
+			t.Errorf("滚到 %d：量了 %d 次行顶（只该量视口附近）", scroll, calls)
+		}
+	}
+	// 第 4–9 行折起来藏着：它们和后面露着的第 10 行同一个 y，那几段高为 0，跳过
+	fold := func(line int) float32 {
+		switch {
+		case line > 10:
+			line -= 6
+		case line > 3:
+			line = 4
+		}
+		return float32(line * lh)
+	}
+	shown, _ := blameVisible(segs[:20], 20, 600, fold)
+	if len(shown) != 20-6 || shown[3].s.Start != 3 || shown[4].s.Start != 10 || shown[4].top != 4*lh {
+		t.Errorf("折叠：%d 段 %+v", len(shown), shown[3:5])
+	}
+}

@@ -20,6 +20,33 @@ const (
 	statusPadR = cardGap + 1 + 8
 )
 
+// statusFit 是状态栏右边按多宽收：窗口最小 960 宽，可界面放大到 150% 以上时剩的点数就不够把每项都摆下了，
+// 挤不下的项会被推出右缘（未保存、缩放这些最要紧的在最右边，先没）。
+type statusFit int
+
+const (
+	statusFull    statusFit = iota // 全放
+	statusCompact                  // 省掉缩进、换行、编码、大小
+	statusTight                    // 再省掉语言、blame；光标位置写成 行:列，语言服务器只剩转圈 / 圆点
+)
+
+// statusRoomy / statusNarrow 是状态栏宽到多少（上一帧量的，缩放后的点）全放 / 收一档。
+const (
+	statusRoomy  = 760
+	statusNarrow = 520
+)
+
+// statusFitFor 是宽 w 的状态栏怎么收；还没量过（0）当宽的，免得第一帧先收再放。
+func statusFitFor(w float32) statusFit {
+	switch {
+	case w <= 0 || w >= statusRoomy:
+		return statusFull
+	case w >= statusNarrow:
+		return statusCompact
+	}
+	return statusTight
+}
+
 // statusBar 是窗口最底下一行。左：所有仓库的总况（reposSummary，点了打开 Git 栏）、检查的问题、刷新状态；
 // 右：当前标签的行列、语言、换行、大小和状态。高 statusHeight 加上卡片底下那条缝（center 底下不留 padding）：
 // 卡片底边到窗口底边整条带子是同色的，字在这一整条里居中（只在下面 22 里居中的话，上面空 11、下面空 6.5，看着偏下）。
@@ -31,6 +58,7 @@ func statusBar(a *app.App, c *wui.Context) {
 		line := vsLine(t)
 		bar.Height(statusHeight).Draw(func(p *wui.Painter, r wui.Rect) { p.Fill(wui.Rect{X: r.X, Y: r.Y, W: r.W, H: 1}, line, 0) })
 	}
+	fit := statusFitFor(bar.Bounds().W)
 	bar.Children(func() {
 		r := a.Ws.Current()
 		wui.Row(c).Gap(12).AlignItems(wui.Center).Grow(1).MinWidth(0).Children(func() {
@@ -75,9 +103,9 @@ func statusBar(a *app.App, c *wui.Context) {
 				wui.Text(c, state).FontSize(10.5).TextColor(muted.Alpha(0.8)).SingleLine().Shrink(0).Tooltip(app.Tip(i18n.T("刷新"), "git.refresh"))
 			}
 		})
-		lspStatus(a.W.Proc, wsOf(a.W, a.Ws), a, a.LSP(), c) // 当前标签的语言服务器（开着时，lspstatus.go）
+		lspStatus(a.W.Proc, wsOf(a.W, a.Ws), a, a.LSP(), c, fit) // 当前标签的语言服务器（开着时，lspstatus.go）
 		if d := a.Ed().CurrentDoc(); d != nil {
-			docStatus(a.W, a.Ws, a.Ed(), a.Hist(), a.MD(), a.Ops(), a.Repos(), a.Term(), c, d)
+			docStatus(a.W, a.Ws, a.Ed(), a.Hist(), a.MD(), a.Ops(), a.Repos(), a.Term(), c, d, fit)
 		}
 		if a.Prefs().Zoomed() {
 			zoomStatus(a.W.Settings(), wsOf(a.W, a.Ws), a.Prefs().SetZoom, a.Prefs().ZoomReset, c)

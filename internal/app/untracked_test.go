@@ -56,7 +56,7 @@ func TestUntrackedDirExpand(t *testing.T) {
 	if len(a.Ws.Editor.Docs) != 0 || PanelOf(r).DirOpen["harness/"] {
 		t.Fatalf("选中目录行不开 Diff、不展开：%d 个标签，展开 %v", len(a.Ws.Editor.Docs), PanelOf(r).DirOpen)
 	}
-	a.Git().OnChangeSelected(true) // 回车
+	a.Git().EnterGitRow()
 	want := []string{"|c.md", "|harness/", "harness/|harness/a.md", "harness/|harness/sub/b.md"}
 	if got := shown(); !slices.Equal(got, want) || a.Ws.Git.Sel != rowOf("harness/") {
 		t.Fatalf("回车展开：%q，选中 %d", got, a.Ws.Git.Sel)

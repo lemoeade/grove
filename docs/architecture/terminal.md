@@ -30,10 +30,14 @@ Whether a program is running in a terminal (whether to ask before closing a tab 
 
 - Claiming process ids: mygo's terminal doesn't expose process ids, so `pollPids` / `claimPids` pick the app's child processes that
   have a terminal (tty) (`ps -A -o pid=,ppid=,tty=`) and assign them, in ascending pid order, to panes queued in the order they
-  were started.
+  were started. A pane whose shell exits before it is claimed (a broken rc, a command that ends at once) leaves the queue, and
+  a pid whose process is gone by the time the list is applied (`pidAlive`) isn't handed out; otherwise the dead pane would take
+  the next shell's pid and every later pane the previous one's.
 - Foreground commands: `ps -o pid,pgid,tpgid,ucomm,args` gets the process group, the terminal's foreground process group, the
   executable name and the command line in one go. Asking about one pane before closing it (`TermPane.Job()`) uses two `ps -p` calls;
   polling for agents uses one `ps -A` (`foregroundJobs`).
+  Remove from List on a repository asks the same question for all its terminals at once (`repoJobs`), next to the git
+  commands still running or queued in it.
 - Names are always computed by `jobName`: when the foreground process is an interpreter (node, bun, deno, python, python3, ruby), the
   script name is used (or argv[0] for processes that renamed themselves); when the path contains spaces, argv[0] gets cut off, so
   ucomm is used.
@@ -47,8 +51,9 @@ Whether a program is running in a terminal (whether to ask before closing a tab 
   and the global New Terminal ⌃⇧`; all other keys go to the terminal (`Options.OnKey` → `termKey`).
 - The settings include "Use ⌥ as Meta key", "Copy on select", "Cursor blink", and colors (follow appearance, light / dark, or a
   Ghostty theme name).
-- Terminal profiles (`TermProfiles`, at most `workspace.MaxTermProfiles` 10) are a shell plus arguments; when the first pane uses a
-  profile, the tab is named after it (`TermLabel(r, t)`).
+- Terminal profiles (`TermProfiles`, at most `workspace.MaxTermProfiles` 10) are a shell plus arguments (each at most 4096
+  bytes, so `sh -c` with a script fits); when the first pane uses a profile, the tab is named after it (`TermLabel(r, t)`).
+  `Settings.Profiles` lists the usable ones; rows that aren't usable yet stay in the table (see [state.md](state.md)).
 
 #### ⌘-click
 
@@ -165,6 +170,11 @@ panes run in the terminal background process termd, and terminals in the window 
 - Session: one pty (the home-grown `pty_darwin.go`, using `/dev/ptmx` + `ioctl`), one shell and one headless `terminal.Terminal`.
   Shell output feeds the headless terminal, and the terminal in the window receives mirror frames through `terminal.Options.Conn`
   (`ResizeByConn`: the screen size follows the termd side), keeping screen and scrollback in sync.
+- Input: frames from the window are queued per session (`inq`, 256 frames) and written to the pty by the session's own
+  `inputLoop`, so a shell that stops reading (raw mode, a paused program) can't block the connection's reader and with it
+  Kill / Detach / Resize; when the queue is full, input is dropped and logged. On the client side `Conn` sends through a
+  queue too (`out`, 512 frames) drained by a writer goroutine with a 10 s write deadline per frame; a full queue returns
+  `ErrSendBusy`, and Kill / Detach / Close are queued as the last frame (Close flushes what's queued first).
 - A session allows only one connection at a time: a new connection replaces the old one, which receives `frameGone "kicked"`, and
   that window's pane shows "This terminal was attached in another window".
 - Detaching and closing: closing a window, ⌘Q and switching workspaces detach; the session stays in termd and its sid is recorded
@@ -177,6 +187,6 @@ panes run in the terminal background process termd, and terminals in the window 
   SIGTERM / SIGINT hang up all shells and then exit.
 - The terminal page of the settings window shows whether termd is running and how many sessions it has (`TermdStatus`, rechecked in
   the background if not checked for 2 seconds), and can stop it (`StopTermDaemon`; in the menu it's "Stop Terminal Background
-  Process…"): it asks first, then hangs up every shell in termd; open panes show as exited, and termd exits on its own once it has
+  Process…"; asking termd for its sessions runs in the background, so a termd that doesn't answer can't freeze the window): it asks first, then hangs up every shell in termd; open panes show as exited, and termd exits on its own once it has
   no sessions and no connections.
 - Turning the setting off affects only newly opened panes.

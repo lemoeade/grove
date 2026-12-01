@@ -32,6 +32,7 @@ import (
 type Keybinding struct {
 	Command string `json:"command"`
 	Key     string `json:"key"`
+	bad     string // 不是 {"command": 字符串, "key": 字符串} 的条目原文（紧凑的 JSON）：看不懂，写回时原样留着
 }
 
 // keyDefault 是一条命令的默认键：注册表里写的，编辑器自带命令的是 mygo 默认键里显示的那条（hint）和它的第一下。
@@ -248,6 +249,10 @@ func (km *Keymap) apply(list []Keybinding) []string {
 	var es []entry
 	var errs []string
 	for i, b := range list {
+		if b.bad != "" {
+			errs = append(errs, i18n.Tf("第 %d 条：不是 {\"command\": 字符串, \"key\": 字符串}：%s", i+1, clip(b.bad, 80)))
+			continue
+		}
 		c := Find(b.Command)
 		if c == nil {
 			errs = append(errs, i18n.Tf("第 %d 条：没有命令 %s", i+1, b.Command))
@@ -492,10 +497,7 @@ func (ps PrefsMod) LoadKeybindings() {
 	if p := ps.KeybindingsPath(); p != "" {
 		var data []byte
 		if data, err = os.ReadFile(p); err == nil && len(bytes.TrimSpace(data)) > 0 {
-			if json.Unmarshal(data, &km.file) != nil {
-				km.file = nil
-				err = json.Unmarshal(workspace.StripJSONC(data), &km.file)
-			}
+			km.file, err = parseKeybindings(data)
 		}
 		if errors.Is(err, fs.ErrNotExist) {
 			err = nil
@@ -506,6 +508,32 @@ func (ps PrefsMod) LoadKeybindings() {
 		km.file, km.broken = nil, true
 		km.errors = []string{i18n.Tf("整个文件读不了：%s", err.Error())}
 	}
+}
+
+// parseKeybindings 读 keybindings.json（JSONC）。不是数组才算整个读不了；数组里某一条类型不对（"key": 1）
+// 只是那一条看不懂（bad 记着原文），别的照用，设置页也照样能改、能重置。
+func parseKeybindings(data []byte) ([]Keybinding, error) {
+	var raws []json.RawMessage
+	if json.Unmarshal(data, &raws) != nil {
+		raws = nil
+		if err := json.Unmarshal(workspace.StripJSONC(data), &raws); err != nil {
+			return nil, err
+		}
+	}
+	list := make([]Keybinding, 0, len(raws))
+	for _, r := range raws {
+		var k Keybinding
+		if json.Unmarshal(r, &k) != nil {
+			var b bytes.Buffer
+			if json.Compact(&b, r) != nil {
+				b.Reset()
+				b.Write(r)
+			}
+			k = Keybinding{bad: b.String()}
+		}
+		list = append(list, k)
+	}
+	return list, nil
 }
 
 // startKeybindings 是启动时读快捷键；有看不懂的提示一次。
@@ -549,7 +577,7 @@ func (ps PrefsMod) SetKeybinding(c *Command, mods ui.Modifiers, key ui.Key) {
 		same = key == d.hintKey && mods == d.hintMods && d.hintKey != 0 || key == 0 && d.hint == ""
 	}
 	if !same {
-		list = append(list, Keybinding{c.ID, FormatKeys(mods, key)})
+		list = append(list, Keybinding{Command: c.ID, Key: FormatKeys(mods, key)})
 	}
 	ps.writeKeybindings(list)
 }
@@ -588,11 +616,15 @@ func (ps PrefsMod) writeKeybindings(list []Keybinding) {
 	var b strings.Builder
 	b.WriteString("[")
 	for i, k := range list {
-		cmd, _ := json.Marshal(k.Command)
-		key, _ := json.Marshal(k.Key)
 		if i > 0 {
 			b.WriteString(",")
 		}
+		if k.bad != "" { // 看不懂的条目原样留着
+			fmt.Fprintf(&b, "\n  %s", k.bad)
+			continue
+		}
+		cmd, _ := json.Marshal(k.Command)
+		key, _ := json.Marshal(k.Key)
 		fmt.Fprintf(&b, "\n  {\"command\": %s, \"key\": %s}", cmd, key)
 	}
 	if len(list) > 0 {

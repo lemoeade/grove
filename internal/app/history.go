@@ -34,6 +34,7 @@ type HistPanel struct {
 	LocalRows  []history.Entry // LocalPath 的条目（旧的在前，界面倒着列）
 	LocalSel   int             // 选中的行（倒序后的下标），-1 为无
 	localUsage localUsage      // 设置页那行的占用（后台算）
+	deleted    deletedList     // ">restore " 列的删掉的文件（面板这次打开后在后台读一次）
 }
 
 func (h *HistPanel) init()  { h.AllSel, h.LocalSel = -1, -1 }
@@ -109,6 +110,8 @@ type History struct {
 	// Local 是文件历史（Path 是文件）那个文件的本地历史（localhist.go），旧的在前；HistRows 把它和提交按时间混排
 	Local    []history.Entry
 	localFor string // Local 是哪个文件的（绝对路径），空为没有
+
+	reach headReach // HEAD 往前、在读进来的历史里走得到的提交（inHead 用，HEAD 或历史变了才重算）
 }
 
 // HistExpand 是历史里展开着的提交：点标题开、再点收（回车也一样），开别的不收这个，方向键只移选中，像 VS Code 的源代码管理图。

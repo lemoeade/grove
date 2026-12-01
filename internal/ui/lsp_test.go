@@ -515,3 +515,46 @@ func TestLSPDefinitionOutsideRepos(t *testing.T) {
 	a.LSP().GoToDefinition(o, j+1)
 	wait("接着跳", func() bool { tt.Frame(); return a.Ed().CurrentDoc() == o && o.CaretPos().Line == 6 })
 }
+
+// 命令框里打了字没按回车：翻到别的页、关掉设置窗口时也存下来（和失焦一样），不悄悄丢掉。
+func TestLSPCommandDraftKept(t *testing.T) {
+	_, _, _, ws := testutil.ThreeRepos(t)
+	a, _, _ := newUI(t, ws, termState(t, false))
+	t.Cleanup(func() { a.LSP().LSPManager().StopAll(time.Second) })
+	cmd := func() string { return uitest.Settings(a).LangServers[langserver.Gopls].Cmd }
+	st := wui.NewTester(SettingsView(a), 860, lspTestH)
+	st.SetLocale(i18n.Locale())
+	st.Frame()
+	mustClick(t, st, lspPageName)
+	mustClick(t, st, i18n.Tf("展开 %s", langserver.Gopls))
+	field := i18n.Tf("%s 的命令", langserver.Gopls)
+	mustClick(t, st, field)
+	st.Type("gopls -v")
+	st.Frame()
+	if c := cmd(); c != "" {
+		t.Fatalf("打字中间就存了命令 %q", c)
+	}
+	// 别处要翻到别的页（框没失焦）：框不再画，替它存
+	a.W.Proc.WantSettingsPage("外观")
+	st.Frame()
+	st.Frame()
+	if c := cmd(); c != "gopls -v" {
+		t.Fatalf("翻页后命令是 %q", c)
+	}
+	// 翻回来接着打，没回车就关掉设置窗口
+	mustClick(t, st, lspPageName)
+	if !shown(st, field) {
+		t.Fatalf("翻回来 gopls 该还展开着：%q", st.Texts())
+	}
+	mustClick(t, st, field)
+	st.Key(wui.Cmd, wui.KeyA)
+	st.Type("gopls -rpc.trace")
+	st.Frame()
+	if c := cmd(); c != "gopls -v" {
+		t.Fatalf("打字中间就存了命令 %q", c)
+	}
+	SettingsClosed(a.W.Proc, a.LSP().LSPSetCommand)
+	if c := cmd(); c != "gopls -rpc.trace" {
+		t.Fatalf("关掉设置窗口后命令是 %q", c)
+	}
+}

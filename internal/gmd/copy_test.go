@@ -6,6 +6,7 @@ import (
 
 	"github.com/egoist/mygo/transfer"
 	wui "github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/markdown/parser"
 )
 
 // selectAll 在 Tester 里点一下 s 那段字，再全选。
@@ -155,5 +156,49 @@ func TestCopyAcrossBlocks(t *testing.T) {
 	got := tt.Clipboard()
 	if !strings.Contains(got, "eta\n\nga") || strings.Contains(got, "alpha") || strings.Contains(got, "delta") {
 		t.Errorf("跨块复制 = %q", got)
+	}
+}
+
+// 选区头尾是视图自己不认得来源的字（Block 钩子画的 front matter 卡片、没读好的图）时，⇧⌘C 跳过它们照样复制成 Markdown，
+// 不退回纯文本；提示块的标题是视图自己写的，来源是 > [!NOTE] 那一行。
+func TestCopyMarkdownHookedEnds(t *testing.T) {
+	hook := &Options{Block: func(c *wui.Context, d *parser.Document, i int) bool {
+		if b := d.Block(i); b.Kind == parser.CodeBlock && b.Language() == "meta" {
+			wui.Text(c, "META "+strings.TrimSpace(d.Lines(i)))
+			return true
+		}
+		return false
+	}}
+	cases := []struct {
+		name, src, click, want string
+		o                      *Options
+	}{
+		{"钩子画的块在头尾", "```meta\nk: v\n```\n\n# Title\n\nSome **bold**.\n\n```meta\nend\n```\n", "Title", "# Title\n\nSome **bold**.", hook},
+		{"提示块在开头", "> [!NOTE]\n> Be **careful**.\n\nAfter *this*.\n", "After this.", "> [!NOTE]\n> Be **careful**.\n\nAfter *this*.", nil},
+		{"提示块在结尾", "Before *this*.\n\n> [!WARNING]\n> Mind **it**.\n", "Before this.", "Before *this*.\n\n> [!WARNING]\n> Mind **it**.", nil},
+	}
+	for _, c := range cases {
+		tt := show(t, c.src, c.o, testW, 600, false)
+		selectAll(t, tt, c.click)
+		tt.Key(wui.Cmd|wui.Shift, wui.KeyC)
+		if got := tt.Clipboard(); got != c.want {
+			t.Errorf("%s：复制成 Markdown\n得到 %q\n应为 %q", c.name, got, c.want)
+		}
+	}
+}
+
+// 嵌在块里、共用选区的视图（<details> 的正文、大文件的一段）复制成纯文本时按它自己的块拼：表格的格之间 Tab、
+// 段落之间空一行，和外面的块之间也空一行（以前它的字外面不认识，一律一个换行）。
+func TestCopyTextNested(t *testing.T) {
+	inner := "| a | b |\n|---|---|\n| 1 | 2 |\n\nP1\n\nP2\n"
+	o := &Options{Code: map[string]func(c *wui.Context, b *CodeBlockView){
+		"inner": func(c *wui.Context, b *CodeBlockView) { View(c, inner, &Options{ShareSelection: true}) },
+	}}
+	tt := show(t, "Intro\n\n```inner\nx\n```\n\nOutro\n", o, testW, 600, false)
+	selectAll(t, tt, "Intro")
+	tt.Command("copy")
+	want := "Intro\n\na\tb\n1\t2\n\nP1\n\nP2\n\nOutro"
+	if got := tt.Clipboard(); got != want {
+		t.Errorf("复制的纯文本：\n得到 %q\n应为 %q", got, want)
 	}
 }

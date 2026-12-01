@@ -25,25 +25,42 @@ func (st *viewState) elem(id uint64) (elemInfo, bool) {
 	return elemInfo{}, false
 }
 
-// copyText returns the text of the selected parts.
+// copyText returns the text of the selected parts. Runs of parts built
+// by a view sharing the selection within this one (Options.ShareSelection)
+// copy as that view copies them, with its own separators between its
+// blocks, and as one block of this view's among its others.
 func (st *viewState) copyText(parts []ui.SelectedText) string {
 	var b strings.Builder
 	var prev elemInfo
-	for k, p := range parts {
-		inf, ok := st.elem(p.ID)
+	prevOK := false
+	for k := 0; k < len(parts); {
+		owner, at, ok := st.owner(parts[k].ID)
 		if k > 0 {
-			if ok {
-				b.WriteString(st.separator(prev, inf))
+			if ok && prevOK {
+				b.WriteString(st.separator(prev, at))
 			} else {
 				b.WriteString("\n")
 			}
 		}
-		if ok {
-			st.writeText(&b, inf, p)
-		} else {
-			b.WriteString(runeSlice(p.Text, p.Start, p.End))
+		switch {
+		case ok && owner != st:
+			j := k + 1
+			for j < len(parts) {
+				if o, _, ok := st.owner(parts[j].ID); !ok || o != owner {
+					break
+				}
+				j++
+			}
+			b.WriteString(owner.copyText(parts[k:j]))
+			k = j
+		case ok:
+			st.writeText(&b, at, parts[k])
+			k++
+		default:
+			b.WriteString(runeSlice(parts[k].Text, parts[k].Start, parts[k].End))
+			k++
 		}
-		prev = inf
+		prev, prevOK = at, ok
 	}
 	return b.String()
 }
@@ -265,15 +282,24 @@ func (st *viewState) knows(id uint64) bool {
 }
 
 // ownMarkdown returns the Markdown of the selected parts of this view's
-// own text.
+// own text. Parts it does not know at the ends (the text of blocks
+// built by Options.Block or CodeBlock: front matter, images not yet
+// loaded) have no source it can place, and go, as between runs.
 func (st *viewState) ownMarkdown(parts []ui.SelectedText) string {
 	d := st.doc
-	first, last := parts[0], parts[len(parts)-1]
-	fi, ok1 := st.elem(first.ID)
-	li, ok2 := st.elem(last.ID)
-	if !ok1 || !ok2 {
-		return st.copyText(parts)
+	known := func(p ui.SelectedText) bool { _, ok := st.elem(p.ID); return ok }
+	for len(parts) > 0 && !known(parts[0]) {
+		parts = parts[1:]
 	}
+	for len(parts) > 0 && !known(parts[len(parts)-1]) {
+		parts = parts[:len(parts)-1]
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	first, last := parts[0], parts[len(parts)-1]
+	fi, _ := st.elem(first.ID)
+	li, _ := st.elem(last.ID)
 	fb, lb := d.Block(fi.block), d.Block(li.block)
 	a := st.srcAt(fi, first.Start, false)
 	b := st.srcAt(li, last.End, true)
@@ -301,6 +327,9 @@ func (st *viewState) ownMarkdown(parts []ui.SelectedText) string {
 		a = lineStartOf(d.Source(), fb.Start)
 	}
 	switch {
+	case li.line == lineTitle:
+		// An alert's title is its first line, > [!NOTE].
+		b = lineEndOf(d.Source(), lb.Start)
 	case !atEnd:
 	case lb.Kind == parser.TableCell:
 		if lb.Next == d.Block(lb.Parent).Next && li.block != fi.block {

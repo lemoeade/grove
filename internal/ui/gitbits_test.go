@@ -196,6 +196,32 @@ func TestCompareRows(t *testing.T) {
 	if !uitest.CompareOpen(h) || !shows(tt, "c.txt") {
 		t.Fatal("再点标题应展开")
 	}
+	// 指针还停在标题上回车：照样收起 / 展开
+	tt.Key(0, wui.KeyEnter)
+	tt.Frame()
+	if uitest.CompareOpen(h) {
+		t.Fatal("指针在标题上，回车没收起")
+	}
+	tt.Key(0, wui.KeyEnter)
+	tt.Frame()
+	if !uitest.CompareOpen(h) {
+		t.Fatal("指针在标题上，回车没展开")
+	}
+	// 双击标题：只切一次（第一下切，第二下不再切）
+	tt.Advance(time.Second)
+	x, y, err := rowCenter(tt, title)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tt.ClickAt(x, y)
+	tt.Frame()
+	tt.ClickAt(x, y)
+	tt.Frame()
+	if uitest.CompareOpen(h) {
+		t.Fatal("双击标题该收起（切一次），成了切两次")
+	}
+	tt.Advance(time.Second)
+	mustClickRow(t, tt, title)
 	// 右键标题是 Grove 菜单
 	if err := rightClickRow(tt, title); err != nil {
 		t.Fatal(err)

@@ -158,3 +158,36 @@ func TestStashApplyUntracked(t *testing.T) {
 		t.Errorf("删掉的文件不该跑命令")
 	}
 }
+
+// 点下去之后、排到它之前，别处又贮藏了一条（stash@{0} 挪成了新的那条）：弹出、丢弃按旧序号核对不上就不跑，
+// 两条贮藏都还在；应用按提交走，放回的是点的那条。
+func TestStashMovedBeforeRun(t *testing.T) {
+	a, r, repo, wait := stashFiles(t, false)
+	s := r.Extra.Stashes[0]
+	repo.Write("a.txt", "后来的\n")
+	repo.Git("stash", "push", "-q", "-m", "后来的")
+	count := func() int { return len(strings.Fields(repo.Git("stash", "list", "--format=%H"))) }
+	failed := func(what string) {
+		t.Helper()
+		wait(what, func() bool { return idle(r)() && a.Win().Alerting() != nil })
+		if msg := a.Win().AlertShown().Msg; !strings.Contains(msg, "已经不是那一条了") {
+			t.Fatalf("%s：提示 %q", what, msg)
+		}
+		if count() != 2 || readFile(t, repo.Root, "a.txt") != "1\n" {
+			t.Fatalf("%s：序号挪了还跑了，贮藏 %d 条，a.txt=%q", what, count(), readFile(t, repo.Root, "a.txt"))
+		}
+		a.Win().Dismiss(a.Win().Alerting())
+	}
+
+	a.Git().StashPopRef(r, s)
+	failed("弹出贮藏")
+	a.Git().StashDrop(r, s)
+	a.Win().Accept()
+	failed("丢弃贮藏")
+
+	a.Git().StashApply(r, s)
+	wait("应用贮藏", func() bool { return idle(r)() && readFile(t, repo.Root, "a.txt") == "a 改了\n" })
+	if count() != 2 || a.Win().Alerting() != nil {
+		t.Fatalf("应用后贮藏 %d 条，提示 %+v", count(), a.Win().AlertShown())
+	}
+}

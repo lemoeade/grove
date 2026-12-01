@@ -496,6 +496,7 @@ type editToken struct {
 	owner   any
 	command string
 	title   string
+	at      int32 // 发 executeCommand 时的 s.wire：applyEdit 里不带版本的编辑按服务器那时手里的文本解析
 }
 
 type executeCommandParams struct {
@@ -530,7 +531,7 @@ func (s *Server) ExecuteCommand(ctx context.Context, a CodeAction) error {
 		return ErrUnsupported
 	}
 	s.syncAllLocked()
-	tok := &editToken{expires: s.m.o.Clock.Now().Add(EditTokenTTL), owner: a.owner, command: a.Command, title: a.Title}
+	tok := &editToken{expires: s.m.o.Clock.Now().Add(EditTokenTTL), owner: a.owner, command: a.Command, title: a.Title, at: s.wire}
 	ss.token = tok
 	k := ss.conn.start(MethodExecuteCommand, executeCommandParams{Command: a.Command, Arguments: a.cmd.Arguments})
 	s.mu.Unlock()
@@ -612,7 +613,8 @@ func (s *Server) onApplyEdit(ss *session, params json.RawMessage) any {
 	var we WorkspaceEdit
 	pe, err := parseWorkspaceEdit(p.Edit)
 	if err == nil {
-		we, err = s.toWorkspaceEditLocked(ss, pe, s.wire)
+		// 不是现在的 s.wire：等用户确认、服务器算编辑时用户可能又打了字，按现在的文本解析就改错地方
+		we, err = s.toWorkspaceEditLocked(ss, pe, tok.at)
 	}
 	s.mu.Unlock()
 	if err != nil {

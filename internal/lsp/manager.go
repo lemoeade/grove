@@ -323,6 +323,14 @@ func (m *Manager) StopAll(timeout time.Duration) {
 	}
 }
 
+// SetShell 换掉取登录环境用的 shell（设置里的"Shell"）：之后起的、重启的服务器按新 shell 的 PATH 找；
+// 已经在跑的不动。Options.Env 是自己给的（测试）时什么都不做。
+func (m *Manager) SetShell(sh string) {
+	if m.loginEnv != nil {
+		m.loginEnv.SetShell(sh)
+	}
+}
+
 // Restart 重启名为 name 的服务器（所有根的）：清掉崩溃计数和停用、找不到、停止的状态，丢掉登录环境的缓存，
 // 有登记的文档或 folder 就重新启动。不阻塞。
 func (m *Manager) Restart(name string) {

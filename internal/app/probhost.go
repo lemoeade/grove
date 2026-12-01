@@ -34,10 +34,11 @@ func (h probHost) Toast(msg string)                             { h.a.Ws.Toast =
 func (h probHost) LintTimeout() time.Duration                   { return h.a.W.Proc.LintTimeout }
 func (h probHost) Log(r *Repo, title, text string, failed bool) { h.a.Log(r, title, text, failed) }
 
-// Scope 是跑检查命令的后台作用域：仓库里的文件挂在仓库上（移除就取消），仓库外的（r 为 nil）不取消。
+// Scope 是跑检查命令的后台作用域：仓库里的文件挂在仓库上（移除就取消），仓库外的（r 为 nil）挂在工作区上：
+// 换了工作区就取消，结果不会写进新工作区的问题列表。
 func (h probHost) Scope(r *Repo) core.Scope {
 	if r == nil {
-		return keepScope(h.a)
+		return wsScope(h.a)
 	}
 	return repoScope(h.a, r)
 }

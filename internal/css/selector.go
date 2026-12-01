@@ -49,9 +49,19 @@ type pseudoSel struct {
 // maxParts 是一个选择器最多几段；再长的不认（防病态的回溯）。
 const maxParts = 32
 
+// maxNest 是 :not / :is 这类最多套几层；再深的选择器不认。每层都要把括号里的再扫一遍，不限层数，
+// 一万层的 :not(:not(…)) 要扫 O(n²) 遍、递归一万层（M56）。
+const maxNest = 8
+
 // parseSelector 读一个选择器（选择器列表先按逗号拆开）。读不出的给 false；用了认不出的伪类的读得出，但 never。
 func parseSelector(s string) (*selector, bool) {
-	p := &selParser{s: strings.TrimSpace(s)}
+	return parseNested(s, 0, new(bool))
+}
+
+// parseNested 是 parseSelector，套在 depth 层 :not / :is 里面。套得太深时记下 *deep：
+// 整个选择器都不认（不能当 :not 里一个读不出的、只让那一层 never）。
+func parseNested(s string, depth int, deep *bool) (*selector, bool) {
+	p := &selParser{s: strings.TrimSpace(s), depth: depth, deep: deep}
 	if p.s == "" {
 		return nil, false
 	}
@@ -94,8 +104,10 @@ func parseSelector(s string) (*selector, bool) {
 }
 
 type selParser struct {
-	s string
-	i int
+	s     string
+	i     int
+	depth int   // 套在几层 :not / :is 里
+	deep  *bool // 有哪层套得超过 maxNest 了
 }
 
 func (p *selParser) eof() bool { return p.i >= len(p.s) }
@@ -392,8 +404,15 @@ func (p *selParser) pseudo(c *compound) bool {
 		if !hasArg {
 			return false
 		}
+		if p.depth >= maxNest {
+			*p.deep = true
+			return false
+		}
 		for _, one := range SplitComma(arg) {
-			sub, ok := parseSelector(one)
+			sub, ok := parseNested(one, p.depth+1, p.deep)
+			if *p.deep {
+				return false
+			}
 			if !ok || sub.parts[len(sub.parts)-1].elem != "" {
 				if name == "not" {
 					c.never = true

@@ -34,7 +34,8 @@ type Options struct {
 	CodeLink func(code string) (dest string, ok bool)
 	// Preview 给链接一个悬停的预览卡：返回往卡里画东西的函数，nil 是没有（照常显示地址）。
 	Preview func(c *wui.Context, dest string) func(tip wui.Element)
-	// LoadImage 读图片（在后台 goroutine 里调）；Image 给了就先用 Image。
+	// LoadImage 读图片（在后台 goroutine 里调，同时最多几张）；Image 给了就先用 Image。读好的留在 Options 里、没有字节上限：
+	// 要管住内存的调用方给 Image、自己管缓存（Grove 的预览就是）。
 	LoadImage func(url string) (wui.ImageSource, error)
 	// Image 取图片（在主线程上调，读好了 ok 为 true，读不出来 err 不为空；还在读返回 false，读好了调用方让界面重画）。
 	// 给了它 LoadImage 就不用了：调用方自己管缓存。

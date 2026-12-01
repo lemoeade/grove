@@ -13,7 +13,7 @@ import (
 
 // 红的确认框（AskDanger）只给丢数据、改远程、改历史的那几样：
 // 删分支 / 删远程 / 删远程分支 / 丢弃改动 / 重置 --hard / 强制推送 / 移除工作树 / 放弃变基·合并·拣选 / 删除贮藏；
-// 还有：保存时覆盖别人在磁盘上的改动、换编码重新打开丢掉没保存的、撤销 / 修改 / 变基改写推送过的提交（StartRebase、RebaseOnto
+// 还有：保存时覆盖别人在磁盘上的改动（askOverwrite：⌘S、⌥⌘S、全部保存、关标签时的保存）、换编码重新打开丢掉没保存的、撤销 / 修改 / 变基改写推送过的提交（StartRebase、RebaseOnto
 // 有推送过的才红）、跳过停住的提交（它的改动不进结果）；
 // 恢复默认设置、导入设置（整份换掉）、重置全部快捷键、设置文档改过了还要换回现在的设置：盖掉用户的配置、不能撤销的都红；
 // 本地历史恢复时文件有没保存的改动（和换编码重新打开一样丢掉没保存的）。
@@ -25,7 +25,7 @@ func TestConfirmDanger(t *testing.T) {
 		"AbortOngoing", "ApplyStashFiles", "ClearAllLocalHistory", "ClearLocal", "DeleteBranch", "DeleteRemote", "DeleteRemoteBranch",
 		"Discard", "DiscardAll", "DiscardChanges", "DiscardHunk", "DiscardLines",
 		"PushForce", "RebaseOnto", "RegenSettingsDoc", "ReopenWithEncoding", "ResetAllKeybindings", "ResetSettings", "ResetTo",
-		"RestoreDeleted", "RestoreLocal", "Save",
+		"RestoreDeleted", "RestoreLocal", "askOverwrite",
 		"SkipOngoing", "StartRebase", "StashDrop", "UndoCommit",
 		"commit", "deleteBranch", "importSettings", "removeWorktree",
 	}

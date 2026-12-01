@@ -167,6 +167,9 @@ type TermProfile struct {
 // MaxTermProfiles 是最多几个终端配置。
 const MaxTermProfiles = 10
 
+// maxProfileArg 是终端配置的一个参数最多几个字节（sh -c 跟一段脚本也放得下）。
+const maxProfileArg = 4096
+
 // Command 是这个配置开终端跑的命令：Shell 加参数，没有参数是 [Shell, -l]。
 func (p *TermProfile) Command() []string {
 	if len(p.Args) == 0 {
@@ -175,15 +178,16 @@ func (p *TermProfile) Command() []string {
 	return append([]string{p.Shell}, p.Args...)
 }
 
-// Profiles 是能用的终端配置：名字非空、不和前面的重、Shell 非空、每个参数不超过 200 字节，最多 MaxTermProfiles 个；
-// 环境里不是 K=V 的行不算。设置窗口里正在填的（名字、命令还空着）不在里面，读 state.json 时 Clamp 把它们丢掉。
+// Profiles 是能用的终端配置：名字非空、不和前面的重、Shell 非空、每个参数不超过 maxProfileArg 字节，最多 MaxTermProfiles 个；
+// 环境里不是 K=V 的行不算。设置窗口里正在填的（名字、命令还空着）不在里面。只是挑，不改 TermProfiles：
+// 用不了的行还在表里，设置里看得到、能改（Clamp 也不拿它重写表）。
 func (s *Settings) Profiles() []TermProfile {
 	var out []TermProfile
 	seen := map[string]bool{}
 	for _, p := range s.TermProfiles {
 		p.Name, p.Shell = strings.TrimSpace(p.Name), strings.TrimSpace(p.Shell)
 		bad := p.Name == "" || len(p.Name) > 100 || seen[p.Name] || p.Shell == "" || len(p.Shell) > 1024 || strings.ContainsAny(p.Name+p.Shell, "\x00\n") ||
-			slices.ContainsFunc(p.Args, func(a string) bool { return len(a) > 200 || strings.Contains(a, "\x00") })
+			slices.ContainsFunc(p.Args, func(a string) bool { return len(a) > maxProfileArg || strings.Contains(a, "\x00") })
 		if bad {
 			continue
 		}
@@ -199,6 +203,18 @@ func (s *Settings) Profiles() []TermProfile {
 		}
 	}
 	return out
+}
+
+// clampProfiles 是读 state.json、导入时终端配置表的整理：只去掉整行空着的（加了没填）和多出 MaxTermProfiles 的；
+// 重名的、命令空着的、参数太长的、环境变量写错的行原样留着（Profiles 用的时候跳过），不然下次启动就永久丢了。
+func clampProfiles(ps []TermProfile) []TermProfile {
+	ps = slices.DeleteFunc(ps, func(p TermProfile) bool {
+		return strings.TrimSpace(p.Name) == "" && strings.TrimSpace(p.Shell) == "" && len(p.Args) == 0 && len(p.Env) == 0
+	})
+	if len(ps) > MaxTermProfiles {
+		ps = ps[:MaxTermProfiles]
+	}
+	return ps
 }
 
 // Profile 是名字叫 name 的终端配置（能用的里找）；"" 或没有为 nil。
@@ -326,7 +342,7 @@ func (s *Settings) Clamp() {
 	if s.HistoryDays == DefaultHistoryDays || !slices.Contains(HistoryDayOpts, s.HistoryDays) {
 		s.HistoryDays = 0
 	}
-	s.TermProfiles = s.Profiles()
+	s.TermProfiles = clampProfiles(s.TermProfiles)
 	if s.LSPIdle < 0 || s.LSPIdle > MaxLSPIdle {
 		s.LSPIdle = 0
 	}

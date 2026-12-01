@@ -239,6 +239,11 @@ func (sp SpaceMod) RequestLeave(to string) {
 		}
 		l.roots = roots
 	}
+	// 上一次还在问（⌘W 没回答又按了 ⌘Q）：先收掉它的对话框，换成这一次的。不收的话旧的留在对话框栈里，
+	// 回答却总落在新的上，取消了新的以后旧的再也关不掉
+	if old := sp.a.Ws.Quit.Leave; old != nil {
+		sp.win().Dismiss(old)
+	}
 	sp.a.Ws.Quit.Leave = l
 	sp.leaveNext()
 }
@@ -396,10 +401,7 @@ func (sp SpaceMod) writesStopped() {
 func (sp SpaceMod) switchTo(p string, roots []string) {
 	sp.term().NoteTermDirs()
 	sp.a.Flush()
-	sp.a.Close()
-	for _, d := range sp.edTabs().AllDocs() {
-		d.Gen.Cancel() // 还在后台读的结果作废
-	}
+	sp.a.Close() // 也作废了标签还在后台读的结果
 	// 新的应用不在禅模式：没记过布局的工作区接着用进禅模式之前的三个面板（keptPanels）
 	st := sp.a.state()
 	st.Shared = sp.a.W.Shared                   // 还是同一份，不要拷贝

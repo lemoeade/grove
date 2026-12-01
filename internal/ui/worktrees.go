@@ -332,7 +332,7 @@ type worktreeDialogAppActs interface {
 // worktreeDialog 是新建 / 锁定 / 移除工作树的对话框（app.WtDialog，dialogFrame 420 宽）。
 func worktreeDialog(wsp *app.Workspace, actApp worktreeDialogAppActs, actWin app.WinMod, actWt app.WtMod, c *wui.Context, d *app.WorktreeDialog) {
 	r := d.Repo
-	if r == nil || actApp.RepoFor(r.Root) != r {
+	if r == nil || actApp.RepoFor(r.Root) != r || actWt.WtGone(d) { // 仓库关了、要锁 / 移除的工作树已经没了
 		actWin.Dismiss(d)
 		return
 	}

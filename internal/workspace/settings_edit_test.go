@@ -57,3 +57,28 @@ func TestSetZoom(t *testing.T) {
 		t.Error("ZoomSteps 两头变了，看看 Number(\"zoom\") 的范围")
 	}
 }
+
+// TestSetFrostKeepsDraftProfile：改浮层底色、语言服务器闲置时间只整理自己那一项，
+// 终端配置表里刚加、还没填完的行不能被顺手丢掉。
+func TestSetFrostKeepsDraftProfile(t *testing.T) {
+	var s Settings
+	s.AddTermProfile()
+	s.SetProfileName(0, "fish")
+	s.SetFrost(70)
+	s.SetLSPIdle(15)
+	if len(s.TermProfiles) != 1 || s.TermProfiles[0].Name != "fish" {
+		t.Fatalf("没填完的配置被丢了：%+v", s.TermProfiles)
+	}
+	if s.Frost != 70 || s.LSPIdle != 15 {
+		t.Errorf("Frost %d LSPIdle %d", s.Frost, s.LSPIdle)
+	}
+	s.SetFrost(DefaultFrost)
+	s.SetLSPIdle(MaxLSPIdle + 1)
+	if s.Frost != 0 || s.LSPIdle != 0 {
+		t.Errorf("越界 / 默认没存成 0：Frost %d LSPIdle %d", s.Frost, s.LSPIdle)
+	}
+	s.SetFrost(20)
+	if s.Frost != 0 {
+		t.Errorf("越界的 Frost 存成了 %d", s.Frost)
+	}
+}

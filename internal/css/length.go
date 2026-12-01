@@ -141,9 +141,18 @@ type Track struct {
 	Min, Max Length
 }
 
+// MaxTracks 是一个 grid-template-columns / rows 最多展开成几条轨道，超过的整条不要：
+// repeat(1000, …) 里写 1000 条也是一百万条，每帧都要建。
+const MaxTracks = 1000
+
 // ParseTracks 读 grid-template-columns / rows：长度、fr、auto、minmax()、fit-content()、repeat(n, …)；
-// 线名 [a] 跳过。repeat(auto-fill / auto-fit, …) 和读不出的给 false。
+// 线名 [a] 跳过。repeat(auto-fill / auto-fit, …)、套着的 repeat()（CSS Grid 不允许）、
+// 展开超过 MaxTracks 条的和读不出的给 false。
 func ParseTracks(s string) ([]Track, bool) {
+	return parseTracks(s, false)
+}
+
+func parseTracks(s string, inRepeat bool) ([]Track, bool) {
 	var out []Track
 	for _, t := range Fields(s) {
 		lt := strings.ToLower(t)
@@ -151,22 +160,28 @@ func ParseTracks(s string) ([]Track, bool) {
 			continue
 		}
 		if strings.HasPrefix(lt, "repeat(") && strings.HasSuffix(lt, ")") {
+			if inRepeat {
+				return nil, false
+			}
 			args := SplitComma(t[len("repeat(") : len(t)-1])
 			if len(args) != 2 {
 				return nil, false
 			}
 			n, err := strconv.Atoi(strings.TrimSpace(args[0]))
-			if err != nil || n < 1 || n > 1000 {
+			if err != nil || n < 1 || n > MaxTracks {
 				return nil, false
 			}
-			inner, ok := ParseTracks(args[1])
-			if !ok {
+			inner, ok := parseTracks(args[1], true)
+			if !ok || len(out)+n*len(inner) > MaxTracks {
 				return nil, false
 			}
 			for range n {
 				out = append(out, inner...)
 			}
 			continue
+		}
+		if len(out) >= MaxTracks {
+			return nil, false
 		}
 		tr, ok := parseTrack(t)
 		if !ok {

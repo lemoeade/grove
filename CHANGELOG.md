@@ -6,6 +6,213 @@ What changed in each version, newest first.
 
 - Diff tabs, compare tabs and the replace preview scroll past the last line like the editor: when the diff is taller
   than the view, its last line can be scrolled up to the top instead of stopping three lines below it.
+- Fixed a crash when a regular-expression search matched across lines starting in trailing spaces at the end of a
+  line (such as `\n\n` after a Markdown hard line break). Matches inside trailing whitespace keep that whitespace in
+  the result preview.
+- Fixed a crash when a tab was closed (for example with ⌘W) while its context menu was open; the menu now closes.
+- Fixed a crash when a snippet or a language server completion referred a placeholder back to itself (`${1:$1}`); the
+  reference expands to empty text.
+- Fixed a hang when the Mermaid / math renderer shut down its hidden web view after being idle or after a render
+  timed out.
+- Untrusted Markdown, HTML and images can no longer freeze Grove or exhaust its memory: images whose header claims more
+  than 50 megapixels aren't decoded (image tabs, image diffs and the Markdown preview show the limit instead), a CSS
+  custom property longer than 32 KB after `var()` substitution is invalid, `grid-template-columns` is limited to 1000
+  tracks with no nested `repeat()`, and table `colspan` is clamped to 1–1000 with at most 1000 columns.
+- state.json is written atomically (temporary file, then rename), so a crash or a full disk while saving can no longer
+  leave it truncated. A state.json that can't be read is kept as `state.json.broken-<time>` instead of being overwritten
+  with defaults on the next save.
+- Saving over a file another program changed now always asks first. Before, ⌘S and auto save overwrote it without asking
+  while the conflict bar was showing, and Save All (⌥⌘S), Save All in the quit dialog and Save in the close-tab prompt
+  never asked.
+- Stash Apply, Pop and Drop act on the stash you clicked even if the stash list shifted in the meantime (for example a
+  stash made in the terminal): Apply uses the stash's commit, and Pop / Drop check `stash@{n}` again right before running
+  and stop if it now points at another stash.
+- Interactive rebase no longer starts while other Git commands are running or queued in the repository, and checks again
+  right before running that HEAD hasn't moved since the wizard opened; before, commits made in between could be dropped.
+- Restoring from local history over a file larger than 256 KB (too large for local history) now asks first and says the
+  current version can't be recovered; before, it was overwritten while the message said it was kept. If the current
+  version can't be recorded, nothing is restored.
+- Discard Hunk discards the hunk you confirmed even if the diff is re-read while the confirmation is open; before, it
+  could discard other lines.
+- A Markdown image larger than the 48 MB image cache, or several images on screen that together exceed it, are no longer
+  dropped and decoded again on every frame.
+- These no longer stall the window while the disk, git or termd is slow: hovering a file in the tree (its size and
+  time now appear a moment later), the Clone dialog's folder checks, adding a folder with Add Repository, a worktree's Open
+  in Workspace or a submodule row (the repository is listed once it has been read), and Stop Terminal Background Process….
+- A terminal running a program that stops reading its input (for example one in raw mode) no longer blocks typing, closing
+  or killing the other terminals in the same window or termd; closing that terminal works right away.
+- Restarting a language server no longer waits for a slow login shell that is still being read for its environment.
+- Changing Overlay Opacity or the language server idle time in Settings no longer throws away a terminal profile that is
+  still being filled in.
+- A terminal whose shell exited right away (for example a broken profile) no longer shifts every later terminal's process
+  onto the wrong pane, which made close prompts name the wrong command and the session record the wrong folder.
+- Replace All replaces only what the find bar counts: only inside the selection when Find in Selection is on, and not
+  past the first 4,000 bytes of a very long line, which Find doesn't search.
+- Closing the find bar stops it from searching the whole file again on every edit, which slowed typing in large files.
+- A language server edit sent back after a command (such as an extract refactoring) whose positions were computed before
+  you typed in the file is refused instead of being applied at the wrong place.
+- Once the workspace symbol index reached its 200,000-symbol cap, changes to files already in it are picked up again
+  (Go to Definition, hover and `#` used to keep pointing at the old lines), and files left out are added once the index
+  shrinks well below the cap.
+- Scrolling a diff of a large file where most lines changed no longer drops frames drawing the overview ruler.
+- Typing in a file while Grove reloads it after it changed on disk (a large file or a slow disk) no longer loses what you
+  typed and the undo history; the reload is dropped and the conflict bar shows instead.
+- Asking to quit or switch workspaces while the previous "unsaved files" prompt was still open no longer leaves a blank
+  dialog covering the window that Esc and Return can't close.
+- When clangd or a custom language server started or stopped its process for a file outside every repository (such as a
+  system header), the problems it had reported in every repository disappeared; now only that file's are cleared.
+- Fixed a crash in Quick Open and the Command Palette when the query contained U+FFFD and a file name had an invalid UTF-8
+  byte.
+- Fixed a crash in the Markdown preview on a `style` value with certain non-ASCII letters (such as `Ⱥ`) before `var(`; such
+  values also resolved `var()` at the wrong place.
+- Fixed a crash when typing into a snippet placeholder nested in a placeholder with the same number (`${1:${1:y}}`).
+- The file tree no longer risks a data race (and a crash) when an ignored folder is expanded or a file appears while the
+  tree is being compared with the disk in the background; the comparison now works on its own copy of the parts it
+  checks.
+- Diffs of files larger than the diff limit stop reading the file from Git once the limit is reached instead of loading
+  the whole blob first, so selecting a huge committed or staged file no longer briefly takes hundreds of MB.
+- Formatter and linter output is capped: a linter keeps the first 8 MB of output and the first 5,000 problems, its
+  error output and each Output panel entry keep the first part with "…" at the end, and a formatter whose output is far
+  larger than the file fails ("the command printed too much") instead of being applied.
+- A language server edit across many files that aren't open (such as a rename) is refused when those files add up to
+  more than 64 MB, and the preview keeps only each file's original bytes instead of four copies.
+- Images in HTML blocks, tables and nested Markdown in the preview share the 48 MB image cache with the other preview
+  images instead of being kept without a limit in each view, at most 4 images are read and decoded at once, and `http:`
+  images there are no longer loaded (as elsewhere in the preview).
+- Mermaid diagrams and math are rendered under a Content Security Policy that allows only Grove's own scripts and
+  `data:` images, so a diagram in a cloned README (for example an `@{ img: "https://…" }` shape) can no longer make Grove
+  fetch a URL.
+- A CSS selector in a Markdown preview's HTML that nests `:not()` / `:is()` / `:where()` more than 8 levels deep is ignored
+  instead of freezing the preview for seconds or minutes.
+- Replace All (and Undo Last Replace) no longer write through a symbolic link to the file it points to, which may be outside
+  the workspace; a matched symbolic link is skipped and the error names it.
+- In the Git panel, a symbolic link's diff shows where it points (as Git records it) instead of the contents of the file it
+  points to, and a FIFO or device in the working tree is no longer read (selecting one used to hang that diff, or read
+  `/dev/zero` until memory ran out).
+- `keybindings.json` and `.code-workspace` / folder settings files saved with a UTF-8 BOM (as some Windows editors do) are
+  read normally, and reordering repositories keeps the BOM. Before, the whole file was treated as unreadable.
+- One entry in `keybindings.json` with the wrong type (for example `"key": 1`) no longer makes Grove ignore the whole
+  file: the other entries apply, that entry is reported, and the Shortcuts page can still change and reset keys (it keeps
+  the entry as written).
+- In a Markdown preview's HTML, a CSS selector with a missing `)` or `]` drops only that rule; before, every rule after it
+  was lost too.
+- Rules a Markdown preview's HTML writes for `:root`, `html` and `body` (custom properties, text color, fonts) now apply
+  to its content.
+- A Mermaid diagram or formula that failed for a reason other than its source (a script that didn't load, a picture the
+  hidden web view couldn't export) is tried again after 30 seconds instead of showing the error until the source changes
+  or the window is reopened.
+- Accepting a completion in the middle of a word replaces the rest of the word when the language server offers a
+  replace range (gopls, rust-analyzer, …) instead of leaving the old suffix after the inserted text.
+- Refreshing an added or deleted file's diff with unchanged content no longer rebuilds it and jumps back to the last hunk.
+- A preview tab replaced by the next preview is now released like a closed tab (the language server is told it closed,
+  and its peek and find stop), and autosave forgets tabs that were closed.
+- The worktree header no longer keeps spinning after collapsing the worktree group (or removing the last worktree) while
+  worktree status was being read.
+- A command in the Command Palette that becomes available while the palette is open (for example Push after a Fetch
+  finishes) is no longer shown grayed out, and Return runs it instead of saying it can't be used right now.
+- Closing a window while a tab is still loading no longer lets the load finish into the closed window.
+- Opening the branch menu in a repository with a long loaded history no longer walks that history once per branch.
+- After changing the Shell setting, Restart Language Servers finds servers on the new shell's `PATH` without relaunching
+  Grove.
+- Closing the Settings window while recording a shortcut no longer leaves every menu bar shortcut missing.
+- Grove-drawn context menus support holding the right button, dragging onto an item and releasing to choose it again.
+- Dragging repositories into a new order now works when a `folders` entry in the `.code-workspace` has a comment inside it
+  (`{ "path": "web", /* frontend */ }`); before, that repository silently stayed where it was. If a repository can't be
+  found in the file, nothing is written and the old order comes back.
+- Linting a file outside every repository and switching workspaces before it finishes no longer adds its problems to the
+  new workspace's Problems panel.
+- Folding a block with multiple carets moves the carets inside it to the folded line too; before, typing or Delete Line
+  went on editing the hidden lines.
+- Return on a selected worktree, stash or untracked folder in the Git panel expands or collapses it even while the
+  pointer rests on that row; before, it did nothing.
+- Return on the compare section's title in History expands or collapses it even while the pointer rests on it, and a
+  double click toggles it once instead of twice.
+- Remove from List on a repository asks first when its terminals are running a command, naming the commands, as it
+  already did for Git commands still running or queued in it; before, those terminals were closed without asking.
+- A language server whose output can no longer be read (a broken `Content-Length` header, a message larger than 16 MB
+  or one that isn't JSON) is restarted and the error is shown, instead of staying Ready while every request waited
+  forever. Lines printed before the first message (a shell profile writing to stdout, a server's log line) are still
+  skipped.
+- Linter problems keep pointing at the right lines after a language server reports problems for the same file and
+  you have edited it since the lint ran; before, the linter's marks moved to wherever the edits had shifted the text.
+- Problems a language server reports are mapped to positions in the background, so files with many problems no longer
+  make each report stall the window.
+- Reading a repository's status gives up after 2 minutes: a git that never returns (for example on a removable volume
+  that stopped responding) no longer leaves the repository loading forever and never refreshing again; the repository
+  shows an error and the next refresh tries again.
+- ⌃Space word completion no longer stalls the window when a very large file is open or the symbol index is big: it stops
+  collecting once it has enough words to show.
+- The peek card on the change bar lists at most 300 of a hunk's old lines and says how many more there are (Open in Diff
+  shows them all); before, a hunk that replaced tens of thousands of lines made every frame slow.
+- The Markdown preview no longer checks the disk again on every frame for paths in inline code when the document has
+  thousands of them, and a path that becomes a file after the preview opened turns into a link once the document
+  changes.
+- With many rows selected in the file tree (for example after ⌘A), frames no longer slow down while a selected row is
+  visible.
+- Panels always fit the window: a sidebar, right bar, terminal or bottom bar remembered from a bigger window (or dragged too
+  far) is shrunk so the editor area stays visible, and dragging a splitter stops where the window runs out.
+- Typing in a folded block's first line (renaming a function, adding a comment) no longer unfolds it; the fold is
+  dropped only when that line can no longer be folded.
+- Hovering a name no longer slows down as the symbol index grows: definitions are looked up by name, and a declaration
+  in a large file that isn't open is read only around its line, once per version of the file.
+- With Word Wrap on, typing in a large file no longer re-measures every line of the file on each keystroke and several
+  times per frame; only the changed lines are updated.
+- HTML tables in the Markdown preview place cells the way browsers do: a cell with `rowspan` pushes the cells of the
+  rows below it to the right, `rowspan="0"` spans to the last row, rows with fewer cells leave the rest empty, and the
+  `<caption>` sits above the table. A table is limited to 30,000 rows.
+- HTML lists in the Markdown preview with thousands of items no longer slow every frame: item numbers are counted once
+  instead of each item counting all the items before it.
+- Find and Replace on a very long line with many matches (minified JavaScript, one-line JSON) no longer slows down with
+  the square of the line's length: a 10 MB line with 5,000 matches is searched and replaced in milliseconds instead of
+  more than a second.
+- Copy as Markdown in the Markdown preview no longer falls back to plain text when the selection starts or ends on front
+  matter, an image that hasn't loaded, or an alert's title: front matter and such images are left out, and an alert's
+  title copies as its `> [!NOTE]` line.
+- The Markdown preview no longer checks the disk for every link to a local file on every frame; it looks only while a
+  link's tooltip is showing.
+- A command typed for a language server in Settings → Language Servers is kept if you close Settings, or another window
+  switches the page, before pressing Return, just as when the field loses focus; before, it was silently lost.
+- The args and environment variables of Other Profiles in Settings → Terminal follow changes made elsewhere (Edit
+  JSON…, Import Settings…) even when the number of profiles stays the same; before, the table showed the old
+  values, and editing any field of that profile wrote them back over the imported ones.
+- Typing after `>restore ` in the Command Palette ("Restore File from Local History…") no longer reads the whole local
+  history on every keystroke: it is read once in the background when the palette opens, and the list is filtered from
+  that.
+- Copying files in the file tree (paste, dragging from Finder) keeps permission bits such as group-writable instead of
+  losing them to the umask; folders already kept theirs.
+- After installing a missing language server and running Restart Language Servers (or changing its command in
+  Settings), Settings and the status bar stop showing "Not found" and the install command; it still logs the missing
+  server only once per run.
+- The branch, tag and remote name dialogs reject every name git would refuse (such as `release/.hidden`, `feat@{x` or
+  `a//b`) and say why, instead of enabling the button and failing after the dialog closes.
+- The Lock Worktree and Remove Worktree dialogs close when that worktree has already been removed elsewhere, instead of
+  running git that fails and then offering Force Remove.
+- The blame column no longer re-measures every block above the view on each frame, so scrolling far down a long file
+  with blame open stays cheap.
+- At large UI zoom the status bar leaves out its less important items (indentation, line endings, encoding, size, then
+  language) instead of pushing the unsaved state and the zoom level past the right edge.
+- Find References lists the server's results even if you move the caret while waiting; if the file is edited meanwhile
+  it says so instead of doing nothing.
+- When a language server reaches its 10,000-problem limit, the file it just reported keeps its problems and squiggles;
+  problems of other files are dropped to make room, instead of the new file showing none.
+- Opening the Markdown preview of a long file with many unclosed HTML tags no longer stalls for seconds while typing.
+- Undo after an edit that changed nothing (replacing a match with the same text) takes back the previous edit whole,
+  instead of a single character of it.
+- Tabs in the editor are as wide as the file's indentation setting in the status bar, instead of always 4 columns.
+- Copying text from a `<details>` body in the Markdown preview keeps table cells separated by Tab and paragraphs by a
+  blank line, and `<style>`-only blocks no longer add a gap between the blocks around them.
+- Clicking the already-selected row in the Problems panel, the search results or local history opens it again (a file row
+  in the search results folds or unfolds), instead of doing nothing until another row was picked.
+- An untracked nested repository shows in the file tree as a named, dimmed folder you can expand, instead of a nameless
+  row, and Quick Open no longer offers a path to it that can't be opened.
+- Grove ignores `GIT_DIR`, `GIT_INDEX_FILE` and the other repository-selecting git variables it inherits (launched from a
+  git hook, say), so each repository's git commands act on that repository.
+- Launching with only `WORKBENCH_LOGS` set no longer skips moving the old Workbench state folder (and `WORKBENCH_STATE`
+  alone no longer skips the log folder).
+- A workspace given on the command line that can't be opened now opens the recent (or an empty) workspace and says why,
+  instead of quitting with no window.
+- Terminal profiles that can't be used yet (an environment line without `=`, a duplicate name) are kept in Settings
+  across launches instead of being dropped, and an argument can be up to 4096 bytes (a `sh -c` script), up from 200.
 
 ## v0.4.0 — 2026-11-30
 

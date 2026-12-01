@@ -7,11 +7,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
+	"time"
 
 	"github.com/lemoeade/grove/internal/i18n"
 )
@@ -85,23 +88,62 @@ func Run(root string, args ...string) ([]byte, error) {
 
 // RunCtx 同 Run，ctx 取消时杀掉 git（切工作区、关窗口时没读完的状态、diff、历史）。
 func RunCtx(ctx context.Context, root string, args ...string) ([]byte, error) {
+	var out bytes.Buffer
+	err := runTo(ctx, root, &out, args...)
+	return out.Bytes(), err
+}
+
+// runTo 跑 git，标准输出写进 w；出错时错误是 git 的 stderr（ctx 取消时是 ErrCanceled）。
+func runTo(ctx context.Context, root string, w io.Writer, args ...string) error {
 	cmd := exec.CommandContext(ctx, "git", append([]string{"-c", "core.quotePath=false"}, args...)...)
 	cmd.Dir = root
-	cmd.Env = append(os.Environ(), "LC_ALL=C", "GIT_OPTIONAL_LOCKS=0")
+	cmd.Env = append(environ(), "LC_ALL=C", "GIT_OPTIONAL_LOCKS=0")
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
-	out, err := cmd.Output()
-	if err != nil {
+	cmd.Stdout = w
+	// 杀掉之后最多再等这么久收尾：git 起的子进程（hook、fsmonitor、ssh）还拿着输出管道时不陪它一直等
+	cmd.WaitDelay = time.Second
+	if err := cmd.Run(); err != nil {
 		if ctx.Err() != nil {
-			return out, ErrCanceled
+			return ErrCanceled
 		}
 		msg := strings.TrimSpace(stderr.String())
 		if msg == "" {
 			msg = err.Error()
 		}
-		return out, errors.New(msg)
+		return errors.New(msg)
 	}
-	return out, nil
+	return nil
+}
+
+// capBuffer 收 git 的输出，超过 max 字节就不再收：Write 报错，git 随后在写满的管道上退出。
+// buf 不嵌入：嵌入的 bytes.Buffer 带 ReadFrom，io.Copy 会绕过这里的 Write。
+type capBuffer struct {
+	buf  bytes.Buffer
+	max  int
+	over bool
+}
+
+func (b *capBuffer) Write(p []byte) (int, error) {
+	if b.buf.Len()+len(p) > b.max {
+		b.over = true
+		return 0, errTooLarge
+	}
+	return b.buf.Write(p)
+}
+
+// readBlob 读 spec（"rev:path"、":path"、":2:path"）这个 blob，最多 limit 字节；更大就停下返回 errTooLarge，
+// 不先把几百 MB 的 blob 整个读进内存再嫌它大。
+func readBlob(ctx context.Context, root, spec string, limit int) ([]byte, error) {
+	b := &capBuffer{max: limit}
+	err := runTo(ctx, root, b, "cat-file", "blob", spec)
+	if b.over {
+		return nil, errTooLarge
+	}
+	if err != nil {
+		return nil, err
+	}
+	return b.buf.Bytes(), nil
 }
 
 // ReadStatus 解析 `git status --porcelain=v2 --branch -z`。
@@ -251,6 +293,9 @@ type DiffContent struct {
 
 var errTooLarge = errors.New("too large")
 
+// errNotRegular：工作区里这一项不是普通文件也不是符号链接（FIFO、设备、目录），不读（读 FIFO 会一直卡着）。
+var errNotRegular = errors.New("not a regular file")
+
 // LoadDiffContent 读取变更的两侧：
 // 已暂存比较 HEAD 与索引，未暂存比较索引与工作区，未跟踪整个文件算新增，
 // 冲突比较 HEAD 与工作区（索引里有多个版本；Code 'S' 比较两边：:2 我们的与 :3 他们的），历史里的文件比较父提交与该提交。
@@ -270,6 +315,10 @@ func LoadDiffContentMax(ctx context.Context, root string, ch Change, limit int) 
 		return d, nil
 	}
 	sub := func(err error) (DiffContent, error) { // 提交里的子模块：记的提交不在这个仓库里，cat-file 读不了
+		if errors.Is(err, errTooLarge) {
+			d.TooLarge = true
+			return d, nil
+		}
 		if note, ok := subDiffNote(ctx, root, ch); ok {
 			return DiffContent{OldName: d.OldName, NewName: d.NewName, Note: note, Submodule: true}, nil
 		}
@@ -278,12 +327,12 @@ func LoadDiffContentMax(ctx context.Context, root string, ch Change, limit int) 
 	switch ch.Kind {
 	case InCommit:
 		if ch.Code != 'A' && ch.Parent != "" {
-			if d.Old, err = RunCtx(ctx, root, "cat-file", "blob", ch.Parent+":"+d.OldName); err != nil {
+			if d.Old, err = readBlob(ctx, root, ch.Parent+":"+d.OldName, limit); err != nil {
 				return sub(err)
 			}
 		}
 		if ch.Code != 'D' {
-			if d.New, err = RunCtx(ctx, root, "cat-file", "blob", ch.Commit+":"+ch.Path); err != nil {
+			if d.New, err = readBlob(ctx, root, ch.Commit+":"+ch.Path, limit); err != nil {
 				return sub(err)
 			}
 		}
@@ -291,26 +340,29 @@ func LoadDiffContentMax(ctx context.Context, root string, ch Change, limit int) 
 		d.New, err = readWorkFile(root, ch.Path, limit)
 	case Staged:
 		if ch.Code != 'A' {
-			if d.Old, err = RunCtx(ctx, root, "cat-file", "blob", "HEAD:"+d.OldName); err != nil {
-				return d, err
+			if d.Old, err = readBlob(ctx, root, "HEAD:"+d.OldName, limit); err != nil {
+				break
 			}
 		}
 		if ch.Code != 'D' {
-			d.New, err = RunCtx(ctx, root, "cat-file", "blob", ":"+ch.Path)
+			d.New, err = readBlob(ctx, root, ":"+ch.Path, limit)
 		}
 	case Conflict:
 		if ch.Code == 'S' {
-			err = loadStages(ctx, root, ch.Path, &d)
+			err = loadStages(ctx, root, ch.Path, limit, &d)
 			break
 		}
-		d.Old, _ = RunCtx(ctx, root, "cat-file", "blob", "HEAD:"+ch.Path) // 两边都新加的文件 HEAD 里没有
+		if d.Old, err = readBlob(ctx, root, "HEAD:"+ch.Path, limit); errors.Is(err, errTooLarge) {
+			break
+		}
+		// HEAD 读不到（两边都新加的文件 HEAD 里没有）就当空的
 		d.New, err = readWorkFile(root, ch.Path, limit)
 		if errors.Is(err, os.ErrNotExist) { // 一边删了、一边改了，用户选了删
 			err = nil
 		}
 	case Unstaged:
-		if d.Old, err = RunCtx(ctx, root, "cat-file", "blob", ":"+ch.Path); err != nil {
-			return d, err
+		if d.Old, err = readBlob(ctx, root, ":"+ch.Path, limit); err != nil {
+			break
 		}
 		if ch.Code != 'D' {
 			d.New, err = readWorkFile(root, ch.Path, limit)
@@ -320,14 +372,14 @@ func LoadDiffContentMax(ctx context.Context, root string, ch Change, limit int) 
 	case errors.Is(err, errTooLarge):
 		d.TooLarge = true
 		return d, nil
-	case err != nil:
-		var pe *os.PathError
-		if errors.As(err, &pe) {
-			if fi, statErr := os.Stat(filepath.Join(root, ch.Path)); statErr == nil && fi.IsDir() {
-				d.Note = i18n.T("这是一个未跟踪目录，git status 把它折叠成一项（展开需要 -uall）")
-				return d, nil
-			}
+	case errors.Is(err, errNotRegular):
+		if fi, statErr := os.Lstat(filepath.Join(root, ch.Path)); statErr == nil && fi.IsDir() {
+			d.Note = i18n.T("这是一个未跟踪目录，git status 把它折叠成一项（展开需要 -uall）")
+		} else {
+			d.Note = i18n.T("工作区里这一项不是普通文件（FIFO、设备之类），不读它的内容")
 		}
+		return d, nil
+	case err != nil:
 		return d, err
 	}
 	if len(d.Old) > limit || len(d.New) > limit {
@@ -340,7 +392,7 @@ func LoadDiffContentMax(ctx context.Context, root string, ch Change, limit int) 
 
 // loadStages 读冲突文件索引里的两边：:2 是我们的（HEAD 那边），:3 是他们的。一边没有（那边删了、或只有一边加了）
 // 就留空，Note 说明——界面显示这句话，不显示一边空的 diff。
-func loadStages(ctx context.Context, root, rel string, d *DiffContent) error {
+func loadStages(ctx context.Context, root, rel string, limit int, d *DiffContent) error {
 	out, err := RunCtx(ctx, root, "ls-files", "-z", "-u", "--", rel)
 	if err != nil {
 		return err
@@ -355,12 +407,12 @@ func loadStages(ctx context.Context, root, rel string, d *DiffContent) error {
 		}
 	}
 	if has[2] {
-		if d.Old, err = RunCtx(ctx, root, "cat-file", "blob", ":2:"+rel); err != nil {
+		if d.Old, err = readBlob(ctx, root, ":2:"+rel, limit); err != nil {
 			return err
 		}
 	}
 	if has[3] {
-		if d.New, err = RunCtx(ctx, root, "cat-file", "blob", ":3:"+rel); err != nil {
+		if d.New, err = readBlob(ctx, root, ":3:"+rel, limit); err != nil {
 			return err
 		}
 	}
@@ -377,14 +429,34 @@ func loadStages(ctx context.Context, root, rel string, d *DiffContent) error {
 
 func readWorkFile(root, rel string, limit int) ([]byte, error) {
 	p := filepath.Join(root, rel)
-	fi, err := os.Stat(p)
+	fi, err := os.Lstat(p)
 	if err != nil {
 		return nil, err
 	}
-	if fi.Size() > int64(limit) {
+	switch {
+	case fi.Mode()&os.ModeSymlink != 0:
+		// git 记的是链接本身（120000）：内容是它指向哪里，不是指向的那个文件
+		t, err := os.Readlink(p)
+		return []byte(t), err
+	case !fi.Mode().IsRegular():
+		return nil, errNotRegular
+	case fi.Size() > int64(limit):
 		return nil, errTooLarge
 	}
-	return os.ReadFile(p)
+	// 看过是普通文件，打开前也可能被换成 FIFO / 链接：不跟链接、不阻塞地开，开了再看一次；读也最多读 limit+1
+	f, err := os.OpenFile(p, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	if fi, err := f.Stat(); err != nil || !fi.Mode().IsRegular() {
+		return nil, errNotRegular
+	}
+	b, err := io.ReadAll(io.LimitReader(f, int64(limit)+1))
+	if err == nil && len(b) > limit {
+		return nil, errTooLarge
+	}
+	return b, err
 }
 
 func IsBinary(b []byte) bool {

@@ -66,10 +66,12 @@ type symIndex struct {
 	dirty  map[*Repo]*symDirty
 	count  int // 符号总数
 	capped bool
+	byName map[string][]string // 声明的名字 → 有它的文件（defFiles 按需建，索引里的文件一变就扔掉重建）
 
 	building    bool
 	stop        *atomic.Bool
-	done, total int // 这一轮读了几个、一共要读几个
+	full        *atomic.Bool // 这一轮封顶了：后台不再读新文件（已经在索引里的照样更新）
+	done, total int          // 这一轮读了几个、一共要读几个
 
 	ver    int           // 变了就加一，面板据此重算
 	recent []PaletteItem // 最近跳过的符号，最新的在前
@@ -80,6 +82,7 @@ type symJob struct {
 	r        *Repo
 	rel, abs string
 	old      olKey
+	known    bool // 已经在索引里：封顶了也照样更新
 }
 
 // symResult 是读完一个文件：same 是版本没变，gone 是没了、太大、读不了、是二进制。
@@ -97,7 +100,25 @@ func (ix *symIndex) drop(abs string) {
 	if f := ix.files[abs]; f != nil {
 		ix.count -= len(f.syms)
 		delete(ix.files, abs)
+		ix.byName = nil
 	}
+}
+
+// defFiles 是索引里声明了名字 word 的文件（磁盘路径）：按名字查，不用每次悬停、跳到定义都把整个索引比一遍。
+func (ix *symIndex) defFiles(word string) []string {
+	if ix.byName == nil {
+		ix.byName = map[string][]string{}
+		for abs, f := range ix.files {
+			for _, s := range f.syms {
+				l := ix.byName[s.Name]
+				if !isDefKind(s.Kind) || len(l) > 0 && l[len(l)-1] == abs { // 一个文件里同名的只记一次
+					continue
+				}
+				ix.byName[s.Name] = append(l, abs)
+			}
+		}
+	}
+	return ix.byName[word]
 }
 
 // SymbolIndexBuilding 是索引在后台建（或重新 stat）着，和这一轮的进度。
@@ -161,6 +182,12 @@ func (lm LSPMod) refreshSymbols() {
 			delete(ix.dirty, r)
 		}
 	}
+	// 封顶后删掉了文件、移除了仓库，符号少到九成以下：解封，所有仓库重新对照一遍，把没加的新文件补上
+	// （留一成，免得补满了又封、每次刷新都重读一遍新文件）
+	if ix.capped && ix.count < lm.a.W.Proc.MaxIndexSymbols*9/10 {
+		ix.capped = false
+		clear(ix.paths)
+	}
 	var jobs []symJob
 	for _, r := range lm.a.Ws.Repos {
 		if !FilesOf(r).Loaded {
@@ -187,7 +214,7 @@ func (lm LSPMod) refreshSymbols() {
 			}
 			j := symJob{r: r, rel: rel, abs: abs}
 			if f != nil {
-				j.old = f.key
+				j.old, j.known = f.key, true
 			}
 			jobs = append(jobs, j)
 		}
@@ -202,8 +229,8 @@ func (lm LSPMod) refreshSymbols() {
 	if len(jobs) == 0 {
 		return
 	}
-	stop := new(atomic.Bool)
-	ix.building, ix.stop, ix.done, ix.total = true, stop, 0, len(jobs)
+	stop, full := new(atomic.Bool), new(atomic.Bool)
+	ix.building, ix.stop, ix.full, ix.done, ix.total = true, stop, full, 0, len(jobs)
 	up := lm.a.W.Update
 	// 不用 core.Go：读到一批就回主线程并进去一批，回好几次
 	core.Spawn(func() {
@@ -218,6 +245,10 @@ func (lm LSPMod) refreshSymbols() {
 					i := int(next.Add(1)) - 1
 					if i >= len(jobs) {
 						return
+					}
+					if !jobs[i].known && full.Load() {
+						out <- symResult{symJob: jobs[i], same: true} // 封顶了：新文件不读
+						continue
 					}
 					out <- readSymbols(jobs[i])
 				}
@@ -270,7 +301,8 @@ func symEntries(flat []outline.Flat) []symEntry {
 	return out
 }
 
-// mergeSymbols 把后台读好的一批并进索引（主线程）；符号到了 maxIndexSymbols 就叫后台停下，剩下的新文件不加。
+// mergeSymbols 把后台读好的一批并进索引（主线程）；符号到了 maxIndexSymbols 就不再加新文件（叫后台别读了），
+// 已经在索引里的文件照样换成新读的：不然改过的文件的定义、悬停一直指着旧的行。这样总数可以略超上限。
 func (lm LSPMod) mergeSymbols(rs []symResult, stop *atomic.Bool, last bool) {
 	ix := &lm.a.Ws.lsps.syms
 	if ix.stop != stop {
@@ -290,16 +322,17 @@ func (lm LSPMod) mergeSymbols(rs []symResult, stop *atomic.Bool, last bool) {
 		if old != nil {
 			n -= len(old.syms)
 		}
-		if ix.count+n > lm.a.W.Proc.MaxIndexSymbols {
+		if old == nil && ix.count+n > lm.a.W.Proc.MaxIndexSymbols {
 			ix.capped = true
-			stop.Store(true)
+			ix.full.Store(true)
 			continue
 		}
 		ix.files[res.abs] = &symFile{r: res.r, rel: res.rel, key: res.key, syms: res.syms}
 		ix.count += n
+		ix.byName = nil
 	}
 	if last {
-		ix.building, ix.stop = false, nil
+		ix.building, ix.stop, ix.full = false, nil, nil
 	}
 	ix.ver++
 	if last {

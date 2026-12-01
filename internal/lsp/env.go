@@ -48,17 +48,21 @@ func runShell(ctx context.Context, name string, args ...string) ([]byte, error) 
 }
 
 // LoginEnv 取并缓存登录 shell 的环境。零值可用（Shell 空是 $SHELL，再没有是 /bin/zsh）；并发安全。
+// 建好以后换 shell 用 SetShell，不要直接写 Shell。
 type LoginEnv struct {
 	Shell string
 	Run   Runner           // nil 是真的跑 shell
 	TTL   time.Duration    // 0 是 EnvTTL
 	Now   func() time.Time // nil 是 time.Now
 
-	mu  sync.Mutex
-	env []string
-	err error
-	at  time.Time
-	ok  bool
+	mu      sync.Mutex // 只护着下面这些，不在跑 shell 的时候拿着（Reset 在界面线程上调，不能等 shell）
+	env     []string
+	err     error
+	at      time.Time
+	ok      bool
+	gen     int           // 每 Reset 一次加一：跑之前记下，跑完对不上就不缓存
+	running chan struct{} // 正在跑的那次 shell，跑完关上；没在跑为 nil
+	runGen  int           // 正在跑的那次是哪一代起的
 }
 
 func (e *LoginEnv) shell() string {
@@ -71,11 +75,9 @@ func (e *LoginEnv) shell() string {
 	return "/bin/zsh"
 }
 
-// Get 返回登录环境（"K=V" 列表）。缓存没过期时直接返回；过期了重新跑一次 shell（同时只跑一个，别的调用等它）。
-// shell 跑失败或输出里没有标记时，返回本进程的环境和那个错误（也缓存，免得每次都等一个坏掉的 rc）。
+// Get 返回登录环境（"K=V" 列表）。缓存没过期时直接返回；过期了重新跑一次 shell（同时只跑一个，别的调用等它，
+// ctx 取消了就不等）。shell 跑失败或输出里没有标记时，返回本进程的环境和那个错误（也缓存，免得每次都等一个坏掉的 rc）。
 func (e *LoginEnv) Get(ctx context.Context) ([]string, error) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
 	now := time.Now
 	if e.Now != nil {
 		now = e.Now
@@ -84,14 +86,50 @@ func (e *LoginEnv) Get(ctx context.Context) ([]string, error) {
 	if ttl <= 0 {
 		ttl = EnvTTL
 	}
-	if e.ok && now().Sub(e.at) < ttl {
-		return e.env, e.err
+	e.mu.Lock()
+	for {
+		if e.ok && now().Sub(e.at) < ttl {
+			env, err := e.env, e.err
+			e.mu.Unlock()
+			return env, err
+		}
+		if e.running == nil || e.runGen != e.gen { // 没在跑，或者在跑的是 Reset 之前起的：自己跑
+			break
+		}
+		wait := e.running
+		e.mu.Unlock()
+		select {
+		case <-wait:
+		case <-ctx.Done():
+			return os.Environ(), ctx.Err()
+		}
+		e.mu.Lock()
 	}
+	done, gen, sh := make(chan struct{}), e.gen, e.shell()
+	e.running, e.runGen = done, gen
+	e.mu.Unlock()
+
+	env, err := e.run(ctx, sh)
+
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.running == done {
+		e.running = nil
+	}
+	close(done)
+	if gen == e.gen && ctx.Err() == nil { // 被取消的、跑的时候 Reset 过的不缓存
+		e.env, e.err, e.at, e.ok = env, err, now(), true
+	}
+	return env, err
+}
+
+// run 跑一次登录 shell sh 取环境；失败时是本进程的环境和错误。
+func (e *LoginEnv) run(ctx context.Context, sh string) ([]string, error) {
 	run := e.Run
 	if run == nil {
 		run = runShell
 	}
-	out, err := run(ctx, e.shell(), "-lc", envScript)
+	out, err := run(ctx, sh, "-lc", envScript)
 	env, perr := ParseEnv(out)
 	switch {
 	case perr == nil:
@@ -99,22 +137,30 @@ func (e *LoginEnv) Get(ctx context.Context) ([]string, error) {
 	case err == nil:
 		err = perr
 	default:
-		err = fmt.Errorf("lsp: 登录 shell %s 失败：%w", e.shell(), err)
+		err = fmt.Errorf("lsp: 登录 shell %s 失败：%w", sh, err)
 	}
 	if err != nil {
-		if ctx.Err() != nil {
-			return os.Environ(), err // 被取消的不缓存
-		}
 		env = os.Environ()
 	}
-	e.env, e.err, e.at, e.ok = env, err, now(), true
 	return env, err
 }
 
-// Reset 丢掉缓存，下次 Get 重新跑 shell（用户改了 Shell 设置、装了新工具后点"重启"时用）。
+// Reset 丢掉缓存，下次 Get 重新跑 shell（用户改了 Shell 设置、装了新工具后点"重启"时用）。不等正在跑的 shell：
+// 它跑完的结果不进缓存，之后的 Get 另跑一次。
 func (e *LoginEnv) Reset() {
 	e.mu.Lock()
 	e.ok = false
+	e.gen++
+	e.mu.Unlock()
+}
+
+// SetShell 换成用 sh 取环境（空是 $SHELL）：变了就像 Reset 一样丢掉缓存，正在跑的旧 shell 的结果不进缓存。
+func (e *LoginEnv) SetShell(sh string) {
+	e.mu.Lock()
+	if sh != e.Shell {
+		e.Shell, e.ok = sh, false
+		e.gen++
+	}
 	e.mu.Unlock()
 }
 

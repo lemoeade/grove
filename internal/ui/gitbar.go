@@ -110,8 +110,8 @@ func gitView(win *app.Window, wsp *app.Workspace, actApp gitViewAppActs, actEd a
 		} else if g.again != nil {
 			g.again()
 		}
-		if list.Submitted() {
-			actGit.OnChangeSelected(true)
+		if list.Submitted() { // 回车（双击由各行自己报）
+			actGit.EnterGitRow()
 		}
 		// Esc 只在列表自己有焦点、选了好几行时收回多选：焦点在行里的提交框上时 Esc 归提交框（收起空的提交框）
 		if wsp.Git.Chosen.Len() > 1 && wsOf(win, wsp).changeList.Focused(c) {

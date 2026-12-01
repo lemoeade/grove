@@ -110,7 +110,9 @@ func (p Pattern) end(s string, from int) int {
 		if unicode.ToLower(r) == p.runes[qi] {
 			qi++
 			if qi == len(p.runes) {
-				return from + i + utf8.RuneLen(r)
+				// 非法字节 range 给的是 U+FFFD（RuneLen 3），实际只占 1 个字节：按真实长度算
+				_, n := utf8.DecodeRuneInString(s[from+i:])
+				return from + i + n
 			}
 		}
 	}

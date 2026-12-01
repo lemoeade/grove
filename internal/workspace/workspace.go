@@ -51,18 +51,6 @@ func Load(path string) ([]string, error) {
 	return roots, nil
 }
 
-func stripLineComments(data []byte) []byte {
-	var out bytes.Buffer
-	for _, line := range bytes.Split(data, []byte("\n")) {
-		if bytes.HasPrefix(bytes.TrimSpace(line), []byte("//")) {
-			continue
-		}
-		out.Write(line)
-		out.WriteByte('\n')
-	}
-	return out.Bytes()
-}
-
 // WsSettings 是 .code-workspace 的 settings（或文件夹的 .vscode/settings.json）里我们认的几项。
 type WsSettings struct {
 	// Exclude 是 files.exclude 里值为 true 的模式（排好序）：false 的、带 when 的对象不认
@@ -115,6 +103,9 @@ func settingsOf(m map[string]json.RawMessage) WsSettings {
 	return s
 }
 
+// utf8BOM 是 UTF-8 的 BOM。
+var utf8BOM = []byte("\xef\xbb\xbf")
+
 func unmarshalJSONC(data []byte, v any) error {
 	if err := json.Unmarshal(data, v); err != nil {
 		if json.Unmarshal(StripJSONC(data), v) != nil {
@@ -124,8 +115,10 @@ func unmarshalJSONC(data []byte, v any) error {
 	return nil
 }
 
-// StripJSONC 把 JSONC（VS Code 的设置和工作区文件）变成 JSON：去掉字符串外面的 // 和 /* */ 注释、} ] 前面多余的逗号。
+// StripJSONC 把 JSONC（VS Code 的设置和工作区文件）变成 JSON：去掉开头的 UTF-8 BOM（VS Code 能存成带 BOM 的，
+// encoding/json 不认）、字符串外面的 // 和 /* */ 注释、} ] 前面多余的逗号。
 func StripJSONC(data []byte) []byte {
+	data = bytes.TrimPrefix(data, utf8BOM)
 	out := make([]byte, 0, len(data))
 	str := false
 	for i := 0; i < len(data); i++ {

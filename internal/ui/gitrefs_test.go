@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -174,4 +175,19 @@ func TestGitRefsMenus(t *testing.T) {
 	}
 	mustClickRow(t, tt, "删除远程")
 	wait("删远程", func() bool { return uitest.Idle(r)() && !app.HasRemote(r, "up") })
+}
+
+// refNameErr 和 git check-ref-format 说法一致：它放行的 git 都收，它拦的 git 都不收（只读，不碰仓库）。
+func TestRefNameErr(t *testing.T) {
+	names := []string{"main", "feat/x", "release/v1.2", "a.b", "a-b", "@x", "x@y", "a@b{c", "v1", "中文分支",
+		"release/.hidden", "feat@{x", "a//b", "/x", "x/", "@", "a\x01b", "a\x7fb", "a b", "a~b", "a^b", "a:b", "a?b",
+		"a*b", "a[b", "a\\b", "-x", "a..b", "x.lock", "a/b.lock/c", "x.", ".x", "a/.b"}
+	for _, n := range names {
+		err := refNameErr(n, "", false)
+		// 以 - 开头的 refs/heads/-x 格式上合法，但 git branch / tag / remote 都当成选项拒绝
+		gitOK := !strings.HasPrefix(n, "-") && exec.Command("git", "check-ref-format", "refs/heads/"+n).Run() == nil
+		if (err == "") != gitOK {
+			t.Errorf("%q: refNameErr=%q, git 收=%v", n, err, gitOK)
+		}
+	}
 }

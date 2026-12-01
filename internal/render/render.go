@@ -104,7 +104,11 @@ type Output struct {
 }
 
 // SourceError 是源码本身的错（Mermaid 语法错、TeX 错）：后端照常能用，只是这一张画不了。别的错当后端坏了，关掉再建。
-type SourceError struct{ Msg string }
+// Retry 是后端没坏、可这一张也不见得是源码的错（页面里图片解不开、canvas 导不出）：记着的错过 retryAfter 再试。
+type SourceError struct {
+	Msg   string
+	Retry bool
+}
 
 // OldWebKit 是 Result.Err 的一个值：系统的 WebKit 太老（Mermaid 12 要 Safari 17.4 起的），画不了 Mermaid 图。
 // 渲染页（page.html 的 mermaidSVG）抛的就是这一句，界面认出来换成说明。当源码错算（后端没坏，公式照常画）。
@@ -335,11 +339,12 @@ func (r *Renderer) run() {
 			}
 			r.flushBump(false)
 		}
-		if broken && r.be != nil {
-			r.be.Close()
-			r.be = nil
+		var dead Backend
+		if broken {
+			dead, r.be = r.be, nil
 		}
 		r.mu.Unlock()
+		closeBackend(dead)
 		for _, ch := range waiting {
 			close(ch)
 		}
@@ -386,8 +391,10 @@ func (r *Renderer) render(be Backend, q Request) (res Result, broken, retry bool
 	r.mu.Unlock()
 	if err != nil {
 		var se *SourceError
-		bad := !errors.As(err, &se)
-		return Result{Err: errLine(err.Error())}, bad, bad
+		if !errors.As(err, &se) {
+			return Result{Err: errLine(err.Error())}, true, true
+		}
+		return Result{Err: errLine(err.Error())}, false, se.Retry
 	}
 	res = Result{W: out.W, H: out.H, Depth: out.Depth}
 	if out.SVG != "" {
@@ -471,14 +478,22 @@ func (r *Renderer) flushBump(done bool) {
 // idle 是没活 Idle 之后：销毁后端，缓存挤到上限里（正在显示的照样不挤：挤了下一帧又要建后端重画）。
 func (r *Renderer) idle() {
 	r.mu.Lock()
-	defer r.mu.Unlock()
 	if r.closed || r.running || len(r.queue) > 0 {
+		r.mu.Unlock()
 		return
 	}
 	r.trim(time.Now().Add(-inUse))
-	if r.be != nil {
-		r.be.Close()
-		r.be = nil
+	be := r.be
+	r.be = nil
+	r.mu.Unlock()
+	closeBackend(be)
+}
+
+// closeBackend 销毁 be（nil 什么也不做）。别锁着 r.mu 调：WebView.Destroy 要投到主线程等它做完，
+// 主线程每帧都要 r.mu（Gen / Scale / Get），锁着等就是死锁。
+func closeBackend(be Backend) {
+	if be != nil {
+		be.Close()
 	}
 }
 
@@ -530,14 +545,13 @@ func (r *Renderer) Stats() (renders, opens, entries, bytes int) {
 // Close 关掉渲染器（窗口关了、设置里关了）：后端销毁，缓存清空，之后 Get 什么都不给。
 func (r *Renderer) Close() {
 	r.mu.Lock()
+	be := r.be
+	r.be = nil
+	defer closeBackend(be) // 解锁之后（defer 后进先出）
 	defer r.mu.Unlock()
 	r.closed = true
 	if r.timer != nil {
 		r.timer.Stop()
-	}
-	if r.be != nil {
-		r.be.Close()
-		r.be = nil
 	}
 	r.lru.Init()
 	clear(r.cache)

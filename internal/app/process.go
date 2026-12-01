@@ -46,6 +46,7 @@ type Process struct {
 	LSPActionGrace      time.Duration // 第一个服务器带回代码操作之后，别的服务器最多再等多久
 	FormatTimeout       time.Duration // 一次格式化最多等多久
 	LintTimeout         time.Duration // 一次检查最多等多久（cargo check、tsc 慢）
+	RepoReadTimeout     time.Duration // 刷新时读一次仓库最多等多久：卡住的 git 杀掉、仓库报错（不然 Loading 不清，再也不刷新）
 	LoadingDelay        time.Duration // 标签读了多久还没读完才画"读取中…"（Doc.SlowLoad）：读得快的不闪转圈
 	// QuickLoad 是新开的文件 / 历史版本 / Diff 标签主线程最多等多久读完、同步放上内容（预览换文件时编辑区不空一帧）；
 	// 过了这么久还没读完照旧在后台读。0 是不等。
@@ -100,6 +101,7 @@ var System = Process{
 	LSPActionGrace:      1500 * time.Millisecond,
 	FormatTimeout:       10 * time.Second,
 	LintTimeout:         60 * time.Second,
+	RepoReadTimeout:     2 * time.Minute,
 	LoadingDelay:        150 * time.Millisecond,
 	QuickLoad:           40 * time.Millisecond,
 	BigReloadGap:        2 * time.Second,

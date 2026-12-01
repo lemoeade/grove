@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"errors"
 	"slices"
 	"strings"
 
@@ -31,31 +30,35 @@ func (gm GitMod) StashPop(r *Repo) {
 	gm.opsQueue().RunOp(r, i18n.T("弹出贮藏"), "stash", "pop", "-q")
 }
 
-// StashApply 把一条贮藏的改动放回工作区，贮藏留着。
+// StashApply 把一条贮藏的改动放回工作区，贮藏留着。按提交（s.Hash）应用，不按 stash@{n}：点下去到排到它之间
+// 别处贮藏 / 弹出过，序号会挪，提交不会。
 func (gm GitMod) StashApply(r *Repo, s git.Stash) {
-	gm.opsQueue().RunOp(r, i18n.T("应用贮藏"), "stash", "apply", "-q", s.Ref)
+	gm.opsQueue().RunOp(r, i18n.T("应用贮藏"), "stash", "apply", "-q", s.Hash)
 }
 
-// StashPopRef 把一条贮藏的改动放回工作区，成功了就删掉它（有冲突时 git 留着它）。
+// StashPopRef 把一条贮藏的改动放回工作区，成功了就删掉它（有冲突时 git 留着它）。pop 只认 stash@{n}：
+// 排到它时先核对序号还指着这条（stashCheck），挪了就不跑。
 func (gm GitMod) StashPopRef(r *Repo, s git.Stash) {
-	gm.opsQueue().RunOp(r, i18n.T("弹出贮藏"), "stash", "pop", "-q", s.Ref)
+	gm.opsQueue().runChecked(r, i18n.T("弹出贮藏"), stashCheck(s), nil, "stash", "pop", "-q", s.Ref)
 }
 
-// StashDrop 丢掉一条贮藏；先问。问完再核对一次 stash@{n} 还指着它（中间别处贮藏 / 弹出过，序号会挪）。
+// StashDrop 丢掉一条贮藏；先问。排到它时再核对一次 stash@{n} 还指着它（stashCheck），挪了就不丢。
 func (gm GitMod) StashDrop(r *Repo, s git.Stash) {
 	gm.a.AskDanger(gm.a.inRepo(r, i18n.Tf("丢弃贮藏 %s？", s.Ref)), i18n.Tf("“%s”里的改动会丢掉，不能撤销。", s.Message), i18n.T("丢弃"), func() {
-		// 用户确认过的写操作：不随仓库取消，核对完照原样交给 RunOp
-		core.Go(keepScope(gm.a), func(context.Context) ([]byte, error) {
-			return git.Run(r.Root, "rev-parse", "-q", "--verify", s.Ref)
-		}, func(out []byte, err error) {
-			if err != nil || strings.TrimSpace(string(out)) != s.Hash {
-				gm.a.Fail(i18n.T("丢弃贮藏"), errors.New(i18n.T("贮藏列表刚变过，看一眼再丢")))
-				gm.repos().RefreshRepo(r, WhyOp)
-				return
-			}
-			gm.opsQueue().RunOp(r, i18n.T("丢弃贮藏"), "stash", "drop", "-q", s.Ref)
-		})
+		gm.opsQueue().runChecked(r, i18n.T("丢弃贮藏"), stashCheck(s), nil, "stash", "drop", "-q", s.Ref)
 	})
+}
+
+// stashCheck 是排到命令、跑之前（后台）核对 s.Ref 还指着 s.Hash：问的时候到排到它之间，别处（终端、别的工具、
+// 队列里排在前面的贮藏 / 弹出）可能挪了序号，按旧序号就弹出 / 丢掉了别的那条。
+func stashCheck(s git.Stash) func(ctx context.Context, root string) error {
+	return func(_ context.Context, root string) error {
+		out, err := git.Run(root, "rev-parse", "-q", "--verify", s.Ref)
+		if err != nil || strings.TrimSpace(string(out)) != s.Hash {
+			return humanErr(i18n.Tf("贮藏列表刚变过，%s 已经不是那一条了；看一眼再试", s.Ref))
+		}
+		return nil
+	}
 }
 
 // StashFileRows 是右键贮藏里的文件 cr 时“应用”管哪些文件（见 actOn）：它在两行以上的选中里，就是选中的、同一条贮藏里的文件；不然只有它。

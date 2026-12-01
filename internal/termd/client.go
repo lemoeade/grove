@@ -2,9 +2,11 @@ package termd
 
 import (
 	"bufio"
+	"bytes"
 	"crypto/sha1"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -111,12 +113,29 @@ type Conn struct {
 
 	c         net.Conn
 	r         *bufio.Reader
-	wmu       sync.Mutex
+	out       chan outFrame // 要写的帧，writer 一帧一帧写（send 不等写完：调的是界面线程）
+	done      chan struct{} // Close 时关上
 	buf       []byte
 	ready     chan struct{}
 	startOnce sync.Once
 	closeOnce sync.Once
 }
+
+// outFrame 是排着要写给 termd 的一帧；last 是写完就关连接（kill、detach）；typ 为 0 不写，只关（Close）。
+type outFrame struct {
+	typ  byte
+	p    []byte
+	last bool
+}
+
+// 写连接的两个上限：最多排几帧（再多的丢掉、send 报错），一帧最多写多久（termd 卡住了：断开，会话留在 termd 里）。
+const (
+	sendQueue   = 512
+	sendTimeout = 10 * time.Second
+)
+
+// ErrSendBusy 是排着要写给 termd 的帧太多（termd 卡住了），这一帧没发。
+var ErrSendBusy = errors.New("termd: 写不进去，排着的太多")
 
 // New 在 termd 里开一个新会话。
 func New(sock string, req NewReq) (*Conn, error) {
@@ -165,12 +184,35 @@ func open(sock string, typ byte, req []byte) (*Conn, error) {
 		return nil, fmt.Errorf("termd: 回了 %q", t)
 	}
 	c.SetDeadline(time.Time{})
-	conn := &Conn{c: c, r: r, ready: make(chan struct{})}
+	conn := &Conn{c: c, r: r, ready: make(chan struct{}), out: make(chan outFrame, sendQueue), done: make(chan struct{})}
 	if err := json.Unmarshal(p, &conn.Hello); err != nil {
 		c.Close()
 		return nil, err
 	}
+	go conn.writer()
 	return conn, nil
+}
+
+// writer 按顺序把排着的帧写给 termd；写不出去（出错、超过 sendTimeout）就断开。
+func (c *Conn) writer() {
+	for {
+		select {
+		case f := <-c.out:
+			if f.typ != 0 {
+				c.c.SetWriteDeadline(time.Now().Add(sendTimeout))
+				if err := writeFrame(c.c, f.typ, f.p); err != nil {
+					c.shut()
+					return
+				}
+			}
+			if f.last {
+				c.shut()
+				return
+			}
+		case <-c.done:
+			return
+		}
+	}
 }
 
 // Start 放帧进来。
@@ -221,14 +263,24 @@ func (c *Conn) Read(p []byte) (int, error) {
 	return n, nil
 }
 
-func (c *Conn) send(typ byte, p []byte) error {
-	c.wmu.Lock()
-	defer c.wmu.Unlock()
-	return writeFrame(c.c, typ, p)
+// send 把一帧排给 writer，不等写完（Write、Kill、Detach、Clear 都在界面线程上调）。连接断了是 net.ErrClosed，
+// 排满了是 ErrSendBusy。
+func (c *Conn) send(f outFrame) error {
+	select {
+	case <-c.done:
+		return net.ErrClosed
+	default:
+	}
+	select {
+	case c.out <- f:
+		return nil
+	default:
+		return ErrSendBusy
+	}
 }
 
 func (c *Conn) Write(p []byte) (int, error) {
-	if err := c.send(frameInput, p); err != nil {
+	if err := c.send(outFrame{typ: frameInput, p: bytes.Clone(p)}); err != nil { // io.Writer 不许留着 p
 		return 0, err
 	}
 	return len(p), nil
@@ -236,7 +288,7 @@ func (c *Conn) Write(p []byte) (int, error) {
 
 // ResizePixels 告诉 termd 视图的大小（格子的像素大小给程序问的时候答）。
 func (c *Conn) ResizePixels(cols, rows, cellW, cellH int) error {
-	return c.send(frameResize, uint32s(cols, rows, cellW, cellH))
+	return c.send(outFrame{typ: frameResize, p: uint32s(cols, rows, cellW, cellH)})
 }
 
 // UseTheme 告诉 termd 视图的颜色，程序问前景 / 背景色时它答这个。
@@ -248,32 +300,38 @@ func (c *Conn) UseTheme(th *terminal.Theme) error {
 	if err != nil {
 		return err
 	}
-	return c.send(frameTheme, b)
+	return c.send(outFrame{typ: frameTheme, p: b})
 }
 
 // Clear 让 termd 那边清屏（⌘K），下一帧就是清过的。
-func (c *Conn) Clear() error { return c.send(frameClear, nil) }
+func (c *Conn) Clear() error { return c.send(outFrame{typ: frameClear}) }
 
-// Kill 关掉会话：shell 收到 SIGHUP。之后关连接。
-func (c *Conn) Kill() error {
-	err := c.send(frameKill, nil)
-	c.Close()
+// Kill 关掉会话：shell 收到 SIGHUP。排在前面的帧写完、写了 kill 之后关连接（不等）。
+func (c *Conn) Kill() error { return c.sendLast(frameKill) }
+
+// Detach 断开，会话留在 termd 里（同 Kill，写完关连接）。
+func (c *Conn) Detach() error { return c.sendLast(frameDetach) }
+
+// sendLast 排一个写完就关连接的帧；排不进去就直接断开（termd 那边当 detach，会话留着）。
+func (c *Conn) sendLast(typ byte) error {
+	err := c.send(outFrame{typ: typ, last: true})
+	if errors.Is(err, ErrSendBusy) {
+		c.shut()
+	}
+	if errors.Is(err, net.ErrClosed) {
+		return nil
+	}
 	return err
 }
 
-// Detach 断开，会话留在 termd 里。
-func (c *Conn) Detach() error {
-	err := c.send(frameDetach, nil)
-	c.Close()
-	return err
-}
+// Close 断开（和 Detach 一样，会话留着）：排在前面的帧写完再关（不等）。
+func (c *Conn) Close() error { return c.sendLast(0) }
 
-// Close 断开（和 Detach 一样，会话留着）。
-func (c *Conn) Close() error {
-	var err error
+// shut 马上关连接，还排着没写的帧不写了。
+func (c *Conn) shut() {
 	c.closeOnce.Do(func() {
+		close(c.done)
 		c.Start() // 还在等 Start 的 Read 也放出来
-		err = c.c.Close()
+		c.c.Close()
 	})
-	return err
 }

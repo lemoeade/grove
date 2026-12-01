@@ -61,13 +61,14 @@ func TestStashAndWeb(t *testing.T) {
 	}
 
 	// 悬停的"应用"：改动放回工作区，贮藏还在
+	first := uitest.Extra(r).Stashes[1].Hash
 	hover("第一个")
 	mustClickRow(t, tt, "应用改动")
 	wait("应用贮藏", func() bool { return uitest.Idle(r)() && uitest.Status(r).Count == 1 })
 	if read() != "一\n" || len(uitest.Extra(r).Stashes) != 2 {
 		t.Fatalf("应用后 a.txt=%q，贮藏 %d 条", read(), len(uitest.Extra(r).Stashes))
 	}
-	if !slices.Contains(outputTitles(a), "$ git stash apply -q stash@{1}") {
+	if !slices.Contains(outputTitles(a), "$ git stash apply -q "+first) { // 按提交应用，不按会挪的序号
 		t.Errorf("输出栏没记这条命令: %q", outputTitles(a))
 	}
 	repo.Git("checkout", "--", ".")
@@ -98,7 +99,7 @@ func TestStashAndWeb(t *testing.T) {
 	tt.Frame()
 	mustClickRow(t, tt, "丢弃")
 	wait("核对", func() bool {
-		return uitest.Idle(r)() && a.Win().Alerting() != nil && uitest.AlertMsg(a) == "贮藏列表刚变过，看一眼再丢"
+		return uitest.Idle(r)() && a.Win().Alerting() != nil && uitest.AlertMsg(a) == "贮藏列表刚变过，stash@{0} 已经不是那一条了；看一眼再试"
 	})
 	mustClickRow(t, tt, "好")
 	if n := len(strings.Fields(repo.Git("stash", "list", "--format=%H"))); n != 1 {

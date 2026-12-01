@@ -26,6 +26,7 @@
   "modules/foreign-calls": 0,
   "modules/foreign-handles": 0,
   "modules/foreign-state-calls": 0,
+  "modules/unlisted-state": 0,
   "mygo-editor/buf-calls": 0,
   "mygo-editor/text-types": 0,
   "mygo-editor/uses": 0,

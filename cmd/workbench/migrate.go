@@ -22,17 +22,18 @@ var lineLogf = fmt.Sprintf
 // migrateDirs 把改名前的状态目录和日志目录搬到新名字 name 下，要在第一次取 mygo 的路径之前调
 // （mygo.App.Path 会先建出空的新目录，那就搬不了了）。只在 name 是 Grove（打包的应用）时搬：
 // go run / go test 的名字是可执行文件名 workbench，在不分大小写的盘上就是旧目录本身。
-// 设了 WORKBENCH_STATE 或 WORKBENCH_LOGS（量内存、冒烟、手测用的另一份）什么都不搬。
+// 设了 WORKBENCH_STATE 不搬状态目录、设了 WORKBENCH_LOGS 不搬日志目录（量内存、冒烟、手测用的另一份）：
+// 各管各的，只设一个的那次另一半还是用正式目录、会把它建出来，这时不搬以后就永远搬不了了。
 // 新目录已经有了、旧的没有，都不动。返回给日志的几行（日志这时还没接上）。
 func migrateDirs(name string) []string {
-	if name != "Grove" || os.Getenv("WORKBENCH_STATE") != "" || os.Getenv("WORKBENCH_LOGS") != "" {
+	if name != "Grove" {
 		return nil
 	}
 	var lines []string
-	if conf, err := os.UserConfigDir(); err == nil {
+	if conf, err := os.UserConfigDir(); err == nil && os.Getenv("WORKBENCH_STATE") == "" {
 		lines = append(lines, migrateDir(lineLogf("状态目录"), filepath.Join(conf, oldName), filepath.Join(conf, name))...)
 	}
-	if home, err := os.UserHomeDir(); err == nil {
+	if home, err := os.UserHomeDir(); err == nil && os.Getenv("WORKBENCH_LOGS") == "" {
 		logs := filepath.Join(home, "Library", "Logs")
 		lines = append(lines, migrateDir(lineLogf("日志目录"), filepath.Join(logs, oldName), filepath.Join(logs, name))...)
 	}

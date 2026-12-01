@@ -63,7 +63,7 @@ func TestSubmodules(t *testing.T) {
 	if a.Win().Confirming() != nil || !git.SamePath(uitest.RepoRoot(a.Ws.Current()), subRoot) {
 		t.Errorf("已经加进来了还在问：%v", a.Win().Confirming())
 	}
-	a.Repos().RemoveRepo(uitest.Repos(a)[1]) // 后面只看父仓库
+	removeRepo(t, a, tt, uitest.Repos(a)[1]) // 后面只看父仓库
 	tt.Frame()
 
 	// 仓库菜单：子模块下面两项，点了在树里选中

@@ -81,9 +81,15 @@ func (lm LSPMod) wordItems(d *docs.Doc, req text.CompletionRequest) []text.Compl
 		return nil
 	}
 	start := req.Offset - len(req.Prefix)
+	// first（以前缀开头的）、rest（字按顺序出现的）各最多 wordMaxItems 个：rest 满了只再找 first 的；
+	// first 满了、或者没有前缀（⌃Space：全进 rest）rest 满了就不再扫（full），不为用不上的词在主线程上分配
 	var first, rest []text.Completion
+	full := false
 	seen := map[string]bool{req.Prefix: true}
 	add := func(w string, kind text.CompletionKind, detail, doc string) bool {
+		if full {
+			return false
+		}
 		if seen[w] {
 			return true
 		}
@@ -93,11 +99,14 @@ func (lm LSPMod) wordItems(d *docs.Doc, req text.CompletionRequest) []text.Compl
 		case req.Prefix != "" && strings.HasPrefix(strings.ToLower(w), strings.ToLower(req.Prefix)):
 			seen[w] = true
 			first = append(first, text.Completion{Label: w, Kind: kind, Detail: detail, Documentation: doc})
+		case len(rest) >= wordMaxItems:
+			return true // 以前缀开头与否只看词本身，这个词以后也进不了 first，不用记 seen
 		default:
 			seen[w] = true
 			rest = append(rest, text.Completion{Label: w, Kind: kind, Detail: detail, Documentation: doc})
 		}
-		return len(first) < wordMaxItems
+		full = len(first) >= wordMaxItems || req.Prefix == "" && len(rest) >= wordMaxItems
+		return !full
 	}
 
 	// 这个文件：光标附近的，近的在前；种类看上次解析的大纲（每个键都整篇解析太贵，见 TestTypingNoFullRecompute）
@@ -125,6 +134,9 @@ func (lm LSPMod) wordItems(d *docs.Doc, req text.CompletionRequest) []text.Compl
 	open := map[string]bool{d.Abs: true}
 	n := 0
 	for _, od := range all {
+		if full {
+			break
+		}
 		if od == d || !od.IsFile() || od.Buf == nil || od.Abs == "" || open[od.Abs] || langFamily(od.Name()) != fam {
 			continue
 		}
@@ -143,6 +155,9 @@ func (lm LSPMod) wordItems(d *docs.Doc, req text.CompletionRequest) []text.Compl
 	// 符号索引里同一仓库的（建过才用，不为补全去建）
 	if r, _ := lm.a.Ws.repoOfPath(d.Abs); r != nil && fam != "" {
 		for abs, f := range lm.a.Ws.lsps.syms.files {
+			if full {
+				break
+			}
 			if f.r != r || open[abs] || langFamily(f.rel) != fam {
 				continue
 			}

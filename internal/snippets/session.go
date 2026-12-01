@@ -74,6 +74,12 @@ func (s *Session) Sync(ver uint64, n int, slice func(a, b int) string) bool {
 	if k == 0 || diff%k != 0 || cur[0][0] < s.Start || cur[k-1][1] > s.End {
 		return false
 	}
+	// 几处必须从左到右互不重叠：下面按这个顺序切 s.Text，重叠的会切反
+	for i, r := range cur {
+		if r[0] > r[1] || i > 0 && r[0] < cur[i-1][1] {
+			return false
+		}
+	}
 	delta := diff / k
 	// 一个不属于现在这个跳位的位置挪多少：它前面（含碰着的）有几处，起点碰着空的一处时算在后面
 	move := func(p int, isEnd bool) int {

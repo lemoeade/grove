@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"os"
 	"slices"
 	"sort"
 	"strings"
@@ -221,7 +222,7 @@ func markdownPreview(win *app.Window, actApp markdownPreviewAppActs, actEd app.E
 	o := actMD.MarkdownOptions(d)
 	e := &v.env
 	*e = mdEnv{win: win, md: actMD, prefs: actPrefs, acts: actApp, d: d, prep: v.prep, th: mdTheme(win, actMD.EditorFont, c), v: v, links: e.links, css: v.styles()}
-	if e.links == nil || len(e.links) > 512 {
+	if e.links == nil {
 		e.links = map[string]string{}
 	}
 	name, line := d.Anchor, d.AnchorLine
@@ -318,6 +319,7 @@ func (v *mdView) adopt(src string) {
 		return
 	}
 	v.prep = mdprep.Prepare(src)
+	v.env.links = nil // 内容变了，行内代码里的路径重新看（新建的文件也认得出）
 	v.lines = v.lines[:0]
 	v.lines = append(v.lines, 0)
 	s := v.prep.Src
@@ -457,7 +459,7 @@ func (e *mdEnv) setup(c *wui.Context, o *gmd.Options) uint64 {
 	o.LinkMenu = func(m *wui.Menu, u string) {
 		mdLinkMenu(e.win.Proc, e.win.Hooks(), e.acts.Fail, e.md.MarkdownLink, d, m, u)
 	}
-	o.Preview = func(c *wui.Context, dest string) func(wui.Element) { return mdLinkPreview(d, c, dest) }
+	o.Preview = func(c *wui.Context, dest string) func(wui.Element) { return mdLinkPreview(d, os.Stat, c, dest) }
 	o.CodeLink = e.codeLink
 	return gen
 }
@@ -502,7 +504,7 @@ func (e *mdEnv) block(c *wui.Context, doc *parser.Document, i int) bool {
 func (e *mdEnv) options() *gmd.Options {
 	o := &gmd.Options{}
 	ne := &mdEnv{win: e.win, md: e.md, prefs: e.prefs, acts: e.acts, d: e.d, prep: &mdprep.Doc{}, th: e.th, depth: e.depth + 1, links: e.links, anchor: e.anchor, o: o, css: e.css}
-	o.Theme, o.LoadImage = e.th, e.md.ImageLoader(e.d)
+	o.Theme, o.Image = e.th, e.md.ImageSource(e.d)
 	if e.o != nil {
 		o.Extensions, o.InlineMath, o.LinkMenu, o.Preview = e.o.Extensions, e.o.InlineMath, e.o.LinkMenu, e.o.Preview
 	}
@@ -529,7 +531,7 @@ func (e *mdEnv) nested(c *wui.Context, el wui.Element, src string, align wui.Ali
 		st.o = &gmd.Options{ShareSelection: true}
 	}
 	o := st.o
-	o.LoadImage = e.md.ImageLoader(e.d)
+	o.Image = e.md.ImageSource(e.d)
 	d := e.d
 	o.OnLink = func(u string) { e.md.MarkdownLink(d, u) }
 	ne := &mdEnv{win: e.win, md: e.md, prefs: e.prefs, acts: e.acts, d: d, prep: st.prep, th: e.th, depth: e.depth + 1, align: align, links: e.links, anchor: e.anchor, css: e.css}

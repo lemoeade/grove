@@ -108,6 +108,9 @@ and multi-selection `Git.Chosen` are all recorded by key, so after a refresh mov
   applies to all selected rows; otherwise only to that row. Button actions are deferred via `gitFrame.do` until the list has been built.
 - When the list has focus, Space / ⌘⌫ are `changes.toggleStage` / `changes.discard` (context `GitList`; the list handles
   the keys itself, and they are also available in the Command Palette), acting on `KeyChanges`.
+- Return in the list (its `Submitted`) is `EnterGitRow`; double clicks are reported by each row itself
+  (`OnChangeSelected(true)`). Only Return expands / collapses the selected worktree, stash or untracked folder, so it
+  works even with the pointer resting on that row (a click on the row toggles it itself).
 - When staging / unstaging / discarding will move the selected row away, `markGitAfter` first records the first row after
   it (or before it, if none) that isn't selected; after the status is reread, if `syncChangeSel` can't follow the current tab, the selection lands on that row.
 
@@ -171,6 +174,11 @@ Repository colors (`repoColor`, cycling through six muted colors in workspace or
 All read-only commands carry `GIT_OPTIONAL_LOCKS=0 LC_ALL=C`: the former keeps `git status` from refreshing the index, so
 it doesn't fight over the lock with git operations in a terminal; the latter pins the output language so it can be parsed.
 
+Every git process Grove starts (reads, writes, `check-ignore`) drops the variables `git rev-parse --local-env-vars` lists
+(`GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`, ...; `git/env.go`) from the inherited environment: launched from a git hook
+or a shell that sets them, every repository's commands would otherwise act on that one repository, whatever `cmd.Dir` is.
+`internal/testutil` strips the same list for the git it runs on temporary repositories.
+
 A repository's status is `git status --porcelain=v2 -z --branch` plus `git.Extra`:
 
 - The operation in progress (`Ongoing`) and its progress (`Progress`)
@@ -180,6 +188,13 @@ A repository's status is `git status --porcelain=v2 -z --branch` plus `git.Extra
 - The list of remotes and the remotes' web URLs
 - `GitDir` / `CommonDir` / `Linked` (whether it is a linked worktree)
 - Submodules (`Subs`, at most 200)
+
+A diff reads both sides with `LoadDiffContentMax` (`MaxDiffBytes` 2 MB per side; image diffs 8 MB). Working-tree files are
+read by `readWorkFile`: it `lstat`s first, returns a symbolic link's target text (what Git stores for mode 120000) rather
+than following it, refuses anything that isn't a regular file (FIFO, device, directory → `errNotRegular`, shown as a
+`Note`), and opens with `O_NOFOLLOW | O_NONBLOCK`, checks the opened file again and reads at most the limit + 1 bytes, so a
+file swapped for a FIFO or a link to `/dev/zero` can't hang or exhaust memory. Blobs from the index or a commit are read with `cat-file blob` through `readBlob`, which stops
+reading (`capBuffer`) as soon as the limit is passed, so a huge blob is marked `TooLarge` without being loaded whole.
 
 Refreshing has exactly one entry point: `RefreshRepo(r, why)` in `app/watch.go`.
 
@@ -197,6 +212,12 @@ Refreshing has exactly one entry point: `RefreshRepo(r, why)` in `app/watch.go`.
   watcher and from saves let the file tree update only the affected spots.
 - A refresh request that arrives during a read is recorded in `r.again`, and one more read runs after the current one
   finishes; reads never run concurrently.
+- The git reads of one refresh (status, branches, tags, `git.Extra`, worktrees) share a deadline,
+  `Process.RepoReadTimeout` (2 minutes). A git that never returns (a stuck removable or network volume, a hung hook or
+  fsmonitor) is killed, the refresh ends with an error on the repository (the "!" pill in the Git panel) and clears
+  `Loading`, so later refreshes run again; before, one stuck read stopped that repository from ever refreshing. Every
+  git command started by `git.runTo` also has `WaitDelay` set to 1 s, so a killed git whose child process still holds
+  the output pipe doesn't keep the read waiting.
 - When the window comes back to the foreground, `RefreshOnFocus` rereads only the repositories without a watcher (errored,
   folder gone, never started), at most once per 3 seconds; watched repositories aren't reread.
 
@@ -207,6 +228,12 @@ Write commands go through `git.RunRW` / `RunOp`: non-interactive (`GIT_TERMINAL_
 process group; on cancel the whole group gets SIGTERM, then SIGKILL.
 
 Each repository has one queue (`app/queue.go`); `App.RunOp` enqueues into it, and only one command runs at a time.
+
+An `Op` can carry a `Check` that runs in the background when the op reaches the front of the queue, just before the
+command; if it fails, the command doesn't run and the op fails with its message. It re-checks what may have changed
+between the confirmation and the run: stash pop / drop (`stashCheck`) verify `stash@{n}` still points at the stash's
+hash, and interactive rebase (`rebaseCheck`) verifies HEAD is still the wizard's and nothing is in progress. Stash apply
+uses the stash's hash instead of `stash@{n}`, so a shifted list can't make it apply another stash.
 
 - The queue button (`ui/queue.go`) sits in the Git panel's section header and in the title bar, spinning while something
   runs; in its menu, `CancelOp` cancels the running command and `Dequeue` removes one that hasn't started.
@@ -277,7 +304,9 @@ The buttons are Continue / Skip / Abort (`app/ongoing.go`: `ContinueOngoing`, `S
 Everyday operations are in `app/gitdaily.go`: `Merge`, `RebaseOnto`, `CherryPick`, `Revert`, `ResetTo` (soft / mixed /
 hard; hard needs confirmation), `UndoCommit` (soft-resets one commit and puts its message back in the commit box),
 `PushForce` (`--force-with-lease`), `Sync` (pull, then push). When one stops on a conflict it hands off to the banner
-(`stopOp`). `inHead` tells whether a commit is on the current branch.
+(`stopOp`). `inHead` tells whether a commit is on the current branch; the set reachable from HEAD through the loaded history is
+kept on `History` (`reach`) and recomputed only when HEAD or the loaded history changes, so the branch menu asking it for
+every branch doesn't walk the history each time.
 
 #### Why an action is unavailable
 
@@ -297,7 +326,7 @@ Auto-push after commit, and the push half of sync after pulling, use the uncheck
 ### Branches, tags, remotes
 
 `app/gitrefs.go`: `RefDialog` is one dialog with five uses (`RefDlgKind`: rename branch, new tag, delete tag, rename
-remote, add remote), with a live preview of the command to run at the bottom; `refNameErr` checks for duplicate names and characters git won't accept.
+remote, add remote), with a live preview of the command to run at the bottom; `refNameErr` checks for duplicate names and follows `git check-ref-format`: no spaces, control characters or `~^:?*[\`, no `..`, `//` or `@{`, no leading `-` or `/`, no trailing `/` or `.`, and no part between slashes starting with `.` or ending in `.lock`, so the button stays grey for names git would reject.
 
 - Before deleting a branch, Grove counts in the background how many commits aren't merged and then asks; deleting a
   remote branch uses `splitRemote` to split off the remote name.
@@ -324,7 +353,9 @@ A page (`LogPage`) is 200 commits; scrolling down loads the next page.
 #### Commit details, comparison, stashes
 
 - The file list in commit details is `diffTreeFiles`: first `--name-status`, then `--numstat` for added / removed line counts.
-- Comparing two commits is in `app/compare.go` (`docs.Key.Parent` records which one is on the left).
+- Comparing two commits is in `app/compare.go` (`docs.Key.Parent` records which one is on the left). The compare
+  section's title toggles like a commit title: a click (`titleClick`) toggles it, the second click of a double click
+  doesn't, and Return toggles it wherever the pointer is.
 - Stashes (`app/stash.go`) can be expanded to show their files (untracked files of a `-u` stash are in `^3`). Several can
   be open per repo: `PanelOf(r).StashOpen` is a set of stash hashes and `PanelOf(r).StashFiles` caches the files read per hash (a
   stash's content never changes, so collapsing keeps it; `syncStashOpen` drops both for stashes that are gone). Open
@@ -446,7 +477,9 @@ ready to merge → has changes → idle → no agent → merged (lower values ne
   (`WtOpen`, saved in the session; `GoToWorktree` opens it too). Even with worktrees waiting for you / running / ready to merge, it doesn't auto-expand.
 - Whether state is computed and folders are watched is separate: `wtTracked(r, settings)` = `Panel.WtOpen` or `Panel.wtAuto` (some worktree
   is waiting for you / running / ready to merge, checked every frame by `SyncWtAuto`), so even when collapsed, the
-  "Needs you" bar and the group header's symbol stay current.
+  "Needs you" bar and the group header's symbol stay current. When it stops being tracked (or the repository has no
+  worktrees left) while a `WtInfo` round is running, that round is cancelled and `Wt.Loading` is cleared with it, so the
+  header doesn't keep spinning.
 - Only one worktree is expanded at a time (`App.WtExp`, not saved). Selecting a worktree row expands it; clicking the
   row that is already selected toggles it (`gitFrame.again`, run only when the click didn't change the selection), as
   Return does. `git.BranchFiles` first finds the merge-base and then
@@ -458,7 +491,9 @@ ready to merge → has changes → idle → no agent → merged (lower values ne
 #### Operations
 
 - Clicking a worktree shows its branch's history in the right panel (`viewWorktree`); "Open in Workspace" adds it as a repository (`OpenWorktree`).
-- New / Lock / Unlock / Remove / Prune are all a dialog + `RunOp`. Prune first runs `git.PruneList` (`prune --dry-run -v`,
+- New / Lock / Unlock / Remove / Prune are all a dialog + `RunOp`. The Lock and Remove dialogs close as soon as their
+  worktree is no longer in the repository's list (`WtMod.WtGone`, e.g. removed from a terminal or another window), and
+  confirming then runs nothing: git would fail, and Remove would go on to offer "Force Remove". Prune first runs `git.PruneList` (`prune --dry-run -v`,
   reading what would be removed from stderr), and only after confirmation runs `worktree prune -v`.
 
 #### Watching
@@ -489,6 +524,9 @@ row per commit, where you choose pick / reword / squash / fixup / drop / edit, d
 - When it starts, it generates the todo: commits whose message changes (reword, or squashed together) are written as
   `pick` / `fixup` plus a line `exec git commit --amend -F <message file>`, so the whole rebase never opens an editor.
 - The todo is swapped in with `GIT_SEQUENCE_EDITOR=cp <file>` and run via `RunOpEnv`.
+- It won't start while the repository has write commands running or queued (they may move HEAD), and when its turn
+  comes `rebaseCheck` makes sure HEAD hasn't moved since the wizard opened; otherwise the old todo would silently drop
+  the new commits.
 - When it stops on a conflict it hands off to the banner, and `followRebase` follows the progress.
 
 ### Clone
@@ -498,6 +536,9 @@ row per commit, where you choose pick / reword / squash / fixup / drop / edit, d
 - The dialog takes the URL, the parent folder (defaulting to the last one, `St.CloneDir`) and the folder name (`CloneName`
   derives it from the URL), with an "Include submodules" checkbox (`--recurse-submodules`); if the clipboard holds
   something that looks like a git URL (`LooksGitURL`), it is prefilled.
+- Whether the parent folder exists and the destination is free is checked in the background (`cloneProbed`, again every 2 s
+  while the dialog is open), never while drawing; until the first answer the dialog reports no disk errors and Clone stays
+  enabled (`git clone` refuses a non-empty folder anyway).
 - `git clone --progress` runs in the parent folder via `RunStream`; stderr is read in chunks as progress (`CloneProgress`),
   shown on a line at the top of the sidebar's files page.
 - A clone doesn't belong to any repository's queue (the repository doesn't exist yet); it follows the window (`a.Clones`).
@@ -518,6 +559,11 @@ if it has been pushed, otherwise the remote's default branch).
 ### Plain folders
 
 Folders that aren't git repositories (`Repo.Plain`) can be opened too:
+
+- Adding a folder from Add Repository, a worktree's Open in Workspace or a submodule row resolves it (`git rev-parse --show-toplevel`,
+  `resolveRepoDir`) in the background (`AddRepoDirs`) and adds it once the answer is in, so a slow disk or git doesn't
+  stall the window. `AddRepoDir` stays synchronous for folders just created on this machine (a finished clone, a new
+  worktree).
 
 - The file tree is built by walking with `files.Walk` (at most `WalkCap` 50,000 files), and watching uses `watch.StartPlain`.
 - In the Git panel it is a single grayed-out section header reading "Not a Git repository" that can't be expanded; it

@@ -116,10 +116,10 @@ func ParseSheet(src string) *Sheet {
 	src = stripComments(src)
 	i := 0
 	for i < len(src) {
-		// 选择器（或 @ 规则的头）到顶层的 { ; } 为止。
+		// 选择器（或 @ 规则的头）到引号外的 { ; } 为止。括号里也算：选择器的 ( ) [ ] 里不会有这三个，
+		// 少了个 ) 时照样在这里断开，那条认不出、跳过，后面的规则不跟着丢。
 		start := i
 		var quote byte
-		depth := 0
 		for i < len(src) {
 			c := src[i]
 			if quote != 0 {
@@ -133,11 +133,7 @@ func ParseSheet(src string) *Sheet {
 			}
 			if c == '"' || c == '\'' {
 				quote = c
-			} else if c == '(' || c == '[' {
-				depth++
-			} else if (c == ')' || c == ']') && depth > 0 {
-				depth--
-			} else if depth == 0 && (c == '{' || c == ';' || c == '}') {
+			} else if c == '{' || c == ';' || c == '}' {
 				break
 			}
 			i++

@@ -19,7 +19,7 @@ const (
 
 // Checked 是 Measure 要从源码类型检查的包；WithTests 里的连同包内测试一起查。
 var (
-	Checked   = []string{"internal/app", "internal/ui", "internal/docs", "internal/ged", "internal/files", "internal/repo"}
+	Checked   = []string{"internal/app", "internal/ui", "internal/docs", "internal/ged", "internal/files", "internal/repo", "internal/text"}
 	WithTests = map[string]bool{"internal/ui": true}
 )
 
@@ -58,6 +58,7 @@ var Metrics = []Metric{
 	{"docs/payload-files", "app / ui / docs 里碰几种标签各自内容（Doc 的 Replace、Search、Compare、Side、TermText、Rebase 字段或它们的类型）的文件数：只该是开它的模块和画它的界面", payloadFiles},
 	{"app/big-structs", "App、Window、Workspace、Repo 和它们直接挂着的 app / repo 包结构体（模块状态、分组、仓库上的挂件）里字段超过 25 个的个数（ARCH_DEBUG=1 列出）", bigStructs},
 	{"modules/cross-refs", "internal/app 里在模块外面碰模块状态字段（modules.go 的 AppModules）的次数：模块之间经过方法", crossRefs},
+	{"modules/unlisted-state", "声明在模块文件里、挂在 Workspace 上或仓库上的 app 结构体，却不在那个模块 State 列表里的个数：漏登记的状态 modules/cross-refs 看不见（ARCH_DEBUG=1 列出）", unlistedState},
 	{"modules/foreign-calls", "internal/app 里一个模块的代码（门面方法，和它文件里的别的函数）直接调别的模块门面（具体 XMod 类型）的方法：不同的（调用的模块, 被调的模块.方法）对数；该经过消费者接口（ARCH_DEBUG=1 列出）", foreignCalls},
 	{"modules/foreign-handles", "internal/app 里一个模块的代码拿到别的模块的具体门面：x.a.Y() 不在消费者访问器里，或写出别的门面类型名（参数、变量、转换、断言）的次数（ARCH_DEBUG=1 列出）", foreignHandles},
 	{"modules/foreign-state-calls", "internal/app 里一个模块的代码调别的模块文件里声明的类型（模块状态、挂件、它们里面的结构体、交出去的值）的方法或读写它的字段的次数；门面、调用方自己声明的接口、拼装层和别的包里的类型、复合字面量不算（ARCH_DEBUG=1 列出）", foreignStateCalls},
@@ -769,7 +770,8 @@ func mygoEditorUses(p *Program) int {
 func mygoTextTypes(p *Program) int {
 	tp := p.Pkgs["internal/text"]
 	if tp == nil {
-		return 0
+		// 没查 internal/text 就没有别名表可比：返回 0 会让这条永远过（以前就是这样），不如直接挂
+		panic("mygo-editor/text-types：internal/text 不在 Checked 里")
 	}
 	sc := tp.Types.Scope()
 	return usesIn(p, []string{"internal/app", "internal/ui", "internal/docs"}, func(o types.Object) bool {

@@ -112,4 +112,27 @@ func TestMultiLinePreview(t *testing.T) {
 	if strings.ContainsRune(mt.Preview[:mt.PreviewCol+mt.Len], '�') {
 		t.Errorf("切开了字：%q", mt.Preview)
 	}
+
+	// 匹配从行尾空白起（Markdown 两空格换行）：预览不越界，匹配那段的空白留着
+	for _, c := range []struct{ re, text, hit string }{
+		{`\n\n`, "abc \n\nnext", "⏎⏎"},
+		{` \n\s*\n`, "abc  \n\nnext", " ⏎⏎"},
+		{`\s+\n`, "abc \t\r\nnext", "  ⏎"},
+	} {
+		re, _ := Compile(Query{Text: c.re, Regexp: true})
+		ms := re.Find([]byte(c.text))
+		if len(ms) == 0 {
+			t.Errorf("%q 在 %q 里没找到", c.re, c.text)
+			continue
+		}
+		mt := ms[0]
+		if mt.PreviewCol+mt.Len > len(mt.Preview) || !strings.HasPrefix(mt.Preview[mt.PreviewCol:], c.hit) {
+			t.Errorf("%q 在 %q：%+v", c.re, c.text, mt)
+		}
+	}
+	// 一行内匹配行尾空格：匹配那段不被去掉
+	sp, _ := Compile(Query{Text: "c  "})
+	if mt := sp.Find([]byte("abc  \n"))[0]; mt.Preview[mt.PreviewCol:mt.PreviewCol+mt.Len] != "c  " {
+		t.Errorf("行尾空格的匹配：%+v", mt)
+	}
 }

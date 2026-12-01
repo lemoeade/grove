@@ -253,6 +253,16 @@ func TestTreeContextMenus(t *testing.T) {
 		t.Fatalf("树里没有 %s", path)
 		return ""
 	}
+	// 文件：状态马上有，大小和修改时间后台 stat（画的时候不碰磁盘）
+	if s := tip("b.txt"); s != "没有改动" {
+		t.Errorf("b.txt 还没 stat 完的提示 %q", s)
+	}
+	wait("b.txt stat 完", func() bool { return strings.Contains(tip("b.txt"), " B · ") })
+	tip("a.txt")
+	tip("new.txt")
+	wait("a.txt、new.txt stat 完", func() bool {
+		return strings.Contains(tip("a.txt"), " B · ") && strings.Contains(tip("new.txt"), " B · ")
+	})
 	if s := tip("b.txt"); !strings.HasPrefix(s, "2 B · ") || !strings.HasSuffix(s, " · 没有改动") {
 		t.Errorf("b.txt 的提示 %q", s)
 	}

@@ -57,7 +57,8 @@ type TreeState struct {
 	wsExclude   []string              // 工作区文件 settings 的 files.exclude（exclude.go）
 	wsMod       time.Time             // 读 wsExclude 时工作区文件的修改时间
 	cache       treeCache
-	wantSel     *int // 应用自己选的行，界面画完列表后再设一次（见 setTreeSel）
+	dragCache   treeDragCache // 多选时拖的东西（TreeDragOf）
+	wantSel     *int          // 应用自己选的行，界面画完列表后再设一次（见 setTreeSel）
 	revealLater *revealReq
 	follow      follow               // 文件树跟随当前文件（FollowCurrent）
 	dragging    bool                 // 上一帧文件树里有行在拖（界面写，FollowCurrent 读：拖的时候树不跟着动）
@@ -399,8 +400,14 @@ func (tr TreeMod) LoadFiles(r *Repo) {
 			plain = err != nil && r.Ctx().Err() == nil && git.NotRepo(r.Root)
 			if err == nil && showIgnored {
 				ignored, _ = git.LsIgnored(r.Ctx(), r.Root) // 读不到只是不显示
-				ignored = dropNested(ignored, nested)
 			}
+			// 未跟踪的嵌套仓库（不在工作区里的那种）不归这个仓库管：像被忽略的目录那样灰着列，展开时从磁盘读一层
+			for _, d := range l.Nested {
+				if !slices.Contains(ignored, d+"/") {
+					ignored = append(ignored, d+"/")
+				}
+			}
+			ignored = dropNested(ignored, nested)
 		}
 		if plain {
 			// 不往里走的 node_modules、点开头的目录当被忽略的目录列（不管"显示被忽略的文件"）
@@ -505,6 +512,19 @@ func (tr TreeMod) EnsureFiles(r *Repo) {
 	if !FilesOf(r).Loaded && !FilesOf(r).Loading {
 		tr.LoadFiles(r)
 	}
+}
+
+// repoExpanded 是仓库 r 在文件树里展开着。
+func (tr TreeMod) repoExpanded(r *Repo) bool { return TreeOf(r).Expanded }
+
+// expandRepo 在文件树里展开仓库 r；已经展开着就不动，返回假。不读文件列表（要读的调 EnsureFiles）。
+func (tr TreeMod) expandRepo(r *Repo) bool {
+	if TreeOf(r).Expanded {
+		return false
+	}
+	TreeOf(r).Expanded = true
+	tr.a.Ws.Tree.rowsChanged()
+	return true
 }
 
 // ToggleRepo 展开或收起文件树里的一个仓库。

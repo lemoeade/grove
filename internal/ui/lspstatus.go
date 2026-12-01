@@ -109,7 +109,8 @@ type lspStatusLSPActs interface {
 }
 
 // lspStatus 是状态栏的语言服务器那一项（当前标签有开着的语言服务器时；主服务器、附加的几个合成一项）。
-func lspStatus(proc *app.Process, ws *wsView, actApp lspStatusAppActs, actLSP lspStatusLSPActs, c *wui.Context) {
+// 状态栏挤（statusTight）时不写名字，只在转圈或出错时留那个小图标。
+func lspStatus(proc *app.Process, ws *wsView, actApp lspStatusAppActs, actLSP lspStatusLSPActs, c *wui.Context, fit statusFit) {
 	ins := actLSP.LSPStatuses()
 	if len(ins) == 0 {
 		return
@@ -136,6 +137,9 @@ func lspStatus(proc *app.Process, ws *wsView, actApp lspStatusAppActs, actLSP ls
 			dim = false
 		}
 	}
+	if fit == statusTight && !spin && !failed {
+		return
+	}
 	fg := t.TextMuted
 	if dim {
 		fg = t.TextMuted.Alpha(0.7)
@@ -155,7 +159,9 @@ func lspStatus(proc *app.Process, ws *wsView, actApp lspStatusAppActs, actLSP ls
 				wui.Box(c).Size(lspDotD, lspDotD).Radius(lspDotD / 2).Background(t.Warning).Shrink(0)
 			}
 		})
-		wui.Text(c, strings.Join(shown, ", ")).FontSize(10.5).TextColor(fg).SingleLine().Shrink(0)
+		if fit != statusTight {
+			wui.Text(c, strings.Join(shown, ", ")).FontSize(10.5).TextColor(fg).SingleLine().Shrink(0)
+		}
 	})
 	key := strings.Join(names, ",")
 	menuButton(ws, c, x, menuOwner{"status.lsp", key}, func(m menu) { lspMenu(proc, actApp, actLSP, m, names) })

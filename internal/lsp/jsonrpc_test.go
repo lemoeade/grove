@@ -393,21 +393,18 @@ func TestPeerEOF(t *testing.T) {
 	c.Wait()
 }
 
-func TestGarbageThenValid(t *testing.T) {
-	var logs []string
-	var mu sync.Mutex
+// 头前面的杂行（rc 打出来的字、服务器往 stdout 打的日志）跳过，后面的消息照收，连接不断。
+func TestJunkLinesThenValid(t *testing.T) {
 	cr, pw := io.Pipe()
 	pr, cw := io.Pipe()
 	got := make(chan string, 1)
 	c := NewConn(cr, cw, closeAll{cr, cw}, func(m *Incoming) (any, error) {
 		got <- m.Method
 		return nil, nil
-	}, func(s string) { mu.Lock(); logs = append(logs, s); mu.Unlock() })
+	}, nil)
 	defer func() { c.Close(); pr.Close(); pw.Close(); c.Wait() }()
 	go func() {
-		io.WriteString(pw, "Content-Length: nope\r\n\r\n")
-		io.WriteString(pw, frame("{not json"))
-		io.WriteString(pw, frame(`{"jsonrpc":"2.0"}`))
+		io.WriteString(pw, "Welcome to zsh!\r\n[info] indexing...\n")
 		io.WriteString(pw, frame(`{"jsonrpc":"2.0","method":"hello"}`))
 	}()
 	select {
@@ -416,11 +413,56 @@ func TestGarbageThenValid(t *testing.T) {
 			t.Fatalf("got %q", m)
 		}
 	case <-time.After(5 * time.Second):
-		t.Fatal("垃圾之后的消息没收到")
+		t.Fatal("杂行之后的消息没收到")
 	}
-	mu.Lock()
-	defer mu.Unlock()
-	if len(logs) != 3 {
-		t.Fatalf("logs = %q", logs)
+	if c.Err() != nil {
+		t.Fatalf("连接断了：%v", c.Err())
+	}
+}
+
+// 坏帧之后流对不齐了：连接断开，错误既是 ErrClosed 也是 *FrameError，等着的请求一起返回（不是一个个超时）。
+func TestBadFrameFails(t *testing.T) {
+	cases := []struct{ name, in string }{
+		{"长度不是数字", "Content-Length: nope\r\n\r\n" + frame(`{"jsonrpc":"2.0","method":"hello"}`)},
+		{"缺 Content-Length", "Content-Type: x\r\n\r\n"},
+		{"长度对不上", "Content-Length: 5\r\n\r\n" + `{"jsonrpc":"2.0","method":"hello"}`},
+		{"超过上限（不等着读完）", "Content-Length: 99999999999\r\n\r\n{}"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var logs []string
+			var mu sync.Mutex
+			cr, pw := io.Pipe()
+			pr, cw := io.Pipe()
+			c := NewConn(cr, cw, closeAll{cr, cw}, func(m *Incoming) (any, error) { return nil, nil },
+				func(s string) { mu.Lock(); logs = append(logs, s); mu.Unlock() })
+			defer func() { c.Close(); pr.Close(); pw.Close(); c.Wait() }()
+			go io.Copy(io.Discard, pr)
+			errc := make(chan error, 1)
+			go func() { errc <- c.Call(context.Background(), "x", nil, nil) }()
+			go io.WriteString(pw, tc.in)
+			select {
+			case <-c.Done():
+			case <-time.After(5 * time.Second):
+				t.Fatal("坏帧之后连接没断")
+			}
+			var fe *FrameError
+			if err := c.Err(); !errors.Is(err, ErrClosed) || !errors.As(err, &fe) {
+				t.Fatalf("Err = %v", err)
+			}
+			select {
+			case err := <-errc:
+				if !errors.Is(err, ErrClosed) {
+					t.Fatalf("Call = %v", err)
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatal("等着的请求没返回")
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			if len(logs) != 1 || !strings.Contains(logs[0], "坏帧") {
+				t.Fatalf("logs = %q", logs)
+			}
+		})
 	}
 }

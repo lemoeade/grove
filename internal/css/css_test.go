@@ -6,6 +6,9 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/lemoeade/grove/internal/testutil"
 )
 
 // node 是测试用的小 DOM。
@@ -176,10 +179,19 @@ func TestParseTracks(t *testing.T) {
 	if tr[5].Min.U != Auto || tr[5].Max != (Length{40, Percent}) {
 		t.Errorf("fit-content → %v", tr[5])
 	}
-	for _, bad := range []string{"", "repeat(auto-fill, 100px)", "1.5", "minmax(1fr, 2fr)", "calc(1px)"} {
+	for _, bad := range []string{"", "repeat(auto-fill, 100px)", "1.5", "minmax(1fr, 2fr)", "calc(1px)",
+		// 套着的 repeat() 不合法；展开超过 MaxTracks 条的不要（每帧都要建）
+		"repeat(2, repeat(2, 1fr))", "repeat(1000, repeat(1000, 1fr))",
+		"repeat(1000, 1fr 1fr)", "repeat(1000, 1fr) 1fr", "1fr repeat(1000, 1fr)", "repeat(600, 1fr) repeat(600, 1fr)"} {
 		if _, ok := ParseTracks(bad); ok {
 			t.Errorf("ParseTracks(%q) 应该读不出", bad)
 		}
+	}
+	if tr, ok := ParseTracks("repeat(1000, 1fr)"); !ok || len(tr) != MaxTracks {
+		t.Errorf("正好 MaxTracks 条：%d %v", len(tr), ok)
+	}
+	if tr, ok := ParseTracks("repeat(500, 1fr 2fr)"); !ok || len(tr) != MaxTracks {
+		t.Errorf("repeat 里两条：%d %v", len(tr), ok)
 	}
 }
 
@@ -235,6 +247,16 @@ func TestParseSheet(t *testing.T) {
 		t.Error("nil / 零值应该是空表")
 	}
 	nilSheet.Add(sh) // 不 panic
+
+	// 少了个 ) / ]：那条认不出、跳过，后面的规则照用
+	for _, src := range []string{
+		"p:nth-child(2n+1 { color: red } h1 { color: blue }",
+		"a[href { color: red } h1 { color: blue }",
+	} {
+		if got := styleOf(ParseSheet(src), el("h1", ""), "").Get("color"); got != "blue" {
+			t.Errorf("%q 以后的规则丢了：color = %q", src, got)
+		}
+	}
 	a := ParseSheet(".x{color:red}")
 	a.Add(ParseSheet(".x{color:blue}"))
 	x := el("div", "class=x")
@@ -840,5 +862,33 @@ func TestDeepDescendantBudget(t *testing.T) {
 	}
 	if sel.match(leaf) {
 		t.Error("不该中")
+	}
+}
+
+// :not / :is 最多套 maxNest 层：套得再深的不认，而且读得快（M56：一万层的 :not(:not(…)) 原来要扫 O(n²) 遍、递归一万层）。
+func TestSelectorNesting(t *testing.T) {
+	nest := func(n int) string { return "p" + strings.Repeat(":not(", n) + "b" + strings.Repeat(")", n) }
+	p := el("p", "", el("b", ""))
+	sel, ok := parseSelector(nest(maxNest))
+	if !ok {
+		t.Fatalf("套 %d 层该读得出", maxNest)
+	}
+	if got, want := sel.match(p), maxNest%2 == 1; got != want { // 奇数层是 :not(b)，对 <p> 成立
+		t.Errorf("套 %d 层：%v，要 %v", maxNest, got, want)
+	}
+	if _, ok := parseSelector(nest(maxNest + 1)); ok {
+		t.Errorf("套 %d 层该读不出", maxNest+1)
+	}
+	deep := nest(30000) // 约 200 KB
+	start := time.Now()
+	if _, ok := parseSelector(deep); ok {
+		t.Error("套三万层该读不出")
+	}
+	sheet := ParseSheet(deep + "{color:red} p{color:blue}")
+	if d := time.Since(start); d > testutil.Budget(100*time.Millisecond) {
+		t.Errorf("读套三万层的选择器用了 %v", d)
+	}
+	if len(sheet.rules) != 1 {
+		t.Errorf("读不出的规则该丢，后面的留着：%d 条", len(sheet.rules))
 	}
 }

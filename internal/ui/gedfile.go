@@ -105,6 +105,7 @@ func gedFile(win *app.Window, wsp *app.Workspace, actApp gedFileAppActs, actEd a
 	s.Copy = func(txt string) { win.Proc.CopyText(txt) }
 	s.Bindings = win.Proc.Keys().EditorBindings()
 	s.Indent = actRepos.DocIndent(d)
+	s.Tab, _ = actMD.IndentOf(d) // 制表符画几格跟状态栏里的缩进宽度（“Tab 8”）
 	s.Whitespace = win.Shared.Settings.Whitespace
 	s.Guides = true
 	s.Wrap = actMD.WrapOf(d)

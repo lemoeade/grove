@@ -126,6 +126,36 @@ func TestVarChain(t *testing.T) {
 	}
 }
 
+// 每层翻倍的变量（billion laughs）：超过 MaxVarLen 的作废、引用它的跟着作废（有后备的用后备），不会展开成几 GB。
+func TestVarExpansionBomb(t *testing.T) {
+	css := ":root { --a0: 0123456789"
+	for i := 1; i <= 40; i++ {
+		css += "; --a" + itoa(i) + ": var(--a" + itoa(i-1) + ")var(--a" + itoa(i-1) + ")"
+	}
+	css += " } p { content: var(--a40); width: var(--a40, 3px); height: var(--a5) }"
+	sh := ParseSheet(css)
+	p := el("p", "")
+	el("html", "", p)
+	st := styleOf(sh, p, "")
+	if st.Has("--a40") || st.Has("--a20") {
+		t.Error("超长的变量该作废")
+	}
+	if got := st.Get("--a11"); len(got) != 10<<11 {
+		t.Errorf("上限以内的照常：--a11 %d 字节", len(got))
+	}
+	if got := st.Get("width"); got != "3px" {
+		t.Errorf("引用作废的变量该用后备：%q", got)
+	}
+	if got := st.Get("height"); len(got) != 320 {
+		t.Errorf("--a5：%d 字节", len(got))
+	}
+	for k, v := range st.props {
+		if len(v) > MaxVarLen {
+			t.Errorf("%s 有 %d 字节", k, len(v))
+		}
+	}
+}
+
 func itoa(i int) string {
 	if i < 10 {
 		return string(rune('0' + i))
@@ -331,5 +361,26 @@ func TestStyleSetProps(t *testing.T) {
 	s.Set("font-size", "1.5em")
 	if s.FontPx() != 0 {
 		t.Errorf("没换成 px 的字号 FontPx 应为 0：%v", s.FontPx())
+	}
+}
+
+// var() 前面有大小写映射不保长度的字：Ⱥ 小写多一个字节、K（开尔文）少两个。以前拿小写副本的下标切原串，
+// 前者越界 panic、后者换错地方。
+func TestSubstituteNonASCII(t *testing.T) {
+	look := func(name string) (string, bool) { return "red", name == "--a" }
+	for _, c := range []struct {
+		in, want string
+		ok       bool
+	}{
+		{"Ⱥxvar(", "Ⱥxvar(", true},
+		{"Ⱥ var(--a)", "Ⱥ red", true},
+		{"Ⱥ VAR(--a) x", "Ⱥ red x", true},
+		{"K var(--a)", "K red", true},
+		{"KKK var(--a) var(--b, blue)", "KKK red blue", true},
+	} {
+		got, ok := substitute(c.in, look, 0)
+		if got != c.want || ok != c.ok {
+			t.Errorf("substitute(%q) = %q, %v；应是 %q, %v", c.in, got, ok, c.want, c.ok)
+		}
 	}
 }

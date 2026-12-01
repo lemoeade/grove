@@ -33,17 +33,17 @@ var AppModules = []AppModule{
 	{"history", "HistMod", []string{"history.go", "histfilter.go", "histquery.go", "histref.go", "localhist.go", "compare.go", "blame.go", "histcommands.go"},
 		[]string{"HistPanel", "History"}},
 	{"palette", "PaletteMod", []string{"palette.go", "palettesym.go", "palettecommands.go"}, []string{"PaletteState", "olCache"}},
-	{"filetree", "TreeMod", []string{"chosen.go", "dirtip.go", "emptylazy.go", "exclude.go", "filecompare.go", "fileops.go", "fileundo.go", "tree.go", "treeclip.go", "treediff.go", "treedrag.go", "treecommands.go"}, []string{"TreeState"}},
+	{"filetree", "TreeMod", []string{"chosen.go", "dirtip.go", "emptylazy.go", "exclude.go", "filecompare.go", "fileops.go", "fileundo.go", "tree.go", "treeclip.go", "treediff.go", "treedrag.go", "treecommands.go"}, []string{"TreeState", "RepoTree"}},
 	{"gitpanel", "GitMod", []string{"changes.go", "gitchosen.go", "untracked.go", "wtstate.go", "stash.go", "commit.go", "gitcommands.go"}, []string{"GitPanel", "RepoPanel"}},
 	{"editors", "EdMod", []string{"tabs.go", "groups.go", "tabswitch.go", "openeditors.go", "mirror.go", "mdside.go", "peek.go", "autosave.go", "edsession.go"}, []string{"EditorState"}},
 	{"repos", "ReposMod", []string{"repos.go", "watch.go", "ready.go", "wtwatch.go", "docstatus.go"}, nil},
 	{"gitops", "OpsMod", []string{"ops.go", "gitrefs.go", "conflicts.go", "queue.go", "rebase.go", "clone.go", "gitdaily.go", "submodules.go",
-		"askpass.go", "gitwhy.go", "ongoing.go", "hunks.go", "lines.go", "diffedit.go", "diffnav.go"}, nil},
+		"askpass.go", "gitwhy.go", "ongoing.go", "hunks.go", "lines.go", "diffedit.go", "diffnav.go"}, []string{"NetJobs", "repoRebase"}},
 	{"worktrees", "WtMod", []string{"worktrees.go"}, nil},
-	{"workspaces", "SpaceMod", []string{"workspaces.go", "session.go", "openarg.go", "windows.go", "allopen.go", "updates.go"}, nil},
+	{"workspaces", "SpaceMod", []string{"workspaces.go", "session.go", "openarg.go", "windows.go", "allopen.go", "updates.go"}, []string{"QuitState"}},
 	{"settings", "PrefsMod", []string{"settingsfile.go", "settings.go", "keybind.go"}, nil},
 	{"markdown", "MDMod", []string{"markdown.go", "mdimages.go", "render.go", "image.go", "links.go"}, nil},
-	{"window", "WinMod", []string{"dialogs.go", "focus.go", "lists.go", "zen.go", "bottommax.go"}, nil},
+	{"window", "WinMod", []string{"dialogs.go", "focus.go", "lists.go", "zen.go", "bottommax.go"}, []string{"ZenMode"}},
 }
 
 // moduleOfFacade 是门面类型 name 属于哪个模块（nil 为不是门面）。
@@ -108,6 +108,49 @@ func CrossRefs(p *Program) []string {
 }
 
 func crossRefs(p *Program) int { return len(CrossRefs(p)) }
+
+// UnlistedState 是声明在某个模块文件里、直接挂在 Workspace 上（字段）或挂在仓库上（repo.ExtKey[T] 的 T）的
+// app 结构体，却不在那个模块的 State 列表里的（类型名 模块）。漏登记的状态 CrossRefs 看不见：
+// 别的模块碰它的字段也不算数，modules/cross-refs 的 0 就是漏出来的。
+func UnlistedState(p *Program) []string {
+	var cands []*types.Named
+	if ws := named(p, "internal/app", "Workspace"); ws != nil {
+		if st, ok := ws.Underlying().(*types.Struct); ok {
+			for i := range st.NumFields() {
+				if nt, ok := st.Field(i).Type().(*types.Named); ok {
+					cands = append(cands, nt)
+				}
+			}
+		}
+	}
+	cands = append(cands, repoAttachments(p)...)
+	var out []string
+	for _, nt := range cands {
+		obj := nt.Obj()
+		if objPkg(obj) != appPath {
+			continue
+		}
+		if _, ok := nt.Underlying().(*types.Struct); !ok {
+			continue
+		}
+		m := moduleOfFile(filepath.Base(p.Fset.Position(obj.Pos()).Filename))
+		if m != nil && !slices.Contains(m.State, obj.Name()) {
+			out = append(out, obj.Name()+" "+m.Name)
+		}
+	}
+	sort.Strings(out)
+	return slices.Compact(out)
+}
+
+func unlistedState(p *Program) int {
+	out := UnlistedState(p)
+	if os.Getenv("ARCH_DEBUG") != "" {
+		for _, s := range out {
+			fmt.Println("unlisted state:", s)
+		}
+	}
+	return len(out)
+}
 
 // MaxStructFields 是 App 的根和挂在上面的每个结构体最多几个字段（超过就该拆成更小的结构体）。
 const MaxStructFields = 25

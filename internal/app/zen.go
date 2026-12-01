@@ -1,6 +1,10 @@
 package app
 
-import "time"
+import (
+	"time"
+
+	"github.com/lemoeade/grove/internal/workspace"
+)
 
 // 禅模式（view.zen ⌃⌘Z）：三个面板全关，编辑器组在窗口中间（ui/view.go 的 center），标题栏、标签条、状态栏留着。
 // 每个窗口各自的，不持久：进的时候记下三个面板的开关，存 state.json 时写的是记下的（Flush），退出来照原样恢复。
@@ -17,6 +21,17 @@ type ZenMode struct {
 	On  bool
 	was [3]bool   // 进禅模式时侧栏、右栏、底栏的开关
 	esc time.Time // 禅模式里上一下没人接的 Esc
+}
+
+// ZenOn 是在禅模式里。
+func (wi WinMod) ZenOn() bool { return wi.a.Ws.Zen.On }
+
+// zenKept 是要记下的布局：禅模式里记进之前的三个面板（禅模式不持久）。
+func (wi WinMod) zenKept(p workspace.Panels) workspace.Panels {
+	if z := &wi.a.Ws.Zen; z.On {
+		p.Sidebar, p.RightBar, p.BottomBar = z.was[0], z.was[1], z.was[2]
+	}
+	return p
 }
 
 // ToggleZen 进 / 出禅模式。

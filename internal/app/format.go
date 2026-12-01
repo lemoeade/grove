@@ -186,7 +186,7 @@ func (lm LSPMod) shell() string {
 // runFormatter 跑 cmd：text 进 stdin，stdout 是格式化好的文字（\r\n 换成 \n）。失败时 msg 是给人看的一句、
 // detail 是 stderr 全文（记进输出栏）。timeout 是调用方在主线程上读好的 FormatTimeout。
 func runFormatter(ctx context.Context, shell, dir, cmd, text string, timeout time.Duration) (out, msg, detail string) {
-	res := shellrun.Run(ctx, shell, dir, cmd, text, timeout)
+	res := shellrun.Run(ctx, shell, dir, cmd, text, timeout, 2*len(text)+1<<20) // 格式化的结果不该比原文大出一倍多
 	detail = res.Stderr
 	first, _, _ := strings.Cut(detail, "\n")
 	switch {
@@ -203,6 +203,8 @@ func runFormatter(ctx context.Context, shell, dir, cmd, text string, timeout tim
 			first = i18n.Tf("退出码 %d", res.Exit)
 		}
 		return "", i18n.Tf("格式化失败：%s", first), detail
+	case res.Truncated: // 只留了开头：套上去会截掉文件后半
+		return "", i18n.T("格式化失败：命令的输出太大"), detail
 	case res.Stdout == "" && text != "": // 什么都没输出就当没跑成：不能把整个文件清空
 		return "", i18n.T("格式化失败：命令什么都没输出"), detail
 	}
@@ -267,7 +269,7 @@ func (lm LSPMod) saveFormatted(d *docs.Doc, done func(error)) {
 }
 
 // SaveEach 是 ⌥⌘S：所有组里改过的标签一个一个存，开着保存时格式化的一个一个格式化（前一个写完才跑下一个）；
-// 有一个没存上就停。退出确认里的"全部保存"用 SaveAll，不等格式化。
+// 有一个没存上就停；磁盘上被别处改过的先问要不要覆盖，不覆盖也停。退出确认里的"全部保存"用 SaveAll，不等格式化。
 func (lm LSPMod) SaveEach() {
 	todo := slices.Clone(lm.edTabs().AllDocs())
 	var next func(error)
@@ -279,7 +281,9 @@ func (lm LSPMod) SaveEach() {
 			d := todo[0]
 			todo = todo[1:]
 			if d.Modified() && d.Editable() && !FormatOf(d).Running {
-				lm.saveFormatted(d, next)
+				if !lm.edTabs().askOverwrite(d, func() { lm.saveFormatted(d, next) }) { // 不覆盖就停在这里
+					lm.saveFormatted(d, next)
+				}
 				return
 			}
 		}

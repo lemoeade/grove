@@ -9,6 +9,7 @@ import (
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/uikit"
+	"github.com/lemoeade/grove/internal/workspace"
 )
 
 // winState 是 ui 自己的每窗口状态，挂在 a.W.View 上（app 不看）：几个窗口在主线程上轮流画，放在包级变量里会被
@@ -33,6 +34,8 @@ type winState struct {
 	outList wui.ListState
 	// lastBar 是上一帧的 c.TitleBar()（红绿灯占的位置变了记日志用）
 	lastBar wui.TitleBar
+	// room 是这一帧面板拖条最多能拖到多大（root 开头按窗口大小算，fitPanels）
+	room workspace.PanelRoom
 	// ws 是跟着工作区的那部分：换了工作区（a.Ws 变了）重来
 	ws wsView
 }

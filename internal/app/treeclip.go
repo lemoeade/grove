@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"errors"
 	"io/fs"
 	"os"
@@ -9,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/git"
@@ -261,37 +263,69 @@ func HasChanges(r *Repo) bool {
 }
 
 // rowTip 是缓存的一行悬停提示：仓库读完状态的时间、文件树的版本都没变就还能用。
+// 文件的大小、修改时间（stat）在后台取：取好之前先用上次的（第一次就先不写），取好了换掉 text、刷一帧。
 type rowTip struct {
 	at   time.Time
 	ver  int
+	stat string // "大小 · 修改时间"，stat 不到是空
+	busy bool   // 正在后台 stat
 	text string
 }
 
-// RowTip 是文件树里一行悬停时的提示：文件是"大小 · 修改时间 · 状态"（第一次悬停时 stat，仓库刷新之后重算），
+// RowTip 是文件树里一行悬停时的提示：文件是"大小 · 修改时间 · 状态"（第一次悬停时后台 stat，仓库刷新之后重算），
 // 目录是"N 个文件 · 共 X · 最近改动 Y"（文件数按读到的树数，后两段后台算，见 dirTip）；被忽略的说被忽略。
-// 仓库行、说明行、子模块为空（它们有自己的）。
+// 仓库行、说明行、子模块为空（它们有自己的）。画的时候调：不碰磁盘（卷挂死了也不卡界面）。
 func (tr TreeMod) RowTip(row TreeRow) string {
 	if row.Root || row.Note != "" || row.Edit || row.Sub != 0 {
 		return ""
 	}
 	r, k := row.Repo, row.Key()
-	if _, isLink := FilesOf(r).Link(row.Path); row.Dir && !isLink && !row.Ignored {
+	_, isLink := FilesOf(r).Link(row.Path)
+	if row.Dir && !isLink && !row.Ignored {
 		if n := FilesOf(r).Dir(row.Path); n != nil && !n.Ignored {
 			return tr.dirTip(r, row.Path, n) // 自己有缓存：算好了要换掉"正在算…"
 		}
 	}
-	if t, ok := tr.a.Ws.Tree.rowTips[k]; ok && t.at.Equal(r.LoadedAt) && t.ver == FilesOf(r).Version {
-		return t.text
+	old, ok := tr.a.Ws.Tree.rowTips[k]
+	if ok && old.at.Equal(r.LoadedAt) && old.ver == FilesOf(r).Version {
+		return old.text
 	}
 	if tr.a.Ws.Tree.rowTips == nil || len(tr.a.Ws.Tree.rowTips) > 500 {
 		tr.a.Ws.Tree.rowTips = map[FileKey]rowTip{}
 	}
-	text := rowTipText(r, row)
-	tr.a.Ws.Tree.rowTips[k] = rowTip{r.LoadedAt, FilesOf(r).Version, text}
-	return text
+	t := rowTip{at: r.LoadedAt, ver: FilesOf(r).Version, stat: old.stat}
+	t.text = rowTipText(r, row, t.stat)
+	if !row.Dir || isLink { // 目录不写大小（链接到目录的 statTip 给空）
+		t.busy = true
+		abs := filepath.Join(r.Root, filepath.FromSlash(row.Path))
+		// 换了工作区 rowTips 是新的那张表：scope 取消时不填和原来一样
+		core.Go(wsScope(tr.a), func(context.Context) (string, error) {
+			return statTip(abs), nil
+		}, func(stat string, _ error) {
+			cur, ok := tr.a.Ws.Tree.rowTips[k]
+			if !ok || !cur.busy || !cur.at.Equal(t.at) || cur.ver != t.ver {
+				return // 又刷新过：新的那次自己会取
+			}
+			cur.stat, cur.busy = stat, false
+			cur.text = rowTipText(r, row, stat)
+			tr.a.Ws.Tree.rowTips[k] = cur
+		})
+	}
+	tr.a.Ws.Tree.rowTips[k] = t
+	return t.text
 }
 
-func rowTipText(r *Repo, row TreeRow) string {
+// statTip 是文件提示里的"大小 · 修改时间"（跟着链接；stat 不到、是目录为空）。在后台调。
+func statTip(abs string) string {
+	fi, err := os.Stat(abs)
+	if err != nil || fi.IsDir() {
+		return ""
+	}
+	return docs.HumanSize(fi.Size()) + " · " + git.Ago(fi.ModTime())
+}
+
+// rowTipText 拼一行的提示；stat 是 statTip 取到的（还没取到是空）。
+func rowTipText(r *Repo, row TreeRow, stat string) string {
 	l, isLink := FilesOf(r).Link(row.Path)
 	if row.Dir && !isLink {
 		if row.Ignored {
@@ -307,8 +341,8 @@ func rowTipText(r *Repo, row TreeRow) string {
 	if isLink {
 		parts = append(parts, LinkTip(l))
 	}
-	if fi, err := os.Stat(filepath.Join(r.Root, filepath.FromSlash(row.Path))); err == nil && !fi.IsDir() {
-		parts = append(parts, docs.HumanSize(fi.Size()), git.Ago(fi.ModTime()))
+	if stat != "" {
+		parts = append(parts, stat)
 	}
 	switch {
 	case row.Ignored:

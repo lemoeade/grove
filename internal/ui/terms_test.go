@@ -265,6 +265,16 @@ func TestTermCloseConfirm(t *testing.T) {
 	if len(uitest.TermTabs(r)) != 1 || uitest.Term(p) == nil {
 		t.Fatal("取消了还是关了")
 	}
+	// 从列表移除仓库也先问（会结束终端里的命令）
+	a.Repos().RemoveRepo(r)
+	tt.Frame()
+	if a.Win().Confirming() == nil || !tt.HasText("从列表移除 demo？") || !tt.HasText("“sleep”还在运行，关掉终端会结束它。") {
+		t.Fatalf("移除仓库没问：confirm=%+v texts=%q", a.Win().Confirming(), tt.Texts())
+	}
+	mustClick(t, tt, "取消")
+	if len(uitest.Repos(a)) != 1 || uitest.Term(p) == nil {
+		t.Fatal("取消了还是移除了")
+	}
 	// 标签上的 × 也问
 	mustClick(t, tt, "关闭终端标签")
 	if a.Win().Confirming() == nil {

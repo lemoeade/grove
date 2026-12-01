@@ -34,9 +34,13 @@ func missing(stderr string) string {
 	return ""
 }
 
+// MaxStderr 是 Run 最多留的 stderr 字节数，多出的丢掉，末尾记一行"…"。
+const MaxStderr = 1 << 20
+
 // Result 是 Run 跑一条外部命令的结果。
 type Result struct {
 	Stdout, Stderr    string // Stderr 去掉了头尾空白
+	Truncated         bool   // stdout 超过 maxOut，Stdout 只留了开头
 	Exit              int    // 退出码；没跑起来、超时、取消时为 -1
 	Timeout, Canceled bool
 	Missing           string // 命令没装（退出码 127 或 shell 报了没找到）：没找到的那个命令
@@ -44,20 +48,24 @@ type Result struct {
 }
 
 // Run 在 login shell（shell -lc）里、dir 下跑 cmd，stdin 进标准输入，最多等 timeout；格式化和检查共用。
-// 超时、ctx 取消时连同它起的子进程（同一个进程组）一起杀掉。
-func Run(ctx context.Context, shell, dir, cmd, stdin string, timeout time.Duration) Result {
+// 超时、ctx 取消时连同它起的子进程（同一个进程组）一起杀掉。stdout 最多留 maxOut 字节、stderr 最多 MaxStderr，
+// 多出的读掉丢弃（命令照常跑完，退出码照旧），Truncated / "…" 记一下——大仓库的检查一次吐几百 MB 也不全留在内存里。
+func Run(ctx context.Context, shell, dir, cmd, stdin string, timeout time.Duration, maxOut int) Result {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	c := exec.CommandContext(ctx, shell, "-lc", cmd)
 	c.Dir = dir
 	c.Stdin = strings.NewReader(stdin)
-	var stdout, stderr bytes.Buffer
-	c.Stdout, c.Stderr = &stdout, &stderr
+	stdout, stderr := &capped{max: maxOut}, &capped{max: MaxStderr}
+	c.Stdout, c.Stderr = stdout, stderr
 	c.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	c.Cancel = func() error { return syscall.Kill(-c.Process.Pid, syscall.SIGKILL) }
 	c.WaitDelay = time.Second
 	err := c.Run()
-	res := Result{Stdout: stdout.String(), Stderr: strings.TrimSpace(stderr.String()), Exit: -1}
+	res := Result{Stdout: stdout.buf.String(), Stderr: strings.TrimSpace(stderr.buf.String()), Exit: -1, Truncated: stdout.over}
+	if stderr.over {
+		res.Stderr += "\n…"
+	}
 	var exit *exec.ExitError
 	switch {
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):
@@ -75,6 +83,23 @@ func Run(ctx context.Context, shell, dir, cmd, stdin string, timeout time.Durati
 		res.Exit = 0
 	}
 	return res
+}
+
+// capped 收输出，最多 max 字节，多出的丢掉但照样说写成了（不让命令因为管道断了提前退出）。
+// buf 不嵌入：嵌入的 bytes.Buffer 带 ReadFrom，io.Copy 会绕过这里的 Write。
+type capped struct {
+	buf  bytes.Buffer
+	max  int
+	over bool
+}
+
+func (c *capped) Write(p []byte) (int, error) {
+	if room := c.max - c.buf.Len(); len(p) > room {
+		c.over = true
+		c.buf.Write(p[:max(room, 0)])
+		return len(p), nil
+	}
+	return c.buf.Write(p)
 }
 
 // Quote 把 s 写成 shell 的一个参数：只有字母、数字和 _@%+=:,./- 的原样，别的（空格、引号、$、中文……）

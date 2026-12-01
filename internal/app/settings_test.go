@@ -229,3 +229,24 @@ func TestAutoSave(t *testing.T) {
 		t.Fatal("磁盘上被改过的文件不该自动覆盖")
 	}
 }
+
+// 改完一秒内关掉的标签不留在自动保存的表里；预览标签被顶掉时和关掉一样收拾：跟着它的并排预览关掉，不留着指向它。
+func TestClosedTabReleased(t *testing.T) {
+	_, ws := testutil.TempRepo(t)
+	a, wait := newTestApp(t, ws)
+	r := a.Ws.Current()
+
+	a.W.Shared.Settings.AutoSave = "delay"
+	f := a.Ed().OpenFile(r, "a.txt", true)
+	wait("读文件", func() bool { return !f.Loading })
+	f.Buf.Set("改了\n")
+	a.Ed().AutoSaveTick()
+	if _, ok := a.Ws.Editor.autoVer[f]; !ok {
+		t.Fatal("改过的该在计时")
+	}
+	a.Ed().RemoveDoc(f)
+	a.Ed().AutoSaveTick()
+	if _, ok := a.Ws.Editor.autoVer[f]; ok {
+		t.Error("关掉的标签还留在自动保存的表里")
+	}
+}

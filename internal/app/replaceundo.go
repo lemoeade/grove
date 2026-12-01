@@ -167,6 +167,12 @@ func (sm SearchMod) undoReplace(u *replaceUndo) {
 		}
 		abs := filepath.Join(f.root, filepath.FromSlash(f.rel))
 		cur, err := os.ReadFile(abs)
+		if !u.refactor && err == nil {
+			// 替换写的是普通文件：现在成了符号链接（或别的）就是之后换过了，不跟着链接写回去
+			if fi, lerr := os.Lstat(abs); lerr != nil || !fi.Mode().IsRegular() {
+				err = errors.New("not a regular file")
+			}
+		}
 		switch {
 		case err != nil || sha256.Sum256(cur) != f.afterSum:
 			changed++

@@ -1,6 +1,7 @@
 package termd
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -578,4 +579,39 @@ func TestBell(t *testing.T) {
 			t.Errorf("%s：响了 %d 次，要 %d 次", tc.seq, got, tc.want)
 		}
 	}
+}
+
+// 前台程序不读 stdin（raw 模式下的 sleep；cooked 模式 macOS 把装不下的丢掉、不卡）时粘贴一大段：伪终端的输入满了，termd 照样读连接，窗口那头的 Write、Kill
+// 都不等（它们在界面线程上调）；kill 送得到，shell 挂断，会话没了。
+func TestKillWhileInputStuck(t *testing.T) {
+	_, sock := startServer(t, -1)
+	c, err := New(sock, shReq(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := show(t, c)
+	v.typeLine(t, "echo up; stty raw -echo; sleep 30")
+	v.waitText(t, "up")
+	waitFor(t, "sleep 在前台", func() bool { l := mustList(t, sock); return len(l) == 1 && l[0].Busy })
+
+	done := make(chan time.Duration, 1)
+	go func() {
+		start := time.Now()
+		chunk := bytes.Repeat([]byte("x"), 32<<10)
+		for range 64 { // 2 MB：伪终端的输入、两边的套接字缓冲都装不下
+			c.Write(chunk)
+		}
+		c.Kill()
+		done <- time.Since(start)
+	}()
+	select {
+	case d := <-done:
+		if d > time.Second {
+			t.Errorf("粘贴、关掉等了 %v", d)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("写连接卡住了：termd 读连接的循环卡在写伪终端上")
+	}
+	waitFor(t, "会话关掉", func() bool { return len(mustList(t, sock)) == 0 })
+	waitFor(t, "shell 没了", func() bool { return syscall.Kill(c.Hello.Pid, 0) != nil })
 }

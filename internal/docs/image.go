@@ -2,6 +2,7 @@ package docs
 
 import (
 	"bytes"
+	"errors"
 	"image"
 	_ "image/gif" // decodeImage
 	_ "image/jpeg"
@@ -54,6 +55,27 @@ func ZoomStep(cur float32, up bool) float32 {
 type Image struct {
 	Data []byte
 	W, H int
+}
+
+// MaxImagePixels 是解码成位图的图片最多多少像素（宽×高）：位图按每像素 4 字节放，解码时还要再多一份，
+// 5000 万像素约 200 MB。图头写的大小超过它的不解码：一个几 KB 的 PNG 可以写着 20000×20000（1.6 GB）。
+const MaxImagePixels = 50_000_000
+
+// TooManyPixels 是 w×h 的图超过 MaxImagePixels 时给的错（没超过是 nil）。
+func TooManyPixels(w, h int) error {
+	if int64(w)*int64(h) <= MaxImagePixels {
+		return nil
+	}
+	return errors.New(i18n.Tf("%d×%d 像素，超过 %d 百万像素的上限", w, h, MaxImagePixels/1_000_000))
+}
+
+// CheckPixels 在解码 data 之前看图头写的大小（TooManyPixels）；图头认不出的给 nil，留给解码器报错。
+func CheckPixels(data []byte) error {
+	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
+	if err != nil {
+		return nil
+	}
+	return TooManyPixels(cfg.Width, cfg.Height)
 }
 
 // decodeImage 看 data 的图头（PNG、JPEG、GIF、WebP、BMP）。

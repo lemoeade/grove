@@ -14,6 +14,7 @@ import (
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/text"
 	"github.com/lemoeade/grove/internal/uitest"
 )
 
@@ -293,5 +294,96 @@ func TestMarkdownStyledHTML(t *testing.T) {
 	}
 	if dir := os.Getenv("WORKBENCH_SHOT"); dir != "" {
 		writeShot(t, tt, dir, "md-styled-html.png")
+	}
+}
+
+// 行内代码里像路径的很多（> 512）：认没认出的记着，下一帧不清掉重 stat 一遍；源码变了才重新看。
+func TestMarkdownCodeLinkCache(t *testing.T) {
+	root, ws := testutil.TempRepo(t)
+	var b strings.Builder
+	b.WriteString("# 路径\n\n见 `a.txt`。\n\n")
+	for i := range 700 {
+		b.WriteString("`src/f" + itoa(i) + ".go` ")
+		if i%10 == 9 {
+			b.WriteString("\n\n")
+		}
+	}
+	writeDoc(t, root, "paths.md", b.String())
+	a, tt, wait := newUI(t, ws, "")
+	a.Ed().OpenFile(uitest.Repos(a)[0], "paths.md", true)
+	d := a.Ed().CurrentDoc()
+	wait("读好 paths.md", func() bool { return uitest.Buf(d) != nil })
+	a.Exec("view.markdownPreview")
+	wait("预览", func() bool { return tt.HasText("src/f699.go") })
+	v := mdViewOf(d)
+	if n := len(v.env.links); n < 700 {
+		t.Fatalf("记了 %d 条", n)
+	}
+	if dest := v.env.links["a.txt"]; dest == "" {
+		t.Fatal("a.txt 该认成链接")
+	}
+	v.env.links["src/f0.go"] = "记号"
+	tt.Frame()
+	tt.Frame()
+	if v.env.links["src/f0.go"] != "记号" {
+		t.Fatal("下一帧把记着的清掉了")
+	}
+	uitest.Buf(d).Edit(text.Edit{Start: 0, End: 0, Text: "改了\n\n"})
+	tt.Frame()
+	tt.Advance(mdSettle + 50*time.Millisecond)
+	wait("源码变了重新看", func() bool { return tt.HasText("改了") })
+	if v.env.links["src/f0.go"] != "" || len(v.env.links) < 700 {
+		t.Fatalf("源码变了没重新看：%q，%d 条", v.env.links["src/f0.go"], len(v.env.links))
+	}
+}
+
+// 预览里很多链接：画的时候不 stat 链接指向的文件（gmd 每帧每个链接都要提示，每次都 stat 的话在慢的卷上卡主线程），
+// 停在链接上、提示显示时才看：在的显示路径，不在的说找不到。
+func TestMarkdownLinkPreviewLazy(t *testing.T) {
+	root := t.TempDir()
+	writeDoc(t, root, "here.md", "# 在\n")
+	d := docs.NewFile(root, "links.md")
+	var stats atomic.Int32
+	stat := func(p string) (os.FileInfo, error) { stats.Add(1); return os.Stat(p) }
+	dests := []string{"here.md", "gone.md"}
+	for i := range 200 {
+		dests = append(dests, "d/f"+itoa(i)+".md")
+	}
+	tt := wui.NewTester(func(c *wui.Context) {
+		wui.Column(c).Children(func() {
+			for i, dest := range dests {
+				l := wui.Link(c.Key(i), "", "")
+				l.Children(func() { wui.Text(c, "链接"+itoa(i)) })
+				if fill := mdLinkPreview(d, stat, c, dest); fill != nil {
+					wui.TooltipBase(c, l, fill)
+				}
+			}
+		})
+	}, 600, 4000)
+	for range 5 {
+		tt.Frame()
+	}
+	if n := stats.Load(); n != 0 {
+		t.Fatalf("没停在链接上，5 帧 stat 了 %d 次", n)
+	}
+	hover := func(label string) {
+		t.Helper()
+		r, ok := tt.Find(label)
+		if !ok {
+			t.Fatalf("没有 %q", label)
+		}
+		tt.Move(r.X+r.W/2, r.Y+r.H/2)
+		tt.Frame()
+		tt.Advance(time.Second)
+		tt.Frame()
+		tt.Frame()
+	}
+	hover("链接0")
+	if !tt.HasText("here.md") || tt.HasText("找不到这个文件") || stats.Load() == 0 {
+		t.Fatalf("停在 here.md 上：%q，stat %d 次", tt.Texts(), stats.Load())
+	}
+	hover("链接1")
+	if !tt.HasText("gone.md") || !tt.HasText("找不到这个文件") {
+		t.Fatalf("停在 gone.md 上：%q", tt.Texts())
 	}
 }

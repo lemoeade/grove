@@ -1,10 +1,14 @@
 package app
 
 import (
+	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/lemoeade/grove/internal/outline"
 	"github.com/lemoeade/grove/internal/testutil"
 	"github.com/lemoeade/grove/internal/text"
 )
@@ -109,6 +113,59 @@ func TestHoverAt(t *testing.T) {
 	a.W.Shared.Settings.NoHoverDef = true
 	if h := a.LSP().HoverAt(d, at(5, 3)); h != nil {
 		t.Errorf("设置关了还给：%+v", h)
+	}
+}
+
+// 索引很大、声明在一个快 1 MiB 的文件末尾：悬停按名字查、只读声明附近那段、同一版文件不再读盘，
+// 一千次也很快；文件改了重读。
+func TestHoverBigIndex(t *testing.T) {
+	alpha, beta, _, ws := testutil.ThreeRepos(t)
+	alpha.Write("main.go", "package main\n\nfunc main() {\n\tDeep()\n}\n")
+	alpha.Commit("go")
+	var big strings.Builder
+	big.WriteString("package beta\n\n")
+	for i := 0; big.Len() < 900<<10; i++ {
+		fmt.Fprintf(&big, "// 填充 %d：只是注释，没有符号。\n", i)
+	}
+	big.WriteString("\n// Deep 在文件最后。\nfunc Deep() {}\n")
+	beta.Write("big.go", big.String())
+	beta.Commit("go")
+	a, wait := newTestApp(t, ws)
+	t.Cleanup(a.Close)
+	d := a.Ed().OpenFile(a.Ws.Repos[0], "main.go", true)
+	wait("读好", func() bool { return d.Buf != nil && !d.Loading })
+	off := d.Buf.Offset(text.Pos{Line: 3, Col: 2})
+	wait("建索引", func() bool { h := a.LSP().HoverAt(d, off); return h != nil && !a.LSP().defPending() })
+
+	// 再塞进 4000 个文件 × 50 个符号
+	ix := &a.Ws.lsps.syms
+	r := a.Ws.Repos[2]
+	for i := range 4000 {
+		syms := make([]symEntry, 50)
+		for j := range syms {
+			syms[j] = symEntry{Name: fmt.Sprintf("sym%d_%d", i, j), Kind: outline.Func, Line: int32(j)}
+		}
+		abs := filepath.Join(r.Root, fmt.Sprintf("fake/f%d.go", i))
+		ix.files[abs] = &symFile{r: r, rel: fmt.Sprintf("fake/f%d.go", i), syms: syms}
+		ix.count += len(syms)
+	}
+	ix.byName = nil
+
+	start := time.Now()
+	for range 1000 {
+		h := a.LSP().HoverAt(d, off)
+		if h == nil || h.Code != "func Deep()" || h.Doc != "Deep 在文件最后。" || !strings.HasPrefix(h.Loc, "beta/big.go:") {
+			t.Fatalf("Deep：%+v", h)
+		}
+	}
+	if el := time.Since(start); el > testutil.Budget(300*time.Millisecond) { // 按名字查、读盘有缓存是几十毫秒，比一遍整个索引、每次读整个文件要一秒多
+		t.Errorf("悬停 1000 次用了 %v", el)
+	}
+
+	// 文件改了（大小变了）：重读，给新的注释
+	beta.Write("big.go", strings.Replace(big.String(), "// Deep 在文件最后。", "// Deep 改过了，还在最后。", 1))
+	if h := a.LSP().HoverAt(d, off); h == nil || h.Doc != "Deep 改过了，还在最后。" {
+		t.Errorf("改了以后：%+v", h)
 	}
 }
 

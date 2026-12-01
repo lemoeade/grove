@@ -4,9 +4,11 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	wui "github.com/egoist/mygo/ui"
 	"github.com/lemoeade/grove/internal/css"
+	"github.com/lemoeade/grove/internal/testutil"
 )
 
 // parseHTML：不显示的元素（<style>、<script>、<template>……）整个跳过，连里面的字；
@@ -81,6 +83,29 @@ func TestLayoutHTMLPseudo(t *testing.T) {
 	}
 	if txt := q.kids[1]; txt.st != q.st {
 		t.Error("文字节点该用父元素的样式")
+	}
+}
+
+// 片段外面没有 <html> / <body>，作者给 :root、html、body 写的照样传下去（--变量、字色、字体）；
+// 作者没写字色的元素还是主题的字色（rootC 靠它认）。
+func TestLayoutHTMLRootRules(t *testing.T) {
+	st := newState()
+	st.o = &Options{}
+	st.th.FontSize = 16
+	sheet := `:root { --accent: #ff0000 } html { font-family: serif } body { letter-spacing: 2px } .a { color: var(--accent) }`
+	hs := st.layoutHTML(`<span class="a">a</span><span class="b">b</span>`, css.ParseSheet(sheet))
+	a, b := hs.roots[0], hs.roots[1]
+	if got := a.get("color"); got != "#ff0000" {
+		t.Errorf(":root 的 --accent 没传下来：color = %q", got)
+	}
+	if got := b.get("font-family"); got != "serif" {
+		t.Errorf("html 的 font-family 没传下来：%q", got)
+	}
+	if got := b.get("letter-spacing"); got != "2px" {
+		t.Errorf("body 的 letter-spacing 没传下来：%q", got)
+	}
+	if b.get("color") != hs.root.Get("color") {
+		t.Errorf("没写字色的该是主题的：%q，根 %q", b.get("color"), hs.root.Get("color"))
 	}
 }
 
@@ -226,5 +251,26 @@ func TestHTMLListMarkers(t *testing.T) {
 		if strings.ContainsAny(s, "•◦▪") {
 			t.Errorf("list-style:none 还有记号：%q", tt.Texts())
 		}
+	}
+}
+
+// 长列表的记号：每项不从头数前面的兄弟（3000 项每帧四百多万次），号照样对。
+func TestHTMLLongListMarkers(t *testing.T) {
+	var b strings.Builder
+	b.WriteString(`<ol style="list-style-type:decimal">`)
+	for range 3000 {
+		b.WriteString(`<li>x</li>`)
+	}
+	b.WriteString(`</ol>`)
+	tt := show(t, b.String(), nil, testW, 300, false)
+	if !tt.HasText("1.") || !tt.HasText("2.") {
+		t.Fatalf("长列表没有 1. 2.；texts=%q", tt.Texts()[:min(10, len(tt.Texts()))])
+	}
+	start := time.Now()
+	for range 5 {
+		tt.Frame()
+	}
+	if took := time.Since(start); took > testutil.Budget(time.Second) {
+		t.Errorf("3000 项的列表画五帧花了 %v", took)
 	}
 }

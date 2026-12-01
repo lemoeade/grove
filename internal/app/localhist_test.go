@@ -278,6 +278,67 @@ func TestLocalHistoryRestore(t *testing.T) {
 	wait("空闲", idle(r))
 }
 
+// 磁盘上现在的那份太大、记不进本地历史：恢复先红色确认、照实说找不回来，toast 不说"留在本地历史里"；
+// 问的时候还小、点下去之前变大了的不恢复。
+func TestLocalHistoryRestoreBig(t *testing.T) {
+	r0 := testutil.NewRepo(t, "big")
+	r0.Write("b.txt", "v1\n")
+	r0.Commit("初始")
+	a, wait := newTestApp(t, testutil.Workspace(t, r0.Root))
+	r := a.Ws.Current()
+	at := time.Date(2026, 11, 1, 14, 32, 0, 0, time.Local)
+	localClock(a, at)
+	abs := filepath.Join(r0.Root, "b.txt")
+	d := a.Ed().OpenFile(r, "b.txt", true)
+	wait("读文件", func() bool { return !d.Loading })
+	d.Buf.Set("v2\n")
+	a.Ed().WriteDoc(d, true)
+	es := a.Hist().LocalHist().Load(abs).Entries
+	big := strings.Repeat("大文件的一行\n", history.MaxSnapshot/10)
+	os.WriteFile(abs, []byte(big), 0o644)
+	n := len(es)
+
+	a.Hist().RestoreLocal(abs, es[0])
+	q := a.Win().Confirming()
+	if q == nil || !q.Danger || q.Button != "恢复" || !strings.Contains(q.Message, "不会留下来") {
+		t.Fatalf("太大的没先问 / 没照实说：%+v", q)
+	}
+	a.Win().Cancel()
+	if mustRead(t, abs) != big {
+		t.Fatal("取消了还恢复了")
+	}
+	a.Hist().RestoreLocal(abs, es[0])
+	a.Win().Accept()
+	if mustRead(t, abs) != "v1\n" || a.Ws.Toast != "已恢复到 "+LocalStamp(at)+" 的那一份" {
+		t.Fatalf("确认后磁盘 %d 字节，toast %q", len(mustRead(t, abs)), a.Ws.Toast)
+	}
+	if got := len(a.Hist().LocalHist().Load(abs).Entries); got != n {
+		t.Errorf("太大的那份不该记，条目 %d → %d", n, got)
+	}
+
+	// 问的时候还小（有没保存的改动才问），点下去之前变大了：不恢复
+	wait("标签重读", func() bool { return !d.Loading && d.Buf.String() == "v1\n" })
+	d.Buf.Set("没存的\n")
+	a.Hist().RestoreLocal(abs, es[1])
+	if q := a.Win().Confirming(); q == nil || strings.Contains(q.Message, "不会留下来") {
+		t.Fatalf("小文件的确认：%+v", q)
+	}
+	os.WriteFile(abs, []byte(big), 0o644)
+	a.Win().Accept()
+	if mustRead(t, abs) != big || a.Win().Alerting() == nil || !strings.Contains(a.Win().AlertShown().Msg, "变大了") {
+		t.Fatalf("变大了还恢复了：提示 %+v", a.Win().AlertShown())
+	}
+	a.Win().Dismiss(a.Win().Alerting())
+
+	// 恢复删掉的文件，原处又有了一个大的：确认里照实说
+	a.Hist().RestoreDeleted(abs)
+	if q := a.Win().Confirming(); q == nil || q.Button != "覆盖" || !strings.Contains(q.Message, "不会留下来") {
+		t.Fatalf("恢复删掉的文件：%+v", q)
+	}
+	a.Win().Cancel()
+	wait("空闲", idle(r))
+}
+
 // 删掉的文件：>restore 列出来，选了写回原处并打开；原处又有了的先问。
 func TestRestoreDeleted(t *testing.T) {
 	r0 := testutil.NewRepo(t, "del")
@@ -299,23 +360,49 @@ func TestRestoreDeleted(t *testing.T) {
 	k.Buf.Set("还在\n")
 	a.Ed().WriteDoc(k, true)
 
-	if items, hint := a.Hist().deletedItems(""); len(items) != 0 || hint != "本地历史里没有删掉的文件" {
+	// 删掉的文件在后台读：重读一次，等读好了再列
+	deleted := func(q string) ([]PaletteItem, string) {
+		t.Helper()
+		a.Hist().forgetDeleted()
+		if _, hint := a.Hist().deletedItems(q); hint != "正在读本地历史…" {
+			t.Fatalf("第一次就同步读了：%q", hint)
+		}
+		wait("读删掉的文件", func() bool { _, ok := a.Hist().deletedFiles(); return ok })
+		return a.Hist().deletedItems(q)
+	}
+	if items, hint := deleted(""); len(items) != 0 || hint != "本地历史里没有删掉的文件" {
 		t.Fatalf("没删的时候 %v %q", itemTexts(items), hint)
 	}
 	os.RemoveAll(filepath.Join(r0.Root, "sub"))
-	items, _ := a.Hist().deletedItems("gone")
+	items, _ := deleted("gone")
 	if len(items) != 1 || items[0].Kind != ItemDeleted || items[0].path != gone || !strings.HasPrefix(items[0].Detail, "2 条 · ") {
 		t.Fatalf("删掉的 %+v", items)
 	}
-	if items, _ := a.Hist().deletedItems("keep"); len(items) != 0 {
+	if items, _ := deleted("keep"); len(items) != 0 {
 		t.Errorf("还在的也列了：%v", itemTexts(items))
 	}
 
-	a.Palette().OpenPalette(">restore gone")
+	// 面板里敲字：只在打开后读好的那份里找，不每个字都走一遍本地历史（这期间删掉的 keep.txt 不出来）
+	a.Palette().OpenPalette(">restore ")
 	a.Palette().UpdatePalette()
-	if len(a.Ws.Palette.Items) != 1 {
-		t.Fatalf("面板里 %v", itemTexts(a.Ws.Palette.Items))
+	wait("面板读好删掉的文件", func() bool { a.Palette().UpdatePalette(); return len(a.Ws.Palette.Items) == 1 })
+	os.Remove(filepath.Join(r0.Root, "keep.txt"))
+	for _, q := range []string{"k", "ke", "kee", "keep"} {
+		a.Ws.Palette.Text = ">restore " + q
+		a.Palette().UpdatePalette()
+		if slices.ContainsFunc(a.Ws.Palette.Items, func(it PaletteItem) bool { return filepath.Base(it.path) == "keep.txt" }) ||
+			a.Ws.Palette.Note == "正在读本地历史…" {
+			t.Fatalf("敲 %q 时重读了：%v %q", q, itemTexts(a.Ws.Palette.Items), a.Ws.Palette.Note)
+		}
 	}
+	a.Palette().ClosePalette()
+	a.Palette().OpenPalette(">restore keep")
+	wait("重开面板重读", func() bool { a.Palette().UpdatePalette(); return len(a.Ws.Palette.Items) == 1 })
+	os.WriteFile(filepath.Join(r0.Root, "keep.txt"), []byte("还在\n"), 0o644)
+
+	a.Palette().ClosePalette()
+	a.Palette().OpenPalette(">restore gone")
+	wait("面板读好删掉的文件", func() bool { a.Palette().UpdatePalette(); return len(a.Ws.Palette.Items) == 1 })
 	a.Palette().AcceptPalette(a.Ws.Palette.Sel)
 	if got := mustRead(t, gone); got != "新的\n" {
 		t.Fatalf("恢复后 %q", got)

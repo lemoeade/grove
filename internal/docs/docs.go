@@ -1348,9 +1348,11 @@ func SumOf(data []byte) Sum {
 	return Sum{OK: true, Len: len(data), Hash: sha256.Sum256(data)}
 }
 
+// sameText 是缓冲区 b 和 data 内容一样。nil 和空的算一样：新增文件的旧一边、删掉的文件的新一边 git 给 nil，
+// 模型里是空缓冲区，不然这种 diff 每次刷新都重建（全文显示时还被拉回最后一处改动）。
 func sameText(b *text.Buffer, data []byte) bool {
-	if b == nil || data == nil {
-		return b == nil && data == nil
+	if b == nil {
+		return len(data) == 0
 	}
 	s := decodeBase(data)
 	return b.Len() == len(s) && b.String() == s
@@ -1370,9 +1372,10 @@ func (d *Doc) ChangedOnDisk(mtime time.Time, size int64) bool {
 	return !mtime.Equal(d.Mtime) || size != d.Size
 }
 
-// NeedsOverwrite 是保存前磁盘上的文件已经被别处改过（还没在冲突条里选"保留我的"）。
+// NeedsOverwrite 是保存前磁盘上的文件已经被别处改过（还没在冲突条里选"保留我的"）。冲突条亮着也算：
+// 那时 Mtime 还是上次读 / 写时的，选了"保留我的"（KeepMine）才换成磁盘上的。
 func (d *Doc) NeedsOverwrite() bool {
-	if d.Conflict || d.Mtime.IsZero() {
+	if d.Mtime.IsZero() {
 		return false
 	}
 	mt, _, err := Stat(d.Abs)

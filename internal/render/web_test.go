@@ -96,3 +96,35 @@ func TestAssetsPresent(t *testing.T) {
 		}
 	}
 }
+
+// 渲染页有 CSP，并且在脚本之前：默认什么都不许，图片只许 data: / blob:，不许连网（M63：Mermaid 的 @{ img: "https://…" } 会真的去取）。
+func TestPageCSP(t *testing.T) {
+	page, err := fs.ReadFile(assets, "assets/page.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile(`<meta http-equiv="Content-Security-Policy" content="([^"]+)">`).FindSubmatchIndex(page)
+	if m == nil {
+		t.Fatal("page.html 没有 CSP")
+	}
+	if s := bytes.Index(page, []byte("<script")); s >= 0 && s < m[0] {
+		t.Error("CSP 要在第一个 <script> 之前")
+	}
+	dirs := map[string]string{}
+	for _, d := range strings.Split(string(page[m[2]:m[3]]), ";") {
+		if f := strings.Fields(d); len(f) > 0 {
+			dirs[f[0]] = strings.Join(f[1:], " ")
+		}
+	}
+	want := map[string]string{"default-src": "'none'", "img-src": "data: blob:", "connect-src": "'none'"}
+	for k, v := range want {
+		if dirs[k] != v {
+			t.Errorf("%s 是 %q，要 %q", k, dirs[k], v)
+		}
+	}
+	for k, v := range dirs {
+		if strings.Contains(v, "http") || strings.Contains(v, "*") || strings.Contains(v, "unsafe-eval") {
+			t.Errorf("%s 放得太宽：%q", k, v)
+		}
+	}
+}

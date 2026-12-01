@@ -56,6 +56,9 @@ func (d *diffLayer) trailingOpener(line int, s string) (int, bool) {
 	return 0, false
 }
 
+// TabWidth 是上一帧画的时候一个制表符几格（Style.Tab，没设为 4）。
+func (d *viewCore) TabWidth() int { return d.tabSize() }
+
 func (d *viewCore) tabSize() int {
 	if d.style != nil && d.style.Tab > 0 {
 		return d.style.Tab

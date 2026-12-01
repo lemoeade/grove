@@ -25,7 +25,9 @@ modules) see [app.md](app.md).
   through named indexed methods on `workspace.Settings` (`settings_edit.go`: `SetWebHost(i, …)`, `SetProfileName`,
   `SetFormatter(lang, cmd, hasDefault)`, `RemoveLinter`, `AddTermProfile`, `SetProfileEnv`, …). Text fields, which need a
   `*string` to bind to, bind to per-form drafts (`settingsForm.draft(key, v)`), reloaded from the getter each frame and
-  saved through the setter on change. The Settings window's own drawing state (search-hit flag, row padding, the control
+  saved through the setter on change. The terminal profiles' args and environment boxes keep their own text (splitting and
+  re-joining while typing would eat spaces and quotes) together with the stored value it stands for (`profileEdit`), and
+  re-read the stored value only when it no longer matches, as after Edit JSON… or Import Settings. The Settings window's own drawing state (search-hit flag, row padding, the control
   a row labels, drafts, the language server page's expanded rows and half-filled forms) is a `settingsForm` that
   `SettingsView` creates each time the window opens and hangs on `Process.SettingsViewSlot()`; its helpers (`field`,
   `toggle`, `choice`, `number`, `textSetting`, …) are methods on it.

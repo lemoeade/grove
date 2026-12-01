@@ -95,7 +95,11 @@ func (rm ReposMod) RefreshRepo(r *Repo, why string) {
 	tf := rm.treeFiles()
 	oldStamp := r.TaskStamp()
 	t0 := time.Now()
+	limit := rm.a.W.Proc.RepoReadTimeout
 	core.Go(repoScope(rm.a, r), func(context.Context) (repoRead, error) {
+		// 读 git 的几条命令有时限（见 RepoReadTimeout）；仓库移除、切工作区照样跟着 r.Ctx() 取消
+		ctx, cancel := context.WithTimeout(r.Ctx(), limit)
+		defer cancel()
 		done := make(chan struct{})
 		if inc != nil { // 和下面读状态一起跑，读完由 done 交回来，不单独回主线程
 			core.Spawn(func() { tf.runTreeDiff(r.Ctx(), inc, r.Root); close(done) })
@@ -107,8 +111,11 @@ func (rm ReposMod) RefreshRepo(r *Repo, why string) {
 		var st git.Status
 		var err error
 		if !plain {
-			st, err = git.ReadStatus(r.Ctx(), r.Root)
-			if err != nil && r.Ctx().Err() == nil && git.NotRepo(r.Root) {
+			st, err = git.ReadStatus(ctx, r.Root)
+			switch {
+			case err != nil && r.Ctx().Err() == nil && ctx.Err() != nil:
+				err = errors.New(i18n.Tn("读仓库状态超过 %d 秒没读完，停下了（git 卡住了？）", int((limit+time.Second-1)/time.Second)))
+			case err != nil && r.Ctx().Err() == nil && git.NotRepo(r.Root):
 				plain, err = true, nil
 			}
 		}
@@ -123,11 +130,11 @@ func (rm ReposMod) RefreshRepo(r *Repo, why string) {
 		var x git.Extra
 		var wts wtList
 		if err == nil && !plain {
-			bs, _ = git.Branches(r.Ctx(), r.Root)
-			tags, _ = git.ReadTags(r.Ctx(), r.Root)
+			bs, _ = git.Branches(ctx, r.Root)
+			tags, _ = git.ReadTags(ctx, r.Root)
 			if extra {
-				x, _ = git.ReadExtra(r.Ctx(), r.Root)
-				wts = readWorktrees(r.Ctx(), r.Root, x) // 没有 .git/worktrees 的仓库不跑命令
+				x, _ = git.ReadExtra(ctx, r.Root)
+				wts = readWorktrees(ctx, r.Root, x) // 没有 .git/worktrees 的仓库不跑命令
 			}
 		}
 		stamp := tasks.Stamp(r.Root) // 任务：那几个文件变了才重扫

@@ -259,6 +259,10 @@ func (m *PopMenu) OpenByKey(owner any, build func(MenuSink), x, y, winW, winH fl
 	m.levels[0].Hot = next(m.levels[0].Items, -1, 1)
 }
 
+// HeldBy 是菜单开着、是对着 owner 按住右键开的、还没松开（按住拖到项上松开选它）：开菜单的元素每帧换一份收事件的
+// 函数，按着的这次记在菜单上，不记在函数里。
+func (m *PopMenu) HeldBy(owner any) bool { return m != nil && m.open && m.held && m.Owner == owner }
+
 // IsOpen 报菜单开着。
 func (m *PopMenu) IsOpen() bool { return m != nil && m.open }
 

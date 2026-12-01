@@ -122,7 +122,7 @@ func (b *webBackend) Render(ctx context.Context, q Request, maxPixels int) (Outp
 	if err != nil {
 		var ee *mygo.EvalError
 		if errors.As(err, &ee) {
-			return Output{}, &SourceError{Msg: strings.TrimPrefix(ee.Message, "Error: ")} // WebKit 给的带 Error: 前缀
+			return Output{}, evalError(ee.Message)
 		}
 		return Output{}, err
 	}
@@ -138,6 +138,19 @@ func (b *webBackend) Render(ctx context.Context, q Request, maxPixels int) (Outp
 		return Output{}, fmt.Errorf("bad picture from the render page: %v", err)
 	}
 	return out, nil
+}
+
+// evalError 把页面脚本抛的错分开（前缀见 page.html）：grove:page: 是页面坏了（普通错误，后端关掉重建），
+// grove:retry: 是这一张没画成、过一会儿再试，别的是源码的错。
+func evalError(msg string) error {
+	msg = strings.TrimPrefix(msg, "Error: ") // WebKit 给的带 Error: 前缀
+	if m, ok := strings.CutPrefix(msg, "grove:page:"); ok {
+		return errors.New(m)
+	}
+	if m, ok := strings.CutPrefix(msg, "grove:retry:"); ok {
+		return &SourceError{Msg: m, Retry: true}
+	}
+	return &SourceError{Msg: msg}
 }
 
 func (b *webBackend) Close() {

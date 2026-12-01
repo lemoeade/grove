@@ -55,6 +55,9 @@ var errFolders = errors.New("工作区文件里的 folders 不是认得的写法
 // reorderFolders 是 Reorder 对文件内容 data 做的（base 是相对路径的起点）：返回换好的内容，不用换是 nil。
 func reorderFolders(data []byte, base string, roots []string) ([]byte, error) {
 	s := scanner{data: data}
+	if bytes.HasPrefix(data, utf8BOM) { // BOM 跳过去、原样留着（只换 folders 里的几段）
+		s.i = len(utf8BOM)
+	}
 	s.space()
 	if !s.eat('{') {
 		return nil, errFolders
@@ -114,7 +117,8 @@ func reorderFolders(data []byte, base string, roots []string) ([]byte, error) {
 			Path string `json:"path"`
 		}
 		text := data[it.from:it.to]
-		if (json.Unmarshal(text, &f) != nil && json.Unmarshal(stripLineComments(text), &f) != nil) || f.Path == "" {
+		// 项里的注释（// 行尾、/* */）和末尾逗号都去掉再认：Load 也是这么读的，认不出就会被漏掉、留在原地
+		if json.Unmarshal(StripJSONC(text), &f) != nil || f.Path == "" {
 			continue
 		}
 		p := f.Path
@@ -126,6 +130,9 @@ func reorderFolders(data []byte, base string, roots []string) ([]byte, error) {
 			items[i].slot = k
 			slots = append(slots, i)
 		}
+	}
+	if len(slots) != len(roots) { // 要排的有一项在文件里认不出：换了也不是拖成的顺序，不写
+		return nil, errFolders
 	}
 	// 这些位置按 roots 的先后放上它们的原文
 	order := slices.Clone(slots)

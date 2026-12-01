@@ -116,12 +116,12 @@ func TestKeybindingsApply(t *testing.T) {
 	}
 
 	errs := keymap().apply([]Keybinding{
-		{"palette.commands", "cmd+k"},
-		{"nope.command", "cmd+1"},
-		{"git.push", "hyper+x"},
-		{"file.quickOpen", ""},
-		{"git.push", "cmd+shift+f9"},
-		{"git.fetch", "cmd+shift+f9"},
+		{Command: "palette.commands", Key: "cmd+k"},
+		{Command: "nope.command", Key: "cmd+1"},
+		{Command: "git.push", Key: "hyper+x"},
+		{Command: "file.quickOpen", Key: ""},
+		{Command: "git.push", Key: "cmd+shift+f9"},
+		{Command: "git.fetch", Key: "cmd+shift+f9"},
 	})
 	if len(errs) != 2 || !strings.Contains(errs[0], "nope.command") || !strings.Contains(errs[1], "hyper+x") {
 		t.Errorf("看不懂的条目：%q", errs)
@@ -156,13 +156,13 @@ func TestKeybindingsApply(t *testing.T) {
 	}
 
 	// 全局的键和文件树的 ⌘C 不在一个域
-	keymap().apply([]Keybinding{{"git.push", "cmd+c"}})
+	keymap().apply([]Keybinding{{Command: "git.push", Key: "cmd+c"}})
 	if treeCopy.Key != ui.KeyC || treeCopy.Shadowed != "" {
 		t.Errorf("文件树的 ⌘C 不该被全局的顶掉：%v %q", treeCopy.Key, treeCopy.Shadowed)
 	}
 
 	// 同一条命令写了几次，靠后的算
-	keymap().apply([]Keybinding{{"git.push", "cmd+shift+f7"}, {"git.push", "cmd+shift+f8"}})
+	keymap().apply([]Keybinding{{Command: "git.push", Key: "cmd+shift+f7"}, {Command: "git.push", Key: "cmd+shift+f8"}})
 	if push.Key != ui.KeyF8 {
 		t.Errorf("同一条命令靠后的算：%v", push.Key)
 	}
@@ -293,6 +293,50 @@ func TestKeybindingsFile(t *testing.T) {
 	}
 }
 
+// 数组里一条类型不对（"key": 1）：只是那一条看不懂，别的照用；改别的键时它原样留着，重置全部照样能清掉。
+func TestKeybindingsBadEntry(t *testing.T) {
+	resetKeys(t)
+	a, _ := newTestApp(t, t.TempDir())
+	p := a.Prefs().KeybindingsPath()
+	read := func() string {
+		t.Helper()
+		b, err := os.ReadFile(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	pal, push := mustFind(t, "palette.commands"), mustFind(t, "git.push")
+	if err := os.WriteFile(p, []byte("// 注释\n[\n  {\"command\": \"git.push\", \"key\": 1},\n  {\"command\": \"palette.commands\", \"key\": \"cmd+shift+f6\"},\n]\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	a.Prefs().LoadKeybindings()
+	if keymap().broken || pal.Key != ui.KeyF6 || len(keymap().Errors()) != 1 || !keymap().Customized() {
+		t.Fatalf("一条坏的不该拖累整个文件：broken=%v palette=%v %q", keymap().broken, pal.Key, keymap().Errors())
+	}
+	if e := keymap().Errors()[0]; !strings.Contains(e, "1") || !strings.Contains(e, `"key":1`) {
+		t.Errorf("提示该说是哪一条、原文：%q", e)
+	}
+
+	a.Prefs().SetKeybinding(push, ui.Super|ui.Shift, ui.KeyF5)
+	want := "[\n  {\"command\":\"git.push\",\"key\":1},\n  {\"command\": \"palette.commands\", \"key\": \"cmd+shift+f6\"},\n  {\"command\": \"git.push\", \"key\": \"cmd+shift+f5\"}\n]\n"
+	if got := read(); got != want {
+		t.Errorf("写回的文件：\n%s\n应是：\n%s", got, want)
+	}
+	if push.Key != ui.KeyF5 || len(keymap().Errors()) != 1 {
+		t.Errorf("push %v，看不懂的 %q", push.Key, keymap().Errors())
+	}
+
+	a.Prefs().ResetAllKeybindings()
+	if a.Win().Confirming() == nil {
+		t.Fatal("重置全部该先问")
+	}
+	a.Win().Accept()
+	if got := read(); got != "[]\n" || keymap().Customized() || len(keymap().Errors()) != 0 || pal.Key != ui.KeyP {
+		t.Errorf("重置全部以后：%q", got)
+	}
+}
+
 // 编辑器自带的命令：改了键，新键交给编辑器、mygo 的旧默认键拿走；窗口上的命令占了编辑器的默认键，
 // 编辑器让出来、那条编辑器命令没有键；Diff 的 J / K 跟着 diff.nextHunk / prevHunk。
 func TestEditorBindingsOverride(t *testing.T) {
@@ -342,7 +386,7 @@ func TestEditorBindingsOverride(t *testing.T) {
 	}
 
 	// 跳改动换成 N / P
-	keymap().apply([]Keybinding{{"diff.nextHunk", "n"}, {"diff.prevHunk", "p"}})
+	keymap().apply([]Keybinding{{Command: "diff.nextHunk", Key: "n"}, {Command: "diff.prevHunk", Key: "p"}})
 	ds = keymap().DiffBindings()
 	if len(ds) < 2 || ds[0] != (text.Binding{Key: ui.KeyN, Command: text.NextHunk}) || ds[1] != (text.Binding{Key: ui.KeyP, Command: text.PreviousHunk}) {
 		t.Errorf("Diff 跳改动换成 N / P：%v", ds)
@@ -414,7 +458,7 @@ func TestMenuFollowsKeys(t *testing.T) {
 		t.Fatalf("默认：%q %q", accel("palette.commands"), accel("git.command"))
 	}
 	sig := a.menuSignature()
-	keymap().apply([]Keybinding{{"palette.commands", "cmd+k"}})
+	keymap().apply([]Keybinding{{Command: "palette.commands", Key: "cmd+k"}})
 	if accel("palette.commands") != "Cmd+K" || accel("git.command") != "" {
 		t.Errorf("改了以后：%q %q", accel("palette.commands"), accel("git.command"))
 	}

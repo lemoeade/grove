@@ -386,9 +386,9 @@ func history(win *app.Window, wsp *app.Workspace, actApp historyAppActs, actEd a
 	}
 	wsOf(win, wsp).histList.Header = func(i int) bool { return rows[i].CI == app.DayRow }
 	wsOf(win, wsp).histList.Selected = actApp.ListSel(app.ListHistory, r)
-	titleHover := false // 鼠标在比较段的标题上：回车 / 双击带来的 Submitted 不再切（点它时已经切过了）
-	toggle := -1        // 这一帧点了哪个提交的标题（ci）：列表建完再展开 / 收起，别在建行时改行数
-	dbl := false        // 这一帧双击了提交的标题：第一下已经切过，双击带来的 Submitted 不再切
+	cmpDbl := false // 比较段的标题这一帧是双击的第二下：双击带来的 Submitted 不再切（第一下已经切过了）；回车不管指针在哪都切
+	toggle := -1    // 这一帧点了哪个提交的标题（ci）：列表建完再展开 / 收起，别在建行时改行数
+	dbl := false    // 这一帧双击了提交的标题：第一下已经切过，双击带来的 Submitted 不再切
 	listReq(actWin.TakeListReq, c, app.ListHistory, &wsOf(win, wsp).histList, false)
 	l := newListLook(win.Settings(), c, 0)
 	var list wui.Element
@@ -398,7 +398,7 @@ func history(win *app.Window, wsp *app.Workspace, actApp historyAppActs, actEd a
 				switch hr := rows[row.Index]; {
 				case hr.CI == app.CompareRow:
 					l.row(row.Context, row.Selected(), row.ListFocused(), func() {
-						titleHover = compareRow(win, wsp, actApp, actEd, actGit, actHist, actOps, row, r, cp, hr) || titleHover
+						cmpDbl = compareRow(win, wsp, actApp, actEd, actGit, actHist, actOps, row, r, cp, hr) == rowDouble || cmpDbl
 					})
 				case hr.CI == app.LocalRow:
 					l.row(row.Context, row.Selected(), row.ListFocused(), func() { localHistRow(win.Settings(), wsOf(win, wsp), actHist, row, r, rows, row.Index) })
@@ -429,7 +429,7 @@ func history(win *app.Window, wsp *app.Workspace, actApp historyAppActs, actEd a
 		if rows := app.HistRows(r); h.Sel >= 0 && h.Sel < len(rows) {
 			switch hr := rows[h.Sel]; {
 			case hr.CI == app.CompareRow && hr.File < 0:
-				if !titleHover {
+				if !cmpDbl {
 					actHist.ToggleCompare(r)
 				}
 			case hr.CI == app.CompareRow:
@@ -1348,8 +1348,9 @@ type compareRowAppActs interface {
 }
 
 // compareRow 是比较段的一行：标题（箭头、点它展开 / 收起，右键能清掉）或两个提交之间改了的一个文件。
-// 有提交图时左边留一格同宽的空白，只让"未提交的改动"连到 HEAD 的虚线穿过去。返回鼠标在标题上。
-func compareRow(win *app.Window, wsp *app.Workspace, actApp compareRowAppActs, actEd app.EdMod, actGit app.GitMod, actHist app.HistMod, actOps app.OpsMod, row wui.ListRow, r *app.Repo, cp *app.Compare, hr app.HistRow) bool {
+// 有提交图时左边留一格同宽的空白，只让"未提交的改动"连到 HEAD 的虚线穿过去。返回标题这一帧的点击（titleClick：
+// 单击切，双击的第二下不再切）。
+func compareRow(win *app.Window, wsp *app.Workspace, actApp compareRowAppActs, actEd app.EdMod, actGit app.GitMod, actHist app.HistMod, actOps app.OpsMod, row wui.ListRow, r *app.Repo, cp *app.Compare, hr app.HistRow) rowClickKind {
 	c := row.Context
 	t := c.Theme()
 	sel := onAccent(win.Settings(), row.Selected())
@@ -1380,7 +1381,7 @@ func compareRow(win *app.Window, wsp *app.Workspace, actApp compareRowAppActs, a
 			actEd.OpenDiff(r, ch, true)
 		}
 		line(el, [4]float32{3, 8, 3, 28}, func() { histFileLabel(win.Settings(), c, ch, sel, muted) })
-		return false
+		return rowNone
 	}
 	toggle := func() { actHist.ToggleCompare(r) }
 	el := wui.Row(c).Tooltip(compareTip(cp))
@@ -1399,7 +1400,8 @@ func compareRow(win *app.Window, wsp *app.Workspace, actApp compareRowAppActs, a
 			actHist.ClearCompare(r)
 		}
 	})
-	if el.Clicked() {
+	click := titleClick(el)
+	if click == rowClick {
 		toggle()
 	}
 	line(el, [4]float32{6, 8, 6, 8}, func() {
@@ -1407,7 +1409,7 @@ func compareRow(win *app.Window, wsp *app.Workspace, actApp compareRowAppActs, a
 		wui.Icon(c, iconDiff).FontSize(iconRow).TextColor(mark)
 		wui.Text(c, compareTitle(cp)).FontSize(bodyFont).FontWeight(500).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
 	})
-	return el.Hovered()
+	return click
 }
 
 // groupLabel 是日期段头的字（app.Bucket 的段）："今天""昨天""本周""上周""本月"，再早的"10 月"，不是今年的"2025 年 10 月"。

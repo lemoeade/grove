@@ -13,7 +13,7 @@
 // definition 在已知文本（打开着的，和 Index 给的）里找 "func <词>"；hover 回 "func <词>" 的代码块。
 // 第 3 期的改名、代码操作、格式化、执行命令见 write.go。
 // 模式（Mode）：ok、slow（initialize 之外的每个请求晚 Delay 才回，包括 shutdown）、crash（收到 initialized 就退出）、
-// garbage（只往 stdout 写垃圾、从不回复）、nofolders（不声明 workspace folder 能力）、
+// garbage（只往 stdout 写杂行、从不回复；杂行不算坏帧，连接不断，等 initialize 超时）、nofolders（不声明 workspace folder 能力）、
 // earlyexit（第 4 期：往 stderr 写 Config.ExitLine 后以退出码 1 退出，不回 initialize，像命令写错、rustup 的代理没装组件）。
 package lsptest
 
@@ -110,6 +110,11 @@ type Config struct {
 	// SpreadCommand 为 true 时执行 CmdApplyEdit 把所有知道的文本（打开着的和 Index 过的）里的那个词都改成大写
 	// （像 rename，打开着的带版本），不只是参数位置上的那一处：测多个文件的 applyEdit 走预览。
 	SpreadCommand bool
+	// PlainCommandEdit 为 true 时 CmdApplyEdit 发的是不带版本的 changes（像有的服务器），不是 documentChanges。
+	PlainCommandEdit bool
+	// CommandGate 不为 nil 时 CmdApplyEdit 算好编辑后先往里送一个（测试收到就知道编辑是按那时的文本算的），
+	// 再等测试往里送一个才发 applyEdit：测服务器算完编辑、发出来之前用户又打了字。
+	CommandGate chan struct{}
 
 	// 第 4 期
 	// ExitLine 是 earlyexit 模式往 stderr 写的内容（可以多行）；空是 DefaultExitLine。
@@ -135,6 +140,7 @@ type Server struct {
 	exitCode int
 	log      io.Writer
 	conn     *lsp.Conn
+	out      io.Writer // stdout：Raw 直接往里写
 	quit     chan struct{}
 	exitFn   func(code int)
 
@@ -275,6 +281,16 @@ func (s *Server) Publish(uri lsp.DocumentURI, version *int32, diags []lsp.Diagno
 	}
 }
 
+// Raw 绕过分帧直接往 stdout 写字节（测坏帧、日志行）；还没连上时不写。
+func (s *Server) Raw(b string) {
+	s.mu.Lock()
+	w := s.out
+	s.mu.Unlock()
+	if w != nil {
+		io.WriteString(w, b)
+	}
+}
+
 // Crash 让它立刻以退出码 2 退出（模拟崩溃）。
 func (s *Server) Crash() { s.exitFn(2) }
 
@@ -329,13 +345,13 @@ func (s *Server) serve(r io.Reader, w io.Writer, closer io.Closer, stderr io.Wri
 		fmt.Fprintf(stderr, "fake-lsp: start mode=%s\n", s.cfg.Mode)
 	}
 	if s.cfg.Mode == Garbage {
-		fmt.Fprint(w, "hello from .zshrc\r\nContent-Length: nope\r\n\r\n{not json")
+		fmt.Fprint(w, "hello from .zshrc\r\nlast login: today\r\n")
 		io.Copy(io.Discard, r) // 从不回复
 		return
 	}
 	c := lsp.NewConn(r, w, closer, s.handle, nil)
 	s.mu.Lock()
-	s.conn = c
+	s.conn, s.out = c, w
 	s.mu.Unlock()
 	<-c.Done()
 }

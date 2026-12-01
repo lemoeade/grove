@@ -134,6 +134,46 @@ func TestLoginEnvConcurrent(t *testing.T) {
 	}
 }
 
+// 登录 shell 正在跑（rc 慢）时点"重启"：Reset 不等 shell（它在界面线程上调）；跑着的那次的结果不进缓存，
+// 之后的 Get 另跑一次；等着的 Get 被取消了就不等。
+func TestLoginEnvResetWhileRunning(t *testing.T) {
+	release := make(chan struct{})
+	var mu sync.Mutex
+	calls := 0
+	e := &LoginEnv{Run: func(ctx context.Context, name string, args ...string) ([]byte, error) {
+		mu.Lock()
+		calls++
+		n := calls
+		mu.Unlock()
+		if n == 1 {
+			<-release
+			return []byte(envMarker + "PATH=/old\x00"), nil
+		}
+		return []byte(envMarker + "PATH=/new\x00"), nil
+	}}
+	got := make(chan []string, 1)
+	go func() { env, _ := e.Get(context.Background()); got <- env }()
+	waitUntil(t, "shell 跑起来", 5*time.Second, func() bool { mu.Lock(); defer mu.Unlock(); return calls == 1 })
+
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	if _, err := e.Get(ctx); !errors.Is(err, context.DeadlineExceeded) { // 等着的被取消：不等了
+		t.Errorf("等的 Get 取消后：%v", err)
+	}
+	cancel()
+	start := time.Now()
+	e.Reset()
+	if d := time.Since(start); d > 50*time.Millisecond {
+		t.Fatalf("Reset 等 shell 等了 %v", d)
+	}
+	close(release)
+	if env := <-got; !slices.Equal(env, []string{"PATH=/old"}) {
+		t.Fatalf("跑着的那次：%v", env)
+	}
+	if env, err := e.Get(context.Background()); err != nil || !slices.Equal(env, []string{"PATH=/new"}) || calls != 2 {
+		t.Fatalf("Reset 之后：%v %v，跑了 %d 次", env, err, calls)
+	}
+}
+
 func TestEnvHelpers(t *testing.T) {
 	env := []string{"A=1", "PATH=/a", "B=x=y", "A=2"}
 	if Getenv(env, "A") != "2" || Getenv(env, "B") != "x=y" || Getenv(env, "C") != "" {
@@ -247,5 +287,24 @@ func TestRing(t *testing.T) {
 	r2.Write([]byte(strings.Repeat("b", RingSize*2) + "end"))
 	if got := r2.Tail(3); got != "end" {
 		t.Fatalf("got %q", got)
+	}
+}
+
+// 设置里换了 Shell：缓存没过期也丢掉，下次按新 shell 取；换成一样的不重跑。
+func TestLoginEnvSetShell(t *testing.T) {
+	var shells []string
+	e := &LoginEnv{Shell: "/bin/fakesh", Run: func(ctx context.Context, name string, args ...string) ([]byte, error) {
+		shells = append(shells, name)
+		return []byte(envMarker + "PATH=/x\x00"), nil
+	}}
+	ctx := context.Background()
+	e.Get(ctx)
+	e.SetShell("/bin/fakesh")
+	e.Get(ctx)
+	e.SetShell("/opt/fish")
+	e.Get(ctx)
+	e.Get(ctx)
+	if !slices.Equal(shells, []string{"/bin/fakesh", "/opt/fish"}) {
+		t.Fatalf("跑过的 shell：%q", shells)
 	}
 }

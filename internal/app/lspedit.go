@@ -41,22 +41,42 @@ var errNoEdit = errors.New("no edit")
 type refactorFile struct {
 	root, rel string
 	repo      *Repo
-	abs       string // 写盘用的路径（仓库根 + rel）
-	real      string // 解开符号链接的路径：认重复的
-	n         int    // 改几处
-	old, nw   string // 改之前、之后的文字（预览的 diff；磁盘文件是解码后的、换行原样）
+	abs       string     // 写盘用的路径（仓库根 + rel）
+	real      string     // 解开符号链接的路径：认重复的
+	n         int        // 改几处
+	es        []lsp.Edit // 改动（偏移是改之前的文字里的）；改之后的文字、要写盘的字节用到时现算（texts、output）
 
 	// 开着的缓冲区
 	d     *docs.Doc
 	buf   *text.Buffer
 	ver   uint64
 	edits []text.Edit
+	old   string // 核对时缓冲区的文字（预览之后缓冲区再改也按这一版画 diff）
 
-	// 没开着的文件
+	// 没开着的文件：只留磁盘上原来的字节，解码后的文字、改之后的文字、编好的字节都现算——
+	// 跨几百个文件的改名每个文件不再各存四份（refactorBudget 管住 raw 的合计）
 	raw  []byte // 磁盘上原来的字节
 	sum  [sha256.Size]byte
 	mode os.FileMode
-	out  []byte // 要写进去的字节（按原来的编码编好）
+	denc textenc.Encoding // 原来的编码（UTF-8，带不带 BOM）
+}
+
+// refactorBudget 是一次编辑里没开着的文件合计最多多少字节（每个文件另有 lspMaxBytes）；测试用 lspEdit.budget 改小。
+const refactorBudget = 64 << 20
+
+// texts 是预览 diff 的两边：改之前、之后的文字（磁盘文件是解码后的、换行原样）。
+func (f *refactorFile) texts() (old, nw string) {
+	old = f.old
+	if f.buf == nil {
+		old, _, _ = textenc.Decode(f.raw)
+	}
+	return old, applyEdits(old, f.es)
+}
+
+// output 是没开着的文件要写进去的字节（按原来的编码编好；planDisk 核过编得回）。
+func (f *refactorFile) output() []byte {
+	_, nw := f.texts()
+	return textenc.Encode(nw, f.denc)
 }
 
 // refactorPlan 是开着预览、等用户按“应用”的一次编辑。
@@ -79,6 +99,7 @@ type lspEdit struct {
 	cmdWait int            // 在等的 ExecuteCommand 个数
 	cmdBy   map[string]int // 按服务器名分的：只有在等哪个服务器的命令时才接它发来的 applyEdit（一个文件可以有几个服务器）
 	seq     core.Latest    // 改名、代码操作的请求号：只认最后一次
+	budget  int            // 不为 0 时代替 refactorBudget（测试）
 }
 
 // editOpts 是 applyWorkspaceEdit 的说明：标题（提示、预览标签、输出栏），服务器发来的请求，应用之后接着做的。
@@ -143,6 +164,7 @@ func (lm LSPMod) planEdit(we lsp.WorkspaceEdit) ([]*refactorFile, error) {
 	}
 	seen := map[string]bool{}
 	var out []*refactorFile
+	size, budget := 0, cmp.Or(lm.a.Ws.lsps.edit.budget, refactorBudget) // 没开着的文件 raw 的合计和上限
 	for _, fe := range we.Files {
 		f, err := lm.planFile(fe, we.Encoding, reals)
 		if err != nil {
@@ -155,6 +177,9 @@ func (lm LSPMod) planEdit(we lsp.WorkspaceEdit) ([]*refactorFile, error) {
 			return nil, fmt.Errorf("%s%s%s", lm.shownPath(fe.Path), i18n.Colon(), i18n.T("同一个文件出现了两次"))
 		}
 		seen[f.real] = true
+		if size += len(f.raw); size > budget {
+			return nil, errors.New(i18n.Tf("要改的没打开的文件合计超过 %d MB", budget>>20))
+		}
 		out = append(out, f)
 	}
 	if len(out) == 0 {
@@ -270,12 +295,11 @@ func (lm LSPMod) planBuffer(f *refactorFile, d *docs.Doc, es []lsp.Edit) error {
 	if err := checkEdits(es, len(txt)); err != nil {
 		return err
 	}
-	f.d, f.buf, f.ver, f.n = d, d.Buf, d.Buf.Version(), len(es)
+	f.d, f.buf, f.ver, f.n, f.es, f.old = d, d.Buf, d.Buf.Version(), len(es), es, txt
 	f.edits = make([]text.Edit, len(es))
 	for i, e := range es {
 		f.edits[i] = text.Edit{Start: e.Start, End: e.End, Text: e.NewText}
 	}
-	f.old, f.nw = txt, applyEdits(txt, es)
 	return nil
 }
 
@@ -314,13 +338,10 @@ func (lm LSPMod) planDisk(f *refactorFile, fe lsp.FileEdit, enc lsp.Encoding) er
 	if err := checkEdits(es, len(text)); err != nil {
 		return err
 	}
-	nw := applyEdits(text, es)
-	b := textenc.Encode(nw, denc)
-	if b == nil {
+	if textenc.Encode(applyEdits(text, es), denc) == nil { // 只核对编得回：结果不留，应用时现算
 		return errors.New(i18n.Tf("编不回 %s", denc.Label()))
 	}
-	f.raw, f.sum, f.mode, f.out, f.n = raw, sha256.Sum256(raw), fi.Mode().Perm(), b, len(es)
-	f.old, f.nw = text, nw
+	f.raw, f.sum, f.mode, f.denc, f.n, f.es = raw, sha256.Sum256(raw), fi.Mode().Perm(), denc, len(es), es
 	return nil
 }
 
@@ -392,7 +413,8 @@ func (lm LSPMod) showRefactorFile(p *refactorPlan, i int) {
 	p.sel = i
 	f := p.files[i]
 	crlf := func(s string) []byte { return []byte(strings.ReplaceAll(s, "\r\n", "\n")) } // 磁盘文件的换行原样留着，diff 里按行比
-	p.doc.SetRefactorDiff(f.rel, crlf(f.old), crlf(f.nw))
+	old, nw := f.texts()
+	p.doc.SetRefactorDiff(f.rel, crlf(old), crlf(nw))
 }
 
 // planOf 是预览标签 d 的那次编辑（d 不是现在的预览时 nil）。
@@ -654,7 +676,8 @@ func (lm LSPMod) ApplyRefactor(d *docs.Doc) {
 				log.Printf("本地历史：记 %s 重构前的那份：%v", f.abs, err)
 			}
 		}
-		if err := os.WriteFile(f.abs, f.out, f.mode); err != nil {
+		out := f.output()
+		if err := os.WriteFile(f.abs, out, f.mode); err != nil {
 			fails = append(fails, fmt.Sprintf("%s/%s%s%v", f.repo.Name, f.rel, i18n.Colon(), err))
 			l.lines, l.failed = append(l.lines, fmt.Sprintf("%s%s%v", f.rel, i18n.Colon(), err)), true
 			continue
@@ -665,7 +688,7 @@ func (lm LSPMod) ApplyRefactor(d *docs.Doc) {
 		wrote++
 		l.disk = true
 		l.lines = append(l.lines, i18n.Tn("%s：改了 %d 处，写了盘", f.rel, f.n))
-		undo = append(undo, undoFile{root: f.root, rel: f.rel, before: f.raw, afterSum: sha256.Sum256(f.out), mode: f.mode})
+		undo = append(undo, undoFile{root: f.root, rel: f.rel, before: f.raw, afterSum: sha256.Sum256(out), mode: f.mode})
 	}
 	big := false
 	if wrote > 0 {

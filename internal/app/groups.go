@@ -115,10 +115,13 @@ func (em EdMod) Groups() []*Group {
 	return out
 }
 
-// GroupDocs 是组 g 的标签和它的当前标签（下标，-1 为没有）。
+// GroupDocs 是组 g 的标签和它的当前标签（下标，-1 为没有）。g 为 nil（GroupOf 找不到的标签）时没有。
 func (em EdMod) GroupDocs(g *Group) ([]*docs.Doc, int) {
 	if g == em.a.Ws.Editor.Grp {
 		return em.a.Ws.Editor.Docs, em.a.Ws.Editor.Sel
+	}
+	if g == nil {
+		return nil, -1
 	}
 	return g.docs, g.sel
 }

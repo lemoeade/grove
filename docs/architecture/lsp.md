@@ -92,14 +92,25 @@ When only additional servers are attached (ty off, ruff on), primary-only featur
 - **Environment.** Apps started from the Dock get launchd's minimal `PATH`, so the client runs the login shell once
   (`$SHELL -lc`, or the Shell setting) and parses `env -0` after a marker, ignoring whatever rc files print. The result is
   cached for 10 minutes (`EnvTTL`). The executable is resolved with `LookPath` against that `PATH` and exec'd directly, never
-  through a shell. Not found → `missing` (logged once per run in the Output tab with the install command), and the client
-  doesn't look again until Restart, which also clears the environment cache so a freshly installed server is found.
+  through a shell. Not found → `missing` (logged once per run in the Output tab with the install command: `lspHub.noted`),
+  and the client doesn't look again until Restart, which also clears the environment cache so a freshly installed server
+  is found. The app keeps the "Not found" status in `lspHub.missing` (so an idle server still shows it) and clears it on
+  Restart, when the server's spec changes (`lspHub.apply`) and when the server reaches any state other than `idle` /
+  `missing`; the once-per-run log flag stays.
+  The login shell runs without holding the cache lock: concurrent callers wait for the one running (or for their own
+  deadline), and `Reset` returns at once and only makes the running result stale, so Restart never waits for a slow rc file.
+  A changed Shell setting reaches the shared `Manager` the next time a window uses it (`lspHub` → `Manager.SetShell`,
+  which drops the cache like `Reset`): servers started or restarted after that are looked up on the new shell's `PATH`.
 - **Start-up.** Getting the environment, spawning and `initialize` share one deadline (`InitTimeout`, 30 s). The client offers
   UTF-8 and UTF-16 positions and uses whatever the server picks.
 - **Idle stop.** When a server has had no registered document for the idle time (Settings → Language Servers, default 10
   minutes, 1–240), it is shut down; the next file of that language starts it again.
 - **Crashes.** An unexpected exit is retried with backoff (1, 2, 4 … 60 s) while documents are registered. Five crashes within
   five minutes → `disabled` until Restart.
+- **Bad frames.** A header with a bad or missing `Content-Length`, a body shorter than its length, a message over the 16 MB
+  cap or a body that isn't JSON is a `FrameError`: the stream can't be resynchronized, so `Conn` closes with it,
+  `watchConn` kills the process and it counts as a crash (backoff restart, the error shown with the status). Lines before
+  a header (a shell profile printing to stdout, a server's log line) aren't frames and are still skipped.
 - **Stopping.** `shutdown` → `exit` → `SIGKILL` of the whole process group within `StopTimeout` (1 s), so child processes
   such as `tsserver` go too. Stop (status bar menu, settings page, Command Palette "Stop All Language Servers") keeps a server
   stopped until Restart. On quit, `Windows` calls `StopAll` once.
@@ -433,13 +444,24 @@ server name, which the panel draws at the end of the row (`ui/problems.go`).
   (`ruff check`) isn't run for it (`LintByLSP`): saving starts no job, an explicit check says the ruff language server
   is already checking the file, and problems the command left for that file earlier are dropped (`LSPDropCoveredLint`). A
   linter command the user typed for Python in Settings still runs as usual.
-- Limits: 1000 per file (Manager), 10,000 per server. Severity maps 1–4 to error / warning / info / hint.
-- Positions are converted with the text the server diagnosed. For an open buffer, the anchors are recorded at that version
-  and the editor carries them along later edits; files the server read from disk use line numbers as given.
+- Limits: 1000 per file (Manager), 10,000 per server. At the server's limit the file that just published wins:
+  `replaceFile` drops whole files of that server, last by repository then path first, until its rows fit, and touches
+  the dropped files so their editors clear the squiggles; the publishing file is cut only when it alone is over the limit.
+  Severity maps 1–4 to error / warning / info / hint.
+- Positions are converted with the text the server diagnosed, in the background (`problems.LSPDiagnostics`, on the
+  snapshot carried by the publish), so the main thread only stores the rows. For an open buffer, `LSPAnchor` records them
+  as that server's anchor at that version and `SyncProblems` carries them along later edits (`docs.MoveDiagnostics`);
+  files the server read from disk use line numbers as given.
+- **Anchors per source.** Each open buffer keeps one anchor per problem source (a check command's language, each
+  `lsp:<server>`): the problems, the text version they were placed on and their ranges. A publish replaces only its own
+  server's anchor, and `SyncProblems` moves each anchor from its own version to the current text, so a linter's
+  problems stay on the lines the linter ran on when a server publishes after edits.
 - **Merging.** `dedupeLSP` hides a check-command problem when a server reports the same message on the same line of the same
   file (case and whitespace ignored, or one message containing the other, at least 8 bytes, to cover prefixes like `vet: `).
 - **Staleness.** A server's problems are cleared when it stops, restarts, fails, is disabled or goes missing, and when its
-  language is turned off. Diagnostics that arrive after the server was turned off are dropped. Clearing is per server: ruff
+  language is turned off. For a server with one process per root (clangd, custom servers), only that process's root is
+  cleared: the process started for files outside every repository has root `""` and clears only those files' problems
+  (`Status.Shared` says whether `""` means every root). Diagnostics that arrive after the server was turned off are dropped. Clearing is per server: ruff
   crashing or being turned off leaves ty's problems alone, and the other way round.
 
 ### Completion
@@ -456,7 +478,8 @@ once; when the file's server is ready and supports completion, `lspComplete` ask
 - **Incomplete lists.** When the server marks the list incomplete (gopls always does), every further identifier character
   asks again with trigger kind 3 (`LSPTick` → `lspComplTick`), as long as the list is still open at the same start.
 - **Accepting** (ged: Return, Tab or a click; `AcceptCompletion`): the server's main edit (its replace range, including text
-  after the caret it asked to replace) and its `additionalTextEdits` (such as adding an import) go into one `Buf.Edit`, so
+  after the caret it asked to replace; for an `InsertReplaceEdit` the replace range, so accepting in the middle of a word
+  leaves no old suffix) and its `additionalTextEdits` (such as adding an import) go into one `Buf.Edit`, so
   one ⌘Z undoes both. Only the buffer in memory changes; nothing is saved. Additional edits written against the text of the
   request are moved to the current text, and those overlapping the word being typed are dropped. A snippet item is
   expanded by Grove's snippet engine (`snippets.Expand`) and starts a tab-stop session. Snippets and words are inserted as
@@ -520,7 +543,9 @@ once; when the file's server is ready and supports completion, `lspComplete` ask
 workspace, then by position. The note under the input says how many and from which server ("3 references · gopls").
 Server not ready or without references support → the name-based search in the sidebar, as before. An error, an empty answer
 or a timeout → the same search, with a toast saying the server returned no references and these are text matches. A
-reply is dropped if the workspace, the tab, its content or the caret changed.
+reply is dropped if the workspace changed or references were asked again; if the tab or its content changed (the positions
+may no longer match), it is dropped with a toast saying so. Only the caret moving doesn't matter: the reply is about the name
+under the caret when ⇧F12 was pressed, and it's listed as usual.
 
 ### Watched files
 
@@ -583,7 +608,12 @@ and the toast names the file and the reason (for example Didn't apply “Rename 
   disk), or a buffer older than the file on disk;
 - for a file that isn't open: one modified and unsaved in another window, not a regular file, over 2 MB (`lspMaxBytes`),
   without the owner's write bit, binary, in an encoding that wouldn't round-trip, or not UTF-8 (with or without BOM);
-- edits that overlap or run past the end of the text.
+- edits that overlap or run past the end of the text;
+- files that aren't open adding up to more than `refactorBudget` (64 MB).
+
+For a file that isn't open, the plan keeps only its original bytes and the resolved edits: the decoded text, the text after
+the edit and the bytes to write are computed again when the preview shows that file (`texts`) and when Apply writes it
+(`output`).
 
 When the edit touches exactly one file and that file is open in this window, it is applied directly as one `Buf.Edit` (one
 undo step, not saved) with a toast ("Rename a → b: 2 changes (not saved; ⌘Z to undo)"). Anything else (an unopened file,
@@ -692,7 +722,10 @@ the first `workspace/applyEdit` from the **same server process** within `EditTok
 the window that ran the command (`Sub.ApplyEdit` → `lspApplyEdit`), and only while that window is waiting for the command
 (`cmdWait`). The wait is counted per server (`cmdBy`): while ruff's command runs, an unsolicited `workspace/applyEdit`
 from ty is still refused. Everything else is answered `applied: false` at once: no token, an expired or used token, a restarted process,
-no subscriber, an unparsable edit. The handed-over request goes through `applyWorkspaceEdit`, so it may open the preview;
+no subscriber, an unparsable edit. The token records the `wire` version at the moment the command is sent, and the
+applyEdit is resolved against it like a rename's reply: an edit without versions (`changes`) applies to the text the server
+had when it ran the command, so typing while it works makes the edit stale (refused) instead of landing at wrong offsets.
+The handed-over request goes through `applyWorkspaceEdit`, so it may open the preview;
 the server gets the real answer (applied, cancelled, or the reason it was refused) and gives up after `ApplyEditTimeout`
 (2 minutes), which the command's own timeout allows for.
 
@@ -775,7 +808,10 @@ Not found) and an on / off switch. Clicking the row ("Expand *name*") opens its 
   rust-analyzer, the trust caution; for ty, what its untrusted mode was observed to avoid; for ruff, that it runs
   alongside ty, what it adds and what stays with ty, the skipped default linter and its untrusted mode);
 - for a built-in, a command field whose placeholder is the built-in command. It is saved on Return or when the field loses
-  focus (`LSPSetCommand`), never while typing, so a half-typed command is never started. For a custom server, the Name /
+  focus (`LSPSetCommand`), never while typing, so a half-typed command is never started. Its text lives in the settings
+  form (`lspPageState.cmds`), not in element state, so it survives the field not being drawn: a field that was being
+  typed in and isn't drawn in the next frame (another page, a collapsed row, a search) is saved then (`flushCmds`), and
+  closing the Settings window saves it too (`ui.SettingsClosed`, from the window's `OnClosed`). For a custom server, the Name /
   Extensions / languageId / Command fields with Revert, Remove and Save (Save is enabled only after a change);
 - a status line: off / on, not started yet (it starts when a tab shows a file it serves, and names those files) / starting / "Running · PID · memory · N folders", followed by the
   server's progress while it reports any (cut with an ellipsis, full text on hover) / stopped / the error, including the
@@ -819,7 +855,8 @@ Tests never need `gopls`, `node`, the network, the login shell or anything under
   "missing").
 - The fake server answers `initialize` with hover / definition / full sync / workspace folders, records `didOpen` /
   `didChange`, publishes a diagnostic for every line containing `BAD`, resolves `func <word>` in open and `Index`ed texts,
-  and has modes `slow`, `crash`, `garbage` (never replies, which also shows the starting → failed path), `nofolders` (no
+  and has modes `slow`, `crash`, `garbage` (prints junk lines and never replies, which also shows the starting → failed path); `Raw` writes bytes
+  straight to the client to test bad frames, `nofolders` (no
   workspace folders at all: not restarted for a new root) and `nofolderchanges` (workspace folders without change
   notifications: restarted for a new root).
 - `internal/lsp` covers framing, positions, the login environment, the Manager (sharing, idle stop, backoff, crash limit,

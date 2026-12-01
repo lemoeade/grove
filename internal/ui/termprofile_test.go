@@ -74,3 +74,54 @@ func TestTermProfileUI(t *testing.T) {
 	mustText(t, tt, "默认")
 	a.Palette().ClosePalette()
 }
+
+// 终端配置的参数、环境变量在别处改了（编辑 JSON、导入，配置个数没变）：表里跟着换，再敲别的框也不拿旧字盖回去。
+func TestTermProfileDraftResync(t *testing.T) {
+	_, _, _, ws := testutil.ThreeRepos(t)
+	a, _, _ := newUI(t, ws, "")
+	s := a.SettingsInput()
+	st := wui.NewTester(SettingsView(a), 640, 640)
+	st.SetLocale(i18n.Locale())
+	st.Frame()
+	mustClick(t, st, "终端")
+	mustClick(t, st, "添加配置")
+	for _, f := range [][2]string{{"配置的名字", "dev"}, {"命令", "sh"}, {"参数", "-i"}, {"环境变量", "OLD=1"}} {
+		mustClick(t, st, f[0])
+		st.Type(f[1])
+		st.Frame()
+	}
+	// 别处换了参数和环境变量，个数还是一个
+	s.SetProfileArgs(0, []string{"-c", "echo a b"})
+	s.SetProfileEnv(0, "NEW=2")
+	st.Frame()
+	value := func(label string) string {
+		t.Helper()
+		in, ok := st.Access(label)
+		if !ok {
+			t.Fatalf("没有 %q 框", label)
+		}
+		return in.Value
+	}
+	if a, e := value("参数"), value("环境变量"); a != `-c 'echo a b'` || e != "NEW=2" {
+		t.Fatalf("表里没跟着换：参数 %q，环境变量 %q", a, e)
+	}
+	// 再改名字：参数、环境变量还是别处改的
+	mustClick(t, st, "配置的名字")
+	st.Type("2")
+	st.Frame()
+	got := uitest.Settings(a).TermProfiles[0]
+	if got.Name != "dev2" || !slices.Equal(got.Args, []string{"-c", "echo a b"}) || !slices.Equal(got.Env, []string{"NEW=2"}) {
+		t.Fatalf("改名后配置 %+v", got)
+	}
+	// 敲参数框：边敲边存，字不被重拼（空格、引号照敲的）
+	mustClick(t, st, "参数")
+	st.Key(wui.Cmd, wui.KeyA)
+	st.Type(`-x  "a b" `)
+	st.Frame()
+	if got := uitest.Settings(a).TermProfiles[0].Args; !slices.Equal(got, []string{"-x", "a b"}) {
+		t.Fatalf("敲的参数存成 %q", got)
+	}
+	if v := value("参数"); v != `-x  "a b" ` {
+		t.Fatalf("参数框里的字被重拼了：%q", v)
+	}
+}

@@ -36,6 +36,9 @@ In a Diff tab, each hunk has stage / unstage / discard buttons at its top right 
   - Stage (`StageHunk`): apply the hunk to the old side, `git apply --cached -`.
   - Unstage (`UnstageHunk`): remove the hunk from the new side, `git apply --cached -R -`.
   - Discard (`DiscardHunk`): likewise remove the hunk, with `git apply -R -` on the working tree; `a.AskDanger` asks first.
+    The patch is built before asking, from the hunk being asked about: if the diff is re-read while the confirmation is
+    open, the old line numbers would point at other lines of the new content. The patch carries context, so `git apply`
+    refuses it if the working tree no longer matches.
 - If the line numbers don't match (the diff was just reread) or the patch is empty, it reports "This hunk no longer
   matches the file on disk". git apply only applies when the context matches, so if the file on disk changed after the
   diff was read, it fails instead of making a mess.
@@ -193,7 +196,9 @@ if any count rises above the one recorded in its `baseline.json`.
   highlighting uses the language's `Tokenizer`, with the tokenizer state at the start of each line computed downward on demand.
 - The background of changed text is positioned with `TextLayout.SelectionRects` and fills the line height; lines facing a
   blank get 45° hatching (`StrokePolyline`, since `Painter.Line` only draws horizontal and vertical lines).
-- A 14 pt overview ruler on the right (`rulerW`) marks the changes; press and drag on it to scroll.
+- A 14 pt overview ruler on the right (`rulerW`) marks the changes; press and drag on it to scroll. Marks that touch or
+  overlap are merged into one rectangle (`rulerRuns`), so a fully rewritten 50,000-line file draws a handful of rectangles
+  per frame instead of one per line.
 - The state, `ged.Diff`, lives in ui's per-tab `tabView` attachment (`viewOf(d).diff`), not on `Doc`; `SetBuffers` takes
   both sides' buffers and reloads only when a version moved (inline edits are spliced in by ged itself, see
   `ged/source.go`); `Collapse().SetFull` follows the window layout's `FullDiff` (`Window.Lay`; no folding in Full-File Diff).
@@ -296,9 +301,13 @@ over the line; `geom` splits the two sides by it, and the wrap width follows. It
 - When `Style.Wrap` (`a.MD().WrapOf(d)`, ⌥Z) is on, `layout` lays out to the width of that cell's text (`setWrapWidth`; the
   right cell leaves room for the overview ruler), and `lineLayout.n` is how many lines it wraps into.
 - How many "screen lines" (`lh` tall) a `Row` takes is the larger of the two sides' wrap counts (in the unified view, its
-  one side). `tops` is a prefix sum: lines not yet laid out are estimated by cell count (wide characters count as two),
-  and when the laid-out result differs from the estimate, `topsDirty` marks it for recomputation next time — so the visible
-  stretch is exact and the unseen part above is estimated.
+  one side). `tops` holds each row's screen-line count with its prefix sums in a Fenwick tree (`lineSums` in
+  `linesums.go`: changing one row, `top(i)` and `rowIndex(v)` are O(log n)). Lines not yet laid out are estimated by cell
+  count (wide characters count as two); when a laid-out line differs from the estimate, the single-pane editor changes just
+  that row (`wrapState.shaped`), and the diff marks `topsDirty` to recompute it — so the visible stretch is exact and the
+  unseen part above is estimated. Typing in the single-pane editor without folds replaces only the changed rows of `tops`
+  and `etops` (`update` records a `wrapEdit`, `refold` applies it through `wrapState.edited`); everything else (folds,
+  width, font, the diff) rebuilds them.
 - Without wrapping, `top(i)` / `rowIndex(v)` are just i / v; scrolling, clicking, painting, the overview ruler and
   previous / next change all ask them instead. The kth wrapped line is painted at `top(i)+k` (`rowY`), `posAt` asks
   `IndexAt` by wrapped line, and ↑ ↓ first move among a line's wrapped lines (`vertical`).
@@ -319,7 +328,11 @@ over the line; `geom` splits the two sides by it, and the wrap width follows. It
   find bar, and the command goes to `Doc.Run`, which without a view handles only Undo / Redo / Select All.
 - Replace: `Find.Replace` / `With` is the row below the find bar (only present when editable); `edit.replace` (⌥⌘F,
   `replaceIn`) opens `Search().OpenReplace`; `ReplaceOne` replaces only the current match on the new side (jumping first if the
-  current one is on the old side), and `ReplaceAll` is a single `rewriteLines`.
+  current one is on the old side), and `ReplaceAll` is a single `rewriteLines`. `ReplaceAll` replaces exactly what Find
+  matches: only inside the scope when Find in Selection is on (the scope's end moves with the replaced text), and only in a
+  line's first `lineMax` (4000) bytes, which is all Find sees; it isn't limited by `findMax`.
+- Closing the find bar forgets the query and matches; otherwise every later edit would search the whole file again for a
+  bar nobody sees. Opening it searches again.
 
 ### Context menu (`ged/menu.go`)
 
@@ -453,6 +466,8 @@ bar (or a line number inside a changed hunk), or run the command `diff.peekHunk`
   - Stage (`PeekStage`): the file must be saved first; the patch is computed from the raw bytes in HEAD and the file on
     disk, again through `ReplaceLines` + `HunkPatch`, with `git apply --cached`. If the index already has adjacent changes
     to this file, git may reject it, and the error is reported.
+  - The card lists at most `peekMaxLines` (300) old lines; a hunk that replaced more ends with a line saying how many
+    weren't listed and pointing to Open in Diff.
   - Open in Diff (`PeekOpenDiff`: unstaged preferred; sets `Doc.HunkLine`; `diffLook` copies it to `tabView.gedFocus`,
     and `gedDiff` scrolls to the hunk containing that line of the new file (`HunkNav().AtLine`) — the Diff compares against the index, so the hunk index may differ).
 - Hunks are computed by a `docs.HunkTracker` comparing `d.Base` with `d.Buf` (against HEAD; historical revisions against

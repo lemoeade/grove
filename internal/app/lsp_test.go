@@ -287,6 +287,34 @@ func TestLSPDefinitionFallback(t *testing.T) {
 		if in, _ := a.LSP().LSPStatus(); in.State != lsp.Missing || in.Install == "" {
 			t.Errorf("状态：%+v", in)
 		}
+
+		// 装好了再重启：起来了，不再标着找不到（以前标记一直留着，空闲关掉后又显示"找不到"和安装命令）
+		env, _ := System.LSPOptions().Env(context.Background())
+		bin := filepath.Join(strings.TrimPrefix(env[0], "PATH="), langserver.Gopls)
+		if err := os.WriteFile(bin, []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		a.LSP().LSPRestart(langserver.Gopls)
+		wait("装好后起来", func() bool { a.LSP().SyncLSP(d); r := a.Ws.lsps.docs[d.Buf]; return r.srv.State() == lsp.Ready })
+		if a.LSP().lspHub().missing[langserver.Gopls] {
+			t.Error("起来了还标着找不到")
+		}
+		// 又卸掉了：再起时照样标上找不到，输出栏也不再记
+		os.Remove(bin)
+		a.LSP().LSPRestart(langserver.Gopls)
+		wait("又找不到", func() bool { a.LSP().SyncLSP(d); r := a.Ws.lsps.docs[d.Buf]; return r.srv.State() == lsp.Missing })
+		if in, _ := a.LSP().LSPStatus(); in.State != lsp.Missing {
+			t.Errorf("卸掉后状态：%+v", in)
+		}
+		n = 0
+		for _, e := range a.W.Output {
+			if strings.Contains(e.Title, "gopls") {
+				n++
+			}
+		}
+		if n != 1 {
+			t.Errorf("找不到应只记一次，记了 %d 次", n)
+		}
 	})
 	t.Run("slow", func(t *testing.T) {
 		a, wait, d, sp := setup(t, lsptest.Config{Mode: lsptest.Slow, Delay: 3 * time.Second})
@@ -578,4 +606,97 @@ func TestLSPSyncCost(t *testing.T) {
 		t.Errorf("%d 个标签一帧 SyncLSP 用了 %v", len(ds), per)
 	}
 	t.Logf("%d 个标签一帧 SyncLSP %v", len(ds), per)
+}
+
+// 每个根一个进程的服务器（clangd、自定义的）为仓库外的文件起了个根为 "" 的进程：它的状态变了只清仓库外文件的问题，
+// 不清各仓库的（以前 "" 当成“全部”）；共用一个进程的服务器状态变了照旧全清。
+func TestLSPClearRootless(t *testing.T) {
+	alpha, beta, _, ws := testutil.ThreeRepos(t)
+	a, _ := newTestApp(t, ws)
+	outside := filepath.Join(t.TempDir(), "stdio.h")
+	put := func() {
+		for _, f := range []struct{ abs, root, rel string }{
+			{filepath.Join(alpha.Root, "a.c"), alpha.Root, "a.c"},
+			{filepath.Join(beta.Root, "b.c"), beta.Root, "b.c"},
+			{outside, "", filepath.ToSlash(outside)},
+		} {
+			a.Probs().LSPReplace("clangd", f.abs, f.root, f.rel, []problems.Problem{{Line: 1, Col: 1, Msg: "bad", Source: "clangd"}})
+		}
+	}
+	roots := func() []string {
+		var out []string
+		list, _, _ := a.Probs().ProblemList()
+		for _, p := range list {
+			out = append(out, p.Root)
+		}
+		slices.Sort(out)
+		return out
+	}
+	put()
+	if got := roots(); len(got) != 3 {
+		t.Fatalf("放进去的：%q", got)
+	}
+	a.LSP().lspChanged(lsp.Status{Name: "clangd", State: lsp.Starting})
+	if got, want := roots(), []string{alpha.Root, beta.Root}; !slices.Equal(got, want) {
+		t.Errorf("仓库外的进程重启后剩 %q，应是 %q", got, want)
+	}
+	a.LSP().lspChanged(lsp.Status{Name: "clangd", Root: beta.Root, State: lsp.Stopped})
+	if got, want := roots(), []string{alpha.Root}; !slices.Equal(got, want) {
+		t.Errorf("beta 的进程停了后剩 %q，应是 %q", got, want)
+	}
+	put()
+	a.LSP().lspChanged(lsp.Status{Name: "clangd", Shared: true, State: lsp.Failed})
+	if got := roots(); len(got) != 0 {
+		t.Errorf("共用进程崩了应全清：%q", got)
+	}
+}
+
+// 设置里换了 Shell，下次用 Manager 时就套上（"重启"按新 shell 的 PATH 找服务器），不用重开 Grove。
+func TestLSPShellSetting(t *testing.T) {
+	_, ws := testutil.TempRepo(t)
+	a, _ := newTestApp(t, ws)
+	a.LSP().LSPManager()
+	a.W.Shared.Settings.Shell = "/opt/fish"
+	a.LSP().LSPManager()
+	if got := a.LSP().lspHub().shell; got != "/opt/fish" {
+		t.Errorf("Shell 没套到语言服务器上：%q", got)
+	}
+}
+
+// 检查命令的问题和语言服务器的各记各的锚点：在上面加了几行、服务器按新的文字发了诊断，检查命令那条照样跟着它那段字挪，
+// 不能按服务器那一版重新解释它的行号（落到别的行上）。
+func TestLSPAnchorKeepsLintRows(t *testing.T) {
+	alpha, _, _, ws := testutil.ThreeRepos(t)
+	alpha.Write("a.go", "package a\n\nvar x = 1\n\nfunc helper() {}\n")
+	sp, _ := useFakeLSP(t, lsptest.Config{}, false)
+	a, wait := lspApp(t, ws)
+	s := &a.W.Shared.Settings
+	s.Shell, s.Linters = "/bin/sh", map[string]string{"Go": "printf 'a.go:5:6: helper unused\\n'; exit 1"}
+	d := openSynced(t, a, wait, a.Ws.Repos[0], "a.go")
+	readyIn(t, a, wait, sp, d, d.Abs)
+	a.Probs().Lint(d)
+	wait("检查完", func() bool {
+		return len(a.Probs().LintRunning()) == 0 && len(lspProbs(a)) == 0 && func() bool {
+			list, _, _ := a.Probs().ProblemList()
+			return len(list) == 1
+		}()
+	})
+	under := func() map[string]string {
+		a.Probs().SyncProblems(d)
+		out := map[string]string{}
+		txt := d.Buf.String()
+		for _, g := range d.Diagnostics() {
+			out[g.Message] = txt[g.Start:g.End]
+		}
+		return out
+	}
+	if got := under(); got["helper unused"] != "helper" {
+		t.Fatalf("检查完：%q", got)
+	}
+	d.Buf.Edit(text.Edit{Start: 0, End: 0, Text: "// BAD\n// more\n"})
+	a.LSP().SyncLSP(d)
+	wait("服务器报了新的", func() bool { return len(lspProbs(a)) == 1 })
+	if got := under(); got["helper unused"] != "helper" || got["bad line"] != "BAD" {
+		t.Fatalf("服务器发了诊断以后：%q", got)
+	}
 }

@@ -418,19 +418,23 @@ func (m *Matcher) file(data []byte, limit int) ([]Match, error) {
 	// 当前扫到的行和它的起点；匹配按位置递增，往前数换行就行。开头的 UTF-8 BOM 不算进第一行的列
 	// （编辑器里没有它，跳过去、替换都按编辑器里的列）
 	line, lineStart := 0, bomLen(data)
+	seen := lineStart // lineStart 到 seen 之间没有换行：数换行从这里接着数（一行很长、匹配很多时不每处都从行首数）
+	var eol lineEnds
 	emit := func(s, e int) bool {
 		if e <= s || s < lineStart || m.whole && !wordBounded(data, s, e) {
 			return true
 		}
-		for {
-			i := bytes.IndexByte(data[lineStart:s], '\n')
+		for from := max(lineStart, min(seen, s)); ; {
+			i := bytes.IndexByte(data[from:s], '\n')
 			if i < 0 {
+				seen = s
 				break
 			}
-			lineStart += i + 1
+			lineStart = from + i + 1
+			from = lineStart
 			line++
 		}
-		p, pc, n := matchPreview(data, lineStart, s, e)
+		p, pc, n := matchPreview(data, lineStart, s, e, &eol)
 		cr := bytes.Count(data[s:e], []byte("\r\n"))
 		out = append(out, Match{Line: line, Col: s - lineStart, Len: n, Span: e - s, CR: cr, Preview: p, PreviewCol: pc})
 		return len(out) < limit
@@ -473,28 +477,39 @@ func (m *Matcher) file(data []byte, limit int) ([]Match, error) {
 	return out, nil
 }
 
+// lineEnds 记着上一次找的行尾：from 到 end 之间没有换行，所以这中间任何位置往后的第一个换行（没有时是 len(data)）都是 end。
+// 一行很长、上面有很多处匹配时，每处找行尾不用都从匹配扫到行尾（那样是平方的）。
+type lineEnds struct{ from, end int }
+
+// at 是 data 里 i 往后第一个 \n 的位置，没有时是 len(data)。
+func (c *lineEnds) at(data []byte, i int) int {
+	if c.end > 0 && i >= c.from && i <= c.end {
+		return c.end
+	}
+	end := len(data)
+	if j := bytes.IndexByte(data[i:], '\n'); j >= 0 {
+		end = i + j
+	}
+	c.from, c.end = i, end
+	return end
+}
+
 // matchPreview 是 data 里 s 到 e 那一处（lineStart 是它那一行的起点）的预览、匹配在预览里的起点和标出来的长度。
 // 一行内的照 preview；跨行的是第一行匹配前的那段、匹配本身（换行画成 ⏎，太长截到 previewAfter）、最后一行匹配后的那段。
-func matchPreview(data []byte, lineStart, s, e int) (p string, pc, n int) {
-	lineEnd := len(data)
-	if i := bytes.IndexByte(data[s:], '\n'); i >= 0 {
-		lineEnd = s + i
-	}
+func matchPreview(data []byte, lineStart, s, e int, eol *lineEnds) (p string, pc, n int) {
+	lineEnd := eol.at(data, s)
 	if e <= lineEnd {
 		p, pc = preview(data[lineStart:lineEnd], s-lineStart, e-lineStart)
 		return p, pc, e - s
 	}
 	head, pc := preview(data[lineStart:lineEnd], s-lineStart, lineEnd-lineStart)
-	head = head[:pc] // 第一行匹配后面的都是匹配
+	head = head[:min(pc, len(head))] // 第一行匹配后面的都是匹配
 	hit := strings.NewReplacer("\r\n", "⏎", "\n", "⏎", "\t", " ").Replace(string(data[s:e]))
 	if len(hit) > previewAfter {
 		cut := RuneFloor(hit, previewAfter)
 		return head + hit[:cut] + "…", pc, cut
 	}
-	lastEnd := len(data)
-	if i := bytes.IndexByte(data[e:], '\n'); i >= 0 {
-		lastEnd = e + i
-	}
+	lastEnd := eol.at(data, e)
 	after := data[e:lastEnd]
 	cut := len(after) > previewAfter
 	if cut {
@@ -519,7 +534,9 @@ func preview(line []byte, s, e int) (string, int) {
 		from++
 	}
 	text := strings.ReplaceAll(string(line[from:to]), "\t", " ")
-	text = strings.TrimRight(text, " \r")
+	// 只去匹配后面的空白：匹配本身在行尾空白里（跨行正则从行尾空格起）时，去了它 pre 就越过文字末尾
+	keep := min(e-from, len(text))
+	text = text[:keep] + strings.TrimRight(text[keep:], " \r")
 	pre := s - from
 	if cut {
 		text, pre = "…"+text, pre+len("…")

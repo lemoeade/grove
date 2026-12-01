@@ -4,9 +4,11 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -325,4 +327,43 @@ func TestMeasureIncremental(t *testing.T) {
 	if tr.Count != total+10 {
 		t.Errorf("Count %d", tr.Count)
 	}
+}
+
+// 读状态的 git 卡住不返回：过了 RepoReadTimeout 杀掉，仓库报错、不再"读取中"；git 好了之后再刷新错误就没了。
+// 卡住的是 sh 起的子进程（还拿着输出管道），杀掉 sh 之后靠 WaitDelay 不陪它等。
+func TestRefreshTimesOut(t *testing.T) {
+	real, err := exec.LookPath("git")
+	if err != nil {
+		t.Skip("没有 git")
+	}
+	_, ws := testutil.TempRepo(t)
+	bin := t.TempDir()
+	flag := filepath.Join(bin, "hang")
+	script := "#!/bin/sh\nif [ -e '" + flag + "' ]; then for a; do if [ \"$a\" = status ]; then sleep 20; exit 1; fi; done; fi\nexec '" + real + "' \"$@\"\n"
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	a, wait := newTestApp(t, ws)
+	r := a.Ws.Current()
+	a.Repos().RefreshRepo(r, WhyManual)
+	wait("先读一遍", func() bool { return idle(r)() && r.Err == nil })
+	old := a.W.Proc.RepoReadTimeout
+	a.W.Proc.RepoReadTimeout = 300 * time.Millisecond
+	t.Cleanup(func() { a.W.Proc.RepoReadTimeout = old })
+
+	os.WriteFile(flag, nil, 0o644)
+	t0 := time.Now()
+	a.Repos().RefreshRepo(r, WhyManual)
+	wait("超时报错", func() bool { return !r.Loading && r.Err != nil })
+	if !strings.Contains(r.Err.Error(), "读仓库状态超过") {
+		t.Fatalf("err = %v", r.Err)
+	}
+	if d := time.Since(t0); d > testutil.Budget(5*time.Second) {
+		t.Fatalf("卡住的 git 等了 %v 才放手", d)
+	}
+
+	os.Remove(flag)
+	a.Repos().RefreshRepo(r, WhyManual)
+	wait("好了之后再读", func() bool { return idle(r)() && r.Err == nil })
 }

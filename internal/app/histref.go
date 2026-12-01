@@ -156,30 +156,47 @@ func headHasPrefix(r *Repo, short string) bool {
 	return false
 }
 
+// headReach 是 inHead 算过的那份：哪个 HEAD、哪份历史（第一项的地址和长度：重读换新切片，往下读加长）。
+type headReach struct {
+	head  string
+	first *git.Commit
+	n     int
+	set   map[string]bool
+}
+
 // inHead 是 hash 在 HEAD 往前的历史里：照右栏读进来的历史走父提交，读到的范围外的算不在。
 // 只看当前分支的历史时每一行都在；拣选这样的提交只会停在空提交上。
+// 走到的集合按 HEAD 和历史记着：分支菜单一次对每个分支问一遍，不用每次重走整段历史。
 func inHead(r *Repo, hash string) bool {
 	h := HistOf(r)
 	if r.Extra.Head == "" || len(h.Commits) == 0 {
 		return false
 	}
-	at := make(map[string]int, len(h.Commits))
-	for i, c := range h.Commits {
+	if c := &h.reach; c.set == nil || c.head != r.Extra.Head || c.first != &h.Commits[0] || c.n != len(h.Commits) {
+		*c = headReach{head: r.Extra.Head, first: &h.Commits[0], n: len(h.Commits), set: headSet(h.Commits, r.Extra.Head)}
+	}
+	return h.reach.set[hash]
+}
+
+// headSet 从 head 照 commits 里的父提交往前走，返回走到的所有哈希（commits 里没有的父提交也算走到，不再往前）。
+func headSet(commits []git.Commit, head string) map[string]bool {
+	at := make(map[string]int, len(commits))
+	for i, c := range commits {
 		at[c.Hash] = i
 	}
 	seen := map[string]bool{}
-	for todo := []string{r.Extra.Head}; len(todo) > 0; {
+	for todo := []string{head}; len(todo) > 0; {
 		x := todo[len(todo)-1]
 		todo = todo[:len(todo)-1]
-		if x == hash {
-			return true
+		if seen[x] {
+			continue
 		}
-		if i, ok := at[x]; ok && !seen[x] {
-			seen[x] = true
-			todo = append(todo, h.Commits[i].Parents...)
+		seen[x] = true
+		if i, ok := at[x]; ok {
+			todo = append(todo, commits[i].Parents...)
 		}
 	}
-	return false
+	return seen
 }
 
 // RebaseView 是 r 的右栏历史现在是当前分支的完整历史：不筛、不是所有分支、不是别的工作树 / 标签、

@@ -66,6 +66,11 @@ func TestBitmapOf(t *testing.T) {
 	if bm, errText := bitmapOf(d, 1, nil); bm != nil || errText != "" {
 		t.Errorf("没有图：%v %q", bm, errText)
 	}
+	// 图头写的像素超过上限：不解码（这几个字节解得出来，解了就会给位图）
+	huge := &docs.Image{Data: b.Bytes(), W: 20000, H: 20000}
+	if bm, errText := bitmapOf(d, 0, huge); bm != nil || !strings.Contains(errText, "20000×20000") {
+		t.Errorf("太大的图：%v %q", bm, errText)
+	}
 }
 
 // svgMissing 认带前缀的、后面跟空白 / 斜杠 / > 的元素名，不认更长的名字和闭合标签。

@@ -188,16 +188,33 @@ func (d *Doc) diagnostics() []text.Diagnostic {
 	}
 	now, r, moved := current(d.Buf, m.diagRev, m.diagBuf, m.diagVer)
 	if moved {
-		keep := m.diags[:0]
-		for _, g := range m.diags {
-			if g.Start > r.pre && g.End < r.oldEnd { // 整个在改了的那段里
-				continue
-			}
-			g.Start, g.End = r.at(g.Start), r.at(g.End)
-			keep = append(keep, g)
-		}
-		m.diags = keep
+		m.diags = r.diags(m.diags[:0], m.diags)
 		m.diagRev, m.diagBuf, m.diagVer = now, d.Buf, now.Version()
 	}
 	return slices.Clone(m.diags)
+}
+
+// diags 把 ds 挪过来追加到 out 后面（out 可以和 ds 共用底层数组）；整个落在改了的那段里的丢掉。
+func (r rebase) diags(out, ds []text.Diagnostic) []text.Diagnostic {
+	for _, g := range ds {
+		if g.Start > r.pre && g.End < r.oldEnd { // 整个在改了的那段里
+			continue
+		}
+		g.Start, g.End = r.at(g.Start), r.at(g.End)
+		out = append(out, g)
+	}
+	return out
+}
+
+// MoveDiagnostics 把对着 rev 那一版文字的诊断 ds 挪到 buf 现在的那一版（整个落在之后改了的那段里的丢掉），返回新的一份。
+// rev 是 buf 自己的快照、而且就是现在这一版时原样复制。
+func MoveDiagnostics(buf *text.Buffer, rev Revision, ds []text.Diagnostic) []text.Diagnostic {
+	if len(ds) == 0 {
+		return nil
+	}
+	now := buf.Snapshot()
+	if sn, ok := rev.(text.Snapshot); ok && sn.Version() == now.Version() && sn.Len() == now.Len() {
+		return slices.Clone(ds)
+	}
+	return diffRevs(rev, now).diags(make([]text.Diagnostic, 0, len(ds)), ds)
 }

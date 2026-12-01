@@ -308,13 +308,28 @@ func (fo *folder) foldAt() bool {
 // unfoldAt 展开光标那一行（折着的话）。
 func (fo *folder) unfoldAt() bool { return fo.unfold(fo.d.sel.b.line) }
 
-// after 折了以后重排行，光标、选中的字在藏起来的行里就挪到头一行的行尾。
+// after 折了以后重排行，光标、选中的字在藏起来的行里就挪到头一行的行尾。多光标里别的光标也一样挪
+// （留在藏着的行里，打字、删行就改了看不见的字），挪到一处的并成一个。
 func (fo *folder) after(line, end int) {
 	d := fo.d
 	d.refold()
-	for _, p := range []*pos{&d.sel.a, &d.sel.b} {
+	hide := func(p *pos) {
 		if h, ok := fo.hiddenBy(p.line); ok {
 			*p = pos{h, len(d.lines[1][h])}
+		}
+	}
+	hide(&d.sel.a)
+	hide(&d.sel.b)
+	if len(d.extra) > 0 {
+		for i := range d.extra {
+			hide(&d.extra[i].a)
+			hide(&d.extra[i].b)
+		}
+		all, prim := sortSels(append(slices.Clone(d.extra), d.sel), len(d.extra))
+		d.sel = all[prim]
+		d.extra = append(append(d.extra[:0], all[:prim]...), all[prim+1:]...)
+		if len(d.extra) == 0 {
+			d.extra = nil
 		}
 	}
 	_ = line
@@ -415,8 +430,8 @@ func (fo *folder) ellipsisAt(x, y float32) (int, bool) {
 	return 0, false
 }
 
-// shift 在内容从 before 变成 now 以后挪折叠：改的那段前面的不动，后面的跟着挪行号，头一行在改的那段里的丢掉；
-// 然后按现在的字重算每个折到哪。
+// shift 在内容从 before 变成 now 以后挪折叠：改的那段前面的不动，后面的跟着挪行号，头一行在改的那段里的丢掉
+// ——只改了头一行这一行的（在折起来的那行上打字，光标就在那里）留着；然后按现在的字重算每个折到哪（不能折了的丢掉）。
 func (fo *folder) shift(before, now []string) {
 	if len(fo.folded) == 0 {
 		return
@@ -430,10 +445,11 @@ func (fo *folder) shift(before, now []string) {
 		q++
 	}
 	delta := len(now) - len(before)
+	oneLine := len(before)-q-p == 1 && len(now)-q-p == 1 // 只改了第 p 行，行数没变
 	out := map[int]int{}
 	for h, end := range fo.folded {
 		switch {
-		case h < p:
+		case h < p, h == p && oneLine:
 			out[h] = end
 		case h >= len(before)-q:
 			out[h+delta] = end + delta

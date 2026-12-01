@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"github.com/lemoeade/grove/internal/repo"
 	"maps"
 	"slices"
@@ -470,7 +471,14 @@ func groupCount(st git.Status, k git.Kind) int {
 // 选中一个工作树是展开它、右栏看它的分支历史，开着的 Diff 不动；回车展开 / 收起它（双击在工作区中打开由那一行管）。
 // 选中一条贮藏只是停在上面（点它展开 / 收起由那一行自己管），回车展开 / 收起。
 // 选了好几行（⌘点、⇧点、⌘A，见 gitchosen.go）时点击不预览，回车把选中的改动都开成固定的 Diff。
-func (gm GitMod) OnChangeSelected(pin bool) {
+// pin 是双击（那一行自己报的）；回车走 EnterGitRow。
+func (gm GitMod) OnChangeSelected(pin bool) { gm.onSelected(pin, false) }
+
+// EnterGitRow 是 Git 栏列表上按了回车：同双击，另外工作树、贮藏、未跟踪目录展开 / 收起。
+// 和鼠标分开报：指针停在选中的那一行上时回车也得算回车（单击、双击展开 / 收起由那一行自己管）。
+func (gm GitMod) EnterGitRow() { gm.onSelected(true, true) }
+
+func (gm GitMod) onSelected(pin, enter bool) {
 	rows := gm.GitRows()
 	switch n := gm.a.Ws.Git.Chosen.Len(); {
 	case n > 1, n == 1 && !gm.a.Ws.Git.Chosen.Has(rowKey(rows, gm.a.Ws.Git.Sel)):
@@ -513,7 +521,7 @@ func (gm GitMod) OnChangeSelected(pin bool) {
 		gm.a.Ws.Git.stash, gm.a.Ws.Git.stashDoc = cr.Stash.Hash, gm.ed().CurrentDoc()
 		gm.hist().clearRefHistories(nil)
 		gm.a.UseRepo(cr.Repo)
-		if pin && gm.a.Ws.Git.hover != sel { // 回车；鼠标的单击、双击是那一行自己的
+		if enter { // 鼠标的单击、双击是那一行自己的
 			gm.ToggleStash(cr.Repo, cr.Stash)
 		}
 		return
@@ -521,7 +529,7 @@ func (gm GitMod) OnChangeSelected(pin bool) {
 	if cr.Kind == RowWorktree { // 选中就展开（同时只展开一个）；回车展开 / 收起，双击在工作区中打开（那一行自己管）
 		gm.a.Ws.Git.wt, gm.a.Ws.Git.wtDoc = cr.Wt.Path, gm.ed().CurrentDoc()
 		if pin {
-			if gm.a.Ws.Git.hover != sel {
+			if enter {
 				gm.ToggleWorktree(cr.Repo, cr.Wt)
 			}
 			return
@@ -547,7 +555,7 @@ func (gm GitMod) OnChangeSelected(pin bool) {
 	gm.a.UseRepo(cr.Repo)
 	if cr.Change.Dir { // 未跟踪目录：选中停在上面，不开 Diff（点它展开 / 收起由那一行自己管），回车展开 / 收起
 		gm.a.Ws.Git.dir, gm.a.Ws.Git.dirDoc = cr.Key(), gm.ed().CurrentDoc()
-		if pin && gm.a.Ws.Git.hover != sel {
+		if enter {
 			gm.ToggleUntrackedDir(cr.Repo, cr.Change.Path)
 		}
 		return
@@ -697,6 +705,7 @@ type gitOpsQueueDeps interface {
 	Blocked(why string) bool
 	RunOp(r *Repo, label string, args ...string)
 	RunOpThen(r *Repo, label string, then func(out string), args ...string)
+	runChecked(r *Repo, label string, check func(ctx context.Context, root string) error, then func(out string), args ...string)
 }
 
 func (gm GitMod) opsQueue() gitOpsQueueDeps { return gm.a.Ops() }

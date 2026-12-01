@@ -12,6 +12,7 @@
 package mdprep
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 
@@ -106,8 +107,6 @@ func prepare(src string) *Doc {
 		}
 		out[i] = s + nl
 	}
-	var defs strings.Builder
-
 	start := 0
 	if r, end, ok := frontMatter(lines); ok {
 		r.Line, r.Lines = 0, end+1
@@ -118,6 +117,47 @@ func prepare(src string) *Doc {
 		d.Regions = append(d.Regions, r)
 		start = end + 1
 	}
+
+	// 一趟走完：每种容器标签记着到这一行为止开、闭标签的差（total），没配平的开标签压在那个标签的栈上（base 是它
+	// 开之前的差）；差降到某个开标签的 base 时就定了它：正好等于、这一行又只写着闭标签就是一段，否则不是。以前每个
+	// 没配平的开标签各自往后扫到配平（或文件尾），开标签多、又都没闭的时候是 开标签数×行数。
+	type cand struct {
+		i, end, last int
+		tag          string
+		ok           bool
+	}
+	type pend struct{ c, base int }
+	var cands []cand
+	total := make([]int, len(containerTags))
+	stacks := make([][]pend, len(containerTags))
+	deltas := make([]int, len(containerTags))
+	step := func(k int) {
+		ln := strings.TrimRight(lines[k], "\r\n")
+		if !tagDeltas(ln, deltas) {
+			return
+		}
+		for t, dt := range deltas {
+			if dt == 0 {
+				continue
+			}
+			total[t] += dt
+			st := stacks[t]
+			for dt < 0 && len(st) > 0 && st[len(st)-1].base >= total[t] {
+				top := st[len(st)-1]
+				st = st[:len(st)-1]
+				c := &cands[top.c]
+				c.last = k
+				c.ok = top.base == total[t] && strings.EqualFold(strings.TrimSpace(ln), "</"+containerTags[t]+">")
+			}
+			stacks[t] = st
+		}
+	}
+	type note struct {
+		i    int
+		def  string
+		foot bool
+	}
+	var notes []note
 
 	var fc byte // 在围栏代码块里：围栏的字符和长度
 	var fn int
@@ -145,27 +185,81 @@ func prepare(src string) *Doc {
 			continue
 		}
 		if isDef(ln) {
-			defs.WriteString(strings.TrimSpace(ln))
-			defs.WriteByte('\n')
+			notes = append(notes, note{i: i, def: strings.TrimSpace(ln)})
 		}
-		if !d.Footnotes && strings.HasPrefix(strings.TrimLeft(ln, " "), "[^") && strings.Contains(ln, "]:") {
-			d.Footnotes = true
+		if strings.HasPrefix(strings.TrimLeft(ln, " "), "[^") && strings.Contains(ln, "]:") {
+			notes = append(notes, note{i: i, foot: true})
 		}
-		tag := openTag(ln)
-		if tag == "" {
+		if openTag(ln) == "" {
+			step(i)
 			continue
 		}
-		r, last, ok := container(lines, i, tag)
-		if !ok {
+		// 开标签所在的 HTML 块（到空行为止）：里面每个开标签行都可能是一段的开头（外层没配上时里层自己配）
+		type opener struct{ j, t, base int }
+		var opens []opener
+		end := i
+		for end < len(lines) && strings.TrimSpace(lines[end]) != "" {
+			if tag := openTag(strings.TrimRight(lines[end], "\r\n")); tag != "" {
+				t := slices.Index(containerTags, tag)
+				opens = append(opens, opener{end, t, total[t]})
+			}
+			step(end)
+			end++
+		}
+		for _, o := range opens {
+			if total[o.t] <= o.base {
+				continue // 块里就配平了
+			}
+			cands = append(cands, cand{i: o.j, end: end, last: -1, tag: containerTags[o.t]})
+			st := stacks[o.t]
+			k := len(st)
+			for k > 0 && st[k-1].base > o.base {
+				k--
+			}
+			stacks[o.t] = slices.Insert(st, k, pend{len(cands) - 1, o.base})
+		}
+		i = end - 1
+	}
+
+	// 从前往后取配上了的，取了的那一段里面的不再看
+	next := start
+	var defs strings.Builder
+	n := 0
+	for _, c := range cands {
+		if !c.ok || c.i < next {
 			continue
 		}
-		r.Line, r.Lines = i, last-i+1
-		r.Code = strings.Join(lines[i+1:last], "")
+		for ; n < len(notes) && notes[n].i < c.i; n++ {
+			if notes[n].foot {
+				d.Footnotes = true
+			} else {
+				defs.WriteString(notes[n].def + "\n")
+			}
+		}
+		for n < len(notes) && notes[n].i <= c.last {
+			n++
+		}
+		r := Region{
+			Kind:  Container,
+			Tag:   c.tag,
+			Open:  strings.Join(lines[c.i:c.end], ""),
+			Body:  strings.Join(lines[c.end:c.last], ""),
+			Line:  c.i,
+			Lines: c.last - c.i + 1,
+			Code:  strings.Join(lines[c.i+1:c.last], ""),
+		}
 		fence := fenceFor(r.Code)
-		replace(i, fence+Lang+" "+strconv.Itoa(len(d.Regions)))
-		replace(last, fence)
+		replace(c.i, fence+Lang+" "+strconv.Itoa(len(d.Regions)))
+		replace(c.last, fence)
 		d.Regions = append(d.Regions, r)
-		i = last
+		next = c.last + 1
+	}
+	for ; n < len(notes); n++ {
+		if notes[n].foot {
+			d.Footnotes = true
+		} else {
+			defs.WriteString(notes[n].def + "\n")
+		}
 	}
 	if copied {
 		d.Src = strings.Join(out, "")
@@ -363,69 +457,38 @@ func openTag(ln string) string {
 	return ""
 }
 
-// container 认第 i 行开头的跨块容器：开标签所在的 HTML 块（到空行为止）里开、闭标签没配平，后面有一行只写着
-// 配平它的闭标签。返回这一段和闭标签那一行。中间的围栏代码块里的标签不算。
-func container(lines []string, i int, tag string) (Region, int, bool) {
-	open, close := "<"+tag, "</"+tag+">"
-	depth := 0
-	count := func(ln string) {
-		low := strings.ToLower(ln)
-		for k := 0; k < len(low); {
-			j := strings.IndexByte(low[k:], '<')
-			if j < 0 {
-				break
+// tagDeltas 把行 ln 里每种容器标签开、闭的差写进 out（和 containerTags 一一对应）；没有 '<' 时返回 false、out 不动。
+// 开标签是 "<tag" 后面跟空格、制表符或 '>'，闭标签是 "</tag>"，大小写不论。
+func tagDeltas(ln string, out []int) bool {
+	if strings.IndexByte(ln, '<') < 0 {
+		return false
+	}
+	clear(out)
+	for k := 0; k < len(ln); k++ {
+		j := strings.IndexByte(ln[k:], '<')
+		if j < 0 {
+			break
+		}
+		k += j
+		rest := ln[k+1:]
+		closing := strings.HasPrefix(rest, "/")
+		if closing {
+			rest = rest[1:]
+		}
+		for t, tag := range containerTags {
+			if len(rest) <= len(tag) || !strings.EqualFold(rest[:len(tag)], tag) {
+				continue
 			}
-			k += j
-			switch {
-			case strings.HasPrefix(low[k:], close):
-				depth--
-				k += len(close)
-			case strings.HasPrefix(low[k:], open) && k+len(open) < len(low) && strings.IndexByte(" \t>", low[k+len(open)]) >= 0:
-				depth++
-				k += len(open)
-			default:
-				k++
+			if c := rest[len(tag)]; closing && c == '>' {
+				out[t]--
+			} else if !closing && (c == ' ' || c == '\t' || c == '>') {
+				out[t]++
+			} else {
+				continue
 			}
+			k += len(tag)
+			break
 		}
 	}
-	// 开标签所在的 HTML 块
-	end := i
-	for end < len(lines) && strings.TrimSpace(lines[end]) != "" {
-		count(lines[end])
-		end++
-	}
-	if depth <= 0 {
-		return Region{}, 0, false
-	}
-	var fc byte
-	var fn int
-	for k := end; k < len(lines); k++ {
-		ln := strings.TrimRight(lines[k], "\r\n")
-		if fc != 0 {
-			if c, n, info := fenceLine(ln); c == fc && n >= fn && strings.TrimSpace(info) == "" {
-				fc = 0
-			}
-			continue
-		}
-		if c, n, _ := fenceLine(ln); c != 0 {
-			fc, fn = c, n
-			continue
-		}
-		count(ln)
-		if depth == 0 {
-			if !strings.EqualFold(strings.TrimSpace(ln), close) {
-				return Region{}, 0, false
-			}
-			return Region{
-				Kind: Container,
-				Tag:  tag,
-				Open: strings.Join(lines[i:end], ""),
-				Body: strings.Join(lines[end:k], ""),
-			}, k, true
-		}
-		if depth < 0 {
-			return Region{}, 0, false
-		}
-	}
-	return Region{}, 0, false
+	return true
 }

@@ -16,13 +16,14 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// fake 是假的后端：Src 以 bad 开头是源码错（Mermaid 那样的多行），boom 开头是后端坏了，slow 开头等 release，
+// fake 是假的后端：Src 以 bad 开头是源码错（Mermaid 那样的多行），boom 开头是后端坏了，taint 开头是这一张在页面里没画成（Retry），slow 开头等 release，
 // vec 开头给一张矢量（只有路径的 SVG）；别的画一张 len(Src)×10 乘 20 DIP 的 PNG（按 Scale 放大）。记下渲染的顺序。
 type fake struct {
 	mu      sync.Mutex
 	order   []string
 	closed  int
 	release chan struct{}
+	onClose func() // Close 里调：模拟 WebView.Destroy 要等主线程，而主线程每帧要 r.mu
 }
 
 func (f *fake) Render(ctx context.Context, q Request, maxPixels int) (Output, error) {
@@ -34,6 +35,8 @@ func (f *fake) Render(ctx context.Context, q Request, maxPixels int) (Output, er
 		return Output{}, &SourceError{Msg: "Parse error on line 1:\n" + q.Src + "\n---^\nExpecting 'STR', got 'EOF'"}
 	case strings.HasPrefix(q.Src, "boom"):
 		return Output{}, errors.New("page gone")
+	case strings.HasPrefix(q.Src, "taint"):
+		return Output{}, &SourceError{Msg: "The operation is insecure.", Retry: true}
 	case strings.HasPrefix(q.Src, "slow"):
 		<-f.release
 	}
@@ -49,7 +52,11 @@ func (f *fake) Render(ctx context.Context, q Request, maxPixels int) (Output, er
 func (f *fake) Close() {
 	f.mu.Lock()
 	f.closed++
+	fn := f.onClose
 	f.mu.Unlock()
+	if fn != nil {
+		fn()
+	}
 }
 
 func (f *fake) rendered() []string {
@@ -420,5 +427,82 @@ func TestPaletteJSON(t *testing.T) {
 	want := `{"bg":"#ffffff","fg":"#111111","line":"#666666","accent":"#0969da","muted":"#888888","surface":"#f6f6f6","surface2":"#eeeeee","border":"#dddddd"}`
 	if got != want {
 		t.Fatalf("Palette.JSON = %s", got)
+	}
+}
+
+// 销毁后端（闲了、后端坏了、Close）不锁着 r.mu：WebView.Destroy 等主线程做完，主线程每帧都要 r.mu。
+func TestCloseBackendUnlocked(t *testing.T) {
+	r, f, _ := newFake(t)
+	f.onClose = func() { r.Gen() } // 锁着 r.mu 调 Close 的话这里死锁
+	closes := func() int { f.mu.Lock(); defer f.mu.Unlock(); return f.closed }
+
+	r.mu.Lock()
+	r.Idle = 20 * time.Millisecond
+	r.mu.Unlock()
+	r.Get(Request{Kind: Mermaid, Src: "a", Scale: 1})
+	eventually(t, "闲了销毁后端", func() bool { return closes() == 1 && !r.Alive() })
+
+	r.Get(Request{Kind: Mermaid, Src: "boom", Scale: 1})
+	eventually(t, "后端坏了销毁", func() bool { return closes() == 2 })
+
+	r.Get(Request{Kind: Mermaid, Src: "slow", Scale: 1})
+	eventually(t, "slow 在画", func() bool { s := f.rendered(); return s[len(s)-1] == "slow" && r.Alive() })
+	done := make(chan struct{})
+	go func() { r.Close(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Close 锁着 r.mu 销毁后端")
+	}
+	f.release <- struct{}{}
+	if n := closes(); n != 3 {
+		t.Errorf("销毁了 %d 次", n)
+	}
+}
+
+// 页面里没画成的（canvas 导不出、图片解不开）：后端照用，那个错过一阵再试，不像源码错那样一直记着。
+func TestRenderRetryError(t *testing.T) {
+	r, f, counts := newFake(t)
+	q := Request{Kind: Mermaid, Src: "taint", Scale: 2}
+	r.Get(q)
+	eventually(t, "没画成", func() bool { got, _ := r.Get(q); return got.Err != "" })
+	if got, _ := r.Get(q); got.Err != "The operation is insecure." || !r.Alive() || r.Pending(q) {
+		t.Fatalf("没画成：%+v，后端 %v", got, r.Alive())
+	}
+	if f.mu.Lock(); f.closed != 0 {
+		t.Errorf("后端没坏，不该关：关了 %d 次", f.closed)
+	}
+	f.mu.Unlock()
+	r.mu.Lock()
+	en := r.cache[keyOf(q)].Value.(*entry)
+	if en.expires.IsZero() {
+		r.mu.Unlock()
+		t.Fatal("这种错该过一阵再试，不该一直记着")
+	}
+	en.expires = time.Now().Add(-time.Second)
+	r.mu.Unlock()
+	if _, ok := r.Get(q); ok {
+		t.Error("过了时候的错还给")
+	}
+	eventually(t, "再试", func() bool { return len(f.rendered()) == 2 })
+	if o, _ := counts(); o != 1 {
+		t.Errorf("不该重建后端：建了 %d 次", o)
+	}
+}
+
+// 渲染页抛的错按前缀分：grove:page: 是页面坏了（不是源码错），grove:retry: 过一阵再试，别的是源码错。
+func TestEvalError(t *testing.T) {
+	var se *SourceError
+	if err := evalError("Error: grove:page:cannot load mermaid.min.js"); errors.As(err, &se) || err.Error() != "cannot load mermaid.min.js" {
+		t.Errorf("页面坏了：%#v", err)
+	}
+	if err := evalError("Error: grove:retry:The operation is insecure."); !errors.As(err, &se) || !se.Retry || se.Msg != "The operation is insecure." {
+		t.Errorf("过一阵再试：%#v", err)
+	}
+	if err := evalError("Error: Parse error on line 1:"); !errors.As(err, &se) || se.Retry || se.Msg != "Parse error on line 1:" {
+		t.Errorf("源码错：%#v", err)
+	}
+	if err := evalError(OldWebKit); !errors.As(err, &se) || se.Retry || se.Msg != OldWebKit {
+		t.Errorf("老 WebKit 照旧当源码错：%#v", err)
 	}
 }

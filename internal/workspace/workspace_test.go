@@ -558,6 +558,63 @@ func TestStateBadFile(t *testing.T) {
 	if !reflect.DeepEqual(st, Default()) {
 		t.Errorf("坏文件应该回到默认: %+v", st)
 	}
+	// 坏文件改名留着（下次存盘不盖掉它），错误里说了新名字
+	if _, err := os.Stat(filepath.Join(dir, StateFile)); !os.IsNotExist(err) {
+		t.Errorf("坏文件该挪开：%v", err)
+	}
+	kept, _ := filepath.Glob(filepath.Join(dir, StateFile+".broken-*"))
+	if len(kept) != 1 || err == nil || !strings.Contains(err.Error(), filepath.Base(kept[0])) {
+		t.Fatalf("坏文件留着的：%v（错：%v）", kept, err)
+	}
+	if b, _ := os.ReadFile(kept[0]); string(b) != "{坏" {
+		t.Errorf("留着的内容变了：%q", b)
+	}
+	if err := SaveState(dir, Default()); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(kept[0]); string(b) != "{坏" {
+		t.Errorf("存盘盖掉了留着的坏文件：%q", b)
+	}
+}
+
+// 写 state.json 是先写临时文件再改名：没有剩下的临时文件；写不进去（目录只读）时原来的文件原样留着。
+func TestStateAtomicWrite(t *testing.T) {
+	dir := t.TempDir()
+	st := Default()
+	st.Recent = []string{"/a"}
+	if err := SaveState(dir, st); err != nil {
+		t.Fatal(err)
+	}
+	before, _ := os.ReadFile(filepath.Join(dir, StateFile))
+	if fi, _ := os.Stat(filepath.Join(dir, StateFile)); fi.Mode().Perm() != 0o644 {
+		t.Errorf("权限 %v", fi.Mode().Perm())
+	}
+	if err := os.Chmod(dir, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(dir, 0o755) })
+	st.Recent = []string{"/b"}
+	if err := SaveState(dir, st); err == nil {
+		t.Skip("目录只读也写进去了（以 root 运行？）")
+	}
+	if after, _ := os.ReadFile(filepath.Join(dir, StateFile)); string(after) != string(before) {
+		t.Errorf("写失败时原来的文件变了：%s", after)
+	}
+	os.Chmod(dir, 0o755)
+	if err := SaveState(dir, st); err != nil {
+		t.Fatal(err)
+	}
+	ents, _ := os.ReadDir(dir)
+	if len(ents) != 1 {
+		var names []string
+		for _, e := range ents {
+			names = append(names, e.Name())
+		}
+		t.Errorf("剩下了临时文件：%v", names)
+	}
+	if got, _ := LoadState(dir); len(got.Recent) != 1 || got.Recent[0] != "/b" {
+		t.Errorf("读回来：%v", got.Recent)
+	}
 }
 
 // Store：几个窗口共用的 state.json。存的是副本（State 改了不影响它）；没变就不写；没有目录不存；写出来的和 SaveState 一样。
@@ -642,32 +699,84 @@ func TestLoadSettings(t *testing.T) {
 	}
 }
 
-// 终端配置的 clamp：名字空的、重名的（留前面的）、命令空的、参数超过 200 字节的丢掉，环境里不是 K=V 的行去掉，
-// 最多 10 个；名字和命令去掉两头空白。Profile 按名字找，"" 和没有的是 nil；Command 没参数是 -l。
+// 能用的终端配置（Profiles）：名字空的、重名的（留前面的）、命令空的、参数超过 4096 字节的不算，环境里不是 K=V 的行
+// 去掉，最多 10 个；名字和命令去掉两头空白；sh -c 跟几百字节的脚本照样能用。Profile 按名字找，"" 和没有的是 nil；
+// Command 没参数是 -l。Clamp（读 state.json）不拿它重写表：用不了的行原样留着，只去掉整行空着的、多出 10 个的。
 func TestProfilesClamp(t *testing.T) {
+	script := "echo " + strings.Repeat("x", 300)
 	s := Settings{TermProfiles: []TermProfile{
 		{Name: " fish ", Shell: " fish ", Env: []string{"A=1", "bad", "=x", "B C=2", "D="}},
 		{Name: "", Shell: "/bin/zsh"},
 		{Name: "fish", Shell: "/bin/bash"},
 		{Name: "noshell"},
-		{Name: "long", Shell: "/bin/sh", Args: []string{strings.Repeat("x", 201)}},
+		{Name: "long", Shell: "/bin/sh", Args: []string{strings.Repeat("x", 4097)}},
 		{Name: "nu", Shell: "/opt/homebrew/bin/nu", Args: []string{"--login", "-e", "echo hi"}},
+		{Name: "script", Shell: "/bin/sh", Args: []string{"-c", script}},
 	}}
 	for i := range 12 {
 		s.TermProfiles = append(s.TermProfiles, TermProfile{Name: "p" + strconv.Itoa(i), Shell: "/bin/sh"})
 	}
-	s.Clamp()
-	if len(s.TermProfiles) != MaxTermProfiles {
-		t.Fatalf("留了 %d 个：%+v", len(s.TermProfiles), s.TermProfiles)
+	ps := s.Profiles()
+	if len(ps) != MaxTermProfiles {
+		t.Fatalf("能用的 %d 个：%+v", len(ps), ps)
 	}
-	f := s.TermProfiles[0]
+	f := ps[0]
 	if f.Name != "fish" || f.Shell != "fish" || !slices.Equal(f.Env, []string{"A=1", "D="}) || !slices.Equal(f.Command(), []string{"fish", "-l"}) {
 		t.Fatalf("第一个：%+v", f)
 	}
 	if nu := s.Profile("nu"); nu == nil || !slices.Equal(nu.Command(), []string{"/opt/homebrew/bin/nu", "--login", "-e", "echo hi"}) {
 		t.Fatalf("nu：%+v", nu)
 	}
-	if s.TermProfiles[1].Name != "nu" || s.TermProfiles[2].Name != "p0" || s.Profile("") != nil || s.Profile("long") != nil || s.Profile("p8") != nil {
-		t.Fatalf("顺序、找不到的：%+v", s.TermProfiles)
+	if sc := s.Profile("script"); sc == nil || !slices.Equal(sc.Command(), []string{"/bin/sh", "-c", script}) {
+		t.Fatalf("script：%+v", sc)
+	}
+	if ps[1].Name != "nu" || ps[2].Name != "script" || ps[3].Name != "p0" || s.Profile("") != nil || s.Profile("long") != nil || s.Profile("p7") != nil {
+		t.Fatalf("顺序、找不到的：%+v", ps)
+	}
+
+	raw := []TermProfile{
+		{Name: "fish", Shell: "/bin/fish", Env: []string{"A=1", "bad"}},
+		{},
+		{Name: "long", Shell: "/bin/sh", Args: []string{strings.Repeat("x", 5000)}},
+		{Name: "half"},
+	}
+	c := Settings{TermProfiles: slices.Clone(raw)}
+	c.Clamp()
+	if want := []TermProfile{raw[0], raw[2], raw[3]}; !reflect.DeepEqual(c.TermProfiles, want) {
+		t.Fatalf("Clamp 以后：%+v", c.TermProfiles)
+	}
+	for i := range 12 {
+		c.TermProfiles = append(c.TermProfiles, TermProfile{Name: "q" + strconv.Itoa(i), Shell: "/bin/sh"})
+	}
+	c.Clamp()
+	if len(c.TermProfiles) != MaxTermProfiles {
+		t.Fatalf("Clamp 留了 %d 行", len(c.TermProfiles))
+	}
+}
+
+// 带 UTF-8 BOM 的工作区文件、.vscode/settings.json 照样读得出，拖动排序照样写得回去（BOM 留着）。
+func TestJSONCBOM(t *testing.T) {
+	dir := t.TempDir()
+	ws := filepath.Join(dir, "a.code-workspace")
+	data := "\xef\xbb\xbf{\n  // 注释\n  \"folders\": [{\"path\": \"x\"}, {\"path\": \"y\"},],\n}\n"
+	if err := os.WriteFile(ws, []byte(data), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	x, y := filepath.Join(dir, "x"), filepath.Join(dir, "y")
+	roots, err := Load(ws)
+	if err != nil || !slices.Equal(roots, []string{x, y}) {
+		t.Fatalf("带 BOM 的工作区：%v，%v", roots, err)
+	}
+	if err := Reorder(ws, []string{y, x}); err != nil {
+		t.Fatalf("带 BOM 的工作区拖动排序：%v", err)
+	}
+	got, _ := os.ReadFile(ws)
+	if want := "\xef\xbb\xbf{\n  // 注释\n  \"folders\": [{\"path\": \"y\"}, {\"path\": \"x\"},],\n}\n"; string(got) != want {
+		t.Errorf("排完：%q", got)
+	}
+	os.MkdirAll(filepath.Join(dir, ".vscode"), 0o755)
+	os.WriteFile(filepath.Join(dir, ".vscode", "settings.json"), []byte("\xef\xbb\xbf{\"files.exclude\": {\"*.log\": true}}"), 0o644)
+	if s, err := LoadFolderSettings(dir); err != nil || !slices.Equal(s.Exclude, []string{"*.log"}) {
+		t.Errorf("带 BOM 的 settings.json：%v，%v", s, err)
 	}
 }

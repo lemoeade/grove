@@ -2,6 +2,8 @@ package docs
 
 import (
 	"bytes"
+	"encoding/binary"
+	"hash/crc32"
 	"image"
 	"image/png"
 	"os"
@@ -97,5 +99,33 @@ func TestImgSides(t *testing.T) {
 	s = imgSides(git.DiffContent{OldName: "a.png", NewName: "a.png", Old: []byte("不是图"), New: b.Bytes()})
 	if s[0].Image != nil || !strings.HasPrefix(s[0].Err, "图片解码失败：") {
 		t.Errorf("坏图：%+v", s[0])
+	}
+}
+
+// hugePNG 是一张 1×1 的 PNG，IHDR 改成写着 w×h（只看图头的读得出这个大小，文件只有几十字节）。
+func hugePNG(w, h uint32) []byte {
+	var b bytes.Buffer
+	png.Encode(&b, image.NewGray(image.Rect(0, 0, 1, 1)))
+	data := b.Bytes()
+	ihdr := data[8+4 : 8+4+4+13] // 跳过签名和长度：类型 + 13 字节数据
+	binary.BigEndian.PutUint32(ihdr[4:], w)
+	binary.BigEndian.PutUint32(ihdr[8:], h)
+	binary.BigEndian.PutUint32(data[8+4+4+13:], crc32.ChecksumIEEE(ihdr))
+	return data
+}
+
+// 像素上限：图头写着几万×几万的（文件很小）在解码之前就拒掉；上限以内、认不出图头的不拦。
+func TestCheckPixels(t *testing.T) {
+	if err := CheckPixels(hugePNG(20000, 20000)); err == nil || !strings.Contains(err.Error(), "20000×20000") {
+		t.Errorf("20000×20000：%v", err)
+	}
+	if err := CheckPixels(hugePNG(4032, 3024)); err != nil {
+		t.Errorf("手机照片的大小也拦了：%v", err)
+	}
+	if err := CheckPixels([]byte("not an image")); err != nil {
+		t.Errorf("认不出的该留给解码器：%v", err)
+	}
+	if TooManyPixels(7000, 7000) != nil || TooManyPixels(8000, 7000) == nil || TooManyPixels(1<<31-1, 1<<31-1) == nil {
+		t.Error("上限算错了")
 	}
 }

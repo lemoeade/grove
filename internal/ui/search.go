@@ -558,7 +558,12 @@ func searchResults(win *app.Window, wsp *app.Workspace, actApp searchResultsAppA
 	// 行上的按钮、右键菜单会改 Rows：等整个列表建完再做，不然后面几行拿着旧的下标越界
 	var later func()
 	do := func(fn func()) { later = fn }
-	list := sideList(win.Settings(), wsOf(win, wsp), c, &wsOf(win, wsp).searchList, len(s.Rows), func(row wui.ListRow) { searchRow(win, wsp, actApp, actSearch, row, s.Rows[row.Index], do) })
+	again := false // 这一帧单击了某一行：点已经选着的那行不算 Changed，也要再开一次 / 再折一次
+	list := sideList(win.Settings(), wsOf(win, wsp), c, &wsOf(win, wsp).searchList, len(s.Rows), func(row wui.ListRow) {
+		if searchRow(win, wsp, actApp, actSearch, row, s.Rows[row.Index], do) {
+			again = true
+		}
+	})
 	if later != nil {
 		later()
 	}
@@ -567,6 +572,9 @@ func searchResults(win *app.Window, wsp *app.Workspace, actApp searchResultsAppA
 	}
 	if list.Submitted() {
 		actSearch.OnSearchRow(false, true)
+	}
+	if again && !list.Changed() && !list.Submitted() {
+		actSearch.OnSearchRow(true, false)
 	}
 	wsOf(win, wsp).searchList.OnShortcut(c, 0, wui.KeyLeft, func() { actSearch.FoldSearchFile(false) })
 	wsOf(win, wsp).searchList.OnShortcut(c, 0, wui.KeyRight, func() { actSearch.FoldSearchFile(true) })
@@ -604,8 +612,9 @@ type searchRowAppActs interface {
 }
 
 // searchRow 画结果列表的一行：文件（箭头、名字、目录和仓库、处数），或一处（行号和那一行，命中的字高亮；
-// 替换框开着时命中的字划掉、后面跟着换成的字）。指针在上面时右边是替换 / 排除按钮。
-func searchRow(win *app.Window, wsp *app.Workspace, actApp searchRowAppActs, actSearch app.SearchMod, row wui.ListRow, sr app.SearchRow, do func(func())) {
+// 替换框开着时命中的字划掉、后面跟着换成的字）。指针在上面时右边是替换 / 排除按钮。返回这一行这一帧被单击了
+// （双击的第二下不算）。
+func searchRow(win *app.Window, wsp *app.Workspace, actApp searchRowAppActs, actSearch app.SearchMod, row wui.ListRow, sr app.SearchRow, do func(func())) (clicked bool) {
 	c := row.Context
 	t := c.Theme()
 	s := actSearch.State()
@@ -629,6 +638,7 @@ func searchRow(win *app.Window, wsp *app.Workspace, actApp searchRowAppActs, act
 		if hover {
 			wsOf(win, wsp).searchHover = row.Index
 		}
+		clicked = !el.RowDoubleClicked() && el.RowClicked()
 		el.Children(func() {
 			ic := wui.Icon(c, iconChevronRight).FontSize(iconRow).TextColor(muted).Shrink(0)
 			if sr.Open {
@@ -655,7 +665,7 @@ func searchRow(win *app.Window, wsp *app.Workspace, actApp searchRowAppActs, act
 			}
 			rowButton(c, iconClose, i18n.T("排除这个文件"), i18n.T("排除这个文件（不显示，全部替换时跳过）"), func() { do(func() { actSearch.DismissFile(sr.Match) }) })
 		})
-		return
+		return clicked
 	}
 	el := wui.Row(c).Height(22).Padding(0, 4, 0, 24).Gap(8).AlignItems(wui.Center)
 	ctxMenuRow(wsOf(win, wsp), c, row, el, menuOwner{"searchMatch", strconv.Itoa(sr.Match)}, func(mn menu) {
@@ -667,6 +677,7 @@ func searchRow(win *app.Window, wsp *app.Workspace, actApp searchRowAppActs, act
 	if hover {
 		wsOf(win, wsp).searchHover = row.Index
 	}
+	clicked = !el.RowDoubleClicked() && el.RowClicked()
 	el.Children(func() {
 		wui.Text(c, strconv.Itoa(m.Line+1)).Font(mono()).FontSize(sideSub).TextColor(muted).SingleLine().Shrink(0)
 		before, hit, after := previewParts(m)
@@ -690,6 +701,7 @@ func searchRow(win *app.Window, wsp *app.Workspace, actApp searchRowAppActs, act
 		}
 		rowButton(c, iconClose, i18n.T("排除"), app.Tip(i18n.T("排除这一处（不显示，全部替换时跳过）"), "search.dismiss"), func() { do(func() { actSearch.DismissMatch(sr.Match) }) })
 	})
+	return clicked
 }
 
 // searchRowLive 报打开菜单时的那一行（want 是当时 sr.Match 上的那一处）还在：Grove 菜单每帧用打开时的 sr 重建，

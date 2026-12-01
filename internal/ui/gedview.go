@@ -115,6 +115,7 @@ func gedDiff(win *app.Window, wsp *app.Workspace, actEd app.EdMod, actGit app.Gi
 		s.Paste = func() string { return win.Proc.ReadClipboard() }
 		s.Bindings = win.Proc.Keys().DiffEditBindings() // 和文件标签的编辑器一张键位表（改过的键一起变）
 		s.Indent = actRepos.DocIndent(d)
+		s.Tab, _ = actMD.IndentOf(d)
 	}
 	s.Whitespace = win.Shared.Settings.Whitespace
 	s.Guides = true // 和编辑器一样画缩进参考线

@@ -348,8 +348,9 @@ func (lm LSPMod) AcceptCompletion(d *docs.Doc, start int, it text.Completion) bo
 	if e.it.Start >= 0 && e.it.Start <= cur && e.it.Start <= start {
 		st = e.it.Start
 	}
-	if e.it.End > c.resCur {
-		en = cur + e.it.End - c.resCur // 光标后面要换掉的（服务器按请求那份文本算的）
+	// 光标后面要换掉的（服务器按请求那份文本算的）：InsertReplaceEdit 按替换范围（ReplaceEnd），在词中间接受不留旧后缀
+	if end := max(e.it.End, e.it.ReplaceEnd); end > c.resCur {
+		en = cur + end - c.resCur
 	}
 	txt, ex := e.text, e.ex
 	if e.it.Snippet {

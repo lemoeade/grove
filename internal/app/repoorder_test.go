@@ -133,3 +133,29 @@ func TestMoveRepo(t *testing.T) {
 		t.Errorf("文件夹工作区：%v alert=%q 目录 %v", repoRoots(b), b.Win().AlertShown().Msg, entries())
 	}
 }
+
+// 用户挑的目录（⇧⌘O 多选、打开工作树、添加子模块）：rev-parse 在后台跑，调用当下列表不变（主线程不等 git），
+// 认完一起加：仓库的子目录加仓库根，不在仓库里的当普通文件夹，不在的报错。
+func TestAddRepoDirsAsync(t *testing.T) {
+	r1 := testutil.NewRepo(t, "one")
+	os.MkdirAll(filepath.Join(r1.Root, "sub"), 0o755)
+	plain := t.TempDir()
+	_, ws := testutil.TempRepo(t)
+	a, wait := newTestApp(t, ws)
+	n := len(a.Ws.Repos)
+	var errs []string
+	called := false
+	a.Repos().AddRepoDirs([]string{filepath.Join(r1.Root, "sub"), plain, filepath.Join(plain, "没有")}, func(e []string) {
+		errs, called = e, true
+	})
+	if len(a.Ws.Repos) != n || called {
+		t.Fatalf("在主线程上就认完加了：%d 个仓库", len(a.Ws.Repos))
+	}
+	wait("加完", func() bool { return called })
+	if len(a.Ws.Repos) != n+2 || a.RepoFor(realDir(t, r1.Root)) == nil || a.RepoFor(plain) == nil || !strings.Contains(a.Ws.Toast, "不是 Git 仓库") {
+		t.Fatalf("加完：%v，toast %q", repoRoots(a), a.Ws.Toast)
+	}
+	if len(errs) != 1 || !strings.Contains(errs[0], "没有") {
+		t.Errorf("不在的目录：%q", errs)
+	}
+}

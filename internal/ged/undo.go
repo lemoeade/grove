@@ -42,12 +42,16 @@ func (u *undoLog) sync(b *text.Buffer) {
 }
 
 // edit 做一次 Buffer.Edit（do），记进撤销分组：和上一次同一种（连着打字、连着删）、隔得不久、中间没别处改过的
-// 合进上一步。
+// 合进上一步。没改动字的不记。
 func (u *undoLog) edit(b *text.Buffer, kind editKind, do func()) {
 	now := time.Now()
 	merge := kind != editOther && kind == u.kind && now.Sub(u.at) < typeGroup && b.Version() == u.ver
 	u.sync(b)
+	pre := b.Version()
 	do()
+	if b.Version() == pre {
+		return // 字没变（换成一样的字）：mygo 没记撤销步，我们也不记，不然撤销会白按一下、之后各步错开
+	}
 	if merge && len(u.undos) > 0 {
 		u.undos[len(u.undos)-1]++
 	} else {
@@ -79,6 +83,9 @@ func (u *undoLog) squash(m undoMark) {
 		return
 	}
 	merged := m.n > 0 && u.undos[m.n-1] != m.last
+	if len(u.undos) == m.n && !merged {
+		return // 这串里一次也没改动字
+	}
 	u.undos = u.undos[:m.n]
 	if merged {
 		u.undos[m.n-1] = m.last + 1

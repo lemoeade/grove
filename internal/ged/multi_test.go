@@ -247,3 +247,35 @@ func TestNextChange(t *testing.T) {
 		}
 	}
 }
+
+// 没改动字的编辑（已经排好的再排一遍）不记撤销步：接着撤销撤的还是前面连着打的那一步。
+func TestNoopEditNoUndoStep(t *testing.T) {
+	g := geom{h: 400, lh: 20}
+	d, s := cursorsState(t, "a\nb\nc|")
+	d.typeText(s, "x", editTyping)
+	d.typeText(s, "y", editTyping)
+	if got := s.Buf.String(); got != "a\nb\ncxy" {
+		t.Fatalf("typed: %q", got)
+	}
+	n := len(d.hist.undos)
+	d.exec(editor.SortLines, d.sel.b, g, s)
+	d.replace(s, pos{1, 0}, pos{1, 1}, "b", editOther) // 换成一样的字（替换成和匹配一样的）
+	if got := s.Buf.String(); got != "a\nb\ncxy" {
+		t.Fatalf("after no-op edits: %q", got)
+	}
+	if len(d.hist.undos) != n {
+		t.Fatalf("no-op edit recorded an undo step: %v", d.hist.undos)
+	}
+	d.hist.undo(s, false)
+	if got := s.Buf.String(); got != "a\nb\nc" {
+		t.Fatalf("undo after no-op edit = %q, want the whole typing group undone", got)
+	}
+
+	// 多光标里每个都没改字：也不记
+	d, s = cursorsState(t, "a|\nb|\nc")
+	n = len(d.hist.undos)
+	d.eachCursor(s, func(i int) { d.replace(s, pos{i, 0}, pos{i, 1}, d.lines[1][i][:1], editOther) })
+	if len(d.hist.undos) != n {
+		t.Fatalf("no-op multi-cursor edit recorded an undo step: %v", d.hist.undos)
+	}
+}

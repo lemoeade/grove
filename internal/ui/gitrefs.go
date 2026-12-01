@@ -167,16 +167,30 @@ func refDialog(repos []*app.Repo, actOps refDialogOpsActs, actWin refDialogWinAc
 	}
 }
 
-// refNameErr 是名字框下面的红字：已经有了、或 git 一定不收的字符；空、和原来一样不算错（按钮灰着就行）。
+// refNameErr 是名字框下面的红字：已经有了、或 git 一定不收的名字（照 git check-ref-format 的规则）；
+// 空、和原来一样不算错（按钮灰着就行）。
 func refNameErr(name, old string, exists bool) string {
 	switch {
 	case name == "" || name == old:
 		return ""
 	case exists:
 		return i18n.T("已经有这个名字了")
-	case strings.ContainsAny(name, " ~^:?*[\\") || strings.HasPrefix(name, "-") || strings.Contains(name, "..") ||
-		strings.HasSuffix(name, ".lock") || strings.HasSuffix(name, "/") || strings.HasSuffix(name, "."):
-		return i18n.T("名字里不能有空格和 ~^:?*[\\，不能以 - 开头、以 / . .lock 结尾，不能有 ..")
+	case strings.ContainsFunc(name, func(r rune) bool { return r < 0x20 || r == 0x7f || strings.ContainsRune(" ~^:?*[\\", r) }):
+		return i18n.T("名字里不能有空格、控制字符和 ~^:?*[\\")
+	case strings.HasPrefix(name, "-"):
+		return i18n.T("名字不能以 - 开头")
+	case strings.HasPrefix(name, "/") || strings.HasSuffix(name, "/") || strings.HasSuffix(name, "."):
+		return i18n.T("名字不能以 / 开头，不能以 / 或 . 结尾")
+	}
+	for _, seq := range []string{"..", "//", "@{"} {
+		if strings.Contains(name, seq) {
+			return i18n.Tf("名字里不能有 %s", seq)
+		}
+	}
+	for part := range strings.SplitSeq(name, "/") {
+		if strings.HasPrefix(part, ".") || strings.HasSuffix(part, ".lock") {
+			return i18n.T("用 / 隔开的每一段不能以 . 开头、以 .lock 结尾")
+		}
 	}
 	return ""
 }

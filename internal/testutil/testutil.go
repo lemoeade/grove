@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -25,9 +26,32 @@ var Author = "测试"
 
 // gitEnv 让临时仓库里的 git 不读本机配置，作者固定。
 func gitEnv() []string {
-	return append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1",
+	return append(cleanEnv(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1",
 		"GIT_AUTHOR_NAME="+Author, "GIT_AUTHOR_EMAIL=t@example.com",
 		"GIT_COMMITTER_NAME="+Author, "GIT_COMMITTER_EMAIL=t@example.com")
+}
+
+// localEnv 是 git rev-parse --local-env-vars 列的、指定 git 操作哪个仓库的环境变量（同 internal/git 的那份，
+// testutil 不能 import git：git 的测试要 import testutil）。从 git hook 里跑测试时 GIT_DIR、GIT_INDEX_FILE 是设着的，
+// cmd.Dir 管不住，不去掉的话临时仓库上的 add / commit 会写到真仓库里。
+var localEnv = []string{
+	"GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_CONFIG", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT",
+	"GIT_OBJECT_DIRECTORY", "GIT_DIR", "GIT_WORK_TREE", "GIT_IMPLICIT_WORK_TREE", "GIT_GRAFT_FILE",
+	"GIT_INDEX_FILE", "GIT_NO_REPLACE_OBJECTS", "GIT_REPLACE_REF_BASE", "GIT_PREFIX", "GIT_SHALLOW_FILE",
+	"GIT_COMMON_DIR",
+}
+
+// cleanEnv 是 os.Environ() 去掉 localEnv（连同 GIT_CONFIG_KEY_n / VALUE_n）。
+func cleanEnv() []string {
+	var out []string
+	for _, kv := range os.Environ() {
+		k, _, _ := strings.Cut(kv, "=")
+		if slices.Contains(localEnv, k) || strings.HasPrefix(k, "GIT_CONFIG_KEY_") || strings.HasPrefix(k, "GIT_CONFIG_VALUE_") {
+			continue
+		}
+		out = append(out, kv)
+	}
+	return out
 }
 
 // Budget 是验收里的时长预算：-race 下整条链路慢一两倍，预算放宽到 3 倍；平常就是 d。
@@ -273,6 +297,7 @@ func GitOut(t testing.TB, root string, args ...string) string {
 	t.Helper()
 	cmd := exec.Command("git", args...)
 	cmd.Dir = root
+	cmd.Env = cleanEnv()
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("git %s: %v\n%s", strings.Join(args, " "), err, out)

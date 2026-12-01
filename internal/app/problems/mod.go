@@ -49,7 +49,7 @@ type Space interface {
 	ShowProblems(on bool) // 开底栏、换到问题页；false 为关掉底栏（连同最大化）
 }
 
-// Runner 是跑检查命令要的：后台作用域（r 为 nil 是仓库外的文件：不会取消）、超时和记进输出栏。
+// Runner 是跑检查命令要的：后台作用域（r 为 nil 是仓库外的文件：换工作区取消）、超时和记进输出栏。
 type Runner interface {
 	Scope(r *repo.Repo) core.Scope
 	LintTimeout() time.Duration

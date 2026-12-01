@@ -325,10 +325,21 @@ func askTermd(sock string) TermdState {
 }
 
 // StopTermDaemon 是"停止终端后台进程…"：问过之后挂断 termd 里所有的 shell（SIGHUP）；
-// 开着的格显示已退出，termd 没有会话、没有连接后自己退出。
+// 开着的格显示已退出，termd 没有会话、没有连接后自己退出。问之前先在后台问一遍 termd 现在有几个会话
+// （连 termd 最多等好几秒：它卡住的时候正是用户要停它的时候，不能卡界面）。
 func (tm TermMod) StopTermDaemon() {
 	sock := tm.termdSock()
-	st := askTermd(sock)
+	core.Go(wsScope(tm.a), func(context.Context) (TermdState, error) {
+		return askTermd(sock), nil
+	}, func(st TermdState, err error) {
+		if err == nil {
+			tm.askStopTermd(sock, st)
+		}
+	})
+}
+
+// askStopTermd 是 StopTermDaemon 问到 termd 的样子之后：没有会话就说一声，有就问要不要停。
+func (tm TermMod) askStopTermd(sock string, st TermdState) {
 	if !st.Running || st.Total == 0 {
 		tm.a.Ws.Toast = i18n.T("终端后台进程里没有会话")
 		return

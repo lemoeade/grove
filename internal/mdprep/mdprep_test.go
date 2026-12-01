@@ -4,6 +4,9 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/lemoeade/grove/internal/testutil"
 )
 
 func lineCount(s string) int { return strings.Count(s, "\n") }
@@ -97,5 +100,36 @@ func TestDefsFootnotes(t *testing.T) {
 	plain := "# 普通\n\n正文\n"
 	if d := Prepare(plain); d.Src != plain || len(d.Regions) != 0 {
 		t.Fatal("没有要整理的也改了")
+	}
+}
+
+// 一个 HTML 块里外层没配上时里层自己配；注释里的标签不算；很多没闭的开标签一趟走完（以前每个都扫到文件尾）。
+func TestContainersOnePass(t *testing.T) {
+	d := Prepare("<div>\n<div>\n\n正文\n\n</div>\n")
+	if len(d.Regions) != 1 || d.Regions[0].Line != 1 || d.Regions[0].Body != "\n正文\n\n" {
+		t.Fatalf("inner opener: %+v", d.Regions)
+	}
+	d = Prepare("<details>\n\n<!-- </details> -->\n\n</details>\n")
+	if len(d.Regions) != 1 || d.Regions[0].Lines != 5 {
+		t.Fatalf("comment: %+v", d.Regions)
+	}
+	// 一段前后的链接定义照收，段里的不收（段里的另外整理）
+	d = Prepare("[a]: /a\n\n<div>\n\n[b]: /b\n\n</div>\n\n[c]: /c\n")
+	if len(d.Regions) != 1 || d.Defs != "[a]: /a\n[c]: /c\n" {
+		t.Fatalf("defs = %q regions %+v", d.Defs, d.Regions)
+	}
+
+	var b strings.Builder
+	for range 20000 {
+		b.WriteString("<div>\n\n正文 <p class=x>\n\n")
+	}
+	b.WriteString("<details>\n\n尾\n\n</details>\n")
+	start := time.Now()
+	d = Prepare(b.String())
+	if el := time.Since(start); el > testutil.Budget(500*time.Millisecond) {
+		t.Fatalf("20000 unclosed tags took %v", el)
+	}
+	if len(d.Regions) != 1 || d.Regions[0].Tag != "details" {
+		t.Fatalf("regions = %d", len(d.Regions))
 	}
 }

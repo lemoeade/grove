@@ -1,6 +1,8 @@
 package ui
 
 import (
+	"fmt"
+	"strings"
 	"testing"
 
 	wui "github.com/egoist/mygo/ui"
@@ -61,5 +63,35 @@ func TestPeekCardUI(t *testing.T) {
 	}
 	if a.Ed().TogglePeek(d, 4) || uitest.PeekDoc(a) != nil { // 不接：ged 照旧选中那一行
 		t.Error("块外的行号不该开卡")
+	}
+}
+
+// 整篇重写的块：卡里只列前 300 行旧行，最后一行说还有多少行、去 Diff 里看；不为几万行每帧建几万个元素。
+func TestPeekCardCapsLines(t *testing.T) {
+	repo := testutil.NewRepo(t, "peek")
+	var old, cur strings.Builder
+	for i := range 20000 {
+		fmt.Fprintf(&old, "old %d\n", i)
+		fmt.Fprintf(&cur, "new %d\n", i)
+	}
+	repo.Write("a.txt", old.String())
+	repo.Commit("base")
+	repo.Write("a.txt", cur.String())
+	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
+	r := uitest.Repos(a)[0]
+	d := a.Ed().OpenFile(r, "a.txt", true)
+	wait("读好", func() bool { return uitest.Buf(d) != nil && uitest.Base(d) != nil && !uitest.Loading(d) })
+	tt.Frame()
+	tt.Frame()
+	if !a.Ed().TogglePeek(d, 0) {
+		t.Fatal("没开卡")
+	}
+	tt.Frame()
+	tt.Frame()
+	if !shown(tt, "−20000") || !shown(tt, "还有 19700 行没列出来，在 Diff 中打开看全部") {
+		t.Fatalf("卡：%q", tt.Texts()[:min(len(tt.Texts()), 20)])
+	}
+	if n := len(tt.Texts()); n > 2000 {
+		t.Errorf("画了 %d 段字", n)
 	}
 }

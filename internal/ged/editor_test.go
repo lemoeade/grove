@@ -138,13 +138,42 @@ func TestEditorFolding(t *testing.T) {
 	if len(d.Folded()) != 0 || len(d.Rows()) != len(more) {
 		t.Errorf("全部展开：%v", d.Folded())
 	}
-	// 头一行变得不能折了：丢掉
+	// 头一行变得不能折了（成了空行）：丢掉
 	d.fold.fold(16)
 	gone := slices.Clone(more)
-	gone[16] = "x"
+	gone[16] = ""
 	d.SetText(3, func() []string { return gone }, d.lang)
 	if d.fold.has(16) {
 		t.Errorf("不能折了的还折着")
+	}
+}
+
+// 在折叠的头一行里打字（改函数名、加注释）不展开它；改了好几行、头一行不能折了才丢。
+func TestEditorFoldHeadEdit(t *testing.T) {
+	buf := text.NewBuffer(strings.Join(goSrc, "\n"))
+	d := NewEditor()
+	d.SetBuffer(buf, editor.LanguageFor("main.go"))
+	d.fold.fold(7)
+	s := &Style{Buf: buf}
+	d.sel = selection{side: 1, a: pos{7, 13}, b: pos{7, 13}}
+	d.typeText(s, " // x", editTyping)
+	if d.Lines()[7] != "func main() { // x" {
+		t.Fatalf("打字后第 7 行 %q", d.Lines()[7])
+	}
+	if !d.fold.has(7) {
+		t.Errorf("在头一行打字展开了折叠：%v", d.Folded())
+	}
+	ren := slices.Clone(d.Lines())
+	ren[7] = "func run() { // x"
+	d.SetText(9, func() []string { return ren }, d.lang)
+	if !d.fold.has(7) {
+		t.Errorf("外面改了头一行展开了折叠：%v", d.Folded())
+	}
+	// 头一行往上插一行：折叠跟着挪
+	moved := append([]string{"// top"}, ren...)
+	d.SetText(10, func() []string { return moved }, d.lang)
+	if !slices.Equal(d.Folded(), []int{8}) {
+		t.Errorf("上面插一行后折叠在 %v", d.Folded())
 	}
 }
 
@@ -259,11 +288,13 @@ func TestEditorRowOf(t *testing.T) {
 	// 第 0 行估的折成三个屏幕行；排出来是两行（tops）也不改 RowOf：排出来的数是滚到眼前才有的，
 	// 拿它算的话往下滚时一块里的屏幕行数一帧一帧地变，预览一跳一跳
 	d.wrap.on, d.wrap.topsDirty, d.wrap.etopsDirty = true, false, false
-	d.wrap.tops, d.wrap.etops = d.wrap.tops[:0], d.wrap.etops[:0]
-	for i := range d.nrows() + 1 {
-		d.wrap.etops = append(d.wrap.etops, i+min(i, 1)*2)
-		d.wrap.tops = append(d.wrap.tops, i+min(i, 1))
+	d.wrap.tops.n, d.wrap.etops.n = make([]int32, d.nrows()), make([]int32, d.nrows())
+	for i := range d.nrows() {
+		d.wrap.tops.n[i], d.wrap.etops.n[i] = 1, 1
 	}
+	d.wrap.tops.n[0], d.wrap.etops.n[0] = 2, 3
+	d.wrap.tops.build()
+	d.wrap.etops.build()
 	for _, c := range []struct{ line, row float64 }{{0, 0}, {0.5, 1.5}, {1, 3}, {2.25, 4.25}} {
 		if got := d.vp.RowOf(c.line); got != c.row {
 			t.Errorf("折行后 RowOf(%v) = %v，应为 %v", c.line, got, c.row)
@@ -399,5 +430,27 @@ func TestEditorCaretMargin(t *testing.T) {
 	}
 	if st := d.Stuck(1); len(st) != 1 {
 		t.Errorf("吸着 %v，应是 func f 那一行", st)
+	}
+}
+
+// 多光标时折起来：别的光标在藏起来的行里也挪到头一行的行尾（挪到一处的并成一个），打字不会改到看不见的行。
+func TestEditorFoldExtraCarets(t *testing.T) {
+	d := plainEd(t, goSrc)
+	d.PlaceCaret(9, 3) // 主光标在 func main 里
+	d.extra = []selection{{side: 1, a: pos{3, 1}, b: pos{3, 1}}, {side: 1, a: pos{8, 2}, b: pos{8, 2}}, {side: 1, a: pos{10, 0}, b: pos{10, 0}}}
+	if !d.fold.fold(7) {
+		t.Fatal("折不起 func main")
+	}
+	end := pos{7, len(goSrc[7])}
+	if d.sel.b != end {
+		t.Errorf("主光标：%v", d.sel.b)
+	}
+	if len(d.extra) != 1 || d.extra[0].b != (pos{3, 1}) {
+		t.Fatalf("别的光标：%+v（藏着的两个该并到 %v，import 里那个不动）", d.extra, end)
+	}
+	for _, r := range d.Selections() {
+		if hid := func(l int) bool { return l > 7 && l <= 11 }; hid(r.AL) || hid(r.BL) {
+			t.Errorf("还有光标在藏着的行里：%+v", r)
+		}
 	}
 }

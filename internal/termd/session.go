@@ -28,6 +28,7 @@ type session struct {
 	term    *terminal.Terminal
 	proc    *proc
 	pumped  chan struct{} // 输出读完了
+	inq     chan []byte   // 敲的字，inputLoop 一笔一笔写给伪终端（见 input）
 	cols    int
 	rows    int
 	cellW   int
@@ -117,11 +118,12 @@ func newSession(srv *Server, sid string, req NewReq) (*session, error) {
 	s = &session{
 		srv:  srv,
 		info: Info{Sid: sid, WS: req.WS, Repo: req.Repo, Dir: dir, Pid: pr.pid(), Started: time.Now()},
-		term: term, proc: pr, pumped: make(chan struct{}),
+		term: term, proc: pr, pumped: make(chan struct{}), inq: make(chan []byte, inputQueue),
 		cols: cols, rows: rows, cellW: req.CellW, cellH: req.CellH,
 	}
 	go s.pump()
 	go s.wait()
+	go s.inputLoop()
 	return s, nil
 }
 
@@ -360,12 +362,36 @@ func (s *session) lingerLocked() {
 	})
 }
 
+// inputQueue 是一个会话最多排着几笔还没写进伪终端的输入，再多的丢掉。
+const inputQueue = 256
+
+// input 把敲的字排给 inputLoop，不在这里写：前台程序不读 stdin 时伪终端的输入满了、写会一直卡着，
+// 读连接的循环（stream）卡在这里就收不到之后的 kill / detach，窗口那边写连接也跟着卡住。
 func (s *session) input(p []byte) {
 	s.mu.Lock()
 	dead := s.exited || s.killed
 	s.mu.Unlock()
-	if !dead {
-		s.proc.Write(p)
+	if dead {
+		return
+	}
+	select {
+	case s.inq <- p:
+	default:
+		s.srv.logf("会话 %s：程序不读输入，排着的太多，丢掉 %d 字节", s.info.Sid, len(p))
+	}
+}
+
+// inputLoop 按顺序把敲的字写进伪终端，直到 shell 退出；关掉会话时伪终端关了，卡着的写也就返回了。
+func (s *session) inputLoop() {
+	for {
+		select {
+		case p := <-s.inq:
+			if _, err := s.proc.Write(p); err != nil {
+				return
+			}
+		case <-s.proc.done:
+			return
+		}
 	}
 }
 

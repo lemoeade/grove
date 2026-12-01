@@ -228,8 +228,9 @@ type wrapState struct {
 	d          *Diff
 	on         bool       // 这一帧 Style.Wrap
 	wrapW      [2]float32 // 两边折行的宽（layouts 是按它排的）
-	tops       []int      // rows 的每一行从第几个“屏幕行”开始（多一个，最后是总数）；不换行时不用
-	etops      []int      // 同 tops，但每行都按估的折行数（RowOf / LineAtRow 用）：滚动时新排出来的行不会让它变
+	tops       lineSums   // rows 的每一行占几个“屏幕行”和前缀和（top(i) 是第 i 行从第几个屏幕行开始）；不换行时不用
+	etops      lineSums   // 同 tops，但每行都按估的折行数（RowOf / LineAtRow 用）：滚动时新排出来的行不会让它变
+	edit       *wrapEdit  // 单栏刚改了字（update 记下、refold 用掉）：tops 只换改了的几行
 	etopsDirty bool       // 行、宽、字体变了：etops 要重算（新排的行和估的不一样时不算）
 	topsDirty  bool       // 行变了、宽变了、新排的行和估的行数不一样：tops 要重算
 	wrapAt     int        // 开关换行前顶上的那行（rows 的下标），下一帧滚回它；-1 没有
@@ -352,6 +353,11 @@ func (d *Diff) update(old, new []string) bool {
 	d.align()
 	if keep && d.plain { // 单栏：改的那行往前排好的字、分词状态都还对
 		first := firstDiff(before, new)
+		q := 0
+		for q < len(before)-first && q < len(new)-first && before[len(before)-1-q] == new[len(new)-1-q] {
+			q++
+		}
+		d.wrap.edit = &wrapEdit{at: first, del: len(before) - first - q, add: len(new) - first - q}
 		d.cache.dropFrom(first)
 		for side := range 2 {
 			if len(d.states[side]) > first+1 {
@@ -442,8 +448,14 @@ func (d *diffLayer) Unified() bool { return d.unified }
 // refold 按怎么折（coll）、unified 重排显示的行，跟着重算行和改动的对应。
 func (d *Diff) refold() {
 	if d.plain { // 单栏没有改动（nav 不存），没折起来时 rows 也不存（row(i) 就是第 i 行）
+		flat := d.rows == nil
 		d.rows = d.fold.rows()
-		d.wrap.topsDirty, d.wrap.etopsDirty = true, true
+		if e := d.wrap.edit; e != nil && flat && d.rows == nil { // 改了字、前后都没折：只换改了的那几行
+			d.wrap.edited(*e)
+		} else {
+			d.wrap.topsDirty, d.wrap.etopsDirty = true, true
+		}
+		d.wrap.edit = nil
 		d.nav.index()
 		return
 	}
@@ -1809,6 +1821,39 @@ func ChangeAfter(rows []Row, i int) int {
 	return -1
 }
 
+// rulerRun 是概览标尺上一段连着的改动记号（y0 到 y1）。
+type rulerRun struct{ y0, y1 float32 }
+
+// rulerRuns 是概览标尺上的记号，旧的一边（删）、新的一边（加）各一串：第 i 行在 y0 + top(i)·scale，高 mh，
+// 挨着、叠着的并成一段。一行画一个的话，五万行全改了的 diff 每帧要画十万个方块、滚动掉帧；并起来最多是标尺的像素高那么多段。
+func rulerRuns(d *Diff, y0, scale, mh float32) [2][]rulerRun {
+	var out [2][]rulerRun
+	if d.plain {
+		return out
+	}
+	add := func(k int, y float32) {
+		if n := len(out[k]); n > 0 && y <= out[k][n-1].y1+0.5 {
+			out[k][n-1].y1 = max(out[k][n-1].y1, y+mh)
+			return
+		}
+		out[k] = append(out[k], rulerRun{y, y + mh})
+	}
+	for i := range d.nrows() {
+		row := d.row(i)
+		if row.Kind == Same || row.Kind == Fold {
+			continue
+		}
+		y := y0 + float32(d.wrap.top(i))*scale
+		if row.Old >= 0 {
+			add(0, y)
+		}
+		if row.New >= 0 {
+			add(1, y)
+		}
+	}
+	return out
+}
+
 func (d *Diff) paintRuler(p *wui.Painter, r wui.Rect, g geom, s *Style) {
 	sb := d.vp.bar(g)
 	if !sb.Scrolls() {
@@ -1818,21 +1863,14 @@ func (d *Diff) paintRuler(p *wui.Painter, r wui.Rect, g geom, s *Style) {
 	p.Fill(rr, s.Ruler, 0)
 	// 概览：改动在整个文件里的位置，旧的一边（删）画左半、新的一边（加）画右半
 	total := g.content + d.tail(g)
-	mh := max(2, g.lh*r.H/total)
-	for i := range d.nrows() {
-		row := d.row(i)
-		if d.plain {
-			break
+	runs := rulerRuns(d, r.Y, g.lh*r.H/total, max(2, g.lh*r.H/total))
+	for k, x := range [2]float32{rr.X + 2, rr.X + rulerW/2} {
+		col := s.DeletedMark
+		if k == 1 {
+			col = s.AddedMark
 		}
-		if row.Kind == Same || row.Kind == Fold {
-			continue
-		}
-		y := r.Y + float32(d.wrap.top(i))*g.lh*r.H/total
-		if row.Old >= 0 {
-			p.Fill(wui.Rect{X: rr.X + 2, Y: y, W: rulerW/2 - 2, H: mh}, s.DeletedMark, 0)
-		}
-		if row.New >= 0 {
-			p.Fill(wui.Rect{X: rr.X + rulerW/2, Y: y, W: rulerW/2 - 2, H: mh}, s.AddedMark, 0)
+		for _, ru := range runs[k] {
+			p.Fill(wui.Rect{X: x, Y: ru.y0, W: rulerW/2 - 2, H: ru.y1 - ru.y0}, col, 0)
 		}
 	}
 	sb.Box = rr

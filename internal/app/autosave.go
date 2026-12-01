@@ -38,6 +38,11 @@ func (em EdMod) AutoSaveTick() {
 			em.autoWrite(d, false) // 打字中间停一下，不动尾空白
 		}
 	}
+	for d := range em.a.Ws.Editor.autoVer { // 改完一秒内关掉的标签：不留着它（和它的缓冲区）
+		if em.GroupOf(d) == nil {
+			delete(em.a.Ws.Editor.autoVer, d)
+		}
+	}
 }
 
 // autoSave 是一个文件最后一次改动的版本和时间。

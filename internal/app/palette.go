@@ -190,6 +190,7 @@ func (pa PaletteMod) OpenPalette(prefix string) {
 	p := &pa.a.Ws.Palette
 	p.Open, p.Text, p.Sel, p.sig = true, prefix, 0, "\x00"
 	p.resetAsk()
+	pa.hist().forgetDeleted()
 	for _, r := range pa.a.Ws.Repos {
 		pa.tree().EnsureFiles(r)
 	}
@@ -200,6 +201,7 @@ func (pa PaletteMod) ClosePalette() {
 	p := &pa.a.Ws.Palette
 	p.Open, p.Text, p.Items, p.Note, p.sig = false, "", nil, "", ""
 	p.resetAsk()
+	pa.hist().forgetDeleted()
 	pa.lspItems().lspCancelWsym()
 }
 
@@ -221,11 +223,21 @@ func (pa PaletteMod) UpdatePalette() {
 	if strings.HasPrefix(p.Text, "!") {
 		fmt.Fprintf(&b, "\x00!%d", pa.a.Ws.taskVer) // 读完状态才有任务
 	}
+	if strings.HasPrefix(p.Text, ">") {
+		fmt.Fprintf(&b, "\x00>%d", pa.hist().deletedVer()) // ">restore " 的删掉的文件在后台读，回来了重算
+	}
 	if sig := b.String(); sig != p.sig {
 		p.sig = sig
 		p.Items, p.Note = pa.paletteItems(p.Text)
 		p.Sel = min(0, len(p.Items)-1)
 		pa.win().ListDo(ListPalette, ScrollStart, 0)
+		return
+	}
+	// 列表没重算：命令能不能用不在签名里（算它得过一遍所有命令），就地刷新命令行，选中和滚动不动
+	for i := range p.Items {
+		if it := &p.Items[i]; it.Kind == ItemCommand {
+			it.Detail, it.Off = pa.commandState(it.cmd)
+		}
 	}
 }
 
@@ -450,6 +462,25 @@ func (pa PaletteMod) fileItems(q string, j docs.Jump, at bool) ([]PaletteItem, s
 	return items, note
 }
 
+// commandState 是命令那一行右边的说明和它现在能不能用；能不能用随状态变（取回做完、换了标签），
+// 列表不重算时 UpdatePalette 每帧拿它刷新命令行。
+func (pa PaletteMod) commandState(c *Command) (string, bool) {
+	detail := i18n.T(cmp.Or(c.Group, c.Context.String()))
+	if c.Section != "" {
+		detail += " · " + i18n.T(c.Section)
+	}
+	if r := pa.a.Ws.Current(); c.ID == "git.openWeb" && r != nil && r.Extra.Web.OK() {
+		detail += " · " + pa.git().WebOf(r).Host // 在哪个网站开
+	}
+	if l := pa.tree().FileUndoLabel(); c.ID == "tree.undo" && l != "" {
+		detail += " · " + l // 要撤的是什么
+	}
+	if why := pa.a.WhyNot(c); why != "" {
+		detail += " · " + why // 灰着的 Git 操作写上为什么
+	}
+	return detail, !pa.a.CanRun(c)
+}
+
 // commandItems 是名字模糊匹配 q 的命令（菜单里的全部）；q 为空时按菜单顺序。
 func (pa PaletteMod) commandItems(q string) ([]PaletteItem, string) {
 	pat := fuzzy.New(q)
@@ -481,21 +512,9 @@ func (pa PaletteMod) commandItems(q string) ([]PaletteItem, string) {
 		if !ok {
 			continue
 		}
-		detail := i18n.T(cmp.Or(c.Group, c.Context.String()))
-		if c.Section != "" {
-			detail += " · " + i18n.T(c.Section)
-		}
-		if r := pa.a.Ws.Current(); c.ID == "git.openWeb" && r != nil && r.Extra.Web.OK() {
-			detail += " · " + pa.git().WebOf(r).Host // 在哪个网站开
-		}
-		if l := pa.tree().FileUndoLabel(); c.ID == "tree.undo" && l != "" {
-			detail += " · " + l // 要撤的是什么
-		}
-		if why := pa.a.WhyNot(c); why != "" {
-			detail += " · " + why // 灰着的 Git 操作写上为什么
-		}
+		detail, off := pa.commandState(c)
 		hs = append(hs, hit{PaletteItem{Kind: ItemCommand, Text: title, Hits: hits, Detail: detail, Keys: ShownKeys(c),
-			Off: !pa.a.CanRun(c), cmd: c}, sc})
+			Off: off, cmd: c}, sc})
 	}
 	if !pat.Empty() {
 		slices.SortStableFunc(hs, func(x, y hit) int { return y.score - x.score })
@@ -653,7 +672,7 @@ func (pa PaletteMod) acceptPalette(i int, side bool) {
 		pa.ed().JumpHere(it.jump)
 		pa.win().RequestFocus(FocusEditor)
 	case ItemCommand:
-		if it.Off {
+		if !pa.a.CanRun(it.cmd) { // 按现在的状态判，不按列表上次算的
 			pa.a.Ws.Toast = cmp.Or(pa.a.WhyNot(it.cmd), i18n.Tf("“%s”现在不能用", it.Text))
 			return
 		}
@@ -793,6 +812,8 @@ func (pa PaletteMod) git() paletteGitDeps { return pa.a.Git() }
 type paletteHistDeps interface {
 	RestoreDeleted(abs string)
 	deletedItems(q string) ([]PaletteItem, string)
+	deletedVer() int
+	forgetDeleted()
 }
 
 func (pa PaletteMod) hist() paletteHistDeps { return pa.a.Hist() }

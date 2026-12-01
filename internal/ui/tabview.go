@@ -91,7 +91,9 @@ func bitmapOf(d *docs.Doc, slot int, img *docs.Image) (*wui.Bitmap, string) {
 	b := &viewOf(d).bm[slot]
 	if b.of != img {
 		b.of, b.bm, b.err = img, nil, ""
-		if bm, err := wui.DecodeBitmap(img.Data); err != nil {
+		if err := docs.TooManyPixels(img.W, img.H); err != nil {
+			b.err = err.Error() // 太大的不解码：解码就是在主线程上分配宽×高×4 字节
+		} else if bm, err := wui.DecodeBitmap(img.Data); err != nil {
 			b.err = err.Error()
 		} else {
 			b.bm = bm

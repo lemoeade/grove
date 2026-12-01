@@ -200,3 +200,22 @@ func TestReplaceMany(t *testing.T) {
 		t.Errorf("1000 个文件换了 %v", d)
 	}
 }
+
+// 一行很长、上面有很多处匹配（压缩过的 JS、一行的 JSON）：找、换都不能每处都扫到行尾或从行首数（那样是平方的）。
+func TestLongLineManyMatches(t *testing.T) {
+	m, _ := Compile(Query{Text: "needle"})
+	data := []byte(strings.Repeat(strings.Repeat("x", 2000)+"needle", 5000) + "\nlast line\n")
+	start := time.Now()
+	ms := m.Find(data)
+	out, done, stale := m.Replace(data, ms, "pin")
+	d := time.Since(start)
+	if len(ms) != 5000 || done != 5000 || stale != 0 || len(out) != len(data)-5000*3 {
+		t.Fatalf("找到 %d 处，换了 %d 处、%d 处对不上", len(ms), done, stale)
+	}
+	if ms[4999].Line != 0 || ms[4999].Col != 4999*2006+2000 {
+		t.Fatalf("最后一处在 %d:%d", ms[4999].Line, ms[4999].Col)
+	}
+	if d > testutil.Budget(250*time.Millisecond) {
+		t.Errorf("一行 10 MB、5000 处找了再换用了 %v", d)
+	}
+}

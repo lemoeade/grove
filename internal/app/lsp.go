@@ -60,7 +60,9 @@ type lspHub struct {
 	p       *Process                        // 建它的那个窗口的接缝（内置服务器表）
 	specs   []lsp.Spec                      // 按 applied 算的生效集合（lspSpecSet），已经 SetSpecs 给了 Manager
 	idle    int                             // 已经套上的空闲分钟数
-	missing map[string]bool                 // 这次运行里提示过找不到的服务器（每种只在输出栏记一次，重启、再打开也不再记）
+	shell   string                          // 已经套上的设置里的 Shell（取登录环境用）
+	missing map[string]bool                 // 上次起的时候找不到的服务器（状态显示"找不到"）：重启、改了它的设置、起来了就清
+	noted   map[string]bool                 // 这次运行里在输出栏记过找不到的服务器（每种只记一次，重启、再打开也不再记）
 	stopped bool                            // 退出前 StopAll 过了
 
 	info    []LSPServerInfo // LSPServers 的缓存：状态变了（dirty）或过了一秒重算
@@ -83,7 +85,7 @@ func newLSPHub(p *Process, s workspace.Settings, stateDir string) *lspHub {
 		o.PidDir = filepath.Join(stateDir, "lsp")
 	}
 	o.Spawner = lspOrphans(p, o.PidDir, o.Spawner)
-	h := &lspHub{p: p, m: lsp.NewManager(o), applied: maps.Clone(s.LangServers), idle: s.LSPIdle, missing: map[string]bool{}, dirty: true}
+	h := &lspHub{p: p, m: lsp.NewManager(o), applied: maps.Clone(s.LangServers), idle: s.LSPIdle, shell: s.Shell, missing: map[string]bool{}, noted: map[string]bool{}, dirty: true}
 	h.specs = p.lspSpecSet(s.LangServers)
 	h.m.SetSpecs(h.specs)
 	return h
@@ -140,6 +142,11 @@ func (h *lspHub) apply(s *workspace.Settings) {
 	if !reflect.DeepEqual(specs, h.specs) {
 		h.m.SetSpecs(specs)
 		for _, sp := range specs {
+			if !lspHasSpec(h.specs, sp) {
+				delete(h.missing, sp.Name) // 改了命令（装到别处了）：先不说找不到，起的时候再看
+			}
+		}
+		for _, sp := range specs {
 			if !slices.ContainsFunc(h.specs, func(x lsp.Spec) bool { return x.Name == sp.Name }) {
 				h.m.Restart(sp.Name)
 			}
@@ -176,6 +183,7 @@ type lspState struct {
 	hovers    []lspHoverHit
 	hoverWait map[lspHoverKey]bool
 	hoverWant lspHoverKey // 最后一次要的悬停：回来的不是它就只进缓存
+	hoverRead hoverRead   // 按名字找的悬停上一次从磁盘读的那段（hover.go）
 
 	// 第 2 期（lspcomplete.go、lspsig.go、lspsym.go）
 	ticks   map[*docs.Doc]*lspTick // LSPTick 上一帧看到的版本、光标、长度：认出这一帧是不是打字
@@ -287,13 +295,19 @@ type lspHoverHit struct {
 
 // lspHub 是这个窗口用的 Manager 那一套。
 func (lm LSPMod) lspHub() *lspHub {
-	if h := lm.space().sharedLSPHub(); h != nil {
-		return h
+	h := lm.space().sharedLSPHub()
+	if h == nil {
+		if lm.a.Ws.lsps.own == nil {
+			lm.a.Ws.lsps.own = newLSPHub(lm.a.W.Proc, lm.a.W.Shared.Settings, lm.a.W.StateDir)
+		}
+		h = lm.a.Ws.lsps.own
 	}
-	if lm.a.Ws.lsps.own == nil {
-		lm.a.Ws.lsps.own = newLSPHub(lm.a.W.Proc, lm.a.W.Shared.Settings, lm.a.W.StateDir)
+	// 设置里换了 Shell：之后起的、"重启"的服务器按新 shell 的 PATH 找（在跑的不动）
+	if sh := lm.a.W.Shared.Settings.Shell; sh != h.shell {
+		h.m.SetShell(sh)
+		h.shell = sh
 	}
-	return lm.a.Ws.lsps.own
+	return h
 }
 
 // lsp 是这个窗口用的 Manager。
@@ -377,10 +391,12 @@ func (lm LSPMod) lspSubscribe() {
 	up, ws := lm.a.W.Update, wsScope(lm.a)
 	lm.lsp().Subscribe(lm.a, lsp.Sub{
 		Diagnostics: func(ev lsp.Diagnostics) {
-			ps := problems.FromLSP(ev) // 换算行列在后台做（1000 条，长行）
+			// 换算行列、编辑器里的位置都在后台做（1000 条，长行；主线程上不拷缓冲区、不扫文字）
+			ps := problems.FromLSP(ev)
+			ds := problems.LSPDiagnostics(ev, ps)
 			up(func() {
 				if ws.Alive() {
-					lm.lspDiagnostics(ev, ps)
+					lm.lspDiagnostics(ev, ps, ds)
 				}
 			})
 		},
@@ -894,6 +910,7 @@ func (lm LSPMod) LSPRestart(names ...string) {
 		if lspPicked(names, sp.Name) {
 			lm.lspClear(sp.Name, "", true)
 			h.m.Restart(sp.Name)
+			delete(h.missing, sp.Name) // 装好了再重启：不再显示找不到（还找不到的，下次起时再标上）
 			done = append(done, sp.Name)
 		}
 	}
@@ -977,10 +994,14 @@ func (lm LSPMod) ShowLSPLog() {
 func (lm LSPMod) lspChanged(st lsp.Status) {
 	h := lm.lspHub()
 	h.dirty = true
+	if st.State != lsp.Missing && st.State != lsp.Idle {
+		delete(h.missing, st.Name) // 起来了（或在起）：找到了
+	}
 	switch st.State {
 	case lsp.Missing:
-		if !h.missing[st.Name] {
-			h.missing[st.Name] = true
+		h.missing[st.Name] = true
+		if !h.noted[st.Name] {
+			h.noted[st.Name] = true
 			text := ""
 			if st.Err != nil {
 				text = lspStatusErr(st.Err)
@@ -991,13 +1012,15 @@ func (lm LSPMod) lspChanged(st lsp.Status) {
 			text += "\n" + i18n.T("装好后在命令面板里运行“重启语言服务器”；在那之前跳到定义、悬停按名字找")
 			lm.a.Log(nil, i18n.Tf("找不到语言服务器 %s", st.Name), strings.TrimSpace(text), false)
 		}
-		lm.lspClear(st.Name, st.Root, false)
+		lm.lspClear(st.Name, st.Root, st.Shared)
 	case lsp.Stopped, lsp.Failed, lsp.Disabled, lsp.Starting:
-		lm.lspClear(st.Name, st.Root, false)
+		// 每个根一个进程的（clangd、自定义的）：只拿这个进程那个根的。打开仓库外的文件（系统头文件）会起一个根为 ""
+		// 的进程，它的状态只管仓库外的文件，不能把所有仓库的都清掉
+		lm.lspClear(st.Name, st.Root, st.Shared)
 	}
 }
 
-// lspClear 拿掉服务器 name 报的问题；root 不为空时只拿这个仓库的（每个根一个进程的那种），all 为 true 时不管 root。
+// lspClear 拿掉服务器 name 报的问题：all 为 true 时全部，否则只拿仓库 root 的（"" 是不在仓库里的文件）。
 func (lm LSPMod) lspClear(name, root string, all bool) {
 	lm.probs().LSPDrop(name, root, all)
 }
@@ -1005,8 +1028,8 @@ func (lm LSPMod) lspClear(name, root string, all bool) {
 // ---- 问题 ----
 
 // lspDiagnostics 换掉一个文件里服务器 ev.Server 报的问题（主线程）。对着的是这个窗口的缓冲区时，按服务器算的那一版
-// 记下锚点，编辑器沿之后的编辑挪过来。
-func (lm LSPMod) lspDiagnostics(ev lsp.Diagnostics, ps []problems.Problem) {
+// 给这个服务器的问题记下锚点（ds 是后台算好的位置），编辑器沿之后的编辑挪过来。
+func (lm LSPMod) lspDiagnostics(ev lsp.Diagnostics, ps []problems.Problem, ds []text.Diagnostic) {
 	if ev.Path == "" {
 		return
 	}
@@ -1021,10 +1044,8 @@ func (lm LSPMod) lspDiagnostics(ev lsp.Diagnostics, ps []problems.Problem) {
 	if !lm.probs().LSPReplace(ev.Server, abs, root, rel, ps) {
 		return // 本来就没有
 	}
-	if b, ok := ev.Holder.(*text.Buffer); ok && ev.Text != nil && lm.a.Ws.lsps.docs[b] != nil {
-		if s, ok := ev.Text.(interface{ String() string }); ok {
-			lm.probs().LSPAnchor(b, s.String(), abs)
-		}
+	if b, ok := ev.Holder.(*text.Buffer); ok && ev.Text != nil && len(ds) == len(ps) && lm.a.Ws.lsps.docs[b] != nil {
+		lm.probs().LSPAnchor(b, ev.Server, root, rel, ev.Text, ds)
 	}
 }
 
@@ -1374,6 +1395,7 @@ type lspEdTabsDeps interface {
 	RemoveDoc(d *docs.Doc)
 	WriteDoc(d *docs.Doc, tidy bool) error
 	addDoc(d *docs.Doc, pin bool)
+	askOverwrite(d *docs.Doc, write func()) bool
 	reuse(k docs.Key, pin bool) *docs.Doc
 }
 
@@ -1425,7 +1447,7 @@ func (lm LSPMod) prefs() lspPrefsDeps { return lm.a.Prefs() }
 
 // lspProbDeps 是语言服务模块用的问题模块（子包 problems）方法。
 type lspProbDeps interface {
-	LSPAnchor(b *text.Buffer, txt, abs string)
+	LSPAnchor(b *text.Buffer, server, root, rel string, rev docs.Revision, ds []text.Diagnostic)
 	LSPDrop(server, root string, all bool)
 	LSPDropCoveredLint(d *docs.Doc)
 	LSPReplace(server, abs, root, rel string, ps []problems.Problem) bool

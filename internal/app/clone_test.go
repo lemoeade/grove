@@ -87,9 +87,10 @@ func TestCloneProgress(t *testing.T) {
 
 // 打开对话框：剪贴板里像 git 地址就预填（目录名跟着推），不像就空着；放到上次克隆的目录，没有就第一个仓库的父目录。
 // 改过目录名就不再跟着地址变。红字：父目录不在、目录名带 /、目录已经有了而且不空（空目录可以）。
+// 磁盘是后台看的：刚改的这一帧不报磁盘上的错，看完了才报。
 func TestCloneDialogPrefill(t *testing.T) {
 	root, ws := testutil.TempRepo(t)
-	a, _ := newTestApp(t, ws)
+	a, wait := newTestApp(t, ws)
 	clip := "git@github.com:octo/hello.git"
 	a.W.Proc.ReadClipboard = func() string { return clip }
 
@@ -111,12 +112,25 @@ func TestCloneDialogPrefill(t *testing.T) {
 		t.Fatalf("改过的目录名被换了：%q", d.Name)
 	}
 
+	// probed 等后台把现在填的看一遍（again：填的没变也重看，别等 cloneProbeEvery）
+	probed := func(again bool) {
+		t.Helper()
+		if again {
+			d.asked, d.probe = cloneProbe{}, cloneProbe{}
+		}
+		wait("看完磁盘", func() bool { _, ok := a.Ops().cloneProbed(d); return ok })
+	}
 	parent := t.TempDir()
 	d.Parent = parent
+	probed(false)
 	if p, n := a.Ops().CloneErrs(); p != "" || n != "" || !a.Ops().CloneReady() {
 		t.Fatalf("能克隆的：%q %q", p, n)
 	}
 	d.Parent = filepath.Join(parent, "nope")
+	if p, _ := a.Ops().CloneErrs(); p != "" {
+		t.Errorf("还没看磁盘就报了：%q", p)
+	}
+	probed(false)
 	if p, _ := a.Ops().CloneErrs(); p != "没有这个目录" || a.Ops().CloneReady() {
 		t.Errorf("父目录不在：%q", p)
 	}
@@ -126,15 +140,18 @@ func TestCloneDialogPrefill(t *testing.T) {
 	}
 	d.Name = "mine"
 	os.Mkdir(filepath.Join(parent, "mine"), 0o755)
+	probed(false)
 	if _, n := a.Ops().CloneErrs(); n != "" {
 		t.Errorf("空目录应能克隆进去：%q", n)
 	}
 	os.WriteFile(filepath.Join(parent, "mine", "x"), nil, 0o644)
+	probed(true)
 	if _, n := a.Ops().CloneErrs(); n != "已经有这个目录了，而且不是空的" || a.Ops().CloneReady() {
 		t.Errorf("不空的目录：%q", n)
 	}
 	d.URL = ""
 	d.Name = "fresh"
+	probed(false)
 	if p, n := a.Ops().CloneErrs(); p != "" || n != "" || a.Ops().CloneReady() {
 		t.Errorf("没填地址：%q %q %v", p, n, a.Ops().CloneReady())
 	}

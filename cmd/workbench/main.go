@@ -216,6 +216,12 @@ func main() {
 				Content:         wui.View(ui.SettingsView(a)),
 			})
 			a.W.Main.SettingsWin = settingsWin
+			// 录着键时关了设置窗口：快捷键页那份状态跟着窗口没了，不会再来关录键，菜单栏的快捷键得在这里还回去
+			// 命令框里打了没按回车的字也在这里存（ui.SettingsClosed）
+			settingsWin.OnClosed(func() {
+				a.Prefs().SetKeyRecording(false)
+				ui.SettingsClosed(a.W.Proc, a.LSP().LSPSetCommand)
+			})
 			showOver(settingsWin, a.W.Win)
 		}
 		openAbout := func(a *app.App) {
@@ -352,10 +358,8 @@ func main() {
 		s := wins.Settings()
 		i18n.Set(s.Lang)
 		onSettings(&s)
-		if err := wins.Restore(wsPath); err != nil {
-			log.Fatal(err)
-		}
-		a := wins.Apps[0] // 调试开关和启动提示只管第一个窗口
+		wins.Restore(wsPath) // 打不开的报在窗口上，不退出
+		a := wins.Apps[0]    // 调试开关和启动提示只管第一个窗口
 		win := a.W.Win
 		a.W.Update(func() { a.Space().Greet(version.App) }) // 状态栏：换了版本报版本号，上次崩了说一声
 		// 调试（量内存）：WORKBENCH_SECOND=<工作区> 启动时再开一个窗口；WORKBENCH_SECOND_CLOSE=<时长> 过这么久把它关掉

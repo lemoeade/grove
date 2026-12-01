@@ -357,3 +357,42 @@ func TestRebaseConflictStops(t *testing.T) {
 		t.Errorf("放弃以后 HEAD %s，要 %s", got, head)
 	}
 }
+
+// 仓库里有排着的 git 命令时不开始变基；问完到排到它之间 HEAD 变了（终端里又提交了）：不跑，提示，新提交还在、
+// 临时文件删掉。
+func TestRebaseHeadMoved(t *testing.T) {
+	repo := linearRepo(t, "moved", 3)
+	a, r, wait := rebaseApp(t, repo)
+	a.Ops().OpenRebase(r, HistOf(r).Commits[2])
+	d := a.Ed().CurrentDoc()
+	p := d.Rebase
+	a.Ops().SetRebaseAction(p, 1, docs.RebaseDrop)
+
+	r.Ops.Queue = append(r.Ops.Queue, &Op{Label: "排着的"})
+	a.Ops().StartRebase(d)
+	if a.Win().Confirming() != nil || a.Ws.Toast != "等仓库里的 git 命令跑完再变基" {
+		t.Fatalf("有排着的命令还问了：%+v，toast %q", a.Win().Confirming(), a.Ws.Toast)
+	}
+	r.Ops.Queue = nil
+
+	a.Ops().StartRebase(d)
+	if a.Win().Confirming() == nil {
+		t.Fatal("没问")
+	}
+	repo.Write("x.txt", "x\n")
+	repo.Commit("外面的")
+	a.Win().Accept()
+	files := p.Files
+	wait("核对 HEAD", func() bool { return idle(r)() && !p.Running })
+	if msg := a.Win().AlertShown().Msg; msg != "仓库的 HEAD 变了，从历史里重新开一次向导" {
+		t.Fatalf("提示 %q", msg)
+	}
+	if log := repo.Git("log", "--format=%s"); log != "外面的\nc3\nc2\nc1\nbase" || r.Extra.Ongoing != git.NoOp {
+		t.Fatalf("HEAD 变了还变基了:\n%s", log)
+	}
+	for _, f := range files {
+		if _, err := os.Stat(f); !os.IsNotExist(err) {
+			t.Errorf("临时文件 %s 还在", f)
+		}
+	}
+}

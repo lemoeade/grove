@@ -2,7 +2,6 @@ package ged
 
 import (
 	"math"
-	"sort"
 	"strings"
 	"unicode/utf8"
 
@@ -128,15 +127,61 @@ func (w *wrapState) rowLines(r Row, s *Style, est bool) int {
 // buildTops 重算 tops。s 只用来估（制表符几格、字体）；排过的行不用它。
 func (w *wrapState) buildTops(s *Style) {
 	d := w.d
-	w.tops = w.tops[:0]
-	t := 0
-	for ri := range d.nrows() {
-		r := d.row(ri)
-		w.tops = append(w.tops, t)
-		t += w.rowLines(r, s, false)
+	n := d.nrows()
+	w.tops.n = growTo(w.tops.n, n)
+	for ri := range n {
+		w.tops.n[ri] = int32(w.rowLines(d.row(ri), s, false))
 	}
-	w.tops = append(w.tops, t)
+	w.tops.build()
 	w.topsDirty = false
+}
+
+func growTo(s []int32, n int) []int32 {
+	if cap(s) < n {
+		return make([]int32, n)
+	}
+	return s[:n]
+}
+
+// shaped 是 side 那边第 line 行刚排出来，折的行数和估的不一样：单栏只改这一行在 tops 里的数（O(log n)），
+// 并排、统一视图整个重算（行和 Row 对不上号）。
+func (w *wrapState) shaped(line int, s *Style) {
+	d := w.d
+	if !d.plain || w.topsDirty || w.tops.len() != d.nrows() {
+		w.topsDirty = true
+		return
+	}
+	if i := d.plainRow(line); i >= 0 {
+		w.tops.set(i, int32(w.rowLines(d.row(i), s, false)))
+	}
+}
+
+// wrapEdit 是单栏改了字：从第 at 行起旧的 del 行换成了新的 add 行，前后别的行原样。
+type wrapEdit struct{ at, del, add int }
+
+// edited 在单栏改了字、没有折叠（行就是 Row）时只换 tops、etops 里改了的那几行，后面的数原样挪过去（排过的照样算），
+// 不把整个文件再估一遍；对不上（本来就要重算、行数不对）的照旧整个重算。
+func (w *wrapState) edited(e wrapEdit) {
+	d := w.d
+	s := d.style
+	if s == nil {
+		s = &Style{}
+	}
+	n := d.nrows()
+	for k, ls := range []*lineSums{&w.tops, &w.etops} {
+		dirty := &w.topsDirty
+		if k == 1 {
+			dirty = &w.etopsDirty
+		}
+		if !w.on || *dirty || ls.len()-e.del+e.add != n || e.at+e.del > ls.len() {
+			*dirty = true
+			continue
+		}
+		ls.splice(e.at, e.del, e.add)
+		for i := e.at; i < e.at+e.add; i++ {
+			ls.set(i, int32(w.rowLines(d.row(i), s, k == 1)))
+		}
+	}
 }
 
 // top 是 rows[i] 从第几个屏幕行开始（i 可以是 len(rows)：总共几个屏幕行）。
@@ -145,7 +190,7 @@ func (w *wrapState) top(i int) int {
 		return i
 	}
 	w.ensureTops()
-	return w.tops[max(0, min(i, len(w.tops)-1))]
+	return w.tops.sum(i)
 }
 
 // etop 同 top，但每行都按估的折行数算：只看字和宽，不看排没排过，所以滚动时不变（RowOf / LineAtRow 用）。
@@ -154,26 +199,24 @@ func (w *wrapState) etop(i int) int {
 		return i
 	}
 	w.ensureETops()
-	return w.etops[max(0, min(i, len(w.etops)-1))]
+	return w.etops.sum(i)
 }
 
 func (w *wrapState) ensureETops() {
 	d := w.d
-	if !w.etopsDirty && len(w.etops) == d.nrows()+1 {
+	if !w.etopsDirty && w.etops.len() == d.nrows() {
 		return
 	}
 	s := d.style
 	if s == nil {
 		s = &Style{}
 	}
-	w.etops = w.etops[:0]
-	t := 0
-	for ri := range d.nrows() {
-		r := d.row(ri)
-		w.etops = append(w.etops, t)
-		t += w.rowLines(r, s, true)
+	n := d.nrows()
+	w.etops.n = growTo(w.etops.n, n)
+	for ri := range n {
+		w.etops.n[ri] = int32(w.rowLines(d.row(ri), s, true))
 	}
-	w.etops = append(w.etops, t)
+	w.etops.build()
 	w.etopsDirty = false
 }
 
@@ -184,12 +227,12 @@ func (w *wrapState) rowIndex(v int) int {
 		return max(0, min(v, d.nrows()))
 	}
 	w.ensureTops()
-	return sort.Search(d.nrows(), func(k int) bool { return w.tops[k+1] > v })
+	return w.tops.find(v)
 }
 
 func (w *wrapState) ensureTops() {
 	d := w.d
-	if w.topsDirty || len(w.tops) != d.nrows()+1 {
+	if w.topsDirty || w.tops.len() != d.nrows() {
 		s := d.style
 		if s == nil {
 			s = &Style{}

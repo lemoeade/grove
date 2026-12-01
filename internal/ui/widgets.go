@@ -803,7 +803,7 @@ func resizer(c *wui.Context, label string, vertical, before bool, size *float32,
 		if !before {
 			d = -d
 		}
-		*size = min(max(*size+d, lo), hi)
+		*size = min(max(min(*size, hi)+d, lo), hi) // 记着的比现在能放下的大时从放得下的那里算起，不然要先拖过那一截才动
 	}
 	if _, _, ended := b.DragEnded(); ended {
 		done()

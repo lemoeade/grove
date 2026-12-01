@@ -67,7 +67,7 @@ func TestStashExpand(t *testing.T) {
 		t.Errorf("选中应停在贮藏上: %d", a.Ws.Git.Sel)
 	}
 	// 回车展开：先是"读取中…"
-	a.Git().OnChangeSelected(true)
+	a.Git().EnterGitRow()
 	if !PanelOf(r).StashOpen[two.Hash] || !PanelOf(r).StashLoading(two.Hash) {
 		t.Fatalf("回车应展开: %v", PanelOf(r).StashOpen)
 	}
@@ -89,6 +89,15 @@ func TestStashExpand(t *testing.T) {
 	if a.Ws.Git.Sel != i {
 		t.Errorf("展开后选中还应在贮藏上: %d", a.Ws.Git.Sel)
 	}
+	// 指针停在选中的贮藏上回车：照样收起 / 展开（不当成鼠标）
+	a.Ws.Git.hover = i
+	a.Git().EnterGitRow()
+	if PanelOf(r).StashOpen[two.Hash] {
+		t.Fatal("指针在选中的贮藏上，回车没收起")
+	}
+	a.Git().EnterGitRow()
+	wait("再展开", stashRead(r, two.Hash))
+	a.Ws.Git.hover = -1
 
 	// 单击贮藏里的文件：预览 Diff（InCommit，和贮藏时的 HEAD 比），选中跟着它
 	pickGit(a, i+2)
@@ -435,7 +444,7 @@ func TestDiscardChosen(t *testing.T) {
 func TestOpenDiffsChosen(t *testing.T) {
 	a, wait, alpha, _, _, roots := threeApp(t)
 	chooseGitRows(t, a, "alpha.txt", "notes.md", "beta.go")
-	a.Git().OnChangeSelected(true)
+	a.Git().EnterGitRow()
 	if len(a.Ws.Editor.Docs) != 3 || slices.ContainsFunc(a.Ws.Editor.Docs, func(d *docs.Doc) bool { return d.Kind != docs.Diff || !d.Pinned }) {
 		t.Fatalf("回车后的标签 %v", titlesOf(a.Ws.Editor.Docs))
 	}
@@ -461,7 +470,7 @@ func TestOpenDiffsChosen(t *testing.T) {
 			a.Ws.Git.Chosen.Add(cr.Key())
 		}
 	}
-	a.Git().OnChangeSelected(true)
+	a.Git().EnterGitRow()
 	if a.Win().Confirming() == nil || a.Win().Confirming().Title != "打开 23 个 Diff？" {
 		t.Fatalf("多于 %d 个时问 %+v", OpenAsk, a.Win().Confirming())
 	}

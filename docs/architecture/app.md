@@ -85,12 +85,12 @@ and/or in an attachment on each `Repo`, and only the module's own files touch it
 | gitpanel | `Git()` `GitMod` | `changes.go`, `gitchosen.go`, `untracked.go`, `wtstate.go`, `stash.go`, `commit.go`, `gitcommands.go` | `GitPanel` (`Workspace.Git`), `RepoPanel` (`PanelOf(r)`) |
 | editors | `Ed()` `EdMod` | `tabs.go`, `groups.go`, `tabswitch.go`, `openeditors.go`, `mirror.go`, `mdside.go`, `peek.go`, `autosave.go`, `edsession.go` | `EditorState` (`Workspace.Editor`) |
 | repos | `Repos()` `ReposMod` | `repos.go`, `watch.go`, `ready.go`, `wtwatch.go`, `docstatus.go` | the `Repo` values themselves (`internal/repo`) |
-| gitops | `Ops()` `OpsMod` | `ops.go`, `gitrefs.go`, `conflicts.go`, `queue.go`, `rebase.go`, `clone.go`, `gitdaily.go`, `submodules.go`, `askpass.go`, `gitwhy.go`, `ongoing.go`, `hunks.go`, `lines.go`, `diffedit.go`, `diffnav.go` | `Repo.Ops` (the write-command queue), `rebaseOf(r)`, `Workspace.Net` |
+| gitops | `Ops()` `OpsMod` | `ops.go`, `gitrefs.go`, `conflicts.go`, `queue.go`, `rebase.go`, `clone.go`, `gitdaily.go`, `submodules.go`, `askpass.go`, `gitwhy.go`, `ongoing.go`, `hunks.go`, `lines.go`, `diffedit.go`, `diffnav.go` | `Repo.Ops` (the write-command queue), `repoRebase` (`rebaseOf(r)`), `NetJobs` (`Workspace.Net`) |
 | worktrees | `Wt()` `WtMod` | `worktrees.go` | `Repo.Wt` |
-| workspaces | `Space()` `SpaceMod` | `workspaces.go`, `session.go`, `openarg.go`, `windows.go`, `allopen.go`, `updates.go` | the `Workspace` and the window registry |
+| workspaces | `Space()` `SpaceMod` | `workspaces.go`, `session.go`, `openarg.go`, `windows.go`, `allopen.go`, `updates.go` | the `Workspace` and the window registry, `QuitState` (`Workspace.Quit`) |
 | settings | `Prefs()` `PrefsMod` | `settingsfile.go`, `settings.go`, `keybind.go` | `workspace.Settings` (state.json) |
 | markdown | `MD()` `MDMod` | `markdown.go`, `mdimages.go`, `render.go`, `image.go`, `links.go` | the renderer (`Window.Rend`) |
-| window | `Win()` `WinMod` | `dialogs.go`, `focus.go`, `lists.go`, `zen.go`, `bottommax.go` | the dialog stack, focus request and list requests on `Window`, `Workspace.Zen`, `Workspace.BottomMax` |
+| window | `Win()` `WinMod` | `dialogs.go`, `focus.go`, `lists.go`, `zen.go`, `bottommax.go` | the dialog stack, focus request and list requests on `Window`, `ZenMode` (`Workspace.Zen`), `Workspace.BottomMax` |
 
 What stays on `App` (65 methods: the 16 accessors and 49 more, in `app.go`, `menu.go`, `frame.go`, `commands.go`, `bind.go`,
 `datadrop.go`) is the composition core: the command table and `Exec`, confirmations and alerts (`Ask`, `AskDanger`, `Fail`),
@@ -145,6 +145,8 @@ workspace state are methods on `Workspace` (`Current`, `WsName`, `AnyLoading`, `
   row) into `PaletteState` instead of letting the palette read `renameAsk` / `actionAsk`. `modules/cross-refs` counts
   references to a module's state fields from other `app` files (tests don't count); `modules/foreign-state-calls` counts
   method calls and field accesses on any type declared in another module's files. Both are 0 and ratcheted.
+  `modules/cross-refs` only sees the types in a module's `State` list, so `modules/unlisted-state` (also 0) counts the
+  structs declared in a module's files that hang on `Workspace` or on a repository but are missing from that list.
   Value types several modules share live in core files instead of in one module: `PaletteItem` / `PaletteKind`
   (`paletteitem.go`, built by the language features and search, shown by the palette); helpers that need nothing from
   `App` move out to a package (`internal/shellrun`: running a formatter or linter command through the login shell and
@@ -294,8 +296,8 @@ for key / modifier types and plain data (selections, fonts, colors, decoded imag
   cancelled: write commands that must still log and report, results that carry a connection to clean up). Take the scope on
   the main thread before starting; `scope.Alive()` checks it later.
 - `core.Latest` is "only the last request counts": `core.GoLatest(&l, scope, work, apply)` drops results that a newer call
-  replaced; code with its own callbacks uses `l.Next()` and `l.Is(n)`. `docs.Doc.Gen` is one (`switchTo` cancels it on every
-  open document), as is `files.Tree.Gen`.
+  replaced; code with its own callbacks uses `l.Next()` and `l.Is(n)`. `docs.Doc.Gen` is one (`Close` cancels it on every
+  open document, so neither a closed window nor a workspace switch receives a late load), as is `files.Tree.Gen`.
 - `core.Spawn` starts a goroutine that doesn't fit that one-trip shape: long-lived loops (watchers, polling, reading terminal
   output) that manage their own exit, and work that reports back several times, never reports back, or feeds a parent
   goroutine. Each such site says why in a comment. `core.Running()` counts what `Go`, `Do` and `Spawn` have running.
@@ -303,8 +305,8 @@ for key / modifier types and plain data (selections, fonts, colors, decoded imag
 ### Switching workspaces
 
 Switching workspaces (`switchTo`, `app/workspaces.go`) records terminal folders, flushes state.json, closes the old workspace
-(`Close`: cancels its ctx, detaches from the language servers, stops watchers, searches, terminals, agents and clones),
-cancels pending document loads, builds a new `Workspace` with `newApp` in the same `Window` and swaps the pointer; nothing is
+(`Close`: cancels its ctx and pending document loads, detaches from the language servers, stops watchers, searches,
+terminals, agents and clones), builds a new `Workspace` with `newApp` in the same `Window` and swaps the pointer; nothing is
 copied field by field. It carries over the Command Palette history (`Palette.History`) and the language server
 hub of an `App` without a window registry (`lsps.own`), dismisses every dialog except alerts, clears the focus request, and
 starts the new workspace.
@@ -323,7 +325,9 @@ editor commands on the same key. A command has:
   commit box / search results / Git panel
 - `Enabled` (preconditions, such as whether there is a current repository), `Why` (the reason a Git operation can't run right now,
   `app/gitwhy.go`; a non-empty value also counts as disabled, the command palette shows it after the grayed-out command, and
-  clicking it from the menu bar shows it as a message), `Run`, `Checked`
+  clicking it from the menu bar shows it as a message), `Run`, `Checked`. The palette's list is only rebuilt when its
+  signature (input, file lists, …) changes, which leaves out availability, so `UpdatePalette` refreshes each command row's
+  detail and gray state in place every frame (`commandState`; the selection stays put), and Return re-checks `CanRun`
 - `Section`: the second half of the command palette grouping (the "Fold" in "Editor · Fold"); `Hint`: the key shown in the command
   palette when `Key` is 0 (a default key the editor handles itself; displayed only, not registered)
 - `Local`: has a `Run`, but the key isn't registered on the window; a UI element handles it itself (the editor's ⇧⌥F, the editor's
@@ -395,7 +399,10 @@ look at the current repository (refresh, cancel, Fetch All / Pull All / stop) an
 
 - Only keys that differ from the defaults are recorded; an empty `key` removes the default key.
 - Key notation is read by `ParseKeys` (both `cmd+shift+p` and `⌘⇧P` work). The file is parsed as JSON first, and if that fails,
-  as JSONC with comments and trailing commas stripped (`workspace.StripJSONC`).
+  as JSONC with comments and trailing commas stripped (`workspace.StripJSONC`). Only the top level must be an array
+  (`parseKeybindings`): an element that isn't `{"command": string, "key": string}` (say `"key": 1`) is kept as its compact
+  raw JSON in `Keybinding.bad`, reported like any other unreadable entry, and written back verbatim when the settings page
+  rewrites the file, so one bad entry neither drops the others nor blocks editing; Reset All removes it too.
 - Every `applyKeybindings` recomputes from the default keys (`keyDefaults`, recorded on first use by `saveKeyDefaults`), so "reset" just means deleting that entry from the
   file. A command's `Mods` / `Key` are its effective keys, and menus, shortcuts and tooltips keep reading them from the registry.
   The command table is shared by the whole process.
@@ -410,6 +417,8 @@ conditions are not supported.
 **Where keys are changed**:
 
 - The "Shortcuts" page of the settings window. While recording a key, `SetKeyRecording` keeps the menu from taking keys.
+  The recorder's state lives with the settings window, so closing the window mid-recording turns recording off
+  (`OnClosed` in `cmd/workbench`), and a new `SettingsView` turns it off as well.
 - Editing `keybindings.json` directly in the editor: it is reread on save (`keybindingsSaved`). Entries that can't be parsed are
   reported once (`keyToasted`) and listed on the settings page (`KeyErrors`); when the whole file can't be read (`keyBroken`), the
   settings page stops writing to it so as not to overwrite the original.
@@ -463,7 +472,7 @@ the `.code-workspace` is not changed); in a window with an empty workspace, the 
    running and exits. Instances with `WORKBENCH_STATE` set don't take the lock by default (tests and running several copies); set
    `WORKBENCH_SINGLE=1` to make them take it.
 4. `migrateDirs` in `cmd/workbench/migrate.go`: moves the state and log folders from the old name (Workbench) before the first call
-   to `mygo.App.Path`.
+   to `mygo.App.Path` (`WORKBENCH_STATE` skips the state folder, `WORKBENCH_LOGS` the log folder).
 5. Logging (`Setup` in `internal/crash`): the log folder is `WORKBENCH_LOGS`, or mygo's `PathLogs` (`~/Library/Logs/Grove`) if
    unset.
    - The standard library `log` writes to `workbench.log`; at startup, if it's over 1 MB it is renamed to `workbench.old.log` and a
@@ -480,7 +489,9 @@ the `.code-workspace` is not changed); in a window with an empty workspace, the 
 9. `setupUpdates` (see [Auto-update](#auto-update)), then `i18n.Default("en")` (an unset language setting means English) and
    `SetLanguages(i18n.Locale())`.
 10. `WhenReady`: load fonts (`fonts.Load`), `NewWindows`, the settings callbacks (theme, material, language, ...), `Windows.Restore` to reopen the
-    windows that were open at the last quit (`windows`), then `Greet`.
+    windows that were open at the last quit (`windows`), then `Greet`. A workspace from the command line that can't be opened never
+    ends the launch: the other windows (or, with none, the recent workspace or an empty one) open as usual and the error is shown
+    with `Fail` on the front window once they are all open.
 
 `Restore` opens windows one at a time from a queue: each window allocates several window-sized frame buffers when it starts, and
 opening them all at once would stack up a memory peak. So the next window opens `Process.RestoreGap` (2.5 seconds, adjustable with

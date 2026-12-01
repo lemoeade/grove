@@ -49,7 +49,8 @@ type Status struct {
 	Name    string   // Spec.Name
 	Langs   []string // Spec.Langs
 	Cmd     []string // 跑的命令
-	Root    string   // 每个根一个进程时是那个根；共用进程时为 ""
+	Root    string   // 每个根一个进程时是那个根（不在仓库里的文件那个进程也是 ""）；共用进程时为 ""
+	Shared  bool     // 所有根共用一个进程（Spec.Folders）：Root 为 "" 说的是全部，不是“不在仓库里的”
 	State   State
 	Pid     int       // 在跑时的进程号，否则 0
 	Folders []string  // workspace folder（排好序）
@@ -168,6 +169,7 @@ type session struct {
 	token     *editToken  // ExecuteCommand 开的一次性令牌：有效期内的一次 workspace/applyEdit 交给 app
 	errw      *headWriter // 这次进程的 stderr（进环形缓冲，另外留开头一段）
 	rec       *pidRecord  // Options.PidDir 下的记录（没记时为 nil）
+	broken    error       // 连接因为坏帧断了（见 FrameError）：watch 拿它当崩溃原因
 	teardown  sync.Once
 }
 
@@ -248,7 +250,7 @@ func (s *Server) Status() Status {
 
 func (s *Server) statusLocked() Status {
 	st := Status{
-		Name: s.spec.Name, Langs: slices.Clone(s.spec.Langs), Cmd: slices.Clone(s.spec.Cmd), Root: s.root,
+		Name: s.spec.Name, Langs: slices.Clone(s.spec.Langs), Cmd: slices.Clone(s.spec.Cmd), Root: s.root, Shared: s.spec.Folders,
 		State: s.state, Folders: s.folderListLocked(), Docs: len(s.docs), Err: s.err,
 		Crashes: len(s.recentCrashesLocked()), Stderr: s.ring.Tail(4 << 10),
 	}
@@ -575,6 +577,7 @@ func (s *Server) run(ss *session, folders []string) {
 		return
 	}
 	go s.watch(ss)
+	go s.watchConn(ss)
 	s.mu.Unlock()
 
 	var root *DocumentURI
@@ -652,7 +655,9 @@ func (s *Server) watch(ss *session) {
 	ss.rec.remove()
 	s.mu.Lock()
 	if s.sess == ss && !ss.stopping {
-		if err == nil {
+		if ss.broken != nil {
+			err = ss.broken
+		} else if err == nil {
 			err = fmt.Errorf("退出码 0")
 		}
 		if ss.ready {
@@ -664,6 +669,24 @@ func (s *Server) watch(ss *session) {
 	s.mu.Unlock()
 	ss.kill() // 连同进程组里剩下的子进程
 	close(ss.exited)
+}
+
+// watchConn 等连接断开：因为坏帧断的（进程还活着、状态还是就绪）就杀掉进程，watch 再按崩溃处理（退避重启、状态带上原因）。
+func (s *Server) watchConn(ss *session) {
+	<-ss.conn.Done()
+	var fe *FrameError
+	if !errors.As(ss.conn.Err(), &fe) {
+		return
+	}
+	s.mu.Lock()
+	mine := s.sess == ss && !ss.stopping
+	if mine {
+		ss.broken = fe
+	}
+	s.mu.Unlock()
+	if mine {
+		ss.kill()
+	}
 }
 
 // EarlyExitError 是进程在 initialize 回复之前就退出了（命令写错、程序不是语言服务器、rustup 的代理没装这个组件……）。

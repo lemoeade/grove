@@ -9,6 +9,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/git"
@@ -527,5 +528,33 @@ func TestHistRowsClean(t *testing.T) {
 	wait("干净了", func() bool { return idle(r)() && r.Status.Count == 0 })
 	if rows := HistRows(r); rows[0].CI != DayRow || rows[HistOf(r).Sel] != (HistRow{0, -1}) {
 		t.Fatalf("又干净了 %+v 选中 %d", rows, HistOf(r).Sel)
+	}
+}
+
+// 输出栏每条最多留 maxLogText 字节：检查、格式化失败时的大段 stderr 不会让 500 条日志占满内存。
+func TestLogCapsText(t *testing.T) {
+	a, _ := newTestApp(t, testutil.Workspace(t, t.TempDir()))
+	t.Cleanup(a.Close)
+	a.Log(nil, "big", strings.Repeat("中", maxLogText), false) // 3 倍上限，截断点落在一个字中间
+	e := a.W.Output[len(a.W.Output)-1]
+	body, ok := strings.CutSuffix(e.Text, "\n…")
+	if !ok || len(body) > maxLogText || !utf8.ValidString(body) || strings.Trim(body, "中") != "" {
+		t.Errorf("留了 %d 字节，结尾 %q", len(e.Text), e.Text[max(0, len(e.Text)-8):])
+	}
+	a.Log(nil, "small", "ok", false)
+	if a.W.Output[len(a.W.Output)-1].Text != "ok" {
+		t.Error("小条目被改了")
+	}
+}
+
+// 关窗口（Close）时标签还在后台读的那次作废：读回来不往关掉的窗口里放（换工作区一直是这样）。
+func TestCloseCancelsTabLoads(t *testing.T) {
+	_, ws := testutil.TempRepo(t)
+	a, _ := newTestApp(t, ws)
+	d := a.Ed().OpenFile(a.Ws.Current(), "a.txt", true)
+	n := d.Gen.Count()
+	a.Close()
+	if d.Gen.Count() == n {
+		t.Error("关窗口没作废标签的后台读")
 	}
 }

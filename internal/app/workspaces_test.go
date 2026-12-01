@@ -210,6 +210,18 @@ func TestLeave(t *testing.T) {
 		t.Fatalf("取消了还要退出：%+v %v", a.Ws.Quit.Leave, a.Ws.Quit.Force)
 	}
 
+	// 没回答又来一次（换工作区还在问时按 ⌘Q）：换成这一次的，旧的对话框收掉；取消以后一个也不剩
+	a.Space().RequestLeave(wsB)
+	first := a.Ws.Quit.Leave
+	a.Space().RequestLeave("")
+	if n := len(a.Win().Dialogs()); n != 1 || a.Win().Shown(first) || a.Ws.Quit.Leave.To != "" {
+		t.Fatalf("第二次请求后：%d 个对话框，旧的还在 %v，%+v", n, a.Win().Shown(first), a.Ws.Quit.Leave)
+	}
+	a.Space().LeaveAnswer(0)
+	if n := len(a.Win().Dialogs()); n != 0 || a.Ws.Quit.Leave != nil {
+		t.Fatalf("取消后还剩 %d 个对话框：%+v", n, a.Win().Dialogs())
+	}
+
 	// 换工作区：先问文件；全部保存了再问在跑的命令；中断了等它结束再换
 	slowOp(a, r)
 	a.Space().RequestLeave(wsB)

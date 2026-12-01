@@ -154,6 +154,7 @@ func localPathView(set *workspace.Settings, hist *app.HistPanel, ws *wsView, act
 	ws.localList.Selected = actApp.ListSel(app.ListLocal, nil)
 	l := newListLook(set, c, 0)
 	var list wui.Element
+	again := false // 这一帧单击了某一行（点已经选着的那行不算 Changed，也要再开一次）
 	l.build(c, func() {
 		list = wui.List(c.Key("local"), &ws.localList, n).Grow(1).MinHeight(0).PaddingX(6).PaddingY(2).
 			Rows(l.rows(func(row wui.ListRow) {
@@ -168,11 +169,13 @@ func localPathView(set *workspace.Settings, hist *app.HistPanel, ws *wsView, act
 				ctxMenuRow(ws, c, row, el, menuOwner{"localHist", abs + "\x00" + e.SHA}, func(m menu) { localMenu(actHist, m, abs, e) })
 				if el.RowDoubleClicked() {
 					actHist.OpenLocalCompare(abs, e, true)
+				} else if el.RowClicked() {
+					again = true
 				}
 				el.Children(func() { localBody(c, e, sel, muted, true) })
 			}))
 	})
-	if i := hist.LocalSel; i >= 0 && i < n && (list.Changed() || list.Submitted()) {
+	if i := hist.LocalSel; i >= 0 && i < n && (list.Changed() || list.Submitted() || again) {
 		actHist.OpenLocalCompare(abs, at(i), list.Submitted())
 	}
 	wui.Text(c, i18n.Tn("%d 条，留 %s 天", n, strconv.Itoa(set.LocalHistoryDays()))).FontSize(11).TextColor(t.TextMuted).

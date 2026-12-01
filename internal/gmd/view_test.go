@@ -327,3 +327,74 @@ func TestBlockHookSteady(t *testing.T) {
 		}
 	}
 }
+
+// 表格的 colspan 夹在 1 到 1000（HTML 标准），列数不超过 css.MaxTracks：
+// <td colspan="200000000"> 不变成两亿条轨道（每帧都要建），表格照常画出来。
+func TestHTMLTableColspanCap(t *testing.T) {
+	for v, want := range map[string]int{"": 1, "0": 1, "-3": 1, "x": 1, "4": 4, "1000": 1000, "200000000": 1000} {
+		h := parseHTML(`<table><tr><td colspan="` + v + `">a</td></tr></table>`)
+		var td *hnode
+		var walk func([]*hnode)
+		walk = func(ns []*hnode) {
+			for _, n := range ns {
+				if n.tag == "td" {
+					td = n
+				}
+				walk(n.kids)
+			}
+		}
+		walk(h)
+		if td == nil {
+			t.Fatalf("colspan=%q：没有 td", v)
+		}
+		if got := colspan(td); got != want {
+			t.Errorf("colspan=%q：%d，要 %d", v, got, want)
+		}
+	}
+	src := "<table><tr><td colspan=\"200000000\">宽格子</td><td>右边</td></tr>" +
+		"<tr><td>" + strings.Repeat(`x</td><td colspan="1000">`, 3) + "末尾</td></tr></table>\n\n正文。\n"
+	tt := show(t, src, nil, testW, 400, false)
+	find(t, tt, "宽格子")
+	find(t, tt, "正文。")
+}
+
+// 表格一行一行排：短的行不接在上一行后面；rowspan 跨下去的格子占着下面几行的那一列，下面的格子往右让；
+// rowspan="0" 跨到最后一行；标题在第一行。
+func TestHTMLTableRows(t *testing.T) {
+	src := `<table><caption>标题</caption>` +
+		`<tr><td>甲</td></tr>` +
+		`<tr><td rowspan="2">乙乙乙乙</td><td>丙</td><td rowspan="0">丁</td></tr>` +
+		`<tr><td>戊</td></tr>` +
+		`<tr><td>己</td><td>庚</td></tr></table>`
+	tt := show(t, src, nil, testW, 400, false)
+	cap, a, b, c, d, e, f, g := find(t, tt, "标题"), find(t, tt, "甲"), find(t, tt, "乙乙乙乙"), find(t, tt, "丙"), find(t, tt, "丁"), find(t, tt, "戊"), find(t, tt, "己"), find(t, tt, "庚")
+	if cap.Y >= a.Y {
+		t.Errorf("标题不在第一行：标题 y=%v，甲 y=%v", cap.Y, a.Y)
+	}
+	if abs(b.X-a.X) > 1 || b.Y <= a.Y {
+		t.Errorf("第二行的乙没在甲下面：甲 %+v 乙 %+v", a, b)
+	}
+	if abs(e.X-c.X) > 1 || e.Y <= c.Y {
+		t.Errorf("乙跨两行，第三行的戊该在丙下面：丙 %+v 戊 %+v", c, e)
+	}
+	if abs(f.X-a.X) > 1 || f.Y <= e.Y || abs(g.X-c.X) > 1 {
+		t.Errorf("第四行从第一列排起：甲 %+v 己 %+v 丙 %+v 庚 %+v", a, f, c, g)
+	}
+	if d.X <= c.X {
+		t.Errorf("丁该在第三列：丙 %+v 丁 %+v", c, d)
+	}
+}
+
+// 只有 <style> 的 HTML 块不占地方：接手 HTML 块（Options.HTML，Grove 的预览总是给）时也一样，下面的标题不多隔一块。
+func TestInvisibleHTMLWithHook(t *testing.T) {
+	src := "# A\n\n<style>p { color: red }</style>\n\n# B\n"
+	y := func(o *Options) float32 {
+		tt := show(t, src, o, testW, 400, false)
+		return find(t, tt, "B").Y
+	}
+	plain := y(nil)
+	hooked := y(&Options{HTML: func(c *wui.Context, html string) {}}) // Grove 的钩子给 <style> 什么都不画
+	if hooked != plain {
+		t.Fatalf("heading B at %v with Options.HTML, %v without", hooked, plain)
+	}
+}

@@ -300,6 +300,47 @@ func TestWorktreeOps(t *testing.T) {
 	}
 }
 
+// 锁定 / 移除对话框开着时工作树在终端里被移除了：对话框关掉，确认也不跑 git、不问"强制移除"。
+func TestWorktreeDialogGone(t *testing.T) {
+	m := testutil.NewRepo(t, "proj")
+	m.Write("a.txt", "一\n")
+	m.Commit("初始")
+	dir := filepath.Join(filepath.Dir(m.Root), "proj-feat")
+	m.Git("worktree", "add", "-q", "-b", "feat", dir)
+	a, wait := newTestApp(t, wsFile(t, "没了", m.Root))
+	r := a.Ws.Repos[0]
+	a.Repos().RefreshRepo(r, WhyOpen)
+	wait("读状态", func() bool { return idle(r)() && len(r.Wt.List) == 1 })
+	w := r.Wt.List[0]
+	for _, open := range []func(){func() { a.Wt().RemoveWorktree(r, w) }, func() { a.Wt().LockWorktree(r, w) }} {
+		open()
+		d := a.Wt().WtDlg()
+		if d == nil || len(r.Wt.List) == 1 && a.Wt().WtGone(d) { // 第二轮开的时候就已经没了
+			t.Fatalf("对话框：%+v", d)
+		}
+		if len(r.Wt.List) == 1 {
+			m.Git("worktree", "remove", dir)
+			a.Repos().RefreshRepo(r, WhyManual)
+			wait("列表里没了", func() bool { return idle(r)() && len(r.Wt.List) == 0 })
+		}
+		if !a.Wt().WtGone(d) {
+			t.Fatal("工作树没了，WtGone 还是 false")
+		}
+		if d.Kind == WtRemove {
+			a.Wt().DoRemoveWorktree()
+		} else {
+			a.Wt().DoLockWorktree()
+		}
+		if a.Wt().WtDlg() != nil || r.Ops.Busy != "" || len(r.Ops.Queue) != 0 {
+			t.Errorf("确认后还跑了 git：dlg=%v busy=%q queue=%d", a.Wt().WtDlg(), r.Ops.Busy, len(r.Ops.Queue))
+		}
+		wait("没在跑", idle(r))
+		if c := a.Win().Confirming(); c != nil {
+			t.Errorf("又问了：%+v", c)
+		}
+	}
+}
+
 // 切到在别的工作树里检出的分支：不跑 git（它会拒绝），提示在哪检出。
 func TestSwitchRefusedElsewhere(t *testing.T) {
 	m := testutil.NewRepo(t, "proj")
@@ -321,5 +362,26 @@ func TestSwitchRefusedElsewhere(t *testing.T) {
 	}
 	if got := testutil.GitOut(t, m.Root, "branch", "--show-current"); got != "main" {
 		t.Errorf("当前分支 %q", got)
+	}
+}
+
+// 在算工作树状态时块收起来（或仓库没了工作树）：那轮作废，Loading 也得跟着清，不然标题一直转圈。
+func TestWtInfoCancelClearsLoading(t *testing.T) {
+	_, ws := testutil.TempRepo(t)
+	a, _ := newTestApp(t, ws)
+	r := a.Ws.Current()
+	wts := []Worktree{{Worktree: git.Worktree{Path: filepath.Join(t.TempDir(), "wt"), Branch: "wt"}}}
+
+	r.Wt.List, r.Wt.Loading = wts, true // 上一轮还在算
+	PanelOf(r).WtOpen, PanelOf(r).wtAuto = false, false
+	a.Wt().setWorktrees(r, git.Extra{}, wtList{real: r.Root, wts: wts})
+	if r.Wt.Loading {
+		t.Error("块收着、那轮作废了，Loading 还是真的")
+	}
+
+	r.Wt.Loading = true
+	a.Wt().clearWorktrees(r)
+	if r.Wt.Loading {
+		t.Error("没有工作树了，Loading 还是真的")
 	}
 }

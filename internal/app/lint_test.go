@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lemoeade/grove/internal/app/problems"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/shellrun"
 	"github.com/lemoeade/grove/internal/testutil"
@@ -63,6 +64,12 @@ func TestLintOnSave(t *testing.T) {
 	at := d.Buf.Offset(text.Pos{Line: 1, Col: 4})
 	if len(ds) != 1 || ds[0].Start != at || ds[0].End != at+3 || ds[0].Message != "boom" || ds[0].Severity != text.SeverityError {
 		t.Fatalf("诊断：%+v（应从 %d 起三个字）", ds, at)
+	}
+
+	set("seq 1 6000 | sed 's/.*/a.go:2:5: boom &/'; exit 1") // 问题行比上限多：只留 MaxLintProblems 个
+	save(d, "问题太多")
+	if n := len(probs()); n != problems.MaxLintProblems {
+		t.Fatalf("问题太多：留了 %d 个", n)
 	}
 
 	set("exit 0")
@@ -175,5 +182,34 @@ func TestLintOnSave(t *testing.T) {
 	a.Probs().SyncProblems(d)
 	if len(probs()) != 0 || len(d.Diagnostics()) != 0 || a.Probs().HasProblems() {
 		t.Errorf("清空：%q %+v", probs(), d.Diagnostics())
+	}
+}
+
+// 仓库外文件的检查跑着时换了工作区：结果不能写进新工作区的问题列表，也不提示。
+func TestLintOutsideRepoWorkspaceSwitch(t *testing.T) {
+	ra, rb := testutil.NewRepo(t, "lintA"), testutil.NewRepo(t, "lintB")
+	ra.Write("a.go", "package a\n")
+	ra.Commit("base")
+	rb.Write("b.go", "package b\n")
+	rb.Commit("base")
+	a, wait := newTestApp(t, testutil.Workspace(t, ra.Root))
+	t.Cleanup(a.Close)
+	out := filepath.Join(t.TempDir(), "x.go")
+	os.WriteFile(out, []byte("package x\n"), 0o644)
+	s := &a.W.Shared.Settings
+	s.Shell = "/bin/sh"
+	s.Linters = map[string]string{"Go": "sleep 0.3; printf '%s:1:1: stale\\n' {file}; exit 1"}
+	d := a.Ed().OpenPath(out)
+	wait("读好 x.go", func() bool { return d != nil && d.Buf != nil && !d.Loading })
+	a.Probs().Lint(d)
+	if len(a.Probs().LintRunning()) == 0 {
+		t.Fatal("检查没跑起来")
+	}
+	a.Space().OpenWorkspace(testutil.Workspace(t, rb.Root))
+	a.Ws.Toast = ""
+	end := time.Now().Add(time.Second) // 命令 0.3 秒跑完（取消了就是被杀掉）：等结果回主线程
+	wait("回主线程", func() bool { return time.Now().After(end) })
+	if list, _, _ := a.Probs().ProblemList(); len(list) != 0 || a.Ws.Toast != "" {
+		t.Fatalf("旧工作区的检查写进了新工作区：%+v（提示 %q）", list, a.Ws.Toast)
 	}
 }

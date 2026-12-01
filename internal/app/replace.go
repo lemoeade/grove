@@ -210,9 +210,14 @@ func (sm SearchMod) replaceIn(root, rel string, ms []search.Match) replaced {
 	default:
 		// 没开着（或开着没改、但磁盘上已经被别的程序改了，编辑器里那份是旧的）：直接改磁盘
 		abs := filepath.Join(root, filepath.FromSlash(rel))
-		fi, err := os.Stat(abs)
+		fi, err := os.Lstat(abs)
 		if err != nil {
 			res.keep, res.err = true, err
+			return res
+		}
+		if fi.Mode()&os.ModeSymlink != 0 {
+			// 符号链接：写盘会改到它指向的文件（可能在工作区外面），确认框和 Git 面板说的却是这个链接（M26）
+			res.keep, res.err = true, errors.New(i18n.T("是符号链接，没替换（会改到它指向的文件）"))
 			return res
 		}
 		if !fi.Mode().IsRegular() || fi.Size() > s.resQ.MaxSize() {

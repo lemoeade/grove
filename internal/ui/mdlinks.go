@@ -72,26 +72,28 @@ func mdLinkMenu(proc *app.Process, host *app.Host, fail func(title string, err e
 }
 
 // mdLinkPreview 是停在链接上时的提示：本地文件显示它在仓库里的路径，找不到的说一声；网址、#标题只显示地址（mygo 默认的）。
-func mdLinkPreview(d *docs.Doc, c *wui.Context, dest string) func(wui.Element) {
+// 每一帧每个链接都调它，提示只在显示的时候才画：stat、算显示的路径放在画提示的函数里，不显示就不碰磁盘。
+// stat 看文件在不在（os.Stat；测试给数次数的）。
+func mdLinkPreview(d *docs.Doc, stat func(string) (os.FileInfo, error), c *wui.Context, dest string) func(wui.Element) {
 	p, ok := mdLinkPath(d, dest)
 	if !ok {
 		return nil
 	}
-	show := p
-	if d.Root != "" {
-		if rel, err := filepath.Rel(d.Root, p); err == nil && !strings.HasPrefix(rel, "..") {
-			show = filepath.ToSlash(rel)
-		}
-	}
-	if home, err := os.UserHomeDir(); err == nil && show == p && strings.HasPrefix(p, home+string(filepath.Separator)) {
-		show = "~" + p[len(home):]
-	}
-	if m := reLineSuffix.FindString(dest); m != "" {
-		show += m
-	}
-	_, err := os.Stat(p)
-	t := c.Theme()
 	return func(tip wui.Element) {
+		show := p
+		if d.Root != "" {
+			if rel, err := filepath.Rel(d.Root, p); err == nil && !strings.HasPrefix(rel, "..") {
+				show = filepath.ToSlash(rel)
+			}
+		}
+		if home, err := os.UserHomeDir(); err == nil && show == p && strings.HasPrefix(p, home+string(filepath.Separator)) {
+			show = "~" + p[len(home):]
+		}
+		if m := reLineSuffix.FindString(dest); m != "" {
+			show += m
+		}
+		_, err := stat(p)
+		t := c.Theme()
 		tipStyle(t, tip).MaxWidth(480)
 		tip.Children(func() {
 			wui.Column(c).Gap(2).Children(func() {

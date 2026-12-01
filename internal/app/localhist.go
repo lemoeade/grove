@@ -322,12 +322,14 @@ func (hm HistMod) OpenLocalFile(abs string, e history.Entry) *docs.Doc {
 }
 
 // RestoreLocal 把 abs 恢复到本地历史里的 e（比较标签的"恢复到这一份"、右键）：先把磁盘上现在的记一条"恢复前"，
-// 再写回那份（权限照旧），开着的标签重读。开着的标签有没保存的改动先问。
+// 再写回那份（权限照旧），开着的标签重读。开着的标签有没保存的改动先问；磁盘上现在的那份太大、记不进本地历史
+// （超过 history.MaxSnapshot）也先问，照实说恢复后找不回来。记"恢复前"出错就不恢复。
 func (hm HistMod) RestoreLocal(abs string, e history.Entry) {
 	s := hm.LocalHist()
 	if s == nil {
 		return
 	}
+	msg, big := restoreWarning(abs)
 	run := func() {
 		data, err := s.Content(abs, e)
 		if err != nil {
@@ -337,7 +339,10 @@ func (hm HistMod) RestoreLocal(abs string, e history.Entry) {
 		mode := os.FileMode(0o644)
 		if fi, err := os.Stat(abs); err == nil {
 			mode = fi.Mode().Perm()
-			hm.recordLocal(abs, history.WhyRestore)
+		}
+		if err := hm.keepBeforeRestore(abs, big); err != nil {
+			hm.a.Fail(i18n.T("恢复失败"), err)
+			return
 		}
 		if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
 			hm.a.Fail(i18n.T("恢复失败"), err)
@@ -349,12 +354,53 @@ func (hm HistMod) RestoreLocal(abs string, e history.Entry) {
 		}
 		hm.afterLocalWrite(abs)
 		hm.a.Ws.Toast = i18n.Tf("已恢复到 %s 的那一份（恢复前的留在本地历史里）", LocalStamp(e.Time()))
+		if big {
+			hm.a.Ws.Toast = i18n.Tf("已恢复到 %s 的那一份", LocalStamp(e.Time()))
+		}
 	}
-	if slices.ContainsFunc(hm.edTabs().AllDocs(), func(d *docs.Doc) bool { return d.IsFile() && d.Abs == abs && d.Modified() }) {
-		hm.a.AskDanger(i18n.Tf("%s 有没保存的改动，恢复会丢掉它们", filepath.Base(abs)), i18n.T("磁盘上现在的那份会留在本地历史里。"), i18n.T("恢复"), run)
-		return
+	switch {
+	case slices.ContainsFunc(hm.edTabs().AllDocs(), func(d *docs.Doc) bool { return d.IsFile() && d.Abs == abs && d.Modified() }):
+		hm.a.AskDanger(i18n.Tf("%s 有没保存的改动，恢复会丢掉它们", filepath.Base(abs)), msg, i18n.T("恢复"), run)
+	case big:
+		hm.a.AskDanger(i18n.Tf("把 %s 恢复到 %s 的那一份？", filepath.Base(abs), LocalStamp(e.Time())), msg, i18n.T("恢复"), run)
+	default:
+		run()
 	}
-	run()
+}
+
+// restoreWarning 是恢复要盖掉磁盘上的 abs 时确认框里的那句：放得进本地历史的说会留着；太大（超过 history.MaxSnapshot）
+// 记不进去的照实说找不回来，big 为真。
+func restoreWarning(abs string) (msg string, big bool) {
+	if fi, err := os.Stat(abs); err == nil && fi.Mode().IsRegular() && fi.Size() > history.MaxSnapshot {
+		return i18n.Tf("磁盘上现在的那份有 %s，本地历史只记 %s 以内的文件，它不会留下来：恢复后找不回来。",
+			docs.HumanSize(fi.Size()), docs.HumanSize(history.MaxSnapshot)), true
+	}
+	return i18n.T("磁盘上现在的那份会留在本地历史里。"), false
+}
+
+// keepBeforeRestore 在恢复盖掉 abs 之前把磁盘上现在的那份记一条"恢复前"。没有的、不是普通文件的不用记；
+// 记不下（读文件、写本地历史出错）返回错误，恢复就不做。太大的只有问的时候说过（bigOK）才放过：
+// 问完到点下去之间变大了的也停下。
+func (hm HistMod) keepBeforeRestore(abs string, bigOK bool) error {
+	fi, err := os.Stat(abs)
+	if err != nil || !fi.Mode().IsRegular() {
+		return nil
+	}
+	if fi.Size() > history.MaxSnapshot {
+		if bigOK {
+			return nil
+		}
+		return humanErr(i18n.T("磁盘上现在的那份变大了，记不进本地历史；再点一次恢复，会先问"))
+	}
+	data, err := os.ReadFile(abs)
+	if err == nil {
+		_, err = hm.LocalHist().Record(abs, data, history.WhyRestore)
+	}
+	hm.localChanged(abs)
+	if err != nil {
+		return humanErr(i18n.Tf("没能把现在的那份记进本地历史，没有恢复：%s", err.Error()))
+	}
+	return nil
 }
 
 // afterLocalWrite 是从本地历史写回 abs 之后：开着的标签重读，所在仓库重读状态，右栏的条目刷新。
@@ -436,9 +482,13 @@ func (hm HistMod) deletedItems(q string) ([]PaletteItem, string) {
 	if s == nil {
 		return nil, i18n.T("没有状态目录，不记本地历史")
 	}
+	xs, ok := hm.deletedFiles()
+	if !ok {
+		return nil, i18n.T("正在读本地历史…")
+	}
 	pat := fuzzy.New(q)
 	var items []PaletteItem
-	for _, x := range s.Deleted() {
+	for _, x := range xs {
 		text := files.Tilde(x.Path)
 		name := strings.LastIndexByte(text, filepath.Separator) + 1
 		if _, hits, ok := pat.Match(text, name); ok {
@@ -453,6 +503,51 @@ func (hm HistMod) deletedItems(q string) ([]PaletteItem, string) {
 	return items, i18n.T("把删掉的文件写回原来的位置（用本地历史里最新的一份）")
 }
 
+// deletedList 是 ">restore " 列的删掉的文件。读一次要走遍整个本地历史目录、每个 index.json 都解析、每个路径都 Lstat，
+// 几千个文件时每敲一个字都读会卡住界面：面板这次打开后在后台读一次，之后敲字只在读好的里面模糊匹配；
+// 面板关了、重新打开就忘掉，下次重读。
+type deletedList struct {
+	list    []history.Index
+	loaded  bool
+	running bool
+	ver     int // 读回来一次加一（面板的签名跟着它，回来了重算列表）
+	load    core.Latest
+}
+
+// deletedFiles 是读好的删掉的文件；ok 为假是还没读好（第一次调时在后台开始读）。
+func (hm HistMod) deletedFiles() ([]history.Index, bool) {
+	dl := &hm.a.Ws.Hist.deleted
+	if dl.loaded {
+		return dl.list, true
+	}
+	s := hm.LocalHist()
+	if s == nil {
+		return nil, true
+	}
+	if !dl.running {
+		dl.running = true
+		core.GoLatest(&dl.load, wsScope(hm.a), func(context.Context) ([]history.Index, error) {
+			return s.Deleted(), nil
+		}, func(got []history.Index, _ error) {
+			dl := &hm.a.Ws.Hist.deleted
+			dl.list, dl.loaded, dl.running = got, true, false
+			dl.ver++
+		})
+	}
+	return nil, false
+}
+
+// deletedVer 是删掉的文件读回来过几次（面板的签名）。
+func (hm HistMod) deletedVer() int { return hm.a.Ws.Hist.deleted.ver }
+
+// forgetDeleted 忘掉读好的删掉的文件（面板开、关时）；在读的那次作废。
+func (hm HistMod) forgetDeleted() {
+	dl := &hm.a.Ws.Hist.deleted
+	dl.load.Cancel()
+	dl.list, dl.loaded, dl.running = nil, false, false
+	dl.ver++
+}
+
 // RestoreDeleted 把本地历史里 abs 最新的一份写回 abs（目录不在就建；路径又有了先问要不要覆盖），再打开它。
 func (hm HistMod) RestoreDeleted(abs string) {
 	s := hm.LocalHist()
@@ -464,15 +559,16 @@ func (hm HistMod) RestoreDeleted(abs string) {
 		hm.a.Ws.Toast = i18n.Tf("本地历史里没有 %s", filepath.Base(abs))
 		return
 	}
+	msg, big := restoreWarning(abs)
 	run := func() {
 		data, err := s.Content(abs, e)
 		if err == nil {
 			err = os.MkdirAll(filepath.Dir(abs), 0o755)
 		}
 		if err == nil {
-			if _, serr := os.Stat(abs); serr == nil {
-				hm.recordLocal(abs, history.WhyRestore)
-			}
+			err = hm.keepBeforeRestore(abs, big)
+		}
+		if err == nil {
 			err = os.WriteFile(abs, data, 0o644)
 		}
 		if err != nil {
@@ -484,7 +580,7 @@ func (hm HistMod) RestoreDeleted(abs string) {
 		hm.a.Ws.Toast = i18n.Tf("已恢复 %s（%s 的那一份）", filepath.Base(abs), LocalStamp(e.Time()))
 	}
 	if _, err := os.Lstat(abs); err == nil {
-		hm.a.AskDanger(i18n.Tf("%s 又有了，覆盖它？", filepath.Base(abs)), i18n.T("磁盘上现在的那份会留在本地历史里。"), i18n.T("覆盖"), run)
+		hm.a.AskDanger(i18n.Tf("%s 又有了，覆盖它？", filepath.Base(abs)), msg, i18n.T("覆盖"), run)
 		return
 	}
 	run()

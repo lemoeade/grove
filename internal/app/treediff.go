@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"github.com/lemoeade/grove/internal/repo"
-	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -24,7 +23,8 @@ var (
 )
 
 // treeDiff 是一次增量刷新：RefreshRepo 开始时在主线程上建（拿着那时的树根），和 git status 一起在后台
-// run，读完回主线程 apply。后台只读 snap 的节点和它自己的一份 Links：节点只在 apply（主线程、这次读完之后）里改，Done 换的是新的根。
+// run，读完回主线程 apply。后台只读 snap：files.Tree.Snapshot 拷出来的那几处节点和 Links，主线程这期间改树
+// （后台找到的空目录 SetEmpty / AddEmpty、展开时 ReadLazy……）碰不到它。
 type treeDiff struct {
 	snap           *files.Tree
 	gen            int
@@ -48,7 +48,7 @@ func (tr TreeMod) startTreeDiff(r *Repo, h repo.FileHints) *treeDiff {
 	if h.Full || len(h.Dirs)+len(h.Files) == 0 || r.Plain || tr.a.Ws.Tree.ignoredOn || !t.Loaded || t.Loading || t.Err != nil || t.Root == nil {
 		return nil
 	}
-	return &treeDiff{snap: &files.Tree{Root: t.Root, Links: maps.Clone(t.Links)}, gen: t.Gen.Count(), hints: h, nested: r.Wt.Nested(),
+	return &treeDiff{snap: t.Snapshot(h.Dirs, h.Files), gen: t.Gen.Count(), hints: h, nested: r.Wt.Nested(),
 		lazy: t.Count > files.MaxEmptyScan, exclude: TreeOf(r).exclude, excludeKey: TreeOf(r).excludeKey, base: tr.excludeBase()}
 }
 

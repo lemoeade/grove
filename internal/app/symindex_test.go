@@ -143,3 +143,59 @@ func TestSymbolIndex(t *testing.T) {
 		t.Errorf("封顶：capped %v，%d 个符号，提示 %q", ix2.capped, ix2.count, a2.Ws.Palette.Note)
 	}
 }
+
+// TestSymbolIndexCap：封顶后已经在索引里的文件改了照样更新（可以略超上限），新文件不加；
+// 上限放宽（或删了文件）、符号少到九成以下时解封，没加的新文件补上。
+func TestSymbolIndexCap(t *testing.T) {
+	r := testutil.NewRepo(t, "r")
+	r.Write("a.go", "package p\n\nfunc A1() {}\n\nfunc A2() {}\n")
+	r.Write("b.go", "package p\n\nfunc B1() {}\n\nfunc B2() {}\n")
+	r.Commit("初始")
+	a, wait := newTestApp(t, testutil.Workspace(t, r.Root))
+	t.Cleanup(a.Close)
+	a.W.Proc.MaxIndexSymbols = 2
+	p := &a.Ws.Palette
+	ix := &a.Ws.lsps.syms
+	find := func(q string) []string {
+		t.Helper()
+		p.Text = "#" + q
+		wait("建索引", func() bool {
+			a.Palette().UpdatePalette()
+			return FilesOf(a.Ws.Repos[0]).Loaded && ix.files != nil && !ix.building
+		})
+		a.Palette().UpdatePalette()
+		return symLocs(p.Items)
+	}
+	a.Palette().OpenPalette("#")
+	find("x")
+	if !ix.capped || len(ix.files) != 1 || ix.count != 2 {
+		t.Fatalf("封顶：capped %v，%d 个文件 %d 个符号", ix.capped, len(ix.files), ix.count)
+	}
+	var in, out string // 进了索引的、没进的
+	for abs := range ix.files {
+		in = filepath.Base(abs)
+	}
+	out = map[string]string{"a.go": "b.go", "b.go": "a.go"}[in]
+	up := strings.ToUpper(in[:1])
+
+	// 进了索引的文件加一个符号（超过上限）：照样更新，没进的还是不加
+	later := time.Now().Add(time.Hour)
+	path := filepath.Join(r.Root, in)
+	os.WriteFile(path, []byte("package p\n\nfunc "+up+"1() {}\n\nfunc "+up+"2() {}\n\nfunc "+up+"3() {}\n"), 0o644)
+	os.Chtimes(path, later, later)
+	a.LSP().symFilesChanged(a.Ws.Repos[0], nil, true)
+	if got := find(up + "3"); len(got) != 1 {
+		t.Fatalf("封顶后改了的文件没更新：%q（%q）", got, p.Note)
+	}
+	if ix.count != 3 || len(ix.files) != 1 {
+		t.Errorf("更新后 %d 个文件 %d 个符号", len(ix.files), ix.count)
+	}
+
+	// 放宽上限：解封，没进的补上
+	a.W.Proc.MaxIndexSymbols = 100
+	find("x")
+	low := strings.ToUpper(out[:1])
+	if got := find(low + "1"); len(got) != 1 || ix.capped {
+		t.Errorf("解封后 %s 没补上：%q，capped %v", out, got, ix.capped)
+	}
+}

@@ -37,7 +37,8 @@ to the system's recent items: Grove's own Dock menu covers folders too, and syst
 - If it's already open in another window: bring that window forward; this window doesn't change.
 - Otherwise `RequestLeave` checks, in order, for unsaved files (`LeaveDirty`), running git write commands (`LeaveWrites`) and
   programs running in terminals (`LeaveJobs`, asked only when changing workspaces; closing a window or quitting just closes the
-  terminals), asks for confirmation where needed, and only then calls `switchTo`. If the new workspace can't be opened, an error
+  terminals), asks for confirmation where needed, and only then calls `switchTo`. A second request while one is still being
+  asked (switching workspaces, then ⌘Q) replaces it and dismisses its dialog. If the new workspace can't be opened, an error
   is shown, the current workspace stays as it is, and the new one is removed from `RecentWs`.
 
 "Open in New Window" calls `Open` of the window registry (see the multiple-windows section of [app.md](app.md)).
@@ -49,6 +50,9 @@ to the system's recent items: Grove's own Dock menu covers folders too, and syst
 - `settings` in the `.code-workspace` (`workspace.LoadSettings`, JSONC);
 - each repository's `.vscode/settings.json` (`workspace.LoadFolderSettings`);
 - "Hidden files" on the "File Tree" page of the settings (`Settings.Exclude`, comma-separated globs).
+
+These files, the `.code-workspace` itself and `keybindings.json` go through `workspace.StripJSONC`, which also drops a
+leading UTF-8 BOM (Windows editors write one); `workspace.Reorder` skips it and keeps it in the file it rewrites.
 
 `repoExclude` compiles them into one `globs.Set` per repository, evaluated from the repository root following VS Code's rules.
 Excluded files don't appear in the file tree, ⌘P, full-text search or `#`; the Git panel still lists their changes as usual.
@@ -245,8 +249,10 @@ The old positive, default-off `treeStatusColors` is recognized by `legacyTreeCol
   - Numbers out of range go back to the default (stored as 0): editor / terminal font size 9–32, scrollback 0–1000, zoom `zoom`
     50–300, overlay opacity `frostOpacity` 50–100; local history days `historyDays` accepts only the allowed steps (7 / 30 / 90 /
     365). Zoom, opacity and days that equal the default (100 for zoom) are also stored as 0.
-  - Unusable terminal profiles (`Profiles`) are dropped; web host entries with an unknown kind or a host name longer than 255
-    bytes are dropped.
+  - Terminal profiles keep every row as typed except rows left completely blank and rows past `MaxTermProfiles`; a row that
+    can't be used yet (no name or shell, a duplicate name, an argument over 4096 bytes, an environment line without `=`) stays
+    so it can be fixed in Settings, and `Profiles` skips it when listing the profiles to open. Web host entries with an
+    unknown kind or a host name longer than 255 bytes are dropped.
   - Language servers (`languageServers`, keyed by the built-in server name or a custom server's name, see [lsp.md](lsp.md)):
     entries with an empty or overlong name and entries with nothing set are dropped; a `command` longer than 512 bytes or
     containing NUL / newlines goes back to the built-in one; built-in entries lose `extensions` / `languageId`. Any other name
@@ -254,6 +260,9 @@ The old positive, default-off `treeStatusColors` is recognized by `legacyTreeCol
     is checked with `lsp.CustomSpec` and dropped whole if invalid (no command, bad extension, name padded with spaces or
     equal to a built-in or an earlier custom name, ignoring case). At most 32 entries are kept. `languageServerIdleMinutes` outside 1–240 goes back to the default
     (0, meaning 10 minutes). `Clamp` returns a new map rather than editing the shared one.
+  - `Clamp` runs over the whole settings only when they are replaced as a whole (settings document, import, reading state.json).
+    The single-value setters the settings window calls (`SetFrost`, `SetLSPIdle`, `SetZoom` in `workspace/settings_edit.go`)
+    clean up only their own field: a whole `Clamp` would drop terminal profile rows that are still being filled in.
 
 **The format version** is bumped only when the meaning of a field changes. It is currently 5; the latest change was the meaning of
 an unset `settings.lang`: from version 5 the UI defaults to English, so a missing `lang` means "not chosen" and resolves through
@@ -288,3 +297,9 @@ quit that was given up (`leaveDropped`), and before the terminal history cleanup
 read state.json or reopen the same state directory go through `loadState` / `uitest.LoadState` and `newTestAppIn` /
 `uitest.Start`, which flush the test's live Apps for that directory first; a test that calls `app.New` itself calls
 `a.Flush()` before it.
+
+Writes are atomic: `write` puts the new content in a temporary file in the same folder (`state.json.tmp-*`), syncs it, sets
+its mode to 0644 and renames it over state.json, so a crash or a full disk mid-write leaves the old file intact. A state.json
+that can't be parsed is renamed to `state.json.broken-YYYYMMDD-HHMMSS` before the defaults are used (`setAside`, and the error
+`LoadState` returns names the new file), so the next save can't overwrite settings and sessions the user may still recover by
+hand. The legacy `repos.json` is never renamed.

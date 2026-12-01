@@ -1090,6 +1090,9 @@ type tabMenuAppActs interface {
 // tabMenu 是标签的右键菜单。
 func tabMenu(win *app.Window, actApp tabMenuAppActs, actEd app.EdMod, actGit app.GitMod, actHist app.HistMod, actTerm app.TermMod, m menu, d *docs.Doc) {
 	g := actEd.GroupOf(d)
+	if g == nil {
+		return // 菜单开着时标签关了（⌘W）：什么也不加，PopMenu.Refresh 见空菜单就关
+	}
 	ds, _ := actEd.GroupDocs(g)
 	if m.Item(i18n.T("关闭")).Chosen() {
 		actEd.CloseDoc(d)

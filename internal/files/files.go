@@ -851,8 +851,8 @@ type Delta struct {
 
 // Diff 比磁盘和树，给增量刷新用：dirs 里的每个目录连同它下面在树里的目录（只进树里有的；新的、被忽略的不进），
 // 和 paths 里的每个文件（Lstat）。树里的文件只看还在不在、是不是符号链接，不看内容；链接指的东西有了没了（断没断）不看。
-// 不列 .DS_Store。只读磁盘和树，在后台调：调用方保证这期间没有 Apply（它在主线程上、读完之后才调），
-// Links 是调用方的副本；root 是仓库根的磁盘路径。
+// 不列 .DS_Store。只读磁盘和树，在后台调：t 是 Snapshot 拷出来的一份（主线程上的树这期间照样会改）；
+// root 是仓库根的磁盘路径。
 func (t *Tree) Diff(root string, dirs, paths []string) Delta {
 	var d Delta
 	if t.Root == nil {
@@ -1207,6 +1207,59 @@ func movePaths[V any](m map[string]V, from, to string) map[string]V {
 		m[k] = v
 	}
 	return m
+}
+
+// Snapshot 是给后台 Diff 用的一份拷贝：dirs 里每个目录的整棵子树、paths 里每个文件所在的那一层，连同它们到根的那一串
+// （路上每层只放经过的那个子目录）。节点和切片都是新的：Diff 在后台走的时候，主线程照样可以改树（SetEmpty、AddEmpty、
+// Apply、ReadLazy……），碰不到这一份。Links 也拷一份。树里没有的目录不建。
+func (t *Tree) Snapshot(dirs, paths []string) *Tree {
+	s := &Tree{Links: maps.Clone(t.Links)}
+	if t.Root == nil {
+		return s
+	}
+	shell := func(n *Node) *Node { return &Node{Name: n.Name, Path: n.Path, Ignored: n.Ignored} }
+	s.Root = shell(t.Root)
+	// chain 拷出目录 p 到根的那一串，返回原来的和拷贝的节点；树里没有为 nil
+	chain := func(p string) (*Node, *Node) {
+		src, dst := t.Root, s.Root
+		if p == "" {
+			return src, dst
+		}
+		for _, part := range strings.Split(p, "/") {
+			i := slices.IndexFunc(src.Dirs, func(d *Node) bool { return d.Name == part })
+			if i < 0 {
+				return nil, nil
+			}
+			src = src.Dirs[i]
+			j := slices.IndexFunc(dst.Dirs, func(d *Node) bool { return d.Name == part })
+			if j < 0 {
+				dst.Dirs = append(dst.Dirs, shell(src))
+				j = len(dst.Dirs) - 1
+			}
+			dst = dst.Dirs[j]
+		}
+		return src, dst
+	}
+	var deep func(src, dst *Node)
+	deep = func(src, dst *Node) {
+		dst.Files = slices.Clone(src.Files)
+		dst.Dirs = make([]*Node, len(src.Dirs))
+		for i, sub := range src.Dirs {
+			dst.Dirs[i] = shell(sub)
+			deep(sub, dst.Dirs[i])
+		}
+	}
+	for _, d := range dirs {
+		if src, dst := chain(d); src != nil {
+			deep(src, dst)
+		}
+	}
+	for _, p := range paths {
+		if src, dst := chain(DirOf(p)); src != nil && dst.Files == nil {
+			dst.Files = slices.Clone(src.Files)
+		}
+	}
+	return s
 }
 
 // Dir 是仓库内路径 p 的目录节点（空为根），没有或树还没读到为 nil。

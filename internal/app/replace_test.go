@@ -449,3 +449,66 @@ func TestSearchScope(t *testing.T) {
 	}
 	wait("搜索", func() bool { return s.Done && !s.Running })
 }
+
+// 全部替换不跟着符号链接写到它指向的文件（M26：可能在工作区外面，确认框和 Git 面板只看得到链接）；
+// 撤销上次替换时，替换写过的普通文件之后被换成了符号链接，也不跟着链接写回去。
+func TestReplaceSymlink(t *testing.T) {
+	one, _, ws := replaceRepos(t)
+	outside := filepath.Join(t.TempDir(), "outside.txt")
+	if err := os.WriteFile(outside, []byte("foo outside\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(one.Root, "link.txt")); err != nil {
+		t.Fatal(err)
+	}
+	one.Commit("链接")
+	a, wait := newTestApp(t, ws)
+	t.Cleanup(a.Close)
+	s := &a.Ws.Search
+	searchFor(t, a, wait, search.Query{Text: "foo", Include: "link.txt,disk.txt"})
+	i := slices.IndexFunc(s.Res.Matches, func(m search.Match) bool { return m.Path == "link.txt" })
+	if i < 0 {
+		// 搜索不进链接的话，自己放一处进去：替换那一步不能靠搜索替它挡
+		s.Res.Matches = append(s.Res.Matches, search.Match{Repo: "one", Root: one.Root, Path: "link.txt", Line: 0, Col: 0, Len: 3, Span: 3, Preview: "foo outside"})
+		s.rebuild()
+	}
+	s.Replacing, s.Replace = true, "bar"
+	a.Search().ReplaceAll()
+	confirm(t, a, wait, "把 3 处换成 “bar”？")
+	if got := mustRead(t, outside); got != "foo outside\n" {
+		t.Fatalf("链接指向的文件被改了：%q", got)
+	}
+	if fi, err := os.Lstat(filepath.Join(one.Root, "link.txt")); err != nil || fi.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("链接没了：%v %v", fi, err)
+	}
+	if got := mustRead(t, filepath.Join(one.Root, "disk.txt")); got != "x bar\r\ny bar\r\n" {
+		t.Fatalf("disk.txt：%q", got)
+	}
+	if !slices.ContainsFunc(s.Res.Matches, func(m search.Match) bool { return m.Path == "link.txt" }) {
+		t.Error("没换的链接该留在结果里")
+	}
+	if !slices.ContainsFunc(a.Win().Dialogs(), func(d Dialog) bool {
+		al, ok := d.(*Alert)
+		return ok && strings.Contains(al.Msg, "link.txt：是符号链接")
+	}) {
+		t.Errorf("没说链接为什么没换：%+v", a.Win().Dialogs())
+	}
+	a.Win().dismissIf(func(Dialog) bool { return true })
+
+	// 替换写过的 disk.txt 换成指向外面的链接（内容和替换完的一样），撤销不能写到外面去
+	if err := os.WriteFile(outside, []byte("x bar\r\ny bar\r\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	disk := filepath.Join(one.Root, "disk.txt")
+	if err := os.Remove(disk); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, disk); err != nil {
+		t.Fatal(err)
+	}
+	a.Search().UndoReplace()
+	confirm(t, a, wait, "撤销上次替换？")
+	if got := mustRead(t, outside); got != "x bar\r\ny bar\r\n" {
+		t.Errorf("撤销跟着链接写到外面了：%q", got)
+	}
+}

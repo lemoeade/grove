@@ -327,6 +327,14 @@ func TestRefactorRefusals(t *testing.T) {
 		}
 	}
 
+	// 没开着的文件合计超过 refactorBudget：整个不做（每个文件都不大）
+	a.Ws.lsps.edit.budget = 8 // ok.txt 3 字节 + ok2.txt 7 字节
+	a.LSP().applyWorkspaceEdit(lsp.WorkspaceEdit{Encoding: lsp.UTF8, Files: []lsp.FileEdit{good, pos(at("ok2.txt"), 0, 0, 1, "A")}}, editOpts{title: "T"})
+	if !strings.Contains(a.Ws.Toast, "没有应用“T”：要改的没打开的文件合计超过 0 MB") || a.Ws.lsps.edit.plan != nil || !maps.Equal(snap(), before) {
+		t.Fatalf("超过合计：%q", a.Ws.Toast)
+	}
+	a.Ws.lsps.edit.budget = 0
+
 	// 开着、改了没存的文件，服务器按磁盘算的：拒绝
 	od.Buf.Edit(text.Edit{Start: 0, End: 0, Text: "// "})
 	a.LSP().applyWorkspaceEdit(lsp.WorkspaceEdit{Encoding: lsp.UTF8, Files: []lsp.FileEdit{pos(od.Abs, 0, 0, 1, "O")}}, editOpts{title: "T"})

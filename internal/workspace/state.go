@@ -2,10 +2,12 @@ package workspace
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 )
 
 // StateFile 记着用户加进来 / 从列表移除的仓库、界面设置（三个区域开没开、侧栏模式、
@@ -339,11 +341,11 @@ func LoadState(dir string) (State, error) {
 	}
 	var old legacy
 	if err := json.Unmarshal(data, &old); err != nil {
-		return st, err
+		return st, setAside(dir, err)
 	}
 	if old.Version >= firstPlain {
 		if err := json.Unmarshal(data, &st); err != nil {
-			return Default(), err
+			return Default(), setAside(dir, err)
 		}
 		if old.Version < firstToggled {
 			dropFoldedStash(&st)
@@ -560,16 +562,16 @@ func (st *Panels) Clamp() {
 	default:
 		st.SidebarMode = ModeFiles
 	}
-	if st.SidebarW < 160 || st.SidebarW > 800 {
+	if st.SidebarW < SidebarMinW || st.SidebarW > SidebarMaxW {
 		st.SidebarW = 0
 	}
-	if st.RightW < 200 || st.RightW > 900 {
+	if st.RightW < RightMinW || st.RightW > RightMaxW {
 		st.RightW = 0
 	}
-	if st.BottomH < 80 || st.BottomH > 1200 {
+	if st.BottomH < BottomMinH || st.BottomH > BottomMaxH {
 		st.BottomH = 0
 	}
-	if st.TermW < 240 || st.TermW > 1200 {
+	if st.TermW < TermMinW || st.TermW > TermMaxW {
 		st.TermW = 0
 	}
 }
@@ -589,9 +591,46 @@ func encode(st State) []byte {
 	return append(data, '\n')
 }
 
+// setAside 把读不懂的 state.json 改名留着（state.json.broken-时间），不让下次存盘拿默认值盖掉：
+// 设置、各工作区的会话、最近列表都在里面，用户还能找回来。返回带着新名字的 err。
+func setAside(dir string, err error) error {
+	from := filepath.Join(dir, StateFile)
+	if _, serr := os.Stat(from); serr != nil {
+		return err // 读的是老的 repos.json：它不会被盖掉
+	}
+	to := from + ".broken-" + time.Now().Format("20060102-150405")
+	if rerr := os.Rename(from, to); rerr != nil {
+		return fmt.Errorf("%w (couldn't set it aside: %v)", err, rerr)
+	}
+	return fmt.Errorf("%w (set aside as %s)", err, filepath.Base(to))
+}
+
+// write 把 data 写成 dir/state.json：先写同目录的临时文件、落盘，再改名换上，
+// 中途崩溃、断电、磁盘满留下的是旧的完整文件，不是截了一半的。
 func write(dir string, data []byte) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(dir, StateFile), data, 0o644)
+	f, err := os.CreateTemp(dir, StateFile+".tmp-*")
+	if err != nil {
+		return err
+	}
+	tmp := f.Name()
+	_, err = f.Write(data)
+	if err == nil {
+		err = f.Sync()
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = os.Chmod(tmp, 0o644)
+	}
+	if err == nil {
+		err = os.Rename(tmp, filepath.Join(dir, StateFile))
+	}
+	if err != nil {
+		os.Remove(tmp)
+	}
+	return err
 }

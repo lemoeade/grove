@@ -2,6 +2,9 @@
 <html>
 <head>
 <meta charset="utf-8">
+<!-- 只许取本页协议（wbrender:）的脚本，图片只许 data: / blob:（画到 canvas 那一步）：文档里的图（Mermaid 的 @{ img: "https://…" }、
+     classDef 里的 url(…)）引外面的东西一律拦下，不联网。脚本和样式要 inline：页面自己的脚本、Mermaid 插的 <style>。 -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' wbrender: 'unsafe-inline'; style-src 'self' wbrender: 'unsafe-inline'; img-src data: blob:; font-src 'self' wbrender: data:; connect-src 'none'; form-action 'none'; base-uri 'none'">
 <style>html, body { margin: 0; background: transparent } #box { position: absolute; left: 0; top: 0; width: 960px }</style>
 <script>
 // Grove 的渲染页（internal/render/web.go）：在看不见的 web view 里，Go 那边 Eval wbRender(...) 拿结果。
@@ -25,13 +28,15 @@ window.MathJax = {
   svg: { fontCache: "none", linebreaks: { inline: false } },
 };
 
+// 不是源码的错用前缀告诉 Go 那边（web.go 的 evalError）：grove:page: 是页面坏了（脚本没加载上），关掉重建、过一会儿再试；
+// grove:retry: 是这一张在页面里没画成（图片解不开、canvas 导不出），页面照用，过一会儿再试。别的错是源码的错，一直记着。
 const loaded = {};
 function load(src) {
   return loaded[src] ||= new Promise((ok, fail) => {
     const s = document.createElement("script");
     s.src = src;
     s.onload = ok;
-    s.onerror = () => { delete loaded[src]; fail(new Error("cannot load " + src)) };
+    s.onerror = () => { delete loaded[src]; fail(new Error("grove:page:cannot load " + src)) };
     document.head.appendChild(s);
   });
 }
@@ -203,12 +208,17 @@ async function wbRender(kind, src, dark, scale, size, color, maxPixels, palette)
   const cw = Math.max(1, Math.ceil(w * k)), ch = Math.max(1, Math.ceil(h * k));
   const img = new Image();
   img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(new XMLSerializer().serializeToString(el));
-  await img.decode();
-  const cv = document.createElement("canvas");
-  cv.width = cw;
-  cv.height = ch;
-  cv.getContext("2d").drawImage(img, 0, 0, cw, ch);
-  const url = cv.toDataURL("image/png");
+  let url;
+  try {
+    await img.decode();
+    const cv = document.createElement("canvas");
+    cv.width = cw;
+    cv.height = ch;
+    cv.getContext("2d").drawImage(img, 0, 0, cw, ch);
+    url = cv.toDataURL("image/png");
+  } catch (e) {
+    throw new Error("grove:retry:" + (e && e.message || String(e)));
+  }
   return { png: url.slice(url.indexOf(",") + 1), w, h, depth };
 }
 </script>

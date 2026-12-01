@@ -118,7 +118,8 @@ func (sr *Search) stepNew(from int) {
 	}
 }
 
-// ReplaceAll 把新的一边找到的都换成 Find.With（一步撤销），返回换了几处。
+// ReplaceAll 把新的一边找到的都换成 Find.With（一步撤销），返回换了几处。换的和 run 找的是同一些：开着“在选区里查找”时
+// 只换选区里的，一行只看前 lineMax 字节（clean；后面的查找看不到，也就不换）。不受 findMax 限制。
 func (sr *Search) ReplaceAll() int {
 	d := sr.d
 	if !sr.CanReplace() {
@@ -128,28 +129,40 @@ func (sr *Search) ReplaceAll() int {
 	if q == "" || q == "\x00" {
 		return 0
 	}
+	sc := sr.scope
 	lines := d.lines[1]
 	out := make([]string, len(lines))
-	n, first, last := 0, -1, -1
+	n, first, last, endHits := 0, -1, -1, 0
 	for i, t := range lines {
-		src := foldASCII(t)
+		out[i] = t
+		if sc != nil && (i < sc[0].line || i > sc[1].line) {
+			continue
+		}
+		src := foldASCII(clean(t))
 		var b strings.Builder
-		at := 0
-		for {
+		w := 0 // t 里写到哪了
+		for at := 0; ; {
 			k := strings.Index(src[at:], q)
 			if k < 0 {
 				break
 			}
-			b.WriteString(t[at : at+k])
+			s, e := at+k, at+k+len(q)
+			at = e
+			if sc != nil && (pos{i, s}.less(sc[0]) || sc[1].less(pos{i, e})) {
+				continue
+			}
+			b.WriteString(t[w:s])
 			b.WriteString(d.Find.With)
-			at += k + len(q)
+			w = e
 			n++
+			if sc != nil && i == sc[1].line {
+				endHits++
+			}
 		}
-		if at == 0 {
-			out[i] = t
+		if w == 0 {
 			continue
 		}
-		b.WriteString(t[at:])
+		b.WriteString(t[w:])
 		out[i] = b.String()
 		if first < 0 {
 			first = i
@@ -159,6 +172,9 @@ func (sr *Search) ReplaceAll() int {
 	if n == 0 {
 		return 0
 	}
+	if sc != nil { // 选区最后一行换过的字长短变了：选区的尾跟着挪，还是框着换过的那些
+		sc[1].off = max(sc[1].off+endHits*(len(d.Find.With)-len(q)), 0)
+	}
 	c := d.sel.b
 	s := &Style{Buf: d.buf}
 	d.rewriteLines(s, first, last, out[first:last+1], nil)
@@ -167,10 +183,12 @@ func (sr *Search) ReplaceAll() int {
 	return n
 }
 
-// Close 关查找条，键盘还给视图。
+// Close 关查找条，键盘还给视图。找到的也清掉：关着时内容一变就重找（view.go）是白做，大文件每敲一个字都卡；
+// 再开时 Open 会重找。
 func (sr *Search) Close() {
 	d := sr.d
 	d.Find.Open, sr.scope = false, nil
+	sr.q, sr.matches, sr.at, sr.cur = "", sr.matches[:0], nil, -1
 	d.focus = true
 }
 

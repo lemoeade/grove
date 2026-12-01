@@ -192,9 +192,7 @@ func loadWinState(t *testing.T, dir string) workspace.State {
 func TestWindowsOpenFocus(t *testing.T) {
 	ws, _ := winWorkspaces(t, "甲", "乙", "丙")
 	h := newWinHarness(t, t.TempDir())
-	if err := h.w.Restore(ws[0]); err != nil {
-		t.Fatal(err)
-	}
+	h.w.Restore(ws[0])
 	a := h.w.Apps[0]
 	if len(h.w.Apps) != 1 || a.Ws.WsPath != ws[0] || a.W.Slot != 1 || a.Space().StateKey() != "main" || a.Space().Title() != "甲 — Grove" || h.from[a] != nil {
 		t.Fatalf("第一个窗口：%v slot=%d key=%s title=%q from=%v", winPaths(h.w), a.W.Slot, a.Space().StateKey(), a.Space().Title(), h.from[a])
@@ -267,9 +265,7 @@ func TestWindowsRestore(t *testing.T) {
 	ws, roots := winWorkspaces(t, "甲", "乙", "丙")
 	dir := t.TempDir()
 	h := newWinHarness(t, dir)
-	if err := h.w.Restore(ws[0]); err != nil {
-		t.Fatal(err)
-	}
+	h.w.Restore(ws[0])
 	a := h.w.Apps[0]
 	b := h.w.Open(ws[1], a)
 	h.w.Open("", b)
@@ -291,9 +287,7 @@ func TestWindowsRestore(t *testing.T) {
 	}
 
 	h = newWinHarness(t, dir)
-	if err := h.w.Restore(""); err != nil {
-		t.Fatal(err)
-	}
+	h.w.Restore("")
 	if !slices.Equal(winPaths(h.w), []string{ws[0], ws[1], ""}) {
 		t.Fatalf("开回来的：%v", winPaths(h.w))
 	}
@@ -349,7 +343,7 @@ func TestWindowsRestore(t *testing.T) {
 	h.idle()
 	h.quit()
 
-	// 命令行给的打不开：有别的窗口就报在前台窗口上，没有就是错误
+	// 命令行给的打不开：报在前台窗口上（有别的窗口时开着别的，没有就开最近的工作区，都打不开是空工作区）
 	h = newWinHarness(t, dir)
 	h.w.Restore(gone)
 	if f := h.w.Focused(); len(h.w.Apps) != 2 || (f.Win().Alerting() == nil) {
@@ -359,9 +353,12 @@ func TestWindowsRestore(t *testing.T) {
 	st = loadWinState(t, dir)
 	st.Windows, st.RecentWs = []string{gone}, []string{gone}
 	workspace.SaveState(dir, st)
-	if err := newWinHarness(t, dir).w.Restore(gone); err == nil {
-		t.Error("命令行给的打不开、又没有窗口可开：应报错")
+	h = newWinHarness(t, dir)
+	h.w.Restore(gone)
+	if f := h.w.Focused(); len(h.w.Apps) != 1 || h.w.Apps[0].Ws.WsPath != "" || f == nil || f.Win().Alerting() == nil {
+		t.Errorf("命令行给的打不开、又没有窗口可开：%v alert=%v", winPaths(h.w), f != nil && f.Win().Alerting() != nil)
 	}
+	h.quit()
 	h = newWinHarness(t, dir)
 	h.w.Restore("")
 	if len(h.w.Apps) != 1 || h.w.Apps[0].Ws.WsPath != "" || h.w.Apps[0].Ws.Toast != "最近的工作区都打不开了" {
@@ -677,9 +674,7 @@ func TestWindowsRestoreStaggered(t *testing.T) {
 	h.stagger()
 	restored := 0
 	h.w.Restored = func() { restored++ }
-	if err := h.w.Restore(ws[2]); err != nil {
-		t.Fatal(err)
-	}
+	h.w.Restore(ws[2])
 	a := h.w.Apps[0]
 	if !slices.Equal(openPaths(h.w), ws[:1]) || len(h.later) != 0 || !h.w.Restoring() || restored != 0 || h.w.Focused() != a {
 		t.Fatalf("Restore 之后只开甲：%v later=%d restored=%d", openPaths(h.w), len(h.later), restored)

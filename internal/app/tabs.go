@@ -219,10 +219,10 @@ func (em EdMod) addDoc(d *docs.Doc, pin bool) {
 	if !pin {
 		for i, old := range em.a.Ws.Editor.Docs {
 			if !old.Pinned && !old.Modified() {
-				old.Gen.Cancel() // 还在读的话作废
 				em.noteView(old)
+				em.release(old, em.hasCopy(old)) // 和关掉一样收拾（还在读的作废、Peek、语言服务器……）
 				em.a.Ws.Editor.Docs[i] = d
-				em.SelectDoc(i)
+				em.SelectDoc(i) // 跟着它的并排预览不关：写着“源文件的标签关了”，等下一个 Markdown 文件再跟过去
 				return
 			}
 		}
@@ -384,6 +384,12 @@ func (em EdMod) readDoc(d *docs.Doc, fresh bool) {
 	// 下面几个不用 core.Go：结果要先试着交给在等的主线程（hand），文件、版本放上之后还要接着读对比基准再回一次
 	switch d.Kind {
 	case docs.File:
+		// 开始读时缓冲区是哪一版：读的时候（大文件、慢盘能好几秒）有人打了字，读到的就不能盖上去——
+		// 会清掉刚打的字和撤销栈。改成冲突条（磁盘上真变了的话），让人自己选
+		buf0, ver0 := d.Buf, uint64(0)
+		if buf0 != nil {
+			ver0 = buf0.Version()
+		}
 		core.Spawn(func() {
 			var l docs.Loaded
 			if hex { // 十六进制视图：只读前 HexMax 字节
@@ -392,6 +398,13 @@ func (em EdMod) readDoc(d *docs.Doc, fresh bool) {
 				l = docs.ReadFileText(abs, root, rel, fresh, enc)
 			}
 			hand(func() {
+				if buf0 != nil && d.Buf == buf0 && buf0.Version() != ver0 && d.Gen.Is(gen) {
+					d.Loading, d.SlowLoad = false, false
+					if l.Info != nil && d.ChangedOnDisk(l.Info.ModTime(), l.Info.Size()) {
+						d.Conflict = true
+					}
+					return
+				}
 				if d.ApplyFile(gen, l) {
 					em.relink(d) // 镜像：别的几份还没跳的跳转这时跳
 				}
@@ -478,11 +491,32 @@ func (em EdMod) Save(d *docs.Doc) {
 		em.prefs().applySettingsDoc(d)
 		return
 	}
-	if d.NeedsOverwrite() {
-		em.a.AskDanger(i18n.Tf("覆盖 %s？", d.Title), i18n.T("这个文件在磁盘上被别的程序改过了，保存会覆盖那些改动。"), i18n.T("覆盖"), func() { em.lsp().saveFormatted(d, nil) })
+	if em.askOverwrite(d, func() { em.lsp().saveFormatted(d, nil) }) {
 		return
 	}
 	em.lsp().saveFormatted(d, nil)
+}
+
+// askOverwrite 是 d 在磁盘上被别的程序改过了（冲突条亮着也算）：先问一声，点"覆盖"才跑 write；返回 true 是问了，
+// 这回先不写。⌘S、⌥⌘S、退出前的"全部保存"、关标签问话里的"保存"都走这里。设置文档不写盘，不问。
+func (em EdMod) askOverwrite(d *docs.Doc, write func()) bool {
+	if d.Kind == docs.SettingsDoc || !d.NeedsOverwrite() {
+		return false
+	}
+	em.a.AskDanger(i18n.Tf("覆盖 %s？", d.Title), i18n.T("这个文件在磁盘上被别的程序改过了，保存会覆盖那些改动。"), i18n.T("覆盖"), write)
+	return true
+}
+
+// saveAndRemove 是关标签问话里的"保存"：存上了才关；磁盘上被别处改过的先问要不要覆盖，不覆盖就不关。
+func (em EdMod) saveAndRemove(d *docs.Doc) {
+	write := func() {
+		if em.WriteDoc(d, true) == nil {
+			em.RemoveDoc(d)
+		}
+	}
+	if !em.askOverwrite(d, write) {
+		write()
+	}
 }
 
 // WriteDoc 真的写磁盘；tidy 时先按设置整理（去尾空白、补末尾换行，见 TidyDoc）。成功后缓冲区算已保存，
@@ -585,12 +619,21 @@ func (em EdMod) TidyDoc(d *docs.Doc) int {
 }
 
 // SaveAll 马上保存所有组里改过的标签（退出确认里的"全部保存"），不等格式化；⌥⌘S 是 SaveEach。
+// 有一个没存上就停；磁盘上被别处改过的先问要不要覆盖，这回停在那里（退出也就停下），点了"覆盖"写完接着存剩下的。
 func (em EdMod) SaveAll() {
 	for _, d := range slices.Clone(em.AllDocs()) {
-		if d.Modified() && d.Editable() {
-			if em.WriteDoc(d, true) != nil {
-				return
+		if !d.Modified() || !d.Editable() {
+			continue
+		}
+		if em.askOverwrite(d, func() {
+			if em.WriteDoc(d, true) == nil {
+				em.SaveAll()
 			}
+		}) {
+			return
+		}
+		if em.WriteDoc(d, true) != nil {
+			return
 		}
 	}
 }
@@ -620,14 +663,10 @@ func (em EdMod) CloseDoc(d *docs.Doc) {
 	em.RemoveDoc(d)
 }
 
-// RemoveDoc 直接关掉标签（在哪一组都行），记下它好让 ⇧⌘T 重新打开（终端输出的快照、变基向导、替换预览、比较、终端、设置文档不记）。组里最后一个关了组就收起。
-// 编辑器区的终端标签连 shell 一起关（不问）。同一个文件还有别的份（镜像）的不记，关的是正本就把下一份提成正本。
-func (em EdMod) RemoveDoc(d *docs.Doc) {
-	g := em.GroupOf(d)
-	if g == nil {
-		return
-	}
-	copies := em.hasCopy(d)
+// release 是标签要离开时（关掉、预览标签被顶掉）收拾它在各模块里的东西：还在读的作废、镜像提正本、Peek、
+// 变基临时文件、搜索、编辑器区的终端、语言服务器那边的打开、没应用的重构。d 这时还在组里；copies 是它有别的份。
+// 并排预览跟着它的由调用方在拿掉 d 之后 closeSidePreviews。
+func (em EdMod) release(d *docs.Doc, copies bool) {
 	d.Gen.Cancel()
 	if copies {
 		em.promoteCopy(d)
@@ -642,6 +681,17 @@ func (em EdMod) RemoveDoc(d *docs.Doc) {
 	}
 	em.lsp().lspRelease(d)
 	em.lsp().refactorClosed(d)
+}
+
+// RemoveDoc 直接关掉标签（在哪一组都行），记下它好让 ⇧⌘T 重新打开（终端输出的快照、变基向导、替换预览、比较、终端、设置文档不记）。组里最后一个关了组就收起。
+// 编辑器区的终端标签连 shell 一起关（不问）。同一个文件还有别的份（镜像）的不记，关的是正本就把下一份提成正本。
+func (em EdMod) RemoveDoc(d *docs.Doc) {
+	g := em.GroupOf(d)
+	if g == nil {
+		return
+	}
+	copies := em.hasCopy(d)
+	em.release(d, copies)
 	if !copies && d.Snapshot == 0 && d.Kind.Reopenable() { // 只在内存里的、编辑器区的终端关了就没了（docs.Kind 的分类）
 		em.a.Ws.Editor.closed = append(em.a.Ws.Editor.closed, closedDoc{kind: d.Kind, root: d.Root, rel: d.Rel, abs: d.Abs, ch: d.Change, enc: d.ForcedEnc,
 			lang: d.Lang, ind: d.Indent})

@@ -19,7 +19,7 @@ import (
 	"sync"
 )
 
-// MaxMessage 是一条消息体的上限（字节）；更大的整条丢掉、接着读下一条。
+// MaxMessage 是一条消息体的上限（字节）；更大的算坏帧（见 FrameError）。
 const MaxMessage = 16 << 20
 
 // ErrClosed 是连接已经关了（Close、对端关了管道、写失败）。
@@ -46,7 +46,9 @@ type Error struct {
 
 func (e *Error) Error() string { return fmt.Sprintf("lsp: %s（%d）", e.Message, e.Code) }
 
-// FrameError 是一条坏帧（长度不是数字、超过 MaxMessage、缺 Content-Length…）：跳过它还能接着读，连接不断。
+// FrameError 是一条坏帧（长度不是数字、超过 MaxMessage、缺 Content-Length、消息体不是 JSON…）。frameReader 跳过它还能接着读，
+// 但 Conn 把它当连接坏了：长度不可信时后面的消息会被吞掉或一直等不到，接着读只会让请求一个个超时、状态还显示正常。
+// 头前面的杂字节（rc 打出来的字、服务器往 stdout 打的日志行）不算坏帧。
 type FrameError struct{ Msg string }
 
 func (e *FrameError) Error() string { return "lsp: 坏帧：" + e.Msg }
@@ -116,9 +118,7 @@ func (f *frameReader) read() ([]byte, error) {
 		length, inHeader, bad = -1, false, ""
 	}
 	if length > f.max {
-		if _, err := io.CopyN(io.Discard, f.br, int64(length)); err != nil {
-			return nil, err
-		}
+		// 不读掉消息体：长度可能是乱的（读掉要一直等），连接反正要断
 		return nil, &FrameError{fmt.Sprintf("消息体 %d 字节，超过上限 %d", length, f.max)}
 	}
 	body := make([]byte, length)
@@ -418,8 +418,10 @@ func (c *Conn) readLoop() {
 		if err != nil {
 			var fe *FrameError
 			if errors.As(err, &fe) {
+				// 坏帧之后流已经对不齐了：断开连接，让 Server 按崩溃重启（见 FrameError）
 				c.logf(err.Error())
-				continue
+				c.fail(fmt.Errorf("%w：%w", ErrClosed, err))
+				return
 			}
 			if err == io.EOF {
 				err = ErrClosed
@@ -431,8 +433,11 @@ func (c *Conn) readLoop() {
 		}
 		var m wire
 		if err := json.Unmarshal(body, &m); err != nil {
-			c.logf("lsp: 消息不是 JSON：" + err.Error())
-			continue
+			// 多半是 Content-Length 和实际长度对不上：同坏帧
+			fe := &FrameError{"消息体不是 JSON：" + err.Error()}
+			c.logf(fe.Error())
+			c.fail(fmt.Errorf("%w：%w", ErrClosed, fe))
+			return
 		}
 		switch {
 		case m.Method != "":

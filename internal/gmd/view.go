@@ -140,8 +140,11 @@ type paraCache struct {
 type elemInfo struct {
 	id    uint64
 	block int
-	line  int // 代码块的字：这一段从第几行起；-1 是段落的字；-2 是 HTML 块里的字
+	line  int // 代码块的字：这一段从第几行起；-1 是段落的字；-2 是 HTML 块里的字；lineTitle 是提示块的标题
 }
+
+// lineTitle 是提示块（> [!NOTE]）的标题那一行字：视图自己写的，源码是这一块的第一行。
+const lineTitle = -3
 
 func newState() *viewState { return &viewState{scrollTo: -1} }
 
@@ -213,8 +216,15 @@ func (st *viewState) blocks(c *wui.Context, parent int, tight bool, base spanSty
 		if b.Kind == parser.FootnoteDefinition || b.Kind == parser.Paragraph && d.LineCount(j) == 0 {
 			continue // 脚注在文末；提示块（> [!NOTE]）那一行记号不显示
 		}
-		if b.Kind == parser.HTMLBlock && st.o.HTML == nil && invisible(d.Lines(j)) {
-			continue // 只有 <style>、注释的 HTML 块：不占地方
+		if b.Kind == parser.HTMLBlock && invisible(d.Lines(j)) {
+			// 只有 <style>、注释的 HTML 块：不占地方，也不隔开上下（上面是标题时下一块还按标题的间距）。接手
+			// HTML 块（Options.HTML）时也照样建它、不加间距：Block 钩子在里面放的东西（预览同步的探针）还在
+			el := st.block(c, j, tight, base)
+			if st.scrollTo == j {
+				el.ScrollIntoView()
+				st.scrollTo = -1
+			}
+			continue
 		}
 		top := float32(0)
 		if !first {
@@ -336,7 +346,8 @@ func (st *viewState) alert(c *wui.Context, i int, a parser.Alert, base spanStyle
 			if icon := alertIcon(a); icon != nil {
 				wui.Icon(c, icon)
 			}
-			wui.Text(c, a.String()).FontWeight(th.StrongWeight)
+			el := wui.Text(c, a.String()).FontWeight(th.StrongWeight)
+			st.note(el.ID(), i, lineTitle)
 		})
 		st.blocks(c, i, false, base)
 	})

@@ -146,3 +146,18 @@ func BenchmarkMatch(b *testing.B) {
 		}
 	}
 }
+
+// 路径里有非法 UTF-8 字节、查询里有 U+FFFD：range 把那个字节当 3 字节的 U+FFFD，以前 end 越过结尾，match 切片 panic。
+func TestMatchInvalidUTF8(t *testing.T) {
+	for _, s := range []string{"a\xff", "dir/a\xff", "\xff"} {
+		p := New("a�")
+		if s == "\xff" {
+			p = New("�")
+		}
+		hits := make([]int, len(p.runes))
+		_, ok := p.match(s, 0, hits)
+		if !ok {
+			t.Errorf("%q 应匹配上", s)
+		}
+	}
+}

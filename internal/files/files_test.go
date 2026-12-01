@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -796,5 +797,68 @@ func TestEmptyDirs(t *testing.T) {
 	}
 	if !tr.AddEmpty([]string{"z"}) || tr.Dir("z") == nil || tr.AddEmpty([]string{"z"}) {
 		t.Error("AddEmpty 没加上，或者加过的又说变了")
+	}
+}
+
+// Snapshot：拷出来的那一份上 Diff 和原树上一样；之后主线程改原树（加空目录、增量刷新）碰不到它，
+// 后台在它上面 Diff 的同时改原树没有数据竞争（-race 下跑；以前后台走的就是原树的节点）。
+func TestSnapshotDiff(t *testing.T) {
+	root := t.TempDir()
+	write := func(f string) {
+		t.Helper()
+		p := filepath.Join(root, filepath.FromSlash(f))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	all := []string{"a/x.go", "a/sub/y.go", "a/sub/deep/z.go", "b/z.go", "top.txt"}
+	for _, f := range all {
+		write(f)
+	}
+	var tr Tree
+	tr.Done(tr.Start(), all, nil, nil)
+	write("a/new.go")
+	write("a/sub/deep/n.go")
+	write("a/fresh/f.go")
+	write("saved.txt")
+	os.Remove(filepath.Join(root, "b/z.go"))
+	for _, c := range []struct{ dirs, paths []string }{
+		{[]string{"a"}, nil},
+		{[]string{"a/sub/deep", "a/sub"}, nil},
+		{[]string{"a/sub", "a"}, []string{"b/z.go", "saved.txt", "top.txt"}},
+		{[]string{""}, nil},
+		{[]string{"gone", "a/nope"}, []string{"a/sub/deep/n.go"}},
+	} {
+		want := tr.Diff(root, c.dirs, c.paths)
+		if got := tr.Snapshot(c.dirs, c.paths).Diff(root, c.dirs, c.paths); !reflect.DeepEqual(got, want) {
+			t.Errorf("%v %v：拷贝上 %+v，原树上 %+v", c.dirs, c.paths, got, want)
+		}
+	}
+
+	snap := tr.Snapshot([]string{"a"}, []string{"top.txt"})
+	tr.AddEmpty([]string{"a/empty", "a/sub/e2"})
+	tr.Apply([]string{"a/new.go"}, []string{"a/x.go"}, nil, nil)
+	if n := snap.Dir("a"); n == nil || len(n.Dirs) != 1 || !slices.Equal(n.Files, []string{"x.go"}) {
+		t.Errorf("改原树带到了拷贝上：%+v", n)
+	}
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for range 20 {
+			snap.Diff(root, []string{"a"}, []string{"top.txt"})
+		}
+	}()
+	for i := 0; ; i++ {
+		select {
+		case <-done:
+			return
+		default:
+		}
+		tr.AddEmpty([]string{"a/sub/r" + strconv.Itoa(i)})
+		tr.SetEmpty(tr.Gen.Count(), nil) // 去掉上一次找到的：prune 改 Dirs
 	}
 }

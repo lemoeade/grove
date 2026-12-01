@@ -1,6 +1,7 @@
 package app
 
 import (
+	"errors"
 	"path/filepath"
 	"slices"
 
@@ -45,13 +46,15 @@ func (om OpsMod) AddSubmoduleRepo(r *Repo, p string) {
 	}
 	om.a.Ask(i18n.Tf("把子模块 %s 添加为工作区里的仓库？", p),
 		i18n.T("添加以后它和别的仓库一样出现在文件树和 Git 栏里，可以看它里面的文件、改动和历史。"), i18n.T("添加"), func() {
-			if err := om.repos().AddRepoDir(dir); err != nil {
-				om.a.Fail(i18n.T("添加子模块失败"), err)
-				return
-			}
-			if om.a.Ws.Current() != nil {
-				om.a.JumpRepo(om.a.Ws.Selected)
-			}
+			om.repos().AddRepoDirs([]string{dir}, func(errs []string) {
+				if len(errs) > 0 {
+					om.a.Fail(i18n.T("添加子模块失败"), errors.New(errs[0]))
+					return
+				}
+				if om.a.Ws.Current() != nil {
+					om.a.JumpRepo(om.a.Ws.Selected)
+				}
+			})
 		})
 }
 

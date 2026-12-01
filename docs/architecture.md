@@ -207,7 +207,8 @@ Held at 0 (a new hit is a design error):
   Settings window reads and writes each single-value setting through its descriptor in the `workspace` settings schema
   (`settings_schema.go`, by JSON key), and the tables through named indexed `workspace.Settings` methods such as
   `SetWebHost`, `SetProfileName`, `SetFormatter`, `RemoveLinter`), `modules/cross-refs` (an `app` file touching another module's
-  state), `app/big-structs` (structs on the `App` roots or attached to a repository with more than 25 fields), `app/embeds`, `app/struct-copy`;
+  state), `modules/unlisted-state` (module state missing from its `State` list in `internal/arch/modules.go`, which
+  `modules/cross-refs` would not see), `app/big-structs` (structs on the `App` roots or attached to a repository with more than 25 fields), `app/embeds`, `app/struct-copy`;
 - module coupling: `modules/foreign-calls` (a module's code calling another module's concrete facade),
   `modules/foreign-handles` (getting or naming another module's facade outside a deps accessor),
   `modules/foreign-state-calls` (a module's code calling a method or touching a field of a type declared in another
@@ -217,7 +218,8 @@ Held at 0 (a new hit is a design error):
   they declare themselves (see [app.md](architecture/app.md#modules));
 - UI narrowing: `ui/narrowable-app-funcs`;
 - async: `app/go-stmts` (bare `go` in `app`), `gen-fields` (hand-rolled generation counters instead of `core.Latest`);
-- editor: `mygo-widgets`, `mygo-editor/text-types`, `mygo-editor/buf-calls` (calls of mygo's `editor.Buffer` methods from
+- editor: `mygo-widgets`, `mygo-editor/text-types` (`app` / `ui` / `docs` naming a mygo editor type that `internal/text`
+  aliases; `internal/text` is type-checked for this, and the metric panics if it is not), `mygo-editor/buf-calls` (calls of mygo's `editor.Buffer` methods from
   `app` / `ui`: they call `text.Buffer`), `mygo-editor/uses` (any reference from `app` / `ui` to mygo's `ui/editor` package:
   they go through `internal/text` and `ged`), `docs/st-refs`, `env-fallbacks`, `ui/useGedEditor-conds`,
   `ui/resting-calls` (every text tab draws through ged's single-pane editor; no fallback paths).

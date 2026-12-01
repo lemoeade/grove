@@ -237,6 +237,18 @@ func TestEditorDisplayOptions(t *testing.T) {
 	if d.TabSize() != 8 || d.IndentStyle() != text.IndentSpaces {
 		t.Fatalf("缩进 %d %v", d.TabSize(), d.IndentStyle())
 	}
+	// 制表符也按 8 格画（以前 Style.Tab 没人设，总是 4）
+	tt.Frame()
+	if g, ok := d.EditorView().(interface{ TabWidth() int }); !ok || g.TabWidth() != 8 {
+		t.Fatalf("editor tab width wrong (ok %v), want 8", ok)
+	}
+	uitest.Settings(a).Indent = "tab"
+	tt.Frame()
+	tt.Frame()
+	mustText(t, tt, "Tab 4")
+	if g := d.EditorView().(interface{ TabWidth() int }); g.TabWidth() != 4 {
+		t.Fatalf("editor tab width with tabs = %d, want 4", g.TabWidth())
+	}
 }
 
 // toTop 把预览滚回最上面，等 s 露出来（滚出去的元素框是 0）。

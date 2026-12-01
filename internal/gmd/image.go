@@ -15,6 +15,9 @@ type imageEntry struct {
 	done bool
 }
 
+// loadSlots 是 LoadImage 同时读几张（所有视图共用）：一页几百张图不一起读、一起解。
+var loadSlots = make(chan struct{}, 4)
+
 // image 是 url 的图，读好了才有：先问 Options.Image（调用方管缓存），没给就第一次用的时候在后台 LoadImage。
 func (st *viewState) image(c *ui.Context, url string) ui.ImageSource {
 	o := st.o
@@ -36,7 +39,9 @@ func (st *viewState) image(c *ui.Context, url string) ui.ImageSource {
 	if !loaded {
 		load, services := o.LoadImage, c.Services()
 		go func() {
+			loadSlots <- struct{}{}
 			src, err := load(url)
+			<-loadSlots
 			e.mu.Lock()
 			e.src, e.err, e.done = src, err, true
 			e.mu.Unlock()

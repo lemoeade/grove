@@ -3,6 +3,7 @@ package problems
 import (
 	"cmp"
 	"context"
+	"maps"
 	"math"
 	"os"
 	"path"
@@ -18,6 +19,7 @@ import (
 	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/langserver"
+	"github.com/lemoeade/grove/internal/lsp"
 	"github.com/lemoeade/grove/internal/repo"
 	"github.com/lemoeade/grove/internal/shellrun"
 	"github.com/lemoeade/grove/internal/text"
@@ -125,9 +127,12 @@ func snapOf(d *docs.Doc) lintSnap {
 	return s
 }
 
-// lintAnchor 是交给编辑器的诊断按哪一版文字算的：编辑模型沿着之后的编辑自己挪。
+// lintAnchor 是一个来源（lintSet.lang：一种检查命令、一个语言服务器）在一个文件里的问题按哪一版文字算的：ds[i] 是 ps[i]
+// 在 rev 里的位置，交给编辑器时沿之后的编辑挪过来。每个来源各记各的：一个来源换了问题，别的来源的不能按它那一版重新解释
+// （检查命令的行号按语言服务器的文字算就错位了）。ps 和现在存的不一样了就不算数（按现在的文字重算）。
 type lintAnchor struct {
 	rev docs.Revision
+	ps  []Problem
 	ds  []text.Diagnostic
 }
 
@@ -137,10 +142,10 @@ type State struct {
 	Sel     int // 问题列表里选中的行，-1 为无
 	sets    map[lintSet][]Problem
 	jobs    map[lintKey]*lintJob
-	warned  map[string]bool             // 保存时检查失败提示过的语言：成功之前不再提示
-	absVer  map[string]int              // 每个文件的问题最后一次变时的 Ver：编辑器只在自己那份变了时重设
-	anchors map[*text.Buffer]lintAnchor // 每个开着的缓冲区交给编辑器的那份
-	list    []Problem                   // 排好的（面板），listVer、listOrd 是排的时候的 Ver 和仓库顺序
+	warned  map[string]bool                        // 保存时检查失败提示过的语言：成功之前不再提示
+	absVer  map[string]int                         // 每个文件的问题最后一次变时的 Ver：编辑器只在自己那份变了时重设
+	anchors map[*text.Buffer]map[string]lintAnchor // 每个开着的缓冲区、每个来源交给编辑器的那份
+	list    []Problem                              // 排好的（面板），listVer、listOrd 是排的时候的 Ver 和仓库顺序
 	listVer int
 	listOrd []string // 侧栏拖动仓库以后面板马上按新顺序排
 	errs    int      // list 里的错误、警告数
@@ -153,16 +158,38 @@ func (p *State) Init() { p.Sel = -1 }
 // SelRef 是问题列表选中行的绑定（ListSel）。
 func (p *State) SelRef() *int { return &p.Sel }
 
-// anchor 记下交给编辑器的缓冲区 b 的诊断按哪一版文字算（编辑模型沿之后的编辑自己挪）。
-func (p *State) anchor(b *text.Buffer, rev docs.Revision, ds []text.Diagnostic) {
-	p.anchors[b] = lintAnchor{rev, ds}
+// anchor 记下缓冲区 b 里来源 lang 的问题按哪一版文字算（编辑模型沿之后的编辑自己挪）。
+func (p *State) anchor(b *text.Buffer, lang string, an lintAnchor) {
+	if p.anchors == nil {
+		p.anchors = map[*text.Buffer]map[string]lintAnchor{}
+	}
+	if p.anchors[b] == nil {
+		p.anchors[b] = map[string]lintAnchor{}
+	}
+	p.anchors[b][lang] = an
 }
 
-// drop 拿掉来源 lang 报的问题；root 不为空时只拿这个仓库的，all 为 true 时不管 root。返回涉及的文件（绝对路径）。
+// fileProblems 是文件 abs 的问题，按来源（lintSet.lang）分，各自按存的顺序（没去重）。
+func (p *State) fileProblems(abs string) map[string][]Problem {
+	out := map[string][]Problem{}
+	for s, ps := range p.sets {
+		if s.root != "" && !strings.HasPrefix(abs, s.root) {
+			continue
+		}
+		for _, q := range ps {
+			if q.Abs() == abs {
+				out[s.lang] = append(out[s.lang], q)
+			}
+		}
+	}
+	return out
+}
+
+// drop 拿掉来源 lang 报的问题：all 为 true 时全部，否则只拿仓库 root 的（"" 是不在仓库里的文件）。返回涉及的文件（绝对路径）。
 func (p *State) drop(lang, root string, all bool) map[string]bool {
 	abs := map[string]bool{}
 	for s, ps := range p.sets {
-		if s.lang != lang || !all && root != "" && s.root != root {
+		if s.lang != lang || !all && s.root != root {
 			continue
 		}
 		for _, q := range ps {
@@ -173,35 +200,71 @@ func (p *State) drop(lang, root string, all bool) map[string]bool {
 	return abs
 }
 
-// replaceFile 换掉 set 里文件 rel 的问题（Root、Rel 由这里填）：同一个来源（lang）所有仓库加起来最多 limit 条，
-// 多的不要。返回 false 是本来就没有、也没有新的（什么都没变）。
-func (p *State) replaceFile(set lintSet, rel string, ps []Problem, limit int) bool {
+// replaceFile 换掉 set 里文件 rel 的问题（Root、Rel 由这里填）：同一个来源（lang）所有仓库加起来最多 limit 条。
+// 到了上限，刚报的这个文件优先：按 仓库、文件 倒着整个拿掉同一来源别的文件的问题腾地方（每次腾的都是同一批，
+// 不会因为谁先报而换来换去），这个文件自己一个就超过 limit 时才截它。changed 为 false 是本来就没有、也没有新的
+// （什么都没变）；evicted 是被腾掉的文件（绝对路径）。
+func (p *State) replaceFile(set lintSet, rel string, ps []Problem, limit int) (changed bool, evicted map[string]bool) {
 	keep := slices.DeleteFunc(slices.Clone(p.sets[set]), func(q Problem) bool { return q.Rel == rel })
 	if len(keep) == len(p.sets[set]) && len(ps) == 0 {
-		return false
-	}
-	n := 0
-	for s, qs := range p.sets {
-		if s.lang == set.lang && s != set {
-			n += len(qs)
-		}
-	}
-	room := max(limit-n-len(keep), 0)
-	if len(ps) > room {
-		ps = ps[:room]
-	}
-	for i := range ps {
-		ps[i].Root, ps[i].Rel = set.root, rel
+		return false, nil
 	}
 	if p.sets == nil {
 		p.sets = map[lintSet][]Problem{}
 	}
-	if all := append(keep, ps...); len(all) > 0 {
-		p.sets[set] = all
+	if len(keep) > 0 {
+		p.sets[set] = keep
 	} else {
 		delete(p.sets, set)
 	}
-	return true
+	ps = ps[:min(len(ps), limit)]
+	type file struct {
+		set lintSet
+		rel string
+	}
+	count := map[file]int{}
+	n := 0
+	for s, qs := range p.sets {
+		if s.lang != set.lang {
+			continue
+		}
+		n += len(qs)
+		for _, q := range qs {
+			count[file{s, q.Rel}]++
+		}
+	}
+	if over := n + len(ps) - limit; over > 0 {
+		others := slices.SortedFunc(maps.Keys(count), func(x, y file) int {
+			return cmp.Or(cmp.Compare(y.set.root, x.set.root), cmp.Compare(y.rel, x.rel))
+		})
+		gone := map[lintSet]map[string]bool{}
+		evicted = map[string]bool{}
+		for _, f := range others {
+			if over <= 0 {
+				break
+			}
+			if gone[f.set] == nil {
+				gone[f.set] = map[string]bool{}
+			}
+			gone[f.set][f.rel] = true
+			evicted[Problem{Root: f.set.root, Rel: f.rel}.Abs()] = true
+			over -= count[f]
+		}
+		for s, rels := range gone {
+			if qs := slices.DeleteFunc(p.sets[s], func(q Problem) bool { return rels[q.Rel] }); len(qs) > 0 {
+				p.sets[s] = qs
+			} else {
+				delete(p.sets, s)
+			}
+		}
+	}
+	for i := range ps {
+		ps[i].Root, ps[i].Rel = set.root, rel
+	}
+	if all := append(p.sets[set], ps...); len(all) > 0 {
+		p.sets[set] = all
+	}
+	return true, evicted
 }
 
 // ProblemList 是所有问题，按 仓库（列表里的顺序，仓库外的最后）→ 文件 → 行 → 列 排；errs、warns 是错误、警告数。
@@ -395,7 +458,7 @@ func (m Mod) lintFrom(sn lintSnap, manual bool) {
 	run := strings.ReplaceAll(cmd, "{file}", shellrun.Quote(d.Abs))
 	run = strings.ReplaceAll(run, "{dir}", shellrun.Quote(dir))
 	r := m.h.RepoFor(d.Root)
-	s := m.h.Scope(r) // 仓库外的文件（r 为 nil）：没有会取消的 ctx
+	s := m.h.Scope(r) // 仓库外的文件（r 为 nil）：挂在工作区上，换工作区就取消
 	shell, title, root := m.h.Shell(), i18n.Tf("检查 %s", d.Title)+" · $ "+run, d.Root
 	timeout := m.h.LintTimeout() // 在主线程上读好（测试会改它，后台 goroutine 不碰）
 	type lintRun struct {
@@ -403,8 +466,10 @@ func (m Mod) lintFrom(sn lintSnap, manual bool) {
 		ps  []Problem
 	}
 	core.Go(s, func(ctx context.Context) (lintRun, error) {
-		res := shellrun.Run(ctx, shell, base, run, "", timeout)
-		ps := ParseProblems(res.Stdout+"\n"+res.Stderr, base)
+		res := shellrun.Run(ctx, shell, base, run, "", timeout, MaxLintOutput)
+		ps := ParseProblems(res.Stdout, base) // 两边分开认，不再拼成一份大字符串
+		ps = append(ps, ParseProblems(res.Stderr, base)...)
+		ps = ps[:min(len(ps), MaxLintProblems)]
 		ps = slices.DeleteFunc(ps, func(q Problem) bool { // 认错了的行（“zsh:1: …”这种）：文件不在就不算
 			fi, err := os.Stat(q.Abs())
 			return err != nil || fi.IsDir()
@@ -419,8 +484,8 @@ func (m Mod) lintFrom(sn lintSnap, manual bool) {
 	}, func(lr lintRun, err error) {
 		res, ps := lr.res, lr.ps
 		delete(p.jobs, k)
-		// err 是跑的时候仓库移除了（scope 取消）
-		if err != nil || res.Canceled || k.root != "" && m.h.RepoFor(k.root) == nil { // 跑的时候仓库移出了列表、换了工作区
+		// err 是跑的时候仓库移除了、换了工作区（scope 取消）；问题表换了也不写（是跑之前那个工作区的）
+		if err != nil || res.Canceled || m.h.ProblemState() != p || k.root != "" && m.h.RepoFor(k.root) == nil {
 			return
 		}
 		if msg := lintFailure(res, ps, timeout); msg != "" {
@@ -445,6 +510,13 @@ func (m Mod) lintFrom(sn lintSnap, manual bool) {
 		}
 	})
 }
+
+// MaxLintOutput 是一次检查最多留的 stdout 字节数（多出的丢掉，只认前面的问题行）；
+// MaxLintProblems 是一次检查最多留的问题数。大仓库的 tsc / cargo 一次吐出几十万行也不全驻留在内存里。
+const (
+	MaxLintOutput   = 8 << 20
+	MaxLintProblems = 5000
+)
 
 // lintFailure 是一次检查算不算没跑成：给人看的一句；跑成了（有问题行，或退出 0）为空。退出码不是 0 但认出了问题行算跑成了。
 func lintFailure(res shellrun.Result, ps []Problem, timeout time.Duration) string {
@@ -513,13 +585,16 @@ func (m Mod) setProblems(k lintKey, ps []Problem, sn lintSnap) {
 		delete(p.sets, set)
 	}
 	m.touchProblems(touched)
-	// 照着跑的那个标签：按跑那一刻的文字算位置，交给编辑器从那一版挪过来（跑的时候又打了字也对得上）
+	// 照着跑的那个标签：这次的问题按跑那一刻的文字算位置，交给编辑器从那一版挪过来（跑的时候又打了字也对得上）；
+	// 别的来源（语言服务器）的不动
 	if d := sn.d; sn.text != "" && d.Buf == sn.buf && touched[d.Abs] {
-		p.anchors[sn.buf] = lintAnchor{docs.StringRev(sn.text), diagnosticsIn(sn.text, m.problemsOf(d.Abs))}
+		qs := p.fileProblems(d.Abs)[set.lang]
+		p.anchor(sn.buf, set.lang, lintAnchor{docs.StringRev(sn.text), qs, diagnosticsIn(sn.text, qs)})
 	}
 }
 
-// touchProblems 是这几个文件的问题变了：Ver 加一，它们的标签重设诊断；顺手丢掉已经没有标签的缓冲区记的那份。
+// touchProblems 是这几个文件的问题变了：Ver 加一，它们的标签重设诊断；顺手丢掉已经没有标签的缓冲区记的那份
+// （还开着的记的锚点留着：哪个来源的问题变了，SyncProblems 比对 ps 就知道）。
 func (m Mod) touchProblems(abs map[string]bool) {
 	p := m.h.ProblemState()
 	p.Ver++
@@ -536,23 +611,10 @@ func (m Mod) touchProblems(abs map[string]bool) {
 		}
 	}
 	for b := range p.anchors {
-		if !live[b] || abs[m.bufAbs(b)] {
+		if !live[b] {
 			delete(p.anchors, b)
 		}
 	}
-	if p.anchors == nil {
-		p.anchors = map[*text.Buffer]lintAnchor{}
-	}
-}
-
-// bufAbs 是开着缓冲区 b 的那个文件标签的路径；没有为空。
-func (m Mod) bufAbs(b *text.Buffer) string {
-	for _, d := range m.h.AllDocs() {
-		if d.Buf == b && d.IsFile() {
-			return d.Abs
-		}
-	}
-	return ""
 }
 
 // problemsOf 是文件 abs 的问题，按行列排。
@@ -650,54 +712,83 @@ func (m Mod) SyncProblems(d *docs.Doc) {
 	cur := d.Buf.Snapshot()
 	d.SetDiagnostics(cur, nil)
 	if len(ps) == 0 {
+		delete(p.anchors, d.Buf)
 		return
 	}
-	if an, ok := p.anchors[d.Buf]; ok {
-		d.SetDiagnostics(an.rev, an.ds)
-		if len(d.Diagnostics()) > 0 || len(an.ds) == 0 {
-			return
+	// 去重后还在的（检查命令报的、语言服务器也报了的那条不画两遍）
+	shown := make(map[Problem]int, len(ps))
+	for _, q := range ps {
+		shown[q]++
+	}
+	pick := func(an lintAnchor) []text.Diagnostic {
+		var out []text.Diagnostic
+		for i, q := range an.ps {
+			if shown[q] > 0 && i < len(an.ds) {
+				shown[q]--
+				out = append(out, an.ds[i])
+			}
 		}
+		return out
 	}
-	ds := diagnosticsIn(cur.String(), ps)
+	old := p.anchors[d.Buf]
+	ans := map[string]lintAnchor{}
+	var ds []text.Diagnostic
+	for lang, qs := range p.fileProblems(d.Abs) {
+		var moved []text.Diagnostic
+		an, ok := old[lang]
+		if ok = ok && slices.Equal(an.ps, qs); ok {
+			// 记下的那一版挪过来；挪丢了（缓冲区不是那段历史）按现在的文字重算
+			saved := maps.Clone(shown)
+			sub := pick(an)
+			if moved = docs.MoveDiagnostics(d.Buf, an.rev, sub); len(moved) == 0 && len(sub) > 0 {
+				ok, shown = false, saved
+			}
+		}
+		if !ok {
+			an = lintAnchor{cur, qs, diagnosticsAt(cur, qs)}
+			moved = pick(an)
+		}
+		ans[lang] = an
+		ds = append(ds, moved...)
+	}
+	slices.SortStableFunc(ds, func(x, y text.Diagnostic) int {
+		return cmp.Or(cmp.Compare(x.Start, y.Start), cmp.Compare(x.End, y.End), cmp.Compare(x.Source, y.Source), cmp.Compare(x.Message, y.Message))
+	})
 	if p.anchors == nil {
-		p.anchors = map[*text.Buffer]lintAnchor{}
+		p.anchors = map[*text.Buffer]map[string]lintAnchor{}
 	}
-	p.anchors[d.Buf] = lintAnchor{cur, ds}
+	p.anchors[d.Buf] = ans
 	d.SetDiagnostics(cur, ds)
 }
 
 // diagnosticsIn 把 ps 换成文字 text 里的诊断：行列（从 1 起，列按字节）换成偏移，超出的夹到行尾；End 是从 Start 起的
 // 标识符尾（字母数字下划线），至少一个字；问题带了范围（EndLine，语言服务器的）时按范围。
 func diagnosticsIn(txt string, ps []Problem) []text.Diagnostic {
-	starts := []int{0}
-	for i := 0; i < len(txt); i++ {
-		if txt[i] == '\n' {
-			starts = append(starts, i+1)
-		}
-	}
+	return diagnosticsAt(lsp.TextOf(txt), ps)
+}
+
+// diagnosticsAt 同 diagnosticsIn，文字是 t（缓冲区的快照直接用，不用先拷成字符串）。
+func diagnosticsAt(t lsp.Text, ps []Problem) []text.Diagnostic {
+	n, lines := t.Len(), t.LineCount()
 	out := make([]text.Diagnostic, 0, len(ps))
 	for _, q := range ps {
-		line := min(max(q.Line, 1), len(starts)) - 1
-		ls, le := starts[line], len(txt)
-		if line+1 < len(starts) {
-			le = starts[line+1] - 1
-		}
+		line := min(max(q.Line, 1), lines) - 1
+		ls, le := t.LineStart(line), t.LineEnd(line)
 		s := min(ls+max(q.Col-1, 0), le)
 		e := s
 		if q.EndLine >= q.Line && q.EndLine > 0 {
-			el := min(q.EndLine, len(starts)) - 1
-			ee := len(txt)
-			if el+1 < len(starts) {
-				ee = starts[el+1] - 1
-			}
-			e = min(starts[el]+max(q.EndCol-1, 0), ee)
+			el := min(q.EndLine, lines) - 1
+			e = min(t.LineStart(el)+max(q.EndCol-1, 0), t.LineEnd(el))
 		}
 		if e <= s {
-			for e < le && (txt[e] == '_' || txt[e] >= '0' && txt[e] <= '9' || txt[e]|0x20 >= 'a' && txt[e]|0x20 <= 'z' || txt[e] >= 0x80) {
-				e++
+			tail := t.Slice(s, le)
+			k := 0
+			for k < len(tail) && (tail[k] == '_' || tail[k] >= '0' && tail[k] <= '9' || tail[k]|0x20 >= 'a' && tail[k]|0x20 <= 'z' || tail[k] >= 0x80) {
+				k++
 			}
+			e = s + k
 		}
-		e = min(max(e, s+1), len(txt))
+		e = min(max(e, s+1), n)
 		out = append(out, text.Diagnostic{Start: s, End: e, Severity: q.Sev, Message: q.Msg, Source: q.Source})
 	}
 	return out

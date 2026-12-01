@@ -1,12 +1,14 @@
 package app
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/lemoeade/grove/internal/shellrun"
 	"github.com/lemoeade/grove/internal/testutil"
@@ -309,6 +311,11 @@ func TestCopyInLinks(t *testing.T) {
 		}
 	}
 	os.Chmod(at(src, "d/sub"), 0o750)
+	// umask（一般 022）掩不掉的权限位：组可写、其他人可写的也照原样
+	os.WriteFile(at(src, "d/group.txt"), []byte("g\n"), 0o644)
+	os.Chmod(at(src, "d/group.txt"), 0o664)
+	os.WriteFile(at(src, "d/all.sh"), []byte("#!/bin/sh\n"), 0o755)
+	os.Chmod(at(src, "d/all.sh"), 0o777)
 	if isDir, err := copyIn(at(src, "d"), at(dst, "d")); !isDir || err != nil {
 		t.Fatalf("复制目录：%v %v", isDir, err)
 	}
@@ -324,7 +331,7 @@ func TestCopyInLinks(t *testing.T) {
 			t.Errorf("%s：%q %v，要链接 %q", p, got, err, target)
 		}
 	}
-	for p, mode := range map[string]os.FileMode{"d/run.sh": 0o755, "d/sub": 0o750, "d/sub/x.txt": 0o644} {
+	for p, mode := range map[string]os.FileMode{"d/run.sh": 0o755, "d/sub": 0o750, "d/sub/x.txt": 0o644, "d/group.txt": 0o664, "d/all.sh": 0o777} {
 		if fi, err := os.Lstat(at(dst, p)); err != nil || fi.Mode().Perm() != mode {
 			t.Errorf("%s 权限 %v %v，要 %v", p, fi.Mode().Perm(), err, mode)
 		}
@@ -405,5 +412,54 @@ func TestShellQuote(t *testing.T) {
 	d.Rows[0].Path, d.Rows[1].Path = "src", "a.txt"
 	if got, want := d.ShellText(), "'/w/my repo/src' '/w/my repo/a.txt' "; got != want {
 		t.Fatalf("ShellText = %q，要 %q", got, want)
+	}
+}
+
+// 全选了几千行时拖的东西：只带最外面的（深一层的目录里的也去掉），算一次之后每帧取都快；选中变了重算。
+func TestTreeDragManyChosen(t *testing.T) {
+	root, ws := testutil.TempRepo(t)
+	const dirs, per = 60, 80
+	for i := range dirs {
+		dir := filepath.Join(root, fmt.Sprintf("d%02d", i))
+		os.MkdirAll(filepath.Join(dir, "sub"), 0o755)
+		for j := range per {
+			os.WriteFile(filepath.Join(dir, fmt.Sprintf("f%02d.txt", j)), nil, 0o644)
+		}
+		os.WriteFile(filepath.Join(dir, "sub", "x.txt"), nil, 0o644)
+	}
+	a, wait := newTestApp(t, ws)
+	r := a.Ws.Current()
+	a.Repos().RefreshRepo(r, WhyManual)
+	a.Tree().EnsureFiles(r)
+	wait("读好", func() bool { return idle(r)() && hasFile(r, "d59/sub/x.txt") })
+	for i := range dirs {
+		FilesOf(r).SetOpen(fmt.Sprintf("d%02d", i), true)
+		FilesOf(r).SetOpen(fmt.Sprintf("d%02d/sub", i), true)
+	}
+	a.Tree().ChooseAllTree()
+	_, row := treeRow(t, a, "d00/sub/x.txt")
+	want := []string{}
+	for _, tr := range a.Tree().TreeRows() {
+		if !tr.Root && tr.Depth == 1 {
+			want = append(want, tr.Path)
+		}
+	}
+	if d := a.Tree().TreeDragOf(row); d.Repo != r || !slices.Equal(d.Paths, want) {
+		t.Fatalf("全选拖起来带着 %d 项，要 %d 项（最外面的）：%v", len(d.Paths), len(want), d.Paths[:min(5, len(d.Paths))])
+	}
+
+	start := time.Now()
+	for range 200 { // 界面每帧都要它
+		a.Tree().TreeDragOf(row)
+	}
+	if took := time.Since(start); took > testutil.Budget(time.Second) {
+		t.Errorf("选中没变，取 200 次拖的东西花了 %v", took)
+	}
+
+	_, d0 := treeRow(t, a, "d00")
+	a.Ws.Tree.Chosen.Remove(d0.Key())
+	d := a.Tree().TreeDragOf(row)
+	if slices.Contains(d.Paths, "d00") || !slices.Contains(d.Paths, "d00/f00.txt") || !slices.Contains(d.Paths, "d00/sub") {
+		t.Errorf("取消选中 d00 之后没重算：%v", d.Paths[:min(5, len(d.Paths))])
 	}
 }

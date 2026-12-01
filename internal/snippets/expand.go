@@ -135,6 +135,8 @@ func Expand(body, indent, unit string) Expansion {
 			b.WriteByte(c)
 		}
 	}
+	// open 是正在展开默认值的号：${1:$1}、${1:$2} ${2:$1} 这样引用回自己的，里面那处当空的，不再展开（不然无限递归）
+	open := map[int]bool{}
 	var emit func(ns []node, record bool)
 	emit = func(ns []node, record bool) {
 		for _, n := range ns {
@@ -144,13 +146,20 @@ func Expand(body, indent, unit string) Expansion {
 			}
 			pad() // 占位符在行首时缩进算在它前面
 			start := b.Len()
+			self := open[n.n]
 			switch {
+			case self:
 			case n.kids != nil:
+				open[n.n] = true
 				emit(n.kids, record)
+				delete(open, n.n)
 			case defs[n.n] != nil:
+				open[n.n] = true
 				emit(defs[n.n], false) // 跟着的那几处只要文字，里面套的不算跳位
+				delete(open, n.n)
 			}
-			if record {
+			// 套在自己默认值里的同号那处（${1:${1:y}}）不算一处：它跟外面那处重叠，同步时会切反
+			if record && !self {
 				ranges[n.n] = append(ranges[n.n], [2]int{start, b.Len()})
 			}
 		}

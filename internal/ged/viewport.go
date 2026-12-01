@@ -2,7 +2,6 @@ package ged
 
 import (
 	"math"
-	"sort"
 
 	wui "github.com/egoist/mygo/ui"
 )
@@ -116,7 +115,7 @@ func (vp *Viewport) LineAtRow(v float64) float64 {
 			return d.wrap.rowIndex(v)
 		}
 		d.wrap.ensureETops()
-		return sort.Search(d.nrows(), func(k int) bool { return d.wrap.etops[k+1] > v })
+		return d.wrap.etops.find(v)
 	})
 }
 

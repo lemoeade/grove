@@ -33,15 +33,15 @@ func (md MDMod) TogglePreview() {
 	}
 }
 
-// MarkdownOptions 是 d 的预览选项：图片从文件所在的目录读（网上的见 ImageLoader），链接交给 MarkdownLink。
-// 第一次预览时建；换了设置里网上图片的开关重建（里面有 mygo 读好的图片）。
+// MarkdownOptions 是 d 的预览选项：图片走进程级的图片缓存（ImageSource，相对文件所在的目录），链接交给 MarkdownLink。
+// 第一次预览时建；换了设置里网上图片的开关重建。
 func (md MDMod) MarkdownOptions(d *docs.Doc) *gmd.Options {
 	m := docs.Ext(d, mdOptionsKey())
-	if off := md.a.W.Shared.Settings.NoRemoteImages; m.o.LoadImage == nil || m.remoteOff != off {
+	if off := md.a.W.Shared.Settings.NoRemoteImages; m.o.Image == nil || m.remoteOff != off {
 		m.remoteOff = off
 		m.o = gmd.Options{
-			LoadImage: md.ImageLoader(d),
-			OnLink:    func(u string) { md.MarkdownLink(d, u) },
+			Image:  md.ImageSource(d),
+			OnLink: func(u string) { md.MarkdownLink(d, u) },
 		}
 	}
 	return &m.o

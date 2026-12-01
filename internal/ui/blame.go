@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"sort"
 	"time"
 
 	wui "github.com/egoist/mygo/ui"
@@ -96,7 +97,7 @@ func blameColumn(ws *wsView, actHist blameColumnHistActs, actEd blameColumnEdAct
 	y0, total := geo.scroll(), geo.top(n)
 	h := col.Bounds().H
 	if h <= 0 {
-		h = 1e5
+		h = blameFirstH
 	}
 	svc := c.Services()
 	col.Draw(func(*wui.Painter, wui.Rect) {
@@ -104,31 +105,7 @@ func blameColumn(ws *wsView, actHist blameColumnHistActs, actEd blameColumnEdAct
 			svc.Invalidate()
 		}
 	})
-
-	// 先挑出看得见的段，量出一行多高（软换行折了的行更高，取最矮的）
-	type vis struct {
-		s        git.BlameSeg
-		top, bot float32
-	}
-	var shown []vis
-	lh := float32(0)
-	for _, s := range b.Segments() {
-		if s.Start >= n {
-			break
-		}
-		top := geo.top(s.Start)
-		bot := geo.top(min(s.End, n))
-		if top >= h {
-			break
-		}
-		if bot <= 0 || bot-top < 0.5 { // 滚出去了，或整段折叠着
-			continue
-		}
-		shown = append(shown, vis{s, top, bot})
-		if first := geo.top(s.Start+1) - top; first > 0 && (lh == 0 || first < lh) {
-			lh = first
-		}
-	}
+	shown, lh := blameVisible(b.Segments(), n, h, geo.top)
 	oldest, newest := b.Span()
 	cur := d.CaretPos().Line
 	wide := w >= blameWide
@@ -137,6 +114,39 @@ func blameColumn(ws *wsView, actHist blameColumnHistActs, actEd blameColumnEdAct
 			blameSeg(ws, actHist, actEd, c, d, v.s, v.top, v.bot-v.top, lh, w, wide, v.s.Start <= cur && cur < v.s.End, blameShade(v.s.Commit, oldest, newest))
 		}
 	})
+}
+
+// blameFirstH 是装订线头一帧（还没量过自己多高）按多高挑段：比任何屏幕都高，又不至于把几千行全建出来。
+const blameFirstH = 4000
+
+// blameVis 是一段看得见的：在列里从 top 到 bot。
+type blameVis struct {
+	s        git.BlameSeg
+	top, bot float32
+}
+
+// blameVisible 挑出列高 h 里看得见的段，量出一行多高（软换行折了的行更高，取最矮的）。
+// top 随行号不减，先二分找到第一段底边进了视图的，只从那里往下量到列底：每帧的量和滚到哪无关。
+func blameVisible(segs []git.BlameSeg, n int, h float32, top func(line int) float32) (shown []blameVis, lh float32) {
+	first := sort.Search(len(segs), func(i int) bool { return segs[i].Start >= n || top(min(segs[i].End, n)) > 0 })
+	for _, s := range segs[first:] {
+		if s.Start >= n {
+			break
+		}
+		t := top(s.Start)
+		bot := top(min(s.End, n))
+		if t >= h {
+			break
+		}
+		if bot <= 0 || bot-t < 0.5 { // 滚出去了，或整段折叠着
+			continue
+		}
+		shown = append(shown, blameVis{s, t, bot})
+		if one := top(s.Start+1) - t; one > 0 && (lh == 0 || one < lh) {
+			lh = one
+		}
+	}
+	return shown, lh
 }
 
 // blameShade 是一段的底色有多深：最新的提交最深、最早的最浅，按时间插值。

@@ -10,7 +10,8 @@ import (
 )
 
 // TestMigrateDirs：改名 Grove 时状态目录和日志目录从 Workbench 搬过来（临时 HOME，不碰真的目录）。
-// 只有旧的 → 搬过来、旧的没了；两个都有、设了 WORKBENCH_STATE / WORKBENCH_LOGS、名字不是 Grove → 都不动；
+// 只有旧的 → 搬过来、旧的没了；两个都有、两个变量都设了、名字不是 Grove → 都不动；只设 WORKBENCH_STATE /
+// WORKBENCH_LOGS → 只搬另一半（那一半这次用正式目录，不搬就永远搬不了）；
 // 改名不行 → 拷过去（权限、符号链接照旧，FIFO 这类跳过），旧的留着；拷也不行 → 什么都不变。
 func TestMigrateDirs(t *testing.T) {
 	t.Setenv("WORKBENCH_STATE", "")
@@ -67,17 +68,17 @@ func TestMigrateDirs(t *testing.T) {
 
 	t.Run("不动", func(t *testing.T) {
 		for _, c := range []struct {
-			name, env, val string
-			newDir         bool
+			name   string
+			newDir bool
 		}{
-			{"两个都有", "", "", true},
-			{"WORKBENCH_STATE", "WORKBENCH_STATE", "/tmp/scratch", false},
-			{"WORKBENCH_LOGS", "WORKBENCH_LOGS", "/tmp/scratch", false},
-			{"名字不是 Grove", "", "", false},
+			{"两个都有", true},
+			{"两个变量都设了", false},
+			{"名字不是 Grove", false},
 		} {
 			d := fresh(t)
-			if c.env != "" {
-				t.Setenv(c.env, c.val)
+			if c.name == "两个变量都设了" {
+				t.Setenv("WORKBENCH_STATE", "/tmp/scratch")
+				t.Setenv("WORKBENCH_LOGS", "/tmp/scratch")
 			}
 			if c.newDir {
 				os.MkdirAll(d.newState, 0o755)
@@ -94,10 +95,33 @@ func TestMigrateDirs(t *testing.T) {
 				exists(filepath.Join(d.newState, "state.json")) || (!c.newDir && (exists(d.newState) || exists(d.newLogs))) {
 				t.Errorf("%s：目录动了", c.name)
 			}
-			if c.env != "" {
-				t.Setenv(c.env, "")
-			}
+			t.Setenv("WORKBENCH_STATE", "")
+			t.Setenv("WORKBENCH_LOGS", "")
 		}
+	})
+
+	t.Run("只设一个变量", func(t *testing.T) {
+		d := fresh(t)
+		t.Setenv("WORKBENCH_LOGS", "/tmp/scratch") // 冒烟测崩溃日志：状态还是正式的
+		lines := migrateDirs("Grove")
+		if len(lines) != 1 || !strings.Contains(lines[0], "状态目录从") || read(filepath.Join(d.newState, "state.json")) != `{"version": 3}` {
+			t.Fatalf("只设 WORKBENCH_LOGS：%q", lines)
+		}
+		if !exists(filepath.Join(d.oldLogs, "workbench.log")) || exists(d.newLogs) {
+			t.Error("只设 WORKBENCH_LOGS 也搬了日志目录")
+		}
+		t.Setenv("WORKBENCH_LOGS", "")
+
+		d = fresh(t)
+		t.Setenv("WORKBENCH_STATE", "/tmp/scratch")
+		lines = migrateDirs("Grove")
+		if len(lines) != 1 || !strings.Contains(lines[0], "日志目录从") || read(filepath.Join(d.newLogs, "workbench.log")) != "日志\n" {
+			t.Fatalf("只设 WORKBENCH_STATE：%q", lines)
+		}
+		if !exists(filepath.Join(d.oldState, "state.json")) || exists(d.newState) {
+			t.Error("只设 WORKBENCH_STATE 也搬了状态目录")
+		}
+		t.Setenv("WORKBENCH_STATE", "")
 	})
 
 	t.Run("改名不行就拷", func(t *testing.T) {

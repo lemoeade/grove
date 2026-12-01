@@ -102,6 +102,7 @@ func SettingsView(a *app.App) func(c *wui.Context) {
 	var keys keysView // 快捷键页
 	sf := newSettingsForm()
 	*a.W.Proc.SettingsViewSlot() = sf // 开一次窗口一份：再开是新的（展开的服务器、填了一半的表不留）
+	a.Prefs().SetKeyRecording(false)  // 新的一份没有在录的键：上一个窗口录着键时关掉没还回来的菜单快捷键，这里也还回去
 	return func(c *wui.Context) {
 		if want := a.W.Proc.TakeSettingsPage(); want != "" { // 别处要翻到某一页（状态栏的"语言服务器设置…"）
 			if i := slices.Index(settingsPages, want); i >= 0 {
@@ -492,7 +493,7 @@ type settingsForm struct {
 }
 
 func newSettingsForm() *settingsForm {
-	return &settingsForm{padY: 9, drafts: map[string]*string{}, lsp: lspPageState{open: map[string]bool{}, forms: map[string]*lspForm{}, firstCustom: lspAddLabel}}
+	return &settingsForm{padY: 9, drafts: map[string]*string{}, lsp: lspPageState{open: map[string]bool{}, forms: map[string]*lspForm{}, cmds: map[string]*lspCmdDraft{}, firstCustom: lspAddLabel}}
 }
 
 // draft 是键为 key 的文字框绑的那份字：每帧画之前装上设置里现在的值 v（别处改了跟着变），敲了的在控件的 Changed 里
@@ -839,21 +840,38 @@ func (sf *settingsForm) webHostsField(current func() *app.Repo, c *wui.Context, 
 }
 
 // profileEdit 是"其他配置"表一行里参数、环境两个框正在编辑的字：存的是拆好的 []string，边敲边拆了再拼会吃掉空格和引号。
-type profileEdit struct{ args, env string }
+// argsOf / envOf 是这两段字对应的存的值：存的变得和它不一样（别的窗口、JSON、导入改了）才按存的重新拼。
+type profileEdit struct {
+	args, env     string
+	argsOf, envOf []string
+}
+
+// sync 让这一行的字跟上存的 p：存的没变（包括是这里刚敲的）就不动，免得边敲边重拼。
+func (e *profileEdit) sync(p workspace.TermProfile) {
+	if !slices.Equal(e.argsOf, p.Args) {
+		args := make([]string, len(p.Args))
+		for j, a := range p.Args {
+			args[j] = shellrun.Quote(a)
+		}
+		e.args, e.argsOf = strings.Join(args, " "), slices.Clone(p.Args)
+	}
+	if !slices.Equal(e.envOf, p.Env) {
+		e.env, e.envOf = strings.Join(p.Env, "\n"), slices.Clone(p.Env)
+	}
+}
 
 // termProfilesField 是终端页的"其他配置"表：一行一个终端配置——名字、命令、"移除"，下面参数
 // （空格分开，引号照 shell 的）和环境变量（每行一个 K=V）；最后"添加配置"。上面的 Shell 是默认。
 func (sf *settingsForm) termProfilesField(c *wui.Context, s *workspace.Settings, edit *[]profileEdit, done func()) {
 	t := c.Theme()
-	if len(*edit) != len(s.TermProfiles) { // 第一次画、别的窗口改了：按存的重新拼
-		*edit = make([]profileEdit, len(s.TermProfiles))
-		for i, p := range s.TermProfiles {
-			args := make([]string, len(p.Args))
-			for j, a := range p.Args {
-				args[j] = shellrun.Quote(a)
-			}
-			(*edit)[i] = profileEdit{strings.Join(args, " "), strings.Join(p.Env, "\n")}
-		}
+	if n := len(s.TermProfiles); len(*edit) > n { // 别的窗口删了几个
+		*edit = (*edit)[:n]
+	}
+	for len(*edit) < len(s.TermProfiles) {
+		*edit = append(*edit, profileEdit{})
+	}
+	for i, p := range s.TermProfiles { // 第一次画、别处改了：按存的重新拼
+		(*edit)[i].sync(p)
 	}
 	drop := -1
 	seen := map[string]bool{}
@@ -890,10 +908,12 @@ func (sf *settingsForm) termProfilesField(c *wui.Context, s *workspace.Settings,
 				})
 				if wui.TextInput(c, &e.args).Width(260).Placeholder(i18n.T("参数，空格分开；空着是 -l")).Label(i18n.T("参数")).Changed() {
 					s.SetProfileArgs(i, git.SplitWords(e.args))
+					e.argsOf = slices.Clone(s.TermProfiles[i].Args)
 					done()
 				}
 				if wui.TextArea(c, &e.env).Width(260).Height(48).Placeholder(i18n.T("环境变量，每行一个 KEY=value")).Label(i18n.T("环境变量")).Changed() {
 					s.SetProfileEnv(i, e.env)
+					e.envOf = slices.Clone(s.TermProfiles[i].Env)
 					done()
 				}
 				if why != "" {

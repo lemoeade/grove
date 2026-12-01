@@ -25,6 +25,7 @@ type Completion struct {
 	Insert   string // textEdit 的 newText；为空时是 Label
 	Snippet  bool   // Insert 是片段语法
 	Import   string // 不为空时带一处 additionalTextEdits：在第 1 行（package 那行后面）插入 import "<Import>"
+	Replace  bool   // 给 InsertReplaceEdit：插入范围到光标，替换范围接着盖住光标后面的标识符
 }
 
 // phase2Caps 加上第 2 期的能力。
@@ -332,6 +333,13 @@ func (s *Server) completion(params json.RawMessage) (any, error) {
 			ins = c.Label
 		}
 		it["textEdit"] = map[string]any{"range": rng, "newText": ins}
+		if c.Replace {
+			we := off
+			for we < len(text) && isIdent(text[we]) {
+				we++
+			}
+			it["textEdit"] = map[string]any{"insert": rng, "replace": lsp.Range{Start: rng.Start, End: lsp.ToPos(t, we, enc)}, "newText": ins}
+		}
 		if c.Snippet {
 			it["insertTextFormat"] = 2
 		}

@@ -16,19 +16,40 @@ const lspMaxPerSrv = 10000 // 一个服务器的问题最多留这么多（一�
 
 // LSPReplace 换掉服务器 server 在文件 abs（仓库 root 里的 rel）报的问题；回 false 是本来就没有、现在也没有。
 func (m Mod) LSPReplace(server, abs, root, rel string, ps []Problem) bool {
-	if !m.h.ProblemState().replaceFile(lintSet{root, "lsp:" + server}, rel, ps, lspMaxPerSrv) {
+	changed, evicted := m.h.ProblemState().replaceFile(lintSet{root, "lsp:" + server}, rel, ps, lspMaxPerSrv)
+	if !changed {
 		return false
 	}
-	m.touchProblems(map[string]bool{abs: true})
+	if evicted == nil {
+		evicted = map[string]bool{}
+	}
+	evicted[abs] = true
+	m.touchProblems(evicted)
 	return true
 }
 
-// LSPAnchor 按服务器算诊断时的那一版内容 txt 给缓冲区 b 记下文件 abs 的问题的锚点，编辑器沿之后的编辑挪过来。
-func (m Mod) LSPAnchor(b *text.Buffer, txt, abs string) {
-	m.h.ProblemState().anchor(b, docs.StringRev(txt), diagnosticsIn(txt, m.problemsOf(abs)))
+// LSPAnchor 给缓冲区 b 记下服务器 server 刚在文件（仓库 root 里的 rel）报的问题的锚点：rev 是服务器算诊断时的那一版，
+// ds 是 LSPDiagnostics 在后台按它算好的位置，编辑器沿之后的编辑挪过来。只记这个服务器的，别的来源的锚点不动；
+// 主线程上不拷缓冲区、不扫文字。
+func (m Mod) LSPAnchor(b *text.Buffer, server, root, rel string, rev docs.Revision, ds []text.Diagnostic) {
+	lang := "lsp:" + server
+	p := m.h.ProblemState()
+	qs := slices.DeleteFunc(slices.Clone(p.sets[lintSet{root, lang}]), func(q Problem) bool { return q.Rel != rel })
+	if len(qs) != len(ds) {
+		return // 超过上限截掉了一部分：SyncProblems 按现在的文字算
+	}
+	p.anchor(b, lang, lintAnchor{rev, qs, ds})
 }
 
-// LSPDrop 拿掉服务器 server 报的问题；root 不为空时只拿这个仓库的（每个根一个进程的那种），all 为 true 时不管 root。
+// LSPDiagnostics 是 FromLSP 换出来的 ps 在服务器那一版文字里的位置（后台；和 ps 一一对应）；没有对着的文本时为 nil。
+func LSPDiagnostics(ev lsp.Diagnostics, ps []Problem) []text.Diagnostic {
+	if ev.Text == nil || len(ps) == 0 {
+		return nil
+	}
+	return diagnosticsAt(ev.Text, ps)
+}
+
+// LSPDrop 拿掉服务器 server 报的问题：all 为 true 时全部，否则只拿仓库 root 的（"" 是不在仓库里的文件）。
 func (m Mod) LSPDrop(server, root string, all bool) {
 	if abs := m.h.ProblemState().drop("lsp:"+server, root, all); len(abs) > 0 {
 		m.touchProblems(abs)

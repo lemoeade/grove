@@ -7,6 +7,7 @@ import (
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/i18n"
+	"github.com/lemoeade/grove/internal/workspace"
 )
 
 // View 是窗口的内容：每帧从 App 的状态画出整个界面。
@@ -36,6 +37,13 @@ func root(a *app.App, c *wui.Context) {
 		c.OnShortcut(k.Mods, k.Key, func() { a.RunKey(k.Mods, k.Key) })
 	}
 	a.BeginFrame() // 菜单、自动保存、要画的编辑器标签的每帧同步（app/frame.go）
+	for _, p := range [...]struct {
+		p   app.Panel
+		def float32
+	}{{app.PanelSidebar, defaultSidebarW}, {app.PanelBottom, defaultBottomH}, {app.PanelTerm, defaultTermW}, {app.PanelRight, defaultRightW}} {
+		a.PanelSize(p.p, p.def) // 没记过的先换成默认的，下面才好按窗口收
+	}
+	winOf(a.W).room = fitPanels(c.Root().Bounds(), a.W.Layout(), a.W.Shared.Settings.TermDock == "right")
 	wui.Column(c).Fill().Children(func() {
 		titleBar(a, c.Key("title"))
 		mid := wui.Row(c).Grow(1).MinHeight(0).AlignItems(wui.Stretch)
@@ -47,7 +55,7 @@ func root(a *app.App, c *wui.Context) {
 			if a.W.Lay.Sidebar {
 				w := a.PanelSize(app.PanelSidebar, defaultSidebarW)
 				sidebar(a, c.Key("sidebar"))
-				resizer(c.Key("sideResize"), i18n.T("调整侧栏宽度"), true, true, w, 160, 800, a.MarkDirty)
+				resizer(c.Key("sideResize"), i18n.T("调整侧栏宽度"), true, true, w, workspace.SidebarMinW, winOf(a.W).room.Side, a.MarkDirty)
 			}
 			center(a, c.Key("center"))
 		})
@@ -115,7 +123,7 @@ func center(a *app.App, c *wui.Context) {
 				if a.W.Lay.BottomBar && !right {
 					h := a.PanelSize(app.PanelBottom, defaultBottomH)
 					if !maxed {
-						resizer(c.Key("bottomResize"), i18n.T("调整底栏高度"), false, false, h, 80, 1200, a.MarkDirty)
+						resizer(c.Key("bottomResize"), i18n.T("调整底栏高度"), false, false, h, workspace.BottomMinH, winOf(a.W).room.Bottom, a.MarkDirty)
 					}
 					bottomBar(a, c.Key("bottom"))
 				}
@@ -124,13 +132,13 @@ func center(a *app.App, c *wui.Context) {
 		if a.W.Lay.BottomBar && right { // 设置里把终端放在右边：底栏整个挪到主区右边
 			w := a.PanelSize(app.PanelTerm, defaultTermW)
 			if !maxed {
-				resizer(c.Key("termResize"), i18n.T("调整终端宽度"), true, false, w, 240, 1200, a.MarkDirty)
+				resizer(c.Key("termResize"), i18n.T("调整终端宽度"), true, false, w, workspace.TermMinW, winOf(a.W).room.Term, a.MarkDirty)
 			}
 			bottomBar(a, c.Key("bottom"))
 		}
 		if a.W.Lay.RightBar {
 			w := a.PanelSize(app.PanelRight, defaultRightW)
-			resizer(c.Key("rightResize"), i18n.T("调整右栏宽度"), true, false, w, 200, 900, a.MarkDirty)
+			resizer(c.Key("rightResize"), i18n.T("调整右栏宽度"), true, false, w, workspace.RightMinW, winOf(a.W).room.Right, a.MarkDirty)
 			rightBar(a, c.Key("right"))
 		}
 	})

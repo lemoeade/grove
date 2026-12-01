@@ -359,7 +359,7 @@ func (e *mdEnv) codeLink(code string) (string, bool) {
 		p = p[:i]
 	}
 	if strings.HasSuffix(p, ".") || !strings.ContainsAny(p, "/") && !strings.Contains(strings.TrimPrefix(p, "."), ".") {
-		e.links[code] = ""
+		e.rememberLink(code, "")
 		return "", false
 	}
 	for _, dir := range []string{e.d.Dir(), e.d.Root} {
@@ -371,6 +371,16 @@ func (e *mdEnv) codeLink(code string) (string, bool) {
 			break
 		}
 	}
-	e.links[code] = dest
+	e.rememberLink(code, dest)
 	return dest, dest != ""
+}
+
+// mdLinkCache 是一个预览最多记多少条行内代码认没认出路径（源码变了才清，见 mdView.adopt）。
+const mdLinkCache = 4096
+
+// rememberLink 记下 code 认出来的路径（认不出是 ""）；记满了不再记、也不清：清了下一帧又得把画到的全 stat 一遍。
+func (e *mdEnv) rememberLink(code, dest string) {
+	if len(e.links) < mdLinkCache {
+		e.links[code] = dest
+	}
 }

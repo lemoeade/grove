@@ -25,15 +25,64 @@ import (
 
 // AddRepoDir 把一个目录加进列表：目录在哪个 Git 仓库里就加哪个仓库的根
 // （只读的 rev-parse），不在仓库里就把它当普通文件夹加进来；已经在列表里的就只是选中它。
+// rev-parse 在主线程上跑：只给刚在本机建好的目录（克隆完、新建工作树）用，用户挑的目录走 AddRepoDirs。
 func (rm ReposMod) AddRepoDir(dir string) error {
+	return rm.addRepoRoot(resolveRepoDir(dir))
+}
+
+// AddRepoDirs 是在后台认 dirs 各在哪个仓库（resolveRepoDir；网络卷、冷盘上的不卡界面），认完回主线程一个个加
+// （同 AddRepoDir）；done（可为 nil）拿到加不进来的那些的错。换了工作区就不加了。
+func (rm ReposMod) AddRepoDirs(dirs []string, done func(errs []string)) {
+	core.Go(wsScope(rm.a), func(context.Context) ([]repoDir, error) {
+		out := make([]repoDir, len(dirs))
+		for i, d := range dirs {
+			out[i] = resolveRepoDir(d)
+		}
+		return out, nil
+	}, func(rds []repoDir, err error) {
+		if err != nil {
+			return
+		}
+		var errs []string
+		for _, rd := range rds {
+			if err := rm.addRepoRoot(rd); err != nil {
+				errs = append(errs, err.Error())
+			}
+		}
+		if done != nil {
+			done(errs)
+		}
+	})
+}
+
+// repoDir 是 resolveRepoDir 认出来的：目录所在仓库的根，或者不在仓库里的普通文件夹本身（plain）。
+type repoDir struct {
+	root  string
+	plain bool
+	err   error
+}
+
+// resolveRepoDir 用一次只读的 rev-parse 认 dir 在哪个仓库里；报"不是仓库"、dir 又是个还在的目录的，当普通文件夹。
+// 目录不在了、git 报别的错（权限、所有者不对……）照常当错。只读磁盘，可以在后台调。
+func resolveRepoDir(dir string) repoDir {
 	root, err := git.Toplevel(dir)
-	plain := err != nil && git.NotRepo(dir)
-	if err != nil && !plain {
-		return err
+	if err == nil {
+		return repoDir{root: root}
 	}
-	if plain {
-		root = filepath.Clean(dir)
+	if strings.Contains(err.Error(), "not a git repository") {
+		if fi, serr := os.Stat(dir); serr == nil && fi.IsDir() {
+			return repoDir{root: filepath.Clean(dir), plain: true}
+		}
 	}
+	return repoDir{err: err}
+}
+
+// addRepoRoot 把认好的 rd 加进列表（主线程）。
+func (rm ReposMod) addRepoRoot(rd repoDir) error {
+	if rd.err != nil {
+		return rd.err
+	}
+	root, plain := rd.root, rd.plain
 	if r := rm.a.RepoFor(root); r != nil {
 		rm.a.SelectRepo(slices.Index(rm.a.Ws.Repos, r))
 		return nil
@@ -67,12 +116,22 @@ func (rm ReposMod) RemoveRepo(r *Repo) {
 	if !slices.Contains(rm.a.Ws.Repos, r) {
 		return
 	}
+	// git 操作在跑、终端前台有命令（移除连后台会话一起关）都先问，和关终端、换工作区一样
+	var why []string
+	ok := i18n.T("移除")
 	if r.Ops.Pending() {
 		n := len(r.Ops.Queue)
 		if r.Running() != nil {
 			n++
 		}
-		rm.a.Ask(i18n.Tf("从列表移除 %s？", r.Name), i18n.Tn("它还有 %d 条 git 操作在跑或排队，移除会中断它们。", n), i18n.T("中断并移除"), func() { rm.removeRepo(r) })
+		why = append(why, i18n.Tn("它还有 %d 条 git 操作在跑或排队，移除会中断它们。", n))
+		ok = i18n.T("中断并移除")
+	}
+	if jobs := rm.term().repoJobs(r); len(jobs) > 0 {
+		why = append(why, jobMessage(jobs))
+	}
+	if len(why) > 0 {
+		rm.a.Ask(i18n.Tf("从列表移除 %s？", r.Name), strings.Join(why, "\n"), ok, func() { rm.removeRepo(r) })
 		return
 	}
 	rm.removeRepo(r)
@@ -257,15 +316,11 @@ func (rm ReposMod) ChooseRepoDir() {
 		if err != nil || len(paths) == 0 {
 			return
 		}
-		var errs []string
-		for _, p := range paths {
-			if err := rm.AddRepoDir(p); err != nil {
-				errs = append(errs, err.Error())
+		rm.AddRepoDirs(paths, func(errs []string) {
+			if len(errs) > 0 {
+				rm.a.Fail(i18n.T("有目录没加进来"), humanErr(strings.Join(errs, "\n")))
 			}
-		}
-		if len(errs) > 0 {
-			rm.a.Fail(i18n.T("有目录没加进来"), humanErr(strings.Join(errs, "\n")))
-		}
+		})
 	})
 }
 
@@ -379,6 +434,7 @@ func (rm ReposMod) search() reposSearchDeps { return rm.a.Search() }
 // reposTermDeps 是仓库模块用的终端模块方法。
 type reposTermDeps interface {
 	killTerms(r *Repo)
+	repoJobs(r *Repo) []string
 }
 
 func (rm ReposMod) term() reposTermDeps { return rm.a.Term() }

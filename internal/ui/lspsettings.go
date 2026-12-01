@@ -84,6 +84,7 @@ type lspSettingRowsAppActs interface {
 
 // lspSettingRows 是"语言服务器"页的几项：每个内置服务器一项，每个自定义服务器一项，"添加语言服务器"，空闲时长。
 func (sf *settingsForm) lspSettingRows(win *app.Window, actApp lspSettingRowsAppActs, actLSP app.LSPMod, s *workspace.Settings, done func()) []settingRow {
+	sf.lsp.flushCmds(actLSP.LSPSetCommand)
 	var rows, customs []settingRow
 	for _, in := range actLSP.LSPServers() {
 		name := in.Name
@@ -116,10 +117,42 @@ func (sf *settingsForm) lspSettingRows(win *app.Window, actApp lspSettingRowsApp
 // 第一个自定义服务器，没有时是"添加语言服务器"；lspSettingRows 每帧记下，settingsCards 按它分块（自定义服务器的名字是
 // 用户起的，没法列在 settingsGroups 里）。
 type lspPageState struct {
-	open        map[string]bool     // 展开着的服务器（按名字）
-	adding      bool                // 添加表开着
-	forms       map[string]*lspForm // 正在填的表，按服务器的名字（"" 是添加表）
+	open        map[string]bool         // 展开着的服务器（按名字）
+	adding      bool                    // 添加表开着
+	forms       map[string]*lspForm     // 正在填的表，按服务器的名字（"" 是添加表）
+	cmds        map[string]*lspCmdDraft // 内置服务器命令框里的字，按名字
 	firstCustom string
+}
+
+// lspCmdDraft 是内置服务器命令框里的字。放在设置窗口的状态里、不放元素状态：翻到别的页、收起这一项、关掉设置窗口时
+// 框不再画，元素状态跟着没了，打了没按回车的字就丢了；这里记着框上次画时有没有焦点，没再画的时候替它存。
+type lspCmdDraft struct {
+	buf     string
+	focused bool // 上次画的时候框有焦点（在打字）
+	drawn   bool // 上一帧画了这个框
+}
+
+// flushCmds 在每帧画之前看一遍：上一帧没画、之前在打字的命令框，替它存（和失焦一样）。
+func (st *lspPageState) flushCmds(lspSetCommand func(name string, cmd string)) {
+	for name, dr := range st.cmds {
+		if !dr.drawn && dr.focused {
+			lspSetCommand(name, dr.buf)
+			dr.focused = false
+		}
+		dr.drawn = false
+	}
+}
+
+// SettingsClosed 在设置窗口关掉时调：还在打字的命令框存下来（和失焦一样）。
+func SettingsClosed(proc *app.Process, lspSetCommand func(name string, cmd string)) {
+	sf := settingsFormOf(proc)
+	if sf == nil {
+		return
+	}
+	for _, dr := range sf.lsp.cmds {
+		dr.drawn = false
+	}
+	sf.lsp.flushCmds(lspSetCommand)
 }
 
 // lspIndent 是展开后的内容往里缩的量：和名字左边对齐（箭头 16 + 间距 8）。
@@ -157,7 +190,7 @@ func (sf *settingsForm) lspServerField(win *app.Window, actApp lspServerFieldApp
 		if in.Custom {
 			sf.lspCustomForm(win.Settings(), actLSP.LSPEditCustom, actLSP.LSPRemoveCustom, c, name)
 		} else {
-			lspCommandInput(win.Settings(), actLSP.LSPSetCommand, c, name)
+			sf.lsp.commandInput(win.Settings(), actLSP.LSPSetCommand, c, name)
 		}
 		lspStatusRow(win.Proc, actLSP, actApp, c, in)
 	})
@@ -248,12 +281,18 @@ func lspCaption(c *wui.Context, title, hint string) {
 	})
 }
 
-// lspCommandInput 是内置服务器展开后的命令框：回车或失焦时才存（打字中间存的话，半截命令也会被当成服务器起）。
-func lspCommandInput(set *workspace.Settings, lspSetCommand func(name string, cmd string), c *wui.Context, name string) {
+// commandInput 是内置服务器展开后的命令框：回车、失焦或框不再画（翻页、收起、关窗口，见 flushCmds）时才存
+// （打字中间存的话，半截命令也会被当成服务器起）。
+func (st *lspPageState) commandInput(set *workspace.Settings, lspSetCommand func(name string, cmd string), c *wui.Context, name string) {
 	def := lspDefaultCmd(name)
 	col := wui.Column(c.Key("cmd")).Gap(4)
-	buf := wui.Local(col, "cmd", func() string { return set.LangServers[name].Cmd })
-	focused := wui.Local(col, "focused", func() bool { return false })
+	dr := st.cmds[name]
+	if dr == nil {
+		dr = &lspCmdDraft{buf: set.LangServers[name].Cmd}
+		st.cmds[name] = dr
+	}
+	dr.drawn = true
+	buf, focused := &dr.buf, &dr.focused
 	col.Children(func() {
 		lspCaption(c, i18n.T("命令"), i18n.T("空着用内置的；回车生效"))
 		x := wui.TextInput(c, buf).Font(mono()).FontSize(bodyFont).Placeholder(def).Label(i18n.Tf("%s 的命令", name)).

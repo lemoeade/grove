@@ -101,7 +101,7 @@ func menuPress(ws *wsView, c *wui.Context, el wui.Element, owner any, build func
 // 自己收事件的部件（ged 的 Diff）把右键的按下、拖、松开交给它。不登记 AddTarget：菜单对着按下的那一处的，
 // 菜单开着时在部件别处右键只关掉（接收层盖着，部件记不了新按在哪）。
 func menuPointer(ws *wsView, c *wui.Context, b wui.Rect, owner any, build func(menu)) func(wui.InputEvent) bool {
-	held := false             // 这次右键按下是这个元素接的
+	// 这次右键按下是不是这个元素接的看菜单（HeldBy），不记在这里：这个函数每帧重建，按着时事件到的是最新那份
 	root := c.Root().Bounds() // 上一帧的窗口大小：事件里再取是 0×0，菜单会按空窗口排成一小块（docs/mygo-pitfalls.md）
 	return func(ev wui.InputEvent) bool {
 		m := &ws.menu
@@ -112,17 +112,15 @@ func menuPointer(ws *wsView, c *wui.Context, b wui.Rect, owner any, build func(m
 				ws.treeTip.Dismiss()
 				gmenuMeasure(ws, c)
 				m.OpenRow(owner, build, x, y, uikit.MenuRect{X: b.X, Y: b.Y, W: b.W, H: b.H}, root.W, root.H, true, ev.Time)
-				held = true
 				return true
 			}
 		case wui.InputPointerMove:
-			if held && m.IsOpen() {
+			if m.HeldBy(owner) {
 				m.Move(x, y, ev.Time)
 				return true
 			}
 		case wui.InputPointerUp:
-			if held {
-				held = false
+			if m.HeldBy(owner) {
 				m.Up(x, y, ev.Button, ev.Time)
 				return true
 			}

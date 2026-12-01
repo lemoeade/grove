@@ -59,6 +59,18 @@ func TestExpand(t *testing.T) {
 	if e.Text != "foo bar foo bar" || !slices.Equal(texts(e.Text, e.Stops[0]), []string{"foo bar", "foo bar"}) || !slices.Equal(texts(e.Text, e.Stops[1]), []string{"bar"}) {
 		t.Errorf("套着的：%q %+v", e.Text, e.Stops)
 	}
+
+	// 引用回自己的（片段文件或语言服务器给的）：不无限递归，环里那处当空的
+	for _, c := range []struct{ body, text string }{
+		{"${1:$1}", ""},
+		{"${1:a$1b} $1", "ab ab"},
+		{"${1:x$2} ${2:y$1}", "xy yx"},
+		{"${1:${1:z}}", ""},
+	} {
+		if e := Expand(c.body, "", "\t"); e.Text != c.text {
+			t.Errorf("%q 展开成 %q，应是 %q", c.body, e.Text, c.text)
+		}
+	}
 }
 
 // buf 是测试里的缓冲区：一串文字和版本，edit 在几处同时换（像多光标打字）。
@@ -228,5 +240,37 @@ func TestBuiltins(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(filepath.Join(dir, "go.json")); string(b) != "{}" {
 		t.Error("盖了已有的 go.json")
+	}
+}
+
+// 同号套在自己默认值里（${1:${1:y}}）：只算外面那一处；打一个字不崩（以前两处重叠，Sync 切反了 panic），
+// 手里的几处重叠了也只是结束会话。
+func TestSessionNestedSameNumber(t *testing.T) {
+	for _, body := range []string{"${1:${1:y}}x$0", "${1:a${1:y}b}x$0", "${1:a${2:$1}b}x$0"} {
+		e := Expand(body, "", "\t")
+		if len(e.Stops) == 0 || len(e.Stops[0].Ranges) != 1 {
+			t.Errorf("%q 的 $1：%+v", body, e.Stops)
+			continue
+		}
+		b := &buf{s: e.Text, ver: 1}
+		s := NewSession(0, e, len(b.s), b.ver)
+		if s == nil {
+			t.Fatalf("%q 没有会话", body)
+		}
+		for _, typed := range []string{"q", "qq"} {
+			b := &buf{s: b.s, ver: b.ver}
+			s := NewSession(0, e, len(b.s), b.ver)
+			b.edit(s.Ranges(), typed)
+			if !s.Sync(b.ver, len(b.s), b.slice) {
+				t.Errorf("%q 打 %q 就结束了", body, typed)
+			}
+		}
+	}
+	s := &Session{Start: 0, End: 3, Len: 3, Ver: 1, Text: "abc",
+		Stops: []Stop{{N: 1, Ranges: [][2]int{{0, 2}, {1, 2}}}, {N: 0, Ranges: [][2]int{{3, 3}}}}}
+	b := &buf{s: "abc", ver: 1}
+	b.edit([][2]int{{0, 2}}, "xyzw")
+	if s.Sync(b.ver, len(b.s), b.slice) {
+		t.Error("重叠的几处不该接着")
 	}
 }

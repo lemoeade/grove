@@ -280,6 +280,7 @@ func (om OpsMod) hist() opsHistDeps { return om.a.Hist() }
 // opsReposDeps 是Git 操作模块用的仓库模块方法。
 type opsReposDeps interface {
 	AddRepoDir(dir string) error
+	AddRepoDirs(dirs []string, done func(errs []string))
 	RefreshRepo(r *Repo, why string)
 }
 

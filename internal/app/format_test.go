@@ -71,6 +71,7 @@ func TestFormatDoc(t *testing.T) {
 		{"exit 3", "格式化失败：退出码 3"},
 		{"no-such-formatter-xyz --flag", "没找到 no-such-formatter-xyz：装上，或在设置里改命令"},
 		{"cat >/dev/null", "格式化失败：命令什么都没输出"},
+		{"cat; head -c 2097152 /dev/zero | tr '\\0' x", "格式化失败：命令的输出太大"}, // 超过上限只留了开头：不能套
 	} {
 		set(c.cmd)
 		run(c.cmd)

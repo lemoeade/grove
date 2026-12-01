@@ -108,7 +108,12 @@ The window backdrop (`Settings.Backdrop`, used only in the Grove style) has thre
   looks flat on the default wallpaper, and HUD-type materials wash out the text, so it isn't the default.
 
 Each area is a rounded card (`card` in `ui/widgets.go`), and the 6 pt gaps between cards (`cardGap`) are the drag handles
-(`resizer`). The title bar is 38 pt tall (`barHeight`), the window is `TitleBarHidden`, and the buttons in the title bar are laid
+(`resizer`). Panels always fit the window: at the start of every frame `fitPanels` (`ui/panelfit.go`) works out how
+much room the window leaves next to an editor area of `mainMinW` × `mainMinH`, and `workspace.Panels.Fit` shrinks the open
+sidebar, right bar and right-docked terminal in proportion to how far each is above its minimum, and the bottom bar, until
+they fit; the stored sizes themselves shrink (and are saved that way). The result also gives each handle its upper limit
+(`winState.room`), and a handle starts from the fitted size when the stored one is larger. The size ranges
+(`workspace.SidebarMinW` …) are shared with `Panels.Clamp`. The title bar is 38 pt tall (`barHeight`), the window is `TitleBarHidden`, and the buttons in the title bar are laid
 out around the traffic lights (`TrafficLights`).
 
 #### Accent color and list selection

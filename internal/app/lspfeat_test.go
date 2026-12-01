@@ -221,6 +221,22 @@ func TestLSPCompletionAccept(t *testing.T) {
 			t.Errorf("应选中第一个位置：%q", d.Buf.Slice(sel.Start(), sel.End()))
 		}
 	})
+	// InsertReplaceEdit：在词中间接受，按替换范围连光标后面的旧后缀一起换掉
+	t.Run("replace", func(t *testing.T) {
+		a, wait, d, _ := featApp(t, lsptest.Config{Completions: []lsptest.Completion{{Label: "Println", Replace: true}}},
+			"package main\n\nfunc main() {\n\tPrXln()\n}\n")
+		useGed(d)
+		cursorAt(t, d, "\tPrXln", 3)
+		a.LSP().LSPTick(d)
+		a.LSP().Complete(d, complReq(d, "Pr"))
+		wait("服务器的补全", func() bool { got, _ := a.LSP().LSPCompletions(d); return got != nil && PopupsOf(d).Compl != nil })
+		if !a.LSP().AcceptCompletion(d, PopupsOf(d).Compl.Start, itemNamed(t, PopupsOf(d).Compl.Items, "Println")) {
+			t.Fatal("服务器的项应由 AcceptCompletion 接")
+		}
+		if want := "package main\n\nfunc main() {\n\tPrintln()\n}\n"; d.Buf.String() != want {
+			t.Errorf("接了以后：%q", d.Buf.String())
+		}
+	})
 	t.Run("mygo", func(t *testing.T) {
 		a, wait, d, _ := featApp(t, cfg, src)
 		cur := cursorAt(t, d, "\tPri\n", 4)
@@ -853,6 +869,24 @@ func TestLSPReferences(t *testing.T) {
 	if o := a.Ed().CurrentDoc(); !o.Locked || o.Editable() || o.CaretPos().Line != 2 {
 		t.Errorf("仓库外的应只读打开：locked=%v line=%d", o.Locked, o.CaretPos().Line)
 	}
+
+	// 等的时候光标挪了：照样列（查的是按下时那个名字）；内容改了：不列，但说一声（以前两样都悄悄没了下文）
+	srv.SetSlow(lsp.MethodReferences, 200*time.Millisecond)
+	a.Ed().OpenFile(a.Ws.Repos[0], "main.go", true)
+	a.LSP().FindReferences(d, cursorAt(t, d, "Helper()", 2))
+	d.Select(0, 0)
+	wait("挪了光标照样列", func() bool { return a.Ws.Palette.Open && len(a.Ws.Palette.lspDefs) == 4 })
+	a.Palette().ClosePalette()
+	a.Ws.Toast = ""
+	a.LSP().FindReferences(d, cursorAt(t, d, "Helper()", 2))
+	d.Buf.Edit(text.Edit{Start: 0, End: 0, Text: "// x\n"})
+	wait("改了内容说一声", func() bool { return strings.Contains(a.Ws.Toast, "main.go") })
+	if a.Ws.Palette.Open || a.Ws.Search.Query.Text != "" {
+		t.Error("内容改了还列了引用")
+	}
+	d.Buf.Edit(text.Edit{Start: 0, End: len("// x\n")})
+	a.LSP().SyncLSP(d)
+	srv.SetSlow(lsp.MethodReferences, 0)
 
 	// 出错：按名字搜
 	srv.SetFail(lsp.MethodReferences, true)

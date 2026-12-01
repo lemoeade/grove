@@ -404,7 +404,8 @@ type lspRef struct {
 }
 
 // lspReferences 问服务器 d 里 off 处的引用（FindReferences）：服务器没就绪、不支持返回 false（调用的走按名字搜）。
-// 回来时工作区、标签、内容、光标变了就丢掉；出错、空、超时走按名字搜。
+// 回来时工作区换了、又查了一次就丢掉；标签、内容变了（位置对不上了）也丢掉，但说一声；只是光标挪了照样列（查的是
+// 按下时那个名字）。出错、空、超时走按名字搜。
 func (lm LSPMod) lspReferences(d *docs.Doc, off int, word string) bool {
 	reg := lm.lspReady(d)
 	if reg == nil || !reg.srv.Features().References {
@@ -420,7 +421,7 @@ func (lm LSPMod) lspReferences(d *docs.Doc, off int, word string) bool {
 		}
 	}
 	srv, ws := reg.srv, wsScope(lm.a)
-	buf, dgen, cur := d.Buf, d.Gen.Count(), d.Caret()
+	buf, dgen := d.Buf, d.Gen.Count()
 	seq := lm.a.Ws.lsps.refSeq.Next()
 	timeout := LSPRefTimeout
 	core.Go(ws, func(context.Context) ([]lspRef, error) {
@@ -436,7 +437,8 @@ func (lm LSPMod) lspReferences(d *docs.Doc, off int, word string) bool {
 		if !ws.Alive() || !lm.a.Ws.lsps.refSeq.Is(seq) {
 			return
 		}
-		if !d.Gen.Is(dgen) || d.Buf != buf || buf.Version() != doc.Version || d.Caret() != cur {
+		if !d.Gen.Is(dgen) || d.Buf != buf || buf.Version() != doc.Version {
+			lm.a.Ws.Toast = i18n.Tf("等 %s 给引用时 %s 改了，没列出来；再查一次", srv.Name(), d.Title)
 			return
 		}
 		if err != nil || len(refs) == 0 {

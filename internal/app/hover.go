@@ -1,9 +1,11 @@
 package app
 
 import (
+	"bufio"
 	"bytes"
 	"os"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -102,14 +104,62 @@ func (lm LSPMod) siteLines(s defSite) ([]string, int) {
 		}
 	}
 	fi, err := os.Stat(s.abs)
-	if err != nil || fi.Size() > hoverMaxFile {
+	if err != nil || !fi.Mode().IsRegular() || fi.Size() > hoverMaxFile {
 		return nil, 0
 	}
-	data, err := os.ReadFile(s.abs)
-	if err != nil || bytes.IndexByte(data[:min(len(data), 8000)], 0) >= 0 {
+	key := hoverRead{key: olKey{s.abs, fi.Size(), fi.ModTime().UnixNano()}, line: s.line}
+	c := &lm.a.Ws.lsps.hoverRead
+	if c.key == key.key && c.line == key.line { // 同一版文件的同一处：停在同一个名字上不再读盘
+		return c.lines, c.at
+	}
+	key.lines, key.at = readAround(s.abs, s.line)
+	*c = key
+	return c.lines, c.at
+}
+
+// hoverRead 是上一次悬停从磁盘读的那段：哪个文件的哪一版、声明在第几行，读到的行和声明在其中第几行。
+type hoverRead struct {
+	key   olKey
+	line  int
+	lines []string
+	at    int
+}
+
+// readAround 读 abs 里第 line 行上下一段（和开着的文件取的一样多）：只读到那段的末尾、只留那几行，
+// 不把整个文件切成行；读不了、是二进制、没有那一行为 nil。
+func readAround(abs string, line int) ([]string, int) {
+	f, err := os.Open(abs)
+	if err != nil {
 		return nil, 0
 	}
-	return strings.Split(strings.ReplaceAll(string(data), "\r\n", "\n"), "\n"), s.line
+	defer f.Close()
+	br := bufio.NewReaderSize(f, 64<<10)
+	if head, _ := br.Peek(8000); bytes.IndexByte(head, 0) >= 0 {
+		return nil, 0
+	}
+	lo, hi := max(0, line-2*hoverDoc), line+hoverDecl+hoverDoc
+	var lines []string
+	for i := 0; i < hi; i++ {
+		l, err := br.ReadSlice('\n')
+		if err == bufio.ErrBufferFull { // 很长的一行：拼起来（只在那段里的才留）
+			buf := slices.Clone(l)
+			for err == bufio.ErrBufferFull {
+				l, err = br.ReadSlice('\n')
+				buf = append(buf, l...)
+			}
+			l = buf
+		}
+		if i >= lo {
+			lines = append(lines, strings.TrimSuffix(strings.TrimSuffix(string(l), "\n"), "\r"))
+		}
+		if err != nil {
+			break
+		}
+	}
+	if line-lo >= len(lines) {
+		return nil, 0
+	}
+	return lines, line - lo
 }
 
 // declText 是 lines 里第 line 行开始的声明（参数没写完接着往下，最多 hoverDecl 行）和它的注释。

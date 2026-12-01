@@ -31,6 +31,9 @@ type Blame struct {
 	Lines   []BlameLine             // Lines[i] 是第 i 行（从 0 起）
 	Commits map[string]*BlameCommit // 按完整哈希
 	Hash    string                  // blame 的是哪一版：工作树为空
+
+	segs    []BlameSeg // Segments 算过的（装订线每帧都要）
+	segsFor int        // 算 segs 时有几行（Lines 后来变了就重算）
 }
 
 // BlameLine 是一行：哪次提交、在那次提交里是第几行（从 1 起，git 的写法）。
@@ -60,8 +63,11 @@ type BlameSeg struct {
 	Commit     *BlameCommit
 }
 
-// Segments 把连续同一个提交的行归成一段。
+// Segments 把连续同一个提交的行归成一段；算一次存着（装订线每帧都要），调用方别改返回的切片。
 func (b *Blame) Segments() []BlameSeg {
+	if b.segs != nil && b.segsFor == len(b.Lines) {
+		return b.segs
+	}
 	var segs []BlameSeg
 	for i, l := range b.Lines {
 		if n := len(segs); n > 0 && segs[n-1].Commit.Hash == l.Hash {
@@ -70,6 +76,7 @@ func (b *Blame) Segments() []BlameSeg {
 		}
 		segs = append(segs, BlameSeg{Start: i, End: i + 1, Commit: b.Commits[l.Hash]})
 	}
+	b.segs, b.segsFor = segs, len(b.Lines)
 	return segs
 }
 

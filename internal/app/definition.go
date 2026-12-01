@@ -229,7 +229,9 @@ func (lm LSPMod) definitions(word string) []defSite {
 	for _, r := range lm.a.Ws.Repos {
 		live[r] = true
 	}
-	for abs, f := range lm.a.Ws.lsps.syms.files {
+	ix := &lm.a.Ws.lsps.syms
+	for _, abs := range ix.defFiles(word) {
+		f := ix.files[abs]
 		if open[abs] || !live[f.r] {
 			continue
 		}

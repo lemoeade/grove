@@ -243,8 +243,18 @@ func TestTreeMultiSelect(t *testing.T) {
 	}
 
 	// 移除仓库：选中清掉
-	a.Repos().RemoveRepo(rb)
+	removeRepo(t, a, tt, rb)
 	if uitest.TreeChosen(a).Len() != 0 {
 		t.Fatalf("移除仓库后还选着 %d 行", uitest.TreeChosen(a).Len())
+	}
+}
+
+// removeRepo 从列表移除 r；它的终端还没认领到 shell 的进程号（测试里常见）时移除会先问，点"移除"确认。
+func removeRepo(t *testing.T, a *app.App, tt *wui.Tester, r *app.Repo) {
+	t.Helper()
+	a.Repos().RemoveRepo(r)
+	tt.Frame()
+	if a.Win().Confirming() != nil {
+		mustClick(t, tt, "移除")
 	}
 }

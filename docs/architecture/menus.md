@@ -24,6 +24,8 @@ triangle, disabled items can't explain why, and the click outside falls through 
     the search editor, the language / indentation / line ending / encoding and zoom in the status bar, and right-clicking in the
     clone dialog.
 - Widgets that receive their own events (the ged Diff) pass right-button press, drag and release to `menuPointer`.
+  Whether the press that opened the menu is still held is asked of the menu (`PopMenu.HeldBy(owner)`), not kept in the
+  handler: the handler is rebuilt every frame, and mygo sends the held button's moves and release to the newest one.
 - Still drawn by mygo (`ContextMenu` / `Menu`):
   - "More" in the settings window (the settings and shortcuts pages): the settings window is a separate window with no
     `gmenuView`, and the per-window menu state (`wsOf(win, wsp).menu`) exists only for the main window.

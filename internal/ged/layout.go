@@ -167,8 +167,8 @@ func (lc *layoutCache) line(side, line int, s *Style) *lineLayout {
 	l := &lineLayout{l: tl, u16: u16, w: w, n: n, lt: th / float32(n)}
 	if !composing && ready {
 		lc.m[k] = l
-		if d.wrap.on && n != d.wrap.estimate(side, line, s) { // 估的不对：tops 按排出来的重算
-			d.wrap.topsDirty = true
+		if d.wrap.on && n != d.wrap.estimate(side, line, s) { // 估的不对：tops 按排出来的改
+			d.wrap.shaped(line, s)
 		}
 	}
 	lc.widest[side] = max(lc.widest[side], w)

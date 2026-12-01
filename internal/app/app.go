@@ -307,7 +307,7 @@ func newApp(wsPath string, roots []string, st workspace.State, w *Window) *App {
 	if s := a.Ws.saved; s != nil {
 		a.Space().restoreTree(s)
 	} else if r := a.Ws.Current(); r != nil {
-		TreeOf(r).Expanded = true
+		a.Tree().expandRepo(r)
 	}
 	return a
 }
@@ -320,7 +320,7 @@ func (a *App) Start() {
 	a.Repos().RefreshAll(WhyOpen)
 	a.Repos().StartWatching()
 	for _, r := range a.Ws.Repos {
-		if TreeOf(r).Expanded {
+		if a.Tree().repoExpanded(r) {
 			a.Tree().EnsureFiles(r)
 		}
 	}
@@ -328,10 +328,14 @@ func (a *App) Start() {
 	a.Hist().startLocalHistory()
 }
 
-// Close 关掉所有终端和文件监听、取消还在跑的 git 命令、停掉还没搜完的搜索（窗口关了之后）。
+// Close 关掉所有终端和文件监听、取消还在跑的 git 命令、停掉还没搜完的搜索、作废标签还在后台读的结果
+// （窗口关了之后、换工作区时）。
 func (a *App) Close() {
 	if a.Ws.life.stop != nil {
 		a.Ws.life.stop()
+	}
+	for _, d := range a.Ed().AllDocs() {
+		d.Gen.Cancel() // 读回来不再往关掉的窗口里放（换工作区以前单独作废，关窗口漏了）
 	}
 	a.LSP().lspDetach()
 	a.Term().stopAgents()
@@ -343,9 +347,7 @@ func (a *App) Close() {
 		closeRepo(r, a.W.Proc)
 	}
 	a.Ws.Term.close(a.W.Proc)
-	for _, cl := range a.Ws.Net.Clones {
-		cl.cancel()
-	}
+	a.Ops().cancelClones()
 }
 
 // WsName 是工作区的名字：工作区文件去掉 .code-workspace，目录就是目录名。
@@ -411,11 +413,7 @@ func (a *App) state() workspace.State {
 
 // keptPanels 是要记下的布局：禅模式不持久，记的是进之前的三个面板。
 func (a *App) keptPanels() workspace.Panels {
-	p := a.W.Lay
-	if a.Ws.Zen.On {
-		p.Sidebar, p.RightBar, p.BottomBar = a.Ws.Zen.was[0], a.Ws.Zen.was[1], a.Ws.Zen.was[2]
-	}
-	return p
+	return a.Win().zenKept(a.W.Lay)
 }
 
 // store 是存 state.json 的 Store：几个窗口共用注册表的；没有注册表（测试）时是自己的，newApp 用读到的那份建，
@@ -493,9 +491,7 @@ func (a *App) SelectRepo(i int) {
 	}
 	r := a.Ws.Repos[i]
 	a.UseRepo(r)
-	if !TreeOf(r).Expanded {
-		TreeOf(r).Expanded = true
-		a.Ws.Tree.rowsChanged()
+	if a.Tree().expandRepo(r) {
 		a.Tree().EnsureFiles(r)
 	}
 }
@@ -595,11 +591,17 @@ type LogEntry struct {
 	Failed bool
 }
 
-// maxLog 是输出栏最多留的条数。
-const maxLog = 500
+// maxLog 是输出栏最多留的条数，maxLogText 是每条最多留的字节数（多出的截掉，末尾记"…"）。
+const (
+	maxLog     = 500
+	maxLogText = 64 << 10
+)
 
 // Log 往输出栏记一条。
 func (a *App) Log(r *Repo, title, text string, failed bool) {
+	if len(text) > maxLogText {
+		text = strings.ToValidUTF8(text[:maxLogText], "") + "\n…"
+	}
 	e := LogEntry{Time: time.Now(), Title: title, Text: text, Failed: failed}
 	if r != nil {
 		e.Repo = r.Name

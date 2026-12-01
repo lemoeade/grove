@@ -20,7 +20,8 @@ import (
 // 大小、状态，和点语言 / 缩进 / 换行 / 编码弹的菜单（编码那几项也给只读打开时的编码条 encodingBar 用）。
 
 // docStatus 是状态栏右边关于当前标签的几项：光标位置、语言、换行、编码、大小、状态。
-func docStatus(win *app.Window, wsp *app.Workspace, actEd app.EdMod, actHist app.HistMod, actMD app.MDMod, actOps app.OpsMod, actRepos app.ReposMod, actTerm app.TermMod, c *wui.Context, d *docs.Doc) {
+// 状态栏窄时按 fit 先省掉次要的（缩进、换行、编码、大小，再是语言、blame），最右边的状态一直在。
+func docStatus(win *app.Window, wsp *app.Workspace, actEd app.EdMod, actHist app.HistMod, actMD app.MDMod, actOps app.OpsMod, actRepos app.ReposMod, actTerm app.TermMod, c *wui.Context, d *docs.Doc, fit statusFit) {
 	t := c.Theme()
 	muted := t.TextMuted
 	item := func(s string) wui.Element {
@@ -42,19 +43,25 @@ func docStatus(win *app.Window, wsp *app.Workspace, actEd app.EdMod, actHist app
 		case chars > 0:
 			pos += i18n.Tn("（选中 %d 字）", chars)
 		}
-		item(pos)
+		if fit == statusTight {
+			item(fmt.Sprintf("%d:%d", line, col)).Label(pos)
+		} else {
+			item(pos)
+		}
 		lang := i18n.T("纯文本")
 		if n := d.Buf.LanguageName(); n != "" {
 			lang = n
 		}
-		filterMenuButton(wsOf(win, wsp), c, item(lang).Label(i18n.Tf("语言 %s", lang)).Tooltip(i18n.T("按哪种语言高亮、缩进和注释；点开可以换一种")),
-			menuOwner{"status.lang", d.Where()}, i18n.T("打字筛选语言"), func(m menu) { languageMenu(actRepos.SetDocLang, m, d) })
-		if d.IsFile() {
+		if fit != statusTight {
+			filterMenuButton(wsOf(win, wsp), c, item(lang).Label(i18n.Tf("语言 %s", lang)).Tooltip(i18n.T("按哪种语言高亮、缩进和注释；点开可以换一种")),
+				menuOwner{"status.lang", d.Where()}, i18n.T("打字筛选语言"), func(m menu) { languageMenu(actRepos.SetDocLang, m, d) })
+		}
+		if fit == statusFull && d.IsFile() {
 			ind := actMD.IndentLabel(d)
 			menuButton(wsOf(win, wsp), c, item(ind).Label(i18n.Tf("缩进 %s", ind)).Tooltip(i18n.T("这个文件的缩进；点开可以换，或把缩进转成空格 / Tab")),
 				menuOwner{"status.indent", d.Where()}, func(m menu) { indentMenu(actRepos.ConvertIndent, actRepos.DocIndent, actRepos.SetDocIndent, m, d) })
 		}
-		if !d.Generated() { // 终端输出、搜索结果、设置的 JSON 没有换行符和编码
+		if fit == statusFull && !d.Generated() { // 终端输出、搜索结果、设置的 JSON 没有换行符和编码
 			eol := "LF"
 			if d.Buf.LineEnding() == "\r\n" {
 				eol = "CRLF"
@@ -71,10 +78,10 @@ func docStatus(win *app.Window, wsp *app.Workspace, actEd app.EdMod, actHist app
 			}
 		}
 	}
-	if d.Size > 0 || d.Buf != nil {
+	if fit == statusFull && (d.Size > 0 || d.Buf != nil) {
 		item(docs.HumanSize(d.Size))
 	}
-	if app.BlameOf(d).Show && app.BlameOf(d).Blame != nil {
+	if fit != statusTight && app.BlameOf(d).Show && app.BlameOf(d).Blame != nil {
 		x := item(i18n.Tn("blame · %d 次提交", app.BlameCommits(app.BlameOf(d).Blame))).Tooltip(app.Tip(i18n.T("关掉 blame 装订线"), "view.blame"))
 		if x.Clicked() {
 			actHist.ToggleBlame()

@@ -963,6 +963,30 @@ func paintBorders(p *ui.Painter, r ui.Rect, w [4]float32, c [4]ui.Color) {
 
 // ---- 列表、表格、图片
 
+// itemsBefore 是 h 前面的兄弟里 display 为 list-item 的有几个。数过的记在节点上（before），
+// 往前只走到上一个数过的：一串列表项按顺序画下来总共走一遍，不是每项都从头数（2000 项的列表每帧要数两百万次）。
+func (h *hnode) itemsBefore() int {
+	var todo []*hnode
+	k := h
+	for ; k != nil && k.before == 0; k = k.prev {
+		todo = append(todo, k)
+	}
+	n := 0
+	if k != nil {
+		n = k.before - 1
+		if k.display() == "list-item" {
+			n++
+		}
+	}
+	for i := len(todo) - 1; i >= 0; i-- {
+		todo[i].before = n + 1
+		if i > 0 && todo[i].display() == "list-item" {
+			n++
+		}
+	}
+	return h.before - 1
+}
+
 // marker 画列表项前面的记号：放在项的左边外面（ul / ol 的左内边距里）。
 func (r *hctx) marker(h *hnode) {
 	raw := strings.TrimSpace(h.get("list-style-type"))
@@ -977,11 +1001,7 @@ func (r *hctx) marker(h *hnode) {
 	if p := h.parent; p != nil && p.tag == "ol" {
 		n = atoi(p.attr("start"), 1)
 	}
-	for k := h.prev; k != nil; k = k.prev {
-		if k.display() == "list-item" {
-			n++
-		}
-	}
+	n += h.itemsBefore()
 	if v := h.attr("value"); v != "" {
 		n = atoi(v, n)
 	}
@@ -1064,15 +1084,53 @@ func (r *hctx) table(el ui.Element, h *hnode) {
 		}
 	}
 	walk(h.kids)
-	cols := 0
-	for _, row := range rows {
-		n := 0
-		for _, cell := range row.kids {
-			if cell.tag != "" && cell.display() == "table-cell" {
-				n += max(1, atoi(cell.attr("colspan"), 1))
-			}
+	rows = rows[:min(len(rows), maxTableRows)]
+	// 照 HTML 的表格算法排：一行一行放，每格放在这一行里第一个没被上面的 rowspan 占着的列，
+	// 跨 colspan 列、rowspan 行（0 是到最后一行）；格子都给明确的行和列，不让 Grid 自己往下排
+	// （那样参差的行会接在上一行后面，rowspan 也不算）
+	type place struct {
+		cell                 *hnode
+		row, col, cols, span int
+	}
+	var cells []place
+	var taken [][]bool // taken[行][列]：被上面跨下来的格子占着
+	use := func(r, c int) {
+		for len(taken) <= r {
+			taken = append(taken, nil)
 		}
-		cols = max(cols, n)
+		for len(taken[r]) <= c {
+			taken[r] = append(taken[r], false)
+		}
+		taken[r][c] = true
+	}
+	free := func(r, c int) bool { return r >= len(taken) || c >= len(taken[r]) || !taken[r][c] }
+	cols := 0
+	for ri, row := range rows {
+		c := 0
+		for _, cell := range row.kids {
+			if cell.tag == "" || cell.display() != "table-cell" {
+				continue
+			}
+			for !free(ri, c) {
+				c++
+			}
+			if c >= css.MaxTracks { // 列数是 Grid 的轨道数，每帧都要建
+				break
+			}
+			n := min(colspan(cell), css.MaxTracks-c)
+			span := rowspan(cell)
+			if span == 0 || ri+span > len(rows) {
+				span = len(rows) - ri
+			}
+			for dr := 1; dr < span; dr++ {
+				for dc := range n {
+					use(ri+dr, c+dc)
+				}
+			}
+			cells = append(cells, place{cell, ri, c, n, span})
+			c += n
+			cols = max(cols, c)
+		}
 	}
 	if cols == 0 {
 		return
@@ -1085,30 +1143,50 @@ func (r *hctx) table(el ui.Element, h *hnode) {
 	if sp := r.px(h.st, "border-spacing"); sp > 0 && h.get("border-collapse") != "collapse" {
 		el.Gap(sp)
 	}
+	top := 1 // 第一行表格行在 Grid 的第几行：有标题时标题占第 1 行
 	if caption != nil {
-		r.node(caption, pkGrid).ColumnSpan(-1)
+		r.node(caption, pkGrid).RowStart(1).ColumnStart(1).ColumnSpan(-1)
+		top = 2
 	}
-	for _, row := range rows {
-		rowBg := r.color(row.get("background-color"))
-		for _, cell := range row.kids {
-			if cell.tag == "" || cell.display() != "table-cell" {
-				continue
-			}
-			cr := r
-			if rowBg.A > 0 && r.color(cell.get("background-color")).A == 0 {
-				cp := *r
-				cp.bg = over(rowBg, r.bg)
-				cr = &cp
-			}
-			ce := cr.node(cell, pkGrid)
-			if rowBg.A > 0 && r.color(cell.get("background-color")).A == 0 {
-				ce.Background(rowBg)
-			}
-			if n := atoi(cell.attr("colspan"), 1); n > 1 {
-				ce.ColumnSpan(n)
-			}
+	for _, p := range cells {
+		cell := p.cell
+		rowBg := r.color(rows[p.row].get("background-color"))
+		cr := r
+		if rowBg.A > 0 && r.color(cell.get("background-color")).A == 0 {
+			cp := *r
+			cp.bg = over(rowBg, r.bg)
+			cr = &cp
+		}
+		ce := cr.node(cell, pkGrid).RowStart(top + p.row).ColumnStart(p.col + 1)
+		if rowBg.A > 0 && r.color(cell.get("background-color")).A == 0 {
+			ce.Background(rowBg)
+		}
+		if p.cols > 1 {
+			ce.ColumnSpan(p.cols)
+		}
+		if p.span > 1 {
+			ce.RowSpan(p.span)
 		}
 	}
+}
+
+// maxTableRows 是表格最多画多少行：Grid 的行号是 16 位的。
+const maxTableRows = 30000
+
+// maxRowspan 是 rowspan 最大取多少（HTML 标准把它夹在 0 到 65534 之间，0 是跨到这一组的最后一行）。
+const maxRowspan = 65534
+
+// rowspan 是单元格跨几行，夹在 0 到 maxRowspan 之间；0 是跨到最后一行。
+func rowspan(cell *hnode) int {
+	return min(max(0, atoi(cell.attr("rowspan"), 1)), maxRowspan)
+}
+
+// maxColspan 是 colspan 最大取多少（HTML 标准把它夹在 1 到 1000 之间）：<td colspan="200000000"> 不能变成两亿列。
+const maxColspan = 1000
+
+// colspan 是单元格跨几列，夹在 1 到 maxColspan 之间。
+func colspan(cell *hnode) int {
+	return min(max(1, atoi(cell.attr("colspan"), 1)), maxColspan)
 }
 
 // img 画 <img>：读好了照 width / height（属性或 CSS）或原大小，最宽和容器一样；没读好显示 alt。

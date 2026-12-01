@@ -1138,6 +1138,19 @@ func (tm TermMod) foregroundJobs() []string {
 	return jobs
 }
 
+// repoJobs 是仓库 r 的终端（底栏的、编辑器区的，后台会话的也算：移除仓库时一起关掉）前台在跑的命令。
+func (tm TermMod) repoJobs(r *Repo) []string {
+	var jobs []string
+	for _, t := range allTerms(r) {
+		for _, p := range t.Panes() {
+			if j := p.Job(); j != "" {
+				jobs = append(jobs, j)
+			}
+		}
+	}
+	return jobs
+}
+
 // startPanes 起仓库 r 每个终端标签的每一格（"全都开着"测内存用）。
 func (tm TermMod) startPanes(r *Repo) {
 	for _, t := range tm.TermTabs(r) {

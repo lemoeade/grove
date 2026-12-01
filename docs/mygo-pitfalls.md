@@ -345,7 +345,9 @@ Add new problems to the matching section. If a similar entry already exists, upd
 - `mygo.App.SetWindowStateStore` must be called before Run: mygo reads the window position once when it creates the first window with a `StateKey` (that's the only read); setting it later only changes where it writes.
   So main decides `stateDir` (`WORKBENCH_STATE` or PathUserData) and sets `app.WindowStates` before `WhenReady`; `App.Path` is usable before Run.
 - `mygo.App.Path` creates an empty directory the first time it's called, so `migrateDirs` (`cmd/workbench/migrate.go`, which renames the old Workbench state and log directories to Grove) must run before it.
-  Nothing is moved when the executable name isn't Grove (`go run`) or when `WORKBENCH_STATE` / `WORKBENCH_LOGS` is set. Migration is tried only in a test's temporary HOME (`TestMigrateDirs` sets `HOME`),
+  Nothing is moved when the executable name isn't Grove (`go run`). `WORKBENCH_STATE` skips only the state folder and
+  `WORKBENCH_LOGS` only the log folder: a run with just one of them still creates the other real folder, and skipping its
+  migration then would leave the old one behind for good. Migration is tried only in a test's temporary HOME (`TestMigrateDirs` sets `HOME`),
   never against the real `~/Library/Application Support/`. For why `cmd/workbench` isn't renamed, see `AGENTS.md`.
 
 ## Git

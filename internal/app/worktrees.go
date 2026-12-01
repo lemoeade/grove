@@ -110,7 +110,7 @@ func (wm WtMod) setWorktrees(r *Repo, x git.Extra, l wtList) {
 	if wtTracked(r, &wm.a.W.Shared.Settings) && len(r.Wt.List) > 0 {
 		wm.loadWtInfo(r)
 	} else {
-		r.Wt.Info = nil
+		r.Wt.Info, r.Wt.Loading = nil, false // 在算的那轮作废了，不会再来清 Loading
 		r.Wt.Gen().Cancel()
 	}
 	wm.repos().syncWtWatch(r)
@@ -118,7 +118,7 @@ func (wm WtMod) setWorktrees(r *Repo, x git.Extra, l wtList) {
 
 // clearWorktrees 是仓库成了普通文件夹或读状态失败：没有工作树了。
 func (wm WtMod) clearWorktrees(r *Repo) {
-	r.Wt.List, r.Wt.Info, r.Wt.Linked, r.Wt.MainRoot, r.Wt.Err = nil, nil, false, "", nil
+	r.Wt.List, r.Wt.Info, r.Wt.Linked, r.Wt.MainRoot, r.Wt.Err, r.Wt.Loading = nil, nil, false, "", nil, false
 	r.Wt.Gen().Cancel()
 	if r.Wt.SetNested(nil) {
 		wm.tree().rowsChanged()
@@ -232,13 +232,15 @@ func (wm WtMod) OpenWorktree(w Worktree) {
 		wm.a.Ws.Toast = i18n.Tf("%s 的目录已经不在了", w.Name())
 		return
 	}
-	if err := wm.repos().AddRepoDir(w.Path); err != nil {
-		wm.a.Fail(i18n.T("打开工作树失败"), err)
-		return
-	}
-	if r := wm.a.Ws.Current(); r != nil {
-		wm.a.JumpRepo(wm.a.Ws.Selected)
-	}
+	wm.repos().AddRepoDirs([]string{w.Path}, func(errs []string) {
+		if len(errs) > 0 {
+			wm.a.Fail(i18n.T("打开工作树失败"), errors.New(errs[0]))
+			return
+		}
+		if r := wm.a.Ws.Current(); r != nil {
+			wm.a.JumpRepo(wm.a.Ws.Selected)
+		}
+	})
 }
 
 // OpenMainRepo 是链接工作树的"打开主仓库"。
@@ -313,6 +315,12 @@ func (wm WtMod) NewWorktree(r *Repo) {
 
 // WtDlg 是开着的工作树对话框，没开为 nil。
 func (wm WtMod) WtDlg() *WorktreeDialog { return Top[*WorktreeDialog](wm.a) }
+
+// WtGone 是锁定 / 移除对话框里的那个工作树已经不在仓库的工作树列表里了（终端里或另一个窗口移除了）：
+// 对话框该关掉，确认了也不跑注定失败的 git（不然还会接着问"强制移除"）。
+func (wm WtMod) WtGone(d *WorktreeDialog) bool {
+	return d.Kind != WtNew && !slices.ContainsFunc(d.Repo.Wt.List, func(w Worktree) bool { return w.Path == d.Wt.Path })
+}
 
 // WtBranch 是对话框里要检出的分支：新建的名字或选的已有分支。
 func (d *WorktreeDialog) WtBranch() string {
@@ -411,6 +419,9 @@ func (wm WtMod) DoLockWorktree() {
 		return
 	}
 	wm.win().Dismiss(d)
+	if wm.WtGone(d) {
+		return
+	}
 	args := []string{"worktree", "lock"}
 	if reason := strings.TrimSpace(d.Reason); reason != "" {
 		args = append(args, "--reason", reason)
@@ -439,6 +450,9 @@ func (wm WtMod) DoRemoveWorktree() {
 		return
 	}
 	wm.win().Dismiss(d)
+	if wm.WtGone(d) {
+		return
+	}
 	wm.removeWorktree(d.Repo, d.Wt, d.DeleteBranch, false)
 }
 
@@ -619,6 +633,7 @@ func (wm WtMod) ops() wtOpsDeps { return wm.a.Ops() }
 // wtReposDeps 是工作树模块用的仓库模块方法。
 type wtReposDeps interface {
 	AddRepoDir(dir string) error
+	AddRepoDirs(dirs []string, done func(errs []string))
 	RefreshRepo(r *Repo, why string)
 	removeRepo(r *Repo)
 	syncWtWatch(r *Repo)
