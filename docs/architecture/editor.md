@@ -111,6 +111,7 @@ Both formatting and linting call external commands; there are no built-in tools.
 - `shellrun.Run` keeps at most `maxOut` bytes of stdout (`MaxLintOutput` 8 MB for linters; twice the text plus 1 MB for formatters, where a cut-off result fails instead of being applied) and `MaxStderr` 1 MB of stderr, reading and dropping the rest so the command still finishes with its own exit code. Each Output panel entry keeps at most `maxLogText` 64 KB.
 - Output is parsed as `path:line:col: message` (`ParseProblems`, stdout and stderr separately, at most `MaxLintProblems` 5000 per run) and set as the document's diagnostics (`SyncProblems` → `Doc.SetDiagnostics`, stamped with the text the check ran on, one anchor per problem source so a language server's publish doesn't move a check's rows; later edits move them, see the edit model below). ged's editor takes them from `Doc.Diagnostics()` and draws squiggles (`edSquiggles`), also listing them in the hover.
 - The third tab of the bottom panel, "Problems", lists results from all repositories (sorted by repository, file, line), and the status bar shows the error and warning counts.
+- When the watcher reports changed files in a repository, check-command rows for files under the changed directories are stat'ed in the background and the rows of files that no longer exist (deleted, renamed, gone after a checkout) are dropped (`FilesChanged`): a `{file}` linter never runs on that file again. Language servers' rows are left to the server.
 
 ### Outline and sticky scroll
 
@@ -146,7 +147,7 @@ The ⌘P palette (`app/palette.go`) picks a mode by prefix:
 | `!` | Tasks |
 | `:line` | Go to line |
 
-The workspace symbol index is built on first use: a few background workers read and parse files and hand results back to the main thread in batches. After that, directories reported by the watcher are marked dirty, and the next use re-stats only dirty ones and reparses only files whose version changed. Open files use the tab's outline (unsaved edits count). The index isn't kept resident or saved to disk; there is one per window, capped at 200,000 symbols (`Process.MaxIndexSymbols`). At the cap no new files are added (the workers stop reading them), but files already in the index are still updated when they change, so the total can go slightly over; once deleted files or a removed repository bring it under 90% of the cap, every repository is compared again and the files left out are added.
+The workspace symbol index is built on first use: a few background workers read and parse files and hand results back to the main thread in batches; the build belongs to the workspace (`wsScope`), so switching workspace or closing the window stops the workers after the file in hand. After that, directories reported by the watcher are marked dirty, and the next use re-stats only dirty ones and reparses only files whose version changed. Open files use the tab's outline (unsaved edits count). The index isn't kept resident or saved to disk; there is one per window, capped at 200,000 symbols (`Process.MaxIndexSymbols`). At the cap no new files are added (the workers stop reading them), but files already in the index are still updated when they change, so the total can go slightly over; once deleted files or a removed repository bring it under 90% of the cap, every repository is compared again and the files left out are added.
 
 ### Editor groups
 
@@ -215,7 +216,7 @@ When a language server is on for the file's language (off by default; Go and Typ
 `app/hover.go` + `ui/hover.go`. Declarations are found the same way as for go to definition (`definitions` + `narrowDefs`; nothing is shown when resting on the declaration line itself). If the index isn't ready, nothing is shown this time, and `EnsureFiles` / `refreshSymbols` are kicked off to build it.
 
 - Trigger: `Style.Hover` (pointer resting 500 ms); `edHover` calls `HoverAt`, adds the lint problems at that position, and `edTipCard` draws it.
-- Lookup: `definitions` asks the symbol index by name (`symIndex.defFiles`, a name → files map rebuilt lazily after the index changes) instead of comparing every symbol.
+- Lookup: `definitions` asks the symbol index by name (`symIndex.defFiles`, a name → files map built on first use and then kept up to date as files enter, change or leave the index) instead of comparing every symbol.
 - Declaration source: open files are read from the buffer, others from disk (files over 1 MB or binary aren't read; only the location is given). From disk only the lines around the declaration are read (`readAround`), and the last read is kept per file version and line (`lspState.hoverRead`), so resting on the same name again doesn't read the disk.
 - `declText` takes text from the declaration line until brackets balance, cut before the first `{` outside brackets, at most 6 lines. `commentAbove` collects the line or block comments immediately above (skipping `@annotations` and `#[attributes]`, stopping at blank lines); for Python, a docstring after the declaration is checked first.
 - The hover shows the declaration (in the editor font), followed by the comment, a link button for the location, and "…and N more" for same-name matches (clicking goes through `GoToDefinition` and opens the palette).
@@ -224,7 +225,7 @@ When a language server is on for the file's language (off by default; Go and Typ
 
 #### Find references
 
-`app/references.go`. `editor.findReferences` (⇧F12; not in the editor's keymap, so it falls through to the window's command) and the editor context menu call `FindReferences`. With a ready language server it is asked first and the references are listed in the Command Palette, with "N references · gopls" under the input ([lsp.md](lsp.md#find-references)); otherwise, or when it returns nothing, the name under the caret becomes a whole-word, case-sensitive `search.Query`, "files to include" is the extensions of the same language family (`referenceGlobs`; files without an extension aren't restricted), `Search.Scope` is cleared to search the whole workspace, and the results are simply the sidebar search.
+`app/references.go`. `editor.findReferences` (⇧F12; not in the editor's keymap, so it falls through to the window's command) and the editor context menu call `FindReferences`. With a ready language server it is asked first and the references are listed in the Command Palette, with "N references · gopls" under the input ([lsp.md](lsp.md#find-references)); otherwise, or when it returns nothing, the name under the caret becomes a whole-word, case-sensitive `search.Query`, "files to include" is the extensions of the same language family (`referenceGlobs`; files without an extension, dotfiles like `.zshrc` included, aren't restricted), `Search.Scope` is cleared to search the whole workspace, and the results are simply the sidebar search.
 
 #### Rename Symbol and Code Actions
 

@@ -220,4 +220,10 @@ func TestFindReferences(t *testing.T) {
 	if referenceGlobs("Makefile") != "" || referenceGlobs("a.rs") != "*.rs" {
 		t.Errorf("包含：%q %q", referenceGlobs("Makefile"), referenceGlobs("a.rs"))
 	}
+	// 点文件（.zshrc、.env）也算没有扩展名：不限，不是只搜 *.zshrc；.eslintrc.js 是 JS
+	for name, want := range map[string]string{".zshrc": "", "dir/.env": "", ".eslintrc.js": "*.js,*.jsx"} {
+		if got := referenceGlobs(name); !strings.HasPrefix(got, want) || want == "" && got != "" {
+			t.Errorf("%s 的包含：%q", name, got)
+		}
+	}
 }

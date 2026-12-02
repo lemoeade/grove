@@ -348,6 +348,7 @@ func (rm ReposMod) watchChanged(r *Repo, c watch.Change) {
 	if c.Files {
 		rm.search().SearchFilesChanged(r, c.Dirs, c.Full)
 		rm.lsp().symFilesChanged(r, c.Dirs, c.Full)
+		rm.probs().FilesChanged(r, c.Dirs, c.Full)
 		rm.wtTouched(r)
 	}
 }

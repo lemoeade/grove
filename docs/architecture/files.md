@@ -36,7 +36,7 @@ changes keep coming, it reports at most `MaxDelay` (1 s) after the first one. Wh
 - `Full`: it's unclear what changed. When the system only reports `.` (files under the root changed, or the system dropped events and everything must be rescanned), `Git`, `Files` and `Full` are all set.
 
 When the app receives it (`watchChanged`), it records it in `Repo.Hints()` (`repo.FileHints.Note`) and calls `RefreshRepo`; for
-`Files` it also notifies full-text search, the symbol index and the worktree block (`SearchFilesChanged`, `symFilesChanged`, `wtTouched`).
+`Files` it also notifies full-text search, the symbol index and the worktree block (`SearchFilesChanged`, `symFilesChanged`, `wtTouched`), and the problems module, which drops check-command rows of files that are gone (`FilesChanged`).
 
 ### Three kinds of watchers
 

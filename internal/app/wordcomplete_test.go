@@ -159,3 +159,37 @@ func TestWordCompletionBounded(t *testing.T) {
 		t.Errorf("zz：%q", got[:min(len(got), 3)])
 	}
 }
+
+// 在大文件里敲字（每个键都要一次补全）：光标附近的词按远近一个个拿，够了就停，不为窗口里所有不同的词（这里三万多个）
+// 建表、按距离排一遍（以前每个键十几毫秒、几 MB）。顺序照旧：离光标近的在前，同一个词按它最近的那处算。
+func TestWordCompletionNearBounded(t *testing.T) {
+	root, ws := testutil.TempRepo(t)
+	var big strings.Builder
+	big.WriteString("package main\n\nvar _ = `\n")
+	for i := range 40000 {
+		fmt.Fprintf(&big, "w%05d ", i)
+	}
+	big.WriteString("\n`\n")
+	os.WriteFile(filepath.Join(root, "big.go"), []byte(big.String()), 0o644)
+	a, wait := newTestApp(t, ws)
+	t.Cleanup(a.Close)
+	d := a.Ed().OpenFile(a.Ws.Current(), "big.go", true)
+	wait("读好 big.go", func() bool { return d.Buf != nil && !d.Loading })
+	// 在 w20000 后面敲一个 w
+	at := strings.Index(d.Buf.String(), "w20000 ") + len("w20000 ")
+	d.Buf.Edit(text.Edit{Start: at, End: at, Text: "w "})
+	d.Select(at+1, at+1)
+	req := text.CompletionRequest{Offset: at + 1, Prefix: "w", Version: d.Buf.Version()}
+
+	var m0, m1 runtime.MemStats
+	runtime.GC()
+	runtime.ReadMemStats(&m0)
+	items := a.LSP().wordItems(d, req)
+	runtime.ReadMemStats(&m1)
+	if got := m1.TotalAlloc - m0.TotalAlloc; got > 3<<20 {
+		t.Errorf("敲一个字的补全分配了 %d 字节", got)
+	}
+	if got := labels(items); len(got) != wordMaxItems || !slices.Equal(got[:4], []string{"w20001", "w20000", "w20002", "w19999"}) {
+		t.Errorf("由近到远：%q…（%d 个）", got[:min(len(got), 4)], len(got))
+	}
+}

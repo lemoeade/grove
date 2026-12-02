@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -252,6 +253,30 @@ func TestLSPCustomInvalid(t *testing.T) {
 	stateAfter, _ := os.ReadFile(filepath.Join(stateDir, workspace.StateFile))
 	if string(stateAfter) != string(stateBefore) {
 		t.Fatal("拒掉的写进了 state.json")
+	}
+}
+
+// 语言服务器的设置满了（MaxLangServers 项）也能给自定义服务器改名：旧名字那项拿掉、新名字那项加上，个数不变。
+// 加新的照样拒掉。
+func TestLSPCustomRenameAtCap(t *testing.T) {
+	_, _, _, ws := testutil.ThreeRepos(t)
+	useFakeLSP(t, lsptest.Config{}, false)
+	a, _ := newTestAppIn(t, ws, t.TempDir())
+	t.Cleanup(func() { a.Close(); a.LSP().lspHub().stopAll(time.Second) })
+	m := map[string]workspace.LangServer{}
+	for i := range workspace.MaxLangServers {
+		m["s"+strconv.Itoa(i)] = workspace.LangServer{Cmd: "x", Exts: []string{".q" + strconv.Itoa(i)}}
+	}
+	a.W.Shared.Settings.LangServers = m
+	if err := a.LSP().LSPAddCustom(langserver.Custom{Name: "new", Command: "x", Exts: []string{".new"}}, false); !errors.Is(err, ErrLSPTooMany) {
+		t.Errorf("满了还加：%v", err)
+	}
+	if err := a.LSP().LSPEditCustom("s0", langserver.Custom{Name: "renamed", Command: "x", Exts: []string{".q0"}}); err != nil {
+		t.Fatalf("满了时改名：%v", err)
+	}
+	got := a.W.Shared.Settings.LangServers
+	if _, old := got["s0"]; old || len(got) != workspace.MaxLangServers || got["renamed"].Cmd != "x" {
+		t.Errorf("改名之后：%d 项，s0 还在 %v", len(got), old)
 	}
 }
 

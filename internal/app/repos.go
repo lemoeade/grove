@@ -419,6 +419,7 @@ func (rm ReposMod) ops() reposOpsDeps { return rm.a.Ops() }
 // reposProbDeps 是仓库模块用的问题模块（子包 problems）方法。
 type reposProbDeps interface {
 	DropProblems(root string)
+	FilesChanged(r *Repo, dirs []string, full bool)
 	LintSaved(d *docs.Doc)
 }
 

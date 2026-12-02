@@ -16,7 +16,13 @@ const lspMaxPerSrv = 10000 // 一个服务器的问题最多留这么多（一�
 
 // LSPReplace 换掉服务器 server 在文件 abs（仓库 root 里的 rel）报的问题；回 false 是本来就没有、现在也没有。
 func (m Mod) LSPReplace(server, abs, root, rel string, ps []Problem) bool {
-	changed, evicted := m.h.ProblemState().replaceFile(lintSet{root, "lsp:" + server}, rel, ps, lspMaxPerSrv)
+	set, p := lintSet{root, "lsp:" + server}, m.h.ProblemState()
+	if p.sameFile(set, rel, ps, lspMaxPerSrv) {
+		// 一样的又报了一遍（gopls、tsc 每次改动后都重报）：列表不用重新去重、排序；编辑器换成这一版的锚点（调用方接着记）
+		p.touchFile(abs)
+		return true
+	}
+	changed, evicted := p.replaceFile(set, rel, ps, lspMaxPerSrv)
 	if !changed {
 		return false
 	}

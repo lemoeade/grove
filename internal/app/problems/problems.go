@@ -3,6 +3,8 @@ package problems
 import (
 	"cmp"
 	"context"
+	"errors"
+	"io/fs"
 	"maps"
 	"math"
 	"os"
@@ -143,7 +145,8 @@ type State struct {
 	sets    map[lintSet][]Problem
 	jobs    map[lintKey]*lintJob
 	warned  map[string]bool                        // 保存时检查失败提示过的语言：成功之前不再提示
-	absVer  map[string]int                         // 每个文件的问题最后一次变时的 Ver：编辑器只在自己那份变了时重设
+	absVer  map[string]int                         // 每个文件的问题（或锚点）最后一次变时的 absGen：编辑器只在自己那份变了时重设
+	absGen  int                                    // absVer 的计数：Ver 只管列表，问题没变、只换了锚点时它不加
 	anchors map[*text.Buffer]map[string]lintAnchor // 每个开着的缓冲区、每个来源交给编辑器的那份
 	list    []Problem                              // 排好的（面板），listVer、listOrd 是排的时候的 Ver 和仓库顺序
 	listVer int
@@ -265,6 +268,39 @@ func (p *State) replaceFile(set lintSet, rel string, ps []Problem, limit int) (c
 		p.sets[set] = all
 	}
 	return true, evicted
+}
+
+// sameFile 是 set 里文件 rel 存着的问题和刚报的 ps（截到 limit 条）一条不差：服务器每次改动后照样重报一遍时多半是这样。
+func (p *State) sameFile(set lintSet, rel string, ps []Problem, limit int) bool {
+	ps = ps[:min(len(ps), limit)]
+	if len(ps) == 0 {
+		return false
+	}
+	i := 0
+	for _, q := range p.sets[set] {
+		if q.Rel != rel {
+			continue
+		}
+		if i == len(ps) {
+			return false
+		}
+		w := ps[i]
+		w.Root, w.Rel = set.root, rel
+		if q != w {
+			return false
+		}
+		i++
+	}
+	return i == len(ps)
+}
+
+// touchFile 让开着文件 abs 的编辑器下一帧重设它的诊断（SyncProblems），不动面板的列表。
+func (p *State) touchFile(abs string) {
+	p.absGen++
+	if p.absVer == nil {
+		p.absVer = map[string]int{}
+	}
+	p.absVer[abs] = p.absGen
 }
 
 // ProblemList 是所有问题，按 仓库（列表里的顺序，仓库外的最后）→ 文件 → 行 → 列 排；errs、warns 是错误、警告数。
@@ -598,11 +634,8 @@ func (m Mod) setProblems(k lintKey, ps []Problem, sn lintSnap) {
 func (m Mod) touchProblems(abs map[string]bool) {
 	p := m.h.ProblemState()
 	p.Ver++
-	if p.absVer == nil {
-		p.absVer = map[string]int{}
-	}
 	for f := range abs {
-		p.absVer[f] = p.Ver
+		p.touchFile(f)
 	}
 	live := map[*text.Buffer]bool{}
 	for _, d := range m.h.AllDocs() {
@@ -690,6 +723,64 @@ func (m Mod) DropProblems(root string) {
 	if len(abs) > 0 {
 		m.touchProblems(abs)
 	}
+}
+
+// FilesChanged 是监听报仓库 r 里 dirs 下面（仓库内路径；full 是整个仓库）的文件变了：检查命令报过问题、文件已经不在了的
+// （删了、改了名、切分支没了）那些行拿掉。文件级的检查（eslint {file}）不会再跑那个文件，不拿就一直留在面板里。
+// 在后台 stat，回主线程拿；语言服务器报的不管（文件没了服务器自己发空诊断）。
+func (m Mod) FilesChanged(r *repo.Repo, dirs []string, full bool) {
+	p := m.h.ProblemState()
+	rels := map[string]bool{}
+	for s, ps := range p.sets {
+		if s.root != r.Root || strings.HasPrefix(s.lang, "lsp:") {
+			continue
+		}
+		for _, q := range ps {
+			if !rels[q.Rel] && (full || slices.ContainsFunc(dirs, func(d string) bool { return files.Under(q.Rel, d) })) {
+				rels[q.Rel] = true
+			}
+		}
+	}
+	if len(rels) == 0 {
+		return
+	}
+	root := r.Root
+	core.Go(m.h.Scope(r), func(context.Context) (map[string]bool, error) {
+		gone := map[string]bool{}
+		for rel := range rels {
+			if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(rel))); errors.Is(err, fs.ErrNotExist) {
+				gone[rel] = true
+			}
+		}
+		return gone, nil
+	}, func(gone map[string]bool, err error) {
+		if err != nil || len(gone) == 0 || m.h.ProblemState() != p {
+			return
+		}
+		abs := map[string]bool{}
+		for s, ps := range p.sets {
+			if s.root != root || strings.HasPrefix(s.lang, "lsp:") {
+				continue
+			}
+			keep := slices.DeleteFunc(slices.Clone(ps), func(q Problem) bool { return gone[q.Rel] })
+			if len(keep) == len(ps) {
+				continue
+			}
+			for _, q := range ps {
+				if gone[q.Rel] {
+					abs[q.Abs()] = true
+				}
+			}
+			if len(keep) > 0 {
+				p.sets[s] = keep
+			} else {
+				delete(p.sets, s)
+			}
+		}
+		if len(abs) > 0 {
+			m.touchProblems(abs)
+		}
+	})
 }
 
 // SyncProblems 把 d 的问题交给编辑器（每帧，在编辑器画之前）：这个文件的问题变了、或换了缓冲区（开晚了、重读了）才重设。

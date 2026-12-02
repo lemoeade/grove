@@ -95,6 +95,9 @@ type Diagnostics struct {
 	Text     Text
 	Encoding Encoding     // Items 里 Character 的数法
 	Items    []Diagnostic // 为空（nil）是清掉这个文件的诊断（服务器停了、崩了时也发）
+	// Root、Shared 是报它的那个进程（同 Status.Root、Status.Shared）：每个根一个进程时 app 按这个根存，进程停了按它清。
+	Root   string
+	Shared bool
 }
 
 // Definition 是跳到定义的结果。
@@ -343,6 +346,7 @@ func within(path, root string) bool {
 }
 
 func (s *Server) emitDiagLocked(ev Diagnostics) {
+	ev.Root, ev.Shared = s.root, s.spec.Folders
 	owners := s.ownersLocked(ev.URI, ev.Path)
 	if len(owners) == 0 {
 		return
