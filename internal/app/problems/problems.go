@@ -143,7 +143,8 @@ type State struct {
 	sets    map[lintSet][]Problem
 	jobs    map[lintKey]*lintJob
 	warned  map[string]bool                        // 保存时检查失败提示过的语言：成功之前不再提示
-	absVer  map[string]int                         // 每个文件的问题最后一次变时的 Ver：编辑器只在自己那份变了时重设
+	absVer  map[string]int                         // 每个文件的问题（或锚点）最后一次变时的 absGen：编辑器只在自己那份变了时重设
+	absGen  int                                    // absVer 的计数：Ver 只管列表，问题没变、只换了锚点时它不加
 	anchors map[*text.Buffer]map[string]lintAnchor // 每个开着的缓冲区、每个来源交给编辑器的那份
 	list    []Problem                              // 排好的（面板），listVer、listOrd 是排的时候的 Ver 和仓库顺序
 	listVer int
@@ -265,6 +266,39 @@ func (p *State) replaceFile(set lintSet, rel string, ps []Problem, limit int) (c
 		p.sets[set] = all
 	}
 	return true, evicted
+}
+
+// sameFile 是 set 里文件 rel 存着的问题和刚报的 ps（截到 limit 条）一条不差：服务器每次改动后照样重报一遍时多半是这样。
+func (p *State) sameFile(set lintSet, rel string, ps []Problem, limit int) bool {
+	ps = ps[:min(len(ps), limit)]
+	if len(ps) == 0 {
+		return false
+	}
+	i := 0
+	for _, q := range p.sets[set] {
+		if q.Rel != rel {
+			continue
+		}
+		if i == len(ps) {
+			return false
+		}
+		w := ps[i]
+		w.Root, w.Rel = set.root, rel
+		if q != w {
+			return false
+		}
+		i++
+	}
+	return i == len(ps)
+}
+
+// touchFile 让开着文件 abs 的编辑器下一帧重设它的诊断（SyncProblems），不动面板的列表。
+func (p *State) touchFile(abs string) {
+	p.absGen++
+	if p.absVer == nil {
+		p.absVer = map[string]int{}
+	}
+	p.absVer[abs] = p.absGen
 }
 
 // ProblemList 是所有问题，按 仓库（列表里的顺序，仓库外的最后）→ 文件 → 行 → 列 排；errs、warns 是错误、警告数。
@@ -598,11 +632,8 @@ func (m Mod) setProblems(k lintKey, ps []Problem, sn lintSnap) {
 func (m Mod) touchProblems(abs map[string]bool) {
 	p := m.h.ProblemState()
 	p.Ver++
-	if p.absVer == nil {
-		p.absVer = map[string]int{}
-	}
 	for f := range abs {
-		p.absVer[f] = p.Ver
+		p.touchFile(f)
 	}
 	live := map[*text.Buffer]bool{}
 	for _, d := range m.h.AllDocs() {

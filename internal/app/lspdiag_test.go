@@ -3,6 +3,7 @@ package app
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/lemoeade/grove/internal/app/problems"
@@ -118,5 +119,44 @@ func TestLSPCompletionNonTypingClosesList(t *testing.T) {
 	a.LSP().LSPTick(d)
 	if PopupsOf(d).Compl == nil {
 		t.Error("没有服务器的项的列表不该关")
+	}
+}
+
+// 服务器每次改动后都把诊断重报一遍（gopls、tsc），多数时候和上次一样：面板的列表不重排（千级问题时每次按键都重新去重、
+// 排序整个列表）。编辑器里那个文件照样按这一版的位置画：锚点换成新的一版。
+func TestLSPSameDiagnosticsKeepList(t *testing.T) {
+	src := "package main\n\nvar x = 1 // BAD\n"
+	a, wait, d, _ := featApp(t, lsptest.Config{}, src)
+	wait("服务器报的问题", func() bool { return len(lspProbs(a)) == 1 })
+	at := strings.Index(src, "BAD")
+	publish := func() {
+		t.Helper()
+		ev := lsp.Diagnostics{Server: langserver.Gopls, Path: d.Abs, Shared: true, Holder: d.Buf, Text: d.Buf.Snapshot(),
+			Encoding: lsp.UTF8, Items: []lsp.Diagnostic{{Severity: 1, Message: "bad word",
+				Range: lsp.Range{Start: lsp.Position{Line: 2, Character: at - 14}, End: lsp.Position{Line: 2, Character: at - 11}}}}}
+		ps := problems.FromLSP(ev)
+		a.LSP().lspDiagnostics(ev, ps, problems.LSPDiagnostics(ev, ps))
+		a.Probs().SyncProblems(d)
+	}
+	publish()
+	list, _, _ := a.Probs().ProblemList()
+	ver := a.Ws.Probs.Ver
+	if len(list) != 1 || list[0].Msg != "bad word" {
+		t.Fatalf("问题：%+v", list)
+	}
+
+	// 一字不差地又报了一遍：列表还是那一份
+	publish()
+	if again, _, _ := a.Probs().ProblemList(); a.Ws.Probs.Ver != ver || &again[0] != &list[0] {
+		t.Errorf("一样的诊断又报一遍，面板的列表重排了（Ver %d → %d）", ver, a.Ws.Probs.Ver)
+	}
+
+	// 在 BAD 前面插一个字：上一版的锚点跟着挪是 QBAD 或 BAD；服务器按这一版报的还是同样的行列（第 14–17 列，QBA），
+	// 编辑器要画在这一版的那几列上
+	d.Buf.Edit(text.Edit{Start: at, End: at, Text: "Q"})
+	a.Probs().SyncProblems(d)
+	publish()
+	if ds := d.Diagnostics(); len(ds) != 1 || ds[0].Start != at || ds[0].End != at+3 {
+		t.Errorf("编辑器里的诊断该按这一版的位置画：%+v（要 %d–%d）", ds, at, at+3)
 	}
 }

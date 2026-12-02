@@ -458,7 +458,9 @@ server name, which the panel draws at the end of the row (`ui/problems.go`).
 - Positions are converted with the text the server diagnosed, in the background (`problems.LSPDiagnostics`, on the
   snapshot carried by the publish), so the main thread only stores the rows. For an open buffer, `LSPAnchor` records them
   as that server's anchor at that version and `SyncProblems` carries them along later edits (`docs.MoveDiagnostics`);
-  files the server read from disk use line numbers as given.
+  files the server read from disk use line numbers as given. A publish identical to the rows already stored for that file
+  (servers republish after every change) doesn't bump the panel's version, so the list isn't deduplicated and sorted
+  again; only that file's editor is told to take the new anchor (`sameFile`, `touchFile`).
 - **Anchors per source.** Each open buffer keeps one anchor per problem source (a check command's language, each
   `lsp:<server>`): the problems, the text version they were placed on and their ranges. A publish replaces only its own
   server's anchor, and `SyncProblems` moves each anchor from its own version to the current text, so a linter's
