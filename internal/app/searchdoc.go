@@ -185,14 +185,16 @@ func (sm SearchMod) fillSearchDoc(d *docs.Doc) {
 	})
 }
 
-// diskLines 照搜索读文件的规矩（大小上限按 q）读一个文件、切成行（不带换行，末尾的换行后面不算一行）：读不了、二进制的为 nil。
+// diskLines 照搜索读文件的规矩（大小上限按 q）读一个文件、切成行（不带换行和开头的 BOM，末尾的换行后面不算一行）：
+// 读不了、二进制的为 nil。
 func diskLines(q search.Query) func(root, rel string) []string {
 	return func(root, rel string) []string {
 		data, ok := search.ReadText(filepath.Join(root, filepath.FromSlash(rel)), q.MaxSize())
 		if !ok {
 			return nil
 		}
-		ls := strings.Split(string(data), "\n")
+		// 开头的 UTF-8 BOM 不算第一行的字：搜索的列不算它（search 的 bomLen），这里也去掉，第一行的高亮才对得上
+		ls := strings.Split(strings.TrimPrefix(string(data), "\ufeff"), "\n")
 		if len(ls) > 1 && ls[len(ls)-1] == "" { // 末尾的换行后面不算一行
 			ls = ls[:len(ls)-1]
 		}
