@@ -678,6 +678,72 @@ func TestDetachClosesDocs(t *testing.T) {
 	}
 }
 
+// 每个根一个进程的服务器：仓库移出工作区（DropRoot）、窗口关了（Detach）之后没人要了，进程停掉、从表里去掉，
+// Status 里不再留着那个根的一行；别的窗口还要的留着；再 Ensure 是新的一个、照常起。所有根共用的那个一直留着。
+func TestDropRootForgetsPerRoot(t *testing.T) {
+	e := setup(t, lsptest.Config{})
+	r1, r2, _ := roots(t)
+	spec, shared := lsptest.Spec(fakeName, false), lsptest.Spec(fakeName+"-2", true)
+	s1, s2 := e.m.Ensure("w", spec, r1), e.m.Ensure("w", spec, r2)
+	if again := e.m.Ensure("w2", spec, r2); again != s2 {
+		t.Fatal("两个窗口的同一个根该是同一个 Server")
+	}
+	sh := e.m.Ensure("w", shared, r1)
+	s1.Open(doc("w", "h", filepath.Join(r1, "a.go"), r1, 1, "x"))
+	for _, s := range []*lsp.Server{s1, s2, sh} {
+		e.state(s, lsp.Ready)
+	}
+	rootsOf := func() []string {
+		var out []string
+		for _, st := range e.m.Status() {
+			if !st.Shared {
+				out = append(out, st.Root)
+			}
+		}
+		return out
+	}
+	pid1 := s1.Status().Pid
+	fake1 := e.sp.Named(fakeName)[0]
+	if fake1.Pid() != pid1 {
+		fake1 = e.sp.Named(fakeName)[1]
+	}
+
+	e.m.DropRoot("w", r1)
+	if got := rootsOf(); !slices.Equal(got, []string{r2}) || e.m.Server(spec, r1) != nil {
+		t.Fatalf("r1 移走之后还在表里：%v", got)
+	}
+	waitFor(t, "r1 的进程退出", 3*time.Second, func() bool { ex, _ := fake1.Exited(); return ex })
+
+	e.m.DropRoot("w", r2) // w2 还要 r2
+	if got := rootsOf(); !slices.Equal(got, []string{r2}) || s2.State() != lsp.Ready {
+		t.Fatalf("别的窗口还要的根被去掉了：%v %v", got, s2.State())
+	}
+	e.m.Detach("w2")
+	if got := rootsOf(); len(got) != 0 {
+		t.Fatalf("窗口关了之后还在表里：%v", got)
+	}
+	if st := e.m.Status(); len(st) != 1 || !st[0].Shared {
+		t.Fatalf("共用的那个该留着：%+v", st)
+	}
+
+	// 仓库又加回来：新的一个 Server，照常起
+	n := len(e.sp.Servers())
+	back := e.m.Ensure("w", spec, r1)
+	if back == s1 {
+		t.Fatal("去掉的 Server 又被拿出来用")
+	}
+	e.state(back, lsp.Ready)
+	if len(e.sp.Servers()) != n+1 || !slices.Equal(rootsOf(), []string{r1}) {
+		t.Fatalf("加回来：起了 %d 个，表里 %v", len(e.sp.Servers())-n, rootsOf())
+	}
+	// 去掉的那个不会再起来
+	s1.Open(doc("w", "h", filepath.Join(r1, "a.go"), r1, 2, "y"))
+	time.Sleep(30 * time.Millisecond)
+	if s1.State() != lsp.Stopped || len(e.sp.Servers()) != n+1 {
+		t.Fatalf("去掉的 Server 又起来了：%v", s1.State())
+	}
+}
+
 // ---- 空闲、崩溃、停止 ----
 
 func TestIdleShutdown(t *testing.T) {
@@ -973,6 +1039,29 @@ func TestBadFrameRestarts(t *testing.T) {
 	waitFor(t, "Failed", 3*time.Second, func() bool { return s.State() == lsp.Failed })
 	st := s.Status()
 	if !errors.Is(st.Err, lsp.ErrCrashed) || !strings.Contains(st.Err.Error(), "坏帧") || st.Crashes != 1 {
+		t.Fatalf("Status %+v", st)
+	}
+	if ex, _ := e.nth(1).Exited(); !ex {
+		t.Fatal("进程没被杀")
+	}
+	clock.Advance(time.Second)
+	e.nth(2)
+	e.state(s, lsp.Ready)
+}
+
+// 就绪后服务器把协议的管道关了、进程还活着（不是坏帧）：不能一直显示就绪、请求全都失败；等一小会儿它还不退就杀掉，
+// 按崩溃处理（原因是连接关了），退避后重启回到就绪。
+func TestClosedStreamsRestarts(t *testing.T) {
+	clock := lsptest.NewClock()
+	e := setup(t, lsptest.Config{}, withClock(clock))
+	r1, _, _ := roots(t)
+	s := e.m.Ensure("w", lsptest.Spec(fakeName, true), r1)
+	s.Open(doc("w", "h", filepath.Join(r1, "a.go"), r1, 1, "x"))
+	e.state(s, lsp.Ready)
+	e.nth(1).Hangup()
+	waitFor(t, "Failed", 5*time.Second, func() bool { return s.State() == lsp.Failed })
+	st := s.Status()
+	if !errors.Is(st.Err, lsp.ErrCrashed) || !strings.Contains(st.Err.Error(), lsp.ErrClosed.Error()) || st.Crashes != 1 {
 		t.Fatalf("Status %+v", st)
 	}
 	if ex, _ := e.nth(1).Exited(); !ex {

@@ -294,6 +294,16 @@ func (s *Server) Raw(b string) {
 // Crash 让它立刻以退出码 2 退出（模拟崩溃）。
 func (s *Server) Crash() { s.exitFn(2) }
 
+// Hangup 关掉它这头的 stdin 和 stdout，进程不退（模拟服务器或包着它的脚本把协议的管道关了、自己还活着）；还没连上时什么都不做。
+func (s *Server) Hangup() {
+	s.mu.Lock()
+	c := s.conn
+	s.mu.Unlock()
+	if c != nil {
+		c.Close()
+	}
+}
+
 func (s *Server) record(method string) {
 	s.mu.Lock()
 	s.methods = append(s.methods, method)

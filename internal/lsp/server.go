@@ -138,6 +138,7 @@ type Server struct {
 	debounce Timer
 	events   []func()
 	draining bool
+	gone     bool // Manager.forget 把它从表里去掉了（Stopped）：Ensure 看到就另建一个
 
 	feats     atomic.Pointer[Features] // 就绪时的能力，Features() 不拿锁读
 	progText  string                   // Status.Progress
@@ -169,7 +170,7 @@ type session struct {
 	token     *editToken  // ExecuteCommand 开的一次性令牌：有效期内的一次 workspace/applyEdit 交给 app
 	errw      *headWriter // 这次进程的 stderr（进环形缓冲，另外留开头一段）
 	rec       *pidRecord  // Options.PidDir 下的记录（没记时为 nil）
-	broken    error       // 连接因为坏帧断了（见 FrameError）：watch 拿它当崩溃原因
+	broken    error       // 连接断了而进程还活着（坏帧，见 FrameError；或它关了管道）：watch 拿它当崩溃原因
 	teardown  sync.Once
 }
 
@@ -671,17 +672,31 @@ func (s *Server) watch(ss *session) {
 	close(ss.exited)
 }
 
-// watchConn 等连接断开：因为坏帧断的（进程还活着、状态还是就绪）就杀掉进程，watch 再按崩溃处理（退避重启、状态带上原因）。
+// connGrace 是连接断了（不是坏帧）之后等进程自己退出多久：崩溃时管道先断、退出码随后才到，等到了状态里带的是退出码。
+const connGrace = time.Second
+
+// watchConn 等连接断开：进程还活着、状态还是就绪的，就杀掉进程，watch 再按崩溃处理（退避重启、状态带上原因）。
+// 坏帧断的马上杀；读到 EOF、写不进去的多半是进程退了（watch 自己会处理），等 connGrace 还没退才算
+// （服务器或包着它的脚本关了 stdin / stdout、自己还活着：不杀的话一直显示就绪，请求全是 ErrClosed）。
 func (s *Server) watchConn(ss *session) {
 	<-ss.conn.Done()
+	cause := ss.conn.Err()
 	var fe *FrameError
-	if !errors.As(ss.conn.Err(), &fe) {
-		return
+	if errors.As(cause, &fe) {
+		cause = fe
+	} else {
+		t := time.NewTimer(connGrace)
+		select {
+		case <-ss.exited:
+			t.Stop()
+			return
+		case <-t.C:
+		}
 	}
 	s.mu.Lock()
 	mine := s.sess == ss && !ss.stopping
 	if mine {
-		ss.broken = fe
+		ss.broken = cause
 	}
 	s.mu.Unlock()
 	if mine {
@@ -1006,21 +1021,25 @@ func (s *Server) closeLocked(ds *docState, holder any) {
 }
 
 // dropLocked 关掉 owner 的文档、去掉它的 folder；root 不为空时只管这个根下的，all 为 true 时管全部。
-func (s *Server) dropLocked(owner any, root string, all bool) {
+// 返回有没有拿掉东西（owner 在这个 Server 上登记过）。
+func (s *Server) dropLocked(owner any, root string, all bool) (dropped bool) {
 	for _, ds := range s.docs {
 		for holder, h := range ds.holders {
 			if h.owner == owner && (all || h.root == root) {
 				s.closeLocked(ds, holder)
+				dropped = true
 			}
 		}
 	}
 	for ref := range s.folders {
 		if ref.owner == owner && (all || ref.root == root) {
 			delete(s.folders, ref)
+			dropped = true
 		}
 	}
 	s.syncFoldersLocked()
 	s.armIdleLocked()
+	return dropped
 }
 
 func (s *Server) scheduleSyncLocked() {

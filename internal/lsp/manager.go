@@ -226,10 +226,31 @@ func (m *Manager) Ensure(owner any, spec Spec, root string) *Server {
 	}
 	m.mu.Unlock()
 	s.mu.Lock()
+	if s.gone { // 拿到手之后被 forget 去掉了：表里已经没有它，重新建一个
+		s.mu.Unlock()
+		return m.Ensure(owner, spec, root)
+	}
 	s.addFolderLocked(owner, root)
 	s.wakeLocked()
 	s.mu.Unlock()
 	return s
+}
+
+// forget 把每个根一个进程的 Server 在没人要了（没有登记的文档和 folder）时停掉、从表里去掉：它的根移出了工作区、
+// 窗口关了，Status 里不该还留着那个根的一行，表也不该每开过一个仓库就多一项。之后 Ensure 那个根是新的一个 Server。
+// 所有根共用的（Spec.Folders）一个 Spec 只有一项，留着（空闲到点自己停）。
+func (m *Manager) forget(s *Server) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.spec.Folders || s.wantedLocked() || m.servers[s.key] != s {
+		return
+	}
+	delete(m.servers, s.key)
+	s.gone = true
+	s.logf("%s 没有窗口要了，停止", s.root)
+	s.stopLocked(m.o.StopTimeout, Stopped, nil)
 }
 
 // SetSpecs 换掉 Manager 认的服务器集合：app 在启动和设置变了时传开着的内置服务器（命令已经换成用户填的）
@@ -271,24 +292,31 @@ func (m *Manager) SpecForPath(path string) (Spec, bool) {
 func specEqual(a, b Spec) bool { return reflect.DeepEqual(a, b) }
 
 // Detach 退订 owner：关掉它登记的所有文档（最后一个持有者走了就发 didClose），去掉只有它要的 folder。
-// 窗口关闭、切换工作区时调。
+// 窗口关闭、切换工作区时调。每个根一个进程的 Server 就此没人要了的停掉、从表里去掉（forget）。
 func (m *Manager) Detach(owner any) {
 	m.mu.Lock()
 	delete(m.subs, owner)
 	m.mu.Unlock()
 	for _, s := range m.list() {
 		s.mu.Lock()
-		s.dropLocked(owner, "", true)
+		dropped := s.dropLocked(owner, "", true)
 		s.mu.Unlock()
+		if dropped {
+			m.forget(s)
+		}
 	}
 }
 
 // DropRoot 关掉 owner 在 root 下登记的文档、去掉 owner 的这个 folder（仓库从工作区移除时调）。
+// 每个根一个进程的 Server 就此没人要了的停掉、从表里去掉（forget）。
 func (m *Manager) DropRoot(owner any, root string) {
 	for _, s := range m.list() {
 		s.mu.Lock()
-		s.dropLocked(owner, root, false)
+		dropped := s.dropLocked(owner, root, false)
 		s.mu.Unlock()
+		if dropped {
+			m.forget(s)
+		}
 	}
 }
 

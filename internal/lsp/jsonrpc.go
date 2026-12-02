@@ -102,7 +102,8 @@ func (f *frameReader) read() ([]byte, error) {
 			case err != nil || n < 0:
 				bad = "Content-Length 不是长度：" + v
 			default:
-				length = n
+				// 前面那行"长度不对"的多半是头前面的日志行碰巧带了 content-length:，真的头来了就不算数
+				length, bad = n, ""
 			}
 			inHeader = true
 			continue

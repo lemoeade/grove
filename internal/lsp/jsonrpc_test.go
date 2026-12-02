@@ -63,6 +63,10 @@ func TestFraming(t *testing.T) {
 		{"缺 Content-Length", strings.NewReader("Content-Type: x\r\n\r\n" + frame(b)), 0, []string{b}, 1},
 		{"消息体超过上限", strings.NewReader(frame(strings.Repeat("x", 100)) + frame(b)), 64, []string{b}, 1},
 		{"很长的杂行", strings.NewReader(strings.Repeat("z", 200<<10) + "\n" + frame(a)), 0, []string{a}, 0},
+		// 头前面的日志行里提到 content-length:（不是长度）：后面真的头一来就不算数了，这一帧照收
+		{"日志行里带 content-length", strings.NewReader("[warn] bad Content-Length: unknown\r\n" + frame(a) + frame(b)), 0, []string{a, b}, 0},
+		{"日志行里带 content-length，只有 \\n", strings.NewReader("proxy: content-length: n/a\n" + frame(a)), 0, []string{a}, 0},
+		{"真的长度后面又来一个坏的", strings.NewReader("Content-Length: 7\r\nContent-Length: abc\r\n\r\n" + frame(b)), 0, []string{b}, 1},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

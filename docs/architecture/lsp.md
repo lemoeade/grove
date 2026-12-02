@@ -55,6 +55,9 @@ restarted: files under the new root simply go to the same process (tsserver find
 `tsconfig.json` anyway). `clangd` and every custom server don't:
 they get one process per root, started only in roots where a matching file is actually open (clangd doesn't announce
 workspace folders, and a custom server isn't assumed to support them). The settings page lists one line per process.
+When no window wants a per-root server any more (its repository was removed from every window that had it, or those
+windows closed: `DropRoot` / `Detach` leave it with no documents and no folders), the Manager stops it and drops it from
+its table, so the settings page loses that line; opening a file under that root again creates a new `Server`.
 This follows the first principle in AGENTS.md: every repository is served at once and there is no "current repository" for
 language servers. Worktrees are separate roots, so a server loads each open worktree separately and memory grows with the
 number of open worktrees; the settings page says so.
@@ -110,7 +113,12 @@ When only additional servers are attached (ty off, ruff on), primary-only featur
 - **Bad frames.** A header with a bad or missing `Content-Length`, a body shorter than its length, a message over the 16 MB
   cap or a body that isn't JSON is a `FrameError`: the stream can't be resynchronized, so `Conn` closes with it,
   `watchConn` kills the process and it counts as a crash (backoff restart, the error shown with the status). Lines before
-  a header (a shell profile printing to stdout, a server's log line) aren't frames and are still skipped.
+  a header (a shell profile printing to stdout, a server's log line) aren't frames and are still skipped, even when such a
+  line happens to contain `Content-Length:`: a valid `Content-Length` that follows replaces the bad one.
+- **Closed streams.** A connection that ends without a bad frame (EOF on stdout, a write to a closed stdin) usually means
+  the process is exiting, and `watch` handles that. If the process is still running a second later (it or a wrapper
+  closed the protocol pipes), `watchConn` kills it and it counts as a crash too, with the closed connection as the
+  reason, instead of staying "Running" while every request fails.
 - **Stopping.** `shutdown` → `exit` → `SIGKILL` of the whole process group within `StopTimeout` (1 s), so child processes
   such as `tsserver` go too. Stop (status bar menu, settings page, Command Palette "Stop All Language Servers") keeps a server
   stopped until Restart. On quit, `Windows` calls `StopAll` once.
