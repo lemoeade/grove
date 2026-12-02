@@ -311,3 +311,76 @@ func TestReadOnly(t *testing.T) {
 		t.Errorf("只读时光标挪不动：%q", got)
 	}
 }
+
+// 按了和弦的第一个键（⌘K）以后点了一下、打了字（输入法）、焦点走了：不再等第二个键，下一个 ⌘L 是它自己（选中一行），
+// 不当成 ⌘K ⌘L（折叠）。
+func TestChordCancelled(t *testing.T) {
+	buf := text.NewBuffer(strings.Join(goSrc, "\n"))
+	d := NewEditor()
+	d.SetBuffer(buf, editor.LanguageFor("main.go"))
+	s := Style{Code: DefaultTheme(wui.LightTheme()), Font: wui.Font{Family: "monospace", Size: 13}, Buf: buf}
+	const w, h = 600, 400
+	other := false // 焦点给编辑器上面的另一样
+	tt := wui.NewTester(func(c *wui.Context) {
+		wui.Column(c).Width(w).Height(h).Children(func() {
+			if el := wui.Box(c.Key("other")).Height(10).Focusable(); other {
+				el.Focus(wui.FocusOptions{})
+				other = false
+			}
+			View(c, "ed", d, s)
+		})
+	}, w, h)
+	tt.Frame()
+	const line = 7 // func main() {：⌘K ⌘L 会把它折起来
+	key := func(k wui.Key) { d.input(wui.InputEvent{Kind: wui.InputKeyDown, Key: k, Mods: wui.Super}, &s) }
+	selected := func(what string) {
+		t.Helper()
+		if d.fold.has(line) {
+			t.Fatalf("%s以后 ⌘L 当成了 ⌘K ⌘L：折起来了", what)
+		}
+		if d.sel.a != (pos{line, 0}) || d.sel.b != (pos{line + 1, 0}) {
+			t.Fatalf("%s以后 ⌘L 该选中第 %d 行：%+v", what, line, d.sel)
+		}
+	}
+	x := d.LineX(1) - d.box.X + 20
+	y := d.RowTop(line) - d.ScrollY + d.lh/2
+	d.PlaceCaret(0, 0)
+	key(wui.KeyK)
+	if !d.keys.on {
+		t.Fatal("⌘K 没等第二个键")
+	}
+	d.input(wui.InputEvent{Kind: wui.InputPointerDown, X: x, Y: y, Clicks: 1}, &s)
+	d.input(wui.InputEvent{Kind: wui.InputPointerUp, X: x, Y: y}, &s)
+	key(wui.KeyL)
+	selected("点了一下")
+
+	d.PlaceCaret(line, 0)
+	key(wui.KeyK)
+	d.input(wui.InputEvent{Kind: wui.InputCompose, Text: "a"}, &s)
+	d.input(wui.InputEvent{Kind: wui.InputCompose}, &s)
+	key(wui.KeyL)
+	selected("输入法拼了字")
+
+	d.PlaceCaret(line, 0)
+	d.focus = true
+	tt.Frame()
+	if !d.Focused() {
+		t.Fatal("编辑器没拿到焦点")
+	}
+	key(wui.KeyK)
+	other = true
+	tt.Frame()
+	if d.Focused() {
+		t.Fatal("焦点没走")
+	}
+	key(wui.KeyL)
+	selected("焦点不在编辑器上")
+
+	// 中间什么都没有：照旧是和弦
+	d.PlaceCaret(line, 0)
+	key(wui.KeyK)
+	key(wui.KeyL)
+	if !d.fold.has(line) {
+		t.Error("⌘K ⌘L 没折起来")
+	}
+}

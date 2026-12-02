@@ -389,8 +389,15 @@ func (fo *folder) inGutter(x float32, g geom) bool {
 // paintMark 画第 line 行行号右边的折叠箭头：折着的一直画（›），能折的指针在行号那块上时才画（⌄），像 VS Code。
 func (fo *folder) paintMark(p *wui.Painter, x0, y float32, line int, g geom, s *Style) {
 	folded := fo.has(line)
-	if !folded && !(fo.hover && fo.can(line)) {
-		return
+	if !folded {
+		if !fo.hover {
+			return
+		}
+		// can 要这一行的分词状态（行尾的括号是不是在注释、字符串里）：画的时候只用这一帧的预算算，没算到的先不画箭头
+		// （下一帧接着算）——不然刚跳到大文件末尾时指针一进行号那块，这一帧就同步从头分到这里，卡住几百毫秒。
+		if _, _, ok := fo.d.stateNow(1, line); !ok || !fo.can(line) {
+			return
+		}
 	}
 	c := s.Code.LineNumber
 	cx, cy := x0+g.numR+4+foldGutterW/2, y+g.lh/2

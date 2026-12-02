@@ -817,7 +817,9 @@ func View(c *wui.Context, key any, d *Diff, s Style) wui.Element {
 		d.focus = false
 		el.Focus(wui.FocusOptions{PreventScroll: true})
 	}
-	d.focused = el.Focused()
+	if d.focused = el.Focused(); !d.focused {
+		d.keys.cancel() // 按了和弦的第一个键以后焦点走了：回来时不再等第二个键
+	}
 	if _, ok := d.caret(&s); ok { // 就地编辑、有光标：收字和输入法（候选框在光标处）
 		el.TextCaret(d.caretBox)
 	}
@@ -920,22 +922,30 @@ func (d *Diff) input(ev wui.InputEvent, s *Style) bool {
 	case wui.InputPointerDown, wui.InputScroll:
 		d.keyed = false
 	}
+	if ev.Kind == wui.InputPointerDown || ev.Kind == wui.InputText || ev.Kind == wui.InputCompose {
+		d.keys.cancel() // 按了和弦的第一个键以后点了一下、打了字（输入法）：不等第二个键了。滚轮不算（惯性滚动还在来）
+	}
 	g := d.geomNow(s)
 	inBar := ev.X >= g.ruler.X && g.content+d.tail(g) > g.h
 	if took, handled := d.split.input(ev, g, inBar); handled {
 		return took
 	}
 	// 查找条、改动上那排按钮压在小地图上面（都靠右）：先看它们，不然点 × / ↑ / ↓ 被小地图当成按在滑块外，滚走了、按钮没点到。
-	// 正拖着小地图的滑块路过它们时照旧归小地图。
-	if ev.Kind != wui.InputScroll && !d.vp.drag && !d.mm.drag && (d.barBox.W > 0 && d.barBox.Contains(ev.X, ev.Y) ||
+	// 正拖着小地图的滑块路过它们时照旧归小地图；正按着拖选字、选行（pulling）路过它们、路过小地图时照旧归选择——
+	// 不然选到那里就不跟着指针了，在它们上面松开还收不到（selecting 一直留着，松开以后指针一动还在选）。
+	// 按下不算：按在它们上面的总归它们。
+	pulling := (d.selecting || d.picking) && ev.Kind != wui.InputPointerDown
+	if ev.Kind != wui.InputScroll && !d.vp.drag && !d.mm.drag && !pulling && (d.barBox.W > 0 && d.barBox.Contains(ev.X, ev.Y) ||
 		d.search.box.W > 0 && d.search.box.Contains(ev.X, ev.Y)) {
 		d.mm.on = false
 		return false // 在改动上那排按钮上：归按钮，指针下的那处改动不变
 	}
-	if took, handled := d.mm.input(ev, g); handled {
-		return took
+	if !pulling {
+		if took, handled := d.mm.input(ev, g); handled {
+			return took
+		}
 	}
-	if !d.vp.drag && !d.selecting && !d.picking {
+	if !d.vp.drag && !pulling {
 		if took, handled := d.sticky.input(ev, g); handled {
 			return took
 		} else if took {
@@ -1334,6 +1344,7 @@ func (d *Diff) paint(p *wui.Painter, r wui.Rect, g geom, s *Style) {
 	}
 	d.guide.prep(s)
 	d.sticky.prep(g, s)
+	clear(d.fold.ellipses) // “⋯”在哪只算这一帧画出来的：滚走的、展开了的不留（留着的话点原来那块上的字会展开远处的折叠）
 	d.lsel = lineSel{}
 	if s.canPick() {
 		side, a, b, ok := s.Lines()

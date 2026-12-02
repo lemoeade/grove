@@ -476,3 +476,150 @@ func TestEditorFoldExtraCarets(t *testing.T) {
 		}
 	}
 }
+
+// blocks 是 n 个函数，每个 body 行：func fK() { / body 行 / }。
+func blocks(n, body int) []string {
+	var lines []string
+	for k := range n {
+		lines = append(lines, "func f"+strconv.Itoa(k)+"() {")
+		for range body {
+			lines = append(lines, "\tx := 1")
+		}
+		lines = append(lines, "}")
+	}
+	return lines
+}
+
+// 折起来的“⋯”在哪只算这一帧画出来的：滚走了以后，点它原来那块上的字是放光标，不展开（看不见的）那个折叠。
+func TestEditorEllipsisScrolledAway(t *testing.T) {
+	lines := blocks(40, 8) // 每块 10 行
+	d := plainEd(t, lines)
+	s := Style{Code: DefaultTheme(wui.LightTheme()), Font: wui.Font{Family: "monospace", Size: 13}}
+	const w, h = 600, 400
+	tt := wui.NewTester(func(c *wui.Context) {
+		wui.Column(c).Width(w).Height(h).Children(func() { View(c, "ed", d, s) })
+	}, w, h)
+	if !d.fold.fold(0) || !d.fold.fold(100) {
+		t.Fatal("折不起")
+	}
+	tt.Frame()
+	box, ok := d.fold.ellipses[0]
+	if !ok {
+		t.Fatal("第 0 行的“⋯”没画出来")
+	}
+	// 滚到第 100 行那块：第 0 行的“⋯”滚走了，原来那块上现在是别的行的字
+	d.ScrollY = d.RowTop(d.plainRow(95))
+	tt.Frame()
+	if _, ok := d.fold.ellipses[0]; ok {
+		t.Error("滚走了的“⋯”还记着")
+	}
+	x, y := box.X+box.W/2, box.Y+box.H/2
+	i := d.vp.rowAt(y, d.geomNow(&s))
+	if i < 0 || d.row(i).New == 0 {
+		t.Fatalf("那一块上没有别的行：%d", i)
+	}
+	d.input(wui.InputEvent{Kind: wui.InputPointerDown, X: x, Y: y, Clicks: 1}, &s)
+	d.input(wui.InputEvent{Kind: wui.InputPointerUp, X: x, Y: y}, &s)
+	if !d.fold.has(0) || !d.fold.has(100) {
+		t.Fatalf("点了字展开了折叠：%v", d.Folded())
+	}
+	if d.sel.b.line != d.row(i).New {
+		t.Errorf("光标在第 %d 行，应放到点的第 %d 行", d.sel.b.line, d.row(i).New)
+	}
+	// 看得见的那个“⋯”照样点了展开
+	tt.Frame()
+	b, ok := d.fold.ellipses[100]
+	if !ok {
+		t.Fatal("第 100 行的“⋯”没画出来")
+	}
+	d.input(wui.InputEvent{Kind: wui.InputPointerDown, X: b.X + b.W/2, Y: b.Y + b.H/2, Clicks: 1}, &s)
+	if d.fold.has(100) || !d.fold.has(0) {
+		t.Errorf("点了第 100 行的“⋯”：%v", d.Folded())
+	}
+}
+
+// 指针在行号那块上（画能折的箭头）时，画的时候不为了看哪行能折把分词同步算到那里：刚跳到大文件末尾时
+// 和画字一样只花这一帧的预算，没算到的行先不画箭头，下一帧接着算。
+func TestEditorFoldMarkBudget(t *testing.T) {
+	lines := blocks(100000, 8) // 一百万行，行尾都是 {，要分词才知道 { 在不在注释里
+	d := plainEd(t, lines)
+	s := Style{Code: DefaultTheme(wui.LightTheme()), Font: wui.Font{Family: "monospace", Size: 13}}
+	const w, h = 600, 400
+	tt := wui.NewTester(func(c *wui.Context) {
+		wui.Column(c).Width(w).Height(h).Children(func() { View(c, "ed", d, s) })
+	}, w, h)
+	tt.Frame()
+	d.ScrollY = d.RowTop(len(lines) - 20) // 跳到末尾
+	d.fold.hover = true
+	tt.Frame() // Tester 一直画到不再要帧，最多 20 帧：每帧 4 ms 的预算远分不到一百万行
+	if n := len(d.states[1]); n >= len(lines)-20 {
+		t.Errorf("画的时候同步分词分到了第 %d 行（末尾在 %d）", n, len(lines))
+	}
+}
+
+// 拖着选字（或在行号上拖着选行）路过查找条、小地图：选择照样跟着指针，在它们上面松开也算松开；
+// 按在它们上面的还是归它们（TestMinimap）。
+func TestDragSelectOverBars(t *testing.T) {
+	var lines []string
+	for i := range 200 {
+		lines = append(lines, "\tfmt.Println(\"x\", "+strings.Repeat("a", 60+i%20)+")")
+	}
+	d := plainEd(t, lines)
+	s := Style{Code: DefaultTheme(wui.LightTheme()), Font: wui.Font{Family: "monospace", Size: 13}, Minimap: true}
+	const w, h = 800, 600
+	tt := wui.NewTester(func(c *wui.Context) {
+		wui.Column(c).Width(w).Height(h).Children(func() { View(c, "ed", d, s) })
+	}, w, h)
+	tt.Frame()
+	g := d.geomNow(&s)
+	if g.mm.W == 0 {
+		t.Fatal("没有小地图")
+	}
+	d.search.box = wui.Rect{X: w - rulerW - 10 - 300, Y: findTop, W: 300, H: 32}
+	defer func() { d.search.box = wui.Rect{} }()
+	at := func(line int) float32 { return d.RowTop(line) - d.ScrollY + d.lh/2 }
+	x0 := d.LineX(1) - d.box.X + 4
+	d.input(wui.InputEvent{Kind: wui.InputPointerDown, X: x0, Y: at(0), Clicks: 1}, &s)
+	if !d.selecting {
+		t.Fatal("按下没开始选")
+	}
+	bx, by := d.search.box.X+20, d.search.box.Y+d.search.box.H/2 // 查找条上
+	if !d.input(wui.InputEvent{Kind: wui.InputPointerMove, X: bx, Y: by}, &s) {
+		t.Error("拖到查找条上：选择没接")
+	}
+	if want := d.vp.rowAt(by, g); d.sel.b.line != d.row(want).New || d.sel.b.line == 0 {
+		t.Errorf("拖到查找条上选到第 %d 行，应跟到指针下的第 %d 行", d.sel.b.line, d.row(want).New)
+	}
+	mx, my := g.mm.X+10, at(20) // 小地图上
+	d.input(wui.InputEvent{Kind: wui.InputPointerMove, X: mx, Y: my}, &s)
+	if d.sel.b.line != 20 || d.mm.drag {
+		t.Errorf("拖到小地图上：选到第 %d 行（应 20），小地图拖着 %v", d.sel.b.line, d.mm.drag)
+	}
+	d.input(wui.InputEvent{Kind: wui.InputPointerUp, X: bx, Y: by}, &s) // 在查找条上松开
+	if d.selecting {
+		t.Error("在查找条上松开了还在选")
+	}
+	keep := d.sel
+	d.input(wui.InputEvent{Kind: wui.InputPointerMove, X: x0, Y: at(25)}, &s)
+	if d.sel != keep {
+		t.Errorf("松开以后指针一动选择还在变：%+v → %+v", keep, d.sel)
+	}
+
+	// 在行号上拖着选行，路过查找条
+	var picked [2]int
+	s.Lines = func() (int, int, int, bool) { return 1, picked[0], picked[1], true }
+	s.SetLines = func(_, a, b int, _ bool) { picked = [2]int{a, b} }
+	gx := d.LineX(1) - d.box.X - 8
+	d.input(wui.InputEvent{Kind: wui.InputPointerDown, X: gx, Y: at(0), Clicks: 1}, &s)
+	if !d.picking {
+		t.Fatal("在行号上按下没开始选行")
+	}
+	d.input(wui.InputEvent{Kind: wui.InputPointerMove, X: bx, Y: by}, &s)
+	if want := d.row(d.vp.rowAt(by, g)).New; picked != [2]int{0, want} || want == 0 {
+		t.Errorf("选行拖到查找条上：%v，应到第 %d 行", picked, want)
+	}
+	d.input(wui.InputEvent{Kind: wui.InputPointerUp, X: bx, Y: by}, &s)
+	if d.picking {
+		t.Error("在查找条上松开了还在选行")
+	}
+}

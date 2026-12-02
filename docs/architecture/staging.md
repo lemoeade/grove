@@ -365,14 +365,17 @@ over the line; `geom` splits the two sides by it, and the wrap width follows. It
 
 - Indent guides (`ged/guides.go`, `Style.Guides`): `guides.prep` determines each frame how many cells one level is from
   `indentUnit`, and when editing in place finds the caret's block (the innermost guide on the caret line, plus the
-  consecutive lines above and below that are indented deeper); `guides.paint` draws a 1 pt line per level starting at cell
+  consecutive lines above and below that are indented deeper; only as far as the lines that can be painted when the caret
+  is on screen, and remembered until the lines change when it isn't, see editor.md); `guides.paint` draws a 1 pt line per level starting at cell
   0 of each cell's text (`Code.IndentGuide`; `ActiveIndentGuide` for that block). Blank lines look at the nearest non-blank
   lines within `guideScan` (200) lines above and below (taking the shallower one plus one level, but no deeper than the deeper one).
 - Sticky scroll (`ged/sticky.go`, `Style.Sticky`; not provided when turned off in Settings): at most `stickyMax` (5)
   lines stick, and no more than a third of the view's height. `sticky.prep` asks the caller every frame, for each side (in
   the unified view only the new side), which line sits below when k lines are stuck at the top (`rowLine`, searching
   downward past blanks facing the other side); on the UI side, `gedDiff` answers with `outline.Tree.Sticky` from
-  `Doc.DiffOutlineOf(side)` (parsed separately for each side, redone only when the buffer or version changes).
+  `Doc.DiffStickyOutline(side)` (`DiffOutlineOf` parsed separately for each side, redone only when the buffer or version
+  changes; while editing a large or slow-to-parse side in place it keeps the old tree until typing pauses, like the editor's
+  `StickyOutline`).
   `sticky.paint` covers the top of that column with the editor background, line numbers, the laid-out line (first wrapped
   line only) and a 3 px fading shadow (`StickyShadow`); `sticky.input` adds a hover background, and a press scrolls to that
   line so it just appears below the lines still stuck.

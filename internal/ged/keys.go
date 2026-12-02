@@ -66,6 +66,9 @@ func (k *keymap) lookup(ev wui.InputEvent, s *Style, plain bool) editor.Command 
 	return editor.NoCommand
 }
 
+// cancel 丢掉按了一半的和弦：第一个键以后点了、打了字、焦点走了，下一个键照它自己的意思算。
+func (k *keymap) cancel() { k.on = false }
+
 // 和弦的第一个键、和弦没查到：command 返回的假命令（键吃掉，什么都不做）。
 const (
 	chordPending editor.Command = 0xFFFF - iota

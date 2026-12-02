@@ -125,7 +125,7 @@ Both formatting and linting call external commands; there are no built-in tools.
 Sticky scroll overlays, at the top of the editor, the first line of each not-yet-ended symbol that contains the topmost visible lines, up to `StickyMax` 5 lines (`Tree.Sticky` decides which). The `NoStickyScroll` setting turns it off (`stickyOn` in `ui/gedfile.go`).
 
 - `gedFile` passes the result of `Doc.StickyOutline` through `Tree.Sticky` to `ged.Style.Sticky`, and ged draws it itself (see the ged section below).
-- For files over `StickyQuick` 256 KB, or whose last parse took more than `StickySlow` 1 ms, the old outline is used while typing and recomputed only after a `StickyPause` of 500 ms, to avoid dropping frames while typing.
+- For files over `StickyQuick` 256 KB, or whose last parse took more than `StickySlow` 1 ms, the old outline is used while typing and recomputed only after a `StickyPause` of 500 ms, to avoid dropping frames while typing. A diff's sticky scroll does the same per side through `Doc.DiffStickyOutline` (the new side changes while editing in place).
 
 ### Navigation and the Command Palette
 
@@ -374,24 +374,26 @@ Single-pane editor only (`folder` in `fold.go`):
 
 - Rule: a line ending in an opening bracket folds up to the line before the matching closing bracket; otherwise the following lines with deeper indentation are folded.
 - Edits (`folder.shift`): folds above the change stay, folds below move with it, and folds whose first line is inside a multi-line change are dropped. An edit confined to a fold's first line (typing in the folded line, where the caret sits) keeps it; then every fold's end is recomputed and folds whose first line no longer folds are dropped.
-- A folded line shows "⋯" after it; fold arrows appear only when the pointer moves over the gutter (`foldGutterW` 16); a caret entering a folded range unfolds it automatically. Folding moves every caret (the extra ones of multiple carets
+- A folded line shows "⋯" after it; clicking it unfolds (`ellipsisAt` only knows the ones painted in the current frame, so a click where a scrolled-away one used to be places the caret). Fold arrows appear only when the pointer moves over the gutter (`foldGutterW` 16); whether a line can fold needs its tokenizer state, so while painting an arrow is drawn only once the frame's tokenizer budget has reached that line (`stateNow`), never by tokenizing up to it synchronously. A caret entering a folded range unfolds it automatically. Folding moves every caret (the extra ones of multiple carets
   too) out of the lines it hides to the end of the folded line, merging carets that meet there (`folder.after`).
 - Commands (`folder.command`): `Fold` / `Unfold` / `ToggleFold` / `FoldAll` / `UnfoldAll` / `FoldRecursive` / `UnfoldRecursive` / `FoldSelection` / `FoldLevel1`–`9`, at the caret; `Diff.FoldImports` folds the first foldable run of imports in the first 200 lines (lines starting with import / use / from).
 - The diff's "fold unchanged lines" is a separate mechanism (`Collapse`, see [staging.md](staging.md)).
 
 ### Sticky scroll
 
-`sticky.go`: at most `stickyMax` 5 lines, and no more than 1/3 of the view height when the view is short. Which lines stick to the top is supplied by the caller through `Style.Sticky` (the single-pane editor uses the outline; the diff uses `DiffOutlineOf`, one per side; the unified view uses the new side). ged only draws them and jumps there on click.
+`sticky.go`: at most `stickyMax` 5 lines, and no more than 1/3 of the view height when the view is short. Which lines stick to the top is supplied by the caller through `Style.Sticky` (the single-pane editor uses the outline; the diff uses `DiffStickyOutline`, one per side; the unified view uses the new side). ged only draws them and jumps there on click.
 
 ### Minimap
 
 `minimap.go`. Drawn only on the single-pane editor, when `Style.Minimap` is true (`gedEditorStyle` turns it on only in the VS Code style) and the editor is at least `minimapMinW` (480) wide: `minimapW` 100 wide on the right, each line 2 points tall and each character 1 point wide. The slider for the current screen is always drawn faintly (following VS Code's `minimap.showSlider: always`), one shade darker under the pointer and another shade darker while dragging; pressing outside the slider moves it under the pointer, ready to drag. Thin bars are drawn in token colors (cached per line by text and tokenizer state).
 
+The find bar and the hunk bar lie on top of it, so a press on them goes to them, not the minimap; a drag already under way (dragging the slider, drag-selecting text or line numbers) keeps going when the pointer passes over the bars or the minimap, and releasing there ends it.
+
 When it's taller than the editor, it scrolls proportionally (when the editor reaches the bottom, so does the minimap). `geom.right` is the width reserved on the right, and the widths of the text, sticky scroll, horizontal scrolling and soft wrap are all computed from it. Tested by `TestMinimap` in the `ged` package.
 
 ### Guides, brackets, whitespace
 
-- Indent guides (`guides.go`, `Style.Guides`): the block containing the caret is one shade darker.
+- Indent guides (`guides.go`, `Style.Guides`): the block containing the caret is one shade darker. Finding that block doesn't walk the whole block every frame: with the caret on screen the walk stops at the first and last lines that can be painted, and with it off screen the block is walked once and remembered (`guideMemo`, keyed on the lines slice itself — lines are only ever replaced as a whole, never changed in place — the caret's guide column and the walk bounds; dropped as soon as the lines change so it never keeps old text alive), as is the automatic indent unit (which looks at the first 2001 lines).
 - Bracket colorization by depth (`Style.Brackets`, supplied only in the VS Code style, with the three Light+ / Dark+ colors; ged's diff gets it in the VS Code style too): the bracket depth at the start of each line is cached together with the tokenizer state (`depths` / `stateAt`), and `walkBrackets` skips brackets inside strings and comments.
 - Whitespace rendering (`Style.Whitespace`) follows the setting.
 
@@ -413,7 +415,7 @@ When it's taller than the editor, it scrolls proportionally (when the editor rea
 ### Keys, chords and the context menu
 
 - In single-pane mode, ged first passes keys, text and presses to `Style.Keys` (`docKeys`: Tab for snippet placeholders, ⇧⌥F and the ⌥ character that comes along with it) before handling them itself.
-- Chords (like ⌘K ⌘0) are recognized by ged's `keymap.lookup` from the keymap (the first key returns `chordPending`; single-pane editor only). Those starting with ⌘K are taken first by the menu's "Run Git Command…".
+- Chords (like ⌘K ⌘0) are recognized by ged's `keymap.lookup` from the keymap (the first key returns `chordPending`; single-pane editor only). Those starting with ⌘K are taken first by the menu's "Run Git Command…". A pending chord is dropped (`keymap.cancel`) by a press, typed or composed text, or the editor losing the keyboard, so the next key means itself; the wheel doesn't drop it.
 - The context menu is drawn by Grove (`gedFileMenu`; tests use `shownMenu` / `chooseMenu`) and follows VS Code's editor context menu down to the Command Palette: Go to Definition, Find References; Change All Occurrences, Format Document; Cut, Copy, Paste; Command Palette….
   As in VS Code, split, local history, Finder and Copy Path are in the tab's context menu (`tabMenu`), while save, lint and blame are in the menu bar and Command Palette.
 - The editor's own commands (Go to Definition, Change All Occurrences) aren't in the menu bar registry; their keys are looked up by `edBindingOf` in the keymap's edited bindings (`EdMod.EditorBindings()`) and then `text.DefaultBindings()` (single keystrokes only, no chords).
