@@ -184,10 +184,10 @@ func TestSnippetPalette(t *testing.T) {
 	os.WriteFile(filepath.Join(dir, "go.json"), []byte(`{"hello": {"prefix": "hel", "body": "fmt.Println(\"${1:hi}\")$0", "description": "打招呼"}}`), 0o644)
 	os.WriteFile(filepath.Join(dir, "rust.json"), []byte(`{`), 0o644)
 	a.Ws.lsps.snipCheck = time.Time{} // 不等那一秒
-	set := a.LSP().Snippets()
-	if !slices.ContainsFunc(set.For("go"), func(sn snippets.Snippet) bool { return sn.Prefix == "hel" && sn.File }) || len(set.Errs) != 1 {
-		t.Fatalf("改了文件没重读：%q", set.Errs)
-	}
+	wait("改了文件在后台重读", func() bool {
+		set := a.LSP().Snippets()
+		return slices.ContainsFunc(set.For("go"), func(sn snippets.Snippet) bool { return sn.Prefix == "hel" && sn.File }) && len(set.Errs) == 1
+	})
 
 	r := a.Ws.Repos[0]
 	d := a.Ed().OpenFile(r, "y.go", true)
@@ -211,4 +211,66 @@ func TestSnippetPalette(t *testing.T) {
 	if a.Ws.lsps.snips == nil || len(a.Ws.lsps.snips.Errs) != 1 {
 		t.Error("重新加载")
 	}
+}
+
+// 片段目录在主线程上不碰磁盘（设置页每帧都问 Snippets、SnippetDirExists，慢的卷上会卡住画面）：第一次用先只有内置的、
+// 目录在后台读；之后过了一秒看目录变没变、变了重读、目录在不在，都在后台，读好了换上。问的那一下拿到的是手上那份。
+func TestSnippetsReadInBackground(t *testing.T) {
+	_, ws := testutil.TempRepo(t)
+	stateDir := t.TempDir()
+	dir := filepath.Join(stateDir, "snippets")
+	os.MkdirAll(dir, 0o755)
+	os.WriteFile(filepath.Join(dir, "go.json"), []byte(`{"hello": {"prefix": "hel", "body": "hi"}}`), 0o644)
+	a, wait := newTestAppIn(t, ws, stateDir)
+	has := func(set *snippets.Set, prefix string) bool {
+		return slices.ContainsFunc(set.For("go"), func(sn snippets.Snippet) bool { return sn.Prefix == prefix && sn.File })
+	}
+	first := a.LSP().Snippets()
+	if has(first, "hel") || a.LSP().SnippetDirExists() {
+		t.Error("第一次用不该在主线程上读片段目录")
+	}
+	if len(first.For("go")) == 0 {
+		t.Error("第一次用也该先有内置的")
+	}
+	wait("后台读好片段目录", func() bool { return has(a.LSP().Snippets(), "hel") && a.LSP().SnippetDirExists() })
+
+	// 改了文件：问的那一下还是手上那份，后台重读好了才换
+	cur := a.LSP().Snippets()
+	os.WriteFile(filepath.Join(dir, "go.json"), []byte(`{"bye": {"prefix": "bye", "body": "bye"}}`), 0o644)
+	a.Ws.lsps.snipCheck = time.Time{} // 不等那一秒
+	if got := a.LSP().Snippets(); got != cur {
+		t.Error("改了文件不该在主线程上重读")
+	}
+	wait("后台重读", func() bool { return has(a.LSP().Snippets(), "bye") })
+
+	// 目录删了：在不在也是后台看的
+	os.RemoveAll(dir)
+	a.Ws.lsps.snipCheck = time.Time{}
+	a.LSP().Snippets()
+	if !a.LSP().SnippetDirExists() {
+		t.Error("目录在不在不该在主线程上看")
+	}
+	wait("后台看到目录没了", func() bool { a.LSP().Snippets(); return !a.LSP().SnippetDirExists() })
+}
+
+// 命令面板是第一个要片段的（">snip "）：先只有内置的，片段目录在后台读好换了一份，面板自己重算，目录里的片段出来。
+func TestSnippetPaletteAfterBackgroundLoad(t *testing.T) {
+	root, ws := testutil.TempRepo(t)
+	os.WriteFile(filepath.Join(root, "y.go"), []byte("package main\n\n"), 0o644)
+	stateDir := t.TempDir()
+	dir := filepath.Join(stateDir, "snippets")
+	os.MkdirAll(dir, 0o755)
+	os.WriteFile(filepath.Join(dir, "go.json"), []byte(`{"hello": {"prefix": "helsnip", "body": "hi"}}`), 0o644)
+	a, wait := newTestAppIn(t, ws, stateDir)
+	d := a.Ed().OpenFile(a.Ws.Repos[0], "y.go", true)
+	a.Tree().EnsureFiles(a.Ws.Repos[0])
+	wait("读好", func() bool {
+		return d.Buf != nil && !d.Loading && FilesOf(a.Ws.Repos[0]).Loaded && !FilesOf(a.Ws.Repos[0]).Loading
+	})
+	a.Palette().OpenPalette(">snip helsnip")
+	a.Palette().UpdatePalette() // 此刻只有内置片段，列表是空的；之后别的输入都不变
+	wait("面板里有目录里的片段", func() bool {
+		a.Palette().UpdatePalette()
+		return len(a.Ws.Palette.Items) == 1 && a.Ws.Palette.Items[0].Text == "helsnip"
+	})
 }

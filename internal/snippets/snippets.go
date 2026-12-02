@@ -67,8 +67,18 @@ type Set struct {
 func LangKey(name string) string { return strings.ToLower(name) }
 
 // Load 读内置的和 dir 里的 *.json（dir 为空或不存在只有内置的）。
-func Load(dir string) *Set {
-	s := &Set{Dir: dir, by: map[string][]Snippet{}, sig: Sig(dir)}
+func Load(dir string) *Set { return load(dir, true) }
+
+// Builtins 是还没读 dir 的一份：只有内置的，不碰磁盘。dir 里有 *.json 时 Stale 为真（该 Load 了）。
+func Builtins(dir string) *Set { return load(dir, false) }
+
+func load(dir string, files bool) *Set {
+	s := &Set{Dir: dir, by: map[string][]Snippet{}}
+	if !files {
+		dir = ""
+	} else {
+		s.sig = Sig(dir)
+	}
 	ents, _ := builtinFS.ReadDir("builtin")
 	for _, e := range ents {
 		b, _ := builtinFS.ReadFile("builtin/" + e.Name())

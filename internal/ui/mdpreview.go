@@ -107,7 +107,6 @@ type mdEnv struct {
 	end   int     // 正在画的那段在 prep.Src 里到哪为止；-1 是一直到文末
 	depth int
 	align wui.Align // 外面的 <div align> / <p align>：图片一行靠哪边
-	links map[string]string
 	// anchor、line 是这一帧开始时的 d.Anchor / d.AnchorLine：只认帧开始时就有的跳转。这一帧里点链接时设的，
 	// 留到下一帧再放记号（点击在这一帧排版后才处理，这一帧放的记号滚不过去）
 	anchor string
@@ -202,9 +201,10 @@ func markdownPreview(win *app.Window, actApp markdownPreviewAppActs, actEd app.E
 	if app.IsSidePreview(d) {
 		label = d.Title // 标题已经是“预览 guide.md”
 	}
+	adopted := false
 	switch {
 	case v.prep == nil || now.Sub(v.drawn) > mdIdle:
-		v.adopt(src)
+		adopted = v.adopt(src)
 	case src == v.raw:
 		v.pending = ""
 	default:
@@ -214,17 +214,17 @@ func markdownPreview(win *app.Window, actApp markdownPreviewAppActs, actEd app.E
 		if wait := v.pendingAt.Add(mdSettle).Sub(now); wait > 0 {
 			c.After(wait)
 		} else {
-			v.adopt(src)
+			adopted = v.adopt(src)
 		}
+	}
+	if adopted {
+		actMD.RecheckCodeLinks(d) // 内容变了，行内代码里的路径重新看（新建的文件也认得出）
 	}
 	v.drawn = now
 
 	o := actMD.MarkdownOptions(d)
 	e := &v.env
-	*e = mdEnv{win: win, md: actMD, prefs: actPrefs, acts: actApp, d: d, prep: v.prep, th: mdTheme(win, actMD.EditorFont, c), v: v, links: e.links, css: v.styles()}
-	if e.links == nil {
-		e.links = map[string]string{}
-	}
+	*e = mdEnv{win: win, md: actMD, prefs: actPrefs, acts: actApp, d: d, prep: v.prep, th: mdTheme(win, actMD.EditorFont, c), v: v, css: v.styles()}
 	name, line := d.Anchor, d.AnchorLine
 	e.anchor, e.line = name, line
 	gen := e.setup(c, o)
@@ -312,14 +312,13 @@ type previewGen struct {
 	gen uint64
 }
 
-// adopt 换上新的源码：整理、记下行首，大的分段。
-func (v *mdView) adopt(src string) {
+// adopt 换上新的源码：整理、记下行首，大的分段。返回内容变了没有。
+func (v *mdView) adopt(src string) bool {
 	v.raw, v.pending, v.pendingAt = src, "", time.Time{}
 	if v.prep != nil && v.prep.Src == src && len(v.prep.Regions) == 0 && v.prep.Defs == "" {
-		return
+		return false
 	}
 	v.prep = mdprep.Prepare(src)
-	v.env.links = nil // 内容变了，行内代码里的路径重新看（新建的文件也认得出）
 	v.lines = v.lines[:0]
 	v.lines = append(v.lines, 0)
 	s := v.prep.Src
@@ -332,6 +331,7 @@ func (v *mdView) adopt(src string) {
 	if len(s) > mdChunkMin && !v.prep.Footnotes {
 		v.chunks = mdSplit(s, v.prep.Defs, v.lineOf)
 	}
+	return true
 }
 
 // lineOf 是 prep.Src 里偏移 off 在第几行（从 0 起）。
@@ -503,7 +503,7 @@ func (e *mdEnv) block(c *wui.Context, doc *parser.Document, i int) bool {
 // options 是给表格单元格里的小 View 用的选项模板（mdImageTable 拷字段）：图片、链接、钩子照这个预览的。
 func (e *mdEnv) options() *gmd.Options {
 	o := &gmd.Options{}
-	ne := &mdEnv{win: e.win, md: e.md, prefs: e.prefs, acts: e.acts, d: e.d, prep: &mdprep.Doc{}, th: e.th, depth: e.depth + 1, links: e.links, anchor: e.anchor, o: o, css: e.css}
+	ne := &mdEnv{win: e.win, md: e.md, prefs: e.prefs, acts: e.acts, d: e.d, prep: &mdprep.Doc{}, th: e.th, depth: e.depth + 1, anchor: e.anchor, o: o, css: e.css}
 	o.Theme, o.Image = e.th, e.md.ImageSource(e.d)
 	if e.o != nil {
 		o.Extensions, o.InlineMath, o.LinkMenu, o.Preview = e.o.Extensions, e.o.InlineMath, e.o.LinkMenu, e.o.Preview
@@ -534,7 +534,7 @@ func (e *mdEnv) nested(c *wui.Context, el wui.Element, src string, align wui.Ali
 	o.Image = e.md.ImageSource(e.d)
 	d := e.d
 	o.OnLink = func(u string) { e.md.MarkdownLink(d, u) }
-	ne := &mdEnv{win: e.win, md: e.md, prefs: e.prefs, acts: e.acts, d: d, prep: st.prep, th: e.th, depth: e.depth + 1, align: align, links: e.links, anchor: e.anchor, css: e.css}
+	ne := &mdEnv{win: e.win, md: e.md, prefs: e.prefs, acts: e.acts, d: d, prep: st.prep, th: e.th, depth: e.depth + 1, align: align, anchor: e.anchor, css: e.css}
 	ne.setup(c, o)
 	el.Children(func() { mdShow(c, st.prep.Src, o) })
 }

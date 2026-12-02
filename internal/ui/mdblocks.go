@@ -2,8 +2,6 @@ package ui
 
 import (
 	"html"
-	"os"
-	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -154,7 +152,7 @@ func (e *mdEnv) containerBody(c *wui.Context, el wui.Element, head, body string,
 	mdAlign(el, align)
 	el.Children(func() {
 		if strings.TrimSpace(head) != "" {
-			mdHTML(c, &mdEnv{win: e.win, md: e.md, prefs: e.prefs, acts: e.acts, d: e.d, prep: e.prep, th: e.th, depth: e.depth, align: align, links: e.links, anchor: e.anchor, o: e.o, css: e.css}, strings.TrimSpace(head))
+			mdHTML(c, &mdEnv{win: e.win, md: e.md, prefs: e.prefs, acts: e.acts, d: e.d, prep: e.prep, th: e.th, depth: e.depth, align: align, anchor: e.anchor, o: e.o, css: e.css}, strings.TrimSpace(head))
 		}
 		e.nested(c, wui.Column(c).AlignSelf(wui.Stretch), body, align)
 	})
@@ -345,42 +343,18 @@ func mdSize(s string) (v, pct float32) {
 }
 
 // codeLink 是 CodeLink 钩子：`src/app.go`、`docs/guide.md:12` 这种行内代码，相对文件所在目录或仓库根找得到就成链接。
+// 找不找得到要看磁盘，交给 app（MDMod.CodeLink：后台看、记在标签上）；这里只先认出像不像路径。
 func (e *mdEnv) codeLink(code string) (string, bool) {
 	if len(code) < 3 || len(code) > 200 || strings.ContainsAny(code, " \t\n<>\"'`|*?") || !strings.ContainsAny(code, "./") ||
 		strings.Contains(code, "://") || strings.HasPrefix(code, "-") {
 		return "", false
 	}
-	if dest, ok := e.links[code]; ok {
-		return dest, dest != ""
-	}
-	dest := ""
 	p := code
 	if i := strings.IndexByte(p, ':'); i > 0 {
 		p = p[:i]
 	}
 	if strings.HasSuffix(p, ".") || !strings.ContainsAny(p, "/") && !strings.Contains(strings.TrimPrefix(p, "."), ".") {
-		e.rememberLink(code, "")
 		return "", false
 	}
-	for _, dir := range []string{e.d.Dir(), e.d.Root} {
-		if dir == "" || filepath.IsAbs(p) {
-			continue
-		}
-		if _, err := os.Stat(filepath.Join(dir, filepath.FromSlash(p))); err == nil {
-			dest = filepath.Join(dir, filepath.FromSlash(code))
-			break
-		}
-	}
-	e.rememberLink(code, dest)
-	return dest, dest != ""
-}
-
-// mdLinkCache 是一个预览最多记多少条行内代码认没认出路径（源码变了才清，见 mdView.adopt）。
-const mdLinkCache = 4096
-
-// rememberLink 记下 code 认出来的路径（认不出是 ""）；记满了不再记、也不清：清了下一帧又得把画到的全 stat 一遍。
-func (e *mdEnv) rememberLink(code, dest string) {
-	if len(e.links) < mdLinkCache {
-		e.links[code] = dest
-	}
+	return e.md.CodeLink(e.d, code, p)
 }

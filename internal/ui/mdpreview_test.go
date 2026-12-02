@@ -297,7 +297,8 @@ func TestMarkdownStyledHTML(t *testing.T) {
 	}
 }
 
-// 行内代码里像路径的很多（> 512）：认没认出的记着，下一帧不清掉重 stat 一遍；源码变了才重新看。
+// 行内代码里像路径的很多：找不找得到在后台看（画的时候不 stat，app.MDMod.CodeLink），认过的记在标签上，之后每帧不再看；
+// 源码变了认过的照旧是链接（不闪一下），后台再看一遍，新建的文件也认得出。
 func TestMarkdownCodeLinkCache(t *testing.T) {
 	root, ws := testutil.TempRepo(t)
 	var b strings.Builder
@@ -315,26 +316,42 @@ func TestMarkdownCodeLinkCache(t *testing.T) {
 	wait("读好 paths.md", func() bool { return uitest.Buf(d) != nil })
 	a.Exec("view.markdownPreview")
 	wait("预览", func() bool { return tt.HasText("src/f699.go") })
-	v := mdViewOf(d)
-	if n := len(v.env.links); n < 700 {
-		t.Fatalf("记了 %d 条", n)
+	isLink := func(code string) bool {
+		dest, ok := a.MD().CodeLink(d, code, code)
+		return ok && dest == filepath.Join(root, code)
 	}
-	if dest := v.env.links["a.txt"]; dest == "" {
-		t.Fatal("a.txt 该认成链接")
+	wait("a.txt 认成链接", func() bool { return isLink("a.txt") })
+	// 画着的都看过了：隔一会儿再画也不再看
+	n := -1
+	wait("画着的都看过", func() bool {
+		time.Sleep(20 * time.Millisecond)
+		tt.Frame()
+		m := a.MD().CodeLinkChecks(d)
+		done := m == n
+		n = m
+		return done
+	})
+	for range 5 {
+		tt.Frame()
 	}
-	v.env.links["src/f0.go"] = "记号"
-	tt.Frame()
-	tt.Frame()
-	if v.env.links["src/f0.go"] != "记号" {
-		t.Fatal("下一帧把记着的清掉了")
+	if got := a.MD().CodeLinkChecks(d) - n; got != 0 {
+		t.Errorf("看过以后又画了 5 帧，后台又看了 %d 条", got)
 	}
+	if isLink("src/f0.go") {
+		t.Fatal("src/f0.go 还没有，不该是链接")
+	}
+
+	// 建了 src/f0.go，改源码：a.txt 一直是链接，src/f0.go 认出来
+	os.MkdirAll(filepath.Join(root, "src"), 0o755)
+	os.WriteFile(filepath.Join(root, "src", "f0.go"), []byte("package src\n"), 0o644)
 	uitest.Buf(d).Edit(text.Edit{Start: 0, End: 0, Text: "改了\n\n"})
 	tt.Frame()
 	tt.Advance(mdSettle + 50*time.Millisecond)
-	wait("源码变了重新看", func() bool { return tt.HasText("改了") })
-	if v.env.links["src/f0.go"] != "" || len(v.env.links) < 700 {
-		t.Fatalf("源码变了没重新看：%q，%d 条", v.env.links["src/f0.go"], len(v.env.links))
+	tt.Frame()
+	if !isLink("a.txt") {
+		t.Error("源码变了，重新看的时候 a.txt 不该先变回不是链接")
 	}
+	wait("源码变了重新看", func() bool { return tt.HasText("改了") && isLink("src/f0.go") })
 }
 
 // 预览里很多链接：画的时候不 stat 链接指向的文件（gmd 每帧每个链接都要提示，每次都 stat 的话在慢的卷上卡主线程），

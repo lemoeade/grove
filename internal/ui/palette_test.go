@@ -207,10 +207,12 @@ func TestPaletteSnippetDeletedRows(t *testing.T) {
 	d := a.Ed().OpenFile(r, "y.go", true)
 	wait("读 y.go", func() bool { return uitest.Buf(d) != nil })
 	a.Palette().OpenPalette(">snip hel")
-	tt.Frame()
-	if items := uitest.PaletteItems(a); len(items) != 1 || uitest.ItemKind(items[0]) != app.ItemSnippet {
-		t.Fatalf(">snip hel 的结果：%+v", items)
-	}
+	// 片段目录在后台读（主线程上不碰磁盘）：读好了面板自己重算
+	wait(">snip hel 的结果", func() bool {
+		tt.Frame()
+		items := uitest.PaletteItems(a)
+		return len(items) == 1 && uitest.ItemKind(items[0]) == app.ItemSnippet
+	})
 	for _, s := range []string{"helsnip", "打招呼的片段"} {
 		if !shows(tt, s) {
 			t.Errorf(">snip 的行上没有 %q：%q", s, tt.Texts())

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -91,5 +92,32 @@ func TestOpenLink(t *testing.T) {
 	}
 	if a.MD().OpenLink(root, home) || len(a.Ws.Editor.Docs) != n {
 		t.Fatal("仓库外的目录不该由应用打开")
+	}
+}
+
+// 预览认过的行内代码记着有上限（两代各一半）：一直在问的（画着的）总留着，不问的挤掉；记的总数不过 mdCodeLinkMax。
+func TestCodeLinkCacheBounded(t *testing.T) {
+	st := &codeLinkState{cur: map[string]codeLink{}}
+	hot := codeLink{dest: "/r/hot.go"}
+	st.put("hot.go", hot)
+	for i := range 3 * mdCodeLinkMax {
+		st.put(fmt.Sprintf("f%d.go", i), codeLink{})
+		if i%100 == 0 { // 画着的那条每帧都问：从旧的一代挪回新的
+			if _, ok := st.cur["hot.go"]; !ok {
+				if l, ok := st.old["hot.go"]; ok {
+					st.put("hot.go", l)
+				}
+			}
+		}
+		if n := len(st.cur) + len(st.old); n > mdCodeLinkMax {
+			t.Fatalf("记了 %d 条，超过 %d", n, mdCodeLinkMax)
+		}
+	}
+	l, ok := st.cur["hot.go"]
+	if !ok {
+		l, ok = st.old["hot.go"]
+	}
+	if !ok || l.dest != hot.dest {
+		t.Error("一直在问的那条被挤掉了")
 	}
 }

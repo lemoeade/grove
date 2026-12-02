@@ -1,11 +1,13 @@
 package app
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
+	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/snippets"
@@ -26,24 +28,56 @@ func (lm LSPMod) SnippetDir() string {
 	return filepath.Join(lm.a.W.StateDir, "snippets")
 }
 
-// Snippets 是读好的片段（内置的和片段目录里的）：第一次用时读，之后用到时最多一秒看一次目录，文件变了重读。
+// Snippets 是读好的片段（内置的和片段目录里的）。主线程上不碰磁盘（设置页的"片段"每帧都问，补全每个键都问）：
+// 第一次用先只有内置的，目录在后台读；之后用到时最多一秒在后台看一次目录，文件变了在后台重读，读好了换上、界面重画。
 func (lm LSPMod) Snippets() *snippets.Set {
-	dir := lm.SnippetDir()
-	switch {
-	case lm.a.Ws.lsps.snips == nil || lm.a.Ws.lsps.snips.Dir != dir:
-		lm.ReloadSnippets()
-	case time.Since(lm.a.Ws.lsps.snipCheck) >= snipCheckEvery:
-		lm.a.Ws.lsps.snipCheck = time.Now()
-		if lm.a.Ws.lsps.snips.Stale() {
-			lm.ReloadSnippets()
-		}
+	l := &lm.a.Ws.lsps
+	if dir := lm.SnippetDir(); l.snips == nil || l.snips.Dir != dir {
+		l.snips, l.snipCheck = snippets.Builtins(dir), time.Time{}
 	}
-	return lm.a.Ws.lsps.snips
+	if !l.snipBusy && time.Since(l.snipCheck) >= snipCheckEvery {
+		lm.checkSnippets()
+	}
+	return l.snips
 }
 
-// ReloadSnippets 重读片段目录（设置页的"重新加载"）。
+// checkSnippets 在后台看片段目录在不在、变没变，变了重读；回到主线程换上（这期间手上的那份没换过才换）。
+func (lm LSPMod) checkSnippets() {
+	l := &lm.a.Ws.lsps
+	cur := l.snips
+	l.snipBusy, l.snipCheck = true, time.Now()
+	type checked struct {
+		set    *snippets.Set // 重读的；没变为 nil
+		exists bool
+	}
+	core.Go(wsScope(lm.a), func(context.Context) (checked, error) {
+		r := checked{exists: snipDirExists(cur.Dir)}
+		if cur.Stale() {
+			r.set = snippets.Load(cur.Dir)
+		}
+		return r, nil
+	}, func(r checked, err error) {
+		l.snipBusy = false
+		if err != nil {
+			return
+		}
+		changed := l.snipDirOK != r.exists
+		l.snipDirOK = r.exists
+		if r.set != nil && l.snips == cur {
+			l.snips, changed = r.set, true
+		}
+		// 设置窗口是另一个窗口：回主线程只叫这个工作台窗口重画，"片段"页开着的话也叫它重画
+		if sw := lm.a.W.Main.SettingsWin; changed && sw != nil && !sw.IsDestroyed() {
+			sw.Invalidate()
+		}
+	})
+}
+
+// ReloadSnippets 马上重读片段目录（设置页的"重新加载"：用户点的，在主线程上读）。
 func (lm LSPMod) ReloadSnippets() {
-	lm.a.Ws.lsps.snips, lm.a.Ws.lsps.snipCheck = snippets.Load(lm.SnippetDir()), time.Now()
+	l := &lm.a.Ws.lsps
+	dir := lm.SnippetDir()
+	l.snips, l.snipCheck, l.snipDirOK = snippets.Load(dir), time.Now(), snipDirExists(dir)
 }
 
 // OpenSnippetDir 在访达里打开片段目录（设置页的按钮）：没有就建，里面一个 .json 都没有时先复制一份内置的当样板。
@@ -241,9 +275,11 @@ func SnippetFileOf(sn snippets.Snippet) string {
 	return sn.Lang + ".json"
 }
 
-// SnippetDirExists 是片段目录建了没有（设置页提示"还没有，点按钮建"）。
-func (lm LSPMod) SnippetDirExists() bool {
-	dir := lm.SnippetDir()
+// SnippetDirExists 是片段目录建了没有（设置页提示"还没有，点按钮建"）：后台上次看的（Snippets），不碰磁盘。
+func (lm LSPMod) SnippetDirExists() bool { return lm.a.Ws.lsps.snipDirOK }
+
+// snipDirExists 是 dir 在、是目录（在后台调）。
+func snipDirExists(dir string) bool {
 	if dir == "" {
 		return false
 	}
