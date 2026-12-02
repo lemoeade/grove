@@ -4,6 +4,8 @@ What changed in each version, newest first.
 
 ## Unreleased
 
+## v0.5.1 — 2026-12-02
+
 - Saving a file can no longer leave it empty or half written. ⌘S, auto save, Replace All, replace undo, edits from a
   language server (Rename Symbol, code actions) and restoring from local history write a temporary file next to the
   original and rename it into place, so a full disk, an I/O error or a crash leaves the old content. Permissions, group
