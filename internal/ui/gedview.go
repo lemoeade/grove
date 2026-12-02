@@ -122,7 +122,10 @@ func gedDiff(win *app.Window, wsp *app.Workspace, actEd app.EdMod, actGit app.Gi
 
 	if !win.Shared.Settings.NoStickyScroll { // 粘性滚动：两边各按各的大纲吸（和编辑器的一样，outline.Tree.Sticky 定吸哪几个）
 		s.Sticky = func(side int, rowLine func(k int) int, n int) []int {
-			tree := d.DiffOutlineOf(side)
+			tree, wait := d.DiffStickyOutline(side, c.Now()) // 就地编辑大文件时停手了再重新解析（和编辑器的一样）
+			if wait > 0 {
+				c.After(wait)
+			}
 			if tree == nil {
 				return nil
 			}

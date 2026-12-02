@@ -525,9 +525,10 @@ once; when the file's server is ready and supports completion, `lspComplete` ask
 - **Drawing.** ged shows it as the tab's tip (`app.PopupsOf(d).Tip`) with `Keyboard` set (moving the pointer away doesn't close it), drawn by
   `edSigCard` (`ui/lspsig.go`): the signature in the editor font with the active parameter in bold and the accent colour (the
   function token colour when the accent is grey), "1 of 2" when there are overloads, then the parameter's and the
-  signature's documentation in muted text (at most 8 lines), at most 560 wide with wrapping. It sits above the caret line and
+  signature's documentation in muted text (at most 8 lines each), at most 560 wide with wrapping. It sits above the caret line and
   never covers it; when the completion list is open it goes above or below both, and in an editor too short for that it
-  hides until the list closes. `app` files the tip as data (`Popups.ShowTip`, body `app.SigTip`).
+  hides until the list closes. It is never taller than the room on the side it sits on (`MaxHeight` + `Clip`: the signature
+  stays at the top, the documentation is cut), and it hides when that room can't hold even the signature line. `app` files the tip as data (`Popups.ShowTip`, body `app.SigTip`).
 
 ### Outline and workspace symbols
 

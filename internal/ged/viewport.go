@@ -39,15 +39,17 @@ func (vp *Viewport) VisibleLines() (first, last int) {
 	}
 	top := min(d.wrap.rowIndex(int(d.ScrollY/d.lh)), d.nrows()-1)
 	bottom := min(d.wrap.rowIndex(int((d.ScrollY+d.h-1)/d.lh)), d.nrows()-1)
-	line := func(i int) int {
-		for ; i >= 0; i-- {
-			if l := d.row(i).New; l >= 0 {
-				return l
-			}
+	return d.newLineAt(top), d.newLineAt(bottom)
+}
+
+// newLineAt 是 rows[i] 新的一边的行号；那一行新的一边没有（删掉的、空着的）时往上找最近的有的，都没有是 0。
+func (d *diffLayer) newLineAt(i int) int {
+	for ; i >= 0; i-- {
+		if l := d.row(i).New; l >= 0 {
+			return l
 		}
-		return 0
 	}
-	return line(top), line(bottom)
+	return 0
 }
 
 // ScrollToLine 把第 line 行（新的一边，从 0 起）滚到顶上（下一帧画的时候生效）。

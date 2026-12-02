@@ -734,10 +734,39 @@ func (d *Doc) DiffOutlineOf(side int) *outline.Tree {
 	}
 	o := &d.dol[side]
 	if v := b.Version(); b != o.buf || v != o.ver {
+		t0 := time.Now()
 		o.tree, o.buf, o.ver = outline.Build(outline.Parse(d.outlineName(), b.String())), b, v
+		o.cost = time.Since(t0)
 		outlineParses.Add(1)
 	}
 	return o.tree
+}
+
+// DiffStickyOutline 是 Diff 一边粘性滚动用的大纲（ui/gedview.go）：和 StickyOutline 一样，大的、上次解析慢的那边改着的时候
+// （就地编辑改的是新的一边）先给旧的那棵，停手 StickyPause 再重新解析；wait > 0 时过这么久再来问。
+func (d *Doc) DiffStickyOutline(side int, now time.Time) (t *outline.Tree, wait time.Duration) {
+	if d.DiffModel == nil || side < 0 || side > 1 {
+		return nil, 0
+	}
+	b := d.DiffModel.Old
+	if side == 1 {
+		b = d.DiffModel.New
+	}
+	o := &d.dol[side]
+	if b == nil || o.buf != b || b.Len() <= StickyQuick && o.cost < StickySlow {
+		return d.DiffOutlineOf(side), 0
+	}
+	v := b.Version()
+	if v == o.ver {
+		return o.tree, 0
+	}
+	if v != o.seen {
+		o.seen, o.edit = v, now
+	}
+	if wait := o.edit.Add(StickyPause).Sub(now); wait > 0 {
+		return o.tree, wait
+	}
+	return d.DiffOutlineOf(side), 0
 }
 
 // LastOutline 是上次解析出的大纲（可能比内容旧一点），从没解析过为 nil；不解析（打字时每个键都要的地方用，比如补全的种类）。

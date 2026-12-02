@@ -12,9 +12,10 @@ import (
 // 签名帮助（app/lspsig.go）的样子。
 //   - ged（默认的编辑器）：edSigCard 自己画整张卡片：等宽字的签名，正在填的参数加粗、换强调色（不加括号之类的记号），
 //     有重载时右边写“第几个 / 共几个”；下面是参数的文档、签名的文档（淡色）。最宽 edSigW、长了换行；放在光标那行上面，
-//     不盖住那一行，补全列表开着、在上面时放在列表上面；上面放不下放下面（列表在下面时放列表下面）。
+//     不盖住那一行，补全列表开着、在上面时放在列表上面；上面放不下放下面（列表在下面时放列表下面）；最高到放的那边
+//     编辑器的边，多的裁掉。
 
-// edSigW 是签名卡片最宽多宽（再长换行）；edSigDocLines 是签名的文档最多几行。
+// edSigW 是签名卡片最宽多宽（再长换行）；edSigDocLines 是参数的、签名的文档各最多几行。
 const (
 	edSigW        = 560
 	edSigDocLines = 8
@@ -40,7 +41,8 @@ func sigParamColor(t *wui.Theme) wui.Color {
 func sigDocs(c *wui.Context, in app.SignatureInfo) {
 	t := c.Theme()
 	if in.ParamDoc != "" {
-		wui.Text(c, in.ParamDoc).FontSize(t.FontSize - 1).TextColor(t.TextMuted).Shrink(1).MinWidth(0)
+		wui.Text(c, in.ParamDoc).FontSize(t.FontSize - 1).TextColor(t.TextMuted).Shrink(1).MinWidth(0).
+			MaxLines(edSigDocLines).Ellipsis("…")
 	}
 	if in.Doc != "" {
 		wui.Text(c, in.Doc).FontSize(t.FontSize - 1).TextColor(t.TextMuted).Shrink(1).MinWidth(0).
@@ -98,21 +100,26 @@ func edSigCard(win *winState, editorFont func() wui.Font, c *wui.Context, d *doc
 		h = 3 * line.H
 	}
 	fitAbove, fitBelow := top-h-2 >= 0, bottom+2+h <= area.H
-	// 编辑器太矮，上下都放不下又不能盖住补全列表：先藏起来，列表关了再出来
-	card.Hidden(area.H > 0 && !fitAbove && !fitBelow && avoid.H > 0)
 	left := max(0, open.X-8)
 	if area.W > 0 && prev.W > 0 {
 		left = max(0, min(left, area.W-prev.W-4))
 	}
 	card.Left(left)
+	room := area.H - bottom - 2 // 放的那边有多高：卡片最高这么高（多的文档裁掉，签名在最上面总看得见），不出编辑器
 	if fitAbove || area.H <= 0 || !fitBelow && top > area.H-bottom {
 		card.Bottom(area.H - top + 2)
+		room = top - 2
 	} else {
 		card.Top(bottom + 2)
 	}
+	if area.H > 0 {
+		card.MaxHeight(max(0, room)).Clip()
+	}
+	// 编辑器太矮，上下都放不下又不能盖住补全列表，或放的那边连一行签名都放不下：先藏起来，列表关了、编辑器高了再出来
+	card.Hidden(area.H > 0 && (!fitAbove && !fitBelow && avoid.H > 0 || room < line.H+14))
 	n := sigCount(in)
 	card.Children(func() {
-		wui.Row(c).Gap(8).AlignItems(wui.Start).Children(func() {
+		wui.Row(c).Gap(8).AlignItems(wui.Start).Shrink(0).Children(func() { // 卡片到了最高时不压它，裁下面的文档
 			wui.RichText(c, sigSpans(editorFont, t, in)...).Shrink(1).MinWidth(0)
 			if n != "" {
 				wui.Text(c, n).FontSize(t.FontSize - 1).TextColor(t.TextMuted).SingleLine().Shrink(0)
