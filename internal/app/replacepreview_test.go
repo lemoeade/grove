@@ -113,6 +113,7 @@ func TestReplacePreviewStale(t *testing.T) {
 		t.Fatal("改了替换词还不算旧")
 	}
 	a.Search().ReplaceFromPreview(d)
+	waitReplace(wait, a)
 	if got := mustRead(t, disk); got != "x foo\r\ny foo\r\n" {
 		t.Fatalf("旧的预览换了：%q", got)
 	}
@@ -133,6 +134,7 @@ func TestReplacePreviewStale(t *testing.T) {
 
 	// 从预览替换：写盘、关掉预览
 	a.Search().ReplaceFromPreview(d)
+	waitReplace(wait, a)
 	if got := mustRead(t, disk); got != "x foo\r\ny baz\r\n" {
 		t.Fatalf("换完：%q", got)
 	}

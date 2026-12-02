@@ -302,6 +302,13 @@ type opsSpaceDeps interface {
 
 func (om OpsMod) space() opsSpaceDeps { return om.a.Space() }
 
+// opsSearchDeps 是Git 操作模块用的搜索模块方法：在后台写盘的替换也算正在跑的写操作（WritesRunning）。
+type opsSearchDeps interface {
+	replacing() string
+}
+
+func (om OpsMod) search() opsSearchDeps { return om.a.Search() }
+
 // opsWinDeps 是Git 操作模块用的窗口模块方法。
 type opsWinDeps interface {
 	Dismiss(d Dialog)

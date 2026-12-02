@@ -129,6 +129,7 @@ func TestReplaceGB18030(t *testing.T) {
 	}
 	s.Replace = "替换"
 	a.Search().ReplaceFile(matchAt(t, s, "gb.txt", 1, len("中文")))
+	waitReplace(wait, a)
 	before := "中文foo" + fake + "oo\n第二行 foo\n"
 	if want := "中文替换" + fake + "oo\n第二行 替换\n"; d.Buf.String() != want || d.Modified() {
 		t.Fatalf("缓冲区 %q，改过 %v", d.Buf.String(), d.Modified())
@@ -177,6 +178,7 @@ func TestReplaceEncodedOnDisk(t *testing.T) {
 	}
 	s.Replace = "新"
 	a.Search().ReplaceMatches([]int{0, 1, 2, 3})
+	waitReplace(wait, a)
 	if want := "替换了 3 处，3 个文件；1 个文件因为编码只读（Shift_JIS 编不回原样），没换"; a.Ws.Toast != want {
 		t.Errorf("提示 %q，想要 %q", a.Ws.Toast, want)
 	}
@@ -205,6 +207,7 @@ func TestReplaceEncodedOnDisk(t *testing.T) {
 	}
 	// 只有只读编码的：提示只说这个
 	a.Search().ReplaceMatches([]int{0})
+	waitReplace(wait, a)
 	if want := "1 个文件因为编码只读（Shift_JIS 编不回原样），没换"; a.Ws.Toast != want {
 		t.Errorf("提示 %q，想要 %q", a.Ws.Toast, want)
 	}

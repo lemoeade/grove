@@ -89,3 +89,53 @@ func TestHistoryRefreshKeepsPages(t *testing.T) {
 		t.Errorf("换了筛选读了 %d 个，读完 %v", len(h.Commits), h.Done)
 	}
 }
+
+// 没推送的提交不止 git.MaxUnpushed 个：仓库的 Extra 只列最新的那些，读到的更老的一页也要认得出没推送
+// （以前当成推送过：没有"未推送"标记，"在网页上打开"能点、打开是 404）。
+func TestHistoryUnpushedPastCap(t *testing.T) {
+	repo := testutil.NewRepo(t, "unpushed")
+	repo.Write("a.txt", "1\n")
+	repo.Commit("base")
+	repo.Git("update-ref", "refs/remotes/origin/main", "HEAD") // 推送过的只有 base
+	base := repo.Git("rev-parse", "HEAD")
+	repo.ManyCommits(git.MaxUnpushed + 50)
+	a, wait := newTestApp(t, testutil.Workspace(t, repo.Root))
+	r := a.Ws.Current()
+	a.Repos().RefreshRepo(r, WhyManual)
+	wait("读好仓库", func() bool { return idle(r)() && r.Extra.Head != "" })
+	if !r.Extra.UnpushedCut || len(r.Extra.Unpushed) != git.MaxUnpushed {
+		t.Fatalf("Extra 应只列 %d 个、标着不止：%d 个，cut=%v", git.MaxUnpushed, len(r.Extra.Unpushed), r.Extra.UnpushedCut)
+	}
+	h := HistOf(r)
+	loaded := func() bool { return h.Loaded && !h.Loading }
+	a.Hist().LoadHistory(r, true)
+	wait("第一页", loaded)
+	a.Hist().LoadHistory(r, false)
+	wait("第二页", loaded)
+	if len(h.Commits) != git.MaxUnpushed+51 || !h.Done {
+		t.Fatalf("读了 %d 个，读完 %v", len(h.Commits), h.Done)
+	}
+	for i, c := range h.Commits {
+		if c.Hash == base {
+			if !a.Hist().Pushed(r, c.Hash) || a.Hist().Unpushed(r, c.Hash) {
+				t.Errorf("base 推送过，却当成没推送")
+			}
+			continue
+		}
+		if !a.Hist().Unpushed(r, c.Hash) || a.Hist().Pushed(r, c.Hash) {
+			t.Fatalf("第 %d 个（%s）没推送，却当成推送过", i, c.Subject)
+		}
+	}
+
+	// 重读（仓库变了）照样核对到读过的几页
+	repo.Write("a.txt", "2\n")
+	repo.Commit("新的")
+	a.Repos().RefreshRepo(r, WhyManual)
+	wait("读好仓库", func() bool { return idle(r)() })
+	a.Hist().LoadHistory(r, true)
+	wait("重读", loaded)
+	last := h.Commits[len(h.Commits)-2] // 最后一个是 base
+	if !a.Hist().Unpushed(r, last.Hash) {
+		t.Errorf("重读后最老的没推送的（%s）当成推送过", last.Subject)
+	}
+}

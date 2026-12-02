@@ -958,7 +958,7 @@ func changeMenu(win *app.Window, actApp changeMenuAppActs, actEd app.EdMod, actG
 			if ch.Code == 'D' {
 				ref = ch.Parent
 			}
-			u, ok = w.File(ref, ch.Path, false), ref != "" && r.Extra.Pushed(ch.Commit) && !app.PanelOf(r).InStash(ch)
+			u, ok = w.File(ref, ch.Path, false), ref != "" && actHist.Pushed(r, ch.Commit) && !app.PanelOf(r).InStash(ch)
 		}
 		if m.Item(i18n.Tf("在 %s 打开", w.Site())).Disabled(!ok).Chosen() {
 			actGit.OpenWeb(u)
@@ -988,7 +988,7 @@ func commitMenu(win *app.Window, actApp commitMenuAppActs, actGit app.GitMod, ac
 	if chosen(m.Item(i18n.Tf("复制短哈希 %s", cm.Short))) {
 		win.Proc.CopyText(cm.Short)
 	}
-	if w := actGit.WebOf(r); w.OK() && chosen(m.Item(i18n.Tf("在 %s 打开", w.Site())).Disabled(!r.Extra.Pushed(cm.Hash))) {
+	if w := actGit.WebOf(r); w.OK() && chosen(m.Item(i18n.Tf("在 %s 打开", w.Site())).Disabled(!actHist.Pushed(r, cm.Hash))) {
 		actGit.OpenWeb(w.Commit(cm.Hash))
 	}
 	if chosen(m.Item(i18n.T("复制提交信息"))) {

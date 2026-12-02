@@ -156,7 +156,7 @@ func (om OpsMod) Dequeue(r *Repo, i int) {
 	}
 }
 
-// WritesRunning 是还在跑或在排队的写命令，"仓库：名字"（克隆是"克隆 目录名"），退出和切工作区前问用。
+// WritesRunning 是还在跑或在排队的写命令，"仓库：名字"（克隆是"克隆 目录名"，后台写盘的替换是"替换 N 个文件"），退出和切工作区前问用。
 func (om OpsMod) WritesRunning() []string {
 	var ops []string
 	for _, r := range om.a.Ws.Repos {
@@ -169,6 +169,9 @@ func (om OpsMod) WritesRunning() []string {
 	}
 	for _, cl := range om.a.Ws.Net.Clones {
 		ops = append(ops, i18n.Tf("克隆 %s", cl.Name))
+	}
+	if s := om.search().replacing(); s != "" { // 不取消：写了一半的文件没法撤销，等它写完（几秒）
+		ops = append(ops, s)
 	}
 	return ops
 }

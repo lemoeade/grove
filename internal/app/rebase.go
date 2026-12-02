@@ -40,6 +40,8 @@ func (om OpsMod) OpenRebase(r *Repo, cm git.Commit) {
 	}
 	for i := range commits {
 		c := commits[len(commits)-1-i]
+		// Extra 只列最新的 git.MaxUnpushed 个没推送的，这里准：范围是从 HEAD 起一条线、最多 RebaseLimit 个，
+		// --date-order 下最先列的就是它们
 		plan.Steps = append(plan.Steps, docs.RebaseStep{Commit: c, Pushed: r.Extra.Pushed(c.Hash), Orig: i})
 	}
 	d := docs.NewRebase(r.Root, RebaseTitle(r, len(commits)), plan)

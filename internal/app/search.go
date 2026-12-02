@@ -54,6 +54,7 @@ type SearchState struct {
 	cancel    context.CancelFunc
 
 	lastReplace *replaceUndo     // 上次替换直接写了盘的文件，"撤销上次替换"用（replaceundo.go）；换了搜索词也留着
+	replaceRun  *replaceRun      // 在后台写盘的替换（replace.go）；没有为 nil
 	follow      map[fileKey]bool // 结果里变了、等着重搜的文件（searchfollow.go）
 	followTimer *time.Timer
 	following   bool // 在后台重搜，回来之前不再起定时器
@@ -746,6 +747,13 @@ type searchReposDeps interface {
 }
 
 func (sm SearchMod) repos() searchReposDeps { return sm.a.Repos() }
+
+// searchSpaceDeps 是搜索模块用的工作区模块方法：后台的替换写完了，在等写完的退出 / 换工作区接着走。
+type searchSpaceDeps interface {
+	writesStopped()
+}
+
+func (sm SearchMod) space() searchSpaceDeps { return sm.a.Space() }
 
 // searchTreeDeps 是搜索模块用的文件树模块方法。
 type searchTreeDeps interface {

@@ -94,7 +94,7 @@ func (s *SearchState) noteRefactor(files []undoFile, open int) (big bool) {
 }
 
 // CanUndoReplace 是有能撤销的替换或重构（摘要行的"撤销上次替换"、命令面板）。
-func (s *SearchState) CanUndoReplace() bool { return s.lastReplace != nil }
+func (s *SearchState) CanUndoReplace() bool { return s.lastReplace != nil && s.replaceRun == nil } // 写着的时候不撤（会和它抢着写同几个文件）
 
 // UndoIsRefactor 是能撤销的那次是重构（摘要行的链接写"撤销上次重构"）。
 func (s *SearchState) UndoIsRefactor() bool { return s.lastReplace != nil && s.lastReplace.refactor }

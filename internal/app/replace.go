@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"crypto/sha256"
 	"errors"
 	"fmt"
@@ -9,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/i18n"
@@ -32,9 +34,22 @@ func (sm SearchMod) ShowReplace() {
 	}
 }
 
-// CanReplace 是现在能不能替换：搜完了、没出错、不在搜。
+// CanReplace 是现在能不能替换：搜完了、没出错、不在搜，上一次替换也写完了（replaceRun）。
 func (s *SearchState) CanReplace() bool {
-	return s.Done && !s.Running && s.Res.Err == nil && s.matcher != nil
+	return s.Done && !s.Running && s.Res.Err == nil && s.matcher != nil && s.replaceRun == nil
+}
+
+// replaceRun 是在后台写盘的一次替换（没开着的文件）：跑着时不能再替换，退出、换工作区等它写完（WritesRunning）。
+type replaceRun struct {
+	files int // 要写的文件数
+}
+
+// replacing 是在后台写盘的替换（WritesRunning 列它）：没有为空。
+func (sm SearchMod) replacing() string {
+	if r := sm.a.Ws.Search.replaceRun; r != nil {
+		return i18n.Tn("替换 %d 个文件", r.files)
+	}
+	return ""
 }
 
 // Preview 是第 i 处换成 Replace 之后的字（正则展开 $1，预览里对不上时原样给 Replace），换行画成 ⏎。
@@ -111,6 +126,7 @@ func (sm SearchMod) ReplaceAll() {
 // replaced 是一个文件替换的结果。
 type replaced struct {
 	repo        *Repo
+	root        string
 	path        string
 	done, stale int
 	fresh       []search.Match // 换完重搜的结果；nil 且 keep 时留着原来的
@@ -154,13 +170,55 @@ func (sm SearchMod) ReplaceMatches(idx []int) {
 	if len(groups) == 0 {
 		return
 	}
-	var results []replaced
+	// 开着的文件在主线程上改缓冲区；没开着的读盘、换、编码、写回放到后台一起做（几千个文件在主线程上要卡好几秒），
+	// 写完回主线程合在一起：重搜的结果换进列表、记撤销、报告。跑着时不能再替换（CanReplace），退出、换工作区等它写完。
+	results := make([]replaced, len(groups))
+	var jobs []diskJob
+	for i, g := range groups {
+		repo := sm.a.RepoFor(g.root)
+		if repo == nil || sm.openDocAt(g.root, g.path) != nil {
+			results[i] = sm.replaceIn(g.root, g.path, g.ms)
+			continue
+		}
+		jobs = append(jobs, diskJob{i: i, repo: repo, name: repo.Name, root: g.root, rel: g.path, ms: g.ms, dismissed: s.dismissedIn(g.root, g.path)})
+	}
+	if len(jobs) == 0 {
+		sm.finishReplace(results)
+		return
+	}
+	gen, m, repl, maxSize := s.gen.Count(), s.matcher, s.Replace, s.resQ.MaxSize()
+	s.replaceRun = &replaceRun{files: len(jobs)}
+	sm.a.Ws.Toast = i18n.Tn("正在替换 %d 个文件…", len(jobs))
+	core.Go(wsScope(sm.a), func(ctx context.Context) ([]diskDone, error) {
+		done := make([]diskDone, 0, len(jobs))
+		for _, j := range jobs {
+			if ctx.Err() != nil { // 关了窗口：后面的不写了（写了的照样在 done 里，可是回不了主线程了）
+				break
+			}
+			done = append(done, replaceOnDisk(j, m, repl, maxSize))
+		}
+		return done, nil
+	}, func(done []diskDone, _ error) {
+		s.replaceRun = nil
+		same := s.gen.Is(gen) // 还是同一次搜索的结果（重搜了变了的文件不算换了一次）：排除了的跟着挪
+		for _, d := range done {
+			results[d.i] = d.res
+			if same && d.changed {
+				s.setDismissedIn(d.root, d.rel, d.moved)
+			}
+		}
+		sm.finishReplace(results)
+		sm.space().writesStopped() // 在等写完的退出 / 换工作区接着走
+	})
+}
+
+// finishReplace 是替换做完以后：重搜的结果换进列表（还是这次搜索的结果时）、记撤销、报告。
+func (sm SearchMod) finishReplace(results []replaced) {
+	s := &sm.a.Ws.Search
 	fresh := map[fileKey][]search.Match{}
-	for _, g := range groups {
-		res := sm.replaceIn(g.root, g.path, g.ms)
-		results = append(results, res)
-		if !res.keep {
-			fresh[fileKey{g.root, g.path}] = res.fresh
+	for _, res := range results {
+		if !res.keep && res.repo != nil {
+			fresh[fileKey{res.root, res.path}] = res.fresh
 		}
 	}
 	s.splice(fresh)
@@ -171,10 +229,29 @@ func (sm SearchMod) ReplaceMatches(idx []int) {
 	}
 }
 
+// diskJob 是一个没开着的文件要在后台换的几处。只带主线程上取好的值，后台不碰 App 的状态。
+type diskJob struct {
+	i          int // 在 results 里的位置
+	repo       *Repo
+	name, root string
+	rel        string
+	ms         []search.Match
+	dismissed  []matchKey // 这个文件里排除了的几处：换完跟着挪
+}
+
+// diskDone 是 diskJob 做完：结果、排除了的几处挪到了哪（changed：文件改了，原来的换成 moved）。
+type diskDone struct {
+	i         int
+	root, rel string
+	res       replaced
+	moved     []matchKey
+	changed   bool
+}
+
 // replaceIn 换掉一个文件里的 ms：开着、能编辑的改缓冲区，否则读盘、换好写回；换完在内存里重搜这个文件。
 func (sm SearchMod) replaceIn(root, rel string, ms []search.Match) replaced {
 	s := &sm.a.Ws.Search
-	res := replaced{repo: sm.a.RepoFor(root), path: rel}
+	res := replaced{repo: sm.a.RepoFor(root), root: root, path: rel}
 	if res.repo == nil {
 		res.keep, res.err = true, errors.New(i18n.Tf("%s 已经不在列表里了", ms[0].Repo))
 		return res
@@ -216,56 +293,13 @@ func (sm SearchMod) replaceIn(root, rel string, ms []search.Match) replaced {
 			res.dirty = !clean || res.err != nil
 		}
 	default:
-		// 没开着（或开着没改、但磁盘上已经被别的程序改了，编辑器里那份是旧的）：直接改磁盘
-		fi, err := os.Lstat(abs)
-		if err != nil {
-			res.keep, res.err = true, err
-			return res
+		// 开着没改、但磁盘上已经被别的程序改了（编辑器里那份是旧的）：直接改磁盘，和没开着的一样
+		d := replaceOnDisk(diskJob{repo: res.repo, name: res.repo.Name, root: root, rel: rel, ms: ms, dismissed: s.dismissedIn(root, rel)},
+			s.matcher, s.Replace, s.resQ.MaxSize())
+		if d.changed {
+			s.setDismissedIn(root, rel, d.moved)
 		}
-		if fi.Mode()&os.ModeSymlink != 0 {
-			// 符号链接：写盘会改到它指向的文件（可能在工作区外面），确认框和 Git 面板说的却是这个链接（M26）
-			res.keep, res.err = true, link
-			return res
-		}
-		if !fi.Mode().IsRegular() || fi.Size() > s.resQ.MaxSize() {
-			res.stale = len(ms)
-			return res
-		}
-		raw, err := os.ReadFile(abs)
-		if err != nil {
-			res.keep, res.err = true, err
-			return res
-		}
-		// 和打开时一样认编码（老编码编回去比对过）：在解出来的文字上换，按原来的编码写回（BOM 补回）；写不回的编码不动
-		text, enc, editable := textenc.Decode(raw)
-		if enc == textenc.Binary {
-			res.stale = len(ms)
-			return res
-		}
-		if !editable {
-			res.keep, res.readonly, res.enc, res.lossy = true, true, enc, enc.Writable() // 能写的编码还不能编辑 = 编不回原样
-			return res
-		}
-		if n := textenc.Unencodable(s.Replace, enc); n > 0 {
-			res.keep, res.err = true, errors.New(i18n.Tn("替换成的文字有 %d 个字 %s 写不了", n, enc.Label()))
-			return res
-		}
-		data = []byte(text)
-		edits, res.stale = s.matcher.Plan(data, ms, s.Replace)
-		if len(edits) > 0 {
-			out = search.Apply(data, edits)
-			b := textenc.Encode(string(out), enc)
-			if b == nil {
-				res.keep, res.err = true, errors.New(i18n.Tf("编不回 %s", enc.Label()))
-				return res
-			}
-			if err := files.WriteAtomicNoSync(abs, b, fi.Mode().Perm()); err != nil {
-				res.keep, res.err = true, err
-				return res
-			}
-			res.wrote = true
-			res.undo = &undoFile{root: root, rel: rel, before: raw, afterSum: sha256.Sum256(b), mode: fi.Mode().Perm()}
-		}
+		return d.res
 	}
 	res.done = len(edits)
 	if out == nil {
@@ -277,6 +311,82 @@ func (sm SearchMod) replaceIn(root, rel string, ms []search.Match) replaced {
 		res.fresh[k].Repo, res.fresh[k].Root, res.fresh[k].Path = res.repo.Name, root, rel
 	}
 	return res
+}
+
+// replaceOnDisk 换掉一个没开着的文件里的 j.ms：读盘、在解出来的文字上换、按原来的编码写回；换完在内存里重搜。
+// 可以在后台调：只用 j 和传进来的值，不碰 App 的状态（排除了的几处算好挪到哪，主线程上再放回去）。
+func replaceOnDisk(j diskJob, m *search.Matcher, repl string, maxSize int64) diskDone {
+	res := replaced{repo: j.repo, root: j.root, path: j.rel}
+	done := func() diskDone { return diskDone{i: j.i, root: j.root, rel: j.rel, res: res} }
+	ms, root, rel := j.ms, j.root, j.rel
+	abs := filepath.Join(root, filepath.FromSlash(rel))
+	link := errors.New(i18n.T("是符号链接，没替换（会改到它指向的文件）"))
+	var (
+		data, out []byte
+		edits     []search.Edit
+	)
+	fi, err := os.Lstat(abs)
+	if err != nil {
+		res.keep, res.err = true, err
+		return done()
+	}
+	if fi.Mode()&os.ModeSymlink != 0 {
+		// 符号链接：写盘会改到它指向的文件（可能在工作区外面），确认框和 Git 面板说的却是这个链接（M26）
+		res.keep, res.err = true, link
+		return done()
+	}
+	if !fi.Mode().IsRegular() || fi.Size() > maxSize {
+		res.stale = len(ms)
+		return done()
+	}
+	raw, err := os.ReadFile(abs)
+	if err != nil {
+		res.keep, res.err = true, err
+		return done()
+	}
+	// 和打开时一样认编码（老编码编回去比对过）：在解出来的文字上换，按原来的编码写回（BOM 补回）；写不回的编码不动
+	text, enc, editable := textenc.Decode(raw)
+	if enc == textenc.Binary {
+		res.stale = len(ms)
+		return done()
+	}
+	if !editable {
+		res.keep, res.readonly, res.enc, res.lossy = true, true, enc, enc.Writable() // 能写的编码还不能编辑 = 编不回原样
+		return done()
+	}
+	if n := textenc.Unencodable(repl, enc); n > 0 {
+		res.keep, res.err = true, errors.New(i18n.Tn("替换成的文字有 %d 个字 %s 写不了", n, enc.Label()))
+		return done()
+	}
+	data = []byte(text)
+	edits, res.stale = m.Plan(data, ms, repl)
+	if len(edits) > 0 {
+		out = search.Apply(data, edits)
+		b := textenc.Encode(string(out), enc)
+		if b == nil {
+			res.keep, res.err = true, errors.New(i18n.Tf("编不回 %s", enc.Label()))
+			return done()
+		}
+		if err := files.WriteAtomicNoSync(abs, b, fi.Mode().Perm()); err != nil {
+			res.keep, res.err = true, err
+			return done()
+		}
+		res.wrote = true
+		res.undo = &undoFile{root: root, rel: rel, before: raw, afterSum: sha256.Sum256(b), mode: fi.Mode().Perm()}
+	}
+	res.done = len(edits)
+	if out == nil {
+		out = search.Apply(data, edits)
+	}
+	res.fresh = m.Find(out)
+	for k := range res.fresh {
+		res.fresh[k].Repo, res.fresh[k].Root, res.fresh[k].Path = j.name, root, rel
+	}
+	d := done()
+	if len(edits) > 0 {
+		d.moved, d.changed = shiftDismissed(j.dismissed, data, out, edits), true
+	}
+	return d
 }
 
 // openDocAt 是所有组里开着的、读好了的这个文件的标签。
@@ -302,19 +412,44 @@ func (s *SearchState) moveDismissed(root, rel string, data, out []byte, edits []
 	if len(s.dismissed) == 0 || len(edits) == 0 {
 		return
 	}
-	var moved []matchKey
+	s.setDismissedIn(root, rel, shiftDismissed(s.dismissedIn(root, rel), data, out, edits))
+}
+
+// dismissedIn 是这个文件里排除了的几处。
+func (s *SearchState) dismissedIn(root, rel string) []matchKey {
+	var ks []matchKey
 	for k := range s.dismissed {
-		if k.root != root || k.path != rel {
-			continue
-		}
-		delete(s.dismissed, k)
-		if line, col, ok := search.Shift(data, out, edits, k.line, k.col); ok {
-			moved = append(moved, matchKey{root, rel, line, col})
+		if k.root == root && k.path == rel {
+			ks = append(ks, k)
 		}
 	}
-	for _, k := range moved {
+	return ks
+}
+
+// setDismissedIn 把这个文件里排除了的几处换成 ks。
+func (s *SearchState) setDismissedIn(root, rel string, ks []matchKey) {
+	for k := range s.dismissed {
+		if k.root == root && k.path == rel {
+			delete(s.dismissed, k)
+		}
+	}
+	for _, k := range ks {
+		if s.dismissed == nil {
+			s.dismissed = map[matchKey]bool{}
+		}
 		s.dismissed[k] = true
 	}
+}
+
+// shiftDismissed 是排除了的几处 ks 在 data 按 edits 改成 out 之后挪到哪（那一处被换掉了的不要）。不碰状态，后台可以调。
+func shiftDismissed(ks []matchKey, data, out []byte, edits []search.Edit) []matchKey {
+	var moved []matchKey
+	for _, k := range ks {
+		if line, col, ok := search.Shift(data, out, edits, k.line, k.col); ok {
+			moved = append(moved, matchKey{k.root, k.path, line, col})
+		}
+	}
+	return moved
 }
 
 // splice 把重搜的几个文件的结果换进 Res.Matches（顺序不变，没有结果了的文件去掉），重算文件数和列表的行。
@@ -391,7 +526,7 @@ func (sm SearchMod) reportReplace(results []replaced) {
 			l.n, l.files = l.n+r.done, l.files+1
 			l.lines = append(l.lines, i18n.Tf("%s：%d 处", r.path, r.done))
 		}
-		if r.wrote {
+		if r.wrote && !r.repo.Gone() { // 后台写的时候移除了的仓库不刷新
 			sm.repos().RefreshRepo(r.repo, WhyFileOp)
 		}
 	}

@@ -72,6 +72,7 @@ func TestSaveUnencodable(t *testing.T) {
 	searchFor(t, a, wait, search.Query{Text: "foo"})
 	s.Replace = "😀"
 	a.Search().ReplaceMatches([]int{matchAt(t, s, "sj.txt", 1, len(line))})
+	waitReplace(wait, a)
 	if got, _ := os.ReadFile(q); !bytes.Equal(got, sj) {
 		t.Error("替换成写不进去的字也换了")
 	}
@@ -81,6 +82,7 @@ func TestSaveUnencodable(t *testing.T) {
 	a.Win().Dismiss(a.Win().Alerting())
 	s.Replace = "済"
 	a.Search().ReplaceMatches([]int{matchAt(t, s, "sj.txt", 1, len(line))})
+	waitReplace(wait, a)
 	if got, _ := os.ReadFile(q); !bytes.Equal(got, encodeAs(t, japanese.ShiftJIS, line+"済\n")) {
 		t.Errorf("按 Shift_JIS 写回：%q，提示 %q", got, a.Ws.Toast)
 	}

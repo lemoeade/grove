@@ -346,6 +346,7 @@ func TestUndoReplaceSkipsChanged(t *testing.T) {
 	c.Buf.Set("bar\n")
 	searchFor(t, a, wait, search.Query{Text: "foo", Include: "a.txt"})
 	a.Search().ReplaceFile(0)
+	waitReplace(wait, a)
 	r.Write("a.txt", "改了\n")
 	a.Search().UndoReplace()
 	confirm(t, a, wait, "撤销上次替换？")
@@ -356,12 +357,14 @@ func TestUndoReplaceSkipsChanged(t *testing.T) {
 	// 问着的时候又替换了一次：不撤销
 	searchFor(t, a, wait, search.Query{Text: "foo"})
 	a.Search().ReplaceFile(matchAt(t, s, "d.txt", 1, 0))
+	waitReplace(wait, a)
 	a.Search().UndoReplace()
 	fn := a.Win().Confirming().Fn
 	a.Win().Cancel()
 	r.Write("e.txt", "foo\n")
 	searchFor(t, a, wait, search.Query{Text: "foo"})
 	a.Search().ReplaceFile(0)
+	waitReplace(wait, a)
 	fn()
 	if a.Ws.Toast != "问的时候又替换或重构了一次，没有撤销" || read("d.txt") != "bar\n" {
 		t.Errorf("又替换了一次：%q d %q", a.Ws.Toast, read("d.txt"))
@@ -376,6 +379,7 @@ func TestUndoReplaceSkipsChanged(t *testing.T) {
 	wait("读文件", func() bool { return f.Buf != nil })
 	searchFor(t, a, wait, search.Query{Text: "foo", Include: "f.txt"})
 	a.Search().ReplaceFile(0)
+	waitReplace(wait, a)
 	if f.Buf.String() != "bar\n" || s.CanUndoReplace() {
 		t.Errorf("只改了缓冲区：%q 能撤销 %v", f.Buf.String(), s.CanUndoReplace())
 	}
@@ -384,10 +388,12 @@ func TestUndoReplaceSkipsChanged(t *testing.T) {
 	r.Write("g.txt", "foo\n")
 	searchFor(t, a, wait, search.Query{Text: "foo", Include: "g.txt"})
 	a.Search().ReplaceFile(0)
+	waitReplace(wait, a)
 	r.Write("h.txt", "foo\n")
 	searchFor(t, a, wait, search.Query{Text: "foo", Include: "h.txt"})
 	r.Write("h.txt", "xx foo\n")
 	a.Search().ReplaceFile(0)
+	waitReplace(wait, a)
 	if !s.CanUndoReplace() || !strings.Contains(a.Ws.Toast, "变了") {
 		t.Errorf("没换成也清了：%v %q", s.CanUndoReplace(), a.Ws.Toast)
 	}
@@ -396,6 +402,7 @@ func TestUndoReplaceSkipsChanged(t *testing.T) {
 	r.Write("big.txt", strings.Repeat("0123456789\n", 21<<20/11)+"foo\n")
 	searchFor(t, a, wait, search.Query{Text: "foo", Include: "big.txt", Big: true})
 	a.Search().ReplaceFile(0)
+	waitReplace(wait, a)
 	if s.CanUndoReplace() || !strings.HasSuffix(a.Ws.Toast, "；这次太大（原文件合计超过 20 MB），不能撤销") {
 		t.Errorf("太大：%v %q", s.CanUndoReplace(), a.Ws.Toast)
 	}

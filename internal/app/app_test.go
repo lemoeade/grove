@@ -90,6 +90,11 @@ func newTestAppIn(t *testing.T, ws, stateDir string) (*App, func(what string, co
 	return a, wait
 }
 
+// waitReplace 等后台写盘的替换做完、结果回到主线程（没开着的文件在后台写，replace.go）。
+func waitReplace(wait func(what string, cond func() bool), a *App) {
+	wait("替换写完", func() bool { return a.Ws.Search.replaceRun == nil })
+}
+
 // idle 是仓库没有在跑的操作、也没有在读状态。
 func idle(r *Repo) func() bool {
 	return func() bool { return r.Ops.Busy == "" && len(r.Ops.Queue) == 0 && !r.Loading && r.Loaded }

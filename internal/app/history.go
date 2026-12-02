@@ -112,6 +112,24 @@ type History struct {
 	localFor string // Local 是哪个文件的（绝对路径），空为没有
 
 	reach headReach // HEAD 往前、在读进来的历史里走得到的提交（inHead 用，HEAD 或历史变了才重算）
+
+	// unpushed 是当前分支的历史读到的那些里没推送的（读了不止 git.MaxUnpushed 条时另列的，见 HistMod.Unpushed）；
+	// 没另列时为 nil
+	unpushed map[string]bool
+}
+
+// Unpushed 是提交 hash 在 HEAD 往前、还没在任何远程分支里（历史里标"未推送"）。仓库的 Extra 只列最新的
+// git.MaxUnpushed 个：不止这些时（UnpushedCut），当前分支的历史读到的那几页另列过一份，读到的都核对得到。
+func (hm HistMod) Unpushed(r *Repo, hash string) bool {
+	if r.Extra.Unpushed[hash] {
+		return true
+	}
+	return r.Extra.UnpushedCut && HistOf(r).unpushed[hash]
+}
+
+// Pushed 是提交 hash 在某个远程分支里（网页上看得到）：同 git.Extra.Pushed，只是读到的当前分支历史都核对过。
+func (hm HistMod) Pushed(r *Repo, hash string) bool {
+	return r.Extra.HasRemote && !hm.Unpushed(r, hash)
 }
 
 // HistExpand 是历史里展开着的提交：点标题开、再点收（回车也一样），开别的不收这个，方向键只移选中，像 VS Code 的源代码管理图。
@@ -339,6 +357,10 @@ func (hm HistMod) LoadHistory(r *Repo, reset bool) {
 	}
 	hm.repos().readyAsk(r, readyHist)
 	t0 := time.Now()
+	// 当前分支的历史（--date-order，和 git.UnpushedN 同一个次序）读到的比仓库 Extra 列的没推送的多：读到几条就列几个，
+	// 不然更老的没推送的提交当成推送过（没有"未推送"标记，"在网页上打开"能点、打开是 404）
+	plainHead := q.Rev == "" && !q.All && q.Path == "" && len(q.Paths) == 0 && !q.Narrowed()
+	listUnpushed := plainHead && r.Extra.HasRemote && skip+count > git.MaxUnpushed
 	core.Go(repoScope(hm.a, r), func(ctx context.Context) (histPage, error) {
 		var head string // 开着"所有分支"时提交图把泳道 0 留给它（看工作树的历史时是那个工作树的 HEAD）
 		if reset && q.All {
@@ -346,8 +368,12 @@ func (hm HistMod) LoadHistory(r *Repo, reset bool) {
 		}
 		bad := hq.resolveDates(ctx, r.Root, &q)
 		cs, err := git.Log(ctx, r.Root, skip, count, q)
+		var unpushed map[string]bool
+		if err == nil && listUnpushed {
+			unpushed, _, _ = git.UnpushedN(ctx, r.Root, skip+count) // 读不了就算了：退回 Extra 列的那些
+		}
 		took := time.Since(t0)
-		return histPage{head, bad, cs, took}, err
+		return histPage{head, bad, cs, took, unpushed}, err
 	}, func(p histPage, err error) {
 		head, bad, cs, took := p.head, p.bad, p.cs, p.took
 		if !h.gen.Is(gen) || r.Gone() {
@@ -363,6 +389,9 @@ func (hm HistMod) LoadHistory(r *Repo, reset bool) {
 		n := len(cs)
 		if agent { // 只看 agent 写的：读一页再筛，提交不连续，和搜索一样不算提交图
 			cs = slices.DeleteFunc(cs, func(c git.Commit) bool { return c.Agent == "" })
+		}
+		if reset || p.unpushed != nil {
+			h.unpushed = p.unpushed // 列的是读到的全部（skip+count 个）：接着读的那页也换掉整份
 		}
 		if reset {
 			h.src.read = n
@@ -411,12 +440,14 @@ func (hm HistMod) LoadHistory(r *Repo, reset bool) {
 	})
 }
 
-// histPage 是后台读到的一页历史：提交图泳道 0 留给的 HEAD、认不出的日期、提交、读了多久。
+// histPage 是后台读到的一页历史：提交图泳道 0 留给的 HEAD、认不出的日期、提交、读了多久，
+// 读到的当前分支历史里没推送的（History.unpushed；没另列为 nil）。
 type histPage struct {
-	head string
-	bad  []string
-	cs   []git.Commit
-	took time.Duration
+	head     string
+	bad      []string
+	cs       []git.Commit
+	took     time.Duration
+	unpushed map[string]bool
 }
 
 // CommitFiles 是仓库 r 的历史里读过的提交 hash 改的文件。

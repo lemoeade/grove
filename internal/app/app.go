@@ -95,7 +95,7 @@ type Window struct {
 	View       any
 	after      []func()    // AfterFrame 排的、这一帧画完再做的事（frame.go）
 	ticked     []*docs.Doc // 这一帧 BeginFrame 同步过的标签（EndFrame 看半路换没换）
-	focus      FocusReq    // 还没被界面拿走的焦点请求（focus.go）
+	focus      focusState  // 还没被界面拿走的焦点请求和它什么时候说的（focus.go）
 	saveQueued bool        // MarkDirty 排了一次 Flush 还没跑
 	Host       Host        // 和系统打交道的窗口级接缝：废纸篓、访达、浏览器、快速查看、打开 / 存储面板、钟（测试里换掉）
 	Main       MainHooks   // main 给的：设置和关于窗口、日志目录、上次崩溃（测试里多半没有）

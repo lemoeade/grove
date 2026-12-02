@@ -65,6 +65,7 @@ func confirm(t *testing.T, a *App, wait func(string, func() bool), title string)
 	}
 	a.Win().Cancel()
 	c.Fn()
+	waitReplace(wait, a) // 确认的是全部替换时：等后台写完（别的确认没有在写的替换，直接过）
 	return c
 }
 

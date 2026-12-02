@@ -173,20 +173,25 @@ type Extra struct {
 	Head      string          // HEAD 的哈希；还没有提交时为空
 	HeadRoot  bool            // HEAD 没有父提交（仓库的第一个提交）：撤销上次提交灰着
 	HasRemote bool            // 有至少一个远程分支（没有时不标"未推送"：哪个提交都没推送过，标了全是）
-	Unpushed  map[string]bool // HEAD 上还没在任何远程分支里的提交（最多 MaxUnpushed 个）
-	Stashes   []Stash         // 贮藏，最新的在前（最多 MaxStashes 条）
-	Remotes   []Remote        // 远程，按名字排（git remote -v）
-	Web       Web             // origin（没有就第一个远程）在 GitHub / GitLab 上的网页；不认识的主机为零值
-	GitDir    string          // 这个工作树的 git 目录（绝对路径）
-	CommonDir string          // 公共 git 目录：普通仓库和 GitDir 一样，链接的工作树是主仓库的 .git
-	Linked    bool            // 这个仓库是 git worktree add 出来的链接工作树（GitDir 在主仓库的 .git/worktrees 下）
-	Subs      []Submodule     // 子模块（.gitmodules 里登记的，最多 MaxSubmodules 个）；没有为 nil
+	Unpushed  map[string]bool // HEAD 上还没在任何远程分支里的提交（按 --date-order 最新的 MaxUnpushed 个）
+	// UnpushedCut 是没推送的不止 MaxUnpushed 个，Unpushed 只列了最新的那些：不在里面的不一定推送过。
+	// 当前分支的历史读得比它多时，历史模块按读到的条数另列一份（UnpushedN），见 HistMod.Unpushed。
+	UnpushedCut bool
+	Stashes     []Stash     // 贮藏，最新的在前（最多 MaxStashes 条）
+	Remotes     []Remote    // 远程，按名字排（git remote -v）
+	Web         Web         // origin（没有就第一个远程）在 GitHub / GitLab 上的网页；不认识的主机为零值
+	GitDir      string      // 这个工作树的 git 目录（绝对路径）
+	CommonDir   string      // 公共 git 目录：普通仓库和 GitDir 一样，链接的工作树是主仓库的 .git
+	Linked      bool        // 这个仓库是 git worktree add 出来的链接工作树（GitDir 在主仓库的 .git/worktrees 下）
+	Subs        []Submodule // 子模块（.gitmodules 里登记的，最多 MaxSubmodules 个）；没有为 nil
 }
 
 // HeadPushed 是 HEAD 已经在某个远程分支里了（这时 amend 会改掉别人可能已经拿到的提交）。
 func (x Extra) HeadPushed() bool { return x.Head != "" && x.Pushed(x.Head) }
 
 // Pushed 是这个提交在某个远程分支里（网页上看得到）。只核对 HEAD 往前的那些，别的分支上的当推送过。
+// UnpushedCut 时比 Unpushed 列的更老的那些也当推送过：要准的话用 HistMod.Pushed（当前分支读到的历史都核对过）。
+// HEAD 总是准的：rev-list 第一个列的就是它。
 func (x Extra) Pushed(hash string) bool { return x.HasRemote && !x.Unpushed[hash] }
 
 // ReadExtra 读仓库的 Extra（rev-parse、for-each-ref、rev-list、stash list、remote -v、submodule status，都只读）。
@@ -223,15 +228,27 @@ func ReadExtra(ctx context.Context, root string) (Extra, error) {
 	if x.Head == "" || !x.HasRemote {
 		return x, nil
 	}
-	out, err = RunCtx(ctx, root, "rev-list", "-n", strconv.Itoa(MaxUnpushed), "HEAD", "--not", "--remotes")
+	x.Unpushed, x.UnpushedCut, err = UnpushedN(ctx, root, MaxUnpushed)
+	return x, err
+}
+
+// UnpushedN 列 HEAD 上还没在任何远程分支里的提交，按 --date-order 最新的 n 个；cut 是不止 n 个。
+// 和历史（git log --date-order HEAD）同一个次序：推送过的提交的祖先都推送过，没推送的提交的子提交也都没推送，
+// 所以历史前 k 条里没推送的，正好是这里的前几个（不超过 k 个）。历史读了 k 条，列 k 个就全核对到了。
+func UnpushedN(ctx context.Context, root string, n int) (set map[string]bool, cut bool, err error) {
+	out, err := RunCtx(ctx, root, "rev-list", "--date-order", "-n", strconv.Itoa(n+1), "HEAD", "--not", "--remotes")
 	if err != nil {
-		return x, err
+		return nil, false, err
 	}
-	x.Unpushed = map[string]bool{}
-	for _, h := range strings.Fields(string(out)) {
-		x.Unpushed[h] = true
+	hs := strings.Fields(string(out))
+	if cut = len(hs) > n; cut {
+		hs = hs[:n]
 	}
-	return x, nil
+	set = make(map[string]bool, len(hs))
+	for _, h := range hs {
+		set[h] = true
+	}
+	return set, cut, nil
 }
 
 // ReadStashes 读贮藏列表（git stash list），读不了时为空。

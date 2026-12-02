@@ -641,7 +641,8 @@ func histCommitRow(win *app.Window, wsp *app.Workspace, actApp histCommitRowAppA
 				commitTitle(c, cm, left)
 				return
 			}
-			commitLine(wsp.Repos, c, r, cm, commitLook{sel: sel, hover: hover, left: left, lane: lane, tight: histTight(win.Layout()), minSubject: win.Lay.RightW * histSubjectMin})
+			commitLine(wsp.Repos, c, r, cm, commitLook{sel: sel, hover: hover, left: left, lane: lane, tight: histTight(win.Layout()), minSubject: win.Lay.RightW * histSubjectMin,
+				unpushed: actHist.Unpushed(r, cm.Hash)})
 		})
 	}, tail)
 	return click
@@ -676,6 +677,7 @@ type commitLook struct {
 	lane       int     // 提交图里的泳道，没有提交图是 -1
 	tight      bool    // 右栏窄（histTight）：时间只写星期几、分支胶囊收紧
 	minSubject float32 // 标题至少这么宽，挤的时候先缩分支胶囊
+	unpushed   bool    // 还没推送（HistMod.Unpushed）：右边画没推送的箭头
 }
 
 // commitLine 是收起的提交那一行：（所有仓库时仓库圆点）标题（合并提交次要色），右边依次是分支 / 标签、
@@ -696,7 +698,7 @@ func commitLine(repos []*app.Repo, c *wui.Context, r *app.Repo, cm git.Commit, k
 			s.TextColor(muted)
 		}
 		refChips(c, r, cm, k.lane, k.sel, k.tight, muted)
-		if r.Extra.Unpushed[cm.Hash] {
+		if k.unpushed {
 			col := t.Warning
 			if k.sel {
 				col = muted
@@ -844,7 +846,7 @@ func commitCard(win *app.Window, wsp *app.Workspace, actApp commitCardAppActs, a
 		el.Padding(0, 8, 2, left)
 	}
 	el.Children(func() {
-		commitMeta(c, r, cm, all, lane)
+		commitMeta(c, r, cm, all, lane, actHist.Unpushed(r, cm.Hash))
 		commitBody(win.Layout(), actHist.ToggleCommitBody, c, r, cm)
 		wui.Row(c).Gap(6).AlignItems(wui.Center).MinWidth(0).Children(func() {
 			hash := wui.Row(c).AlignItems(wui.Center).Padding(2, 0).Shrink(0).
@@ -876,7 +878,7 @@ func commitCard(win *app.Window, wsp *app.Workspace, actApp commitCardAppActs, a
 					if w.OK() {
 						web = i18n.Tf("在 %s 打开", w.Site())
 					}
-					squareButton(c, iconExternal, web, web, midToolSize, iconRow, !w.OK() || !r.Extra.Pushed(cm.Hash), func() { actGit.OpenWeb(w.Commit(cm.Hash)) })
+					squareButton(c, iconExternal, web, web, midToolSize, iconRow, !w.OK() || !actHist.Pushed(r, cm.Hash), func() { actGit.OpenWeb(w.Commit(cm.Hash)) })
 				}
 				more := squareButton(c, iconMore, i18n.T("更多"), i18n.T("更多：完整哈希、邮箱、时间、父提交和提交的操作"), midToolSize, iconRow, false, func() {})
 				menuButton(wsOf(win, wsp), c, more, menuOwner{"commitMore", r.Root + "\x00" + cm.Hash}, func(m menu) { commitMoreMenu(win, actApp, actGit, actHist, actOps, m, r, cm) })
@@ -894,7 +896,7 @@ func commitCard(win *app.Window, wsp *app.Workspace, actApp commitCardAppActs, a
 }
 
 // commitMeta 是卡片的信息行："作者 · agent · 今天 08:32"（悬停是邮箱、agent 和完整时间），右边是分支 / 标签和没推送的箭头。
-func commitMeta(c *wui.Context, r *app.Repo, cm git.Commit, all bool, lane int) {
+func commitMeta(c *wui.Context, r *app.Repo, cm git.Commit, all bool, lane int, unpushed bool) {
 	t := c.Theme()
 	muted := t.TextMuted
 	var meta, tip []string
@@ -918,7 +920,7 @@ func commitMeta(c *wui.Context, r *app.Repo, cm git.Commit, all bool, lane int) 
 		wui.Spacer(c).Grow(1)
 		wui.Row(c).Gap(4).AlignItems(wui.Center).Shrink(0).MaxWidth(150).Children(func() {
 			refChips(c, r, cm, lane, false, false, muted)
-			if r.Extra.Unpushed[cm.Hash] {
+			if unpushed {
 				unpushedMark(c, t.Warning)
 			}
 		})
@@ -1340,7 +1342,7 @@ func allHistRow(win *app.Window, wsp *app.Workspace, actApp allHistRowAppActs, a
 					return
 				}
 				commitLine(wsp.Repos, c, r, cm, commitLook{sel: sel, hover: hover, all: true, repoName: prev < 0 || rows[prev].Repo != r, left: 8, lane: -1,
-					tight: histTight(win.Layout()), minSubject: win.Lay.RightW * histSubjectMin})
+					tight: histTight(win.Layout()), minSubject: win.Lay.RightW * histSubjectMin, unpushed: actHist.Unpushed(r, cm.Hash)})
 			})
 		}, tail)
 	}

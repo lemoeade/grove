@@ -87,6 +87,7 @@ func (a *App) AfterFrame(fn func()) { a.W.after = append(a.W.after, fn) }
 func (a *App) EndFrame() bool {
 	redraw := false
 	a.Git().endWtFrame()
+	a.Win().expireFocus()    // 画完这一帧还没人拿、又等够久了的焦点请求不再等（focus.go）
 	for len(a.W.after) > 0 { // 跑的时候又排了的接着跑
 		fns := a.W.after
 		a.W.after = nil

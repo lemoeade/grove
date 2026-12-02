@@ -2657,5 +2657,9 @@
   "读仓库状态超过 %d 秒没读完，停下了（git 卡住了？）": "Reading the repository status didn't finish within %d seconds, so it was stopped (is git stuck?)",
   "读仓库状态超过 %d 秒没读完，停下了（git 卡住了？）|1": "Reading the repository status didn't finish within %d second, so it was stopped (is git stuck?)",
   "还有 %d 行没列出来，在 Diff 中打开看全部": "%d more lines not listed; open in Diff to see them all",
-  "还有 %d 行没列出来，在 Diff 中打开看全部|1": "%d more line not listed; open in Diff to see it"
+  "还有 %d 行没列出来，在 Diff 中打开看全部|1": "%d more line not listed; open in Diff to see it",
+  "替换 %d 个文件": "Replace in %d files",
+  "替换 %d 个文件|1": "Replace in %d file",
+  "正在替换 %d 个文件…": "Replacing in %d files…",
+  "正在替换 %d 个文件…|1": "Replacing in %d file…"
 }

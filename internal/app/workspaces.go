@@ -416,7 +416,7 @@ func (sp SpaceMod) switchTo(p string, roots []string) {
 	sp.lsp().handOver(n.Ws)                                                           // Manager 留着（Close 里已经退订）；旧的语言服务器回调认出旧 Workspace 的 ctx 取消了
 	sp.a.Ws = n.Ws                                                                    // Window（窗口、设置窗口、系统接口、输出栏、取消后留下锁文件的提示）留着
 	sp.win().dismissIf(func(d Dialog) bool { _, alert := d.(*Alert); return !alert }) // 问的都是旧工作区里的东西；出错提示留着
-	sp.a.W.focus = FocusReq{}                                                         // 焦点请求说的也是旧工作区里的东西
+	sp.a.W.focus = focusState{}                                                       // 焦点请求说的也是旧工作区里的东西
 	if sp.a.W.Win != nil {
 		sp.a.W.Win.SetTitle(sp.Title())
 	}
