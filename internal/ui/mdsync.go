@@ -60,7 +60,7 @@ func (v *mdView) lineAt(y float32) (float64, bool) {
 			return float64(b.line), true
 		}
 		last = i
-		if end := v.spanEnd(v.blocks, b); y < end {
+		if end := v.spanEnd(v.blocks, i); y < end {
 			r0, r1 := v.row(float64(b.line)), v.row(float64(b.next))
 			return v.unrow(r0 + float64((y-b.r.Y)/(end-b.r.Y))*(r1-r0)), true
 		}
@@ -91,11 +91,16 @@ func (v *mdView) sync(set *workspace.Settings, c *wui.Context, d *docs.Doc, el w
 	v.pvTop, v.pvSeen = L, true
 }
 
-// spanEnd 是 bs 里块 b 管到的地方的底（窗口坐标）：下一块（从 b.next 行起的）排出来了是它的顶，不然是 b 自己的底。
-// b 要是 bs 里的一项：两个框是同一次排版量出来的，滚着时也一起动。
-func (v *mdView) spanEnd(bs []mdBlock, b mdBlock) float32 {
+// spanEnd 是 bs 里第 i 块管到的地方的底（窗口坐标）：下一块（从它的 next 行起的）排出来了是它的顶，不然是第 i 块自己的底。
+// 两个框是同一次排版量出来的，滚着时也一起动。bs 按行排（一帧里按文档的顺序放的），下一块只往后找、过了 next 就停：
+// 一般就是紧挨着的那块。lineAt 每帧对每块都要问，从头找是 n² 次。
+func (v *mdView) spanEnd(bs []mdBlock, i int) float32 {
+	b := bs[i]
 	end := b.r.Y + b.r.H
-	for _, n := range bs {
+	for _, n := range bs[i+1:] {
+		if n.line > b.next {
+			break
+		}
 		if n.line == b.next && n.r.H > 0 {
 			return max(n.r.Y, end)
 		}
@@ -159,9 +164,9 @@ func (e *mdEnv) blockMarks(c *wui.Context, start, next, i int, r wui.Rect, ready
 			off := float32(0)
 			if r.H > 0 && L > float64(start) { // 和 lineAt 反过来：这块的第一行到下一块的第一行按屏幕行摊在这块的顶到下一块的顶上
 				span := r.H
-				for _, b := range v.prev { // 上一帧的框：和下一块的框是同一次排版的
+				for k, b := range v.prev { // 上一帧的框：和下一块的框是同一次排版的
 					if b.line == start && b.r.H > 0 {
-						span = v.spanEnd(v.prev, b) - b.r.Y
+						span = v.spanEnd(v.prev, k) - b.r.Y
 					}
 				}
 				if r0, r1 := v.row(float64(start)), v.row(float64(next)); r1 > r0 {

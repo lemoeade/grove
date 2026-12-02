@@ -38,6 +38,29 @@ func TestMdLineAt(t *testing.T) {
 	}
 }
 
+// lineAt 每帧都调（mdView.sync）：块多的预览滚到底时也只该看一遍块，不是每块再把所有块找一遍下一块（n² 次比较）。
+// 两万块（32 KB 的 "#\n" 那种文件）的 n² 是两亿次比较、几百毫秒；看一遍是几十微秒。
+func TestMdLineAtLinear(t *testing.T) {
+	const n = 20000
+	v := &mdView{}
+	for i := range n {
+		v.blocks = append(v.blocks, mdBlock{line: i, next: i + 1, r: wui.Rect{Y: float32(i) * 20, H: 16}})
+	}
+	y := float32(n)*20 + 100 // 过了最后一块：每一块都要看
+	start := time.Now()
+	for range 3 {
+		if got, ok := v.lineAt(y); !ok || got != n-1 {
+			t.Fatalf("lineAt(%v) = %v %v，要 %d", y, got, ok, n-1)
+		}
+	}
+	if got, ok := v.lineAt(float32(n-1)*20 + 8); !ok || got != n-1+0.5 {
+		t.Errorf("最后一块里：lineAt = %v %v", got, ok)
+	}
+	if took, budget := time.Since(start), testutil.Budget(30*time.Millisecond); took > budget {
+		t.Errorf("%d 块的 lineAt 调 3 次用了 %v（预算 %v）：像是每块都把所有块扫一遍", n, took, budget)
+	}
+}
+
 // 并排预览（照 VS Code 的 markdown 预览）：双击预览回到源码那一行；在预览上滚，编辑器跟着滚；编辑器滚到半行，
 // 预览也滚到对应的地方；标题左边悬停出 🔗，点了复制链接；换到别的 Markdown 标签预览跟过去，锁定了就不跟。
 func TestMarkdownPreviewSync(t *testing.T) {

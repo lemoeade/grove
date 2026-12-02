@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -119,3 +120,53 @@ func TestBreadcrumbAndNav(t *testing.T) {
 
 // hasLabel 是界面上有没有正好是 s 的文字或标签。
 func hasLabel(tt *wui.Tester, s string) bool { return slices.Contains(tt.Texts(), s) }
+
+// 面包屑的目录菜单在很宽的目录树上也有数：mygo 的子菜单是建菜单时一起建的，菜单开着时每帧整个重建，
+// 两层 × 每层 80 项不设总数能到上百万项。连子菜单一共不超过 crumbMenuTotal 项，第一层的子目录照样是子菜单；
+// 分不够的第二层子目录是一项，选了在文件树里显示。
+func TestBreadcrumbMenuBounded(t *testing.T) {
+	root, ws := testutil.TempRepo(t)
+	const n = 45
+	for i := range n {
+		for j := range n {
+			dir := filepath.Join(root, fmt.Sprintf("d%02d", i), fmt.Sprintf("s%02d", j))
+			if err := os.MkdirAll(dir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			for k := range 2 {
+				os.WriteFile(filepath.Join(dir, fmt.Sprintf("f%d.txt", k)), nil, 0o644)
+			}
+		}
+	}
+	a, tt, wait := newUI(t, ws, "")
+	r := uitest.Repos(a)[0]
+	a.Ed().OpenFile(r, "README.md", true)
+	wait("README 打开", func() bool { d := a.Ed().CurrentDoc(); return d != nil && uitest.Buf(d) != nil })
+	a.Tree().EnsureFiles(r)
+	wait("文件列表", func() bool { return uitest.Files(r).Loaded })
+	tt.Frame()
+
+	// 一个只放这个菜单的小窗口：建一次菜单放了几项（连子菜单）
+	items := 0
+	mt := wui.NewTester(func(c *wui.Context) {
+		wui.Button(c, "菜单").Menu(func(m *wui.Menu) { items = dirMenu(a.Tree(), a.Term(), a.Ed(), a.Win(), m, r, "", 0, crumbMenuTotal) })
+	}, 200, 100)
+	mt.Frame()
+	if err := mt.Click("菜单"); err != nil {
+		t.Fatal(err)
+	}
+	mt.Frame()
+	if items == 0 || items > crumbMenuTotal {
+		t.Errorf("仓库段的菜单连子菜单放了 %d 项，不该超过 %d", items, crumbMenuTotal)
+	}
+
+	mustClick(t, tt, "位置 demo")
+	// 第一层的目录照样是子菜单；它下面的 45 个目录分不够项，不再有子菜单，选了在文件树里显示
+	if err := tt.ChooseMenuItem("d00", "s00/"); err != nil {
+		t.Fatalf("第一层的目录该是子菜单：%v；菜单 %q", err, tt.Menu())
+	}
+	tt.Frame()
+	if row, ok := a.Tree().TreeRowAt(uitest.TreeSel(a)); !ok || !row.Dir || row.Path != "d00/s00" {
+		t.Errorf("该在文件树里显示 d00/s00：%+v", row)
+	}
+}

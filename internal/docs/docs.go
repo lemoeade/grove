@@ -775,7 +775,7 @@ const (
 // StickySlow 是解析多慢就算“慢”（120 Hz 一帧 8.3 ms，留给光栅化）。变量只为测试能改小。
 var StickySlow = time.Millisecond
 
-// StickyOutline 是粘性滚动用的大纲（ui/gedfile.go）：小文件和 Outline 一样；大的、解析慢的改着的时候先给旧的那棵（行号可能差几行），
+// StickyOutline 是粘性滚动（ui/gedfile.go）和侧栏大纲页（ui/outline.go）用的大纲：小文件和 Outline 一样；大的、解析慢的改着的时候先给旧的那棵（行号可能差几行），
 // wait > 0 时过这么久再来问。
 func (d *Doc) StickyOutline(now time.Time) (t *outline.Tree, wait time.Duration) {
 	if d.derived.srvTree != nil {

@@ -245,10 +245,24 @@ func glyphOf(t *wui.Theme, name string, on, dim bool, size float32) glyph {
 // quietGlyphOf 是文件树里的彩色图标（见 quietMix）：glyphOf 去掉底块，图形的类别色往次级字色混一些；
 // 选中块上、灰显的行和 glyphOf 一样（本来就是单色的）。
 func quietGlyphOf(t *wui.Theme, name string, on, dim bool, size float32) glyph {
-	g := glyphOf(t, name, on, dim, size)
+	return quiet(t, glyphOf(t, name, on, dim, size), on, dim)
+}
+
+// quiet 把带底块的 g 换成文件树里安静的那种（quietGlyphOf）。
+func quiet(t *wui.Theme, g glyph, on, dim bool) glyph {
 	g.tile = wui.Transparent
 	if !on && !dim && g.kind.tint.of == nil {
 		g.ink = g.ink.Mix(t.TextMuted, quietMix)
+	}
+	return g
+}
+
+// fileGlyphOf 是 fileGlyphSize 画的彩色图标：iconTool 那档（文件树）是安静的（quietGlyphOf），小的带底块（glyphOf）。
+// 类别只认一遍：文件树每帧每行都要。
+func fileGlyphOf(t *wui.Theme, name string, on, dim bool, size float32) glyph {
+	g := glyphOf(t, name, on, dim, size)
+	if size >= iconTool {
+		g = quiet(t, g, on, dim)
 	}
 	return g
 }
@@ -273,10 +287,7 @@ func fileGlyphSize(set *workspace.Settings, c *wui.Context, name string, on, dim
 		}
 		return wui.Icon(c, fileKindOf(name).icon).FontSize(size).TextColor(color)
 	}
-	g := glyphOf(t, name, on, dim, size)
-	if size >= iconTool {
-		g = quietGlyphOf(t, name, on, dim, size)
-	}
+	g := fileGlyphOf(t, name, on, dim, size)
 	return wui.Row(c).Size(size, size).Shrink(0).Radius(g.radius).Background(g.tile).
 		AlignItems(wui.Center).Justify(wui.Center).Children(func() {
 		wui.Icon(c, g.kind.icon).FontSize(g.icon).TextColor(g.ink).Shrink(0)
@@ -402,6 +413,12 @@ func folderKindOf(dirs []string) (k folderKind, ok bool) {
 
 // folderColor 是彩色底块风格里目录的颜色：表里有的按名字（folderKindOf），没有的灰；被忽略的更淡；on（实心选中块上）是 AccentText。
 func folderColor(t *wui.Theme, dirs []string, ignored, on bool) wui.Color {
+	k, ok := folderKindOf(dirs)
+	return folderKindColor(t, k, ok, ignored, on)
+}
+
+// folderKindColor 是认好了的目录类别 k（ok 为要上色，见 folderKindOf）的颜色，规则同 folderColor。
+func folderKindColor(t *wui.Theme, k folderKind, ok, ignored, on bool) wui.Color {
 	switch {
 	case on && ignored:
 		return t.AccentText.Alpha(0.75)
@@ -410,7 +427,7 @@ func folderColor(t *wui.Theme, dirs []string, ignored, on bool) wui.Color {
 	case ignored:
 		return t.TextMuted.Alpha(0.5)
 	}
-	if k, ok := folderKindOf(dirs); ok {
+	if ok {
 		return k.tint.color(t)
 	}
 	return t.TextMuted.Alpha(0.8)
@@ -435,10 +452,16 @@ func folderGlyph(set *workspace.Settings, c *wui.Context, dirs []string, open, i
 		}
 		return wui.Icon(c, ic).FontSize(iconTool).TextColor(col)
 	}
-	k, _ := folderKindOf(dirs)
+	ic, col := folderInk(t, dirs, open, ignored, on)
+	return wui.Icon(c, ic).FontSize(iconTool).TextColor(col)
+}
+
+// folderInk 是彩色底块风格里目录的图形和颜色（folderGlyph 画的）：类别只认一遍，文件树每帧每行都要。
+func folderInk(t *wui.Theme, dirs []string, open, ignored, on bool) (*wui.SVG, wui.Color) {
+	k, ok := folderKindOf(dirs)
 	ic := k.icons.closed
 	if open {
 		ic = k.icons.open
 	}
-	return wui.Icon(c, ic).FontSize(iconTool).TextColor(folderColor(t, dirs, ignored, on))
+	return ic, folderKindColor(t, k, ok, ignored, on)
 }

@@ -11,6 +11,7 @@ import (
 	"github.com/lemoeade/grove/internal/testutil"
 	"github.com/lemoeade/grove/internal/text"
 	"github.com/lemoeade/grove/internal/uitest"
+	"github.com/lemoeade/grove/internal/workspace"
 )
 
 // 打字时不在主线程上每个键都整篇重算（issue #11）：开着粘性滚动、文件有改动块，连敲 N 个键，
@@ -91,5 +92,52 @@ func TestTypingNoFullRecompute(t *testing.T) {
 	tt.Frame()
 	if !shown(tt, "第 2 / 2 处改动") {
 		t.Errorf("点打字那一行该开第 2 块的卡：%q", tt.Texts())
+	}
+}
+
+// 侧栏开着大纲时打字也不在主线程上每个键都整篇解析：大纲页和粘性滚动一样，大的、解析慢的文件改着时先给旧的那棵，
+// 停手 StickyPause 再解析一次（粘性滚动关了，只剩大纲页在要大纲）。停手后大纲里有新加的符号。
+func TestTypingOutlinePanel(t *testing.T) {
+	keep := docs.StickySlow
+	docs.StickySlow = 0
+	t.Cleanup(func() { docs.StickySlow = keep })
+
+	var b strings.Builder
+	b.WriteString("package main\n\n")
+	for i := range 40 {
+		fmt.Fprintf(&b, "func F%d() {\n\tprintln(1)\n}\n\n", i)
+	}
+	repo := testutil.NewRepo(t, "outline")
+	repo.Write("big.go", b.String())
+	repo.Commit("base")
+	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
+	uitest.Settings(a).NoStickyScroll = true
+	uitest.SetSidebar(a, true)
+	uitest.SetSidebarMode(a, workspace.ModeOutline)
+	d := a.Ed().OpenFile(uitest.Repos(a)[0], "big.go", true)
+	wait("大纲", func() bool { return uitest.Buf(d) != nil && !uitest.Loading(d) && tt.HasText("F0") })
+	a.Win().RequestFocus(app.FocusEditor)
+	d.GoTo(text.Pos{Line: 1, Col: 0})
+	tt.Frame()
+	tt.Frame()
+
+	parses := docs.OutlineParses()
+	const n = 20
+	for _, ch := range "\nfunc Zed() {}" {
+		tt.Type(string(ch))
+		tt.Frame()
+	}
+	for range n {
+		tt.Type("x")
+		tt.Frame()
+	}
+	if got := docs.OutlineParses() - parses; got > 1 {
+		t.Errorf("大纲页开着连敲键大纲解析了 %d 次，应在停手前不解析（至多 1 次）", got)
+	}
+	tt.Advance(docs.StickyPause + 50e6)
+	tt.Frame()
+	tt.Frame()
+	if !tt.HasText("Zed") {
+		t.Errorf("停手后大纲该有新加的 Zed：%q", tt.Texts())
 	}
 }
