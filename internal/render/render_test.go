@@ -506,3 +506,37 @@ func TestEvalError(t *testing.T) {
 		t.Errorf("老 WebKit 照旧当源码错：%#v", err)
 	}
 }
+
+// 后端刚建不起来时 Wait 不排队、直接给那个错：错要在锁里读（渲染的 goroutine 重试时在锁里改它），-race 下不报数据竞争；
+// 给的错和 ok 是同一次读的。
+func TestWaitOpenErrLocked(t *testing.T) {
+	r := New(func() (Backend, error) { return nil, errors.New("no window") }, func() {})
+	defer r.Close()
+	r.mu.Lock()
+	r.openErr, r.lastFail = "no window", time.Now()
+	r.mu.Unlock()
+	stop := make(chan struct{})
+	done := make(chan struct{})
+	go func() { // 像重试那样在锁里换掉错
+		defer close(done)
+		for i := 0; ; i++ {
+			select {
+			case <-stop:
+				return
+			default:
+			}
+			r.mu.Lock()
+			r.openErr, r.lastFail = fmt.Sprintf("no window %d", i), time.Now()
+			r.mu.Unlock()
+		}
+	}()
+	q := Request{Kind: Mermaid, Src: "graph TD; A", Scale: 1}
+	for range 2000 {
+		res, ok := r.Wait(context.Background(), q)
+		if !ok || !strings.HasPrefix(res.Err, "no window") {
+			t.Fatalf("Wait = %+v %v", res, ok)
+		}
+	}
+	close(stop)
+	<-done
+}

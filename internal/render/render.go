@@ -252,8 +252,9 @@ func (r *Renderer) Wait(ctx context.Context, q Request) (Result, bool) {
 		r.enqueue(job{k: k, req: q})
 		if !r.queued[k] { // 后端刚建不起来，没排上
 			r.waiters[k] = r.waiters[k][:len(r.waiters[k])-1]
+			failed := r.openErrText() // 锁里读一次：渲染的 goroutine 重试时会改它
 			r.mu.Unlock()
-			return Result{Err: r.openErrText()}, r.openErrText() != ""
+			return Result{Err: failed}, failed != ""
 		}
 		r.mu.Unlock()
 		select {

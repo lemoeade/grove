@@ -223,6 +223,7 @@ func (c *Conn) Read(p []byte) (int, error) {
 	for len(c.buf) == 0 {
 		typ, payload, err := readFrame(c.r)
 		if err != nil {
+			c.shut() // termd 那头没了：排着的帧写不出去了，关掉套接字、放掉写帧的 goroutine
 			return 0, io.EOF
 		}
 		switch typ {
@@ -255,6 +256,7 @@ func (c *Conn) Read(p []byte) (int, error) {
 			if c.OnGone != nil {
 				c.OnGone(string(payload) == "kicked")
 			}
+			c.shut()
 			return 0, io.EOF
 		}
 	}

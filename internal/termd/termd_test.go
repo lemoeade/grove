@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"net"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -614,4 +616,45 @@ func TestKillWhileInputStuck(t *testing.T) {
 	}
 	waitFor(t, "会话关掉", func() bool { return len(mustList(t, sock)) == 0 })
 	waitFor(t, "shell 没了", func() bool { return syscall.Kill(c.Hello.Pid, 0) != nil })
+}
+
+// termd 停了（Stop、Killall 之后自己退、崩溃）：Read 读到头返回 EOF 时连接就关掉，套接字和写帧的 goroutine 不留在
+// 还开着的面板上；之后的 Write 是 net.ErrClosed，Close / Detach 什么都不做。
+func TestStreamEndShutsConn(t *testing.T) {
+	s, sock := startServer(t, -1)
+	c, err := New(sock, shReq(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Start()
+	eof := make(chan error, 1)
+	go func() {
+		buf := make([]byte, 4096)
+		for {
+			if _, err := c.Read(buf); err != nil {
+				eof <- err
+				return
+			}
+		}
+	}()
+	s.Stop()
+	select {
+	case err := <-eof:
+		if err != io.EOF {
+			t.Fatalf("Read：%v", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("termd 停了 Read 还没返回")
+	}
+	select {
+	case <-c.done:
+	case <-time.After(time.Second):
+		t.Fatal("流读完了连接还开着")
+	}
+	if _, err := c.Write([]byte("x")); !errors.Is(err, net.ErrClosed) {
+		t.Errorf("Write：%v", err)
+	}
+	if err := c.Detach(); err != nil {
+		t.Errorf("Detach：%v", err)
+	}
 }

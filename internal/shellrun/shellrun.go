@@ -24,11 +24,15 @@ var notFound = []*regexp.Regexp{
 	regexp.MustCompile(`(\S+): command not found`),
 }
 
-// missing 是 stderr 里报的第一个没找到的命令；没报为空。
+// missing 是 stderr 里最后一行报的没找到的命令；没报为空。从后往前找：login shell 的 rc 文件打的“没找到”在前面，
+// shell 找不到这条命令的报错在最后。
 func missing(stderr string) string {
-	for _, re := range notFound {
-		if m := re.FindStringSubmatch(stderr); m != nil {
-			return strings.Trim(m[1], "'\"`")
+	lines := strings.Split(stderr, "\n")
+	for i := len(lines) - 1; i >= 0; i-- {
+		for _, re := range notFound {
+			if m := re.FindStringSubmatch(lines[i]); m != nil {
+				return strings.Trim(m[1], "'\"`")
+			}
 		}
 	}
 	return ""
@@ -43,7 +47,7 @@ type Result struct {
 	Truncated         bool   // stdout 超过 maxOut，Stdout 只留了开头
 	Exit              int    // 退出码；没跑起来、超时、取消时为 -1
 	Timeout, Canceled bool
-	Missing           string // 命令没装（退出码 127 或 shell 报了没找到）：没找到的那个命令
+	Missing           string // 命令没装（退出码 127）：shell 报的没找到的那个命令，没认出时是 cmd 的第一个词
 	Err               error  // 别的没跑起来的原因
 }
 
@@ -74,8 +78,11 @@ func Run(ctx context.Context, shell, dir, cmd, stdin string, timeout time.Durati
 		res.Canceled = true
 	case errors.As(err, &exit):
 		res.Exit = exit.ExitCode()
-		if res.Missing = missing(res.Stderr); res.Missing == "" && res.Exit == 127 {
-			res.Missing, _, _ = strings.Cut(strings.TrimSpace(cmd), " ")
+		// 只有 127 是 shell 找不到命令：别的退出码是命令自己出错，stderr 里的“没找到”是 rc 文件打的，不算
+		if res.Exit == 127 {
+			if res.Missing = missing(res.Stderr); res.Missing == "" {
+				res.Missing, _, _ = strings.Cut(strings.TrimSpace(cmd), " ")
+			}
 		}
 	case err != nil:
 		res.Err = err

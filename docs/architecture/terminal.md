@@ -174,7 +174,9 @@ panes run in the terminal background process termd, and terminals in the window 
   `inputLoop`, so a shell that stops reading (raw mode, a paused program) can't block the connection's reader and with it
   Kill / Detach / Resize; when the queue is full, input is dropped and logged. On the client side `Conn` sends through a
   queue too (`out`, 512 frames) drained by a writer goroutine with a 10 s write deadline per frame; a full queue returns
-  `ErrSendBusy`, and Kill / Detach / Close are queued as the last frame (Close flushes what's queued first).
+  `ErrSendBusy`, and Kill / Detach / Close are queued as the last frame (Close flushes what's queued first). When the
+  stream from termd ends (termd stopped or crashed, or `frameGone`), `Read` closes the connection itself, so a pane that
+  stays on screen after termd went away doesn't keep the socket and the writer goroutine.
 - A session allows only one connection at a time: a new connection replaces the old one, which receives `frameGone "kicked"`, and
   that window's pane shows "This terminal was attached in another window".
 - Detaching and closing: closing a window, ⌘Q and switching workspaces detach; the session stays in termd and its sid is recorded
