@@ -212,14 +212,12 @@ func TestSymbolIndexStopsOnClose(t *testing.T) {
 	r.Commit("初始")
 	var read atomic.Int64
 	gate := make(chan struct{})
-	old := symRead
-	symRead = func(j symJob) symResult {
+	a, wait := newTestApp(t, testutil.Workspace(t, r.Root))
+	a.W.Proc.readSymbols = func(j symJob) symResult {
 		read.Add(1)
 		<-gate // 第一批卡在这里，等窗口关了再放
-		return old(j)
+		return readSymbols(j)
 	}
-	t.Cleanup(func() { symRead = old })
-	a, wait := newTestApp(t, testutil.Workspace(t, r.Root))
 	a.Tree().EnsureFiles(a.Ws.Repos[0])
 	wait("文件列表", func() bool { return FilesOf(a.Ws.Repos[0]).Loaded })
 	a.LSP().refreshSymbols()

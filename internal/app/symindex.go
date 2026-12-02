@@ -262,7 +262,7 @@ func (lm LSPMod) refreshSymbols() {
 	ix.building, ix.stop, ix.full, ix.done, ix.total = true, stop, full, 0, len(jobs)
 	// 挂在工作区上：换了工作区、关了窗口（Close）worker 读完手上那个就停，不接着把没人要的工作区读完
 	// （那时新工作区可能也在建自己的索引），也不再往主线程交
-	up, ws := lm.a.W.Update, wsScope(lm.a)
+	up, ws, read := lm.a.W.Update, wsScope(lm.a), lm.a.W.Proc.readSymbols
 	// 不用 core.Go：读到一批就回主线程并进去一批，回好几次
 	core.Spawn(func() {
 		out := make(chan symResult, 64)
@@ -281,7 +281,7 @@ func (lm LSPMod) refreshSymbols() {
 						out <- symResult{symJob: jobs[i], same: true} // 封顶了：新文件不读
 						continue
 					}
-					out <- symRead(jobs[i])
+					out <- read(jobs[i])
 				}
 			})
 		}
@@ -301,9 +301,6 @@ func (lm LSPMod) refreshSymbols() {
 		}
 	})
 }
-
-// symRead 是后台读一个文件的符号用的函数（测试换掉它数读了几个）。
-var symRead = readSymbols
 
 // readSymbols 在后台读一个文件的符号：版本和索引里的一样就不读。
 func readSymbols(j symJob) symResult {
