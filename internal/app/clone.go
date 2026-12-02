@@ -215,7 +215,7 @@ func (d *CloneDialog) Command() string {
 	if d.Sub {
 		s += " --recurse-submodules"
 	}
-	return s + " " + redactURL(strings.TrimSpace(d.URL)) + " " + strings.TrimSpace(d.Name)
+	return s + " " + RedactURL(strings.TrimSpace(d.URL)) + " " + strings.TrimSpace(d.Name)
 }
 
 // cloneProbed 是 d 里填的父目录、目标目录后台看到的样子；known 为 false 是还没看过（这一帧刚改）。
@@ -320,7 +320,7 @@ func (om OpsMod) cloneDone(cl *Clone, out string, err error) {
 	if cl.ask.canceled && err != nil {
 		err = git.ErrCanceled
 	}
-	cmd := "$ git clone " + redactURL(cl.URL) + " " + cl.Name
+	cmd := "$ git clone " + RedactURL(cl.URL) + " " + cl.Name
 	label := i18n.Tf("克隆 %s", cl.Name)
 	switch {
 	case errors.Is(err, git.ErrCanceled):
@@ -358,8 +358,18 @@ func (om OpsMod) CancelClone(cl *Clone) {
 	}
 }
 
-// redactURL 是记进输出栏和日志的地址：https://user:token@host 里的密码 / 令牌换成 ***。
-func redactURL(s string) string {
+// gitCmdLine 是输出栏里记的那行命令（"$ git remote add origin https://…"）：参数里带密码 / 令牌的地址遮掉。
+func gitCmdLine(args []string) string {
+	shown := make([]string, len(args))
+	for i, a := range args {
+		shown[i] = RedactURL(a)
+	}
+	return "$ git " + strings.Join(shown, " ")
+}
+
+// RedactURL 是显示出来的地址（输出栏、日志、悬停提示、菜单、命令预览）：https://user:token@host 里的密码 / 令牌换成 ***。
+// 屏幕上的字会进截图、录屏、被辅助功能读出来；要原样的地址（复制、交给 git）用原来那个。
+func RedactURL(s string) string {
 	u, err := url.Parse(s)
 	if err != nil || u.User == nil {
 		return s

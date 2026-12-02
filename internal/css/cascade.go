@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 )
 
 // Style 是算好的样式：属性名 → 值（都是展开后的长写法）。nil 的 Style 什么都没有。
@@ -13,14 +14,93 @@ import (
 // 算过的：font-size 总是 px（"14px"），font-weight 总是数（"700"），line-height 写了 em / % / rem 的换成 px，
 // *-color 里的 currentcolor 换成 color 的值（元素没有 color 时留着 currentcolor，调用方用自己的字色）。
 // 别的长度原样留着，调用方用 ParseLength + Resolve(FontPx(), 根字号, 百分比的基数) 换。
+//
+// 自定义属性（--x）不在 props 里，在 vars 里：一层一层的，继承下来的那些是指着父元素的那一层，不抄一份
+// （:root 上两千个变量、两千个元素，抄就是四百万条）。
 type Style struct {
 	props map[string]string
+	vars  *varScope
 }
+
+// varScope 是一层自定义属性：一个元素自己定的（var() 已经换好），up 是继承来的那一层。建好以后不再改，
+// 所以子元素、伪元素可以直接共用。
+type varScope struct {
+	up    *varScope
+	set   map[string]string
+	gone  map[string]bool // 这一层作废的（initial、成环、引用不到又没后备）：挡住继承来的同名属性
+	depth int             // 链上有几层
+
+	// flat 是这条链压成一层的样子，链到了 maxVarDepth 层、下面还要加层时才算（flatOnce 管只算一次）：
+	// 压好的这一层由所有子元素共用，不是每个子元素各压一份。
+	flatOnce sync.Once
+	flat     *varScope
+}
+
+// maxVarDepth 是 varScope 的链最长几层，再长就压成一层：查一个名字最多走这么多层。
+const maxVarDepth = 16
+
+// MaxCustomProps 是一个元素自己最多定多少个自定义属性，按层叠的顺序数，超过的不要：
+// * { --a1: …; … --a100000: … } 每个元素都要存一份。
+const MaxCustomProps = 4096
+
+func (s *varScope) get(name string) (string, bool) {
+	for ; s != nil; s = s.up {
+		if v, ok := s.set[name]; ok {
+			return v, true
+		}
+		if s.gone[name] {
+			return "", false
+		}
+	}
+	return "", false
+}
+
+// all 是看得见的全部自定义属性（新建的 map）。
+func (s *varScope) all() map[string]string {
+	if s == nil {
+		return nil
+	}
+	var chain []*varScope
+	for sc := s; sc != nil; sc = sc.up {
+		chain = append(chain, sc)
+	}
+	out := map[string]string{}
+	for _, sc := range slices.Backward(chain) {
+		for k := range sc.gone {
+			delete(out, k)
+		}
+		maps.Copy(out, sc.set)
+	}
+	return out
+}
+
+// push 在 s 上面加一层（set、gone 交给新的一层，调用方不再改）；都空着就还是 s。
+// 链已经有 maxVarDepth 层的，先把 s 压成一层再加：压的是 s（只压一次，s 的子元素共用），不是把每个子元素各压一份——
+// 不然十几层各定一个变量的祖先下面两千个各定一个变量的兄弟，每个都要抄一遍祖先的全部变量。
+func (s *varScope) push(set map[string]string, gone map[string]bool) *varScope {
+	if len(set) == 0 && len(gone) == 0 {
+		return s
+	}
+	if s == nil {
+		return &varScope{set: set, gone: gone, depth: 1}
+	}
+	if s.depth >= maxVarDepth {
+		s.flatOnce.Do(func() { s.flat = &varScope{set: s.all(), depth: 1} })
+		s = s.flat
+	}
+	return &varScope{up: s, set: set, gone: gone, depth: s.depth + 1}
+}
+
+func isCustom(prop string) bool { return strings.HasPrefix(prop, "--") }
 
 // Get 拿一个属性的值，没有是 ""。
 func (s *Style) Get(prop string) string {
 	if s == nil {
 		return ""
+	}
+	if isCustom(prop) {
+		v, _ := s.vars.get(prop)
+		return v
 	}
 	return s.props[prop]
 }
@@ -30,12 +110,21 @@ func (s *Style) Has(prop string) bool {
 	if s == nil {
 		return false
 	}
+	if isCustom(prop) {
+		_, ok := s.vars.get(prop)
+		return ok
+	}
 	_, ok := s.props[prop]
 	return ok
 }
 
 // Set 设一个属性（调用方造根样式时用：比如根元素的 color、font-family 跟着主题）。
 func (s *Style) Set(prop, v string) {
+	if isCustom(prop) {
+		// vars 可能和别的 Style 共用着，不改它，在上面加一层。
+		s.vars = s.vars.push(map[string]string{prop: v}, nil)
+		return
+	}
 	if s.props == nil {
 		s.props = map[string]string{}
 	}
@@ -47,8 +136,12 @@ func (s *Style) Props() []string {
 	if s == nil {
 		return nil
 	}
-	out := make([]string, 0, len(s.props))
+	vars := s.vars.all()
+	out := make([]string, 0, len(s.props)+len(vars))
 	for k := range s.props {
+		out = append(out, k)
+	}
+	for k := range vars {
 		out = append(out, k)
 	}
 	sort.Strings(out)
@@ -159,10 +252,7 @@ func Compute(author *Sheet, e Element, pseudo string, inline []Decl, parent *Sty
 	})
 
 	vars := customProps(es, parent)
-	lookup := func(name string) (string, bool) {
-		v, ok := vars[name]
-		return v, ok
-	}
+	lookup := vars.get
 
 	spec := map[string]string{}
 	set := func(p, v string) { spec[p] = v }
@@ -184,37 +274,46 @@ func Compute(author *Sheet, e Element, pseudo string, inline []Decl, parent *Sty
 }
 
 // customProps 层叠自定义属性：父元素的继承下来，元素自己的盖上去，再把里面的 var() 换掉（成环的、引用不到又没后备的作废）。
-func customProps(es []entry, parent *Style) map[string]string {
-	vars := map[string]string{}
+// 元素自己没定的（多数元素）直接共用父元素的那一层；定了的只存自己定的，继承来的照旧指着父元素的。
+func customProps(es []entry, parent *Style) *varScope {
+	var up *varScope
 	if parent != nil {
-		for k, v := range parent.props {
-			if strings.HasPrefix(k, "--") {
-				vars[k] = v
-			}
-		}
+		up = parent.vars
 	}
-	own := map[string]string{}
+	var own map[string]string
 	for _, en := range es {
-		if strings.HasPrefix(en.d.Prop, "--") {
-			own[en.d.Prop] = en.d.Value
+		if !isCustom(en.d.Prop) {
+			continue
 		}
+		if own == nil {
+			own = map[string]string{}
+		}
+		if _, ok := own[en.d.Prop]; !ok && len(own) >= MaxCustomProps {
+			continue
+		}
+		own[en.d.Prop] = en.d.Value
 	}
 	if len(own) == 0 {
-		return vars
+		return up
 	}
-	inheritedVars := maps.Clone(vars)
+	set := map[string]string{}
+	var gone map[string]bool
+	drop := func(name string) { // 这个名字在这个元素上没有值：继承来的有就挡住
+		delete(set, name)
+		if _, ok := up.get(name); ok {
+			if gone == nil {
+				gone = map[string]bool{}
+			}
+			gone[name] = true
+		}
+	}
 	for k, v := range own {
 		switch strings.ToLower(strings.TrimSpace(v)) {
 		case "inherit", "unset", "revert", "revert-layer":
-			if pv, ok := inheritedVars[k]; ok {
-				own[k] = pv
-			} else {
-				delete(own, k)
-				delete(vars, k)
-			}
+			delete(own, k) // 跟没写一样：继承来的有就是它，没有就没有
 		case "initial":
 			delete(own, k)
-			delete(vars, k)
+			drop(k)
 		}
 	}
 	const (
@@ -231,8 +330,10 @@ func customProps(es []entry, parent *Style) map[string]string {
 	resolve = func(name string) (string, bool) {
 		raw, mine := own[name]
 		if !mine {
-			v, ok := vars[name]
-			return v, ok
+			if gone[name] {
+				return "", false
+			}
+			return up.get(name)
 		}
 		switch state[name] {
 		case busy:
@@ -241,7 +342,7 @@ func customProps(es []entry, parent *Style) map[string]string {
 			}
 			return "", false
 		case done:
-			v, ok := vars[name]
+			v, ok := set[name]
 			return v, ok
 		}
 		state[name] = busy
@@ -253,16 +354,22 @@ func customProps(es []entry, parent *Style) map[string]string {
 		stack = stack[:len(stack)-1]
 		state[name] = done
 		if !ok || cyclic[name] {
-			delete(vars, name)
+			drop(name)
 			return "", false
 		}
-		vars[name] = v
+		set[name] = v
 		return v, true
 	}
 	for k := range own {
 		resolve(k)
 	}
-	return vars
+	// 跟继承来的一样的不用存：* { --x: 1 } 套多少层都共用最上面那一层。
+	for k, v := range set {
+		if pv, ok := up.get(k); ok && pv == v {
+			delete(set, k)
+		}
+	}
+	return up.push(set, gone)
 }
 
 func hasVar(v string) bool { return indexVar(v) >= 0 }
@@ -353,8 +460,8 @@ func isWide(v string) bool {
 }
 
 // finish 处理 inherit / initial / unset，补上继承的属性，算 font-size、font-weight、line-height 和 currentcolor。
-func finish(spec, vars map[string]string, parent *Style, rootPx float32) *Style {
-	st := &Style{props: make(map[string]string, len(spec)+len(vars)+8)}
+func finish(spec map[string]string, vars *varScope, parent *Style, rootPx float32) *Style {
+	st := &Style{props: make(map[string]string, len(spec)+8), vars: vars}
 	parentPx := parent.FontPx()
 	if parentPx <= 0 {
 		parentPx = rootPx
@@ -392,9 +499,6 @@ func finish(spec, vars map[string]string, parent *Style, rootPx float32) *Style 
 				}
 			}
 		}
-	}
-	for k, v := range vars {
-		st.props[k] = v
 	}
 
 	// font-size：换成 px。
@@ -975,7 +1079,7 @@ func expandFlex(v string, set func(p, v string)) {
 func (s *Style) dump() []string {
 	var out []string
 	for _, p := range s.Props() {
-		out = append(out, p+": "+s.props[p])
+		out = append(out, p+": "+s.Get(p))
 	}
 	return slices.Clip(out)
 }

@@ -1068,74 +1068,11 @@ func roman(n int) string {
 
 // table 画 <table>：一个 Grid，列数是最多的那一行，colspan 跨列。
 func (r *hctx) table(el ui.Element, h *hnode) {
-	var rows []*hnode
-	var caption *hnode
-	var walk func(list []*hnode)
-	walk = func(list []*hnode) {
-		for _, k := range list {
-			switch k.display() {
-			case "table-row":
-				rows = append(rows, k)
-			case "table-row-group", "table-header-group", "table-footer-group":
-				walk(k.kids)
-			case "table-caption":
-				caption = k
-			}
-		}
-	}
-	walk(h.kids)
-	rows = rows[:min(len(rows), maxTableRows)]
-	// 照 HTML 的表格算法排：一行一行放，每格放在这一行里第一个没被上面的 rowspan 占着的列，
-	// 跨 colspan 列、rowspan 行（0 是到最后一行）；格子都给明确的行和列，不让 Grid 自己往下排
-	// （那样参差的行会接在上一行后面，rowspan 也不算）
-	type place struct {
-		cell                 *hnode
-		row, col, cols, span int
-	}
-	var cells []place
-	var taken [][]bool // taken[行][列]：被上面跨下来的格子占着
-	use := func(r, c int) {
-		for len(taken) <= r {
-			taken = append(taken, nil)
-		}
-		for len(taken[r]) <= c {
-			taken[r] = append(taken[r], false)
-		}
-		taken[r][c] = true
-	}
-	free := func(r, c int) bool { return r >= len(taken) || c >= len(taken[r]) || !taken[r][c] }
-	cols := 0
-	for ri, row := range rows {
-		c := 0
-		for _, cell := range row.kids {
-			if cell.tag == "" || cell.display() != "table-cell" {
-				continue
-			}
-			for !free(ri, c) {
-				c++
-			}
-			if c >= css.MaxTracks { // 列数是 Grid 的轨道数，每帧都要建
-				break
-			}
-			n := min(colspan(cell), css.MaxTracks-c)
-			span := rowspan(cell)
-			if span == 0 || ri+span > len(rows) {
-				span = len(rows) - ri
-			}
-			for dr := 1; dr < span; dr++ {
-				for dc := range n {
-					use(ri+dr, c+dc)
-				}
-			}
-			cells = append(cells, place{cell, ri, c, n, span})
-			c += n
-			cols = max(cols, c)
-		}
-	}
-	if cols == 0 {
+	p := r.hs.tablePlan(h)
+	if p.cols == 0 {
 		return
 	}
-	tracks := make([]ui.Track, cols)
+	tracks := make([]ui.Track, p.cols)
 	for k := range tracks {
 		tracks[k] = ui.FitContent()
 	}
@@ -1144,31 +1081,123 @@ func (r *hctx) table(el ui.Element, h *hnode) {
 		el.Gap(sp)
 	}
 	top := 1 // 第一行表格行在 Grid 的第几行：有标题时标题占第 1 行
-	if caption != nil {
-		r.node(caption, pkGrid).RowStart(1).ColumnStart(1).ColumnSpan(-1)
+	if p.caption != nil {
+		r.node(p.caption, pkGrid).RowStart(1).ColumnStart(1).ColumnSpan(-1)
 		top = 2
 	}
-	for _, p := range cells {
-		cell := p.cell
-		rowBg := r.color(rows[p.row].get("background-color"))
+	for _, tc := range p.cells {
+		cell := tc.cell
+		rowBg := r.color(p.rows[tc.row].get("background-color"))
 		cr := r
 		if rowBg.A > 0 && r.color(cell.get("background-color")).A == 0 {
 			cp := *r
 			cp.bg = over(rowBg, r.bg)
 			cr = &cp
 		}
-		ce := cr.node(cell, pkGrid).RowStart(top + p.row).ColumnStart(p.col + 1)
+		ce := cr.node(cell, pkGrid).RowStart(top + tc.row).ColumnStart(tc.col + 1)
 		if rowBg.A > 0 && r.color(cell.get("background-color")).A == 0 {
 			ce.Background(rowBg)
 		}
-		if p.cols > 1 {
-			ce.ColumnSpan(p.cols)
+		if tc.cols > 1 {
+			ce.ColumnSpan(tc.cols)
 		}
-		if p.span > 1 {
-			ce.RowSpan(p.span)
+		if tc.span > 1 {
+			ce.RowSpan(tc.span)
 		}
 	}
 }
+
+// tablePlan 是一张表排好的格子：每格在第几行第几列、跨几列几行。只看树和样式，这两样在一个 htmlState 里不变，
+// 所以一张表只排一次、留在 htmlState 上，不每帧重排。
+type tablePlan struct {
+	rows    []*hnode
+	caption *hnode
+	cells   []tableCell
+	cols    int // 列数（Grid 的轨道数）；0 是没有格子
+}
+
+type tableCell struct {
+	cell                 *hnode
+	row, col, cols, span int // 行、列从 0 数；cols、span 是跨几列、几行
+}
+
+func (hs *htmlState) tablePlan(h *hnode) *tablePlan {
+	if p := hs.tables[h]; p != nil {
+		return p
+	}
+	if hs.tables == nil {
+		hs.tables = map[*hnode]*tablePlan{}
+	}
+	p := planTable(h)
+	hs.tables[h] = p
+	return p
+}
+
+// planTable 照 HTML 的表格算法排：一行一行放，每格放在这一行里第一个没被上面的 rowspan 占着的列，
+// 跨 colspan 列、rowspan 行（0 是到最后一行）；格子都给明确的行和列，不让 Grid 自己往下排
+// （那样参差的行会接在上一行后面，rowspan 也不算）。
+//
+// 行数 × 列数不超过 maxTableCells：行多的表列数的上限跟着降，超出的格子不画（Grid 排明确位置的格子要一张
+// 行 × 列的占位表，每帧都建；三万行、每行 colspan="1000" 就是三千万格）。
+func planTable(h *hnode) *tablePlan {
+	p := &tablePlan{}
+	var walk func(list []*hnode)
+	walk = func(list []*hnode) {
+		for _, k := range list {
+			switch k.display() {
+			case "table-row":
+				p.rows = append(p.rows, k)
+			case "table-row-group", "table-header-group", "table-footer-group":
+				walk(k.kids)
+			case "table-caption":
+				p.caption = k
+			}
+		}
+	}
+	walk(h.kids)
+	p.rows = p.rows[:min(len(p.rows), maxTableRows)]
+	if len(p.rows) == 0 {
+		return p
+	}
+	maxCols := min(css.MaxTracks, max(1, maxTableCells/len(p.rows)))
+	// until[列]：这一列被上面跨下来的格子占到第几行（不含）。跨行的格子只往下占，行又是从上往下排的，
+	// 所以每列记一个数就够，不用行 × 列的表。
+	var until []int
+	for ri, row := range p.rows {
+		c := 0
+		for _, cell := range row.kids {
+			if cell.tag == "" || cell.display() != "table-cell" {
+				continue
+			}
+			for c < len(until) && until[c] > ri {
+				c++
+			}
+			if c >= maxCols {
+				break
+			}
+			n := min(colspan(cell), maxCols-c)
+			span := rowspan(cell)
+			if span == 0 || ri+span > len(p.rows) {
+				span = len(p.rows) - ri
+			}
+			if span > 1 {
+				for len(until) < c+n {
+					until = append(until, 0)
+				}
+				for dc := range n {
+					until[c+dc] = max(until[c+dc], ri+span)
+				}
+			}
+			p.cells = append(p.cells, tableCell{cell, ri, c, n, span})
+			c += n
+			p.cols = max(p.cols, c)
+		}
+	}
+	return p
+}
+
+// maxTableCells 是一张表最多占多少格（行数 × 列数）。
+const maxTableCells = 1 << 20
 
 // maxTableRows 是表格最多画多少行：Grid 的行号是 16 位的。
 const maxTableRows = 30000
@@ -1189,6 +1218,59 @@ func colspan(cell *hnode) int {
 	return min(max(1, atoi(cell.attr("colspan"), 1)), maxColspan)
 }
 
+// imgSide 是 <img> 的宽或高（p 是 "width" / "height"）：px（em、rem 换好了）或者对着容器的百分数。
+type imgSide struct {
+	v   float32
+	pct bool // v 是百分之几，排版时对着容器的宽算（只有宽会是）
+	ok  bool // 没写、auto、读不出是 false：照原大小
+}
+
+// imgSide 读 <img> 的一边：先看 CSS（width= / height= 属性也在里面，css.Presentational 换的），再看属性里的数。
+// 百分数的宽留着给排版对着容器算——在这里按 0 算就成了 0 宽，图就没了。百分数的高对着父元素写明的高算成 px；
+// 父元素的高没写明的跟 auto 一样（CSS 2.1 §10.5）。vw / vh 预览没有视口可对，当没写。
+func (r *hctx) imgSide(h *hnode, p string) imgSide {
+	if l, ok := css.ParseLength(h.st.Get(p)); ok {
+		switch l.U {
+		case css.Percent:
+			if p == "width" {
+				return imgSide{v: l.V, pct: true, ok: true}
+			}
+			if ph, ok := r.contentHeight(h.parent); ok {
+				return imgSide{v: l.V * ph / 100, ok: true}
+			}
+			return imgSide{}
+		case css.Auto, css.Vw, css.Vh:
+		default:
+			return imgSide{v: l.Resolve(r.fontSize(h.st), r.rem, 0), ok: true}
+		}
+	}
+	if v, ok := num(strings.TrimSuffix(h.attr(p), "px")); ok {
+		return imgSide{v: v, ok: true}
+	}
+	return imgSide{}
+}
+
+// contentHeight 是 h 写明的高（内容盒，px）；没写、auto、百分数、vw / vh 是 ok = false。
+func (r *hctx) contentHeight(h *hnode) (float32, bool) {
+	if h == nil || h.st == nil {
+		return 0, false
+	}
+	s := h.st
+	l, ok := css.ParseLength(s.Get("height"))
+	if !ok {
+		return 0, false
+	}
+	switch l.U {
+	case css.Auto, css.Percent, css.Vw, css.Vh:
+		return 0, false
+	}
+	v := l.Resolve(r.fontSize(s), r.rem, 0)
+	if s.Get("box-sizing") == "border-box" {
+		v -= max(0, r.px(s, "padding-top")) + max(0, r.px(s, "padding-bottom")) + r.borderW(s, "top") + r.borderW(s, "bottom")
+	}
+	return max(0, v), true
+}
+
 // img 画 <img>：读好了照 width / height（属性或 CSS）或原大小，最宽和容器一样；没读好显示 alt。
 func (r *hctx) img(h *hnode) ui.Element {
 	c := r.c
@@ -1197,18 +1279,7 @@ func (r *hctx) img(h *hnode) ui.Element {
 	alt := h.attr("alt")
 	s := h.st
 	fs := r.fontSize(s)
-	w, wok := r.length(s, "width", 0)
-	hh, hok := r.length(s, "height", 0)
-	if !wok {
-		if v, ok := num(strings.TrimSuffix(h.attr("width"), "px")); ok {
-			w, wok = v, true
-		}
-	}
-	if !hok {
-		if v, ok := num(strings.TrimSuffix(h.attr("height"), "px")); ok {
-			hh, hok = v, true
-		}
-	}
+	w, hh := r.imgSide(h, "width"), r.imgSide(h, "height")
 	if src == nil {
 		label := alt
 		if label == "" {
@@ -1220,23 +1291,26 @@ func (r *hctx) img(h *hnode) ui.Element {
 	}
 	img := ui.Image(c, src).MaxWidthPercent(100).Label(alt)
 	iw, ih := imageSize(src)
-	switch {
-	case wok && hok:
-		img.Size(w, hh)
-	case wok:
-		img.Width(w)
-		if iw > 0 && ih > 0 {
-			img.AspectRatio(iw / ih)
+	if w.ok {
+		if w.pct {
+			img.WidthPercent(w.v)
+		} else {
+			img.Width(w.v)
 		}
-	case hok:
-		img.Height(hh)
-		if iw > 0 && ih > 0 {
-			img.AspectRatio(iw / ih)
+	}
+	if hh.ok {
+		img.Height(hh.v)
+	}
+	// 两边都写了就照写的（可以不成比例）；只写了一边的另一边照原图的比例，都没写的是原大小。
+	if iw > 0 && ih > 0 && !(w.ok && hh.ok) {
+		switch {
+		case hh.ok:
+			// 只写了高：宽在这里照比例算好（只给 AspectRatio 的话，排版量宽时用的还是原图的宽，图就扁了）
+			img.Width(hh.v * iw / ih)
+		case !w.ok:
+			img.Width(iw)
 		}
-	default:
-		if iw > 0 && ih > 0 {
-			img.Width(iw).AspectRatio(iw / ih)
-		}
+		img.AspectRatio(iw / ih)
 	}
 	if v := s.Get("border-top-left-radius"); v != "" {
 		if rad := r.px(s, "border-top-left-radius"); rad > 0 {

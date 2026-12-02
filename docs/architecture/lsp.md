@@ -409,7 +409,9 @@ sent, so a reply always maps onto the text the server actually saw.
 `Process.LSPTimeout` (1.5 s).
 
 - **Staleness.** The reply is used only if the workspace generation, the request sequence (a newer request wins), the tab, its
-  buffer and version, the caret, and the repository are all unchanged; otherwise it is dropped silently.
+  buffer and version, the caret, and the repository are all unchanged; otherwise it is dropped silently. For a ⌘-click the
+  caret may be either where it was when the request went out or at the clicked offset: the click itself moves the caret
+  there, and that isn't the user moving on.
 - **Fallback.** Server not ready, an error, an empty result or a timeout → the name-based lookup (`goToDefinitionByName`).
 - **Results.** Up to 50 locations. Files open in a tab are re-mapped against the buffer, so unsaved edits count; other files
   are read from disk (not over 2 MB). One location opens directly; several open the Command Palette at `#name`, listed

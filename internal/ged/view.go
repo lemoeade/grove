@@ -925,12 +925,15 @@ func (d *Diff) input(ev wui.InputEvent, s *Style) bool {
 	if took, handled := d.split.input(ev, g, inBar); handled {
 		return took
 	}
+	// 查找条、改动上那排按钮压在小地图上面（都靠右）：先看它们，不然点 × / ↑ / ↓ 被小地图当成按在滑块外，滚走了、按钮没点到。
+	// 正拖着小地图的滑块路过它们时照旧归小地图。
+	if ev.Kind != wui.InputScroll && !d.vp.drag && !d.mm.drag && (d.barBox.W > 0 && d.barBox.Contains(ev.X, ev.Y) ||
+		d.search.box.W > 0 && d.search.box.Contains(ev.X, ev.Y)) {
+		d.mm.on = false
+		return false // 在改动上那排按钮上：归按钮，指针下的那处改动不变
+	}
 	if took, handled := d.mm.input(ev, g); handled {
 		return took
-	}
-	if ev.Kind != wui.InputScroll && !d.vp.drag && (d.barBox.W > 0 && d.barBox.Contains(ev.X, ev.Y) ||
-		d.search.box.W > 0 && d.search.box.Contains(ev.X, ev.Y)) {
-		return false // 在改动上那排按钮上：归按钮，指针下的那处改动不变
 	}
 	if !d.vp.drag && !d.selecting && !d.picking {
 		if took, handled := d.sticky.input(ev, g); handled {

@@ -260,6 +260,28 @@ func TestMinimap(t *testing.T) {
 	if d.ScrollY < most-1 {
 		t.Fatalf("拖到底没滚到底：%v（应 %v）", d.ScrollY, most)
 	}
+
+	// 查找条压在小地图上面（靠右，按钮在右端）：按在查找条上的归查找条，小地图不接、不滚
+	keep := d.ScrollY
+	d.ScrollY = 0
+	d.search.box = wui.Rect{X: 800 - rulerW - 10 - 300, Y: findTop, W: 300, H: 32}
+	bx, by := d.search.box.X+d.search.box.W-12, d.search.box.Y+16 // × 那一带
+	if bx < g.mm.X || bx >= g.mm.X+g.mm.W {
+		t.Fatalf("查找条的右端 %v 不在小地图 %+v 上，测不到", bx, g.mm)
+	}
+	if d.input(wui.InputEvent{Kind: wui.InputPointerDown, X: bx, Y: by, Clicks: 1}, s) || d.mm.drag || d.ScrollY != 0 {
+		t.Fatalf("按在查找条上被小地图接走了：drag=%v ScrollY=%v", d.mm.drag, d.ScrollY)
+	}
+	d.input(wui.InputEvent{Kind: wui.InputPointerUp, X: bx, Y: by}, s)
+	// 从小地图上按下、拖着路过查找条：还是归小地图
+	d.input(wui.InputEvent{Kind: wui.InputPointerDown, X: g.mm.X + 10, Y: 300, Clicks: 1}, s)
+	before = d.ScrollY
+	d.input(wui.InputEvent{Kind: wui.InputPointerMove, X: bx, Y: by}, s)
+	if !d.mm.drag || d.ScrollY >= before {
+		t.Fatalf("拖着滑块路过查找条断了：drag=%v ScrollY %v → %v", d.mm.drag, before, d.ScrollY)
+	}
+	d.input(wui.InputEvent{Kind: wui.InputPointerUp, X: bx, Y: by}, s)
+	d.search.box, d.ScrollY = wui.Rect{}, keep
 	if sc, total := d.mm.scroll(g), g.content*mmLH/g.lh; sc < total-g.h-1 {
 		t.Fatalf("编辑器到底了小地图没到底：%v（应 %v）", sc, total-g.h)
 	}

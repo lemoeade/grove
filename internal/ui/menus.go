@@ -390,7 +390,7 @@ func remoteItems(proc *app.Process, actOps remoteItemsOpsActs, actApp remoteItem
 		if i > 0 {
 			m.Separator()
 		}
-		if m.Item(rm.Name + "  " + rm.URL).Chosen() {
+		if m.Item(rm.Name + "  " + app.RedactURL(rm.URL)).Chosen() { // 显示的遮掉令牌，复制的是原样的
 			proc.CopyText(rm.URL)
 			actApp.ShowToast(i18n.Tf("已复制 %s 的地址", rm.Name))
 		}
@@ -398,7 +398,7 @@ func remoteItems(proc *app.Process, actOps remoteItemsOpsActs, actApp remoteItem
 			actOps.FetchRemote(r, rm.Name)
 		}
 		if rm.Push != "" {
-			m.Item(i18n.Tf("推送：%s", rm.Push)).Disabled(true)
+			m.Item(i18n.Tf("推送：%s", app.RedactURL(rm.Push))).Disabled(true)
 		}
 		if m.Item(i18n.Tf("把 %s 改名…", rm.Name)).Chosen() {
 			actOps.OpenRenameRemote(r, rm.Name)

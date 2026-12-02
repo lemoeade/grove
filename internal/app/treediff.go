@@ -55,6 +55,10 @@ func (tr TreeMod) startTreeDiff(r *Repo, h repo.FileHints) *treeDiff {
 // runTreeDiff 在后台跑 d（见 treeDiff.run）：不碰 App 的状态，后台 goroutine 里调。
 func (TreeMod) runTreeDiff(ctx context.Context, d *treeDiff, root string) { d.run(ctx, root) }
 
+// fullTreeDiff 是 d 没在时限里算完时顶替它的那个：同一代的"整棵读"。只读 d.gen（建的时候定的，run 不写），
+// d 还在后台跑着也能调；不碰 App 的状态。
+func (TreeMod) fullTreeDiff(d *treeDiff) *treeDiff { return &treeDiff{gen: d.gen, full: true} }
+
 // run 在后台对一遍磁盘：多出来的文件问一次 git（一个进程）是不是要列（被忽略的不列），新目录里有要列的就整棵读。
 func (d *treeDiff) run(ctx context.Context, root string) {
 	if touchesSettings(d.hints) {

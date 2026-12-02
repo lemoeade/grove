@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"path/filepath"
 	"strings"
 
 	wui "github.com/egoist/mygo/ui"
@@ -294,6 +295,18 @@ func paletteRow(set *workspace.Settings, pal *app.PaletteState, row wui.ListRow,
 			if it.Recent {
 				wui.Text(c, i18n.T("最近跑过")).FontSize(10.5).TextColor(muted).SingleLine().Shrink(0)
 			}
+			wui.Text(c, it.Detail).FontSize(11).TextColor(muted).SingleLine().Shrink(0)
+		case app.ItemSnippet: // 前缀（等宽，命中高亮），右边是说明
+			wui.Icon(c, iconCode).FontSize(iconRow).TextColor(muted).Shrink(0)
+			hitSpans(c, it.Text, it.Hits, 0, 12.5, text, hl).Font(mono()).Shrink(0).MaxWidth(260)
+			wui.Spacer(c).Grow(1)
+			wui.Text(c, it.Detail).FontSize(11).TextColor(muted).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
+		case app.ItemDeleted: // 同文件：名字在前、所在目录灰字在后，右边是本地历史里有几条、最后一条多久以前
+			name, dir := it.Text[it.Name:], strings.TrimSuffix(it.Text[:it.Name], string(filepath.Separator))
+			fileGlyph(set, c, name, sel).Shrink(0)
+			hitSpans(c, name, it.Hits, it.Name, 13, text, hl).Shrink(0).MaxWidth(360)
+			hitSpans(c, dir, it.Hits, 0, 11.5, muted, hl).MinWidth(0).Shrink(1)
+			wui.Spacer(c).Grow(1)
 			wui.Text(c, it.Detail).FontSize(11).TextColor(muted).SingleLine().Shrink(0)
 		case app.ItemLine:
 			wui.Icon(c, iconChevronRight).FontSize(iconRow).TextColor(muted).Shrink(0)

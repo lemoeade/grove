@@ -195,6 +195,8 @@ than following it, refuses anything that isn't a regular file (FIFO, device, dir
 `Note`), and opens with `O_NOFOLLOW | O_NONBLOCK`, checks the opened file again and reads at most the limit + 1 bytes, so a
 file swapped for a FIFO or a link to `/dev/zero` can't hang or exhaust memory. Blobs from the index or a commit are read with `cat-file blob` through `readBlob`, which stops
 reading (`capBuffer`) as soon as the limit is passed, so a huge blob is marked `TooLarge` without being loaded whole.
+The old side of an unstaged change is the index entry of `OldName` (`:<old path>`), which differs from the path for a
+rename git reports in the working tree (`git mv` then edit, a rename recorded with `git add -N`).
 
 Refreshing has exactly one entry point: `RefreshRepo(r, why)` in `app/watch.go`.
 
@@ -543,7 +545,11 @@ row per commit, where you choose pick / reword / squash / fixup / drop / edit, d
   shown on a line at the top of the sidebar's files page.
 - A clone doesn't belong to any repository's queue (the repository doesn't exist yet); it follows the window (`a.Clones`).
   Credential prompts and the timeout clock work the same as for write commands.
-- URLs in the log have the password scrubbed first (`redactURL`: the username stays, the password becomes `***`).
+- URLs have the password scrubbed before they are shown or logged (`RedactURL`: the username stays, the password
+  becomes `***`): the clone row's tooltip, the Remotes menu (the item's text; Copy URL still copies the real one), the
+  Add Remote command preview, and every git command line that goes into an error or the log (`gitCmdLine` redacts each
+  argument). A token written as the username with no password (`https://<token>@host/…`) can't be told from a user name
+  and is left as it is.
 - When the clone finishes, it is added to the list (or opened as the workspace if the workspace is empty); on cancel or
   failure, the half-cloned folder is deleted — but only if that folder didn't exist before the clone.
 

@@ -89,7 +89,7 @@ func refDialog(repos []*app.Repo, actOps refDialogOpsActs, actWin refDialogWinAc
 		nameErr = refNameErr(name, "", app.HasRemote(r, name))
 		url := strings.TrimSpace(d.Text)
 		ok = name != "" && nameErr == "" && url != ""
-		cmd = []string{"git remote add", name, url}
+		cmd = []string{"git remote add", name, app.RedactURL(url)}
 		run = func() { actOps.AddRemote(r, name, url) }
 	}
 	submit := func() {

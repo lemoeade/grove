@@ -104,7 +104,7 @@ func (em EdMod) closeSidePreviews(d *docs.Doc) {
 	if !d.IsFile() {
 		return
 	}
-	all := em.AllDocs()
+	all := slices.Clone(em.AllDocs()) // 下面边走边关：只剩一组时 AllDocs 就是 Editor.Docs 本身，RemoveDoc 会改它
 	var other *docs.Doc
 	if i := slices.IndexFunc(all, func(o *docs.Doc) bool { return o != d && o.IsFile() && o.Key() == d.Key() }); i >= 0 {
 		other = all[i]

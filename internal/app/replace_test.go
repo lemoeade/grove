@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -510,5 +511,48 @@ func TestReplaceSymlink(t *testing.T) {
 	confirm(t, a, wait, "撤销上次替换？")
 	if got := mustRead(t, outside); got != "x bar\r\ny bar\r\n" {
 		t.Errorf("撤销跟着链接写到外面了：%q", got)
+	}
+}
+
+// 符号链接在编辑器里开着时全部替换也不动它：以前开着的走缓冲区那条路，改了缓冲区、顺手存盘，写到链接指向的文件上
+// （可能在工作区外面）。
+func TestReplaceSymlinkOpen(t *testing.T) {
+	one, _, ws := replaceRepos(t)
+	outside := filepath.Join(t.TempDir(), "outside.txt")
+	if err := os.WriteFile(outside, []byte("foo outside\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(one.Root, "link.txt")); err != nil {
+		t.Fatal(err)
+	}
+	one.Commit("链接")
+	a, wait := newTestApp(t, ws)
+	t.Cleanup(a.Close)
+	d := a.Ed().OpenFile(a.RepoFor(one.Root), "link.txt", true)
+	wait("读链接指向的文件", func() bool { return d.Buf != nil && !d.Loading })
+	if d.Buf.String() != "foo outside\n" || !d.Editable() {
+		t.Fatalf("开着的链接：%q，能编辑 %v", d.Buf.String(), d.Editable())
+	}
+	s := &a.Ws.Search
+	searchFor(t, a, wait, search.Query{Text: "foo", Include: "link.txt,disk.txt"})
+	if !slices.ContainsFunc(s.Res.Matches, func(m search.Match) bool { return m.Path == "link.txt" }) {
+		s.Res.Matches = append(s.Res.Matches, search.Match{Repo: "one", Root: one.Root, Path: "link.txt", Line: 0, Col: 0, Len: 3, Span: 3, Preview: "foo outside"})
+		s.rebuild()
+	}
+	n := len(s.Res.Matches)
+	s.Replacing, s.Replace = true, "bar"
+	a.Search().ReplaceAll()
+	confirm(t, a, wait, fmt.Sprintf("把 %d 处换成 “bar”？", n))
+	if got := mustRead(t, outside); got != "foo outside\n" {
+		t.Fatalf("链接指向的文件被改了：%q", got)
+	}
+	if d.Buf.String() != "foo outside\n" || d.Modified() {
+		t.Errorf("开着的链接缓冲区被改了：%q", d.Buf.String())
+	}
+	if !slices.ContainsFunc(a.Win().Dialogs(), func(d Dialog) bool {
+		al, ok := d.(*Alert)
+		return ok && strings.Contains(al.Msg, "link.txt：是符号链接")
+	}) {
+		t.Errorf("没说链接为什么没换：%+v", a.Win().Dialogs())
 	}
 }

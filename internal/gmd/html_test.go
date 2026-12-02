@@ -1,6 +1,7 @@
 package gmd
 
 import (
+	"image"
 	"slices"
 	"strings"
 	"testing"
@@ -272,5 +273,46 @@ func TestHTMLLongListMarkers(t *testing.T) {
 	}
 	if took := time.Since(start); took > testutil.Budget(time.Second) {
 		t.Errorf("3000 项的列表画五帧花了 %v", took)
+	}
+}
+
+// <img> 的宽高写百分数：对着容器算。以前在建界面时把百分数按 0 算，图成了 0×0、看不见；
+// vw / vh（预览没有视口）和 auto 当没写，照原大小。
+func TestHTMLImgPercentSize(t *testing.T) {
+	pic := image.NewRGBA(image.Rect(0, 0, 40, 20))
+	for i := range pic.Pix {
+		pic.Pix[i] = 0xff
+	}
+	bmp := wui.NewBitmap(pic)
+	o := &Options{Image: func(string) (wui.ImageSource, error, bool) { return bmp, nil, true }}
+	const content = float32(900 - 48) // 内容宽：两边各 24 的内边距
+	cases := []struct {
+		name, img string
+		w, h      float32
+	}{
+		{"style 里的 width:100%", `<img alt="pic" src="a.png" style="width:100%">`, content, content / 2},
+		{"width 属性 100%", `<img alt="pic" src="a.png" width="100%">`, content, content / 2},
+		{"width:50%", `<img alt="pic" src="a.png" style="width:50%">`, content / 2, content / 4},
+		{"width:50% 加 px 的高", `<img alt="pic" src="a.png" style="width:50%;height:30px">`, content / 2, 30},
+		{"height:50%（容器的高没定）照原大小", `<img alt="pic" src="a.png" style="height:50%">`, 40, 20},
+		{"height:50%，父元素高 100px", `<div style="height:100px"><img alt="pic" src="a.png" style="height:50%"></div>`, 100, 50},
+		{"width:50vw 当没写", `<img alt="pic" src="a.png" style="width:50vw">`, 40, 20},
+		{"width:auto 当没写", `<img alt="pic" src="a.png" style="width:auto">`, 40, 20},
+		{"对照：px 的高", `<img alt="pic" src="a.png" style="height:50px">`, 100, 50},
+		{"对照：px 的宽", `<img alt="pic" src="a.png" style="width:100px">`, 100, 50},
+		{"对照：两边都是 px 可以不成比例", `<img alt="pic" src="a.png" style="width:100px;height:10px">`, 100, 10},
+		{"对照：属性里的数", `<img alt="pic" src="a.png" width="60">`, 60, 30},
+	}
+	for _, c := range cases {
+		// 外面包一个带 style 的 div：整块走 HTMLView
+		tt := show(t, `<div style="padding:0">`+c.img+`</div>`, o, testW, 900, false)
+		a, ok := tt.AccessByRole(wui.RoleImage, "pic")
+		if !ok {
+			t.Errorf("%s：界面上没有这张图", c.name)
+			continue
+		}
+		if abs(a.Bounds.W-c.w) > 1 || abs(a.Bounds.H-c.h) > 1 {
+			t.Errorf("%s：图是 %v×%v，要 %v×%v", c.name, a.Bounds.W, a.Bounds.H, c.w, c.h)
+		}
 	}
 }

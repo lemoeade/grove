@@ -873,3 +873,36 @@ func TestStatusUntrackedDir(t *testing.T) {
 		t.Errorf("没有目录时不跑 git：%v %v", fs, err)
 	}
 }
+
+// 没暂存的改名（mv 之后 add -N 新名字，status 报 .R）：左边是暂存区里旧路径的内容，不是新路径那个 add -N 的空占位
+// （读错了整个文件显示成新加的）。临时仓库。
+func TestUnstagedRenameDiff(t *testing.T) {
+	r := testutil.NewRepo(t, "rename")
+	r.Write("old.txt", "1\n2\n3\n4\n5\n6\n7\n8\n")
+	r.Commit("base")
+	if err := os.Rename(filepath.Join(r.Root, "old.txt"), filepath.Join(r.Root, "new.txt")); err != nil {
+		t.Fatal(err)
+	}
+	r.Write("new.txt", "1\n2\n3\n4\n5\n6\n7\n八\n")
+	r.Git("add", "-N", "new.txt")
+	st, err := ReadStatus(context.Background(), r.Root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ch *Change
+	for i := range st.Changes {
+		if c := &st.Changes[i]; c.Kind == Unstaged && c.Path == "new.txt" {
+			ch = c
+		}
+	}
+	if ch == nil || ch.Orig != "old.txt" {
+		t.Fatalf("要有一项没暂存的改名 old.txt → new.txt：%+v", st.Changes)
+	}
+	dc, err := LoadDiffContent(context.Background(), r.Root, *ch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(dc.Old) != "1\n2\n3\n4\n5\n6\n7\n8\n" || string(dc.New) != "1\n2\n3\n4\n5\n6\n7\n八\n" || dc.OldName != "old.txt" {
+		t.Errorf("没暂存的改名：Old=%q New=%q OldName=%q", dc.Old, dc.New, dc.OldName)
+	}
+}

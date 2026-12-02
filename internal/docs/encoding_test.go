@@ -11,6 +11,7 @@ import (
 	"golang.org/x/text/encoding/simplifiedchinese"
 	"golang.org/x/text/encoding/traditionalchinese"
 
+	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/testutil"
 	"github.com/lemoeade/grove/internal/text"
 	"github.com/lemoeade/grove/internal/textenc"
@@ -248,5 +249,38 @@ func TestBigGB18030(t *testing.T) {
 	l.decode(bytes.Clone(data), true, textenc.Big5)
 	if !l.Big || l.Enc != textenc.Big5 || l.Editable {
 		t.Errorf("大文件按 Big5：%q 能编辑 %v", l.Enc, l.Editable)
+	}
+}
+
+// Diff 标签两边和文件标签一样解码：GB18030 的文件不是一片替换字符，UTF-8 的 BOM 不显示成第一行的字；
+// Raw 留着原样的字节（暂存几行时按它出补丁）；内容没变再读一遍不换模型。
+func TestDiffDecodes(t *testing.T) {
+	old, nw := gb(t, "第一行\n第二行\n"), gb(t, "第一行\n改过的第二行\n")
+	d := NewDiff(t.TempDir(), git.Change{Kind: git.Unstaged, Code: 'M', Path: "a.txt"})
+	dc := git.DiffContent{OldName: "a.txt", NewName: "a.txt", Old: old, New: nw}
+	d.ApplyDiff(d.Start(), dc, nil, false)
+	if d.DiffModel == nil {
+		t.Fatalf("没有 diff：%q", d.Info)
+	}
+	if o, n := d.DiffModel.Old.String(), d.DiffModel.New.String(); o != "第一行\n第二行\n" || n != "第一行\n改过的第二行\n" {
+		t.Errorf("GB18030 的 diff 两边 = %q / %q", o, n)
+	}
+	if !bytes.Equal(d.Raw[0], old) || !bytes.Equal(d.Raw[1], nw) {
+		t.Error("Raw 要留着原样的字节")
+	}
+	if add, del := d.DiffModel.Stats(); add != 1 || del != 1 {
+		t.Errorf("统计 +%d −%d，要 +1 −1", add, del)
+	}
+	same := d.DiffModel
+	d.ApplyDiff(d.Start(), dc, nil, false)
+	if d.DiffModel != same {
+		t.Error("内容没变再读一遍换了模型（滚动位置、展开状态会丢）")
+	}
+
+	bom := append([]byte{0xEF, 0xBB, 0xBF}, "a\nb\n"...)
+	d = NewDiff(t.TempDir(), git.Change{Kind: git.Unstaged, Code: 'M', Path: "b.txt"})
+	d.ApplyDiff(d.Start(), git.DiffContent{OldName: "b.txt", NewName: "b.txt", Old: bom, New: append(bom, "c\n"...)}, nil, false)
+	if d.DiffModel == nil || d.DiffModel.Old.String() != "a\nb\n" || d.DiffModel.New.String() != "a\nb\nc\n" {
+		t.Errorf("带 BOM 的 diff：%+v", d.DiffModel)
 	}
 }

@@ -4,12 +4,17 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	wui "github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown/parser"
+
+	"github.com/lemoeade/grove/internal/css"
+	"github.com/lemoeade/grove/internal/testutil"
 )
 
 // show 在一个 w×h 的无头窗口里画 src，返回 Tester。
@@ -382,6 +387,146 @@ func TestHTMLTableRows(t *testing.T) {
 	}
 	if d.X <= c.X {
 		t.Errorf("丁该在第三列：丙 %+v 丁 %+v", c, d)
+	}
+}
+
+// planOf 解析 src、算好样式，排出里面第一张表。
+func planOf(t *testing.T, src string) (*htmlState, *hnode, *tablePlan) {
+	t.Helper()
+	st := newState()
+	st.o = &Options{}
+	st.th.FontSize = 16
+	hs := st.layoutHTML(src, css.ParseSheet(""))
+	var table *hnode
+	var walk func([]*hnode)
+	walk = func(ns []*hnode) {
+		for _, n := range ns {
+			if table == nil && n.tag == "table" {
+				table = n
+			}
+			walk(n.kids)
+		}
+	}
+	walk(hs.roots)
+	if table == nil {
+		t.Fatal("没有 table")
+	}
+	return hs, table, hs.tablePlan(table)
+}
+
+// 排表格不再每帧建一张行 × 列的占位表，每列只记“被上面的格子占到第几行”：排出来的位置要和照 HTML 的表格算法
+// 用占位表排的一模一样（跨行跨列、互相压着的、rowspan="0"、参差的行）。一张表只排一次。
+func TestHTMLTablePlan(t *testing.T) {
+	type pos struct{ row, col, cols, span int }
+	// dense 是原来的排法：一张 taken[行][列] 的表。
+	dense := func(p *tablePlan) []pos {
+		var out []pos
+		taken := map[[2]int]bool{}
+		for ri, row := range p.rows {
+			c := 0
+			for _, cell := range row.kids {
+				if cell.tag == "" || cell.display() != "table-cell" {
+					continue
+				}
+				for taken[[2]int{ri, c}] {
+					c++
+				}
+				n := colspan(cell)
+				span := rowspan(cell)
+				if span == 0 || ri+span > len(p.rows) {
+					span = len(p.rows) - ri
+				}
+				for dr := 1; dr < span; dr++ {
+					for dc := range n {
+						taken[[2]int{ri + dr, c + dc}] = true
+					}
+				}
+				out = append(out, pos{ri, c, n, span})
+				c += n
+			}
+		}
+		return out
+	}
+	td := func(cs, rs int) string {
+		return `<td colspan="` + itoa(cs) + `" rowspan="` + itoa(rs) + `">x</td>`
+	}
+	tables := []string{
+		`<table><tr>` + td(1, 1) + `</tr><tr>` + td(1, 2) + td(1, 1) + td(1, 0) + `</tr><tr>` + td(1, 1) + `</tr><tr>` + td(1, 1) + td(1, 1) + `</tr></table>`,
+		// 第二行的宽格子压在上面跨下来的格子上（只看第一列空不空）
+		`<table><tr>` + td(1, 1) + td(2, 3) + `</tr><tr>` + td(3, 2) + `</tr><tr>` + td(1, 1) + td(1, 1) + `</tr><tr>` + td(1, 1) + td(1, 1) + td(1, 1) + td(1, 1) + `</tr></table>`,
+		`<table><thead><tr>` + td(2, 0) + td(1, 1) + `</tr></thead><tbody><tr>` + td(1, 5) + `</tr><tr></tr><tr>` + td(4, 1) + td(1, 1) + `</tr></tbody></table>`,
+	}
+	// 再来一批随便凑的
+	seed := uint32(7)
+	rnd := func(n int) int {
+		seed = seed*1664525 + 1013904223
+		return int(seed>>16) % n
+	}
+	for range 40 {
+		var b strings.Builder
+		b.WriteString("<table>")
+		for range 2 + rnd(8) {
+			b.WriteString("<tr>")
+			for range rnd(5) {
+				b.WriteString(td(1+rnd(4), rnd(5)))
+			}
+			b.WriteString("</tr>")
+		}
+		b.WriteString("</table>")
+		tables = append(tables, b.String())
+	}
+	for _, src := range tables {
+		hs, table, p := planOf(t, src)
+		var got []pos
+		for _, c := range p.cells {
+			got = append(got, pos{c.row, c.col, c.cols, c.span})
+		}
+		if want := dense(p); !slices.Equal(got, want) {
+			t.Errorf("%s\n排成 %v\n该是   %v", src, got, want)
+		}
+		if hs.tablePlan(table) != p {
+			t.Error("同一张表排了两次")
+		}
+	}
+}
+
+// 行数 × 列数不超过 maxTableCells：三万行、每行一个 colspan="1000" 的格子，以前每帧建三千万格的占位表
+// （Grid 自己还要一张），现在列数的上限跟着行数降，行都还在。小表不受影响。
+func TestHTMLTableCellsCap(t *testing.T) {
+	var b strings.Builder
+	b.WriteString(`<table><tr><td colspan="1000" rowspan="0">宽格子</td><td>右边</td></tr>`)
+	for range maxTableRows - 1 {
+		b.WriteString(`<tr><td colspan="1000" rowspan="2">x</td></tr>`)
+	}
+	b.WriteString("</table>")
+	src := b.String()
+	_, _, p := planOf(t, src)
+	if len(p.rows) != maxTableRows || p.cols == 0 || len(p.rows)*p.cols > maxTableCells {
+		t.Fatalf("%d 行 × %d 列，超过 %d 格", len(p.rows), p.cols, maxTableCells)
+	}
+	for _, c := range p.cells {
+		if c.col+c.cols > p.cols || c.row+c.span > len(p.rows) {
+			t.Fatalf("格子 %+v 出了 %d 行 × %d 列", c, len(p.rows), p.cols)
+		}
+	}
+	if _, _, small := planOf(t, `<table><tr><td colspan="1000">a</td><td>b</td></tr><tr><td>c</td></tr></table>`); small.cols != css.MaxTracks {
+		t.Errorf("两行的表列数不该降：%d 列", small.cols)
+	}
+
+	if testutil.Race {
+		return // 下面量的是分配，-race 下画三万行要二十多秒，不多跑一遍
+	}
+	// 画起来每帧不再分配行 × 列那么多：以前五帧 500 多 MB，现在二十几 MB（三万个格子自己的元素）。
+	tt := show(t, src+"\n\n正文。\n", nil, testW, 400, false)
+	find(t, tt, "宽格子")
+	var m0, m1 runtime.MemStats
+	runtime.ReadMemStats(&m0)
+	for range 5 {
+		tt.Frame()
+	}
+	runtime.ReadMemStats(&m1)
+	if mb := (m1.TotalAlloc - m0.TotalAlloc) >> 20; mb > 100 {
+		t.Errorf("三万行的表画五帧分配了 %d MB", mb)
 	}
 }
 

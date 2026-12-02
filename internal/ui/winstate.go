@@ -53,6 +53,7 @@ type wsView struct {
 	// 列表和输入框的控件状态（滚动、焦点句柄）：地址要稳，所以放在这里而不是每帧新建；应用要滚动它们时发列表请求（app.ListDo）
 	fileList    wui.ListState // 文件树
 	changeList  wui.ListState // Git 栏：所有仓库的变更，一个仓库一段
+	gitChose    bool          // Git 栏：正按着的这一下换了选中（松开时那一行报的单击不算"点已经选着的那行"，见 gitFrame.again）
 	histList    wui.ListState // 右栏当前仓库的历史
 	allHist     wui.ListState // 右栏"所有仓库"视图
 	localList   wui.ListState // 右栏的本地历史

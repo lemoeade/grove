@@ -4,6 +4,44 @@ What changed in each version, newest first.
 
 ## Unreleased
 
+- Saving a file can no longer leave it empty or half written. ⌘S, auto save, Replace All, replace undo, edits from a
+  language server (Rename Symbol, code actions) and restoring from local history write a temporary file next to the
+  original and rename it into place, so a full disk, an I/O error or a crash leaves the old content. Permissions, group
+  and extended attributes (Finder tags, quarantine) are kept and a symbolic link still writes to its target. Files with
+  other hard links, files owned by another user, and files in a folder Grove can't create files in are written in place
+  as before.
+- Fixed a crash when closing a Markdown file whose side preview was open next to another tab that had to be closed with
+  it.
+- Replace All skips a file that is a symbolic link on disk when the file is open in a tab too; before, only files that
+  weren't open were skipped, and an open one had its target rewritten on the next save.
+- "Convert to UTF-8…" asks before saving over a file another program changed, like every other save.
+- The unstaged diff of a renamed file (`git mv` then edit, or a rename recorded with `git add -N`) compares against the
+  old path's staged content; before, the left side was empty and the whole file showed as added.
+- Diffs of files in a legacy encoding (GB18030, Big5, Shift-JIS, EUC-KR…) show readable text on both sides instead of
+  mojibake; staging lines and hunks still uses the original bytes.
+- A refresh no longer hangs forever when Git doesn't answer while the file tree's changes are being read (a stuck
+  network volume, a hung fsmonitor): after the read timeout (2 minutes) the whole tree is read instead.
+- ⌘-clicking a name goes to its definition again when a language server answers; the reply was dropped because the
+  click had moved the caret.
+- Git panel: double-clicking a worktree row opens it in the workspace and leaves it expanded (the double click was also
+  taken as Return, which collapsed it again), and a single click on a worktree row that wasn't selected expands it
+  instead of expanding and collapsing it at once.
+- Command Palette: the rows of `>snip` (Insert Snippet) and `>restore` (deleted files in local history) show their text;
+  they were blank.
+- With the minimap showing (VS Code appearance), the buttons at the right end of the find bar and of the hunk bar take
+  their clicks; before, the minimap underneath took them and scrolled the editor.
+- Credentials in a remote URL (`https://user:password@host/…`) are hidden in the clone progress tooltip, the Remotes
+  menu, the Add Remote command preview and the Git command lines shown in errors and the log. Copy URL still copies
+  the full URL.
+- Markdown preview: images sized in percent (`width="100%"`, `style="width:50%"`) are no longer invisible, and an image
+  given only a height keeps its proportions.
+- Markdown preview: very large HTML tables no longer allocate hundreds of megabytes per frame; a table is limited to
+  about a million cells, so very long tables show fewer columns.
+- Markdown preview: pages with many CSS custom properties and many elements no longer use memory in proportion to
+  variables × elements; an element can declare up to 4,096 custom properties.
+- Markdown preview: large SVG images count toward the 48 MB image cache by their size instead of a fixed 64 KB, so a
+  page full of big SVGs can't grow the cache without limit.
+
 ## v0.5.0 — 2026-12-01
 
 - Diff tabs, compare tabs and the replace preview scroll past the last line like the editor: when the diff is taller

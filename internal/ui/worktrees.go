@@ -102,6 +102,7 @@ func worktreeRow(win *app.Window, wsp *app.Workspace, actGit app.GitMod, actHist
 	}
 	switch {
 	case el.RowDoubleClicked(): // 单击由列表选中（OnChangeSelected，展开）
+		g.dbl = true
 		actWt.OpenWorktree(w)
 	case el.RowClicked() && !w.Main: // 点已经选着的那行：展开着就收起、收着就展开（点别的行是列表去选中）
 		g.again = func() { actGit.ToggleWorktree(r, w) }

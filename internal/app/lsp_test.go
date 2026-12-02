@@ -700,3 +700,33 @@ func TestLSPAnchorKeepsLintRows(t *testing.T) {
 		t.Fatalf("服务器发了诊断以后：%q", got)
 	}
 }
+
+// ⌘点跳到定义：编辑器在点的那一下先叫 GoToDefinition（标签的光标还在原处），输入处理完才把光标挪到点的位置。
+// 回复到的时候光标已经在点的地方，这不算"移走了"，第一次点就要跳（以前要点第二次）。
+func TestLSPDefinitionCmdClick(t *testing.T) {
+	alpha, _, _, ws := testutil.ThreeRepos(t)
+	alpha.Write("main.go", "package main\n\nfunc main() {\n\thelper()\n}\n\nfunc helper() {}\n")
+	sp, _ := useFakeLSP(t, lsptest.Config{Mode: lsptest.Slow, Delay: 100 * time.Millisecond}, false)
+	a, wait := lspApp(t, ws)
+	a.W.Proc.LSPTimeout = 5 * time.Second
+	d := openSynced(t, a, wait, a.Ws.Repos[0], "main.go")
+	readyIn(t, a, wait, sp, d)
+	off := cursorAt(t, d, "helper()", 1)
+	d.Select(0, 0) // 光标在别处
+	a.LSP().GoToDefinition(d, off)
+	d.Select(off, off) // 编辑器随后把点的位置交给标签
+	wait("第一次点就跳到 helper 的定义", func() bool { return d.CaretPos().Line == 6 })
+
+	// 等的时候又挪到别处：照旧作废
+	d.Select(0, 0)
+	n := sp.Servers()[0].Count(lsp.MethodDefinition)
+	a.LSP().GoToDefinition(d, off)
+	d.Select(off, off)
+	d.Select(3, 3)
+	wait("回复到了", func() bool { return sp.Servers()[0].Count(lsp.MethodDefinition) > n })
+	deadline := time.Now().Add(testutil.Budget(500 * time.Millisecond))
+	wait("等一会儿", func() bool { return time.Now().After(deadline) })
+	if d.Caret() != 3 {
+		t.Errorf("挪走了不该跳，光标在 %d", d.Caret())
+	}
+}

@@ -68,6 +68,7 @@ type repoRead struct {
 	tks   []tasks.Task
 	dl    dirLists
 	late  chan dirLists // 未跟踪目录还没列完，贴上去之后接着等（lateDirs）
+	inc   *treeDiff     // 文件树只看变了的地方算出来的；没在算是 nil，到时限没算完的是一个"整棵读"
 }
 
 // RefreshRepo 在后台重读仓库的状态和分支；文件树和（不是只有文件变了时）历史已经读过的也重读；
@@ -102,7 +103,7 @@ func (rm ReposMod) RefreshRepo(r *Repo, why string) {
 		defer cancel()
 		done := make(chan struct{})
 		if inc != nil { // 和下面读状态一起跑，读完由 done 交回来，不单独回主线程
-			core.Spawn(func() { tf.runTreeDiff(r.Ctx(), inc, r.Root); close(done) })
+			core.Spawn(func() { tf.runTreeDiff(ctx, inc, r.Root); close(done) }) // 同一个时限：它问的 git 卡住了也杀掉
 		} else {
 			close(done)
 		}
@@ -145,9 +146,24 @@ func (rm ReposMod) RefreshRepo(r *Repo, why string) {
 				log.Printf("认 %s 的任务: %v", r.Root, terr)
 			}
 		}
-		<-done
+		// 等文件树那一半，也只等到时限：对磁盘的那几步（lstat、读目录）取消不了，卡住的卷上会一直不回来。
+		// 那样 Loading 永远不清，之后监听、⌘R、切回窗口来的刷新全在开头返回。到点没回来的不要了（它还在写 inc，
+		// 不能再读），换一个"整棵读"交回去。
+		got := inc
+		select {
+		case <-done: // 没在算（inc 为 nil）的一开始就关了，走这里
+		default:
+			select {
+			case <-done:
+			case <-ctx.Done():
+				if r.Ctx().Err() == nil {
+					log.Printf("读 %s 的文件树变化超过 %v 没读完，改成整棵读", r.Root, limit)
+				}
+				got = tf.fullTreeDiff(inc)
+			}
+		}
 		dl, late := waitDirs(dirs)
-		return repoRead{plain, st, bs, tags, x, wts, stamp, tks, dl, late}, err
+		return repoRead{plain, st, bs, tags, x, wts, stamp, tks, dl, late, got}, err
 	}, func(rr repoRead, err error) {
 		if r.Gone() { // 读的时候移除了仓库、切了工作区（scope 取消也在这里返回）
 			r.Loading = false
@@ -180,7 +196,7 @@ func (rm ReposMod) RefreshRepo(r *Repo, why string) {
 			r.Extra = x
 		}
 		rm.afterRefresh(r, refreshDelta{first: first, moved: moved, extra: extra, failed: err != nil, plain: plain,
-			wts: wts, inc: inc, dirtyRow: dirtyRow})
+			wts: wts, inc: rr.inc, dirtyRow: dirtyRow})
 		if again := r.Again(); again != "" {
 			r.SetAgain("")
 			rm.RefreshRepo(r, again)

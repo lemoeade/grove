@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/lemoeade/grove/internal/docs"
+	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/search"
 	"github.com/lemoeade/grove/internal/text"
@@ -182,7 +183,14 @@ func (sm SearchMod) replaceIn(root, rel string, ms []search.Match) replaced {
 		data, out []byte
 		edits     []search.Edit
 	)
+	abs := filepath.Join(root, filepath.FromSlash(rel))
+	link := errors.New(i18n.T("是符号链接，没替换（会改到它指向的文件）"))
 	d := sm.openDocAt(root, rel)
+	if fi, err := os.Lstat(abs); d != nil && err == nil && fi.Mode()&os.ModeSymlink != 0 {
+		// 在编辑器里开着的符号链接也一样不换：改缓冲区、存盘都是改它指向的文件（可能在工作区外面）
+		res.keep, res.err = true, link
+		return res
+	}
 	switch {
 	case d != nil && !d.Editable():
 		res.keep, res.readonly = true, true
@@ -209,7 +217,6 @@ func (sm SearchMod) replaceIn(root, rel string, ms []search.Match) replaced {
 		}
 	default:
 		// 没开着（或开着没改、但磁盘上已经被别的程序改了，编辑器里那份是旧的）：直接改磁盘
-		abs := filepath.Join(root, filepath.FromSlash(rel))
 		fi, err := os.Lstat(abs)
 		if err != nil {
 			res.keep, res.err = true, err
@@ -217,7 +224,7 @@ func (sm SearchMod) replaceIn(root, rel string, ms []search.Match) replaced {
 		}
 		if fi.Mode()&os.ModeSymlink != 0 {
 			// 符号链接：写盘会改到它指向的文件（可能在工作区外面），确认框和 Git 面板说的却是这个链接（M26）
-			res.keep, res.err = true, errors.New(i18n.T("是符号链接，没替换（会改到它指向的文件）"))
+			res.keep, res.err = true, link
 			return res
 		}
 		if !fi.Mode().IsRegular() || fi.Size() > s.resQ.MaxSize() {
@@ -252,7 +259,7 @@ func (sm SearchMod) replaceIn(root, rel string, ms []search.Match) replaced {
 				res.keep, res.err = true, errors.New(i18n.Tf("编不回 %s", enc.Label()))
 				return res
 			}
-			if err := os.WriteFile(abs, b, fi.Mode().Perm()); err != nil {
+			if err := files.WriteAtomicNoSync(abs, b, fi.Mode().Perm()); err != nil {
 				res.keep, res.err = true, err
 				return res
 			}

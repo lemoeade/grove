@@ -677,7 +677,7 @@ func (lm LSPMod) ApplyRefactor(d *docs.Doc) {
 			}
 		}
 		out := f.output()
-		if err := os.WriteFile(f.abs, out, f.mode); err != nil {
+		if err := files.WriteAtomicNoSync(f.abs, out, f.mode); err != nil {
 			fails = append(fails, fmt.Sprintf("%s/%s%s%v", f.repo.Name, f.rel, i18n.Colon(), err))
 			l.lines, l.failed = append(l.lines, fmt.Sprintf("%s%s%v", f.rel, i18n.Colon(), err)), true
 			continue

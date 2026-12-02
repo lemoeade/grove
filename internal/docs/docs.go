@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/lemoeade/grove/internal/core"
+	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/highlight"
 	"github.com/lemoeade/grove/internal/i18n"
@@ -1191,14 +1192,16 @@ func (d *Doc) ApplyDiff(gen int, dc git.DiffContent, err error, expand bool) boo
 	default:
 		d.Size = int64(len(dc.New))
 		d.Raw = [2][]byte{dc.Old, dc.New}
-		if d.DiffModel != nil && sameText(d.DiffModel.Old, dc.Old) && sameText(d.DiffModel.New, dc.New) {
+		// 两边和文件标签一样认编码、解码（Raw 留着原样的字节，暂存几行、几处时按它出补丁）
+		ot, nt := diffSides(dc.Old, dc.New)
+		if d.DiffModel != nil && bufIs(d.DiffModel.Old, ot) && bufIs(d.DiffModel.New, nt) {
 			return true // 没变：保留滚动位置、展开状态和选中的行
 		}
-		old := text.NewBuffer(string(dc.Old))
+		old := text.NewBuffer(ot)
 		if l := highlight.LanguageFor(dc.OldName); l != nil {
 			old.SetLanguage(l)
 		}
-		nw := text.NewBuffer(string(dc.New))
+		nw := text.NewBuffer(nt)
 		if l := highlight.LanguageFor(dc.NewName); l != nil {
 			nw.SetLanguage(l)
 		}
@@ -1348,13 +1351,12 @@ func SumOf(data []byte) Sum {
 	return Sum{OK: true, Len: len(data), Hash: sha256.Sum256(data)}
 }
 
-// sameText 是缓冲区 b 和 data 内容一样。nil 和空的算一样：新增文件的旧一边、删掉的文件的新一边 git 给 nil，
+// bufIs 是缓冲区 b 的文字是不是 s。nil 和空的算一样：新增文件的旧一边、删掉的文件的新一边 git 给 nil，
 // 模型里是空缓冲区，不然这种 diff 每次刷新都重建（全文显示时还被拉回最后一处改动）。
-func sameText(b *text.Buffer, data []byte) bool {
+func bufIs(b *text.Buffer, s string) bool {
 	if b == nil {
-		return len(data) == 0
+		return s == ""
 	}
-	s := decodeBase(data)
 	return b.Len() == len(s) && b.String() == s
 }
 
@@ -1419,7 +1421,7 @@ func (d *Doc) write(enc textenc.Encoding) error {
 	if mode == 0 {
 		mode = 0o644
 	}
-	if err := os.WriteFile(d.Abs, data, mode); err != nil {
+	if err := files.WriteAtomic(d.Abs, data, mode); err != nil { // 不原地截断：写到一半出事原文件还在
 		return err
 	}
 	d.markSaved()
@@ -1468,10 +1470,21 @@ func HumanSize(n int64) string {
 	return fmt.Sprintf("%.1f MB", float64(n)/(1024*1024))
 }
 
-// decodeBase 是 Diff 标签比内容用的文字：和文件一样解码（二进制的原样）。
-func decodeBase(base []byte) string {
-	if r := textenc.DecodeWith(base, "", false, false); r.Enc != textenc.Binary {
+// diffSides 是 Diff 标签两边显示的文字：和文件一样认编码、解码（GB18030、Shift_JIS…解成看得懂的字，UTF-8 的 BOM 去掉；
+// 二进制的原样）。老编码是猜的，两边各猜各的可能不一样（改动多、一边很短时），那样没改的行也会显示成改了：
+// 旧的一边按新的那种解得通就跟新的。
+func diffSides(old, nw []byte) (string, string) {
+	o, n := textenc.DecodeWith(old, "", false, false), textenc.DecodeWith(nw, "", false, false)
+	if o.Enc != n.Enc && o.Enc.Legacy() && n.Enc.Legacy() {
+		if r := textenc.DecodeWith(old, n.Enc, false, false); !r.Broken && r.Enc == n.Enc {
+			o = r
+		}
+	}
+	side := func(r textenc.Decoded, raw []byte) string {
+		if r.Enc == textenc.Binary {
+			return string(raw)
+		}
 		return r.Text
 	}
-	return string(base)
+	return side(o, old), side(n, nw)
 }

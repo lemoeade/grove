@@ -25,7 +25,9 @@ type htmlState struct {
 	roots []*hnode
 	root  *css.Style // 根（块外面的正文）的样式
 	runs  map[*hnode]*irun
-	seen  bool
+	// tables 是排好的表格（<table> 的节点 → 每格的位置），第一次画时排。
+	tables map[*hnode]*tablePlan
+	seen   bool
 }
 
 // sheetCache 是全文的样式表：Options.CSS 加上文档里 HTML 块的 <style>。src 是收的时候的源码。

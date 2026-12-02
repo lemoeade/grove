@@ -87,7 +87,10 @@ The code is in `app/treediff.go`:
    `Tree.Diff` compares only those directories (and files) between disk and the tree (no `ls-files`), and
    asks git once (`git.Listed`, a single process) whether the new files and new directories should be listed (ignored ones
    aren't). If a new directory contains files to list, more than 200 entries need asking, a directory in the tree is gone,
-   `files.exclude` changed, or git errors, it falls back to reading the whole tree.
+   `files.exclude` changed, or git errors, it falls back to reading the whole tree. The tree diff runs under the
+   refresh's deadline (`Process.RepoReadTimeout`, see [git.md](git.md)): when it hasn't finished by then (a `git.Listed`
+   that never returns), the refresh stops waiting, logs it and takes "read the whole tree" as the result, instead of
+   leaving the repository `Loading` forever.
 3. Back on the main thread, `applyTreeDiff`: `Tree.Apply` applies the additions and removals. If the whole tree was reread
    during the background computation (`Gen` changed) or is being read, the result is thrown away.
 

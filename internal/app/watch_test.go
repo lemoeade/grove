@@ -367,3 +367,53 @@ func TestRefreshTimesOut(t *testing.T) {
 	a.Repos().RefreshRepo(r, WhyManual)
 	wait("好了之后再读", func() bool { return idle(r)() && r.Err == nil })
 }
+
+// 文件树的增量刷新卡住不返回（网络卷、FUSE 上对磁盘的那几步取消不了）：过了 RepoReadTimeout 不再等它，
+// 仓库不停在"读取中"（以前一直是，之后的刷新全被挡在开头），文件树改成整棵读；之后的刷新照常。
+func TestRefreshTreeDiffTimesOut(t *testing.T) {
+	root, ws := testutil.TempRepo(t)
+	a, wait := newTestApp(t, ws)
+	r := a.Ws.Current()
+	a.Repos().RefreshRepo(r, WhyManual)
+	a.Tree().EnsureFiles(r)
+	wait("文件树读好", func() bool { return idle(r)() && FilesOf(r).Loaded && !FilesOf(r).Loading })
+	old := a.W.Proc.RepoReadTimeout
+	a.W.Proc.RepoReadTimeout = 300 * time.Millisecond
+	t.Cleanup(func() { a.W.Proc.RepoReadTimeout = old })
+
+	stuck, release, back := make(chan struct{}, 1), make(chan struct{}), make(chan struct{})
+	was := listed
+	listed = func(ctx context.Context, root string, paths []string) ([]string, error) {
+		select {
+		case stuck <- struct{}{}:
+			<-release // 不看 ctx：卡在磁盘上的调用取消不了
+			close(back)
+		default:
+		}
+		return was(ctx, root, paths)
+	}
+	t.Cleanup(func() {
+		close(release)
+		if len(stuck) == 1 { // 等卡着的那次回来再换回去：它那个 goroutine 读过 listed，不等的话 -race 报和这里的写抢
+			<-back
+		}
+		listed = was
+	})
+
+	os.WriteFile(filepath.Join(root, "fresh.txt"), []byte("x\n"), 0o644)
+	r.Hints().NoteFile("fresh.txt")
+	t0 := time.Now()
+	a.Repos().RefreshRepo(r, WhyWatchFiles)
+	wait("不再读取中、树里有新文件", func() bool {
+		return idle(r)() && FilesOf(r).Loaded && !FilesOf(r).Loading && FilesOf(r).Has("fresh.txt")
+	})
+	if len(stuck) != 1 {
+		t.Fatal("这次刷新没走增量那条路，测不到")
+	}
+	if d := time.Since(t0); d > testutil.Budget(5*time.Second) {
+		t.Fatalf("卡住的增量刷新等了 %v 才放手", d)
+	}
+	if r.Err != nil {
+		t.Errorf("git 状态读到了，不该报错：%v", r.Err)
+	}
+}

@@ -20,12 +20,12 @@ import (
 // runOp 是 RunOp 们的底：排进仓库的队列，前面没有在跑的就马上跑。
 // input 不空时从标准输入喂给命令（git apply 的补丁），note 跟在输出栏那条命令后面。
 func (om OpsMod) runOp(r *Repo, label, input, note string, then func(out string), args ...string) {
-	om.enqueue(r, &Op{Label: label, Cmd: "$ git " + strings.Join(args, " ") + note, Args: args, Input: input, Then: then})
+	om.enqueue(r, &Op{Label: label, Cmd: gitCmdLine(args) + note, Args: args, Input: input, Then: then})
 }
 
 // runChecked 同 RunOpThen，跑之前先在后台跑 check（见 Op.Check）：它报错就不跑，按这条失败了提示。
 func (om OpsMod) runChecked(r *Repo, label string, check func(ctx context.Context, root string) error, then func(out string), args ...string) {
-	om.enqueue(r, &Op{Label: label, Cmd: "$ git " + strings.Join(args, " "), Args: args, Then: then, Check: check})
+	om.enqueue(r, &Op{Label: label, Cmd: gitCmdLine(args), Args: args, Then: then, Check: check})
 }
 
 func (om OpsMod) enqueue(r *Repo, o *Op) {
@@ -264,7 +264,7 @@ func (om OpsMod) batchNext(b *Batch) {
 			continue
 		}
 		b.Cur = r
-		o := &Op{Label: b.Label, Cmd: "$ git " + strings.Join(args, " "), Args: args}
+		o := &Op{Label: b.Label, Cmd: gitCmdLine(args), Args: args}
 		o.Done = func(out string, err error) {
 			switch {
 			case errors.Is(err, git.ErrCanceled):

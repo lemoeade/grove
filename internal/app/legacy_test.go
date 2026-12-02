@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"golang.org/x/text/encoding/japanese"
 
@@ -82,5 +83,50 @@ func TestSaveUnencodable(t *testing.T) {
 	a.Search().ReplaceMatches([]int{matchAt(t, s, "sj.txt", 1, len(line))})
 	if got, _ := os.ReadFile(q); !bytes.Equal(got, encodeAs(t, japanese.ShiftJIS, line+"済\n")) {
 		t.Errorf("按 Shift_JIS 写回：%q，提示 %q", got, a.Ws.Toast)
+	}
+}
+
+// "转成 UTF-8…"写的是缓冲区里那份：文件在磁盘上被别的程序改过（冲突条亮着）时和保存一样先红色确认，
+// 取消就不写（外面改的还在），点"覆盖"才转。
+func TestConvertUTF8AsksOverwrite(t *testing.T) {
+	root, ws := testutil.TempRepo(t)
+	line := "設定ファイルの読み込みに失敗した場合、プログラムはエラーを返してログに記録します。"
+	p := filepath.Join(root, "ja.txt")
+	os.WriteFile(p, encodeAs(t, japanese.ShiftJIS, line+"\n"), 0o644)
+	a, wait := newTestApp(t, ws)
+	t.Cleanup(a.Close)
+	r := a.Ws.Repos[0]
+	d := a.Ed().OpenFile(r, "ja.txt", true)
+	wait("读好", func() bool { return d.Buf != nil && !d.Loading })
+	if !d.Convertible() {
+		t.Fatalf("读成 %q，要能转成 UTF-8", d.Enc)
+	}
+	d.Buf.Edit(text.Edit{Start: 0, End: 0, Text: "新"}) // 改了没存：外面再改就是冲突
+	outside := encodeAs(t, japanese.ShiftJIS, "外から書き換えた内容です。"+line+"\n")
+	os.WriteFile(p, outside, 0o644)
+	later := d.Mtime.Add(time.Second)
+	os.Chtimes(p, later, later)
+	a.Repos().RefreshRepo(r, WhyWatchFiles)
+	wait("冲突条亮起", func() bool { return d.Conflict })
+
+	a.Ed().ConvertUTF8(d)
+	if c := a.Win().Confirming(); c == nil || c.Button != "转换" {
+		t.Fatalf("先问转不转：%+v", c)
+	}
+	a.Win().Accept()
+	c := a.Win().Confirming()
+	if got, _ := os.ReadFile(p); c == nil || !c.Danger || c.Button != "覆盖" || !bytes.Equal(got, outside) {
+		t.Fatalf("磁盘上被改过：要再问要不要覆盖、先不写（问话 %+v，磁盘变了=%v）", c, !bytes.Equal(got, outside))
+	}
+	a.Win().Cancel()
+	if got, _ := os.ReadFile(p); !bytes.Equal(got, outside) || d.Enc != textenc.ShiftJIS || !d.Conflict {
+		t.Fatalf("取消后：磁盘变了=%v，编码 %q，冲突条 %v", !bytes.Equal(got, outside), d.Enc, d.Conflict)
+	}
+
+	a.Ed().ConvertUTF8(d)
+	a.Win().Accept()
+	a.Win().Accept()
+	if got, _ := os.ReadFile(p); string(got) != "新"+line+"\n" || d.Enc != textenc.UTF8 || d.Conflict {
+		t.Fatalf("点了覆盖：磁盘 %q，编码 %q，冲突条 %v", got, d.Enc, d.Conflict)
 	}
 }

@@ -78,6 +78,9 @@ func (e Encoding) Writable() bool {
 	return e.legacy()
 }
 
+// Legacy 是 e 是不是老的单字节、双字节编码（GB18030、Big5、Shift_JIS…）：读的时候是猜出来的或手动选的。
+func (e Encoding) Legacy() bool { return e.legacy() }
+
 // legacy 是老的单字节、双字节编码：能写回，但要编回去和原来逐字节一样才能编辑，有的字写不进去（Unencodable）。
 func (e Encoding) legacy() bool {
 	switch e {

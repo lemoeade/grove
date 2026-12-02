@@ -466,7 +466,7 @@ func (wm WtMod) removeWorktree(r *Repo, w Worktree, deleteBranch, force bool) {
 	}
 	args = append(args, w.Path)
 	label := i18n.Tf("移除工作树 %s", w.Name())
-	cmd := "$ git " + strings.Join(args, " ")
+	cmd := gitCmdLine(args)
 	wm.ops().enqueue(r, &Op{Label: label, Cmd: cmd, Args: args, Done: func(out string, err error) {
 		switch {
 		case errors.Is(err, git.ErrCanceled):
@@ -527,7 +527,7 @@ func (wm WtMod) deleteBranch(r *Repo, branch string, force bool) {
 	}
 	args := []string{"branch", flag, branch}
 	label := i18n.Tf("删除分支 %s", branch)
-	cmd := "$ git " + strings.Join(args, " ")
+	cmd := gitCmdLine(args)
 	wm.ops().enqueue(r, &Op{Label: label, Cmd: cmd, Args: args, Done: func(out string, err error) {
 		wm.a.Log(r, cmd, logText(out, err), err != nil)
 		switch {

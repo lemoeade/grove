@@ -361,7 +361,8 @@ func LoadDiffContentMax(ctx context.Context, root string, ch Change, limit int) 
 			err = nil
 		}
 	case Unstaged:
-		if d.Old, err = readBlob(ctx, root, ":"+ch.Path, limit); err != nil {
+		// 没暂存的改名（git mv 之后 add -N 新名字）：暂存区里旧内容记在旧路径上，新路径那项是 add -N 的空占位
+		if d.Old, err = readBlob(ctx, root, ":"+d.OldName, limit); err != nil {
 			break
 		}
 		if ch.Code != 'D' {

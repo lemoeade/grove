@@ -348,7 +348,7 @@ func (hm HistMod) RestoreLocal(abs string, e history.Entry) {
 			hm.a.Fail(i18n.T("恢复失败"), err)
 			return
 		}
-		if err := os.WriteFile(abs, data, mode); err != nil {
+		if err := files.WriteAtomic(abs, data, mode); err != nil {
 			hm.a.Fail(i18n.T("恢复失败"), err)
 			return
 		}

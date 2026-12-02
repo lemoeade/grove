@@ -730,3 +730,27 @@ func TestPopMenuPointerHoldStill(t *testing.T) {
 		t.Fatalf("拖回 Copy 上松开：选了 %q", k.chosen)
 	}
 }
+
+// 菜单每帧重建：指着有子菜单的项等延迟的那 200 ms 里项变少了（后台刷新完，仓库菜单少了几项），到点时记着的
+// 序号已经不在了：layout 把越界的高亮收回去，不开子菜单，问灰项原因也不越界。
+func TestPopMenuPendingAfterShrink(t *testing.T) {
+	for _, n := range []int{1, 2, 3} {
+		k := newPopKit(t)
+		k.open(false)
+		k.moveTo(0, 3) // “More ▸”：等着开
+		k.m.build = func(m MenuSink) {
+			for i := range n {
+				m.Item(fmt.Sprint("Only", i)).Why("gone")
+			}
+		}
+		k.m.Refresh(1000, 800)
+		k.wait(MenuSubDelay)
+		k.m.Tip(k.now.Add(time.Second))
+		if len(k.m.Levels()) != 1 {
+			t.Fatalf("剩 %d 项：不该开出子菜单，%d 层", n, len(k.m.Levels()))
+		}
+		if l := k.m.Levels()[0]; l.Hot >= len(l.Items) {
+			t.Fatalf("剩 %d 项：高亮着第 %d 项", n, l.Hot)
+		}
+	}
+}

@@ -224,7 +224,7 @@ func (om OpsMod) Sync(r *Repo) {
 // stopOp 排一条可能停在冲突上的命令（合并、变基到、拣选、还原）：停下了（输出里有 CONFLICT，或 git 目录里
 // 有了进行中的记号）不算失败，输出栏照记，提示到横幅里接着做；真失败照常弹。
 func (om OpsMod) stopOp(r *Repo, label string, args ...string) {
-	o := &Op{Label: label, Cmd: "$ git " + strings.Join(args, " "), Args: args}
+	o := &Op{Label: label, Cmd: gitCmdLine(args), Args: args}
 	gitDir := r.Extra.GitDir
 	o.Done = func(out string, err error) {
 		switch {

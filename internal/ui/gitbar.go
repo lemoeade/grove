@@ -104,13 +104,21 @@ func gitView(win *app.Window, wsp *app.Workspace, actApp gitViewAppActs, actEd a
 		if later != nil {
 			later()
 		}
+		ws := wsOf(win, wsp)
 		if list.Changed() {
 			actGit.OnChangeSelected(false)
+			ws.gitChose = g.pressed
 			c.Invalidate() // 点在分组标题上时选中又退回去了，再画一帧
-		} else if g.again != nil {
-			g.again()
+		} else {
+			if g.again != nil && !ws.gitChose {
+				g.again()
+			}
+			if !g.pressed { // 松开了（点完了，或拖到别处才松）
+				ws.gitChose = false
+			}
 		}
-		if list.Submitted() { // 回车（双击由各行自己报）
+		// 回车。列表的 Submitted 双击也报：双击由各行自己管（工作树的行是"在工作区中打开"），不能再当一次回车把它展开 / 收起
+		if list.Submitted() && !g.dbl {
 			actGit.EnterGitRow()
 		}
 		// Esc 只在列表自己有焦点、选了好几行时收回多选：焦点在行里的提交框上时 Esc 归提交框（收起空的提交框）
@@ -131,7 +139,11 @@ func gitView(win *app.Window, wsp *app.Workspace, actApp gitViewAppActs, actEd a
 type gitFrame struct {
 	do func(func())
 	// again 是这一帧点了已经选着的那行时要做的（工作树：展开 / 收起）：列表建完、选中没变（不是点了别的行）才做。
+	// 列表按下去就换选中（DragSelect），行的 RowClicked 要到松开那一帧才报：那一帧选中已经不变了，
+	// 所以"这一下是不是按在没选着的行上"记在 wsView.gitChose 里，是的话松开时不做 again（不然单击一个工作树是展开了又收起）。
 	again func()
+	// pressed 是这一帧有哪一行正按着；dbl 是这一帧双击了自己管双击的行（工作树）。
+	pressed, dbl bool
 }
 
 // showActions 是这一行出不出行内按钮：指针在上面，或列表有键盘、它是选中的（键盘用户也看得到能做什么）。
@@ -151,6 +163,9 @@ type gitRowAppActs interface {
 
 // gitRow 画 Git 栏的一行。
 func gitRow(win *app.Window, wsp *app.Workspace, actApp gitRowAppActs, actEd app.EdMod, actGit app.GitMod, actHist app.HistMod, actOps app.OpsMod, actRepos app.ReposMod, actSearch app.SearchMod, actTerm app.TermMod, actTree app.TreeMod, actWin app.WinMod, actWt app.WtMod, row wui.ListRow, cr app.ChangeRow, g *gitFrame) {
+	if row.Pressed() {
+		g.pressed = true
+	}
 	switch cr.Kind {
 	case app.RowRepo:
 		repoHeader(win, wsp, actApp, actGit, actHist, actOps, actRepos, actSearch, actTerm, actTree, actWt, row.Context, cr.Repo)

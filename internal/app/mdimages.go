@@ -44,6 +44,24 @@ type MDImage struct {
 	Src  ui.ImageSource
 	W, H float32
 	Err  error
+	svg  int // 矢量图（*ui.SVG）的源文件有多少字节：缓存按它估占多少内存（imageCost）
+}
+
+// svgCostFactor 是解析好的 SVG 大约占源文件几倍的内存（路径上每个数、每个节点的属性都摊成结构体）：估的，宁多勿少。
+const svgCostFactor = 4
+
+// imageCost 是缓存里一张图记多少字节：位图按像素；矢量图按源文件大小估（至少 64 KiB）。以前矢量图一律记 64 KiB，
+// 一批几 MB 的导出图表怎么也挤不满 imageCacheBytes，本地文件又不过期，就一直留在内存里。
+func imageCost(img *MDImage) int {
+	n := 256
+	switch s := img.Src.(type) {
+	case *ui.Bitmap:
+		w, h := s.Size()
+		n += w * h * 4
+	case *ui.SVG:
+		n += max(64<<10, img.svg*svgCostFactor)
+	}
+	return n
 }
 
 var (
@@ -115,14 +133,7 @@ func (md MDMod) PreviewImage(d *docs.Doc, u string) (*MDImage, bool) {
 		img := loadImage(images, fetch, dir, u, rend, scale)
 		images.mu.Lock()
 		en.done, en.img, en.used = true, img, time.Now()
-		en.bytes = 256
-		switch s := img.Src.(type) {
-		case *ui.Bitmap:
-			w, h := s.Size()
-			en.bytes += w * h * 4
-		case *ui.SVG:
-			en.bytes += 64 << 10
-		}
+		en.bytes = imageCost(img)
 		if img.Err != nil && remote {
 			en.expires = time.Now().Add(imageRetry)
 		}
@@ -241,7 +252,7 @@ func decodeImage(data []byte, rend *render.Renderer, scale float32) *MDImage {
 			return &MDImage{Err: err}
 		}
 		w, h := svg.Size()
-		return &MDImage{Src: svg, W: w, H: h}
+		return &MDImage{Src: svg, W: w, H: h, svg: len(data)}
 	}
 	if err := docs.CheckPixels(data); err != nil {
 		return &MDImage{Err: err} // 图头写着几万×几万的：不解码（文件大小的上限管不住压缩得很小的）

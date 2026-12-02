@@ -92,7 +92,7 @@ func cloneRows(ws *wsView, net *app.NetJobs, cancelClone func(cl *app.Clone), c 
 	wui.Column(c).Shrink(0).Padding(0, 4, 2, 4).Children(func() {
 		for _, cl := range net.Clones {
 			kc := c.Key(cl)
-			box := wui.Column(kc).Radius(ctlRadius).Clip().Background(t.Text.Alpha(0.04)).Tooltip(cl.URL)
+			box := wui.Column(kc).Radius(ctlRadius).Clip().Background(t.Text.Alpha(0.04)).Tooltip(app.RedactURL(cl.URL))
 			ctxMenu(ws, kc, box, menuOwner{"clone", fmt.Sprintf("%p", cl)}, func(m menu) {
 				if !slices.Contains(net.Clones, cl) { // 菜单开着时克隆完了 / 取消了：关掉
 					return

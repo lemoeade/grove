@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/history"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/search"
@@ -193,7 +194,7 @@ func (sm SearchMod) undoReplace(u *replaceUndo) {
 				log.Printf("本地历史：记 %s 撤销重构前的那份：%v", abs, err)
 			}
 		}
-		if err := os.WriteFile(abs, f.before, f.mode); err != nil {
+		if err := files.WriteAtomicNoSync(abs, f.before, f.mode); err != nil {
 			fails = append(fails, fmt.Sprintf("%s/%s%s%v", r.Name, f.rel, i18n.Colon(), err))
 			l.lines, l.failed = append(l.lines, fmt.Sprintf("%s%s%v", f.rel, i18n.Colon(), err)), true
 			continue

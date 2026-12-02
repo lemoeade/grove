@@ -101,3 +101,46 @@ func TestMDOptionsImageShared(t *testing.T) {
 		t.Errorf("http: 的图：ok=%v err=%v", ok, err)
 	}
 }
+
+// 矢量图按源文件大小记进缓存：三张 4 MB 的 SVG（导出的图表）不能只当 64 KiB 一张，怎么读都挤不满 48 MB、一直留着。
+// 不在画了、过了 imageHold，缓存要回到上限以内。
+func TestMDImageSVGCost(t *testing.T) {
+	dir := t.TempDir()
+	var b strings.Builder
+	b.WriteString(`<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">`)
+	for b.Len() < 4<<20 {
+		b.WriteString(`<path d="M1 1L9 9L1 9Z" fill="#336699"/>`)
+	}
+	b.WriteString(`</svg>`)
+	names := []string{"a.svg", "b.svg", "c.svg"}
+	for _, n := range names {
+		if err := os.WriteFile(filepath.Join(dir, n), []byte(b.String()), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a, wait := newTestApp(t, testutil.Workspace(t, dir))
+	a.W.Proc.ForgetImages()
+	t.Cleanup(a.W.Proc.ForgetImages)
+	d := docs.NewPath(filepath.Join(dir, "README.md"))
+	for _, n := range names {
+		var img *MDImage
+		wait(n+" 读好", func() bool {
+			got, ok := a.MD().PreviewImage(d, n)
+			img = got
+			return ok
+		})
+		if img.Err != nil || img.W != 100 {
+			t.Fatalf("%s：%+v", n, img)
+		}
+		if c := imageCost(img); c < 4<<20 {
+			t.Fatalf("%s 记了 %d 字节，源文件就有 4 MB", n, c)
+		}
+	}
+	images := a.W.Proc.shared.images
+	images.mu.Lock()
+	defer images.mu.Unlock()
+	images.trim(time.Now().Add(imageHold))
+	if images.bytes > imageCacheBytes || len(images.m) >= len(names) {
+		t.Fatalf("三张大 SVG 都留着：%d 张，记了 %d MB（上限 %d MB）", len(images.m), images.bytes>>20, imageCacheBytes>>20)
+	}
+}

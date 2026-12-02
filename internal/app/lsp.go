@@ -1099,7 +1099,9 @@ func (lm LSPMod) lspDefinition(d *docs.Doc, off int) bool {
 		if !ws.Alive() || !lm.a.Ws.lsps.defSeq.Is(seq) {
 			return
 		}
-		if !d.Gen.Is(dgen) || d.Buf != buf || buf.Version() != doc.Version || d.Caret() != cur || root != "" && lm.a.RepoFor(root) != r {
+		// ⌘点的时候编辑器先叫这里、输入处理完才把光标（点的那个位置）交给标签：光标到了 off 也是没移走
+		moved := d.Caret() != cur && d.Caret() != off
+		if !d.Gen.Is(dgen) || d.Buf != buf || buf.Version() != doc.Version || moved || root != "" && lm.a.RepoFor(root) != r {
 			return // 等的时候改了、换了、移走了：这次作废
 		}
 		if err != nil || len(ts) == 0 {

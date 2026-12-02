@@ -2,6 +2,7 @@ package ui
 
 import (
 	"os"
+	"path/filepath"
 	"testing"
 
 	wui "github.com/egoist/mygo/ui"
@@ -171,5 +172,64 @@ func TestPaletteMouseFollows(t *testing.T) {
 	tt.Frame()
 	if uitest.PaletteSel(a) != 0 {
 		t.Fatalf("重开面板时指针没动，不该抢选中：sel=%d", uitest.PaletteSel(a))
+	}
+}
+
+// TestPaletteSnippetDeletedRows：">snip " 和 ">restore " 的结果行要画出字来（前缀和说明、文件名和几条历史），不是一条空行。
+func TestPaletteSnippetDeletedRows(t *testing.T) {
+	r0 := testutil.NewRepo(t, "pal")
+	r0.Write("y.go", "package main\n\n")
+	r0.Write("sub/gone.txt", "旧的\n")
+	r0.Commit("初始")
+	state := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(state, "snippets"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	snip := `{"hello": {"prefix": "helsnip", "body": "fmt.Println(\"${1:hi}\")$0", "description": "打招呼的片段"}}`
+	if err := os.WriteFile(filepath.Join(state, "snippets", "go.json"), []byte(snip), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	a, tt, wait := newUI(t, testutil.Workspace(t, r0.Root), state)
+	r := uitest.Repos(a)[0]
+	a.Repos().RefreshRepo(r, app.WhyManual)
+	wait("git status", uitest.Idle(r))
+
+	// 存一次 gone.txt（进本地历史），再把它删掉
+	g := a.Ed().OpenFile(r, "sub/gone.txt", true)
+	wait("读 gone.txt", func() bool { return uitest.Buf(g) != nil })
+	uitest.Buf(g).Set("新的\n")
+	a.Ed().WriteDoc(g, true)
+	a.Ed().CloseDoc(g)
+	if err := os.RemoveAll(filepath.Join(r0.Root, "sub")); err != nil {
+		t.Fatal(err)
+	}
+
+	d := a.Ed().OpenFile(r, "y.go", true)
+	wait("读 y.go", func() bool { return uitest.Buf(d) != nil })
+	a.Palette().OpenPalette(">snip hel")
+	tt.Frame()
+	if items := uitest.PaletteItems(a); len(items) != 1 || uitest.ItemKind(items[0]) != app.ItemSnippet {
+		t.Fatalf(">snip hel 的结果：%+v", items)
+	}
+	for _, s := range []string{"helsnip", "打招呼的片段"} {
+		if !shows(tt, s) {
+			t.Errorf(">snip 的行上没有 %q：%q", s, tt.Texts())
+		}
+	}
+	a.Palette().ClosePalette()
+	tt.Frame()
+
+	a.Palette().OpenPalette(">restore gone")
+	wait("读删掉的文件", func() bool {
+		tt.Frame()
+		items := uitest.PaletteItems(a)
+		return len(items) == 1 && uitest.ItemKind(items[0]) == app.ItemDeleted
+	})
+	tt.Frame()
+	it := uitest.PaletteItems(a)[0]
+	for _, s := range []string{"gone.txt", uitest.ItemDetail(it)} {
+		if !shows(tt, s) {
+			t.Errorf(">restore 的行上没有 %q：%q", s, tt.Texts())
+		}
 	}
 }

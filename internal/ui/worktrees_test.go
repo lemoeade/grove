@@ -315,3 +315,78 @@ func TestWorktreeKeys(t *testing.T) {
 		t.Errorf("再点收着的 %s 应展开它", title(w2))
 	}
 }
+
+// TestGitRowDoubleClick：列表的 Submitted 回车和双击都报。双击工作树的行是"在工作区中打开"（那一行自己管），
+// 不能再当一次回车把刚展开的又收起来；双击贮藏、未跟踪目录也只是点了两下（开了又收），不多切第三下。
+func TestGitRowDoubleClick(t *testing.T) {
+	r := testutil.NewRepo(t, "proj")
+	r.Write("a.txt", "一\n")
+	r.Commit("初始")
+	r.Write("a.txt", "改\n")
+	r.Git("stash", "push", "-q", "-m", "存一下")
+	r.Write("dir/x.txt", "新\n")
+	side := filepath.Dir(r.Root)
+	r.Git("worktree", "add", "-q", "-b", "wt/feat", filepath.Join(side, "proj-feat"))
+
+	a, tt, wait := newUI(t, testutil.Workspace(t, r.Root), termState(t, false))
+	showGroups(a)
+	a.Exec("view.git")
+	pr := uitest.Repos(a)[0]
+	a.Repos().RefreshRepo(pr, app.WhyManual)
+	wait("状态和工作树", func() bool { return uitest.AllLoaded(a)() && len(uitest.Worktrees(pr)) == 1 })
+	mustClick(t, tt, "展开 工作树")
+	wait("懒算的状态", func() bool { return uitest.WorktreeInfo(pr) != nil && !uitest.WorktreesLoading(pr) })
+	tt.Frame()
+	double := func(s string) {
+		t.Helper()
+		tt.Advance(time.Second)
+		x, y, err := rowCenter(tt, s)
+		if err != nil {
+			t.Fatalf("%v；texts=%q", err, tt.Texts())
+		}
+		tt.ClickAt(x, y)
+		tt.Frame()
+		tt.ClickAt(x, y)
+		tt.Frame()
+	}
+
+	w := a.Git().SortedWorktrees(pr)[0]
+	// 单击没选着的工作树：展开。列表按下去就换选中，松开那一帧行才报单击，不能当成"点已经选着的那行"又收起来
+	mustClickRow(t, tt, i18n.Tf("工作树 %s", "wt/feat"))
+	if !a.Git().WtExpanded(pr, w) {
+		t.Fatal("单击没选着的工作树：展开了又被收起来")
+	}
+	// 再点（已经选着）：收起
+	tt.Advance(time.Second)
+	mustClickRow(t, tt, i18n.Tf("工作树 %s", "wt/feat"))
+	if a.Git().WtExpanded(pr, w) {
+		t.Fatal("点已经选着、展开着的工作树应收起它")
+	}
+	// 选中挪到别处再双击它：第一下选中、展开，第二下在工作区中打开，展开着不动
+	tt.Advance(time.Second)
+	mustClickRow(t, tt, "dir/")
+	double(i18n.Tf("工作树 %s", "wt/feat"))
+	if !a.Git().WtExpanded(pr, w) {
+		t.Error("双击工作树：第一下展开的又被收起来了（双击带来的 Submitted 当成了回车）")
+	}
+	wait("在工作区中打开", func() bool { return len(uitest.Repos(a)) == 2 && uitest.AllLoaded(a)() })
+	if a.Wt().WtRepo(w) == nil {
+		t.Fatal("双击工作树没有在工作区中打开它")
+	}
+	tt.Frame()
+
+	// 未跟踪目录、贮藏：双击是点两下（开了又收），不再多切第三下
+	was := uitest.DirOpen(pr)["dir/"]
+	double("dir/")
+	if uitest.DirOpen(pr)["dir/"] != was {
+		t.Error("双击未跟踪目录切了奇数次")
+	}
+	mustClick(t, tt, "展开 贮藏")
+	tt.Frame()
+	double("存一下")
+	for h, open := range uitest.StashOpen(pr) {
+		if open {
+			t.Errorf("双击贮藏切了奇数次：%s 开着", h)
+		}
+	}
+}

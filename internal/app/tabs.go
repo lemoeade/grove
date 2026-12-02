@@ -568,13 +568,19 @@ func (em EdMod) ConvertUTF8(d *docs.Doc) {
 	if d.Lossy {
 		msg += i18n.T("文件里有编回去和原来不一样的字节（比如单独的 0x80），这些会按读出来的字写。")
 	}
-	em.a.Ask(i18n.Tf("把 %s 转成 UTF-8 保存？", d.Title), msg, i18n.T("转换"), func() {
+	convert := func() {
 		if err := em.hist().diskWrite(d, d.ConvertUTF8); err != nil {
 			em.a.Fail(i18n.T("没能转成 UTF-8"), err)
 			return
 		}
 		em.a.Ws.Toast = i18n.Tf("%s 已转成 UTF-8", d.Title)
 		em.repos().refreshSaved(d)
+	}
+	em.a.Ask(i18n.Tf("把 %s 转成 UTF-8 保存？", d.Title), msg, i18n.T("转换"), func() {
+		// 写的是缓冲区里那份：磁盘上被别的程序改过的（冲突条亮着）和保存一样再问一声，不悄悄盖掉
+		if !em.askOverwrite(d, convert) {
+			convert()
+		}
 	})
 }
 

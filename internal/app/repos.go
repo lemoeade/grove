@@ -142,7 +142,7 @@ func (rm ReposMod) removeRepo(r *Repo) {
 	if i < 0 {
 		return
 	}
-	for _, d := range rm.ed().AllDocs() { // 编辑器区的终端标签跟着关（别的标签留着）
+	for _, d := range slices.Clone(rm.ed().AllDocs()) { // 编辑器区的终端标签跟着关（别的标签留着）；RemoveDoc 改 Editor.Docs，拷一份再走
 		if isEdTerm(d) && d.Root == r.Root {
 			rm.ed().RemoveDoc(d)
 		}
@@ -456,6 +456,7 @@ func (rm ReposMod) tree() reposTreeDeps { return rm.a.Tree() }
 type reposTreeFilesDeps interface {
 	LoadFiles(r *Repo)
 	applyTreeDiff(r *Repo, d *treeDiff)
+	fullTreeDiff(d *treeDiff) *treeDiff
 	runTreeDiff(ctx context.Context, d *treeDiff, root string)
 	startTreeDiff(r *Repo, h repo.FileHints) *treeDiff
 }

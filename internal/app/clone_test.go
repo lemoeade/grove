@@ -54,8 +54,12 @@ func TestCloneName(t *testing.T) {
 	if got := d.Command(); got != "git clone --recurse-submodules https://octo:***@h.test/a/b.git b" {
 		t.Errorf("命令 %q", got)
 	}
-	if got := redactURL("https://octo@h.test/a.git"); got != "https://octo@h.test/a.git" {
+	if got := RedactURL("https://octo@h.test/a.git"); got != "https://octo@h.test/a.git" {
 		t.Errorf("没有密码的地址被改了：%q", got)
+	}
+	// 输出栏里记的命令（git remote add …）也遮
+	if got := gitCmdLine([]string{"remote", "add", "up", "https://octo:tok-123@h.test/a/b.git"}); got != "$ git remote add up https://octo:***@h.test/a/b.git" {
+		t.Errorf("记下的命令 %q", got)
 	}
 }
 

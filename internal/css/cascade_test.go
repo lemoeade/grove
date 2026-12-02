@@ -1,7 +1,9 @@
 package css
 
 import (
+	"runtime"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -149,10 +151,150 @@ func TestVarExpansionBomb(t *testing.T) {
 	if got := st.Get("height"); len(got) != 320 {
 		t.Errorf("--a5：%d 字节", len(got))
 	}
-	for k, v := range st.props {
-		if len(v) > MaxVarLen {
+	for _, k := range st.Props() {
+		if v := st.Get(k); len(v) > MaxVarLen {
 			t.Errorf("%s 有 %d 字节", k, len(v))
 		}
+	}
+}
+
+// 继承来的自定义属性不是每个元素抄一份：:root 上两千个变量、下面两千个元素，以前每个元素抄两张两千条的 map
+// （一共八百万条、几百 MB），现在都指着 :root 的那一层。元素自己定了的只存自己定的。
+func TestCustomPropsShared(t *testing.T) {
+	const n = 2000
+	var b strings.Builder
+	b.WriteString(":root {")
+	for i := range n {
+		b.WriteString(" --a" + itoa(i) + ": " + itoa(i) + "px;")
+	}
+	b.WriteString(" } .own { --mine: var(--a7); --a3: 99px } .cut { --a5: initial } p { width: var(--a1999) }")
+	sh := ParseSheet(b.String())
+	kids := make([]*node, n)
+	for i := range kids {
+		kids[i] = el("p", "")
+	}
+	inner := el("i", "")
+	own := el("div", "class=own", inner)
+	cut := el("div", "class=cut", el("b", ""))
+	root := el("html", "", append(kids, own, cut)...)
+
+	rootSt := Compute(sh, root, "", nil, nil, 16)
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	sts := make([]*Style, n)
+	for i, k := range kids {
+		sts[i] = Compute(sh, k, "", nil, rootSt, 16)
+	}
+	runtime.ReadMemStats(&after)
+	if got := after.TotalAlloc - before.TotalAlloc; got > 32<<20 {
+		t.Errorf("算 %d 个元素的样式分配了 %d MB：继承来的 %d 个变量不该每个元素抄一份", n, got>>20, n)
+	}
+	for i, st := range sts {
+		if st.vars != rootSt.vars {
+			t.Fatalf("第 %d 个元素没定自定义属性，该共用 :root 的那一层", i)
+		}
+		if st.Get("--a42") != "42px" || st.Get("width") != "1999px" || st.Has("--nope") {
+			t.Fatalf("第 %d 个元素：--a42 = %q，width = %q", i, st.Get("--a42"), st.Get("width"))
+		}
+	}
+	if got := len(rootSt.Props()); got < n {
+		t.Errorf("Props 该带着自定义属性：%d 个", got)
+	}
+
+	// 自己定了的：只存自己那两个，别的还是 :root 的；子元素共用它的。
+	os := Compute(sh, own, "", nil, rootSt, 16)
+	if os.vars == rootSt.vars || os.vars.up != rootSt.vars || len(os.vars.set) != 2 {
+		t.Fatalf("定了两个的元素该在 :root 上面加一层两条的：%+v", os.vars)
+	}
+	if os.Get("--mine") != "7px" || os.Get("--a3") != "99px" || os.Get("--a4") != "4px" {
+		t.Errorf("--mine = %q，--a3 = %q，--a4 = %q", os.Get("--mine"), os.Get("--a3"), os.Get("--a4"))
+	}
+	is := Compute(sh, inner, "", nil, os, 16)
+	if is.vars != os.vars || is.Get("--a3") != "99px" {
+		t.Errorf("子元素该共用父元素的那一层：--a3 = %q", is.Get("--a3"))
+	}
+	if rootSt.Get("--a3") != "3px" || rootSt.Has("--mine") {
+		t.Errorf("子元素定的不能改到 :root：--a3 = %q", rootSt.Get("--a3"))
+	}
+	// initial 挡住继承来的，子元素也看不到；别的照旧。
+	cs := Compute(sh, cut, "", nil, rootSt, 16)
+	bs := Compute(sh, cut.kids[0], "", nil, cs, 16)
+	if cs.Has("--a5") || bs.Has("--a5") || bs.Get("--a6") != "6px" {
+		t.Errorf("--a5: initial 该没有：%q / %q，--a6 = %q", cs.Get("--a5"), bs.Get("--a5"), bs.Get("--a6"))
+	}
+	if slices.Contains(bs.Props(), "--a5") {
+		t.Error("Props 不该有作废的 --a5")
+	}
+	// Set 不改共用的那一层。
+	sts[0].Set("--a42", "x")
+	if sts[0].Get("--a42") != "x" || sts[1].Get("--a42") != "42px" || rootSt.Get("--a42") != "42px" {
+		t.Errorf("Set 改到了共用的：%q / %q", sts[1].Get("--a42"), rootSt.Get("--a42"))
+	}
+}
+
+// 一层套一层、每层都定自己的变量：链不会越来越长（超过 maxVarDepth 压成一层），值照样对；
+// 定的值跟继承来的一样的（* { --same: 1 }）不加层。
+func TestCustomPropsDeepChain(t *testing.T) {
+	sh := ParseSheet("* { --same: 1 }")
+	const depth = 200
+	var st *Style
+	var top *varScope
+	for i := range depth {
+		n := el("div", "")
+		st = Compute(sh, n, "", ParseDecls("--d"+itoa(i)+": "+itoa(i)+"; --last: "+itoa(i)), st, 16)
+		if st.vars.depth > maxVarDepth {
+			t.Fatalf("第 %d 层：链有 %d 层", i, st.vars.depth)
+		}
+		if i == 0 {
+			top = st.vars
+		}
+	}
+	if st.Get("--d0") != "0" || st.Get("--d123") != "123" || st.Get("--last") != itoa(depth-1) || st.Get("--same") != "1" {
+		t.Errorf("--d0 = %q，--d123 = %q，--last = %q，--same = %q", st.Get("--d0"), st.Get("--d123"), st.Get("--last"), st.Get("--same"))
+	}
+	if got := len(st.vars.all()); got != depth+2 { // --d0…--d199、--last、--same
+		t.Errorf("自定义属性有 %d 个", got)
+	}
+	plain := Compute(sh, el("p", ""), "", nil, &Style{vars: top}, 16)
+	if plain.vars != top {
+		t.Error("* { --same: 1 } 跟继承来的一样，不该加层")
+	}
+
+	// 链满了的祖先下面的兄弟：压成一层的是祖先（一次，大家共用），每个兄弟只存自己定的那一个
+	var deep *Style
+	for i := range maxVarDepth {
+		deep = Compute(nil, el("div", ""), "", ParseDecls("--a"+itoa(i)+": "+itoa(i)), deep, 16)
+	}
+	if deep.vars.depth != maxVarDepth {
+		t.Fatalf("祖先的链有 %d 层，要 %d 层", deep.vars.depth, maxVarDepth)
+	}
+	var first *varScope
+	for i := range 50 {
+		sib := Compute(nil, el("p", ""), "", ParseDecls("--i: "+itoa(i)), deep, 16)
+		if len(sib.vars.set) != 1 || sib.Get("--i") != itoa(i) || sib.Get("--a0") != "0" || sib.Get("--a"+itoa(maxVarDepth-1)) != itoa(maxVarDepth-1) {
+			t.Fatalf("第 %d 个兄弟自己存了 %d 个，--i = %q，--a0 = %q", i, len(sib.vars.set), sib.Get("--i"), sib.Get("--a0"))
+		}
+		if i == 0 {
+			first = sib.vars.up
+		} else if sib.vars.up != first {
+			t.Fatalf("第 %d 个兄弟没有共用祖先压好的那一层", i)
+		}
+	}
+}
+
+// 一个元素自己定的自定义属性最多 MaxCustomProps 个，按层叠的顺序数，超过的不要。
+func TestCustomPropsCap(t *testing.T) {
+	var b strings.Builder
+	for i := range MaxCustomProps + 50 {
+		b.WriteString("--p" + itoa(i) + ": " + itoa(i) + ";")
+	}
+	b.WriteString("--p0: again") // 已经有的名字照样能改
+	st := Compute(nil, el("div", ""), "", ParseDecls(b.String()), nil, 16)
+	if got := len(st.vars.all()); got != MaxCustomProps {
+		t.Errorf("留了 %d 个，要 %d 个", got, MaxCustomProps)
+	}
+	if st.Get("--p0") != "again" || st.Get("--p"+itoa(MaxCustomProps-1)) == "" || st.Has("--p"+itoa(MaxCustomProps)) {
+		t.Errorf("--p0 = %q，第 %d 个有没有：%v", st.Get("--p0"), MaxCustomProps, st.Has("--p"+itoa(MaxCustomProps)))
 	}
 }
 
