@@ -84,7 +84,8 @@ opened and can be refreshed from a banner (`RefreshTermText`). The same file als
 
 `internal/tasks` recognizes tasks at repository roots; it only reads files and never runs anything:
 
-- package.json scripts (the lock file decides which package manager to use), Makefile / justfile targets, and common commands for
+- package.json scripts (the lock file decides which package manager to use; names starting with `-` are left out, since the
+  package manager would read them as its own options), Makefile / justfile targets, and common commands for
   Cargo.toml / go.mod;
 - at most 200 (`tasks.Max`); `Stamp` decides whether to rescan based on the names, sizes and modification times of those files.
 

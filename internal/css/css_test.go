@@ -865,6 +865,52 @@ func TestDeepDescendantBudget(t *testing.T) {
 	}
 }
 
+// countEl 包一个元素，数 Tag() 调了几次（每试一个带标签的复合选择器调一次）。
+type countEl struct {
+	n *node
+	c *int
+}
+
+func (e countEl) wrap(x Element) Element {
+	if x == nil {
+		return nil
+	}
+	return countEl{x.(*node), e.c}
+}
+
+func (e countEl) Tag() string                     { *e.c++; return e.n.tag }
+func (e countEl) Attr(name string) (string, bool) { return e.n.Attr(name) }
+func (e countEl) Parent() Element                 { return e.wrap(e.n.Parent()) }
+func (e countEl) Prev() Element                   { return e.wrap(e.n.Prev()) }
+func (e countEl) Next() Element                   { return e.wrap(e.n.Next()) }
+
+// M47：:not / :is 括号里的选择器和外面共用一份步数，不是每个括号重新数满 matchBudget：
+// 一个复合选择器挂五十个很贵的 :not(…)，原来要试五十倍的步数。
+func TestPseudoListBudget(t *testing.T) {
+	leaf := el("i", "")
+	n := leaf
+	for range 300 {
+		n = el("b", "", n)
+	}
+	inner := ":not(a a a a a a a a a a a a a a a a a a a a b b b b b b b b i)"
+	sel, ok := parseSelector("i" + strings.Repeat(inner, 50))
+	if !ok {
+		t.Fatal("读不出")
+	}
+	calls := 0
+	sel.match(countEl{leaf, &calls})
+	if calls > 2*matchBudget {
+		t.Errorf("试了 %d 步，上限 %d", calls, matchBudget)
+	}
+	// 步数够的时候 :not 照常：括号里便宜的不中，整个就中。
+	cheap, _ := parseSelector("i:not(b > i):not(a i)")
+	i := el("i", "")
+	el("p", "", i)
+	if !cheap.match(i) {
+		t.Error(":not 该成立")
+	}
+}
+
 // :not / :is 最多套 maxNest 层：套得再深的不认，而且读得快（M56：一万层的 :not(:not(…)) 原来要扫 O(n²) 遍、递归一万层）。
 func TestSelectorNesting(t *testing.T) {
 	nest := func(n int) string { return "p" + strings.Repeat(":not(", n) + "b" + strings.Repeat(")", n) }

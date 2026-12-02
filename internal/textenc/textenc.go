@@ -150,7 +150,7 @@ type Decoded struct {
 	Enc      Encoding
 	Editable bool // 能原样写回：编码可写；老编码（legacy）还要编回去和原来逐字节一样（check 时才比，没比的不算能编辑）
 	Lossy    bool // 老编码解得通、可编回去和原来的字节不一样（GB18030、Shift-JIS 里单独的 0x80 之类）：只读
-	Broken   bool // 手动选的编码有解不出来的字节（结果里有替换字符）：只读
+	Broken   bool // 手动选的编码有解不出来的字节（结果里有替换字符），或者带 BOM 的 UTF-16 不完整：只读
 }
 
 // Decode 把文件内容自动认编码、解成 UTF-8 的文字：带 BOM 的 UTF-8 / UTF-16 去掉 BOM，没有 BOM 的 UTF-16 看奇偶位的 NUL，
@@ -205,7 +205,15 @@ func detect(data []byte, str func([]byte) string) Decoded {
 		}
 		if bytes.HasPrefix(data, bom) {
 			if s, err := enc.codec().NewDecoder().Bytes(data); err == nil {
-				return Decoded{Text: string(s), Enc: enc}
+				text := string(s)
+				if validUTF16(data[len(bom):], enc == UTF16BE) {
+					return Decoded{Text: text, Enc: enc}
+				}
+				// 单独的代理项、末尾多一个字节：解码器不报错，悄悄换成替换字符，存回去就丢了这些字节（M49）。
+				// 像文字的只读显示（Broken），不像的（BOM 开头的二进制）往下认，多半是二进制。
+				if !badControl(text) {
+					return Decoded{Text: text, Enc: enc, Broken: true}
+				}
 			}
 		}
 	}
@@ -316,6 +324,37 @@ func sniffUTF16(data []byte) Encoding {
 		return UTF16BENoBOM
 	}
 	return ""
+}
+
+// validUTF16 是 data（不带 BOM）是不是完整的 UTF-16：字节数是双数，代理项都成对。不是的解出来有替换字符，编不回原样。
+func validUTF16(data []byte, big bool) bool {
+	if len(data)%2 != 0 {
+		return false
+	}
+	high := false // 上一个是高代理项，等着低代理项
+	for i := 0; i < len(data); i += 2 {
+		u := uint16(data[i]) | uint16(data[i+1])<<8
+		if big {
+			u = uint16(data[i])<<8 | uint16(data[i+1])
+		}
+		switch {
+		case u >= 0xD800 && u < 0xDC00:
+			if high {
+				return false
+			}
+			high = true
+		case u >= 0xDC00 && u < 0xE000:
+			if !high {
+				return false
+			}
+			high = false
+		default:
+			if high {
+				return false
+			}
+		}
+	}
+	return !high
 }
 
 // badControl 是 s 里有 \t \n \r \f ESC 以外的 C0 控制字符（包括 NUL）：猜成 UTF-16 的二进制文件解出来常有。

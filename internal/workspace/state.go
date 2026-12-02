@@ -319,8 +319,8 @@ type legacy struct {
 	Panels  json.RawMessage `json:"panels"`
 }
 
-// LoadState 读 dir 里的 state.json（上一版只记仓库的叫 repos.json），没有或读不懂时
-// 返回 Default 和读的错误（文件不存在不算错）。旧版的面板开关按下面的规则迁移：
+// LoadState 读 dir 里的 state.json（上一版只记仓库的叫 repos.json），没有、读不了或读不懂时
+// 返回 Default 和读的错误（文件不存在不算错；读不了、读不懂的 state.json 先挪开，见 setAside）。旧版的面板开关按下面的规则迁移：
 //
 //   - {"files": …, "changes": …, "history": …, "terminal": …}：侧栏 = 文件或变更开着；
 //     文件关着、变更开着时侧栏是 Git 模式；右栏 = 历史；底栏 = 终端。
@@ -331,6 +331,11 @@ func LoadState(dir string) (State, error) {
 		return st, nil
 	}
 	data, err := os.ReadFile(filepath.Join(dir, StateFile))
+	if err != nil && !os.IsNotExist(err) {
+		// 有 state.json 却读不了（权限不对、I/O 错）：和读不懂的一样挪开再用默认值，
+		// 不然下次存盘拿默认值把它盖掉，设置、会话都找不回来（M59）
+		return st, setAside(dir, err)
+	}
 	if err != nil {
 		if data, err = os.ReadFile(filepath.Join(dir, "repos.json")); err != nil {
 			if os.IsNotExist(err) {

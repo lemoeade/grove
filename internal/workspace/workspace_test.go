@@ -577,6 +577,41 @@ func TestStateBadFile(t *testing.T) {
 	}
 }
 
+// M59：有 state.json 却读不了（权限不对）：和读不懂的一样挪开留着，用默认值，下次存盘不盖掉它。
+func TestStateUnreadableFile(t *testing.T) {
+	dir := t.TempDir()
+	st := Default()
+	st.Recent = []string{"/a"}
+	if err := SaveState(dir, st); err != nil {
+		t.Fatal(err)
+	}
+	before, _ := os.ReadFile(filepath.Join(dir, StateFile))
+	if err := os.Chmod(filepath.Join(dir, StateFile), 0o000); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.ReadFile(filepath.Join(dir, StateFile)); err == nil {
+		t.Skip("读得了权限 000 的文件（以 root 运行？）")
+	}
+	got, err := LoadState(dir)
+	if err == nil {
+		t.Error("读不了的 state.json 应该报错")
+	}
+	if !reflect.DeepEqual(got, Default()) {
+		t.Errorf("读不了应该回到默认: %+v", got)
+	}
+	kept, _ := filepath.Glob(filepath.Join(dir, StateFile+".broken-*"))
+	if len(kept) != 1 || err == nil || !strings.Contains(err.Error(), filepath.Base(kept[0])) {
+		t.Fatalf("读不了的文件留着的：%v（错：%v）", kept, err)
+	}
+	if err := SaveState(dir, Default()); err != nil {
+		t.Fatal(err)
+	}
+	os.Chmod(kept[0], 0o644)
+	if b, _ := os.ReadFile(kept[0]); string(b) != string(before) {
+		t.Errorf("存盘盖掉了读不了的那份：%q", b)
+	}
+}
+
 // 写 state.json 是先写临时文件再改名：没有剩下的临时文件；写不进去（目录只读）时原来的文件原样留着。
 func TestStateAtomicWrite(t *testing.T) {
 	dir := t.TempDir()

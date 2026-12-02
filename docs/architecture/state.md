@@ -300,6 +300,6 @@ read state.json or reopen the same state directory go through `loadState` / `uit
 
 Writes are atomic: `write` puts the new content in a temporary file in the same folder (`state.json.tmp-*`), syncs it, sets
 its mode to 0644 and renames it over state.json, so a crash or a full disk mid-write leaves the old file intact. A state.json
-that can't be parsed is renamed to `state.json.broken-YYYYMMDD-HHMMSS` before the defaults are used (`setAside`, and the error
+that can't be parsed, or that exists but can't be read (wrong owner or permissions, an I/O error), is renamed to `state.json.broken-YYYYMMDD-HHMMSS` before the defaults are used (`setAside`, and the error
 `LoadState` returns names the new file), so the next save can't overwrite settings and sessions the user may still recover by
 hand. The legacy `repos.json` is never renamed.

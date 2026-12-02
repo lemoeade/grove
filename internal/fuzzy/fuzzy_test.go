@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 func nameAt(s string) int { return strings.LastIndexByte(s, '/') + 1 }
@@ -159,5 +160,41 @@ func TestMatchInvalidUTF8(t *testing.T) {
 		if !ok {
 			t.Errorf("%q 应匹配上", s)
 		}
+	}
+}
+
+// M52：macOS 上的文件名常是 NFD（é 存成 e + U+0301），键盘打出来的查询是 NFC：两边都按 NFC 比。
+// 命中的位置是原来那个字符串里的（合成的 é 算在 e 上），反过来（NFD 的查询、NFC 的文件名）也找得到。
+func TestMatchNFD(t *testing.T) {
+	nfd, nfc := "src/café.swift", "src/café.swift"
+	for _, c := range []struct{ q, s string }{{"café", nfd}, {"café", nfc}, {"café", nfc}, {"éswift", nfd}} {
+		sc, hits, ok := New(c.q).MatchPath(c.s, 4)
+		if !ok {
+			t.Errorf("%q 没匹配上 %q", c.q, c.s)
+			continue
+		}
+		if got, ok := New(c.q).ScorePath(c.s, 4); !ok || got != sc {
+			t.Errorf("%q in %q：ScorePath %d，MatchPath %d", c.q, c.s, got, sc)
+		}
+		for i, h := range hits {
+			if h < 4 || h >= len(c.s) || i > 0 && h <= hits[i-1] || !utf8.RuneStart(c.s[h]) {
+				t.Errorf("%q in %q：命中 %v 不在原来的字符串里", c.q, c.s, hits)
+				break
+			}
+		}
+	}
+	// 文件名开头的位置跟着换：NFD 的文件名和 NFC 的一样算命中在文件名里
+	a, _, _ := New("café").MatchPath(nfd, 4)
+	b, _, _ := New("café").MatchPath(nfc, 4)
+	if a != b {
+		t.Errorf("NFD 的 %d，NFC 的 %d：分该一样", a, b)
+	}
+	if _, hits, _ := New("éş").MatchPath("éş.txt", 0); !slices.Equal(hits, []int{0, 3}) {
+		t.Errorf("命中 %v，要 [0 3]", hits)
+	}
+	// 全 ASCII 的查询还是逐字比，不分配
+	p := New("cafe")
+	if n := testing.AllocsPerRun(10, func() { p.ScorePath(nfd, 4) }); n != 0 {
+		t.Errorf("ASCII 查询分配了 %v 次", n)
 	}
 }

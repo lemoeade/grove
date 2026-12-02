@@ -105,7 +105,9 @@ Plain folders, "Show Ignored Files" being on, or a tree that hasn't finished loa
 - Ignored files: hidden by default; when `ShowIgnored` is on, ignored directories are listed by `git.LsIgnored` and grayed
   out (plain folders ignore the toggle; theirs are the directories `Walk` doesn't enter). They are read one level at a
   time when expanded (`Lazy` / `ReadLazy`, at most `FilterCap` 500 entries per level, with the rest shown as one row "N
-  more not listed"). They aren't in `Paths`, so neither Quick Open nor full-text search includes them.
+  more not listed"). They aren't in `Paths`, so neither Quick Open nor full-text search includes them. Things created
+  inside the app in an ignored directory (`Extra`) don't become tree nodes under it, so it stays lazy and lists them from
+  disk with the rest.
 - Empty folders: git doesn't track empty directories, so they're found separately. The tree is drawn first, then a
   background `find` (`FindEmptySkip`: doesn't enter ignored directories, skipping at most `MaxEmptySkip` 500 of them)
   fills them in (`SetEmpty`). When a repository has more than `MaxEmptyScan` (20,000) files, the whole tree isn't searched;
@@ -118,7 +120,9 @@ Plain folders, "Show Ignored Files" being on, or a tree that hasn't finished loa
 
 #### Filtering, following, sticky rows
 
-- Filtering: typing in the input filters by fuzzy match (`files.Tree.Match`, `fuzzy.Pattern.ScorePath`; byte positions count an invalid UTF-8 byte as one byte, not as the three of U+FFFD); hits from all
+- Filtering: typing in the input filters by fuzzy match (`files.Tree.Match`, `fuzzy.Pattern.ScorePath`; byte positions count an invalid UTF-8 byte as one byte, not as the three of U+FFFD; a query with non-ASCII
+  characters is compared in NFC, and so is a name that isn't NFC, such as macOS's decomposed `e` + U+0301 for `é`, with the
+  hits mapped back to the name's own bytes); hits from all
   repositories are scored together and only the best `FilterCap` (500) are kept (`topHits` in `app/tree.go`, using a heap).
   Filter results are flat: grouped by repository (each group starts with its repository row), sorted by score within the
   group, one file per row, with the matched characters highlighted (`HitRow`).

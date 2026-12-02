@@ -113,3 +113,35 @@ func TestStatusSubField(t *testing.T) {
 		t.Errorf(".gitmodules 的 Diff：%+v %v", d, err)
 	}
 }
+
+// L20：子模块改名（git mv）暂存以后，HEAD 那边按原来的路径读，不是新路径（那里没有，写成“（没有）”）；
+// 提交里的改名也一样按父提交里的原路径读。
+func TestSubmoduleRenameNote(t *testing.T) {
+	ctx := context.Background()
+	m, lib := testutil.SubmoduleRepo(t, "main")
+	head := lib.Git("rev-parse", "HEAD")
+	m.Git("mv", "vendor/lib", "vendor/lib3")
+	st, err := ReadStatus(ctx, m.Root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ch Change
+	for _, c := range st.Changes {
+		if c.Kind == Staged && c.Path == "vendor/lib3" {
+			ch = c
+		}
+	}
+	if ch.Orig != "vendor/lib" || ch.Sub == "" {
+		t.Fatalf("改名的子模块：%+v（全部 %+v）", ch, st.Changes)
+	}
+	d, err := LoadDiffContent(ctx, m.Root, ch)
+	if want := "子模块 vendor/lib3：" + Short(head); err != nil || !d.Submodule || d.Note != want {
+		t.Errorf("已暂存的改名：%q %v %v，要 %q", d.Note, d.Submodule, err, want)
+	}
+	m.Commit("改名")
+	c, p := m.Git("rev-parse", "HEAD"), m.Git("rev-parse", "HEAD~1")
+	d, err = LoadDiffContent(ctx, m.Root, Change{Kind: InCommit, Commit: c, Parent: p, Path: "vendor/lib3", Orig: "vendor/lib", Code: 'R'})
+	if want := "子模块 vendor/lib3：" + Short(head); err != nil || !d.Submodule || d.Note != want {
+		t.Errorf("提交里的改名：%q %v %v，要 %q", d.Note, d.Submodule, err, want)
+	}
+}

@@ -11,7 +11,7 @@ import (
 
 // Reorder 把工作区文件 path 的 folders 按 roots（绝对路径）的先后重排：指向 roots 里的那几项互相换位置，
 // 别的（不在 roots 里的、认不出的）留在原来的位置。只换 folders 数组里那几段原文，每一项自己的写法（"name" 之类）、
-// 文件里别的字段、注释、缩进都原样不动；顺序本来就对时不写。写的是临时文件再换上去（符号链接写到它指的文件，权限位不变）。
+// 文件里别的字段、注释、缩进都原样不动；顺序本来就对时不写。写的是临时文件、落盘再换上去（符号链接写到它指的文件，权限位不变）。
 func Reorder(path string, roots []string) error {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -36,6 +36,11 @@ func Reorder(path string, roots []string) error {
 	_, err = tmp.Write(out)
 	if err == nil {
 		err = tmp.Chmod(fi.Mode().Perm())
+	}
+	if err == nil {
+		// 落盘了再换上去：不然断电后换上去的可能是空的或半截的，工作区文件是用户自己写的、没有别的备份（L21）。
+		// （不用 files.WriteAtomic：files 引 git，git 的测试又引 workspace，成环）
+		err = tmp.Sync()
 	}
 	if err2 := tmp.Close(); err == nil {
 		err = err2

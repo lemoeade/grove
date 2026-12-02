@@ -292,9 +292,24 @@ func (t *Tree) Done(gen int, paths []string, err error, ignored []string, dirs .
 		empty = append(slices.Clone(dirs), igDirs...)
 	}
 	t.Root, t.Paths, t.Count = Build(all, empty...), paths, len(paths)
+	// git 会把只装着被忽略文件的未跟踪目录和里面的文件都列出来（"logs/" 和 "logs/t.log"）：这样的目录里有文件，
+	// 不灰、不按需读。别的被忽略目录里面的不进树，展开时读磁盘（ReadLazy）。
+	listedIn := map[string]bool{}
+	for p, dir := range t.Ignored {
+		if dir {
+			continue
+		}
+		for d := DirOf(p); d != ""; d = DirOf(d) {
+			if t.Ignored[d] {
+				listedIn[d] = true
+			}
+		}
+	}
 	for _, d := range igDirs {
-		if n := t.Dir(d); n != nil && len(n.Dirs)+len(n.Files) == 0 {
-			n.Ignored = true
+		// 应用里在里面新建的（Extra 和它的各层上级目录）Build 也会长出子节点：去掉，不然这个目录不再是被忽略的，
+		// 展开只剩新建的那一项，真正的内容都不见了（M50）。新建的读磁盘时照样列出来。
+		if n := t.Dir(d); n != nil && !listedIn[d] {
+			n.Dirs, n.Files, n.paths, n.Ignored = nil, nil, nil, true
 		}
 	}
 	t.Version++

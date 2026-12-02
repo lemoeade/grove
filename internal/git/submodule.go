@@ -2,6 +2,7 @@ package git
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"os"
 	"path/filepath"
@@ -157,12 +158,13 @@ func subDiffNote(ctx context.Context, root string, ch Change) (note string, ok b
 		return err == nil && bytes.HasPrefix(out, []byte("160000 "))
 	}
 	var from, to string
+	old := cmp.Or(ch.Orig, ch.Path) // 改名的（git mv）：旧的一边在原来的路径上
 	switch ch.Kind {
 	case Staged:
 		if ch.Sub == "" {
 			return "", false
 		}
-		from, to = rev("HEAD:"+ch.Path), rev(":"+ch.Path)
+		from, to = rev("HEAD:"+old), rev(":"+ch.Path)
 	case Unstaged:
 		if ch.Sub == "" {
 			return "", false
@@ -180,7 +182,7 @@ func subDiffNote(ctx context.Context, root string, ch Change) (note string, ok b
 			return "", false
 		}
 		if ch.Parent != "" && ch.Code != 'A' {
-			from = rev(ch.Parent + ":" + ch.Path)
+			from = rev(ch.Parent + ":" + old)
 		}
 		if ch.Code != 'D' {
 			to = rev(ch.Commit + ":" + ch.Path)

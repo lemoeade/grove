@@ -1,7 +1,7 @@
 // Package emoji 把 Markdown 里 GitHub 的 emoji 短代码（:tada:、:+1:）换成 emoji 字符，照 GitHub 和 VS Code 的预览。
 //
 // 短代码表 gemoji.txt 是 GitHub 的 gemoji（github/gemoji，MIT，许可见 resources/licenses/gemoji.txt）的 db.json 里
-// 每个别名一行（别名 TAB emoji）。围栏代码块、行内代码里的不换；冒号两边挨着字母、数字的（10:100:20、a:b:c）不当短代码。
+// 每个别名一行（别名 TAB emoji）。围栏代码块（引用块里的也算）、缩进代码块、行内代码里的不换；冒号两边挨着字母、数字的（10:100:20、a:b:c）不当短代码。
 // 只换一行里面的字，不增删换行：换完源码的第 k 行还是第 k 行（同步滚动、跳转按行对）。
 package emoji
 
@@ -45,6 +45,9 @@ func Replace(src string) string {
 	last := 0 // src[last:] 还没写进 b
 	var fc byte
 	var fn int
+	// 缩进代码块：空行（或开头）后面缩进 4 格以上的行，接着的缩进行、空行也是。列表里缩进 4 格的多半是列表项的段落，
+	// 不算（列表里的代码块要缩进得更多，这里不细分，照旧换）。引用块（>）里的看去掉 > 以后的。
+	blank, code, list := true, false, false
 	for off := 0; off < len(src); {
 		end := strings.IndexByte(src[off:], '\n')
 		if end < 0 {
@@ -53,15 +56,31 @@ func Replace(src string) string {
 			end += off + 1
 		}
 		ln := src[off:end]
-		if c, n, rest := fence(ln); fc != 0 {
+		body := unquote(ln)
+		ind := indent(body)
+		empty := strings.TrimSpace(body) == ""
+		switch c, n, rest := fence(body); {
+		case fc != 0:
 			if c == fc && n >= fn && strings.TrimSpace(rest) == "" {
 				fc = 0
 			}
-		} else if c != 0 && (c == '~' || !strings.Contains(rest, "`")) {
-			fc, fn = c, n
-		} else if strings.IndexByte(ln, ':') >= 0 {
-			last = line(&b, src, off, end, last)
+		case empty:
+		case ind >= 4 && !list && (blank || code):
+			code = true
+		case c != 0 && (c == '~' || !strings.Contains(rest, "`")):
+			fc, fn, code = c, n, false
+		default:
+			code = false
+			if listItem(body) {
+				list = true
+			} else if blank && ind == 0 {
+				list = false
+			}
+			if strings.IndexByte(ln, ':') >= 0 {
+				last = line(&b, src, off, end, last)
+			}
 		}
+		blank = empty && fc == 0
 		off = end
 	}
 	if last == 0 {
@@ -138,6 +157,62 @@ func name(c byte) bool {
 
 func word(c byte) bool {
 	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9'
+}
+
+// unquote 去掉行首的引用标记（最多缩进 3 格的 >，后面可以跟一个空格；套几层去几层）。
+func unquote(ln string) string {
+	for {
+		i := 0
+		for i < len(ln) && i < 3 && ln[i] == ' ' {
+			i++
+		}
+		if i >= len(ln) || ln[i] != '>' {
+			return ln
+		}
+		ln = ln[i+1:]
+		if ln != "" && ln[0] == ' ' {
+			ln = ln[1:]
+		}
+	}
+}
+
+// indent 是行首空白有几格（制表符跳到下一个 4 的倍数）。
+func indent(ln string) int {
+	n := 0
+	for i := 0; i < len(ln); i++ {
+		switch ln[i] {
+		case ' ':
+			n++
+		case '\t':
+			n += 4 - n%4
+		default:
+			return n
+		}
+	}
+	return n
+}
+
+// listItem 是这一行开头是列表项的标记（最多缩进 3 格的 - * +，或 1. 1)，后面是空白或行尾）。
+func listItem(ln string) bool {
+	s := strings.TrimRight(ln, "\r\n")
+	i := 0
+	for i < len(s) && i < 3 && s[i] == ' ' {
+		i++
+	}
+	switch {
+	case i < len(s) && (s[i] == '-' || s[i] == '*' || s[i] == '+'):
+		i++
+	default:
+		j := i
+		for i < len(s) && i-j < 9 && s[i] >= '0' && s[i] <= '9' {
+			i++
+		}
+		if i == j || i >= len(s) || s[i] != '.' && s[i] != ')' {
+			return false
+		}
+		i++
+	}
+	return i == len(s) || s[i] == ' ' || s[i] == '\t'
 }
 
 // fence 认围栏代码块的开头、结尾一行（最多缩进 3 格，三个以上 ` 或 ~），返回字符、个数和后面的部分。
