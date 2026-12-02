@@ -202,6 +202,31 @@ func TestSessionNewAttach(t *testing.T) {
 	}
 }
 
+// NewReq.Feed（上次窗口里存下的回滚）先喂进会话的终端：窗口上看得到，提示符接在它下面；断开再接回来还在。
+func TestSessionFeed(t *testing.T) {
+	_, sock := startServer(t, -1)
+	req := shReq(t)
+	req.Feed = []byte("old-output-1\r\nold-output-2\r\n")
+	c, err := New(sock, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := show(t, c)
+	v.waitText(t, "old-output-2")
+	v.typeLine(t, "echo new-$((2+3))")
+	v.waitText(t, "new-5")
+	if txt := v.term.Text(); strings.Index(txt, "old-output-1") > strings.Index(txt, "new-5") {
+		t.Fatalf("回滚不在新输出前面：\n%s", txt)
+	}
+	v.term.Close()
+	waitFor(t, "断开", func() bool { l := mustList(t, sock); return len(l) == 1 && !l[0].Attached })
+	c2, err := Attach(sock, AttachReq{Sid: c.Hello.Sid})
+	if err != nil {
+		t.Fatal(err)
+	}
+	show(t, c2).waitText(t, "old-output-1")
+}
+
 // 窗口的大小经 ResizePixels 给 termd，termd 换了大小发 resized，窗口的终端跟着换；shell 看到新大小。
 func TestResizeByConn(t *testing.T) {
 	_, sock := startServer(t, -1)

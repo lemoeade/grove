@@ -32,7 +32,10 @@ Whether a program is running in a terminal (whether to ask before closing a tab 
   have a terminal (tty) (`ps -A -o pid=,ppid=,tty=`) and assign them, in ascending pid order, to panes queued in the order they
   were started. A pane whose shell exits before it is claimed (a broken rc, a command that ends at once) leaves the queue, and
   a pid whose process is gone by the time the list is applied (`pidAlive`) isn't handed out; otherwise the dead pane would take
-  the next shell's pid and every later pane the previous one's.
+  the next shell's pid and every later pane the previous one's. The queue is shared by all windows (`procState.claim.wait`,
+  `queuePid`): every window's shells are children of the same process, so with a queue per window one window would take the
+  shell another window started at the same moment. Whichever window polls hands out pids to every window's panes (all on the
+  main thread) and tells the owning window to update its agent table.
 - Foreground commands: `ps -o pid,pgid,tpgid,ucomm,args` gets the process group, the terminal's foreground process group, the
   executable name and the command line in one go. Asking about one pane before closing it (`TermPane.Job()`) uses two `ps -p` calls;
   polling for agents uses one `ps -A` (`foregroundJobs`).
@@ -41,7 +44,9 @@ Whether a program is running in a terminal (whether to ask before closing a tab 
 - Names are always computed by `jobName`: when the foreground process is an interpreter (node, bun, deno, python, python3, ruby), the
   script name is used (or argv[0] for processes that renamed themselves); when the path contains spaces, argv[0] gets cut off, so
   ucomm is used.
-- When a folder hasn't been reported via OSC 7, `lsof` is used to look up the cwd (`procCwd`).
+- When a folder hasn't been reported via OSC 7, `lsof` is used to look up the cwd (`procCwd`). Before closing a window or switching
+  workspaces (`NoteTermDirs`, on the main thread) one `lsof` reads every such pane at once (`procCwds`), so the time doesn't grow
+  with the number of terminals.
 - Whether a session in termd is busy is checked by termd itself with `TIOCGPGRP` (some sessions aren't in any window, and the app
   doesn't know their process ids).
 
@@ -92,8 +97,10 @@ Running happens in `app/tasks.go`:
 
 - ⇧⌘B (`task.run`) or `!` in the palette picks one (tasks from all repositories are fuzzy-matched together); the context menu on
   package.json and similar files in the file tree can run them too.
-- `RunTask` runs it in that repository: it reuses a terminal tab named after the task with no foreground command running, or else
-  opens a new one named after the task; then it switches to that repository, opens the bottom panel and gives it the keyboard.
+- `RunTask` runs it in that repository: it reuses a terminal tab named after the task with no foreground command running and
+  whose shell is still at the repository root (a tab where you `cd`'d elsewhere is left alone, so the task never runs in another
+  directory), or else opens a new one named after the task; then it switches to that repository, opens the bottom panel and gives
+  it the keyboard.
 - Recently run tasks are recorded in `TaskHistory` (at most `workspace.MaxTaskHistory` 20) and listed first in the palette.
 
 ### Agent status
@@ -106,7 +113,8 @@ APIs.
 
 - Waiting for you (`AgentWaiting`): the terminal rang the bell (BEL) or requested a notification (OSC 9 / OSC 777) while the
   keyboard wasn't in that pane (`paneLooked`).
-  - Recorded in `TermPane.bellAt`, and cleared when the user switches into that pane (`FocusPane`, `GoToPane`).
+  - Recorded in `TermPane.bellAt`, and cleared when the user switches into that pane (`FocusPane`, `GoToPane`). A pane whose shell
+    has exited never counts as waiting (nobody is left to answer the bell).
   - Sequences are recognized via the mygo terminal's `OnBell` / `OnNotify` (a BEL used as the terminator in OSC 0/2/7/52 doesn't
     count).
   - termd sessions hook these two callbacks on the headless terminal and send `frameBell` to the window (recorded when no window is
@@ -119,6 +127,9 @@ APIs.
 
 - Foreground commands are read by a background goroutine (`agentPoller`) every 2 seconds (`agentPoll`) with a single `ps -A` for all
   open panes (`foregroundJobs` in `termjobs.go`).
+- Its pane table is replaced on the main thread (`syncAgents`) whenever a pane's pid is claimed, a termd pane attaches, the
+  foreground command changes, a pane is closed or its shell exits; once no open pane is left it stops, so closed terminals aren't
+  polled or held.
 - If the foreground commands and running / idle states are the same as last round, it doesn't return to the main thread, to avoid
   an extra frame every 2 seconds while idle.
 - Output time: termd panes record it on every screen frame received (`Conn.OnOutput`, atomic); local panes have no output callback,
@@ -149,7 +160,10 @@ seen after reopening:
   is saved in the session in the corresponding split's `hist` (`workspace.TermSplit.Hist`). There are no periodic writes; while a
   full-screen program is open (`History` is empty), the previously written file is kept.
 - The next time the pane starts (`takeHist`), the content is first fed into the new terminal, preceded by a faint separator line;
-  the file is deleted after it is read.
+  the file is deleted after it is read. When the pane starts in termd (the setting was turned on since) and a new session is
+  opened, the content goes with the request (`NewReq.Feed`) and termd feeds it into the session's terminal before the shell
+  starts, so it's in the session's scrollback; reattaching to an existing session drops it (the session has its own). If the
+  terminal couldn't be created, the content is kept for the next start.
 - Each pane keeps at most `Process.TermHistCap` 256 KB (cut at a line start, keeping the end), and the whole folder is capped at
   `Process.TermHistMax` 20 MB, with the oldest files deleted beyond that; files not referenced by any session are cleaned up by
   `gcTermHist`.

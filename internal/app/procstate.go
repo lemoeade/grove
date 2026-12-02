@@ -28,6 +28,7 @@ type procState struct {
 	claim struct {
 		sync.Mutex
 		pids map[int]bool // 认领过的终端 shell 进程号（termjobs.go）
+		wait []pidWaiter  // 所有窗口启动了、还没认领到进程号的格，按启动先后（shell 都是这个进程的子进程，只能一起排）
 	}
 
 	launchLogged bool // 已经给第一个窗口打过启动用时（ready.go）

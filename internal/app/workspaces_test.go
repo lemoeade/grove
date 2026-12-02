@@ -382,3 +382,45 @@ func TestPanelsPerWorkspace(t *testing.T) {
 		t.Errorf("没换回默认：%+v", bad.Panels)
 	}
 }
+
+// 中断 git 命令再换工作区（或退出）：早就开着的出错提示（克隆失败之类）不拦着，等完了照样换过去；
+// 中断后留下了锁文件（这时才弹的提示）才停下来先让人看。
+func TestLeaveWithOldAlert(t *testing.T) {
+	root, ws := testutil.TempRepo(t)
+	rb := testutil.NewRepo(t, "b")
+	rb.Write("b.txt", "b\n")
+	rb.Commit("b")
+	wsB := wsFile(t, "乙", rb.Root)
+	a, wait := newTestApp(t, ws)
+	r := a.Ws.Current()
+	a.Repos().RefreshRepo(r, WhyManual)
+	wait("读状态", idle(r))
+
+	// 留下锁文件：停下，不换
+	slowOp(a, r)
+	a.Space().RequestLeave(wsB)
+	a.Space().LeaveAnswer(1)
+	if l := a.Ws.Quit.Leave; l == nil || !l.Waiting {
+		t.Fatalf("应等命令结束：%+v", l)
+	}
+	lock := filepath.Join(root, ".git", "index.lock")
+	if err := os.WriteFile(lock, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	wait("中断完", func() bool { return a.Ws.Quit.Leave == nil })
+	if a.Ws.WsPath == wsB || a.Win().Alerting() == nil || a.Win().Alerting().Title != "取消后留下了锁文件" {
+		t.Fatalf("留下锁文件还是换过去了：%s %+v", a.Ws.WsPath, a.Win().Alerting())
+	}
+	os.Remove(lock)
+
+	// 提示还开着（上面那个），再中断一次：没有新的提示，换过去
+	wait("状态", idle(r))
+	slowOp(a, r)
+	a.Space().RequestLeave(wsB)
+	a.Space().LeaveAnswer(1)
+	if l := a.Ws.Quit.Leave; l == nil || !l.Waiting {
+		t.Fatalf("应等命令结束：%+v", l)
+	}
+	wait("中断后换到乙", func() bool { return a.Ws.WsPath == wsB })
+	wait("乙的状态", func() bool { return idle(a.Ws.Repos[0])() })
+}

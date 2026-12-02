@@ -116,6 +116,7 @@ func (tm TermMod) dialPane(r *Repo, p *TermPane, gen int, dir, sock string) {
 	d := &termDial{}
 	p.dial = d
 	req := tm.termdReq(r, p, dir)
+	req.Feed = p.feed // 开新会话（没有 sid、原来的没了）时 termd 先喂进去；接回原来的会话不用
 	proc := tm.a.W.Proc
 	sid, spawn, start := p.Sid, tm.a.W.Shared.Settings.TermDaemon, func(sock string) error { return proc.TermdStart(proc, sock) }
 	core.Go(keepScope(tm.a), func(context.Context) (dialResult, error) { // 不挂工作区：过期的连接要在主线程上断开 / 关掉
@@ -170,6 +171,7 @@ func (tm TermMod) attachPane(r *Repo, p *TermPane, gen int, dir string, res dial
 				if p.lost == "" {
 					p.lost = i18n.T("和终端后台进程的连接断了")
 				}
+				tm.syncAgents()
 			}
 		})
 	}
@@ -185,7 +187,7 @@ func (tm TermMod) attachPane(r *Repo, p *TermPane, gen int, dir string, res dial
 	}
 	h := conn.Hello
 	p.Term, p.conn, p.Sid, p.pid = term, conn, h.Sid, h.Pid
-	p.feed = nil // 上次的回滚：termd 那边会话本来就有自己的
+	p.feed = nil // 上次的回滚：新会话开的时候随请求交给 termd 了，接回的会话本来就有自己的
 	p.Exited, p.ExitCode, p.rdir = h.Exited, h.Code, h.Dir
 	term.Resize(h.Cols, h.Rows)
 	conn.OnResized = term.Resize
@@ -200,6 +202,7 @@ func (tm TermMod) attachPane(r *Repo, p *TermPane, gen int, dir string, res dial
 		up(func() {
 			if p.gen.Is(gen) {
 				p.Exited, p.ExitCode = true, code
+				tm.syncAgents()
 			}
 		})
 	}

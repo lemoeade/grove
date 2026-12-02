@@ -39,9 +39,8 @@ type Terminals struct {
 	edTab      *TermTab     // 键盘最近在的编辑器区终端标签（edRepo 的）；在底栏的格里为 nil。TermFocused 时 ActivePane 是它
 	edRepo     *Repo
 	Rename     *TermRename // 正在改名的终端标签，nil 为没有
-	pidWait    []*TermPane // 启动了、还没认领到 shell 进程号的格，按启动先后
-	pidPolling bool
-	home       *Repo // 没有仓库时（空工作区）终端所在的家目录，不在 Repos 里，见 TermRepo
+	pidPolling bool        // 在后台找排队的格的 shell 进程号（pollPids；队是几个窗口共用的，procState.claim.wait）
+	home       *Repo       // 没有仓库时（空工作区）终端所在的家目录，不在 Repos 里，见 TermRepo
 }
 
 func termsExtKey() repo.ExtKey[RepoTerms] { return repo.ExtKey[RepoTerms]{Name: "app.terms"} }
@@ -75,7 +74,8 @@ func (t *RepoTerms) restore(s *workspace.Terms) { t.saved = s }
 // TermHasFocus 是这一帧键盘在终端里（底栏或编辑器区）。
 func (tm TermMod) TermHasFocus() bool { return tm.a.Ws.Term.focused }
 
-// selectIdleTerm 让仓库 r 的当前终端标签是叫 name、前台没在跑命令的那个；没有就在最后新开一个叫 name 的（任务用）。
+// selectIdleTerm 让仓库 r 的当前终端标签是叫 name、前台没在跑命令、shell 还在仓库根的那个；没有就在最后新开一个叫 name 的
+// （任务用）。任务说好在仓库根跑：上次跑完在那个终端里 cd 走了的不再用它，不然命令敲在别的目录里（跑的是别的项目的脚本）。
 func (tm TermMod) selectIdleTerm(r *Repo, name string) {
 	tm.initTerms(r)
 	at := -1
@@ -83,7 +83,8 @@ func (tm TermMod) selectIdleTerm(r *Repo, name string) {
 		if tab.Name != name {
 			continue
 		}
-		if job := tab.Current().Job(); job == "" || job == "?" {
+		p := tab.Current()
+		if job := p.Job(); (job == "" || job == "?") && atRoot(r, p.workDir(true)) {
 			at = i
 			break
 		}
@@ -451,7 +452,11 @@ func (tm TermMod) StartPane(r *Repo, p *TermPane) {
 	p.lost, p.rdir, p.ready = "", "", nil
 	p.bellAt, p.runAt, p.job = time.Time{}, time.Time{}, ""
 	p.outNs.Store(0)
-	p.feed = tm.takeHist(p) // 接到 termd 上的用不着（attachPane 丢掉），连不上退回本地的照样喂
+	// 上次的回滚：本地的喂给新终端，termd 开的新会话随请求交过去（接回原来的会话用不着，attachPane 丢掉）。
+	// 文件读了就删：上次没起来（还留着 p.feed）的不拿空的盖掉
+	if f := tm.takeHist(p); f != nil {
+		p.feed = f
+	}
 	dir := r.Root
 	if p.Dir != "" {
 		if fi, err := os.Stat(p.Dir); err == nil && fi.IsDir() {
@@ -480,9 +485,7 @@ func (tm TermMod) startLocal(r *Repo, p *TermPane, gen int, dir string) {
 		log.Printf("终端回滚：喂回 %d 字节，%v", len(f), time.Since(start).Round(time.Microsecond))
 	}
 	p.Term = term
-	if !slices.Contains(tm.a.Ws.Term.pidWait, p) {
-		tm.a.Ws.Term.pidWait = append(tm.a.Ws.Term.pidWait, p)
-	}
+	tm.queuePid(p)
 	tm.pollPids()
 }
 
@@ -512,6 +515,7 @@ func (tm TermMod) paneOptions(r *Repo, p *TermPane, gen int, dir string) termina
 			up(func() {
 				if p.gen.Is(gen) {
 					p.Exited, p.ExitCode = true, code
+					tm.syncAgents()
 				}
 			})
 		},
@@ -805,6 +809,7 @@ func (tm TermMod) killPane(p *TermPane) {
 	tm.dropHist(p.hist)
 	p.hist, p.feed = "", nil
 	closePane(tm.a.W.Proc, p, true)
+	tm.syncAgents()
 }
 
 // closePane 关掉一格的 shell：kill 为假（关窗口、换工作区）时后台的会话只断开，留在 termd 里。
@@ -1238,16 +1243,32 @@ func (tm TermMod) killTerms(r *Repo) {
 }
 
 // NoteTermDirs 用 lsof 读每个开着的 shell 现在的目录，记下来给会话用；在应用进程里的格的回滚写进 termhist
-// （关窗口、换工作区前，同步）。
+// （关窗口、换工作区前，同步）。所有格一次 lsof（termCwds）：在主线程上，一格一次的话终端多了关窗口就卡。
 func (tm TermMod) NoteTermDirs() {
+	var ps []*TermPane
+	var pids []int
 	tm.eachPane(func(_ *Repo, p *TermPane) {
 		if p.Term != nil && !p.Exited && p.pid != 0 && p.shellDir() == "" {
-			if d := procCwd(p.pid); d != "" {
+			ps, pids = append(ps, p), append(pids, p.pid)
+		}
+	})
+	if len(pids) > 0 {
+		dirs := tm.termCwds()(pids)
+		for _, p := range ps {
+			if d := dirs[p.pid]; d != "" {
 				p.cwd = d
 			}
 		}
-	})
+	}
 	tm.saveTermHist()
+}
+
+// termCwds 是读 shell 目录的函数：procCwds，测试里换掉。
+func (tm TermMod) termCwds() func([]int) map[int]string {
+	if f := tm.a.W.Host.cwds; f != nil {
+		return f
+	}
+	return procCwds
 }
 
 // noteTermDirsLater 是后台的 NoteTermDirs，读完有变化再存一次（窗口切走时）。
@@ -1265,19 +1286,20 @@ func (tm TermMod) noteTermDirsLater() {
 	if len(jobs) == 0 || tm.a.W.Update == nil {
 		return
 	}
-	core.Go(wsScope(tm.a), func(context.Context) ([]string, error) { // 换工作区前 switchTo 已经同步记过目录：旧的格不用再填
-		dirs := make([]string, len(jobs))
+	cwds := tm.termCwds()
+	core.Go(wsScope(tm.a), func(context.Context) (map[int]string, error) { // 换工作区前 switchTo 已经同步记过目录：旧的格不用再填
+		pids := make([]int, len(jobs))
 		for i, j := range jobs {
-			dirs[i] = procCwd(j.pid)
+			pids[i] = j.pid
 		}
-		return dirs, nil
-	}, func(dirs []string, err error) {
+		return cwds(pids), nil
+	}, func(dirs map[int]string, err error) {
 		if err != nil {
 			return
 		}
 		changed := false
-		for i, j := range jobs {
-			if d := dirs[i]; d != "" && j.p.pid == j.pid && j.p.cwd != d {
+		for _, j := range jobs {
+			if d := dirs[j.pid]; d != "" && j.p.pid == j.pid && j.p.cwd != d {
 				j.p.cwd, changed = d, true
 			}
 		}

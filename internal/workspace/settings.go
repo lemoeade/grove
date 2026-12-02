@@ -307,9 +307,7 @@ func (s *Settings) ZoomPercent() int { return cmp.Or(s.Zoom, 100) }
 
 // Clamp 把读不懂的值换回默认（读 state.json、设置文档保存、导入时）。
 func (s *Settings) Clamp() {
-	if s.Accent == DefaultAccent {
-		s.Accent = ""
-	}
+	s.zeroDefaults()
 	for _, f := range []struct {
 		v  *string
 		ok []string
@@ -348,6 +346,33 @@ func (s *Settings) Clamp() {
 	}
 	s.LangServers = clampLangServers(s.LangServers)
 	s.WebHosts = slices.DeleteFunc(s.WebHosts, func(h WebHost) bool { return !slices.Contains(WebKinds, h.Kind) || len(h.Host) > 255 })
+}
+
+// zeroDefaults 把写明的默认值记成零值（存的 0 / "" 就是默认）：意思没变。
+func (s *Settings) zeroDefaults() {
+	if s.Accent == DefaultAccent {
+		s.Accent = ""
+	}
+	if s.Zoom == 100 {
+		s.Zoom = 0
+	}
+	if s.Frost == DefaultFrost {
+		s.Frost = 0
+	}
+	if s.HistoryDays == DefaultHistoryDays {
+		s.HistoryDays = 0
+	}
+}
+
+// ClampedKeys 是 raw（还没 Clamp 的）里值读不懂、Clamp 会换回默认的键（json 名）：设置文档保存时告诉用户哪些手写的值没用上。
+// 只看字符串、数字这些单个的值；终端配置、语言服务器、网页风格这几张表 Clamp 是整理里面的项，不算。
+// 写明的默认值（accent、zoom 100……）Clamp 记成零值，意思没变，也不算。不改 raw。
+func ClampedKeys(raw Settings) []string {
+	raw.TermProfiles, raw.LangServers, raw.WebHosts = nil, nil, nil // 拷贝和 raw 共用这几张表：Clamp 会就地改（WebHosts）
+	c := raw
+	c.Clamp()
+	raw.zeroDefaults()
+	return ChangedKeys(raw, c)
 }
 
 // ClampLangServers 是 Clamp 对语言服务器设置做的那一步（app 改设置时先过一遍，和存盘、读回来的一样）。

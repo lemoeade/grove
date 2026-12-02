@@ -38,7 +38,7 @@ protocol looks (what a drawing function takes, ui's own view state, `internal/ui
   The process's mutable state hangs off `Process.shared` (`*procState`, `app/procstate.go`), a pointer every copy
   shares, so what one window changes the others see: the keymap (`Proc.Keys()`, a `Keymap` that applies
   keybindings.json onto the command table), the local history stores, the Markdown image cache, the askpass server and
-  its registry, the claimed terminal pids, the language server memory sample and orphan sweep, the termd status, the
+  its registry, the claimed terminal pids and the panes queued to claim one, the language server memory sample and orphan sweep, the termd status, the
   hunk caches, the settings page another window asked for (`WantSettingsPage` / `TakeSettingsPage`), the open Settings
   window's view state (`SettingsViewSlot`, opaque to `app` like `Window.ViewSlot`) and the once-per-process launch log
   flag. `System` is the only package variable in `app` written after init

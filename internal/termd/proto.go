@@ -44,7 +44,8 @@ const (
 const maxFrame = 256 << 20
 
 // NewReq 开一个新会话。Env 是应用当时的环境（shell 用它，termd 自己的不算），终端配置的环境接在后面（同名的后面的算）。
-// Args 是给 Shell 的参数（终端配置的），空为 -l。
+// Args 是给 Shell 的参数（终端配置的），空为 -l。Feed 是 shell 起来之前先喂给会话终端的（上次窗口里存下的回滚），
+// 它就在会话的回滚里，以后哪个窗口接上都看得到。
 type NewReq struct {
 	WS         string   `json:"ws,omitempty"`
 	Repo       string   `json:"repo,omitempty"`
@@ -57,6 +58,7 @@ type NewReq struct {
 	Shell      string   `json:"shell,omitempty"`
 	Args       []string `json:"args,omitempty"`
 	Scrollback int      `json:"scrollback,omitempty"`
+	Feed       []byte   `json:"feed,omitempty"`
 }
 
 // AttachReq 接回一个会话；大小不是 0 时先换成这个大小再发第一帧。

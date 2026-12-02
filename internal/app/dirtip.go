@@ -33,20 +33,31 @@ type dirInfo struct {
 	busy bool // 正在后台算
 	gen  int
 	at   time.Time
+
+	total   int // 树里这个目录底下一共几个文件（filesUnder），按 ver 记着：提示每帧都要，不每帧把子树走一遍
+	ver     int // total 是文件树第几版（files.Tree.Version）时数的
+	counted bool
 }
 
 // dirTip 是目录行的悬停提示："N 个文件 · 共 X · 最近改动 Y"；后两段第一次算好之前写"正在算…"。
+// 画的时候每帧都调（指针停在那一行上）：文件数按文件树的版本记着，树没变不重数。
 func (tr TreeMod) dirTip(r *Repo, p string, n *files.Node) string {
-	total := filesUnder(n)
+	k := FileKey{r.Root, p, ""}
+	c := tr.a.Ws.Tree.dirInfos[k]
+	total, ver := 0, FilesOf(r).Version
+	if c != nil && c.counted && c.ver == ver {
+		total = c.total
+	} else {
+		total = filesUnder(n)
+	}
 	if total == 0 {
 		return i18n.Tn("%d 个文件", 0)
 	}
-	k := FileKey{r.Root, p, ""}
-	c := tr.a.Ws.Tree.dirInfos[k]
 	if c == nil || !c.busy && (!FilesOf(r).Gen.Is(c.gen) || !c.at.Equal(r.LoadedAt)) {
 		tr.countDir(r, p, n, c)
 		c = tr.a.Ws.Tree.dirInfos[k]
 	}
+	c.total, c.ver, c.counted = total, ver, true
 	if !c.ok {
 		return i18n.Tn("%d 个文件 · 正在算…", total)
 	}

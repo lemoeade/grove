@@ -26,7 +26,8 @@ import (
 // （git 子进程没有终端），按进程号从小到大分给按启动先后排队的格。认领过的进程号整个进程里不再给别的格
 // （测试里一个进程有好几个 App）。还没认领到就关掉的格，closeTerm 等它的 shell 退干净，免得被下一个格认走。
 // （试过把记号放进 shell 的环境再用 ps -E 对，本机的 ps 看不到别的进程的环境。）
-// 认领过的进程号记在 Process 共用的状态里（procState.claim）。
+// 认领过的进程号和排队的格都记在 Process 共用的状态里（procState.claim）：几个窗口的 shell 都是这个进程的子进程，
+// 各排各的队的话，一个窗口会把另一个窗口同时起的 shell 认走。哪个窗口轮询到了都按共用的队分，各窗口都在主线程上。
 
 // pollPids 在后台找排队的格的 shell 的进程号，最多找 3 秒。
 func (tm TermMod) pollPids() {
@@ -52,26 +53,64 @@ func (tm TermMod) pollPids() {
 	})
 }
 
-// claimPids 把 kids 里没认领过的分给排队的格，返回还有没有格在等。
-// 认领到之前 shell 就退出了的格（rc 出错、命令一跑就完）也出队：留在队首会把下一个格的 shell 认走，
-// 后面的格一个个错位拿到前一个格的进程号。kids 是后台读的，读完到这里之间退出的 shell 也跳过（pidAlive）。
-func (tm TermMod) claimPids(kids []int) bool {
-	tm.a.Ws.Term.pidWait = slices.DeleteFunc(tm.a.Ws.Term.pidWait, func(p *TermPane) bool { return p.Term == nil || p.Exited || p.pid != 0 })
+// pidWaiter 是排队等认领 shell 进程号的一格和它所在的窗口（认领到了让那个窗口换 agent 轮询的表）。
+type pidWaiter struct {
+	p  *TermPane
+	tm TermMod
+}
+
+// queuePid 把刚在应用进程里起了 shell 的格 p 排到共用的队尾（重新启动的先拿掉原来的位置）。
+func (tm TermMod) queuePid(p *TermPane) {
 	cl := &tm.a.W.Proc.shared.claim
 	cl.Lock()
+	cl.wait = slices.DeleteFunc(cl.wait, func(w pidWaiter) bool { return w.p == p })
+	cl.wait = append(cl.wait, pidWaiter{p, tm})
+	cl.Unlock()
+}
+
+// claimPids 把 kids 里没认领过的按共用的队分给排队的格（哪个窗口的都分），返回还有没有格在等。
+// 认领到之前 shell 就退出了的格（rc 出错、命令一跑就完）也出队：留在队首会把下一个格的 shell 认走，
+// 后面的格一个个错位拿到前一个格的进程号。关掉了的、终端已经结束了的（退出的回调还没回到主线程）也算。
+// kids 是后台读的，读完到这里之间退出的 shell 也跳过（pidAlive）。
+func (tm TermMod) claimPids(kids []int) bool {
+	cl := &tm.a.W.Proc.shared.claim
+	cl.Lock()
+	cl.wait = slices.DeleteFunc(cl.wait, func(w pidWaiter) bool { return w.p.pidDone() })
+	others := map[*App]TermMod{}
 	for _, k := range kids {
-		if len(tm.a.Ws.Term.pidWait) == 0 {
+		if len(cl.wait) == 0 {
 			break
 		}
 		if !cl.pids[k] && pidAlive(k) {
 			cl.pids[k] = true
-			tm.a.Ws.Term.pidWait[0].pid = k
-			tm.a.Ws.Term.pidWait = tm.a.Ws.Term.pidWait[1:]
+			w := cl.wait[0]
+			w.p.pid = k
+			cl.wait = cl.wait[1:]
+			if w.tm.a != tm.a {
+				others[w.tm.a] = w.tm
+			}
 		}
 	}
+	left := len(cl.wait)
 	cl.Unlock()
 	tm.syncAgents()
-	return len(tm.a.Ws.Term.pidWait) == 0
+	for _, o := range others {
+		o.syncAgents()
+	}
+	return left == 0
+}
+
+// pidDone 是这一格不用再等认领进程号了：认领到了、关了、shell 退了（Done 关上了也算：回调可能还在路上）。
+func (p *TermPane) pidDone() bool {
+	if p.Term == nil || p.Exited || p.pid != 0 {
+		return true
+	}
+	select {
+	case <-p.Term.Done():
+		return true
+	default:
+		return false
+	}
 }
 
 // pidAlive 是进程 pid 还在不在（kill 0 只查不发信号；EPERM 是在、只是不归我们管）。
@@ -250,15 +289,30 @@ func jobName(comm string, args []string) string {
 }
 
 // procCwd 是进程现在的工作目录（lsof），读不到为 ""。
-func procCwd(pid int) string {
-	out, err := exec.Command("lsof", "-a", "-p", strconv.Itoa(pid), "-d", "cwd", "-Fn").Output()
-	if err != nil {
-		return ""
+func procCwd(pid int) string { return procCwds([]int{pid})[pid] }
+
+// procCwds 是几个进程现在的工作目录，一次 lsof 读完（关窗口、换工作区时在主线程上读每个终端：一格一次 lsof 就卡）；
+// 读不到的不在表里。
+func procCwds(pids []int) map[int]string {
+	if len(pids) == 0 {
+		return nil
 	}
+	ps := make([]string, len(pids))
+	for i, pid := range pids {
+		ps[i] = strconv.Itoa(pid)
+	}
+	// 有的进程已经没了时 lsof 退出码是 1，还在的照样列出来：不看 err，读到多少算多少
+	out, _ := exec.Command("lsof", "-a", "-p", strings.Join(ps, ","), "-d", "cwd", "-Fn").Output()
+	dirs := map[int]string{}
+	pid := 0
 	for _, line := range strings.Split(string(out), "\n") {
-		if d, ok := strings.CutPrefix(line, "n"); ok && filepath.IsAbs(d) {
-			return d
+		if p, ok := strings.CutPrefix(line, "p"); ok {
+			pid, _ = strconv.Atoi(p)
+		} else if d, ok := strings.CutPrefix(line, "n"); ok && pid > 0 && filepath.IsAbs(d) {
+			if _, seen := dirs[pid]; !seen {
+				dirs[pid] = d
+			}
 		}
 	}
-	return ""
+	return dirs
 }

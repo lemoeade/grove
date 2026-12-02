@@ -1,9 +1,11 @@
 package app
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/testutil"
 	"github.com/lemoeade/grove/internal/text"
 )
@@ -39,6 +41,39 @@ func peekRepo(t *testing.T) (*App, *Repo, *testutil.Repo, func(string, func() bo
 	a.Repos().RefreshRepo(r, WhyManual)
 	wait("读状态", idle(r))
 	return a, r, repo, wait
+}
+
+// 改动块的缓存是进程共用的（最多记 4 个标签）：标签关了、窗口关了（换工作区也走 Close）要把它的那条拿掉，
+// 不然关掉的标签的缓冲区和 HEAD 那份一直被缓存拿着。
+func TestHunkCacheDropsClosedDocs(t *testing.T) {
+	repo := testutil.NewRepo(t, "hunkcache")
+	repo.Write("a.txt", "1\n2\n3\n")
+	repo.Write("b.txt", "1\n2\n3\n")
+	repo.Commit("base")
+	repo.Write("a.txt", "1\n二\n3\n")
+	repo.Write("b.txt", "1\n2\n三\n")
+	a, wait := newTestApp(t, testutil.Workspace(t, repo.Root))
+	r := a.Ws.Repos[0]
+	cached := func(d *docs.Doc) bool {
+		return slices.ContainsFunc(a.W.Proc.shared.peek, func(c *peekCache) bool { return c.d == d })
+	}
+	d := a.Ed().OpenFile(r, "a.txt", true)
+	e := a.Ed().OpenFile(r, "b.txt", true)
+	wait("读好", func() bool { return d.Buf != nil && d.Base != nil && e.Buf != nil && e.Base != nil })
+	if len(a.Ed().DocHunks(d)) != 1 || len(a.Ed().DocHunks(e)) != 1 || !cached(d) || !cached(e) {
+		t.Fatal("两个标签的改动块都该记着")
+	}
+	a.Ed().RemoveDoc(d)
+	if cached(d) {
+		t.Error("关掉的标签还在改动块的缓存里")
+	}
+	if !cached(e) {
+		t.Error("还开着的标签被拿掉了")
+	}
+	a.Close()
+	if cached(e) {
+		t.Error("窗口关了，它的标签还在改动块的缓存里")
+	}
 }
 
 // 卡开 / 关：点块里的行开，再点同一块关；块外不开。还原：Buffer 那段换回 HEAD 的，文件变脏，⌘Z 撤回；卡留在下一块，没块了就关。
