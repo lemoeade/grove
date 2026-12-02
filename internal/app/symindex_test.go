@@ -4,7 +4,9 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -197,5 +199,104 @@ func TestSymbolIndexCap(t *testing.T) {
 	low := strings.ToUpper(out[:1])
 	if got := find(low + "1"); len(got) != 1 || ix.capped {
 		t.Errorf("解封后 %s 没补上：%q，capped %v", out, got, ix.capped)
+	}
+}
+
+// 索引在后台建着时关了窗口（换工作区也是 Close）：worker 读完手上那个就停，不把没人要的工作区接着读完。
+func TestSymbolIndexStopsOnClose(t *testing.T) {
+	r := testutil.NewRepo(t, "r")
+	const files = 300
+	for i := range files {
+		r.Write("pkg/f"+strconv.Itoa(i)+".go", "package pkg\n\nfunc F"+strconv.Itoa(i)+"() {}\n")
+	}
+	r.Commit("初始")
+	var read atomic.Int64
+	gate := make(chan struct{})
+	old := symRead
+	symRead = func(j symJob) symResult {
+		read.Add(1)
+		<-gate // 第一批卡在这里，等窗口关了再放
+		return old(j)
+	}
+	t.Cleanup(func() { symRead = old })
+	a, wait := newTestApp(t, testutil.Workspace(t, r.Root))
+	a.Tree().EnsureFiles(a.Ws.Repos[0])
+	wait("文件列表", func() bool { return FilesOf(a.Ws.Repos[0]).Loaded })
+	a.LSP().refreshSymbols()
+	if ix := &a.Ws.lsps.syms; !ix.building || ix.total != files {
+		t.Fatalf("应在建索引：building %v，%d 个", ix.building, ix.total)
+	}
+	wait("worker 都开始读了", func() bool { return int(read.Load()) == min(symWorkers(), files) })
+	a.Close()
+	close(gate)
+	pause(wait, 200*time.Millisecond)
+	if n := int(read.Load()); n > 2*symWorkers() {
+		t.Errorf("关了窗口以后还接着读：读了 %d / %d 个文件（%d 个 worker）", n, files, symWorkers())
+	}
+}
+
+// 名字 → 文件的表（悬停、跳到定义按它查）跟着索引里的文件增减，不是每并进来一批就扔掉、下次悬停在主线程上整个重建。
+func TestSymbolIndexByName(t *testing.T) {
+	r := testutil.NewRepo(t, "r")
+	r.Write("a.go", "package p\n\nfunc Shared() {}\n\nfunc OnlyA() {}\n")
+	r.Write("b.go", "package p\n\nfunc Shared() {}\n\nfunc Shared2() {}\n")
+	r.Commit("初始")
+	a, wait := newTestApp(t, testutil.Workspace(t, r.Root))
+	t.Cleanup(a.Close)
+	ix := &a.Ws.lsps.syms
+	refresh := func() {
+		t.Helper()
+		wait("建索引", func() bool {
+			a.Tree().EnsureFiles(a.Ws.Repos[0])
+			a.LSP().refreshSymbols()
+			return FilesOf(a.Ws.Repos[0]).Loaded && ix.files != nil && !ix.building
+		})
+	}
+	defs := func(word string) []string {
+		var out []string
+		for _, s := range a.LSP().definitions(word) {
+			out = append(out, s.rel+":"+strconv.Itoa(s.line+1))
+		}
+		return out
+	}
+	refresh()
+	if got := defs("Shared"); !slices.Equal(got, []string{"a.go:3", "b.go:3"}) {
+		t.Fatalf("Shared：%q", got)
+	}
+	if ix.byName == nil {
+		t.Fatal("查过一次以后表应该建好了")
+	}
+
+	// a.go 改了（OnlyA 换成 Fresh、Shared 没了）：并进来以后表还在，内容跟上
+	later := time.Now().Add(time.Hour)
+	os.WriteFile(filepath.Join(r.Root, "a.go"), []byte("package p\n\nfunc Fresh() {}\n\nfunc Fresh() {}\n"), 0o644)
+	os.Chtimes(filepath.Join(r.Root, "a.go"), later, later)
+	a.LSP().symFilesChanged(a.Ws.Repos[0], nil, true)
+	refresh()
+	if ix.byName == nil {
+		t.Error("并进来一批以后表被扔掉了（下次悬停要在主线程上整个重建）")
+	}
+	if got := defs("Fresh"); !slices.Equal(got, []string{"a.go:3", "a.go:5"}) {
+		t.Errorf("Fresh：%q", got)
+	}
+	if got := defs("OnlyA"); len(got) != 0 {
+		t.Errorf("OnlyA 没了：%q", got)
+	}
+	if got := defs("Shared"); !slices.Equal(got, []string{"b.go:3"}) {
+		t.Errorf("Shared 只剩 b.go 的：%q", got)
+	}
+	if l := ix.byName["Fresh"]; len(l) != 1 {
+		t.Errorf("一个文件里同名的只记一次：%q", l)
+	}
+
+	// b.go 删了：它的名字拿掉
+	os.Remove(filepath.Join(r.Root, "b.go"))
+	a.LSP().symFilesChanged(a.Ws.Repos[0], nil, true)
+	refresh()
+	if got := defs("Shared"); len(got) != 0 || ix.byName == nil {
+		t.Errorf("b.go 删了以后 Shared：%q", got)
+	}
+	if _, ok := ix.byName["Shared2"]; ok {
+		t.Error("没有文件声明的名字不该留在表里")
 	}
 }

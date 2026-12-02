@@ -486,7 +486,12 @@ func (lm LSPMod) lspComplTick(d *docs.Doc, changed, typing bool, typed string, p
 	}
 	if !typing {
 		if c.d == d {
-			lm.lspCancelCompl() // 打字以外的改动（撤销、粘贴、别处改了）：在等的、合并了的都作废
+			// 打字以外的改动（撤销、粘贴、别处改了）：在等的、合并了的都作废。ged 上列表里还摆着服务器的那批时连列表一起关：
+			// 留着的话接一项对不上 c.items，走通用的“换掉起点到光标”，additionalTextEdits（加 import）和片段会话就丢了
+			if cl := PopupsOf(d).Compl; c.items != nil && cl != nil && cl.Start == c.start {
+				PopupsOf(d).CloseCompl()
+			}
+			lm.lspCancelCompl()
 		}
 		return
 	}

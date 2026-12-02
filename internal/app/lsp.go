@@ -1037,9 +1037,9 @@ func (lm LSPMod) lspDiagnostics(ev lsp.Diagnostics, ps []problems.Problem, ds []
 		return // 关掉之后才到的
 	}
 	abs := filepath.Clean(ev.Path)
-	root, rel := "", filepath.ToSlash(abs)
-	if r, rr := lm.a.Ws.repoOfPath(abs); r != nil {
-		root, rel = r.Root, rr
+	root, rel, ok := lm.lspDiagHome(ev, abs)
+	if !ok && len(ps) > 0 {
+		return // 报它的根（或文件所在的仓库）已经移出列表：移除前排着的，不写回来
 	}
 	if !lm.probs().LSPReplace(ev.Server, abs, root, rel, ps) {
 		return // 本来就没有
@@ -1047,6 +1047,36 @@ func (lm LSPMod) lspDiagnostics(ev lsp.Diagnostics, ps []problems.Problem, ds []
 	if b, ok := ev.Holder.(*text.Buffer); ok && ev.Text != nil && len(ds) == len(ps) && lm.a.Ws.lsps.docs[b] != nil {
 		lm.probs().LSPAnchor(b, ev.Server, root, rel, ev.Text, ds)
 	}
+}
+
+// lspDiagHome 是 ev 里文件 abs 的问题记在哪个根名下（root 为 "" 是不在仓库里的文件，rel 那时是绝对路径）。
+// 每个根一个进程的服务器按报它的那个进程的根记（ev.Root）：进程停了 lspChanged 按 Status.Root 清，根移出列表
+// DropProblems 按它清，两个根套着（仓库和它里面的工作树）时也对得上；文件不在那个根下面（系统头文件、别的仓库的）
+// 和共用进程的，按文件所在的仓库。ok 为 false 是这份诊断没有着落：进程的根已经不在列表里了，或者文件不在任何仓库里、
+// 这个窗口也没把它当仓库外的文件登记着（仓库移除前排进主线程队列的那种）。
+func (lm LSPMod) lspDiagHome(ev lsp.Diagnostics, abs string) (root, rel string, ok bool) {
+	if !ev.Shared && ev.Root != "" {
+		if lm.a.RepoFor(ev.Root) == nil {
+			return "", filepath.ToSlash(abs), false
+		}
+		if r, err := filepath.Rel(ev.Root, abs); err == nil && r != "." && !strings.HasPrefix(r, "..") {
+			return ev.Root, filepath.ToSlash(r), true
+		}
+	}
+	if r, rr := lm.a.Ws.repoOfPath(abs); r != nil {
+		return r.Root, rr, true
+	}
+	if b, held := ev.Holder.(*text.Buffer); held {
+		if reg := lm.a.Ws.lsps.docs[b]; reg != nil && reg.root == "" && reg.attached() {
+			return "", filepath.ToSlash(abs), true
+		}
+	}
+	for _, reg := range lm.a.Ws.lsps.docs {
+		if reg.root == "" && reg.path == abs && reg.attached() {
+			return "", filepath.ToSlash(abs), true
+		}
+	}
+	return "", filepath.ToSlash(abs), false
 }
 
 // ---- 请求 ----

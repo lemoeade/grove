@@ -439,7 +439,12 @@ sent, so a reply always maps onto the text the server actually saw.
 server name, which the panel draws at the end of the row (`ui/problems.go`).
 
 - Problems are stored per repository and server (`lintSet{root, "lsp:"+name}`), next to those from check commands. Files
-  outside every repository are kept with an empty root. A file with two servers (ty and ruff) shows both servers'
+  outside every repository are kept with an empty root. A server with one process per root stores a file's problems under
+  the root of the process that published them (`Diagnostics.Root`, `lspDiagHome`), so with nested roots (a repository and a
+  worktree inside it) they are cleared with that process and with that root; a shared server (and a file outside the
+  process's root) uses the repository containing the file. A publish for a file under no repository in the list, which
+  this window doesn't have open as an outside file (it was queued before its repository was removed), is dropped rather
+  than stored as an outside-the-workspace row. A file with two servers (ty and ruff) shows both servers'
   problems, each labeled with its server; `dedupeLSP` doesn't merge servers' problems with each other, and identical rows
   are ordered by source so they don't swap between frames.
 - **The default linter.** While `ruff` is attached to a file and not failed or missing, the built-in default Python linter
@@ -491,7 +496,8 @@ once; when the file's server is ready and supports completion, `lspComplete` ask
   given) lands in the list item. gopls has no resolve, so its documentation comes with the list. A timeout lets the next
   selection ask again.
 - **Staleness.** Any edit other than typing (undo, paste, a change elsewhere) and the caret leaving the word drop a pending
-  reply and the merged items. Esc on ged's list (`CancelCompletion`) keeps a late reply from reopening it.
+  reply and the merged items; if ged's list is showing the merged server items, it is closed too (accepting one would
+  otherwise take the generic insert path and lose the item's additional edits and snippet). Esc on ged's list (`CancelCompletion`) keeps a late reply from reopening it.
 - **The list** (ged, `ui/lspcompl.go`): each server item has a kind mark coloured with the code theme's token colours (ƒ
   function, m method, f field, v variable, C class, T type, I interface, E enum, π constant, k keyword, pk module); snippets
   keep `{}` and words `ab`. The label is in the editor font, deprecated items are struck through, and the detail is

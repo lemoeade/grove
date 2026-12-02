@@ -66,7 +66,7 @@ type symIndex struct {
 	dirty  map[*Repo]*symDirty
 	count  int // 符号总数
 	capped bool
-	byName map[string][]string // 声明的名字 → 有它的文件（defFiles 按需建，索引里的文件一变就扔掉重建）
+	byName map[string][]string // 声明的名字 → 有它的文件（defFiles 第一次用时建，之后跟着索引里的文件增减：name / unname）
 
 	building    bool
 	stop        *atomic.Bool
@@ -100,7 +100,42 @@ func (ix *symIndex) drop(abs string) {
 	if f := ix.files[abs]; f != nil {
 		ix.count -= len(f.syms)
 		delete(ix.files, abs)
-		ix.byName = nil
+		ix.unname(abs, f.syms)
+	}
+}
+
+// name 把文件 abs 声明的名字记进 byName，unname 拿掉：索引里的文件一个个增减时 byName 跟着改，不整个扔掉。
+// 以前每并进来一批（建索引时每 100ms 一批）就扔掉，下一次悬停在主线程上把所有文件的所有符号重走一遍。
+// byName 还没建过（nil）时什么都不做：defFiles 第一次用时照索引整个建。
+func (ix *symIndex) name(abs string, syms []symEntry) {
+	if ix.byName == nil {
+		return
+	}
+	for _, s := range syms {
+		l := ix.byName[s.Name]
+		if !isDefKind(s.Kind) || len(l) > 0 && l[len(l)-1] == abs { // 一个文件里同名的只记一次（一个文件的是连着加的）
+			continue
+		}
+		ix.byName[s.Name] = append(l, abs)
+	}
+}
+
+func (ix *symIndex) unname(abs string, syms []symEntry) {
+	if ix.byName == nil {
+		return
+	}
+	for _, s := range syms {
+		l := ix.byName[s.Name]
+		i := slices.Index(l, abs)
+		if i < 0 { // 不算定义的，或同名的第二个（第一个已经拿掉了）
+			continue
+		}
+		if len(l) == 1 {
+			delete(ix.byName, s.Name)
+			continue
+		}
+		l[i] = l[len(l)-1] // 顺序不要紧：definitions 自己排
+		ix.byName[s.Name] = l[:len(l)-1]
 	}
 }
 
@@ -109,13 +144,7 @@ func (ix *symIndex) defFiles(word string) []string {
 	if ix.byName == nil {
 		ix.byName = map[string][]string{}
 		for abs, f := range ix.files {
-			for _, s := range f.syms {
-				l := ix.byName[s.Name]
-				if !isDefKind(s.Kind) || len(l) > 0 && l[len(l)-1] == abs { // 一个文件里同名的只记一次
-					continue
-				}
-				ix.byName[s.Name] = append(l, abs)
-			}
+			ix.name(abs, f.syms)
 		}
 	}
 	return ix.byName[word]
@@ -231,7 +260,9 @@ func (lm LSPMod) refreshSymbols() {
 	}
 	stop, full := new(atomic.Bool), new(atomic.Bool)
 	ix.building, ix.stop, ix.full, ix.done, ix.total = true, stop, full, 0, len(jobs)
-	up := lm.a.W.Update
+	// 挂在工作区上：换了工作区、关了窗口（Close）worker 读完手上那个就停，不接着把没人要的工作区读完
+	// （那时新工作区可能也在建自己的索引），也不再往主线程交
+	up, ws := lm.a.W.Update, wsScope(lm.a)
 	// 不用 core.Go：读到一批就回主线程并进去一批，回好几次
 	core.Spawn(func() {
 		out := make(chan symResult, 64)
@@ -241,7 +272,7 @@ func (lm LSPMod) refreshSymbols() {
 			wg.Add(1)
 			core.Spawn(func() { // 干活的，结果交给上面汇总，不回主线程
 				defer wg.Done()
-				for !stop.Load() {
+				for !stop.Load() && ws.Alive() {
 					i := int(next.Add(1)) - 1
 					if i >= len(jobs) {
 						return
@@ -250,7 +281,7 @@ func (lm LSPMod) refreshSymbols() {
 						out <- symResult{symJob: jobs[i], same: true} // 封顶了：新文件不读
 						continue
 					}
-					out <- readSymbols(jobs[i])
+					out <- symRead(jobs[i])
 				}
 			})
 		}
@@ -259,15 +290,20 @@ func (lm LSPMod) refreshSymbols() {
 		last := time.Now()
 		for res := range out {
 			batch = append(batch, res)
-			if time.Since(last) >= symFlush {
+			if time.Since(last) >= symFlush && ws.Alive() {
 				b := batch
 				batch, last = nil, time.Now()
 				up(func() { lm.mergeSymbols(b, stop, false) })
 			}
 		}
-		up(func() { lm.mergeSymbols(batch, stop, true) })
+		if ws.Alive() { // 取消了的不交：那份索引跟着工作区一起不要了
+			up(func() { lm.mergeSymbols(batch, stop, true) })
+		}
 	})
 }
+
+// symRead 是后台读一个文件的符号用的函数（测试换掉它数读了几个）。
+var symRead = readSymbols
 
 // readSymbols 在后台读一个文件的符号：版本和索引里的一样就不读。
 func readSymbols(j symJob) symResult {
@@ -327,9 +363,12 @@ func (lm LSPMod) mergeSymbols(rs []symResult, stop *atomic.Bool, last bool) {
 			ix.full.Store(true)
 			continue
 		}
+		if old != nil {
+			ix.unname(res.abs, old.syms)
+		}
 		ix.files[res.abs] = &symFile{r: res.r, rel: res.rel, key: res.key, syms: res.syms}
 		ix.count += n
-		ix.byName = nil
+		ix.name(res.abs, res.syms)
 	}
 	if last {
 		ix.building, ix.stop, ix.full = false, nil, nil
