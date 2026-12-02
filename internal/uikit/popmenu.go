@@ -53,6 +53,8 @@ type MenuEntry struct {
 	Sub      []MenuEntry
 	HasSub   bool
 	seq      int
+	mods     ui.Modifiers // Keys 是哪个键（Accel 认）；key 为 0 是没标
+	key      ui.Key
 }
 
 // 量菜单的几个尺寸（pt），界面照这些画：外边距 4、项高 24、分隔线占 9（上下各留 4）、圆角 8（界面里用）。
@@ -786,6 +788,68 @@ func (m *PopMenu) activate(lv, idx int, now time.Time) {
 	m.choice, m.choiceLbl, m.build = it.seq, it.Label, build // 留给 RunChoice 再跑一遍
 }
 
+// Accel 是菜单开着时按了 mods+key：有一项（子菜单里的也算，开没开都行）标着正好这个键，就选它（同点它），返回 true；
+// 那一项灰着时也返回 true（键给菜单吃了，不落到底下去做别的），只是不选。没有一项标着它返回 false。
+// 标在菜单上的键常常只在某一块（文件树、搜索结果）有键盘时才生效，菜单开着时键盘在菜单上：不由菜单来认就成了摆设。
+func (m *PopMenu) Accel(mods ui.Modifiers, key ui.Key) bool {
+	if !m.open || key == 0 {
+		return false
+	}
+	it, ok := findAccel(m.all, mods, key)
+	if !ok {
+		return false
+	}
+	if it.Disabled {
+		return true
+	}
+	build := m.build
+	m.Close()
+	m.choice, m.choiceLbl, m.build = it.seq, it.Label, build // 留给 RunChoice 再跑一遍
+	return true
+}
+
+// AccelKeys 是开着的菜单里标着的键（子菜单里的也算，同一个键只出一次）：界面在菜单的接收层上按这些登记快捷键、
+// 按了调 Accel（窗口上登记的同一个键要排在它后面）。
+func (m *PopMenu) AccelKeys() []keys.Combo {
+	if !m.open {
+		return nil
+	}
+	var out []keys.Combo
+	var walk func(items []MenuEntry)
+	walk = func(items []MenuEntry) {
+		for _, it := range items {
+			k := keys.Combo{Mods: it.mods, Key: it.key}
+			switch {
+			case it.HasSub:
+				walk(it.Sub)
+			case it.key != 0 && !slices.Contains(out, k):
+				out = append(out, k)
+			}
+		}
+	}
+	walk(m.all)
+	return out
+}
+
+// findAccel 是 items（连同灰着的子菜单以外的子菜单）里标着 mods+key 的第一项。
+func findAccel(items []MenuEntry, mods ui.Modifiers, key ui.Key) (MenuEntry, bool) {
+	for _, it := range items {
+		switch {
+		case it.Sep:
+		case it.HasSub:
+			if it.Disabled {
+				continue
+			}
+			if e, ok := findAccel(it.Sub, mods, key); ok {
+				return e, true
+			}
+		case it.key == key && it.mods == mods:
+			return it, true
+		}
+	}
+	return MenuEntry{}, false
+}
+
 // Chosen 报刚选了一项（还没执行）：界面这一帧调 RunChoice。
 func (m *PopMenu) Chosen() bool { return m.choice != 0 }
 
@@ -1000,7 +1064,8 @@ func (p popItem) e() *MenuEntry { return &p.s.items[p.i] }
 func (p popItem) Disabled(d bool) MenuItem { p.e().Disabled = d; return p }
 func (p popItem) Checked(on bool) MenuItem { p.e().Checked = on; return p }
 func (p popItem) Shortcut(mods ui.Modifiers, key ui.Key) MenuItem {
-	p.e().Keys = keys.Label(mods, key)
+	e := p.e()
+	e.Keys, e.mods, e.key = keys.Label(mods, key), mods, key
 	return p
 }
 func (p popItem) Why(why string) MenuItem {

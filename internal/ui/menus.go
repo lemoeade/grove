@@ -927,7 +927,7 @@ func changeMenu(win *app.Window, actApp changeMenuAppActs, actEd app.EdMod, actG
 		if m.Item(i18n.T("两边的 diff")).Chosen() {
 			actOps.OpenStagesDiff(r, ch.Path)
 		}
-	} else if m.Item(i18n.T("打开")).Disabled(ch.Code == 'D').Chosen() {
+	} else if m.Item(i18n.T("打开")).Disabled(ch.Code == 'D' || ch.Sub != "").Chosen() { // 子模块是个目录，开不成文件
 		actEd.OpenFile(r, ch.Path, true)
 	}
 	if m.Item(i18n.T("查看文件历史")).Disabled(ch.Kind == git.Untracked).Chosen() {
@@ -1102,7 +1102,11 @@ func tabMenu(win *app.Window, actApp tabMenuAppActs, actEd app.EdMod, actGit app
 		actEd.FocusGroup(g)
 		actEd.CloseOthers(d)
 	}
-	if shortcut(m.Item(i18n.T("关闭已保存的")), "file.closeSaved").Chosen() {
+	saved := m.Item(i18n.T("关闭已保存的"))
+	if g == actEd.FocusedGroup() { // ⌥⌘W 关的是键盘所在那组：标签在别的组时不标（同 splitItems）
+		shortcut(saved, "file.closeSaved")
+	}
+	if saved.Chosen() {
 		actEd.FocusGroup(g)
 		actEd.CloseSaved()
 	}

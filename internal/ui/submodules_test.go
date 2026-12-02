@@ -140,3 +140,41 @@ func TestSubmodules(t *testing.T) {
 		t.Error("初始化以后还写着未初始化")
 	}
 }
+
+// Git 栏里子模块那一项（检出了别的提交）：它是个目录，行内没有"在编辑器中打开"（开了只是一个读失败的标签），
+// 右键的"打开"灰着；丢弃、暂存照常有。
+func TestSubmoduleChangeRowActions(t *testing.T) {
+	t.Setenv("GIT_CONFIG_COUNT", "1")
+	t.Setenv("GIT_CONFIG_KEY_0", "protocol.file.allow")
+	t.Setenv("GIT_CONFIG_VALUE_0", "always")
+	m, _ := testutil.SubmoduleRepo(t, "main")
+	m.In(filepath.Join(m.Root, "vendor", "lib")).Git("checkout", "-q", "HEAD~1")
+	a, tt, wait := newUI(t, testutil.Workspace(t, m.Root), "")
+	a.Exec("view.git")
+	r := uitest.Repos(a)[0]
+	a.Repos().RefreshRepo(r, app.WhyManual)
+	wait("git status", func() bool { return uitest.Idle(r)() && uitest.Status(r).Unstaged == 1 })
+	tt.Frame()
+	if ch := uitest.Status(r).Changes[0]; ch.Sub == "" {
+		t.Fatalf("那一项不是子模块：%+v", ch)
+	}
+	box, ok := tt.Find("lib")
+	if !ok {
+		t.Fatalf("Git 栏里没有子模块那一项：%q", tt.Texts())
+	}
+	tt.Move(box.X+box.W/2, box.Y+box.H/2)
+	tt.Frame()
+	tt.Frame()
+	if _, ok := tt.Find("暂存"); !ok {
+		t.Fatalf("指针在子模块那一项上没出按钮：%q", tt.Texts())
+	}
+	if _, ok := tt.Find("在编辑器中打开"); ok {
+		t.Error("子模块那一项不该有\"在编辑器中打开\"")
+	}
+	if err := rightClickRow(tt, "vendor/lib"); err != nil {
+		t.Fatal(err)
+	}
+	if !menuDisabled(t, tt, "打开") {
+		t.Error("子模块那一项右键的\"打开\"该灰着")
+	}
+}

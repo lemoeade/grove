@@ -149,11 +149,11 @@ func (s AgentState) Since() time.Time {
 	return time.Time{}
 }
 
-// wtAgentState 是工作树 w 上的 agent 现在的状态（见 WtAgent）。
-func (tm TermMod) wtAgentState(r *Repo, w Worktree) AgentKind { return tm.WtAgent(r, w).State }
+// agentKind 是 WtAgent 给的 s 的状态（Git 栏从它一帧缓存的 AgentState 里取，见 GitMod.WtAgent）。
+func (tm TermMod) agentKind(s AgentState) AgentKind { return s.State }
 
-// wtHasAgent 是工作树 w 里有开着的终端格（见 WtAgent）。
-func (tm TermMod) wtHasAgent(r *Repo, w Worktree) bool { return tm.WtAgent(r, w).Pane != nil }
+// agentHasPane 是 WtAgent 给的 s 落在一格开着的终端上（工作树里有开着的终端格）。
+func (tm TermMod) agentHasPane(s AgentState) bool { return s.Pane != nil }
 
 // WtAgent 是工作树 w（主工作树也算）上的 agent：这个窗口开着的终端里，现在的目录落在 w 里的那些格中最需要你的一个
 // （等你 > 运行中 > 空闲；一样的取先开的）。套在 w 里面的别的工作树的目录算那个工作树的。

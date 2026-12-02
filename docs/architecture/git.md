@@ -480,6 +480,11 @@ Settings (see [Show worktrees / stashes toggles](#show-worktrees--stashes-toggle
 `WtStateOf` combines the agent state (`WtAgent`) and `WtInfo` into one of seven states: waiting for you → running →
 ready to merge → has changes → idle → no agent → merged (lower values need you more).
 
+- `TermMod.WtAgent` scans every terminal pane of every repository and resolves symlinks for agent panes, and one frame of
+  the Git panel asks it many times (`SyncWtAuto`, the "Needs you" bar, sorting in `GitRows`, the group header, each worktree
+  row, the terminal row). The Git module answers through `GitMod.WtAgent`, which caches per worktree between `BeginFrame` and
+  `EndFrame` (`wtAgentFrame`); outside a frame (input callbacks, commands, tests) it computes afresh.
+
 - `SortWts` sorts by it (the main worktree first), and `WtTop` is the level shown on the collapsed group header.
 - "Merged" means 0 ahead and at least 1 behind (the branch is already in the mainline); a worktree whose folder is gone
   (prunable) also counts. A freshly created worktree that is 0 ahead and 0 behind doesn't count as merged.
@@ -497,6 +502,9 @@ ready to merge → has changes → idle → no agent → merged (lower values ne
   row that is already selected toggles it (`gitFrame.again`, run only when the click didn't change the selection), as
   Return does. `git.BranchFiles` first finds the merge-base and then
   lists the files from merge-base → branch (i.e. `main...branch`); the rows are `RowWtSummary` / `RowWtFile` / `RowWtTerm`.
+- When a refresh finds the expanded worktree's HEAD (or the main branch) moved, e.g. an agent committed in it,
+  `syncWtExpand` (called from `setWorktrees`) reads its summary and files again; the old file rows stay listed until the new
+  ones arrive.
 - "Merge into main" goes through `App.Merge` after an `Ask`; the reason it's grayed out is `MergeWorktreeWhy`.
 - The "Needs you" bar is `NeedsYou` (waiting-for-you first, then ready-to-merge; ready-to-merge is only recognized for
   groups whose `WtInfo` has been computed); previous / next are `StepNeedsYou` → `GoToWorktree`.
@@ -504,7 +512,10 @@ ready to merge → has changes → idle → no agent → merged (lower values ne
 #### Operations
 
 - Clicking a worktree shows its branch's history in the right panel (`viewWorktree`); "Open in Workspace" adds it as a repository (`OpenWorktree`).
-- New / Lock / Unlock / Remove / Prune are all a dialog + `RunOp`. The Lock and Remove dialogs close as soon as their
+- New / Lock / Unlock / Remove / Prune are all a dialog + `RunOp`. The New dialog doesn't touch the disk while drawing:
+  whether the typed folder exists is checked in the background when the text changes (`WtDirExists`, `core.GoLatest`), and
+  until the answer comes it counts as free (`git worktree add` refuses a non-empty folder itself). "Open in the workspace"
+  after creating resolves the repository root in the background too (`AddRepoDirs`). The Lock and Remove dialogs close as soon as their
   worktree is no longer in the repository's list (`WtMod.WtGone`, e.g. removed from a terminal or another window), and
   confirming then runs nothing: git would fail, and Remove would go on to offer "Force Remove". Prune first runs `git.PruneList` (`prune --dry-run -v`,
   reading what would be removed from stderr), and only after confirmation runs `worktree prune -v`.

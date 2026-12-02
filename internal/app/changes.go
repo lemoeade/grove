@@ -34,6 +34,8 @@ type GitPanel struct {
 	after       gitAfter // 暂存 / 取消暂存 / 丢弃了选中的行之后，那行没了时选中落到哪（gitchosen.go）
 	wtShowOn    bool     // 上次套上的"在 Git 栏显示工作树"（syncShownGroups 比它认出开关变了）
 	stashShowOn bool     // 上次套上的"在 Git 栏显示贮藏"
+
+	wtAg wtAgentFrame // 这一帧算过的各工作树上的 agent（wtstate.go）
 }
 
 func panelExtKey() repo.ExtKey[RepoPanel] { return repo.ExtKey[RepoPanel]{Name: "app.panel"} }
@@ -388,7 +390,7 @@ func (gm GitMod) appendWorktrees(rows []ChangeRow, r *Repo) []ChangeRow {
 		for _, f := range x.Files {
 			rows = append(rows, ChangeRow{Kind: RowWtFile, Repo: r, Wt: w, Change: f})
 		}
-		if gm.term().wtHasAgent(r, w) {
+		if gm.term().agentHasPane(gm.WtAgent(r, w)) { // 工作树里有开着的终端格
 			rows = append(rows, ChangeRow{Kind: RowWtTerm, Repo: r, Wt: w})
 		}
 	}
@@ -728,8 +730,9 @@ func (gm GitMod) repos() gitReposDeps { return gm.a.Repos() }
 // gitTermDeps 是Git 栏模块用的终端模块方法。
 type gitTermDeps interface {
 	now() time.Time
-	wtAgentState(r *Repo, w Worktree) AgentKind
-	wtHasAgent(r *Repo, w Worktree) bool
+	WtAgent(r *Repo, w Worktree) AgentState
+	agentKind(s AgentState) AgentKind
+	agentHasPane(s AgentState) bool
 }
 
 func (gm GitMod) term() gitTermDeps { return gm.a.Term() }

@@ -42,6 +42,7 @@ func (a *App) BeginFrame() {
 	a.Ed().AutoSaveTick()
 	a.Ws.Tree.beginFrame()
 	a.Ws.Term.beginFrame()
+	a.Git().beginWtFrame() // 这一帧里各工作树上的 agent 只算一遍
 	if !a.W.Lay.BottomBar {
 		a.Ws.BottomMax = false // 底栏不管怎么关的（换工作区之类），下次打开都是普通高度
 	}
@@ -85,6 +86,7 @@ func (a *App) AfterFrame(fn func()) { a.W.after = append(a.W.after, fn) }
 // 标签——新换上的那个还没跑过 BeginFrame 的同步）。
 func (a *App) EndFrame() bool {
 	redraw := false
+	a.Git().endWtFrame()
 	for len(a.W.after) > 0 { // 跑的时候又排了的接着跑
 		fns := a.W.after
 		a.W.after = nil

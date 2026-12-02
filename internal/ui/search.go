@@ -554,26 +554,27 @@ func searchResults(win *app.Window, wsp *app.Workspace, actApp searchResultsAppA
 		}
 		return i18n.Tf("结果 %s/%s:%s:%s", m.Repo, m.Path, strconv.Itoa(m.Line+1), strconv.Itoa(m.Col+1))
 	}
-	wsOf(win, wsp).searchHover = -1
 	// 行上的按钮、右键菜单会改 Rows：等整个列表建完再做，不然后面几行拿着旧的下标越界
 	var later func()
 	do := func(fn func()) { later = fn }
-	again := false // 这一帧单击了某一行：点已经选着的那行不算 Changed，也要再开一次 / 再折一次
+	// 这一帧单击了的那一行（-1 为没点）：选中变了且就是它，是点的（文件行折起 / 展开）；指针只是停在上面、
+	// 键盘挪过来的不算。点已经选着的那行不算 Changed，也要再开一次 / 再折一次。
+	clicked := -1
 	list := sideList(win.Settings(), wsOf(win, wsp), c, &wsOf(win, wsp).searchList, len(s.Rows), func(row wui.ListRow) {
 		if searchRow(win, wsp, actApp, actSearch, row, s.Rows[row.Index], do) {
-			again = true
+			clicked = row.Index
 		}
 	})
 	if later != nil {
 		later()
 	}
 	if list.Changed() {
-		actSearch.OnSearchRow(wsOf(win, wsp).searchHover == s.Sel, false)
+		actSearch.OnSearchRow(clicked >= 0 && clicked == s.Sel, false)
 	}
 	if list.Submitted() {
 		actSearch.OnSearchRow(false, true)
 	}
-	if again && !list.Changed() && !list.Submitted() {
+	if clicked >= 0 && !list.Changed() && !list.Submitted() {
 		actSearch.OnSearchRow(true, false)
 	}
 	wsOf(win, wsp).searchList.OnShortcut(c, 0, wui.KeyLeft, func() { actSearch.FoldSearchFile(false) })
@@ -635,9 +636,6 @@ func searchRow(win *app.Window, wsp *app.Workspace, actApp searchRowAppActs, act
 			}
 		})
 		hover := el.Hovered()
-		if hover {
-			wsOf(win, wsp).searchHover = row.Index
-		}
 		clicked = !el.RowDoubleClicked() && el.RowClicked()
 		el.Children(func() {
 			ic := wui.Icon(c, iconChevronRight).FontSize(iconRow).TextColor(muted).Shrink(0)
@@ -674,9 +672,6 @@ func searchRow(win *app.Window, wsp *app.Workspace, actApp searchRowAppActs, act
 		}
 	})
 	hover := el.Hovered()
-	if hover {
-		wsOf(win, wsp).searchHover = row.Index
-	}
 	clicked = !el.RowDoubleClicked() && el.RowClicked()
 	el.Children(func() {
 		wui.Text(c, strconv.Itoa(m.Line+1)).Font(mono()).FontSize(sideSub).TextColor(muted).SingleLine().Shrink(0)

@@ -357,3 +357,49 @@ func TestSearchBoxCaret(t *testing.T) {
 		return uitest.SearchDone(a) && len(uitest.SearchResult(a).Matches) == 1
 	})
 }
+
+// 指针停在一个文件行上（没点），键盘 ↓ 把选中挪到这一行：是键盘移动，不是单击，文件不该收起；
+// 真单击没选着的文件行照样收起。
+func TestSearchKeyOverHoveredFile(t *testing.T) {
+	_, ws := testutil.TempRepo(t)
+	a, tt, wait := newUI(t, ws, "")
+	r := uitest.Repos(a)[0]
+	a.Repos().RefreshRepo(r, app.WhyManual)
+	wait("git status", uitest.Idle(r))
+	tt.Key(wui.Cmd|wui.Shift, wui.KeyF)
+	tt.Frame()
+	tt.Type("第")
+	wait("搜完", func() bool {
+		text, _ := a.Search().SearchSummary()
+		return !uitest.SearchRunning(a) && strings.Contains(text, "41 处，2 个文件")
+	})
+	tt.Frame()
+	rows := uitest.SearchRows(a)
+	if len(rows) != 43 || !tt.HasText("结果文件 demo/README.md") || !tt.HasText("结果文件 demo/a.txt") {
+		t.Fatalf("结果行：%d", len(rows))
+	}
+	mustClickRow(t, tt, "结果 demo/README.md:3:1") // 列表拿到键盘，选中第 1 行
+	if uitest.SearchSel(a) != 1 || !tt.Focused("结果 demo/README.md:3:1") {
+		t.Fatalf("点那一处后 sel=%d", uitest.SearchSel(a))
+	}
+	x, y, err := rowCenter(tt, "结果文件 demo/a.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tt.Move(x, y) // 指针停在 a.txt 的文件行上，不点
+	tt.Frame()
+	tt.Key(0, wui.KeyDown)
+	tt.Frame()
+	if uitest.SearchSel(a) != 2 {
+		t.Fatalf("↓ 后 sel=%d", uitest.SearchSel(a))
+	}
+	if rows := uitest.SearchRows(a); len(rows) != 43 || !uitest.SearchRowOpen(rows[2]) {
+		t.Fatalf("键盘移到指针下的文件行把它收起了：%d 行", len(rows))
+	}
+
+	mustClickRow(t, tt, "结果文件 demo/README.md") // 单击没选着的文件行：收起
+	tt.Frame()
+	if rows := uitest.SearchRows(a); len(rows) != 42 || uitest.SearchRowOpen(rows[0]) {
+		t.Fatalf("单击没选着的文件行没收起：%d 行", len(rows))
+	}
+}

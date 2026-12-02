@@ -202,3 +202,108 @@ func TestWtExpandAndNeedsYou(t *testing.T) {
 		t.Errorf("合并后 feat 应是已合并：%v", s)
 	}
 }
+
+// Git 栏画一帧（SyncWtAuto、"需要你"条、GitRows 排序、组头、每个工作树行、终端行）要问好多遍各工作树上的 agent，
+// 每一遍都扫所有终端格：一帧之内每个工作树只该真算一遍；帧外（输入回调、命令）照旧现算，看得到最新的终端状态。
+func TestWtAgentOncePerFrame(t *testing.T) {
+	m := testutil.NewRepo(t, "proj")
+	m.Write("a.txt", "一\n")
+	m.Commit("初始")
+	side := filepath.Dir(m.Root)
+	for _, b := range []string{"feat", "fix", "doc"} {
+		dir := filepath.Join(side, "proj-"+b)
+		m.Git("worktree", "add", "-q", "-b", b, dir)
+		m.In(dir).Write(b+".txt", b+"\n")
+		m.In(dir).Commit(b)
+	}
+	a, wait := newTestApp(t, wsFile(t, "一帧", m.Root))
+	showGroups(a)
+	r := a.Ws.Repos[0]
+	a.Repos().RefreshRepo(r, WhyOpen)
+	wait("读状态", idle(r))
+	a.Git().ToggleWorktrees(r)
+	wait("算工作树状态", func() bool { return r.Wt.Info != nil && !r.Wt.Loading })
+	n := len(r.Wt.List)
+	if n < 3 {
+		t.Fatalf("工作树只有 %d 个", n)
+	}
+	if len(a.Git().NeedsYou()) != 3 {
+		t.Fatalf("三个都该可合并：%+v", a.Git().NeedsYou())
+	}
+
+	// 照 gitView 的顺序画一帧
+	frame := func() {
+		a.BeginFrame()
+		a.Git().SyncWtAuto()
+		a.Git().NeedsYou()
+		for _, cr := range a.Git().GitRows() {
+			switch cr.Kind {
+			case RowWorktrees:
+				a.Git().WtGroupTop(cr.Repo)
+			case RowWorktree, RowWtTerm:
+				a.Git().WtAgent(cr.Repo, cr.Wt)
+			}
+		}
+		a.EndFrame()
+	}
+	a.Ws.Git.wtAg.runs = 0
+	frame()
+	if got := a.Ws.Git.wtAg.runs; got != n {
+		t.Fatalf("一帧里算了 %d 遍工作树上的 agent，该是每个工作树一遍（%d）", got, n)
+	}
+	frame()
+	if got := a.Ws.Git.wtAg.runs; got != 2*n {
+		t.Fatalf("下一帧该重算（终端状态会变）：%d 遍，该是 %d", got, 2*n)
+	}
+	a.Git().WtAgent(r, r.Wt.List[0])
+	a.Git().WtAgent(r, r.Wt.List[0])
+	if got := a.Ws.Git.wtAg.runs; got != 2*n+2 {
+		t.Fatalf("帧外不该缓存：%d 遍，该是 %d", got, 2*n+2)
+	}
+}
+
+// 展开着的工作树里又有了提交（agent 在里面干活）：读完仓库后摘要和比主分支多出的文件跟着新的 HEAD 重读，
+// 不能还是展开那时的（文件行会开旧的 Diff）；读完之前还列着上一次的文件。
+func TestWtExpandFollowsHead(t *testing.T) {
+	m := testutil.NewRepo(t, "proj")
+	m.Write("a.txt", "一\n")
+	m.Commit("初始")
+	featDir := filepath.Join(filepath.Dir(m.Root), "proj-feat")
+	m.Git("worktree", "add", "-q", "-b", "feat", featDir)
+	feat := m.In(featDir)
+	feat.Write("one.txt", "1\n")
+	feat.Commit("一")
+
+	a, wait := newTestApp(t, wsFile(t, "跟着 HEAD", m.Root))
+	showGroups(a)
+	r := a.Ws.Repos[0]
+	a.Repos().RefreshRepo(r, WhyOpen)
+	wait("读状态", idle(r))
+	a.Git().ToggleWorktrees(r)
+	w := r.Wt.List[slices.IndexFunc(r.Wt.List, func(w Worktree) bool { return w.Branch == "feat" })]
+	a.Git().ExpandWorktree(r, w)
+	wait("读 main...feat", func() bool { return !a.Ws.Git.WtExp.Loading })
+	if x := a.Ws.Git.WtExp; x.Commits != 1 || len(x.Files) != 1 {
+		t.Fatalf("展开时应是 1 个提交 1 个文件：%+v", x)
+	}
+
+	feat.Write("two.txt", "2\n")
+	feat.Commit("二")
+	a.Repos().RefreshRepo(r, WhyManual)
+	wait("重读", func() bool {
+		i := slices.IndexFunc(r.Wt.List, func(o Worktree) bool { return o.Path == w.Path })
+		return idle(r)() && i >= 0 && r.Wt.List[i].Head != w.Head
+	})
+	if x := a.Ws.Git.WtExp; x == nil || x.Path != w.Path || x.Loading && len(x.Files) != 1 {
+		t.Fatalf("重读时应还展开着、列着上一次的文件：%+v", x)
+	}
+	wait("重读 main...feat", func() bool { return !a.Ws.Git.WtExp.Loading })
+	x := a.Ws.Git.WtExp
+	if x.Head == w.Head || x.Commits != 2 || len(x.Files) != 2 {
+		t.Fatalf("HEAD 动了之后应是 2 个提交 2 个文件：%+v", x)
+	}
+	rows := a.Git().GitRows()
+	if n := len(slices.DeleteFunc(rows, func(cr ChangeRow) bool { return cr.Kind != RowWtFile })); n != 2 {
+		t.Fatalf("展开的工作树下面应列 2 个文件，列了 %d 个", n)
+	}
+}

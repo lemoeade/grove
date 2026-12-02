@@ -121,7 +121,7 @@ func TestWorktreeBlock(t *testing.T) {
 	tt.Frame()
 	mustText(t, tt, i18n.T("新建工作树"))
 	tt.Type("feat")
-	tt.Frame()
+	wait("后台看完目录", func() bool { tt.Frame(); return tt.HasText(i18n.T("这个目录已经有了")) }) // 画的时候不碰磁盘
 	if want := filepath.Join(side, "proj-feat"); uitest.WtDlgDir(a) != want || !tt.HasText(i18n.T("这个目录已经有了")) {
 		t.Fatalf("目录 %q（要 %q），已经有了的提示 %v", uitest.WtDlgDir(a), want, tt.HasText(i18n.T("这个目录已经有了")))
 	}

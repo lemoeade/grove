@@ -700,7 +700,7 @@ func changeActions(actGit changeActionsGitActs, actOps changeActionsOpsActs, act
 		rowButton(c, iconCheck, i18n.T("标记为已解决"), i18n.T("标记为已解决（git add）"), func() { do(func() { actOps.MarkResolvedPath(r, ch.Path) }) })
 		return
 	}
-	if ch.Code != 'D' && !ch.Dir {
+	if ch.Code != 'D' && !ch.Dir && ch.Sub == "" { // 子模块是个目录，开不成文件（它在文件树里那一行能添加为仓库）
 		rowButton(c, iconFile, i18n.T("在编辑器中打开"), i18n.T("在编辑器中打开"), func() { do(func() { actEd.OpenFile(r, ch.Path, true) }) })
 	}
 	stageActions(actGit, c, cr, do)
