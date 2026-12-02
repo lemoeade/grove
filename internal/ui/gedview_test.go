@@ -12,6 +12,7 @@ import (
 	wui "github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/app"
+	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/ged"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
@@ -1358,6 +1359,73 @@ func TestGedSticky(t *testing.T) {
 	tt.Frame()
 	if st := g.Stuck(1); len(st) != 0 {
 		t.Errorf("关了粘性滚动还吸着 %v", st)
+	}
+}
+
+// Diff 里就地编辑时的粘性滚动和文件标签的一样不每个键都整篇解析新的一边：大的、上次解析慢的（StickySlow 改成 0，
+// 当它慢）打字时先用旧的大纲，停手 StickyPause 后解析一次，吸着的照旧。按解析次数算（不按时间）。
+func TestGedEditStickyNoReparse(t *testing.T) {
+	keep := docs.StickySlow
+	docs.StickySlow = 0
+	t.Cleanup(func() { docs.StickySlow = keep })
+	var o strings.Builder
+	o.WriteString("package demo\n\n")
+	for i := range 20 {
+		fmt.Fprintf(&o, "func F%d() {\n", i)
+		for range 30 {
+			o.WriteString("\tprintln(1)\n")
+		}
+		o.WriteString("}\n\n")
+	}
+	old := o.String()
+	repo := testutil.NewRepo(t, "gedstickyedit")
+	repo.Write("demo.go", old)
+	repo.Commit("初始提交")
+	repo.Write("demo.go", strings.Replace(old, "func F3() {\n\tprintln(1)", "func F3() {\n\tprintln(3)", 1))
+	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), t.TempDir())
+	uitest.SetFullDiff(a, true)
+	uitest.SetUnified(a, false)
+	r := uitest.Repos(a)[0]
+	a.Repos().RefreshRepo(r, app.WhyManual)
+	wait("git status", uitest.Idle(r))
+	a.Ed().OpenDiff(r, git.Change{Kind: git.Unstaged, Code: 'M', Path: "demo.go"}, true)
+	wait("demo.go 的 ged diff", func() bool { d := diffDoc(a, ""); return d != nil && !uitest.Loading(d) && viewOf(d).diff != nil })
+	a.Ops().ToggleDiffEdit(diffDoc(a, ""))
+	wait("Diff 能编辑", func() bool { tt.Frame(); return uitest.DiffEditable(diffDoc(a, "")) })
+	d := diffDoc(a, "")
+	g := viewOf(d).diff
+	head := 2 + 10*33 // func F10() {
+	line := head + 10
+	g.PlaceCaret(line, 1)
+	g.ScrollY = float32(head+5) * g.RowHeight()
+	g.Focus()
+	for range 3 {
+		tt.Frame()
+	}
+	if st := g.Stuck(1); !slices.Contains(st, head) {
+		t.Fatalf("该吸着 func F10() {（第 %d 行）：%v", head, st)
+	}
+	parses := docs.OutlineParses()
+	const n = 20
+	for range n {
+		tt.Type("x")
+		tt.Frame()
+	}
+	if got := strings.Split(uitest.DiffNew(d).String(), "\n")[line]; !strings.Contains(got, strings.Repeat("x", n)) {
+		t.Fatalf("没打进去：%q", got)
+	}
+	if got := docs.OutlineParses() - parses; got > 1 {
+		t.Errorf("就地编辑连敲 %d 个键大纲解析了 %d 次，应在停手前不解析（至多 1 次）", n, got)
+	}
+	before := docs.OutlineParses()
+	tt.Advance(docs.StickyPause + 50e6)
+	tt.Frame()
+	tt.Frame()
+	if got := docs.OutlineParses() - before; got != 1 {
+		t.Errorf("停手后该解析新的一边一次，解析了 %d 次", got)
+	}
+	if st := g.Stuck(1); !slices.Contains(st, head) {
+		t.Errorf("停手后该吸着 func F10() {：%v", st)
 	}
 }
 

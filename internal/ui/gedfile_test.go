@@ -217,6 +217,45 @@ func TestGedFileCompletion(t *testing.T) {
 	}
 }
 
+// 补全列表在一帧里被前一个键关了（Esc、回车接受、打了不是词的字），同一帧里接着来的 ↓ / ↑ / 回车：列表是建那一帧时的
+// （还有项），不再当列表的键（之前拿着关掉的列表 Step、取 Sel，解引用 nil 崩溃），归编辑器。Tester 每个键以后都建一帧，
+// 碰不到“两个键之间没建帧”，所以直接拿那一帧的列表调 edComplKey。
+func TestGedFileCompletionClosedSameFrame(t *testing.T) {
+	_, tt, d, _, _ := openGedFile(t)
+	d.GoTo(text.Pos{Line: 12, Col: 0}) // 末尾的空行
+	tt.Frame()
+	for _, s := range []string{"f", "o", "o"} {
+		tt.Type(s)
+		tt.Frame()
+	}
+	list := edCompletions(d) // 建这一帧时的列表
+	if uitest.Completions(d) == nil || len(list) == 0 {
+		t.Fatal("打了 foo 没开补全列表")
+	}
+	pop := app.PopupsOf(d)
+	accepted, cancelled := 0, 0
+	accept := func(text.Completion) { accepted++ }
+	cancel := func() { cancelled++ }
+	key := func(k wui.Key) bool {
+		return edComplKey(pop, list, wui.InputEvent{Kind: wui.InputKeyDown, Key: k}, accept, cancel)
+	}
+	if !key(wui.KeyDown) || !key(wui.KeyEnter) || accepted != 1 {
+		t.Fatalf("列表开着：↓、回车该归列表（接受了 %d 次）", accepted)
+	}
+	tt.Key(0, wui.KeyEscape) // 关了（Tester 接着建了一帧，list 还是关之前那一帧的）
+	if uitest.Completions(d) != nil {
+		t.Fatal("Esc 没关补全列表")
+	}
+	for _, k := range []wui.Key{wui.KeyDown, wui.KeyUp, wui.KeyEnter, wui.KeyTab, wui.KeyEscape} {
+		if key(k) {
+			t.Errorf("列表关了以后 %v 还归列表", k)
+		}
+	}
+	if accepted != 1 || cancelled != 0 {
+		t.Errorf("列表关了以后又接受了 %d 次、取消了 %d 次", accepted-1, cancelled)
+	}
+}
+
 // 只读的标签也用 ged 画（Style.ReadOnly）：光标照样放、挪，打字、退格、粘贴不改字；可写回来就又能打字。
 func TestGedFileReadOnly(t *testing.T) {
 	_, tt, d, _, wait := openGedFile(t)

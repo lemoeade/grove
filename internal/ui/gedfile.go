@@ -169,25 +169,8 @@ func gedFile(win *app.Window, wsp *app.Workspace, actApp gedFileAppActs, actEd a
 	}
 	s.Intercept = func(ev wui.InputEvent) bool {
 		edPull(d) // App 在两帧之间挪了光标（Select 后紧接着打字）：先对齐再接这个事件
-		if len(list) > 0 && ev.Kind == wui.InputKeyDown && ev.Mods&(wui.Super|wui.Ctrl|wui.Alt) == 0 {
-			cl := pop.Compl
-			switch ev.Key {
-			case wui.KeyDown:
-				cl.Step(1, len(list))
-				return true
-			case wui.KeyUp:
-				cl.Step(-1, len(list))
-				return true
-			case wui.KeyEnter, wui.KeyTab:
-				if ev.Mods == 0 {
-					accept(list[min(cl.Sel, len(list)-1)])
-					return true
-				}
-			case wui.KeyEscape:
-				pop.CloseCompl()
-				actLSP.CancelCompletion(d)
-				return true
-			}
+		if edComplKey(pop, list, ev, accept, func() { actLSP.CancelCompletion(d) }) {
+			return true
 		}
 		if ev.Kind == wui.InputText {
 			typed = isWordText(ev.Text)
@@ -525,6 +508,34 @@ func isWordText(s string) bool {
 		}
 	}
 	return true
+}
+
+// edComplKey 是补全列表开着时编辑器先接的键：↑ ↓ 选、回车 / Tab 接受（accept）、Esc 关（cancel 告诉语言服务器）。
+// list 是建这一帧时筛好的；同一帧里前一个事件（Esc、接受、打了不是词的字）可能已经把列表关了，关了的键归编辑器
+// （之前照旧拿关掉的列表 Step、取 Sel，解引用 nil）。
+func edComplKey(pop *app.Popups, list []text.Completion, ev wui.InputEvent, accept func(text.Completion), cancel func()) bool {
+	cl := pop.Compl
+	if cl == nil || len(list) == 0 || ev.Kind != wui.InputKeyDown || ev.Mods&(wui.Super|wui.Ctrl|wui.Alt) != 0 {
+		return false
+	}
+	switch ev.Key {
+	case wui.KeyDown:
+		cl.Step(1, len(list))
+		return true
+	case wui.KeyUp:
+		cl.Step(-1, len(list))
+		return true
+	case wui.KeyEnter, wui.KeyTab:
+		if ev.Mods == 0 {
+			accept(list[min(cl.Sel, len(list)-1)])
+			return true
+		}
+	case wui.KeyEscape:
+		pop.CloseCompl()
+		cancel()
+		return true
+	}
+	return false
 }
 
 // edCompletions 是补全列表这一帧给的项：按光标前打的字筛（字按顺序出现、不分大小写，开头对得上的在前）。

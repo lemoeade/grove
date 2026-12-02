@@ -36,4 +36,7 @@ type diffOutline struct {
 	tree *outline.Tree
 	buf  *text.Buffer
 	ver  uint64
+	seen uint64        // 粘性滚动（DiffStickyOutline）见过的最新版本
+	edit time.Time     // 和它第一次见到的时间
+	cost time.Duration // 上一次解析花了多久
 }
