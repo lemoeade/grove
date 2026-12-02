@@ -96,7 +96,11 @@ func (lm LSPMod) lspCheckCustom(c langserver.Custom, old string) (string, worksp
 			return "", e, &langserver.CustomError{Err: langserver.ErrCustomNameDup, Value: name}
 		}
 	}
-	if _, there := set[name]; !there && name != old && len(set) >= workspace.MaxLangServers {
+	n := len(set)
+	if _, renamed := set[old]; renamed && old != "" {
+		n-- // 改名：旧名字那项会拿掉，个数不变
+	}
+	if _, there := set[name]; !there && n >= workspace.MaxLangServers {
 		return "", e, &langserver.CustomError{Err: ErrLSPTooMany}
 	}
 	return name, e, nil
