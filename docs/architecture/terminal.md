@@ -22,7 +22,7 @@ The model and operations live in `app/terminals.go`; the bottom panel UI is in `
 The bottom panel UI (`ui/bottom.go`): `bottomBar` draws the tab strip (`termTab`, renamable, with a context menu) and the Output and
 Problems pages; `termNode` draws panes and drag handles following the split tree; `termPane` draws one pane (dragging file tree rows
 into it pastes their quoted absolute paths); `termFind` is the find bar; `exitedBar` is the bar shown when the shell has exited /
-the connection to termd is lost; `newTermButton` is the "+", and right-clicking or ⌥-clicking it creates a terminal from a profile.
+the connection to termd is lost; `newTermButton` is the "+", and right-clicking or ⌥-clicking it creates a terminal from a profile. When the panel is narrower than `bottomNarrow` (360 pt; a right-docked terminal can be dragged down to `TermMinW` 240), the header's pane actions (find, split right / down, close pane, restart) move into one "Terminal actions" button's menu (`paneActs`) and the Exited / Failed chip is left out (the pane shows its own bar), so Maximize and Close bottom panel always fit.
 
 #### Process ids, foreground commands and folders
 
