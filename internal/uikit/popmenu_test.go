@@ -754,3 +754,54 @@ func TestPopMenuPendingAfterShrink(t *testing.T) {
 		}
 	}
 }
+
+// 菜单开着时按某一项标着的键：选那一项（子菜单里没开的也算），和点它一样；修饰键要正好一样；
+// 灰着的项吃掉键但不选；没有一项标着的不接。
+func TestPopMenuAccel(t *testing.T) {
+	var chosen []string
+	build := func(m MenuSink) {
+		if m.Item("Rename").Shortcut(0, ui.KeyF2).Chosen() {
+			chosen = append(chosen, "Rename")
+		}
+		if m.Item("Side").Shortcut(ui.Alt, ui.KeyEnter).Chosen() {
+			chosen = append(chosen, "Side")
+		}
+		m.Item("Gray").Shortcut(ui.Super, ui.KeyD).Why("no")
+		m.Submenu("More", func(m MenuSink) {
+			if m.Item("Trash").Shortcut(ui.Super, ui.KeyBackspace).Chosen() {
+				chosen = append(chosen, "Trash")
+			}
+		})
+	}
+	var m PopMenu
+	m.Measure = func(s string) float32 { return float32(len(s)) * 7 }
+	now := time.Unix(1000, 0)
+	press := func(mods ui.Modifiers, key ui.Key) bool {
+		m.Open("row", build, 100, 100, 1000, 800, false, now)
+		ok := m.Accel(mods, key)
+		if m.Chosen() {
+			m.RunChoice()
+		}
+		return ok
+	}
+	if !press(0, ui.KeyF2) || !slices.Equal(chosen, []string{"Rename"}) || m.IsOpen() {
+		t.Fatalf("F2：%v open=%v", chosen, m.IsOpen())
+	}
+	if !press(ui.Alt, ui.KeyEnter) || !slices.Equal(chosen, []string{"Rename", "Side"}) {
+		t.Fatalf("⌥⏎：%v", chosen)
+	}
+	if !press(ui.Super, ui.KeyBackspace) || !slices.Equal(chosen, []string{"Rename", "Side", "Trash"}) {
+		t.Fatalf("子菜单里的 ⌘⌫：%v", chosen)
+	}
+	chosen = nil
+	if press(0, ui.KeyEnter) || press(ui.Shift, ui.KeyF2) || press(ui.Super, ui.KeyE) || len(chosen) != 0 {
+		t.Fatalf("没标着的键不该接：%v", chosen)
+	}
+	if !press(ui.Super, ui.KeyD) || len(chosen) != 0 || m.Chosen() {
+		t.Fatalf("灰着的项该吃掉键、不选：%v", chosen)
+	}
+	m.Close()
+	if m.Accel(0, ui.KeyF2) {
+		t.Fatal("关着的菜单不该接")
+	}
+}

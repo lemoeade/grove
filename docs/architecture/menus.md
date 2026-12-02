@@ -106,6 +106,16 @@ the UI.
   - Outside the file tree: when a `ctxMenu` element has the keyboard, or a `ctxMenuRow` row is the selected row of a list that has
     the keyboard, it is registered as `App.MenuKeyAt` every frame; `gmenuView` accepts ⇧F10 / the Menu key (`c.Shortcut`) only
     when that is set, and calls `OpenByKey` just below the element's bottom-left corner.
+- Keys shown on items work while the menu is open. Many of them (F2, ⌥⏎, ⌘⌫, ⌘C/⌘V/⌘D on file tree rows, ⌫ on search
+  results) are only handled by the panel that normally has the keyboard, and while a menu is open the receiving layer has it.
+  So every frame `gmenuView` registers the keys of the menu's items (`PopMenu.AccelKeys`, submenus included) as `OnShortcut`
+  on the receiving layer, ahead of the window's shortcut for the same key; pressing one runs `PopMenu.Accel`, which chooses that
+  item exactly as a click would (so it acts on the row that was right-clicked); a grayed-out item swallows its key. Plain
+  Return / Space / arrows / Esc stay the menu's own; plain ⌫ is tried only when the menu doesn't use it (no filter field).
+  In a real window ⌘C / ⌘V / ⌘X / ⌘A arrive as `InputCommand` from the Edit menu and are mapped back to their key
+  (`editCommandKey`); keys that have a menu bar item are taken by the menu bar first and never reach the layer.
+- A key shown on a tab menu item must act on that tab: "Close Saved" shows ⌥⌘W only when the tab is in the group that has
+  the keyboard (as `splitItems` does), because the command closes the focused group's saved tabs.
 - The receiving layer doesn't take the keyboard on its first frame and calls `Focus()` only on the second: mygo records the element
   that had the keyboard in the frame the Overlay appears (after the tree is built) and gives it back when the layer disappears
   (`restoreFocus`), so after the menu closes (chosen, Esc, clicked outside) the keyboard returns to the element it was on before.

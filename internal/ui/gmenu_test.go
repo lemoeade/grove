@@ -737,3 +737,100 @@ func TestTreeGroveMenuHoldDrag(t *testing.T) {
 		t.Fatalf("拖到复制路径上松开该选它：还开着 %d 层，复制了 %q", len(popMenus(t, tt)), copied)
 	}
 }
+
+// 标签右键的"关闭已保存的"关的是那个标签所在的组，⌥⌘W 关的是键盘所在的组：右键没有键盘的那组里的标签时
+// 不标 ⌥⌘W（按了关的是另一组），右键键盘所在那组的标签时照常标出来。
+func TestTabMenuCloseSavedKey(t *testing.T) {
+	alpha, beta, gamma, _ := testutil.ThreeRepos(t)
+	k := newTreeKit(t, alpha.Root, beta.Root, gamma.Root)
+	tt, a := k.tt, k.a
+	r := k.repo("alpha")
+	a.Ed().OpenFile(r, "alpha.txt", true)
+	notes := a.Ed().OpenFile(r, "notes.md", true)
+	a.Ed().SplitDoc(notes, app.SideRight) // notes.md 到右边新的一组，键盘跟过去
+	tt.Frame()
+	if len(a.Ed().Groups()) != 2 || a.Ed().GroupOf(notes) != a.Ed().FocusedGroup() {
+		t.Fatalf("没分成两组、键盘不在 notes.md 那组：%d 组", len(a.Ed().Groups()))
+	}
+	key := app.KeyText("file.closeSaved")
+	if key == "" {
+		t.Fatal("file.closeSaved 没有键")
+	}
+	menuOn := func(name string) {
+		t.Helper()
+		if err := rightClickRow(tt, i18n.Tf("标签 %s", name)); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		tt.Frame()
+		if !slices.Contains(shownMenu(t, tt), i18n.T("关闭已保存的")) {
+			t.Fatalf("%s 的标签菜单：%v", name, shownMenu(t, tt))
+		}
+	}
+	menuOn("alpha.txt") // 左边那组，键盘不在
+	if tt.HasText(key) {
+		t.Errorf("右键没有键盘的那组里的标签，\"关闭已保存的\"不该标 %s（按了关的是另一组）", key)
+	}
+	tt.Key(0, wui.KeyEscape)
+	tt.Frame()
+	menuOn("notes.md")
+	if !tt.HasText(key) {
+		t.Errorf("右键键盘所在那组的标签，\"关闭已保存的\"该标 %s", key)
+	}
+}
+
+// 文件树右键菜单开着时按项上标着的键（F2、⌥⏎、⌘⌫）：做那一项（对着右键的那一行），不是被菜单吞掉、什么也不做。
+func TestTreeMenuAccelerators(t *testing.T) {
+	alpha, beta, gamma, _ := testutil.ThreeRepos(t)
+	k := newTreeKit(t, alpha.Root, beta.Root, gamma.Root)
+	tt, a := k.tt, k.a
+	openMenu := func(row string) {
+		t.Helper()
+		if err := rightClickRow(tt, row); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		tt.Frame()
+		if !wsOf(a.W, a.Ws).menu.IsOpen() {
+			t.Fatalf("%s 的菜单没开", row)
+		}
+	}
+	after := func() {
+		tt.Frame()
+		tt.Frame()
+	}
+
+	openMenu("alpha.txt")
+	tt.Key(0, wui.KeyF2)
+	after()
+	i := slices.IndexFunc(a.Tree().TreeRows(), uitest.TreeRowIsEdit)
+	if i < 0 || a.Tree().TreeRows()[i].Path != "alpha.txt" || !tt.Focused("新名字") || wsOf(a.W, a.Ws).menu.IsOpen() {
+		t.Fatalf("菜单开着按 F2 该重命名 alpha.txt：%+v", uitest.TreeEdit(a))
+	}
+	tt.Key(0, wui.KeyEscape)
+	after()
+	if uitest.TreeEdit(a) != nil {
+		t.Fatal("Esc 没取消重命名")
+	}
+
+	openMenu("alpha.txt")
+	tt.Key(wui.Cmd, wui.KeyBackspace)
+	after()
+	if !tt.HasText("把文件“alpha.txt”移到废纸篓？") {
+		t.Fatalf("菜单开着按 ⌘⌫ 该问移到废纸篓：%q", tt.Texts())
+	}
+	mustClickRow(t, tt, "取消")
+	after()
+
+	a.Ed().OpenFile(k.repo("alpha"), "notes.md", true) // 有标签开着，侧边才是另一组
+	tt.Frame()
+	openMenu("alpha.txt")
+	tt.Key(wui.Alt, wui.KeyEnter)
+	after()
+	if len(a.Ed().Groups()) != 2 {
+		t.Fatalf("菜单开着按 ⌥⏎ 该在侧边打开 alpha.txt：%d 组", len(a.Ed().Groups()))
+	}
+	if d := a.Ed().CurrentDoc(); d == nil || uitest.Rel(d) != "alpha.txt" {
+		t.Fatalf("侧边开的不是 alpha.txt：%+v", d)
+	}
+}

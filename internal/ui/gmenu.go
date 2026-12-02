@@ -321,6 +321,15 @@ func gmenuView(ws *wsView, requestFocus func(to app.FocusTarget), c *wui.Context
 			m.Close()
 			c.Invalidate()
 		}
+		// 项上标着的键（F2、⌥⏎、⌘⌫……）按了选那一项（同点它，对着右键的那一行）：键盘在菜单上，这些键原本只在
+		// 文件树、搜索结果有键盘时才认，不由菜单接就成了摆设。登记在接收层上，排在窗口的同一个键前面；
+		// 不带修饰键的回车、空格、方向键、Esc、退格归菜单自己（退格在下面菜单不接时再认）
+		for _, k := range m.AccelKeys() {
+			if k.Mods == 0 && menuNavKey(k.Key) {
+				continue
+			}
+			catcher.OnShortcut(k.Mods, k.Key, func() { accel(m, c, k.Mods, k.Key) })
+		}
 		catcher.HandleInput(func(ev wui.InputEvent) bool {
 			switch ev.Kind {
 			case wui.InputPointerDown:
@@ -340,11 +349,17 @@ func gmenuView(ws *wsView, requestFocus func(to app.FocusTarget), c *wui.Context
 			case wui.InputScroll:
 				m.Scroll(ev.X, ev.Y, ev.DY)
 			case wui.InputKeyDown:
-				switch ev.Key {
-				case wui.KeyEscape, wui.KeyUp, wui.KeyDown, wui.KeyLeft, wui.KeyRight, wui.KeyEnter, wui.KeySpace, wui.KeyBackspace:
-					return m.Key(ev.Key, "", ev.Time)
+				switch {
+				case menuNavKey(ev.Key):
+					// 菜单自己不接的（不筛选时的退格）是项上标着的 ⌫ 的话选那一项（搜索结果的"排除"）
+					return m.Key(ev.Key, "", ev.Time) || ev.Mods == 0 && accel(m, c, 0, ev.Key)
 				}
 				return ev.Mods&(wui.Cmd|wui.Ctrl) == 0 // 菜单开着时别的键不落到底下（⌘ 的快捷键照旧）
+			case wui.InputCommand: // 真窗口里 ⌘C ⌘V 由菜单栏"编辑"变成命令送来，不是按键
+				if k, ok := editCommandKey(ev.Text); ok {
+					return accel(m, c, wui.Cmd, k)
+				}
+				return false
 			case wui.InputText:
 				return m.Key(0, ev.Text, ev.Time)
 			default:
@@ -368,6 +383,39 @@ func gmenuView(ws *wsView, requestFocus func(to app.FocusTarget), c *wui.Context
 			}
 		})
 	})
+}
+
+// accel 是 Grove 菜单开着时按了 mods+key：选标着这个键的那一项（PopMenu.Accel），下一帧执行。
+func accel(m *uikit.PopMenu, c *wui.Context, mods wui.Modifiers, key wui.Key) bool {
+	if !m.Accel(mods, key) {
+		return false
+	}
+	c.Invalidate()
+	return true
+}
+
+// menuNavKey 是 Grove 菜单自己用的键（不带修饰键时）：挪高亮、开关子菜单、选、关、筛选框里删字。
+func menuNavKey(k wui.Key) bool {
+	switch k {
+	case wui.KeyEscape, wui.KeyUp, wui.KeyDown, wui.KeyLeft, wui.KeyRight, wui.KeyEnter, wui.KeySpace, wui.KeyBackspace:
+		return true
+	}
+	return false
+}
+
+// editCommandKey 是菜单栏"编辑"送来的命令原本的键（⌘ 加它）：copy → C 之类。
+func editCommandKey(cmd string) (wui.Key, bool) {
+	switch cmd {
+	case "copy":
+		return wui.KeyC, true
+	case "paste":
+		return wui.KeyV, true
+	case "cut":
+		return wui.KeyX, true
+	case "selectAll":
+		return wui.KeyA, true
+	}
+	return 0, false
 }
 
 // gmenuHot 是高亮项（悬停、键盘挪到、开着子菜单的）的底和字：底是字色 8% 左右的淡填充，字色不变
