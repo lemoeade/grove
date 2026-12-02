@@ -306,6 +306,36 @@ func TestLazyDir(t *testing.T) {
 	}
 }
 
+// M50：在被忽略的目录里新建的（Extra：新建的文件和它的各层上级目录）不让那个目录变成普通目录：
+// 它还是灰的、展开时读磁盘列全部内容，不是只剩新建的那一项。
+func TestLazyDirWithExtra(t *testing.T) {
+	root := t.TempDir()
+	for _, p := range []string{"a.txt", "node_modules/left-pad/index.js", "node_modules/new/x"} {
+		abs := filepath.Join(root, filepath.FromSlash(p))
+		os.MkdirAll(filepath.Dir(abs), 0o755)
+		os.WriteFile(abs, []byte("x"), 0o644)
+	}
+	extra := map[string]bool{"node_modules": true, "node_modules/new": true, "node_modules/new/x": false}
+	paths, dirs, _ := WithExtra(root, []string{"a.txt"}, extra)
+	var tr Tree
+	tr.Done(tr.Start(), paths, nil, []string{"node_modules/"}, dirs...)
+	if n := tr.Dir("node_modules"); n == nil || !n.Ignored {
+		t.Fatalf("node_modules 该是被忽略的目录：%+v", n)
+	}
+	tr.Toggle("node_modules")
+	if !tr.ReadLazy(root) {
+		t.Fatal("展开后该读磁盘")
+	}
+	want := []string{"0:node_modules", "1:node_modules/left-pad", "1:node_modules/new", "0:a.txt"}
+	rows := tr.Rows(0, nil, nil, nil)
+	if got := names(rows); !reflect.DeepEqual(got, want) {
+		t.Errorf("行 %v，要 %v", got, want)
+	}
+	if !rows[0].Ignored || !rows[1].Ignored {
+		t.Errorf("被忽略的目录和里面的该灰显：%+v", rows[:2])
+	}
+}
+
 // 合并单子目录：internal/ui 合成一行（Path 是最深的、Chain 是那串目录、深度只算一层）；展开时链上每一层都开，
 // 收起只收最深的；中间那层多出文件后链拆开，拆出来的两层还展开着；被忽略的目录、keep 不合。
 func TestCompactRows(t *testing.T) {

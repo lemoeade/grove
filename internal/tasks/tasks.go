@@ -171,7 +171,8 @@ func parsePackageJSON(data []byte) (scripts []string, pm string, err error) {
 				if err := dec.Decode(&v); err != nil {
 					return nil, "", err
 				}
-				if name != "" && !seen[name] && !strings.ContainsAny(name, "\n\r\x00") {
+				// - 开头的名字（"-h"、"--registry=…"）引号括起来也会被包管理器当成它自己的选项，跑的不是这个脚本：不列（L34）
+				if name != "" && !seen[name] && !strings.ContainsAny(name, "\n\r\x00") && name[0] != '-' {
 					seen[name] = true
 					scripts = append(scripts, name)
 				}

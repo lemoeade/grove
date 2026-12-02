@@ -6,9 +6,12 @@
 package fuzzy
 
 import (
+	"sort"
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"golang.org/x/text/unicode/norm"
 )
 
 // 打分的权重。
@@ -28,16 +31,19 @@ const (
 	maxQuery       = 128 // 查询太长就只看前这么多字
 )
 
-// Pattern 是准备好的查询：小写、去掉空格。
+// Pattern 是准备好的查询：小写、去掉空格、NFC。
 type Pattern struct {
 	runes []rune
 	text  string // 小写、去掉空格后的查询
+	// wide 是查询里有非 ASCII 的字：这时目标也按 NFC 比（macOS 的文件名常是 NFD，é 存成 e + U+0301，
+	// 键盘打出来的是 NFC 的 é，逐字比永远对不上，M52）。全 ASCII 的查询和原来一样逐字比，不多花一点时间。
+	wide bool
 }
 
 // New 准备查询 q。
 func New(q string) Pattern {
 	var rs []rune
-	for _, r := range strings.ToLower(q) {
+	for _, r := range norm.NFC.String(strings.ToLower(q)) {
 		if unicode.IsSpace(r) {
 			continue
 		}
@@ -46,7 +52,17 @@ func New(q string) Pattern {
 			break
 		}
 	}
-	return Pattern{runes: rs, text: string(rs)}
+	text := string(rs)
+	return Pattern{runes: rs, text: text, wide: !isASCII(text)}
+}
+
+func isASCII(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= utf8.RuneSelf {
+			return false
+		}
+	}
+	return true
 }
 
 // Empty 是查询里没有字。
@@ -87,7 +103,80 @@ func (p Pattern) matchHits(s string, name int, path bool) (int, []int, bool) {
 }
 
 // find 是 Match / MatchPath 的匹配，命中的字记进 hits（长度是查询的字数）。path 为真时 name 为 0 也算有名字（整个 s）。
+// 查询里有非 ASCII 的字、s 又不是 NFC 时，在 s 的 NFC 上找，命中的位置换回 s 里的。
 func (p Pattern) find(s string, name int, path bool, hits []int) (int, bool) {
+	if p.wide {
+		if m, ok := toNFC(s); ok {
+			sc, ok := p.findIn(m.s, m.fwd(name), path, hits)
+			if ok {
+				for i, h := range hits {
+					hits[i] = m.back(h)
+				}
+			}
+			return sc, ok
+		}
+	}
+	return p.findIn(s, name, path, hits)
+}
+
+// nfcMap 是一个不是 NFC 的字符串换成的 NFC（s），和每一段在两边从哪里开始（换回原来的下标用）。
+type nfcMap struct {
+	s    string
+	segs []nfcSeg
+}
+
+// nfcSeg 是 norm.Iter 的一段：在 NFC 里从 out 开始、在原来的里从 in 开始；same 是这段没变（里面的下标一一对应）。
+type nfcSeg struct {
+	out, in int
+	same    bool
+}
+
+// toNFC 把 s 换成 NFC；一眼看得出 s 本来就是 NFC（全 ASCII 的、QuickSpan 看完的，几乎都是）时 ok 为假，不分配。
+func toNFC(s string) (nfcMap, bool) {
+	if isASCII(s) || norm.NFC.QuickSpanString(s) == len(s) {
+		return nfcMap{}, false
+	}
+	var it norm.Iter
+	it.InitString(norm.NFC, s)
+	b := make([]byte, 0, len(s))
+	var segs []nfcSeg
+	for !it.Done() {
+		in := it.Pos()
+		seg := it.Next()
+		segs = append(segs, nfcSeg{len(b), in, string(seg) == s[in:it.Pos()]})
+		b = append(b, seg...)
+	}
+	return nfcMap{string(b), segs}, true
+}
+
+// back 是 NFC 里的字节下标 k 在原来的里是哪里：变了的那段（e + U+0301 合成的 é）都算在段的开头。
+func (m nfcMap) back(k int) int {
+	i := max(sort.Search(len(m.segs), func(i int) bool { return m.segs[i].out > k })-1, 0)
+	g := m.segs[i]
+	if g.same {
+		return g.in + k - g.out
+	}
+	return g.in
+}
+
+// fwd 是原来的里的字节下标 k（文件名的开头，/ 之后）在 NFC 里是哪里。
+func (m nfcMap) fwd(k int) int {
+	if len(m.segs) == 0 || k <= 0 {
+		return 0
+	}
+	i := max(sort.Search(len(m.segs), func(i int) bool { return m.segs[i].in > k })-1, 0)
+	g := m.segs[i]
+	if i == len(m.segs)-1 && !g.same && k > g.in {
+		return len(m.s)
+	}
+	if g.same {
+		return g.out + k - g.in
+	}
+	return g.out
+}
+
+// findIn 是 find 在已经和查询一样是 NFC（或者查询全是 ASCII）的 s 上找。
+func (p Pattern) findIn(s string, name int, path bool, hits []int) (int, bool) {
 	// 整个 s 都匹配不上的（大多数）只从左往右扫一遍；匹配得上的先试只在名字里匹配，不行再在整个 s 里
 	if p.end(s, 0) < 0 {
 		return 0, false

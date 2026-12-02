@@ -439,24 +439,57 @@ func (m *Matcher) file(data []byte, limit int) ([]Match, error) {
 		out = append(out, Match{Line: line, Col: s - lineStart, Len: n, Span: e - s, CR: cr, Preview: p, PreviewCol: pc})
 		return len(out) < limit
 	}
+	// emitAll 交出 locs 里的每一处，够数了返回 false
+	emitAll := func(locs [][]int) bool {
+		for _, loc := range locs {
+			if !emit(loc[0], loc[1]) {
+				return false
+			}
+		}
+		return true
+	}
 	switch {
 	case m.adv != nil:
-		locs, err := m.adv.FindAllStringIndex(bytesString(data), 2*limit) // 位置是字节的
+		src := bytesString(data)
+		locs, err := m.adv.FindAllStringIndex(src, 2*limit) // 位置是字节的
 		if err != nil {
 			return nil, err
 		}
-		for _, loc := range locs {
-			if !emit(loc[0], loc[1]) {
-				break
+		if !emitAll(locs) || len(locs) < 2*limit {
+			break
+		}
+		// 前 2*limit 处被 emit 拒掉的太多（全词、空匹配）还不够数：从头一处一处往后找，跳过交过的那些，够数就停（M51）
+		hit, err := m.adv.FindStringMatch(src)
+		for n := 0; hit != nil && err == nil; n++ {
+			if n >= len(locs) {
+				at, l := hit.ByteRange()
+				if !emit(at, at+l) {
+					break
+				}
 			}
+			hit, err = m.adv.FindNextMatch(hit)
+		}
+		if err != nil {
+			return nil, err
 		}
 	case m.re != nil:
-		// 最多取 2 倍：`.` 这样的正则在 2 MB 的文件里有两百万处，全取出来光位置就上百 MB
-		for _, loc := range m.re.FindAllIndex(data, 2*limit) {
-			if !emit(loc[0], loc[1]) {
-				break
-			}
+		// 先最多取 2 倍：`.` 这样的正则在 2 MB 的文件里有两百万处，全取出来光位置就上百 MB
+		locs := m.re.FindAllIndex(data, 2*limit)
+		if !emitAll(locs) || len(locs) < 2*limit {
+			break
 		}
+		// 被 emit 拒掉的太多（全词模式下在标识符中间的、匹配空串的）还不够数：后面的不能不看，不然真的匹配悄悄漏掉（M51）。
+		// RE2 不能从中间接着找（^、\b 要看前一个字），只能从头再扫一遍：ReplaceAllFunc 一处一处交出来、不攒位置，
+		// 交出来的是 data 的切片，起点从 cap 算出来；跳过前面交过的那些，够数之后的不再 emit。
+		whole := data[:len(data):len(data)]
+		n, full := 0, false
+		m.re.ReplaceAllFunc(whole, func(hit []byte) []byte {
+			if n++; n > len(locs) && !full {
+				at := cap(whole) - cap(hit)
+				full = !emit(at, at+len(hit))
+			}
+			return nil
+		})
 	default:
 		hay := data
 		if m.fold {

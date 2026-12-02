@@ -507,16 +507,22 @@ func (c *compound) spec() int {
 	return min(a, 1023)<<20 | min(b, 1023)<<10 | min(cc, 1023) + n
 }
 
-// matchBudget 是一次匹配最多试几步；后代组合符多、树又深时到了就算不中，不卡住。
+// matchBudget 是一次匹配最多试几步；后代组合符多、树又深时到了就算不中，不卡住。:not / :is 括号里的也从这一份里扣。
 const matchBudget = 20000
 
 // match 看元素中不中这个选择器（伪元素不在这里看，调用方按 elem 筛）。
 func (s *selector) match(e Element) bool {
-	if s == nil || s.never || e == nil {
+	budget := matchBudget
+	return s.matchIn(e, &budget)
+}
+
+// matchIn 是 match，步数从 budget 里扣。:not / :is 括号里的选择器用外面那份，不重新数：
+// 不然一个复合选择器挂一千个 :not(…)，每个都能再试满 matchBudget 步。
+func (s *selector) matchIn(e Element, budget *int) bool {
+	if s == nil || s.never || e == nil || *budget <= 0 {
 		return false
 	}
-	budget := matchBudget
-	return s.matchAt(len(s.parts)-1, e, &budget)
+	return s.matchAt(len(s.parts)-1, e, budget)
 }
 
 // elem 是选择器指的伪元素（before / after），没有是 ""。
@@ -661,7 +667,11 @@ func (p pseudoSel) match(e Element, budget *int) bool {
 	case "not":
 		for _, s := range p.list {
 			*budget--
-			if s.match(e) {
+			if s.matchIn(e, budget) {
+				return false
+			}
+			if *budget <= 0 {
+				// 步数用完了：括号里的没试完，不能当 :not 成立。
 				return false
 			}
 		}
@@ -669,7 +679,7 @@ func (p pseudoSel) match(e Element, budget *int) bool {
 	case "is", "where":
 		for _, s := range p.list {
 			*budget--
-			if s.match(e) {
+			if s.matchIn(e, budget) {
 				return true
 			}
 		}

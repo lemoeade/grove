@@ -330,3 +330,42 @@ func TestLimit(t *testing.T) {
 		}
 	}
 }
+
+// M51：正则的候选先取 2*limit 处，被拒掉的（全词模式下在标识符中间的、匹配空串的）不能把后面真的匹配挤掉：
+// 几十处拒掉的后面那一处照样找得到，够数就停。
+func TestRegexpRejectedCandidates(t *testing.T) {
+	const limit = 10
+	data := []byte(strings.Repeat("inner\n", 3*limit) + "x in y\n" + strings.Repeat("in\n", 2*limit))
+	for _, c := range []struct {
+		name string
+		q    Query
+		want []string // 前几处的 行:列
+		n    int
+	}{
+		{"RE2 全词", Query{Text: `in`, Regexp: true, WholeWord: true}, []string{"31:3", "32:1"}, limit},
+		{"RE2 空匹配", Query{Text: `y*`, Regexp: true}, []string{"31:6"}, 1},
+		{"regexp2 全词", Query{Text: `(?=i)in`, Regexp: true, WholeWord: true}, []string{"31:3", "32:1"}, limit},
+		{"regexp2 空匹配", Query{Text: `(?!z)y*`, Regexp: true}, []string{"31:6"}, 1},
+	} {
+		m, err := Compile(c.q)
+		if err != nil {
+			t.Fatalf("%s：%v", c.name, err)
+		}
+		ms, err := m.file(data, limit)
+		if err != nil {
+			t.Fatalf("%s：%v", c.name, err)
+		}
+		var got []string
+		for _, x := range ms {
+			got = append(got, fmt.Sprintf("%d:%d", x.Line+1, x.Col+1))
+		}
+		if len(got) != c.n || !slices.Equal(got[:min(len(got), len(c.want))], c.want) {
+			t.Errorf("%s：%d 处 %v，要 %d 处、开头 %v", c.name, len(got), got, c.n, c.want)
+		}
+	}
+	// 被拒得多、后面没有更多真的匹配：照样一处不多
+	m, _ := Compile(Query{Text: `in`, Regexp: true, WholeWord: true})
+	if ms, _ := m.file([]byte(strings.Repeat("inner ", 5*limit)+"in"), limit); len(ms) != 1 || ms[0].Col != 5*limit*6 {
+		t.Errorf("最后一处：%+v", ms)
+	}
+}

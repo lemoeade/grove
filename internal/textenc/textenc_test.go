@@ -62,6 +62,12 @@ func TestDecode(t *testing.T) {
 		{"UTF-8 BOM", append([]byte{0xEF, 0xBB, 0xBF}, "a\n"...), "a\n", UTF8BOM, true},
 		{"UTF-16 LE", []byte{0xFF, 0xFE, 'h', 0, 'i', 0}, "hi", UTF16LE, true},
 		{"UTF-16 BE", []byte{0xFE, 0xFF, 0, 'h', 0, 'i'}, "hi", UTF16BE, true},
+		{"UTF-16 LE 代理对", []byte{0xFF, 0xFE, 0x3D, 0xD8, 0x00, 0xDE}, "😀", UTF16LE, true},
+		// M49：不完整的 UTF-16（多一个字节、单独的代理项）只读，存回去会丢字节
+		{"UTF-16 LE 多一个字节", []byte{0xFF, 0xFE, 'h', 0, 'i'}, "h\uFFFD", UTF16LE, false},
+		{"UTF-16 BE 单独的高代理项", []byte{0xFE, 0xFF, 0, 'h', 0xD8, 0x3D, 0, 'i'}, "h\uFFFDi", UTF16BE, false},
+		{"UTF-16 LE 单独的低代理项", []byte{0xFF, 0xFE, 0x00, 0xDE, 'i', 0}, "\uFFFDi", UTF16LE, false},
+		{"FF FE 开头的二进制", []byte{0xFF, 0xFE, 1, 0, 0x00, 0xDE, 2}, "", Binary, false},
 		{"GB18030", gb(t, "你好，世界\n"), "你好，世界\n", GB18030, true},
 		{"GB18030 单独的 0x80", lone, "中文€\n", GB18030, false},
 		{"Big5", encodeWith(t, traditionalchinese.Big5, zhtText+"\n"), zhtText + "\n", Big5, true}, // 老编码都能编辑

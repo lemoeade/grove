@@ -66,6 +66,8 @@ func TestExpand(t *testing.T) {
 		{"${1:a$1b} $1", "ab ab"},
 		{"${1:x$2} ${2:y$1}", "xy yx"},
 		{"${1:${1:z}}", ""},
+		// L32：只写在第二处 $1 默认值里的 ${2:b} 也算 $2 的默认值，后面光着的 $2 跟着它
+		{"${1:a} ${1:${2:b}} $2", "a b b"},
 	} {
 		if e := Expand(c.body, "", "\t"); e.Text != c.text {
 			t.Errorf("%q 展开成 %q，应是 %q", c.body, e.Text, c.text)

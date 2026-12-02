@@ -72,7 +72,7 @@ There is no background tokenizing pass: the per-frame budget is enough, and `int
 
 `docs/encoding.go`. Encodings are detected on read (`Decode`):
 
-- UTF-8 / UTF-16 with a BOM have the BOM stripped; UTF-16 without a BOM is detected from NULs at odd or even positions (`sniffUTF16`).
+- UTF-8 / UTF-16 with a BOM have the BOM stripped; UTF-16 without a BOM is detected from NULs at odd or even positions (`sniffUTF16`). UTF-16 with a BOM that isn't complete (an odd byte count or an unpaired surrogate, which the decoder silently turns into U+FFFD) is marked `Broken` and read-only, or, when it decodes to control characters, falls through to the binary check (`validUTF16`).
 - Anything containing NULs is binary; valid UTF-8 is taken as is.
 - Otherwise one of GB18030, Big5, Shift-JIS and EUC-KR is picked (`pickCJK`, thresholds tuned against the samples in `encoding_test.go`); if none fits, the encoding is unknown and the file is treated as read-only UTF-8.
 
@@ -432,6 +432,7 @@ When it's taller than the editor, it scrolls proportionally (when the editor rea
 - Multi-line literal terms are converted to regular expressions, with line breaks written as `\r?\n`. `Match.Len` extends only to the end of the line, `Match.Span` is the length of the whole match, and `CR` / `BufLen` convert byte positions in CRLF files to buffer positions.
 - Many matches on one long line (minified code, one-line JSON) stay linear: counting lines resumes where the previous match left off, and the end of the line for each match's preview comes from a one-entry cache (`lineEnds`) shared by the matches on that line, both when searching and when `Plan` checks the matches before replacing.
 - Regular expressions use Go's RE2 first; if that fails to compile and the pattern uses backreferences or lookaround, `regexp2` takes over (`advanced.go`), with a 2-second limit per match (`advTimeout`). Files that time out are treated as skipped and flagged in the results (`Result.TimedOut`).
+- A regular expression takes at most twice the limit of matches from a file at once (`.` has two million in 2 MB). When too many of those are rejected (inside a word with Whole Word on, or empty matches), the file is scanned again one match at a time (`ReplaceAllFunc` for RE2, `FindNextMatch` for `regexp2`) until enough are accepted, so later matches aren't silently missed.
 
 App side (`app/search.go`): searching starts 150 ms after typing stops, and a new search cancels the previous one; results are grouped by file. After a batch of searching completes, `debug.FreeOSMemory()` is called once to return the memory of the candidate list and the file contents read to the system.
 

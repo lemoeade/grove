@@ -18,6 +18,15 @@ func TestReplace(t *testing.T) {
 		{"~~~md\n:fire:\n~~~~\n:fire:", "~~~md\n:fire:\n~~~~\n🔥"},
 		{"https://example.com:8080/x", "https://example.com:8080/x"},
 		{"(:smile:)", "(😄)"},
+		// L31：缩进代码块、引用块里的围栏也是代码
+		{"    :tada:\n", "    :tada:\n"},
+		{"a\n\n\t:tada:\n\n    :fire:\nb :fire:", "a\n\n\t:tada:\n\n    :fire:\nb 🔥"},
+		{"> ```\n> :tada:\n> ```\n> :tada:", "> ```\n> :tada:\n> ```\n> 🎉"},
+		{">> ~~~\n>> :tada:\n>> ~~~\n", ">> ~~~\n>> :tada:\n>> ~~~\n"},
+		// 段落后面缩进的行接着段落，列表项里缩进 4 格的是列表项的段落：都换
+		{"text\n    :tada:", "text\n    🎉"},
+		{"- item\n\n    :tada:\n\nout\n\n    :fire:", "- item\n\n    🎉\n\nout\n\n    :fire:"},
+		{"1. item\n    :tada:", "1. item\n    🎉"},
 	} {
 		if got := Replace(c.in); got != c.want {
 			t.Errorf("Replace(%q) = %q，要 %q", c.in, got, c.want)

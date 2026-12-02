@@ -1353,11 +1353,21 @@ func SumOf(data []byte) Sum {
 
 // bufIs 是缓冲区 b 的文字是不是 s。nil 和空的算一样：新增文件的旧一边、删掉的文件的新一边 git 给 nil，
 // 模型里是空缓冲区，不然这种 diff 每次刷新都重建（全文显示时还被拉回最后一处改动）。
+// 缓冲区里的换行一律是 \n（每行原来的换行另记着），s 是带着 \r\n / \r 的原文：按每行自己的换行写出来再比，
+// 不然 CRLF 的文件永远“变了”，每次刷新都换模型，选中的行、展开状态都丢（M48）。
 func bufIs(b *text.Buffer, s string) bool {
 	if b == nil {
 		return s == ""
 	}
-	return b.Len() == len(s) && b.String() == s
+	if b.Len() > len(s) { // 写出来只会更长（\n 换成 \r\n）
+		return false
+	}
+	var sb strings.Builder
+	sb.Grow(len(s))
+	if _, err := b.WriteTo(&sb); err != nil {
+		return false
+	}
+	return sb.String() == s
 }
 
 // Stat 是磁盘上文件现在的修改时间和大小。可以在后台调用。

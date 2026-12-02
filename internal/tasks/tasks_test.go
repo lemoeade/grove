@@ -58,7 +58,14 @@ func TestScanPackageJSON(t *testing.T) {
 		}
 	}
 
+	// L34：- 开头的名字会被包管理器当成自己的选项（npm run -h、--registry=…），不列
 	dir := t.TempDir()
+	write(t, dir, map[string]string{"package.json": `{"scripts":{"-h":"x","--registry=https://example.invalid":"y","ok":"z"}}`})
+	if ts, err := Scan(dir); err != nil || !slices.Equal(cmds(ts), []string{"npm run ok"}) {
+		t.Fatalf("- 开头的脚本：%q %v", cmds(ts), err)
+	}
+
+	dir = t.TempDir()
 	write(t, dir, map[string]string{"package.json": `{"scripts": [1]}`, "go.mod": "module x\n"})
 	ts, err := Scan(dir)
 	if err == nil || len(ts) != 3 {

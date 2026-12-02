@@ -283,4 +283,21 @@ func TestDiffDecodes(t *testing.T) {
 	if d.DiffModel == nil || d.DiffModel.Old.String() != "a\nb\n" || d.DiffModel.New.String() != "a\nb\nc\n" {
 		t.Errorf("带 BOM 的 diff：%+v", d.DiffModel)
 	}
+
+	// M48：CRLF 的文件缓冲区里是 \n，解出来的字还带 \r：再读一遍也要认出没变，不换模型（选中的行不丢）
+	d = NewDiff(t.TempDir(), git.Change{Kind: git.Unstaged, Code: 'M', Path: "c.txt"})
+	crlf := git.DiffContent{OldName: "c.txt", NewName: "c.txt", Old: []byte("a\r\nb\r\n"), New: []byte("a\r\nc\r\n")}
+	d.ApplyDiff(d.Start(), crlf, nil, false)
+	if d.DiffModel == nil {
+		t.Fatalf("没有 diff：%q", d.Info)
+	}
+	same = d.DiffModel
+	d.ApplyDiff(d.Start(), crlf, nil, false)
+	if d.DiffModel != same {
+		t.Error("CRLF 的文件内容没变再读一遍换了模型")
+	}
+	d.ApplyDiff(d.Start(), git.DiffContent{OldName: "c.txt", NewName: "c.txt", Old: crlf.Old, New: []byte("a\r\nd\r\n")}, nil, false)
+	if d.DiffModel == same || !strings.Contains(d.DiffModel.New.String(), "d") {
+		t.Error("CRLF 的文件内容变了要换模型")
+	}
 }
