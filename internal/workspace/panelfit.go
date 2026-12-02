@@ -44,7 +44,7 @@ type panelSpan struct {
 	lo, hi float32
 }
 
-// fitSpans 让 spans 加起来不超过 room：超了的话每个按它比 lo 大出的那部分等比例收（都收到 lo 了就不再收），
+// fitSpans 让 spans 加起来不超过 room：超了的话每个按它比 lo 大出的那部分等比例收，都收到 lo 了还超就整个按比例收，
 // 返回每个拖条现在最多能拖到多大（room 减去别的面板，不超过 hi、不小于 lo）。
 func fitSpans(room float32, spans []panelSpan) []float32 {
 	var sum, slack float32
@@ -60,6 +60,17 @@ func fitSpans(room float32, spans []panelSpan) []float32 {
 			*s.v -= (*s.v - s.lo) * k
 			sum += *s.v
 		}
+	}
+	// 都收到 lo 了还放不下（窗口最小、界面放大到 250% 以上时侧栏 + 右栏的最小值就比一排宽）：再按比例收到 lo 以下，
+	// 不然编辑区被挤没、右栏伸出窗口外。这时拖条不能再往大拖（上限就是现在的大小）。
+	if sum > room && sum > 0 {
+		k := max(room, 0) / sum
+		his := make([]float32, len(spans))
+		for i, s := range spans {
+			*s.v *= k
+			his[i] = *s.v
+		}
+		return his
 	}
 	his := make([]float32, len(spans))
 	for i, s := range spans {

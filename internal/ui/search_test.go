@@ -279,6 +279,7 @@ func TestSearchMultiLine(t *testing.T) {
 	tt.Frame()
 	mustText(t, tt, "把 2 处换成 “x⏎y”？")
 	mustClick(t, tt, "全部替换")
+	wait("全部替换写完", uitest.Replaced(a))
 	if got := mustRead(t, filepath.Join(repo.Root, "a.txt")); got != "x\ny\n" {
 		t.Errorf("a.txt：%q", got)
 	}

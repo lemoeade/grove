@@ -7,7 +7,7 @@ import (
 )
 
 // 这个文件让面板（侧栏、底栏、放在右边的终端、右栏）放得进窗口：每帧按窗口大小算出能给面板的地方，
-// 交给 workspace.Panels.Fit 收开着的面板，中间的编辑区至少留 mainMinW × mainMinH；拖条最多拖到窗口还放得下的地方。
+// 交给 workspace.Panels.Fit 收开着的面板，中间的编辑区至少留 mainMinW × mainMinH（窗口太小时留一半）；拖条最多拖到窗口还放得下的地方。
 
 const (
 	mainMinW = 320 // 面板占满时中间的编辑区最少留这么宽
@@ -21,5 +21,8 @@ func fitPanels(win ui.Rect, lay *workspace.Panels, termRight bool) workspace.Pan
 	if win.W <= 0 || win.H <= 0 {
 		return workspace.PanelRoom{Side: workspace.SidebarMaxW, Bottom: workspace.BottomMaxH, Term: workspace.TermMaxW, Right: workspace.RightMaxW}
 	}
-	return lay.Fit(win.W-mainMinW-4*cardGap, win.H-barHeight-statusHeight-3*cardGap-mainMinH, termRight)
+	// 编辑区最少留 mainMinW × mainMinH，但不超过能给的一半：窗口最小、界面放大到 250% 以上时只剩三百来点宽，
+	// 全给编辑区面板就没了，各给一半两边都还看得见（面板收到最小值以下，见 workspace.fitSpans）
+	w, h := win.W-4*cardGap, win.H-barHeight-statusHeight-3*cardGap
+	return lay.Fit(w-min(mainMinW, w/2), h-min(mainMinH, h/2), termRight)
 }

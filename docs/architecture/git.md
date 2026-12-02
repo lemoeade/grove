@@ -184,7 +184,13 @@ A repository's status is `git status --porcelain=v2 -z --branch` plus `git.Extra
 
 - The operation in progress (`Ongoing`) and its progress (`Progress`)
 - HEAD, and `HeadRoot` (HEAD has no parent)
-- Unpushed commits (`rev-list -n 200`, `MaxUnpushed`)
+- Unpushed commits (`git.UnpushedN`: `rev-list --date-order -n 201 HEAD --not --remotes`, kept to the newest `MaxUnpushed` 200;
+  `UnpushedCut` says there were more). The history of the current branch uses the same order, and since a pushed commit's
+  ancestors are all pushed, the unpushed commits among its first k rows are the first few of that list: when the loaded
+  history is longer than 200 rows, `LoadHistory` lists as many as it has read (`History.unpushed`), and `HistMod.Unpushed`
+  / `Pushed` answer from both, so the "Unpushed" marker and "Open on the web" are right for every loaded row. HEAD is always
+  the first listed, so `HeadPushed` is exact; the interactive rebase range (a straight line from HEAD, at most 100
+  commits) is too.
 - Stashes (at most 50, `MaxStashes`)
 - The list of remotes and the remotes' web URLs
 - `GitDir` / `CommonDir` / `Linked` (whether it is a linked worktree)

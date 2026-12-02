@@ -73,7 +73,6 @@ type wsView struct {
 	palShown         bool
 	palPtrX, palPtrY float32
 	palPtrIn         bool
-	searchHover      int                       // 这一帧指针所在的搜索结果行，用来区分点击和键盘移动
 	repos            map[*app.Repo]*repoView   // 按仓库的（prune 去掉没了的）
 	groups           map[*app.Group]*groupView // 按编辑器组的（prune 去掉没了的）
 	renameLife       inputLife                 // 终端标签改名的输入框

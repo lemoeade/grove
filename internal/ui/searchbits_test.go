@@ -84,6 +84,8 @@ func TestReplaceRow(t *testing.T) {
 	// 指针在一处上：替换这一处 / 排除
 	hoverOn(t, tt, "结果 demo/a.txt:1:1")
 	mustClickRow(t, tt, "替换这一处")
+	wait("替换这一处写完", uitest.Replaced(a))
+	tt.Frame()
 	if got := mustRead(t, filepath.Join(repo.Root, "a.txt")); got != "bar one\nfoo two\nfoo three\n" {
 		t.Fatalf("替换这一处：%q", got)
 	}
@@ -121,6 +123,7 @@ func TestReplaceRow(t *testing.T) {
 	tt.Key(0, wui.KeyEnter) // 替换框里回车也是全部替换（问）
 	tt.Frame()
 	mustClickRow(t, tt, "全部替换")
+	wait("全部替换写完", uitest.Replaced(a))
 	if got := mustRead(t, filepath.Join(repo.Root, "docs", "b.md")); got != "# bar b\n" {
 		t.Fatalf("全部替换：%q", got)
 	}

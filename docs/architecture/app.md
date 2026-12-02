@@ -258,7 +258,10 @@ a request whose target went away.
 There is one request at a time: the keyboard can only be in one place, so a later request replaces an earlier one, and a
 request for something not drawn this frame can't linger and grab the keyboard later while something else was asked for. A
 request for the editor waits while the tab is still loading, and is dropped if the tab can't be opened. `switchTo` clears
-the request.
+the request. A request nobody takes expires: at the end of a frame (`EndFrame` → `expireFocus`) one older than `focusTTL`
+(5 s) is dropped, so a widget that is drawn minutes later (the bottom panel reopened, the sidebar switched back to Files)
+doesn't grab the keyboard. It isn't dropped after a single frame because targets often appear a few frames late (a file
+still loading, a terminal still starting, a sidebar page just switched).
 
 ### Bindings and list requests
 

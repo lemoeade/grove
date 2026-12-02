@@ -128,6 +128,11 @@ func (d *Driver) WaitReady(doc *docs.Doc) {
 	d.ok("读好 "+doc.Title, func() bool { return Ready(doc) })
 }
 
+// Replaced 是搜索页的替换写完了：没开着的文件在后台写盘（app.SearchMod.ReplaceMatches），写完才有结果和提示。
+func Replaced(a *app.App) func() bool {
+	return func() bool { return len(a.Ops().WritesRunning()) == 0 }
+}
+
 // SetSettings 改设置，和在设置窗口里改一样走 SettingsChanged。
 func (d *Driver) SetSettings(fn func(s *workspace.Settings)) { SetSettings(d.A, fn) }
 

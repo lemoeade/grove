@@ -90,4 +90,26 @@ func TestPanelsFitWindow(t *testing.T) {
 	if right.X+right.W+lay.RightW > 1000+1 {
 		t.Errorf("终端在右边：右栏伸出窗口：拖条在 %.0f，右栏 %.0f", right.X, lay.RightW)
 	}
+
+	// 窗口最小、界面放大到 200% / 300%：面板的最小值加起来比一排宽，收到最小值以下，编辑区还留着、右栏不伸出窗口
+	for _, z := range []int{200, 300} {
+		tt.SetSize(960, 600)
+		a.Prefs().SetZoom(z)
+		lay.SidebarW, lay.RightW, lay.TermW = 800, 900, 1200
+		tt.Frame()
+		tt.Frame()
+		k := float32(z) / 100 // Find 给的是窗口里的点（缩放后），面板大小是缩放前的
+		sideR, term, right = find("调整侧栏宽度"), find("调整终端宽度"), find("调整右栏宽度")
+		row := float32(960)/k - 4*cardGap
+		if main := (term.X - (sideR.X + sideR.W)) / k; main < min(mainMinW, row/2)-1 {
+			t.Errorf("%d%%：编辑区只剩 %.0f pt（侧栏 %.0f 终端 %.0f 右栏 %.0f）", z, main, lay.SidebarW, lay.TermW, lay.RightW)
+		}
+		if end := right.X + right.W + lay.RightW*k; end > 960+k {
+			t.Errorf("%d%%：右栏伸出窗口：到 %.0f（窗口 960）", z, end)
+		}
+		if lay.SidebarW <= 0 || lay.TermW <= 0 || lay.RightW <= 0 {
+			t.Errorf("%d%%：面板收没了：侧栏 %.0f 终端 %.0f 右栏 %.0f", z, lay.SidebarW, lay.TermW, lay.RightW)
+		}
+	}
+	a.Prefs().SetZoom(100)
 }

@@ -41,6 +41,128 @@ What changed in each version, newest first.
   variables × elements; an element can declare up to 4,096 custom properties.
 - Markdown preview: large SVG images count toward the 48 MB image cache by their size instead of a fixed 64 KB, so a
   page full of big SVGs can't grow the cache without limit.
+- Replace All writes files that aren't open in the background, so replacing across thousands of files no longer freezes
+  the window. Replace and Undo Last Replace are unavailable until it finishes, and quitting or switching workspace waits
+  for it.
+- Clicking text where a scrolled-away fold's "⋯" used to be no longer unfolds that fold; it places the caret.
+- Moving the pointer into the line numbers right after jumping to the end of a large file no longer freezes the editor.
+- After pressing the first key of a chord (⌘K), clicking, typing with an input method, or leaving the editor cancels the
+  chord, so the next key does its own command.
+- Moving the caret and repainting in a long, uniformly indented block (a large JSON file, a long function) no longer
+  slows down as the file grows.
+- A drag selection keeps following the pointer when it passes over the find bar or the minimap.
+- Fixed a crash when pressing ↓, ↑ or Return right after Esc or accepting a completion.
+- Typing in a large file while editing a diff in place no longer reparses the outline on every key.
+- The Signature Help card stays inside the editor even with long parameter documentation.
+- A damaged UTF-16 file (odd length or unpaired surrogate) opens read-only instead of losing bytes when saved; a binary
+  file that starts with a UTF-16 byte-order mark opens as binary.
+- Diffs of files with CRLF line endings no longer reset on every refresh: selected lines, scroll position and expanded
+  state are kept.
+- Creating a file or folder inside an ignored folder (such as node_modules) no longer hides the rest of that folder's
+  contents in the file tree.
+- Regular-expression search with Whole Word (or an expression that can match empty text) no longer misses matches
+  further down large files.
+- Quick Open and the file tree filter find file names with accents stored in decomposed form (common on macOS), and the
+  reverse.
+- The search editor highlights matches on the first line of files with a UTF-8 BOM in the right place.
+- Moving through search results with the arrow keys no longer collapses a file whose row is under the pointer.
+- Word completion no longer lags while typing in very large files.
+- Files whose name starts with `..` (like `...md`) opened with Open File… or from a terminal now open as repository
+  files, in the same tab as from the file tree.
+- "Add to .gitignore" skips files whose name contains a line break, so it can't add unintended ignore rules.
+- Hovering a folder in a large repository no longer re-counts its files on every frame.
+- Closed tabs no longer keep their file contents in memory through the change-marker cache.
+- A focus request nothing takes now expires after 5 seconds, so a panel shown much later (the bottom panel reopened, the
+  sidebar switched back to Files) no longer grabs the keyboard.
+- Shortcuts shown in context menus (F2 Rename, ⌘⌫ Move to Trash, ⌥↩ Open to the Side, ⌫ Dismiss in search results…) now
+  work while the menu is open.
+- The tab menu shows ⌥⌘W on Close Saved only for tabs in the group that has the keyboard, since that is the group the
+  shortcut acts on.
+- Unstaging a renamed file in the Staged group now unstages the whole rename, instead of leaving the deletion of the old
+  name staged.
+- Mark as Resolved on a conflicted file that isn't open no longer freezes the window on a large file.
+- Undo Last Commit no longer undoes a commit made by a Pull, merge or cherry-pick queued before it. If HEAD moved in the
+  meantime, it stops and says so.
+- Staging, committing or fetching no longer collapses the history back to the first 200 commits or clears a selection
+  further down.
+- The history marks every loaded commit of the current branch that isn't pushed. Before, only the newest 200 unpushed
+  commits were known, so older ones had no marker and offered Open on the web for a page that doesn't exist.
+- `path:/` in the history search now means the whole repository instead of failing to read the history.
+- With "Agent commits only" in All Repositories, "Load 200 More" is offered when the commits read so far have no agent
+  commits.
+- The blame column is faded while blame is being recomputed after a save, commit or branch switch, instead of showing
+  the old blame as if it were current.
+- The Diff of a renamed submodule shows its recorded commit instead of "(none)".
+- A changed submodule in the Git panel no longer offers Open in Editor, which opened a tab showing a read error.
+- The Git panel no longer slows down while scrolling or redrawing in workspaces with many worktrees and terminals.
+- An expanded worktree in the Git panel now updates its commit count, files and +/− when new commits land in it, so file
+  rows no longer open the old diff.
+- Typing a folder in New Worktree… no longer freezes the window when the path points to a slow or unresponsive network
+  volume, and opening the new worktree in the workspace no longer blocks the window while Git resolves it.
+- Renaming or moving a file or folder keeps local history Compare tabs and side-by-side Markdown previews working, and
+  renaming a folder no longer freezes the window while local history is moved.
+- Saving no longer stalls while local history is being cleaned up, and local history now stays within its 200 MB limit
+  while Grove stays open for days, not only after a restart.
+- Local history entries removed by cleanup disappear from the panel. Clicking one that is still listed says it's gone
+  instead of opening a broken Compare tab.
+- A language server that prints a log line mentioning Content-Length before its first message is no longer killed and
+  eventually disabled.
+- A language server that closes its connection but keeps running is now restarted, instead of showing as running while
+  every request fails.
+- Settings → Language Servers no longer keeps a line for clangd or a custom server of a repository that was removed from
+  the workspace.
+- Problems from a language server that runs one process per folder (clangd, custom servers) are now cleared when that
+  server stops or its folder is removed, also when a worktree folder sits inside another repository in the workspace.
+- Removing a repository no longer leaves some of its language-server problems behind in the Problems panel as files
+  outside the workspace.
+- Problems from check commands for files that were deleted or renamed now disappear from the Problems panel.
+- Typing no longer stutters in workspaces with thousands of problems when a language server re-reports unchanged
+  diagnostics.
+- Accepting a completion after the file changed elsewhere no longer drops the server's extra edits (such as an added
+  import) or its snippet placeholders: the stale list is closed instead.
+- After renaming a file to another language, hover shows the new language server's information instead of the old one's.
+- Hovering is no longer slow while the workspace symbol index is being built in a large workspace, and switching
+  workspace or closing a window stops building the index for the old workspace.
+- Find References from a dotfile such as .zshrc searches the whole workspace instead of only files with the same name.
+- A custom language server can be renamed even when the language server settings are full.
+- When a formatter or linter fails, the message shows its real error instead of claiming a command your shell profile
+  mentions is missing.
+- Closing a window or switching workspaces with many terminals no longer freezes briefly.
+- Closing or exiting a terminal stops Grove from checking the process list every 2 seconds for the rest of the session.
+- A terminal whose shell has exited no longer shows "waiting for you" on its tab and worktree row.
+- Running a task again no longer types the command into its terminal after you've `cd`'d elsewhere; a new terminal opens
+  at the repository root.
+- With "Keep terminals running after the window closes" newly turned on, the previous output saved from a terminal now
+  appears in the new session instead of being lost.
+- Two windows opening terminals at the same moment no longer swap each other's shells, so running-command prompts and
+  restored folders stay correct.
+- Terminals left open after the terminal background process stopped no longer keep a connection and a background task
+  each.
+- package.json scripts whose names start with "-" are no longer listed as tasks, since the package manager would read
+  them as options.
+- Markdown preview: a `<style>` block with many complex `:not()` selectors can no longer freeze the preview.
+- Markdown preview: emoji shortcodes inside indented code blocks and inside code fences within blockquotes are shown as
+  written.
+- Saving settings.json with a value Grove can't use now names that key in the toast, instead of saying nothing changed.
+- If Grove's state file can't be read (wrong permissions, disk error), it is kept aside as `state.json.broken-…` instead
+  of being overwritten with default settings.
+- Reordering repositories saves the .code-workspace file safely even if power is lost during the write.
+- Quitting or switching workspaces while git commands are being interrupted is no longer silently cancelled by an error
+  alert that was already open.
+- Markdown preview: scrolling a long document no longer slows down as the document grows.
+- The sidebar Outline page no longer reparses the file on every keystroke; it follows the same delayed update as the
+  sticky outline.
+- Markdown preview: inline code that looks like a file path is checked on disk in the background, not while drawing.
+- Snippets are read from the snippets folder in the background; the Command Palette's snippet list updates when they
+  arrive.
+- A terminal docked on the right at its narrowest width keeps its close and maximize buttons: below 360 pt the header
+  folds find, split and restart into one "Terminal actions" menu.
+- Closing a tab while the bottom panel is maximized no longer leaves the panel showing it.
+- The breadcrumb folder menu stays fast in very large trees; folders past its size limit open in the file tree.
+- The status bar no longer decodes an image that isn't shown just to show its zoom.
+- A narrow window with a zoomed UI no longer redraws the title bar continuously while idle.
+- At high zoom in a small window, panels shrink below their minimum widths so the editor area keeps room and the right
+  bar stays inside the window.
 
 ## v0.5.0 — 2026-12-01
 

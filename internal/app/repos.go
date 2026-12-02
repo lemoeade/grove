@@ -25,7 +25,8 @@ import (
 
 // AddRepoDir 把一个目录加进列表：目录在哪个 Git 仓库里就加哪个仓库的根
 // （只读的 rev-parse），不在仓库里就把它当普通文件夹加进来；已经在列表里的就只是选中它。
-// rev-parse 在主线程上跑：只给刚在本机建好的目录（克隆完、新建工作树）用，用户挑的目录走 AddRepoDirs。
+// rev-parse 在主线程上跑：只给刚在本机建好的目录（克隆完的）和已经认过一遍的仓库根（打开参数，见 askAdd）用，
+// 用户挑的目录走 AddRepoDirs。
 func (rm ReposMod) AddRepoDir(dir string) error {
 	return rm.addRepoRoot(resolveRepoDir(dir))
 }
