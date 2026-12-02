@@ -1,6 +1,7 @@
 package app
 
 import (
+	"iter"
 	"path"
 	"path/filepath"
 	"slices"
@@ -118,7 +119,7 @@ func (lm LSPMod) wordItems(d *docs.Doc, req text.CompletionRequest) []text.Compl
 			}
 		}
 	}
-	for _, w := range nearWords(d.Buf, req.Offset, start) {
+	for w := range nearWords(d.Buf, req.Offset, start) {
 		k := text.CompletionText
 		if sk, ok := kinds[w]; ok {
 			k = completionKind(sk)
@@ -210,30 +211,44 @@ func (lm LSPMod) CompleteTick(d *docs.Doc) {
 	showCompletions(d, o.start, o.items)
 }
 
-// nearWords 是 b 里 off 前后 wordWindow 以内的词，离 off 近的在前；从 skip 开始的那个词（正在打的）不算。
-func nearWords(b *text.Buffer, off, skip int) []string {
-	n := b.Len()
-	lo, hi := max(0, off-wordWindow), min(n, off+wordWindow)
-	txt := b.Slice(lo, hi)
-	dist := map[string]int{}
-	var order []string
-	scanWords(txt, lo > 0, hi < n, func(w string, at int) {
-		if lo+at == skip {
-			return
+// nearWords 是 b 里 off 前后 wordWindow 以内的词，离 off 近的在前（每个词一次，按它离 off 最近的那处）；
+// 从 skip 开始的那个词（正在打的）不算。按需一个个给：调用方够了就停（break），不为用不上的词建表、排序
+// （以前每敲一个字都把窗口里所有不同的词按距离排一遍，几万个词时十几毫秒）。
+func nearWords(b *text.Buffer, off, skip int) iter.Seq[string] {
+	return func(yield func(string) bool) {
+		n := b.Len()
+		lo, hi := max(0, off-wordWindow), min(n, off+wordWindow)
+		txt := b.Slice(lo, hi)
+		// 每处词在 txt 里的起止（按位置排着）；词本身是 txt 的子串，不另外分配
+		type occ struct{ at, end int32 }
+		var occs []occ
+		scanWords(txt, lo > 0, hi < n, func(w string, at int) {
+			if lo+at != skip {
+				occs = append(occs, occ{int32(at), int32(at + len(w))})
+			}
+		})
+		// 从 off 往两边合并：先碰到的那处就是这个词离 off 最近的一处，一样近时前面的先
+		rel := off - lo
+		j, _ := slices.BinarySearchFunc(occs, rel, func(o occ, x int) int { return int(o.at) - x })
+		i := j - 1
+		seen := map[string]bool{}
+		for i >= 0 || j < len(occs) {
+			var o occ
+			if j >= len(occs) || i >= 0 && rel-int(occs[i].at) <= int(occs[j].at)-rel {
+				o, i = occs[i], i-1
+			} else {
+				o, j = occs[j], j+1
+			}
+			w := txt[o.at:o.end]
+			if seen[w] {
+				continue
+			}
+			seen[w] = true
+			if !yield(w) {
+				return
+			}
 		}
-		dd := lo + at - off
-		if dd < 0 {
-			dd = -dd
-		}
-		if old, ok := dist[w]; !ok {
-			dist[w] = dd
-			order = append(order, w)
-		} else if dd < old {
-			dist[w] = dd
-		}
-	})
-	slices.SortStableFunc(order, func(x, y string) int { return dist[x] - dist[y] })
-	return order
+	}
 }
 
 // docWords 是别的开着的文件 d 里的词（不重复，按出现的先后），按内容版本记着；太大的不扫。
