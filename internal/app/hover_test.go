@@ -151,15 +151,20 @@ func TestHoverBigIndex(t *testing.T) {
 	}
 	ix.byName = nil
 
-	start := time.Now()
+	// 第一次重建按名字的表（二十万个符号），不算在下面一千次里
+	if h := a.LSP().HoverAt(d, off); h == nil || h.Code != "func Deep()" {
+		t.Fatalf("Deep：%+v", h)
+	}
+	// 量进程用掉的 CPU 时间（testutil.CPUTime）：CI 的机器忙时墙上时间慢三倍多，量不出新旧之分
+	start, cpu := time.Now(), testutil.CPUTime(t)
 	for range 1000 {
 		h := a.LSP().HoverAt(d, off)
 		if h == nil || h.Code != "func Deep()" || h.Doc != "Deep 在文件最后。" || !strings.HasPrefix(h.Loc, "beta/big.go:") {
 			t.Fatalf("Deep：%+v", h)
 		}
 	}
-	if el := time.Since(start); el > testutil.Budget(300*time.Millisecond) { // 按名字查、读盘有缓存是几十毫秒，比一遍整个索引、每次读整个文件要一秒多
-		t.Errorf("悬停 1000 次用了 %v", el)
+	if el := testutil.CPUTime(t) - cpu; el > testutil.Budget(300*time.Millisecond) { // 按名字查、读盘有缓存是几十毫秒，比一遍整个索引、每次读整个文件要一秒多
+		t.Errorf("悬停 1000 次用了 %v CPU（墙上 %v）", el, time.Since(start))
 	}
 
 	// 文件改了（大小变了）：重读，给新的注释

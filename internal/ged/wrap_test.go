@@ -4,7 +4,6 @@ import (
 	"math/rand/v2"
 	"slices"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
@@ -108,9 +107,9 @@ func TestWrapTypingBigFile(t *testing.T) {
 			ch = "\n" // 隔一阵换一行：行数变
 		}
 		d.typeText(&st, ch, editTyping)
-		f := cpuTime(t)
+		f := testutil.CPUTime(t)
 		tt.Frame()
-		frames += cpuTime(t) - f
+		frames += testutil.CPUTime(t) - f
 	}
 	// -race 下这段循环慢二十来倍，比 Budget 放宽的三倍多得多，量不出新旧之分：只量不带 -race 的，后面查 tops 的照样跑
 	// 这样四五百毫秒（连 GC），每帧只重算一遍 tops 就两秒半往上，以前每帧算好几遍
@@ -126,13 +125,4 @@ func TestWrapTypingBigFile(t *testing.T) {
 	if !slices.Equal(got, d.wrap.etops.n) {
 		t.Errorf("一行行改的 etops 和整个重算的不一样")
 	}
-}
-
-// cpuTime 是这个进程到现在用掉的 CPU 时间（用户态加内核态，各线程合计）。
-func cpuTime(t *testing.T) time.Duration {
-	var ru syscall.Rusage
-	if err := syscall.Getrusage(syscall.RUSAGE_SELF, &ru); err != nil {
-		t.Fatal(err)
-	}
-	return time.Duration(ru.Utime.Nano() + ru.Stime.Nano())
 }
