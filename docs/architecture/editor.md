@@ -224,7 +224,7 @@ When a language server is on for the file's language (off by default; Go and Typ
 
 #### Find references
 
-`app/references.go`. `editor.findReferences` (⇧F12; not in the editor's keymap, so it falls through to the window's command) and the editor context menu call `FindReferences`. With a ready language server it is asked first and the references are listed in the Command Palette, with "N references · gopls" under the input ([lsp.md](lsp.md#find-references)); otherwise, or when it returns nothing, the name under the caret becomes a whole-word, case-sensitive `search.Query`, "files to include" is the extensions of the same language family (`referenceGlobs`; files without an extension aren't restricted), `Search.Scope` is cleared to search the whole workspace, and the results are simply the sidebar search.
+`app/references.go`. `editor.findReferences` (⇧F12; not in the editor's keymap, so it falls through to the window's command) and the editor context menu call `FindReferences`. With a ready language server it is asked first and the references are listed in the Command Palette, with "N references · gopls" under the input ([lsp.md](lsp.md#find-references)); otherwise, or when it returns nothing, the name under the caret becomes a whole-word, case-sensitive `search.Query`, "files to include" is the extensions of the same language family (`referenceGlobs`; files without an extension, dotfiles like `.zshrc` included, aren't restricted), `Search.Scope` is cleared to search the whole workspace, and the results are simply the sidebar search.
 
 #### Rename Symbol and Code Actions
 

@@ -23,8 +23,10 @@ var familyExts = map[string][]string{
 }
 
 // referenceGlobs 是查找引用时搜索的"包含"：和 name 同一种语言的扩展名，逗号隔开；没有扩展名为 ""（不限）。
+// 点文件（.zshrc、.env）也算没有扩展名：path.Ext 把整个名字当扩展名，那样只搜得到同名的文件。
 func referenceGlobs(name string) string {
-	if path.Ext(filepath.ToSlash(name)) == "" {
+	base := path.Base(filepath.ToSlash(name))
+	if ext := path.Ext(base); ext == "" || ext == base {
 		return ""
 	}
 	fam := langFamily(name)
