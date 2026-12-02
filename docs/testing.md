@@ -88,7 +88,10 @@ packages are unit tested with temporary directories and temporary repos, and run
 
 `internal/ui` uses `ui.NewTester` to drive the whole window in memory without opening a real window. The App + Tester
 setup, the waiting helpers and the state accessors come from the driver `internal/uitest` (`newUI` / `newDriver` wrap
-`uitest.Start`); the queue comes from `internal/testutil`.
+`uitest.Start`); the queue comes from `internal/testutil`. `Start` replaces every system seam on `a.W.Host`: the
+browser, Finder and Quick Look do nothing, the open / save panels answer as if cancelled and Move to Trash fails, so a
+test can't reach the real Trash or system panels by accident; a test that needs one installs a recording fake
+(`uitest.OnTrash`, `OnOpenDialog`, …).
 
 - Read and change state through `uitest` rather than through fields: document text, caret and selection
   (`uitest.Text` / `Select` / `Cursor` / `Selected`), readiness (`AllLoaded` / `Idle` / `Ready`), settings

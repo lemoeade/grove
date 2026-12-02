@@ -16,6 +16,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -39,6 +40,20 @@ type Program struct {
 	Fset    *token.FileSet
 	Pkgs    map[string]*Package // 按 import path（短名，如 "internal/app"）
 	Imports map[string][]string // 每个本 module 包（短名）直接 import 的包（全路径），不含测试
+	missing []string            // 正在量的指标点了名却找不到的对象（"包.名字"），Measure 收进 lost
+	lost    map[string][]string // 指标名 → 它要量却找不到的对象，见 Lost
+}
+
+// Lost 是上一次 Measure 里每个指标点了名、在源码里却找不到的类型和函数（"internal/app.Workspace"）：多半是改了名、
+// 挪了地方而 metrics.go 里的名字没跟上。这时那个指标量出来是 0，看着像降了，-update 一收紧就永远失效，
+// 所以 TestRatchet 对基线不是 0 的报错。
+func (p *Program) Lost() map[string][]string { return p.lost }
+
+// noteMissing 记下找不到的 pkg.name。
+func (p *Program) noteMissing(pkg, name string) {
+	if s := pkg + "." + name; !slices.Contains(p.missing, s) {
+		p.missing = append(p.missing, s)
+	}
 }
 
 type listed struct {

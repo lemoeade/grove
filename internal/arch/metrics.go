@@ -87,9 +87,15 @@ const (
 // Measure 量全部指标。
 func Measure(p *Program) map[string]int {
 	m := map[string]int{}
+	p.lost = map[string][]string{}
 	for _, x := range Metrics {
+		p.missing = nil
 		m[x.Name] = x.Of(p)
+		if len(p.missing) > 0 {
+			p.lost[x.Name] = p.missing
+		}
 	}
+	p.missing = nil
 	return m
 }
 
@@ -107,13 +113,24 @@ func eachFile(p *Program, pkgs []string, fn func(pk *Package, f *ast.File)) {
 	}
 }
 
+// named 是 pkg 里叫 name 的类型；找不到（包、类型改了名）时记下（见 Program.Lost），返回 nil。
 func named(p *Program, pkg, name string) *types.Named {
-	obj := p.Pkgs[pkg].Types.Scope().Lookup(name)
-	if obj == nil {
+	var obj types.Object
+	if pk := p.Pkgs[pkg]; pk != nil && pk.Types != nil {
+		obj = pk.Types.Scope().Lookup(name)
+	}
+	n, _ := types.Unalias(typeOf(obj)).(*types.Named) // 别名（app.Repo = repo.Repo）量它指向的类型
+	if n == nil {
+		p.noteMissing(pkg, name)
+	}
+	return n
+}
+
+func typeOf(o types.Object) types.Type {
+	if o == nil {
 		return nil
 	}
-	n, _ := types.Unalias(obj.Type()).(*types.Named) // 别名（app.Repo = repo.Repo）量它指向的类型
-	return n
+	return o.Type()
 }
 
 func fieldsOf(pkg, name string) func(p *Program) int {
@@ -812,6 +829,9 @@ func funcDecl(p *Program, pkg, name string) *ast.FuncDecl {
 			}
 		}
 	})
+	if found == nil { // 同 named：记下
+		p.noteMissing(pkg, name)
+	}
 	return found
 }
 

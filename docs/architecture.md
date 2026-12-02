@@ -197,7 +197,9 @@ Other documents: [testing](testing.md), [releasing](release.md), [shortcut table
 `internal/arch` loads the module with go/types and measures its structure; `TestRatchet` fails when a metric rises above
 `internal/arch/baseline.json`, and asks for `go test ./internal/arch -run TestRatchet -update` when one drops. Fix a rise
 by changing the structure, never by hiding it from the counter. Every metric's definition is in `internal/arch/metrics.go`;
-`ARCH_DEBUG=1` lists the individual hits for most of them.
+`ARCH_DEBUG=1` lists the individual hits for most of them. A metric that names a type or function the source no longer has
+(it was renamed or moved and `metrics.go` / `modules.go` weren't updated) measures 0, so `TestRatchet` fails for it
+instead of reporting a drop that `-update` would pin; only a metric whose baseline is already 0 may lose its subject.
 
 Held at 0 (a new hit is a design error):
 

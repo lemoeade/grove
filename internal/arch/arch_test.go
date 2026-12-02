@@ -42,6 +42,12 @@ func TestRatchet(t *testing.T) {
 	for _, m := range Metrics {
 		g := got[m.Name]
 		b, ok := base[m.Name]
+		if lost := p.Lost()[m.Name]; len(lost) > 0 && (!ok || b > 0) {
+			// 量的东西改了名、挪走了：量出来的数（多半是 0）是假的，别比，更别 -update 收紧进基线让这个指标永远失效。
+			// 基线已经是 0 的（量的函数删掉了，目标达到）不管
+			t.Errorf("%s 要量的 %s 找不到了（改名、挪走了？）：改 metrics.go / modules.go 里的名字", m.Name, strings.Join(lost, "、"))
+			continue
+		}
 		switch {
 		case !ok:
 			fmt.Fprintf(&report, "  新指标 %-26s %6d  %s\n", m.Name, g, m.Doc)
