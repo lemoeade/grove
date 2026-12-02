@@ -111,6 +111,7 @@ Both formatting and linting call external commands; there are no built-in tools.
 - `shellrun.Run` keeps at most `maxOut` bytes of stdout (`MaxLintOutput` 8 MB for linters; twice the text plus 1 MB for formatters, where a cut-off result fails instead of being applied) and `MaxStderr` 1 MB of stderr, reading and dropping the rest so the command still finishes with its own exit code. Each Output panel entry keeps at most `maxLogText` 64 KB.
 - Output is parsed as `path:line:col: message` (`ParseProblems`, stdout and stderr separately, at most `MaxLintProblems` 5000 per run) and set as the document's diagnostics (`SyncProblems` → `Doc.SetDiagnostics`, stamped with the text the check ran on, one anchor per problem source so a language server's publish doesn't move a check's rows; later edits move them, see the edit model below). ged's editor takes them from `Doc.Diagnostics()` and draws squiggles (`edSquiggles`), also listing them in the hover.
 - The third tab of the bottom panel, "Problems", lists results from all repositories (sorted by repository, file, line), and the status bar shows the error and warning counts.
+- When the watcher reports changed files in a repository, check-command rows for files under the changed directories are stat'ed in the background and the rows of files that no longer exist (deleted, renamed, gone after a checkout) are dropped (`FilesChanged`): a `{file}` linter never runs on that file again. Language servers' rows are left to the server.
 
 ### Outline and sticky scroll
 
