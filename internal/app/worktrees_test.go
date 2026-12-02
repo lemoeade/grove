@@ -204,12 +204,11 @@ func TestWorktreeOps(t *testing.T) {
 		t.Fatalf("默认目录 %q（要 %q）can=%v", d.Dir, dir, a.Wt().WtCanCreate())
 	}
 	os.Mkdir(dir, 0o755)
-	d.dirFor = "" // 按目录缓存着：同一个目录不再去看磁盘
-	if a.Wt().WtCanCreate() {
-		t.Error("目录已经有了还能建")
-	}
+	d.dirAsked = "" // 按目录缓存着：同一个目录不再去看磁盘
+	wait("后台看到目录已经有了", func() bool { return !a.Wt().WtCanCreate() })
 	os.Remove(dir)
-	d.dirFor = ""
+	d.dirAsked = ""
+	wait("后台看到目录没了", a.Wt().WtCanCreate)
 	if got := r.WtFreeBranches(); !slices.Equal(got, []string{"free"}) {
 		t.Errorf("能检出的已有分支：%v", got)
 	}
@@ -383,5 +382,43 @@ func TestWtInfoCancelClearsLoading(t *testing.T) {
 	a.Wt().clearWorktrees(r)
 	if r.Wt.Loading {
 		t.Error("没有工作树了，Loading 还是真的")
+	}
+}
+
+// "新建工作树"对话框每画一帧都问目录在不在：画的时候不碰磁盘（挂死的网络卷上每敲一个字都会卡住窗口），
+// 目录变了在后台看一次，看完才报"这个目录已经有了"；同一个目录不再去看。
+func TestWtDirProbedInBackground(t *testing.T) {
+	m := testutil.NewRepo(t, "proj")
+	m.Write("a.txt", "一\n")
+	m.Commit("初始")
+	a, wait := newTestApp(t, wsFile(t, "目录", m.Root))
+	r := a.Ws.Repos[0]
+	a.Repos().RefreshRepo(r, WhyOpen)
+	wait("读状态", idle(r))
+
+	a.Wt().NewWorktree(r)
+	d := a.Wt().WtDlg()
+	if d == nil {
+		t.Fatal("没开对话框")
+	}
+	d.Name = "feat"
+	d.Dir = t.TempDir() // 已经有了的目录
+	if a.Wt().WtDirExists() {
+		t.Fatal("画的时候同步看了磁盘：这一帧就知道目录在")
+	}
+	wait("后台看完", a.Wt().WtDirExists)
+	if a.Wt().WtCanCreate() {
+		t.Error("目录已经有了还能建")
+	}
+	asked := d.dirProbing.Count()
+	for range 3 {
+		a.Wt().WtDirExists()
+	}
+	if d.dirProbing.Count() != asked {
+		t.Errorf("同一个目录又去看了 %d 次", d.dirProbing.Count()-asked)
+	}
+	d.Dir = filepath.Join(d.Dir, "new")
+	if a.Wt().WtDirExists() || !a.Wt().WtCanCreate() {
+		t.Error("换成不在的目录后应能建")
 	}
 }

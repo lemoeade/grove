@@ -90,7 +90,7 @@ func worktreeRow(win *app.Window, wsp *app.Workspace, actGit app.GitMod, actHist
 	if sel {
 		muted = t.AccentText.Alpha(0.75)
 	}
-	ag := actTerm.WtAgent(r, w)
+	ag := actGit.WtAgent(r, w)
 	info := r.Wt.Info[w.Path]
 	st := app.WtStateOf(ag.State, w, info)
 	el := wui.Row(c).Height(28).Padding(0, 6, 0, 26).Gap(6).AlignItems(wui.Center).Radius(6).

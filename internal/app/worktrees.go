@@ -107,6 +107,7 @@ func (wm WtMod) setWorktrees(r *Repo, x git.Extra, l wtList) {
 		}
 	}
 	wm.hist().syncRefHistory(r) // 右栏在看的工作树删了就回到自己的历史，换了分支、HEAD 动了就跟着重读
+	wm.git().syncWtExpand(r)    // Git 栏展开着的工作树 HEAD 动了：摘要和文件跟着重读
 	if wtTracked(r, &wm.a.W.Shared.Settings) && len(r.Wt.List) > 0 {
 		wm.loadWtInfo(r)
 	} else {
@@ -300,8 +301,10 @@ type WorktreeDialog struct {
 	Reason       string // 锁定的原因（可空）
 	DeleteBranch bool   // 移除后同时删除它的分支
 
-	dirFor    string // dirExists 是对哪个目录查的
-	dirExists bool
+	dirAsked   string // 最后一次叫后台看的目录（WtDirExists）
+	dirSeen    string // dirExists 是后台对哪个目录看的
+	dirExists  bool
+	dirProbing core.Latest // 只认最后一次
 }
 
 // NewWorktree 打开"新建工作树"对话框：默认建新分支、从当前 HEAD、目录是仓库旁边的 <仓库名>-<分支最后一段>。
@@ -352,19 +355,24 @@ func WtDefaultDir(r *Repo, branch string) string {
 	return filepath.Join(filepath.Dir(main), filepath.Base(main)+"-"+seg)
 }
 
-// WtDirExists 是对话框里的目录已经有东西了（不让建）。按目录缓存，不是每帧都去看磁盘。
+// WtDirExists 是对话框里的目录已经有东西了（不让建）。画对话框时调，不碰磁盘：目录变了叫后台看一次（挂死的网络卷
+// 不卡打字），看完刷一帧；还没看完的先当没有（git worktree add 自己也不往不空的目录里建）。
 func (wm WtMod) WtDirExists() bool {
 	d := wm.WtDlg()
 	if d == nil {
 		return false
 	}
 	dir := strings.TrimSpace(d.Dir)
-	if dir != d.dirFor {
-		d.dirFor = dir
-		_, err := os.Lstat(dir)
-		d.dirExists = dir != "" && err == nil
+	if dir != d.dirAsked {
+		d.dirAsked = dir
+		if dir != "" {
+			core.GoLatest(&d.dirProbing, wsScope(wm.a), func(context.Context) (bool, error) {
+				_, err := os.Lstat(dir)
+				return err == nil, nil
+			}, func(ok bool, _ error) { d.dirSeen, d.dirExists = dir, ok })
+		}
 	}
-	return d.dirExists
+	return dir != "" && d.dirSeen == dir && d.dirExists
 }
 
 // WtCanCreate 是新建对话框里填的能建：有分支、目录是绝对路径且还不存在。
@@ -397,13 +405,16 @@ func (wm WtMod) CreateWorktree() {
 		args = append(args, dir, branch)
 	}
 	wm.ops().RunOpThen(r, i18n.Tf("新建工作树 %s", branch), func(string) {
-		if d.OpenAfter {
-			if err := wm.repos().AddRepoDir(dir); err != nil {
-				wm.a.Fail(i18n.T("打开工作树失败"), err)
+		if !d.OpenAfter {
+			return
+		}
+		wm.repos().AddRepoDirs([]string{dir}, func(errs []string) { // 认仓库根（rev-parse）在后台：目录可能在慢的卷上
+			if len(errs) > 0 {
+				wm.a.Fail(i18n.T("打开工作树失败"), errors.New(errs[0]))
 				return
 			}
 			wm.a.JumpRepo(wm.a.Ws.Selected)
-		}
+		})
 	}, args...)
 }
 
@@ -611,6 +622,13 @@ type wtEdDeps interface {
 
 func (wm WtMod) ed() wtEdDeps { return wm.a.Ed() }
 
+// wtGitDeps 是工作树模块用的Git 栏模块方法。
+type wtGitDeps interface {
+	syncWtExpand(r *Repo)
+}
+
+func (wm WtMod) git() wtGitDeps { return wm.a.Git() }
+
 // wtHistDeps 是工作树模块用的历史模块方法。
 type wtHistDeps interface {
 	ClearRefHistory(r *Repo)
@@ -632,7 +650,6 @@ func (wm WtMod) ops() wtOpsDeps { return wm.a.Ops() }
 
 // wtReposDeps 是工作树模块用的仓库模块方法。
 type wtReposDeps interface {
-	AddRepoDir(dir string) error
 	AddRepoDirs(dirs []string, done func(errs []string))
 	RefreshRepo(r *Repo, why string)
 	removeRepo(r *Repo)

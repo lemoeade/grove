@@ -158,20 +158,20 @@ func wtFileRow(set *workspace.Settings, hoverGitRow func(i int), onChangeSelecte
 // wtTermRowTermActs 是 wtTermRow 要终端模块做的事（app.TermMod 满足它）。
 type wtTermRowTermActs interface {
 	GoToPane(r *app.Repo, tab *app.TermTab, p *app.TermPane)
-	WtAgent(r *app.Repo, w app.Worktree) app.AgentState
 }
 
 // wtTermRowGitActs 是 wtTermRow 要Git 面板模块做的事（app.GitMod 满足它）。
 type wtTermRowGitActs interface {
 	HoverGitRow(i int)
 	Now() time.Time
+	WtAgent(r *app.Repo, w app.Worktree) app.AgentState
 }
 
 // wtTermRow 是展开的工作树上 agent 的终端：终端图标、前台进程名，做完了（空闲）是绿勾，加多久以前；点它跳到那个终端。
 func wtTermRow(actTerm wtTermRowTermActs, actGit wtTermRowGitActs, row wui.ListRow, cr app.ChangeRow, g *gitFrame) {
 	c := row.Context
 	t := c.Theme()
-	ag := actTerm.WtAgent(cr.Repo, cr.Wt)
+	ag := actGit.WtAgent(cr.Repo, cr.Wt)
 	el := wui.Row(c).Height(26).Padding(0, 8, 0, 48).Gap(6).AlignItems(wui.Center).Cursor(wui.CursorPointer).Radius(6).
 		Label(i18n.T("跳到终端")).Tooltip(i18n.T("跳到这个工作树上的 agent 终端"))
 	if el.Hovered() {

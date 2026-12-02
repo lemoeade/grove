@@ -86,7 +86,57 @@ func WtTop(states []WtState) (top WtState, ok bool) {
 
 // WtState 是仓库 r 里工作树 w 现在的状态。
 func (gm GitMod) WtState(r *Repo, w Worktree) WtState {
-	return WtStateOf(gm.term().wtAgentState(r, w), w, r.Wt.Info[w.Path])
+	return WtStateOf(gm.term().agentKind(gm.WtAgent(r, w)), w, r.Wt.Info[w.Path])
+}
+
+// wtAgentKey 是一帧里缓存的一个工作树：哪个仓库段的哪个目录。
+type wtAgentKey struct {
+	r    *Repo
+	path string
+}
+
+// wtAgentFrame 是这一帧算过的各工作树上的 agent（TermMod.WtAgent 要扫所有仓库的所有终端格，有 agent 的格还要
+// 解开符号链接比目录）。Git 栏画一帧要问好多遍：SyncWtAuto、"需要你"条、GitRows 排序、组头、每个工作树行、终端行，
+// 工作树多、终端多时就是每帧几万次路径比较。BeginFrame 打开（清掉上一帧的）、EndFrame 关掉；
+// 帧外（输入回调、命令、测试直接调）不缓存，照旧现算。
+type wtAgentFrame struct {
+	on   bool
+	m    map[wtAgentKey]AgentState
+	runs int // 现算了几次（测试数开销用）
+}
+
+// beginWtFrame 在 BeginFrame 里：这一帧开始缓存各工作树上的 agent，扔掉上一帧的。
+func (gm GitMod) beginWtFrame() {
+	f := &gm.a.Ws.Git.wtAg
+	clear(f.m)
+	f.on = true
+}
+
+// endWtFrame 在 EndFrame 里：帧画完了，不再缓存（之后终端的状态随时会变）。
+func (gm GitMod) endWtFrame() {
+	f := &gm.a.Ws.Git.wtAg
+	clear(f.m) // 不留着已经移除的仓库
+	f.on = false
+}
+
+// WtAgent 是仓库 r 里工作树 w 上的 agent（TermMod.WtAgent）；一帧之内同一个工作树只算一遍（wtAgentFrame）。
+func (gm GitMod) WtAgent(r *Repo, w Worktree) AgentState {
+	f := &gm.a.Ws.Git.wtAg
+	k := wtAgentKey{r, w.Path}
+	if f.on {
+		if s, ok := f.m[k]; ok {
+			return s
+		}
+	}
+	f.runs++
+	s := gm.term().WtAgent(r, w)
+	if f.on {
+		if f.m == nil {
+			f.m = map[wtAgentKey]AgentState{}
+		}
+		f.m[k] = s
+	}
+	return s
 }
 
 // wtStates 是仓库 r 每个工作树的状态。
@@ -189,6 +239,24 @@ func (gm GitMod) ExpandWorktree(r *Repo, w Worktree) {
 			gm.ed().OpenDiff(r, fs[0], false)
 		}
 	})
+}
+
+// syncWtExpand 在读完仓库 r 的工作树列表之后（setWorktrees）：展开着的那个工作树的 HEAD 或主分支动了（agent 在里面
+// 提交了、主分支往前走了），摘要和比主分支多出的文件跟着重读；读完之前还列着上一次的文件（行不跳），摘要在转圈。
+func (gm GitMod) syncWtExpand(r *Repo) {
+	x := gm.a.Ws.Git.WtExp
+	if x == nil || x.Repo != r {
+		return
+	}
+	i := slices.IndexFunc(r.Wt.List, func(w Worktree) bool { return w.Path == x.Path })
+	if i < 0 || r.Wt.List[i].Head == x.Head && wtBase(r) == x.Base {
+		return
+	}
+	gm.ExpandWorktree(r, r.Wt.List[i])
+	if nx := gm.a.Ws.Git.WtExp; nx != x && nx.Loading {
+		nx.Files, nx.Commits = x.Files, x.Commits
+		nx.review = x.review && x.Loading // 点了"审查"还没读完：新的读完照样开第一个文件
+	}
 }
 
 // ToggleWorktree 展开 / 收起工作树 w（回车、点已经展开的那行）。
