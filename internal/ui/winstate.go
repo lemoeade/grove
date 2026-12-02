@@ -161,7 +161,8 @@ func (v *wsView) group(g *app.Group) *groupView {
 }
 
 // prune 去掉已经不在工作区里的仓库、编辑器组的视图状态（每帧开头一次）：不然移走的仓库、收掉的组连同它们的文档一直被留着。
-func (v *wsView) prune(repos []*app.Repo, gs []*app.Group, refactorSel func(d *docs.Doc) *int) {
+// 组里关掉了的标签也不再记着（tabShown）：底栏最大化时编辑区不画，标签条没机会换成新的当前标签。
+func (v *wsView) prune(repos []*app.Repo, gs []*app.Group, groupDocs func(g *app.Group) ([]*docs.Doc, int), refactorSel func(d *docs.Doc) *int) {
 	if len(v.repos) > len(repos) {
 		for r := range v.repos {
 			if !slices.Contains(repos, r) {
@@ -173,6 +174,13 @@ func (v *wsView) prune(repos []*app.Repo, gs []*app.Group, refactorSel func(d *d
 		for g := range v.groups {
 			if !slices.Contains(gs, g) {
 				delete(v.groups, g)
+			}
+		}
+	}
+	for g, gv := range v.groups {
+		if gv.tabShown != nil {
+			if ds, _ := groupDocs(g); !slices.Contains(ds, gv.tabShown) {
+				gv.tabShown = nil
 			}
 		}
 	}

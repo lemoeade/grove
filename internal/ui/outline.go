@@ -1,6 +1,8 @@
 package ui
 
 import (
+	"time"
+
 	wui "github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/app"
@@ -34,8 +36,11 @@ func outlineView(set *workspace.Settings, actEd outlineViewEdActs, actWin outlin
 		d = src
 	}
 	var tree *outline.Tree
-	if d != nil {
-		tree = d.Outline()
+	if d != nil { // 和粘性滚动一样：大的、解析慢的文件改着时先用旧的那棵，停手再解析（不在主线程上每个键整篇解析）
+		var wait time.Duration
+		if tree, wait = d.StickyOutline(c.Now()); wait > 0 {
+			c.After(wait)
+		}
 	}
 	wui.Column(c).Grow(1).MinWidth(0).MinHeight(0).Children(func() {
 		wui.Row(c).Padding(0, 8, 2, 14).Gap(6).AlignItems(wui.Center).Shrink(0).MinHeight(24).Children(func() {

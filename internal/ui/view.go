@@ -23,7 +23,7 @@ func View(a *app.App) func(c *wui.Context) {
 }
 
 func root(a *app.App, c *wui.Context) {
-	wsOf(a.W, a.Ws).prune(a.Ws.Repos, a.Ed().Groups(), a.LSP().RefactorSel)
+	wsOf(a.W, a.Ws).prune(a.Ws.Repos, a.Ed().Groups(), a.Ed().GroupDocs, a.LSP().RefactorSel)
 	t := c.Theme()
 	applyAccent(a.W.Settings(), t)
 	c.SetZoom(a.Prefs().ZoomFactor()) // 界面缩放（⌘= ⌘- ⌘0）：按窗口的，每个窗口自己设

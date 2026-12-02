@@ -1947,6 +1947,7 @@
   "终端 · %s": "Terminal · %s",
   "终端 · %s · %s": "Terminal · %s · %s",
   "终端位置": "Terminal position",
+  "终端操作：查找、分屏、重新启动": "Terminal actions: find, split, restart",
   "终端后台进程在不在跑、几个会话；停止…": "Whether the terminal background process is running and how many sessions it has; Stop…",
   "终端后台进程没起来，这次用普通终端": "The terminal background process didn't start; using a regular terminal this time",
   "终端后台进程里没有会话": "No sessions in the terminal background process",

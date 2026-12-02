@@ -31,7 +31,10 @@ triangle, disabled items can't explain why, and the click outside falls through 
     `gmenuView`, and the per-window menu state (`wsOf(win, wsp).menu`) exists only for the main window.
   - The title bar breadcrumbs (`dirMenu`, two levels of submenus, at most `crumbMenuMax` 80 items per level): Grove's menu builds
     submenus along with everything else in `menuCollect` every frame, which in the worst case is hundreds of thousands of items;
-    submenus would first have to be built on demand.
+    submenus would first have to be built on demand. mygo's `Submenu` is just as eager (it builds the submenu when the item is
+    added, and an open drawn menu is rebuilt every frame), so a directory menu and its submenus share a budget of
+    `crumbMenuTotal` 4000 items: each level lists its own items first and splits what is left among its subdirectories'
+    submenus; a subdirectory whose share is below `crumbSubMin` gets a plain item that reveals it in the file tree instead.
 - `root` calls `c.SetMenuPresentation(wui.PopoverMenus)` every frame: the remaining mygo menus above, and the edit menus of text
   fields and selectable text, are all drawn by mygo inside the window (in the style of mygo's `PopoverMenu`, not Grove's menus); the
   menu bar and Dock menu are still the system's.

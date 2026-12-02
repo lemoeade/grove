@@ -261,3 +261,15 @@ func dropGuides(runs []inkRun, scale float32) []inkRun {
 	}
 	return out
 }
+
+// 文件树每帧每行都要图标：一行的类别只认一次（名字转小写、取最后一段只做一遍），不是带底块的认一遍、安静的再认一遍，
+// 目录的图形和颜色也不各认一遍。大写的名字转小写要分配一次，所以按分配数看认了几遍。
+func TestTreeGlyphResolvedOnce(t *testing.T) {
+	th := wui.LightTheme()
+	if n := testing.AllocsPerRun(100, func() { fileGlyphOf(th, "src/README.md", false, false, iconTool) }); n > 1 {
+		t.Errorf("文件树里一个文件的图标认了 %v 遍类别", n)
+	}
+	if n := testing.AllocsPerRun(100, func() { folderInk(th, []string{"Sources"}, true, false, false) }); n > 1 {
+		t.Errorf("文件树里一个目录的图标认了 %v 遍类别", n)
+	}
+}

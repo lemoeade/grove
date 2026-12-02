@@ -1,10 +1,15 @@
 package app
 
 import (
+	"context"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
+
+	"github.com/lemoeade/grove/internal/core"
+	"github.com/lemoeade/grove/internal/docs"
 )
 
 // OpenLink 处理终端里 ⌘点击 的 link（terminal.Options.OpenLink，在主线程上调），dir 是终端现在的目录：
@@ -84,4 +89,116 @@ func (md MDMod) linkRepo(p string) (*Repo, string) {
 		}
 	}
 	return nil, ""
+}
+
+// Markdown 预览里行内代码当路径认（`src/app.go`、`docs/guide.md:12`，ui 的 mdEnv.codeLink）：认不认得看文件在不在，
+// 要 stat，不在主线程上做——gmd 每帧对画到的每段里的每个都问一遍，慢的卷上一次 stat 就是几毫秒。认过的记在预览的标签上；
+// 没认过的这一帧先当不是链接，后台看好了界面重画。源码变了（RecheckCodeLinks）认过的照旧给，再问到时后台再看一遍（新建的文件也认得出）。
+
+// mdCodeLinkMax 是一个预览最多记多少条：分两代，新的一代记满一半换下旧的那代，旧的里问到的挪回新的，画着的总在。
+const mdCodeLinkMax = 4096
+
+// codeLinkState 是一个预览认过的行内代码（挂在预览的标签上）。
+type codeLinkState struct {
+	dirs     [2]string // 相对哪两个目录找（预览的文件所在的目录、仓库根）：换了（并排预览跟到别的文件）从头来
+	changed  time.Time // 源码上次变的时候：比这早看的，再问时后台再看
+	cur, old map[string]codeLink
+	want     map[string]string // 等着后台看的：行内代码 → 它的路径部分
+	running  bool              // 后台在看一批
+	checks   int               // 后台一共看了几条（测试看画着的认过以后每帧不再看）
+}
+
+type codeLink struct {
+	dest string    // 认出的文件（绝对路径，带 :行）；不是为 ""
+	at   time.Time // 什么时候开始看的（零是还没看过）
+	busy bool      // 后台在看
+}
+
+func codeLinkExtKey() docs.ExtKey[codeLinkState] {
+	return docs.ExtKey[codeLinkState]{Name: "app.codeLinks", Path: true}
+}
+
+// CodeLinkChecks 是预览 d 到现在为止在后台看过几条行内代码的路径（只给测试用）。
+func (md MDMod) CodeLinkChecks(d *docs.Doc) int {
+	if st := docs.ExtIf(d, codeLinkExtKey()); st != nil {
+		return st.checks
+	}
+	return 0
+}
+
+// CodeLink 是预览 d 里行内代码 code 认出的文件：p 是它的路径部分（去掉 :行），相对 d 的目录、再相对仓库根找。
+// 看过的给看的结果（ok 为真才是链接）；没看过的、源码变了以后还没再看的交给后台，这期间给上次的（没有就当不是链接）。主线程上调。
+func (md MDMod) CodeLink(d *docs.Doc, code, p string) (dest string, ok bool) {
+	st := docs.Ext(d, codeLinkExtKey())
+	if dirs := [2]string{d.Dir(), d.Root}; st.cur == nil || st.dirs != dirs {
+		*st = codeLinkState{dirs: dirs, changed: st.changed, checks: st.checks, cur: map[string]codeLink{}, want: map[string]string{}}
+	}
+	l, seen := st.cur[code]
+	if !seen {
+		if l, seen = st.old[code]; seen {
+			st.put(code, l)
+		}
+	}
+	if !seen || l.at.Before(st.changed) && !l.busy {
+		l.busy = true
+		st.put(code, l)
+		st.want[code] = p
+		if !st.running {
+			md.checkCodeLinks(st)
+		}
+	}
+	return l.dest, l.dest != ""
+}
+
+// RecheckCodeLinks 是预览 d 的源码变了：认过的照旧给，再问到时后台重新看。
+func (md MDMod) RecheckCodeLinks(d *docs.Doc) {
+	if st := docs.ExtIf(d, codeLinkExtKey()); st != nil {
+		st.changed = time.Now()
+	}
+}
+
+// put 记下 code 的结果，新的一代记满一半时换下旧的那代。
+func (st *codeLinkState) put(code string, l codeLink) {
+	if _, ok := st.cur[code]; !ok && len(st.cur) >= mdCodeLinkMax/2 {
+		st.old, st.cur = st.cur, map[string]codeLink{}
+	}
+	st.cur[code] = l
+}
+
+// checkCodeLinks 在后台看等着的那一批，回主线程记下（期间又等着的再起一批）。
+func (md MDMod) checkCodeLinks(st *codeLinkState) {
+	want, dirs, at := st.want, st.dirs, time.Now()
+	st.want, st.running = map[string]string{}, true
+	core.Go(wsScope(md.a), func(context.Context) (map[string]string, error) {
+		found := make(map[string]string, len(want))
+		for code, p := range want {
+			found[code] = findCodeLink(dirs, code, p)
+		}
+		return found, nil
+	}, func(found map[string]string, err error) {
+		st.running = false
+		if err != nil || st.dirs != dirs {
+			return
+		}
+		st.checks += len(found)
+		for code, dest := range found {
+			st.put(code, codeLink{dest: dest, at: at})
+		}
+		if len(st.want) > 0 {
+			md.checkCodeLinks(st)
+		}
+	})
+}
+
+// findCodeLink 是 p 相对 dirs 里哪个目录在（先文件所在的目录，再仓库根），在的给 code（带 :行）的绝对路径；都不在为 ""。在后台调。
+func findCodeLink(dirs [2]string, code, p string) string {
+	for _, dir := range dirs {
+		if dir == "" || filepath.IsAbs(p) {
+			continue
+		}
+		if _, err := os.Stat(filepath.Join(dir, filepath.FromSlash(p))); err == nil {
+			return filepath.Join(dir, filepath.FromSlash(code))
+		}
+	}
+	return ""
 }

@@ -27,9 +27,11 @@ func docStatus(win *app.Window, wsp *app.Workspace, actEd app.EdMod, actHist app
 	item := func(s string) wui.Element {
 		return wui.Text(c, s).FontSize(10.5).TextColor(muted).SingleLine().Shrink(0)
 	}
-	if bm, _ := bitmapOf(d, 0, d.Image); bm != nil {
-		w, h := bm.Size()
-		item(fmt.Sprintf("%d × %d · %s", w, h, zoomLabel(viewOf(d).img.Shown)))
+	// 图片的宽 × 高 · 倍数：只看画布解码好、画过的（imagePane 记下 Shown）。底栏最大化时编辑区不画，没画过的图片这里
+	// 既没有倍数（写出来是“0%”），也不该为了状态栏在主线程上解码
+	if v := viewOf(d); d.Image != nil && v.bm[0].of == d.Image && v.bm[0].bm != nil && v.img.Shown > 0 {
+		w, h := v.bm[0].bm.Size()
+		item(fmt.Sprintf("%d × %d · %s", w, h, zoomLabel(v.img.Shown)))
 	}
 	if d.Hex && d.Buf != nil { // 十六进制：光标那个字节的偏移，没有语言、缩进、换行、编码
 		off := docs.HexOffset(d.CaretPos())

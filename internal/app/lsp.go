@@ -199,8 +199,10 @@ type lspState struct {
 	syms      symIndex      // 工作区符号的索引（"#"，symindex.go）
 	defWait   *defWait      // 跳到定义在等索引建完（definition.go）
 	words     wordCache     // 补全用的词，按标签记着（wordcomplete.go）
-	snips     *snippets.Set // 读好的代码片段（snippets.go）：第一次用时读
+	snips     *snippets.Set // 读好的代码片段（snippets.go）：第一次用时先只有内置的，目录在后台读
 	snipCheck time.Time     // 上次看片段目录变了没有
+	snipBusy  bool          // 后台正在看 / 读片段目录
+	snipDirOK bool          // 片段目录在不在（后台上次看的）
 }
 
 // regOf 是缓冲区 b 在语言服务器那边的登记（没登记为 nil）。

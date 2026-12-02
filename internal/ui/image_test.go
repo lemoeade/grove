@@ -260,3 +260,40 @@ func TestHexViewUI(t *testing.T) {
 		t.Errorf("切回来 %q", uitest.Text(d))
 	}
 }
+
+// 底栏最大化着、编辑区不画时当前标签成了一张没画过的图片（关了它前面的标签）：状态栏不写“0%”，也不为了状态栏在主线程上解码；
+// 还原后照常是宽 × 高 · 倍数。
+func TestImageStatusBottomMaxed(t *testing.T) {
+	root, ws := testutil.TempRepo(t)
+	writePNG(t, root, "big.png", 2000, 1000, color.RGBA{0, 128, 255, 200})
+	a, tt, wait := newUI(t, ws, termState(t, false))
+	r := uitest.Repos(a)[0]
+	img := a.Ed().OpenFile(r, "big.png", true)
+	readme := a.Ed().OpenFile(r, "README.md", true) // 图片标签还没画过一帧
+	wait("读好", func() bool { return uitest.Image(img) != nil && !uitest.Loading(img) && uitest.Buf(readme) != nil })
+	tt.Frame()
+	if b := viewOf(img).bm[0].bm; b != nil || viewOf(img).img.Shown != 0 {
+		t.Fatalf("图片还没画过，不该解码：%v，倍数 %v", b != nil, viewOf(img).img.Shown)
+	}
+	uitest.SetBottomBar(a, true)
+	a.Exec("view.maximizeBottom")
+	tt.Frame()
+	a.Ed().CloseDoc(readme)
+	tt.Frame()
+	tt.Frame()
+	if !a.Win().BottomMaxed() || a.Ed().CurrentDoc() != img {
+		t.Fatalf("该是底栏最大化着、当前标签是图片：%v %v", a.Win().BottomMaxed(), a.Ed().CurrentDoc())
+	}
+	if hasPrefixText(tt, "2000 × 1000 · ") {
+		t.Errorf("编辑区不画时状态栏不该写图片的倍数：%q", tt.Texts())
+	}
+	if viewOf(img).bm[0].bm != nil {
+		t.Error("编辑区不画时不该为了状态栏解码图片")
+	}
+	a.Exec("view.maximizeBottom")
+	tt.Frame()
+	tt.Frame()
+	if fit := viewOf(img).img.Shown; fit <= 0 || !tt.HasText("2000 × 1000 · "+zoomLabel(fit)) {
+		t.Errorf("还原后状态栏该有宽 × 高 · 倍数（%v）：%q", fit, tt.Texts())
+	}
+}

@@ -76,21 +76,28 @@ func bottomBar(a *app.App, c *wui.Context) {
 				}
 			case !onTerm || pane == nil:
 			default:
+				// 窄了（终端放在右边、拉到最窄）标题行放不下这一排：收进"更多"，状态也不写（那一格里有退出 / 失败的条），
+				// 最大化、关闭底栏总在
+				narrow := panel.LayoutBounds().W > 0 && panel.LayoutBounds().W < bottomNarrow
 				switch {
+				case narrow:
 				case pane.Err != nil:
 					chip(c, iconAlert, i18n.T("启动失败"), t.Danger, t.Danger.Alpha(0.12))
 				case pane.Exited:
 					chip(c, nil, i18n.Tf("已退出 %d", pane.ExitCode), t.TextMuted, t.Text.Alpha(0.06))
 				}
+				acts := []paneAct{
+					{iconColumns, i18n.T("左右分屏"), "term.splitRight", func() { a.Term().SplitTerm(r, true) }},
+					{iconRows, i18n.T("上下分屏"), "term.splitDown", func() { a.Term().SplitTerm(r, false) }},
+				}
 				if pane.Term != nil {
-					iconButton(c, iconSearch, app.Tip(i18n.T("在终端里查找…"), "term.find"), func() { a.Term().FocusPane(r, pane); a.Term().FindInTerm() })
+					acts = slices.Insert(acts, 0, paneAct{iconSearch, i18n.T("在终端里查找…"), "term.find", func() { a.Term().FocusPane(r, pane); a.Term().FindInTerm() }})
 				}
-				iconButton(c, iconColumns, app.Tip(i18n.T("左右分屏"), "term.splitRight"), func() { a.Term().SplitTerm(r, true) })
-				iconButton(c, iconRows, app.Tip(i18n.T("上下分屏"), "term.splitDown"), func() { a.Term().SplitTerm(r, false) })
 				if tab.Root.Pane == nil {
-					iconButton(c, iconPaneClose, app.Tip(i18n.T("关闭有键盘的那一格分屏"), "term.closePane"), func() { a.Term().ClosePane(r, tab, pane) })
+					acts = append(acts, paneAct{iconPaneClose, i18n.T("关闭有键盘的那一格分屏"), "term.closePane", func() { a.Term().ClosePane(r, tab, pane) }})
 				}
-				iconButton(c, iconRefresh, i18n.T("重新启动终端"), func() { a.Term().RestartPane(r, pane) })
+				acts = append(acts, paneAct{iconRefresh, i18n.T("重新启动终端"), "", func() { a.Term().RestartPane(r, pane) }})
+				paneActs(wsOf(a.W, a.Ws), c, r, acts, narrow)
 			}
 			if a.Win().BottomMaxed() {
 				iconButton(c, iconMinimize, app.Tip(i18n.T("还原底栏"), "view.maximizeBottom"), func() { a.Exec("view.maximizeBottom") })
@@ -119,6 +126,45 @@ func bottomBar(a *app.App, c *wui.Context) {
 	if onTerm && tab != nil && tab.Root.Pane == nil {
 		panel.Background(wui.Transparent)
 	}
+}
+
+// bottomNarrow 是底栏比这窄时终端那一排按钮收进"更多"（标题行全摆开要 290 左右，终端放在右边最窄 TermMinW 240）。
+const bottomNarrow = 360
+
+// paneAct 是底栏标题行上终端那一格的一个操作：图标、名字、命令 ID（提示和菜单里写快捷键；没有为空）。
+type paneAct struct {
+	icon  *wui.SVG
+	label string
+	cmd   string
+	run   func()
+}
+
+// paneActs 把终端那一格的操作摆成一排按钮；narrow 时收进一个"更多"按钮的菜单。
+func paneActs(ws *wsView, c *wui.Context, r *app.Repo, acts []paneAct, narrow bool) {
+	if !narrow {
+		for _, x := range acts {
+			tip := x.label
+			if x.cmd != "" {
+				tip = app.Tip(x.label, x.cmd)
+			}
+			iconButton(c, x.icon, tip, x.run)
+		}
+		return
+	}
+	more := iconButton(c, iconMore, i18n.T("终端操作：查找、分屏、重新启动"), func() {})
+	menuButton(ws, c, more, menuOwner{"termActs", r.Root}, func(m menu) {
+		for _, x := range acts {
+			it := m.Item(x.label)
+			if x.cmd != "" {
+				if mods, key, ok := app.KeyOf(x.cmd); ok {
+					it = it.Shortcut(mods, key)
+				}
+			}
+			if it.Chosen() {
+				x.run()
+			}
+		}
+	})
 }
 
 type termTabKey struct {

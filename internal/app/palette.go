@@ -226,6 +226,9 @@ func (pa PaletteMod) UpdatePalette() {
 	if strings.HasPrefix(p.Text, ">") {
 		fmt.Fprintf(&b, "\x00>%d", pa.hist().deletedVer()) // ">restore " 的删掉的文件在后台读，回来了重算
 	}
+	if strings.HasPrefix(p.Text, ">snip ") {
+		fmt.Fprintf(&b, "\x00snip%p", pa.lspItems().Snippets()) // 片段目录在后台读，读好换了一份就重算
+	}
 	if sig := b.String(); sig != p.sig {
 		p.sig = sig
 		p.Items, p.Note = pa.paletteItems(p.Text)

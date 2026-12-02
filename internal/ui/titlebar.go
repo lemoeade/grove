@@ -131,12 +131,14 @@ func breadcrumb(set *workspace.Settings, actEd breadcrumbEdActs, actTree breadcr
 		r, rel = actHist.LocalCompareFile(d)
 	}
 	// 这一行 Grow(1)，宽度就是左边那组剩下的位置、和内容无关：拿上一帧的宽度，窗口这一帧变了多宽，左右两组各分一半。
-	// 新出来的这一行还没有上一帧，先不限宽、再要一帧。ClipX 兜底：算差了也不画到快速打开上。
+	// 新出来的这一行还没有上一帧（框整个是零），先不限宽、再要一帧；排过、只是挤得一点宽度都没有的（位置不是零）
+	// 不再要：不然每帧都要下一帧，窗口一直画。ClipX 兜底：算差了也不画到快速打开上。
 	row := wui.Row(c).Gap(1).AlignItems(wui.Center).MinWidth(0).Grow(1).Shrink(1).ClipX()
-	avail := row.LayoutBounds().W
-	if avail == 0 {
+	lb := row.LayoutBounds()
+	avail := lb.W
+	if lb == (wui.Rect{}) {
 		c.AnimationFrame()
-	} else if w, _ := c.Size(); tb.LayoutBounds().W > 0 {
+	} else if w, _ := c.Size(); avail > 0 && tb.LayoutBounds().W > 0 {
 		avail += (w - tb.LayoutBounds().W) / 2
 	}
 	row.Children(func() {
@@ -283,15 +285,21 @@ func crumbMore(actTree crumbMoreTreeActs, actTerm crumbMoreTermActs, actEd crumb
 		wui.Text(c, "…").FontSize(barFont).TextColor(t.TextMuted).SingleLine().Margin(0, 0, textNudge, 0)
 	})
 	b.Menu(func(m *wui.Menu) {
-		for i := lo; i < hi; i++ {
+		for i := lo; i < hi; i++ { // 几个目录的菜单分 crumbMenuTotal 项
 			path := strings.Join(dirs[:i+1], "/")
-			m.Submenu(dirs[i], func(m *wui.Menu) { dirMenu(actTree, actTerm, actEd, actWin, m, r, path, 0) })
+			m.Submenu(dirs[i], func(m *wui.Menu) { dirMenu(actTree, actTerm, actEd, actWin, m, r, path, 0, crumbMenuTotal/(hi-lo)) })
 		}
 	})
 }
 
 // crumbMenuMax 是面包屑菜单每一层最多列几项，再多用快速打开找。
 const crumbMenuMax = 80
+
+// crumbMenuTotal 是面包屑一个目录菜单连子菜单最多放几项，crumbSubMin 是子目录分到少于这么多项就不给子菜单（见 dirMenu）。
+const (
+	crumbMenuTotal = 4000
+	crumbSubMin    = 8
+)
 
 // crumbTreeActs 是 crumb 要文件树模块做的事（app.TreeMod 满足它）。
 type crumbTreeActs interface {
@@ -347,7 +355,7 @@ func crumb(actTree crumbTreeActs, actTerm crumbTermActs, actEd crumbEdActs, actW
 		return b
 	}
 	b.Tooltip(r.Root + strings.TrimSuffix("/"+path, "/"))
-	b.Menu(func(m *wui.Menu) { dirMenu(actTree, actTerm, actEd, actWin, m, r, path, 0) })
+	b.Menu(func(m *wui.Menu) { dirMenu(actTree, actTerm, actEd, actWin, m, r, path, 0, crumbMenuTotal) })
 	return b
 }
 
@@ -373,9 +381,13 @@ type dirMenuWinActs interface {
 }
 
 // dirMenu 是面包屑里目录段的菜单：在文件树里显示，然后是目录里的子目录（子菜单，最多两层）和文件（选了打开）。
-// 还是 mygo 的菜单（wui.Menu）：Grove 菜单每帧连子菜单一起重建，两层 × 每层 80 项最坏几十万项，要先让子菜单按需建（docs/architecture/menus.md）。
-func dirMenu(actTree dirMenuTreeActs, actTerm dirMenuTermActs, actEd dirMenuEdActs, actWin dirMenuWinActs, m *wui.Menu, r *app.Repo, dir string, depth int) {
+// 还是 mygo 的菜单（wui.Menu）：Grove 菜单每帧连子菜单一起重建，要先让子菜单按需建（docs/architecture/menus.md）。
+// mygo 的子菜单也不是展开时才建：建菜单时一起建，菜单开着时每帧整个重建，两层 × 每层 80 项不设总数能到上百万项。
+// 所以 budget 是这个菜单连同它的子菜单最多放几项（crumbMenuTotal 往下分）：自己的项先放（多了收进"还有 N 项"），
+// 剩下的平分给子目录的子菜单；分到的不够 crumbSubMin 项的子目录不再有子菜单，选了在文件树里显示它（同第三层）。返回放了几项。
+func dirMenu(actTree dirMenuTreeActs, actTerm dirMenuTermActs, actEd dirMenuEdActs, actWin dirMenuWinActs, m *wui.Menu, r *app.Repo, dir string, depth, budget int) int {
 	actTree.EnsureFiles(r)
+	items := 0
 	if depth == 0 {
 		if m.Item(i18n.T("在文件树里显示")).Chosen() {
 			actTree.Reveal(r, dir)
@@ -384,35 +396,48 @@ func dirMenu(actTree dirMenuTreeActs, actTerm dirMenuTermActs, actEd dirMenuEdAc
 			actTerm.NewTerminal(r, filepath.Join(r.Root, filepath.FromSlash(dir)))
 		}
 		m.Separator()
+		items += 3
 	}
 	n := app.FilesOf(r).Dir(dir)
 	switch {
 	case n == nil && !app.FilesOf(r).Loaded:
 		m.Item(i18n.T("正在读文件列表…")).Disabled(true)
-		return
+		return items + 1
 	case n == nil || len(n.Dirs)+len(n.Files) == 0:
 		m.Item(i18n.T("（没有文件）")).Disabled(true)
-		return
+		return items + 1
+	}
+	most := min(crumbMenuMax, len(n.Dirs)+len(n.Files)) // 这一层列几项
+	if most < len(n.Dirs)+len(n.Files) || most > budget-items {
+		most = max(1, min(most, budget-items-1)) // 留一项写"还有 N 项"
+	}
+	dirs := n.Dirs[:min(len(n.Dirs), most)]
+	share := 0 // 每个子目录的子菜单分到几项
+	if len(dirs) > 0 && depth < 2 {
+		share = (budget - items - most - 1) / len(dirs)
 	}
 	k := 0
-	for _, sub := range n.Dirs[:min(len(n.Dirs), crumbMenuMax)] {
+	for _, sub := range dirs {
 		k++
-		if depth < 2 {
-			m.Submenu(sub.Name, func(m *wui.Menu) { dirMenu(actTree, actTerm, actEd, actWin, m, r, sub.Path, depth+1) })
+		if share >= crumbSubMin {
+			m.Submenu(sub.Name, func(m *wui.Menu) { items += dirMenu(actTree, actTerm, actEd, actWin, m, r, sub.Path, depth+1, share) })
 		} else if m.Item(sub.Name + "/").Chosen() {
 			actTree.Reveal(r, sub.Path)
 		}
 	}
-	for _, name := range n.Files[:min(len(n.Files), crumbMenuMax-k)] {
+	for _, name := range n.Files[:min(len(n.Files), most-k)] {
 		k++
 		if m.Item(name).Chosen() {
 			actEd.OpenFile(r, files.JoinPath(dir, name), true)
 			actWin.RequestFocus(app.FocusEditor)
 		}
 	}
+	items += k
 	if rest := len(n.Dirs) + len(n.Files) - k; rest > 0 {
 		m.Item(app.KeyHint("file.quickOpen", "还有 %d 项，用快速打开（%s）找", "还有 %d 项，用快速打开找", rest)).Disabled(true)
+		items++
 	}
+	return items
 }
 
 // quickOpen 是标题栏中间的"快速打开"按钮（= ⌘P，打开快速打开面板）。
