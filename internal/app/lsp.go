@@ -286,6 +286,8 @@ type lspHoverKey struct {
 	buf  *text.Buffer
 	ver  uint64
 	from int
+	// reg 是问的时候 d 的登记：改名换了语言（缓冲区版本不变）、换了服务器时登记换了一份，之前那个服务器给的不再算数
+	reg *lspReg
 }
 
 type lspHoverHit struct {
@@ -1295,7 +1297,7 @@ func (lm LSPMod) LSPHover(d *docs.Doc, off int, then func(*Hover)) *Hover {
 		return nil
 	}
 	doc := lm.lspDoc(d, reg)
-	key := lspHoverKey{buf: d.Buf, ver: doc.Version, from: from}
+	key := lspHoverKey{buf: d.Buf, ver: doc.Version, from: from, reg: reg}
 	lm.a.Ws.lsps.hoverWant = key
 	for _, e := range lm.a.Ws.lsps.hovers {
 		if e.key == key {

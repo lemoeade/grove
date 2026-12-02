@@ -423,7 +423,9 @@ sent, so a reply always maps onto the text the server actually saw.
 
 ### Hover
 
-`LSPHover` (`app/lsp.go`) keeps a cache of 16 replies keyed by buffer, version and the start of the word.
+`LSPHover` (`app/lsp.go`) keeps a cache of 16 replies keyed by buffer, version, the start of the word and the document's
+registration (a rename that changes the language keeps the buffer version but registers the file anew, so the old server's
+reply isn't reused).
 
 - With ged's editor (`edHover`, `ui/gedfile.go`), the name-based hover shows at once. When the server's reply arrives it
   replaces the card in place, but only if the same word is still wanted, the tab and its version are unchanged, and the

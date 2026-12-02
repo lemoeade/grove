@@ -390,7 +390,7 @@ func TestLSPHover(t *testing.T) {
 
 	// 设置里关了悬停：不问
 	a.W.Shared.Settings.NoHoverDef = true
-	if a.LSP().LSPHover(d, off+1, func(*Hover) { t.Error("关了悬停还回调") }) != nil || a.Ws.lsps.hoverWait[lspHoverKey{d.Buf, d.Buf.Version(), off}] {
+	if a.LSP().LSPHover(d, off+1, func(*Hover) { t.Error("关了悬停还回调") }) != nil || a.Ws.lsps.hoverWait[lspHoverKey{d.Buf, d.Buf.Version(), off, a.Ws.lsps.docs[d.Buf]}] {
 		t.Error("关了悬停不该发请求")
 	}
 }

@@ -160,3 +160,36 @@ func TestLSPSameDiagnosticsKeepList(t *testing.T) {
 		t.Errorf("编辑器里的诊断该按这一版的位置画：%+v（要 %d–%d）", ds, at, at+3)
 	}
 }
+
+// 改名换了语言（a.go → a.py）：缓冲区的版本没变，之前 gopls 给的悬停不能接着用，要问新的服务器。
+func TestLSPHoverAfterLanguageChange(t *testing.T) {
+	alpha, _, _, ws := testutil.ThreeRepos(t)
+	alpha.Write("main.go", "package main\n\nfunc main() {\n\thelper()\n}\n\nfunc helper() {}\n")
+	sp, _ := useFakeLSP(t, lsptest.Config{}, false, langserver.Gopls, "pyls-fake")
+	a, wait := lspApp(t, ws)
+	if err := a.LSP().LSPAddCustom(langserver.Custom{Name: "pyls", Command: "pyls-fake", Exts: []string{".py"}}, true); err != nil {
+		t.Fatal(err)
+	}
+	d := openSynced(t, a, wait, a.Ws.Repos[0], "main.go")
+	readyIn(t, a, wait, sp, d)
+	off := cursorAt(t, d, "helper()", 2)
+	hover := func(want string) {
+		t.Helper()
+		var got *Hover
+		if h := a.LSP().LSPHover(d, off, func(h *Hover) { got = h }); h != nil {
+			t.Fatalf("该问 %s，用了缓存里 %s 给的", want, h.Source)
+		}
+		wait("悬停回来", func() bool { return got != nil })
+		if got.Source != want || got.Code != "func helper()" {
+			t.Errorf("悬停：%+v，要 %s 给的", got, want)
+		}
+	}
+	hover(langserver.Gopls)
+
+	d.Moved("main.py")
+	readyIn(t, a, wait, sp, d)
+	if reg := a.Ws.lsps.docs[d.Buf]; reg.name != "pyls" {
+		t.Fatalf("改名以后该交给 pyls：%s", reg.name)
+	}
+	hover("pyls")
+}
