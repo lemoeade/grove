@@ -119,6 +119,7 @@ type Host struct {
 	ShowPath   func(path string) error                        // 用访达 / 默认程序打开目录或文件（关于窗口的日志目录、许可）；默认 mygo.Shell.OpenPath，测试里换掉
 	clock      func() time.Time                               // 测试换的钟；nil 为 time.Now
 	fgJobs     func([]int) map[int]string                     // 测试换的前台命令；nil 为 ps
+	cwds       func([]int) map[int]string                     // 测试换的 shell 目录；nil 为 lsof（procCwds）
 }
 
 // MainHooks 是 main 给窗口的：外观和语言、设置 / 关于窗口、日志目录和上次崩溃。测试里多半是零值。
@@ -335,7 +336,8 @@ func (a *App) Close() {
 		a.Ws.life.stop()
 	}
 	for _, d := range a.Ed().AllDocs() {
-		d.Gen.Cancel() // 读回来不再往关掉的窗口里放（换工作区以前单独作废，关窗口漏了）
+		d.Gen.Cancel()      // 读回来不再往关掉的窗口里放（换工作区以前单独作废，关窗口漏了）
+		a.Ed().dropHunks(d) // 改动块的缓存是进程共用的：不留这个窗口的标签
 	}
 	a.LSP().lspDetach()
 	a.Term().stopAgents()

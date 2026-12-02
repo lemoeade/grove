@@ -5,7 +5,6 @@ import (
 	"errors"
 	"path/filepath"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -292,7 +291,7 @@ func (em EdMod) OpenFile(r *Repo, rel string, pin bool) *docs.Doc {
 func (em EdMod) OpenPath(abs string) *docs.Doc {
 	abs = filepath.Clean(abs)
 	for _, r := range em.a.Ws.Repos {
-		if rel, err := filepath.Rel(r.Root, abs); err == nil && rel != "." && !strings.HasPrefix(rel, "..") {
+		if rel, err := filepath.Rel(r.Root, abs); err == nil && rel != "." && !isUp(rel) { // 名字以 .. 开头的文件（...md）还在仓库里
 			return em.OpenFile(r, filepath.ToSlash(rel), true)
 		}
 	}
@@ -680,6 +679,7 @@ func (em EdMod) release(d *docs.Doc, copies bool) {
 	if em.a.Ws.Editor.Peek.Doc == d {
 		em.ClosePeek()
 	}
+	em.dropHunks(d)
 	em.ops().rebaseClosed(d)
 	em.search().stopDocSearch(d)
 	if r, tab := em.term().TermTabOf(d); tab != nil {

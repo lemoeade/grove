@@ -68,6 +68,33 @@ func TestDirTip(t *testing.T) {
 	wait("又算好", func() bool { return strings.HasPrefix(a.Tree().RowTip(sub), "3 个文件 · 共 160 B") })
 }
 
+// 目录行的提示每帧都要（指针停在上面）：文件数按文件树的版本记着，树没变不把子树再走一遍。
+// 这里直接动节点、不加版本号：还是原来的数说明没重数；版本变了才跟上。
+func TestDirTipCountCached(t *testing.T) {
+	root, ws := testutil.TempRepo(t)
+	a, wait := newTestApp(t, ws)
+	r := a.Ws.Current()
+	os.MkdirAll(filepath.Join(root, "d", "sub"), 0o755)
+	for _, name := range []string{"d/x.txt", "d/sub/z.txt"} {
+		os.WriteFile(filepath.Join(root, filepath.FromSlash(name)), []byte("x"), 0o644)
+	}
+	a.Repos().RefreshRepo(r, WhyManual)
+	a.Tree().EnsureFiles(r)
+	wait("读好", func() bool { return idle(r)() && hasFile(r, "d/sub/z.txt") })
+	_, d := treeRow(t, a, "d")
+	wait("算好", func() bool { return strings.HasPrefix(a.Tree().RowTip(d), "2 个文件 · 共 2 B") })
+
+	n := FilesOf(r).Dir("d/sub")
+	n.Files = append(n.Files, "more.txt")
+	if tip := a.Tree().RowTip(d); !strings.HasPrefix(tip, "2 个文件") {
+		t.Fatalf("树的版本没变又数了一遍：%q", tip)
+	}
+	FilesOf(r).Version++
+	if tip := a.Tree().RowTip(d); !strings.HasPrefix(tip, "3 个文件") {
+		t.Fatalf("树变了没重数：%q", tip)
+	}
+}
+
 func TestEmptyDirsLazy(t *testing.T) {
 	old := files.MaxEmptyScan
 	files.MaxEmptyScan = 1 // 临时仓库有三四个文件：当大仓库

@@ -309,3 +309,46 @@ func TestSettingsReset(t *testing.T) {
 		t.Fatalf("恢复的没存进 state.json：%+v", st.Settings)
 	}
 }
+
+// 设置文档保存时值读不懂的键（主题不在表里、缩放超出范围）Clamp 换回默认，提示里说出来是哪几个：
+// 不能悄悄把手写的值丢掉还说"设置没变"。写明的默认值（zoom 100）意思没变，不报。
+func TestSettingsDocClampedToast(t *testing.T) {
+	a, _ := newTestApp(t, t.TempDir())
+	a.Prefs().OpenSettingsDoc()
+	d := a.Ed().CurrentDoc()
+	edit := func(old, new string) {
+		t.Helper()
+		txt := d.Buf.String()
+		i := strings.Index(txt, old)
+		if i < 0 {
+			t.Fatalf("设置文档里没有 %q", old)
+		}
+		d.Buf.Reset(txt[:i] + new + txt[i+len(old):])
+	}
+	edit(`"theme": ""`, `"theme": "solarized"`)
+	edit(`"zoom": 0`, `"zoom": 500`)
+	if err := a.Prefs().applySettingsDoc(d); err != nil {
+		t.Fatal(err)
+	}
+	if s := a.W.Shared.Settings; s.Theme != "" || s.Zoom != 0 {
+		t.Fatalf("读不懂的值套上了：%q %d", s.Theme, s.Zoom)
+	}
+	if a.Ws.Toast != "theme、zoom 的值用不了，换回了默认" {
+		t.Fatalf("提示是 %q", a.Ws.Toast)
+	}
+
+	edit(`"wrap": ""`, `"wrap": "all"`)
+	edit(`"editorSize": 0`, `"editorSize": 99`)
+	edit(`"zoom": 0`, `"zoom": 100`)
+	if err := a.Prefs().applySettingsDoc(d); err != nil {
+		t.Fatal(err)
+	}
+	if a.W.Shared.Settings.Wrap != "all" || a.Ws.Toast != "已应用 1 项设置；editorSize 的值用不了，换回了默认" {
+		t.Fatalf("软换行 %q，提示 %q", a.W.Shared.Settings.Wrap, a.Ws.Toast)
+	}
+
+	edit(`"zoom": 0`, `"zoom": 100`)
+	if err := a.Prefs().applySettingsDoc(d); err != nil || a.Ws.Toast != "设置没变" {
+		t.Fatalf("写明默认值：%v %q", err, a.Ws.Toast)
+	}
+}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"slices"
 	"sync/atomic"
 
 	"github.com/lemoeade/grove/internal/core"
@@ -63,6 +64,13 @@ func (em EdMod) DocHunks(d *docs.Doc) []text.DiffHunk {
 	hs := c.tr.Hunks(d.Base, d.Buf)
 	hunkRebuild.Add(int64(c.tr.Fulls() - n))
 	return hs
+}
+
+// dropHunks 把标签 d 从改动块的缓存里拿掉（标签关了、窗口关了、换了工作区）：缓存是进程共用的，
+// 不拿掉就一直拿着关掉的标签的缓冲区和 HEAD 那份，要等别的标签把它挤出去。
+func (em EdMod) dropHunks(d *docs.Doc) {
+	cs := &em.a.W.Proc.shared.peek
+	*cs = slices.DeleteFunc(*cs, func(c *peekCache) bool { return c.d == d })
 }
 
 // HunkAt 是新文件第 line 行落在哪一块（-1 为不在）：块里的行，或纯删除的块标记的那一行（删在它上面；删在文件末尾的标在最后一行）。

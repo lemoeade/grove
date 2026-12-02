@@ -112,6 +112,7 @@ func (ps PrefsMod) syncSettingsDocs() {
 
 // applySettingsDoc 是设置文档的保存（WriteDoc 里分出来的，不写盘）：严格地解（不认识的键、类型不对的值报错、
 // 光标跳到出错的地方，什么都不改），Clamp，整份换成它，所有窗口套上、存进 state.json；内容换成规范格式（Clamp 过的），算已保存。
+// 值读不懂、被 Clamp 换回默认的键在提示里说出来（不然手写的值悄悄没了，还提示"设置没变"）。
 func (ps PrefsMod) applySettingsDoc(d *docs.Doc) error {
 	s, err := workspace.ParseSettings([]byte(d.Buf.String()))
 	if err != nil {
@@ -122,6 +123,7 @@ func (ps PrefsMod) applySettingsDoc(d *docs.Doc) error {
 		ps.a.Fail(i18n.T("settings.json 不对"), settingsErrText(err))
 		return err
 	}
+	bad := workspace.ClampedKeys(s)
 	s.Clamp()
 	n := len(workspace.ChangedKeys(ps.a.W.Shared.Settings, s))
 	ps.a.W.Shared.Settings = s
@@ -132,6 +134,13 @@ func (ps PrefsMod) applySettingsDoc(d *docs.Doc) error {
 	ps.a.Ws.Toast = i18n.T("设置没变")
 	if n > 0 {
 		ps.a.Ws.Toast = i18n.Tn("已应用 %d 项设置", n)
+	}
+	if len(bad) > 0 {
+		keys := i18n.List(bad)
+		ps.a.Ws.Toast = i18n.Tf("%s 的值用不了，换回了默认", keys)
+		if n > 0 {
+			ps.a.Ws.Toast = i18n.Tn("已应用 %d 项设置；%s 的值用不了，换回了默认", n, keys)
+		}
 	}
 	return nil
 }

@@ -105,3 +105,62 @@ func TestTaskPalette(t *testing.T) {
 		t.Fatalf("没有任务：%d 项，%q", len(b.Ws.Palette.Items), b.Ws.Palette.Note)
 	}
 }
+
+// 任务复用叫任务名的空闲终端标签前要看 shell 还在不在仓库根：cd 到别处（仓库外、仓库里的子目录）的不用，新开一个
+// （任务说好在仓库根跑，敲在别的目录里跑的就是别的项目的脚本）。不起 shell：假终端报 OSC 7 的目录。
+func TestTaskTermNeedsRepoRoot(t *testing.T) {
+	root, ws := testutil.TempRepo(t)
+	a, wait := newTestApp(t, ws)
+	a.Ws.Term.agents = &agentPoller{quit: true}
+	r := a.Ws.Repos[0]
+	tm := a.Term()
+	sub := filepath.Join(root, "pkg")
+	if err := os.Mkdir(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	named := func() (n int) {
+		for _, tab := range TermsOf(r).Tabs {
+			if tab.Name == "test" {
+				n++
+			}
+		}
+		return n
+	}
+	moveTo := func(p *TermPane, dir string) {
+		p.Term.Feed([]byte("\x1b]7;file://localhost" + dir + "\x07"))
+		wait("shell 报了目录", func() bool { return p.shellDir() == dir })
+	}
+
+	tm.selectIdleTerm(r, "test")
+	first := tm.CurTermTab(r)
+	if first.Name != "test" || named() != 1 {
+		t.Fatalf("没开出任务的终端标签：%q，%d 个", first.Name, named())
+	}
+	p := first.Current()
+	fakeTerm(t, a, r, p, 900031)
+	TermsOf(r).Sel = 0
+	tm.selectIdleTerm(r, "test")
+	if tm.CurTermTab(r) != first || named() != 1 {
+		t.Fatalf("在仓库根空闲着的该接着用：%d 个", named())
+	}
+
+	for _, dir := range []string{t.TempDir(), sub} {
+		moveTo(p, dir)
+		n := named()
+		tm.selectIdleTerm(r, "test")
+		cur := tm.CurTermTab(r)
+		if cur == first || cur.Name != "test" || named() != n+1 {
+			t.Fatalf("shell 在 %s：用了原来的终端（%v），%d 个", dir, cur == first, named())
+		}
+		if d := cur.Current().workDir(false); d != "" {
+			t.Fatalf("新开的不在仓库根：%q", d)
+		}
+		tm.closeTab(r, cur)
+	}
+
+	moveTo(p, root) // 回到仓库根：又能用
+	tm.selectIdleTerm(r, "test")
+	if tm.CurTermTab(r) != first || named() != 1 {
+		t.Fatalf("回到仓库根之后没用原来的：%d 个", named())
+	}
+}

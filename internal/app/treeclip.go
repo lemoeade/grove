@@ -139,8 +139,10 @@ func CanIgnore(rows []TreeRow) bool {
 	return slices.ContainsFunc(rows, ignorable)
 }
 
+// 路径里带换行的不算：.gitignore 一行一条、没有转义换行的写法，写进去就成了另外几条规则（"x\n*" 会忽略整个仓库）。
 func ignorable(row TreeRow) bool {
-	return !row.Root && !row.Ignored && !row.Linked && row.Sub == 0 && row.Note == "" && !row.Repo.Plain
+	return !row.Root && !row.Ignored && !row.Linked && row.Sub == 0 && row.Note == "" && !row.Repo.Plain &&
+		!strings.ContainsAny(row.Path, "\n\r")
 }
 
 // IgnoreRows 是"添加到 .gitignore"：把 rows 里能加的（ignorable）的仓库内路径加到各自仓库根的 .gitignore 末尾，

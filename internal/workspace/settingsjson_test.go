@@ -161,3 +161,20 @@ func TestLangServerClamp(t *testing.T) {
 		t.Fatalf("全是默认的表该是 nil：%+v", s.LangServers)
 	}
 }
+
+// ClampedKeys：Clamp 会换回默认的手写值（主题不在表里、字号超出范围……）按结构体的顺序列出来；
+// 写明的默认值（zoom 100、默认强调色）只是记成零值，不算；几张表里的项不看，也不改 raw 的表。
+func TestClampedKeys(t *testing.T) {
+	hosts := []WebHost{{Kind: "nope", Host: "x"}, {Kind: WebKinds[0], Host: "y"}}
+	raw := Settings{Theme: "solarized", EditorSize: 99, Zoom: 100, Accent: DefaultAccent, Frost: DefaultFrost, Wrap: "all",
+		WebHosts: hosts}
+	if got := ClampedKeys(raw); !slices.Equal(got, []string{"theme", "editorSize"}) {
+		t.Fatalf("ClampedKeys = %q", got)
+	}
+	if raw.Theme != "solarized" || raw.Zoom != 100 || len(raw.WebHosts) != 2 || hosts[0].Kind != "nope" || hosts[1].Host != "y" {
+		t.Fatalf("改了 raw：%+v", raw)
+	}
+	if got := ClampedKeys(Settings{Zoom: 125, Theme: "dark"}); len(got) != 0 {
+		t.Fatalf("没有读不懂的值：%q", got)
+	}
+}

@@ -97,6 +97,9 @@ func newSession(srv *Server, sid string, req NewReq) (*session, error) {
 	if req.CellW > 0 && req.CellH > 0 {
 		term.ResizePixels(cols, rows, req.CellW, req.CellH)
 	}
+	if len(req.Feed) > 0 { // 上次的回滚赶在 shell 的第一笔输出之前，提示符接在它下面
+		term.Feed(req.Feed)
+	}
 	dir := req.Dir
 	if st, err := os.Stat(dir); dir == "" || err != nil || !st.IsDir() {
 		dir, _ = os.UserHomeDir()

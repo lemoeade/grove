@@ -210,6 +210,7 @@ type Leave struct {
 	To      string // 要换去的工作区；空为退出
 	Step    int    // LeaveDirty / LeaveWrites / LeaveJobs
 	Waiting bool   // 选了中断，等在跑的 git 命令结束
+	alert   *Alert // 开始等时最上面的出错提示（早就开着的，比如克隆失败）：等完了还是它就接着走，换了新的才停
 	roots   []string
 	jobs    []string
 }
@@ -358,7 +359,7 @@ func (sp SpaceMod) LeaveAnswer(i int) {
 	case LeaveWrites:
 		sp.stopWrites()
 		if len(sp.ops().WritesRunning()) > 0 {
-			l.Waiting = true
+			l.Waiting, l.alert = true, sp.win().Alerting()
 			sp.a.Ws.Toast = i18n.T("正在中断 git 命令…")
 			return // writesStopped 接着走
 		}
@@ -380,14 +381,14 @@ func (sp SpaceMod) stopWrites() {
 }
 
 // writesStopped 在一条写命令跑完后调（opDone）：在等中断的退出 / 换工作区，命令都结束了就接着走。
-// 中断后留下了锁文件（opDone 弹了提示）就不走了，先让人看到提示。
+// 中断后留下了锁文件（opDone 弹了提示）就不走了，先让人看到提示；等之前就开着的提示不算（不然退出悄悄没了）。
 func (sp SpaceMod) writesStopped() {
 	l := sp.a.Ws.Quit.Leave
 	if l == nil || !l.Waiting || len(sp.ops().WritesRunning()) > 0 {
 		return
 	}
 	l.Waiting = false
-	if sp.win().Alerting() != nil {
+	if al := sp.win().Alerting(); al != nil && al != l.alert {
 		sp.a.Ws.Quit.Leave = nil
 		sp.leaveDropped()
 		return

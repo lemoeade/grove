@@ -152,6 +152,77 @@ func TestWtAgent(t *testing.T) {
 	}
 }
 
+// 关掉的、shell 退了的格要从后台轮询的表里拿掉：表空了轮询才停（不然每 2 秒一次 ps -A 跑到关窗口），
+// 关掉的终端也不再被表拿着。
+func TestAgentsDropClosedPanes(t *testing.T) {
+	_, ws := testutil.TempRepo(t)
+	a, wait := newTestApp(t, ws)
+	a.Ws.Term.agents = &agentPoller{quit: true} // 后台轮询不起，只看交给它的表
+	r := a.Ws.Repos[0]
+	tm := a.Term()
+	_, tab1, p1 := tm.ActivePane()
+	tm.NewTerminal(r, "")
+	_, tab2, p2 := tm.ActivePane()
+	if tab1 == tab2 || p1 == p2 {
+		t.Fatal("没开出第二个终端标签")
+	}
+	fakeTerm(t, a, r, p1, 900011)
+	fakeTerm(t, a, r, p2, 900012)
+	tm.syncAgents()
+	table := func() []*TermPane {
+		ap := a.Ws.Term.agents
+		ap.mu.Lock()
+		defer ap.mu.Unlock()
+		var ps []*TermPane
+		for _, j := range ap.panes {
+			ps = append(ps, j.p)
+		}
+		return ps
+	}
+	if got := table(); len(got) != 2 {
+		t.Fatalf("两格都该在表里：%d", len(got))
+	}
+
+	tm.closeTab(r, tab2) // 关标签
+	if got := table(); len(got) != 1 || got[0] != p1 {
+		t.Fatalf("关掉的格还在表里：%d", len(got))
+	}
+
+	// shell 退了（OnExit 在终端的 goroutine 上，回主线程记）
+	tm.paneOptions(r, p1, p1.gen.Count(), r.Root).OnExit(0)
+	wait("记下退出", func() bool { return p1.Exited })
+	if got := table(); len(got) != 0 {
+		t.Fatalf("退了的格还在表里：%d", len(got))
+	}
+}
+
+// shell 退了的格不算"等你"：响过的铃没人能应，工作树行、标签上不能一直挂着。
+func TestExitedPaneNotWaiting(t *testing.T) {
+	_, ws := testutil.TempRepo(t)
+	a, wait := newTestApp(t, ws)
+	a.Ws.Term.agents = &agentPoller{quit: true}
+	r := a.Ws.Repos[0]
+	tm := a.Term()
+	main := Worktree{Worktree: git.Worktree{Path: r.Root, Main: true}}
+	_, tab, p := tm.ActivePane()
+	fakeTerm(t, a, r, p, 900021)
+	p.Term.Feed([]byte("\a")) // 键盘不在终端里：记成等你
+	wait("响铃记上", func() bool { return tm.PaneAgent(p) == AgentWaiting })
+	if s := tm.WtAgent(r, main); s.State != AgentWaiting || s.Pane != p {
+		t.Fatalf("响铃之后：%+v", s)
+	}
+	p.Exited = true
+	if k := tm.PaneAgent(p); k != AgentNone {
+		t.Fatalf("退了的格还是 %v", k)
+	}
+	if k := tm.TabAgent(tab); k != AgentNone {
+		t.Fatalf("标签还是 %v", k)
+	}
+	if s := tm.WtAgent(r, main); s.State != AgentNone || s.Pane != nil {
+		t.Fatalf("工作树上还是 %+v", s)
+	}
+}
+
 // 前台命令的名字：路径去掉、登录 shell 的 - 去掉；node / bun / python 跑的脚本按脚本名。
 func TestJobName(t *testing.T) {
 	for _, c := range []struct {

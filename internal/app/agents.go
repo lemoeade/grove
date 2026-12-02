@@ -111,13 +111,13 @@ func (p *TermPane) seen() { p.bellAt = time.Time{} }
 
 // PaneAgent 是一格终端上 agent 的状态（只看记下的，不跑命令）。
 func (tm TermMod) PaneAgent(p *TermPane) AgentKind {
-	if p == nil || p.Term == nil {
+	if p == nil || p.Term == nil || p.Exited { // shell 退了的格谁也不等：响过的铃没人能应（留着就一直是"等你"）
 		return AgentNone
 	}
 	if !p.bellAt.IsZero() {
 		return AgentWaiting
 	}
-	if p.Exited || !tm.isAgent(p.job) {
+	if !tm.isAgent(p.job) {
 		return AgentNone
 	}
 	if out := p.lastOutput(); !out.IsZero() && tm.now().Sub(out) < agentQuiet {
@@ -247,7 +247,8 @@ type agentJob struct {
 	local bool
 }
 
-// syncAgents 把开着的终端交给后台轮询（主线程：格认领到进程号、接上 termd、关了、前台换了之后）；有格没起就起。
+// syncAgents 把开着的终端交给后台轮询（主线程：格认领到进程号、接上 termd、关了、shell 退了、前台换了之后）；有格没起就起。
+// 关了、退了也要换表：不然表里只剩死格，轮询停不下来（每 2 秒一次 ps -A），关掉的终端也一直被它拿着。
 func (tm TermMod) syncAgents() {
 	var jobs []agentJob
 	tm.eachPane(func(_ *Repo, p *TermPane) {

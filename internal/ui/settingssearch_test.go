@@ -241,10 +241,10 @@ func TestSettingsDoc(t *testing.T) {
 	if st, _ := uitest.LoadState(stateDir); st.Settings.Theme != "dark" {
 		t.Fatal("套上的设置没存进 state.json")
 	}
-	// Clamp：读不懂的值换回默认，内容也换成规范的
+	// Clamp：读不懂的值换回默认，内容也换成规范的，提示里说是哪个键
 	replace(`"editorSize": 0`, `"editorSize": 99`)
 	save()
-	if uitest.Settings(a).EditorSize != 0 || !strings.Contains(uitest.Text(d), `"editorSize": 0,`) || !toasted("设置没变") || d.Modified() {
+	if uitest.Settings(a).EditorSize != 0 || !strings.Contains(uitest.Text(d), `"editorSize": 0,`) || !toasted("editorSize 的值用不了，换回了默认") || d.Modified() {
 		t.Fatalf("超出范围的字号：%v %q", uitest.Settings(a).EditorSize, uitest.Toast(a))
 	}
 

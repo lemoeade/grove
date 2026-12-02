@@ -78,7 +78,7 @@ func (tm TermMod) taskItems(q string) ([]PaletteItem, string) {
 	return items, ""
 }
 
-// RunTask 在仓库 r 里跑任务 t：有叫任务名、前台没在跑命令的终端标签就用它，不然在最后新开一个（名字是任务名）；
+// RunTask 在仓库 r 里跑任务 t：有叫任务名、前台没在跑命令、shell 还在仓库根的终端标签就用它，不然在最后新开一个（名字是任务名）；
 // 在仓库根跑，切到这个仓库、打开底栏、键盘给它，记进跑过的任务。shell 没启动的先启动、出了提示符再敲。
 func (tm TermMod) RunTask(r *Repo, t tasks.Task) {
 	if t.Cmd == "" {
