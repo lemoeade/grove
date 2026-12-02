@@ -173,21 +173,24 @@ type revCounts struct{ n, pushed, behind, local int }
 
 // UndoCommit 撤销上一次提交（git reset --soft HEAD~1）：改动留在暂存区，提交信息回到提交框——框里已经有字的
 // 不覆盖，放进提交信息历史（空框里按 ↑ 取）。只在这个提交已经推送过时先问。
+// 撤销的是点的时候看到的那个提交：排到它、跑之前（后台）核对 HEAD 还是它，排在前面的命令（拉取、合并、拣选……）
+// 或终端挪了 HEAD 就不跑——不然撤销的是那条命令的提交，框里填的又是原来那个的信息。
 func (om OpsMod) UndoCommit(r *Repo) {
 	if om.Blocked(UndoWhy(r)) {
 		return
 	}
 	run := func() {
-		root := r.Root
-		core.Go(repoScope(om.a, r), func(context.Context) (string, error) {
-			msg := git.LastMessage(root)
-			return msg, nil
-		}, func(msg string, _ error) {
-			if r.Gone() {
-				return
+		head := r.Extra.Head
+		var msg string // check 在后台写、Then 在主线程读：Then 在 check 跑完之后才排上主线程
+		check := func(_ context.Context, root string) error {
+			out, err := git.Run(root, "rev-parse", "-q", "--verify", "HEAD")
+			if err != nil || strings.TrimSpace(string(out)) != head {
+				return humanErr(i18n.T("仓库的 HEAD 变了，没有撤销；看一眼再试"))
 			}
-			om.RunOpThen(r, i18n.T("撤销上次提交"), func(string) { om.git().refillCommit(r, msg) }, "reset", "-q", "--soft", "HEAD~1")
-		})
+			msg = git.LastMessage(root)
+			return nil
+		}
+		om.runChecked(r, i18n.T("撤销上次提交"), check, func(string) { om.git().refillCommit(r, msg) }, "reset", "-q", "--soft", "HEAD~1")
 	}
 	if r.Extra.HeadPushed() {
 		om.a.AskDanger(om.a.inRepo(r, i18n.T("撤销已经推送过的提交？")), i18n.T("这个提交已经推送过，撤销后要强制推送。改动留在暂存区，提交信息回到提交框。"),

@@ -310,6 +310,7 @@ func (tr TreeMod) rename(r *Repo, from, to string) error {
 			d.Moved(to + d.Rel[len(from):])
 		}
 	}
+	tr.edTabs().sidePreviewsMoved()
 	FilesOf(r).Moved(from, to)
 	if files.DirOf(from) != files.DirOf(to) { // 文件树里拖到别的目录
 		tr.a.Log(r, i18n.Tf("移动 %s → %s", from, to), "", false)

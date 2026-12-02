@@ -122,6 +122,17 @@ func (em EdMod) closeSidePreviews(d *docs.Doc) {
 	}
 }
 
+// sidePreviewsMoved 在文件标签换了路径（应用里的重命名 / 移动）之后让跟着它们的并排预览也换过去：路径、标题，
+// 图片和链接按新目录解析，SidePreviewOf 也认得出来。
+func (em EdMod) sidePreviewsMoved() {
+	for _, pv := range em.AllDocs() {
+		if src := pv.Side.Source; pv.Kind == docs.MDPreview && src != nil && (pv.Root != src.Root || pv.Rel != src.Rel || pv.Abs != src.Abs) {
+			pv.Root, pv.Rel, pv.Abs = src.Root, src.Rel, src.Abs
+			pv.Title = sidePreviewTitle(src, pv.Side.Locked)
+		}
+	}
+}
+
 // sidePreviewTitle 是并排预览标签的标题：锁定的写成“[预览] guide.md”（VS Code 的写法），跟着走的是“预览 guide.md”。
 func sidePreviewTitle(src *docs.Doc, locked bool) string {
 	if locked {

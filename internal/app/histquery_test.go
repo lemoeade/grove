@@ -27,6 +27,7 @@ func TestParseHistQuery(t *testing.T) {
 		{"since:yesterday until:“2 weeks ago”", HistQuery{After: "yesterday", Before: "2 weeks ago"}},
 		{"after:2026-13-01 before:2026-02-30", HistQuery{Bad: []string{"2026-13-01", "2026-02-30"}}},
 		{"path:internal/app/ 路径:docs path:a.txt", HistQuery{Paths: []string{"internal/app", "docs", "a.txt"}}},
+		{"path:/ path:\"/\"", HistQuery{Paths: []string{".", "."}}}, // 只有 / 是整个仓库，不是空的 pathspec
 		{`"带 空格 的词"`, HistQuery{Words: "带 空格 的词"}},
 		{"“全角 引号”", HistQuery{Words: "全角 引号"}},
 		{`"author:ada"`, HistQuery{Words: "author:ada"}},
@@ -82,6 +83,7 @@ func TestHistSearchFields(t *testing.T) {
 		{"after:2026-10-02 app", []string{"修 app"}},
 		{"/^(加|写)/", []string{"写 docs", "加 app"}},
 		{"path:docs path:app/a.go author:ada", []string{"加 app"}},
+		{"path:/ author:bob", []string{"修 app", "写 docs"}},
 	} {
 		if got := subjects(tc.q); !slices.Equal(got, tc.want) {
 			t.Errorf("%q：%q，应为 %q", tc.q, got, tc.want)

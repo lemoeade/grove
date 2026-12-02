@@ -167,7 +167,7 @@ func TestMarkResolved(t *testing.T) {
 	}
 }
 
-// 没开着的冲突文件：磁盘上还有标记就问，点了才 git add（标记原样进索引）。
+// 没开着的冲突文件：磁盘上还有标记就问，点了才 git add（标记原样进索引）。读文件数标记在后台，不在主线程上。
 func TestMarkResolvedPath(t *testing.T) {
 	repo := testutil.ConflictRepo(t, "merge", "c.txt", "1\n2\n3\n", "1\n我的\n3\n", "1\n他们的\n3\n")
 	a, wait := newTestApp(t, testutil.Workspace(t, repo.Root))
@@ -175,7 +175,11 @@ func TestMarkResolvedPath(t *testing.T) {
 	a.Repos().RefreshRepo(r, WhyManual)
 	wait("读状态", idle(r))
 	a.Ops().MarkResolvedPath(r, "c.txt")
-	if a.Win().Confirming() == nil || a.Win().Confirming().Button != "仍然标记" {
+	if a.Win().Confirming() != nil {
+		t.Fatal("磁盘上的文件应在后台读，不在点的那一下读完就问")
+	}
+	wait("读磁盘上的标记", func() bool { return a.Win().Confirming() != nil })
+	if a.Win().Confirming().Button != "仍然标记" {
 		t.Fatalf("磁盘上有标记应先问: %+v", a.Win().Confirming())
 	}
 	a.Win().Accept()

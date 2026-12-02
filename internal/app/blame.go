@@ -135,6 +135,13 @@ func BlameStale(d *docs.Doc) bool {
 	return BlameOf(d).Blame != nil && d.Modified()
 }
 
+// BlameDim 是装订线要画淡：上面那份 blame 对不上现在的内容——改了没保存（BlameStale），或者保存了、提交了、切了分支，
+// 正按新的一版重读、画的还是上一版的（行可能错开，说的人可能不对）。读回来就不淡了。
+func BlameDim(d *docs.Doc) bool {
+	st := BlameOf(d)
+	return st.Blame != nil && (st.Loading || d.Modified())
+}
+
 // EnsureBlame 在开着 blame（装订线或行内）的标签上按需（重）读：界面每帧画装订线前、SyncInlineBlame 里调。改了没保存时不重读（git blame 读的是
 // 磁盘上的那份），接着用上一次的、画淡一点；一次都还没读过（改着的时候才打开）就先读磁盘上的那份。
 func (hm HistMod) EnsureBlame(d *docs.Doc) {

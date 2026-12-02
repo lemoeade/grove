@@ -1,8 +1,11 @@
 package history
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -270,5 +273,119 @@ func TestHistoryRename(t *testing.T) {
 	}
 	if n, _ := s.Move(filepath.Join(dir, "没记过"), d1, false); n != 0 {
 		t.Error("没记过的文件改名不该挪")
+	}
+}
+
+// TestPruneLetsSavesThrough：Prune 一个目录拿一次锁，不从头拿到尾：清理走到一半（两个目录之间）记一条，不用等它走完。
+// 过期删、超总量删都是这样；目录的 Move、All 走遍目录时也一样。
+func TestPruneLetsSavesThrough(t *testing.T) {
+	s, c := newStore(t)
+	s.Limit = 4 << 10
+	dir := t.TempDir()
+	for i := range 4 {
+		c.tick(time.Second)
+		s.Record(filepath.Join(dir, strconv.Itoa(i)+".txt"), []byte(strings.Repeat("x", 2<<10)), WhySave)
+	}
+	saved := filepath.Join(dir, "保存.txt")
+	steps := 0
+	s.between = func() {
+		steps++
+		done := make(chan error, 1)
+		go func() { // 界面线程上的保存
+			c := strconv.Itoa(steps)
+			_, err := s.Record(saved, []byte(c), WhySave)
+			done <- err
+		}()
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Error(err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("清理走着的时候保存等着它")
+		}
+	}
+	n, err := s.Prune(365)
+	if err != nil || n == 0 {
+		t.Fatalf("Prune 删了 %d 条：%v", n, err)
+	}
+	if steps < 4 {
+		t.Fatalf("走了 %d 步", steps)
+	}
+	if len(s.Load(saved).Entries) == 0 {
+		t.Error("清理期间记的那条没了")
+	}
+	steps = 0
+	s.All()
+	s.Move(dir, filepath.Join(t.TempDir(), "挪走"), true)
+	if steps == 0 {
+		t.Error("All / Move 走遍目录时没让保存进来")
+	}
+}
+
+// TestDue：记进来的内容过了总量上限的八分之一才说该清理，说过一次从头数。
+func TestDue(t *testing.T) {
+	s, c := newStore(t)
+	s.Limit = 8 << 10
+	abs := filepath.Join(t.TempDir(), "a.txt")
+	s.Record(abs, []byte(strings.Repeat("a", 512)), WhySave)
+	if s.Due() {
+		t.Fatal("才记了 512 字节就说该清理")
+	}
+	c.tick(time.Minute)
+	s.Record(abs, []byte(strings.Repeat("b", 600)), WhySave)
+	if !s.Due() {
+		t.Fatal("记了 1.1 KB（上限 8 KB）该清理了")
+	}
+	if s.Due() {
+		t.Error("说过一次没从头数")
+	}
+}
+
+// TestContentPathPruned：条目读出来以后被清理掉了，ContentPath 说不存在，不给一个打不开的路径。
+func TestContentPathPruned(t *testing.T) {
+	s, c := newStore(t)
+	abs := filepath.Join(t.TempDir(), "a.txt")
+	s.Record(abs, []byte("早先"), WhySave)
+	e, _ := s.Load(abs).Latest()
+	c.tick(40 * 24 * time.Hour)
+	s.Record(abs, []byte("现在"), WhySave)
+	if n, _ := s.Prune(30); n != 1 {
+		t.Fatalf("清理了 %d 条", n)
+	}
+	if p, err := s.ContentPath(abs, e); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("清理掉的那条：%q %v", p, err)
+	}
+	if _, err := s.Content(abs, e); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("Content：%v", err)
+	}
+}
+
+// TestMoverOrder：排上的挪动按排的顺序做，后排的先跑起来也等前面的：a/ 改成 b/、b/x 改成 b/y，最后在 b/y 下。
+func TestMoverOrder(t *testing.T) {
+	s, _ := newStore(t)
+	root := t.TempDir()
+	a, b := filepath.Join(root, "a"), filepath.Join(root, "b")
+	s.Record(filepath.Join(a, "x.go"), []byte("x"), WhySave)
+	first := s.Mover(a, b, true)
+	second := s.Mover(filepath.Join(b, "x.go"), filepath.Join(b, "y.go"), false)
+	done := make(chan int, 1)
+	go func() {
+		n, _ := second()
+		done <- n
+	}()
+	select {
+	case <-done:
+		t.Fatal("后排的没等前面的就挪了")
+	case <-time.After(50 * time.Millisecond):
+	}
+	if n, err := first(); n != 1 || err != nil {
+		t.Fatalf("第一次挪了 %d 个：%v", n, err)
+	}
+	if n := <-done; n != 1 {
+		t.Fatalf("第二次挪了 %d 个", n)
+	}
+	if x := s.Load(filepath.Join(b, "y.go")); len(x.Entries) != 3 || x.Path != filepath.Join(b, "y.go") {
+		t.Errorf("b/y.go：%+v", x)
 	}
 }

@@ -102,6 +102,7 @@ and multi-selection `Git.Chosen` are all recorded by key, so after a refresh mov
 
 - Multi-select operations (`StageChanges` / `UnstageChanges` / `DiscardChanges` / `OpenDiffs`) are first grouped by
   repository (`byRepo`), then queued in each repository's own queue; opening more than 20 Diffs at once asks for confirmation first.
+  Unstaging a staged rename passes both paths (`Unstage` adds `Change.Orig`), or the deletion of the old path would stay staged.
 - The inline buttons that appear on a hovered change row (or the selected row when the list has the keyboard;
   `changeActions` / `stageActions` in `ui/gitbar.go`) use `MenuChanges`, with the same convention as the context menu
   (`actOn` in `app/chosen.go`): if the row under the pointer is part of a multi-selection of two or more rows, the action
@@ -281,6 +282,8 @@ Conflict markers are parsed by `docs/conflicts.go`: `ParseConflicts`, plus the `
 
 `ResolveConflict` / `ResolveAll` in `app/conflicts.go` only change the buffer: keep ours, theirs, or both. Only
 `MarkResolved` runs a git write command: it saves the file first, then runs `git add`; if the file still contains conflict markers, it asks first.
+For a conflicted file that isn't open (`MarkResolvedPath`, the ✓ on a Git panel row) the file on disk is read and its
+markers counted in the background before asking or staging.
 
 - Conflicted files are in the Git panel's "Conflicts" group (`Change{Kind: Conflict}`); a single click opens them in the
   editor (`OpenConflict`, falling back to opening a Diff if the file is gone), and the conflicts are resolved there.
@@ -304,7 +307,9 @@ The buttons are Continue / Skip / Abort (`app/ongoing.go`: `ContinueOngoing`, `S
   again, not as an error; only other non-zero exits are failures.
 
 Everyday operations are in `app/gitdaily.go`: `Merge`, `RebaseOnto`, `CherryPick`, `Revert`, `ResetTo` (soft / mixed /
-hard; hard needs confirmation), `UndoCommit` (soft-resets one commit and puts its message back in the commit box),
+hard; hard needs confirmation), `UndoCommit` (soft-resets one commit and puts its message back in the commit box; an
+`Op.Check` first makes sure HEAD is still the commit that was shown when it was clicked, so a pull or merge queued before it
+isn't undone instead),
 `PushForce` (`--force-with-lease`), `Sync` (pull, then push). When one stops on a conflict it hands off to the banner
 (`stopOp`). `inHead` tells whether a commit is on the current branch; the set reachable from HEAD through the loaded history is
 kept on `History` (`reach`) and recomputed only when HEAD or the loaded history changes, so the branch menu asking it for
@@ -343,14 +348,18 @@ The right-panel history can show a branch's or tag's history (`Hist.At.Kind`), o
 
 `git.LogQuery` builds the log arguments: search terms, all branches, path. The right panel's search box is parsed by `ParseHistQuery`:
 
-- `key:value`: `author:` / `作者:`, `path:` / `路径:`, `after:` / `since:` / `之后:`, `before:` / `until:` / `之前:`;
+- `key:value`: `author:` / `作者:`, `path:` / `路径:` (leading and trailing `/` dropped; `path:/` is the whole repository, `.`), `after:` / `since:` / `之后:`, `before:` / `until:` / `之前:`;
 - `/regex/`;
 - Dates are handed to git's own date parser (`git.ResolveDate`), so things like `2.weeks.ago` work.
 
 File history uses `--follow`; git can't combine `--follow` with search terms, so in that case up to `MaxFollowSearch`
 (5000) commits are read and filtered in Go (`matchLocal`).
 
-A page (`LogPage`) is 200 commits; scrolling down loads the next page.
+A page (`LogPage`) is 200 commits; scrolling down loads the next page. A refresh after the repository changed reads the
+same view again with as many pages as were loaded (rounded up to whole pages), so pages read with "Load 200 More" and a selected
+commit on them survive staging or committing; changing the search, filter or ref reads only the first page. With "Agent
+commits only" a page is filtered after it is read, so the "All Repositories" view can find nothing in the pages read so
+far while there are more: it says there are no matching commits and still offers "Load 200 More".
 
 #### Commit details, comparison, stashes
 
@@ -426,7 +435,9 @@ many commits git log has read, and the next page continues from there.
 
 `app/blame.go`, `git/blame.go`: `ReadBlame` reads `blame --porcelain` and caches it by `BlameKey` (file + revision). A
 column is overlaid on the left of the editor (`ui/blame.go`, using the editor's Margin; blocks line up through `ged.Diff.Viewport().LineTop` on Grove's editor, `St.LineTop` on mygo's), and there is also an inline blame
-for the cursor line only. Clicking a block finds that commit in the right-panel history (`ShowInHistory`).
+for the cursor line only. Clicking a block finds that commit in the right-panel history (`ShowInHistory`). While a new
+blame is being read (after a save, commit or branch switch) the column keeps the previous one, drawn faded (`BlameDim`,
+like an unsaved edit), since its lines may be off; the inline blame hides instead.
 
 ### Commit graph
 

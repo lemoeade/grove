@@ -90,7 +90,7 @@ func blameColumn(ws *wsView, actHist blameColumnHistActs, actEd blameColumnEdAct
 		})
 		return
 	}
-	if app.BlameStale(d) {
+	if app.BlameDim(d) {
 		col.Opacity(0.5)
 	}
 	n := d.Buf.LineCount()

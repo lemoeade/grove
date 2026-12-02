@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"regexp"
 	"strings"
@@ -62,8 +63,8 @@ func ParseHistQuery(s string) HistQuery {
 		switch key {
 		case "author":
 			q.Authors = append(q.Authors, val)
-		case "path":
-			q.Paths = append(q.Paths, strings.Trim(val, "/"))
+		case "path": // 前后的 / 去掉；只有 / 的是整个仓库（git 不认空的 pathspec，整个历史会读失败）
+			q.Paths = append(q.Paths, cmp.Or(strings.Trim(val, "/"), "."))
 		case "after", "before":
 			d, ok := normDate(val)
 			if !ok {

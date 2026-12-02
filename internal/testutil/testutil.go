@@ -124,6 +124,26 @@ func (r *Repo) Commit(msg string) {
 	r.Git("commit", "-q", "-m", msg)
 }
 
+// ManyCommits 用 git fast-import 在当前分支上一下接 n 个空提交（"m1" … "mn"，从 2026-09 起一秒一个），
+// 比一条条 git commit 快得多（读好几页历史的测试用）。
+func (r *Repo) ManyCommits(n int) {
+	r.t.Helper()
+	ref, head := r.Git("symbolic-ref", "HEAD"), r.Git("rev-parse", "HEAD")
+	var b strings.Builder
+	for i := 1; i <= n; i++ {
+		msg := fmt.Sprintf("m%d", i)
+		fmt.Fprintf(&b, "commit %s\ncommitter %s <t@example.com> %d +0000\ndata %d\n%s\n", ref, Author, 1790000000+i, len(msg), msg)
+		if i == 1 {
+			fmt.Fprintf(&b, "from %s\n", head)
+		}
+	}
+	cmd := exec.Command("git", "fast-import", "--quiet")
+	cmd.Dir, cmd.Env, cmd.Stdin = r.Root, gitEnv(), strings.NewReader(b.String())
+	if out, err := cmd.CombinedOutput(); err != nil {
+		r.t.Fatalf("git fast-import: %v\n%s", err, out)
+	}
+}
+
 // SubmoduleRepo 建一个有两个子模块的临时仓库 name：lib 是另一个临时仓库（两次提交，a.txt、b.txt），
 // vendor/lib 初始化了、检出着记录的那次，"vendor/lib 2"（路径里有空格）登记了但 deinit 了（没初始化，留着空目录）。
 // 子模块从本机路径克隆，要 -c protocol.file.allow=always（git 2.38 起默认不让）。

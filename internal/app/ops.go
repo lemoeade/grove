@@ -43,7 +43,14 @@ func (om OpsMod) Stage(r *Repo, paths ...string) {
 }
 
 // Unstage 取消暂存（git restore --staged -- paths）。选中同 Stage。
+// 已暂存的重命名连原路径一起：只给新路径，原路径的删除还留在暂存区里（取消了一半，误提交会记下删除）。
 func (om OpsMod) Unstage(r *Repo, paths ...string) {
+	paths = slices.Clone(paths)
+	for _, ch := range r.Status.Changes {
+		if ch.Kind == git.Staged && ch.Code == 'R' && ch.Orig != "" && slices.Contains(paths, ch.Path) && !slices.Contains(paths, ch.Orig) {
+			paths = append(paths, ch.Orig)
+		}
+	}
 	om.git().markGitAfter(r, paths)
 	om.RunOp(r, i18n.T("取消暂存"), append([]string{"restore", "--staged", "--"}, paths...)...)
 }

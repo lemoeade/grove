@@ -3,7 +3,9 @@ package app
 import (
 	"cmp"
 	"context"
+	"errors"
 	"github.com/lemoeade/grove/internal/text"
+	"io/fs"
 	"log"
 	"os"
 	"path/filepath"
@@ -96,24 +98,67 @@ func (hm HistMod) recordLocal(abs, why string) {
 		log.Printf("本地历史：记 %s：%v", abs, err)
 	}
 	hm.localChanged(abs)
+	if s := hm.LocalHist(); s.Due() { // 启动后清理过一次、一直开着又记了很多：再清理一次，总量守在上限上
+		hm.pruneLocal(s, hm.a.W.Shared.Settings.LocalHistoryDays())
+	}
 }
 
 // localMoved 跟着应用里的重命名 / 移动（rename，含撤销文件操作时改回去）挪本地历史；dir 是挪的目录。
+// 挪在后台（目录的要走遍整个本地历史目录），按排的顺序一次一次做（history.Store.Mover）。右栏的路径模式、
+// 本地历史的比较标签马上换到新路径；比较标签左边那份内容挪完了再换过去、重读。
 func (hm HistMod) localMoved(oldAbs, newAbs string, dir bool) {
 	s := hm.LocalHist()
 	if s == nil {
 		return
 	}
-	if n, err := s.Move(oldAbs, newAbs, dir); err != nil {
-		log.Printf("本地历史：%s 改名成 %s（挪了 %d 个文件的）：%v", oldAbs, newAbs, n, err)
+	moved := func(p string) (string, bool) {
+		switch {
+		case p == oldAbs:
+			return newAbs, true
+		case dir && strings.HasPrefix(p, oldAbs+string(filepath.Separator)):
+			return newAbs + p[len(oldAbs):], true
+		}
+		return p, false
 	}
-	if hm.a.Ws.Hist.LocalPath == oldAbs {
-		hm.a.Ws.Hist.LocalPath = newAbs
+	pathMode := ""
+	if p, ok := moved(hm.a.Ws.Hist.LocalPath); ok {
+		hm.a.Ws.Hist.LocalPath, pathMode = p, p
 	}
-	hm.localChanged(newAbs)
+	var tabs []*docs.Doc
+	for _, d := range hm.edTabs().AllDocs() {
+		if right, ok := moved(d.Compare.Right); ok && IsLocalCompare(d) {
+			d.Compare.Right, d.Title = right, localCompareTitle(right, d.Snapshot)
+			tabs = append(tabs, d)
+		}
+	}
+	move := s.Mover(oldAbs, newAbs, dir)
+	core.Go(wsScope(hm.a), func(context.Context) (int, error) { return move() }, func(n int, err error) {
+		if err != nil {
+			log.Printf("本地历史：%s 改名成 %s（挪了 %d 个文件的）：%v", oldAbs, newAbs, n, err)
+		}
+		for _, d := range tabs {
+			if !slices.Contains(hm.edTabs().AllDocs(), d) {
+				continue
+			}
+			es := s.Load(d.Compare.Right).Entries
+			if i := slices.IndexFunc(es, func(e history.Entry) bool { return e.T == d.Snapshot }); i >= 0 {
+				if p, err := s.ContentPath(d.Compare.Right, es[i]); err == nil {
+					d.Abs = p
+				}
+			}
+			hm.edTabs().Reload(d)
+		}
+		if !dir {
+			hm.localChanged(newAbs)
+		}
+		if pathMode != "" && pathMode != newAbs {
+			hm.localChanged(pathMode)
+		}
+	})
 }
 
-// startLocalHistory 在启动后 PruneDelay 在后台清理一次：删超过保留天数的条目、超总量的从最早的删起。
+// startLocalHistory 在启动后 PruneDelay 在后台清理一次：删超过保留天数的条目、超总量的从最早的删起。之后记进来的
+// 多了（history.Store.Due）recordLocal 再清理。
 func (hm HistMod) startLocalHistory() {
 	s := hm.LocalHist()
 	if s == nil {
@@ -128,9 +173,25 @@ func (hm HistMod) startLocalHistory() {
 		return
 	}
 	days := hm.a.W.Shared.Settings.LocalHistoryDays()
-	time.AfterFunc(PruneDelay, func() {
-		if n, err := s.Prune(days); n > 0 || err != nil {
+	time.AfterFunc(PruneDelay, func() { hm.pruneLocal(s, days) })
+}
+
+// pruneLocal 在后台清理一次本地历史（Prune 只在每个目录上短短地拿锁，保存不用等它走完）。删了条目就重读这个窗口里
+// 正看着的本地历史，删掉的行不再留着；别的窗口点到删掉的那一条时再重读（OpenLocalCompare）。
+func (hm HistMod) pruneLocal(s *history.Store, days int) {
+	core.Go(keepScope(hm.a), func(context.Context) (int, error) { return s.Prune(days) }, func(n int, err error) {
+		if n > 0 || err != nil {
 			log.Printf("本地历史：清理了 %d 条（留 %d 天）%v", n, days, cmp.Or[any](err, ""))
+		}
+		if n > 0 {
+			for _, r := range hm.a.Ws.Repos {
+				if HistOf(r).localFor != "" {
+					hm.loadLocal(r)
+				}
+			}
+			if p := hm.a.Ws.Hist.LocalPath; p != "" {
+				hm.a.Ws.Hist.LocalRows = s.Load(p).Entries
+			}
 		}
 	})
 }
@@ -257,16 +318,36 @@ func (hm HistMod) OpenLocalCompare(abs string, e history.Entry, pin bool) *docs.
 	if s == nil {
 		return nil
 	}
-	p, err := s.ContentPath(abs, e)
-	if err != nil {
-		hm.a.Fail(i18n.T("读本地历史失败"), err)
+	p, ok := hm.localContentPath(s, abs, e)
+	if !ok {
 		return nil
 	}
 	d := docs.NewCompare(p, abs, nil)
 	d.Snapshot = e.T
-	name := filepath.Base(abs)
-	d.Title = i18n.Tf("%s · %s 的本地历史 ↔ %s", name, LocalStamp(e.Time()), name)
+	d.Title = localCompareTitle(abs, e.T)
 	return hm.tree().openCompareAs(d, pin)
+}
+
+// localContentPath 是 abs 的本地历史 e 的内容文件。读不到时提示，ok 为假：已经清理、删掉了的（列表是之前读的）
+// 说"没有了"，正看着的本地历史重读，那一行就不在了。
+func (hm HistMod) localContentPath(s *history.Store, abs string, e history.Entry) (p string, ok bool) {
+	p, err := s.ContentPath(abs, e)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		hm.a.Ws.Toast = i18n.T("这一条本地历史已经没有了")
+		hm.localChanged(abs)
+		return "", false
+	case err != nil:
+		hm.a.Fail(i18n.T("读本地历史失败"), err)
+		return "", false
+	}
+	return p, true
+}
+
+// localCompareTitle 是 abs 的本地历史（时间 t）↔ abs 的比较标签的标题。
+func localCompareTitle(abs string, t int64) string {
+	name := filepath.Base(abs)
+	return i18n.Tf("%s · %s 的本地历史 ↔ %s", name, LocalStamp(time.UnixMilli(t)), name)
 }
 
 // IsLocalCompare 是本地历史的一条和工作区里的文件比较的标签。
@@ -302,9 +383,8 @@ func (hm HistMod) OpenLocalFile(abs string, e history.Entry) *docs.Doc {
 	if s == nil {
 		return nil
 	}
-	p, err := s.ContentPath(abs, e)
-	if err != nil {
-		hm.a.Fail(i18n.T("读本地历史失败"), err)
+	p, ok := hm.localContentPath(s, abs, e)
+	if !ok {
 		return nil
 	}
 	d := docs.NewPath(p)

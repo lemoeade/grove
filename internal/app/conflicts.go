@@ -1,10 +1,12 @@
 package app
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
 
+	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
@@ -131,7 +133,8 @@ func (om OpsMod) MarkResolved(d *docs.Doc) {
 }
 
 // MarkResolvedPath 是 Git 栏冲突行的"标记为已解决"（行上的 ✓、右键）：文件开着就照它的标签来（先保存）；
-// 没开着就看磁盘上的文件还有没有冲突标记，有就先问。
+// 没开着就看磁盘上的文件还有没有冲突标记，有就先问。读文件、数标记在后台（文件可能很大、卷可能很慢），
+// 回来了再问 / 暂存。
 func (om OpsMod) MarkResolvedPath(r *Repo, rel string) {
 	for _, d := range om.edTabs().AllDocs() {
 		if d.IsFile() && d.Root == r.Root && d.Rel == rel && d.Buf != nil {
@@ -140,19 +143,26 @@ func (om OpsMod) MarkResolvedPath(r *Repo, rel string) {
 		}
 	}
 	mark := func() { om.Stage(r, rel) }
-	b, err := os.ReadFile(filepath.Join(r.Root, filepath.FromSlash(rel)))
-	switch {
-	case errors.Is(err, os.ErrNotExist): // 一边删了：git add -A 按删掉记
-	case err != nil:
-		om.a.Fail(i18n.T("标记为已解决"), err)
-		return
-	default:
-		if n := len(docs.ParseConflicts(string(b))); n > 0 {
-			om.askMarkers(n, mark)
-			return
+	abs := filepath.Join(r.Root, filepath.FromSlash(rel))
+	core.Go(repoScope(om.a, r), func(context.Context) (int, error) {
+		b, err := os.ReadFile(abs)
+		if errors.Is(err, os.ErrNotExist) { // 一边删了：git add -A 按删掉记
+			return 0, nil
 		}
-	}
-	mark()
+		if err != nil {
+			return 0, err
+		}
+		return len(docs.ParseConflicts(string(b))), nil
+	}, func(n int, err error) {
+		switch {
+		case err != nil:
+			om.a.Fail(i18n.T("标记为已解决"), err)
+		case n > 0:
+			om.askMarkers(n, mark)
+		default:
+			mark()
+		}
+	})
 }
 
 func (om OpsMod) askMarkers(n int, fn func()) {

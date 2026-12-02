@@ -49,3 +49,43 @@ func sameSet(x, y map[string]bool) bool {
 	defer delete(x, "\x00probe")
 	return y["\x00probe"]
 }
+
+// 仓库变了（暂存、提交、抓取……）重读历史：读过几页就重读几页，"再读"读出来的还在，选在后面几页的提交还选着；
+// 换了筛选只读第一页。
+func TestHistoryRefreshKeepsPages(t *testing.T) {
+	repo := testutil.NewRepo(t, "pages")
+	repo.Write("a.txt", "1\n")
+	repo.Commit("base")
+	repo.ManyCommits(git.LogPage + 50)
+	a, wait := newTestApp(t, testutil.Workspace(t, repo.Root))
+	r := a.Ws.Current()
+	h := HistOf(r)
+	loaded := func() bool { return h.Loaded && !h.Loading }
+	a.Hist().LoadHistory(r, true)
+	wait("第一页", loaded)
+	a.Hist().LoadHistory(r, false)
+	wait("第二页", loaded)
+	if len(h.Commits) != git.LogPage+51 || !h.Done {
+		t.Fatalf("读了 %d 个，读完 %v", len(h.Commits), h.Done)
+	}
+	setHistSel(r, git.LogPage+20, -1)
+	want := h.Commits[git.LogPage+20].Hash
+
+	repo.Write("a.txt", "2\n")
+	repo.Commit("新的")
+	a.Hist().LoadHistory(r, true) // 仓库变了的刷新（watch.go）
+	wait("重读", loaded)
+	if len(h.Commits) != git.LogPage+52 || !h.Done {
+		t.Fatalf("重读后 %d 个，读完 %v", len(h.Commits), h.Done)
+	}
+	if ci, _ := histKey(r); ci < 0 || h.Commits[ci].Hash != want {
+		t.Fatalf("选中的没跟上：%d", ci)
+	}
+
+	a.Ws.Hist.Query = "m"
+	a.Hist().LoadHistory(r, true)
+	wait("换了筛选", loaded)
+	if len(h.Commits) != git.LogPage || h.Done {
+		t.Errorf("换了筛选读了 %d 个，读完 %v", len(h.Commits), h.Done)
+	}
+}

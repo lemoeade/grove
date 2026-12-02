@@ -374,6 +374,28 @@ func TestUndoCommit(t *testing.T) {
 	wait("撤销", func() bool { return idle(r)() && r.Extra.HeadRoot })
 }
 
+// 撤销上次提交排在一条会提交的命令后面：排到它时 HEAD 已经不是点的时候那个了，不撤销（不然撤的是那条命令的提交）。
+func TestUndoCommitQueued(t *testing.T) {
+	repo := testutil.NewRepo(t, "undoq")
+	repo.Write("a.txt", "1\n")
+	repo.Commit("first")
+	repo.Write("a.txt", "2\n")
+	repo.Commit("second")
+	a, r, wait := dailyApp(t, repo)
+	a.Ops().RunOp(r, "排在前面的", "commit", "-q", "--allow-empty", "-m", "queued")
+	a.Ops().UndoCommit(r)
+	wait("两条都跑完", idle(r))
+	if msg := a.Win().AlertShown().Msg; msg != "仓库的 HEAD 变了，没有撤销；看一眼再试" {
+		t.Fatalf("提示 %q", msg)
+	}
+	if log := repo.Git("log", "--format=%s"); log != "queued\nsecond\nfirst" {
+		t.Fatalf("撤销了排在前面那条的提交:\n%s", log)
+	}
+	if PanelOf(r).CommitMsg != "" {
+		t.Errorf("提交框 %q", PanelOf(r).CommitMsg)
+	}
+}
+
 // 强制推送用 --force-with-lease：别人推过、本地没抓取时被拒绝（弹失败）；抓取之后再推成功。没上游灰着。
 func TestPushForceLease(t *testing.T) {
 	repo := testutil.NewRepo(t, "force")

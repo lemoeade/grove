@@ -507,6 +507,7 @@
   "仓库会回到开始%s之前的样子，已经解决的冲突和这中间改的文件都会丢掉，不能撤销。": "The repository goes back to how it was before the %s started; resolved conflicts and files changed since are lost. This can't be undone.",
   "仓库地址": "Repository URL",
   "仓库根目录": "repository root",
+  "仓库的 HEAD 变了，没有撤销；看一眼再试": "The repository's HEAD has changed, so nothing was undone; take a look and try again",
   "仓库的 HEAD 变了，从历史里重新开一次向导": "The repository's HEAD has changed; open the wizard again from the history",
   "仓库里有锁文件：%s。如果确定没有别的 git 在跑，手动删掉它再继续；Grove 不会替你删。": "The repository has a lock file: %s. If you're sure no other git process is running, delete it yourself and continue; Grove won't delete it for you.",
   "仓库里有锁文件：有另一个 git 在跑，或者上次中断时留下的。如果确定没有别的 git 在跑，手动删掉它再继续；Grove 不会替你删。": "The repository has a lock file: another git process is running, or an interrupted one left it behind. If you're sure no other git process is running, delete it yourself and continue; Grove won't delete it for you.",

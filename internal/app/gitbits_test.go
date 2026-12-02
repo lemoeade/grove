@@ -409,6 +409,24 @@ func TestUnstageChosen(t *testing.T) {
 	}
 }
 
+// 取消暂存一个已暂存的重命名：原路径的删除一起取消，不留"删了 a、b 没跟踪"的一半。
+func TestUnstageRename(t *testing.T) {
+	a, wait, _, beta, _, roots := threeApp(t)
+	roots[1].Git("mv", "beta.go", "renamed.go")
+	a.Repos().RefreshRepo(beta, WhyManual)
+	wait("重读", idle(beta))
+	chooseGitRows(t, a, "renamed.go")
+	rows := a.Git().ChosenChanges()
+	if len(rows) != 1 || rows[0].Change.Code != 'R' || rows[0].Change.Orig != "beta.go" {
+		t.Fatalf("选中的 %+v", rows)
+	}
+	a.Git().UnstageChanges(rows)
+	wait("取消暂存", idle(beta))
+	if got := testutil.GitOut(t, roots[1].Root, "status", "--porcelain"); got != "D beta.go\n?? renamed.go" {
+		t.Fatalf("取消暂存后\n%s", got)
+	}
+}
+
 // 多选丢弃：只问一次，然后每个仓库一条 restore、一条 clean；已暂存的不动。
 func TestDiscardChosen(t *testing.T) {
 	a, wait, alpha, beta, _, roots := threeApp(t)
