@@ -1195,10 +1195,15 @@ func allHistory(win *app.Window, wsp *app.Workspace, actApp allHistoryAppActs, a
 	rows := actHist.AllHistRows()
 	shown := app.AllHistShown(rows)
 	if len(rows) == 0 {
+		filtered := strings.TrimSpace(wsp.Hist.Query) != "" || wsp.Hist.Agent
 		switch {
 		case actHist.AllHistLoading() || wsp.AnyLoading():
 			wui.Spacer(c).Grow(1)
-		case strings.TrimSpace(wsp.Hist.Query) != "" || wsp.Hist.Agent:
+		case filtered && !actHist.AllHistDone(): // 读到的几页里没有对得上的（只看 agent 的是读完一页再筛），后面还有：给"再读"
+			wui.Text(c, i18n.T("没有对得上的提交")).FontSize(11).TextColor(t.TextMuted).Padding(6, 14).Shrink(0)
+			wui.Spacer(c).Grow(1)
+			moreRow(c, 0, false, i18n.T("每个仓库各读一页再按时间合并；有仓库那一页读完了，后面的等再读一页才排得准"), actHist.LoadMoreAllHistory)
+		case filtered:
 			message(c, iconHistory, i18n.T("没有对得上的提交"), "", t.TextMuted)
 		default:
 			message(c, iconHistory, i18n.T("还没有提交"), "", t.TextMuted)

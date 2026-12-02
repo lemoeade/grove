@@ -2,11 +2,13 @@ package ui
 
 import (
 	"slices"
+	"strconv"
 	"testing"
 
 	wui "github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/app"
+	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/testutil"
 	"github.com/lemoeade/grove/internal/uitest"
 	"github.com/lemoeade/grove/internal/workspace"
@@ -215,6 +217,35 @@ func TestHistoryAgentFilter(t *testing.T) {
 	if !a.Hist().HistGraph(r) {
 		t.Error("关掉只看 agent 后提交图没回来")
 	}
+}
+
+// "所有仓库"里只看 agent 写的、最近一页里一个都没有（agent 写的更早）：说没有对得上的，但给"再读"，读了就排出来。
+func TestAllHistoryAgentOlder(t *testing.T) {
+	repo := testutil.NewRepo(t, "older")
+	repo.Write("a.txt", "a\n")
+	repo.Commit("修登录\n\nCo-Authored-By: Claude <noreply@anthropic.com>")
+	repo.ManyCommits(git.LogPage)
+	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
+	r := uitest.Repos(a)[0]
+	a.Repos().RefreshRepo(r, app.WhyManual)
+	wait("git status", uitest.Idle(r))
+	if !uitest.RightBar(a) {
+		a.Exec("view.right")
+	}
+	pickHistFilter(t, tt, "只看 agent 写的")
+	a.Hist().SetHistAll(true)
+	wait("第一页", func() bool {
+		tt.Frame()
+		return uitest.HistReady(app.HistOf(r)) && !a.Hist().AllHistLoading() && tt.HasText("没有对得上的提交")
+	})
+	if a.Hist().AllHistDone() || len(a.Hist().AllHistRows()) != 0 {
+		t.Fatalf("第一页就读完了 / 有行：%v %d", a.Hist().AllHistDone(), len(a.Hist().AllHistRows()))
+	}
+	mustClickRow(t, tt, "再读 "+strconv.Itoa(git.LogPage)+" 条")
+	wait("第二页", func() bool {
+		tt.Frame()
+		return a.Hist().AllHistDone() && app.AllHistShown(a.Hist().AllHistRows()) == 1 && tt.HasText("修登录")
+	})
 }
 
 // pickHistFilter 点历史头部的筛选按钮，在弹出的菜单里勾 / 取消 item。

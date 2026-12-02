@@ -332,6 +332,11 @@ func (hm HistMod) LoadHistory(r *Repo, reset bool) {
 	}
 	q, hq := hm.logQuery(r)
 	raw := strings.TrimSpace(hm.a.Ws.Hist.Query)
+	// 按同样的条件重读（仓库变了刷新）：读过几页就重读几页，"再读"读出来的、选在后面几页的提交都还在；换了筛选只读第一页
+	count := git.LogPage
+	if reset && h.Loaded && h.Err == nil && h.src == (histSrc{query: raw, path: q.Path, ref: q.Rev, all: q.All, agent: agent, read: h.src.read}) {
+		count = max(1, (h.src.read+git.LogPage-1)/git.LogPage) * git.LogPage
+	}
 	hm.repos().readyAsk(r, readyHist)
 	t0 := time.Now()
 	core.Go(repoScope(hm.a, r), func(ctx context.Context) (histPage, error) {
@@ -340,7 +345,7 @@ func (hm HistMod) LoadHistory(r *Repo, reset bool) {
 			head = git.RevHash(ctx, r.Root, cmp.Or(q.Rev, "HEAD"))
 		}
 		bad := hq.resolveDates(ctx, r.Root, &q)
-		cs, err := git.Log(ctx, r.Root, skip, git.LogPage, q)
+		cs, err := git.Log(ctx, r.Root, skip, count, q)
 		took := time.Since(t0)
 		return histPage{head, bad, cs, took}, err
 	}, func(p histPage, err error) {
@@ -377,7 +382,7 @@ func (hm HistMod) LoadHistory(r *Repo, reset bool) {
 				h.GraphW = max(h.GraphW, row.Width())
 			}
 		}
-		h.Done = n < git.LogPage
+		h.Done = n < count
 		// 展开着的提交不在新读的里面了（换了筛选、改写了历史）就收起；还在的不用重读文件（提交不会变）
 		if reset {
 			for hash := range h.Exp.Open {

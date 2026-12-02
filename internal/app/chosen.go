@@ -341,6 +341,7 @@ type treeEdTabsDeps interface {
 	addDoc(d *docs.Doc, pin bool)
 	loadDoc(d *docs.Doc)
 	reuse(k docs.Key, pin bool) *docs.Doc
+	sidePreviewsMoved()
 }
 
 func (tr TreeMod) edTabs() treeEdTabsDeps { return tr.a.Ed() }

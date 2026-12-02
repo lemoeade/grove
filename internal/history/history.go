@@ -65,12 +65,18 @@ func (x Index) Latest() (Entry, bool) {
 	return x.Entries[len(x.Entries)-1], true
 }
 
-// Store 是一个状态目录下的本地历史。方法可以从几个 goroutine 调（保存在界面线程，清理在后台）。
+// Store 是一个状态目录下的本地历史。方法可以从几个 goroutine 调（保存在界面线程，清理、挪目录在后台）。
+// mu 一次只护着一个文件的目录：要走遍整个 history 目录的（Prune、All、目录的 Move）一个目录拿一次、放一次，
+// 界面线程上的保存最多等一个目录，不等走完。
 type Store struct {
-	Dir   string           // <状态目录>/history
-	Now   func() time.Time // 测试换掉它；nil 是 time.Now
-	Limit int64            // 总量上限，0 是 MaxTotal（测试改小）
-	mu    sync.Mutex
+	Dir     string           // <状态目录>/history
+	Now     func() time.Time // 测试换掉它；nil 是 time.Now
+	Limit   int64            // 总量上限，0 是 MaxTotal（测试改小）
+	mu      sync.Mutex
+	pruning sync.Mutex    // 一次只跑一个 Prune（它自己不拿着 mu 做完全部）
+	grown   int64         // 上次 Due 说"该清理了"之后又记进来多少字节
+	moved   chan struct{} // 最后排上的那次挪动（Mover）做完了关掉；nil 是没排过
+	between func()        // 测试看的：走遍目录时每做完一个目录调一次，这时没拿着 mu
 }
 
 // New 是 dir 下的本地历史（目录第一次记的时候才建）。
@@ -96,6 +102,20 @@ func Sum(data []byte) string {
 }
 
 func (s *Store) dirOf(abs string) string { return filepath.Join(s.Dir, Key(abs)) }
+
+func (s *Store) limit() int64 {
+	if s.Limit > 0 {
+		return s.Limit
+	}
+	return MaxTotal
+}
+
+// step 是走遍目录时做完了一个目录（没拿着 mu）。
+func (s *Store) step() {
+	if s.between != nil {
+		s.between()
+	}
+}
 
 // Load 读 abs 的条目；没有记过是空的 Index（Path 是 abs）。
 func (s *Store) Load(abs string) Index {
@@ -181,8 +201,21 @@ func (s *Store) record(abs string, data []byte, why string) (bool, error) {
 		return false, err
 	}
 	x.Entries = append(x.Entries, Entry{T: t, Size: int64(len(data)), SHA: sum, Why: why})
+	s.grown += int64(len(data))
 	s.trim(dir, &x)
 	return true, s.save(dir, x)
+}
+
+// Due 是该再清理一次了：上次说"该"之后新记进来的内容超过了总量上限的八分之一。启动后清理过一次、之后一直开着的
+// 进程靠它守住总量（调用的人接着在后台 Prune）。返回真的同时从头数。
+func (s *Store) Due() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.grown <= s.limit()/8 {
+		return false
+	}
+	s.grown = 0
+	return true
 }
 
 // trim 删到最多 MaxEntries 条（从最早的删），找不到内容的改名条一起删。
@@ -233,23 +266,29 @@ func (s *Store) BeforeWrite(abs string) (bool, error) {
 	return s.record(abs, data, WhyDisk)
 }
 
-// ContentPath 是条目 e 的内容文件；改名条指向改名时最新的那份（resolve）。
+// ContentPath 是条目 e 的内容文件；改名条指向改名时最新的那份（resolve）。内容已经不在了（读出条目之后被清理、
+// 删掉了）返回 fs.ErrNotExist，不给一个打不开的路径。
 func (s *Store) ContentPath(abs string, e Entry) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	dir := s.dirOf(abs)
-	if e.Why != WhyRename {
-		return filepath.Join(dir, strconv.FormatInt(e.T, 10)), nil
+	t := e.T
+	if e.Why == WhyRename {
+		x, err := s.load(dir)
+		if err != nil {
+			return "", err
+		}
+		i := slices.IndexFunc(x.Entries, func(o Entry) bool { return o.T == e.T })
+		if i < 0 || resolve(x, i) < 0 {
+			return "", fs.ErrNotExist
+		}
+		t = x.Entries[resolve(x, i)].T
 	}
-	x, err := s.load(dir)
-	if err != nil {
+	p := filepath.Join(dir, strconv.FormatInt(t, 10))
+	if _, err := os.Stat(p); err != nil {
 		return "", err
 	}
-	i := slices.IndexFunc(x.Entries, func(o Entry) bool { return o.T == e.T })
-	if i < 0 || resolve(x, i) < 0 {
-		return "", fs.ErrNotExist
-	}
-	return filepath.Join(dir, strconv.FormatInt(x.Entries[resolve(x, i)].T, 10)), nil
+	return p, nil
 }
 
 // Content 是条目 e 的内容。
@@ -307,7 +346,8 @@ func (s *Store) Rename(old, new string) error {
 	return s.save(nd, x)
 }
 
-// Move 跟着应用里的重命名 / 移动：文件就是 Rename；目录（dir）是它下面记过的每个文件各 Rename 一次（要走一遍 history 目录）。
+// Move 跟着应用里的重命名 / 移动：文件就是 Rename；目录（dir）是它下面记过的每个文件各 Rename 一次。目录的要走一遍
+// 整个 history 目录、每个 index.json 都读（没有总索引），记得多了要好一会儿：调用的人放到后台做。
 // 返回挪了几个文件的历史，出错的接着挪别的、返回第一个错。
 func (s *Store) Move(old, new string, dir bool) (int, error) {
 	if !dir {
@@ -317,11 +357,11 @@ func (s *Store) Move(old, new string, dir bool) (int, error) {
 		return 1, s.Rename(old, new)
 	}
 	var olds []string
-	for _, x := range s.All() {
+	s.each(func(x Index) {
 		if strings.HasPrefix(x.Path, old+string(filepath.Separator)) {
 			olds = append(olds, x.Path)
 		}
-	}
+	})
 	var first error
 	for _, p := range olds {
 		if err := s.Rename(p, new+p[len(old):]); err != nil && first == nil {
@@ -329,6 +369,22 @@ func (s *Store) Move(old, new string, dir bool) (int, error) {
 		}
 	}
 	return len(olds), first
+}
+
+// Mover 排上一次 Move，返回做它的函数：调用的人放到后台调（一定要调，后面排的在等它）。它先等前面排上的都挪完：
+// 先把目录 a 改成 b、再把 b/x 改成 b/y，后一次要在前一次把 a/x 挪成 b/x 之后才找得到它。排的顺序就是做的顺序。
+func (s *Store) Mover(old, new string, dir bool) func() (int, error) {
+	s.mu.Lock()
+	prev, done := s.moved, make(chan struct{})
+	s.moved = done
+	s.mu.Unlock()
+	return func() (int, error) {
+		defer close(done)
+		if prev != nil {
+			<-prev
+		}
+		return s.Move(old, new, dir)
+	}
 }
 
 // Delete 删 abs 的一条（按 T）。指着它的内容的改名条（没有别的同样内容的）一起删。
@@ -364,24 +420,27 @@ func (s *Store) ClearAll() error {
 	return os.RemoveAll(s.Dir)
 }
 
-// All 是记过的所有文件（走一遍目录；读不出 index 的跳过），按最新一条的时间降序。
-func (s *Store) All() []Index {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.all()
-}
-
-func (s *Store) all() []Index {
+// each 走一遍 history 目录，记过的每个文件调一次 fn（读不出 index、没有条目的跳过）。mu 一个目录拿一次。
+func (s *Store) each(fn func(x Index)) {
 	ents, _ := os.ReadDir(s.Dir)
-	var out []Index
 	for _, d := range ents {
 		if !d.IsDir() {
 			continue
 		}
-		if x, err := s.load(filepath.Join(s.Dir, d.Name())); err == nil && len(x.Entries) > 0 && x.Path != "" {
-			out = append(out, x)
+		s.mu.Lock()
+		x, err := s.load(filepath.Join(s.Dir, d.Name()))
+		s.mu.Unlock()
+		if err == nil && len(x.Entries) > 0 && x.Path != "" {
+			fn(x)
 		}
+		s.step()
 	}
+}
+
+// All 是记过的所有文件（走一遍目录；读不出 index 的跳过），按最新一条的时间降序。
+func (s *Store) All() []Index {
+	var out []Index
+	s.each(func(x Index) { out = append(out, x) })
 	slices.SortFunc(out, func(a, b Index) int {
 		la, _ := a.Latest()
 		lb, _ := b.Latest()
@@ -401,10 +460,8 @@ func (s *Store) Deleted() []Index {
 	return out
 }
 
-// Usage 是占了多少字节、记了几个文件。
+// Usage 是占了多少字节、记了几个文件。只看目录项和大小，不拿 mu（走的时候正好在记的那个文件差一份，不要紧）。
 func (s *Store) Usage() (bytes int64, files int) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	filepath.WalkDir(s.Dir, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return nil
@@ -423,14 +480,16 @@ func (s *Store) Usage() (bytes int64, files int) {
 	return bytes, files
 }
 
-// Prune 是启动后在后台跑的清理：删超过 days 天的条目（days ≤ 0 是 DefaultDays）、目录里没被条目引用的文件，
+// Prune 是在后台跑的清理：删超过 days 天的条目（days ≤ 0 是 DefaultDays）、目录里没被条目引用的文件，
 // 总量还超过 Limit（MaxTotal）就从最早的条目删起。没有条目的目录整个删掉。返回删了几条。
+// mu 一个目录拿一次（读它的 index、删、写回），不是从头拿到尾：这期间界面线程上的保存只等一个目录。
+// 两步之间别的调用记进来、挪走的不在这一趟的账里，留给下一趟。
 func (s *Store) Prune(days int) (int, error) {
 	if days <= 0 {
 		days = DefaultDays
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.pruning.Lock()
+	defer s.pruning.Unlock()
 	cut := s.now().Add(-time.Duration(days) * 24 * time.Hour).UnixMilli()
 	type item struct {
 		dir  string
@@ -447,16 +506,14 @@ func (s *Store) Prune(days int) (int, error) {
 		}
 		return 0, err
 	}
-	for _, d := range ents {
-		dir := filepath.Join(s.Dir, d.Name())
-		if !d.IsDir() {
-			os.Remove(dir)
-			continue
-		}
+	// expire 清一个目录里过期的条目和没人引用的文件，剩下的有内容的条目记进 items
+	expire := func(dir string) error {
+		s.mu.Lock()
+		defer s.mu.Unlock()
 		x, err := s.load(dir)
 		if err != nil {
 			os.RemoveAll(dir) // 读不出 index：内容找不回路径，留着也没用
-			continue
+			return nil
 		}
 		n := len(x.Entries)
 		x.Entries = slices.DeleteFunc(x.Entries, func(e Entry) bool { return e.T < cut })
@@ -473,7 +530,7 @@ func (s *Store) Prune(days int) (int, error) {
 			}
 		}
 		if err := s.save(dir, x); err != nil {
-			return removed, err
+			return err
 		}
 		for _, e := range x.Entries {
 			if e.Why != WhyRename {
@@ -481,35 +538,54 @@ func (s *Store) Prune(days int) (int, error) {
 				total += e.Size
 			}
 		}
+		return nil
 	}
-	limit := s.Limit
-	if limit <= 0 {
-		limit = MaxTotal
+	for _, d := range ents {
+		dir := filepath.Join(s.Dir, d.Name())
+		if !d.IsDir() {
+			os.Remove(dir)
+			continue
+		}
+		if err := expire(dir); err != nil {
+			return removed, err
+		}
+		s.step()
 	}
+	limit := s.limit()
 	if total <= limit {
 		return removed, nil
+	}
+	// drop 删一条；它已经不在了（这期间被删、整个目录被清掉或挪走）就只是不再算它
+	drop := func(it item) error {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		total -= it.size
+		x, err := s.load(it.dir)
+		if err != nil {
+			return nil
+		}
+		i := slices.IndexFunc(x.Entries, func(e Entry) bool { return e.T == it.e.T })
+		if i < 0 {
+			return nil
+		}
+		os.Remove(filepath.Join(it.dir, strconv.FormatInt(it.e.T, 10)))
+		x.Entries = slices.Delete(x.Entries, i, i+1)
+		s.trim(it.dir, &x)
+		if err := s.save(it.dir, x); err != nil {
+			return err
+		}
+		removed++
+		return nil
 	}
 	slices.SortFunc(items, func(a, b item) int { return cmp.Compare(a.e.T, b.e.T) })
 	for _, it := range items {
 		if total <= limit {
 			break
 		}
-		x, err := s.load(it.dir)
-		if err != nil {
-			continue
-		}
-		i := slices.IndexFunc(x.Entries, func(e Entry) bool { return e.T == it.e.T })
-		if i < 0 {
-			continue
-		}
-		os.Remove(filepath.Join(it.dir, strconv.FormatInt(it.e.T, 10)))
-		x.Entries = slices.Delete(x.Entries, i, i+1)
-		s.trim(it.dir, &x)
-		if err := s.save(it.dir, x); err != nil {
+		if err := drop(it); err != nil {
 			return removed, err
 		}
-		total -= it.size
-		removed++
+		s.step()
 	}
 	return removed, nil
 }

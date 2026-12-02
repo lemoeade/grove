@@ -189,6 +189,10 @@ func TestLocalHistoryRows(t *testing.T) {
 		t.Fatal(err)
 	}
 	v := filepath.Join(r0.Root, "v.txt")
+	if a.Ws.Hist.LocalPath != v {
+		t.Fatalf("路径模式没马上换过去：%q", a.Ws.Hist.LocalPath)
+	}
+	wait("挪本地历史", func() bool { return len(a.Ws.Hist.LocalRows) == 2 })
 	es := s.Load(v).Entries
 	if len(s.Load(u).Entries) != 0 || len(es) != 2 || es[1].Why != history.WhyRename || es[1].From != u || a.Ws.Hist.LocalPath != v {
 		t.Fatalf("改名后 %+v，路径模式 %q", es, a.Ws.Hist.LocalPath)
@@ -474,4 +478,118 @@ func TestLocalHistoryExclude(t *testing.T) {
 		t.Fatalf("没状态目录的保存：%v", err)
 	}
 	wait2("空闲", idle(b.Ws.Current()))
+}
+
+// 应用里给目录改名：本地历史在后台挪（不在主线程上走遍整个本地历史目录）；本地历史的比较标签、并排的 Markdown 预览
+// 跟着换到新路径，挪完了比较标签左边那份也换过去、读得出来。
+func TestLocalHistoryFollowsRename(t *testing.T) {
+	r0 := testutil.NewRepo(t, "mv")
+	r0.Write("docs/guide.md", "# 一\n")
+	r0.Commit("初始")
+	a, wait := newTestApp(t, testutil.Workspace(t, r0.Root))
+	r := a.Ws.Current()
+	s := a.Hist().LocalHist()
+	oldAbs := filepath.Join(r0.Root, "docs", "guide.md")
+	newAbs := filepath.Join(r0.Root, "notes", "guide.md")
+	if _, err := s.Record(oldAbs, []byte("# 早先\n"), history.WhySave); err != nil {
+		t.Fatal(err)
+	}
+	e, _ := s.Load(oldAbs).Latest()
+	cmp := a.Hist().OpenLocalCompare(oldAbs, e, true)
+	md := a.Ed().OpenFile(r, "docs/guide.md", true)
+	wait("读文件", func() bool { return !md.Loading && !cmp.Loading })
+	a.Ed().ToggleSidePreview()
+	pv := a.Ed().SidePreviewOf(md)
+	if pv == nil {
+		t.Fatal("没开出并排预览")
+	}
+
+	block := s.Mover(filepath.Join(t.TempDir(), "x"), filepath.Join(t.TempDir(), "y"), false) // 排在前面、还没做的一次挪动
+	if err := a.Tree().rename(r, "docs", "notes"); err != nil {
+		t.Fatal(err)
+	}
+	if len(s.Load(newAbs).Entries) != 0 || len(s.Load(oldAbs).Entries) != 1 {
+		t.Error("目录改名在主线程上就把本地历史挪了")
+	}
+	if cmp.Compare.Right != newAbs || cmp.Title != localCompareTitle(newAbs, e.T) {
+		t.Errorf("比较标签的右边 %q，标题 %q", cmp.Compare.Right, cmp.Title)
+	}
+	if pv.Abs != newAbs || pv.Rel != "notes/guide.md" || a.Ed().SidePreviewOf(md) != pv || pv.Title != "预览 guide.md" {
+		t.Errorf("并排预览 %q %q %q", pv.Abs, pv.Rel, pv.Title)
+	}
+	if _, err := block(); err != nil {
+		t.Fatal(err)
+	}
+	wait("挪完、重读比较", func() bool {
+		return len(s.Load(newAbs).Entries) == 2 && !cmp.Loading && cmp.Abs != "" && filepath.Dir(cmp.Abs) == filepath.Join(s.Dir, history.Key(newAbs))
+	})
+	if cmp.Info != "" || cmp.DiffModel == nil {
+		t.Errorf("挪完后比较读不出来：%q", cmp.Info)
+	}
+}
+
+// 启动后清理过一次、一直开着又记了很多（超过总量上限的八分之一）：下一次保存后在后台再清理一次，总量回到上限以内。
+func TestLocalHistoryPruneAgain(t *testing.T) {
+	r0 := testutil.NewRepo(t, "again")
+	r0.Write("a.txt", "a\n")
+	r0.Commit("初始")
+	a, wait := newTestApp(t, testutil.Workspace(t, r0.Root))
+	r := a.Ws.Current()
+	s := a.Hist().LocalHist()
+	s.Limit = 8 << 10
+	tick := localClock(a, time.Date(2026, 11, 1, 14, 0, 0, 0, time.Local))
+	for i := range 5 {
+		tick(time.Minute)
+		s.Record(filepath.Join(t.TempDir(), "big.bin"), []byte(strings.Repeat(string(rune('a'+i)), 3<<10)), history.WhySave)
+	}
+	total := func() (n int64) {
+		for _, x := range s.All() {
+			for _, e := range x.Entries {
+				n += e.Size
+			}
+		}
+		return n
+	}
+	if total() <= s.Limit {
+		t.Fatalf("还没超：%d", total())
+	}
+	d := a.Ed().OpenFile(r, "a.txt", true)
+	wait("读文件", func() bool { return !d.Loading })
+	tick(time.Minute)
+	d.Buf.Set("b\n")
+	if err := a.Ed().WriteDoc(d, true); err != nil {
+		t.Fatal(err)
+	}
+	wait("后台清理", func() bool { return total() <= s.Limit })
+	if len(s.Load(filepath.Join(r0.Root, "a.txt")).Entries) == 0 {
+		t.Error("刚存的那份也清掉了")
+	}
+}
+
+// 清理掉的条目：清理的窗口里右栏重读，那一行没了；别处还列着的（之前读的）点了说"没有了"并重读，不开打不开的比较标签。
+func TestLocalHistoryPruned(t *testing.T) {
+	a, wait := newTestApp(t, testutil.Workspace(t, t.TempDir()))
+	tick := localClock(a, time.Now().Add(-40*24*time.Hour))
+	s := a.Hist().LocalHist()
+	abs := filepath.Join(t.TempDir(), "外面.txt")
+	s.Record(abs, []byte("很早以前"), history.WhySave)
+	tick(40 * 24 * time.Hour)
+	s.Record(abs, []byte("现在"), history.WhySave)
+	a.Hist().ShowLocalHistory(abs)
+	if len(a.Ws.Hist.LocalRows) != 2 {
+		t.Fatalf("路径模式 %d 行", len(a.Ws.Hist.LocalRows))
+	}
+	stale := a.Ws.Hist.LocalRows[0]
+
+	a.Hist().pruneLocal(s, 30)
+	wait("清理、重读", func() bool { return len(a.Ws.Hist.LocalRows) == 1 })
+
+	a.Ws.Hist.LocalRows = append([]history.Entry{stale}, a.Ws.Hist.LocalRows...) // 像别的窗口那样还列着
+	n := len(a.Ed().AllDocs())
+	if d := a.Hist().OpenLocalCompare(abs, stale, true); d != nil || len(a.Ed().AllDocs()) != n {
+		t.Fatalf("清理掉的那条开了比较标签：%+v", d)
+	}
+	if a.Ws.Toast != "这一条本地历史已经没有了" || a.Win().AlertShown().Msg != "" || len(a.Ws.Hist.LocalRows) != 1 {
+		t.Errorf("toast %q，提示 %q，%d 行", a.Ws.Toast, a.Win().AlertShown().Msg, len(a.Ws.Hist.LocalRows))
+	}
 }
