@@ -1474,8 +1474,8 @@ func TestGedFirstHunk(t *testing.T) {
 	check("在第 2 处切回全文", 1)
 }
 
-// 长行看得全：并排两边各有一条横滚动条（只在那边有长行时），拖它只滚那一边；拖选字拖出那边右边时横着跟着滚，
-// 选到的字连着看不见的那截；统一的一栏只有一条，两边一起滚；折行时没有横滚动条。
+// 长行看得全：并排两边各有一条横滚动条（有长行时），拖哪条、在哪边用触控板横扫，两边都一起滚（改了的行左右对着）；
+// 拖选字拖出那边右边时横着跟着滚，选到的字连着看不见的那截；统一的一栏只有一条；折行时没有横滚动条。
 func TestGedHScroll(t *testing.T) {
 	long := "\tconst root = \"/v2/big_screen/competitions/\" + competitionId + \"/test_sets/\" + testSetId" + strings.Repeat(" + \"more\"", 30) + " // 行尾\n"
 	old := "package demo\n\nfunc f() {\n" + long + "\tsettings := send(\"/manage\", \"get\", summary)\n}\n"
@@ -1502,23 +1502,41 @@ func TestGedHScroll(t *testing.T) {
 		writeShot(t, tt, dir, "ged-hscroll.png")
 	}
 
-	// 右边那条：按在最右头，滑块跳过去；左边不动
+	same := func(step string) float32 {
+		t.Helper()
+		if g.ScrollX(0) != g.ScrollX(1) {
+			t.Fatalf("%s：两边横着没一起滚：左 %v、右 %v", step, g.ScrollX(0), g.ScrollX(1))
+		}
+		return g.ScrollX(0)
+	}
+	// 右边那条：按在最右头，滑块跳过去，左边跟着
 	tt.Press(box.X+box.W-30, barY)
 	tt.Release(box.X+box.W-30, barY)
 	tt.Frame()
-	if g.ScrollX(1) <= 0 || g.ScrollX(0) != 0 {
-		t.Fatalf("按右边的横滚动条：左 %v、右 %v", g.ScrollX(0), g.ScrollX(1))
+	if same("按右边的横滚动条") <= 0 {
+		t.Fatal("按右边的横滚动条没滚")
 	}
-	right := g.ScrollX(1)
-	// 左边那条：按住滑块往右拖
+	// 左边那条：拖回头，两边一起回去
 	x0 := g.LineX(0) + 10
+	tt.Press(box.X+box.W/2-30, barY)
+	tt.Move(x0-200, barY)
+	tt.Release(x0-200, barY)
+	tt.Frame()
+	if same("拖左边的横滚动条") != 0 {
+		t.Fatalf("左边的横滚动条拖回头：%v", g.ScrollX(0))
+	}
+	// 左边那条：按住滑块往右拖
 	tt.Press(x0, barY)
 	tt.Move(x0+150, barY)
 	tt.Release(x0+150, barY)
 	tt.Frame()
-	if g.ScrollX(0) <= 0 || g.ScrollX(1) != right {
-		t.Fatalf("拖左边的横滚动条：左 %v、右 %v（应为 %v）", g.ScrollX(0), g.ScrollX(1), right)
+	if same("往右拖左边的横滚动条") <= 0 {
+		t.Fatal("往右拖左边的横滚动条没滚")
 	}
+	// 触控板在左边横扫：右边跟着
+	tt.Scroll(box.X+box.W/4, box.Y+lh, -40, 0)
+	tt.Frame()
+	same("在左边横扫")
 	if dir := os.Getenv("WORKBENCH_SHOT"); dir != "" {
 		writeShot(t, tt, dir, "ged-hscroll-dragged.png")
 	}
@@ -1528,8 +1546,8 @@ func TestGedHScroll(t *testing.T) {
 	tt.Move(x0-200, barY)
 	tt.Release(x0-200, barY)
 	tt.Frame()
-	if g.ScrollX(0) != 0 {
-		t.Fatalf("横滚动条拖回头：左 %v", g.ScrollX(0))
+	if same("横滚动条拖回头") != 0 {
+		t.Fatalf("横滚动条拖回头：%v", g.ScrollX(0))
 	}
 	rowY := box.Y + 3.5*lh - g.ScrollY
 	tt.Press(g.LineX(0)+1, rowY)
@@ -1538,7 +1556,7 @@ func TestGedHScroll(t *testing.T) {
 	}
 	tt.Release(mid+400, rowY)
 	tt.Frame()
-	if g.ScrollX(0) <= 0 {
+	if same("拖选") <= 0 {
 		t.Fatal("拖选拖出左边的右边没有横着滚")
 	}
 	if got := g.Selected(); !strings.Contains(got, "+ \"more\" + \"more\"") {

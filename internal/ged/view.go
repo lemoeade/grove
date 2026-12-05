@@ -208,9 +208,9 @@ type viewCore struct {
 	cache    layoutCache // 排好的行（layout.go）
 	vp       Viewport    // 滚到哪、滚轮滑着、拖滚动条（viewport.go）
 	ScrollY  float32
-	scrollX  [2]float32
-	w, h     float32  // 上一帧的大小（本地坐标），输入按它换算
-	box      wui.Rect // 上一帧画在哪（画的坐标）
+	scrollX  [2]float32 // 两边横着滚到的，夹完总一样（Viewport.clamp）
+	w, h     float32    // 上一帧的大小（本地坐标），输入按它换算
+	box      wui.Rect   // 上一帧画在哪（画的坐标）
 	lh       float32
 	hover    int         // 指针在第几行（rows 的下标），-1 不在
 	hoverZ   int         // 指针在折叠条的哪个箭头上（foldZone）
@@ -783,7 +783,7 @@ func (d *diffLayer) tail(g geom) float32 {
 	return g.lh * 3
 }
 
-// View 建 Diff 的视图（并排，或 SetUnified 后统一的一栏）：自己管滚动（一个 ScrollY，两边一起走；并排时横着两边各滚各的），
+// View 建 Diff 的视图（并排，或 SetUnified 后统一的一栏）：自己管滚动（竖着、横着都是两边一起走），
 // 只排、只画看得见的行。
 // 点折叠条展开那一段。
 func View(c *wui.Context, key any, d *Diff, s Style) wui.Element {
@@ -1127,11 +1127,8 @@ func (d *Diff) input(ev wui.InputEvent, s *Style) bool {
 			} else if ev.Y > g.h {
 				d.ScrollY += ev.Y - g.h
 			}
-			// 拖出那边正文的左右边时横着跟着滚（统一的一栏两边一起，clamp 按 d.side 对齐）
+			// 拖出那边正文的左右边时横着跟着滚（两边一起，clamp 对齐）
 			sx := d.sel.side
-			if d.unified {
-				sx = d.side
-			}
 			left, right := g.paneX[d.sel.side]+g.textX, g.paneX[d.sel.side]+g.paneW[d.sel.side]
 			if d.sel.side == 1 || d.unified {
 				right -= g.right

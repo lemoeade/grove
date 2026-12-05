@@ -21,6 +21,7 @@ type Viewport struct {
 	hdrag    int     // 正按着拖哪边的横滚动条：边 + 1，0 没有
 	hdragOff float32 // 按下的地方离横滑块左边多远
 	hover    int     // 指针在哪边的横滚动条上：边 + 1，0 不在
+	x        float32 // 上次夹完两边横着滚到的（clamp 按它认出这回动的是哪边）
 }
 
 // Viewport 是这个视图怎么竖着滚（跳到哪行、看得见哪几行）。
@@ -132,26 +133,35 @@ func (vp *Viewport) clamp(g geom) {
 	d.ScrollY = min(d.ScrollY, max(0, g.content-g.h+d.tail(g)))
 	d.ScrollY = max(d.ScrollY, 0)
 	if d.wrap.on { // 折行了：不横着滚
-		d.scrollX = [2]float32{}
+		d.scrollX, vp.x = [2]float32{}, 0
 		return
 	}
-	if d.unified { // 一栏横着一起滚：两边的数一样（按上次动的那边），按宽的那边算能滚多远
-		room := g.paneW[1] - g.textX - g.right
-		x := max(0, min(d.scrollX[d.side], max(d.cache.widest[0], d.cache.widest[1])-room+g.lh))
-		d.scrollX = [2]float32{x, x}
-		return
-	}
+	// 横着两边一起滚（并排时左右对着看，统一的一栏本来就一个）：上次夹完两边一样（vp.x），
+	// 这回哪边的数变了按哪边；能滚到两边里哪边最宽的行露出行尾为止
+	x := d.scrollX[d.side]
 	for side := range 2 {
-		room := g.paneW[side] - g.textX - g.right
-		d.scrollX[side] = max(0, min(d.scrollX[side], d.cache.widest[side]-room+g.lh))
+		if d.scrollX[side] != vp.x {
+			x = d.scrollX[side]
+		}
 	}
+	x = max(0, min(x, vp.hreach(g)))
+	d.scrollX, vp.x = [2]float32{x, x}, x
+}
+
+// hroom 是 side 那边正文露出多宽（横着的“一屏”）。
+func (g geom) hroom(side int) float32 { return g.paneW[side] - g.textX - g.right }
+
+// hreach 是横着最多滚多远：哪边的最宽的行露出行尾（再留一行高）要滚得最远按哪边。
+func (vp *Viewport) hreach(g geom) float32 {
+	d := vp.d
+	return max(d.cache.widest[0]-g.hroom(0), d.cache.widest[1]-g.hroom(1)) + g.lh
 }
 
 // hbarW 是横滚动条多高：压在那边正文的底上（最后一行能滚上来，盖不住字）。
 const hbarW = 10
 
 // hbar 是 side 那边的横滚动条：从那边正文的左边到右边（右边那格、统一的一栏让出概览条），能滚多远和 clamp 一样
-// 按排过的行里最宽的算。折行时不横着滚，没有。
+// 按两边排过的行里最宽的算（两边一起滚，两条一起动）。折行时不横着滚，没有。
 func (vp *Viewport) hbar(g geom, side int) wui.Scrollbar {
 	d := vp.d
 	x0 := g.paneX[side] + g.textX
@@ -159,16 +169,12 @@ func (vp *Viewport) hbar(g geom, side int) wui.Scrollbar {
 	if side == 1 || d.unified {
 		x1 -= g.right
 	}
-	widest := d.cache.widest[side]
-	if d.unified {
-		widest = max(d.cache.widest[0], d.cache.widest[1])
-	}
 	var content float32
 	if !d.wrap.on {
-		content = widest + g.lh
+		content = vp.hreach(g) + g.hroom(side)
 	}
 	return wui.Scrollbar{Box: wui.Rect{X: x0, Y: 0, W: max(0, x1-x0), H: g.h}, Horizontal: true,
-		View: g.paneW[side] - g.textX - g.right, Content: content, Offset: d.scrollX[side],
+		View: g.hroom(side), Content: content, Offset: d.scrollX[side],
 		Style: wui.ScrollbarStyle{TrackWidth: hbarW, ThumbWidth: hbarW, Square: true, Flush: true}}
 }
 
@@ -194,14 +200,9 @@ func (vp *Viewport) hbarAt(x, y float32, g geom) int {
 	return 0
 }
 
-// hscrollTo 把 side 那边横着滚到 x（统一的一栏两边一起），夹到能滚的范围里。
-func (vp *Viewport) hscrollTo(side int, x float32, g geom) {
-	d := vp.d
-	if d.unified {
-		d.scrollX = [2]float32{x, x}
-	} else {
-		d.scrollX[side] = x
-	}
+// hscrollTo 横着滚到 x（两边一起），夹到能滚的范围里。
+func (vp *Viewport) hscrollTo(x float32, g geom) {
+	vp.d.scrollX = [2]float32{x, x}
 	vp.clamp(g)
 }
 
@@ -219,7 +220,7 @@ func (vp *Viewport) hinput(ev wui.InputEvent, g geom) (took, handled bool) {
 			vp.hdragOff = ev.X - start
 		} else {
 			vp.hdragOff = n / 2
-			vp.hscrollTo(side, sb.OffsetAt(ev.X-vp.hdragOff), g)
+			vp.hscrollTo(sb.OffsetAt(ev.X-vp.hdragOff), g)
 		}
 		vp.hdrag = side + 1
 		return true, true
@@ -228,7 +229,7 @@ func (vp *Viewport) hinput(ev wui.InputEvent, g geom) (took, handled bool) {
 			return false, false
 		}
 		side := vp.hdrag - 1
-		vp.hscrollTo(side, vp.hbar(g, side).OffsetAt(ev.X-vp.hdragOff), g)
+		vp.hscrollTo(vp.hbar(g, side).OffsetAt(ev.X-vp.hdragOff), g)
 		return true, true
 	case wui.InputPointerUp:
 		if vp.hdrag == 0 {

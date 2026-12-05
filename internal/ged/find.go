@@ -370,11 +370,7 @@ func (sr *Search) scroll(g geom, s *Style) {
 	room := g.paneW[m.side] - g.textX - g.right
 	if x0 < d.scrollX[side] || x1 > d.scrollX[side]+room {
 		x := max(0, x0-room/3)
-		if d.unified {
-			d.scrollX = [2]float32{x, x}
-		} else {
-			d.scrollX[side] = x
-		}
+		d.scrollX = [2]float32{x, x} // 两边横着一起滚
 	}
 }
 

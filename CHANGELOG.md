@@ -5,10 +5,12 @@ What changed in each version, newest first.
 ## Unreleased
 
 - Long lines in diffs and the editor can be reached with the mouse. Each side of a Side by side diff (and the Unified
-  diff and the editor) now has a horizontal scrollbar along its bottom while it has lines wider than the view; drag it
-  or click its track. Drag-selecting text past the left or right edge of a side scrolls that side along, so the
-  selection can take in the part of a line that was cut off. Before, only a trackpad swipe or Shift + wheel scrolled
-  sideways, with nothing showing that a line went on.
+  diff and the editor) now has a horizontal scrollbar along its bottom while there are lines wider than the view; drag
+  it or click its track. Drag-selecting text past the left or right edge of a side scrolls along, so the selection can
+  take in the part of a line that was cut off. Before, only a trackpad swipe or Shift + wheel scrolled sideways, with
+  nothing showing that a line went on.
+- The two sides of a Side by side diff now scroll sideways together, so a changed line and its counterpart stay lined
+  up. Before, each side scrolled on its own.
 - The Git panel no longer flickers around Git operations. Every operation (and the watcher's follow-up refresh) briefly
   swapped the repository's change count or check for a spinner, which moved its Pull / Push buttons and turned the
   refresh buttons and the status bar's "Refreshed" into spinners and "Refreshing…" for a few frames. Now these only
