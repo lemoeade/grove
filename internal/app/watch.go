@@ -85,7 +85,7 @@ func (rm ReposMod) RefreshRepo(r *Repo, why string) {
 		}
 		return
 	}
-	r.Loading = true
+	r.BeginLoad(time.Now())
 	extra := !filesOnly(why) || !r.Loaded // 只有工作区的文件变了时 HEAD、合并没变
 	wasPlain := r.Plain
 	var inc *treeDiff

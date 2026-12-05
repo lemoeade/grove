@@ -122,7 +122,7 @@ func filesView(win *app.Window, wsp *app.Workspace, actApp filesViewAppActs, act
 			wui.Text(c, i18n.T("仓库")).FontSize(sideTitle()).FontWeight(600).TextColor(t.TextMuted).Grow(1)
 			if !tools {
 				wui.Box(c).Size(0, toolSize).Shrink(0)
-				if wsp.AnyLoading() {
+				if anyReading(c, wsp) {
 					wui.Spinner(c)
 				}
 				return
@@ -136,7 +136,7 @@ func filesView(win *app.Window, wsp *app.Workspace, actApp filesViewAppActs, act
 			}
 			toolButton(c, iconLocate, app.Tip(i18n.T("定位当前文件"), "file.revealCurrent"), !actTree.CanRevealCurrent(), actTree.RevealCurrent)
 			iconButton(c, iconCollapseAll, i18n.T("收起所有目录"), actTree.CollapseAll)
-			if wsp.AnyLoading() {
+			if anyReading(c, wsp) {
 				wui.Spinner(c)
 			} else {
 				iconButton(c, iconRefresh, app.Tip(i18n.T("重新读取所有仓库的 git 状态"), "git.refresh"), func() { actApp.Exec("git.refresh") })

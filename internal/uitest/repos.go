@@ -1,6 +1,8 @@
 package uitest
 
 import (
+	"time"
+
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/git"
@@ -35,6 +37,13 @@ func RepoLoaded(r *app.Repo) bool { return r.Loaded }
 
 // RepoLoading 是仓库正在读状态。
 func RepoLoading(r *app.Repo) bool { return r.Loading }
+
+// FakeLoading 让仓库看起来正以 why 为原因读状态、已经读了 since（不真的读）；done 收回。测界面怎么显示"在读"。
+func FakeLoading(r *app.Repo, why string, since time.Duration) (done func()) {
+	r.SetLastWhy(why)
+	r.BeginLoad(time.Now().Add(-since))
+	return func() { r.Loading = false }
+}
 
 // RepoErr 是仓库上一次读状态的错。
 func RepoErr(r *app.Repo) error { return r.Err }

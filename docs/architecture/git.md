@@ -91,6 +91,12 @@ also the stash count / worktree count. On the right, depending on the situation:
 a ! for a read failure / "Not a Git repository" / a check when clean / the change count, then the ↓↑ counts, and finally
 this repository's pull / push buttons (`syncButton`).
 
+The reading spinner (here, in the panel header and Repositories header in place of the refresh button, and the status
+bar's "Refreshing…") goes through `showReading` / `anyReading` in `ui/gitbar.go`: a refresh only counts as reading once it
+has run for `readWait` (400 ms, from `Repo.LoadStart()`, set by `BeginLoad`), or at once when the repository has never been read or the refresh
+was `WhyManual`. Every git operation refreshes, and so does the watcher right after it; most take tens of milliseconds,
+and showing the spinner at once made the header's right side jump between spinner and count (moving Pull / Push).
+
 The pull / push buttons share `syncOf` with the title bar's sync button (tooltip text, grayed out with no upstream,
 spinning while `Pulling(r)` / `Pushing(r)` is running or queued); clicking goes through `App.Pull` / `Push` — there is no
 separate set of git calls.

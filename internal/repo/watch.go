@@ -3,6 +3,7 @@ package repo
 import (
 	"context"
 	"slices"
+	"time"
 
 	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/tasks"
@@ -18,6 +19,7 @@ type background struct {
 	watchErr  error           // 监听停了的原因（这时切回窗口会重读，⌘R 也行）
 	lastWhy   string          // 最近一次重读的原因（RefreshRepo 的 why）
 	again     string          // 正在读的时候又要重读：读完以这个原因再读一遍
+	loadStart time.Time       // 这一次读从什么时候开始（Loading 时才有意义）：界面读得快的不转圈
 	hints     FileHints       // 下一次重读时文件树要看的地方（增量刷新）
 	ctx       context.Context // 这个仓库所有 git 命令的 ctx：移除仓库、切工作区、关窗口时取消（Cancel）
 	stop      context.CancelFunc
@@ -34,6 +36,12 @@ func (r *Repo) LastWhy() string { return r.bg.lastWhy }
 
 // SetLastWhy 记下这次重读的原因。
 func (r *Repo) SetLastWhy(why string) { r.bg.lastWhy = why }
+
+// BeginLoad 记下从 at 开始读状态（Loading 为真）。
+func (r *Repo) BeginLoad(at time.Time) { r.Loading, r.bg.loadStart = true, at }
+
+// LoadStart 是这一次读从什么时候开始（Loading 时才有意义）。
+func (r *Repo) LoadStart() time.Time { return r.bg.loadStart }
 
 // Again 是读的时候又要的那一次重读的原因，空为没有。
 func (r *Repo) Again() string { return r.bg.again }

@@ -94,7 +94,7 @@ func statusBar(a *app.App, c *wui.Context) {
 			switch {
 			case r.Ops.Busy != "":
 				state = i18n.Tf("正在%s…", r.Ops.Busy)
-			case r.Loading:
+			case showReading(c, r):
 				state = i18n.T("正在刷新…")
 			case r.Loaded:
 				state = i18n.Tf("%s刷新", git.Ago(r.LoadedAt))

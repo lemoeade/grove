@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	wui "github.com/egoist/mygo/ui"
 
@@ -53,7 +54,7 @@ func gitView(win *app.Window, wsp *app.Workspace, actApp gitViewAppActs, actEd a
 				toolSize, iconTool, false, func() { actApp.Exec("git.fetchAll") })
 			squareButton(c, iconPull, i18n.T("全部拉取"), app.Tip(i18n.Tf("全部拉取：每个有上游的仓库 git %s，一个跑完再下一个", pull), "git.pullAll"),
 				toolSize, iconTool, false, func() { actApp.Exec("git.pullAll") })
-			if wsp.AnyLoading() {
+			if anyReading(c, wsp) {
 				wui.Spinner(c)
 			} else {
 				iconButton(c, iconRefresh, app.Tip(i18n.T("重新读取所有仓库的 git 状态"), "git.refresh"), func() { actApp.Exec("git.refresh") })
@@ -304,7 +305,7 @@ func repoHeader(win *app.Window, wsp *app.Workspace, actApp repoHeaderAppActs, a
 		switch {
 		case r.Running() != nil || len(r.Ops.Queue) > 0:
 			queueButton(wsOf(win, wsp), wsp.NetView(), actOps, c, r)
-		case r.Loading:
+		case showReading(c, r):
 			wui.Spinner(c)
 		case r.Err != nil:
 			pill(c, "!", t.Danger, false).Tooltip(r.Err.Error())
@@ -344,6 +345,35 @@ func repoHeader(win *app.Window, wsp *app.Workspace, actApp repoHeaderAppActs, a
 			ctxMenu(wsOf(win, wsp), c, push, menuOwner{"push", r.Root}, func(m menu) { pushMenu(actOps.PushForce, actOps.Sync, m, r) })
 		}
 	})
+}
+
+// readWait：仓库重读状态要读这么久还没读完，界面才把段头的改动数 / 勾、刷新按钮、状态栏的"刷新"换成"在读"。
+// git 操作跑完、监听报 .git 变了都会重读，一般几十毫秒就读完；马上换的话段头右边在数字和转圈之间来回跳，
+// 宽度一变后面的拉取 / 推送按钮也跟着左右挪，看着就是在闪。
+const readWait = 400 * time.Millisecond
+
+// showReading 是 r 现在要不要显示"在读"：还没读过的、手动刷新的马上显示，别的读满 readWait 才显示；
+// 没到点时要一帧，到点再看一次。
+func showReading(c *wui.Context, r *app.Repo) bool {
+	if !r.Loading {
+		return false
+	}
+	if !r.Loaded || r.LastWhy() == app.WhyManual || time.Since(r.LoadStart()) >= readWait {
+		return true
+	}
+	c.AnimationFrame()
+	return false
+}
+
+// anyReading 是有没有仓库要显示"在读"（showReading）。
+func anyReading(c *wui.Context, wsp *app.Workspace) bool {
+	shown := false
+	for _, r := range wsp.Repos {
+		if showReading(c, r) { // 每个都看一遍：没到点的都要帧
+			shown = true
+		}
+	}
+	return shown
 }
 
 // syncButton 是段头右边的拉取 / 推送按钮（rowToolSize 高）：图标，n 不为 0 时后面跟着"↓n" / "↑n"；

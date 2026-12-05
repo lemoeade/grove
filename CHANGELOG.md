@@ -4,6 +4,12 @@ What changed in each version, newest first.
 
 ## Unreleased
 
+- The Git panel no longer flickers around Git operations. Every operation (and the watcher's follow-up refresh) briefly
+  swapped the repository's change count or check for a spinner, which moved its Pull / Push buttons and turned the
+  refresh buttons and the status bar's "Refreshed" into spinners and "Refreshing…" for a few frames. Now these only
+  show a refresh once it has run for 400 ms, or right away for a repository read for the first time and for an
+  explicit Refresh (⌘R).
+
 ## v0.5.1 — 2026-12-02
 
 - Saving a file can no longer leave it empty or half written. ⌘S, auto save, Replace All, replace undo, edits from a
