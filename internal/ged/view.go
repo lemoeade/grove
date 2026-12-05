@@ -212,9 +212,9 @@ type viewCore struct {
 	w, h     float32  // 上一帧的大小（本地坐标），输入按它换算
 	box      wui.Rect // 上一帧画在哪（画的坐标）
 	lh       float32
-	hover    int // 指针在第几行（rows 的下标），-1 不在
-	hoverZ   int // 指针在折叠条的哪个箭头上（foldZone）
-	onBar    bool
+	hover    int         // 指针在第几行（rows 的下标），-1 不在
+	hoverZ   int         // 指针在折叠条的哪个箭头上（foldZone）
+	onBar    bool        // 指针在滚动条上（竖的概览条或横的）
 	mm       minimap     // 小地图（minimap.go）
 	barBox   wui.Rect    // 改动上那排按钮在哪（本地坐标；大小是上一帧量的）：按在上面的归按钮
 	split    splitter    // 并排时中间那道线（split.go）
@@ -823,14 +823,16 @@ func View(c *wui.Context, key any, d *Diff, s Style) wui.Element {
 	if _, ok := d.caret(&s); ok { // 就地编辑、有光标：收字和输入法（候选框在光标处）
 		el.TextCaret(d.caretBox)
 	}
-	if !el.Hovered() && !d.vp.drag && !d.split.drag && !d.mm.drag { // 指针走了（没有“离开”事件，问 Hovered）
-		d.hover, d.onBar, d.split.hover, d.mm.on = -1, false, false, false
+	if !el.Hovered() && !d.vp.drag && d.vp.hdrag == 0 && !d.split.drag && !d.mm.drag { // 指针走了（没有“离开”事件，问 Hovered）
+		d.hover, d.onBar, d.vp.hover, d.split.hover, d.mm.on = -1, false, 0, false, false
 	}
 	switch {
 	case d.mm.on || d.mm.drag:
 		el.Cursor(wui.CursorDefault)
 	case d.split.hover || d.split.drag:
 		el.Cursor(wui.CursorResizeEW)
+	case d.vp.hover > 0 && !d.selecting && !d.picking || d.vp.hdrag > 0:
+		el.Cursor(wui.CursorDefault)
 	case d.hover >= 0 && d.row(d.hover).Kind == Fold && !d.onBar:
 		el.Cursor(wui.CursorPointer)
 	case d.gutter && !d.selecting || d.picking:
@@ -927,6 +929,13 @@ func (d *Diff) input(ev wui.InputEvent, s *Style) bool {
 	}
 	g := d.geomNow(s)
 	inBar := ev.X >= g.ruler.X && g.content+d.tail(g) > g.h
+	onH := 0
+	if !inBar {
+		onH = d.vp.hbarAt(ev.X, ev.Y, g)
+	}
+	if took, handled := d.vp.hinput(ev, g); handled {
+		return took
+	}
 	if took, handled := d.split.input(ev, g, inBar); handled {
 		return took
 	}
@@ -1118,12 +1127,27 @@ func (d *Diff) input(ev wui.InputEvent, s *Style) bool {
 			} else if ev.Y > g.h {
 				d.ScrollY += ev.Y - g.h
 			}
+			// 拖出那边正文的左右边时横着跟着滚（统一的一栏两边一起，clamp 按 d.side 对齐）
+			sx := d.sel.side
+			if d.unified {
+				sx = d.side
+			}
+			left, right := g.paneX[d.sel.side]+g.textX, g.paneX[d.sel.side]+g.paneW[d.sel.side]
+			if d.sel.side == 1 || d.unified {
+				right -= g.right
+			}
+			if ev.X < left {
+				d.scrollX[sx] -= left - ev.X
+			} else if ev.X > right {
+				d.scrollX[sx] += ev.X - right
+			}
 			d.vp.clamp(g)
-			x := min(max(ev.X, g.paneX[d.sel.side]), g.paneX[d.sel.side]+g.paneW[d.sel.side]-1)
+			x := min(max(ev.X, g.paneX[d.sel.side]), right-1)
 			d.sel.b = d.posAt(x, min(max(ev.Y, 0), g.h-1), d.sel.side, g, s)
 			return true
 		}
 		hv := d.vp.rowAt(ev.Y, g)
+		inBar = inBar || onH > 0 // 横滚动条上和竖的一样：不算在行上
 		if s.Hover != nil {
 			d.dwell.track(ev.X, ev.Y, hv, inBar, g, s)
 		}
@@ -1137,8 +1161,8 @@ func (d *Diff) input(ev wui.InputEvent, s *Style) bool {
 		if hv >= 0 && !inBar {
 			z = d.foldZone(hv, ev.X, g)
 		}
-		if hv != d.hover || inBar != d.onBar || gut != d.gutter || z != d.hoverZ {
-			d.hover, d.onBar, d.gutter, d.hoverZ = hv, inBar, gut, z
+		if hv != d.hover || inBar != d.onBar || onH != d.vp.hover || gut != d.gutter || z != d.hoverZ {
+			d.hover, d.onBar, d.vp.hover, d.gutter, d.hoverZ = hv, inBar, onH, gut, z
 			return true
 		}
 	case wui.InputPointerUp:
@@ -1189,6 +1213,9 @@ func (d *Diff) pickLine(ev wui.InputEvent, i, side int, g geom, s *Style) bool {
 
 // LineX 是 side 那边正文从哪开始（画的坐标，上一帧的）；往左是行号，按在上面是选行。给测试用。
 func (d *viewCore) LineX(side int) float32 { return d.textLeft[side] }
+
+// ScrollX 是 side 那边横着滚了多远。给测试用。
+func (d *viewCore) ScrollX(side int) float32 { return d.scrollX[side] }
 
 // FoldArrowX 是 rows[i] 那条折叠上 dir 那个箭头的中间在窗口里的 x（新的一边那格）；没有那个箭头时 ok 是 false。给测试用。
 func (d *Diff) FoldArrowX(i, dir int) (x float32, ok bool) {
@@ -1397,6 +1424,7 @@ func (d *Diff) paint(p *wui.Painter, r wui.Rect, g geom, s *Style) {
 		p.Fill(wui.Rect{X: r.X + g.paneW[0], Y: r.Y, W: 1, H: r.H}, s.Divider, 0)
 	}
 	d.paintRuler(p, r, g, s)
+	d.vp.paintHBars(p, r, g, s)
 }
 
 // paintCell 画 row 在 side 那边的格子（统一视图里是整行：两列行号，字是 side 那边的）。
@@ -1888,5 +1916,5 @@ func (d *Diff) paintRuler(p *wui.Painter, r wui.Rect, g geom, s *Style) {
 		}
 	}
 	sb.Box = rr
-	p.Scrollbar(sb, wui.ScrollbarState{Dragging: d.vp.drag, Hovered: d.onBar})
+	p.Scrollbar(sb, wui.ScrollbarState{Dragging: d.vp.drag, Hovered: d.onBar && d.vp.hover == 0})
 }

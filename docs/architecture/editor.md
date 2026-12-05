@@ -292,7 +292,7 @@ It uses only mygo's public text shaping, painting and input APIs (`ui.ShapeRichT
 | `diff.go` | Aliases of the line-diff types in `internal/linediff` (`Align` / `AlignTrim` alignment, folding, `Words` word-level highlighting, `Hunks`, `Unified`; `Row` / `Span` / `Hunk`), which the headless diff model in `docs` shares |
 | `view.go` | `Diff` and its three layers, `Style` (all configuration supplied by the caller), `View(c, key, d, s)` for drawing and taking input, painting, the caret |
 | `layout.go` | `layoutCache`: shaped lines per (side, line), invalidated whole or per range |
-| `viewport.go` | `Viewport` (`Diff.Viewport()`): vertical scrolling, the scrollbar, and line / row queries for the App (`VisibleLines`, `ScrollToLine`, `TopLine`, `LineTop`, `RowOf` / `LineAtRow`) |
+| `viewport.go` | `Viewport` (`Diff.Viewport()`): vertical scrolling, the scrollbar, the horizontal scrollbars (`hbar`, `hinput`), and line / row queries for the App (`VisibleLines`, `ScrollToLine`, `TopLine`, `LineTop`, `RowOf` / `LineAtRow`) |
 | `collapse.go` | `Collapse` (`Diff.Collapse()`): which unchanged runs of a diff are folded, Full-File Diff, revealing a fold step by step |
 | `hunks.go` | `HunkNav` (`Diff.HunkNav()`): the hunks, their row ranges and the current one; going to a hunk |
 | `fold.go` | `folder`: the single-pane editor's folding (fold gutter, folded ranges, clickable ellipses, Fold Imports) |
@@ -367,6 +367,7 @@ Beyond that:
 - You can scroll past the last line (`tail()`): when the content is taller than the view, the single-pane editor and diffs (side by side and unified) leave max(3 lines, view height minus one line) extra, so the last line can be scrolled to the top (VS Code's scrollBeyondLastLine); content that fits leaves 3 extra lines.
 - Mouse wheel (`glide.go`): a non-trackpad notch glides over with ease-out in `glideTime` 150 ms; consecutive notches chain together and the opposite direction turns around immediately. Anything else that moves the scroll position (trackpad, keys, dragging the scrollbar, being carried along by a preview) stops the glide. The trackpad still tracks your fingers directly; with "Reduce motion" on in System Settings, each notch jumps at once.
 - If in the same frame there is both a restored top (`wantTop`) and a caret to reveal (`want`), and the caret is already within the scrolled view, it doesn't scroll further for the caret.
+- Horizontal scrolling: without word wrap, each side of a Side by side diff scrolls sideways on its own (`scrollX`), the Unified diff and the single-pane editor as one. How far is set by the widest line shaped so far (`layoutCache.widest`; `clamp`). Each side has a horizontal scrollbar (`Viewport.hbar`, `hbarW` 10 pt) over the bottom of its text, from the text's left edge to the side's right edge (the right side and the single pane leave room for the overview ruler and minimap); it shows only while that side has somewhere to scroll, fills its track while hovered or dragged, and clicking the track centers the thumb there. A press inside the splitter's hot zone goes to the splitter. Drag-selecting past the left or right edge of the side's text scrolls that side by the overshoot on each pointer move, as dragging past the top or bottom does vertically.
 - Word wrap is in `wrap.go`, shared with the diff.
 
 ### Folding

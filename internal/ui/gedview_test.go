@@ -1473,3 +1473,98 @@ func TestGedFirstHunk(t *testing.T) {
 	a.Ed().ToggleScope()
 	check("在第 2 处切回全文", 1)
 }
+
+// 长行看得全：并排两边各有一条横滚动条（只在那边有长行时），拖它只滚那一边；拖选字拖出那边右边时横着跟着滚，
+// 选到的字连着看不见的那截；统一的一栏只有一条，两边一起滚；折行时没有横滚动条。
+func TestGedHScroll(t *testing.T) {
+	long := "\tconst root = \"/v2/big_screen/competitions/\" + competitionId + \"/test_sets/\" + testSetId" + strings.Repeat(" + \"more\"", 30) + " // 行尾\n"
+	old := "package demo\n\nfunc f() {\n" + long + "\tsettings := send(\"/manage\", \"get\", summary)\n}\n"
+	new := "package demo\n\nfunc f() {\n" + long + "\tsettings := send(\"/manage\", \"get\")\n}\n"
+	repo := testutil.NewRepo(t, "gedhs")
+	repo.Write("demo.go", old)
+	repo.Commit("初始提交")
+	repo.Write("demo.go", new)
+	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), t.TempDir())
+	uitest.SetFullDiff(a, true)
+	uitest.SetUnified(a, false)
+	r := uitest.Repos(a)[0]
+	a.Repos().RefreshRepo(r, app.WhyManual)
+	wait("git status", uitest.Idle(r))
+	a.Ed().OpenDiff(r, git.Change{Kind: git.Unstaged, Code: 'M', Path: "demo.go"}, true)
+	wait("demo.go 的 ged diff", func() bool { d := diffDoc(a, ""); return d != nil && !uitest.Loading(d) && viewOf(d).diff != nil })
+	tt.Frame()
+	d := diffDoc(a, "")
+	g := viewOf(d).diff
+	box, lh := g.Bounds(), g.RowHeight()
+	barY := box.Y + box.H - 4
+	mid := box.X + box.W/2
+	if dir := os.Getenv("WORKBENCH_SHOT"); dir != "" {
+		writeShot(t, tt, dir, "ged-hscroll.png")
+	}
+
+	// 右边那条：按在最右头，滑块跳过去；左边不动
+	tt.Press(box.X+box.W-30, barY)
+	tt.Release(box.X+box.W-30, barY)
+	tt.Frame()
+	if g.ScrollX(1) <= 0 || g.ScrollX(0) != 0 {
+		t.Fatalf("按右边的横滚动条：左 %v、右 %v", g.ScrollX(0), g.ScrollX(1))
+	}
+	right := g.ScrollX(1)
+	// 左边那条：按住滑块往右拖
+	x0 := g.LineX(0) + 10
+	tt.Press(x0, barY)
+	tt.Move(x0+150, barY)
+	tt.Release(x0+150, barY)
+	tt.Frame()
+	if g.ScrollX(0) <= 0 || g.ScrollX(1) != right {
+		t.Fatalf("拖左边的横滚动条：左 %v、右 %v（应为 %v）", g.ScrollX(0), g.ScrollX(1), right)
+	}
+	if dir := os.Getenv("WORKBENCH_SHOT"); dir != "" {
+		writeShot(t, tt, dir, "ged-hscroll-dragged.png")
+	}
+
+	// 拖选：左边滚回头，从长行行首按下，拖过中间到右边去，横着跟着滚，选到的连着行尾
+	tt.Press(x0+150, barY)
+	tt.Move(x0-200, barY)
+	tt.Release(x0-200, barY)
+	tt.Frame()
+	if g.ScrollX(0) != 0 {
+		t.Fatalf("横滚动条拖回头：左 %v", g.ScrollX(0))
+	}
+	rowY := box.Y + 3.5*lh - g.ScrollY
+	tt.Press(g.LineX(0)+1, rowY)
+	for x := mid + 20; x <= mid+400; x += 20 {
+		tt.Move(x, rowY)
+	}
+	tt.Release(mid+400, rowY)
+	tt.Frame()
+	if g.ScrollX(0) <= 0 {
+		t.Fatal("拖选拖出左边的右边没有横着滚")
+	}
+	if got := g.Selected(); !strings.Contains(got, "+ \"more\" + \"more\"") {
+		t.Fatalf("拖选只选到了看得见的：%q", got)
+	}
+
+	// 统一的一栏：一条，两边一起滚
+	a.Exec("diff.unified")
+	tt.Frame()
+	if !g.Unified() {
+		t.Fatal("没切成统一视图")
+	}
+	tt.Press(box.X+box.W-30, barY)
+	tt.Release(box.X+box.W-30, barY)
+	tt.Frame()
+	if g.ScrollX(0) <= 0 || g.ScrollX(0) != g.ScrollX(1) {
+		t.Fatalf("统一视图按横滚动条：%v、%v", g.ScrollX(0), g.ScrollX(1))
+	}
+
+	// 折行：不横着滚，按在那里不是横滚动条
+	a.MD().ToggleWrapOf(d)
+	tt.Frame()
+	tt.Press(box.X+box.W-30, barY)
+	tt.Release(box.X+box.W-30, barY)
+	tt.Frame()
+	if g.ScrollX(0) != 0 || g.ScrollX(1) != 0 {
+		t.Fatalf("折行了还横着滚：%v、%v", g.ScrollX(0), g.ScrollX(1))
+	}
+}

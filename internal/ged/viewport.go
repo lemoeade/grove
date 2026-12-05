@@ -18,6 +18,9 @@ type Viewport struct {
 	still    bool    // 系统开了“减少动态效果”：滚轮一格一下跳过去，不滑
 	drag     bool    // 正按着拖滚动条
 	dragOff  float32 // 按下的地方离滑块顶多远
+	hdrag    int     // 正按着拖哪边的横滚动条：边 + 1，0 没有
+	hdragOff float32 // 按下的地方离横滑块左边多远
+	hover    int     // 指针在哪边的横滚动条上：边 + 1，0 不在
 }
 
 // Viewport 是这个视图怎么竖着滚（跳到哪行、看得见哪几行）。
@@ -144,6 +147,99 @@ func (vp *Viewport) clamp(g geom) {
 	}
 }
 
+// hbarW 是横滚动条多高：压在那边正文的底上（最后一行能滚上来，盖不住字）。
+const hbarW = 10
+
+// hbar 是 side 那边的横滚动条：从那边正文的左边到右边（右边那格、统一的一栏让出概览条），能滚多远和 clamp 一样
+// 按排过的行里最宽的算。折行时不横着滚，没有。
+func (vp *Viewport) hbar(g geom, side int) wui.Scrollbar {
+	d := vp.d
+	x0 := g.paneX[side] + g.textX
+	x1 := g.paneX[side] + g.paneW[side]
+	if side == 1 || d.unified {
+		x1 -= g.right
+	}
+	widest := d.cache.widest[side]
+	if d.unified {
+		widest = max(d.cache.widest[0], d.cache.widest[1])
+	}
+	var content float32
+	if !d.wrap.on {
+		content = widest + g.lh
+	}
+	return wui.Scrollbar{Box: wui.Rect{X: x0, Y: 0, W: max(0, x1-x0), H: g.h}, Horizontal: true,
+		View: g.paneW[side] - g.textX - g.right, Content: content, Offset: d.scrollX[side],
+		Style: wui.ScrollbarStyle{TrackWidth: hbarW, ThumbWidth: hbarW, Square: true, Flush: true}}
+}
+
+// hbarSides 是有横滚动条的几边：并排两边各一条，统一的一栏（单栏编辑器也是）一条。
+func (vp *Viewport) hbarSides() []int {
+	if vp.d.unified {
+		return []int{1}
+	}
+	return []int{0, 1}
+}
+
+// hbarAt 是 (x, y) 在哪边的横滚动条上：边 + 1，0 不在（那边不用横着滚时没有条）。
+func (vp *Viewport) hbarAt(x, y float32, g geom) int {
+	if y < g.h-hbarW || y >= g.h {
+		return 0
+	}
+	for _, side := range vp.hbarSides() {
+		sb := vp.hbar(g, side)
+		if sb.Scrolls() && x >= sb.Box.X && x < sb.Box.X+sb.Box.W {
+			return side + 1
+		}
+	}
+	return 0
+}
+
+// hscrollTo 把 side 那边横着滚到 x（统一的一栏两边一起），夹到能滚的范围里。
+func (vp *Viewport) hscrollTo(side int, x float32, g geom) {
+	d := vp.d
+	if d.unified {
+		d.scrollX = [2]float32{x, x}
+	} else {
+		d.scrollX[side] = x
+	}
+	vp.clamp(g)
+}
+
+// hinput 是横滚动条上的按下、拖动、松开：按在滑块外先把滑块中间挪到那，再跟着拖。handled 为假的事件不归它。
+func (vp *Viewport) hinput(ev wui.InputEvent, g geom) (took, handled bool) {
+	switch ev.Kind {
+	case wui.InputPointerDown:
+		side := vp.hbarAt(ev.X, ev.Y, g) - 1
+		if ev.Button != 0 || side < 0 || vp.drag || vp.d.split.near(ev.X, g) { // 中间那道线的热区归它
+			return false, false
+		}
+		sb := vp.hbar(g, side)
+		start, n := sb.Thumb()
+		if ev.X >= start && ev.X < start+n {
+			vp.hdragOff = ev.X - start
+		} else {
+			vp.hdragOff = n / 2
+			vp.hscrollTo(side, sb.OffsetAt(ev.X-vp.hdragOff), g)
+		}
+		vp.hdrag = side + 1
+		return true, true
+	case wui.InputPointerMove:
+		if vp.hdrag == 0 {
+			return false, false
+		}
+		side := vp.hdrag - 1
+		vp.hscrollTo(side, vp.hbar(g, side).OffsetAt(ev.X-vp.hdragOff), g)
+		return true, true
+	case wui.InputPointerUp:
+		if vp.hdrag == 0 {
+			return false, false
+		}
+		vp.hdrag = 0
+		return true, true
+	}
+	return false, false
+}
+
 func (vp *Viewport) bar(g geom) wui.Scrollbar {
 	d := vp.d
 	return wui.Scrollbar{Box: g.ruler, View: g.h, Content: g.content + d.tail(g), Offset: d.ScrollY,
@@ -184,4 +280,21 @@ func (vp *Viewport) rowAt(y float32, g geom) int {
 		return i
 	}
 	return -1
+}
+
+// paintHBars 画横滚动条（Viewport.hbar）：滑块一直在，指针在条上、拖着时才铺底色。
+func (vp *Viewport) paintHBars(p *wui.Painter, r wui.Rect, g geom, s *Style) {
+	for _, side := range vp.hbarSides() {
+		sb := vp.hbar(g, side)
+		if !sb.Scrolls() {
+			continue
+		}
+		sb.Box.X += r.X
+		sb.Box.Y += r.Y
+		on, dragging := vp.hover == side+1, vp.hdrag == side+1
+		if on || dragging {
+			sb.Style.Track = s.Ruler
+		}
+		p.Scrollbar(sb, wui.ScrollbarState{Dragging: dragging, Hovered: on})
+	}
 }
