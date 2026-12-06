@@ -4,6 +4,14 @@ What changed in each version, newest first.
 
 ## Unreleased
 
+## v0.6.1 — 2026-12-06
+
+- Preview builds for Linux (x86-64) and Windows (x86-64). Grove is built for them with every release now, but it is
+  made and tested on macOS: expect rough edges, and please report what breaks. On Linux, install with the same
+  `install.sh` command as on macOS (it installs in `~/.local` and updates itself), or with the `.deb` / `.rpm`
+  package; Grove needs GTK 3 and WebKitGTK. On Windows, run `grove-setup-0.6.1-amd64.exe` or the `install.ps1`
+  command; the installer isn't signed yet, so SmartScreen warns the first time. Nothing changed for macOS.
+
 ## v0.6.0 — 2026-12-06
 
 - Long lines in diffs and the editor can be reached with the mouse. Each side of a Side by side diff (and the Unified

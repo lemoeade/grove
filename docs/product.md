@@ -46,7 +46,9 @@ resource budget: idle ≤ 100 MB, hard cap 300 MB for the Grove process, checked
   prompt them.
 - **Accounts, servers, cloud sync, telemetry.** Grove only talks to a remote when you start a Git operation, and to
   GitHub Releases to check for updates.
-- **Other platforms.** macOS on Apple Silicon only.
+- **Other platforms as first-class targets.** Grove is designed and tested for macOS on Apple Silicon. Linux and
+  Windows (x86-64) builds ship with each release as previews: they get fixes when something breaks there, but a
+  feature isn't held back or shaped for them.
 
 ## How to decide on a feature
 

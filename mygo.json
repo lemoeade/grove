@@ -1,13 +1,18 @@
 {
   "name": "Grove",
   "identifier": "io.github.lemoeade.grove",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "icon": "assets/icon.png",
   "main": "./cmd/workbench",
   "out": "build",
   "updates": {
     "publicKey": "x5AEQoBAwyfiVmqW1OQ5cs1gDPQOiszF1qLT67rn/GU=",
     "github": "lemoeade/grove"
+  },
+  "linux": {
+    "comment": "Multi-repo workbench: file tree, editor, Git review and terminals",
+    "categories": ["Development"],
+    "command": "grove"
   },
   "macos": {
     "minimumSystemVersion": "13.0",

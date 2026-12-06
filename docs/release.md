@@ -78,6 +78,10 @@ verbatim into `Contents/Resources`, and putting the icon there would package it 
 `resources/` holds the font (JetBrains Mono Nerd Font) and `licenses/` (full texts of third-party licenses, opened by
 "View Full Licenses" in the About window).
 
+To try the Linux and Windows preview builds, add `-platform linux/amd64,windows/amd64` (output in
+`build/linux-amd64/` and `build/windows-amd64/`); the Windows installer is only made when `makensis` is installed
+(`-skip-installer` leaves it out).
+
 ## DMG
 
 ```bash
@@ -116,16 +120,23 @@ command still works for now. A DMG made this way can be notarized as described b
    are replaced from the CHANGELOG again; a published Release is left alone. Preview the notes locally with
    `.github/scripts/release-notes.sh 1.2.3`. The update window shows the same CHANGELOG section.
 2. **Build, upload** (`macos-latest`): `go vet`, `go test`, picks the signing identity based on secrets (next section),
-   then
+   installs NSIS (`brew install makensis`, for the Windows installer), then
 
    ```bash
-   go tool mygo build -skip-notarize -sign "$SIGN_IDENTITY" -upload
+   go tool mygo build -skip-notarize -sign "$SIGN_IDENTITY" -platform darwin/arm64,linux/amd64,windows/amd64 -upload
    ```
+
+   Linux and Windows are previews (see [product.md](product.md)): mygo needs no cgo, so the same Mac cross-compiles
+   them, and nothing runs them before release.
 
    Files uploaded to the draft: `grove-<version>-arm64.dmg`, `grove-<version>-darwin-arm64.tar.gz` (the update
    package), delta packages like `grove-<old version>-to-<version>-darwin-arm64.delta` (from previously released
    versions, bsdiff), `update-darwin-arm64.json` (the update manifest: version, the CHANGELOG section, each package's
-   URL, size and Ed25519 signature), `install.sh` and `SHA256SUMS`.
+   URL, size and Ed25519 signature), `install.sh` and `SHA256SUMS`. Linux adds `grove-<version>-linux-amd64.tar.gz`
+   (installed and updated by the same `install.sh`), `grove_<version>_amd64.deb`, `grove-<version>-1.x86_64.rpm` and
+   `update-linux-amd64.json`; Windows adds `grove-setup-<version>-amd64.exe` (unsigned: SmartScreen warns),
+   `install.ps1`, its update package and `update-windows-amd64.json`. The `linux` block in `mygo.json` gives the desktop
+   entry's description and category and the `grove` command.
 
 The draft isn't published automatically: review it, then click Publish. Re-running the workflow replaces the files in
 the draft.

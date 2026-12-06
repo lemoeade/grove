@@ -65,6 +65,17 @@ Apple 公证，第一次打开会被拦下：到 系统设置 → 隐私与安�
 装好以后 Grove 每天检查一次更新，有新版本时弹窗列出改动，由你决定装不装；也可以从菜单 Grove → 检查更新… 手动检查。
 在 设置 → 更新 里可以关掉自动检查，或者打开自动下载安装。
 
+### Linux 和 Windows（预览版）
+
+每个版本也有 Linux 和 Windows 的 x86-64 构建。它们是预览版：Grove 是在 macOS 上开发和测试的，别的系统上难免有毛病，
+遇到问题请反馈。
+
+- **Linux** 需要 GTK 3 和 WebKitGTK。上面那条 `install.sh` 命令会把 Grove 装到 `~/.local`，它能自己更新；
+  [Releases](https://github.com/lemoeade/grove/releases/latest) 页面上的 `.deb` 和 `.rpm` 包则装到 `/opt/grove`。
+- **Windows**：运行 Releases 页面上的 `grove-setup-<版本>-amd64.exe`，或者在 PowerShell 里运行
+  `irm https://github.com/lemoeade/grove/releases/latest/download/install.ps1 | iex`。安装程序还没有签名，
+  第一次运行时 SmartScreen 会提示（点“更多信息”→“仍要运行”）。
+
 ## 构建
 
 也可以自己构建：
@@ -90,7 +101,7 @@ mygo 已在 `go.mod` 中声明，无需单独安装。如果本机 Go 版本较�
 ## 已知限制
 
 - 语言服务器默认关着，Grove 不替你安装。内置的几个都对着真的服务器验证过（gopls 0.21.1、Apple clangd 21、typescript-language-server 6.1.0 配 TypeScript 6.0.3、rust-analyzer 1.90.0、ty 0.0.112、ruff 0.17.6）。服务器会读仓库里的文件和配置：`typescript-language-server` 运行第一个仓库 `node_modules` 里的 TypeScript（也就是仓库里的代码），`rust-analyzer` 会运行 cargo，仓库的 `rust-toolchain.toml` 能让 rustup 运行它指定的程序；自定义服务器照原样运行你填的命令。所以只对信得过的仓库打开。`typescript-language-server` 要 TypeScript 6 或更早（TypeScript 7 没有 `tsserver.js`），它的工作区符号只搜最近打开的文件所在的项目。`ty` 不格式化：Python 的格式化用命令行的 ruff（设置 → 格式化），或者在打开了 `ruff server`、设置里写 `lsp` 时由它格式化。`ruff` 是附加服务器：只加诊断、代码操作和格式化，悬停、跳到定义、补全、重命名这些还是 `ty` 给（ruff 自己在 `noqa` 代码上的悬停不显示）；它接上的文件不再跑内置的 `ruff check` 检查命令（你自己填的检查命令照跑），`ty` 开着时语法错误留给 `ty` 报。只有内置的服务器能当附加服务器。clangd 没有后台索引，查找引用和重命名只看得到打开着的文件；rust-analyzer 的重命名可能漏掉宏调用（比如 `println!`）里的用法，重构预览里看得到改了哪些。自定义服务器只来自你自己的设置，工作区文件和仓库都定义不了。没有语言服务器时都是按名字找的（大纲、符号索引和全文搜索），不懂类型和作用域，同名的会混在一起。重命名符号、代码操作和 `lsp` 格式化都要有语言服务器。要建、改名或删文件的编辑一律拒绝，服务器的命令只执行很短的白名单里的（`gopls` 和自定义服务器一个都没有），没有选区格式化和敲字时格式化。
-- 只有 macOS（Apple Silicon）版本，没有插件系统。
+- 为 Apple Silicon 上的 macOS 开发和测试；Linux 和 Windows 版本是预览版。没有插件系统。
 
 ## 开发
 

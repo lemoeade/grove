@@ -131,6 +131,18 @@ Once installed, Grove checks for updates once a day and, when a new version is o
 decide whether to install it. Use Grove → Check for Updates… to check right away. Settings → Update turns automatic
 checks off, or automatic download and install on.
 
+### Linux and Windows (preview)
+
+Each release also has builds for Linux and Windows on x86-64. They are previews: Grove is made and tested on macOS, so
+expect rough edges, and please report what breaks.
+
+- **Linux** needs GTK 3 and WebKitGTK. The `install.sh` command above installs Grove in `~/.local`, where it updates
+  itself; the `.deb` and `.rpm` packages on the [Releases](https://github.com/lemoeade/grove/releases/latest) page
+  install it in `/opt/grove` instead.
+- **Windows**: run `grove-setup-<version>-amd64.exe` from the Releases page, or this in PowerShell:
+  `irm https://github.com/lemoeade/grove/releases/latest/download/install.ps1 | iex`. The installer isn't signed yet,
+  so SmartScreen warns the first time (More info → Run anyway).
+
 ## Building
 
 You can also build Grove yourself:
@@ -175,7 +187,7 @@ Settings and sessions are saved in `~/Library/Application Support/Grove/`, logs 
   without understanding types or scopes, so identically named symbols get mixed together. Rename Symbol, Code Actions
   and `lsp` formatting need a server. Edits that create, rename or delete files are refused, server commands run only
   from a short allow-list (none for `gopls` or custom servers), and there is no range or on-type formatting.
-- Only available for macOS on Apple Silicon. No plugin system.
+- Made and tested for macOS on Apple Silicon; the Linux and Windows builds are previews. No plugin system.
 
 ## Development
 

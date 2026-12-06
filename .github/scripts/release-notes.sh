@@ -39,11 +39,23 @@ $section
 
 ## Install
 
+**macOS** (Apple silicon, macOS 13 or later):
+
 \`\`\`sh
 curl -fsSL https://github.com/lemoeade/grove/releases/latest/download/install.sh | sh
 \`\`\`
 
-For Apple silicon Macs with macOS 13 or later. An installed Grove updates itself (Grove → Check for Updates…).
+An installed Grove updates itself (Grove → Check for Updates…). The DMG below isn't notarized: after dragging Grove to Applications, allow it once in System Settings → Privacy & Security, or install with the command above instead.
 
-The DMG below isn't notarized: after dragging Grove to Applications, allow it once in System Settings → Privacy & Security, or install with the command above instead.
+**Linux** (preview, x86-64; needs GTK 3 and WebKitGTK): the same command installs Grove in \`~/.local\`, where it updates itself. The \`.deb\` and \`.rpm\` packages below install it in \`/opt/grove\` instead.
+
+**Windows** (preview, x86-64): run \`grove-setup-$version-amd64.exe\` below, or in PowerShell:
+
+\`\`\`powershell
+irm https://github.com/lemoeade/grove/releases/latest/download/install.ps1 | iex
+\`\`\`
+
+The installer isn't signed yet, so SmartScreen warns the first time (More info → Run anyway).
+
+The Linux and Windows builds are previews: Grove is made and tested on macOS, so expect rough edges there, and please report what breaks.
 EOF

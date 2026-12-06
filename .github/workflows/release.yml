@@ -1,5 +1,6 @@
 # Grove 的发布：推一个 v* 标签（和 mygo.json 的 version 一致）→ 建草稿 Release → macOS 上测试、构建、签名、
-# 把 DMG、更新包（tar.gz、增量包）、update-darwin-arm64.json、install.sh、SHA256SUMS 传到草稿里。
+# 把 DMG、更新包（tar.gz、增量包）、update-<平台>.json、install.sh、SHA256SUMS 传到草稿里；Linux / Windows（预览版）
+# 在同一台 Mac 上交叉编译，多出 .deb / .rpm / Linux 的 tar.gz、Windows 的 setup.exe 和 install.ps1。
 # 草稿看过以后在 GitHub 上点 Publish，装好的 Grove 才会看到新版本（install.sh 也只装发布了的）。
 #
 # 没有 Apple 开发者账号：不公证（有了以后设 APPLE_ID / APPLE_TEAM_ID / APPLE_APP_PASSWORD 三个 Secret 就公证，见下面导入证书那步）。签名二选一——
@@ -134,17 +135,24 @@ jobs:
             echo "没设 APPLE_ID / APPLE_TEAM_ID / APPLE_APP_PASSWORD：不公证"
           fi
 
+      - name: NSIS（Windows 安装器）
+        run: |
+          brew install makensis
+          makensis -VERSION
+
       - name: 构建并传到草稿 Release
         env:
           GH_TOKEN: ${{ github.token }}
+          PLATFORMS: darwin/arm64,linux/amd64,windows/amd64
           MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
         run: |
           skip=-skip-notarize
           if [ -n "$NOTARIZE" ]; then skip=; fi
-          go tool mygo build $skip -sign "$SIGN_IDENTITY" -upload
+          # Linux / Windows 是预览版：在这台 Mac 上交叉编译（mygo 不用 cgo），Windows 安装器要 NSIS（brew 装的 makensis）
+          go tool mygo build $skip -sign "$SIGN_IDENTITY" -platform "$PLATFORMS" -upload
 
       - name: 签名看一眼
         run: |
           codesign -dvv build/darwin-arm64/Grove.app 2>&1 | grep -E 'Identifier|Authority|Signature|flags' || true
           codesign -d -r- build/darwin-arm64/Grove.app 2>&1 | tail -1
-          ls -la build/darwin-arm64 build
+          ls -la build/darwin-arm64 build/linux-amd64 build/windows-amd64 build
