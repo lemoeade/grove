@@ -4,6 +4,8 @@ What changed in each version, newest first.
 
 ## Unreleased
 
+## v0.6.0 — 2026-12-06
+
 - Long lines in diffs and the editor can be reached with the mouse. Each side of a Side by side diff (and the Unified
   diff and the editor) now has a horizontal scrollbar along its bottom while there are lines wider than the view; drag
   it or click its track. Drag-selecting text past the left or right edge of a side scrolls along, so the selection can
@@ -16,157 +18,66 @@ What changed in each version, newest first.
   refresh buttons and the status bar's "Refreshed" into spinners and "Refreshing…" for a few frames. Now these only
   show a refresh once it has run for 400 ms, or right away for a repository read for the first time and for an
   explicit Refresh (⌘R).
-- Unified all context menus and button menus across the main window and Settings / Shortcuts windows on mygo's native
-  `PopoverMenus` presentation (`SetMenuPresentation(PopoverMenus)`), retiring the self-drawn `uikit.PopMenu` and
-  `ui/gmenu.go` overlay engine (~3,000 lines removed) while keeping bottom-edge upward flipping, submenu aiming,
-  type-to-select, `Danger` styling, and disabled-item reason tooltips consistent app-wide.
-- Upgraded `mygo` to `v0.11.1` (and updated `regexp2` and `golang.org/x/*` dependencies) and added full cross-platform
-  runtime parity for Windows and Linux: Windows ConPTY terminal daemon backend (`termd`), Windows `AF_UNIX` peer SID
-  verification (`SIO_AF_UNIX_GETPEERPID`), Windows user-private socket/askpass wrappers (`ask.bat`), Windows process
-  liveness and descendant-tree agent detection, native Windows shell defaults (`pwsh`/`powershell`/`COMSPEC`), and a CI
-  cross-build gate for `windows/amd64` and `linux/amd64`.
-- Major performance and architecture improvements across editing, Markdown, search, Git, LSP, terminals, i18n, state
-  persistence and UI frames:
-  - **Editor & diff engine (`ged`, `linediff`, `docs`, `text`)**: batched multi-cursor edits into a single buffer
-    transaction, incremental plain-typing and edit-convergent token/layout/minimap updates (with viewport-evicted
-    minimap cap), O(log N) word-wrapped Diff height updates, pre-shaped multi-token color glyph runs eliminating
-    per-frame `TextLayout` span-paint allocations (-99.9% bytes/frame), cached shaped monospace gutter/fold/note glyphs
-    and coalesced single-style spans, direct-indexed histogram diffing with prefix/suffix stripping and `DiffHunks`
-    fast-path, streaming chunk-based `diffRevs`/`LinesRange`/`bufIs`, zero-allocation `CursorInfo`, and modularized
-    `docs` I/O (`docs/docio.go`).
-  - **Markdown, HTML, CSS & WebView (`gmd`, `css`, `mdprep`, `emoji`, `render`, `ui`)**: retired the legacy
-    `internal/ui/mdhtml.go` HTML-to-Markdown translator and unified native HTML rendering (`<details>`/`<summary>`,
-    `<picture>` dark/light `<source media>` + `srcset`, badge image rows, error tooltips, and unstyled `<pre><code>`
-    highlighting) inside `internal/gmd` (modularized into flow, flex/grid, and table renderers) with pre-resolved
-    `resolvedBox` layout and zero-allocation steady-state HTML frames; pre-expanded CSS shorthands with zero-allocation
-    class/token matching and single-map cascade; streaming `mdprep` & pre-parsed container metadata; lock-free render
-    scale tracking, zoom-invariant Markdown image cache keys, canvas backing cleanup in WebView, and background/idle
-    bitmap & preview cache trimming.
-  - **Search, fuzzy matching, file tree, outline & symbol indexing**: eliminated 1 KB stack zeroing in `fuzzy` and
-    added zero-allocation `Score`/`ScorePathBytes`/`MatchInto`; zero-allocation ASCII glob/segment/snippet matching;
-    sound AST and `regexp2` required-literal search prefiltering with `files.ReadRegularInto`, single-allocation
-    match previews and worker arenas; contiguous slab-allocated `files.Tree` nodes with pre-populated paths and
-    zero-allocation `files.Under`; zero-allocation line/body outline parsers with shared lexical scanner primitives
-    (`outline/lexscan.go`), bypassed `outline.Build` with contiguous symbol string arenas, zero-allocation word
-    completion, and scratch-buffer Quick Open scoring.
-  - **Multi-repo Git, commit graph, file watching & local history**: persistent per-repo `git cat-file --batch` worker
-    pool (~47× faster blob reads with `.git/index` staleness & racy-git guards and automatic cleanup on repo close),
-    path-scoped incremental `git status` (`ReadStatusPaths`) for narrow watcher updates, first-page streaming `git log`
-    (`LogStream`, rendering the first 50 commits immediately while the full page finishes), collapsed cold-start and
-    steady refresh subprocess counts via `git.GitDirs` `.git` fast-path, unified `git.ReadRefs`
-    (`refs/heads`/`refs/remotes`/`refs/stash`), single-subprocess `ls-files -t --deleted`, and parallel
-    `git.ReadRefresh` / `ReadWorktreeInfo` / `Log` / `ReadSubmodules` / `RangeCount` / `BranchFiles`; zero-copy
-    byte-streaming parsers for `status`, `blame`, `log`, `diff-tree`, `tags`, `stashes`, `worktrees` and
-    `ReplaceLines`/`HunkPatch`; slab-backed zero-sort O(L) commit graph with `uint64` lane bitmask and lazy hash index;
-    batched `gitStamp`, O(depth) watch deduplication, async ignored-file reloads, and O(1) `Repo.ChangeOf`/`HasChange`;
-    zero-reflection local history codec, pointer-free `Prune`, fast `Deleted`/`Move`, async `ClearAllLocalHistory` usage
-    check, inline max-heap k-way multi-repo history merge, and O(1) `GitRows`/`MergeWhy`/`HistQueryErr` caching.
-  - **Startup, i18n & state persistence (`i18n`, `workspace`)**: compile-time generated pointer-free static `i18n`
-    lookup table (`table_gen.go`, removing startup 206 KB `en.json` parsing with 0 allocs/op) and a zero-reflection
-    `state.json` encoder (~2.9× faster, 2 allocs/op, verified byte-for-byte against `encoding/json`).
-  - **LSP, Problems & terminals (`lsp`, `problems`, `termd`, `app`, `ui`)**: chunk-streaming `lsp.PosMapper` UTF-16
-    mapping, single-pass completion decoding with lazy `itemDefaults.data` resolution, zero-allocation JSON-RPC header
-    and ID parsing with batched writes, fast ASCII `FileURI`/`Path`, lock-free atomic `Server.State()`, automatic
-    `ErrEditVersion` retry on in-flight completions during continued typing, and modularized LSP document sync
-    (`app/lspsync.go`); single-pass `FromLSPWithDiags`, per-file indexed `problems.State`, and decoupled `SyncProblems`;
-    zero-copy `writev` and streaming `Conn.Read` in `termd`, lock-free `session.input()`, outside-lock `busy()` ioctl,
-    and adaptive 4 ms / 16 ms persistent mirror timer; zero-allocation `SplitNode.Each` / `PaneAgent` / `edCompletions` /
-    `SyncLSP` keystroke fast path and targeted `ps -p` foreground job polling.
-  - **UI frame pipeline (`uikit`, `ui`)**: steady-state open-menu caching and in-place pruning in `uikit.PopMenu`,
-    list-level context menu dispatch, cached `listLook` themes, draw closures, commit graph circles, breadcrumbs,
-    tooltips, and lazy chrome menus.
-- Security, stability and edge-case hardening across all subsystems:
-  - Unified POSIX left-to-right `namei` path confinement (`files.ConfinedPath` / `files.HasDotGit` / `files.OpenRegular`,
-    handling Unix backslashes and Windows drive/UNC roots properly) across LSP refactoring, Replace All, Undo Replace,
-    Add to `.gitignore`, file creation/rename/trash, drag-and-drop copy, local history restore, submodule actions, task
-    scanning, search, file comparison, symbol outline, hover preview and Markdown local images—blocking `<symlink>/..`
-    lexical-collapse escapes, `.git` access (including case-insensitive APFS/NTFS variants) and FIFO hangs.
-  - Hardened terminal OSC 8 hyperlinks (`MDMod.TerminalLink` allowlists only repo files and `http`/`https`/`mailto`,
-    blocking arbitrary URL schemes and `.app`/`.command` launches via `file://`), Markdown preview syntax highlighting
-    (routing fenced code blocks through `internal/highlight` so `vue` and `python` match the editor), Markdown WebView
-    rendering (`Untrusted: true`, navigation/download/permission blocks, strict `script-src 'self'` CSP, locked Mermaid
-    `htmlLabels`/`themeCSS`, disabled unsafe MathJax extensions), unconditional per-document random tokens for Markdown
-    region fences, SSRF/DNS-rebinding protection and TTL key caching for Markdown images, and CSS `var()` / grid /
-    `inline-block` `NaN`/`+Inf` / HTML nesting OOM caps.
-  - Added `--end-of-options` guards across Git ref/branch/commit/remote commands, shell-aware quoting (including `fish`
-    and leading `%`) for formatters, linters, tasks and terminal drops, Settings Import warnings that never truncate
-    command-executing settings plus `0600` atomic config exports, peer-UID authentication and write deadlines on `termd`
-    and `askpass` UNIX sockets, network-only `GIT_ASKPASS` injection and scheme-scoped credential caching.
-  - Fixed panics, hangs and data races across `ged` (triple-click, diff edit, resize, `trailingOpener`), `globs`
-    (non-ASCII UTF-8 patterns), `termd` (headless write deadlock, PTY FD leak and kicked-client session isolation),
-    `lsp` (UTF-8 case-folding frame crash, spawn-shutdown race, grandchild cleanup, canonical diagnostic URIs and
-    overlapping completion edits), `history` / `termhist` (same-dir / same-ms self-delete), `workspace` (`NaN`/`Inf`
-    state corruption), `autosave`, `fileundo`, `conflicts`, `clone`, `peek`, `ongoing`, `problems` (column int overflow),
-    `linediff` (256-hunk histogram collapse), `search`, `textenc` (UTF-32 LE) and `ui`.
-  - Kept the hardening from breaking everyday use:
-    - `file://` links that a terminal program prints with this Mac's host name (ripgrep's `--hyperlink-format`,
-      `ls --hyperlink`) open the file again; only other hosts are refused.
-    - Markdown images from the web go through the proxy in `HTTPS_PROXY` / `ALL_PROXY` again, and images on private
-      addresses (a company GitLab or Gitea, a Tailscale `100.x` address) load. Only this Mac, link-local addresses
-      (cloud metadata), multicast and reserved addresses are refused.
-    - Copying a folder in the file tree checks for a `.git` anywhere inside it before copying anything, and names it
-      in the error. Before, a nested repository stopped the copy halfway and left a partial folder behind.
-    - Add to `.gitignore` works again when `.gitignore` is a symbolic link to another file in the repository: the
-      target file gets the new lines. Links that lead outside the repository or into `.git` are still refused.
-    - An editor tab's change bars no longer stay measured against the old HEAD when the tab was still loading at the
-      moment HEAD moved (a commit, checkout or pull); the next refresh catches them up.
-    - Errors from file size limits, non-regular files and Markdown images are translated like the rest of the UI.
-  - Fixed regressions from the performance work:
-    - A Markdown preview no longer crashes Grove when HTML nested to the depth limit has `::before` / `::after`
-      styles.
-    - A tab after non-ASCII text on a line (`// 中文\tnote`) is expanded to spaces again. Before, it was drawn
-      unexpanded while the caret, selection and clicks still counted it as a full tab, so they were off.
-    - Diffs of large files with many scattered changes are fast again (100,000 lines with every third line changed:
-      under 20 ms, was about 4 s) without giving up line-by-line matching.
-    - UTF-16 files with a BOM that contain control characters such as the DOS end-of-file mark open as text again
-      instead of as binary.
-    - Height, minimum and maximum size, opacity, shadow and position written on a `<pre>` code block in Markdown
-      HTML take effect again.
-    - Switching workspaces while an Open dialog is up no longer shows a "context canceled" error.
-    - Lists no longer take each other's selection colors or corner radius when more kinds of lists than the theme
-      cache holds are on screen at once.
-    - A language server process that ignores SIGTERM is no longer forgotten when `ps` fails during the check; Grove
-      tries again at the next launch.
-    - Rename Symbol says so when the file changes while waiting for the language server, instead of doing nothing.
-  - Fixed problems found in a review of the whole code base:
-    - Stopping a Replace All halfway (or quitting / switching workspaces with "Stop and quit") no longer shows a
-      "Replace failed" error with empty lines, which also cancelled the quit. Files it didn't get to are left as they
-      were and stay in the results.
-    - Starting a new search while a Replace All is still writing no longer mixes the old search's matches into the new
-      results, and the Output panel names the search that was replaced.
-    - Local history keeps both files' history when a rename can't finish: a momentary error reading the target's
-      history no longer deletes it, and a merge that fails halfway leaves the old entries readable. Recording the
-      on-disk copy before a save no longer follows a file that was just swapped for a symbolic link or a FIFO.
-    - Restoring a deleted file from local history asks first when its tab still has unsaved changes.
-    - After you stop ruff (or another add-on language server), the default lint command checks Python files again
-      instead of nothing checking them until a restart.
-    - "Discard All Unstaged Changes" treats submodules like discarding the selected changes does: a submodule on
-      another commit is checked out back to the recorded one, and one with only changes inside isn't counted as
-      discarded.
-    - Turning on "Amend Last Commit" in a repository with no commits keeps the message you typed.
-    - A language server command that is too long or has a line break is refused with a message in Settings instead of
-      being cut short and saved.
-    - Markdown images from the web use the proxy in `ALL_PROXY` when `HTTPS_PROXY` isn't set (Go's standard proxy
-      lookup ignores `ALL_PROXY`). A local SVG that failed only because diagram rendering was off or busy is tried
-      again later instead of staying broken until restart.
-    - Search no longer reads each not-yet-loaded repository's `.vscode/settings.json` on the main thread, and
-      "Search Again" in a search editor no longer writes into a tab of a workspace that was switched away.
-    - Problems from a lint command no longer jump to the wrong place when the same problems are reported again after
-      you edited the file.
-    - A file's history filtered by date while searching (following renames) uses the commit date, like the rest of
-      the history.
-    - The horizontal scrollbar shrinks back after the widest line is shortened or deleted.
-    - The outline of a Go file with `//line` directives uses the file's own line numbers, and C++ raw strings
-      (`R"(…)"`) no longer throw off the outline of the rest of the file.
-    - Advanced (lookaround) regex searches with octal escapes or back references such as `\012` or `\1` no longer
-      skip files that do match.
-    - Markdown previews with thousands of class names on an element no longer stall, and the shared cache of parsed
-      style sheets is capped by size.
-    - The terminal background process's socket path stays the same when the usual private folder in the temp
-      directory is taken, so Grove doesn't start a second one; it falls back to a private folder in the user's cache
-      folder instead of the shared temp directory.
-    - Builds for other platforms: the file tree builds on DragonFly BSD, and on Windows reading working-tree files
-      and local history no longer follows symbolic links or junctions.
+- Context menus and button menus are native macOS menus, in the main window and in the Settings and Shortcuts windows.
+  They still open upward near the bottom of the screen and keep submenus, type-to-select, red items for actions that
+  lose data, and the reason a disabled item can't be used.
+- Faster almost everywhere:
+  - Diffs and the editor's change bars read file versions through a Git process that stays running, instead of
+    starting a new `git` for every file.
+  - Saving or editing a few files refreshes the Git status of just those paths instead of the whole repository.
+  - The history shows its first 50 commits as soon as they arrive while the rest of the page loads.
+  - Typing, multi-cursor edits, syntax colors and the minimap only redo what changed; long colored lines and word
+    wrapped diffs take much less work to draw.
+  - Search, Quick Open, the file tree, the outline and word completion do far less work per keystroke and per file.
+  - The Markdown preview lays out HTML blocks once and redraws them without new work; `<details>`, `<picture>` with
+    separate dark and light images, and rows of badges render natively, and code blocks are colored like the editor.
+  - Startup no longer reads the 200 KB English string table, and saving the window and workspace state is about three
+    times faster.
+  - Language servers: completion keeps up while you keep typing, and positions in large files are mapped faster.
+- Safer with repositories and documents you don't trust:
+  - Rename Symbol and code actions, Replace All and its undo, Add to `.gitignore`, creating, renaming, moving to Trash
+    and dropping files, restoring from local history, search, file comparison and Markdown images refuse paths that
+    lead out of the workspace through a symbolic link, or into `.git`. Copying a folder that has a Git repository
+    inside is refused before anything is copied, and the error names it.
+  - Links printed in a terminal open only files in the workspace and `http`, `https` and `mailto` URLs; `file://` links
+    from other hosts and links that would launch an app or a `.command` file are refused.
+  - The Markdown preview runs only Grove's own scripts and doesn't navigate, download or ask for permissions. Images
+    from the web go through the proxy in `HTTPS_PROXY` / `ALL_PROXY`, and addresses of this Mac itself, link-local
+    addresses (cloud metadata) and reserved addresses are refused.
+  - Branch, tag, commit and remote names are never taken as Git options, and formatter, linter, task and dropped-file
+    commands are quoted for the shell that runs them (fish included). Importing settings warns about every setting that
+    runs a command, and exported settings are only readable by you.
+  - The terminal background process and the credential prompts only answer to processes of your own user account.
+- Fixes:
+  - Stopping a Replace All halfway (or quitting / switching workspaces with "Stop and quit") no longer shows a
+    "Replace failed" error with empty lines, which also cancelled the quit. Files it didn't get to are left as they
+    were and stay in the results.
+  - Starting a new search while a Replace All is still writing no longer mixes the old search's matches into the new
+    results.
+  - Local history keeps both files' history when a rename can't finish, and recording the on-disk copy before a save no
+    longer follows a file that was just swapped for a symbolic link or a FIFO.
+  - Restoring a deleted file from local history asks first when its tab still has unsaved changes.
+  - After you stop ruff (or another add-on language server), the default lint command checks Python files again.
+  - "Discard All Unstaged Changes" treats submodules like discarding the selected changes does.
+  - Turning on "Amend Last Commit" in a repository with no commits keeps the message you typed.
+  - A language server command that is too long or has a line break is refused with a message in Settings instead of
+    being cut short and saved.
+  - Problems from a lint command no longer jump to the wrong place when the same problems are reported again after you
+    edited the file.
+  - A file's history filtered by date while following renames uses the commit date, like the rest of the history.
+  - The outline of a Go file with `//line` directives uses the file's own line numbers, and C++ raw strings (`R"(…)"`)
+    no longer throw off the outline of the rest of the file.
+  - Advanced (lookaround) regex searches with octal escapes or back references such as `\012` or `\1` no longer skip
+    files that do match.
+  - An editor tab's change bars no longer stay measured against the old HEAD when the tab was still loading at the
+    moment HEAD moved (a commit, checkout or pull).
+  - A submodule whose files you edit shows as changed in the Git panel right away.
+  - Markdown preview: tables with a negative `rowspan` lay out like in a browser, previews with thousands of class
+    names on an element no longer stall, and a local SVG that failed only because diagram rendering was busy is tried
+    again.
+  - Fixed crashes, hangs and races in the editor and diffs (triple-click, editing in a diff, resizing), file patterns
+    with non-ASCII characters, the terminal background process, language servers (case folding in a message, shutting
+    down while starting), local history, auto save, conflicts, clone and search, and files in UTF-32.
 
 ## v0.5.1 — 2026-12-02
 

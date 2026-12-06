@@ -48,9 +48,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # 正文是 CHANGELOG 里这个版本那一节加安装说明（release-notes.sh）；--generate-notes 只在后面接上 PR 列表和
+          # “Full Changelog” 对比链接（没有 PR 时就只有那个链接，正文不能只靠它）
+          .github/scripts/release-notes.sh "${GITHUB_REF_NAME#v}" > "$RUNNER_TEMP/notes.md"
           if ! gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
             gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
-              --draft --verify-tag --title "Grove ${GITHUB_REF_NAME#v}" --generate-notes
+              --draft --verify-tag --title "Grove ${GITHUB_REF_NAME#v}" \
+              --notes-file "$RUNNER_TEMP/notes.md" --generate-notes
+          elif [ "$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" = true ]; then
+            # 重跑：草稿的正文换成现在的 CHANGELOG（发布了的不动）
+            gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --notes-file "$RUNNER_TEMP/notes.md"
           fi
 
   build:
