@@ -112,6 +112,15 @@ func TestHardeningPass3TerminalAndMarkdownLinks(t *testing.T) {
 	if !a.MD().TerminalLink(r.Root, "file://LOCALHOST"+filepath.Join(r.Root, "a.txt")) || a.Ed().CurrentDoc().Rel != "a.txt" {
 		t.Fatalf("file://LOCALHOST 打开失败：%+v", a.Ed().CurrentDoc())
 	}
+	// rg / ls / eza 的 OSC 8 链接写的是 file://<本机主机名>/路径：带不带 .local、大小写都当本机
+	if host, err := os.Hostname(); err == nil && host != "" {
+		for _, h := range []string{host, strings.ToUpper(host), strings.TrimSuffix(host, ".local") + ".local"} {
+			a.MD().TerminalLink(r.Root, "a.txt") // 先切到别的标签，看主机名链接确实切回 index.md
+			if !a.MD().TerminalLink(r.Root, "file://"+h+filepath.Join(r.Root, "index.md")) || a.Ed().CurrentDoc() == nil || a.Ed().CurrentDoc().Rel != "index.md" {
+				t.Fatalf("file://%s 本机主机名打开失败：%+v toast=%q", h, a.Ed().CurrentDoc(), a.Ws.Toast)
+			}
+		}
+	}
 	if a.MD().OpenLink(r.Root, "file://attacker"+filepath.Join(r.Root, "a.txt")) {
 		t.Fatal("OpenLink 不应接受非 localhost 的 file:// 主机")
 	}

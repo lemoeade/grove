@@ -239,7 +239,7 @@ func readSettingsImport(path string) ([]byte, error) {
 		return nil, err
 	}
 	if len(data) > maxSettingsImportBytes {
-		return nil, fmt.Errorf("settings file exceeds %d bytes", maxSettingsImportBytes)
+		return nil, errors.New(i18n.Tf("设置文件超过 %d MB", maxSettingsImportBytes>>20))
 	}
 	return data, nil
 }

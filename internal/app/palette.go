@@ -6,7 +6,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"unsafe"
 
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/fuzzy"
@@ -52,6 +51,10 @@ type PaletteState struct {
 
 	History []string // 跑过的 git 命令的参数，最新的在最后
 	sig     string   // 上次算 Items 时的输入和文件数，变了才重算
+	// 和 sig 一起比的两个指针（"@" 列的是哪个标签的符号、">snip " 用的是哪一份片段目录）：存成带类型的指针留着引用，
+	// 关掉的标签、换下的目录不会被回收后让新的占了同一个地址（以前把地址写进 sig，撞上了就不重算）
+	sigDoc   *docs.Doc
+	sigSnips *snippets.Set
 
 	// 跳到定义找到好几处时开的面板（definition.go）：输入还是 "#"+defs 时只列同名的，按离 defFrom 近排
 	defs    string
@@ -199,7 +202,7 @@ func (pa PaletteMod) OpenPalette(prefix string) {
 // ClosePalette 关掉面板。
 func (pa PaletteMod) ClosePalette() {
 	p := &pa.a.Ws.Palette
-	p.Open, p.Text, p.Items, p.Note, p.sig = false, "", nil, "", ""
+	p.Open, p.Text, p.Items, p.Note, p.sig, p.sigDoc, p.sigSnips = false, "", nil, "", "", nil, nil // 关了不再留着标签
 	p.resetAsk()
 	pa.hist().forgetDeleted()
 	pa.lspItems().lspCancelWsym()
@@ -221,11 +224,12 @@ func (pa PaletteMod) UpdatePalette() {
 		}
 		b = strconv.AppendInt(b, int64(f.Count), 10)
 	}
+	var doc *docs.Doc
+	var snips *snippets.Set
 	if strings.HasPrefix(p.Text, "@") {
 		if d := pa.ed().CurrentDoc(); d != nil && d.Buf != nil {
+			doc = d
 			b = append(b, "\x00@"...)
-			b = strconv.AppendUint(b, uint64(uintptr(unsafe.Pointer(d))), 16)
-			b = append(b, ':')
 			b = strconv.AppendUint(b, d.Buf.Version(), 10) // 符号跟着当前标签和它的内容
 		}
 	}
@@ -245,11 +249,10 @@ func (pa PaletteMod) UpdatePalette() {
 		b = strconv.AppendInt(b, int64(pa.hist().deletedVer()), 10) // ">restore " 的删掉的文件在后台读，回来了重算
 	}
 	if strings.HasPrefix(p.Text, ">snip ") {
-		b = append(b, "\x00snip"...)
-		b = strconv.AppendUint(b, uint64(uintptr(unsafe.Pointer(pa.lspItems().Snippets()))), 16) // 片段目录在后台读，读好换了一份就重算
+		snips = pa.lspItems().Snippets() // 片段目录在后台读，读好换了一份就重算
 	}
-	if string(b) != p.sig {
-		p.sig = string(b)
+	if string(b) != p.sig || doc != p.sigDoc || snips != p.sigSnips {
+		p.sig, p.sigDoc, p.sigSnips = string(b), doc, snips
 		p.Items, p.Note = pa.paletteItems(p.Text)
 		p.Sel = min(0, len(p.Items)-1)
 		pa.win().ListDo(ListPalette, ScrollStart, 0)

@@ -43,7 +43,7 @@ func (md MDMod) TerminalLink(dir, link string) bool {
 func (md MDMod) OpenLink(dir, link string) bool {
 	if strings.HasPrefix(strings.ToLower(link), "file://") {
 		u, err := url.Parse(link)
-		if err != nil || u.Path == "" || (u.Host != "" && !strings.EqualFold(u.Host, "localhost")) {
+		if err != nil || u.Path == "" || !localFileHost(u.Host) {
 			return false
 		}
 		link = u.Path
@@ -82,6 +82,22 @@ func (md MDMod) OpenLink(dir, link string) bool {
 	}
 	md.win().RequestFocus(FocusEditor)
 	return true
+}
+
+// localFileHost 是 file:// 网址的主机指的是不是本机：空的、localhost，或本机的主机名（rg / ls / eza 的 OSC 8 链接写的
+// file://<主机名>/路径；带不带 .local、大小写都算）。别的主机是远程文件，不在本机打开。
+func localFileHost(host string) bool {
+	if host == "" || strings.EqualFold(host, "localhost") {
+		return true
+	}
+	name, err := os.Hostname()
+	if err != nil || name == "" {
+		return false
+	}
+	trim := func(h string) string {
+		return strings.TrimSuffix(strings.ToLower(strings.TrimSuffix(h, ".")), ".local")
+	}
+	return trim(host) == trim(name)
 }
 
 // linkRepo 是磁盘路径 p 落在哪个仓库、仓库里的路径（仓库根自己是 ""）。shell 报的目录可能是解开符号链接的

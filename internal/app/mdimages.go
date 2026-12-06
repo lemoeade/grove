@@ -76,9 +76,14 @@ func imageCost(img *MDImage) int {
 	return n
 }
 
+// imgErr 是图片读不出来的原因：按当前界面语言延迟翻译（包初始化早于 i18n.Set）。
+type imgErr string
+
+func (e imgErr) Error() string { return i18n.T(string(e)) }
+
 var (
-	errRemoteOff = errors.New("remote images are off")
-	errInsecure  = errors.New("http images are not loaded")
+	errRemoteOff error = imgErr("设置里关了网上的图片")
+	errInsecure  error = imgErr("不读 http 的图片（只读 https）")
 )
 
 // RemoteImagesOff 是图片读不出来是因为设置里关了网上的图片（预览里换一句提示）。
@@ -227,7 +232,7 @@ func (md MDMod) imageKey(root, dir, u string) (key string, remote bool, err erro
 		}
 		return u, true, nil
 	case strings.Contains(u, "://"), hasPrefixFoldASCII(u, "file:"):
-		return "", false, fmt.Errorf("unsupported image address %s", u)
+		return "", false, errors.New(i18n.Tf("不支持的图片地址：%s", u))
 	}
 	pk := imgPathKey{root: root, dir: dir, u: u}
 	now := time.Now()
@@ -252,7 +257,7 @@ func (md MDMod) imageKey(root, dir, u string) (key string, remote bool, err erro
 		case serr != nil:
 			val.err = serr
 		case !fi.Mode().IsRegular():
-			val.err = errors.New("not a regular file")
+			val.err = files.ErrNotRegular
 		default:
 			val.mtime, val.size = fi.ModTime().UnixNano(), fi.Size()
 			val.key = fmt.Sprintf("%s|%d|%d", p, val.mtime, val.size)
@@ -324,7 +329,7 @@ func isRemote(u string) bool {
 // 拒绝 file:、绝对路径、逃出仓库根（仓库外文件为文档目录）或经过 .git 的路径。
 func localPath(root, dir, u string) (string, error) {
 	if hasPrefixFoldASCII(u, "file:") {
-		return "", fmt.Errorf("unsupported image address %s", u)
+		return "", errors.New(i18n.Tf("不支持的图片地址：%s", u))
 	}
 	p, _, _ := strings.Cut(u, "#")
 	p, _, _ = strings.Cut(p, "?")
@@ -332,7 +337,7 @@ func localPath(root, dir, u string) (string, error) {
 		p = s
 	}
 	if p == "" || dir == "" || filepath.IsAbs(p) {
-		return "", fmt.Errorf("unsupported image address %s", u)
+		return "", errors.New(i18n.Tf("不支持的图片地址：%s", u))
 	}
 	cand := filepath.Join(dir, filepath.FromSlash(p))
 	base := root
@@ -359,14 +364,14 @@ func readLocalImage(root, dir, u string) ([]byte, error) {
 	}
 	defer f.Close()
 	if fi.Size() > imageMaxBytes {
-		return nil, fmt.Errorf("image too large: %d bytes", fi.Size())
+		return nil, errors.New(i18n.T("图片太大"))
 	}
 	data, err := io.ReadAll(io.LimitReader(f, imageMaxBytes+1))
 	if err != nil {
 		return nil, err
 	}
 	if len(data) > imageMaxBytes {
-		return nil, fmt.Errorf("image too large: %d bytes", len(data))
+		return nil, errors.New(i18n.T("图片太大"))
 	}
 	return data, nil
 }
@@ -466,11 +471,11 @@ func decodeDataURL(u string) ([]byte, error) {
 		return nil, errors.New(i18n.T("图片太大"))
 	}
 	if !hasPrefixFoldASCII(u, "data:") {
-		return nil, errors.New("bad data URL")
+		return nil, errors.New(i18n.T("图片的 data: 地址写错了"))
 	}
 	meta, payload, ok := strings.Cut(u[len("data:"):], ",")
 	if !ok {
-		return nil, errors.New("bad data URL")
+		return nil, errors.New(i18n.T("图片的 data: 地址写错了"))
 	}
 	var data []byte
 	var err error
@@ -490,42 +495,108 @@ func decodeDataURL(u string) ([]byte, error) {
 	return data, nil
 }
 
-// isSafeImageIP 报告目标 IP 是否是可安全访问的公网地址，拦截回环、内网、链路本地、多播、未指定及保留段（含 IPv4 映射的 IPv6）。
+// isSafeImageIP 报告图片可以连的地址：拦本机回环、链路本地（含云主机的 169.254.169.254 元数据）、多播、未指定和保留段
+// （含 IPv4 映射的 IPv6），防 README 里的图片去碰本机上的服务。内网（10/8、172.16/12、192.168/16、fc00::/7）和
+// 100.64/10（运营商 NAT、Tailscale）放行：公司 GitLab / Gitea、tailnet 上的图片是正常用法，预览只读图片、不带 Cookie。
 func isSafeImageIP(ip netip.Addr) bool {
 	ip = ip.Unmap()
-	if !ip.IsValid() || ip.IsLoopback() || ip.IsPrivate() ||
+	if !ip.IsValid() || ip.IsLoopback() ||
 		ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() ||
 		ip.IsMulticast() || ip.IsUnspecified() || ip.IsInterfaceLocalMulticast() {
 		return false
 	}
 	if ip.Is4() {
 		b := ip.As4()
-		if b[0] == 0 || (b[0] == 100 && b[1]&0xc0 == 64) || b[0] >= 240 {
+		if b[0] == 0 || b[0] >= 240 {
 			return false
 		}
 	}
 	return true
 }
 
-// safeDialContext 先解析并核对目标主机的全部 IP，再用解析出的 IP 字面量直连（防 SSRF 与 DNS 重绑定）。
-func safeDialContext(ctx context.Context, network, addr string) (net.Conn, error) {
-	host, port, err := net.SplitHostPort(addr)
-	if err != nil {
-		return nil, err
-	}
+// checkImageHost 解析 host 并核对全部地址都能连（isSafeImageIP），返回解析出的地址。
+func checkImageHost(ctx context.Context, host string) ([]netip.Addr, error) {
 	ips, err := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
 	if err != nil {
 		return nil, err
 	}
 	if len(ips) == 0 {
-		return nil, fmt.Errorf("no address for %s", host)
+		return nil, errors.New(i18n.Tf("%s 解析不出地址", host))
 	}
 	for _, ip := range ips {
 		if !isSafeImageIP(ip) {
-			return nil, fmt.Errorf("blocked non-public address %s", ip.Unmap())
+			return nil, errors.New(i18n.Tf("不连本机或链路本地地址 %s", ip.Unmap()))
 		}
 	}
+	return ips, nil
+}
+
+// imgProxyKey 是图片请求 ctx 里记的这次走的代理地址（host:port）：safeDialContext 连的正是它时不按图片地址的规矩拦
+// （代理多半在 127.0.0.1 上），别的连接照拦。
+type imgProxyKey struct{}
+
+// checkedProxy 包一层 proxy（平常是 http.ProxyFromEnvironment：HTTPS_PROXY / NO_PROXY，和以前用默认 Transport 时一样）：
+// 走代理时目标由代理去连，这里先在本机解析一次目标主机核对地址；本机解析不出来（只有代理那边解析得了）的交给代理。
+func checkedProxy(proxy func(*http.Request) (*url.URL, error)) func(*http.Request) (*url.URL, error) {
+	return func(req *http.Request) (*url.URL, error) {
+		u, err := proxy(req)
+		if err != nil || u == nil {
+			return u, err
+		}
+		host := req.URL.Hostname()
+		if ip, perr := netip.ParseAddr(host); perr == nil {
+			if !isSafeImageIP(ip) {
+				return nil, errors.New(i18n.Tf("不连本机或链路本地地址 %s", ip.Unmap()))
+			}
+		} else if _, herr := checkImageHost(req.Context(), host); herr != nil {
+			var dnsErr *net.DNSError
+			if !errors.As(herr, &dnsErr) {
+				return nil, herr
+			}
+		}
+		return u, nil
+	}
+}
+
+// hostPort 是 https 网址 u 连过去的 host:port。
+func hostPort(u *url.URL) string {
+	port := u.Port()
+	if port == "" {
+		port = "443"
+	}
+	return net.JoinHostPort(u.Hostname(), port)
+}
+
+// proxyAddr 是代理网址连过去的 host:port（没写端口时按协议补默认的）。
+func proxyAddr(u *url.URL) string {
+	port := u.Port()
+	if port == "" {
+		switch strings.ToLower(u.Scheme) {
+		case "https":
+			port = "443"
+		case "socks5", "socks5h":
+			port = "1080"
+		default:
+			port = "80"
+		}
+	}
+	return net.JoinHostPort(u.Hostname(), port)
+}
+
+// safeDialContext 先解析并核对目标主机的全部 IP，再用解析出的 IP 字面量直连（防 DNS 重绑定）；连代理时直接连。
+func safeDialContext(ctx context.Context, network, addr string) (net.Conn, error) {
 	dialer := &net.Dialer{Timeout: imageTimeout, KeepAlive: 30 * time.Second}
+	if p, _ := ctx.Value(imgProxyKey{}).(string); p != "" && p == addr { // 连这次的代理：目标地址已在 checkedProxy 里核对过
+		return dialer.DialContext(ctx, network, addr)
+	}
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return nil, err
+	}
+	ips, err := checkImageHost(ctx, host)
+	if err != nil {
+		return nil, err
+	}
 	var lastErr error
 	for _, ip := range ips {
 		conn, derr := dialer.DialContext(ctx, network, net.JoinHostPort(ip.Unmap().String(), port))
@@ -537,10 +608,11 @@ func safeDialContext(ctx context.Context, network, addr string) (net.Conn, error
 	return nil, lastErr
 }
 
-func newImageClient() *http.Client {
+func newImageClient(proxy func(*http.Request) (*url.URL, error)) *http.Client {
 	return &http.Client{
 		Timeout: imageTimeout,
 		Transport: &http.Transport{
+			Proxy:               checkedProxy(proxy),
 			DialContext:         safeDialContext,
 			ForceAttemptHTTP2:   true,
 			MaxIdleConns:        10,
@@ -549,20 +621,30 @@ func newImageClient() *http.Client {
 		},
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			if len(via) >= 5 {
-				return errors.New("stopped after 5 redirects")
+				return errors.New(i18n.T("重定向超过 5 次，停下了"))
 			}
 			if !strings.EqualFold(req.URL.Scheme, "https") {
 				return errInsecure
+			}
+			// 重定向到代理自己的地址（不走代理直连时）不放过：那次连接会被当成连代理、不核对地址
+			if p, _ := req.Context().Value(imgProxyKey{}).(string); p != "" && p == hostPort(req.URL) {
+				return errors.New(i18n.Tf("不连本机或链路本地地址 %s", req.URL.Hostname()))
 			}
 			return nil
 		},
 	}
 }
 
-var imageClient = newImageClient()
+var imageClient = newImageClient(http.ProxyFromEnvironment)
 
-// fetchImage 取网上的一张图片：只 GET https，不带 Cookie，最多 imageMaxBytes，禁止重定向到非 https 或访问非公网地址。
+// fetchImage 取网上的一张图片：只 GET https，不带 Cookie，最多 imageMaxBytes，禁止重定向到非 https 或连本机、链路本地地址；
+// 照环境变量走代理。
 func fetchImage(u string) ([]byte, error) {
+	return fetchImageWith(imageClient, http.ProxyFromEnvironment, u)
+}
+
+// fetchImageWith 是用 client（Transport 的代理照 proxy）取 u 的 fetchImage；走代理时把代理地址记进请求的 ctx。
+func fetchImageWith(client *http.Client, proxy func(*http.Request) (*url.URL, error), u string) ([]byte, error) {
 	parsed, err := url.Parse(u)
 	if err != nil {
 		return nil, err
@@ -576,7 +658,10 @@ func fetchImage(u string) ([]byte, error) {
 	}
 	req.Header.Set("User-Agent", "Grove")
 	req.Header.Set("Accept", "image/*")
-	resp, err := imageClient.Do(req)
+	if pu, perr := proxy(req); perr == nil && pu != nil {
+		req = req.WithContext(context.WithValue(req.Context(), imgProxyKey{}, proxyAddr(pu)))
+	}
+	resp, err := client.Do(req)
 	if err != nil {
 		return nil, err
 	}

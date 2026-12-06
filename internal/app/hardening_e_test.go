@@ -7,6 +7,7 @@ import (
 	"errors"
 	"image"
 	"image/png"
+	"io/fs"
 	"net/http"
 	"net/netip"
 	"net/url"
@@ -264,16 +265,14 @@ func TestHardeningEMDImages(t *testing.T) {
 		t.Fatalf("带 <text> 的 SVG 仍唤醒了 WebKit（%d 次）", woke.Load())
 	}
 
-	// 4b. SSRF IP 拦截
+	// 4b. SSRF IP 拦截：本机、链路本地（云元数据）、多播、保留段拦；内网和 100.64/10（Tailscale）放行
 	blockedIPs := []string{
 		"127.0.0.1", "127.255.0.1", "::1",
-		"10.0.0.1", "172.16.0.1", "192.168.1.1",
-		"fc00::1", "fd12:3456::1",
 		"169.254.169.254", "fe80::1",
 		"224.0.0.1", "ff02::1",
 		"0.0.0.0", "::",
-		"100.64.0.1", "240.0.0.1",
-		"::ffff:127.0.0.1", "::ffff:169.254.169.254", "::ffff:10.0.0.1",
+		"240.0.0.1",
+		"::ffff:127.0.0.1", "::ffff:169.254.169.254",
 	}
 	for _, s := range blockedIPs {
 		ip := netip.MustParseAddr(s)
@@ -281,10 +280,11 @@ func TestHardeningEMDImages(t *testing.T) {
 			t.Errorf("非公网 IP %s 应被拦截", s)
 		}
 	}
-	for _, s := range []string{"1.1.1.1", "8.8.8.8", "2606:4700:4700::1111"} {
+	for _, s := range []string{"1.1.1.1", "8.8.8.8", "2606:4700:4700::1111",
+		"10.0.0.1", "172.16.0.1", "192.168.1.1", "fc00::1", "fd12:3456::1", "100.64.0.1", "100.100.100.100", "::ffff:10.0.0.1"} {
 		ip := netip.MustParseAddr(s)
 		if !isSafeImageIP(ip) {
-			t.Errorf("公网 IP %s 被误拦", s)
+			t.Errorf("公网 / 内网 IP %s 被误拦", s)
 		}
 	}
 
@@ -588,10 +588,23 @@ func TestHardeningEFileOpsTreeDragLocalHist(t *testing.T) {
 		t.Fatalf("经符号链接自复制未被拦截：%v", err)
 	}
 	// 嵌套 .git 的目录不允许复制
+	// （先看完再动手：排在 .git 前面的 .DS_Store、.editorconfig 也不能先被复制过去、留下半个目录）
 	nestedGit := filepath.Join(ext, "withgit")
 	_ = os.MkdirAll(filepath.Join(nestedGit, ".git"), 0o755)
+	_ = os.WriteFile(filepath.Join(nestedGit, ".editorconfig"), []byte("root = true\n"), 0o644)
+	_ = os.MkdirAll(filepath.Join(nestedGit, "a", "sub", ".git"), 0o755) // 深一层的子模块也算
 	if _, err := copyIn(nestedGit, filepath.Join(r0.Root, "withgit")); err == nil || !strings.Contains(err.Error(), ".git") {
 		t.Fatalf("包含 .git 的目录复制未被拦截：%v", err)
+	}
+	if _, err := os.Lstat(filepath.Join(r0.Root, "withgit")); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("拦下的复制不该留下半个目录：%v", err)
+	}
+	_ = os.RemoveAll(filepath.Join(nestedGit, ".git"))
+	if _, err := copyIn(nestedGit, filepath.Join(r0.Root, "withgit")); err == nil || !strings.Contains(err.Error(), "a/sub/.git") {
+		t.Fatalf("深层 .git 应在动手前拦下并报出路径：%v", err)
+	}
+	if _, err := os.Lstat(filepath.Join(r0.Root, "withgit")); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("深层 .git 拦下后不该留下半个目录：%v", err)
 	}
 
 	// 7c. localhist：RestoreLocal / RestoreDeleted 拒绝经被替换为符号链接的祖先目录写到仓库外

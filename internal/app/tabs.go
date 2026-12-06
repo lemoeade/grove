@@ -364,6 +364,7 @@ func (em EdMod) loadDoc(d *docs.Doc) {
 func (em EdMod) readDoc(d *docs.Doc, fresh bool) {
 	gen := d.Start()
 	abs, root, rel, ch, enc, hex := d.Abs, d.Root, d.Rel, d.Change, d.ForcedEnc, d.Hex // 后台只读拷贝：标签可能同时在主线程上改名（Moved）
+	em.noteBaseHead(d)
 	d.ReloadAt = time.Now()
 	up := em.a.W.Update
 	var slowTimer *time.Timer
@@ -911,7 +912,7 @@ func (em EdMod) syncRepoDocs(r *Repo, checkBase bool) {
 			}
 			em.loadDoc(d)
 		case d.IsFile() && d.Info == "" && d.Copy == 0: // 镜像跟着正本（relink）
-			em.syncFile(r, d, checkBase)
+			em.syncFile(r, d, checkBase || baseHeadStale(d, r))
 		}
 	}
 }
@@ -922,6 +923,9 @@ func (em EdMod) syncFile(r *Repo, d *docs.Doc, checkBase bool) {
 	gen, abs, rel, root := d.Gen.Count(), d.Abs, d.Rel, r.Root // 后台只读这几个拷贝：标签可能同时在主线程上改名（Moved）
 	mtime, size0, sum, big, enc := d.Mtime, d.Size, d.BaseSum, d.Big, d.Enc
 	noBase := big || d.Hex || !checkBase // 十六进制和 HEAD 未变时不拉取 HEAD 基准，避免保存时派生大量 git 进程
+	if !noBase {
+		em.noteBaseHead(d)
+	}
 	up := em.a.W.Update
 	// 不用 core.Go：都没变时不回主线程（每次刷新每个标签都跑，core.Go 总要回一次、多画一帧）
 	core.Spawn(func() {
@@ -963,14 +967,39 @@ func (em EdMod) syncFile(r *Repo, d *docs.Doc, checkBase bool) {
 	})
 }
 
+// baseHeadState 记标签的 HEAD 对比基准是对着仓库哪个 HEAD 读的（开始读的时候记，读的时候 HEAD 又变了的
+// 下次刷新再核对一次，多读一回无妨）。HEAD 变了的那次刷新正好跳过了这个标签（还在读取中）、或者读基准
+// 时 HEAD 正在变，之后的刷新 checkBase 都是假的：没有这个记录，槽里的对比基准就一直停在旧的 HEAD 上。
+type baseHeadState struct{ head string }
+
+// 改名换了路径，HEAD 里对应的是另一个文件：记录作废，下次刷新重新核对。
+func baseHeadExtKey() docs.ExtKey[baseHeadState] {
+	return docs.ExtKey[baseHeadState]{Name: "app.baseHead", Path: true}
+}
+
+// noteBaseHead 记下这个标签的对比基准对着仓库现在的 HEAD 读（主线程）。
+func (em EdMod) noteBaseHead(d *docs.Doc) {
+	head := ""
+	if r := em.RepoOf(d); r != nil {
+		head = r.Extra.Head
+	}
+	docs.Ext(d, baseHeadExtKey()).head = head
+}
+
+// baseHeadStale：标签的对比基准没对着仓库现在的 HEAD 核对过。
+func baseHeadStale(d *docs.Doc, r *Repo) bool {
+	st := docs.ExtIf(d, baseHeadExtKey())
+	return st == nil || st.head != r.Extra.Head
+}
+
 // reloadBig 重读磁盘上变了的大文件：离上次开始重读不到 bigReloadGap 就排一次到点的（已经排了就不再排）。
 func (em EdMod) reloadBig(d *docs.Doc) {
+	if d.ReloadQueued { // 排着的那次到点（或已经到点、在等主线程）会读最新的；先看它：机器慢时到了这里已过了间隔，再读一次就重读两回
+		return
+	}
 	wait := em.a.W.Proc.BigReloadGap - time.Since(d.ReloadAt)
 	if wait <= 0 {
 		em.loadDoc(d)
-		return
-	}
-	if d.ReloadQueued {
 		return
 	}
 	d.ReloadQueued = true

@@ -32,7 +32,7 @@ import (
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
-// 1. treeclip.go：appendIgnore 拒绝指向仓库外/仓库内的符号链接、FIFO 与目录，普通文件原子追加。
+// 1. treeclip.go：appendIgnore 拒绝指向仓库外的符号链接、FIFO 与目录；指向仓库内的符号链接照写目标文件；普通文件原子追加。
 func TestHardeningPass2AppendIgnoreSymlinkAndFIFO(t *testing.T) {
 	alpha, _, _, _ := testutil.ThreeRepos(t)
 	outside := filepath.Join(t.TempDir(), "victim.txt")
@@ -45,7 +45,7 @@ func TestHardeningPass2AppendIgnoreSymlinkAndFIFO(t *testing.T) {
 	if err := os.Symlink(outside, ig); err != nil {
 		t.Fatal(err)
 	}
-	if err := appendIgnore(alpha.Root, []string{"/secret.txt"}); !errors.Is(err, files.ErrNotRegular) {
+	if err := appendIgnore(alpha.Root, []string{"/secret.txt"}); !errors.Is(err, files.ErrOutsideRoot) {
 		t.Fatalf("符号链接指向仓库外应被拒绝：err=%v", err)
 	}
 	if got, _ := os.ReadFile(outside); string(got) != "keep-outside\n" {
@@ -53,19 +53,34 @@ func TestHardeningPass2AppendIgnoreSymlinkAndFIFO(t *testing.T) {
 	}
 	_ = os.Remove(ig)
 
-	// 1b. .gitignore 是指向仓库内普通文件的符号链接：同样拒绝
-	inside := filepath.Join(alpha.Root, "other.txt")
-	if err := os.WriteFile(inside, []byte("keep-inside\n"), 0o644); err != nil {
+	// 1b. .gitignore 是指向仓库内普通文件的符号链接（常见于共用一份忽略规则）：写到目标文件，符号链接留着
+	inside := filepath.Join(alpha.Root, "shared", "ignore")
+	if err := os.MkdirAll(filepath.Dir(inside), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(inside, ig); err != nil {
+	if err := os.WriteFile(inside, []byte("keep-inside"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := appendIgnore(alpha.Root, []string{"/a.txt"}); !errors.Is(err, files.ErrNotRegular) {
-		t.Fatalf("符号链接指向仓库内应被拒绝：err=%v", err)
+	if err := os.Symlink(filepath.Join("shared", "ignore"), ig); err != nil {
+		t.Fatal(err)
 	}
-	if got, _ := os.ReadFile(inside); string(got) != "keep-inside\n" {
-		t.Fatalf("仓库内目标文件被改动：%q", got)
+	if err := appendIgnore(alpha.Root, []string{"/a.txt"}); err != nil {
+		t.Fatalf("符号链接指向仓库内应照写目标：%v", err)
+	}
+	if got, _ := os.ReadFile(inside); string(got) != "keep-inside\n/a.txt\n" {
+		t.Fatalf("仓库内目标文件没追加上：%q", got)
+	}
+	if fi, err := os.Lstat(ig); err != nil || fi.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf(".gitignore 应仍是符号链接：%v %v", fi, err)
+	}
+	_ = os.Remove(ig)
+
+	// 1b'. 指向 .git 里的文件：拒绝
+	if err := os.Symlink(filepath.Join(".git", "description"), ig); err != nil {
+		t.Fatal(err)
+	}
+	if err := appendIgnore(alpha.Root, []string{"/a.txt"}); !errors.Is(err, files.ErrDotGit) {
+		t.Fatalf("符号链接指向 .git 应被拒绝：err=%v", err)
 	}
 	_ = os.Remove(ig)
 

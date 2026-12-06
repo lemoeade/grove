@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -200,16 +199,10 @@ func IgnoreLine(rel string, dir bool) string {
 const maxGitignoreBytes = 4 << 20
 
 // appendIgnore 把 lines 加到 root/.gitignore 末尾（原来最后一行没换行先补一个）：
-// 拒绝符号链接 / FIFO / 目录等非普通文件，经 files.ConfinedPath 限制在仓库根内，再原子写回。
+// 经 files.ConfinedPath 解开符号链接、限制在仓库根内（指向仓库里别的文件的符号链接照写那个文件，指到仓库外、.git 里的拒绝），
+// FIFO / 目录等非普通文件由 OpenRegular 拒绝，再原子写回解开后的路径（换掉的是目标文件，符号链接留着）。
 func appendIgnore(root string, lines []string) error {
 	p := filepath.Join(root, ".gitignore")
-	if fi, err := os.Lstat(p); err == nil {
-		if !fi.Mode().IsRegular() {
-			return files.ErrNotRegular
-		}
-	} else if !errors.Is(err, fs.ErrNotExist) {
-		return friendly(err)
-	}
 	real, _, err := files.ConfinedPath(root, p)
 	if err != nil {
 		return err
@@ -227,7 +220,7 @@ func appendIgnore(root string, lines []string) error {
 			return friendly(err)
 		}
 		if len(old) > maxGitignoreBytes {
-			return fmt.Errorf(".gitignore exceeds %d bytes", maxGitignoreBytes)
+			return errors.New(i18n.Tf(".gitignore 超过 %d MB，不改", maxGitignoreBytes>>20))
 		}
 	}
 	next := make([]byte, 0, len(old)+len(lines)*32+1)
@@ -237,14 +230,6 @@ func appendIgnore(root string, lines []string) error {
 	}
 	for _, l := range lines {
 		next = append(append(next, l...), '\n')
-	}
-	// 写盘前再查一次 Lstat，防检查与写入之间被替换成符号链接或非普通文件
-	if fi, err := os.Lstat(p); err == nil {
-		if !fi.Mode().IsRegular() {
-			return files.ErrNotRegular
-		}
-	} else if !errors.Is(err, fs.ErrNotExist) {
-		return friendly(err)
 	}
 	if err := files.WriteAtomic(real, next, 0o644); err != nil {
 		return friendly(err)

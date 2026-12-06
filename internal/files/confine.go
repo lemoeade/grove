@@ -21,9 +21,9 @@ var (
 	// ErrDotGit 表示目标路径（原始路径或解析符号链接后的路径）经过或指向 .git。
 	ErrDotGit error = pathErr("不允许访问 .git 目录")
 	// ErrNotRegular 表示目标不是普通文件（如 FIFO、设备节点、套接字或目录）。
-	ErrNotRegular = errors.New("not a regular file")
+	ErrNotRegular error = pathErr("不是普通文件")
 	// ErrTooLarge 表示目标文件大小超过允许的上限。
-	ErrTooLarge = errors.New("file too large")
+	ErrTooLarge error = pathErr("文件太大")
 )
 
 // HasDotGit 报告路径 rel（兼容 / 和 \ 分隔符）里是否有任意一段大小写不敏感地等于 ".git"。

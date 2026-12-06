@@ -186,7 +186,7 @@ func (sm SearchMod) undoReplace(u *replaceUndo) {
 			} else {
 				limit := max(int64(MaxUndoReplace)*4, 64<<20)
 				if fi.Size() > limit {
-					err = errors.New("file too large")
+					err = files.ErrTooLarge
 				} else {
 					cur, err = io.ReadAll(io.LimitReader(fp, limit+1))
 				}

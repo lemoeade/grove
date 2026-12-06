@@ -85,6 +85,19 @@ What changed in each version, newest first.
     overlapping completion edits), `history` / `termhist` (same-dir / same-ms self-delete), `workspace` (`NaN`/`Inf`
     state corruption), `autosave`, `fileundo`, `conflicts`, `clone`, `peek`, `ongoing`, `problems` (column int overflow),
     `linediff` (256-hunk histogram collapse), `search`, `textenc` (UTF-32 LE) and `ui`.
+  - Kept the hardening from breaking everyday use:
+    - `file://` links that a terminal program prints with this Mac's host name (ripgrep's `--hyperlink-format`,
+      `ls --hyperlink`) open the file again; only other hosts are refused.
+    - Markdown images from the web go through the proxy in `HTTPS_PROXY` / `ALL_PROXY` again, and images on private
+      addresses (a company GitLab or Gitea, a Tailscale `100.x` address) load. Only this Mac, link-local addresses
+      (cloud metadata), multicast and reserved addresses are refused.
+    - Copying a folder in the file tree checks for a `.git` anywhere inside it before copying anything, and names it
+      in the error. Before, a nested repository stopped the copy halfway and left a partial folder behind.
+    - Add to `.gitignore` works again when `.gitignore` is a symbolic link to another file in the repository: the
+      target file gets the new lines. Links that lead outside the repository or into `.git` are still refused.
+    - An editor tab's change bars no longer stay measured against the old HEAD when the tab was still loading at the
+      moment HEAD moved (a commit, checkout or pull); the next refresh catches them up.
+    - Errors from file size limits, non-regular files and Markdown images are translated like the rest of the UI.
 
 ## v0.5.1 — 2026-12-02
 

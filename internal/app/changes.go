@@ -402,6 +402,9 @@ type gitRowsCache struct {
 	key   gitRowsKey
 	repos []gitRepoSnap
 	rows  []ChangeRow
+	// dirs 留着算 repos 时展开的目录的文件切片：dirHash 里有切片的底指针，旧切片还被引用就不会被回收、
+	// 新切片不会正好放在同一个地址上（否则首中尾三项也一样时缓存就错认没变）
+	dirs [][]string
 }
 
 func (gm GitMod) gitRowsKeyOf() gitRowsKey {
@@ -522,7 +525,8 @@ func (gm GitMod) gitRepoSnapOf(r *Repo, showWt, showStash bool) gitRepoSnap {
 				dh.writeByte(1)
 				dh.writeUint64(uint64(len(fs)))
 				if len(fs) > 0 {
-					// O(1) 校验：切片底指针、长度与首/中/尾三项即可发现换切片与常见改写，避免每帧对上千文件名全量哈希
+					// O(1) 校验：切片底指针、长度与首/中/尾三项即可发现换切片与常见改写，避免每帧对上千文件名全量哈希；
+					// 底指针不会被新切片复用：gitRowsCache.dirs 留着旧切片的引用
 					dh.writeUint64(uint64(uintptr(unsafe.Pointer(unsafe.SliceData(fs)))))
 					dh.writeString(fs[0])
 					dh.writeByte(0)
@@ -655,8 +659,15 @@ func (gm GitMod) GitRows() []ChangeRow {
 	} else {
 		cache.repos = cache.repos[:len(rs)]
 	}
+	clear(cache.dirs)
+	cache.dirs = cache.dirs[:0]
 	for i, r := range rs {
 		cache.repos[i] = gm.gitRepoSnapOf(r, key.showWt, key.showStash)
+		for d := range PanelOf(r).DirOpen {
+			if fs := r.Status.DirFiles[d]; len(fs) > 0 {
+				cache.dirs = append(cache.dirs, fs)
+			}
+		}
 	}
 	cache.valid, cache.key, cache.rows = true, key, rows
 	return rows

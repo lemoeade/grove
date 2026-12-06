@@ -2662,5 +2662,15 @@
   "不允许访问 .git 目录": "access to the .git directory is not allowed",
   "符号链接层级过多": "too many symbolic link levels",
   "路径超出仓库根目录": "path is outside the repository root",
-  "注意：包含会执行外部命令的设置（%s），请确认文件来源可信。": "Warning: includes settings that execute external commands (%s). Make sure you trust the source file."
+  "注意：包含会执行外部命令的设置（%s），请确认文件来源可信。": "Warning: includes settings that execute external commands (%s). Make sure you trust the source file.",
+  "%s 解析不出地址": "Couldn't resolve %s",
+  "%s 里有 %s，不复制": "%s contains %s; not copying",
+  ".gitignore 超过 %d MB，不改": ".gitignore is over %d MB; not changing it",
+  "不支持的图片地址：%s": "Unsupported image address: %s",
+  "不读 http 的图片（只读 https）": "Images over http aren't loaded (https only)",
+  "不连本机或链路本地地址 %s": "Won't connect to the local or link-local address %s",
+  "图片的 data: 地址写错了": "Malformed data: image URL",
+  "文件太大": "File too large",
+  "设置文件超过 %d MB": "The settings file is over %d MB",
+  "重定向超过 5 次，停下了": "Stopped after 5 redirects"
 }

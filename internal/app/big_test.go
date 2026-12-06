@@ -147,3 +147,28 @@ func TestNoBaseSync(t *testing.T) {
 		t.Error("2 MB 以内应换上新的 HEAD 版本")
 	}
 }
+
+// TestBigReloadQueuedOnce：已经排了一次到点的重读，机器慢到再变时已过了间隔，也不再马上读一次（以前读两回，
+// TestBigReloadThrottle 在 -race 满载时偶尔 gen 多跳一次）。
+func TestBigReloadQueuedOnce(t *testing.T) {
+	keep := System.BigReloadGap
+	System.BigReloadGap = 600 * time.Millisecond
+	t.Cleanup(func() { System.BigReloadGap = keep })
+	r := testutil.NewRepo(t, "bigq")
+	r.Write("big.log", bigGo(docs.MaxEditBytes+1<<20))
+	r.Commit("日志")
+	a, wait := newTestApp(t, testutil.Workspace(t, r.Root))
+	repo := a.Ws.Repos[0]
+	a.Repos().RefreshRepo(repo, WhyManual)
+	wait("仓库读完", idle(repo))
+	d := a.Ed().OpenFile(repo, "big.log", true)
+	wait("读大文件", func() bool { return !d.Loading && d.Buf != nil })
+	gen := d.Gen.Count()
+
+	d.ReloadQueued = true                   // 排着一次（到点的回调会把它清掉）
+	d.ReloadAt = time.Now().Add(-time.Hour) // 而且早过了间隔
+	a.Ed().reloadBig(d)
+	if !d.Gen.Is(gen) {
+		t.Fatal("排着一次时不该再马上重读")
+	}
+}

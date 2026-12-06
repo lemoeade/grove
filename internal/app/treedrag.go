@@ -524,9 +524,35 @@ func copyIn(src, dst string) (bool, error) {
 		if isSubdirPath(src, dst) {
 			return true, errors.New(i18n.T("不能复制到它自己里面"))
 		}
+		// 里面有 .git（别的仓库、子模块）的整个不复制：先看完再动手，不在复制到一半时停下、留下半个目录
+		if rel, err := dotGitInside(src); err != nil {
+			return true, friendly(err)
+		} else if rel != "" {
+			return true, errors.New(i18n.Tf("%s 里有 %s，不复制", filepath.Base(src), rel))
+		}
 		return true, copyDir(src, dst, fi.Mode().Perm())
 	}
 	return false, copyNode(src, dst, fi)
+}
+
+// dotGitInside 是目录 src 里第一个叫 .git 的（目录或文件，不跟链接），相对 src、斜杠分隔；没有为 ""。
+func dotGitInside(src string) (string, error) {
+	found := ""
+	err := filepath.WalkDir(src, func(p string, e fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if p != src && files.HasDotGit(e.Name()) {
+			if rel, rerr := filepath.Rel(src, p); rerr == nil {
+				found = filepath.ToSlash(rel)
+			} else {
+				found = e.Name()
+			}
+			return fs.SkipAll
+		}
+		return nil
+	})
+	return found, err
 }
 
 // copyDir 把目录 src 复制成 dst：建目录（最后换成 src 的权限位 perm），里面的目录接着往下，文件和链接见 copyNode。
