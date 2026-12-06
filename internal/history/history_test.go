@@ -958,3 +958,68 @@ func TestDeletedAndMoveEdgeCases(t *testing.T) {
 		t.Errorf("合法快照被误删: %q %v", b, err)
 	}
 }
+
+// Rename 出错时两边的历史都还在：目标 index 一时读不出来（EACCES）不删目标的历史；
+// 合并途中某个内容文件挪不过去，old 一条不少、new 里不留没人引用的文件。
+func TestRenameKeepsHistoryOnError(t *testing.T) {
+	t.Run("TargetIndexUnreadable", func(t *testing.T) {
+		if os.Geteuid() == 0 {
+			t.Skip("root 读得了 0000 的文件")
+		}
+		s, c := newStore(t)
+		dir := t.TempDir()
+		a, b := filepath.Join(dir, "a.go"), filepath.Join(dir, "b.go")
+		s.Record(a, []byte("a1"), WhySave)
+		c.tick(time.Minute)
+		s.Record(b, []byte("b1"), WhySave)
+		idx := filepath.Join(s.Dir, Key(b), indexName)
+		if err := os.Chmod(idx, 0o000); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(idx, 0o600) })
+		if err := s.Rename(a, b); err == nil {
+			t.Error("目标 index 读不出来时 Rename 该报错")
+		}
+		os.Chmod(idx, 0o600)
+		if x := s.Load(b); len(x.Entries) != 1 {
+			t.Fatalf("目标的历史被删了：%+v", x)
+		}
+		if body, err := s.Content(b, s.Load(b).Entries[0]); err != nil || string(body) != "b1" {
+			t.Errorf("目标的内容 %q %v", body, err)
+		}
+		if x := s.Load(a); len(x.Entries) != 1 {
+			t.Errorf("old 的历史该原样留着：%+v", x)
+		}
+	})
+
+	t.Run("MergeFailsMidway", func(t *testing.T) {
+		s, c := newStore(t)
+		dir := t.TempDir()
+		a, b := filepath.Join(dir, "a.go"), filepath.Join(dir, "b.go")
+		for _, body := range []string{"a1", "a2", "a3"} {
+			s.Record(a, []byte(body), WhySave)
+			c.tick(time.Minute)
+		}
+		s.Record(b, []byte("b1"), WhySave)
+		c.tick(time.Minute)
+		xa := s.Load(a)
+		// 第三份内容文件不见了：合并挪到它时失败
+		os.Remove(filepath.Join(s.Dir, Key(a), strconv.FormatInt(xa.Entries[2].T, 10)))
+		if err := s.Rename(a, b); err == nil {
+			t.Fatal("内容文件不见了，合并该报错")
+		}
+		for i, want := range []string{"a1", "a2"} {
+			if body, err := s.Content(a, s.Load(a).Entries[i]); err != nil || string(body) != want {
+				t.Errorf("old 第 %d 条取不到了：%q %v", i, body, err)
+			}
+		}
+		ents, _ := os.ReadDir(filepath.Join(s.Dir, Key(b)))
+		if len(ents) != 2 { // index.json + b1
+			var names []string
+			for _, e := range ents {
+				names = append(names, e.Name())
+			}
+			t.Errorf("new 的目录里留下了没人引用的文件：%v", names)
+		}
+	})
+}

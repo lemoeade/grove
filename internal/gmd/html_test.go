@@ -963,3 +963,20 @@ func TestHTMLViewZeroReparseAndPerfCaches(t *testing.T) {
 		t.Errorf("不可见 HTMLBlock 仍应执行 Options.Block 钩子：blockCalls=%d htmlCalls=%d", blockCalls, len(htmlSeen))
 	}
 }
+
+// 全局样式表缓存按原文字节数也有上限：几篇带大段 <style> 的文档不会让它一直留着几十 MB。
+func TestSheetCacheBytes(t *testing.T) {
+	big := strings.Repeat(".a{color:red}", (maxSheetBytes-64)/13)
+	for i := range 3 * maxSheetCacheBytes / len(big) {
+		parseSheetCached(big + fmt.Sprintf(".k%d{}", i))
+	}
+	parsedSheets.mu.Lock()
+	defer parsedSheets.mu.Unlock()
+	n := 0
+	for _, s := range parsedSheets.order {
+		n += len(s)
+	}
+	if n != parsedSheets.bytes || n > maxSheetCacheBytes || len(parsedSheets.m) != len(parsedSheets.order) {
+		t.Fatalf("缓存留了 %d 字节（记的 %d，上限 %d），%d 份 / %d 个键", n, parsedSheets.bytes, maxSheetCacheBytes, len(parsedSheets.order), len(parsedSheets.m))
+	}
+}

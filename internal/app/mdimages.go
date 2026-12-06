@@ -21,6 +21,7 @@ import (
 	"unsafe"
 
 	"github.com/egoist/mygo/ui"
+	"golang.org/x/net/http/httpproxy"
 
 	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/docs"
@@ -178,7 +179,7 @@ func (md MDMod) PreviewImage(d *docs.Doc, u string) (*MDImage, bool) {
 		images.mu.Lock()
 		en.done, en.img, en.used = true, img, time.Now()
 		en.bytes = imageCost(img)
-		if img.Err != nil && remote {
+		if retryLater(img, remote) {
 			en.expires = en.used.Add(imageRetry)
 		}
 		if e, ok := images.m[k0]; ok && e.Value == en {
@@ -446,7 +447,18 @@ func renderSVGFallback(data []byte, rend *render.Renderer, scale float32, parseE
 			return &MDImage{Err: errors.New(res.Err)}
 		}
 	}
-	return &MDImage{Err: parseErr}
+	return &MDImage{Err: retryErr{parseErr}} // 没有渲染器（图表渲染关着、还没起来）或它没答上：过一会再试
+}
+
+// retryErr 是这次没成、过一会可能就成的错（不是图本身坏了）：缓存里跟网上的图一样 imageRetry 后再试，不钉死。
+type retryErr struct{ error }
+
+func (e retryErr) Unwrap() error { return e.error }
+
+// retryLater 是 img 的错过一会该再试：网上的图（网可能好了）和 retryErr。
+func retryLater(img *MDImage, remote bool) bool {
+	var re retryErr
+	return img.Err != nil && (remote || errors.As(img.Err, &re))
 }
 
 // decodeImage 把图片文件解成能画的：位图（PNG、JPEG、GIF、WebP、BMP）或 SVG。
@@ -535,7 +547,7 @@ func checkImageHost(ctx context.Context, host string) ([]netip.Addr, error) {
 // （代理多半在 127.0.0.1 上），别的连接照拦。
 type imgProxyKey struct{}
 
-// checkedProxy 包一层 proxy（平常是 http.ProxyFromEnvironment：HTTPS_PROXY / NO_PROXY，和以前用默认 Transport 时一样）：
+// checkedProxy 包一层 proxy（平常是 imageProxy：HTTPS_PROXY / ALL_PROXY / NO_PROXY）：
 // 走代理时目标由代理去连，这里先在本机解析一次目标主机核对地址；本机解析不出来（只有代理那边解析得了）的交给代理。
 func checkedProxy(proxy func(*http.Request) (*url.URL, error)) func(*http.Request) (*url.URL, error) {
 	return func(req *http.Request) (*url.URL, error) {
@@ -635,12 +647,40 @@ func newImageClient(proxy func(*http.Request) (*url.URL, error)) *http.Client {
 	}
 }
 
-var imageClient = newImageClient(http.ProxyFromEnvironment)
+var imageClient = newImageClient(imageProxy)
+
+// proxyConfig 是按环境变量走的代理：HTTPS_PROXY / NO_PROXY 同 http.ProxyFromEnvironment；没设 HTTPS_PROXY 时用
+// ALL_PROXY（Clash / Surge 常这样给 SOCKS 代理，Go 的标准库不认它）。
+func proxyConfig(getenv func(string) string) *httpproxy.Config {
+	env := func(names ...string) string {
+		for _, n := range names {
+			if v := getenv(n); v != "" {
+				return v
+			}
+		}
+		return ""
+	}
+	c := &httpproxy.Config{
+		HTTPProxy:  env("HTTP_PROXY", "http_proxy"),
+		HTTPSProxy: env("HTTPS_PROXY", "https_proxy"),
+		NoProxy:    env("NO_PROXY", "no_proxy"),
+		CGI:        getenv("REQUEST_METHOD") != "",
+	}
+	if c.HTTPSProxy == "" {
+		c.HTTPSProxy = env("ALL_PROXY", "all_proxy")
+	}
+	return c
+}
+
+// imageProxy 是网图请求走的代理（proxyConfig）：每次现读环境变量，网图很少、读过的进缓存，不值得另留一份。
+func imageProxy(req *http.Request) (*url.URL, error) {
+	return proxyConfig(os.Getenv).ProxyFunc()(req.URL)
+}
 
 // fetchImage 取网上的一张图片：只 GET https，不带 Cookie，最多 imageMaxBytes，禁止重定向到非 https 或连本机、链路本地地址；
-// 照环境变量走代理。
+// 照环境变量走代理（proxyConfig）。
 func fetchImage(u string) ([]byte, error) {
-	return fetchImageWith(imageClient, http.ProxyFromEnvironment, u)
+	return fetchImageWith(imageClient, imageProxy, u)
 }
 
 // fetchImageWith 是用 client（Transport 的代理照 proxy）取 u 的 fetchImage；走代理时把代理地址记进请求的 ctx。

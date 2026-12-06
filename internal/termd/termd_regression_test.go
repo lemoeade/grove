@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"os"
@@ -18,6 +19,8 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/plugins/terminal"
+
+	"github.com/lemoeade/grove/internal/testutil"
 )
 
 // TestHeadlessQueryNoDeadlock：前台程序不读 stdin 且终端持续收到 DSR/DA/OSC 查询时，
@@ -341,19 +344,60 @@ func TestMaxFrameCap(t *testing.T) {
 	}
 }
 
-// TestHangupAfterExitSafe：已退出回收的 proc 再调 hangup 不会误发信号。
+// TestHangupAfterExitSafe：已退出回收的 proc 再调 hangup 只关伪终端，不再发信号——那个 pid 可能已经被别的进程复用了。
+// 对照：活着的 proc 挂断时给它的进程组发 SIGHUP（证明 killGroup 这个口子真的在 hangup 的路上）。
 func TestHangupAfterExitSafe(t *testing.T) {
-	p, err := startProc(procSpec{
-		Path: "/bin/sh", Args: []string{"sh", "-c", "exit 0"},
-		Env: []string{"PATH=/usr/bin:/bin"}, Dir: t.TempDir(), Cols: 80, Rows: 24,
-	})
+	type sent struct {
+		pid int
+		sig syscall.Signal
+	}
+	var mu sync.Mutex
+	var got []sent
+	old := killGroup
+	killGroup = func(pid int, sig syscall.Signal) error {
+		mu.Lock()
+		got = append(got, sent{pid, sig})
+		mu.Unlock()
+		return old(pid, sig)
+	}
+	t.Cleanup(func() { killGroup = old })
+	spec := func(script string) procSpec {
+		return procSpec{
+			Path: "/bin/sh", Args: []string{"sh", "-c", script},
+			Env: []string{"PATH=/usr/bin:/bin"}, Dir: t.TempDir(), Cols: 80, Rows: 24,
+		}
+	}
+
+	p, err := startProc(spec("exit 0"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	<-p.done
 	p.hangup()
-	if err := syscall.Kill(p.pid(), 0); err == nil {
-		t.Logf("pid %d 已复用（可忽略）", p.pid())
+	mu.Lock()
+	if len(got) != 0 {
+		t.Errorf("已退出的进程挂断时不该发信号，发了 %+v", got)
+	}
+	mu.Unlock()
+	if _, err := p.master.Read(make([]byte, 1)); !errors.Is(err, os.ErrClosed) {
+		t.Errorf("挂断后伪终端该关掉，Read 得 %v", err)
+	}
+
+	live, err := startProc(spec("sleep 30"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid := live.pid()
+	live.hangup()
+	select {
+	case <-live.done:
+	case <-time.After(testutil.Budget(5 * time.Second)):
+		t.Fatal("活着的进程挂断后没退出")
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(got) == 0 || got[0] != (sent{pid, syscall.SIGHUP}) {
+		t.Errorf("活着的进程挂断该先给进程组 %d 发 SIGHUP，发了 %+v", pid, got)
 	}
 }
 
@@ -618,6 +662,30 @@ func TestSockFallbackDirHardening(t *testing.T) {
 	}
 	if !strings.HasPrefix(filepath.Base(dir), "grove-") {
 		t.Errorf("回退目录应为专属 grove-<uid> 子目录，得 %q", dir)
+	}
+
+	// 5. 临时目录下的 grove-<uid> 被别人抢占（这里用符号链接模拟）：退到用户自己缓存目录下的 grove-sock，
+	// 而且每次算出同一个路径（app 多处重算 SockPath 去连、去起 termd），不建随机目录、不落回共享的临时目录
+	tmp, home := t.TempDir(), t.TempDir()
+	t.Setenv("TMPDIR", tmp)
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, ".cache"))
+	if err := os.Symlink(t.TempDir(), filepath.Join(tmp, fmt.Sprintf("grove-%d", os.Geteuid()))); err != nil {
+		t.Fatal(err)
+	}
+	p1, p2 := SockPath(long), SockPath(long)
+	if p1 != p2 {
+		t.Errorf("同一个状态目录两次得到不同的套接字：%q / %q", p1, p2)
+	}
+	cache, _ := os.UserCacheDir()
+	if want := filepath.Join(cache, "grove-sock"); filepath.Dir(p1) != want {
+		t.Errorf("抢占后该退到 %q，得 %q", want, p1)
+	}
+	if fi, err := os.Lstat(filepath.Dir(p1)); err != nil || fi.Mode().Perm() != 0o700 {
+		t.Errorf("缓存目录下的回退目录不是 0700：%v %v", fi, err)
+	}
+	if ents, _ := os.ReadDir(tmp); len(ents) != 1 {
+		t.Errorf("临时目录里多建了目录：%d 项", len(ents))
 	}
 }
 

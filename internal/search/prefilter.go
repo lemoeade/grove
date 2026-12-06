@@ -692,6 +692,14 @@ func readAdvEscape(expr string, i int) (lit rune, hasLit bool, next int) {
 			return 0, false, i + 3
 		}
 		return 0, false, -1
+	case '0', '1', '2', '3', '4', '5', '6', '7', '8', '9':
+		// \012（八进制）、\12（组号多位的反向引用）：后面的数字都归这个转义，不能留下当必含的字面。
+		// 跟着的数字其实是字面（\1 后面跟个 2）时只是少一段预筛字面，不会漏报
+		j := i + 2
+		for j < len(expr) && '0' <= expr[j] && expr[j] <= '9' {
+			j++
+		}
+		return 0, false, j
 	default:
 		_, w := utf8.DecodeRuneInString(expr[i+1:])
 		return 0, false, i + 1 + w

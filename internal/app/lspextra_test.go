@@ -657,4 +657,8 @@ func TestLSPExtraRestartStop(t *testing.T) {
 	if s := sp.Named(langserver.TyServer); len(s) != 1 || s[0] != ty {
 		t.Fatal("ty 不该动")
 	}
+	// 用户停了的 ruff 到 Restart 前不会再起：默认的检查命令接着管 Python
+	if by := a.Probs().LintByLSP(d, "Python"); by != "" {
+		t.Errorf("停了 ruff 后检查还交给 %q", by)
+	}
 }

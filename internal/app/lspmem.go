@@ -20,18 +20,10 @@ func (lm LSPMod) LSPSetCommand(name, cmd string) {
 		return // 自定义的命令用 LSPEditCustom 改
 	}
 	cmd = strings.TrimSpace(cmd)
-	if strings.ContainsAny(cmd, "\x00\r\n") {
+	if strings.ContainsAny(cmd, "\x00\r\n") || len(cmd) > workspace.MaxLangServerCmd {
+		// 不截短了存：半截的命令（砍掉的参数、路径）起服务器时的毛病很难查。同自定义服务器，说清楚让人改
+		lm.a.Ws.Toast = LSPCustomErrorText(ErrLSPCommandLong)
 		return
-	}
-	if len(cmd) > workspace.MaxLangServerCmd {
-		n := 0
-		for i := range cmd {
-			if i > workspace.MaxLangServerCmd {
-				break
-			}
-			n = i
-		}
-		cmd = cmd[:n]
 	}
 	s := &lm.a.W.Shared.Settings
 	if s.LangServers[name].Cmd == cmd {

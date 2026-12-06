@@ -1,0 +1,35 @@
+package app
+
+import (
+	"testing"
+	"time"
+
+	"github.com/lemoeade/grove/internal/testutil"
+)
+
+// 勾上“修改上一次提交”：有提交时框里换成上一次的信息、取消时放回；还没有提交的仓库里框里写好的不被清空。
+func TestSetAmend(t *testing.T) {
+	empty := testutil.NewRepo(t, "empty")
+	full := testutil.NewRepo(t, "full")
+	full.Write("a.txt", "a\n")
+	full.Commit("上一次")
+	a, wait := newTestApp(t, testutil.Workspace(t, empty.Root, full.Root))
+	t.Cleanup(a.Close)
+	re, rf := a.Ws.Repos[0], a.Ws.Repos[1]
+
+	PanelOf(rf).CommitMsg = "写了一半"
+	a.Git().SetAmend(rf, true)
+	wait("读上一次的信息", func() bool { return PanelOf(rf).CommitMsg == "上一次" })
+	a.Git().SetAmend(rf, false)
+	if PanelOf(rf).CommitMsg != "写了一半" {
+		t.Errorf("取消后该放回：%q", PanelOf(rf).CommitMsg)
+	}
+
+	PanelOf(re).CommitMsg = "第一次提交"
+	a.Git().SetAmend(re, true)
+	// 读的是一条很快的 git log；回调没跑到时这里会假过、不会假挂
+	pause(wait, testutil.Budget(300*time.Millisecond))
+	if PanelOf(re).CommitMsg != "第一次提交" {
+		t.Errorf("空仓库里写好的信息被换成了 %q", PanelOf(re).CommitMsg)
+	}
+}

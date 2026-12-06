@@ -145,7 +145,7 @@ func (p *proc) hangup() {
 	default:
 	}
 	pid := p.pid()
-	syscall.Kill(-pid, syscall.SIGHUP)
+	killGroup(pid, syscall.SIGHUP)
 	p.closeMaster()
 	go func() {
 		t := time.NewTimer(2 * time.Second)
@@ -158,7 +158,7 @@ func (p *proc) hangup() {
 				return
 			default:
 			}
-			if syscall.Kill(-pid, syscall.SIGKILL) != nil {
+			if killGroup(pid, syscall.SIGKILL) != nil {
 				p.cmd.Process.Kill()
 			}
 		}

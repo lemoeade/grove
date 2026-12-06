@@ -377,11 +377,12 @@ func (q LogQuery) filterArgs() []string {
 
 // localMatcher 预先将查询词小写化并算好哈希前缀标记，避免 --follow 本地筛选时对每条提交重复分配。
 type localMatcher struct {
-	q        LogQuery
-	re       *regexp.Regexp
-	authors  []string
-	search   string
-	hashPref bool
+	q         LogQuery
+	re        *regexp.Regexp
+	authors   []string
+	search    string
+	hashPref  bool
+	committed map[string]time.Time // 哈希 → 提交者时间（有时间条件时才读）
 }
 
 func newLocalMatcher(q LogQuery, re *regexp.Regexp) localMatcher {
@@ -399,7 +400,8 @@ func newLocalMatcher(q LogQuery, re *regexp.Regexp) localMatcher {
 	return m
 }
 
-// match 是这个提交满足 q 的条件（文件历史跟着重命名时在这边筛）：时间按作者时间比，正则按 Go 的语法。
+// match 是这个提交满足 q 的条件（文件历史跟着重命名时在这边筛）：时间同 git 的 --since / --until 按提交者时间比
+// （committed 里没有的退回作者时间），正则按 Go 的语法。
 func (m *localMatcher) match(c Commit) bool {
 	if len(m.authors) > 0 {
 		authorLow := strings.ToLower(c.Author)
@@ -415,7 +417,11 @@ func (m *localMatcher) match(c Commit) bool {
 			return false
 		}
 	}
-	if !m.q.After.IsZero() && c.Date.Before(m.q.After) || !m.q.Before.IsZero() && !c.Date.Before(m.q.Before) {
+	date := c.Date
+	if t, ok := m.committed[c.Hash]; ok {
+		date = t
+	}
+	if !m.q.After.IsZero() && date.Before(m.q.After) || !m.q.Before.IsZero() && !date.Before(m.q.Before) {
 		return false
 	}
 	switch {
@@ -486,11 +492,18 @@ func Log(ctx context.Context, root string, skip, n int, q LogQuery) ([]Commit, e
 				return nil, err
 			}
 		}
-		cs, err := logRun(ctx, root, LogQuery{Rev: q.Rev, All: q.All, Path: q.Path, Follow: true}, "", "-n", strconv.Itoa(MaxFollowSearch))
+		whole := LogQuery{Rev: q.Rev, All: q.All, Path: q.Path, Follow: true}
+		cs, err := logRun(ctx, root, whole, "", "-n", strconv.Itoa(MaxFollowSearch))
 		if err != nil {
 			return nil, err
 		}
 		m := newLocalMatcher(q, re)
+		if !q.After.IsZero() || !q.Before.IsZero() {
+			// 时间同别的历史（git 的 --since / --until）按提交者时间筛；Commit.Date 是作者时间，另读一遍 %ct
+			if m.committed, err = commitTimes(ctx, root, whole, MaxFollowSearch); err != nil {
+				return nil, err
+			}
+		}
 		cs = slices.DeleteFunc(cs, func(c Commit) bool { return !m.match(c) })
 		if skip >= len(cs) {
 			return nil, nil
@@ -579,7 +592,16 @@ func isHashPrefix(s string) bool {
 
 // logRun 跑一次 git log 并解析：从 rev 往前读，rev 空时按 q 从 HEAD 或所有分支读；extra 是别的参数。
 func logRun(ctx context.Context, root string, q LogQuery, rev string, extra ...string) ([]Commit, error) {
-	args := append([]string{"log", "-z", logFormat}, extra...)
+	out, err := logOut(ctx, root, q, rev, logFormat, extra...)
+	if err != nil || out == nil {
+		return nil, err
+	}
+	return parseLog(out), nil
+}
+
+// logOut 是 logRun 跑的那条 git log 的输出（字段按 format）；仓库还没有提交时是 nil。
+func logOut(ctx context.Context, root string, q LogQuery, rev, format string, extra ...string) ([]byte, error) {
+	args := append([]string{"log", "-z", format}, extra...)
 	if q.Follow && q.Path != "" {
 		args = append(args, "--follow")
 	}
@@ -607,7 +629,26 @@ func logRun(ctx context.Context, root string, q LogQuery, rev string, extra ...s
 		}
 		return nil, err
 	}
-	return parseLog(out), nil
+	return out, nil
+}
+
+// commitTimes 是 q 那段历史（同 logRun 读的，最多 n 条）里每个提交的提交者时间（%ct），按哈希查。
+func commitTimes(ctx context.Context, root string, q LogQuery, n int) (map[string]time.Time, error) {
+	out, err := logOut(ctx, root, q, "", "--format=%H %ct", "-n", strconv.Itoa(n))
+	if err != nil {
+		return nil, err
+	}
+	ts := map[string]time.Time{}
+	for rec := range bytes.SplitSeq(out, []byte{0}) {
+		h, sec, ok := bytes.Cut(bytes.TrimSpace(rec), []byte{' '})
+		if !ok {
+			continue
+		}
+		if v, err := strconv.ParseInt(string(sec), 10, 64); err == nil {
+			ts[string(h)] = time.Unix(v, 0)
+		}
+	}
+	return ts, nil
 }
 
 var (

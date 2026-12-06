@@ -616,6 +616,57 @@ func TestDiscardChosenSubs(t *testing.T) {
 	}
 }
 
+// “丢弃所有未暂存的改动”同多选丢弃：检出的提交变了的子模块检出回记录的提交；只有里面改动的不算进 N 项、单说一句；
+// 剩下的全是这种时不问，只提示。
+func TestDiscardAllSubs(t *testing.T) {
+	t.Setenv("GIT_CONFIG_COUNT", "1")
+	t.Setenv("GIT_CONFIG_KEY_0", "protocol.file.allow")
+	t.Setenv("GIT_CONFIG_VALUE_0", "always")
+	lib := testutil.NewRepo(t, "lib")
+	lib.Write("a.txt", "a\n")
+	lib.Commit("a")
+	lib.Write("a.txt", "b\n")
+	lib.Commit("b")
+	m := testutil.NewRepo(t, "main")
+	m.Write("README.md", "main\n")
+	m.Commit("初始")
+	for _, p := range []string{"s/c", "s/m"} {
+		m.Git("-c", "protocol.file.allow=always", "submodule", "add", "-q", lib.Root, p)
+	}
+	m.Commit("加子模块")
+	m.In(filepath.Join(m.Root, "s/c")).Git("checkout", "-q", "HEAD~1")
+	m.Write("s/m/a.txt", "改了\n")
+	m.Write("README.md", "改了\n")
+	a, wait := newTestApp(t, testutil.Workspace(t, m.Root))
+	t.Cleanup(a.Close)
+	r := a.Ws.Repos[0]
+	a.Repos().RefreshRepo(r, WhyManual)
+	wait("git status", idle(r))
+
+	inner := "其中 1 个子模块只有里面的改动，这里不动（到子模块自己的仓库里丢弃）"
+	a.Ops().DiscardAll(r)
+	c := a.Win().Confirming()
+	if c == nil || !strings.Contains(c.Title, "丢弃 2 项未暂存的改动？") || !strings.Contains(c.Message, "其中 1 个是子模块") || !strings.HasSuffix(c.Message, "\n"+inner) {
+		t.Fatalf("问 %+v", c)
+	}
+	a.Win().Accept()
+	wait("丢弃", func() bool { return idle(r)() && len(outputsFor(a, "main")) == 2 })
+	if got := outputsFor(a, "main"); !slices.Equal(got, []string{"$ git restore -- .", "$ git submodule update -- s/c"}) {
+		t.Errorf("输出 %q", got)
+	}
+	a.Repos().RefreshRepo(r, WhyManual)
+	wait("重读", idle(r))
+	if len(r.Status.Changes) != 1 || r.Status.Changes[0].Path != "s/m" {
+		t.Fatalf("丢弃后还剩 %+v", r.Status.Changes)
+	}
+
+	a.Ws.Toast = ""
+	a.Ops().DiscardAll(r)
+	if a.Win().Confirming() != nil || a.Ws.Toast != inner {
+		t.Fatalf("只剩里面改动的子模块：confirm=%v toast=%q", a.Win().Confirming() != nil, a.Ws.Toast)
+	}
+}
+
 // stashRead 是这条贮藏的文件读完了。
 func stashRead(r *Repo, hash string) func() bool {
 	return func() bool { _, ok := PanelOf(r).StashFiles[hash]; return ok }

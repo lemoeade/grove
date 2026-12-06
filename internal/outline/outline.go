@@ -313,11 +313,12 @@ func parseGo(text string) []Symbol {
 		return nil
 	}
 	tf := fset.File(f.Pos())
+	// 物理行号（不按 //line 指令改：生成的文件里常有，按它算会跳到别处、甚至超出文件末尾）
 	lineOf := func(p token.Pos) int {
 		if tf != nil && p.IsValid() {
-			return tf.Line(p) - 1
+			return tf.PositionFor(p, false).Line - 1
 		}
-		return fset.Position(p).Line - 1
+		return fset.PositionFor(p, false).Line - 1
 	}
 	endOf := func(n ast.Node) int { return lineOf(n.End()) + 1 } // End 是最后一个字后面：还在最后那一行
 	var at map[string]int                                        // 类型名 → 在 out 里的下标（pass 1 先占坑 -1）
@@ -941,7 +942,7 @@ var (
 		{re: regexp.MustCompile(`^\s*(?:typedef\s+)?(struct|union|enum)\s+(?:[A-Za-z_]\w*\s+)*?([A-Za-z_]\w*)\s*(?:\{.*)?$`), name: 2, kind: Type, keyword: 1, firstWords: []string{"typedef", "struct", "union", "enum"}, body: true},
 		cFunc, krFunc,
 	}}
-	cppBrace = &braceLang{pre: true, rules: []rule{
+	cppBrace = &braceLang{pre: true, rawStr: true, rules: []rule{
 		{re: regexp.MustCompile(`^\s*(?:inline\s+)?(namespace)\s+([\w:]+)\s*(?:\{.*)?$`), name: 2, kind: Section, keyword: 1, needStr: "namespace", firstWords: []string{"inline", "namespace"}, body: true},
 		{re: regexp.MustCompile(`^\s*(?:template\s*<[^;{}]*>\s*)?(?:typedef\s+)?(class|struct|union|enum(?:\s+class|\s+struct)?)\s+(?:[A-Za-z_]\w*\s+)*?([A-Za-z_]\w*)\s*(?:final\s*)?(?::[^;{]*)?(?:\{.*)?$`), name: 2, kind: Class, keyword: 1, firstWords: []string{"template", "typedef", "class", "struct", "union", "enum"}, body: true},
 		{re: regexp.MustCompile(cAttr + `((?:[A-Za-z_][\w:]*(?:<[^;{}()=]*>)?[\s\*&]+)*)((?:\w+(?:<[^;{}()=]*>)?::)+)` + cName), name: 3, kind: Func, needByte: '(', needStr: "::", typ: 1, detail: 2, body: true},

@@ -179,7 +179,10 @@ panes run in the terminal background process termd, and terminals in the window 
 - Process: it's Grove itself with the `termd` argument (`Grove termd <sock> <log>`), branched off on the first line of `main`,
   without starting `mygo.App`. `termd.Spawn` starts it with `Setsid` and waits until it can connect.
 - Socket: `termd.sock` in the state folder, mode 0600, with no other authentication (only this user can connect). When the path is
-  too long (macOS's `sun_path` is only 104 bytes), `$TMPDIR/grove-termd-<first 6 bytes of sha1>.sock` is used instead (`SockPath`).
+  too long (macOS's `sun_path` is only 104 bytes), `grove-termd-<first 6 bytes of sha1>.sock` in a private folder is used instead
+  (`SockPath`): a verified 0700 `$XDG_RUNTIME_DIR`, else `$TMPDIR/grove-<uid>` (0700, ours), else `grove-sock` in the user's
+  cache folder when that one is taken. The choice is deterministic, so every call for the same state folder finds the same termd,
+  and it never falls back to the shared temp directory itself.
   If two are started at once, a flock on `<sock>.lock` keeps only one. There is one termd per state folder, so `WORKBENCH_STATE`
   instances have their own.
 - Session: one pty (the home-grown `pty_darwin.go`, using `/dev/ptmx` + `ioctl`), one shell and one headless `terminal.Terminal`.

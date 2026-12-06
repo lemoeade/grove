@@ -821,3 +821,28 @@ func TestRestyleResetsWidestAndDigitAdv(t *testing.T) {
 		}
 	}
 }
+
+// 最宽的那行改短了：排好的那行扔掉时按还排着的重算最宽，横向滚动的范围跟着缩回来（不一直停在历史最大）。
+func TestWidestShrinksAfterEdit(t *testing.T) {
+	th := DefaultTheme(wui.LightTheme())
+	buf := text.NewBuffer("short\n" + strings.Repeat("wideToken ", 40) + "\n")
+	d := NewEditor()
+	d.SetBuffer(buf, editor.LanguageFor("a.go"))
+	st := Style{Code: th, Font: wui.Font{Family: "monospace", Size: 14}, Tab: 4, Buf: buf}
+	d.cache.restyle(&st)
+	short := d.cache.line(1, 0, &st).w
+	d.cache.line(1, 1, &st)
+	if d.cache.widest[1] <= short {
+		t.Fatalf("长行排好后 widest 该比短行宽：%v ≤ %v", d.cache.widest[1], short)
+	}
+	// 同一行内改（行数不变）、和删掉那一行（行数变）两条路都要缩
+	d.cache.applyEdit(1, 1, 1, 1, 2)
+	if d.cache.widest[1] != short {
+		t.Errorf("改了最宽那行后 widest=%v，该回到还排着的 %v", d.cache.widest[1], short)
+	}
+	d.cache.line(1, 1, &st)
+	d.cache.applyEdit(1, 1, 2, 1, 2)
+	if d.cache.widest[1] != short {
+		t.Errorf("删了最宽那行后 widest=%v，该回到还排着的 %v", d.cache.widest[1], short)
+	}
+}

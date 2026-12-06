@@ -334,9 +334,9 @@ func TestLocalHistoryRestoreBig(t *testing.T) {
 	}
 	a.Win().Dismiss(a.Win().Alerting())
 
-	// 恢复删掉的文件，原处又有了一个大的：确认里照实说
+	// 恢复删掉的文件，原处又有了一个大的：确认里照实说（标签还有没保存的改动，标题先说这个）
 	a.Hist().RestoreDeleted(abs)
-	if q := a.Win().Confirming(); q == nil || q.Button != "覆盖" || !strings.Contains(q.Message, "不会留下来") {
+	if q := a.Win().Confirming(); q == nil || !strings.Contains(q.Title, "没保存的改动") || !strings.Contains(q.Message, "不会留下来") {
 		t.Fatalf("恢复删掉的文件：%+v", q)
 	}
 	a.Win().Cancel()
@@ -420,6 +420,16 @@ func TestRestoreDeleted(t *testing.T) {
 	a.Hist().RestoreDeleted(gone)
 	if a.Win().Confirming() == nil || a.Win().Confirming().Button != "覆盖" || mustRead(t, gone) != "又写了\n" {
 		t.Fatalf("没先问：%+v", a.Win().Confirming())
+	}
+	a.Win().Cancel()
+
+	// 磁盘上又被删了、开着的标签改过没保存：恢复会丢掉这些改动，也先问
+	c := a.Ed().CurrentDoc()
+	os.Remove(gone)
+	c.Buf.Set("没保存的\n")
+	a.Hist().RestoreDeleted(gone)
+	if a.Win().Confirming() == nil || a.Win().Confirming().Button != "恢复" || c.Buf.String() != "没保存的\n" {
+		t.Fatalf("有没保存的改动没先问：%+v", a.Win().Confirming())
 	}
 	a.Win().Cancel()
 	wait("空闲", idle(r))

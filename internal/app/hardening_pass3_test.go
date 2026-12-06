@@ -13,7 +13,6 @@ import (
 	"syscall"
 	"testing"
 	"time"
-	"unicode/utf8"
 
 	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/history"
@@ -818,7 +817,7 @@ func (crlfFormatSpawner) Spawn(lsp.Command) (lsp.Process, error) {
 	return p, nil
 }
 
-// 9. P2 打磨项：lspformat 剥离 CRLF 的 \r、LSPSetCommand 拒绝控制字符并按 UTF-8 字符边界截断、
+// 9. P2 打磨项：lspformat 剥离 CRLF 的 \r、LSPSetCommand 拒绝控制字符和超长命令、
 // emptylazy nil Update 与 Gone 防护、dirtip 取消、空 $SHELL 回退与 SplitNode.Find。
 func TestHardeningPass3PolishAndCleanups(t *testing.T) {
 	// 9a. lspformat 剥离 CRLF 中的 \r
@@ -854,20 +853,18 @@ func TestHardeningPass3PolishAndCleanups(t *testing.T) {
 		t.Fatalf("lspFormat 未剥离 CRLF 中的 \\r：%q", got)
 	}
 
-	// 9b. LSPSetCommand：拒绝控制字符（\x00/\r/\n），多字节 UTF-8 截断保持合法 UTF-8
+	// 9b. LSPSetCommand：拒绝控制字符（\x00/\r/\n）和超长的命令（不截短了存），并提示
 	a.LSP().LSPSetCommand(langserver.Gopls, "gopls")
-	for _, bad := range []string{"gopls\x00evil", "gopls\nevil", "gopls\revil"} {
+	long := strings.Repeat("a", workspace.MaxLangServerCmd-1) + "中"
+	for _, bad := range []string{"gopls\x00evil", "gopls\nevil", "gopls\revil", long} {
+		a.Ws.Toast = ""
 		a.LSP().LSPSetCommand(langserver.Gopls, bad)
 		if got := a.W.Shared.Settings.LangServers[langserver.Gopls].Cmd; got != "gopls" {
 			t.Fatalf("LSPSetCommand(%q) 不应被接受，实际 %q", bad, got)
 		}
-	}
-	// 构造 511 字节 ASCII + 3 字节中文字符（总长 514 > 512），切分边界落在中文字符中间
-	utf8Long := strings.Repeat("a", workspace.MaxLangServerCmd-1) + "中"
-	a.LSP().LSPSetCommand(langserver.Gopls, utf8Long)
-	gotCmd := a.W.Shared.Settings.LangServers[langserver.Gopls].Cmd
-	if !utf8.ValidString(gotCmd) || len(gotCmd) > workspace.MaxLangServerCmd || len(gotCmd) != workspace.MaxLangServerCmd-1 {
-		t.Fatalf("UTF-8 截断不合法：valid=%v len=%d", utf8.ValidString(gotCmd), len(gotCmd))
+		if !strings.HasPrefix(a.Ws.Toast, "命令最长") {
+			t.Errorf("LSPSetCommand(%.20q) 被拒该提示，提示 %q", bad, a.Ws.Toast)
+		}
 	}
 
 	// 9c. emptylazy：a.W.Update == nil 不崩溃；r.Close()（r.Gone()）不修改树

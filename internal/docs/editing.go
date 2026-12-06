@@ -98,6 +98,7 @@ func (d *Doc) SetReadOnly(on bool) { d.readOnly = on }
 func (d *Doc) Diagnostics() []text.Diagnostic { return d.diagnostics() }
 
 // SetDiagnostics 换掉诊断：rev 是它们对着的那一版文字（之后的改动会挪动它们的位置）。
+// ds 从此归文档：缓冲区变了以后会原地挪到新版，调用方别再拿它当 rev 那一版的用。
 func (d *Doc) SetDiagnostics(rev Revision, ds []text.Diagnostic) {
 	m := &d.model
 	m.diags, m.diagRev, m.diagBuf, m.diagVer = ds, rev, nil, 0

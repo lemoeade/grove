@@ -33,6 +33,8 @@ func TestPrefilterUnicodeFoldSoundness(t *testing.T) {
 		{"regexp2 折叠 k→K", Query{Text: `(?=.)kilo\d+`, Regexp: true}, "\u212ailo42\n", 1},
 		{"regexp2 折叠 s→ſ", Query{Text: `(?=.)search\d+`, Regexp: true}, "\u017fearch7\n", 1},
 		{"非 ASCII 混合字面不区分大小写", Query{Text: "中文kilo"}, "中文\u212ailo\n", 1},
+		{"regexp2 八进制转义的数字不当字面", Query{Text: `(?=\t)\011foo`, Regexp: true}, "a\tfoo\n", 1},
+		{"regexp2 反向引用的数字不当字面", Query{Text: `(?=.)(o)\1foo`, Regexp: true}, "ooofoo\n", 1},
 	}
 	for i, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

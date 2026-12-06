@@ -2,6 +2,7 @@ package outline
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -223,4 +224,42 @@ func TestParsePythonCommentTripleQuote(t *testing.T) {
 		``,
 	}, "\n")
 	check(t, "a.py", text, "first @1\nsecond @6\nAfter @13\n  method @14\n")
+}
+
+// //line 指令（生成的文件里常有）不改符号的行号：大纲跳过去、粘性滚动都按文件里的物理行。
+func TestParseGoLineDirective(t *testing.T) {
+	syms := Parse("a.go", "package p\n\n//line foo.go:100\nfunc F() {\n}\n\n/*line bar.go:7*/func G() {}\n")
+	if len(syms) != 2 || syms[0].Name != "F" || syms[0].Line != 3 || syms[0].End != 5 || syms[1].Name != "G" || syms[1].Line != 6 {
+		t.Fatalf("%+v", syms)
+	}
+}
+
+// C++ 原始字符串 R"delim(…)delim" 里的引号和花括号是字：单行的、跨行的、带 u8 前缀的都不乱了层数，后面的函数照样认出来。
+// 函数体里的（走只数层数的快路）和文件那一层的（走抹空再认的路）一样。
+func TestCppRawString(t *testing.T) {
+	src := `const char* a = R"(x" { )";
+auto b = u8R"js(function f() { return "}"; })js";
+const char* c = R"x(
+  { {
+)" still inside
+)x";
+void inBody() {
+  auto s = R"(a" {b)";
+}
+void second() {
+  auto t = R"zz(
+  " {{ "
+  )zz";
+}
+int after(int x) {
+  return x;
+}
+`
+	var names []string
+	for _, s := range Parse("a.cpp", src) {
+		names = append(names, s.Name)
+	}
+	if !slices.Equal(names, []string{"inBody", "second", "after"}) {
+		t.Fatalf("认出的符号 %q", names)
+	}
 }

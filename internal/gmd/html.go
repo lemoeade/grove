@@ -18,12 +18,19 @@ import (
 const maxHTMLDepth = 64
 
 // maxSheetCacheEntries 是全局样式表解析缓存最多留多少份，避免同一篇文档里几十个 HTML 块反复 ParseSheet。
-const maxSheetCacheEntries = 64
+// maxSheetCacheBytes 是留着的 CSS 原文合计最多多少字节（解析出的 Sheet 大致跟着原文大小走）：缓存是进程共用的、
+// 关了预览也不还，按条数限不住几篇带大段内嵌 <style> 的文档。单份超过 maxSheetBytes 的不进缓存。
+const (
+	maxSheetCacheEntries = 64
+	maxSheetCacheBytes   = 2 << 20
+	maxSheetBytes        = 512 << 10
+)
 
 var parsedSheets struct {
 	mu    sync.Mutex
 	m     map[string]*css.Sheet
 	order []string
+	bytes int
 }
 
 // parseSheetCached 按 CSS 原文缓存解析好的只读 *css.Sheet（gmd 不会改它）。
@@ -32,7 +39,7 @@ func parseSheetCached(src string) *css.Sheet {
 		return nil
 	}
 	// 超大的临时样式表不放全局缓存，避免常驻内存
-	if len(src) > 512<<10 {
+	if len(src) > maxSheetBytes {
 		return css.ParseSheet(src)
 	}
 	parsedSheets.mu.Lock()
@@ -49,13 +56,15 @@ func parseSheetCached(src string) *css.Sheet {
 		parsedSheets.m = make(map[string]*css.Sheet, 16)
 	}
 	if _, ok := parsedSheets.m[src]; !ok {
-		if len(parsedSheets.order) >= maxSheetCacheEntries {
+		for len(parsedSheets.order) > 0 && (len(parsedSheets.order) >= maxSheetCacheEntries || parsedSheets.bytes+len(src) > maxSheetCacheBytes) {
 			evict := parsedSheets.order[0]
 			parsedSheets.order = parsedSheets.order[1:]
+			parsedSheets.bytes -= len(evict)
 			delete(parsedSheets.m, evict)
 		}
 		parsedSheets.m[src] = sh
 		parsedSheets.order = append(parsedSheets.order, src)
+		parsedSheets.bytes += len(src)
 	}
 	parsedSheets.mu.Unlock()
 	return sh

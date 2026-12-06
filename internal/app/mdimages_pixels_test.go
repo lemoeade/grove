@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"hash/crc32"
 	"image"
@@ -343,5 +344,22 @@ func TestMDCodeLinkVer(t *testing.T) {
 	d2 := docs.NewPath(filepath.Join(dir, "OTHER.md"))
 	if a.MD().CodeLinkVer(d2) == v0 {
 		t.Fatal("不同文件路径的 CodeLinkVer 不应碰撞")
+	}
+}
+
+// 本机解不了的 SVG、又没有渲染器（图表渲染关着）：错误过一会再试，不永远钉在缓存里；网上的图出错也再试；
+// 本地图本身坏了（不是 SVG）不再试。
+func TestImageRetryLater(t *testing.T) {
+	svg := []byte(`<svg xmlns="http://www.w3.org/2000/svg"><foreignObject/><filter id="f"><feTurbulence/></filter><rect filter="url(#f)" width="1" height="1"/></svg>`)
+	img := renderSVGFallback(svg, nil, 1, errors.New("parse"))
+	if img.Err == nil || !retryLater(img, false) {
+		t.Errorf("没渲染器时的 SVG 错该过一会再试：%v", img.Err)
+	}
+	if img.Err.Error() != "parse" {
+		t.Errorf("给人看的还是原来那句：%q", img.Err)
+	}
+	bad := &MDImage{Err: errors.New("坏图")}
+	if retryLater(bad, false) || !retryLater(bad, true) {
+		t.Error("本地坏图不再试、网上的再试")
 	}
 }

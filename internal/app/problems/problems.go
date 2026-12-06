@@ -985,11 +985,12 @@ func (m Mod) SyncProblems(d *docs.Doc) {
 			an = lintAnchor{cur, qs, diagnosticsAt(cur, qs)}
 			ds = an.ds
 		}
+		// 交给编辑器的那份归文档（缓冲区变了它原地挪到新版），an.ds 得留着对着 an.rev：共用底层数组就复制一份
+		// （排序也不能原地打乱 an.ds，它与 an.ps 一一对应）
+		if len(ds) > 0 && len(an.ds) > 0 && &ds[0] == &an.ds[0] {
+			ds = slices.Clone(ds)
+		}
 		if !slices.IsSortedFunc(ds, cmpDiag) {
-			// an.ds 与 an.ps 一一对应，排序时不得原地打乱 an.ds
-			if len(ds) > 0 && len(an.ds) > 0 && &ds[0] == &an.ds[0] {
-				ds = slices.Clone(ds)
-			}
 			slices.SortStableFunc(ds, cmpDiag)
 		}
 		if old != nil {

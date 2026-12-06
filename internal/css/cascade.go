@@ -305,11 +305,28 @@ func collectSheet(es []entry, sh *Sheet, pseudo string, e Element, tagLower, elI
 		es = collectBucket(es, sh, ix.byID[elID], e, normal, important, totalBudget, hasCustom)
 	}
 	if len(elClasses) > 0 && len(ix.byClass) > 0 {
+		// 同一个类名写了几遍的只查一次那个桶。类名少时往前扫一遍；多了（作者写的 class="a a a …" 没有上限）用 map，
+		// 不然是 O(k²) 次比较
+		var seen map[string]struct{}
 		for i, cls := range elClasses {
-			if slices.Contains(elClasses[:i], cls) {
+			b := ix.byClass[cls]
+			if len(b) == 0 {
 				continue
 			}
-			es = collectBucket(es, sh, ix.byClass[cls], e, normal, important, totalBudget, hasCustom)
+			if len(elClasses) <= 16 {
+				if slices.Contains(elClasses[:i], cls) {
+					continue
+				}
+			} else {
+				if _, dup := seen[cls]; dup {
+					continue
+				}
+				if seen == nil {
+					seen = make(map[string]struct{}, 8)
+				}
+				seen[cls] = struct{}{}
+			}
+			es = collectBucket(es, sh, b, e, normal, important, totalBudget, hasCustom)
 		}
 	}
 	if tagLower != "" && len(ix.byTag) > 0 {

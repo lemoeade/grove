@@ -186,8 +186,9 @@ func (sm SearchMod) ReplaceMatches(idx []int) {
 		}
 		jobs = append(jobs, diskJob{i: i, repo: repo, name: repo.Name, root: g.root, rel: g.path, ms: g.ms, dismissed: s.dismissedIn(g.root, g.path)})
 	}
+	what := replaceWhat{query: s.resQ.Text, repl: s.Replace}
 	if len(jobs) == 0 {
-		sm.finishReplace(results)
+		sm.finishReplace(results, true, what)
 		return
 	}
 	gen, m, repl, maxSize := s.gen.Count(), s.matcher, s.Replace, s.resQ.MaxSize()
@@ -218,23 +219,42 @@ func (sm SearchMod) ReplaceMatches(idx []int) {
 				s.setDismissedIn(d.root, d.rel, d.moved)
 			}
 		}
-		sm.finishReplace(results)
+		if len(done) < len(jobs) { // 中断了：没轮到的那几个文件没动，不是失败（它们在 results 里还是零值）
+			skip := make(map[int]bool, len(jobs)-len(done))
+			for _, j := range jobs[len(done):] {
+				skip[j.i] = true
+			}
+			kept := results[:0]
+			for i, r := range results {
+				if !skip[i] {
+					kept = append(kept, r)
+				}
+			}
+			results = kept
+		}
+		sm.finishReplace(results, same, what)
 		sm.space().writesStopped() // 在等写完的退出 / 换工作区接着走
 	})
 }
 
-// finishReplace 是替换做完以后：重搜的结果换进列表（还是这次搜索的结果时）、记撤销、报告。
-func (sm SearchMod) finishReplace(results []replaced) {
+// replaceWhat 是一次替换开始时的搜索词和替换成的字：后台写着时用户可能已经开了新搜索，报告和日志用开始时的。
+type replaceWhat struct{ query, repl string }
+
+// finishReplace 是替换做完以后：重搜的结果换进列表（same：列表还是这次搜索的结果时；
+// 期间开了新搜索就不换，旧查询的匹配不能混进新结果）、记撤销、报告。
+func (sm SearchMod) finishReplace(results []replaced, same bool, what replaceWhat) {
 	s := &sm.a.Ws.Search
-	fresh := map[fileKey][]search.Match{}
-	for _, res := range results {
-		if !res.keep && res.repo != nil {
-			fresh[fileKey{res.root, res.path}] = res.fresh
+	if same {
+		fresh := map[fileKey][]search.Match{}
+		for _, res := range results {
+			if !res.keep && res.repo != nil {
+				fresh[fileKey{res.root, res.path}] = res.fresh
+			}
 		}
+		s.splice(fresh)
 	}
-	s.splice(fresh)
 	big := s.noteUndo(results)
-	sm.reportReplace(results)
+	sm.reportReplace(results, what)
 	if big {
 		sm.a.Ws.Toast += i18n.Tf("；这次太大（原文件合计超过 %d MB），不能撤销", MaxUndoReplace>>20)
 	}
@@ -511,8 +531,7 @@ func (s *SearchState) splice(fresh map[fileKey][]search.Match) {
 }
 
 // reportReplace 说换了多少（提示），记进输出栏（每个仓库一条），刷新写过盘的仓库的 Git 状态；有出错的弹出来。
-func (sm SearchMod) reportReplace(results []replaced) {
-	s := &sm.a.Ws.Search
+func (sm SearchMod) reportReplace(results []replaced, what replaceWhat) {
 	var done, files, stale, dirty, readonly int
 	var fails, encs []string // encs：因为编码只读的文件各是哪种（去重，按出现的顺序）
 	encRO := 0
@@ -568,7 +587,7 @@ func (sm SearchMod) reportReplace(results []replaced) {
 	}
 	for _, r := range order {
 		if l := logs[r]; len(l.lines) > 0 {
-			sm.a.Log(r, i18n.Tn("替换 “%s” → “%s”：%d 处 / %d 个文件", s.resQ.Text, s.Replace, l.n, l.files), strings.Join(l.lines, "\n"), l.failed)
+			sm.a.Log(r, i18n.Tn("替换 “%s” → “%s”：%d 处 / %d 个文件", what.query, what.repl, l.n, l.files), strings.Join(l.lines, "\n"), l.failed)
 		}
 	}
 	switch {

@@ -21,6 +21,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 	"unicode/utf8"
 )
@@ -700,6 +701,25 @@ func isCorruptOrMissing(err error) bool {
 	return errors.As(err, &syn) || errors.As(err, &typ)
 }
 
+// linkOrCopy 把内容文件 src 放一份到 dst（同一个卷上是硬链接，不行就复制），src 不动。dst 已有（没被 index 引用的残留）先删掉。
+func linkOrCopy(src, dst string) error {
+	if err := os.Link(src, dst); err == nil {
+		return nil
+	} else if errors.Is(err, fs.ErrExist) {
+		if err := os.Remove(dst); err != nil {
+			return err
+		}
+		if os.Link(src, dst) == nil {
+			return nil
+		}
+	}
+	b, err := os.ReadFile(src)
+	if err != nil {
+		return err
+	}
+	return writeAtomic(dst, b)
+}
+
 // save 写 index.json（临时文件 + Sync + 改名）；没有条目了整个目录删掉。调用方已保证 dir 存在。
 func (s *Store) save(dir string, x Index) error {
 	if len(x.Entries) == 0 {
@@ -865,15 +885,16 @@ func (s *Store) BeforeWrite(abs string) (bool, error) {
 	if err != nil || !fi.Mode().IsRegular() || fi.Size() > MaxSnapshot {
 		return false, nil
 	}
-	f, err := os.Open(abs)
+	// Lstat 和打开之间路径可能被换成符号链接 / FIFO：不跟链接、不阻塞地开，开了按句柄再看一次
+	f, err := openNoFollow(abs)
 	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
+		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ELOOP) {
 			return false, nil
 		}
 		return false, err
 	}
 	defer f.Close()
-	if fi, err := f.Stat(); err != nil || !fi.Mode().IsRegular() {
+	if fi, err := f.Stat(); err != nil || !fi.Mode().IsRegular() || fi.Size() > MaxSnapshot {
 		return false, nil
 	}
 	data, err := io.ReadAll(io.LimitReader(f, MaxSnapshot+1))
@@ -955,15 +976,23 @@ func (s *Store) rename(old, new string) (bool, error) {
 	}
 	last, _ := x.Latest()
 	removeOldDir := false
+	var mergedFiles []string // 合并时放进 nd 的内容文件：合起来的 index 没写成就删掉
 	if od != nd {
 		if y, yerr := s.load(nd); yerr == nil && len(y.Entries) > 0 {
 			if y.Path != "" && y.Path != new {
 				return false, ErrKeyCollision
 			}
-			// 两边都有：old 的内容文件挪过去，条目合起来（同一毫秒的往后挪一毫秒）
+			// 两边都有：old 的内容文件放一份到 nd，条目合起来（同一毫秒的往后挪一毫秒）。
+			// 先链接 / 复制、不挪：合起来的 index 写成之前 od 一直是完整的，中途失败把放过去的删掉，两边都还取得到
 			used := make(map[int64]struct{}, len(y.Entries)+len(x.Entries))
 			for _, o := range y.Entries {
 				used[o.T] = struct{}{}
+			}
+			var placed []string
+			undo := func() {
+				for _, p := range placed {
+					os.Remove(p)
+				}
 			}
 			for i := range x.Entries {
 				e := &x.Entries[i]
@@ -972,9 +1001,12 @@ func (s *Store) rename(old, new string) (bool, error) {
 					t++
 				}
 				if e.Why != WhyRename {
-					if err := os.Rename(filepath.Join(od, strconv.FormatInt(e.T, 10)), filepath.Join(nd, strconv.FormatInt(t, 10))); err != nil {
+					dst := filepath.Join(nd, strconv.FormatInt(t, 10))
+					if err := linkOrCopy(filepath.Join(od, strconv.FormatInt(e.T, 10)), dst); err != nil {
+						undo()
 						return false, err
 					}
+					placed = append(placed, dst)
 				}
 				used[t] = struct{}{}
 				e.T = t
@@ -983,9 +1015,13 @@ func (s *Store) rename(old, new string) (bool, error) {
 			slices.SortFunc(y.Entries, func(a, b Entry) int { return cmp.Compare(a.T, b.T) })
 			x = y
 			removeOldDir = true // save 成功后再删旧目录
+			mergedFiles = placed
 		} else {
 			if yerr == nil && y.Path != "" && y.Path != new {
 				return false, ErrKeyCollision
+			}
+			if yerr != nil && !isCorruptOrMissing(yerr) { // EACCES / EMFILE 等瞬时错误：读不出来不等于没有，不删 nd 的历史
+				return false, yerr
 			}
 			os.RemoveAll(nd)
 			if err := os.Rename(od, nd); err != nil {
@@ -1001,6 +1037,9 @@ func (s *Store) rename(old, new string) (bool, error) {
 	x.Entries = append(x.Entries, Entry{T: t, Size: last.Size, SHA: last.SHA, Why: WhyRename, From: old})
 	dropped := trim(&x)
 	if err := s.save(nd, x); err != nil {
+		for _, p := range mergedFiles {
+			os.Remove(p)
+		}
 		return false, err
 	}
 	if removeOldDir {

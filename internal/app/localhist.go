@@ -925,11 +925,21 @@ func (hm HistMod) RestoreDeleted(abs string) {
 		hm.edOpen().OpenPath(abs)
 		hm.a.Ws.Toast = i18n.Tf("已恢复 %s（%s 的那一份）", filepath.Base(abs), LocalStamp(e.Time()))
 	}
-	if _, err := os.Lstat(real); err == nil {
+	switch {
+	case slices.ContainsFunc(hm.edTabs().AllDocs(), func(d *docs.Doc) bool { return d.IsFile() && d.Abs == abs && d.Modified() }):
+		// 文件在磁盘上被删了、标签还开着改过：恢复后标签重读，没保存的改动会丢
+		hm.a.AskDanger(i18n.Tf("%s 有没保存的改动，恢复会丢掉它们", filepath.Base(abs)), msg, i18n.T("恢复"), run)
+	case fileExists(real):
 		hm.a.AskDanger(i18n.Tf("%s 又有了，覆盖它？", filepath.Base(abs)), msg, i18n.T("覆盖"), run)
-		return
+	default:
+		run()
 	}
-	run()
+}
+
+// fileExists 是 p 在磁盘上有（符号链接本身也算）。
+func fileExists(p string) bool {
+	_, err := os.Lstat(p)
+	return err == nil
 }
 
 // localUsage 是设置页那行"现在 12.3 MB · 87 个文件"：后台走一遍目录算的，10 s 内不再算。

@@ -115,6 +115,45 @@ What changed in each version, newest first.
     - A language server process that ignores SIGTERM is no longer forgotten when `ps` fails during the check; Grove
       tries again at the next launch.
     - Rename Symbol says so when the file changes while waiting for the language server, instead of doing nothing.
+  - Fixed problems found in a review of the whole code base:
+    - Stopping a Replace All halfway (or quitting / switching workspaces with "Stop and quit") no longer shows a
+      "Replace failed" error with empty lines, which also cancelled the quit. Files it didn't get to are left as they
+      were and stay in the results.
+    - Starting a new search while a Replace All is still writing no longer mixes the old search's matches into the new
+      results, and the Output panel names the search that was replaced.
+    - Local history keeps both files' history when a rename can't finish: a momentary error reading the target's
+      history no longer deletes it, and a merge that fails halfway leaves the old entries readable. Recording the
+      on-disk copy before a save no longer follows a file that was just swapped for a symbolic link or a FIFO.
+    - Restoring a deleted file from local history asks first when its tab still has unsaved changes.
+    - After you stop ruff (or another add-on language server), the default lint command checks Python files again
+      instead of nothing checking them until a restart.
+    - "Discard All Unstaged Changes" treats submodules like discarding the selected changes does: a submodule on
+      another commit is checked out back to the recorded one, and one with only changes inside isn't counted as
+      discarded.
+    - Turning on "Amend Last Commit" in a repository with no commits keeps the message you typed.
+    - A language server command that is too long or has a line break is refused with a message in Settings instead of
+      being cut short and saved.
+    - Markdown images from the web use the proxy in `ALL_PROXY` when `HTTPS_PROXY` isn't set (Go's standard proxy
+      lookup ignores `ALL_PROXY`). A local SVG that failed only because diagram rendering was off or busy is tried
+      again later instead of staying broken until restart.
+    - Search no longer reads each not-yet-loaded repository's `.vscode/settings.json` on the main thread, and
+      "Search Again" in a search editor no longer writes into a tab of a workspace that was switched away.
+    - Problems from a lint command no longer jump to the wrong place when the same problems are reported again after
+      you edited the file.
+    - A file's history filtered by date while searching (following renames) uses the commit date, like the rest of
+      the history.
+    - The horizontal scrollbar shrinks back after the widest line is shortened or deleted.
+    - The outline of a Go file with `//line` directives uses the file's own line numbers, and C++ raw strings
+      (`R"(…)"`) no longer throw off the outline of the rest of the file.
+    - Advanced (lookaround) regex searches with octal escapes or back references such as `\012` or `\1` no longer
+      skip files that do match.
+    - Markdown previews with thousands of class names on an element no longer stall, and the shared cache of parsed
+      style sheets is capped by size.
+    - The terminal background process's socket path stays the same when the usual private folder in the temp
+      directory is taken, so Grove doesn't start a second one; it falls back to a private folder in the user's cache
+      folder instead of the shared temp directory.
+    - Builds for other platforms: the file tree builds on DragonFly BSD, and on Windows reading working-tree files
+      and local history no longer follows symbolic links or junctions.
 
 ## v0.5.1 — 2026-12-02
 

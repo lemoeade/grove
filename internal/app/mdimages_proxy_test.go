@@ -70,3 +70,34 @@ func TestImageProxy(t *testing.T) {
 		t.Fatalf("被拦的请求不该连到代理：%v", seen)
 	}
 }
+
+// proxyConfig：没设 HTTPS_PROXY 时用 ALL_PROXY（SOCKS 也行），NO_PROXY 照样排除；HTTPS_PROXY 设了以它为准。
+func TestImageProxyEnv(t *testing.T) {
+	target, _ := url.Parse("https://img.example.com/a.png")
+	near, _ := url.Parse("https://intra.corp/a.png")
+	cases := []struct {
+		env        map[string]string
+		want, near string
+	}{
+		{map[string]string{"ALL_PROXY": "socks5://127.0.0.1:7890"}, "socks5://127.0.0.1:7890", "socks5://127.0.0.1:7890"},
+		{map[string]string{"all_proxy": "socks5h://127.0.0.1:7890", "NO_PROXY": "corp"}, "socks5h://127.0.0.1:7890", ""},
+		{map[string]string{"HTTPS_PROXY": "http://127.0.0.1:8080", "ALL_PROXY": "socks5://127.0.0.1:7890"}, "http://127.0.0.1:8080", "http://127.0.0.1:8080"},
+		{map[string]string{}, "", ""},
+	}
+	for _, c := range cases {
+		f := proxyConfig(func(k string) string { return c.env[k] }).ProxyFunc()
+		for _, tc := range []struct {
+			u    *url.URL
+			want string
+		}{{target, c.want}, {near, c.near}} {
+			got, err := f(tc.u)
+			s := ""
+			if got != nil {
+				s = got.String()
+			}
+			if err != nil || s != tc.want {
+				t.Errorf("%v：%s 走 %q（%v），要 %q", c.env, tc.u.Host, s, err, tc.want)
+			}
+		}
+	}
+}

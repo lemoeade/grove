@@ -1,6 +1,7 @@
 package css
 
 import (
+	"fmt"
 	"runtime"
 	"slices"
 	"strings"
@@ -698,5 +699,25 @@ func TestPreExpandedShorthandsAndStyleCache(t *testing.T) {
 	zeroKid := Compute(nil, el("span", ""), "", nil, zeroParent, 18)
 	if zeroParent.FontPx() != 0 || zeroKid.FontPx() != 18 || zeroKid.Get("font-size") != "18px" {
 		t.Fatalf("font-size: 0px 继承回退错：parent=%v kid=%v(%q)", zeroParent.FontPx(), zeroKid.FontPx(), zeroKid.Get("font-size"))
+	}
+}
+
+// class 里写了几万个类名（作者内容，没有上限；不同的、重复的都有）：每个桶只查一次，去重不是 O(k²)，算样式不卡。
+func TestManyClasses(t *testing.T) {
+	sh := ParseSheet(".a { color: red } .b { margin-top: 3px }")
+	n := el("div", "")
+	var cls strings.Builder
+	for i := range 30000 {
+		fmt.Fprintf(&cls, "c%d a ", i)
+	}
+	cls.WriteString("b")
+	n.attrs["class"] = cls.String()
+	start := time.Now()
+	st := styleOf(sh, n, "")
+	if d := time.Since(start); d > testutil.Budget(200*time.Millisecond) {
+		t.Errorf("六万个类名算了 %v", d)
+	}
+	if st.Get("color") != "red" || st.Get("margin-top") != "3px" {
+		t.Errorf("color=%q margin-top=%q", st.Get("color"), st.Get("margin-top"))
 	}
 }

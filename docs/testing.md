@@ -134,8 +134,6 @@ read a real workspace (`TestStatusMatchesPorcelain`, `TestWorkbenchView`, `TestT
 
 ### Caret and memory
 
-- Advance simulated time with `Tester.Advance(CaretRest)` to confirm that no new frames are produced once the caret
-  stops blinking (`TestCaretRestEditor` / `TestCaretRestDiff`), and that typing, input methods and ↑ still work.
 - Measure real-window memory the way AGENTS.md describes: with a separate `WORKBENCH_STATE`, and with local clones of
   the workspace's repos as the test workspace. To rule out the shell's influence, use `/bin/cat` as the terminal shell.
   Measure without focus / with focus for 30 s / with focus for 90 s separately, recording `footprint` + `ps -o time`

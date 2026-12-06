@@ -906,3 +906,38 @@ func TestUnstagedRenameDiff(t *testing.T) {
 		t.Errorf("没暂存的改名：Old=%q New=%q OldName=%q", dc.Old, dc.New, dc.OldName)
 	}
 }
+
+// 文件历史（跟着重命名）在这边筛时，时间条件同别的历史（git 的 --since / --until）按提交者时间算：
+// 变基 / cherry-pick 过的提交作者时间早、提交时间晚，两条路得出一样的结果。
+func TestLogFollowDateUsesCommitter(t *testing.T) {
+	r := testutil.NewRepo(t, "ct")
+	day := func(d int) time.Time { return time.Date(2026, 10, d, 12, 0, 0, 0, time.Local) }
+	r.Write("c.txt", "1\n")
+	r.CommitAt("first fix", day(1))
+	r.Write("c.txt", "2\n")
+	r.Git("add", "-A")
+	cmd := exec.Command("git", "commit", "-q", "-m", "picked fix")
+	cmd.Dir = r.Root
+	cmd.Env = append(os.Environ(), "GIT_AUTHOR_DATE="+day(2).Format(time.RFC3339), "GIT_COMMITTER_DATE="+day(6).Format(time.RFC3339))
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	ctx := context.Background()
+	for _, q := range []LogQuery{
+		{Path: "c.txt", After: day(4)},
+		{Path: "c.txt", After: day(4), Follow: true, Search: "fix"},
+		{Path: "c.txt", After: day(4), Search: "fix"},
+	} {
+		cs, err := Log(ctx, r.Root, 0, 10, q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(cs) != 1 || cs[0].Subject != "picked fix" {
+			var got []string
+			for _, c := range cs {
+				got = append(got, c.Subject)
+			}
+			t.Errorf("%+v：%q，应只有 picked fix", q, got)
+		}
+	}
+}

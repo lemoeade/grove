@@ -346,19 +346,31 @@ func (lc *layoutCache) reset() { lc.m, lc.widest = nil, [2]float32{} }
 
 // dropFrom 扔掉 first 行往后排好的（单栏改了字：前面的还对）。
 func (lc *layoutCache) dropFrom(first int) {
-	for k := range lc.m {
+	var wide [2]bool
+	for k, v := range lc.m {
 		if k.line >= first {
+			wide[k.side] = wide[k.side] || lc.isWidest(k.side, v)
 			delete(lc.m, k)
+		}
+	}
+	for side, w := range wide {
+		if w {
+			lc.rewiden(side)
 		}
 	}
 }
 
 // dropSideFrom 扔掉 side 那边 first 行往后排好的。
 func (lc *layoutCache) dropSideFrom(side, first int) {
-	for k := range lc.m {
+	wide := false
+	for k, v := range lc.m {
 		if k.side == side && k.line >= first {
+			wide = wide || lc.isWidest(side, v)
 			delete(lc.m, k)
 		}
+	}
+	if wide {
+		lc.rewiden(side)
 	}
 }
 
@@ -369,6 +381,24 @@ func (lc *layoutCache) dropSide(side int) {
 			delete(lc.m, k)
 		}
 	}
+	lc.widest[side] = 0
+}
+
+// isWidest 是扔掉的这行可能就是 side 那边最宽的（横向能滚多远按它算）。
+func (lc *layoutCache) isWidest(side int, v *lineLayout) bool {
+	return v != nil && v.w >= lc.widest[side]
+}
+
+// rewiden 是最宽的那行被扔了（改短了、删了）：按还排着的行重算 side 那边的最宽，横向滚动的范围跟着缩回来；
+// 改了的行下一帧重排时再按新的宽算进来。
+func (lc *layoutCache) rewiden(side int) {
+	w := float32(0)
+	for k, v := range lc.m {
+		if k.side == side {
+			w = max(w, v.w)
+		}
+	}
+	lc.widest[side] = w
 }
 
 // applyEdit 在 side 那边增量分词收敛后精确作废脏行并平移下方缓存键：
@@ -379,15 +409,26 @@ func (lc *layoutCache) applyEdit(side, at, del, add, dirtyEnd int) {
 		return
 	}
 	delta := add - del
+	wide := false
+	defer func() {
+		if wide {
+			lc.rewiden(side)
+		}
+	}()
 	if delta == 0 {
 		if dirtyEnd-at <= 64 {
 			for line := at; line < dirtyEnd; line++ {
-				delete(lc.m, lineKey{side, line})
+				k := lineKey{side, line}
+				if v, ok := lc.m[k]; ok {
+					wide = wide || lc.isWidest(side, v)
+					delete(lc.m, k)
+				}
 			}
 			return
 		}
-		for k := range lc.m {
+		for k, v := range lc.m {
 			if k.side == side && k.line >= at && k.line < dirtyEnd {
+				wide = wide || lc.isWidest(side, v)
 				delete(lc.m, k)
 			}
 		}
@@ -404,6 +445,7 @@ func (lc *layoutCache) applyEdit(side, at, del, add, dirtyEnd int) {
 			continue
 		}
 		if k.line >= at && k.line < oldCleanStart {
+			wide = wide || lc.isWidest(side, v)
 			delete(lc.m, k)
 		} else if k.line >= oldCleanStart {
 			delete(lc.m, k)

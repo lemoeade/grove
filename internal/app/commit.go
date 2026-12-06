@@ -38,6 +38,9 @@ func (gm GitMod) SetAmend(r *Repo, on bool) {
 		if err != nil || !PanelOf(r).Amend || PanelOf(r).CommitMsg != PanelOf(r).amendKeep { // err 只会是仓库移除了（scope 取消）
 			return
 		}
+		if msg == "" { // 还没有提交（或读不出来）：没东西可换，框里写好的留着
+			return
+		}
 		PanelOf(r).amendMsg, PanelOf(r).CommitMsg = msg, msg
 	})
 }

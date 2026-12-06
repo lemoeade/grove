@@ -217,7 +217,8 @@ func (lm LSPMod) symVer() (index, server int) { return lm.a.Ws.lsps.symVer() }
 // inherit 让换工作区后的新 Workspace 接着用旧的 Manager（own；Close 里已经退订，旧的回调认出旧 ctx 取消了）。
 func (l *lspState) inherit(o *lspState) { l.own = o.own }
 
-// liveExtras 是接上了 d 的附加服务器（lsp.Spec.Extra）里没失败、没缺的那些的名字（问题模块看哪些默认检查交给了它们）。
+// liveExtras 是接上了 d 的附加服务器（lsp.Spec.Extra）里还在管事的那些的名字（问题模块看哪些默认检查交给了它们）：
+// 失败、缺了、停用了、用户停了（到 Restart 前都不会再起）的不算，那时默认检查命令接着管。
 func (lm LSPMod) liveExtras(d *docs.Doc) []string {
 	reg := lm.a.Ws.lsps.regOf(d.Buf)
 	if reg == nil || reg.path != d.Abs {
@@ -225,7 +226,9 @@ func (lm LSPMod) liveExtras(d *docs.Doc) []string {
 	}
 	var out []string
 	for _, e := range reg.extras {
-		if st := e.srv.State(); st != lsp.Failed && st != lsp.Missing {
+		switch e.srv.State() {
+		case lsp.Failed, lsp.Missing, lsp.Disabled, lsp.Stopped:
+		default:
 			out = append(out, e.spec.Name)
 		}
 	}

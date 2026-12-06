@@ -240,12 +240,13 @@ func (sm SearchMod) ResearchSearchDoc(d *docs.Doc) {
 	if src == nil || src.running {
 		return
 	}
-	roots, gone := sm.rootsIn(src.scope)
+	roots, fill, gone := sm.rootsIn(src.scope)
 	if gone {
 		sm.a.Ws.Toast = i18n.Tf("%s 已经不在列表里了，改成搜全部", src.scope.Repo)
 		src.scope = nil
 	}
-	ctx, cancel := context.WithCancel(context.Background())
+	ws := wsScope(sm.a) // 换了工作区 / 关了窗口：标签已经不在了，不再回写
+	ctx, cancel := context.WithCancel(ws.Ctx)
 	gen := src.gen.Next()
 	src.running, src.cancel = true, cancel
 	q, n := src.q, d.Search.Lines
@@ -255,6 +256,7 @@ func (sm SearchMod) ResearchSearchDoc(d *docs.Doc) {
 	}
 	up := sm.a.W.Update
 	core.Spawn(func() {
+		fill()
 		res := search.Search(ctx, roots, q)
 		var text string
 		var hits []docs.SearchHit
@@ -262,7 +264,7 @@ func (sm SearchMod) ResearchSearchDoc(d *docs.Doc) {
 			text, hits = SearchEditorText(res, q, scope, 0, n, diskLines(q))
 		}
 		up(func() {
-			if !src.gen.Is(gen) {
+			if !ws.Alive() || !src.gen.Is(gen) {
 				return
 			}
 			src.running, src.cancel = false, nil

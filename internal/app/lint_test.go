@@ -213,3 +213,28 @@ func TestLintOutsideRepoWorkspaceSwitch(t *testing.T) {
 		t.Fatalf("旧工作区的检查写进了新工作区：%+v（提示 %q）", list, a.Ws.Toast)
 	}
 }
+
+// 编辑器把诊断沿编辑挪过之后，同一批问题再报一次（检查命令重跑、报的一样）：位置只挪一次，不按旧版本再挪一遍。
+func TestLintAnchorNotMovedTwice(t *testing.T) {
+	repo := testutil.NewRepo(t, "anchor")
+	repo.Write("a.go", "package a\nvar xyz = 1\n")
+	repo.Commit("base")
+	a, wait := newTestApp(t, testutil.Workspace(t, repo.Root))
+	t.Cleanup(a.Close)
+	r := a.Ws.Repos[0]
+	d := a.Ed().OpenFile(r, "a.go", true)
+	wait("读文件", func() bool { return !d.Loading })
+	ps := []problems.Problem{{Root: r.Root, Rel: "a.go", Line: 2, Col: 5, Msg: "boom", Source: "lint"}}
+	a.Probs().SetLint(r.Root, "Go", slices.Clone(ps))
+	a.Probs().SyncProblems(d)
+	d.Buf.Edit(text.Edit{Start: 0, End: 0, Text: "// x\n"})
+	want := d.Buf.Offset(text.Pos{Line: 2, Col: 4})
+	if ds := d.Diagnostics(); len(ds) != 1 || ds[0].Start != want {
+		t.Fatalf("改了以后诊断该跟着挪到 %d：%+v", want, ds)
+	}
+	a.Probs().SetLint(r.Root, "Go", slices.Clone(ps))
+	a.Probs().SyncProblems(d)
+	if ds := d.Diagnostics(); len(ds) != 1 || ds[0].Start != want {
+		t.Fatalf("同一批问题再报一次后诊断在 %+v，该在 %d", ds, want)
+	}
+}

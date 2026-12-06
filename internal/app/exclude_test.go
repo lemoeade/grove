@@ -47,7 +47,8 @@ func TestFilesExclude(t *testing.T) {
 	want := []string{".gitignore", ".vscode/settings.json", "logs/y.log", "src/a.go", "web/build/k.go"}
 	found := func(q search.Query) []string {
 		t.Helper()
-		roots, _ := a.Search().rootsIn(nil)
+		roots, fill, _ := a.Search().rootsIn(nil)
+		fill()
 		res := search.Search(context.Background(), roots, q)
 		if res.Err != nil {
 			t.Fatal(res.Err)

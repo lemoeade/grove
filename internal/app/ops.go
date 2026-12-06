@@ -156,13 +156,41 @@ func (om OpsMod) discardSub(r *Repo, ch git.Change) {
 		})
 }
 
-// DiscardAll 丢掉所有未暂存的改动；先问。
+// DiscardAll 丢掉所有未暂存的改动；先问。git restore 管不到子模块（同 DiscardChanges）：检出的提交变了的检出回记录的
+// 提交；只有里面的改动的不算进 N 项、单说一句（这里丢不了），全是这种时不问、只提示。
 func (om OpsMod) DiscardAll(r *Repo) {
 	if om.Blocked(DiscardAllWhy(r)) {
 		return
 	}
-	om.a.AskDanger(om.a.inRepo(r, i18n.Tn("丢弃 %d 项未暂存的改动？", r.Status.Unstaged)), i18n.T("已暂存和未跟踪的不动；工作区里其余修改会恢复成暂存区的样子，不能撤销。"), i18n.T("丢弃"), func() {
+	var moved []string
+	inner := 0
+	for _, ch := range r.Status.Changes {
+		switch {
+		case ch.Kind != git.Unstaged || ch.Sub == "":
+		case strings.Contains(ch.Sub, "C"):
+			moved = append(moved, ch.Path)
+		default:
+			inner++
+		}
+	}
+	innerMsg := i18n.Tn("其中 %d 个子模块只有里面的改动，这里不动（到子模块自己的仓库里丢弃）", inner)
+	n := r.Status.Unstaged - inner
+	if n <= 0 {
+		om.a.Ws.Toast = innerMsg
+		return
+	}
+	msg := i18n.T("已暂存和未跟踪的不动；工作区里其余修改会恢复成暂存区的样子，不能撤销。")
+	if len(moved) > 0 {
+		msg += "\n" + i18n.Tn("其中 %d 个是子模块：检出回父仓库记录的提交（git submodule update），子模块里没提交的改动不动。", len(moved))
+	}
+	if inner > 0 {
+		msg += "\n" + innerMsg
+	}
+	om.a.AskDanger(om.a.inRepo(r, i18n.Tn("丢弃 %d 项未暂存的改动？", n)), msg, i18n.T("丢弃"), func() {
 		om.RunOp(r, i18n.T("丢弃改动"), "restore", "--", ".")
+		if len(moved) > 0 {
+			om.RunOp(r, i18n.T("更新子模块"), append([]string{"submodule", "update", "--"}, moved...)...)
+		}
 	})
 }
 

@@ -199,11 +199,13 @@ func (sm SearchMod) search(limit int, more bool) {
 		s.aux.counts = searchCounts{ver: s.ver}
 		return
 	}
-	q, roots := s.Query, sm.searchRoots()
+	roots, fill := sm.searchRoots()
+	q := s.Query
 	ctx, cancel := context.WithCancel(context.Background())
 	s.cancel, s.Running = cancel, true
 	up, ws := sm.a.W.Update, wsScope(sm.a)
 	core.Spawn(func() {
+		fill()
 		res := search.Search(ctx, roots, q)
 		up(func() {
 			if !ws.Alive() || !sm.a.Ws.Search.gen.Is(gen) {
@@ -278,18 +280,20 @@ func (s *SearchState) stop() {
 }
 
 // searchRoots 是要搜的仓库（rootsIn 搜索页的范围）；范围那个仓库已经不在列表里了就去掉范围、搜全部。
-func (sm SearchMod) searchRoots() []search.Root {
-	roots, gone := sm.rootsIn(sm.a.Ws.Search.Scope)
+// fill 同 rootsIn，在后台、搜之前调。
+func (sm SearchMod) searchRoots() (roots []search.Root, fill func()) {
+	roots, fill, gone := sm.rootsIn(sm.a.Ws.Search.Scope)
 	if gone {
 		sm.a.Ws.Toast = i18n.Tf("%s 已经不在列表里了，改成搜全部", sm.a.Ws.Search.Scope.Repo)
 		sm.a.Ws.Search.Scope = nil
 	}
-	return roots
+	return roots, fill
 }
 
 // rootsIn 是在范围 sc（nil 是全部）里要搜的仓库：文件树读过的直接用它的文件列表，没读过的由搜索自己跑 git ls-files。
 // 有范围时只搜那一个仓库（的那个目录）；那个仓库已经不在列表里了 gone 为真，给的是全部。
-func (sm SearchMod) rootsIn(sc *SearchScope) (roots []search.Root, gone bool) {
+// 没读过的仓库的 files.exclude 要读它的 .vscode/settings.json：不在主线程读，fill 在后台、搜之前把它们补进 roots。
+func (sm SearchMod) rootsIn(sc *SearchScope) (roots []search.Root, fill func(), gone bool) {
 	repos := sm.a.Ws.Repos
 	if sc != nil {
 		if r := sm.a.RepoFor(sc.Root); r != nil {
@@ -299,6 +303,8 @@ func (sm SearchMod) rootsIn(sc *SearchScope) (roots []search.Root, gone bool) {
 		}
 	}
 	roots = make([]search.Root, 0, len(repos))
+	var lazy []int
+	base := sm.tree().excludeBase()
 	for _, r := range repos {
 		root := search.Root{Name: r.Name, Dir: r.Root, Plain: r.Plain}
 		if sc != nil {
@@ -308,11 +314,16 @@ func (sm SearchMod) rootsIn(sc *SearchScope) (roots []search.Root, gone bool) {
 			root.Files = FilesOf(r).Paths           // 已经去掉了 files.exclude 的
 			root.Exclude = sm.tree().treeExclude(r) // 被忽略的另列，也要去掉
 		} else {
-			root.Exclude, _ = repoExclude(r.Root, sm.tree().excludeBase()) // 读一个小文件
+			lazy = append(lazy, len(roots))
 		}
 		roots = append(roots, root)
 	}
-	return roots, gone
+	fill = func() {
+		for _, i := range lazy {
+			roots[i].Exclude, _ = repoExclude(roots[i].Dir, base) // 读一个小文件
+		}
+	}
+	return roots, fill, gone
 }
 
 // show 放进一次搜完的结果（按 q 搜的）：文件都展开，排除的、选中清掉，列表回到顶上。

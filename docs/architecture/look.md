@@ -161,7 +161,7 @@ All UI strings go through `internal/i18n`:
   be literals, not concatenations), and `en.json` holds the English.
 - English plurals are written as variants like `key|1`; with two counts they are `|1|` (the first is 1), `||1` (the second is 1)
   and `|1|1` (both are 1), and `PluralKeys` works out which ones to look up.
-- The language is chosen in the settings (`Settings.Lang`: empty is Chinese, `en` is English) and switched by `i18n.Set`. mygo's own
+- The language is chosen in the settings (`Settings.Lang`: `zh` is Chinese, `en` is English; empty follows `i18n.Default`, which `cmd/workbench` sets to `en`) and switched by `i18n.Set`. mygo's own
   strings (the editor's find bar, system menus, dialog buttons) follow the language via `SetLanguages(i18n.Locale())`: set once at
   startup and again after the settings are read.
 
